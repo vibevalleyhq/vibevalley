@@ -70,7 +70,7 @@ type SyntaxSpans = Vec<(Range<usize>, HighlightKind)>;
 pub struct DiffViewOptions {
     pub mode: Option<Mode>,
     pub ignore_whitespace: bool,
-    pub word_wrap: bool,
+    pub embedded: bool,
 }
 
 #[derive(Debug, Clone, Default)]
@@ -419,8 +419,63 @@ pub(super) fn max_line_number(files: &[FileDiff]) -> u32 {
         .unwrap_or(1)
 }
 
+/// Returns the next `(hunk_ordinal, row_index)` when stepping through `Row::Hunk` entries by `delta`.
+pub fn next_hunk_row_index(rows: &[Row], current_hunk: usize, delta: isize) -> Option<(usize, usize)> {
+    let hunk_rows: Vec<usize> = rows
+        .iter()
+        .enumerate()
+        .filter_map(|(idx, row)| matches!(row, Row::Hunk { .. }).then_some(idx))
+        .collect();
+    if hunk_rows.is_empty() {
+        return None;
+    }
+    let len = hunk_rows.len() as isize;
+    let clamped = (current_hunk.min(hunk_rows.len() - 1)) as isize;
+    let next = (clamped + delta).rem_euclid(len) as usize;
+    Some((next, hunk_rows[next]))
+}
+
 pub(super) fn totals(files: &[FileDiff]) -> (u32, u32) {
     files
         .iter()
         .fold((0u32, 0u32), |(a, r), f| (a.saturating_add(f.added), r.saturating_add(f.removed)))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn sample_hunk(hunk: usize) -> Row {
+        Row::Hunk {
+            file: 0,
+            hunk,
+            header: format!("@@ -{hunk},1 +{hunk},1 @@"),
+            can_expand_up: false,
+            can_expand_down: false,
+            hidden_lines: 0,
+        }
+    }
+
+    #[test]
+    fn regression_next_hunk_row_index_wraps_and_handles_empty() {
+        assert_eq!(next_hunk_row_index(&[], 0, 1), None);
+        let rows = vec![
+            Row::ExpandTail {
+                file: 0,
+                after_hunk: 0,
+                hidden_lines: 1,
+            },
+            sample_hunk(0),
+            Row::ExpandTail {
+                file: 0,
+                after_hunk: 0,
+                hidden_lines: 2,
+            },
+            sample_hunk(1),
+            sample_hunk(2),
+        ];
+        assert_eq!(next_hunk_row_index(&rows, 0, 1), Some((1, 3)));
+        assert_eq!(next_hunk_row_index(&rows, 2, 1), Some((0, 1)));
+        assert_eq!(next_hunk_row_index(&rows, 0, -1), Some((2, 4)));
+    }
 }

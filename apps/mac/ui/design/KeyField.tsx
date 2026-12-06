@@ -1,4 +1,4 @@
-import { Text, View, type JSX } from "nsh";
+import { cleanup, effect, signal, Text, untracked, View, type JSX } from "nsh";
 
 import { t } from "@vibevalley/i18n";
 import type { KeySource, KeyStatus } from "@vibevalley/protocol";
@@ -82,11 +82,40 @@ export function KeyField(props: {
   );
 }
 
+const dirtySaveBars = signal<ReadonlySet<symbol>>(new Set());
+
+/** Returns true when any mounted SaveBar currently holds unsaved edits. */
+export function hasDirtySaveBar(): boolean {
+  return dirtySaveBars().size > 0;
+}
+
 /** Save and undo, shown only while there is something to save (a disabled Save at rest read as broken); `left` says what went wrong. */
 export function SaveBar(props: { dirty: boolean; busy: boolean; onSave: () => void; onUndo: () => void; left?: JSX.Element; extra?: JSX.Element }) {
+  const token = Symbol("save-bar");
+  effect(() => {
+    const isDirty = props.dirty;
+    const prev = untracked(dirtySaveBars);
+    if (isDirty && !prev.has(token)) {
+      const next = new Set(prev);
+      next.add(token);
+      dirtySaveBars.set(next);
+    } else if (!isDirty && prev.has(token)) {
+      const next = new Set(prev);
+      next.delete(token);
+      dirtySaveBars.set(next);
+    }
+  });
+  cleanup(() => {
+    const prev = untracked(dirtySaveBars);
+    if (prev.has(token)) {
+      const next = new Set(prev);
+      next.delete(token);
+      dirtySaveBars.set(next);
+    }
+  });
   return (
     <If when={props.dirty} else={<View class="min-w-0 flex-row items-center">{props.left}</View>}>
-      <View testID="save-bar-dirty" class="min-h-12 flex-row items-center gap-2 border-t border-line bg-page py-2.5">
+      <View testID="save-bar-dirty" class="sticky bottom-0 z-10 min-h-12 flex-row items-center gap-2 border-t border-line bg-page py-2.5">
         <View class="min-w-0 flex-1">{props.left}</View>
         {props.extra}
         <Button tone="quiet" icon="undo" testID="undo" onPress={() => props.onUndo()}>

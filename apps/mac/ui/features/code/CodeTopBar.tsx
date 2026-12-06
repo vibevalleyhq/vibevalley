@@ -146,8 +146,11 @@ export function CodeTopBar(props: {
         <Popover
           layer="code-worktree-menu"
           triggerTestId="code-slot-worktree"
-          open={worktreeOpen()}
-          onOpenChange={({ open }) => worktreeOpen.set(open)}
+          open={hasRepo() && worktreeOpen()}
+          onOpenChange={({ open }) => {
+            if (open && !hasRepo()) return;
+            worktreeOpen.set(open);
+          }}
           placement="bottom"
           trigger={
             <SlotTrigger
@@ -193,7 +196,16 @@ export function CodeTopBar(props: {
                             </View>
                           </If>
                           <If when={wt().ahead > 0 || wt().behind > 0}>
-                            <Text class="text-2xs text-muted tabular-nums">{`↑${wt().ahead} ↓${wt().behind}`}</Text>
+                            <View class="flex-row items-center gap-1">
+                              <View class="flex-row items-center gap-0.5">
+                                <Icon name="moveUp" size={10} tone="muted" />
+                                <Text class="text-2xs text-muted tabular-nums">{String(wt().ahead)}</Text>
+                              </View>
+                              <View class="flex-row items-center gap-0.5">
+                                <Icon name="moveDown" size={10} tone="muted" />
+                                <Text class="text-2xs text-muted tabular-nums">{String(wt().behind)}</Text>
+                              </View>
+                            </View>
                           </If>
                           <If when={wt().current}>
                             <Icon name="check" size={13} tone="accent" />
@@ -216,8 +228,9 @@ export function CodeTopBar(props: {
         <Popover
           layer="code-branch-menu"
           triggerTestId="code-slot-branch"
-          open={branchOpen()}
+          open={hasRepo() && branchOpen()}
           onOpenChange={({ open }) => {
+            if (open && !hasRepo()) return;
             branchOpen.set(open);
             if (!open) branchQuery.set("");
           }}
@@ -286,9 +299,16 @@ export function CodeTopBar(props: {
             <View class="flex-row items-center gap-2">
               <Text class="text-2xs leading-tight text-faint">{t("web.code.slot.sync")}</Text>
               <If when={ahead() > 0 || behind() > 0}>
-                <Text testID="code-sync-counts" class="text-2xs font-medium text-ink tabular-nums">
-                  {`↑${ahead()} ↓${behind()}`}
-                </Text>
+                <View testID="code-sync-counts" class="flex-row items-center gap-1.5">
+                  <View class="flex-row items-center gap-0.5">
+                    <Icon name="moveUp" size={10} tone="muted" />
+                    <Text class="text-2xs font-medium text-ink tabular-nums">{String(ahead())}</Text>
+                  </View>
+                  <View class="flex-row items-center gap-0.5">
+                    <Icon name="moveDown" size={10} tone="muted" />
+                    <Text class="text-2xs font-medium text-ink tabular-nums">{String(behind())}</Text>
+                  </View>
+                </View>
               </If>
             </View>
             <Text class="truncate text-xs leading-tight text-muted">{syncSubtitle()}</Text>

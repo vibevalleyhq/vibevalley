@@ -1,7 +1,7 @@
 //! The diff view, painted by GPUI: unified or side by side, word emphasis
 //! from `DiffLine::emphasis`, and per-hunk stage / unstage / discard.
 
-use super::model::{DiffViewOptions, Mode, Row};
+use super::model::{DiffViewOptions, Mode, Row, next_hunk_row_index};
 #[cfg(test)]
 use super::model::{hunk_actions, rows};
 
@@ -12,7 +12,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 
-use gpui::{AppContext as _, Context, EventEmitter, FocusHandle, Focusable};
+use gpui::{AppContext as _, Context, EventEmitter, FocusHandle, Focusable, ScrollStrategy, UniformListScrollHandle};
 #[cfg(test)]
 use v_core::git::{Change, LineKind};
 use v_core::git::{FileDiff, Repo};
@@ -49,7 +49,9 @@ pub struct DiffView {
     pub(super) expansion: ExpansionState,
     pub(super) mode: Mode,
     pub(super) ignore_whitespace: bool,
-    pub(super) word_wrap: bool,
+    pub(super) embedded: bool,
+    pub(super) scroll_handle: UniformListScrollHandle,
+    pub(super) current_hunk: usize,
     pub(super) focus: FocusHandle,
     pub(super) busy: bool,
     pub(super) armed_discard: Option<(usize, usize)>,
@@ -71,7 +73,9 @@ impl DiffView {
             expansion: ExpansionState::default(),
             mode: Mode::Unified,
             ignore_whitespace: false,
-            word_wrap: false,
+            embedded: false,
+            scroll_handle: UniformListScrollHandle::new(),
+            current_hunk: 0,
             focus: cx.focus_handle(),
             busy: false,
             armed_discard: None,
@@ -86,11 +90,11 @@ impl DiffView {
     /// Updates the diff target in place (reused by `/code` when switching files/commits).
     pub fn set_target(&mut self, repo_root: PathBuf, spec: DiffSpec, path: Option<PathBuf>, options: DiffViewOptions, cx: &mut Context<Self>) {
         let target_changed = self.repo_root != repo_root || self.spec != spec || self.path != path || self.ignore_whitespace != options.ignore_whitespace;
-        let view_changed = options.mode.is_some_and(|m| m != self.mode) || self.word_wrap != options.word_wrap;
+        let view_changed = options.mode.is_some_and(|m| m != self.mode) || self.embedded != options.embedded;
         if let Some(m) = options.mode {
             self.mode = m;
         }
-        self.word_wrap = options.word_wrap;
+        self.embedded = options.embedded;
         if target_changed {
             self.repo_root = repo_root;
             self.spec = spec;
@@ -98,12 +102,22 @@ impl DiffView {
             self.ignore_whitespace = options.ignore_whitespace;
             self.collapsed.clear();
             self.expansion = ExpansionState::default();
+            self.current_hunk = 0;
             self.files = None;
             self.prepared = Arc::new(Vec::new());
             self.rows = Arc::new(Vec::new());
             self.reload(cx);
         } else if view_changed {
             self.rebuild();
+            cx.notify();
+        }
+    }
+
+    /// Scrolls the diff viewport to the previous or next hunk header row.
+    pub fn step_hunk(&mut self, delta: isize, cx: &mut Context<Self>) {
+        if let Some((next_hunk, row_idx)) = next_hunk_row_index(&self.rows, self.current_hunk, delta) {
+            self.current_hunk = next_hunk;
+            self.scroll_handle.scroll_to_item(row_idx, ScrollStrategy::Top);
             cx.notify();
         }
     }

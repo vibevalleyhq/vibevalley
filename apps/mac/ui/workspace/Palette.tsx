@@ -1,4 +1,4 @@
-import { computed, host, signal, Text, View } from "nsh";
+import { computed, effect, host, signal, Text, View } from "nsh";
 import { Command } from "nsh/base";
 import { z } from "zod";
 
@@ -80,6 +80,17 @@ export function Palette() {
   const mode = (): PaletteMode => f()?.mode ?? "commands";
 
   const localQuery = signal("");
+  let prevFrameRef: unknown = null;
+  let prevMode: PaletteMode = "commands";
+  effect(() => {
+    const cur = f();
+    const curMode = cur?.mode ?? "commands";
+    if (curMode !== prevMode || (prevFrameRef === undefined && cur !== undefined)) {
+      localQuery.set("");
+    }
+    prevFrameRef = cur;
+    prevMode = curMode;
+  });
   const entitiesEnabled = () => mode() === "commands" && host.available();
   const notesQuery = useQuery(() => endpointQuery("note.list")({}), { enabled: entitiesEnabled });
   const sessionsQuery = useQuery(() => endpointQuery("session.list")({}), { enabled: entitiesEnabled });
@@ -147,6 +158,7 @@ export function Palette() {
             const route = metaFor(id)?.route;
             const target = paletteTarget(id, metaFor(id));
             remember(id);
+            localQuery.set("");
             if (route !== undefined) {
               act({ type: "open_route", path: route });
               act({ type: "palette_close" });
@@ -154,7 +166,10 @@ export function Palette() {
             }
             act({ type: "palette_select", id: target });
           }}
-          onCancel={() => act({ type: "palette_close" })}
+          onCancel={() => {
+            localQuery.set("");
+            act({ type: "palette_close" });
+          }}
           class="flex-1"
           searchPrefix={
             <View class="size-5 shrink-0 items-center justify-center">

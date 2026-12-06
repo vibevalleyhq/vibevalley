@@ -3,14 +3,17 @@ import { computed, effect, keymap, Scroll, signal, Text, untracked, View, window
 import { t } from "@vibevalley/i18n";
 import { FeatureValues } from "@vibevalley/protocol";
 
+import { ConfirmDialog } from "../../design/ConfirmButton";
 import { matchParts, SettingsPage as Page, SettingsSearch, SettingsTarget } from "../../design/domain/settings";
 import { SearchField } from "../../design/Field";
 import { Icon } from "../../design/Icon";
 import type { IconName } from "../../design/icons";
+import { hasDirtySaveBar } from "../../design/KeyField";
 import { ActiveBar, PageHeader } from "../../design/layout";
+import { openShortcutSheet } from "../../design/ShortcutSheet";
 import { Splitter, usePaneWidth } from "../../design/Splitter";
 import { matches } from "../../infra/base/search";
-import { Link as A, Navigate, useRouter } from "../../infra/router";
+import { Navigate, useRouter } from "../../infra/router";
 import { useVdpNode } from "../../infra/vdpProbe";
 import { SkillsPage } from "../agent";
 import { ConnectorsPage } from "../connector";
@@ -454,11 +457,23 @@ export function SettingsPage(props: { rest: string }) {
   const orderedHits = computed(() => searchNav().flatMap((g) => g.sections.flatMap((x) => x.hits)));
   const activeHit = signal(0);
   const target = signal("");
+  const pendingHref = signal<{ readonly href: string; readonly label?: string } | undefined>(undefined);
+
+  const navigateSettings = (href: string, label?: string) => {
+    const nextSection = href.replace(/^\/settings\//u, "").split("/")[0];
+    if (nextSection !== section()?.id && hasDirtySaveBar()) {
+      pendingHref.set({ href, ...(label !== undefined ? { label } : {}) });
+      return;
+    }
+    if (label !== undefined) {
+      target.set("");
+      target.set(label);
+    }
+    router.navigate(href);
+  };
 
   const openHit = (entry: SettingRowEntry) => {
-    target.set("");
-    target.set(entry.label);
-    router.navigate(entry.href);
+    navigateSettings(entry.href, entry.label);
   };
   const jumpToFirstHit = () => {
     const hit = orderedHits()[Math.min(activeHit(), orderedHits().length - 1)];
@@ -541,7 +556,7 @@ export function SettingsPage(props: { rest: string }) {
                                 <Each of={g().sections} key={(x) => x.section.id}>
                                   {(x) => (
                                     <View class="gap-0.5">
-                                      <SectionLink section={x().section} current={x().section.id === current().id} />
+                                      <SectionLink section={x().section} current={x().section.id === current().id} onSelect={navigateSettings} />
                                       <Each of={x().hits} key={(entry) => entry.id}>
                                         {(entry) => (
                                           <SearchHit
@@ -569,14 +584,45 @@ export function SettingsPage(props: { rest: string }) {
                         // A group holding a single page needs no heading: the entry already names it.
                         <NavGroup title={g().sections.length > 1 ? g().title : undefined}>
                           <Each of={g().sections} key={(x) => x.id}>
-                            {(x) => <SectionLink section={x()} current={x().id === current().id} />}
+                            {(x) => <SectionLink section={x()} current={x().id === current().id} onSelect={navigateSettings} />}
                           </Each>
                         </NavGroup>
                       )}
                     </Each>
                   </Scroll>
                 </If>
+                <View class="shrink-0 border-t border-line px-2.5 py-2">
+                  <View
+                    role="button"
+                    testID="settings-shortcuts-btn"
+                    onPress={() => openShortcutSheet()}
+                    class="h-8 cursor-pointer flex-row items-center gap-2.5 rounded-md px-2.5 hover:bg-hover focus-visible:outline-2 focus-visible:outline-focus"
+                  >
+                    <View class="w-4 shrink-0 items-center justify-center">
+                      <Icon name="info" size={14} tone="muted" />
+                    </View>
+                    <Text class="min-w-0 flex-1 truncate text-sm font-medium text-muted">{t("web.setting.shortcuts")}</Text>
+                    <Text class="font-mono text-2xs text-faint">?</Text>
+                  </View>
+                </View>
               </View>
+              <ConfirmDialog
+                open={pendingHref() !== undefined}
+                onClose={() => pendingHref.set(undefined)}
+                question={t("web.setting.unsavedSwitchAsk")}
+                confirm={t("web.base.form.undo")}
+                testid="settings-unsaved-switch"
+                onConfirm={() => {
+                  const dest = untracked(pendingHref);
+                  pendingHref.set(undefined);
+                  if (!dest) return;
+                  if (dest.label !== undefined) {
+                    target.set("");
+                    target.set(dest.label);
+                  }
+                  router.navigate(dest.href);
+                }}
+              />
               <View class="min-h-0 min-w-0 flex-1 bg-page">
                 <PageHeader testid="settings-header" title={current().label} width="prose" />
                 <If
@@ -640,27 +686,28 @@ function NavGroup(props: { title: string | undefined; children: JSX.Element }) {
   );
 }
 
-function SectionLink(props: { section: Section; current: boolean }) {
-  const router = useRouter();
+function SectionLink(props: { section: Section; current: boolean; onSelect: (href: string) => void }) {
+  const href = () => `/settings/${props.section.id}`;
   let linkRef: ViewRef | undefined;
   useVdpNode({
     testId: `settings-section-${props.section.id}`,
     role: "tab",
     text: () => props.section.label,
     getRef: () => linkRef,
-    onPress: () => router.navigate(`/settings/${props.section.id}`),
+    onPress: () => props.onSelect(href()),
   });
 
   return (
-    <A
+    <View
       ref={(el) => {
         linkRef = el;
       }}
-      href={`/settings/${props.section.id}`}
+      role="link"
       testID={`settings-section-${props.section.id}`}
       accessibilityLabel={props.section.label}
       accessibilityState={{ selected: props.current }}
-      class={`relative group h-8 flex-row items-center gap-2.5 rounded-md px-2.5 focus-visible:outline-2 focus-visible:outline-focus ${
+      onPress={() => props.onSelect(href())}
+      class={`relative group h-8 cursor-pointer flex-row items-center gap-2.5 rounded-md px-2.5 focus-visible:outline-2 focus-visible:outline-focus ${
         props.current ? "bg-selected" : "bg-transparent hover:bg-hover"
       }`}
     >
@@ -671,6 +718,6 @@ function SectionLink(props: { section: Section; current: boolean }) {
         <Icon name={props.section.icon} size={14} tone={props.current ? "ink" : "muted"} />
       </View>
       <Text class={`min-w-0 flex-1 truncate text-sm font-medium ${props.current ? "text-ink" : "text-muted group-hover:text-ink"}`}>{props.section.label}</Text>
-    </A>
+    </View>
   );
 }

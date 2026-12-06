@@ -244,6 +244,14 @@ export function Sidebar() {
                     onPress={toggleCollapseAll}
                   />
                 </If>
+                <SidebarHeaderButton
+                  testID="sidebar-manage-repos"
+                  icon="repos"
+                  size={13}
+                  label={t("web.base.place.workspace.name")}
+                  tooltip={t("web.base.place.workspace.hint")}
+                  onPress={() => act({ type: "open_route", path: "/repos" })}
+                />
                 <ShellIconButton
                   icon="folder"
                   size={13}

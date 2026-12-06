@@ -48,6 +48,7 @@
     },
     "lastSeen": "Last active: {time}",
     "revoke": "Revoke",
+    "revokeAsk": "Revoke access for {name}? The device will need to pair again.",
     "empty": "No paired devices yet."
   },
   "mobile": {
@@ -116,6 +117,7 @@
     "switchAction": "Connect to remote",
     "changeAction": "Change remote",
     "resetAction": "Reset to local",
+    "resetAsk": "Reset control plane back to the local embedded server?",
     "methodLabel": "Authentication method",
     "method": {
       "pair": "Pairing code",

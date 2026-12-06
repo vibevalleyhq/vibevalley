@@ -1,11 +1,16 @@
-import { computed, List, Scroll, Text, View } from "nsh";
+import { computed, effect, keymap, List, Scroll, signal, Text, untracked, View } from "nsh";
 import { Input } from "nsh/base";
 
 import { t } from "@vibevalley/i18n";
 import type { HostGitCommit, HostGitFileRow, HostGitPanelFrame } from "@vibevalley/protocol";
 
+import { Button } from "../../design/Button";
+import { ConfirmDialog } from "../../design/ConfirmButton";
 import { Icon } from "../../design/Icon";
+import { IconButton } from "../../design/IconButton";
 import { Splitter } from "../../design/Splitter";
+import { toast } from "../../design/toasts";
+import { act } from "../../infra/bridge";
 import {
   changeBadgeToneClass,
   type ChangeStatusFilter,
@@ -64,8 +69,44 @@ export function CodeLeftPane(props: {
   readonly selectedCommitFile: string | null;
   readonly onSelectCommitFile: (path: string) => void;
   readonly nowMs: number;
+  readonly active?: boolean;
 }) {
   const totalChanges = computed(() => totalChangedCount(props.gitFrame));
+  const stagedPaths = computed(() => (props.gitFrame?.staged ?? []).map((r) => r.path));
+  const unstagedPaths = computed(() => (props.gitFrame?.changes ?? []).map((r) => r.path));
+  const pendingDiscardPath = signal<string | null>(null);
+  const commitMessage = signal("");
+  const commitFocused = signal(false);
+  const committing = signal(false);
+  let commitStartFrame: HostGitPanelFrame | null = null;
+
+  const canCommit = computed(() => !committing() && stagedPaths().length > 0 && commitMessage().trim() !== "");
+
+  const submitCommit = () => {
+    const message = commitMessage().trim();
+    if (!message || committing() || stagedPaths().length === 0) return;
+    commitStartFrame = untracked(() => props.gitFrame);
+    committing.set(true);
+    act({ type: "commit", message });
+  };
+
+  effect(() => {
+    const frameVal = props.gitFrame;
+    if (!frameVal || frameVal === commitStartFrame) return;
+    if (committing() && frameVal.busy !== true) {
+      committing.set(false);
+      commitStartFrame = null;
+      if (!frameVal.error && (frameVal.staged?.length ?? 0) === 0) {
+        commitMessage.set("");
+        toast(t("web.shell.git.commitSuccess"));
+      }
+    }
+  });
+
+  effect(() => {
+    if (props.active === false || !commitFocused() || !canCommit()) return;
+    return keymap.bind("mod+enter", () => submitCommit(), { when: "always" });
+  });
 
   const tabButton = (id: CodeTab, label: string, count?: number) => {
     const active = () => props.tab === id;
@@ -128,16 +169,36 @@ export function CodeLeftPane(props: {
               </Each>
             </Scroll>
           </View>
-          <View class="shrink-0 flex-row items-center justify-between border-b border-line px-3 py-1.5">
-            <Text testID="code-changes-summary" class="text-2xs font-medium text-muted tabular-nums">
+          <View class="shrink-0 flex-row items-center justify-between gap-2 border-b border-line px-3 py-1.5">
+            <Text testID="code-changes-summary" class="min-w-0 truncate text-2xs font-medium text-muted tabular-nums">
               {props.changeItems.length === 1 ? t("web.code.list.changedFileSingle") : t("web.code.list.changedFiles", { n: props.changeItems.length })}
             </Text>
-            <If when={props.gitFrame?.added !== undefined || props.gitFrame?.removed !== undefined}>
-              <View class="flex-row items-center gap-1.5">
-                <Text class="font-mono text-2xs font-medium text-ok-ink tabular-nums">{`+${props.gitFrame?.added ?? 0}`}</Text>
-                <Text class="font-mono text-2xs font-medium text-berry tabular-nums">{`−${props.gitFrame?.removed ?? 0}`}</Text>
-              </View>
-            </If>
+            <View class="shrink-0 flex-row items-center gap-1.5">
+              <If when={props.gitFrame?.added !== undefined || props.gitFrame?.removed !== undefined}>
+                <View class="flex-row items-center gap-1">
+                  <Text class="font-mono text-2xs font-medium text-ok-ink tabular-nums">{`+${props.gitFrame?.added ?? 0}`}</Text>
+                  <Text class="font-mono text-2xs font-medium text-berry tabular-nums">{`−${props.gitFrame?.removed ?? 0}`}</Text>
+                </View>
+              </If>
+              <If when={unstagedPaths().length > 0}>
+                <IconButton
+                  testid="code-stage-all"
+                  icon="add"
+                  size={12}
+                  label={t("web.shell.git.stageAll")}
+                  onClick={() => act({ type: "stage", paths: unstagedPaths() })}
+                />
+              </If>
+              <If when={stagedPaths().length > 0}>
+                <IconButton
+                  testid="code-unstage-all"
+                  icon="minus"
+                  size={12}
+                  label={t("web.shell.git.unstageAll")}
+                  onClick={() => act({ type: "unstage", paths: stagedPaths() })}
+                />
+              </If>
+            </View>
           </View>
           <If
             when={props.changeItems.length > 0}
@@ -156,14 +217,16 @@ export function CodeLeftPane(props: {
                 const selected = () => props.selectedChangeId === item().id;
                 return (
                   <View
-                    role="button"
-                    testID={`code-change-${item().path}`}
-                    onPress={() => props.onSelectChange(item())}
-                    class={`cursor-pointer flex-row items-center gap-2 border-l-2 px-2.5 py-1.5 ${
+                    class={`group flex-row items-center gap-1.5 border-l-2 px-2.5 py-1.5 ${
                       selected() ? "border-accent bg-hover" : "border-transparent hover:bg-hover"
                     }`}
                   >
-                    <View class="min-w-0 flex-1">
+                    <View
+                      role="button"
+                      testID={`code-change-${item().path}`}
+                      onPress={() => props.onSelectChange(item())}
+                      class="min-w-0 flex-1 cursor-pointer"
+                    >
                       <View class="flex-row items-center gap-1.5">
                         <Text class="min-w-0 truncate text-xs font-medium text-ink">{item().name}</Text>
                         <If when={item().staged}>
@@ -174,12 +237,91 @@ export function CodeLeftPane(props: {
                         <Text class="truncate text-2xs text-faint">{item().dir}</Text>
                       </If>
                     </View>
-                    <StatusBadge code={item().code} tone={item().tone} />
+                    <View class="shrink-0 flex-row items-center gap-0.5">
+                      <If
+                        when={item().staged}
+                        else={
+                          <If when={item().section === "changes"}>
+                            <IconButton
+                              testid={`code-discard-${item().path}`}
+                              icon="undo"
+                              tone="danger"
+                              size={12}
+                              label={t("web.shell.git.discardPath", { path: item().path })}
+                              onClick={() => pendingDiscardPath.set(item().path)}
+                            />
+                            <IconButton
+                              testid={`code-stage-${item().path}`}
+                              icon="add"
+                              size={12}
+                              label={t("web.shell.git.stagePath", { path: item().path })}
+                              onClick={() => act({ type: "stage", paths: [item().path] })}
+                            />
+                          </If>
+                        }
+                      >
+                        <IconButton
+                          testid={`code-unstage-${item().path}`}
+                          icon="minus"
+                          size={12}
+                          label={t("web.shell.git.unstagePath", { path: item().path })}
+                          onClick={() => act({ type: "unstage", paths: [item().path] })}
+                        />
+                      </If>
+                      <StatusBadge code={item().code} tone={item().tone} />
+                    </View>
                   </View>
                 );
               }}
             </List>
           </If>
+          <If when={props.gitFrame?.repo === true}>
+            <View testID="code-commit-box" class="shrink-0 gap-2 border-t border-line bg-elevated p-2.5">
+              <If when={props.gitFrame?.error}>
+                {(err) => (
+                  <View class="rounded-md border border-berry/25 bg-bad-soft px-2 py-1">
+                    <Text class="text-2xs text-berry">{err()}</Text>
+                  </View>
+                )}
+              </If>
+              <Input
+                testID="code-commit-input"
+                value={commitMessage()}
+                onChange={({ value }) => commitMessage.set(value)}
+                onFocus={() => commitFocused.set(true)}
+                onBlur={() => commitFocused.set(false)}
+                placeholder={t("web.shell.git.commitPlaceholder")}
+                multiline
+                class="min-h-14 rounded-md border border-line bg-page px-2 py-1.5 text-xs leading-normal text-ink placeholder:text-faint focus:border-focus"
+              />
+              <View class="flex-row items-center gap-1.5">
+                <Button tone="primary" size="compact" testID="code-commit-btn" disabled={!canCommit()} class="flex-1" onPress={submitCommit}>
+                  {committing()
+                    ? t("web.shell.git.committing")
+                    : stagedPaths().length > 0
+                      ? t("web.shell.git.commitStaged", { count: stagedPaths().length })
+                      : t("web.shell.git.noStaged")}
+                </Button>
+                <If when={stagedPaths().length === 0 && unstagedPaths().length > 0}>
+                  <Button tone="plain" size="compact" icon="add" testID="code-commit-stage-all" onPress={() => act({ type: "stage", paths: unstagedPaths() })}>
+                    {t("web.shell.git.stageAll")}
+                  </Button>
+                </If>
+              </View>
+            </View>
+          </If>
+          <ConfirmDialog
+            open={pendingDiscardPath() !== null}
+            onClose={() => pendingDiscardPath.set(null)}
+            question={t("web.code.viewer.discardAsk", { path: pendingDiscardPath() ?? "" })}
+            confirm={t("web.code.viewer.discard")}
+            testid="code-discard-confirm"
+            onConfirm={() => {
+              const target = untracked(pendingDiscardPath);
+              pendingDiscardPath.set(null);
+              if (target) act({ type: "discard", paths: [target] });
+            }}
+          />
         </View>
       </If>
 

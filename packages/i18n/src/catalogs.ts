@@ -980,7 +980,10 @@ export const catalogs = {
         unified: "统一视图",
         split: "并排对比",
         ignoreWhitespace: "忽略空白改动",
-        wordWrap: "自动换行",
+        prevHunk: "上一处变更",
+        nextHunk: "下一处变更",
+        discard: "丢弃",
+        discardAsk: "确认丢弃 {path} 中的未提交改动？此操作无法撤销。",
         viewSource: "查看完整源码",
         viewDiff: "查看改动",
         copiedPath: "已复制路径",
@@ -3402,6 +3405,7 @@ export const catalogs = {
         platform: { ios: "iOS", android: "Android", cli: "命令行", machine: "执行机", sandbox: "沙箱", other: "其他设备" },
         lastSeen: "最近活跃：{time}",
         revoke: "撤销",
+        revokeAsk: "确认吊销设备 {name} 的访问权限？之后需要重新配对。",
         empty: "还没有配对过设备。",
       },
       mobile: {
@@ -3446,6 +3450,7 @@ export const catalogs = {
         switchAction: "连接远端总控",
         changeAction: "更换远端地址",
         resetAction: "恢复本机内嵌",
+        resetAsk: "确认将总控端重置回本机内嵌模式？",
         methodLabel: "认证方式",
         method: { pair: "配对码", token: "令牌" },
         urlLabel: "总控端地址",
@@ -4149,6 +4154,8 @@ export const catalogs = {
         update: "更新配置",
         reinstall: "重新写入",
         uninstall: "移除接入",
+        uninstallAsk: "确认从 {label} 移除 VibeValley MCP 配置？",
+        relatedLinks: "接入外部 MCP 服务请在「环境」配置，按角色绑定 MCP 请在「队友」配置。",
         copySnippet: "复制配置",
         copiedSnippet: "MCP 配置片段已复制",
         installedToast: "已为 {label} 写入 MCP 配置",
@@ -4171,7 +4178,11 @@ export const catalogs = {
         cleanedLegacyToast: "已清理 {count} 处旧版全局 MCP 配置",
         params: "接入参数",
         hostsTitle: "本机编码工具",
+        openRuntimes: "外部 MCP（环境）",
+        openTeam: "角色绑定（队友）",
       },
+      unsavedSwitchAsk: "当前页面有未保存的改动，确定放弃并切换吗？",
+      shortcuts: "快捷键",
       data: {
         storageTitle: "存储后端",
         backend: "当前后端",
@@ -5710,7 +5721,10 @@ export const catalogs = {
         unified: "Unified",
         split: "Split",
         ignoreWhitespace: "Ignore whitespace",
-        wordWrap: "Word wrap",
+        prevHunk: "Previous hunk",
+        nextHunk: "Next hunk",
+        discard: "Discard",
+        discardAsk: "Discard uncommitted changes in {path}? This cannot be undone.",
         viewSource: "View full source",
         viewDiff: "View diff",
         copiedPath: "Path copied",
@@ -8245,6 +8259,7 @@ export const catalogs = {
         platform: { ios: "iOS", android: "Android", cli: "CLI", machine: "Machine", sandbox: "Sandbox", other: "Other" },
         lastSeen: "Last active: {time}",
         revoke: "Revoke",
+        revokeAsk: "Revoke access for {name}? The device will need to pair again.",
         empty: "No paired devices yet.",
       },
       mobile: {
@@ -8295,6 +8310,7 @@ export const catalogs = {
         switchAction: "Connect to remote",
         changeAction: "Change remote",
         resetAction: "Reset to local",
+        resetAsk: "Reset control plane back to the local embedded server?",
         methodLabel: "Authentication method",
         method: { pair: "Pairing code", token: "Bearer token" },
         urlLabel: "Control plane URL",
@@ -9012,6 +9028,8 @@ export const catalogs = {
         update: "Update",
         reinstall: "Reinstall",
         uninstall: "Uninstall",
+        uninstallAsk: "Remove VibeValley MCP configuration from {label}?",
+        relatedLinks: "External MCP servers are configured in Runtimes, and per-role bindings live in Teammates.",
         copySnippet: "Copy snippet",
         copiedSnippet: "MCP config snippet copied",
         installedToast: "Installed MCP config for {label}",
@@ -9034,7 +9052,11 @@ export const catalogs = {
         cleanedLegacyToast: "Removed {count} legacy global MCP config(s)",
         params: "Connection",
         hostsTitle: "Coding Tools",
+        openRuntimes: "External MCP (Runtimes)",
+        openTeam: "Role bindings (Teammates)",
       },
+      unsavedSwitchAsk: "You have unsaved changes. Discard them and switch sections?",
+      shortcuts: "Keyboard shortcuts",
       data: {
         storageTitle: "Storage Backend",
         backend: "Active backend",
@@ -10597,20 +10619,23 @@ export interface Messages {
   "web.code.tab.history": undefined;
   "web.code.title": undefined;
   "web.code.viewer.copiedPath": undefined;
+  "web.code.viewer.discard": undefined;
+  "web.code.viewer.discardAsk": { readonly path: string | number };
   "web.code.viewer.emptyHint": undefined;
   "web.code.viewer.emptyTitle": undefined;
   "web.code.viewer.ignoreWhitespace": undefined;
   "web.code.viewer.nativeCommitHint": { readonly sha: string | number };
   "web.code.viewer.nativeDiffHint": { readonly path: string | number };
   "web.code.viewer.nativeFileHint": { readonly path: string | number };
+  "web.code.viewer.nextHunk": undefined;
   "web.code.viewer.noRepoHint": undefined;
   "web.code.viewer.noRepoTitle": undefined;
+  "web.code.viewer.prevHunk": undefined;
   "web.code.viewer.split": undefined;
   "web.code.viewer.unified": undefined;
   "web.code.viewer.viewDiff": undefined;
   "web.code.viewer.viewOptions": undefined;
   "web.code.viewer.viewSource": undefined;
-  "web.code.viewer.wordWrap": undefined;
   "web.connector.connectors.always": undefined;
   "web.connector.connectors.cannotScan": undefined;
   "web.connector.connectors.channel": undefined;
@@ -13060,6 +13085,7 @@ export interface Messages {
   "web.remote.controlPlane.mode.remote": undefined;
   "web.remote.controlPlane.modeLabel": undefined;
   "web.remote.controlPlane.resetAction": undefined;
+  "web.remote.controlPlane.resetAsk": undefined;
   "web.remote.controlPlane.restartToEmbedded": undefined;
   "web.remote.controlPlane.restartToRemote": { readonly url: string | number };
   "web.remote.controlPlane.save": undefined;
@@ -13080,6 +13106,7 @@ export interface Messages {
   "web.remote.devices.platform.other": undefined;
   "web.remote.devices.platform.sandbox": undefined;
   "web.remote.devices.revoke": undefined;
+  "web.remote.devices.revokeAsk": { readonly name: string | number };
   "web.remote.devices.title": undefined;
   "web.remote.inbox.accept": undefined;
   "web.remote.inbox.answer": undefined;
@@ -13802,11 +13829,14 @@ export interface Messages {
   "web.setting.mcp.legacyGlobalTitle": undefined;
   "web.setting.mcp.noRepoSelected": undefined;
   "web.setting.mcp.notDetected": undefined;
+  "web.setting.mcp.openRuntimes": undefined;
+  "web.setting.mcp.openTeam": undefined;
   "web.setting.mcp.params": undefined;
   "web.setting.mcp.projectScopeHint": undefined;
   "web.setting.mcp.projectScopeTitle": undefined;
   "web.setting.mcp.refresh": undefined;
   "web.setting.mcp.reinstall": undefined;
+  "web.setting.mcp.relatedLinks": undefined;
   "web.setting.mcp.selectRepo": undefined;
   "web.setting.mcp.showSnippet": undefined;
   "web.setting.mcp.snippet": undefined;
@@ -13815,6 +13845,7 @@ export interface Messages {
   "web.setting.mcp.statusOutdated": { readonly current: string | number };
   "web.setting.mcp.statusUnsupported": undefined;
   "web.setting.mcp.uninstall": undefined;
+  "web.setting.mcp.uninstallAsk": { readonly label: string | number };
   "web.setting.mcp.uninstalledToast": { readonly label: string | number };
   "web.setting.mcp.update": undefined;
   "web.setting.memory.intro": undefined;
@@ -13884,6 +13915,7 @@ export interface Messages {
   "web.setting.remote.toggleLabel": undefined;
   "web.setting.scope.device": undefined;
   "web.setting.scope.farm": undefined;
+  "web.setting.shortcuts": undefined;
   "web.setting.source.address": { readonly label: string | number };
   "web.setting.source.closed": undefined;
   "web.setting.source.configure": { readonly label: string | number };
@@ -13901,6 +13933,7 @@ export interface Messages {
   "web.setting.source.userHint": undefined;
   "web.setting.source.write": undefined;
   "web.setting.source.writeHint": undefined;
+  "web.setting.unsavedSwitchAsk": undefined;
   "web.setting.words.about": undefined;
   "web.setting.words.appearance": undefined;
   "web.setting.words.chat": undefined;

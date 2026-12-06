@@ -424,6 +424,16 @@ impl Render for DiffView {
                             .on_click(cx.listener(|v, _, _, cx| v.toggle_ignore_whitespace(cx))),
                     )
                     .children((!self.prepared.is_empty()).then(|| {
+                        div()
+                            .flex_none()
+                            .flex()
+                            .flex_row()
+                            .items_center()
+                            .gap(px(2.0))
+                            .child(icon_button("prev-hunk", "moveUp", "Previous hunk", false, &colors).on_click(cx.listener(|v, _, _, cx| v.step_hunk(-1, cx))))
+                            .child(icon_button("next-hunk", "moveDown", "Next hunk", false, &colors).on_click(cx.listener(|v, _, _, cx| v.step_hunk(1, cx))))
+                    }))
+                    .children((!self.prepared.is_empty()).then(|| {
                         icon_button(
                             "expand-context",
                             if self.expansion.expand_all { "collapseAll" } else { "expandAll" },
@@ -783,12 +793,25 @@ impl Render for DiffView {
                         })
                         .collect()
                 })
+                .track_scroll(&self.scroll_handle)
                 .size_full()
                 .font_family(mono)
                 .text_size(px(font_size))
                 .into_any_element()
             }
         };
+        let embedded_error = self.embedded.then(|| self.error.clone()).flatten().map(|e| {
+            div()
+                .flex_none()
+                .px(px(12.0))
+                .py(px(6.0))
+                .bg(colors.removed_bg)
+                .border_b_1()
+                .border_color(colors.border)
+                .text_size(px(11.5))
+                .text_color(colors.danger)
+                .child(e)
+        });
         div()
             .id("diff")
             .track_focus(&self.focus)
@@ -798,7 +821,8 @@ impl Render for DiffView {
             .flex_col()
             .bg(colors.bg)
             .text_color(colors.text)
-            .child(toolbar)
+            .children((!self.embedded).then_some(toolbar))
+            .children(embedded_error)
             .child(div().flex_1().min_h_0().child(body))
     }
 }

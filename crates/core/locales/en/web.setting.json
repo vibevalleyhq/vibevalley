@@ -215,6 +215,8 @@
     "update": "Update",
     "reinstall": "Reinstall",
     "uninstall": "Uninstall",
+    "uninstallAsk": "Remove VibeValley MCP configuration from {label}?",
+    "relatedLinks": "External MCP servers are configured in Runtimes, and per-role bindings live in Teammates.",
     "copySnippet": "Copy snippet",
     "copiedSnippet": "MCP config snippet copied",
     "installedToast": "Installed MCP config for {label}",
@@ -236,8 +238,12 @@
     "cleanupLegacyGlobal": "Clean legacy global",
     "cleanedLegacyToast": "Removed {count} legacy global MCP config(s)",
     "params": "Connection",
-    "hostsTitle": "Coding Tools"
+    "hostsTitle": "Coding Tools",
+    "openRuntimes": "External MCP (Runtimes)",
+    "openTeam": "Role bindings (Teammates)"
   },
+  "unsavedSwitchAsk": "You have unsaved changes. Discard them and switch sections?",
+  "shortcuts": "Keyboard shortcuts",
   "data": {
     "storageTitle": "Storage Backend",
     "backend": "Active backend",

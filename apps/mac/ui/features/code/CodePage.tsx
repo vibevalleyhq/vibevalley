@@ -9,6 +9,7 @@ import { IconButton } from "../../design/IconButton";
 import { Popover } from "../../design/Popover";
 import { usePaneWidth } from "../../design/Splitter";
 import { toast } from "../../design/toasts";
+import { useActive } from "../../infra/base/activity";
 import { useNow } from "../../infra/base/dom";
 import { act, frame } from "../../infra/bridge";
 import { readHostParams } from "../../infra/hostParams";
@@ -30,11 +31,11 @@ interface CodeViewportProps {
   readonly commitId: string;
   readonly mode: DiffDisplayMode;
   readonly ignoreWhitespace: boolean;
-  readonly wordWrap: boolean;
+  readonly hunkNavSeq: string;
 }
 
 const NativeCodeViewport = nativeComponent<CodeViewportProps>("vv.code-viewport", {
-  props: ["active", "kind", "repoPath", "path", "staged", "commitId", "mode", "ignoreWhitespace", "wordWrap"],
+  props: ["active", "kind", "repoPath", "path", "staged", "commitId", "mode", "ignoreWhitespace", "hunkNavSeq"],
 });
 
 const codeCommitFilesQuery = defineEndpointQuery("host.codeCommitFiles");
@@ -65,7 +66,8 @@ export function CodePage(_props: { readonly rest: string }) {
 
   const diffMode = signal<DiffDisplayMode>("unified");
   const ignoreWhitespace = signal(false);
-  const wordWrap = signal(false);
+  const hunkNavSeq = signal("");
+  let hunkNavTick = 0;
   const viewAsSource = signal(false);
   const optionsOpen = signal(false);
 
@@ -130,27 +132,47 @@ export function CodePage(_props: { readonly rest: string }) {
     () => gitFrame()?.worktrees?.find((w) => w.current)?.path ?? railFrame()?.projects?.find((p) => p.active)?.path ?? activeRepo()?.path ?? "",
   );
   const isGlobalShell = () => readHostParams().globalShell;
+  const routeActive = useActive();
   const location = useLocation();
-  const onCodeRoute = computed(() => location().pathname === "/code" || location().pathname.startsWith("/code/"));
+  const onCodeRoute = computed(() => routeActive() && (location().pathname === "/code" || location().pathname.startsWith("/code/")));
 
-  // Keyboard navigation: Up/Down step changed files, S toggles Split/Unified.
-  const stepChange = (delta: number) => {
-    if (tab() !== "changes") return false;
-    const items = changeItems();
-    if (items.length === 0) return false;
-    const idx = items.findIndex((i) => i.id === selectedChangeId());
-    const nextIdx = idx < 0 ? 0 : Math.max(0, Math.min(items.length - 1, idx + delta));
-    selectedChangeId.set(items[nextIdx].id);
+  // Keyboard navigation: Up/Down step changed files or commits, [/] step hunks, S toggles Split/Unified.
+  const stepSelection = (delta: number) => {
+    if (!onCodeRoute()) return false;
+    if (tab() === "changes") {
+      const items = changeItems();
+      if (items.length === 0) return false;
+      const idx = items.findIndex((i) => i.id === selectedChangeId());
+      const nextIdx = idx < 0 ? 0 : Math.max(0, Math.min(items.length - 1, idx + delta));
+      selectedChangeId.set(items[nextIdx].id);
+      viewAsSource.set(false);
+      return true;
+    }
+    const commits = filteredCommits();
+    if (commits.length === 0) return false;
+    const idx = commits.findIndex((c) => c.id === selectedCommitId());
+    const nextIdx = idx < 0 ? 0 : Math.max(0, Math.min(commits.length - 1, idx + delta));
+    selectedCommitId.set(commits[nextIdx].id);
+    selectedCommitFile.set(null);
     viewAsSource.set(false);
+    return true;
+  };
+
+  const stepHunk = (dir: "prev" | "next") => {
+    if (!onCodeRoute() || focusedViewport().kind !== "diff") return false;
+    hunkNavTick += 1;
+    hunkNavSeq.set(`${dir}:${hunkNavTick}`);
     return true;
   };
 
   keymap.bind(
     {
-      down: () => stepChange(1),
-      up: () => stepChange(-1),
+      down: () => stepSelection(1),
+      up: () => stepSelection(-1),
+      "[": () => stepHunk("prev"),
+      "]": () => stepHunk("next"),
       s: () => {
-        if (focusedViewport().kind !== "diff") return false;
+        if (!onCodeRoute() || focusedViewport().kind !== "diff") return false;
         diffMode.set(diffMode() === "unified" ? "split" : "unified");
         return true;
       },
@@ -211,6 +233,7 @@ export function CodePage(_props: { readonly rest: string }) {
             viewAsSource.set(false);
           }}
           nowMs={now()}
+          active={onCodeRoute()}
         />
 
         {/* Zone 3: Right Pane */}
@@ -250,6 +273,11 @@ export function CodePage(_props: { readonly rest: string }) {
 
             <View class="shrink-0 flex-row items-center gap-1.5">
               <If when={focusedViewport().kind === "diff"}>
+                <View class="flex-row items-center gap-0.5">
+                  <IconButton testid="code-hunk-prev" icon="moveUp" label={t("web.code.viewer.prevHunk")} size={14} onClick={() => void stepHunk("prev")} />
+                  <IconButton testid="code-hunk-next" icon="moveDown" label={t("web.code.viewer.nextHunk")} size={14} onClick={() => void stepHunk("next")} />
+                </View>
+
                 <View class="flex-row items-center rounded-md border border-line bg-side p-0.5">
                   <View
                     role="button"
@@ -297,17 +325,6 @@ export function CodePage(_props: { readonly rest: string }) {
                         <Icon name="check" size={13} tone="accent" />
                       </If>
                     </View>
-                    <View
-                      role="button"
-                      testID="code-opt-word-wrap"
-                      onPress={() => wordWrap.set(!wordWrap())}
-                      class="cursor-pointer flex-row items-center justify-between rounded-md px-2 py-1.5 hover:bg-hover"
-                    >
-                      <Text class="text-xs text-ink">{t("web.code.viewer.wordWrap")}</Text>
-                      <If when={wordWrap()}>
-                        <Icon name="check" size={13} tone="accent" />
-                      </If>
-                    </View>
                   </View>
                 </Popover>
               </If>
@@ -351,7 +368,7 @@ export function CodePage(_props: { readonly rest: string }) {
                   commitId={focusedViewport().commitId ?? ""}
                   mode={diffMode()}
                   ignoreWhitespace={ignoreWhitespace()}
-                  wordWrap={wordWrap()}
+                  hunkNavSeq={hunkNavSeq()}
                 />
               }
             >
