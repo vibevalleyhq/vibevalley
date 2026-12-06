@@ -1,7 +1,7 @@
-use v_diorama::TimeOfDay;
+use v_diorama::{TimeOfDay, WeatherKind};
 
 use super::bridge::{DioramaSlice, pump_diorama_slices};
-use super::hud::{HudPalette, hud_cutaway_label_key, hud_tod_label_key, phone_overlay_size, resolve_dark};
+use super::hud::{HudPalette, hud_cutaway_label_key, hud_tod_label_key, hud_weather_label_key, phone_overlay_size, resolve_dark};
 use crate::diorama::phone::Phone;
 
 #[test]
@@ -53,6 +53,12 @@ fn hud_i18n_keys_resolve_in_zh_and_en() {
         hud_tod_label_key(TimeOfDay::Night),
         hud_cutaway_label_key(false),
         hud_cutaway_label_key(true),
+        hud_weather_label_key(WeatherKind::Clear),
+        hud_weather_label_key(WeatherKind::Blossom),
+        hud_weather_label_key(WeatherKind::Rain),
+        "web.farm.hud.minimap",
+        "web.farm.hud.photoMode",
+        "web.farm.hud.photoHint",
         "web.farm.hud.village",
         "web.farm.hud.town",
         "web.farm.hud.overview",

@@ -17,4 +17,5 @@ pub use foley::{SoundKind, synthesize_wav};
 pub use nav::{LandZone, NavGraph, PlacementStatus, is_in_canal, surface_height_at, validate_placement};
 pub use pixel::{FrameStats, PixelRenderer, PixelSceneInput, pick_pixel, prepare_pixel_input, project_pixel_anchors};
 pub use rig::{PuppetAnimState, PuppetRig};
+pub use v_pixel::{EmoteKind, FxSystem, WeatherKind};
 pub use world::{DioramaHit, DioramaWorld, PlotStage, TimeOfDay};

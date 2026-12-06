@@ -127,13 +127,14 @@ impl DioramaView {
         Some((nx, ny))
     }
 
-    fn schedule_pump(&mut self, cx: &mut Context<Self>) {
+    fn schedule_pump(&mut self, cx: &mut Context<Self>, fast: bool) {
         if self.pump_scheduled {
             return;
         }
         self.pump_scheduled = true;
+        let delay = Duration::from_millis(if fast { 16 } else { 66 });
         cx.spawn(async move |this, cx| {
-            cx.background_executor().timer(Duration::from_millis(66)).await;
+            cx.background_executor().timer(delay).await;
             let _ = this.update(cx, |v, cx| {
                 v.pump_scheduled = false;
                 if let SceneState::Ready(d) = &v.scene
@@ -219,6 +220,8 @@ impl DioramaView {
         json!({
             "kind": self.kind,
             "frames_seen": self.frames_seen,
+            "show_minimap": self.show_minimap,
+            "photo_mode": self.photo_mode,
             "scene": scene,
             "placed": placed,
             "taps": self.taps,
@@ -258,11 +261,12 @@ impl Render for DioramaView {
                 self.phone = None;
             }
             sounds.extend(d.drain_sounds());
-            if active || (d.latest_bgra().is_none() && !d.is_hibernated()) {
-                if allow_animation && d.is_active_motion() {
+            if active || d.changed_since_submit() || (d.needs_pump(allow_animation) && !d.is_hibernated()) {
+                if allow_animation && d.is_active_motion() && active {
                     window.request_animation_frame();
                 } else if d.needs_pump(allow_animation) {
-                    self.schedule_pump(cx);
+                    let fast = d.has_pending_worker_frame();
+                    self.schedule_pump(cx, fast);
                 }
             } else if !d.is_hibernated() {
                 self.schedule_hibernate_check(cx);
@@ -316,7 +320,9 @@ impl Render for DioramaView {
                 let SceneState::Ready(d) = &mut v.scene else { return };
                 match e.keystroke.key.as_str() {
                     "escape" => {
-                        if d.phone.open {
+                        if v.photo_mode {
+                            v.photo_mode = false;
+                        } else if d.phone.open {
                             d.phone.close();
                         } else if !d.exit_focus() && d.world.roof_cutaway_open() {
                             d.world.set_roof_cutaway(false);
@@ -326,6 +332,21 @@ impl Render for DioramaView {
                     " " | "space" => {
                         d.toggle_cutaway();
                     }
+                    "e" => {
+                        d.cycle_weather();
+                    }
+                    "m" => {
+                        v.show_minimap = !v.show_minimap;
+                    }
+                    "f" => {
+                        v.photo_mode = !v.photo_mode;
+                    }
+                    "w" | "up" => d.pan(0.0, 28.0),
+                    "s" | "down" => d.pan(0.0, -28.0),
+                    "a" | "left" => d.pan(28.0, 0.0),
+                    "d" | "right" => d.pan(-28.0, 0.0),
+                    "=" | "+" => d.zoom_at(1.2, 0.5, 0.5),
+                    "-" => d.zoom_at(-1.2, 0.5, 0.5),
                     "r" => d.reset_camera(),
                     "p" => {
                         if d.phone.open {

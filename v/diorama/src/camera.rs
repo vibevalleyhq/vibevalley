@@ -175,17 +175,23 @@ impl CameraRig {
         let scale = 0.015 * self.zoom_scale;
         let wx = (-dx_screen * cy - dy_screen * sy) * scale;
         let wz = (-dy_screen * cy + dx_screen * sy) * scale;
-        self.target_pan.x = (self.target_pan.x + wx).clamp(-5.5, 5.5);
-        self.target_pan.z = (self.target_pan.z + wz).clamp(-5.5, 5.5);
+        self.target_pan.x = (self.target_pan.x + wx).clamp(-8.5, 8.5);
+        self.target_pan.z = (self.target_pan.z + wz).clamp(-8.5, 8.5);
         // Immediate partial response + smooth inertia catch-up
         self.pan_offset = self.pan_offset.lerp(self.target_pan, 0.55);
     }
 
     /// Sets pan offset directly (used by minimap click-to-pan so target stays synced with inertia).
     pub fn set_pan_offset(&mut self, offset: Vec3) {
-        let clamped = Vec3::new(offset.x.clamp(-5.5, 5.5), 0.0, offset.z.clamp(-5.5, 5.5));
+        let clamped = Vec3::new(offset.x.clamp(-8.5, 8.5), 0.0, offset.z.clamp(-8.5, 8.5));
         self.pan_offset = clamped;
         self.target_pan = clamped;
+    }
+
+    /// Smoothly glides pan offset toward `offset` via camera inertia (used by interactive minimap clicks).
+    pub fn smooth_pan_to(&mut self, offset: Vec3) {
+        self.target_pan = Vec3::new(offset.x.clamp(-8.5, 8.5), 0.0, offset.z.clamp(-8.5, 8.5));
+        self.pan_offset = self.pan_offset.lerp(self.target_pan, 0.28);
     }
 
     pub fn zoom(&mut self, delta: f32) {
@@ -218,8 +224,8 @@ impl CameraRig {
         if let Some((hx, hz)) = before {
             let cur_target = self.cur.target.add(self.target_pan);
             let ratio = 1.0 - (next_zoom / prev_target_zoom);
-            self.target_pan.x = (self.target_pan.x + (hx - cur_target.x) * ratio * 0.65).clamp(-5.5, 5.5);
-            self.target_pan.z = (self.target_pan.z + (hz - cur_target.z) * ratio * 0.65).clamp(-5.5, 5.5);
+            self.target_pan.x = (self.target_pan.x + (hx - cur_target.x) * ratio * 0.65).clamp(-8.5, 8.5);
+            self.target_pan.z = (self.target_pan.z + (hz - cur_target.z) * ratio * 0.65).clamp(-8.5, 8.5);
         }
         self.zoom_scale += (self.target_zoom - self.zoom_scale) * 0.45;
         self.pan_offset = self.pan_offset.lerp(self.target_pan, 0.45);

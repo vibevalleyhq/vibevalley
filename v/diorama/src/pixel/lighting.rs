@@ -4,6 +4,7 @@ use super::actors::{PixelHelper, PixelPlot};
 use super::gbuf::{AtmosphereConfig, IsoProj, MoodLight, PointLight};
 use super::iso_art::plot_iso_rect;
 use crate::world::{PlotStage, TimeOfDay};
+use v_pixel::WeatherKind;
 
 pub fn mood_for_tod(tod: TimeOfDay) -> MoodLight {
     match tod {
@@ -38,17 +39,26 @@ pub fn mood_for_tod(tod: TimeOfDay) -> MoodLight {
     }
 }
 
-pub fn atmosphere_for_tod(prev_tod: TimeOfDay, tod: TimeOfDay, tod_blend: f32, elapsed: f32) -> AtmosphereConfig {
+pub fn atmosphere_for_tod(prev_tod: TimeOfDay, tod: TimeOfDay, tod_blend: f32, weather: WeatherKind, elapsed: f32) -> AtmosphereConfig {
     let mood = MoodLight::lerp(mood_for_tod(prev_tod), mood_for_tod(tod), tod_blend);
-    let (god_ray_strength, god_ray_color, god_ray_from_left) = match tod {
-        TimeOfDay::Dawn => (0.10, [1.0, 0.86, 0.64], true),
-        TimeOfDay::Dusk => (0.12, [1.0, 0.68, 0.40], false),
-        _ => (0.0, [1.0, 0.85, 0.65], false),
+    let wet = weather.wetness();
+    let (god_ray_strength, god_ray_color, god_ray_from_left) = if wet > 0.5 {
+        (0.0, [1.0, 0.85, 0.65], false)
+    } else {
+        match tod {
+            TimeOfDay::Dawn => (0.10, [1.0, 0.86, 0.64], true),
+            TimeOfDay::Dusk => (0.12, [1.0, 0.68, 0.40], false),
+            _ => (0.0, [1.0, 0.85, 0.65], false),
+        }
     };
-    let cloud_shadow_strength = match tod {
-        TimeOfDay::Noon => 0.09,
-        TimeOfDay::Dawn => 0.05,
-        _ => 0.0,
+    let cloud_shadow_strength = if wet > 0.5 {
+        0.0
+    } else {
+        match tod {
+            TimeOfDay::Noon => 0.09,
+            TimeOfDay::Dawn => 0.05,
+            _ => 0.0,
+        }
     };
     AtmosphereConfig {
         mood,
@@ -56,6 +66,7 @@ pub fn atmosphere_for_tod(prev_tod: TimeOfDay, tod: TimeOfDay, tod_blend: f32, e
         god_ray_color,
         god_ray_from_left,
         cloud_shadow_strength,
+        rain_wetness: wet,
         elapsed,
     }
 }

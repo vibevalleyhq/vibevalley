@@ -3,6 +3,7 @@
 
 mod bridge;
 mod hud;
+mod minimap;
 mod render;
 mod surface;
 #[cfg(test)]
@@ -67,6 +68,10 @@ pub struct DioramaView {
     sheet_request: Option<Value>,
     sheet: Option<(Entity<HostedView>, Subscription)>,
     last_dark: Option<bool>,
+    /// Interactive corner minimap toggle (hotkey `M`).
+    pub(super) show_minimap: bool,
+    /// Clean HUD-free postcard photo mode (hotkey `F` / `Esc`).
+    pub(super) photo_mode: bool,
     /// Only reveals the cold-load indicator after 150ms so fast loads never flash.
     show_loading: bool,
     _theme_sub: Subscription,
@@ -138,6 +143,8 @@ impl DioramaView {
             sheet_request: None,
             sheet: None,
             last_dark: None,
+            show_minimap: true,
+            photo_mode: false,
             show_loading: false,
             _theme_sub: theme_sub,
             _slice_task: slice_task,

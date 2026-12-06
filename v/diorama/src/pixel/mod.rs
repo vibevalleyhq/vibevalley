@@ -9,6 +9,7 @@ pub mod atmosphere;
 pub mod gbuf;
 pub mod iso_art;
 pub mod iso_buildings;
+pub mod iso_landmarks;
 pub mod iso_town;
 pub mod lighting;
 pub mod sprites;
@@ -19,6 +20,7 @@ use std::time::Instant;
 
 use crate::domain::ScreenAnchor;
 use crate::world::{DioramaHit, DioramaWorld, PlotStage, TimeOfDay, is_cutaway_building};
+use v_pixel::{FxSystem, WeatherKind};
 
 use actors::{PixelDecoration, PixelHelper, PixelPlot, draw_dynamic_world, helper_world_to_iso};
 use gbuf::{IsoProj, LightingScratch, PixelBuf, art_dims_for_aspect, iso_proj_from_world, shade_and_upscale_bgra, world_to_iso_uv};
@@ -40,8 +42,12 @@ pub struct PixelSceneInput {
     pub time_of_day: TimeOfDay,
     pub prev_tod: TimeOfDay,
     pub tod_blend: f32,
+    pub weather: WeatherKind,
     pub elapsed: f32,
     pub cutaway: bool,
+    pub cat_awake: bool,
+    pub hovered_outline: Option<(f32, f32, f32, f32, f32)>,
+    pub fx: FxSystem,
     pub plots: Vec<PixelPlot>,
     pub helpers: Vec<PixelHelper>,
     pub decorations: Vec<PixelDecoration>,
@@ -60,9 +66,20 @@ impl PixelSceneInput {
         ((self.proj.tile_w * 10.0).round() as i32).hash(&mut h);
         self.time_of_day.key().hash(&mut h);
         self.prev_tod.key().hash(&mut h);
+        self.weather.key().hash(&mut h);
         ((self.tod_blend * 100.0).round() as i32).hash(&mut h);
         ((self.elapsed * 30.0).round() as i32).hash(&mut h);
         self.cutaway.hash(&mut h);
+        self.cat_awake.hash(&mut h);
+        self.hovered_outline.is_some().hash(&mut h);
+        if let Some((u, v, du, dv, hh)) = self.hovered_outline {
+            ((u * 10.0).round() as i32).hash(&mut h);
+            ((v * 10.0).round() as i32).hash(&mut h);
+            ((du * 10.0).round() as i32).hash(&mut h);
+            ((dv * 10.0).round() as i32).hash(&mut h);
+            ((hh * 10.0).round() as i32).hash(&mut h);
+        }
+        self.fx.is_active().hash(&mut h);
         for p in &self.plots {
             p.index.hash(&mut h);
             (p.stage as u8).hash(&mut h);
@@ -107,7 +124,10 @@ impl PixelSceneInput {
 /// Captures an immutable snapshot of `DioramaWorld` for off-thread pixel rendering.
 pub fn prepare_pixel_input(world: &DioramaWorld, aspect: f32) -> PixelSceneInput {
     let (art_w, art_h) = art_dims_for_aspect(aspect);
-    let proj = iso_proj_from_world(world, art_w, art_h);
+    let mut proj = iso_proj_from_world(world, art_w, art_h);
+    let (shake_x, shake_y) = world.fx.trauma.offset(world.elapsed);
+    proj.origin_x += shake_x;
+    proj.origin_y += shake_y;
 
     let plots = world
         .plots
@@ -161,13 +181,34 @@ pub fn prepare_pixel_input(world: &DioramaWorld, aspect: f32) -> PixelSceneInput
         })
         .collect();
 
+    let hovered_outline = match &world.hovered {
+        Some(DioramaHit::Building { id, .. }) => world.buildings.iter().find(|b| &b.id == id).map(|b| {
+            let (bu, bv, bdu, bdv, _) = building_iso_box(&b.id, &b.asset);
+            let base_h = if bu < 10.6 && bv < 6.6 || (bu > 13.4 && bv < 7.2) { 10.4 } else { 4.4 };
+            (bu - 0.12, bv - 0.12, bdu + 0.24, bdv + 0.24, base_h)
+        }),
+        Some(DioramaHit::Prop { id, .. }) => match id.as_str() {
+            "calico_cat" => Some((2.05, 3.55, 0.72, 0.65, 10.6)),
+            "farm_well" => Some((9.05, 7.50, 1.05, 1.05, 4.4)),
+            "waterwheel" => Some((13.0, 1.75, 0.9, 1.0, 3.2)),
+            "waterside_pavilion" => Some((15.2, 13.3, 2.2, 2.2, 4.4)),
+            "canal_boat" => Some((11.2, 14.1, 1.3, 1.5, 3.2)),
+            _ => None,
+        },
+        _ => None,
+    };
+
     PixelSceneInput {
         proj,
         time_of_day: world.time_of_day,
         prev_tod: world.prev_tod,
         tod_blend: world.tod_blend,
+        weather: world.weather,
         elapsed: world.elapsed,
         cutaway: world.roof_cutaway_open,
+        cat_awake: world.cat_pet_timer > 0.0,
+        hovered_outline,
+        fx: world.fx.clone(),
         plots,
         helpers,
         decorations,
@@ -266,10 +307,14 @@ impl PixelRenderer {
             work,
             &input.proj,
             input.time_of_day,
+            input.weather,
             input.elapsed,
+            input.cat_awake,
+            input.hovered_outline,
             &input.plots,
             &input.helpers,
             &input.decorations,
+            &input.fx,
         );
 
         let lights = collect_scene_lights(
@@ -281,7 +326,7 @@ impl PixelRenderer {
             &input.plots,
             &input.helpers,
         );
-        let atmo = atmosphere_for_tod(input.prev_tod, input.time_of_day, input.tod_blend, input.elapsed);
+        let atmo = atmosphere_for_tod(input.prev_tod, input.time_of_day, input.tod_blend, input.weather, input.elapsed);
         let t_shade = Instant::now();
         shade_and_upscale_bgra(work, &atmo, &lights, &mut self.lighting_scratch, w, h, &mut out_bgra);
         let total_ms = t0.elapsed().as_secs_f32() * 1000.0;
@@ -352,6 +397,17 @@ pub fn pick_pixel(world: &DioramaWorld, nx: f32, ny: f32, aspect: f32) -> Dioram
         return hit;
     }
 
+    // 1b. Napping calico cat on Study veranda (interactive pettable secret!)
+    let (cat_sx, cat_sy) = proj.iso(2.4, 3.85, 11.0);
+    if (ax - cat_sx as f32).abs() <= 9.0 && (ay - cat_sy as f32).abs() <= 9.0 {
+        return DioramaHit::Prop {
+            id: "calico_cat".into(),
+            asset: "p_cat".into(),
+            label: "庭院三花猫（揉揉肚子）".into(),
+            is_lamp: false,
+        };
+    }
+
     // 2. Dynamic isometric diamond farm plots
     let (gu_f, gv_f) = proj.screen_to_iso(ax, ay, 6.0);
     let total = world.plots.len().clamp(1, 24);
@@ -379,8 +435,24 @@ pub fn pick_pixel(world: &DioramaWorld, nx: f32, ny: f32, aspect: f32) -> Dioram
         }
     }
 
-    // 4. Bridge / Canal / Pavilion decorative taps
+    // 4. Interactive world toybox landmarks: Farm Well, Waterwheel, Waterside Pavilion, Canal & Boats
     let (gu_c, gv_c) = proj.screen_to_iso(ax, ay, 4.0);
+    if (9.0..=10.1).contains(&gu_c) && (7.4..=8.6).contains(&gv_c) {
+        return DioramaHit::Prop {
+            id: "farm_well".into(),
+            asset: "p_well".into(),
+            label: "青石水井（打一桶清泉）".into(),
+            is_lamp: false,
+        };
+    }
+    if (12.9..=14.0).contains(&gu_c) && (1.6..=2.8).contains(&gv_c) {
+        return DioramaHit::Prop {
+            id: "waterwheel".into(),
+            asset: "p_waterwheel".into(),
+            label: "运河水车".into(),
+            is_lamp: false,
+        };
+    }
     if (15.1..=17.6).contains(&gu_c) && (13.2..=15.7).contains(&gv_c) {
         return DioramaHit::Prop {
             id: "waterside_pavilion".into(),

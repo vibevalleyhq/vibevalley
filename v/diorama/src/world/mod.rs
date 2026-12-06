@@ -22,6 +22,7 @@ use crate::camera::CameraRig;
 use crate::foley::SoundKind;
 use crate::nav::NavGraph;
 use crate::spring::FlapSpring;
+use v_pixel::{FxSystem, WeatherKind};
 
 use types::{AtlasSnapshot, EditAction};
 
@@ -34,6 +35,9 @@ pub struct DioramaWorld {
     pub time_of_day: TimeOfDay,
     pub prev_tod: TimeOfDay,
     pub tod_blend: f32,
+    pub weather: WeatherKind,
+    pub fx: FxSystem,
+    pub cat_pet_timer: f32,
     pub hovered: Option<DioramaHit>,
     pub selected: Option<DioramaHit>,
     pub editor_cursor: Option<EditorCursor>,

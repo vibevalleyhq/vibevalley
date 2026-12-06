@@ -210,4 +210,42 @@ impl PixelBuf {
             }
         }
     }
+
+    /// Screen-space directional cast shadows marched from ground/terrace pixels toward `(sun_dx, sun_dy)`
+    /// against tall architectural & foliage occluders (`occ >= 120`), baked into the static AO channel
+    /// at zero per-frame runtime cost.
+    pub fn bake_cast_shadows(&mut self, sun_dx: f32, sun_dy: f32, max_steps: i32, strength: u8) {
+        if strength == 0 || max_steps <= 0 {
+            return;
+        }
+        let len = sun_dx.hypot(sun_dy).max(1e-4);
+        let step_x = sun_dx / len;
+        let step_y = sun_dy / len;
+        let w = self.w as i32;
+        let h = self.h as i32;
+        for y in 0..h {
+            for x in 0..w {
+                let idx = (y as usize) * self.w + (x as usize);
+                let z = self.depth[idx];
+                // Only cast shadows onto mostly-horizontal surfaces (ground/terraces/decks/roofs)
+                if z >= 62_500 || self.emis[idx] > 0 || self.mat[idx] == MAT_UNLIT || self.ny[idx] > -48 {
+                    continue;
+                }
+                for step in 2..=max_steps {
+                    let sx = (x as f32 + step_x * step as f32).round() as i32;
+                    let sy = (y as f32 + step_y * step as f32).round() as i32;
+                    if sx < 0 || sy < 0 || sx >= w || sy >= h {
+                        break;
+                    }
+                    let s_idx = (sy as usize) * self.w + (sx as usize);
+                    if self.occ[s_idx] >= 120 && self.depth[s_idx].saturating_add(750) < z {
+                        let fade = 1.0 - (step as f32 / (max_steps as f32 + 2.0)) * 0.45;
+                        let level = (strength as f32 * fade).round() as u8;
+                        self.ao[idx] = self.ao[idx].max(level);
+                        break;
+                    }
+                }
+            }
+        }
+    }
 }

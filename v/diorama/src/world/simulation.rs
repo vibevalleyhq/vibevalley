@@ -1,6 +1,7 @@
 use crate::math::Vec3;
 use crate::nav::{is_in_canal, surface_height_at};
 use crate::rig::PuppetAnimState;
+use v_pixel::WeatherKind;
 
 use super::DioramaWorld;
 use super::types::PropState;
@@ -12,6 +13,9 @@ impl DioramaWorld {
         self.camera.is_moving()
             || self.tod_blend < 1.0
             || self.roof_cutaway_spring.is_moving()
+            || self.fx.is_active()
+            || self.cat_pet_timer > 0.0
+            || !matches!(self.weather, WeatherKind::Clear)
             || self.plots.iter().any(|p| p.crop_spring.is_moving() || p.sign_spring.is_moving())
             || self.buildings.iter().any(|b| b.spring.is_moving())
             || self.props.iter().any(|pr| pr.spring.is_moving())
@@ -47,6 +51,8 @@ impl DioramaWorld {
         self.elapsed += dt;
         self.camera.update(dt);
         self.roof_cutaway_spring.step(dt);
+        self.fx.step(dt);
+        self.cat_pet_timer = (self.cat_pet_timer - dt).max(0.0);
 
         if self.tod_blend < 1.0 {
             self.tod_blend = (self.tod_blend + elapsed / 1.1).min(1.0);

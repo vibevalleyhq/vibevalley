@@ -12,7 +12,7 @@ use v_diorama::pick::pick;
 use v_diorama::world::is_cutaway_building;
 use v_diorama::{
     CameraPreset, DecorationSync, DioramaHit, DioramaWorld, HelperTaskSync, PixelRenderer, PixelSceneInput, PlotStage, PlotTicketSync, ScreenAnchor, TimeOfDay,
-    YardSnapshotSync, prepare_pixel_input,
+    WeatherKind, YardSnapshotSync, prepare_pixel_input,
 };
 use vibevalley_protocol::{
     Agent, AgentRole, BoardSlice, CallState, CollabSlice, Crop, FarmFrame, GameEffect, HostSoundName, InboxSlice, Issue, IssueStage, IssueStageKind,
@@ -24,7 +24,6 @@ use super::phone::Phone;
 
 const IDLE_PACE_MS: u64 = 66;
 const ACTIVE_PACE_MS: u64 = 16;
-const CAMERA_SETTLE: Duration = Duration::from_millis(300);
 pub(super) const HIBERNATE_AFTER: Duration = Duration::from_secs(5);
 const ANCHOR_SYNC_INTERVAL: Duration = Duration::from_millis(250);
 pub const MAX_FARM_BEDS: usize = 24;
@@ -350,6 +349,10 @@ impl DioramaScene {
 
     pub fn touch(&mut self) {
         self.last_activity = Instant::now();
+        self.inactive_since = None;
+        if self.hibernated {
+            self.hibernated = false;
+        }
     }
 
     /// Reclaims GPU render targets, shadow maps, and CPU readback buffers when the diorama
@@ -407,6 +410,33 @@ impl DioramaScene {
         self.manual_tod = Some(tod);
         self.world.set_time_of_day(tod, snap);
         self.touch();
+    }
+
+    pub fn cycle_weather(&mut self) -> WeatherKind {
+        let next = self.world.cycle_weather();
+        self.sounds.push(match next {
+            WeatherKind::Rain => HostSoundName::Water,
+            WeatherKind::Blossom | WeatherKind::Clear => HostSoundName::Tap,
+        });
+        self.touch();
+        next
+    }
+
+    /// Smoothly glides the camera target to normalized `[0..1, 0..1]` island coordinates clicked on the minimap.
+    pub fn pan_to_minimap(&mut self, norm_u: f32, norm_v: f32) {
+        let wx = norm_u.clamp(0.0, 1.0) * 15.0 - 7.5;
+        let wz = norm_v.clamp(0.0, 1.0) * 12.0 - 6.5;
+        self.world.smooth_pan_camera_to(wx, wz);
+        self.touch();
+        self.refresh_anchors(true);
+    }
+
+    /// Returns normalized `[0..1, 0..1]` island coordinates of the current camera focus for the live minimap viewport box.
+    pub fn minimap_camera_norm(&self) -> (f32, f32) {
+        let target = self.world.camera.view_params(1.0).target;
+        let nx = ((target.x + 7.5) / 15.0).clamp(0.04, 0.96);
+        let ny = ((target.z + 6.5) / 12.0).clamp(0.04, 0.96);
+        (nx, ny)
     }
 
     pub fn set_camera_preset(&mut self, preset: CameraPreset) {
@@ -812,7 +842,7 @@ impl DioramaScene {
         let now = Instant::now();
         if active {
             self.wake();
-        } else {
+        } else if !self.changed_since_submit() && self.world.is_static_settled() {
             let since = *self.inactive_since.get_or_insert(now);
             if !self.hibernated && self.latest_frame.is_some() && now.duration_since(since) >= HIBERNATE_AFTER {
                 self.hibernate();
@@ -820,6 +850,11 @@ impl DioramaScene {
             if self.hibernated {
                 self.last_tick = now;
                 return;
+            }
+        } else {
+            self.inactive_since = None;
+            if self.hibernated {
+                self.hibernated = false;
             }
         }
 
@@ -853,7 +888,7 @@ impl DioramaScene {
             self.frame_gen = self.frame_gen.wrapping_add(1).max(1);
         }
 
-        if !active && self.latest_frame.is_some() {
+        if !active && self.latest_frame.is_some() && !self.changed_since_submit() && self.world.is_static_settled() {
             return;
         }
 
@@ -866,9 +901,9 @@ impl DioramaScene {
             return;
         }
 
-        let settled =
-            !animate || (self.latest_frame.is_some() && !self.world.camera.is_moving() && now.duration_since(self.last_camera_motion) >= CAMERA_SETTLE);
-        let (rw, rh) = align_render_dims(view_w, view_h, scale, settled);
+        // Keep crisp full-retina nearest-neighbor target constant across camera motion so
+        // GPUI's Metal dynamic texture is updated in-place without resize destroy/recreate flashes.
+        let (rw, rh) = align_render_dims(view_w, view_h, scale, true);
         if self.latest_frame.is_some() && !self.changed_since_submit() && self.world.is_static_settled() && self.last_submitted_dims == Some((rw, rh)) {
             self.skipped_idle_submits = self.skipped_idle_submits.saturating_add(1);
             return;
@@ -882,6 +917,40 @@ impl DioramaScene {
             return;
         }
 
+        // Zero-blank cold open: render the very first frame synchronously (~10ms) so opening
+        // `/farm` never flashes an empty background while the worker thread warms up.
+        if self.latest_frame.is_none() && !worker.busy.load(Ordering::Acquire) {
+            let mut guard = worker.renderer.lock();
+            if let Ok(Some((stats, bgra))) = guard.render_bgra_if_changed(&scene_input, rw, rh, Vec::new()) {
+                let needed_bytes = (rw as usize) * (rh as usize) * 4;
+                worker.expected_bytes.store(needed_bytes, Ordering::Relaxed);
+                let telemetry = TelemetrySnapshot {
+                    gpu_ms: stats.gpu_ms,
+                    readback_ms: stats.readback_ms,
+                    draw_calls: stats.draw_calls,
+                    shadow_cached: stats.static_shadow_cached,
+                    width: rw,
+                    height: rh,
+                };
+                self.last_telemetry = telemetry;
+                self.latest_frame = Some(RenderedFrame {
+                    width: rw,
+                    height: rh,
+                    bgra: PooledFrameBuf {
+                        data: Some(bgra),
+                        pool: worker.buf_pool.clone(),
+                        expected_bytes: worker.expected_bytes.clone(),
+                    },
+                    telemetry,
+                });
+                self.frame_gen = self.frame_gen.wrapping_add(1).max(1);
+                self.last_submit = now;
+                self.last_submitted_fingerprint = Some(fp);
+                self.last_submitted_dims = Some((rw, rh));
+                return;
+            }
+        }
+
         if worker.submit(RenderRequest {
             scene_input,
             width: rw,
@@ -893,11 +962,17 @@ impl DioramaScene {
         }
     }
 
+    pub fn has_pending_worker_frame(&self) -> bool {
+        self.worker
+            .as_ref()
+            .is_some_and(|w| w.busy.load(Ordering::Acquire) || w.completed.lock().is_some())
+    }
+
     pub fn is_active_motion(&self) -> bool {
         !self.hibernated && (self.latest_frame.is_none() || self.world.has_active_motion() || self.changed_since_submit())
     }
 
-    fn changed_since_submit(&self) -> bool {
+    pub fn changed_since_submit(&self) -> bool {
         self.last_activity > self.last_submit || self.last_camera_motion > self.last_submit
     }
 
@@ -987,10 +1062,19 @@ impl DioramaScene {
                 self.dispatch_building_opens(&opens)
             }
             DioramaHit::Helper { id, name, .. } => self.handle_helper_click(&id, name, secondary),
-            DioramaHit::Prop { label, .. } => {
+            DioramaHit::Prop { id, label, .. } => {
                 if !secondary {
-                    self.sounds.push(HostSoundName::Tap);
-                    self.show_toast(label);
+                    self.world.trigger_prop_fx(&id);
+                    let (sound, msg) = match id.as_str() {
+                        "calico_cat" => (HostSoundName::Tap, "三花猫舒服地打起了呼噜 ~"),
+                        "farm_well" => (HostSoundName::Water, "打起一桶清凉井水，水花四溅"),
+                        "canal_boat" => (HostSoundName::Water, "乌篷船在运河上荡起阵阵涟漪"),
+                        "waterwheel" => (HostSoundName::Water, "运河水车吱呀转动，激起清凉水雾"),
+                        "waterside_pavilion" => (HostSoundName::Tap, "临水凉亭清风拂面，落樱缤纷"),
+                        _ => (HostSoundName::Tap, label.as_str()),
+                    };
+                    self.sounds.push(sound);
+                    self.show_toast(msg);
                 }
                 DioramaAction::None
             }
@@ -1043,6 +1127,7 @@ impl DioramaScene {
         if secondary {
             return DioramaAction::None;
         }
+        self.world.trigger_helper_fx(id);
         self.sounds.push(HostSoundName::Tap);
         let (display_name, payload) = {
             let binding = self.helper_bindings.iter().find(|b| b.helper_id == id);
@@ -1080,6 +1165,8 @@ impl DioramaScene {
             }
             return DioramaAction::None;
         }
+
+        self.world.trigger_plot_fx(index, stage);
 
         if let Some(slot) = slot
             && (slot.issue.is_some() || slot.session.is_some())
@@ -1134,6 +1221,7 @@ impl DioramaScene {
         json!({
             "renderer": "diorama-pixel",
             "timeOfDay": format!("{:?}", self.world.time_of_day),
+            "weather": self.world.weather.key(),
             "focusedBuilding": self.world.focused_building,
             "roofCutaway": self.world.roof_cutaway_open(),
             "plots": self.world.plots.len(),
@@ -1524,5 +1612,31 @@ mod tests {
             .expect("resumed pixel render");
         assert!(resumed.is_some(), "post-hibernation frame must render fresh pixels");
         assert_eq!(scene.estimated_target_bytes(), allocated_bytes);
+    }
+
+    #[test]
+    fn weather_cycle_toybox_props_and_minimap_pan_drive_game_feedback() {
+        let mut scene = DioramaScene::new_for_test(Some("demo".into()));
+        assert_eq!(scene.world.weather, WeatherKind::Clear);
+        assert_eq!(scene.cycle_weather(), WeatherKind::Blossom);
+        assert_eq!(scene.cycle_weather(), WeatherKind::Rain);
+        assert_eq!(scene.cycle_weather(), WeatherKind::Clear);
+
+        // Minimap click glides smoothly toward the clicked island corner
+        let (x0, _) = scene.minimap_camera_norm();
+        scene.pan_to_minimap(0.85, 0.25);
+        let (x1, _) = scene.minimap_camera_norm();
+        assert!(x1 > x0, "clicking East Bank on minimap should pan right: {x0} -> {x1}");
+        assert!(scene.world.camera.is_moving());
+
+        // Interactive world secrets spawn live FX particles & emotes + wake calico cat
+        scene.world.fx.clear();
+        scene.world.trigger_prop_fx("calico_cat");
+        assert!(scene.world.fx.is_active());
+        assert!(scene.world.cat_pet_timer >= 2.5);
+
+        scene.world.fx.clear();
+        scene.world.trigger_prop_fx("farm_well");
+        assert!(scene.world.fx.is_active());
     }
 }

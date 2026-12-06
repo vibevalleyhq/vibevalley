@@ -6,9 +6,10 @@ use crate::domain::{DecorationSync, PlayerIntent, PlotActionOutcome, ScreenAncho
 use crate::foley::SoundKind;
 use crate::math::Vec3;
 use crate::nav::{NavGraph, surface_height_at};
-use crate::pixel::project_pixel_anchors;
+use crate::pixel::{iso_art::plot_iso_rect, project_pixel_anchors};
 use crate::rig::PuppetAnimState;
 use crate::spring::FlapSpring;
+use v_pixel::{EmoteKind, FxSystem, WeatherKind};
 
 use super::DioramaWorld;
 use super::layout::{build_scene_entities, village_plot_grid};
@@ -81,6 +82,9 @@ impl DioramaWorld {
             time_of_day: TimeOfDay::Noon,
             prev_tod: TimeOfDay::Noon,
             tod_blend: 1.0,
+            weather: WeatherKind::Clear,
+            fx: FxSystem::new(),
+            cat_pet_timer: 0.0,
             hovered: None,
             selected: None,
             editor_cursor: None,
@@ -487,6 +491,12 @@ impl DioramaWorld {
             self.roof_cutaway_spring.settle();
         } else {
             self.pending_sounds.push(if open { SoundKind::FoldUp } else { SoundKind::CardTap });
+            self.fx.trauma.add(0.28);
+            let seed = (self.elapsed * 60.0) as u32;
+            self.fx
+                .spawn_burst(2.4, 2.0, 26.0, 10.0, 10, &[0xe8decb, 0x98aecb, 0xf2c258], 2.2, 22.0, false, seed);
+            self.fx
+                .spawn_burst(15.4, 2.0, 24.0, 10.0, 10, &[0xc48b5c, 0x98aecb, 0xffe284], 2.2, 22.0, false, seed + 7);
         }
     }
 
@@ -526,6 +536,106 @@ impl DioramaWorld {
         self.prev_tod = self.time_of_day;
         self.time_of_day = tod;
         self.tod_blend = if snap { 1.0 } else { 0.0 };
+    }
+
+    pub fn set_weather(&mut self, weather: WeatherKind) {
+        if self.weather == weather {
+            return;
+        }
+        self.weather = weather;
+        self.pending_sounds.push(SoundKind::CardTap);
+    }
+
+    pub fn cycle_weather(&mut self) -> WeatherKind {
+        let next = self.weather.next();
+        self.set_weather(next);
+        next
+    }
+
+    /// Triggers tactile world-space particles, floating pixel emote, and subtle camera trauma for a plot click.
+    pub fn trigger_plot_fx(&mut self, index: usize, stage: PlotStage) {
+        let total = self.plots.len().clamp(1, 24);
+        let (pu, pv, pdu, pdv) = plot_iso_rect(index, total);
+        let cu = pu + pdu * 0.5;
+        let cv = pv + pdv * 0.5;
+        let seed = (self.elapsed * 60.0) as u32 + index as u32 * 13;
+        match stage {
+            PlotStage::Reviewing => {
+                self.fx
+                    .spawn_burst(cu, cv, 10.0, 5.8, 16, &[0xffe284, 0xffd252, 0xfff8d4], 2.6, 36.0, true, seed);
+                self.fx.spawn_emote(cu, cv, 12.0, EmoteKind::Star);
+                self.fx.trauma.add(0.42);
+            }
+            PlotStage::Asking => {
+                self.fx
+                    .spawn_burst(cu, cv, 9.0, 5.8, 12, &[0x86dcf8, 0x60afc0, 0xdcf8ff], 2.1, 30.0, false, seed);
+                self.fx.spawn_emote(cu, cv, 11.0, EmoteKind::WaterDrop);
+                self.fx.spawn_ripple(cu, cv, 6.2, 11.0, 0x86dcf8);
+            }
+            PlotStage::Empty => {
+                self.fx
+                    .spawn_burst(cu, cv, 7.0, 5.8, 10, &[0x825537, 0x8ecf54, 0xc4ea78], 1.8, 24.0, false, seed);
+                self.fx.spawn_emote(cu, cv, 10.0, EmoteKind::Sparkle);
+            }
+            _ => {
+                self.fx
+                    .spawn_burst(cu, cv, 8.0, 5.8, 8, &[0x8ecf54, 0xffe284, 0xf2b0be], 1.6, 22.0, false, seed);
+                self.fx.spawn_emote(cu, cv, 10.0, EmoteKind::Sparkle);
+            }
+        }
+    }
+
+    /// Triggers joyful Paper-Mario jump/flip & heart/note VFX when interacting with an animal teammate.
+    pub fn trigger_helper_fx(&mut self, id: &str) {
+        let seed = (self.elapsed * 60.0) as u32;
+        if let Some(h) = self.helpers.iter_mut().find(|h| h.id == id) {
+            h.rig.trigger_cardboard_flip();
+            h.celebrate_timer = h.celebrate_timer.max(1.4);
+            h.spring.impulse(5.5);
+            let (u, v, elev) = crate::pixel::actors::helper_world_to_iso(h.pos.x, h.pos.z);
+            self.fx
+                .spawn_burst(u, v, elev + 12.0, elev, 10, &[0xf29aa6, 0xffe484, 0xfff8d4], 1.8, 28.0, true, seed);
+            self.fx.spawn_emote(u, v, elev + 16.0, EmoteKind::Heart);
+        }
+    }
+
+    /// Triggers interactive world-toybox secrets (petting the calico cat, canal splash, well, pavilion, waterwheel).
+    pub fn trigger_prop_fx(&mut self, id: &str) {
+        let seed = (self.elapsed * 60.0) as u32;
+        match id {
+            "calico_cat" => {
+                self.cat_pet_timer = 2.8;
+                self.fx
+                    .spawn_burst(2.4, 3.85, 13.0, 10.2, 10, &[0xf29aa6, 0xffd8e0, 0xffe484], 1.5, 24.0, true, seed);
+                self.fx.spawn_emote(2.4, 3.85, 13.0, EmoteKind::Heart);
+            }
+            "canal_boat" => {
+                self.fx.spawn_ripple(11.9, 14.8, 2.7, 16.0, 0xa6dce4);
+                self.fx.spawn_ripple(12.15, 8.9, 2.7, 14.0, 0xa6dce4);
+                self.fx
+                    .spawn_burst(11.9, 14.8, 4.0, 2.6, 12, &[0xa6dce4, 0xdcf8ff, 0x60afc0], 2.0, 28.0, false, seed);
+                self.fx.spawn_emote(11.9, 14.8, 6.0, EmoteKind::WaterDrop);
+            }
+            "farm_well" => {
+                self.fx
+                    .spawn_burst(9.55, 8.0, 10.0, 4.2, 12, &[0x86dcf8, 0xdcf8ff, 0x60afc0], 1.6, 30.0, false, seed);
+                self.fx.spawn_emote(9.55, 8.0, 12.0, EmoteKind::WaterDrop);
+            }
+            "waterwheel" => {
+                self.fx.spawn_ripple(13.35, 2.25, 2.7, 14.0, 0xdcf4f8);
+                self.fx
+                    .spawn_burst(13.35, 2.25, 6.0, 2.6, 14, &[0xdcf4f8, 0xa6dce4, 0x60afc0], 2.0, 32.0, false, seed);
+                self.fx.spawn_emote(13.35, 2.25, 9.0, EmoteKind::WaterDrop);
+            }
+            "waterside_pavilion" => {
+                self.fx
+                    .spawn_burst(16.3, 14.4, 18.0, 4.2, 16, &[0xffdce4, 0xf2b0be, 0xffe696], 2.8, 26.0, true, seed);
+                self.fx.spawn_emote(16.3, 14.4, 20.0, EmoteKind::Note);
+            }
+            _ => {
+                self.fx.spawn_burst(10.0, 9.0, 10.0, 4.2, 8, &[0xffe484, 0xfff8d4], 1.8, 22.0, true, seed);
+            }
+        }
     }
 
     pub fn set_editor_cursor(&mut self, cursor: Option<EditorCursor>) {
@@ -608,13 +718,22 @@ impl DioramaWorld {
         self.pending_sounds.push(SoundKind::FoldUp);
     }
 
-    /// Pans the 3D camera target directly to `(world_x, world_z)` (used by minimap click-to-pan).
+    /// Pans the 3D camera target directly to `(world_x, world_z)` (used by tests & direct snaps).
     pub fn pan_camera_to(&mut self, world_x: f32, world_z: f32) {
         let base_target = self.camera.view_params(1.0).target.sub(self.camera.pan_offset);
-        let limit = (self.ground_size * 0.42).max(4.2);
+        let limit = (self.ground_size * 0.52).max(6.5);
         let nx = (world_x - base_target.x).clamp(-limit, limit);
         let nz = (world_z - base_target.z).clamp(-limit, limit);
         self.camera.set_pan_offset(Vec3::new(nx, 0.0, nz));
+    }
+
+    /// Smoothly glides the camera target toward `(world_x, world_z)` (used by interactive minimap clicks).
+    pub fn smooth_pan_camera_to(&mut self, world_x: f32, world_z: f32) {
+        let base_target = self.camera.view_params(1.0).target.sub(self.camera.pan_offset);
+        let limit = (self.ground_size * 0.52).max(6.5);
+        let nx = (world_x - base_target.x).clamp(-limit, limit);
+        let nz = (world_z - base_target.z).clamp(-limit, limit);
+        self.camera.smooth_pan_to(Vec3::new(nx, 0.0, nz));
     }
 
     pub fn settle_view(&mut self) {
@@ -640,6 +759,9 @@ impl DioramaWorld {
     /// [`Self::is_static_settled`] becomes `true` immediately.
     pub fn settle_all(&mut self) {
         self.settle_view();
+        self.fx.clear();
+        self.cat_pet_timer = 0.0;
+        self.weather = WeatherKind::Clear;
         for helper in &mut self.helpers {
             helper.path.clear();
             helper.celebrate_timer = 0.0;

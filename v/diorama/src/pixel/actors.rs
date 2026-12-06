@@ -11,6 +11,7 @@ use super::iso_art::{TreeKind, paint_iso_lantern, paint_iso_tree, plot_iso_rect}
 use super::sprites::{draw_animal_helper, species_for_helper};
 use crate::rig::PuppetAnimState;
 use crate::world::{PlotStage, TimeOfDay};
+use v_pixel::{FxSystem, WeatherKind, draw_weather_overlay};
 
 #[derive(Clone, Debug)]
 pub struct PixelPlot {
@@ -193,17 +194,23 @@ fn draw_alert_badge(pb: &mut PixelBuf, proj: &IsoProj, u: f32, v: f32, phase: f3
 }
 
 /// Paints canal ripples, lotus blossoms, swimming koi, bobbing 乌篷船, waving radio pennant,
-/// napping calico cat, unlocked decorations, chibi teammates, petals & fireflies!
+/// calico cat, unlocked decorations, animal teammates (with rain umbrellas!), VFX & dynamic weather!
+#[allow(clippy::too_many_arguments)]
 pub fn draw_dynamic_world(
     pb: &mut PixelBuf,
     proj: &IsoProj,
     tod: TimeOfDay,
+    weather: WeatherKind,
     elapsed: f32,
+    cat_awake: bool,
+    hovered_outline: Option<(f32, f32, f32, f32, f32)>,
     plots: &[PixelPlot],
     helpers: &[PixelHelper],
     decorations: &[PixelDecoration],
+    fx: &FxSystem,
 ) {
     let lamps_on = !matches!(tod, TimeOfDay::Noon);
+    let is_raining = matches!(weather, WeatherKind::Rain);
 
     // 1. Unlocked shop decorations placed cleanly on the island!
     for (idx, d) in decorations.iter().enumerate() {
@@ -219,11 +226,14 @@ pub fn draw_dynamic_world(
         }
     }
 
-    // 2. Dynamic crops & status icons
+    // 2. Dynamic crops & status icons + hovered building/toybox landmark outline
     draw_dynamic_plots(pb, proj, plots, elapsed);
+    if let Some((hu, hv, hdu, hdv, hh)) = hovered_outline {
+        draw_diamond_outline(pb, proj, hu, hv, hdu, hdv, hh, 0xffe484);
+    }
 
     // 3. Rooftop waving crimson radio pennant atop the East Workshop tower
-    let (fx, fy) = proj.iso(16.35, 1.35, 70.0);
+    let (flag_x, flag_y) = proj.iso(16.35, 1.35, 70.0);
     pb.brush.depth = iso_depth(16.35, 1.35, 72.0, -0.012);
     pb.brush.occ = 0;
     pb.brush.emis = 0;
@@ -232,7 +242,7 @@ pub fn draw_dynamic_world(
     for col in 0..14_i32 {
         let wave = ((elapsed * 5.0 - col as f32 * 0.45).sin() * 1.3).round() as i32;
         let tone = if ((col / 3) & 1) == 0 { CRIMSON[2] } else { CRIMSON[3] };
-        pb.fill_rect(fx + 2 + col, fy + wave, 1, 5, tone);
+        pb.fill_rect(flag_x + 2 + col, flag_y + wave, 1, 5, tone);
     }
     pb.brush.ztest = true;
 
@@ -309,12 +319,12 @@ pub fn draw_dynamic_world(
         draw_wupeng_boat(pb, bx, by + boat_bob, iso_depth(bu, bv, 7.0, -0.010), lamps_on);
     }
 
-    // 5. Napping calico cat curled on the sunny Study veranda
+    // 5. Calico cat on the sunny Study veranda (napping peacefully, or perked up & purring when petted!)
     let (cat_x, cat_y) = proj.iso(2.4, 3.85, 10.5);
     let breathe = i32::from((elapsed * 2.2).sin() > 0.35);
-    draw_calico_cat(pb, cat_x, cat_y, breathe, iso_depth(2.4, 3.85, 14.0, -0.008));
+    draw_calico_cat(pb, cat_x, cat_y, breathe, cat_awake, elapsed, iso_depth(2.4, 3.85, 14.0, -0.008));
 
-    // 6. Chibi teammates depth-sorted by (u + v)!
+    // 6. Papertrails animal teammates depth-sorted by (u + v)!
     let mut order: Vec<usize> = (0..helpers.len()).collect();
     order.sort_by(|&a, &b| {
         (helpers[a].u + helpers[a].v)
@@ -326,7 +336,7 @@ pub fn draw_dynamic_world(
         let (sx, sy) = proj.iso(h.u, h.v, h.h + 0.5);
         let z_a = iso_depth(h.u, h.v, h.h + 14.0, -0.012);
         let species = species_for_helper(&h.id, &h.asset);
-        draw_animal_helper(pb, sx, sy, z_a, species, h.anim_state, h.walk_phase, elapsed, h.dir_x, lamps_on);
+        draw_animal_helper(pb, sx, sy, z_a, species, h.anim_state, h.walk_phase, elapsed, h.dir_x, lamps_on, is_raining);
         if h.highlighted {
             pb.brush.depth = 1_550;
             pb.brush.emis = 105;
@@ -340,6 +350,10 @@ pub fn draw_dynamic_world(
 
     // 7. Living atmosphere: canal caustics, planar reflections, waterwheel foam, chimney smoke & ambient wildlife!
     draw_living_atmosphere(pb, proj, tod, elapsed, lamps_on);
+
+    // 8. Interactive VFX bursts, floating emotes, ripples & dynamic weather (Blossom storm / Misty Rain)!
+    fx.render(pb, proj);
+    draw_weather_overlay(pb, proj, weather, elapsed, matches!(tod, TimeOfDay::Night), 20.0, 17.5);
 }
 
 fn draw_wupeng_boat(pb: &mut PixelBuf, sx: i32, sy: i32, z: u16, lamps_on: bool) {
@@ -367,20 +381,36 @@ fn draw_wupeng_boat(pb: &mut PixelBuf, sx: i32, sy: i32, z: u16, lamps_on: bool)
     }
 }
 
-fn draw_calico_cat(pb: &mut PixelBuf, sx: i32, sy: i32, breathe: i32, z: u16) {
+fn draw_calico_cat(pb: &mut PixelBuf, sx: i32, sy: i32, breathe: i32, awake: bool, elapsed: f32, z: u16) {
     pb.brush.depth = z;
     pb.brush.occ = 0;
     pb.brush.emis = 0;
     pb.brush.mat = MAT_DEFAULT;
     pb.set_normal(N_TOP);
     pb.fill_rect(sx - 4, sy + 1, 9, 2, 0x20262c);
-    pb.fill_rect(sx - 4, sy - 2 - breathe, 8, 4 + breathe, 0xf2e8d4);
-    pb.fill_rect(sx - 2, sy - 2 - breathe, 4, 3, 0xd8823c);
-    pb.fill_rect(sx + 2, sy - 1, 2, 2, 0x3a2c24);
-    pb.fill_rect(sx - 4, sy - 3, 1, 2, 0xd8823c);
-    pb.fill_rect(sx - 2, sy - 3, 1, 2, 0x3a2c24);
-    pb.put(sx - 3, sy - 1, 0x241a16);
-    pb.fill_rect(sx + 3, sy, 2, 1, 0xd8823c);
+    if awake {
+        // Perked up happily sitting & wagging ginger tail after being petted!
+        let hop = i32::from((elapsed * 7.0).sin() > 0.4);
+        let wag = ((elapsed * 9.0).sin() * 1.5).round() as i32;
+        pb.fill_rect(sx - 3, sy - 4 - hop, 6, 5, 0xf2e8d4);
+        pb.fill_rect(sx - 2, sy - 4 - hop, 3, 3, 0xd8823c);
+        pb.fill_rect(sx - 4, sy - 8 - hop, 6, 4, 0xf2e8d4);
+        pb.fill_rect(sx - 4, sy - 10 - hop, 2, 2, 0xd8823c);
+        pb.fill_rect(sx, sy - 10 - hop, 2, 2, 0x3a2c24);
+        // Happy squinting "^ ^" eyes + rosy cheeks
+        pb.put(sx - 3, sy - 6 - hop, 0x241a16);
+        pb.put(sx - 1, sy - 6 - hop, 0x241a16);
+        pb.put(sx - 4, sy - 5 - hop, 0xf29aa6);
+        pb.fill_rect(sx + 3, sy - 4 + wag, 2, 3, 0xd8823c);
+    } else {
+        pb.fill_rect(sx - 4, sy - 2 - breathe, 8, 4 + breathe, 0xf2e8d4);
+        pb.fill_rect(sx - 2, sy - 2 - breathe, 4, 3, 0xd8823c);
+        pb.fill_rect(sx + 2, sy - 1, 2, 2, 0x3a2c24);
+        pb.fill_rect(sx - 4, sy - 3, 1, 2, 0xd8823c);
+        pb.fill_rect(sx - 2, sy - 3, 1, 2, 0x3a2c24);
+        pb.put(sx - 3, sy - 1, 0x241a16);
+        pb.fill_rect(sx + 3, sy, 2, 1, 0xd8823c);
+    }
 }
 
 /// Converts a world helper position `(x, z)` into crisp isometric `(u, v, h)` coordinates,

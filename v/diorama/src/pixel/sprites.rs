@@ -141,6 +141,7 @@ pub fn draw_animal_helper(
     elapsed: f32,
     dir_x: f32,
     lamps_on: bool,
+    is_raining: bool,
 ) {
     let p = palette_for(species);
     let f = if dir_x >= 0.0 { 1 } else { -1 };
@@ -372,6 +373,38 @@ pub fn draw_animal_helper(
             pb.fill_rect(sx - 3, by - 22, 7, 2, p.coat_hi);
             pb.put(sx, by - 23, p.coat);
         }
+    }
+
+    // 7b. Charming Jiangnan Oiled-Paper Umbrella (油纸伞) held overhead when it rains!
+    if is_raining {
+        let (umb_main, umb_hi, umb_rim) = match species {
+            Species::Rabbit => (0xc43c44_u32, 0xe86862_u32, 0xf6c878_u32),
+            Species::Fox => (0x2f5494, 0x5282c8, 0xe8e2d0),
+            Species::Bear => (0xc4943c, 0xe6be68, 0x5c3924),
+            Species::Owl => (0x6c488c, 0x9670ba, 0xf2d07a),
+            Species::Shiba => (0x347c54, 0x58a878, 0xf6e6b8),
+            Species::Cat => (0xd97490, 0xf4a8bc, 0xfff4e0),
+        };
+        let uy = if matches!(species, Species::Rabbit | Species::Fox) {
+            by - 27
+        } else {
+            by - 24
+        };
+        // Bamboo handle shaft held in paw
+        pb.brush.depth = z.saturating_sub(15);
+        pb.fill_rect(sx + f * 4, uy + 1, 1, (by - 9 - uy).max(8), 0x8f5d38);
+        // Classic domed Jiangnan oiled-paper canopy (油纸伞) with ink rim, bamboo ribs & gilded finial
+        pb.fill_rect(sx - 9, uy, 19, 2, INK);
+        pb.fill_rect(sx - 7, uy - 2, 15, 2, INK);
+        pb.fill_rect(sx - 4, uy - 3, 9, 1, INK);
+        pb.fill_rect(sx - 2, uy - 4, 5, 1, INK);
+        pb.fill_rect(sx - 8, uy, 17, 1, umb_rim);
+        pb.fill_rect(sx - 6, uy - 1, 13, 1, umb_main);
+        pb.fill_rect(sx - 5, uy - 2, 11, 1, umb_main);
+        pb.fill_rect(sx - 3, uy - 3, 7, 1, umb_hi);
+        pb.put(sx - 3, uy - 1, umb_hi);
+        pb.put(sx + 3, uy - 1, umb_hi);
+        pb.put(sx, uy - 4, 0xf6ce68);
     }
 
     // 8. Expressive floating pixel emote for Celebrate (★) or WaveAsk (?)

@@ -61,6 +61,7 @@ pub struct AtmosphereConfig {
     pub god_ray_color: [f32; 3],
     pub god_ray_from_left: bool,
     pub cloud_shadow_strength: f32,
+    pub rain_wetness: f32,
     pub elapsed: f32,
 }
 
@@ -205,6 +206,15 @@ pub fn shade_and_upscale_bgra(
                     lg += l.color[1] * fall;
                     lb += l.color[2] * fall;
                 }
+            }
+
+            // Wetness darkening & cool mist tint during rain (烟雨江南)
+            let wet = atmo.rain_wetness.clamp(0.0, 1.0);
+            if wet > 0.01 {
+                let wet_darken = 1.0 - wet * 0.14;
+                lr = lr * wet_darken + wet * 0.03;
+                lg = lg * wet_darken + wet * 0.05;
+                lb = lb * (1.0 - wet * 0.06) + wet * 0.09;
             }
 
             let max_c = lr.max(lg).max(lb);
