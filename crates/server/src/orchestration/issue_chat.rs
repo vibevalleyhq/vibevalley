@@ -112,14 +112,6 @@ impl IssueChat {
             coordinator: Mutex::new(None),
         });
 
-        super::outbox::register_session_reported_outbox(
-            &ctx,
-            super::outbox::SessionReportedTargets {
-                issue_chat: Some(Arc::downgrade(&ic)),
-                ..Default::default()
-            },
-        );
-
         let w_start = Arc::downgrade(&ic);
         let w_lag = Arc::downgrade(&ic);
         let w_item = Arc::downgrade(&ic);

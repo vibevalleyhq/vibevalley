@@ -29,7 +29,7 @@ use crate::channel::{ChannelEvent, Chat, Saying, to_message};
 use crate::connector::render::short_id;
 use crate::connector::{Connector, ConnectorHost, InboundDispatch, InboundHandled, Options as ConnectorOptions, app_of};
 use crate::context::text::clip_plain;
-use crate::context::{Context, OUTBOX_CONNECTOR_NOTIFY, OutboxConnectorNotify, OutboxSessionReported};
+use crate::context::{Context, OutboxSessionReported};
 use crate::issue::Board;
 use crate::service::DbError;
 use crate::setting::Setting;
@@ -356,30 +356,6 @@ impl ConnectorWorkflow {
             notify.seed_issues(&derived, &sessions, ctx.now());
         }
 
-        // Register durable Outbox connector notification handler.
-        {
-            let conn = connector.clone();
-            let ctx_ob = ctx.clone();
-            let push_targets = notify_options.push_targets.clone();
-            ctx.outbox.register(OUTBOX_CONNECTOR_NOTIFY, move |delivery| {
-                let conn = conn.clone();
-                let ctx_ob = ctx_ob.clone();
-                let push_targets = push_targets.clone();
-                async move {
-                    let payload: OutboxConnectorNotify = delivery.decode().map_err(|e| format!("invalid {OUTBOX_CONNECTOR_NOTIFY} payload: {e}"))?;
-                    let at = ctx_ob.now();
-                    let targets: Vec<ConnectorID> = match payload.connector {
-                        Some(id) => vec![id],
-                        None => push_targets.clone(),
-                    };
-                    for id in targets {
-                        conn.offer_notification(id, &payload.message_id, &payload.body, at).await;
-                    }
-                    Ok::<(), String>(())
-                }
-            });
-        }
-
         let cancel = ctx.task.child_token();
         {
             let connector = connector.clone();
@@ -464,7 +440,7 @@ impl ConnectorWorkflow {
             return Ok(None);
         }
         let channel_notify = event.channel_id.as_deref().map(|cid| self.chat.notify_of(cid)).unwrap_or(Notify::All);
-        let decision = self.notify.submit_event(&self.ctx, None, &event, channel_notify).await?;
+        let decision = self.notify.submit_event(&self.ctx, &self.connector, None, &event, channel_notify).await?;
         Ok(Some(decision))
     }
 
@@ -638,7 +614,7 @@ async fn process_board_slice(
     }
     for event in events {
         let channel_notify = event.channel_id.as_deref().map(|cid| chat.notify_of(cid)).unwrap_or(Notify::All);
-        let _ = notify.submit_event(ctx, None, &event, channel_notify).await;
+        let _ = notify.submit_event(ctx, connector, None, &event, channel_notify).await;
     }
 }
 
@@ -768,7 +744,7 @@ fn spawn_permission_watcher(
                             input: request.input,
                         },
                     };
-                    let _ = notify.submit_event(&ctx, None, &event, channel_notify).await;
+                    let _ = notify.submit_event(&ctx, &connector, None, &event, channel_notify).await;
                 }
                 PermissionEvent::Resolved { session_id, request_id } => {
                     connector.withdraw_push_message_all(&format!("push:perm:{session_id}:{request_id}")).await;

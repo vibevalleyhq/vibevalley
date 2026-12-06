@@ -11,7 +11,8 @@ use vibevalley_core::cron::{Zone, given_zone};
 use vibevalley_protocol::{ApiError, ConnectorID, Issue, Millis, Notify, Session, SessionView};
 
 use super::connector_digest::{PersonalEvent, format_personal_event, personal_event_for_issue};
-use crate::context::{Context, OutboxConnectorNotify, OutboxEvent};
+use crate::connector::Connector;
+use crate::context::Context;
 
 const MAX_DEDUPE_ENTRIES: usize = 2048;
 
@@ -285,10 +286,12 @@ impl NotifyRouter {
         (new_events, settled_messages)
     }
 
-    /// Evaluates quiet/dedupe/rate-limit rules and durably enqueues [`OutboxEvent::ConnectorNotify`].
+    /// Evaluates quiet/dedupe/rate-limit rules and enqueues directly into `connector_outbox`
+    /// with `available_at` (eliminating any intermediate `outbox_item` double-hop).
     pub async fn submit_event(
         &self,
         ctx: &Context,
+        connector: &Connector,
         target: Option<ConnectorID>,
         event: &PersonalEvent,
         channel_notify: Notify,
@@ -301,20 +304,39 @@ impl NotifyRouter {
             NotifyDecision::Suppress(_) => return Ok(decision),
         };
         let body = format_personal_event(event);
-        let payload = OutboxEvent::ConnectorNotify(OutboxConnectorNotify {
-            connector: target,
-            dedupe_key: event.dedupe_key.clone(),
-            message_id: event.outbox_message_id(),
-            issue_id: event.issue_id.clone(),
-            channel_id: event.channel_id.clone(),
-            body,
-            created_at: now_ms,
-            urgent: event.is_urgent(),
-        });
-        ctx.outbox.enqueue_event_at(&payload, available_at).await?;
-        if available_at <= now_ms {
-            ctx.outbox.wake();
+        let message_id = event.outbox_message_id();
+        let targets: Vec<ConnectorID> = match target {
+            Some(id) => vec![id],
+            None => self.options().push_targets,
+        };
+        for id in targets {
+            connector.offer_notification_at(id, &message_id, &body, now_ms, available_at).await;
         }
+        Ok(decision)
+    }
+
+    #[cfg(test)]
+    async fn submit_event_direct_store(
+        &self,
+        ctx: &Context,
+        target: ConnectorID,
+        event: &PersonalEvent,
+        channel_notify: Notify,
+    ) -> Result<NotifyDecision, ApiError> {
+        let now_ms = ctx.now();
+        let decision = self.gate.lock().evaluate(event, channel_notify, now_ms);
+        let available_at = match decision {
+            NotifyDecision::Allow => now_ms,
+            NotifyDecision::DeferUntil(at) => at,
+            NotifyDecision::Suppress(_) => return Ok(decision),
+        };
+        let body = format_personal_event(event);
+        let message_id = event.outbox_message_id();
+        ctx.service
+            .connector
+            .add_outgoing_once_at(target, &message_id, &[body], now_ms, available_at)
+            .await
+            .map_err(|e| ApiError::new(vibevalley_protocol::BizCode::InternalError, e.to_string()))?;
         Ok(decision)
     }
 }
@@ -434,17 +456,6 @@ mod tests {
             Arc::new(PublicDownload),
         ));
 
-        let delivered = Arc::new(Mutex::new(Vec::<String>::new()));
-        let delivered_tx = delivered.clone();
-        outbox.register(crate::context::OUTBOX_CONNECTOR_NOTIFY, move |item| {
-            let delivered_tx = delivered_tx.clone();
-            async move {
-                let p: OutboxConnectorNotify = item.decode().map_err(|e| e.to_string())?;
-                delivered_tx.lock().push(p.message_id);
-                Ok::<(), String>(())
-            }
-        });
-
         let router = NotifyRouter::new(NotifyOptions {
             rate_limit_max: 1,
             rate_limit_window: Duration::from_secs(60),
@@ -456,30 +467,44 @@ mod tests {
         let e2 = sample_event("i2", "k2", PersonalEventKind::IssueReviewing { summary: "ready 2".into() });
 
         assert_eq!(
-            router.submit_event(&ctx, Some(ConnectorID::Weixin), &e1, Notify::All).await.unwrap(),
+            router.submit_event_direct_store(&ctx, ConnectorID::Weixin, &e1, Notify::All).await.unwrap(),
             NotifyDecision::Allow
         );
-        // Second event within 60s window is deferred in Outbox until now + 60s.
+        // Second event within 60s window is deferred directly in connector_outbox until now + 60s.
         assert_eq!(
-            router.submit_event(&ctx, Some(ConnectorID::Weixin), &e2, Notify::All).await.unwrap(),
+            router.submit_event_direct_store(&ctx, ConnectorID::Weixin, &e2, Notify::All).await.unwrap(),
             NotifyDecision::DeferUntil(1_700_000_060_000)
         );
-        // Duplicate is suppressed before touching Outbox.
+        // Duplicate is suppressed before touching connector_outbox.
         assert_eq!(
-            router.submit_event(&ctx, Some(ConnectorID::Weixin), &e1, Notify::All).await.unwrap(),
+            router.submit_event_direct_store(&ctx, ConnectorID::Weixin, &e1, Notify::All).await.unwrap(),
             NotifyDecision::Suppress(SuppressReason::Duplicate)
         );
 
-        // Drain at t=0 only delivers e1; e2 waits until t+60s.
-        assert_eq!(outbox.drain_once(clock.now_ms()).await.unwrap(), 1);
-        assert_eq!(delivered.lock().len(), 1);
+        // Due query at t=0 only returns e1; e2 waits in connector_outbox until t+60s.
+        let due_t0 = service.connector.pending_outgoing_due(ConnectorID::Weixin, clock.now_ms()).await.unwrap();
+        assert_eq!(due_t0.len(), 1);
+        assert_eq!(due_t0[0].message, e1.outbox_message_id());
+        service.connector.sent(&[due_t0[0].seq], clock.now_ms(), "ext-1").await.unwrap();
 
+        assert_eq!(
+            service.connector.next_pending_outgoing_at(ConnectorID::Weixin).await.unwrap(),
+            Some(1_700_000_060_000)
+        );
         clock.advance(Duration::from_secs(59));
-        assert_eq!(outbox.drain_once(clock.now_ms()).await.unwrap(), 0);
+        assert!(
+            service
+                .connector
+                .pending_outgoing_due(ConnectorID::Weixin, clock.now_ms())
+                .await
+                .unwrap()
+                .is_empty()
+        );
 
         clock.advance(Duration::from_secs(1));
-        assert_eq!(outbox.drain_once(clock.now_ms()).await.unwrap(), 1);
-        assert_eq!(delivered.lock().len(), 2);
+        let due_t60 = service.connector.pending_outgoing_due(ConnectorID::Weixin, clock.now_ms()).await.unwrap();
+        assert_eq!(due_t60.len(), 1);
+        assert_eq!(due_t60[0].message, e2.outbox_message_id());
 
         let _ = ctx.shutdown(Duration::from_secs(1)).await;
         service.close().await;
@@ -509,17 +534,6 @@ mod tests {
             Arc::new(PublicDownload),
         ));
 
-        let delivered = Arc::new(Mutex::new(Vec::<String>::new()));
-        let delivered_tx = delivered.clone();
-        outbox.register(crate::context::OUTBOX_CONNECTOR_NOTIFY, move |item| {
-            let delivered_tx = delivered_tx.clone();
-            async move {
-                let p: OutboxConnectorNotify = item.decode().map_err(|e| e.to_string())?;
-                delivered_tx.lock().push(p.message_id);
-                Ok::<(), String>(())
-            }
-        });
-
         let router = NotifyRouter::new(NotifyOptions {
             quiet_hours: Some(QuietHours::new(0, 0, 23, 59, "UTC", true)),
             ..Default::default()
@@ -544,15 +558,16 @@ mod tests {
         };
 
         assert_eq!(
-            router.submit_event(&ctx, Some(ConnectorID::Weixin), &perm, Notify::All).await.unwrap(),
+            router.submit_event_direct_store(&ctx, ConnectorID::Weixin, &perm, Notify::All).await.unwrap(),
             NotifyDecision::Allow
         );
         assert_eq!(
-            router.submit_event(&ctx, Some(ConnectorID::Weixin), &perm, Notify::All).await.unwrap(),
+            router.submit_event_direct_store(&ctx, ConnectorID::Weixin, &perm, Notify::All).await.unwrap(),
             NotifyDecision::Suppress(SuppressReason::Duplicate)
         );
-        assert_eq!(outbox.drain_once(clock.now_ms()).await.unwrap(), 1);
-        assert_eq!(*delivered.lock(), vec!["push:perm:sess-42:req-7".to_string()]);
+        let due = service.connector.pending_outgoing_due(ConnectorID::Weixin, clock.now_ms()).await.unwrap();
+        assert_eq!(due.len(), 1);
+        assert_eq!(due[0].message, "push:perm:sess-42:req-7");
 
         let _ = ctx.shutdown(Duration::from_secs(1)).await;
         service.close().await;

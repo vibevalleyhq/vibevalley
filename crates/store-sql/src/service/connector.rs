@@ -266,7 +266,7 @@ impl ConnectorService {
         Ok(())
     }
 
-    async fn enqueue_outgoing(&self, id: ConnectorID, message: &str, pieces: &[String], at: i64, only_if_absent: bool) -> DbResult<bool> {
+    async fn enqueue_outgoing(&self, id: ConnectorID, message: &str, pieces: &[String], at: i64, available_at: i64, only_if_absent: bool) -> DbResult<bool> {
         if pieces.is_empty() {
             return Ok(false);
         }
@@ -295,6 +295,7 @@ impl ConnectorService {
                                 .set(outbox_cols::ext_id, Option::<String>::None)
                                 .set(outbox_cols::error, Option::<String>::None)
                                 .set(outbox_cols::created_at, at)
+                                .set(outbox_cols::available_at, available_at)
                                 .set(outbox_cols::sent_at, Option::<i64>::None)
                                 .set(outbox_cols::locked_until, Option::<i64>::None)
                         },
@@ -307,13 +308,18 @@ impl ConnectorService {
     }
 
     pub async fn add_outgoing(&self, id: ConnectorID, message: &str, pieces: &[String], at: i64) -> DbResult<()> {
-        self.enqueue_outgoing(id, message, pieces, at, false).await?;
+        self.enqueue_outgoing(id, message, pieces, at, at, false).await?;
         Ok(())
     }
 
     /// Enqueues outgoing pieces only if `(connector, message_id)` has no non-dropped row yet.
     pub async fn add_outgoing_once(&self, id: ConnectorID, message: &str, pieces: &[String], at: i64) -> DbResult<bool> {
-        self.enqueue_outgoing(id, message, pieces, at, true).await
+        self.enqueue_outgoing(id, message, pieces, at, at, true).await
+    }
+
+    /// Enqueues outgoing pieces scheduled for delivery at `available_at` only if `(connector, message_id)` has no non-dropped row yet.
+    pub async fn add_outgoing_once_at(&self, id: ConnectorID, message: &str, pieces: &[String], at: i64, available_at: i64) -> DbResult<bool> {
+        self.enqueue_outgoing(id, message, pieces, at, available_at, true).await
     }
 
     pub async fn pending_outgoing(&self, id: ConnectorID) -> DbResult<Vec<ConnectorOutgoingRow>> {
@@ -331,6 +337,37 @@ impl ConnectorService {
                 body: r.body,
             })
             .collect())
+    }
+
+    /// Returns pending outgoing rows whose `available_at <= now_ms`, ordered by `seq`.
+    pub async fn pending_outgoing_due(&self, id: ConnectorID, now_ms: i64) -> DbResult<Vec<ConnectorOutgoingRow>> {
+        let rows = table(connector_outbox::TABLE)
+            .where_eq(outbox_cols::connector, id.as_str())
+            .where_eq(outbox_cols::state, DbConnectorOutboxState::Pending)
+            .where_lte(outbox_cols::available_at, now_ms)
+            .order_asc(outbox_cols::seq)
+            .get(self.db.read_pool())
+            .await?;
+        Ok(rows
+            .into_iter()
+            .map(|r| ConnectorOutgoingRow {
+                seq: r.seq,
+                message: r.message_id,
+                body: r.body,
+            })
+            .collect())
+    }
+
+    /// Returns the earliest `available_at` among pending outgoing rows for `id`, if any.
+    pub async fn next_pending_outgoing_at(&self, id: ConnectorID) -> DbResult<Option<i64>> {
+        let row = table(connector_outbox::TABLE)
+            .where_eq(outbox_cols::connector, id.as_str())
+            .where_eq(outbox_cols::state, DbConnectorOutboxState::Pending)
+            .order_asc(outbox_cols::available_at)
+            .order_asc(outbox_cols::seq)
+            .first(self.db.read_pool())
+            .await?;
+        Ok(row.map(|r| r.available_at))
     }
 
     pub async fn count_pending(&self, id: ConnectorID) -> DbResult<i64> {

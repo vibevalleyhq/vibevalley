@@ -189,9 +189,13 @@ impl Connector {
 
     /// Offers a notification/digest body to a specific paired connector.
     pub async fn offer_notification(&self, id: ConnectorID, message_id: &str, body: &str, at: i64) {
+        self.offer_notification_at(id, message_id, body, at, at).await;
+    }
+
+    pub async fn offer_notification_at(&self, id: ConnectorID, message_id: &str, body: &str, created_at: i64, available_at: i64) {
         let b = self.bridge(id);
         if b.is_paired() {
-            b.offer_notification(message_id, body, at).await;
+            b.offer_notification_at(message_id, body, created_at, available_at).await;
         }
     }
 

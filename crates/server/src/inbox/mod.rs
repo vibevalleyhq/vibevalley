@@ -10,6 +10,7 @@
 use std::num::NonZeroUsize;
 use std::sync::Arc;
 
+use tokio::sync::Notify;
 use v_core::app::service;
 use v_core::broadcast::subscribe;
 use v_core::queue::{KeyedLane, LaneConfig};
@@ -172,6 +173,7 @@ pub struct DeliveryRouter {
     channel: Arc<Chat>,
     core: Arc<RouterCore>,
     cancel: CancellationToken,
+    wake: Arc<Notify>,
     lane: KeyedLane<ParticipantId, DeliveryWork, DeliveryHandler>,
 }
 
@@ -185,6 +187,7 @@ impl DeliveryRouter {
     ) -> Arc<Self> {
         let dispatches = channel.subscribe_dispatches();
         let cancel = ctx.task.child_token();
+        let wake = Arc::new(Notify::new());
         let core = Arc::new(RouterCore {
             ctx: ctx.clone(),
             channel: channel.clone(),
@@ -213,14 +216,36 @@ impl DeliveryRouter {
             },
             handler,
         );
-        let router = Arc::new(Self { channel, core, cancel, lane });
+        let router = Arc::new(Self {
+            channel,
+            core,
+            cancel,
+            wake: wake.clone(),
+            lane,
+        });
         let weak_router = Arc::downgrade(&router);
         let stop = router.cancel.clone();
         ctx.supervisor.register(service("orchestration.delivery", move |cancel| async move {
             let on_start_router = weak_router.clone();
             let on_lag_router = weak_router.clone();
             let item_router = weak_router.clone();
-            subscribe("orchestration.delivery", dispatches)
+            let door_router = weak_router.clone();
+            let door_cancel = cancel.clone();
+            let door_stop = stop.clone();
+            let doorbell = async move {
+                loop {
+                    tokio::select! {
+                        biased;
+                        () = door_cancel.cancelled() => break,
+                        () = door_stop.cancelled() => break,
+                        () = wake.notified() => {
+                            let Some(router) = door_router.upgrade() else { break };
+                            router.replay_pending().await;
+                        }
+                    }
+                }
+            };
+            let stream = subscribe("orchestration.delivery", dispatches)
                 .cancel(cancel)
                 .cancel(stop)
                 .on_start(move || async move {
@@ -243,13 +268,18 @@ impl DeliveryRouter {
                         router.enqueue_batch(batch).await;
                         true
                     }
-                })
-                .await;
+                });
+            tokio::join!(stream, doorbell);
             if let Some(router) = weak_router.upgrade() {
                 router.lane.close();
             }
         }));
         router
+    }
+
+    /// Rings the in-process doorbell so pending deliveries are replayed immediately.
+    pub fn wake(&self) {
+        self.wake.notify_one();
     }
 
     async fn should_enqueue_and_prepare(&self, delivery: &QueuedDelivery, committed: Option<&Committed>) -> bool {

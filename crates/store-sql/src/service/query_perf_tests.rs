@@ -265,6 +265,14 @@ async fn sqlite_explain_query_plan_guards_prevent_full_table_scan_regressions() 
     assert_no_table_scan(&outbox_plan, "outbox_item", "outbox_claim");
     assert_no_temp_btree_sort(&outbox_plan, "outbox_claim");
 
+    let conn_outbox_due_plan = sqlite_explain_lines(
+        &svc,
+        "SELECT seq FROM connector_outbox WHERE connector = 'weixin' AND state = 'pending' AND available_at <= 1000 ORDER BY available_at ASC, seq ASC LIMIT 32",
+    )
+    .await;
+    assert_no_table_scan(&conn_outbox_due_plan, "connector_outbox", "connector_outbox_waiting");
+    assert_no_temp_btree_sort(&conn_outbox_due_plan, "connector_outbox_waiting");
+
     let outbox_prune_plan = sqlite_explain_lines(
         &svc,
         "SELECT id FROM outbox_item WHERE status = 'done' AND created_at < 1000 ORDER BY created_at ASC, id ASC LIMIT 32",

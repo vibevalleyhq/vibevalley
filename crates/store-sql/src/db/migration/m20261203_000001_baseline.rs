@@ -470,10 +470,11 @@ macro_rules! baseline_ddl {
                 ext_id TEXT,
                 error TEXT,
                 created_at ", $int, " NOT NULL,
+                available_at ", $int, " NOT NULL DEFAULT 0,
                 sent_at ", $int, ",
                 locked_until ", $int, "
             );
-            CREATE INDEX IF NOT EXISTS connector_outbox_waiting ON connector_outbox (connector, state, seq);
+            CREATE INDEX IF NOT EXISTS connector_outbox_waiting ON connector_outbox (connector, state, available_at, seq);
             CREATE INDEX IF NOT EXISTS connector_outbox_ext ON connector_outbox (connector, ext_id);
             CREATE INDEX IF NOT EXISTS connector_outbox_message ON connector_outbox (connector, message_id, state);
 

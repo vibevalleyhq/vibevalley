@@ -73,15 +73,6 @@ impl SessionChat {
             });
         }
 
-        super::outbox::register_session_reported_outbox(
-            &ctx,
-            super::outbox::SessionReportedTargets {
-                issue_chat: issue_chat.as_ref().map(Arc::downgrade),
-                session_chat: Some(Arc::downgrade(&sc)),
-                ..Default::default()
-            },
-        );
-
         let w_rem = Arc::downgrade(&sc);
         let removals_sub = subscribe("session_chat.removals", removals)
             .cancel(sc.cancel.clone())

@@ -428,6 +428,11 @@ impl Bridge {
 
     /// A personal notification or scheduled digest pushed directly to the linked peer.
     pub async fn offer_notification(self: &Arc<Self>, message_id: &str, body: &str, at: i64) {
+        self.offer_notification_at(message_id, body, at, at).await;
+    }
+
+    /// A personal notification or scheduled digest scheduled in `connector_outbox` for `available_at`.
+    pub async fn offer_notification_at(self: &Arc<Self>, message_id: &str, body: &str, created_at: i64, available_at: i64) {
         if self.snapshot().filter(|a| !a.user.is_empty()).is_none() {
             return;
         }
@@ -437,7 +442,7 @@ impl Bridge {
             .ctx
             .service
             .connector
-            .add_outgoing_once(self.id(), message_id, &pieces, at)
+            .add_outgoing_once_at(self.id(), message_id, &pieces, created_at, available_at)
             .await
             .map_err(internal_db)
         {
@@ -483,10 +488,11 @@ impl Bridge {
         };
         let id = self.id();
         let store = &self.env.ctx.service.connector;
-        if let Err(e) = store.reclaim_expired_outbox(self.env.ctx.now()).await {
+        let now_ms = self.env.ctx.now();
+        if let Err(e) = store.reclaim_expired_outbox(now_ms).await {
             tracing::warn!(connector = %id.as_str(), error = %e, "outbox lease reclaim failed");
         }
-        let listed = match store.pending_outgoing(id).await {
+        let listed = match store.pending_outgoing_due(id, now_ms).await {
             Ok(l) => l,
             Err(e) => {
                 tracing::warn!(connector = %id.as_str(), error = %e, "outbox could not be read");
@@ -743,7 +749,14 @@ impl Bridge {
                     self.env.outbox.retry_policy.backoff_delay(retry_attempt)
                 } else {
                     retry_attempt = 0;
-                    self.env.outbox.poll_interval
+                    let poll = self.env.outbox.poll_interval;
+                    match self.env.ctx.service.connector.next_pending_outgoing_at(self.id()).await {
+                        Ok(Some(next_at)) => {
+                            let delay_ms = next_at.saturating_sub(self.env.ctx.now()).max(1);
+                            poll.min(Duration::from_millis(u64::try_from(delay_ms).unwrap_or(u64::MAX)))
+                        }
+                        _ => poll,
+                    }
                 };
                 tokio::select! {
                     biased;

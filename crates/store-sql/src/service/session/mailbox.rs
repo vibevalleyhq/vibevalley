@@ -267,18 +267,6 @@ impl SessionService {
             .await?)
     }
 
-    pub async fn reclaim_expired_mailboxes(&self, at: i64) -> DbResult<u64> {
-        Ok(table(session_mailbox::TABLE)
-            .where_eq(session_mailbox::cols::status, DbMailboxStatus::Claimed)
-            .where_any(|q| {
-                q.where_null(session_mailbox::cols::locked_until)
-                    .where_lte(session_mailbox::cols::locked_until, Some(at))
-            })
-            .update(|s| reset_to_pending(s, at))
-            .exec(self.db.write_pool())
-            .await?)
-    }
-
     pub async fn prune_settled_mailbox_batch(&self, before_ms: i64, limit: u64) -> DbResult<u64> {
         if limit == 0 {
             return Ok(0);
