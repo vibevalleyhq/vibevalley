@@ -24,7 +24,7 @@ pub const STARTUP_RECONCILERS: &[ReconcileEntry] = &[
         run: |ctx| Box::pin(async move { ctx.service.outbox.recover_processing(ctx.now()).await.map_err(|e| e.to_string()) }),
     },
     ReconcileEntry {
-        table: "session_mailbox",
+        table: "session_inbox",
         run: |ctx| Box::pin(async move { ctx.service.session.recover_claimed_mailboxes(ctx.now()).await.map_err(|e| e.to_string()) }),
     },
     ReconcileEntry {
@@ -145,7 +145,7 @@ mod tests {
         let report = run_startup_reconciliation(&ctx).await.unwrap();
         let recovered_map: std::collections::HashMap<&str, u64> = report.into_iter().collect();
         assert_eq!(recovered_map.get("outbox_item"), Some(&1));
-        assert_eq!(recovered_map.get("session_mailbox"), Some(&1));
+        assert_eq!(recovered_map.get("session_inbox"), Some(&1));
         assert_eq!(recovered_map.get("connector_outbox"), Some(&1));
 
         // After restart: each item is processed once and not again.

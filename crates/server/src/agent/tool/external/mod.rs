@@ -6,7 +6,6 @@ mod agent;
 mod issue;
 mod media;
 mod note;
-mod note_defs;
 mod vdp;
 
 pub(in crate::agent::tool) use util::{call_external_tool, external_tool_definitions, is_external_tool};
@@ -180,8 +179,8 @@ mod tests {
         assert!(!m2.has_more);
         assert_eq!(m2.next_offset, None);
 
-        assert!(serde_json::from_value::<super::note_defs::JsonMergePatch>(serde_json::json!({"a": 1})).is_ok());
-        assert!(serde_json::from_value::<super::note_defs::JsonMergePatch>(serde_json::json!("{\"a\":1}")).is_err());
-        assert!(serde_json::from_value::<super::note_defs::JsonMergePatch>(serde_json::json!([1, 2])).is_err());
+        assert!(serde_json::from_value::<super::note::JsonMergePatch>(serde_json::json!({"a": 1})).is_ok());
+        assert!(serde_json::from_value::<super::note::JsonMergePatch>(serde_json::json!("{\"a\":1}")).is_err());
+        assert!(serde_json::from_value::<super::note::JsonMergePatch>(serde_json::json!([1, 2])).is_err());
     }
 }

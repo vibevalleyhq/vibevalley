@@ -2,7 +2,7 @@
 //!
 //! Ensures forward-only SQL migrations cannot silently skip an older
 //! un-migrated database (via `CREATE TABLE IF NOT EXISTS`) or allow column
-//! drift between [`crate::db::entity`] (30 business tables), `v-db`
+//! drift between [`crate::db::entity`] (29 business tables), `v-db`
 //! mechanism tables (`outbox_item`, `seq_counter`), and `v-agent` durable tables (6).
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -113,7 +113,7 @@ async fn load_actual_columns(pool: &SqlPool, backend: DbBackend, existing_tables
     Ok(out)
 }
 
-/// Verifies after running migrations that every business entity table (30), mechanism table (2),
+/// Verifies after running migrations that every business entity table (29), mechanism table (2),
 /// and durable execution table (6) exists with all expected columns and no blocking legacy columns.
 pub(crate) async fn verify_schema(pool: &SqlPool, backend: DbBackend, db_path: Option<&Path>) -> DbResult<()> {
     let existing_tables = list_existing_tables(pool, backend).await?;
@@ -167,8 +167,8 @@ mod tests {
 
         assert_eq!(
             entity_files.len(),
-            30,
-            "expected 30 business entity files (incl. issue_activity & issue_comment; outbox_item & seq_counter retired to kit; channel_member/read_cursor/seen consolidated into channel_participant)"
+            29,
+            "expected 29 business entity files (channel_delivery & session_mailbox unified into session_inbox; channel_member/read_cursor/seen consolidated into channel_participant)"
         );
         assert_eq!(
             expected_entity_names, entity_files,

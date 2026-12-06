@@ -281,21 +281,21 @@ async fn sqlite_explain_query_plan_guards_prevent_full_table_scan_regressions() 
     assert_no_table_scan(&outbox_prune_plan, "outbox_item", "outbox_done_prune");
     assert_no_temp_btree_sort(&outbox_prune_plan, "outbox_done_prune");
 
-    let mailbox_prune_plan = sqlite_explain_lines(
+    let inbox_prune_plan = sqlite_explain_lines(
         &svc,
-        "SELECT id FROM session_mailbox WHERE status NOT IN ('pending', 'claimed') AND updated_at < 1000 ORDER BY updated_at ASC, id ASC LIMIT 32",
+        "SELECT id FROM session_inbox WHERE status NOT IN ('pending', 'claimed') AND updated_at < 1000 ORDER BY updated_at ASC, id ASC LIMIT 32",
     )
     .await;
-    assert_no_table_scan(&mailbox_prune_plan, "session_mailbox", "mailbox_settled_prune");
-    assert_no_temp_btree_sort(&mailbox_prune_plan, "mailbox_settled_prune");
+    assert_no_table_scan(&inbox_prune_plan, "session_inbox", "session_inbox_settled_prune");
+    assert_no_temp_btree_sort(&inbox_prune_plan, "session_inbox_settled_prune");
 
-    let delivery_prune_plan = sqlite_explain_lines(
+    let inbox_channel_pending_plan = sqlite_explain_lines(
         &svc,
-        "SELECT id FROM channel_delivery WHERE status <> 'pending' AND settled_at IS NOT NULL AND settled_at < 1000 ORDER BY settled_at ASC, id ASC LIMIT 32",
+        "SELECT id FROM session_inbox WHERE source = 'channel' AND status = 'pending' AND recipient_kind = 'agent' ORDER BY id ASC LIMIT 32",
     )
     .await;
-    assert_no_table_scan(&delivery_prune_plan, "channel_delivery", "delivery_settled_prune");
-    assert_no_temp_btree_sort(&delivery_prune_plan, "delivery_settled_prune");
+    assert_no_table_scan(&inbox_channel_pending_plan, "session_inbox", "session_inbox_channel_pending");
+    assert_no_temp_btree_sort(&inbox_channel_pending_plan, "session_inbox_channel_pending");
 
     let att_fts_plan = sqlite_explain_lines(
         &svc,

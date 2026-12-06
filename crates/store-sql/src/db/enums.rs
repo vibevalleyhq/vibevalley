@@ -167,7 +167,8 @@ sql_enum! {
 }
 
 sql_enum! {
-    pub(crate) enum DbMailboxSource <=> vibevalley_core::store_types::MailboxSource {
+    pub(crate) enum DbInboxSource {
+        Channel = "channel",
         WorkspaceUser = "workspace_user",
         ChannelDirect = "channel_direct",
         ChannelOrchestrator = "channel_orchestrator",
@@ -176,13 +177,71 @@ sql_enum! {
     }
 }
 
+v_core::mirror_enum!(
+    fn inbox_source_from_mailbox(vibevalley_core::store_types::MailboxSource) -> DbInboxSource {
+        WorkspaceUser, ChannelDirect, ChannelOrchestrator, IssueComment, PassiveContext
+    }
+);
+
+impl From<vibevalley_core::store_types::MailboxSource> for DbInboxSource {
+    fn from(s: vibevalley_core::store_types::MailboxSource) -> Self {
+        inbox_source_from_mailbox(s)
+    }
+}
+
+v_core::mirror_enum!(
+    fn mailbox_source_from_inbox(DbInboxSource) -> vibevalley_core::store_types::MailboxSource {
+        WorkspaceUser, ChannelDirect, ChannelOrchestrator, IssueComment, PassiveContext
+    }
+    extra {
+        DbInboxSource::Channel => vibevalley_core::store_types::MailboxSource::PassiveContext,
+    }
+);
+
+impl From<DbInboxSource> for vibevalley_core::store_types::MailboxSource {
+    fn from(s: DbInboxSource) -> Self {
+        mailbox_source_from_inbox(s)
+    }
+}
+
 sql_enum! {
-    pub(crate) enum DbMailboxStatus <=> vibevalley_core::store_types::MailboxStatus {
+    pub(crate) enum DbInboxStatus <=> vibevalley_core::store_types::MailboxStatus {
         Pending = "pending",
         Claimed = "claimed",
         Done = "done",
         Failed = "failed",
         Withdrawn = "withdrawn",
+    }
+}
+
+v_core::mirror_enum!(
+    fn inbox_status_from_delivery(crate::store_types::DeliveryStatus) -> DbInboxStatus {
+        Pending, Withdrawn, Failed
+    }
+    extra {
+        crate::store_types::DeliveryStatus::Delivered => DbInboxStatus::Done,
+    }
+);
+
+impl From<crate::store_types::DeliveryStatus> for DbInboxStatus {
+    fn from(s: crate::store_types::DeliveryStatus) -> Self {
+        inbox_status_from_delivery(s)
+    }
+}
+
+v_core::mirror_enum!(
+    fn delivery_status_from_inbox(DbInboxStatus) -> crate::store_types::DeliveryStatus {
+        Pending, Withdrawn, Failed
+    }
+    extra {
+        DbInboxStatus::Claimed => crate::store_types::DeliveryStatus::Pending,
+        DbInboxStatus::Done => crate::store_types::DeliveryStatus::Delivered,
+    }
+);
+
+impl From<DbInboxStatus> for crate::store_types::DeliveryStatus {
+    fn from(s: DbInboxStatus) -> Self {
+        delivery_status_from_inbox(s)
     }
 }
 
@@ -296,14 +355,5 @@ impl DbDeliveryRecipientKind {
             Self::Agent => ParticipantId::Agent(id),
             Self::Session => ParticipantId::Session(id),
         }
-    }
-}
-
-sql_enum! {
-    pub(crate) enum DbDeliveryStatus <=> crate::store_types::DeliveryStatus {
-        Pending = "pending",
-        Delivered = "delivered",
-        Withdrawn = "withdrawn",
-        Failed = "failed",
     }
 }

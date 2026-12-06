@@ -1,4 +1,4 @@
-//! Single-source catalog of all 30 business `sql_table!` entities in `server.db`.
+//! Single-source catalog of all 29 business `sql_table!` entities in `server.db`.
 
 use v_db::ExpectedTable;
 
@@ -45,7 +45,6 @@ macro_rules! define_business_entities {
 define_business_entities!(
     (Attachment, attachment, "attachment"),
     (Channel, channel, "channel"),
-    (ChannelDelivery, channel_delivery, "channel_delivery"),
     (ChannelMention, channel_mention, "channel_mention"),
     (ChannelMessage, channel_message, "channel_message"),
     (ChannelParticipant, channel_participant, "channel_participant"),
@@ -71,7 +70,7 @@ define_business_entities!(
     (RemoteDevice, remote_device, "remote_device"),
     (Session, session, "session"),
     (SessionEvent, session_event, "session_event"),
-    (SessionMailbox, session_mailbox, "session_mailbox"),
+    (SessionInbox, session_inbox, "session_inbox"),
     (SessionRun, session_run, "session_run"),
 );
 

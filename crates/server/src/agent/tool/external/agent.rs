@@ -1,13 +1,10 @@
 //! `vv_agent_list` and `vv_agent_register` external MCP tools.
 
-use std::path::Path;
-
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use vibevalley_protocol::{Agent, AgentExecutionMode, AgentRegisterInput, AgentRole};
 
-use super::util::{ExternalTool, ToolResult, api_json, ok_json};
-use crate::agent::tool::ToolRegistry;
+use super::util::{ExternalCtx, ToolResult, ToolSpec, api_json, ok_json};
 use crate::agent::tool::shared::{PageArgs, non_empty_trimmed, paginate_vec, require_non_empty};
 
 #[derive(Debug, Default, Deserialize, JsonSchema)]
@@ -47,15 +44,16 @@ impl From<Agent> for AgentRosterItem {
     }
 }
 
-pub(super) fn tool_definitions() -> Vec<ExternalTool> {
+pub(super) fn tool_definitions() -> Vec<ToolSpec> {
     external_tools! {
         "vv_agent_list", "agent.list", AgentListArgs => tool_agent_list: "List teammates on the VibeValley roster with code, role, mode, runtime, and avatar.";
         "vv_agent_register", "agent.register", AgentRegisterInput => tool_agent_register: "Idempotently register or update an external worker teammate (`W-XX`).";
     }
 }
 
-async fn tool_agent_list(tools: &ToolRegistry, _home: Option<&Path>, _name: &'static str, args: AgentListArgs) -> ToolResult {
-    let items: Vec<AgentRosterItem> = tools
+async fn tool_agent_list(ctx: ExternalCtx<'_>, args: AgentListArgs) -> ToolResult {
+    let items: Vec<AgentRosterItem> = ctx
+        .tools
         .profile
         .all()
         .into_iter()
@@ -67,12 +65,12 @@ async fn tool_agent_list(tools: &ToolRegistry, _home: Option<&Path>, _name: &'st
     ok_json(&meta.to_envelope("agents", agents))
 }
 
-async fn tool_agent_register(tools: &ToolRegistry, _home: Option<&Path>, tool_name: &'static str, mut req: AgentRegisterInput) -> ToolResult {
-    req.name = require_non_empty(tool_name, "name", &req.name)?;
+async fn tool_agent_register(ctx: ExternalCtx<'_>, mut req: AgentRegisterInput) -> ToolResult {
+    req.name = require_non_empty(ctx.name, "name", &req.name)?;
     req.id = non_empty_trimmed(req.id);
     req.runtime = non_empty_trimmed(req.runtime);
     req.duty = req.duty.map(|d| d.trim().to_string());
     req.avatar = non_empty_trimmed(req.avatar);
     req.code = non_empty_trimmed(req.code);
-    api_json(tools.profile.agent_register(req).await.map(AgentRosterItem::from))
+    api_json(ctx.tools.profile.agent_register(req).await.map(AgentRosterItem::from))
 }

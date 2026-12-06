@@ -294,23 +294,6 @@ macro_rules! baseline_ddl {
             );
             CREATE INDEX IF NOT EXISTS session_run_session_started_id ON session_run (session, started_at DESC, id DESC);
 
-            CREATE TABLE IF NOT EXISTS session_mailbox (
-                id ", $pk_auto, ",
-                session_id TEXT NOT NULL,
-                idempotency_key TEXT NOT NULL UNIQUE,
-                source TEXT NOT NULL CHECK (source IN ('workspace_user', 'channel_direct', 'channel_orchestrator', 'issue_comment', 'passive_context')),
-                source_message_id TEXT,
-                payload TEXT NOT NULL,
-                status TEXT NOT NULL CHECK (status IN ('pending', 'claimed', 'done', 'failed', 'withdrawn')),
-                created_at ", $int, " NOT NULL,
-                updated_at ", $int, " NOT NULL,
-                result TEXT,
-                locked_until ", $int, "
-            );
-            CREATE INDEX IF NOT EXISTS session_mailbox_pending ON session_mailbox (session_id, status, id);
-            CREATE INDEX IF NOT EXISTS session_mailbox_source_message ON session_mailbox (source_message_id, status) WHERE source_message_id IS NOT NULL;
-            CREATE INDEX IF NOT EXISTS session_mailbox_settled_prune ON session_mailbox (updated_at, id) WHERE status NOT IN ('pending', 'claimed');
-
             CREATE TABLE IF NOT EXISTS session_event (
                 session_id TEXT NOT NULL,
                 seq ", $int, " NOT NULL,
@@ -412,26 +395,30 @@ macro_rules! baseline_ddl {
             );
             CREATE INDEX IF NOT EXISTS channel_mention_by_target ON channel_mention (target_id, message_id);
 
-            CREATE TABLE IF NOT EXISTS channel_delivery (
+            CREATE TABLE IF NOT EXISTS session_inbox (
                 id ", $pk_auto, ",
-                message_id TEXT NOT NULL,
-                channel_id TEXT NOT NULL,
                 recipient_kind TEXT NOT NULL CHECK (recipient_kind IN ('user', 'agent', 'session')),
                 recipient_id TEXT NOT NULL,
-                reason TEXT NOT NULL CHECK (reason IN ('mention', 'everyone', 'own_thread', 'member', 'channel', 'direct', 'addressed')),
-                wakes BOOLEAN NOT NULL DEFAULT FALSE,
-                held_by TEXT CHECK (held_by IN ('hop_limit', 'cooldown')),
-                status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'delivered', 'withdrawn', 'failed')),
+                idempotency_key TEXT NOT NULL UNIQUE,
+                source TEXT NOT NULL CHECK (source IN ('channel', 'workspace_user', 'channel_direct', 'channel_orchestrator', 'issue_comment', 'passive_context')),
+                channel_id TEXT,
+                source_message_id TEXT,
+                reason TEXT CHECK (reason IS NULL OR reason IN ('mention', 'everyone', 'own_thread', 'member', 'channel', 'direct', 'addressed')),
+                wakes BOOLEAN NOT NULL DEFAULT TRUE,
+                held_by TEXT CHECK (held_by IS NULL OR held_by IN ('hop_limit', 'cooldown')),
+                payload TEXT NOT NULL DEFAULT '',
+                status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'claimed', 'done', 'failed', 'withdrawn')),
+                result TEXT,
                 created_at ", $int, " NOT NULL,
-                settled_at ", $int, ",
-                FOREIGN KEY (message_id) REFERENCES channel_message (id) ON DELETE CASCADE,
+                updated_at ", $int, " NOT NULL,
+                locked_until ", $int, ",
                 FOREIGN KEY (channel_id) REFERENCES channel (id) ON DELETE CASCADE
             );
-            CREATE UNIQUE INDEX IF NOT EXISTS channel_delivery_msg_recipient_uidx ON channel_delivery (message_id, recipient_kind, recipient_id);
-            CREATE INDEX IF NOT EXISTS channel_delivery_by_recipient ON channel_delivery (recipient_kind, recipient_id, status, id);
-            CREATE INDEX IF NOT EXISTS channel_delivery_by_message ON channel_delivery (message_id, status);
-            CREATE INDEX IF NOT EXISTS channel_delivery_kind_pending_id ON channel_delivery (recipient_kind, id) WHERE status = 'pending';
-            CREATE INDEX IF NOT EXISTS channel_delivery_settled_prune ON channel_delivery (settled_at, id) WHERE status <> 'pending' AND settled_at IS NOT NULL;
+            CREATE INDEX IF NOT EXISTS session_inbox_pending ON session_inbox (recipient_kind, recipient_id, status, id);
+            CREATE INDEX IF NOT EXISTS session_inbox_source_message ON session_inbox (source_message_id, status) WHERE source_message_id IS NOT NULL;
+            CREATE INDEX IF NOT EXISTS session_inbox_channel_pending ON session_inbox (recipient_kind, id) WHERE source = 'channel' AND status = 'pending';
+            CREATE UNIQUE INDEX IF NOT EXISTS session_inbox_channel_msg_recipient_uidx ON session_inbox (source_message_id, recipient_kind, recipient_id) WHERE source = 'channel' AND source_message_id IS NOT NULL;
+            CREATE INDEX IF NOT EXISTS session_inbox_settled_prune ON session_inbox (updated_at, id) WHERE status NOT IN ('pending', 'claimed');
 
             ",
             // ── Connectors ──────────────────────────────────────────────────

@@ -1,3 +1,4 @@
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::LazyLock;
 
@@ -7,25 +8,35 @@ use serde_json::{Value, json};
 use v_oar::mcp::{ContentBlock, ToolCallResult, ToolDef};
 use vibevalley_protocol::ApiError;
 
-use super::{agent, issue, media, note_defs, vdp};
+use super::{agent, issue, media, note, vdp};
 use crate::BoxFuture;
 use crate::agent::tool::ToolRegistry;
 use crate::agent::tool::shared::{ToolApiExt, ToolDisplayExt, non_empty_trimmed};
 
 pub(super) type ToolResult = Result<ToolCallResult, String>;
 
-macro_rules! external_tool {
-    ($name:expr, $op:expr, $desc:expr, $args:ty, $handler:path) => {{
+/// Explicit typed invocation context passed to every external MCP tool handler
+/// (replaces implicit `tokio::task_local!` caller-hint smuggling and 4-arg boilerplate).
+#[derive(Clone, Copy)]
+pub(super) struct ExternalCtx<'a> {
+    pub tools: &'a ToolRegistry,
+    pub home: Option<&'a Path>,
+    pub name: &'static str,
+    pub caller_hint: Option<&'a str>,
+}
+
+macro_rules! external_tool_entry {
+    ($name:literal, $op:literal, $args:ty => shared $shared:path : $desc:literal) => {{
         fn call<'a>(
-            tools: &'a crate::agent::tool::ToolRegistry,
-            server_home: Option<&'a std::path::Path>,
-            name: &'static str,
+            ctx: $crate::agent::tool::external::util::ExternalCtx<'a>,
             raw_args: serde_json::Value,
         ) -> crate::BoxFuture<'a, v_oar::mcp::ToolCallResult> {
             Box::pin(async move {
                 let res: $crate::agent::tool::external::util::ToolResult = async {
-                    let args: $args = $crate::agent::tool::external::util::decode_args(name, raw_args)?;
-                    $handler(tools, server_home, name, args).await
+                    let req: $args = $crate::agent::tool::external::util::decode_args(ctx.name, raw_args)?;
+                    let caller = crate::agent::tool::shared::ToolCaller::external(None);
+                    let out = $shared(ctx.tools, &caller, ctx.name, req).await?;
+                    $crate::agent::tool::external::util::ok_json(&out)
                 }
                 .await;
                 match res {
@@ -34,7 +45,32 @@ macro_rules! external_tool {
                 }
             })
         }
-        $crate::agent::tool::external::util::ExternalTool {
+        $crate::agent::tool::external::util::ToolSpec {
+            name: $name,
+            op: $op,
+            description: $desc,
+            schema: crate::agent::tool::shared::mcp_input_schema::<$args>,
+            call,
+        }
+    }};
+    ($name:literal, $op:literal, $args:ty => $handler:path : $desc:literal) => {{
+        fn call<'a>(
+            ctx: $crate::agent::tool::external::util::ExternalCtx<'a>,
+            raw_args: serde_json::Value,
+        ) -> crate::BoxFuture<'a, v_oar::mcp::ToolCallResult> {
+            Box::pin(async move {
+                let res: $crate::agent::tool::external::util::ToolResult = async {
+                    let args: $args = $crate::agent::tool::external::util::decode_args(ctx.name, raw_args)?;
+                    $handler(ctx, args).await
+                }
+                .await;
+                match res {
+                    Ok(ok) => ok,
+                    Err(msg) => v_oar::mcp::ToolCallResult::error(msg),
+                }
+            })
+        }
+        $crate::agent::tool::external::util::ToolSpec {
             name: $name,
             op: $op,
             description: $desc,
@@ -45,27 +81,49 @@ macro_rules! external_tool {
 }
 
 macro_rules! external_tools {
-    ($($name:literal, $op:literal, $args:ty => $handler:path : $desc:literal;)*) => {
-        vec![$(external_tool!($name, $op, $desc, $args, $handler)),*]
+    (@acc [$($out:expr,)*]) => { vec![$($out),*] };
+    (@acc [$($out:expr,)*] $name:literal, $op:literal, $args:ty => shared $shared:path : $desc:literal; $($rest:tt)*) => {
+        external_tools!(@acc [$($out,)* external_tool_entry!($name, $op, $args => shared $shared : $desc),] $($rest)*)
+    };
+    (@acc [$($out:expr,)*] $name:literal, $op:literal, $args:ty => $handler:path : $desc:literal; $($rest:tt)*) => {
+        external_tools!(@acc [$($out,)* external_tool_entry!($name, $op, $args => $handler : $desc),] $($rest)*)
+    };
+    ($($tt:tt)*) => {
+        external_tools!(@acc [] $($tt)*)
     };
 }
 
-pub(super) struct ExternalTool {
+/// Unified declarative specification for one external `vv_*` MCP tool.
+pub(super) struct ToolSpec {
     pub name: &'static str,
     #[cfg_attr(not(test), allow(dead_code))]
     pub op: &'static str,
     pub description: &'static str,
     pub schema: fn() -> Value,
-    pub call: for<'a> fn(&'a ToolRegistry, Option<&'a Path>, &'static str, Value) -> BoxFuture<'a, ToolCallResult>,
+    pub call: for<'a> fn(ExternalCtx<'a>, Value) -> BoxFuture<'a, ToolCallResult>,
 }
 
-pub(super) static EXTERNAL_TOOLS: LazyLock<Vec<ExternalTool>> = LazyLock::new(|| {
+pub(super) static EXTERNAL_TOOLS: LazyLock<Vec<ToolSpec>> = LazyLock::new(|| {
     let mut defs = agent::tool_definitions();
     defs.extend(issue::tool_definitions());
     defs.extend(media::tool_definitions());
-    defs.extend(note_defs::tool_definitions());
+    defs.extend(note::tool_definitions());
     defs.extend(vdp::tool_definitions());
     defs
+});
+
+static EXTERNAL_TOOL_INDEX: LazyLock<HashMap<&'static str, usize>> =
+    LazyLock::new(|| EXTERNAL_TOOLS.iter().enumerate().map(|(idx, spec)| (spec.name, idx)).collect());
+
+static EXTERNAL_TOOL_DEFS: LazyLock<Vec<ToolDef>> = LazyLock::new(|| {
+    EXTERNAL_TOOLS
+        .iter()
+        .map(|t| ToolDef {
+            name: t.name.to_owned(),
+            description: t.description.to_owned(),
+            input_schema: (t.schema)(),
+        })
+        .collect()
 });
 
 pub(super) fn decode_args<T: DeserializeOwned>(tool_name: &str, args: Value) -> Result<T, String> {
@@ -81,43 +139,32 @@ pub(super) fn api_json<T: Serialize>(res: Result<T, ApiError>) -> ToolResult {
 }
 
 pub(in crate::agent::tool) fn external_tool_definitions() -> Vec<ToolDef> {
-    EXTERNAL_TOOLS
-        .iter()
-        .map(|t| ToolDef {
-            name: t.name.to_owned(),
-            description: t.description.to_owned(),
-            input_schema: (t.schema)(),
-        })
-        .collect()
+    EXTERNAL_TOOL_DEFS.clone()
 }
 
 pub(in crate::agent::tool) fn is_external_tool(name: &str) -> bool {
-    EXTERNAL_TOOLS.iter().any(|t| t.name == name)
-}
-
-tokio::task_local! {
-    static EXTERNAL_CALLER_HINT: Option<String>;
-}
-
-pub(super) fn current_caller_hint() -> Option<String> {
-    EXTERNAL_CALLER_HINT.try_with(Clone::clone).ok().flatten()
+    EXTERNAL_TOOL_INDEX.contains_key(name)
 }
 
 pub(in crate::agent::tool) async fn call_external_tool(
     tools: &ToolRegistry,
     server_home: Option<&Path>,
     name: &str,
-    args_json: &str,
+    args: Value,
     caller_hint: Option<&str>,
 ) -> ToolCallResult {
-    let args: Value = match serde_json::from_str(args_json) {
-        Ok(Value::Null) => json!({}),
-        Ok(v) => v,
-        Err(err) => return ToolCallResult::error(format!("invalid JSON arguments for {name}: {err}")),
-    };
-    let hint = caller_hint.map(str::trim).filter(|s| !s.is_empty()).map(str::to_string);
-    match EXTERNAL_TOOLS.iter().find(|t| t.name == name) {
-        Some(tool) => EXTERNAL_CALLER_HINT.scope(hint, (tool.call)(tools, server_home, tool.name, args)).await,
+    let args = if args.is_null() { json!({}) } else { args };
+    let hint = caller_hint.map(str::trim).filter(|s| !s.is_empty());
+    match EXTERNAL_TOOL_INDEX.get(name).and_then(|&idx| EXTERNAL_TOOLS.get(idx)) {
+        Some(tool) => {
+            let ctx = ExternalCtx {
+                tools,
+                home: server_home,
+                name: tool.name,
+                caller_hint: hint,
+            };
+            (tool.call)(ctx, args).await
+        }
         None => ToolCallResult::error(format!("unknown tool: {name}")),
     }
 }

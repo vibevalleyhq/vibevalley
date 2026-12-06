@@ -147,8 +147,8 @@ impl ToolRegistry {
         external::is_external_tool(name)
     }
 
-    pub async fn call_external(&self, server_home: Option<&Path>, name: &str, args_json: &str, caller_hint: Option<&str>) -> ToolCallResult {
-        external::call_external_tool(self, server_home, name, args_json, caller_hint).await
+    pub async fn call_external(&self, server_home: Option<&Path>, name: &str, args: Value, caller_hint: Option<&str>) -> ToolCallResult {
+        external::call_external_tool(self, server_home, name, args, caller_hint).await
     }
 
     pub async fn session_mode(&self, session: &Session) -> RunMode {

@@ -7,10 +7,10 @@ use v_db::{Col, FromSqlRow, IntoExec, IntoSqlVal, QbError, RawQuery, SqlNullKind
 use vibevalley_protocol::ParticipantId;
 
 use super::{ChannelService, DeliveryRow, DeliveryStatus, MsgRow, NewDelivery, NewMessage, PlacedRow, SearchParams, limit_u64, limit_usize};
-use crate::db::entity::channel_delivery::{self, cols as deliv_cols};
 use crate::db::entity::channel_message::{self, cols as msg_cols};
 use crate::db::entity::channel_participant::{self, cols as part_cols};
-use crate::db::enums::{DbActorKind, DbChannelType, DbDeliveryRecipientKind, DbDeliveryStatus, DbMessageKind};
+use crate::db::entity::session_inbox::{self, cols as inbox_cols};
+use crate::db::enums::{DbActorKind, DbChannelType, DbDeliveryRecipientKind, DbInboxSource, DbInboxStatus, DbMessageKind};
 use crate::db::{Database, DbBackend, DbError, DbResult, Tx};
 
 fn opt_text(v: Option<&str>) -> SqlVal {
@@ -27,18 +27,19 @@ fn opt_i64(v: Option<i64>) -> SqlVal {
     }
 }
 
-fn delivery_row_from_model(r: channel_delivery::Row) -> DeliveryRow {
+fn delivery_row_from_model(r: session_inbox::Row) -> DeliveryRow {
+    let settled_at = (!matches!(r.status, DbInboxStatus::Pending | DbInboxStatus::Claimed)).then_some(r.updated_at);
     DeliveryRow {
         id: r.id,
-        message_id: r.message_id,
-        channel_id: r.channel_id,
+        message_id: r.source_message_id.unwrap_or_default(),
+        channel_id: r.channel_id.unwrap_or_default(),
         recipient: r.recipient_kind.into_participant(r.recipient_id),
-        reason: r.reason,
+        reason: r.reason.unwrap_or_default(),
         wakes: r.wakes,
         held_by: r.held_by,
         status: r.status.into(),
         created_at: r.created_at,
-        settled_at: r.settled_at,
+        settled_at,
     }
 }
 
@@ -596,19 +597,25 @@ async fn notification_receipt_impl(db: &Database, id: &str, viewer: &str) -> DbR
 
 pub(super) async fn insert_delivery_impl(tx: &Tx, d: &NewDelivery<'_>) -> DbResult<i64> {
     let (rk, rid) = DbDeliveryRecipientKind::split(d.recipient);
+    let key = format!("ch:{}:{}:{}", d.message_id, rk.as_str(), rid);
     let mut guard = tx.lock().await;
-    let saved = table(channel_delivery::TABLE)
+    let saved = table(session_inbox::TABLE)
         .insert(|s| {
-            s.set(deliv_cols::message_id, d.message_id)
-                .set(deliv_cols::channel_id, d.channel_id)
-                .set(deliv_cols::recipient_kind, rk)
-                .set(deliv_cols::recipient_id, rid)
-                .set(deliv_cols::reason, d.reason)
-                .set(deliv_cols::wakes, d.wakes)
-                .set(deliv_cols::held_by, d.held_by)
-                .set(deliv_cols::status, DbDeliveryStatus::Pending)
-                .set(deliv_cols::created_at, d.at)
-                .set(deliv_cols::settled_at, Option::<i64>::None)
+            s.set(inbox_cols::recipient_kind, rk)
+                .set(inbox_cols::recipient_id, rid)
+                .set(inbox_cols::idempotency_key, key.as_str())
+                .set(inbox_cols::source, DbInboxSource::Channel)
+                .set(inbox_cols::channel_id, Some(d.channel_id))
+                .set(inbox_cols::source_message_id, Some(d.message_id))
+                .set(inbox_cols::reason, Some(d.reason))
+                .set(inbox_cols::wakes, d.wakes)
+                .set(inbox_cols::held_by, d.held_by)
+                .set(inbox_cols::payload, "")
+                .set(inbox_cols::status, DbInboxStatus::Pending)
+                .set(inbox_cols::result, Option::<String>::None)
+                .set(inbox_cols::created_at, d.at)
+                .set(inbox_cols::updated_at, d.at)
+                .set(inbox_cols::locked_until, Option::<i64>::None)
         })
         .returning_one(&mut *guard)
         .await?;
@@ -616,9 +623,10 @@ pub(super) async fn insert_delivery_impl(tx: &Tx, d: &NewDelivery<'_>) -> DbResu
 }
 
 async fn pending_deliveries_all_impl<'a>(db: impl IntoExec<'a>) -> DbResult<Vec<DeliveryRow>> {
-    Ok(table(channel_delivery::TABLE)
-        .where_eq(deliv_cols::status, DbDeliveryStatus::Pending)
-        .order_asc(deliv_cols::id)
+    Ok(table(session_inbox::TABLE)
+        .where_eq(inbox_cols::source, DbInboxSource::Channel)
+        .where_eq(inbox_cols::status, DbInboxStatus::Pending)
+        .order_asc(inbox_cols::id)
         .get(db)
         .await?
         .into_iter()
@@ -628,12 +636,13 @@ async fn pending_deliveries_all_impl<'a>(db: impl IntoExec<'a>) -> DbResult<Vec<
 
 async fn pending_deliveries_for_recipient_impl<'a>(db: impl IntoExec<'a>, recipient: &ParticipantId, max_id: i64) -> DbResult<Vec<DeliveryRow>> {
     let (rk, rid) = DbDeliveryRecipientKind::split(recipient);
-    Ok(table(channel_delivery::TABLE)
-        .where_eq(deliv_cols::recipient_kind, rk)
-        .where_eq(deliv_cols::recipient_id, rid)
-        .where_eq(deliv_cols::status, DbDeliveryStatus::Pending)
-        .where_lte(deliv_cols::id, max_id)
-        .order_asc(deliv_cols::id)
+    Ok(table(session_inbox::TABLE)
+        .where_eq(inbox_cols::source, DbInboxSource::Channel)
+        .where_eq(inbox_cols::recipient_kind, rk)
+        .where_eq(inbox_cols::recipient_id, rid)
+        .where_eq(inbox_cols::status, DbInboxStatus::Pending)
+        .where_lte(inbox_cols::id, max_id)
+        .order_asc(inbox_cols::id)
         .get(db)
         .await?
         .into_iter()
@@ -642,25 +651,29 @@ async fn pending_deliveries_for_recipient_impl<'a>(db: impl IntoExec<'a>, recipi
 }
 
 async fn delivery_is_pending_impl<'a>(db: impl IntoExec<'a>, id: i64) -> DbResult<bool> {
-    Ok(table(channel_delivery::TABLE)
-        .where_eq(deliv_cols::id, id)
-        .where_eq(deliv_cols::status, DbDeliveryStatus::Pending)
+    Ok(table(session_inbox::TABLE)
+        .where_eq(inbox_cols::id, id)
+        .where_eq(inbox_cols::status, DbInboxStatus::Pending)
         .exists(db)
         .await?)
 }
 
 async fn settle_delivery_impl(db: &Database, id: i64, status: DeliveryStatus, at: i64) -> DbResult<()> {
-    let db_status = DbDeliveryStatus::from(status);
+    let db_status = DbInboxStatus::from(status);
     v_db::tx(db)
         .once(|tx| async move {
             let mut guard = tx.conn().lock().await;
-            let Some(delivery) = table(channel_delivery::TABLE).where_eq(deliv_cols::id, id).first(&mut *guard).await? else {
+            let Some(delivery) = table(session_inbox::TABLE).where_eq(inbox_cols::id, id).first(&mut *guard).await? else {
                 return Ok(());
             };
-            let affected = table(channel_delivery::TABLE)
-                .where_eq(deliv_cols::id, id)
-                .where_eq(deliv_cols::status, DbDeliveryStatus::Pending)
-                .update(|s| s.set(deliv_cols::status, db_status).set(deliv_cols::settled_at, Some(at)))
+            let affected = table(session_inbox::TABLE)
+                .where_eq(inbox_cols::id, id)
+                .where_eq(inbox_cols::status, DbInboxStatus::Pending)
+                .update(|s| {
+                    s.set(inbox_cols::status, db_status)
+                        .set(inbox_cols::updated_at, at)
+                        .set(inbox_cols::locked_until, Option::<i64>::None)
+                })
                 .exec(&mut *guard)
                 .await?;
             // Advance monotonic `read_number` atomically for non-human deliveries only
@@ -669,8 +682,10 @@ async fn settle_delivery_impl(db: &Database, id: i64, status: DeliveryStatus, at
                 && status == DeliveryStatus::Delivered
                 && delivery.recipient_kind != DbDeliveryRecipientKind::User
                 && !(delivery.recipient_kind == DbDeliveryRecipientKind::Session && delivery.recipient_id.starts_with("issue:"))
+                && let Some(channel_id) = delivery.channel_id.as_deref()
+                && let Some(message_id) = delivery.source_message_id.as_deref()
                 && let Some(msg_number) = table(channel_message::TABLE)
-                    .where_eq(msg_cols::id, delivery.message_id.as_str())
+                    .where_eq(msg_cols::id, message_id)
                     .value(msg_cols::number, &mut *guard)
                     .await?
             {
@@ -679,10 +694,7 @@ async fn settle_delivery_impl(db: &Database, id: i64, status: DeliveryStatus, at
                 } else {
                     let agent_prefixed = format!("agent:{}", delivery.recipient_id);
                     let found = table(channel_participant::TABLE)
-                        .where_any(|sub| {
-                            sub.where_eq(part_cols::channel_id, delivery.channel_id.as_str())
-                                .where_eq(part_cols::channel_id, "")
-                        })
+                        .where_any(|sub| sub.where_eq(part_cols::channel_id, channel_id).where_eq(part_cols::channel_id, ""))
                         .where_any(|sub| {
                             sub.where_eq(part_cols::participant_id, delivery.recipient_id.as_str())
                                 .where_eq(part_cols::participant_id, agent_prefixed.as_str())
@@ -693,7 +705,7 @@ async fn settle_delivery_impl(db: &Database, id: i64, status: DeliveryStatus, at
                         .await?;
                     found.unwrap_or(agent_prefixed)
                 };
-                super::participant::set_read_cursor_on(&mut *guard, &target_participant, &delivery.channel_id, msg_number, at).await?;
+                super::participant::set_read_cursor_on(&mut *guard, &target_participant, channel_id, msg_number, at).await?;
             }
             Ok(())
         })
@@ -702,10 +714,14 @@ async fn settle_delivery_impl(db: &Database, id: i64, status: DeliveryStatus, at
 
 pub(super) async fn withdraw_deliveries_for_message_impl(tx: &Tx, message_id: &str, at: i64) -> DbResult<()> {
     let mut guard = tx.lock().await;
-    table(channel_delivery::TABLE)
-        .where_eq(deliv_cols::message_id, message_id)
-        .where_eq(deliv_cols::status, DbDeliveryStatus::Pending)
-        .update(|s| s.set(deliv_cols::status, DbDeliveryStatus::Withdrawn).set(deliv_cols::settled_at, Some(at)))
+    table(session_inbox::TABLE)
+        .where_eq(inbox_cols::source_message_id, Some(message_id))
+        .where_eq(inbox_cols::status, DbInboxStatus::Pending)
+        .update(|s| {
+            s.set(inbox_cols::status, DbInboxStatus::Withdrawn)
+                .set(inbox_cols::updated_at, at)
+                .set(inbox_cols::locked_until, Option::<i64>::None)
+        })
         .exec(&mut *guard)
         .await?;
     Ok(())
@@ -714,11 +730,16 @@ pub(super) async fn withdraw_deliveries_for_message_impl(tx: &Tx, message_id: &s
 pub(super) async fn withdraw_deliveries_for_recipient_impl(tx: &Tx, recipient: &ParticipantId, at: i64) -> DbResult<()> {
     let (rk, rid) = DbDeliveryRecipientKind::split(recipient);
     let mut guard = tx.lock().await;
-    table(channel_delivery::TABLE)
-        .where_eq(deliv_cols::recipient_kind, rk)
-        .where_eq(deliv_cols::recipient_id, rid)
-        .where_eq(deliv_cols::status, DbDeliveryStatus::Pending)
-        .update(|s| s.set(deliv_cols::status, DbDeliveryStatus::Withdrawn).set(deliv_cols::settled_at, Some(at)))
+    table(session_inbox::TABLE)
+        .where_eq(inbox_cols::source, DbInboxSource::Channel)
+        .where_eq(inbox_cols::recipient_kind, rk)
+        .where_eq(inbox_cols::recipient_id, rid)
+        .where_eq(inbox_cols::status, DbInboxStatus::Pending)
+        .update(|s| {
+            s.set(inbox_cols::status, DbInboxStatus::Withdrawn)
+                .set(inbox_cols::updated_at, at)
+                .set(inbox_cols::locked_until, Option::<i64>::None)
+        })
         .exec(&mut *guard)
         .await?;
     Ok(())
@@ -912,9 +933,10 @@ impl ChannelService {
     }
 
     pub async fn pending_deliveries_for_message(&self, message_id: &str) -> DbResult<i64> {
-        Ok(table(channel_delivery::TABLE)
-            .where_eq(deliv_cols::message_id, message_id)
-            .where_eq(deliv_cols::status, DbDeliveryStatus::Pending)
+        Ok(table(session_inbox::TABLE)
+            .where_eq(inbox_cols::source, DbInboxSource::Channel)
+            .where_eq(inbox_cols::source_message_id, Some(message_id))
+            .where_eq(inbox_cols::status, DbInboxStatus::Pending)
             .count(self.db.read_pool())
             .await?)
     }
@@ -928,9 +950,11 @@ impl ChannelService {
         let mut q = RawQuery::new(self.db.backend());
         q.sql(
             "SELECT d.\"channel_id\", d.\"recipient_kind\", d.\"recipient_id\", d.\"created_at\" \
-             FROM \"channel_delivery\" d \
-             JOIN \"channel_message\" m ON m.\"id\" = d.\"message_id\" \
-             WHERE d.\"wakes\" = 1 \
+             FROM \"session_inbox\" d \
+             JOIN \"channel_message\" m ON m.\"id\" = d.\"source_message_id\" \
+             WHERE d.\"source\" = 'channel' \
+               AND d.\"channel_id\" IS NOT NULL \
+               AND d.\"wakes\" = 1 \
                AND d.\"held_by\" IS NULL \
                AND m.\"sender_kind\" = 'agent' \
                AND d.\"recipient_kind\" IN ('agent', 'session') \
@@ -962,35 +986,6 @@ impl ChannelService {
 
     pub async fn message_locations(&self, ids: &[String]) -> DbResult<HashMap<String, (String, i64)>> {
         message_locations_impl(&self.db, ids).await
-    }
-
-    /// Deletes up to `limit` settled (`status != 'pending'`) delivery rows with `settled_at < before_ms`.
-    pub async fn prune_settled_deliveries_batch(&self, before_ms: i64, limit: u64) -> DbResult<u64> {
-        if limit == 0 {
-            return Ok(0);
-        }
-        let limit_i64 = i64::try_from(limit).unwrap_or(i64::MAX);
-        v_db::tx(self.db.as_ref())
-            .once(|tx| async move {
-                let mut guard = tx.conn().lock().await;
-                let mut q = RawQuery::new(tx.conn().backend());
-                // Literal `status <> 'pending' AND settled_at IS NOT NULL` + `ORDER BY settled_at ASC, id ASC`
-                // matches the partial index `channel_delivery_settled_prune`.
-                q.sql(
-                    "SELECT \"id\" FROM \"channel_delivery\" \
-                     WHERE \"status\" <> 'pending' AND \"settled_at\" IS NOT NULL AND \"settled_at\" < ",
-                )
-                .bind(SqlVal::Int(before_ms))
-                .sql(" ORDER BY \"settled_at\" ASC, \"id\" ASC LIMIT ")
-                .bind(SqlVal::Int(limit_i64));
-                let rows = q.query_all(&mut *guard).await?;
-                let mut ids = Vec::with_capacity(rows.len());
-                for row in rows {
-                    ids.push(row.get_index::<i64>(0)?);
-                }
-                super::super::delete_by_ids_chunked(&mut *guard, channel_delivery::TABLE, deliv_cols::id, &ids).await
-            })
-            .await
     }
 }
 
