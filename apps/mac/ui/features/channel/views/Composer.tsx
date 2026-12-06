@@ -306,8 +306,9 @@ export function Composer(props: {
   });
   const stopping = createAct((reason) => toast(reason, "bad"));
   const stop = () => {
+    const wasAwaiting = awaitingReply();
     clearAwaitingReply();
-    const target = box.stopTarget();
+    const target = box.stopTarget() ?? (wasAwaiting ? box.here() : undefined);
     if (!target) return;
     return stopping.run(() => api.session.stop({ id: target }));
   };
