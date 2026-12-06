@@ -21,7 +21,7 @@
 
 ```mermaid
 flowchart LR
-  Deliv["DeliveryRouter (Channel / Issue / Cron)"] -->|"wakes=true"| Mail["session_mailbox"]
+  Deliv["DeliveryRouter (Channel / Issue / Cron)"] -->|"wakes=true"| Mail["session_inbox"]
   Deliv -.->|"wakes=false"| Passive["PassiveContext (drained next turn)"]
   Mail --> Orch["Orchestrator (Daemon Session)"]
   Orch -->|"ToolRouter + vv://"| Gate{"Route.user / Approval?"}

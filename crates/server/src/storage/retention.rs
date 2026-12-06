@@ -1,5 +1,5 @@
 //! Configurable periodic retention housekeeping across all append-only database
-//! tables (`outbox_item`, `channel_delivery`, `session_mailbox`, `note_change`,
+//! tables (`outbox_item`, `session_inbox`, `note_change`,
 //! `session_event`, `durable_*`), host disk artifact directories
 //! (`debug-bundles/`, `records/`, `issues/talk/`), orphan attachment GC, and
 //! orphan note directory GC, backed by an exhaustive compile-time retention
@@ -61,7 +61,6 @@ pub const fn retention_strategy(target: RetentionTarget) -> RetentionStrategy {
         RetentionTarget::StoreTable(table) => match table {
             SchemaTable::Attachment => RetentionStrategy::OrphanGc,
             SchemaTable::Channel => RetentionStrategy::Permanent,
-            SchemaTable::ChannelDelivery => RetentionStrategy::Ttl,
             SchemaTable::ChannelMention => RetentionStrategy::FollowParent,
             SchemaTable::ChannelMessage => RetentionStrategy::FollowParent,
             SchemaTable::ChannelParticipant => RetentionStrategy::Permanent,
@@ -89,7 +88,7 @@ pub const fn retention_strategy(target: RetentionTarget) -> RetentionStrategy {
             SchemaTable::SeqCounter => RetentionStrategy::Permanent,
             SchemaTable::Session => RetentionStrategy::Permanent,
             SchemaTable::SessionEvent => RetentionStrategy::Ttl,
-            SchemaTable::SessionMailbox => RetentionStrategy::Ttl,
+            SchemaTable::SessionInbox => RetentionStrategy::Ttl,
             SchemaTable::SessionRun => RetentionStrategy::FollowParent,
         },
         RetentionTarget::DurableTable(table) => match table {
@@ -133,10 +132,8 @@ pub struct RetentionPolicy {
     pub max_batches_per_tick: usize,
     /// Retention window for completed (`done`) `outbox_item` rows.
     pub outbox_done_ttl: Duration,
-    /// Retention window for settled (`status != 'pending'`) `channel_delivery` rows.
-    pub channel_delivery_ttl: Duration,
-    /// Retention window for settled (`status NOT IN ('pending', 'claimed')`) `session_mailbox` rows.
-    pub session_mailbox_ttl: Duration,
+    /// Retention window for settled (`status NOT IN ('pending', 'claimed')`) `session_inbox` rows.
+    pub session_inbox_ttl: Duration,
     /// Maximum newest `note_change` rows retained per note (0 disables pruning).
     pub note_changes_keep_per_note: u64,
     /// Retention window for historical `session_event` rows belonging to `departed = true` sessions.
@@ -166,8 +163,7 @@ impl Default for RetentionPolicy {
             batch_size: 200,
             max_batches_per_tick: 20,
             outbox_done_ttl: Duration::from_secs(7 * DAY_SECS),
-            channel_delivery_ttl: Duration::from_secs(30 * DAY_SECS),
-            session_mailbox_ttl: Duration::from_secs(30 * DAY_SECS),
+            session_inbox_ttl: Duration::from_secs(30 * DAY_SECS),
             note_changes_keep_per_note: 256,
             departed_session_events_ttl: Duration::from_secs(14 * DAY_SECS),
             active_session_events_keep_per_session: 2_000,
@@ -198,8 +194,7 @@ impl RetentionPolicy {
             p.outbox_done_ttl = ttl;
         }
         if let Some(ttl) = days("VIBEVALLEY_RETENTION_DELIVERY_DAYS") {
-            p.channel_delivery_ttl = ttl;
-            p.session_mailbox_ttl = ttl;
+            p.session_inbox_ttl = ttl;
         }
         if let Some(keep) = env_u64("VIBEVALLEY_RETENTION_NOTE_CHANGES_KEEP") {
             p.note_changes_keep_per_note = keep;
@@ -243,8 +238,7 @@ fn env_u64(name: &str) -> Option<u64> {
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct RetentionReport {
     pub outbox_done: u64,
-    pub channel_deliveries: u64,
-    pub session_mailbox: u64,
+    pub session_inbox: u64,
     pub note_changes: u64,
     pub departed_session_events: u64,
     pub active_session_events: u64,
@@ -269,8 +263,7 @@ pub struct RetentionReport {
 impl RetentionReport {
     pub fn total_removed(&self) -> u64 {
         self.outbox_done
-            + self.channel_deliveries
-            + self.session_mailbox
+            + self.session_inbox
             + self.note_changes
             + self.departed_session_events
             + self.active_session_events
@@ -398,20 +391,9 @@ impl Housekeeper {
         })
         .await?;
 
-        let delivery_cutoff = cutoff_ms(now_ms, self.policy.channel_delivery_ttl);
-        let channel_deliveries = prune_in_batches(batch, max_batches, |limit| async move {
-            self.ctx
-                .service
-                .channel
-                .prune_settled_deliveries_batch(delivery_cutoff, limit)
-                .await
-                .map_internal()
-        })
-        .await?;
-
-        let mailbox_cutoff = cutoff_ms(now_ms, self.policy.session_mailbox_ttl);
-        let session_mailbox = prune_in_batches(batch, max_batches, |limit| async move {
-            self.ctx.service.session.prune_settled_mailbox_batch(mailbox_cutoff, limit).await.map_internal()
+        let inbox_cutoff = cutoff_ms(now_ms, self.policy.session_inbox_ttl);
+        let session_inbox = prune_in_batches(batch, max_batches, |limit| async move {
+            self.ctx.service.session.prune_settled_inbox_batch(inbox_cutoff, limit).await.map_internal()
         })
         .await?;
 
@@ -484,8 +466,7 @@ impl Housekeeper {
 
         let report = RetentionReport {
             outbox_done,
-            channel_deliveries,
-            session_mailbox,
+            session_inbox,
             note_changes,
             departed_session_events,
             active_session_events,
@@ -509,8 +490,7 @@ impl Housekeeper {
         if report.total_removed() > 0 {
             tracing::info!(
                 outbox_done = report.outbox_done,
-                channel_deliveries = report.channel_deliveries,
-                session_mailbox = report.session_mailbox,
+                session_inbox = report.session_inbox,
                 note_changes = report.note_changes,
                 departed_session_events = report.departed_session_events,
                 active_session_events = report.active_session_events,
@@ -1089,8 +1069,7 @@ mod tests {
             batch_size: 2,
             max_batches_per_tick: 10,
             outbox_done_ttl: Duration::from_secs(7 * DAY_SECS),
-            channel_delivery_ttl: Duration::from_secs(30 * DAY_SECS),
-            session_mailbox_ttl: Duration::from_secs(30 * DAY_SECS),
+            session_inbox_ttl: Duration::from_secs(30 * DAY_SECS),
             note_changes_keep_per_note: 256,
             departed_session_events_ttl: Duration::from_secs(14 * DAY_SECS),
             debug_bundles_keep: 2,
@@ -1299,8 +1278,7 @@ mod tests {
             interval: Duration::ZERO,
             batch_size: 2,
             max_batches_per_tick: 10,
-            channel_delivery_ttl: Duration::from_secs(30 * DAY_SECS),
-            session_mailbox_ttl: Duration::from_secs(30 * DAY_SECS),
+            session_inbox_ttl: Duration::from_secs(30 * DAY_SECS),
             note_changes_keep_per_note: 2,
             departed_session_events_ttl: Duration::from_secs(14 * DAY_SECS),
             ..Default::default()
@@ -1483,8 +1461,7 @@ mod tests {
         // Advance ManualClock by 31 days -> expired deliveries, mailboxes, excess note_changes, and departed session events prune cleanly.
         clock.set(t0 + 31 * (DAY_SECS as i64) * 1000);
         let report = storage.run_housekeeping().await.unwrap();
-        assert_eq!(report.channel_deliveries, 3);
-        assert_eq!(report.session_mailbox, 3);
+        assert_eq!(report.session_inbox, 6);
         assert_eq!(report.note_changes, 3);
         assert_eq!(report.departed_session_events, 3);
 
