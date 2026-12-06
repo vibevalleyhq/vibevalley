@@ -16,7 +16,7 @@ use gpui::{
 use serde_json::{Map, Value, json};
 use tokio::io::{AsyncBufReadExt as _, AsyncWriteExt as _, BufReader};
 use tokio::net::{UnixListener, UnixStream};
-use tokio::sync::mpsc;
+use tokio::sync::{Notify, mpsc};
 use v_core::sync::CancellationToken;
 use vibevalley_protocol::{HostOp, HostTitleBar, Note, host_ops};
 use vibevalley_server::gateway::bridge::{BizCode, CallerContext, Envelope, Server, ServerExt as _, refusal};
@@ -29,7 +29,6 @@ use super::remote_layer::RemoteLayer;
 use super::{AppletInfo, AppletInstallRequest, AppletOpenResult, AppletRemoveResult, HostToShim, ShimToHost, socket_path};
 
 const ACTIVE_FRAME_INTERVAL: Duration = Duration::from_millis(16);
-const IDLE_FRAME_INTERVAL: Duration = Duration::from_millis(200);
 const ACTIVE_INPUT_WINDOW_MS: u64 = 500;
 
 enum HostCommand {
@@ -41,7 +40,7 @@ enum HostCommand {
 struct AppletWindowView {
     view: Entity<HostedView>,
     focus: FocusHandle,
-    _sub: Subscription,
+    _subs: Vec<Subscription>,
 }
 
 impl Focusable for AppletWindowView {
@@ -63,6 +62,7 @@ struct NativeSession {
     last_input_ms: Arc<AtomicU64>,
     epoch: Instant,
     closed: Arc<AtomicBool>,
+    wake: Arc<Notify>,
 }
 
 enum SessionKind {
@@ -273,6 +273,7 @@ fn close_connection(mut conn: AppletConnection, cx: &mut App) {
     let _ = conn.out_tx.send(HostToShim::Closing);
     if let Some(SessionKind::Native(native)) = conn.kind.take() {
         native.closed.store(true, Ordering::Release);
+        native.wake.notify_one();
         if let Some(mut remote) = native.remote.borrow_mut().take() {
             remote.teardown();
         }
@@ -381,12 +382,12 @@ fn handle_shim_message(inner: &Rc<HostInner>, conn_id: u64, msg: ShimToHost, cx:
             let native_info = {
                 let guard = inner.sessions.borrow();
                 guard.conns.get(&conn_id).and_then(|c| match &c.kind {
-                    Some(SessionKind::Native(n)) => Some((n.window, n.remote.clone(), n.last_input_ms.clone(), n.epoch)),
+                    Some(SessionKind::Native(n)) => Some((n.window, n.remote.clone(), n.last_input_ms.clone(), n.epoch, n.wake.clone())),
                     _ => None,
                 })
             };
-            if let Some((window_handle, remote, last_input_ms, epoch)) = native_info {
-                bump_input(&last_input_ms, epoch);
+            if let Some((window_handle, remote, last_input_ms, epoch, wake)) = native_info {
+                bump_input(&last_input_ms, epoch, &wake);
                 let _ = cx.update_window(window_handle, |_, window, _| {
                     window.resize(size(px(width.max(1.0) as f32), px(height.max(1.0) as f32)));
                     window.refresh();
@@ -543,12 +544,12 @@ fn handle_shim_message(inner: &Rc<HostInner>, conn_id: u64, msg: ShimToHost, cx:
             let native_info = {
                 let guard = inner.sessions.borrow();
                 guard.conns.get(&conn_id).and_then(|c| match &c.kind {
-                    Some(SessionKind::Native(n)) => Some((n.window, n.focus.clone(), n.remote.clone(), n.last_input_ms.clone(), n.epoch)),
+                    Some(SessionKind::Native(n)) => Some((n.window, n.focus.clone(), n.remote.clone(), n.last_input_ms.clone(), n.epoch, n.wake.clone())),
                     _ => None,
                 })
             };
-            if focused && let Some((window_handle, focus, remote, last_input_ms, epoch)) = native_info {
-                bump_input(&last_input_ms, epoch);
+            if focused && let Some((window_handle, focus, remote, last_input_ms, epoch, wake)) = native_info {
+                bump_input(&last_input_ms, epoch, &wake);
                 let _ = cx.update_window(window_handle, |_, window, cx| {
                     window.focus(&focus, cx);
                     window.refresh();
@@ -572,22 +573,23 @@ fn handle_shim_message(inner: &Rc<HostInner>, conn_id: u64, msg: ShimToHost, cx:
     }
 }
 
-fn bump_input(last_input_ms: &AtomicU64, epoch: Instant) {
+fn bump_input(last_input_ms: &AtomicU64, epoch: Instant, wake: &Notify) {
     last_input_ms.store(epoch.elapsed().as_millis() as u64, Ordering::Relaxed);
+    wake.notify_one();
 }
 
 fn dispatch_input(inner: &Rc<HostInner>, conn_id: u64, input: PlatformInput, cx: &mut App) {
     let native_info = {
         let guard = inner.sessions.borrow();
         guard.conns.get(&conn_id).and_then(|c| match &c.kind {
-            Some(SessionKind::Native(n)) => Some((n.window, n.remote.clone(), n.last_input_ms.clone(), n.epoch)),
+            Some(SessionKind::Native(n)) => Some((n.window, n.remote.clone(), n.last_input_ms.clone(), n.epoch, n.wake.clone())),
             _ => None,
         })
     };
-    let Some((window_handle, remote, last_input_ms, epoch)) = native_info else {
+    let Some((window_handle, remote, last_input_ms, epoch, wake)) = native_info else {
         return;
     };
-    bump_input(&last_input_ms, epoch);
+    bump_input(&last_input_ms, epoch, &wake);
     let _ = cx.update_window(window_handle, |_, window, cx| {
         let _ = window.dispatch_event(input, cx);
         window.refresh();
@@ -656,19 +658,41 @@ fn attach_native(
     params.insert("route".into(), json!(route));
     params.insert("applet".into(), json!(true));
     let mut focus_out: Option<FocusHandle> = None;
+    let wake = Arc::new(Notify::new());
+    let wake_for_ui = wake.clone();
+    let wake_for_view = wake.clone();
 
     let open_result = cx.open_window(options, |window, cx| {
         cx.new(|cx| {
             let view = cx.new(|cx| HostedView::new("vv", params, dark, window, cx));
-            let sub = cx.subscribe_in(&view, window, |_, _, event: &HostedEvent, _, cx| {
+            let sub = cx.subscribe_in(&view, window, |_: &mut AppletWindowView, _, event: &HostedEvent, _, cx| {
                 if let HostedEvent::HostCall { op, reply } = event {
                     handle_standalone_host_call(op.clone(), reply.clone(), cx);
                 }
             });
+            let ui_sub = cx.observe_global::<Ui>(move |applet_view: &mut AppletWindowView, cx| {
+                let ui = Ui::get(cx);
+                let next_dark = ui.colors.dark;
+                let next_motion = ui.settings.effective_motion();
+                let next_size = ui.settings.ui_font_size;
+                applet_view.view.update(cx, |v, cx| {
+                    v.set_dark(next_dark, cx);
+                    v.set_motion(next_motion, cx);
+                    v.set_ui_font_size(next_size, cx);
+                });
+                wake_for_ui.notify_one();
+            });
+            let view_sub = cx.observe(&view, move |_: &mut AppletWindowView, _, _| {
+                wake_for_view.notify_one();
+            });
             let focus = view.read(cx).focus_handle(cx);
             focus_out = Some(focus.clone());
             window.focus(&focus, cx);
-            AppletWindowView { view, focus, _sub: sub }
+            AppletWindowView {
+                view,
+                focus,
+                _subs: vec![sub, ui_sub, view_sub],
+            }
         })
     });
 
@@ -720,6 +744,7 @@ fn attach_native(
                 last_input_ms: last_input_ms.clone(),
                 epoch,
                 closed: closed.clone(),
+                wake: wake.clone(),
             }));
             true
         } else {
@@ -741,7 +766,7 @@ fn attach_native(
         note_type: note.note_type.as_str().to_string(),
     });
 
-    // Initial render + adaptive timer: 60Hz during active input, ~5Hz idle for live CRDT edits.
+    // Initial render + event-driven loop: 60Hz during active input window, 0Hz parked on Notify when idle.
     let _ = any_window.update(cx, |_, window, _| window.refresh());
     if let Some(layer) = remote_slot.borrow().as_ref() {
         layer.schedule_display();
@@ -750,12 +775,11 @@ fn attach_native(
     cx.spawn(async move |cx| {
         loop {
             let elapsed_since_input = epoch.elapsed().as_millis() as u64 - last_input_ms.load(Ordering::Relaxed);
-            let interval = if elapsed_since_input < ACTIVE_INPUT_WINDOW_MS {
-                ACTIVE_FRAME_INTERVAL
+            if elapsed_since_input < ACTIVE_INPUT_WINDOW_MS {
+                cx.background_executor().timer(ACTIVE_FRAME_INTERVAL).await;
             } else {
-                IDLE_FRAME_INTERVAL
-            };
-            cx.background_executor().timer(interval).await;
+                wake.notified().await;
+            }
             if closed.load(Ordering::Acquire) {
                 break;
             }

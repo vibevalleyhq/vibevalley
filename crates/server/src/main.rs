@@ -69,7 +69,7 @@ fn main() {
         eprintln!("vibevalley: {why}");
         std::process::exit(1);
     }
-    v_core::trace::install_panic_hook(home, "vibevalley-server", env!("CARGO_PKG_VERSION"));
+    v_telemetry::install_panic_hook(home, "vibevalley-server", env!("CARGO_PKG_VERSION"));
     if let Err(why) = run() {
         eprintln!("vibevalley: {why}");
         std::process::exit(1);

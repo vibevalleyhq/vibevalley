@@ -6,7 +6,7 @@ use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 
-use crate::core::secret::global_redactor;
+use v_core::core::secret::global_redactor;
 
 static HOOK_INSTALLED: OnceLock<PathBuf> = OnceLock::new();
 
@@ -29,7 +29,7 @@ pub fn write_crash_report(home: &Path, app: &str, version: &str, thread: &str, l
         use std::os::unix::fs::PermissionsExt as _;
         let _ = std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o700));
     }
-    let ts_ms = u128::try_from(crate::time::now_ms()).unwrap_or(0);
+    let ts_ms = u128::try_from(v_core::time::now_ms()).unwrap_or(0);
     let path = dir.join(format!("crash-{ts_ms}.txt"));
 
     let raw = format!(

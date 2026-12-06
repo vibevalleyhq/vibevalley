@@ -53,8 +53,8 @@ impl DomainEvent {
             Self::HumanDeliverySettled { .. } => SliceMask::INBOX | SliceMask::COLLAB,
             Self::CronMutated { affects_board: true, .. } => SliceMask::OPS | SliceMask::INBOX | SliceMask::BOARD,
             Self::CronMutated { affects_board: false, .. } => SliceMask::OPS | SliceMask::INBOX,
-            Self::NoteMutated { affects_board: true, .. } => SliceMask::COLLAB | SliceMask::BOARD,
-            Self::NoteMutated { affects_board: false, .. } => SliceMask::COLLAB,
+            Self::NoteMutated { affects_board: true, .. } => SliceMask::BOARD | SliceMask::INBOX,
+            Self::NoteMutated { affects_board: false, .. } => SliceMask::NONE,
             Self::MediaMutated { .. } => SliceMask::OPS,
             Self::RepoUpdated { .. } => SliceMask::BOARD,
             Self::FarmUpdated => SliceMask::FARM,
@@ -178,6 +178,22 @@ mod tests {
             }
             .dirty_mask(),
             SliceMask::OPS | SliceMask::INBOX | SliceMask::BOARD
+        );
+        assert_eq!(
+            DomainEvent::NoteMutated {
+                note_id: "n1".into(),
+                affects_board: true,
+            }
+            .dirty_mask(),
+            SliceMask::BOARD | SliceMask::INBOX
+        );
+        assert_eq!(
+            DomainEvent::NoteMutated {
+                note_id: "n2".into(),
+                affects_board: false,
+            }
+            .dirty_mask(),
+            SliceMask::NONE
         );
         assert_eq!(DomainEvent::MediaMutated { id: "m1".into() }.dirty_mask(), SliceMask::OPS);
         assert_eq!(DomainEvent::RepoUpdated { repo_id: "r1".into() }.dirty_mask(), SliceMask::BOARD);

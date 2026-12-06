@@ -8,7 +8,7 @@ const logScopes = new WeakMap<QueryClient, SessionLogs>();
 function logsFor(client: QueryClient) {
   const existing = logScopes.get(client);
   if (existing) return existing;
-  const logs = new SessionLogs((id) => client.fetch(eventQuery({ id })), subscribeLive);
+  const logs = new SessionLogs((id) => client.fetch(eventQuery({ id }), true), subscribeLive);
   logScopes.set(client, logs);
   return logs;
 }

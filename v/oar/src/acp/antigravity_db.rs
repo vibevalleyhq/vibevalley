@@ -240,15 +240,30 @@ fn read_blob_or_text(row: &sqlx::sqlite::SqliteRow, column: &str) -> Option<Vec<
 }
 
 pub(crate) async fn detect_silent_error(path: &Path, after_idx: i64) -> Option<SilentError> {
-    let row = with_readonly_conn(path, |conn| {
-        Box::pin(async move {
-            sqlx::query("SELECT step_type, step_payload, error_details FROM steps WHERE idx > ?1 ORDER BY idx DESC LIMIT 1")
-                .bind(after_idx)
-                .fetch_optional(conn)
-                .await
+    // `agy acp` can emit `stopReason: "end_turn"` on stdout slightly before its
+    // SQLite WAL commit for `step_type = 17` is visible to a read-only reader.
+    // Only retry briefly when the DB exists and no new step (`idx > after_idx`)
+    // is visible yet; normal turns already have flushed rows on the first query.
+    let mut row = None;
+    for attempt in 0..3 {
+        let queried = with_readonly_conn(path, |conn| {
+            Box::pin(async move {
+                sqlx::query("SELECT step_type, step_payload, error_details FROM steps WHERE idx > ?1 ORDER BY idx DESC LIMIT 1")
+                    .bind(after_idx)
+                    .fetch_optional(conn)
+                    .await
+            })
         })
-    })
-    .await??;
+        .await?;
+        if queried.is_some() {
+            row = queried;
+            break;
+        }
+        if attempt < 2 {
+            tokio::time::sleep(Duration::from_millis(25)).await;
+        }
+    }
+    let row = row?;
     let step_type: i64 = row.try_get("step_type").ok()?;
     if step_type != STEP_TYPE_ERROR_MESSAGE {
         return None;
@@ -740,6 +755,26 @@ mod tests {
         // Subsequent normal reply step supersedes earlier step_type=17.
         insert_step(&db, 3, 6, Some(b"recovered"), None).await;
         assert_eq!(detect_silent_error(&db, 1).await, None);
+    }
+
+    #[tokio::test]
+    async fn detects_first_turn_error_written_after_brief_wal_delay() {
+        let dir = tempfile::tempdir().unwrap();
+        let conv = dir.path().join("conversations");
+        std::fs::create_dir_all(&conv).unwrap();
+        let db = conv.join("sess-delayed.db");
+        create_steps_db(&db).await;
+
+        let writer_db = db.clone();
+        let writer = tokio::spawn(async move {
+            tokio::time::sleep(Duration::from_millis(15)).await;
+            insert_step(&writer_db, 0, STEP_TYPE_ERROR_MESSAGE, None, Some(b"STATUS (code 503): transient")).await;
+        });
+
+        // `after_idx = -1` mirrors a brand-new session where the DB had no prior steps.
+        let err = detect_silent_error(&db, -1).await.expect("retry catches slightly delayed step_type=17");
+        writer.await.unwrap();
+        assert_eq!(err.status_code, Some(503));
     }
 
     #[tokio::test]

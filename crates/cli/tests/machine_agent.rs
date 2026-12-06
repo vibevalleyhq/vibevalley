@@ -26,8 +26,8 @@ use vibevalley_cli::machine_agent::{
     MACHINE_AUTH_FILE, MachineAgent, MachineAgentConfig, MachineAuthConfig, Secret, load_machine_auth, machine_ws_url, save_machine_auth,
 };
 use vibevalley_protocol::{
-    MachineHello, MachineHelloAck, MachineInputKind, MachineMcpResponse, MachinePing, MachinePlatform, MachineSessionAttach, MachineSessionEvent,
-    MachineSessionInput, MachineSessionOpen, MachineSessionRespond, MachineWireFrame,
+    MachineHello, MachineHelloAck, MachineInputKind, MachineMcpResponse, MachinePing, MachinePlatform, MachineRespondPayload, MachineSessionAttach,
+    MachineSessionEvent, MachineSessionInput, MachineSessionOpen, MachineSessionRespond, MachineWireFrame,
 };
 
 async fn send_frame(ws: &mut WsStream, frame: &MachineWireFrame) {
@@ -503,8 +503,7 @@ fn machine_agent_local_mcp_proxy_and_permission_respond_round_trip() {
                                         request_id: "resp-99".into(),
                                         session_id: "sess-mcp".into(),
                                         target_id: request_id,
-                                        allow: true,
-                                        answer: None,
+                                        decision: MachineRespondPayload::PermissionAllowAlways,
                                     }),
                                 )
                                 .await;

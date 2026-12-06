@@ -176,6 +176,7 @@
 | `useFarmSlice` | `frame.ts` |  |
 | `useLink` | `frame.ts` |  |
 | `useRefreshSlice` | `frame.ts` |  |
+| `useIssuesMap` | `frame.ts` |  |
 | `useSessionsMap` | `frame.ts` |  |
 | `useSession` | `frame.ts` |  |
 | `useIssue` | `frame.ts` |  |
@@ -292,7 +293,6 @@
 | `onSettled` | `solid.ts` | Runs once the owner has mounted; its returned function runs when the owner goes. |
 | `onCleanup` | `solid.ts` |  |
 | `untrack` | `solid.ts` |  |
-| `deep` | `solid.ts` | Tracks a value as a whole; nsh's plain objects are not reactive, so the value is returned as it is. |
 | `createContext` | `solid.ts` |  |
 | `useContext` | `solid.ts` | An nsh context is its own accessor. |
 | `getOwner` | `solid.ts` | nsh has no owner handle; callers only test it for presence. |
@@ -363,8 +363,6 @@
 | `closeVoiceHud` | `state/voiceHud.ts` |  |
 | `voiceHudStepCount` | `state/voiceHud.ts` |  |
 | `setVoiceHudState` | `state/voiceHud.ts` |  |
-| `setNativeCanvasLease` | `state/voiceHud.ts` | Ref-counted tracker for mounted native Metal whiteboard viewports (safe across keep-alive tabs). |
-| `nativeCanvasActive` | `state/voiceHud.ts` | True while at least one native Metal whiteboard viewport is active on screen. |
 | `transport` | `transport.ts` | The typed transport over the current link; every link here is in-process or a fixture, so it is trusted. |
 | `link` | `transport.ts` | The raw link under the transport: only for host ops, which the contract does not type yet (#255 1c). |
 | `setLink` | `transport.ts` | Swaps the link (at start-up: the bridge, or a story's fixtures). |

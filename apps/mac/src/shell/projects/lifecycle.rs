@@ -99,7 +99,7 @@ impl Shell {
                         }
                         let id = shell.workspace.ws.open(loaded.unwrap_or_else(|| shell.transient_project(&path)));
                         shell.ensure_project_view(id, cx);
-                        shell.sync_chat_watches(cx);
+                        shell.reconcile_chat_statuses_from_feed(cx);
                         shell.sync_repo_mounts(vec![path], cx);
                         id
                     });
@@ -184,7 +184,6 @@ impl Shell {
         self.workspace.projects.remove(&id);
         self.workspace.panes.retain(|(p, _), _| *p != id);
         self.workspace.chat_statuses.retain(|(p, _), _| *p != id);
-        self.sync_chat_watches(cx);
         let live: BTreeSet<String> = self.workspace.ws.projects().iter().flat_map(|p| p.layout.terminal_ids()).collect();
         self.workspace.terminals.retain(|tid, _| live.contains(tid));
         if let Some(store) = self.workspace.store.clone() {

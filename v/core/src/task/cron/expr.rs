@@ -115,6 +115,9 @@ pub struct CronExpr {
     days: BTreeSet<i64>,
     months: BTreeSet<i64>,
     weekdays: BTreeSet<i64>,
+    /// Vixie cron DOM/DOW rule: when either field starts with `*` (including `*/n`),
+    /// both DOM and DOW must match (`AND`); when both are restricted, either matches (`OR`).
+    and_dom_dow: bool,
 }
 
 fn parse_field(raw: &str, name: &'static str, min: i64, max: i64, map_seven_to_zero: bool) -> Result<BTreeSet<i64>, CronError> {
@@ -208,12 +211,14 @@ impl CronExpr {
         } else {
             parse_field(fields[4], "weekday", 0, 7, true)?
         };
+        let and_dom_dow = fields[2].starts_with('*') || fields[4].starts_with('*');
         Ok(Self {
             minutes,
             hours,
             days,
             months,
             weekdays,
+            and_dom_dow,
         })
     }
 
@@ -227,15 +232,24 @@ impl CronExpr {
             (true, true) => true,
             (false, true) => self.days.contains(&dom),
             (true, false) => self.weekdays.contains(&dow),
-            (false, false) => self.days.contains(&dom) || self.weekdays.contains(&dow),
+            (false, false) => {
+                if self.and_dom_dow {
+                    self.days.contains(&dom) && self.weekdays.contains(&dow)
+                } else {
+                    self.days.contains(&dom) || self.weekdays.contains(&dow)
+                }
+            }
         }
     }
 
     /// Computes the first matching instant strictly after `after_ms` in `zone`.
     pub fn next_after(&self, after_ms: i64, zone: &Zone) -> Option<i64> {
-        let start_wall = zone.wall_of(after_ms);
-        let mut day = start_wall.date();
-        for _ in 0..SEARCH_DAYS {
+        let start = zone.wall_of(after_ms).date();
+        // Start from a day early: a DST fall-back fold can put the previous day's wall time after `after_ms`.
+        for offset in -1..SEARCH_DAYS {
+            let Ok(day) = start.checked_add(jiff::Span::new().days(offset)) else {
+                continue;
+            };
             if self.matches_day(day) {
                 for &hour in &self.hours {
                     for &minute in &self.minutes {
@@ -247,7 +261,6 @@ impl CronExpr {
                     }
                 }
             }
-            day = day.tomorrow().ok()?;
         }
         None
     }
@@ -275,5 +288,17 @@ mod tests {
         assert_eq!(CronExpr::parse("* * *"), Err(CronError::WrongFieldCount));
         assert!(CronExpr::parse("60 * * * *").is_err());
         assert!(Zone::parse("+25:00").is_err());
+    }
+
+    #[test]
+    fn stepped_wildcard_dom_with_dow_uses_vixie_intersection() {
+        // `*/2` starts with `*`, so Vixie cron intersects DOM (odd days 1,3,5,7...) AND DOW (Monday = 1).
+        let expr = CronExpr::parse("0 9 */2 * 1").unwrap();
+        let zone = Zone::parse("+00:00").unwrap();
+        // 2026-01-04 is Sunday; next Monday is 2026-01-05 (odd day -> matches both */2 and Monday).
+        let sun = utc_ms(2026, 1, 4, 12, 0);
+        assert_eq!(expr.next_after(sun, &zone), Some(utc_ms(2026, 1, 5, 9, 0)));
+        // After 2026-01-05 09:00, next Monday is 2026-01-12 (even day -> skipped!), then 2026-01-19 (odd Monday -> matches!).
+        assert_eq!(expr.next_after(utc_ms(2026, 1, 5, 9, 0), &zone), Some(utc_ms(2026, 1, 19, 9, 0)));
     }
 }

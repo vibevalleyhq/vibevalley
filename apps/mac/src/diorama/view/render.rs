@@ -86,20 +86,20 @@ impl DioramaView {
         }
         let SceneState::Ready(d) = &self.scene else { return };
         let phone = &d.phone;
+        if !phone.open {
+            // Release the overlay QuickJS runtime and stop pushing Calls frames once closed.
+            self.phone = None;
+            self.last_calls = None;
+            return;
+        }
         let calls = HostFarmCalls {
-            open: phone.open,
+            open: true,
             narrow: d.view_size.0 - 16.0 < 640.0,
             ringing: phone.ringing.clone(),
             missed: phone.missed(d.frame.inbox_items()).cloned().collect(),
             log: phone.log.iter().cloned().collect(),
         };
         let unfolded = phone.unfolded;
-        let open = phone.open;
-        if !open {
-            // Release the overlay QuickJS runtime and stop pushing Calls frames once closed.
-            self.phone = None;
-            return;
-        }
         if self.phone.is_none() {
             let params = HostFarmPhoneParams {
                 unfolded,
@@ -107,9 +107,14 @@ impl DioramaView {
             };
             let params = serde_json::to_value(params).expect("HostFarmPhoneParams serializes");
             self.phone = Some(self.overlay("farm-phone", params, window, cx));
+            self.last_calls = Some(calls);
+            return;
         }
-        if let Some((view, _)) = &self.phone {
-            view.update(cx, |v, cx| v.push::<host_frames::Calls>(&calls, cx));
+        if self.last_calls.as_ref() != Some(&calls) {
+            if let Some((view, _)) = &self.phone {
+                view.update(cx, |v, cx| v.push::<host_frames::Calls>(&calls, cx));
+            }
+            self.last_calls = Some(calls);
         }
     }
 

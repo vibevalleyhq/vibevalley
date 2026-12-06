@@ -135,6 +135,7 @@ pub const CANONICAL_ENV_VARS: &[&str] = &[
     "MAC_TESTS_CONCURRENCY",
     "OAR_SUBAGENT_DEPTH",
     "PR_NUMBER",
+    "VIBEVALLEY_AGENT_STARTERS",
     "VIBEVALLEY_AGENTS_TRACE",
     "VIBEVALLEY_APPS_DIR",
     "VIBEVALLEY_ASSETS",
@@ -143,11 +144,14 @@ pub const CANONICAL_ENV_VARS: &[&str] = &[
     "VIBEVALLEY_CONTROL_PLANE_LABEL",
     "VIBEVALLEY_CONTROL_PLANE_TOKEN",
     "VIBEVALLEY_CONTROL_PLANE_URL",
+    "VIBEVALLEY_DATABASE_URL",
     "VIBEVALLEY_DEBUG",
     "VIBEVALLEY_DEBUG_PORT",
     "VIBEVALLEY_DIORAMA_DIST",
     "VIBEVALLEY_EMBED_UI",
     "VIBEVALLEY_FAKE_SERVER",
+    "VIBEVALLEY_GIT_EMAILS",
+    "VIBEVALLEY_GITHUB_PR_POLL_SECONDS",
     "VIBEVALLEY_HOME",
     "VIBEVALLEY_IO_WORKERS",
     "VIBEVALLEY_ISLAND",
@@ -162,6 +166,10 @@ pub const CANONICAL_ENV_VARS: &[&str] = &[
     "VIBEVALLEY_REMOTE_ALLOW_LAN",
     "VIBEVALLEY_REMOTE_BIND",
     "VIBEVALLEY_REMOTE_TOKEN",
+    "VIBEVALLEY_S3_ACCESS_KEY_ID",
+    "VIBEVALLEY_S3_ENDPOINT",
+    "VIBEVALLEY_S3_REGION",
+    "VIBEVALLEY_S3_SECRET_ACCESS_KEY",
     "VIBEVALLEY_SANDBOX",
     "VIBEVALLEY_SERVER",
     "VIBEVALLEY_SERVER_BIN",
@@ -169,12 +177,14 @@ pub const CANONICAL_ENV_VARS: &[&str] = &[
     "VIBEVALLEY_SHIM_BIN",
     "VIBEVALLEY_SIGN_IDENTITY",
     "VIBEVALLEY_SKIP_LOGIN_PATH",
+    "VIBEVALLEY_STORAGE_URL",
     "VIBEVALLEY_STORE",
     "VIBEVALLEY_TEST_MODEL_PORT",
     "VIBEVALLEY_TEST_RUNTIMES",
     "VIBEVALLEY_TOKEN",
     "VIBEVALLEY_UI_BUNDLE",
     "VIBEVALLEY_UI_DEV",
+    "VIBEVALLEY_UPDATE_ALLOW_ADHOC",
     "VIBEVALLEY_UPDATE_FEED",
     "VIBEVALLEY_WORK_ROOT",
 ];
@@ -234,14 +244,7 @@ fn bundle_root(exe: &Path) -> Option<PathBuf> {
 }
 
 fn plist_version(xml: &str) -> Option<&str> {
-    let key = if xml.contains("<key>VibeValleyVersion</key>") {
-        "<key>VibeValleyVersion</key>"
-    } else {
-        "<key>CFBundleShortVersionString</key>"
-    };
-    let rest = &xml[xml.find(key)? + key.len()..];
-    let rest = rest.trim_start().strip_prefix("<string>")?;
-    Some(rest[..rest.find('<')?].trim())
+    crate::plist::plist_version(xml)
 }
 
 /// Resolves the release channel from an explicit env override, executable path, and optional `Info.plist` XML.

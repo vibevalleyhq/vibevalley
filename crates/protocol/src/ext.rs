@@ -623,6 +623,28 @@ pub fn parse_compare_spec(raw: &str) -> Option<CompareSpec> {
 pub const ATTACHMENT_MAX: usize = 25 * 1024 * 1024;
 
 pub const MOSS: &str = "https://api.mosi.cn/v1";
+
+impl ProviderConnectionAdapter {
+    /// Canonical default API base URL for each provider adapter (SSOT for both Rust server and generated TS).
+    pub const fn default_base_url(self) -> &'static str {
+        match self {
+            Self::DeepSeek => "https://api.deepseek.com",
+            Self::MiniMax => "https://api.minimaxi.com/v1",
+            Self::Moss => MOSS,
+            Self::Kimi => "https://api.moonshot.cn/v1",
+            Self::OpenRouter => "https://openrouter.ai/api/v1",
+            Self::Qwen => "https://dashscope.aliyuncs.com/compatible-mode/v1",
+            Self::Zhipu => "https://open.bigmodel.cn/api/paas/v4",
+            Self::SiliconFlow => "https://api.siliconflow.cn/v1",
+            Self::Doubao => "https://ark.cn-beijing.volces.com/api/v3",
+            Self::OpenAi => "https://api.openai.com/v1",
+            Self::Anthropic => "https://api.anthropic.com/v1",
+            Self::Gemini => "https://generativelanguage.googleapis.com/v1beta",
+            Self::Grok => "https://api.x.ai/v1",
+            Self::CustomOpenAi => "https://api.openai.com/v1",
+        }
+    }
+}
 pub const IMAGE_MODELS: [&str; 4] = [
     "moss-image-base-1.0",
     "moss-image-sft-1.0",

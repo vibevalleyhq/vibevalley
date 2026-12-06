@@ -599,7 +599,11 @@ fn extract_tool_target(action: Option<ToolAction>, input: Option<&str>, tool: Op
         Some(ToolAction::EditFile | ToolAction::ReadFile) => basename_or_short(s),
         _ => truncate_chars(s, 22),
     };
-    let raw = input.map(str::trim).filter(|s| !s.is_empty()).unwrap_or_else(|| text.trim());
+    let text = text.trim();
+    if !text.is_empty() {
+        return Some(format_raw(text));
+    }
+    let raw = input.map(str::trim).unwrap_or("");
     if raw.starts_with('{')
         && let Ok(val) = serde_json::from_str::<serde_json::Value>(raw)
     {

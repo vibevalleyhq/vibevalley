@@ -597,7 +597,7 @@ mod tests {
     #[test]
     fn unhandled_ui_error_lands_in_desktop_log_even_without_vdp() {
         use tracing_subscriber::layer::SubscriberExt as _;
-        use v_core::trace::{RotatingFileLayer, RotatingLogConfig, RotatingLogSink};
+        use v_telemetry::{RotatingFileLayer, RotatingLogConfig, RotatingLogSink};
 
         let dir = tempfile::tempdir().unwrap();
         let log_path = dir.path().join("logs/desktop.log");

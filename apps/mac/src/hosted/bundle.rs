@@ -137,24 +137,28 @@ fn resolve_disk_bundle(workbench: bool, fallback_caps: &str) -> Option<DiskBundl
     })
 }
 
-fn read_disk_bundle(disk: &DiskBundle) -> Option<(Bundle, &'static str)> {
+fn read_disk_bundle(disk: &DiskBundle) -> Option<(Bundle, &'static str, usize)> {
     let nshc = disk.dir.join("bundle.nshc");
     if nshc.is_file()
         && let Ok(bytes) = std::fs::read(&nshc)
         && !bytes.is_empty()
     {
+        let len = bytes.len();
         // SAFETY: local `nsh build` output under the workspace's own `ui/build*`.
         let b = unsafe { Bundle::bytecode(bytes) };
         if let Ok(b) = b.with_app_id(Some("dev.vibevalley.ui")).with_capabilities_json(Some(&disk.caps_json)) {
-            return Some((b, "nshc"));
+            return Some((b, "nshc", len));
         }
     }
     match std::fs::read_to_string(disk.dir.join("bundle.js")) {
-        Ok(source) if !source.is_empty() => Bundle::source(source)
-            .with_app_id(Some("dev.vibevalley.ui"))
-            .with_capabilities_json(Some(&disk.caps_json))
-            .ok()
-            .map(|b| (b, "js")),
+        Ok(source) if !source.is_empty() => {
+            let len = source.len();
+            Bundle::source(source)
+                .with_app_id(Some("dev.vibevalley.ui"))
+                .with_capabilities_json(Some(&disk.caps_json))
+                .ok()
+                .map(|b| (b, "js", len))
+        }
         Ok(_) => None,
         Err(e) => {
             tracing::warn!(dir = %disk.dir.display(), error = %e, "failed to read disk ui bundle; using embedded bundle");
@@ -163,11 +167,13 @@ fn read_disk_bundle(disk: &DiskBundle) -> Option<(Bundle, &'static str)> {
     }
 }
 
-fn load_bundle(disk: Option<&DiskBundle>, bytecode: &[u8], js: &str, fallback_caps: &str) -> (Bundle, &'static str) {
-    if let Some(loaded) = disk.and_then(read_disk_bundle) {
-        return loaded;
+fn load_bundle(disk: Option<&DiskBundle>, bytecode: &[u8], js: &str, fallback_caps: &str) -> (Bundle, &'static str, &'static str, usize) {
+    if let Some((bundle, mode, len)) = disk.and_then(read_disk_bundle) {
+        return (bundle, "disk", mode, len);
     }
-    build_embedded_bundle(bytecode, js, &capabilities_from(fallback_caps))
+    let (bundle, mode) = build_embedded_bundle(bytecode, js, &capabilities_from(fallback_caps));
+    let len = if mode == "nshc" { bytecode.len() } else { js.len() };
+    (bundle, "embedded", mode, len)
 }
 
 /// Full workbench bundle for `"vv"`/`"vibevalley"`, lightweight shell bundle for all other
@@ -179,9 +185,11 @@ fn load_bundle(disk: Option<&DiskBundle>, bytecode: &[u8], js: &str, fallback_ca
 pub(super) fn bundle_for(view: &str) -> Bundle {
     if is_workbench_view(view) {
         static DISK: OnceLock<Option<DiskBundle>> = OnceLock::new();
+        let started = std::time::Instant::now();
         let disk = DISK.get_or_init(|| resolve_disk_bundle(true, CAPABILITIES));
-        let (bundle, mode) = load_bundle(disk.as_ref(), BUNDLE_NSHC, BUNDLE_JS, CAPABILITIES);
+        let (bundle, source, mode, bytes) = load_bundle(disk.as_ref(), BUNDLE_NSHC, BUNDLE_JS, CAPABILITIES);
         let _ = WORKBENCH_BUNDLE_MODE.set(mode);
+        super::perf::record_workbench_bundle(source, mode, bytes, started.elapsed().as_secs_f64() * 1_000.0);
         bundle
     } else {
         static DISK: OnceLock<Option<DiskBundle>> = OnceLock::new();

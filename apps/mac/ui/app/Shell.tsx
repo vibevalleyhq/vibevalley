@@ -1,4 +1,4 @@
-import { colorScheme, computed, effect, host, keymap, Scroll, signal, Text, untracked, View, windowSize, type JSX, type ViewRef } from "nsh";
+import { colorScheme, computed, effect, keymap, Scroll, signal, Text, untracked, View, windowSize, type JSX, type ViewRef } from "nsh";
 
 import { t } from "@vibevalley/i18n";
 
@@ -6,7 +6,6 @@ import { hasOpenModal } from "../design/Dialog";
 import { UserAvatar } from "../design/domain/Face";
 import { Icon } from "../design/Icon";
 import type { IconName } from "../design/icons";
-import { PageHeader } from "../design/layout";
 import { motionClass } from "../design/motion";
 import { ShortcutSheet } from "../design/ShortcutSheet";
 import { Bubble } from "../design/Tip";
@@ -16,14 +15,13 @@ import { QuickSwitcher, switcher, useIssueChipDirectory } from "../features/chan
 import { waitingOnUser } from "../features/inbox";
 import { UpdateDialog } from "../features/setting";
 import { api, background, reasonOf } from "../infra/api";
-import { Keyed, variant } from "../infra/base/dom";
+import { variant } from "../infra/base/dom";
 import { useCollabSlice, useInboxSlice, useLink, useSessionsSlice } from "../infra/frame";
 import { clampUpdatePercent, currentHost, formatUpdateTransfer } from "../infra/host";
 import { readHostParams } from "../infra/hostParams";
 import { NavLink, useLocation, useMatches, useRouter } from "../infra/router";
 import { useUpdates } from "../infra/settings";
 import { safeLastContentPath } from "../infra/state/contentNav";
-import { nativeCanvasActive } from "../infra/state/voiceHud";
 import { isVdpEnabled, useVdpNode } from "../infra/vdpProbe";
 import { dashboardPlace, type Place, places, settingsPlace } from "./places";
 
@@ -305,15 +303,6 @@ function Rail(props: { here?: Place | undefined; farm: boolean }) {
   const location = useLocation();
   const globalShell = readHostParams().globalShell;
   const width = computed(() => (globalShell ? (small() ? 68 : 76) : props.farm ? (small() ? 56 : 72) : small() ? 68 : 76));
-  if (globalShell) {
-    let lastSentRailWidth: number | undefined;
-    effect(() => {
-      const next = width();
-      if (next === lastSentRailWidth) return;
-      lastSentRailWidth = next;
-      host.post("action", { type: "global_rail", rail_width: next });
-    });
-  }
   return (
     <View
       accessibilityLabel={t("web.base.rail")}
@@ -402,25 +391,6 @@ function Rail(props: { here?: Place | undefined; farm: boolean }) {
   );
 }
 
-function Desk(props: { place?: Place | undefined }) {
-  return (
-    <PageHeader testid="desk">
-      <If when={props.place}>
-        {(place) => (
-          <View class="min-w-0 shrink flex-row items-center gap-2">
-            <View class="shrink-0">
-              <Keyed key={place().icon}>{() => <Icon name={place().icon} size={16} />}</Keyed>
-            </View>
-            <Text role="header" class="min-w-0 truncate text-sm font-semibold text-ink">
-              {place().label}
-            </Text>
-          </View>
-        )}
-      </If>
-    </PageHeader>
-  );
-}
-
 export function Shell(props: { children: JSX.Element }) {
   // `#12` chips in any Markdown (channel, issue, note) read the board's issues through Rust.
   useIssueChipDirectory();
@@ -434,10 +404,7 @@ export function Shell(props: { children: JSX.Element }) {
     return places.find((place) => place.id === id);
   };
   const inFarm = () => meta()?.skin === "farm";
-  const transparentOverlay = () =>
-    readHostParams().globalShell &&
-    hasOpenModal() &&
-    (inFarm() || nativeCanvasActive() || location().pathname === "/workspace" || location().pathname === "/code" || location().pathname.startsWith("/code/"));
+  const transparentOverlay = () => readHostParams().globalShell && hasOpenModal() && (inFarm() || location().pathname === "/workspace");
   const link = useLink();
   // Ctrl+J (⌘J on a Mac) opens the channel quick switcher without colliding with global ⌘K command palette.
   keymap.bind("mod+j", () => switcher.toggle(), { when: "always" });
@@ -452,24 +419,6 @@ export function Shell(props: { children: JSX.Element }) {
             <Icon name="warn" size={12} tone="berry" />
             <Text class="text-xs font-medium text-berry">{linkWords.lost}</Text>
           </View>
-        </If>
-        {/* Dashboard, Issues, Chat, Content, Runtimes, Team, and Settings draw their own layouts; native workspace fills its own pane. */}
-        <If
-          when={
-            !inFarm() &&
-            here()?.id !== "dashboard" &&
-            here()?.id !== "issues" &&
-            here()?.id !== "chat" &&
-            here()?.id !== "content" &&
-            here()?.id !== "runtimes" &&
-            here()?.id !== "team" &&
-            here()?.id !== "workspace" &&
-            here()?.id !== "code" &&
-            here()?.id !== "settings" &&
-            location().pathname !== "/workspace"
-          }
-        >
-          <Desk place={here()} />
         </If>
         <View class="min-h-0 min-w-0 flex-1">{props.children}</View>
       </View>

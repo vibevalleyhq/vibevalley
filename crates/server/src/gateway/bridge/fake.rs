@@ -90,7 +90,7 @@ impl Default for FakeServer {
 
 /// VibeValley's empty [`SliceBundle`] at `seq`.
 pub fn empty_bundle(seq: i64) -> SliceBundle {
-    vibevalley_core::slice_bundle(&vibevalley_core::empty_space_state(), vec![], seq)
+    vibevalley_core::empty_slice_bundle(seq)
 }
 
 impl FakeServer {

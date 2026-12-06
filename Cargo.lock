@@ -12858,7 +12858,6 @@ dependencies = [
  "tokio",
  "tokio-util",
  "tracing",
- "tracing-subscriber",
  "url",
  "uuid",
 ]
@@ -12934,6 +12933,7 @@ dependencies = [
  "url",
  "uuid",
  "v-core",
+ "v-telemetry",
 ]
 
 [[package]]
@@ -12959,6 +12959,7 @@ dependencies = [
  "tracing",
  "uuid",
  "v-core",
+ "v-telemetry",
  "which",
 ]
 
@@ -12982,6 +12983,23 @@ dependencies = [
  "serde",
  "serde_json",
  "thiserror 2.0.21",
+]
+
+[[package]]
+name = "v-telemetry"
+version = "0.1.0"
+dependencies = [
+ "arc-swap",
+ "jiff 1.1.0",
+ "parking_lot",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "thiserror 2.0.21",
+ "tokio",
+ "tracing",
+ "tracing-subscriber",
+ "v-core",
 ]
 
 [[package]]
@@ -13105,6 +13123,7 @@ dependencies = [
  "v-core",
  "v-net",
  "v-oar",
+ "v-telemetry",
  "vibevalley-core",
  "vibevalley-env",
  "vibevalley-protocol",
@@ -13151,6 +13170,7 @@ dependencies = [
 name = "vibevalley-env"
 version = "0.1.0"
 dependencies = [
+ "quick-xml 0.42.0",
  "serde",
  "serde_json",
  "tempfile",
@@ -13198,6 +13218,7 @@ dependencies = [
  "v-diorama",
  "v-gfx",
  "v-net",
+ "v-telemetry",
  "v-term",
  "v-vfs",
  "vibevalley-core",
@@ -13349,6 +13370,7 @@ dependencies = [
  "v-oar",
  "v-pele",
  "v-shiki",
+ "v-telemetry",
  "v-vfs",
  "vibevalley-agent",
  "vibevalley-core",

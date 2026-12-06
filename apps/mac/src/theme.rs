@@ -87,6 +87,37 @@ impl Default for Settings {
 
 pub const SETTINGS_KEY: &str = "app.settings";
 
+/// Path of the lightweight synchronous boot-preferences mirror stored alongside `workspace.db`.
+/// SQLite remains the SSOT; this tiny JSON file lets `main()` apply the right Dark/Light theme,
+/// motion preference, and `last_route` BEFORE opening the window so Frame 0 never flashes wrong
+/// theme colors or double-navigates from `/issues`.
+pub fn boot_prefs_path(db_path: &std::path::Path) -> std::path::PathBuf {
+    db_path.with_file_name("boot-prefs.json")
+}
+
+/// Synchronously reads cached boot settings (<0.1ms) before `open_window`, falling back to defaults.
+pub fn load_boot_settings(db_path: &std::path::Path) -> Settings {
+    let path = boot_prefs_path(db_path);
+    std::fs::read_to_string(&path)
+        .ok()
+        .and_then(|raw| serde_json::from_str::<Settings>(&raw).ok())
+        .unwrap_or_default()
+}
+
+/// Atomically mirrors `settings` to `boot-prefs.json` for fast next-launch Frame 0 hydration.
+pub fn save_boot_settings(db_path: &std::path::Path, settings: &Settings) {
+    let path = boot_prefs_path(db_path);
+    let Some(parent) = path.parent() else { return };
+    if std::fs::create_dir_all(parent).is_err() {
+        return;
+    }
+    let Ok(bytes) = serde_json::to_vec(settings) else { return };
+    let tmp = path.with_extension("json.tmp");
+    if std::fs::write(&tmp, bytes).is_ok() {
+        let _ = std::fs::rename(&tmp, &path);
+    }
+}
+
 pub fn hsla(c: Rgb) -> Hsla {
     Rgba {
         r: c.0 as f32 / 255.0,
@@ -389,5 +420,25 @@ mod tests {
             assert!(env_no_animation());
             assert_eq!(on.effective_motion(), MotionChoice::Off);
         }
+    }
+
+    #[test]
+    fn boot_prefs_roundtrip_and_fallback_on_missing_or_corrupt() {
+        let dir = tempfile::tempdir().unwrap();
+        let db_path = dir.path().join("workspace.db");
+        assert_eq!(load_boot_settings(&db_path), Settings::default());
+
+        let custom = Settings {
+            theme: ThemeChoice::Dark,
+            motion: MotionChoice::Off,
+            last_route: Some("/code".into()),
+            sidebar_width: 312.0,
+            ..Settings::default()
+        };
+        save_boot_settings(&db_path, &custom);
+        assert_eq!(load_boot_settings(&db_path), custom);
+
+        std::fs::write(boot_prefs_path(&db_path), "{not valid json").unwrap();
+        assert_eq!(load_boot_settings(&db_path), Settings::default());
     }
 }

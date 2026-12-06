@@ -11,12 +11,12 @@ import { Icon } from "../design/Icon";
 import { motionClass } from "../design/motion";
 import { SkeletonBar, SkeletonLines, useDelayedBusy } from "../design/Skeleton";
 import { Bubble } from "../design/Tip";
-import { act, sliceFrame } from "../infra/bridge";
+import { act } from "../infra/bridge";
 import { PanelEmpty, SectionHead, ShellIconButton } from "./chrome";
 import { BranchesTab } from "./git/BranchesTab";
 import { ChangesTab } from "./git/ChangesTab";
 import { CommitsTab } from "./git/CommitsTab";
-import { normWtPath, type GitFrame, type GitTab, type GitWorktree, type GitWorktreeMeta, type WorktreesSectionCtx } from "./git/model";
+import { type GitFrame, type GitTab, type GitWorktree, type WorktreesSectionCtx } from "./git/model";
 
 export { type GitFrame, type GitTab, type GitWorktree };
 
@@ -38,8 +38,6 @@ export function GitPanel(props: { frame: GitFrame | null; tab?: GitTab }) {
   const branchQuery = signal("");
   const switchingBranch = signal<string | null>(null);
 
-  const board = sliceFrame("board");
-  const sessionsSlice = sliceFrame("sessions");
   const activeTab = () => props.tab ?? localTab();
   const f = () => props.frame;
   const isOpen = (key: string) => !folded()[key];
@@ -47,24 +45,6 @@ export function GitPanel(props: { frame: GitFrame | null; tab?: GitTab }) {
   const ensureOpen = (key: string) => {
     if (folded()[key]) folded.update((prev) => ({ ...prev, [key]: false }));
   };
-
-  const worktreeMetaMap = computed(() => {
-    const map = new Map<string, GitWorktreeMeta>();
-    const issues = board()?.issues ?? [];
-    const issuesById = new Map(issues.map((i) => [i.id, i]));
-    const sessions = (sessionsSlice()?.sessions ?? []).toSorted((a, b) => Number(a.phase._tag === "closed") - Number(b.phase._tag === "closed"));
-    for (const session of sessions) {
-      const target = normWtPath(session.cwd);
-      if (!target || map.has(target)) continue;
-      const iid = session.issue;
-      const issue = iid ? issuesById.get(iid) : undefined;
-      const running = session.phase._tag === "working";
-      const parts = [session.name, issue ? `#${issue.number} ${issue.title}` : undefined, running ? t("web.shell.git.wtRunning") : undefined].filter(Boolean);
-      map.set(target, { badge: parts.join(" · "), running });
-    }
-    return map;
-  });
-  const worktreeMeta = (path: string): GitWorktreeMeta => worktreeMetaMap().get(normWtPath(path)) ?? { badge: null, running: false };
 
   let createWtStartFrame: GitFrame | null = null;
   const submitNewWorktree = () => {
@@ -192,7 +172,6 @@ export function GitPanel(props: { frame: GitFrame | null; tab?: GitTab }) {
     creatingWt,
     canCreate,
     submitNewWorktree,
-    worktreeMeta,
     pendingRemove,
     setPendingRemove: (path) => pendingRemove.set(path),
     removingPath: () => removing()?.path ?? null,

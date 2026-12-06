@@ -88,6 +88,7 @@ pub(crate) fn best_pulls_by_issue(rows: &[PullRecord]) -> HashMap<String, PullRe
 }
 
 /// Projects the primary [`PullRequest`] for one `issue_id` from persisted [`PullRecord`] rows.
+#[cfg(test)]
 pub(crate) fn best_pull_for_issue(rows: &[PullRecord], issue_id: &str) -> Option<PullRequest> {
     let mut best: Option<&PullRecord> = None;
     for row in rows {

@@ -51,8 +51,9 @@ pub use crate::health::{MorningDigestInput, RepoHealthInput, assess_repo_health,
 pub use crate::moves::{Move, Refusal, status_move, status_moves};
 pub use crate::projection::{
     BOARD_KEEP_CLOSED_ISSUES, BoardInput, CollabInput, FarmInput, InboxInput, LiveSessionOverlay, LiveSnapshot, OpsInput, SessionInput,
-    SharedProjectionContext, derive_issues, derive_single_issue, overlay_sessions, prepare_shared_context, project_board, project_board_shared, project_collab,
-    project_farm, project_farm_shared, project_inbox, project_inbox_shared, project_ops, project_sessions, project_sessions_shared,
+    SharedProjectionContext, derive_issues, derive_single_issue, empty_slice_bundle, overlay_sessions, prepare_shared_context, project_board,
+    project_board_shared, project_collab, project_farm, project_farm_shared, project_inbox, project_inbox_shared, project_ops, project_sessions,
+    project_sessions_shared,
 };
 pub use crate::prompts::work_constraints;
 pub use crate::retro::issue_retro;

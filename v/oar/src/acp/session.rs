@@ -179,6 +179,7 @@ impl Shared {
             if self.flavor == AcpFlavor::Antigravity
                 && path.is_empty()
                 && update_kind == "usage_update"
+                && !self.background.lock().has_open()
                 && let UsageOutcome::FinishDetached { abort_wanted } = self.turn.on_usage_update()
             {
                 Some(abort_wanted)
@@ -189,9 +190,10 @@ impl Shared {
         if let Some(abort_wanted) = detached_abort {
             self.background.lock().clear();
             let (reason, error) = if abort_wanted {
+                *self.turn_start_step_idx.lock() = None;
                 (StopReason::Aborted, None)
             } else {
-                self.check_silent_error(StopReason::Completed, None).await
+                self.check_silent_error(StopReason::Completed, None, true).await
             };
             self.turn_finished(reason, error);
         }
@@ -317,15 +319,22 @@ impl Shared {
         }
     }
 
-    async fn check_silent_error(&self, reason: StopReason, error: Option<String>) -> (StopReason, Option<String>) {
+    async fn check_silent_error(&self, reason: StopReason, error: Option<String>, consume: bool) -> (StopReason, Option<String>) {
         if self.flavor != AcpFlavor::Antigravity {
             return (reason, error);
         }
-        let start_idx = self.turn_start_step_idx.lock().take();
+        let start_idx = if consume {
+            self.turn_start_step_idx.lock().take()
+        } else {
+            *self.turn_start_step_idx.lock()
+        };
         let (Some(path), Some(after_idx)) = (self.db_path.get(), start_idx) else {
             return (reason, error);
         };
         if let Some(silent) = antigravity_db::detect_silent_error(path, after_idx).await {
+            if !consume {
+                *self.turn_start_step_idx.lock() = None;
+            }
             if silent.invalid_thinking_signature
                 && let Some(core) = self.core.get()
             {
@@ -432,6 +441,7 @@ impl Shared {
     }
 
     fn turn_finished(&self, reason: StopReason, error: Option<String>) {
+        *self.turn_start_step_idx.lock() = None;
         self.cancel_pending();
         self.proc.on_turn_finished();
         let Some(core) = self.core.get() else { return };
@@ -960,7 +970,12 @@ async fn dispatch_prompt(
     let start = shared.turn.begin_prompt();
     if shared.flavor == AcpFlavor::Antigravity && start.is_first {
         let start_idx = match shared.db_path.get() {
-            Some(p) => antigravity_db::latest_step_index(p).await,
+            Some(p) => match antigravity_db::latest_step_index(p).await {
+                Some(idx) => Some(idx),
+                // Brand-new session: `conversations/<id>.db` does not exist until the first step is written.
+                None if !p.exists() => Some(-1),
+                None => None,
+            },
             None => None,
         };
         *shared.turn_start_step_idx.lock() = start_idx;
@@ -983,12 +998,6 @@ async fn dispatch_prompt(
                         }
                     }
                     AcpFlavor::Antigravity => {
-                        let (mut reason, mut error) = stop_reason(&reply);
-                        let check_silent = matches!(raw_stop.as_deref(), Some("end_turn" | "refusal"));
-                        // Check silent DB errors before acquiring `FrameGuard` so no guard crosses `.await`.
-                        if check_silent {
-                            (reason, error) = shared_cb.check_silent_error(reason, error).await;
-                        }
                         let _frame = shared_cb
                             .core
                             .get()
@@ -996,10 +1005,21 @@ async fn dispatch_prompt(
                         if shared_cb.turn.try_finish_steered_prompt() {
                             return Ok(());
                         }
+                        let (mut reason, mut error) = stop_reason(&reply);
+                        let has_open_bg = shared_cb.background.lock().has_open();
+                        let check_silent = matches!(raw_stop.as_deref(), Some("end_turn" | "refusal"));
+                        // Peek without consuming `turn_start_step_idx` when open background work may detach,
+                        // so the eventual detached completion can still detect silent DB errors.
+                        if check_silent {
+                            (reason, error) = shared_cb.check_silent_error(reason, error, !has_open_bg).await;
+                        } else if !has_open_bg {
+                            *shared_cb.turn_start_step_idx.lock() = None;
+                        }
                         let may_detach = reason == StopReason::Completed && shared_cb.background.lock().has_open();
                         match shared_cb.turn.on_prompt_ok(may_detach) {
                             PromptOkOutcome::StillInFlight | PromptOkOutcome::Detached => return Ok(()),
                             PromptOkOutcome::Finish { .. } => {
+                                *shared_cb.turn_start_step_idx.lock() = None;
                                 shared_cb.turn_finished(reason, error);
                             }
                         }

@@ -31,9 +31,9 @@ struct ToolEntry {
 
 macro_rules! typed {
     ($f:path) => {
-        |tools: &ToolRegistry, who: &Who, words: &Words, raw_json: &str| {
+        |tools: &ToolRegistry, who: &Who, words: &Words, args: &Value| {
             Box::pin(async move {
-                let parsed = parse_args(&words.parameters, raw_json)?;
+                let parsed = parse_args(&words.parameters, args)?;
                 $f(tools, who, parsed).await
             })
         }
@@ -295,6 +295,22 @@ fn build(order: &[&str], for_helper: bool) -> Vec<Tool> {
 
 static ORCHESTRATOR: LazyLock<Vec<Tool>> = LazyLock::new(|| build(ORCHESTRATOR_ORDER, false));
 static HELPER: LazyLock<Vec<Tool>> = LazyLock::new(|| build(HELPER_ORDER, true));
+static REVIEW_EXTRAS: LazyLock<Vec<&'static Tool>> = LazyLock::new(|| {
+    ORCHESTRATOR
+        .iter()
+        .filter(|t| matches!(t.words.name.as_str(), "issue_diff_get" | "issue_review"))
+        .collect()
+});
+static HELPER_INDEX: LazyLock<std::collections::HashMap<&'static str, &'static Tool>> = LazyLock::new(|| {
+    let mut map = std::collections::HashMap::with_capacity(HELPER.len() + REVIEW_EXTRAS.len());
+    for tool in HELPER.iter() {
+        map.insert(tool.words.name.as_str(), tool);
+    }
+    for &tool in REVIEW_EXTRAS.iter() {
+        map.insert(tool.words.name.as_str(), tool);
+    }
+    map
+});
 
 pub(super) fn orchestrator_tools() -> Vec<Tool> {
     ORCHESTRATOR.clone()
@@ -302,4 +318,16 @@ pub(super) fn orchestrator_tools() -> Vec<Tool> {
 
 pub(super) fn helper_tools() -> Vec<Tool> {
     HELPER.clone()
+}
+
+pub(super) fn helper_tools_slice() -> &'static [Tool] {
+    &HELPER
+}
+
+pub(super) fn review_extra_tools() -> &'static [&'static Tool] {
+    &REVIEW_EXTRAS
+}
+
+pub(super) fn helper_tool_by_name(name: &str) -> Option<&'static Tool> {
+    HELPER_INDEX.get(name).copied()
 }

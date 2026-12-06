@@ -61,16 +61,9 @@ pub fn tool_allowed_in_mode(name: &str, mode: RunMode) -> bool {
     }
 }
 
-fn helper_candidates(include_review_extras: bool) -> impl Iterator<Item = Tool> {
-    let extras = if include_review_extras {
-        orchestrator()
-            .into_iter()
-            .filter(|t| matches!(t.words.name.as_str(), "issue_diff_get" | "issue_review"))
-            .collect()
-    } else {
-        Vec::new()
-    };
-    helper().into_iter().chain(extras)
+fn helper_candidates(include_review_extras: bool) -> impl Iterator<Item = &'static Tool> {
+    let extras: &'static [&'static Tool] = if include_review_extras { catalog::review_extra_tools() } else { &[] };
+    catalog::helper_tools_slice().iter().chain(extras.iter().copied())
 }
 
 impl ToolRegistry {
@@ -81,11 +74,11 @@ impl ToolRegistry {
             .filter(|t| toolset::allows(profile.as_ref(), &t.words.op, &t.words.name, toolset::Role::Helper))
             .filter(|t| mode.is_none_or(|m| tool_allowed_in_mode(&t.words.name, m)))
             .map(|t| {
-                let mut schema = t.words.parameters;
+                let mut schema = t.words.parameters.clone();
                 schema["type"] = json!("object");
                 ToolDef {
-                    name: t.words.name,
-                    description: t.words.description,
+                    name: t.words.name.clone(),
+                    description: t.words.description.clone(),
                     input_schema: schema,
                 }
             })
@@ -109,25 +102,29 @@ impl ToolRegistry {
         self.runtime.session_engine().helper_mode(session, item.as_ref()).await
     }
 
-    pub async fn call_helper(&self, session: Session, name: &str, args_json: &str) -> Result<String, String> {
-        let r = &replies().dispatch;
+    pub async fn call_helper(&self, session: Session, name: &str, args: &Value) -> Result<String, String> {
         let mode = self.session_mode(&session).await;
+        self.call_helper_in_mode(session, mode, name, args).await
+    }
+
+    pub async fn call_helper_in_mode(&self, session: Session, mode: RunMode, name: &str, args: &Value) -> Result<String, String> {
+        let r = &replies().dispatch;
         if !tool_allowed_in_mode(name, mode) {
             return Err(render(&r.read_only_mode, &[("mode", run_mode_label_zh(mode)), ("name", name)]));
         }
-        match helper_candidates(true).find(|t| t.words.name == name) {
-            Some(t) => t.run(self, &Who::Helper(Box::new(session)), args_json).await,
+        match catalog::helper_tool_by_name(name) {
+            Some(t) => t.run(self, &Who::Helper(Box::new(session)), args).await,
             None => Err(render(&r.unknown_tool, &[("name", name)])),
         }
     }
 
-    pub async fn call_readonly_issue_tool(&self, name: &str, args_json: &str) -> Result<String, String> {
+    pub async fn call_readonly_issue_tool(&self, name: &str, args: &Value) -> Result<String, String> {
         let r = &replies().dispatch;
         if !matches!(name, "issue_list" | "issue_get") {
             return Err(r.unknown_caller.clone());
         }
-        match helper().into_iter().find(|t| t.words.name == name) {
-            Some(t) => t.run(self, &Who::Orchestrator(Route::default()), args_json).await,
+        match catalog::helper_tool_by_name(name) {
+            Some(t) => t.run(self, &Who::Orchestrator(Route::default()), args).await,
             None => Err(render(&r.unknown_tool, &[("name", name)])),
         }
     }
@@ -150,9 +147,8 @@ impl ToolRegistry {
     }
 }
 
-pub(super) fn parse_args<T: DeserializeOwned>(schema: &Value, raw_json: &str) -> Result<T, String> {
-    let raw: Value = serde_json::from_str(raw_json).unwrap_or_else(|_| json!({}));
-    let lenient = coerce(schema, schema, &raw);
+pub(super) fn parse_args<T: DeserializeOwned>(schema: &Value, raw: &Value) -> Result<T, String> {
+    let lenient = coerce(schema, schema, raw);
     serde_json::from_value(lenient).map_err(|e| render(&replies().dispatch.invalid_args, &[("err", &e.to_string())]))
 }
 
@@ -228,7 +224,7 @@ fn coerce(root: &Value, schema: &Value, v: &Value) -> Value {
     }
 }
 
-pub(super) type Run = for<'a> fn(&'a ToolRegistry, &'a Who, &'a Words, &'a str) -> BoxFuture<'a, Result<String, String>>;
+pub(super) type Run = for<'a> fn(&'a ToolRegistry, &'a Who, &'a Words, &'a Value) -> BoxFuture<'a, Result<String, String>>;
 
 #[derive(Clone)]
 pub struct Tool {
@@ -241,7 +237,7 @@ impl Tool {
         Self { words, run }
     }
 
-    pub(super) async fn run(&self, tools: &ToolRegistry, who: &Who, raw_json: &str) -> Result<String, String> {
+    pub(super) async fn run(&self, tools: &ToolRegistry, who: &Who, args: &Value) -> Result<String, String> {
         let profile = match who {
             Who::Orchestrator(route) if !route.agent.is_empty() => tools.profile.agent(&route.agent),
             Who::Orchestrator(_) => None,
@@ -251,7 +247,7 @@ impl Tool {
         if !toolset::allows(profile.as_ref(), &self.words.op, &self.words.name, role) {
             return Err(toolset::denied_message(profile.as_ref(), &self.words.op, &self.words.name, role));
         }
-        (self.run)(tools, who, &self.words, raw_json).await
+        (self.run)(tools, who, &self.words, args).await
     }
 
     pub fn replay_safe(&self) -> bool {
@@ -295,9 +291,8 @@ impl v_agent::Tool for Held {
         let tool = self.tool.clone();
         let tools = self.tools.clone();
         let route = (**self.route.load()).clone();
-        let raw_json = args.to_string();
         Box::pin(async move {
-            match tool.run(&tools, &Who::Orchestrator(route), &raw_json).await {
+            match tool.run(&tools, &Who::Orchestrator(route), args).await {
                 Ok(text) => v_agent::ToolOutput::ok(text),
                 Err(why) => v_agent::ToolOutput::error(why),
             }

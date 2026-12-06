@@ -26,7 +26,7 @@ use vibevalley_protocol::Millis;
 pub use api::{
     BoxFuture, CallerContext, CallerPrincipal, ClientIdentity, ClientKind, FaultGate, GatewayPorts, HostDebugBridge, LiveVoiceLine, LiveVoiceOutbound,
     LiveVoicePort, MachineBus, MachineConnection, Mcp, RemoteAuth, RemoteDeviceIdentity, SharedFaultGate, SharedHostDebug, SharedLiveVoice, SharedMachineBus,
-    SharedMcp, SharedRemoteAuth, dispatch_mcp_message, dispatch_mcp_tunnel, refusal,
+    SharedMcp, SharedRemoteAuth, dispatch_mcp_tunnel, refusal,
 };
 pub use error::{ApiResultExt, AsyncRequestKeys, LookIn, internal, internal_ctx, missing, refused, refused_t};
 pub use events::{DomainEvent, slice_mask_from_dirty, stage_domain_event, stage_domain_events};

@@ -11,11 +11,6 @@ import { Popover } from "../../design/Popover";
 import { act } from "../../infra/bridge";
 import { type CodeRepoOption, currentWorktreeLabel, filterBranches, formatRelativeTime, normPath } from "./model";
 
-export interface WorktreeMeta {
-  readonly badge: string | null;
-  readonly running: boolean;
-}
-
 interface SlotButtonProps {
   readonly testId: string;
   readonly icon: IconName;
@@ -53,7 +48,6 @@ export function CodeTopBar(props: {
   readonly repos: readonly CodeRepoOption[];
   readonly activeRepo: CodeRepoOption | undefined;
   readonly gitFrame: HostGitPanelFrame | null;
-  readonly worktreeMeta: (path: string) => WorktreeMeta;
   readonly nowMs: number;
   readonly onSelectPath: (path: string) => void;
 }) {
@@ -179,7 +173,6 @@ export function CodeTopBar(props: {
               >
                 <Each of={worktrees()} key={(w) => w.path}>
                   {(wt) => {
-                    const meta = () => props.worktreeMeta(wt().path);
                     const label = () => currentWorktreeLabel(wt(), wt().path);
                     return (
                       <View
@@ -206,7 +199,7 @@ export function CodeTopBar(props: {
                             <Icon name="check" size={13} tone="accent" />
                           </If>
                         </View>
-                        <If when={meta().badge}>{(badge) => <Text class="truncate pl-5 text-2xs text-accent">{badge()}</Text>}</If>
+                        <If when={wt().sessionBadge}>{(badge) => <Text class="truncate pl-5 text-2xs text-accent">{badge()}</Text>}</If>
                         <Text class="truncate pl-5 text-2xs text-faint">{wt().path}</Text>
                       </View>
                     );

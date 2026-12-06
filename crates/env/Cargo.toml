@@ -6,6 +6,7 @@ license.workspace = true
 description = "VibeValley's typed environment variable registry and on-disk home directory conventions"
 
 [dependencies]
+quick-xml = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
 vibevalley-protocol = { workspace = true }

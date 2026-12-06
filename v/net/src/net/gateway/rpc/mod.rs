@@ -9,7 +9,7 @@ use std::time::Instant;
 use serde::{Deserialize, Serialize};
 use tracing::Instrument as _;
 
-use v_core::trace::{Observer, ObserverSlot};
+use v_telemetry::{Observer, ObserverSlot};
 
 /// Heap-allocated `Send` future returned by [`RpcDispatcher`].
 pub use v_core::rt::BoxFuture;
@@ -186,7 +186,7 @@ mod tests {
 
     use serde_json::json;
 
-    use v_core::trace::MemorySink;
+    use v_telemetry::MemorySink;
 
     use super::*;
 

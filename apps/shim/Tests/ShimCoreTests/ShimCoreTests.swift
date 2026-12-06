@@ -97,10 +97,6 @@ import Testing
   @Test func roundtripsAllHostToShimVariantsWithTypeTag() throws {
     let cases: [HostToShim] = [
       .readyLayer(contextId: 0x1234_5678, title: "Sprint Board", noteType: "base"),
-      .readyWebview(html: "<!doctype html><h1>Hi</h1>", title: "Canvas", noteType: "canvas"),
-      .updateWebview(html: "<!doctype html><h1>Updated</h1>", title: "Canvas v2"),
-      .setTitle(title: "Renamed"),
-      .setAlwaysOnTop(enabled: true),
       .error(message: "Note not found"),
       .closing,
     ]

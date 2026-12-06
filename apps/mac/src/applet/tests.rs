@@ -201,29 +201,6 @@ fn host_to_shim_wire_protocol_roundtrips_with_exact_camel_case_fields() {
             json!({ "type": "readyLayer", "contextId": 4242, "title": "Spec", "noteType": "doc" }),
         ),
         (
-            HostToShim::ReadyWebview {
-                html: "<html></html>".into(),
-                title: "Proto".into(),
-                note_type: "canvas".into(),
-            },
-            json!({ "type": "readyWebview", "html": "<html></html>", "title": "Proto", "noteType": "canvas" }),
-        ),
-        (
-            HostToShim::UpdateWebview {
-                html: "<html>v2</html>".into(),
-                title: "Proto v2".into(),
-            },
-            json!({ "type": "updateWebview", "html": "<html>v2</html>", "title": "Proto v2" }),
-        ),
-        (
-            HostToShim::SetTitle { title: "Renamed".into() },
-            json!({ "type": "setTitle", "title": "Renamed" }),
-        ),
-        (
-            HostToShim::SetAlwaysOnTop { enabled: true },
-            json!({ "type": "setAlwaysOnTop", "enabled": true }),
-        ),
-        (
             HostToShim::Error { message: "not found".into() },
             json!({ "type": "error", "message": "not found" }),
         ),

@@ -65,10 +65,6 @@ public enum ShimToHost: Equatable, Sendable {
 
 public enum HostToShim: Equatable, Sendable {
   case readyLayer(contextId: UInt32, title: String, noteType: String)
-  case readyWebview(html: String, title: String, noteType: String)
-  case updateWebview(html: String, title: String)
-  case setTitle(title: String)
-  case setAlwaysOnTop(enabled: Bool)
   case error(message: String)
   case closing
 }
@@ -275,10 +271,6 @@ extension ShimToHost: Codable {
 extension HostToShim: Codable {
   private enum Kind: String, Codable {
     case readyLayer
-    case readyWebview
-    case updateWebview
-    case setTitle
-    case setAlwaysOnTop
     case error
     case closing
   }
@@ -288,8 +280,6 @@ extension HostToShim: Codable {
     case contextId
     case title
     case noteType
-    case html
-    case enabled
     case message
   }
 
@@ -302,25 +292,6 @@ extension HostToShim: Codable {
         contextId: try container.decode(UInt32.self, forKey: .contextId),
         title: try container.decode(String.self, forKey: .title),
         noteType: try container.decode(String.self, forKey: .noteType)
-      )
-    case .readyWebview:
-      self = .readyWebview(
-        html: try container.decode(String.self, forKey: .html),
-        title: try container.decode(String.self, forKey: .title),
-        noteType: try container.decode(String.self, forKey: .noteType)
-      )
-    case .updateWebview:
-      self = .updateWebview(
-        html: try container.decode(String.self, forKey: .html),
-        title: try container.decode(String.self, forKey: .title)
-      )
-    case .setTitle:
-      self = .setTitle(
-        title: try container.decode(String.self, forKey: .title)
-      )
-    case .setAlwaysOnTop:
-      self = .setAlwaysOnTop(
-        enabled: try container.decode(Bool.self, forKey: .enabled)
       )
     case .error:
       self = .error(
@@ -339,21 +310,6 @@ extension HostToShim: Codable {
       try container.encode(contextId, forKey: .contextId)
       try container.encode(title, forKey: .title)
       try container.encode(noteType, forKey: .noteType)
-    case .readyWebview(let html, let title, let noteType):
-      try container.encode(Kind.readyWebview, forKey: .type)
-      try container.encode(html, forKey: .html)
-      try container.encode(title, forKey: .title)
-      try container.encode(noteType, forKey: .noteType)
-    case .updateWebview(let html, let title):
-      try container.encode(Kind.updateWebview, forKey: .type)
-      try container.encode(html, forKey: .html)
-      try container.encode(title, forKey: .title)
-    case .setTitle(let title):
-      try container.encode(Kind.setTitle, forKey: .type)
-      try container.encode(title, forKey: .title)
-    case .setAlwaysOnTop(let enabled):
-      try container.encode(Kind.setAlwaysOnTop, forKey: .type)
-      try container.encode(enabled, forKey: .enabled)
     case .error(let message):
       try container.encode(Kind.error, forKey: .type)
       try container.encode(message, forKey: .message)

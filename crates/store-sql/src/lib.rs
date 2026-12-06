@@ -7,4 +7,5 @@ pub mod db;
 pub mod service;
 pub mod store_types;
 
+pub use db::entity::issue::IssueAutoReviewState;
 pub use service::{SchemaTable, Service};

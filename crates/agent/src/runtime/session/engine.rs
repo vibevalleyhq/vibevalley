@@ -848,7 +848,7 @@ impl SessionEngine {
                 }
             }
         }
-        let trace_id = Some(v_core::trace::current_trace_id().unwrap_or_else(vibevalley_protocol::new_trace_id));
+        let trace_id = Some(v_telemetry::current_trace_id().unwrap_or_else(vibevalley_protocol::new_trace_id));
         let opts = SessionOptions {
             cwd,
             model: drive.model.clone(),
@@ -1341,6 +1341,37 @@ impl SessionEngine {
             self.keep_tool_images(session_id, event.agent_path, id, images).await;
             return false;
         }
+        if let EventKind::ToolCallStarted { id: call, name, input } = event.kind {
+            let cwd = self.session_cwd(session_id).await;
+            let action = super::journal::tool_action(&name, &input);
+            let detail = super::journal::tool_detail(&input, &cwd);
+            let serialized_input = match &input {
+                serde_json::Value::Null => None,
+                serde_json::Value::String(s) => Some(s.clone()),
+                v => Some(v.to_string()),
+            };
+            self.record(
+                session_id,
+                Step::ToolStarted {
+                    call,
+                    name: name.clone(),
+                    action,
+                    detail: detail.clone(),
+                    input: serialized_input,
+                    from: event.agent_path,
+                },
+            )
+            .await;
+            if root {
+                let label = if detail.is_empty() && action == vibevalley_protocol::ToolAction::Other {
+                    name
+                } else {
+                    detail.chars().take(512).collect()
+                };
+                self.set_doing(session_id, Doing { action: action.into(), label }).await;
+            }
+            return false;
+        }
         self.record(session_id, Step::Agent(event.clone())).await;
         match event.kind {
             EventKind::SessionStarted { session_id: vendor, model } if root => {
@@ -1361,16 +1392,6 @@ impl SessionEngine {
                 }
             }
             EventKind::TextDelta { text } if root => state.said.push_str(&text),
-            EventKind::ToolCallStarted { name, input, .. } if root => {
-                let action = super::journal::tool_action(&name, &input);
-                let detail = super::journal::tool_detail(&input, "");
-                let label = if detail.is_empty() && action == vibevalley_protocol::ToolAction::Other {
-                    name
-                } else {
-                    detail.chars().take(512).collect()
-                };
-                self.set_doing(session_id, Doing { action: action.into(), label }).await;
-            }
             EventKind::Question { text } if root => {
                 state.asked.push(Question {
                     question: text,

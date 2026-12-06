@@ -1,25 +1,4 @@
-import { t } from "@vibevalley/i18n";
-import type { CollabSlice, InboxItem, InboxSlice, SessionsSlice, HostTrayPayload } from "@vibevalley/protocol";
-
-import { unreadTotal } from "../channel/index";
-
-/** The tray's title (working helpers, calls waiting) and its lines. */
-export function traySummary(slices: {
-  readonly sessions: SessionsSlice | undefined;
-  readonly collab: CollabSlice | undefined;
-  readonly inbox: InboxSlice;
-}): HostTrayPayload {
-  const working = (slices.sessions?.sessions ?? []).filter((h) => h.role === "worker" && h.freeUser !== true && h.phase._tag === "working").length;
-  const waiting = slices.inbox.items.flatMap((c) => (c.words.tray ? [c.words.tray] : []));
-  const unread = unreadTotal(slices.collab?.channelSummary);
-  const lines = [
-    slices.inbox.call === "live" ? (working > 0 ? t("web.inbox.tray.working", { n: working }) : t("web.inbox.tray.idle")) : t("web.inbox.tray.off"),
-    ...waiting,
-    ...(unread > 0 ? [t("web.inbox.tray.unread", { n: unread })] : []),
-  ];
-  const title = [...(working > 0 ? [`${working}`] : []), ...(waiting.length > 0 ? [`${waiting.length}!`] : [])].join(" · ");
-  return { title, lines };
-}
+import type { InboxItem } from "@vibevalley/protocol";
 
 function countsForRailBadge(target: InboxItem["target"]): boolean {
   switch (target.kind) {

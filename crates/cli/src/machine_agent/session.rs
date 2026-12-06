@@ -8,8 +8,10 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use v_core::sync::Mutex;
-use v_oar::{self as oar, ContentBlock, EventKind, InteractionDecision, InteractionOption, PermissionDecision};
-use vibevalley_protocol::{MachineInputKind, MachineSessionAck, MachineSessionEvent, MachineSessionInput, MachineSessionRespond, MachineWireFrame};
+use v_oar::{self as oar, ContentBlock, EventKind, InteractionDecision, PermissionDecision};
+use vibevalley_protocol::{
+    MachineInputKind, MachineRespondPayload, MachineSessionAck, MachineSessionEvent, MachineSessionInput, MachineSessionRespond, MachineWireFrame,
+};
 
 use super::mcp_proxy::LocalMcpProxy;
 use super::transport::TransportSlot;
@@ -127,7 +129,6 @@ impl InputDeduplicator {
 struct SessionState {
     ring: EventRingBuffer,
     dedup: InputDeduplicator,
-    pending_interactions: HashMap<String, Vec<InteractionOption>>,
 }
 
 /// Live local OAR session managed by `MachineAgent`, surviving transient WS disconnects.
@@ -158,7 +159,6 @@ impl ManagedSession {
             state: Mutex::new(SessionState {
                 ring: EventRingBuffer::new(EVENT_RING_CAPACITY),
                 dedup: InputDeduplicator::new(INPUT_DEDUP_CAPACITY),
-                pending_interactions: HashMap::new(),
             }),
             disposed: AtomicBool::new(false),
         }
@@ -172,18 +172,6 @@ impl ManagedSession {
     pub fn record_and_forward(&self, event: &oar::Event, transport: &TransportSlot) -> MachineSessionEvent {
         // Always lock `state` before calling `transport.send` so replay (`attach_and_replay`) never interleaves out of order.
         let mut state = self.state.lock();
-        match &event.kind {
-            EventKind::InteractionRequested { request_id, options, .. } => {
-                state.pending_interactions.insert(request_id.clone(), options.clone());
-            }
-            EventKind::InteractionResolved { request_id, .. } => {
-                state.pending_interactions.remove(request_id);
-            }
-            EventKind::SessionEnded => {
-                state.pending_interactions.clear();
-            }
-            _ => {}
-        }
         let wire = state.ring.push(&self.session_id, event);
         transport.send(MachineWireFrame::MachineSessionEvent(wire.clone()));
         wire
@@ -252,30 +240,49 @@ impl ManagedSession {
         }
     }
 
-    /// Forwards a permission or interaction response to the live OAR `Session`.
+    /// Forwards a lossless permission or interaction response to the live OAR `Session`.
     pub async fn handle_respond(&self, req: &MachineSessionRespond) -> MachineSessionAck {
-        let interaction_options = self.state.lock().pending_interactions.get(&req.target_id).cloned();
-
-        let result = if let Some(options) = interaction_options {
-            let decision = build_interaction_decision(req.allow, req.answer.as_deref(), &options);
-            self.oar_session.respond_interaction(&req.target_id, decision).await.map_err(|e| e.to_string())
-        } else {
-            let decision = if req.allow {
-                PermissionDecision::AllowOnce
-            } else {
-                PermissionDecision::Deny { message: req.answer.clone() }
-            };
-            match self.oar_session.respond_permission(&req.target_id, decision).await {
-                Ok(()) => Ok(()),
-                Err(perm_err) if req.answer.is_some() => {
-                    let decision = build_interaction_decision(req.allow, req.answer.as_deref(), &[]);
-                    self.oar_session
-                        .respond_interaction(&req.target_id, decision)
-                        .await
-                        .map_err(|_| perm_err.to_string())
-                }
-                Err(err) => Err(err.to_string()),
-            }
+        let result = match &req.decision {
+            MachineRespondPayload::PermissionAllowOnce => self
+                .oar_session
+                .respond_permission(&req.target_id, PermissionDecision::AllowOnce)
+                .await
+                .map_err(|e| e.to_string()),
+            MachineRespondPayload::PermissionAllowAlways => self
+                .oar_session
+                .respond_permission(&req.target_id, PermissionDecision::AllowAlways)
+                .await
+                .map_err(|e| e.to_string()),
+            MachineRespondPayload::PermissionDeny { message } => self
+                .oar_session
+                .respond_permission(&req.target_id, PermissionDecision::Deny { message: message.clone() })
+                .await
+                .map_err(|e| e.to_string()),
+            MachineRespondPayload::InteractionSelect { option_id } => self
+                .oar_session
+                .respond_interaction(&req.target_id, InteractionDecision::Select { option_id: option_id.clone() })
+                .await
+                .map_err(|e| e.to_string()),
+            MachineRespondPayload::InteractionSelectMany { option_ids } => self
+                .oar_session
+                .respond_interaction(
+                    &req.target_id,
+                    InteractionDecision::SelectMany {
+                        option_ids: option_ids.clone(),
+                    },
+                )
+                .await
+                .map_err(|e| e.to_string()),
+            MachineRespondPayload::InteractionCustom { text } => self
+                .oar_session
+                .respond_interaction(&req.target_id, InteractionDecision::Custom { text: text.clone() })
+                .await
+                .map_err(|e| e.to_string()),
+            MachineRespondPayload::InteractionCancel => self
+                .oar_session
+                .respond_interaction(&req.target_id, InteractionDecision::Cancel)
+                .await
+                .map_err(|e| e.to_string()),
         };
 
         match result {
@@ -324,19 +331,5 @@ impl ManagedSession {
         {
             let _ = fs::remove_dir_all(dir);
         }
-    }
-}
-
-fn build_interaction_decision(allow: bool, answer: Option<&str>, options: &[InteractionOption]) -> InteractionDecision {
-    if !allow {
-        return InteractionDecision::Cancel;
-    }
-    let Some(raw) = answer.map(str::trim).filter(|s| !s.is_empty()) else {
-        return InteractionDecision::Cancel;
-    };
-    if options.iter().any(|opt| opt.id == raw) {
-        InteractionDecision::Select { option_id: raw.to_string() }
-    } else {
-        InteractionDecision::Custom { text: raw.to_string() }
     }
 }

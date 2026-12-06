@@ -277,6 +277,10 @@ export function useRefreshSlice(kind: SliceKind): () => void {
   return () => s.refresh(kind);
 }
 
+export function useIssuesMap(): Accessor<ReadonlyMap<string, Issue>> {
+  return useSlices().issuesById;
+}
+
 export function useSessionsMap(): Accessor<ReadonlyMap<string, SessionView>> {
   return useSlices().sessionsById;
 }

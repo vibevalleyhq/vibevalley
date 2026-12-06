@@ -1,29 +1,30 @@
-//! Desktop tracing initialization (via unified `v_core::trace::init_with_layer`),
+//! Desktop tracing initialization (via unified `v_telemetry::init_with_layer`),
 //! VDP log forwarding layer, and redacted diagnostic report formatting.
 
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 
 use v_core::core::secret::{REDACTED, global_redactor, is_sensitive_key};
-use v_core::trace::{LogProfile, init_with_layer};
+use v_telemetry::{LogProfile, init_with_layer};
 
 use crate::env::StartupFailure;
 
 pub fn profile() -> LogProfile {
-    LogProfile::desktop(crate::env::server_home(), crate::env::devtools_enabled())
+    LogProfile::desktop(crate::env::server_home(), crate::env::devtools_enabled()).with_perf_trace(crate::hosted::perf::trace_enabled())
 }
 
 pub fn log_file_path() -> PathBuf {
-    v_core::trace::log_file_path().unwrap_or_else(|| profile().log_path())
+    v_telemetry::log_file_path().unwrap_or_else(|| profile().log_path())
 }
 
 pub fn recent_lines() -> Vec<String> {
-    v_core::trace::recent_lines()
+    v_telemetry::recent_lines()
 }
 
 struct VdpLineVisitor {
     message: String,
     fields: String,
+    log_target: Option<String>,
 }
 
 impl VdpLineVisitor {
@@ -31,6 +32,7 @@ impl VdpLineVisitor {
         Self {
             message: String::new(),
             fields: String::new(),
+            log_target: None,
         }
     }
 }
@@ -39,6 +41,8 @@ impl tracing::field::Visit for VdpLineVisitor {
     fn record_debug(&mut self, field: &tracing::field::Field, value: &dyn std::fmt::Debug) {
         if field.name() == "message" {
             let _ = write!(self.message, "{value:?}");
+        } else if field.name() == "log.target" {
+            self.log_target = Some(format!("{value:?}").trim_matches('"').to_string());
         } else {
             if !self.fields.is_empty() {
                 self.fields.push(' ');
@@ -54,6 +58,8 @@ impl tracing::field::Visit for VdpLineVisitor {
     fn record_str(&mut self, field: &tracing::field::Field, value: &str) {
         if field.name() == "message" {
             self.message.push_str(value);
+        } else if field.name() == "log.target" {
+            self.log_target = Some(value.to_string());
         } else {
             if !self.fields.is_empty() {
                 self.fields.push(' ');
@@ -71,12 +77,24 @@ struct VdpLogLayer;
 
 impl<S: tracing::Subscriber> tracing_subscriber::Layer<S> for VdpLogLayer {
     fn on_event(&self, event: &tracing::Event<'_>, _ctx: tracing_subscriber::layer::Context<'_, S>) {
-        if !crate::vdp_bus::is_vdp_log_active() {
+        let meta = event.metadata();
+        let target = meta.target();
+        let maybe_nsh_fps = target == "nsh::fps" || (target == "log" && crate::hosted::perf::trace_enabled());
+        let vdp_active = crate::vdp_bus::is_vdp_log_active();
+        if !maybe_nsh_fps && !vdp_active {
             return;
         }
-        let meta = event.metadata();
         let mut visitor = VdpLineVisitor::new();
         event.record(&mut visitor);
+        let effective_target = visitor.log_target.as_deref().unwrap_or(target);
+        if effective_target == "nsh::fps" {
+            crate::hosted::perf::record_nsh_fps_line(visitor.message.clone());
+            if !vdp_active {
+                return;
+            }
+        } else if !vdp_active {
+            return;
+        }
         let redactor = global_redactor();
         let mut count = 0u32;
         visitor.message = redactor.redact_owned(visitor.message, &mut count);
@@ -89,7 +107,7 @@ impl<S: tracing::Subscriber> tracing_subscriber::Layer<S> for VdpLogLayer {
             tracing::Level::ERROR => vibevalley_protocol::VdpLogLevel::Error,
         };
         let fields = (!visitor.fields.is_empty()).then(|| serde_json::json!({ "raw": visitor.fields }));
-        crate::vdp_bus::emit_log_entry(level, meta.target(), visitor.message, fields);
+        crate::vdp_bus::emit_log_entry(level, effective_target, visitor.message, fields);
     }
 }
 
@@ -169,7 +187,7 @@ mod tests {
 
     use tracing_subscriber::layer::SubscriberExt as _;
     use v_core::sync::Mutex;
-    use v_core::trace::{DEFAULT_LOG_FILTER, LogTarget, RotatingFileLayer, RotatingLogConfig, RotatingLogSink};
+    use v_telemetry::{DEFAULT_LOG_FILTER, LogTarget, RotatingFileLayer, RotatingLogConfig, RotatingLogSink};
 
     use super::*;
     use crate::env::StartupFailureKind;

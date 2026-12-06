@@ -180,8 +180,6 @@ export abstract class VibeValleyApiMethods {
     theme: (a: T.HostThemeChoice, options?: { signal?: AbortSignal }): Promise<void> => this.call("host.theme", a, options),
     motion: (a: T.HostMotionChoice, options?: { signal?: AbortSignal }): Promise<void> => this.call("host.motion", a, options),
     island: (a: T.HostIslandPayload, options?: { signal?: AbortSignal }): Promise<T.HostIslandSettings> => this.call("host.island", a, options),
-    /** Terminal phases uncover the page. */
-    opening: (a: T.HostOpeningPayload, options?: { signal?: AbortSignal }): Promise<void> => this.call("host.opening", a, options),
     /** A terminal pane at `cwd` (a worktree, repo, session's or issue's directory), optionally running `command`. */
     openTerminal: (a: T.HostOpenTerminalPayload, options?: { signal?: AbortSignal }): Promise<T.HostOpenedTerminal> => this.call("host.openTerminal", a, options),
     openUrl: (a: T.HostOpenUrlPayload, options?: { signal?: AbortSignal }): Promise<void> => this.call("host.openUrl", a, options),

@@ -10,7 +10,7 @@ Sources/ShimCore/Config.swift       Bundle Info.plist (VV* keys) + CLI flag + ch
 Sources/ShimCore/Geometry.swift       AppKit-to-GPUI coordinate flip and keystroke name mapping
 Sources/VibeValleyShim/main.swift   NSApplication (.regular), native menu bar, and lifecycle delegate
 Sources/VibeValleyShim/SocketClient.swift  Unix socket NDJSON client, silent host --background wake, and backoff reconnect
-Sources/VibeValleyShim/ShimWindow.swift    NSWindow hosting CALayerHost (readyLayer), sandboxed WKWebView, and status view
+Sources/VibeValleyShim/ShimWindow.swift    NSWindow hosting CALayerHost (readyLayer) and status view
 Tests/ShimCoreTests/                Wire protocol roundtrips, BundleConfig resolution, and coordinate/key helpers
 ```
 
@@ -21,8 +21,7 @@ Messages are newline-delimited JSON (`type`-tagged camelCase objects) exchanged 
 
 - **Shim -> Host (`ShimToHost`)**: `attach`, `resize`, `mouseDown`, `mouseUp`, `mouseMove`, `mouseExit`, `scroll`,
   `keyDown`, `keyUp`, `modifiersChanged`, `focus`, `openInHost`, `detach`.
-- **Host -> Shim (`HostToShim`)**: `readyLayer`, `readyWebview`, `updateWebview`, `setTitle`, `setAlwaysOnTop`, `error`,
-  `closing`.
+- **Host -> Shim (`HostToShim`)**: `readyLayer`, `error`, `closing`.
 
 ## Commands
 

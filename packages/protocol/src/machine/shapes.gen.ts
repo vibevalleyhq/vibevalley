@@ -38,7 +38,12 @@ export type MachineSessionInput = { "type": "session.input", requestId: string, 
 
 export type MachineSessionAck = { "type": "session.ack", requestId: string, sessionId: string, inputId: string, ok: boolean, error?: string, };
 
-export type MachineSessionRespond = { "type": "session.respond", requestId: string, sessionId: string, targetId: string, allow: boolean, answer?: string, };
+/**
+ * Lossless permission or interaction decision forwarded over `/api/v1/machine/ws`.
+ */
+export type MachineRespondPayload = { "kind": "permission_allow_once" } | { "kind": "permission_allow_always" } | { "kind": "permission_deny", message?: string, } | { "kind": "interaction_select", option_id: string, } | { "kind": "interaction_select_many", option_ids: Array<string>, } | { "kind": "interaction_custom", text: string, } | { "kind": "interaction_cancel" };
+
+export type MachineSessionRespond = { "type": "session.respond", requestId: string, sessionId: string, targetId: string, decision: MachineRespondPayload, };
 
 export type MachineSessionAttach = { "type": "session.attach", requestId: string, sessionId: string, afterSeq: number, };
 

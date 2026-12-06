@@ -265,8 +265,6 @@ pub fn round_trip(name: &str, value: serde_json::Value) -> Option<Result<serde_j
         "HostOpenFilePayload" => rt::<vibevalley_protocol::HostOpenFilePayload>(value),
         "HostOpenTerminalPayload" => rt::<vibevalley_protocol::HostOpenTerminalPayload>(value),
         "HostOpenUrlPayload" => rt::<vibevalley_protocol::HostOpenUrlPayload>(value),
-        "HostOpeningPayload" => rt::<vibevalley_protocol::HostOpeningPayload>(value),
-        "HostOpeningPhase" => rt::<vibevalley_protocol::HostOpeningPhase>(value),
         "HostPaletteCommand" => rt::<vibevalley_protocol::HostPaletteCommand>(value),
         "HostPaletteFileMatch" => rt::<vibevalley_protocol::HostPaletteFileMatch>(value),
         "HostPaletteFrame" => rt::<vibevalley_protocol::HostPaletteFrame>(value),

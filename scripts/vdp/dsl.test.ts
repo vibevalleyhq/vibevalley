@@ -243,6 +243,10 @@ describe("vdp TS embedded DSL", () => {
     expect(attached.attach).toBe("/tmp/sandbox");
     expect(attached.list).toBe(true);
 
+    const withBin = parseVdpRunArgs(["perf-baseline", "--bin", "./target/alpha/vibevalley-mac"], "/repo");
+    expect(withBin.binPath).toBe("/repo/target/alpha/vibevalley-mac");
+    expect(withBin.buildMode).toBe("skip-build");
+
     const ids = listScenarios().map((s) => s.id);
     expect(ids).toEqual([
       "note",
@@ -262,6 +266,7 @@ describe("vdp TS embedded DSL", () => {
       "settings",
       "agent-play",
       "leaks",
+      "perf-baseline",
       "route-switch",
       "whiteboard-collab",
       "whiteboard-meeting",
@@ -286,13 +291,18 @@ describe("vdp TS embedded DSL", () => {
     expect(() => parseVdpRunArgs(["leaks", "--leak-threshold"], "/repo")).toThrow(/positive number of MB/u);
   });
 
-  it("keeps measurement-only scenarios (leaks, route-switch) out of `all` and runs them when named", () => {
+  it("keeps measurement-only scenarios (leaks, perf-baseline, route-switch) out of `all` and runs them when named", () => {
     expect(resolveRequestedScenarios(["all"]).map((s) => s.id)).toEqual(
       listScenarios()
         .map((s) => s.id)
-        .filter((id) => id !== "leaks" && id !== "route-switch"),
+        .filter((id) => id !== "leaks" && id !== "perf-baseline" && id !== "route-switch"),
     );
-    expect(resolveRequestedScenarios(["chat", "leaks", "route-switch"]).map((s) => s.id)).toEqual(["chat", "leaks", "route-switch"]);
+    expect(resolveRequestedScenarios(["chat", "leaks", "perf-baseline", "route-switch"]).map((s) => s.id)).toEqual([
+      "chat",
+      "leaks",
+      "perf-baseline",
+      "route-switch",
+    ]);
     expect(() => resolveRequestedScenarios(["nope"])).toThrow(/unknown VDP scenario "nope"/u);
   });
 });
