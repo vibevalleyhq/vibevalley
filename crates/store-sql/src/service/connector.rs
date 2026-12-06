@@ -433,6 +433,26 @@ impl ConnectorService {
         Ok(())
     }
 
+    /// Withdraws all pending outgoing rows for `id` whose `message_id` starts with `prefix` in a single SQL statement.
+    pub async fn withdraw_by_prefix(&self, id: ConnectorID, prefix: &str) -> DbResult<u64> {
+        use v_db::{RawQuery, SqlVal};
+        if prefix.is_empty() {
+            return Ok(0);
+        }
+        let pattern = format!("{}%", super::escape_like(prefix));
+        let pool = self.db.write_pool();
+        let mut q = RawQuery::new(pool.backend());
+        q.sql(
+            "UPDATE \"connector_outbox\" SET \"state\" = 'dropped', \"error\" = 'withdrawn', \"locked_until\" = NULL \
+             WHERE \"connector\" = ",
+        )
+        .bind(SqlVal::Text(id.as_str().to_owned()))
+        .sql(" AND \"state\" = 'pending' AND \"message_id\" LIKE ")
+        .bind(SqlVal::Text(pattern))
+        .sql(" ESCAPE '\\'");
+        Ok(q.exec(pool).await?)
+    }
+
     pub async fn sent(&self, rows: &[i64], at: i64, ext: &str) -> DbResult<()> {
         if rows.is_empty() {
             return Ok(());

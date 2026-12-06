@@ -76,6 +76,8 @@ pub struct ChatModel {
     subject_by_thread: HashMap<String, (String, String)>,
     /// Global directory rows (`channel_id == ""`).
     people: Vec<ParticipantRow>,
+    /// O(1) index from participant id to index in `people`.
+    people_by_id: HashMap<String, usize>,
     /// Home channel per active participant (`is_home == true`).
     homes: HashMap<String, String>,
     /// Per-participant read cursor `(participant_id, channel_id) -> read_number`.
@@ -319,6 +321,8 @@ impl ChatModel {
         }
         for p in participants {
             if p.channel_id.is_empty() {
+                let idx = self.people.len();
+                self.people_by_id.insert(p.id.clone(), idx);
                 self.people.push(p);
             } else {
                 if p.is_home && p.left_at.is_none() {
@@ -466,16 +470,20 @@ impl ChatModel {
     }
 
     pub fn participant(&self, id: &str) -> Option<&ParticipantRow> {
-        self.people.iter().find(|p| p.id == id)
+        self.people_by_id.get(id).and_then(|&idx| self.people.get(idx))
     }
 
     /// One who rejoins keeps its kind and when it first joined.
     pub fn joined(&mut self, p: ParticipantRow) {
-        if let Some(held) = self.people.iter_mut().find(|h| h.id == p.id) {
+        if let Some(&idx) = self.people_by_id.get(&p.id)
+            && let Some(held) = self.people.get_mut(idx)
+        {
             held.name = p.name;
             held.agent_id = p.agent_id;
             held.left_at = None;
         } else {
+            let idx = self.people.len();
+            self.people_by_id.insert(p.id.clone(), idx);
             self.people.push(ParticipantRow { left_at: None, ..p });
         }
     }
@@ -483,7 +491,8 @@ impl ChatModel {
     pub fn left(&mut self, id: &str, at: i64) {
         self.members.left(id);
         self.homes.remove(id);
-        if let Some(p) = self.people.iter_mut().find(|p| p.id == id)
+        if let Some(&idx) = self.people_by_id.get(id)
+            && let Some(p) = self.people.get_mut(idx)
             && p.left_at.is_none()
         {
             p.left_at = Some(at);

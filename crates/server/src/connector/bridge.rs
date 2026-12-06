@@ -459,19 +459,11 @@ impl Bridge {
         }
     }
 
-    /// Withdraws all pending outgoing rows whose `message_id` starts with `prefix`.
+    /// Withdraws all pending outgoing rows whose `message_id` starts with `prefix` in a single SQL statement.
     pub async fn withdraw_prefix(self: &Arc<Self>, prefix: &str) {
-        let store = &self.env.ctx.service.connector;
-        let Ok(listed) = store.pending_outgoing(self.id()).await else {
-            return;
-        };
-        let mut withdrew = false;
-        for row in listed {
-            if row.message.starts_with(prefix) && store.withdraw(&row.message).await.is_ok() {
-                withdrew = true;
-            }
-        }
-        if withdrew {
+        if let Ok(rows) = self.env.ctx.service.connector.withdraw_by_prefix(self.id(), prefix).await
+            && rows > 0
+        {
             self.tell().await;
         }
     }
@@ -499,29 +491,32 @@ impl Bridge {
                 return Err(());
             }
         };
-        let mut settled: Vec<String> = vec![];
-        let mut unseen: Vec<String> = vec![];
+        let mut unique_ids = Vec::new();
+        let mut seen_ids = std::collections::HashSet::with_capacity(listed.len());
         for row in &listed {
-            if settled.iter().any(|s| s == &row.message) || unseen.iter().any(|s| s == &row.message) {
-                continue;
+            if seen_ids.insert(row.message.clone()) {
+                unique_ids.push(row.message.clone());
             }
-            match self.env.host.is_outgoing_unseen(&row.message).await {
-                Ok(true) => unseen.push(row.message.clone()),
-                Ok(false) => {
-                    if let Err(e) = store.withdraw(&row.message).await.map_err(internal_db) {
-                        self.set_err(e.message).await;
-                        return Err(());
-                    }
-                    settled.push(row.message.clone());
-                }
-                Err(e) => {
+        }
+        let unseen = match self.env.host.filter_unseen_outgoing(&unique_ids).await {
+            Ok(set) => set,
+            Err(e) => {
+                self.set_err(e.message).await;
+                return Err(());
+            }
+        };
+        let mut withdrew_any = false;
+        for msg_id in &unique_ids {
+            if !unseen.contains(msg_id) {
+                if let Err(e) = store.withdraw(msg_id).await.map_err(internal_db) {
                     self.set_err(e.message).await;
                     return Err(());
                 }
+                withdrew_any = true;
             }
         }
-        let pending: Vec<_> = listed.iter().filter(|r| unseen.iter().any(|u| u == &r.message)).collect();
-        if !settled.is_empty() {
+        let pending: Vec<_> = listed.iter().filter(|r| unseen.contains(&r.message)).collect();
+        if withdrew_any {
             self.tell().await;
         }
         if paused(&a, self.env.ctx.now()) || pending.is_empty() {

@@ -285,6 +285,46 @@ impl ConnectorHost for HostAdapter {
         })
     }
 
+    fn filter_unseen_outgoing<'a>(
+        &'a self,
+        message_ids: &'a [String],
+    ) -> crate::connector::adapter::BoxFuture<'a, Result<std::collections::HashSet<String>, ApiError>> {
+        Box::pin(async move {
+            let mut unseen = std::collections::HashSet::with_capacity(message_ids.len());
+            let mut sessions_cache: Option<Vec<vibevalley_protocol::Session>> = None;
+            for message_id in message_ids {
+                if message_id.starts_with("digest:") {
+                    unseen.insert(message_id.clone());
+                    continue;
+                }
+                if let Some((issue_id, category)) = parse_push_issue_message_id(message_id) {
+                    let Some(raw_issue) = self.ctx.service.issue.get(issue_id).await.map_err(internal_db)? else {
+                        continue;
+                    };
+                    let sessions = match &sessions_cache {
+                        Some(s) => s,
+                        None => sessions_cache.insert(self.ctx.service.session.all().await.map_err(internal_db)?),
+                    };
+                    let derived = vibevalley_core::derive_issues(&[raw_issue], sessions);
+                    if derived.into_iter().next().is_some_and(|issue| issue_matches_category(&issue, category)) {
+                        unseen.insert(message_id.clone());
+                    }
+                    continue;
+                }
+                if let Some((session_id, request_id)) = parse_push_perm_message_id(message_id) {
+                    if self.runtime.has_pending_permission(session_id, request_id) {
+                        unseen.insert(message_id.clone());
+                    }
+                    continue;
+                }
+                if message_id.starts_with("push:") || handoff(&self.chat, message_id).await? == Handoff::Unseen {
+                    unseen.insert(message_id.clone());
+                }
+            }
+            Ok(unseen)
+        })
+    }
+
     fn handle_inbound<'a>(&'a self, req: InboundDispatch) -> crate::connector::adapter::BoxFuture<'a, Result<InboundHandled, ApiError>> {
         Box::pin(async move {
             if let Some(ref push_msg_id) = req.quoted_message_id
