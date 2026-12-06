@@ -36,6 +36,7 @@
     "unsaved": "未保存",
     "deleteFileTitle": "删除文件？",
     "deleteFileAsk": "删除文件「{path}」？",
+    "unsavedSwitchAsk": "「{path}」有未保存的改动，切换文件后将丢失。",
     "snapshotNote": "手动快照"
   },
   "tree": {
@@ -43,6 +44,10 @@
     "newRoot": "新建页面",
     "newChild": "添加子页面",
     "moveToRoot": "移到顶层",
+    "moveUnder": "移到某页下",
+    "rename": "重命名",
+    "moveUp": "上移",
+    "moveDown": "下移",
     "empty": "页面树里还没有笔记"
   },
   "links": {
@@ -77,6 +82,8 @@
     "inlineCode": "行内代码",
     "strike": "删除线",
     "link": "关联笔记或工单",
+    "embedMenuTitle": "嵌入多维表或工单",
+    "referenceIssueTitle": "引用工单",
     "moveUp": "上移",
     "moveDown": "下移",
     "duplicate": "复制",
@@ -372,6 +379,7 @@
     "rowsCount": "{n} 行",
     "uncategorized": "未分类",
     "addSummary": "添加汇总",
+    "summaryNone": "无汇总",
     "summary": {
       "count": "计数",
       "countEmpty": "空值数",

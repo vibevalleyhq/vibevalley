@@ -16,8 +16,12 @@ function StubVvBaseGrid(props: VvBaseGridProps) {
     <View testID="vv-base-grid">
       <Text testID="stub-grid-meta">{`frozen:${props.frozenCount ?? 0};rowH:${props.rowHeight ?? 0};cols:${props.columns.length};rows:${props.rows.length}`}</Text>
       <Each of={props.columns} key={(c) => c.id}>
-        {(col) => (
-          <View role="button" testID={`vv-base-grid-col-${col().id}`} onPress={() => props.onPressHeader?.({ colId: col().id })}>
+        {(col, idx) => (
+          <View
+            role="button"
+            testID={`vv-base-grid-col-${col().id}`}
+            onPress={() => props.onPressHeader?.({ colId: col().id, anchorX: 40 + idx() * 160, anchorW: col().width })}
+          >
             <Text>{`${col().name}:${col().width}:${col().summary ?? ""}`}</Text>
           </View>
         )}

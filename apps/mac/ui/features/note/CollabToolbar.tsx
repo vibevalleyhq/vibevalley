@@ -11,6 +11,8 @@ import { Popover } from "../../design/Popover";
 import { CountPill } from "../../design/Tag";
 import { Bubble } from "../../design/Tip";
 import { verb } from "../../design/verbs";
+import { ready, useAgents } from "../../infra/query";
+import { suggestionAuthorName } from "./suggestionAuthor";
 
 interface CollabToolbarProps {
   readonly note: Note;
@@ -37,6 +39,7 @@ function peerInitial(name: string): string {
 
 /** Compact collaboration toolbar showing live peer presence, pending AI/human review suggestions, History, and Files toggles. */
 export function CollabToolbar(props: CollabToolbarProps) {
+  const agentsQuery = useAgents();
   const drawerOpen = signal(false);
   const busyId = signal<SuggestionId | undefined>(undefined);
 
@@ -121,7 +124,9 @@ export function CollabToolbar(props: CollabToolbarProps) {
                 {(sug) => (
                   <View testID={`collab-suggestion-${sug().id}`} class="gap-2 rounded-md border border-line bg-page p-2.5">
                     <View class="flex-row items-center justify-between gap-2">
-                      <Text class="min-w-0 flex-1 truncate text-xs font-semibold text-ink">{t("web.note.suggestions.by", { name: sug().author })}</Text>
+                      <Text class="min-w-0 flex-1 truncate text-xs font-semibold text-ink">
+                        {t("web.note.suggestions.by", { name: suggestionAuthorName(sug().author, ready(agentsQuery, [])) })}
+                      </Text>
                       <Text class="shrink-0 font-mono text-2xs text-faint">{sug().path}</Text>
                     </View>
                     <Text class="line-clamp-3 text-xs leading-relaxed text-muted">

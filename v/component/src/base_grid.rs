@@ -97,9 +97,11 @@ pub struct VvBaseGridRowEvent {
 }
 
 /// Payload emitted when a column header is pressed (sort/filter menu).
-#[derive(Debug, Clone, Default, PartialEq, Eq, JsObject)]
+#[derive(Debug, Clone, Default, PartialEq, JsObject)]
 pub struct VvBaseGridColumnEvent {
     pub col_id: SharedString,
+    pub anchor_x: f64,
+    pub anchor_w: f64,
 }
 
 /// Payload emitted when a column width is adjusted.
@@ -107,6 +109,13 @@ pub struct VvBaseGridColumnEvent {
 pub struct VvBaseGridResizeEvent {
     pub col_id: SharedString,
     pub width: f64,
+}
+
+/// Payload emitted when the horizontal or vertical scroll offset changes.
+#[derive(Debug, Clone, Default, PartialEq, JsObject)]
+pub struct VvBaseGridScrollEvent {
+    pub scroll_x: f64,
+    pub scroll_y: f64,
 }
 
 /// Narrow semantic events emitted by [`VvBaseGrid`].
@@ -127,6 +136,9 @@ pub enum VvBaseGridEvent {
     /// Fired when a column width is resized.
     #[args(event)]
     ResizeColumn(VvBaseGridResizeEvent),
+    /// Fired when the grid viewport scrolls horizontally or vertically so overlays stay aligned.
+    #[args(event)]
+    Scroll(VvBaseGridScrollEvent),
 }
 
 /// Keyboard navigation direction for [`move_focus_cell`].
@@ -271,7 +283,12 @@ pub fn VvBaseGrid(props: VvBaseGridProps, cx: Scope<VvBaseGridEvent>) -> impl In
                 .min_h(px(0.0))
                 .min_w(px(0.0))
                 .on_scroll(move |e: &ScrollEvent| {
-                    scroll_x.set(f32::from(e.offset.x).max(0.0));
+                    let sx = f32::from(e.offset.x).max(0.0);
+                    scroll_x.set(sx);
+                    cx.emit(VvBaseGridEvent::Scroll(VvBaseGridScrollEvent {
+                        scroll_x: sx as f64,
+                        scroll_y: scroll_y.get() as f64,
+                    }));
                 })
                 .child(
                     view()
@@ -297,9 +314,13 @@ pub fn VvBaseGrid(props: VvBaseGridProps, cx: Scope<VvBaseGridEvent>) -> impl In
                                         .child(text("#").text_size(px(11.0)).text_color(AdaptiveUi::FAINT))
                                         .into_element(),
                                 );
+                                let mut col_x = ROW_INDEX_WIDTH as f64;
                                 for (idx, col) in cols.into_iter().enumerate() {
                                     let width = clamp_column_width(col.width);
                                     let col_id = col.id.clone();
+                                    let anchor_x = col_x;
+                                    let anchor_w = width as f64;
+                                    col_x += anchor_w;
                                     let test_id = format!("vv-base-grid-col-{}", col.id);
                                     let is_frozen_edge = frozen > 0 && idx + 1 == frozen;
                                     header_cells.push(
@@ -318,7 +339,11 @@ pub fn VvBaseGrid(props: VvBaseGridProps, cx: Scope<VvBaseGridEvent>) -> impl In
                                             .cursor_pointer()
                                             .hover(|s| s.bg(AdaptiveUi::HOVER))
                                             .on_press(move |_: &PressEvent| {
-                                                cx.emit(VvBaseGridEvent::PressHeader(VvBaseGridColumnEvent { col_id: col_id.clone() }));
+                                                cx.emit(VvBaseGridEvent::PressHeader(VvBaseGridColumnEvent {
+                                                    col_id: col_id.clone(),
+                                                    anchor_x: (anchor_x - scroll_x.get() as f64).max(0.0),
+                                                    anchor_w,
+                                                }));
                                             })
                                             .child(
                                                 text(col.name)
@@ -352,7 +377,12 @@ pub fn VvBaseGrid(props: VvBaseGridProps, cx: Scope<VvBaseGridEvent>) -> impl In
                                 .flex_1()
                                 .min_h(px(0.0))
                                 .on_scroll(move |e: &ScrollEvent| {
-                                    scroll_y.set(f32::from(e.offset.y).max(0.0));
+                                    let sy = f32::from(e.offset.y).max(0.0);
+                                    scroll_y.set(sy);
+                                    cx.emit(VvBaseGridEvent::Scroll(VvBaseGridScrollEvent {
+                                        scroll_x: scroll_x.get() as f64,
+                                        scroll_y: sy as f64,
+                                    }));
                                 })
                                 .child(dynamic(move || {
                                     let cols = props.columns.get();

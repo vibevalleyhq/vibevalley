@@ -1,5 +1,5 @@
 import { Clipboard, computed, List, signal, Text, untracked, View } from "nsh";
-import { MenuItem, MenuSeparator, Submenu } from "nsh/base";
+import { Input, MenuItem, MenuSeparator, Submenu } from "nsh/base";
 
 import { t } from "@vibevalley/i18n";
 import { type Note, NOTE_TYPES, type NoteId, type NoteType } from "@vibevalley/protocol";
@@ -66,7 +66,8 @@ const TREE_STEP = 12;
 export function PageTree(props: PageTreeProps) {
   const createNoteMut = useEndpointMutation("note.create");
   const moveNoteMut = useEndpointMutation("note.tree.move");
-  const busy = computed(() => createNoteMut.pending() || moveNoteMut.pending());
+  const updateNoteMut = useEndpointMutation("note.update");
+  const busy = computed(() => createNoteMut.pending() || moveNoteMut.pending() || updateNoteMut.pending());
   const search = signal("");
   const collapsed = signal<ReadonlySet<string>>(new Set());
   const addMenuOpen = signal(false);
@@ -203,14 +204,39 @@ export function PageTree(props: PageTreeProps) {
       });
   };
 
+  const renameNote = (id: NoteId, title: string) => {
+    const trimmed = title.trim();
+    if (!trimmed || busy()) return;
+    void updateNoteMut.mutate({ id, title: trimmed });
+  };
+
   const reorderSibling = (row: TreeRow, delta: -1 | 1) => {
     const pid = row.note.parentId !== undefined && byId().has(row.note.parentId) ? row.note.parentId : undefined;
     const siblings = childrenMap().get(pid ?? "") ?? [];
     const targetIdx = row.siblingIndex + delta;
     const neighbor = siblings[targetIdx];
-    if (neighbor === undefined) return;
-    const nextOrder = delta < 0 ? Math.min(row.note.sortOrder - 1, neighbor.sortOrder) : Math.max(row.note.sortOrder + 1, neighbor.sortOrder);
-    moveNote(row.note.id, pid, nextOrder);
+    if (neighbor === undefined || busy()) return;
+    // Normalize sibling order when sortOrders collide (e.g., default 0) so a single step always swaps strictly 1 slot.
+    const reordered = [...siblings];
+    reordered[row.siblingIndex] = neighbor;
+    reordered[targetIdx] = row.note;
+    void (async () => {
+      for (let i = 0; i < reordered.length; i++) {
+        const item = reordered[i];
+        if (item === undefined) continue;
+        const desired = (i + 1) * 10;
+        if (item.sortOrder !== desired || item.id === row.note.id || item.id === neighbor.id) {
+          const moved = await moveNoteMut.mutate({
+            id: item.id,
+            sortOrder: desired,
+            ...(pid !== undefined ? { parentId: pid } : {}),
+          });
+          if (moved !== undefined && item.id === row.note.id) {
+            props.onMoved?.(moved);
+          }
+        }
+      }
+    })();
   };
 
   const embedded = () => props.embedded === true;
@@ -303,6 +329,7 @@ export function PageTree(props: PageTreeProps) {
                 onMoveToRoot={(id) => moveNote(id, undefined, 0)}
                 onMoveUnder={(id, targetId) => moveNote(id, targetId, 0)}
                 onReorder={(r, delta) => reorderSibling(r, delta)}
+                onRename={renameNote}
               />
             )}
           </List>
@@ -329,7 +356,7 @@ export function PageTree(props: PageTreeProps) {
               onMenuOpenChange={(open) =>
                 openMenuNoteId.set(open ? row().note.id : untracked(openMenuNoteId) === row().note.id ? undefined : untracked(openMenuNoteId))
               }
-              allNotes={props.notes}
+              allNotes={visibleNotes()}
               byId={byId()}
               busy={busy()}
               onSelect={props.onSelect}
@@ -338,6 +365,7 @@ export function PageTree(props: PageTreeProps) {
               onMoveToRoot={(id) => moveNote(id, undefined, 0)}
               onMoveUnder={(id, targetId) => moveNote(id, targetId, 0)}
               onReorder={(r, delta) => reorderSibling(r, delta)}
+              onRename={renameNote}
             />
           )}
         </List>
@@ -370,9 +398,22 @@ function PageTreeRow(props: {
   readonly onMoveToRoot: (id: NoteId) => void;
   readonly onMoveUnder: (id: NoteId, targetParentId: NoteId) => void;
   readonly onReorder: (row: TreeRow, delta: -1 | 1) => void;
+  readonly onRename: (id: NoteId, title: string) => void;
 }) {
+  const renaming = signal(false);
+  const renameDraft = signal("");
+  const startRename = () => {
+    renameDraft.set(props.row.note.title);
+    renaming.set(true);
+  };
+  const commitRename = () => {
+    const next = untracked(renameDraft).trim();
+    renaming.set(false);
+    if (next && next !== props.row.note.title) {
+      props.onRename(props.row.note.id, next);
+    }
+  };
   const reparentCandidates = computed(() => {
-    if (!props.menuOpen) return [];
     const ownId = props.row.note.id;
     const ownParentId = props.row.note.parentId;
     return props.allNotes.filter((candidate) => {
@@ -382,6 +423,128 @@ function PageTreeRow(props: {
   });
 
   const router = useRouter();
+  const renderActions = (prefix: string) => (
+    <>
+      <MenuItem testID={`${prefix}-rename-${props.row.note.id}`} disabled={props.busy} onSelect={startRename} class={menuRowClass}>
+        <Icon name="edit" size={13} tone="muted" />
+        <Text class="min-w-0 flex-1 truncate text-xs text-ink">{t("web.note.tree.rename")}</Text>
+      </MenuItem>
+      <Submenu
+        offset={4}
+        trigger={
+          <View testID={`${prefix}-add-child-${props.row.note.id}`} class={menuRowClass}>
+            <Icon name="add" size={13} tone="muted" />
+            <Text class="min-w-0 flex-1 truncate text-xs text-ink">{t("web.note.tree.newChild")}</Text>
+            <Icon name="expand" size={10} tone="muted" />
+          </View>
+        }
+      >
+        <Each of={NOTE_TYPES} key={(nt) => nt}>
+          {(nt) => (
+            <MenuItem
+              testID={`${prefix}-add-child-${props.row.note.id}-${nt()}`}
+              disabled={props.busy}
+              onSelect={() => props.onCreateChild(props.row.note.id, nt())}
+              class={menuRowClass}
+            >
+              <Icon name={noteTypeIcon[nt()]} size={13} tone="muted" />
+              <Text class="min-w-0 flex-1 truncate text-xs text-ink">{noteTypeLabel(nt())}</Text>
+            </MenuItem>
+          )}
+        </Each>
+      </Submenu>
+
+      <If when={props.row.note.parentId !== undefined}>
+        <MenuItem
+          testID={`${prefix}-move-root-${props.row.note.id}`}
+          disabled={props.busy}
+          onSelect={() => props.onMoveToRoot(props.row.note.id)}
+          class={menuRowClass}
+        >
+          <Icon name="back" size={13} tone="muted" />
+          <Text class="min-w-0 flex-1 truncate text-xs text-ink">{t("web.note.tree.moveToRoot")}</Text>
+        </MenuItem>
+      </If>
+
+      <If when={reparentCandidates().length > 0}>
+        <Submenu
+          offset={4}
+          trigger={
+            <View testID={`${prefix}-reparent-${props.row.note.id}`} class={menuRowClass}>
+              <Icon name="indent" size={13} tone="muted" />
+              <Text class="min-w-0 flex-1 truncate text-xs text-ink">{t("web.note.tree.moveUnder")}</Text>
+              <Icon name="expand" size={10} tone="muted" />
+            </View>
+          }
+        >
+          <Each of={reparentCandidates()} key={(c) => c.id}>
+            {(cand) => (
+              <MenuItem
+                testID={`${prefix}-reparent-${props.row.note.id}-${cand().id}`}
+                disabled={props.busy}
+                onSelect={() => props.onMoveUnder(props.row.note.id, cand().id)}
+                class={menuRowClass}
+              >
+                <Icon name={noteIcon(cand())} size={12} tone="muted" />
+                <Text class="min-w-0 flex-1 truncate text-xs text-ink">{cand().title}</Text>
+              </MenuItem>
+            )}
+          </Each>
+        </Submenu>
+      </If>
+
+      <If when={props.row.siblingCount > 1}>
+        <>
+          <MenuSeparator class={menuSeparatorClass} />
+          <If when={props.row.siblingIndex > 0}>
+            <MenuItem
+              testID={`${prefix}-move-up-${props.row.note.id}`}
+              disabled={props.busy}
+              onSelect={() => props.onReorder(props.row, -1)}
+              class={menuRowClass}
+            >
+              <Icon name="moveUp" size={13} tone="muted" />
+              <Text class="min-w-0 flex-1 truncate text-xs text-ink">{t("web.note.tree.moveUp")}</Text>
+            </MenuItem>
+          </If>
+          <If when={props.row.siblingIndex < props.row.siblingCount - 1}>
+            <MenuItem
+              testID={`${prefix}-move-down-${props.row.note.id}`}
+              disabled={props.busy}
+              onSelect={() => props.onReorder(props.row, 1)}
+              class={menuRowClass}
+            >
+              <Icon name="moveDown" size={13} tone="muted" />
+              <Text class="min-w-0 flex-1 truncate text-xs text-ink">{t("web.note.tree.moveDown")}</Text>
+            </MenuItem>
+          </If>
+        </>
+      </If>
+
+      <MenuSeparator class={menuSeparatorClass} />
+      <MenuItem
+        testID={`${prefix}-chat-${props.row.note.id}`}
+        onSelect={() => router.navigate(`/chat?note=${encodeURIComponent(props.row.note.id)}`)}
+        class={menuRowClass}
+      >
+        <Icon name="chat" size={13} tone="muted" />
+        <Text class="min-w-0 flex-1 truncate text-xs text-ink">{t("web.farm.helper.openChat")}</Text>
+      </MenuItem>
+      <MenuItem
+        testID={`${prefix}-copy-${props.row.note.id}`}
+        onSelect={() => {
+          const link = `[[note:${props.row.note.id}|${props.row.note.title}]]`;
+          void Clipboard.writeText(link);
+          toast(props.row.note.title);
+        }}
+        class={menuRowClass}
+      >
+        <Icon name="copy" size={13} tone="muted" />
+        <Text class="min-w-0 flex-1 truncate text-xs text-ink">{t("web.base.rich.copy")}</Text>
+      </MenuItem>
+    </>
+  );
+
   return (
     <ContextMenu
       popupClass="min-w-44 rounded-lg border border-line bg-elevated p-1 shadow-float"
@@ -408,19 +571,42 @@ function PageTreeRow(props: {
               <Icon name={props.row.expanded ? "choose" : "expand"} size={11} tone="muted" />
             </View>
           </If>
-          <View
-            role="button"
-            testID={`page-tree-item-${props.row.note.id}`}
-            accessibilityLabel={props.row.note.title}
-            accessibilityState={{ selected: props.active }}
-            onPress={() => props.onSelect(props.row.note.id)}
-            class="min-w-0 flex-1 flex-row items-center gap-2 py-0.5 focus-visible:outline-2 focus-visible:outline-focus"
+          <If
+            when={renaming()}
+            else={
+              <View
+                role="button"
+                testID={`page-tree-item-${props.row.note.id}`}
+                accessibilityLabel={props.row.note.title}
+                accessibilityState={{ selected: props.active }}
+                onPress={() => props.onSelect(props.row.note.id)}
+                class="min-w-0 flex-1 flex-row items-center gap-2 py-0.5 focus-visible:outline-2 focus-visible:outline-focus"
+              >
+                <View class="size-4 shrink-0 items-center justify-center">
+                  <Icon name={noteIcon(props.row.note)} size={13} tone={props.active ? "ink" : "muted"} />
+                </View>
+                <Text class={`min-w-0 flex-1 truncate text-xs font-medium ${props.active ? "text-ink" : "text-muted"}`}>{props.row.note.title}</Text>
+              </View>
+            }
           >
-            <View class="size-4 shrink-0 items-center justify-center">
-              <Icon name={noteIcon(props.row.note)} size={13} tone={props.active ? "ink" : "muted"} />
+            <View class="min-w-0 flex-1 flex-row items-center gap-1.5">
+              <View class="size-4 shrink-0 items-center justify-center">
+                <Icon name={noteIcon(props.row.note)} size={13} tone="ink" />
+              </View>
+              <Input
+                testID={`page-tree-rename-input-${props.row.note.id}`}
+                value={renameDraft()}
+                autoFocus
+                onChange={(e) => renameDraft.set(e.value)}
+                onSubmit={commitRename}
+                onBlur={commitRename}
+                onKeyDown={(e) => {
+                  if (e.key === "Escape") renaming.set(false);
+                }}
+                class="h-6 min-w-0 flex-1 rounded-sm border border-accent bg-page px-1.5 text-xs text-ink"
+              />
             </View>
-            <Text class={`min-w-0 flex-1 truncate text-xs font-medium ${props.active ? "text-ink" : "text-muted"}`}>{props.row.note.title}</Text>
-          </View>
+          </If>
 
           <Menu
             open={props.menuOpen}
@@ -443,133 +629,12 @@ function PageTreeRow(props: {
               </View>
             }
           >
-            <If when={props.menuOpen}>
-              <Submenu
-                offset={4}
-                trigger={
-                  <View testID={`page-tree-add-child-${props.row.note.id}`} class={menuRowClass}>
-                    <Icon name="add" size={13} tone="muted" />
-                    <Text class="min-w-0 flex-1 truncate text-xs text-ink">{t("web.note.tree.newChild")}</Text>
-                    <Icon name="expand" size={10} tone="muted" />
-                  </View>
-                }
-              >
-                <Each of={NOTE_TYPES} key={(nt) => nt}>
-                  {(nt) => (
-                    <MenuItem
-                      testID={`page-tree-add-child-${props.row.note.id}-${nt()}`}
-                      disabled={props.busy}
-                      onSelect={() => props.onCreateChild(props.row.note.id, nt())}
-                      class={menuRowClass}
-                    >
-                      <Icon name={noteTypeIcon[nt()]} size={13} tone="muted" />
-                      <Text class="min-w-0 flex-1 truncate text-xs text-ink">{noteTypeLabel(nt())}</Text>
-                    </MenuItem>
-                  )}
-                </Each>
-              </Submenu>
-
-              <If when={props.row.note.parentId !== undefined}>
-                <MenuItem
-                  testID={`page-tree-move-root-${props.row.note.id}`}
-                  disabled={props.busy}
-                  onSelect={() => props.onMoveToRoot(props.row.note.id)}
-                  class={menuRowClass}
-                >
-                  <Icon name="back" size={13} tone="muted" />
-                  <Text class="min-w-0 flex-1 truncate text-xs text-ink">{t("web.note.tree.moveToRoot")}</Text>
-                </MenuItem>
-              </If>
-
-              <If when={reparentCandidates().length > 0}>
-                <Submenu
-                  offset={4}
-                  trigger={
-                    <View testID={`page-tree-reparent-${props.row.note.id}`} class={menuRowClass}>
-                      <Icon name="indent" size={13} tone="muted" />
-                      <Text class="min-w-0 flex-1 truncate text-xs text-ink">{t("web.note.tree.title")}</Text>
-                      <Icon name="expand" size={10} tone="muted" />
-                    </View>
-                  }
-                >
-                  <Each of={reparentCandidates()} key={(c) => c.id}>
-                    {(cand) => (
-                      <MenuItem
-                        testID={`page-tree-reparent-${props.row.note.id}-${cand().id}`}
-                        disabled={props.busy}
-                        onSelect={() => props.onMoveUnder(props.row.note.id, cand().id)}
-                        class={menuRowClass}
-                      >
-                        <Icon name={noteIcon(cand())} size={12} tone="muted" />
-                        <Text class="min-w-0 flex-1 truncate text-xs text-ink">{cand().title}</Text>
-                      </MenuItem>
-                    )}
-                  </Each>
-                </Submenu>
-              </If>
-
-              <If when={props.row.siblingCount > 1}>
-                <>
-                  <MenuSeparator class={menuSeparatorClass} />
-                  <If when={props.row.siblingIndex > 0}>
-                    <MenuItem
-                      testID={`page-tree-move-up-${props.row.note.id}`}
-                      disabled={props.busy}
-                      onSelect={() => props.onReorder(props.row, -1)}
-                      class={menuRowClass}
-                    >
-                      <Icon name="moveUp" size={13} tone="muted" />
-                      <Text class="min-w-0 flex-1 truncate text-xs text-ink">{t("web.base.lightbox.prev")}</Text>
-                    </MenuItem>
-                  </If>
-                  <If when={props.row.siblingIndex < props.row.siblingCount - 1}>
-                    <MenuItem
-                      testID={`page-tree-move-down-${props.row.note.id}`}
-                      disabled={props.busy}
-                      onSelect={() => props.onReorder(props.row, 1)}
-                      class={menuRowClass}
-                    >
-                      <Icon name="moveDown" size={13} tone="muted" />
-                      <Text class="min-w-0 flex-1 truncate text-xs text-ink">{t("web.base.lightbox.next")}</Text>
-                    </MenuItem>
-                  </If>
-                </>
-              </If>
-            </If>
+            <If when={props.menuOpen}>{renderActions("page-tree")}</If>
           </Menu>
         </View>
       }
     >
-      <MenuItem
-        testID={`page-tree-ctx-chat-${props.row.note.id}`}
-        onSelect={() => router.navigate(`/chat?note=${encodeURIComponent(props.row.note.id)}`)}
-        class={menuRowClass}
-      >
-        <Icon name="chat" size={13} tone="muted" />
-        <Text class="min-w-0 flex-1 truncate text-xs text-ink">{t("web.farm.helper.openChat")}</Text>
-      </MenuItem>
-      <MenuItem
-        testID={`page-tree-ctx-copy-${props.row.note.id}`}
-        onSelect={() => {
-          const link = `[[${props.row.note.title}]]`;
-          void Clipboard.writeText(link);
-          toast(link);
-        }}
-        class={menuRowClass}
-      >
-        <Icon name="copy" size={13} tone="muted" />
-        <Text class="min-w-0 flex-1 truncate text-xs text-ink">{t("web.base.rich.copy")}</Text>
-      </MenuItem>
-      <MenuSeparator class="my-1 h-px bg-line" />
-      <MenuItem
-        testID={`page-tree-ctx-child-doc-${props.row.note.id}`}
-        disabled={props.busy}
-        onSelect={() => props.onCreateChild(props.row.note.id, "doc")}
-        class={menuRowClass}
-      >
-        <Icon name="add" size={13} tone="muted" />
-        <Text class="min-w-0 flex-1 truncate text-xs text-ink">{t("web.note.tree.newChild")}</Text>
-      </MenuItem>
+      {renderActions("page-tree-ctx")}
     </ContextMenu>
   );
 }

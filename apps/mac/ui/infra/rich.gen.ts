@@ -38,6 +38,8 @@ export interface VvBaseGridColumn {
 /** Payload emitted when a column header is pressed (sort/filter menu). */
 export interface VvBaseGridColumnEvent {
   colId: string;
+  anchorX: number;
+  anchorW: number;
 }
 
 /** Payload emitted when a column width is adjusted. */
@@ -57,6 +59,12 @@ export interface VvBaseGridRow {
 /** Payload emitted when a row gutter or row opener is pressed. */
 export interface VvBaseGridRowEvent {
   rowId: string;
+}
+
+/** Payload emitted when the horizontal or vertical scroll offset changes. */
+export interface VvBaseGridScrollEvent {
+  scrollX: number;
+  scrollY: number;
 }
 
 /** Tabular labels and series extracted from a chart specification. */
@@ -564,6 +572,8 @@ export interface VvBaseGridProps extends ComponentHostProps {
   onPressHeader?: (event: VvBaseGridColumnEvent) => void;
   /** Fired when a column width is resized. */
   onResizeColumn?: (event: VvBaseGridResizeEvent) => void;
+  /** Fired when the grid viewport scrolls horizontally or vertically so overlays stay aligned. */
+  onScroll?: (event: VvBaseGridScrollEvent) => void;
 }
 
 /** Native static JSON Canvas view rendered via `vibevalley-canvas` and `ImageSrc::svg_markup`. Reacts to `dark()`, caches rendered SVGs in an LRU cache, offloads large uncached payloads off the UI thread, and falls back to `VvCodeBlock` plus an error message when invalid. */

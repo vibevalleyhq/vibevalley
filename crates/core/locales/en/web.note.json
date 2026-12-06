@@ -36,6 +36,7 @@
     "unsaved": "Unsaved",
     "deleteFileTitle": "Delete file?",
     "deleteFileAsk": "Delete file “{path}”?",
+    "unsavedSwitchAsk": "Unsaved changes in “{path}” will be lost if you switch files.",
     "snapshotNote": "Snapshot"
   },
   "tree": {
@@ -43,6 +44,10 @@
     "newRoot": "New page",
     "newChild": "Add subpage",
     "moveToRoot": "Move to top level",
+    "moveUnder": "Move under",
+    "rename": "Rename",
+    "moveUp": "Move up",
+    "moveDown": "Move down",
     "empty": "No pages in tree yet"
   },
   "links": {
@@ -77,6 +82,8 @@
     "inlineCode": "Inline code",
     "strike": "Strikethrough",
     "link": "Link note or issue",
+    "embedMenuTitle": "Embed Base or Issue",
+    "referenceIssueTitle": "Reference Issue",
     "moveUp": "Move up",
     "moveDown": "Move down",
     "duplicate": "Duplicate",
@@ -372,6 +379,7 @@
     "rowsCount": "{n} rows",
     "uncategorized": "Uncategorized",
     "addSummary": "Add summary",
+    "summaryNone": "No summary",
     "summary": {
       "count": "Count",
       "countEmpty": "Empty",

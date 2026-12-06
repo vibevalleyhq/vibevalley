@@ -9,6 +9,7 @@ import {
   type BaseColumnKind,
   type BaseColumnMutateRequest,
   type BaseSelectOption,
+  type BaseSummaryOp,
   type NoteId,
 } from "@vibevalley/protocol";
 
@@ -158,7 +159,11 @@ export interface ColumnQuickActions {
   readonly onSort: (desc: boolean) => void;
   readonly onGroup?: (() => void) | undefined;
   readonly onHide?: (() => void) | undefined;
+  readonly summaryOp?: BaseSummaryOp | undefined;
+  readonly onSetSummaryOp?: ((op: BaseSummaryOp | undefined) => void) | undefined;
 }
+
+const SUMMARY_OPS: readonly BaseSummaryOp[] = ["count", "countFilled", "countEmpty", "unique", "sum", "avg", "min", "max"];
 
 function MenuRow(props: {
   readonly icon: IconName;
@@ -343,6 +348,23 @@ export function ColumnSchemaPopover(props: ColumnHeaderPopoverProps) {
                     testid={`base-col-menu-hide-${props.column.id}`}
                     onPress={() => closeWith(hide())}
                   />
+                )}
+              </If>
+              <If when={quick().onSetSummaryOp}>
+                {(setSummary) => (
+                  <View class="px-1.5 py-1">
+                    <Select
+                      size="control"
+                      label={t("web.note.base.addSummary")}
+                      testid={`base-col-menu-summary-${props.column.id}`}
+                      value={quick().summaryOp ?? ""}
+                      options={[
+                        { value: "", label: t("web.note.base.summaryNone") },
+                        ...SUMMARY_OPS.map((op) => ({ value: op, label: t(`web.note.base.summary.${op}`) })),
+                      ]}
+                      onChange={(val) => closeWith(() => setSummary()(val === "" ? undefined : val))}
+                    />
+                  </View>
                 )}
               </If>
               <If when={props.canMutate}>

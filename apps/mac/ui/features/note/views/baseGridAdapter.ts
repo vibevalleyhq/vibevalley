@@ -34,13 +34,19 @@ export function countLeadingFrozenColumns(columns: readonly BaseColumn[]): numbe
   return count;
 }
 
-/** Computes the logical `(x, y, width, height)` anchor box of a cell inside `VvBaseGrid`. */
+export interface GridScrollOffset {
+  readonly x: number;
+  readonly y: number;
+}
+
+/** Computes the viewport-adjusted `(x, y, width, height)` anchor box of a cell inside `VvBaseGrid`. */
 export function computeGridCellAnchor(
   columns: readonly BaseColumn[],
   rowIndex: number,
   colIndex: number,
   rowHeight: number,
   widthOverrides?: ReadonlyMap<string, number>,
+  scrollOffset?: GridScrollOffset,
 ): { readonly x: number; readonly y: number; readonly width: number; readonly height: number } | undefined {
   const targetCol = columns[colIndex];
   if (targetCol === undefined || rowIndex < 0) return undefined;
@@ -51,23 +57,26 @@ export function computeGridCellAnchor(
   }
   const width = clampGridColumnWidth(widthOverrides?.get(targetCol.id) ?? targetCol.width);
   const rh = Number.isFinite(rowHeight) && rowHeight >= 24 ? rowHeight : 34;
+  const sx = scrollOffset !== undefined && Number.isFinite(scrollOffset.x) ? Math.max(0, scrollOffset.x) : 0;
+  const sy = scrollOffset !== undefined && Number.isFinite(scrollOffset.y) ? Math.max(0, scrollOffset.y) : 0;
   return {
-    x,
-    y: VV_BASE_GRID_HEADER_HEIGHT + rowIndex * rh,
+    x: Math.max(0, x - sx),
+    y: Math.max(VV_BASE_GRID_HEADER_HEIGHT, VV_BASE_GRID_HEADER_HEIGHT + rowIndex * rh - sy),
     width,
     height: rh,
   };
 }
 
-/** Computes the logical `(x, width)` anchor box of a header column inside `VvBaseGrid`. */
+/** Computes the viewport-adjusted `(x, width)` anchor box of a header column inside `VvBaseGrid`. */
 export function computeGridHeaderAnchor(
   columns: readonly BaseColumn[],
   colId: string,
   widthOverrides?: ReadonlyMap<string, number>,
+  scrollOffset?: GridScrollOffset,
 ): { readonly x: number; readonly width: number } | undefined {
   const colIndex = columns.findIndex((c) => c.id === colId);
   if (colIndex < 0) return undefined;
-  const anchor = computeGridCellAnchor(columns, 0, colIndex, 34, widthOverrides);
+  const anchor = computeGridCellAnchor(columns, 0, colIndex, 34, widthOverrides, scrollOffset);
   return anchor ? { x: anchor.x, width: anchor.width } : undefined;
 }
 
