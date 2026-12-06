@@ -246,14 +246,24 @@ export type HostVideoProjectFile = { path: string, name: string, kind: HostVideo
 export type HostVideoProject = { root: string, name: string, hasManifest: boolean, width: number, height: number, fps: number, durationSecs: number, entry: string, activeEntry?: string, scenes: Array<HostVideoSceneEntry>, audioTracks: Array<HostVideoAudioTrack>, files: Array<HostVideoProjectFile>, };
 
 /**
+ * Summary of one local Dolly video project folder inside the default videos directory.
+ */
+export type HostVideoProjectSummary = { root: string, name: string, hasManifest: boolean, modifiedMs: number, };
+
+/**
+ * Default workspace videos root (`<work_root>/videos`) and any discovered local projects (`host.videoDefaultRoot`).
+ */
+export type HostVideoDefaultRoot = { root: string, projects: Array<HostVideoProjectSummary>, };
+
+/**
  * Request payload for `host.videoScan`.
  */
 export type HostVideoScanPayload = { root: string, };
 
 /**
- * Request payload for `host.videoInit`.
+ * Request payload for `host.videoInit`. When `root` is omitted, creates `<work_root>/videos/<slug(name)>`.
  */
-export type HostVideoInitPayload = { root: string, name?: string, };
+export type HostVideoInitPayload = { root?: string, name?: string, };
 
 /**
  * Request payload for `host.videoReadFile`.
@@ -281,9 +291,18 @@ export type HostVideoWriteResult = { path: string, bytes: number, sha256: string
 export type HostVideoExportFramePayload = { root: string, entry: string, timeSecs: number, dark: boolean, outPath?: string, };
 
 /**
- * Export receipt returned by `host.videoExportFrame`.
+ * Request payload for `host.videoExportMp4` (native H.264 MP4 via Apple `AVAssetWriter`).
  */
-export type HostVideoExportResult = { saved: boolean, outPath?: string, bytes: number, sha256?: string, };
+export type HostVideoExportMp4Payload = { root: string,
+/**
+ * Optional single scene entry path; when omitted, exports all manifest scenes in order.
+ */
+entry?: string, fps?: number, width?: number, height?: number, dark: boolean, outPath?: string, };
+
+/**
+ * Export receipt returned by `host.videoExportFrame` and `host.videoExportMp4`.
+ */
+export type HostVideoExportResult = { saved: boolean, outPath?: string, bytes: number, sha256?: string, frames?: number, durationSecs?: number, };
 
 /**
  * Native live-voice playback/call phase (`host.voice*`).
@@ -466,4 +485,4 @@ export type HostFarmKey = (typeof HostFarmKeyValues)[number];
 /**
  * Every `host.*` bridge call answered by the native shell, decoded once at the boundary.
  */
-export type HostOp = { "op": "host.info" } | { "op": "host.updateState" } | { "op": "host.updateCheck" } | { "op": "host.updateInstall" } | { "op": "host.cliState" } | { "op": "host.cliInstall" } | { "op": "host.cliRemove" } | { "op": "host.cliReplace" } | { "op": "host.font", "payload": HostFontPayload } | { "op": "host.notify", "payload": HostNotifyPayload } | { "op": "host.tray", "payload": HostTrayPayload } | { "op": "host.locale", "payload": Locale } | { "op": "host.reveal", "payload": string } | { "op": "host.theme", "payload": HostThemeChoice } | { "op": "host.motion", "payload": HostMotionChoice } | { "op": "host.island", "payload": HostIslandPayload } | { "op": "host.openTerminal", "payload": HostOpenTerminalPayload } | { "op": "host.openUrl", "payload": HostOpenUrlPayload } | { "op": "host.openFile", "payload": HostOpenFilePayload } | { "op": "host.pickFile" } | { "op": "host.pickFolder" } | { "op": "host.saveFile", "payload": HostSaveFilePayload } | { "op": "host.speechState", "payload": HostIdPayload } | { "op": "host.speechStart", "payload": HostIdPayload } | { "op": "host.speechStop", "payload": HostIdPayload } | { "op": "host.asrState", "payload": HostIdPayload } | { "op": "host.asrStart", "payload": HostIdPayload } | { "op": "host.asrStop", "payload": HostIdPayload } | { "op": "host.voiceState", "payload": HostIdPayload } | { "op": "host.voiceStart", "payload": HostIdPayload } | { "op": "host.voiceStop", "payload": HostIdPayload } | { "op": "host.voiceMute", "payload": HostVoiceMutePayload } | { "op": "host.playAudio", "payload": HostPlayAudioPayload } | { "op": "host.playSound", "payload": HostPlaySoundPayload } | { "op": "host.stopAudio" } | { "op": "host.readFile", "payload": HostReadFilePayload } | { "op": "host.assetsDir" } | { "op": "host.sha256", "payload": HostSha256Payload } | { "op": "host.randomBytes", "payload": HostRandomBytesPayload } | { "op": "host.qr", "payload": HostQrPayload } | { "op": "host.appletList" } | { "op": "host.appletInstall", "payload": HostAppletInstallPayload } | { "op": "host.appletUninstall", "payload": HostAppletIdPayload } | { "op": "host.appletOpen", "payload": HostAppletIdPayload } | { "op": "host.captureWebView", "payload": HostCaptureWebViewPayload } | { "op": "host.vdpDiscover", "payload": HostVdpDiscoverPayload } | { "op": "host.vdpCall", "payload": HostVdpCallPayload } | { "op": "host.codeCommitFiles", "payload": HostCodeCommitFilesPayload } | { "op": "host.codeSearchFiles", "payload": HostCodeSearchFilesPayload } | { "op": "host.videoScan", "payload": HostVideoScanPayload } | { "op": "host.videoInit", "payload": HostVideoInitPayload } | { "op": "host.videoReadFile", "payload": HostVideoReadFilePayload } | { "op": "host.videoWriteFile", "payload": HostVideoWriteFilePayload } | { "op": "host.videoExportFrame", "payload": HostVideoExportFramePayload };
+export type HostOp = { "op": "host.info" } | { "op": "host.updateState" } | { "op": "host.updateCheck" } | { "op": "host.updateInstall" } | { "op": "host.cliState" } | { "op": "host.cliInstall" } | { "op": "host.cliRemove" } | { "op": "host.cliReplace" } | { "op": "host.font", "payload": HostFontPayload } | { "op": "host.notify", "payload": HostNotifyPayload } | { "op": "host.tray", "payload": HostTrayPayload } | { "op": "host.locale", "payload": Locale } | { "op": "host.reveal", "payload": string } | { "op": "host.theme", "payload": HostThemeChoice } | { "op": "host.motion", "payload": HostMotionChoice } | { "op": "host.island", "payload": HostIslandPayload } | { "op": "host.openTerminal", "payload": HostOpenTerminalPayload } | { "op": "host.openUrl", "payload": HostOpenUrlPayload } | { "op": "host.openFile", "payload": HostOpenFilePayload } | { "op": "host.pickFile" } | { "op": "host.pickFolder" } | { "op": "host.saveFile", "payload": HostSaveFilePayload } | { "op": "host.speechState", "payload": HostIdPayload } | { "op": "host.speechStart", "payload": HostIdPayload } | { "op": "host.speechStop", "payload": HostIdPayload } | { "op": "host.asrState", "payload": HostIdPayload } | { "op": "host.asrStart", "payload": HostIdPayload } | { "op": "host.asrStop", "payload": HostIdPayload } | { "op": "host.voiceState", "payload": HostIdPayload } | { "op": "host.voiceStart", "payload": HostIdPayload } | { "op": "host.voiceStop", "payload": HostIdPayload } | { "op": "host.voiceMute", "payload": HostVoiceMutePayload } | { "op": "host.playAudio", "payload": HostPlayAudioPayload } | { "op": "host.playSound", "payload": HostPlaySoundPayload } | { "op": "host.stopAudio" } | { "op": "host.readFile", "payload": HostReadFilePayload } | { "op": "host.assetsDir" } | { "op": "host.sha256", "payload": HostSha256Payload } | { "op": "host.randomBytes", "payload": HostRandomBytesPayload } | { "op": "host.qr", "payload": HostQrPayload } | { "op": "host.appletList" } | { "op": "host.appletInstall", "payload": HostAppletInstallPayload } | { "op": "host.appletUninstall", "payload": HostAppletIdPayload } | { "op": "host.appletOpen", "payload": HostAppletIdPayload } | { "op": "host.captureWebView", "payload": HostCaptureWebViewPayload } | { "op": "host.vdpDiscover", "payload": HostVdpDiscoverPayload } | { "op": "host.vdpCall", "payload": HostVdpCallPayload } | { "op": "host.codeCommitFiles", "payload": HostCodeCommitFilesPayload } | { "op": "host.codeSearchFiles", "payload": HostCodeSearchFilesPayload } | { "op": "host.videoDefaultRoot" } | { "op": "host.videoScan", "payload": HostVideoScanPayload } | { "op": "host.videoInit", "payload": HostVideoInitPayload } | { "op": "host.videoReadFile", "payload": HostVideoReadFilePayload } | { "op": "host.videoWriteFile", "payload": HostVideoWriteFilePayload } | { "op": "host.videoExportFrame", "payload": HostVideoExportFramePayload } | { "op": "host.videoExportMp4", "payload": HostVideoExportMp4Payload };

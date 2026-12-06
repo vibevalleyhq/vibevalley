@@ -4664,11 +4664,21 @@ export const catalogs = {
     "web.video": {
       title: "视频工作台",
       empty: {
-        title: "打开或新建一个本地 Dolly 视频工程",
-        body: "像代码仓库一样以独立本地目录组织视频工程（dolly.json + scenes/*.js + assets/），纯 Rust 原生渲染，支持实时编辑与导出。",
-        openFolder: "打开工程目录",
-        newProject: "新建 Dolly 工程",
-        recent: "最近打开的目录",
+        title: "新建或打开本地 Dolly 视频工程",
+        body: "默认保存在工作区 videos 目录，以独立本地目录组织（dolly.json + scenes/*.js + assets/），纯 Rust 原生渲染，支持实时编辑与导出 MP4。",
+        openFolder: "打开已有目录",
+        newProject: "新建视频工程",
+        recent: "本地视频工程",
+      },
+      newDialog: {
+        title: "新建视频工程",
+        nameLabel: "工程名称",
+        namePlaceholder: "例如：产品发布宣传片",
+        locationLabel: "保存位置",
+        changeFolder: "更改位置",
+        resetFolder: "恢复默认",
+        cancel: "取消",
+        create: "创建工程",
       },
       topBar: {
         openFolder: "打开目录",
@@ -4679,7 +4689,9 @@ export const catalogs = {
         save: "保存",
         saved: "已保存",
         unsaved: "未保存",
-        exportSvg: "导出帧 SVG",
+        exportMp4: "导出 MP4",
+        exporting: "导出中…",
+        exportSvg: "导出当前帧 SVG",
         toggleEditor: "代码面板",
       },
       left: {
@@ -4710,7 +4722,8 @@ export const catalogs = {
         saveHint: "⌘S 保存到磁盘并刷新",
         savedToast: "已写入 {path}",
         exportedToast: "已导出帧到 {path}",
-        initedToast: "已初始化工程 {name}",
+        exportedMp4Toast: "已导出 MP4（{frames} 帧）到 {path}",
+        initedToast: "已创建工程 {name}",
       },
     },
     "web.voice": {
@@ -9605,11 +9618,21 @@ export const catalogs = {
     "web.video": {
       title: "Video Workbench",
       empty: {
-        title: "Open or create a local Dolly video project",
-        body: "Organize video projects in standalone local folders (dolly.json + scenes/*.js + assets/) like code repositories, with pure-Rust native rendering and live editing.",
+        title: "Create or open a local Dolly video project",
+        body: "Saved under your workspace videos folder as a standalone directory (dolly.json + scenes/*.js + assets/), rendered natively in Rust with MP4 export.",
         openFolder: "Open folder",
-        newProject: "New Dolly project",
-        recent: "Recent project folders",
+        newProject: "New video project",
+        recent: "Local video projects",
+      },
+      newDialog: {
+        title: "New video project",
+        nameLabel: "Project name",
+        namePlaceholder: "e.g. Product Launch Reel",
+        locationLabel: "Location",
+        changeFolder: "Change folder",
+        resetFolder: "Use default",
+        cancel: "Cancel",
+        create: "Create project",
       },
       topBar: {
         openFolder: "Open folder",
@@ -9620,6 +9643,8 @@ export const catalogs = {
         save: "Save",
         saved: "Saved",
         unsaved: "Unsaved",
+        exportMp4: "Export MP4",
+        exporting: "Exporting…",
         exportSvg: "Export frame SVG",
         toggleEditor: "Code pane",
       },
@@ -9651,7 +9676,8 @@ export const catalogs = {
         saveHint: "⌘S to save to disk",
         savedToast: "Saved {path}",
         exportedToast: "Exported frame to {path}",
-        initedToast: "Initialized project {name}",
+        exportedMp4Toast: "Exported MP4 ({frames} frames) to {path}",
+        initedToast: "Created project {name}",
       },
     },
     "web.voice": {
@@ -14461,6 +14487,7 @@ export interface Messages {
   "web.video.empty.recent": undefined;
   "web.video.empty.title": undefined;
   "web.video.inspector.editorTitle": undefined;
+  "web.video.inspector.exportedMp4Toast": { readonly frames: string | number; readonly path: string | number };
   "web.video.inspector.exportedToast": { readonly path: string | number };
   "web.video.inspector.initedToast": { readonly name: string | number };
   "web.video.inspector.invalid": undefined;
@@ -14475,6 +14502,14 @@ export interface Messages {
   "web.video.left.newScene": undefined;
   "web.video.left.noMatches": undefined;
   "web.video.left.scenes": undefined;
+  "web.video.newDialog.cancel": undefined;
+  "web.video.newDialog.changeFolder": undefined;
+  "web.video.newDialog.create": undefined;
+  "web.video.newDialog.locationLabel": undefined;
+  "web.video.newDialog.nameLabel": undefined;
+  "web.video.newDialog.namePlaceholder": undefined;
+  "web.video.newDialog.resetFolder": undefined;
+  "web.video.newDialog.title": undefined;
   "web.video.timeline.audioTrack": undefined;
   "web.video.timeline.loop": undefined;
   "web.video.timeline.noAudio": undefined;
@@ -14485,7 +14520,9 @@ export interface Messages {
   "web.video.timeline.stepBack": undefined;
   "web.video.timeline.stepForward": undefined;
   "web.video.title": undefined;
+  "web.video.topBar.exportMp4": undefined;
   "web.video.topBar.exportSvg": undefined;
+  "web.video.topBar.exporting": undefined;
   "web.video.topBar.initManifest": undefined;
   "web.video.topBar.newProject": undefined;
   "web.video.topBar.openFolder": undefined;

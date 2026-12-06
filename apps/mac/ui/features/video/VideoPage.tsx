@@ -2,9 +2,11 @@ import { cleanup, colorScheme, computed, effect, keymap, signal, Text, untracked
 import { Editor } from "nsh/base";
 
 import { t } from "@vibevalley/i18n";
-import type { HostVideoProject, HostVideoProjectFile, HostVideoSceneEntry } from "@vibevalley/protocol";
+import type { HostVideoProject, HostVideoProjectFile, HostVideoProjectSummary, HostVideoSceneEntry } from "@vibevalley/protocol";
 
 import { Button } from "../../design/Button";
+import { Dialog } from "../../design/Dialog";
+import { TextInput } from "../../design/Field";
 import { Icon } from "../../design/Icon";
 import { toast } from "../../design/toasts";
 import { api, reasonOf } from "../../infra/api";
@@ -19,11 +21,13 @@ import {
   isEditableSceneFile,
   isPreviewableSceneFile,
   lastVideoProjectRoot,
+  mergeVideoProjects,
   nextSceneFileName,
   PLAYBACK_RATES,
   type PlaybackRate,
   recentVideoProjects,
   rememberVideoProject,
+  slugifyProjectName,
   stepFrame,
 } from "./model";
 import { VideoLeftPane } from "./VideoLeftPane";
@@ -36,6 +40,8 @@ export function VideoPage(_props: { readonly rest: string }) {
   useVdpNode({ testId: "video-page", role: "region" });
 
   const project = signal<HostVideoProject | null>(null);
+  const defaultVideosRoot = signal<string>("");
+  const workspaceProjects = signal<readonly HostVideoProjectSummary[]>([]);
   const activeFile = signal<string | null>(null);
   const savedSource = signal("");
   const draftSource = signal("");
@@ -45,6 +51,10 @@ export function VideoPage(_props: { readonly rest: string }) {
   const exporting = signal(false);
   const editorOpen = signal(true);
 
+  const newDialogOpen = signal(false);
+  const newProjectName = signal("");
+  const customParentDir = signal<string | null>(null);
+
   const playing = signal(false);
   const currentTime = signal(0);
   const rate = signal<PlaybackRate>(1);
@@ -52,6 +62,13 @@ export function VideoPage(_props: { readonly rest: string }) {
 
   const isDark = computed(() => colorScheme() === "dark");
   const dirty = computed(() => activeFile() !== null && draftSource() !== savedSource());
+  const knownProjects = computed(() => mergeVideoProjects(workspaceProjects(), recentVideoProjects()));
+
+  const newProjectTargetPath = computed(() => {
+    const parent = (customParentDir() ?? defaultVideosRoot()).replace(/\/+$/u, "");
+    const slug = slugifyProjectName(newProjectName());
+    return parent ? `${parent}/${slug}` : slug;
+  });
 
   const routeActive = useActive();
   const location = useLocation();
@@ -71,6 +88,16 @@ export function VideoPage(_props: { readonly rest: string }) {
     const fromProj = project()?.durationSecs;
     return fromProj !== undefined && Number.isFinite(fromProj) && fromProj > 0 ? fromProj : 3;
   });
+
+  const refreshDefaultRoot = async () => {
+    try {
+      const res = await api.host.videoDefaultRoot();
+      defaultVideosRoot.set(res.root);
+      workspaceProjects.set(res.projects);
+    } catch {
+      // Non-fatal in environments without videoDefaultRoot.
+    }
+  };
 
   const loadFile = async (root: string, relPath: string) => {
     try {
@@ -107,11 +134,12 @@ export function VideoPage(_props: { readonly rest: string }) {
     }
   };
 
-  // Auto-reopen the last local video project directory when navigating to `/video`.
-  let hydratedLastRoot = false;
+  // Discover default workspace videos root and reopen last local project on entering `/video`.
+  let hydratedOnEnter = false;
   effect(() => {
-    if (hydratedLastRoot || !onVideoRoute()) return;
-    hydratedLastRoot = true;
+    if (hydratedOnEnter || !onVideoRoute()) return;
+    hydratedOnEnter = true;
+    void refreshDefaultRoot();
     const last = untracked(() => lastVideoProjectRoot.get());
     if (last && !untracked(project)) {
       void openProjectRoot(last);
@@ -151,14 +179,37 @@ export function VideoPage(_props: { readonly rest: string }) {
     }
   };
 
-  const pickAndInitProject = async () => {
+  const openNewProjectDialog = () => {
+    newProjectName.set("");
+    customParentDir.set(null);
+    newDialogOpen.set(true);
+    if (!untracked(defaultVideosRoot)) {
+      void refreshDefaultRoot();
+    }
+  };
+
+  const pickCustomParentFolder = async () => {
     try {
       const folder = await api.host.pickFolder();
       if (!folder) return;
-      loading.set(true);
-      const snap = await api.host.videoInit({ root: folder.path, name: folder.name });
+      customParentDir.set(folder.path);
+    } catch (err) {
+      toast(reasonOf(err), "bad");
+    }
+  };
+
+  const confirmNewProject = async () => {
+    const cleanName = untracked(newProjectName).trim();
+    if (!cleanName || untracked(loading)) return;
+    loading.set(true);
+    try {
+      const overrideParent = untracked(customParentDir);
+      const explicitRoot = overrideParent ? `${overrideParent.replace(/\/+$/u, "")}/${slugifyProjectName(cleanName)}` : undefined;
+      const snap = await api.host.videoInit(explicitRoot ? { name: cleanName, root: explicitRoot } : { name: cleanName });
+      newDialogOpen.set(false);
       project.set(snap);
       rememberVideoProject(snap.root, snap.name);
+      void refreshDefaultRoot();
       toast(t("web.video.inspector.initedToast", { name: snap.name }));
       if (snap.activeEntry) {
         await loadFile(snap.root, snap.activeEntry);
@@ -223,10 +274,32 @@ export function VideoPage(_props: { readonly rest: string }) {
     }
   };
 
+  const exportProjectMp4 = async () => {
+    const proj = untracked(project);
+    if (!proj || untracked(exporting)) return;
+    exporting.set(true);
+    try {
+      if (untracked(dirty)) {
+        await saveCurrentFile();
+      }
+      const res = await api.host.videoExportMp4({
+        root: proj.root,
+        dark: untracked(isDark),
+      });
+      if (res.saved && res.outPath) {
+        toast(t("web.video.inspector.exportedMp4Toast", { frames: res.frames ?? 0, path: res.outPath }));
+      }
+    } catch (err) {
+      toast(reasonOf(err), "bad");
+    } finally {
+      exporting.set(false);
+    }
+  };
+
   const exportCurrentFrameSvg = async () => {
     const proj = untracked(project);
     const entry = untracked(activeFile) ?? proj?.activeEntry;
-    if (!proj || !entry) return;
+    if (!proj || !entry || untracked(exporting)) return;
     exporting.set(true);
     try {
       if (untracked(dirty)) {
@@ -309,14 +382,14 @@ export function VideoPage(_props: { readonly rest: string }) {
     <View testID="video-page" class="min-h-0 min-w-0 flex-1 flex-col bg-page">
       <VideoTopBar
         project={project()}
-        recent={recentVideoProjects()}
+        recent={knownProjects()}
         activeFile={activeFile()}
         dirty={dirty()}
         saving={saving()}
         exporting={exporting()}
         editorOpen={editorOpen()}
         onOpenFolder={() => void pickAndOpenFolder()}
-        onNewProject={() => void pickAndInitProject()}
+        onNewProject={openNewProjectDialog}
         onInitManifest={() => void initCurrentManifest()}
         onSelectRecent={(root) => void openProjectRoot(root)}
         onRefresh={() => {
@@ -328,6 +401,7 @@ export function VideoPage(_props: { readonly rest: string }) {
           if (r) void api.host.reveal(r);
         }}
         onSave={() => void saveCurrentFile()}
+        onExportMp4={() => void exportProjectMp4()}
         onExportSvg={() => void exportCurrentFrameSvg()}
         onToggleEditor={() => editorOpen.set(!untracked(editorOpen))}
       />
@@ -345,18 +419,18 @@ export function VideoPage(_props: { readonly rest: string }) {
                 <Text class="text-center text-xs leading-relaxed text-muted">{t("web.video.empty.body")}</Text>
               </View>
               <View class="flex-row flex-wrap items-center justify-center gap-2 pt-1">
-                <Button size="compact" tone="plain" icon="folder" testID="video-empty-open-btn" disabled={loading()} onPress={() => void pickAndOpenFolder()}>
-                  {t("web.video.empty.openFolder")}
-                </Button>
-                <Button size="compact" tone="quiet" icon="add" testID="video-empty-new-btn" disabled={loading()} onPress={() => void pickAndInitProject()}>
+                <Button size="compact" tone="plain" icon="add" testID="video-empty-new-btn" disabled={loading()} onPress={openNewProjectDialog}>
                   {t("web.video.empty.newProject")}
+                </Button>
+                <Button size="compact" tone="quiet" icon="folder" testID="video-empty-open-btn" disabled={loading()} onPress={() => void pickAndOpenFolder()}>
+                  {t("web.video.empty.openFolder")}
                 </Button>
               </View>
 
-              <If when={recentVideoProjects().length > 0}>
+              <If when={knownProjects().length > 0}>
                 <View class="mt-2 w-full gap-1.5 border-t border-line pt-4">
                   <Text class="text-2xs font-medium text-faint">{t("web.video.empty.recent")}</Text>
-                  <Each of={recentVideoProjects()} key={(item) => item.root}>
+                  <Each of={knownProjects()} key={(item) => item.root}>
                     {(item) => (
                       <View
                         role="button"
@@ -448,26 +522,22 @@ export function VideoPage(_props: { readonly rest: string }) {
                 </View>
 
                 <If when={inspection()?.ok === false && inspection()?.error}>
-                  {(err) => (
-                    <View testID="video-scene-error" class="border-b border-line bg-bad-soft px-3 py-2">
-                      <Text class="font-mono text-2xs text-berry">{err()}</Text>
+                  {(errMsg) => (
+                    <View testID="video-scene-error" class="shrink-0 border-b border-line bg-bad-soft px-3 py-2">
+                      <Text class="font-mono text-2xs leading-snug text-berry">{errMsg()}</Text>
                     </View>
                   )}
                 </If>
 
-                <View class="min-h-0 flex-1 p-2">
+                <View class="min-h-0 flex-1">
                   <Editor
                     testID="video-source-editor"
                     value={draftSource()}
                     language={editorLanguageFor(activeFile())}
-                    minRows={16}
-                    maxRows={40}
                     lineNumbers
-                    folding={false}
-                    scrollBeyondLastLine={false}
                     softWrap
+                    class="h-full w-full"
                     onChange={(e) => draftSource.set(e.value)}
-                    class="h-full w-full rounded-md border border-line bg-page"
                   />
                 </View>
               </View>
@@ -475,6 +545,66 @@ export function VideoPage(_props: { readonly rest: string }) {
           </View>
         )}
       </If>
+
+      <Dialog
+        open={newDialogOpen()}
+        onClose={() => newDialogOpen.set(false)}
+        title={t("web.video.newDialog.title")}
+        size="sm"
+        testid="video-new-dialog"
+        footer={
+          <View class="flex-row items-center justify-end gap-2">
+            <Button size="compact" tone="quiet" testID="video-new-cancel-btn" onPress={() => newDialogOpen.set(false)}>
+              {t("web.video.newDialog.cancel")}
+            </Button>
+            <Button
+              size="compact"
+              tone="plain"
+              icon="add"
+              testID="video-new-confirm-btn"
+              disabled={newProjectName().trim().length === 0 || loading()}
+              onPress={() => void confirmNewProject()}
+            >
+              {t("web.video.newDialog.create")}
+            </Button>
+          </View>
+        }
+      >
+        <View class="gap-4">
+          <View class="gap-1.5">
+            <Text class="text-xs font-medium text-ink">{t("web.video.newDialog.nameLabel")}</Text>
+            <TextInput
+              testID="video-new-name-input"
+              autoFocus
+              value={newProjectName()}
+              placeholder={t("web.video.newDialog.namePlaceholder")}
+              onInput={(value) => newProjectName.set(value)}
+              onSubmit={() => void confirmNewProject()}
+            />
+          </View>
+
+          <View class="gap-1.5">
+            <View class="flex-row items-center justify-between">
+              <Text class="text-xs font-medium text-ink">{t("web.video.newDialog.locationLabel")}</Text>
+              <View class="flex-row items-center gap-2">
+                <If when={customParentDir() !== null}>
+                  <Button size="compact" tone="quiet" testID="video-new-reset-folder-btn" onPress={() => customParentDir.set(null)}>
+                    {t("web.video.newDialog.resetFolder")}
+                  </Button>
+                </If>
+                <Button size="compact" tone="quiet" icon="folder" testID="video-new-change-folder-btn" onPress={() => void pickCustomParentFolder()}>
+                  {t("web.video.newDialog.changeFolder")}
+                </Button>
+              </View>
+            </View>
+            <View class="rounded-md border border-line bg-side px-2.5 py-2">
+              <Text testID="video-new-path-preview" class="truncate font-mono text-2xs text-muted">
+                {newProjectTargetPath()}
+              </Text>
+            </View>
+          </View>
+        </View>
+      </Dialog>
     </View>
   );
 }

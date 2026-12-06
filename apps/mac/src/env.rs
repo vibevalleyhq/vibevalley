@@ -17,6 +17,11 @@ pub fn work_root() -> PathBuf {
     vibevalley_server::Config::default_work_root()
 }
 
+/// Default local directory for standalone Dolly video projects (`<work_root>/videos`).
+pub fn videos_root() -> PathBuf {
+    work_root().join("videos")
+}
+
 /// Extracts the enclosing `.app` bundle path from an executable path.
 pub fn bundle_of(exe: &str) -> Option<&str> {
     let at = exe.rfind(".app/Contents/MacOS/")?;

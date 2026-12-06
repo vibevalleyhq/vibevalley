@@ -1,11 +1,21 @@
 {
   "title": "Video Workbench",
   "empty": {
-    "title": "Open or create a local Dolly video project",
-    "body": "Organize video projects in standalone local folders (dolly.json + scenes/*.js + assets/) like code repositories, with pure-Rust native rendering and live editing.",
+    "title": "Create or open a local Dolly video project",
+    "body": "Saved under your workspace videos folder as a standalone directory (dolly.json + scenes/*.js + assets/), rendered natively in Rust with MP4 export.",
     "openFolder": "Open folder",
-    "newProject": "New Dolly project",
-    "recent": "Recent project folders"
+    "newProject": "New video project",
+    "recent": "Local video projects"
+  },
+  "newDialog": {
+    "title": "New video project",
+    "nameLabel": "Project name",
+    "namePlaceholder": "e.g. Product Launch Reel",
+    "locationLabel": "Location",
+    "changeFolder": "Change folder",
+    "resetFolder": "Use default",
+    "cancel": "Cancel",
+    "create": "Create project"
   },
   "topBar": {
     "openFolder": "Open folder",
@@ -16,6 +26,8 @@
     "save": "Save",
     "saved": "Saved",
     "unsaved": "Unsaved",
+    "exportMp4": "Export MP4",
+    "exporting": "Exporting…",
     "exportSvg": "Export frame SVG",
     "toggleEditor": "Code pane"
   },
@@ -47,6 +59,7 @@
     "saveHint": "⌘S to save to disk",
     "savedToast": "Saved {path}",
     "exportedToast": "Exported frame to {path}",
-    "initedToast": "Initialized project {name}"
+    "exportedMp4Toast": "Exported MP4 ({frames} frames) to {path}",
+    "initedToast": "Created project {name}"
   }
 }

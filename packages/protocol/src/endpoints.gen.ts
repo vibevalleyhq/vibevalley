@@ -651,11 +651,13 @@ export interface OpTypes {
   readonly "host.connectionReset": { readonly input: undefined; readonly result: T.DesktopConnectionSnapshot };
   readonly "host.codeCommitFiles": { readonly input: T.HostCodeCommitFilesPayload; readonly result: T.HostGitFileRow[] };
   readonly "host.codeSearchFiles": { readonly input: T.HostCodeSearchFilesPayload; readonly result: T.HostPaletteFileMatch[] };
+  readonly "host.videoDefaultRoot": { readonly input: undefined; readonly result: T.HostVideoDefaultRoot };
   readonly "host.videoScan": { readonly input: T.HostVideoScanPayload; readonly result: T.HostVideoProject };
   readonly "host.videoInit": { readonly input: T.HostVideoInitPayload; readonly result: T.HostVideoProject };
   readonly "host.videoReadFile": { readonly input: T.HostVideoReadFilePayload; readonly result: T.HostVideoFileContent };
   readonly "host.videoWriteFile": { readonly input: T.HostVideoWriteFilePayload; readonly result: T.HostVideoWriteResult };
   readonly "host.videoExportFrame": { readonly input: T.HostVideoExportFramePayload; readonly result: T.HostVideoExportResult };
+  readonly "host.videoExportMp4": { readonly input: T.HostVideoExportMp4Payload; readonly result: T.HostVideoExportResult };
 }
 
 export const endpoints: readonly Endpoint[] = [

@@ -21,7 +21,8 @@ pub use poster::{
     render_dolly_poster_svg, validate_dolly_source,
 };
 pub use project::{
-    DollyAudioTrackEntry, DollyProjectFile, DollyProjectFileKind, DollyProjectManifest, DollyProjectSnapshot, DollySceneEntry, export_project_frame_svg,
-    init_project_dir, read_project_file, scan_project_dir, write_project_file,
+    DollyAudioTrackEntry, DollyProjectFile, DollyProjectFileKind, DollyProjectManifest, DollyProjectSnapshot, DollyProjectSummary, DollySceneEntry,
+    export_project_frame_svg, init_project_dir, list_projects_in_dir, read_project_file, resolve_default_project_dir, scan_project_dir, slugify_project_name,
+    write_project_file,
 };
 pub use runtime::{DollyRuntimeLimits, DollyScriptEval, DollySourceInspection, evaluate_dolly_script, inspect_dolly_source};

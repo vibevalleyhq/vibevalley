@@ -105,6 +105,16 @@ pub struct DollyProjectFile {
     pub modified_ms: u64,
 }
 
+/// Summary of one local Dolly video project inside a workspace videos folder.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DollyProjectSummary {
+    pub root: String,
+    pub name: String,
+    pub has_manifest: bool,
+    pub modified_ms: u64,
+}
+
 /// Complete scanned snapshot of a local Dolly video project directory.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -506,6 +516,98 @@ pub fn write_project_file(root: &Path, rel_path: &str, content: &str) -> Result<
     Ok((content.len(), sha))
 }
 
+/// Converts a human project name into a safe single-segment directory name (preserving Unicode).
+pub fn slugify_project_name(name: &str) -> String {
+    let mut out = String::new();
+    let mut prev_dash = false;
+    for ch in name.trim().chars() {
+        let keep = ch.is_alphanumeric() || ch == '_';
+        if keep {
+            for lower in ch.to_lowercase() {
+                out.push(lower);
+            }
+            prev_dash = false;
+        } else if !prev_dash && !out.is_empty() {
+            out.push('-');
+            prev_dash = true;
+        }
+    }
+    let trimmed = out.trim_matches(|c| c == '-' || c == '.');
+    if trimmed.is_empty() || trimmed == "." || trimmed == ".." {
+        "untitled-video".to_owned()
+    } else {
+        trimmed.chars().take(64).collect()
+    }
+}
+
+/// Picks a non-colliding directory under `videos_root` for a newly created project named `name`.
+pub fn resolve_default_project_dir(videos_root: &Path, name: &str) -> Result<PathBuf, String> {
+    let slug = slugify_project_name(name);
+    let candidate = videos_root.join(&slug);
+    if !candidate.exists() {
+        return Ok(candidate);
+    }
+    for n in 2..=999 {
+        let next = videos_root.join(format!("{slug}-{n}"));
+        if !next.exists() {
+            return Ok(next);
+        }
+    }
+    Err(format!("too many existing projects matching `{slug}` in {}", videos_root.display()))
+}
+
+/// Lists local Dolly video project folders directly under `videos_root`, newest modified first.
+pub fn list_projects_in_dir(videos_root: &Path) -> Vec<DollyProjectSummary> {
+    let Ok(rd) = fs::read_dir(videos_root) else {
+        return Vec::new();
+    };
+    let mut out = Vec::new();
+    for entry in rd.filter_map(Result::ok) {
+        let file_name = entry.file_name().to_string_lossy().into_owned();
+        if should_skip_dir(&file_name) {
+            continue;
+        }
+        let Ok(meta) = entry.metadata() else {
+            continue;
+        };
+        if !meta.is_dir() {
+            continue;
+        }
+        let path = entry.path();
+        let canon = fs::canonicalize(&path).unwrap_or(path);
+        let manifest_path = canon.join("dolly.json");
+        let (has_manifest, name, modified_ms) = if manifest_path.is_file() {
+            let parsed_name = fs::read_to_string(&manifest_path)
+                .ok()
+                .and_then(|raw| serde_json::from_str::<DollyProjectManifest>(&raw).ok())
+                .map(|m| m.name)
+                .filter(|n| !n.trim().is_empty())
+                .unwrap_or_else(|| file_name.clone());
+            let mtime = fs::metadata(&manifest_path)
+                .ok()
+                .and_then(|m| m.modified().ok())
+                .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
+                .map_or(0, |d| d.as_millis() as u64);
+            (true, parsed_name, mtime)
+        } else {
+            let mtime = meta
+                .modified()
+                .ok()
+                .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
+                .map_or(0, |d| d.as_millis() as u64);
+            (false, file_name, mtime)
+        };
+        out.push(DollyProjectSummary {
+            root: canon.display().to_string(),
+            name,
+            has_manifest,
+            modified_ms,
+        });
+    }
+    out.sort_by(|a, b| b.modified_ms.cmp(&a.modified_ms).then_with(|| a.name.cmp(&b.name)));
+    out
+}
+
 /// Evaluates `entry` inside `root` at `time_secs` and writes a deterministic SVG frame to `out_path`.
 pub fn export_project_frame_svg(root: &Path, entry: &str, time_secs: f64, dark: bool, out_path: &Path) -> Result<(usize, String), String> {
     let source = read_project_file(root, entry)?;
@@ -556,5 +658,33 @@ mod tests {
         assert!(exported.contains("<svg") && exported.contains("Launch Demo"));
 
         let _ = fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn slugify_resolve_default_and_list_projects_work_with_unicode_and_collisions() {
+        assert_eq!(slugify_project_name("Demo Launch 2026!"), "demo-launch-2026");
+        assert_eq!(slugify_project_name("产品发布宣传片"), "产品发布宣传片");
+        assert_eq!(slugify_project_name("../../etc/passwd"), "etc-passwd");
+        assert_eq!(slugify_project_name("   ///   "), "untitled-video");
+
+        let root = std::env::temp_dir().join(format!("v-dolly-videos-root-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        fs::create_dir_all(&root).unwrap();
+
+        let p1 = resolve_default_project_dir(&root, "Product Reel").unwrap();
+        assert_eq!(p1, root.join("product-reel"));
+        init_project_dir(&p1, Some("Product Reel")).unwrap();
+
+        let p2 = resolve_default_project_dir(&root, "Product Reel").unwrap();
+        assert_eq!(p2, root.join("product-reel-2"));
+        init_project_dir(&p2, Some("Product Reel 2")).unwrap();
+
+        let listed = list_projects_in_dir(&root);
+        assert_eq!(listed.len(), 2);
+        assert!(listed.iter().all(|p| p.has_manifest));
+        assert!(listed.iter().any(|p| p.name == "Product Reel"));
+        assert!(listed.iter().any(|p| p.name == "Product Reel 2"));
+
+        let _ = fs::remove_dir_all(&root);
     }
 }

@@ -1,6 +1,6 @@
 import { z } from "zod";
 
-import type { HostVideoFileKind, HostVideoProject, HostVideoProjectFile } from "@vibevalley/protocol";
+import type { HostVideoFileKind, HostVideoProject, HostVideoProjectFile, HostVideoProjectSummary } from "@vibevalley/protocol";
 
 import { defineStored } from "../../infra/state/stored";
 
@@ -28,6 +28,31 @@ export function recentVideoProjects(): readonly RecentVideoProject[] {
     root,
     name: folderBasename(root),
   }));
+}
+
+export function mergeVideoProjects(workspace: readonly HostVideoProjectSummary[], recent: readonly RecentVideoProject[]): readonly RecentVideoProject[] {
+  const seen = new Set<string>();
+  const merged: RecentVideoProject[] = [];
+  for (const item of workspace) {
+    if (!item.root || seen.has(item.root)) continue;
+    seen.add(item.root);
+    merged.push({ root: item.root, name: item.name });
+  }
+  for (const item of recent) {
+    if (!item.root || seen.has(item.root)) continue;
+    seen.add(item.root);
+    merged.push(item);
+  }
+  return merged;
+}
+
+export function slugifyProjectName(name: string): string {
+  const cleaned = name
+    .trim()
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}_]+/gu, "-")
+    .replace(/^[-.]+|[-.]+$/gu, "");
+  return cleaned ? cleaned.slice(0, 64) : "untitled-video";
 }
 
 export function rememberVideoProject(root: string, _name: string): void {

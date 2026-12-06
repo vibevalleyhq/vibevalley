@@ -79,12 +79,14 @@ objc2-user-notifications = { version = "0.3.2", default-features = false, featur
 ] }
 libc = { workspace = true }
 quick-xml = { workspace = true }
+resvg = { workspace = true, features = ["text"] }
 semver = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
 smallvec = "1.16.6"
 unicode-segmentation = { workspace = true }
 unicode-width = { workspace = true }
+usvg = { workspace = true, features = ["default"] }
 uuid = { workspace = true }
 zip = { workspace = true }
 

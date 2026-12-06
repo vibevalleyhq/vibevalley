@@ -7,7 +7,7 @@ import type { HostVideoProject } from "@vibevalley/protocol";
 
 import { fakeHost } from "../../fixtures/fakeHost";
 import { SCENARIO_NOW, scenarios } from "../../fixtures/scenarios";
-import { formatTimecode, groupProjectFiles, stepFrame } from "./model";
+import { formatTimecode, groupProjectFiles, slugifyProjectName, stepFrame } from "./model";
 
 const INTRO_JS = `function scene(t) {
   const p = dolly.ease("cubicOut", Math.min(1, t / 2.0));
@@ -45,10 +45,10 @@ const SPRING_JS = `scene(({ Layout, Rect, useTime, spring }) => {
   });
 });`;
 
-function sampleProject(root = "/tmp/demo-dolly-video"): HostVideoProject {
+function sampleProject(root = "/Users/demo/vibevalley-dev/videos/demo-video", name = "Demo Video"): HostVideoProject {
   return {
     root,
-    name: "Demo Video",
+    name,
     hasManifest: true,
     width: 960,
     height: 540,
@@ -70,18 +70,20 @@ function sampleProject(root = "/tmp/demo-dolly-video"): HostVideoProject {
   };
 }
 
-test("model formats timecode, steps frames, and groups project files cleanly", () => {
+test("model formats timecode, steps frames, slugifies names, and groups project files cleanly", () => {
   expect(formatTimecode(0, 30)).toBe("00:00.00");
   expect(formatTimecode(1.5, 30)).toBe("00:01.15");
   expect(Math.abs(stepFrame(0, 1, 30, 3) - 1 / 30)).toBeLessThan(1e-5);
   expect(stepFrame(0, -1, 30, 3)).toBe(0);
+  expect(slugifyProjectName("Demo Launch 2026!")).toBe("demo-launch-2026");
+  expect(slugifyProjectName("产品发布宣传片")).toBe("产品发布宣传片");
 
   const grouped = groupProjectFiles(sampleProject().files, "spring");
   expect(grouped.scenes.map((f) => f.path)).toEqual(["scenes/spring.js"]);
   expect(grouped.audio).toHaveLength(0);
 });
 
-test("regression: /video standalone workbench initializes folder, renders pure-Rust VvMotionStage, switches scenes, steps frames, and exports SVG", async () => {
+test("regression: /video creates project by name in default location, renders pure-Rust VvMotionStage, switches scenes, and exports MP4", async () => {
   setLocale("zh");
   const proj = sampleProject();
   const files = new Map<string, string>([
@@ -89,12 +91,25 @@ test("regression: /video standalone workbench initializes folder, renders pure-R
     ["scenes/spring.js", SPRING_JS],
     ["dolly.json", JSON.stringify({ name: proj.name, fps: 30, width: 960, height: 540 })],
   ]);
-  let exportCount = 0;
+  let pickFolderCalls = 0;
+  let initPayload: { root?: string | null; name?: string | null } | undefined;
+  let mp4ExportCount = 0;
+  let svgExportCount = 0;
   let writtenPath: string | undefined;
 
   const fake = fakeHost(scenarios.typical, { route: "/video", locale: "zh" });
-  fake.respond("host.pickFolder", () => ({ path: proj.root, name: proj.name, git: false }));
-  fake.respond("host.videoInit", () => proj);
+  fake.respond("host.videoDefaultRoot", () => ({
+    root: "/Users/demo/vibevalley-dev/videos",
+    projects: [],
+  }));
+  fake.respond("host.pickFolder", () => {
+    pickFolderCalls += 1;
+    return { path: proj.root, name: proj.name, git: false };
+  });
+  fake.respond("host.videoInit", (payload: { root?: string | null; name?: string | null }) => {
+    initPayload = payload;
+    return sampleProject(proj.root, payload.name ?? proj.name);
+  });
   fake.respond("host.videoScan", () => ({
     ...proj,
     files: [
@@ -113,9 +128,13 @@ test("regression: /video standalone workbench initializes folder, renders pure-R
     files.set(payload.path, payload.content);
     return { path: payload.path, bytes: payload.content.length, sha256: "a".repeat(64) };
   });
+  fake.respond("host.videoExportMp4", () => {
+    mp4ExportCount += 1;
+    return { saved: true, outPath: `${proj.root}/demo-video.mp4`, bytes: 128000, sha256: "c".repeat(64), frames: 180, durationSecs: 6 };
+  });
   fake.respond("host.videoExportFrame", () => {
-    exportCount += 1;
-    return { saved: true, outPath: `${proj.root}/frame.svg`, bytes: 512, sha256: "b".repeat(64) };
+    svgExportCount += 1;
+    return { saved: true, outPath: `${proj.root}/frame.svg`, bytes: 512, sha256: "b".repeat(64), frames: 1, durationSecs: null };
   });
 
   const app = await open("../../app/main.tsx", {
@@ -127,11 +146,19 @@ test("regression: /video standalone workbench initializes folder, renders pure-R
     host: fake.options,
   });
 
+  // Name-only creation in default location (never calls pickFolder).
   await fake.pumpUntil(app, () => app.count("id:video-empty-state") === 1);
   await app.press("id:video-empty-new-btn");
+  await fake.pumpUntil(app, () => app.count("id:video-new-dialog") === 1);
+  await app.type("id:video-new-name-input", "Demo Video");
+  await fake.pumpUntil(app, () => app.texts().some((txt) => txt.includes("/Users/demo/vibevalley-dev/videos/demo-video")));
+  await app.press("id:video-new-confirm-btn");
 
   // 3-pane workbench opens with pure-Rust GPUI `VvMotionStage` image (zero WebView).
   await fake.pumpUntil(app, () => app.count("id:video-left-pane") === 1 && app.count("id:motion-stage-image") === 1);
+  expect(pickFolderCalls).toBe(0);
+  expect(initPayload?.name).toBe("Demo Video");
+  expect(initPayload?.root ?? null).toBeNull();
   expect(app.count("id:video-timeline")).toBe(1);
   expect(app.count("id:video-editor-pane")).toBe(1);
   expect(app.texts()).toContain("scenes/intro.js");
@@ -152,10 +179,13 @@ test("regression: /video standalone workbench initializes folder, renders pure-R
   await app.press("id:video-rate-btn");
   await fake.pumpUntil(app, () => app.texts().includes("2x"));
 
-  // Create a new scene file directly in the project directory and export a deterministic SVG frame.
+  // Create a new scene file directly in the project directory, then export MP4 (primary) and frame SVG (secondary).
   await app.press("id:video-new-scene-btn");
   await fake.pumpUntil(app, () => writtenPath === "scenes/scene-1.js" && app.texts().includes("scenes/scene-1.js"));
 
+  await app.press("id:video-export-mp4-btn");
+  await fake.pumpUntil(app, () => mp4ExportCount === 1);
+
   await app.press("id:video-export-svg-btn");
-  await fake.pumpUntil(app, () => exportCount === 1);
+  await fake.pumpUntil(app, () => svgExportCount === 1);
 });

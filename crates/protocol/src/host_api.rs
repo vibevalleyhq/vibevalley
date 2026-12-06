@@ -173,6 +173,8 @@ host_endpoints! {
     CodeCommitFiles "host.codeCommitFiles" (HostCodeCommitFilesPayload) -> (Vec<HostGitFileRow>);
     /// Fuzzy file search over the active repository index for `/code`.
     CodeSearchFiles "host.codeSearchFiles" (HostCodeSearchFilesPayload) -> (Vec<HostPaletteFileMatch>);
+    /// Returns the default workspace videos root (`<work_root>/videos`) and any existing projects in it.
+    VideoDefaultRoot "host.videoDefaultRoot" () -> (HostVideoDefaultRoot);
     /// Scans a local directory-based Dolly video project for `/video`.
     VideoScan "host.videoScan" (HostVideoScanPayload) -> (HostVideoProject);
     /// Scaffolds a fresh local Dolly video project folder (`dolly.json` + starter scenes) for `/video`.
@@ -183,6 +185,8 @@ host_endpoints! {
     VideoWriteFile "host.videoWriteFile" (HostVideoWriteFilePayload) -> (HostVideoWriteResult);
     /// Exports a deterministic SVG frame of a Dolly project scene via `v-dolly`.
     VideoExportFrame "host.videoExportFrame" (HostVideoExportFramePayload) -> (HostVideoExportResult);
+    /// Renders and encodes a Dolly video project or scene to a native H.264 `.mp4` via Apple `AVAssetWriter`.
+    VideoExportMp4 "host.videoExportMp4" (HostVideoExportMp4Payload) -> (HostVideoExportResult);
 }
 
 host_pushes! {

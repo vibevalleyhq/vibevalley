@@ -1,11 +1,21 @@
 {
   "title": "视频工作台",
   "empty": {
-    "title": "打开或新建一个本地 Dolly 视频工程",
-    "body": "像代码仓库一样以独立本地目录组织视频工程（dolly.json + scenes/*.js + assets/），纯 Rust 原生渲染，支持实时编辑与导出。",
-    "openFolder": "打开工程目录",
-    "newProject": "新建 Dolly 工程",
-    "recent": "最近打开的目录"
+    "title": "新建或打开本地 Dolly 视频工程",
+    "body": "默认保存在工作区 videos 目录，以独立本地目录组织（dolly.json + scenes/*.js + assets/），纯 Rust 原生渲染，支持实时编辑与导出 MP4。",
+    "openFolder": "打开已有目录",
+    "newProject": "新建视频工程",
+    "recent": "本地视频工程"
+  },
+  "newDialog": {
+    "title": "新建视频工程",
+    "nameLabel": "工程名称",
+    "namePlaceholder": "例如：产品发布宣传片",
+    "locationLabel": "保存位置",
+    "changeFolder": "更改位置",
+    "resetFolder": "恢复默认",
+    "cancel": "取消",
+    "create": "创建工程"
   },
   "topBar": {
     "openFolder": "打开目录",
@@ -16,7 +26,9 @@
     "save": "保存",
     "saved": "已保存",
     "unsaved": "未保存",
-    "exportSvg": "导出帧 SVG",
+    "exportMp4": "导出 MP4",
+    "exporting": "导出中…",
+    "exportSvg": "导出当前帧 SVG",
     "toggleEditor": "代码面板"
   },
   "left": {
@@ -47,6 +59,7 @@
     "saveHint": "⌘S 保存到磁盘并刷新",
     "savedToast": "已写入 {path}",
     "exportedToast": "已导出帧到 {path}",
-    "initedToast": "已初始化工程 {name}"
+    "exportedMp4Toast": "已导出 MP4（{frames} 帧）到 {path}",
+    "initedToast": "已创建工程 {name}"
   }
 }

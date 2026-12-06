@@ -28,6 +28,7 @@ mod theme;
 mod tray;
 mod update;
 mod vdp_bus;
+mod video_export;
 mod viewer;
 mod voice_asr;
 mod whiteboard;

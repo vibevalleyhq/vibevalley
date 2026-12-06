@@ -4,12 +4,14 @@ use std::path::PathBuf;
 
 use gpui::{AppContext as _, Context};
 use vibevalley_protocol::{
-    HostVideoAudioTrack, HostVideoExportFramePayload, HostVideoExportResult, HostVideoFileContent, HostVideoFileKind, HostVideoInitPayload, HostVideoProject,
-    HostVideoProjectFile, HostVideoReadFilePayload, HostVideoScanPayload, HostVideoSceneEntry, HostVideoWriteFilePayload, HostVideoWriteResult, host_ops,
+    HostVideoAudioTrack, HostVideoDefaultRoot, HostVideoExportFramePayload, HostVideoExportMp4Payload, HostVideoExportResult, HostVideoFileContent,
+    HostVideoFileKind, HostVideoInitPayload, HostVideoProject, HostVideoProjectFile, HostVideoProjectSummary, HostVideoReadFilePayload, HostVideoScanPayload,
+    HostVideoSceneEntry, HostVideoWriteFilePayload, HostVideoWriteResult, host_ops,
 };
 use vibevalley_server::gateway::bridge::BizCode;
 
 use crate::hosted::Replier;
+use crate::video_export::{VideoMp4ExportOptions, export_project_mp4};
 
 use super::super::Shell;
 use super::reply_result;
@@ -75,6 +77,29 @@ fn map_snapshot(snap: v_dolly::DollyProjectSnapshot) -> HostVideoProject {
 }
 
 impl Shell {
+    pub(super) fn host_video_default_root(&self, reply: Replier, cx: &mut Context<Self>) {
+        Self::bg(
+            cx,
+            move || -> Result<HostVideoDefaultRoot, String> {
+                let videos_root = crate::env::videos_root();
+                let projects = v_dolly::list_projects_in_dir(&videos_root)
+                    .into_iter()
+                    .map(|p| HostVideoProjectSummary {
+                        root: p.root,
+                        name: p.name,
+                        has_manifest: p.has_manifest,
+                        modified_ms: p.modified_ms,
+                    })
+                    .collect();
+                Ok(HostVideoDefaultRoot {
+                    root: videos_root.display().to_string(),
+                    projects,
+                })
+            },
+            move |_, result, _| reply_result::<host_ops::VideoDefaultRoot>(reply, BizCode::InvalidInput, result),
+        );
+    }
+
     pub(super) fn host_video_scan(&self, req: HostVideoScanPayload, reply: Replier, cx: &mut Context<Self>) {
         let root = PathBuf::from(req.root);
         Self::bg(
@@ -85,11 +110,22 @@ impl Shell {
     }
 
     pub(super) fn host_video_init(&self, req: HostVideoInitPayload, reply: Replier, cx: &mut Context<Self>) {
-        let root = PathBuf::from(req.root);
-        let name = req.name;
+        let explicit_root = req.root.map(|s| s.trim().to_owned()).filter(|s| !s.is_empty());
+        let name = req.name.map(|s| s.trim().to_owned()).filter(|s| !s.is_empty());
         Self::bg(
             cx,
-            move || v_dolly::init_project_dir(&root, name.as_deref()).map(map_snapshot),
+            move || {
+                let target_root = match explicit_root {
+                    Some(dir) => PathBuf::from(dir),
+                    None => {
+                        let project_name = name.as_deref().ok_or_else(|| "project name is required".to_owned())?;
+                        let videos_root = crate::env::videos_root();
+                        std::fs::create_dir_all(&videos_root).map_err(|e| format!("failed to create videos root {}: {e}", videos_root.display()))?;
+                        v_dolly::resolve_default_project_dir(&videos_root, project_name)?
+                    }
+                };
+                v_dolly::init_project_dir(&target_root, name.as_deref()).map(map_snapshot)
+            },
             move |_, result, _| reply_result::<host_ops::VideoInit>(reply, BizCode::InvalidInput, result),
         );
     }
@@ -136,6 +172,8 @@ impl Shell {
                         out_path: Some(out_path.display().to_string()),
                         bytes,
                         sha256: Some(sha256),
+                        frames: Some(1),
+                        duration_secs: None,
                     })
                 },
                 move |_, result, _| reply_result::<host_ops::VideoExportFrame>(reply, BizCode::InvalidInput, result),
@@ -155,6 +193,8 @@ impl Shell {
                         out_path: None,
                         bytes: 0,
                         sha256: None,
+                        frames: None,
+                        duration_secs: None,
                     }),
                 );
                 return;
@@ -166,10 +206,83 @@ impl Shell {
                         out_path: Some(out_path.display().to_string()),
                         bytes,
                         sha256: Some(sha256),
+                        frames: Some(1),
+                        duration_secs: None,
                     })
                 })
                 .await;
             reply_result::<host_ops::VideoExportFrame>(reply, BizCode::InvalidInput, result);
+        })
+        .detach();
+    }
+
+    pub(super) fn host_video_export_mp4(&self, req: HostVideoExportMp4Payload, reply: Replier, cx: &mut Context<Self>) {
+        let root = PathBuf::from(req.root);
+        let opts = VideoMp4ExportOptions {
+            entry: req.entry,
+            fps: req.fps,
+            width: req.width,
+            height: req.height,
+            dark: req.dark,
+        };
+        if let Some(explicit_out) = req.out_path {
+            let out_path = PathBuf::from(explicit_out);
+            Self::bg(
+                cx,
+                move || {
+                    export_project_mp4(&root, opts, &out_path).map(|r| HostVideoExportResult {
+                        saved: true,
+                        out_path: Some(out_path.display().to_string()),
+                        bytes: r.bytes,
+                        sha256: Some(r.sha256),
+                        frames: Some(r.frames),
+                        duration_secs: Some(r.duration_secs),
+                    })
+                },
+                move |_, result, _| reply_result::<host_ops::VideoExportMp4>(reply, BizCode::InvalidInput, result),
+            );
+            return;
+        }
+        let stem = root
+            .file_name()
+            .and_then(|s| s.to_str())
+            .map(v_dolly::slugify_project_name)
+            .unwrap_or_else(|| "video".to_owned());
+        let suggested = format!("{stem}.mp4");
+        let prompt = cx.prompt_for_new_path(&root, Some(&suggested));
+        cx.spawn(async move |_, cx| {
+            let chosen = prompt.await.ok().and_then(Result::ok).flatten();
+            let Some(mut out_path) = chosen else {
+                reply_result::<host_ops::VideoExportMp4>(
+                    reply,
+                    BizCode::InvalidInput,
+                    Ok(HostVideoExportResult {
+                        saved: false,
+                        out_path: None,
+                        bytes: 0,
+                        sha256: None,
+                        frames: None,
+                        duration_secs: None,
+                    }),
+                );
+                return;
+            };
+            if out_path.extension().is_none() {
+                out_path.set_extension("mp4");
+            }
+            let result = cx
+                .background_spawn(async move {
+                    export_project_mp4(&root, opts, &out_path).map(|r| HostVideoExportResult {
+                        saved: true,
+                        out_path: Some(out_path.display().to_string()),
+                        bytes: r.bytes,
+                        sha256: Some(r.sha256),
+                        frames: Some(r.frames),
+                        duration_secs: Some(r.duration_secs),
+                    })
+                })
+                .await;
+            reply_result::<host_ops::VideoExportMp4>(reply, BizCode::InvalidInput, result);
         })
         .detach();
     }

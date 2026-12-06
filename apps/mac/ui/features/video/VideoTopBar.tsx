@@ -24,6 +24,7 @@ export interface VideoTopBarProps {
   readonly onRefresh: () => void;
   readonly onReveal: () => void;
   readonly onSave: () => void;
+  readonly onExportMp4: () => void;
   readonly onExportSvg: () => void;
   readonly onToggleEditor: () => void;
 }
@@ -49,7 +50,7 @@ export function VideoTopBar(props: VideoTopBarProps) {
                 </View>
                 <View class="min-w-0 flex-1 overflow-hidden">
                   <Text class="truncate text-2xs leading-tight text-faint">{t("web.video.title")}</Text>
-                  <Text class="truncate text-xs leading-tight font-semibold text-ink">{props.project?.name ?? t("web.video.topBar.openFolder")}</Text>
+                  <Text class="truncate text-xs leading-tight font-semibold text-ink">{props.project?.name ?? t("web.video.topBar.newProject")}</Text>
                 </View>
                 <View class="shrink-0">
                   <Icon name="choose" size={12} tone="faint" />
@@ -62,18 +63,6 @@ export function VideoTopBar(props: VideoTopBarProps) {
                 <Button
                   size="compact"
                   tone="plain"
-                  icon="folder"
-                  testID="video-popover-open"
-                  onPress={() => {
-                    pickerOpen.set(false);
-                    props.onOpenFolder();
-                  }}
-                >
-                  {t("web.video.topBar.openFolder")}
-                </Button>
-                <Button
-                  size="compact"
-                  tone="quiet"
                   icon="add"
                   testID="video-popover-new"
                   onPress={() => {
@@ -82,6 +71,18 @@ export function VideoTopBar(props: VideoTopBarProps) {
                   }}
                 >
                   {t("web.video.topBar.newProject")}
+                </Button>
+                <Button
+                  size="compact"
+                  tone="quiet"
+                  icon="folder"
+                  testID="video-popover-open"
+                  onPress={() => {
+                    pickerOpen.set(false);
+                    props.onOpenFolder();
+                  }}
+                >
+                  {t("web.video.topBar.openFolder")}
                 </Button>
               </View>
               <If when={props.recent.length > 0}>
@@ -141,11 +142,12 @@ export function VideoTopBar(props: VideoTopBarProps) {
         <View class="shrink-0 flex-row items-center gap-1.5 pr-3">
           <IconButton testid="video-refresh-btn" icon="refresh" label={t("web.video.topBar.refresh")} size={14} onClick={props.onRefresh} />
           <IconButton testid="video-reveal-btn" icon="folder" label={t("web.video.topBar.reveal")} size={14} onClick={props.onReveal} />
+          <IconButton testid="video-export-svg-btn" icon="media" label={t("web.video.topBar.exportSvg")} size={14} onClick={props.onExportSvg} />
           <Button size="compact" tone={props.dirty ? "plain" : "quiet"} testID="video-save-btn" disabled={!props.dirty || props.saving} onPress={props.onSave}>
             {props.dirty ? t("web.video.topBar.save") : t("web.video.topBar.saved")}
           </Button>
-          <Button size="compact" tone="quiet" icon="download" testID="video-export-svg-btn" disabled={props.exporting} onPress={props.onExportSvg}>
-            {t("web.video.topBar.exportSvg")}
+          <Button size="compact" tone="plain" icon="download" testID="video-export-mp4-btn" disabled={props.exporting} onPress={props.onExportMp4}>
+            {props.exporting ? t("web.video.topBar.exporting") : t("web.video.topBar.exportMp4")}
           </Button>
           <Button size="compact" tone={props.editorOpen ? "plain" : "quiet"} icon="terminal" testID="video-toggle-editor-btn" onPress={props.onToggleEditor}>
             {t("web.video.topBar.toggleEditor")}
