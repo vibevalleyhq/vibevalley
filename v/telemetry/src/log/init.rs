@@ -7,12 +7,17 @@ use tracing_subscriber::fmt::MakeWriter;
 use tracing_subscriber::layer::SubscriberExt as _;
 use tracing_subscriber::util::SubscriberInitExt as _;
 
-use crate::core::secret::global_redactor;
+use v_core::core::secret::global_redactor;
 
 use super::rotate::{DEFAULT_MAX_LOG_AGE_DAYS, DEFAULT_MAX_LOG_BYTES, DEFAULT_MAX_LOG_FILES, RotatingFileLayer, RotatingLogConfig, install_global_sink};
 
 /// Unified default log filter shared by standalone `vibevalley-server` and desktop `vibevalley-mac`.
 pub const DEFAULT_LOG_FILTER: &str = "warn,vibevalley_mac=info,vibevalley_server=info,v_oar=info,v_agent=info,vibevalley_agent=info";
+
+/// Extra filter directives appended when [`LogProfile::perf_trace`] is enabled so
+/// desktop pipeline spans (`perf.chain`) and `nsh` engine commit/FPS monitors
+/// (`nsh::fps`, `nsh::perf`) are not dropped by the default filter.
+pub const PERF_TRACE_DIRECTIVES: &str = "perf.chain=info,nsh::fps=info,nsh::perf=info";
 
 /// Process profile selecting the log file name under `<home>/logs/`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -36,6 +41,7 @@ pub struct LogProfile {
     pub target: LogTarget,
     pub home: PathBuf,
     pub verbose: bool,
+    pub perf_trace: bool,
     pub max_bytes: u64,
     pub max_files: usize,
     pub max_age_days: u64,
@@ -47,6 +53,7 @@ impl LogProfile {
             target: LogTarget::Server,
             home,
             verbose,
+            perf_trace: false,
             max_bytes: DEFAULT_MAX_LOG_BYTES,
             max_files: DEFAULT_MAX_LOG_FILES,
             max_age_days: DEFAULT_MAX_LOG_AGE_DAYS,
@@ -58,10 +65,16 @@ impl LogProfile {
             target: LogTarget::Desktop,
             home,
             verbose,
+            perf_trace: false,
             max_bytes: DEFAULT_MAX_LOG_BYTES,
             max_files: DEFAULT_MAX_LOG_FILES,
             max_age_days: DEFAULT_MAX_LOG_AGE_DAYS,
         }
+    }
+
+    pub fn with_perf_trace(mut self, enabled: bool) -> Self {
+        self.perf_trace = enabled;
+        self
     }
 
     pub fn log_path(&self) -> PathBuf {
@@ -88,24 +101,33 @@ pub fn installed_target() -> Option<LogTarget> {
 }
 
 /// Resolves and validates the [`EnvFilter`] from `VIBEVALLEY_LOG`, then `RUST_LOG`,
-/// falling back to `profile.default_filter()`. Invalid filter syntax returns an error
-/// instead of silently falling back.
+/// falling back to `profile.default_filter()` (plus [`PERF_TRACE_DIRECTIVES`] when
+/// `profile.perf_trace` is enabled). Invalid filter syntax returns an error instead
+/// of silently falling back.
 pub fn resolve_filter(profile: &LogProfile, env_lookup: impl Fn(&str) -> Option<String>) -> Result<EnvFilter, LogInitError> {
     for var in ["VIBEVALLEY_LOG", "RUST_LOG"] {
         if let Some(raw) = env_lookup(var).filter(|s| !s.trim().is_empty()) {
-            return EnvFilter::try_new(&raw).map_err(|e| LogInitError::InvalidFilter {
+            let effective = if profile.perf_trace {
+                format!("{raw},{PERF_TRACE_DIRECTIVES}")
+            } else {
+                raw.clone()
+            };
+            return EnvFilter::try_new(&effective).map_err(|e| LogInitError::InvalidFilter {
                 var,
                 value: raw,
                 reason: e.to_string(),
             });
         }
     }
-    Ok(EnvFilter::new(profile.default_filter()))
+    let base = profile.default_filter();
+    if profile.perf_trace {
+        Ok(EnvFilter::new(format!("{base},{PERF_TRACE_DIRECTIVES}")))
+    } else {
+        Ok(EnvFilter::new(base))
+    }
 }
 
 /// Writer wrapper that scrubs secrets using [`global_redactor`] before forwarding bytes.
-/// Buffers an event's formatted bytes until `flush` or `Drop` so patterns split across
-/// small `fmt::Write` chunks are still caught intact.
 pub struct RedactingWriter<W: Write> {
     inner: W,
     buf: Vec<u8>,
@@ -180,11 +202,7 @@ where
     }
 }
 
-/// Unified subscriber initialization for standalone server and desktop app:
-/// - validates `VIBEVALLEY_LOG` / `RUST_LOG` (failing on invalid directives),
-/// - writes redacted logs to stderr,
-/// - writes redacted logs to `<home>/logs/{server,desktop}.log` with live size+day rotation & retention,
-/// - optionally attaches host-specific layers (e.g., macOS `OsLogLayer` + VDP forwarding).
+/// Unified subscriber initialization for standalone server and desktop app.
 pub fn init_with_layer<L>(profile: LogProfile, extra_layer: Option<L>) -> Result<(), LogInitError>
 where
     L: tracing_subscriber::Layer<
@@ -273,12 +291,17 @@ mod tests {
     }
 
     #[test]
-    fn resolve_filter_rejects_invalid_env_directive_and_unifies_server_and_desktop_defaults() {
+    fn resolve_filter_supports_perf_trace_and_rejects_invalid_directive() {
         let server = LogProfile::server(PathBuf::from("/tmp/vv"), false);
-        let desktop = LogProfile::desktop(PathBuf::from("/tmp/vv"), false);
+        let desktop = LogProfile::desktop(PathBuf::from("/tmp/vv"), false).with_perf_trace(true);
         assert_eq!(server.default_filter(), desktop.default_filter());
         assert_eq!(server.log_path(), PathBuf::from("/tmp/vv/logs/server.log"));
         assert_eq!(desktop.log_path(), PathBuf::from("/tmp/vv/logs/desktop.log"));
+
+        let perf_filter = resolve_filter(&desktop, |_| None).unwrap().to_string();
+        assert!(perf_filter.contains("nsh::fps=info"), "filter={perf_filter}");
+        assert!(perf_filter.contains("nsh::perf=info"), "filter={perf_filter}");
+        assert!(perf_filter.contains("perf.chain=info"), "filter={perf_filter}");
 
         let err = resolve_filter(&server, |k| (k == "VIBEVALLEY_LOG").then(|| "vibevalley_server=[bad".into())).unwrap_err();
         assert!(err.to_string().contains("VIBEVALLEY_LOG"));

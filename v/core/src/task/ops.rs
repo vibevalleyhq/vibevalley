@@ -30,7 +30,7 @@ where
     F: Future + Send + 'static,
     F::Output: Send + 'static,
 {
-    crate::trace::spawn_traced(future)
+    super::trace_id::spawn_traced(future)
 }
 
 /// Runs blocking closure `f` on the ambient Tokio blocking pool (or shared `vibevalley-io` fallback),
@@ -40,7 +40,7 @@ where
     F: FnOnce() -> R + Send + 'static,
     R: Send + 'static,
 {
-    crate::trace::spawn_blocking_traced(f)
+    super::trace_id::spawn_blocking_traced(f)
 }
 
 /// Runs blocking closure `f` on the Tokio blocking pool and returns its output directly,

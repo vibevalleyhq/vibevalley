@@ -78,7 +78,7 @@ impl<F: Fn(Request) -> Result<Response, FetchError> + Send + Sync + 'static> Fet
             if cancel.is_cancelled() {
                 return Err(FetchError::Network("cancelled".into()));
             }
-            v_core::trace::spawn_blocking_traced(move || (self)(request))
+            v_telemetry::spawn_blocking_traced(move || (self)(request))
                 .await
                 .map_err(|e| FetchError::Network(e.to_string()))?
         })
@@ -115,7 +115,7 @@ pub(crate) async fn execute_request(client: reqwest::Client, r: Request, cancel:
     if let Some((kind, mut reader)) = r.body {
         req = req.header("content-type", kind);
         let (body_tx, body_rx) = tokio::sync::mpsc::channel::<std::io::Result<Vec<u8>>>(8);
-        v_core::trace::spawn_blocking_traced(move || {
+        v_telemetry::spawn_blocking_traced(move || {
             let mut buf = [0u8; 64 * 1024];
             loop {
                 match reader.read(&mut buf) {

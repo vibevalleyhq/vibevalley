@@ -1,20 +1,13 @@
-//! End-to-end desktop performance & baseline telemetry.
+//! Thin desktop telemetry adapter over `v-telemetry`.
 //!
-//! Captures structured timestamps and bounded ring buffers across the full
-//! GPUI ↔ NSH ↔ TSX pipeline:
-//! - Cold-boot milestone timeline (process start → window → first render →
-//!   splash art → settings → server → workbench ready/first-commit/content →
-//!   opening dismissed) + blank-gap detection.
-//! - Window resize cadence, `Shell::render` cost, `resize → workbench commit`
-//!   latency, and `resize → TSX viewport sync` cyclic ping-pong lag.
-//! - Route switch breakdown (`rail click → global_route`, `on_global_route`
-//!   main-thread time, `navigate → AppView commit`, live QuickJS VM count).
-//!
-//! Always lightweight (~O(1) per milestone/sample); verbose `perf.chain`
-//! tracing and `nsh` engine commit/FPS tracing activate only when
-//! `VIBEVALLEY_PERF_TRACE=1` (or `NSH_FPS=1` for FPS stats).
+//! Connects GPUI / `Shell` / `HostedView` lifecycle events to:
+//! - `v_telemetry::global_timeline()` (cross-thread Perfetto JSON flamegraph when `VIBEVALLEY_PERF_TRACE=1`),
+//! - `v_telemetry::global_hitches()` (L0 always-on black-box ring buffer for >50ms stalls),
+//! - `v_telemetry::global_metrics()` (L0 lock-free latency histograms & live-VM gauge),
+//! - `v_telemetry::summarize_ms()` (p50 / p95 / p99 / max / 1% Low FPS / hitch ratio).
 
-use std::collections::VecDeque;
+use std::collections::{BTreeMap, VecDeque};
+use std::path::Path;
 use std::sync::OnceLock;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Instant;
@@ -22,26 +15,21 @@ use std::time::Instant;
 use serde::Serialize;
 use serde_json::{Value, json};
 use v_core::sync::Mutex;
+use v_telemetry::{SpanGuard, StatSummary, TimedSample, global_hitches, global_metrics, global_timeline, round2, summarize_ms};
 
 const MAX_SAMPLES: usize = 128;
 const MAX_ROUTE_SAMPLES: usize = 64;
+const MAX_NSH_FPS_SAMPLES: usize = 32;
 const BURST_GAP_CEIL_MS: f64 = 250.0;
 const RESIZE_CORRELATION_WINDOW_MS: f64 = 2_000.0;
 const CLICK_CORRELATION_WINDOW_MS: f64 = 2_000.0;
+const HITCH_BUDGET_60HZ_MS: f64 = 25.0;
+const HITCH_STALL_MS: f64 = 50.0;
 
 static PROCESS_START: OnceLock<Instant> = OnceLock::new();
 static TRACE_ENABLED: OnceLock<bool> = OnceLock::new();
 static LIVE_HOSTED_VIEWS: AtomicUsize = AtomicUsize::new(0);
 static REGISTRY: OnceLock<Mutex<PerfState>> = OnceLock::new();
-
-#[derive(Debug, Clone, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct TimedSample {
-    pub seq: u64,
-    pub ms: f64,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub label: Option<String>,
-}
 
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -59,16 +47,6 @@ pub struct RouteSwitchSample {
 
 #[derive(Debug, Clone, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
-pub struct StatSummary {
-    pub count: usize,
-    pub mean_ms: f64,
-    pub p50_ms: f64,
-    pub p95_ms: f64,
-    pub max_ms: f64,
-}
-
-#[derive(Debug, Clone, Default, Serialize)]
-#[serde(rename_all = "camelCase")]
 pub struct BootMilestones {
     pub build_profile: &'static str,
     pub bundle_source: Option<&'static str>,
@@ -77,6 +55,7 @@ pub struct BootMilestones {
     pub bundle_load_ms: Option<f64>,
     pub window_open_ms: Option<f64>,
     pub first_shell_render_ms: Option<f64>,
+    pub first_frame_painted_ms: Option<f64>,
     pub opening_art_ready_ms: Option<f64>,
     pub settings_loaded_ms: Option<f64>,
     pub settings_theme_flipped: bool,
@@ -89,6 +68,10 @@ pub struct BootMilestones {
     pub opening_dismissed_ms: Option<f64>,
     pub had_content_at_dismiss: Option<bool>,
     pub boot_blank_gap_ms: Option<f64>,
+    /// Granular durations (ms) of every synchronous startup stage so first-open stalls are never a black box.
+    pub stage_durations_ms: BTreeMap<String, f64>,
+    /// Cumulative timestamps (ms since `main()`) of each boot checkpoint.
+    pub stage_marks_ms: BTreeMap<String, f64>,
 }
 
 #[derive(Default)]
@@ -109,6 +92,7 @@ struct PerfState {
     resize_to_commit: VecDeque<TimedSample>,
     resize_to_viewport_sync: VecDeque<TimedSample>,
     route_switches: VecDeque<RouteSwitchSample>,
+    nsh_fps_lines: VecDeque<String>,
 }
 
 impl PerfState {
@@ -136,10 +120,6 @@ fn since_start_ms() -> f64 {
     round2(start.elapsed().as_secs_f64() * 1_000.0)
 }
 
-fn round2(v: f64) -> f64 {
-    (v * 100.0).round() / 100.0
-}
-
 fn push_capped<T>(ring: &mut VecDeque<T>, limit: usize, item: T) {
     if ring.len() >= limit {
         ring.pop_front();
@@ -147,35 +127,52 @@ fn push_capped<T>(ring: &mut VecDeque<T>, limit: usize, item: T) {
     ring.push_back(item);
 }
 
-fn summarize(samples: &VecDeque<TimedSample>) -> StatSummary {
-    if samples.is_empty() {
-        return StatSummary::default();
-    }
-    let mut vals: Vec<f64> = samples.iter().map(|s| s.ms).collect();
-    vals.sort_by(f64::total_cmp);
-    let n = vals.len();
-    let mean = vals.iter().sum::<f64>() / n as f64;
-    let p50 = vals[n / 2];
-    let p95 = vals[((n * 95) / 100).min(n - 1)];
-    let max = vals[n - 1];
-    StatSummary {
-        count: n,
-        mean_ms: round2(mean),
-        p50_ms: round2(p50),
-        p95_ms: round2(p95),
-        max_ms: round2(max),
-    }
+fn summarize_ring(samples: &VecDeque<TimedSample>, hitch_budget_ms: Option<f64>) -> StatSummary {
+    let vals: Vec<f64> = samples.iter().map(|s| s.ms).collect();
+    summarize_ms(&vals, hitch_budget_ms)
 }
 
-/// Whether `VIBEVALLEY_PERF_TRACE=1` asks for verbose pipeline trace logging and
-/// nsh engine commit/FPS monitors.
+/// Whether `VIBEVALLEY_PERF_TRACE=1` asks for verbose pipeline trace logging,
+/// Perfetto timeline recording, and nsh engine commit/FPS monitors.
 pub fn trace_enabled() -> bool {
     *TRACE_ENABLED.get_or_init(|| vibevalley_env::env::var("VIBEVALLEY_PERF_TRACE").is_some_and(|v| !matches!(v.trim(), "" | "0" | "false" | "FALSE")))
 }
 
 pub fn mark_process_start() {
     let _ = PROCESS_START.get_or_init(Instant::now);
+    if trace_enabled() {
+        global_timeline().set_enabled(true);
+    }
     let _ = registry();
+    global_timeline().mark("boot", "process_start", None);
+}
+
+/// Starts an RAII span on the global Perfetto timeline (zero cost when tracing is off).
+#[inline]
+pub fn span(cat: &'static str, name: &'static str) -> SpanGuard<'static> {
+    global_timeline().span(cat, name)
+}
+
+/// Records a named synchronous boot stage duration & cumulative mark, plus L0 hitch capture when >150ms.
+pub fn record_boot_stage(name: &str, duration_ms: f64) {
+    let rounded = round2(duration_ms);
+    let at_ms = since_start_ms();
+    {
+        let mut state = registry().lock();
+        state.boot.stage_durations_ms.insert(name.to_string(), rounded);
+        state.boot.stage_marks_ms.insert(name.to_string(), at_ms);
+    }
+    global_timeline().record_ended_span("boot", name, (duration_ms * 1_000.0) as u64, None);
+    global_hitches().record_if_slow("boot", name, rounded, 150.0, || Some(json!({ "atMs": at_ms })));
+    if trace_enabled() {
+        tracing::info!(target: "perf.chain", stage = name, duration_ms = rounded, at_ms, "boot stage");
+    }
+}
+
+/// Records an `nsh::fps` summary line captured from the tracing subscriber.
+pub fn record_nsh_fps_line(line: String) {
+    let mut state = registry().lock();
+    push_capped(&mut state.nsh_fps_lines, MAX_NSH_FPS_SAMPLES, line);
 }
 
 pub fn live_hosted_views() -> usize {
@@ -183,11 +180,16 @@ pub fn live_hosted_views() -> usize {
 }
 
 pub fn hosted_view_started() {
-    LIVE_HOSTED_VIEWS.fetch_add(1, Ordering::Relaxed);
+    let next = LIVE_HOSTED_VIEWS.fetch_add(1, Ordering::Relaxed) + 1;
+    global_metrics().set_gauge("ui.live_hosted_views", next as i64);
+    global_timeline().counter("ui", "live_hosted_views", next as f64);
 }
 
 pub fn hosted_view_stopped() {
     let _ = LIVE_HOSTED_VIEWS.try_update(Ordering::Relaxed, Ordering::Relaxed, |cur| Some(cur.saturating_sub(1)));
+    let cur = live_hosted_views();
+    global_metrics().set_gauge("ui.live_hosted_views", cur as i64);
+    global_timeline().counter("ui", "live_hosted_views", cur as f64);
 }
 
 pub fn record_workbench_bundle(source: &'static str, mode: &'static str, bytes: usize, load_ms: f64) {
@@ -198,6 +200,12 @@ pub fn record_workbench_bundle(source: &'static str, mode: &'static str, bytes: 
         state.boot.bundle_bytes = Some(bytes);
         state.boot.bundle_load_ms = Some(round2(load_ms));
     }
+    global_timeline().record_ended_span(
+        "boot",
+        "bundle_load",
+        (load_ms * 1_000.0) as u64,
+        Some(json!({ "source": source, "mode": mode, "bytes": bytes })),
+    );
     if trace_enabled() {
         tracing::info!(
             target: "perf.chain",
@@ -216,8 +224,21 @@ pub fn mark_window_open() {
     let mut state = registry().lock();
     if state.boot.window_open_ms.is_none() {
         state.boot.window_open_ms = Some(ms);
+        global_timeline().mark("boot", "window_open", Some(json!({ "ms": ms })));
         if trace_enabled() {
             tracing::info!(target: "perf.chain", stage = "window_open", ms, "boot milestone");
+        }
+    }
+}
+
+pub fn mark_first_frame_painted() {
+    let ms = since_start_ms();
+    let mut state = registry().lock();
+    if state.boot.first_frame_painted_ms.is_none() {
+        state.boot.first_frame_painted_ms = Some(ms);
+        global_timeline().mark("boot", "first_frame_painted", Some(json!({ "ms": ms })));
+        if trace_enabled() {
+            tracing::info!(target: "perf.chain", stage = "first_frame_painted", ms, "boot milestone");
         }
     }
 }
@@ -227,6 +248,7 @@ pub fn mark_opening_art_ready() {
     let mut state = registry().lock();
     if state.boot.opening_art_ready_ms.is_none() {
         state.boot.opening_art_ready_ms = Some(ms);
+        global_timeline().mark("boot", "opening_art_ready", Some(json!({ "ms": ms })));
         if trace_enabled() {
             tracing::info!(target: "perf.chain", stage = "opening_art_ready", ms, "boot milestone");
         }
@@ -241,6 +263,11 @@ pub fn mark_settings_loaded(theme_flipped: bool, route_redirected: bool, saved_r
         state.boot.settings_theme_flipped = theme_flipped;
         state.boot.settings_route_redirected = route_redirected;
         state.boot.settings_saved_route = saved_route.clone();
+        global_timeline().mark(
+            "boot",
+            "settings_loaded",
+            Some(json!({ "ms": ms, "themeFlipped": theme_flipped, "routeRedirected": route_redirected })),
+        );
         if trace_enabled() {
             tracing::info!(
                 target: "perf.chain",
@@ -260,6 +287,7 @@ pub fn mark_server_ready() {
     let mut state = registry().lock();
     if state.boot.server_ready_ms.is_none() {
         state.boot.server_ready_ms = Some(ms);
+        global_timeline().mark("boot", "server_ready", Some(json!({ "ms": ms })));
         if trace_enabled() {
             tracing::info!(target: "perf.chain", stage = "server_ready", ms, "boot milestone");
         }
@@ -271,6 +299,7 @@ pub fn mark_workbench_ready() {
     let mut state = registry().lock();
     if state.boot.workbench_ready_ms.is_none() {
         state.boot.workbench_ready_ms = Some(ms);
+        global_timeline().mark("boot", "workbench_ready", Some(json!({ "ms": ms })));
         if trace_enabled() {
             tracing::info!(target: "perf.chain", stage = "workbench_ready", ms, "boot milestone");
         }
@@ -283,6 +312,7 @@ pub fn mark_workbench_commit(has_content: bool) {
     let mut state = registry().lock();
     if state.boot.workbench_first_commit_ms.is_none() {
         state.boot.workbench_first_commit_ms = Some(ms);
+        global_timeline().mark("boot", "workbench_first_commit", Some(json!({ "ms": ms })));
         if trace_enabled() {
             tracing::info!(target: "perf.chain", stage = "workbench_first_commit", ms, "boot milestone");
         }
@@ -297,10 +327,13 @@ pub fn mark_workbench_commit(has_content: bool) {
             && let Some(ready) = state.boot.workbench_ready_ms
             && ms > ready
         {
-            // When no launch overlay exists (e.g. reduced motion / VDP), `boot_placeholder`
-            // hides on `workbench_ready`, leaving a blank gap until `has_content`.
             state.boot.boot_blank_gap_ms = Some(round2(ms - ready));
         }
+        global_timeline().mark(
+            "boot",
+            "workbench_has_content",
+            Some(json!({ "ms": ms, "blankGapMs": state.boot.boot_blank_gap_ms.unwrap_or(0.0) })),
+        );
         if trace_enabled() {
             tracing::info!(
                 target: "perf.chain",
@@ -328,6 +361,8 @@ pub fn mark_workbench_commit(has_content: bool) {
                     label: Some("workbench".into()),
                 },
             );
+            global_metrics().record_latency("ui.resize_to_commit", (lag_ms * 1_000.0) as u64);
+            global_timeline().record_ended_span("resize", "resize_to_wb_commit", (lag_ms * 1_000.0) as u64, None);
             if trace_enabled() {
                 tracing::info!(target: "perf.chain", stage = "resize_to_commit", ms = rounded, "resize pipeline");
             }
@@ -344,6 +379,7 @@ pub fn mark_opening_dismissed(had_content: bool) {
         if had_content {
             state.boot.boot_blank_gap_ms = Some(0.0);
         }
+        global_timeline().mark("boot", "opening_dismissed", Some(json!({ "ms": ms, "hadContent": had_content })));
         if trace_enabled() {
             tracing::info!(target: "perf.chain", stage = "opening_dismissed", ms, had_content, "boot milestone");
         }
@@ -352,14 +388,18 @@ pub fn mark_opening_dismissed(had_content: bool) {
 
 pub fn mark_rail_click() {
     registry().lock().last_rail_click_at = Some(Instant::now());
+    global_timeline().mark("input", "rail_mouse_down", None);
 }
 
-pub fn record_shell_frame(viewport_w: f32, viewport_h: f32, render_ms: f64) {
+pub fn record_shell_frame(viewport_w: f32, viewport_h: f32, render_ms: f64) -> bool {
     let now = Instant::now();
     let vp = (viewport_w.round().max(0.0) as u32, viewport_h.round().max(0.0) as u32);
     let mut state = registry().lock();
-    if state.boot.first_shell_render_ms.is_none() {
-        state.boot.first_shell_render_ms = Some(since_start_ms());
+    let is_first_render = state.boot.first_shell_render_ms.is_none();
+    if is_first_render {
+        let ms = since_start_ms();
+        state.boot.first_shell_render_ms = Some(ms);
+        global_timeline().mark("boot", "first_shell_render", Some(json!({ "ms": ms })));
     }
     let resized = state.last_viewport.is_some_and(|prev| prev != vp);
     state.last_viewport = Some(vp);
@@ -367,6 +407,7 @@ pub fn record_shell_frame(viewport_w: f32, viewport_h: f32, render_ms: f64) {
         state.resize_count = state.resize_count.saturating_add(1);
         state.last_resize_seq = state.resize_count;
         state.last_resize_at = Some(now);
+        global_timeline().mark("resize", "viewport_changed", Some(json!({ "w": vp.0, "h": vp.1 })));
     }
     let gap_ms = state
         .last_render_at
@@ -375,15 +416,20 @@ pub fn record_shell_frame(viewport_w: f32, viewport_h: f32, render_ms: f64) {
     state.last_render_at = Some(now);
 
     let seq = state.next_seq();
+    let rounded_render = round2(render_ms);
     push_capped(
         &mut state.render_frames,
         MAX_SAMPLES,
         TimedSample {
             seq,
-            ms: round2(render_ms),
+            ms: rounded_render,
             label: resized.then(|| format!("resize:{}x{}", vp.0, vp.1)),
         },
     );
+    global_metrics().record_latency("ui.shell_render", (render_ms * 1_000.0) as u64);
+    global_hitches().record_if_slow("ui", "Shell::render", rounded_render, HITCH_STALL_MS, || {
+        Some(json!({ "w": vp.0, "h": vp.1, "liveVms": live_hosted_views() }))
+    });
     if let Some(gap) = gap_ms {
         let gap_seq = state.next_seq();
         let rounded = round2(gap);
@@ -396,6 +442,7 @@ pub fn record_shell_frame(viewport_w: f32, viewport_h: f32, render_ms: f64) {
                 label: None,
             },
         );
+        global_metrics().record_latency("ui.frame_gap", (gap * 1_000.0) as u64);
         if state
             .last_resize_at
             .is_some_and(|at| now.duration_since(at).as_secs_f64() * 1_000.0 <= BURST_GAP_CEIL_MS)
@@ -411,6 +458,7 @@ pub fn record_shell_frame(viewport_w: f32, viewport_h: f32, render_ms: f64) {
             );
         }
     }
+    is_first_render
 }
 
 pub fn record_viewport_sync(kind: &str) {
@@ -438,6 +486,8 @@ pub fn record_viewport_sync(kind: &str) {
             label: Some(kind.to_string()),
         },
     );
+    global_metrics().record_latency("ui.viewport_desync", (lag_ms * 1_000.0) as u64);
+    global_timeline().record_ended_span("resize", "viewport_desync", (lag_ms * 1_000.0) as u64, Some(json!({ "kind": kind })));
     if trace_enabled() {
         tracing::info!(target: "perf.chain", stage = "resize_to_viewport_sync", kind, ms = rounded, "resize ping-pong");
     }
@@ -462,6 +512,15 @@ pub fn record_global_route(route: &str, surface: &str, handler_ms: f64) {
         nav_to_commit_ms: None,
         live_hosted_views: live_hosted_views(),
     };
+    if let Some(click_ms) = click_to_route_ms {
+        global_metrics().record_latency("ui.rail_click_to_route", (click_ms * 1_000.0) as u64);
+    }
+    global_timeline().record_ended_span(
+        "route",
+        "on_global_route",
+        (handler_ms * 1_000.0) as u64,
+        Some(json!({ "route": route, "surface": surface, "clickToRouteMs": click_to_route_ms })),
+    );
     if trace_enabled() {
         tracing::info!(
             target: "perf.chain",
@@ -478,17 +537,31 @@ pub fn record_global_route(route: &str, surface: &str, handler_ms: f64) {
 }
 
 pub fn attach_route_commit_ms(route: &str, commit_ms: f64) {
+    let rounded = round2(commit_ms);
+    global_metrics().record_latency("ui.route_commit", (commit_ms * 1_000.0) as u64);
+    global_hitches().record_if_slow("route", route, rounded, HITCH_STALL_MS, || Some(json!({ "liveVms": live_hosted_views() })));
+    global_timeline().record_ended_span("route", "view_commit", (commit_ms * 1_000.0) as u64, Some(json!({ "route": route })));
     let mut state = registry().lock();
     if let Some(last) = state.route_switches.iter_mut().rev().find(|s| s.route == route && s.nav_to_commit_ms.is_none()) {
-        last.nav_to_commit_ms = Some(round2(commit_ms));
+        last.nav_to_commit_ms = Some(rounded);
+    }
+}
+
+/// Flushes the recorded Perfetto JSON timeline if `VIBEVALLEY_PERF_OUT` is configured.
+pub fn flush_perfetto_if_configured() {
+    let Some(path) = vibevalley_env::env::var("VIBEVALLEY_PERF_OUT").filter(|p| !p.trim().is_empty()) else {
+        return;
+    };
+    if let Err(err) = global_timeline().write_perfetto_file(Path::new(&path)) {
+        tracing::warn!(path = %path, error = %err, "failed to write Perfetto trace JSON");
     }
 }
 
 pub fn snapshot() -> Value {
     let state = registry().lock();
-    let render_summary = summarize(&state.render_frames);
-    let gap_summary = summarize(&state.frame_gaps);
-    let resize_gap_summary = summarize(&state.resize_frame_gaps);
+    let render_summary = summarize_ring(&state.render_frames, Some(HITCH_BUDGET_60HZ_MS));
+    let gap_summary = summarize_ring(&state.frame_gaps, Some(HITCH_BUDGET_60HZ_MS));
+    let resize_gap_summary = summarize_ring(&state.resize_frame_gaps, Some(HITCH_BUDGET_60HZ_MS));
     let resize_fps = if resize_gap_summary.mean_ms > 0.0 {
         Some(round2(1_000.0 / resize_gap_summary.mean_ms))
     } else {
@@ -509,8 +582,12 @@ pub fn snapshot() -> Value {
         "shellRender": render_summary,
         "frameGap": gap_summary,
         "resizeFrameGap": resize_gap_summary,
-        "resizeToCommit": summarize(&state.resize_to_commit),
-        "resizeToViewportSync": summarize(&state.resize_to_viewport_sync),
+        "resizeToCommit": summarize_ring(&state.resize_to_commit, Some(HITCH_BUDGET_60HZ_MS)),
+        "resizeToViewportSync": summarize_ring(&state.resize_to_viewport_sync, Some(HITCH_BUDGET_60HZ_MS)),
+        "nshFps": state.nsh_fps_lines.iter().cloned().collect::<Vec<_>>(),
+        "hitches": global_hitches().snapshot(),
+        "metrics": global_metrics().snapshot(),
+        "timelineEvents": global_timeline().event_count(),
         "recent": {
             "renderFrames": state.render_frames.iter().cloned().collect::<Vec<_>>(),
             "resizeFrameGaps": state.resize_frame_gaps.iter().cloned().collect::<Vec<_>>(),
@@ -519,27 +596,4 @@ pub fn snapshot() -> Value {
             "routeSwitches": state.route_switches.iter().cloned().collect::<Vec<_>>(),
         },
     })
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn summarize_computes_percentiles_and_mean() {
-        let mut q = VecDeque::new();
-        for (i, v) in [10.0, 20.0, 30.0, 40.0, 100.0].into_iter().enumerate() {
-            q.push_back(TimedSample {
-                seq: i as u64 + 1,
-                ms: v,
-                label: None,
-            });
-        }
-        let s = summarize(&q);
-        assert_eq!(s.count, 5);
-        assert_eq!(s.mean_ms, 40.0);
-        assert_eq!(s.p50_ms, 30.0);
-        assert_eq!(s.p95_ms, 100.0);
-        assert_eq!(s.max_ms, 100.0);
-    }
 }

@@ -62,12 +62,12 @@ impl Middleware<GatewayMeta, RpcCall, Envelope> for TraceAndMetrics {
             let trace_id = req.ctx.trace_id.clone();
             let op = req.op.clone();
             let started = std::time::Instant::now();
-            let envelope = v_core::trace::with_trace_id(trace_id.clone(), next.run(state, req).instrument(crate::log::request_span(&op, &trace_id)))
+            let envelope = v_telemetry::with_trace_id(trace_id.clone(), next.run(state, req).instrument(crate::log::request_span(&op, &trace_id)))
                 .await
                 .with_trace_id(trace_id.clone());
             let elapsed_us = started.elapsed().as_micros().min(u64::MAX as u128) as u64;
             crate::log::record_call(&op, &trace_id, envelope.biz_code, elapsed_us);
-            v_core::trace::global_metrics().record_rpc(elapsed_us, envelope.biz_code != 0);
+            v_telemetry::global_metrics().record_rpc(elapsed_us, envelope.biz_code != 0);
             envelope
         })
     }
@@ -449,7 +449,7 @@ mod tests {
         let env = kernel
             .run(&gw, RpcCall::new(local_ctx(), "server.health.get", serde_json::json!({})), |req| async move {
                 assert!(matches!(req.resolved, Some(ResolvedEndpoint::Standard(EndpointId::ServerHealthGet))));
-                let active = v_core::trace::current_trace_id();
+                let active = v_telemetry::current_trace_id();
                 assert!(active.as_deref().is_some_and(vibevalley_protocol::is_valid_trace_id));
                 tracing::warn!("simulated rpc warning for trace_id check");
                 finish_outcome(req.resolved.unwrap().spec(), Ok(serde_json::json!({ "ok": true, "version": "test" })))

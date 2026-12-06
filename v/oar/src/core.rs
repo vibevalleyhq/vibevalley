@@ -8,7 +8,7 @@ use std::sync::{Arc, Weak};
 use tokio::sync::mpsc;
 use v_core::broadcast::ReplayHub;
 use v_core::sync::{Mutex, MutexGuard};
-use v_core::trace::ObserverSlot;
+use v_telemetry::ObserverSlot;
 
 use crate::BoxFuture;
 use crate::record::Recorder;

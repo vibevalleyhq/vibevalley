@@ -363,8 +363,6 @@
 | `closeVoiceHud` | `state/voiceHud.ts` |  |
 | `voiceHudStepCount` | `state/voiceHud.ts` |  |
 | `setVoiceHudState` | `state/voiceHud.ts` |  |
-| `setNativeCanvasLease` | `state/voiceHud.ts` | Ref-counted tracker for mounted native Metal whiteboard viewports (safe across keep-alive tabs). |
-| `nativeCanvasActive` | `state/voiceHud.ts` | True while at least one native Metal whiteboard viewport is active on screen. |
 | `transport` | `transport.ts` | The typed transport over the current link; every link here is in-process or a fixture, so it is trusted. |
 | `link` | `transport.ts` | The raw link under the transport: only for host ops, which the contract does not type yet (#255 1c). |
 | `setLink` | `transport.ts` | Swaps the link (at start-up: the bridge, or a story's fixtures). |

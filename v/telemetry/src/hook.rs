@@ -1,3 +1,5 @@
+//! Zero-overhead lock-free observer slots and bounded in-memory / JSONL event sinks.
+
 use std::collections::VecDeque;
 use std::io::Write;
 use std::num::NonZeroUsize;
@@ -15,9 +17,6 @@ pub trait Observer<E: ?Sized>: Send + Sync {
 struct Holder<T: ?Sized>(Arc<T>);
 
 /// Zero-overhead lock-free observer slot backed by [`ArcSwapOption`].
-///
-/// Works with both sized observers and trait objects (`dyn MyObserver`),
-/// and can be placed in a `static` via [`ObserverSlot::const_empty`].
 pub struct ObserverSlot<T: Send + Sync + ?Sized + 'static> {
     slot: ArcSwapOption<Holder<T>>,
 }

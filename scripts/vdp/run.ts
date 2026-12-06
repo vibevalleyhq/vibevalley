@@ -347,7 +347,9 @@ async function main(argv: readonly string[]): Promise<void> {
               ? {
                   extraEnv: {
                     ...(scenarios.some((s) => s.testRuntimes === true) ? { VIBEVALLEY_TEST_RUNTIMES: "1" } : {}),
-                    ...(scenarios.some((s) => s.id === "perf-baseline") ? { VIBEVALLEY_PERF_TRACE: "1" } : {}),
+                    ...(scenarios.some((s) => s.id === "perf-baseline")
+                      ? { VIBEVALLEY_PERF_TRACE: "1", VIBEVALLEY_PERF_OUT: resolve(opts.outDir, "perf-trace.json") }
+                      : {}),
                   },
                 }
               : {}),

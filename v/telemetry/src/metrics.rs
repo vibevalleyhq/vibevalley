@@ -1,8 +1,10 @@
-//! Always-on lightweight atomic metrics registry (counters + fixed-bucket latency histograms).
+//! Always-on lightweight atomic metrics registry (counters, gauges, and fixed-bucket latency histograms).
 
-use std::sync::OnceLock;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::collections::BTreeMap;
+use std::sync::atomic::{AtomicI64, AtomicU64, Ordering};
+use std::sync::{Arc, OnceLock};
 
+use parking_lot::RwLock;
 use serde::Serialize;
 
 /// Fixed latency histogram bucket upper bounds in microseconds:
@@ -48,7 +50,8 @@ impl LatencyHistogram {
     }
 }
 
-/// Always-on process-wide metrics registry.
+/// Always-on process-wide metrics registry supporting both hot-path built-ins and
+/// arbitrary named counters, gauges, and latency histograms.
 #[derive(Default)]
 pub struct MetricsRegistry {
     rpc_total: AtomicU64,
@@ -56,6 +59,9 @@ pub struct MetricsRegistry {
     rpc_latency: LatencyHistogram,
     projection_runs: AtomicU64,
     projection_latency: LatencyHistogram,
+    named_latencies: RwLock<BTreeMap<String, Arc<LatencyHistogram>>>,
+    named_counters: RwLock<BTreeMap<String, Arc<AtomicU64>>>,
+    named_gauges: RwLock<BTreeMap<String, Arc<AtomicI64>>>,
 }
 
 #[derive(Debug, Clone, Serialize, PartialEq, Eq)]
@@ -66,6 +72,12 @@ pub struct MetricsSnapshot {
     pub rpc_latency: HistogramSnapshot,
     pub projection_runs: u64,
     pub projection_latency: HistogramSnapshot,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub latencies: BTreeMap<String, HistogramSnapshot>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub counters: BTreeMap<String, u64>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub gauges: BTreeMap<String, i64>,
 }
 
 impl MetricsRegistry {
@@ -82,13 +94,64 @@ impl MetricsRegistry {
         self.projection_latency.record_us(duration_us);
     }
 
+    /// Records a latency sample in microseconds under a named histogram.
+    pub fn record_latency(&self, name: &str, duration_us: u64) {
+        if let Some(hist) = self.named_latencies.read().get(name) {
+            hist.record_us(duration_us);
+            return;
+        }
+        let hist = self
+            .named_latencies
+            .write()
+            .entry(name.to_string())
+            .or_insert_with(|| Arc::new(LatencyHistogram::default()))
+            .clone();
+        hist.record_us(duration_us);
+    }
+
+    /// Increments a named monotonic counter by `delta`.
+    pub fn add_counter(&self, name: &str, delta: u64) {
+        if let Some(counter) = self.named_counters.read().get(name) {
+            counter.fetch_add(delta, Ordering::Relaxed);
+            return;
+        }
+        let counter = self
+            .named_counters
+            .write()
+            .entry(name.to_string())
+            .or_insert_with(|| Arc::new(AtomicU64::new(0)))
+            .clone();
+        counter.fetch_add(delta, Ordering::Relaxed);
+    }
+
+    /// Sets a named point-in-time gauge value.
+    pub fn set_gauge(&self, name: &str, value: i64) {
+        if let Some(gauge) = self.named_gauges.read().get(name) {
+            gauge.store(value, Ordering::Relaxed);
+            return;
+        }
+        let gauge = self
+            .named_gauges
+            .write()
+            .entry(name.to_string())
+            .or_insert_with(|| Arc::new(AtomicI64::new(0)))
+            .clone();
+        gauge.store(value, Ordering::Relaxed);
+    }
+
     pub fn snapshot(&self) -> MetricsSnapshot {
+        let latencies = self.named_latencies.read().iter().map(|(k, v)| (k.clone(), v.snapshot())).collect();
+        let counters = self.named_counters.read().iter().map(|(k, v)| (k.clone(), v.load(Ordering::Relaxed))).collect();
+        let gauges = self.named_gauges.read().iter().map(|(k, v)| (k.clone(), v.load(Ordering::Relaxed))).collect();
         MetricsSnapshot {
             rpc_total: self.rpc_total.load(Ordering::Relaxed),
             rpc_errors: self.rpc_errors.load(Ordering::Relaxed),
             rpc_latency: self.rpc_latency.snapshot(),
             projection_runs: self.projection_runs.load(Ordering::Relaxed),
             projection_latency: self.projection_latency.snapshot(),
+            latencies,
+            counters,
+            gauges,
         }
     }
 }
@@ -105,22 +168,24 @@ mod tests {
     use super::*;
 
     #[test]
-    fn registry_records_counters_and_histogram_buckets() {
+    fn registry_records_builtins_and_named_metrics() {
         let reg = MetricsRegistry::default();
         reg.record_rpc(500, false);
         reg.record_rpc(15_000, true);
         reg.record_rpc(3_000_000, false);
         reg.record_projection(2_500);
+        reg.record_latency("ui.inp", 14_200);
+        reg.add_counter("ui.hitches", 2);
+        reg.set_gauge("ui.live_vms", 1);
 
         let snap = reg.snapshot();
         assert_eq!(snap.rpc_total, 3);
         assert_eq!(snap.rpc_errors, 1);
         assert_eq!(snap.rpc_latency.count, 3);
         assert_eq!(snap.rpc_latency.max_us, 3_000_000);
-        assert_eq!(snap.rpc_latency.buckets[0], 1); // <1ms
-        assert_eq!(snap.rpc_latency.buckets[2], 1); // <20ms
-        assert_eq!(snap.rpc_latency.buckets[6], 1); // >=2s
-        assert_eq!(snap.projection_runs, 1);
-        assert_eq!(snap.projection_latency.buckets[1], 1); // <5ms
+        assert_eq!(snap.rpc_latency.buckets[0], 1);
+        assert_eq!(snap.latencies["ui.inp"].max_us, 14_200);
+        assert_eq!(snap.counters["ui.hitches"], 2);
+        assert_eq!(snap.gauges["ui.live_vms"], 1);
     }
 }

@@ -439,7 +439,7 @@ mod tests {
             cfg.debug_enabled = false;
             let app = create_app_with_overrides(cfg, ov).await.unwrap();
 
-            v_core::trace::write_crash_report(
+            v_telemetry::write_crash_report(
                 dir.path(),
                 "vibevalley-server",
                 "0.1.0",
@@ -473,7 +473,7 @@ mod tests {
         let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap().parent().unwrap();
         for rel in ["crates/server/src/main.rs", "apps/mac/src/main.rs"] {
             let src = std::fs::read_to_string(root.join(rel)).unwrap_or_else(|e| panic!("read {rel}: {e}"));
-            assert!(src.contains("install_panic_hook"), "{rel} must call v_core::trace::install_panic_hook");
+            assert!(src.contains("install_panic_hook"), "{rel} must call v_telemetry::install_panic_hook");
         }
     }
 

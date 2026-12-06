@@ -12,7 +12,7 @@ use std::time::Duration;
 use parking_lot::Mutex;
 use tracing_subscriber::Layer;
 
-use crate::core::secret::{REDACTED, global_redactor, is_sensitive_key};
+use v_core::core::secret::{REDACTED, global_redactor, is_sensitive_key};
 
 pub const DEFAULT_MAX_LOG_BYTES: u64 = 5 * 1024 * 1024;
 pub const DEFAULT_MAX_LOG_FILES: usize = 5;
@@ -133,7 +133,7 @@ impl RotatingLogSink {
             return;
         }
         let max_age = Duration::from_secs(self.config.max_age_days.saturating_mul(86_400));
-        let now = std::time::UNIX_EPOCH + Duration::from_millis(crate::time::now_ms().max(0) as u64);
+        let now = std::time::UNIX_EPOCH + Duration::from_millis(v_core::time::now_ms().max(0) as u64);
         for idx in 1..=self.config.max_files.saturating_add(4) {
             let candidate = rotated_path(&self.config.path, idx);
             if let Ok(meta) = std::fs::metadata(&candidate)
@@ -178,7 +178,7 @@ pub(crate) fn install_global_sink(config: RotatingLogConfig) -> Arc<Mutex<Rotati
     GLOBAL_SINK.get_or_init(|| Arc::new(Mutex::new(RotatingLogSink::open(config)))).clone()
 }
 
-/// Returns the active log file path if [`crate::trace::init`] has been called.
+/// Returns the active log file path if [`crate::log::init`] has been called.
 pub fn log_file_path() -> Option<PathBuf> {
     GLOBAL_SINK.get().map(|s| s.lock().path().to_path_buf())
 }

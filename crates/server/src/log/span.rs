@@ -1,6 +1,6 @@
 //! Tracing-preserving Tokio spawn helpers and per-request RPC span/call logging.
 
-pub use v_core::trace::{spawn_blocking_traced, spawn_traced};
+pub use v_telemetry::{spawn_blocking_traced, spawn_traced};
 
 /// Opens the per-invocation info span for an incoming server endpoint call so
 /// `warn!` / `error!` logs emitted inside RPC handlers carry `trace_id` under

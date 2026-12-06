@@ -30,6 +30,7 @@ tracing = { workspace = true }
 url = { workspace = true }
 uuid = { workspace = true }
 v-core = { workspace = true }
+v-telemetry = { workspace = true }
 
 [dev-dependencies]
 tempfile = { workspace = true }

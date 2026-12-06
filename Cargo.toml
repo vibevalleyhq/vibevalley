@@ -2,6 +2,7 @@
 resolver = "3"
 members = [
   "v/core",
+  "v/telemetry",
   "v/net",
   "v/db",
   "v/vfs",
@@ -100,6 +101,7 @@ vibevalley-core = { path = "crates/core" }
 v-diorama = { path = "v/diorama" }
 vibevalley-env = { path = "crates/env" }
 v-core = { path = "v/core" }
+v-telemetry = { path = "v/telemetry" }
 v-db = { path = "v/db" }
 v-net = { path = "v/net" }
 vibevalley-media = { path = "crates/media" }

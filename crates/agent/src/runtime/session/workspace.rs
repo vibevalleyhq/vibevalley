@@ -660,7 +660,7 @@ impl SessionEngine {
         } else {
             PathBuf::new()
         };
-        let trace_id = Some(v_core::trace::current_trace_id().unwrap_or_else(vibevalley_protocol::new_trace_id));
+        let trace_id = Some(v_telemetry::current_trace_id().unwrap_or_else(vibevalley_protocol::new_trace_id));
         let (system_prompt, append_system_prompt) = if include_persona {
             match &drive.persona {
                 Some(super::driver::Persona::Replace(p)) => (Some(p.clone()), None),

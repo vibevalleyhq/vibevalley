@@ -108,7 +108,7 @@ impl SessionEngine {
             base_ref: None,
             mcp_session_token: Some(self.mcp_token_for(&session.id)),
         });
-        let trace_id = Some(v_core::trace::current_trace_id().unwrap_or_else(vibevalley_protocol::new_trace_id));
+        let trace_id = Some(v_telemetry::current_trace_id().unwrap_or_else(vibevalley_protocol::new_trace_id));
         let opts = SessionOptions {
             cwd,
             model: drive.model.clone(),

@@ -6,6 +6,7 @@ edition = "2024"
 [dependencies]
 vibevalley-media = { workspace = true }
 v-core = { workspace = true }
+v-telemetry = { workspace = true }
 v-gfx = { workspace = true }
 v-term = { workspace = true }
 v-vfs = { workspace = true }
