@@ -21,11 +21,11 @@ globset = "0.4.22"
 ignore = { workspace = true }
 jiff = { workspace = true }
 nix = { workspace = true }
-oxc_allocator = "0.159.0"
-oxc_ast = "0.159.0"
-oxc_ast_visit = "0.159.0"
-oxc_parser = "0.159.0"
-oxc_span = "0.159.0"
+oxc_allocator = "0.161.0"
+oxc_ast = "0.161.0"
+oxc_ast_visit = "0.161.0"
+oxc_parser = "0.161.0"
+oxc_span = "0.161.0"
 percent-encoding = { workspace = true }
 quick-xml = { workspace = true }
 regex = { workspace = true }
