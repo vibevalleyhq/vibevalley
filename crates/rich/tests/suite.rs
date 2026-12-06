@@ -10,3 +10,4 @@ mod i18n;
 mod markdown;
 mod pinyin;
 mod registry_and_editor;
+mod streaming_baseline;

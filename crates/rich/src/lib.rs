@@ -40,6 +40,8 @@ mod math;
 #[cfg(feature = "ts-gen")]
 pub mod metadata;
 pub mod pinyin;
+pub mod stream_doc;
+pub mod stream_pacer;
 pub mod svg_stage;
 pub mod svg_stage_hit;
 pub mod theme;
@@ -89,9 +91,9 @@ pub use engine::chart::{ChartColumnHit, ChartDatumHit, ChartHitMap, ChartHoverTa
 pub use genui::{VvGenUi, VvGenUiActionEvent, VvGenUiElement, VvGenUiEvent, VvGenUiProps, vv_gen_ui};
 pub use grammars::{BUNDLED_GRAMMARS, BundledGrammar, MERMAID_LANGUAGE};
 pub use highlight::{
-    CodeSpan, HighlightedCode, HighlightedLine, ScopedSpan, ShikiEditorHighlighter, cached_highlight_code, clear_code_highlight_cache,
-    code_highlight_cache_stats, editor_token_from_scopes, highlight_code, loaded_languages, register_grammar_json, register_raw_grammar, register_raw_theme,
-    register_shiki_editor_highlighters, register_theme_json, tokenize_scopes,
+    CodeSpan, HighlightedCode, HighlightedLine, IncrementalCodeHighlighter, ScopedSpan, ShikiEditorHighlighter, cached_highlight_code,
+    clear_code_highlight_cache, code_highlight_cache_stats, editor_token_from_scopes, highlight_code, loaded_languages, register_grammar_json,
+    register_raw_grammar, register_raw_theme, register_shiki_editor_highlighters, register_theme_json, tokenize_scopes,
 };
 pub use i18n::{VvI18n, translate_json};
 pub use icon::{DEFAULT_ICON_SIZE, ICON_NAMES, IconShape, VvIcon, VvIconElement, VvIconProps, icon_shapes, paint_icon, resolve_icon_color, vv_icon};
@@ -105,6 +107,8 @@ pub use markdown_attachments::{VvMarkdownAttachmentImage, VvMarkdownSegment};
 pub use markdown_base::CHANNEL_MARKDOWN_BLOCK_LANGUAGES;
 pub use markdown_base::PATTERN_NOTE;
 pub use pinyin::VvPinyin;
+pub use stream_doc::{StreamDocEngine, StreamDocUpdate, TrailingOpenFence, repair_partial_json};
+pub use stream_pacer::{AdaptiveStreamPacer, StreamPaceDecision, StreamPacePhase, StreamPacerConfig, adaptive_mermaid_throttle};
 pub use svg_stage::{
     VvSvgNodeSelectEvent, VvSvgStage, VvSvgStageElement, VvSvgStageEvent, VvSvgStageProps, clear_svg_stage_cache, svg_stage_cache_stats, vv_svg_stage,
 };
@@ -126,7 +130,7 @@ pub use trajectory::{
     vv_trajectory,
 };
 pub use v_core::cache::CacheStats;
-pub use v_pele::{DiagramConnectivity, DiagramEdgeHit, DiagramHitMap, DiagramLinkTarget, DiagramNodeHit};
+pub use v_pele::{DiagramConnectivity, DiagramEdgeHit, DiagramHitMap, DiagramLinkTarget, DiagramNodeHit, StreamingMermaidPrefix, repair_streaming_prefix};
 pub use widget::{
     VvWidget, VvWidgetActionEvent, VvWidgetActionPayload, VvWidgetElement, VvWidgetEvent, VvWidgetProps, VvWidgetStateEvent, WidgetAction, WidgetContextInfo,
     WidgetFault, WidgetFaultKind, WidgetLimits, WidgetNode, WidgetStateOp, WidgetStatePatch, vv_widget,

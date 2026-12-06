@@ -29,6 +29,11 @@ pub struct TestHarness {
     pub frames: HashMap<NodeId, Bounds<Points>>,
     pub parents: HashMap<NodeId, NodeId>,
     pub clipboard_writes: Vec<String>,
+    pub mount_creates: usize,
+    pub mount_deletes: usize,
+    pub mount_texts: usize,
+    pub mount_images: usize,
+    pub mount_frames: usize,
 }
 
 impl TestHarness {
@@ -73,6 +78,11 @@ impl TestHarness {
             frames: HashMap::new(),
             parents: HashMap::new(),
             clipboard_writes: Vec::new(),
+            mount_creates: 0,
+            mount_deletes: 0,
+            mount_texts: 0,
+            mount_images: 0,
+            mount_frames: 0,
         };
         harness.commit();
         harness
@@ -200,6 +210,7 @@ impl TestHarness {
         for item in &batch.items {
             match item {
                 MountItem::Create { id, kind } => {
+                    self.mount_creates += 1;
                     self.kinds.insert(*id, *kind);
                 }
                 MountItem::Insert { parent, child, .. } => {
@@ -209,6 +220,7 @@ impl TestHarness {
                     self.parents.remove(id);
                 }
                 MountItem::Delete { id } => {
+                    self.mount_deletes += 1;
                     self.kinds.remove(id);
                     self.test_ids.remove(id);
                     self.labels.remove(id);
@@ -219,6 +231,7 @@ impl TestHarness {
                     self.parents.remove(id);
                 }
                 MountItem::Frame { id, frame } => {
+                    self.mount_frames += 1;
                     self.frames.insert(*id, *frame);
                 }
                 MountItem::ViewProps { id, props } => {
@@ -239,9 +252,11 @@ impl TestHarness {
                     }
                 }
                 MountItem::Text { id, text, .. } => {
+                    self.mount_texts += 1;
                     self.texts.insert(*id, Arc::clone(text));
                 }
                 MountItem::Image { id, source, .. } => {
+                    self.mount_images += 1;
                     if let Some(src) = source {
                         self.images.insert(*id, src.clone());
                     } else {

@@ -4,9 +4,12 @@
 //! `image(ImageSrc::svg_markup(&svg).size(...))` (never `element::svg`, which drops `<text>`),
 //! cached in a bounded LRU cache keyed by `(hash, spec, dark)`.
 
+use std::cell::RefCell;
 use std::collections::BTreeSet;
+use std::rc::Rc;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::time::{Duration, Instant};
 
 use crate::engine::byte_cache::{digest_hash, digest_key};
 use crate::engine::chart::{ChartHitMap, ChartSeriesMeta, ChartSpec, LegendPosition, RenderOptions, ThemeMode as ChartThemeMode};
@@ -19,6 +22,7 @@ use crate::chart_hit::{
 };
 use crate::code_block::vv_code_block;
 use crate::highlight::run_offloaded;
+use crate::stream_doc::repair_partial_json;
 use crate::theme::AdaptiveUi;
 
 const CHART_CACHE_CAPACITY: usize = 64;
@@ -143,6 +147,21 @@ pub(crate) fn render_chart_arc(spec: &str, dark: bool) -> Result<Arc<RenderedSvg
     Ok(out)
 }
 
+/// Renders a partial streaming chart spec without reading or polluting the global LRU cache.
+pub(crate) fn render_chart_streaming_uncached(spec: &str, dark: bool) -> Result<Arc<RenderedSvg>, String> {
+    let parsed = crate::engine::chart::parse_spec(spec).map_err(|err| err.to_string())?;
+    let label = parsed.title.clone();
+    let options = RenderOptions::default().with_theme(ChartThemeMode::resolved(vv_chart_palette(dark)));
+    let rendered = crate::engine::chart::render(&parsed, &options).map_err(|err| err.to_string())?;
+    let mut out = RenderedSvg::new(rendered.svg, rendered.width as f32, rendered.height as f32).with_hit_map(rendered.hit_map);
+    if let Some(title) = label.filter(|t| !t.trim().is_empty()) {
+        out = out.with_label(title);
+    }
+    Ok(Arc::new(out))
+}
+
+const STREAMING_CHART_THROTTLE: Duration = Duration::from_millis(160);
+
 /// Parses, validates, and renders a JSON/JSONC chart specification via `vibevalley-chart`
 /// using resolved VibeValley warm colors (no CSS variables) and LRU caching.
 pub fn render_chart(spec: &str, dark: bool) -> Result<RenderedSvg, String> {
@@ -190,17 +209,21 @@ type ChartAsyncSlot = Option<(u64, Result<Arc<RenderedSvg>, String>)>;
 #[component]
 pub fn VvChart(props: VvChartProps) -> impl IntoElement {
     let async_result: Signal<ChartAsyncSlot> = signal(None);
+    let last_good: Signal<Option<Arc<RenderedSvg>>> = signal(None);
     let generation = signal(0u64);
     let latest_gen = Arc::new(AtomicU64::new(0));
     let hidden_series: Signal<BTreeSet<usize>> = signal(BTreeSet::new());
     let hover_norm: Signal<Option<(f64, f64)>> = signal(None);
     let layout_size: Signal<Option<(f32, f32)>> = signal(None);
     let last_spec = signal(SharedString::default());
+    let stream_last_render: Rc<RefCell<Option<Instant>>> = Rc::new(RefCell::new(None));
 
     let effect_latest_gen = Arc::clone(&latest_gen);
+    let effect_last_render = Rc::clone(&stream_last_render);
     effect(move || {
         let spec = props.spec.get();
         let title = props.title.get();
+        let is_streaming = props.streaming.get();
         let is_dark = dark();
 
         if last_spec.get_untracked() != spec {
@@ -209,6 +232,31 @@ pub fn VvChart(props: VvChartProps) -> impl IntoElement {
             hover_norm.set(None);
         }
 
+        if is_streaming {
+            let now = Instant::now();
+            let should_try = {
+                let mut gate = effect_last_render.borrow_mut();
+                if gate.is_none_or(|prev| now.duration_since(prev) >= STREAMING_CHART_THROTTLE) {
+                    *gate = Some(now);
+                    true
+                } else {
+                    false
+                }
+            };
+            if !should_try {
+                return;
+            }
+            let Some(repaired) = repair_partial_json(spec.as_str()) else {
+                return;
+            };
+            let effective_repaired = effective_chart_spec_text(&repaired, title.as_deref());
+            if let Ok(ok) = render_chart_streaming_uncached(&effective_repaired, is_dark) {
+                last_good.set(Some(ok));
+            }
+            return;
+        }
+
+        *effect_last_render.borrow_mut() = None;
         let effective_spec = effective_chart_spec_text(spec.as_str(), title.as_deref());
         let next_gen = generation.get_untracked().wrapping_add(1);
         generation.set(next_gen);
@@ -240,7 +288,9 @@ pub fn VvChart(props: VvChartProps) -> impl IntoElement {
         let fallback_label = title.clone().unwrap_or_else(|| SharedString::from("Chart"));
         let effective_spec = effective_chart_spec_text(spec.as_str(), title.as_deref());
 
-        let base_result = if should_offload_chart(&effective_spec) {
+        let base_result = if streaming {
+            last_good.get().map(Ok)
+        } else if should_offload_chart(&effective_spec) {
             let current_gen = generation.get_untracked();
             async_result
                 .with(|slot| match slot {
@@ -248,6 +298,7 @@ pub fn VvChart(props: VvChartProps) -> impl IntoElement {
                     Some(_) | None => None,
                 })
                 .or_else(|| cached_render_chart_arc(&effective_spec, is_dark).map(Ok))
+                .or_else(|| last_good.get().map(Ok))
         } else {
             Some(render_chart_arc(&effective_spec, is_dark))
         };

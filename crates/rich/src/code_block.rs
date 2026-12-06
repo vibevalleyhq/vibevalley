@@ -6,14 +6,16 @@
 //! - Tokenizes small blocks (and LRU cache hits) inline and offloads large blocks off the UI
 //!   thread via [`crate::highlight::run_offloaded`] + `Signal` with instant plain-text first paint.
 
+use std::cell::RefCell;
+use std::rc::Rc;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use nsh_core::prelude::*;
 use vibevalley_core::i18n::t;
 
-use crate::highlight::{HighlightedCode, cached_highlight_code_arc, highlight_code_arc, run_offloaded};
+use crate::highlight::{HighlightedCode, IncrementalCodeHighlighter, cached_highlight_code_arc, highlight_code_arc, run_offloaded};
 use crate::theme::{AdaptiveUi, CODE_FONT_MONO, UiPalette, shiki_rgba_to_hsla};
 
 /// Default line threshold above which `VvCodeBlock` starts collapsed (matches `CodeBlock.tsx`).
@@ -41,6 +43,10 @@ pub struct VvCodeBlockProps {
     /// Wrap long lines instead of scrolling horizontally (default false).
     #[prop(default)]
     pub wrap: Prop<bool>,
+    /// When true, uses an incremental line-frontier TextMate highlighter that tokenizes only newly
+    /// arrived lines and bypasses the global LRU cache until the block finishes streaming.
+    #[prop(default)]
+    pub streaming: Prop<bool>,
 }
 
 /// Payload emitted when a user copies a code block.
@@ -146,19 +152,23 @@ pub fn VvCodeBlock(props: VvCodeBlockProps, cx: Scope<VvCodeBlockEvent>) -> impl
     let async_result: Signal<Option<HighlightSlot>> = signal(None);
     let generation = signal(0u64);
     let latest_gen = Arc::new(AtomicU64::new(0));
+    let incremental_hl: Rc<RefCell<Option<IncrementalCodeHighlighter>>> = Rc::new(RefCell::new(None));
+    let was_streaming = Rc::new(RefCell::new(false));
+    let tail_hl_gate: Rc<RefCell<Option<Instant>>> = Rc::new(RefCell::new(None));
 
-    // Kick off background tokenization when a large uncached block mounts or changes.
+    // Kick off background tokenization when a large uncached non-streaming block mounts or changes.
     let effect_latest_gen = Arc::clone(&latest_gen);
     effect(move || {
         let code = props.code.get();
         let lang = props.language.get();
+        let is_streaming = props.streaming.get();
         let is_dark = dark();
 
         let next_gen = generation.get_untracked().wrapping_add(1);
         generation.set(next_gen);
         effect_latest_gen.store(next_gen, Ordering::Release);
 
-        if !should_offload_highlight(code.as_str()) || cached_highlight_code_arc(code.as_str(), lang.as_deref(), is_dark).is_some() {
+        if is_streaming || !should_offload_highlight(code.as_str()) || cached_highlight_code_arc(code.as_str(), lang.as_deref(), is_dark).is_some() {
             async_result.set(None);
             return;
         }
@@ -309,16 +319,45 @@ pub fn VvCodeBlock(props: VvCodeBlockProps, cx: Scope<VvCodeBlockEvent>) -> impl
         .child(wrap_button)
         .child(copy_button);
 
+    let body_inc = Rc::clone(&incremental_hl);
+    let body_was_streaming = Rc::clone(&was_streaming);
+    let body_tail_gate = Rc::clone(&tail_hl_gate);
     let body = dynamic(move || {
         let code = props.code.get();
         let lang = props.language.get();
+        let is_streaming = props.streaming.get();
         let is_dark = dark();
         let selectable = props.selectable.get();
         let wrap = effective_wrap();
         let fold_limit = props.fold_lines.get();
         let collapsed = is_long() && folded.get();
 
-        let (highlighted, streaming_tail): (Option<Arc<HighlightedCode>>, Option<&str>) = if should_offload_highlight(code.as_str()) {
+        let (highlighted, streaming_tail): (Option<Arc<HighlightedCode>>, Option<&str>) = if is_streaming {
+            *body_was_streaming.borrow_mut() = true;
+            let now = Instant::now();
+            let highlight_tail = {
+                let mut gate = body_tail_gate.borrow_mut();
+                if gate.is_none_or(|prev| now.duration_since(prev) >= Duration::from_millis(48)) {
+                    *gate = Some(now);
+                    true
+                } else {
+                    false
+                }
+            };
+            let mut slot = body_inc.borrow_mut();
+            let inc = slot.get_or_insert_with(|| IncrementalCodeHighlighter::new(lang.as_deref(), is_dark));
+            inc.reconfigure(lang.as_deref(), is_dark);
+            (Some(inc.update_with_tail_mode(code.as_str(), highlight_tail)), None)
+        } else if *body_was_streaming.borrow() {
+            *body_was_streaming.borrow_mut() = false;
+            *body_tail_gate.borrow_mut() = None;
+            if let Some(mut inc) = body_inc.borrow_mut().take() {
+                inc.reconfigure(lang.as_deref(), is_dark);
+                (Some(inc.finish(code.as_str())), None)
+            } else {
+                (Some(highlight_code_arc(code.as_str(), lang.as_deref(), is_dark)), None)
+            }
+        } else if should_offload_highlight(code.as_str()) {
             if let Some(hit) = cached_highlight_code_arc(code.as_str(), lang.as_deref(), is_dark) {
                 (Some(hit), None)
             } else {

@@ -5,12 +5,15 @@
 //! `image(ImageSrc::svg_markup(&svg).size(...))` so `nsh_core::svg::rasterize` preserves all
 //! `<text>` labels at retina DPI (NEVER `element::svg`, which drops `<text>` nodes).
 
+use std::cell::RefCell;
+use std::rc::Rc;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::time::Instant;
 
 use nsh_core::element::ImageSrc;
 use nsh_core::prelude::*;
-use v_pele::{DiagramHitMap, DiagramType, RenderOptions, ThemeMode};
+use v_pele::{DiagramHitMap, DiagramType, RenderOptions, ThemeMode, repair_streaming_prefix};
 use vibevalley_core::i18n::t;
 
 use crate::code_block::{CODE_LINE_HEIGHT, vv_code_block};
@@ -18,6 +21,7 @@ use crate::diagram_hit::{extract_node_link_parts, render_diagram_hover_overlay};
 use crate::engine::byte_cache::{digest_hash, digest_key};
 use crate::highlight::run_offloaded;
 use crate::icon::vv_icon;
+use crate::stream_pacer::adaptive_mermaid_throttle;
 use crate::theme::{AdaptiveUi, CODE_FONT_MONO, DIAGRAM_FONT_SANS, vv_pele_palette};
 
 /// Maximum number of rendered Mermaid SVGs retained in the LRU cache.
@@ -156,6 +160,33 @@ pub(crate) fn render_diagram_arc(source: &str, dark: bool, max_width: Option<f32
     result
 }
 
+/// Renders a Mermaid diagram without reading or polluting the global LRU cache (used for
+/// progressive streaming prefixes with `auto_direction: Some(false)` to lock orientation).
+pub(crate) fn render_diagram_streaming_uncached(source: &str, dark: bool, max_width: Option<f32>) -> Result<Arc<RenderedDiagram>, DiagramError> {
+    let max_width_bits = sanitize_max_width(max_width);
+    let palette = vv_pele_palette(dark);
+    let options = RenderOptions {
+        theme_mode: ThemeMode::resolved(palette),
+        font_family: Some(DIAGRAM_FONT_SANS.to_owned()),
+        font_family_mono: Some(CODE_FONT_MONO.to_owned()),
+        max_width: max_width_bits.map(|bits| f64::from(f32::from_bits(bits))),
+        auto_direction: Some(false),
+        ..RenderOptions::default()
+    };
+
+    v_pele::render(source, &options)
+        .map(|rendered| {
+            Arc::new(RenderedDiagram {
+                diagram_type: rendered.diagram_type,
+                svg: rendered.svg,
+                width: (rendered.width as f32).max(1.0),
+                height: (rendered.height as f32).max(1.0),
+                hit_map: rendered.hit_map,
+            })
+        })
+        .map_err(|err| DiagramError { message: err.to_string() })
+}
+
 /// Renders a Mermaid diagram with an optional maximum width constraint (LRU-cached).
 pub fn render_diagram_with_max_width(source: &str, dark: bool, max_width: Option<f32>) -> Result<RenderedDiagram, DiagramError> {
     render_diagram_arc(source, dark, max_width).map(|arc| (*arc).clone())
@@ -222,31 +253,85 @@ pub fn VvDiagram(props: VvDiagramProps, cx: Scope<VvDiagramEvent>) -> impl IntoE
     let image_label = label.clone();
     let placeholder_label = label.clone();
     let async_result: Signal<DiagramAsyncSlot> = signal(None);
+    let last_good: Signal<Option<Arc<RenderedDiagram>>> = signal(None);
+    let streaming_min_h: Signal<f32> = signal(0.0);
     let generation = signal(0u64);
     let latest_gen = Arc::new(AtomicU64::new(0));
     let hovered_node: Signal<Option<usize>> = signal(None);
     let layout_size: Signal<Option<(f32, f32)>> = signal(None);
+    let stream_gate: Rc<RefCell<(usize, Option<Instant>)>> = Rc::new(RefCell::new((0, None)));
 
     // Offload uncached Mermaid layout/SVG rendering off the UI thread with generation cancellation.
+    // While `streaming` is true, repairs complete-line prefixes with locked orientation, throttles
+    // updates to 160ms, bypasses the global LRU cache, and retains `last_good` on transient syntax gaps.
     let effect_latest_gen = Arc::clone(&latest_gen);
+    let effect_gate = Rc::clone(&stream_gate);
     effect(move || {
         let source = props.source.get();
         let max_width = props.max_width.get();
         let is_streaming = props.streaming.get();
         let is_dark = dark();
 
-        let next_gen = generation.get_untracked().wrapping_add(1);
-        generation.set(next_gen);
-        effect_latest_gen.store(next_gen, Ordering::Release);
         hovered_node.set(None);
-        layout_size.set(None);
 
         if is_streaming {
-            async_result.set(None);
+            let Some(repaired) = repair_streaming_prefix(source.as_str()) else {
+                return;
+            };
+            let now = Instant::now();
+            let current_nodes = last_good.get_untracked().map_or(0, |d| d.hit_map.nodes.len());
+            let throttle = adaptive_mermaid_throttle(current_nodes);
+            let should_dispatch = {
+                let mut gate = effect_gate.borrow_mut();
+                let first_frame = last_good.get_untracked().is_none() && gate.1.is_none();
+                let new_line = repaired.complete_lines > gate.0;
+                let throttle_elapsed = gate.1.is_none_or(|prev| now.duration_since(prev) >= throttle);
+                if first_frame || (new_line && throttle_elapsed) {
+                    gate.0 = repaired.complete_lines;
+                    gate.1 = Some(now);
+                    true
+                } else {
+                    false
+                }
+            };
+            if !should_dispatch {
+                return;
+            }
+
+            let next_gen = generation.get_untracked().wrapping_add(1);
+            generation.set(next_gen);
+            effect_latest_gen.store(next_gen, Ordering::Release);
+            let repaired_source = repaired.source;
+            let job_latest_gen = Arc::clone(&effect_latest_gen);
+            spawn(async move {
+                let rendered = run_offloaded(move || {
+                    (job_latest_gen.load(Ordering::Acquire) == next_gen).then(|| render_diagram_streaming_uncached(&repaired_source, is_dark, max_width))
+                })
+                .await;
+                if let Some(Ok(ok_rendered)) = rendered
+                    && generation.get_untracked() == next_gen
+                {
+                    let next_h = ok_rendered.height.min(INTERACTIVE_PREVIEW_VISIBLE_HEIGHT);
+                    if next_h > streaming_min_h.get_untracked() {
+                        streaming_min_h.set(next_h);
+                    }
+                    last_good.set(Some(ok_rendered));
+                }
+            });
             return;
         }
 
-        if cached_render_diagram_arc(source.as_str(), is_dark, max_width).is_some() {
+        // Closed / static diagram: reset stream gate and run full cached render.
+        *effect_gate.borrow_mut() = (0, None);
+        layout_size.set(None);
+        let next_gen = generation.get_untracked().wrapping_add(1);
+        generation.set(next_gen);
+        effect_latest_gen.store(next_gen, Ordering::Release);
+
+        if let Some(cached) = cached_render_diagram_arc(source.as_str(), is_dark, max_width) {
+            if let Ok(ok) = &cached {
+                last_good.set(Some(Arc::clone(ok)));
+            }
             async_result.set(None);
             return;
         }
@@ -261,6 +346,9 @@ pub fn VvDiagram(props: VvDiagramProps, cx: Scope<VvDiagramEvent>) -> impl IntoE
             if let Some(rendered) = rendered
                 && generation.get_untracked() == next_gen
             {
+                if let Ok(ok) = &rendered {
+                    last_good.set(Some(Arc::clone(ok)));
+                }
                 async_result.set(Some((next_gen, rendered)));
             }
         });
@@ -281,7 +369,7 @@ pub fn VvDiagram(props: VvDiagramProps, cx: Scope<VvDiagramEvent>) -> impl IntoE
             let current_gen = generation.get_untracked();
 
             let result = if is_streaming {
-                None
+                last_good.get().map(Ok)
             } else {
                 async_result
                     .with(|slot| match slot {
@@ -289,6 +377,8 @@ pub fn VvDiagram(props: VvDiagramProps, cx: Scope<VvDiagramEvent>) -> impl IntoE
                         Some(_) | None => None,
                     })
                     .or_else(|| cached_render_diagram_arc(source.as_str(), is_dark, max_width))
+                    // Keep showing last_good while the final closed render finishes off-thread (zero flicker).
+                    .or_else(|| last_good.get().map(Ok))
             };
 
             match result {
@@ -328,6 +418,36 @@ pub fn VvDiagram(props: VvDiagramProps, cx: Scope<VvDiagramEvent>) -> impl IntoE
                     let rendered_for_press = Arc::clone(&rendered);
                     let rendered_for_overlay = Arc::clone(&rendered);
 
+                    let header_right: AnyElement = if is_streaming {
+                        let node_count = rendered.hit_map.nodes.len();
+                        let badge = if node_count > 0 { format!("… {node_count}") } else { "…".to_owned() };
+                        text(badge)
+                            .test_id("diagram-streaming-badge")
+                            .font_family(CODE_FONT_MONO)
+                            .text_size(px(10.5))
+                            .text_color(AdaptiveUi::MUTED)
+                            .into_element()
+                    } else {
+                        view()
+                            .test_id("diagram-expand")
+                            .role(AccessibilityRole::Button)
+                            .label(expand_label.clone())
+                            .flex_row()
+                            .items_center()
+                            .gap(px(4.0))
+                            .rounded_sm()
+                            .px(px(6.0))
+                            .py(px(2.0))
+                            .cursor_pointer()
+                            .hover(|s| s.bg(AdaptiveUi::HOVER))
+                            .on_press(move |_: &PressEvent| {
+                                cx.emit(VvDiagramEvent::Press(VvDiagramPressEvent { source: header_source.clone() }));
+                            })
+                            .child(vv_icon().name("enlarge").size(11.0))
+                            .child(text(expand_label).text_size(px(11.0)).text_color(AdaptiveUi::MUTED))
+                            .into_element()
+                    };
+
                     let header = view()
                         .flex_row()
                         .items_center()
@@ -338,27 +458,9 @@ pub fn VvDiagram(props: VvDiagramProps, cx: Scope<VvDiagramEvent>) -> impl IntoE
                         .border_b_1()
                         .border_color(AdaptiveUi::LINE)
                         .child(text("mermaid").font_family(CODE_FONT_MONO).text_size(px(11.0)).text_color(AdaptiveUi::MUTED))
-                        .child(
-                            view()
-                                .test_id("diagram-expand")
-                                .role(AccessibilityRole::Button)
-                                .label(expand_label.clone())
-                                .flex_row()
-                                .items_center()
-                                .gap(px(4.0))
-                                .rounded_sm()
-                                .px(px(6.0))
-                                .py(px(2.0))
-                                .cursor_pointer()
-                                .hover(|s| s.bg(AdaptiveUi::HOVER))
-                                .on_press(move |_: &PressEvent| {
-                                    cx.emit(VvDiagramEvent::Press(VvDiagramPressEvent { source: header_source.clone() }));
-                                })
-                                .child(vv_icon().name("enlarge").size(11.0))
-                                .child(text(expand_label).text_size(px(11.0)).text_color(AdaptiveUi::MUTED)),
-                        );
+                        .child(header_right);
 
-                    let canvas_wrap = view()
+                    let mut canvas_wrap = view()
                         .test_id("diagram-canvas")
                         .relative()
                         .w(relative(1.0))
@@ -375,34 +477,39 @@ pub fn VvDiagram(props: VvDiagramProps, cx: Scope<VvDiagramEvent>) -> impl IntoE
                                 }
                             }
                         })
-                        .on_mouse_move(move |e: &MouseEvent| {
-                            let (lw, lh) = layout_size.get_untracked().unwrap_or((w, h));
-                            if lw > 1.0 && lh > 1.0 {
-                                let nx = f64::from(e.position.x.0 / lw);
-                                let ny = f64::from(e.position.y.0 / lh);
-                                let hit = rendered_for_move.hit_map.hit_test_node(nx, ny);
-                                if hovered_node.get_untracked() != hit {
-                                    hovered_node.set(hit);
-                                }
-                            }
-                        })
-                        .on_mouse_leave(move |_: &MouseEvent| {
-                            hovered_node.set(None);
-                        })
-                        .child(img_el)
-                        .child(dynamic(move || {
-                            let idx = hovered_node.get()?;
-                            let (lw, lh) = layout_size.get().unwrap_or((w, h));
-                            Some(render_diagram_hover_overlay(
-                                &rendered_for_overlay.hit_map,
-                                idx,
-                                lw,
-                                lh,
-                                Some(INTERACTIVE_PREVIEW_VISIBLE_HEIGHT),
-                            ))
-                        }));
+                        .child(img_el);
 
-                    let preview_body = view()
+                    if !is_streaming {
+                        canvas_wrap = canvas_wrap
+                            .on_mouse_move(move |e: &MouseEvent| {
+                                let (lw, lh) = layout_size.get_untracked().unwrap_or((w, h));
+                                if lw > 1.0 && lh > 1.0 {
+                                    let nx = f64::from(e.position.x.0 / lw);
+                                    let ny = f64::from(e.position.y.0 / lh);
+                                    let hit = rendered_for_move.hit_map.hit_test_node(nx, ny);
+                                    if hovered_node.get_untracked() != hit {
+                                        hovered_node.set(hit);
+                                    }
+                                }
+                            })
+                            .on_mouse_leave(move |_: &MouseEvent| {
+                                hovered_node.set(None);
+                            })
+                            .child(dynamic(move || {
+                                let idx = hovered_node.get()?;
+                                let (lw, lh) = layout_size.get().unwrap_or((w, h));
+                                Some(render_diagram_hover_overlay(
+                                    &rendered_for_overlay.hit_map,
+                                    idx,
+                                    lw,
+                                    lh,
+                                    Some(INTERACTIVE_PREVIEW_VISIBLE_HEIGHT),
+                                ))
+                            }));
+                    }
+
+                    let min_h_envelope = if is_streaming { streaming_min_h.get_untracked() } else { 0.0 };
+                    let mut preview_body = view()
                         .test_id("diagram-preview")
                         .role(AccessibilityRole::Button)
                         .label(preview_label)
@@ -411,6 +518,9 @@ pub fn VvDiagram(props: VvDiagramProps, cx: Scope<VvDiagramEvent>) -> impl IntoE
                         .cursor_pointer()
                         .hover(|s| s.bg(AdaptiveUi::HOVER))
                         .on_press(move |ev: &PressEvent| {
+                            if is_streaming {
+                                return;
+                            }
                             let (lw, lh) = layout_size.get_untracked().unwrap_or((w, h));
                             // Press position is relative to preview_body (10px padding around canvas_wrap).
                             let hit = hovered_node.get_untracked().or_else(|| {
@@ -441,6 +551,10 @@ pub fn VvDiagram(props: VvDiagramProps, cx: Scope<VvDiagramEvent>) -> impl IntoE
                             cx.emit(VvDiagramEvent::Press(VvDiagramPressEvent { source: body_source.clone() }));
                         })
                         .child(canvas_wrap);
+
+                    if min_h_envelope > 1.0 {
+                        preview_body = preview_body.min_h(px(min_h_envelope + 20.0));
+                    }
 
                     view()
                         .flex_col()

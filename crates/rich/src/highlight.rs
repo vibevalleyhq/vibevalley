@@ -17,8 +17,8 @@ use nsh_base::editor::{EditorHighlighter, EditorText, EditorTextEdit, EditorToke
 
 use crate::engine::byte_cache::{digest_hash, digest_key};
 use v_shiki::{
-    FontStyle, Grammar, Highlighter, OnigEngine, RawGrammar, RawTheme, Rgba, ShikiError, StateStack, StyledSpan, Theme, is_plain_lang, parse_grammar_json,
-    parse_theme_json, split_lines,
+    EncodedTokenAttributes, FontStyle, Grammar, Highlighter, OnigEngine, RawGrammar, RawTheme, Rgba, ShikiError, StateStack, StyledSpan, Theme, is_plain_lang,
+    normalize_theme, parse_grammar_json, parse_theme_json, split_lines,
 };
 
 use crate::grammars::{BUNDLED_GRAMMARS, MERMAID_LANGUAGE};
@@ -127,10 +127,42 @@ impl From<StyledSpan> for CodeSpan {
     }
 }
 
+struct CompiledThemeCache {
+    theme_name: String,
+    theme: Arc<Theme>,
+    colors: Vec<Option<Rgba>>,
+    fg: Option<Rgba>,
+    bg: Option<Rgba>,
+}
+
+impl CompiledThemeCache {
+    fn from_raw(raw: &RawTheme, fallback_name: &str) -> Self {
+        let resolved = normalize_theme(raw);
+        let theme_name = if resolved.name.is_empty() {
+            fallback_name.to_owned()
+        } else {
+            resolved.name.clone()
+        };
+        let fg = Rgba::from_hex(&resolved.fg);
+        let bg = Rgba::from_hex(&resolved.bg);
+        let theme = Arc::new(resolved.compile());
+        let colors: Vec<Option<Rgba>> = theme.color_map().iter().map(|hex| Rgba::from_hex(hex)).collect();
+        Self {
+            theme_name,
+            theme,
+            colors,
+            fg,
+            bg,
+        }
+    }
+}
+
 struct ShikiEngine {
     highlighter: Highlighter<OnigEngine>,
     grammars: BTreeMap<String, Arc<Grammar<OnigEngine>>>,
     editor_theme: Arc<Theme>,
+    light_compiled: Arc<CompiledThemeCache>,
+    dark_compiled: Arc<CompiledThemeCache>,
 }
 
 impl ShikiEngine {
@@ -138,7 +170,9 @@ impl ShikiEngine {
         let mut highlighter = Highlighter::with_default_engine();
         let light_raw = vv_shiki_light_theme();
         let dark_raw = vv_shiki_dark_theme();
-        let editor_theme = Arc::new(Theme::create_from_raw_theme(&light_raw, None));
+        let light_compiled = Arc::new(CompiledThemeCache::from_raw(&light_raw, SHIKI_LIGHT_THEME));
+        let dark_compiled = Arc::new(CompiledThemeCache::from_raw(&dark_raw, SHIKI_DARK_THEME));
+        let editor_theme = Arc::clone(&light_compiled.theme);
         highlighter.load_theme(light_raw);
         highlighter.load_theme(dark_raw);
 
@@ -146,6 +180,8 @@ impl ShikiEngine {
             highlighter,
             grammars: BTreeMap::new(),
             editor_theme,
+            light_compiled,
+            dark_compiled,
         };
 
         for bundled in BUNDLED_GRAMMARS {
@@ -339,16 +375,10 @@ pub(crate) fn cached_highlight_code_arc(code: &str, language: Option<&str>, dark
     })
 }
 
-pub(crate) fn highlight_code_arc(code: &str, language: Option<&str>, dark: bool) -> Arc<HighlightedCode> {
+pub(crate) fn insert_highlighted_code_cache(code: &str, language: Option<&str>, dark: bool, result: Arc<HighlightedCode>) {
     let trimmed_lang = language.unwrap_or("").trim();
     let (code_len, code_sha256) = digest_key(code);
     let hash = code_cache_hash(code_len, &code_sha256, trimmed_lang, dark);
-    if let Some(hit) = code_cache().lock().unwrap_or_else(|p| p.into_inner()).get_by(hash, |k| {
-        k.dark == dark && k.code_len == code_len && k.code_sha256 == code_sha256 && k.language.eq_ignore_ascii_case(trimmed_lang)
-    }) {
-        return hit;
-    }
-    let result = Arc::new(engine().read().unwrap_or_else(|p| p.into_inner()).highlight_code(code, language, dark));
     let weight = highlighted_code_bytes(&result) + trimmed_lang.len();
     let key = CodeCacheKey {
         dark,
@@ -359,10 +389,217 @@ pub(crate) fn highlight_code_arc(code: &str, language: Option<&str>, dark: bool)
     code_cache()
         .lock()
         .unwrap_or_else(|p| p.into_inner())
-        .insert_by(hash, key, Arc::clone(&result), weight, |k| {
+        .insert_by(hash, key, result, weight, |k| {
             k.dark == dark && k.code_len == code_len && k.code_sha256 == code_sha256 && k.language.eq_ignore_ascii_case(trimmed_lang)
         });
+}
+
+pub(crate) fn highlight_code_arc(code: &str, language: Option<&str>, dark: bool) -> Arc<HighlightedCode> {
+    let trimmed_lang = language.unwrap_or("").trim();
+    let (code_len, code_sha256) = digest_key(code);
+    let hash = code_cache_hash(code_len, &code_sha256, trimmed_lang, dark);
+    if let Some(hit) = code_cache().lock().unwrap_or_else(|p| p.into_inner()).get_by(hash, |k| {
+        k.dark == dark && k.code_len == code_len && k.code_sha256 == code_sha256 && k.language.eq_ignore_ascii_case(trimmed_lang)
+    }) {
+        return hit;
+    }
+    let result = Arc::new(engine().read().unwrap_or_else(|p| p.into_inner()).highlight_code(code, language, dark));
+    insert_highlighted_code_cache(code, language, dark, Arc::clone(&result));
     result
+}
+
+/// Incremental `O(L)` line-frontier syntax highlighter for streaming code blocks.
+///
+/// Commits completed `\n`-terminated lines once and advances the TextMate [`StateStack`] frontier
+/// forward without ever re-tokenizing earlier lines or writing intermediate prefixes into the
+/// global LRU cache. On stream completion, [`Self::finish`] promotes the final `Arc<HighlightedCode>`
+/// directly into the global cache with zero redundant tokenization.
+pub struct IncrementalCodeHighlighter {
+    language: Option<String>,
+    dark: bool,
+    grammar: Option<Arc<Grammar<OnigEngine>>>,
+    theme: Arc<CompiledThemeCache>,
+    committed_source: String,
+    committed_lines: Vec<HighlightedLine>,
+    frontier_state: StateStack,
+    trailing_cache: Option<(String, HighlightedLine)>,
+    total_lines_tokenized: usize,
+}
+
+impl IncrementalCodeHighlighter {
+    pub fn new(language: Option<&str>, dark: bool) -> Self {
+        let lang_owned = language.map(str::trim).filter(|s| !s.is_empty()).map(str::to_owned);
+        let guard = engine().read().unwrap_or_else(|p| p.into_inner());
+        let grammar = lang_owned.as_deref().and_then(|l| guard.resolve_grammar(l));
+        let theme = if dark {
+            Arc::clone(&guard.dark_compiled)
+        } else {
+            Arc::clone(&guard.light_compiled)
+        };
+        drop(guard);
+
+        Self {
+            language: lang_owned,
+            dark,
+            grammar,
+            theme,
+            committed_source: String::new(),
+            committed_lines: Vec::new(),
+            frontier_state: StateStack::initial(),
+            trailing_cache: None,
+            total_lines_tokenized: 0,
+        }
+    }
+
+    /// Reconfigures language or theme mode, resetting line state only when they actually change.
+    pub fn reconfigure(&mut self, language: Option<&str>, dark: bool) {
+        let normalized = language.map(str::trim).filter(|s| !s.is_empty());
+        if self.language.as_deref() == normalized && self.dark == dark {
+            return;
+        }
+        *self = Self::new(normalized, dark);
+    }
+
+    /// Total number of individual lines tokenized across all streaming updates so far.
+    pub fn total_lines_tokenized(&self) -> usize {
+        self.total_lines_tokenized
+    }
+
+    /// Incrementally highlights `code`, tokenizing only newly appended lines past the committed frontier.
+    /// Does not write to the global LRU cache.
+    pub fn update(&mut self, code: &str) -> Arc<HighlightedCode> {
+        self.update_with_tail_mode(code, true)
+    }
+
+    /// Incrementally highlights `code` while controlling whether the unfinished trailing line
+    /// (not yet terminated by `\n`) is tokenized on this tick.
+    ///
+    /// During rapid burst arrival, passing `highlight_partial_tail = false` avoids re-running
+    /// Oniguruma regexes multiple times on the same half-typed line while keeping every committed
+    /// line 100% syntax-highlighted at `O(1)` per line.
+    pub fn update_with_tail_mode(&mut self, code: &str, highlight_partial_tail: bool) -> Arc<HighlightedCode> {
+        let normalized_owned;
+        let text: &str = if code.contains('\r') {
+            normalized_owned = code.replace("\r\n", "\n").replace('\r', "\n");
+            &normalized_owned
+        } else {
+            code
+        };
+
+        // Reset only if the text stopped being an append-only extension of our committed prefix.
+        if !text.starts_with(&self.committed_source) {
+            self.committed_source.clear();
+            self.committed_lines.clear();
+            self.frontier_state = StateStack::initial();
+            self.trailing_cache = None;
+        }
+
+        let rem = &text[self.committed_source.len()..];
+        let mut consumed = 0usize;
+
+        while let Some(rel_nl) = rem[consumed..].find('\n') {
+            let line = &rem[consumed..consumed + rel_nl];
+            let (hl_line, next_state) = self.tokenize_one_line(line, &self.frontier_state);
+            self.committed_lines.push(hl_line);
+            self.frontier_state = next_state;
+            self.total_lines_tokenized += 1;
+            consumed += rel_nl + 1;
+        }
+
+        if consumed > 0 {
+            self.committed_source.push_str(&rem[..consumed]);
+            self.trailing_cache = None;
+        }
+
+        let trailing = &rem[consumed..];
+        let needs_empty_tail = trailing.is_empty() && (self.committed_lines.is_empty() || text.ends_with('\n'));
+        let mut lines = Vec::with_capacity(self.committed_lines.len() + usize::from(!trailing.is_empty() || needs_empty_tail));
+        lines.extend(self.committed_lines.iter().cloned());
+
+        if !trailing.is_empty() {
+            let hl_tail = if highlight_partial_tail {
+                match &self.trailing_cache {
+                    Some((cached_text, cached_line)) if cached_text == trailing => cached_line.clone(),
+                    _ => {
+                        let (hl_line, _) = self.tokenize_one_line(trailing, &self.frontier_state);
+                        self.total_lines_tokenized += 1;
+                        self.trailing_cache = Some((trailing.to_owned(), hl_line.clone()));
+                        hl_line
+                    }
+                }
+            } else {
+                HighlightedLine {
+                    text: trailing.to_owned(),
+                    spans: Vec::new(),
+                }
+            };
+            lines.push(hl_tail);
+        } else if needs_empty_tail {
+            lines.push(HighlightedLine {
+                text: String::new(),
+                spans: Vec::new(),
+            });
+        }
+
+        Arc::new(HighlightedCode {
+            lines,
+            theme_name: self.theme.theme_name.clone(),
+            fg: self.theme.fg,
+            bg: self.theme.bg,
+            highlighted: self.grammar.is_some(),
+        })
+    }
+
+    /// Finalizes streaming highlighting and promotes the completed `Arc<HighlightedCode>` into
+    /// the global LRU cache with zero duplicate tokenization.
+    pub fn finish(&mut self, code: &str) -> Arc<HighlightedCode> {
+        let result = self.update(code);
+        insert_highlighted_code_cache(code, self.language.as_deref(), self.dark, Arc::clone(&result));
+        result
+    }
+
+    fn tokenize_one_line(&self, line: &str, prev_state: &StateStack) -> (HighlightedLine, StateStack) {
+        let Some(grammar) = &self.grammar else {
+            return (
+                HighlightedLine {
+                    text: line.to_owned(),
+                    spans: Vec::new(),
+                },
+                prev_state.clone(),
+            );
+        };
+        let Ok(binary) = grammar.tokenize_line2_with_theme(line, Some(prev_state), &self.theme.theme, Some(LINE_TIME_LIMIT)) else {
+            return (
+                HighlightedLine {
+                    text: line.to_owned(),
+                    spans: Vec::new(),
+                },
+                prev_state.clone(),
+            );
+        };
+        let token_count = binary.tokens.len() / 2;
+        let mut spans = Vec::with_capacity(token_count);
+        for j in 0..token_count {
+            let start = binary.tokens[2 * j] as usize;
+            let next_start = if j + 1 < token_count { binary.tokens[2 * j + 2] as usize } else { line.len() };
+            if start >= next_start || start >= line.len() {
+                continue;
+            }
+            let end = next_start.min(line.len());
+            if !line.is_char_boundary(start) || !line.is_char_boundary(end) {
+                continue;
+            }
+            let attrs = EncodedTokenAttributes(binary.tokens[2 * j + 1]);
+            let fg = self.theme.colors.get(attrs.foreground() as usize).copied().flatten();
+            spans.push(CodeSpan {
+                range: start..end,
+                fg,
+                bg: None,
+                font_style: attrs.font_style(),
+            });
+        }
+        (HighlightedLine { text: line.to_owned(), spans }, binary.rule_stack)
+    }
 }
 
 /// Looks up a previously highlighted code block in the LRU cache without running tokenization.
@@ -747,5 +984,29 @@ mod tests {
 
         let cached = cached_highlight_code(&sample, Some("rust"), true).expect("cached hit");
         assert_eq!(cached, first);
+    }
+
+    #[test]
+    fn incremental_code_highlighter_propagates_multiline_state_and_matches_full_highlight() {
+        let code = "/* multi-line\n   block comment */\npub fn add(a: i32, b: i32) -> i32 {\n    a + b\n}\n";
+        let mut inc = IncrementalCodeHighlighter::new(Some("rust"), false);
+
+        for chunk_end in [10, 14, 30, 36, 55, code.len()] {
+            let _ = inc.update(&code[..chunk_end]);
+        }
+        let streamed = inc.update(code);
+        let full = highlight_code(code, Some("rust"), false);
+
+        assert!(streamed.highlighted);
+        assert_eq!(streamed.lines.len(), full.lines.len());
+        for (idx, (a, b)) in streamed.lines.iter().zip(full.lines.iter()).enumerate() {
+            assert_eq!(a.text, b.text, "line {idx} text mismatch");
+            assert_eq!(a.spans, b.spans, "line {idx} spans mismatch (multiline state lost)");
+        }
+        assert!(
+            inc.total_lines_tokenized() <= 10,
+            "expected near-linear tokenized line count, got {}",
+            inc.total_lines_tokenized()
+        );
     }
 }
