@@ -92,9 +92,9 @@ forbid = ["sqlx", "sea-orm", "reqwest", "axum", "vibevalley-"]
 fix = "Keep `v/component` domain-agnostic with zero VibeValley product, SQL, or server dependencies."
 
 [[guard.crate_layer_bans]]
-manifest = "crates/whiteboard/Cargo.toml"
-forbid = ["tokio", "tokio-util", "sqlx", "sea-orm", "reqwest", "axum"]
-fix = "Keep `crates/whiteboard` pure sync on `v-core` with `default-features = false`."
+manifest = "v/whiteboard/Cargo.toml"
+forbid = ["tokio", "tokio-util", "sqlx", "sea-orm", "reqwest", "axum", "vibevalley-"]
+fix = "Keep `v/whiteboard` pure sync on `v-core` with `default-features = false` and zero VibeValley product dependencies."
 
 [[guard.crate_layer_bans]]
 manifest = "crates/note/Cargo.toml"
@@ -238,7 +238,7 @@ fix = "Pass plain values/timestamps into pure domain functions."
 
 [[guard.rules]]
 id = "pure-render-no-async-rt"
-in = ["v/gfx/src/**/*.rs", "v/diorama/src/**/*.rs", "crates/whiteboard/src/**/*.rs"]
+in = ["v/gfx/src/**/*.rs", "v/diorama/src/**/*.rs", "v/whiteboard/src/**/*.rs"]
 skip_tests = true
 patterns = ["tokio::", "v_core::rt", "v_core::task", "v_core::git", "v_core::fs", "v_core::process", "v_core::storage"]
 message = "async runtime or IO module referenced in pure sync rendering crate"
@@ -749,17 +749,8 @@ globs = ["crates/server/**", "crates/store-sql/**", "crates/protocol/**", "crate
 target_cut_pct = 22
 
 [doctor.battlefields.domain_crates]
-label = "Core, Note, Agent, Media, Rich & Whiteboard"
-globs = [
-  "crates/core/**",
-  "crates/note/**",
-  "crates/agent/**",
-  "crates/media/**",
-  "crates/rich/**",
-  "crates/whiteboard/**",
-  "crates/env/**",
-  "crates/workspace/**",
-]
+label = "Core, Note, Agent, Media & Rich"
+globs = ["crates/core/**", "crates/note/**", "crates/agent/**", "crates/media/**", "crates/rich/**", "crates/env/**", "crates/workspace/**"]
 target_cut_pct = 20
 
 [doctor.battlefields.mac_native]

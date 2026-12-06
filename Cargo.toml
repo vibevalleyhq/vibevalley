@@ -15,6 +15,7 @@ members = [
   "v/genui",
   "v/markdown",
   "v/component",
+  "v/whiteboard",
   "v/gfx",
   "v/diorama",
   "v/ward",
@@ -26,7 +27,6 @@ members = [
   "crates/media",
   "crates/store-sql",
   "crates/rich",
-  "crates/whiteboard",
   "crates/workspace",
   "crates/server",
   "crates/cli",
@@ -119,12 +119,12 @@ v-pele = { path = "v/pele" }
 v-gfx = { path = "v/gfx" }
 v-term = { path = "v/term" }
 v-vfs = { path = "v/vfs" }
+v-whiteboard = { path = "v/whiteboard" }
 vibevalley-protocol = { path = "crates/protocol" }
 vibevalley-rich = { path = "crates/rich" }
 vibevalley-server = { path = "crates/server" }
 v-shiki = { path = "v/shiki" }
 vibevalley-store-sql = { path = "crates/store-sql" }
-vibevalley-whiteboard = { path = "crates/whiteboard" }
 vibevalley-workspace = { path = "crates/workspace" }
 wgpu = "29.0.4"
 which = "8.0.6"
@@ -199,15 +199,15 @@ strip = "none"
 debug = false
 strip = "none"
 
+[profile.dev.package.v-whiteboard]
+debug = false
+strip = "none"
+
 [profile.dev.package.vibevalley-protocol]
 debug = false
 strip = "none"
 
 [profile.dev.package.vibevalley-rich]
-debug = false
-strip = "none"
-
-[profile.dev.package.vibevalley-whiteboard]
 debug = false
 strip = "none"
 

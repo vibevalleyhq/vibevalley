@@ -13094,6 +13094,25 @@ dependencies = [
 ]
 
 [[package]]
+name = "v-whiteboard"
+version = "0.1.0"
+dependencies = [
+ "base64 0.23.1",
+ "nsh-core",
+ "quick-xml 0.42.0",
+ "resvg 0.48.1",
+ "roxmltree 0.21.2",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+ "usvg 0.48.1",
+ "v-canvas",
+ "v-component",
+ "v-core",
+ "v-gfx",
+]
+
+[[package]]
 name = "v_frame"
 version = "0.3.9"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -13266,6 +13285,7 @@ dependencies = [
  "v-net",
  "v-term",
  "v-vfs",
+ "v-whiteboard",
  "vibevalley-core",
  "vibevalley-env",
  "vibevalley-media",
@@ -13273,7 +13293,6 @@ dependencies = [
  "vibevalley-protocol",
  "vibevalley-rich",
  "vibevalley-server",
- "vibevalley-whiteboard",
  "vibevalley-workspace",
  "zip",
 ]
@@ -13319,6 +13338,7 @@ dependencies = [
  "uuid",
  "v-core",
  "v-net",
+ "v-whiteboard",
  "vibevalley-core",
  "vibevalley-env",
  "vibevalley-protocol",
@@ -13439,28 +13459,6 @@ dependencies = [
  "v-db",
  "vibevalley-core",
  "vibevalley-env",
- "vibevalley-note",
- "vibevalley-protocol",
-]
-
-[[package]]
-name = "vibevalley-whiteboard"
-version = "0.1.0"
-dependencies = [
- "base64 0.23.1",
- "nsh-core",
- "quick-xml 0.42.0",
- "resvg 0.48.1",
- "roxmltree 0.21.2",
- "serde",
- "serde_json",
- "thiserror 2.0.21",
- "usvg 0.48.1",
- "v-canvas",
- "v-component",
- "v-core",
- "v-gfx",
- "vibevalley-core",
  "vibevalley-note",
  "vibevalley-protocol",
 ]

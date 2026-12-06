@@ -3,10 +3,7 @@
 //! templates ([`template`]), meeting summary/CRDT projection ([`summary`]), and
 //! live collaborator presence ([`presence`]).
 
-pub mod codec;
 mod layout;
-pub mod model;
-pub mod presence;
 mod summary;
 mod template;
 
@@ -14,7 +11,7 @@ mod template;
 mod tests;
 
 pub const BOARD_FILE_PATH: &str = "structure/board.json";
-pub const CANVAS_SCHEMA_VERSION: i64 = 1;
+pub use v_whiteboard::engine::{CANVAS_SCHEMA_VERSION, codec, model, presence};
 
 pub use codec::{
     CodecError, WhiteboardEntry, WhiteboardEntryKind, WhiteboardEntryOp, WhiteboardWriteInput, WirePresence, board_file_entries, decode_board_entries,

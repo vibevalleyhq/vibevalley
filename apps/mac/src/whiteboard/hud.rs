@@ -6,11 +6,11 @@ use gpui::{
     AnyElement, Context, FontWeight, InteractiveElement as _, IntoElement, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, ParentElement as _,
     StatefulInteractiveElement as _, Styled as _, canvas, div, px, rgb,
 };
-use vibevalley_core::i18n::t_in;
-use vibevalley_whiteboard::engine::{
+use v_whiteboard::engine::{
     AlignOp, ArrowCurve, BoardAction, DistributeAxis, ElementKind, MINIMAP_DEFAULT_HEIGHT, MINIMAP_DEFAULT_WIDTH, ShapeKind, StrokeStyle, Tool, WbFill,
     paint_minimap_painter,
 };
+use vibevalley_core::i18n::t_in;
 
 use super::WhiteboardView;
 use super::chrome::{WbIcon, floating_card, floating_pill, hex_hsla, pill_divider, pill_icon_btn, pill_text_btn};

@@ -1,7 +1,7 @@
 use std::collections::BTreeMap;
 
 use v_canvas::{Canvas, End, Node as CanvasNode, Side};
-use vibevalley_whiteboard::engine::{
+use v_whiteboard::engine::{
     AlignOp, AnchorSide, ArrowCurve, ArrowEndpoint, ArrowHead, BoardAction, BoardCommand, BoardDoc, Camera, ControllerEffect, DEFAULT_HISTORY_LIMIT,
     DistributeAxis, ElementId, ElementKind, ElementRecord, ExtraFields, GridStyle, InkMode, MilestoneKind, Modifiers, Point2, PointerButton, PointerInput,
     Presence, PresenceColor, PresenceKind, PresenceViewport, Rect2, STICKERS, ShapeKind, SnapConfig, SnapGuide, SpatialIndex, StrokePoint, StrokeStyle,
@@ -553,7 +553,7 @@ fn snap_align_distribute_and_tidy_grid() {
         &doc,
         &lookup,
         &ElementId::new("c"),
-        vibevalley_whiteboard::engine::ResizeHandle8::Se,
+        v_whiteboard::engine::ResizeHandle8::Se,
         Rect2::new(425.0, 104.0, 120.0, 74.0),
         &cfg,
     );
@@ -1166,7 +1166,7 @@ fn regression_whiteboard_entry_deserializes_note_id_and_artifact_id_wire_shapes(
 fn regression_remote_delta_refits_untouched_camera_and_selection_region_dedups_cursor_pill() {
     use nsh_core::canvas::CanvasOp;
     use std::collections::BTreeSet;
-    use vibevalley_whiteboard::engine::{FramePaintInput, paint_board_frame};
+    use v_whiteboard::engine::{FramePaintInput, paint_board_frame};
 
     let make_card = |id: &str, x: f64, y: f64, w: f64, h: f64| {
         ElementRecord::new(
@@ -1313,7 +1313,7 @@ fn regression_remote_delta_refits_untouched_camera_and_selection_region_dedups_c
 fn split_text_runs_lifts_upright_text_out_of_the_frame_and_keeps_the_rest() {
     use nsh_core::canvas::{CanvasOp, CanvasTextAlign, CanvasTextBaseline};
     use nsh_core::prelude::{Bounds, Painter, point, px, radians, rgb, size};
-    use vibevalley_whiteboard::engine::{TextRunAlign, split_text_runs};
+    use v_whiteboard::engine::{TextRunAlign, split_text_runs};
 
     let ink = rgb(0x112233).to_hsla();
     let drawing = Painter::new()
@@ -1399,7 +1399,7 @@ fn split_text_runs_lifts_upright_text_out_of_the_frame_and_keeps_the_rest() {
 fn split_text_runs_records_opaque_shapes_painted_over_earlier_text() {
     use nsh_core::canvas::CanvasTextBaseline;
     use nsh_core::prelude::{Bounds, Painter, point, px, rgb, size};
-    use vibevalley_whiteboard::engine::{ScreenRect, split_text_runs};
+    use v_whiteboard::engine::{ScreenRect, split_text_runs};
 
     let paper = rgb(0xffffff).to_hsla();
     let ink = rgb(0x000000).to_hsla();
@@ -1452,7 +1452,7 @@ fn text_run_line_box_and_visible_pieces_follow_canvas_placement() {
     use nsh_core::canvas::{CanvasFont, CanvasTextBaseline};
     use nsh_core::{Color, prelude::px};
     use std::sync::Arc;
-    use vibevalley_whiteboard::engine::{ScreenRect, TextRun, TextRunAlign, TextRunMetrics, visible_pieces};
+    use v_whiteboard::engine::{ScreenRect, TextRun, TextRunAlign, TextRunMetrics, visible_pieces};
 
     let metrics = TextRunMetrics {
         width: 40.0,
@@ -1520,7 +1520,7 @@ fn text_run_line_box_and_visible_pieces_follow_canvas_placement() {
 fn split_text_runs_of_a_board_frame_leaves_no_fill_text_for_unrotated_elements() {
     use nsh_core::canvas::CanvasOp;
     use std::collections::BTreeSet;
-    use vibevalley_whiteboard::engine::{FramePaintInput, paint_board_frame, split_text_runs};
+    use v_whiteboard::engine::{FramePaintInput, paint_board_frame, split_text_runs};
 
     let doc = build_template_doc(TemplateKind::Timeline, &TemplateCopy::zh());
     let mut ctrl = WhiteboardController::new(doc);

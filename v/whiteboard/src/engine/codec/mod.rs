@@ -1,7 +1,9 @@
 mod board_file;
 mod decode;
 mod encode;
-pub(crate) mod wire;
+#[cfg(feature = "paint")]
+mod json_canvas;
+pub mod wire;
 
 pub use board_file::{
     board_file_entries, decode_board_json, encode_board_json, encode_board_meta_value, grid_style_from_value, grid_style_str, parse_board_json,
@@ -14,4 +16,6 @@ pub use decode::{
 pub use encode::{
     encode_element_delete, encode_element_json, encode_element_patch, encode_element_value, encode_element_write, encode_meta_write, encode_presence_write,
 };
+#[cfg(feature = "paint")]
+pub use json_canvas::import_json_canvas;
 pub use wire::{CodecError, WhiteboardEntry, WhiteboardEntryKind, WhiteboardEntryOp, WhiteboardWriteInput, WirePresence};

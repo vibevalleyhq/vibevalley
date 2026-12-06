@@ -229,8 +229,8 @@ pub fn board_file_entries(raw: &str, title: &str, seq: i64) -> Vec<WhiteboardEnt
 
 #[cfg(test)]
 mod tests {
+    use super::super::decode_board_entries;
     use super::*;
-    use crate::canvas::codec::decode_board_entries;
 
     #[test]
     fn reads_meta_and_elements_in_file_order() {

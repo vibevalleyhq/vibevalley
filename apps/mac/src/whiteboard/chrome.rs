@@ -1,5 +1,5 @@
 //! Native GPUI chrome primitives and crisp vector icons for [`super::WhiteboardView`],
-//! matching `crates/whiteboard/src/ui/chrome.rs` 1-to-1.
+//! matching `v/whiteboard/src/ui/chrome.rs` 1-to-1.
 
 use gpui::{
     AnyElement, Bounds, Div, FontWeight, Hsla, InteractiveElement as _, IntoElement, MouseButton, ParentElement as _, PathBuilder, Pixels, SharedString,

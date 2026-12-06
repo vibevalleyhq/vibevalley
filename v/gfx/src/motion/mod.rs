@@ -1,6 +1,6 @@
 //! Pure-Rust 2D motion scene engine (`dolly`) and hand-drawn rough marks geometry (`marks`).
 //!
-//! Zero GPUI / UI-framework dependencies so `vibevalley-whiteboard`, `vibevalley-export`,
+//! Zero GPUI / UI-framework dependencies so `v-whiteboard`, `vibevalley-export`,
 //! `vibevalley-note`, and `vibevalley-server` can all share one deterministic 2D motion
 //! and hand-drawn stroke foundation.
 

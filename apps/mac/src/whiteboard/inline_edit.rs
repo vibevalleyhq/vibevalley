@@ -9,14 +9,14 @@ use gpui::{
     AnyElement, App, Bounds, ClipboardItem, Context, Entity, FocusHandle, FontWeight, InputHandler, InteractiveElement as _, IntoElement, KeyDownEvent,
     MouseButton, ParentElement as _, Pixels, Point, Styled as _, UTF16Selection, Window, canvas, div, px,
 };
-use vibevalley_whiteboard::engine::{ElementKind, InlineEditTarget, Point2, Rect2, ShapeKind, resolve_arrow_label_positions, route_arrow, sample_polyline};
+use v_whiteboard::engine::{ElementKind, InlineEditTarget, Point2, Rect2, ShapeKind, resolve_arrow_label_positions, route_arrow, sample_polyline};
 
 use super::WhiteboardView;
 use crate::theme::Palette;
 
 #[derive(Debug, Clone)]
 pub(super) struct InlineEditState {
-    pub(super) id: vibevalley_whiteboard::engine::ElementId,
+    pub(super) id: v_whiteboard::engine::ElementId,
     pub(super) milestone_index: Option<usize>,
     pub(super) title: String,
     pub(super) body: String,
@@ -671,7 +671,7 @@ impl WhiteboardView {
         Some(div().absolute().left(px(layout.x)).top(px(layout.y)).child(surface).into_any_element())
     }
 
-    fn inline_layout(&self, id: &vibevalley_whiteboard::engine::ElementId, milestone_index: Option<usize>, zoom: f32) -> Option<InlineLayout> {
+    fn inline_layout(&self, id: &v_whiteboard::engine::ElementId, milestone_index: Option<usize>, zoom: f32) -> Option<InlineLayout> {
         let el = self.controller.doc.element(id)?;
         let cam = &self.controller.camera;
         let to_screen = |r: Rect2| -> (f32, f32, f32, f32) {
@@ -771,7 +771,7 @@ impl WhiteboardView {
 
 #[cfg(test)]
 mod tests {
-    use vibevalley_whiteboard::engine::{ElementId, InlineEditTarget, Rect2};
+    use v_whiteboard::engine::{ElementId, InlineEditTarget, Rect2};
 
     use super::*;
 

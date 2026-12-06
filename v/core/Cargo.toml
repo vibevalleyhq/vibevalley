@@ -8,7 +8,7 @@ description = "v framework core: lifecycle, events, queues, schedules, caches, c
 [features]
 default = ["rt"]
 # Async runtime, task tree, queue, event bus, fs, process, git, storage, and tracing stack.
-# Pure zero-Tokio crates (`v-gfx`, `v-diorama`, `vibevalley-whiteboard`) disable default features
+# Pure zero-Tokio crates (`v-gfx`, `v-diorama`, `v-whiteboard`, `v-chart`) disable default features
 # so they only compile pure sync primitives (`audio`, `auth`, `cache::{lru,ttl}`, `core`, `crypt`, `geom`, `id`).
 rt = [
   "dep:backon",

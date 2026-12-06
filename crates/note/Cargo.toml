@@ -18,6 +18,7 @@ manager = [
 [dependencies]
 v-core = { workspace = true }
 v-net = { workspace = true, optional = true }
+v-whiteboard = { path = "../../v/whiteboard", default-features = false }
 vibevalley-core = { workspace = true }
 vibevalley-protocol = { workspace = true }
 vibevalley-env = { workspace = true }
