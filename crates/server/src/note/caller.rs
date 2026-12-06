@@ -9,10 +9,10 @@ use vibevalley_protocol::{
     ApiError, BaseColumnMutateRequest, BaseCreateRequest, BaseCreateResult, BaseRowMutateRequest, BaseUpsertRowRequest, BaseViewMutateRequest,
     BaseViewSnapshot, Caller, ComparePair, DocView, IssueEvidenceInput, Note as Wire, NoteAnnotationDeleteRequest, NoteAnnotationMutationResult,
     NoteAnnotationUpsertRequest, NoteCanvasAddStickyRequest, NoteCanvasAllocateFrameRequest, NoteCanvasApplyTemplateRequest, NoteCanvasApplyTemplateResult,
-    NoteCanvasDrawFlowchartRequest, NoteCanvasFrameResult, NoteCanvasMutationResult, NoteCanvasPinImageRequest, NoteCollabImportRequest,
-    NoteCollabImportResult, NoteDocAppendBlockRequest, NoteDocApplyOpsRequest, NoteFileDeleteRequest, NoteFileDeleteResult, NoteFileWriteRequest,
-    NoteFileWriteResult, NoteHistoryForkRequest, NoteHistoryRestoreRequest, NoteHistoryUndoOriginRequest, NoteRequest, NoteReviewSyncRequest,
-    NoteReviewSyncResult, NoteSuggestionAcceptInput, NoteSuggestionCreateInput, NoteVersionRequest, Suggestion,
+    NoteCanvasDrawFlowchartRequest, NoteCanvasFrameResult, NoteCanvasMutationResult, NoteCanvasPatchRequest, NoteCanvasPinImageRequest,
+    NoteCollabImportRequest, NoteCollabImportResult, NoteDocAppendBlockRequest, NoteDocApplyOpsRequest, NoteFileDeleteRequest, NoteFileDeleteResult,
+    NoteFileWriteRequest, NoteFileWriteResult, NoteHistoryForkRequest, NoteHistoryRestoreRequest, NoteHistoryUndoOriginRequest, NoteRequest,
+    NoteReviewSyncRequest, NoteReviewSyncResult, NoteSuggestionAcceptInput, NoteSuggestionCreateInput, NoteVersionRequest, Suggestion,
 };
 
 use super::{AddedBy, Manager};
@@ -57,6 +57,7 @@ impl Manager {
         canvas_add_sticky_for_caller => canvas_add_sticky(NoteCanvasAddStickyRequest) -> NoteCanvasMutationResult,
         canvas_pin_image_for_caller => canvas_pin_image(NoteCanvasPinImageRequest) -> NoteCanvasMutationResult,
         canvas_apply_template_for_caller => canvas_apply_template(NoteCanvasApplyTemplateRequest) -> NoteCanvasApplyTemplateResult,
+        canvas_patch_for_caller => canvas_patch(NoteCanvasPatchRequest) -> NoteCanvasMutationResult,
         base_create_for_caller => base_create(BaseCreateRequest) -> BaseCreateResult,
         base_column_mutate_for_caller => base_column_mutate(BaseColumnMutateRequest) -> BaseViewSnapshot,
         base_view_mutate_for_caller => base_view_mutate(BaseViewMutateRequest) -> BaseViewSnapshot,

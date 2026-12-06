@@ -17,7 +17,7 @@ pub use codec::{
     CodecError, WhiteboardEntry, WhiteboardEntryKind, WhiteboardEntryOp, WhiteboardWriteInput, WirePresence, board_file_entries, decode_board_entries,
     decode_board_json, decode_element, decode_element_value, decode_meta, decode_presence, decode_presences_json, decode_presences_wire, encode_board_json,
     encode_board_meta_value, encode_element_delete, encode_element_json, encode_element_patch, encode_element_value, encode_element_write, encode_meta_write,
-    encode_presence_write, merge_live_presences, parse_board_json,
+    encode_presence_write, grid_style_from_value, merge_live_presences, parse_board_json, viewport_from_value,
 };
 pub use layout::{AllocatedFrame, CanvasMutation, ElementPatch, add_sticky, allocate_frame, draw_flowchart, pin_image, rect_to_wire};
 pub use model::{

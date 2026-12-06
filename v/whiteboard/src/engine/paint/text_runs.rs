@@ -124,6 +124,8 @@ pub struct TextRun {
     pub y: f32,
     /// The painter's units to view points at this run (board zoom times any element scale).
     pub scale: f32,
+    /// Clockwise rotation in radians extracted from the canvas transform (`0.0` for upright text).
+    pub rotation: f32,
     /// The font as the painter set it, unscaled.
     pub font: CanvasFont,
     /// The fill color with the global alpha folded in.
@@ -197,6 +199,29 @@ fn concat(m: &Matrix, n: &Matrix) -> Matrix {
         m[0] * n[4] + m[2] * n[5] + m[4],
         m[1] * n[4] + m[3] * n[5] + m[5],
     ]
+}
+
+/// The uniform scale and rotation (radians) of an orthogonal, non-mirrored transform.
+/// Returns `None` for sheared, non-uniformly scaled, mirrored, or degenerate matrices.
+fn uniform_orthogonal_scale_and_rotation(m: &Matrix) -> Option<(f32, f32)> {
+    let sx = m[0].hypot(m[1]);
+    let sy = m[2].hypot(m[3]);
+    if sx <= 1e-6 || sy <= 1e-6 {
+        return None;
+    }
+    if (sx - sy).abs() > 1e-3 * sx.max(sy) {
+        return None;
+    }
+    let det = m[0] * m[3] - m[1] * m[2];
+    if det <= 0.0 {
+        return None;
+    }
+    let dot = m[0] * m[2] + m[1] * m[3];
+    if dot.abs() > 1e-3 * sx * sy {
+        return None;
+    }
+    let rotation = m[1].atan2(m[0]);
+    Some((sx, if rotation.abs() <= 1e-4 { 0.0 } else { rotation }))
 }
 
 /// The x and y scale of a transform that neither rotates, skews nor mirrors.
@@ -291,15 +316,12 @@ impl Pen {
         (out.w >= 2.0 && out.h >= 2.0).then_some(out)
     }
 
-    /// The run a `fillText` here draws; `None` when only the canvas can draw it (rotated,
+    /// The run a `fillText` here draws; `None` when only the canvas can draw it (skewed,
     /// squeezed, clipped, shadowed, composited or gradient text).
     fn text_run(&self, text: &Arc<str>, x: Num, y: Num) -> Option<TextRun> {
         let (x, y) = (constant(x)?, constant(y)?);
         let m = self.matrix?;
-        let (sx, sy) = upright_scale(&m)?;
-        if (sx - sy).abs() > 1e-3 * sx.max(sy) {
-            return None;
-        }
+        let (scale, rotation) = uniform_orthogonal_scale_and_rotation(&m)?;
         let color = self.fill?;
         let alpha = self.alpha?.clamp(0.0, 1.0);
         if self.clipped || !self.source_over || self.casts_shadow() || self.font.variant.0 != 0 || self.numeric_variant != 0 {
@@ -310,7 +332,8 @@ impl Pen {
             text: text.clone(),
             x: m[0] * x + m[2] * y + m[4],
             y: m[1] * x + m[3] * y + m[5],
-            scale: sx,
+            scale,
+            rotation,
             font: self.font.clone(),
             color: Color((color.0 & !0xff) | faded.min(0xff)),
             align: to_text_run_align(self.align),

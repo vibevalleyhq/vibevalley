@@ -260,6 +260,8 @@ export interface Handlers {
   readonly "note.canvas.applyTemplate": (a: T.NoteCanvasApplyTemplateRequest) => Promise<T.NoteCanvasApplyTemplateResult>;
   /** Archives a collaborative whiteboard into a structured meeting minutes Doc and optionally batch-creates Issues from `todo` stickies. */
   readonly "note.canvas.meetingWrapUp": (a: T.NoteCanvasMeetingWrapUpRequest) => Promise<T.NoteCanvasMeetingWrapUpResult>;
+  /** Applies element-level Loro CRDT patches (upsert/delete elements or update meta) to a `canvas` whiteboard without clobbering concurrent peers. */
+  readonly "note.canvas.patch": (a: T.NoteCanvasPatchRequest) => Promise<T.NoteCanvasMutationResult>;
   /** Projects a filtered, sorted, grouped, and summarized Multi-Dimensional Base sheet. */
   readonly "note.base.view": (a: T.BaseViewRequest) => Promise<T.BaseViewSnapshot>;
   /** Inserts or updates a row in a `base` note sheet. */
@@ -530,6 +532,7 @@ export interface OpTypes {
   readonly "note.canvas.pinImage": { readonly input: T.NoteCanvasPinImageRequest; readonly result: T.NoteCanvasMutationResult };
   readonly "note.canvas.applyTemplate": { readonly input: T.NoteCanvasApplyTemplateRequest; readonly result: T.NoteCanvasApplyTemplateResult };
   readonly "note.canvas.meetingWrapUp": { readonly input: T.NoteCanvasMeetingWrapUpRequest; readonly result: T.NoteCanvasMeetingWrapUpResult };
+  readonly "note.canvas.patch": { readonly input: T.NoteCanvasPatchRequest; readonly result: T.NoteCanvasMutationResult };
   readonly "note.base.view": { readonly input: T.BaseViewRequest; readonly result: T.BaseViewSnapshot };
   readonly "note.base.upsertRow": { readonly input: T.BaseUpsertRowRequest; readonly result: T.BaseViewSnapshot };
   readonly "note.base.create": { readonly input: T.BaseCreateRequest; readonly result: T.BaseCreateResult };
@@ -819,6 +822,7 @@ export const endpoints: readonly Endpoint[] = [
   { op: "note.canvas.pinImage", about: ["id"], input: S.NoteCanvasPinImageRequest, result: S.NoteCanvasMutationResult, can: ["user", "remote", "orchestrator", "session"] },
   { op: "note.canvas.applyTemplate", about: ["id"], input: S.NoteCanvasApplyTemplateRequest, result: S.NoteCanvasApplyTemplateResult, can: ["user", "remote", "orchestrator", "session"] },
   { op: "note.canvas.meetingWrapUp", about: ["id"], input: S.NoteCanvasMeetingWrapUpRequest, result: S.NoteCanvasMeetingWrapUpResult, can: ["user", "remote", "orchestrator", "session"] },
+  { op: "note.canvas.patch", about: ["id"], input: S.NoteCanvasPatchRequest, result: S.NoteCanvasMutationResult, can: ["user", "remote", "orchestrator", "session"] },
   { op: "note.base.view", about: ["id"], input: S.BaseViewRequest, result: S.BaseViewSnapshot, can: ["user", "remote", "orchestrator", "session"] },
   { op: "note.base.upsertRow", about: ["id"], input: S.BaseUpsertRowRequest, result: S.BaseViewSnapshot, can: ["user", "remote", "orchestrator", "session"] },
   { op: "note.base.create", about: [], input: S.BaseCreateRequest, result: S.BaseCreateResult, can: ["user", "remote", "orchestrator", "session"] },

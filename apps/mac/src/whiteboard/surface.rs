@@ -5,13 +5,23 @@
 //! `gpui::DynamicTexture` and painted together with `TextSplit::runs` inside the same GPUI
 //! `paint` pass, eliminating the async worker lag between vector geometry and native text.
 
+use std::sync::Arc;
+
 use gpui::{
-    Bounds, ContentMask, DecorationRun, DevicePixels, Font, FontStyle, FontWeight, Hsla, Pixels, TextAlign, TextRun as GpuiTextRun, Window, point, px, size,
+    Bounds, ContentMask, Corners, DecorationRun, DevicePixels, Font, FontStyle, FontWeight, Hsla, Pixels, RenderImage, TextAlign, TextRun as GpuiTextRun,
+    Window, point, px, size,
 };
 use nsh_core::canvas::Drawing;
 use v_gfx::raster::metal::MetalRasterizer;
 use v_gfx::raster::strip_scene::StripScene;
 use v_whiteboard::engine::{DrawingReplayBuffers, ScreenRect, TextRun, TextRunMetrics, TextSplit, replay_drawing_into_scene, visible_pieces};
+
+/// A decoded bitmap image positioned in whiteboard stage coordinates (points).
+#[derive(Clone)]
+pub struct PlacedImage {
+    pub bounds: ScreenRect,
+    pub image: Arc<RenderImage>,
+}
 
 /// Reusable Metal rasterizer + GPUI `DynamicTexture` backing one whiteboard canvas or minimap.
 pub struct WhiteboardMetalSurface {
@@ -119,11 +129,29 @@ impl WhiteboardMetalSurface {
     }
 
     /// Paints a split whiteboard frame atomically: Metal-rasterized vector shapes first,
-    /// followed synchronously by every `TextRun` via GPUI's CoreText `text_system`.
-    pub fn paint_split_frame(&mut self, split: &TextSplit, frame_gen: u64, bounds: Bounds<Pixels>, window: &mut Window, cx: &mut gpui::App) -> bool {
+    /// followed by decoded raster images and every `TextRun` via GPUI's CoreText `text_system`.
+    pub fn paint_split_frame(
+        &mut self,
+        split: &TextSplit,
+        images: &[PlacedImage],
+        frame_gen: u64,
+        bounds: Bounds<Pixels>,
+        window: &mut Window,
+        cx: &mut gpui::App,
+    ) -> bool {
         let ok = self.paint_drawing(&split.drawing, frame_gen, bounds, window);
         let view_rect = ScreenRect::new(0.0, 0.0, f32::from(bounds.size.width).max(1.0), f32::from(bounds.size.height).max(1.0));
         window.with_content_mask(Some(ContentMask { bounds }), |window| {
+            for placed in images {
+                if !placed.bounds.intersects(&view_rect) || placed.bounds.w < 2.0 || placed.bounds.h < 2.0 {
+                    continue;
+                }
+                let img_bounds = Bounds::new(
+                    point(bounds.origin.x + px(placed.bounds.x), bounds.origin.y + px(placed.bounds.y)),
+                    size(px(placed.bounds.w), px(placed.bounds.h)),
+                );
+                let _ = window.paint_image(img_bounds, img_bounds, Corners::all(px(8.0)), placed.image.clone(), 0, false);
+            }
             for run in &split.runs {
                 paint_text_run(run, view_rect, bounds, window, cx);
             }

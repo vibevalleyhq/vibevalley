@@ -559,7 +559,7 @@ pub fn markdown_entry_content(note_type: NoteType, title: &str, markdown: &str) 
                     "viewport": { "x": 0, "y": 0, "zoom": 1 },
                     "elements": {
                         "t1": { "id": "t1", "type": "text", "variant": "title", "x": 80, "y": 40, "w": 640, "h": 54, "label": label },
-                        "c1": { "id": "c1", "type": "sticky", "x": 80, "y": 120, "w": 420, "h": 220, "label": label, "body": markdown }
+                        "c1": { "id": "c1", "type": "shape", "shape": "sticky", "x": 80, "y": 120, "w": 420, "h": 220, "title": label, "body": markdown }
                     }
                 }),
             )

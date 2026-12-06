@@ -8,9 +8,10 @@ use vibevalley_note::{apply_json_merge_patch, type_spec, validate_deletable_path
 use vibevalley_protocol::{
     BaseColumnMutateRequest, BaseCreateRequest, BaseRowMutateRequest, BaseRunAgentColumnRequest, BaseUpsertRowRequest, BaseViewMutateRequest, BaseViewRequest,
     EntityKind, EntityLinkListRequest, NoteAssetImportRequest, NoteCanvasAddStickyRequest, NoteCanvasAllocateFrameRequest, NoteCanvasApplyTemplateRequest,
-    NoteCanvasDrawFlowchartRequest, NoteCanvasPinImageRequest, NoteCoverSetRequest, NoteDocAppendBlockRequest, NoteDocViewRequest, NoteFileDeleteRequest,
-    NoteFileEncoding, NoteFileGetRequest, NoteFileListRequest, NoteFileWriteItem, NoteFileWriteRequest, NoteGetInput, NotePresenceUpdateRequest, NoteRequest,
-    NoteSuggestionAcceptInput, NoteSuggestionCreateInput, NoteTreeMoveRequest, NoteType, NoteVersionRequest, RelationKind, SuggestionChange, SuggestionStatus,
+    NoteCanvasDrawFlowchartRequest, NoteCanvasMeetingWrapUpRequest, NoteCanvasPinImageRequest, NoteCoverSetRequest, NoteDocAppendBlockRequest,
+    NoteDocViewRequest, NoteFileDeleteRequest, NoteFileEncoding, NoteFileGetRequest, NoteFileListRequest, NoteFileWriteItem, NoteFileWriteRequest,
+    NoteGetInput, NotePresenceUpdateRequest, NoteRequest, NoteSuggestionAcceptInput, NoteSuggestionCreateInput, NoteTreeMoveRequest, NoteType,
+    NoteVersionRequest, RelationKind, SuggestionChange, SuggestionStatus,
 };
 
 use super::util::{
@@ -21,9 +22,9 @@ use crate::agent::tool::ToolRegistry;
 use crate::agent::tool::shared::{
     DEFAULT_MCP_ORIGIN, EntityLinkCreateArgs, NoteListArgs, PageArgs, ToolApiExt, ToolCaller, ToolDisplayExt, base_column_mutate, base_row_mutate,
     base_run_agent_column, base_upsert_row, base_view, base_view_mutate, canvas_add_sticky, canvas_allocate_frame, canvas_apply_template,
-    canvas_draw_flowchart, canvas_pin_image, create_base_with_links, create_note_with_card, delete_entity_link, doc_append_block, doc_view, import_note_asset,
-    issue_ref, lenient_id, list_entity_links, list_notes, non_empty_trimmed, opt_lenient_id, paginate_vec, require_non_empty, set_note_cover,
-    upsert_entity_link, write_note_files,
+    canvas_draw_flowchart, canvas_meeting_wrap_up, canvas_pin_image, create_base_with_links, create_note_with_card, delete_entity_link, doc_append_block,
+    doc_view, import_note_asset, issue_ref, lenient_id, list_entity_links, list_notes, non_empty_trimmed, opt_lenient_id, paginate_vec, require_non_empty,
+    set_note_cover, upsert_entity_link, write_note_files,
 };
 
 /// Typed RFC 7396 JSON Merge Patch object (rejects stringified JSON / non-objects at the boundary).
@@ -238,6 +239,7 @@ pub(super) fn tool_definitions() -> Vec<ToolSpec> {
         "vv_canvas_add_sticky", "note.canvas.addSticky", NoteCanvasAddStickyRequest => shared canvas_add_sticky: "Post a categorized sticky note (`topic`, `decision`, `risk`, `todo`) into a Frame or next to an element.";
         "vv_canvas_pin_image", "note.canvas.pinImage", NoteCanvasPinImageRequest => shared canvas_pin_image: "Pin a generated or local image card into a Frame or next to an element on a `canvas` whiteboard.";
         "vv_canvas_apply_template", "note.canvas.applyTemplate", NoteCanvasApplyTemplateRequest => shared canvas_apply_template: "Apply a curated 4-zone meeting template (`apply`) or organize existing board elements into it (`organize`).";
+        "vv_canvas_meeting_wrap_up", "note.canvas.meetingWrapUp", NoteCanvasMeetingWrapUpRequest => shared canvas_meeting_wrap_up: "Archive a collaborative whiteboard into a structured meeting minutes Doc and optionally create Issues from `todo` stickies.";
         "vv_canvas_presence", "note.presence.update", NotePresenceUpdateRequest => tool_canvas_presence: "Broadcast or clear live agent presence (cursor, active region highlight, status) on a whiteboard.";
         "vv_base_create", "note.base.create", BaseCreateRequest => tool_base_create: "Create a `base` structured note from a template or custom sheets.";
         "vv_base_view", "note.base.view", BaseViewRequest => shared base_view: "Project a `base` note's sheet, columns, rows, views, and summaries.";

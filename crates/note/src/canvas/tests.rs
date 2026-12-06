@@ -512,3 +512,73 @@ fn organize_mode_routes_stickies_images_and_flowcharts_into_semantic_zones_prese
         assert_eq!(reparsed.elements.len(), doc.elements.len());
     }
 }
+
+#[test]
+fn regression_concurrent_user_and_agent_canvas_patches_lose_zero_elements() {
+    let base_doc = CollabDoc::with_peer_id(1).unwrap();
+    let mut base_board = BoardDoc::default();
+    let alloc = allocate_frame(
+        &mut base_board,
+        &frame_req("n1", "Shared Canvas", Some("frm_shared"), Some((960.0, 640.0))),
+        "frm_shared",
+    )
+    .unwrap();
+    sync_canvas_patches_into_doc(&base_doc, &base_board, &alloc.changed).unwrap();
+    base_doc.commit(&CommitMeta::user("user", None, 1)).unwrap();
+
+    let snap = base_doc.export_snapshot().unwrap();
+    let user_peer = CollabDoc::from_snapshot_with_peer(&snap, 101).unwrap();
+    let agent_peer = CollabDoc::from_snapshot_with_peer(&snap, 202).unwrap();
+
+    let mut user_board = project_canvas_from_snapshot(&user_peer.project_snapshot()).unwrap();
+    let mut agent_board = project_canvas_from_snapshot(&agent_peer.project_snapshot()).unwrap();
+
+    for i in 0..50 {
+        let uid = format!("u_{i}");
+        let m_user = add_sticky(
+            &mut user_board,
+            &sticky_req(
+                "n1",
+                CanvasStickyCategory::Topic,
+                &format!("User note {i}"),
+                None,
+                Some(&uid),
+                Some("frm_shared"),
+            ),
+            &uid,
+        )
+        .unwrap();
+        sync_canvas_patches_into_doc(&user_peer, &user_board, &m_user.changed).unwrap();
+        user_peer.commit(&CommitMeta::user("user", None, 10 + i as i64)).unwrap();
+
+        let aid = format!("a_{i}");
+        let m_agent = add_sticky(
+            &mut agent_board,
+            &sticky_req(
+                "n1",
+                CanvasStickyCategory::Decision,
+                &format!("Agent note {i}"),
+                None,
+                Some(&aid),
+                Some("frm_shared"),
+            ),
+            &aid,
+        )
+        .unwrap();
+        sync_canvas_patches_into_doc(&agent_peer, &agent_board, &m_agent.changed).unwrap();
+        agent_peer.commit(&CommitMeta::user("agent:worker", None, 100 + i as i64)).unwrap();
+    }
+
+    let user_bytes = user_peer.export_snapshot().unwrap();
+    let agent_bytes = agent_peer.export_snapshot().unwrap();
+    user_peer.import_bytes(&agent_bytes).unwrap();
+    agent_peer.import_bytes(&user_bytes).unwrap();
+
+    let merged_user = project_canvas_from_snapshot(&user_peer.project_snapshot()).unwrap();
+    let merged_agent = project_canvas_from_snapshot(&agent_peer.project_snapshot()).unwrap();
+    assert_eq!(merged_user.elements.len(), merged_agent.elements.len());
+    for i in 0..50 {
+        assert!(merged_user.contains_id(&format!("u_{i}")), "user element u_{i} must survive CRDT merge");
+        assert!(merged_user.contains_id(&format!("a_{i}")), "agent element a_{i} must survive CRDT merge");
+    }
+}

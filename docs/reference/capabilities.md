@@ -280,6 +280,7 @@ MOSS Live 语音通话
 | `note.canvas.pinImage` | cap.op.note.canvas.pinImage | `/api/v1/note/canvas/pinImage` | ✓ | ✓ | ✓ | ✓ |
 | `note.canvas.applyTemplate` | cap.op.note.canvas.applyTemplate | `/api/v1/note/canvas/applyTemplate` | ✓ | ✓ | ✓ | ✓ |
 | `note.canvas.meetingWrapUp` | cap.op.note.canvas.meetingWrapUp | `/api/v1/note/canvas/meetingWrapUp` | ✓ | ✓ | ✓ | ✓ |
+| `note.canvas.patch` | cap.op.note.canvas.patch | `/api/v1/note/canvas/patch` | ✓ | ✓ | ✓ | ✓ |
 | `note.base.view` | 读取多维库（Base）指定工作表与视图经过筛选、排序、分组和汇总后的投影 | `/api/v1/note/base/view` | ✓ | ✓ | ✓ | ✓ |
 | `note.base.upsertRow` | 在多维库（Base）工作表中新增或更新一行数据 | `/api/v1/note/base/upsertRow` | ✓ | ✓ | ✓ | ✓ |
 | `note.base.create` | cap.op.note.base.create | `/api/v1/note/base/create` | ✓ | ✓ | ✓ | ✓ |

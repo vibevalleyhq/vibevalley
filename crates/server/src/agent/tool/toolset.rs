@@ -153,6 +153,8 @@ pub fn access_of(op: &str) -> Option<ToolAccess> {
         | "note.canvas.addSticky"
         | "note.canvas.pinImage"
         | "note.canvas.applyTemplate"
+        | "note.canvas.meetingWrapUp"
+        | "note.canvas.patch"
         | "note.base.create"
         | "note.base.mutateColumn"
         | "note.base.mutateView"

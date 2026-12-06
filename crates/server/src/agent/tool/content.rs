@@ -11,9 +11,9 @@ use vibevalley_protocol::{
     BaseColumnMutateRequest, BaseCreateRequest, BaseRowMutateRequest, BaseRunAgentColumnRequest, BaseUpsertRowRequest, BaseViewMutateRequest, BaseViewRequest,
     Caller, EntityLinkDeleteRequest, EntityLinkListRequest, LibraryAddRequest, LibraryListRequest, MediaImageRequest, MediaSource, MediaSpeakersRequest,
     MediaSpeechRequest, MediaVoiceDesignRequest, NoteAssetImportRequest, NoteCanvasAddStickyRequest, NoteCanvasAllocateFrameRequest,
-    NoteCanvasApplyTemplateRequest, NoteCanvasDrawFlowchartRequest, NoteCanvasPinImageRequest, NoteCoverSetRequest, NoteDocAppendBlockRequest,
-    NoteFileDeleteRequest, NoteFileGetRequest, NoteFileListRequest, NoteFileWriteRequest, NoteRequest, NoteSuggestionCreateInput, NoteTreeMoveRequest,
-    NoteTypeReadRequest, NoteVersionRequest, Session,
+    NoteCanvasApplyTemplateRequest, NoteCanvasDrawFlowchartRequest, NoteCanvasMeetingWrapUpRequest, NoteCanvasPinImageRequest, NoteCoverSetRequest,
+    NoteDocAppendBlockRequest, NoteFileDeleteRequest, NoteFileGetRequest, NoteFileListRequest, NoteFileWriteRequest, NoteRequest, NoteSuggestionCreateInput,
+    NoteTreeMoveRequest, NoteTypeReadRequest, NoteVersionRequest, Session,
 };
 
 use super::registry::{ToolRegistry, Who};
@@ -22,8 +22,8 @@ use super::resource::ResourceReadArgs as McpResourceReadArgs;
 use super::shared::{
     EmptyArgs, EntityLinkCreateArgs, LooseIdArgs, NoteListArgs, ToolApiExt, ToolCaller, ToolDisplayExt, base_column_mutate, base_row_mutate,
     base_run_agent_column, base_upsert_row, base_view, base_view_mutate, canvas_add_sticky, canvas_allocate_frame, canvas_apply_template,
-    canvas_draw_flowchart, canvas_pin_image, create_base_with_links, create_note_with_card, delete_entity_link, doc_append_block, doc_view, given,
-    import_note_asset, json_string, lenient_id, list_entity_links, list_notes, set_note_cover, upsert_entity_link, write_note_files,
+    canvas_draw_flowchart, canvas_meeting_wrap_up, canvas_pin_image, create_base_with_links, create_note_with_card, delete_entity_link, doc_append_block,
+    doc_view, given, import_note_asset, json_string, lenient_id, list_entity_links, list_notes, set_note_cover, upsert_entity_link, write_note_files,
 };
 use crate::note::AddedBy;
 
@@ -263,6 +263,7 @@ caller_json_op!(note_canvas_draw_flowchart(f, caller, req: NoteCanvasDrawFlowcha
 caller_json_op!(note_canvas_add_sticky(f, caller, req: NoteCanvasAddStickyRequest) => canvas_add_sticky(f, &caller, "note_canvas_add_sticky", req));
 caller_json_op!(note_canvas_pin_image(f, caller, req: NoteCanvasPinImageRequest) => canvas_pin_image(f, &caller, "note_canvas_pin_image", req));
 caller_json_op!(note_canvas_apply_template(f, caller, req: NoteCanvasApplyTemplateRequest) => canvas_apply_template(f, &caller, "note_canvas_apply_template", req));
+caller_json_op!(note_canvas_meeting_wrap_up(f, caller, req: NoteCanvasMeetingWrapUpRequest) => canvas_meeting_wrap_up(f, &caller, "note_canvas_meeting_wrap_up", req));
 caller_json_op!(note_base_view(f, caller, req: BaseViewRequest) => base_view(f, &caller, "note_base_view", req));
 caller_json_op!(note_base_schema_mutate(f, caller, req: BaseColumnMutateRequest) => base_column_mutate(f, &caller, "note_base_schema_mutate", req));
 caller_json_op!(note_base_view_mutate(f, caller, req: BaseViewMutateRequest) => base_view_mutate(f, &caller, "note_base_view_mutate", req));
