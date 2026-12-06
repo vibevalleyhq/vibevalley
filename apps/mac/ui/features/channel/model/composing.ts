@@ -9,6 +9,7 @@ import {
   DEFAULT_ORCHESTRATOR,
   type SayRequest,
   type SessionsSlice,
+  type SessionView,
 } from "@vibevalley/protocol";
 import * as S from "@vibevalley/protocol/schema";
 
@@ -28,6 +29,42 @@ import { useSkills } from "../../agent";
 import { useNotes } from "../../note";
 import { commandNameables, commandOf, type ParsedCommand, runCommand, typedCommand } from "./commands";
 import { insertName, type Nameable, nameables, offeredFor, type PickedName, refsFor, spelledOut, typedName, typedRef } from "./mentions";
+import { directPeerOf } from "./places";
+
+/** Resolves the active running session id inside `channel` (worker or channel-scoped orchestrator), never crossing channels. */
+export function activeChannelStopTarget(sessions: readonly SessionView[] | undefined, channel: Channel | undefined, orchestrator: string): string | undefined {
+  if (!sessions || sessions.length === 0) return undefined;
+  const activeOrchestratorSession = (agentId: string) =>
+    sessions.find(
+      (s) =>
+        s.role === "orchestrator" &&
+        (s.profile === agentId || s.id === agentId) &&
+        s.phase._tag === "working" &&
+        (channel === undefined || s.channel === undefined || s.channel === channel.id),
+    );
+  if (channel?.type === "direct") {
+    const peer = directPeerOf(channel);
+    if (peer) {
+      const worker = sessions.find(
+        (s) => s.role === "worker" && s.freeUser !== true && s.phase._tag === "working" && (s.id === peer || s.profile === peer || s.channel === channel.id),
+      );
+      if (worker) return worker.id;
+      const orch = activeOrchestratorSession(peer);
+      if (orch) return orch.id;
+      return undefined;
+    }
+  }
+  if (channel !== undefined) {
+    const worker = sessions.find((s) => s.role === "worker" && s.freeUser !== true && s.phase._tag === "working" && s.channel === channel.id);
+    if (worker) return worker.id;
+  }
+  const orch = activeOrchestratorSession(orchestrator);
+  if (orch) return orch.id;
+  if (channel === undefined && ["thinking", "speaking"].includes(orchestratorMood([...sessions], orchestrator))) {
+    return orchestrator;
+  }
+  return undefined;
+}
 
 export type Said = Omit<SayRequest, "sendKey">;
 
@@ -75,10 +112,12 @@ export interface ComposerWays {
   readonly target: () => Omit<SayRequest, "text" | "sendKey">;
   readonly says: Intents<Said, void>;
   readonly initial?: string;
+  readonly initialPicked?: readonly PickedName[];
   readonly failed: (reason: string) => void;
   readonly told?: (say: string) => void;
   readonly opened?: (path: string) => void;
   readonly edited?: (value: string, at: number) => void;
+  readonly pickedChanged?: (picked: readonly PickedName[]) => void;
   readonly sent?: () => void;
 }
 
@@ -125,8 +164,11 @@ export function createComposer(
   });
   const busy = computed(() => sending() || commanding.busy());
   // Names picked from the @ menu, written as `@名字` in the draft and sent as their tokens.
-  const [picked, setPicked] = createSignal<readonly PickedName[]>([]);
-  const intent = (): Said => ({ ...ways.target(), text: spelledOut(text(), picked()).trim() });
+  const [picked, setPicked] = createSignal<readonly PickedName[]>(ways.initialPicked ?? []);
+  const updatePicked = (next: readonly PickedName[]) => {
+    setPicked(next);
+    ways.pickedChanged?.(next);
+  };
   const channelOf = (id: string | undefined): Channel | undefined => {
     const all = collab()?.chat?.channels ?? [];
     return id ? all.find((c) => c.id === id) : all.find((c) => c.default);
@@ -140,6 +182,17 @@ export function createComposer(
   const skills = useSkills();
   const readiness = () => ready(settings, undefined)?.readiness;
   const here = computed(() => channelOf(ways.target().id)?.orchestrator ?? DEFAULT_ORCHESTRATOR);
+  const currentNameables = () => nameables(sessions()?.sessions ?? [], orchestrators(), here(), Date.now(), ready(agents, []));
+  const intent = (): Said => {
+    const raw = text();
+    const explicit = picked();
+    const seenShown = new Set(explicit.map((p) => p.shown));
+    // Fallback for drafts whose `@Name` matches an active teammate/orchestrator even without menu pick history.
+    const fallback: PickedName[] = currentNameables()
+      .filter((n): n is Nameable & { shown: string } => n.shown !== undefined && n.shown !== n.token && !seenShown.has(n.shown) && raw.includes(n.shown))
+      .map((n) => ({ shown: n.shown, token: n.token }));
+    return { ...ways.target(), text: spelledOut(raw, [...explicit, ...fallback]).trim() };
+  };
   const hidden = (kind: Trigger["kind"], found: { readonly start: number } | undefined) => {
     const m = menu();
     return m._tag === "away" || (m._tag === "shut" && found !== undefined && m.at.kind === kind && m.at.start === found.start);
@@ -175,7 +228,7 @@ export function createComposer(
   });
 
   const edit = (value: string, at: number) => {
-    if (value === "") setPicked([]);
+    if (value === "" && picked().length > 0) updatePicked([]);
     setText(value);
     setCaret(at);
     setActive(0);
@@ -187,16 +240,20 @@ export function createComposer(
     const t = commandTyping() ?? referring() ?? typing();
     if (!t) return;
     const shown = n.shown ?? n.token;
-    if (shown !== n.token) setPicked((all) => [...all, { shown, token: n.token }]);
+    if (shown !== n.token) updatePicked([...picked(), { shown, token: n.token }]);
     const next = insertName(text(), caret(), t.start, shown);
     edit(next.text, next.caret);
     place(next.caret);
   };
 
+  const stopTarget = computed(() => activeChannelStopTarget(sessions()?.sessions, channelOf(ways.target().id), here()));
+
   const command = async (c: Extract<ParsedCommand, { readonly kind: "builtin" }>) => {
     setSending(true);
     try {
-      const done = await commanding.run(() => runCommand(c, { channel: channelOf(ways.target().id), orchestrator: here(), readiness: readiness() }));
+      const done = await commanding.run(() =>
+        runCommand(c, { channel: channelOf(ways.target().id), orchestrator: here(), stopTarget: stopTarget(), readiness: readiness() }),
+      );
       if (disposed || !done) return;
       edit("", 0);
       if ("open" in done) ways.opened?.(done.open);
@@ -267,7 +324,7 @@ export function createComposer(
   });
   const hasAttachments = computed(() => (ways.target().attachments?.length ?? 0) > 0);
   const canSend = computed(() => !busy() && (hasText() || hasAttachments()));
-  const stoppable = computed(() => ["thinking", "speaking"].includes(orchestratorMood(sessions()?.sessions, here())));
+  const stoppable = computed(() => stopTarget() !== undefined);
 
   return {
     text,
@@ -287,6 +344,7 @@ export function createComposer(
     focus: () => setMenu((m) => (m._tag === "away" ? { _tag: "open" } : m)),
     canSend,
     here,
+    stopTarget,
     stoppable,
   };
 }
@@ -295,21 +353,36 @@ const DraftSchema = z.object({
   text: z.exactOptional(z.string()),
   reply: z.exactOptional(z.object({ id: z.string(), number: z.int() })),
   files: orFallback(z.array(S.Attachment), []),
+  picked: orFallback(z.array(z.tuple([z.string(), z.string()])), []),
 });
 
-export type Draft = z.output<typeof DraftSchema>;
+type StoredDraft = z.output<typeof DraftSchema>;
 
-const none: Draft = { files: [] };
+export interface Draft {
+  readonly text?: string | undefined;
+  readonly reply?: { readonly id: string; readonly number: number } | undefined;
+  readonly files: readonly Attachment[];
+  readonly picked: readonly PickedName[];
+}
+
+const noneStored: StoredDraft = { files: [], picked: [] };
+
+const toDraft = (d: StoredDraft): Draft => ({
+  ...(d.text !== undefined ? { text: d.text } : {}),
+  ...(d.reply !== undefined ? { reply: d.reply } : {}),
+  files: d.files,
+  picked: d.picked.map(([shown, token]) => ({ shown, token })),
+});
 
 const all = defineStored("chat.drafts", z.record(z.string(), DraftSchema), {});
 
-const empty = (d: Draft) => !d.text && !d.reply && d.files.length === 0;
+const empty = (d: StoredDraft) => !d.text && !d.reply && d.files.length === 0 && d.picked.length === 0;
 
 const DRAFT_DEBOUNCE_MS = 250;
 const bufferedText = new Map<string, string>();
 const draftTimers = new Map<string, ReturnType<typeof setTimeout>>();
 
-const withText = (d: Draft, text: string): Draft => {
+const withText = (d: StoredDraft, text: string): StoredDraft => {
   if (text === "") {
     const { text: _, ...rest } = d;
     return rest;
@@ -326,14 +399,14 @@ const clearDraftTimer = (channel: string) => {
 };
 
 export const draftOf = (channel: string | undefined): Draft => {
-  const stored = (channel ? all.get()[channel] : undefined) ?? none;
+  const stored = (channel ? all.get()[channel] : undefined) ?? noneStored;
   if (channel && bufferedText.has(channel)) {
-    return withText(stored, bufferedText.get(channel) ?? "");
+    return toDraft(withText(stored, bufferedText.get(channel) ?? ""));
   }
-  return stored;
+  return toDraft(stored);
 };
 
-const put = (channel: string, change: (d: Draft) => Draft) => {
+const put = (channel: string, change: (d: StoredDraft) => StoredDraft) => {
   const hasBuffered = bufferedText.has(channel);
   const pending = hasBuffered ? bufferedText.get(channel) : undefined;
   if (hasBuffered) {
@@ -342,7 +415,7 @@ const put = (channel: string, change: (d: Draft) => Draft) => {
   }
   all.update((a) => {
     const { [channel]: was, ...rest } = a;
-    const base = hasBuffered && pending !== undefined ? withText(was ?? none, pending) : (was ?? none);
+    const base = hasBuffered && pending !== undefined ? withText(was ?? noneStored, pending) : (was ?? noneStored);
     const next = change(base);
     if (empty(next)) return was === undefined ? a : rest;
     return { ...rest, [channel]: next };
@@ -378,6 +451,7 @@ export const drafts = {
       }, DRAFT_DEBOUNCE_MS),
     );
   },
+  picked: (channel: string, picked: readonly PickedName[]) => put(channel, (d) => ({ ...d, picked: picked.map((p): [string, string] => [p.shown, p.token]) })),
   reply: (channel: string, m: ChatMessage | undefined) => put(channel, ({ reply: _, ...d }) => (m ? { ...d, reply: { id: m.id, number: m.number } } : d)),
   add: (channel: string, file: Attachment) => {
     rememberAttachment(file);
@@ -388,7 +462,7 @@ export const drafts = {
     for (const file of draftOf(channel).files) rememberAttachment(file);
     clearDraftTimer(channel);
     bufferedText.delete(channel);
-    put(channel, () => none);
+    put(channel, () => noneStored);
   },
   flush: flushDrafts,
 };

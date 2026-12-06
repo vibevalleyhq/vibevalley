@@ -13,6 +13,7 @@ import { toast } from "../../../../design/toasts";
 import { mix, tone } from "../../../../design/tone";
 import { fileUrl, useAttachmentFile } from "../../../../infra/attachmentFile";
 import { useNow } from "../../../../infra/base/dom";
+import { useCollabSlice } from "../../../../infra/frame";
 import { actionOf, perform } from "../../../../infra/issueActions";
 import { useRouter } from "../../../../infra/router";
 import { createEffect } from "../../../../infra/solid";
@@ -444,6 +445,7 @@ export function CardView(props: {
   const router = useRouter();
   const nameOf = useNameOf();
   const issues = useIssues();
+  const collab = useCollabSlice();
   const look = computed(() => cardLook(props.card, nameOf(), props.issueIndex?.byId ?? props.allIssues ?? issues(), Date.now()));
   const compact = computed(() => props.density === "compact");
   const draggable = computed(() => props.card.kind !== "orchestrator" && props.card.move?.state !== "moving");
@@ -564,7 +566,7 @@ export function CardView(props: {
         >
           <MenuItem
             testID="issue-card-menu-open"
-            onSelect={() => props.onOpen(props.card.id)}
+            onSelect={() => router.navigate(`/issues/${props.card.id}`)}
             class="h-7 flex-row items-center gap-2 rounded-md px-2 hover:bg-hover"
           >
             <Icon name="open" size={12} tone="muted" />
@@ -573,9 +575,8 @@ export function CardView(props: {
           <MenuItem
             testID="issue-card-menu-chat"
             onSelect={() => {
-              const refText = look().number ? `${look().number} ${look().title}` : look().title;
-              void Clipboard.writeText(refText);
-              router.navigate("/chat");
+              const thread = (collab()?.chat?.channels ?? []).find((c) => c.type === "thread" && c.subjectKind === "issue" && c.subjectId === props.card.id);
+              router.navigate(thread ? `/chat/${thread.id}` : "/chat");
             }}
             class="h-7 flex-row items-center gap-2 rounded-md px-2 hover:bg-hover"
           >

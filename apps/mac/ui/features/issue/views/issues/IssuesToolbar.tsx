@@ -33,6 +33,7 @@ export function IssuesToolbar(props: {
   onRefresh: () => void;
   onNew: () => void;
   onShortcuts: () => void;
+  hideClear?: boolean | undefined;
   onSearchSubmit?: (() => void) | undefined;
 }) {
   const nameOf = useNameOf();
@@ -320,12 +321,12 @@ export function IssuesToolbar(props: {
           class="min-w-20 max-w-60 flex-1"
         />
         {filterPopover()}
-        <If when={wideScope() && isFiltered()}>
+        <If when={wideScope() && isFiltered() && props.hideClear !== true}>
           <Text class="shrink-0 whitespace-nowrap text-xs text-muted tabular-nums">
             {t("web.issue.page.shown", { shown: props.shown, of: props.cards.length })}
           </Text>
         </If>
-        {clearButton()}
+        <If when={props.hideClear !== true}>{clearButton()}</If>
       </PageHeader>
     </If>
   );

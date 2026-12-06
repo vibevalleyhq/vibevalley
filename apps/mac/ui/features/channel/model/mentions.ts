@@ -49,13 +49,24 @@ export interface PickedName {
 /** The person-like rows (a session, an orchestrator, a teammate): their menu row and draft say the name, not the token. */
 export const namesPerson = (n: Nameable): boolean => n.session !== undefined || n.orchestrator !== undefined || n.teammate !== undefined;
 
-/** The draft as sent: each picked `@名字` still written whole becomes its token, left to right, once per pick. */
+const mentionBoundary = /[\s\p{P}]/u;
+
+/** The draft as sent: each picked `@名字` still written whole (followed by space, punctuation, or end) becomes its token. */
 export function spelledOut(text: string, picked: readonly PickedName[]): string {
   let out = text;
   for (const p of picked) {
-    const at = out.indexOf(`${p.shown} `) >= 0 ? out.indexOf(`${p.shown} `) : out.endsWith(p.shown) ? out.length - p.shown.length : -1;
-    if (at < 0) continue;
-    out = `${out.slice(0, at)}${p.token}${out.slice(at + p.shown.length)}`;
+    if (!p.shown) continue;
+    let from = 0;
+    while (from <= out.length - p.shown.length) {
+      const at = out.indexOf(p.shown, from);
+      if (at < 0) break;
+      const after = out[at + p.shown.length];
+      if (after === undefined || mentionBoundary.test(after)) {
+        out = `${out.slice(0, at)}${p.token}${out.slice(at + p.shown.length)}`;
+        break;
+      }
+      from = at + 1;
+    }
   }
   return out;
 }

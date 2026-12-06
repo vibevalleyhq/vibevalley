@@ -259,6 +259,16 @@ export function IssueDetail(props: {
               </View>
             </View>
             <View class="shrink-0 flex-row items-center gap-2">
+              <If when={s().stage.acts.some((a) => a.act === "tell")}>
+                <Button size="compact" testID="issue-hero-tell" disabled={acts.disabled("tell")} onPress={() => setBox(box() === "tell" ? undefined : "tell")}>
+                  {t("shared.act.tell")}
+                </Button>
+              </If>
+              <If when={s().stage.acts.some((a) => a.act === "stop")}>
+                <Button size="compact" tone="danger" testID="issue-hero-stop" disabled={acts.disabled("stop")} onPress={() => go("stop")}>
+                  {t("shared.act.stop")}
+                </Button>
+              </If>
               <If when={hero().sessionId}>
                 {(sid) => (
                   <Button size="compact" testID="issue-hero-trajectory" onPress={() => router.navigate(`/runs?session=${encodeURIComponent(sid())}`)}>

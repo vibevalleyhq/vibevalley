@@ -1,4 +1,4 @@
-import { computed, signal, Text, View } from "nsh";
+import { cleanup, computed, signal, Text, View } from "nsh";
 import { MenuItem } from "nsh/base";
 
 import { t } from "@vibevalley/i18n";
@@ -112,6 +112,7 @@ export function TodoDetail(props: { item: Issue; onDone: (id: string | undefined
   const refineOpen = signal(false);
   const saveState = signal<"idle" | "saving" | "saved">("idle");
   const clearSaved = useTimeout();
+  const autoSaveTimer = useTimeout();
   const markSaved = () => {
     saveState.set("saved");
     clearSaved(() => saveState.set("idle"), 2000);
@@ -135,20 +136,44 @@ export function TodoDetail(props: { item: Issue; onDone: (id: string | undefined
     { defer: true },
   );
 
+  const flushAutoSave = () => {
+    if (untrack(closed) || untrack(busy) || untrack(drafting)) return;
+    if (untrack(d).title.trim() === "") return;
+    const editPayload = unsaved();
+    if (!editPayload) return;
+    const id = props.item.id;
+    saveState.set("saving");
+    void act
+      .run(async () => saved(await api.issue.update({ id, ...editPayload })))
+      .then((res) => {
+        if (res !== undefined) markSaved();
+        else saveState.set("idle");
+      });
+  };
+  const scheduleAutoSave = () => {
+    autoSaveTimer(() => flushAutoSave(), 600);
+  };
+  cleanup(() => {
+    flushAutoSave();
+  });
+
   const edit = (change: Partial<Draft>) => {
     setForm((cur) => ({ draft: { ...cur.draft, ...change }, edited: true }));
+    scheduleAutoSave();
   };
   const addAttachment = (file: Attachment) => {
     setForm((cur) => ({
       draft: { ...cur.draft, attachments: [...cur.draft.attachments.filter((a) => a.id !== file.id), file] },
       edited: true,
     }));
+    scheduleAutoSave();
   };
   const removeAttachment = (id: string) => {
     setForm((cur) => ({
       draft: { ...cur.draft, attachments: cur.draft.attachments.filter((a) => a.id !== id) },
       edited: true,
     }));
+    scheduleAutoSave();
   };
 
   const sameOwner = (a: ActorRef | undefined, b: ActorRef | undefined) => a?.kind === b?.kind && a?.id === b?.id;
@@ -200,7 +225,7 @@ export function TodoDetail(props: { item: Issue; onDone: (id: string | undefined
   const queued = () => props.item.queuedAt;
   const canSave = computed(() => !busy() && d().title.trim() !== "");
   const canRefine = computed(() => !busy() && !drafting() && (refined() || word().trim() !== "" || d().title.trim() !== newIssueTitle));
-  const startable = computed(() => canSave() && !drafting() && d().agent !== "");
+  const startable = computed(() => canSave() && !drafting());
 
   const draft = () => {
     const id = props.item.id;
@@ -254,10 +279,7 @@ export function TodoDetail(props: { item: Issue; onDone: (id: string | undefined
   const changeStatus = (next: IssueStatus) => {
     if (next === liveStatus()) return;
     if (next === "todo" && liveStatus() === "backlog") {
-      if (!d().agent || !d().repo) {
-        toast(t("web.issue.page.pickFirst"));
-        return;
-      }
+      if (drafting()) return;
       void start();
       return;
     }
@@ -360,7 +382,18 @@ export function TodoDetail(props: { item: Issue; onDone: (id: string | undefined
                 <View class="mt-1.5 flex-row flex-wrap gap-1.5 pl-3" accessibilityLabel={t("web.issue.todo.answerTo", { question: a().question })}>
                   <Each of={a().options} key={(o) => o}>
                     {(o) => (
-                      <Button disabled={busy()} onPress={() => word.set(o())}>
+                      <Button
+                        disabled={busy()}
+                        onPress={() => {
+                          if (questions().length <= 1) {
+                            word.set(o());
+                            return;
+                          }
+                          const line = `${a().question}: ${o()}`;
+                          const cur = word().trim();
+                          word.set(cur ? `${cur}\n${line}` : line);
+                        }}
+                      >
                         {o()}
                       </Button>
                     )}
@@ -395,7 +428,7 @@ export function TodoDetail(props: { item: Issue; onDone: (id: string | undefined
     </If>
   );
 
-  const hasDescription = () => d().description.trim() !== "" || Boolean(props.item.bodyNoteId);
+  const hasDescription = () => d().description.trim() !== "";
   const main = (
     <>
       <IssueBodyEditor
@@ -689,13 +722,7 @@ export function TodoDetail(props: { item: Issue; onDone: (id: string | undefined
         <If when={!closed()}>
           <View testID="todo-triage-actions" class="flex-row flex-wrap items-center gap-2">
             <If when={backlog()}>
-              <Button
-                tone="plain"
-                testID="todo-mark-ready"
-                disabled={!startable()}
-                accessibilityLabel={d().agent ? undefined : t("web.issue.todo.pickHelper")}
-                onPress={() => void start()}
-              >
+              <Button tone="plain" testID="todo-mark-ready" disabled={!startable()} onPress={() => void start()}>
                 {t("web.issue.todo.markReady")}
               </Button>
               <If when={!showTalkBox()}>

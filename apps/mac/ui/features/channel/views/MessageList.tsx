@@ -91,9 +91,12 @@ export function MessageList(props: {
   const router = useRouter();
   const id = () => props.channel?.id;
   const said = useMarkedFollowed(id);
+  // Scrolled up from the newest: the number it was at then, so what came after is counted for the way back.
+  const awayFrom = signal<number | undefined>(undefined);
   useMarkRead(
     () => props.channel,
     (reason) => toast(reason, "bad"),
+    () => awayFrom() === undefined,
   );
   let log: ListRef | undefined;
   // The message an address points at: older pages are read until it is among them, then it is scrolled to and lit up a while.
@@ -202,8 +205,6 @@ export function MessageList(props: {
     return since === undefined ? what : t("web.channel.messages.roundFor", { what, took: tookText(Math.max(0, clock() - since)) });
   };
   const orchestrators = useOrchestrators();
-  // Scrolled up from the newest: the number it was at then, so what came after is counted for the way back.
-  const awayFrom = signal<number | undefined>(undefined);
   const newest = computed(() => said().messages.at(-1)?.number ?? 0);
   const unseen = computed(() => {
     const from = awayFrom();

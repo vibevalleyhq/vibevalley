@@ -134,7 +134,6 @@
     "emptyFilteredTitle": "没有匹配的工单"
   },
   "page": {
-    "pickFirst": "请先选择执行会话与目标仓库，再点击「开始执行」。",
     "notDrafted": "暂未起草：{why}",
     "historyUnread": "无法读取工单记录：",
     "notFound": "找不到这个工单",
@@ -275,7 +274,6 @@
     "priority": "优先级",
     "inQueue": "排队中（{ago}加入）：并发上限释放后按看板顺序自动开始。",
     "unqueue": "取消排队",
-    "pickHelper": "请先选择角色",
     "save": "保存更改",
     "newRepo": "新建仓库",
     "repoHint": "仓库名称，同时作为项目根目录下的文件夹名",

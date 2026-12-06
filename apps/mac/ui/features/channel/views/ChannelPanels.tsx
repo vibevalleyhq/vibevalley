@@ -117,9 +117,14 @@ export function Members(props: { channel: Channel }) {
   };
   const nameOf = (id: string) => orchestrators().find((a) => a.id === id)?.name || t("web.channel.orchestrator");
   const helpers = () => {
-    if (props.channel.type === "direct") return [];
+    const allSessions = sessions()?.sessions ?? [];
+    if (props.channel.type === "direct") {
+      const peer = directPeerOf(props.channel);
+      if (peer === undefined || isOrchestrator(peer)) return [];
+      return allSessions.filter((h) => h.role === "worker" && h.freeUser !== true && (h.id === peer || h.profile === peer || h.channel === props.channel.id));
+    }
     const fallback = defaultOf(collab()?.chat)?.id;
-    return (sessions()?.sessions ?? []).filter((h) => h.role === "worker" && h.freeUser !== true && (h.channel ?? fallback) === props.channel.id);
+    return allSessions.filter((h) => h.role === "worker" && h.freeUser !== true && (h.channel ?? fallback) === props.channel.id);
   };
   const totalCount = () => 1 + inside().length + helpers().length;
   return (
@@ -174,7 +179,7 @@ export function Members(props: { channel: Channel }) {
           );
         }}
       </Each>
-      <If when={props.channel.type !== "direct"}>
+      <If when={helpers().length > 0}>
         <View class="mt-1 gap-1 border-t border-line pt-1.5">
           <Each of={helpers()} key={(h) => h.id}>
             {(h) => (

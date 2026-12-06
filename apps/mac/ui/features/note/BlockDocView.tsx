@@ -63,6 +63,7 @@ interface BlockDocViewProps {
   readonly presences?: readonly NotePresence[] | undefined;
   readonly suggestions?: readonly Suggestion[] | undefined;
   readonly busy?: boolean | undefined;
+  readonly readOnly?: boolean | undefined;
   readonly savedAt?: number | undefined;
   readonly embedded?: boolean | undefined;
   readonly autoFocusTrigger?: number | undefined;
@@ -99,6 +100,7 @@ export function BlockDocView(props: BlockDocViewProps) {
   const columnLayouts = signal<ReadonlyMap<string, BlockBoxLayout>>(new Map());
   let blocksListRef: ViewRef | undefined;
   const embedded = () => props.embedded === true;
+  const isReadOnly = () => props.readOnly === true;
   const pointer = createBlockDocPointerController({
     blocks,
     visibleBlocks: () => visibleBlocks(),
@@ -336,7 +338,7 @@ export function BlockDocView(props: BlockDocViewProps) {
   const saveError = signal<string | undefined>(undefined);
 
   const flushSave = async () => {
-    if (!untracked(dirty)) return;
+    if (isReadOnly() || !untracked(dirty)) return;
     const snapshot = untracked(blocks);
     const ops = computeDocMutationOps(syncedSnapshot, snapshot);
     inFlightSaveCount += 1;
@@ -371,6 +373,7 @@ export function BlockDocView(props: BlockDocViewProps) {
   };
 
   const commitBlocks = (next: readonly DocBlock[], opts?: { readonly skipUndoPush?: boolean | undefined }) => {
+    if (isReadOnly()) return;
     const prev = untracked(blocks);
     if (opts?.skipUndoPush !== true) {
       undoStack.record(prev, next);

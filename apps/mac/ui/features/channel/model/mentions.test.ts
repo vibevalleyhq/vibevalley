@@ -39,5 +39,7 @@ test("regression: a teammate picked from @ reads as their name in the draft and 
   const picked = [{ shown: row.shown, token: row.token }];
   expect(spelledOut("@沈括 看看这个", picked)).toBe("@agent:ext-arch 看看这个");
   expect(spelledOut("请 @沈括", picked)).toBe("请 @agent:ext-arch");
+  expect(spelledOut("@沈括，帮我看下：@沈括。", picked)).toBe("@agent:ext-arch，帮我看下：@沈括。");
+  expect(spelledOut("问下 @沈括: 这个怎么修？", picked)).toBe("问下 @agent:ext-arch: 这个怎么修？");
   expect(spelledOut("@沈 看看", picked)).toBe("@沈 看看");
 });

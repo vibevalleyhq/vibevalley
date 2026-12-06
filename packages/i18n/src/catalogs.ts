@@ -1512,7 +1512,6 @@ export const catalogs = {
         emptyFilteredTitle: "没有匹配的工单",
       },
       page: {
-        pickFirst: "请先选择执行会话与目标仓库，再点击「开始执行」。",
         notDrafted: "暂未起草：{why}",
         historyUnread: "无法读取工单记录：",
         notFound: "找不到这个工单",
@@ -1642,7 +1641,6 @@ export const catalogs = {
         priority: "优先级",
         inQueue: "排队中（{ago}加入）：并发上限释放后按看板顺序自动开始。",
         unqueue: "取消排队",
-        pickHelper: "请先选择角色",
         save: "保存更改",
         newRepo: "新建仓库",
         repoHint: "仓库名称，同时作为项目根目录下的文件夹名",
@@ -6292,7 +6290,6 @@ export const catalogs = {
         emptyFilteredTitle: "No matching tickets",
       },
       page: {
-        pickFirst: "Almost: pick which helper and which repo, then press Start.",
         notDrafted: "Not drafted: {why}",
         historyUnread: "The tickets' records could not be read: ",
         notFound: "No such ticket",
@@ -6423,7 +6420,6 @@ export const catalogs = {
         priority: "Priority",
         inQueue: "Queued {ago}: it starts by itself in the board's order when a spot frees up.",
         unqueue: "Unqueue",
-        pickHelper: "Pick a helper first",
         save: "Save",
         newRepo: "New repo",
         repoHint: "The repo's name, which is also its folder under the projects root",
@@ -11332,7 +11328,6 @@ export interface Messages {
   "web.issue.page.notDrafted": { readonly why: string | number };
   "web.issue.page.notFound": undefined;
   "web.issue.page.notFoundLine": { readonly id: string | number };
-  "web.issue.page.pickFirst": undefined;
   "web.issue.page.refresh": undefined;
   "web.issue.page.refreshing": undefined;
   "web.issue.page.shown": { readonly of: string | number; readonly shown: string | number };
@@ -11422,7 +11417,6 @@ export interface Messages {
   "web.issue.todo.newRepo": undefined;
   "web.issue.todo.newRepoLink": undefined;
   "web.issue.todo.pickForMe": undefined;
-  "web.issue.todo.pickHelper": undefined;
   "web.issue.todo.polish": undefined;
   "web.issue.todo.priority": undefined;
   "web.issue.todo.questions": { readonly n: number };

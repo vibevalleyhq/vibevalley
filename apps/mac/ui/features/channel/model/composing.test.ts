@@ -1,9 +1,9 @@
 import { expect, test } from "nsh/test";
 
-import type { Attachment } from "@vibevalley/protocol";
+import type { Attachment, Channel, SessionView } from "@vibevalley/protocol";
 
 import type { Intent } from "../../../infra/state/intent";
-import { pendingLines, rememberAttachment, type Said } from "./composing";
+import { activeChannelStopTarget, draftOf, drafts, pendingLines, rememberAttachment, type Said } from "./composing";
 
 const att = (id: string, name: string): Attachment => ({
   id,
@@ -44,4 +44,32 @@ test("pendingLines preserves replyTo and resolves remembered attachments until e
   // Once the server echoes k1, it drops from pendingLines.
   const afterEcho = pendingLines(says, "ch-1", [{ sendKey: "k1" }]);
   expect(afterEcho).toEqual([{ key: "k2", text: "retry me", attachments: [], state: "failed", reason: "offline" }]);
+});
+
+test("regression: activeChannelStopTarget scopes stop to active channel or DM worker without cross-channel misfire", () => {
+  const chA = { id: "ch-a", type: "channel", name: "a" } as unknown as Channel;
+  const chB = { id: "ch-b", type: "channel", name: "b" } as unknown as Channel;
+  const dmWorker = { id: "dm-w1", type: "direct", members: ["user:self", "w1"] } as unknown as Channel;
+
+  const orchBusyInA = {
+    id: "orchestrator",
+    profile: "orchestrator",
+    role: "orchestrator",
+    channel: "ch-a",
+    phase: { _tag: "working", since: 1 },
+  } as unknown as SessionView;
+  const workerBusyInDm = { id: "w1", profile: "coder", role: "worker", channel: "dm-w1", phase: { _tag: "working", since: 2 } } as unknown as SessionView;
+
+  expect(activeChannelStopTarget([orchBusyInA], chA, "orchestrator")).toBe("orchestrator");
+  expect(activeChannelStopTarget([orchBusyInA], chB, "orchestrator")).toBeUndefined();
+  expect(activeChannelStopTarget([orchBusyInA, workerBusyInDm], dmWorker, "orchestrator")).toBe("w1");
+});
+
+test("regression: drafts persist picked @mention tokens across channel switches", () => {
+  drafts.text("ch-mentions", "@沈括，看看");
+  drafts.picked("ch-mentions", [{ shown: "@沈括", token: "@agent:ext-arch" }]);
+  drafts.flush();
+  expect(draftOf("ch-mentions").picked).toEqual([{ shown: "@沈括", token: "@agent:ext-arch" }]);
+  drafts.clear("ch-mentions");
+  expect(draftOf("ch-mentions").picked).toEqual([]);
 });

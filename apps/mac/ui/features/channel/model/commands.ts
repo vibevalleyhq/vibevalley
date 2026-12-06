@@ -16,6 +16,8 @@ export type ParsedCommand =
 interface CommandPlace {
   readonly channel: Channel | undefined;
   readonly orchestrator: string;
+  /** Session id currently active inside `channel` (worker or channel-scoped orchestrator). */
+  readonly stopTarget?: string | undefined;
   /** What is set up (SettingsStatus.readiness); unknown while the settings are on their way. */
   readonly readiness: Record<Feature, Readiness> | undefined;
 }
@@ -47,7 +49,8 @@ const run: Record<CommandName, (text: string, at: CommandPlace) => Promise<Comma
     return { say: t("web.channel.commands.done.remember") };
   },
   stop: async (_text, at) => {
-    await api.session.stop({ id: at.orchestrator });
+    const target = at.stopTarget ?? at.orchestrator;
+    await api.session.stop({ id: target });
     return { say: t("web.channel.commands.done.stop") };
   },
   dm: async (who) => ({ open: `/chat/${await api.channel.direct.create({ agent: who })}` }),
