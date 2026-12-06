@@ -46,6 +46,7 @@ pub struct ConnectorOutgoingRow {
     pub seq: i64,
     pub message: String,
     pub body: String,
+    pub meta: Option<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

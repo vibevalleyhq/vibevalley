@@ -466,6 +466,7 @@ macro_rules! baseline_ddl {
                 connector TEXT NOT NULL,
                 message_id TEXT NOT NULL,
                 body TEXT NOT NULL,
+                meta TEXT,
                 state TEXT NOT NULL DEFAULT 'pending' CHECK (state IN ('pending', 'processing', 'sent', 'dropped')),
                 ext_id TEXT,
                 error TEXT,

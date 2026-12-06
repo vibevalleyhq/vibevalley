@@ -305,12 +305,16 @@ impl NotifyRouter {
         };
         let body = format_personal_event(event);
         let message_id = event.outbox_message_id();
+        let entry = crate::orchestration::connector_digest::digest_entry_from_event(&vibevalley_core::i18n::locale(), event);
+        let meta = serde_json::to_string(&entry).ok();
         let targets: Vec<ConnectorID> = match target {
             Some(id) => vec![id],
             None => self.options().push_targets,
         };
         for id in targets {
-            connector.offer_notification_at(id, &message_id, &body, now_ms, available_at).await;
+            connector
+                .offer_notification_at(id, &message_id, &body, meta.as_deref(), now_ms, available_at)
+                .await;
         }
         Ok(decision)
     }
@@ -332,9 +336,11 @@ impl NotifyRouter {
         };
         let body = format_personal_event(event);
         let message_id = event.outbox_message_id();
+        let entry = crate::orchestration::connector_digest::digest_entry_from_event(&vibevalley_core::i18n::locale(), event);
+        let meta = serde_json::to_string(&entry).ok();
         ctx.service
             .connector
-            .add_outgoing_once_at(target, &message_id, &[body], now_ms, available_at)
+            .add_outgoing_once_at(target, &message_id, &[body], meta.as_deref(), now_ms, available_at)
             .await
             .map_err(|e| ApiError::new(vibevalley_protocol::BizCode::InternalError, e.to_string()))?;
         Ok(decision)

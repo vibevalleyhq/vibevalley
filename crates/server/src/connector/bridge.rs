@@ -136,6 +136,7 @@ struct DrainPlan {
 struct CoalescedOutgoing {
     message: String,
     body: String,
+    meta: Option<String>,
     seqs: Vec<i64>,
 }
 
@@ -147,11 +148,15 @@ fn coalesce_outgoing(rows: &[&ConnectorOutgoingRow]) -> Vec<CoalescedOutgoing> {
                 existing.body.push('\n');
             }
             existing.body.push_str(&row.body);
+            if existing.meta.is_none() && row.meta.is_some() {
+                existing.meta = row.meta.clone();
+            }
             existing.seqs.push(row.seq);
         } else {
             grouped.push(CoalescedOutgoing {
                 message: row.message.clone(),
                 body: row.body.clone(),
+                meta: row.meta.clone(),
                 seqs: vec![row.seq],
             });
         }
@@ -165,7 +170,14 @@ fn coalesce_outgoing(rows: &[&ConnectorOutgoingRow]) -> Vec<CoalescedOutgoing> {
 fn plan_digest_batches(channel: ConnectorID, coalesced: Vec<CoalescedOutgoing>, max_chars: usize) -> Vec<DrainBatch> {
     let items: Vec<(DigestEntry, Vec<i64>)> = coalesced
         .into_iter()
-        .map(|group| (parse_digest_entry(&group.message, &group.body), group.seqs))
+        .map(|group| {
+            let entry = group
+                .meta
+                .as_deref()
+                .and_then(|raw| serde_json::from_str::<DigestEntry>(raw).ok())
+                .unwrap_or_else(|| parse_digest_entry(&group.message, &group.body));
+            (entry, group.seqs)
+        })
         .collect();
     let mut batches: Vec<DrainBatch> = Vec::new();
     let mut chunk_entries: Vec<DigestEntry> = Vec::new();
@@ -428,11 +440,11 @@ impl Bridge {
 
     /// A personal notification or scheduled digest pushed directly to the linked peer.
     pub async fn offer_notification(self: &Arc<Self>, message_id: &str, body: &str, at: i64) {
-        self.offer_notification_at(message_id, body, at, at).await;
+        self.offer_notification_at(message_id, body, None, at, at).await;
     }
 
     /// A personal notification or scheduled digest scheduled in `connector_outbox` for `available_at`.
-    pub async fn offer_notification_at(self: &Arc<Self>, message_id: &str, body: &str, created_at: i64, available_at: i64) {
+    pub async fn offer_notification_at(self: &Arc<Self>, message_id: &str, body: &str, meta: Option<&str>, created_at: i64, available_at: i64) {
         if self.snapshot().filter(|a| !a.user.is_empty()).is_none() {
             return;
         }
@@ -442,7 +454,7 @@ impl Bridge {
             .ctx
             .service
             .connector
-            .add_outgoing_once_at(self.id(), message_id, &pieces, created_at, available_at)
+            .add_outgoing_once_at(self.id(), message_id, &pieces, meta, created_at, available_at)
             .await
             .map_err(internal_db)
         {
