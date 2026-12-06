@@ -1,26 +1,39 @@
-// The window at the notch and what is in it. The panel never becomes key or active, so the app in front stays in front;
-// it is on every Space but not over full-screen apps (no fullScreenAuxiliary). Closed it shows Papertrails avatars and
-// real-time activity in the notch wings; hovering opens the 44pt rich row list, or one idle line when nothing is in flight.
+// The window at the notch and what is in it (macOS 26+). The panel never becomes key or active, so the app in front
+// stays in front; it is on every Space but not over full-screen apps (no fullScreenAuxiliary).
+// The NSPanel hosts a stable transparent canvas so SwiftUI drives 120Hz perceptual spring morphing, concave liquid
+// ears, living MeshGradient ambient auras, and floating shadows without AppKit window-resize jank.
 
 import AppKit
 import CoreText
 import IslandCore
+import Observation
 import SwiftUI
 import os
 
 private let islandLog = Logger(subsystem: "dev.vibevalley.island", category: "island")
 
 @MainActor
-final class IslandModel: ObservableObject {
-  @Published var glance = Glance.empty
-  @Published var open = false
+@Observable
+final class IslandModel {
+  var glance = Glance.empty
+  var open = false
+  var appeared = true
+  var stripHovered = false
   /** The notch's width (0 without one): the middle of the strip the camera covers. */
-  @Published var notchWidth: CGFloat = 0
-  @Published var stripHeight: CGFloat = 24
+  var notchWidth: CGFloat = 0
+  var stripHeight: CGFloat = 24
+  var pillWidth: CGFloat = IslandLayout.tabWidth
+  var pillHeight: CGFloat = 24
+  /** Elastic horizontal width boost for state-change attention pops. */
+  var pulseStretch: CGFloat = 0
+  var pulseGlowColor: Color?
+  var pulseGlowStrength: Double = 0
+  var activityBump = false
+  var reduceMotion = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
 }
 
 @MainActor
-private final class AvatarImageCache {
+final class AvatarImageCache {
   static let shared = AvatarImageCache()
   private let cache = NSCache<NSString, NSImage>()
 
@@ -36,7 +49,7 @@ private final class AvatarImageCache {
   }
 }
 
-/** Over the menu bar, not focusable. */
+/** Over the menu bar, not focusable. Transparent margins pass clicks through via `ignoresMouseEvents`. */
 final class IslandPanel: NSPanel {
   init() {
     super.init(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
@@ -48,7 +61,7 @@ final class IslandPanel: NSPanel {
     hasShadow = false
     isMovable = false
     hidesOnDeactivate = false
-    ignoresMouseEvents = false
+    ignoresMouseEvents = true
     acceptsMouseMovedEvents = true
   }
 
@@ -57,9 +70,8 @@ final class IslandPanel: NSPanel {
 }
 
 /**
- * Takes the first click (the panel is never key) and says when the pointer comes and goes, active app or not.
- * SwiftUI's own tracking areas (the rows' onHover) are also owned by this view, so only the pointer area is replaced
- * here and every other enter or exit goes on to super.
+ * Takes the first click (the panel is never key) and reports pointer motion while active over the pill.
+ * SwiftUI's own tracking areas (the rows' onHover) are preserved by forwarding non-matching areas to super.
  */
 final class IslandHostingView<Content: View>: NSHostingView<Content> {
   var hovered: (Bool) -> Void = { _ in }
@@ -95,8 +107,14 @@ final class IslandHostingView<Content: View>: NSHostingView<Content> {
 final class IslandController {
   private let model = IslandModel()
   private let panel = IslandPanel()
-  private var closing: DispatchWorkItem?
+  private var hoverIntentWork: DispatchWorkItem?
+  private var closingWork: DispatchWorkItem?
+  private var hidePanelWork: DispatchWorkItem?
+  private var pulseResetWork: DispatchWorkItem?
+  private var glowResetWork: DispatchWorkItem?
   private var pointerInside = false
+  /** Suppresses passive hover re-open after an explicit strip-close or row-click until the cursor exits. */
+  private var suppressedUntilPointerExit = false
   private var globalMouseMonitor: Any?
   private var localMouseMonitor: Any?
 
@@ -105,11 +123,19 @@ final class IslandController {
   init(fontPath: String?) {
     let font = fontPath.flatMap(registerFont)
     self.font = font
-    let host = IslandHostingView(rootView: IslandView(model: model, font: font, onOpen: { [weak self] in self?.openIssue($0) }))
+    let host = IslandHostingView(
+      rootView: IslandView(
+        model: model,
+        font: font,
+        snapshotMode: false,
+        onStripTap: { [weak self] in self?.toggleFromStripTap() },
+        onOpen: { [weak self] in self?.openIssue($0) }
+      )
+    )
     host.hovered = { [weak self] _ in self?.syncPointerHover() }
     panel.contentView = host
-    // Accessory panels over the menu bar / notch often miss NSTrackingArea enter/exit while another
-    // app is frontmost; track global + local pointer moves against the panel's screen hit rect too.
+    // Accessory panels over the menu bar / notch can miss NSTrackingArea while another app is frontmost
+    // or while `ignoresMouseEvents` is true; mirror global + local mouse motion against the live pill hit rect.
     globalMouseMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.mouseMoved, .leftMouseDragged, .rightMouseDragged]) { [weak self] _ in
       DispatchQueue.main.async {
         MainActor.assumeIsolated { self?.syncPointerHover() }
@@ -120,27 +146,83 @@ final class IslandController {
       return event
     }
     NotificationCenter.default.addObserver(forName: NSApplication.didChangeScreenParametersNotification, object: nil, queue: .main) { [weak self] _ in
-      MainActor.assumeIsolated { self?.place(animated: false) }
+      MainActor.assumeIsolated { self?.syncLayout(animated: false) }
+    }
+    NSWorkspace.shared.notificationCenter.addObserver(
+      forName: NSWorkspace.accessibilityDisplayOptionsDidChangeNotification,
+      object: nil,
+      queue: .main
+    ) { [weak self] _ in
+      MainActor.assumeIsolated {
+        self?.model.reduceMotion = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+      }
     }
   }
 
   func show(_ g: Glance) {
-    if model.glance != g {
-      model.glance = g
-    }
+    let previous = model.glance
+    let wasVisible = panel.isVisible && model.appeared
+    let pulse = wasVisible ? GlanceDiff.pulse(from: previous, to: g) : .none
+
     let shouldShow = !g.rows.isEmpty || g.triggerMode == .always
     guard shouldShow else {
-      closing?.cancel()
+      hoverIntentWork?.cancel()
+      closingWork?.cancel()
       pointerInside = false
+      suppressedUntilPointerExit = false
+      panel.ignoresMouseEvents = true
+      if model.stripHovered { model.stripHovered = false }
       if model.open { model.open = false }
-      if panel.isVisible { panel.orderOut(nil) }
+      if model.glance != g { model.glance = g }
+      if panel.isVisible {
+        hidePanelWork?.cancel()
+        withAnimation(model.reduceMotion ? .easeOut(duration: 0.14) : .spring(duration: 0.26, bounce: 0.08)) {
+          model.appeared = false
+        }
+        let work = DispatchWorkItem { [weak self] in
+          MainActor.assumeIsolated {
+            guard let self, !self.model.appeared else { return }
+            self.panel.orderOut(nil)
+          }
+        }
+        hidePanelWork = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.26, execute: work)
+      }
       return
+    }
+
+    hidePanelWork?.cancel()
+    let animatedUpdate = wasVisible
+    if model.glance != g {
+      if animatedUpdate {
+        withAnimation(model.reduceMotion ? .easeOut(duration: 0.15) : .spring(duration: 0.34, bounce: 0.16)) {
+          model.glance = g
+        }
+      } else {
+        model.glance = g
+      }
     }
     if g.openLines == 0 && model.open {
       model.open = false
     }
-    place(animated: panel.isVisible)
-    if !panel.isVisible { panel.orderFrontRegardless() }
+
+    let needsEntrance = !panel.isVisible || !model.appeared
+    if needsEntrance {
+      model.appeared = false
+      syncLayout(animated: false)
+      panel.orderFrontRegardless()
+      DispatchQueue.main.async { [weak self] in
+        MainActor.assumeIsolated {
+          guard let self else { return }
+          withAnimation(self.model.reduceMotion ? .easeOut(duration: 0.16) : .spring(duration: 0.40, bounce: 0.22)) {
+            self.model.appeared = true
+          }
+        }
+      }
+    } else {
+      syncLayout(animated: true)
+      triggerPulse(pulse)
+    }
     syncPointerHover()
   }
 
@@ -152,9 +234,13 @@ final class IslandController {
     guard let screen = islandScreen() else { return }
     let shape = shapeOf(screen)
     var lines: [String] = []
+    model.appeared = true
+    model.pulseStretch = 0
+    model.pulseGlowStrength = 0
+    model.stripHovered = false
     for open in [false, true] {
       model.open = open
-      place(animated: false)
+      syncLayout(animated: false)
       let frame = IslandLayout.frame(
         on: shape,
         open: open,
@@ -163,7 +249,20 @@ final class IslandController {
         hasOverflow: IslandLayout.overflowCount(for: model.glance) > 0
       )
       lines.append("\(open ? "open" : "closed") \(frame)")
-      let renderer = ImageRenderer(content: IslandView(model: model, font: font, onOpen: { _ in }).frame(width: frame.width, height: frame.height))
+      let ear = open ? IslandLayout.openEarRadius : min(IslandLayout.closedEarRadius, model.stripHeight * 0.26)
+      let padX = ear + (open ? 14 : 6)
+      let padBottom: CGFloat = open ? 22 : 10
+      let renderWidth = frame.width + padX * 2
+      let renderHeight = frame.height + padBottom
+      let content = IslandView(
+        model: model,
+        font: font,
+        snapshotMode: true,
+        onStripTap: {},
+        onOpen: { _ in }
+      )
+      .frame(width: renderWidth, height: renderHeight, alignment: .top)
+      let renderer = ImageRenderer(content: content)
       renderer.scale = 2
       if let image = renderer.cgImage {
         let rep = NSBitmapImageRep(cgImage: image)
@@ -173,55 +272,195 @@ final class IslandController {
     try? lines.joined(separator: "\n").write(toFile: dir + "/frames.txt", atomically: true, encoding: .utf8)
   }
 
+  private func triggerPulse(_ pulse: GlancePulse) {
+    guard pulse != .none, !model.reduceMotion else { return }
+    switch pulse {
+    case .none:
+      break
+    case .urgentArrived(let tone):
+      runElasticPulse(stretch: 13, color: islandToneColor(tone), glow: 1.0, holdDuration: 0.24, glowDecay: 1.1)
+    case .workStarted:
+      runElasticPulse(stretch: 7, color: islandLeaf, glow: 0.68, holdDuration: 0.20, glowDecay: 0.8)
+    case .activityChanged:
+      withAnimation(.spring(duration: 0.22, bounce: 0.42)) {
+        model.activityBump = true
+      }
+      DispatchQueue.main.asyncAfter(deadline: .now() + 0.16) { [weak self] in
+        MainActor.assumeIsolated {
+          withAnimation(.spring(duration: 0.30, bounce: 0.16)) {
+            self?.model.activityBump = false
+          }
+        }
+      }
+    case .allClear:
+      runElasticPulse(stretch: 4, color: islandLeaf, glow: 0.82, holdDuration: 0.18, glowDecay: 0.95)
+    }
+  }
+
+  private func runElasticPulse(stretch: CGFloat, color: Color, glow: Double, holdDuration: TimeInterval, glowDecay: TimeInterval) {
+    pulseResetWork?.cancel()
+    glowResetWork?.cancel()
+    model.pulseGlowColor = color
+    withAnimation(.spring(duration: 0.28, bounce: 0.44)) {
+      model.pulseStretch = stretch
+      model.pulseGlowStrength = glow
+    }
+    let resetStretch = DispatchWorkItem { [weak self] in
+      MainActor.assumeIsolated {
+        guard let self else { return }
+        withAnimation(.spring(duration: 0.40, bounce: 0.24)) {
+          self.model.pulseStretch = 0
+        }
+      }
+    }
+    pulseResetWork = resetStretch
+    DispatchQueue.main.asyncAfter(deadline: .now() + holdDuration, execute: resetStretch)
+
+    let resetGlow = DispatchWorkItem { [weak self] in
+      MainActor.assumeIsolated {
+        guard let self else { return }
+        withAnimation(.easeOut(duration: 0.5)) {
+          self.model.pulseGlowStrength = 0
+        }
+      }
+    }
+    glowResetWork = resetGlow
+    DispatchQueue.main.asyncAfter(deadline: .now() + glowDecay, execute: resetGlow)
+  }
+
+  private func currentPillFrame(on shape: ScreenShape) -> CGRect {
+    IslandLayout.frame(
+      on: shape,
+      open: model.open,
+      rows: model.glance.openLines,
+      compactStyle: model.glance.compactStyle,
+      hasOverflow: IslandLayout.overflowCount(for: model.glance) > 0
+    )
+  }
+
   private func syncPointerHover() {
-    guard panel.isVisible, let screen = islandScreen() else {
+    guard panel.isVisible, model.appeared, let screen = islandScreen() else {
+      panel.ignoresMouseEvents = true
       if pointerInside {
         pointerInside = false
         hover(false)
       }
       return
     }
-    let hit = IslandLayout.hitFrame(for: panel.frame, on: shapeOf(screen), open: model.open)
+    let shape = shapeOf(screen)
+    let pillFrame = currentPillFrame(on: shape)
+    let hit = IslandLayout.hitFrame(for: pillFrame, on: shape, open: model.open)
     let inside = hit.contains(NSEvent.mouseLocation)
-    if inside != pointerInside || (inside && !model.open && model.glance.openLines > 0) {
+    let dragging = NSEvent.pressedMouseButtons != 0
+
+    // Never hijack window drags across the menu bar while the island is closed.
+    if !model.open && dragging {
+      panel.ignoresMouseEvents = true
+      if pointerInside || model.stripHovered {
+        pointerInside = false
+        hoverIntentWork?.cancel()
+        if model.stripHovered {
+          withAnimation(.easeOut(duration: 0.12)) { model.stripHovered = false }
+        }
+      }
+      return
+    }
+
+    panel.ignoresMouseEvents = !inside
+    if !inside {
+      suppressedUntilPointerExit = false
+    }
+    let canAutoOpen = !suppressedUntilPointerExit && !model.open && model.glance.openLines > 0 && hoverIntentWork == nil
+    if inside != pointerInside || (inside && canAutoOpen) {
       pointerInside = inside
       hover(inside)
     }
   }
 
   private func hover(_ inside: Bool) {
-    closing?.cancel()
+    closingWork?.cancel()
+    closingWork = nil
     if inside {
-      guard model.glance.openLines > 0 else { return }
-      setOpen(true)
+      if !model.stripHovered {
+        withAnimation(model.reduceMotion ? .easeOut(duration: 0.12) : .spring(duration: 0.26, bounce: 0.22)) {
+          model.stripHovered = true
+        }
+      }
+      guard !suppressedUntilPointerExit, !model.open, model.glance.openLines > 0 else { return }
+      hoverIntentWork?.cancel()
+      let intent = DispatchWorkItem { [weak self] in
+        MainActor.assumeIsolated {
+          guard let self, self.pointerInside, !self.suppressedUntilPointerExit, !self.model.open, NSEvent.pressedMouseButtons == 0 else { return }
+          self.hoverIntentWork = nil
+          self.setOpen(true, haptic: true)
+        }
+      }
+      hoverIntentWork = intent
+      DispatchQueue.main.asyncAfter(deadline: .now() + IslandLayout.hoverIntentDelay, execute: intent)
     } else {
-      // A short grace, so a pointer passing over the edge does not make it flicker.
+      hoverIntentWork?.cancel()
+      hoverIntentWork = nil
+      if model.stripHovered {
+        withAnimation(.easeOut(duration: 0.15)) {
+          model.stripHovered = false
+        }
+      }
+      guard model.open else { return }
+      // A forgiving grace window so moving diagonally toward a row never flickers the island shut.
       let item = DispatchWorkItem { [weak self] in
         MainActor.assumeIsolated {
           guard let self, !self.pointerInside else { return }
-          self.setOpen(false)
+          self.closingWork = nil
+          self.setOpen(false, haptic: false)
         }
       }
-      closing = item
-      DispatchQueue.main.asyncAfter(deadline: .now() + 0.25, execute: item)
+      closingWork = item
+      DispatchQueue.main.asyncAfter(deadline: .now() + IslandLayout.closeGraceDelay, execute: item)
     }
   }
 
-  private func setOpen(_ open: Bool) {
+  private func toggleFromStripTap() {
+    guard model.glance.openLines > 0 else { return }
+    hoverIntentWork?.cancel()
+    hoverIntentWork = nil
+    closingWork?.cancel()
+    closingWork = nil
+    let nextOpen = !model.open
+    suppressedUntilPointerExit = !nextOpen
+    setOpen(nextOpen, haptic: true)
+  }
+
+  private func setOpen(_ open: Bool, haptic: Bool) {
     guard model.open != open else { return }
-    model.open = open
-    place(animated: true)
+    if haptic {
+      NSHapticFeedbackManager.defaultPerformer.perform(.alignment, performanceTime: .now)
+    }
+    let animation: Animation = if model.reduceMotion {
+      .easeOut(duration: 0.15)
+    } else if open {
+      .spring(duration: 0.42, bounce: 0.24)
+    } else {
+      .spring(duration: 0.28, bounce: 0.08)
+    }
+    withAnimation(animation) {
+      model.open = open
+      syncPillMetrics()
+    }
+    syncPointerHover()
   }
 
   private func openIssue(_ issue: String) {
     islandLog.info("opening issue from island")
+    NSHapticFeedbackManager.defaultPerformer.perform(.generic, performanceTime: .now)
     print(openLine(issue: issue))
     fflush(stdout)
     pointerInside = false
-    setOpen(false)
+    suppressedUntilPointerExit = true
+    panel.ignoresMouseEvents = true
+    setOpen(false, haptic: false)
   }
 
-  private func place(animated: Bool) {
+  private func syncPillMetrics() {
     guard let screen = islandScreen() else { return }
     let shape = shapeOf(screen)
     let nextNotchWidth = shape.notch?.width ?? 0
@@ -232,19 +471,29 @@ final class IslandController {
     if model.stripHeight != nextStripHeight {
       model.stripHeight = nextStripHeight
     }
-    let frame = IslandLayout.frame(
-      on: shape,
-      open: model.open,
-      rows: model.glance.openLines,
-      compactStyle: model.glance.compactStyle,
-      hasOverflow: IslandLayout.overflowCount(for: model.glance) > 0
-    )
-    guard panel.frame != frame else { return }
-    guard animated else { return panel.setFrame(frame, display: true) }
-    NSAnimationContext.runAnimationGroup { context in
-      context.duration = 0.2
-      context.timingFunction = CAMediaTimingFunction(name: .easeOut)
-      panel.animator().setFrame(frame, display: true)
+    let pill = currentPillFrame(on: shape)
+    if model.pillWidth != pill.width {
+      model.pillWidth = pill.width
+    }
+    if model.pillHeight != pill.height {
+      model.pillHeight = pill.height
+    }
+  }
+
+  private func syncLayout(animated: Bool) {
+    guard let screen = islandScreen() else { return }
+    let shape = shapeOf(screen)
+    let canvas = IslandLayout.canvasFrame(on: shape)
+    if panel.frame != canvas {
+      panel.setFrame(canvas, display: true)
+    }
+    if animated {
+      let anim: Animation = model.reduceMotion ? .easeOut(duration: 0.15) : .spring(duration: 0.34, bounce: 0.16)
+      withAnimation(anim) {
+        syncPillMetrics()
+      }
+    } else {
+      syncPillMetrics()
     }
   }
 }
@@ -279,241 +528,182 @@ private func registerFont(_ path: String) -> String? {
   return CTFontDescriptorCopyAttribute(first, kCTFontNameAttribute) as? String
 }
 
-// Palette aligned with design/tokens.json (cream-100 #eedcb2, muted dim #a89a7a, leaf-500 #74a046, wheat #e5a93c, berry-500 #c84a3a, water-500 #4f8fbd).
-private let cream = Color(red: 0xEE / 255, green: 0xDC / 255, blue: 0xB2 / 255)
-private let dim = Color(red: 0xA8 / 255, green: 0x9A / 255, blue: 0x7A / 255)
-private let avatarPaper = Color(red: 0xFF / 255, green: 0xFA / 255, blue: 0xF0 / 255)
-private let barkDark = Color(red: 0x2F / 255, green: 0x1F / 255, blue: 0x13 / 255)
-private let leafColor = Color(red: 0x74 / 255, green: 0xA0 / 255, blue: 0x46 / 255)
-private let wheatColor = Color(red: 0xE5 / 255, green: 0xA9 / 255, blue: 0x3C / 255)
-private let berryColor = Color(red: 0xC8 / 255, green: 0x4A / 255, blue: 0x3A / 255)
-private let waterColor = Color(red: 0x4F / 255, green: 0x8F / 255, blue: 0xBD / 255)
-
-private func toneColor(_ tone: Tone) -> Color {
-  switch tone {
-  case .working: leafColor
-  case .waiting: wheatColor
-  case .stuck: berryColor
-  }
-}
-
-private func ringColor(for row: IslandRow) -> Color {
-  guard let custom = row.ringTone?.trimmingCharacters(in: .whitespacesAndNewlines), !custom.isEmpty else {
-    return toneColor(row.tone)
-  }
-  switch custom.lowercased() {
-  case "leaf": return leafColor
-  case "wheat": return wheatColor
-  case "berry": return berryColor
-  case "water": return waterColor
-  default:
-    if let parsed = parseHexColor(custom) {
-      return parsed
-    }
-    return toneColor(row.tone)
-  }
-}
-
-private func parseHexColor(_ raw: String) -> Color? {
-  let hex = raw.hasPrefix("#") ? String(raw.dropFirst()) : raw
-  guard hex.count == 6, let value = UInt32(hex, radix: 16) else { return nil }
-  let r = Double((value >> 16) & 0xFF) / 255.0
-  let g = Double((value >> 8) & 0xFF) / 255.0
-  let b = Double(value & 0xFF) / 255.0
-  return Color(red: r, green: g, blue: b)
-}
-
-private func activitySymbol(_ kind: ActivityKind) -> String {
-  switch kind {
-  case .editing: "pencil"
-  case .runningCmd: "terminal"
-  case .thinking: "sparkles"
-  case .searching: "magnifyingglass"
-  case .asking: "questionmark.circle.fill"
-  case .reviewing: "checkmark.circle.fill"
-  case .error: "exclamationmark.triangle.fill"
-  case .working: "gearshape.fill"
-  }
-}
-
-private func formatElapsed(_ seconds: Int) -> String {
-  let clamped = max(0, seconds)
-  if clamped < 60 {
-    return "\(clamped)s"
-  }
-  let mins = clamped / 60
-  if mins < 60 {
-    return "\(mins)m"
-  }
-  let hours = mins / 60
-  let remMins = mins % 60
-  return remMins > 0 ? "\(hours)h\(remMins)m" : "\(hours)h"
-}
-
-private func agentMonogram(for row: IslandRow) -> String? {
-  guard let name = row.agentName?.trimmingCharacters(in: .whitespacesAndNewlines), !name.isEmpty else {
-    return nil
-  }
-  guard let first = name.first(where: { $0.isLetter || $0.isNumber }) ?? name.first else {
-    return nil
-  }
-  return String(first).uppercased()
-}
-
-/** Square at the top, where it meets the screen's edge; round below, like the notch. */
-private struct IslandShape: Shape {
-  var radius: CGFloat
-  var animatableData: CGFloat {
-    get { radius }
-    set { radius = newValue }
-  }
-
-  func path(in r: CGRect) -> Path {
-    var p = Path()
-    p.move(to: CGPoint(x: r.minX, y: r.minY))
-    p.addLine(to: CGPoint(x: r.maxX, y: r.minY))
-    p.addLine(to: CGPoint(x: r.maxX, y: r.maxY - radius))
-    p.addQuadCurve(to: CGPoint(x: r.maxX - radius, y: r.maxY), control: CGPoint(x: r.maxX, y: r.maxY))
-    p.addLine(to: CGPoint(x: r.minX + radius, y: r.maxY))
-    p.addQuadCurve(to: CGPoint(x: r.minX, y: r.maxY - radius), control: CGPoint(x: r.minX, y: r.maxY))
-    p.closeSubpath()
-    return p
-  }
-}
-
-private struct AgentAvatarView: View {
-  let row: IslandRow
-  let size: CGFloat
-  let showEngineBadge: Bool
-  let font: Font
-  @State private var breathing = false
-
-  private var isAnimated: Bool {
-    row.tone == .working
-  }
-
-  private func syncBreathing(_ active: Bool) {
-    if active {
-      guard !breathing else { return }
-      withAnimation(.easeInOut(duration: 1.4).repeatForever(autoreverses: true)) {
-        breathing = true
-      }
-    } else if breathing {
-      withAnimation(.easeOut(duration: 0.15)) {
-        breathing = false
-      }
-    }
-  }
-
-  var body: some View {
-    let ring = ringColor(for: row)
-    let active = isAnimated
-
-    ZStack(alignment: .bottomTrailing) {
-      ZStack {
-        Circle()
-          .fill(avatarPaper)
-        if let nsImage = AvatarImageCache.shared.image(at: row.avatarPath) {
-          Image(nsImage: nsImage)
-            .resizable()
-            .scaledToFill()
-            .frame(width: size - 3, height: size - 3)
-            .clipShape(Circle())
-        } else if let initial = agentMonogram(for: row) {
-          Text(initial)
-            .font(font)
-            .foregroundStyle(barkDark)
-        } else {
-          Image(systemName: activitySymbol(row.activityKind))
-            .font(.system(size: max(8, size * 0.45), weight: .semibold))
-            .foregroundStyle(ring)
-        }
-      }
-      .frame(width: size, height: size)
-      .overlay(
-        Circle()
-          .strokeBorder(ring, lineWidth: 1.5)
-          .drawingGroup()
-          .opacity(active ? (breathing ? 1.0 : 0.45) : 0.95)
-      )
-      .onAppear {
-        syncBreathing(active)
-      }
-      .onChange(of: active) { next in
-        syncBreathing(next)
-      }
-
-      if showEngineBadge, row.showRuntimeBadge, let engineImage = AvatarImageCache.shared.image(at: row.runtimeIconPath) {
-        ZStack {
-          Circle()
-            .fill(avatarPaper)
-          Image(nsImage: engineImage)
-            .resizable()
-            .scaledToFit()
-            .frame(width: 9, height: 9)
-        }
-        .frame(width: 12, height: 12)
-        .overlay(Circle().stroke(Color.black.opacity(0.65), lineWidth: 0.75))
-        .offset(x: 2, y: 2)
-      }
-    }
-    .frame(width: size, height: size)
-  }
-}
-
 struct IslandView: View {
-  @ObservedObject var model: IslandModel
+  let model: IslandModel
   let font: String?
+  let snapshotMode: Bool
+  let onStripTap: () -> Void
   let onOpen: (String) -> Void
 
   private func text(_ size: CGFloat, weight: Font.Weight = .regular) -> Font {
     font.map { Font.custom($0, size: size).weight(weight) } ?? .system(size: size, weight: weight)
   }
 
+  private var isExpanded: Bool {
+    model.open && model.glance.openLines > 0
+  }
+
+  private var earRadius: CGFloat {
+    isExpanded ? IslandLayout.openEarRadius : min(IslandLayout.closedEarRadius, model.stripHeight * 0.26)
+  }
+
+  private var bottomRadius: CGFloat {
+    isExpanded ? 20 : min(13, model.stripHeight * 0.44)
+  }
+
+  private var alertToneColor: Color? {
+    guard model.glance.waiting > 0 else { return nil }
+    let urgent = model.glance.rows.first(where: { $0.tone == .stuck }) ?? model.glance.rows.first(where: { $0.needsHuman || $0.tone != .working })
+    return urgent.map { islandToneColor($0.tone) } ?? islandWheat
+  }
+
+  private var rimAccentColor: Color {
+    if model.pulseGlowStrength > 0.05, let pulseColor = model.pulseGlowColor {
+      return pulseColor
+    }
+    return alertToneColor ?? islandCream
+  }
+
+  private var auraIntensity: Double {
+    let base: Double = if alertToneColor != nil {
+      isExpanded ? 0.14 : 0.10
+    } else if isExpanded {
+      0.04
+    } else {
+      0.0
+    }
+    return max(base, model.pulseGlowStrength * 0.24)
+  }
+
   var body: some View {
-    VStack(spacing: 0) {
-      strip.frame(height: model.stripHeight)
-      if model.open && model.glance.rows.isEmpty && model.glance.openLines > 0 {
-        Text(model.glance.strip.idle)
-          .font(text(11.5))
-          .foregroundStyle(dim)
-          .lineLimit(1)
-          .truncationMode(.tail)
-          .frame(maxWidth: .infinity, alignment: .leading)
-          .padding(.horizontal, 14)
-          .frame(height: IslandLayout.rowHeight)
-          .padding(.vertical, IslandLayout.openPadding)
-          .transition(.opacity)
-      } else if model.open && !model.glance.rows.isEmpty {
-        TimelineView(.periodic(from: .now, by: 15)) { context in
-          VStack(spacing: 0) {
-            ForEach(model.glance.rows.prefix(IslandLayout.maxRows)) { row in
-              RowView(
-                row: row,
-                now: context.date,
-                titleFont: text(11.5, weight: .medium),
-                detailFont: text(10.5),
-                badgeFont: text(9.5, weight: .semibold),
-                onOpen: onOpen
+    let bodyWidth = model.pillWidth + (isExpanded ? 0 : model.pulseStretch)
+    let shapeWidth = bodyWidth + 2 * earRadius
+    let shape = NotchIslandShape(bottomRadius: bottomRadius, earRadius: earRadius)
+    let isVisible = snapshotMode || model.appeared
+    let auraColor = (model.pulseGlowStrength > 0.02 ? model.pulseGlowColor : alertToneColor) ?? islandCream
+
+    ZStack(alignment: .top) {
+      Color.clear
+
+      ZStack(alignment: .top) {
+        // Pitch-black hardware-matched obsidian shell + living macOS 26 MeshGradient aura + specular rim
+        shape
+          .fill(Color.black)
+          .overlay(
+            ObsidianAuraView(
+              accent: auraColor,
+              intensity: auraIntensity,
+              isExpanded: isExpanded,
+              animate: !snapshotMode && !model.reduceMotion && (isExpanded || alertToneColor != nil || model.pulseGlowStrength > 0.02)
+            )
+            .clipShape(shape)
+          )
+          .overlay(rimHighlight(for: shape))
+
+        // Foreground content safely inset inside the concave ears
+        VStack(spacing: 0) {
+          strip
+            .frame(height: model.stripHeight)
+            .contentShape(Rectangle())
+            .onTapGesture {
+              onStripTap()
+            }
+
+          if isExpanded {
+            Rectangle()
+              .fill(
+                LinearGradient(
+                  colors: [.clear, rimAccentColor.opacity(0.18), .clear],
+                  startPoint: .leading,
+                  endPoint: .trailing
+                )
               )
+              .frame(height: 0.5)
+              .padding(.horizontal, 16)
+              .transition(.opacity)
+          }
+
+          if isExpanded && model.glance.rows.isEmpty {
+            ZenIdleView(
+              message: model.glance.strip.idle,
+              font: text(11.5, weight: .medium),
+              reduceMotion: model.reduceMotion || snapshotMode
+            )
+            .padding(.vertical, IslandLayout.openPadding)
+            .transition(.blurReplace)
+          } else if isExpanded && !model.glance.rows.isEmpty {
+            let nowMs = Int64(Date().timeIntervalSince1970 * 1000.0)
+            let cadence: TimeInterval = (!snapshotMode && GlanceDiff.needsFastTimer(for: model.glance, nowMs: nowMs)) ? 1 : 15
+            TimelineView(.periodic(from: .now, by: cadence)) { context in
+              VStack(spacing: 0) {
+                ForEach(Array(model.glance.rows.prefix(IslandLayout.maxRows).enumerated()), id: \.element.id) { idx, row in
+                  IslandRowView(
+                    row: row,
+                    index: idx,
+                    now: context.date,
+                    reduceMotion: model.reduceMotion,
+                    snapshotMode: snapshotMode,
+                    titleFont: text(11.5, weight: .medium),
+                    detailFont: text(10.5),
+                    badgeFont: text(9.5, weight: .semibold),
+                    onOpen: onOpen
+                  )
+                }
+                let overflow = IslandLayout.overflowCount(for: model.glance)
+                if overflow > 0 {
+                  HStack(spacing: 6) {
+                    Capsule().fill(islandDim.opacity(0.28)).frame(width: 16, height: 1)
+                    Text("+\(overflow) more")
+                      .font(text(10, weight: .medium).monospacedDigit())
+                      .foregroundStyle(islandDim.opacity(0.85))
+                      .contentTransition(.numericText())
+                    Capsule().fill(islandDim.opacity(0.28)).frame(width: 16, height: 1)
+                  }
+                  .frame(maxWidth: .infinity, alignment: .center)
+                  .frame(height: IslandLayout.overflowFooterHeight)
+                }
+              }
             }
-            let overflow = IslandLayout.overflowCount(for: model.glance)
-            if overflow > 0 {
-              Text("+\(overflow) more")
-                .font(text(10, weight: .medium))
-                .foregroundStyle(dim)
-                .frame(maxWidth: .infinity, alignment: .center)
-                .frame(height: IslandLayout.overflowFooterHeight)
-            }
+            .padding(.vertical, IslandLayout.openPadding)
+            .transition(.opacity)
           }
         }
-        .padding(.vertical, IslandLayout.openPadding)
-        .transition(.opacity)
+        .frame(width: bodyWidth, height: model.pillHeight, alignment: .top)
+        .padding(.horizontal, earRadius)
+        .clipShape(shape)
       }
+      .frame(width: shapeWidth, height: model.pillHeight, alignment: .top)
+      .shadow(
+        color: Color.black.opacity(isExpanded ? 0.54 : 0.28),
+        radius: isExpanded ? 18 : 5,
+        x: 0,
+        y: isExpanded ? 10 : 2
+      )
+      .scaleEffect(x: isVisible ? 1.0 : 0.88, y: isVisible ? 1.0 : 0.72, anchor: .top)
+      .opacity(isVisible ? 1.0 : 0.0)
     }
     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-    .background(IslandShape(radius: model.open && model.glance.openLines > 0 ? 16 : 11).fill(Color.black))
-    .animation(.easeOut(duration: 0.2), value: model.open)
+  }
+
+  private func rimHighlight(for shape: NotchIslandShape) -> some View {
+    let baseOpacity: Double = isExpanded ? 0.22 : (model.stripHovered ? 0.24 : 0.12)
+    let pulseBoost = model.pulseGlowStrength * 0.26
+    return shape
+      .stroke(
+        LinearGradient(
+          stops: [
+            .init(color: .clear, location: 0.0),
+            .init(color: .clear, location: 0.18),
+            .init(color: rimAccentColor.opacity((baseOpacity + pulseBoost) * 0.65), location: 0.52),
+            .init(color: rimAccentColor.opacity(baseOpacity + pulseBoost), location: 1.0),
+          ],
+          startPoint: .top,
+          endPoint: .bottom
+        ),
+        lineWidth: 1.5
+      )
+      .clipShape(shape)
+      .allowsHitTesting(false)
   }
 
   @ViewBuilder
@@ -528,49 +718,66 @@ struct IslandView: View {
     }
   }
 
-  /** Left wing: 1–2 Papertrails avatars + +N pill; Right wing: live verb / waiting alert pill. */
+  /** Left wing: 1–2 Papertrails avatars + rolling +N pill; Right wing: live waveform + verb or alert ripple pill. */
   private var avatarsStrip: some View {
     HStack(spacing: 6) {
       leftAvatarCluster
       Spacer(minLength: model.notchWidth > 0 ? model.notchWidth : 8)
       rightActionWing
     }
-    .padding(.horizontal, 11)
+    .padding(.horizontal, isExpanded ? 14 : 11)
   }
 
   @ViewBuilder
   private var leftAvatarCluster: some View {
     if model.glance.rows.isEmpty {
       HStack(spacing: 5) {
-        Circle().fill(leafColor.opacity(0.65)).frame(width: 7, height: 7)
+        Circle()
+          .fill(islandLeaf.opacity(model.stripHovered ? 0.95 : 0.68))
+          .frame(width: 6.5, height: 6.5)
+          .shadow(color: islandLeaf.opacity(0.45), radius: 2, x: 0, y: 0)
         Text(model.glance.strip.working.isEmpty ? "0" : model.glance.strip.working)
-          .font(text(11, weight: .medium))
-          .foregroundStyle(dim)
+          .font(text(11, weight: .medium).monospacedDigit())
+          .foregroundStyle(islandDim)
+          .contentTransition(.numericText())
           .lineLimit(1)
       }
     } else {
       let shown = IslandLayout.compactAvatars(from: model.glance.rows, limit: 2)
       let total = max(model.glance.rows.count, model.glance.working + model.glance.waiting)
       let extra = max(0, total - shown.count)
-      HStack(spacing: 4) {
-        HStack(spacing: -5) {
+      let overlap: CGFloat = (model.stripHovered || isExpanded) ? -3 : -5
+      HStack(spacing: 5) {
+        HStack(spacing: overlap) {
           ForEach(Array(shown.enumerated()), id: \.element.id) { idx, row in
             AgentAvatarView(
               row: row,
               size: 18,
               showEngineBadge: false,
+              cutoutCollar: true,
+              reduceMotion: model.reduceMotion || snapshotMode,
               font: text(9, weight: .bold)
             )
             .zIndex(Double(shown.count - idx))
           }
         }
+        .animation(model.reduceMotion ? .easeOut(duration: 0.12) : .spring(duration: 0.30, bounce: 0.24), value: overlap)
+
         if extra > 0 {
           Text("+\(extra)")
-            .font(text(9.5, weight: .semibold))
-            .foregroundStyle(cream)
-            .padding(.horizontal, 5)
-            .padding(.vertical, 1)
-            .background(Capsule().fill(Color.white.opacity(0.14)))
+            .font(text(9.5, weight: .semibold).monospacedDigit())
+            .foregroundStyle(islandCream)
+            .contentTransition(.numericText())
+            .padding(.horizontal, 5.5)
+            .padding(.vertical, 1.5)
+            .background(
+              Capsule(style: .continuous)
+                .fill(Color.white.opacity(0.14))
+                .overlay(
+                  Capsule(style: .continuous)
+                    .strokeBorder(Color.white.opacity(0.12), lineWidth: 0.5)
+                )
+            )
         }
       }
     }
@@ -579,165 +786,170 @@ struct IslandView: View {
   @ViewBuilder
   private var rightActionWing: some View {
     if model.glance.waiting > 0 {
-      let alertRow = model.glance.rows.first(where: { $0.needsHuman || $0.tone != .working })
-      let alertColor = alertRow.map { toneColor($0.tone) } ?? wheatColor
-      HStack(spacing: 4) {
-        Circle().fill(alertColor).frame(width: 5, height: 5)
+      let alertRow = model.glance.rows.first(where: { $0.tone == .stuck }) ?? model.glance.rows.first(where: { $0.needsHuman || $0.tone != .working })
+      let alertColor = alertRow.map { islandToneColor($0.tone) } ?? islandWheat
+      HStack(spacing: 3) {
+        AlertRippleDot(
+          color: alertColor,
+          size: 5.5,
+          active: !snapshotMode,
+          reduceMotion: model.reduceMotion
+        )
         Text(model.glance.strip.waiting.isEmpty ? "\(model.glance.waiting)" : model.glance.strip.waiting)
-          .font(text(11, weight: .semibold))
+          .font(text(11, weight: .semibold).monospacedDigit())
           .foregroundStyle(alertColor)
+          .contentTransition(.numericText())
           .lineLimit(1)
           .truncationMode(.tail)
       }
-      .padding(.horizontal, 6)
+      .padding(.leading, 4)
+      .padding(.trailing, 7)
       .padding(.vertical, 2)
-      .background(Capsule().fill(alertColor.opacity(0.16)))
+      .background(
+        Capsule(style: .continuous)
+          .fill(alertColor.opacity(0.17))
+          .overlay(
+            Capsule(style: .continuous)
+              .strokeBorder(
+                LinearGradient(
+                  colors: [alertColor.opacity(0.42), alertColor.opacity(0.18)],
+                  startPoint: .top,
+                  endPoint: .bottom
+                ),
+                lineWidth: 0.65
+              )
+          )
+      )
+      .transition(.blurReplace)
     } else if let lead = model.glance.rows.first {
-      HStack(spacing: 4) {
-        Image(systemName: activitySymbol(lead.activityKind))
-          .font(.system(size: 9, weight: .semibold))
-          .foregroundStyle(ringColor(for: lead))
-        Text(lead.activityDetail.isEmpty ? model.glance.strip.working : lead.activityDetail)
-          .font(text(11))
-          .foregroundStyle(cream)
+      let accent = islandRingColor(for: lead)
+      let label = isExpanded
+        ? (model.glance.strip.working.isEmpty ? lead.activityDetail : model.glance.strip.working)
+        : (lead.activityDetail.isEmpty ? model.glance.strip.working : lead.activityDetail)
+      HStack(spacing: 5) {
+        LivingWaveformView(
+          kind: lead.activityKind,
+          color: accent,
+          active: !snapshotMode && lead.tone == .working,
+          reduceMotion: model.reduceMotion,
+          barWidth: 1.9,
+          maxHeight: 9.5
+        )
+        .scaleEffect(model.activityBump ? 1.20 : 1.0)
+
+        Text(label)
+          .font(text(11, weight: isExpanded ? .medium : .regular).monospacedDigit())
+          .foregroundStyle(islandCream)
+          .contentTransition(.numericText())
           .lineLimit(1)
           .truncationMode(.tail)
+          .id(label)
+          .transition(.blurReplace)
       }
-    } else {
-      Circle().fill(dim.opacity(0.4)).frame(width: 6, height: 6)
+      .clipped()
+    } else if !isExpanded {
+      Circle().fill(islandDim.opacity(0.45)).frame(width: 6, height: 6)
     }
   }
 
   private var countDotsStrip: some View {
     HStack(spacing: 6) {
-      HStack(spacing: 4) {
+      HStack(spacing: 5) {
         if model.glance.rows.isEmpty {
-          Circle().fill(dim.opacity(0.5)).frame(width: 6, height: 6)
+          Circle().fill(islandDim.opacity(0.5)).frame(width: 6, height: 6)
         } else {
-          ForEach(model.glance.rows.prefix(4)) { row in
-            Circle().fill(ringColor(for: row)).frame(width: 6, height: 6)
+          HStack(spacing: 3.5) {
+            ForEach(Array(model.glance.rows.prefix(4).enumerated()), id: \.element.id) { idx, row in
+              BreathingStatusDot(
+                color: islandRingColor(for: row),
+                active: row.tone == .working && !snapshotMode,
+                delay: Double(idx) * 0.25,
+                reduceMotion: model.reduceMotion
+              )
+            }
           }
         }
         Text(model.glance.strip.working)
-          .font(text(11, weight: .medium))
-          .foregroundStyle(cream)
+          .font(text(11, weight: .medium).monospacedDigit())
+          .foregroundStyle(islandCream)
+          .contentTransition(.numericText())
           .lineLimit(1)
       }
       Spacer(minLength: model.notchWidth > 0 ? model.notchWidth : 8)
       if model.glance.waiting > 0 {
-        Text(model.glance.strip.waiting)
-          .font(text(11, weight: .semibold))
-          .foregroundStyle(wheatColor)
-          .lineLimit(1)
+        let alertColor = alertToneColor ?? islandWheat
+        HStack(spacing: 3) {
+          AlertRippleDot(color: alertColor, size: 5, active: !snapshotMode, reduceMotion: model.reduceMotion)
+          Text(model.glance.strip.waiting)
+            .font(text(11, weight: .semibold).monospacedDigit())
+            .foregroundStyle(alertColor)
+            .contentTransition(.numericText())
+            .lineLimit(1)
+        }
+        .transition(.blurReplace)
       }
     }
-    .padding(.horizontal, 12)
+    .padding(.horizontal, isExpanded ? 14 : 12)
   }
 
   private var minimalBarStrip: some View {
-    let leadColor = model.glance.rows.first.map(ringColor(for:)) ?? dim.opacity(0.45)
+    let lead = model.glance.rows.first
+    let leadColor = lead.map(islandRingColor(for:)) ?? islandDim.opacity(0.45)
+    let isWorking = model.glance.working > 0
     return HStack(spacing: 6) {
       HStack(spacing: 5) {
-        Capsule().fill(leadColor).frame(width: 18, height: 3.5)
+        if isWorking {
+          LivingWaveformView(
+            kind: lead?.activityKind ?? .working,
+            color: leadColor,
+            active: !snapshotMode,
+            reduceMotion: model.reduceMotion,
+            barWidth: 2,
+            maxHeight: 9
+          )
+        } else {
+          Capsule(style: .continuous).fill(leadColor).frame(width: 14, height: 3.5)
+        }
         Text("\(model.glance.working + model.glance.waiting)")
-          .font(text(10.5, weight: .semibold))
-          .foregroundStyle(cream)
+          .font(text(10.5, weight: .semibold).monospacedDigit())
+          .foregroundStyle(islandCream)
+          .contentTransition(.numericText())
       }
       Spacer(minLength: model.notchWidth > 0 ? model.notchWidth : 8)
       if model.glance.waiting > 0 {
-        Circle().fill(wheatColor).frame(width: 6, height: 6)
+        AlertRippleDot(
+          color: alertToneColor ?? islandWheat,
+          size: 5.5,
+          active: !snapshotMode,
+          reduceMotion: model.reduceMotion
+        )
       } else if !model.glance.rows.isEmpty {
-        Circle().fill(leafColor).frame(width: 5, height: 5)
+        BreathingStatusDot(color: islandLeaf, active: !snapshotMode, delay: 0, reduceMotion: model.reduceMotion)
       }
     }
-    .padding(.horizontal, 12)
+    .padding(.horizontal, isExpanded ? 14 : 12)
   }
 }
 
-private struct RowView: View {
-  let row: IslandRow
-  let now: Date
-  let titleFont: Font
-  let detailFont: Font
-  let badgeFont: Font
-  let onOpen: (String) -> Void
-  @State private var hovered = false
+private struct BreathingStatusDot: View {
+  let color: Color
+  let active: Bool
+  let delay: Double
+  let reduceMotion: Bool
+  @State private var pulse = false
 
   var body: some View {
-    HStack(spacing: 10) {
-      AgentAvatarView(
-        row: row,
-        size: 28,
-        showEngineBadge: true,
-        font: titleFont
-      )
-
-      VStack(alignment: .leading, spacing: 2) {
-        HStack(spacing: 5) {
-          if let name = row.agentName, !name.isEmpty {
-            Text(name)
-              .font(titleFont)
-              .foregroundStyle(cream)
-              .lineLimit(1)
-          }
-          if let code = row.agentCode, !code.isEmpty {
-            Text(code)
-              .font(badgeFont)
-              .foregroundStyle(dim)
-              .padding(.horizontal, 4)
-              .padding(.vertical, 0.5)
-              .background(RoundedRectangle(cornerRadius: 3).fill(Color.white.opacity(0.08)))
-          }
-          if row.number > 0 {
-            Text("#\(row.number)")
-              .font(detailFont)
-              .foregroundStyle(dim)
-          }
-          Text(row.title)
-            .font(titleFont)
-            .foregroundStyle(cream.opacity(0.88))
-            .lineLimit(1)
-            .truncationMode(.tail)
-        }
-
-        HStack(spacing: 4) {
-          Image(systemName: activitySymbol(row.activityKind))
-            .font(.system(size: 9.5, weight: .medium))
-            .foregroundStyle(row.tone == .working ? dim : toneColor(row.tone))
-          Text(row.activityDetail)
-            .font(detailFont)
-            .foregroundStyle(row.tone == .working ? dim : toneColor(row.tone))
-            .lineLimit(1)
-            .truncationMode(.tail)
-          if let sinceMs = row.sinceMs, sinceMs > 0 {
-            let nowMs = Int64(now.timeIntervalSince1970 * 1000.0)
-            let sec = Int(max(0, (nowMs - sinceMs) / 1000))
-            Text("· \(formatElapsed(sec))")
-              .font(detailFont)
-              .foregroundStyle(dim.opacity(0.75))
-              .lineLimit(1)
-          }
+    Circle()
+      .fill(color)
+      .frame(width: 6, height: 6)
+      .scaleEffect(active && !reduceMotion ? (pulse ? 1.15 : 0.85) : 1.0)
+      .opacity(active && !reduceMotion ? (pulse ? 1.0 : 0.55) : 0.9)
+      .shadow(color: color.opacity(active && pulse ? 0.55 : 0.15), radius: 2.5, x: 0, y: 0)
+      .onAppear {
+        guard active && !reduceMotion else { return }
+        withAnimation(.easeInOut(duration: 1.3).repeatForever(autoreverses: true).delay(delay)) {
+          pulse = true
         }
       }
-
-      Spacer(minLength: 6)
-
-      if row.needsHuman {
-        let badgeColor = row.tone == .stuck ? berryColor : wheatColor
-        let label = row.tone == .stuck ? "去处理" : "去拍板"
-        Text(label)
-          .font(badgeFont)
-          .foregroundStyle(barkDark)
-          .padding(.horizontal, 7)
-          .padding(.vertical, 3)
-          .background(Capsule().fill(badgeColor))
-      }
-    }
-    .padding(.horizontal, 14)
-    .frame(height: IslandLayout.rowHeight)
-    .background(hovered ? Color.white.opacity(0.08) : Color.clear)
-    .contentShape(Rectangle())
-    .onHover { hovered = $0 }
-    .onTapGesture { onOpen(row.issue) }
   }
 }

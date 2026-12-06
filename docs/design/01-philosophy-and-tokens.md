@@ -52,7 +52,7 @@
 ## 1.3 控件尺寸、圆角、边框、阴影与层级
 
 - **控件高度**：`24px` (`h-6`) 为 `Button size="compact"`、`Segmented`、窄胶囊；`28px` (`h-7`) 为默认 `Button size="control"`、`IconButton` (`size-7`)、紧凑输入框；`32px` (`h-8`) 为 `TextInput` 默认、`Select` 触发器（行内可覆写 `h-7`）。
-- **圆角**：工作台与外壳（`apps/mac/ui/nsh.json`）为 `xs`/`sm`/`md`/`lg`/`xl`/`full`（`3`/`4`/`6`/`8`/`12`/`9999px`）；官网（`apps/site/src/ui/global.css`）为 `6`/`10`/`14px` 与 `rounded-full` 配暖棕投影（`rgb(91 67 43 / 0.18)`）；灵动岛（`apps/island/Sources/IslandCore/Geometry.swift`）为 `closed` `10` / `open` `16`。
+- **圆角**：工作台与外壳（`apps/mac/ui/nsh.json`）为 `xs`/`sm`/`md`/`lg`/`xl`/`full`（`3`/`4`/`6`/`8`/`12`/`9999px`）；官网（`apps/site/src/ui/global.css`）为 `6`/`10`/`14px` 与 `rounded-full` 配暖棕投影（`rgb(91 67 43 / 0.18)`）；灵动岛（`apps/island`）为凹耳连续底角（`closed` `13` / `open` `20`，顶耳 `7`→`11`）。
 - **边框与阴影**：卡片与表单用 `1px` `border-line`，焦点切 `border-focus` / `outline-focus`，内部分割用 `border-b border-line`。`nsh.json` 定义静态 `#rrggbbaa` 阴影：`shadow-raise` (`0 1px 2px #00000018`)、`shadow-float` (`0 8px 24px #0000002e`)、`shadow-toggle-thumb` (`0 1px 3px 0 #0000001a, 0 1px 2px -1px #0000001a`)；官网用暖棕投影 `rgb(91 67 43 / 0.14..0.24)`。
 - **叠放层级**：`z-10` 回底按钮/固定顶栏/筛选栏；`z-20` `MoreMenu`/`Select`/补全浮层；`z-30` `Dialog`/`Lightbox` 蒙层；`z-40` `ToastHost`/`Tip`/`Bubble`。
 
@@ -81,4 +81,4 @@
 | --- | --- | --- | --- |
 | 工作台与外壳（`apps/mac/ui/nsh.json`） | `120ms` (`duration-120`)、`180ms` (`duration-180`)、`280ms` (`duration-280`) | `ease-out` `cubic-bezier(0.2, 0.0, 0.0, 1.0)`、`ease-in` `cubic-bezier(0.4, 0.0, 1.0, 1.0)`、`ease-in-out` `cubic-bezier(0.4, 0.0, 0.2, 1.0)`、`ease-spring` `cubic-bezier(0.34, 1.4, 0.64, 1.0)` | `120ms` 按压/悬停/`Segmented`；`180ms` `Toggle`/焦点；`280ms` 折展 |
 | 官网（`apps/site/src/ui/global.css`） | `0.15s`–`0.25s` | `--ease-out: cubic-bezier(0.2, 0, 0, 1)` | `@media (prefers-reduced-motion: reduce)` 与 `[data-off]` 关闭全部过渡 |
-| 灵动岛（`Island.swift`） | 展收 `0.2s`；离场宽限 `0.25s` | AppKit `easeOut` | 高频移入移出防闪烁 |
+| 灵动岛（`Island.swift`，macOS 26+） | 展开 `0.42s`（bounce `0.24`）；收起 `0.28s`（bounce `0.08`）；悬停意图 `65ms`；离场宽限 `0.26s` | SwiftUI 120Hz 感知弹簧（`MeshGradient` 氛围光、`.blurReplace`、`.symbolEffect`） | 透明画布零窗口抖动、拖拽防误触、遵循 `accessibilityDisplayShouldReduceMotion` |
