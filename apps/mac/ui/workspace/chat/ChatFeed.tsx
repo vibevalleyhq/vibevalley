@@ -7,7 +7,7 @@ import { Button } from "../../design/Button";
 import { Icon } from "../../design/Icon";
 import { Dot } from "../../design/Tag";
 import { mix } from "../../design/tone";
-import { useNow, variant } from "../../infra/base/dom";
+import { variant } from "../../infra/base/dom";
 import { act } from "../../infra/bridge";
 import {
   formatHumanDuration,
@@ -147,13 +147,25 @@ function MessageActionBar(props: {
 }
 
 function RetryNoticeRow(props: { readonly step: SessionEvent }) {
-  const now = useNow(1_000);
   const totalSeconds = computed(() => parseRetryAfterSeconds(props.step.text));
-  const remainingSeconds = computed(() => {
-    const total = totalSeconds();
+  const computeRemaining = (total: number | undefined, time: number): number | undefined => {
     if (total === undefined) return undefined;
-    const elapsed = Math.floor(Math.max(0, now() - props.step.time) / 1_000);
+    const elapsed = Math.floor(Math.max(0, Date.now() - time) / 1_000);
     return Math.max(0, total - elapsed);
+  };
+  const remainingSeconds = signal<number | undefined>(untracked(() => computeRemaining(totalSeconds(), props.step.time)));
+  effect(() => {
+    const total = totalSeconds();
+    const startTime = props.step.time;
+    const initial = computeRemaining(total, startTime);
+    remainingSeconds.set(initial);
+    if (initial === undefined || initial <= 0) return;
+    const timer = setInterval(() => {
+      const next = computeRemaining(total, startTime);
+      remainingSeconds.set(next);
+      if (next === undefined || next <= 0) clearInterval(timer);
+    }, 1_000);
+    return () => clearInterval(timer);
   });
   return (
     <View testID={`chat-retry-${props.step.seq}`} class="flex-row items-center gap-2 rounded-md bg-warn-soft px-3 py-1.5">
@@ -211,6 +223,7 @@ export function ChatFeed(props: {
   readonly responding: ReadonlySet<string>;
   readonly hudGutter?: "none" | "pill" | "card" | undefined;
   readonly scrollRequest?: ChatFeedScrollRequest | undefined;
+  readonly issueRevision?: number | undefined;
   readonly repo?: string | undefined;
   readonly cwd?: string | undefined;
   readonly branch?: string | undefined;
@@ -226,24 +239,55 @@ export function ChatFeed(props: {
   readonly onRespondInteraction: (requestId: string, decision: InteractionAnswer) => void;
 }) {
   let listRef: ListRef | undefined;
-  const awayFromCount = signal<number | undefined>(undefined);
-  const scrolledUp = computed(() => awayFromCount() !== undefined);
+  let jumpingToLatest = false;
+  let jumpUnlockTimer: ReturnType<typeof setTimeout> | undefined;
+  const tailSignature = (items: readonly ChatFeedItem[]): { readonly count: number; readonly key: string; readonly rev: number } => {
+    const last = items.at(-1);
+    if (!last) return { count: 0, key: "", rev: 0 };
+    if (last.kind === "step") return { count: items.length, key: last.key, rev: last.step.revision * 1_000_000 + last.step.text.length };
+    if (last.kind === "activity") return { count: items.length, key: last.key, rev: last.summary.totalSteps * 1_000 + last.summary.runningCount };
+    return { count: items.length, key: last.key, rev: last.steps.length };
+  };
+  const awayAnchor = signal<{ readonly count: number; readonly key: string; readonly rev: number } | undefined>(undefined);
+  const scrolledUp = computed(() => awayAnchor() !== undefined);
   const unreadCount = computed(() => {
-    const from = awayFromCount();
-    return from === undefined ? 0 : Math.max(0, props.feedItems.length - from);
+    const from = awayAnchor();
+    return from === undefined ? 0 : Math.max(0, props.feedItems.length - from.count);
+  });
+  const hasStreamingUnread = computed(() => {
+    const from = awayAnchor();
+    if (from === undefined) return false;
+    const cur = tailSignature(props.feedItems);
+    return cur.count > from.count || cur.key !== from.key || cur.rev !== from.rev;
   });
 
   const onScroll = (e: { offset: { y: number }; contentSize: { height: number }; size: { height: number } }) => {
     const away = e.contentSize.height - e.size.height - e.offset.y > AWAY_THRESHOLD_PX;
-    if (away && untracked(awayFromCount) === undefined) {
-      awayFromCount.set(untracked(() => props.feedItems.length));
-    } else if (!away && untracked(awayFromCount) !== undefined) {
-      awayFromCount.set(undefined);
+    if (jumpingToLatest) {
+      if (!away) {
+        jumpingToLatest = false;
+        if (jumpUnlockTimer !== undefined) {
+          clearTimeout(jumpUnlockTimer);
+          jumpUnlockTimer = undefined;
+        }
+      }
+      return;
+    }
+    if (away && untracked(awayAnchor) === undefined) {
+      awayAnchor.set(untracked(() => tailSignature(props.feedItems)));
+    } else if (!away && untracked(awayAnchor) !== undefined) {
+      awayAnchor.set(undefined);
     }
   };
 
   const jumpToLatest = () => {
-    awayFromCount.set(undefined);
+    jumpingToLatest = true;
+    if (jumpUnlockTimer !== undefined) clearTimeout(jumpUnlockTimer);
+    jumpUnlockTimer = setTimeout(() => {
+      jumpingToLatest = false;
+      jumpUnlockTimer = undefined;
+    }, 450);
+    awayAnchor.set(undefined);
     listRef?.scrollToEnd({ animated: true });
   };
 
@@ -360,13 +404,14 @@ export function ChatFeed(props: {
         </If>
 
         <Each of={props.pendingPermissions} key={(p) => p.requestId}>
-          {(perm) => (
+          {(perm, idx) => (
             <If
               when={perm().plan}
               else={
                 <PermissionCard
                   permission={perm()}
                   busy={props.responding.has(perm().requestId)}
+                  isPrimary={idx() === 0}
                   onRespond={(d, msg) => props.onRespondPermission(perm().requestId, d, msg)}
                 />
               }
@@ -376,6 +421,11 @@ export function ChatFeed(props: {
                   permission={perm()}
                   plan={plan()}
                   busy={props.responding.has(perm().requestId)}
+                  isPrimary={idx() === 0}
+                  baseDir={props.cwd}
+                  issueRevision={props.issueRevision}
+                  onDiagramPress={props.onDiagramPress}
+                  onGenUiAction={props.onGenUiAction}
                   onApprove={() => props.onRespondPermission(perm().requestId, "allowOnce")}
                   onKeepPlanning={(message) => props.onRespondPermission(perm().requestId, "deny", message)}
                 />
@@ -385,10 +435,11 @@ export function ChatFeed(props: {
         </Each>
 
         <Each of={props.pendingInteractions} key={(i) => i.requestId}>
-          {(inter) => (
+          {(inter, idx) => (
             <InteractionCard
               interaction={inter()}
               busy={props.responding.has(inter().requestId)}
+              isPrimary={props.pendingPermissions.length === 0 && idx() === 0}
               onRespond={(d) => props.onRespondInteraction(inter().requestId, d)}
             />
           )}
@@ -494,6 +545,8 @@ export function ChatFeed(props: {
                         <ChatMarkdown
                           text={single().step.text}
                           streaming={single().trailing && props.effectivePhase === "working"}
+                          baseDir={props.cwd}
+                          issueRevision={props.issueRevision}
                           onDiagramPress={props.onDiagramPress}
                           onGenUiAction={props.onGenUiAction}
                         />
@@ -611,7 +664,9 @@ export function ChatFeed(props: {
           <Button size="compact" testID="chat-jump-latest" onPress={jumpToLatest} class="rounded-full border border-line bg-elevated px-2.5 shadow-float">
             {unreadCount() > 0
               ? `${t("web.shell.chat.jumpToLatest")} · ${t("web.shell.chat.unreadCount", { n: unreadCount() })}`
-              : t("web.shell.chat.jumpToLatest")}
+              : hasStreamingUnread()
+                ? `${t("web.shell.chat.jumpToLatest")} · ${t("web.shell.chat.streamingUnread")}`
+                : t("web.shell.chat.jumpToLatest")}
           </Button>
         </View>
       </If>

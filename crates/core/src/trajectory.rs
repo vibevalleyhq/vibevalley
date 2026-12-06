@@ -750,12 +750,18 @@ pub fn parse_todo_checklist(seq: i64, event_type: SessionEventType, tool: Option
         return None;
     }
     let raw = input.map_or("", str::trim);
-    if raw.is_empty() {
+    if raw.is_empty() || !raw.starts_with('{') {
+        return None;
+    }
+    let tool_lower = tool.unwrap_or("").to_lowercase();
+    let is_todo_tool = tool_lower.contains("todo") || tool_lower.contains("plan") || tool_lower.contains("steps");
+    // Fast pre-check before JSON parsing: non-todo tool calls (Read/Edit/Bash/etc.) never carry
+    // checklist payloads, avoiding hundreds of serde_json::from_str calls per streamed event.
+    let may_contain_checklist = raw.contains("\"steps\"") || (is_todo_tool && (raw.contains("\"todos\"") || raw.contains("\"plan\"")));
+    if !may_contain_checklist {
         return None;
     }
     let obj = serde_json::from_str::<serde_json::Map<String, serde_json::Value>>(raw).ok()?;
-    let tool_lower = tool.unwrap_or("").to_lowercase();
-    let is_todo_tool = tool_lower.contains("todo") || tool_lower.contains("plan") || tool_lower.contains("steps");
 
     let candidates = obj
         .get("steps")
@@ -970,11 +976,15 @@ pub fn group_chat_steps(steps: &[SessionEvent]) -> Vec<ChatFeedItem> {
 /// Steps a subagent ran fold into its call's [`ChatFeedItem::Subagent`]; a caller regrouping from `start` must start at
 /// or before the call of every subagent step it changes (`chat_watch`).
 pub(crate) fn group_chat_steps_from(steps: &[SessionEvent], start: usize) -> (Vec<ChatFeedItem>, Vec<usize>) {
+    let roots = subagent_roots(steps);
+    group_chat_steps_from_with_roots(steps, start, &roots)
+}
+
+pub(crate) fn group_chat_steps_from_with_roots(steps: &[SessionEvent], start: usize, roots: &[Option<usize>]) -> (Vec<ChatFeedItem>, Vec<usize>) {
     let mut items: Vec<ChatFeedItem> = Vec::new();
     let mut starts: Vec<usize> = Vec::new();
     let mut buffer: Vec<ActivityStep> = Vec::new();
     let mut buffer_start = start;
-    let roots = subagent_roots(steps);
 
     let flush = |buf: &mut Vec<ActivityStep>, first_idx: usize, items: &mut Vec<ChatFeedItem>, starts: &mut Vec<usize>| {
         let (Some(first), Some(last)) = (buf.first(), buf.last()) else {
@@ -1014,7 +1024,7 @@ pub(crate) fn group_chat_steps_from(steps: &[SessionEvent], start: usize) -> (Ve
         if is_subagent_call(step) {
             flush(&mut buffer, buffer_start, &mut items, &mut starts);
             starts.push(i);
-            items.push(subagent_item(steps, &roots, i));
+            items.push(subagent_item(steps, roots, i));
         } else if is_intermediate_step(step) {
             if buffer.is_empty() {
                 buffer_start = i;

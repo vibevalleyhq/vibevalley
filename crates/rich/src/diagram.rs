@@ -203,6 +203,10 @@ pub struct VvDiagramProps {
     /// When true, renders a compact height-capped preview card that emits `onPress` on click.
     #[prop(default)]
     pub interactive: Prop<bool>,
+    /// When true, defers Mermaid layout/SVG rendering while tokens are still streaming in so
+    /// partial syntax never flashes red error states or churns the render cache.
+    #[prop(default)]
+    pub streaming: Prop<bool>,
 }
 
 /// Native Mermaid diagram view rendered via `vibevalley-pele` and `ImageSrc::svg_markup`.
@@ -226,11 +230,17 @@ pub fn VvDiagram(props: VvDiagramProps, cx: Scope<VvDiagramEvent>) -> impl IntoE
     effect(move || {
         let source = props.source.get();
         let max_width = props.max_width.get();
+        let is_streaming = props.streaming.get();
         let is_dark = dark();
 
         let next_gen = generation.get_untracked().wrapping_add(1);
         generation.set(next_gen);
         effect_latest_gen.store(next_gen, Ordering::Release);
+
+        if is_streaming {
+            async_result.set(None);
+            return;
+        }
 
         if cached_render_diagram_arc(source.as_str(), is_dark, max_width).is_some() {
             async_result.set(None);
@@ -262,15 +272,20 @@ pub fn VvDiagram(props: VvDiagramProps, cx: Scope<VvDiagramEvent>) -> impl IntoE
             let source = props.source.get();
             let max_width = props.max_width.get();
             let interactive = props.interactive.get();
+            let is_streaming = props.streaming.get();
             let is_dark = dark();
             let current_gen = generation.get_untracked();
 
-            let result = async_result
-                .with(|slot| match slot {
-                    Some((gen_id, res)) if *gen_id == current_gen => Some(res.clone()),
-                    Some(_) | None => None,
-                })
-                .or_else(|| cached_render_diagram_arc(source.as_str(), is_dark, max_width));
+            let result = if is_streaming {
+                None
+            } else {
+                async_result
+                    .with(|slot| match slot {
+                        Some((gen_id, res)) if *gen_id == current_gen => Some(res.clone()),
+                        Some(_) | None => None,
+                    })
+                    .or_else(|| cached_render_diagram_arc(source.as_str(), is_dark, max_width))
+            };
 
             match result {
                 Some(Ok(rendered)) => {

@@ -1,4 +1,4 @@
-import { cleanup, computed, effect, host, signal, untracked, View } from "nsh";
+import { cleanup, Clipboard, computed, effect, host, signal, untracked, View } from "nsh";
 
 import { t } from "@vibevalley/i18n";
 import type { ChatFeedItem, ChatSessionProjection, ChatToolStepProjection, Issue } from "@vibevalley/protocol";
@@ -12,6 +12,7 @@ import { api, newSendKey } from "../infra/api";
 import { act, frame } from "../infra/bridge";
 import type { DictateSlot } from "../infra/dictation";
 import { readChatPaneParams } from "../infra/hostParams";
+import { coreBridge } from "../infra/rich";
 import { useVdpNode } from "../infra/vdpProbe";
 import type { ComposerBranch } from "./chat/BranchChip";
 import { ChatComposer } from "./chat/ChatComposer";
@@ -113,6 +114,7 @@ export function WorkspaceChatPane(props: { readonly dictate?: DictateSlot | unde
   const attemptedRuntimeRefresh = new Set<string>();
   const hashRefs = signal<readonly HashRefItem[]>([]);
   const repoIssues = signal<readonly Issue[]>([]);
+  const issueDirectoryRevision = signal(0);
   const paneWidth = signal(0);
   const hudExpanded = signal(false);
   const scrollRequest = signal<ChatFeedScrollRequest | undefined>(undefined);
@@ -127,7 +129,14 @@ export function WorkspaceChatPane(props: { readonly dictate?: DictateSlot | unde
     void Promise.allSettled([api.issue.list({ limit: 80 }), api.note.list({})])
       .then(([issuesRes, notesRes]) => {
         const fetchedIssues = issuesRes.status === "fulfilled" ? issuesRes.value : [];
-        if (issuesRes.status === "fulfilled") repoIssues.set(fetchedIssues);
+        if (issuesRes.status === "fulfilled") {
+          repoIssues.set(fetchedIssues);
+          const bridge = coreBridge();
+          if (bridge?.setIssueDirectory !== undefined) {
+            bridge.setIssueDirectory(fetchedIssues);
+            issueDirectoryRevision.set(untracked(issueDirectoryRevision) + 1);
+          }
+        }
         hashRefs.set(buildHashRefItems(fetchedIssues, notesRes.status === "fulfilled" ? notesRes.value : []));
         hashRefsLoadedAt = Date.now();
       })
@@ -244,7 +253,8 @@ export function WorkspaceChatPane(props: { readonly dictate?: DictateSlot | unde
     return lastTurnUserSeq > todos.seq ? undefined : todos;
   });
   const telemetry = computed(() => chat().telemetry);
-  const toolEntriesBySeq = computed((): ReadonlyMap<number, ChatToolStepProjection> => new Map((activeProjection()?.toolEntries ?? []).map((e) => [e.seq, e])));
+  const rawToolEntries = computed(() => activeProjection()?.toolEntries ?? []);
+  const toolEntriesBySeq = computed((): ReadonlyMap<number, ChatToolStepProjection> => new Map(rawToolEntries().map((e) => [e.seq, e])));
 
   const mentionedIssueNumbers = computed(() => extractMentionedIssueNumbers(shownSteps(), draft()));
   effect(() => {
@@ -290,6 +300,32 @@ export function WorkspaceChatPane(props: { readonly dictate?: DictateSlot | unde
   const jumpToPending = () => {
     scrollNonce += 1;
     scrollRequest.set({ kind: "bottom", nonce: scrollNonce });
+  };
+  const resetSessionViewState = (clearDraftInput: boolean) => {
+    const previous = untracked(sessionId);
+    if (clearDraftInput) {
+      clearChatDraft(draftStorageKey(previous, tabId));
+      draft.set("");
+      flushDraft();
+      attachedFiles.set([]);
+    }
+    inFlightOptimistic.clear();
+    lastSentText = "";
+    sessionId.set("");
+    chat.set(EMPTY_CHAT);
+    localSteps.set([]);
+    steeredSeqs.set(new Set());
+    expandedKeys.set(new Map());
+    pendingPermissions.set([]);
+    pendingInteractions.set([]);
+    commands.set([]);
+    errorText.set(undefined);
+    swarm.set(undefined);
+    swarmOpen.set(false);
+    phase.set("ready");
+    if (host.available() && tabId > 0) {
+      act({ type: "bind_chat_session", tab_id: tabId, session_id: "", runtime: untracked(runtime) });
+    }
   };
   const focusSubagent = (seq: number) => {
     toggleExpand(`subagent:${seq}`, true);
@@ -472,13 +508,7 @@ export function WorkspaceChatPane(props: { readonly dictate?: DictateSlot | unde
         break;
       }
       case "missing": {
-        sessionId.set("");
-        swarm.set(undefined);
-        swarmOpen.set(false);
-        phase.set("ready");
-        if (host.available() && tabId > 0) {
-          act({ type: "bind_chat_session", tab_id: tabId, session_id: "", runtime: untracked(runtime) });
-        }
+        resetSessionViewState(false);
         break;
       }
     }
@@ -587,12 +617,13 @@ export function WorkspaceChatPane(props: { readonly dictate?: DictateSlot | unde
     if (text.length > 0) lastSentText = text;
     errorText.set(undefined);
     sending.set(true);
-    const isSteer = untracked(effectivePhase) === "working";
+    const isSteer = untracked(effectivePhase) === "working" && untracked(currentRuntime)?.supportsSteer !== false;
     if (overrideText === undefined) {
       draft.set("");
       flushDraft();
       attachedFiles.set([]);
     }
+    jumpToPending();
     const seq = --localSeq;
     const sendKey = newSendKey();
     const displayText = text.length > 0 ? text : `[${files.map((f) => f.name).join(", ")}]`;
@@ -675,6 +706,7 @@ export function WorkspaceChatPane(props: { readonly dictate?: DictateSlot | unde
   const applyConfig = async (patch: { model?: string; effort?: ThoughtLevel }): Promise<boolean> => {
     const sid = untracked(sessionId);
     if (!sid) return true;
+    if (untracked(currentRuntime)?.supportsConfig === false) return true;
     const res = await setWorkspaceConfig(sid, patch);
     if (!res.ok) {
       errorText.set(t("web.shell.chat.configFailed", { why: res.reason }));
@@ -721,6 +753,10 @@ export function WorkspaceChatPane(props: { readonly dictate?: DictateSlot | unde
     const payload = ev.payload.trim();
     if (action === "navigate" && payload.startsWith("/")) {
       act({ type: "open_route", path: payload });
+      return;
+    }
+    if (action === "copy" && payload) {
+      void Clipboard.writeText(payload).catch(() => undefined);
       return;
     }
     // The action's words go out on their own; what the user is typing stays in the composer.
@@ -848,20 +884,7 @@ export function WorkspaceChatPane(props: { readonly dictate?: DictateSlot | unde
   const startOver = () => {
     const previous = untracked(sessionId);
     if (previous) void closeWorkspaceSession(previous);
-    clearChatDraft(draftStorageKey(previous, tabId));
-    sessionId.set("");
-    chat.set(EMPTY_CHAT);
-    localSteps.set([]);
-    expandedKeys.set(new Map());
-    pendingPermissions.set([]);
-    pendingInteractions.set([]);
-    commands.set([]);
-    swarm.set(undefined);
-    swarmOpen.set(false);
-    phase.set("ready");
-    if (host.available() && tabId > 0) {
-      act({ type: "bind_chat_session", tab_id: tabId, session_id: "", runtime: untracked(runtime) });
-    }
+    resetSessionViewState(true);
   };
 
   const requestStartOver = () => {
@@ -924,6 +947,7 @@ export function WorkspaceChatPane(props: { readonly dictate?: DictateSlot | unde
           responding={responding()}
           hudGutter={hudGutter()}
           scrollRequest={scrollRequest()}
+          issueRevision={issueDirectoryRevision()}
           repo={repo}
           cwd={cwd || undefined}
           branch={currentBranch()}
@@ -989,6 +1013,7 @@ export function WorkspaceChatPane(props: { readonly dictate?: DictateSlot | unde
         currentAgent={currentAgent()}
         currentRuntime={currentRuntime()}
         currentRuntimeLabel={currentRuntimeLabel()}
+        supportsSteer={currentRuntime()?.supportsSteer !== false}
         model={model()}
         currentModels={currentModels()}
         modelsLoading={refreshingRuntime() === runtime()}

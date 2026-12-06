@@ -77,6 +77,7 @@ function Chat() {
     router.navigate(`${path}${qs ? `?${qs}` : ""}`, { replace: true });
   };
 
+  effect(() => keymap.bind("mod+shift+f", () => dialog.set("search"), { when: "always" }));
   const sidebar = () => (
     <Sidebar channel={channel()} thread={thread()} onNew={() => dialog.set("new")} onSearch={() => dialog.set("search")} onPick={() => drawer.set(false)} />
   );
@@ -322,6 +323,8 @@ function ChannelMain(props: { channel: Channel | undefined; point: number | unde
               channel={props.channel}
               filter={search()}
               point={props.point}
+              unavailable={lacks() !== undefined}
+              onClearSearch={() => search.set(undefined)}
               emptyText={t("web.channel.empty", { label: channelLabel(props.channel) })}
               starters
             />

@@ -1,4 +1,4 @@
-import { Canvas, colorScheme, computed, effect, signal, Text, untracked, View } from "nsh";
+import { Canvas, Clipboard, colorScheme, computed, effect, signal, Text, untracked, View } from "nsh";
 import { TextView } from "nsh/base";
 
 import { t } from "@vibevalley/i18n";
@@ -13,6 +13,7 @@ import { useNow } from "../../infra/base/dom";
 import { act } from "../../infra/bridge";
 import { richNative, type VvDiagramPressEvent, type VvGenUiActionEvent } from "../../infra/rich";
 import { formatHumanDuration, type ThoughtLevel, type TodoStep } from "../chatSession";
+import { parseFileLineUrl } from "./chatHelpers";
 
 export function thoughtLabel(level: ThoughtLevel): string {
   switch (level) {
@@ -34,6 +35,9 @@ export function thoughtLabel(level: ThoughtLevel): string {
 export function ChatMarkdown(props: {
   text: string;
   streaming?: boolean;
+  baseDir?: string | undefined;
+  issueRevision?: number | undefined;
+  onIssuePress?: ((number: number) => void) | undefined;
   onGenUiAction?: (event: VvGenUiActionEvent) => void;
   onDiagramPress?: (event: VvDiagramPressEvent) => void;
 }) {
@@ -42,25 +46,30 @@ export function ChatMarkdown(props: {
     if (url.startsWith("/")) {
       act({ type: "open_route", path: url });
     } else if (url.startsWith("file://")) {
-      const raw = url.slice("file://".length);
-      let decoded = raw;
-      try {
-        decoded = decodeURI(raw);
-      } catch {
-        // Keep raw path when percent-encoding is malformed.
-      }
-      act({ type: "open_file_adjacent", path: decoded });
+      const target = parseFileLineUrl(url);
+      act({ type: "open_file_adjacent", path: target.path, ...(target.line !== undefined ? { line: target.line } : {}) });
     } else {
       background(api.host.openUrl({ url }));
     }
+  };
+  const openIssue = (num: number) => {
+    if (props.onIssuePress) {
+      props.onIssuePress(num);
+      return;
+    }
+    act({ type: "open_route", path: `/issues/${num}` });
   };
   const handleGenUiAction = (event: VvGenUiActionEvent) => {
     if (props.onGenUiAction) {
       props.onGenUiAction(event);
       return;
     }
-    if (event.action.trim() === "navigate" && event.payload.trim().startsWith("/")) {
-      act({ type: "open_route", path: event.payload.trim() });
+    const action = event.action.trim();
+    const payload = event.payload.trim();
+    if (action === "navigate" && payload.startsWith("/")) {
+      act({ type: "open_route", path: payload });
+    } else if (action === "copy" && payload) {
+      void Clipboard.writeText(payload).catch(() => undefined);
     }
   };
   if (native) {
@@ -71,7 +80,10 @@ export function ChatMarkdown(props: {
         size="sm"
         streaming={props.streaming === true}
         selectable
+        baseDir={props.baseDir ?? null}
+        issueRevision={props.issueRevision ?? 0}
         onLinkPress={(e) => openLink(e.url)}
+        onIssuePress={(e) => openIssue(e.number)}
         onGenUiAction={handleGenUiAction}
         onDiagramPress={props.onDiagramPress}
       />

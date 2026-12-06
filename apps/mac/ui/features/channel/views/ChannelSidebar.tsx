@@ -39,6 +39,14 @@ export const orchestratorMoodLabels: Record<OrchestratorMood, string> = {
 };
 
 const channelAvatarTones = ["accent", "water", "leaf", "wheat", "berry"] as const;
+type ChannelAvatarTone = (typeof channelAvatarTones)[number];
+const channelAvatarInk: Record<ChannelAvatarTone, "accent" | "water" | "ok-ink" | "warn-ink" | "berry"> = {
+  accent: "accent",
+  water: "water",
+  leaf: "ok-ink",
+  wheat: "warn-ink",
+  berry: "berry",
+};
 
 function channelAvatarTone(channel: Channel | undefined) {
   const seed = channel?.id ?? channel?.name ?? "";
@@ -103,7 +111,7 @@ export function ChannelAvatar(props: { channel: Channel | undefined; size?: numb
           class="relative shrink-0 items-center justify-center rounded-md"
           style={{ width: size(), height: size(), backgroundColor: mix(badgeTone(), 0.16) }}
         >
-          <Text class={`font-semibold ${size() >= 32 ? "text-xs" : "text-sm"}`} style={{ color: tone(badgeTone()) }}>
+          <Text class={`font-semibold ${size() >= 32 ? "text-xs" : "text-sm"}`} style={{ color: tone(channelAvatarInk[badgeTone()]) }}>
             {glyph()}
           </Text>
         </View>
@@ -218,15 +226,27 @@ export function Sidebar(props: { channel: Channel | undefined; thread: Channel |
         </Popover>
       </View>
       <View class="shrink-0 gap-2 px-3 pt-2.5 pb-2">
-        <View
-          role="button"
-          testID="switcher-open"
-          onPress={() => switcher.show()}
-          class={`h-8 w-full flex-row items-center gap-2 rounded-md border border-line bg-page px-2.5 ${motionClass("transition-transform duration-120 ease-out")} hover:bg-hover active:translate-y-px`}
-        >
-          <Icon name="search" size={14} tone="faint" />
-          <Text class="min-w-0 flex-1 truncate text-sm text-muted">{t("web.channel.switcher.open")}</Text>
-          <Kbd>{keymap.label("mod+j")}</Kbd>
+        <View class="flex-row items-center gap-1.5">
+          <View
+            role="button"
+            testID="switcher-open"
+            onPress={() => switcher.show()}
+            class={`h-8 min-w-0 flex-1 flex-row items-center gap-2 rounded-md border border-line bg-page px-2.5 ${motionClass("transition-transform duration-120 ease-out")} hover:bg-hover active:translate-y-px`}
+          >
+            <Icon name="search" size={14} tone="faint" />
+            <Text class="min-w-0 flex-1 truncate text-sm text-muted">{t("web.channel.switcher.open")}</Text>
+            <Kbd>{keymap.label("mod+j")}</Kbd>
+          </View>
+          <View
+            role="button"
+            testID="farm-search-open"
+            accessibilityLabel={t("web.channel.findMessages")}
+            tooltip={<Bubble text={`${t("web.channel.findMessages")} (${keymap.label("mod+shift+f")})`} />}
+            onPress={() => props.onSearch()}
+            class={`h-8 w-8 shrink-0 items-center justify-center rounded-md border border-line bg-page ${motionClass("transition-transform duration-120 ease-out")} hover:bg-hover active:translate-y-px`}
+          >
+            <Icon name="search" size={14} tone="muted" />
+          </View>
         </View>
         <Segmented
           block

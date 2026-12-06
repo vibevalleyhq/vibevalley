@@ -79,6 +79,9 @@ export function MessageList(props: {
   channel: Channel | undefined;
   filter?: string | undefined;
   point?: number | undefined;
+  unavailable?: boolean | undefined;
+  surface?: "page" | "side" | undefined;
+  onClearSearch?: (() => void) | undefined;
   emptyText: string;
   /** A few first things to say, offered in an empty channel. */
   starters?: boolean | undefined;
@@ -172,7 +175,25 @@ export function MessageList(props: {
   });
   const parent = useMessage(() => (props.channel ? parentAt(collab()?.chat, props.channel) : undefined));
   const hasOlder = computed(() => !!id() && said().messages.length > 0 && !said().complete);
-  const typing = computed(() => orchestratorTyping(sessions()?.sessions, props.channel));
+  const typing = computed(() => {
+    if (props.unavailable === true) return undefined;
+    const active = orchestratorTyping(sessions()?.sessions, props.channel);
+    if (!active) return undefined;
+    // Suppress duplicate `<ThinkingDots />` once a streamed reply from this orchestrator is already landing.
+    const last = said().messages.at(-1);
+    if (
+      last !== undefined &&
+      last.deleted === undefined &&
+      last.actor.kind === "agent" &&
+      last.from === active.agent &&
+      active.since !== undefined &&
+      last.at >= active.since &&
+      last.text.trim().length > 0
+    ) {
+      return undefined;
+    }
+    return active;
+  });
   const clock = useNow();
   // Thinking or writing, and for how long the round has gone on.
   const roundText = (mood: "thinking" | "speaking", since: number | undefined) => {
@@ -232,7 +253,7 @@ export function MessageList(props: {
       <If when={parent()}>
         {(m) => (
           <View class="mb-2 border-b border-line pb-2">
-            <MessageRow m={m()} continues={false} />
+            <MessageRow m={m()} continues={false} replyChannel={props.channel?.id} surface={props.surface} />
           </View>
         )}
       </If>
@@ -298,8 +319,16 @@ export function MessageList(props: {
               lit={isLit(item().message.number) && item().message.channel === id()}
               firstNew={item().message.id === firstNew()}
               inChannel={props.channel?.type === "channel"}
+              surface={props.surface}
               where={addressOf(item().message)}
-              onJump={searching() ? () => router.navigate(messagePath(channelOf(collab()?.chat, item().message.channel), item().message.number)) : undefined}
+              onJump={
+                searching()
+                  ? () => {
+                      props.onClearSearch?.();
+                      router.navigate(messagePath(channelOf(collab()?.chat, item().message.channel), item().message.number));
+                    }
+                  : undefined
+              }
             />
           </View>
         )}
@@ -333,6 +362,7 @@ function FeedRow(props: {
   lit: boolean;
   firstNew: boolean;
   inChannel: boolean;
+  surface?: "page" | "side" | undefined;
   where: string | undefined;
   onJump: (() => void) | undefined;
 }) {
@@ -351,6 +381,7 @@ function FeedRow(props: {
             continues={props.item.continues && !props.firstNew}
             thread={props.item.thread}
             inChannel={props.inChannel}
+            surface={props.surface}
             where={props.where}
             onJump={props.onJump}
           />
@@ -447,6 +478,7 @@ function Frame(props: {
   clock?: string | undefined;
   /** Resets local hover state when a recycled `<List>` cell binds to another item. */
   resetKey?: string | undefined;
+  onHoverChange?: ((hovered: boolean) => void) | undefined;
   /** The message it answers, quoted above it. */
   quote?: { channel: string; number: number } | undefined;
   /** The row's tools, given an accessor for whether the pointer is over the row so menus survive mouse-out. */
@@ -459,10 +491,14 @@ function Frame(props: {
     () => hovered.set(false),
     { defer: true },
   );
+  const setHover = (next: boolean) => {
+    hovered.set(next);
+    props.onHoverChange?.(next);
+  };
   return (
     <View
-      onMouseEnter={() => hovered.set(true)}
-      onMouseLeave={() => hovered.set(false)}
+      onMouseEnter={() => setHover(true)}
+      onMouseLeave={() => setHover(false)}
       class={`rounded-md px-1 hover:bg-hover ${props.continues === true ? "pt-0.5" : "mt-3 pt-1"}`}
     >
       <If when={props.quote}>
@@ -570,9 +606,17 @@ function MessageRow(props: {
   continues: boolean;
   thread?: Channel | undefined;
   inChannel?: boolean;
+  replyChannel?: string | undefined;
+  surface?: "page" | "side" | undefined;
   where?: string | undefined;
   onJump?: (() => void) | undefined;
 }) {
+  const rowHovered = signal(false);
+  createEffect(
+    () => props.m.id,
+    () => rowHovered.set(false),
+    { defer: true },
+  );
   const sessionsById = useSessionsMap();
   const editing = computed(() => editingId() === props.m.id);
   const setEditing = (on: boolean) => setEditingId(on ? props.m.id : undefined);
@@ -612,13 +656,20 @@ function MessageRow(props: {
       continues={props.continues}
       clock={clockText(props.m.at)}
       resetKey={props.m.id}
+      onHoverChange={(h) => rowHovered.set(h)}
       quote={props.m.replyTo !== undefined ? { channel: props.m.channel, number: props.m.replyTo } : undefined}
       tools={(hovered) => (
         <If
           when={props.onJump}
           else={
             <If when={props.m.deleted === undefined && !props.where}>
-              <MessageTools m={props.m} inChannel={props.inChannel === true} onEdit={() => setEditing(true)} shown={hovered()} />
+              <MessageTools
+                m={props.m}
+                inChannel={props.inChannel === true}
+                replyChannel={props.replyChannel}
+                onEdit={() => setEditing(true)}
+                shown={hovered()}
+              />
             </If>
           }
         >
@@ -648,7 +699,7 @@ function MessageRow(props: {
       <If
         when={props.m.kind === "dispatch" && props.m.deleted === undefined}
         else={
-          <If when={editing()} else={<MessageBody m={props.m} />}>
+          <If when={editing()} else={<MessageBody m={props.m} surface={props.surface} />}>
             <EditBox m={props.m} onDone={() => setEditing(false)} />
           </If>
         }
@@ -660,7 +711,7 @@ function MessageRow(props: {
       <If when={props.m.deleted === undefined && props.m.text !== "" ? props.m.text : undefined}>{(text) => <LinkedMessages text={text()} />}</If>
       <If when={props.m.deleted === undefined && props.m.embeds.length > 0 ? props.m.embeds : undefined}>{(embeds) => <Embeds embeds={embeds()} />}</If>
       <If when={props.m.reactions.length > 0}>
-        <Reactions m={props.m} names={nameOf} />
+        <Reactions m={props.m} names={nameOf} hovered={rowHovered()} />
       </If>
       <If when={props.m.spent && props.m.kind === "report" ? props.m.spent : undefined}>
         {(spent) => (

@@ -12,7 +12,7 @@ import { EmptyPanel, SectionCard, SplitPane, StatusTag, TopBar } from "../design
 import { WidgetMarkdownText } from "../design/WidgetCard";
 import { createAction } from "../infra/action";
 import { errorMessage, hapticImpact, hapticNotification, type RemoteSession } from "../infra/session";
-import { MobileComposerBar } from "./shared";
+import { createDraftMap, MobileComposerBar } from "./shared";
 
 interface OptimisticChannelMessage {
   readonly channelId: string;
@@ -31,7 +31,11 @@ export function ChannelsTab(props: {
 }) {
   const messages = signal<readonly ChatMessage[]>([]);
   const pendingMessages = signal<readonly OptimisticChannelMessage[]>([]);
-  const draft = signal("");
+  const { drafts, setDraft } = createDraftMap();
+  const draft = computed(() => {
+    const id = props.selectedChannelId();
+    return id === undefined ? "" : (drafts()[id] ?? "");
+  });
   const streamError = signal<string | undefined>(undefined);
   const loadFeed = createAction({ concurrency: "restart", formatError: errorMessage });
   const sendAct = createAction({ formatError: errorMessage });
@@ -44,7 +48,7 @@ export function ChannelsTab(props: {
   const isDual = computed(() => props.layout().mode === "dual_pane");
 
   const channels = computed(() => {
-    const list = props.session.collab()?.chat?.channels ?? [];
+    const list = (props.session.collab()?.chat?.channels ?? []).filter((c) => c.type !== "thread");
     const active = list.filter((c) => c.archived === undefined);
     return active.length > 0 ? active : list;
   });
@@ -117,8 +121,13 @@ export function ChannelsTab(props: {
           const ordered = mergeChannelMessages([], listed);
           messages.set(ordered);
           let latest = 0;
+          let latestNumber = 0;
           for (const msg of ordered) {
             if (msg.revision > latest) latest = msg.revision;
+            if (msg.number > latestNumber) latestNumber = msg.number;
+          }
+          if (latestNumber > 0) {
+            void props.session.api.channel.markRead({ id: channelId, number: latestNumber }).catch(() => undefined);
           }
           return latest;
         }, controller.signal)) ?? 0;
@@ -226,7 +235,7 @@ export function ChannelsTab(props: {
       embeds: [],
     };
 
-    draft.set("");
+    setDraft(channelId, "");
     loadFeed.clearError();
     streamError.set(undefined);
     pendingMessages.update((prev) => [...prev, { channelId, sendKey, message: optimisticMessage }]);
@@ -242,7 +251,7 @@ export function ChannelsTab(props: {
     pendingMessages.update((prev) => prev.filter((item) => item.sendKey !== sendKey));
     retrySend = { channelId, text, sendKey };
     hapticNotification("error");
-    if (untracked(draft) === "") draft.set(text);
+    if ((untracked(drafts)[channelId] ?? "") === "") setDraft(channelId, text);
   };
 
   const renderMaster = () => (
@@ -343,7 +352,10 @@ export function ChannelsTab(props: {
         sendLabel={t("web.remote.channel.send")}
         value={draft()}
         canSend={canSend()}
-        onInput={(v) => draft.set(v)}
+        onInput={(v) => {
+          const cid = untracked(props.selectedChannelId);
+          if (cid !== undefined) setDraft(cid, v);
+        }}
         onSend={() => {
           void sendReply();
         }}

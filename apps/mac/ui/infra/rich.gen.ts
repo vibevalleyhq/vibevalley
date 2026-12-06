@@ -580,6 +580,8 @@ export interface VvDiagramProps extends ComponentHostProps {
   maxWidth?: number | null;
   /** When true, renders a compact height-capped preview card that emits `onPress` on click. */
   interactive?: boolean;
+  /** When true, defers Mermaid layout/SVG rendering while tokens are still streaming in so partial syntax never flashes red error states or churns the render cache. */
+  streaming?: boolean;
   /** Fired when an interactive diagram preview or its expand trigger is pressed. */
   onPress?: (event: VvDiagramPressEvent) => void;
   /** Fired when a node inside an interactive diagram is clicked. */
