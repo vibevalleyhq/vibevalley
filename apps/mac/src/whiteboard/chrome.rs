@@ -296,7 +296,3 @@ pub(super) fn ctx_item(id: &'static str, label: impl Into<SharedString>, danger:
         .text_color(if danger { colors.danger } else { colors.text })
         .child(label.into())
 }
-
-pub(super) fn hex_hsla(hex: u32) -> Hsla {
-    rgb(hex).into()
-}

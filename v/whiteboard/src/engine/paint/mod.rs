@@ -150,6 +150,7 @@ pub fn paint_board_frame_painter(input: &FramePaintInput<'_>) -> Painter {
         input.fast_shadows,
         (!ctrl.element_appear.is_empty()).then_some(&ctrl.element_appear),
         ctrl.sketch_mode,
+        camera.zoom,
     );
     painter = paint_overlay_world_contents(painter, ctrl, &pal, camera.zoom, input.dismissed_notes, input.fast_shadows);
     painter = painter.restore();

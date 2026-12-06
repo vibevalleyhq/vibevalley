@@ -281,7 +281,8 @@ impl WhiteboardController {
             BoardAction::ZoomBy(delta) => {
                 self.user_moved_camera = true;
                 self.cancel_follow(&mut effects);
-                let next = (self.camera.zoom + delta).clamp(0.1, 4.0);
+                let factor = if delta >= 0.0 { 1.0 + delta } else { 1.0 / (1.0 - delta) };
+                let next = (self.camera.zoom * factor).clamp(0.1, 4.0);
                 self.camera.set_zoom_centered(self.viewport_size.0, self.viewport_size.1, next);
                 effects.push(ControllerEffect::ViewportChanged { zoom: self.camera.zoom });
             }

@@ -37,6 +37,24 @@ impl PresenceColor {
             Self::Lavender => "lavender",
         }
     }
+
+    /// Deterministically assigns one of 6 high-contrast collaborator palette colors from an actor/agent ID.
+    pub fn for_actor_id(actor_id: &str) -> Self {
+        const ALL: [PresenceColor; 6] = [
+            PresenceColor::Coral,
+            PresenceColor::Teal,
+            PresenceColor::Blue,
+            PresenceColor::Leaf,
+            PresenceColor::Wheat,
+            PresenceColor::Lavender,
+        ];
+        let mut h: u64 = 14695981039346656037;
+        for b in actor_id.as_bytes() {
+            h ^= u64::from(*b);
+            h = h.wrapping_mul(1099511628211);
+        }
+        ALL[(h as usize) % ALL.len()]
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]

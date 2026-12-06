@@ -598,6 +598,9 @@ impl Render for WhiteboardView {
             self.last_anim_tick = None;
         }
 
+        if !self.focus.is_focused(window) {
+            self.space_held = false;
+        }
         let colors = cx.global::<crate::theme::Ui>().colors.clone();
         let dark = colors.dark;
         if self.last_dark != dark {
@@ -642,6 +645,9 @@ impl Render for WhiteboardView {
         let editing_milestone = self.inline_edit.as_ref().and_then(|e| e.milestone_index);
         let empty_hidden = BTreeSet::new();
         let empty_dismissed = BTreeSet::new();
+        let fast_shadows = !matches!(self.controller.mode, v_whiteboard::engine::InteractionMode::Idle)
+            || self.controller.needs_animation()
+            || self.controller.doc.elements.len() > 80;
         let frame = paint_board_frame(&FramePaintInput {
             controller: &self.controller,
             viewport_size: vw_vh,
@@ -650,7 +656,7 @@ impl Render for WhiteboardView {
             dark,
             anim_hidden_ids: &empty_hidden,
             dismissed_notes: &empty_dismissed,
-            fast_shadows: false,
+            fast_shadows,
         });
         let split = Rc::new(split_text_runs(frame, vw_vh));
         let frame_gen = self.frame_gen;
@@ -670,6 +676,7 @@ impl Render for WhiteboardView {
         .size_full();
 
         let style_bar = self.render_style_bar(&colors, cx);
+        let history_bar = self.render_history_bar(&colors, cx);
         let bottom_dock = self.render_bottom_dock(&colors, cx);
         let zoom_cluster = self.render_zoom_minimap_cluster(vw_vh, &colors, cx);
         let context_menu = self.render_context_menu(&colors, cx);
@@ -740,6 +747,23 @@ impl Render for WhiteboardView {
                 }),
             )
             .on_mouse_down(
+                MouseButton::Middle,
+                cx.listener(|this, e: &MouseDownEvent, window, cx| {
+                    window.focus(&this.focus, cx);
+                    let input = PointerInput {
+                        screen_pos: this.stage_local(e.position),
+                        clicks: 1,
+                        button: WbPointerButton::Middle,
+                        modifiers: map_gpui_mods(e.modifiers, false),
+                        pressure: 0.5,
+                    };
+                    let effs = this.controller.handle_pointer_down(input);
+                    this.handle_effects(effs, cx);
+                    this.bump_frame();
+                    cx.notify();
+                }),
+            )
+            .on_mouse_down(
                 MouseButton::Right,
                 cx.listener(|this, e: &MouseDownEvent, window, cx| {
                     if !this.focus.is_focused(window) {
@@ -799,6 +823,22 @@ impl Render for WhiteboardView {
                     cx.notify();
                 }),
             )
+            .on_mouse_up(
+                MouseButton::Middle,
+                cx.listener(|this, e: &MouseUpEvent, _, cx| {
+                    let input = PointerInput {
+                        screen_pos: this.stage_local(e.position),
+                        clicks: 1,
+                        button: WbPointerButton::Middle,
+                        modifiers: map_gpui_mods(e.modifiers, false),
+                        pressure: 0.5,
+                    };
+                    let effs = this.controller.handle_pointer_up(input);
+                    this.handle_effects(effs, cx);
+                    this.bump_frame();
+                    cx.notify();
+                }),
+            )
             .on_scroll(cx.listener(|this, e: &ScrollEvent, _, cx| {
                 let (dx, dy, precise) = match e.delta {
                     ScrollDelta::Pixels(pt) => (-f64::from(f32::from(pt.x)), -f64::from(f32::from(pt.y)), true),
@@ -838,8 +878,13 @@ impl Render for WhiteboardView {
                             .shadow_md()
                     })
                     .collect();
-                div().absolute().inset_0().children(rings)
+                div()
+                    .absolute()
+                    .inset_0()
+                    .bg(gpui::hsla(0.0, 0.0, 0.0, if dark { 0.24 } else { 0.10 }))
+                    .children(rings)
             }))
+            .children(history_bar)
             .children(style_bar)
             .child(bottom_dock)
             .child(zoom_cluster)

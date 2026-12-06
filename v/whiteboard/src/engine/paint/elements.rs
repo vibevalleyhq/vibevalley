@@ -57,6 +57,7 @@ pub fn paint_board_into_painter_ex(
         fast_shadows,
         None,
         false,
+        1.0,
     )
 }
 
@@ -73,10 +74,36 @@ pub fn paint_board_into_painter_animated(
     fast_shadows: bool,
     element_appear: Option<&HashMap<ElementId, ElementAppearState>>,
     sketch_mode: bool,
+    zoom: f64,
 ) -> Painter {
+    let collapsed_containers: BTreeSet<&ElementId> = doc
+        .elements
+        .iter()
+        .filter_map(|el| match el.kind {
+            ElementKind::Container { collapsed: true, .. } => Some(&el.id),
+            _ => None,
+        })
+        .collect();
+    let hidden_by_collapse: BTreeSet<&ElementId> = if collapsed_containers.is_empty() {
+        BTreeSet::new()
+    } else {
+        doc.elements
+            .iter()
+            .filter_map(|el| el.parent_id.as_ref().filter(|pid| collapsed_containers.contains(pid)).map(|_| &el.id))
+            .collect()
+    };
     let should_draw = |idx: usize, el: &ElementRecord| -> bool {
-        if anim_hidden_ids.contains(&el.id) {
+        if anim_hidden_ids.contains(&el.id) || hidden_by_collapse.contains(&el.id) {
             return false;
+        }
+        if !hidden_by_collapse.is_empty()
+            && let ElementKind::Arrow { from, to, .. } = &el.kind
+        {
+            let from_hidden = matches!(from, crate::engine::model::ArrowEndpoint::Bound { id, .. } if hidden_by_collapse.contains(id));
+            let to_hidden = matches!(to, crate::engine::model::ArrowEndpoint::Bound { id, .. } if hidden_by_collapse.contains(id));
+            if from_hidden || to_hidden {
+                return false;
+            }
         }
         visible_indices.is_none_or(|vis| vis.contains(&idx))
     };
@@ -89,7 +116,7 @@ pub fn paint_board_into_painter_animated(
         }
         if matches!(el.kind, ElementKind::Container { .. } | ElementKind::Claim { .. }) {
             let hide_text = editing_id == Some(&el.id);
-            painter = paint_element(painter, el, lookup, pal, hide_text, None, fast_shadows, appear_of(&el.id), sketch_mode);
+            painter = paint_element_lod(painter, el, lookup, pal, hide_text, None, fast_shadows, appear_of(&el.id), sketch_mode, zoom);
         }
     }
 
@@ -149,7 +176,7 @@ pub fn paint_board_into_painter_animated(
             ElementKind::Shape { .. } | ElementKind::Table { .. } | ElementKind::Image { .. } | ElementKind::HtmlEmbed { .. }
         ) {
             let hide_text = editing_id == Some(&el.id);
-            painter = paint_element(painter, el, lookup, pal, hide_text, None, fast_shadows, appear_of(&el.id), sketch_mode);
+            painter = paint_element_lod(painter, el, lookup, pal, hide_text, None, fast_shadows, appear_of(&el.id), sketch_mode, zoom);
         }
     }
 
@@ -199,7 +226,23 @@ fn paint_element(
     appear_prog: f32,
     sketch_mode: bool,
 ) -> Painter {
-    paint_element_with_label_pos(
+    paint_element_lod(painter, el, lookup, pal, hide_text, hide_milestone, fast_shadows, appear_prog, sketch_mode, 1.0)
+}
+
+#[allow(clippy::too_many_arguments)]
+fn paint_element_lod(
+    painter: Painter,
+    el: &ElementRecord,
+    lookup: &HashMap<ElementId, Rect2>,
+    pal: &WhiteboardPalette,
+    hide_text: bool,
+    hide_milestone: Option<usize>,
+    fast_shadows: bool,
+    appear_prog: f32,
+    sketch_mode: bool,
+    zoom: f64,
+) -> Painter {
+    paint_element_with_label_pos_lod(
         painter,
         el,
         lookup,
@@ -210,11 +253,40 @@ fn paint_element(
         appear_prog,
         None,
         sketch_mode,
+        zoom,
     )
 }
 
 #[allow(clippy::too_many_arguments)]
 fn paint_element_with_label_pos(
+    painter: Painter,
+    el: &ElementRecord,
+    lookup: &HashMap<ElementId, Rect2>,
+    pal: &WhiteboardPalette,
+    hide_text: bool,
+    hide_milestone: Option<usize>,
+    fast_shadows: bool,
+    appear_prog: f32,
+    arrow_label_pos: Option<Point2>,
+    sketch_mode: bool,
+) -> Painter {
+    paint_element_with_label_pos_lod(
+        painter,
+        el,
+        lookup,
+        pal,
+        hide_text,
+        hide_milestone,
+        fast_shadows,
+        appear_prog,
+        arrow_label_pos,
+        sketch_mode,
+        1.0,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+fn paint_element_with_label_pos_lod(
     mut painter: Painter,
     el: &ElementRecord,
     lookup: &HashMap<ElementId, Rect2>,
@@ -225,6 +297,7 @@ fn paint_element_with_label_pos(
     appear_prog: f32,
     arrow_label_pos: Option<Point2>,
     sketch_mode: bool,
+    zoom: f64,
 ) -> Painter {
     let is_entering = appear_prog < 0.999;
     if is_entering && appear_prog <= 0.001 {
@@ -283,6 +356,7 @@ fn paint_element_with_label_pos(
             *collapsed,
             pal,
             sketch_mode,
+            zoom,
         ),
         ElementKind::Claim {
             x,
@@ -368,7 +442,7 @@ fn paint_element_with_label_pos(
             Rect2::new(*x, *y, *w, *h),
             *shape,
             title,
-            body,
+            if zoom < 0.35 { "" } else { body.as_str() },
             fill,
             stroke.as_deref(),
             *stroke_style,
@@ -482,6 +556,7 @@ fn paint_container(
     collapsed: bool,
     pal: &WhiteboardPalette,
     sketch_mode: bool,
+    zoom: f64,
 ) -> Painter {
     let tone = pal.tone(fill);
     let box_bg = if matches!(fill, WbFill::Side | WbFill::Default) {
@@ -528,12 +603,16 @@ fn paint_container(
     }
 
     if let Some(title) = title.filter(|t| !t.trim().is_empty()) {
+        // Semantic zoom LOD: counter-scale Frame title when zoomed out (< 0.75) so screen size stays >= 11.5px.
+        let world_font = if zoom < 0.75 { (12.0 / zoom.max(0.15)).clamp(12.5, 48.0) } else { 12.5 };
+        let font_spec = format!("500 {world_font:.1}px 'PingFang SC', system-ui, sans-serif");
+        let y_offset = (9.0 * (world_font / 12.5)).min(34.0);
         painter = painter
             .fill_color(pal.muted)
-            .font("500 12.5px 'PingFang SC', system-ui, sans-serif")
+            .font(&font_spec)
             .text_align(CanvasTextAlign::Left)
             .text_baseline(CanvasTextBaseline::Bottom)
-            .fill_text(title, (rect.x + 2.0) as f32, (rect.y - 9.0) as f32);
+            .fill_text(title, (rect.x + 2.0) as f32, (rect.y - y_offset) as f32);
     }
 
     painter

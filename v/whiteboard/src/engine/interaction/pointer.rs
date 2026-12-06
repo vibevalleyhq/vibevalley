@@ -757,6 +757,16 @@ impl WhiteboardController {
 
         match lower.as_str() {
             "backspace" | "delete" => self.run_action(BoardAction::DeleteSelection),
+            "enter" | "return" => {
+                if self.selection.len() == 1
+                    && let Some(id) = self.selection.first().cloned()
+                    && let Some(inline) = self.build_inline_target(&id, None)
+                {
+                    vec![ControllerEffect::OpenInlineEditor(inline)]
+                } else {
+                    Vec::new()
+                }
+            }
             "escape" => {
                 if !matches!(self.tool, Tool::Select) {
                     self.set_tool(Tool::Select)

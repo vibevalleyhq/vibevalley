@@ -187,7 +187,20 @@ pub fn apply_command(
         }
         BoardCommand::DeleteElements(ids) => {
             label = "Delete".to_owned();
-            let target_set: BTreeSet<ElementId> = ids.into_iter().collect();
+            let mut target_set: BTreeSet<ElementId> = ids.into_iter().collect();
+            // Cascade-delete unlocked arrows bound to any element being deleted (zero zombie edges, single undo step).
+            for el in &doc.elements {
+                if el.locked || target_set.contains(&el.id) {
+                    continue;
+                }
+                if let ElementKind::Arrow { from, to, .. } = &el.kind {
+                    let from_deleted = matches!(from, ArrowEndpoint::Bound { id, .. } if target_set.contains(id));
+                    let to_deleted = matches!(to, ArrowEndpoint::Bound { id, .. } if target_set.contains(id));
+                    if from_deleted || to_deleted {
+                        target_set.insert(el.id.clone());
+                    }
+                }
+            }
             for el in &doc.elements {
                 if target_set.contains(&el.id) && !el.locked {
                     deltas.push(ElementDelta {
@@ -628,4 +641,104 @@ pub fn make_sticky_or_shape(id: &str, x: f64, y: f64, shape: ShapeKind, title: &
 fn Point2_center_with(rect: Rect2, delta: Vec2) -> crate::engine::model::Point2 {
     let c = rect.center();
     crate::engine::model::Point2::new(c.x + delta.x, c.y + delta.y)
+}
+
+#[cfg(test)]
+mod phase2_3_tests {
+    use super::*;
+    use crate::engine::interaction::{BoardAction, ControllerEffect, Modifiers, WhiteboardController};
+    use crate::engine::layout::wrap_text;
+    use crate::engine::model::{AnchorSide, ArrowCurve, ArrowHead, PresenceColor};
+
+    #[test]
+    fn regression_delete_node_cleans_bound_zombie_arrows() {
+        let mut doc = BoardDoc::default();
+        let a = make_sticky_or_shape("a", 0.0, 0.0, ShapeKind::Card, "A", "", WbFill::Default);
+        let b = make_sticky_or_shape("b", 300.0, 0.0, ShapeKind::Card, "B", "", WbFill::Default);
+        let arrow = ElementRecord::new(
+            "e1",
+            ElementKind::Arrow {
+                from: ArrowEndpoint::Bound {
+                    id: ElementId::new("a"),
+                    side: Some(AnchorSide::E),
+                },
+                to: ArrowEndpoint::Bound {
+                    id: ElementId::new("b"),
+                    side: Some(AnchorSide::W),
+                },
+                bends: Vec::new(),
+                curve: ArrowCurve::Smooth,
+                style: StrokeStyle::Solid,
+                start_head: ArrowHead::None,
+                end_head: ArrowHead::Arrow,
+                stroke: None,
+                stroke_width: 1.75,
+                label: None,
+            },
+        );
+        doc.elements = vec![a, b, arrow];
+        let mut hist = UndoHistory::default();
+        apply_command(&mut doc, Some(&mut hist), BoardCommand::DeleteElements(vec![ElementId::new("a")]), None, false);
+        assert!(doc.element(&ElementId::new("a")).is_none());
+        assert!(doc.element(&ElementId::new("e1")).is_none(), "bound arrow must be cascade-deleted");
+        assert!(doc.element(&ElementId::new("b")).is_some());
+
+        // Single undo restores BOTH node and arrow cleanly.
+        let step = hist.pop_undo().expect("undo entry");
+        apply_history_step(&mut doc, &step, true, false);
+        assert!(doc.element(&ElementId::new("a")).is_some());
+        assert!(doc.element(&ElementId::new("e1")).is_some());
+    }
+
+    #[test]
+    fn regression_cjk_wrap_prevents_orphans_and_adds_ellipsis() {
+        let wrapped = wrap_text("白板自动布局防止末行孤字", 110.0, 12.0, false, 4);
+        assert!(wrapped.len() >= 2);
+        assert!(
+            wrapped.last().unwrap().chars().count() >= 3,
+            "last line must not have <=2 CJK orphan chars: {wrapped:?}"
+        );
+
+        let truncated = wrap_text("第一行内容非常非常长用来测试超出行数截断效果追加省略号", 80.0, 12.0, false, 2);
+        assert_eq!(truncated.len(), 2);
+        assert!(truncated[1].ends_with('…'), "truncated line must end with ellipsis: {truncated:?}");
+    }
+
+    #[test]
+    fn regression_presence_colors_distinct_for_agents() {
+        let c1 = PresenceColor::for_actor_id("agent:claude-1");
+        let c2 = PresenceColor::for_actor_id("agent:codex-2");
+        let c3 = PresenceColor::for_actor_id("agent:gemini-3");
+        let set: std::collections::HashSet<PresenceColor> = [c1, c2, c3].into_iter().collect();
+        assert!(set.len() >= 2, "distinct agent IDs should hash across palette colors");
+        assert_eq!(c1, PresenceColor::for_actor_id("agent:claude-1"));
+    }
+
+    #[test]
+    fn regression_enter_starts_inline_edit_and_zoom_is_proportional() {
+        let mut doc = BoardDoc::default();
+        doc.elements
+            .push(make_sticky_or_shape("n1", 0.0, 0.0, ShapeKind::Card, "Hello", "", WbFill::Default));
+        let mut ctrl = WhiteboardController::new(doc);
+        ctrl.selection = vec![ElementId::new("n1")];
+        let effs = ctrl.handle_key_down("enter", Modifiers::default());
+        assert!(
+            effs.iter().any(|e| matches!(e, ControllerEffect::OpenInlineEditor(t) if t.id.as_str() == "n1")),
+            "Enter on single selected card should start inline edit"
+        );
+
+        ctrl.camera.zoom = 0.25;
+        let _ = ctrl.run_action(BoardAction::ZoomBy(-0.25));
+        assert!(
+            (ctrl.camera.zoom - 0.20).abs() < 0.005,
+            "proportional zoom out from 0.25 should be 0.20, got {}",
+            ctrl.camera.zoom
+        );
+        let _ = ctrl.run_action(BoardAction::ZoomBy(0.25));
+        assert!(
+            (ctrl.camera.zoom - 0.25).abs() < 0.005,
+            "proportional zoom in back to 0.25, got {}",
+            ctrl.camera.zoom
+        );
+    }
 }
