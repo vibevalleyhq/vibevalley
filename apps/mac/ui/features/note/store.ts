@@ -69,12 +69,6 @@ export function useNoteSuggestions(id: () => NoteId): NoteSuggestionsHandle {
     const currentId = id();
     let active = true;
     suggestions.set([]);
-    void api.note.suggestion.list({ id: currentId }).then(
-      (list) => {
-        if (active) suggestions.set(list);
-      },
-      () => {},
-    );
     const stop = followSuggestions(noteId(String(currentId)), (ev) => {
       if (active) suggestions.set(ev.suggestions);
     });
@@ -143,7 +137,7 @@ export async function exportNoteDirectory(note: Note, activeVersion?: number): P
 
 const presenceThrottleMs = 100;
 
-interface NotePresenceHandle {
+export interface NotePresenceHandle {
   readonly peers: Accessor<readonly NotePresence[]>;
   readonly publish: (presence: Omit<NotePresence, "updatedAt">) => void;
   readonly clear: (peerId?: string) => void;

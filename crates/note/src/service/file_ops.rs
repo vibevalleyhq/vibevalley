@@ -116,13 +116,19 @@ impl NoteManager {
         let outcome = self
             .commit_note_tx_inner(&req.id, |ctx| async move {
                 let ty = ctx.row.note_type;
-                let human_touched = self.human_touched_paths(&ctx.row.id).await?;
+                let human_touched: std::collections::HashSet<&str> = ctx
+                    .row
+                    .human_touched_paths
+                    .iter()
+                    .map(String::as_str)
+                    .filter(|p| *p != "manifest.json")
+                    .collect();
                 let is_agent = !is_user_actor(&maker.by) && !req.origin.as_deref().is_some_and(is_user_actor);
                 let mut direct_items = Vec::new();
                 let mut diverted_suggestions = Vec::new();
 
                 for item in normalized_items {
-                    if is_agent && human_touched.contains(&item.path) && item.encoding != Some(NoteFileEncoding::Base64) {
+                    if is_agent && human_touched.contains(item.path.as_str()) && item.encoding != Some(NoteFileEncoding::Base64) {
                         let current_hash = ctx.disk_files.get(&item.path).map(|b| sha256_hex_bytes(b));
                         let sug = Suggestion {
                             id: new_id("sug"),
@@ -186,11 +192,19 @@ impl NoteManager {
                 }
                 let written_metas = self.storage.write_files(&ctx.row.id, ty, &ctx.row.title, &direct_items).await?;
 
-                let fresh_disk = self.storage.read_all_raw(&ctx.row.id, None).await?;
+                let mut fresh_disk = ctx.disk_files;
+                let mut saw_manifest = false;
                 for m in &written_metas {
-                    if let Some(bytes) = fresh_disk.get(&m.path) {
-                        upsert_file_for_write(&ctx.doc, &m.path, &m.mime, bytes)?;
+                    if m.path == "manifest.json" {
+                        saw_manifest = true;
                     }
+                    if let Some(bytes) = self.storage.read_raw_entry(&ctx.row.id, &m.path).await? {
+                        upsert_file_for_write(&ctx.doc, &m.path, &m.mime, &bytes)?;
+                        fresh_disk.insert(m.path.clone(), bytes);
+                    }
+                }
+                if !saw_manifest && let Some(manifest_bytes) = self.storage.read_raw_entry(&ctx.row.id, "manifest.json").await? {
+                    fresh_disk.insert("manifest.json".to_string(), manifest_bytes);
                 }
 
                 let mut effective_meta = meta.clone();

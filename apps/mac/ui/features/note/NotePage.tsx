@@ -7,7 +7,6 @@ import { noteId } from "@vibevalley/protocol/schema";
 
 import { Button } from "../../design/Button";
 import { ConfirmDialog } from "../../design/ConfirmButton";
-import { hasOpenModal } from "../../design/Dialog";
 import { NoteStudioArt } from "../../design/EmptyArt";
 import { Icon } from "../../design/Icon";
 import { IconButton } from "../../design/IconButton";
@@ -27,7 +26,6 @@ import { currentHost } from "../../infra/host";
 import { ready, resourceTag, useAgents, useEndpointMutation, useQuery, useQueryClient } from "../../infra/query";
 import { useRouter, useSearch } from "../../infra/router";
 import { activeNoteType, contentSidebarOpen, isPinned, openTemplatePicker, togglePinned } from "../../infra/state/contentNav";
-import { nativeCanvasActive } from "../../infra/state/voiceHud";
 import { BlockDocView } from "./BlockDocView";
 import { CollabToolbar } from "./CollabToolbar";
 import { exportNoteHtml, exportNoteLongPng, exportNotePdf } from "./exportNote";
@@ -103,10 +101,7 @@ export function NotePage(props: { rest: string; chat: NoteChat }) {
   };
 
   return (
-    <View
-      testID="notes"
-      class={`h-full min-h-0 min-w-0 flex-1 flex-row overflow-hidden ${hasOpenModal() && nativeCanvasActive() ? "bg-transparent" : "bg-page"}`}
-    >
+    <View testID="notes" class="h-full min-h-0 min-w-0 flex-1 flex-row overflow-hidden bg-page">
       <View class="min-h-0 min-w-0 flex-1">
         <If
           when={selectedId()}
@@ -719,6 +714,7 @@ function NoteDetailView(props: { note: Note; versionParam: number | undefined; n
                 <If when={props.note.noteType === "canvas"}>
                   <CanvasView
                     note={props.note}
+                    presence={presence}
                     onRefresh={() => void queries.invalidateTags([resourceTag.note(props.note.id), resourceTag.notes()])}
                     onOpenChat={() => railOpen.set(true)}
                   />

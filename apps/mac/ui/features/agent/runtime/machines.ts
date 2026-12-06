@@ -253,6 +253,6 @@ export function resolveRuntimeSelection(groups: readonly MachineRuntimeGroup[], 
 
 export function useMergedMachines(): () => DisplayMachine[] {
   const sessions = useSessionsSlice();
-  const listed = useQuery(machinesQuery, { interval: () => 30_000 });
+  const listed = useQuery(machinesQuery);
   return () => mergeMachines(sessions()?.machines, ready(listed, []));
 }

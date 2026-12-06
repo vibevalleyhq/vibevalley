@@ -12,11 +12,6 @@ export type GitFrame = HostGitPanelFrame;
 
 export type GitTab = "changes" | "branches" | "commits";
 
-export interface GitWorktreeMeta {
-  readonly badge: string | null;
-  readonly running: boolean;
-}
-
 export interface WorktreesSectionCtx {
   readonly worktrees: () => readonly GitWorktree[];
   readonly worktreesCount: () => number;
@@ -30,7 +25,6 @@ export interface WorktreesSectionCtx {
   readonly creatingWt: () => boolean;
   readonly canCreate: () => boolean;
   readonly submitNewWorktree: () => void;
-  readonly worktreeMeta: (path: string) => GitWorktreeMeta;
   readonly pendingRemove: () => string | null;
   readonly setPendingRemove: (path: string | null) => void;
   readonly removingPath: () => string | null;
@@ -48,9 +42,4 @@ export function formatCommitTime(epochSec: number, nowMs = Date.now()): string {
   const dd = String(d.getDate()).padStart(2, "0");
   if (d.getFullYear() === new Date(nowMs).getFullYear()) return `${mm}-${dd}`;
   return `${d.getFullYear()}-${mm}-${dd}`;
-}
-
-export function normWtPath(p: string | undefined): string {
-  if (!p) return "";
-  return p.replace(/\/+$/u, "") || "/";
 }

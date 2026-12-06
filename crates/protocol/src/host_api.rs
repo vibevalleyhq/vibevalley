@@ -125,8 +125,6 @@ host_endpoints! {
     Theme "host.theme" (HostThemeChoice) -> ();
     Motion "host.motion" (HostMotionChoice) -> ();
     Island "host.island" (HostIslandPayload) -> (HostIslandSettings);
-    /// Terminal phases uncover the page.
-    Opening "host.opening" (HostOpeningPayload) -> ();
     /// A terminal pane at `cwd` (a worktree, repo, session's or issue's directory), optionally running `command`.
     OpenTerminal "host.openTerminal" (HostOpenTerminalPayload) -> (HostOpenedTerminal);
     OpenUrl "host.openUrl" (HostOpenUrlPayload) -> ();

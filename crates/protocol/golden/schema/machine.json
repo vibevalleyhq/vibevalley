@@ -183,8 +183,9 @@
    "requestId": "req-4",
    "sessionId": "w1",
    "targetId": "perm-1",
-   "allow": true,
-   "answer": "approved"
+   "decision": {
+    "kind": "permission_allow_always"
+   }
   },
   {
    "type": "session.attach",

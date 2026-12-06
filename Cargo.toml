@@ -5,6 +5,7 @@ members = [
   "v/audio",
   "v/cache",
   "v/core",
+  "v/telemetry",
   "v/net",
   "v/db",
   "v/vfs",
@@ -109,6 +110,7 @@ v-canvas = { path = "v/canvas" }
 v-chart = { path = "v/chart" }
 v-component = { path = "v/component" }
 v-core = { path = "v/core" }
+v-telemetry = { path = "v/telemetry" }
 v-db = { path = "v/db" }
 v-diorama = { path = "v/diorama" }
 v-genui = { path = "v/genui" }

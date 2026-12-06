@@ -426,13 +426,6 @@ impl NoteManager {
         let _ = self.presence_events.send((note_id.to_string(), event));
     }
 
-    pub(super) async fn human_touched_paths(&self, note_id: &str) -> Result<HashSet<String>, ApiError> {
-        let row = self.host.get_note(note_id).await?;
-        Ok(row
-            .map(|r| r.human_touched_paths.into_iter().filter(|p| p != "manifest.json").collect())
-            .unwrap_or_default())
-    }
-
     pub(super) async fn flush_batch_bucket(&self, key: &BatchKey) {
         let Some(batch) = self.write_batcher.take_bucket(key) else {
             return;

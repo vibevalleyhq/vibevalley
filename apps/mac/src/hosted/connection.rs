@@ -244,9 +244,9 @@ pub fn resolve_from(home: &Path, env_url: Option<&str>, env_token: Option<&str>,
 
 /// Resolves the startup connection mode using live process environment variables and `home`.
 pub fn resolve(home: &Path) -> Result<ResolvedConnection, String> {
-    let env_url = std::env::var(ENV_CONTROL_PLANE_URL).ok();
-    let env_token = std::env::var(ENV_CONTROL_PLANE_TOKEN).ok();
-    let env_label = std::env::var(ENV_CONTROL_PLANE_LABEL).ok();
+    let env_url = vibevalley_env::env::var(ENV_CONTROL_PLANE_URL);
+    let env_token = vibevalley_env::env::var(ENV_CONTROL_PLANE_TOKEN);
+    let env_label = vibevalley_env::env::var(ENV_CONTROL_PLANE_LABEL);
     resolve_from(home, env_url.as_deref(), env_token.as_deref(), env_label.as_deref())
 }
 

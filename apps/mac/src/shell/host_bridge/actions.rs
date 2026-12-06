@@ -1,14 +1,10 @@
 use std::path::PathBuf;
 
-use gpui::{AppContext as _, Context, Focusable as _, Window};
+use gpui::{Context, Focusable as _, Window};
 use serde_json::json;
-use vibevalley_protocol::HostCodeViewportKind;
-use vibevalley_server::ServerExt as _;
 use vibevalley_workspace::{DiffSpec, PaneKind, ProjectId};
 
-use crate::diff::{DiffView, DiffViewOptions, Mode as DiffMode};
 use crate::hosted::Action;
-use crate::viewer::FileViewer;
 
 use super::super::projects::SidebarTopics;
 use super::super::{NativeRoute, Shell};
@@ -17,7 +13,6 @@ impl Shell {
     pub fn on_action(&mut self, action: Action, window: &mut Window, cx: &mut Context<Self>) {
         let active = self.workspace.ws.active_id();
         match action {
-            Action::GlobalRail { rail_width } => self.on_global_rail(rail_width, cx),
             Action::GlobalModal { active } => self.on_global_modal(active, window, cx),
             Action::GlobalRoute { path } => self.on_global_route(path, window, cx),
             Action::OpenRoute { path } => {
@@ -104,29 +99,6 @@ impl Shell {
             Action::FetchGit => self.git_sync_op(false, cx),
             Action::PullGit => self.git_sync_op(true, cx),
             Action::CodeSelectPath { path } => self.code_select_path(PathBuf::from(path), window, cx),
-            Action::CodeViewport {
-                active,
-                left,
-                top,
-                kind,
-                path,
-                staged,
-                commit_id,
-                mode,
-                ignore_whitespace,
-                word_wrap,
-            } => self.update_code_viewport(active, left, top, kind, path, staged, commit_id, mode, ignore_whitespace, word_wrap, window, cx),
-            Action::WhiteboardViewport {
-                active,
-                left,
-                top,
-                width,
-                height,
-                note_id,
-                title,
-                seq,
-                read_only,
-            } => self.update_whiteboard_viewport(active, left, top, width, height, note_id, title, seq, read_only, window, cx),
             Action::PaletteQuery { query } => self.on_palette_query(query, cx),
             Action::PaletteSelect { id } => self.palette_select(&id, window, cx),
             Action::PaletteClose => self.close_palette(window, cx),
@@ -173,14 +145,6 @@ impl Shell {
         }
     }
 
-    fn on_global_rail(&mut self, rail_width: f32, cx: &mut Context<Self>) {
-        let next = rail_width.clamp(56.0, 80.0);
-        if (self.chrome.global_rail_width - next).abs() > 0.01 {
-            self.chrome.global_rail_width = next;
-            cx.notify();
-        }
-    }
-
     fn on_global_modal(&mut self, active: bool, window: &mut Window, cx: &mut Context<Self>) {
         if self.chrome.modal_overlay == active {
             return;
@@ -196,18 +160,12 @@ impl Shell {
     }
 
     fn on_global_route(&mut self, path: String, window: &mut Window, cx: &mut Context<Self>) {
+        let started = std::time::Instant::now();
         let prev_route = self.chrome.native_route;
         let next_route = NativeRoute::from_path(&path);
         let route_changed = self.chrome.last_route.as_deref() != Some(path.as_str());
         let native_changed = prev_route != next_route;
-        let had_wb = self.chrome.whiteboard_viewport.active;
         let slot_cleared = self.chrome.set_native_route(next_route);
-        if had_wb
-            && !self.chrome.whiteboard_viewport.active
-            && let Some(voice) = cx.global::<crate::hosted::BridgeHub>().0.server().voice()
-        {
-            voice.set_viewport_context(None);
-        }
         if self.chrome.is_workspace() {
             self.ensure_workspace_projects_warm(cx);
             self.with_workspace_project(window, cx, move |s, _, w, cx| {
@@ -228,13 +186,20 @@ impl Shell {
         }
         self.sync_devtools_route(&path);
         if route_changed {
-            self.chrome.last_route = Some(path);
+            self.chrome.last_route = Some(path.clone());
             self.save_settings(cx);
         }
         if route_changed || native_changed || slot_cleared {
             self.publish_host_debug(cx);
             cx.notify();
         }
+        let surface = match next_route {
+            NativeRoute::None => "tsx",
+            NativeRoute::Workspace => "workspace",
+            NativeRoute::Farm => "farm",
+            NativeRoute::Code => "code",
+        };
+        crate::hosted::perf::record_global_route(&path, surface, started.elapsed().as_secs_f64() * 1_000.0);
     }
 
     fn code_select_path(&mut self, path: PathBuf, window: &mut Window, cx: &mut Context<Self>) {
@@ -245,268 +210,6 @@ impl Shell {
             }
             Err(error) => tracing::warn!(error = %error, "failed to select repository/worktree for /code"),
         });
-    }
-
-    #[allow(clippy::too_many_arguments)]
-    fn update_whiteboard_viewport(
-        &mut self,
-        active: bool,
-        left: f32,
-        top: f32,
-        width: f32,
-        height: f32,
-        note_id: Option<String>,
-        title: Option<String>,
-        seq: i64,
-        read_only: bool,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        // Reject stale activations from a keep-alive or unmounting Notes view after navigating away.
-        let allowed = active && self.chrome.native_route == NativeRoute::Notes;
-        self.chrome.whiteboard_viewport.active = allowed;
-        self.chrome.whiteboard_viewport.left = left.max(0.0);
-        self.chrome.whiteboard_viewport.top = top.max(0.0);
-        self.chrome.whiteboard_viewport.width = width.max(0.0);
-        self.chrome.whiteboard_viewport.height = height.max(0.0);
-        if !allowed || width <= 1.0 || height <= 1.0 {
-            if let Some(voice) = cx.global::<crate::hosted::BridgeHub>().0.server().voice() {
-                voice.set_viewport_context(None);
-            }
-            cx.notify();
-            return;
-        }
-        let note_id = note_id.unwrap_or_default();
-        let title = title.unwrap_or_default();
-        if self.chrome.whiteboard_viewport.view.is_none() {
-            let view = cx.new(|cx| crate::whiteboard::WhiteboardView::new(note_id.clone(), &title, "", 0, read_only, cx));
-            let sub = cx.subscribe_in(&view, window, |this, view_ent, event: &crate::whiteboard::WhiteboardEvent, _, cx| match event {
-                crate::whiteboard::WhiteboardEvent::PersistBoard { note_id, board_json } => {
-                    let server = cx.global::<crate::hosted::BridgeHub>().0.server().clone();
-                    let note_id_owned = note_id.clone();
-                    let payload = json!({
-                        "id": note_id,
-                        "files": [{
-                            "path": "structure/board.json",
-                            "content": board_json,
-                            "mime": "application/json",
-                        }],
-                    });
-                    let view_weak = view_ent.downgrade();
-                    cx.spawn(async move |shell, cx| {
-                        let res = cx
-                            .background_executor()
-                            .spawn(async move {
-                                server
-                                    .call_with(vibevalley_server::CallerContext::default(), "note.file.write".to_owned(), payload)
-                                    .await
-                            })
-                            .await;
-                        if let Some(val) = res.data
-                            && let Ok(written) = serde_json::from_value::<vibevalley_protocol::NoteFileWriteResult>(val)
-                        {
-                            let next_seq = written.seq;
-                            let _ = view_weak.update(cx, |v, _| v.mark_persisted_seq(&note_id_owned, next_seq));
-                            let _ = shell.update(cx, |s, _| {
-                                if s.chrome.whiteboard_viewport.loaded.as_ref().is_some_and(|(id, _)| id == &note_id_owned) {
-                                    s.chrome.whiteboard_viewport.loaded = Some((note_id_owned, next_seq));
-                                }
-                            });
-                        }
-                    })
-                    .detach();
-                }
-                crate::whiteboard::WhiteboardEvent::ViewportContext(ctx) => {
-                    if this.chrome.native_route == NativeRoute::Notes
-                        && let Some(voice) = cx.global::<crate::hosted::BridgeHub>().0.server().voice()
-                    {
-                        voice.set_viewport_context(Some(ctx.clone()));
-                    }
-                }
-                crate::whiteboard::WhiteboardEvent::StartLiveAssistant { note_id } => {
-                    let owner = format!("wb-meeting-{note_id}");
-                    let current = crate::live_voice::state(&owner);
-                    if current.phase == vibevalley_protocol::HostLiveVoicePhase::Idle {
-                        if let Some(voice) = cx.global::<crate::hosted::BridgeHub>().0.server().voice() {
-                            voice.set_viewport_context(Some(view_ent.read(cx).voice_viewport_context()));
-                            if let Err(err) = crate::live_voice::start(voice, owner) {
-                                tracing::warn!(error = %err, "failed to start MOSS Live from whiteboard dock");
-                            }
-                        }
-                    } else if current.phase == vibevalley_protocol::HostLiveVoicePhase::Live {
-                        let _ = crate::live_voice::mute(&owner, !current.muted);
-                    }
-                }
-            });
-            if let Some(voice) = cx.global::<crate::hosted::BridgeHub>().0.server().voice()
-                && let Some(mut rx) = voice.subscribe_canvas_commands()
-            {
-                let view_weak = view.downgrade();
-                cx.spawn(async move |_shell, cx| {
-                    loop {
-                        match rx.recv().await {
-                            Ok(cmd) => {
-                                if view_weak.update(cx, |v, cx| v.apply_voice_command(cmd, cx)).is_err() {
-                                    break;
-                                }
-                            }
-                            Err(tokio::sync::broadcast::error::RecvError::Lagged(skipped)) => {
-                                tracing::warn!(skipped, "whiteboard voice command receiver lagged");
-                            }
-                            Err(tokio::sync::broadcast::error::RecvError::Closed) => break,
-                        }
-                    }
-                })
-                .detach();
-            }
-            self.chrome.whiteboard_viewport.view = Some(view);
-            self.chrome.whiteboard_viewport._sub = Some(sub);
-        }
-        let needs_fetch = !note_id.is_empty()
-            && self
-                .chrome
-                .whiteboard_viewport
-                .loaded
-                .as_ref()
-                .is_none_or(|(loaded_id, loaded_seq)| loaded_id != &note_id || seq > *loaded_seq);
-        if needs_fetch {
-            self.chrome.whiteboard_viewport.fetch_gen = self.chrome.whiteboard_viewport.fetch_gen.wrapping_add(1);
-            let fetch_gen = self.chrome.whiteboard_viewport.fetch_gen;
-            let server = cx.global::<crate::hosted::BridgeHub>().0.server().clone();
-            let note_id_req = note_id.clone();
-            let title_req = title.clone();
-            let payload = json!({
-                "id": note_id_req,
-                "path": "structure/board.json",
-            });
-            cx.spawn(async move |shell, cx| {
-                let res = cx
-                    .background_executor()
-                    .spawn(async move {
-                        server
-                            .call_with(vibevalley_server::CallerContext::default(), "note.file.get".to_owned(), payload)
-                            .await
-                    })
-                    .await;
-                let board_json = if let Some(val) = res.data {
-                    serde_json::from_value::<vibevalley_protocol::NoteFileContent>(val)
-                        .map(|f| f.content)
-                        .unwrap_or_default()
-                } else {
-                    String::new()
-                };
-                let _ = shell.update(cx, |s, cx| {
-                    if s.chrome.whiteboard_viewport.fetch_gen != fetch_gen || s.chrome.native_route != NativeRoute::Notes {
-                        return;
-                    }
-                    s.chrome.whiteboard_viewport.loaded = Some((note_id_req.clone(), seq));
-                    if let Some(view) = s.chrome.whiteboard_viewport.view.clone() {
-                        view.update(cx, |v, cx| v.sync_board(&note_id_req, &title_req, &board_json, seq, read_only, cx));
-                        if let Some(voice) = cx.global::<crate::hosted::BridgeHub>().0.server().voice() {
-                            voice.set_viewport_context(Some(view.read(cx).voice_viewport_context()));
-                        }
-                    }
-                });
-            })
-            .detach();
-        } else if let Some(view) = self.chrome.whiteboard_viewport.view.clone()
-            && !note_id.is_empty()
-            && let Some(voice) = cx.global::<crate::hosted::BridgeHub>().0.server().voice()
-        {
-            voice.set_viewport_context(Some(view.read(cx).voice_viewport_context()));
-        }
-        cx.notify();
-    }
-
-    #[allow(clippy::too_many_arguments)]
-    fn update_code_viewport(
-        &mut self,
-        active: bool,
-        left: f32,
-        top: f32,
-        kind: HostCodeViewportKind,
-        path: Option<String>,
-        staged: bool,
-        commit_id: Option<String>,
-        mode: Option<String>,
-        ignore_whitespace: bool,
-        word_wrap: bool,
-        _window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        // Reject stale activations from a keep-alive or unmounting Code view after navigating away.
-        let allowed = active && self.chrome.native_route == NativeRoute::Code;
-        self.chrome.code_viewport.active = allowed;
-        self.chrome.code_viewport.left = left.max(self.chrome.global_rail_width);
-        self.chrome.code_viewport.top = top.max(0.0);
-        self.chrome.code_viewport.kind = kind;
-        if !allowed || matches!(kind, HostCodeViewportKind::Empty) {
-            cx.notify();
-            return;
-        }
-        let Some(active_root) = self.workspace.ws.active().map(|p| p.root().to_path_buf()) else {
-            cx.notify();
-            return;
-        };
-        match kind {
-            HostCodeViewportKind::Empty => {}
-            HostCodeViewportKind::Diff => {
-                let spec = if let Some(id) = commit_id.filter(|s| !s.is_empty()) {
-                    DiffSpec::Commit { id }
-                } else if staged {
-                    DiffSpec::Staged
-                } else {
-                    DiffSpec::Uncommitted
-                };
-                let rel_path = path.filter(|s| !s.is_empty()).map(PathBuf::from);
-                let diff_mode = match mode.as_deref() {
-                    Some("split") => Some(DiffMode::Split),
-                    Some("unified") => Some(DiffMode::Unified),
-                    _ => None,
-                };
-                let options = DiffViewOptions {
-                    mode: diff_mode,
-                    ignore_whitespace,
-                    word_wrap,
-                };
-                if let Some(existing) = self.chrome.code_viewport.diff.clone() {
-                    existing.update(cx, |v, cx| {
-                        v.set_target(active_root, spec, rel_path, options, cx);
-                    });
-                } else {
-                    let view = cx.new(|cx| DiffView::new(active_root.clone(), spec.clone(), rel_path.clone(), cx));
-                    if diff_mode.is_some() || ignore_whitespace || word_wrap {
-                        view.update(cx, |v, cx| {
-                            v.set_target(active_root, spec, rel_path, options, cx);
-                        });
-                    }
-                    let sub = cx.subscribe(&view, |this, _, _: &crate::diff::DiffChanged, cx| {
-                        if let Some(id) = this.workspace.ws.active_id() {
-                            this.refresh_git(id, cx);
-                        }
-                    });
-                    self.chrome.code_viewport.diff = Some(view);
-                    self.chrome.code_viewport._diff_sub = Some(sub);
-                }
-            }
-            HostCodeViewportKind::File => {
-                let Some(raw_path) = path.filter(|s| !s.is_empty()) else {
-                    self.chrome.code_viewport.kind = HostCodeViewportKind::Empty;
-                    cx.notify();
-                    return;
-                };
-                let full_path = {
-                    let p = PathBuf::from(&raw_path);
-                    if p.is_absolute() { p } else { active_root.join(p) }
-                };
-                let already_same = self.chrome.code_viewport.file.as_ref().is_some_and(|(p, _)| *p == full_path);
-                if !already_same {
-                    let view = cx.new(|cx| FileViewer::new(full_path.clone(), cx));
-                    self.chrome.code_viewport.file = Some((full_path, view));
-                }
-            }
-        }
-        cx.notify();
     }
 
     fn on_show_panel(&mut self, panel: crate::hosted::Panel, window: &mut Window, cx: &mut Context<Self>) {

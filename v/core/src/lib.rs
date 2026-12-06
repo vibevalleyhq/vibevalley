@@ -15,7 +15,7 @@
 //! - [`process`]: bounded subprocess `command(prog)` runner enforcing `.kill_on_drop(true)`.
 //! - [`storage`]: `StorageBackend` (Local/Memory), path/CAS guards, `StagingArea`, and `OrphanSweeper`.
 //! - [`testing`]: deterministic `ManualClock`, `MemoryOutbox`, and `Kit::fake`.
-//! - [`rt`], [`core`], [`sync`], [`task`], [`trace`]: low-level Tokio runtime, clock/secret/retry, `loom` locks, `TaskGroup`, and tracing.
+//! - [`rt`], [`core`], [`sync`], [`task`]: low-level Tokio runtime, clock/secret/retry, `loom` locks, and `TaskGroup`.
 
 #[cfg(feature = "rt")]
 pub mod app;
@@ -52,8 +52,6 @@ pub mod task;
 pub mod testing;
 #[cfg(feature = "rt")]
 pub mod time;
-#[cfg(feature = "rt")]
-pub mod trace;
 
 #[cfg(feature = "rt")]
 use std::sync::Arc;

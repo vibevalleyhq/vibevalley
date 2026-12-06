@@ -1,4 +1,4 @@
-//! Declarative 4-stage RPC middleware kernel (`Pipeline<GatewayMeta, RpcCall, Envelope>`)
+//! Direct 4-stage RPC execution kernel (zero boxed middleware layers)
 //! and generic typed endpoint handler runners (`handle`, `handle_void`, `handle_sync`).
 
 use std::future::Future;
@@ -7,14 +7,14 @@ use serde::Serialize;
 use serde::de::DeserializeOwned;
 use serde_json::Value;
 use tracing::Instrument as _;
-use v_net::web::{BoxFuture, Middleware, Next, Pipeline};
+use v_net::web::BoxFuture;
 use vibevalley_protocol::{ApiError, BizCode, Endpoint, EndpointId, Envelope, NativeEndpointId, Op, native_ops};
 
 use super::dispatch::GatewayMeta;
 use super::policy::{GatewayAction, authorize_envelope};
 use crate::context::api::{CallerContext, NativeEndpointInput, refusal};
 
-/// Resolved target endpoint attached by [`AuthorizeCan`] before invoking the terminal handler.
+/// Resolved target endpoint attached before invoking the terminal handler.
 #[derive(Debug, Clone, Copy)]
 pub(crate) enum ResolvedEndpoint {
     Standard(EndpointId),
@@ -30,7 +30,7 @@ impl ResolvedEndpoint {
     }
 }
 
-/// Request object flowing through the 4-stage RPC [`Pipeline`].
+/// Request object flowing through the 4-stage RPC kernel.
 pub(crate) struct RpcCall {
     pub(crate) ctx: CallerContext,
     pub(crate) op: String,
@@ -49,78 +49,42 @@ impl RpcCall {
     }
 }
 
-/// Stage 1: normalizes `trace_id`, binds the request tracing span and task-local trace id,
-/// echoes `trace_id` on the response envelope, and records RPC log + global metrics.
-pub(crate) struct TraceAndMetrics;
-
-impl Middleware<GatewayMeta, RpcCall, Envelope> for TraceAndMetrics {
-    fn handle<'a>(&'a self, state: &'a GatewayMeta, mut req: RpcCall, next: Next<'a, GatewayMeta, RpcCall, Envelope>) -> BoxFuture<'a, Envelope> {
-        Box::pin(async move {
-            if req.ctx.trace_id.trim().is_empty() || req.ctx.trace_id == "0" {
-                req.ctx.trace_id = vibevalley_protocol::new_trace_id();
-            }
-            let trace_id = req.ctx.trace_id.clone();
-            let op = req.op.clone();
-            let started = std::time::Instant::now();
-            let envelope = v_core::trace::with_trace_id(trace_id.clone(), next.run(state, req).instrument(crate::log::request_span(&op, &trace_id)))
-                .await
-                .with_trace_id(trace_id.clone());
-            let elapsed_us = started.elapsed().as_micros().min(u64::MAX as u128) as u64;
-            crate::log::record_call(&op, &trace_id, envelope.biz_code, elapsed_us);
-            v_core::trace::global_metrics().record_rpc(elapsed_us, envelope.biz_code != 0);
-            envelope
-        })
+/// Executes the shared 4-stage RPC kernel directly on the caller's future without
+/// intermediate `Box::pin` middleware allocations:
+/// 1. Trace id normalization, tracing span, log + global RPC metrics.
+/// 2. [`crate::log::InvokeObserver`] callbacks for non-`debug.*` ops.
+/// 3. [`crate::context::api::SharedFaultGate`] latency injection for non-`debug.*` ops.
+/// 4. Endpoint resolution, RBAC `can` check, payload normalization, and terminal dispatch.
+pub(crate) async fn execute_rpc_kernel<F, Fut>(state: &GatewayMeta, mut req: RpcCall, terminal: F) -> Envelope
+where
+    F: FnOnce(RpcCall) -> Fut,
+    Fut: Future<Output = Envelope>,
+{
+    if req.ctx.trace_id.trim().is_empty() || req.ctx.trace_id == "0" {
+        req.ctx.trace_id = vibevalley_protocol::new_trace_id();
     }
-}
+    let trace_id = req.ctx.trace_id.clone();
+    let op = req.op.clone();
+    let started = std::time::Instant::now();
 
-/// Stage 2: notifies the attached [`crate::log::InvokeObserver`] around non-`debug.*` calls.
-pub(crate) struct InvokeObserve;
-
-impl Middleware<GatewayMeta, RpcCall, Envelope> for InvokeObserve {
-    fn handle<'a>(&'a self, state: &'a GatewayMeta, req: RpcCall, next: Next<'a, GatewayMeta, RpcCall, Envelope>) -> BoxFuture<'a, Envelope> {
-        Box::pin(async move {
-            let observer = (!req.op.starts_with("debug.")).then_some(state.observer.as_ref()).flatten();
-            let Some(obs) = observer else {
-                return next.run(state, req).await;
-            };
+    let inner = async move {
+        let is_debug = req.op.starts_with("debug.");
+        let observer = (!is_debug).then_some(state.observer.as_ref()).flatten();
+        let obs_meta = observer.map(|obs| {
             let ctx = req.ctx.clone();
-            let op = req.op.clone();
-            obs.on_call_start(&ctx, &op, &req.payload);
-            let started = std::time::Instant::now();
-            let envelope = next.run(state, req).await;
-            let duration_us = started.elapsed().as_micros().min(u64::MAX as u128) as u64;
-            obs.on_call_end(&ctx, &op, envelope.biz_code, duration_us);
-            envelope
-        })
-    }
-}
+            let op_name = req.op.clone();
+            obs.on_call_start(&ctx, &op_name, &req.payload);
+            (obs, ctx, op_name, std::time::Instant::now())
+        });
 
-/// Stage 3: injects configured [`crate::context::api::SharedFaultGate`] latency for non-`debug.*` calls.
-pub(crate) struct FaultInject;
-
-impl Middleware<GatewayMeta, RpcCall, Envelope> for FaultInject {
-    fn handle<'a>(&'a self, state: &'a GatewayMeta, req: RpcCall, next: Next<'a, GatewayMeta, RpcCall, Envelope>) -> BoxFuture<'a, Envelope> {
-        Box::pin(async move {
-            if !req.op.starts_with("debug.")
-                && let Some(gate) = state.fault_gate.as_ref()
-            {
+        let envelope = async {
+            if !is_debug && let Some(gate) = state.fault_gate.as_ref() {
                 let delay = gate.delay_ms(&req.op);
                 if delay > 0 {
                     v_core::task::sleep(std::time::Duration::from_millis(delay)).await;
                 }
             }
-            next.run(state, req).await
-        })
-    }
-}
 
-/// Stage 4: resolves `EndpointId` / `NativeEndpointId`, enforces `can` RBAC and remote scope,
-/// and normalizes the JSON payload before handing off to the typed router.
-pub(crate) struct AuthorizeCan;
-
-impl Middleware<GatewayMeta, RpcCall, Envelope> for AuthorizeCan {
-    fn handle<'a>(&'a self, state: &'a GatewayMeta, mut req: RpcCall, next: Next<'a, GatewayMeta, RpcCall, Envelope>) -> BoxFuture<'a, Envelope> {
-        Box::pin(async move {
             let resolved = if let Some(id) = EndpointId::from_op(&req.op) {
                 ResolvedEndpoint::Standard(id)
             } else if let Some(id) = NativeEndpointId::from_op(&req.op) {
@@ -134,17 +98,27 @@ impl Middleware<GatewayMeta, RpcCall, Envelope> for AuthorizeCan {
             }
             req.payload = normalize_payload(spec, req.payload);
             req.resolved = Some(resolved);
-            next.run(state, req).await
-        })
-    }
+            terminal(req).await
+        }
+        .await;
+
+        if let Some((obs, ctx, op_name, obs_started)) = obs_meta {
+            let duration_us = obs_started.elapsed().as_micros().min(u64::MAX as u128) as u64;
+            obs.on_call_end(&ctx, &op_name, envelope.biz_code, duration_us);
+        }
+        envelope
+    };
+
+    let envelope = v_telemetry::with_trace_id(trace_id.clone(), inner.instrument(crate::log::request_span(&op, &trace_id)))
+        .await
+        .with_trace_id(trace_id.clone());
+    let elapsed_us = started.elapsed().as_micros().min(u64::MAX as u128) as u64;
+    crate::log::record_call(&op, &trace_id, envelope.biz_code, elapsed_us);
+    v_telemetry::global_metrics().record_rpc(elapsed_us, envelope.biz_code != 0);
+    envelope
 }
 
-/// Builds the shared 4-stage RPC kernel pipeline used by HTTP, Bridge, and Remote transports.
-pub(crate) fn rpc_pipeline() -> Pipeline<GatewayMeta, RpcCall, Envelope> {
-    Pipeline::new().pipe(TraceAndMetrics).pipe(InvokeObserve).pipe(FaultInject).pipe(AuthorizeCan)
-}
-
-/// Runs an RPC call through the shared 4-stage [`Pipeline`] and dispatches the resolved
+/// Runs an RPC call through [`execute_rpc_kernel`] and dispatches the resolved
 /// standard or native endpoint to the caller-provided handlers.
 pub(crate) async fn run_rpc<T: Sync + ?Sized, FE, FN>(
     target: &T,
@@ -159,21 +133,20 @@ where
     FE: for<'a> FnOnce(&'a T, &'a CallerContext, EndpointId, Value) -> BoxFuture<'a, Result<Value, ApiError>> + Send,
     FN: for<'a> FnOnce(&'a T, NativeEndpointInput) -> BoxFuture<'a, Result<crate::context::api::NativeEndpointOutput, ApiError>> + Send,
 {
-    gw.kernel
-        .run(gw, RpcCall::new(ctx, op, payload), |req| async move {
-            let Some(resolved) = req.resolved else {
-                return refusal(BizCode::RouteNotFound, format!("no endpoint {}", req.op));
-            };
-            let outcome = match resolved {
-                ResolvedEndpoint::Standard(id) => dispatch_ep(target, &req.ctx, id, req.payload).await,
-                ResolvedEndpoint::Native(id) => match decode_native_input(id, req.payload) {
-                    Ok(input) => dispatch_native(target, input).await.and_then(ok_json),
-                    Err(e) => Err(e),
-                },
-            };
-            finish_outcome(resolved.spec(), outcome)
-        })
-        .await
+    execute_rpc_kernel(gw, RpcCall::new(ctx, op, payload), |req| async move {
+        let Some(resolved) = req.resolved else {
+            return refusal(BizCode::RouteNotFound, format!("no endpoint {}", req.op));
+        };
+        let outcome = match resolved {
+            ResolvedEndpoint::Standard(id) => dispatch_ep(target, &req.ctx, id, req.payload).await,
+            ResolvedEndpoint::Native(id) => match decode_native_input(id, req.payload) {
+                Ok(input) => dispatch_native(target, input).await.and_then(ok_json),
+                Err(e) => Err(e),
+            },
+        };
+        finish_outcome(resolved.spec(), outcome)
+    })
+    .await
 }
 
 pub(crate) fn check_can(ctx: &CallerContext, op: &str, spec: &Endpoint) -> Option<Envelope> {
@@ -444,18 +417,16 @@ mod tests {
             .finish();
 
         let gw = GatewayMeta::new(GatewayPorts::default(), None, None, None, Arc::new(AtomicUsize::new(0)));
-        let kernel = rpc_pipeline();
 
-        let env = kernel
-            .run(&gw, RpcCall::new(local_ctx(), "server.health.get", serde_json::json!({})), |req| async move {
-                assert!(matches!(req.resolved, Some(ResolvedEndpoint::Standard(EndpointId::ServerHealthGet))));
-                let active = v_core::trace::current_trace_id();
-                assert!(active.as_deref().is_some_and(vibevalley_protocol::is_valid_trace_id));
-                tracing::warn!("simulated rpc warning for trace_id check");
-                finish_outcome(req.resolved.unwrap().spec(), Ok(serde_json::json!({ "ok": true, "version": "test" })))
-            })
-            .with_subscriber(subscriber)
-            .await;
+        let env = execute_rpc_kernel(&gw, RpcCall::new(local_ctx(), "server.health.get", serde_json::json!({})), |req| async move {
+            assert!(matches!(req.resolved, Some(ResolvedEndpoint::Standard(EndpointId::ServerHealthGet))));
+            let active = v_telemetry::current_trace_id();
+            assert!(active.as_deref().is_some_and(vibevalley_protocol::is_valid_trace_id));
+            tracing::warn!("simulated rpc warning for trace_id check");
+            finish_outcome(req.resolved.unwrap().spec(), Ok(serde_json::json!({ "ok": true, "version": "test" })))
+        })
+        .with_subscriber(subscriber)
+        .await;
 
         let trace_id = env.trace_id.as_deref().expect("envelope must echo traceId");
         assert!(vibevalley_protocol::is_valid_trace_id(trace_id), "expected valid ULID, got {trace_id}");
@@ -485,21 +456,18 @@ mod tests {
 
         let obs = Arc::new(RecordingObserver::default());
         let gw = GatewayMeta::new(GatewayPorts::default(), Some(obs.clone()), None, None, Arc::new(AtomicUsize::new(0)));
-        let kernel = rpc_pipeline();
 
-        let unknown = kernel
-            .run(&gw, RpcCall::new(local_ctx(), "does.not.exist", Value::Null), |_| async {
-                unreachable!("AuthorizeCan must short-circuit unknown ops")
-            })
-            .await;
+        let unknown = execute_rpc_kernel(&gw, RpcCall::new(local_ctx(), "does.not.exist", Value::Null), |_| async {
+            unreachable!("kernel must short-circuit unknown ops")
+        })
+        .await;
         assert_eq!(unknown.biz_code, BizCode::RouteNotFound.code());
         assert!(unknown.trace_id.as_deref().is_some_and(vibevalley_protocol::is_valid_trace_id));
 
-        let dbg = kernel
-            .run(&gw, RpcCall::new(local_ctx(), "debug.snapshot", Value::Null), |req| async move {
-                finish_outcome(req.resolved.unwrap().spec(), Ok(serde_json::json!({})))
-            })
-            .await;
+        let dbg = execute_rpc_kernel(&gw, RpcCall::new(local_ctx(), "debug.snapshot", Value::Null), |req| async move {
+            finish_outcome(req.resolved.unwrap().spec(), Ok(serde_json::json!({})))
+        })
+        .await;
         assert_eq!(dbg.biz_code, 0);
 
         let events = obs.events.lock().clone();

@@ -322,11 +322,16 @@ export type PhaseRestingOnly = PhaseResting;
 
 export type SessionStopInput = { id: string, };
 
-export type SessionListInput = { profile?: string, controller?: SessionController, };
+export type SessionListInput = { profile?: string, controller?: SessionController, limit?: number, };
 
 export type SessionGetInput = { id: string, };
 
-export type SessionEventListInput = { id: string, run?: string, beforeSeq?: number, afterSeq?: number, limit?: number, };
+export type SessionEventListInput = { id: string, run?: string, beforeSeq?: number, afterSeq?: number, limit?: number,
+/**
+ * When set (and `run`/`after_seq` are unset), returns all events covering the most recent `recent_runs`
+ * distinct turns (bounded by `limit`, default 1000) without slicing a turn in half.
+ */
+recentRuns?: number, };
 
 export type TrajectoryRunView = { run?: string, asked?: SessionEvent, steps: Array<SessionEvent>,
 /**

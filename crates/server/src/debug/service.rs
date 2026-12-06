@@ -423,7 +423,7 @@ impl DebugKit {
 
         let ser = |val_res: Result<String, serde_json::Error>| crate::context::ApiResultExt::map_internal(val_res);
         let oar_wire = v_oar::recent_wire_traces();
-        let runtime_metrics = v_core::trace::global_metrics().snapshot();
+        let runtime_metrics = v_telemetry::global_metrics().snapshot();
         let settings_status = serde_json::json!({
             "version": env!("CARGO_PKG_VERSION"),
             "os": std::env::consts::OS,
@@ -465,14 +465,14 @@ async fn collect_diagnostic_logs(home: &std::path::Path) -> serde_json::Value {
     let server_tail = read_tail_lines(&logs_dir.join("server.log"), 400).await;
     let desktop_tail = read_tail_lines(&logs_dir.join("desktop.log"), 400).await;
     serde_json::json!({
-        "recent": v_core::trace::recent_lines(),
+        "recent": v_telemetry::recent_lines(),
         "serverLogTail": server_tail,
         "desktopLogTail": desktop_tail,
     })
 }
 
 async fn collect_diagnostic_crashes(home: &std::path::Path) -> serde_json::Value {
-    let mut files = v_core::trace::list_crash_reports(home);
+    let mut files = v_telemetry::list_crash_reports(home);
     let total = files.len();
     let keep_from = files.len().saturating_sub(3);
     let mut recent = Vec::new();

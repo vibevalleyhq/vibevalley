@@ -2618,6 +2618,8 @@ export const HostGitWorktree = z.object({
   ahead: z.number(),
   behind: z.number(),
   summary: z.exactOptional(z.string()),
+  sessionBadge: z.exactOptional(z.string()),
+  sessionRunning: z.exactOptional(z.boolean()),
 }) satisfies Codec<T.HostGitWorktree>;
 export const HostGitCommit = z.object({
   id: z.string(),
@@ -2645,7 +2647,6 @@ export const HostGitPanelFrame = z.object({
   error: z.exactOptional(z.string()),
   busy: z.boolean(),
 }) satisfies Codec<T.HostGitPanelFrame>;
-export const HostCodeViewportKind = z.enum(T.HostCodeViewportKindValues) satisfies Codec<T.HostCodeViewportKind>;
 export const HostCodeCommitFilesPayload = z.object({
   commitId: z.string(),
 }) satisfies Codec<T.HostCodeCommitFilesPayload>;
@@ -2700,9 +2701,6 @@ export const HostAction = z.discriminatedUnion("type", [z.object({
 }), z.object({
   type: z.literal("open_route"),
   path: z.string(),
-}), z.object({
-  type: z.literal("global_rail"),
-  rail_width: z.number(),
 }), z.object({
   type: z.literal("global_modal"),
   active: z.boolean(),
@@ -2825,29 +2823,6 @@ export const HostAction = z.discriminatedUnion("type", [z.object({
   type: z.literal("code_select_path"),
   path: z.string(),
 }), z.object({
-  type: z.literal("code_viewport"),
-  active: z.boolean(),
-  left: z.number(),
-  top: z.number(),
-  kind: HostCodeViewportKind,
-  path: z.exactOptional(z.string()),
-  staged: z.exactOptional(z.boolean()),
-  commit_id: z.exactOptional(z.string()),
-  mode: z.exactOptional(z.string()),
-  ignore_whitespace: z.exactOptional(z.boolean()),
-  word_wrap: z.exactOptional(z.boolean()),
-}), z.object({
-  type: z.literal("whiteboard_viewport"),
-  active: z.boolean(),
-  left: z.number(),
-  top: z.number(),
-  width: z.number(),
-  height: z.number(),
-  note_id: z.exactOptional(z.string()),
-  title: z.exactOptional(z.string()),
-  seq: z.number(),
-  read_only: z.exactOptional(z.boolean()),
-}), z.object({
   type: z.literal("palette_query"),
   query: z.string(),
 }), z.object({
@@ -2890,7 +2865,6 @@ export const HostAction = z.discriminatedUnion("type", [z.object({
 })]) satisfies Codec<T.HostAction>;
 export const HostThemeChoice = z.enum(T.HostThemeChoiceValues) satisfies Codec<T.HostThemeChoice>;
 export const HostMotionChoice = z.enum(T.HostMotionChoiceValues) satisfies Codec<T.HostMotionChoice>;
-export const HostOpeningPhase = z.enum(T.HostOpeningPhaseValues) satisfies Codec<T.HostOpeningPhase>;
 export const DesktopConnectionMode = z.enum(T.DesktopConnectionModeValues) satisfies Codec<T.DesktopConnectionMode>;
 export const DesktopConnectionSource = z.enum(T.DesktopConnectionSourceValues) satisfies Codec<T.DesktopConnectionSource>;
 export const DesktopConnectionSnapshot = z.object({
@@ -2940,10 +2914,6 @@ export const HostTrayPayload = z.object({
   title: z.string(),
   lines: z.array(z.string()),
 }) satisfies Codec<T.HostTrayPayload>;
-export const HostOpeningPayload = z.object({
-  phase: HostOpeningPhase,
-  progress: z.number(),
-}) satisfies Codec<T.HostOpeningPayload>;
 export const HostOpenTerminalPayload = z.object({
   cwd: z.string(),
   title: z.exactOptional(z.string()),
@@ -3340,9 +3310,6 @@ export const HostOp = z.discriminatedUnion("op", [z.object({
 }), z.object({
   op: z.literal("host.island"),
   payload: HostIslandPayload,
-}), z.object({
-  op: z.literal("host.opening"),
-  payload: HostOpeningPayload,
 }), z.object({
   op: z.literal("host.openTerminal"),
   payload: HostOpenTerminalPayload,
@@ -3991,13 +3958,31 @@ export const MachineSessionAck = z.object({
   ok: z.boolean(),
   error: z.exactOptional(z.string()),
 }) satisfies Codec<T.MachineSessionAck>;
+export const MachineRespondPayload = z.discriminatedUnion("kind", [z.object({
+  kind: z.literal("permission_allow_once"),
+}), z.object({
+  kind: z.literal("permission_allow_always"),
+}), z.object({
+  kind: z.literal("permission_deny"),
+  message: z.exactOptional(z.string()),
+}), z.object({
+  kind: z.literal("interaction_select"),
+  option_id: z.string(),
+}), z.object({
+  kind: z.literal("interaction_select_many"),
+  option_ids: z.array(z.string()),
+}), z.object({
+  kind: z.literal("interaction_custom"),
+  text: z.string(),
+}), z.object({
+  kind: z.literal("interaction_cancel"),
+})]) satisfies Codec<T.MachineRespondPayload>;
 export const MachineSessionRespond = z.object({
   type: z.literal("session.respond"),
   requestId: z.string(),
   sessionId: z.string(),
   targetId: z.string(),
-  allow: z.boolean(),
-  answer: z.exactOptional(z.string()),
+  decision: MachineRespondPayload,
 }) satisfies Codec<T.MachineSessionRespond>;
 export const MachineSessionAttach = z.object({
   type: z.literal("session.attach"),
@@ -6351,6 +6336,7 @@ export const SessionStopInput = z.object({
 export const SessionListInput = z.object({
   profile: z.exactOptional(z.string()),
   controller: z.exactOptional(SessionController),
+  limit: z.exactOptional(z.number()),
 }) satisfies Codec<T.SessionListInput>;
 export const SessionGetInput = z.object({
   id: z.string(),
@@ -6361,6 +6347,7 @@ export const SessionEventListInput = z.object({
   beforeSeq: z.exactOptional(z.number()),
   afterSeq: z.exactOptional(z.number()),
   limit: z.exactOptional(z.number()),
+  recentRuns: z.exactOptional(z.number()),
 }) satisfies Codec<T.SessionEventListInput>;
 export const ActivityStep = z.object({
   step: SessionEvent,

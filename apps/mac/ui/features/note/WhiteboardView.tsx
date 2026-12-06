@@ -1,4 +1,4 @@
-import { cleanup, computed, effect, Scroll, signal, Text, untracked, View, type Accessor, type ViewRef } from "nsh";
+import { computed, effect, nativeComponent, Scroll, signal, Text, untracked, View, type Accessor, type ViewRef } from "nsh";
 
 import { t } from "@vibevalley/i18n";
 import {
@@ -20,16 +20,26 @@ import { tone } from "../../design/tone";
 import { createAct } from "../../infra/act";
 import { api } from "../../infra/api";
 import { asJsonObject, jsonNum, jsonStr, parseJsonObject, type JsonObject } from "../../infra/base/json";
-import { act as hostAct } from "../../infra/bridge";
 import { useSessionsSlice } from "../../infra/frame";
 import { readHostParams } from "../../infra/hostParams";
-import { setNativeCanvasLease } from "../../infra/state/voiceHud";
 import { isVdpEnabled, useVdpNode, VdpAnchor } from "../../infra/vdpProbe";
 import { CollaboratorCursor, filterRemotePresences } from "./PresenceBadges";
-import { useNotePresence } from "./store";
+import { type NotePresenceHandle, useNotePresence } from "./store";
 import { type NoteDirectoryClient, saveTextFile, useNoteDirectory } from "./views/noteFiles";
 
 const BOARD_FILE_PATH = "structure/board.json";
+
+interface WhiteboardViewportProps {
+  readonly active: boolean;
+  readonly noteId: string;
+  readonly title: string;
+  readonly seq: number;
+  readonly readOnly: boolean;
+}
+
+const NativeWhiteboardViewport = nativeComponent<WhiteboardViewportProps>("vv.whiteboard-viewport", {
+  props: ["active", "noteId", "title", "seq", "readOnly"],
+});
 
 const STARTER_TEMPLATES: readonly { readonly id: WhiteboardMeetingTemplateId; readonly dot: "water" | "leaf" | "wheat" | "berry" }[] = [
   { id: "architecture", dot: "water" },
@@ -54,6 +64,7 @@ function templateName(id: WhiteboardMeetingTemplateId): string {
 interface WhiteboardViewerProps {
   readonly note: Note;
   readonly version?: number | undefined;
+  readonly presence?: NotePresenceHandle | undefined;
   readonly onOpenChat?: (() => void) | undefined;
   readonly onRefresh?: (() => void) | undefined;
   readonly frameClass?: string | undefined;
@@ -245,9 +256,11 @@ export function WhiteboardView(props: WhiteboardViewerProps) {
     () => props.version,
     () => reloadKey(),
   );
-  const presence = useNotePresence(() => props.note.id, {
-    enabled: () => props.version === undefined,
-  });
+  const presence =
+    props.presence ??
+    useNotePresence(() => props.note.id, {
+      enabled: () => props.version === undefined,
+    });
   const sessionsSlice = useSessionsSlice();
   const act = createAct();
   const selectedIds = signal<readonly string[]>([]);
@@ -339,64 +352,11 @@ export function WhiteboardView(props: WhiteboardViewerProps) {
     const boardReady = computed(() => !snapshot().loading || boardRaw() !== undefined);
     const starterDismissed = signal(false);
     const stageSize = signal({ w: 1180, h: 740 });
-    const stageBounds = signal({ left: 0, top: 0, width: 0, height: 0 });
-    let stageRef: ViewRef | undefined;
-    let disposed = false;
-    let measureSeq = 0;
-
-    const refreshStageBounds = () => {
-      if (disposed || !stageRef || typeof stageRef.measure !== "function") return;
-      const seqNow = ++measureSeq;
-      void stageRef.measure().then((measured) => {
-        if (disposed || seqNow !== measureSeq || !measured) return;
-        const { x, y } = measured.pagePosition;
-        const { width, height } = measured.bounds.size;
-        if (width > 120 && height > 120) {
-          stageSize.set({ w: width, h: height });
-          stageBounds.set({ left: x, top: y, width, height });
-        }
-      });
-    };
-
     const pageActive = useDesignHost().useActive();
 
     effect(() => {
       void props.note.id;
       starterDismissed.set(false);
-    });
-
-    const canvasLeaseToken = `wb-${Math.random().toString(36).slice(2, 10)}`;
-    effect(() => {
-      const active = pageActive();
-      const box = stageBounds();
-      const ready = active && boardReady() && box.width > 120 && box.height > 120;
-      setNativeCanvasLease(canvasLeaseToken, ready);
-      hostAct({
-        type: "whiteboard_viewport",
-        active: ready,
-        left: box.left,
-        top: box.top,
-        width: box.width,
-        height: box.height,
-        note_id: props.note.id,
-        title: props.note.title,
-        seq: seq(),
-        read_only: props.version !== undefined,
-      });
-    });
-
-    cleanup(() => {
-      disposed = true;
-      setNativeCanvasLease(canvasLeaseToken, false);
-      hostAct({
-        type: "whiteboard_viewport",
-        active: false,
-        left: 0,
-        top: 0,
-        width: 0,
-        height: 0,
-        seq: 0,
-      });
     });
 
     const badgePeers = computed(() => filterRemotePresences(presences(), LOCAL_USER_PARTICIPANT));
@@ -430,16 +390,11 @@ export function WhiteboardView(props: WhiteboardViewerProps) {
     return (
       <View testID="whiteboard-view" class="relative min-h-0 min-w-0 flex-1 overflow-hidden bg-transparent">
         <View
-          ref={(el) => {
-            stageRef = el;
-            refreshStageBounds();
-          }}
           onLayout={(e) => {
             const { width, height } = e.bounds.size;
             if (width > 120 && height > 120) {
               stageSize.set({ w: width, h: height });
             }
-            refreshStageBounds();
           }}
           class="relative min-h-0 min-w-0 flex-1 overflow-hidden"
         >
@@ -447,7 +402,15 @@ export function WhiteboardView(props: WhiteboardViewerProps) {
             when={snapshot().error !== undefined && boardRaw() === undefined}
             else={
               <If when={boardReady()} else={<View testID="wb-loading" class="min-h-0 min-w-0 flex-1 bg-side" />}>
-                <View testID="wb-metal-slot" class="min-h-0 min-w-0 flex-1" />
+                <NativeWhiteboardViewport
+                  testID="wb-metal-slot"
+                  class="min-h-0 min-w-0 flex-1"
+                  active={pageActive()}
+                  noteId={props.note.id}
+                  title={props.note.title}
+                  seq={seq()}
+                  readOnly={props.version !== undefined}
+                />
               </If>
             }
           >

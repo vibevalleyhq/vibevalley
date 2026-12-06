@@ -588,12 +588,23 @@ impl BackgroundTracker {
         lower == "schedule" || lower.starts_with("run schedule") || lower.starts_with("running schedule")
     }
 
+    fn is_async_child_tool(title: &str) -> bool {
+        let trimmed = title.trim();
+        if trimmed.is_empty() {
+            return false;
+        }
+        let after_colon = trimmed.rsplit_once(':').map_or(trimmed, |(_, r)| r);
+        let bare = after_colon.rsplit_once('.').map_or(after_colon, |(_, r)| r).trim().to_ascii_lowercase();
+        matches!(bare.as_str(), "invoke_subagent" | "start_subagent" | "run_workflow" | "swarm_wait")
+    }
+
     pub(crate) fn on_tool_update(&mut self, id: &str, title: &str, kind: &str, raw_input: Option<&Value>, status: &str) {
         if matches!(status, "completed" | "failed" | "cancelled") {
             self.open.remove(id);
             return;
         }
-        let trackable = (kind == "execute" && !Self::is_daemon(raw_input)) || Self::is_schedule(title);
+        let daemon = Self::is_daemon(raw_input);
+        let trackable = (!daemon && (kind == "execute" || Self::is_schedule(title))) || Self::is_async_child_tool(title);
         if trackable {
             self.open.insert(id.to_string());
         }
@@ -1354,6 +1365,18 @@ mod tests {
         assert!(tracker.has_open());
         tracker.on_tool_update("s1", "Running schedule", "other", None, "completed");
         assert!(!tracker.has_open());
+
+        // Daemon schedules must not keep a turn detached indefinitely.
+        tracker.on_tool_update("s2", "schedule", "other", Some(&json!({"IsDaemon": true})), "in_progress");
+        assert!(!tracker.has_open());
+
+        // Async subagent / workflow / swarm_wait tools keep a turn open until terminal.
+        for (id, title) in [("sub1", "invoke_subagent"), ("wf1", "default_api:run_workflow"), ("sw1", "swarm_wait")] {
+            tracker.on_tool_update(id, title, "other", None, "in_progress");
+            assert!(tracker.has_open(), "{title} should keep turn open");
+            tracker.on_tool_update(id, title, "other", None, "completed");
+            assert!(!tracker.has_open(), "{title} completion should clear open");
+        }
     }
 
     #[test]

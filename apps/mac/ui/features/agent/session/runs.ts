@@ -20,13 +20,17 @@ export type RunView = TrajectoryRunView;
 export type Lane = TrajectoryWaterfallLane;
 export const lanes: readonly Lane[] = TrajectoryWaterfallLaneValues;
 
+export const DEFAULT_RECENT_RUNS = 5;
+
 export interface SessionProjectionState {
   readonly steps: SessionEvent[];
   readonly trajectory?: SessionTrajectoryProjection;
+  readonly hasMore: boolean;
+  readonly loadingMore: boolean;
 }
 
 const emptySteps: SessionEvent[] = [];
-const emptyProjectionState: SessionProjectionState = { steps: emptySteps };
+const emptyProjectionState: SessionProjectionState = { steps: emptySteps, hasMore: false, loadingMore: false };
 
 /** What a trajectory view draws before the server's first projection arrives. */
 export const EMPTY_TRAJECTORY: SessionTrajectoryProjection = {
@@ -304,10 +308,19 @@ export function tagOf(step: SessionEvent, asked?: string, issue = false): string
   }
 }
 
+export interface SessionLogReadRequest {
+  readonly id: string;
+  readonly recentRuns?: number;
+}
+
 interface Log {
   readonly id: string;
   steps: SessionEvent[];
   trajectory: SessionTrajectoryProjection | undefined;
+  hasMore: boolean;
+  loadingMore: boolean;
+  windowRuns: number;
+  newestSeq: number | undefined;
   byRun: Map<string, SessionEvent[]>;
   readonly listeners: Set<(state: SessionProjectionState) => void>;
   readonly runListeners: Map<string, Set<(steps: SessionEvent[]) => void>>;
@@ -320,19 +333,20 @@ interface Log {
 const gatherLiveEvents = (reread: () => void) => void setTimeout(reread, 150);
 
 /**
- * One current log per observed session, as the server projects it (`SessionEventPage.trajectory`). A live event for the
- * session asks the server again (coalesced); the page never folds events into a trajectory itself.
+ * One current log per observed session, as the server projects it (`SessionEventPage.trajectory`).
+ * Initial reads fetch only the latest `DEFAULT_RECENT_RUNS` complete turns; callers can expand the window
+ * via `loadOlder(id)` without mid-turn truncation.
  */
 export class SessionLogs {
   private readonly logs = new Map<string, Log>();
   private stop: (() => void) | undefined;
 
-  private readonly read: (id: string) => Promise<SessionEventPage>;
+  private readonly read: (req: SessionLogReadRequest) => Promise<SessionEventPage>;
   private readonly follow: (event: (e: LiveEvent) => void, connected: () => void) => () => void;
   private readonly gather: (reread: () => void) => void;
   /** `gather` delays a re-read so a burst of live events costs one (tests pass `queueMicrotask`). */
   constructor(
-    read: (id: string) => Promise<SessionEventPage>,
+    read: (req: SessionLogReadRequest) => Promise<SessionEventPage>,
     follow: (event: (e: LiveEvent) => void, connected: () => void) => () => void,
     gather: (reread: () => void) => void = gatherLiveEvents,
   ) {
@@ -345,7 +359,20 @@ export class SessionLogs {
     let log = this.logs.get(id);
     const hadSubscribers = log ? log.listeners.size > 0 || log.runListeners.size > 0 : false;
     if (!log) {
-      log = { id, steps: [], trajectory: undefined, byRun: new Map(), listeners: new Set(), runListeners: new Map(), reading: undefined, pending: false };
+      log = {
+        id,
+        steps: [],
+        trajectory: undefined,
+        hasMore: false,
+        loadingMore: false,
+        windowRuns: DEFAULT_RECENT_RUNS,
+        newestSeq: undefined,
+        byRun: new Map(),
+        listeners: new Set(),
+        runListeners: new Map(),
+        reading: undefined,
+        pending: false,
+      };
       this.logs.set(id, log);
     }
     return { log, isFirst: !hadSubscribers };
@@ -356,7 +383,13 @@ export class SessionLogs {
       (event) => {
         if (event.type !== "event") return;
         const current = this.logs.get(event.id);
-        if (current) this.rereadSoon(current);
+        if (!current) return;
+        const incoming = event.activity;
+        const alreadyKnown =
+          current.newestSeq !== undefined &&
+          incoming.seq <= current.newestSeq &&
+          current.steps.some((s) => s.seq === incoming.seq && s.revision === incoming.revision);
+        if (!alreadyKnown) this.rereadSoon(current);
       },
       () => {
         for (const current of this.logs.values()) void this.refresh(current);
@@ -382,6 +415,15 @@ export class SessionLogs {
     }
   }
 
+  private snapshotOf(log: Log): SessionProjectionState {
+    return {
+      steps: log.steps,
+      ...(log.trajectory !== undefined ? { trajectory: log.trajectory } : {}),
+      hasMore: log.hasMore,
+      loadingMore: log.loadingMore,
+    };
+  }
+
   subscribe(id: string, listener: (steps: SessionEvent[]) => void): () => void {
     return this.subscribeProjection(id, (state) => listener(state.steps));
   }
@@ -389,13 +431,22 @@ export class SessionLogs {
   subscribeProjection(id: string, listener: (state: SessionProjectionState) => void): () => void {
     const { log, isFirst } = this.ensureLog(id);
     log.listeners.add(listener);
-    listener(log.trajectory ? { steps: log.steps, trajectory: log.trajectory } : { steps: log.steps });
+    listener(this.snapshotOf(log));
     this.ensureFollow();
     if (isFirst) void this.refresh(log);
     return () => {
       log.listeners.delete(listener);
       this.dropIfIdle(id, log);
     };
+  }
+
+  loadOlder(id: string, extraRuns = DEFAULT_RECENT_RUNS): void {
+    const log = this.logs.get(id);
+    if (!log || !log.hasMore || log.loadingMore) return;
+    log.windowRuns = Math.min(50, log.windowRuns + Math.max(1, extraRuns));
+    log.loadingMore = true;
+    this.notifyListeners(log);
+    void this.refresh(log);
   }
 
   subscribeRun(id: string, run: string, listener: (steps: SessionEvent[]) => void): () => void {
@@ -420,7 +471,7 @@ export class SessionLogs {
   }
 
   private notifyListeners(log: Log) {
-    const state: SessionProjectionState = log.trajectory ? { steps: log.steps, trajectory: log.trajectory } : { steps: log.steps };
+    const state = this.snapshotOf(log);
     for (const listener of log.listeners) listener(state);
   }
 
@@ -436,12 +487,16 @@ export class SessionLogs {
     log.byRun = nextByRun;
   }
 
-  private publish(log: Log, steps: SessionEvent[], trajectory: SessionTrajectoryProjection | undefined) {
-    if (stepsEqual(log.steps, steps) && log.trajectory === trajectory) return;
-    log.steps = steps;
-    log.trajectory = trajectory;
+  private publish(log: Log, page: SessionEventPage) {
+    const unchanged = stepsEqual(log.steps, page.events) && log.trajectory === page.trajectory && log.hasMore === page.hasMore && !log.loadingMore;
+    log.loadingMore = false;
+    log.newestSeq = page.newestSeq ?? page.events.at(-1)?.seq;
+    if (unchanged) return;
+    log.steps = page.events;
+    log.trajectory = page.trajectory;
+    log.hasMore = page.hasMore;
     this.notifyListeners(log);
-    this.reconcileByRun(log, steps);
+    this.reconcileByRun(log, page.events);
   }
 
   private async refresh(log: Log): Promise<void> {
@@ -452,10 +507,14 @@ export class SessionLogs {
     const reading: NonNullable<Log["reading"]> = { again: false };
     log.reading = reading;
     try {
-      const page = await this.read(log.id);
+      const page = await this.read({ id: log.id, recentRuns: log.windowRuns });
       if (this.logs.get(log.id) !== log) return;
-      this.publish(log, page.events, page.trajectory);
+      this.publish(log, page);
     } catch (e) {
+      if (log.loadingMore) {
+        log.loadingMore = false;
+        this.notifyListeners(log);
+      }
       // The query retries a failed read. Keep the received steps.
       if (!(e instanceof Error)) throw e;
     } finally {

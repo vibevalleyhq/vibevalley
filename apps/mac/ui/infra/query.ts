@@ -33,6 +33,6 @@ export const runtimesQuery = defineEndpointQuery("runtime.list", { staleTime: ME
 
 export const useAgents = () => useQuery(() => agentsQuery(undefined));
 export const useAgentTemplates = () => useQuery(() => templatesQuery(undefined));
-export const useRepos = () => useQuery(() => reposQuery(undefined), { interval: () => 30_000 });
+export const useRepos = () => useQuery(() => reposQuery(undefined));
 export const useSettings = () => useQuery(() => settingsQuery(undefined));
-export const useRuntimes = () => useQuery(() => runtimesQuery(undefined), { interval: () => 60_000 });
+export const useRuntimes = () => useQuery(() => runtimesQuery(undefined));

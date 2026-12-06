@@ -20,13 +20,16 @@ pub(crate) struct StoredDeliveryEvidence {
     pub(crate) receipt: Option<DeliveryReceipt>,
 }
 
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+/// Strongly-typed per-issue auto-reviewer bookkeeping persisted in `issue.auto_review`.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub(crate) struct StoredAutoReview {
-    #[serde(flatten)]
-    pub(crate) rest: serde_json::Map<String, serde_json::Value>,
+pub struct IssueAutoReviewState {
+    #[serde(default)]
+    pub rounds: i64,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub(crate) refining: Option<IssueRefining>,
+    pub last_session_id: Option<String>,
+    #[serde(default)]
+    pub last_session_runs: i64,
 }
 
 v_db::sql_table! {
@@ -63,7 +66,8 @@ v_db::sql_table! {
         pub due_at: Option<i64>,
         pub owner: Option<Json<ActorRef>>,
         pub body_note_id: String,
-        pub auto_review: Option<Json<StoredAutoReview>>,
+        pub auto_review: Option<Json<IssueAutoReviewState>>,
+        pub refining: Option<Json<IssueRefining>>,
         pub acceptance_note_id: Option<String>,
         pub acceptance: Option<Json<AcceptanceProgress>>,
         pub revision: i64,

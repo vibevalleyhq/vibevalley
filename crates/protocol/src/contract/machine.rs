@@ -238,13 +238,25 @@ crate::wire_types! {
         pub error: Option<String>,
     }
 
-    #[derive(Default, Eq)]
+    /// Lossless permission or interaction decision forwarded over `/api/v1/machine/ws`.
+    #[derive(Eq)]
+    #[serde(tag = "kind", rename_all = "snake_case")]
+    pub enum MachineRespondPayload {
+        PermissionAllowOnce,
+        PermissionAllowAlways,
+        PermissionDeny { message: Option<String> },
+        InteractionSelect { option_id: String },
+        InteractionSelectMany { option_ids: Vec<String> },
+        InteractionCustom { text: String },
+        InteractionCancel,
+    }
+
+    #[derive(Eq)]
     pub struct MachineSessionRespond {
         pub request_id: String,
         pub session_id: String,
         pub target_id: String,
-        pub allow: bool,
-        pub answer: Option<String>,
+        pub decision: MachineRespondPayload,
     }
 
     #[derive(Default, Eq)]
@@ -371,6 +383,7 @@ crate::typescript::module! {
         MachineSessionOpened,
         MachineSessionInput,
         MachineSessionAck,
+        MachineRespondPayload,
         MachineSessionRespond,
         MachineSessionAttach,
         MachineSessionEvent,

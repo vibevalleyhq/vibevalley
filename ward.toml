@@ -47,6 +47,16 @@ crates = ["pollster"]
 fix = "Use the shared Tokio runtime (`v-core::rt`) instead of `pollster`."
 
 [[guard.crate_layer_bans]]
+manifest = "v/core/Cargo.toml"
+forbid = ["tracing-subscriber", "v-telemetry"]
+fix = "Keep `v-core` free of subscriber/logging stacks; depend on `v-telemetry` from higher crates instead."
+
+[[guard.crate_layer_bans]]
+manifest = "v/telemetry/Cargo.toml"
+forbid = ["sqlx", "sea-orm", "reqwest", "axum", "vibevalley-"]
+fix = "Keep `v-telemetry` a domain-agnostic kit crate above `v-core` only."
+
+[[guard.crate_layer_bans]]
 manifest = "crates/protocol/Cargo.toml"
 forbid = ["tokio", "sqlx", "sea-orm", "reqwest", "axum", "vibevalley-"]
 fix = "Keep `crates/protocol` as a pure wire-contract leaf crate."
@@ -275,6 +285,14 @@ skip_tests = true
 patterns = ["vibevalley_", "sea_orm::"]
 message = "Ring-0 `v/*` crate references product crate or ORM macro"
 fix = "Keep `v/*` strictly domain-agnostic."
+
+[[guard.rules]]
+id = "no-sandwich-viewport-ipc"
+in = ["apps/mac/src/**/*.rs", "apps/mac/ui/**/*.ts", "apps/mac/ui/**/*.tsx", "crates/protocol/src/**/*.rs"]
+skip_tests = true
+patterns = ["\"code_viewport\"", "\"whiteboard_viewport\"", "setNativeCanvasLease", "nativeCanvasActive", "v_core::trace"]
+message = "Reintroduced legacy cyclic viewport coordinate IPC or deleted `v_core::trace` path"
+fix = "Embed GPUI surfaces inside TSX via `nsh` `NativeComponent` (`apps/mac/src/shell/native_components.rs`) and use `v_telemetry` for observability."
 
 [[guard.rules]]
 id = "no-sync-fs-in-server"

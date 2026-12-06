@@ -85,7 +85,27 @@
     "hiredAndLeft": "{hired}接活 · {left}走的",
     "contextUpdate": "状态上下文更新",
     "expandAll": "全部展开",
-    "collapseAll": "全部收起"
+    "collapseAll": "全部收起",
+    "recentHint": "仅显示最近 {n} 轮",
+    "loadOlder": "加载更早 {n} 轮",
+    "loadingOlder": "正在加载更早轮次…",
+    "timeline": "时间轴",
+    "jumpError": "定位错误",
+    "copy": "复制",
+    "markWrong": "标记偏差",
+    "markWrongTitle": "记录主助手偏差",
+    "markWrongHint": "说明它这一步本来应该怎么做…",
+    "markWrongSaved": "已记入评测样例",
+    "toolsCount": "{n} 工具",
+    "kind": {
+      "asked": "提问",
+      "reply": "回复",
+      "thought": "思考",
+      "tool": "工具",
+      "error": "出错",
+      "status": "状态",
+      "turn": "轮次"
+    }
   },
   "hub": {
     "more": "更多操作",
@@ -111,6 +131,11 @@
     "openIssue": "看工单",
     "openProfile": "看角色",
     "orchestratorRole": "主助手",
+    "sectionActive": "进行中",
+    "sectionOrchestrators": "常驻主助手",
+    "sectionRecent": "最近运行",
+    "showOlder": "展开更早 {n} 条",
+    "hideOlder": "仅看最近",
     "status": {
       "working": "进行中",
       "listening": "在线",

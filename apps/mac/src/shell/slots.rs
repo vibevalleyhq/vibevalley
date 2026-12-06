@@ -83,68 +83,6 @@ pub struct DioramaSlot {
     pub(super) _sub: Subscription,
 }
 
-/// Native GPUI right-pane viewport (DiffView / FileViewer) hosted inside `/code`.
-pub struct CodeViewportSlot {
-    pub active: bool,
-    pub left: f32,
-    pub top: f32,
-    pub kind: vibevalley_protocol::HostCodeViewportKind,
-    pub diff: Option<Entity<crate::diff::DiffView>>,
-    pub(super) _diff_sub: Option<Subscription>,
-    pub file: Option<(PathBuf, Entity<crate::viewer::FileViewer>)>,
-}
-
-impl Default for CodeViewportSlot {
-    fn default() -> Self {
-        Self {
-            active: false,
-            left: 0.0,
-            top: 0.0,
-            kind: vibevalley_protocol::HostCodeViewportKind::Empty,
-            diff: None,
-            _diff_sub: None,
-            file: None,
-        }
-    }
-}
-
-impl CodeViewportSlot {
-    pub fn has_view(&self) -> bool {
-        if !self.active {
-            return false;
-        }
-        match self.kind {
-            vibevalley_protocol::HostCodeViewportKind::Empty => false,
-            vibevalley_protocol::HostCodeViewportKind::Diff => self.diff.is_some(),
-            vibevalley_protocol::HostCodeViewportKind::File => self.file.is_some(),
-        }
-    }
-}
-
-/// Native GPUI Metal whiteboard viewport hosted inside `/notes`.
-#[derive(Default)]
-pub struct WhiteboardViewportSlot {
-    pub active: bool,
-    pub left: f32,
-    pub top: f32,
-    pub width: f32,
-    pub height: f32,
-    pub loaded: Option<(String, i64)>,
-    pub fetch_gen: u64,
-    pub view: Option<Entity<crate::whiteboard::WhiteboardView>>,
-    pub(super) _sub: Option<Subscription>,
-}
-
-impl WhiteboardViewportSlot {
-    pub fn has_view(&self) -> bool {
-        self.active && self.width > 1.0 && self.height > 1.0 && self.view.is_some()
-    }
-
-    pub fn contains_point(&self, x: f32, y: f32) -> bool {
-        self.has_view() && x >= self.left && y >= self.top && x <= self.left + self.width && y <= self.top + self.height
-    }
-}
-
 #[derive(Debug, Clone, Default)]
 pub struct ChatTabStatus {
     pub status: String,
@@ -233,9 +171,9 @@ impl Shell {
                 detail: Some("loaded project views".into()),
             },
             crate::hosted::DebugCacheEntry {
-                name: "chatWatches".into(),
-                entries: self.workspace.chat_watches.len() as u32,
-                detail: Some("active chat status watches".into()),
+                name: "chatStatuses".into(),
+                entries: self.workspace.chat_statuses.len() as u32,
+                detail: Some("StateFeed-projected chat tab statuses".into()),
             },
         ];
         handle.update_shell(routes, caches);
@@ -273,11 +211,43 @@ impl Shell {
         .detach();
     }
 
+    /// Arms a safety fallback so the opening scene / boot placeholder can never remain stuck
+    /// even if a workbench route emits no host-frame `applied` acknowledgements after `Ready`.
+    pub(super) fn arm_opening_content_fallback(&mut self, cx: &mut Context<Self>) {
+        if self.workspace.workbench_content_fallback || self.chrome.workbench.read(cx).has_content() {
+            return;
+        }
+        cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(std::time::Duration::from_millis(3_000)).await;
+            let _ = this.update(cx, |s, cx| {
+                if !s.chrome.workbench.read(cx).has_content() {
+                    s.workspace.workbench_content_fallback = true;
+                    s.finish_opening(true, cx);
+                    cx.notify();
+                }
+            });
+        })
+        .detach();
+    }
+
     /// The opening says it is there (or failed), then gives way after a moment.
     pub(super) fn finish_opening(&mut self, ok: bool, cx: &mut Context<Self>) {
         let Some(opening) = self.overlays.launch.clone() else { return };
-        if ok && (!self.workspace.loaded || !self.workspace.server_ready || !self.workspace.workbench_ready || self.workspace.load_error.is_some()) {
+        let has_content = self.chrome.workbench.read(cx).has_content() || self.workspace.workbench_content_fallback;
+        if ok
+            && (!self.workspace.loaded
+                || !self.workspace.server_ready
+                || !self.workspace.workbench_ready
+                || !has_content
+                || self.workspace.load_error.is_some())
+        {
             return;
+        }
+        if ok && self.workspace.opening_finishing {
+            return;
+        }
+        if ok {
+            self.workspace.opening_finishing = true;
         }
         opening.update(cx, |v, _| {
             v.set_phase(
@@ -300,6 +270,7 @@ impl Shell {
                     let _ = this.update(cx, |s, cx| {
                         if let Some(launch) = s.overlays.launch.take() {
                             launch.update(cx, |view, cx| view.release_art(window, cx));
+                            crate::hosted::perf::mark_opening_dismissed(s.chrome.workbench.read(cx).has_content());
                         }
                         s.restore_surface_focus(window, cx);
                         cx.notify();
@@ -332,36 +303,41 @@ impl Shell {
     /// Native web views in HTML previews ignore GPUI's draw order, so every file viewer (both workspace
     /// panes and `/code`'s native file viewport) that is not drawn this frame is told to hide.
     pub(super) fn sync_file_viewer_occlusion(&self, workspace_shown: bool, code_file_shown: bool, cx: &mut gpui::Context<Self>) {
-        let active = self.workspace.ws.active();
-        let active_pid = active.map(|p| p.id());
-        let visible = visible_pane_tabs(active.map(|p| &p.layout), workspace_shown);
-        let viewers: Vec<_> = self
+        if self
             .workspace
             .panes
-            .iter()
-            .filter_map(|((pid, tab), slot)| match &slot.entity {
-                crate::panes::PaneEntity::File(v) => Some((v.clone(), Some(*pid) == active_pid && visible.contains(tab))),
-                _ => None,
-            })
-            .collect();
-        for (viewer, shown) in viewers {
-            viewer.update(cx, |v, cx| v.set_occluded(!shown, cx));
+            .values()
+            .any(|slot| matches!(slot.entity, crate::panes::PaneEntity::File(_)))
+        {
+            let active = self.workspace.ws.active();
+            let active_pid = active.map(|p| p.id());
+            let visible = visible_pane_tabs(active.map(|p| &p.layout), workspace_shown);
+            let viewers: Vec<_> = self
+                .workspace
+                .panes
+                .iter()
+                .filter_map(|((pid, tab), slot)| match &slot.entity {
+                    crate::panes::PaneEntity::File(v) => Some((v.clone(), Some(*pid) == active_pid && visible.contains(tab))),
+                    _ => None,
+                })
+                .collect();
+            for (viewer, shown) in viewers {
+                viewer.update(cx, |v, cx| v.set_occluded(!shown, cx));
+            }
         }
-        if let Some((_, viewer)) = &self.chrome.code_viewport.file {
-            viewer.update(cx, |v, cx| v.set_occluded(!code_file_shown, cx));
-        }
+        self.chrome.code_viewport_registry.sync_file_occlusion(code_file_shown, cx);
     }
 }
 
-/// Which route currently owns the native GPUI overlay slot above the hosted workbench.
-/// Enforces mutual exclusion so leaving a route can never leave a stale native surface behind.
+/// Which route currently owns a full-surface native GPUI overlay or needs native project warming.
+/// `/code` DiffView/FileViewer and `/notes` Whiteboard are embedded directly inside TSX via `nsh`
+/// `NativeComponent`s, so only `/workspace` and `/farm` mount native overlay layers above the workbench.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum NativeRoute {
     #[default]
     None,
     Workspace,
     Code,
-    Notes,
     Farm,
 }
 
@@ -371,8 +347,6 @@ impl NativeRoute {
             Self::Workspace
         } else if path == "/code" || path.starts_with("/code/") {
             Self::Code
-        } else if path == "/notes" || path.starts_with("/notes/") {
-            Self::Notes
         } else if path == "/farm" || path.starts_with("/farm/") {
             Self::Farm
         } else {
@@ -381,13 +355,11 @@ impl NativeRoute {
     }
 }
 
-/// The single native GPUI surface (if any) rendered above the hosted workbench on this frame.
+/// The single native GPUI overlay surface (if any) rendered above the hosted workbench on this frame.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ActiveNativeSurface {
     None,
     Workspace,
-    Code,
-    Whiteboard,
     Farm,
 }
 
@@ -400,55 +372,31 @@ impl HostChrome {
         self.native_route == NativeRoute::Code
     }
 
-    /// Resolves the single active native GPUI surface for this frame.
+    /// Resolves the single active native GPUI overlay surface for this frame.
     pub fn active_native_surface(&self) -> ActiveNativeSurface {
         match self.native_route {
-            NativeRoute::None => ActiveNativeSurface::None,
             NativeRoute::Workspace => ActiveNativeSurface::Workspace,
-            NativeRoute::Code if self.code_viewport.has_view() => ActiveNativeSurface::Code,
-            NativeRoute::Notes if self.whiteboard_viewport.has_view() => ActiveNativeSurface::Whiteboard,
             NativeRoute::Farm if self.native_diorama.is_some() => ActiveNativeSurface::Farm,
             _ => ActiveNativeSurface::None,
         }
     }
 
-    /// Returns true if `(x, y)` falls inside the active native GPUI surface (outside the global rail).
-    pub fn point_in_native_surface(&self, x: f32, y: f32) -> bool {
+    /// Returns true if `(x, y)` falls inside the active native GPUI overlay surface (outside the global rail).
+    pub fn point_in_native_surface(&self, x: f32, _y: f32) -> bool {
         if x < self.global_rail_width {
             return false;
         }
-        match self.active_native_surface() {
-            ActiveNativeSurface::None => false,
-            ActiveNativeSurface::Workspace | ActiveNativeSurface::Farm => true,
-            ActiveNativeSurface::Code => x >= self.code_viewport.left && y >= self.code_viewport.top,
-            ActiveNativeSurface::Whiteboard => self.whiteboard_viewport.contains_point(x, y),
-        }
+        matches!(self.active_native_surface(), ActiveNativeSurface::Workspace | ActiveNativeSurface::Farm)
     }
 
-    /// Switches `native_route` and eagerly deactivates any native GPUI slot that does not belong to it.
-    /// Returns `true` if a whiteboard or code viewport slot was cleared.
+    /// Switches `native_route` and eagerly releases any native GPUI overlay slot that does not belong to it.
     pub fn set_native_route(&mut self, next: NativeRoute) -> bool {
         self.native_route = next;
-        let mut cleared = false;
-        if next != NativeRoute::Notes && (self.whiteboard_viewport.active || self.whiteboard_viewport.view.is_some()) {
-            self.whiteboard_viewport.active = false;
-            self.whiteboard_viewport.view = None;
-            self.whiteboard_viewport._sub = None;
-            self.whiteboard_viewport.loaded = None;
-            cleared = true;
-        }
-        if next != NativeRoute::Code && (self.code_viewport.active || self.code_viewport.diff.is_some() || self.code_viewport.file.is_some()) {
-            self.code_viewport.active = false;
-            self.code_viewport.diff = None;
-            self.code_viewport._diff_sub = None;
-            self.code_viewport.file = None;
-            cleared = true;
-        }
         if next != NativeRoute::Farm && self.native_diorama.is_some() {
             self.native_diorama = None;
-            cleared = true;
+            return true;
         }
-        cleared
+        false
     }
 }
 

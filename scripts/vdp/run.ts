@@ -67,6 +67,7 @@ export interface VdpRunOptions {
   readonly width: number;
   readonly height: number;
   readonly buildMode: VdpBuildMode;
+  readonly binPath?: string | undefined;
   readonly attach?: string | undefined;
   readonly keepSandbox: boolean;
   readonly keepGoing: boolean;
@@ -114,6 +115,7 @@ export function parseVdpRunArgs(argv: readonly string[], cwd = process.cwd()): V
   let width = 1440;
   let height = 900;
   let buildMode: VdpBuildMode = "full";
+  let binPath: string | undefined = process.env.VIBEVALLEY_VDP_BIN?.trim() || undefined;
   let attach: string | undefined;
   let keepSandbox = false;
   let keepGoing = false;
@@ -135,6 +137,16 @@ export function parseVdpRunArgs(argv: readonly string[], cwd = process.cwd()): V
       buildMode = "skip-build";
     } else if (arg === "--ui-only") {
       buildMode = "ui-only";
+    } else if (arg === "--bin") {
+      const next = argv[++i];
+      if (!next) throw new Error("--bin requires a path to vibevalley-mac");
+      binPath = resolve(cwd, next);
+      buildMode = "skip-build";
+    } else if (arg.startsWith("--bin=")) {
+      const val = arg.slice("--bin=".length);
+      if (!val) throw new Error("--bin requires a path to vibevalley-mac");
+      binPath = resolve(cwd, val);
+      buildMode = "skip-build";
     } else if (arg === "--keep-sandbox") {
       keepSandbox = true;
     } else if (arg === "--keep-going") {
@@ -199,6 +211,7 @@ export function parseVdpRunArgs(argv: readonly string[], cwd = process.cwd()): V
     width,
     height,
     buildMode,
+    ...(binPath !== undefined ? { binPath } : {}),
     ...(attach !== undefined ? { attach } : {}),
     keepSandbox,
     keepGoing,
@@ -212,7 +225,7 @@ export function parseVdpRunArgs(argv: readonly string[], cwd = process.cwd()): V
 }
 
 /** Measurement-only scenarios are excluded from `all`; name them explicitly to run them. */
-const MEASUREMENT_ONLY_SCENARIOS = new Set(["leaks", "route-switch"]);
+const MEASUREMENT_ONLY_SCENARIOS = new Set(["leaks", "route-switch", "perf-baseline"]);
 
 export function resolveRequestedScenarios(ids: readonly string[], leakThresholdMB: number = DEFAULT_LEAK_THRESHOLD_MB): VdpScenario[] {
   if (ids.length === 1 && ids[0] === "all") {
@@ -249,6 +262,7 @@ Options:
   --height <px>        Viewport height (default: 900)
   --ui-only            Rebuild only apps/mac/ui via nsh (~3s) and reuse compiled vibevalley-mac binary
   --skip-build         Skip both Cargo and nsh builds
+  --bin <path>         Run VDP against a specific vibevalley-mac binary (implies --skip-build)
   --attach <target>    Attach to an existing sandbox home dir or ws:// URL instead of booting a new app
   --keep-sandbox       Preserve temporary sandbox directory after completion
   --keep-going         Continue remaining scenarios if one fails
@@ -282,7 +296,8 @@ async function main(argv: readonly string[]): Promise<void> {
 
   const scenarios = resolveRequestedScenarios(opts.scenarioIds, opts.leakThresholdMB);
   const root = resolve(import.meta.dirname, "../..");
-  const paths = resolveVdpWorkspacePaths(root);
+  const resolvedPaths = resolveVdpWorkspacePaths(root);
+  const paths = opts.binPath !== undefined ? { ...resolvedPaths, macBin: opts.binPath } : resolvedPaths;
   const viewport = { width: opts.width, height: opts.height };
 
   if (opts.attach === undefined) {
@@ -328,7 +343,16 @@ async function main(argv: readonly string[]): Promise<void> {
             outDir: opts.outDir,
             keepSandbox: opts.keepSandbox,
             requireWorkbenchReady: true,
-            ...(scenarios.some((s) => s.testRuntimes === true) ? { extraEnv: { VIBEVALLEY_TEST_RUNTIMES: "1" } } : {}),
+            ...(scenarios.some((s) => s.testRuntimes === true || s.id === "perf-baseline")
+              ? {
+                  extraEnv: {
+                    ...(scenarios.some((s) => s.testRuntimes === true) ? { VIBEVALLEY_TEST_RUNTIMES: "1" } : {}),
+                    ...(scenarios.some((s) => s.id === "perf-baseline")
+                      ? { VIBEVALLEY_PERF_TRACE: "1", VIBEVALLEY_PERF_OUT: resolve(opts.outDir, "perf-trace.json") }
+                      : {}),
+                  },
+                }
+              : {}),
           },
           async ({ client, driver, pid }) => {
             const start = pid === undefined ? undefined : readProcessFootprint(pid);
@@ -369,6 +393,11 @@ async function main(argv: readonly string[]): Promise<void> {
       console.log(`vdp: memory after ${s.id.padEnd(12)} ${s.memoryEndMB} MB${deltaPart}${heapPart}${gpuPart}`);
     }
     if (s.perf !== undefined) console.log(`vdp: perf ${s.id.padEnd(13)} ${formatPerfSummary(s.perf)}`);
+    if (s.id === "perf-baseline") {
+      for (const chk of s.checks) {
+        if (chk.name.startsWith("baseline-")) console.log(`vdp: ${chk.name.padEnd(28)} ${chk.detail}`);
+      }
+    }
     if (s.leakSummary !== undefined) {
       const ls = s.leakSummary;
       const worstPart =

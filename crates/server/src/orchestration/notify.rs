@@ -8,7 +8,7 @@ use jiff::Timestamp;
 use jiff::tz::TimeZone;
 use v_core::sync::Mutex;
 use vibevalley_core::cron::{Zone, given_zone};
-use vibevalley_protocol::{ApiError, ConnectorID, Issue, Millis, Notify, Session};
+use vibevalley_protocol::{ApiError, ConnectorID, Issue, Millis, Notify, Session, SessionView};
 
 use super::connector_digest::{PersonalEvent, format_personal_event, personal_event_for_issue};
 use crate::context::{Context, OutboxConnectorNotify, OutboxEvent};
@@ -240,7 +240,7 @@ impl NotifyRouter {
     pub fn diff_board_issues(
         &self,
         issues: &[Issue],
-        sessions: &[Session],
+        sessions: &[SessionView],
         now_ms: Millis,
         channel_for_issue: impl Fn(&Issue) -> Option<String>,
     ) -> (Vec<PersonalEvent>, Vec<String>) {

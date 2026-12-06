@@ -37,7 +37,7 @@ fn watch_stopped(sink: &Sink) -> bool {
 }
 
 impl SessionEngine {
-    pub async fn list_settled(&self, profile: Option<String>, controller: Option<SessionController>) -> Result<Vec<Session>, ApiError> {
+    pub async fn list_settled(&self, profile: Option<String>, controller: Option<SessionController>, limit: Option<i64>) -> Result<Vec<Session>, ApiError> {
         let profile = profile.unwrap_or_default();
         let all = self.sessions_with_telemetry().await?;
         let mut out: Vec<_> = all
@@ -46,6 +46,9 @@ impl SessionEngine {
             .map(settled)
             .collect();
         out.sort_by_key(|s| std::cmp::Reverse(s.hired_at));
+        if let Some(cap) = limit {
+            out.truncate(cap.clamp(1, 500) as usize);
+        }
         Ok(out)
     }
 

@@ -433,12 +433,38 @@ export interface VvTrajectoryGroupEvent {
 export interface VvTrajectoryStep {
   seq: number;
   groupId?: string | null;
+  /** Turn header primary label (e.g. `"第 5 轮"`). Rendered once per contiguous group. */
   groupTitle?: string | null;
+  /** Optional first-line prompt/ask preview displayed inside the turn group header. */
+  groupSummary?: string | null;
+  /** Compact metadata displayed on the right side of the turn group header (e.g. `"3 工具 · 2.4s · 1.2k/300"`). */
+  groupMeta?: string | null;
+  /** Whether this turn group is currently collapsed (controls chevron icon & hides body rows). */
+  groupCollapsed?: boolean | null;
+  /** Whether this turn group contains an error step. */
+  groupError?: boolean | null;
+  /** Whether this turn group is currently running live. */
+  groupRunning?: boolean | null;
   /** Semantic step kind (`"turn"`, `"thought"`, `"tool"`, `"message"`, `"error"`, `"subagent"`, `"status"`). */
   kind: string;
+  /** Localized badge label displayed instead of the internal `kind` identifier. */
+  kindLabel?: string | null;
+  /** Native `vv_icon` name rendered inside the semantic badge (e.g. `"terminal"`, `"chat"`, `"idea"`). */
+  kindIcon?: string | null;
   title: string;
   subtitle?: string | null;
+  /** Primary message/body detail when expanded. */
   detail?: string | null;
+  /** Structured tool input detail when expanded. */
+  detailInput?: string | null;
+  /** Structured tool output detail when expanded. */
+  detailOutput?: string | null;
+  /** Localized label for the structured input section (default `"Input"`). */
+  detailInputLabel?: string | null;
+  /** Localized label for the structured output section (default `"Output"`). */
+  detailOutputLabel?: string | null;
+  /** Localized label for the copy action button in the expanded detail header. */
+  detailCopyLabel?: string | null;
   /** Optional semantic tone (`"ok"`, `"warn"`, `"bad"`, `"info"`, `"muted"`, `"leaf"`, `"wheat"`, `"berry"`, `"water"`). */
   tone?: string | null;
   /** Nesting level for subagent / child tool steps. */
@@ -449,15 +475,21 @@ export interface VvTrajectoryStep {
   durationMs?: number | null;
   /** Optional pre-formatted duration label; auto-formatted from `duration_ms` when absent. */
   durationLabel?: string | null;
-  /** Optional token summary label (e.g. `"1.4k tok"`). */
+  /** Optional token summary label (e.g. `"1.4k/300"`). */
   tokensLabel?: string | null;
+  /** Explicitly indicates this row can be expanded even while collapsed (detail omitted until opened). */
+  expandable?: boolean | null;
   expanded?: boolean | null;
   selected?: boolean | null;
   error?: boolean | null;
   running?: boolean | null;
+  /** Whether the orchestrator eval "mark wrong" action is available on this step. */
+  markable?: boolean | null;
+  /** Localized label for the mark-wrong action button. */
+  markLabel?: string | null;
 }
 
-/** Payload emitted when a step row or its expand disclosure is pressed. */
+/** Payload emitted when a step row, disclosure, copy, or mark-wrong control is pressed. */
 export interface VvTrajectoryStepEvent {
   seq: number;
   kind: string;
@@ -744,6 +776,10 @@ export interface VvTrajectoryProps extends ComponentHostProps {
   onToggleExpand?: (event: VvTrajectoryStepEvent) => void;
   /** Fired when a turn/run group header is clicked. */
   onToggleGroup?: (event: VvTrajectoryGroupEvent) => void;
+  /** Fired when the copy button in an expanded step detail panel is clicked. */
+  onCopyDetail?: (event: VvTrajectoryStepEvent) => void;
+  /** Fired when the mark-wrong eval button in an expanded step detail panel is clicked. */
+  onMarkWrong?: (event: VvTrajectoryStepEvent) => void;
 }
 
 /** Sandboxed QuickJS interactive widget component rendering `vv.ui` natively without `WKWebView`. Executes each evaluation in a fresh QuickJS `Runtime` + `Context` bounded to 16 MiB memory, 256 KiB stack, and a 25 ms interrupt watchdog (500 ms in `taskMode`), rendering a warm Papertrails fault boundary card on timeout, OOM, syntax, or runtime errors. */
@@ -817,6 +853,8 @@ export interface VvCoreModule {
   prepareToolOutputCode: (raw: string, headline: string, targetPath?: string | null) => VvPreparedToolOutputCode | null;
   /** Hands the board's issues to Markdown `#12` chips (status dot, number, short title); returns the revision a `VvMarkdown` takes as `issueRevision` so its chips redraw. */
   setIssueDirectory: (issues: Issue[]) => number;
+  /** Current revision of the Rust-fed issue chip directory (updated directly from `StateFeed` in the desktop host). */
+  issueDirectoryRevision: () => number;
   /** `text` cut at its wikilinks by the one Rust parser (`vibevalley_note::links::wikilink_segments`). */
   wikilinkSegments: (text: string) => WikiSegment[];
   /** Parses inline Markdown into structured spans (nested bold/italic/strike, inline code, links, wikilinks, `#123` refs, and hard breaks). */

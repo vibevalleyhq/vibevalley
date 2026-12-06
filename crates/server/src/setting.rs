@@ -23,22 +23,7 @@ pub use vibevalley_protocol::{
 };
 
 pub fn default_base_url(adapter: ProviderConnectionAdapter) -> &'static str {
-    match adapter {
-        ProviderConnectionAdapter::DeepSeek => "https://api.deepseek.com",
-        ProviderConnectionAdapter::MiniMax => "https://api.minimaxi.com/v1",
-        ProviderConnectionAdapter::Moss => MOSS,
-        ProviderConnectionAdapter::Kimi => "https://api.moonshot.cn/v1",
-        ProviderConnectionAdapter::OpenRouter => "https://openrouter.ai/api/v1",
-        ProviderConnectionAdapter::Qwen => "https://dashscope.aliyuncs.com/compatible-mode/v1",
-        ProviderConnectionAdapter::Zhipu => "https://open.bigmodel.cn/api/paas/v4",
-        ProviderConnectionAdapter::SiliconFlow => "https://api.siliconflow.cn/v1",
-        ProviderConnectionAdapter::Doubao => "https://ark.cn-beijing.volces.com/api/v3",
-        ProviderConnectionAdapter::OpenAi => "https://api.openai.com/v1",
-        ProviderConnectionAdapter::Anthropic => "https://api.anthropic.com/v1",
-        ProviderConnectionAdapter::Gemini => "https://generativelanguage.googleapis.com/v1beta",
-        ProviderConnectionAdapter::Grok => "https://api.x.ai/v1",
-        ProviderConnectionAdapter::CustomOpenAi => "https://api.openai.com/v1",
-    }
+    adapter.default_base_url()
 }
 
 /// What a provider account is bound to (alias of wire [`ProviderScene`]).

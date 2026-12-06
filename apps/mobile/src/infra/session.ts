@@ -665,7 +665,10 @@ export function createRemoteSession(options?: RemoteSessionOptions): RemoteSessi
     return items;
   });
 
-  const unreadInboxCount = computed<number>(() => pendingPermissions().length + pendingInteractions().length + (inbox()?.items.length ?? 0));
+  const unreadInboxCount = computed<number>(() => {
+    const actionableInbox = (inbox()?.items ?? []).filter((item) => item.target.kind !== "chat").length;
+    return pendingPermissions().length + pendingInteractions().length + actionableInbox;
+  });
 
   let lastBadgeSynced: number | undefined;
   effect(() => {

@@ -585,7 +585,23 @@ pub async fn dispatch_http<H: McpHandler + ?Sized>(handler: &H, headers: &HttpHe
     } else {
         serde_json::to_string(&responses[0]).ok()
     };
-    let resp_headers = build_response_headers(&validated, body.as_deref());
+    let protocol_version = if !validated.is_batch
+        && let Some(negotiated) = responses
+            .first()
+            .and_then(|r| r.result.as_ref())
+            .and_then(|v| v.get("protocolVersion"))
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+    {
+        negotiated.to_string()
+    } else {
+        validated.negotiated_protocol.clone()
+    };
+    let resp_headers = ResponseHeaders {
+        protocol_version,
+        cache_control: if validated.cacheable { "private, max-age=60" } else { "no-store" },
+    };
     HttpReply {
         status: 200,
         headers: resp_headers,

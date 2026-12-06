@@ -32,20 +32,3 @@ export function voiceHudStepCount(): number {
 export function setVoiceHudState(next: HostLiveVoiceState): void {
   voiceHudState.set(next);
 }
-
-const activeCanvasTokens = signal<ReadonlySet<string>>(new Set());
-
-/** Ref-counted tracker for mounted native Metal whiteboard viewports (safe across keep-alive tabs). */
-export function setNativeCanvasLease(token: string, active: boolean): void {
-  const prev = activeCanvasTokens();
-  if (active === prev.has(token)) return;
-  const next = new Set(prev);
-  if (active) next.add(token);
-  else next.delete(token);
-  activeCanvasTokens.set(next);
-}
-
-/** True while at least one native Metal whiteboard viewport is active on screen. */
-export function nativeCanvasActive(): boolean {
-  return activeCanvasTokens().size > 0;
-}

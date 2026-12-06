@@ -1,0 +1,21 @@
+[package]
+name = "v-telemetry"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "v framework telemetry kit: redacted structured logging, lock-free metrics, cross-thread Perfetto timelines, L0 hitch black-box, quantitative baselines, and crash reports"
+
+[dependencies]
+arc-swap = { workspace = true }
+jiff = { workspace = true }
+parking_lot = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+thiserror = { workspace = true }
+tracing = { workspace = true }
+tracing-subscriber = { workspace = true }
+v-core = { workspace = true }
+
+[dev-dependencies]
+tempfile = { workspace = true }
+tokio = { workspace = true }

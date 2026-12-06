@@ -180,7 +180,7 @@ function MobileShell(props: MobileAppProps) {
   });
   cleanup(() => stopBackHandler());
 
-  const activeSessionsCount = computed(() => (session.sessions()?.sessions ?? []).filter((s) => s.phase._tag === "working").length);
+  const activeSessionsCount = computed(() => (session.sessions()?.sessions ?? []).filter((s) => s.freeUser !== true && s.phase._tag === "working").length);
 
   const badgeForTab = (tab: MobileTabId): number => {
     switch (tab) {

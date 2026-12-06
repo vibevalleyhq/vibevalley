@@ -21,11 +21,12 @@ function makeRow(step: SessionEvent, overrides?: Partial<RowSpec>): RowSpec {
 }
 
 describe("trajectoryAdapter", () => {
-  test("toVvTrajectorySteps maps turns, tool calls, subagent depth, timing waterfall, and expanded detail", () => {
+  test("toVvTrajectorySteps emits group header once, exposes expandable on collapsed rows, and structures input/output", () => {
     const groups: readonly RunGroup[] = [
       {
         key: "run-1",
         label: "Run 1",
+        summary: "Fix bug",
         when: "2m",
         took: "2.5s",
         stepsCount: 3,
@@ -34,7 +35,7 @@ describe("trajectoryAdapter", () => {
         live: true,
         hasError: true,
         rows: [
-          makeRow({ seq: 1, revision: 1, time: 1_000, type: "user/message", text: "Fix bug" }, { tag: "Prompt", durationMs: 200 }),
+          makeRow({ seq: 1, revision: 1, time: 1_000, type: "user/message", text: "Fix bug" }, { tag: "Prompt", durationMs: 200, markable: true }),
           makeRow(
             {
               seq: 2,
@@ -45,6 +46,7 @@ describe("trajectoryAdapter", () => {
               tool: "read_file",
               action: "read_file",
               input: '{"path":"a.ts"}',
+              output: "const x = 1;",
               ok: false,
               under: 1,
             },
@@ -63,29 +65,44 @@ describe("trajectoryAdapter", () => {
 
     expect(payload.totalDurationMs).toBe(1_500);
     expect(payload.steps).toHaveLength(3);
+    // Group header fields appear ONLY on the first step in the group.
     expect(payload.steps[0]).toMatchObject({
       seq: 1,
       groupId: "run-1",
+      groupTitle: "Run 1",
+      groupSummary: "Fix bug",
+      groupCollapsed: false,
+      groupError: true,
+      groupRunning: true,
       kind: "message",
+      kindIcon: "chat",
       title: "Prompt",
       depth: 0,
       startMs: 0,
       durationMs: 200,
+      expandable: true,
       expanded: null,
       selected: null,
       error: null,
       running: null,
+      markable: true,
     });
     expect(payload.steps[1]).toMatchObject({
       seq: 2,
       groupId: "run-1",
+      groupTitle: null,
       kind: "tool",
+      kindIcon: "cross",
       title: "read_file",
+      subtitle: "a.ts",
       tone: "bad",
       depth: 1,
       startMs: 400,
       durationMs: 600,
-      detail: "a.ts",
+      detail: null,
+      detailInput: "a.ts",
+      detailOutput: "const x = 1;",
+      expandable: true,
       expanded: true,
       selected: true,
       error: true,
@@ -93,18 +110,22 @@ describe("trajectoryAdapter", () => {
     });
     expect(payload.steps[2]).toMatchObject({
       seq: 3,
+      groupTitle: null,
       kind: "thought",
+      kindIcon: "idea",
       startMs: 1_000,
       durationMs: 500,
+      expandable: true,
       running: true,
     });
   });
 
-  test("toVvTrajectorySteps collapses non-filtered multi-step groups into a summary turn row", () => {
+  test("toVvTrajectorySteps collapses non-filtered groups into a summary turn header row", () => {
     const groups: readonly RunGroup[] = [
       {
         key: "run-1",
         label: "Run 1",
+        summary: "Hi",
         when: "5m",
         took: "1.0s",
         stepsCount: 2,
@@ -122,14 +143,17 @@ describe("trajectoryAdapter", () => {
     const collapsed = toVvTrajectorySteps(groups, {
       openSeqs: new Set(),
       collapsedGroups: new Set(["run-1"]),
-      hasActiveFilter: false,
     });
     expect(collapsed.steps).toHaveLength(1);
     expect(collapsed.steps[0]).toMatchObject({
       seq: 10,
       groupId: "run-1",
+      groupTitle: "Run 1",
+      groupSummary: "Hi",
+      groupCollapsed: true,
       kind: "turn",
       title: "Run 1",
+      durationLabel: "1.0s",
       tokensLabel: "500",
     });
 

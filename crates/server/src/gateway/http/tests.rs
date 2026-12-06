@@ -1118,7 +1118,7 @@ fn slice_returns_service_unavailable_when_server_has_no_async_subscription() {
 fn gateway_mcp_route_serves_stateless_discover_skills_and_routable_headers() {
     use v_oar::mcp::{
         EXT_SKILLS, HEADER_METHOD, HEADER_NAME, HEADER_PROTOCOL_VERSION, McpHandler, PROTOCOL_STATELESS, RequestContext, RpcError, ServerCapabilities,
-        ServerInfo, SkillCatalog, ToolCallResult, ToolDef, dispatch_json, error_code,
+        ServerInfo, SkillCatalog, ToolCallResult, ToolDef, error_code,
     };
 
     struct GatewayMcpDoor {
@@ -1155,16 +1155,13 @@ fn gateway_mcp_route_serves_stateless_discover_skills_and_routable_headers() {
     }
 
     impl crate::context::api::Mcp for GatewayMcpDoor {
-        fn message_json(self: Arc<Self>, token: String, message_json: String) -> BoxFuture<'static, Option<String>> {
-            Box::pin(async move {
-                let ctx = RequestContext {
-                    protocol_version: None,
-                    meta: Default::default(),
-                    bearer_token: (!token.is_empty()).then_some(token),
-                    caller_hint: None,
-                };
-                dispatch_json(self.as_ref(), &ctx, &message_json).await.ok().flatten()
-            })
+        fn handle_http(
+            self: Arc<Self>,
+            headers: v_oar::mcp::HttpHeaders,
+            bearer_token: Option<String>,
+            body_json: String,
+        ) -> BoxFuture<'static, v_oar::mcp::HttpReply> {
+            Box::pin(async move { v_oar::mcp::dispatch_http(self.as_ref(), &headers, bearer_token, &body_json).await })
         }
     }
 

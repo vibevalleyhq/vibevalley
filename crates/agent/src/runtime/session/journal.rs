@@ -851,25 +851,37 @@ impl Trajectory {
             return None;
         }
         self.flush_session(&input.id).await;
-        let limit = input.limit.unwrap_or(200).clamp(1, 1000);
         let run_id = input.run.as_deref().unwrap_or("");
-        let fetch = limit + 1;
-        let mut events = if let Some(after) = input.after_seq {
-            self.host.session_list_events_after(&input.id, run_id, after, fetch).await.unwrap_or_default()
-        } else if let Some(before) = input.before_seq {
-            self.host.session_list_events_before(&input.id, run_id, before, fetch).await.unwrap_or_default()
+        let (events, has_more) = if run_id.is_empty()
+            && input.after_seq.is_none()
+            && let Some(recent_runs) = input.recent_runs
+        {
+            let max_events = input.limit.unwrap_or(1000).clamp(1, 2000);
+            self.host
+                .session_list_events_recent_runs(&input.id, input.before_seq, recent_runs.clamp(1, 50), max_events)
+                .await
+                .unwrap_or_default()
         } else {
-            self.host.session_list_events_tail(&input.id, run_id, fetch).await.unwrap_or_default()
-        };
-        let has_more = events.len() > limit as usize;
-        if has_more {
-            if input.after_seq.is_some() {
-                events.truncate(limit as usize);
+            let limit = input.limit.unwrap_or(200).clamp(1, 1000);
+            let fetch = limit + 1;
+            let mut events = if let Some(after) = input.after_seq {
+                self.host.session_list_events_after(&input.id, run_id, after, fetch).await.unwrap_or_default()
+            } else if let Some(before) = input.before_seq {
+                self.host.session_list_events_before(&input.id, run_id, before, fetch).await.unwrap_or_default()
             } else {
-                // Backward/tail queries returned ascending after `.reverse()`, so index 0 is the oldest extra item.
-                events.drain(0..events.len() - limit as usize);
+                self.host.session_list_events_tail(&input.id, run_id, fetch).await.unwrap_or_default()
+            };
+            let has_more = events.len() > limit as usize;
+            if has_more {
+                if input.after_seq.is_some() {
+                    events.truncate(limit as usize);
+                } else {
+                    // Backward/tail queries returned ascending after `.reverse()`, so index 0 is the oldest extra item.
+                    events.drain(0..events.len() - limit as usize);
+                }
             }
-        }
+            (events, has_more)
+        };
         let oldest_seq = events.first().map(|e| e.seq);
         let newest_seq = events.last().map(|e| e.seq);
         let end_ms = events.last().map_or(0, |e| e.time);
@@ -960,6 +972,17 @@ impl Trajectory {
                         j.close();
                     }
                     Step::Asked { text, attachments, send_key } => j.asked(&text, attachments, send_key, &[]),
+                    Step::ToolStarted {
+                        call,
+                        name,
+                        action,
+                        detail,
+                        input,
+                        from,
+                    } => {
+                        let text = if detail.is_empty() { name.clone() } else { detail };
+                        j.tool_started(&call, text, action, &name, input, &from);
+                    }
                     Step::ToolImages { call, from, attachments } => j.tool_images(&call, attachments, &from),
                     Step::Agent(event) => {
                         let from = event.agent_path.as_slice();

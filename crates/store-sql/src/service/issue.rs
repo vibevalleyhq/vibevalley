@@ -16,7 +16,7 @@ use vibevalley_protocol::{
 
 use super::MAX_SQL_BIND_PARAMS;
 use super::sql::ReborrowExec;
-use crate::db::entity::issue::{StoredAutoReview, StoredDeliveryEvidence};
+use crate::db::entity::issue::{IssueAutoReviewState, StoredDeliveryEvidence};
 use crate::db::entity::{issue, issue_activity, issue_comment, note};
 use crate::db::enums::{DbDeliverable, DbIssueCanceled, DbIssueStatus, DbLanding, DbNoteType, DbPriority};
 use crate::db::{Database, DbError, DbResult, Tx};
@@ -43,15 +43,6 @@ fn read_issue_comment(r: issue_comment::Row) -> IssueComment {
         created_at: r.created_at,
         updated_at: r.updated_at,
     }
-}
-
-fn merge_auto_review_refining(existing: Option<StoredAutoReview>, refining: Option<&IssueRefining>) -> Option<Json<StoredAutoReview>> {
-    let mut stored = existing.unwrap_or_default();
-    stored.refining = refining.cloned();
-    if stored.rest.is_empty() && stored.refining.is_none() {
-        return None;
-    }
-    Some(Json(stored))
 }
 
 fn read_issue(r: issue::Row, note_preview: Option<&NotePreview>) -> Issue {
@@ -86,7 +77,7 @@ fn read_issue(r: issue::Row, note_preview: Option<&NotePreview>) -> Issue {
     item.conflict = r.conflict.map(Json::into_inner);
     item.last_run = r.last_run.map(Json::into_inner);
     item.answer = r.answer.map(Json::into_inner);
-    item.refining = r.auto_review.and_then(|s| s.into_inner().refining);
+    item.refining = r.refining.map(Json::into_inner);
     if let Some(stored) = r.delivery_evidence.map(Json::into_inner) {
         item.delivery_receipt = stored.receipt;
         if !stored.reviews.is_empty() || stored.check.is_some() || stored.merged_commit.is_some() {
@@ -249,10 +240,9 @@ fn stored_delivery_evidence(t: &Issue) -> Option<StoredDeliveryEvidence> {
     })
 }
 
-fn set_issue_update_fields(s: RowSetter, t: &Issue, existing_auto_review: Option<StoredAutoReview>) -> RowSetter {
+fn set_issue_update_fields(s: RowSetter, t: &Issue) -> RowSetter {
     use issue::cols as c;
     let delivery_evidence = stored_delivery_evidence(t).map(Json);
-    let auto_review = merge_auto_review_refining(existing_auto_review, t.refining.as_ref());
     s.set(c::number, t.number)
         .set(c::title, t.title.as_str())
         .set(c::repo, t.repo.as_deref())
@@ -284,14 +274,14 @@ fn set_issue_update_fields(s: RowSetter, t: &Issue, existing_auto_review: Option
         .set(c::due_at, t.due_at.map(|v| v.get().round() as i64))
         .set(c::owner, t.owner.clone().map(Json))
         .set(c::body_note_id, t.body_note_id.as_str())
-        .set(c::auto_review, auto_review)
+        .set(c::refining, t.refining.clone().map(Json))
         .set(c::acceptance_note_id, t.acceptance_note_id.as_deref())
         .set(c::acceptance, t.acceptance.map(Json))
 }
 
-fn set_issue_insert_fields(s: RowSetter, t: &Issue, existing_auto_review: Option<StoredAutoReview>) -> RowSetter {
+fn set_issue_insert_fields(s: RowSetter, t: &Issue) -> RowSetter {
     use issue::cols as c;
-    set_issue_update_fields(s.set(c::id, t.id.as_str()), t, existing_auto_review).set(c::revision, 1i64)
+    set_issue_update_fields(s.set(c::id, t.id.as_str()), t).set(c::revision, 1i64)
 }
 
 const ISSUE_UPSERT_COLS: [&str; 34] = [
@@ -326,7 +316,7 @@ const ISSUE_UPSERT_COLS: [&str; 34] = [
     issue::cols::due_at.name(),
     issue::cols::owner.name(),
     issue::cols::body_note_id.name(),
-    issue::cols::auto_review.name(),
+    issue::cols::refining.name(),
     issue::cols::acceptance_note_id.name(),
     issue::cols::acceptance.name(),
 ];
@@ -338,32 +328,8 @@ fn issue_upsert_spec(u: UpsertSpec) -> UpsertSpec {
 async fn put_issue_checked_impl(mut db: impl ReborrowExec, t: &Issue, expected_revision: i64) -> DbResult<i64> {
     use issue::cols as c;
     ensure_issue_body_notes_impl(&mut db, &[t]).await?;
-    let exec = db.as_exec();
-    let mut q = RawQuery::new(exec.backend());
-    q.sql("SELECT \"auto_review\", \"revision\" FROM \"issue\" WHERE \"id\" = ")
-        .bind(SqlVal::Text(t.id.clone()))
-        .sql(" LIMIT 1");
-    let Some(row) = q.query_optional(exec).await? else {
-        return Err(DbError::RevisionConflict {
-            entity: "issue",
-            id: t.id.clone(),
-            expected: expected_revision,
-            actual: None,
-        });
-    };
-    let existing_auto_review: Option<Json<StoredAutoReview>> = row.get_index(0)?;
-    let actual_rev: i64 = row.get_index(1)?;
-    if actual_rev != expected_revision {
-        return Err(DbError::RevisionConflict {
-            entity: "issue",
-            id: t.id.clone(),
-            expected: expected_revision,
-            actual: Some(actual_rev),
-        });
-    }
-    let existing_ar = existing_auto_review.map(Json::into_inner);
     super::exec_cas_update(db.as_exec(), "issue", issue::TABLE, c::id, c::revision, &t.id, expected_revision, |s| {
-        set_issue_update_fields(s, t, existing_ar)
+        set_issue_update_fields(s, t)
     })
     .await
 }
@@ -371,14 +337,8 @@ async fn put_issue_checked_impl(mut db: impl ReborrowExec, t: &Issue, expected_r
 async fn put_issue_impl(mut db: impl ReborrowExec, t: &Issue) -> DbResult<()> {
     use issue::cols as c;
     ensure_issue_body_notes_impl(&mut db, &[t]).await?;
-    let existing_auto_review: Option<StoredAutoReview> = table(issue::TABLE)
-        .where_eq(c::id, t.id.as_str())
-        .value(c::auto_review, db.as_exec())
-        .await?
-        .flatten()
-        .map(Json::into_inner);
     table(issue::TABLE)
-        .upsert(&[c::id.name()], |s| set_issue_insert_fields(s, t, existing_auto_review), issue_upsert_spec)
+        .upsert(&[c::id.name()], |s| set_issue_insert_fields(s, t), issue_upsert_spec)
         .exec(db.as_exec())
         .await?;
     Ok(())
@@ -402,32 +362,11 @@ async fn put_issues_batch_impl(mut db: impl ReborrowExec, issues: &[Issue]) -> D
     }
     ensure_issue_body_notes_impl(&mut db, &deduped).await?;
 
-    let mut existing_map: HashMap<String, Option<StoredAutoReview>> = HashMap::with_capacity(deduped.len());
-    for chunk in deduped.chunks(MAX_SQL_BIND_PARAMS) {
-        let exec = db.as_exec();
-        let vals: Vec<SqlVal> = chunk.iter().map(|item| SqlVal::Text(item.id.clone())).collect();
-        let mut q = RawQuery::new(exec.backend());
-        q.sql("SELECT \"id\", \"auto_review\" FROM \"issue\" WHERE \"id\" IN (").bind_in(&vals).sql(")");
-        for row in q.query_all(exec).await? {
-            let id: String = row.get_index(0)?;
-            let ar: Option<Json<StoredAutoReview>> = row.get_index(1)?;
-            existing_map.insert(id, ar.map(Json::into_inner));
-        }
-    }
-
-    let pairs: Vec<(&Issue, Option<StoredAutoReview>)> = deduped
-        .into_iter()
-        .map(|item| {
-            let existing_ar = existing_map.remove(&item.id).flatten();
-            (item, existing_ar)
-        })
-        .collect();
-
     table(issue::TABLE)
         .insert_all_on_conflict(
-            &pairs,
+            &deduped,
             &[c::id.name()],
-            |s, (item, ar)| set_issue_insert_fields(s, item, ar.clone()),
+            |s, item| set_issue_insert_fields(s, item),
             issue_upsert_spec,
             db.as_exec(),
         )
@@ -647,38 +586,16 @@ impl IssueService {
         super::delete_by_id(self.db.write_pool(), issue::TABLE, issue::cols::id, id).await
     }
 
-    pub async fn get_auto_review(&self, issue_id: &str) -> DbResult<Option<String>> {
+    pub async fn get_auto_review(&self, issue_id: &str) -> DbResult<Option<IssueAutoReviewState>> {
         use issue::cols as c;
-        let found: Option<Option<Json<StoredAutoReview>>> = table(issue::TABLE).where_eq(c::id, issue_id).value(c::auto_review, self.db.read_pool()).await?;
-        found
-            .flatten()
-            .map(|ar| serde_json::to_string(&ar.0).map_err(|e| DbError::custom(e.to_string())))
-            .transpose()
+        let found: Option<Option<Json<IssueAutoReviewState>>> =
+            table(issue::TABLE).where_eq(c::id, issue_id).value(c::auto_review, self.db.read_pool()).await?;
+        Ok(found.flatten().map(Json::into_inner))
     }
 
-    pub async fn set_auto_review(&self, issue_id: &str, raw: Option<&str>) -> DbResult<()> {
-        let incoming = raw
-            .map(|r| {
-                serde_json::from_str::<StoredAutoReview>(r).map_err(|err| {
-                    tracing::error!(issue_id, error = %err, "failed to decode auto_review payload");
-                    DbError::custom(err.to_string())
-                })
-            })
-            .transpose()?;
-        v_db::tx(self.db.as_ref())
-            .once(|tx| async move {
-                use issue::cols as c;
-                let mut guard = tx.conn().lock().await;
-                let existing: Option<Json<StoredAutoReview>> = table(issue::TABLE)
-                    .where_eq(c::id, issue_id)
-                    .value(c::auto_review, &mut *guard)
-                    .await?
-                    .flatten();
-                let refining = existing.and_then(|s| s.into_inner().refining);
-                let next = merge_auto_review_refining(incoming, refining.as_ref());
-                super::update_col_by_id(&mut *guard, issue::TABLE, c::id, issue_id, c::auto_review, next).await
-            })
-            .await
+    pub async fn set_auto_review(&self, issue_id: &str, state: Option<&IssueAutoReviewState>) -> DbResult<()> {
+        use issue::cols as c;
+        super::update_col_by_id(self.db.write_pool(), issue::TABLE, c::id, issue_id, c::auto_review, state.cloned().map(Json)).await
     }
 }
 
@@ -944,18 +861,16 @@ impl super::Service {
         use issue::cols as c;
         let mut needed: HashSet<String> = session_ids.iter().cloned().collect();
         if !issue_ids.is_empty() {
-            let rows: Vec<Option<Json<StoredAutoReview>>> = super::query_chunked(issue_ids, |chunk| async move {
+            let rows: Vec<Option<Json<IssueRefining>>> = super::query_chunked(issue_ids, |chunk| async move {
                 Ok(table(issue::TABLE)
                     .where_in(c::id, chunk)
-                    .where_not_null(c::auto_review)
-                    .pluck(c::auto_review, self.database.read_pool())
+                    .where_not_null(c::refining)
+                    .pluck(c::refining, self.database.read_pool())
                     .await?)
             })
             .await?;
-            for stored in rows.into_iter().flatten() {
-                if let Some(refining) = stored.into_inner().refining {
-                    needed.insert(refining.session);
-                }
+            for refining in rows.into_iter().flatten() {
+                needed.insert(refining.into_inner().session);
             }
             needed.extend(self.link.helper_session_ids_for_issues(issue_ids).await?);
         }

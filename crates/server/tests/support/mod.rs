@@ -12,7 +12,7 @@ use std::time::{Duration, Instant};
 
 use v_oar::scripted::{Script, ScriptedRuntime, Step};
 use v_oar::{Capabilities, ContentBlock, Event, Installation, ModelInfo, PermissionDecision, Registry, Runtime, Session, SessionOptions, SessionStatus};
-use vibevalley_core::empty_space_state;
+use vibevalley_core::empty_slice_bundle;
 use vibevalley_core::projection::{BoardInput, InboxInput, SessionInput, derive_issues, project_board, project_inbox, project_sessions};
 use vibevalley_protocol::{Issue, IssueStageKind as StageKind, Session as ProtocolSession, SliceBundle, SliceKind};
 use vibevalley_server::agent::runtime::{Runtime as ServerRuntime, RuntimeDriver};
@@ -415,7 +415,7 @@ pub fn board_bundle(board: &Board) -> SliceBundle {
         let sessions = board.sessions().await.unwrap_or_default();
         let issues = derive_issues(&raw_issues, &sessions);
         let live = board.ctx().live.to_core_snapshot(false);
-        let empty = vibevalley_core::slice_bundle(&empty_space_state(), vec![], 0);
+        let empty = empty_slice_bundle(0);
         let board_slice = project_board(
             &BoardInput {
                 issues: issues.clone(),

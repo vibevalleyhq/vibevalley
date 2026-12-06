@@ -13,6 +13,28 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 pub use vibevalley_protocol::{HostAction as Action, HostPanel as Panel};
 
+/// Pre-serialized host frame + structural digest shared across views in a fan-out.
+/// Serializing and hashing once avoids repeating `serde_json::to_value` + tree hash
+/// per target `HostedView`, and skips cloning `data` completely for unchanged views.
+#[derive(Debug, Clone)]
+pub struct EncodedFrame {
+    topic: &'static str,
+    digest: u64,
+    data: Value,
+}
+
+impl EncodedFrame {
+    pub fn encode<F: vibevalley_protocol::HostFrame>(data: &F::Data) -> Self {
+        let value = serde_json::to_value(data).expect("a host frame serializes");
+        let digest = hash_value(&value);
+        Self {
+            topic: F::NAME,
+            digest,
+            data: value,
+        }
+    }
+}
+
 /// Frames already sent, per topic: a frame with the same structural digest as
 /// the last one is not sent again, without retaining a full clone of every JSON
 /// payload in memory.
@@ -36,6 +58,21 @@ impl Outbox {
         }
         self.last.insert(topic.to_string(), (1, digest));
         Some((format!("frame:{topic}"), json!({ "rev": 1, "data": data })))
+    }
+
+    /// Like [`Self::envelope`], but reuses a pre-serialized and pre-hashed [`EncodedFrame`].
+    /// Avoids cloning `frame.data` completely when the target view already holds the same digest.
+    pub fn envelope_encoded(&mut self, frame: &EncodedFrame) -> Option<(String, Value)> {
+        if let Some((rev, last_digest)) = self.last.get_mut(frame.topic) {
+            if *last_digest == frame.digest {
+                return None;
+            }
+            *rev += 1;
+            *last_digest = frame.digest;
+            return Some((format!("frame:{}", frame.topic), json!({ "rev": *rev, "data": frame.data.clone() })));
+        }
+        self.last.insert(frame.topic.to_string(), (1, frame.digest));
+        Some((format!("frame:{}", frame.topic), json!({ "rev": 1, "data": frame.data.clone() })))
     }
 
     /// Forget what was sent (the view reloaded and starts empty).
@@ -237,8 +274,8 @@ mod tests {
     #[test]
     fn host_op_from_wire_round_trips_representative_ops_and_errors() {
         use vibevalley_protocol::{
-            HostCaptureWebViewPayload, HostFontPayload, HostIslandPayload, HostMotionChoice, HostOp, HostOpeningPayload, HostOpeningPhase,
-            HostPlaySoundPayload, HostQrPayload, HostSoundName, HostThemeChoice, Locale,
+            HostCaptureWebViewPayload, HostFontPayload, HostIslandPayload, HostMotionChoice, HostOp, HostPlaySoundPayload, HostQrPayload, HostSoundName,
+            HostThemeChoice, Locale,
         };
         use vibevalley_server::gateway::bridge::BizCode;
 
@@ -266,14 +303,6 @@ mod tests {
                     mono_font: Some("Menlo".into()),
                     terminal_font_size: None,
                     ui_font_size: Some(14.0),
-                }),
-            ),
-            (
-                "host.opening",
-                json!({ "phase": "ready", "progress": 100.0 }),
-                HostOp::Opening(HostOpeningPayload {
-                    phase: HostOpeningPhase::Ready,
-                    progress: 100.0,
                 }),
             ),
             (
@@ -363,5 +392,30 @@ mod tests {
         assert_eq!(out.rev("rail"), 0);
         let (_, replayed) = out.envelope("rail", rail_v1).expect("replay after Ready must send");
         assert_eq!(replayed["rev"], 1);
+    }
+
+    #[test]
+    fn encoded_frame_shares_digest_across_multiple_outboxes() {
+        use vibevalley_protocol::{HostPanel, HostRailFrame, host_frames};
+
+        let frame = EncodedFrame::encode::<host_frames::Rail>(&HostRailFrame {
+            projects: vec![],
+            panel: HostPanel::Files,
+            inspector_open: Some(true),
+        });
+        let mut sidebar = Outbox::default();
+        let mut workbench = Outbox::default();
+
+        let (ev1, env1) = sidebar.envelope_encoded(&frame).expect("first sidebar push");
+        let (ev2, env2) = workbench.envelope_encoded(&frame).expect("first workbench push");
+        assert_eq!(ev1, "frame:rail");
+        assert_eq!(ev2, "frame:rail");
+        assert_eq!(env1["rev"], 1);
+        assert_eq!(env2["rev"], 1);
+        assert_eq!(env1["data"], env2["data"]);
+
+        // Subsequent pushes with the same pre-encoded frame skip both views without cloning.
+        assert!(sidebar.envelope_encoded(&frame).is_none());
+        assert!(workbench.envelope_encoded(&frame).is_none());
     }
 }

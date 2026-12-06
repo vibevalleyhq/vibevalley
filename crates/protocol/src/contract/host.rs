@@ -109,6 +109,12 @@ crate::wire_types! {
         pub ahead: u32,
         pub behind: u32,
         pub summary: Option<String>,
+        /// Concise agent + issue badge for a session bound to this worktree (projected in Rust).
+        pub session_badge: Option<String>,
+        /// Whether an active agent session is currently working in this worktree.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        #[cfg_attr(feature = "ts-gen", ts(as = "Option<bool>", optional))]
+        pub session_running: bool,
     }
 
     #[derive(Default)]
@@ -141,14 +147,6 @@ crate::wire_types! {
         pub last_fetched_at: Option<i64>,
         pub error: Option<String>,
         pub busy: bool,
-    }
-}
-
-crate::wire_enum! {
-    pub enum HostCodeViewportKind {
-        Empty => "empty",
-        Diff => "diff",
-        File => "file",
     }
 }
 
@@ -239,9 +237,6 @@ crate::wire_types! {
         /// Another hosted surface (such as the workspace sidebar) asks the workbench router to navigate.
         OpenRoute {
             path: String,
-        },
-        GlobalRail {
-            rail_width: f32,
         },
         /// Whether a workbench modal overlay (`Dialog`, `Lightbox`, etc.) is currently open,
         /// raising the workbench above native workspace/diorama layers.
@@ -385,45 +380,6 @@ crate::wire_types! {
         CodeSelectPath {
             path: String,
         },
-        /// Synchronizes the native GPUI right-pane viewport (DiffView / FileViewer) on `/code`.
-        CodeViewport {
-            active: bool,
-            left: f32,
-            top: f32,
-            kind: HostCodeViewportKind,
-            #[serde(default)]
-            path: Option<String>,
-            #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-            #[cfg_attr(feature = "ts-gen", ts(as = "Option<bool>", optional))]
-            staged: bool,
-            #[serde(default)]
-            commit_id: Option<String>,
-            #[serde(default)]
-            mode: Option<String>,
-            #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-            #[cfg_attr(feature = "ts-gen", ts(as = "Option<bool>", optional))]
-            ignore_whitespace: bool,
-            #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-            #[cfg_attr(feature = "ts-gen", ts(as = "Option<bool>", optional))]
-            word_wrap: bool,
-        },
-        /// Synchronizes the native GPUI Metal whiteboard viewport hosted inside `/notes`.
-        WhiteboardViewport {
-            active: bool,
-            left: f32,
-            top: f32,
-            width: f32,
-            height: f32,
-            #[serde(default)]
-            note_id: Option<String>,
-            #[serde(default)]
-            title: Option<String>,
-            #[serde(default)]
-            seq: i64,
-            #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-            #[cfg_attr(feature = "ts-gen", ts(as = "Option<bool>", optional))]
-            read_only: bool,
-        },
 
         PaletteQuery {
             query: String,
@@ -496,17 +452,6 @@ crate::wire_enum! {
         On => "on",
         #[default]
         System => "system",
-    }
-}
-
-crate::wire_enum! {
-    pub enum HostOpeningPhase {
-        Connecting => "connecting",
-        Reading => "reading",
-        Loading => "loading",
-        Ready => "ready",
-        Waiting => "waiting",
-        Failed => "failed",
     }
 }
 
@@ -718,11 +663,6 @@ pub struct HostIslandGlance {
 }
 
 crate::wire_types! {
-    pub struct HostOpeningPayload {
-        pub phase: HostOpeningPhase,
-        pub progress: f64,
-    }
-
     #[derive(Default)]
     pub struct HostOpenTerminalPayload {
         pub cwd: String,
@@ -1105,7 +1045,6 @@ crate::wire_enum! {
         Motion => "motion",
         Island => "island",
         Font => "font",
-        Opening => "opening",
         OpenTerminal => "openTerminal",
         OpenUrl => "openUrl",
         OpenFile => "openFile",
@@ -1334,8 +1273,6 @@ pub enum HostOp {
     Motion(HostMotionChoice),
     #[serde(rename = "host.island")]
     Island(HostIslandPayload),
-    #[serde(rename = "host.opening")]
-    Opening(HostOpeningPayload),
     #[serde(rename = "host.openTerminal")]
     OpenTerminal(HostOpenTerminalPayload),
     #[serde(rename = "host.openUrl")]
@@ -1428,7 +1365,6 @@ impl HostOp {
             HostOp::Theme(_) => "host.theme",
             HostOp::Motion(_) => "host.motion",
             HostOp::Island(_) => "host.island",
-            HostOp::Opening(_) => "host.opening",
             HostOp::OpenTerminal(_) => "host.openTerminal",
             HostOp::OpenUrl(_) => "host.openUrl",
             HostOp::OpenFile(_) => "host.openFile",
@@ -1503,7 +1439,6 @@ impl HostOp {
                 .map(HostOp::Motion)
                 .map_err(|_| "motion is off, on or system".to_string()),
             "host.island" => serde_json::from_value(payload).map(HostOp::Island).map_err(|e| format!("island: {e}")),
-            "host.opening" => serde_json::from_value(payload).map(HostOp::Opening).map_err(|e| e.to_string()),
             "host.openTerminal" => serde_json::from_value(payload)
                 .map(HostOp::OpenTerminal)
                 .map_err(|e| format!("openTerminal: {e}")),
@@ -1596,7 +1531,6 @@ crate::typescript::module! {
     HostGitWorktree,
     HostGitCommit,
     HostGitPanelFrame,
-    HostCodeViewportKind,
     HostCodeCommitFilesPayload,
     HostCodeSearchFilesPayload,
     HostPaletteMode,
@@ -1608,7 +1542,6 @@ crate::typescript::module! {
     HostAction,
     HostThemeChoice,
     HostMotionChoice,
-    HostOpeningPhase,
     DesktopConnectionMode,
     DesktopConnectionSource,
     DesktopConnectionSnapshot,
@@ -1622,7 +1555,6 @@ crate::typescript::module! {
     HostIslandPayload,
     HostNotifyPayload,
     HostTrayPayload,
-    HostOpeningPayload,
     HostOpenTerminalPayload,
     HostOpenUrlPayload,
     HostOpenFilePayload,
@@ -1736,14 +1668,6 @@ mod tests {
                 HostOp::Island(HostIslandPayload {
                     enabled: Some(false),
                     ..Default::default()
-                }),
-            ),
-            (
-                "host.opening",
-                json!({ "phase": "ready", "progress": 100.0 }),
-                HostOp::Opening(HostOpeningPayload {
-                    phase: HostOpeningPhase::Ready,
-                    progress: 100.0,
                 }),
             ),
             (

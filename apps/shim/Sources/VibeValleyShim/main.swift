@@ -15,7 +15,6 @@ final class ShimAppDelegate: NSObject, NSApplicationDelegate {
     self.windowController = ShimWindowController(
       title: config.title,
       noteId: config.noteId,
-      serverHome: config.serverHome,
       alwaysOnTop: config.alwaysOnTop
     )
     super.init()
@@ -33,9 +32,6 @@ final class ShimAppDelegate: NSObject, NSApplicationDelegate {
     }
     windowController.onReconnectRequested = { [weak self] in
       self?.socketClient?.reconnect()
-    }
-    windowController.onOpenInHostRequested = { [weak self] in
-      self?.openInHost(nil)
     }
 
     guard let noteId = config.noteId, !noteId.isEmpty else {
@@ -81,7 +77,6 @@ final class ShimAppDelegate: NSObject, NSApplicationDelegate {
   }
 
   func applicationWillTerminate(_ notification: Notification) {
-    windowController.flushStorage()
     socketClient?.disconnectAndSendDetach()
   }
 

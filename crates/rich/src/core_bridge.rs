@@ -175,6 +175,11 @@ impl VvCore {
         issue_chip::set_directory(&issues.0)
     }
 
+    /// Current revision of the Rust-fed issue chip directory (updated directly from `StateFeed` in the desktop host).
+    pub fn issue_directory_revision() -> u32 {
+        issue_chip::revision()
+    }
+
     /// `text` cut at its wikilinks by the one Rust parser (`vibevalley_note::links::wikilink_segments`).
     pub fn wikilink_segments(text: String) -> Wire<Vec<WikiSegment>> {
         Wire(note::links::wikilink_segments(&text))

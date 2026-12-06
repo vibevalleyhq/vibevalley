@@ -1,14 +1,14 @@
-import { host, reduceMotion, signal } from "nsh";
+import { reduceMotion, signal } from "nsh";
 
 import type { HostMotionChoice } from "@vibevalley/protocol";
 import { MOTION_ENTER_CLASSES, type MotionTier } from "@vibevalley/protocol/ui";
 
 const parseMotion = (value: unknown): HostMotionChoice | undefined => (value === "off" || value === "on" || value === "system" ? value : undefined);
 
+const isTruthyEnvFlag = (raw: string | undefined): boolean => raw === "1" || raw === "true" || raw === "TRUE" || raw === "True";
+
 const envAnimationsDisabled = (): boolean =>
-  host.params.noAnimation === true ||
-  Reflect.get(globalThis, "__VIBEVALLEY_NO_ANIMATION__") === true ||
-  (typeof process !== "undefined" && process.env?.VIBEVALLEY_NO_ANIMATION === "1");
+  Reflect.get(globalThis, "__VIBEVALLEY_NO_ANIMATION__") === true || (typeof process !== "undefined" && isTruthyEnvFlag(process.env?.VIBEVALLEY_NO_ANIMATION));
 
 const choice = signal<HostMotionChoice>("system");
 let reportMotion: ((next: HostMotionChoice) => void) | undefined;

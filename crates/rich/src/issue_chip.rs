@@ -57,6 +57,11 @@ pub fn set_directory(issues: &[Issue]) -> u32 {
     REVISION.fetch_add(1, Ordering::AcqRel) + 1
 }
 
+/// Current directory revision; increments only when the chip map changes.
+pub fn revision() -> u32 {
+    REVISION.load(Ordering::Acquire)
+}
+
 /// The chip for issue `number`, if the directory has it.
 pub fn chip(number: u32) -> Option<IssueChip> {
     DIRECTORY.read().unwrap_or_else(|p| p.into_inner()).get(&number).cloned()

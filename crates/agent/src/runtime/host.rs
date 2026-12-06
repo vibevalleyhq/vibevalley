@@ -110,6 +110,13 @@ pub trait RuntimeHost: Send + Sync + 'static {
         before_seq: i64,
         limit: i64,
     ) -> RuntimeBoxFuture<'a, Result<Vec<SessionEvent>, String>>;
+    fn session_list_events_recent_runs<'a>(
+        &'a self,
+        id: &'a str,
+        before_seq: Option<i64>,
+        recent_runs: i64,
+        max_events: i64,
+    ) -> RuntimeBoxFuture<'a, Result<(Vec<SessionEvent>, bool), String>>;
     fn session_max_event_seq<'a>(&'a self, id: &'a str) -> RuntimeBoxFuture<'a, Result<Option<i64>, String>>;
     fn session_upsert_events_batch<'a>(&'a self, writes: &'a [(String, SessionEvent)]) -> RuntimeBoxFuture<'a, Result<(), String>>;
     fn session_delete_events<'a>(&'a self, id: &'a str) -> RuntimeBoxFuture<'a, Result<(), String>>;

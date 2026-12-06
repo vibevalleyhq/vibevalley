@@ -4,7 +4,6 @@
 use std::sync::Arc;
 
 use serde::{Deserialize, Serialize};
-use serde_json::Value;
 pub use vibevalley_protocol::{ApiError, BizCode, Caller, Envelope, LiveEvent, SliceKind};
 
 /// Heap-allocated `Send` future returned by async trait methods across server domains.
@@ -172,40 +171,18 @@ pub trait HostDebugBridge: Send + Sync {
 
 pub type SharedHostDebug = Arc<dyn HostDebugBridge>;
 
-/// The helpers' MCP door (`POST /mcp`): one JSON-RPC message string from a helper
-/// with the bearer token it was given. `None` answers a notification.
+/// The helpers' MCP door (`POST /mcp`): single-pass Streamable HTTP dispatch
+/// (SEP-2575 stateless + SEP-2243 routable headers, single or batch JSON-RPC).
 pub trait Mcp: Send + Sync + 'static {
-    fn message_json(self: Arc<Self>, token: String, message_json: String) -> BoxFuture<'static, Option<String>>;
+    fn handle_http(
+        self: Arc<Self>,
+        headers: v_oar::mcp::HttpHeaders,
+        bearer_token: Option<String>,
+        body_json: String,
+    ) -> BoxFuture<'static, v_oar::mcp::HttpReply>;
 }
 
 pub type SharedMcp = Arc<dyn Mcp>;
-
-/// Executes one JSON-RPC MCP message or batch asynchronously through [`Mcp::message_json`].
-pub async fn dispatch_mcp_message(door: SharedMcp, token: String, message_json: String) -> Result<Option<String>, String> {
-    let parsed: Value = serde_json::from_str(&message_json).map_err(|e| e.to_string())?;
-    match parsed {
-        Value::Array(batch) => {
-            let mut answers = Vec::with_capacity(batch.len());
-            for item in batch {
-                let item_json = serde_json::to_string(&item).map_err(|e| e.to_string())?;
-                if let Some(answer_json) = door.clone().message_json(token.clone(), item_json).await
-                    && let Ok(answer_val) = serde_json::from_str::<Value>(&answer_json)
-                {
-                    answers.push(answer_val);
-                }
-            }
-            if answers.is_empty() {
-                Ok(None)
-            } else {
-                serde_json::to_string(&Value::Array(answers)).map(Some).map_err(|e| e.to_string())
-            }
-        }
-        one => {
-            let one_json = serde_json::to_string(&one).map_err(|e| e.to_string())?;
-            Ok(door.message_json(token, one_json).await)
-        }
-    }
-}
 
 /// Authenticated remote mobile device identity returned by [`RemoteAuth::verify_bearer`].
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -282,14 +259,10 @@ pub async fn dispatch_mcp_tunnel(mcp: Option<SharedMcp>, req: vibevalley_protoco
     let Some(door) = mcp else {
         return reply(503, r#"{"error":"no MCP here"}"#.to_string());
     };
-    match dispatch_mcp_message(door, req.session_token.clone(), req.body.clone()).await {
-        Ok(Some(body)) => reply(200, body),
-        Ok(None) => reply(202, String::new()),
-        Err(_) => reply(
-            400,
-            r#"{"jsonrpc":"2.0","id":null,"error":{"code":-32700,"message":"parse error"}}"#.to_string(),
-        ),
-    }
+    let http_reply = door
+        .handle_http(v_oar::mcp::HttpHeaders::default(), Some(req.session_token.clone()), req.body.clone())
+        .await;
+    reply(http_reply.status, http_reply.body.unwrap_or_default())
 }
 
 /// Outbound message queued by the server onto an active MOSS Live call.

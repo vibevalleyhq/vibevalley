@@ -20,6 +20,8 @@ pub enum HostedEvent {
     Action(Action),
     /// The view's script (re)started: it has no frames, push them all.
     Ready,
+    /// The view committed its first real frame after applying host/bridge state.
+    ContentReady,
     /// A decoded `host.*` bridge call answered by the shell on the UI thread.
     HostCall {
         op: vibevalley_protocol::HostOp,
@@ -74,6 +76,7 @@ impl HostedView {
             return;
         }
         self.started = true;
+        super::perf::hosted_view_started();
         let motion = cx.try_global::<crate::theme::Ui>().map(|ui| ui.settings.effective_motion()).unwrap_or_default();
         let view = self.view.clone();
         self.app.update(cx, |app, cx| {
@@ -95,11 +98,14 @@ impl HostedView {
         ensure_ui_sets();
         let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel::<EngineMessage>();
         let (err_tx, mut err_rx) = tokio::sync::mpsc::unbounded_channel::<String>();
+        let trace_perf = super::perf::trace_enabled() && super::bundle::is_workbench_view(view);
         let options = AppOptions {
             appearance: Appearance::System,
             data_dir: Some(crate::host::Storage::configured().views),
             inline_root: true,
             transparent: true,
+            trace: trace_perf,
+            fps: trace_perf,
             ..Default::default()
         };
         let name = view.to_string();
@@ -145,29 +151,18 @@ impl HostedView {
             // stateless host ops answer directly here; decoded shell host ops go to the GPUI thread.
             host.handle("action", move |call| {
                 let v = call.data();
-                #[derive(serde::Deserialize)]
-                #[serde(tag = "type")]
-                enum UiActionHeader {
-                    #[serde(rename = "vdp_ui_res")]
-                    VdpUiRes,
-                    #[serde(rename = "vdp_ui_log")]
-                    VdpUiLog(crate::vdp_bus::UiLogMessage),
-                    #[serde(rename = "ui_log")]
-                    UiLog(crate::vdp_bus::UiLogMessage),
-                }
-                let action_type = v.get("type").and_then(Value::as_str);
-                if matches!(action_type, Some("vdp_ui_res" | "vdp_ui_log" | "ui_log"))
-                    && let Ok(header) = serde_json::from_value::<UiActionHeader>(v.clone())
-                {
-                    match header {
-                        UiActionHeader::VdpUiRes => {
-                            crate::vdp_bus::resolve_ui_response(v);
-                        }
-                        UiActionHeader::VdpUiLog(msg) | UiActionHeader::UiLog(msg) => {
+                match v.get("type").and_then(Value::as_str) {
+                    Some("vdp_ui_res") => {
+                        crate::vdp_bus::resolve_ui_response(v);
+                        return;
+                    }
+                    Some("vdp_ui_log" | "ui_log") => {
+                        if let Ok(msg) = <crate::vdp_bus::UiLogMessage as serde::Deserialize>::deserialize(v) {
                             crate::vdp_bus::record_ui_console(&vdp_view_name, msg);
                         }
+                        return;
                     }
-                    return;
+                    _ => {}
                 }
                 if v["type"].as_str() == Some("call")
                     && let Some(op) = v["op"].as_str()
@@ -254,6 +249,7 @@ impl HostedView {
                 let _ = err_tx.send(message.to_string());
             });
             if start {
+                super::perf::hosted_view_started();
                 load(&app, &name, cx);
             }
             app
@@ -303,6 +299,9 @@ impl HostedView {
                 }
                 Ok(Action::Ready) => {
                     self.ready = true;
+                    if super::bundle::is_workbench_view(&self.view) {
+                        super::perf::mark_workbench_ready();
+                    }
                     self.outbox.reset();
                     self.applied.lock().clear();
                     if crate::vdp_bus::is_vdp_log_active() {
@@ -346,6 +345,7 @@ impl HostedView {
             if let Some(handle) = cx.try_global::<super::ShellDebugHandle>() {
                 handle.record_view_commit(&self.view, &route, commit_us);
             }
+            super::perf::attach_route_commit_ms(&route, commit_ms);
             if crate::vdp_bus::vdp_enabled() && crate::vdp_bus::is_vdp_log_active() && commit_us >= super::LONG_TASK_US {
                 crate::vdp_bus::emit_log_entry(
                     vibevalley_protocol::VdpLogLevel::Warn,
@@ -359,10 +359,18 @@ impl HostedView {
                 );
             }
         }
+        let is_workbench = super::bundle::is_workbench_view(&self.view);
         if self.has_content || !self.ready || self.applied.lock().is_empty() {
+            if is_workbench {
+                super::perf::mark_workbench_commit(self.has_content);
+            }
             return;
         }
         self.has_content = true;
+        if is_workbench {
+            super::perf::mark_workbench_commit(true);
+        }
+        cx.emit(HostedEvent::ContentReady);
         cx.notify();
     }
 
@@ -374,6 +382,11 @@ impl HostedView {
 
     pub fn view_name(&self) -> &str {
         &self.view
+    }
+
+    /// Registers a native GPUI component factory (`nsh` `nativeComponent`) on this view's `AppView`.
+    pub fn register_component(&self, name: &str, factory: nsh_platform_gpui::ComponentFactory, cx: &App) {
+        self.app.read(cx).register_component(name, factory);
     }
 
     /// Sends event `E` to the view's script.
@@ -397,6 +410,14 @@ impl HostedView {
     pub fn push<F: HostFrame>(&mut self, data: &F::Data, cx: &App) {
         let data = serde_json::to_value(data).expect("a host frame serializes");
         if let Some((name, envelope)) = self.outbox.envelope(F::NAME, data) {
+            let _ = self.app.read(cx).host().send(name, envelope);
+        }
+    }
+
+    /// Sends a pre-encoded frame shared across a multi-view fan-out unless the view
+    /// already has the same digest.
+    pub fn push_encoded(&mut self, frame: &super::EncodedFrame, cx: &App) {
+        if let Some((name, envelope)) = self.outbox.envelope_encoded(frame) {
             let _ = self.app.read(cx).host().send(name, envelope);
         }
     }
@@ -495,6 +516,14 @@ fn load(app: &AppView, view: &str, cx: &mut Context<AppView>) {
 }
 
 impl EventEmitter<HostedEvent> for HostedView {}
+
+impl Drop for HostedView {
+    fn drop(&mut self) {
+        if self.started {
+            super::perf::hosted_view_stopped();
+        }
+    }
+}
 
 impl Focusable for HostedView {
     fn focus_handle(&self, cx: &App) -> FocusHandle {

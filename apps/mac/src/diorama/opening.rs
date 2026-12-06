@@ -17,9 +17,6 @@ use v_core::sync::Mutex;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Phase {
     Starting,
-    Connecting,
-    Reading,
-    Loading,
     Ready,
     Failed,
 }
@@ -28,22 +25,8 @@ impl Phase {
     pub fn words(self) -> &'static str {
         match self {
             Phase::Starting => "正在叫醒农场…",
-            Phase::Connecting => "正在接通农场…",
-            Phase::Reading => "正在读农场的账…",
-            Phase::Loading => "正在摆好院子…",
             Phase::Ready => "到了",
             Phase::Failed => "农场没能开起来",
-        }
-    }
-
-    pub fn from_host_phase(phase: vibevalley_protocol::HostOpeningPhase) -> Self {
-        use vibevalley_protocol::HostOpeningPhase;
-        match phase {
-            HostOpeningPhase::Connecting | HostOpeningPhase::Waiting => Self::Connecting,
-            HostOpeningPhase::Reading => Self::Reading,
-            HostOpeningPhase::Loading => Self::Loading,
-            HostOpeningPhase::Ready => Self::Ready,
-            HostOpeningPhase::Failed => Self::Failed,
         }
     }
 }
@@ -130,6 +113,7 @@ impl OpeningView {
             let art = task.await;
             let _ = this.update(cx, |view, cx| {
                 view.art = Some(art);
+                crate::hosted::perf::mark_opening_art_ready();
                 cx.notify();
             });
         })

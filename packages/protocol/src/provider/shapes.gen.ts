@@ -11,6 +11,23 @@ export type ProviderModel = { id: string, owner: string, capabilities: Array<Mod
 export const ProviderConnectionAdapterValues = ["deepseek", "minimax", "moss", "kimi", "openrouter", "qwen", "zhipu", "siliconflow", "doubao", "openai", "anthropic", "gemini", "grok", "custom"] as const;
 export type ProviderConnectionAdapter = (typeof ProviderConnectionAdapterValues)[number];
 
+export const PROVIDER_DEFAULT_BASE_URLS: Readonly<Record<ProviderConnectionAdapter, string>> = {
+  "deepseek": "https://api.deepseek.com",
+  "minimax": "https://api.minimaxi.com/v1",
+  "moss": "https://api.mosi.cn/v1",
+  "kimi": "https://api.moonshot.cn/v1",
+  "openrouter": "https://openrouter.ai/api/v1",
+  "qwen": "https://dashscope.aliyuncs.com/compatible-mode/v1",
+  "zhipu": "https://open.bigmodel.cn/api/paas/v4",
+  "siliconflow": "https://api.siliconflow.cn/v1",
+  "doubao": "https://ark.cn-beijing.volces.com/api/v3",
+  "openai": "https://api.openai.com/v1",
+  "anthropic": "https://api.anthropic.com/v1",
+  "gemini": "https://generativelanguage.googleapis.com/v1beta",
+  "grok": "https://api.x.ai/v1",
+  "custom": "https://api.openai.com/v1",
+};
+
 export const WebSearchEngineValues = ["auto", "tavily", "exa", "brave", "bocha", "searxng"] as const;
 export type WebSearchEngine = (typeof WebSearchEngineValues)[number];
 

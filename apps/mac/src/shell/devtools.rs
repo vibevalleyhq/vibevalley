@@ -373,6 +373,7 @@ impl Shell {
                             reply: reply.clone(),
                         },
                         HostedEvent::Ready => HostedEvent::Ready,
+                        HostedEvent::ContentReady => HostedEvent::ContentReady,
                     };
                     cx.spawn(async move |_, cx| {
                         let _ = cx.update_window(main_window, |_, window, cx| {
@@ -380,6 +381,7 @@ impl Shell {
                                 HostedEvent::Action(action) => shell.on_action(action, window, cx),
                                 HostedEvent::HostCall { op, reply } => shell.host_call(op, reply, window, cx),
                                 HostedEvent::Ready => shell.push_devtools_inspector(cx),
+                                HostedEvent::ContentReady => {}
                             });
                         });
                     })
@@ -440,6 +442,7 @@ impl Shell {
                 this.push_devtools_overlay_visibility(cx);
                 this.push_devtools_inspector(cx);
             }
+            HostedEvent::ContentReady => {}
         });
         self.overlays.devtools.overlay = Some((view, sub));
         self.push_devtools_overlay_visibility(cx);
@@ -901,10 +904,11 @@ mod tests {
     fn devtools_enable_gate_matches_only_one() {
         assert!(devtools_enabled_from(Some("1")));
         assert!(devtools_enabled_from(Some(" 1 ")));
+        assert!(devtools_enabled_from(Some("true")));
         assert!(!devtools_enabled_from(None));
         assert!(!devtools_enabled_from(Some("")));
         assert!(!devtools_enabled_from(Some("0")));
-        assert!(!devtools_enabled_from(Some("true")));
+        assert!(!devtools_enabled_from(Some("maybe")));
     }
 
     #[test]
