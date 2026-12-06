@@ -155,6 +155,7 @@ const COMMANDS: &[&str] = &[
     "debug version",
     "debug watch",
     "doctor",
+    "dolly init",
     "dolly inspect",
     "dolly render",
     "issue comment",

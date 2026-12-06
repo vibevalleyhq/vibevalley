@@ -25,6 +25,10 @@
       "label": "Code",
       "hint": "Review diffs, browse commit history, and read source code"
     },
+    "video": {
+      "label": "Video",
+      "hint": "Directory-based Dolly motion and video project workbench"
+    },
     "content": {
       "label": "Notes",
       "hint": "Notes, canvases, databases, and media"

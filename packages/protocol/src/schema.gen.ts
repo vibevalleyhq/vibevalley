@@ -3027,6 +3027,81 @@ export const HostLocalFolder = z.object({
   name: z.string(),
   git: z.boolean(),
 }) satisfies Codec<T.HostLocalFolder>;
+export const HostVideoFileKind = z.enum(T.HostVideoFileKindValues) satisfies Codec<T.HostVideoFileKind>;
+export const HostVideoSceneEntry = z.object({
+  id: z.string(),
+  label: z.string(),
+  file: z.string(),
+  startSecs: z.number(),
+  durationSecs: z.number(),
+}) satisfies Codec<T.HostVideoSceneEntry>;
+export const HostVideoAudioTrack = z.object({
+  id: z.string(),
+  label: z.string(),
+  file: z.string(),
+  startSecs: z.number(),
+  gain: z.number(),
+}) satisfies Codec<T.HostVideoAudioTrack>;
+export const HostVideoProjectFile = z.object({
+  path: z.string(),
+  name: z.string(),
+  kind: HostVideoFileKind,
+  bytes: z.number(),
+  modifiedMs: z.number(),
+}) satisfies Codec<T.HostVideoProjectFile>;
+export const HostVideoProject = z.object({
+  root: z.string(),
+  name: z.string(),
+  hasManifest: z.boolean(),
+  width: z.number(),
+  height: z.number(),
+  fps: z.number(),
+  durationSecs: z.number(),
+  entry: z.string(),
+  activeEntry: z.exactOptional(z.string()),
+  scenes: z.array(HostVideoSceneEntry),
+  audioTracks: z.array(HostVideoAudioTrack),
+  files: z.array(HostVideoProjectFile),
+}) satisfies Codec<T.HostVideoProject>;
+export const HostVideoScanPayload = z.object({
+  root: z.string(),
+}) satisfies Codec<T.HostVideoScanPayload>;
+export const HostVideoInitPayload = z.object({
+  root: z.string(),
+  name: z.exactOptional(z.string()),
+}) satisfies Codec<T.HostVideoInitPayload>;
+export const HostVideoReadFilePayload = z.object({
+  root: z.string(),
+  path: z.string(),
+}) satisfies Codec<T.HostVideoReadFilePayload>;
+export const HostVideoFileContent = z.object({
+  path: z.string(),
+  content: z.string(),
+  bytes: z.number(),
+}) satisfies Codec<T.HostVideoFileContent>;
+export const HostVideoWriteFilePayload = z.object({
+  root: z.string(),
+  path: z.string(),
+  content: z.string(),
+}) satisfies Codec<T.HostVideoWriteFilePayload>;
+export const HostVideoWriteResult = z.object({
+  path: z.string(),
+  bytes: z.number(),
+  sha256: z.string(),
+}) satisfies Codec<T.HostVideoWriteResult>;
+export const HostVideoExportFramePayload = z.object({
+  root: z.string(),
+  entry: z.string(),
+  timeSecs: z.number(),
+  dark: z.boolean(),
+  outPath: z.exactOptional(z.string()),
+}) satisfies Codec<T.HostVideoExportFramePayload>;
+export const HostVideoExportResult = z.object({
+  saved: z.boolean(),
+  outPath: z.exactOptional(z.string()),
+  bytes: z.number(),
+  sha256: z.exactOptional(z.string()),
+}) satisfies Codec<T.HostVideoExportResult>;
 export const HostLiveVoicePhase = z.enum(T.HostLiveVoicePhaseValues) satisfies Codec<T.HostLiveVoicePhase>;
 export const TrajectorySummary = z.object({
   runs: z.number(),
@@ -3404,6 +3479,21 @@ export const HostOp = z.discriminatedUnion("op", [z.object({
 }), z.object({
   op: z.literal("host.codeSearchFiles"),
   payload: HostCodeSearchFilesPayload,
+}), z.object({
+  op: z.literal("host.videoScan"),
+  payload: HostVideoScanPayload,
+}), z.object({
+  op: z.literal("host.videoInit"),
+  payload: HostVideoInitPayload,
+}), z.object({
+  op: z.literal("host.videoReadFile"),
+  payload: HostVideoReadFilePayload,
+}), z.object({
+  op: z.literal("host.videoWriteFile"),
+  payload: HostVideoWriteFilePayload,
+}), z.object({
+  op: z.literal("host.videoExportFrame"),
+  payload: HostVideoExportFramePayload,
 })]) satisfies Codec<T.HostOp>;
 export const IssueStatusTone = z.enum(T.IssueStatusToneValues) satisfies Codec<T.IssueStatusTone>;
 export const IssueStatusSpec = z.object({

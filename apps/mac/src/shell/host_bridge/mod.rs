@@ -3,6 +3,7 @@ mod applet;
 mod files;
 mod hosted;
 mod system;
+mod video;
 mod voice;
 
 use gpui::{Context, Window};
@@ -82,6 +83,11 @@ impl Shell {
             HostOp::VdpCall(req) => return Self::host_vdp_call(req, reply),
             HostOp::CodeCommitFiles(req) => return self.host_code_commit_files(req, reply, cx),
             HostOp::CodeSearchFiles(req) => return self.host_code_search_files(req, reply, cx),
+            HostOp::VideoScan(req) => return self.host_video_scan(req, reply, cx),
+            HostOp::VideoInit(req) => return self.host_video_init(req, reply, cx),
+            HostOp::VideoReadFile(req) => return self.host_video_read_file(req, reply, cx),
+            HostOp::VideoWriteFile(req) => return self.host_video_write_file(req, reply, cx),
+            HostOp::VideoExportFrame(req) => return self.host_video_export_frame(req, reply, cx),
             stateless @ (HostOp::Sha256(_) | HostOp::RandomBytes(_) | HostOp::Qr(_)) => {
                 crate::host::handle_stateless_op(&stateless).expect("stateless HostOp handled")
             }

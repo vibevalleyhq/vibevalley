@@ -402,6 +402,7 @@ export const catalogs = {
         issues: { label: "工单", hint: "每张工单从记下到完成" },
         workspace: { hint: "管理仓库与项目", name: "项目" },
         code: { label: "代码", hint: "审阅 Diff、翻看提交历史与阅读源码" },
+        video: { label: "视频", hint: "本地目录式 Dolly 动效与视频工程工作台" },
         content: { label: "笔记", hint: "块文档、自由画布、多维库与媒体记录" },
         farm: { label: "农场", hint: "3D 纸雕农场与院落现场" },
         runtimes: { label: "环境", hint: "本机与远端已安装的编码环境" },
@@ -4660,6 +4661,58 @@ export const catalogs = {
         closeFolder: "从项目中关闭目录",
       },
     },
+    "web.video": {
+      title: "视频工作台",
+      empty: {
+        title: "打开或新建一个本地 Dolly 视频工程",
+        body: "像代码仓库一样以独立本地目录组织视频工程（dolly.json + scenes/*.js + assets/），纯 Rust 原生渲染，支持实时编辑与导出。",
+        openFolder: "打开工程目录",
+        newProject: "新建 Dolly 工程",
+        recent: "最近打开的目录",
+      },
+      topBar: {
+        openFolder: "打开目录",
+        newProject: "新建工程",
+        initManifest: "初始化 dolly.json",
+        refresh: "刷新目录",
+        reveal: "在 Finder 中显示",
+        save: "保存",
+        saved: "已保存",
+        unsaved: "未保存",
+        exportSvg: "导出帧 SVG",
+        toggleEditor: "代码面板",
+      },
+      left: {
+        filterPlaceholder: "筛选场景、脚本或素材…",
+        scenes: "场景与脚本",
+        manifest: "工程配置",
+        audio: "音频轨",
+        assets: "素材文件",
+        newScene: "新建场景",
+        emptyFiles: "当前目录还没有 .js / .json 场景文件",
+        noMatches: "没有匹配的文件",
+      },
+      timeline: {
+        play: "播放",
+        pause: "暂停",
+        replay: "重播",
+        stepBack: "上一帧",
+        stepForward: "下一帧",
+        loop: "循环",
+        sceneTrack: "场景轨",
+        audioTrack: "音频轨",
+        noAudio: "将 .wav / .mp3 放入工程目录即可识别音轨",
+      },
+      inspector: {
+        editorTitle: "场景源码",
+        nodes: "{n} 节点",
+        invalid: "语法或场景错误",
+        saveHint: "⌘S 保存到磁盘并刷新",
+        savedToast: "已写入 {path}",
+        exportedToast: "已导出帧到 {path}",
+        initedToast: "已初始化工程 {name}",
+      },
+    },
     "web.voice": {
       voice: {
         section: { label: "声音" },
@@ -5126,6 +5179,7 @@ export const catalogs = {
         issues: { label: "Issues", hint: "Every issue from creation to completion" },
         workspace: { hint: "Manage repositories and projects", name: "Projects" },
         code: { label: "Code", hint: "Review diffs, browse commit history, and read source code" },
+        video: { label: "Video", hint: "Directory-based Dolly motion and video project workbench" },
         content: { label: "Notes", hint: "Notes, canvases, databases, and media" },
         farm: { label: "Farm", hint: "3D papercraft farm courtyard" },
         runtimes: { label: "Environments", hint: "Installed coding environments across machines" },
@@ -9548,6 +9602,58 @@ export const catalogs = {
         closeFolder: "Close folder from project",
       },
     },
+    "web.video": {
+      title: "Video Workbench",
+      empty: {
+        title: "Open or create a local Dolly video project",
+        body: "Organize video projects in standalone local folders (dolly.json + scenes/*.js + assets/) like code repositories, with pure-Rust native rendering and live editing.",
+        openFolder: "Open folder",
+        newProject: "New Dolly project",
+        recent: "Recent project folders",
+      },
+      topBar: {
+        openFolder: "Open folder",
+        newProject: "New project",
+        initManifest: "Init dolly.json",
+        refresh: "Refresh",
+        reveal: "Reveal in Finder",
+        save: "Save",
+        saved: "Saved",
+        unsaved: "Unsaved",
+        exportSvg: "Export frame SVG",
+        toggleEditor: "Code pane",
+      },
+      left: {
+        filterPlaceholder: "Filter scenes, scripts, or assets…",
+        scenes: "Scenes & scripts",
+        manifest: "Manifest",
+        audio: "Audio tracks",
+        assets: "Assets",
+        newScene: "New scene",
+        emptyFiles: "No .js or .json scene files in this folder yet",
+        noMatches: "No matching files",
+      },
+      timeline: {
+        play: "Play",
+        pause: "Pause",
+        replay: "Replay",
+        stepBack: "Previous frame",
+        stepForward: "Next frame",
+        loop: "Loop",
+        sceneTrack: "Scenes",
+        audioTrack: "Audio",
+        noAudio: "Place .wav / .mp3 files in the project folder to list audio tracks",
+      },
+      inspector: {
+        editorTitle: "Scene source",
+        nodes: "{n} nodes",
+        invalid: "Scene error",
+        saveHint: "⌘S to save to disk",
+        savedToast: "Saved {path}",
+        exportedToast: "Exported frame to {path}",
+        initedToast: "Initialized project {name}",
+      },
+    },
     "web.voice": {
       voice: {
         section: { label: "Voice" },
@@ -10219,6 +10325,8 @@ export interface Messages {
   "web.base.place.settings.label": undefined;
   "web.base.place.team.hint": undefined;
   "web.base.place.team.label": undefined;
+  "web.base.place.video.hint": undefined;
+  "web.base.place.video.label": undefined;
   "web.base.place.workspace.hint": undefined;
   "web.base.place.workspace.name": undefined;
   "web.base.play": undefined;
@@ -14347,6 +14455,46 @@ export interface Messages {
   "web.shell.swarm.transcriptRefresh": undefined;
   "web.shell.swarm.transcriptThinking": undefined;
   "web.shell.swarm.transcriptTitle": undefined;
+  "web.video.empty.body": undefined;
+  "web.video.empty.newProject": undefined;
+  "web.video.empty.openFolder": undefined;
+  "web.video.empty.recent": undefined;
+  "web.video.empty.title": undefined;
+  "web.video.inspector.editorTitle": undefined;
+  "web.video.inspector.exportedToast": { readonly path: string | number };
+  "web.video.inspector.initedToast": { readonly name: string | number };
+  "web.video.inspector.invalid": undefined;
+  "web.video.inspector.nodes": { readonly n: string | number };
+  "web.video.inspector.saveHint": undefined;
+  "web.video.inspector.savedToast": { readonly path: string | number };
+  "web.video.left.assets": undefined;
+  "web.video.left.audio": undefined;
+  "web.video.left.emptyFiles": undefined;
+  "web.video.left.filterPlaceholder": undefined;
+  "web.video.left.manifest": undefined;
+  "web.video.left.newScene": undefined;
+  "web.video.left.noMatches": undefined;
+  "web.video.left.scenes": undefined;
+  "web.video.timeline.audioTrack": undefined;
+  "web.video.timeline.loop": undefined;
+  "web.video.timeline.noAudio": undefined;
+  "web.video.timeline.pause": undefined;
+  "web.video.timeline.play": undefined;
+  "web.video.timeline.replay": undefined;
+  "web.video.timeline.sceneTrack": undefined;
+  "web.video.timeline.stepBack": undefined;
+  "web.video.timeline.stepForward": undefined;
+  "web.video.title": undefined;
+  "web.video.topBar.exportSvg": undefined;
+  "web.video.topBar.initManifest": undefined;
+  "web.video.topBar.newProject": undefined;
+  "web.video.topBar.openFolder": undefined;
+  "web.video.topBar.refresh": undefined;
+  "web.video.topBar.reveal": undefined;
+  "web.video.topBar.save": undefined;
+  "web.video.topBar.saved": undefined;
+  "web.video.topBar.toggleEditor": undefined;
+  "web.video.topBar.unsaved": undefined;
   "web.voice.moss.bindingSummaryNote": undefined;
   "web.voice.moss.bindingSummaryTitle": undefined;
   "web.voice.moss.connecting": undefined;

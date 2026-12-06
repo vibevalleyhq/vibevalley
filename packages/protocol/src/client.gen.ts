@@ -228,6 +228,16 @@ export abstract class VibeValleyApiMethods {
     codeCommitFiles: (a: T.HostCodeCommitFilesPayload, options?: { signal?: AbortSignal }): Promise<T.HostGitFileRow[]> => this.call("host.codeCommitFiles", a, options),
     /** Fuzzy file search over the active repository index for `/code`. */
     codeSearchFiles: (a: T.HostCodeSearchFilesPayload, options?: { signal?: AbortSignal }): Promise<T.HostPaletteFileMatch[]> => this.call("host.codeSearchFiles", a, options),
+    /** Scans a local directory-based Dolly video project for `/video`. */
+    videoScan: (a: T.HostVideoScanPayload, options?: { signal?: AbortSignal }): Promise<T.HostVideoProject> => this.call("host.videoScan", a, options),
+    /** Scaffolds a fresh local Dolly video project folder (`dolly.json` + starter scenes) for `/video`. */
+    videoInit: (a: T.HostVideoInitPayload, options?: { signal?: AbortSignal }): Promise<T.HostVideoProject> => this.call("host.videoInit", a, options),
+    /** Reads a UTF-8 file confined inside a local Dolly video project directory. */
+    videoReadFile: (a: T.HostVideoReadFilePayload, options?: { signal?: AbortSignal }): Promise<T.HostVideoFileContent> => this.call("host.videoReadFile", a, options),
+    /** Writes a UTF-8 file confined inside a local Dolly video project directory. */
+    videoWriteFile: (a: T.HostVideoWriteFilePayload, options?: { signal?: AbortSignal }): Promise<T.HostVideoWriteResult> => this.call("host.videoWriteFile", a, options),
+    /** Exports a deterministic SVG frame of a Dolly project scene via `v-dolly`. */
+    videoExportFrame: (a: T.HostVideoExportFramePayload, options?: { signal?: AbortSignal }): Promise<T.HostVideoExportResult> => this.call("host.videoExportFrame", a, options),
   };
 
   readonly issue = {

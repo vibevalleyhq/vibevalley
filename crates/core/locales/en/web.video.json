@@ -1,0 +1,52 @@
+{
+  "title": "Video Workbench",
+  "empty": {
+    "title": "Open or create a local Dolly video project",
+    "body": "Organize video projects in standalone local folders (dolly.json + scenes/*.js + assets/) like code repositories, with pure-Rust native rendering and live editing.",
+    "openFolder": "Open folder",
+    "newProject": "New Dolly project",
+    "recent": "Recent project folders"
+  },
+  "topBar": {
+    "openFolder": "Open folder",
+    "newProject": "New project",
+    "initManifest": "Init dolly.json",
+    "refresh": "Refresh",
+    "reveal": "Reveal in Finder",
+    "save": "Save",
+    "saved": "Saved",
+    "unsaved": "Unsaved",
+    "exportSvg": "Export frame SVG",
+    "toggleEditor": "Code pane"
+  },
+  "left": {
+    "filterPlaceholder": "Filter scenes, scripts, or assets…",
+    "scenes": "Scenes & scripts",
+    "manifest": "Manifest",
+    "audio": "Audio tracks",
+    "assets": "Assets",
+    "newScene": "New scene",
+    "emptyFiles": "No .js or .json scene files in this folder yet",
+    "noMatches": "No matching files"
+  },
+  "timeline": {
+    "play": "Play",
+    "pause": "Pause",
+    "replay": "Replay",
+    "stepBack": "Previous frame",
+    "stepForward": "Next frame",
+    "loop": "Loop",
+    "sceneTrack": "Scenes",
+    "audioTrack": "Audio",
+    "noAudio": "Place .wav / .mp3 files in the project folder to list audio tracks"
+  },
+  "inspector": {
+    "editorTitle": "Scene source",
+    "nodes": "{n} nodes",
+    "invalid": "Scene error",
+    "saveHint": "⌘S to save to disk",
+    "savedToast": "Saved {path}",
+    "exportedToast": "Exported frame to {path}",
+    "initedToast": "Initialized project {name}"
+  }
+}

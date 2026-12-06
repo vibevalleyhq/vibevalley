@@ -7,6 +7,7 @@
 
 pub mod core;
 pub mod poster;
+pub mod project;
 pub mod runtime;
 pub mod scene;
 pub mod video;
@@ -18,5 +19,9 @@ pub use v_gfx as gfx;
 pub use poster::{
     AnimNumber, DollyError, DollyNode, DollySceneSpec, DollySourceKind, DollyTrack, EaseKind, Keyframe, SpringConfig, evaluate_dolly_frame,
     render_dolly_poster_svg, validate_dolly_source,
+};
+pub use project::{
+    DollyAudioTrackEntry, DollyProjectFile, DollyProjectFileKind, DollyProjectManifest, DollyProjectSnapshot, DollySceneEntry, export_project_frame_svg,
+    init_project_dir, read_project_file, scan_project_dir, write_project_file,
 };
 pub use runtime::{DollyRuntimeLimits, DollyScriptEval, DollySourceInspection, evaluate_dolly_script, inspect_dolly_source};

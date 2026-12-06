@@ -1,0 +1,560 @@
+//! Pure-Rust local directory Dolly video project scanner, scaffolder, and safe file I/O.
+//!
+//! Mirrors `/code`'s local-folder workflow: every Dolly video project is a plain directory on disk
+//! (`dolly.json` manifest + `scenes/*.js|*.json` + `audio/` + `assets/`), Git-friendly and directly
+//! editable by both humans and coding agents.
+
+use std::fs;
+use std::path::{Component, Path, PathBuf};
+use std::time::UNIX_EPOCH;
+
+use serde::{Deserialize, Serialize};
+
+const MAX_TEXT_FILE_BYTES: u64 = 2 * 1024 * 1024;
+const MAX_SCAN_DEPTH: usize = 4;
+const MAX_SCAN_FILES: usize = 512;
+
+/// Classification of a file inside a local Dolly project directory.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum DollyProjectFileKind {
+    Manifest,
+    Script,
+    Spec,
+    Audio,
+    Asset,
+    Other,
+}
+
+/// One scene segment in `dolly.json`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DollySceneEntry {
+    pub id: String,
+    pub label: String,
+    pub file: String,
+    #[serde(default)]
+    pub start_secs: f64,
+    #[serde(default = "default_scene_duration")]
+    pub duration_secs: f64,
+}
+
+/// One audio track entry in `dolly.json`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DollyAudioTrackEntry {
+    pub id: String,
+    pub label: String,
+    pub file: String,
+    #[serde(default)]
+    pub start_secs: f64,
+    #[serde(default = "default_audio_gain")]
+    pub gain: f64,
+}
+
+fn default_version() -> u32 {
+    1
+}
+fn default_width() -> u32 {
+    1280
+}
+fn default_height() -> u32 {
+    720
+}
+fn default_fps() -> f64 {
+    30.0
+}
+fn default_scene_duration() -> f64 {
+    3.0
+}
+fn default_audio_gain() -> f64 {
+    1.0
+}
+
+/// Project manifest stored in `<root>/dolly.json`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DollyProjectManifest {
+    #[serde(default = "default_version")]
+    pub version: u32,
+    pub name: String,
+    #[serde(default = "default_width")]
+    pub width: u32,
+    #[serde(default = "default_height")]
+    pub height: u32,
+    #[serde(default = "default_fps")]
+    pub fps: f64,
+    #[serde(default = "default_scene_duration")]
+    pub duration_secs: f64,
+    #[serde(default)]
+    pub entry: String,
+    #[serde(default)]
+    pub scenes: Vec<DollySceneEntry>,
+    #[serde(default)]
+    pub audio_tracks: Vec<DollyAudioTrackEntry>,
+}
+
+/// Metadata for a discovered file inside a local Dolly project directory.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DollyProjectFile {
+    pub path: String,
+    pub name: String,
+    pub kind: DollyProjectFileKind,
+    pub bytes: u64,
+    pub modified_ms: u64,
+}
+
+/// Complete scanned snapshot of a local Dolly video project directory.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DollyProjectSnapshot {
+    pub root: String,
+    pub name: String,
+    pub has_manifest: bool,
+    pub manifest: DollyProjectManifest,
+    pub files: Vec<DollyProjectFile>,
+    pub active_entry: Option<String>,
+}
+
+fn classify_file(rel: &str) -> DollyProjectFileKind {
+    if rel == "dolly.json" {
+        return DollyProjectFileKind::Manifest;
+    }
+    let ext = Path::new(rel)
+        .extension()
+        .and_then(|s| s.to_str())
+        .map(str::to_ascii_lowercase)
+        .unwrap_or_default();
+    match ext.as_str() {
+        "js" | "mjs" | "cjs" | "ts" => DollyProjectFileKind::Script,
+        "json" => DollyProjectFileKind::Spec,
+        "wav" | "mp3" | "m4a" | "ogg" | "flac" => DollyProjectFileKind::Audio,
+        "png" | "jpg" | "jpeg" | "webp" | "svg" | "mp4" | "mov" => DollyProjectFileKind::Asset,
+        _ => DollyProjectFileKind::Other,
+    }
+}
+
+fn should_skip_dir(name: &str) -> bool {
+    name.starts_with('.') || matches!(name, "node_modules" | "target" | "dist" | "build")
+}
+
+fn walk_dir(root: &Path, current: &Path, depth: usize, out: &mut Vec<DollyProjectFile>) -> Result<(), String> {
+    if depth > MAX_SCAN_DEPTH || out.len() >= MAX_SCAN_FILES {
+        return Ok(());
+    }
+    let rd = fs::read_dir(current).map_err(|e| format!("failed to read directory {}: {e}", current.display()))?;
+    let mut entries: Vec<_> = rd.filter_map(Result::ok).collect();
+    entries.sort_by_key(|e| e.file_name());
+
+    for entry in entries {
+        if out.len() >= MAX_SCAN_FILES {
+            break;
+        }
+        let path = entry.path();
+        let file_name = entry.file_name().to_string_lossy().into_owned();
+        if file_name == ".DS_Store" {
+            continue;
+        }
+        let Ok(meta) = entry.metadata() else {
+            continue;
+        };
+        if meta.is_dir() {
+            if should_skip_dir(&file_name) {
+                continue;
+            }
+            walk_dir(root, &path, depth + 1, out)?;
+        } else if meta.is_file() {
+            let Ok(rel_path) = path.strip_prefix(root) else {
+                continue;
+            };
+            let rel = rel_path.to_string_lossy().replace('\\', "/");
+            let modified_ms = meta
+                .modified()
+                .ok()
+                .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
+                .map_or(0, |d| d.as_millis() as u64);
+            out.push(DollyProjectFile {
+                kind: classify_file(&rel),
+                name: file_name,
+                path: rel,
+                bytes: meta.len(),
+                modified_ms,
+            });
+        }
+    }
+    Ok(())
+}
+
+/// Validates and resolves `rel_path` strictly inside `root` (prevents `..` or symlink escape).
+pub fn resolve_confined_path(root: &Path, rel_path: &str, must_exist: bool) -> Result<PathBuf, String> {
+    let trimmed = rel_path.trim().trim_start_matches("./");
+    if trimmed.is_empty() {
+        return Err("project relative path must not be empty".to_owned());
+    }
+    let rel = Path::new(trimmed);
+    if rel.is_absolute() {
+        return Err("project file path must be relative to project root".to_owned());
+    }
+    for comp in rel.components() {
+        match comp {
+            Component::Normal(_) => {}
+            _ => return Err(format!("invalid path component in `{trimmed}`")),
+        }
+    }
+    let canon_root = fs::canonicalize(root).map_err(|e| format!("invalid project root {}: {e}", root.display()))?;
+    let joined = canon_root.join(rel);
+    if must_exist {
+        let canon = fs::canonicalize(&joined).map_err(|e| format!("project file `{trimmed}` not found: {e}"))?;
+        if !canon.starts_with(&canon_root) {
+            return Err(format!("path `{trimmed}` escapes project root"));
+        }
+        Ok(canon)
+    } else {
+        if let Some(parent) = joined.parent()
+            && parent.exists()
+        {
+            let canon_parent = fs::canonicalize(parent).map_err(|e| format!("invalid parent directory: {e}"))?;
+            if !canon_parent.starts_with(&canon_root) {
+                return Err(format!("path `{trimmed}` escapes project root"));
+            }
+        }
+        Ok(joined)
+    }
+}
+
+/// Scans a local folder into a [`DollyProjectSnapshot`].
+pub fn scan_project_dir(root: &Path) -> Result<DollyProjectSnapshot, String> {
+    if !root.exists() || !root.is_dir() {
+        return Err(format!("project directory does not exist: {}", root.display()));
+    }
+    let canon_root = fs::canonicalize(root).map_err(|e| format!("failed to canonicalize {}: {e}", root.display()))?;
+    let folder_name = canon_root
+        .file_name()
+        .and_then(|s| s.to_str())
+        .filter(|s| !s.trim().is_empty())
+        .unwrap_or("Dolly Project")
+        .to_owned();
+
+    let mut files = Vec::new();
+    walk_dir(&canon_root, &canon_root, 0, &mut files)?;
+    files.sort_by(|a, b| a.kind.cmp(&b.kind).then_with(|| a.path.cmp(&b.path)));
+
+    let manifest_path = canon_root.join("dolly.json");
+    let (has_manifest, manifest) = if manifest_path.is_file() {
+        let raw = fs::read_to_string(&manifest_path).map_err(|e| format!("failed to read dolly.json: {e}"))?;
+        let parsed: DollyProjectManifest = serde_json::from_str(&raw).map_err(|e| format!("invalid dolly.json: {e}"))?;
+        (true, parsed)
+    } else {
+        let mut scenes = Vec::new();
+        let mut cursor = 0.0;
+        for f in files
+            .iter()
+            .filter(|f| matches!(f.kind, DollyProjectFileKind::Script | DollyProjectFileKind::Spec))
+        {
+            let stem = Path::new(&f.name).file_stem().and_then(|s| s.to_str()).unwrap_or(&f.name).to_owned();
+            scenes.push(DollySceneEntry {
+                id: stem.clone(),
+                label: stem,
+                file: f.path.clone(),
+                start_secs: cursor,
+                duration_secs: 3.0,
+            });
+            cursor += 3.0;
+        }
+        let entry = scenes.first().map(|s| s.file.clone()).unwrap_or_default();
+        let total = if cursor > 0.0 { cursor } else { 3.0 };
+        let audio_tracks = files
+            .iter()
+            .filter(|f| f.kind == DollyProjectFileKind::Audio)
+            .enumerate()
+            .map(|(i, f)| DollyAudioTrackEntry {
+                id: format!("audio-{}", i + 1),
+                label: f.name.clone(),
+                file: f.path.clone(),
+                start_secs: 0.0,
+                gain: 1.0,
+            })
+            .collect();
+        (
+            false,
+            DollyProjectManifest {
+                version: 1,
+                name: folder_name.clone(),
+                width: 1280,
+                height: 720,
+                fps: 30.0,
+                duration_secs: total,
+                entry,
+                scenes,
+                audio_tracks,
+            },
+        )
+    };
+
+    let active_entry = if !manifest.entry.is_empty() && files.iter().any(|f| f.path == manifest.entry) {
+        Some(manifest.entry.clone())
+    } else if let Some(first_scene) = manifest.scenes.first().filter(|s| files.iter().any(|f| f.path == s.file)) {
+        Some(first_scene.file.clone())
+    } else {
+        files
+            .iter()
+            .find(|f| matches!(f.kind, DollyProjectFileKind::Script | DollyProjectFileKind::Spec))
+            .map(|f| f.path.clone())
+    };
+
+    Ok(DollyProjectSnapshot {
+        root: canon_root.display().to_string(),
+        name: if manifest.name.trim().is_empty() {
+            folder_name
+        } else {
+            manifest.name.clone()
+        },
+        has_manifest,
+        manifest,
+        files,
+        active_entry,
+    })
+}
+
+/// Scaffolds a ready-to-play local Dolly video project folder if `dolly.json` does not yet exist.
+pub fn init_project_dir(root: &Path, name: Option<&str>) -> Result<DollyProjectSnapshot, String> {
+    fs::create_dir_all(root).map_err(|e| format!("failed to create project directory {}: {e}", root.display()))?;
+    let manifest_path = root.join("dolly.json");
+    if manifest_path.is_file() {
+        return scan_project_dir(root);
+    }
+
+    let project_name = name
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(ToOwned::to_owned)
+        .or_else(|| root.file_name().and_then(|s| s.to_str()).map(ToOwned::to_owned))
+        .unwrap_or_else(|| "Dolly Video".to_owned());
+
+    fs::create_dir_all(root.join("scenes")).map_err(|e| format!("failed to create scenes/: {e}"))?;
+    fs::create_dir_all(root.join("assets")).map_err(|e| format!("failed to create assets/: {e}"))?;
+
+    let manifest = DollyProjectManifest {
+        version: 1,
+        name: project_name.clone(),
+        width: 960,
+        height: 540,
+        fps: 30.0,
+        duration_secs: 6.0,
+        entry: "scenes/intro.js".to_owned(),
+        scenes: vec![
+            DollySceneEntry {
+                id: "intro".to_owned(),
+                label: "Intro Card".to_owned(),
+                file: "scenes/intro.js".to_owned(),
+                start_secs: 0.0,
+                duration_secs: 3.0,
+            },
+            DollySceneEntry {
+                id: "spring".to_owned(),
+                label: "Spring Trio".to_owned(),
+                file: "scenes/spring.js".to_owned(),
+                start_secs: 3.0,
+                duration_secs: 3.0,
+            },
+        ],
+        audio_tracks: Vec::new(),
+    };
+
+    let manifest_json = serde_json::to_string_pretty(&manifest).map_err(|e| e.to_string())?;
+    fs::write(&manifest_path, manifest_json).map_err(|e| format!("failed to write dolly.json: {e}"))?;
+
+    let intro_js = format!(
+        r##"function scene(t) {{
+  const p = dolly.ease("cubicOut", Math.min(1, t / 2.2));
+  const bounce = dolly.ease("outBack", Math.min(1, Math.max(0, (t - 0.2) / 1.4)));
+  return {{
+    width: 960,
+    height: 540,
+    duration: 3.0,
+    background: "var(--vv-page)",
+    gradients: [
+      {{
+        kind: "linearGradient",
+        id: "heroGrad",
+        x1: 0,
+        y1: 0,
+        x2: 1,
+        y2: 1,
+        stops: [
+          {{ offset: 0, color: "#c96442" }},
+          {{ offset: 1, color: "#d97757" }}
+        ]
+      }}
+    ],
+    root: {{
+      kind: "node",
+      children: [
+        {{
+          kind: "rect",
+          id: "frame",
+          x: 40,
+          y: 40,
+          width: 880,
+          height: 460,
+          radius: 20,
+          fill: "var(--vv-surface)",
+          stroke: "var(--vv-line)",
+          strokeWidth: 1.5
+        }},
+        {{
+          kind: "txt",
+          id: "tag",
+          x: 84,
+          y: 96,
+          text: "V-DOLLY STUDIO · PURE RUST ENGINE",
+          fontSize: 13,
+          fontWeight: "600",
+          fill: "var(--vv-accent)"
+        }},
+        {{
+          kind: "rect",
+          id: "hero-card",
+          x: 84 + p * 340,
+          y: 164,
+          width: 320,
+          height: 148,
+          radius: 18,
+          scale: 0.9 + 0.1 * bounce,
+          fill: "url(#heroGrad)",
+          stroke: "#b25233",
+          strokeWidth: 1.5,
+          label: "{title}"
+        }},
+        {{
+          kind: "line",
+          id: "bar-bg",
+          x1: 84,
+          y1: 420,
+          x2: 876,
+          y2: 420,
+          stroke: "var(--vv-line)",
+          strokeWidth: 6
+        }},
+        {{
+          kind: "line",
+          id: "bar-fill",
+          x1: 84,
+          y1: 420,
+          x2: 876,
+          y2: 420,
+          stroke: "var(--vv-accent)",
+          strokeWidth: 6,
+          start: 0,
+          end: Math.max(0.02, p)
+        }}
+      ]
+    }}
+  }};
+}}
+"##,
+        title = project_name.replace('"', "")
+    );
+    fs::write(root.join("scenes/intro.js"), intro_js).map_err(|e| format!("failed to write scenes/intro.js: {e}"))?;
+
+    let spring_js = r#"scene(({ Layout, Rect, useTime, spring }) => {
+  const t = useTime();
+  const s1 = spring({ mass: 1, stiffness: 180, damping: 15, from: 0.72, to: 1, delay: 0.05 }, t);
+  const s2 = spring({ mass: 1, stiffness: 180, damping: 15, from: 0.72, to: 1, delay: 0.25 }, t);
+  const s3 = spring({ mass: 1, stiffness: 180, damping: 15, from: 0.72, to: 1, delay: 0.45 }, t);
+  return Layout({
+    direction: "row",
+    gap: 24,
+    padding: 40,
+    align: "center",
+    justify: "center",
+    children: [
+      Rect({ id: "card-a", width: 170, height: 96, radius: 14, scale: s1, fill: "var(--vv-surface)", stroke: "var(--vv-line)", label: "Scene A" }),
+      Rect({ id: "card-b", width: 170, height: 96, radius: 14, scale: s2, fill: "var(--vv-warn-soft)", stroke: "var(--vv-wheat)", label: "Scene B" }),
+      Rect({ id: "card-c", width: 170, height: 96, radius: 14, scale: s3, fill: "var(--vv-ok-soft)", stroke: "var(--vv-accent)", label: "Scene C" }),
+    ],
+  });
+});
+"#;
+    fs::write(root.join("scenes/spring.js"), spring_js).map_err(|e| format!("failed to write scenes/spring.js: {e}"))?;
+
+    scan_project_dir(root)
+}
+
+/// Reads a UTF-8 file confined inside `root`.
+pub fn read_project_file(root: &Path, rel_path: &str) -> Result<String, String> {
+    let target = resolve_confined_path(root, rel_path, true)?;
+    let meta = fs::metadata(&target).map_err(|e| format!("failed to stat `{rel_path}`: {e}"))?;
+    if !meta.is_file() {
+        return Err(format!("`{rel_path}` is not a regular file"));
+    }
+    if meta.len() > MAX_TEXT_FILE_BYTES {
+        return Err(format!("`{rel_path}` exceeds {} byte limit", MAX_TEXT_FILE_BYTES));
+    }
+    fs::read_to_string(&target).map_err(|e| format!("failed to read `{rel_path}` as UTF-8: {e}"))
+}
+
+/// Writes UTF-8 `content` to `rel_path` confined inside `root`, returning `(bytes, sha256)`.
+pub fn write_project_file(root: &Path, rel_path: &str, content: &str) -> Result<(usize, String), String> {
+    let target = resolve_confined_path(root, rel_path, false)?;
+    if let Some(parent) = target.parent() {
+        fs::create_dir_all(parent).map_err(|e| format!("failed to create parent directory: {e}"))?;
+    }
+    fs::write(&target, content.as_bytes()).map_err(|e| format!("failed to write `{rel_path}`: {e}"))?;
+    let sha = v_gfx::raster::image_io::sha256_hex(content.as_bytes());
+    Ok((content.len(), sha))
+}
+
+/// Evaluates `entry` inside `root` at `time_secs` and writes a deterministic SVG frame to `out_path`.
+pub fn export_project_frame_svg(root: &Path, entry: &str, time_secs: f64, dark: bool, out_path: &Path) -> Result<(usize, String), String> {
+    let source = read_project_file(root, entry)?;
+    let svg = crate::render_dolly_poster_svg(&source, Some(time_secs), dark)?;
+    if let Some(parent) = out_path.parent()
+        && !parent.as_os_str().is_empty()
+    {
+        fs::create_dir_all(parent).map_err(|e| format!("failed to create export dir: {e}"))?;
+    }
+    fs::write(out_path, svg.as_bytes()).map_err(|e| format!("failed to write {}: {e}", out_path.display()))?;
+    let sha = v_gfx::raster::image_io::sha256_hex(svg.as_bytes());
+    Ok((svg.len(), sha))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn init_scan_read_write_and_export_project_dir_end_to_end() {
+        let base = std::env::temp_dir().join(format!("v-dolly-proj-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&base);
+        let snap = init_project_dir(&base, Some("Launch Demo")).expect("init project");
+        assert!(snap.has_manifest);
+        assert_eq!(snap.name, "Launch Demo");
+        assert_eq!(snap.active_entry.as_deref(), Some("scenes/intro.js"));
+        assert!(snap.files.iter().any(|f| f.path == "dolly.json"));
+        assert!(snap.files.iter().any(|f| f.path == "scenes/intro.js"));
+        assert!(snap.files.iter().any(|f| f.path == "scenes/spring.js"));
+
+        // Path traversal must be rejected.
+        assert!(read_project_file(&base, "../etc/passwd").is_err());
+        assert!(write_project_file(&base, "/tmp/escape.js", "bad").is_err());
+
+        // Safe write & export.
+        let (bytes, sha) = write_project_file(
+            &base,
+            "scenes/custom.json",
+            r##"{"width":320,"height":180,"duration":2.0,"root":{"kind":"rect","id":"r","width":80,"height":40,"fill":"#c96442"}}"##,
+        )
+        .expect("write custom scene");
+        assert!(bytes > 20 && sha.len() == 64);
+
+        let out_svg = base.join("out/frame.svg");
+        let (svg_bytes, svg_sha) = export_project_frame_svg(&base, "scenes/intro.js", 1.0, false, &out_svg).expect("export svg");
+        assert!(svg_bytes > 100 && svg_sha.len() == 64);
+        let exported = fs::read_to_string(&out_svg).expect("read exported svg");
+        assert!(exported.contains("<svg") && exported.contains("Launch Demo"));
+
+        let _ = fs::remove_dir_all(&base);
+    }
+}

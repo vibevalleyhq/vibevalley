@@ -173,6 +173,16 @@ host_endpoints! {
     CodeCommitFiles "host.codeCommitFiles" (HostCodeCommitFilesPayload) -> (Vec<HostGitFileRow>);
     /// Fuzzy file search over the active repository index for `/code`.
     CodeSearchFiles "host.codeSearchFiles" (HostCodeSearchFilesPayload) -> (Vec<HostPaletteFileMatch>);
+    /// Scans a local directory-based Dolly video project for `/video`.
+    VideoScan "host.videoScan" (HostVideoScanPayload) -> (HostVideoProject);
+    /// Scaffolds a fresh local Dolly video project folder (`dolly.json` + starter scenes) for `/video`.
+    VideoInit "host.videoInit" (HostVideoInitPayload) -> (HostVideoProject);
+    /// Reads a UTF-8 file confined inside a local Dolly video project directory.
+    VideoReadFile "host.videoReadFile" (HostVideoReadFilePayload) -> (HostVideoFileContent);
+    /// Writes a UTF-8 file confined inside a local Dolly video project directory.
+    VideoWriteFile "host.videoWriteFile" (HostVideoWriteFilePayload) -> (HostVideoWriteResult);
+    /// Exports a deterministic SVG frame of a Dolly project scene via `v-dolly`.
+    VideoExportFrame "host.videoExportFrame" (HostVideoExportFramePayload) -> (HostVideoExportResult);
 }
 
 host_pushes! {

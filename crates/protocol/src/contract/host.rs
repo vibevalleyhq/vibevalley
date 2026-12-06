@@ -871,6 +871,134 @@ crate::wire_types! {
         pub name: String,
         pub git: bool,
     }
+
+    /// Classification of a file inside a local Dolly video project folder.
+    #[derive(Default, Eq)]
+    pub enum HostVideoFileKind {
+        Manifest,
+        Script,
+        Spec,
+        Audio,
+        Asset,
+        #[default]
+        Other,
+    }
+
+    /// One scene segment in a local Dolly video project manifest (`dolly.json`).
+    #[derive(Default)]
+    pub struct HostVideoSceneEntry {
+        pub id: String,
+        pub label: String,
+        pub file: String,
+        pub start_secs: f64,
+        pub duration_secs: f64,
+    }
+
+    /// One audio track entry in a local Dolly video project manifest (`dolly.json`).
+    #[derive(Default)]
+    pub struct HostVideoAudioTrack {
+        pub id: String,
+        pub label: String,
+        pub file: String,
+        pub start_secs: f64,
+        pub gain: f64,
+    }
+
+    /// One discovered file inside a local Dolly video project folder.
+    #[derive(Default, Eq)]
+    pub struct HostVideoProjectFile {
+        pub path: String,
+        pub name: String,
+        pub kind: HostVideoFileKind,
+        pub bytes: u64,
+        pub modified_ms: u64,
+    }
+
+    /// Scanned snapshot of a local directory-based Dolly video project (`host.videoScan` / `host.videoInit`).
+    #[derive(Default)]
+    pub struct HostVideoProject {
+        pub root: String,
+        pub name: String,
+        pub has_manifest: bool,
+        pub width: u32,
+        pub height: u32,
+        pub fps: f64,
+        pub duration_secs: f64,
+        pub entry: String,
+        pub active_entry: Option<String>,
+        pub scenes: Vec<HostVideoSceneEntry>,
+        pub audio_tracks: Vec<HostVideoAudioTrack>,
+        pub files: Vec<HostVideoProjectFile>,
+    }
+
+    /// Request payload for `host.videoScan`.
+    #[derive(Default, Eq)]
+    pub struct HostVideoScanPayload {
+        pub root: String,
+    }
+
+    /// Request payload for `host.videoInit`.
+    #[derive(Default, Eq)]
+    pub struct HostVideoInitPayload {
+        pub root: String,
+        #[serde(default)]
+        pub name: Option<String>,
+    }
+
+    /// Request payload for `host.videoReadFile`.
+    #[derive(Default, Eq)]
+    pub struct HostVideoReadFilePayload {
+        pub root: String,
+        pub path: String,
+    }
+
+    /// UTF-8 file contents returned by `host.videoReadFile`.
+    #[derive(Default, Eq)]
+    pub struct HostVideoFileContent {
+        pub path: String,
+        pub content: String,
+        pub bytes: usize,
+    }
+
+    /// Request payload for `host.videoWriteFile`.
+    #[derive(Default, Eq)]
+    pub struct HostVideoWriteFilePayload {
+        pub root: String,
+        pub path: String,
+        pub content: String,
+    }
+
+    /// Write receipt returned by `host.videoWriteFile`.
+    #[derive(Default, Eq)]
+    pub struct HostVideoWriteResult {
+        pub path: String,
+        pub bytes: usize,
+        pub sha256: String,
+    }
+
+    /// Request payload for `host.videoExportFrame`.
+    #[derive(Default)]
+    pub struct HostVideoExportFramePayload {
+        pub root: String,
+        pub entry: String,
+        pub time_secs: f64,
+        #[serde(default)]
+        pub dark: bool,
+        #[serde(default)]
+        pub out_path: Option<String>,
+    }
+
+    /// Export receipt returned by `host.videoExportFrame`.
+    #[derive(Default, Eq)]
+    pub struct HostVideoExportResult {
+        pub saved: bool,
+        #[serde(default)]
+        pub out_path: Option<String>,
+        #[serde(default)]
+        pub bytes: usize,
+        #[serde(default)]
+        pub sha256: Option<String>,
+    }
 }
 
 /// Native live-voice playback/call phase (`host.voice*`).
@@ -1339,6 +1467,16 @@ pub enum HostOp {
     CodeCommitFiles(HostCodeCommitFilesPayload),
     #[serde(rename = "host.codeSearchFiles")]
     CodeSearchFiles(HostCodeSearchFilesPayload),
+    #[serde(rename = "host.videoScan")]
+    VideoScan(HostVideoScanPayload),
+    #[serde(rename = "host.videoInit")]
+    VideoInit(HostVideoInitPayload),
+    #[serde(rename = "host.videoReadFile")]
+    VideoReadFile(HostVideoReadFilePayload),
+    #[serde(rename = "host.videoWriteFile")]
+    VideoWriteFile(HostVideoWriteFilePayload),
+    #[serde(rename = "host.videoExportFrame")]
+    VideoExportFrame(HostVideoExportFramePayload),
 }
 
 impl HostOp {
@@ -1398,6 +1536,11 @@ impl HostOp {
             HostOp::VdpCall(_) => "host.vdpCall",
             HostOp::CodeCommitFiles(_) => "host.codeCommitFiles",
             HostOp::CodeSearchFiles(_) => "host.codeSearchFiles",
+            HostOp::VideoScan(_) => "host.videoScan",
+            HostOp::VideoInit(_) => "host.videoInit",
+            HostOp::VideoReadFile(_) => "host.videoReadFile",
+            HostOp::VideoWriteFile(_) => "host.videoWriteFile",
+            HostOp::VideoExportFrame(_) => "host.videoExportFrame",
         }
     }
 
@@ -1510,6 +1653,17 @@ impl HostOp {
             "host.codeSearchFiles" => serde_json::from_value(payload)
                 .map(HostOp::CodeSearchFiles)
                 .map_err(|e| format!("codeSearchFiles: {e}")),
+            "host.videoScan" => serde_json::from_value(payload).map(HostOp::VideoScan).map_err(|e| format!("videoScan: {e}")),
+            "host.videoInit" => serde_json::from_value(payload).map(HostOp::VideoInit).map_err(|e| format!("videoInit: {e}")),
+            "host.videoReadFile" => serde_json::from_value(payload)
+                .map(HostOp::VideoReadFile)
+                .map_err(|e| format!("videoReadFile: {e}")),
+            "host.videoWriteFile" => serde_json::from_value(payload)
+                .map(HostOp::VideoWriteFile)
+                .map_err(|e| format!("videoWriteFile: {e}")),
+            "host.videoExportFrame" => serde_json::from_value(payload)
+                .map(HostOp::VideoExportFrame)
+                .map_err(|e| format!("videoExportFrame: {e}")),
             other => Err(format!("the host has no op {other}")),
         }
     }
@@ -1580,6 +1734,19 @@ crate::typescript::module! {
     QrMatrix,
     HostLocalFile,
     HostLocalFolder,
+    HostVideoFileKind,
+    HostVideoSceneEntry,
+    HostVideoAudioTrack,
+    HostVideoProjectFile,
+    HostVideoProject,
+    HostVideoScanPayload,
+    HostVideoInitPayload,
+    HostVideoReadFilePayload,
+    HostVideoFileContent,
+    HostVideoWriteFilePayload,
+    HostVideoWriteResult,
+    HostVideoExportFramePayload,
+    HostVideoExportResult,
     HostLiveVoicePhase,
     HostLiveVoiceState,
     HostAsrPhase,
@@ -1864,6 +2031,49 @@ mod tests {
                 "host.codeSearchFiles",
                 json!({ "query": "diff.rs" }),
                 HostOp::CodeSearchFiles(HostCodeSearchFilesPayload { query: "diff.rs".into() }),
+            ),
+            (
+                "host.videoScan",
+                json!({ "root": "/tmp/demo-video" }),
+                HostOp::VideoScan(HostVideoScanPayload {
+                    root: "/tmp/demo-video".into(),
+                }),
+            ),
+            (
+                "host.videoInit",
+                json!({ "root": "/tmp/demo-video", "name": "Demo" }),
+                HostOp::VideoInit(HostVideoInitPayload {
+                    root: "/tmp/demo-video".into(),
+                    name: Some("Demo".into()),
+                }),
+            ),
+            (
+                "host.videoReadFile",
+                json!({ "root": "/tmp/demo-video", "path": "scenes/intro.js" }),
+                HostOp::VideoReadFile(HostVideoReadFilePayload {
+                    root: "/tmp/demo-video".into(),
+                    path: "scenes/intro.js".into(),
+                }),
+            ),
+            (
+                "host.videoWriteFile",
+                json!({ "root": "/tmp/demo-video", "path": "scenes/intro.js", "content": "export {}" }),
+                HostOp::VideoWriteFile(HostVideoWriteFilePayload {
+                    root: "/tmp/demo-video".into(),
+                    path: "scenes/intro.js".into(),
+                    content: "export {}".into(),
+                }),
+            ),
+            (
+                "host.videoExportFrame",
+                json!({ "root": "/tmp/demo-video", "entry": "scenes/intro.js", "timeSecs": 1.0, "dark": false }),
+                HostOp::VideoExportFrame(HostVideoExportFramePayload {
+                    root: "/tmp/demo-video".into(),
+                    entry: "scenes/intro.js".into(),
+                    time_secs: 1.0,
+                    dark: false,
+                    out_path: None,
+                }),
             ),
         ];
 

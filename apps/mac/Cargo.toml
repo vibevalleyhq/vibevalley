@@ -7,6 +7,7 @@ edition = "2024"
 vibevalley-media = { workspace = true }
 v-audio = { workspace = true }
 v-core = { workspace = true }
+v-dolly = { workspace = true }
 v-telemetry = { workspace = true }
 v-gfx = { workspace = true }
 v-term = { workspace = true }

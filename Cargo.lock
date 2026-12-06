@@ -13343,6 +13343,7 @@ dependencies = [
  "v-audio",
  "v-core",
  "v-diorama",
+ "v-dolly",
  "v-gfx",
  "v-net",
  "v-telemetry",

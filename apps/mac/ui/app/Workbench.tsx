@@ -15,6 +15,7 @@ import { LibraryPage } from "../features/media";
 import { ContentShell, NotePage, PresenterPage, StandaloneNotePage } from "../features/note";
 import { ReposPage } from "../features/repo";
 import { SettingsPage } from "../features/setting";
+import { VideoPage } from "../features/video";
 import { Keyed } from "../infra/base/dom";
 import { act } from "../infra/bridge";
 import { readHostParams } from "../infra/hostParams";
@@ -157,6 +158,7 @@ const routes: readonly RouteDefinition[] = [
       page("/runtimes", "runtimes", (rest) => <RuntimesPage rest={rest()} />),
       page("/repos", "workspace", (rest) => <ReposPage rest={rest()} />),
       page("/code", "code", (rest) => <CodePage rest={rest()} />),
+      page("/video", "video", (rest) => <VideoPage rest={rest()} />),
       {
         path: "/content",
         component: () => (

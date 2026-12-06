@@ -13,6 +13,15 @@ subcommand_group!(DollyCmd => DollyAction);
 
 #[derive(Debug, Subcommand)]
 pub enum DollyAction {
+    /// Initialize a local directory-based Dolly video project (`dolly.json` + starter scenes)
+    #[command(after_help = "Examples:\n  vibevalley dolly init ./my-video\n  vibevalley dolly init ./launch-trailer --name \"Launch Trailer\" --json")]
+    Init {
+        /// Directory path to create or initialize
+        dir: PathBuf,
+        /// Optional project display name (defaults to folder name)
+        #[arg(long)]
+        name: Option<String>,
+    },
     /// Inspect a Dolly JSON spec or QuickJS-JIT motion script and print metadata + deterministic SHA-256
     #[command(after_help = "Examples:\n  vibevalley dolly inspect ./scene.json --at 0.5\n  vibevalley dolly inspect ./motion.js --at 1.0 --dark --json")]
     Inspect {
@@ -64,6 +73,13 @@ fn read_source(file: &Path) -> Result<String, Failure> {
 
 pub async fn run(client: &Client, cmd: DollyCmd) -> Done {
     match cmd.action {
+        DollyAction::Init { dir, name } => {
+            let snap = v_dolly::init_project_dir(&dir, name.as_deref()).map_err(|e| Failure::new(exit::OTHER, "dolly_init_failed", e))?;
+            client.output.show(&snap, |s| {
+                line(&[&s.name, &format!("{} files", s.files.len()), s.active_entry.as_deref().unwrap_or("-"), &s.root])
+            });
+            Ok(())
+        }
         DollyAction::Inspect { file, at, dark } => {
             let source = read_source(&file)?;
             let info = v_dolly::inspect_dolly_source(&source, Some(at), dark).map_err(|e| Failure::new(exit::USAGE, "dolly_invalid_source", e))?;
