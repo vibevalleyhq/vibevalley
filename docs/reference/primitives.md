@@ -19,6 +19,8 @@
 | `MOTION_DURATIONS` | `index.ts` |  |
 | `MOTION_ENTER_CLASSES` | `index.ts` |  |
 | `TACTILE_PRESS_CLASS` | `index.ts` | Shared tactile press transition class (always gated through `motionClass`). |
+| `ICON_NAMES` | `index.ts` | Canonical vector icon names shared across desktop (`apps/mac/ui`) and mobile (`apps/mobile`); geometry lives in `crates/rich/src/icon.rs`. |
+| `isIconName` | `index.ts` |  |
 | `mixHexColor` | `index.ts` | Tints a `#RRGGBB` or `#RRGGBBAA` hex color at `part` (0..1) over transparent (`rgba(...)`). |
 | `resolveIconTone` | `index.ts` | The theme color an icon without an explicit `color` paints with: explicit `tone`, semantic fallback (`DEFAULT_ICON_TONES`), or `"ink"`. |
 | `resolveIconColorHex` | `index.ts` | Resolves an icon's hex color: explicit `color`, else the theme color of `resolveIconTone`. |

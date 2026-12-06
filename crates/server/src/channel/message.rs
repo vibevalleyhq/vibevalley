@@ -539,7 +539,7 @@ impl Chat {
     /// `create_thread`: idempotent wrapper over [`Self::thread_under`] using
     /// the domain's internal `thread_keys` gate.
     pub async fn create_thread(&self, id: &str, request_key: Option<&str>) -> Result<String, ApiError> {
-        self.thread_keys.once(request_key, || self.host.now(), self.thread_under(id)).await
+        self.thread_keys.once(request_key, self.thread_under(id)).await
     }
 
     /// `thread_under`: the thread under a message in a channel, made if

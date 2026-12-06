@@ -116,13 +116,11 @@ describe("crates/rich/src/icon.rs SSOT icon generator", () => {
       writeFileSync(join(tempDir, "packages/protocol/src/ui/index.ts"), sharedIconsSource, "utf8");
 
       const initialDrift = runIconsGen(true, tempDir);
-      expect(initialDrift).toEqual([join(tempDir, "apps/mac/ui/design/iconPaths.gen.ts"), join(tempDir, "apps/mobile/design/iconPaths.gen.ts")]);
+      expect(initialDrift).toEqual([join(tempDir, "apps/mobile/design/iconPaths.gen.ts")]);
 
       runIconsGen(false, tempDir);
       expect(runIconsGen(true, tempDir)).toEqual([]);
-      expect(readFileSync(join(tempDir, "apps/mobile/design/iconPaths.gen.ts"), "utf8")).toBe(
-        readFileSync(join(tempDir, "apps/mac/ui/design/iconPaths.gen.ts"), "utf8"),
-      );
+      expect(readFileSync(join(tempDir, "apps/mobile/design/iconPaths.gen.ts"), "utf8")).toContain("export const ICON_PATHS");
     } finally {
       rmSync(tempDir, { recursive: true, force: true });
     }

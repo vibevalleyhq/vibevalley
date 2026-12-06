@@ -14,13 +14,14 @@ use vibevalley_protocol::{
 };
 
 use super::dispatch;
-use super::host::{AsyncRequestKeys, ChannelHost};
+use super::host::ChannelHost;
 use super::model::{ChatModel, Inner, WriteTx};
 use super::types::{
     CHANNEL_EVENT_CAPACITY, ChannelDispatched, ChannelEvent, ChannelMessageEvent, FIRST_CHANNEL, HeldBy, KEEP_CHANNELS, Noticing, QueuedDelivery, Reach,
     ThreadSubject, Write, Written, local_user_id, meta_of, meta_text, new_id, refused, to_message,
 };
 use super::words::{self, ChatTarget};
+use crate::context::AsyncRequestKeys;
 use vibevalley_store_sql::store_types::{MsgRow, NewDelivery, NewMessage, ParticipantRow};
 
 type Seater = Arc<dyn Fn(&str) + Send + Sync>;
@@ -76,6 +77,7 @@ impl Chat {
         let mut model = ChatModel::default();
         model.load(host.all_channels().await?, host.participants().await?, system_links);
         let snapshot = Arc::new(Snapshot::new(model.clone()));
+        let thread_keys = AsyncRequestKeys::new(host.clock());
         Ok(Arc::new_cyclic(|me| Chat {
             host,
             snapshot: snapshot.clone(),
@@ -84,7 +86,7 @@ impl Chat {
                 reach: Reach::default(),
                 snapshot,
             }),
-            thread_keys: AsyncRequestKeys::default(),
+            thread_keys,
             me: me.clone(),
             events: Broadcaster::new(CHANNEL_EVENT_CAPACITY),
             removals: Broadcaster::new(CHANNEL_EVENT_CAPACITY),

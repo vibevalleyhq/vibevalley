@@ -1,5 +1,7 @@
 import { t } from "@vibevalley/i18n";
-import type { HostTreeItem, SessionEvent } from "@vibevalley/protocol";
+import type { HostTreeItem, Issue, Note, PhaseView, SessionEvent } from "@vibevalley/protocol";
+
+import type { ChatPhase } from "../chatSession";
 
 export type ChatErrorKind = "network" | "model" | "rate_limit" | "quota" | "other";
 
@@ -286,4 +288,28 @@ export function computeTurnDurations(steps: readonly SessionEvent[]): ReadonlyMa
     }
   }
   return durations;
+}
+
+export function phaseFromSessionTag(tag: PhaseView["_tag"]): ChatPhase {
+  switch (tag) {
+    case "working":
+      return "working";
+    case "failed":
+      return "error";
+    case "done":
+    case "resting":
+    case "closed":
+      return "ready";
+  }
+}
+
+export function buildHashRefItems(issues: readonly Issue[], notes: readonly Note[]): HashRefItem[] {
+  const items: HashRefItem[] = [];
+  for (const issue of issues) {
+    items.push({ key: `issue:${issue.id}`, kind: "issue", token: `#${issue.number}`, title: issue.title, subtitle: issue.status });
+  }
+  for (const note of notes) {
+    items.push({ key: `note:${note.id}`, kind: "note", token: `[[${note.title}]]`, title: note.title, subtitle: note.noteType });
+  }
+  return items;
 }

@@ -1138,7 +1138,7 @@ cmd = "vpx scripts/gen/icons.ts --check"
 stage = "static"
 lane = "gen"
 resource = "light"
-inputs = ["scripts/gen/icons.ts", "crates/rich/src/icon.rs", "apps/mac/ui/design/icons.ts", "apps/mac/ui/design/iconPaths.gen.ts", "apps/mobile/design/"]
+inputs = ["scripts/gen/icons.ts", "crates/rich/src/icon.rs", "packages/protocol/src/ui/index.ts", "apps/mac/ui/design/icons.ts", "apps/mobile/design/"]
 
 [tend.tasks.gen-icons]
 cmd = "vpx scripts/gen/icons.ts"

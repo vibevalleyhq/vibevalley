@@ -65,105 +65,114 @@ export const MOTION_ENTER_CLASSES: Readonly<Record<MotionTier, string>> = {
 export const TACTILE_PRESS_CLASS = "transition-transform duration-120 ease-out active:scale-95";
 
 /** Canonical vector icon names shared across desktop (`apps/mac/ui`) and mobile (`apps/mobile`); geometry lives in `crates/rich/src/icon.rs`. */
-export type IconName =
-  | "chat"
-  | "issues"
-  | "artifacts"
-  | "media"
-  | "notes"
-  | "agents"
-  | "runtimes"
-  | "repos"
-  | "catalog"
-  | "settings"
-  | "farm"
-  | "add"
-  | "edit"
-  | "delete"
-  | "close"
-  | "search"
-  | "filter"
-  | "copy"
-  | "play"
-  | "stop"
-  | "send"
-  | "attach"
-  | "download"
-  | "upload"
-  | "generate"
-  | "understand"
-  | "mention"
-  | "command"
-  | "reply"
-  | "back"
-  | "open"
-  | "refresh"
-  | "retry"
-  | "shuffle"
-  | "more"
-  | "show"
-  | "hide"
-  | "undo"
-  | "expand"
-  | "choose"
-  | "previous"
-  | "next"
-  | "enlarge"
-  | "present"
-  | "presenter"
-  | "pdf"
-  | "collapse"
-  | "thread"
-  | "pin"
-  | "archive"
-  | "react"
-  | "record"
-  | "folder"
-  | "file"
-  | "image"
-  | "audio"
-  | "video"
-  | "clock"
-  | "calendar"
-  | "inbox"
-  | "link"
-  | "moveUp"
-  | "moveDown"
-  | "indent"
-  | "log"
-  | "info"
-  | "spend"
-  | "bug"
-  | "check"
-  | "ticked"
-  | "partly"
-  | "cross"
-  | "warn"
-  | "wait"
-  | "terminal"
-  | "web"
-  | "plug"
-  | "idea"
-  | "bolt"
-  | "appearance"
-  | "key"
-  | "memory"
-  | "skill"
-  | "call"
-  | "realtime"
-  | "devices"
-  | "themeLight"
-  | "themeDark"
-  | "themeSystem"
-  | "update"
-  | "minus"
-  | "branch"
-  | "diff"
-  | "collapseAll"
-  | "expandAll"
-  | "lock"
-  | "sidebar"
-  | "sidebarRight";
+export const ICON_NAMES = [
+  "chat",
+  "issues",
+  "artifacts",
+  "media",
+  "notes",
+  "agents",
+  "runtimes",
+  "repos",
+  "catalog",
+  "settings",
+  "farm",
+  "add",
+  "edit",
+  "delete",
+  "close",
+  "search",
+  "filter",
+  "copy",
+  "play",
+  "stop",
+  "send",
+  "attach",
+  "download",
+  "upload",
+  "generate",
+  "understand",
+  "mention",
+  "command",
+  "reply",
+  "back",
+  "open",
+  "refresh",
+  "retry",
+  "shuffle",
+  "more",
+  "show",
+  "hide",
+  "undo",
+  "expand",
+  "choose",
+  "previous",
+  "next",
+  "enlarge",
+  "present",
+  "presenter",
+  "pdf",
+  "collapse",
+  "thread",
+  "pin",
+  "archive",
+  "react",
+  "record",
+  "folder",
+  "file",
+  "image",
+  "audio",
+  "video",
+  "clock",
+  "calendar",
+  "inbox",
+  "link",
+  "moveUp",
+  "moveDown",
+  "indent",
+  "log",
+  "info",
+  "spend",
+  "bug",
+  "check",
+  "ticked",
+  "partly",
+  "cross",
+  "warn",
+  "wait",
+  "terminal",
+  "web",
+  "plug",
+  "idea",
+  "bolt",
+  "appearance",
+  "key",
+  "memory",
+  "skill",
+  "call",
+  "realtime",
+  "devices",
+  "themeLight",
+  "themeDark",
+  "themeSystem",
+  "update",
+  "minus",
+  "branch",
+  "diff",
+  "collapseAll",
+  "expandAll",
+  "lock",
+  "sidebar",
+  "sidebarRight",
+] as const;
+
+export type IconName = (typeof ICON_NAMES)[number];
+
+const ICON_NAME_SET: ReadonlySet<string> = new Set(ICON_NAMES);
+
+export function isIconName(name: string): name is IconName {
+  return ICON_NAME_SET.has(name);
+}
 
 /** Default semantic tones for status icons when callers omit both `color` and `tone`. */
 const DEFAULT_ICON_TONES: Readonly<Record<string, string>> = {

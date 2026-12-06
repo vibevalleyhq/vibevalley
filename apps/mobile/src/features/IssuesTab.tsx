@@ -1,5 +1,4 @@
-import { computed, effect, List, platform, Scroll, signal, Text, untracked, View } from "nsh";
-import { isAvailable as mobileAvailable, SegmentedControl } from "nsh/mobile";
+import { computed, effect, List, Scroll, signal, Text, untracked, View } from "nsh";
 
 import { t } from "@vibevalley/i18n";
 import {
@@ -91,8 +90,6 @@ export function IssuesTab(props: {
   const busy = act.pending;
   const statusIntents = createMobileIssueStatusIntents(() => props.session);
   const isDual = computed(() => props.layout().mode === "dual_pane");
-  // `SegmentedControl` in nsh/mobile maps to UISegmentedControl (iOS only); Android uses the pill filter bar.
-  const useNativeSegmented = mobileAvailable && platform.os === "ios";
 
   const allIssues = computed(() => props.session.board()?.issues ?? []);
   const filteredIssues = computed(() => {
@@ -117,8 +114,6 @@ export function IssuesTab(props: {
   });
   const hasCommentDraft = computed(() => currentCommentDraft().trim() !== "");
   const canSend = computed(() => !busy() && hasCommentDraft());
-  const filterItems = computed(() => FILTERS.map((kind) => ({ title: t(`shared.scope.${kind}`) })));
-  const selectedFilterIndex = computed(() => FILTERS.indexOf(filter()));
 
   const setCommentDraft = (issueId: string, value: string) => {
     if ((untracked(commentDrafts)[issueId] ?? "") === value) return;
@@ -189,42 +184,23 @@ export function IssuesTab(props: {
           placeholder={t("web.issue.page.find")}
           clearLabel={t("web.session.hub.clear")}
         />
-        <If
-          when={useNativeSegmented}
-          else={
-            <View testID="issue-filter-bar" class="flex-row items-center gap-1.5">
-              <Each of={FILTERS} key={(kind) => kind}>
-                {(kind) => (
-                  <PillButton
-                    testID={`issue-filter-${kind()}`}
-                    size="sm"
-                    tone={filter() === kind() ? "primary" : "plain"}
-                    label={t(`shared.scope.${kind()}`)}
-                    onPress={() => {
-                      hapticSelection();
-                      filter.set(kind());
-                    }}
-                    class="flex-1"
-                  />
-                )}
-              </Each>
-            </View>
-          }
-        >
-          <SegmentedControl
-            testID="issue-filter-segmented"
-            class="w-full"
-            items={filterItems()}
-            selectedIndex={selectedFilterIndex()}
-            onChange={(e) => {
-              const next = FILTERS[e.index];
-              if (next !== undefined) {
-                hapticSelection();
-                filter.set(next);
-              }
-            }}
-          />
-        </If>
+        <View testID="issue-filter-bar" class="flex-row items-center gap-1.5">
+          <Each of={FILTERS} key={(kind) => kind}>
+            {(kind) => (
+              <PillButton
+                testID={`issue-filter-${kind()}`}
+                size="sm"
+                tone={filter() === kind() ? "primary" : "plain"}
+                label={t(`shared.scope.${kind()}`)}
+                onPress={() => {
+                  hapticSelection();
+                  filter.set(kind());
+                }}
+                class="flex-1"
+              />
+            )}
+          </Each>
+        </View>
       </View>
 
       <If

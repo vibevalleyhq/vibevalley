@@ -518,9 +518,9 @@ export function parseRustIcons(rustSource: string): ParsedIconEntry[] {
 }
 
 export function parseTsIconNames(tsSource: string): string[] {
-  const match = /export\s+type\s+IconName\s*=([\s\S]*?);/u.exec(tsSource);
+  const match = /export\s+const\s+ICON_NAMES\s*=\s*\[([\s\S]*?)\]\s*as\s+const;/u.exec(tsSource) ?? /export\s+type\s+IconName\s*=([\s\S]*?);/u.exec(tsSource);
   if (!match?.[1]) {
-    throw new Error("Could not locate `export type IconName = ...;`");
+    throw new Error("Could not locate `export const ICON_NAMES = [...] as const;` or `export type IconName = ...;`");
   }
   const names: string[] = [];
   const seen = new Set<string>();
@@ -672,7 +672,7 @@ export function generateIconTargets(rootDir = root): IconTargetOutput[] {
   }
 
   const content = renderIconPathsTs(entries);
-  const targets: IconTargetOutput[] = [{ path: resolve(rootDir, "apps/mac/ui/design/iconPaths.gen.ts"), content }];
+  const targets: IconTargetOutput[] = [];
 
   const mobileDesignDir = resolve(rootDir, "apps/mobile/design");
   if (existsSync(mobileDesignDir)) {

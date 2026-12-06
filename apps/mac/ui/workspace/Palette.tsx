@@ -4,9 +4,9 @@ import { z } from "zod";
 
 import { t } from "@vibevalley/i18n";
 import type { HostPaletteFrame, HostPaletteItem, Note as NoteData, Session as SessionData } from "@vibevalley/protocol";
+import { isIconName } from "@vibevalley/protocol/ui";
 
 import { Icon } from "../design/Icon";
-import { ICON_PATHS } from "../design/iconPaths.gen";
 import type { IconName } from "../design/icons";
 import { SkeletonLines, useDelayedBusy } from "../design/Skeleton";
 import { mix, tone } from "../design/tone";
@@ -55,7 +55,6 @@ const recentSchema = z
 // Survives launches: it may name icons this version no longer has.
 const recentPalette = defineStored("palette.recent", recentSchema, []);
 
-const isIconName = (name: string): name is IconName => Object.hasOwn(ICON_PATHS, name);
 const knownIcon = (name: string | undefined): IconName | undefined => (name !== undefined && isIconName(name) ? name : undefined);
 
 function fromStored(e: { id: string; label: string; icon?: string | undefined; route?: string | undefined }): RecentPaletteEntry {
