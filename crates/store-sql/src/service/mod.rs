@@ -259,7 +259,7 @@ mod batch_tests {
                 id: format!("mem-{i}"),
                 agent: "agent-a".to_owned(),
                 kind: MemoryKind::Note,
-                scope: "global".to_owned(),
+                scope: "agent".to_owned(),
                 title: Some(format!("Title {i}")),
                 body: format!("Body {i}"),
                 repo: None,
@@ -375,23 +375,25 @@ mod batch_tests {
         let svc = Service::open(dir.path()).await.unwrap();
         let pool = svc.database.write_pool();
 
-        // 1. Corrupt enum column on remote_device (`platform`).
-        exec_raw_sql(
-            pool,
-            "INSERT INTO remote_device (id, name, platform, token_hash, scope, created_at) VALUES ('rd-bad', 'Bad', 'bogus_platform', 'hash-bad', 'all', 1)",
-        )
-        .await
-        .unwrap();
-        assert!(svc.remote.list_devices().await.is_err(), "corrupt remote_device.platform must fail loudly");
-
-        // 2. Corrupt enum column on memory (`kind`).
-        exec_raw_sql(
-            pool,
-            "INSERT INTO memory (id, agent, kind, scope, body, author, importance, created_at, updated_at, recalled) VALUES ('mem-bad', 'a1', 'bogus_kind', 'agent', 'hi', 'user', 1, 1, 1, 0)",
-        )
-        .await
-        .unwrap();
-        assert!(svc.memory.get("mem-bad").await.is_err(), "corrupt memory.kind must fail loudly");
+        // 1. Bogus enum values on remote_device (`platform`) and memory (`kind`) are rejected at write time by CHECK constraints.
+        assert!(
+            exec_raw_sql(
+                pool,
+                "INSERT INTO remote_device (id, name, platform, token_hash, scope, created_at) VALUES ('rd-bad', 'Bad', 'bogus_platform', 'hash-bad', 'all', 1)",
+            )
+            .await
+            .is_err(),
+            "remote_device.platform CHECK constraint must reject bogus enum values"
+        );
+        assert!(
+            exec_raw_sql(
+                pool,
+                "INSERT INTO memory (id, agent, kind, scope, body, author, importance, created_at, updated_at, recalled) VALUES ('mem-bad', 'a1', 'bogus_kind', 'agent', 'hi', 'user', 1, 1, 1, 0)",
+            )
+            .await
+            .is_err(),
+            "memory.kind CHECK constraint must reject bogus enum values"
+        );
 
         // 3. Corrupt JSON column on note (`human_touched_paths`).
         exec_raw_sql(

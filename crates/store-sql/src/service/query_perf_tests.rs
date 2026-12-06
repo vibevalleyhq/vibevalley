@@ -505,7 +505,7 @@ async fn run_scale_and_search_suite(svc: &Service, issue_count: i64, event_count
             id: format!("mem-s-{i}"),
             agent: "coder".to_owned(),
             kind: MemoryKind::Note,
-            scope: "global".to_owned(),
+            scope: "agent".to_owned(),
             title: Some(if i == 17 { "SQLite PRAGMA 调优".to_owned() } else { format!("Note {i}") }),
             body: if i == 17 {
                 "Use cache_size=-32000 and mmap_size for low-latency reads".to_owned()

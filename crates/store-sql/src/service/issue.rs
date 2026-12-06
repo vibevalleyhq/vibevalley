@@ -1036,6 +1036,8 @@ mod tests {
     async fn issue_comment_crud_idempotency_pagination_and_cascade() {
         let dir = tempfile::tempdir().unwrap();
         let svc = Service::open(dir.path()).await.unwrap();
+        svc.issue.put(&Issue::new("i1", 1, "Issue 1", 10)).await.unwrap();
+        svc.issue.put(&Issue::new("i2", 2, "Issue 2", 20)).await.unwrap();
 
         let (c1, inserted1) = svc
             .issue
@@ -1158,6 +1160,8 @@ mod tests {
 
         let dir = tempfile::tempdir().unwrap();
         let svc = Service::open(dir.path()).await.unwrap();
+        svc.issue.put(&Issue::new("i1", 1, "Issue 1", 10)).await.unwrap();
+        svc.issue.put(&Issue::new("i2", 2, "Issue 2", 20)).await.unwrap();
 
         let records = vec![
             IssueActivityRecord {

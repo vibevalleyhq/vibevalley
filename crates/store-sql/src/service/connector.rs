@@ -51,6 +51,16 @@ async fn forget_impl(mut db: impl ReborrowExec, id: ConnectorID, retired: &str) 
     Ok(())
 }
 
+struct OutgoingEnqueue<'a> {
+    id: ConnectorID,
+    message: &'a str,
+    pieces: &'a [String],
+    meta: Option<&'a str>,
+    at: i64,
+    available_at: i64,
+    only_if_absent: bool,
+}
+
 #[derive(Clone)]
 pub struct ConnectorService {
     db: Arc<Database>,
@@ -266,26 +276,17 @@ impl ConnectorService {
         Ok(())
     }
 
-    async fn enqueue_outgoing(
-        &self,
-        id: ConnectorID,
-        message: &str,
-        pieces: &[String],
-        meta: Option<&str>,
-        at: i64,
-        available_at: i64,
-        only_if_absent: bool,
-    ) -> DbResult<bool> {
-        if pieces.is_empty() {
+    async fn enqueue_outgoing(&self, req: OutgoingEnqueue<'_>) -> DbResult<bool> {
+        if req.pieces.is_empty() {
             return Ok(false);
         }
         v_db::tx(self.db.as_ref())
             .once(|tx| async move {
                 let mut guard = tx.conn().lock().await;
-                if only_if_absent {
+                if req.only_if_absent {
                     let exists = table(connector_outbox::TABLE)
-                        .where_eq(outbox_cols::connector, id.as_str())
-                        .where_eq(outbox_cols::message_id, message)
+                        .where_eq(outbox_cols::connector, req.id.as_str())
+                        .where_eq(outbox_cols::message_id, req.message)
                         .where_ne(outbox_cols::state, DbConnectorOutboxState::Dropped)
                         .exists(&mut *guard)
                         .await?;
@@ -295,17 +296,17 @@ impl ConnectorService {
                 }
                 table(connector_outbox::TABLE)
                     .insert_all(
-                        pieces,
+                        req.pieces,
                         |s, piece| {
-                            s.set(outbox_cols::connector, id.as_str())
-                                .set(outbox_cols::message_id, message)
+                            s.set(outbox_cols::connector, req.id.as_str())
+                                .set(outbox_cols::message_id, req.message)
                                 .set(outbox_cols::body, piece.as_str())
-                                .set(outbox_cols::meta, meta)
+                                .set(outbox_cols::meta, req.meta)
                                 .set(outbox_cols::state, DbConnectorOutboxState::Pending)
                                 .set(outbox_cols::ext_id, Option::<String>::None)
                                 .set(outbox_cols::error, Option::<String>::None)
-                                .set(outbox_cols::created_at, at)
-                                .set(outbox_cols::available_at, available_at)
+                                .set(outbox_cols::created_at, req.at)
+                                .set(outbox_cols::available_at, req.available_at)
                                 .set(outbox_cols::sent_at, Option::<i64>::None)
                                 .set(outbox_cols::locked_until, Option::<i64>::None)
                         },
@@ -318,13 +319,31 @@ impl ConnectorService {
     }
 
     pub async fn add_outgoing(&self, id: ConnectorID, message: &str, pieces: &[String], at: i64) -> DbResult<()> {
-        self.enqueue_outgoing(id, message, pieces, None, at, at, false).await?;
+        self.enqueue_outgoing(OutgoingEnqueue {
+            id,
+            message,
+            pieces,
+            meta: None,
+            at,
+            available_at: at,
+            only_if_absent: false,
+        })
+        .await?;
         Ok(())
     }
 
     /// Enqueues outgoing pieces only if `(connector, message_id)` has no non-dropped row yet.
     pub async fn add_outgoing_once(&self, id: ConnectorID, message: &str, pieces: &[String], at: i64) -> DbResult<bool> {
-        self.enqueue_outgoing(id, message, pieces, None, at, at, true).await
+        self.enqueue_outgoing(OutgoingEnqueue {
+            id,
+            message,
+            pieces,
+            meta: None,
+            at,
+            available_at: at,
+            only_if_absent: true,
+        })
+        .await
     }
 
     /// Enqueues outgoing pieces scheduled for delivery at `available_at` with optional structured
@@ -338,7 +357,16 @@ impl ConnectorService {
         at: i64,
         available_at: i64,
     ) -> DbResult<bool> {
-        self.enqueue_outgoing(id, message, pieces, meta, at, available_at, true).await
+        self.enqueue_outgoing(OutgoingEnqueue {
+            id,
+            message,
+            pieces,
+            meta,
+            at,
+            available_at,
+            only_if_absent: true,
+        })
+        .await
     }
 
     pub async fn pending_outgoing(&self, id: ConnectorID) -> DbResult<Vec<ConnectorOutgoingRow>> {

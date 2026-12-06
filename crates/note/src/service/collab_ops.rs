@@ -550,8 +550,7 @@ impl NoteManager {
             };
             let (doc, mut needs_flush) = self.load_or_bootstrap_doc(&row, &disk_files).await?;
             if doc.text_get(&path).is_none() {
-                doc.text_update_diff(&path, text)
-                    .internal_ctx(&format!("collab seed text anchor `{path}`"))?;
+                doc.text_update_diff(&path, text).internal_ctx(&format!("collab seed text anchor `{path}`"))?;
                 let seed_meta = commit_meta_for_actor(&row.by_id, Some("Seed suggestion anchor".to_string()), self.host.now());
                 doc.commit(&seed_meta).internal_ctx("collab seed anchor commit")?;
                 let _ = self.collab_cache.mark_dirty(&row.id, self.host.now());
@@ -683,8 +682,7 @@ impl NoteManager {
                             } else if path == crate::canvas::BOARD_FILE_PATH
                                 && let Ok(parsed_board) = crate::canvas::parse_board_json(&updated_text)
                             {
-                                crate::canvas::sync_canvas_full_into_doc(&ctx.doc, &parsed_board)
-                                    .internal_ctx("collab sync canvas elements")?;
+                                crate::canvas::sync_canvas_full_into_doc(&ctx.doc, &parsed_board).internal_ctx("collab sync canvas elements")?;
                                 ctx.doc
                                     .entry_set_meta(&path, "projected", &mime)
                                     .internal_ctx("collab entry meta `structure/board.json`")?;
