@@ -10,6 +10,7 @@ pub mod journal;
 pub mod mailbox;
 mod manager;
 mod news;
+mod pump;
 pub mod report;
 pub mod run;
 mod subagent;

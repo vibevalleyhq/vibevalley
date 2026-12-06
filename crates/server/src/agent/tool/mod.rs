@@ -14,6 +14,7 @@ mod registry;
 mod replies;
 pub mod resource;
 mod schema;
+mod search_canvas;
 mod shared;
 #[cfg(test)]
 mod tests;

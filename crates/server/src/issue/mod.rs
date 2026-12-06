@@ -9,6 +9,7 @@ mod actions;
 pub mod board;
 mod body;
 mod comment;
+mod digest;
 pub mod edit;
 pub mod execution_port;
 pub mod family;
