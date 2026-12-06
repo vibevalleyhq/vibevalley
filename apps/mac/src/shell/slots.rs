@@ -171,9 +171,9 @@ impl Shell {
                 detail: Some("loaded project views".into()),
             },
             crate::hosted::DebugCacheEntry {
-                name: "chatWatches".into(),
-                entries: self.workspace.chat_watches.len() as u32,
-                detail: Some("active chat status watches".into()),
+                name: "chatStatuses".into(),
+                entries: self.workspace.chat_statuses.len() as u32,
+                detail: Some("StateFeed-projected chat tab statuses".into()),
             },
         ];
         handle.update_shell(routes, caches);

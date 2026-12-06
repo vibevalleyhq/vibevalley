@@ -55,14 +55,7 @@ impl Shell {
     pub fn close_palette(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         // Reclaim the command palette's QuickJS VM immediately when hidden.
         self.overlays.palette = None;
-        if self.chrome.is_workspace() {
-            self.focus_active_pane(window, cx);
-        } else if self.chrome.native_diorama.is_some() {
-            window.focus(&self.focus, cx);
-        } else {
-            let handle = self.chrome.workbench.read(cx).focus_handle(cx);
-            window.focus(&handle, cx);
-        }
+        self.restore_surface_focus(window, cx);
         cx.notify();
     }
 
@@ -168,19 +161,25 @@ impl Shell {
             if let Some(root) = self.workspace.ws.active().map(|p| p.root().to_path_buf()) {
                 self.open_file(root.join(rel), None, window, cx);
             }
-            self.close_palette(window, cx);
+            if self.overlays.palette.is_some() {
+                self.close_palette(window, cx);
+            }
             return;
         }
         if let Some(rest) = id.strip_prefix("hit:")
             && let Some((path, line)) = rest.rsplit_once(':')
         {
             self.open_file(PathBuf::from(path), line.parse().ok(), window, cx);
-            self.close_palette(window, cx);
+            if self.overlays.palette.is_some() {
+                self.close_palette(window, cx);
+            }
             return;
         }
         if let Some(route) = id.strip_prefix("route:") {
             self.navigate_workbench(route, cx);
-            self.close_palette(window, cx);
+            if self.overlays.palette.is_some() {
+                self.close_palette(window, cx);
+            }
             return;
         }
         match id {
@@ -213,6 +212,7 @@ impl Shell {
                 self.with_workspace_project(window, cx, |_, _, _, _| {});
                 self.chrome.panel = if id == "panel.git" { Panel::Git } else { Panel::Files };
                 self.chrome.inspector_open = true;
+                self.save_settings(cx);
                 self.sync_inspector(window, cx);
                 self.push_sidebar(cx);
                 cx.notify();
@@ -236,7 +236,9 @@ impl Shell {
             "theme.toggle" => self.toggle_theme(cx),
             other => tracing::warn!(command = %other, "unknown palette command"),
         }
-        self.close_palette(window, cx);
+        if self.overlays.palette.is_some() {
+            self.close_palette(window, cx);
+        }
     }
 
     fn next_reviewable_issue_route(&self, cx: &App) -> String {

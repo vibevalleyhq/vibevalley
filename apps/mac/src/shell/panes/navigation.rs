@@ -251,7 +251,7 @@ impl Shell {
 
     pub fn layout_changed(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.ensure_panes(window, cx);
-        self.sync_chat_watches(cx);
+        self.reconcile_chat_statuses_from_feed(cx);
         self.focus_active_pane(window, cx);
         self.schedule_save(cx);
         self.push_sidebar(cx);

@@ -1,8 +1,6 @@
 use std::path::PathBuf;
 
 use gpui::{AppContext as _, Context, Window};
-use serde_json::json;
-use vibevalley_server::gateway::bridge::ServerExt as _;
 use vibevalley_workspace::{PaneKind, ProjectId, TabId};
 
 use super::super::Shell;
@@ -122,7 +120,7 @@ impl Shell {
                 self.workspace.chat_statuses.remove(&(pid, tab_id));
             }
             if sid_changed {
-                self.sync_chat_watches(cx);
+                self.reconcile_chat_statuses_from_feed(cx);
             }
             if layout_dirty {
                 self.schedule_save(cx);
@@ -132,215 +130,108 @@ impl Shell {
         }
     }
 
-    pub(in crate::shell) fn sync_chat_watches(&mut self, cx: &mut Context<Self>) {
-        if !self.workspace.server_ready {
-            return;
-        }
-        let wanted: std::collections::BTreeSet<String> = self
-            .workspace
-            .ws
-            .projects()
-            .iter()
-            .flat_map(|p| p.layout.tabs())
-            .filter_map(|t| match &t.kind {
-                PaneKind::Chat { session_id, .. } if !session_id.trim().is_empty() => Some(session_id.trim().to_string()),
-                _ => None,
-            })
-            .collect();
+    /// Projects `chat_statuses` (working/ready, pending-approval attention, runtime, title) for every
+    /// open workspace chat tab directly from the single `StateFeed` (`SessionsSlice` + `InboxSlice`),
+    /// eliminating per-tab `session.watch` background pumps.
+    pub(in crate::shell) fn reconcile_chat_statuses_from_feed(&mut self, cx: &mut Context<Self>) {
+        use std::collections::{HashMap, HashSet};
+        use vibevalley_protocol::{InboxFrom, InboxTarget, PhaseView};
 
-        let Some(bridge) = cx.try_global::<crate::hosted::BridgeHub>() else {
+        let Some(sessions_slice) = self.workspace.latest_sessions.as_ref() else {
             return;
         };
-        let server = bridge.0.server().clone();
-
-        let stale: Vec<String> = self.workspace.chat_watches.keys().filter(|sid| !wanted.contains(*sid)).cloned().collect();
-        for sid in stale {
-            if let Some((sub_id, _task)) = self.workspace.chat_watches.remove(&sid) {
-                server.unsubscribe(sub_id);
-            }
-        }
-
-        for sid in wanted {
-            if self.workspace.chat_watches.contains_key(&sid) {
-                continue;
-            }
-            let watch_sid = sid.clone();
-            let server_for_watch = server.clone();
-            let task = cx.spawn(async move |this, cx| {
-                let Ok((sub_id, mut rx)) = server_for_watch
-                    .clone()
-                    .subscribe_with(
-                        vibevalley_server::gateway::bridge::CallerContext::local(),
-                        "session.watch".into(),
-                        json!({ "id": watch_sid, "afterSeq": i64::MAX }),
-                    )
-                    .await
-                else {
-                    let _ = this.update(cx, |shell, _| {
-                        shell.workspace.chat_watches.remove(&watch_sid);
-                    });
-                    return;
-                };
-                if this
-                    .update(cx, |shell, _| {
-                        if let Some(entry) = shell.workspace.chat_watches.get_mut(&watch_sid) {
-                            entry.0 = sub_id;
-                        } else {
-                            server_for_watch.unsubscribe(sub_id);
-                        }
-                    })
-                    .is_err()
-                {
-                    server_for_watch.unsubscribe(sub_id);
-                    return;
-                }
-                let (fwd_tx, mut fwd_rx) = tokio::sync::mpsc::unbounded_channel::<vibevalley_protocol::SessionWatchEvent>();
-                let _pump = cx.background_spawn(async move {
-                    while let Some(value) = rx.recv().await {
-                        if matches!(value.get("kind").and_then(|k| k.as_str()), Some("history" | "event")) {
-                            continue;
-                        }
-                        let Ok(ev) = serde_json::from_value::<vibevalley_protocol::SessionWatchEvent>(value) else {
-                            continue;
-                        };
-                        if matches!(
-                            ev,
-                            vibevalley_protocol::SessionWatchEvent::History { .. } | vibevalley_protocol::SessionWatchEvent::Event { .. }
-                        ) {
-                            continue;
-                        }
-                        if fwd_tx.send(ev).is_err() {
-                            break;
-                        }
-                    }
-                });
-                while let Some(ev) = fwd_rx.recv().await {
-                    if this.update(cx, |shell, cx| shell.apply_chat_watch_event(&watch_sid, ev, cx)).is_err() {
-                        server_for_watch.unsubscribe(sub_id);
-                        return;
-                    }
-                }
-                let _ = this.update(cx, |shell, cx| {
-                    if let Some((sub_id, _)) = shell.workspace.chat_watches.remove(&watch_sid)
-                        && sub_id != 0
-                        && let Some(bridge) = cx.try_global::<crate::hosted::BridgeHub>()
-                    {
-                        bridge.0.server().unsubscribe(sub_id);
-                    }
-                });
-            });
-            self.workspace.chat_watches.insert(sid, (0, task));
-        }
-    }
-
-    fn apply_chat_watch_event(&mut self, session_id: &str, event: vibevalley_protocol::SessionWatchEvent, cx: &mut Context<Self>) {
-        match event {
-            vibevalley_protocol::SessionWatchEvent::State {
-                session,
-                title,
-                pending_permissions,
-                pending_interactions,
-                swarm,
-                ..
-            } => {
-                let next_status = if session.phase.is_working() {
-                    "working".to_string()
-                } else {
-                    "ready".to_string()
-                };
-                let next_attention = !pending_permissions.is_empty() || !pending_interactions.is_empty();
-                let next_title = title
-                    .as_deref()
-                    .map(str::trim)
-                    .filter(|t| !t.is_empty())
-                    .or_else(|| swarm.as_ref().and_then(|s| s.title.as_deref()).map(str::trim).filter(|t| !t.is_empty()))
-                    .map(str::to_owned);
-                let next_runtime = (!session.runtime.trim().is_empty()).then_some(session.runtime);
-                let mut changed = false;
-                let mut layout_dirty = false;
-                let mut matched_tabs = Vec::new();
-                let ids: Vec<ProjectId> = self.workspace.ws.projects().iter().map(|p| p.id()).collect();
-                for pid in ids {
-                    let Some(project) = self.workspace.ws.project_mut(pid) else { continue };
-                    let tab_ids: Vec<_> = project
-                        .layout
-                        .tabs()
-                        .filter_map(|t| match &t.kind {
-                            PaneKind::Chat { session_id: cur_sid, .. } if cur_sid == session_id => Some(t.id),
+        let by_id: HashMap<&str, &vibevalley_protocol::SessionView> = sessions_slice.sessions.iter().map(|s| (s.id.as_str(), s)).collect();
+        let attention_ids: HashSet<&str> = self
+            .workspace
+            .latest_inbox
+            .as_ref()
+            .map(|inbox| {
+                inbox
+                    .items
+                    .iter()
+                    .flat_map(|item| {
+                        let target_sid = match &item.target {
+                            InboxTarget::Session(t) => Some(t.id.as_str()),
                             _ => None,
-                        })
-                        .collect();
-                    for tab_id in tab_ids {
-                        let Some(vibevalley_workspace::Tab {
-                            kind:
-                                PaneKind::Chat {
-                                    runtime: cur_rt,
-                                    title: cur_title,
-                                    ..
-                                },
-                            ..
-                        }) = project.layout.tab_mut(tab_id)
-                        else {
-                            continue;
                         };
-                        matched_tabs.push((pid, tab_id));
-                        if let Some(rt) = next_runtime.as_ref()
-                            && cur_rt != rt
-                        {
-                            *cur_rt = rt.clone();
-                            layout_dirty = true;
-                            changed = true;
-                        }
-                        if let Some(t) = next_title.as_ref()
-                            && cur_title.as_deref() != Some(t.as_str())
-                        {
-                            *cur_title = Some(t.clone());
-                            layout_dirty = true;
-                            changed = true;
-                        }
-                    }
-                }
-                for key in matched_tabs {
-                    let entry = self.workspace.chat_statuses.entry(key).or_default();
-                    if entry.status != next_status || entry.attention != next_attention {
-                        entry.status = next_status.clone();
-                        entry.attention = next_attention;
+                        let from_sid = match &item.from {
+                            InboxFrom::Session(f) => Some(f.id.as_str()),
+                            _ => None,
+                        };
+                        [target_sid, from_sid].into_iter().flatten()
+                    })
+                    .collect()
+            })
+            .unwrap_or_default();
+
+        let mut changed = false;
+        let mut layout_dirty = false;
+        let mut live_tabs = HashSet::new();
+        let ids: Vec<ProjectId> = self.workspace.ws.projects().iter().map(|p| p.id()).collect();
+
+        for pid in ids {
+            let Some(project) = self.workspace.ws.project_mut(pid) else { continue };
+            let tab_ids: Vec<_> = project
+                .layout
+                .tabs()
+                .filter_map(|t| match &t.kind {
+                    PaneKind::Chat { session_id, .. } if !session_id.trim().is_empty() => Some(t.id),
+                    _ => None,
+                })
+                .collect();
+            for tab_id in tab_ids {
+                let Some(vibevalley_workspace::Tab {
+                    kind:
+                        PaneKind::Chat {
+                            session_id,
+                            runtime: cur_rt,
+                            title: cur_title,
+                            ..
+                        },
+                    ..
+                }) = project.layout.tab_mut(tab_id)
+                else {
+                    continue;
+                };
+                let sid = session_id.trim();
+                let Some(session) = by_id.get(sid).copied() else {
+                    if self.workspace.chat_statuses.remove(&(pid, tab_id)).is_some() {
                         changed = true;
                     }
+                    continue;
+                };
+                live_tabs.insert((pid, tab_id));
+                let next_status = if matches!(session.phase, PhaseView::Working(_)) { "working" } else { "ready" };
+                let next_attention = attention_ids.contains(sid);
+                if !session.runtime.trim().is_empty() && cur_rt.as_str() != session.runtime.as_str() {
+                    *cur_rt = session.runtime.clone();
+                    layout_dirty = true;
+                    changed = true;
                 }
-                if layout_dirty {
-                    self.schedule_save(cx);
+                if !session.name.trim().is_empty() && cur_title.as_deref() != Some(session.name.as_str()) {
+                    *cur_title = Some(session.name.clone());
+                    layout_dirty = true;
+                    changed = true;
                 }
-                if changed {
-                    self.push_sidebar_topics(SidebarTopics::RAIL, cx);
-                    cx.notify();
-                }
-            }
-            vibevalley_protocol::SessionWatchEvent::Missing { .. } => {
-                let mut changed = false;
-                let ids: Vec<ProjectId> = self.workspace.ws.projects().iter().map(|p| p.id()).collect();
-                for pid in ids {
-                    let Some(project) = self.workspace.ws.project(pid) else { continue };
-                    for tab in project.layout.tabs() {
-                        if let PaneKind::Chat { session_id: cur_sid, .. } = &tab.kind
-                            && cur_sid == session_id
-                            && self.workspace.chat_statuses.remove(&(pid, tab.id)).is_some()
-                        {
-                            changed = true;
-                        }
-                    }
-                }
-                if let Some((sub_id, _)) = self.workspace.chat_watches.remove(session_id)
-                    && let Some(bridge) = cx.try_global::<crate::hosted::BridgeHub>()
-                {
-                    bridge.0.server().unsubscribe(sub_id);
-                }
-                if changed {
-                    self.push_sidebar_topics(SidebarTopics::RAIL, cx);
-                    cx.notify();
+                let entry = self.workspace.chat_statuses.entry((pid, tab_id)).or_default();
+                if entry.status != next_status || entry.attention != next_attention {
+                    entry.status = next_status.to_string();
+                    entry.attention = next_attention;
+                    changed = true;
                 }
             }
-            vibevalley_protocol::SessionWatchEvent::History { .. } | vibevalley_protocol::SessionWatchEvent::Event { .. } => {}
+        }
+        let before = self.workspace.chat_statuses.len();
+        self.workspace.chat_statuses.retain(|k, _| live_tabs.contains(k));
+        if self.workspace.chat_statuses.len() != before {
+            changed = true;
+        }
+        if layout_dirty {
+            self.schedule_save(cx);
+        }
+        if changed {
+            self.push_sidebar_topics(SidebarTopics::RAIL, cx);
+            cx.notify();
         }
     }
 }

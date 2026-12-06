@@ -22,6 +22,7 @@ impl Render for Shell {
         let _frame_span = crate::hosted::perf::span("ui", "Shell::render");
         let vdp_on = crate::vdp_bus::vdp_enabled();
         let frame_start = std::time::Instant::now();
+        self.chrome.global_rail_width = if f32::from(window.viewport_size().width) < 640.0 { 68.0 } else { 76.0 };
         if should_ensure_workspace_panes(self.chrome.is_workspace()) {
             let _span = crate::hosted::perf::span("ui", "Shell::ensure_panes");
             self.ensure_panes(window, cx);

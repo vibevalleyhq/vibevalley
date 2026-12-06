@@ -1,4 +1,4 @@
-import { colorScheme, computed, effect, host, keymap, Scroll, signal, Text, untracked, View, windowSize, type JSX, type ViewRef } from "nsh";
+import { colorScheme, computed, effect, keymap, Scroll, signal, Text, untracked, View, windowSize, type JSX, type ViewRef } from "nsh";
 
 import { t } from "@vibevalley/i18n";
 
@@ -303,15 +303,6 @@ function Rail(props: { here?: Place | undefined; farm: boolean }) {
   const location = useLocation();
   const globalShell = readHostParams().globalShell;
   const width = computed(() => (globalShell ? (small() ? 68 : 76) : props.farm ? (small() ? 56 : 72) : small() ? 68 : 76));
-  if (globalShell) {
-    let lastSentRailWidth: number | undefined;
-    effect(() => {
-      const next = width();
-      if (next === lastSentRailWidth) return;
-      lastSentRailWidth = next;
-      host.post("action", { type: "global_rail", rail_width: next });
-    });
-  }
   return (
     <View
       accessibilityLabel={t("web.base.rail")}

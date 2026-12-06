@@ -218,6 +218,7 @@ export function BlockDocView(props: BlockDocViewProps) {
   };
 
   let syncedNoteId = untracked(() => props.note.id);
+  let syncedSeq = untracked(() => props.note.seq);
   let syncedDocRef: readonly DocBlock[] | undefined = untracked(() => props.docView?.blocks);
   let syncedSnapshot: readonly DocBlock[] = untracked(() => props.docView?.blocks ?? []);
   let knownBlockIds = new Set<string>(collectBlockIds(syncedSnapshot));
@@ -225,6 +226,7 @@ export function BlockDocView(props: BlockDocViewProps) {
 
   effect(() => {
     const incomingNoteId = props.note.id;
+    const incomingSeq = props.note.seq;
     const incomingTitle = props.note.title;
     const incomingBlocks = props.docView?.blocks;
     if (incomingNoteId !== syncedNoteId) {
@@ -239,6 +241,7 @@ export function BlockDocView(props: BlockDocViewProps) {
         }
       }
       syncedNoteId = incomingNoteId;
+      syncedSeq = incomingSeq;
       syncedDocRef = incomingBlocks;
       syncedSnapshot = incomingBlocks ?? [];
       knownBlockIds = new Set(collectBlockIds(syncedSnapshot));
@@ -272,11 +275,15 @@ export function BlockDocView(props: BlockDocViewProps) {
     }
     if (incomingBlocks !== undefined && incomingBlocks !== syncedDocRef && !untracked(dirty) && inFlightSaveCount === 0) {
       const prevBlocks = untracked(blocks);
-      const sameContent = prevBlocks.length === incomingBlocks.length && JSON.stringify(prevBlocks) === JSON.stringify(incomingBlocks);
+      const sameContent =
+        syncedDocRef !== undefined && incomingSeq === syncedSeq && prevBlocks.length === incomingBlocks.length
+          ? true
+          : prevBlocks.length === incomingBlocks.length && JSON.stringify(prevBlocks) === JSON.stringify(incomingBlocks);
       const hadPrevDoc = syncedDocRef !== undefined;
       const incomingIds = collectBlockIds(incomingBlocks);
       const addedIds = hadPrevDoc && !sameContent ? [...incomingIds].filter((id) => !knownBlockIds.has(id)) : [];
       knownBlockIds = new Set(incomingIds);
+      syncedSeq = incomingSeq;
       syncedDocRef = incomingBlocks;
       syncedSnapshot = incomingBlocks;
       if (!sameContent) {

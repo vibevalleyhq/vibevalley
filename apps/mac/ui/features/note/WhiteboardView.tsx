@@ -24,7 +24,7 @@ import { useSessionsSlice } from "../../infra/frame";
 import { readHostParams } from "../../infra/hostParams";
 import { isVdpEnabled, useVdpNode, VdpAnchor } from "../../infra/vdpProbe";
 import { CollaboratorCursor, filterRemotePresences } from "./PresenceBadges";
-import { useNotePresence } from "./store";
+import { type NotePresenceHandle, useNotePresence } from "./store";
 import { type NoteDirectoryClient, saveTextFile, useNoteDirectory } from "./views/noteFiles";
 
 const BOARD_FILE_PATH = "structure/board.json";
@@ -64,6 +64,7 @@ function templateName(id: WhiteboardMeetingTemplateId): string {
 interface WhiteboardViewerProps {
   readonly note: Note;
   readonly version?: number | undefined;
+  readonly presence?: NotePresenceHandle | undefined;
   readonly onOpenChat?: (() => void) | undefined;
   readonly onRefresh?: (() => void) | undefined;
   readonly frameClass?: string | undefined;
@@ -255,9 +256,11 @@ export function WhiteboardView(props: WhiteboardViewerProps) {
     () => props.version,
     () => reloadKey(),
   );
-  const presence = useNotePresence(() => props.note.id, {
-    enabled: () => props.version === undefined,
-  });
+  const presence =
+    props.presence ??
+    useNotePresence(() => props.note.id, {
+      enabled: () => props.version === undefined,
+    });
   const sessionsSlice = useSessionsSlice();
   const act = createAct();
   const selectedIds = signal<readonly string[]>([]);

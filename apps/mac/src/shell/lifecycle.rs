@@ -101,13 +101,6 @@ impl Shell {
             this.workspace.terminals.clear();
             this.workspace.panes.clear();
             this.workspace.chat_statuses.clear();
-            let watches = std::mem::take(&mut this.workspace.chat_watches);
-            if let Some(bridge) = cx.try_global::<crate::hosted::BridgeHub>() {
-                let server = bridge.0.server();
-                for (_, (sub_id, _task)) in watches {
-                    server.unsubscribe(sub_id);
-                }
-            }
             let running = crate::serving::RunningServer::take_for_shutdown(cx);
             let store = this.workspace.store.take();
             async move {
@@ -170,7 +163,9 @@ impl Shell {
                 terminal_notice: None,
                 panes: HashMap::new(),
                 chat_statuses: HashMap::new(),
-                chat_watches: HashMap::new(),
+                latest_board: None,
+                latest_sessions: None,
+                latest_inbox: None,
                 chat_menu_group: None,
                 tab_list_menu_group: None,
                 tab_context_menu: None,
@@ -249,7 +244,7 @@ impl Shell {
                             shell.workspace.server_ready = true;
                             crate::hosted::perf::mark_server_ready();
                             shell.overlays.startup.slow = false;
-                            shell.sync_chat_watches(cx);
+                            shell.reconcile_chat_statuses_from_feed(cx);
                             if shell.workspace.loaded {
                                 shell.sync_all_project_mounts(cx);
                             }
@@ -280,8 +275,99 @@ impl Shell {
         }
         shell.publish_host_debug(cx);
         shell.start_devtools_refresh(cx);
+        shell.start_state_feed_observer(cx);
         shell.load(cx);
         shell
+    }
+
+    /// Subscribes once to typed `StateFeed` slices (`Board`, `Sessions`, `Inbox`) so `Shell`
+    /// projects worktree session metadata and chat tab statuses directly in Rust.
+    fn start_state_feed_observer(&self, cx: &mut Context<Self>) {
+        use vibevalley_protocol::{BoardSlice, InboxSlice, SessionsSlice};
+        use vibevalley_server::ServerExt as _;
+
+        let Some(bridge) = cx.try_global::<crate::hosted::BridgeHub>() else {
+            return;
+        };
+        let server = bridge.0.server().clone();
+        enum FeedMsg {
+            Board(Arc<BoardSlice>),
+            Sessions(Arc<SessionsSlice>),
+            Inbox(Arc<InboxSlice>),
+        }
+        let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel::<FeedMsg>();
+        v_core::rt::current_or_global_handle().spawn(async move {
+            if let Some(ready) = server.ready() {
+                ready.await;
+            }
+            let mut board_rx = server.subscribe_typed::<BoardSlice>();
+            let mut sessions_rx = server.subscribe_typed::<SessionsSlice>();
+            let mut inbox_rx = server.subscribe_typed::<InboxSlice>();
+            if let Some(v) = board_rx.as_mut().map(|r| r.borrow_and_update().clone()) {
+                let _ = tx.send(FeedMsg::Board(v));
+            }
+            if let Some(v) = sessions_rx.as_mut().map(|r| r.borrow_and_update().clone()) {
+                let _ = tx.send(FeedMsg::Sessions(v));
+            }
+            if let Some(v) = inbox_rx.as_mut().map(|r| r.borrow_and_update().clone()) {
+                let _ = tx.send(FeedMsg::Inbox(v));
+            }
+            loop {
+                let msg = tokio::select! {
+                    b = crate::hosted::next_watch(&mut board_rx) => b.map(FeedMsg::Board),
+                    s = crate::hosted::next_watch(&mut sessions_rx) => s.map(FeedMsg::Sessions),
+                    i = crate::hosted::next_watch(&mut inbox_rx) => i.map(FeedMsg::Inbox),
+                };
+                if board_rx.is_none() && sessions_rx.is_none() && inbox_rx.is_none() {
+                    break;
+                }
+                if let Some(m) = msg
+                    && tx.send(m).is_err()
+                {
+                    break;
+                }
+            }
+        });
+        cx.spawn(async move |this, cx| {
+            while let Some(msg) = rx.recv().await {
+                let ok = this.update(cx, |shell, cx| {
+                    let mut git_changed = false;
+                    let mut chat_changed = false;
+                    match msg {
+                        FeedMsg::Board(board) => {
+                            shell.workspace.latest_board = Some(board);
+                            git_changed = true;
+                        }
+                        FeedMsg::Sessions(sessions) => {
+                            shell.workspace.latest_sessions = Some(sessions);
+                            git_changed = true;
+                            chat_changed = true;
+                        }
+                        FeedMsg::Inbox(inbox) => {
+                            shell.workspace.latest_inbox = Some(inbox);
+                            chat_changed = true;
+                        }
+                    }
+                    if git_changed && (shell.chrome.is_code() || shell.chrome.inspector_open) {
+                        shell.push_sidebar_topics(
+                            super::projects::SidebarTopics {
+                                rail: false,
+                                files: false,
+                                git: true,
+                            },
+                            cx,
+                        );
+                    }
+                    if chat_changed {
+                        shell.reconcile_chat_statuses_from_feed(cx);
+                    }
+                });
+                if ok.is_err() {
+                    break;
+                }
+            }
+        })
+        .detach();
     }
 
     fn load(&mut self, cx: &mut Context<Self>) {
@@ -380,7 +466,7 @@ impl Shell {
                     if super::should_warm_workspace_projects(this.chrome.is_workspace() || this.chrome.is_code()) {
                         this.ensure_workspace_projects_warm(cx);
                     }
-                    this.sync_chat_watches(cx);
+                    this.reconcile_chat_statuses_from_feed(cx);
                     if this.workspace.server_ready {
                         this.sync_all_project_mounts(cx);
                     }

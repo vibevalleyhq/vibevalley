@@ -714,6 +714,7 @@ function NoteDetailView(props: { note: Note; versionParam: number | undefined; n
                 <If when={props.note.noteType === "canvas"}>
                   <CanvasView
                     note={props.note}
+                    presence={presence}
                     onRefresh={() => void queries.invalidateTags([resourceTag.note(props.note.id), resourceTag.notes()])}
                     onOpenChat={() => railOpen.set(true)}
                   />
