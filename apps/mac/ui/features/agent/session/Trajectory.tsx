@@ -30,6 +30,7 @@ import {
 } from "./trajectory/model";
 import { copyTextOfStep, toVvTrajectorySteps } from "./trajectory/trajectoryAdapter";
 import { WaterfallView } from "./trajectory/WaterfallView";
+import { WorkLog } from "./WorkLog";
 
 function NativeTrajectoryHost(props: {
   readonly component: (p: VvTrajectoryProps) => JSX.Element;
@@ -121,7 +122,7 @@ export function Trajectory(props: {
         rows.push({
           step,
           tag,
-          when: ago(step.time, props.now),
+          when: "",
           durationMs: durationMap.get(step.seq),
           readableInput: meta?.readableInput,
           collapsedSummary: meta?.collapsedSummary,
@@ -144,7 +145,13 @@ export function Trajectory(props: {
         key: view.run ?? `earlier-${firstStep?.seq ?? idx}`,
         label: view.run !== undefined ? t("web.session.trajectory.run", { n }) : t("web.session.trajectory.earlier"),
         summary: askPreview.length > 0 ? askPreview : undefined,
-        when: firstStep !== undefined ? ago(firstStep.time, props.now) : "",
+        when:
+          firstStep !== undefined
+            ? ago(
+                firstStep.time,
+                untracked(() => props.now),
+              )
+            : "",
         took: secondsText(runSummary.modelMs + runSummary.toolMs),
         stepsCount: runSummary.steps,
         toolsCount,
@@ -368,7 +375,19 @@ export function Trajectory(props: {
           </View>
         }
       >
-        <If when={nativeTrajectory()}>
+        <If
+          when={nativeTrajectory()}
+          else={
+            <WorkLog
+              steps={shown()}
+              trajectory={activeProj()}
+              now={props.now}
+              {...(props.asked !== undefined ? { asked: props.asked } : {})}
+              {...(props.working !== undefined ? { working: props.working } : {})}
+              class="min-h-0 flex-1"
+            />
+          }
+        >
           {(NativeTrajectory) => {
             const payload = createMemo(() =>
               toVvTrajectorySteps(groups(), {

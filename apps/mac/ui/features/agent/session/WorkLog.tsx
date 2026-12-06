@@ -135,8 +135,10 @@ export function WorkLog(props: {
   const activeProj = () => props.trajectory ?? EMPTY_TRAJECTORY;
   const shown = () => activeProj()?.shown ?? [];
   const runs = () => activeProj()?.runs ?? [];
-  const firstAsked = () => shown().find((s) => s.type === "user/message" && s.under === undefined)?.seq;
-  const readableMap = () => new Map((activeProj()?.stepMeta ?? []).flatMap((m) => (m.readableInput !== undefined ? [[m.seq, m.readableInput] as const] : [])));
+  const firstAsked = computed(() => shown().find((s) => s.type === "user/message" && s.under === undefined)?.seq);
+  const readableMap = computed(
+    () => new Map((activeProj()?.stepMeta ?? []).flatMap((m) => (m.readableInput !== undefined ? [[m.seq, m.readableInput] as const] : []))),
+  );
   return (
     <Scroll testID="work-log" class={props.class ?? ""} style={{ maxHeight: props.height ?? 352 }} accessibilityLabel={t("web.session.log.process")}>
       <Each of={runs()} key={(r) => r.run ?? (r.asked ?? r.steps[0])?.seq ?? -1}>
@@ -171,7 +173,9 @@ function RunFold(props: {
     const started = (props.run.asked ?? props.run.steps[0])?.time;
     return props.live && started !== undefined ? Math.max(0, props.now - started) : props.run.summary.modelMs + props.run.summary.toolMs;
   };
-  const hasError = computed(() => props.run.steps.some((s) => s.type === "run/error"));
+  const hasError = computed(() =>
+    props.run.steps.some((s) => s.type === "run/error" || ((s.type === "tool/call" || s.type === "tool/result") && s.ok === false)),
+  );
   const shown = computed(() => {
     const answer = answerOf(props.run);
     return open() ? props.run.steps : answer ? [answer] : [];
@@ -370,6 +374,12 @@ export function WorkLogStep(props: { step: SessionEvent; now: number; readableIn
       </If>
       <If when={type() === "run/error"}>
         <Line mark="cross" step={props.step} now={props.now} kind="error" />
+      </If>
+      <If when={type() === "permission/request" || type() === "interaction/request" || type() === "hook/notice"}>
+        <Line mark="warn" step={props.step} now={props.now} kind="retry" text={props.step.text || spanLabel(props.step)} />
+      </If>
+      <If when={type() === "permission/resolved" || type() === "interaction/resolved" || type() === "context/compacted"}>
+        <Line mark="info" step={props.step} now={props.now} kind="usage" text={props.step.text || spanLabel(props.step)} />
       </If>
     </>
   );

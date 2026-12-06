@@ -164,4 +164,29 @@ describe("trajectoryAdapter", () => {
     });
     expect(filtered.steps).toHaveLength(2);
   });
+
+  test("regression: tool calls preserve semantic tones instead of collapsing to muted", () => {
+    const groups: readonly RunGroup[] = [
+      {
+        key: "run-tones",
+        label: "Run Tones",
+        summary: undefined,
+        when: "",
+        took: "1.0s",
+        stepsCount: 4,
+        toolsCount: 4,
+        tokens: undefined,
+        live: false,
+        hasError: false,
+        rows: [
+          makeRow({ seq: 1, revision: 1, time: 1_000, type: "tool/call", text: "", tool: "run_command", action: "run_command", ok: true }),
+          makeRow({ seq: 2, revision: 1, time: 1_100, type: "tool/call", text: "", tool: "edit_file", action: "edit_file", ok: true }),
+          makeRow({ seq: 3, revision: 1, time: 1_200, type: "tool/call", text: "", tool: "mcp_call", action: "mcp", ok: true }),
+          makeRow({ seq: 4, revision: 1, time: 1_300, type: "tool/call", text: "", tool: "run_command", action: "run_command", ok: false }),
+        ],
+      },
+    ];
+    const payload = toVvTrajectorySteps(groups, { openSeqs: new Set(), collapsedGroups: new Set() });
+    expect(payload.steps.map((s) => s.tone)).toEqual(["wheat", "leaf", "water", "bad"]);
+  });
 });

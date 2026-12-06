@@ -117,6 +117,7 @@ function setMessageExpanded(id: string, open: boolean) {
 
 export function MessageBody(props: { m: ChatMessage; surface?: "page" | "side" | undefined }) {
   const says = useIntentRunner(chatSay);
+  const router = useRouter();
   const long = signal(false);
   createEffect(
     () => props.m.id,
@@ -165,8 +166,31 @@ export function MessageBody(props: { m: ChatMessage; surface?: "page" | "side" |
           </View>
         </If>
       </If>
-      <If when={props.m.edited !== undefined}>
-        <Text class="text-xs text-faint">{t("web.channel.messages.edited")}</Text>
+      <If when={props.m.edited !== undefined || props.m.spoken === true || props.m.viewContext !== undefined}>
+        <View class="mt-1 flex-row flex-wrap items-center gap-1.5">
+          <If when={props.m.edited !== undefined}>
+            <Text class="text-xs text-faint">{t("web.channel.messages.edited")}</Text>
+          </If>
+          <If when={props.m.spoken === true}>
+            <View testID="message-spoken-badge" class="flex-row items-center gap-1 rounded-sm bg-side px-1.5 py-px">
+              <Icon name="record" size={10} tone="faint" />
+              <Text class="text-2xs text-faint">{t("web.voice.voice.section.label")}</Text>
+            </View>
+          </If>
+          <If when={props.m.viewContext}>
+            {(vc) => (
+              <View
+                role="button"
+                testID="message-view-context"
+                onPress={() => router.navigate(`/notes/${vc().noteId}`)}
+                class="flex-row items-center gap-1 rounded-sm border border-line bg-side px-1.5 py-px hover:bg-hover"
+              >
+                <Icon name="notes" size={10} tone="muted" />
+                <Text class="max-w-44 truncate text-2xs text-muted">{vc().title || vc().noteId}</Text>
+              </View>
+            )}
+          </If>
+        </View>
       </If>
     </If>
   );

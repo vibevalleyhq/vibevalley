@@ -295,6 +295,42 @@ fn estimate_step_height_with_header(step: &VvTrajectoryStep, base_row_height: f3
     height
 }
 
+/// Computes the half-open step index range `[start, end)` and top/bottom spacer heights
+/// for variable-height rows using O(log N) prefix-sum binary search (zero scroll drift).
+pub fn visible_trajectory_range_for_heights(heights: &[f32], scroll_y: f32, viewport_height: f32, overscan: usize) -> (Range<usize>, f32, f32) {
+    let n = heights.len();
+    if n == 0 {
+        return (0..0, 0.0, 0.0);
+    }
+    let mut prefix = Vec::with_capacity(n + 1);
+    prefix.push(0.0f32);
+    let mut acc = 0.0f32;
+    for &h in heights {
+        let clamped = if h.is_finite() && h > 0.0 { h } else { TRAJECTORY_ROW_HEIGHT };
+        acc += clamped;
+        prefix.push(acc);
+    }
+    let total_h = acc;
+    let sy = if scroll_y.is_finite() && scroll_y > 0.0 { scroll_y.min(total_h) } else { 0.0 };
+    let vh = if viewport_height.is_finite() && viewport_height > 0.0 {
+        viewport_height
+    } else {
+        TRAJECTORY_ROW_HEIGHT * 20.0
+    };
+    let end_y = sy + vh;
+
+    // First row whose bottom edge (`prefix[i + 1]`) exceeds `sy`.
+    let first = prefix[1..].partition_point(|&bottom| bottom <= sy).min(n.saturating_sub(1));
+    // First row whose top edge (`prefix[i]`) is at or past `end_y`.
+    let last_excl = prefix[..n].partition_point(|&top| top < end_y).max(first + 1).min(n);
+
+    let start = first.saturating_sub(overscan);
+    let end = last_excl.saturating_add(overscan).min(n);
+    let top_spacer = prefix[start];
+    let bottom_spacer = (total_h - prefix[end]).max(0.0);
+    (start..end, top_spacer, bottom_spacer)
+}
+
 /// Computes the half-open step index range `[start, end)` visible inside the scroll viewport.
 pub fn visible_trajectory_range(scroll_y: f32, viewport_height: f32, row_height: f32, total_steps: usize, overscan: usize) -> Range<usize> {
     if total_steps == 0 {
@@ -331,7 +367,7 @@ fn step_tone_color(step: &VvTrajectoryStep) -> AdaptiveColor {
         _ => match step.kind.as_ref() {
             "tool" => AdaptiveUi::WATER,
             "thought" => AdaptiveUi::MUTED,
-            "subagent" => AdaptiveUi::WHEAT,
+            "subagent" => AdaptiveUi::WARN_INK,
             "turn" => AdaptiveUi::ACCENT,
             _ => AdaptiveUi::INK,
         },
@@ -456,14 +492,11 @@ pub fn VvTrajectory(props: VvTrajectoryProps, cx: Scope<VvTrajectoryEvent>) -> i
                         props.row_height.get().max(28.0)
                     };
                     let total_span_ms = compute_total_span_ms(&steps, props.total_duration_ms.get());
-                    let range = visible_trajectory_range(scroll_y.get(), viewport_h.get(), base_rh, steps.len(), TRAJECTORY_OVERSCAN_ROWS);
-
-                    let top_spacer_h: f32 = (0..range.start)
+                    let step_heights: Vec<f32> = (0..steps.len())
                         .map(|i| estimate_step_height_with_header(&steps[i], base_rh, should_render_group_header(&steps, i)))
-                        .sum();
-                    let bottom_spacer_h: f32 = (range.end..steps.len())
-                        .map(|i| estimate_step_height_with_header(&steps[i], base_rh, should_render_group_header(&steps, i)))
-                        .sum();
+                        .collect();
+                    let (range, top_spacer_h, bottom_spacer_h) =
+                        visible_trajectory_range_for_heights(&step_heights, scroll_y.get(), viewport_h.get(), TRAJECTORY_OVERSCAN_ROWS);
 
                     let mut out: Vec<AnyElement> = Vec::with_capacity(range.len() * 2 + 2);
                     if top_spacer_h > 0.0 {
@@ -913,5 +946,24 @@ mod tests {
         assert_eq!(visible_trajectory_range(0.0, 340.0, 34.0, 1000, 8), 0..18);
         assert_eq!(visible_trajectory_range(3400.0, 340.0, 34.0, 1000, 8), 92..118);
         assert_eq!(visible_trajectory_range(f32::NAN, f32::INFINITY, 0.0, 5, 2), 0..5);
+    }
+
+    #[test]
+    fn regression_variable_height_trajectory_virtualization_zero_drift() {
+        // First 5 steps are expanded (300px each = 1500px); next 20 are compact (34px each = 680px).
+        let mut heights = vec![300.0f32; 5];
+        heights.extend(std::iter::repeat_n(34.0f32, 20));
+        let total: f32 = heights.iter().sum();
+
+        // Scroll right to the boundary of step 5 (scroll_y = 1500.0) with a 200px viewport.
+        let (range, top, bottom) = visible_trajectory_range_for_heights(&heights, 1500.0, 200.0, 1);
+        assert!(range.contains(&5), "step 5 must be visible at scroll_y=1500, got {range:?}");
+        assert_eq!(range.start, 4);
+        assert!((top - 1200.0).abs() < 1e-3, "top spacer must equal exact prefix sum of hidden rows");
+        let visible_sum: f32 = heights[range.clone()].iter().sum();
+        assert!(
+            (top + visible_sum + bottom - total).abs() < 1e-2,
+            "spacers + visible rows preserve exact total height"
+        );
     }
 }

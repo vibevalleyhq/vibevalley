@@ -182,7 +182,7 @@
 | `useIssue` | `frame.ts` |  |
 | `useThreadOwner` | `frame.ts` |  |
 | `orchestratorMood` | `frame.ts` |  |
-| `subscribeLive` | `frame.ts` | Listens to the live events; returns how to stop. |
+| `subscribeLive` | `frame.ts` | Listens to the live events; returns how to stop. Invokes `connected` on link reconnects or transport swaps (not redundantly on initial subscribe). |
 | `followChannel` | `gateway.ts` |  |
 | `followNote` | `gateway.ts` | A note directory's file changes after this seq, then each committed batch from now on. |
 | `followSuggestions` | `gateway.ts` | A note's suggestions as they now are, then the whole list after each change. |

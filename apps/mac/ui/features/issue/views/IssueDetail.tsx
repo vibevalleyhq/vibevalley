@@ -1,4 +1,4 @@
-import { Clipboard, computed, Text, View } from "nsh";
+import { Clipboard, computed, keymap, signal, Text, View } from "nsh";
 
 import { t } from "@vibevalley/i18n";
 import { type Issue, type IssueAct, type Session, type SessionView } from "@vibevalley/protocol";
@@ -17,6 +17,7 @@ import { mix, tone } from "../../../design/tone";
 import { createAct } from "../../../infra/act";
 import { useAgent } from "../../../infra/agents";
 import { api, background } from "../../../infra/api";
+import { useActive } from "../../../infra/base/activity";
 import { useNow } from "../../../infra/base/dom";
 import { dateClockText, shortMomentText, tookText } from "../../../infra/base/format";
 import { ready, useQuery } from "../../../infra/query";
@@ -25,6 +26,7 @@ import { Link as A, useRouter } from "../../../infra/router";
 import { createMemo } from "../../../infra/solid";
 import { useIntents } from "../../../infra/state/intent";
 import { SubagentProgress } from "../../agent";
+import { ChannelSidePane } from "../../channel";
 import { IssueBodyEditor, issueLinksQuery } from "../../note";
 import { createIssueActs } from "../model/acts";
 import type { Tone } from "../model/cards";
@@ -81,6 +83,18 @@ export function IssueDetail(props: {
     removeAttachment,
   } = useLiveIssueState(() => props.issue);
   const now = useNow();
+  const pageActive = useActive();
+  const chatOpen = signal(false);
+  keymap.bind(
+    {
+      "mod+.": () => {
+        if (!pageActive()) return false;
+        chatOpen.set(!chatOpen());
+        return true;
+      },
+    },
+    { when: "always", overFocused: true },
+  );
   const moves = useIntents(issueMove);
   const s = createMemo(() => issueState(movedIssue(live(), moves.list()), props.sessions, props.session, issues()));
   const head = () => s().head;
@@ -685,14 +699,24 @@ export function IssueDetail(props: {
           </Property>
         </If>
       </More>
-      <If when={head().cwd}>
-        {(cwd) => (
-          <View testID="issue-side-actions" class="mt-4 flex-row flex-wrap items-center gap-2 border-t border-line pt-4">
-            <OpenTerminal cwd={cwd()} title={`#${props.issue.number}`} testid="issue-open-workspace" />
-          </View>
-        )}
-      </If>
+      <View testID="issue-side-actions" class="mt-4 flex-row flex-wrap items-center gap-2 border-t border-line pt-4">
+        <Button size="compact" icon="chat" testID="issue-toggle-chat" onPress={() => chatOpen.set(!chatOpen())}>
+          {t("web.note.whiteboard.chatWithOrchestrator")}
+        </Button>
+        <If when={head().cwd}>{(cwd) => <OpenTerminal cwd={cwd()} title={`#${props.issue.number}`} testid="issue-open-workspace" />}</If>
+      </View>
     </>
   );
-  return <IssueSheet heading={heading} main={main} side={side} />;
+  return (
+    <View class="min-h-0 min-w-0 flex-1 flex-row overflow-hidden">
+      <View class="min-h-0 min-w-0 flex-1 overflow-hidden">
+        <IssueSheet heading={heading} main={main} side={side} />
+      </View>
+      <If when={chatOpen()}>
+        <View testID="issue-chat-drawer" class="min-h-0 w-88 shrink-0 border-l border-line bg-side">
+          <ChannelSidePane issue={props.issue.id} onClose={() => chatOpen.set(false)} />
+        </View>
+      </If>
+    </View>
+  );
 }

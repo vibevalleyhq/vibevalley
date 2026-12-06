@@ -179,7 +179,7 @@ export function buildRunEntries(input: BuildRunsInput): RunEntry[] {
       id: agent.id,
       agent,
       ...(live !== undefined ? { live } : {}),
-      active: live?.phase._tag === "working",
+      active: live?.phase._tag === "working" && input.orchestratorReady !== false,
       ...(input.orchestratorReady !== undefined ? { ready: input.orchestratorReady } : {}),
     });
   }
@@ -308,8 +308,10 @@ export function runTelemetryOf(entry: RunEntry, pageTelemetry?: SessionTelemetry
 
   const inputTokens = tel?.inputTokens ?? 0;
   const cacheReadTokens = tel?.cacheReadTokens ?? 0;
+  const cacheWriteTokens = tel?.cacheWriteTokens ?? 0;
   const outputTokens = tel?.outputTokens ?? 0;
-  const telemetryTokens = inputTokens + cacheReadTokens + outputTokens;
+  const reasoningTokens = tel?.reasoningTokens ?? 0;
+  const telemetryTokens = inputTokens + cacheReadTokens + cacheWriteTokens + outputTokens + reasoningTokens;
   const totalTokens = Math.max(spent?.tokens ?? 0, telemetryTokens);
 
   const effectiveSpent: Spent | undefined =
