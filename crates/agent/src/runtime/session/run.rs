@@ -2,10 +2,36 @@
 //! per round a session works, with what set it off and how it ended. The
 //! timeline and `issue.run.list` read them.
 
-use vibevalley_protocol::{Outcome, Run, RunTrigger, RunTriggerKind, Spent};
+use vibevalley_protocol::{Millis, Outcome, Phase, PhaseClosed, PhaseDone, PhaseFailed, PhaseResting, Run, RunTrigger, RunTriggerKind, SessionClose, Spent};
 
 use super::engine::SessionEngine;
 use crate::runtime::{Result, RuntimeError, Step};
+
+/// Canonical session phase transition guard shared across Runtime Drivers -> SessionEngine -> Orchestration.
+/// Closed is terminal (only reopenable via explicit `Working` restart); all other states may transition
+/// to `Working`, `Resting`, `Done`, `Failed`, or `Closed`.
+pub fn can_transition_phase(from: &Phase, to: &Phase) -> bool {
+    match (from, to) {
+        (Phase::Closed(_), Phase::Closed(_)) => true,
+        (Phase::Closed(_), Phase::Working(_)) => true,
+        (Phase::Closed(_), _) => false,
+        _ => true,
+    }
+}
+
+/// Canonical mapping from a settled run [`Outcome`] to the session's resting/terminal [`Phase`].
+pub fn settled_phase_for_outcome(outcome: Outcome) -> Phase {
+    match outcome {
+        Outcome::Completed => Phase::Done(PhaseDone {}),
+        Outcome::Interrupted => Phase::Resting(PhaseResting {}),
+        Outcome::Failed => Phase::Failed(PhaseFailed {}),
+    }
+}
+
+/// Terminal closed phase constructor.
+pub fn closed_phase(at: Millis, closed: SessionClose) -> Phase {
+    Phase::Closed(PhaseClosed { at, closed })
+}
 
 pub fn trigger_of(kind: RunTriggerKind, message: Option<String>) -> RunTrigger {
     let message = message.map(|m| m.trim().to_string()).filter(|m| !m.is_empty());
@@ -115,5 +141,37 @@ impl SessionEngine {
         drop(_extra_guard);
         self.record(session, Step::RunEnded { run: id, outcome }).await;
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod fsm_tests {
+    use super::*;
+    use vibevalley_protocol::SessionAction;
+
+    #[test]
+    fn regression_session_phase_fsm_invariants() {
+        let working = Phase::working(100, SessionAction::Thinking, "");
+        let done = settled_phase_for_outcome(Outcome::Completed);
+        let resting = settled_phase_for_outcome(Outcome::Interrupted);
+        let failed = settled_phase_for_outcome(Outcome::Failed);
+        let closed = closed_phase(300, SessionClose::Completed);
+
+        assert!(matches!(done, Phase::Done(_)));
+        assert!(matches!(resting, Phase::Resting(_)));
+        assert!(matches!(failed, Phase::Failed(_)));
+        assert!(matches!(closed, Phase::Closed(ref c) if c.at == 300 && c.closed == SessionClose::Completed));
+
+        // Non-closed states can transition freely across the lifecycle.
+        assert!(can_transition_phase(&working, &done));
+        assert!(can_transition_phase(&working, &failed));
+        assert!(can_transition_phase(&done, &closed));
+
+        // Closed is terminal except for explicit Working reopen or idempotent Closed.
+        assert!(!can_transition_phase(&closed, &done));
+        assert!(!can_transition_phase(&closed, &resting));
+        assert!(!can_transition_phase(&closed, &failed));
+        assert!(can_transition_phase(&closed, &working));
+        assert!(can_transition_phase(&closed, &closed));
     }
 }

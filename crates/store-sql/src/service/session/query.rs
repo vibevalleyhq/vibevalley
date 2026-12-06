@@ -477,6 +477,39 @@ impl SessionService {
         Ok(owner_type.zip(owner_id))
     }
 
+    /// Lists `(session_id, issue_id)` for all sessions anchored to an issue via `session_owner_idx`.
+    pub async fn list_issue_owned_session_ids(&self) -> DbResult<Vec<(String, String)>> {
+        let mut q = RawQuery::new(self.db.backend());
+        q.sql("SELECT \"id\", \"owner_id\" FROM \"session\" WHERE \"owner_type\" = 'issue' AND \"owner_id\" IS NOT NULL");
+        let rows = q.query_all(self.db.read_pool()).await?;
+        let mut out = Vec::with_capacity(rows.len());
+        for row in rows {
+            let sid: String = row.get_index(0)?;
+            let issue_id: String = row.get_index(1)?;
+            out.push((sid, issue_id));
+        }
+        Ok(out)
+    }
+
+    /// Lists session IDs owned by any of `issue_ids` via `session_owner_idx`.
+    pub async fn ids_for_issue_owners(&self, issue_ids: &[String]) -> DbResult<Vec<String>> {
+        if issue_ids.is_empty() {
+            return Ok(Vec::new());
+        }
+        let mut out = Vec::new();
+        for chunk in issue_ids.chunks(MAX_SQL_BIND_PARAMS) {
+            let vals: Vec<SqlVal> = chunk.iter().map(|s| SqlVal::Text(s.clone())).collect();
+            let mut q = RawQuery::new(self.db.backend());
+            q.sql("SELECT \"id\" FROM \"session\" WHERE \"owner_type\" = 'issue' AND \"owner_id\" IN (")
+                .bind_in(&vals)
+                .sql(")");
+            for row in q.query_all(self.db.read_pool()).await? {
+                out.push(row.get_index::<String>(0)?);
+            }
+        }
+        Ok(out)
+    }
+
     /// Lists active sessions owned by `(owner_type, owner_id)` via the `session_owner` composite index.
     pub async fn list_by_owner(&self, owner_type: &str, owner_id: &str) -> DbResult<Vec<Session>> {
         let parsed = table(session::TABLE)

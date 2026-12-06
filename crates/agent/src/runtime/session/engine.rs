@@ -1255,7 +1255,14 @@ impl SessionEngine {
             let quiet_after = self.0.config.quiet_after;
             let tick = quiet_after.min(Duration::from_secs(5)).max(Duration::from_millis(20));
             let mut last_event = tokio::time::Instant::now();
-            let mut state = PumpState::default();
+            let is_user_controller = self
+                .session(&session_id)
+                .await
+                .is_some_and(|s| s.controller == vibevalley_protocol::SessionController::User);
+            let mut state = PumpState {
+                is_user_controller,
+                ..PumpState::default()
+            };
             loop {
                 let event = tokio::select! {
                     biased;
@@ -1267,8 +1274,9 @@ impl SessionEngine {
                             if !self.current(&session_id, generation) {
                                 return;
                             }
-                            if last_event.elapsed() >= quiet_after {
+                            if !state.is_quiet && last_event.elapsed() >= quiet_after {
                                 self.set_quiet(&session_id, Some(self.0.host.now())).await;
+                                state.is_quiet = true;
                             }
                             continue;
                         }
@@ -1287,11 +1295,7 @@ impl SessionEngine {
                 return;
             }
             if self.0.live.remove_if_current(&session_id, generation).is_some() {
-                if !state.turn_settled
-                    && self.extra(&session_id).run.is_some()
-                    && let Some(session) = self.session(&session_id).await
-                    && session.controller != vibevalley_protocol::SessionController::User
-                {
+                if !state.turn_settled && self.extra(&session_id).run.is_some() && !state.is_user_controller {
                     let fallback_disconnect = t("server.session.disconnect.unexpected", &[]);
                     let disconnect_error = state.failure.trimmed_non_empty().unwrap_or(&fallback_disconnect);
                     self.finish(
@@ -1325,7 +1329,10 @@ impl SessionEngine {
         if !self.current(session_id, generation) {
             return true;
         }
-        self.set_quiet(session_id, None).await;
+        if state.is_quiet {
+            self.set_quiet(session_id, None).await;
+            state.is_quiet = false;
+        }
         let root = event.agent_path.is_empty();
         if state.observed_run.is_none() || (root && matches!(event.kind, EventKind::TurnStarted { .. })) {
             state.observed_run = self.extra(session_id).run;
@@ -1403,11 +1410,12 @@ impl SessionEngine {
                 input,
                 summary,
             } => {
-                if let Some(session) = self.session(session_id).await
-                    && session.controller == vibevalley_protocol::SessionController::User
+                if state.is_user_controller
+                    && let Some(session) = self.session(session_id).await
                 {
                     self.on_workspace_permission_requested(&session, request_id, tool, input, summary);
-                } else if self.0.config.permission == PermissionMode::Bypass
+                } else if !state.is_user_controller
+                    && self.0.config.permission == PermissionMode::Bypass
                     && let Some(agent) = self.0.live.get_if_current(session_id, generation)
                     && let Err(err) = agent.respond_permission(&request_id, PermissionDecision::AllowOnce).await
                 {
@@ -1418,11 +1426,12 @@ impl SessionEngine {
                 self.on_workspace_permission_resolved(session_id, &request_id);
             }
             EventKind::PlanProposed { request_id, plan } => {
-                if let Some(session) = self.session(session_id).await
-                    && session.controller == vibevalley_protocol::SessionController::User
+                if state.is_user_controller
+                    && let Some(session) = self.session(session_id).await
                 {
                     self.on_workspace_plan_proposed(&session, request_id, plan);
-                } else if self.0.config.permission == PermissionMode::Bypass
+                } else if !state.is_user_controller
+                    && self.0.config.permission == PermissionMode::Bypass
                     && let Some(agent) = self.0.live.get_if_current(session_id, generation)
                     && let Err(err) = agent.respond_permission(&request_id, PermissionDecision::AllowOnce).await
                 {
@@ -1441,11 +1450,7 @@ impl SessionEngine {
                 header,
                 multi_select,
             } => {
-                if self
-                    .session(session_id)
-                    .await
-                    .is_some_and(|s| s.controller == vibevalley_protocol::SessionController::User)
-                {
+                if state.is_user_controller {
                     self.on_workspace_interaction_requested(
                         session_id,
                         vibevalley_protocol::SessionInteractionRequest {
@@ -1943,6 +1948,8 @@ impl SessionEngine {
 
 #[derive(Default)]
 struct PumpState {
+    is_user_controller: bool,
+    is_quiet: bool,
     observed_run: Option<String>,
     said: String,
     asked: Vec<Question>,
