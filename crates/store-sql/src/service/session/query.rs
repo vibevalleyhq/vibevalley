@@ -202,14 +202,14 @@ pub(in crate::service) async fn set_owner_impl<'a>(db: impl IntoExec<'a>, sessio
     Ok(())
 }
 
-pub(super) async fn get_many_impl(mut db: impl ReborrowExec, ids: &[String]) -> DbResult<Vec<Session>> {
+pub(super) async fn get_many_impl(mut db: impl ReborrowExec, ids: &[String], departed: bool) -> DbResult<Vec<Session>> {
     if ids.is_empty() {
         return Ok(Vec::new());
     }
     let mut parsed = Vec::with_capacity(ids.len());
     for chunk in ids.chunks(MAX_SQL_BIND_PARAMS) {
         let rows = table(session::TABLE)
-            .where_eq(session::cols::departed, false)
+            .where_eq(session::cols::departed, departed)
             .where_in(session::cols::id, chunk.iter().map(String::as_str))
             .get(db.as_exec())
             .await?;
@@ -456,7 +456,11 @@ impl SessionService {
     }
 
     pub async fn get_many(&self, ids: &[String]) -> DbResult<Vec<Session>> {
-        get_many_impl(self.db.read_pool(), ids).await
+        get_many_impl(self.db.read_pool(), ids, false).await
+    }
+
+    pub async fn past_many(&self, ids: &[String]) -> DbResult<Vec<Session>> {
+        get_many_impl(self.db.read_pool(), ids, true).await
     }
 
     /// Reads the canonical `(owner_type, owner_id)` for `session_id` via PK lookup.

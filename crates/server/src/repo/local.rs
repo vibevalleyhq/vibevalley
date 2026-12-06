@@ -300,7 +300,32 @@ impl Repo {
     }
 
     pub async fn find(&self, name: &str) -> Option<RepoFolder> {
-        self.list().await.into_iter().find(|p| p.name == name)
+        let trimmed = name.trim();
+        if trimmed.is_empty() || trimmed.starts_with('.') || trimmed.contains('/') || trimmed.contains('\\') {
+            return None;
+        }
+        let local = self.root.join(trimmed);
+        if tokio::fs::metadata(&local).await.is_ok_and(|m| m.is_dir()) {
+            let git = tokio::fs::try_exists(local.join(".git")).await.unwrap_or(false);
+            return Some(RepoFolder {
+                name: trimmed.to_owned(),
+                path: local,
+                git,
+                external: false,
+            });
+        }
+        if let Some(mounted) = self.mounted_path(trimmed)
+            && tokio::fs::metadata(&mounted).await.is_ok_and(|m| m.is_dir())
+        {
+            let git = tokio::fs::try_exists(mounted.join(".git")).await.unwrap_or(false);
+            return Some(RepoFolder {
+                name: trimmed.to_owned(),
+                path: mounted,
+                git,
+                external: true,
+            });
+        }
+        None
     }
 
     /// Resolves a repo hint (registered name, mounted repo, or existing local directory path)

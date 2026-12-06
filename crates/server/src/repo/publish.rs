@@ -682,7 +682,11 @@ async fn read_destination(repo: &Repo) -> Result<Remote, ApiError> {
             names.push(n.as_str().to_string());
         }
     }
-    let [name] = names.as_slice() else { return Err(refused("ambiguous remote")) };
+    let name = match names.as_slice() {
+        [single] => single.as_str(),
+        many if many.iter().any(|n| n == "origin") => "origin",
+        _ => return Err(refused("ambiguous remote")),
+    };
     if name.starts_with('-') {
         return Err(refused("ambiguous remote"));
     }
@@ -693,7 +697,7 @@ async fn read_destination(repo: &Repo) -> Result<Remote, ApiError> {
     let (target, pushed) = (hosted_origin(&read), hosted_origin(&write));
     match (target, pushed) {
         (Some(target), Some(pushed)) if reads.len() == 1 && writes.len() <= 1 && target.host == pushed.host && target.name == pushed.name => Ok(Remote {
-            name: name.clone(),
+            name: name.to_owned(),
             read,
             write,
             target,
