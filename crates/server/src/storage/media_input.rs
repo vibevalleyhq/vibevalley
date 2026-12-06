@@ -5,9 +5,11 @@ use std::collections::HashSet;
 use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, UNIX_EPOCH};
 
+use tokio::io::AsyncReadExt as _;
 use tokio::sync::Mutex as AsyncMutex;
+use v_core::cache::Cache;
 use v_core::storage::{CasError, StageError, StageLimits, StagingArea, cas_sha256_stem, verify_file_cas};
 use v_core::sync::Mutex as SyncMutex;
 use vibevalley_core::i18n::t;
@@ -22,6 +24,7 @@ use v_core::task::try_blocking;
 const LIFETIME: i64 = 86_400_000;
 const QUOTA_BYTES: i64 = 2 * 1024 * 1024 * 1024;
 const QUOTA_ENTRIES: i64 = 256;
+const VERIFIED_CAS_CACHE_CAP: usize = 256;
 
 fn refused(key: &str) -> ApiError {
     crate::context::refused_t(BizCode::MediaRefused, &format!("server.media.{key}"), &[])
@@ -57,6 +60,7 @@ pub struct MediaInputStorage {
     attachment: Arc<AttachmentStorage>,
     staging: PathBuf,
     sweeper: SyncMutex<Option<Ticker>>,
+    verified_cas: Cache<String, (u64, u128)>,
 }
 
 fn stage_upload_blocking(directory: &Path, r: &MediaInput, source: Box<dyn Read + Send>) -> Result<(PathBuf, String), ApiError> {
@@ -98,6 +102,7 @@ impl MediaInputStorage {
             attachment,
             staging: home.join("attachments/.staging/media"),
             sweeper: SyncMutex::new(None),
+            verified_cas: Cache::new(VERIFIED_CAS_CACHE_CAP),
         });
         inputs.restore().await?;
         inputs.sweep().await?;
@@ -336,6 +341,42 @@ impl MediaInputStorage {
             })
             .await?;
         let source_path = self.attachment.materialize_local(id).await.or_media_refused("inputInvalid")?;
+        // Fast zero-copy path when `id` is already a content-addressed blob in `AttachmentStorage`:
+        // validate header magic, size, and optional audio metadata in-place without re-staging or re-hashing.
+        if cas_sha256_stem(id).is_some() {
+            let adopt_res: Result<(), ApiError> = async {
+                let meta = tokio::fs::metadata(&source_path).await.or_storage()?;
+                if !meta.is_file() || meta.len() != file.size.max(0) as u64 {
+                    return Err(refused("inputInvalid"));
+                }
+                let mut f = tokio::fs::File::open(&source_path).await.or_storage()?;
+                let mut prefix = [0u8; 16];
+                let n = f.read(&mut prefix).await.or_storage()?;
+                if n == 0 || !validate::container(&file.r#type, &prefix[..n]) {
+                    return Err(refused("inputInvalid"));
+                }
+                if kind == MediaInputKind::Audio {
+                    validate::audio(&source_path, &file.r#type).await?;
+                }
+                Ok(())
+            }
+            .await;
+            if let Err(err) = adopt_res {
+                let _ = self.ctx.service.storage.set_media_input_phase(&r.id, MediaInputPhase::Failed).await;
+                return Err(err);
+            }
+            {
+                let _inner = self.inner.lock().await;
+                self.ctx.service.storage.set_media_input_hash(&r.id, id).await.or_storage()?;
+                self.ctx
+                    .service
+                    .storage
+                    .mark_media_input_ready(&r.id, self.ctx.now() + LIFETIME)
+                    .await
+                    .or_storage()?;
+            }
+            return self.get(&r.id).await;
+        }
         let opened = tokio::fs::File::open(&source_path).await.or_storage()?.into_std().await;
         self.upload(&r.id, Box::new(opened)).await
     }
@@ -344,7 +385,8 @@ impl MediaInputStorage {
         if !path.is_absolute() {
             return Err(refused("inputInvalid"));
         }
-        if !tokio::fs::metadata(&path).await.or_storage()?.is_file() {
+        let sym_meta = tokio::fs::symlink_metadata(&path).await.or_storage()?;
+        if sym_meta.file_type().is_symlink() || !sym_meta.is_file() {
             return Err(refused("inputInvalid"));
         }
         let file = tokio::fs::File::open(&path).await.or_storage()?;
@@ -367,7 +409,22 @@ impl MediaInputStorage {
         let att_id = r.hash.clone().ok_or_else(|| refused("inputMissing"))?;
         let expected_sha256 = cas_sha256_stem(&att_id).ok_or_else(|| refused("inputChanged"))?;
         let path = self.attachment.materialize_local(&att_id).await.or_media_refused("inputMissing")?;
-        verify_content(&path, r.size as u64, expected_sha256).await?;
+        let expected_size = r.size.max(0) as u64;
+        let meta = tokio::fs::metadata(&path).await.or_storage()?;
+        if meta.len() != expected_size {
+            return Err(refused("inputChanged"));
+        }
+        let mtime_nanos = meta
+            .modified()
+            .ok()
+            .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
+            .map(|d| d.as_nanos())
+            .unwrap_or(0);
+        let stamp = (expected_size, mtime_nanos);
+        if self.verified_cas.get(&att_id) != Some(stamp) {
+            verify_content(&path, expected_size, expected_sha256).await?;
+            self.verified_cas.put(att_id, stamp);
+        }
         Ok(AttachmentFile {
             path: path.to_string_lossy().into_owned(),
             r#type: r.mime,

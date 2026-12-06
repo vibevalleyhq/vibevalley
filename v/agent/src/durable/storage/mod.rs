@@ -32,12 +32,13 @@ pub struct PruneReport {
     pub submissions: u64,
     pub signals: u64,
     pub entries: u64,
+    pub documents: u64,
     pub conversations: u64,
 }
 
 impl PruneReport {
     pub fn total(&self) -> u64 {
-        self.tasks + self.submissions + self.signals + self.entries + self.conversations
+        self.tasks + self.submissions + self.signals + self.entries + self.documents + self.conversations
     }
 
     pub fn add_assign(&mut self, other: Self) {
@@ -45,6 +46,7 @@ impl PruneReport {
         self.submissions = self.submissions.saturating_add(other.submissions);
         self.signals = self.signals.saturating_add(other.signals);
         self.entries = self.entries.saturating_add(other.entries);
+        self.documents = self.documents.saturating_add(other.documents);
         self.conversations = self.conversations.saturating_add(other.conversations);
     }
 }

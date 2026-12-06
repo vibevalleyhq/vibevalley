@@ -682,7 +682,7 @@ pub(crate) async fn prune_expired_batch(db: &mut SqlTx, before_ms: i64, limit: u
         }
     }
 
-    // 5. Stale, unreferenced conversations (no tasks, no submissions, no child forks, no conversation docs).
+    // 5. Stale, unreferenced conversations (no tasks, no submissions, no child forks, no recently updated conversation docs).
     let stale_conv_candidates: Vec<&str> = convs
         .iter()
         .filter(|c| c.updated_at_ms < before_ms && !parent_has_children.contains(c.id.as_str()))
@@ -701,8 +701,11 @@ pub(crate) async fn prune_expired_batch(db: &mut SqlTx, before_ms: i64, limit: u
             .await?
             .into_iter()
             .collect();
-        let doc_convs: HashSet<String> = table(durable_document::TABLE)
+        // Only protect conversations whose conversation-scoped documents were updated at or after `before_ms`;
+        // older documents (e.g. `pi.route`, `pi.inbox`) are pruned alongside their stale conversation.
+        let active_doc_convs: HashSet<String> = table(durable_document::TABLE)
             .where_eq(durable_document::scope_kind, crate::durable::CONVERSATION_SCOPE)
+            .where_gte(durable_document::updated_at_ms, before_ms)
             .distinct()
             .pluck(durable_document::scope_id, &mut *db)
             .await?
@@ -711,11 +714,17 @@ pub(crate) async fn prune_expired_batch(db: &mut SqlTx, before_ms: i64, limit: u
 
         let prunable_convs: Vec<String> = stale_conv_candidates
             .into_iter()
-            .filter(|id| !task_convs.contains(*id) && !sub_convs.contains(*id) && !doc_convs.contains(*id))
+            .filter(|id| !task_convs.contains(*id) && !sub_convs.contains(*id) && !active_doc_convs.contains(*id))
             .take(limit_usize)
             .map(str::to_owned)
             .collect();
         for chunk in prunable_convs.chunks(MAX_IN_PARAMS) {
+            let deleted_docs = table(durable_document::TABLE)
+                .where_eq(durable_document::scope_kind, crate::durable::CONVERSATION_SCOPE)
+                .where_in(durable_document::scope_id, chunk.iter().map(String::as_str))
+                .delete(&mut *db)
+                .await?;
+            report.documents = report.documents.saturating_add(deleted_docs);
             let deleted_entries = table(durable_entry::TABLE)
                 .where_in(durable_entry::conversation_id, chunk.iter().map(String::as_str))
                 .delete(&mut *db)

@@ -138,19 +138,28 @@ async fn load_source(mgr: &NoteManager, source: &AssetImportSource) -> Result<Lo
                 return Err(refused(format!("invalid sourcePath '{raw}': path traversal not allowed")));
             }
             let path = Path::new(raw);
-            let meta = tokio::fs::metadata(path)
+            if !path.is_absolute() {
+                return Err(refused(format!("invalid sourcePath '{raw}': must be an absolute path")));
+            }
+            let sym_meta = tokio::fs::symlink_metadata(path)
                 .await
                 .map_err(|e| refused(format!("cannot read sourcePath '{raw}': {e}")))?;
-            if !meta.is_file() {
+            if sym_meta.file_type().is_symlink() {
+                return Err(refused(format!("invalid sourcePath '{raw}': symlinks are not allowed")));
+            }
+            if !sym_meta.is_file() {
                 return Err(refused(format!("sourcePath '{raw}' is not a regular file")));
             }
-            if meta.len() as usize > ASSET_FILE_MAX_BYTES {
+            if sym_meta.len() as usize > ASSET_FILE_MAX_BYTES {
                 return Err(refused(format!("sourcePath '{raw}' exceeds {ASSET_FILE_MAX_BYTES} byte limit")));
             }
-            let bytes = tokio::fs::read(path)
+            let canonical = tokio::fs::canonicalize(path)
+                .await
+                .map_err(|e| refused(format!("cannot resolve sourcePath '{raw}': {e}")))?;
+            let bytes = tokio::fs::read(&canonical)
                 .await
                 .map_err(|e| refused(format!("failed to read sourcePath '{raw}': {e}")))?;
-            let slug = path.file_stem().and_then(|s| s.to_str()).unwrap_or("image").to_owned();
+            let slug = canonical.file_stem().and_then(|s| s.to_str()).unwrap_or("image").to_owned();
             Ok(LoadedSource {
                 bytes,
                 slug,

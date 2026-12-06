@@ -252,6 +252,7 @@ pub struct RetentionReport {
     pub durable_submissions: u64,
     pub durable_signals: u64,
     pub durable_entries: u64,
+    pub durable_documents: u64,
     pub durable_conversations: u64,
     pub debug_bundles_removed: u64,
     pub debug_bundles_bytes: u64,
@@ -277,6 +278,7 @@ impl RetentionReport {
             + self.durable_submissions
             + self.durable_signals
             + self.durable_entries
+            + self.durable_documents
             + self.durable_conversations
             + self.debug_bundles_removed
             + self.records_removed
@@ -491,6 +493,7 @@ impl Housekeeper {
             durable_submissions: durable_pruned.submissions,
             durable_signals: durable_pruned.signals,
             durable_entries: durable_pruned.entries,
+            durable_documents: durable_pruned.documents,
             durable_conversations: durable_pruned.conversations,
             debug_bundles_removed,
             debug_bundles_bytes,
@@ -958,20 +961,25 @@ const NOTE_SCAN_MAX_BYTES: u64 = 4 * MIB;
 
 async fn collect_note_attachment_refs(backend: &Arc<dyn StorageBackend>) -> Result<HashSet<String>, ApiError> {
     let mut refs = HashSet::new();
-    let objects = backend.list("note/").await.map_internal()?;
-    for meta in objects {
-        if meta.size == 0 || meta.size > NOTE_SCAN_MAX_BYTES {
-            continue;
-        }
-        let is_text =
-            meta.key.ends_with(".json") || meta.key.ends_with(".md") || meta.key.ends_with(".html") || meta.key.ends_with(".txt") || meta.key.ends_with(".csv");
-        if !is_text {
-            continue;
-        }
-        if let Ok(Some(bytes)) = backend.get(&meta.key).await
-            && let Ok(text) = std::str::from_utf8(&bytes)
-        {
-            extract_sha256_tokens(text, &mut refs);
+    for prefix in ["note/", "note_snapshot/"] {
+        let objects = backend.list(prefix).await.map_internal()?;
+        for meta in objects {
+            if meta.size == 0 || meta.size > NOTE_SCAN_MAX_BYTES {
+                continue;
+            }
+            let is_text = meta.key.ends_with(".json")
+                || meta.key.ends_with(".md")
+                || meta.key.ends_with(".html")
+                || meta.key.ends_with(".txt")
+                || meta.key.ends_with(".csv");
+            if !is_text {
+                continue;
+            }
+            if let Ok(Some(bytes)) = backend.get(&meta.key).await
+                && let Ok(text) = std::str::from_utf8(&bytes)
+            {
+                extract_sha256_tokens(text, &mut refs);
+            }
         }
     }
     Ok(refs)
@@ -1749,6 +1757,10 @@ mod tests {
                         updated_at_ms: t0,
                     })
                     .await?;
+                    // Stale conversation WITH a stale conversation-scoped document (e.g. `pi.route`),
+                    // verifying that stale docs no longer deadlock conversation reclamation.
+                    tx.put_document("conversation", "conv-stale", "pi.route", &serde_json::json!({"stale":true}))
+                        .await?;
                     let (sub, _) = tx.submit("conv-stale", "req-1", "prompt", &serde_json::json!({}), None).await?;
                     tx.settle(&sub.id, SubmissionStatus::Done, &serde_json::json!({})).await?;
                     tx.send_signal("task-done", "ping", None, &serde_json::json!({})).await?;
@@ -1813,6 +1825,7 @@ mod tests {
         assert_eq!(report.durable_submissions, 1);
         assert_eq!(report.durable_tasks, 1);
         assert_eq!(report.durable_entries, 1);
+        assert_eq!(report.durable_documents, 1);
         assert_eq!(report.durable_conversations, 1);
 
         // Verify protected active durable rows survived.
@@ -1822,6 +1835,100 @@ mod tests {
             .unwrap();
         assert_eq!(active_conv.id, "conv-active");
         assert_eq!(active_task.id, "task-active");
+
+        storage.close().await;
+        let _ = ctx.shutdown(Duration::from_secs(2)).await;
+        ctx.service.close().await;
+    }
+
+    #[tokio::test]
+    async fn gc_orphan_attachments_protects_comments_media_jobs_and_note_snapshots() {
+        let dir = tempfile::tempdir().unwrap();
+        let t0 = 2_000_000_000_000i64;
+        let clock = Arc::new(ManualClock::new(t0));
+        let ctx = open_test_ctx(dir.path(), clock.clone()).await;
+        let storage = Storage::open(dir.path(), ctx.clone()).await.unwrap();
+
+        let att_comment = storage
+            .attachment
+            .keep(b"comment-att-bytes".to_vec(), "comment.png".into(), "image/png".into())
+            .await
+            .unwrap();
+        let att_job = storage
+            .attachment
+            .keep(b"media-job-bytes".to_vec(), "gen.png".into(), "image/png".into())
+            .await
+            .unwrap();
+        let att_snapshot = storage
+            .attachment
+            .keep(b"snapshot-att-bytes".to_vec(), "snap.png".into(), "image/png".into())
+            .await
+            .unwrap();
+        let att_orphan = storage
+            .attachment
+            .keep(b"true-orphan-bytes".to_vec(), "orphan.png".into(), "image/png".into())
+            .await
+            .unwrap();
+
+        // 1. Referenced only by `issue_comment`.
+        let issue = Issue::new("iss-gc-1", 1, "Comment ref test", t0);
+        ctx.service.issue.put(&issue).await.unwrap();
+        ctx.service
+            .issue
+            .create_comment(crate::service::issue::NewIssueComment {
+                id: "cmt-gc-1".into(),
+                issue_id: issue.id.clone(),
+                author: vibevalley_protocol::ActorRef::User { id: "user:self".into() },
+                body: "See attached".into(),
+                attachments: vec![att_comment.clone()],
+                send_key: None,
+                created_at: t0,
+            })
+            .await
+            .unwrap();
+
+        // 2. Referenced only by `media_job.data`.
+        let tx = ctx.service.begin_tx().await.unwrap();
+        ctx.service
+            .media
+            .save_job_in_tx(
+                &tx,
+                &vibevalley_protocol::MediaJobRow {
+                    id: "mj-gc-1".into(),
+                    kind: "image".into(),
+                    phase: "ready".into(),
+                    data: format!(r#"{{"attachment":{{"id":"{}"}}}}"#, att_job.id),
+                    created_at: t0,
+                    updated_at: t0,
+                },
+            )
+            .await
+            .unwrap();
+        crate::db::commit_tx(tx).await.unwrap();
+
+        // 3. Referenced only by a `note_snapshot/` JSON file.
+        let snap_dir = dir.path().join("note_snapshot/note-gc-1/v1/structure");
+        std::fs::create_dir_all(&snap_dir).unwrap();
+        std::fs::write(snap_dir.join("doc.json"), format!(r#"{{"ref":"{}"}}"#, att_snapshot.id)).unwrap();
+
+        // Advance past orphan grace window (24h -> 3 days).
+        clock.set(t0 + 3 * (DAY_SECS as i64) * 1000);
+        let report = storage.gc_orphan_attachments(false).await.unwrap();
+
+        assert_eq!(report.removed_count, 1, "only the truly unreferenced attachment should be deleted");
+        assert!(
+            storage.attachment.exists_blob(&att_comment.id).await,
+            "issue_comment attachment must survive GC"
+        );
+        assert!(storage.attachment.exists_blob(&att_job.id).await, "media_job attachment must survive GC");
+        assert!(
+            storage.attachment.exists_blob(&att_snapshot.id).await,
+            "note_snapshot attachment must survive GC"
+        );
+        assert!(
+            !storage.attachment.exists_blob(&att_orphan.id).await,
+            "true orphan attachment must be reclaimed"
+        );
 
         storage.close().await;
         let _ = ctx.shutdown(Duration::from_secs(2)).await;

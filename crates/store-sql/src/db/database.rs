@@ -8,7 +8,7 @@ pub use v_db::engine::{
     DEFAULT_POSTGRES_MIN_CONNECTIONS, DatabaseConfig,
 };
 use v_db::engine::{SqlPool, SqlitePoolConfig, connect_sqlite_pool, redact_db_url};
-use v_db::outbox::{DEFAULT_OUTBOX_TABLE, OutboxLeaseMode, SqlOutbox};
+use v_db::outbox::{DEFAULT_OUTBOX_TABLE, SqlOutbox};
 use v_db::seq::{DEFAULT_SEQ_TABLE, SeqAllocator, next_seq_sql};
 use v_db::{SharedTx, SqlVal, exec_raw_sql, query_all, query_optional, query_scalar, query_scalar_params};
 
@@ -18,7 +18,7 @@ use super::{DbBackend, DbError, DbResult, QueryMetrics, migration, verify};
 /// Shared dual-backend transaction handle (`v_db::SharedTx`) passed to `*_in_tx` methods across domain services.
 pub type Tx = SharedTx;
 
-const READ_POOL_MAX_CONNECTIONS: u32 = 2;
+const READ_POOL_MAX_CONNECTIONS: u32 = 6;
 const SQLITE_OPTIMIZE_INTERVAL: Duration = Duration::from_secs(4 * 60 * 60);
 const MIGRATION_BACKUPS_KEEP: usize = 5;
 
@@ -197,12 +197,14 @@ impl Database {
 
         let (backend_state, read_pool, write_pool) = match &config_owned {
             DatabaseConfig::Sqlite { path } => {
-                let write_cfg = SqlitePoolConfig::writer(path).with_server_pragmas();
+                let write_cfg = SqlitePoolConfig::writer(path).with_server_pragmas().with_keep_alive(true);
                 let write_pool = SqlPool::Sqlite(connect_sqlite_pool(&write_cfg).await?);
                 run_migrations_and_verify(&write_pool, DbBackend::Sqlite, Some(path.as_path())).await?;
                 let _ = exec_raw_sql(&write_pool, "PRAGMA optimize(0x10002);").await;
 
-                let read_cfg = SqlitePoolConfig::reader(path, READ_POOL_MAX_CONNECTIONS).with_server_pragmas();
+                let read_cfg = SqlitePoolConfig::reader(path, READ_POOL_MAX_CONNECTIONS)
+                    .with_server_pragmas()
+                    .with_keep_alive(true);
                 let read_pool = SqlPool::Sqlite(connect_sqlite_pool(&read_cfg).await?);
 
                 (DbBackendState::Sqlite { path: path.clone() }, read_pool, write_pool)
@@ -245,7 +247,7 @@ impl Database {
         };
 
         let seq = SeqAllocator::new(write_pool.clone());
-        let sql_outbox = SqlOutbox::with_options(write_pool.clone(), read_pool.clone(), DEFAULT_OUTBOX_TABLE, OutboxLeaseMode::LockedUntilColumn)?;
+        let sql_outbox = SqlOutbox::with_options(write_pool.clone(), read_pool.clone(), DEFAULT_OUTBOX_TABLE)?;
         let durable_read = matches!(backend_state, DbBackendState::Sqlite { .. }).then(|| read_pool.clone());
         let durable = v_agent::durable::Store::from_sql_pools(write_pool.clone(), durable_read, v_agent::durable::now_ms)
             .await
@@ -347,7 +349,7 @@ impl Database {
         match &self.backend_state {
             DbBackendState::Sqlite { .. } => {
                 self.read_pool.close().await;
-                let _ = exec_raw_sql(&self.write_pool, "PRAGMA wal_checkpoint(TRUNCATE); PRAGMA optimize;").await;
+                let _ = exec_raw_sql(&self.write_pool, "PRAGMA optimize; PRAGMA wal_checkpoint(TRUNCATE);").await;
                 self.write_pool.close().await;
             }
             #[cfg(feature = "team")]
@@ -660,7 +662,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let db = Database::open(dir.path()).await.unwrap();
 
-        for (pool, expected_cache) in [(db.write_pool(), -4000), (db.read_pool(), -1000)] {
+        for (pool, expected_cache) in [(db.write_pool(), -8000), (db.read_pool(), -4000)] {
             let cache_size: i64 = query_scalar(pool, "PRAGMA cache_size;").await.unwrap().unwrap();
             assert_eq!(cache_size, expected_cache, "cache_size must be tuned to {expected_cache} KiB");
 

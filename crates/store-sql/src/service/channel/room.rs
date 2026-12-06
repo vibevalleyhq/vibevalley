@@ -198,8 +198,33 @@ pub(super) async fn touch_channel_impl(tx: &Tx, id: &str, number: i64) -> DbResu
 
 async fn unread_of_impl(db: &Database, participant: &str, channel_id: &str) -> DbResult<Vec<UnreadRow>> {
     let mut q = RawQuery::new(db.backend());
+    // Drive from candidate channels (explicit `channel_id` + active memberships) so SQLite
+    // probes `channel_message` via `(channel_id, number)` instead of scanning the entire table,
+    // and exclude soft-deleted messages (`m.deleted_at IS NULL`).
     q.sql(
-        "SELECT \
+        "WITH \"cand\" AS ( \
+            SELECT \
+                c.\"id\" AS \"id\", \
+                c.\"type\" AS \"channel_type\", \
+                c.\"root_number\" AS \"root_number\", \
+                COALESCE(ch.\"name\", c.\"name\", '') AS \"channel_name\", \
+                CASE \
+                    WHEN COALESCE(cp.\"read_number\", 0) >= COALESCE(cp.\"from_number\", 0) \
+                    THEN COALESCE(cp.\"read_number\", 0) \
+                    ELSE COALESCE(cp.\"from_number\", 0) \
+                END AS \"floor_number\" \
+            FROM \"channel\" c \
+            LEFT JOIN \"channel\" ch ON ch.\"id\" = c.\"parent_id\" \
+            LEFT JOIN \"channel_participant\" cp \
+                ON cp.\"channel_id\" = c.\"id\" AND cp.\"participant_id\" = ",
+    )
+    .bind(SqlVal::Text(participant.to_owned()))
+    .sql(" WHERE c.\"id\" = ")
+    .bind(SqlVal::Text(channel_id.to_owned()))
+    .sql(
+        " OR (cp.\"from_number\" IS NOT NULL AND cp.\"left_at\" IS NULL) \
+         ) \
+         SELECT \
             u.\"channel_type\" AS \"channel_type\", \
             u.\"root_number\" AS \"root_number\", \
             u.\"channel_name\" AS \"channel_name\", \
@@ -208,10 +233,10 @@ async fn unread_of_impl(db: &Database, participant: &str, channel_id: &str) -> D
             lm.\"sender_name\" AS \"latest_sender_name\" \
          FROM ( \
             SELECT \
-                c.\"id\" AS \"id\", \
-                c.\"type\" AS \"channel_type\", \
-                c.\"root_number\" AS \"root_number\", \
-                COALESCE(ch.\"name\", c.\"name\", '') AS \"channel_name\", \
+                cand.\"id\" AS \"id\", \
+                cand.\"channel_type\" AS \"channel_type\", \
+                cand.\"root_number\" AS \"root_number\", \
+                cand.\"channel_name\" AS \"channel_name\", \
                 COUNT(m.\"id\") AS \"unread\", \
                 CAST(COALESCE(MAX(CASE WHEN EXISTS ( \
                     SELECT 1 FROM \"channel_mention\" x \
@@ -221,25 +246,16 @@ async fn unread_of_impl(db: &Database, participant: &str, channel_id: &str) -> D
     .sql(
         ") THEN 1 ELSE 0 END), 0) AS BIGINT) AS \"mentions_you\", \
                 COALESCE(MAX(m.\"number\"), 0) AS \"latest\" \
-            FROM \"channel\" c \
-            LEFT JOIN \"channel\" ch ON ch.\"id\" = c.\"parent_id\" \
-            INNER JOIN \"channel_message\" m ON m.\"channel_id\" = c.\"id\" \
-            LEFT JOIN \"channel_participant\" cp \
-                ON cp.\"channel_id\" = c.\"id\" AND cp.\"participant_id\" = ",
+            FROM \"cand\" cand \
+            INNER JOIN \"channel_message\" m \
+                ON m.\"channel_id\" = cand.\"id\" AND m.\"number\" > cand.\"floor_number\" \
+            WHERE m.\"deleted_at\" IS NULL \
+              AND m.\"sender_id\" <> ",
     )
     .bind(SqlVal::Text(participant.to_owned()))
-    .sql(" WHERE m.\"sender_id\" <> ")
-    .bind(SqlVal::Text(participant.to_owned()))
-    .sql(" AND m.\"kind\" <> 'notice' AND (c.\"id\" = ")
-    .bind(SqlVal::Text(channel_id.to_owned()))
     .sql(
-        " OR (cp.\"from_number\" IS NOT NULL AND cp.\"left_at\" IS NULL)) \
-              AND m.\"number\" > CASE \
-                  WHEN COALESCE(cp.\"read_number\", 0) >= COALESCE(cp.\"from_number\", 0) \
-                  THEN COALESCE(cp.\"read_number\", 0) \
-                  ELSE COALESCE(cp.\"from_number\", 0) \
-              END \
-            GROUP BY c.\"id\", c.\"type\", c.\"root_number\", c.\"name\", ch.\"name\" \
+        " AND m.\"kind\" <> 'notice' \
+            GROUP BY cand.\"id\", cand.\"channel_type\", cand.\"root_number\", cand.\"channel_name\" \
          ) u \
          LEFT JOIN \"channel_message\" lm \
              ON lm.\"channel_id\" = u.\"id\" AND lm.\"number\" = u.\"latest\" \

@@ -14,9 +14,8 @@ use super::SessionService;
 use crate::db::DbResult;
 use crate::db::entity::{session, session_event};
 
-const TELEMETRY_EVENT_TYPES: [&str; 3] = ["llm/usage", "llm/retry", "run/error"];
 const TELEMETRY_CACHE_CAP: NonZeroUsize = NonZeroUsize::new(512).expect("non-zero capacity");
-const TELEMETRY_SESSION_CHUNK: usize = MAX_SQL_BIND_PARAMS - TELEMETRY_EVENT_TYPES.len();
+const TELEMETRY_SESSION_CHUNK: usize = MAX_SQL_BIND_PARAMS;
 
 pub(super) struct TelemetryCache {
     generation: u64,
@@ -272,20 +271,26 @@ impl SessionService {
             }
             cache.generation
         };
+        let pool = self.db.read_pool();
+        let mut q = RawQuery::new(pool.backend());
+        // Literal `IN (...)` matches the partial index `session_event_telemetry` on SQLite.
+        q.sql("SELECT \"payload\" FROM \"session_event\" WHERE \"session_id\" = ")
+            .bind(SqlVal::Text(session_id.to_owned()))
+            .sql(" AND \"event_type\" IN ('llm/usage', 'llm/retry', 'run/error') ORDER BY \"seq\" ASC");
         let rows = self
             .db
             .query_metrics()
             .observe(
                 "session.telemetry_for_session",
-                "SELECT payload FROM session_event WHERE session_id = ? AND event_type IN (...)",
-                table(session_event::TABLE)
-                    .where_eq(session_event::cols::session_id, session_id)
-                    .where_in(session_event::cols::event_type, TELEMETRY_EVENT_TYPES.into_iter().map(Some))
-                    .order_asc(session_event::cols::seq)
-                    .pluck(session_event::cols::payload, self.db.read_pool()),
+                "SELECT payload FROM session_event WHERE session_id = ? AND event_type IN ('llm/usage', 'llm/retry', 'run/error')",
+                q.query_all(pool),
             )
             .await?;
-        let events: Vec<SessionEvent> = rows.into_iter().map(Json::into_inner).collect();
+        let mut events: Vec<SessionEvent> = Vec::with_capacity(rows.len());
+        for row in rows {
+            let payload: Json<SessionEvent> = row.get_index(0)?;
+            events.push(payload.into_inner());
+        }
         let folded = fold_session_telemetry(&events);
         let mut cache = self.telemetry_cache.lock();
         if cache.generation == read_gen {
@@ -330,16 +335,14 @@ impl SessionService {
 
         let pool = self.db.read_pool();
         let backend = pool.backend();
-        let event_type_vals: Vec<SqlVal> = TELEMETRY_EVENT_TYPES.iter().map(|t| SqlVal::Text((*t).to_owned())).collect();
         let mut fetched: HashMap<String, SessionTelemetry> = HashMap::new();
         for chunk in missing.chunks(TELEMETRY_SESSION_CHUNK) {
             let session_vals: Vec<SqlVal> = chunk.iter().map(|s| SqlVal::Text(s.clone())).collect();
             let mut q = RawQuery::new(backend);
+            // Literal `IN (...)` matches the partial index `session_event_telemetry` on SQLite.
             q.sql("SELECT \"session_id\", \"payload\" FROM \"session_event\" WHERE \"session_id\" IN (")
                 .bind_in(&session_vals)
-                .sql(") AND \"event_type\" IN (")
-                .bind_in(&event_type_vals)
-                .sql(") ORDER BY \"session_id\" ASC, \"seq\" ASC");
+                .sql(") AND \"event_type\" IN ('llm/usage', 'llm/retry', 'run/error') ORDER BY \"session_id\" ASC, \"seq\" ASC");
             let rows = q.query_all(pool).await?;
             for row in rows {
                 let session_id: String = row.get_index(0)?;

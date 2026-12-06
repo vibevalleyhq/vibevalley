@@ -31,8 +31,7 @@ macro_rules! baseline_ddl {
                 locked_until ", $int, "
             );
             CREATE INDEX IF NOT EXISTS outbox_item_claim ON outbox_item (status, available_at, id);
-            CREATE INDEX IF NOT EXISTS outbox_item_topic_status ON outbox_item (topic, status, id);
-            CREATE INDEX IF NOT EXISTS outbox_item_done_prune ON outbox_item (created_at, id) WHERE status = 'done';
+            CREATE INDEX IF NOT EXISTS outbox_item_done_prune ON outbox_item (status, created_at, id) WHERE status = 'done';
 
             ",
             // ── Note & entity graph ─────────────────────────────────────────
@@ -390,7 +389,6 @@ macro_rules! baseline_ddl {
             );
             CREATE UNIQUE INDEX IF NOT EXISTS channel_message_channel_number_uidx ON channel_message (channel_id, number);
             CREATE UNIQUE INDEX IF NOT EXISTS channel_message_channel_revision_uidx ON channel_message (channel_id, revision);
-            CREATE INDEX IF NOT EXISTS channel_message_by_channel ON channel_message (channel_id, number);
             CREATE INDEX IF NOT EXISTS channel_message_by_sender ON channel_message (sender_id, id);
             CREATE UNIQUE INDEX IF NOT EXISTS channel_message_send_key ON channel_message (sender_id, send_key) WHERE send_key IS NOT NULL;
             CREATE INDEX IF NOT EXISTS channel_message_system_code ON channel_message (channel_id, system_code);

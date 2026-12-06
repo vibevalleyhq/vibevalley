@@ -257,6 +257,30 @@ async fn sqlite_explain_query_plan_guards_prevent_full_table_scan_regressions() 
     assert_no_table_scan(&outbox_plan, "outbox_item", "outbox_claim");
     assert_no_temp_btree_sort(&outbox_plan, "outbox_claim");
 
+    let outbox_prune_plan = sqlite_explain_lines(
+        &svc,
+        "SELECT id FROM outbox_item WHERE status = 'done' AND created_at < 1000 ORDER BY created_at ASC, id ASC LIMIT 32",
+    )
+    .await;
+    assert_no_table_scan(&outbox_prune_plan, "outbox_item", "outbox_done_prune");
+    assert_no_temp_btree_sort(&outbox_prune_plan, "outbox_done_prune");
+
+    let mailbox_prune_plan = sqlite_explain_lines(
+        &svc,
+        "SELECT id FROM session_mailbox WHERE status NOT IN ('pending', 'claimed') AND updated_at < 1000 ORDER BY updated_at ASC, id ASC LIMIT 32",
+    )
+    .await;
+    assert_no_table_scan(&mailbox_prune_plan, "session_mailbox", "mailbox_settled_prune");
+    assert_no_temp_btree_sort(&mailbox_prune_plan, "mailbox_settled_prune");
+
+    let delivery_prune_plan = sqlite_explain_lines(
+        &svc,
+        "SELECT id FROM channel_delivery WHERE status <> 'pending' AND settled_at IS NOT NULL AND settled_at < 1000 ORDER BY settled_at ASC, id ASC LIMIT 32",
+    )
+    .await;
+    assert_no_table_scan(&delivery_prune_plan, "channel_delivery", "delivery_settled_prune");
+    assert_no_temp_btree_sort(&delivery_prune_plan, "delivery_settled_prune");
+
     let att_fts_plan = sqlite_explain_lines(
         &svc,
         "SELECT attachment.id FROM attachment INNER JOIN attachment_fts ON attachment_fts.rowid = attachment.rowid WHERE attachment_fts MATCH '\"report\"'",

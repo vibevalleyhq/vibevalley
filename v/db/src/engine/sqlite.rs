@@ -7,7 +7,7 @@ use std::str::FromStr;
 use sqlx::ConnectOptions as _;
 use sqlx::sqlite::{SqliteConnectOptions, SqliteJournalMode, SqlitePool, SqlitePoolOptions, SqliteSynchronous};
 
-use super::config::{DbEngineError, SqlitePoolConfig};
+use super::config::{DEFAULT_SQLITE_JOURNAL_SIZE_LIMIT_BYTES, DbEngineError, SqlitePoolConfig};
 
 /// Paired SQLite pools: a serialized writer pool (`max_connections = 1`) and a concurrent
 /// read-only pool sharing the same WAL database file.
@@ -31,7 +31,10 @@ pub fn sqlite_connect_options(cfg: &SqlitePoolConfig) -> SqliteConnectOptions {
             opts = opts.create_if_missing(cfg.create_if_missing);
         }
         if cfg.wal_mode {
-            opts = opts.journal_mode(SqliteJournalMode::Wal).synchronous(SqliteSynchronous::Normal);
+            opts = opts
+                .journal_mode(SqliteJournalMode::Wal)
+                .synchronous(SqliteSynchronous::Normal)
+                .pragma("journal_size_limit", DEFAULT_SQLITE_JOURNAL_SIZE_LIMIT_BYTES);
         }
         if cfg.foreign_keys {
             opts = opts.foreign_keys(true);
@@ -89,7 +92,10 @@ pub async fn connect_sqlite_url(url: &str, cfg: &SqlitePoolConfig) -> Result<Sql
     let is_read_only = cfg.read_only || url.contains("mode=ro");
     if !is_read_only {
         if cfg.wal_mode {
-            opts = opts.journal_mode(SqliteJournalMode::Wal).synchronous(SqliteSynchronous::Normal);
+            opts = opts
+                .journal_mode(SqliteJournalMode::Wal)
+                .synchronous(SqliteSynchronous::Normal)
+                .pragma("journal_size_limit", DEFAULT_SQLITE_JOURNAL_SIZE_LIMIT_BYTES);
         }
         if cfg.foreign_keys {
             opts = opts.foreign_keys(true);
@@ -145,9 +151,9 @@ mod tests {
         let fk: i64 = sqlx::query_scalar("PRAGMA foreign_keys;").fetch_one(&pools.write_pool).await.unwrap();
         assert_eq!(fk, 1);
         let write_cache: i64 = sqlx::query_scalar("PRAGMA cache_size;").fetch_one(&pools.write_pool).await.unwrap();
-        assert_eq!(write_cache, -4000);
+        assert_eq!(write_cache, -8000);
         let read_cache: i64 = sqlx::query_scalar("PRAGMA cache_size;").fetch_one(&pools.read_pool).await.unwrap();
-        assert_eq!(read_cache, -1000);
+        assert_eq!(read_cache, -4000);
 
         pools.read_pool.close().await;
         pools.write_pool.close().await;

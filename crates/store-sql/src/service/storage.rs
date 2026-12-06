@@ -327,7 +327,8 @@ impl StorageService {
     }
 
     /// Computes the set of attachment IDs / hashes referenced across `media_input`,
-    /// active `media_library_item`, `issue`, and non-deleted `channel_message` rows.
+    /// active `media_library_item`, `issue`, `issue_comment`, `media_job`, and
+    /// non-deleted `channel_message` rows.
     pub async fn list_referenced_attachment_ids(&self) -> DbResult<HashSet<String>> {
         let pool = self.db.read_pool();
         let mut referenced: HashSet<String> = HashSet::new();
@@ -364,6 +365,39 @@ impl StorageService {
             ];
             unreferenced.retain(|id| {
                 if fields.iter().any(|text| text.contains(id.as_str())) {
+                    referenced.insert(id.clone());
+                    false
+                } else {
+                    true
+                }
+            });
+            if unreferenced.is_empty() {
+                return Ok(referenced);
+            }
+        }
+
+        let comment_rows = query_all(pool, "SELECT \"attachments\", \"body\" FROM \"issue_comment\"", &[]).await?;
+        for row in comment_rows {
+            let attachments: String = row.get_index(0)?;
+            let body: String = row.get_index(1)?;
+            unreferenced.retain(|id| {
+                if attachments.contains(id.as_str()) || body.contains(id.as_str()) {
+                    referenced.insert(id.clone());
+                    false
+                } else {
+                    true
+                }
+            });
+            if unreferenced.is_empty() {
+                return Ok(referenced);
+            }
+        }
+
+        let media_job_rows = query_all(pool, "SELECT \"data\" FROM \"media_job\"", &[]).await?;
+        for row in media_job_rows {
+            let data: String = row.get_index(0)?;
+            unreferenced.retain(|id| {
+                if data.contains(id.as_str()) {
                     referenced.insert(id.clone());
                     false
                 } else {

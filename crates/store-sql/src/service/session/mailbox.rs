@@ -280,10 +280,29 @@ impl SessionService {
     }
 
     pub async fn prune_settled_mailbox_batch(&self, before_ms: i64, limit: u64) -> DbResult<u64> {
-        super::super::prune_by_cutoff_batch(&self.db, session_mailbox::TABLE, session_mailbox::cols::id, limit, |q| {
-            q.where_not(|q| q.where_in(session_mailbox::cols::status, [DbMailboxStatus::Pending, DbMailboxStatus::Claimed]))
-                .where_lt(session_mailbox::cols::updated_at, before_ms)
-        })
-        .await
+        if limit == 0 {
+            return Ok(0);
+        }
+        let limit_i64 = i64::try_from(limit).unwrap_or(i64::MAX);
+        v_db::tx(self.db.as_ref())
+            .once(|tx| async move {
+                let mut guard = tx.conn().lock().await;
+                let mut q = RawQuery::new(tx.conn().backend());
+                // Literal `NOT IN ('pending', 'claimed')` + `ORDER BY updated_at ASC, id ASC` matches `session_mailbox_settled_prune`.
+                q.sql(
+                    "SELECT \"id\" FROM \"session_mailbox\" \
+                     WHERE \"status\" NOT IN ('pending', 'claimed') AND \"updated_at\" < ",
+                )
+                .bind(SqlVal::Int(before_ms))
+                .sql(" ORDER BY \"updated_at\" ASC, \"id\" ASC LIMIT ")
+                .bind(SqlVal::Int(limit_i64));
+                let rows = q.query_all(&mut *guard).await?;
+                let mut ids = Vec::with_capacity(rows.len());
+                for row in rows {
+                    ids.push(row.get_index::<i64>(0)?);
+                }
+                super::super::delete_by_ids_chunked(&mut *guard, session_mailbox::TABLE, session_mailbox::cols::id, &ids).await
+            })
+            .await
     }
 }
