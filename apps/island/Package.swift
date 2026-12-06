@@ -6,7 +6,7 @@ import PackageDescription
 
 let package = Package(
   name: "VibeValleyIsland",
-  platforms: [.macOS(.v26)],
+  platforms: [.macOS(.v14)],
   targets: [
     .target(name: "IslandCore"),
     .executableTarget(name: "VibeValleyIsland", dependencies: ["IslandCore"]),

@@ -125,6 +125,26 @@ struct NotchIslandShape: Shape {
   }
 }
 
+private extension View {
+  @ViewBuilder
+  func magicSymbolReplace() -> some View {
+    if #available(macOS 15.0, *) {
+      self.contentTransition(.symbolEffect(.replace.magic(fallback: .replace)))
+    } else {
+      self.contentTransition(.symbolEffect(.replace))
+    }
+  }
+
+  @ViewBuilder
+  func breatheSymbolEffect(isActive: Bool) -> some View {
+    if #available(macOS 15.0, *) {
+      self.symbolEffect(.breathe.plain.byLayer, options: .repeating.speed(0.55), isActive: isActive)
+    } else {
+      self.symbolEffect(.pulse.byLayer, options: .repeating.speed(0.55), isActive: isActive)
+    }
+  }
+}
+
 /**
  * Subtle living 3x3 MeshGradient inside the obsidian island shell (macOS 15+/26).
  * Keeps the entire top row pure pitch-black so the hardware notch seam stays invisible,
@@ -145,21 +165,29 @@ struct ObsidianAuraView: View {
       let sideGlow = accent.opacity(intensity * 0.55)
       let softCore = islandCream.opacity(isExpanded ? 0.032 : 0.0)
 
-      MeshGradient(
-        width: 3,
-        height: 3,
-        points: [
-          SIMD2(0.0, 0.0), SIMD2(0.5, 0.0), SIMD2(1.0, 0.0),
-          SIMD2(0.0, 0.5), SIMD2(driftX, driftY), SIMD2(1.0, 0.5),
-          SIMD2(0.0, 1.0), SIMD2(Float(0.5 - 0.12 * cos(t)), 1.0), SIMD2(1.0, 1.0),
-        ],
-        colors: [
-          .black, .black, .black,
-          .black, softCore, sideGlow,
-          sideGlow, bottomGlow, bottomGlow,
-        ],
-        smoothsColors: true
-      )
+      if #available(macOS 15.0, *) {
+        MeshGradient(
+          width: 3,
+          height: 3,
+          points: [
+            SIMD2(0.0, 0.0), SIMD2(0.5, 0.0), SIMD2(1.0, 0.0),
+            SIMD2(0.0, 0.5), SIMD2(driftX, driftY), SIMD2(1.0, 0.5),
+            SIMD2(0.0, 1.0), SIMD2(Float(0.5 - 0.12 * cos(t)), 1.0), SIMD2(1.0, 1.0),
+          ],
+          colors: [
+            .black, .black, .black,
+            .black, softCore, sideGlow,
+            sideGlow, bottomGlow, bottomGlow,
+          ],
+          smoothsColors: true
+        )
+      } else {
+        LinearGradient(
+          colors: [.black, .black, sideGlow, bottomGlow],
+          startPoint: .top,
+          endPoint: .bottom
+        )
+      }
     }
     .allowsHitTesting(false)
   }
@@ -317,7 +345,7 @@ struct AgentAvatarView: View {
           Image(systemName: islandActivitySymbol(row.activityKind))
             .font(.system(size: max(8, size * 0.44), weight: .semibold))
             .foregroundStyle(ring)
-            .contentTransition(.symbolEffect(.replace.magic(fallback: .replace)))
+            .magicSymbolReplace()
         }
       }
       .frame(width: size, height: size)
@@ -473,7 +501,7 @@ struct IslandRowView: View {
               Image(systemName: islandActivitySymbol(row.activityKind))
                 .font(.system(size: 9.5, weight: .semibold))
                 .foregroundStyle(islandToneColor(row.tone))
-                .contentTransition(.symbolEffect(.replace.magic(fallback: .replace)))
+                .magicSymbolReplace()
                 .symbolEffect(.pulse.byLayer, options: .repeating.speed(0.75), isActive: animateSymbols)
             }
 
@@ -609,7 +637,7 @@ struct ZenIdleView: View {
         Image(systemName: "leaf.fill")
           .font(.system(size: 10.5, weight: .semibold))
           .foregroundStyle(islandLeaf.opacity(0.92))
-          .symbolEffect(.breathe.plain.byLayer, options: .repeating.speed(0.55), isActive: !reduceMotion)
+          .breatheSymbolEffect(isActive: !reduceMotion)
       }
       Text(message)
         .font(font)
