@@ -298,7 +298,9 @@ impl Shell {
             if cx
                 .update_window(window_handle, |_, window, cx| {
                     let _ = this.update(cx, |s, cx| {
-                        s.overlays.launch = None;
+                        if let Some(launch) = s.overlays.launch.take() {
+                            launch.update(cx, |view, cx| view.release_art(window, cx));
+                        }
                         s.restore_surface_focus(window, cx);
                         cx.notify();
                     });

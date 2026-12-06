@@ -71,6 +71,7 @@ export function memoryHistory(initial = "/"): RouterHistory {
     navigate: (to, options) => {
       const next = internalUrl(to, current.href);
       if (!next) throw new Error(`Navigation must stay within the application: ${to}`);
+      if (next.href === current.href && options?.replace !== true) return;
       if (options?.replace === true) entries[index] = next;
       else if (next.href !== current.href) {
         entries.splice(index + 1);

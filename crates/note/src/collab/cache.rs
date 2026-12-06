@@ -12,7 +12,7 @@ use v_core::sync::Mutex;
 use crate::collab::{CollabDoc, CollabError};
 
 /// Default number of hot `CollabDoc` rooms kept resident in the LRU cache.
-pub const DEFAULT_COLLAB_CACHE_CAPACITY: usize = 64;
+pub const DEFAULT_COLLAB_CACHE_CAPACITY: usize = 12;
 /// Default dirty edit count before a room becomes due for persistence flush.
 pub const DEFAULT_FLUSH_AFTER_EDITS: u64 = 32;
 /// Default cumulative edit count before recommending shallow snapshot compaction.

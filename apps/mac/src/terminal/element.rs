@@ -85,6 +85,7 @@ struct CacheKey {
 #[derive(Default)]
 pub struct RowCache {
     key: Option<CacheKey>,
+    fonts: Option<Rc<Fonts>>,
     rows: Vec<Option<(Arc<Row>, Rc<ShapedRow>)>>,
 }
 
@@ -350,10 +351,25 @@ impl Element for TerminalElement {
         let epoch = ui.epoch;
         let font_size = px(ui.settings.terminal_font_size);
         let text_system = window.text_system().clone();
-        let fonts = Fonts::new(installed_mono(ui.mono(), &text_system));
-
-        let font_id = text_system.resolve_font(&fonts.regular);
-        let cell_width = text_system.advance(font_id, font_size, 'm').map(|s| s.width).unwrap_or(font_size * 0.6);
+        let row_cache = self.view.read(cx).row_cache.clone();
+        let (fonts, cell_width) = {
+            let mut cache = row_cache.borrow_mut();
+            if let Some(cached_key) = &cache.key
+                && cached_key.epoch == epoch
+                && cached_key.font_size == font_size
+                && let Some(cached_fonts) = &cache.fonts
+            {
+                (cached_fonts.clone(), cached_key.cell_width)
+            } else {
+                let fonts = Rc::new(Fonts::new(installed_mono(ui.mono(), &text_system)));
+                let font_id = text_system.resolve_font(&fonts.regular);
+                let cell_width = text_system.advance(font_id, font_size, 'm').map(|s| s.width).unwrap_or(font_size * 0.6);
+                cache.key = Some(CacheKey { epoch, font_size, cell_width });
+                cache.fonts = Some(fonts.clone());
+                cache.rows.clear();
+                (fonts, cell_width)
+            }
+        };
         let line_height = px((ui.settings.terminal_font_size * 1.35).round());
 
         let inner = size(bounds.size.width - px(PADDING * 2.0), bounds.size.height - px(PADDING * 2.0));

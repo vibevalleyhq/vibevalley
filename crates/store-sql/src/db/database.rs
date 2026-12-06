@@ -18,7 +18,7 @@ use super::{DbBackend, DbError, DbResult, QueryMetrics, migration, verify};
 /// Shared dual-backend transaction handle (`v_db::SharedTx`) passed to `*_in_tx` methods across domain services.
 pub type Tx = SharedTx;
 
-const READ_POOL_MAX_CONNECTIONS: u32 = 6;
+const READ_POOL_MAX_CONNECTIONS: u32 = 2;
 const SQLITE_OPTIMIZE_INTERVAL: Duration = Duration::from_secs(4 * 60 * 60);
 const MIGRATION_BACKUPS_KEEP: usize = 5;
 
@@ -660,7 +660,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let db = Database::open(dir.path()).await.unwrap();
 
-        for (pool, expected_cache) in [(db.write_pool(), -32000), (db.read_pool(), -4000)] {
+        for (pool, expected_cache) in [(db.write_pool(), -4000), (db.read_pool(), -1000)] {
             let cache_size: i64 = query_scalar(pool, "PRAGMA cache_size;").await.unwrap().unwrap();
             assert_eq!(cache_size, expected_cache, "cache_size must be tuned to {expected_cache} KiB");
 

@@ -124,7 +124,7 @@ function dashboardTabOf(rest: string): DashboardTab {
 }
 
 /** Top-level pages kept mounted (hidden, clocks stopped) after the user leaves them; the oldest shown goes first. */
-const KEPT_TOP_LEVEL_ROUTES = 4;
+const KEPT_TOP_LEVEL_ROUTES = 2;
 
 const routes: readonly RouteDefinition[] = [
   {
@@ -171,7 +171,7 @@ const routes: readonly RouteDefinition[] = [
         meta: { keepAlive: true },
         layout: () => (
           <ContentShell>
-            <Outlet keepAlive={2} />
+            <Outlet keepAlive={1} />
           </ContentShell>
         ),
         children: [page("/library", "content", () => <LibraryPage />), page("/notes", "content", (rest) => <NotePage rest={rest()} chat={ChannelSidePane} />)],

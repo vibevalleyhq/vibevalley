@@ -107,6 +107,10 @@ impl MetalRasterizer {
 
     /// Rasterizes `scene` into `width x height` pixels and copies premultiplied BGRA bytes into `out_bgra`.
     pub fn rasterize_bgra(&mut self, scene: &StripScene, width: u32, height: u32, out_bgra: &mut Vec<u8>) -> Result<(), String> {
+        objc2::rc::autoreleasepool(|_| self.rasterize_bgra_inner(scene, width, height, out_bgra))
+    }
+
+    fn rasterize_bgra_inner(&mut self, scene: &StripScene, width: u32, height: u32, out_bgra: &mut Vec<u8>) -> Result<(), String> {
         if width == 0 || height == 0 {
             out_bgra.clear();
             return Ok(());
@@ -326,21 +330,28 @@ fn ensure_target_texture(
     width: u32,
     height: u32,
 ) -> Result<Retained<ProtocolObject<dyn MTLTexture>>, String> {
+    // Bucket Metal texture dimensions to 256px steps so live window resize reuses the
+    // backing texture instead of reallocating an `MTLTexture` on every drag pixel.
+    let bucket = |n: u32| n.div_ceil(256).saturating_mul(256).min(MAX_TEXTURE_DIM);
+    let bw = bucket(width);
+    let bh = bucket(height);
     if let Some(tex) = slot
-        && *size == (width, height)
+        && size.0 >= width
+        && size.1 >= height
+        && size.0 <= bw.saturating_add(256)
+        && size.1 <= bh.saturating_add(256)
     {
         return Ok(tex.clone());
     }
-    let desc = unsafe {
-        MTLTextureDescriptor::texture2DDescriptorWithPixelFormat_width_height_mipmapped(MTLPixelFormat::RGBA8Unorm, width as usize, height as usize, false)
-    };
+    let desc =
+        unsafe { MTLTextureDescriptor::texture2DDescriptorWithPixelFormat_width_height_mipmapped(MTLPixelFormat::RGBA8Unorm, bw as usize, bh as usize, false) };
     desc.setStorageMode(objc2_metal::MTLStorageMode::Shared);
     desc.setUsage(MTLTextureUsage::ShaderRead | MTLTextureUsage::ShaderWrite);
     let tex = device
         .newTextureWithDescriptor(&desc)
-        .ok_or_else(|| format!("failed to create {width}x{height} Metal target texture"))?;
+        .ok_or_else(|| format!("failed to create {bw}x{bh} Metal target texture"))?;
     *slot = Some(tex.clone());
-    *size = (width, height);
+    *size = (bw, bh);
     Ok(tex)
 }
 

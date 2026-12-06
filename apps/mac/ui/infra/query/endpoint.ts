@@ -68,7 +68,7 @@ export function defineEndpointQuery<O extends Op>(op: O, options?: EndpointQuery
   const customKey = options?.key;
   const extraTags = options?.extraTags;
   const factory = defineQuery<OpInput<O>, OpResult<O>>({
-    ...(options?.staleTime !== undefined ? { staleTime: options.staleTime } : {}),
+    staleTime: options?.staleTime ?? 10_000,
     ...(options?.gcTime !== undefined ? { gcTime: options.gcTime } : {}),
     ...(options?.retry !== undefined ? { retry: options.retry } : {}),
     ...(options?.retryWhen !== undefined ? { retryWhen: options.retryWhen } : {}),

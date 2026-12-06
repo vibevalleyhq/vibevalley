@@ -23,7 +23,7 @@ use crate::theme::{AdaptiveUi, CODE_FONT_MONO, DIAGRAM_FONT_SANS, vv_pele_palett
 /// Maximum number of rendered Mermaid SVGs retained in the LRU cache.
 const DIAGRAM_CACHE_CAPACITY: usize = 64;
 /// Strict heap-byte ceiling (8 MiB) for rendered Mermaid SVGs.
-const DIAGRAM_CACHE_MAX_BYTES: usize = 8 * 1024 * 1024;
+const DIAGRAM_CACHE_MAX_BYTES: usize = 2 * 1024 * 1024;
 
 /// Rendered Mermaid SVG with intrinsic layout dimensions and interactive node/edge hit-map.
 #[derive(Debug, Clone, PartialEq)]

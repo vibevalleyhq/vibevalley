@@ -155,7 +155,10 @@ impl HostedView {
                     #[serde(rename = "ui_log")]
                     UiLog(crate::vdp_bus::UiLogMessage),
                 }
-                if let Ok(header) = serde_json::from_value::<UiActionHeader>(v.clone()) {
+                let action_type = v.get("type").and_then(Value::as_str);
+                if matches!(action_type, Some("vdp_ui_res" | "vdp_ui_log" | "ui_log"))
+                    && let Ok(header) = serde_json::from_value::<UiActionHeader>(v.clone())
+                {
                     match header {
                         UiActionHeader::VdpUiRes => {
                             crate::vdp_bus::resolve_ui_response(v);

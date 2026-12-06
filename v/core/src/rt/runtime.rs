@@ -42,7 +42,9 @@ fn runtime() -> &'static Runtime {
         let next = AtomicUsize::new(0);
         tokio::runtime::Builder::new_multi_thread()
             .worker_threads(io_workers())
-            .thread_stack_size(8 * 1024 * 1024)
+            .max_blocking_threads(16)
+            .thread_keep_alive(std::time::Duration::from_secs(10))
+            .thread_stack_size(2 * 1024 * 1024)
             .enable_all()
             .thread_name_fn(move || {
                 let n = next.fetch_add(1, Ordering::Relaxed);

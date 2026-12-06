@@ -149,6 +149,15 @@ impl OpeningView {
         self.progress = progress.clamp(0.0, 100.0);
     }
 
+    /// Drops the splash backdrop from GPUI's Metal sprite atlas when the opening overlay closes.
+    pub fn release_art(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(art) = self.art.take()
+            && let Some(image) = art.image.clone()
+        {
+            cx.drop_image(image, Some(window));
+        }
+    }
+
     fn step(&mut self) -> bool {
         let now = Instant::now();
         let dt = now.duration_since(self.last_tick).as_secs_f32().clamp(0.0, 0.1);

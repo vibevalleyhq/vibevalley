@@ -205,12 +205,18 @@ impl HostChrome {
     pub fn set_native_route(&mut self, next: NativeRoute) -> bool {
         self.native_route = next;
         let mut cleared = false;
-        if next != NativeRoute::Notes && self.whiteboard_viewport.active {
+        if next != NativeRoute::Notes && (self.whiteboard_viewport.active || self.whiteboard_viewport.view.is_some()) {
             self.whiteboard_viewport.active = false;
+            self.whiteboard_viewport.view = None;
+            self.whiteboard_viewport._sub = None;
+            self.whiteboard_viewport.loaded = None;
             cleared = true;
         }
-        if next != NativeRoute::Code && self.code_viewport.active {
+        if next != NativeRoute::Code && (self.code_viewport.active || self.code_viewport.diff.is_some() || self.code_viewport.file.is_some()) {
             self.code_viewport.active = false;
+            self.code_viewport.diff = None;
+            self.code_viewport._diff_sub = None;
+            self.code_viewport.file = None;
             cleared = true;
         }
         if next != NativeRoute::Farm && self.native_diorama.is_some() {

@@ -56,7 +56,12 @@ export function useQuery<T>(
   const previous = signal<{ key: QueryKey; value: T } | undefined>(undefined);
   let bound: { query: QueryDescriptor<T>; subscription: ReturnType<QueryClient["subscribe"]> } | undefined;
   createEffect(
-    () => ({ query: query(), enabled: options.enabled?.() ?? true, interval: active() ? (options.interval?.() ?? false) : false }),
+    () => ({
+      query: query(),
+      enabled: options.enabled?.() ?? true,
+      paused: !active(),
+      interval: active() ? (options.interval?.() ?? false) : false,
+    }),
     (next) => {
       client.read(next.query);
       if (bound && sameKey(bound.query.key, next.query.key)) {

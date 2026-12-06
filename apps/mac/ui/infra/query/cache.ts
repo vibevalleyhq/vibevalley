@@ -9,7 +9,7 @@ export type QuerySnapshot<T> = {
   readonly fetching: boolean;
   readonly stale: boolean;
 };
-export type QueryDemand = { readonly enabled: boolean; readonly interval: number | false };
+export type QueryDemand = { readonly enabled: boolean; readonly interval: number | false; readonly paused?: boolean };
 type Policy = { readonly staleTime?: number; readonly gcTime?: number; readonly retry?: number; readonly retryWhen?: (error: unknown) => boolean };
 type EntryBase = {
   readonly key: QueryKey;
@@ -142,7 +142,7 @@ class Entry<T> implements EntryBase {
       return;
     }
     if (this.watchers.size === 0 && this.leases === 0) {
-      this.gc ??= timed(() => this.dispose(), this.policy.gcTime ?? 300_000);
+      this.gc ??= timed(() => this.dispose(), this.policy.gcTime ?? 30_000);
     } else if (this.gc !== undefined) {
       clearTimeout(this.gc);
       this.gc = undefined;
@@ -158,7 +158,7 @@ class Entry<T> implements EntryBase {
     }
     let minInterval = Infinity;
     for (const d of this.watchers.values()) {
-      if (d.enabled && d.interval !== false && d.interval < minInterval) minInterval = d.interval;
+      if (d.enabled && d.paused !== true && d.interval !== false && d.interval < minInterval) minInterval = d.interval;
     }
     if (!Number.isFinite(minInterval)) {
       if (this.poll !== undefined) {
@@ -231,14 +231,18 @@ class Entry<T> implements EntryBase {
       if (next.interval !== false && (!Number.isFinite(next.interval) || next.interval <= 0)) throw new Error("Query interval must be positive and finite");
       const prev = this.watchers.get(observer);
       const wasEnabled = prev?.enabled === true;
-      const hadInterval = wasEnabled && prev.interval !== false;
-      const hasInterval = next.enabled && next.interval !== false;
+      const wasActive = wasEnabled && prev.paused !== true;
+      const isActive = next.enabled && next.paused !== true;
+      const hadInterval = wasActive && prev.interval !== false;
+      const hasInterval = isActive && next.interval !== false;
       this.watchers.set(observer, next);
-      if (!wasEnabled && next.enabled) this.activeCount++;
-      else if (wasEnabled && !next.enabled) this.activeCount--;
+      if (!wasActive && isActive) this.activeCount++;
+      else if (wasActive && !isActive) this.activeCount--;
       if (!hadInterval && hasInterval) this.intervalCount++;
       else if (hadInterval && !hasInterval) this.intervalCount--;
-      if (next.enabled && !wasEnabled && this.snapshot().stale) this.background();
+      if (isActive && !wasActive) {
+        if (!wasEnabled ? this.snapshot().stale : this.dirty || !this.record) this.background();
+      }
       const cancelled = !this.active() && this.leases === 0 ? this.cancel() : false;
       this.schedule();
       if (cancelled) this.notify();
@@ -251,7 +255,7 @@ class Entry<T> implements EntryBase {
         const prev = this.watchers.get(observer);
         if (!prev) return;
         this.watchers.delete(observer);
-        if (prev.enabled) {
+        if (prev.enabled && prev.paused !== true) {
           this.activeCount--;
           if (prev.interval !== false) this.intervalCount--;
         }

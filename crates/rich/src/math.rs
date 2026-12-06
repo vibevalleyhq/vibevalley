@@ -28,7 +28,7 @@ const AXIS_EM: f64 = 0.25;
 const OVERSHOOT_EM: f64 = 0.05;
 const FORMULA_CACHE_CAPACITY: usize = 256;
 /// Strict heap-byte ceiling (2 MiB) for cached LaTeX formula display lists.
-const FORMULA_CACHE_MAX_BYTES: usize = 2 * 1024 * 1024;
+const FORMULA_CACHE_MAX_BYTES: usize = 512 * 1024;
 
 /// KaTeX font order matching `nsh_base::MATH_FONTS` (`fonts/katex.pack.zst`).
 const KATEX_FONTS: [FontId; 19] = [

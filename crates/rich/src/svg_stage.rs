@@ -17,7 +17,7 @@ use crate::wire::JsonObject;
 
 const SVG_STAGE_CACHE_CAPACITY: usize = 64;
 /// Strict heap-byte ceiling (6 MiB) for prepared interactive SVG stages.
-const SVG_STAGE_CACHE_MAX_BYTES: usize = 6 * 1024 * 1024;
+const SVG_STAGE_CACHE_MAX_BYTES: usize = 1536 * 1024;
 
 #[derive(Clone, PartialEq, Eq)]
 struct SvgStageCacheKey {

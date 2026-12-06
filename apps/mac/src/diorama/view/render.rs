@@ -284,8 +284,10 @@ impl Render for DioramaView {
                         if let SceneState::Ready(d) = &mut v.scene {
                             let vw = f32::from(bounds.size.width);
                             let vh = f32::from(bounds.size.height);
-                            if (d.view_size.0 - vw).abs() > 1.0 || (d.view_size.1 - vh).abs() > 1.0 {
-                                d.tick_and_submit(vw, vh, window.scale_factor(), window.is_window_active(), allow_animation);
+                            // Avoid a second synchronous `tick_and_submit` in the same frame; only
+                            // update `view_size` if bounds diverged noticeably (next frame renders it).
+                            if (d.view_size.0 - vw).abs() > 2.0 || (d.view_size.1 - vh).abs() > 2.0 {
+                                d.view_size = (vw, vh);
                             }
                             if let Some((w, h, frame_gen, bgra)) = d.latest_bgra() {
                                 surface.paint_bgra_frame(bgra, w, h, frame_gen, bounds, window);

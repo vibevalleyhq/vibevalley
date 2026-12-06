@@ -17,7 +17,7 @@ use v_core::cache::{LruCache, hash_str};
 const CHANNEL_TOLERANCE: u8 = 32;
 const CHANGED: Rgba<u8> = Rgba([255, 45, 85, 200]);
 const UNCHANGED: Rgba<u8> = Rgba([0, 0, 0, 0]);
-const CACHE_CAPACITY: usize = 32;
+const CACHE_CAPACITY: usize = 8;
 
 /// The difference mask of a before/after pair, returned by `VvRichExport::image_diff_mask`.
 #[derive(Debug, Clone, Default, PartialEq, JsObject)]

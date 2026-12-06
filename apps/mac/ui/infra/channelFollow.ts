@@ -64,7 +64,7 @@ function keepSingle(key: string, message: ChatMessage | undefined) {
 
 // Channels nobody shows now, the longest unshown first. A few stay read, so going back to one just left picks up where it was without a page read again.
 const idle: string[] = [];
-const idleKept = 8;
+const idleKept = 2;
 
 const entryOf = (id: string) => {
   let e = entries.get(id);
@@ -73,7 +73,7 @@ const entryOf = (id: string) => {
 };
 
 /** A channel left keeps only its newest pages read; scrolling back reads the rest again. */
-const idleMessagesKept = 2 * chatPage;
+const idleMessagesKept = chatPage;
 
 const leave = (id: string) => {
   const e = entries.get(id);

@@ -2,7 +2,7 @@ use std::time::Duration;
 
 /// How long a hidden hosted chrome surface (sidebar, inspector, or devtools overlay) keeps its view
 /// and QuickJS VM alive so reopening shows the last content at once before reclaiming memory.
-pub(super) const SURFACE_KEEP_ALIVE: Duration = Duration::from_secs(180);
+pub(super) const SURFACE_KEEP_ALIVE: Duration = Duration::from_secs(15);
 
 /// How long a newly made inspector may show its placeholder before the view is shown without content.
 pub(super) const INSPECTOR_REVEAL_TIMEOUT: Duration = Duration::from_millis(1500);

@@ -8,6 +8,7 @@ import { Icon } from "../../../design/Icon";
 import { Empty } from "../../../design/layout";
 import { SkeletonLines } from "../../../design/Skeleton";
 import { mix } from "../../../design/tone";
+import { useActive } from "../../../infra/base/activity";
 import { createSelector } from "../../../infra/base/selector";
 import { type BoardCard, type Lane, laneCountOf, laneLabel, lanes } from "../model/cards";
 import { type GroupBy, groupCards } from "../model/display";
@@ -55,7 +56,13 @@ export function IssueBoard(props: BoardProps) {
       return lanes.find((l) => props.cards.some((c) => c.lane === l)) ?? "todo";
     }),
   );
-  const narrow = computed(() => windowSize().width < 700);
+  const pageActive = useActive();
+  let lastNarrow = untracked(() => windowSize().width < 700);
+  const narrow = computed(() => {
+    if (!pageActive()) return lastNarrow;
+    lastNarrow = windowSize().width < 700;
+    return lastNarrow;
+  });
   const scrollWidth = signal<number | undefined>(undefined);
   const folded = signal<ReadonlySet<string>>(new Set());
   const issues = useIssues();
@@ -70,12 +77,18 @@ export function IssueBoard(props: BoardProps) {
     else next.add(key);
     folded.set(next);
   };
+  let lastAvailableWidth = 960;
   const availableBoardWidth = computed(() => {
+    if (!pageActive()) return lastAvailableWidth;
     const measured = scrollWidth();
-    if (measured !== undefined && measured > 0) return measured;
+    if (measured !== undefined && measured > 0) {
+      lastAvailableWidth = measured;
+      return measured;
+    }
     const w = windowSize().width;
     const railW = w < 640 ? 68 : 76;
-    return Math.max(240, w - railW - BOARD_PAD_X * 2);
+    lastAvailableWidth = Math.max(240, w - railW - BOARD_PAD_X * 2);
+    return lastAvailableWidth;
   });
   const scrollOffsetX = signal(0);
   let boardScrollRef: ScrollRef | undefined;

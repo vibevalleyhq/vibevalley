@@ -8,10 +8,10 @@ use crate::telemetry::DEFAULT_SLOW_QUERY_THRESHOLD;
 
 pub const DEFAULT_SQLITE_BUSY_TIMEOUT: Duration = Duration::from_secs(5);
 pub const DEFAULT_SQLITE_ACQUIRE_TIMEOUT: Duration = Duration::from_secs(10);
-pub const DEFAULT_SQLITE_CACHE_SIZE_KIB: &str = "-32000";
-pub const DEFAULT_SQLITE_READER_CACHE_SIZE_KIB: &str = "-4000";
+pub const DEFAULT_SQLITE_CACHE_SIZE_KIB: &str = "-4000";
+pub const DEFAULT_SQLITE_READER_CACHE_SIZE_KIB: &str = "-1000";
 pub const DEFAULT_SQLITE_TEMP_STORE: &str = "MEMORY";
-pub const DEFAULT_SQLITE_MMAP_SIZE_BYTES: &str = "134217728";
+pub const DEFAULT_SQLITE_MMAP_SIZE_BYTES: &str = "8388608";
 
 pub const DEFAULT_POSTGRES_MAX_CONNECTIONS: u32 = 16;
 pub const DEFAULT_POSTGRES_MIN_CONNECTIONS: u32 = 2;

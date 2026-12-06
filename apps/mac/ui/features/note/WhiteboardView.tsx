@@ -1,4 +1,4 @@
-import { cleanup, computed, effect, Scroll, signal, Text, untracked, View, windowSize, type Accessor, type ViewRef } from "nsh";
+import { cleanup, computed, effect, Scroll, signal, Text, untracked, View, type Accessor, type ViewRef } from "nsh";
 
 import { t } from "@vibevalley/i18n";
 import {
@@ -361,10 +361,8 @@ export function WhiteboardView(props: WhiteboardViewerProps) {
     const pageActive = useDesignHost().useActive();
 
     effect(() => {
-      void windowSize();
       void props.note.id;
       starterDismissed.set(false);
-      if (pageActive()) refreshStageBounds();
     });
 
     const canvasLeaseToken = `wb-${Math.random().toString(36).slice(2, 10)}`;
