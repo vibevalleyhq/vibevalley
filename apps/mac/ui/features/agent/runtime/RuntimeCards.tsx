@@ -13,8 +13,8 @@ import { Quiet } from "../../../design/layout";
 import { Segmented } from "../../../design/Segmented";
 import { createAct } from "../../../infra/act";
 import { api, background } from "../../../infra/api";
-import { variant } from "../../../infra/base/dom";
-import { momentText, yuan } from "../../../infra/base/format";
+import { useNow, variant } from "../../../infra/base/dom";
+import { momentText, roughSpanText, yuan } from "../../../infra/base/format";
 import { same } from "../../../infra/base/same";
 import { createEffect, untrack } from "../../../infra/solid";
 import { type Quota, quotaLevel, quotaOf, windowLabel } from "./quota";
@@ -108,23 +108,38 @@ export function Usage(props: { info: RuntimeInfo; terminalDirectory?: string | u
             else={
               <View>
                 <If when={variant(usage(), "status", "balance")}>
-                  {(u) => (
-                    <View class="flex-row flex-wrap items-center justify-between gap-4 px-4 py-3">
-                      <View class="min-w-0 flex-1 gap-0.5">
-                        <Text class={`text-sm font-medium ${!u().available ? "text-berry" : "text-ink"}`}>
-                          {t("web.runtime.balance", { provider: u().provider, enough: u().available })}
-                        </Text>
-                        <Text class="text-xs text-muted tabular-nums">
-                          {(props.info.settings.dailyBudget ?? 0) > 0
-                            ? t("web.runtime.spentTodayBudget", { spent: yuan(props.info.spentToday ?? 0), budget: yuan(props.info.settings.dailyBudget ?? 0) })
-                            : t("web.runtime.spentToday", { spent: yuan(props.info.spentToday ?? 0) })}
-                        </Text>
+                  {(u) => {
+                    const budget = () => props.info.settings.dailyBudget ?? 0;
+                    const spent = () => props.info.spentToday ?? 0;
+                    const burnPct = () => (budget() > 0 ? Math.min(100, Math.round((spent() / budget()) * 100)) : 0);
+                    return (
+                      <View class="gap-2 px-4 py-3">
+                        <View class="flex-row flex-wrap items-center justify-between gap-4">
+                          <View class="min-w-0 flex-1 gap-0.5">
+                            <Text class={`text-sm font-medium ${!u().available ? "text-berry" : "text-ink"}`}>
+                              {t("web.runtime.balance", { provider: u().provider, enough: u().available })}
+                            </Text>
+                            <Text class="text-xs text-muted tabular-nums">
+                              {budget() > 0
+                                ? t("web.runtime.spentTodayBudget", { spent: yuan(spent()), budget: yuan(budget()) })
+                                : t("web.runtime.spentToday", { spent: yuan(spent()) })}
+                            </Text>
+                          </View>
+                          <View class="shrink-0 rounded-md border border-line bg-side px-2.5 py-1">
+                            <Text class="text-sm font-semibold text-ink tabular-nums">{quota().short || "—"}</Text>
+                          </View>
+                        </View>
+                        <If when={budget() > 0}>
+                          <View testID="runtime-daily-budget-bar" class="h-1.5 w-full overflow-hidden rounded-full bg-hover">
+                            <View
+                              class={`h-full rounded-full ${burnPct() >= 100 ? "bg-berry" : burnPct() >= 80 ? "bg-wheat" : "bg-leaf"}`}
+                              style={{ width: `${burnPct()}%` }}
+                            />
+                          </View>
+                        </If>
                       </View>
-                      <View class="shrink-0 rounded-md border border-line bg-side px-2.5 py-1">
-                        <Text class="text-sm font-semibold text-ink tabular-nums">{quota().short || "—"}</Text>
-                      </View>
-                    </View>
-                  )}
+                    );
+                  }}
                 </If>
                 <If when={variant(usage(), "status", "ok")}>
                   {(u) => (
@@ -161,24 +176,35 @@ export function Usage(props: { info: RuntimeInfo; terminalDirectory?: string | u
 const pct = (n: number) => String(Math.round(n * 100) / 100);
 
 function Window(props: { window: UsageWindow; last: boolean }) {
+  const now = useNow();
   const used = () => Math.max(0, Math.min(100, props.window.usedPercent));
   const left = () => Math.max(0, Math.min(100, 100 - used()));
   const level = () => quotaLevel(left());
   const label = () => windowLabel(props.window.label);
+  const resetCountdown = () => {
+    const at = props.window.resetsAt;
+    if (at === undefined || at === null) return undefined;
+    const ms = at - now();
+    return ms > 0 ? roughSpanText(ms) : undefined;
+  };
   return (
     <View class={`gap-2 px-4 py-3 ${props.last ? "" : "border-b border-line"}`}>
       <View class="min-w-0 flex-row items-baseline gap-2">
         <Text class="truncate text-sm font-medium text-ink">{label()}</Text>
         <If when={props.window.resetsAt}>
-          {(at) => <Text class="shrink-0 text-xs text-faint tabular-nums">{t("web.runtime.resets", { moment: momentText(at()) })}</Text>}
+          {(at) => (
+            <Text class="shrink-0 text-xs text-faint tabular-nums">
+              {t("web.runtime.resets", { moment: resetCountdown() ? `${resetCountdown()} · ${momentText(at())}` : momentText(at()) })}
+            </Text>
+          )}
         </If>
       </View>
-      {/* The bar consistently draws the used share; low remaining quota (<15%, including <10%) uses the warning color. */}
+      {/* Unified with quotaOf: fill consistently represents remaining share (0..1); low remaining (<15%) highlights berry. */}
       <View testID={`runtime-quota-row-${props.window.label}`} class="flex-row items-center gap-3">
         <Stamina
           quota={{
             level: level(),
-            fill: used() / 100,
+            fill: left() / 100,
             short: `${pct(left())}%`,
             text: t("web.runtime.windowUsedAndLeft", { label: label(), used: pct(used()), left: pct(left()) }),
           }}

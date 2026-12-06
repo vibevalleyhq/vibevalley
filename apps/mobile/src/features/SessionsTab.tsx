@@ -95,14 +95,20 @@ export function SessionsTab(props: {
   const isDual = computed(() => props.layout().mode === "dual_pane");
 
   const sessionList = computed(() => props.session.sessions()?.sessions ?? []);
+  const expandedOutputs = signal<ReadonlySet<number>>(new Set());
   const filteredSessions = computed(() => {
     const q = searchQuery().trim().toLowerCase();
     const list = sessionList();
-    if (q === "") return list;
-    return list.filter((s) => {
-      const hay = [s.id, s.name, s.runtime, s.brief, s.phaseText, props.session.machineLabel(s.machine) ?? ""].join(" ").toLowerCase();
-      return hay.includes(q);
-    });
+    const matched =
+      q === ""
+        ? list
+        : list.filter((s) => {
+            const hay = [s.id, s.name, s.runtime, s.brief, s.phaseText, props.session.machineLabel(s.machine) ?? ""].join(" ").toLowerCase();
+            return hay.includes(q);
+          });
+    // Pin sessions needing attention (failed) or actively working to the top for fast mobile triage.
+    const rank = (s: SessionView) => (s.phase._tag === "failed" ? 0 : s.phase._tag === "working" ? 1 : 2);
+    return matched.toSorted((a, b) => rank(a) - rank(b));
   });
   const hasSearchQuery = computed(() => searchQuery().trim() !== "");
   const clearSearch = () => {
@@ -264,10 +270,10 @@ export function SessionsTab(props: {
       await props.session.respondPermission({ id, requestId, decision });
       hapticNotification(decision === "deny" ? "warning" : "success");
     } catch (err: unknown) {
-      actionError.set(errorMessage(err));
+      if (untracked(props.selectedSessionId) === id) actionError.set(errorMessage(err));
       hapticNotification("error");
     } finally {
-      busyAction.set(undefined);
+      if (untracked(busyAction) === requestId) busyAction.set(undefined);
     }
   };
 
@@ -290,10 +296,10 @@ export function SessionsTab(props: {
       setInteractionDraft(requestId, "");
       hapticImpact("light");
     } catch (err: unknown) {
-      actionError.set(errorMessage(err));
+      if (untracked(props.selectedSessionId) === id) actionError.set(errorMessage(err));
       hapticNotification("error");
     } finally {
-      busyAction.set(undefined);
+      if (untracked(busyAction) === requestId) busyAction.set(undefined);
     }
   };
 
@@ -472,26 +478,64 @@ export function SessionsTab(props: {
             const e = ev();
             return "output" in e ? e.output : undefined;
           };
+          const isError = () => {
+            const e = ev();
+            return e.type === "run/error" || (e.type === "tool/call" && e.ok === false);
+          };
+          const isToolSettled = () => {
+            const e = ev();
+            return e.type === "tool/call" && e.ok !== undefined;
+          };
+          const timeText = () => {
+            const ts = ev().time;
+            if (!Number.isFinite(ts) || ts <= 0) return "";
+            const d = new Date(ts);
+            return `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}:${String(d.getSeconds()).padStart(2, "0")}`;
+          };
+          const toggleOutput = () => {
+            const seq = ev().seq;
+            const next = new Set(expandedOutputs());
+            if (next.has(seq)) next.delete(seq);
+            else next.add(seq);
+            expandedOutputs.set(next);
+          };
           return (
-            <SectionCard testID={`session-event-${String(ev().seq)}`} class="gap-1.5">
+            <SectionCard testID={`session-event-${String(ev().seq)}`} class={`gap-1.5 ${isError() ? "border-berry bg-bad-soft/30" : ""}`}>
               <View class="flex-row items-center gap-2">
-                <Icon name={eventIcon(ev().type)} size={14} tone="muted" />
-                <Text class="min-w-0 flex-1 truncate font-mono text-xs font-medium text-muted">{eventTitle()}</Text>
+                <Icon name={eventIcon(ev().type)} size={14} tone={isError() ? "berry" : "muted"} />
+                <Text class={`min-w-0 flex-1 truncate font-mono text-xs font-medium ${isError() ? "text-berry" : "text-muted"}`}>{eventTitle()}</Text>
+                <If when={isToolSettled()}>
+                  <StatusTag label={isError() ? "ERR" : "OK"} tone={isError() ? "bad" : "ok"} />
+                </If>
+                <If when={timeText().length > 0}>
+                  <Text class="font-mono text-2xs text-faint tabular-nums">{timeText()}</Text>
+                </If>
                 <Text class="font-mono text-2xs text-faint">#{String(ev().seq)}</Text>
               </View>
               <If when={ev().text}>
                 {(text) => (
-                  <If when={isMarkdownEvent(ev().type)} else={<Text class="text-sm text-ink">{text()}</Text>}>
+                  <If when={isMarkdownEvent(ev().type)} else={<Text class={`text-sm ${isError() ? "text-berry" : "text-ink"}`}>{text()}</Text>}>
                     <MarkdownText testID={`session-event-md-${String(ev().seq)}`} text={text()} size="sm" />
                   </If>
                 )}
               </If>
               <If when={eventOutput()}>
-                {(output) => (
-                  <View class="rounded-md bg-code-bg px-2.5 py-2">
-                    <Text class="font-mono text-xs text-code-ink">{output()}</Text>
-                  </View>
-                )}
+                {(output) => {
+                  const long = () => output().length > 400;
+                  const open = () => expandedOutputs().has(ev().seq);
+                  return (
+                    <View class="gap-1 rounded-md bg-code-bg px-2.5 py-2">
+                      <Text class="font-mono text-xs text-code-ink">{long() && !open() ? `${output().slice(0, 400)}…` : output()}</Text>
+                      <If when={long()}>
+                        <View role="button" testID={`session-event-toggle-${String(ev().seq)}`} onPress={toggleOutput} class="self-start">
+                          <Text class="text-2xs font-medium text-accent">
+                            {open() ? t("web.session.trajectory.collapseAll") : t("web.session.trajectory.expandAll")}
+                          </Text>
+                        </View>
+                      </If>
+                    </View>
+                  );
+                }}
               </If>
             </SectionCard>
           );

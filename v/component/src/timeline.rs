@@ -156,6 +156,15 @@ pub fn clamp_label_width(label_width: f32) -> f32 {
     label_width.clamp(TIMELINE_MIN_LABEL_WIDTH, TIMELINE_MAX_LABEL_WIDTH)
 }
 
+/// Returns whether a timeline bar intersects the horizontal visible window (plus overscan) so off-screen bars can be culled.
+pub fn bar_intersects_horizontal_viewport(rect: TimelineBarRect, scroll_x: f32, grid_viewport_width: f32, day_width: f32, overscan_days: usize) -> bool {
+    let margin = overscan_days as f32 * clamp_day_width(day_width);
+    let min_x = (scroll_x - margin).max(0.0);
+    let max_x = scroll_x + grid_viewport_width.max(240.0) + margin;
+    let bar_end = rect.x + rect.width + if rect.title_inside { 0.0 } else { 180.0 };
+    bar_end >= min_x && rect.x <= max_x
+}
+
 /// Computes the half-open row index range `[start, end)` visible inside the vertical scroll viewport.
 pub fn visible_timeline_rows(scroll_y: f32, viewport_height: f32, row_height: f32, total_rows: usize, overscan: usize) -> Range<usize> {
     if total_rows == 0 {
@@ -534,8 +543,11 @@ pub fn VvTimeline(props: VvTimelineProps, cx: Scope<VvTimelineEvent>) -> impl In
                                     let items = props.items.get();
                                     let ticks = props.ticks.get();
                                     let dw = clamp_day_width(props.day_width.get());
+                                    let lw = clamp_label_width(props.label_width.get());
                                     let rh = props.row_height.get().max(26.0);
+                                    let read_only = props.read_only.get();
                                     let canvas_w = timeline_canvas_width(ticks.len(), dw);
+                                    let grid_vw = (viewport_w.get() - lw).max(240.0);
                                     let today_x = today_marker_x(props.today_day.get(), dw, ticks.len());
                                     let row_range = visible_timeline_rows(scroll_y.get(), viewport_h.get(), rh, items.len(), TIMELINE_OVERSCAN_ROWS);
 
@@ -552,67 +564,7 @@ pub fn VvTimeline(props: VvTimelineProps, cx: Scope<VvTimelineEvent>) -> impl In
                                         let rect = compute_bar_rect(item.start_day, item.duration_days, dw);
                                         let overdue = item.overdue.unwrap_or(false);
                                         let selected = item.selected.unwrap_or(false);
-                                        let tone = item.tone.as_deref();
-                                        let fill = bar_fill_color(tone, overdue);
-                                        let accent = bar_accent_color(tone, overdue);
-                                        let ink = bar_ink_color(tone, overdue);
-                                        let bar_top = ((rh - TIMELINE_BAR_HEIGHT) * 0.5).max(2.0);
-                                        let id_bar = item.id.clone();
-                                        let bar_test_id = format!("vv-timeline-bar-{}", item.id);
-                                        let row_y = (TIMELINE_HEADER_HEIGHT + row_idx as f32 * rh) as f64;
-
-                                        let mut bar = view()
-                                            .test_id(&bar_test_id)
-                                            .role(AccessibilityRole::Button)
-                                            .absolute()
-                                            .left(px(rect.x))
-                                            .top(px(bar_top))
-                                            .w(px(rect.width))
-                                            .h(px(TIMELINE_BAR_HEIGHT))
-                                            .flex_row()
-                                            .items_center()
-                                            .overflow_hidden()
-                                            .rounded_md()
-                                            .bg(fill)
-                                            .border_1()
-                                            .border_color(if selected { AdaptiveUi::ACCENT } else { accent })
-                                            .cursor_pointer()
-                                            .on_press(move |_: &PressEvent| {
-                                                cx.emit(VvTimelineEvent::SelectItem(VvTimelineItemEvent {
-                                                    id: id_bar.clone(),
-                                                    row_index: row_idx as u32,
-                                                    anchor_x: (rect.x - scroll_x.get()).max(0.0) as f64,
-                                                    anchor_y: (row_y - scroll_y.get() as f64).max(TIMELINE_HEADER_HEIGHT as f64),
-                                                    anchor_w: rect.width as f64,
-                                                    anchor_h: TIMELINE_BAR_HEIGHT as f64,
-                                                }));
-                                            });
-
-                                        if let Some(progress) = item.progress.filter(|p| p.is_finite() && *p > 0.0) {
-                                            let clamped = (progress as f32).clamp(0.0, 1.0);
-                                            bar = bar.child(
-                                                view()
-                                                    .absolute()
-                                                    .left(px(0.0))
-                                                    .bottom(px(0.0))
-                                                    .h(px(3.0))
-                                                    .w(px(rect.width * clamped))
-                                                    .bg(accent),
-                                            );
-                                        }
-
-                                        if rect.title_inside {
-                                            bar = bar.child(
-                                                text(item.title.clone())
-                                                    .px(px(8.0))
-                                                    .min_w(px(0.0))
-                                                    .flex_1()
-                                                    .truncate()
-                                                    .text_size(px(11.0))
-                                                    .text_color(ink),
-                                            );
-                                        }
-
+                                        let bar_visible = bar_intersects_horizontal_viewport(rect, scroll_x.get(), grid_vw, dw, TIMELINE_OVERSCAN_DAYS);
                                         let mut lane = view()
                                             .relative()
                                             .min_w(px(canvas_w))
@@ -620,17 +572,131 @@ pub fn VvTimeline(props: VvTimelineProps, cx: Scope<VvTimelineEvent>) -> impl In
                                             .flex_shrink_0()
                                             .bg(if selected { AdaptiveUi::SELECTED } else { AdaptiveUi::PAGE })
                                             .border_b_1()
-                                            .border_color(AdaptiveUi::LINE)
-                                            .child(bar);
+                                            .border_color(AdaptiveUi::LINE);
 
-                                        if !rect.title_inside {
-                                            lane = lane.child(
-                                                view()
-                                                    .absolute()
-                                                    .left(px(rect.x + rect.width + 6.0))
-                                                    .top(px(bar_top + 3.0))
-                                                    .child(text(item.title.clone()).text_size(px(11.0)).text_color(AdaptiveUi::MUTED)),
-                                            );
+                                        if bar_visible {
+                                            let tone = item.tone.as_deref();
+                                            let fill = bar_fill_color(tone, overdue);
+                                            let accent = bar_accent_color(tone, overdue);
+                                            let ink = bar_ink_color(tone, overdue);
+                                            let bar_top = ((rh - TIMELINE_BAR_HEIGHT) * 0.5).max(2.0);
+                                            let id_bar = item.id.clone();
+                                            let bar_test_id = format!("vv-timeline-bar-{}", item.id);
+                                            let row_y = (TIMELINE_HEADER_HEIGHT + row_idx as f32 * rh) as f64;
+
+                                            let mut bar = view()
+                                                .test_id(&bar_test_id)
+                                                .role(AccessibilityRole::Button)
+                                                .absolute()
+                                                .left(px(rect.x))
+                                                .top(px(bar_top))
+                                                .w(px(rect.width))
+                                                .h(px(TIMELINE_BAR_HEIGHT))
+                                                .flex_row()
+                                                .items_center()
+                                                .overflow_hidden()
+                                                .rounded_md()
+                                                .bg(fill)
+                                                .border_1()
+                                                .border_color(if selected { AdaptiveUi::ACCENT } else { accent })
+                                                .cursor_pointer()
+                                                .on_press(move |_: &PressEvent| {
+                                                    cx.emit(VvTimelineEvent::SelectItem(VvTimelineItemEvent {
+                                                        id: id_bar.clone(),
+                                                        row_index: row_idx as u32,
+                                                        anchor_x: (rect.x - scroll_x.get()).max(0.0) as f64,
+                                                        anchor_y: (row_y - scroll_y.get() as f64).max(TIMELINE_HEADER_HEIGHT as f64),
+                                                        anchor_w: rect.width as f64,
+                                                        anchor_h: TIMELINE_BAR_HEIGHT as f64,
+                                                    }));
+                                                });
+
+                                            if let Some(progress) = item.progress.filter(|p| p.is_finite() && *p > 0.0) {
+                                                let clamped = (progress as f32).clamp(0.0, 1.0);
+                                                bar = bar.child(
+                                                    view()
+                                                        .absolute()
+                                                        .left(px(0.0))
+                                                        .bottom(px(0.0))
+                                                        .h(px(3.0))
+                                                        .w(px(rect.width * clamped))
+                                                        .bg(accent),
+                                                );
+                                            }
+
+                                            if !read_only && selected {
+                                                let id_prev = item.id.clone();
+                                                let id_next = item.id.clone();
+                                                let prev_tid = format!("vv-timeline-shift-prev-{}", item.id);
+                                                let next_tid = format!("vv-timeline-shift-next-{}", item.id);
+                                                bar = bar.child(
+                                                    view()
+                                                        .test_id(&prev_tid)
+                                                        .role(AccessibilityRole::Button)
+                                                        .w(px(14.0))
+                                                        .h_full()
+                                                        .items_center()
+                                                        .justify_center()
+                                                        .cursor_pointer()
+                                                        .on_press(move |_: &PressEvent| {
+                                                            cx.emit(VvTimelineEvent::ShiftItem(VvTimelineShiftEvent {
+                                                                id: id_prev.clone(),
+                                                                delta_days: -1,
+                                                            }));
+                                                        })
+                                                        .child(text("‹").text_size(px(11.0)).text_color(ink)),
+                                                );
+                                                if rect.title_inside {
+                                                    bar = bar.child(
+                                                        text(item.title.clone())
+                                                            .px(px(4.0))
+                                                            .min_w(px(0.0))
+                                                            .flex_1()
+                                                            .truncate()
+                                                            .text_size(px(11.0))
+                                                            .text_color(ink),
+                                                    );
+                                                }
+                                                bar = bar.child(
+                                                    view()
+                                                        .test_id(&next_tid)
+                                                        .role(AccessibilityRole::Button)
+                                                        .w(px(14.0))
+                                                        .h_full()
+                                                        .items_center()
+                                                        .justify_center()
+                                                        .cursor_pointer()
+                                                        .on_press(move |_: &PressEvent| {
+                                                            cx.emit(VvTimelineEvent::ShiftItem(VvTimelineShiftEvent {
+                                                                id: id_next.clone(),
+                                                                delta_days: 1,
+                                                            }));
+                                                        })
+                                                        .child(text("›").text_size(px(11.0)).text_color(ink)),
+                                                );
+                                            } else if rect.title_inside {
+                                                bar = bar.child(
+                                                    text(item.title.clone())
+                                                        .px(px(8.0))
+                                                        .min_w(px(0.0))
+                                                        .flex_1()
+                                                        .truncate()
+                                                        .text_size(px(11.0))
+                                                        .text_color(ink),
+                                                );
+                                            }
+
+                                            lane = lane.child(bar);
+
+                                            if !rect.title_inside {
+                                                lane = lane.child(
+                                                    view()
+                                                        .absolute()
+                                                        .left(px(rect.x + rect.width + 6.0))
+                                                        .top(px(bar_top + 3.0))
+                                                        .child(text(item.title.clone()).text_size(px(11.0)).text_color(AdaptiveUi::MUTED)),
+                                                );
+                                            }
                                         }
 
                                         if let Some(tx) = today_x {
@@ -701,5 +767,16 @@ mod tests {
         assert_eq!(left_label_viewport_offset(0.0, 0, 36.0), 0.0);
         assert_eq!(left_label_viewport_offset(3600.0, 94, 36.0), -216.0);
         assert_eq!(left_label_viewport_offset(f32::NAN, 0, 36.0), 0.0);
+    }
+
+    #[test]
+    fn regression_timeline_horizontal_bar_culling() {
+        let early = compute_bar_rect(0.0, 5.0, 28.0);
+        let mid = compute_bar_rect(60.0, 4.0, 28.0);
+        let late = compute_bar_rect(140.0, 3.0, 28.0);
+        // Viewport scrolled around day 50..70 (x=1400..1960) with 8-day overscan (224px).
+        assert!(!bar_intersects_horizontal_viewport(early, 1400.0, 560.0, 28.0, 8));
+        assert!(bar_intersects_horizontal_viewport(mid, 1400.0, 560.0, 28.0, 8));
+        assert!(!bar_intersects_horizontal_viewport(late, 1400.0, 560.0, 28.0, 8));
     }
 }

@@ -110,7 +110,7 @@ export function TopBar(props: {
           <View
             role="button"
             testID={props.backTestID ?? "topbar-back"}
-            accessibilityLabel="Back"
+            accessibilityLabel={t("web.session.hub.back")}
             onPress={() => onBack()()}
             class={`size-8 shrink-0 items-center justify-center rounded-lg border border-line bg-page active:bg-hover ${motionClass(TACTILE_PRESS)}`}
           >
