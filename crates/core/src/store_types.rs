@@ -29,7 +29,6 @@ pub struct SessionConfig {
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SessionExtra {
     pub agent_session: Option<String>,
-    pub base: Option<String>,
     #[serde(default)]
     pub run: Option<String>,
 }

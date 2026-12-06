@@ -7,7 +7,7 @@ use v_db::sql_enum;
 use vibevalley_protocol::{
     ActorKind, AgentRole, ChannelType, Deliverable, EntityKind, IssueCanceled, IssueStatus, Landing, LibraryOriginKind, LinkOrigin, MediaInputPhase,
     MemoryKind, MessageKind, Missing, NoteType, Notify, Outcome, ParticipantId, Priority, PublishPlatform, PullRequestState, RelationKind, RemotePlatform,
-    SessionController, SessionPermissionMode, SuggestionStatus,
+    SessionController, SessionMode, SessionPermissionMode, SuggestionStatus,
 };
 
 sql_enum! {
@@ -286,7 +286,17 @@ sql_enum! {
         InProject = "in_project",
         Related = "related",
         Duplicate = "duplicate",
-        HelperSession = "helper_session",
+    }
+}
+
+sql_enum! {
+    pub enum DbSessionMode <=> SessionMode {
+        Interactive = "interactive",
+        Execute = "execute",
+        Draft = "draft",
+        Review = "review",
+        Collaborate = "collaborate",
+        Daemon = "daemon",
     }
 }
 

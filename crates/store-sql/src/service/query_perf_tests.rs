@@ -58,6 +58,8 @@ fn make_session(id: &str, hired_at: i64) -> Session {
         id: id.to_owned(),
         controller: SessionController::IssueBoard,
         role: Some(AgentRole::Worker),
+        subject: None,
+        mode: Some(vibevalley_protocol::SessionMode::Execute),
         name: format!("Agent {id}"),
         profile: None,
         runtime: "claude".to_owned(),

@@ -6,7 +6,7 @@
 use std::sync::Arc;
 
 use v_oar::{Installation, Registry, Runtime};
-use vibevalley_protocol::{Deliverable, Issue, LOCAL_MACHINE_ID, Session};
+use vibevalley_protocol::{Deliverable, Issue, LOCAL_MACHINE_ID, Session, SessionMode};
 
 /// Execution modes for issue-bound helper sessions.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -19,8 +19,14 @@ pub enum RunMode {
 }
 
 impl RunMode {
-    /// Derives the run mode from a session and its bound issue.
+    /// Derives the run mode from a session's canonical `SessionMode` and its bound issue.
     pub fn from_session_issue(session: &Session, issue: Option<&Issue>) -> Self {
+        match session.mode {
+            Some(SessionMode::Draft) => return Self::Drafting,
+            Some(SessionMode::Review) => return Self::ReadOnlyReview,
+            Some(SessionMode::Collaborate) => return Self::ReadOnlyCollaborator,
+            _ => {}
+        }
         if issue.is_some_and(|i| i.refining.as_ref().is_some_and(|r| r.session == session.id)) {
             Self::Drafting
         } else if session.is_readonly_issue_helper() {
@@ -34,24 +40,6 @@ impl RunMode {
 
     pub fn is_read_only(self) -> bool {
         matches!(self, Self::Drafting | Self::ReadOnlyAnswer | Self::ReadOnlyReview | Self::ReadOnlyCollaborator)
-    }
-
-    pub fn as_doc_tag(self) -> Option<&'static str> {
-        match self {
-            Self::Drafting => Some("drafting"),
-            Self::ReadOnlyReview => Some("review"),
-            Self::ReadOnlyCollaborator => Some("collaborator"),
-            Self::Execution | Self::ReadOnlyAnswer => None,
-        }
-    }
-
-    pub fn from_doc_tag(tag: &str) -> Option<Self> {
-        match tag {
-            "drafting" => Some(Self::Drafting),
-            "review" => Some(Self::ReadOnlyReview),
-            "collaborator" => Some(Self::ReadOnlyCollaborator),
-            _ => None,
-        }
     }
 
     pub fn label_zh(self) -> &'static str {

@@ -786,7 +786,7 @@ async fn submit(f: &ToolRegistry, who: &Who, summary: Option<&str>) -> Result<Op
         cwd,
         branch,
         sha,
-        base: f.runtime.base_branch(&me.id).unwrap_or_else(|| "main".into()),
+        base: "main".into(),
         title,
         body,
         dry_run: None,

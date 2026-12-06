@@ -66,8 +66,7 @@
       "primary_project": "主项目",
       "in_project": "所属项目",
       "related": "相关",
-      "duplicate": "重复",
-      "helper_session": "执行会话"
+      "duplicate": "重复"
     }
   },
   "doc": {

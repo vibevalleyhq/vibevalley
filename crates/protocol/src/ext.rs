@@ -297,10 +297,7 @@ pub fn session_issue_id<'a>(issues: &'a [Issue], session_id: &str) -> Option<&'a
 }
 
 fn channel_binding(bindings: &[ContextRef]) -> Option<&str> {
-    bindings.iter().find_map(|b| match b {
-        ContextRef::Channel { id } => Some(id.as_str()),
-        ContextRef::Note { .. } => None,
-    })
+    bindings.first().map(|ContextRef::Channel { id }| id.as_str())
 }
 
 fn policy_repo(policy: &ExecutionPolicy) -> Option<&str> {
@@ -313,16 +310,24 @@ fn policy_repo(policy: &ExecutionPolicy) -> Option<&str> {
 fn same_binding_key(a: &ContextRef, b: &ContextRef) -> bool {
     match (a, b) {
         (ContextRef::Channel { id: x }, ContextRef::Channel { id: y }) => x == y,
-        (ContextRef::Note { id: x }, ContextRef::Note { id: y }) => x == y,
-        _ => false,
     }
 }
 
 macro_rules! impl_session_readers {
     ($ty:ty) => {
         impl $ty {
+            pub fn issue_id(&self) -> Option<&str> {
+                match &self.subject {
+                    Some(SessionSubject::Issue { id }) => Some(id.as_str()),
+                    _ => None,
+                }
+            }
+
             pub fn channel_id(&self) -> Option<&str> {
-                channel_binding(&self.bindings)
+                match &self.subject {
+                    Some(SessionSubject::Channel { id }) => Some(id.as_str()),
+                    _ => channel_binding(&self.bindings),
+                }
             }
 
             pub fn repo_name(&self) -> Option<&str> {
@@ -334,14 +339,15 @@ macro_rules! impl_session_readers {
             }
 
             pub fn is_readonly_issue_helper(&self) -> bool {
-                self.controller == SessionController::IssueBoard
-                    && matches!(
-                        self.policy,
-                        ExecutionPolicy::DirectCwd {
-                            permission_mode: SessionPermissionMode::ReadOnly,
-                            ..
-                        }
-                    )
+                matches!(self.mode, Some(SessionMode::Review | SessionMode::Collaborate))
+                    || (self.controller == SessionController::IssueBoard
+                        && matches!(
+                            self.policy,
+                            ExecutionPolicy::DirectCwd {
+                                permission_mode: SessionPermissionMode::ReadOnly,
+                                ..
+                            }
+                        ))
             }
 
             pub fn is_board_worker(&self) -> bool {
@@ -388,6 +394,14 @@ impl Session {
                 SessionController::IssueBoard | SessionController::Channel => Some(AgentRole::Worker),
                 SessionController::User => None,
             },
+            subject: None,
+            mode: Some(if controller == SessionController::IssueBoard {
+                SessionMode::Execute
+            } else if controller == SessionController::Daemon {
+                SessionMode::Daemon
+            } else {
+                SessionMode::Interactive
+            }),
             name: name.into(),
             profile: None,
             runtime: runtime.into(),
@@ -415,13 +429,6 @@ impl Session {
         self.bindings.retain(|existing| !same_binding_key(existing, &binding));
         self.bindings.push(binding);
         true
-    }
-
-    /// Removes any context binding sharing the target identity; returns true if removed.
-    pub fn detach_binding(&mut self, binding: &ContextRef) -> bool {
-        let before = self.bindings.len();
-        self.bindings.retain(|existing| !same_binding_key(existing, binding));
-        self.bindings.len() != before
     }
 }
 

@@ -103,7 +103,6 @@ fn validate_direction(source: EntityKind, kind: RelationKind, target: EntityKind
         RelationKind::PrimaryProject | RelationKind::InProject => {
             matches!(source, EntityKind::Issue | EntityKind::Channel | EntityKind::Note) && target == EntityKind::Project
         }
-        RelationKind::HelperSession => source == EntityKind::Issue && target == EntityKind::Session,
         RelationKind::Duplicate => source == EntityKind::Issue && target == EntityKind::Issue,
         RelationKind::Related => true,
         RelationKind::Link | RelationKind::Embed => matches!(source, EntityKind::Note | EntityKind::Issue | EntityKind::Channel | EntityKind::Message),
@@ -257,23 +256,6 @@ impl CanonicalLink {
             EntityRef::Project { id: project_id.into() },
             origin,
             reason,
-            created_by,
-            created_at,
-        )
-    }
-
-    pub fn helper_session(
-        issue_id: impl Into<String>,
-        session_id: impl Into<String>,
-        created_by: impl Into<String>,
-        created_at: i64,
-    ) -> Result<Self, LinkInvariantError> {
-        Self::from_wire(
-            EntityRef::Issue { id: issue_id.into() },
-            RelationKind::HelperSession,
-            EntityRef::Session { id: session_id.into() },
-            LinkOrigin::Explicit,
-            None,
             created_by,
             created_at,
         )

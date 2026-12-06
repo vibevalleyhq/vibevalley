@@ -883,7 +883,6 @@ crate::wire_enum! {
         InProject => "in_project",
         Related => "related",
         Duplicate => "duplicate",
-        HelperSession => "helper_session",
     }
 }
 
@@ -899,12 +898,11 @@ impl RelationKind {
             "in_project" => Some(RelationKind::InProject),
             "related" => Some(RelationKind::Related),
             "duplicate" => Some(RelationKind::Duplicate),
-            "helper_session" => Some(RelationKind::HelperSession),
             _ => None,
         }
     }
     pub fn is_system_slot(self) -> bool {
-        matches!(self, RelationKind::PrimaryThread | RelationKind::PrimaryProject | RelationKind::HelperSession)
+        matches!(self, RelationKind::PrimaryThread | RelationKind::PrimaryProject)
     }
     pub fn is_primary_slot(self) -> bool {
         matches!(self, RelationKind::PrimaryThread | RelationKind::PrimaryProject)

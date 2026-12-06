@@ -14,8 +14,8 @@ use vibevalley_protocol::{
     RelationKind,
 };
 
+use super::MAX_SQL_BIND_PARAMS;
 use super::sql::ReborrowExec;
-use super::{MAX_SQL_BIND_PARAMS, query_chunked_with};
 use crate::db::entity::{channel_message, entity_link};
 use crate::db::enums::{DbChannelType, DbEntityKind, DbLinkOrigin, DbNoteType, DbRelationKind};
 use crate::db::{Database, DbError, DbResult, Tx};
@@ -99,23 +99,11 @@ async fn upsert_link_exec(mut db: impl ReborrowExec, link: &CanonicalLink) -> Db
             .delete(db.as_exec())
             .await?;
     }
-    if link.kind == RelationKind::HelperSession {
-        table(entity_link::TABLE)
-            .where_eq(c::target_kind, tk)
-            .where_eq(c::target_id, tid)
-            .where_eq(c::kind, k)
-            .delete(db.as_exec())
-            .await?;
-    }
 
     table(entity_link::TABLE)
         .upsert(&ENTITY_LINK_PK, |s| set_canonical_link(s, link), entity_link_upsert_spec)
         .exec(db.as_exec())
         .await?;
-
-    if link.kind == RelationKind::HelperSession && link.source.entity_kind() == EntityKind::Issue && link.target.entity_kind() == EntityKind::Session {
-        super::session::set_owner_raw(db.as_exec(), tid, "issue", sid).await?;
-    }
 
     Ok(EntityLink {
         id: synthetic_link_id(sk.as_str(), sid, k.as_str(), tk.as_str(), tid),
@@ -268,12 +256,6 @@ pub(super) async fn set_primary_thread(tx: &Tx, issue_id: &str, channel_id: &str
     upsert_link_exec(&mut *guard, &canon).await.map(|_| ())
 }
 
-pub(super) async fn set_helper_session(tx: &Tx, issue_id: &str, session_id: &str, at: i64) -> DbResult<()> {
-    let canon = CanonicalLink::helper_session(issue_id, session_id, "system", at).map_err(|e| DbError::custom(e.to_string()))?;
-    let mut guard = tx.lock().await;
-    upsert_link_exec(&mut *guard, &canon).await.map(|_| ())
-}
-
 pub(super) async fn sync_primary_project_conn(tx: &Tx, subject: &EntityRef, project: Option<&str>, created_by: &str, at: i64) -> DbResult<()> {
     use entity_link::cols as c;
     let mut guard = tx.lock().await;
@@ -368,10 +350,6 @@ impl EntityLinkService {
         set_primary_thread(tx, issue_id, channel_id, at).await
     }
 
-    pub async fn set_helper_session_in_tx(&self, tx: &Tx, issue_id: &str, session_id: &str, at: i64) -> DbResult<()> {
-        set_helper_session(tx, issue_id, session_id, at).await
-    }
-
     /// Atomically replaces all `origin = 'parsed'` outgoing links for `source`, preserving all `explicit` and `agent` edges.
     pub async fn replace_parsed_links(&self, source: &EntityRef, links: &[NoteLinkRef], created_by: &str, created_at: i64) -> DbResult<()> {
         v_db::tx(self.db.as_ref())
@@ -412,20 +390,6 @@ impl EntityLinkService {
             out.push((sk.as_str().to_owned(), sid, tid));
         }
         Ok(out)
-    }
-
-    pub async fn helper_session_ids_for_issues(&self, issue_ids: &[String]) -> DbResult<Vec<String>> {
-        use entity_link::cols as c;
-        query_chunked_with(issue_ids, MAX_SQL_BIND_PARAMS - 3, |chunk| async move {
-            Ok(table(entity_link::TABLE)
-                .where_eq(c::source_kind, DbEntityKind::Issue)
-                .where_in(c::source_id, chunk)
-                .where_eq(c::target_kind, DbEntityKind::Session)
-                .where_eq(c::kind, DbRelationKind::HelperSession)
-                .pluck(c::target_id, self.db.read_pool())
-                .await?)
-        })
-        .await
     }
 
     pub async fn replace_issue_relations(&self, issue_id: &str, relations: &[IssueRelation], created_by: &str, at: i64) -> DbResult<()> {
@@ -478,7 +442,6 @@ impl EntityLinkService {
             .where_eq(c::source_kind, dk)
             .where_eq(c::source_id, req.entity_id.as_str())
             .when_some(filter_kind, |q, k| q.where_eq(c::kind, k))
-            .when(filter_kind.is_none(), |q| q.where_ne(c::kind, DbRelationKind::HelperSession))
             .when_some(filter_origin, |q, o| q.where_eq(c::origin, o))
             .order_asc(c::created_at)
             .get(self.db.read_pool())
@@ -488,7 +451,6 @@ impl EntityLinkService {
             .where_eq(c::target_kind, dk)
             .where_eq(c::target_id, req.entity_id.as_str())
             .when_some(filter_kind, |q, k| q.where_eq(c::kind, k))
-            .when(filter_kind.is_none(), |q| q.where_ne(c::kind, DbRelationKind::HelperSession))
             .when_some(filter_origin, |q, o| q.where_eq(c::origin, o))
             .order_asc(c::created_at)
             .get(self.db.read_pool())
