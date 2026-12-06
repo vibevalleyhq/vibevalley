@@ -110,22 +110,50 @@ impl WhiteboardMetalSurface {
         }
         let pixels = &self.bgra[..byte_len];
         let texture = if let Some(texture) = self.texture {
-            if window
-                .update_dynamic_texture(texture, Bounds::new(point(DevicePixels(0), DevicePixels(0)), sz), pixels, pw * 4)
-                .is_err()
-            {
-                return false;
+            match window.update_dynamic_texture(texture, Bounds::new(point(DevicePixels(0), DevicePixels(0)), sz), pixels, pw * 4) {
+                Ok(()) => {
+                    self.uploaded_gen = frame_gen;
+                    texture
+                }
+                Err(_) => {
+                    // Staging queue was saturated by unpresented draws (e.g. headless capture or
+                    // occluded window bursts). Replace the texture to drop the stale staging
+                    // backlog and upload the latest pixels synchronously.
+                    window.remove_dynamic_texture(texture);
+                    self.texture = None;
+                    match window.create_dynamic_texture(sz, pixels, pw * 4) {
+                        Ok(fresh) => {
+                            self.texture = Some(fresh);
+                            self.uploaded_gen = frame_gen;
+                            fresh
+                        }
+                        Err(err) => {
+                            tracing::error!(%err, pw, ph, "create_dynamic_texture fallback failed for whiteboard");
+                            return false;
+                        }
+                    }
+                }
             }
-            texture
         } else {
-            let Ok(texture) = window.create_dynamic_texture(sz, pixels, pw * 4) else {
-                return false;
-            };
-            self.texture = Some(texture);
-            texture
+            match window.create_dynamic_texture(sz, pixels, pw * 4) {
+                Ok(texture) => {
+                    self.texture = Some(texture);
+                    self.uploaded_gen = frame_gen;
+                    texture
+                }
+                Err(err) => {
+                    tracing::error!(%err, pw, ph, "create_dynamic_texture failed for whiteboard");
+                    return false;
+                }
+            }
         };
-        self.uploaded_gen = frame_gen;
-        window.paint_dynamic_texture(bounds, texture).is_ok()
+        match window.paint_dynamic_texture(bounds, texture) {
+            Ok(()) => true,
+            Err(err) => {
+                tracing::error!(%err, pw, ph, "paint_dynamic_texture failed for whiteboard");
+                false
+            }
+        }
     }
 
     /// Paints a split whiteboard frame atomically: Metal-rasterized vector shapes first,

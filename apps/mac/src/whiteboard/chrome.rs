@@ -6,6 +6,7 @@ use gpui::{
     Stateful, Styled as _, canvas, div, point, px, rgb,
 };
 
+use super::vdp_bridge::{ControlBoundsMap, WbControlId, bounds_probe};
 use crate::theme::Palette;
 
 #[derive(Clone, Copy)]
@@ -230,7 +231,14 @@ pub(super) fn pill_divider(colors: &Palette) -> Div {
     div().w(px(1.0)).h(px(16.0)).mx(px(2.0)).bg(colors.border)
 }
 
-pub(super) fn pill_text_btn(id: &'static str, label: impl Into<SharedString>, active: bool, danger: bool, colors: &Palette) -> Stateful<Div> {
+pub(super) fn pill_text_btn(
+    id: WbControlId,
+    bounds: &ControlBoundsMap,
+    label: impl Into<SharedString>,
+    active: bool,
+    danger: bool,
+    colors: &Palette,
+) -> Stateful<Div> {
     let fg = if danger {
         colors.danger
     } else if active {
@@ -241,7 +249,8 @@ pub(super) fn pill_text_btn(id: &'static str, label: impl Into<SharedString>, ac
     let bg = if active { colors.selected } else { elevated_bg(colors) };
     let hover_bg = colors.hover;
     div()
-        .id(id)
+        .id(id.as_str())
+        .relative()
         .rounded(px(7.0))
         .px(px(8.0))
         .py(px(4.0))
@@ -252,10 +261,11 @@ pub(super) fn pill_text_btn(id: &'static str, label: impl Into<SharedString>, ac
         .text_size(px(11.5))
         .font_weight(if active { FontWeight::SEMIBOLD } else { FontWeight::MEDIUM })
         .text_color(fg)
+        .child(bounds_probe(id, bounds))
         .child(label.into())
 }
 
-pub(super) fn pill_icon_btn(id: &'static str, icon: WbIcon, active: bool, disabled: bool, colors: &Palette) -> Stateful<Div> {
+pub(super) fn pill_icon_btn(id: WbControlId, bounds: &ControlBoundsMap, icon: WbIcon, active: bool, disabled: bool, colors: &Palette) -> Stateful<Div> {
     let fg = if disabled {
         colors.faint
     } else if active {
@@ -266,7 +276,8 @@ pub(super) fn pill_icon_btn(id: &'static str, icon: WbIcon, active: bool, disabl
     let bg = if active { colors.selected } else { elevated_bg(colors) };
     let hover_bg = colors.hover;
     let base = div()
-        .id(id)
+        .id(id.as_str())
+        .relative()
         .size(px(26.0))
         .flex()
         .items_center()
@@ -274,6 +285,7 @@ pub(super) fn pill_icon_btn(id: &'static str, icon: WbIcon, active: bool, disabl
         .rounded(px(7.0))
         .bg(bg)
         .on_mouse_up(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+        .child(bounds_probe(id, bounds))
         .child(wb_icon(icon, 14.0, fg));
     if disabled {
         base
@@ -282,10 +294,11 @@ pub(super) fn pill_icon_btn(id: &'static str, icon: WbIcon, active: bool, disabl
     }
 }
 
-pub(super) fn ctx_item(id: &'static str, label: impl Into<SharedString>, danger: bool, colors: &Palette) -> Stateful<Div> {
+pub(super) fn ctx_item(id: WbControlId, bounds: &ControlBoundsMap, label: impl Into<SharedString>, danger: bool, colors: &Palette) -> Stateful<Div> {
     let hover_bg = colors.hover;
     div()
-        .id(id)
+        .id(id.as_str())
+        .relative()
         .rounded(px(6.0))
         .px(px(9.0))
         .py(px(5.0))
@@ -294,5 +307,6 @@ pub(super) fn ctx_item(id: &'static str, label: impl Into<SharedString>, danger:
         .on_mouse_up(MouseButton::Left, |_, _, cx| cx.stop_propagation())
         .text_size(px(12.0))
         .text_color(if danger { colors.danger } else { colors.text })
+        .child(bounds_probe(id, bounds))
         .child(label.into())
 }

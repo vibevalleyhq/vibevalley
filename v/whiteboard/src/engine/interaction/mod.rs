@@ -1,13 +1,15 @@
 mod actions;
 mod animation;
 mod pointer;
+#[cfg(test)]
+mod tests_fuzz;
 mod types;
 
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 
 use crate::engine::geometry::Camera;
-use crate::engine::hit::HitConfig;
-use crate::engine::model::{BoardDoc, ElementId, ElementRecord, Rect2, WbFill};
+use crate::engine::hit::{HitConfig, HitTarget, hit_test};
+use crate::engine::model::{BoardDoc, ElementId, ElementRecord, Point2, Rect2, WbFill};
 use crate::engine::ops::UndoHistory;
 use crate::engine::snap::{SnapConfig, SnapGuide};
 use crate::engine::spatial::SpatialIndex;
@@ -100,8 +102,29 @@ impl WhiteboardController {
     }
 
     pub fn set_tool(&mut self, tool: Tool) -> Vec<ControllerEffect> {
+        self.mode = InteractionMode::Idle;
+        self.active_guides.clear();
         self.tool = tool.clone();
         vec![ControllerEffect::ToolChanged(tool)]
+    }
+
+    /// Removes stale `selection` and `hovered` IDs that no longer exist in `self.doc`.
+    pub(super) fn prune_ephemeral_refs(&mut self, effects: &mut Vec<ControllerEffect>) {
+        let existing: BTreeSet<&ElementId> = self.doc.elements.iter().map(|e| &e.id).collect();
+        let prev_len = self.selection.len();
+        self.selection.retain(|id| existing.contains(id));
+        if self.selection.len() != prev_len {
+            effects.push(ControllerEffect::SelectionChanged(self.selection.clone()));
+        }
+        if self.hovered.as_ref().is_some_and(|id| !existing.contains(id)) {
+            self.hovered = None;
+        }
+    }
+
+    /// Runs hit-testing at `screen_pos` without mutating controller state (for hover cursors).
+    pub fn hit_test_screen(&self, screen_pos: Point2) -> HitTarget {
+        let world_pt = self.camera.screen_to_world(screen_pos);
+        hit_test(&self.doc, &self.lookup, &self.selection, self.hovered.as_ref(), world_pt, &self.hit_cfg())
     }
 
     pub fn selection_bbox(&self, ids: &[ElementId]) -> Option<Rect2> {

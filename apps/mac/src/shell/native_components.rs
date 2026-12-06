@@ -32,11 +32,13 @@ pub const WHITEBOARD_VIEWPORT_COMPONENT: &str = "vv.whiteboard-viewport";
 struct CodeViewportRegistryInner {
     active_diff: Option<WeakEntity<DiffView>>,
     active_file: Option<WeakEntity<FileViewer>>,
+    active_whiteboard: Option<WeakEntity<WhiteboardView>>,
     file_active: bool,
 }
 
-/// Handle kept by `Shell` so git refreshes can reload the embedded `/code` `DiffView`
-/// and modal/palette overlays can occlude an embedded HTML-preview `FileViewer` `WKWebView`.
+/// Handle kept by `Shell` so git refreshes can reload the embedded `/code` `DiffView`,
+/// modal/palette overlays can occlude an embedded HTML-preview `FileViewer` `WKWebView`,
+/// and VDP can inspect or type into the active embedded `/notes` `WhiteboardView`.
 #[derive(Clone, Default)]
 pub struct CodeViewportRegistry {
     inner: Rc<RefCell<CodeViewportRegistryInner>>,
@@ -59,6 +61,22 @@ impl CodeViewportRegistry {
             let shown = unoccluded && file_active;
             file.update(cx, |v, cx| v.set_occluded(!shown, cx));
         }
+    }
+
+    pub fn set_active_whiteboard(&self, view: Option<WeakEntity<WhiteboardView>>) {
+        self.inner.borrow_mut().active_whiteboard = view;
+    }
+
+    pub fn whiteboard_debug_state(&self, cx: &App) -> Option<Value> {
+        let wb = self.inner.borrow().active_whiteboard.as_ref().and_then(WeakEntity::upgrade)?;
+        Some(wb.read(cx).debug_state())
+    }
+
+    pub fn type_into_whiteboard(&self, text: &str, cx: &mut App) -> bool {
+        let Some(wb) = self.inner.borrow().active_whiteboard.as_ref().and_then(WeakEntity::upgrade) else {
+            return false;
+        };
+        wb.update(cx, |v, cx| v.insert_ime_text(text, cx))
     }
 }
 
@@ -353,6 +371,7 @@ type LoadedBoardKey = (String, i64, Option<i64>);
 /// Embedded native GPUI Metal whiteboard inside `/notes` (`vv.whiteboard-viewport`).
 struct WhiteboardViewportComponent {
     cx: ComponentContext,
+    registry: CodeViewportRegistry,
     active: bool,
     note_id: String,
     title: String,
@@ -369,9 +388,10 @@ struct WhiteboardViewportComponent {
 }
 
 impl WhiteboardViewportComponent {
-    fn new(cx: ComponentContext) -> Self {
+    fn new(cx: ComponentContext, registry: CodeViewportRegistry) -> Self {
         Self {
             cx,
+            registry,
             active: false,
             note_id: String::new(),
             title: String::new(),
@@ -590,6 +610,7 @@ impl WhiteboardViewportComponent {
             .detach();
         }
         self.focus = Some(view.read(cx).focus_handle(cx));
+        self.registry.set_active_whiteboard(Some(view.downgrade()));
         self.view = Some(view);
         self._sub = Some(sub);
     }
@@ -599,9 +620,13 @@ impl WhiteboardViewportComponent {
         *self.active_flag.borrow_mut() = self.active;
         if !self.active || self.note_id.is_empty() {
             self.clear_voice_context(cx);
+            self.registry.set_active_whiteboard(None);
             return;
         }
         self.ensure_view(cx);
+        if let Some(view) = &self.view {
+            self.registry.set_active_whiteboard(Some(view.downgrade()));
+        }
         let needs_fetch = self.loaded.borrow().as_ref().is_none_or(|(loaded_id, loaded_seq, loaded_ver)| {
             loaded_id != &self.note_id || *loaded_ver != self.version || (self.version.is_none() && self.seq > *loaded_seq)
         });
@@ -685,6 +710,7 @@ impl WhiteboardViewportComponent {
 impl Drop for WhiteboardViewportComponent {
     fn drop(&mut self) {
         *self.active_flag.borrow_mut() = false;
+        self.registry.set_active_whiteboard(None);
     }
 }
 
@@ -766,6 +792,7 @@ impl NativeComponent for WhiteboardViewportComponent {
 
 /// Registers all embedded GPUI native components on the workbench `HostedView`.
 pub fn register_workbench_components(workbench: &Entity<crate::hosted::HostedView>, shell: WeakEntity<Shell>, code_registry: CodeViewportRegistry, cx: &App) {
+    let wb_registry = code_registry.clone();
     workbench.read(cx).register_component(
         CODE_VIEWPORT_COMPONENT,
         Rc::new(move |ctx| Box::new(CodeViewportComponent::new(ctx, shell.clone(), code_registry.clone()))),
@@ -773,7 +800,7 @@ pub fn register_workbench_components(workbench: &Entity<crate::hosted::HostedVie
     );
     workbench.read(cx).register_component(
         WHITEBOARD_VIEWPORT_COMPONENT,
-        Rc::new(|ctx| Box::new(WhiteboardViewportComponent::new(ctx))),
+        Rc::new(move |ctx| Box::new(WhiteboardViewportComponent::new(ctx, wb_registry.clone()))),
         cx,
     );
 }

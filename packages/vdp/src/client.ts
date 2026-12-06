@@ -117,6 +117,69 @@ const HostedViewDumpSchema = z.object({
   errors: z.array(z.string()).default([]),
 });
 
+const WbBoundsSchema = z.object({
+  x: z.number(),
+  y: z.number(),
+  w: z.number(),
+  h: z.number(),
+  cx: z.number(),
+  cy: z.number(),
+});
+
+const WbElementDebugSchema = z.object({
+  id: z.string(),
+  kind: z.string(),
+  x: z.number(),
+  y: z.number(),
+  w: z.number(),
+  h: z.number(),
+  screenX: z.number(),
+  screenY: z.number(),
+  screenW: z.number(),
+  screenH: z.number(),
+  screenCx: z.number(),
+  screenCy: z.number(),
+  locked: z.boolean(),
+  groupId: z.string().nullable().optional(),
+  rotationDeg: z.number(),
+  title: z.string(),
+  body: z.string(),
+  fill: z.string().nullable().optional(),
+});
+
+export const WhiteboardDebugStateSchema = z.object({
+  noteId: z.string(),
+  title: z.string(),
+  readOnly: z.boolean(),
+  tool: z.string(),
+  mode: z.string(),
+  selectedIds: z.array(z.string()),
+  hoveredId: z.string().nullable().optional(),
+  minimapOpen: z.boolean(),
+  contextMenuOpen: z.boolean(),
+  editing: z
+    .object({
+      id: z.string(),
+      title: z.string(),
+      body: z.string(),
+      editingBody: z.boolean(),
+      milestoneIndex: z.number().nullable().optional(),
+    })
+    .nullable()
+    .optional(),
+  camera: z.object({ panX: z.number(), panY: z.number(), zoom: z.number() }),
+  stageBounds: WbBoundsSchema.nullable().optional(),
+  undoDepth: z.number(),
+  redoDepth: z.number(),
+  elementCount: z.number(),
+  frameGen: z.number(),
+  elements: z.array(WbElementDebugSchema),
+  controls: z.record(z.string(), WbBoundsSchema),
+  allControlIds: z.array(z.string()),
+});
+
+export type VdpWhiteboardState = z.infer<typeof WhiteboardDebugStateSchema>;
+
 export const ShellStateSchema = z.object({
   loaded: z.boolean().default(false),
   load_error: z.string().nullable().default(null),
@@ -126,6 +189,7 @@ export const ShellStateSchema = z.object({
   sidebar: HostedViewDumpSchema.nullable().optional(),
   workbench: HostedViewDumpSchema.nullable().optional(),
   inspector: HostedViewDumpSchema.nullable().optional(),
+  whiteboard: WhiteboardDebugStateSchema.nullable().optional(),
   palette: z.object({ view: HostedViewDumpSchema.optional() }).nullable().optional(),
   projects: z.array(z.object({ tabs: z.array(z.object({ hosted: HostedViewDumpSchema.optional() })).default([]) })).default([]),
 });

@@ -37,6 +37,7 @@ v-component = { workspace = true, optional = true }
 v-gfx = { workspace = true, optional = true }
 
 [dev-dependencies]
+proptest = { workspace = true }
 resvg = { workspace = true, features = ["text"] }
 roxmltree = { workspace = true }
 usvg = { workspace = true, features = ["default"] }

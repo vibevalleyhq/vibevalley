@@ -117,6 +117,7 @@ pub fn dump(shell: &Shell, cx: &App) -> Value {
         "inspector": shell.chrome.inspector.as_ref().map(|s| s.view.read(cx).debug_state()),
         "workbench": shell.chrome.workbench.read(cx).debug_state(),
         "diorama": shell.chrome.native_diorama.as_ref().map(|s| s.view.read(cx).debug_state()),
+        "whiteboard": shell.chrome.code_viewport_registry.whiteboard_debug_state(cx),
         "palette": shell.overlays.palette.as_ref().map(|p| json!({
             "open": p.open,
             "mode": p.mode.as_str(),

@@ -269,6 +269,7 @@ describe("vdp TS embedded DSL", () => {
       "perf-baseline",
       "route-switch",
       "whiteboard-collab",
+      "whiteboard-interaction",
       "whiteboard-meeting",
     ]);
     for (const id of ids) {

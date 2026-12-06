@@ -20,6 +20,7 @@ import { perfBaselineScenario } from "./perf-baseline.ts";
 import { routeSwitchScenario } from "./route-switch.ts";
 import { settingsScenario } from "./settings.ts";
 import { whiteboardCollabScenario } from "./whiteboard-collab.ts";
+import { whiteboardInteractionScenario } from "./whiteboard-interaction.ts";
 import { whiteboardMeetingScenario } from "./whiteboard-meeting.ts";
 
 export const SCENARIOS: Readonly<Record<string, VdpScenario>> = {
@@ -43,6 +44,7 @@ export const SCENARIOS: Readonly<Record<string, VdpScenario>> = {
   [perfBaselineScenario.id]: perfBaselineScenario,
   [routeSwitchScenario.id]: routeSwitchScenario,
   [whiteboardCollabScenario.id]: whiteboardCollabScenario,
+  [whiteboardInteractionScenario.id]: whiteboardInteractionScenario,
   [whiteboardMeetingScenario.id]: whiteboardMeetingScenario,
 };
 
