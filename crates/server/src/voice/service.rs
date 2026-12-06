@@ -126,7 +126,7 @@ fn send_outbound_reliable(out: &mpsc::Sender<LiveVoiceOutbound>, msg: LiveVoiceO
         Err(mpsc::error::TrySendError::Full(msg)) => {
             let tx = out.clone();
             v_core::task::spawn(async move {
-                match tokio::time::timeout(OUTBOUND_SEND_TIMEOUT, tx.send(msg)).await {
+                match v_core::task::timeout(OUTBOUND_SEND_TIMEOUT, tx.send(msg)).await {
                     Ok(Ok(())) => {}
                     Ok(Err(_)) => tracing::debug!("voice outbound channel closed before frame could be delivered"),
                     Err(_) => tracing::warn!("voice outbound frame timed out after {:?} under backpressure", OUTBOUND_SEND_TIMEOUT),

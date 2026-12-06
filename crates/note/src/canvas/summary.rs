@@ -68,7 +68,11 @@ pub fn project_canvas_from_snapshot(snap: &DocSnapshot) -> Option<BoardDoc> {
     let mut doc = BoardDoc::default();
     if let Some(meta) = snap.entries.get("board/meta").and_then(Value::as_object) {
         doc.meta.grid = grid_style_from_value(meta.get("grid"));
-        doc.theme = meta.get("theme").and_then(Value::as_str).map(ToOwned::to_owned).or_else(|| Some("warm".to_owned()));
+        doc.theme = meta
+            .get("theme")
+            .and_then(Value::as_str)
+            .map(ToOwned::to_owned)
+            .or_else(|| Some("warm".to_owned()));
         doc.meta.background = meta.get("background").and_then(Value::as_str).map(ToOwned::to_owned);
         doc.viewport = viewport_from_value(meta.get("viewport"));
     }

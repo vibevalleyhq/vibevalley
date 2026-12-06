@@ -496,12 +496,7 @@ impl ChannelHost {
     }
 
     pub async fn recent_agent_wakes_since_user(&self, limit: i64) -> Result<Vec<(String, ParticipantId, i64)>, ApiError> {
-        self.ctx
-            .service
-            .channel
-            .recent_agent_wakes_since_user(limit)
-            .await
-            .map_err(internal_db)
+        self.ctx.service.channel.recent_agent_wakes_since_user(limit).await.map_err(internal_db)
     }
 
     pub async fn message_locations(&self, ids: &[String]) -> Result<HashMap<String, MessageLocation>, ApiError> {
