@@ -31,8 +31,7 @@ macro_rules! baseline_ddl {
                 locked_until ", $int, "
             );
             CREATE INDEX IF NOT EXISTS outbox_item_claim ON outbox_item (status, available_at, id);
-            CREATE INDEX IF NOT EXISTS outbox_item_topic_status ON outbox_item (topic, status, id);
-            CREATE INDEX IF NOT EXISTS outbox_item_done_prune ON outbox_item (created_at, id) WHERE status = 'done';
+            CREATE INDEX IF NOT EXISTS outbox_item_done_prune ON outbox_item (status, created_at, id) WHERE status = 'done';
 
             ",
             // ── Note & entity graph ─────────────────────────────────────────
@@ -114,12 +113,12 @@ macro_rules! baseline_ddl {
             CREATE INDEX IF NOT EXISTS note_collab_updated ON note_collab (updated_at DESC, note_id);
 
             CREATE TABLE IF NOT EXISTS entity_link (
-                source_kind TEXT NOT NULL,
+                source_kind TEXT NOT NULL CHECK (source_kind IN ('channel', 'message', 'issue', 'project', 'note', 'session', 'pull')),
                 source_id TEXT NOT NULL,
-                kind TEXT NOT NULL,
-                target_kind TEXT NOT NULL,
+                kind TEXT NOT NULL CHECK (kind IN ('link', 'embed', 'mentions', 'primary_thread', 'discusses', 'primary_project', 'in_project', 'related', 'duplicate', 'helper_session')),
+                target_kind TEXT NOT NULL CHECK (target_kind IN ('channel', 'message', 'issue', 'project', 'note', 'session', 'pull')),
                 target_id TEXT NOT NULL,
-                origin TEXT NOT NULL DEFAULT 'explicit',
+                origin TEXT NOT NULL DEFAULT 'explicit' CHECK (origin IN ('parsed', 'explicit', 'agent')),
                 reason TEXT,
                 created_by TEXT NOT NULL DEFAULT 'user:self',
                 created_at ", $int, " NOT NULL,
@@ -139,17 +138,17 @@ macro_rules! baseline_ddl {
                 title TEXT NOT NULL,
                 repo TEXT,
                 machine_id TEXT,
-                priority TEXT NOT NULL,
-                status TEXT NOT NULL DEFAULT 'backlog',
+                priority TEXT NOT NULL CHECK (priority IN ('urgent', 'high', 'medium', 'low')),
+                status TEXT NOT NULL DEFAULT 'backlog' CHECK (status IN ('backlog', 'todo', 'in_progress', 'in_review', 'done', 'canceled')),
                 rank ", $int, ",
-                deliver TEXT NOT NULL,
+                deliver TEXT NOT NULL CHECK (deliver IN ('change', 'branch', 'answer', 'pull_request')),
                 parent TEXT,
                 created_at ", $int, " NOT NULL,
                 queued_at ", $int, ",
                 closed_at ", $int, ",
                 reviewed_at ", $int, ",
-                canceled TEXT,
-                delivered TEXT,
+                canceled TEXT CHECK (canceled IS NULL OR canceled IN ('dismissed', 'lost')),
+                delivered TEXT CHECK (delivered IS NULL OR delivered IN ('merged', 'pull_request', 'submitted', 'kept', 'none')),
                 mandate TEXT NOT NULL,
                 constraints TEXT,
                 conflict TEXT,
@@ -184,7 +183,8 @@ macro_rules! baseline_ddl {
                 attachments TEXT NOT NULL DEFAULT '[]',
                 send_key TEXT,
                 created_at ", $int, " NOT NULL,
-                updated_at ", $int, "
+                updated_at ", $int, ",
+                FOREIGN KEY (issue_id) REFERENCES issue (id) ON DELETE CASCADE
             );
             CREATE INDEX IF NOT EXISTS idx_issue_comment_issue_created ON issue_comment (issue_id, created_at, id);
             CREATE UNIQUE INDEX IF NOT EXISTS idx_issue_comment_issue_send_key ON issue_comment (issue_id, send_key);
@@ -195,7 +195,8 @@ macro_rules! baseline_ddl {
                 kind TEXT NOT NULL,
                 actor TEXT NOT NULL,
                 payload TEXT NOT NULL,
-                created_at ", $int, " NOT NULL
+                created_at ", $int, " NOT NULL,
+                FOREIGN KEY (issue_id) REFERENCES issue (id) ON DELETE CASCADE
             );
             CREATE INDEX IF NOT EXISTS idx_issue_activity_issue_created ON issue_activity (issue_id, created_at, id);
 
@@ -245,8 +246,8 @@ macro_rules! baseline_ddl {
             // ── Session & execution ─────────────────────────────────────────
             "CREATE TABLE IF NOT EXISTS session (
                 id TEXT NOT NULL PRIMARY KEY,
-                controller TEXT NOT NULL,
-                role TEXT,
+                controller TEXT NOT NULL CHECK (controller IN ('user', 'issueBoard', 'channel', 'daemon')),
+                role TEXT CHECK (role IS NULL OR role IN ('orchestrator', 'worker')),
                 name TEXT NOT NULL,
                 profile TEXT,
                 runtime TEXT NOT NULL,
@@ -265,14 +266,16 @@ macro_rules! baseline_ddl {
                 title TEXT,
                 model TEXT,
                 effort TEXT,
-                permission_mode TEXT,
+                permission_mode TEXT CHECK (permission_mode IS NULL OR permission_mode IN ('ask', 'acceptEdits', 'bypass', 'readOnly', 'plan')),
                 agent_session TEXT,
                 base TEXT,
                 run TEXT,
-                helper_mode TEXT
+                helper_mode TEXT,
+                owner_type TEXT CHECK (owner_type IS NULL OR owner_type IN ('issue', 'channel', 'workspace', 'orchestrator')),
+                owner_id TEXT
             );
-            CREATE INDEX IF NOT EXISTS session_departed ON session (departed, hired_at);
             CREATE INDEX IF NOT EXISTS session_departed_hired_id ON session (departed, hired_at, id);
+            CREATE INDEX IF NOT EXISTS session_owner ON session (owner_type, owner_id, departed, hired_at DESC);
 
             CREATE TABLE IF NOT EXISTS session_run (
                 id TEXT NOT NULL PRIMARY KEY,
@@ -281,7 +284,7 @@ macro_rules! baseline_ddl {
                 heard TEXT NOT NULL,
                 started_at ", $int, " NOT NULL,
                 ended_at ", $int, ",
-                outcome TEXT,
+                outcome TEXT CHECK (outcome IS NULL OR outcome IN ('completed', 'failed', 'interrupted')),
                 summary TEXT NOT NULL,
                 spent TEXT,
                 subagent_summary TEXT,
@@ -289,17 +292,16 @@ macro_rules! baseline_ddl {
                 fix TEXT,
                 pgid ", $int, "
             );
-            CREATE INDEX IF NOT EXISTS session_run_session ON session_run (session, started_at DESC);
             CREATE INDEX IF NOT EXISTS session_run_session_started_id ON session_run (session, started_at DESC, id DESC);
 
             CREATE TABLE IF NOT EXISTS session_mailbox (
                 id ", $pk_auto, ",
                 session_id TEXT NOT NULL,
                 idempotency_key TEXT NOT NULL UNIQUE,
-                source TEXT NOT NULL,
+                source TEXT NOT NULL CHECK (source IN ('workspace_user', 'channel_direct', 'channel_orchestrator', 'issue_comment', 'passive_context')),
                 source_message_id TEXT,
                 payload TEXT NOT NULL,
-                status TEXT NOT NULL,
+                status TEXT NOT NULL CHECK (status IN ('pending', 'claimed', 'done', 'failed', 'withdrawn')),
                 created_at ", $int, " NOT NULL,
                 updated_at ", $int, " NOT NULL,
                 result TEXT,
@@ -368,7 +370,7 @@ macro_rules! baseline_ddl {
                 channel_id TEXT NOT NULL,
                 number ", $int, " NOT NULL,
                 sender_id TEXT NOT NULL,
-                sender_kind TEXT NOT NULL,
+                sender_kind TEXT NOT NULL CHECK (sender_kind IN ('user', 'agent', 'system')),
                 sender_name TEXT NOT NULL,
                 sender_agent TEXT,
                 kind TEXT NOT NULL CHECK (kind IN ('chat', 'dispatch', 'report', 'notice')),
@@ -390,7 +392,6 @@ macro_rules! baseline_ddl {
             );
             CREATE UNIQUE INDEX IF NOT EXISTS channel_message_channel_number_uidx ON channel_message (channel_id, number);
             CREATE UNIQUE INDEX IF NOT EXISTS channel_message_channel_revision_uidx ON channel_message (channel_id, revision);
-            CREATE INDEX IF NOT EXISTS channel_message_by_channel ON channel_message (channel_id, number);
             CREATE INDEX IF NOT EXISTS channel_message_by_sender ON channel_message (sender_id, id);
             CREATE UNIQUE INDEX IF NOT EXISTS channel_message_send_key ON channel_message (sender_id, send_key) WHERE send_key IS NOT NULL;
             CREATE INDEX IF NOT EXISTS channel_message_system_code ON channel_message (channel_id, system_code);
@@ -467,14 +468,16 @@ macro_rules! baseline_ddl {
                 connector TEXT NOT NULL,
                 message_id TEXT NOT NULL,
                 body TEXT NOT NULL,
+                meta TEXT,
                 state TEXT NOT NULL DEFAULT 'pending' CHECK (state IN ('pending', 'processing', 'sent', 'dropped')),
                 ext_id TEXT,
                 error TEXT,
                 created_at ", $int, " NOT NULL,
+                available_at ", $int, " NOT NULL DEFAULT 0,
                 sent_at ", $int, ",
                 locked_until ", $int, "
             );
-            CREATE INDEX IF NOT EXISTS connector_outbox_waiting ON connector_outbox (connector, state, seq);
+            CREATE INDEX IF NOT EXISTS connector_outbox_waiting ON connector_outbox (connector, state, available_at, seq);
             CREATE INDEX IF NOT EXISTS connector_outbox_ext ON connector_outbox (connector, ext_id);
             CREATE INDEX IF NOT EXISTS connector_outbox_message ON connector_outbox (connector, message_id, state);
 
@@ -506,7 +509,7 @@ macro_rules! baseline_ddl {
                 id TEXT NOT NULL PRIMARY KEY,
                 metadata TEXT NOT NULL,
                 size ", $int, " NOT NULL,
-                phase TEXT NOT NULL,
+                phase TEXT NOT NULL CHECK (phase IN ('reserved', 'uploading', 'ready', 'failed', 'deleting')),
                 hash TEXT,
                 created_at ", $int, " NOT NULL,
                 expires_at ", $int, " NOT NULL
@@ -535,13 +538,13 @@ macro_rules! baseline_ddl {
             "CREATE TABLE IF NOT EXISTS memory (
                 id TEXT NOT NULL PRIMARY KEY,
                 agent TEXT NOT NULL,
-                kind TEXT NOT NULL,
-                scope TEXT NOT NULL DEFAULT 'agent',
+                kind TEXT NOT NULL CHECK (kind IN ('note', 'issue', 'profile', 'episode')),
+                scope TEXT NOT NULL DEFAULT 'agent' CHECK (scope IN ('agent', 'repo', 'farm')),
                 title TEXT,
                 body TEXT NOT NULL,
                 repo TEXT,
                 session TEXT,
-                author TEXT NOT NULL,
+                author TEXT NOT NULL CHECK (author IN ('user', 'agent', 'system')),
                 importance ", $int, " NOT NULL DEFAULT 0,
                 replaced_by TEXT,
                 created_at ", $int, " NOT NULL,
@@ -559,7 +562,7 @@ macro_rules! baseline_ddl {
             CREATE TABLE IF NOT EXISTS remote_device (
                 id TEXT NOT NULL PRIMARY KEY,
                 name TEXT NOT NULL,
-                platform TEXT NOT NULL,
+                platform TEXT NOT NULL CHECK (platform IN ('ios', 'android', 'cli', 'machine', 'sandbox', 'other')),
                 token_hash TEXT NOT NULL UNIQUE,
                 scope TEXT NOT NULL,
                 created_at ", $int, " NOT NULL,

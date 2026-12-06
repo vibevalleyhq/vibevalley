@@ -39,6 +39,25 @@ pub fn sync_canvas_patches_into_doc(collab: &CollabDoc, doc: &BoardDoc, changed_
     Ok(())
 }
 
+/// Reconciles all entries (`board/meta` + `elements/*`) in `CollabDoc` to match a full `BoardDoc`
+/// snapshot, deleting any element entries removed by a full `structure/board.json` write.
+pub fn sync_canvas_full_into_doc(collab: &CollabDoc, doc: &BoardDoc) -> Result<(), CollabError> {
+    collab.entry_patch_json("board/meta", &encode_board_meta_value(doc))?;
+    let existing = collab.project_snapshot().entries;
+    let mut live_paths: HashSet<String> = HashSet::with_capacity(doc.elements.len());
+    for el in &doc.elements {
+        let path = format!("elements/{}", el.id.0);
+        collab.entry_patch_json(&path, &compact_json(encode_element_value(el)))?;
+        live_paths.insert(path);
+    }
+    for path in existing.keys() {
+        if path.starts_with("elements/") && !live_paths.contains(path) {
+            collab.entry_delete(path)?;
+        }
+    }
+    Ok(())
+}
+
 /// Projects a typed [`BoardDoc`] from a `CollabDoc`'s `DocSnapshot` entries (`elements/*` + `board/meta`).
 /// Used when merging concurrent CRDT updates from multiple peers/agents.
 pub fn project_canvas_from_snapshot(snap: &DocSnapshot) -> Option<BoardDoc> {
@@ -49,6 +68,12 @@ pub fn project_canvas_from_snapshot(snap: &DocSnapshot) -> Option<BoardDoc> {
     let mut doc = BoardDoc::default();
     if let Some(meta) = snap.entries.get("board/meta").and_then(Value::as_object) {
         doc.meta.grid = grid_style_from_value(meta.get("grid"));
+        doc.theme = meta
+            .get("theme")
+            .and_then(Value::as_str)
+            .map(ToOwned::to_owned)
+            .or_else(|| Some("warm".to_owned()));
+        doc.meta.background = meta.get("background").and_then(Value::as_str).map(ToOwned::to_owned);
         doc.viewport = viewport_from_value(meta.get("viewport"));
     }
     for (path, val) in &snap.entries {
@@ -59,6 +84,7 @@ pub fn project_canvas_from_snapshot(snap: &DocSnapshot) -> Option<BoardDoc> {
             doc.elements.push(el);
         }
     }
+    doc.sort_by_z();
     Some(doc)
 }
 

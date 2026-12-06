@@ -999,7 +999,11 @@ pub fn project_base_view(note_id: &str, files: &BTreeMap<String, Vec<u8>>, req: 
         .and_then(|b| std::str::from_utf8(b).ok())
         .ok_or_else(|| "missing structure/base.json".to_owned())?;
     let doc = parse_base_document(raw)?;
+    project_base_view_doc(note_id, &doc, req)
+}
 
+/// Projects an already-parsed [`BaseDocument`] into a [`BaseViewSnapshot`] without re-reading or re-parsing JSON.
+pub fn project_base_view_doc(note_id: &str, doc: &BaseDocument, req: &BaseViewRequest) -> Result<BaseViewSnapshot, String> {
     let sheets: Vec<BaseSheetMeta> = doc
         .sheets
         .iter()

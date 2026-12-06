@@ -79,6 +79,8 @@ const DEFAULT_LIMIT: usize = 4000;
 const MAX_LIMIT: usize = 16000;
 /// What all snapshots together may hold, in UTF-16 units.
 const CACHE_UNITS: usize = 8 * 1024 * 1024;
+/// Sliding TTL (15 minutes) for cached `vv://` paging snapshots.
+const SNAPSHOT_TTL_MS: i64 = 15 * 60 * 1000;
 
 fn invalid_uri(uri: &str) -> String {
     crate::agent::profile::prompts::runtime_prompts().mcp.unknown_uri.replace("{uri}", uri)
@@ -90,33 +92,68 @@ fn missing(uri: &str) -> String {
     crate::agent::profile::prompts::runtime_prompts().mcp.missing_uri.replace("{uri}", uri)
 }
 
-/// Snapshots by `<session>:<uri>`, oldest dropped first.
+struct CacheEntry {
+    text: Vec<u16>,
+    expires_at: i64,
+}
+
+/// Snapshots by `<session>:<uri>`, expired entries evicted first, then oldest.
 #[derive(Default)]
 struct Cache {
-    texts: HashMap<String, Vec<u16>>,
+    texts: HashMap<String, CacheEntry>,
     order: VecDeque<String>,
     units: usize,
 }
 
 impl Cache {
-    fn put(&mut self, key: String, text: Vec<u16>) -> bool {
+    fn evict_expired(&mut self, now: i64) {
+        let mut removed_any = false;
+        self.texts.retain(|_, entry| {
+            if entry.expires_at <= now {
+                self.units -= entry.text.len();
+                removed_any = true;
+                false
+            } else {
+                true
+            }
+        });
+        if removed_any {
+            self.order.retain(|k| self.texts.contains_key(k));
+        }
+    }
+
+    fn put(&mut self, key: String, text: Vec<u16>, now: i64) -> bool {
+        self.evict_expired(now);
         if text.len() > CACHE_UNITS {
             return false;
         }
         if let Some(old) = self.texts.remove(&key) {
-            self.units -= old.len();
+            self.units -= old.text.len();
             self.order.retain(|k| k != &key);
         }
         while self.units + text.len() > CACHE_UNITS {
             let Some(oldest) = self.order.pop_front() else { break };
             if let Some(t) = self.texts.remove(&oldest) {
-                self.units -= t.len();
+                self.units -= t.text.len();
             }
         }
         self.units += text.len();
         self.order.push_back(key.clone());
-        self.texts.insert(key, text);
+        self.texts.insert(
+            key,
+            CacheEntry {
+                text,
+                expires_at: now.saturating_add(SNAPSHOT_TTL_MS),
+            },
+        );
         true
+    }
+
+    fn get(&mut self, key: &str, now: i64) -> Option<Vec<u16>> {
+        self.evict_expired(now);
+        let entry = self.texts.get_mut(key)?;
+        entry.expires_at = now.saturating_add(SNAPSHOT_TTL_MS);
+        Some(entry.text.clone())
     }
 }
 
@@ -166,19 +203,18 @@ impl Resource {
             None => ResourceReader::Orchestrator,
         };
         let key = format!("{}:{uri}", reader.map(|s| s.id.as_str()).unwrap_or("orchestrator"));
+        let now = self.ctx.now();
         let text: Vec<u16> = if offset == 0 {
             let loaded = self.load(r, caller, &uri, None).await?;
             let units: Vec<u16> = loaded.encode_utf16().collect();
-            if !self.cache.lock().put(key, units.clone()) {
+            if !self.cache.lock().put(key, units.clone(), now) {
                 return Err(crate::agent::profile::prompts::runtime_prompts().mcp.snapshot_too_large.clone());
             }
             units
         } else {
-            let cache = self.cache.lock();
-            cache
-                .texts
-                .get(&key)
-                .cloned()
+            self.cache
+                .lock()
+                .get(&key, now)
                 .ok_or_else(|| crate::agent::profile::prompts::runtime_prompts().mcp.snapshot_missing.clone())?
         };
         let limit = args.limit.unwrap_or(DEFAULT_LIMIT as i64).clamp(1, MAX_LIMIT as i64) as usize;
@@ -501,11 +537,25 @@ mod tests {
     #[test]
     fn the_cache_drops_the_oldest_snapshot_first() {
         let mut c = Cache::default();
-        assert!(c.put("a".into(), vec![0; CACHE_UNITS / 2]));
-        assert!(c.put("b".into(), vec![0; CACHE_UNITS / 2]));
-        assert!(c.put("c".into(), vec![0; 10]));
+        assert!(c.put("a".into(), vec![0; CACHE_UNITS / 2], 1_000));
+        assert!(c.put("b".into(), vec![0; CACHE_UNITS / 2], 1_000));
+        assert!(c.put("c".into(), vec![0; 10], 1_000));
         assert!(!c.texts.contains_key("a"));
         assert!(c.texts.contains_key("b") && c.texts.contains_key("c"));
-        assert!(!c.put("d".into(), vec![0; CACHE_UNITS + 1]));
+        assert!(!c.put("d".into(), vec![0; CACHE_UNITS + 1], 1_000));
+    }
+
+    #[test]
+    fn expired_snapshots_are_evicted_and_reclaim_budget() {
+        let mut c = Cache::default();
+        assert!(c.put("a".into(), vec![1; 100], 1_000));
+        assert!(c.get("a", 1_000 + SNAPSHOT_TTL_MS - 1).is_some());
+        // Sliding TTL extended `a`; still alive shortly after the original deadline.
+        assert!(c.get("a", 1_000 + SNAPSHOT_TTL_MS + 10).is_some());
+        // After a full TTL without access, `a` is evicted and its units are reclaimed.
+        assert!(c.get("a", 1_000 + 2 * SNAPSHOT_TTL_MS + 20).is_none());
+        assert_eq!(c.units, 0);
+        assert!(c.texts.is_empty());
+        assert!(c.order.is_empty());
     }
 }

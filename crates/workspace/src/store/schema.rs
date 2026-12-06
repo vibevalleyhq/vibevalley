@@ -61,6 +61,7 @@ CREATE TABLE IF NOT EXISTS "terminals" (
     "scrollback" TEXT NOT NULL,
     PRIMARY KEY ("project_id", "id")
 );
+CREATE INDEX IF NOT EXISTS "terminals_project_ord" ON "terminals" ("project_id", "ord");
 CREATE TABLE IF NOT EXISTS "settings" (
     "key" TEXT PRIMARY KEY NOT NULL,
     "value" TEXT NOT NULL

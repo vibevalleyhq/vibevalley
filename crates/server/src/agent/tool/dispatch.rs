@@ -5,7 +5,7 @@ use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
 use v_core::sync::Snapshot;
 use v_oar::mcp::{ToolCallResult, ToolDef};
-use vibevalley_protocol::{Agent, Session};
+use vibevalley_protocol::{Agent, ExecutionPolicy, Session, SessionController, SessionPermissionMode};
 
 use super::registry::{Route, ToolRegistry, Who, Words};
 use super::replies::{render, replies};
@@ -25,9 +25,15 @@ pub fn run_mode_label_zh(mode: RunMode) -> &'static str {
     }
 }
 
-/// Returns whether MCP tool `name` is exposed and callable in `mode`.
-pub fn tool_allowed_in_mode(name: &str, mode: RunMode) -> bool {
-    let readonly = matches!(
+/// Authenticated MCP caller resolved once at the gateway boundary.
+pub enum ResolvedCaller {
+    Anonymous { caller_hint: Option<String> },
+    Session { session: Box<Session>, mode: RunMode },
+}
+
+/// Returns whether MCP tool `name` is a strictly read-only inspection tool.
+pub fn is_readonly_tool(name: &str) -> bool {
+    matches!(
         name,
         "resource_read"
             | "channel_message_list"
@@ -51,7 +57,24 @@ pub fn tool_allowed_in_mode(name: &str, mode: RunMode) -> bool {
             | "library_item_list"
             | "media_job_get"
             | "media_job_list"
-    );
+    )
+}
+
+/// Returns whether `session` is a user-controlled workspace session running in ReadOnly (Plan) mode.
+pub fn is_readonly_workspace_session(session: &Session) -> bool {
+    session.controller == SessionController::User
+        && matches!(
+            session.policy,
+            ExecutionPolicy::DirectCwd {
+                permission_mode: SessionPermissionMode::ReadOnly,
+                ..
+            }
+        )
+}
+
+/// Returns whether MCP tool `name` is exposed and callable in `mode`.
+pub fn tool_allowed_in_mode(name: &str, mode: RunMode) -> bool {
+    let readonly = is_readonly_tool(name);
     match mode {
         RunMode::Execution => !matches!(name, "issue_diff_get" | "issue_review"),
         RunMode::Drafting => readonly,
@@ -59,6 +82,15 @@ pub fn tool_allowed_in_mode(name: &str, mode: RunMode) -> bool {
         RunMode::ReadOnlyReview => readonly || matches!(name, "issue_diff_get" | "issue_review" | "issue_report"),
         RunMode::ReadOnlyCollaborator => readonly || matches!(name, "issue_diff_get" | "channel_message_send" | "issue_report"),
     }
+}
+
+/// Returns whether MCP tool `name` is permitted for `session` in `mode`, honoring
+/// workspace `SessionPermissionMode::ReadOnly` as well as issue `RunMode`.
+pub fn tool_allowed_for_session(session: &Session, name: &str, mode: RunMode) -> bool {
+    if is_readonly_workspace_session(session) {
+        return is_readonly_tool(name);
+    }
+    tool_allowed_in_mode(name, mode)
 }
 
 fn helper_candidates(include_review_extras: bool) -> impl Iterator<Item = &'static Tool> {
@@ -69,10 +101,16 @@ fn helper_candidates(include_review_extras: bool) -> impl Iterator<Item = &'stat
 impl ToolRegistry {
     pub fn helper_tool_defs(&self, session: Option<&Session>, mode: Option<RunMode>) -> Vec<ToolDef> {
         let profile = session.and_then(|s| s.profile.as_deref()).and_then(|id| self.profile.agent(id));
-        let include_extras = matches!(mode, Some(RunMode::ReadOnlyReview | RunMode::ReadOnlyCollaborator));
+        let readonly_workspace = session.is_some_and(is_readonly_workspace_session);
+        let include_extras = !readonly_workspace && matches!(mode, Some(RunMode::ReadOnlyReview | RunMode::ReadOnlyCollaborator));
         helper_candidates(include_extras)
             .filter(|t| toolset::allows(profile.as_ref(), &t.words.op, &t.words.name, toolset::Role::Helper))
-            .filter(|t| mode.is_none_or(|m| tool_allowed_in_mode(&t.words.name, m)))
+            .filter(|t| match (session, mode) {
+                (Some(s), Some(m)) => tool_allowed_for_session(s, &t.words.name, m),
+                (Some(s), None) if is_readonly_workspace_session(s) => is_readonly_tool(&t.words.name),
+                (_, Some(m)) => tool_allowed_in_mode(&t.words.name, m),
+                (_, None) => true,
+            })
             .map(|t| {
                 let mut schema = t.words.parameters.clone();
                 schema["type"] = json!("object");
@@ -83,6 +121,22 @@ impl ToolRegistry {
                 }
             })
             .collect()
+    }
+
+    /// Resolves the authenticated MCP caller (anonymous or bearer-authenticated session + `RunMode`) once.
+    pub async fn resolve_mcp_caller(&self, bearer_token: Option<&str>, caller_hint: Option<&str>) -> Option<ResolvedCaller> {
+        let token = bearer_token.unwrap_or("");
+        if token.is_empty() {
+            return Some(ResolvedCaller::Anonymous {
+                caller_hint: caller_hint.map(str::to_owned),
+            });
+        }
+        let session = self.session_for_token(token).await?;
+        let mode = self.session_mode(&session).await;
+        Some(ResolvedCaller::Session {
+            session: Box::new(session),
+            mode,
+        })
     }
 
     pub fn external_tools(&self) -> Vec<ToolDef> {
@@ -104,16 +158,21 @@ impl ToolRegistry {
 
     pub async fn call_helper(&self, session: Session, name: &str, args: &Value) -> Result<String, String> {
         let mode = self.session_mode(&session).await;
-        self.call_helper_in_mode(session, mode, name, args).await
+        self.call_helper_with_mode(session, mode, name, args).await
     }
 
-    pub async fn call_helper_in_mode(&self, session: Session, mode: RunMode, name: &str, args: &Value) -> Result<String, String> {
+    pub async fn call_helper_with_mode(&self, session: Session, mode: RunMode, name: &str, args: &Value) -> Result<String, String> {
         let r = &replies().dispatch;
-        if !tool_allowed_in_mode(name, mode) {
-            return Err(render(&r.read_only_mode, &[("mode", run_mode_label_zh(mode)), ("name", name)]));
+        if !tool_allowed_for_session(&session, name, mode) {
+            let label = if is_readonly_workspace_session(&session) {
+                run_mode_label_zh(RunMode::Drafting)
+            } else {
+                run_mode_label_zh(mode)
+            };
+            return Err(render(&r.read_only_mode, &[("mode", label), ("name", name)]));
         }
         match catalog::helper_tool_by_name(name) {
-            Some(t) => t.run(self, &Who::Helper(Box::new(session)), args).await,
+            Some(t) => t.run(self, &Who::helper(session, mode), args).await,
             None => Err(render(&r.unknown_tool, &[("name", name)])),
         }
     }
@@ -124,7 +183,7 @@ impl ToolRegistry {
             return Err(r.unknown_caller.clone());
         }
         match catalog::helper_tool_by_name(name) {
-            Some(t) => t.run(self, &Who::Orchestrator(Route::default()), args).await,
+            Some(t) => t.run(self, &Who::LocalReadOnly, args).await,
             None => Err(render(&r.unknown_tool, &[("name", name)])),
         }
     }
@@ -240,8 +299,8 @@ impl Tool {
     pub(super) async fn run(&self, tools: &ToolRegistry, who: &Who, args: &Value) -> Result<String, String> {
         let profile = match who {
             Who::Orchestrator(route) if !route.agent.is_empty() => tools.profile.agent(&route.agent),
-            Who::Orchestrator(_) => None,
-            Who::Helper(session) => session.profile.as_deref().and_then(|id| tools.profile.agent(id)),
+            Who::Orchestrator(_) | Who::LocalReadOnly => None,
+            Who::Helper { session, .. } => session.profile.as_deref().and_then(|id| tools.profile.agent(id)),
         };
         let role = toolset::Role::from_who(who);
         if !toolset::allows(profile.as_ref(), &self.words.op, &self.words.name, role) {

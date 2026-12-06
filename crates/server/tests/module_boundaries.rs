@@ -52,11 +52,12 @@ fn server_modules_respect_layer_and_skin_boundaries() {
         "agent/profile",
     ];
     let l2_dirs = ["issue", "agent/memory", "game"];
-    let l3_dirs = ["agent/drive.rs", "agent/tool", "agent/mcp", "agent/orchestrator"];
+    let l3_dirs = ["agent/drive.rs", "agent/tool", "mcp", "inbox", "agent/orchestrator"];
     let l3_targets = [
         "crate::agent::orchestrator::",
         "crate::agent::tool::",
-        "crate::agent::mcp::",
+        "crate::mcp::",
+        "crate::inbox::",
         "crate::agent::drive::",
     ];
     let l4_targets = ["crate::orchestration::"];

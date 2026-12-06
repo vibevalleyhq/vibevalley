@@ -2,7 +2,21 @@ use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 
 use v_db::engine::SqlitePoolConfig;
-use v_db::{IntoExec, SqlPool, SqlTx, table};
+use v_db::{IntoExec, SqlPool, SqlTx, exec_raw_sql, table};
+
+/// Maximum persisted terminal scrollback bytes per terminal row (512 KiB tail).
+const MAX_TERMINAL_SCROLLBACK_BYTES: usize = 512 * 1024;
+
+fn bound_scrollback(raw: &str) -> &str {
+    if raw.len() <= MAX_TERMINAL_SCROLLBACK_BYTES {
+        return raw;
+    }
+    let mut start = raw.len() - MAX_TERMINAL_SCROLLBACK_BYTES;
+    while start < raw.len() && !raw.is_char_boundary(start) {
+        start += 1;
+    }
+    &raw[start..]
+}
 
 use super::schema::{self, layouts, projects, settings, terminals};
 use super::types::{Project, ProjectId, Result, SavedTerminal, StoreError, project_from_row};
@@ -55,8 +69,9 @@ impl Store {
         Ok(Self { pool })
     }
 
-    /// Gracefully closes the underlying database connection pool.
+    /// Gracefully optimizes query planner statistics and closes the underlying database pool.
     pub async fn close(self) -> Result<()> {
+        let _ = exec_raw_sql(&self.pool, "PRAGMA optimize;").await;
         self.pool.close().await;
         Ok(())
     }
@@ -238,7 +253,7 @@ impl Store {
                             .set(terminals::ord, *ord)
                             .set(terminals::cwd, path_text(&term.cwd))
                             .set(terminals::title, &term.title)
-                            .set(terminals::scrollback, &term.scrollback)
+                            .set(terminals::scrollback, bound_scrollback(&term.scrollback))
                     },
                     &mut tx,
                 )

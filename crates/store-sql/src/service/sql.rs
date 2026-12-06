@@ -4,7 +4,7 @@ use std::future::Future;
 
 pub(super) use v_db::query::escape_like;
 pub(super) use v_db::schema::{MAX_SQL_BIND_PARAMS, batch_chunk_rows};
-use v_db::{Col, ExecRef, FromSqlRow, IntoExec, IntoSqlVal, QbError, RawQuery, RowSetter, SqlPool, SqlRow, SqlTx, SqlVal, TableDef, TableQuery, table};
+use v_db::{Col, ExecRef, FromSqlRow, IntoExec, IntoSqlVal, QbError, RawQuery, RowSetter, SqlPool, SqlRow, SqlTx, SqlVal, TableDef, table};
 
 use crate::db::{Database, DbError, DbResult, Tx, commit_tx, rollback_tx};
 
@@ -191,25 +191,6 @@ where
             .await?;
     }
     Ok(deleted)
-}
-
-/// Deletes up to `limit` rows from `def` matching `filter`, ordered ascending by `id_col`.
-pub(super) async fn prune_by_cutoff_batch<R, F>(db: &Database, def: TableDef<R>, id_col: Col<i64>, limit: u64, filter: F) -> DbResult<u64>
-where
-    R: FromSqlRow,
-    F: FnOnce(TableQuery<R>) -> TableQuery<R>,
-{
-    if limit == 0 {
-        return Ok(0);
-    }
-    let limit = usize::try_from(limit).unwrap_or(usize::MAX);
-    v_db::tx(db)
-        .once(|tx| async move {
-            let mut guard = tx.conn().lock().await;
-            let ids: Vec<i64> = filter(table(def)).order_asc(id_col).limit(limit).pluck(id_col, &mut *guard).await?;
-            delete_by_ids_chunked(&mut *guard, def, id_col, &ids).await
-        })
-        .await
 }
 
 /// Deletes up to `limit` oldest rows exceeding `keep_per_parent` per distinct `parent_col`,

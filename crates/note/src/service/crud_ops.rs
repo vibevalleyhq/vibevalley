@@ -9,7 +9,7 @@ use vibevalley_protocol::{
     NoteTreeMoveRequest, NoteType, NoteUpdateRequest, NoteVersionRequest,
 };
 
-use super::collab_ops::{commit_meta_for_maker, export_doc_snapshot, guess_mime, ingest_files_into_doc, upsert_file_for_write};
+use super::collab_ops::{commit_meta_for_maker, export_doc_snapshot, guess_mime, ingest_files_into_doc, upsert_asset_ref, upsert_file_for_write};
 use super::commit_tx::{NoteTxAction, NoteTxCommit};
 use super::{Maker, NOTE_USER_ORIGIN, NoteManager, new_id};
 use crate::collab::{CollabDoc, CommitMeta, encode_frontiers};
@@ -26,10 +26,12 @@ impl NoteManager {
                 if !mutation.touched_directory {
                     return Ok(NoteTxAction::Skip(mutation.cover));
                 }
-                let fresh_disk = self.storage.read_all_raw(&ctx.row.id, None).await?;
+                let fresh_disk = self.storage.read_structure_files(&ctx.row.id, None).await?;
                 for m in &mutation.written_files {
                     if let Some(bytes) = fresh_disk.get(&m.path) {
                         upsert_file_for_write(&ctx.doc, &m.path, &m.mime, bytes)?;
+                    } else if m.path.starts_with("asset/") {
+                        upsert_asset_ref(&ctx.doc, &m.path, &m.mime, &m.hash)?;
                     }
                 }
                 for del in &mutation.deleted_files {

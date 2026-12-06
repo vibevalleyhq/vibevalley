@@ -21,7 +21,7 @@ use super::words::{self, Source};
 use crate::agent::profile::text;
 use crate::agent::runtime::Step;
 use crate::agent::tool::{Route, RouteSource};
-use crate::channel::{Committed, Posting, QueuedDelivery, Saying, actor_of, meta_of};
+use crate::channel::{Committed, Posting, QueuedDelivery, actor_of, meta_of};
 use crate::context::error::{LookIn, missing};
 use crate::context::text::format_note_view_context;
 use crate::service::session::{MailboxSource, MailboxStatus};
@@ -270,23 +270,6 @@ impl Orchestrator {
             cron_id: None,
         })
         .await
-    }
-
-    /// `answerer("phone")`: the user's spoken words go into the chat as any
-    /// of theirs do, and the turn they wake is answered here as well.
-    pub async fn answer(self: &Arc<Self>, text: &str) -> Result<Reply, ApiError> {
-        let reply = self.open_port();
-        self.chat
-            .say(Saying {
-                text: text.into(),
-                send_key: uuid::Uuid::new_v4().to_string(),
-                source: Some("voice".into()),
-                response_port: Some(reply.id.clone()),
-                voice_mode: Some("conversation".into()),
-                ..Default::default()
-            })
-            .await?;
-        Ok(reply)
     }
 
     /// `brief`: a line from a call (what to tell the user, a question its

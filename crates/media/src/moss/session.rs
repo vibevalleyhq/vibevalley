@@ -445,7 +445,7 @@ pub struct Session {
     mic: bool,
     playback: Playback,
     calls: Calls,
-    mic_buf: Vec<u8>,
+    mic_buf: std::collections::VecDeque<u8>,
 }
 
 impl Session {
@@ -476,7 +476,7 @@ impl Session {
                 mic: false,
                 playback: Playback::default(),
                 calls: Calls::default(),
-                mic_buf: Vec::new(),
+                mic_buf: std::collections::VecDeque::new(),
             },
             first,
         ))
@@ -643,7 +643,7 @@ impl Session {
             return Vec::new();
         }
         if !pcm.is_empty() {
-            self.mic_buf.extend_from_slice(pcm);
+            self.mic_buf.extend(pcm.iter().copied());
         }
         let mut frames = Vec::new();
         while self.mic_buf.len() >= frame::UPLINK_FRAME_BYTES {

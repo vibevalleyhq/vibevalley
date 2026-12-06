@@ -33,7 +33,7 @@ struct AnnotationBaseSyncTarget<'a> {
 
 impl NoteManager {
     async fn load_doc_for_note(&self, id: &str) -> Result<DocDocument, ApiError> {
-        let raw_files = self.storage.read_all_raw(id, None).await?;
+        let raw_files = self.storage.read_structure_files(id, None).await?;
         if let Some(bytes) = raw_files.get("structure/doc.json")
             && let Ok(text) = std::str::from_utf8(bytes)
         {
@@ -194,7 +194,7 @@ impl NoteManager {
                 })
             }
             NoteType::Media => {
-                let raw_files = self.storage.read_all_raw(&row.id, None).await?;
+                let raw_files = self.storage.read_structure_files(&row.id, None).await?;
                 let raw = raw_files
                     .get("structure/media.json")
                     .and_then(|b| std::str::from_utf8(b).ok())
@@ -321,7 +321,7 @@ impl NoteManager {
                 })
             }
             NoteType::Media => {
-                let raw_files = self.storage.read_all_raw(&row.id, None).await?;
+                let raw_files = self.storage.read_structure_files(&row.id, None).await?;
                 let raw = raw_files
                     .get("structure/media.json")
                     .and_then(|b| std::str::from_utf8(b).ok())

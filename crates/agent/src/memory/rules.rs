@@ -123,6 +123,12 @@ pub fn is_similar(a: &str, b: &str) -> bool {
     a.trim() == b.trim() || likeness(&terms_of(a), &terms_of(b)) >= 0.8
 }
 
+/// Same as [`is_similar`], reusing precomputed terms for `candidate` so batch scans
+/// inside a write transaction only segment `candidate` once (`O(1)` instead of `O(N)`).
+pub fn is_similar_with_terms(existing: &str, candidate: &str, candidate_terms: &HashSet<String>) -> bool {
+    existing.trim() == candidate.trim() || likeness(&terms_of(existing), candidate_terms) >= 0.8
+}
+
 /// Whether `text` is worth a new note: no note in the same scope says the
 /// same thing (equal, or ≥ 0.8 likeness).
 #[cfg(test)]
@@ -324,7 +330,6 @@ pub fn search(
     out
 }
 
-#[cfg(test)]
 fn shapes() -> &'static [Regex] {
     static RE: LazyLock<Vec<Regex>> = LazyLock::new(|| {
         [
@@ -344,12 +349,10 @@ fn shapes() -> &'static [Regex] {
     &RE
 }
 
-#[cfg(test)]
 const REDACTED: &str = "[redacted]";
 
-/// Masks secrets before text leaves the machine (external memory sources,
-/// logs). The name and what joins it stay: `api_key=[redacted]`.
-#[cfg(test)]
+/// Masks secrets before text is persisted into memory or leaves the machine.
+/// The key name and separator stay: `api_key=[redacted]`.
 pub fn redact(text: &str) -> String {
     static BEARER: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?i)(\bbearer\s+)[A-Za-z0-9._~+/=-]{8,}").expect("regex"));
     static NAMED: LazyLock<Regex> = LazyLock::new(|| {

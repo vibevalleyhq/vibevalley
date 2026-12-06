@@ -8,7 +8,6 @@ pub mod connector;
 pub mod connector_digest;
 pub mod cron;
 pub mod cron_digest;
-pub mod delivery;
 pub mod issue;
 pub mod issue_chat;
 pub mod issue_execution;
@@ -33,6 +32,7 @@ use crate::note::Manager as NoteManager;
 use crate::setting::Setting;
 use crate::voice::Voice;
 
+pub use crate::inbox::DeliveryRouter;
 pub use connector::ConnectorWorkflow;
 pub use connector_digest::{
     DigestEntry, IssueReplyAction, PermissionReplyAction, PersonalEvent, PersonalEventKind, PushCategory, PushTarget, ReplyIntent, ReplyParseError, digest,
@@ -44,7 +44,6 @@ pub use cron_digest::{
     DigestIssueItem, DigestRunStats, DigestSpec, DigestTargets, ProgressDigest, build_progress_digest, format_digest_directive, format_progress_digest,
     format_progress_digest_in, parse_digest_directive, progress_digest_from_morning,
 };
-pub use delivery::DeliveryRouter;
 pub use issue::IssueWorkflow;
 pub use issue_chat::IssueChat;
 pub use issue_execution::AutoReviewDispatcher;
@@ -99,11 +98,59 @@ impl Orchestration {
             parts.channel.clone(),
             Some(issue_chat.clone()),
         );
+        struct WorkflowInboxTargets {
+            issue_chat: Arc<IssueChat>,
+            session_chat: Arc<SessionChat>,
+        }
+
+        impl crate::inbox::InboxTargets for WorkflowInboxTargets {
+            fn pre_enqueue_direct_mailbox<'a>(
+                &'a self,
+                profile: &'a str,
+                delivery: &'a crate::channel::QueuedDelivery,
+                committed: Option<&'a crate::channel::Committed>,
+            ) -> crate::BoxFuture<'a, ()> {
+                Box::pin(async move {
+                    self.session_chat.pre_enqueue_direct_mailbox(profile, delivery, committed).await;
+                })
+            }
+
+            fn deliver_direct(
+                &self,
+                profile: String,
+                delivery: crate::channel::QueuedDelivery,
+                committed: Arc<crate::channel::Committed>,
+            ) -> crate::BoxFuture<'_, ()> {
+                Box::pin(async move {
+                    self.session_chat.deliver_direct(&profile, delivery, Some(committed)).await;
+                })
+            }
+
+            fn session_issue(&self, session_id: String) -> crate::BoxFuture<'_, Option<String>> {
+                Box::pin(async move { self.issue_chat.session_issue(&session_id).await })
+            }
+
+            fn deliver_session(
+                &self,
+                session_id: String,
+                issue_id: String,
+                delivery: crate::channel::QueuedDelivery,
+                committed: Arc<crate::channel::Committed>,
+            ) -> crate::BoxFuture<'_, ()> {
+                Box::pin(async move {
+                    self.issue_chat.deliver_session(&session_id, &issue_id, delivery, Some(committed)).await;
+                })
+            }
+        }
+
+        let inbox_targets = Arc::new(WorkflowInboxTargets {
+            issue_chat: issue_chat.clone(),
+            session_chat: session_chat.clone(),
+        });
         let delivery = DeliveryRouter::start(
             parts.ctx.clone(),
             parts.channel.clone(),
-            issue_chat.clone(),
-            session_chat.clone(),
+            inbox_targets,
             parts.orchestrator.clone(),
             parts.orchestrator_listens,
         );

@@ -183,6 +183,7 @@ spine_files = [
   "crates/server/src/db/**",
   "crates/server/src/service/**",
   "crates/server/src/context/**",
+  "crates/server/src/outbox/**",
   "crates/server/src/gateway/**",
 ]
 spine_allowed_targets = [
@@ -190,6 +191,7 @@ spine_allowed_targets = [
   "db",
   "service",
   "context",
+  "outbox",
   "gateway",
   "config",
   "error",
@@ -206,6 +208,7 @@ peer_domains = ["issue", "note", "agent/memory", "connector", "voice", "cron", "
 check_cycles = true
 ignore_cycle_modules = [
   "context",
+  "outbox",
   "log",
   "db",
   "service",
@@ -244,7 +247,8 @@ game = "L2"
 agent = "L3"
 "agent/drive" = "L3"
 "agent/tool" = "L3"
-"agent/mcp" = "L3"
+mcp = "L3"
+inbox = "L3"
 "agent/orchestrator" = "L3"
 orchestration = "L4"
 

@@ -51,6 +51,16 @@ async fn forget_impl(mut db: impl ReborrowExec, id: ConnectorID, retired: &str) 
     Ok(())
 }
 
+struct OutgoingEnqueue<'a> {
+    id: ConnectorID,
+    message: &'a str,
+    pieces: &'a [String],
+    meta: Option<&'a str>,
+    at: i64,
+    available_at: i64,
+    only_if_absent: bool,
+}
+
 #[derive(Clone)]
 pub struct ConnectorService {
     db: Arc<Database>,
@@ -266,17 +276,17 @@ impl ConnectorService {
         Ok(())
     }
 
-    async fn enqueue_outgoing(&self, id: ConnectorID, message: &str, pieces: &[String], at: i64, only_if_absent: bool) -> DbResult<bool> {
-        if pieces.is_empty() {
+    async fn enqueue_outgoing(&self, req: OutgoingEnqueue<'_>) -> DbResult<bool> {
+        if req.pieces.is_empty() {
             return Ok(false);
         }
         v_db::tx(self.db.as_ref())
             .once(|tx| async move {
                 let mut guard = tx.conn().lock().await;
-                if only_if_absent {
+                if req.only_if_absent {
                     let exists = table(connector_outbox::TABLE)
-                        .where_eq(outbox_cols::connector, id.as_str())
-                        .where_eq(outbox_cols::message_id, message)
+                        .where_eq(outbox_cols::connector, req.id.as_str())
+                        .where_eq(outbox_cols::message_id, req.message)
                         .where_ne(outbox_cols::state, DbConnectorOutboxState::Dropped)
                         .exists(&mut *guard)
                         .await?;
@@ -286,15 +296,17 @@ impl ConnectorService {
                 }
                 table(connector_outbox::TABLE)
                     .insert_all(
-                        pieces,
+                        req.pieces,
                         |s, piece| {
-                            s.set(outbox_cols::connector, id.as_str())
-                                .set(outbox_cols::message_id, message)
+                            s.set(outbox_cols::connector, req.id.as_str())
+                                .set(outbox_cols::message_id, req.message)
                                 .set(outbox_cols::body, piece.as_str())
+                                .set(outbox_cols::meta, req.meta)
                                 .set(outbox_cols::state, DbConnectorOutboxState::Pending)
                                 .set(outbox_cols::ext_id, Option::<String>::None)
                                 .set(outbox_cols::error, Option::<String>::None)
-                                .set(outbox_cols::created_at, at)
+                                .set(outbox_cols::created_at, req.at)
+                                .set(outbox_cols::available_at, req.available_at)
                                 .set(outbox_cols::sent_at, Option::<i64>::None)
                                 .set(outbox_cols::locked_until, Option::<i64>::None)
                         },
@@ -307,13 +319,54 @@ impl ConnectorService {
     }
 
     pub async fn add_outgoing(&self, id: ConnectorID, message: &str, pieces: &[String], at: i64) -> DbResult<()> {
-        self.enqueue_outgoing(id, message, pieces, at, false).await?;
+        self.enqueue_outgoing(OutgoingEnqueue {
+            id,
+            message,
+            pieces,
+            meta: None,
+            at,
+            available_at: at,
+            only_if_absent: false,
+        })
+        .await?;
         Ok(())
     }
 
     /// Enqueues outgoing pieces only if `(connector, message_id)` has no non-dropped row yet.
     pub async fn add_outgoing_once(&self, id: ConnectorID, message: &str, pieces: &[String], at: i64) -> DbResult<bool> {
-        self.enqueue_outgoing(id, message, pieces, at, true).await
+        self.enqueue_outgoing(OutgoingEnqueue {
+            id,
+            message,
+            pieces,
+            meta: None,
+            at,
+            available_at: at,
+            only_if_absent: true,
+        })
+        .await
+    }
+
+    /// Enqueues outgoing pieces scheduled for delivery at `available_at` with optional structured
+    /// digest metadata JSON only if `(connector, message_id)` has no non-dropped row yet.
+    pub async fn add_outgoing_once_at(
+        &self,
+        id: ConnectorID,
+        message: &str,
+        pieces: &[String],
+        meta: Option<&str>,
+        at: i64,
+        available_at: i64,
+    ) -> DbResult<bool> {
+        self.enqueue_outgoing(OutgoingEnqueue {
+            id,
+            message,
+            pieces,
+            meta,
+            at,
+            available_at,
+            only_if_absent: true,
+        })
+        .await
     }
 
     pub async fn pending_outgoing(&self, id: ConnectorID) -> DbResult<Vec<ConnectorOutgoingRow>> {
@@ -329,8 +382,41 @@ impl ConnectorService {
                 seq: r.seq,
                 message: r.message_id,
                 body: r.body,
+                meta: r.meta,
             })
             .collect())
+    }
+
+    /// Returns pending outgoing rows whose `available_at <= now_ms`, ordered by `seq`.
+    pub async fn pending_outgoing_due(&self, id: ConnectorID, now_ms: i64) -> DbResult<Vec<ConnectorOutgoingRow>> {
+        let rows = table(connector_outbox::TABLE)
+            .where_eq(outbox_cols::connector, id.as_str())
+            .where_eq(outbox_cols::state, DbConnectorOutboxState::Pending)
+            .where_lte(outbox_cols::available_at, now_ms)
+            .order_asc(outbox_cols::seq)
+            .get(self.db.read_pool())
+            .await?;
+        Ok(rows
+            .into_iter()
+            .map(|r| ConnectorOutgoingRow {
+                seq: r.seq,
+                message: r.message_id,
+                body: r.body,
+                meta: r.meta,
+            })
+            .collect())
+    }
+
+    /// Returns the earliest `available_at` among pending outgoing rows for `id`, if any.
+    pub async fn next_pending_outgoing_at(&self, id: ConnectorID) -> DbResult<Option<i64>> {
+        let row = table(connector_outbox::TABLE)
+            .where_eq(outbox_cols::connector, id.as_str())
+            .where_eq(outbox_cols::state, DbConnectorOutboxState::Pending)
+            .order_asc(outbox_cols::available_at)
+            .order_asc(outbox_cols::seq)
+            .first(self.db.read_pool())
+            .await?;
+        Ok(row.map(|r| r.available_at))
     }
 
     pub async fn count_pending(&self, id: ConnectorID) -> DbResult<i64> {
@@ -394,6 +480,26 @@ impl ConnectorService {
             .exec(self.db.write_pool())
             .await?;
         Ok(())
+    }
+
+    /// Withdraws all pending outgoing rows for `id` whose `message_id` starts with `prefix` in a single SQL statement.
+    pub async fn withdraw_by_prefix(&self, id: ConnectorID, prefix: &str) -> DbResult<u64> {
+        use v_db::{RawQuery, SqlVal};
+        if prefix.is_empty() {
+            return Ok(0);
+        }
+        let pattern = format!("{}%", super::escape_like(prefix));
+        let pool = self.db.write_pool();
+        let mut q = RawQuery::new(pool.backend());
+        q.sql(
+            "UPDATE \"connector_outbox\" SET \"state\" = 'dropped', \"error\" = 'withdrawn', \"locked_until\" = NULL \
+             WHERE \"connector\" = ",
+        )
+        .bind(SqlVal::Text(id.as_str().to_owned()))
+        .sql(" AND \"state\" = 'pending' AND \"message_id\" LIKE ")
+        .bind(SqlVal::Text(pattern))
+        .sql(" ESCAPE '\\'");
+        Ok(q.exec(pool).await?)
     }
 
     pub async fn sent(&self, rows: &[i64], at: i64, ext: &str) -> DbResult<()> {

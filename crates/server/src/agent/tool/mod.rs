@@ -20,7 +20,10 @@ mod tests;
 pub mod toolset;
 
 pub use chat::message_line;
-pub use dispatch::{Held, Tool, held, held_for, helper, orchestrator, run_mode_label_zh, tool_allowed_in_mode, unrun};
+pub use dispatch::{
+    Held, ResolvedCaller, Tool, held, held_for, helper, is_readonly_tool, is_readonly_workspace_session, orchestrator, run_mode_label_zh,
+    tool_allowed_for_session, tool_allowed_in_mode, unrun,
+};
 pub use registry::{Route, RouteSource, ToolRegistry, Who, Words};
 pub use resource::{McpResourceContentWire, McpResourceTemplateWire, McpResourceWire, Resource, ResourceReadArgs, ResourceReader};
 pub(crate) use shared::execute_base_agent_column;

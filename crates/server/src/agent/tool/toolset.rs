@@ -6,18 +6,20 @@ use vibevalley_protocol::{Agent, Caller, Toolset, endpoint};
 use super::registry::Who;
 use super::replies::{render, replies};
 
-/// Which agent execution role invokes a farm tool.
+/// Which caller role invokes a tool.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Role {
     Orchestrator,
     Helper,
+    ReadOnly,
 }
 
 impl Role {
     pub fn from_who(who: &Who) -> Self {
         match who {
             Who::Orchestrator(_) => Self::Orchestrator,
-            Who::Helper(_) => Self::Helper,
+            Who::Helper { .. } => Self::Helper,
+            Who::LocalReadOnly => Self::ReadOnly,
         }
     }
 
@@ -43,6 +45,7 @@ impl ToolAccess {
         match role {
             Role::Orchestrator => self.orchestrator,
             Role::Helper => self.helper,
+            Role::ReadOnly => false,
         }
     }
 }
@@ -112,9 +115,12 @@ pub fn toolset_of(op: &str) -> Option<Toolset> {
     access_of(op).map(|a| a.toolset)
 }
 
-/// Secondary protocol `can` narrowing: ensures an agent role can only invoke
-/// tools allowed both by the farm tool table and the protocol `Endpoint.can` contract.
+/// Secondary protocol `can` narrowing: ensures a caller role can only invoke
+/// tools allowed both by the tool access table and the protocol `Endpoint.can` contract.
 pub fn can_role(op: &str, role: Role) -> bool {
+    if role == Role::ReadOnly {
+        return matches!(op, "issue.list" | "issue.get");
+    }
     let Some(access) = access_of(op) else {
         return false;
     };

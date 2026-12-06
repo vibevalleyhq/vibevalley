@@ -1,26 +1,35 @@
-//! Unified ordered delivery router (`orchestration::delivery`):
+//! Unified ordered inbox delivery router (`crate::inbox`):
 //!
 //! Consumes committed [`ChannelDispatched`] batches (plus boot/lag replay of
 //! pending `channel_delivery` rows) and dispatches every [`QueuedDelivery`]
 //! through a single bounded per-[`ParticipantId`] FIFO [`KeyedLane`],
-//! cleanly splitting [`HumanAdapter`] (Inbox + external IM Outbox) and
+//! cleanly splitting [`HumanAdapter`] (UI Inbox + external IM Outbox) and
 //! [`AgentAdapter`] (daemon built-in sessions, direct-talk helper profiles,
-//! and issue/worker sessions).
+//! and issue/worker sessions via [`InboxTargets`]).
 
 use std::num::NonZeroUsize;
 use std::sync::Arc;
 
+use tokio::sync::Notify;
 use v_core::app::service;
 use v_core::broadcast::subscribe;
 use v_core::queue::{KeyedLane, LaneConfig};
 use v_core::sync::CancellationToken;
 use vibevalley_protocol::ParticipantId;
 
-use super::issue_chat::IssueChat;
-use super::session_chat::SessionChat;
+use crate::BoxFuture;
 use crate::agent::Orchestrator;
 use crate::channel::{ChannelDispatched, Chat, Committed, QueuedDelivery};
 use crate::context::{Context, DomainEvent};
+
+/// L4 workflow callbacks injected into [`DeliveryRouter`] so `crate::inbox` stays
+/// strictly below `crate::orchestration` in the server module DAG.
+pub trait InboxTargets: Send + Sync + 'static {
+    fn pre_enqueue_direct_mailbox<'a>(&'a self, profile: &'a str, delivery: &'a QueuedDelivery, committed: Option<&'a Committed>) -> BoxFuture<'a, ()>;
+    fn deliver_direct(&self, profile: String, delivery: QueuedDelivery, committed: Arc<Committed>) -> BoxFuture<'_, ()>;
+    fn session_issue(&self, session_id: String) -> BoxFuture<'_, Option<String>>;
+    fn deliver_session(&self, session_id: String, issue_id: String, delivery: QueuedDelivery, committed: Arc<Committed>) -> BoxFuture<'_, ()>;
+}
 
 const DELIVERY_LANE_CAPACITY: NonZeroUsize = NonZeroUsize::new(256).expect("non-zero capacity");
 
@@ -55,8 +64,7 @@ impl HumanAdapter {
 /// - Worker sessions mentioned in public channels -> `IssueChat::deliver_session`.
 struct AgentAdapter {
     channel: Arc<Chat>,
-    issue_chat: Arc<IssueChat>,
-    session_chat: Arc<SessionChat>,
+    targets: Arc<dyn InboxTargets>,
     orchestrator: Arc<Orchestrator>,
     orchestrator_listens: bool,
 }
@@ -83,7 +91,7 @@ impl AgentAdapter {
                         }
                     }
                 } else {
-                    self.session_chat.deliver_direct(&profile, delivery, Some(committed)).await;
+                    self.targets.deliver_direct(profile, delivery, committed).await;
                 }
             }
             ParticipantId::Session(sid) => {
@@ -92,8 +100,8 @@ impl AgentAdapter {
                     // so `IssueChat::deliver_session` drains them together on the session's next wake.
                     return;
                 }
-                if let Some(issue_id) = self.issue_chat.session_issue(&sid).await {
-                    self.issue_chat.deliver_session(&sid, &issue_id, delivery, Some(committed)).await;
+                if let Some(issue_id) = self.targets.session_issue(sid.clone()).await {
+                    self.targets.deliver_session(sid, issue_id, delivery, committed).await;
                     return;
                 }
                 if let Err(err) = self.channel.settle_delivery(delivery.id, true).await {
@@ -165,6 +173,7 @@ pub struct DeliveryRouter {
     channel: Arc<Chat>,
     core: Arc<RouterCore>,
     cancel: CancellationToken,
+    wake: Arc<Notify>,
     lane: KeyedLane<ParticipantId, DeliveryWork, DeliveryHandler>,
 }
 
@@ -172,13 +181,13 @@ impl DeliveryRouter {
     pub fn start(
         ctx: Arc<Context>,
         channel: Arc<Chat>,
-        issue_chat: Arc<IssueChat>,
-        session_chat: Arc<SessionChat>,
+        targets: Arc<dyn InboxTargets>,
         orchestrator: Arc<Orchestrator>,
         orchestrator_listens: bool,
     ) -> Arc<Self> {
         let dispatches = channel.subscribe_dispatches();
         let cancel = ctx.task.child_token();
+        let wake = Arc::new(Notify::new());
         let core = Arc::new(RouterCore {
             ctx: ctx.clone(),
             channel: channel.clone(),
@@ -188,8 +197,7 @@ impl DeliveryRouter {
             },
             agent: AgentAdapter {
                 channel: channel.clone(),
-                issue_chat,
-                session_chat,
+                targets,
                 orchestrator,
                 orchestrator_listens,
             },
@@ -208,14 +216,36 @@ impl DeliveryRouter {
             },
             handler,
         );
-        let router = Arc::new(Self { channel, core, cancel, lane });
+        let router = Arc::new(Self {
+            channel,
+            core,
+            cancel,
+            wake: wake.clone(),
+            lane,
+        });
         let weak_router = Arc::downgrade(&router);
         let stop = router.cancel.clone();
         ctx.supervisor.register(service("orchestration.delivery", move |cancel| async move {
             let on_start_router = weak_router.clone();
             let on_lag_router = weak_router.clone();
             let item_router = weak_router.clone();
-            subscribe("orchestration.delivery", dispatches)
+            let door_router = weak_router.clone();
+            let door_cancel = cancel.clone();
+            let door_stop = stop.clone();
+            let doorbell = async move {
+                loop {
+                    tokio::select! {
+                        biased;
+                        () = door_cancel.cancelled() => break,
+                        () = door_stop.cancelled() => break,
+                        () = wake.notified() => {
+                            let Some(router) = door_router.upgrade() else { break };
+                            router.replay_pending().await;
+                        }
+                    }
+                }
+            };
+            let stream = subscribe("orchestration.delivery", dispatches)
                 .cancel(cancel)
                 .cancel(stop)
                 .on_start(move || async move {
@@ -238,8 +268,8 @@ impl DeliveryRouter {
                         router.enqueue_batch(batch).await;
                         true
                     }
-                })
-                .await;
+                });
+            tokio::join!(stream, doorbell);
             if let Some(router) = weak_router.upgrade() {
                 router.lane.close();
             }
@@ -247,11 +277,16 @@ impl DeliveryRouter {
         router
     }
 
+    /// Rings the in-process doorbell so pending deliveries are replayed immediately.
+    pub fn wake(&self) {
+        self.wake.notify_one();
+    }
+
     async fn should_enqueue_and_prepare(&self, delivery: &QueuedDelivery, committed: Option<&Committed>) -> bool {
         match &delivery.recipient {
             ParticipantId::Agent(profile) if self.core.agent.orchestrator.is_daemon_profile(profile) => self.core.agent.orchestrator_listens,
             ParticipantId::Agent(profile) => {
-                self.core.agent.session_chat.pre_enqueue_direct_mailbox(profile, delivery, committed).await;
+                self.core.agent.targets.pre_enqueue_direct_mailbox(profile, delivery, committed).await;
                 true
             }
             ParticipantId::Session(_) if !delivery.wakes => false,

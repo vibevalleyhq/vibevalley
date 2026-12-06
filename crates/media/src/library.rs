@@ -6,6 +6,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use tokio::sync::broadcast;
+use v_core::cache::Cache;
 use v_core::sync::CancellationToken;
 use v_net::net::outbound::{PublicBytes, PublicDownload, PublicDownloadError};
 use vibevalley_core::i18n::t;
@@ -18,6 +19,7 @@ use crate::MediaHost;
 
 const LIST_MAX: u64 = 500;
 const DOWNLOAD: Duration = Duration::from_secs(60);
+const RECORDED_JOBS_CACHE_CAP: usize = 512;
 
 fn refused(text: impl Into<String>) -> ApiError {
     ApiError::new(BizCode::LibraryRefused, text.into())
@@ -73,6 +75,7 @@ fn given(text: &Option<String>) -> Option<&str> {
 pub struct Library {
     host: Arc<dyn MediaHost>,
     cancel: CancellationToken,
+    recorded_jobs: Cache<(String, String), ()>,
 }
 
 impl Library {
@@ -81,6 +84,7 @@ impl Library {
         let store = Arc::new(Self {
             host: host.clone(),
             cancel: cancel.clone(),
+            recorded_jobs: Cache::new(RECORDED_JOBS_CACHE_CAP),
         });
 
         if let Some(rx) = media_jobs {
@@ -125,10 +129,15 @@ impl Library {
             let Some((id, job_kind, attachment, updated_at)) = ready_made(job) else {
                 continue;
             };
+            let cache_key = (id.to_string(), attachment.to_string());
+            if self.recorded_jobs.get(&cache_key).is_some() {
+                continue;
+            }
             let origin = LibraryOrigin::Generated { job: id.into(), job_kind };
             self.host
                 .record_generated_library_item(attachment.to_string(), id.to_string(), origin, updated_at)
                 .await?;
+            self.recorded_jobs.put(cache_key, ());
         }
         Ok(())
     }

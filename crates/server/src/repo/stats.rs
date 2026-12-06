@@ -126,9 +126,15 @@ impl Repo {
 
     /// The user's commits per repository under the root and mounted external repositories.
     pub async fn contributions(&self, extra: Vec<String>) -> Vec<vibevalley_protocol::Repo> {
-        let mut dirs = repo_dirs(self.root(), 3).await;
+        let mut seen = HashSet::new();
+        let mut dirs = Vec::new();
+        for dir in repo_dirs(self.root(), 3).await {
+            if seen.insert(dir.clone()) {
+                dirs.push(dir);
+            }
+        }
         for folder in self.list().await {
-            if folder.git {
+            if folder.git && seen.insert(folder.path.clone()) {
                 dirs.push(folder.path);
             }
         }

@@ -36,6 +36,10 @@ impl MemoryHost for ServerMemoryHost {
         Box::pin(async move { self.0.service.memory.list_farm_profiles().await.map_err(|e| e.to_string()) })
     }
 
+    fn memory_search<'a>(&'a self, agent: &'a str, text: &'a str, limit: u64) -> MemoryBoxFuture<'a, Result<Option<Vec<MemoryItem>>, String>> {
+        Box::pin(async move { self.0.service.memory.search(agent, text, limit).await.map(Some).map_err(|e| e.to_string()) })
+    }
+
     fn memory_insert_superseding<'a>(
         &'a self,
         entry: &'a NewMemory,
@@ -115,7 +119,7 @@ pub fn open_memory(ctx: Arc<Context>, profile: Arc<crate::agent::profile::Profil
 /// Registers `memory.session_remember` and `memory.issue_episode` on the durable [`crate::context::Outbox`].
 pub fn register_memory_outbox(ctx: &Context, memory: &Arc<Memory>) {
     let store = Arc::downgrade(memory);
-    ctx.outbox.register(crate::context::outbox::OUTBOX_SESSION_REMEMBER, move |delivery| {
+    ctx.outbox.register(crate::outbox::OUTBOX_SESSION_REMEMBER, move |delivery| {
         let store = store.clone();
         async move {
             let Some(store) = store.upgrade() else {
@@ -137,7 +141,7 @@ pub fn register_memory_outbox(ctx: &Context, memory: &Arc<Memory>) {
         }
     });
     let store = Arc::downgrade(memory);
-    ctx.outbox.register(crate::context::outbox::OUTBOX_ISSUE_EPISODE, move |delivery| {
+    ctx.outbox.register(crate::outbox::OUTBOX_ISSUE_EPISODE, move |delivery| {
         let store = store.clone();
         async move {
             let Some(store) = store.upgrade() else {

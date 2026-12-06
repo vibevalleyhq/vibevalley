@@ -2,11 +2,11 @@
 
 use std::collections::{HashMap, HashSet};
 use std::future::Future;
-use std::sync::Arc;
+use std::sync::{Arc, Weak};
 
 use serde::{Deserialize, Serialize};
 use v_core::cache::Cache;
-use v_core::sync::FlightGroup;
+use v_core::sync::{FlightGroup, Mutex, Snapshot};
 use vibevalley_core::i18n::t;
 use vibevalley_protocol::{
     ActorKind, ApiError, BizCode, Caller, Memory as MemoryItem, MemoryCreateInput, MemoryFound, MemoryKind, MemoryList, MemoryRecallInput, MemoryScope,
@@ -37,6 +37,10 @@ pub trait MemoryHost: Send + Sync + 'static {
     fn memory_list_all<'a>(&'a self, agent: &'a str) -> MemoryBoxFuture<'a, Result<Vec<MemoryItem>, String>>;
     fn memory_list_all_active<'a>(&'a self) -> MemoryBoxFuture<'a, Result<Vec<MemoryItem>, String>>;
     fn memory_list_farm_profiles<'a>(&'a self) -> MemoryBoxFuture<'a, Result<Vec<MemoryItem>, String>>;
+    /// Optional indexed FTS5/trigram candidate prefilter for `agent` and `text`; returns `None` to fall back to `memory_list`.
+    fn memory_search<'a>(&'a self, _agent: &'a str, _text: &'a str, _limit: u64) -> MemoryBoxFuture<'a, Result<Option<Vec<MemoryItem>>, String>> {
+        Box::pin(async { Ok(None) })
+    }
     fn memory_insert_superseding<'a>(
         &'a self,
         entry: &'a NewMemory,
@@ -171,6 +175,7 @@ pub struct Memory {
     host: Arc<dyn MemoryHost>,
     profile: Arc<Profile>,
     create_keys: RequestKeyCache<MemoryItem, ApiError>,
+    prompt_caches: Mutex<Vec<(String, Weak<Snapshot<String>>)>>,
 }
 
 pub(super) fn to_rules(x: MemoryItem) -> m::Memory {
@@ -243,7 +248,11 @@ fn resolve_scope(kind: MemoryKind, repo: Option<&str>, raw_scope: Option<&str>) 
 }
 
 fn build_memory_entry(w: &WriteMemory, at: i64) -> Result<(NewMemory, MemoryItem), ApiError> {
-    let body = m::clip(&w.text, max_chars_for(w.kind));
+    let raw = match &w.by {
+        By::User => std::borrow::Cow::Borrowed(w.text.as_str()),
+        By::Orchestrator | By::Session(_) => std::borrow::Cow::Owned(m::redact(&w.text)),
+    };
+    let body = m::clip(&raw, max_chars_for(w.kind));
     if body.is_empty() {
         return Err(refused(t("server.memory.empty", &[])));
     }
@@ -296,7 +305,46 @@ impl Memory {
             host,
             profile,
             create_keys: RequestKeyCache::default(),
+            prompt_caches: Mutex::new(Vec::new()),
         })
+    }
+
+    pub(super) fn register_prompt_cache(&self, agent: String, slot: &Arc<Snapshot<String>>) {
+        let mut caches = self.prompt_caches.lock();
+        caches.retain(|(_, weak)| weak.strong_count() > 0);
+        caches.push((agent, Arc::downgrade(slot)));
+    }
+
+    /// Re-renders carried memory prompts for live [`AgentMemory`] ports affected by a mutation.
+    /// `affected_agent = None` refreshes every live port (e.g. when a farm-wide profile changes).
+    pub(super) async fn refresh_prompt_caches(&self, affected_agent: Option<&str>) {
+        let targets: Vec<(String, Arc<Snapshot<String>>)> = {
+            let mut caches = self.prompt_caches.lock();
+            caches.retain(|(_, weak)| weak.strong_count() > 0);
+            caches
+                .iter()
+                .filter_map(|(agent, weak)| {
+                    if affected_agent.is_some_and(|a| a != agent) {
+                        return None;
+                    }
+                    weak.upgrade().map(|slot| (agent.clone(), slot))
+                })
+                .collect()
+        };
+        if targets.is_empty() {
+            return;
+        }
+        let mut rendered_by_agent: HashMap<String, String> = HashMap::new();
+        for (agent, slot) in targets {
+            let rendered = if let Some(existing) = rendered_by_agent.get(&agent) {
+                existing.clone()
+            } else {
+                let text = self.render_prompt(&agent).await;
+                rendered_by_agent.insert(agent, text.clone());
+                text
+            };
+            slot.set(rendered);
+        }
     }
 
     pub async fn get(&self, id: &str) -> Result<Option<m::Memory>, ApiError> {
@@ -356,10 +404,19 @@ impl Memory {
     pub async fn write_entry(&self, w: &WriteMemory) -> Result<MemoryItem, ApiError> {
         let (entry, wire) = build_memory_entry(w, self.host.now())?;
         let candidate_body = entry.body.clone();
+        let candidate_terms = m::terms_of(&candidate_body);
         self.host
-            .memory_insert_superseding(&entry, Arc::new(move |existing| m::is_similar(&existing.text, &candidate_body)))
+            .memory_insert_superseding(
+                &entry,
+                Arc::new(move |existing| m::is_similar_with_terms(&existing.text, &candidate_body, &candidate_terms)),
+            )
             .await
             .map_err(db_failed)?;
+        match w.kind {
+            MemoryKind::Profile => self.refresh_prompt_caches(None).await,
+            MemoryKind::Note => self.refresh_prompt_caches(Some(&w.agent)).await,
+            MemoryKind::Issue | MemoryKind::Episode => {}
+        }
         Ok(wire)
     }
 
@@ -405,7 +462,11 @@ impl Memory {
         session: Option<&str>,
         author: ActorKind,
     ) -> Result<Option<MemoryItem>, ApiError> {
-        let body = m::clip(text, m::EPISODE_MAX_CHARS);
+        let sanitized = match author {
+            ActorKind::User => std::borrow::Cow::Borrowed(text),
+            ActorKind::Agent | ActorKind::System => std::borrow::Cow::Owned(m::redact(text)),
+        };
+        let body = m::clip(&sanitized, m::EPISODE_MAX_CHARS);
         if body.is_empty() {
             return Ok(None);
         }
@@ -429,8 +490,12 @@ impl Memory {
             created_at: at,
         };
         let candidate_body = entry.body.clone();
+        let candidate_terms = m::terms_of(&candidate_body);
         self.host
-            .memory_insert_superseding(&entry, Arc::new(move |existing| m::is_similar(&existing.text, &candidate_body)))
+            .memory_insert_superseding(
+                &entry,
+                Arc::new(move |existing| m::is_similar_with_terms(&existing.text, &candidate_body, &candidate_terms)),
+            )
             .await
             .map_err(db_failed)?;
         Ok(Some(MemoryItem {
@@ -485,7 +550,9 @@ impl Memory {
             )?;
             entries.push(entry);
         }
-        self.host.memory_rewrite_agent_notes(agent, &entries).await.map_err(db_failed)
+        let count = self.host.memory_rewrite_agent_notes(agent, &entries).await.map_err(db_failed)?;
+        self.refresh_prompt_caches(Some(agent)).await;
+        Ok(count)
     }
 
     async fn forgettable(&self, agent: &str, id: &str) -> Result<m::Memory, ApiError> {
@@ -502,8 +569,13 @@ impl Memory {
     }
 
     pub async fn forget(&self, agent: &str, id: &str) -> Result<(), ApiError> {
-        self.forgettable(agent, id).await?;
+        let removed = self.forgettable(agent, id).await?;
         self.host.memory_delete(agent, id).await.map_err(db_failed)?;
+        match removed.kind {
+            MemoryKind::Profile => self.refresh_prompt_caches(None).await,
+            MemoryKind::Note => self.refresh_prompt_caches(Some(agent)).await,
+            MemoryKind::Issue | MemoryKind::Episode => {}
+        }
         Ok(())
     }
 
@@ -604,11 +676,28 @@ impl Memory {
     }
 
     /// `search_memories`: one agent's (plus farm-wide profiles), or every active memory when none is named.
+    /// Uses indexed FTS5/trigram prefiltering when `agent` is named and `text` is a single multi-character query.
     pub async fn search_memories(&self, agent: &str, repo: &str, text: &str, limit: usize) -> MemorySearch {
+        let trimmed = text.trim();
         let all: Vec<m::Memory> = if agent.is_empty() {
             self.host.memory_list_all_active().await.unwrap_or_default().into_iter().map(to_rules).collect()
         } else {
-            let mut combined = self.list_memories(agent).await.unwrap_or_default();
+            let fts_candidates = if !trimmed.is_empty() && !trimmed.contains(char::is_whitespace) && trimmed.chars().count() >= 3 {
+                let prefilter_limit = u64::try_from(limit.max(64)).unwrap_or(64);
+                self.host
+                    .memory_search(agent, trimmed, prefilter_limit)
+                    .await
+                    .ok()
+                    .flatten()
+                    .filter(|rows| !rows.is_empty())
+                    .map(|rows| rows.into_iter().map(to_rules).collect::<Vec<_>>())
+            } else {
+                None
+            };
+            let mut combined = match fts_candidates {
+                Some(rows) => rows,
+                None => self.list_memories(agent).await.unwrap_or_default(),
+            };
             let mut seen: HashSet<String> = combined.iter().map(|m| m.id.clone()).collect();
             for p in self.list_farm_profiles().await.unwrap_or_default() {
                 if seen.insert(p.id.clone()) {

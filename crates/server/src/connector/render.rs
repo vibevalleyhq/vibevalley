@@ -65,10 +65,12 @@ pub fn split_text(text: &str, max: usize) -> Vec<String> {
     pieces
 }
 
-/// Structured notification item parsed for grouped digest rendering.
-#[derive(Debug, Clone, PartialEq, Eq)]
+/// Structured notification item persisted on `connector_outbox.meta` for grouped digest rendering.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct DigestEntry {
     pub category_label: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub target: Option<String>,
     pub summary: String,
 }

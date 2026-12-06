@@ -40,9 +40,11 @@ impl OpenAiCompatClient {
         }
     }
 
-    pub(crate) fn with_http_client(mut self, client: Client) -> Self {
-        self.base.client = client;
-        self
+    pub(crate) fn with_client(base_url: impl Into<String>, dialect: OpenAiDialect, key: Arc<dyn Fn() -> Option<String> + Send + Sync>, client: Client) -> Self {
+        Self {
+            base: ProviderBase::with_client(base_url, key, client),
+            dialect,
+        }
     }
 
     pub fn with_retry(mut self, policy: RetryPolicy) -> Self {

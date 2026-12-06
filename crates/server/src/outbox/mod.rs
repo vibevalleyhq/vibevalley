@@ -19,12 +19,11 @@ use v_core::queue::outbox::{
 #[cfg(test)]
 use v_core::queue::outbox::{DEFAULT_OUTBOX_LEASE_MS, OutboxRetryPolicy};
 pub use vibevalley_core::events::{
-    OUTBOX_CONNECTOR_NOTIFY, OUTBOX_CRON_DUE, OUTBOX_ISSUE_EPISODE, OUTBOX_SESSION_REMEMBER, OUTBOX_SESSION_REPORTED, OutboxConnectorNotify, OutboxCronDue,
-    OutboxEvent, OutboxSessionReported,
+    OUTBOX_CRON_DUE, OUTBOX_ISSUE_EPISODE, OUTBOX_SESSION_REMEMBER, OUTBOX_SESSION_REPORTED, OutboxCronDue, OutboxEvent, OutboxSessionReported,
 };
 use vibevalley_protocol::{ApiError, BizCode};
 
-use super::task::TaskGroup;
+use crate::context::TaskGroup;
 use crate::service::{Service, Tx, TxContext};
 
 fn from_kit_err(err: OutboxError) -> ApiError {
@@ -203,7 +202,6 @@ impl OutboxDelivery {
                     session: p.session,
                 })
             }
-            OUTBOX_CONNECTOR_NOTIFY => Ok(OutboxEvent::ConnectorNotify(serde_json::from_str(&self.payload_json)?)),
             OUTBOX_CRON_DUE => Ok(OutboxEvent::CronDue(serde_json::from_str(&self.payload_json)?)),
             _ => Err(serde::de::Error::custom(format!("unknown outbox topic `{}`", self.topic))),
         }

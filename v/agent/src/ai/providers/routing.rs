@@ -71,23 +71,18 @@ impl RoutedModelClient {
         match &target.endpoint {
             ProviderEndpoint::OpenAiCompat { base_url, dialect, key } => {
                 let key = key.clone();
-                let client = OpenAiCompatClient::new(base_url.clone(), *dialect, Arc::new(move || key.clone()))
-                    .with_http_client(self.client.clone())
-                    .with_retry(self.retry);
+                let client =
+                    OpenAiCompatClient::with_client(base_url.clone(), *dialect, Arc::new(move || key.clone()), self.client.clone()).with_retry(self.retry);
                 client.complete_request(request, cancel, on).await
             }
             ProviderEndpoint::Anthropic { base_url, key } => {
                 let key = key.clone();
-                let client = AnthropicClient::new(base_url.clone(), Arc::new(move || key.clone()))
-                    .with_http_client(self.client.clone())
-                    .with_retry(self.retry);
+                let client = AnthropicClient::with_client(base_url.clone(), Arc::new(move || key.clone()), self.client.clone()).with_retry(self.retry);
                 client.complete_request(request, cancel, on).await
             }
             ProviderEndpoint::Gemini { base_url, key } => {
                 let key = key.clone();
-                let client = GeminiClient::new(base_url.clone(), Arc::new(move || key.clone()))
-                    .with_http_client(self.client.clone())
-                    .with_retry(self.retry);
+                let client = GeminiClient::with_client(base_url.clone(), Arc::new(move || key.clone()), self.client.clone()).with_retry(self.retry);
                 client.complete_request(request, cancel, on).await
             }
         }

@@ -47,6 +47,18 @@ pub trait ConnectorHost: Send + Sync {
     fn channel_name(&self, channel_id: Option<&str>) -> Option<String>;
     /// Checks whether a queued outgoing `message_id` is still unseen/unsettled before sending.
     fn is_outgoing_unseen<'a>(&'a self, message_id: &'a str) -> BoxFuture<'a, Result<bool, ApiError>>;
+    /// Batched unseen check over unique queued `message_ids`, returning the subset still unseen.
+    fn filter_unseen_outgoing<'a>(&'a self, message_ids: &'a [String]) -> BoxFuture<'a, Result<std::collections::HashSet<String>, ApiError>> {
+        Box::pin(async move {
+            let mut unseen = std::collections::HashSet::with_capacity(message_ids.len());
+            for id in message_ids {
+                if self.is_outgoing_unseen(id).await? {
+                    unseen.insert(id.clone());
+                }
+            }
+            Ok(unseen)
+        })
+    }
     /// Handles an authenticated inbound message from a paired IM peer.
     fn handle_inbound<'a>(&'a self, req: InboundDispatch) -> BoxFuture<'a, Result<InboundHandled, ApiError>>;
 }

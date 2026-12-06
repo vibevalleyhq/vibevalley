@@ -118,6 +118,25 @@ pub struct MossToolRequest {
     responded: bool,
 }
 
+const OUTBOUND_SEND_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(5);
+
+fn send_outbound_reliable(out: &mpsc::Sender<LiveVoiceOutbound>, msg: LiveVoiceOutbound) {
+    match out.try_send(msg) {
+        Ok(()) => {}
+        Err(mpsc::error::TrySendError::Full(msg)) => {
+            let tx = out.clone();
+            v_core::task::spawn(async move {
+                match v_core::task::timeout(OUTBOUND_SEND_TIMEOUT, tx.send(msg)).await {
+                    Ok(Ok(())) => {}
+                    Ok(Err(_)) => tracing::debug!("voice outbound channel closed before frame could be delivered"),
+                    Err(_) => tracing::warn!("voice outbound frame timed out after {:?} under backpressure", OUTBOUND_SEND_TIMEOUT),
+                }
+            });
+        }
+        Err(mpsc::error::TrySendError::Closed(_)) => {}
+    }
+}
+
 impl MossToolRequest {
     /// Sends the tool result back onto the active MOSS Live socket.
     pub fn respond(mut self, answer: &str, is_error: bool) {
@@ -131,11 +150,14 @@ impl MossToolRequest {
         if self.cancel.is_cancelled() || matches!(*self.shared.phase.lock(), MossPhase::Closed) {
             return;
         }
-        let _ = self.out.try_send(LiveVoiceOutbound::ToolAnswer {
-            call_id: self.call_id.clone(),
-            output: answer,
-            is_error,
-        });
+        send_outbound_reliable(
+            &self.out,
+            LiveVoiceOutbound::ToolAnswer {
+                call_id: self.call_id.clone(),
+                output: answer,
+                is_error,
+            },
+        );
     }
 }
 
@@ -349,7 +371,7 @@ impl Voice {
     fn deliver(&self, piece: &str, out: &mpsc::Sender<LiveVoiceOutbound>) {
         for content in moss::commentary_chunks(piece) {
             let event_id = format!("brief-{}-{}", self.ctx.now(), self.commentary.fetch_add(1, Ordering::SeqCst));
-            let _ = out.try_send(LiveVoiceOutbound::Commentary { event_id, content });
+            send_outbound_reliable(out, LiveVoiceOutbound::Commentary { event_id, content });
         }
     }
 
@@ -590,11 +612,14 @@ impl MossLine {
                 return;
             }
             if tools.executed.len() >= MOSS_TOOL_CALLS || tools.in_flight.len() >= MOSS_TOOLS_AT_ONCE {
-                let _ = self.out.try_send(LiveVoiceOutbound::ToolAnswer {
-                    call_id: call.call_id,
-                    output: t("server.voice.moss.toolFailed", &[]),
-                    is_error: true,
-                });
+                send_outbound_reliable(
+                    &self.out,
+                    LiveVoiceOutbound::ToolAnswer {
+                        call_id: call.call_id,
+                        output: t("server.voice.moss.toolFailed", &[]),
+                        is_error: true,
+                    },
+                );
                 return;
             }
             tools.executed.insert(call.call_id.clone());

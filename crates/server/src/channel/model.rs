@@ -76,6 +76,8 @@ pub struct ChatModel {
     subject_by_thread: HashMap<String, (String, String)>,
     /// Global directory rows (`channel_id == ""`).
     people: Vec<ParticipantRow>,
+    /// O(1) index from participant id to index in `people`.
+    people_by_id: HashMap<String, usize>,
     /// Home channel per active participant (`is_home == true`).
     homes: HashMap<String, String>,
     /// Per-participant read cursor `(participant_id, channel_id) -> read_number`.
@@ -319,6 +321,8 @@ impl ChatModel {
         }
         for p in participants {
             if p.channel_id.is_empty() {
+                let idx = self.people.len();
+                self.people_by_id.insert(p.id.clone(), idx);
                 self.people.push(p);
             } else {
                 if p.is_home && p.left_at.is_none() {
@@ -466,16 +470,20 @@ impl ChatModel {
     }
 
     pub fn participant(&self, id: &str) -> Option<&ParticipantRow> {
-        self.people.iter().find(|p| p.id == id)
+        self.people_by_id.get(id).and_then(|&idx| self.people.get(idx))
     }
 
     /// One who rejoins keeps its kind and when it first joined.
     pub fn joined(&mut self, p: ParticipantRow) {
-        if let Some(held) = self.people.iter_mut().find(|h| h.id == p.id) {
+        if let Some(&idx) = self.people_by_id.get(&p.id)
+            && let Some(held) = self.people.get_mut(idx)
+        {
             held.name = p.name;
             held.agent_id = p.agent_id;
             held.left_at = None;
         } else {
+            let idx = self.people.len();
+            self.people_by_id.insert(p.id.clone(), idx);
             self.people.push(ParticipantRow { left_at: None, ..p });
         }
     }
@@ -483,7 +491,8 @@ impl ChatModel {
     pub fn left(&mut self, id: &str, at: i64) {
         self.members.left(id);
         self.homes.remove(id);
-        if let Some(p) = self.people.iter_mut().find(|p| p.id == id)
+        if let Some(&idx) = self.people_by_id.get(id)
+            && let Some(p) = self.people.get_mut(idx)
             && p.left_at.is_none()
         {
             p.left_at = Some(at);
@@ -696,32 +705,8 @@ impl ChatModel {
             .collect()
     }
 
-    /// `counted`: a channel as a page lists it, with the user's unread and
-    /// a title.
-    pub(super) async fn counted(&self, host: &ChannelHost, row: &ChannelRow) -> Result<Channel, ApiError> {
-        let viewer = local_user_id();
-        let n = match row.notify {
-            Notify::None => 0,
-            Notify::Mentions => host.user_mentions(&viewer).await?.iter().filter(|m| m.row.channel_id == row.id).count() as i64,
-            Notify::All => host.user_unread(&row.id, &viewer, self.read_in(&viewer, &row.id).unwrap_or(0)).await?,
-        };
-        let mut title = self.base_title(row);
-        if title.is_empty()
-            && row.r#type == ChannelType::Thread
-            && let Some(root) = &row.root_id
-        {
-            let body = host.message_by_id(root).await?.map(|m| m.body).unwrap_or_default();
-            title = line_of(&body, THREAD_TITLE_MAX);
-        }
-        let last = match row.last_number {
-            Some(n) if n != 0 => host.message_by_number(&row.id, n).await?,
-            _ => None,
-        };
-        Ok(self.to_channel(row, n, title, last.as_ref()))
-    }
-
-    /// Batched equivalent of [`Self::counted`] resolving unreads, root thread titles,
-    /// and last messages in constant O(1) SQL queries instead of 3N sequential queries.
+    /// Resolves channels with user unreads, root thread titles, and last messages
+    /// in constant O(1) SQL queries instead of 3N sequential queries.
     pub(super) async fn counted_batch(
         &self,
         host: &ChannelHost,

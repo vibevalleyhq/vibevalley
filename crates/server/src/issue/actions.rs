@@ -604,7 +604,7 @@ impl Board {
             .into_iter()
             .map(|r| vibevalley_core::RepoHealthInput {
                 name: r.name,
-                last_commit_at: r.last.map(|s| s * 1000),
+                last_commit_at: r.last,
             })
             .collect()
     }
@@ -625,7 +625,7 @@ impl Board {
             .iter()
             .map(|r| vibevalley_core::RepoHealthInput {
                 name: r.name.clone(),
-                last_commit_at: r.last.map(|s| s * 1000),
+                last_commit_at: r.last,
             })
             .collect();
         if let (Ok(issues), Ok(sessions)) = tokio::join!(self.issues(), self.sessions()) {
@@ -793,12 +793,28 @@ impl Board {
         let (issues, sessions, repos) = tokio::join!(self.issues(), self.sessions(), self.repo_health_inputs());
         let issues = issues?;
         let sessions = sessions?;
-        let mut runs = Vec::new();
+        let mut sids = std::collections::HashSet::<String>::new();
+        let mut issue_ids = Vec::with_capacity(issues.len());
         for issue in &issues {
-            if let Ok(issue_runs) = self.runs(&issue.id).await {
-                runs.extend(issue_runs);
+            issue_ids.push(issue.id.clone());
+            for exec in issue.executions() {
+                sids.insert(exec.session().to_owned());
+            }
+            if let Some(r) = &issue.refining {
+                sids.insert(r.session.clone());
             }
         }
+        if !issue_ids.is_empty()
+            && let Ok(helper_sids) = self.ctx.service.link.helper_session_ids_for_issues(&issue_ids).await
+        {
+            sids.extend(helper_sids);
+        }
+        let sid_list: Vec<String> = sids.into_iter().collect();
+        let runs = if sid_list.is_empty() {
+            Vec::new()
+        } else {
+            self.ctx.service.session.runs_for_sessions(&sid_list).await.unwrap_or_default()
+        };
         let store = self.triage.lock().await;
         Ok(vibevalley_core::build_morning_digest(&vibevalley_core::MorningDigestInput {
             repos: &repos,
@@ -1016,6 +1032,30 @@ impl Board {
     pub(crate) async fn issue_history(&self, channels: &[Channel], clock: &dyn Clock) -> Result<Vec<IssueHistory>, ApiError> {
         let issues = self.issues().await?;
         let active_sessions = self.sessions().await?;
+        let active_by_id: std::collections::HashMap<&str, &Session> = active_sessions.iter().map(|s| (s.id.as_str(), s)).collect();
+        let mut needed_past = std::collections::HashSet::<String>::new();
+        for issue in &issues {
+            for exec in issue.executions() {
+                let sid = exec.session();
+                if !active_by_id.contains_key(sid) {
+                    needed_past.insert(sid.to_owned());
+                }
+            }
+        }
+        let past_list: Vec<String> = needed_past.into_iter().collect();
+        let past_by_id: std::collections::HashMap<String, Session> = if past_list.is_empty() {
+            std::collections::HashMap::new()
+        } else {
+            self.ctx
+                .service
+                .session
+                .past_many(&past_list)
+                .await
+                .unwrap_or_default()
+                .into_iter()
+                .map(|s| (s.id.clone(), s))
+                .collect()
+        };
         let mut by_issue = vibevalley_core::status::board_summary(&issues, &active_sessions, channels, Some(clock.now_ms())).by_issue;
         let mut out = Vec::with_capacity(issues.len());
         for issue in issues {
@@ -1023,15 +1063,21 @@ impl Board {
                 continue;
             };
             let ids: Vec<String> = issue.executions().map(|e| e.session().to_string()).collect();
-            let mut sessions: Vec<Session> = ids.iter().filter_map(|id| active_sessions.iter().find(|x| &x.id == id).cloned()).collect();
+            let mut sessions = Vec::with_capacity(ids.len());
+            let mut missing_sessions = Vec::new();
             for id in &ids {
-                if !sessions.iter().any(|x| &x.id == id)
-                    && let Some(past) = self.past_session(id).await
-                {
-                    sessions.push(past);
+                if let Some(active) = active_by_id.get(id.as_str()) {
+                    if !sessions.iter().any(|x: &Session| &x.id == id) {
+                        sessions.push((*active).clone());
+                    }
+                } else if let Some(past) = past_by_id.get(id) {
+                    if !sessions.iter().any(|x: &Session| &x.id == id) {
+                        sessions.push(past.clone());
+                    }
+                } else {
+                    missing_sessions.push(id.clone());
                 }
             }
-            let missing_sessions = ids.iter().filter(|id| !sessions.iter().any(|x| &x.id == *id)).cloned().collect();
             out.push(IssueHistory {
                 issue,
                 summary,

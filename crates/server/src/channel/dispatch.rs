@@ -400,7 +400,9 @@ pub fn plan_deliveries(model: &ChatModel, reach: &mut Reach, c: &Committed, at: 
         present: Some(present),
         members: c.members.clone(),
         outcome: meta.outcome,
-        spoken: meta.spoken == Some(true) && meta.ingress_source.as_deref() != Some("voice"),
+        // Spoken transcripts persisted from MOSS Live (`response_port.is_none()`) are passive context
+        // and must not double-wake the Orchestrator on every spoken utterance.
+        spoken: meta.spoken == Some(true) && meta.response_port.is_none(),
     };
     let candidates = match &meta.ingress_recipient {
         Some(to) => vec![Recipient::new(resolve_id(to, &orchestrators), Reason::Addressed, true)],

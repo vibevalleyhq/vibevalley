@@ -287,24 +287,39 @@ pub(super) fn upsert_file_for_write(doc: &CollabDoc, path: &str, mime: &str, byt
     upsert_single_file_in_doc(doc, path, mime, bytes)
 }
 
-pub(super) fn write_doc_json_entry_only(doc: &CollabDoc, encoded: &str) -> Result<(), ApiError> {
-    doc.text_update_diff("structure/doc.json", encoded)
-        .internal_ctx("collab text `structure/doc.json`")?;
-    doc.entry_put_text("structure/doc.json", "application/json", encoded)
-        .internal_ctx("collab entry `structure/doc.json`")?;
-    Ok(())
+pub(super) fn upsert_asset_ref(doc: &CollabDoc, path: &str, mime: &str, hash: &str) -> Result<(), ApiError> {
+    let sentinel = format!("{ASSET_SENTINEL_PREFIX}{hash}");
+    doc.entry_put_text(path, mime, &sentinel).internal_ctx(&format!("collab asset `{path}`"))
+}
+
+pub(super) fn write_doc_json_entry_only(doc: &CollabDoc) -> Result<(), ApiError> {
+    doc.entry_set_meta("structure/doc.json", "projected", "application/json")
+        .internal_ctx("collab entry meta `structure/doc.json`")
+}
+
+pub(super) fn write_board_json_entry_only(doc: &CollabDoc) -> Result<(), ApiError> {
+    doc.entry_set_meta(crate::canvas::BOARD_FILE_PATH, "projected", "application/json")
+        .internal_ctx("collab entry meta `structure/board.json`")
 }
 
 fn upsert_single_file_in_doc(doc: &CollabDoc, path: &str, mime: &str, bytes: &[u8]) -> Result<(), ApiError> {
     if (is_text_mime(mime) || !path.starts_with("asset/"))
         && let Ok(text) = std::str::from_utf8(bytes)
     {
-        doc.text_update_diff(path, text).internal_ctx(&format!("collab text `{path}`"))?;
-        doc.entry_put_text(path, mime, text).internal_ctx(&format!("collab entry `{path}`"))?;
         if path == "structure/doc.json"
             && let Ok(parsed_doc) = crate::doc::parse_doc_document(text)
         {
             doc.sync_doc_blocks(&parsed_doc.blocks).internal_ctx("collab sync doc blocks")?;
+            doc.entry_set_meta(path, "projected", mime)
+                .internal_ctx("collab entry meta `structure/doc.json`")?;
+        } else if path == crate::canvas::BOARD_FILE_PATH
+            && let Ok(parsed_board) = crate::canvas::parse_board_json(text)
+        {
+            crate::canvas::sync_canvas_full_into_doc(doc, &parsed_board).internal_ctx("collab sync canvas elements")?;
+            doc.entry_set_meta(path, "projected", mime)
+                .internal_ctx("collab entry meta `structure/board.json`")?;
+        } else {
+            doc.entry_put_text(path, mime, text).internal_ctx(&format!("collab entry `{path}`"))?;
         }
     } else {
         let sentinel = format!("{ASSET_SENTINEL_PREFIX}{}", sha256_hex_bytes(bytes));
@@ -326,9 +341,15 @@ fn projected_doc_json_from_snapshot(snap: &DocSnapshot) -> Option<String> {
     crate::doc::serialize_doc_document(&doc).ok()
 }
 
+fn projected_canvas_json_from_snapshot(snap: &DocSnapshot) -> Option<String> {
+    let board = crate::canvas::project_canvas_from_snapshot(snap)?;
+    crate::canvas::encode_board_json(&board).ok()
+}
+
 fn snapshot_to_raw_files(snap: &DocSnapshot, disk_fallback: &BTreeMap<String, Vec<u8>>) -> BTreeMap<String, Vec<u8>> {
     let mut out = BTreeMap::new();
     let projected_doc_json = projected_doc_json_from_snapshot(snap);
+    let projected_canvas_json = projected_canvas_json_from_snapshot(snap);
     for entry in &snap.store_entries {
         if entry.content.starts_with(ASSET_SENTINEL_PREFIX) {
             if let Some(bytes) = disk_fallback.get(&entry.path) {
@@ -342,6 +363,12 @@ fn snapshot_to_raw_files(snap: &DocSnapshot, disk_fallback: &BTreeMap<String, Ve
             out.insert(entry.path.clone(), doc_json.as_bytes().to_vec());
             continue;
         }
+        if entry.path == crate::canvas::BOARD_FILE_PATH
+            && let Some(ref board_json) = projected_canvas_json
+        {
+            out.insert(entry.path.clone(), board_json.as_bytes().to_vec());
+            continue;
+        }
         let content = snap.texts.get(&entry.path).map(String::as_str).unwrap_or(entry.content.as_str());
         out.insert(entry.path.clone(), content.as_bytes().to_vec());
     }
@@ -349,6 +376,11 @@ fn snapshot_to_raw_files(snap: &DocSnapshot, disk_fallback: &BTreeMap<String, Ve
         && let Some(doc_json) = projected_doc_json
     {
         out.insert("structure/doc.json".to_string(), doc_json.into_bytes());
+    }
+    if !out.contains_key(crate::canvas::BOARD_FILE_PATH)
+        && let Some(board_json) = projected_canvas_json
+    {
+        out.insert(crate::canvas::BOARD_FILE_PATH.to_string(), board_json.into_bytes());
     }
     for (path, text) in &snap.texts {
         if !out.contains_key(path) && path.starts_with("structure/") && validate_note_path(path).is_ok() {
@@ -361,6 +393,7 @@ fn snapshot_to_raw_files(snap: &DocSnapshot, disk_fallback: &BTreeMap<String, Ve
 fn snapshot_to_file_contents(note_id: &str, snap: &DocSnapshot, disk_fallback: &BTreeMap<String, Vec<u8>>, updated_at: i64) -> Vec<NoteFileContent> {
     let mut out = Vec::new();
     let projected_doc_json = projected_doc_json_from_snapshot(snap);
+    let projected_canvas_json = projected_canvas_json_from_snapshot(snap);
     for entry in &snap.store_entries {
         if entry.content.starts_with(ASSET_SENTINEL_PREFIX) {
             if let Some(bytes) = disk_fallback.get(&entry.path) {
@@ -381,6 +414,10 @@ fn snapshot_to_file_contents(note_id: &str, snap: &DocSnapshot, disk_fallback: &
             && let Some(ref doc_json) = projected_doc_json
         {
             doc_json.clone()
+        } else if entry.path == crate::canvas::BOARD_FILE_PATH
+            && let Some(ref board_json) = projected_canvas_json
+        {
+            board_json.clone()
         } else {
             snap.texts.get(&entry.path).cloned().unwrap_or_else(|| entry.content.clone())
         };
@@ -508,14 +545,21 @@ impl NoteManager {
                     &[("title", row.title.as_str().into()), ("path", path.as_str().into())],
                 )));
             };
-            if std::str::from_utf8(bytes).is_err() {
+            let Ok(text) = std::str::from_utf8(bytes) else {
                 return Err(refused("Range suggestions require a UTF-8 text file"));
+            };
+            let (doc, mut needs_flush) = self.load_or_bootstrap_doc(&row, &disk_files).await?;
+            if doc.text_get(&path).is_none() {
+                doc.text_update_diff(&path, text).internal_ctx(&format!("collab seed text anchor `{path}`"))?;
+                let seed_meta = commit_meta_for_actor(&row.by_id, Some("Seed suggestion anchor".to_string()), self.host.now());
+                doc.commit(&seed_meta).internal_ctx("collab seed anchor commit")?;
+                let _ = self.collab_cache.mark_dirty(&row.id, self.host.now());
+                needs_flush = true;
             }
-            let (doc, bootstrapped) = self.load_or_bootstrap_doc(&row, &disk_files).await?;
             let anchor = doc
                 .anchor_text_range(&path, start as usize, end.max(start) as usize)
                 .map_err(|e| refused(format!("cannot anchor text range: {e}")))?;
-            if bootstrapped {
+            if needs_flush {
                 self.flush_collab_room_locked(&row.id, FlushMode::FullOrCompact).await?;
             }
             (Some(anchor.start_cursor), Some(anchor.end_cursor))
@@ -628,9 +672,25 @@ impl NoteManager {
                                     .await?;
                             }
                             let mime = guess_mime(&path, updated_text.as_bytes());
-                            ctx.doc
-                                .entry_put_text(&path, &mime, &updated_text)
-                                .internal_ctx(&format!("collab entry `{path}`"))?;
+                            if path == "structure/doc.json"
+                                && let Ok(parsed_doc) = crate::doc::parse_doc_document(&updated_text)
+                            {
+                                ctx.doc.sync_doc_blocks(&parsed_doc.blocks).internal_ctx("collab sync doc blocks")?;
+                                ctx.doc
+                                    .entry_set_meta(&path, "projected", &mime)
+                                    .internal_ctx("collab entry meta `structure/doc.json`")?;
+                            } else if path == crate::canvas::BOARD_FILE_PATH
+                                && let Ok(parsed_board) = crate::canvas::parse_board_json(&updated_text)
+                            {
+                                crate::canvas::sync_canvas_full_into_doc(&ctx.doc, &parsed_board).internal_ctx("collab sync canvas elements")?;
+                                ctx.doc
+                                    .entry_set_meta(&path, "projected", &mime)
+                                    .internal_ctx("collab entry meta `structure/board.json`")?;
+                            } else {
+                                ctx.doc
+                                    .entry_set_meta(&path, "text", &mime)
+                                    .internal_ctx(&format!("collab entry meta `{path}`"))?;
+                            }
                             (updated_text, mime)
                         } else {
                             check_base_hash()?;
@@ -669,7 +729,7 @@ impl NoteManager {
                     changed_files_meta.extend(written);
                 }
 
-                let fresh_disk = self.storage.read_all_raw(&ctx.row.id, None).await?;
+                let fresh_disk = self.storage.read_structure_files(&ctx.row.id, None).await?;
                 Ok(NoteTxAction::<String, String>::commit(
                     NoteTxCommit::with_commit(ctx.doc, fresh_disk, meta)
                         .written(changed_files_meta)

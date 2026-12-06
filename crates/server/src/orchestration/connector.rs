@@ -29,7 +29,7 @@ use crate::channel::{ChannelEvent, Chat, Saying, to_message};
 use crate::connector::render::short_id;
 use crate::connector::{Connector, ConnectorHost, InboundDispatch, InboundHandled, Options as ConnectorOptions, app_of};
 use crate::context::text::clip_plain;
-use crate::context::{Context, OUTBOX_CONNECTOR_NOTIFY, OutboxConnectorNotify, OutboxEvent, OutboxSessionReported};
+use crate::context::{Context, OutboxSessionReported};
 use crate::issue::Board;
 use crate::service::DbError;
 use crate::setting::Setting;
@@ -285,6 +285,46 @@ impl ConnectorHost for HostAdapter {
         })
     }
 
+    fn filter_unseen_outgoing<'a>(
+        &'a self,
+        message_ids: &'a [String],
+    ) -> crate::connector::adapter::BoxFuture<'a, Result<std::collections::HashSet<String>, ApiError>> {
+        Box::pin(async move {
+            let mut unseen = std::collections::HashSet::with_capacity(message_ids.len());
+            let mut sessions_cache: Option<Vec<vibevalley_protocol::Session>> = None;
+            for message_id in message_ids {
+                if message_id.starts_with("digest:") {
+                    unseen.insert(message_id.clone());
+                    continue;
+                }
+                if let Some((issue_id, category)) = parse_push_issue_message_id(message_id) {
+                    let Some(raw_issue) = self.ctx.service.issue.get(issue_id).await.map_err(internal_db)? else {
+                        continue;
+                    };
+                    let sessions = match &sessions_cache {
+                        Some(s) => s,
+                        None => sessions_cache.insert(self.ctx.service.session.all().await.map_err(internal_db)?),
+                    };
+                    let derived = vibevalley_core::derive_issues(&[raw_issue], sessions);
+                    if derived.into_iter().next().is_some_and(|issue| issue_matches_category(&issue, category)) {
+                        unseen.insert(message_id.clone());
+                    }
+                    continue;
+                }
+                if let Some((session_id, request_id)) = parse_push_perm_message_id(message_id) {
+                    if self.runtime.has_pending_permission(session_id, request_id) {
+                        unseen.insert(message_id.clone());
+                    }
+                    continue;
+                }
+                if message_id.starts_with("push:") || handoff(&self.chat, message_id).await? == Handoff::Unseen {
+                    unseen.insert(message_id.clone());
+                }
+            }
+            Ok(unseen)
+        })
+    }
+
     fn handle_inbound<'a>(&'a self, req: InboundDispatch) -> crate::connector::adapter::BoxFuture<'a, Result<InboundHandled, ApiError>> {
         Box::pin(async move {
             if let Some(ref push_msg_id) = req.quoted_message_id
@@ -354,30 +394,6 @@ impl ConnectorWorkflow {
         if let (Ok(raw_issues), Ok(sessions)) = (ctx.service.issue.all().await, ctx.service.session.all().await) {
             let derived = vibevalley_core::derive_issues(&raw_issues, &sessions);
             notify.seed_issues(&derived, &sessions, ctx.now());
-        }
-
-        // Register durable Outbox connector notification handler.
-        {
-            let conn = connector.clone();
-            let ctx_ob = ctx.clone();
-            let push_targets = notify_options.push_targets.clone();
-            ctx.outbox.register(OUTBOX_CONNECTOR_NOTIFY, move |delivery| {
-                let conn = conn.clone();
-                let ctx_ob = ctx_ob.clone();
-                let push_targets = push_targets.clone();
-                async move {
-                    let payload: OutboxConnectorNotify = delivery.decode().map_err(|e| format!("invalid {OUTBOX_CONNECTOR_NOTIFY} payload: {e}"))?;
-                    let at = ctx_ob.now();
-                    let targets: Vec<ConnectorID> = match payload.connector {
-                        Some(id) => vec![id],
-                        None => push_targets.clone(),
-                    };
-                    for id in targets {
-                        conn.offer_notification(id, &payload.message_id, &payload.body, at).await;
-                    }
-                    Ok::<(), String>(())
-                }
-            });
         }
 
         let cancel = ctx.task.child_token();
@@ -464,7 +480,7 @@ impl ConnectorWorkflow {
             return Ok(None);
         }
         let channel_notify = event.channel_id.as_deref().map(|cid| self.chat.notify_of(cid)).unwrap_or(Notify::All);
-        let decision = self.notify.submit_event(&self.ctx, None, &event, channel_notify).await?;
+        let decision = self.notify.submit_event(&self.ctx, &self.connector, None, &event, channel_notify).await?;
         Ok(Some(decision))
     }
 
@@ -545,17 +561,8 @@ impl ConnectorWorkflow {
             if !self.connector.is_paired(id) {
                 continue;
             }
-            let payload = OutboxEvent::ConnectorNotify(OutboxConnectorNotify {
-                connector: Some(id),
-                dedupe_key: format!("digest:{cron_id}:{at}:{}", id.as_str()),
-                message_id: format!("digest:{cron_id}:{at}"),
-                issue_id: None,
-                channel_id: None,
-                body: text.to_string(),
-                created_at: now_ms,
-                urgent: true,
-            });
-            self.ctx.outbox.enqueue_event(&payload).await?;
+            let message_id = format!("digest:{cron_id}:{at}");
+            self.connector.offer_notification(id, &message_id, text, now_ms).await;
             delivered += 1;
         }
         Ok(delivered)
@@ -647,7 +654,7 @@ async fn process_board_slice(
     }
     for event in events {
         let channel_notify = event.channel_id.as_deref().map(|cid| chat.notify_of(cid)).unwrap_or(Notify::All);
-        let _ = notify.submit_event(ctx, None, &event, channel_notify).await;
+        let _ = notify.submit_event(ctx, connector, None, &event, channel_notify).await;
     }
 }
 
@@ -777,7 +784,7 @@ fn spawn_permission_watcher(
                             input: request.input,
                         },
                     };
-                    let _ = notify.submit_event(&ctx, None, &event, channel_notify).await;
+                    let _ = notify.submit_event(&ctx, &connector, None, &event, channel_notify).await;
                 }
                 PermissionEvent::Resolved { session_id, request_id } => {
                     connector.withdraw_push_message_all(&format!("push:perm:{session_id}:{request_id}")).await;

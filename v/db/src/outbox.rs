@@ -20,15 +20,7 @@ use crate::engine::{DbBackendKind, SqlPool};
 /// Default SQL table name matching existing server migrations.
 pub const DEFAULT_OUTBOX_TABLE: &str = "outbox_item";
 
-/// Controls how [`SqlOutbox`] tracks crash-recovery lease deadlines on `processing` rows.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum OutboxLeaseMode {
-    /// Dedicated nullable `locked_until BIGINT` column (default for newly provisioned schemas).
-    LockedUntilColumn,
-    /// Zero-migration compatibility mode reusing `available_at` as the lease deadline while
-    /// `status = 'processing'` on existing 8-column `outbox_item` tables.
-    AvailableAtColumn,
-}
+const SELECT_COLS: &str = "id, topic, payload_json, status, attempts, available_at, created_at, last_error, locked_until";
 
 fn validate_table_name(table: &str) -> Result<(), OutboxError> {
     if table.is_empty() || !table.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_') {
@@ -81,8 +73,7 @@ pub fn enqueue_outbox_sql(backend: DbBackendKind, table: &str) -> Result<String,
     ))
 }
 
-fn row_from_sqlite(row: &sqlx::sqlite::SqliteRow, has_locked_until: bool) -> Result<OutboxItem, sqlx::Error> {
-    let locked_until = if has_locked_until { row.try_get(8)? } else { None };
+fn row_from_sqlite(row: &sqlx::sqlite::SqliteRow) -> Result<OutboxItem, sqlx::Error> {
     Ok(OutboxItem {
         id: row.try_get(0)?,
         topic: row.try_get(1)?,
@@ -92,13 +83,12 @@ fn row_from_sqlite(row: &sqlx::sqlite::SqliteRow, has_locked_until: bool) -> Res
         available_at: row.try_get(5)?,
         created_at: row.try_get(6)?,
         last_error: row.try_get(7)?,
-        locked_until,
+        locked_until: row.try_get(8)?,
     })
 }
 
 #[cfg(feature = "postgres")]
-fn row_from_postgres(row: &sqlx::postgres::PgRow, has_locked_until: bool) -> Result<OutboxItem, sqlx::Error> {
-    let locked_until = if has_locked_until { row.try_get(8)? } else { None };
+fn row_from_postgres(row: &sqlx::postgres::PgRow) -> Result<OutboxItem, sqlx::Error> {
     Ok(OutboxItem {
         id: row.try_get(0)?,
         topic: row.try_get(1)?,
@@ -108,7 +98,7 @@ fn row_from_postgres(row: &sqlx::postgres::PgRow, has_locked_until: bool) -> Res
         available_at: row.try_get(5)?,
         created_at: row.try_get(6)?,
         last_error: row.try_get(7)?,
-        locked_until,
+        locked_until: row.try_get(8)?,
     })
 }
 
@@ -118,25 +108,19 @@ pub struct SqlOutbox {
     write_pool: SqlPool,
     read_pool: SqlPool,
     table: String,
-    lease_mode: OutboxLeaseMode,
 }
 
 impl SqlOutbox {
-    /// Creates a [`SqlOutbox`] targeting [`DEFAULT_OUTBOX_TABLE`] with [`OutboxLeaseMode::LockedUntilColumn`].
+    /// Creates a [`SqlOutbox`] targeting [`DEFAULT_OUTBOX_TABLE`].
     pub fn new(pool: SqlPool) -> Self {
-        Self::with_options(pool.clone(), pool, DEFAULT_OUTBOX_TABLE, OutboxLeaseMode::LockedUntilColumn).expect("default outbox table name is valid")
+        Self::with_options(pool.clone(), pool, DEFAULT_OUTBOX_TABLE).expect("default outbox table name is valid")
     }
 
-    /// Creates a [`SqlOutbox`] with explicit split write/read pools, table identifier, and lease column mode.
-    pub fn with_options(write_pool: SqlPool, read_pool: SqlPool, table: impl Into<String>, lease_mode: OutboxLeaseMode) -> Result<Self, OutboxError> {
+    /// Creates a [`SqlOutbox`] with explicit split write/read pools and table identifier.
+    pub fn with_options(write_pool: SqlPool, read_pool: SqlPool, table: impl Into<String>) -> Result<Self, OutboxError> {
         let table = table.into();
         validate_table_name(&table)?;
-        Ok(Self {
-            write_pool,
-            read_pool,
-            table,
-            lease_mode,
-        })
+        Ok(Self { write_pool, read_pool, table })
     }
 
     pub fn table(&self) -> &str {
@@ -145,22 +129,6 @@ impl SqlOutbox {
 
     pub fn backend(&self) -> DbBackendKind {
         self.write_pool.backend()
-    }
-
-    pub fn lease_mode(&self) -> OutboxLeaseMode {
-        self.lease_mode
-    }
-
-    fn has_locked_until(&self) -> bool {
-        self.lease_mode == OutboxLeaseMode::LockedUntilColumn
-    }
-
-    fn select_cols(&self) -> &'static str {
-        if self.has_locked_until() {
-            "id, topic, payload_json, status, attempts, available_at, created_at, last_error, locked_until"
-        } else {
-            "id, topic, payload_json, status, attempts, available_at, created_at, last_error"
-        }
     }
 
     /// Creates the outbox table and indexes if they do not exist.
@@ -285,134 +253,56 @@ impl OutboxStore for SqlOutbox {
             }
             let limit_i64 = i64::try_from(limit).unwrap_or(i64::MAX);
             let lease_deadline = lease_ms.map(|ms| now_ms.saturating_add(ms.max(0)));
-            let cols = self.select_cols();
             let t = &self.table;
-            let has_locked = self.has_locked_until();
 
             let mut items = match &self.write_pool {
                 SqlPool::Sqlite(pool) => {
-                    let sql = match (self.lease_mode, lease_deadline) {
-                        (OutboxLeaseMode::LockedUntilColumn, _) => format!(
-                            "UPDATE \"{t}\" \
-                             SET status = '{OUTBOX_STATUS_PROCESSING}', attempts = attempts + 1, locked_until = ?3 \
-                             WHERE id IN ( \
-                                 SELECT id FROM \"{t}\" \
-                                 WHERE status = '{OUTBOX_STATUS_PENDING}' AND available_at <= ?1 \
-                                 ORDER BY available_at ASC, id ASC LIMIT ?2 \
-                             ) AND status = '{OUTBOX_STATUS_PENDING}' \
-                             RETURNING {cols}"
-                        ),
-                        (OutboxLeaseMode::AvailableAtColumn, Some(_)) => format!(
-                            "UPDATE \"{t}\" \
-                             SET status = '{OUTBOX_STATUS_PROCESSING}', attempts = attempts + 1, available_at = ?3 \
-                             WHERE id IN ( \
-                                 SELECT id FROM \"{t}\" \
-                                 WHERE status = '{OUTBOX_STATUS_PENDING}' AND available_at <= ?1 \
-                                 ORDER BY available_at ASC, id ASC LIMIT ?2 \
-                             ) AND status = '{OUTBOX_STATUS_PENDING}' \
-                             RETURNING {cols}"
-                        ),
-                        (OutboxLeaseMode::AvailableAtColumn, None) => format!(
-                            "UPDATE \"{t}\" \
-                             SET status = '{OUTBOX_STATUS_PROCESSING}', attempts = attempts + 1 \
-                             WHERE id IN ( \
-                                 SELECT id FROM \"{t}\" \
-                                 WHERE status = '{OUTBOX_STATUS_PENDING}' AND available_at <= ?1 \
-                                 ORDER BY available_at ASC, id ASC LIMIT ?2 \
-                             ) AND status = '{OUTBOX_STATUS_PENDING}' \
-                             RETURNING {cols}"
-                        ),
-                    };
-                    let rows = match (self.lease_mode, lease_deadline) {
-                        (OutboxLeaseMode::LockedUntilColumn, _) => sqlx::query(sqlx::AssertSqlSafe(sql))
-                            .bind(now_ms)
-                            .bind(limit_i64)
-                            .bind(lease_deadline)
-                            .fetch_all(pool)
-                            .await
-                            .map_err(sql_err)?,
-                        (OutboxLeaseMode::AvailableAtColumn, Some(deadline)) => sqlx::query(sqlx::AssertSqlSafe(sql))
-                            .bind(now_ms)
-                            .bind(limit_i64)
-                            .bind(deadline)
-                            .fetch_all(pool)
-                            .await
-                            .map_err(sql_err)?,
-                        (OutboxLeaseMode::AvailableAtColumn, None) => sqlx::query(sqlx::AssertSqlSafe(sql))
-                            .bind(now_ms)
-                            .bind(limit_i64)
-                            .fetch_all(pool)
-                            .await
-                            .map_err(sql_err)?,
-                    };
+                    let sql = format!(
+                        "UPDATE \"{t}\" \
+                         SET status = '{OUTBOX_STATUS_PROCESSING}', attempts = attempts + 1, locked_until = ?3 \
+                         WHERE id IN ( \
+                             SELECT id FROM \"{t}\" \
+                             WHERE status = '{OUTBOX_STATUS_PENDING}' AND available_at <= ?1 \
+                             ORDER BY available_at ASC, id ASC LIMIT ?2 \
+                         ) AND status = '{OUTBOX_STATUS_PENDING}' \
+                         RETURNING {SELECT_COLS}"
+                    );
+                    let rows = sqlx::query(sqlx::AssertSqlSafe(sql))
+                        .bind(now_ms)
+                        .bind(limit_i64)
+                        .bind(lease_deadline)
+                        .fetch_all(pool)
+                        .await
+                        .map_err(sql_err)?;
                     let mut out = Vec::with_capacity(rows.len());
                     for row in &rows {
-                        out.push(row_from_sqlite(row, has_locked).map_err(sql_err)?);
+                        out.push(row_from_sqlite(row).map_err(sql_err)?);
                     }
                     out
                 }
                 #[cfg(feature = "postgres")]
                 SqlPool::Postgres(pool) => {
-                    let sql = match (self.lease_mode, lease_deadline) {
-                        (OutboxLeaseMode::LockedUntilColumn, _) => format!(
-                            "UPDATE \"{t}\" \
-                             SET status = '{OUTBOX_STATUS_PROCESSING}', attempts = attempts + 1, locked_until = $3 \
-                             WHERE id IN ( \
-                                 SELECT id FROM \"{t}\" \
-                                 WHERE status = '{OUTBOX_STATUS_PENDING}' AND available_at <= $1 \
-                                 ORDER BY available_at ASC, id ASC LIMIT $2 \
-                                 FOR UPDATE SKIP LOCKED \
-                             ) AND status = '{OUTBOX_STATUS_PENDING}' \
-                             RETURNING {cols}"
-                        ),
-                        (OutboxLeaseMode::AvailableAtColumn, Some(_)) => format!(
-                            "UPDATE \"{t}\" \
-                             SET status = '{OUTBOX_STATUS_PROCESSING}', attempts = attempts + 1, available_at = $3 \
-                             WHERE id IN ( \
-                                 SELECT id FROM \"{t}\" \
-                                 WHERE status = '{OUTBOX_STATUS_PENDING}' AND available_at <= $1 \
-                                 ORDER BY available_at ASC, id ASC LIMIT $2 \
-                                 FOR UPDATE SKIP LOCKED \
-                             ) AND status = '{OUTBOX_STATUS_PENDING}' \
-                             RETURNING {cols}"
-                        ),
-                        (OutboxLeaseMode::AvailableAtColumn, None) => format!(
-                            "UPDATE \"{t}\" \
-                             SET status = '{OUTBOX_STATUS_PROCESSING}', attempts = attempts + 1 \
-                             WHERE id IN ( \
-                                 SELECT id FROM \"{t}\" \
-                                 WHERE status = '{OUTBOX_STATUS_PENDING}' AND available_at <= $1 \
-                                 ORDER BY available_at ASC, id ASC LIMIT $2 \
-                                 FOR UPDATE SKIP LOCKED \
-                             ) AND status = '{OUTBOX_STATUS_PENDING}' \
-                             RETURNING {cols}"
-                        ),
-                    };
-                    let rows = match (self.lease_mode, lease_deadline) {
-                        (OutboxLeaseMode::LockedUntilColumn, _) => sqlx::query(sqlx::AssertSqlSafe(sql))
-                            .bind(now_ms)
-                            .bind(limit_i64)
-                            .bind(lease_deadline)
-                            .fetch_all(pool)
-                            .await
-                            .map_err(sql_err)?,
-                        (OutboxLeaseMode::AvailableAtColumn, Some(deadline)) => sqlx::query(sqlx::AssertSqlSafe(sql))
-                            .bind(now_ms)
-                            .bind(limit_i64)
-                            .bind(deadline)
-                            .fetch_all(pool)
-                            .await
-                            .map_err(sql_err)?,
-                        (OutboxLeaseMode::AvailableAtColumn, None) => sqlx::query(sqlx::AssertSqlSafe(sql))
-                            .bind(now_ms)
-                            .bind(limit_i64)
-                            .fetch_all(pool)
-                            .await
-                            .map_err(sql_err)?,
-                    };
+                    let sql = format!(
+                        "UPDATE \"{t}\" \
+                         SET status = '{OUTBOX_STATUS_PROCESSING}', attempts = attempts + 1, locked_until = $3 \
+                         WHERE id IN ( \
+                             SELECT id FROM \"{t}\" \
+                             WHERE status = '{OUTBOX_STATUS_PENDING}' AND available_at <= $1 \
+                             ORDER BY available_at ASC, id ASC LIMIT $2 \
+                             FOR UPDATE SKIP LOCKED \
+                         ) AND status = '{OUTBOX_STATUS_PENDING}' \
+                         RETURNING {SELECT_COLS}"
+                    );
+                    let rows = sqlx::query(sqlx::AssertSqlSafe(sql))
+                        .bind(now_ms)
+                        .bind(limit_i64)
+                        .bind(lease_deadline)
+                        .fetch_all(pool)
+                        .await
+                        .map_err(sql_err)?;
                     let mut out = Vec::with_capacity(rows.len());
                     for row in &rows {
-                        out.push(row_from_postgres(row, has_locked).map_err(sql_err)?);
+                        out.push(row_from_postgres(row).map_err(sql_err)?);
                     }
                     out
                 }
@@ -425,11 +315,10 @@ impl OutboxStore for SqlOutbox {
     fn recover_processing<'a>(&'a self, now_ms: i64) -> BoxFuture<'a, Result<u64, OutboxError>> {
         Box::pin(async move {
             let t = &self.table;
-            let clear_lease = if self.has_locked_until() { ", locked_until = NULL" } else { "" };
             let affected = match &self.write_pool {
                 SqlPool::Sqlite(pool) => {
                     let sql = format!(
-                        "UPDATE \"{t}\" SET status = '{OUTBOX_STATUS_PENDING}', available_at = ?1{clear_lease} \
+                        "UPDATE \"{t}\" SET status = '{OUTBOX_STATUS_PENDING}', available_at = ?1, locked_until = NULL \
                          WHERE status = '{OUTBOX_STATUS_PROCESSING}'"
                     );
                     sqlx::query(sqlx::AssertSqlSafe(sql))
@@ -442,7 +331,7 @@ impl OutboxStore for SqlOutbox {
                 #[cfg(feature = "postgres")]
                 SqlPool::Postgres(pool) => {
                     let sql = format!(
-                        "UPDATE \"{t}\" SET status = '{OUTBOX_STATUS_PENDING}', available_at = $1{clear_lease} \
+                        "UPDATE \"{t}\" SET status = '{OUTBOX_STATUS_PENDING}', available_at = $1, locked_until = NULL \
                          WHERE status = '{OUTBOX_STATUS_PROCESSING}'"
                     );
                     sqlx::query(sqlx::AssertSqlSafe(sql))
@@ -462,16 +351,10 @@ impl OutboxStore for SqlOutbox {
             let t = &self.table;
             let affected = match &self.write_pool {
                 SqlPool::Sqlite(pool) => {
-                    let sql = match self.lease_mode {
-                        OutboxLeaseMode::LockedUntilColumn => format!(
-                            "UPDATE \"{t}\" SET status = '{OUTBOX_STATUS_PENDING}', available_at = ?1, locked_until = NULL \
-                             WHERE status = '{OUTBOX_STATUS_PROCESSING}' AND locked_until IS NOT NULL AND locked_until <= ?1"
-                        ),
-                        OutboxLeaseMode::AvailableAtColumn => format!(
-                            "UPDATE \"{t}\" SET status = '{OUTBOX_STATUS_PENDING}', available_at = ?1 \
-                             WHERE status = '{OUTBOX_STATUS_PROCESSING}' AND available_at <= ?1"
-                        ),
-                    };
+                    let sql = format!(
+                        "UPDATE \"{t}\" SET status = '{OUTBOX_STATUS_PENDING}', available_at = ?1, locked_until = NULL \
+                         WHERE status = '{OUTBOX_STATUS_PROCESSING}' AND locked_until IS NOT NULL AND locked_until <= ?1"
+                    );
                     sqlx::query(sqlx::AssertSqlSafe(sql))
                         .bind(now_ms)
                         .execute(pool)
@@ -481,16 +364,10 @@ impl OutboxStore for SqlOutbox {
                 }
                 #[cfg(feature = "postgres")]
                 SqlPool::Postgres(pool) => {
-                    let sql = match self.lease_mode {
-                        OutboxLeaseMode::LockedUntilColumn => format!(
-                            "UPDATE \"{t}\" SET status = '{OUTBOX_STATUS_PENDING}', available_at = $1, locked_until = NULL \
-                             WHERE status = '{OUTBOX_STATUS_PROCESSING}' AND locked_until IS NOT NULL AND locked_until <= $1"
-                        ),
-                        OutboxLeaseMode::AvailableAtColumn => format!(
-                            "UPDATE \"{t}\" SET status = '{OUTBOX_STATUS_PENDING}', available_at = $1 \
-                             WHERE status = '{OUTBOX_STATUS_PROCESSING}' AND available_at <= $1"
-                        ),
-                    };
+                    let sql = format!(
+                        "UPDATE \"{t}\" SET status = '{OUTBOX_STATUS_PENDING}', available_at = $1, locked_until = NULL \
+                         WHERE status = '{OUTBOX_STATUS_PROCESSING}' AND locked_until IS NOT NULL AND locked_until <= $1"
+                    );
                     sqlx::query(sqlx::AssertSqlSafe(sql))
                         .bind(now_ms)
                         .execute(pool)
@@ -521,15 +398,14 @@ impl OutboxStore for SqlOutbox {
     fn complete(&self, id: i64) -> BoxFuture<'_, Result<(), OutboxError>> {
         Box::pin(async move {
             let t = &self.table;
-            let clear_lease = if self.has_locked_until() { ", locked_until = NULL" } else { "" };
             match &self.write_pool {
                 SqlPool::Sqlite(pool) => {
-                    let sql = format!("UPDATE \"{t}\" SET status = '{OUTBOX_STATUS_DONE}', last_error = NULL{clear_lease} WHERE id = ?1");
+                    let sql = format!("UPDATE \"{t}\" SET status = '{OUTBOX_STATUS_DONE}', last_error = NULL, locked_until = NULL WHERE id = ?1");
                     sqlx::query(sqlx::AssertSqlSafe(sql)).bind(id).execute(pool).await.map_err(sql_err)?;
                 }
                 #[cfg(feature = "postgres")]
                 SqlPool::Postgres(pool) => {
-                    let sql = format!("UPDATE \"{t}\" SET status = '{OUTBOX_STATUS_DONE}', last_error = NULL{clear_lease} WHERE id = $1");
+                    let sql = format!("UPDATE \"{t}\" SET status = '{OUTBOX_STATUS_DONE}', last_error = NULL, locked_until = NULL WHERE id = $1");
                     sqlx::query(sqlx::AssertSqlSafe(sql)).bind(id).execute(pool).await.map_err(sql_err)?;
                 }
             }
@@ -540,10 +416,10 @@ impl OutboxStore for SqlOutbox {
     fn reschedule<'a>(&'a self, id: i64, available_at: i64, error: &'a str) -> BoxFuture<'a, Result<(), OutboxError>> {
         Box::pin(async move {
             let t = &self.table;
-            let clear_lease = if self.has_locked_until() { ", locked_until = NULL" } else { "" };
             match &self.write_pool {
                 SqlPool::Sqlite(pool) => {
-                    let sql = format!("UPDATE \"{t}\" SET status = '{OUTBOX_STATUS_PENDING}', available_at = ?1, last_error = ?2{clear_lease} WHERE id = ?3");
+                    let sql =
+                        format!("UPDATE \"{t}\" SET status = '{OUTBOX_STATUS_PENDING}', available_at = ?1, last_error = ?2, locked_until = NULL WHERE id = ?3");
                     sqlx::query(sqlx::AssertSqlSafe(sql))
                         .bind(available_at)
                         .bind(error)
@@ -554,7 +430,8 @@ impl OutboxStore for SqlOutbox {
                 }
                 #[cfg(feature = "postgres")]
                 SqlPool::Postgres(pool) => {
-                    let sql = format!("UPDATE \"{t}\" SET status = '{OUTBOX_STATUS_PENDING}', available_at = $1, last_error = $2{clear_lease} WHERE id = $3");
+                    let sql =
+                        format!("UPDATE \"{t}\" SET status = '{OUTBOX_STATUS_PENDING}', available_at = $1, last_error = $2, locked_until = NULL WHERE id = $3");
                     sqlx::query(sqlx::AssertSqlSafe(sql))
                         .bind(available_at)
                         .bind(error)
@@ -571,10 +448,9 @@ impl OutboxStore for SqlOutbox {
     fn fail<'a>(&'a self, id: i64, error: &'a str) -> BoxFuture<'a, Result<(), OutboxError>> {
         Box::pin(async move {
             let t = &self.table;
-            let clear_lease = if self.has_locked_until() { ", locked_until = NULL" } else { "" };
             match &self.write_pool {
                 SqlPool::Sqlite(pool) => {
-                    let sql = format!("UPDATE \"{t}\" SET status = '{OUTBOX_STATUS_FAILED}', last_error = ?1{clear_lease} WHERE id = ?2");
+                    let sql = format!("UPDATE \"{t}\" SET status = '{OUTBOX_STATUS_FAILED}', last_error = ?1, locked_until = NULL WHERE id = ?2");
                     sqlx::query(sqlx::AssertSqlSafe(sql))
                         .bind(error)
                         .bind(id)
@@ -584,7 +460,7 @@ impl OutboxStore for SqlOutbox {
                 }
                 #[cfg(feature = "postgres")]
                 SqlPool::Postgres(pool) => {
-                    let sql = format!("UPDATE \"{t}\" SET status = '{OUTBOX_STATUS_FAILED}', last_error = $1{clear_lease} WHERE id = $2");
+                    let sql = format!("UPDATE \"{t}\" SET status = '{OUTBOX_STATUS_FAILED}', last_error = $1, locked_until = NULL WHERE id = $2");
                     sqlx::query(sqlx::AssertSqlSafe(sql))
                         .bind(error)
                         .bind(id)
@@ -603,26 +479,18 @@ impl OutboxStore for SqlOutbox {
                 return Ok(Vec::new());
             }
             let limit_i64 = i64::try_from(limit).unwrap_or(i64::MAX);
-            let cols = self.select_cols();
             let t = &self.table;
-            let has_locked = self.has_locked_until();
             match &self.read_pool {
                 SqlPool::Sqlite(pool) => {
-                    let sql = format!("SELECT {cols} FROM \"{t}\" WHERE status = '{OUTBOX_STATUS_FAILED}' ORDER BY id DESC LIMIT ?1");
+                    let sql = format!("SELECT {SELECT_COLS} FROM \"{t}\" WHERE status = '{OUTBOX_STATUS_FAILED}' ORDER BY id DESC LIMIT ?1");
                     let rows = sqlx::query(sqlx::AssertSqlSafe(sql)).bind(limit_i64).fetch_all(pool).await.map_err(sql_err)?;
-                    rows.iter()
-                        .map(|r| row_from_sqlite(r, has_locked))
-                        .collect::<Result<Vec<_>, _>>()
-                        .map_err(sql_err)
+                    rows.iter().map(row_from_sqlite).collect::<Result<Vec<_>, _>>().map_err(sql_err)
                 }
                 #[cfg(feature = "postgres")]
                 SqlPool::Postgres(pool) => {
-                    let sql = format!("SELECT {cols} FROM \"{t}\" WHERE status = '{OUTBOX_STATUS_FAILED}' ORDER BY id DESC LIMIT $1");
+                    let sql = format!("SELECT {SELECT_COLS} FROM \"{t}\" WHERE status = '{OUTBOX_STATUS_FAILED}' ORDER BY id DESC LIMIT $1");
                     let rows = sqlx::query(sqlx::AssertSqlSafe(sql)).bind(limit_i64).fetch_all(pool).await.map_err(sql_err)?;
-                    rows.iter()
-                        .map(|r| row_from_postgres(r, has_locked))
-                        .collect::<Result<Vec<_>, _>>()
-                        .map_err(sql_err)
+                    rows.iter().map(row_from_postgres).collect::<Result<Vec<_>, _>>().map_err(sql_err)
                 }
             }
         })
@@ -643,11 +511,10 @@ impl OutboxStore for SqlOutbox {
     fn replay_failed(&self, id: i64, now_ms: i64) -> BoxFuture<'_, Result<bool, OutboxError>> {
         Box::pin(async move {
             let t = &self.table;
-            let clear_lease = if self.has_locked_until() { ", locked_until = NULL" } else { "" };
             let affected = match &self.write_pool {
                 SqlPool::Sqlite(pool) => {
                     let sql = format!(
-                        "UPDATE \"{t}\" SET status = '{OUTBOX_STATUS_PENDING}', attempts = 0, available_at = ?1, last_error = NULL{clear_lease} \
+                        "UPDATE \"{t}\" SET status = '{OUTBOX_STATUS_PENDING}', attempts = 0, available_at = ?1, last_error = NULL, locked_until = NULL \
                          WHERE id = ?2 AND status = '{OUTBOX_STATUS_FAILED}'"
                     );
                     sqlx::query(sqlx::AssertSqlSafe(sql))
@@ -661,7 +528,7 @@ impl OutboxStore for SqlOutbox {
                 #[cfg(feature = "postgres")]
                 SqlPool::Postgres(pool) => {
                     let sql = format!(
-                        "UPDATE \"{t}\" SET status = '{OUTBOX_STATUS_PENDING}', attempts = 0, available_at = $1, last_error = NULL{clear_lease} \
+                        "UPDATE \"{t}\" SET status = '{OUTBOX_STATUS_PENDING}', attempts = 0, available_at = $1, last_error = NULL, locked_until = NULL \
                          WHERE id = $2 AND status = '{OUTBOX_STATUS_FAILED}'"
                     );
                     sqlx::query(sqlx::AssertSqlSafe(sql))
@@ -680,11 +547,10 @@ impl OutboxStore for SqlOutbox {
     fn replay_all_failed(&self, now_ms: i64) -> BoxFuture<'_, Result<u64, OutboxError>> {
         Box::pin(async move {
             let t = &self.table;
-            let clear_lease = if self.has_locked_until() { ", locked_until = NULL" } else { "" };
             let affected = match &self.write_pool {
                 SqlPool::Sqlite(pool) => {
                     let sql = format!(
-                        "UPDATE \"{t}\" SET status = '{OUTBOX_STATUS_PENDING}', attempts = 0, available_at = ?1, last_error = NULL{clear_lease} \
+                        "UPDATE \"{t}\" SET status = '{OUTBOX_STATUS_PENDING}', attempts = 0, available_at = ?1, last_error = NULL, locked_until = NULL \
                          WHERE status = '{OUTBOX_STATUS_FAILED}'"
                     );
                     sqlx::query(sqlx::AssertSqlSafe(sql))
@@ -697,7 +563,7 @@ impl OutboxStore for SqlOutbox {
                 #[cfg(feature = "postgres")]
                 SqlPool::Postgres(pool) => {
                     let sql = format!(
-                        "UPDATE \"{t}\" SET status = '{OUTBOX_STATUS_PENDING}', attempts = 0, available_at = $1, last_error = NULL{clear_lease} \
+                        "UPDATE \"{t}\" SET status = '{OUTBOX_STATUS_PENDING}', attempts = 0, available_at = $1, last_error = NULL, locked_until = NULL \
                          WHERE status = '{OUTBOX_STATUS_FAILED}'"
                     );
                     sqlx::query(sqlx::AssertSqlSafe(sql))
@@ -723,7 +589,7 @@ impl OutboxStore for SqlOutbox {
                 SqlPool::Sqlite(pool) => {
                     let sql = format!(
                         "DELETE FROM \"{t}\" WHERE id IN ( \
-                             SELECT id FROM \"{t}\" WHERE status = '{OUTBOX_STATUS_DONE}' AND created_at < ?1 ORDER BY id ASC LIMIT ?2 \
+                             SELECT id FROM \"{t}\" WHERE status = '{OUTBOX_STATUS_DONE}' AND created_at < ?1 ORDER BY created_at ASC, id ASC LIMIT ?2 \
                          )"
                     );
                     sqlx::query(sqlx::AssertSqlSafe(sql))
@@ -738,7 +604,7 @@ impl OutboxStore for SqlOutbox {
                 SqlPool::Postgres(pool) => {
                     let sql = format!(
                         "DELETE FROM \"{t}\" WHERE id IN ( \
-                             SELECT id FROM \"{t}\" WHERE status = '{OUTBOX_STATUS_DONE}' AND created_at < $1 ORDER BY id ASC LIMIT $2 \
+                             SELECT id FROM \"{t}\" WHERE status = '{OUTBOX_STATUS_DONE}' AND created_at < $1 ORDER BY created_at ASC, id ASC LIMIT $2 \
                          )"
                     );
                     sqlx::query(sqlx::AssertSqlSafe(sql))
@@ -756,25 +622,17 @@ impl OutboxStore for SqlOutbox {
 
     fn list_all(&self) -> BoxFuture<'_, Result<Vec<OutboxItem>, OutboxError>> {
         Box::pin(async move {
-            let cols = self.select_cols();
             let t = &self.table;
-            let has_locked = self.has_locked_until();
-            let sql = format!("SELECT {cols} FROM \"{t}\" ORDER BY id ASC");
+            let sql = format!("SELECT {SELECT_COLS} FROM \"{t}\" ORDER BY id ASC");
             match &self.read_pool {
                 SqlPool::Sqlite(pool) => {
                     let rows = sqlx::query(sqlx::AssertSqlSafe(sql)).fetch_all(pool).await.map_err(sql_err)?;
-                    rows.iter()
-                        .map(|r| row_from_sqlite(r, has_locked))
-                        .collect::<Result<Vec<_>, _>>()
-                        .map_err(sql_err)
+                    rows.iter().map(row_from_sqlite).collect::<Result<Vec<_>, _>>().map_err(sql_err)
                 }
                 #[cfg(feature = "postgres")]
                 SqlPool::Postgres(pool) => {
                     let rows = sqlx::query(sqlx::AssertSqlSafe(sql)).fetch_all(pool).await.map_err(sql_err)?;
-                    rows.iter()
-                        .map(|r| row_from_postgres(r, has_locked))
-                        .collect::<Result<Vec<_>, _>>()
-                        .map_err(sql_err)
+                    rows.iter().map(row_from_postgres).collect::<Result<Vec<_>, _>>().map_err(sql_err)
                 }
             }
         })

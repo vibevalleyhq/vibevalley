@@ -219,10 +219,31 @@ impl Media {
     }
 
     pub(super) async fn understand(self: &Arc<Self>, r: &Record, request: &MediaUnderstandingRequest, account: &Account, stop: &Stop) {
+        const UPLOAD_CONCURRENCY: usize = 3;
         let id = r.id();
-        let mut files = vec![];
-        for input in &r.inputs {
-            match self.upload(id, input, account, stop).await {
+        let results: Vec<Result<String, Outcome>> = if r.inputs.len() <= 1 {
+            let mut out = Vec::with_capacity(r.inputs.len());
+            for input in &r.inputs {
+                out.push(self.upload(id, input, account, stop).await);
+            }
+            out
+        } else {
+            let media = Arc::clone(self);
+            let job_id = id.to_owned();
+            let acct = account.clone();
+            let stop_flag = stop.clone();
+            v_core::task::map_bounded(UPLOAD_CONCURRENCY, r.inputs.clone(), move |input| {
+                let media = Arc::clone(&media);
+                let job_id = job_id.clone();
+                let acct = acct.clone();
+                let stop_flag = stop_flag.clone();
+                async move { media.upload(&job_id, &input, &acct, &stop_flag).await }
+            })
+            .await
+        };
+        let mut files = Vec::with_capacity(results.len());
+        for res in results {
+            match res {
                 Ok(file) => files.push(file),
                 Err(outcome) => {
                     let (phase, key) = match outcome {

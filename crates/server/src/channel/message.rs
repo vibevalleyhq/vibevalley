@@ -203,6 +203,7 @@ impl Chat {
                 &mut inner,
                 Write {
                     reply_to: s.reply,
+                    read_by: Some(s.from.clone()),
                     meta: Some(Meta {
                         run: s.run.clone(),
                         ..Meta::default()
@@ -211,12 +212,6 @@ impl Chat {
                 },
             )
             .await?;
-        let n = written.row.number;
-        {
-            let mut wtx = WriteTx::begin(&mut inner, self.host.as_ref()).await?;
-            wtx.set_read(&s.from, &channel, n, self.host.now()).await?;
-            wtx.commit().await?;
-        }
         Ok(Spoken::Sent {
             message: Box::new(to_message(&written.row)),
             target,

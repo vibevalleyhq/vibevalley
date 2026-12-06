@@ -27,7 +27,7 @@ pub use engine::{
     connect_sqlite_pool, connect_sqlite_split_pools, connect_sqlite_url, parse_sqlite_url, redact_db_url, sqlite_file_url,
 };
 pub use migrate::{SqlMigration, has_pending_migrations, pending_migrations, run_migrations};
-pub use outbox::{DEFAULT_OUTBOX_TABLE, OutboxLeaseMode, SqlOutbox, enqueue_outbox_sql, ensure_outbox_table_sql};
+pub use outbox::{DEFAULT_OUTBOX_TABLE, SqlOutbox, enqueue_outbox_sql, ensure_outbox_table_sql};
 pub use qb::{
     ExecRef, FromSqlCell, FromSqlRow, FromSqlValue, InsertBuilder, IntoExec, IntoSqlVal, Json, QbError, RawQuery, RowSetter, SharedTx, SqlNullKind,
     SqlNullType, SqlRow, SqlTx, SqlVal, TableDef, TableQuery, UpdateBuilder, UpdateCasBuilder, UpsertBuilder, UpsertSpec, exec_raw_sql, exec_sql,

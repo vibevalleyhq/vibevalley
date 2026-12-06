@@ -54,8 +54,8 @@ pub(super) struct ResourceReadArgs {
 
 pub(super) async fn resource_read(f: &ToolRegistry, who: &Who, a: ResourceReadArgs) -> Result<String, String> {
     let reader = match who {
-        Who::Helper(me) => Some((**me).clone()),
-        Who::Orchestrator(_) => None,
+        Who::Helper { session: me, .. } => Some((**me).clone()),
+        Who::Orchestrator(_) | Who::LocalReadOnly => None,
     };
     f.resource
         .read(
@@ -91,7 +91,8 @@ pub(super) async fn image_for_who(f: &ToolRegistry, who: &Who, req: MediaImageRe
             };
             json_string(&f.note.media.image(req, source).await.tool_msg()?)
         }
-        Who::Helper(_) => json_string(&f.note.media.create_image_for_caller(Caller::Session, req).await.tool_msg()?),
+        Who::Helper { .. } => json_string(&f.note.media.create_image_for_caller(Caller::Session, req).await.tool_msg()?),
+        Who::LocalReadOnly => Err(replies().dispatch.unknown_caller.clone()),
     }
 }
 
@@ -126,11 +127,12 @@ pub(super) async fn library_add(f: &ToolRegistry, who: &Who, req: LibraryAddRequ
             session: None,
             dir: None,
         },
-        Who::Helper(me) => AddedBy::Agent {
+        Who::Helper { session: me, .. } => AddedBy::Agent {
             agent: me.profile.clone().unwrap_or_default(),
             session: Some(me.id.clone()),
             dir: me.cwd.as_deref().map(PathBuf::from),
         },
+        Who::LocalReadOnly => return Err(replies().dispatch.unknown_caller.clone()),
     };
     let item = f.note.library.add(&req, &by).await.map_err(|e| render(&c.failed, &[("msg", &e.message)]))?;
     Ok(render(&c.library_added, &[("name", &item.attachment.name), ("id", &item.attachment.id)]))
@@ -141,7 +143,7 @@ pub(super) async fn note_list(f: &ToolRegistry, who: &Who, a: NoteListArgs) -> R
         Some(r) => Some(f.issue(r).await?.id),
         None => None,
     };
-    if let (Who::Helper(me), None) = (who, given(&a.channel)) {
+    if let (Who::Helper { session: me, .. }, None) = (who, given(&a.channel)) {
         issue = f.ctx.service.issue_for_session(&me.id).await.ok().flatten().map(|i| i.id);
     }
     json_string(&list_notes(f, a.channel, issue, a.note_type, a.parent_id).await.tool_msg()?)
@@ -182,7 +184,7 @@ pub(super) async fn note_create(f: &ToolRegistry, who: &Who, mut a: NoteCreateAr
                 None => None,
             };
         }
-        Who::Helper(me) => {
+        Who::Helper { session: me, .. } => {
             if let Some(content) = read_helper_file(f, me, &a.file).await? {
                 a.req.content = Some(content);
             }
@@ -190,6 +192,7 @@ pub(super) async fn note_create(f: &ToolRegistry, who: &Who, mut a: NoteCreateAr
                 a.req.issue = f.ctx.service.issue_for_session(&me.id).await.ok().flatten().map(|i| i.id);
             }
         }
+        Who::LocalReadOnly => return Err(replies().dispatch.unknown_caller.clone()),
     }
     let maker = ToolCaller::from_who(who).maker();
     if let Some(ch) = given(&a.req.channel) {
@@ -206,7 +209,7 @@ pub(super) struct NoteVersionArgs {
 }
 
 pub(super) async fn note_version(f: &ToolRegistry, who: &Who, mut a: NoteVersionArgs) -> Result<String, String> {
-    if let Who::Helper(me) = who
+    if let Who::Helper { session: me, .. } = who
         && let Some(content) = read_helper_file(f, me, &a.file).await?
     {
         a.req.content = Some(content);

@@ -113,6 +113,10 @@ async fn upsert_link_exec(mut db: impl ReborrowExec, link: &CanonicalLink) -> Db
         .exec(db.as_exec())
         .await?;
 
+    if link.kind == RelationKind::HelperSession && link.source.entity_kind() == EntityKind::Issue && link.target.entity_kind() == EntityKind::Session {
+        super::session::set_owner_raw(db.as_exec(), tid, "issue", sid).await?;
+    }
+
     Ok(EntityLink {
         id: synthetic_link_id(sk.as_str(), sid, k.as_str(), tk.as_str(), tid),
         source_kind: link.source.entity_kind(),

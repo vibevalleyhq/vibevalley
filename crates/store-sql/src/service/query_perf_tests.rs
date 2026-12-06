@@ -190,6 +190,14 @@ async fn sqlite_explain_query_plan_guards_prevent_full_table_scan_regressions() 
     assert_no_table_scan(&session_plan, "session", "session_all");
     assert_no_temp_btree_sort(&session_plan, "session_all");
 
+    let session_owner_plan = sqlite_explain_lines(
+        &svc,
+        "SELECT id FROM session WHERE owner_type = 'issue' AND owner_id = 'iss-1' AND departed = 0 ORDER BY hired_at DESC",
+    )
+    .await;
+    assert_no_table_scan(&session_owner_plan, "session", "session_by_owner");
+    assert_no_temp_btree_sort(&session_owner_plan, "session_by_owner");
+
     let run_plan = sqlite_explain_lines(
         &svc,
         "SELECT subagent_summary FROM session_run WHERE session = 's1' ORDER BY started_at DESC, id DESC LIMIT 1",
@@ -256,6 +264,38 @@ async fn sqlite_explain_query_plan_guards_prevent_full_table_scan_regressions() 
     .await;
     assert_no_table_scan(&outbox_plan, "outbox_item", "outbox_claim");
     assert_no_temp_btree_sort(&outbox_plan, "outbox_claim");
+
+    let conn_outbox_due_plan = sqlite_explain_lines(
+        &svc,
+        "SELECT seq FROM connector_outbox WHERE connector = 'weixin' AND state = 'pending' AND available_at <= 1000 ORDER BY available_at ASC, seq ASC LIMIT 32",
+    )
+    .await;
+    assert_no_table_scan(&conn_outbox_due_plan, "connector_outbox", "connector_outbox_waiting");
+    assert_no_temp_btree_sort(&conn_outbox_due_plan, "connector_outbox_waiting");
+
+    let outbox_prune_plan = sqlite_explain_lines(
+        &svc,
+        "SELECT id FROM outbox_item WHERE status = 'done' AND created_at < 1000 ORDER BY created_at ASC, id ASC LIMIT 32",
+    )
+    .await;
+    assert_no_table_scan(&outbox_prune_plan, "outbox_item", "outbox_done_prune");
+    assert_no_temp_btree_sort(&outbox_prune_plan, "outbox_done_prune");
+
+    let mailbox_prune_plan = sqlite_explain_lines(
+        &svc,
+        "SELECT id FROM session_mailbox WHERE status NOT IN ('pending', 'claimed') AND updated_at < 1000 ORDER BY updated_at ASC, id ASC LIMIT 32",
+    )
+    .await;
+    assert_no_table_scan(&mailbox_prune_plan, "session_mailbox", "mailbox_settled_prune");
+    assert_no_temp_btree_sort(&mailbox_prune_plan, "mailbox_settled_prune");
+
+    let delivery_prune_plan = sqlite_explain_lines(
+        &svc,
+        "SELECT id FROM channel_delivery WHERE status <> 'pending' AND settled_at IS NOT NULL AND settled_at < 1000 ORDER BY settled_at ASC, id ASC LIMIT 32",
+    )
+    .await;
+    assert_no_table_scan(&delivery_prune_plan, "channel_delivery", "delivery_settled_prune");
+    assert_no_temp_btree_sort(&delivery_prune_plan, "delivery_settled_prune");
 
     let att_fts_plan = sqlite_explain_lines(
         &svc,
@@ -465,7 +505,7 @@ async fn run_scale_and_search_suite(svc: &Service, issue_count: i64, event_count
             id: format!("mem-s-{i}"),
             agent: "coder".to_owned(),
             kind: MemoryKind::Note,
-            scope: "global".to_owned(),
+            scope: "agent".to_owned(),
             title: Some(if i == 17 { "SQLite PRAGMA 调优".to_owned() } else { format!("Note {i}") }),
             body: if i == 17 {
                 "Use cache_size=-32000 and mmap_size for low-latency reads".to_owned()

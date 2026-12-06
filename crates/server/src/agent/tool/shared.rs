@@ -48,7 +48,10 @@ impl<'a> ToolCaller<'a> {
     pub(super) fn from_who(who: &'a Who) -> Self {
         match who {
             Who::Orchestrator(route) => Self::Orchestrator(route),
-            Who::Helper(session) => Self::Helper(session),
+            Who::Helper { session, .. } => Self::Helper(session),
+            Who::LocalReadOnly => Self::ExternalMcp {
+                origin: Some("local:readonly"),
+            },
         }
     }
 

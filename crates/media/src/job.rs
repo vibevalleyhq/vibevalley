@@ -797,10 +797,7 @@ impl Media {
                     require_exact_size: true,
                     stop,
                 },
-                |bytes, kind_check| {
-                    let facts = super::validate::audio_facts(bytes.clone(), kind_check).map_err(|e| e.message)?;
-                    Ok((bytes, facts))
-                },
+                |bytes, kind_check| super::validate::audio_facts_owned(bytes, kind_check).map_err(|e| e.message),
             )
             .await?;
         let name = format!("moss-{id}.{}", format.as_str());

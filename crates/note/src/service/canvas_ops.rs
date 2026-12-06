@@ -9,7 +9,7 @@ use vibevalley_protocol::{
     NoteFileEncoding, NoteFileWriteItem, NotePresence, NotePresenceKind, NotePresenceUpdateRequest, NoteType, WhiteboardTemplateMode,
 };
 
-use super::collab_ops::{commit_meta_for_maker, upsert_file_for_write};
+use super::collab_ops::{commit_meta_for_maker, write_board_json_entry_only};
 use super::commit_tx::{NoteTxAction, NoteTxCommit, apply_origin_override};
 use super::{Maker, NoteManager, is_user_actor, new_id, refused};
 use crate::canvas::{
@@ -152,7 +152,7 @@ impl NoteManager {
                     .await?;
 
                 sync_canvas_patches_into_doc(&ctx.doc, &board, &changed_elements).internal_ctx("collab sync canvas elements")?;
-                upsert_file_for_write(&ctx.doc, BOARD_FILE_PATH, "application/json", encoded.as_bytes())?;
+                write_board_json_entry_only(&ctx.doc)?;
 
                 let effective_summary = summary.map(str::trim).filter(|s| !s.is_empty()).unwrap_or(default_summary).to_owned();
                 let mut meta = commit_meta_for_maker(maker, Some(effective_summary), ctx.at);

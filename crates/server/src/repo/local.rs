@@ -300,7 +300,32 @@ impl Repo {
     }
 
     pub async fn find(&self, name: &str) -> Option<RepoFolder> {
-        self.list().await.into_iter().find(|p| p.name == name)
+        let trimmed = name.trim();
+        if trimmed.is_empty() || trimmed.starts_with('.') || trimmed.contains('/') || trimmed.contains('\\') {
+            return None;
+        }
+        let local = self.root.join(trimmed);
+        if tokio::fs::metadata(&local).await.is_ok_and(|m| m.is_dir()) {
+            let git = tokio::fs::try_exists(local.join(".git")).await.unwrap_or(false);
+            return Some(RepoFolder {
+                name: trimmed.to_owned(),
+                path: local,
+                git,
+                external: false,
+            });
+        }
+        if let Some(mounted) = self.mounted_path(trimmed)
+            && tokio::fs::metadata(&mounted).await.is_ok_and(|m| m.is_dir())
+        {
+            let git = tokio::fs::try_exists(mounted.join(".git")).await.unwrap_or(false);
+            return Some(RepoFolder {
+                name: trimmed.to_owned(),
+                path: mounted,
+                git,
+                external: true,
+            });
+        }
+        None
     }
 
     /// Resolves a repo hint (registered name, mounted repo, or existing local directory path)
@@ -508,14 +533,36 @@ impl Repo {
             }
         };
 
-        let mut files: Vec<vibevalley_protocol::ChangedFile> = uncommitted_diffs.into_iter().map(&format_file_diff).collect();
-        let mut seen: std::collections::HashSet<String> = files.iter().map(|f| f.path.clone()).collect();
+        // Merge committed and uncommitted diffs per path so reviewers never lose committed hunks
+        // when a file also has uncommitted edits.
+        let mut by_path: BTreeMap<String, vibevalley_protocol::ChangedFile> = BTreeMap::new();
         for f in committed_diffs {
             let cf = format_file_diff(f);
-            if seen.insert(cf.path.clone()) {
-                files.push(cf);
+            by_path.insert(cf.path.clone(), cf);
+        }
+        for f in uncommitted_diffs {
+            let cf = format_file_diff(f);
+            match by_path.get_mut(&cf.path) {
+                Some(existing) => {
+                    existing.added = existing.added.saturating_add(cf.added);
+                    existing.removed = existing.removed.saturating_add(cf.removed);
+                    existing.patch = match (existing.patch.take(), cf.patch) {
+                        (Some(mut a), Some(b)) => {
+                            if !a.ends_with('\n') {
+                                a.push('\n');
+                            }
+                            a.push_str(&b);
+                            Some(a)
+                        }
+                        (a, b) => a.or(b),
+                    };
+                }
+                None => {
+                    by_path.insert(cf.path.clone(), cf);
+                }
             }
         }
+        let files: Vec<vibevalley_protocol::ChangedFile> = by_path.into_values().collect();
         let commits: Vec<vibevalley_protocol::Commit> = git_commits
             .into_iter()
             .map(|c| vibevalley_protocol::Commit {
@@ -524,9 +571,30 @@ impl Repo {
                 at: c.time.saturating_mul(1000),
             })
             .collect();
-        let revision = status.head.as_deref().map(|head| vibevalley_protocol::ReviewRevision {
-            base_commit: head.to_string(),
-            tree: String::new(),
+        // Compute a deterministic SHA-256 fingerprint over HEAD + all changed file diffs so
+        // `Board::verify_approval` detects any post-review committed or uncommitted edits.
+        let revision = status.head.as_deref().map(|head| {
+            let mut material = String::with_capacity(128 + files.len() * 64);
+            material.push_str(head);
+            material.push('\n');
+            for f in &files {
+                material.push_str(&f.path);
+                material.push('\0');
+                material.push_str(&f.status);
+                material.push('\0');
+                material.push_str(&f.added.to_string());
+                material.push(':');
+                material.push_str(&f.removed.to_string());
+                material.push('\0');
+                if let Some(patch) = &f.patch {
+                    material.push_str(patch);
+                }
+                material.push('\n');
+            }
+            vibevalley_protocol::ReviewRevision {
+                base_commit: head.to_string(),
+                tree: v_core::core::secret::sha256_hex(material.as_bytes()),
+            }
         });
         Ok(vibevalley_protocol::Changes {
             repo: repo_label.to_string(),
@@ -560,7 +628,7 @@ impl Repo {
         let pull_request = self.capability(&p.name);
         let summary = summary_of(p, max_sessions, pull_request).await;
         if !summary.name.is_empty() {
-            self.state.lock().health_inputs.insert(summary.name.clone(), summary.last.map(|s| s * 1000));
+            self.state.lock().health_inputs.insert(summary.name.clone(), summary.last);
         }
         summary
     }
@@ -572,11 +640,7 @@ impl Repo {
             for p in folders {
                 out.push(self.summary(p).await);
             }
-            let next: BTreeMap<String, Option<i64>> = out
-                .iter()
-                .filter(|s| !s.name.is_empty())
-                .map(|s| (s.name.clone(), s.last.map(|sec| sec * 1000)))
-                .collect();
+            let next: BTreeMap<String, Option<i64>> = out.iter().filter(|s| !s.name.is_empty()).map(|s| (s.name.clone(), s.last)).collect();
             self.state.lock().health_inputs = next;
             return out;
         }
@@ -592,11 +656,7 @@ impl Repo {
             summary_of(p, max_sessions, pull_request).await
         })
         .await;
-        let next: BTreeMap<String, Option<i64>> = summaries
-            .iter()
-            .filter(|s| !s.name.is_empty())
-            .map(|s| (s.name.clone(), s.last.map(|sec| sec * 1000)))
-            .collect();
+        let next: BTreeMap<String, Option<i64>> = summaries.iter().filter(|s| !s.name.is_empty()).map(|s| (s.name.clone(), s.last)).collect();
         self.state.lock().health_inputs = next;
         summaries
     }

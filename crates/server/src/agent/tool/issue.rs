@@ -62,7 +62,7 @@ async fn authorize_orchestrator(f: &ToolRegistry, route: &Route, tier: AuthTier)
 async fn authorize_who(f: &ToolRegistry, who: &Who, tier: AuthTier) -> Result<(), String> {
     match who {
         Who::Orchestrator(route) => authorize_orchestrator(f, route, tier).await,
-        Who::Helper(_) => Err(replies().issue.auth_helper_denied.clone()),
+        Who::Helper { .. } | Who::LocalReadOnly => Err(replies().issue.auth_helper_denied.clone()),
     }
 }
 
@@ -172,14 +172,13 @@ pub(super) async fn review(f: &ToolRegistry, who: &Who, a: ReviewArgs) -> Result
     let rep = &replies().issue;
     match who {
         Who::Orchestrator(_) => authorize_who(f, who, AuthTier::Update).await?,
-        Who::Helper(h) => {
+        Who::Helper { session: h, mode } => {
             let helper_issue = f.ctx.service.issue_for_session(&h.id).await.ok().flatten();
-            if f.session_mode(h).await != crate::agent::runtime::RunMode::ReadOnlyReview
-                || helper_issue.as_ref().map(|i| i.id.as_str()) != Some(item.id.as_str())
-            {
+            if *mode != crate::agent::runtime::RunMode::ReadOnlyReview || helper_issue.as_ref().map(|i| i.id.as_str()) != Some(item.id.as_str()) {
                 return Err(rep.review_only_reviewer.clone());
             }
         }
+        Who::LocalReadOnly => return Err(rep.review_only_reviewer.clone()),
     }
     let input = IssueReviewInput {
         revision: None,
@@ -310,8 +309,8 @@ pub(super) async fn update(f: &ToolRegistry, who: &Who, a: UpdateArgs) -> Result
         Err(why) => return Ok(why),
     };
     let helper_owns_issue = match who {
-        Who::Helper(h) => f.ctx.service.issue_for_session(&h.id).await.ok().flatten().is_some_and(|i| i.id == item.id),
-        Who::Orchestrator(_) => false,
+        Who::Helper { session: h, .. } => f.ctx.service.issue_for_session(&h.id).await.ok().flatten().is_some_and(|i| i.id == item.id),
+        Who::Orchestrator(_) | Who::LocalReadOnly => false,
     };
     let helper_receipt_only = helper_owns_issue
         && a.delivery_receipt.is_some()
@@ -549,9 +548,9 @@ pub(super) async fn create(f: &ToolRegistry, who: &Who, a: CreateArgs) -> Result
     })
 }
 
-async fn helper_issue(f: &ToolRegistry, who: &Who) -> Result<(vibevalley_protocol::Session, Issue), String> {
+async fn helper_issue(f: &ToolRegistry, who: &Who) -> Result<(vibevalley_protocol::Session, RunMode, Issue), String> {
     let rep = &replies().issue;
-    let Who::Helper(me) = who else {
+    let Who::Helper { session: me, mode } = who else {
         return Err(rep.helper_only.clone());
     };
     let issue = f
@@ -562,7 +561,7 @@ async fn helper_issue(f: &ToolRegistry, who: &Who) -> Result<(vibevalley_protoco
         .ok()
         .flatten()
         .ok_or_else(|| rep.not_issue_helper.clone())?;
-    Ok(((**me).clone(), issue))
+    Ok(((**me).clone(), *mode, issue))
 }
 
 #[derive(Deserialize, JsonSchema)]
@@ -600,9 +599,8 @@ pub(super) async fn split(f: &ToolRegistry, who: &Who, a: SplitArgs) -> Result<S
     if let Who::Orchestrator(route) = who {
         authorize_orchestrator(f, route, AuthTier::Split).await?;
     }
-    let (me, mut issue) = helper_issue(f, who).await?;
+    let (_me, mode, mut issue) = helper_issue(f, who).await?;
     let rep = &replies().issue;
-    let mode = RunMode::from_session_issue(&me, Some(&issue));
     if mode != RunMode::Execution {
         return Err(render(&rep.split_read_only, &[("mode", mode.label_zh())]));
     }
@@ -667,10 +665,9 @@ pub(super) struct ReportArgs {
 
 pub(super) async fn report(f: &ToolRegistry, who: &Who, a: ReportArgs) -> Result<String, String> {
     let rep = &replies().issue;
-    let Ok((me, issue)) = helper_issue(f, who).await else {
+    let Ok((me, mode, issue)) = helper_issue(f, who).await else {
         return Ok(rep.report_not_issue_helper.clone());
     };
-    let mode = RunMode::from_session_issue(&me, Some(&issue));
     if mode == RunMode::Drafting {
         return Err(rep.report_drafting_denied.clone());
     }
@@ -729,7 +726,7 @@ pub(super) async fn pr_submit(f: &ToolRegistry, who: &Who, a: PrArgs) -> Result<
 }
 
 async fn submit(f: &ToolRegistry, who: &Who, summary: Option<&str>) -> Result<Option<DeliveryReceipt>, String> {
-    let (me, issue) = helper_issue(f, who).await.map_err(|_| t("server.issue.prSubmitNotCurrent", &[]))?;
+    let (me, _mode, issue) = helper_issue(f, who).await.map_err(|_| t("server.issue.prSubmitNotCurrent", &[]))?;
     if issue.mandate.strength != MandateStrength::Explicit || !issue.mandate.auto_submit_pr {
         return Err(t("server.issue.prSubmitNotAllowed", &[]));
     }

@@ -6,7 +6,7 @@ use vibevalley_protocol::{
     NoteFileListResult, NoteFileWriteRequest, NoteFileWriteResult, Suggestion, SuggestionChange,
 };
 
-use super::collab_ops::{BatchKey, sha256_hex_bytes, upsert_file_for_write};
+use super::collab_ops::{BatchKey, sha256_hex_bytes, upsert_asset_ref, upsert_file_for_write};
 use super::commit_tx::{NoteTxAction, NoteTxCommit, NoteTxOutcome, apply_origin_override};
 use super::{Maker, NoteManager, is_user_actor, new_id, refused};
 use crate::collab::CommitMeta;
@@ -198,7 +198,9 @@ impl NoteManager {
                     if m.path == "manifest.json" {
                         saw_manifest = true;
                     }
-                    if let Some(bytes) = self.storage.read_raw_entry(&ctx.row.id, &m.path).await? {
+                    if m.path.starts_with("asset/") {
+                        upsert_asset_ref(&ctx.doc, &m.path, &m.mime, &m.hash)?;
+                    } else if let Some(bytes) = self.storage.read_raw_entry(&ctx.row.id, &m.path).await? {
                         upsert_file_for_write(&ctx.doc, &m.path, &m.mime, &bytes)?;
                         fresh_disk.insert(m.path.clone(), bytes);
                     }
@@ -266,7 +268,7 @@ impl NoteManager {
                 if req.summary.is_some() {
                     effective_meta.summary = req.summary.clone();
                 }
-                let fresh_disk = self.storage.read_all_raw(&ctx.row.id, None).await?;
+                let fresh_disk = self.storage.read_structure_files(&ctx.row.id, None).await?;
 
                 Ok(NoteTxAction::<_, std::convert::Infallible>::commit(
                     NoteTxCommit::with_commit(ctx.doc, fresh_disk, effective_meta).deleted(vec![path.clone()]),

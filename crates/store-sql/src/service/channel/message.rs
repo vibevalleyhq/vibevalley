@@ -105,12 +105,36 @@ async fn messages_cursor_impl<'a>(db: impl IntoExec<'a>, channel_id: &str, col: 
     Ok(q.limit(limit_usize(n)).get(db).await?.into_iter().map(msg_row_from_model).collect())
 }
 
+#[derive(serde::Deserialize)]
+struct MetaAttachments {
+    #[serde(default)]
+    attachments: Vec<MetaAttachmentItem>,
+}
+
+#[derive(serde::Deserialize)]
+struct MetaAttachmentItem {
+    #[serde(rename = "type", default)]
+    mime: String,
+}
+
+fn meta_attachment_flags(meta: Option<&str>) -> (bool, bool) {
+    let Some(raw) = meta else {
+        return (false, false);
+    };
+    let Ok(parsed) = serde_json::from_str::<MetaAttachments>(raw) else {
+        return (false, false);
+    };
+    let has_file = !parsed.attachments.is_empty();
+    let has_image = parsed.attachments.iter().any(|a| a.mime.starts_with("image/"));
+    (has_file, has_image)
+}
+
 fn meta_has_file(meta: Option<&str>) -> bool {
-    meta.is_some_and(|m| m.contains("\"attachments\""))
+    meta_attachment_flags(meta).0
 }
 
 fn meta_has_image(meta: Option<&str>) -> bool {
-    meta.is_some_and(|m| m.contains("\"type\":\"image/"))
+    meta_attachment_flags(meta).1
 }
 
 fn body_has_link(body: &str) -> bool {
@@ -397,6 +421,13 @@ pub(super) async fn edit_message_impl(tx: &Tx, id: &str, body: &str, at: i64, re
 
 pub(super) async fn delete_message_impl(tx: &Tx, id: &str, at: i64, revision: i64) -> DbResult<()> {
     let mut guard = tx.lock().await;
+    let channel_id: Option<String> = {
+        let mut q = RawQuery::new(tx.backend());
+        q.sql("SELECT \"channel_id\" FROM \"channel_message\" WHERE \"id\" = ")
+            .bind(SqlVal::Text(id.to_owned()))
+            .sql(" AND \"deleted_at\" IS NULL");
+        q.query_optional(&mut *guard).await?.map(|row| row.get_index::<String>(0)).transpose()?
+    };
     table(channel_message::TABLE)
         .where_eq(msg_cols::id, id)
         .update(|s| {
@@ -412,6 +443,17 @@ pub(super) async fn delete_message_impl(tx: &Tx, id: &str, at: i64, revision: i6
         })
         .exec(&mut *guard)
         .await?;
+    if let Some(cid) = channel_id {
+        let mut dec = RawQuery::new(tx.backend());
+        dec.sql(
+            "UPDATE \"channel\" \
+             SET \"reply_count\" = CASE WHEN \"reply_count\" > 0 THEN \"reply_count\" - 1 ELSE 0 END \
+             WHERE \"id\" = ",
+        )
+        .bind(SqlVal::Text(cid))
+        .sql(" AND \"type\" = 'thread'");
+        dec.exec(&mut *guard).await?;
+    }
     Ok(())
 }
 
@@ -877,6 +919,43 @@ impl ChannelService {
             .await?)
     }
 
+    /// Loads recent Agent -> Agent waking deliveries that occurred after the last human
+    /// message in each channel, ordered oldest-first, to hydrate loop-guard [`Reach`] on startup.
+    pub async fn recent_agent_wakes_since_user(&self, limit: i64) -> DbResult<Vec<(String, ParticipantId, i64)>> {
+        if limit <= 0 {
+            return Ok(Vec::new());
+        }
+        let mut q = RawQuery::new(self.db.backend());
+        q.sql(
+            "SELECT d.\"channel_id\", d.\"recipient_kind\", d.\"recipient_id\", d.\"created_at\" \
+             FROM \"channel_delivery\" d \
+             JOIN \"channel_message\" m ON m.\"id\" = d.\"message_id\" \
+             WHERE d.\"wakes\" = 1 \
+               AND d.\"held_by\" IS NULL \
+               AND m.\"sender_kind\" = 'agent' \
+               AND d.\"recipient_kind\" IN ('agent', 'session') \
+               AND m.\"number\" > COALESCE( \
+                   (SELECT MAX(u.\"number\") FROM \"channel_message\" u \
+                    WHERE u.\"channel_id\" = d.\"channel_id\" AND u.\"sender_kind\" = 'user'), \
+                   0 \
+               ) \
+             ORDER BY d.\"id\" DESC \
+             LIMIT ",
+        )
+        .bind(SqlVal::Int(limit));
+        let rows = q.query_all(self.db.read_pool()).await?;
+        let mut out = Vec::with_capacity(rows.len());
+        for row in rows {
+            let channel_id = row.get_index::<String>(0)?;
+            let kind = row.get_index::<DbDeliveryRecipientKind>(1)?;
+            let recipient_id = row.get_index::<String>(2)?;
+            let created_at = row.get_index::<i64>(3)?;
+            out.push((channel_id, kind.into_participant(recipient_id), created_at));
+        }
+        out.reverse();
+        Ok(out)
+    }
+
     pub async fn settle_delivery(&self, id: i64, status: DeliveryStatus, at: i64) -> DbResult<()> {
         settle_delivery_impl(&self.db, id, status, at).await
     }
@@ -887,11 +966,47 @@ impl ChannelService {
 
     /// Deletes up to `limit` settled (`status != 'pending'`) delivery rows with `settled_at < before_ms`.
     pub async fn prune_settled_deliveries_batch(&self, before_ms: i64, limit: u64) -> DbResult<u64> {
-        super::super::prune_by_cutoff_batch(&self.db, channel_delivery::TABLE, deliv_cols::id, limit, |q| {
-            q.where_ne(deliv_cols::status, DbDeliveryStatus::Pending)
-                .where_not_null(deliv_cols::settled_at)
-                .where_lt(deliv_cols::settled_at, Some(before_ms))
-        })
-        .await
+        if limit == 0 {
+            return Ok(0);
+        }
+        let limit_i64 = i64::try_from(limit).unwrap_or(i64::MAX);
+        v_db::tx(self.db.as_ref())
+            .once(|tx| async move {
+                let mut guard = tx.conn().lock().await;
+                let mut q = RawQuery::new(tx.conn().backend());
+                // Literal `status <> 'pending' AND settled_at IS NOT NULL` + `ORDER BY settled_at ASC, id ASC`
+                // matches the partial index `channel_delivery_settled_prune`.
+                q.sql(
+                    "SELECT \"id\" FROM \"channel_delivery\" \
+                     WHERE \"status\" <> 'pending' AND \"settled_at\" IS NOT NULL AND \"settled_at\" < ",
+                )
+                .bind(SqlVal::Int(before_ms))
+                .sql(" ORDER BY \"settled_at\" ASC, \"id\" ASC LIMIT ")
+                .bind(SqlVal::Int(limit_i64));
+                let rows = q.query_all(&mut *guard).await?;
+                let mut ids = Vec::with_capacity(rows.len());
+                for row in rows {
+                    ids.push(row.get_index::<i64>(0)?);
+                }
+                super::super::delete_by_ids_chunked(&mut *guard, channel_delivery::TABLE, deliv_cols::id, &ids).await
+            })
+            .await
+    }
+}
+
+#[cfg(test)]
+mod meta_flag_tests {
+    use super::{meta_has_file, meta_has_image};
+
+    #[test]
+    fn empty_attachments_array_does_not_trigger_file_or_image_flags() {
+        assert!(!meta_has_file(None));
+        assert!(!meta_has_file(Some(r#"{"attachments":[]}"#)));
+        assert!(!meta_has_image(Some(r#"{"attachments":[]}"#)));
+        assert!(!meta_has_file(Some(r#"{"note":"literal \"attachments\" word"}"#)));
+        assert!(meta_has_file(Some(r#"{"attachments":[{"type":"application/pdf"}]}"#)));
+        assert!(!meta_has_image(Some(r#"{"attachments":[{"type":"application/pdf"}]}"#)));
+        assert!(meta_has_file(Some(r#"{"attachments":[{"type":"image/png"}]}"#)));
+        assert!(meta_has_image(Some(r#"{"attachments":[{"type":"image/png"}]}"#)));
     }
 }

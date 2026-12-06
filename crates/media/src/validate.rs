@@ -88,10 +88,61 @@ pub struct AudioFacts {
     pub seconds: f64,
 }
 
-/// Reads audio facts from in-memory bytes (a freshly fetched media result).
-pub fn audio_facts(bytes: Vec<u8>, mime: &str) -> Result<AudioFacts, ApiError> {
+/// Zero-copy `MediaSource` backed by `Arc<Vec<u8>>` so large audio buffers are never cloned for probing.
+struct SharedBytesSource {
+    bytes: std::sync::Arc<Vec<u8>>,
+    pos: usize,
+}
+
+impl std::io::Read for SharedBytesSource {
+    fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+        let remaining = self.bytes.get(self.pos..).unwrap_or(&[]);
+        let n = remaining.len().min(buf.len());
+        buf[..n].copy_from_slice(&remaining[..n]);
+        self.pos += n;
+        Ok(n)
+    }
+}
+
+impl std::io::Seek for SharedBytesSource {
+    fn seek(&mut self, pos: std::io::SeekFrom) -> std::io::Result<u64> {
+        let len = self.bytes.len() as i64;
+        let next = match pos {
+            std::io::SeekFrom::Start(n) => i64::try_from(n).unwrap_or(i64::MAX),
+            std::io::SeekFrom::End(d) => len.saturating_add(d),
+            std::io::SeekFrom::Current(d) => (self.pos as i64).saturating_add(d),
+        };
+        if next < 0 {
+            return Err(std::io::Error::new(std::io::ErrorKind::InvalidInput, "seek before start"));
+        }
+        self.pos = usize::try_from(next).unwrap_or(usize::MAX).min(self.bytes.len());
+        Ok(self.pos as u64)
+    }
+}
+
+impl symphonia::core::io::MediaSource for SharedBytesSource {
+    fn is_seekable(&self) -> bool {
+        true
+    }
+
+    fn byte_len(&self) -> Option<u64> {
+        Some(self.bytes.len() as u64)
+    }
+}
+
+/// Reads audio facts from in-memory bytes without cloning the buffer, returning the original `Vec<u8>`.
+pub fn audio_facts_owned(bytes: Vec<u8>, mime: &str) -> Result<(Vec<u8>, AudioFacts), ApiError> {
     use symphonia::core::io::MediaSourceStream;
-    inspect(MediaSourceStream::new(Box::new(std::io::Cursor::new(bytes)), Default::default()), mime)
+    let shared = std::sync::Arc::new(bytes);
+    let source = SharedBytesSource { bytes: shared.clone(), pos: 0 };
+    let facts = inspect(MediaSourceStream::new(Box::new(source), Default::default()), mime)?;
+    let recovered = std::sync::Arc::try_unwrap(shared).unwrap_or_else(|arc| (*arc).clone());
+    Ok((recovered, facts))
+}
+
+/// Reads audio facts from owned bytes when the caller does not need the buffer back.
+pub fn audio_facts(bytes: Vec<u8>, mime: &str) -> Result<AudioFacts, ApiError> {
+    audio_facts_owned(bytes, mime).map(|(_, facts)| facts)
 }
 
 fn inspect(source: symphonia::core::io::MediaSourceStream<'static>, mime: &str) -> Result<AudioFacts, ApiError> {
@@ -127,6 +178,16 @@ fn inspect(source: symphonia::core::io::MediaSourceStream<'static>, mime: &str) 
         bits,
         seconds,
     };
+    // O(1) header duration fast path when container metadata already reports frame count.
+    if let Some(num_frames) = track.num_frames
+        && num_frames > 0
+        && sample_rate > 0
+    {
+        let seconds = num_frames as f64 / f64::from(sample_rate);
+        if seconds > 0.0 && seconds.is_finite() && seconds <= 3600.0 {
+            return Ok(facts(seconds));
+        }
+    }
     let id = track.id;
     let base = track.time_base.ok_or_else(bad)?;
     let mut seconds = 0.0;

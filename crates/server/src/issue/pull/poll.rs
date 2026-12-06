@@ -10,18 +10,37 @@ use vibevalley_protocol::{PublishPlatform, PullRequestState};
 
 use super::publish::{HostRunner, HostedRepo, remote_pull_state};
 use super::service::{DEFAULT_POLL_SECONDS, Pull};
-use super::snapshot::{GitHubCheck, GitHubComment, GitHubPullSnapshot, GitHubReview, checks_fingerprint, checks_verdict, failed_job_log, fetch_snapshot};
+use super::snapshot::{
+    GitHubCheck, GitHubComment, GitHubPullSnapshot, GitHubReview, checks_fingerprint, checks_verdict, failed_job_log, fetch_snapshot_with_viewer, fetch_viewer,
+};
 use crate::repo::GitHubRest;
 use crate::service::pull::{KnownPullEvent, PullRecord};
 
 const POLL_CONCURRENCY: usize = 4;
 
-/// Polls every tracked `open` PR's remote state in parallel (bounded); settles linked issues on `merged` / `closed`.
-pub async fn refresh(pulls: &Pull) {
+async fn settle_pull_state(pulls: &Pull, row: &PullRecord, state: PullRequestState) {
+    if state == PullRequestState::Open {
+        return;
+    }
+    if let Err(err) = pulls.set_state(&row.id, state, pulls.ctx.now()).await {
+        tracing::warn!(pull_id = %row.id, state = ?state, error = %err, "pull.poll failed to persist settled PR state");
+        return;
+    }
+    if let (Some(board), Some(issue_id)) = (pulls.board.as_ref(), row.issue_id.as_deref())
+        && let Err(err) = board.settle_pull(issue_id, state).await
+    {
+        tracing::warn!(pull_id = %row.id, issue_id, state = ?state, error = %err, "pull.poll failed to settle linked issue for PR");
+    }
+}
+
+async fn refresh_matching(pulls: &Pull, include_github: bool) {
     let _guard = pulls.refresh_lock.lock().await;
     let open = pulls.open_pulls().await;
     let mut targets: Vec<(PullRecord, HostedRepo, HostRunner)> = Vec::with_capacity(open.len());
     for row in open {
+        if !include_github && row.platform == PublishPlatform::Github {
+            continue;
+        }
         let Ok(hosted) = pulls.hosted_repo_of(&row.repo, Some(row.platform)).await else {
             continue;
         };
@@ -50,19 +69,18 @@ pub async fn refresh(pulls: &Pull) {
     .collect();
 
     for (row, state) in settled {
-        if state == PullRequestState::Open {
-            continue;
-        }
-        if let Err(err) = pulls.set_state(&row.id, state, pulls.ctx.now()).await {
-            tracing::warn!(pull_id = %row.id, state = ?state, error = %err, "pull.poll failed to persist settled PR state");
-            continue;
-        }
-        if let (Some(board), Some(issue_id)) = (pulls.board.as_ref(), row.issue_id.as_deref())
-            && let Err(err) = board.settle_pull(issue_id, state).await
-        {
-            tracing::warn!(pull_id = %row.id, issue_id, state = ?state, error = %err, "pull.poll failed to settle linked issue for PR");
-        }
+        settle_pull_state(pulls, &row, state).await;
     }
+}
+
+/// Polls every tracked `open` PR's remote state in parallel (bounded); settles linked issues on `merged` / `closed`.
+pub async fn refresh(pulls: &Pull) {
+    refresh_matching(pulls, true).await;
+}
+
+/// Polls only non-GitHub (GitLab) open PR states; GitHub PRs are settled in a single pass by [`poll`].
+async fn refresh_non_github(pulls: &Pull) {
+    refresh_matching(pulls, false).await;
 }
 
 struct PollEvent {
@@ -91,12 +109,17 @@ pub async fn poll(pulls: &Pull) {
 
     let github_rest = pulls.publisher.github_rest().cloned();
     let gh = pulls.gh.clone();
+    let viewer = fetch_viewer(&gh, github_rest.as_ref()).await;
+    let viewer = Arc::new(viewer);
     let snapshots: Vec<(PullRecord, String, GitHubPullSnapshot)> = map_bounded(POLL_CONCURRENCY, targets, move |(row, remote)| {
         let gh = gh.clone();
         let rest = github_rest.clone();
+        let viewer = viewer.clone();
         async move {
             let number = row.number;
-            let snapshot = fetch_snapshot(&gh, rest.as_ref(), &remote, number).await.ok()?;
+            let snapshot = fetch_snapshot_with_viewer(&gh, rest.as_ref(), &remote, number, Some(viewer.as_str()))
+                .await
+                .ok()?;
             Some((row, remote, snapshot))
         }
     })
@@ -106,6 +129,14 @@ pub async fn poll(pulls: &Pull) {
     .collect();
 
     for (row, remote, current) in snapshots {
+        if current.state.eq_ignore_ascii_case("MERGED") {
+            settle_pull_state(pulls, &row, PullRequestState::Merged).await;
+            continue;
+        }
+        if current.state.eq_ignore_ascii_case("CLOSED") {
+            settle_pull_state(pulls, &row, PullRequestState::Closed).await;
+            continue;
+        }
         poll_one(pulls, &row, &remote, current).await;
     }
 }
@@ -326,7 +357,7 @@ impl Pull {
                 if p.closed.load(std::sync::atomic::Ordering::Relaxed) {
                     return false;
                 }
-                p.refresh().await;
+                refresh_non_github(&p).await;
                 p.poll().await;
                 true
             }

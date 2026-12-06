@@ -7,7 +7,6 @@ pub mod events;
 pub mod feed;
 pub mod http;
 pub mod live;
-pub mod outbox;
 pub mod task;
 pub mod text;
 
@@ -23,6 +22,9 @@ use v_core::sync::CancellationToken;
 use vibevalley_core::SliceMask;
 use vibevalley_protocol::Millis;
 
+pub use crate::outbox::{
+    OUTBOX_CRON_DUE, OUTBOX_SESSION_REPORTED, Outbox, OutboxCronDue, OutboxDeadLetter, OutboxDelivery, OutboxEvent, OutboxSessionReported,
+};
 pub use api::{
     BoxFuture, CallerContext, CallerPrincipal, ClientIdentity, ClientKind, FaultGate, GatewayPorts, HostDebugBridge, LiveVoiceLine, LiveVoiceOutbound,
     LiveVoicePort, MachineBus, MachineConnection, Mcp, RemoteAuth, RemoteDeviceIdentity, SharedFaultGate, SharedHostDebug, SharedLiveVoice, SharedMachineBus,
@@ -35,10 +37,6 @@ pub use http::{
     Fetch, FetchError, Http, PublicBytes, PublicDownload, PublicDownloadError, ReadError, Request, Response, install_tls, read_max, read_max_until,
 };
 pub use live::{FarmEffect, LiveSessionSnapshot, LiveState, Sink, bridge_live_receiver};
-pub use outbox::{
-    OUTBOX_CONNECTOR_NOTIFY, OUTBOX_CRON_DUE, OUTBOX_SESSION_REPORTED, Outbox, OutboxConnectorNotify, OutboxCronDue, OutboxDeadLetter, OutboxDelivery,
-    OutboxEvent, OutboxSessionReported,
-};
 pub use task::{TaskGroup, Ticker};
 
 use crate::service::Service;

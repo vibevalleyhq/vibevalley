@@ -514,18 +514,16 @@ fn extract_canvas(files: &BTreeMap<String, Vec<u8>>) -> NotePreview {
 }
 
 fn extract_media(files: &BTreeMap<String, Vec<u8>>) -> NotePreview {
-    let meta = parse_json(files, "structure/media.json");
-    let media_kind = meta
+    let parsed = files
+        .get(crate::media::MEDIA_FILE_PATH)
+        .and_then(|bytes| std::str::from_utf8(bytes).ok())
+        .and_then(|text| crate::media::parse_media_document(text).ok());
+    let media_kind = parsed.as_ref().map(|d| d.media_kind.clone()).unwrap_or_else(|| "audio".to_owned());
+    let caption = parsed.as_ref().and_then(|d| clean_opt(Some(d.caption.as_str()), 160));
+    let duration_sec = parsed.as_ref().and_then(|d| d.duration_sec).map(round3);
+    let frame_asset = parsed
         .as_ref()
-        .and_then(|v| v.get("mediaKind"))
-        .and_then(Value::as_str)
-        .unwrap_or("audio")
-        .to_owned();
-    let caption = meta.as_ref().and_then(|v| clean_opt(v.get("caption").and_then(Value::as_str), 160));
-    let duration_sec = meta.as_ref().and_then(|v| v.get("durationSec")).and_then(Value::as_f64).map(round3);
-    let frame_asset = meta
-        .as_ref()
-        .and_then(|v| v.get("posterAsset").and_then(Value::as_str))
+        .and_then(|d| d.poster_asset.as_deref())
         .and_then(|p| valid_referenced_image(files, p))
         .or_else(|| first_image_asset(files, &["asset/image/", "asset/frames/"]));
 
