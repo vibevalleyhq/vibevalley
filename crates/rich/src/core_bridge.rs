@@ -3,20 +3,25 @@
 //! Contract values cross as [`Wire`] (plain JS objects typed by the generated contract), never as JSON strings.
 
 use nsh_core::prelude::{JsObject, SharedString, module};
-use vibevalley_core::{brief, compare, palette, repo, rules, sidebar, status, tool_preview, trajectory};
+use vibevalley_core::{brief, channel_model, compare, issue_model, palette, repo, rules, sidebar, status, tool_preview, trajectory};
 use vibevalley_note as note;
 
 use crate::doc_ops_bridge::{
     self, VvDocBlocksWithFocus, VvDocFindRemoved, VvDocMarkdownRule, VvDocReplaceMany, VvDocSlashTrigger, VvDocSlideIndex, VvDocStats, VvDocTableNavTarget,
     VvDocTocEntry,
 };
+use crate::feature_model_bridge::{
+    self, VvComposerTrigger, VvHandedReceiptGroup, VvIssueGroupBucket, VvIssueRowSortKey, VvLinkedChatMessage, VvMessageReceipts, VvMonthCell, VvMonthGrid,
+    VvParentNumber, VvPickedMention, VvScheduleAxis, VvScheduleDragResult, VvScheduleMonthBand, VvScheduleTick, VvStopChannel, VvStopSession,
+};
 use crate::inline_spans::{self, VvInlineSpan};
 use crate::issue_chip;
 use crate::markdown_attachments::{self, VvMarkdownSegment};
 use vibevalley_protocol::{
     ActivityFoldEntry, ActivityFoldRow, BaseCellValue, BaseColumnConstraints, BaseColumnKind, BaseDateBounds, BaseRatingRange, BaseRow, BoardTextToken,
-    ColumnAlign, CompareMarkdownSegment, CompareSpec, DocBlock, DocMutationOp, FeedFoldEntry, FeedFoldRow, Issue, IssueCanceled, IssueRef, IssueStatus,
-    Landing, MediaAnnotation, MediaAnnotationRect, Note, RepoSummary, Session, SessionEventType, SessionView, SwitchTarget, ToolPreview, WikiSegment,
+    ColumnAlign, CompareMarkdownSegment, CompareSpec, DocBlock, DocMutationOp, FeedFoldEntry, FeedFoldRow, Issue, IssueCanceled, IssueRef, IssueScheduleSpan,
+    IssueStatus, Landing, MediaAnnotation, MediaAnnotationRect, Note, RepoSummary, Session, SessionEventType, SessionView, SwitchTarget, ToolPreview,
+    WikiSegment,
 };
 
 use v_component::wire::Wire;
@@ -674,5 +679,185 @@ impl VvCore {
     /// Applies a structural table mutation (`addRow`, `insertRowAt`, `moveRow`, `removeRow`, `addColumn`, `insertColumnAt`, `moveColumn`, `removeColumn`, `updateHeader`, `updateCell`, `cycleAlignment`).
     pub fn doc_table_mutate(block: Wire<DocBlock>, op: String, a: i32, b: i32, text: Option<String>) -> Wire<DocBlock> {
         Wire(note::doc_ops::table::mutate_table_block(&block.0, &op, a, b, text.as_deref()))
+    }
+
+    /// Eligible parent issue IDs for `issue_id`, excluding self and transitive descendants, ordered by number.
+    pub fn issue_eligible_parent_ids(issue_id: String, all_issues: Wire<Vec<Issue>>) -> Vec<SharedString> {
+        issue_model::eligible_parent_ids(&issue_id, &all_issues.0)
+            .into_iter()
+            .map(SharedString::from)
+            .collect()
+    }
+
+    /// Eligible blocker issue IDs for `issue_id`, excluding self and any issue that would form a dependency cycle.
+    pub fn issue_eligible_blocker_ids(issue_id: String, all_issues: Wire<Vec<Issue>>) -> Vec<SharedString> {
+        issue_model::eligible_blocker_ids(&issue_id, &all_issues.0)
+            .into_iter()
+            .map(SharedString::from)
+            .collect()
+    }
+
+    /// Eligible non-blocking relation issue IDs for `issue_id`, excluding self, ordered by number.
+    pub fn issue_eligible_relation_ids(issue_id: String, all_issues: Wire<Vec<Issue>>) -> Vec<SharedString> {
+        issue_model::eligible_relation_ids(&issue_id, &all_issues.0)
+            .into_iter()
+            .map(SharedString::from)
+            .collect()
+    }
+
+    /// Groups issue board card indices by `group_by` (`none`, `repo`, `owner`, `agent`, `priority`, `parent`) in canonical display order.
+    pub fn issue_group_cards(entries: Vec<VvIssueRowSortKey>, group_by: String, parent_numbers: Vec<VvParentNumber>) -> Vec<VvIssueGroupBucket> {
+        let keys = feature_model_bridge::to_sort_keys(entries);
+        let parents = parent_numbers.into_iter().map(|p| (p.id.to_string(), p.number)).collect();
+        issue_model::group_card_indices(&keys, &group_by, &parents)
+            .into_iter()
+            .map(|b| VvIssueGroupBucket {
+                key: b.key.into(),
+                indices: b.indices,
+            })
+            .collect()
+    }
+
+    /// Returns stable ordered indices for issue rows according to `ordering` (`manual`, `priority`, `updated`, `created`).
+    pub fn issue_order_rows(entries: Vec<VvIssueRowSortKey>, ordering: String) -> Vec<u32> {
+        let keys = feature_model_bridge::to_sort_keys(entries);
+        issue_model::order_row_indices(&keys, &ordering)
+    }
+
+    /// Formats UTC milliseconds as `YYYY-MM-DD`, or `""` when `ms <= 0`.
+    pub fn issue_format_iso_date(ms: i64) -> SharedString {
+        issue_model::format_iso_date(ms).into()
+    }
+
+    /// Builds the timeline horizontal axis (range bounds, daily ticks, and month bands) for `scale` (`week`, `month`, `quarter`).
+    pub fn issue_build_timeline_axis(scale: String, min_day_ms: i64, max_day_ms: i64, today_day_ms: i64) -> VvScheduleAxis {
+        let axis = issue_model::build_timeline_axis(&scale, min_day_ms, max_day_ms, today_day_ms);
+        VvScheduleAxis {
+            range_start_ms: axis.range_start_ms,
+            range_end_ms: axis.range_end_ms,
+            total_days: axis.total_days,
+            ticks: axis
+                .ticks
+                .into_iter()
+                .map(|t| VvScheduleTick {
+                    day_ms: t.day_ms,
+                    date_key: t.date_key.into(),
+                    day_of_month: t.day_of_month,
+                    weekday_index: t.weekday_index,
+                    is_monday: t.is_monday,
+                    is_weekend: t.is_weekend,
+                    is_today: t.is_today,
+                    is_first_of_month: t.is_first_of_month,
+                })
+                .collect(),
+            months: axis
+                .months
+                .into_iter()
+                .map(|m| VvScheduleMonthBand {
+                    key: m.key.into(),
+                    year: m.year,
+                    month: m.month,
+                    start_index: m.start_index,
+                    span_days: m.span_days,
+                })
+                .collect(),
+        }
+    }
+
+    /// Builds a Mon–Sun UTC calendar grid for `(year, month)` (`month` is 1-based and normalized across year overflow/underflow).
+    pub fn issue_build_month_grid(year: i32, month: i32, today_day_ms: i64) -> VvMonthGrid {
+        let grid = issue_model::build_month_grid(year, month, today_day_ms);
+        VvMonthGrid {
+            year: grid.year,
+            month: grid.month,
+            start_ms: grid.start_ms,
+            end_ms: grid.end_ms,
+            today_day_ms: grid.today_day_ms,
+            cells: grid
+                .cells
+                .into_iter()
+                .map(|c| VvMonthCell {
+                    day_ms: c.day_ms,
+                    date_key: c.date_key.into(),
+                    year: c.year,
+                    month: c.month,
+                    day: c.day,
+                    weekday_index: c.weekday_index,
+                    in_month: c.in_month,
+                    is_today: c.is_today,
+                    is_weekend: c.is_weekend,
+                })
+                .collect(),
+        }
+    }
+
+    /// Computes snapped `[start_ms, end_ms]` and API date patch for timeline bar drag/resize (`move`, `resize-start`, `resize-end`).
+    pub fn issue_compute_timeline_drag(span: Wire<IssueScheduleSpan>, mode: String, delta_days: i64) -> VvScheduleDragResult {
+        let out = issue_model::compute_timeline_drag(&span.0, &mode, delta_days);
+        VvScheduleDragResult {
+            start_ms: out.start_ms,
+            end_ms: out.end_ms,
+            duration_days: out.duration_days,
+            start_at: out.start_at,
+            due_at: out.due_at,
+            span: Wire(out.span),
+        }
+    }
+
+    /// Replaces each picked `@display` mention in `text` (at word/punctuation boundaries) with its canonical wire token.
+    pub fn channel_spelled_out(text: String, picked: Vec<VvPickedMention>) -> SharedString {
+        let entries = feature_model_bridge::to_picked_mentions(picked);
+        channel_model::spelled_out(&text, &entries).into()
+    }
+
+    /// Detects an active `@query` mention trigger before a UTF-16 `caret` offset.
+    pub fn channel_typed_mention(text: String, caret_utf16: i32) -> Option<VvComposerTrigger> {
+        channel_model::typed_mention_trigger(&text, caret_utf16).map(|t| VvComposerTrigger {
+            start: t.start,
+            query: t.query.into(),
+        })
+    }
+
+    /// Detects an active `#query` reference trigger before a UTF-16 `caret` offset.
+    pub fn channel_typed_hash_ref(text: String, caret_utf16: i32) -> Option<VvComposerTrigger> {
+        channel_model::typed_hash_ref_trigger(&text, caret_utf16).map(|t| VvComposerTrigger {
+            start: t.start,
+            query: t.query.into(),
+        })
+    }
+
+    /// Extracts up to 3 distinct internal `/chat[/<uuid>]?m=<N>` message links from `text`.
+    pub fn channel_extract_linked_messages(
+        text: String,
+        valid_channel_ids: Vec<String>,
+        default_channel_id: Option<String>,
+        host: String,
+    ) -> Vec<VvLinkedChatMessage> {
+        channel_model::extract_linked_messages(&text, &valid_channel_ids, default_channel_id.as_deref(), &host)
+            .into_iter()
+            .map(|l| VvLinkedChatMessage {
+                channel: l.channel.into(),
+                number: l.number,
+            })
+            .collect()
+    }
+
+    /// Groups automated non-human participants by the message ID where their latest `👀` receipt landed.
+    pub fn channel_latest_handed_by_message(messages: Vec<VvMessageReceipts>) -> Vec<VvHandedReceiptGroup> {
+        let receipts = feature_model_bridge::to_message_receipts(messages);
+        channel_model::latest_handed_by_message(&receipts)
+            .into_iter()
+            .map(|g| VvHandedReceiptGroup {
+                message_id: g.message_id.into(),
+                participants: g.participants.into_iter().map(SharedString::from).collect(),
+            })
+            .collect()
+    }
+
+    /// Resolves the active running session ID inside `channel` (worker or channel-scoped orchestrator), never crossing channels.
+    pub fn channel_active_stop_target(sessions: Vec<VvStopSession>, channel: Option<VvStopChannel>, orchestrator: String) -> Option<SharedString> {
+        let stop_sessions = feature_model_bridge::to_stop_sessions(sessions);
+        let stop_channel = channel.map(feature_model_bridge::to_stop_channel);
+        channel_model::active_channel_stop_target(&stop_sessions, stop_channel.as_ref(), &orchestrator).map(SharedString::from)
     }
 }

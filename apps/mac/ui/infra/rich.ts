@@ -46,6 +46,16 @@ export function coreBridge(): VvCoreBridge | undefined {
   return testCoreBridge ?? richNative();
 }
 
+/** Resolves a required synchronous `VvCore` method, checking any test stub first and falling back to the native bridge. */
+export function requireCore<K extends keyof VvCoreModule>(name: K): VvCoreModule[K] {
+  const override = coreBridge()?.[name];
+  if (override !== undefined) return override;
+  const nativeBridge: VvCoreBridge | undefined = richNative();
+  const native = nativeBridge?.[name];
+  if (native !== undefined) return native;
+  throw new Error(`VvCore.${name} unavailable`);
+}
+
 /** Markdown read as plain words on one line, by Rust; a host without `VvCore` (headless tests) gets the text on one line. */
 export function plainText(markdown: string): string {
   return coreBridge()?.plainText?.(markdown) ?? markdown.replace(/\s+/gu, " ").trim();

@@ -1,7 +1,7 @@
 import type { DocBlock } from "@vibevalley/protocol";
 
 import { collectBlockIds, findBlockById, mapBlocks } from "../../../../infra/docBlocks";
-import { coreBridge, richNative, type VvCoreBridge, type VvCoreModule, type VvDocBlocksWithFocus } from "../../../../infra/rich";
+import { requireCore, type VvDocBlocksWithFocus } from "../../../../infra/rich";
 
 export { collectBlockIds, findBlockById };
 
@@ -23,14 +23,7 @@ interface DocStats {
   readonly slideCount: number;
 }
 
-export function requireDocCore<K extends keyof VvCoreModule>(name: K): VvCoreModule[K] {
-  const override = coreBridge()?.[name];
-  if (override !== undefined) return override;
-  const nativeBridge: VvCoreBridge | undefined = richNative();
-  const native = nativeBridge?.[name];
-  if (native !== undefined) return native;
-  throw new Error(`VvCore.${name} unavailable`);
-}
+export const requireDocCore = requireCore;
 
 function fromRustFocus(res: VvDocBlocksWithFocus | null): { readonly blocks: DocBlock[]; readonly focus: BlockFocusTarget } | undefined {
   if (!res) return undefined;
