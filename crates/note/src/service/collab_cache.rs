@@ -33,8 +33,10 @@ impl NoteManager {
             let doc = CollabDoc::from_snapshot(&bytes).internal_ctx("collab load")?;
             (self.collab_cache.insert(row.id.clone(), doc, now), false)
         } else {
+            let full_disk = self.storage.read_all_raw(&row.id, None).await?;
+            let files_for_bootstrap = if full_disk.is_empty() { disk_files } else { &full_disk };
             let doc = CollabDoc::new();
-            ingest_files_into_doc(&doc, disk_files, &HashSet::new())?;
+            ingest_files_into_doc(&doc, files_for_bootstrap, &HashSet::new())?;
             let meta = commit_meta_for_actor(&row.by_id, Some(row.title.clone()), row.created_at);
             doc.commit(&meta).internal_ctx("collab init commit")?;
             (self.collab_cache.insert_dirty(row.id.clone(), doc, now), true)

@@ -287,6 +287,11 @@ pub(super) fn upsert_file_for_write(doc: &CollabDoc, path: &str, mime: &str, byt
     upsert_single_file_in_doc(doc, path, mime, bytes)
 }
 
+pub(super) fn upsert_asset_ref(doc: &CollabDoc, path: &str, mime: &str, hash: &str) -> Result<(), ApiError> {
+    let sentinel = format!("{ASSET_SENTINEL_PREFIX}{hash}");
+    doc.entry_put_text(path, mime, &sentinel).internal_ctx(&format!("collab asset `{path}`"))
+}
+
 pub(super) fn write_doc_json_entry_only(doc: &CollabDoc, encoded: &str) -> Result<(), ApiError> {
     doc.text_update_diff("structure/doc.json", encoded)
         .internal_ctx("collab text `structure/doc.json`")?;
@@ -669,7 +674,7 @@ impl NoteManager {
                     changed_files_meta.extend(written);
                 }
 
-                let fresh_disk = self.storage.read_all_raw(&ctx.row.id, None).await?;
+                let fresh_disk = self.storage.read_structure_files(&ctx.row.id, None).await?;
                 Ok(NoteTxAction::<String, String>::commit(
                     NoteTxCommit::with_commit(ctx.doc, fresh_disk, meta)
                         .written(changed_files_meta)

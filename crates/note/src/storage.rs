@@ -571,6 +571,30 @@ impl NoteStorage {
         Ok(out)
     }
 
+    /// Reads only `manifest.json` and `structure/*` files (skipping binary `asset/*` payloads).
+    pub async fn read_structure_files(&self, note_id: &str, storage_id: Option<&str>) -> Result<BTreeMap<String, Vec<u8>>, ApiError> {
+        let root = match storage_id {
+            Some(sid) => self.snapshot_dir(note_id, sid),
+            None => self.note_dir(note_id),
+        };
+        if !tokio::fs::try_exists(&root).await.map_err(internal)? {
+            return Ok(BTreeMap::new());
+        }
+        let mut out = BTreeMap::new();
+        let manifest = root.join(MANIFEST_FILE);
+        if let Ok(bytes) = tokio::fs::read(&manifest).await {
+            out.insert(MANIFEST_FILE.to_owned(), bytes);
+        }
+        let structure_root = root.join(STRUCTURE_DIR);
+        if tokio::fs::try_exists(&structure_root).await.map_err(internal)? {
+            let paths = collect_relative_files(&structure_root).await.map_err(internal)?;
+            for (rel, abs) in paths {
+                out.insert(format!("{STRUCTURE_DIR}/{rel}"), tokio::fs::read(&abs).await.map_err(internal)?);
+            }
+        }
+        Ok(out)
+    }
+
     /// Reads one raw entry from live `<home>/note/<id>/<rel_path>` without scanning or reading sibling asset files.
     pub async fn read_raw_entry(&self, note_id: &str, rel_path: &str) -> Result<Option<Vec<u8>>, ApiError> {
         validate_note_path(rel_path).map_err(refused)?;
