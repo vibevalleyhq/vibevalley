@@ -12,7 +12,7 @@ use v_oar::mcp::{
 
 use super::skills;
 use crate::BoxFuture;
-use crate::agent::tool::{ToolRegistry, run_mode_label_zh, tool_allowed_in_mode};
+use crate::agent::tool::{ResolvedCaller, ToolRegistry};
 use crate::context::api::Mcp as McpGateway;
 
 fn unknown_caller() -> &'static str {
@@ -38,36 +38,27 @@ impl Mcp {
         })
     }
 
-    async fn tools_for_token(&self, bearer_token: Option<&str>) -> Option<Vec<ToolDef>> {
-        let token = bearer_token.unwrap_or("");
-        if token.is_empty() {
-            let external = self.dispatch.external_tools();
-            return Some(if external.is_empty() { self.tools.clone() } else { external });
+    async fn tools_for_caller(&self, ctx: &RequestContext) -> Option<Vec<ToolDef>> {
+        match self
+            .dispatch
+            .resolve_mcp_caller(ctx.bearer_token.as_deref(), ctx.caller_hint.as_deref())
+            .await?
+        {
+            ResolvedCaller::Anonymous { .. } => {
+                let external = self.dispatch.external_tools();
+                Some(if external.is_empty() { self.tools.clone() } else { external })
+            }
+            ResolvedCaller::Session { session, mode } => Some(self.dispatch.helper_tool_defs(Some(&session), Some(mode))),
         }
-        let me = self.dispatch.session_for_token(token).await?;
-        let mode = self.dispatch.session_mode(&me).await;
-        Some(self.dispatch.helper_tool_defs(Some(&me), Some(mode)))
     }
 
-    async fn dispatch_tool_for_token(&self, bearer_token: Option<&str>, name: &str, args: &Value) -> Result<String, String> {
-        let token = bearer_token.unwrap_or("");
-        if token.is_empty() {
-            if !matches!(name, "issue_list" | "issue_get") {
-                return Err(unknown_caller().to_string());
-            }
-            return self.dispatch.call_readonly_issue_tool(name, args).await;
+    fn wrap_tool_result(called: Result<String, String>) -> ToolCallResult {
+        let mcp_p = &crate::agent::profile::prompts::runtime_prompts().mcp;
+        match called {
+            Ok(text) => ToolCallResult::text(text),
+            Err(why) if why == unknown_caller() || why.starts_with(mcp_p.failed_prefix.as_str()) => ToolCallResult::error(why),
+            Err(why) => ToolCallResult::error(mcp_p.failed_wrap.replace("{why}", &why)),
         }
-        let Some(me) = self.dispatch.session_for_token(token).await else {
-            return Err(unknown_caller().to_string());
-        };
-        let mode = self.dispatch.session_mode(&me).await;
-        if !tool_allowed_in_mode(name, mode) {
-            return Err(crate::agent::profile::prompts::render(
-                &crate::agent::profile::prompts::runtime_prompts().mcp.mode_read_only_err,
-                &[("mode", run_mode_label_zh(mode)), ("name", name)],
-            ));
-        }
-        self.dispatch.call_helper_in_mode(me, mode, name, args).await
     }
 }
 
@@ -99,29 +90,24 @@ impl McpHandler for Mcp {
     }
 
     fn list_tools<'a>(&'a self, ctx: &'a RequestContext) -> v_oar::mcp::BoxFuture<'a, Result<Vec<ToolDef>, RpcError>> {
-        Box::pin(async move {
-            self.tools_for_token(ctx.bearer_token.as_deref())
-                .await
-                .ok_or_else(|| RpcError::unauthorized(unknown_caller()))
-        })
+        Box::pin(async move { self.tools_for_caller(ctx).await.ok_or_else(|| RpcError::unauthorized(unknown_caller())) })
     }
 
     fn call_tool<'a>(&'a self, ctx: &'a RequestContext, name: &'a str, arguments: Value) -> v_oar::mcp::BoxFuture<'a, Result<ToolCallResult, RpcError>> {
         Box::pin(async move {
             let token = ctx.bearer_token.as_deref().unwrap_or("");
-            let mut result = if token.is_empty() && self.dispatch.is_external_tool(name) {
-                let args_json = serde_json::to_string(&arguments).unwrap_or_else(|_| "{}".to_string());
-                self.dispatch
-                    .call_external(self.home.as_deref(), name, &args_json, ctx.caller_hint.as_deref())
-                    .await
-            } else {
-                let called = self.dispatch_tool_for_token(ctx.bearer_token.as_deref(), name, &arguments).await;
-                let mcp_p = &crate::agent::profile::prompts::runtime_prompts().mcp;
-                match called {
-                    Ok(text) => ToolCallResult::text(text),
-                    Err(why) if why == unknown_caller() || why.starts_with(mcp_p.failed_prefix.as_str()) => ToolCallResult::error(why),
-                    Err(why) => ToolCallResult::error(mcp_p.failed_wrap.replace("{why}", &why)),
+            let mut result = match self.dispatch.resolve_mcp_caller(ctx.bearer_token.as_deref(), ctx.caller_hint.as_deref()).await {
+                Some(ResolvedCaller::Anonymous { caller_hint }) if self.dispatch.is_external_tool(name) => {
+                    let args_json = serde_json::to_string(&arguments).unwrap_or_else(|_| "{}".to_string());
+                    self.dispatch
+                        .call_external(self.home.as_deref(), name, &args_json, caller_hint.as_deref())
+                        .await
                 }
+                Some(ResolvedCaller::Anonymous { .. }) => Self::wrap_tool_result(self.dispatch.call_readonly_issue_tool(name, &arguments).await),
+                Some(ResolvedCaller::Session { session, mode }) => {
+                    Self::wrap_tool_result(self.dispatch.call_helper_with_mode(session, mode, name, &arguments).await)
+                }
+                None => ToolCallResult::error(unknown_caller()),
             };
             if !token.is_empty() {
                 scrub_tool_result(&mut result, &[token]);

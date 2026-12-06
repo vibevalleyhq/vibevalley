@@ -12,7 +12,6 @@
     "mode_read_only_answer": "只读问答",
     "mode_read_only_review": "只读审查",
     "mode_read_only_collaborator": "只读协同",
-    "mode_read_only_err": "没成：当前{mode}模式只读，不能调用 {name}",
     "unknown_uri": "不认识资源 URI：{uri}",
     "forbidden_uri": "这次会话没有权限读 {uri}",
     "missing_uri": "没有找到资源：{uri}",

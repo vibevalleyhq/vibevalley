@@ -70,7 +70,8 @@ pub(super) async fn read(f: &ToolRegistry, who: &Who, a: ReadArgs) -> Result<Str
             let target = given(&a.id).map(String::from).unwrap_or_else(|| f.chat.address_of(&r.channel).1);
             (f.chat.orchestrator_in(&r.channel), Some(target))
         }
-        Who::Helper(h) => (h.id.clone(), given(&a.id).map(String::from)),
+        Who::Helper { session: h, .. } => (h.id.clone(), given(&a.id).map(String::from)),
+        Who::LocalReadOnly => return Err(replies().dispatch.unknown_caller.clone()),
     };
     let opt = ReadOptions {
         target,
@@ -114,7 +115,7 @@ pub(super) struct SendArgs {
 }
 
 pub(super) async fn send(f: &ToolRegistry, who: &Who, a: SendArgs) -> Result<String, String> {
-    let Who::Helper(me) = who else {
+    let Who::Helper { session: me, .. } = who else {
         return Err(replies().chat.orchestrator_no_send.clone());
     };
     let spoken = f
@@ -136,7 +137,8 @@ pub(super) async fn send(f: &ToolRegistry, who: &Who, a: SendArgs) -> Result<Str
 pub(super) async fn unread(f: &ToolRegistry, who: &Who, _: EmptyArgs) -> Result<String, String> {
     let me = match who {
         Who::Orchestrator(r) => f.chat.orchestrator_in(&r.channel),
-        Who::Helper(h) => h.id.clone(),
+        Who::Helper { session: h, .. } => h.id.clone(),
+        Who::LocalReadOnly => return Err(replies().dispatch.unknown_caller.clone()),
     };
     let rep = &replies().chat;
     let rows = f.chat.unread(&me, None).await;

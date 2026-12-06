@@ -269,7 +269,7 @@ async fn four_tier_issue_authorization_hard_gates_enforce_user_patrol_and_cron_r
     let split_err = split_tool
         .run(
             &tools,
-            &Who::Helper(Box::new(inferred_helper)),
+            &Who::helper(inferred_helper, crate::agent::runtime::RunMode::Execution),
             &json!({ "tasks": [{ "id": "a", "title": "A", "brief": "do a" }] }),
         )
         .await
@@ -619,6 +619,73 @@ async fn entity_link_governance_and_parsed_preservation() {
         )
         .await
         .unwrap();
+
+    app.close().await;
+}
+
+#[tokio::test]
+async fn local_readonly_principal_and_readonly_workspace_session_are_fail_closed() {
+    use vibevalley_protocol::SessionPermissionMode;
+
+    // 1. Role::LocalReadOnly strictly permits only issue.list and issue.get.
+    assert!(can_role("issue.list", Role::LocalReadOnly));
+    assert!(can_role("issue.get", Role::LocalReadOnly));
+    for forbidden in [
+        "issue.create",
+        "issue.update",
+        "issue.report",
+        "note.create",
+        "note.file.write",
+        "memory.create",
+        "channel.message.send",
+    ] {
+        assert!(!can_role(forbidden, Role::LocalReadOnly), "LocalReadOnly must deny {forbidden}");
+    }
+
+    let dir = tempfile::tempdir().unwrap();
+    let app = crate::app::create_app(Config::for_test(dir.path())).await.unwrap();
+    let tools = app.test_internals().agent.tool.clone();
+
+    // 2. call_readonly_issue_tool uses Who::LocalReadOnly (no Orchestrator spoofing).
+    let listed = tools.call_readonly_issue_tool("issue_list", &json!({})).await;
+    assert!(listed.is_ok(), "issue_list should succeed: {listed:?}");
+    let denied = tools.call_readonly_issue_tool("issue_create", &json!({"title": "nope"})).await;
+    assert!(denied.is_err(), "LocalReadOnly must refuse issue_create");
+
+    // 3. ReadOnly User Workspace session cannot list or invoke write MCP tools (#424).
+    let ro_workspace = Session::new(
+        "ws-ro-1",
+        SessionController::User,
+        "ReadOnly Workspace",
+        "scripted",
+        ExecutionPolicy::DirectCwd {
+            repo: None,
+            permission_mode: SessionPermissionMode::ReadOnly,
+        },
+        1,
+    );
+    assert!(super::is_readonly_workspace_session(&ro_workspace));
+    let defs = tools.helper_tool_defs(Some(&ro_workspace), Some(crate::agent::runtime::RunMode::Execution));
+    assert!(defs.iter().any(|d| d.name == "issue_list"));
+    assert!(
+        defs.iter().all(|d| super::is_readonly_tool(&d.name)),
+        "write tool leaked into ReadOnly workspace defs"
+    );
+
+    let write_err = tools
+        .call_helper_with_mode(
+            ro_workspace.clone(),
+            crate::agent::runtime::RunMode::Execution,
+            "note_create",
+            &json!({"title": "blocked", "noteType": "doc"}),
+        )
+        .await;
+    assert!(write_err.is_err(), "ReadOnly workspace session must be denied note_create");
+
+    let read_ok = tools
+        .call_helper_with_mode(ro_workspace, crate::agent::runtime::RunMode::Execution, "issue_list", &json!({}))
+        .await;
+    assert!(read_ok.is_ok(), "ReadOnly workspace session should be allowed issue_list: {read_ok:?}");
 
     app.close().await;
 }

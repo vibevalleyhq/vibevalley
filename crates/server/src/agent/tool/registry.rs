@@ -9,7 +9,7 @@ use super::replies::replies;
 use super::resource::Resource;
 use crate::agent::memory::Memory;
 use crate::agent::profile::{Profile, text};
-use crate::agent::runtime::Runtime;
+use crate::agent::runtime::{RunMode, Runtime};
 use crate::channel::Chat;
 use crate::context::Context;
 use crate::cron::Scheduler as CronScheduler;
@@ -62,11 +62,21 @@ pub struct Route {
     pub cron_id: Option<String>,
 }
 
-/// Who calls a tool.
+/// Authenticated caller principal for a tool invocation.
 #[derive(Clone)]
 pub enum Who {
     Orchestrator(Route),
-    Helper(Box<Session>),
+    Helper { session: Box<Session>, mode: RunMode },
+    LocalReadOnly,
+}
+
+impl Who {
+    pub fn helper(session: Session, mode: RunMode) -> Self {
+        Self::Helper {
+            session: Box::new(session),
+            mode,
+        }
+    }
 }
 
 /// Typed tool dispatcher backed by `Context` (`ctx.service.*`) and domain services.

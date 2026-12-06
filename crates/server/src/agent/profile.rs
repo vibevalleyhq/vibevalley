@@ -60,7 +60,6 @@ pub(crate) mod prompts {
         pub(crate) mode_read_only_answer: String,
         pub(crate) mode_read_only_review: String,
         pub(crate) mode_read_only_collaborator: String,
-        pub(crate) mode_read_only_err: String,
         pub(crate) unknown_uri: String,
         pub(crate) forbidden_uri: String,
         pub(crate) missing_uri: String,

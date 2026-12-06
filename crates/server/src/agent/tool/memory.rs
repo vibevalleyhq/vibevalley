@@ -20,7 +20,7 @@ pub(super) struct Args {
 
 fn scope(f: &ToolRegistry, who: &Who, a: &Args, needed: bool) -> Result<(String, String), String> {
     match who {
-        Who::Helper(me) => {
+        Who::Helper { session: me, .. } => {
             let repo = match &a.repo {
                 Some(r) => r.trim().to_string(),
                 None => me.repo_name().unwrap_or_default().to_string(),
@@ -35,6 +35,7 @@ fn scope(f: &ToolRegistry, who: &Who, a: &Args, needed: bool) -> Result<(String,
                 None => Ok((String::new(), repo)),
             }
         }
+        Who::LocalReadOnly => Err(replies().dispatch.unknown_caller.clone()),
     }
 }
 
@@ -72,8 +73,9 @@ pub(super) async fn create(f: &ToolRegistry, who: &Who, a: Args) -> Result<Strin
         Err(why) => return Ok(text::failed(&why)),
     };
     let by = match who {
-        Who::Helper(me) => By::Session(me.id.clone()),
+        Who::Helper { session: me, .. } => By::Session(me.id.clone()),
         Who::Orchestrator(_) => By::Orchestrator,
+        Who::LocalReadOnly => return Err(replies().dispatch.unknown_caller.clone()),
     };
     let m = match f
         .memory
@@ -86,7 +88,7 @@ pub(super) async fn create(f: &ToolRegistry, who: &Who, a: Args) -> Result<Strin
         .await
     {
         Ok(m) => m,
-        Err(e) if matches!(who, Who::Helper(_)) => return Err(e.message),
+        Err(e) if matches!(who, Who::Helper { .. }) => return Err(e.message),
         Err(e) => return Ok(text::failed(&e.message)),
     };
     let r = &replies().memory;
@@ -96,7 +98,8 @@ pub(super) async fn create(f: &ToolRegistry, who: &Who, a: Args) -> Result<Strin
         .map(|repo| render(&r.repo_scope, &[("repo", repo)]))
         .unwrap_or_else(|| r.all_repos.clone());
     Ok(match who {
-        Who::Helper(_) => render(&r.saved_helper, &[("place", &place), ("id", &m.id)]),
+        Who::Helper { .. } => render(&r.saved_helper, &[("place", &place), ("id", &m.id)]),
         Who::Orchestrator(_) => render(&r.saved_orchestrator, &[("agent", &agent), ("place", &place), ("id", &m.id)]),
+        Who::LocalReadOnly => unreachable!("LocalReadOnly rejected before memory write"),
     })
 }
