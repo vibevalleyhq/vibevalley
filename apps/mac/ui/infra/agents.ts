@@ -75,7 +75,7 @@ export function useAgent(id: () => string | undefined) {
 }
 
 /** Deterministic cache key over all agent & runtime fields that affect `agent.validate`. */
-export function agentValidationSignature(agents: readonly Agent[], runtimes: readonly RuntimeInfo[] = []): string {
+function agentValidationSignature(agents: readonly Agent[], runtimes: readonly RuntimeInfo[] = []): string {
   const a = agents
     .map(
       (item) =>

@@ -160,7 +160,7 @@ function computeFittedCamera(doc: BoardDocument, vw: number, vh: number): { read
   return { panX: vw * 0.5 - cx * zoom, panY: vh * 0.5 - cy * zoom, zoom };
 }
 
-export function boardPeerCursorPosition(
+function boardPeerCursorPosition(
   peer: PresenceWire,
   doc: BoardDocument,
   cam: { readonly panX: number; readonly panY: number; readonly zoom: number },
@@ -190,7 +190,7 @@ export function boardPeerCursorPosition(
   };
 }
 
-export function parseBoardDocument(raw: string | undefined): BoardDocument {
+function parseBoardDocument(raw: string | undefined): BoardDocument {
   const empty: BoardDocument = { version: 1, grid: "architectural", viewport: { x: 0, y: 0, zoom: 1 }, elements: {} };
   if (!raw) return empty;
   const data = parseJsonObject(raw);

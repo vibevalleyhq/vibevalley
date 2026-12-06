@@ -3,7 +3,7 @@ import { computed, safeArea, windowSize, type Accessor, type Edges } from "nsh";
 export type LayoutMode = "compact" | "dual_pane";
 
 /** Covers Android Foldables unfolded (~740-840dp), iPhone Duo (~740-840pt), and iPad mini (744pt). */
-export const DUAL_PANE_MIN_WIDTH = 600;
+const DUAL_PANE_MIN_WIDTH = 600;
 /** Wide enough that "Channels" and "Sessions" labels never elide on Android foldables or compact tablets. */
 export const NAV_RAIL_WIDTH = 80;
 
@@ -19,7 +19,7 @@ export interface MobileLayout {
   readonly safe: Edges;
 }
 
-export function computeMobileLayout(size: { readonly width: number; readonly height: number }, safe: Edges): MobileLayout {
+function computeMobileLayout(size: { readonly width: number; readonly height: number }, safe: Edges): MobileLayout {
   const width = Number.isFinite(size.width) ? Math.max(0, size.width) : 0;
   const height = Number.isFinite(size.height) ? Math.max(0, size.height) : 0;
   const normalizedSafe: Edges = {

@@ -29,7 +29,7 @@ type DiagramBlockData = Extract<DocBlock, { type: "diagram" }>;
 // The model's format (crates/server/assets/note/types/doc/references/format.md) names these four.
 
 /** Parses pasted CSV or TSV text into chart category labels and numeric series. */
-export function parseChartCsvTsv(raw: string):
+function parseChartCsvTsv(raw: string):
   | {
       readonly labels: string[];
       readonly series: Array<{ readonly name: string; readonly data: number[] }>;
@@ -67,7 +67,7 @@ export function parseChartCsvTsv(raw: string):
 }
 
 /** Aggregates a Base view's rows by category column into chart labels and series (counts + numeric columns). */
-export function aggregateBaseRowsToChart(
+function aggregateBaseRowsToChart(
   columns: readonly BaseColumn[],
   rows: readonly BaseRow[],
 ): { readonly labels: string[]; readonly series: Array<{ readonly name: string; readonly data: number[] }> } | undefined {

@@ -3,7 +3,7 @@ import { isAvailable as mobileAvailable } from "nsh/mobile";
 import { z } from "zod";
 
 export const PROFILE_STORAGE_KEY = "vibevalley.remote.profile.v1";
-export const TOKEN_ACCOUNT_KEY = "vibevalley.remote.bearer-token.v1";
+const TOKEN_ACCOUNT_KEY = "vibevalley.remote.bearer-token.v1";
 export const TEST_HARNESS_TOKEN_KEY = "vibevalley.remote.token.test-harness.v1";
 
 // Untrusted local persistence boundary: stored across app upgrades in native Storage.

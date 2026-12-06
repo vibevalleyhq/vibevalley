@@ -761,7 +761,7 @@ const patchTone: Record<ReturnType<typeof patchMarkOf>, { bg?: () => string; ink
 };
 
 /** Every hunk has the lines its header counts: what DiffView can read. */
-export function wellFormed(patch: string): boolean {
+function wellFormed(patch: string): boolean {
   let old = 0;
   let neu = 0;
   let hunks = 0;

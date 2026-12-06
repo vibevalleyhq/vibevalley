@@ -244,7 +244,7 @@ const FORBIDDEN_WORD_PATTERNS: readonly { readonly token: string; readonly regex
 ];
 
 /** Rejects 3D and Metal constructs that fall outside the 2D + SVG Dolly subset. */
-export function detectUnsupportedDollyConstruct(source: string): string | undefined {
+function detectUnsupportedDollyConstruct(source: string): string | undefined {
   const lower = source.toLowerCase();
   for (const pat of FORBIDDEN_SUBSTRINGS) {
     if (lower.includes(pat)) return pat;

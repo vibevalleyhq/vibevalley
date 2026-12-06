@@ -37,7 +37,7 @@ function healthToneClasses(status: RepoHealthStatus): {
 const ENUM_TOKEN_RE = /\b(urgent|high|medium|low|backlog|todo|in_progress|in_review|done|canceled)\b/giu;
 
 /** Localizes raw priority/status enum tokens leaked in triage suggestion text. */
-export function formatTriageText(text: string): string {
+function formatTriageText(text: string): string {
   return text.replace(ENUM_TOKEN_RE, (raw) => {
     const key = raw.toLowerCase();
     switch (key) {

@@ -50,4 +50,4 @@ flowchart LR
 
 ## 怎么验证
 
-- `cargo test -p vibevalley-server --test channel --test watch`、`apps/mac/ui/app/scenarios.test.tsx`。
+- `cargo test -p vibevalley-server --test suite channel::`、`apps/mac/ui/app/interactions.test.tsx`。

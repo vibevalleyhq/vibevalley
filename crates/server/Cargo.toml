@@ -10,23 +10,6 @@ description = "VibeValley's server in process: state hub, domain modules, and HT
 name = "suite"
 path = "tests/suite.rs"
 
-[[test]]
-name = "publish"
-path = "tests/publish.rs"
-
-[[test]]
-name = "runtime_pump_span"
-path = "tests/runtime_pump_span.rs"
-
-[[test]]
-name = "whiteboard_meeting_e2e"
-path = "tests/whiteboard_meeting_e2e.rs"
-
-[[test]]
-name = "dual_db"
-path = "tests/dual_db.rs"
-required-features = ["team"]
-
 [features]
 # Default build is `solo` (server + desktop client bundled together, SQLite, cross-machine CLI agents supported).
 default = []

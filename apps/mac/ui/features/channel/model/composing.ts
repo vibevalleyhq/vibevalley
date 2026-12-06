@@ -355,7 +355,7 @@ function flushChannelDraft(channel: string) {
   put(channel, (d) => d);
 }
 
-export function flushDrafts() {
+function flushDrafts() {
   for (const channel of [...bufferedText.keys()]) {
     flushChannelDraft(channel);
   }

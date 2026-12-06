@@ -55,7 +55,7 @@ const languagePalette: readonly (() => string)[] = [
   () => mix("cream-300", 0.9),
 ];
 
-export function languagePaletteColor(id: string, index: number): string {
+function languagePaletteColor(id: string, index: number): string {
   if (id === "other") return mix("idle", 0.72);
   const pick = languagePalette.at(index % languagePalette.length);
   return pick !== undefined ? pick() : mix("idle", 0.72);

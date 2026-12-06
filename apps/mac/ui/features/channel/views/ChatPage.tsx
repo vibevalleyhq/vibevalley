@@ -138,7 +138,7 @@ const tabs: { tab: Tab; icon: IconName; label: string }[] = [
 type HeaderOverlay = "none" | "threads" | "pins";
 
 /** Fold secondary channel tabs into the h-11 header on wide viewports (>= 960px) when the main pane has room without truncation. */
-export function isWideChannelHead(viewportWidth: number, mainPaneWidth: number, searchOpen: boolean): boolean {
+function isWideChannelHead(viewportWidth: number, mainPaneWidth: number, searchOpen: boolean): boolean {
   if (viewportWidth < 960) return false;
   if (mainPaneWidth <= 0) return true;
   return mainPaneWidth >= (searchOpen ? 760 : 560);

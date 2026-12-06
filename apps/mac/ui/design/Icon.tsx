@@ -13,7 +13,7 @@ export type IconSize = 10 | 12 | 14 | 16 | 20 | 24 | 48;
 const cachedPath = createIconPathCache((d) => new Path2D(d));
 
 /** Resolves an icon's hex color: explicit `color`, explicit `tone`, status fallback, or `"ink"`. */
-export function iconColorOf(props: { name: IconName; color?: string; tone?: string }): string {
+function iconColorOf(props: { name: IconName; color?: string; tone?: string }): string {
   // Read colorScheme so theme switches redraw the Canvas fallback.
   colorScheme();
   return resolveIconColorHex(props, toneOf);

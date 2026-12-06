@@ -5,13 +5,13 @@ import { type Agent, OutfitValues, SpeciesValues } from "@vibevalley/protocol";
 
 import { ROLE_AVATARS } from "../../design/art";
 import { Button } from "../../design/Button";
-import { assignWorkerAvatars, defaultWorkerAvatar, withDefaultWorkerAvatar } from "../../design/domain/avatar";
+import { assignWorkerAvatars, withDefaultWorkerAvatar } from "../../design/domain/avatar";
 import { castOf, outfitLabel, type Pose, randomLook, speciesLabel, stagePoses } from "../../design/domain/cast";
 import { AgentFace } from "../../design/domain/Face";
 import { Hint } from "../../design/Tip";
 import { mix, tone } from "../../design/tone";
 
-export { assignWorkerAvatars, defaultWorkerAvatar, withDefaultWorkerAvatar };
+export { assignWorkerAvatars, withDefaultWorkerAvatar };
 
 /** A label with what it means behind an info icon, what sits at its right, the control, and what is wrong under it. */
 export function Labeled(props: {

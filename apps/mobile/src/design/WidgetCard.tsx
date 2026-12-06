@@ -78,7 +78,7 @@ function parseWidgetSegment(raw: string): Extract<MarkdownWidgetSegment, { reado
 }
 
 /** Splits Markdown around fenced ` ```widget ` blocks so mobile renders native WidgetCards without WKWebView. */
-export function splitMarkdownWidgetBlocks(text: string): readonly MarkdownWidgetSegment[] {
+function splitMarkdownWidgetBlocks(text: string): readonly MarkdownWidgetSegment[] {
   const lines = text.split("\n");
   const out: MarkdownWidgetSegment[] = [];
   let mdBuf: string[] = [];
