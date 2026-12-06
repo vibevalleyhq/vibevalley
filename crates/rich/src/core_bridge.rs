@@ -6,13 +6,17 @@ use nsh_core::prelude::{JsObject, SharedString, module};
 use vibevalley_core::{brief, compare, palette, repo, rules, sidebar, status, tool_preview, trajectory};
 use vibevalley_note as note;
 
+use crate::doc_ops_bridge::{
+    self, VvDocBlocksWithFocus, VvDocFindRemoved, VvDocMarkdownRule, VvDocReplaceMany, VvDocSlashTrigger, VvDocSlideIndex, VvDocStats, VvDocTableNavTarget,
+    VvDocTocEntry,
+};
 use crate::inline_spans::{self, VvInlineSpan};
 use crate::issue_chip;
 use crate::markdown_attachments::{self, VvMarkdownSegment};
 use vibevalley_protocol::{
     ActivityFoldEntry, ActivityFoldRow, BaseCellValue, BaseColumnConstraints, BaseColumnKind, BaseDateBounds, BaseRatingRange, BaseRow, BoardTextToken,
-    CompareMarkdownSegment, CompareSpec, DocBlock, FeedFoldEntry, FeedFoldRow, Issue, IssueCanceled, IssueRef, IssueStatus, Landing, MediaAnnotation,
-    MediaAnnotationRect, Note, RepoSummary, Session, SessionEventType, SessionView, SwitchTarget, ToolPreview, WikiSegment,
+    ColumnAlign, CompareMarkdownSegment, CompareSpec, DocBlock, DocMutationOp, FeedFoldEntry, FeedFoldRow, Issue, IssueCanceled, IssueRef, IssueStatus,
+    Landing, MediaAnnotation, MediaAnnotationRect, Note, RepoSummary, Session, SessionEventType, SessionView, SwitchTarget, ToolPreview, WikiSegment,
 };
 
 use v_component::wire::Wire;
@@ -395,5 +399,280 @@ impl VvCore {
                 vibevalley: node.vibevalley,
             })
             .collect()
+    }
+
+    /// Deep-clones a doc block assigning fresh unique IDs to every node (`vibevalley_note::doc_ops::clone_block_with_fresh_ids`).
+    pub fn doc_clone_block(block: Wire<DocBlock>) -> Wire<DocBlock> {
+        Wire(note::doc_ops::clone_block_with_fresh_ids(&block.0))
+    }
+
+    /// Inserts a doc block before or after `anchor_id` (or at root head/tail when absent).
+    pub fn doc_insert_block(blocks: Wire<Vec<DocBlock>>, anchor_id: Option<String>, new_block: Wire<DocBlock>, before: bool) -> Wire<Vec<DocBlock>> {
+        if before {
+            Wire(note::doc_ops::insert_block_before(&blocks.0, anchor_id.as_deref(), new_block.0))
+        } else {
+            Wire(note::doc_ops::insert_block_after(&blocks.0, anchor_id.as_deref(), new_block.0))
+        }
+    }
+
+    /// Deletes the block with `id` anywhere in the doc tree.
+    pub fn doc_delete_block(blocks: Wire<Vec<DocBlock>>, id: String) -> Wire<Vec<DocBlock>> {
+        Wire(note::doc_ops::delete_block_by_id(&blocks.0, &id))
+    }
+
+    /// Moves the block with `id` one slot up or down among its siblings.
+    pub fn doc_move_block(blocks: Wire<Vec<DocBlock>>, id: String, up: bool) -> Wire<Vec<DocBlock>> {
+        Wire(note::doc_ops::move_block_by_id(&blocks.0, &id, up))
+    }
+
+    /// Duplicates the block with `id` immediately after itself with fresh IDs.
+    pub fn doc_duplicate_block(blocks: Wire<Vec<DocBlock>>, id: String) -> Wire<Vec<DocBlock>> {
+        Wire(note::doc_ops::duplicate_block_by_id(&blocks.0, &id))
+    }
+
+    /// Removes `target_id` from the doc tree and returns both the remaining tree and removed block.
+    pub fn doc_find_and_remove_block(blocks: Wire<Vec<DocBlock>>, target_id: String) -> VvDocFindRemoved {
+        let res = note::doc_ops::find_and_remove_block(&blocks.0, &target_id);
+        VvDocFindRemoved {
+            blocks: Wire(res.blocks),
+            removed: res.removed.map(Wire),
+        }
+    }
+
+    /// Prunes any `columns` containers whose child columns are all empty.
+    pub fn doc_prune_empty_columns(blocks: Wire<Vec<DocBlock>>) -> Wire<Vec<DocBlock>> {
+        Wire(note::doc_ops::prune_empty_columns_containers(&blocks.0))
+    }
+
+    /// Indents `id` as the last child of its preceding sibling; returns `null` when disallowed.
+    pub fn doc_indent_block(blocks: Wire<Vec<DocBlock>>, id: String) -> Option<Wire<Vec<DocBlock>>> {
+        note::doc_ops::indent_block(&blocks.0, &id).map(Wire)
+    }
+
+    /// Outdents `id` out of its parent to land immediately after it; returns `null` when disallowed.
+    pub fn doc_outdent_block(blocks: Wire<Vec<DocBlock>>, id: String) -> Option<Wire<Vec<DocBlock>>> {
+        note::doc_ops::outdent_block(&blocks.0, &id).map(Wire)
+    }
+
+    /// Handles Enter inside a list item (`bulleted`, `numbered`, `todo`) via Rust edit rules.
+    pub fn doc_split_list_item(
+        blocks: Wire<Vec<DocBlock>>,
+        id: String,
+        before_text: String,
+        after_text: String,
+        new_id: Option<String>,
+    ) -> Option<VvDocBlocksWithFocus> {
+        note::doc_ops::split_list_item(&blocks.0, &id, &before_text, &after_text, new_id.as_deref()).map(doc_ops_bridge::blocks_with_focus_to_js)
+    }
+
+    /// Splits a text block at UTF-16 selection `[sel_start, sel_end]`.
+    pub fn doc_split_block(
+        blocks: Wire<Vec<DocBlock>>,
+        block_id: String,
+        sel_start: u32,
+        sel_end: u32,
+        new_id: Option<String>,
+    ) -> Option<VvDocBlocksWithFocus> {
+        note::doc_ops::split_block_at_selection(&blocks.0, &block_id, sel_start as usize, sel_end as usize, new_id.as_deref())
+            .map(doc_ops_bridge::blocks_with_focus_to_js)
+    }
+
+    /// Handles Backspace at start of `block_id` via Rust edit rules.
+    pub fn doc_merge_backward(blocks: Wire<Vec<DocBlock>>, block_id: String) -> Option<VvDocBlocksWithFocus> {
+        note::doc_ops::merge_block_backward(&blocks.0, &block_id).map(doc_ops_bridge::blocks_with_focus_to_js)
+    }
+
+    /// Replaces `target_id` with `inserted` blocks, preserving optional `before_text` / `after_text`.
+    pub fn doc_replace_with_many(
+        blocks: Wire<Vec<DocBlock>>,
+        target_id: String,
+        inserted: Wire<Vec<DocBlock>>,
+        before_text: String,
+        after_text: String,
+    ) -> VvDocReplaceMany {
+        let res = note::doc_ops::replace_block_with_many(&blocks.0, &target_id, &inserted.0, &before_text, &after_text);
+        VvDocReplaceMany {
+            blocks: Wire(res.blocks),
+            focus_block_id: res.focus_block_id.map(SharedString::from),
+        }
+    }
+
+    /// Extracts Table-of-Contents heading entries up to `max_level`.
+    pub fn doc_toc_entries(blocks: Wire<Vec<DocBlock>>, max_level: u32) -> Vec<VvDocTocEntry> {
+        note::doc_ops::extract_toc_entries(&blocks.0, max_level.clamp(1, 6) as u8)
+            .into_iter()
+            .map(|e| VvDocTocEntry {
+                block_id: e.block_id.into(),
+                level: u32::from(e.level),
+                text: e.text.into(),
+            })
+            .collect()
+    }
+
+    /// Computes aggregate block, word, and slide counts for a Block Doc.
+    pub fn doc_stats(blocks: Wire<Vec<DocBlock>>) -> VvDocStats {
+        let s = note::doc_ops::compute_doc_stats(&blocks.0);
+        VvDocStats {
+            block_count: s.block_count,
+            word_count: s.word_count,
+            slide_count: s.slide_count,
+        }
+    }
+
+    /// Computes 1-based slide numbers after each `pageBreak` block.
+    pub fn doc_slide_indices(blocks: Wire<Vec<DocBlock>>) -> Vec<VvDocSlideIndex> {
+        note::doc_ops::compute_slide_indices(&blocks.0)
+            .into_iter()
+            .map(|(block_id, slide)| VvDocSlideIndex {
+                block_id: block_id.into(),
+                slide,
+            })
+            .collect()
+    }
+
+    /// Finds the previous or next block ID in document traversal order.
+    pub fn doc_neighbor_id(blocks: Wire<Vec<DocBlock>>, current_id: String, prev: bool) -> Option<String> {
+        note::doc_ops::neighbor_block_id(&blocks.0, &current_id, prev)
+    }
+
+    /// Extracts displayable plain text from any `DocBlock`.
+    pub fn doc_extract_block_text(block: Wire<DocBlock>) -> String {
+        note::doc_ops::extract_block_text(&block.0)
+    }
+
+    /// Transforms a `DocBlock` into another text/layout block type; returns `null` when a fresh default block should be created.
+    pub fn doc_turn_block_into(block: Wire<DocBlock>, target_type: String, heading_level: Option<u32>) -> Option<Wire<DocBlock>> {
+        note::doc_ops::turn_block_into(&block.0, &target_type, heading_level.map(|l| l as u8)).map(Wire)
+    }
+
+    /// Matches Notion-style Markdown prefix shortcuts in a `prose` block.
+    pub fn doc_match_markdown_rule(text: String, block_id: String, on_enter: bool) -> Option<VvDocMarkdownRule> {
+        doc_ops_bridge::match_markdown_rule_js(&text, &block_id, on_enter)
+    }
+
+    /// Detects an active `/query` slash trigger before optional UTF-16 `caret_offset`.
+    pub fn doc_detect_slash_trigger(text: String, caret_offset: Option<u32>) -> Option<VvDocSlashTrigger> {
+        note::doc_ops::detect_slash_trigger(&text, caret_offset.map(|c| c as usize)).map(|t| VvDocSlashTrigger {
+            query: t.query.into(),
+            trigger_index: t.trigger_index,
+        })
+    }
+
+    /// Strips the `/query` trigger spanning UTF-16 `[trigger_index, end_index)` from `text`.
+    pub fn doc_strip_slash_trigger(text: String, trigger_index: u32, end_index: Option<u32>) -> String {
+        note::doc_ops::strip_slash_trigger(&text, trigger_index as usize, end_index.map(|e| e as usize))
+    }
+
+    /// Computes minimal CRDT `DocMutationOp`s turning `prev_blocks` into `next_blocks`.
+    pub fn doc_compute_mutation_ops(prev_blocks: Wire<Vec<DocBlock>>, next_blocks: Wire<Vec<DocBlock>>) -> Wire<Vec<DocMutationOp>> {
+        Wire(note::doc_ops::mutations::compute_doc_mutation_ops(&prev_blocks.0, &next_blocks.0))
+    }
+
+    /// Applies `DocMutationOp`s to `blocks` (used by local undo/redo).
+    pub fn doc_apply_mutation_ops(blocks: Wire<Vec<DocBlock>>, ops: Wire<Vec<DocMutationOp>>) -> Wire<Vec<DocBlock>> {
+        Wire(note::doc_ops::mutations::apply_doc_mutation_ops(&blocks.0, &ops.0))
+    }
+
+    /// Filters slash command candidate field lists using Rust case-insensitive substring and pinyin matching.
+    pub fn doc_filter_slash_commands(candidates: Vec<Vec<String>>, query: String) -> Vec<u32> {
+        note::doc_ops::mutations::filter_slash_command_indices(&candidates, &query, |text, q| {
+            text.to_lowercase().contains(q) || crate::engine::pinyin::match_continuous(text, q)
+        })
+    }
+
+    /// Adjusts a `columns` block's column count (`2..=4`), preserving overflow blocks.
+    pub fn doc_set_columns_count(block: Wire<DocBlock>, count: u32) -> Wire<DocBlock> {
+        Wire(note::doc_ops::columns::set_columns_count(&block.0, count as usize))
+    }
+
+    /// Inserts a new empty column at `index` inside a `columns` block (capped at 4).
+    pub fn doc_insert_column_at(block: Wire<DocBlock>, index: u32) -> Wire<DocBlock> {
+        Wire(note::doc_ops::columns::insert_column_at(&block.0, index as usize))
+    }
+
+    /// Removes a column from `columns_block_id`, merging its children or dissolving a 2-column row.
+    pub fn doc_remove_column_at(blocks: Wire<Vec<DocBlock>>, columns_block_id: String, col_index: u32) -> Wire<Vec<DocBlock>> {
+        Wire(note::doc_ops::columns::remove_column_at(&blocks.0, &columns_block_id, col_index as usize))
+    }
+
+    /// Updates or resets width ratios on a `columns` block (`mode`: `"preset"`, `"reset"`, `"update"`).
+    pub fn doc_columns_ratios(block: Wire<DocBlock>, mode: String, ratios: Vec<f64>) -> Wire<DocBlock> {
+        let next = match mode.as_str() {
+            "reset" => note::doc_ops::columns::reset_columns_ratio(&block.0),
+            "update" => note::doc_ops::columns::update_column_width_ratios(&block.0, &ratios),
+            _ => note::doc_ops::columns::set_columns_ratio_preset(&block.0, &ratios),
+        };
+        Wire(next)
+    }
+
+    /// Unstacks a `columns` block by flattening all column children into its parent list.
+    pub fn doc_unstack_columns(blocks: Wire<Vec<DocBlock>>, columns_block_id: String) -> Wire<Vec<DocBlock>> {
+        Wire(note::doc_ops::columns::unstack_columns_by_id(&blocks.0, &columns_block_id))
+    }
+
+    /// Moves `dragged_id` onto a drag-drop target (`before`, `after`, `column-left`, `column-right`, `into-column`).
+    pub fn doc_move_to_drop_target(blocks: Wire<Vec<DocBlock>>, dragged_id: String, kind: String, target_id: String) -> Wire<Vec<DocBlock>> {
+        let Some(target) = doc_ops_bridge::parse_drop_target(&kind, target_id) else {
+            return blocks;
+        };
+        Wire(note::doc_ops::columns::move_block_to_drop_target(&blocks.0, &dragged_id, &target))
+    }
+
+    /// Computes proportional table column content weights using Rust plain text and CJK width rules.
+    pub fn doc_table_content_weights(headers: Vec<String>, rows: Vec<Vec<String>>) -> Vec<u32> {
+        note::doc_ops::table::table_content_weights(&headers, &rows)
+    }
+
+    /// True when every non-empty cell in `col` parses as a formatted number.
+    pub fn doc_table_is_numeric_col(rows: Vec<Vec<String>>, col: u32) -> bool {
+        note::doc_ops::table::is_numeric_table_column(&rows, col as usize)
+    }
+
+    /// Computes effective column alignment, right-aligning numeric columns unless explicitly centered/right-aligned.
+    pub fn doc_table_effective_align(align: Option<Wire<ColumnAlign>>, numeric: bool) -> Wire<ColumnAlign> {
+        Wire(note::doc_ops::table::effective_table_alignment(align.map(|a| a.0), numeric))
+    }
+
+    /// Distributes table column widths across `container_width` respecting explicit widths, min widths, and content weights.
+    pub fn doc_table_column_widths(
+        col_count: u32,
+        explicit_widths: Option<Vec<f64>>,
+        container_width: f64,
+        min_col_width: i32,
+        default_col_width: i32,
+        content_weights: Option<Vec<f64>>,
+    ) -> Vec<i32> {
+        note::doc_ops::table::compute_table_column_widths(
+            col_count as usize,
+            explicit_widths.as_deref(),
+            container_width,
+            min_col_width,
+            default_col_width,
+            content_weights.as_deref(),
+        )
+    }
+
+    /// Computes adjusted table column widths while dragging divider `col_idx` by `delta_x`.
+    pub fn doc_table_dragged_widths(displayed_widths: Vec<f64>, col_idx: u32, delta_x: f64, container_width: f64, min_col_width: i32) -> Vec<i32> {
+        note::doc_ops::table::compute_table_dragged_column_widths(&displayed_widths, col_idx as usize, delta_x, container_width, min_col_width)
+    }
+
+    /// Computes displayed-to-source row index mapping for a sorted table column.
+    pub fn doc_table_sort_order(rows: Vec<Vec<String>>, col_count: u32, sort_col: Option<u32>, descending: bool) -> Vec<u32> {
+        note::doc_ops::table::resolve_table_row_order(&rows, col_count as usize, sort_col.map(|c| c as usize), descending)
+    }
+
+    /// Computes next cell target for table keyboard navigation (`next`, `prev`, `down`, `up`).
+    pub fn doc_table_next_cell(row_count: i32, col_count: i32, row: i32, col: i32, dir: String) -> Option<VvDocTableNavTarget> {
+        note::doc_ops::table::next_table_cell_target(row_count, col_count, row, col, &dir).map(|t| VvDocTableNavTarget {
+            row: t.row,
+            col: t.col,
+            add_row: t.add_row,
+        })
+    }
+
+    /// Applies a structural table mutation (`addRow`, `insertRowAt`, `moveRow`, `removeRow`, `addColumn`, `insertColumnAt`, `moveColumn`, `removeColumn`, `updateHeader`, `updateCell`, `cycleAlignment`).
+    pub fn doc_table_mutate(block: Wire<DocBlock>, op: String, a: i32, b: i32, text: Option<String>) -> Wire<DocBlock> {
+        Wire(note::doc_ops::table::mutate_table_block(&block.0, &op, a, b, text.as_deref()))
     }
 }

@@ -1,6 +1,6 @@
 import type { DocBlock } from "@vibevalley/protocol";
 
-import { plainText, type VvDocTableColumn, type VvDocTableProps, type VvDocTableRow } from "../../../infra/rich";
+import { coreBridge, plainText, type VvDocTableColumn, type VvDocTableProps, type VvDocTableRow } from "../../../infra/rich";
 import {
   DEFAULT_TABLE_COL_WIDTH,
   DEFAULT_TABLE_ROW_HEIGHT,
@@ -49,54 +49,15 @@ export const DOC_TABLE_HEADER_HEIGHT = 34;
 export const DOC_TABLE_MAX_VIEWPORT_HEIGHT = 480;
 const DOC_TABLE_BORDER_SLACK = 2;
 
-const DOC_TABLE_UNIT_SCALE: Readonly<Record<string, number>> = {
-  k: 1_000,
-  m: 1_000_000,
-  b: 1_000_000_000,
-};
-
-function parseSortableNumber(raw: string): number | undefined {
-  const trimmed = raw.trim();
-  if (trimmed === "" || trimmed === "-" || trimmed === "—") return undefined;
-  const normalized = trimmed
-    .replace(/^−/u, "-")
-    .replace(/^([+-]?)[$€¥£]/u, "$1")
-    .replace(/,/gu, "")
-    .trim();
-  const match = /^([+-]?\d+(?:\.\d+)?)\s*(%|[kKmMbB]|ms|s|h|x|×)?$/u.exec(normalized);
-  if (!match) return undefined;
-  const num = Number(match[1]);
-  if (!Number.isFinite(num)) return undefined;
-  const unit = match[2]?.toLowerCase();
-  const scale = unit !== undefined ? (DOC_TABLE_UNIT_SCALE[unit] ?? 1) : 1;
-  return num * scale;
-}
-
 function resolveRowOrder(rows: readonly (readonly string[])[], colCount: number, sort: DocTableSortState | undefined): number[] {
-  const indices = rows.map((_, idx) => idx);
-  if (!sort || sort.colIndex < 0 || sort.colIndex >= colCount) {
-    return indices;
-  }
-  const colIdx = sort.colIndex;
-  const numeric = isNumericTableColumn(rows, colIdx);
-  const factor = sort.dir === "desc" ? -1 : 1;
-  indices.sort((aIdx, bIdx) => {
-    const aRaw = (rows[aIdx]?.[colIdx] ?? "").trim();
-    const bRaw = (rows[bIdx]?.[colIdx] ?? "").trim();
-    if (aRaw === "" && bRaw === "") return aIdx - bIdx;
-    if (aRaw === "") return 1;
-    if (bRaw === "") return -1;
-    if (numeric) {
-      const aNum = parseSortableNumber(aRaw);
-      const bNum = parseSortableNumber(bRaw);
-      if (aNum !== undefined && bNum !== undefined && aNum !== bNum) {
-        return (aNum - bNum) * factor;
-      }
-    }
-    const cmp = aRaw.localeCompare(bRaw, undefined, { numeric: true, sensitivity: "base" });
-    return cmp !== 0 ? cmp * factor : aIdx - bIdx;
-  });
-  return indices;
+  const fn = coreBridge()?.docTableSortOrder;
+  if (!fn) throw new Error("VvCore.docTableSortOrder unavailable");
+  return fn(
+    rows.map((r) => [...r]),
+    colCount,
+    sort ? sort.colIndex : null,
+    sort?.dir === "desc",
+  );
 }
 
 function clampExplicitWidth(raw: number | undefined): number | null {

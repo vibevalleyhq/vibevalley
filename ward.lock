@@ -16,7 +16,7 @@ ts_manual_stale_seq_guard = 0
 ts_page_zod_objects = 8
 
 [battlefields]
-domain_crates = { prod_loc = 96524, prod_tokens = 802783 }
+domain_crates = { prod_loc = 61054, prod_tokens = 524401 }
 mac_native = { prod_loc = 34174, prod_tokens = 294409 }
 server_store = { prod_loc = 85313, prod_tokens = 720977 }
 ui_ts = { prod_loc = 130437, prod_tokens = 1132785 }
@@ -24,20 +24,20 @@ v_framework = { prod_loc = 172831, prod_tokens = 1411118 }
 
 [grandfather_files]
 "apps/mac/src/diorama/scene.rs" = 1066
-"apps/mac/src/whiteboard/mod.rs" = 586
+"apps/mac/src/whiteboard/mod.rs" = 535
 "crates/agent/src/profile/profile.rs" = 1197
-"crates/agent/src/runtime/session/engine.rs" = 1777
+"crates/agent/src/runtime/session/engine.rs" = 1450
 "crates/agent/src/runtime/session/workspace.rs" = 1111
 "crates/core/src/scenario.rs" = 1670
 "crates/core/src/trajectory.rs" = 1142
-"crates/media/src/job.rs" = 1210
+"crates/media/src/job.rs" = 1207
 "crates/media/src/vendor.rs" = 1382
 "crates/note/src/base.rs" = 1709
 "crates/note/src/collab/doc.rs" = 1225
 "crates/note/src/doc.rs" = 1256
 "crates/note/src/service/collab_ops.rs" = 1146
 "crates/note/src/storage.rs" = 1249
-"crates/protocol/src/contract/host.rs" = 1503
+"crates/protocol/src/contract/host.rs" = 1438
 "crates/protocol/src/contract/issue.rs" = 1495
 "crates/protocol/src/contract/note.rs" = 2474
 "crates/protocol/src/contract/session.rs" = 1816
