@@ -342,7 +342,7 @@ function ChannelMain(props: { channel: Channel | undefined; point: number | unde
             icon="record"
             size={14}
             testid="channel-live-voice"
-            label={t("web.note.whiteboard.meeting.liveAssistant")}
+            label={t("web.voice.voice.section.label")}
             pressed={liveVoice.active()}
             disabled={liveVoice.busy()}
             onPress={() => void (liveVoice.active() ? liveVoice.stop() : liveVoice.start())}
