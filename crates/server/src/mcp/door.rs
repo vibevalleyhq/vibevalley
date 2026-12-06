@@ -98,10 +98,7 @@ impl McpHandler for Mcp {
             let token = ctx.bearer_token.as_deref().unwrap_or("");
             let mut result = match self.dispatch.resolve_mcp_caller(ctx.bearer_token.as_deref(), ctx.caller_hint.as_deref()).await {
                 Some(ResolvedCaller::Anonymous { caller_hint }) if self.dispatch.is_external_tool(name) => {
-                    let args_json = serde_json::to_string(&arguments).unwrap_or_else(|_| "{}".to_string());
-                    self.dispatch
-                        .call_external(self.home.as_deref(), name, &args_json, caller_hint.as_deref())
-                        .await
+                    self.dispatch.call_external(self.home.as_deref(), name, arguments, caller_hint.as_deref()).await
                 }
                 Some(ResolvedCaller::Anonymous { .. }) => Self::wrap_tool_result(self.dispatch.call_readonly_issue_tool(name, &arguments).await),
                 Some(ResolvedCaller::Session { session, mode }) => {

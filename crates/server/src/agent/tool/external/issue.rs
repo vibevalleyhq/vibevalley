@@ -12,8 +12,9 @@ use vibevalley_protocol::{
     IssueUpdateInput, NoteUpdateRequest, Priority,
 };
 
-use super::util::{BinaryReadMeta, BinaryReadSpec, ExternalTool, ReadMode, ToolResult, api_json, export_or_image_result, is_multimodal_image_mime, ok_json};
-use crate::agent::tool::ToolRegistry;
+use super::util::{
+    BinaryReadMeta, BinaryReadSpec, ExternalCtx, ReadMode, ToolResult, ToolSpec, api_json, export_or_image_result, is_multimodal_image_mime, ok_json,
+};
 use crate::agent::tool::shared::{
     IssueFields, PageArgs, RequiredIdArgs, ToolApiExt, ToolDisplayExt, divert_issue_body_suggestion, format_api_error, issue_ref, issue_update_input,
     lenient_id, non_empty_trimmed, paginate_vec, require_non_empty,
@@ -115,7 +116,7 @@ struct IssueEvidenceArgs {
     attachment_id: Option<String>,
 }
 
-pub(super) fn tool_definitions() -> Vec<ExternalTool> {
+pub(super) fn tool_definitions() -> Vec<ToolSpec> {
     external_tools! {
         "vv_issue_list", "issue.list", IssueListArgs => tool_issue_list: "List issues on the VibeValley board with status, repo, or agent filters.";
         "vv_issue_get", "issue.get", RequiredIdArgs => tool_issue_get: "Read full details of a VibeValley issue (bodyNoteId, acceptanceNoteId, stage, findings).";
@@ -142,13 +143,13 @@ fn guess_mime(path: &Path) -> &'static str {
     vibevalley_note::infer_mime(&path.to_string_lossy())
 }
 
-async fn tool_issue_evidence(tools: &ToolRegistry, _home: Option<&Path>, tool_name: &'static str, args: IssueEvidenceArgs) -> ToolResult {
+async fn tool_issue_evidence(ctx: ExternalCtx<'_>, args: IssueEvidenceArgs) -> ToolResult {
     let id = issue_ref(&args.id);
     if id.is_empty() || args.row.trim().is_empty() {
-        return Err(format!("{tool_name} requires an issue id and a row id"));
+        return Err(format!("{} requires an issue id and a row id", ctx.name));
     }
     let maker = crate::note::Maker {
-        from: tool_name.to_owned(),
+        from: ctx.name.to_owned(),
         by: "agent:mcp".to_owned(),
         run: None,
     };
@@ -160,10 +161,10 @@ async fn tool_issue_evidence(tools: &ToolRegistry, _home: Option<&Path>, tool_na
         source_path: non_empty_trimmed(args.source_path),
         attachment_id: non_empty_trimmed(args.attachment_id),
     };
-    api_json(tools.note.issue_evidence_attach(&maker, &input).await)
+    api_json(ctx.tools.note.issue_evidence_attach(&maker, &input).await)
 }
 
-async fn tool_issue_list(tools: &ToolRegistry, _home: Option<&Path>, _name: &'static str, args: IssueListArgs) -> ToolResult {
+async fn tool_issue_list(ctx: ExternalCtx<'_>, args: IssueListArgs) -> ToolResult {
     let agent_filter = non_empty_trimmed(args.agent);
     let filter = IssueFilter {
         tag: None,
@@ -174,7 +175,7 @@ async fn tool_issue_list(tools: &ToolRegistry, _home: Option<&Path>, _name: &'st
         limit: Some(500),
         wants_user: None,
     };
-    let mut issues = tools.issue.list(&filter).await.tool_api()?;
+    let mut issues = ctx.tools.issue.list(&filter).await.tool_api()?;
     if let Some(agent) = agent_filter.as_deref() {
         issues.retain(|issue| matches_agent(issue, agent));
     }
@@ -182,13 +183,14 @@ async fn tool_issue_list(tools: &ToolRegistry, _home: Option<&Path>, _name: &'st
     ok_json(&meta.to_envelope("issues", page_items))
 }
 
-async fn tool_issue_get(tools: &ToolRegistry, _home: Option<&Path>, tool_name: &'static str, args: RequiredIdArgs) -> ToolResult {
-    let id = require_non_empty(tool_name, "id", &issue_ref(&args.id))?;
-    api_json(tools.issue.get(&id).await)
+async fn tool_issue_get(ctx: ExternalCtx<'_>, args: RequiredIdArgs) -> ToolResult {
+    let id = require_non_empty(ctx.name, "id", &issue_ref(&args.id))?;
+    api_json(ctx.tools.issue.get(&id).await)
 }
 
-async fn tool_issue_create(tools: &ToolRegistry, _home: Option<&Path>, tool_name: &'static str, args: IssueCreateArgs) -> ToolResult {
-    let title = require_non_empty(tool_name, "title", &args.title)?;
+async fn tool_issue_create(ctx: ExternalCtx<'_>, args: IssueCreateArgs) -> ToolResult {
+    let tools = ctx.tools;
+    let title = require_non_empty(ctx.name, "title", &args.title)?;
     let request = args.fields.into_create_request(title, args.body_note_id, args.priority, args.acceptance_preset);
     let created: AppliedIssue = tools.issue.issue_create_endpoint(&request).await.tool_api()?;
     if let Some(target_status) = args.status
@@ -219,8 +221,9 @@ async fn tool_issue_create(tools: &ToolRegistry, _home: Option<&Path>, tool_name
     }
 }
 
-async fn tool_issue_update(tools: &ToolRegistry, _home: Option<&Path>, tool_name: &'static str, args: IssueUpdateArgs) -> ToolResult {
-    let id = require_non_empty(tool_name, "id", &issue_ref(&args.id))?;
+async fn tool_issue_update(ctx: ExternalCtx<'_>, args: IssueUpdateArgs) -> ToolResult {
+    let tools = ctx.tools;
+    let id = require_non_empty(ctx.name, "id", &issue_ref(&args.id))?;
     let comment = non_empty_trimmed(args.comment);
     let mut edit = args.fields.into_update(args.title, args.priority, true);
     if args.status.is_none() && edit == IssueUpdate::default() {
@@ -268,11 +271,12 @@ async fn tool_issue_update(tools: &ToolRegistry, _home: Option<&Path>, tool_name
     ok_json(&applied)
 }
 
-async fn tool_issue_comment(tools: &ToolRegistry, _home: Option<&Path>, tool_name: &'static str, args: IssueCommentArgs) -> ToolResult {
+async fn tool_issue_comment(ctx: ExternalCtx<'_>, args: IssueCommentArgs) -> ToolResult {
+    let tools = ctx.tools;
     let id = issue_ref(&args.issue_id);
     let text = args.text.trim().to_string();
     if id.is_empty() || text.is_empty() {
-        return Err(format!("{tool_name} requires non-empty issueId and text"));
+        return Err(format!("{} requires non-empty issueId and text", ctx.name));
     }
     let attachments: Vec<String> = args.attachments.into_iter().map(|a| a.trim().to_string()).filter(|a| !a.is_empty()).collect();
     let item = tools.issue.get(&id).await.tool_api()?;
@@ -285,7 +289,7 @@ async fn tool_issue_comment(tools: &ToolRegistry, _home: Option<&Path>, tool_nam
         None => None,
     };
     let thread = tools.chat.issue_thread(&item.id, &item.title, session_channel.as_deref()).await.tool_api()?;
-    let caller = tools.profile.resolve_external_caller(super::util::current_caller_hint().as_deref());
+    let caller = tools.profile.resolve_external_caller(ctx.caller_hint);
     let (from, from_name) = match caller {
         Some(agent) => (Some(vibevalley_protocol::ParticipantId::agent(&agent.id)), Some(agent.name)),
         None => (None, None),
@@ -326,15 +330,15 @@ async fn tool_issue_comment(tools: &ToolRegistry, _home: Option<&Path>, tool_nam
     }
 }
 
-async fn tool_attachment_upload(tools: &ToolRegistry, _home: Option<&Path>, tool_name: &'static str, args: AttachmentUploadArgs) -> ToolResult {
-    let file = PathBuf::from(require_non_empty(tool_name, "path", &args.path)?);
+async fn tool_attachment_upload(ctx: ExternalCtx<'_>, args: AttachmentUploadArgs) -> ToolResult {
+    let file = PathBuf::from(require_non_empty(ctx.name, "path", &args.path)?);
     let bytes = tokio::fs::read(&file).await.tool_ctx(format_args!("File: failed to read {}", file.display()))?;
     let name = non_empty_trimmed(args.name)
         .or_else(|| file.file_name().and_then(|n| n.to_str()).map(ToString::to_string))
         .unwrap_or_else(|| "attachment".into());
     let mime = non_empty_trimmed(args.mime).unwrap_or_else(|| guess_mime(&file).to_string());
     api_json(
-        tools
+        ctx.tools
             .storage
             .attach(AttachmentUpload {
                 name,
@@ -345,27 +349,28 @@ async fn tool_attachment_upload(tools: &ToolRegistry, _home: Option<&Path>, tool
     )
 }
 
-async fn tool_attachment_read(tools: &ToolRegistry, home: Option<&Path>, tool_name: &'static str, args: AttachmentReadArgs) -> ToolResult {
-    let id = require_non_empty(tool_name, "id", &args.id)?;
-    let att = tools
+async fn tool_attachment_read(ctx: ExternalCtx<'_>, args: AttachmentReadArgs) -> ToolResult {
+    let id = require_non_empty(ctx.name, "id", &args.id)?;
+    let att = ctx
+        .tools
         .storage
         .by_id(&id)
         .await
         .tool_api()?
         .ok_or_else(|| format!("attachment not found: {id}"))?;
-    let (mime, bytes) = tools.storage.read_attachment_bytes(&id).await.tool_api()?;
+    let (mime, bytes) = ctx.tools.storage.read_attachment_bytes(&id).await.tool_api()?;
     let is_image = is_multimodal_image_mime(&mime);
     let b64 =
         (is_image && args.mode != Some(ReadMode::Text) && args.export_to_path.is_none()).then(|| base64::engine::general_purpose::STANDARD.encode(&bytes));
     if let Some(res) = export_or_image_result(BinaryReadSpec {
-        tool_name,
+        tool_name: ctx.name,
         label: &att.id,
         mime: &mime,
         is_image,
         raw_bytes: Some(&bytes),
         image_b64: b64,
         mode: args.mode,
-        export_root: home,
+        export_root: ctx.home,
         export_to_path: args.export_to_path,
         base_meta: BinaryReadMeta {
             name: Some(att.name.clone()),

@@ -18,7 +18,7 @@ use vibevalley_protocol::{
     VdpWireMessage,
 };
 
-use super::util::{ExternalTool, ToolResult};
+use super::util::{ExternalCtx, ToolResult, ToolSpec};
 use crate::agent::tool::ToolRegistry;
 use crate::agent::tool::shared::{format_api_error, non_empty_trimmed, require_non_empty};
 
@@ -122,7 +122,7 @@ struct VdpCallArgs {
     target: VdpOverrideArgs,
 }
 
-pub(super) fn tool_definitions() -> Vec<ExternalTool> {
+pub(super) fn tool_definitions() -> Vec<ToolSpec> {
     external_tools! {
         "vv_vdp_discover", "vdp.discover", VdpDiscoverArgs => tool_vdp_discover: "Discover running local debuggable VibeValley instances.";
         "vv_vdp_targets", "vdp.Target.list", VdpOverrideArgs => tool_vdp_targets: "List live inspectable VDP targets on a running VibeValley app.";
@@ -284,11 +284,11 @@ fn redact_vdp_result(mut result: ToolCallResult, secrets: &[&Secret]) -> ToolCal
     result
 }
 
-async fn with_vdp_ws<F>(tools: &ToolRegistry, server_home: Option<&Path>, override_args: &VdpOverrideArgs, f: F) -> ToolResult
+async fn with_vdp_ws<F>(ctx: ExternalCtx<'_>, override_args: &VdpOverrideArgs, f: F) -> ToolResult
 where
     F: for<'a> FnOnce(&'a mut VdpWsClient) -> crate::BoxFuture<'a, ToolResult>,
 {
-    let default_home = effective_home(tools, server_home);
+    let default_home = effective_home(ctx.tools, ctx.home);
     let endpoint = resolve_vdp_endpoint(&default_home, override_args)?;
     let secrets: Vec<&Secret> = endpoint.token.iter().collect();
     let mut ws = match VdpWsClient::connect(&endpoint).await {
@@ -301,32 +301,27 @@ where
     Ok(redact_vdp_result(res, &secrets))
 }
 
-async fn run_vdp_command(tools: &ToolRegistry, server_home: Option<&Path>, target: &VdpOverrideArgs, cmd: VdpCommand) -> ToolResult {
-    with_vdp_ws(tools, server_home, target, move |ws| {
+async fn run_vdp_command(ctx: ExternalCtx<'_>, target: &VdpOverrideArgs, cmd: VdpCommand) -> ToolResult {
+    with_vdp_ws(ctx, target, move |ws| {
         Box::pin(async move { Ok(ToolCallResult::json(&ws.call_command(&cmd, DEFAULT_RPC_TIMEOUT).await?)) })
     })
     .await
 }
 
-async fn run_vdp_typed<T: DeserializeOwned + Serialize>(
-    tools: &ToolRegistry,
-    server_home: Option<&Path>,
-    target: &VdpOverrideArgs,
-    cmd: VdpCommand,
-) -> ToolResult {
-    with_vdp_ws(tools, server_home, target, move |ws| {
+async fn run_vdp_typed<T: DeserializeOwned + Serialize>(ctx: ExternalCtx<'_>, target: &VdpOverrideArgs, cmd: VdpCommand) -> ToolResult {
+    with_vdp_ws(ctx, target, move |ws| {
         Box::pin(async move { Ok(ToolCallResult::json(&ws.call_typed::<T>(&cmd, DEFAULT_RPC_TIMEOUT).await?)) })
     })
     .await
 }
 
-async fn tool_vdp_discover(tools: &ToolRegistry, server_home: Option<&Path>, _name: &'static str, args: VdpDiscoverArgs) -> ToolResult {
+async fn tool_vdp_discover(ctx: ExternalCtx<'_>, args: VdpDiscoverArgs) -> ToolResult {
     let mut extra: Vec<PathBuf> = args
         .extra_homes
         .into_iter()
         .filter_map(|p| non_empty_trimmed(Some(p)).map(PathBuf::from))
         .collect();
-    extra.push(effective_home(tools, server_home));
+    extra.push(effective_home(ctx.tools, ctx.home));
     let discovered = home::discover_local_debug_endpoints(&extra);
     let tokens: Vec<Secret> = discovered.iter().map(|ep| Secret::new(ep.token.clone())).collect();
     let instances: Vec<VdpVersionInfo> = discovered.into_iter().map(|ep| ep.version_info()).collect();
@@ -337,55 +332,55 @@ async fn tool_vdp_discover(tools: &ToolRegistry, server_home: Option<&Path>, _na
     ))
 }
 
-async fn tool_vdp_targets(tools: &ToolRegistry, server_home: Option<&Path>, _name: &'static str, args: VdpOverrideArgs) -> ToolResult {
-    run_vdp_typed::<VdpTargetListResult>(tools, server_home, &args, VdpCommand::TargetList).await
+async fn tool_vdp_targets(ctx: ExternalCtx<'_>, args: VdpOverrideArgs) -> ToolResult {
+    run_vdp_typed::<VdpTargetListResult>(ctx, &args, VdpCommand::TargetList).await
 }
 
-async fn tool_vdp_state(tools: &ToolRegistry, server_home: Option<&Path>, _name: &'static str, args: VdpOverrideArgs) -> ToolResult {
-    run_vdp_command(tools, server_home, &args, VdpCommand::ShellGetState).await
+async fn tool_vdp_state(ctx: ExternalCtx<'_>, args: VdpOverrideArgs) -> ToolResult {
+    run_vdp_command(ctx, &args, VdpCommand::ShellGetState).await
 }
 
-async fn tool_vdp_navigate(tools: &ToolRegistry, home: Option<&Path>, tool_name: &'static str, args: VdpTargetArgs<VdpShellNavigateParams>) -> ToolResult {
-    let route = require_non_empty(tool_name, "route", &args.params.route)?;
-    run_vdp_command(tools, home, &args.target, VdpCommand::ShellNavigate(VdpShellNavigateParams { route })).await
+async fn tool_vdp_navigate(ctx: ExternalCtx<'_>, args: VdpTargetArgs<VdpShellNavigateParams>) -> ToolResult {
+    let route = require_non_empty(ctx.name, "route", &args.params.route)?;
+    run_vdp_command(ctx, &args.target, VdpCommand::ShellNavigate(VdpShellNavigateParams { route })).await
 }
 
-async fn tool_vdp_resize(tools: &ToolRegistry, home: Option<&Path>, tool_name: &'static str, args: VdpTargetArgs<VdpShellResizeParams>) -> ToolResult {
+async fn tool_vdp_resize(ctx: ExternalCtx<'_>, args: VdpTargetArgs<VdpShellResizeParams>) -> ToolResult {
     let (width, height) = (args.params.width, args.params.height);
     if !width.is_finite() || !height.is_finite() || width <= 0.0 || height <= 0.0 {
-        return Err(format!("{tool_name} requires positive finite width and height"));
+        return Err(format!("{} requires positive finite width and height", ctx.name));
     }
-    run_vdp_command(tools, home, &args.target, VdpCommand::ShellResize(VdpShellResizeParams { width, height })).await
+    run_vdp_command(ctx, &args.target, VdpCommand::ShellResize(VdpShellResizeParams { width, height })).await
 }
 
-async fn tool_vdp_theme(tools: &ToolRegistry, home: Option<&Path>, _name: &'static str, args: VdpThemeArgs) -> ToolResult {
+async fn tool_vdp_theme(ctx: ExternalCtx<'_>, args: VdpThemeArgs) -> ToolResult {
     let dark = match args.mode {
         ThemeMode::Dark => Some(true),
         ThemeMode::Light => Some(false),
         ThemeMode::Toggle => None,
     };
-    run_vdp_command(tools, home, &args.target, VdpCommand::ShellSetTheme(VdpShellSetThemeParams { dark })).await
+    run_vdp_command(ctx, &args.target, VdpCommand::ShellSetTheme(VdpShellSetThemeParams { dark })).await
 }
 
-async fn tool_vdp_ui_query(tools: &ToolRegistry, home: Option<&Path>, _name: &'static str, args: VdpTargetArgs<VdpUiQueryParams>) -> ToolResult {
+async fn tool_vdp_ui_query(ctx: ExternalCtx<'_>, args: VdpTargetArgs<VdpUiQueryParams>) -> ToolResult {
     let cmd = VdpCommand::UiQuery(VdpUiQueryParams {
         test_id: non_empty_trimmed(args.params.test_id),
         text: non_empty_trimmed(args.params.text),
         role: non_empty_trimmed(args.params.role),
         view: non_empty_trimmed(args.params.view),
     });
-    run_vdp_typed::<VdpUiQueryResult>(tools, home, &args.target, cmd).await
+    run_vdp_typed::<VdpUiQueryResult>(ctx, &args.target, cmd).await
 }
 
-async fn tool_vdp_ui_press(tools: &ToolRegistry, home: Option<&Path>, tool_name: &'static str, args: VdpTargetArgs<VdpUiPressParams>) -> ToolResult {
+async fn tool_vdp_ui_press(ctx: ExternalCtx<'_>, args: VdpTargetArgs<VdpUiPressParams>) -> ToolResult {
     let cmd = VdpCommand::UiPress(VdpUiPressParams {
-        test_id: require_non_empty(tool_name, "testId", &args.params.test_id)?,
+        test_id: require_non_empty(ctx.name, "testId", &args.params.test_id)?,
         view: non_empty_trimmed(args.params.view),
     });
-    run_vdp_typed::<VdpUiPressResult>(tools, home, &args.target, cmd).await
+    run_vdp_typed::<VdpUiPressResult>(ctx, &args.target, cmd).await
 }
 
-async fn tool_vdp_screenshot(tools: &ToolRegistry, server_home: Option<&Path>, _name: &'static str, args: VdpScreenshotArgs) -> ToolResult {
+async fn tool_vdp_screenshot(ctx: ExternalCtx<'_>, args: VdpScreenshotArgs) -> ToolResult {
     let out_path = non_empty_trimmed(args.out_path).map(PathBuf::from);
     let upload_attachment = args.upload_attachment;
     let attachment_name = non_empty_trimmed(args.attachment_name)
@@ -396,8 +391,8 @@ async fn tool_vdp_screenshot(tools: &ToolRegistry, server_home: Option<&Path>, _
         width: args.width,
         height: args.height,
     });
-    let storage = tools.storage.clone();
-    with_vdp_ws(tools, server_home, &args.vdp, move |ws| {
+    let storage = ctx.tools.storage.clone();
+    with_vdp_ws(ctx, &args.vdp, move |ws| {
         Box::pin(async move {
             let shot = ws.call_typed::<VdpScreenshotResult>(&cmd, DEFAULT_RPC_TIMEOUT).await?;
             let raw_b64 = shot.data.trim().to_string();
@@ -447,10 +442,10 @@ async fn tool_vdp_screenshot(tools: &ToolRegistry, server_home: Option<&Path>, _
     .await
 }
 
-async fn tool_vdp_input(tools: &ToolRegistry, home: Option<&Path>, tool_name: &'static str, args: VdpInputArgs) -> ToolResult {
+async fn tool_vdp_input(ctx: ExternalCtx<'_>, args: VdpInputArgs) -> ToolResult {
     let cmd = match args.kind {
         InputKind::Key => {
-            let keys = non_empty_trimmed(args.keys).ok_or_else(|| format!("{tool_name} with kind='key' requires non-empty 'keys'"))?;
+            let keys = non_empty_trimmed(args.keys).ok_or_else(|| format!("{} with kind='key' requires non-empty 'keys'", ctx.name))?;
             VdpCommand::InputDispatchKey(VdpDispatchKeyParams { keys })
         }
         InputKind::Type => {
@@ -474,14 +469,14 @@ async fn tool_vdp_input(tools: &ToolRegistry, home: Option<&Path>, tool_name: &'
             })
         }
     };
-    run_vdp_typed::<VdpInputResult>(tools, home, &args.target, cmd).await
+    run_vdp_typed::<VdpInputResult>(ctx, &args.target, cmd).await
 }
 
-async fn tool_vdp_call(tools: &ToolRegistry, home: Option<&Path>, tool_name: &'static str, args: VdpCallArgs) -> ToolResult {
-    let method = require_non_empty(tool_name, "method", &args.method)?;
+async fn tool_vdp_call(ctx: ExternalCtx<'_>, args: VdpCallArgs) -> ToolResult {
+    let method = require_non_empty(ctx.name, "method", &args.method)?;
     let params = args.params.filter(|v| !v.is_null()).unwrap_or_else(|| json!({}));
     let session_id = non_empty_trimmed(args.session_id);
-    with_vdp_ws(tools, home, &args.target, move |ws| {
+    with_vdp_ws(ctx, &args.target, move |ws| {
         Box::pin(async move { Ok(ToolCallResult::json(&ws.call_raw(&method, params, session_id, DEFAULT_RPC_TIMEOUT).await?)) })
     })
     .await

@@ -1,31 +1,253 @@
-//! `vv_note_*`, `vv_doc_*`, and `vv_base_*` external MCP tool handlers.
-
-use std::path::Path;
+//! `vv_note_*`, `vv_doc_*`, `vv_canvas_*`, and `vv_base_*` external MCP tool specs & handlers.
 
 use base64::Engine as _;
+use schemars::JsonSchema;
+use serde::Deserialize;
 use serde_json::{Value, json};
 use vibevalley_note::{apply_json_merge_patch, type_spec, validate_deletable_path, validate_note_path, validate_prefix};
 use vibevalley_protocol::{
     BaseColumnMutateRequest, BaseCreateRequest, BaseRowMutateRequest, BaseRunAgentColumnRequest, BaseUpsertRowRequest, BaseViewMutateRequest, BaseViewRequest,
-    NoteAssetImportRequest, NoteCanvasAddStickyRequest, NoteCanvasAllocateFrameRequest, NoteCanvasApplyTemplateRequest, NoteCanvasDrawFlowchartRequest,
-    NoteCanvasPinImageRequest, NoteCoverSetRequest, NoteDocAppendBlockRequest, NoteDocViewRequest, NoteFileDeleteRequest, NoteFileEncoding, NoteFileGetRequest,
-    NoteFileListRequest, NoteFileWriteItem, NoteFileWriteRequest, NoteGetInput, NotePresenceUpdateRequest, NoteRequest, NoteSuggestionAcceptInput,
-    NoteSuggestionCreateInput, NoteTreeMoveRequest, NoteVersionRequest, SuggestionChange, SuggestionStatus,
+    EntityKind, EntityLinkListRequest, NoteAssetImportRequest, NoteCanvasAddStickyRequest, NoteCanvasAllocateFrameRequest, NoteCanvasApplyTemplateRequest,
+    NoteCanvasDrawFlowchartRequest, NoteCanvasPinImageRequest, NoteCoverSetRequest, NoteDocAppendBlockRequest, NoteDocViewRequest, NoteFileDeleteRequest,
+    NoteFileEncoding, NoteFileGetRequest, NoteFileListRequest, NoteFileWriteItem, NoteFileWriteRequest, NoteGetInput, NotePresenceUpdateRequest, NoteRequest,
+    NoteSuggestionAcceptInput, NoteSuggestionCreateInput, NoteTreeMoveRequest, NoteType, NoteVersionRequest, RelationKind, SuggestionChange, SuggestionStatus,
 };
 
-use super::note_defs::{
-    EntityLinkDeleteArgs, EntityLinkListArgs, NoteCreateArgs, NotePatchArgs, NoteReadArgs, NoteSuggestArgs, NoteTreeMoveArgs, NoteWriteArgs, SuggestAction,
-};
 use super::util::{
-    BinaryReadMeta, BinaryReadSpec, NoteImageExtraMeta, ReadMode, ToolResult, api_json, export_or_image_result, is_multimodal_image_mime, ok_json,
+    BinaryReadMeta, BinaryReadSpec, ExternalCtx, NoteImageExtraMeta, ReadMode, ToolResult, ToolSpec, api_json, export_or_image_result,
+    is_multimodal_image_mime, ok_json,
 };
 use crate::agent::tool::ToolRegistry;
 use crate::agent::tool::shared::{
-    DEFAULT_MCP_ORIGIN, EntityLinkCreateArgs, NoteListArgs, ToolApiExt, ToolCaller, ToolDisplayExt, base_column_mutate, base_row_mutate, base_run_agent_column,
-    base_upsert_row, base_view, base_view_mutate, canvas_add_sticky, canvas_allocate_frame, canvas_apply_template, canvas_draw_flowchart, canvas_pin_image,
-    create_base_with_links, create_note_with_card, delete_entity_link, doc_append_block, doc_view, import_note_asset, issue_ref, list_entity_links, list_notes,
-    non_empty_trimmed, paginate_vec, require_non_empty, set_note_cover, upsert_entity_link, write_note_files,
+    DEFAULT_MCP_ORIGIN, EntityLinkCreateArgs, NoteListArgs, PageArgs, ToolApiExt, ToolCaller, ToolDisplayExt, base_column_mutate, base_row_mutate,
+    base_run_agent_column, base_upsert_row, base_view, base_view_mutate, canvas_add_sticky, canvas_allocate_frame, canvas_apply_template,
+    canvas_draw_flowchart, canvas_pin_image, create_base_with_links, create_note_with_card, delete_entity_link, doc_append_block, doc_view, import_note_asset,
+    issue_ref, lenient_id, list_entity_links, list_notes, non_empty_trimmed, opt_lenient_id, paginate_vec, require_non_empty, set_note_cover,
+    upsert_entity_link, write_note_files,
 };
+
+/// Typed RFC 7396 JSON Merge Patch object (rejects stringified JSON / non-objects at the boundary).
+#[derive(Debug, Clone, Deserialize, JsonSchema)]
+#[serde(transparent)]
+pub(super) struct JsonMergePatch(serde_json::Map<String, Value>);
+
+impl JsonMergePatch {
+    fn to_json_string(&self) -> Result<String, String> {
+        serde_json::to_string(&self.0).map_err(|e| format!("invalid JSON merge patch: {e}"))
+    }
+}
+
+#[derive(Debug, Default, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+struct NoteWriteMeta {
+    #[serde(default)]
+    expected_hash: Option<String>,
+    #[serde(default)]
+    origin: Option<String>,
+    #[serde(default)]
+    summary: Option<String>,
+    #[serde(default)]
+    announce: Option<bool>,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+struct NoteCreateArgs {
+    title: String,
+    #[serde(alias = "type")]
+    note_type: NoteType,
+    #[serde(default)]
+    parent_id: Option<String>,
+    #[serde(default)]
+    sort_order: Option<i64>,
+    #[serde(default)]
+    content: Option<String>,
+    #[serde(default)]
+    files: Option<Vec<NoteFileWriteItem>>,
+    #[serde(default)]
+    channel: Option<String>,
+    #[serde(default, deserialize_with = "opt_lenient_id")]
+    issue: Option<String>,
+    #[serde(default)]
+    note: Option<String>,
+    #[serde(default)]
+    announce: Option<bool>,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+struct NoteReadArgs {
+    id: String,
+    #[serde(default)]
+    path: Option<String>,
+    #[serde(default)]
+    prefix: Option<String>,
+    #[serde(default)]
+    version: Option<i64>,
+    #[serde(default)]
+    include_files: Option<bool>,
+    #[serde(default)]
+    mode: Option<ReadMode>,
+    #[serde(default)]
+    export_to_path: Option<String>,
+    #[serde(flatten)]
+    page: PageArgs,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+struct NoteWriteArgs {
+    id: String,
+    #[serde(default)]
+    files: Option<Vec<NoteFileWriteItem>>,
+    #[serde(default)]
+    path: Option<String>,
+    #[serde(default)]
+    content: Option<String>,
+    #[serde(default)]
+    encoding: Option<NoteFileEncoding>,
+    #[serde(default)]
+    mime: Option<String>,
+    #[serde(default)]
+    delete_path: Option<String>,
+    #[serde(default)]
+    create_version: Option<bool>,
+    #[serde(default)]
+    version_note: Option<String>,
+    #[serde(flatten)]
+    meta: NoteWriteMeta,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+struct NotePatchArgs {
+    id: String,
+    #[serde(default)]
+    path: Option<String>,
+    #[serde(default)]
+    patch: Option<JsonMergePatch>,
+    #[serde(default)]
+    find: Option<String>,
+    #[serde(default)]
+    replace: Option<String>,
+    #[serde(default)]
+    replace_all: Option<bool>,
+    #[serde(default)]
+    append: Option<String>,
+    #[serde(default)]
+    prepend: Option<String>,
+    #[serde(flatten)]
+    meta: NoteWriteMeta,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, JsonSchema)]
+#[serde(rename_all = "lowercase")]
+enum SuggestAction {
+    List,
+    Create,
+    Accept,
+    Reject,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+struct NoteSuggestArgs {
+    action: SuggestAction,
+    id: String,
+    #[serde(default, alias = "suggestion")]
+    suggestion_id: Option<String>,
+    #[serde(default)]
+    path: Option<String>,
+    #[serde(default)]
+    base_rev: Option<i64>,
+    #[serde(default)]
+    base_hash: Option<String>,
+    #[serde(default)]
+    content: Option<String>,
+    #[serde(default)]
+    patch: Option<JsonMergePatch>,
+    #[serde(default)]
+    target: Option<String>,
+    #[serde(default)]
+    delete: Option<bool>,
+    #[serde(default)]
+    summary: Option<String>,
+    #[serde(default)]
+    start_offset: Option<u32>,
+    #[serde(default)]
+    end_offset: Option<u32>,
+    #[serde(default)]
+    cursor_start: Option<String>,
+    #[serde(default)]
+    cursor_end: Option<String>,
+    #[serde(flatten)]
+    page: PageArgs,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+struct NoteTreeMoveArgs {
+    id: String,
+    #[serde(default)]
+    parent_id: Option<String>,
+    #[serde(default)]
+    sort_order: Option<i64>,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+struct EntityLinkListArgs {
+    #[serde(flatten)]
+    req: EntityLinkListRequest,
+    #[serde(flatten)]
+    page: PageArgs,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+struct EntityLinkDeleteArgs {
+    source_kind: EntityKind,
+    #[serde(deserialize_with = "lenient_id")]
+    source_id: String,
+    kind: RelationKind,
+    target_kind: EntityKind,
+    #[serde(deserialize_with = "lenient_id")]
+    target_id: String,
+}
+
+pub(super) fn tool_definitions() -> Vec<ToolSpec> {
+    external_tools! {
+        "vv_note_list", "note.list", NoteListArgs => tool_note_list: "List notes with optional type, channel, issue, or parentId filters.";
+        "vv_note_get", "note.get", NoteGetInput => tool_note_get: "Fetch metadata, versions, and entry preview for a note by id.";
+        "vv_note_create", "note.create", NoteCreateArgs => tool_note_create: "Create a collaborative note (`doc`, `base`, `canvas`, or `media`).";
+        "vv_note_read", "note.file.get", NoteReadArgs => tool_note_read: "Read a note's file tree or file (with multimodal image support).";
+        "vv_note_write", "note.file.write", NoteWriteArgs => tool_note_write: "Write or delete files inside a note directory with hash guards.";
+        "vv_note_patch", "note.file.write", NotePatchArgs => tool_note_patch: "Patch a note file via JSON Merge Patch or substring find/replace.";
+        "vv_note_suggest", "note.suggestion.create", NoteSuggestArgs => tool_note_suggest: "List, create, accept, or reject reviewable `note_suggestion` items.";
+        "vv_note_tree_move", "note.tree.move", NoteTreeMoveArgs => tool_note_tree_move: "Move a note to a new parent (or root) and update sortOrder.";
+        "vv_note_link_list", "entity.link.list", EntityLinkListArgs => tool_entity_link_list: "List outgoing and incoming semantic links (`entity_link`).";
+        "vv_entity_link_list", "entity.link.list", EntityLinkListArgs => tool_entity_link_list: "List outgoing and incoming semantic links for any entity.";
+        "vv_entity_link_create", "entity.link.upsert", EntityLinkCreateArgs => tool_entity_link_create: "Create or update a semantic link (`entity_link`) with a `reason`.";
+        "vv_entity_link_delete", "entity.link.delete", EntityLinkDeleteArgs => tool_entity_link_delete: "Delete a semantic link (`entity_link`) between two entities.";
+        "vv_note_asset_import", "note.asset.import", NoteAssetImportRequest => shared import_note_asset: "Import a file, attachment, media job, or URL into `asset/`.";
+        "vv_note_cover_set", "note.cover.set", NoteCoverSetRequest => shared set_note_cover: "Set or clear a note's cover image from bytes, path, or preset.";
+        "vv_doc_view", "note.doc.view", NoteDocViewRequest => tool_doc_view: "Return the structured Doc projection (`DocView`) for a `doc` note.";
+        "vv_doc_append_block", "note.doc.appendBlock", NoteDocAppendBlockRequest => shared doc_append_block: "Append a typed `DocBlock` to a `doc` note.";
+        "vv_canvas_allocate_frame", "note.canvas.allocateFrame", NoteCanvasAllocateFrameRequest => shared canvas_allocate_frame: "Allocate a non-overlapping Frame (`container`) region on a `canvas` whiteboard and broadcast live agent presence.";
+        "vv_canvas_draw_flowchart", "note.canvas.drawFlowchart", NoteCanvasDrawFlowchartRequest => shared canvas_draw_flowchart: "Draw an auto-laid-out flowchart (nodes + labeled arrows) inside a Frame in one atomic CRDT commit.";
+        "vv_canvas_add_sticky", "note.canvas.addSticky", NoteCanvasAddStickyRequest => shared canvas_add_sticky: "Post a categorized sticky note (`topic`, `decision`, `risk`, `todo`) into a Frame or next to an element.";
+        "vv_canvas_pin_image", "note.canvas.pinImage", NoteCanvasPinImageRequest => shared canvas_pin_image: "Pin a generated or local image card into a Frame or next to an element on a `canvas` whiteboard.";
+        "vv_canvas_apply_template", "note.canvas.applyTemplate", NoteCanvasApplyTemplateRequest => shared canvas_apply_template: "Apply a curated 4-zone meeting template (`apply`) or organize existing board elements into it (`organize`).";
+        "vv_canvas_presence", "note.presence.update", NotePresenceUpdateRequest => tool_canvas_presence: "Broadcast or clear live agent presence (cursor, active region highlight, status) on a whiteboard.";
+        "vv_base_create", "note.base.create", BaseCreateRequest => tool_base_create: "Create a `base` structured note from a template or custom sheets.";
+        "vv_base_view", "note.base.view", BaseViewRequest => shared base_view: "Project a `base` note's sheet, columns, rows, views, and summaries.";
+        "vv_base_schema_mutate", "note.base.column.mutate", BaseColumnMutateRequest => shared base_column_mutate: "Insert, update, delete, or reorder columns on a `base` sheet.";
+        "vv_base_view_mutate", "note.base.view.mutate", BaseViewMutateRequest => shared base_view_mutate: "Insert, update, or delete views or decoration on a `base` note.";
+        "vv_base_row_mutate", "note.base.row.mutate", BaseRowMutateRequest => shared base_row_mutate: "Batch insert, update, or delete rows on a `base` note sheet.";
+        "vv_base_upsert_row", "note.base.row.upsert", BaseUpsertRowRequest => shared base_upsert_row: "Insert or update a row's cells on a `base` note sheet.";
+        "vv_base_run_agent_column", "note.base.agentColumn.run", BaseRunAgentColumnRequest => shared base_run_agent_column: "Execute an `agentAction` column across rows of a `base` sheet.";
+    }
+}
 
 async fn resolve_entry_path(tools: &ToolRegistry, id: &str) -> Result<(vibevalley_protocol::Note, String), String> {
     let note = tools.note.get(id).await.tool_api()?;
@@ -63,15 +285,16 @@ fn apply_patch_body(target_path: &str, current_content: &str, patch_str: Option<
     Ok(body)
 }
 
-pub(super) async fn tool_note_list(tools: &ToolRegistry, _home: Option<&Path>, _name: &'static str, args: NoteListArgs) -> ToolResult {
+async fn tool_note_list(ctx: ExternalCtx<'_>, args: NoteListArgs) -> ToolResult {
     let issue = non_empty_trimmed(args.issue).map(|i| issue_ref(&i));
-    let all_notes = list_notes(tools, args.channel, issue, args.note_type, args.parent_id).await.tool_api()?;
+    let all_notes = list_notes(ctx.tools, args.channel, issue, args.note_type, args.parent_id).await.tool_api()?;
     let (notes, meta) = paginate_vec(all_notes, args.page, 50, 200);
     ok_json(&meta.to_envelope("notes", notes))
 }
 
-pub(super) async fn tool_note_get(tools: &ToolRegistry, _home: Option<&Path>, tool_name: &'static str, args: NoteGetInput) -> ToolResult {
-    let id = require_non_empty(tool_name, "id", &args.id)?;
+async fn tool_note_get(ctx: ExternalCtx<'_>, args: NoteGetInput) -> ToolResult {
+    let tools = ctx.tools;
+    let id = require_non_empty(ctx.name, "id", &args.id)?;
     let files_in = NoteFileListRequest { id: id.clone(), prefix: None };
     let (note_res, files_res, sug_res) = tokio::join!(tools.note.get(&id), tools.note.list_files(&files_in), tools.note.suggestions(&id),);
     let note = note_res.tool_api()?;
@@ -106,8 +329,9 @@ pub(super) async fn tool_note_get(tools: &ToolRegistry, _home: Option<&Path>, to
     ok_json(&payload)
 }
 
-pub(super) async fn tool_note_create(tools: &ToolRegistry, _home: Option<&Path>, tool_name: &'static str, args: NoteCreateArgs) -> ToolResult {
-    let title = require_non_empty(tool_name, "title", &args.title)?;
+async fn tool_note_create(ctx: ExternalCtx<'_>, args: NoteCreateArgs) -> ToolResult {
+    let tools = ctx.tools;
+    let title = require_non_empty(ctx.name, "title", &args.title)?;
     if let Some(files) = &args.files {
         if files.is_empty() {
             return Err("vv_note_create: files array must not be empty when provided".into());
@@ -142,7 +366,10 @@ pub(super) async fn tool_note_create(tools: &ToolRegistry, _home: Option<&Path>,
     api_json(create_note_with_card(tools, &maker, &req).await)
 }
 
-pub(super) async fn tool_note_read(tools: &ToolRegistry, home: Option<&Path>, tool_name: &'static str, args: NoteReadArgs) -> ToolResult {
+async fn tool_note_read(ctx: ExternalCtx<'_>, args: NoteReadArgs) -> ToolResult {
+    let tools = ctx.tools;
+    let home = ctx.home;
+    let tool_name = ctx.name;
     let id = require_non_empty(tool_name, "id", &args.id)?;
     let path = non_empty_trimmed(args.path);
     let prefix = non_empty_trimmed(args.prefix);
@@ -236,8 +463,9 @@ pub(super) async fn tool_note_read(tools: &ToolRegistry, home: Option<&Path>, to
     ok_json(&out)
 }
 
-pub(super) async fn tool_note_write(tools: &ToolRegistry, _home: Option<&Path>, tool_name: &'static str, args: NoteWriteArgs) -> ToolResult {
-    let id = require_non_empty(tool_name, "id", &args.id)?;
+async fn tool_note_write(ctx: ExternalCtx<'_>, args: NoteWriteArgs) -> ToolResult {
+    let tools = ctx.tools;
+    let id = require_non_empty(ctx.name, "id", &args.id)?;
     let caller = ToolCaller::external(args.meta.origin.as_deref());
     let origin = caller.resolved_origin();
     let maker = caller.maker();
@@ -313,8 +541,9 @@ pub(super) async fn tool_note_write(tools: &ToolRegistry, _home: Option<&Path>, 
     }
 }
 
-pub(super) async fn tool_note_patch(tools: &ToolRegistry, _home: Option<&Path>, tool_name: &'static str, args: NotePatchArgs) -> ToolResult {
-    let id = require_non_empty(tool_name, "id", &args.id)?;
+async fn tool_note_patch(ctx: ExternalCtx<'_>, args: NotePatchArgs) -> ToolResult {
+    let tools = ctx.tools;
+    let id = require_non_empty(ctx.name, "id", &args.id)?;
     let has_patch = args.patch.is_some();
     let has_text_edit = args.find.is_some() || args.append.is_some() || args.prepend.is_some();
     if !has_patch && !has_text_edit {
@@ -382,8 +611,9 @@ pub(super) async fn tool_note_patch(tools: &ToolRegistry, _home: Option<&Path>, 
     api_json(write_note_files(tools, &maker, &meta, &write_req).await)
 }
 
-pub(super) async fn tool_note_suggest(tools: &ToolRegistry, _home: Option<&Path>, tool_name: &'static str, args: NoteSuggestArgs) -> ToolResult {
-    let id = require_non_empty(tool_name, "id", &args.id)?;
+async fn tool_note_suggest(ctx: ExternalCtx<'_>, args: NoteSuggestArgs) -> ToolResult {
+    let tools = ctx.tools;
+    let id = require_non_empty(ctx.name, "id", &args.id)?;
     match args.action {
         SuggestAction::List => {
             let list = tools.note.suggestions(&id).await.tool_api()?;
@@ -444,17 +674,17 @@ pub(super) async fn tool_note_suggest(tools: &ToolRegistry, _home: Option<&Path>
     }
 }
 
-pub(super) async fn tool_note_tree_move(tools: &ToolRegistry, _home: Option<&Path>, tool_name: &'static str, args: NoteTreeMoveArgs) -> ToolResult {
+async fn tool_note_tree_move(ctx: ExternalCtx<'_>, args: NoteTreeMoveArgs) -> ToolResult {
     let req = NoteTreeMoveRequest {
-        id: require_non_empty(tool_name, "id", &args.id)?,
+        id: require_non_empty(ctx.name, "id", &args.id)?,
         parent_id: non_empty_trimmed(args.parent_id),
         sort_order: args.sort_order.unwrap_or(0),
     };
-    api_json(tools.note.move_tree(&req).await)
+    api_json(ctx.tools.note.move_tree(&req).await)
 }
 
-pub(super) async fn tool_entity_link_list(tools: &ToolRegistry, _home: Option<&Path>, _name: &'static str, args: EntityLinkListArgs) -> ToolResult {
-    let res = list_entity_links(tools, args.req).await?;
+async fn tool_entity_link_list(ctx: ExternalCtx<'_>, args: EntityLinkListArgs) -> ToolResult {
+    let res = list_entity_links(ctx.tools, args.req).await?;
     let (outgoing, out_meta) = paginate_vec(res.outgoing, args.page, 50, 200);
     let (backlinks, back_meta) = paginate_vec(res.backlinks, args.page, 50, 200);
     ok_json(&json!({
@@ -465,62 +695,30 @@ pub(super) async fn tool_entity_link_list(tools: &ToolRegistry, _home: Option<&P
     }))
 }
 
-pub(super) async fn tool_entity_link_create(tools: &ToolRegistry, _home: Option<&Path>, _name: &'static str, args: EntityLinkCreateArgs) -> ToolResult {
-    ok_json(&upsert_entity_link(tools, args, DEFAULT_MCP_ORIGIN).await?)
+async fn tool_entity_link_create(ctx: ExternalCtx<'_>, args: EntityLinkCreateArgs) -> ToolResult {
+    ok_json(&upsert_entity_link(ctx.tools, args, DEFAULT_MCP_ORIGIN).await?)
 }
 
-pub(super) async fn tool_entity_link_delete(tools: &ToolRegistry, _home: Option<&Path>, _name: &'static str, args: EntityLinkDeleteArgs) -> ToolResult {
-    delete_entity_link(tools, args.source_kind, &args.source_id, args.kind, args.target_kind, &args.target_id).await?;
+async fn tool_entity_link_delete(ctx: ExternalCtx<'_>, args: EntityLinkDeleteArgs) -> ToolResult {
+    delete_entity_link(ctx.tools, args.source_kind, &args.source_id, args.kind, args.target_kind, &args.target_id).await?;
     ok_json(&json!({ "ok": true }))
 }
 
-macro_rules! ext_shared_tool {
-    ($($fn_name:ident ($req:ty) => $shared:ident),* $(,)?) => {
-        $(
-            pub(super) async fn $fn_name(tools: &ToolRegistry, _home: Option<&Path>, tool_name: &'static str, req: $req) -> ToolResult {
-                ok_json(&$shared(tools, &ToolCaller::external(None), tool_name, req).await?)
-            }
-        )*
-    };
+async fn tool_doc_view(ctx: ExternalCtx<'_>, args: NoteDocViewRequest) -> ToolResult {
+    ok_json(&doc_view(ctx.tools, &ToolCaller::external(None), ctx.name, &args.id).await?)
 }
 
-pub(super) async fn tool_doc_view(tools: &ToolRegistry, _home: Option<&Path>, tool_name: &'static str, args: NoteDocViewRequest) -> ToolResult {
-    ok_json(&doc_view(tools, &ToolCaller::external(None), tool_name, &args.id).await?)
-}
-
-ext_shared_tool! {
-    tool_doc_append_block(NoteDocAppendBlockRequest) => doc_append_block,
-    tool_canvas_allocate_frame(NoteCanvasAllocateFrameRequest) => canvas_allocate_frame,
-    tool_canvas_draw_flowchart(NoteCanvasDrawFlowchartRequest) => canvas_draw_flowchart,
-    tool_canvas_add_sticky(NoteCanvasAddStickyRequest) => canvas_add_sticky,
-    tool_canvas_pin_image(NoteCanvasPinImageRequest) => canvas_pin_image,
-    tool_canvas_apply_template(NoteCanvasApplyTemplateRequest) => canvas_apply_template,
-    tool_base_schema_mutate(BaseColumnMutateRequest) => base_column_mutate,
-    tool_base_view_mutate(BaseViewMutateRequest) => base_view_mutate,
-    tool_base_row_mutate(BaseRowMutateRequest) => base_row_mutate,
-    tool_base_view(BaseViewRequest) => base_view,
-    tool_base_upsert_row(BaseUpsertRowRequest) => base_upsert_row,
-    tool_base_run_agent_column(BaseRunAgentColumnRequest) => base_run_agent_column,
-    tool_note_asset_import(NoteAssetImportRequest) => import_note_asset,
-    tool_note_cover_set(NoteCoverSetRequest) => set_note_cover,
-}
-
-pub(super) async fn tool_canvas_presence(
-    tools: &ToolRegistry,
-    _home: Option<&Path>,
-    tool_name: &'static str,
-    mut req: NotePresenceUpdateRequest,
-) -> ToolResult {
-    req.id = require_non_empty(tool_name, "id", &req.id)?;
-    let peers = tools.note.update_presence(&req).await.tool_api()?;
+async fn tool_canvas_presence(ctx: ExternalCtx<'_>, mut req: NotePresenceUpdateRequest) -> ToolResult {
+    req.id = require_non_empty(ctx.name, "id", &req.id)?;
+    let peers = ctx.tools.note.update_presence(&req).await.tool_api()?;
     ok_json(&json!({ "ok": true, "peers": peers }))
 }
 
-pub(super) async fn tool_base_create(tools: &ToolRegistry, _home: Option<&Path>, tool_name: &'static str, mut req: BaseCreateRequest) -> ToolResult {
-    req.title = require_non_empty(tool_name, "title", &req.title)?;
+async fn tool_base_create(ctx: ExternalCtx<'_>, mut req: BaseCreateRequest) -> ToolResult {
+    req.title = require_non_empty(ctx.name, "title", &req.title)?;
     let issue = match non_empty_trimmed(req.issue.take()) {
-        Some(i) => Some(tools.issue.get(&issue_ref(&i)).await.tool_api()?.id),
+        Some(i) => Some(ctx.tools.issue.get(&issue_ref(&i)).await.tool_api()?.id),
         None => None,
     };
-    api_json(create_base_with_links(tools, &ToolCaller::external(None).maker(), req, issue).await)
+    api_json(create_base_with_links(ctx.tools, &ToolCaller::external(None).maker(), req, issue).await)
 }
