@@ -290,22 +290,74 @@ function AgentsPage() {
             </If>
 
             <If when={showsWorkers(roleFilter()) && visibleWorkers().length > 0}>
-              <GroupSection title={t("web.agent.list.helpers")} count={visibleWorkers().length} testid="agents-group-workers">
-                <View class="overflow-hidden rounded-xl border border-line bg-elevated">
-                  <Each of={visibleWorkers()} key={(a) => a.id}>
-                    {(a, i) => (
-                      <WorkerRow
-                        agent={a()}
-                        defaultAvatar={defaultWorkerAvatars().get(a().id)}
-                        runtime={runtimeById().get(a().runtime)}
-                        errors={workerErrorsById().get(a().id) ?? EMPTY_ERRORS}
-                        first={i() === 0}
-                        wide={wide()}
-                      />
-                    )}
-                  </Each>
-                </View>
-              </GroupSection>
+              {(() => {
+                const isWorkerReady = (a: Agent) =>
+                  a.mode === "external" ||
+                  runtimeById().get(a.runtime)?.installation.status === "available" ||
+                  (workerErrorsById().get(a.id)?.length ?? 0) === 0;
+                const readyWorkers = () => visibleWorkers().filter(isWorkerReady);
+                const unavailableWorkers = () => visibleWorkers().filter((a) => !isWorkerReady(a));
+                const showUnavailable = signal(false);
+                return (
+                  <View class="gap-5">
+                    <If when={readyWorkers().length > 0}>
+                      <GroupSection title={t("web.agent.list.helpers")} count={readyWorkers().length} testid="agents-group-workers">
+                        <View class="overflow-hidden rounded-xl border border-line bg-elevated">
+                          <Each of={readyWorkers()} key={(a) => a.id}>
+                            {(a, i) => (
+                              <WorkerRow
+                                agent={a()}
+                                defaultAvatar={defaultWorkerAvatars().get(a().id)}
+                                runtime={runtimeById().get(a().runtime)}
+                                errors={workerErrorsById().get(a().id) ?? EMPTY_ERRORS}
+                                first={i() === 0}
+                                wide={wide()}
+                              />
+                            )}
+                          </Each>
+                        </View>
+                      </GroupSection>
+                    </If>
+                    <If when={unavailableWorkers().length > 0}>
+                      <GroupSection
+                        title={t("web.agent.list.unavailableHelpers")}
+                        count={unavailableWorkers().length}
+                        testid="agents-group-unavailable"
+                        action={
+                          readyWorkers().length > 0 ? (
+                            <Button
+                              size="compact"
+                              tone="quiet"
+                              testID="agents-unavailable-toggle"
+                              icon={showUnavailable() ? "collapse" : "expand"}
+                              onPress={() => showUnavailable.set(!showUnavailable())}
+                            >
+                              {showUnavailable() ? t("web.agent.templates.hideGallery") : t("web.agent.templates.showGallery")}
+                            </Button>
+                          ) : undefined
+                        }
+                      >
+                        <If when={readyWorkers().length === 0 || showUnavailable() || needle().length > 0}>
+                          <View class="overflow-hidden rounded-xl border border-line bg-elevated">
+                            <Each of={unavailableWorkers()} key={(a) => a.id}>
+                              {(a, i) => (
+                                <WorkerRow
+                                  agent={a()}
+                                  defaultAvatar={defaultWorkerAvatars().get(a().id)}
+                                  runtime={runtimeById().get(a().runtime)}
+                                  errors={workerErrorsById().get(a().id) ?? EMPTY_ERRORS}
+                                  first={i() === 0}
+                                  wide={wide()}
+                                />
+                              )}
+                            </Each>
+                          </View>
+                        </If>
+                      </GroupSection>
+                    </If>
+                  </View>
+                );
+              })()}
             </If>
 
             <If when={ready(templates, []).length > 0}>
@@ -362,7 +414,7 @@ function AgentsPage() {
   );
 }
 
-function GroupSection(props: { title: string; count: number; testid: string; children: JSX.Element }) {
+function GroupSection(props: { title: string; count: number; testid: string; action?: JSX.Element | undefined; children: JSX.Element }) {
   return (
     <View testID={props.testid} class="gap-2">
       <View class="flex-row items-center justify-between gap-2 px-0.5">
@@ -374,6 +426,7 @@ function GroupSection(props: { title: string; count: number; testid: string; chi
             <CountPill count={props.count} />
           </If>
         </View>
+        {props.action}
       </View>
       {props.children}
     </View>
@@ -445,7 +498,13 @@ function OrchestratorRow(props: { agent: Agent; first: boolean; wide: boolean })
             disabled={talking.busy()}
             onClick={openDirect}
           />
-          <View testID="orchestrator-always-on" tooltip={<Bubble text={t("web.agent.list.alwaysOn")} />} class="w-6 shrink-0 items-center justify-center">
+          <View
+            testID="orchestrator-always-on"
+            accessible
+            accessibilityLabel={t("web.agent.list.alwaysOn")}
+            tooltip={<Bubble text={t("web.agent.list.alwaysOn")} />}
+            class="w-6 shrink-0 items-center justify-center"
+          >
             <Icon name="lock" size={13} tone="faint" />
           </View>
         </>

@@ -5,6 +5,7 @@ import type { InventoryEntry, McpHostId, McpServerEntry, McpServerListResult, Mc
 
 import { Button } from "../../../design/Button";
 import { KeyValueEditor } from "../../../design/Chips";
+import { ConfirmDialog } from "../../../design/ConfirmButton";
 import { Dialog } from "../../../design/Dialog";
 import { SettingsGroup } from "../../../design/domain/settings";
 import { Field, TextInput } from "../../../design/Field";
@@ -243,6 +244,7 @@ function McpInventoryCard(props: {
   const query = useQuery(() => mcpServerListQuery(props.host));
   const error = signal<string | undefined>(undefined);
   const busyName = signal<string | undefined>(undefined);
+  const pendingRemove = signal<McpServerEntry | undefined>(undefined);
   const dialogState = signal<{ open: boolean; editing?: McpServerEntry | undefined }>({ open: false });
   const act = createAct((reason) => error.set(reason));
 
@@ -370,7 +372,7 @@ function McpInventoryCard(props: {
                             label={t("web.runtime.mcpServer.remove", { name: s().name })}
                             testid={`mcp-server-remove-${s().name}`}
                             disabled={rowBusy()}
-                            onClick={() => removeServer(s())}
+                            onClick={() => pendingRemove.set(s())}
                           />
                         </View>
                       </View>
@@ -395,6 +397,19 @@ function McpInventoryCard(props: {
           )}
         </If>
       </SettingsGroup>
+
+      <ConfirmDialog
+        open={pendingRemove() !== undefined}
+        onClose={() => pendingRemove.set(undefined)}
+        question={t("web.runtime.mcpServer.removeAsk", { name: pendingRemove()?.name ?? "", path: pendingRemove()?.configPath ?? "" })}
+        confirm={t("web.runtime.mcpServer.remove", { name: pendingRemove()?.name ?? "" })}
+        testid="mcp-server-remove-confirm"
+        onConfirm={() => {
+          const target = untrack(pendingRemove);
+          pendingRemove.set(undefined);
+          if (target) removeServer(target);
+        }}
+      />
 
       <Dialog
         open={dialogState().open}

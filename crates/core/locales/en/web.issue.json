@@ -531,6 +531,8 @@
     "triageConfirm": "Confirm & Apply",
     "triageApply": "Apply",
     "triageConfirmAll": "Apply all",
+    "triageConfirmAllAsk": "Apply all {n} pending triage suggestions to the board?",
+    "triagePartialFailed": "{ok} applied, {failed} failed",
     "triageDismiss": "Dismiss",
     "triageEmpty": "No backlog triage suggestions right now.",
     "quiet": "No overnight progress or attention items in the selected window.",

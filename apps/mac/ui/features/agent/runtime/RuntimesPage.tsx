@@ -101,10 +101,7 @@ const statusOf = (entry: MachineRuntimeEntry): string => {
   return heroStatusOf(entry).label;
 };
 
-const statusDotClass = (entry: MachineRuntimeEntry): string => {
-  const dot = heroStatusOf(entry).dot;
-  return dot === "water" ? "bg-berry" : `bg-${dot}`;
-};
+const statusDotClass = (entry: MachineRuntimeEntry): string => `bg-${heroStatusOf(entry).dot}`;
 
 /** The folder of an absolute command, where a terminal for the runtime opens. */
 const folderOf = (command: string) => (command.startsWith("/") ? command.slice(0, command.lastIndexOf("/")) || "/" : undefined);
@@ -695,7 +692,9 @@ function RuntimeWorkspace(props: {
                       </View>
                     </If>
                   </View>
-                  <Text class="shrink-0 text-xs text-muted">{m().effortLevels.join(" · ") || "—"}</Text>
+                  <If when={remoteModels().some((rm) => rm.effortLevels.length > 0)}>
+                    <Text class="shrink-0 text-xs text-muted">{m().effortLevels.join(" · ") || "—"}</Text>
+                  </If>
                 </View>
               )}
             </Each>
@@ -707,7 +706,7 @@ function RuntimeWorkspace(props: {
         title={t("web.runtime.agents")}
         action={
           <A
-            href={`/agents/new?runtime=${encodeURIComponent(entry().runtimeId)}`}
+            href={`/agents/new?runtime=${encodeURIComponent(entry().machineId === "local" ? entry().runtimeId : `${entry().machineId}/${entry().runtimeId}`)}`}
             testID="new-agent"
             class="group flex-row items-center gap-1 rounded-md px-1.5 py-0.5 hover:bg-hover"
           >

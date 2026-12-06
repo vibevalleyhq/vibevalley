@@ -182,9 +182,19 @@ export function InboxTab(props: {
       hapticNotification(decision === "deny" ? "warning" : "success");
     });
 
-  const respondInteraction = (sessionId: string, requestId: string, payload: { readonly optionId?: string; readonly text?: string }) =>
+  const respondInteraction = (
+    sessionId: string,
+    requestId: string,
+    payload: { readonly optionId?: string; readonly optionIds?: readonly string[]; readonly text?: string },
+  ) =>
     runKeyed(`inter:${requestId}`, async () => {
-      await props.session.respondInteraction({ id: sessionId, requestId, ...payload });
+      await props.session.respondInteraction({
+        id: sessionId,
+        requestId,
+        ...(payload.optionId !== undefined ? { optionId: payload.optionId } : {}),
+        ...(payload.optionIds !== undefined ? { optionIds: [...payload.optionIds] } : {}),
+        ...(payload.text !== undefined ? { text: payload.text } : {}),
+      });
       setDraft(requestId, "");
       hapticImpact("light");
     });

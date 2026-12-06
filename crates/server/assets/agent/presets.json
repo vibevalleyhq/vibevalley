@@ -9,7 +9,7 @@
   "fallbackPreset": {
     "id": "",
     "label": "",
-    "blurb": "VibeValley 还没有专属外形的 runtime。",
+    "blurb": "通用编码环境。",
     "look": {
       "species": null,
       "outfit": null,
@@ -169,8 +169,8 @@
     }
   ],
   "runtimeSupport": {
-    "qwen": {"refused": {"effort": "这个农机不能指定推理强度"}, "capabilities": []},
-    "qoder": {"refused": {"effort": "这个农机不能指定推理强度"}, "capabilities": []},
+    "qwen": {"refused": {"effort": "当前环境不支持指定推理强度"}, "capabilities": []},
+    "qoder": {"refused": {"effort": "当前环境不支持指定推理强度"}, "capabilities": []},
     "codebuddy": {"refused": {"systemPrompt": "CodeBuddy ACP 不接受会话提示或单个工具清单", "appendSystemPrompt": "CodeBuddy ACP 不接受会话提示或单个工具清单", "disallowedTools": "CodeBuddy ACP 不接受会话提示或单个工具清单"}, "capabilities": ["listModels"]},
     "claude": {
       "refused": {},
@@ -202,7 +202,7 @@
         "systemPrompt": "Cursor SDK 的本地 agent 不支持覆盖系统提示",
         "appendSystemPrompt": "Cursor SDK 的本地 agent 不支持追加系统提示",
         "env": "Cursor 跑在 server 进程里，工具拿不到单独的环境变量",
-        "mcpServers": "oar 还没给 cursor 接 MCP 服务器"
+        "mcpServers": "暂不支持为 Cursor 自动接入 MCP 服务器"
       },
       "capabilities": ["listModels"],
       "inProcess": true

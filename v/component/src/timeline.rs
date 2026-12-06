@@ -273,6 +273,17 @@ fn bar_ink_color(tone: Option<&str>, overdue: bool) -> AdaptiveColor {
     }
 }
 
+/// Computes the top viewport offset for the pinned left label column so rendered rows stay vertically aligned with the scrolled timeline lanes.
+pub fn left_label_viewport_offset(scroll_y: f32, range_start: usize, row_height: f32) -> f32 {
+    let sy = if scroll_y.is_finite() && scroll_y > 0.0 { scroll_y } else { 0.0 };
+    let rh = if row_height.is_finite() && row_height > 1.0 {
+        row_height
+    } else {
+        TIMELINE_ROW_HEIGHT
+    };
+    (range_start as f32 * rh) - sy
+}
+
 /// Native viewport-culled 2D schedule / Gantt timeline for VibeValley issues and Bases.
 #[component]
 pub fn VvTimeline(props: VvTimelineProps, cx: Scope<VvTimelineEvent>) -> impl IntoElement {
@@ -308,14 +319,11 @@ pub fn VvTimeline(props: VvTimelineProps, cx: Scope<VvTimelineEvent>) -> impl In
                 let lw = clamp_label_width(props.label_width.get());
                 let rh = props.row_height.get().max(26.0);
                 let items = props.items.get();
-                let range = visible_timeline_rows(scroll_y.get(), viewport_h.get(), rh, items.len(), TIMELINE_OVERSCAN_ROWS);
-                let top_spacer_h = range.start as f32 * rh;
-                let bottom_spacer_h = items.len().saturating_sub(range.end) as f32 * rh;
+                let sy = scroll_y.get();
+                let range = visible_timeline_rows(sy, viewport_h.get(), rh, items.len(), TIMELINE_OVERSCAN_ROWS);
+                let label_top_offset = left_label_viewport_offset(sy, range.start, rh);
 
-                let mut rows_out: Vec<AnyElement> = Vec::with_capacity(range.len() + 2);
-                if top_spacer_h > 0.0 {
-                    rows_out.push(view().h(px(top_spacer_h)).flex_shrink_0().into_element());
-                }
+                let mut rows_out: Vec<AnyElement> = Vec::with_capacity(range.len());
                 for row_idx in range {
                     let item = &items[row_idx];
                     let selected = item.selected.unwrap_or(false);
@@ -390,9 +398,6 @@ pub fn VvTimeline(props: VvTimelineProps, cx: Scope<VvTimelineEvent>) -> impl In
                     }
                     rows_out.push(label_row.into_element());
                 }
-                if bottom_spacer_h > 0.0 {
-                    rows_out.push(view().h(px(bottom_spacer_h)).flex_shrink_0().into_element());
-                }
 
                 view()
                     .test_id("vv-timeline-labels")
@@ -419,7 +424,17 @@ pub fn VvTimeline(props: VvTimelineProps, cx: Scope<VvTimelineEvent>) -> impl In
                                     .text_color(AdaptiveUi::MUTED),
                             ),
                     )
-                    .child(view().flex_1().min_h(px(0.0)).overflow_hidden().child(view().flex_col().children(rows_out)))
+                    .child(
+                        view().relative().flex_1().min_h(px(0.0)).overflow_hidden().child(
+                            view()
+                                .absolute()
+                                .left(px(0.0))
+                                .right(px(0.0))
+                                .top(px(label_top_offset))
+                                .flex_col()
+                                .children(rows_out),
+                        ),
+                    )
             }),
         )
         .child(
@@ -579,8 +594,8 @@ pub fn VvTimeline(props: VvTimelineProps, cx: Scope<VvTimelineEvent>) -> impl In
                                                 view()
                                                     .absolute()
                                                     .left(px(0.0))
-                                                    .top(px(0.0))
-                                                    .h(px(TIMELINE_BAR_HEIGHT))
+                                                    .bottom(px(0.0))
+                                                    .h(px(3.0))
                                                     .w(px(rect.width * clamped))
                                                     .bg(accent),
                                             );
@@ -679,5 +694,12 @@ mod tests {
         assert_eq!(snap_pixel_delta_to_days(42.0, 28.0), 2);
         assert_eq!(snap_pixel_delta_to_days(-42.0, 28.0), -2);
         assert_eq!(snap_pixel_delta_to_days(f32::NAN, 28.0), 0);
+    }
+
+    #[test]
+    fn regression_timeline_left_label_offset_tracks_scroll_y() {
+        assert_eq!(left_label_viewport_offset(0.0, 0, 36.0), 0.0);
+        assert_eq!(left_label_viewport_offset(3600.0, 94, 36.0), -216.0);
+        assert_eq!(left_label_viewport_offset(f32::NAN, 0, 36.0), 0.0);
     }
 }

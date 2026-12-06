@@ -216,6 +216,7 @@
     "all": "全部",
     "orchestrators": "主助手",
     "helpers": "执行角色",
+    "unavailableHelpers": "未就绪环境",
     "search": "搜索角色",
     "searchHint": "搜编号、名字、职责、环境、标签…",
     "make": "新建执行角色",

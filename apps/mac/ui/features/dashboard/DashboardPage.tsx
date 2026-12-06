@@ -16,7 +16,7 @@ import { ready, useAgents, useQuery } from "../../infra/query";
 import { Link as A, useRouter } from "../../infra/router";
 import { useVdpNode } from "../../infra/vdpProbe";
 import { allSessionsQuery, buildRunEntries, runActivityAt, type RunApprovals, type RunEntry, RunsPage, runStatusOf, statusMeta } from "../agent";
-import { waitingOnUser } from "../inbox";
+import { waitingOnUser, waitingTargetHref } from "../inbox";
 import { KpiCard } from "./Kpi";
 import { MorningDigestPanel } from "./MorningDigestPanel";
 import { RetroView } from "./RetroView";
@@ -72,6 +72,7 @@ function DashboardOverview() {
 
   const workingSessions = computed(() => (sessionsSlice()?.sessions ?? []).filter((s) => s.freeUser !== true && s.phase._tag === "working"));
   const waitingCount = computed(() => waitingOnUser(inbox()?.items ?? []));
+  const waitingHref = computed(() => waitingTargetHref(inbox()?.items ?? []));
   const laneCounts = computed(() => board()?.boardSummary.laneCounts);
   const openIssueCount = computed(() => (laneCounts()?.todo ?? 0) + (laneCounts()?.inProgress ?? 0));
   const reviewIssueCount = computed(() => laneCounts()?.inReview ?? 0);
@@ -100,7 +101,7 @@ function DashboardOverview() {
           value={String(workingSessions().length)}
         />
         <KpiCard
-          href="/chat"
+          href={waitingHref()}
           testid="dashboard-stat-waiting"
           icon="chat"
           label={t("web.base.dashboard.stats.waiting")}
@@ -198,7 +199,7 @@ function DashboardOverview() {
           >
             <View class="gap-1.5 px-4 py-3">
               <If when={waitingCount() > 0}>
-                <A href="/chat" testID="dashboard-pending-waiting" class="flex-row items-center justify-between rounded-md px-2 py-1.5 hover:bg-hover">
+                <A href={waitingHref()} testID="dashboard-pending-waiting" class="flex-row items-center justify-between rounded-md px-2 py-1.5 hover:bg-hover">
                   <Text class="text-sm text-ink">{t("web.base.dashboard.pending.waiting")}</Text>
                   <CountPill count={waitingCount()} tone="bad" />
                 </A>

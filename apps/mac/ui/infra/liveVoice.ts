@@ -4,6 +4,7 @@ import type { HostLiveVoiceState } from "@vibevalley/protocol";
 
 import { api, reasonOf } from "./api";
 import { useInterval } from "./base/timer";
+import { openVoiceHud, setVoiceHudState } from "./state/voiceHud";
 import { reportIgnored } from "./uiLogger";
 
 const IDLE_VOICE_STATE: HostLiveVoiceState = {
@@ -55,6 +56,7 @@ export function useLiveVoice(options: UseLiveVoiceOptions): LiveVoiceController 
     if (disposed) return;
     if (snap.phase === "idle") activeOwnerId = null;
     state.set(snap);
+    setVoiceHudState(snap);
     options.onSnapshot?.(snap);
   };
 
@@ -75,6 +77,7 @@ export function useLiveVoice(options: UseLiveVoiceOptions): LiveVoiceController 
         return;
       }
       apply(next);
+      if (next.phase !== "idle") openVoiceHud();
     } catch (err) {
       activeOwnerId = null;
       if (!disposed) options.onError?.(reasonOf(err));

@@ -5,7 +5,7 @@
   "repos": "代码库",
   "all": "全部",
   "allLine": "所有仓库的概况",
-  "selectPrompt": "从左侧选择一个仓库查看健康度、语言分布与提交历史。",
+  "allOverviewTitle": "全部仓库概览（{n}）",
   "notGit": "还不是 git 仓库",
   "finding": "在找……",
   "none": "项目里还没有仓库。点「新增仓库」新建一个，或从 GitHub 下载一个。",

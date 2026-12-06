@@ -77,6 +77,7 @@
   },
   "inbox": {
     "approve": "Approve",
+    "allowAlways": "Always allow",
     "deny": "Deny",
     "answer": "Answer",
     "accept": "Accept",

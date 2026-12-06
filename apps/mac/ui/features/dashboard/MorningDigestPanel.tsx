@@ -1,14 +1,16 @@
-import { computed, Text, View } from "nsh";
+import { computed, signal, Text, View } from "nsh";
 
 import { list, t } from "@vibevalley/i18n";
 import type { BacklogTriageSuggestion, MorningDigest, RepoHealth, RepoHealthStatus } from "@vibevalley/protocol";
 
 import { Button } from "../../design/Button";
+import { ConfirmDialog } from "../../design/ConfirmButton";
 import { Icon } from "../../design/Icon";
-import { Quiet } from "../../design/layout";
+import { Banner, Quiet } from "../../design/layout";
+import { SkeletonLines } from "../../design/Skeleton";
 import { toast } from "../../design/toasts";
 import { createAct } from "../../infra/act";
-import { api } from "../../infra/api";
+import { api, reasonOf } from "../../infra/api";
 import { useNow } from "../../infra/base/dom";
 import { ago } from "../../infra/base/format";
 import { useRefreshSlice } from "../../infra/frame";
@@ -63,6 +65,7 @@ function TriageSuggestionSection(props: { suggestions: readonly BacklogTriageSug
   const act = createAct();
   const client = useQueryClient();
   const refreshBoard = useRefreshSlice("board");
+  const confirmAllOpen = signal(false);
 
   const confirm = async (id: string) => {
     const ok = await act.run(async () => {
@@ -79,16 +82,27 @@ function TriageSuggestionSection(props: { suggestions: readonly BacklogTriageSug
   const confirmAll = async () => {
     const ids = props.suggestions.map((s) => s.id);
     if (ids.length === 0) return;
-    const ok = await act.run(async () => {
-      for (const id of ids) await api.issue.triage.confirm({ id });
-      await client.invalidateTags([resourceTag.issueDigest(), resourceTag.issueTriage(), resourceTag.issues()]);
-      refreshBoard();
+    let okCount = 0;
+    let failCount = 0;
+    await act.run(async () => {
+      try {
+        const results = await Promise.allSettled(ids.map((id) => api.issue.triage.confirm({ id })));
+        for (const r of results) {
+          if (r.status === "fulfilled") okCount += 1;
+          else failCount += 1;
+        }
+      } finally {
+        await client.invalidateTags([resourceTag.issueDigest(), resourceTag.issueTriage(), resourceTag.issues()]);
+        refreshBoard();
+      }
       return true;
     });
-    if (ok === true) {
+    if (failCount > 0) {
+      toast(t("web.issue.digest.triagePartialFailed", { ok: okCount, failed: failCount }), "bad");
+    } else if (okCount > 0) {
       toast(t("web.issue.digest.triageConfirm"));
-      props.onChanged?.();
     }
+    if (okCount > 0) props.onChanged?.();
   };
 
   const dismiss = async (id: string) => {
@@ -106,12 +120,23 @@ function TriageSuggestionSection(props: { suggestions: readonly BacklogTriageSug
         <If when={props.suggestions.length > 0}>
           <View class="flex-row items-center gap-2">
             <Text class="text-xs text-muted">{t("web.issue.digest.pendingCount", { n: props.suggestions.length })}</Text>
-            <Button size="compact" tone="primary" testID="triage-confirm-all" disabled={act.busy()} onPress={() => void confirmAll()}>
+            <Button size="compact" tone="primary" testID="triage-confirm-all" disabled={act.busy()} onPress={() => confirmAllOpen.set(true)}>
               {t("web.issue.digest.triageConfirmAll")}
             </Button>
           </View>
         </If>
       </View>
+      <ConfirmDialog
+        open={confirmAllOpen()}
+        onClose={() => confirmAllOpen.set(false)}
+        question={t("web.issue.digest.triageConfirmAllAsk", { n: props.suggestions.length })}
+        confirm={t("web.issue.digest.triageConfirmAll")}
+        testid="triage-confirm-all-dialog"
+        onConfirm={() => {
+          confirmAllOpen.set(false);
+          void confirmAll();
+        }}
+      />
       <If when={props.suggestions.length > 0} else={<Quiet>{t("web.issue.digest.triageEmpty")}</Quiet>}>
         <View class="gap-2">
           <Each of={props.suggestions} key={(s) => s.id}>
@@ -164,7 +189,7 @@ export function MorningDigestPanel() {
   const digest = computed<MorningDigest | undefined>(() => ready(query, undefined));
 
   return (
-    <View testID="dashboard-morning-digest" class="rounded-xl border border-line bg-page">
+    <View testID="dashboard-morning-digest" class="rounded-xl border border-line bg-elevated">
       <View class="flex-row flex-wrap items-center justify-between gap-2 border-b border-line px-4 py-2.5">
         <View class="min-w-0 flex-1 gap-0.5">
           <Text class="text-xs font-semibold text-muted">{t("web.issue.digest.title")}</Text>
@@ -175,7 +200,31 @@ export function MorningDigestPanel() {
         </Button>
       </View>
 
-      <If when={digest()}>
+      <If when={query.error()}>
+        {(err) => (
+          <View class="p-4">
+            <Banner tone="bad" role="alert" testID="digest-error">
+              <View class="flex-row flex-wrap items-center justify-between gap-2">
+                <Text class="min-w-0 flex-1 text-xs text-berry">{reasonOf(err())}</Text>
+                <Button size="compact" icon="refresh" onPress={() => void query.refetch()}>
+                  {t("web.base.dashboard.retro.retry")}
+                </Button>
+              </View>
+            </Banner>
+          </View>
+        )}
+      </If>
+
+      <If
+        when={digest()}
+        else={
+          <If when={query.fetching()}>
+            <View testID="digest-loading" class="p-4">
+              <SkeletonLines rows={3} />
+            </View>
+          </If>
+        }
+      >
         {(d) => {
           const p = () => d().progress;
           const attentionItems = computed(() => [...p().asking, ...p().stuck, ...p().reviewing].slice(0, 6));
