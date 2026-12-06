@@ -25,7 +25,7 @@ flowchart LR
 
 ## 模型和不变量
 
-- **Ring 0 零业务依赖与编译隔离**：禁止依赖任何 `vibevalley-*` 业务包或 ORM 实体（`v/ward/src/guard.rs` 强拦）；拆为 `v-core`/`v-net`/`v-db` 消除 Cargo feature 穿透重编。
+- **Ring 0 零业务依赖与编译隔离**：禁止依赖任何 `vibevalley-*` 业务包或 ORM 实体（`v/ward/src/guard.rs` 强拦）；拆为 `v-core`/`v-net`/`v-db` 消除 Cargo feature 穿透重编。`v-core` 默认 `rt` 特性门控 Tokio/I/O/Git/任务原语，关闭默认特性时仅保留零异步运行时的纯同步基础原语（`geom`、`id`、`crypt`、`auth`、`audio`、`core`、`cache::lru`），供 `v-gfx`、`v-diorama` 与 `vibevalley-whiteboard` 复用；异步 trait 与跨层 future 统一使用 `v_core::rt::BoxFuture`，`v_core::git` 全异步无 `block_on` 包装。
 - **提交钩子与同键 CAS 重试**：`v_db::tx` 仅在事务提交成功后按 FIFO 执行 `PostCommitHooks` 并返回合并 `DirtyMask`；`KeyLock<K>` 串行同键写者重折版本冲突。
 - **全仓原语收口**：`v/` 外禁止直调裸 `reqwest`/`axum`/`parking_lot`/`arc-swap`/`tokio::spawn`/`std::sync::Mutex` 等底层原语（由 `ward.toml` 与 `clippy.toml` 守卫）。
 

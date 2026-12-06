@@ -70,46 +70,48 @@ fn terminal_worker_run(listener: &vibevalley_server::gateway::http::Listener, is
 
 #[test]
 fn regression_issue_criteria_grade_the_builtin_worker_with_only_its_own_delivery() {
-    let mut first = say("First draft.");
-    first.message.reasoning = Some("private worker reasoning marker".into());
-    let verdict = |satisfied: bool| {
-        say(&json!({"satisfied":satisfied,"summary":"check the file","unmetItems":if satisfied {vec![]}else{vec!["use the required content"]}}).to_string())
-    };
-    let (_home, s, listener, model, id) = graded_issue(
-        vec![
-            call("first-write", "bash", json!({"command":"printf 'draft-content' > graded.txt"})),
-            first,
-            verdict(false),
-            call("second-write", "bash", json!({"command":"printf 'required-content' > graded.txt"})),
-            say("Revised draft."),
-            verdict(true),
-        ],
-        &["graded.txt contains required-content"],
-    );
-    let run = terminal_worker_run(&listener, &id);
-    assert_eq!(run.outcome, Some(vibevalley_protocol::Outcome::Completed), "{run:?}");
-    assert_eq!(run.summary, "Revised draft.");
-    let requests = model.seen.lock().unwrap();
-    assert_eq!(requests.len(), 6, "{:?}", requests.iter().map(|r| r.messages.last()).collect::<Vec<_>>());
-    for (index, expected) in [(2, "draft-content"), (5, "required-content")] {
-        let grade = &requests[index];
-        assert!(grade.tools.is_empty());
-        assert_eq!(grade.messages.len(), 2);
-        let input: Value = serde_json::from_str(grade.messages[1].content.as_deref().unwrap()).unwrap();
-        assert_eq!(input["rubricMarkdown"], "- graded.txt contains required-content");
-        assert!(input["taskPrompt"].as_str().unwrap().contains("Deliver the requested file"));
-        let evidence = input["deliverables"].as_str().unwrap();
-        assert!(evidence.contains("graded.txt") && evidence.contains(expected), "{evidence}");
-        assert!(!input.to_string().contains("unrelated note private marker"));
-        assert!(!input.to_string().contains("private worker reasoning marker"));
-    }
-    assert!(json!(requests[3].messages).to_string().contains("use the required content"));
-    drop(requests);
-    let runs = v_core::rt::block_on(s.test_internals().board.runs(&id)).unwrap();
-    assert_eq!(runs.len(), 1);
-    let work = std::path::PathBuf::from(crate::support::board_session(s.test_internals().board, &run.session).unwrap().cwd.unwrap());
-    assert_eq!(std::fs::read_to_string(work.join("graded.txt")).unwrap(), "required-content");
-    v_core::rt::block_on(s.close());
+    v_core::testing::async_test(async {
+        let mut first = say("First draft.");
+        first.message.reasoning = Some("private worker reasoning marker".into());
+        let verdict = |satisfied: bool| {
+            say(&json!({"satisfied":satisfied,"summary":"check the file","unmetItems":if satisfied {vec![]}else{vec!["use the required content"]}}).to_string())
+        };
+        let (_home, s, listener, model, id) = graded_issue(
+            vec![
+                call("first-write", "bash", json!({"command":"printf 'draft-content' > graded.txt"})),
+                first,
+                verdict(false),
+                call("second-write", "bash", json!({"command":"printf 'required-content' > graded.txt"})),
+                say("Revised draft."),
+                verdict(true),
+            ],
+            &["graded.txt contains required-content"],
+        );
+        let run = terminal_worker_run(&listener, &id);
+        assert_eq!(run.outcome, Some(vibevalley_protocol::Outcome::Completed), "{run:?}");
+        assert_eq!(run.summary, "Revised draft.");
+        let requests = model.seen.lock().unwrap();
+        assert_eq!(requests.len(), 6, "{:?}", requests.iter().map(|r| r.messages.last()).collect::<Vec<_>>());
+        for (index, expected) in [(2, "draft-content"), (5, "required-content")] {
+            let grade = &requests[index];
+            assert!(grade.tools.is_empty());
+            assert_eq!(grade.messages.len(), 2);
+            let input: Value = serde_json::from_str(grade.messages[1].content.as_deref().unwrap()).unwrap();
+            assert_eq!(input["rubricMarkdown"], "- graded.txt contains required-content");
+            assert!(input["taskPrompt"].as_str().unwrap().contains("Deliver the requested file"));
+            let evidence = input["deliverables"].as_str().unwrap();
+            assert!(evidence.contains("graded.txt") && evidence.contains(expected), "{evidence}");
+            assert!(!input.to_string().contains("unrelated note private marker"));
+            assert!(!input.to_string().contains("private worker reasoning marker"));
+        }
+        assert!(json!(requests[3].messages).to_string().contains("use the required content"));
+        drop(requests);
+        let runs = (s.test_internals().board.runs(&id)).await.unwrap();
+        assert_eq!(runs.len(), 1);
+        let work = std::path::PathBuf::from(crate::support::board_session(s.test_internals().board, &run.session).unwrap().cwd.unwrap());
+        assert_eq!(std::fs::read_to_string(work.join("graded.txt")).unwrap(), "required-content");
+        s.close().await;
+    });
 }
 
 #[test]

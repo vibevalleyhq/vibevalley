@@ -516,7 +516,7 @@ async fn s3_storage_attachment_read_through_cache_media_inputs_and_artifact_mirr
     assert_eq!(dl.status(), 200);
     assert_eq!(dl.bytes().await.unwrap().as_slice(), png_bytes.as_slice());
 
-    // 5. MediaInputStorage works seamlessly over S3Backend (upload -> pin -> content_async).
+    // 5. MediaInputStorage works seamlessly over S3Backend (upload -> pin -> content).
     let req: MediaInputRequest = serde_json::from_value(json!({
         "kind": "image",
         "mime": "image/png",

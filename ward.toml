@@ -57,6 +57,21 @@ forbid = ["tokio", "sqlx", "sea-orm", "reqwest", "axum", "vibevalley-server", "v
 fix = "Keep `crates/core` pure and free of async runtimes, SQL, and higher domain crates."
 
 [[guard.crate_layer_bans]]
+manifest = "v/gfx/Cargo.toml"
+forbid = ["tokio", "tokio-util", "sqlx", "sea-orm", "reqwest", "axum"]
+fix = "Keep `v/gfx` pure sync on `v-core` with `default-features = false`."
+
+[[guard.crate_layer_bans]]
+manifest = "v/diorama/Cargo.toml"
+forbid = ["tokio", "tokio-util", "sqlx", "sea-orm", "reqwest", "axum"]
+fix = "Keep `v/diorama` pure sync on `v-core` with `default-features = false`."
+
+[[guard.crate_layer_bans]]
+manifest = "crates/whiteboard/Cargo.toml"
+forbid = ["tokio", "tokio-util", "sqlx", "sea-orm", "reqwest", "axum"]
+fix = "Keep `crates/whiteboard` pure sync on `v-core` with `default-features = false`."
+
+[[guard.crate_layer_bans]]
 manifest = "crates/note/Cargo.toml"
 forbid = ["sqlx", "sea-orm", "vibevalley-server", "vibevalley-store-sql", "vibevalley-media", "vibevalley-agent"]
 fix = "Keep L1 domain crate `crates/note` isolated from SQL and sibling domain crates."
@@ -195,6 +210,23 @@ skip_tests = true
 patterns = ["tokio::", "std::fs::", "std::net::", "std::process::", "SystemTime::now", "Instant::now", "parking_lot::", "std::sync::Mutex", "std::sync::RwLock"]
 message = "impure IO, clock, or lock primitive in pure contract/core crate"
 fix = "Pass plain values/timestamps into pure domain functions."
+
+[[guard.rules]]
+id = "pure-render-no-async-rt"
+in = ["v/gfx/src/**/*.rs", "v/diorama/src/**/*.rs", "crates/whiteboard/src/**/*.rs"]
+skip_tests = true
+patterns = ["tokio::", "v_core::rt", "v_core::task", "v_core::git", "v_core::fs", "v_core::process", "v_core::storage"]
+message = "async runtime or IO module referenced in pure sync rendering crate"
+fix = "Use only `v-core` zero-Tokio primitives (`geom`, `audio`, `cache::lru`, `core::fault`, `mirror_enum!`)."
+
+[[guard.rules]]
+id = "no-block-on-in-prod"
+in = ["v/*/src/**/*.rs", "crates/*/src/**/*.rs", "apps/mac/src/**/*.rs"]
+exclude = ["crates/server/src/main.rs", "crates/cli/src/lib.rs", "v/core/src/rt/runtime.rs", "v/core/src/testing.rs", "v/ward/**"]
+skip_tests = true
+patterns = ["block_on("]
+message = "blocking `block_on(` call in production code"
+fix = "Stay async end-to-end (use `Self::bg_tokio` on macOS GPUI) and keep `block_on` restricted to process entrypoints."
 
 [[guard.rules]]
 id = "kit-zero-product-source"
@@ -361,9 +393,18 @@ fix = "Share a single enum in `crates/protocol` or generate conversions via `v_c
 [[guard.ratchets]]
 id = "redundant_async_suffix"
 in = ["v/*/src/**/*.rs", "crates/*/src/**/*.rs", "apps/mac/src/**/*.rs"]
+exclude = ["v/ward/**"]
 detector = "redundant_async_suffix"
-message = "`async fn *_async` definitions exceeded ceiling"
-fix = "Drop the redundant `_async` suffix on `async fn` declarations."
+message = "`fn *_async` definitions (including `BoxFuture` trait methods) exceeded ceiling"
+fix = "Drop the redundant `_async` suffix on async functions and `BoxFuture` trait methods."
+
+[[guard.ratchets]]
+id = "test_fragmented_block_on"
+in = ["v/**/*.rs", "crates/**/*.rs", "apps/mac/src/**/*.rs"]
+exclude = ["v/ward/**", "v/core/src/rt/runtime.rs"]
+detector = "test_fragmented_block_on"
+message = "`#[test]` functions calling `block_on(` multiple times exceeded shrink-only ceiling"
+fix = "Wrap the test body once in `v_core::testing::async_test(async { ... })` and `.await` directly inside."
 
 [[guard.ratchets]]
 id = "raw_path_joins"

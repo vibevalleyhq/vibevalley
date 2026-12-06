@@ -25,100 +25,102 @@ fn ok(e: Envelope) -> Value {
 
 #[test]
 fn issue_create_materializes_hidden_body_note_supports_tree_promotion_and_zero_copy_spec() {
-    let dir = tempfile::tempdir().unwrap();
-    let app = start(dir.path());
-    let hub = app.router().clone();
-    let user = |op: &str, p: Value| hub.call_as_sync(Caller::User, op, p);
+    v_core::testing::async_test(async {
+        let dir = tempfile::tempdir().unwrap();
+        let app = start(dir.path());
+        let hub = app.router().clone();
+        let user = |op: &str, p: Value| hub.call_as_sync(Caller::User, op, p);
 
-    // 1. Auto-created embedded body note defaults to `inTree = false` and stays out of `note.list`.
-    let created = ok(user(
-        "issue.create",
-        json!({
-            "title": "Single-source body issue",
-            "description": "## Context\n\nExisting markdown paragraph.",
-        }),
-    ));
-    let issue_id = created["id"].as_str().unwrap().to_string();
-    let body_note_id = created["bodyNoteId"].as_str().expect("bodyNoteId is required").to_string();
-    assert!(!body_note_id.is_empty());
+        // 1. Auto-created embedded body note defaults to `inTree = false` and stays out of `note.list`.
+        let created = ok(user(
+            "issue.create",
+            json!({
+                "title": "Single-source body issue",
+                "description": "## Context\n\nExisting markdown paragraph.",
+            }),
+        ));
+        let issue_id = created["id"].as_str().unwrap().to_string();
+        let body_note_id = created["bodyNoteId"].as_str().expect("bodyNoteId is required").to_string();
+        assert!(!body_note_id.is_empty());
 
-    let doc_view = ok(user("note.doc.view", json!({ "id": body_note_id })));
-    let blocks = doc_view["blocks"].as_array().unwrap();
-    assert!(blocks.len() >= 2, "expected heading and paragraph blocks: {doc_view}");
-    assert_eq!(blocks[0]["type"], "heading");
-    assert_eq!(blocks[0]["text"], "Context");
-    assert_eq!(blocks[1]["type"], "prose");
-    assert_eq!(blocks[1]["text"], "Existing markdown paragraph.");
+        let doc_view = ok(user("note.doc.view", json!({ "id": body_note_id })));
+        let blocks = doc_view["blocks"].as_array().unwrap();
+        assert!(blocks.len() >= 2, "expected heading and paragraph blocks: {doc_view}");
+        assert_eq!(blocks[0]["type"], "heading");
+        assert_eq!(blocks[0]["text"], "Context");
+        assert_eq!(blocks[1]["type"], "prose");
+        assert_eq!(blocks[1]["text"], "Existing markdown paragraph.");
 
-    let listed = ok(user("note.list", json!({})));
-    assert!(
-        listed.as_array().unwrap().iter().all(|n| n["id"].as_str() != Some(body_note_id.as_str())),
-        "hidden body note must not appear in note.list: {listed}"
-    );
+        let listed = ok(user("note.list", json!({})));
+        assert!(
+            listed.as_array().unwrap().iter().all(|n| n["id"].as_str() != Some(body_note_id.as_str())),
+            "hidden body note must not appear in note.list: {listed}"
+        );
 
-    // 2. Promoting the body note into `/notes` via `inTree: true` surfaces it cleanly.
-    let promoted = ok(user("note.update", json!({ "id": body_note_id, "inTree": true })));
-    assert_eq!(promoted["inTree"], true);
-    let listed_after_promote = ok(user("note.list", json!({})));
-    assert!(
-        listed_after_promote
-            .as_array()
-            .unwrap()
-            .iter()
-            .any(|n| n["id"].as_str() == Some(body_note_id.as_str())),
-        "promoted note should appear in note.list: {listed_after_promote}"
-    );
+        // 2. Promoting the body note into `/notes` via `inTree: true` surfaces it cleanly.
+        let promoted = ok(user("note.update", json!({ "id": body_note_id, "inTree": true })));
+        assert_eq!(promoted["inTree"], true);
+        let listed_after_promote = ok(user("note.list", json!({})));
+        assert!(
+            listed_after_promote
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|n| n["id"].as_str() == Some(body_note_id.as_str())),
+            "promoted note should appear in note.list: {listed_after_promote}"
+        );
 
-    // 3. Zero-copy project creation from an existing `/notes` spec Doc keeps `inTree = true` intact.
-    let spec_note = ok(user(
-        "note.create",
-        json!({
-            "title": "Zero-Copy Architecture Spec",
-            "noteType": "doc",
-            "content": json!({
-                "version": 1,
-                "blocks": [
-                    { "id": "s1", "type": "heading", "level": 1, "text": "Spec Overview" },
-                    { "id": "s2", "type": "prose", "text": "Shared directly without copying." }
-                ]
-            }).to_string()
-        }),
-    ));
-    let spec_id = spec_note["id"].as_str().unwrap().to_string();
-    assert_eq!(spec_note["inTree"], true);
+        // 3. Zero-copy project creation from an existing `/notes` spec Doc keeps `inTree = true` intact.
+        let spec_note = ok(user(
+            "note.create",
+            json!({
+                "title": "Zero-Copy Architecture Spec",
+                "noteType": "doc",
+                "content": json!({
+                    "version": 1,
+                    "blocks": [
+                        { "id": "s1", "type": "heading", "level": 1, "text": "Spec Overview" },
+                        { "id": "s2", "type": "prose", "text": "Shared directly without copying." }
+                    ]
+                }).to_string()
+            }),
+        ));
+        let spec_id = spec_note["id"].as_str().unwrap().to_string();
+        assert_eq!(spec_note["inTree"], true);
 
-    let linked_issue = ok(user(
-        "issue.create",
-        json!({
-            "title": "Ship Architecture Spec",
-            "bodyNoteId": spec_id,
-        }),
-    ));
-    let linked_issue_id = linked_issue["id"].as_str().unwrap().to_string();
-    assert_eq!(linked_issue["bodyNoteId"].as_str(), Some(spec_id.as_str()));
-    assert!(linked_issue["description"].as_str().unwrap().contains("Spec Overview"));
+        let linked_issue = ok(user(
+            "issue.create",
+            json!({
+                "title": "Ship Architecture Spec",
+                "bodyNoteId": spec_id,
+            }),
+        ));
+        let linked_issue_id = linked_issue["id"].as_str().unwrap().to_string();
+        assert_eq!(linked_issue["bodyNoteId"].as_str(), Some(spec_id.as_str()));
+        assert!(linked_issue["description"].as_str().unwrap().contains("Spec Overview"));
 
-    // Deleting the unsent spec-backed issue preserves the `inTree = true` spec note.
-    ok(user("issue.delete", json!({ "id": linked_issue_id })));
-    let fetched_spec = ok(user("note.get", json!({ "id": spec_id })));
-    assert_eq!(fetched_spec["inTree"], true);
+        // Deleting the unsent spec-backed issue preserves the `inTree = true` spec note.
+        ok(user("issue.delete", json!({ "id": linked_issue_id })));
+        let fetched_spec = ok(user("note.get", json!({ "id": spec_id })));
+        assert_eq!(fetched_spec["inTree"], true);
 
-    // 4. Deleting an unsent issue backed by an unshared `inTree = false` body note deletes the orphan note too.
-    let temp_issue = ok(user("issue.create", json!({ "title": "Ephemeral todo" })));
-    let temp_id = temp_issue["id"].as_str().unwrap().to_string();
-    let temp_note_id = temp_issue["bodyNoteId"].as_str().unwrap().to_string();
-    ok(user("issue.delete", json!({ "id": temp_id })));
-    let missing_note = user("note.get", json!({ "id": temp_note_id }));
-    assert_ne!(missing_note.biz_code, 0, "unshared hidden body note must be cleaned up on issue delete");
+        // 4. Deleting an unsent issue backed by an unshared `inTree = false` body note deletes the orphan note too.
+        let temp_issue = ok(user("issue.create", json!({ "title": "Ephemeral todo" })));
+        let temp_id = temp_issue["id"].as_str().unwrap().to_string();
+        let temp_note_id = temp_issue["bodyNoteId"].as_str().unwrap().to_string();
+        ok(user("issue.delete", json!({ "id": temp_id })));
+        let missing_note = user("note.get", json!({ "id": temp_note_id }));
+        assert_ne!(missing_note.biz_code, 0, "unshared hidden body note must be cleaned up on issue delete");
 
-    v_core::rt::block_on(app.close());
-    drop(app);
+        app.close().await;
+        drop(app);
 
-    // 5. Reboot persists the exact same bodyNoteId & promoted `inTree` flag.
-    let second = start(dir.path());
-    let persisted = ok(second.router().call_as_sync(Caller::User, "issue.get", json!({ "id": issue_id })));
-    assert_eq!(persisted["bodyNoteId"].as_str(), Some(body_note_id.as_str()));
-    v_core::rt::block_on(second.close());
+        // 5. Reboot persists the exact same bodyNoteId & promoted `inTree` flag.
+        let second = start(dir.path());
+        let persisted = ok(second.router().call_as_sync(Caller::User, "issue.get", json!({ "id": issue_id })));
+        assert_eq!(persisted["bodyNoteId"].as_str(), Some(body_note_id.as_str()));
+        second.close().await;
+    });
 }
 
 #[test]

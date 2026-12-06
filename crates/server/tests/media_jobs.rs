@@ -31,7 +31,7 @@ impl Backend {
 struct VendorFetch(Arc<Backend>);
 
 impl Fetch for VendorFetch {
-    fn fetch_async(self: Arc<Self>, _r: Request, cancel: CancellationToken) -> BoxFuture<'static, Result<Response, FetchError>> {
+    fn fetch(self: Arc<Self>, _r: Request, cancel: CancellationToken) -> BoxFuture<'static, Result<Response, FetchError>> {
         Box::pin(async move {
             self.0.generations.fetch_add(1, Ordering::SeqCst);
             match self.0.mode {
@@ -71,7 +71,7 @@ impl Fetch for VendorFetch {
 struct DownloadFetch(Arc<Backend>);
 
 impl Fetch for DownloadFetch {
-    fn fetch_async(self: Arc<Self>, _r: Request, cancel: CancellationToken) -> BoxFuture<'static, Result<Response, FetchError>> {
+    fn fetch(self: Arc<Self>, _r: Request, cancel: CancellationToken) -> BoxFuture<'static, Result<Response, FetchError>> {
         Box::pin(async move {
             let n = self.0.downloads.fetch_add(1, Ordering::SeqCst);
             if self.0.mode == "retry" && n == 0 {
@@ -171,111 +171,118 @@ fn wait(s: &vibevalley_server::App, id: &str, phase: &str) -> Value {
 
 #[test]
 fn generation_is_idempotent_download_retries_without_generating_again_and_library_records_result() {
-    let dir = tempfile::tempdir().unwrap();
-    let backend = Backend::new("retry");
-    let s = start(dir.path(), backend.clone());
-    ok(&s, "media.image.create", request("one"));
-    wait(&s, "one", "download_failed");
-    ok(&s, "media.image.create", request("one"));
-    let mut changed = request("one");
-    changed["prompt"] = json!("different");
-    assert_ne!(s.router().call("media.image.create", changed).biz_code, 0);
-    ok(&s, "media.job.download", json!({"id":"one"}));
-    let ready = wait(&s, "one", "ready");
-    assert_eq!(backend.generations.load(Ordering::SeqCst), 1);
-    assert_eq!(backend.downloads.load(Ordering::SeqCst), 2);
-    assert_eq!(
-        std::fs::read(
-            v_core::rt::block_on(s.test_internals().storage.file(ready["attachment"]["id"].as_str().unwrap()))
+    v_core::testing::async_test(async {
+        let dir = tempfile::tempdir().unwrap();
+        let backend = Backend::new("retry");
+        let s = start(dir.path(), backend.clone());
+        ok(&s, "media.image.create", request("one"));
+        wait(&s, "one", "download_failed");
+        ok(&s, "media.image.create", request("one"));
+        let mut changed = request("one");
+        changed["prompt"] = json!("different");
+        assert_ne!(s.router().call("media.image.create", changed).biz_code, 0);
+        ok(&s, "media.job.download", json!({"id":"one"}));
+        let ready = wait(&s, "one", "ready");
+        assert_eq!(backend.generations.load(Ordering::SeqCst), 1);
+        assert_eq!(backend.downloads.load(Ordering::SeqCst), 2);
+        assert_eq!(
+            std::fs::read(
+                (s.test_internals().storage.file(ready["attachment"]["id"].as_str().unwrap()))
+                    .await
+                    .unwrap()
+                    .path
+            )
+            .unwrap(),
+            png()
+        );
+        let items = crate::support::wait_until_settled(Some(s.ctx()), Duration::from_secs(3), "library item recorded", || {
+            let items = ok(&s, "library.item.list", json!({}));
+            (items.as_array().unwrap().len() == 1).then_some(items)
+        });
+        assert_eq!(items[0]["origin"]["job"], "one");
+        assert!(!serde_json::to_string(&ready).unwrap().contains("signed=secret"));
+        ok(&s, "library.item.delete", json!({"id": ready["attachment"]["id"]}));
+        s.close().await;
+        let reopened = start(dir.path(), backend.clone());
+        assert_eq!(wait(&reopened, "one", "ready")["attachment"], ready["attachment"]);
+        ok(&reopened, "media.image.create", request("one"));
+        assert_eq!(backend.generations.load(Ordering::SeqCst), 1);
+        // Causal barrier on the attachment/library channel subscriber: a newly sent attachment
+        // is processed strictly after any historical ready media jobs from reopen,
+        // proving the explicit deletion of `"one"` was not undone.
+        let barrier = ok(
+            &reopened,
+            "attachment.create",
+            json!({ "name": "barrier.txt", "type": "text/plain", "data": "b2s=" }),
+        );
+        let general = reopened.test_internals().channel.default_channel();
+        ok(
+            &reopened,
+            "channel.message.send",
+            json!({ "id": general, "text": "barrier", "sendKey": "library-barrier", "attachments": [barrier["id"]] }),
+        );
+        let after_barrier = crate::support::wait_until_settled(Some(reopened.ctx()), Duration::from_secs(3), "library barrier processed", || {
+            let items = ok(&reopened, "library.item.list", json!({}));
+            items
+                .as_array()
                 .unwrap()
-                .path
-        )
-        .unwrap(),
-        png()
-    );
-    let items = crate::support::wait_until_settled(Some(s.ctx()), Duration::from_secs(3), "library item recorded", || {
-        let items = ok(&s, "library.item.list", json!({}));
-        (items.as_array().unwrap().len() == 1).then_some(items)
+                .iter()
+                .any(|item| item["attachment"]["id"] == barrier["id"])
+                .then_some(items)
+        });
+        assert_eq!(after_barrier.as_array().unwrap().len(), 1, "deleted job must not reappear: {after_barrier}");
+        ok(&reopened, "library.item.delete", json!({ "id": barrier["id"] }));
+        assert_eq!(ok(&reopened, "library.item.list", json!({})), json!([]));
+        reopened.close().await;
+        let bytes = std::fs::read(dir.path().join("server.db")).unwrap();
+        assert!(!String::from_utf8_lossy(&bytes).contains("never-persist-this-key"));
     });
-    assert_eq!(items[0]["origin"]["job"], "one");
-    assert!(!serde_json::to_string(&ready).unwrap().contains("signed=secret"));
-    ok(&s, "library.item.delete", json!({"id": ready["attachment"]["id"]}));
-    v_core::rt::block_on(s.close());
-    let reopened = start(dir.path(), backend.clone());
-    assert_eq!(wait(&reopened, "one", "ready")["attachment"], ready["attachment"]);
-    ok(&reopened, "media.image.create", request("one"));
-    assert_eq!(backend.generations.load(Ordering::SeqCst), 1);
-    // Causal barrier on the attachment/library channel subscriber: a newly sent attachment
-    // is processed strictly after any historical ready media jobs from reopen,
-    // proving the explicit deletion of `"one"` was not undone.
-    let barrier = ok(
-        &reopened,
-        "attachment.create",
-        json!({ "name": "barrier.txt", "type": "text/plain", "data": "b2s=" }),
-    );
-    let general = reopened.test_internals().channel.default_channel();
-    ok(
-        &reopened,
-        "channel.message.send",
-        json!({ "id": general, "text": "barrier", "sendKey": "library-barrier", "attachments": [barrier["id"]] }),
-    );
-    let after_barrier = crate::support::wait_until_settled(Some(reopened.ctx()), Duration::from_secs(3), "library barrier processed", || {
-        let items = ok(&reopened, "library.item.list", json!({}));
-        items
-            .as_array()
-            .unwrap()
-            .iter()
-            .any(|item| item["attachment"]["id"] == barrier["id"])
-            .then_some(items)
-    });
-    assert_eq!(after_barrier.as_array().unwrap().len(), 1, "deleted job must not reappear: {after_barrier}");
-    ok(&reopened, "library.item.delete", json!({ "id": barrier["id"] }));
-    assert_eq!(ok(&reopened, "library.item.list", json!({})), json!([]));
-    v_core::rt::block_on(reopened.close());
-    let bytes = std::fs::read(dir.path().join("server.db")).unwrap();
-    assert!(!String::from_utf8_lossy(&bytes).contains("never-persist-this-key"));
 }
 
 #[test]
 fn cancel_releases_execution_slot_and_admission_is_bounded() {
-    let dir = tempfile::tempdir().unwrap();
-    let backend = Backend::new("wait");
-    let s = start(dir.path(), backend.clone());
-    for n in 0..8 {
-        ok(&s, "media.image.create", request(&format!("j{n}")));
-    }
-    wait(&s, "j0", "generating");
-    assert_ne!(s.router().call("media.image.create", request("overflow")).biz_code, 0);
-    ok(&s, "media.job.cancel", json!({"id":"j0"}));
-    wait(&s, "j1", "generating");
-    assert_eq!(wait(&s, "j0", "canceled")["canCancel"], false);
-    ok(&s, "media.image.create", request("replacement"));
-    let time = Instant::now();
-    v_core::rt::block_on(s.close());
-    assert!(time.elapsed() < Duration::from_secs(2));
-    let reopened = start(dir.path(), backend);
-    wait(&reopened, "j1", "unknown");
-    wait(&reopened, "j2", "canceled");
-    v_core::rt::block_on(reopened.close());
+    v_core::testing::async_test(async {
+        let dir = tempfile::tempdir().unwrap();
+        let backend = Backend::new("wait");
+        let s = start(dir.path(), backend.clone());
+        for n in 0..8 {
+            ok(&s, "media.image.create", request(&format!("j{n}")));
+        }
+        wait(&s, "j0", "generating");
+        assert_ne!(s.router().call("media.image.create", request("overflow")).biz_code, 0);
+        ok(&s, "media.job.cancel", json!({"id":"j0"}));
+        wait(&s, "j1", "generating");
+        assert_eq!(wait(&s, "j0", "canceled")["canCancel"], false);
+        ok(&s, "media.image.create", request("replacement"));
+        let time = Instant::now();
+        s.close().await;
+        assert!(time.elapsed() < Duration::from_secs(2));
+        let reopened = start(dir.path(), backend);
+        wait(&reopened, "j1", "unknown");
+        wait(&reopened, "j2", "canceled");
+        reopened.close().await;
+    });
 }
 
 #[test]
 fn canceled_download_can_retry_and_restart_resumes_download_without_regeneration() {
-    let dir = tempfile::tempdir().unwrap();
-    let backend = Backend::new("download-wait");
-    let s = start(dir.path(), backend.clone());
-    ok(&s, "media.image.create", request("retry"));
-    wait(&s, "retry", "downloading");
-    assert_eq!(ok(&s, "media.job.cancel", json!({"id":"retry"}))["canRetryDownload"], true);
-    ok(&s, "media.job.download", json!({"id":"retry"}));
-    wait(&s, "retry", "downloading");
-    v_core::rt::block_on(s.close());
-    let fresh = Backend::new("ok");
-    let reopened = start(dir.path(), fresh.clone());
-    wait(&reopened, "retry", "ready");
-    assert_eq!(fresh.generations.load(Ordering::SeqCst), 0);
-    assert_eq!(fresh.downloads.load(Ordering::SeqCst), 1);
-    v_core::rt::block_on(reopened.close());
+    v_core::testing::async_test(async {
+        let dir = tempfile::tempdir().unwrap();
+        let backend = Backend::new("download-wait");
+        let s = start(dir.path(), backend.clone());
+        ok(&s, "media.image.create", request("retry"));
+        wait(&s, "retry", "downloading");
+        assert_eq!(ok(&s, "media.job.cancel", json!({"id":"retry"}))["canRetryDownload"], true);
+        ok(&s, "media.job.download", json!({"id":"retry"}));
+        wait(&s, "retry", "downloading");
+        s.close().await;
+        let fresh = Backend::new("ok");
+        let reopened = start(dir.path(), fresh.clone());
+        wait(&reopened, "retry", "ready");
+        assert_eq!(fresh.generations.load(Ordering::SeqCst), 0);
+        assert_eq!(fresh.downloads.load(Ordering::SeqCst), 1);
+        reopened.close().await;
+    });
 }
 
 #[test]
@@ -315,52 +322,54 @@ fn image_request_refinements_prevent_submission() {
 
 #[test]
 fn orchestrator_image_tool_requires_user_intent_and_posts_once_to_its_channel() {
-    use vibevalley_server::agent::tool::{Route, held};
-    let dir = tempfile::tempdir().unwrap();
-    let backend = Backend::new("ok");
-    let s = start(dir.path(), backend);
-    let channel = s.test_internals().channel.default_channel();
-    let route = Arc::new(v_core::sync::Snapshot::new(Route {
-        agent: "orchestrator".into(),
-        channel: channel.clone(),
-        ..Route::default()
-    }));
-    let tools = held(&s.test_internals().agent.tool, &route);
-    let tool = tools.iter().find(|t| t.spec().name == "media_image_create").unwrap();
-    assert!(v_core::rt::block_on(tool.execute(&request("asked"))).is_error);
-    assert_eq!(ok(&s, "media.job.list", Value::Null), json!([]));
-    route.set(Route {
-        agent: "orchestrator".into(),
-        channel: channel.clone(),
-        user: true,
-        ..Route::default()
+    v_core::testing::async_test(async {
+        use vibevalley_server::agent::tool::{Route, held};
+        let dir = tempfile::tempdir().unwrap();
+        let backend = Backend::new("ok");
+        let s = start(dir.path(), backend);
+        let channel = s.test_internals().channel.default_channel();
+        let route = Arc::new(v_core::sync::Snapshot::new(Route {
+            agent: "orchestrator".into(),
+            channel: channel.clone(),
+            ..Route::default()
+        }));
+        let tools = held(&s.test_internals().agent.tool, &route);
+        let tool = tools.iter().find(|t| t.spec().name == "media_image_create").unwrap();
+        assert!((tool.execute(&request("asked"))).await.is_error);
+        assert_eq!(ok(&s, "media.job.list", Value::Null), json!([]));
+        route.set(Route {
+            agent: "orchestrator".into(),
+            channel: channel.clone(),
+            user: true,
+            ..Route::default()
+        });
+        let result = (tool.execute(&request("asked"))).await;
+        assert!(!result.is_error, "{}", result.text);
+        let ready = wait(&s, "asked", "ready");
+        assert_eq!(ready["source"], json!({"kind":"orchestrator","agent":"orchestrator","channel":channel}));
+        crate::support::wait_until_channel_event(s.test_internals().channel, Duration::from_secs(3), "generated image message", || {
+            let messages = ok(&s, "channel.message.list", json!({"id":channel}));
+            let made = messages
+                .as_array()
+                .unwrap()
+                .iter()
+                .filter(|m| m["attachments"].as_array().is_some_and(|a| !a.is_empty()))
+                .count();
+            (made == 1).then_some(())
+        });
+        assert!(!(tool.execute(&request("asked"))).await.is_error);
+        s.close().await;
+        let reopened = start(dir.path(), Backend::new("ok"));
+        let messages = ok(&reopened, "channel.message.list", json!({"id":channel}));
+        assert_eq!(
+            messages
+                .as_array()
+                .unwrap()
+                .iter()
+                .filter(|m| m["attachments"].as_array().is_some_and(|a| !a.is_empty()))
+                .count(),
+            1
+        );
+        reopened.close().await;
     });
-    let result = v_core::rt::block_on(tool.execute(&request("asked")));
-    assert!(!result.is_error, "{}", result.text);
-    let ready = wait(&s, "asked", "ready");
-    assert_eq!(ready["source"], json!({"kind":"orchestrator","agent":"orchestrator","channel":channel}));
-    crate::support::wait_until_channel_event(s.test_internals().channel, Duration::from_secs(3), "generated image message", || {
-        let messages = ok(&s, "channel.message.list", json!({"id":channel}));
-        let made = messages
-            .as_array()
-            .unwrap()
-            .iter()
-            .filter(|m| m["attachments"].as_array().is_some_and(|a| !a.is_empty()))
-            .count();
-        (made == 1).then_some(())
-    });
-    assert!(!v_core::rt::block_on(tool.execute(&request("asked"))).is_error);
-    v_core::rt::block_on(s.close());
-    let reopened = start(dir.path(), Backend::new("ok"));
-    let messages = ok(&reopened, "channel.message.list", json!({"id":channel}));
-    assert_eq!(
-        messages
-            .as_array()
-            .unwrap()
-            .iter()
-            .filter(|m| m["attachments"].as_array().is_some_and(|a| !a.is_empty()))
-            .count(),
-        1
-    );
-    v_core::rt::block_on(reopened.close());
 }

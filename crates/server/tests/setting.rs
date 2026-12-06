@@ -40,37 +40,39 @@ fn call(app: &App, op: &str, payload: Value) -> Value {
 
 #[test]
 fn a_key_saved_here_wins_over_the_configurations_and_only_its_end_is_shown() {
-    let dir = tempfile::tempdir().unwrap();
-    let app = app(dir.path());
-    let before = call(&app, "setting.get", Value::Null)["data"].clone();
-    assert_eq!(before["deepseekApiKey"], json!({ "source": "config", "hint": "…0000" }));
-    assert!(before["paths"].get("worktrees").is_none());
-    assert!(before["paths"].get("pkm").is_none());
-    let after = call(
-        &app,
-        "setting.update",
-        json!({ "deepseekApiKey": " sk-saved-in-settings-1234 ", "locale": "en" }),
-    )["data"]
-        .clone();
-    assert_eq!(after["deepseekApiKey"], json!({ "source": "settings", "hint": "…1234" }));
-    assert_eq!(after["locale"], "en");
-    assert_eq!(after["readiness"]["orchestrator"], json!({ "ready": true }));
-    assert_eq!(after["readiness"]["call"], json!({ "ready": false, "missing": "mossAccount" }));
-    assert!(!after.to_string().contains("sk-saved"));
-    let mode = std::fs::metadata(dir.path().join("settings.json")).unwrap().permissions().mode() & 0o777;
-    assert_eq!(mode, 0o600);
-    let saved_file = file(dir.path());
-    assert_eq!(saved_file["locale"], "en");
-    assert!(saved_file.get("deepseekApiKey").is_none());
-    assert_eq!(saved_file["providers"]["connections"][0]["adapter"], "deepseek");
-    assert_eq!(saved_file["providers"]["connections"][0]["key"], "sk-saved-in-settings-1234");
-    let cleared = call(&app, "setting.update", json!({ "deepseekApiKey": "" }))["data"].clone();
-    assert_eq!(cleared["deepseekApiKey"], json!({ "source": "config", "hint": "…0000" }));
-    assert!(file(dir.path()).get("deepseekApiKey").is_none());
-    // Read again from the file.
-    let again = v_core::rt::block_on(Setting::open(config(dir.path())));
-    assert_eq!(again.status().locale, vibevalley_protocol::Locale::En);
-    v_core::rt::block_on(app.close());
+    v_core::testing::async_test(async {
+        let dir = tempfile::tempdir().unwrap();
+        let app = app(dir.path());
+        let before = call(&app, "setting.get", Value::Null)["data"].clone();
+        assert_eq!(before["deepseekApiKey"], json!({ "source": "config", "hint": "…0000" }));
+        assert!(before["paths"].get("worktrees").is_none());
+        assert!(before["paths"].get("pkm").is_none());
+        let after = call(
+            &app,
+            "setting.update",
+            json!({ "deepseekApiKey": " sk-saved-in-settings-1234 ", "locale": "en" }),
+        )["data"]
+            .clone();
+        assert_eq!(after["deepseekApiKey"], json!({ "source": "settings", "hint": "…1234" }));
+        assert_eq!(after["locale"], "en");
+        assert_eq!(after["readiness"]["orchestrator"], json!({ "ready": true }));
+        assert_eq!(after["readiness"]["call"], json!({ "ready": false, "missing": "mossAccount" }));
+        assert!(!after.to_string().contains("sk-saved"));
+        let mode = std::fs::metadata(dir.path().join("settings.json")).unwrap().permissions().mode() & 0o777;
+        assert_eq!(mode, 0o600);
+        let saved_file = file(dir.path());
+        assert_eq!(saved_file["locale"], "en");
+        assert!(saved_file.get("deepseekApiKey").is_none());
+        assert_eq!(saved_file["providers"]["connections"][0]["adapter"], "deepseek");
+        assert_eq!(saved_file["providers"]["connections"][0]["key"], "sk-saved-in-settings-1234");
+        let cleared = call(&app, "setting.update", json!({ "deepseekApiKey": "" }))["data"].clone();
+        assert_eq!(cleared["deepseekApiKey"], json!({ "source": "config", "hint": "…0000" }));
+        assert!(file(dir.path()).get("deepseekApiKey").is_none());
+        // Read again from the file.
+        let again = (Setting::open(config(dir.path()))).await;
+        assert_eq!(again.status().locale, vibevalley_protocol::Locale::En);
+        app.close().await;
+    });
 }
 
 #[test]
@@ -228,35 +230,37 @@ fn user_profile_persists_merges_and_clears_fields() {
 
 #[test]
 fn github_token_saves_masks_clears_and_never_leaks_via_debug() {
-    use vibevalley_server::setting::Secret;
+    v_core::testing::async_test(async {
+        use vibevalley_server::setting::Secret;
 
-    let dir = tempfile::tempdir().unwrap();
-    let cfg = Config {
-        home: dir.path().to_path_buf(),
-        work_root: dir.path().join("work"),
-        version: "test".into(),
-        deepseek_api_key: "sk-from-config-0000".into(),
-        github_token: Some(Secret::new("ghp_from_config_0000")),
-        ..Config::for_test(dir.path())
-    };
-    let debug_cfg = format!("{:?}", cfg.github_token);
-    assert!(!debug_cfg.contains("ghp_from_config_0000"), "Secret Debug must mask github_token");
+        let dir = tempfile::tempdir().unwrap();
+        let cfg = Config {
+            home: dir.path().to_path_buf(),
+            work_root: dir.path().join("work"),
+            version: "test".into(),
+            deepseek_api_key: "sk-from-config-0000".into(),
+            github_token: Some(Secret::new("ghp_from_config_0000")),
+            ..Config::for_test(dir.path())
+        };
+        let debug_cfg = format!("{:?}", cfg.github_token);
+        assert!(!debug_cfg.contains("ghp_from_config_0000"), "Secret Debug must mask github_token");
 
-    let app = v_core::rt::block_on(create_app(cfg)).unwrap();
-    let before = call(&app, "setting.get", Value::Null)["data"].clone();
-    assert_eq!(before["githubToken"], json!({ "source": "config", "hint": "…0000" }));
-    assert!(!before.to_string().contains("ghp_from_config"));
+        let app = create_app(cfg).await.unwrap();
+        let before = call(&app, "setting.get", Value::Null)["data"].clone();
+        assert_eq!(before["githubToken"], json!({ "source": "config", "hint": "…0000" }));
+        assert!(!before.to_string().contains("ghp_from_config"));
 
-    let saved = call(&app, "setting.update", json!({ "githubToken": " github_pat_saved_9999 " }))["data"].clone();
-    assert_eq!(saved["githubToken"], json!({ "source": "settings", "hint": "…9999" }));
-    assert!(!saved.to_string().contains("github_pat_saved"));
-    assert_eq!(file(dir.path())["githubToken"], "github_pat_saved_9999");
+        let saved = call(&app, "setting.update", json!({ "githubToken": " github_pat_saved_9999 " }))["data"].clone();
+        assert_eq!(saved["githubToken"], json!({ "source": "settings", "hint": "…9999" }));
+        assert!(!saved.to_string().contains("github_pat_saved"));
+        assert_eq!(file(dir.path())["githubToken"], "github_pat_saved_9999");
 
-    let cleared = call(&app, "setting.update", json!({ "githubToken": "" }))["data"].clone();
-    assert_eq!(cleared["githubToken"], json!({ "source": "config", "hint": "…0000" }));
-    assert!(file(dir.path()).get("githubToken").is_none());
+        let cleared = call(&app, "setting.update", json!({ "githubToken": "" }))["data"].clone();
+        assert_eq!(cleared["githubToken"], json!({ "source": "config", "hint": "…0000" }));
+        assert!(file(dir.path()).get("githubToken").is_none());
 
-    v_core::rt::block_on(app.close());
+        app.close().await;
+    });
 }
 
 #[test]

@@ -288,69 +288,69 @@ fn note_tree_move_links_doc_blocks_and_base_agent_column_work_end_to_end() {
 
 #[test]
 fn collab_suggestions_presence_and_history_work_for_notes() {
-    let dir = tempfile::tempdir().unwrap();
-    let started = start(dir.path());
-    let hub = started.router().clone();
-    let call = |op: &str, p: Value| hub.call_as_sync(Caller::User, op, p);
+    v_core::testing::async_test(async {
+        let dir = tempfile::tempdir().unwrap();
+        let started = start(dir.path());
+        let hub = started.router().clone();
+        let call = |op: &str, p: Value| hub.call_as_sync(Caller::User, op, p);
 
-    let doc = ok(call("note.create", json!({ "title": "Collab Note", "noteType": "doc", "announce": false })));
-    let id = doc["id"].as_str().unwrap().to_string();
+        let doc = ok(call("note.create", json!({ "title": "Collab Note", "noteType": "doc", "announce": false })));
+        let id = doc["id"].as_str().unwrap().to_string();
 
-    let exp = ok(call("note.collab.export", json!({ "id": id })));
-    assert_eq!(exp["noteId"], id);
-    assert_eq!(exp["snapshot"], true);
+        let exp = ok(call("note.collab.export", json!({ "id": id })));
+        assert_eq!(exp["noteId"], id);
+        assert_eq!(exp["snapshot"], true);
 
-    let imp = ok(call(
-        "note.collab.import",
-        json!({ "id": id, "update": exp["update"], "origin": "user", "summary": "noop sync" }),
-    ));
-    assert_eq!(imp["noteId"], id);
+        let imp = ok(call(
+            "note.collab.import",
+            json!({ "id": id, "update": exp["update"], "origin": "user", "summary": "noop sync" }),
+        ));
+        assert_eq!(imp["noteId"], id);
 
-    let sug = ok(call(
-        "note.suggestion.create",
-        json!({
-            "id": id,
-            "path": "structure/doc.json",
-            "baseRev": 1,
-            "change": { "summary": "Refine doc", "content": "{\"version\":1,\"blocks\":[]}" }
-        }),
-    ));
-    let sug_id = sug["id"].as_str().unwrap().to_string();
-    let accepted = ok(call("note.suggestion.accept", json!({ "id": id, "suggestion": sug_id })));
-    assert_eq!(accepted["status"], "accepted");
-
-    let hist = ok(call("note.history.list", json!({ "id": id })));
-    assert!(!hist.as_array().unwrap().is_empty());
-
-    let (sub_id, mut rx) = hub.subscribe("note.presence.follow", json!({ "id": id })).unwrap();
-    let recv = |rx: &mut tokio::sync::mpsc::Receiver<Value>| {
-        v_core::rt::block_on(async { v_core::task::timeout(std::time::Duration::from_secs(3), rx.recv()).await })
-            .unwrap()
-            .unwrap()
-    };
-    let snap = recv(&mut rx);
-    assert_eq!(snap["_tag"], "Snapshot");
-
-    ok(call(
-        "note.presence.update",
-        json!({
-            "id": id,
-            "presence": {
-                "id": "p1",
-                "name": "Alice",
-                "color": "#3b82f6",
-                "kind": "cursor",
+        let sug = ok(call(
+            "note.suggestion.create",
+            json!({
+                "id": id,
                 "path": "structure/doc.json",
-                "updatedAt": 0
-            }
-        }),
-    ));
-    let up = recv(&mut rx);
-    assert_eq!(up["_tag"], "Upsert");
-    assert_eq!(up["peer"]["id"], "p1");
-    hub.unsubscribe(sub_id);
+                "baseRev": 1,
+                "change": { "summary": "Refine doc", "content": "{\"version\":1,\"blocks\":[]}" }
+            }),
+        ));
+        let sug_id = sug["id"].as_str().unwrap().to_string();
+        let accepted = ok(call("note.suggestion.accept", json!({ "id": id, "suggestion": sug_id })));
+        assert_eq!(accepted["status"], "accepted");
 
-    v_core::rt::block_on(started.close());
+        let hist = ok(call("note.history.list", json!({ "id": id })));
+        assert!(!hist.as_array().unwrap().is_empty());
+
+        let (sub_id, mut rx) = hub.subscribe("note.presence.follow", json!({ "id": id })).unwrap();
+        async fn recv(rx: &mut tokio::sync::mpsc::Receiver<Value>) -> Value {
+            v_core::task::timeout(std::time::Duration::from_secs(3), rx.recv()).await.unwrap().unwrap()
+        }
+        let snap = recv(&mut rx).await;
+        assert_eq!(snap["_tag"], "Snapshot");
+
+        ok(call(
+            "note.presence.update",
+            json!({
+                "id": id,
+                "presence": {
+                    "id": "p1",
+                    "name": "Alice",
+                    "color": "#3b82f6",
+                    "kind": "cursor",
+                    "path": "structure/doc.json",
+                    "updatedAt": 0
+                }
+            }),
+        ));
+        let up = recv(&mut rx).await;
+        assert_eq!(up["_tag"], "Upsert");
+        assert_eq!(up["peer"]["id"], "p1");
+        hub.unsubscribe(sub_id);
+
+        started.close().await;
+    });
 }
 
 #[test]

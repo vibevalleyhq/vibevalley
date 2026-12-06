@@ -695,244 +695,251 @@ fn weixin_connected(s: &App, world: &World) -> Value {
 
 #[test]
 fn weixin_is_scanned_and_verified_and_the_users_words_reach_the_default_channel_and_are_answered() {
-    let dir = tempfile::tempdir().unwrap();
-    let world = World::new();
-    let s = start(dir.path(), &world);
-    let off = connectors_snapshot(&s);
-    let listed: Vec<(String, String)> = off
-        .iter()
-        .map(|c| (c["id"].as_str().unwrap().to_owned(), c["state"].as_str().unwrap().to_owned()))
-        .collect();
-    assert_eq!(
-        listed,
-        vec![("weixin".into(), "off".into()), ("feishu".into(), "off".into()), ("qq".into(), "off".into())]
-    );
+    v_core::testing::async_test(async {
+        let dir = tempfile::tempdir().unwrap();
+        let world = World::new();
+        let s = start(dir.path(), &world);
+        let off = connectors_snapshot(&s);
+        let listed: Vec<(String, String)> = off
+            .iter()
+            .map(|c| (c["id"].as_str().unwrap().to_owned(), c["state"].as_str().unwrap().to_owned()))
+            .collect();
+        assert_eq!(
+            listed,
+            vec![("weixin".into(), "off".into()), ("feishu".into(), "off".into()), ("qq".into(), "off".into())]
+        );
 
-    // The answer carries the code; asking again while it waits is the same login.
-    let first = call(&s, "connector.login", json!({ "id": "weixin" }));
-    assert_eq!((first["qr"].as_str(), first["state"].as_str()), (Some(QR), Some("waiting")));
-    let again = call(&s, "connector.login", json!({ "id": "weixin" }));
-    assert_eq!(again["qr"], QR);
-    assert_eq!(world.wx_qr_calls.load(Ordering::SeqCst), 1);
-    assert_ne!(s.router().call("connector.login", json!({ "id": "telegram" })).biz_code, 0);
+        // The answer carries the code; asking again while it waits is the same login.
+        let first = call(&s, "connector.login", json!({ "id": "weixin" }));
+        assert_eq!((first["qr"].as_str(), first["state"].as_str()), (Some(QR), Some("waiting")));
+        let again = call(&s, "connector.login", json!({ "id": "weixin" }));
+        assert_eq!(again["qr"], QR);
+        assert_eq!(world.wx_qr_calls.load(Ordering::SeqCst), 1);
+        assert_ne!(s.router().call("connector.login", json!({ "id": "telegram" })).biz_code, 0);
 
-    world.wx_status.lock().unwrap().push_back(json!("scaned"));
-    world.wx_status_notify.notify_waiters();
-    reaches(&s, "weixin", "scanned");
-    // WeChat asks for the digits on the phone: the user types them, and the login goes on.
-    *world.wx_code.lock().unwrap() = Some("1234".into());
-    world.wx_status_notify.notify_waiters();
-    reaches(&s, "weixin", "verify");
-    let typed = call(&s, "connector.verify", json!({ "id": "weixin", "code": " 1234 " }));
-    assert_eq!(typed["state"], "scanned");
-    let connected = reaches(&s, "weixin", "connected");
-    assert_eq!(connected["user"], "o9cq…chat");
-    assert_eq!(connected["channel"], "general");
-    // The core is told the status as it changes.
-    crate::support::wait_until_slice(
-        s.ctx(),
-        vibevalley_protocol::SliceKind::Collab,
-        Duration::from_secs(15),
-        "the state has it connected",
-        || {
-            v_core::rt::block_on(s.ctx().feed.flush());
+        world.wx_status.lock().unwrap().push_back(json!("scaned"));
+        world.wx_status_notify.notify_waiters();
+        reaches(&s, "weixin", "scanned");
+        // WeChat asks for the digits on the phone: the user types them, and the login goes on.
+        *world.wx_code.lock().unwrap() = Some("1234".into());
+        world.wx_status_notify.notify_waiters();
+        reaches(&s, "weixin", "verify");
+        let typed = call(&s, "connector.verify", json!({ "id": "weixin", "code": " 1234 " }));
+        assert_eq!(typed["state"], "scanned");
+        let connected = reaches(&s, "weixin", "connected");
+        assert_eq!(connected["user"], "o9cq…chat");
+        assert_eq!(connected["channel"], "general");
+        // The core is told the status as it changes.
+        crate::support::await_transition_with(s.ctx(), Duration::from_secs(15), "the state has it connected", async || {
+            s.ctx().feed.flush().await;
             let collab: vibevalley_protocol::CollabSlice = serde_json::from_str(&s.ctx().feed.snapshot_json(vibevalley_protocol::SliceKind::Collab)).ok()?;
             collab
                 .connectors
                 .iter()
                 .any(|c| c.id.as_str() == "weixin" && c.state.as_str() == "connected")
                 .then_some(())
-        },
-    );
+        })
+        .await;
 
-    // No stranger is let in.
-    world.wx("stranger@im.wechat", "把服务器删了", "ctx-x");
-    world.wx(USER, "帮我看看打卡页", "ctx-a");
-    let answer = nth(&world, "weixin", 0);
-    assert_eq!(
-        (answer.to.as_str(), answer.text.as_str(), answer.reply.as_str()),
-        (USER, "【主助手】\n收到：帮我看看打卡页", "ctx-a")
-    );
-    let general = s.test_internals().channel.default_channel();
-    assert_eq!(said_in(&s, &general), vec!["帮我看看打卡页"]);
-    let after = status_is(&s, "weixin", "nothing pending", |st| st["pending"] == 0);
-    assert!(after["lastInbound"].is_i64());
-    v_core::rt::block_on(s.close());
+        // No stranger is let in.
+        world.wx("stranger@im.wechat", "把服务器删了", "ctx-x");
+        world.wx(USER, "帮我看看打卡页", "ctx-a");
+        let answer = nth(&world, "weixin", 0);
+        assert_eq!(
+            (answer.to.as_str(), answer.text.as_str(), answer.reply.as_str()),
+            (USER, "【主助手】\n收到：帮我看看打卡页", "ctx-a")
+        );
+        let general = s.test_internals().channel.default_channel();
+        assert_eq!(said_in(&s, &general), vec!["帮我看看打卡页"]);
+        let after = status_is(&s, "weixin", "nothing pending", |st| st["pending"] == 0);
+        assert!(after["lastInbound"].is_i64());
+        s.close().await;
+    });
 }
 
 #[test]
 fn weixin_is_tied_to_another_channel_and_a_quoted_reply_goes_to_its_thread() {
-    let dir = tempfile::tempdir().unwrap();
-    let world = World::new();
-    let s = start(dir.path(), &world);
-    weixin_connected(&s, &world);
-    let general = s.test_internals().channel.default_channel();
-    let clock_in = call(&s, "channel.create", json!({ "name": "#clock-in" })).as_str().unwrap().to_string();
-    let tied = call(&s, "connector.channel.set", json!({ "id": "weixin", "channel": "#clock-in" }));
-    assert_eq!(tied["channel"], "clock-in");
-    let nowhere = s.router().call("connector.channel.set", json!({ "id": "weixin", "channel": "#nowhere" }));
-    assert!(nowhere.biz_code != 0 && nowhere.message.contains("没有叫"), "{}", nowhere.message);
-    // A channel a chat app is tied to is not deleted from under it.
-    assert_ne!(s.router().call("channel.delete", json!({ "id": clock_in })).biz_code, 0);
+    v_core::testing::async_test(async {
+        let dir = tempfile::tempdir().unwrap();
+        let world = World::new();
+        let s = start(dir.path(), &world);
+        weixin_connected(&s, &world);
+        let general = s.test_internals().channel.default_channel();
+        let clock_in = call(&s, "channel.create", json!({ "name": "#clock-in" })).as_str().unwrap().to_string();
+        let tied = call(&s, "connector.channel.set", json!({ "id": "weixin", "channel": "#clock-in" }));
+        assert_eq!(tied["channel"], "clock-in");
+        let nowhere = s.router().call("connector.channel.set", json!({ "id": "weixin", "channel": "#nowhere" }));
+        assert!(nowhere.biz_code != 0 && nowhere.message.contains("没有叫"), "{}", nowhere.message);
+        // A channel a chat app is tied to is not deleted from under it.
+        assert_ne!(s.router().call("channel.delete", json!({ "id": clock_in })).biz_code, 0);
 
-    let post = |channel: &str, text: &str| {
-        v_core::rt::block_on(s.test_internals().channel.post(Posting {
-            from: "orchestrator".into(),
-            channel: channel.into(),
-            text: text.into(),
-            ..Posting::default()
-        }))
-        .unwrap()
-        .0
-    };
-    post(&general, "默认频道里的话");
-    world.wx(USER, "打卡页怎么样了", "ctx-c");
-    let answer = nth(&world, "weixin", 0);
-    assert_eq!((answer.text.as_str(), answer.reply.as_str()), ("【主助手】\n收到：打卡页怎么样了", "ctx-c"));
-    assert_eq!(said_in(&s, &clock_in), vec!["打卡页怎么样了"]);
-    assert!(said_in(&s, &general).is_empty());
-    // What goes out is offered in the order it was said: the answer is out, so the default channel's earlier words
-    // were weighed and kept from WeChat.
-    assert_eq!(world.by("weixin").len(), 1);
+        let post = async |channel: &str, text: &str| {
+            s.test_internals()
+                .channel
+                .post(Posting {
+                    from: "orchestrator".into(),
+                    channel: channel.into(),
+                    text: text.into(),
+                    ..Posting::default()
+                })
+                .await
+                .unwrap()
+                .0
+        };
+        post(&general, "默认频道里的话").await;
+        world.wx(USER, "打卡页怎么样了", "ctx-c");
+        let answer = nth(&world, "weixin", 0);
+        assert_eq!((answer.text.as_str(), answer.reply.as_str()), ("【主助手】\n收到：打卡页怎么样了", "ctx-c"));
+        assert_eq!(said_in(&s, &clock_in), vec!["打卡页怎么样了"]);
+        assert!(said_in(&s, &general).is_empty());
+        // What goes out is offered in the order it was said: the answer is out, so the default channel's earlier words
+        // were weighed and kept from WeChat.
+        assert_eq!(world.by("weixin").len(), 1);
 
-    // Words in a thread of the channel go out saying so; a reply quoting them is said in that thread.
-    let root = history(&s, &clock_in).iter().find(|m| m["from"] == "orchestrator").unwrap()["id"]
-        .as_str()
-        .unwrap()
-        .to_string();
-    let thread = v_core::rt::block_on(s.test_internals().channel.thread_under(&root)).unwrap();
-    post(&thread, "串里的话");
-    let threaded = nth(&world, "weixin", 1);
-    assert_eq!(threaded.text, "【主助手 · 在工单话题里】\n串里的话");
-    world.wx_log.lock().unwrap().push(json!({
-        "message_id": 7_000_000_000_000_009_999u64,
-        "from_user_id": USER,
-        "message_type": 1,
-        "context_token": "ctx-q",
-        "item_list": [
-            { "type": 1, "text_item": { "text": "接着说" } },
-            { "type": 1, "ref_msg": { "svr_id": threaded.id.parse::<u64>().unwrap() } },
-        ],
-    }));
-    world.wx_log_notify.notify_waiters();
-    crate::support::wait_until_channel_event(s.test_internals().channel, Duration::from_secs(15), "the quoted reply in the thread", || {
-        (said_in(&s, &thread) == vec!["接着说"]).then_some(())
+        // Words in a thread of the channel go out saying so; a reply quoting them is said in that thread.
+        let root = history(&s, &clock_in).iter().find(|m| m["from"] == "orchestrator").unwrap()["id"]
+            .as_str()
+            .unwrap()
+            .to_string();
+        let thread = (s.test_internals().channel.thread_under(&root)).await.unwrap();
+        post(&thread, "串里的话").await;
+        let threaded = nth(&world, "weixin", 1);
+        assert_eq!(threaded.text, "【主助手 · 在工单话题里】\n串里的话");
+        world.wx_log.lock().unwrap().push(json!({
+            "message_id": 7_000_000_000_000_009_999u64,
+            "from_user_id": USER,
+            "message_type": 1,
+            "context_token": "ctx-q",
+            "item_list": [
+                { "type": 1, "text_item": { "text": "接着说" } },
+                { "type": 1, "ref_msg": { "svr_id": threaded.id.parse::<u64>().unwrap() } },
+            ],
+        }));
+        world.wx_log_notify.notify_waiters();
+        crate::support::wait_until_channel_event(s.test_internals().channel, Duration::from_secs(15), "the quoted reply in the thread", || {
+            (said_in(&s, &thread) == vec!["接着说"]).then_some(())
+        });
+        assert_eq!(said_in(&s, &clock_in), vec!["打卡页怎么样了"]);
+        s.close().await;
     });
-    assert_eq!(said_in(&s, &clock_in), vec!["打卡页怎么样了"]);
-    v_core::rt::block_on(s.close());
 }
 
 #[test]
 fn what_weixin_refuses_waits_then_goes_out_later_or_is_withdrawn() {
-    let dir = tempfile::tempdir().unwrap();
-    let world = World::new();
-    let s = start(dir.path(), &world);
-    weixin_connected(&s, &world);
-    let general = s.test_internals().channel.default_channel();
-    let pending = |n: i64, what: &str| status_is(&s, "weixin", what, |st| st["pending"] == n);
+    v_core::testing::async_test(async {
+        let dir = tempfile::tempdir().unwrap();
+        let world = World::new();
+        let s = start(dir.path(), &world);
+        weixin_connected(&s, &world);
+        let general = s.test_internals().channel.default_channel();
+        let pending = |n: i64, what: &str| status_is(&s, "weixin", what, |st| st["pending"] == n);
 
-    // Held, it is sent by itself later.
-    world.restricted.store(true, Ordering::SeqCst);
-    world.wx(USER, "一", "ctx-1");
-    pending(1, "held");
-    assert!(world.by("weixin").is_empty());
-    world.restricted.store(false, Ordering::SeqCst);
-    let held = nth(&world, "weixin", 0);
-    assert_eq!((held.text.as_str(), held.reply.as_str()), ("【主助手】\n收到：一", "ctx-1"));
-    pending(0, "sent");
+        // Held, it is sent by itself later.
+        world.restricted.store(true, Ordering::SeqCst);
+        world.wx(USER, "一", "ctx-1");
+        pending(1, "held");
+        assert!(world.by("weixin").is_empty());
+        world.restricted.store(false, Ordering::SeqCst);
+        let held = nth(&world, "weixin", 0);
+        assert_eq!((held.text.as_str(), held.reply.as_str()), ("【主助手】\n收到：一", "ctx-1"));
+        pending(0, "sent");
 
-    // A read in the workbench withdraws what has not gone out.
-    world.restricted.store(true, Ordering::SeqCst);
-    let (said, _) = v_core::rt::block_on(s.test_internals().channel.post(Posting {
-        from: "orchestrator".into(),
-        channel: general.clone(),
-        text: "已经接下来了".into(),
-        ..Posting::default()
-    }))
-    .unwrap();
-    pending(1, "the handoff waiting outside");
-    call(&s, "channel.markRead", json!({ "id": general, "number": said.number }));
-    pending(0, "the seen handoff withdrawn");
-    let mut db = crate::support::inspect_db(&dir.path().join("server.db"));
-    let state: String = v_core::rt::block_on(
-        sqlx::query_scalar("select state from connector_outbox where message_id = ?1")
+        // A read in the workbench withdraws what has not gone out.
+        world.restricted.store(true, Ordering::SeqCst);
+        let (said, _) = (s.test_internals().channel.post(Posting {
+            from: "orchestrator".into(),
+            channel: general.clone(),
+            text: "已经接下来了".into(),
+            ..Posting::default()
+        }))
+        .await
+        .unwrap();
+        pending(1, "the handoff waiting outside");
+        call(&s, "channel.markRead", json!({ "id": general, "number": said.number }));
+        pending(0, "the seen handoff withdrawn");
+        let mut db = crate::support::inspect_db(&dir.path().join("server.db"));
+        let state: String = (sqlx::query_scalar("select state from connector_outbox where message_id = ?1")
             .bind(&said.id)
-            .fetch_one(&mut db),
-    )
-    .unwrap();
-    assert_eq!(state, "dropped");
-    assert_eq!(world.by("weixin").len(), 1);
+            .fetch_one(&mut db))
+        .await
+        .unwrap();
+        assert_eq!(state, "dropped");
+        assert_eq!(world.by("weixin").len(), 1);
 
-    // The user's next words open the window again: the stale acknowledgements are withdrawn, the fresh one goes.
-    for word in ["二", "三", "四", "五"] {
-        world.wx(USER, word, &format!("ctx-{word}"));
-    }
-    crate::support::wait_until_channel_event(s.test_internals().channel, Duration::from_secs(15), "four acknowledgements written", || {
-        (history(&s, &general)
-            .iter()
-            .filter(|m| m["from"] == "orchestrator" && m["text"].as_str().unwrap().starts_with("收到"))
-            .count()
-            >= 5)
-            .then_some(())
-    });
-    *world.opened.lock().unwrap() = "ctx-fresh".into();
-    world.wx(USER, "六", "ctx-fresh");
-    let fresh = nth(&world, "weixin", 1);
-    assert_eq!((fresh.text.as_str(), fresh.reply.as_str()), ("【主助手】\n收到：六", "ctx-fresh"));
-    pending(0, "nothing pending");
-    let (pending_rows, sent_rows): (i64, i64) = v_core::rt::block_on(
+        // The user's next words open the window again: the stale acknowledgements are withdrawn, the fresh one goes.
+        for word in ["二", "三", "四", "五"] {
+            world.wx(USER, word, &format!("ctx-{word}"));
+        }
+        crate::support::wait_until_channel_event(s.test_internals().channel, Duration::from_secs(15), "four acknowledgements written", || {
+            (history(&s, &general)
+                .iter()
+                .filter(|m| m["from"] == "orchestrator" && m["text"].as_str().unwrap().starts_with("收到"))
+                .count()
+                >= 5)
+                .then_some(())
+        });
+        *world.opened.lock().unwrap() = "ctx-fresh".into();
+        world.wx(USER, "六", "ctx-fresh");
+        let fresh = nth(&world, "weixin", 1);
+        assert_eq!((fresh.text.as_str(), fresh.reply.as_str()), ("【主助手】\n收到：六", "ctx-fresh"));
+        pending(0, "nothing pending");
+        let (pending_rows, sent_rows): (i64, i64) = (
         sqlx::query_as("select sum(case when state = 'pending' then 1 else 0 end), sum(case when state = 'sent' then 1 else 0 end) from connector_outbox where connector = 'weixin'")
-            .fetch_one(&mut db),
-    )
+            .fetch_one(&mut db)
+    ).await
     .unwrap();
-    assert_eq!((pending_rows, sent_rows), (0, 2));
-    v_core::rt::block_on(async {
-        let notified = world.sent_notify.notified();
-        tokio::pin!(notified);
-        notified.as_mut().enable();
+        assert_eq!((pending_rows, sent_rows), (0, 2));
+        (async {
+            let notified = world.sent_notify.notified();
+            tokio::pin!(notified);
+            notified.as_mut().enable();
+            assert_eq!(world.by("weixin").len(), 2);
+            let _ = v_core::task::timeout(Duration::from_millis(400), notified).await;
+        })
+        .await;
         assert_eq!(world.by("weixin").len(), 2);
-        let _ = v_core::task::timeout(Duration::from_millis(400), notified).await;
-    });
-    assert_eq!(world.by("weixin").len(), 2);
 
-    // A logout forgets what waited.
-    world.wx(USER, "七", "ctx-7");
-    pending(1, "held again");
-    let out = call(&s, "connector.logout", json!({ "id": "weixin" }));
-    assert_eq!((out["state"].as_str(), out["pending"].as_i64(), out.get("user")), (Some("off"), Some(0), None));
-    v_core::rt::block_on(s.close());
+        // A logout forgets what waited.
+        world.wx(USER, "七", "ctx-7");
+        pending(1, "held again");
+        let out = call(&s, "connector.logout", json!({ "id": "weixin" }));
+        assert_eq!((out["state"].as_str(), out["pending"].as_i64(), out.get("user")), (Some("off"), Some(0), None));
+        s.close().await;
+    });
 }
 
 #[test]
 fn weixin_goes_on_after_a_restart_and_rests_when_its_login_is_stale() {
-    let dir = tempfile::tempdir().unwrap();
-    let world = World::new();
-    {
-        let s = start(dir.path(), &world);
-        weixin_connected(&s, &world);
-        v_core::rt::block_on(s.close());
-    }
-    {
-        let s = start(dir.path(), &world);
-        // No login this time: the account kept is gone on with.
-        assert_eq!(status(&s, "weixin")["state"], "connected");
-        world.wx(USER, "重启以后", "ctx-r");
-        assert_eq!(nth(&world, "weixin", 0).text, "【主助手】\n收到：重启以后");
+    v_core::testing::async_test(async {
+        let dir = tempfile::tempdir().unwrap();
+        let world = World::new();
+        {
+            let s = start(dir.path(), &world);
+            weixin_connected(&s, &world);
+            s.close().await;
+        }
+        {
+            let s = start(dir.path(), &world);
+            // No login this time: the account kept is gone on with.
+            assert_eq!(status(&s, "weixin")["state"], "connected");
+            world.wx(USER, "重启以后", "ctx-r");
+            assert_eq!(nth(&world, "weixin", 0).text, "【主助手】\n收到：重启以后");
 
-        world.wx_stale.store(true, Ordering::SeqCst);
-        world.wx_log_notify.notify_waiters();
-        let resting = reaches(&s, "weixin", "paused");
-        assert!(resting["pausedUntil"].is_i64());
-        assert!(resting["error"].as_str().unwrap().contains("登录过期了"), "{resting}");
-        v_core::rt::block_on(s.close());
-    }
-    // Saved secrets that are not this app's keys are said, not guessed at.
-    let mut db = crate::support::inspect_db(&dir.path().join("server.db"));
-    crate::support::execute_sql(&mut db, "update connector_account set secrets = '{\"token\":42}' where connector = 'weixin'");
-    drop(db);
-    let s = start(dir.path(), &world);
-    assert!(status(&s, "weixin")["error"].as_str().unwrap().contains("存着的登录信息读不出来"));
-    v_core::rt::block_on(s.close());
+            world.wx_stale.store(true, Ordering::SeqCst);
+            world.wx_log_notify.notify_waiters();
+            let resting = reaches(&s, "weixin", "paused");
+            assert!(resting["pausedUntil"].is_i64());
+            assert!(resting["error"].as_str().unwrap().contains("登录过期了"), "{resting}");
+            s.close().await;
+        }
+        // Saved secrets that are not this app's keys are said, not guessed at.
+        let mut db = crate::support::inspect_db(&dir.path().join("server.db"));
+        crate::support::execute_sql(&mut db, "update connector_account set secrets = '{\"token\":42}' where connector = 'weixin'");
+        drop(db);
+        let s = start(dir.path(), &world);
+        assert!(status(&s, "weixin")["error"].as_str().unwrap().contains("存着的登录信息读不出来"));
+        s.close().await;
+    });
 }
 
 #[test]
@@ -1034,46 +1041,49 @@ fn regression_rotating_qq_credentials_evicts_the_previous_token_and_expired_toke
 
 #[test]
 fn the_feishu_bot_is_made_by_a_scan_and_takes_only_the_users_direct_words() {
-    let dir = tempfile::tempdir().unwrap();
-    let world = World::new();
-    let s = start(dir.path(), &world);
-    let first = call(&s, "connector.login", json!({ "id": "feishu" }));
-    // The launcher link is shown as the page that makes a personal bot.
-    assert_eq!(
-        (first["qr"].as_str(), first["state"].as_str()),
-        (Some("https://open.feishu.cn/page/cli?user_code=AB"), Some("waiting"))
-    );
-    world.feishu_scanned.store(true, Ordering::SeqCst);
-    let connected = reaches(&s, "feishu", "connected");
-    assert_eq!(connected["user"], "ou_user");
+    v_core::testing::async_test(async {
+        let dir = tempfile::tempdir().unwrap();
+        let world = World::new();
+        let s = start(dir.path(), &world);
+        let first = call(&s, "connector.login", json!({ "id": "feishu" }));
+        // The launcher link is shown as the page that makes a personal bot.
+        assert_eq!(
+            (first["qr"].as_str(), first["state"].as_str()),
+            (Some("https://open.feishu.cn/page/cli?user_code=AB"), Some("waiting"))
+        );
+        world.feishu_scanned.store(true, Ordering::SeqCst);
+        let connected = reaches(&s, "feishu", "connected");
+        assert_eq!(connected["user"], "ou_user");
 
-    world.feishu("ou_user", "群里的话", "group");
-    world.feishu("ou_other", "别人的话", "p2p");
-    world.feishu("ou_user", "看看日志", "p2p");
-    let answer = nth(&world, "feishu", 0);
-    assert_eq!(
-        (answer.to.as_str(), answer.text.as_str(), answer.reply.as_str()),
-        ("ou_user", "【主助手】\n收到：看看日志", "")
-    );
-    assert_eq!(said_in(&s, &s.test_internals().channel.default_channel()), vec!["看看日志"]);
-    // Every event is acknowledged, taken or not.
-    wait_notify(&world.feishu_acks_notify, "three acknowledgements", || {
-        (world.feishu_acks.load(Ordering::SeqCst) >= 3).then_some(())
+        world.feishu("ou_user", "群里的话", "group");
+        world.feishu("ou_other", "别人的话", "p2p");
+        world.feishu("ou_user", "看看日志", "p2p");
+        let answer = nth(&world, "feishu", 0);
+        assert_eq!(
+            (answer.to.as_str(), answer.text.as_str(), answer.reply.as_str()),
+            ("ou_user", "【主助手】\n收到：看看日志", "")
+        );
+        assert_eq!(said_in(&s, &s.test_internals().channel.default_channel()), vec!["看看日志"]);
+        // Every event is acknowledged, taken or not.
+        wait_notify(&world.feishu_acks_notify, "three acknowledgements", || {
+            (world.feishu_acks.load(Ordering::SeqCst) >= 3).then_some(())
+        });
+
+        // What the farm says for the user goes out without the user asking.
+        (s.test_internals().channel.post(Posting {
+            from: "orchestrator".into(),
+            channel: s.test_internals().channel.default_channel(),
+            text: "部署好了".into(),
+            ..Posting::default()
+        }))
+        .await
+        .unwrap();
+        assert_eq!(nth(&world, "feishu", 1).text, "【主助手】\n部署好了");
+
+        let out = call(&s, "connector.logout", json!({ "id": "feishu" }));
+        assert_eq!(out["state"], "off");
+        s.close().await;
     });
-
-    // What the farm says for the user goes out without the user asking.
-    v_core::rt::block_on(s.test_internals().channel.post(Posting {
-        from: "orchestrator".into(),
-        channel: s.test_internals().channel.default_channel(),
-        text: "部署好了".into(),
-        ..Posting::default()
-    }))
-    .unwrap();
-    assert_eq!(nth(&world, "feishu", 1).text, "【主助手】\n部署好了");
-
-    let out = call(&s, "connector.logout", json!({ "id": "feishu" }));
-    assert_eq!(out["state"], "off");
-    v_core::rt::block_on(s.close());
 }
 
 fn start_with_clock_and_notify(
@@ -1135,455 +1145,466 @@ fn start_with_clock_and_notify(
 
 #[test]
 fn weixin_personal_event_pushes_cover_stages_dedupe_withdrawal_and_secret_hygiene() {
-    use crate::support::{inspect_db, repo, wait_stage};
-    use v_core::core::time::{Clock, ManualClock, SystemClock};
-    use vibevalley_protocol::{ExecutionPolicy, IssueStageKind as StageKind, IssueStatus, Outcome, Session, SessionController};
-    use vibevalley_server::context::{OUTBOX_SESSION_REPORTED, OutboxEvent, OutboxSessionReported};
-    use vibevalley_server::issue::NewIssue;
-    use vibevalley_server::orchestration::NotifyOptions;
+    v_core::testing::async_test(async {
+        use crate::support::{inspect_db, repo, wait_stage};
+        use v_core::core::time::{Clock, ManualClock, SystemClock};
+        use vibevalley_protocol::{ExecutionPolicy, IssueStageKind as StageKind, IssueStatus, Outcome, Session, SessionController};
+        use vibevalley_server::context::{OUTBOX_SESSION_REPORTED, OutboxEvent, OutboxSessionReported};
+        use vibevalley_server::issue::NewIssue;
+        use vibevalley_server::orchestration::NotifyOptions;
 
-    let dir = tempfile::tempdir().unwrap();
-    let world = World::new();
-    let main_repo = repo(dir.path(), "app");
-    let clock = Arc::new(ManualClock::new(SystemClock.now_ms()));
-    let s = start_with_clock_and_notify(
-        dir.path(),
-        &world,
-        clock.clone(),
-        NotifyOptions {
-            issue_cooldown: Duration::ZERO,
-            rate_limit_max: 20,
+        let dir = tempfile::tempdir().unwrap();
+        let world = World::new();
+        let main_repo = repo(dir.path(), "app");
+        let clock = Arc::new(ManualClock::new(SystemClock.now_ms()));
+        let s = start_with_clock_and_notify(
+            dir.path(),
+            &world,
+            clock.clone(),
+            NotifyOptions {
+                issue_cooldown: Duration::ZERO,
+                rate_limit_max: 20,
+                ..Default::default()
+            },
+        );
+        weixin_connected(&s, &world);
+        call(&s, "channel.create", json!({ "name": "#ops-bridge" }));
+        call(&s, "connector.channel.set", json!({ "id": "weixin", "channel": "#ops-bridge" }));
+
+        let board = s.test_internals().board.clone();
+        let issue = (board.create(NewIssue {
+            title: "微信个人推送".into(),
+            description: "测试各阶段通知".into(),
+            repo: Some(main_repo.clone()),
+            agent: "ask".into(),
             ..Default::default()
-        },
-    );
-    weixin_connected(&s, &world);
-    call(&s, "channel.create", json!({ "name": "#ops-bridge" }));
-    call(&s, "connector.channel.set", json!({ "id": "weixin", "channel": "#ops-bridge" }));
+        }))
+        .await
+        .unwrap();
 
-    let board = s.test_internals().board.clone();
-    let issue = v_core::rt::block_on(board.create(NewIssue {
-        title: "微信个人推送".into(),
-        description: "测试各阶段通知".into(),
-        repo: Some(main_repo.clone()),
-        agent: "ask".into(),
-        ..Default::default()
-    }))
-    .unwrap();
+        // 1. Asking pushes immediately and deduplicates identical board refreshes.
+        board.dispatch_to_agent(&issue.id, "ask", "").await.unwrap();
+        wait_stage(&board, &issue.id, StageKind::Asking);
+        (s.ctx().feed.flush()).await;
 
-    // 1. Asking pushes immediately and deduplicates identical board refreshes.
-    v_core::rt::block_on(board.dispatch_to_agent(&issue.id, "ask", "")).unwrap();
-    wait_stage(&board, &issue.id, StageKind::Asking);
-    v_core::rt::block_on(s.ctx().feed.flush());
+        let ask_msg = nth(&world, "weixin", 0);
+        assert!(ask_msg.text.contains("【需要回复 · #1 微信个人推送】"), "{}", ask_msg.text);
+        assert!(ask_msg.text.contains("是否启用安静时段？"), "{}", ask_msg.text);
 
-    let ask_msg = nth(&world, "weixin", 0);
-    assert!(ask_msg.text.contains("【需要回复 · #1 微信个人推送】"), "{}", ask_msg.text);
-    assert!(ask_msg.text.contains("是否启用安静时段？"), "{}", ask_msg.text);
+        // Re-marking BOARD dirty without changing stage must not push a duplicate.
+        s.ctx().mark_dirty(vibevalley_core::SliceMask::BOARD);
+        (s.ctx().feed.flush()).await;
 
-    // Re-marking BOARD dirty without changing stage must not push a duplicate.
-    s.ctx().mark_dirty(vibevalley_core::SliceMask::BOARD);
-    v_core::rt::block_on(s.ctx().feed.flush());
+        // 2. Answering moves the round to Reviewing -> pushes review notification.
+        board.tell(&issue.id, "启用安静时段").await.unwrap();
+        wait_stage(&board, &issue.id, StageKind::Reviewing);
+        (s.ctx().feed.flush()).await;
+        let review_msg = nth(&world, "weixin", 1);
+        assert!(review_msg.text.contains("【待你验收 · #1 微信个人推送】"), "{}", review_msg.text);
+        assert!(review_msg.text.contains("已实现初版"), "{}", review_msg.text);
 
-    // 2. Answering moves the round to Reviewing -> pushes review notification.
-    v_core::rt::block_on(board.tell_async(&issue.id, "启用安静时段")).unwrap();
-    wait_stage(&board, &issue.id, StageKind::Reviewing);
-    v_core::rt::block_on(s.ctx().feed.flush());
-    let review_msg = nth(&world, "weixin", 1);
-    assert!(review_msg.text.contains("【待你验收 · #1 微信个人推送】"), "{}", review_msg.text);
-    assert!(review_msg.text.contains("已实现初版"), "{}", review_msg.text);
+        // 3. Restricted delivery holds a push in connector_outbox, and closing the issue in workbench withdraws it!
+        *world.opened.lock().unwrap() = "ctx-open".into();
+        world.restricted.store(true, Ordering::SeqCst);
+        let i2 = (board.create(NewIssue {
+            title: "待撤回推送".into(),
+            description: "在工作台先解决".into(),
+            repo: Some(main_repo.clone()),
+            agent: "fail".into(),
+            ..Default::default()
+        }))
+        .await
+        .unwrap();
+        board.dispatch_to_agent(&i2.id, "fail", "").await.unwrap();
+        wait_stage(&board, &i2.id, StageKind::Stuck);
+        (s.ctx().feed.flush()).await;
+        status_is(&s, "weixin", "restricted push pending in connector_outbox", |st| {
+            st["pending"].as_i64().unwrap_or(0) >= 1
+        });
+        assert_eq!(world.by("weixin").len(), 2);
 
-    // 3. Restricted delivery holds a push in connector_outbox, and closing the issue in workbench withdraws it!
-    *world.opened.lock().unwrap() = "ctx-open".into();
-    world.restricted.store(true, Ordering::SeqCst);
-    let i2 = v_core::rt::block_on(board.create(NewIssue {
-        title: "待撤回推送".into(),
-        description: "在工作台先解决".into(),
-        repo: Some(main_repo.clone()),
-        agent: "fail".into(),
-        ..Default::default()
-    }))
-    .unwrap();
-    v_core::rt::block_on(board.dispatch_to_agent(&i2.id, "fail", "")).unwrap();
-    wait_stage(&board, &i2.id, StageKind::Stuck);
-    v_core::rt::block_on(s.ctx().feed.flush());
-    status_is(&s, "weixin", "restricted push pending in connector_outbox", |st| {
-        st["pending"].as_i64().unwrap_or(0) >= 1
-    });
-    assert_eq!(world.by("weixin").len(), 2);
+        // Close i2 in workbench -> pending push for i2 is withdrawn cleanly!
+        board.move_to(&i2.id, IssueStatus::Canceled, None).await.unwrap();
+        (s.ctx().feed.flush()).await;
+        status_is(&s, "weixin", "withdrawn after workbench close", |st| st["pending"] == 0);
+        world.restricted.store(false, Ordering::SeqCst);
 
-    // Close i2 in workbench -> pending push for i2 is withdrawn cleanly!
-    v_core::rt::block_on(board.move_to_async(&i2.id, IssueStatus::Canceled, None)).unwrap();
-    v_core::rt::block_on(s.ctx().feed.flush());
-    status_is(&s, "weixin", "withdrawn after workbench close", |st| st["pending"] == 0);
-    world.restricted.store(false, Ordering::SeqCst);
+        // 4. Outbox SessionReported for standalone workspace session pushes RunFailed cleanly.
+        let ws = Session::new(
+            "s-ws-1",
+            SessionController::User,
+            "主工作区会话",
+            "scripted",
+            ExecutionPolicy::SandboxDir,
+            clock.now_ms(),
+        );
+        (async {
+            s.test_internals().runtime.upsert_orchestrator(&ws).await.unwrap();
+            let report = OutboxSessionReported {
+                id: "s-ws-1".into(),
+                at: clock.now_ms() + 1_000,
+                outcome: Outcome::Failed,
+                summary: "编译失败：missing symbol".into(),
+                spent: None,
+                run: Some("run-ws-1".into()),
+            };
+            s.ctx().outbox.enqueue_event(&OutboxEvent::SessionReported(report)).await.unwrap();
+            s.ctx().outbox.wake();
+        })
+        .await;
+        let ws_msg = nth(&world, "weixin", 2);
+        assert!(ws_msg.text.contains("【一轮失败 · 主工作区会话】"), "{}", ws_msg.text);
+        assert!(ws_msg.text.contains("编译失败：missing symbol"), "{}", ws_msg.text);
 
-    // 4. Outbox SessionReported for standalone workspace session pushes RunFailed cleanly.
-    let ws = Session::new(
-        "s-ws-1",
-        SessionController::User,
-        "主工作区会话",
-        "scripted",
-        ExecutionPolicy::SandboxDir,
-        clock.now_ms(),
-    );
-    v_core::rt::block_on(async {
-        s.test_internals().runtime.upsert_orchestrator(&ws).await.unwrap();
-        let report = OutboxSessionReported {
-            id: "s-ws-1".into(),
-            at: clock.now_ms() + 1_000,
-            outcome: Outcome::Failed,
-            summary: "编译失败：missing symbol".into(),
-            spent: None,
-            run: Some("run-ws-1".into()),
-        };
-        s.ctx().outbox.enqueue_event(&OutboxEvent::SessionReported(report)).await.unwrap();
-        s.ctx().outbox.wake();
-    });
-    let ws_msg = nth(&world, "weixin", 2);
-    assert!(ws_msg.text.contains("【一轮失败 · 主工作区会话】"), "{}", ws_msg.text);
-    assert!(ws_msg.text.contains("编译失败：missing symbol"), "{}", ws_msg.text);
-
-    // 6. Secret hygiene: bot_token ("tok") never leaks into DB outbox tables or ConnectorStatus.
-    let mut db = inspect_db(&dir.path().join("server.db"));
-    let leaked_outbox: i64 = v_core::rt::block_on(
-        sqlx::query_scalar("select count(*) from connector_outbox where body like '%tok%' or coalesce(error, '') like '%tok%'").fetch_one(&mut db),
-    )
-    .unwrap();
-    let leaked_ctx_outbox: i64 = v_core::rt::block_on(
-        sqlx::query_scalar("select count(*) from outbox_item where topic = ? and payload_json like '%bot_token%'")
+        // 6. Secret hygiene: bot_token ("tok") never leaks into DB outbox tables or ConnectorStatus.
+        let mut db = inspect_db(&dir.path().join("server.db"));
+        let leaked_outbox: i64 = (sqlx::query_scalar("select count(*) from connector_outbox where body like '%tok%' or coalesce(error, '') like '%tok%'")
+            .fetch_one(&mut db))
+        .await
+        .unwrap();
+        let leaked_ctx_outbox: i64 = (sqlx::query_scalar("select count(*) from outbox_item where topic = ? and payload_json like '%bot_token%'")
             .bind(OUTBOX_SESSION_REPORTED)
-            .fetch_one(&mut db),
-    )
-    .unwrap();
-    assert_eq!((leaked_outbox, leaked_ctx_outbox), (0, 0));
-    assert!(!status(&s, "weixin").to_string().contains("\"tok\""));
+            .fetch_one(&mut db))
+        .await
+        .unwrap();
+        assert_eq!((leaked_outbox, leaked_ctx_outbox), (0, 0));
+        assert!(!status(&s, "weixin").to_string().contains("\"tok\""));
 
-    v_core::rt::block_on(s.close());
+        s.close().await;
+    });
 }
 
 #[test]
 fn scheduled_cron_digest_summarizes_issues_and_runs_over_weixin_and_survives_restart() {
-    use crate::support::{repo, wait_stage};
-    use v_core::core::time::{Clock, ManualClock, SystemClock};
-    use vibevalley_protocol::{ActorKind, ConnectorID, CronWhen, CronWhenEvery, IssueStageKind as StageKind, IssueStatus};
-    use vibevalley_server::issue::NewIssue;
-    use vibevalley_server::orchestration::{DigestCronRequest, DigestSpec, DigestTargets, NotifyOptions};
+    v_core::testing::async_test(async {
+        use crate::support::{repo, wait_stage};
+        use v_core::core::time::{Clock, ManualClock, SystemClock};
+        use vibevalley_protocol::{ActorKind, ConnectorID, CronWhen, CronWhenEvery, IssueStageKind as StageKind, IssueStatus};
+        use vibevalley_server::issue::NewIssue;
+        use vibevalley_server::orchestration::{DigestCronRequest, DigestSpec, DigestTargets, NotifyOptions};
 
-    let dir = tempfile::tempdir().unwrap();
-    let world = World::new();
-    let main_repo = repo(dir.path(), "app");
-    let clock = Arc::new(ManualClock::new(SystemClock.now_ms()));
+        let dir = tempfile::tempdir().unwrap();
+        let world = World::new();
+        let main_repo = repo(dir.path(), "app");
+        let clock = Arc::new(ManualClock::new(SystemClock.now_ms()));
 
-    let digest_notify = || NotifyOptions {
-        push_targets: vec![],
-        ..Default::default()
-    };
-
-    {
-        let s = start_with_clock_and_notify(dir.path(), &world, clock.clone(), digest_notify());
-        weixin_connected(&s, &world);
-        call(&s, "channel.create", json!({ "name": "#digest-bridge" }));
-        call(&s, "connector.channel.set", json!({ "id": "weixin", "channel": "#digest-bridge" }));
-        let board = s.test_internals().board.clone();
-
-        // Run a real issue through completion to produce both a Done issue and a Completed Run.
-        let done_issue = v_core::rt::block_on(board.create(NewIssue {
-            title: "完成夜间编译修复".into(),
-            description: "修好 clippy".into(),
-            repo: Some(main_repo.clone()),
-            agent: "done".into(),
+        let digest_notify = || NotifyOptions {
+            push_targets: vec![],
             ..Default::default()
-        }))
-        .unwrap();
-        v_core::rt::block_on(board.dispatch_to_agent(&done_issue.id, "done", "")).unwrap();
-        wait_stage(&board, &done_issue.id, StageKind::Reviewing);
-        v_core::rt::block_on(board.move_to_async(&done_issue.id, IssueStatus::Done, None)).unwrap();
+        };
 
-        v_core::rt::block_on(async {
-            // Schedule a 15-minute digest targeting WeChat.
-            s.test_internals()
-                .orchestration
-                .cron
-                .add_digest(
-                    DigestCronRequest {
-                        name: "研发日报".into(),
-                        note: "自动汇报".into(),
-                        channel: None,
-                        when: CronWhen::Every(CronWhenEvery { minutes: 15 }),
-                        tz: Some("UTC".into()),
-                        spec: DigestSpec {
-                            targets: DigestTargets::Connectors(vec![ConnectorID::Weixin]),
-                            skip_if_empty: false,
+        {
+            let s = start_with_clock_and_notify(dir.path(), &world, clock.clone(), digest_notify());
+            weixin_connected(&s, &world);
+            call(&s, "channel.create", json!({ "name": "#digest-bridge" }));
+            call(&s, "connector.channel.set", json!({ "id": "weixin", "channel": "#digest-bridge" }));
+            let board = s.test_internals().board.clone();
+
+            // Run a real issue through completion to produce both a Done issue and a Completed Run.
+            let done_issue = (board.create(NewIssue {
+                title: "完成夜间编译修复".into(),
+                description: "修好 clippy".into(),
+                repo: Some(main_repo.clone()),
+                agent: "done".into(),
+                ..Default::default()
+            }))
+            .await
+            .unwrap();
+            board.dispatch_to_agent(&done_issue.id, "done", "").await.unwrap();
+            wait_stage(&board, &done_issue.id, StageKind::Reviewing);
+            board.move_to(&done_issue.id, IssueStatus::Done, None).await.unwrap();
+
+            (async {
+                // Schedule a 15-minute digest targeting WeChat.
+                s.test_internals()
+                    .orchestration
+                    .cron
+                    .add_digest(
+                        DigestCronRequest {
+                            name: "研发日报".into(),
+                            note: "自动汇报".into(),
+                            channel: None,
+                            when: CronWhen::Every(CronWhenEvery { minutes: 15 }),
+                            tz: Some("UTC".into()),
+                            spec: DigestSpec {
+                                targets: DigestTargets::Connectors(vec![ConnectorID::Weixin]),
+                                skip_if_empty: false,
+                            },
                         },
-                    },
-                    ActorKind::User,
-                )
-                .await
-                .unwrap();
-        });
+                        ActorKind::User,
+                    )
+                    .await
+                    .unwrap();
+            })
+            .await;
 
-        // Before 15 minutes pass, ticking does not push a digest.
-        v_core::rt::block_on(s.test_internals().orchestration.cron.tick());
-        assert!(world.by("weixin").is_empty());
+            // Before 15 minutes pass, ticking does not push a digest.
+            (s.test_internals().orchestration.cron.tick()).await;
+            assert!(world.by("weixin").is_empty());
 
-        // Advance ManualClock past 15m -> digest pushes to WeChat!
-        clock.advance(Duration::from_secs(15 * 60));
-        v_core::rt::block_on(s.test_internals().orchestration.cron.tick());
-        let first_digest = nth(&world, "weixin", 0);
-        assert!(first_digest.text.contains("【进展简报 · 研发日报】"), "{}", first_digest.text);
-        assert!(first_digest.text.contains("近期完成 1"), "{}", first_digest.text);
-        assert!(first_digest.text.contains("#1 完成夜间编译修复"), "{}", first_digest.text);
-        assert!(first_digest.text.contains("完成 1"), "{}", first_digest.text);
+            // Advance ManualClock past 15m -> digest pushes to WeChat!
+            clock.advance(Duration::from_secs(15 * 60));
+            (s.test_internals().orchestration.cron.tick()).await;
+            let first_digest = nth(&world, "weixin", 0);
+            assert!(first_digest.text.contains("【进展简报 · 研发日报】"), "{}", first_digest.text);
+            assert!(first_digest.text.contains("近期完成 1"), "{}", first_digest.text);
+            assert!(first_digest.text.contains("#1 完成夜间编译修复"), "{}", first_digest.text);
+            assert!(first_digest.text.contains("完成 1"), "{}", first_digest.text);
 
-        v_core::rt::block_on(s.close());
-    }
+            s.close().await;
+        }
 
-    // Reopen server on same DB & clock -> scheduled digest cron persists and fires on next interval!
-    {
-        let clock2 = Arc::new(ManualClock::new(clock.now_ms()));
-        let s = start_with_clock_and_notify(dir.path(), &world, clock2.clone(), digest_notify());
-        reaches(&s, "weixin", "connected");
-        // Schedule via `cron.create` RPC using `[简报:weixin]` directive as well.
-        let created = call(
-            &s,
-            "cron.create",
-            json!({
-                "name": "小时简报",
-                "text": "[简报:weixin] 检查进度",
-                "when": { "kind": "every", "minutes": 5 },
-                "tz": "UTC"
-            }),
-        );
-        assert_eq!(created["enabled"], true);
+        // Reopen server on same DB & clock -> scheduled digest cron persists and fires on next interval!
+        {
+            let clock2 = Arc::new(ManualClock::new(clock.now_ms()));
+            let s = start_with_clock_and_notify(dir.path(), &world, clock2.clone(), digest_notify());
+            reaches(&s, "weixin", "connected");
+            // Schedule via `cron.create` RPC using `[简报:weixin]` directive as well.
+            let created = call(
+                &s,
+                "cron.create",
+                json!({
+                    "name": "小时简报",
+                    "text": "[简报:weixin] 检查进度",
+                    "when": { "kind": "every", "minutes": 5 },
+                    "tz": "UTC"
+                }),
+            );
+            assert_eq!(created["enabled"], true);
 
-        clock2.advance(Duration::from_secs(5 * 60));
-        v_core::rt::block_on(s.test_internals().orchestration.cron.tick());
-        let second_digest = nth(&world, "weixin", 1);
-        assert!(second_digest.text.contains("【进展简报 · 小时简报】"), "{}", second_digest.text);
-        v_core::rt::block_on(s.close());
-    }
+            clock2.advance(Duration::from_secs(5 * 60));
+            (s.test_internals().orchestration.cron.tick()).await;
+            let second_digest = nth(&world, "weixin", 1);
+            assert!(second_digest.text.contains("【进展简报 · 小时简报】"), "{}", second_digest.text);
+            s.close().await;
+        }
+    });
 }
 
 #[test]
 fn weixin_quote_replies_drive_asking_reviewing_stuck_and_permission_requests() {
-    use crate::support::{HookRuntime, quick, repo, wait_stage};
-    use v_core::core::time::{Clock, ManualClock, SystemClock};
-    use v_oar::StopReason;
-    use v_oar::scripted::{Script, Step};
-    use vibevalley_protocol::{IssueStageKind as StageKind, IssueStatus, SessionPermissionMode};
-    use vibevalley_server::issue::NewIssue;
-    use vibevalley_server::orchestration::NotifyOptions;
+    v_core::testing::async_test(async {
+        use crate::support::{HookRuntime, quick, repo, wait_stage};
+        use v_core::core::time::{Clock, ManualClock, SystemClock};
+        use v_oar::StopReason;
+        use v_oar::scripted::{Script, Step};
+        use vibevalley_protocol::{IssueStageKind as StageKind, IssueStatus, SessionPermissionMode};
+        use vibevalley_server::issue::NewIssue;
+        use vibevalley_server::orchestration::NotifyOptions;
 
-    let dir = tempfile::tempdir().unwrap();
-    let world = World::new();
-    let main_repo = repo(dir.path(), "app");
-    let clock = Arc::new(ManualClock::new(SystemClock.now_ms()));
+        let dir = tempfile::tempdir().unwrap();
+        let world = World::new();
+        let main_repo = repo(dir.path(), "app");
+        let clock = Arc::new(ManualClock::new(SystemClock.now_ms()));
 
-    vibevalley_core::i18n::set_locale("zh");
-    let mut registry = v_oar::Registry::new();
-    registry.register(Arc::new(v_oar::scripted::ScriptedRuntime::demo()));
-    registry.register(HookRuntime::new("qa_flow", quick(), |turn| {
-        if turn.index == 0 {
-            turn.report(r#"{"status":"blocked","summary":"need choice","questions":[{"question":"确认部署端口吗？","options":[]}]}"#);
-        } else if turn.index == 1 {
-            turn.commit("port.txt", "8790\n");
-            turn.done("已写入端口配置");
-        } else {
-            turn.commit("port.txt", "8791\n");
-            turn.done("已按反馈更新端口");
-        }
-    }));
-    registry.register(HookRuntime::new(
-        "fail_then_fix",
-        Script::new()
-            .turn(vec![Step::text("boom"), Step::finish(StopReason::Error)])
-            .turn(vec![Step::text("Working on it.\n\nDone, committed.")]),
-        |turn| {
-            if turn.index > 0 {
-                turn.commit("recovered.txt", "ok\n");
-                turn.done("重试修复完成");
+        vibevalley_core::i18n::set_locale("zh");
+        let mut registry = v_oar::Registry::new();
+        registry.register(Arc::new(v_oar::scripted::ScriptedRuntime::demo()));
+        registry.register(HookRuntime::new("qa_flow", quick(), |turn| {
+            if turn.index == 0 {
+                turn.report(r#"{"status":"blocked","summary":"need choice","questions":[{"question":"确认部署端口吗？","options":[]}]}"#);
+            } else if turn.index == 1 {
+                turn.commit("port.txt", "8790\n");
+                turn.done("已写入端口配置");
+            } else {
+                turn.commit("port.txt", "8791\n");
+                turn.done("已按反馈更新端口");
             }
-        },
-    ));
-    registry.register(HookRuntime::new(
-        "perm_worker",
-        Script::new().turn(vec![
-            Step::Permission {
-                request_id: "perm-wx-1".into(),
-                tool: "shell".into(),
-                input: serde_json::json!({"cmd": "cargo check"}),
-                summary: "Run cargo check".into(),
-                denied: vec![Step::text("denied"), Step::finish(StopReason::Completed)],
-            },
-            Step::text("allowed and finished"),
-            Step::finish(StopReason::Completed),
-        ]),
-        |_| {},
-    ));
-
-    let s = v_core::rt::block_on(vibevalley_server::app::create_app_with_overrides(
-        Config::for_test(dir.path()),
-        vibevalley_server::app::TestOverrides {
-            registry: Some(Arc::new(registry)),
-            clock: Some(clock),
-            connector: Some(Options {
-                vendors: Vendors {
-                    weixin: world.http.clone(),
-                    qq_api: world.http.clone(),
-                    qq_token: format!("{}/app/getAppAccessToken", world.http),
-                    feishu_accounts: world.http.clone(),
-                    lark_accounts: world.http.clone(),
-                    feishu_open: world.http.clone(),
-                    lark_open: world.http.clone(),
-                },
-                retry_first: Duration::from_millis(60),
-                retry_most: Duration::from_millis(160),
-                reconnect: Duration::from_millis(40),
-                moment: Duration::from_millis(1500),
-                poll_floor: Duration::from_millis(30),
-            }),
-            connector_notify: Some(NotifyOptions {
-                issue_cooldown: Duration::ZERO,
-                rate_limit_max: 50,
-                ..Default::default()
-            }),
-            ..Default::default()
-        },
-    ))
-    .unwrap();
-
-    weixin_connected(&s, &world);
-    call(&s, "channel.create", json!({ "name": "#act-bridge" }));
-    call(&s, "connector.channel.set", json!({ "id": "weixin", "channel": "#act-bridge" }));
-
-    let quote_wx = |ext_id: &str, text: &str, ctx_tok: &str| {
-        static IDS: AtomicUsize = AtomicUsize::new(900);
-        let id = 7_000_000_000_000_010_000u64 + IDS.fetch_add(1, Ordering::SeqCst) as u64;
-        world.wx_log.lock().unwrap().push(json!({
-            "message_id": id,
-            "from_user_id": USER,
-            "message_type": 1,
-            "context_token": ctx_tok,
-            "item_list": [
-                { "type": 1, "text_item": { "text": text } },
-                { "type": 1, "ref_msg": { "svr_id": ext_id.parse::<u64>().unwrap() } },
-            ],
         }));
-        world.wx_log_notify.notify_waiters();
-    };
+        registry.register(HookRuntime::new(
+            "fail_then_fix",
+            Script::new()
+                .turn(vec![Step::text("boom"), Step::finish(StopReason::Error)])
+                .turn(vec![Step::text("Working on it.\n\nDone, committed.")]),
+            |turn| {
+                if turn.index > 0 {
+                    turn.commit("recovered.txt", "ok\n");
+                    turn.done("重试修复完成");
+                }
+            },
+        ));
+        registry.register(HookRuntime::new(
+            "perm_worker",
+            Script::new().turn(vec![
+                Step::Permission {
+                    request_id: "perm-wx-1".into(),
+                    tool: "shell".into(),
+                    input: serde_json::json!({"cmd": "cargo check"}),
+                    summary: "Run cargo check".into(),
+                    denied: vec![Step::text("denied"), Step::finish(StopReason::Completed)],
+                },
+                Step::text("allowed and finished"),
+                Step::finish(StopReason::Completed),
+            ]),
+            |_| {},
+        ));
 
-    let board = s.test_internals().board.clone();
+        let s = (vibevalley_server::app::create_app_with_overrides(
+            Config::for_test(dir.path()),
+            vibevalley_server::app::TestOverrides {
+                registry: Some(Arc::new(registry)),
+                clock: Some(clock),
+                connector: Some(Options {
+                    vendors: Vendors {
+                        weixin: world.http.clone(),
+                        qq_api: world.http.clone(),
+                        qq_token: format!("{}/app/getAppAccessToken", world.http),
+                        feishu_accounts: world.http.clone(),
+                        lark_accounts: world.http.clone(),
+                        feishu_open: world.http.clone(),
+                        lark_open: world.http.clone(),
+                    },
+                    retry_first: Duration::from_millis(60),
+                    retry_most: Duration::from_millis(160),
+                    reconnect: Duration::from_millis(40),
+                    moment: Duration::from_millis(1500),
+                    poll_floor: Duration::from_millis(30),
+                }),
+                connector_notify: Some(NotifyOptions {
+                    issue_cooldown: Duration::ZERO,
+                    rate_limit_max: 50,
+                    ..Default::default()
+                }),
+                ..Default::default()
+            },
+        ))
+        .await
+        .unwrap();
 
-    // 1. Issue Asking -> quote-reply answers directly -> Reviewing -> quote-reply `reject <reason>` -> Reviewing -> `accept`.
-    let i1 = v_core::rt::block_on(board.create(NewIssue {
-        title: "微信闭环操作".into(),
-        description: "验证问答和验收".into(),
-        repo: Some(main_repo.clone()),
-        agent: "qa_flow".into(),
-        ..Default::default()
-    }))
-    .unwrap();
-    v_core::rt::block_on(board.dispatch_to_agent(&i1.id, "qa_flow", "")).unwrap();
-    wait_stage(&board, &i1.id, StageKind::Asking);
-    v_core::rt::block_on(s.ctx().feed.flush());
+        weixin_connected(&s, &world);
+        call(&s, "channel.create", json!({ "name": "#act-bridge" }));
+        call(&s, "connector.channel.set", json!({ "id": "weixin", "channel": "#act-bridge" }));
 
-    let ask_push = nth(&world, "weixin", 0);
-    assert!(ask_push.text.contains("【需要回复 · #1 微信闭环操作】"), "{}", ask_push.text);
+        let quote_wx = |ext_id: &str, text: &str, ctx_tok: &str| {
+            static IDS: AtomicUsize = AtomicUsize::new(900);
+            let id = 7_000_000_000_000_010_000u64 + IDS.fetch_add(1, Ordering::SeqCst) as u64;
+            world.wx_log.lock().unwrap().push(json!({
+                "message_id": id,
+                "from_user_id": USER,
+                "message_type": 1,
+                "context_token": ctx_tok,
+                "item_list": [
+                    { "type": 1, "text_item": { "text": text } },
+                    { "type": 1, "ref_msg": { "svr_id": ext_id.parse::<u64>().unwrap() } },
+                ],
+            }));
+            world.wx_log_notify.notify_waiters();
+        };
 
-    quote_wx(&ask_push.id, "使用 8790 端口", "ctx-ask-reply");
-    let ask_receipt = nth(&world, "weixin", 1);
-    assert!(ask_receipt.text.contains("【已回复 · #1 微信闭环操作】"), "{}", ask_receipt.text);
-    wait_stage(&board, &i1.id, StageKind::Reviewing);
-    v_core::rt::block_on(s.ctx().feed.flush());
+        let board = s.test_internals().board.clone();
 
-    let review_push_1 = nth(&world, "weixin", 2);
-    assert!(review_push_1.text.contains("【待你验收 · #1 微信闭环操作】"), "{}", review_push_1.text);
+        // 1. Issue Asking -> quote-reply answers directly -> Reviewing -> quote-reply `reject <reason>` -> Reviewing -> `accept`.
+        let i1 = (board.create(NewIssue {
+            title: "微信闭环操作".into(),
+            description: "验证问答和验收".into(),
+            repo: Some(main_repo.clone()),
+            agent: "qa_flow".into(),
+            ..Default::default()
+        }))
+        .await
+        .unwrap();
+        board.dispatch_to_agent(&i1.id, "qa_flow", "").await.unwrap();
+        wait_stage(&board, &i1.id, StageKind::Asking);
+        (s.ctx().feed.flush()).await;
 
-    // Reject without reason -> localized refusal receipt.
-    quote_wx(&review_push_1.id, "reject", "ctx-rej-empty");
-    let rej_refusal = nth(&world, "weixin", 3);
-    assert!(rej_refusal.text.contains("【缺少打回原因 · #1 微信闭环操作】"), "{}", rej_refusal.text);
+        let ask_push = nth(&world, "weixin", 0);
+        assert!(ask_push.text.contains("【需要回复 · #1 微信闭环操作】"), "{}", ask_push.text);
 
-    // Reject with reason -> triggers rework round -> second Reviewing push.
-    quote_wx(&review_push_1.id, "reject 请改成 8791 端口", "ctx-rej-ok");
-    let rej_receipt = nth(&world, "weixin", 4);
-    assert!(rej_receipt.text.contains("【已打回 · #1 微信闭环操作】"), "{}", rej_receipt.text);
-    wait_stage(&board, &i1.id, StageKind::Reviewing);
-    v_core::rt::block_on(s.ctx().feed.flush());
+        quote_wx(&ask_push.id, "使用 8790 端口", "ctx-ask-reply");
+        let ask_receipt = nth(&world, "weixin", 1);
+        assert!(ask_receipt.text.contains("【已回复 · #1 微信闭环操作】"), "{}", ask_receipt.text);
+        wait_stage(&board, &i1.id, StageKind::Reviewing);
+        (s.ctx().feed.flush()).await;
 
-    let review_push_2 = nth(&world, "weixin", 5);
-    assert!(review_push_2.text.contains("已按反馈更新端口"), "{}", review_push_2.text);
+        let review_push_1 = nth(&world, "weixin", 2);
+        assert!(review_push_1.text.contains("【待你验收 · #1 微信闭环操作】"), "{}", review_push_1.text);
 
-    // Accept -> completes issue & lands branch!
-    quote_wx(&review_push_2.id, "accept", "ctx-acc-ok");
-    let acc_receipt = nth(&world, "weixin", 6);
-    assert!(acc_receipt.text.contains("【已完成 · #1 微信闭环操作】"), "{}", acc_receipt.text);
-    crate::support::wait_until_settled(Some(s.ctx()), Duration::from_secs(15), "issue done", || {
-        v_core::rt::block_on(board.issue(&i1.id))
-            .ok()
-            .flatten()
-            .filter(|i| i.status == IssueStatus::Done)
+        // Reject without reason -> localized refusal receipt.
+        quote_wx(&review_push_1.id, "reject", "ctx-rej-empty");
+        let rej_refusal = nth(&world, "weixin", 3);
+        assert!(rej_refusal.text.contains("【缺少打回原因 · #1 微信闭环操作】"), "{}", rej_refusal.text);
+
+        // Reject with reason -> triggers rework round -> second Reviewing push.
+        quote_wx(&review_push_1.id, "reject 请改成 8791 端口", "ctx-rej-ok");
+        let rej_receipt = nth(&world, "weixin", 4);
+        assert!(rej_receipt.text.contains("【已打回 · #1 微信闭环操作】"), "{}", rej_receipt.text);
+        wait_stage(&board, &i1.id, StageKind::Reviewing);
+        (s.ctx().feed.flush()).await;
+
+        let review_push_2 = nth(&world, "weixin", 5);
+        assert!(review_push_2.text.contains("已按反馈更新端口"), "{}", review_push_2.text);
+
+        // Accept -> completes issue & lands branch!
+        quote_wx(&review_push_2.id, "accept", "ctx-acc-ok");
+        let acc_receipt = nth(&world, "weixin", 6);
+        assert!(acc_receipt.text.contains("【已完成 · #1 微信闭环操作】"), "{}", acc_receipt.text);
+        crate::support::await_settled_with(Some(s.ctx()), Duration::from_secs(15), "issue done", async || {
+            board.issue(&i1.id).await.ok().flatten().filter(|i| i.status == IssueStatus::Done)
+        })
+        .await;
+
+        // Idempotency: quoting the already-completed review push again does not error/rerun and sends alreadyHandled receipt.
+        quote_wx(&review_push_2.id, "ok", "ctx-acc-dup");
+        let dup_receipt = nth(&world, "weixin", 7);
+        assert!(dup_receipt.text.contains("【无需重复处理 · #1 微信闭环操作】"), "{}", dup_receipt.text);
+
+        // 2. Failed issue -> quote-reply `retry` -> restarts and completes to Reviewing.
+        let i2 = (board.create(NewIssue {
+            title: "失败重试工单".into(),
+            description: "测试 retry".into(),
+            repo: Some(main_repo.clone()),
+            agent: "fail_then_fix".into(),
+            ..Default::default()
+        }))
+        .await
+        .unwrap();
+        board.dispatch_to_agent(&i2.id, "fail_then_fix", "").await.unwrap();
+        wait_stage(&board, &i2.id, StageKind::Stuck);
+        (s.ctx().feed.flush()).await;
+
+        let fail_push = nth(&world, "weixin", 8);
+        assert!(fail_push.text.contains("【执行失败 · #2 失败重试工单】"), "{}", fail_push.text);
+
+        quote_wx(&fail_push.id, "retry", "ctx-retry-ok");
+        let retry_receipt = nth(&world, "weixin", 9);
+        assert!(retry_receipt.text.contains("【已重试 · #2 失败重试工单】"), "{}", retry_receipt.text);
+        wait_stage(&board, &i2.id, StageKind::Reviewing);
+        (s.ctx().feed.flush()).await;
+        let i2_rev = nth(&world, "weixin", 10);
+        assert!(i2_rev.text.contains("【待你验收 · #2 失败重试工单】"), "{}", i2_rev.text);
+
+        // 3. Workspace PermissionRequest -> pushes `push:perm:<session_id>:<request_id>` -> quote-reply `allow` resolves it!
+        let ws = call(
+            &s,
+            "session.openWorkspace",
+            json!({
+                "runtime": "perm_worker",
+                "cwd": main_repo.to_string_lossy(),
+                "title": "权限会话",
+                "permissionMode": SessionPermissionMode::Ask,
+            }),
+        );
+        let ws_id = ws["id"].as_str().unwrap().to_owned();
+        call(&s, "session.send", json!({ "id": ws_id, "text": "run check" }));
+
+        let perm_push = nth(&world, "weixin", 11);
+        assert!(perm_push.text.contains("【请求授权 ·"), "{}", perm_push.text);
+        assert!(perm_push.text.contains("Run cargo check"), "{}", perm_push.text);
+
+        quote_wx(&perm_push.id, "allow", "ctx-perm-allow");
+        let perm_receipt = wait_notify(&world.sent_notify, "weixin perm allow receipt", || {
+            world.by("weixin").into_iter().find(|m| m.text.contains("【已授权 · 权限会话】"))
+        });
+        assert!(perm_receipt.text.contains("【已授权 ·"), "{}", perm_receipt.text);
+        assert!(!s.test_internals().runtime.has_pending_permission(&ws_id, "perm-wx-1"));
+
+        // Repeating quote-reply after permission resolved is idempotent.
+        quote_wx(&perm_push.id, "deny", "ctx-perm-dup");
+        let perm_dup_receipt = wait_notify(&world.sent_notify, "weixin perm dup receipt", || {
+            world.by("weixin").into_iter().find(|m| m.text.contains("【无需重复处理 · 权限会话】"))
+        });
+        assert!(perm_dup_receipt.text.contains("【无需重复处理 ·"), "{}", perm_dup_receipt.text);
+
+        s.close().await;
     });
-
-    // Idempotency: quoting the already-completed review push again does not error/rerun and sends alreadyHandled receipt.
-    quote_wx(&review_push_2.id, "ok", "ctx-acc-dup");
-    let dup_receipt = nth(&world, "weixin", 7);
-    assert!(dup_receipt.text.contains("【无需重复处理 · #1 微信闭环操作】"), "{}", dup_receipt.text);
-
-    // 2. Failed issue -> quote-reply `retry` -> restarts and completes to Reviewing.
-    let i2 = v_core::rt::block_on(board.create(NewIssue {
-        title: "失败重试工单".into(),
-        description: "测试 retry".into(),
-        repo: Some(main_repo.clone()),
-        agent: "fail_then_fix".into(),
-        ..Default::default()
-    }))
-    .unwrap();
-    v_core::rt::block_on(board.dispatch_to_agent(&i2.id, "fail_then_fix", "")).unwrap();
-    wait_stage(&board, &i2.id, StageKind::Stuck);
-    v_core::rt::block_on(s.ctx().feed.flush());
-
-    let fail_push = nth(&world, "weixin", 8);
-    assert!(fail_push.text.contains("【执行失败 · #2 失败重试工单】"), "{}", fail_push.text);
-
-    quote_wx(&fail_push.id, "retry", "ctx-retry-ok");
-    let retry_receipt = nth(&world, "weixin", 9);
-    assert!(retry_receipt.text.contains("【已重试 · #2 失败重试工单】"), "{}", retry_receipt.text);
-    wait_stage(&board, &i2.id, StageKind::Reviewing);
-    v_core::rt::block_on(s.ctx().feed.flush());
-    let i2_rev = nth(&world, "weixin", 10);
-    assert!(i2_rev.text.contains("【待你验收 · #2 失败重试工单】"), "{}", i2_rev.text);
-
-    // 3. Workspace PermissionRequest -> pushes `push:perm:<session_id>:<request_id>` -> quote-reply `allow` resolves it!
-    let ws = call(
-        &s,
-        "session.openWorkspace",
-        json!({
-            "runtime": "perm_worker",
-            "cwd": main_repo.to_string_lossy(),
-            "title": "权限会话",
-            "permissionMode": SessionPermissionMode::Ask,
-        }),
-    );
-    let ws_id = ws["id"].as_str().unwrap().to_owned();
-    call(&s, "session.send", json!({ "id": ws_id, "text": "run check" }));
-
-    let perm_push = nth(&world, "weixin", 11);
-    assert!(perm_push.text.contains("【请求授权 ·"), "{}", perm_push.text);
-    assert!(perm_push.text.contains("Run cargo check"), "{}", perm_push.text);
-
-    quote_wx(&perm_push.id, "allow", "ctx-perm-allow");
-    let perm_receipt = wait_notify(&world.sent_notify, "weixin perm allow receipt", || {
-        world.by("weixin").into_iter().find(|m| m.text.contains("【已授权 · 权限会话】"))
-    });
-    assert!(perm_receipt.text.contains("【已授权 ·"), "{}", perm_receipt.text);
-    assert!(!s.test_internals().runtime.has_pending_permission(&ws_id, "perm-wx-1"));
-
-    // Repeating quote-reply after permission resolved is idempotent.
-    quote_wx(&perm_push.id, "deny", "ctx-perm-dup");
-    let perm_dup_receipt = wait_notify(&world.sent_notify, "weixin perm dup receipt", || {
-        world.by("weixin").into_iter().find(|m| m.text.contains("【无需重复处理 · 权限会话】"))
-    });
-    assert!(perm_dup_receipt.text.contains("【无需重复处理 ·"), "{}", perm_dup_receipt.text);
-
-    v_core::rt::block_on(s.close());
 }

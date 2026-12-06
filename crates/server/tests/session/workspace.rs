@@ -681,263 +681,265 @@ fn recv_until(rx: &mut tokio::sync::mpsc::Receiver<Value>, what: &str, mut pred:
 
 #[test]
 fn workspace_session_full_lifecycle_permissions_interactions_config_steer_stop_and_resume() {
-    vibevalley_core::i18n::set_locale("zh");
-    let home = tempfile::tempdir().unwrap();
-    let repo_dir = home.path().join("my-repo");
-    std::fs::create_dir_all(&repo_dir).unwrap();
-    let cwd = repo_dir.to_string_lossy().into_owned();
+    v_core::testing::async_test(async {
+        vibevalley_core::i18n::set_locale("zh");
+        let home = tempfile::tempdir().unwrap();
+        let repo_dir = home.path().join("my-repo");
+        std::fs::create_dir_all(&repo_dir).unwrap();
+        let cwd = repo_dir.to_string_lossy().into_owned();
 
-    let (rt, log) = MockRuntime::new(
-        "antigravity",
-        vec![
-            MockTurn::EchoUsage(Usage {
-                input_tokens: Some(8813),
-                output_tokens: Some(84),
-                cost_usd: Some(0.01),
-                cache_read_tokens: Some(6000),
-                cache_write_tokens: Some(400),
-                reasoning_tokens: Some(41),
-                context_used_tokens: Some(8856),
-                context_window_tokens: Some(1_048_576),
+        let (rt, log) = MockRuntime::new(
+            "antigravity",
+            vec![
+                MockTurn::EchoUsage(Usage {
+                    input_tokens: Some(8813),
+                    output_tokens: Some(84),
+                    cost_usd: Some(0.01),
+                    cache_read_tokens: Some(6000),
+                    cache_write_tokens: Some(400),
+                    reasoning_tokens: Some(41),
+                    context_used_tokens: Some(8856),
+                    context_window_tokens: Some(1_048_576),
+                }),
+                MockTurn::NeedPermission { request_id: "perm-1".into() },
+                MockTurn::BypassPermAndInteraction {
+                    perm_id: "perm-auto".into(),
+                    interaction_id: "interaction_1".into(),
+                },
+                MockTurn::HoldUntilAbort,
+            ],
+        );
+        let server = start_with(home.path(), rt);
+        let call = |op: &str, p: Value| server.router().call_as_sync(Caller::User, op, p);
+
+        // 1. Invalid cwd is refused cleanly.
+        let bad = call(
+            "session.openWorkspace",
+            json!({ "runtime": "antigravity", "cwd": "/nonexistent/vibevalley/path" }),
+        );
+        assert_eq!(bad.biz_code, BizCode::InvalidInput.code());
+
+        // 2. Open fresh workspace session in `ask` mode.
+        let opened = call(
+            "session.openWorkspace",
+            json!({
+                "runtime": "antigravity",
+                "cwd": cwd,
+                "repo": "my-repo",
+                "model": "gemini-4-neon",
+                "effort": "medium",
+                "permissionMode": "ask",
+                "title": "Direct Chat"
             }),
-            MockTurn::NeedPermission { request_id: "perm-1".into() },
-            MockTurn::BypassPermAndInteraction {
-                perm_id: "perm-auto".into(),
-                interaction_id: "interaction_1".into(),
-            },
-            MockTurn::HoldUntilAbort,
-        ],
-    );
-    let server = start_with(home.path(), rt);
-    let call = |op: &str, p: Value| server.router().call_as_sync(Caller::User, op, p);
+        );
+        assert_eq!(opened.biz_code, 0, "{}", opened.message);
+        let ws = opened.data.unwrap();
+        let sid = ws["id"].as_str().unwrap().to_string();
+        assert_eq!(ws["permissionMode"], "ask");
+        assert_eq!(ws["model"], "gemini-4-neon");
+        assert_eq!(ws["effort"], "medium");
+        assert_eq!(ws["session"]["runtime"], "antigravity");
+        assert_eq!(ws["session"]["phase"]["_tag"], "resting");
 
-    // 1. Invalid cwd is refused cleanly.
-    let bad = call(
-        "session.openWorkspace",
-        json!({ "runtime": "antigravity", "cwd": "/nonexistent/vibevalley/path" }),
-    );
-    assert_eq!(bad.biz_code, BizCode::InvalidInput.code());
+        // Watch must NOT spam the default channel with dispatch messages for workspace sessions.
+        let general = server.test_internals().channel.default_channel();
+        let msgs = call("channel.message.list", json!({ "id": general })).data.unwrap();
+        assert!(
+            msgs.as_array().unwrap().iter().all(|m| m["kind"] != "dispatch"),
+            "workspace session must not create channel dispatch threads: {msgs}"
+        );
 
-    // 2. Open fresh workspace session in `ask` mode.
-    let opened = call(
-        "session.openWorkspace",
-        json!({
-            "runtime": "antigravity",
-            "cwd": cwd,
-            "repo": "my-repo",
-            "model": "gemini-4-neon",
-            "effort": "medium",
-            "permissionMode": "ask",
-            "title": "Direct Chat"
-        }),
-    );
-    assert_eq!(opened.biz_code, 0, "{}", opened.message);
-    let ws = opened.data.unwrap();
-    let sid = ws["id"].as_str().unwrap().to_string();
-    assert_eq!(ws["permissionMode"], "ask");
-    assert_eq!(ws["model"], "gemini-4-neon");
-    assert_eq!(ws["effort"], "medium");
-    assert_eq!(ws["session"]["runtime"], "antigravity");
-    assert_eq!(ws["session"]["phase"]["_tag"], "resting");
+        // 3. Subscribe via `session.watch`.
+        let (sub, mut rx) = server.router().subscribe("session.watch", json!({ "id": sid })).unwrap();
+        let first = recv_timeout(&mut rx, Duration::from_secs(2)).unwrap();
+        assert_eq!(first["kind"], "history");
+        let second = recv_timeout(&mut rx, Duration::from_secs(2)).unwrap();
+        assert_eq!(second["kind"], "state");
+        assert_eq!(second["permissionMode"], "ask");
 
-    // Watch must NOT spam the default channel with dispatch messages for workspace sessions.
-    let general = server.test_internals().channel.default_channel();
-    let msgs = call("channel.message.list", json!({ "id": general })).data.unwrap();
-    assert!(
-        msgs.as_array().unwrap().iter().all(|m| m["kind"] != "dispatch"),
-        "workspace session must not create channel dispatch threads: {msgs}"
-    );
+        // 4. Upload an image attachment and send message with contextFiles + attachments.
+        let png = base64::engine::general_purpose::STANDARD.encode(b"\x89PNG\r\n\x1a\nfake");
+        let att = call("attachment.create", json!({ "name": "shot.png", "type": "image/png", "data": png }))
+            .data
+            .unwrap();
+        let att_id = att["id"].as_str().unwrap().to_string();
+        let sent = call(
+            "session.send",
+            json!({
+                "id": sid,
+                "text": "Inspect README",
+                "attachments": [att_id],
+                "contextFiles": [{ "path": "README.md", "startLine": 1, "endLine": 20 }]
+            }),
+        );
+        assert_eq!(sent.biz_code, 0, "{}", sent.message);
 
-    // 3. Subscribe via `session.watch`.
-    let (sub, mut rx) = server.router().subscribe("session.watch", json!({ "id": sid })).unwrap();
-    let first = recv_timeout(&mut rx, Duration::from_secs(2)).unwrap();
-    assert_eq!(first["kind"], "history");
-    let second = recv_timeout(&mut rx, Duration::from_secs(2)).unwrap();
-    assert_eq!(second["kind"], "state");
-    assert_eq!(second["permissionMode"], "ask");
-
-    // 4. Upload an image attachment and send message with contextFiles + attachments.
-    let png = base64::engine::general_purpose::STANDARD.encode(b"\x89PNG\r\n\x1a\nfake");
-    let att = call("attachment.create", json!({ "name": "shot.png", "type": "image/png", "data": png }))
-        .data
-        .unwrap();
-    let att_id = att["id"].as_str().unwrap().to_string();
-    let sent = call(
-        "session.send",
-        json!({
-            "id": sid,
-            "text": "Inspect README",
-            "attachments": [att_id],
-            "contextFiles": [{ "path": "README.md", "startLine": 1, "endLine": 20 }]
-        }),
-    );
-    assert_eq!(sent.biz_code, 0, "{}", sent.message);
-
-    // Wait for `llm/usage` event and updated `state` with extended tokens: the state and the event travel on different
-    // streams (sessions slice, live events), so either may come first.
-    let is_usage = |v: &Value| v["kind"] == "event" && v["event"]["type"] == "llm/usage";
-    let is_done = |v: &Value| v["kind"] == "state" && v["session"]["runs"] == 1 && v["tokens"].is_object();
-    let mut usage_seen = None;
-    let mut done_seen = None;
-    while usage_seen.is_none() || done_seen.is_none() {
-        let v = recv_until(&mut rx, "llm/usage event and completed state with tokens", |v| is_usage(v) || is_done(v));
-        if is_usage(&v) {
-            usage_seen = Some(v);
-        } else {
-            done_seen = Some(v);
+        // Wait for `llm/usage` event and updated `state` with extended tokens: the state and the event travel on different
+        // streams (sessions slice, live events), so either may come first.
+        let is_usage = |v: &Value| v["kind"] == "event" && v["event"]["type"] == "llm/usage";
+        let is_done = |v: &Value| v["kind"] == "state" && v["session"]["runs"] == 1 && v["tokens"].is_object();
+        let mut usage_seen = None;
+        let mut done_seen = None;
+        while usage_seen.is_none() || done_seen.is_none() {
+            let v = recv_until(&mut rx, "llm/usage event and completed state with tokens", |v| is_usage(v) || is_done(v));
+            if is_usage(&v) {
+                usage_seen = Some(v);
+            } else {
+                done_seen = Some(v);
+            }
         }
-    }
-    let (usage_ev, done_state) = (usage_seen.unwrap(), done_seen.unwrap());
-    assert_eq!(usage_ev["event"]["tokens"]["input"], 8813);
-    assert_eq!(usage_ev["event"]["tokens"]["cacheRead"], 6000);
-    assert_eq!(usage_ev["event"]["tokens"]["cacheWrite"], 400);
-    assert_eq!(usage_ev["event"]["tokens"]["output"], 84);
-    assert_eq!(usage_ev["event"]["tokens"]["reasoning"], 41);
-    assert_eq!(usage_ev["event"]["tokens"]["contextUsed"], 8856);
-    assert_eq!(usage_ev["event"]["tokens"]["contextWindow"], 1_048_576);
+        let (usage_ev, done_state) = (usage_seen.unwrap(), done_seen.unwrap());
+        assert_eq!(usage_ev["event"]["tokens"]["input"], 8813);
+        assert_eq!(usage_ev["event"]["tokens"]["cacheRead"], 6000);
+        assert_eq!(usage_ev["event"]["tokens"]["cacheWrite"], 400);
+        assert_eq!(usage_ev["event"]["tokens"]["output"], 84);
+        assert_eq!(usage_ev["event"]["tokens"]["reasoning"], 41);
+        assert_eq!(usage_ev["event"]["tokens"]["contextUsed"], 8856);
+        assert_eq!(usage_ev["event"]["tokens"]["contextWindow"], 1_048_576);
 
-    assert_eq!(done_state["tokens"]["reasoning"], 41);
+        assert_eq!(done_state["tokens"]["reasoning"], 41);
 
-    // Verify `ContentBlock::File` & `ContentBlock::Image` reached the OAR session.
-    {
-        let l = log.lock().unwrap();
-        assert_eq!(l.prompts.len(), 1);
-        assert!(matches!(l.prompts[0][0], ContentBlock::Text(_)));
-        assert!(matches!(l.prompts[0][1], ContentBlock::File { lines: Some((1, 20)), .. }));
-        assert!(matches!(l.prompts[0][2], ContentBlock::Image { .. }));
-    }
+        // Verify `ContentBlock::File` & `ContentBlock::Image` reached the OAR session.
+        {
+            let l = log.lock().unwrap();
+            assert_eq!(l.prompts.len(), 1);
+            assert!(matches!(l.prompts[0][0], ContentBlock::Text(_)));
+            assert!(matches!(l.prompts[0][1], ContentBlock::File { lines: Some((1, 20)), .. }));
+            assert!(matches!(l.prompts[0][2], ContentBlock::Image { .. }));
+        }
 
-    // Verify `afterSeq` filtering on a second `session.watch` subscription.
-    v_core::rt::block_on(server.test_internals().runtime.trajectory().flush(true));
-    let all_page = call("session.event.list", json!({ "id": sid })).data.unwrap();
-    let all_arr = all_page["events"].as_array().unwrap();
-    assert!(all_arr.len() >= 3, "{all_page}");
-    let cutoff = all_arr[1]["seq"].as_i64().unwrap();
-    let (sub2, mut rx2) = server.router().subscribe("session.watch", json!({ "id": sid, "afterSeq": cutoff })).unwrap();
-    let filtered = recv_timeout(&mut rx2, Duration::from_secs(2)).unwrap();
-    assert_eq!(filtered["kind"], "history");
-    let evs = filtered["projection"]["visibleSteps"].as_array().unwrap();
-    assert!(!evs.is_empty());
-    assert!(evs.iter().all(|e| e["seq"].as_i64().unwrap() > cutoff), "{evs:?}");
-    server.router().unsubscribe(sub2);
+        // Verify `afterSeq` filtering on a second `session.watch` subscription.
+        (server.test_internals().runtime.trajectory().flush(true)).await;
+        let all_page = call("session.event.list", json!({ "id": sid })).data.unwrap();
+        let all_arr = all_page["events"].as_array().unwrap();
+        assert!(all_arr.len() >= 3, "{all_page}");
+        let cutoff = all_arr[1]["seq"].as_i64().unwrap();
+        let (sub2, mut rx2) = server.router().subscribe("session.watch", json!({ "id": sid, "afterSeq": cutoff })).unwrap();
+        let filtered = recv_timeout(&mut rx2, Duration::from_secs(2)).unwrap();
+        assert_eq!(filtered["kind"], "history");
+        let evs = filtered["projection"]["visibleSteps"].as_array().unwrap();
+        assert!(!evs.is_empty());
+        assert!(evs.iter().all(|e| e["seq"].as_i64().unwrap() > cutoff), "{evs:?}");
+        server.router().unsubscribe(sub2);
 
-    // 5. Permission flow in `ask` mode: waits until `session.respondPermission`.
-    let sent2 = call("session.send", json!({ "id": sid, "text": "run ls" }));
-    assert_eq!(sent2.biz_code, 0, "{}", sent2.message);
-    let perm_state = recv_until(&mut rx, "pending permission in state", |v| {
-        v["kind"] == "state" && v["pendingPermissions"].as_array().is_some_and(|a| a.iter().any(|p| p["requestId"] == "perm-1"))
+        // 5. Permission flow in `ask` mode: waits until `session.respondPermission`.
+        let sent2 = call("session.send", json!({ "id": sid, "text": "run ls" }));
+        assert_eq!(sent2.biz_code, 0, "{}", sent2.message);
+        let perm_state = recv_until(&mut rx, "pending permission in state", |v| {
+            v["kind"] == "state" && v["pendingPermissions"].as_array().is_some_and(|a| a.iter().any(|p| p["requestId"] == "perm-1"))
+        });
+        assert_eq!(perm_state["pendingPermissions"][0]["tool"], "Bash");
+        let perm_reply = call(
+            "session.respondPermission",
+            json!({ "id": sid, "requestId": "perm-1", "decision": "allowOnce" }),
+        );
+        assert_eq!(perm_reply.biz_code, 0, "{}", perm_reply.message);
+        recv_until(&mut rx, "turn 2 completed", |v| v["kind"] == "state" && v["session"]["runs"] == 2);
+
+        // 6. Live `session.setConfig` switching to `bypass` mode + `high` effort.
+        let cfg = call(
+            "session.setConfig",
+            json!({ "id": sid, "model": "gemini-4-neon", "effort": "high", "permissionMode": "bypass" }),
+        );
+        assert_eq!(cfg.biz_code, 0, "{}", cfg.message);
+        assert_eq!(cfg.data.unwrap()["permissionMode"], "bypass");
+        recv_until(&mut rx, "state reflects bypass + high", |v| {
+            v["kind"] == "state" && v["permissionMode"] == "bypass" && v["effort"] == "high"
+        });
+        assert_eq!(
+            log.lock().unwrap().configs.last(),
+            Some(&(Some("gemini-4-neon".into()), Some("high".into()), Some(PermissionMode::Bypass)))
+        );
+
+        // 7. In `bypass` mode: `perm-auto` auto-approves, but `interaction_1` MUST STILL WAIT!
+        let sent3 = call("session.send", json!({ "id": sid, "text": "deploy" }));
+        assert_eq!(sent3.biz_code, 0, "{}", sent3.message);
+        let inter_state = recv_until(&mut rx, "pending interaction even in bypass mode", |v| {
+            v["kind"] == "state"
+                && v["pendingInteractions"]
+                    .as_array()
+                    .is_some_and(|a| a.iter().any(|i| i["requestId"] == "interaction_1"))
+        });
+        let inter = &inter_state["pendingInteractions"][0];
+        assert_eq!(inter["question"], "Choose deploy target?");
+        assert_eq!(inter["options"][0]["warning"], "Touches production cluster");
+        assert_eq!(inter["allowCustom"], true);
+
+        // Empty interaction response is refused cleanly.
+        let bad_inter = call("session.respondInteraction", json!({ "id": sid, "requestId": "interaction_1" }));
+        assert_eq!(bad_inter.biz_code, BizCode::InvalidInput.code());
+
+        // Answer the interactive question; turn completes.
+        let ok_inter = call(
+            "session.respondInteraction",
+            json!({ "id": sid, "requestId": "interaction_1", "optionId": "staging" }),
+        );
+        assert_eq!(ok_inter.biz_code, 0, "{}", ok_inter.message);
+        recv_until(&mut rx, "turn 3 completed", |v| v["kind"] == "state" && v["session"]["runs"] == 3);
+        assert!(
+            log.lock()
+                .unwrap()
+                .permissions
+                .iter()
+                .any(|(id, d)| id == "perm-auto" && *d == PermissionDecision::AllowOnce)
+        );
+        assert_eq!(
+            log.lock().unwrap().interactions.last(),
+            Some(&("interaction_1".into(), InteractionDecision::Select { option_id: "staging".into() }))
+        );
+
+        // 8. In-turn `steer` when working, followed by `session.stop`.
+        let sent4 = call("session.send", json!({ "id": sid, "text": "long task" }));
+        assert_eq!(sent4.biz_code, 0, "{}", sent4.message);
+        until("workspace session working", || {
+            crate::support::board_session(server.test_internals().board, &sid).filter(|s| s.phase.is_working())
+        });
+        let steered = call("session.send", json!({ "id": sid, "text": "focus on tests" }));
+        assert_eq!(steered.biz_code, 0, "{}", steered.message);
+        assert_eq!(log.lock().unwrap().steers.len(), 1);
+        let stopped = call("session.stop", json!({ "id": sid }));
+        assert_eq!(stopped.biz_code, 0, "{}", stopped.message);
+        recv_until(&mut rx, "turn 4 aborted", |v| {
+            v["kind"] == "state" && v["session"]["runs"] == 4 && v["session"]["phase"]["_tag"] == "resting"
+        });
+        assert_eq!(log.lock().unwrap().aborts, 1);
+        server.router().unsubscribe(sub);
+
+        // 9. Restart server and verify persisted config + history + lazy resume on `session.send`!
+        server.close().await;
+        drop(server);
+
+        let (rt2, log2) = MockRuntime::new(
+            "antigravity",
+            vec![MockTurn::EchoUsage(Usage {
+                input_tokens: Some(100),
+                output_tokens: Some(20),
+                ..Default::default()
+            })],
+        );
+        let reopened = start_with(home.path(), rt2);
+        let (sub3, mut rx3) = reopened.router().subscribe("session.watch", json!({ "id": sid })).unwrap();
+        let hist3 = recv_timeout(&mut rx3, Duration::from_secs(2)).unwrap();
+        assert_eq!(hist3["kind"], "history");
+        assert!(!hist3["projection"]["visibleSteps"].as_array().unwrap().is_empty(), "history survives restart");
+        let state3 = recv_timeout(&mut rx3, Duration::from_secs(2)).unwrap();
+        assert_eq!(state3["kind"], "state");
+        assert_eq!(state3["permissionMode"], "bypass");
+        assert_eq!(state3["effort"], "high");
+        assert_eq!(state3["model"], "gemini-4-neon");
+
+        // Sending a message lazily reopens with `resume == Some("agy-vendor-1")`.
+        let resumed = reopened
+            .router()
+            .call_as_sync(Caller::User, "session.send", json!({ "id": sid, "text": "after restart" }));
+        assert_eq!(resumed.biz_code, 0, "{}", resumed.message);
+        recv_until(&mut rx3, "resumed turn completes", |v| v["kind"] == "state" && v["session"]["runs"] == 5);
+        assert_eq!(log2.lock().unwrap().opened.len(), 1);
+        assert_eq!(log2.lock().unwrap().opened[0].resume.as_deref(), Some("agy-vendor-1"));
+        assert_eq!(log2.lock().unwrap().opened[0].permission_mode, PermissionMode::Bypass);
+        reopened.router().unsubscribe(sub3);
+        reopened.close().await;
     });
-    assert_eq!(perm_state["pendingPermissions"][0]["tool"], "Bash");
-    let perm_reply = call(
-        "session.respondPermission",
-        json!({ "id": sid, "requestId": "perm-1", "decision": "allowOnce" }),
-    );
-    assert_eq!(perm_reply.biz_code, 0, "{}", perm_reply.message);
-    recv_until(&mut rx, "turn 2 completed", |v| v["kind"] == "state" && v["session"]["runs"] == 2);
-
-    // 6. Live `session.setConfig` switching to `bypass` mode + `high` effort.
-    let cfg = call(
-        "session.setConfig",
-        json!({ "id": sid, "model": "gemini-4-neon", "effort": "high", "permissionMode": "bypass" }),
-    );
-    assert_eq!(cfg.biz_code, 0, "{}", cfg.message);
-    assert_eq!(cfg.data.unwrap()["permissionMode"], "bypass");
-    recv_until(&mut rx, "state reflects bypass + high", |v| {
-        v["kind"] == "state" && v["permissionMode"] == "bypass" && v["effort"] == "high"
-    });
-    assert_eq!(
-        log.lock().unwrap().configs.last(),
-        Some(&(Some("gemini-4-neon".into()), Some("high".into()), Some(PermissionMode::Bypass)))
-    );
-
-    // 7. In `bypass` mode: `perm-auto` auto-approves, but `interaction_1` MUST STILL WAIT!
-    let sent3 = call("session.send", json!({ "id": sid, "text": "deploy" }));
-    assert_eq!(sent3.biz_code, 0, "{}", sent3.message);
-    let inter_state = recv_until(&mut rx, "pending interaction even in bypass mode", |v| {
-        v["kind"] == "state"
-            && v["pendingInteractions"]
-                .as_array()
-                .is_some_and(|a| a.iter().any(|i| i["requestId"] == "interaction_1"))
-    });
-    let inter = &inter_state["pendingInteractions"][0];
-    assert_eq!(inter["question"], "Choose deploy target?");
-    assert_eq!(inter["options"][0]["warning"], "Touches production cluster");
-    assert_eq!(inter["allowCustom"], true);
-
-    // Empty interaction response is refused cleanly.
-    let bad_inter = call("session.respondInteraction", json!({ "id": sid, "requestId": "interaction_1" }));
-    assert_eq!(bad_inter.biz_code, BizCode::InvalidInput.code());
-
-    // Answer the interactive question; turn completes.
-    let ok_inter = call(
-        "session.respondInteraction",
-        json!({ "id": sid, "requestId": "interaction_1", "optionId": "staging" }),
-    );
-    assert_eq!(ok_inter.biz_code, 0, "{}", ok_inter.message);
-    recv_until(&mut rx, "turn 3 completed", |v| v["kind"] == "state" && v["session"]["runs"] == 3);
-    assert!(
-        log.lock()
-            .unwrap()
-            .permissions
-            .iter()
-            .any(|(id, d)| id == "perm-auto" && *d == PermissionDecision::AllowOnce)
-    );
-    assert_eq!(
-        log.lock().unwrap().interactions.last(),
-        Some(&("interaction_1".into(), InteractionDecision::Select { option_id: "staging".into() }))
-    );
-
-    // 8. In-turn `steer` when working, followed by `session.stop`.
-    let sent4 = call("session.send", json!({ "id": sid, "text": "long task" }));
-    assert_eq!(sent4.biz_code, 0, "{}", sent4.message);
-    until("workspace session working", || {
-        crate::support::board_session(server.test_internals().board, &sid).filter(|s| s.phase.is_working())
-    });
-    let steered = call("session.send", json!({ "id": sid, "text": "focus on tests" }));
-    assert_eq!(steered.biz_code, 0, "{}", steered.message);
-    assert_eq!(log.lock().unwrap().steers.len(), 1);
-    let stopped = call("session.stop", json!({ "id": sid }));
-    assert_eq!(stopped.biz_code, 0, "{}", stopped.message);
-    recv_until(&mut rx, "turn 4 aborted", |v| {
-        v["kind"] == "state" && v["session"]["runs"] == 4 && v["session"]["phase"]["_tag"] == "resting"
-    });
-    assert_eq!(log.lock().unwrap().aborts, 1);
-    server.router().unsubscribe(sub);
-
-    // 9. Restart server and verify persisted config + history + lazy resume on `session.send`!
-    v_core::rt::block_on(server.close());
-    drop(server);
-
-    let (rt2, log2) = MockRuntime::new(
-        "antigravity",
-        vec![MockTurn::EchoUsage(Usage {
-            input_tokens: Some(100),
-            output_tokens: Some(20),
-            ..Default::default()
-        })],
-    );
-    let reopened = start_with(home.path(), rt2);
-    let (sub3, mut rx3) = reopened.router().subscribe("session.watch", json!({ "id": sid })).unwrap();
-    let hist3 = recv_timeout(&mut rx3, Duration::from_secs(2)).unwrap();
-    assert_eq!(hist3["kind"], "history");
-    assert!(!hist3["projection"]["visibleSteps"].as_array().unwrap().is_empty(), "history survives restart");
-    let state3 = recv_timeout(&mut rx3, Duration::from_secs(2)).unwrap();
-    assert_eq!(state3["kind"], "state");
-    assert_eq!(state3["permissionMode"], "bypass");
-    assert_eq!(state3["effort"], "high");
-    assert_eq!(state3["model"], "gemini-4-neon");
-
-    // Sending a message lazily reopens with `resume == Some("agy-vendor-1")`.
-    let resumed = reopened
-        .router()
-        .call_as_sync(Caller::User, "session.send", json!({ "id": sid, "text": "after restart" }));
-    assert_eq!(resumed.biz_code, 0, "{}", resumed.message);
-    recv_until(&mut rx3, "resumed turn completes", |v| v["kind"] == "state" && v["session"]["runs"] == 5);
-    assert_eq!(log2.lock().unwrap().opened.len(), 1);
-    assert_eq!(log2.lock().unwrap().opened[0].resume.as_deref(), Some("agy-vendor-1"));
-    assert_eq!(log2.lock().unwrap().opened[0].permission_mode, PermissionMode::Bypass);
-    reopened.router().unsubscribe(sub3);
-    v_core::rt::block_on(reopened.close());
 }
 
 #[test]
@@ -1133,135 +1135,144 @@ fn workspace_pasted_images_tool_images_blocking_hooks_and_turn_cost_reach_the_ch
 
 #[test]
 fn workspace_session_missing_reconnect_custom_cancel_and_board_room_isolation() {
-    vibevalley_core::i18n::set_locale("zh");
-    let home = tempfile::tempdir().unwrap();
-    let repo_dir = home.path().join("demo");
-    std::fs::create_dir_all(&repo_dir).unwrap();
-    let cwd = repo_dir.to_string_lossy().into_owned();
+    v_core::testing::async_test(async {
+        vibevalley_core::i18n::set_locale("zh");
+        let home = tempfile::tempdir().unwrap();
+        let repo_dir = home.path().join("demo");
+        std::fs::create_dir_all(&repo_dir).unwrap();
+        let cwd = repo_dir.to_string_lossy().into_owned();
 
-    let (rt, log) = MockRuntime::new(
-        "antigravity",
-        vec![
-            MockTurn::BypassPermAndInteraction {
-                perm_id: "p-custom".into(),
-                interaction_id: "i-custom".into(),
-            },
-            MockTurn::BypassPermAndInteraction {
-                perm_id: "p-cancel".into(),
-                interaction_id: "i-cancel".into(),
-            },
-            MockTurn::HoldUntilAbort,
-        ],
-    );
-    let mut registry = Registry::new();
-    registry.register(rt);
-    registry.register(Arc::new(v_oar::scripted::ScriptedRuntime::demo()));
-    let server = v_core::rt::block_on(vibevalley_server::app::create_app_with_overrides(
-        Config::for_test(home.path()),
-        vibevalley_server::app::TestOverrides::new().with_registry(Arc::new(registry)),
-    ))
-    .unwrap();
-    let call = |op: &str, p: Value| server.router().call_as_sync(Caller::User, op, p);
+        let (rt, log) = MockRuntime::new(
+            "antigravity",
+            vec![
+                MockTurn::BypassPermAndInteraction {
+                    perm_id: "p-custom".into(),
+                    interaction_id: "i-custom".into(),
+                },
+                MockTurn::BypassPermAndInteraction {
+                    perm_id: "p-cancel".into(),
+                    interaction_id: "i-cancel".into(),
+                },
+                MockTurn::HoldUntilAbort,
+            ],
+        );
+        let mut registry = Registry::new();
+        registry.register(rt);
+        registry.register(Arc::new(v_oar::scripted::ScriptedRuntime::demo()));
+        let server = (vibevalley_server::app::create_app_with_overrides(
+            Config::for_test(home.path()),
+            vibevalley_server::app::TestOverrides::new().with_registry(Arc::new(registry)),
+        ))
+        .await
+        .unwrap();
+        let call = |op: &str, p: Value| server.router().call_as_sync(Caller::User, op, p);
 
-    // Unknown session watch is refused cleanly.
-    let missing_watch = server.router().subscribe("session.watch", json!({ "id": "w999" }));
-    assert_eq!(missing_watch.err().unwrap().biz_code, BizCode::SessionNotFound.code());
+        // Unknown session watch is refused cleanly.
+        let missing_watch = server.router().subscribe("session.watch", json!({ "id": "w999" }));
+        assert_eq!(missing_watch.err().unwrap().biz_code, BizCode::SessionNotFound.code());
 
-    // Open in bypass mode and test custom + cancel interaction decisions.
-    let opened = call(
-        "session.openWorkspace",
-        json!({ "runtime": "antigravity", "cwd": cwd, "permissionMode": "bypass" }),
-    )
-    .data
-    .unwrap();
-    let sid = opened["id"].as_str().unwrap().to_string();
-    let (sub, mut rx) = server.router().subscribe("session.watch", json!({ "id": sid })).unwrap();
-    let _ = recv_timeout(&mut rx, Duration::from_secs(2)).unwrap();
-    let _ = recv_timeout(&mut rx, Duration::from_secs(2)).unwrap();
-
-    // Reconnect via `session.openWorkspace` with `sessionId` + config patch.
-    let reconnected = call(
-        "session.openWorkspace",
-        json!({ "sessionId": sid, "runtime": "antigravity", "cwd": cwd, "effort": "low" }),
-    );
-    assert_eq!(reconnected.biz_code, 0, "{}", reconnected.message);
-    assert_eq!(reconnected.data.unwrap()["effort"], "low");
-
-    // Turn 1: custom text reply to `interaction_*`.
-    assert_eq!(call("session.send", json!({ "id": sid, "text": "go 1" })).biz_code, 0);
-    recv_until(&mut rx, "i-custom pending", |v| {
-        v["kind"] == "state"
-            && v["pendingInteractions"]
-                .as_array()
-                .is_some_and(|a| a.iter().any(|i| i["requestId"] == "i-custom"))
-    });
-    assert_eq!(
-        call(
-            "session.respondInteraction",
-            json!({ "id": sid, "requestId": "i-custom", "text": "canary region" })
+        // Open in bypass mode and test custom + cancel interaction decisions.
+        let opened = call(
+            "session.openWorkspace",
+            json!({ "runtime": "antigravity", "cwd": cwd, "permissionMode": "bypass" }),
         )
-        .biz_code,
-        0
-    );
-    recv_until(&mut rx, "turn 1 done", |v| v["kind"] == "state" && v["session"]["runs"] == 1);
-    assert_eq!(
-        log.lock().unwrap().interactions.last(),
-        Some(&("i-custom".into(), InteractionDecision::Custom { text: "canary region".into() }))
-    );
-
-    // Turn 2: cancel reply to `interaction_*`.
-    assert_eq!(call("session.send", json!({ "id": sid, "text": "go 2" })).biz_code, 0);
-    recv_until(&mut rx, "i-cancel pending", |v| {
-        v["kind"] == "state"
-            && v["pendingInteractions"]
-                .as_array()
-                .is_some_and(|a| a.iter().any(|i| i["requestId"] == "i-cancel"))
-    });
-    assert_eq!(
-        call("session.respondInteraction", json!({ "id": sid, "requestId": "i-cancel", "cancelled": true })).biz_code,
-        0
-    );
-    recv_until(&mut rx, "turn 2 done", |v| v["kind"] == "state" && v["session"]["runs"] == 2);
-    assert_eq!(log.lock().unwrap().interactions.last(), Some(&("i-cancel".into(), InteractionDecision::Cancel)));
-
-    // Turn 3: hold working while an issue dispatches in the same farm without being blocked.
-    assert_eq!(call("session.send", json!({ "id": sid, "text": "hold" })).biz_code, 0);
-    until("workspace working", || {
-        crate::support::board_session(server.test_internals().board, &sid).filter(|s| s.phase.is_working())
-    });
-
-    let mut helper = v_core::rt::block_on(server.test_internals().agent.profile.store.install_template("reviewer")).unwrap();
-    helper.runtime = "scripted".into();
-    let helper = v_core::rt::block_on(server.test_internals().agent.profile.store.save(helper)).unwrap();
-    assert_eq!(call("repo.create", json!({ "name": "farm" })).biz_code, 0);
-    let issue = call("issue.create", json!({ "title": "parallel work", "repo": "farm", "agent": helper.id }))
         .data
         .unwrap();
-    let issue_id = issue["id"].as_str().unwrap().to_string();
-    assert_eq!(call("issue.status.update", json!({ "id": issue_id, "status": "todo" })).biz_code, 0);
-    let worker_sess = until("issue session starts alongside workspace session", || {
-        let issues = v_core::rt::block_on(server.test_internals().board.issues()).unwrap_or_default();
-        crate::support::board_sessions(server.test_internals().board)
-            .into_iter()
-            .find(|x| vibevalley_protocol::session_issue_id(&issues, &x.id) == Some(issue_id.as_str()))
+        let sid = opened["id"].as_str().unwrap().to_string();
+        let (sub, mut rx) = server.router().subscribe("session.watch", json!({ "id": sid })).unwrap();
+        let _ = recv_timeout(&mut rx, Duration::from_secs(2)).unwrap();
+        let _ = recv_timeout(&mut rx, Duration::from_secs(2)).unwrap();
+
+        // Reconnect via `session.openWorkspace` with `sessionId` + config patch.
+        let reconnected = call(
+            "session.openWorkspace",
+            json!({ "sessionId": sid, "runtime": "antigravity", "cwd": cwd, "effort": "low" }),
+        );
+        assert_eq!(reconnected.biz_code, 0, "{}", reconnected.message);
+        assert_eq!(reconnected.data.unwrap()["effort"], "low");
+
+        // Turn 1: custom text reply to `interaction_*`.
+        assert_eq!(call("session.send", json!({ "id": sid, "text": "go 1" })).biz_code, 0);
+        recv_until(&mut rx, "i-custom pending", |v| {
+            v["kind"] == "state"
+                && v["pendingInteractions"]
+                    .as_array()
+                    .is_some_and(|a| a.iter().any(|i| i["requestId"] == "i-custom"))
+        });
+        assert_eq!(
+            call(
+                "session.respondInteraction",
+                json!({ "id": sid, "requestId": "i-custom", "text": "canary region" })
+            )
+            .biz_code,
+            0
+        );
+        recv_until(&mut rx, "turn 1 done", |v| v["kind"] == "state" && v["session"]["runs"] == 1);
+        assert_eq!(
+            log.lock().unwrap().interactions.last(),
+            Some(&("i-custom".into(), InteractionDecision::Custom { text: "canary region".into() }))
+        );
+
+        // Turn 2: cancel reply to `interaction_*`.
+        assert_eq!(call("session.send", json!({ "id": sid, "text": "go 2" })).biz_code, 0);
+        recv_until(&mut rx, "i-cancel pending", |v| {
+            v["kind"] == "state"
+                && v["pendingInteractions"]
+                    .as_array()
+                    .is_some_and(|a| a.iter().any(|i| i["requestId"] == "i-cancel"))
+        });
+        assert_eq!(
+            call("session.respondInteraction", json!({ "id": sid, "requestId": "i-cancel", "cancelled": true })).biz_code,
+            0
+        );
+        recv_until(&mut rx, "turn 2 done", |v| v["kind"] == "state" && v["session"]["runs"] == 2);
+        assert_eq!(log.lock().unwrap().interactions.last(), Some(&("i-cancel".into(), InteractionDecision::Cancel)));
+
+        // Turn 3: hold working while an issue dispatches in the same farm without being blocked.
+        assert_eq!(call("session.send", json!({ "id": sid, "text": "hold" })).biz_code, 0);
+        until("workspace working", || {
+            crate::support::board_session(server.test_internals().board, &sid).filter(|s| s.phase.is_working())
+        });
+
+        let mut helper = (server.test_internals().agent.profile.store.install_template("reviewer")).await.unwrap();
+        helper.runtime = "scripted".into();
+        let helper = (server.test_internals().agent.profile.store.save(helper)).await.unwrap();
+        assert_eq!(call("repo.create", json!({ "name": "farm" })).biz_code, 0);
+        let issue = call("issue.create", json!({ "title": "parallel work", "repo": "farm", "agent": helper.id }))
+            .data
+            .unwrap();
+        let issue_id = issue["id"].as_str().unwrap().to_string();
+        assert_eq!(call("issue.status.update", json!({ "id": issue_id, "status": "todo" })).biz_code, 0);
+        let worker_sess = crate::support::await_transition_with(
+            server.ctx(),
+            Duration::from_secs(20),
+            "issue session starts alongside workspace session",
+            async || {
+                let issues = server.test_internals().board.issues().await.unwrap_or_default();
+                crate::support::board_sessions(server.test_internals().board)
+                    .into_iter()
+                    .find(|x| vibevalley_protocol::session_issue_id(&issues, &x.id) == Some(issue_id.as_str()))
+            },
+        )
+        .await;
+
+        // Opening an issue session as a workspace chat is refused cleanly.
+        let wrong = call(
+            "session.openWorkspace",
+            json!({ "sessionId": worker_sess.id, "runtime": "scripted", "cwd": cwd }),
+        );
+        assert_eq!(wrong.biz_code, BizCode::SessionRefused.code());
+
+        // Dismissing the workspace session emits `missing` to `session.watch`.
+        (server.test_internals().runtime.session_engine().dismiss(&sid)).await.unwrap();
+        let miss = recv_until(&mut rx, "missing event after dismiss", |v| {
+            v["kind"] == "missing" && v["session"] == sid.as_str()
+        });
+        assert_eq!(miss["session"], sid.as_str());
+
+        server.router().unsubscribe(sub);
+        server.close().await;
     });
-
-    // Opening an issue session as a workspace chat is refused cleanly.
-    let wrong = call(
-        "session.openWorkspace",
-        json!({ "sessionId": worker_sess.id, "runtime": "scripted", "cwd": cwd }),
-    );
-    assert_eq!(wrong.biz_code, BizCode::SessionRefused.code());
-
-    // Dismissing the workspace session emits `missing` to `session.watch`.
-    v_core::rt::block_on(server.test_internals().runtime.session_engine().dismiss(&sid)).unwrap();
-    let miss = recv_until(&mut rx, "missing event after dismiss", |v| {
-        v["kind"] == "missing" && v["session"] == sid.as_str()
-    });
-    assert_eq!(miss["session"], sid.as_str());
-
-    server.router().unsubscribe(sub);
-    v_core::rt::block_on(server.close());
 }
 
 #[test]
@@ -1482,259 +1493,259 @@ fn workspace_session_swarm_watch_deltas_dedup_and_child_transcript() {
 
 #[test]
 fn workspace_session_title_updates_dedup_and_persists_across_restart() {
-    vibevalley_core::i18n::set_locale("zh");
-    let home = tempfile::tempdir().unwrap();
-    let repo_dir = home.path().join("title-repo");
-    std::fs::create_dir_all(&repo_dir).unwrap();
-    let cwd = repo_dir.to_string_lossy().into_owned();
+    v_core::testing::async_test(async {
+        vibevalley_core::i18n::set_locale("zh");
+        let home = tempfile::tempdir().unwrap();
+        let repo_dir = home.path().join("title-repo");
+        std::fs::create_dir_all(&repo_dir).unwrap();
+        let cwd = repo_dir.to_string_lossy().into_owned();
 
-    let (rt, _log) = MockRuntime::new("antigravity", vec![]);
-    let title_handle = rt.title.clone();
-    *title_handle.lock().unwrap() = Some("Initial Runtime Title".into());
-    let server = start_with(home.path(), rt);
-    let call = |op: &str, p: Value| server.router().call_as_sync(Caller::User, op, p);
+        let (rt, _log) = MockRuntime::new("antigravity", vec![]);
+        let title_handle = rt.title.clone();
+        *title_handle.lock().unwrap() = Some("Initial Runtime Title".into());
+        let server = start_with(home.path(), rt);
+        let call = |op: &str, p: Value| server.router().call_as_sync(Caller::User, op, p);
 
-    let opened = call("session.openWorkspace", json!({ "runtime": "antigravity", "cwd": cwd })).data.unwrap();
-    let sid = opened["id"].as_str().unwrap().to_string();
-    assert_eq!(opened["title"], "Initial Runtime Title");
+        let opened = call("session.openWorkspace", json!({ "runtime": "antigravity", "cwd": cwd })).data.unwrap();
+        let sid = opened["id"].as_str().unwrap().to_string();
+        assert_eq!(opened["title"], "Initial Runtime Title");
 
-    let (sub, mut rx) = server.router().subscribe("session.watch", json!({ "id": sid })).unwrap();
-    let _hist = recv_timeout(&mut rx, Duration::from_secs(2)).unwrap();
-    let initial_state = recv_timeout(&mut rx, Duration::from_secs(2)).unwrap();
-    assert_eq!(initial_state["kind"], "state");
-    assert_eq!(initial_state["title"], "Initial Runtime Title");
+        let (sub, mut rx) = server.router().subscribe("session.watch", json!({ "id": sid })).unwrap();
+        let _hist = recv_timeout(&mut rx, Duration::from_secs(2)).unwrap();
+        let initial_state = recv_timeout(&mut rx, Duration::from_secs(2)).unwrap();
+        assert_eq!(initial_state["kind"], "state");
+        assert_eq!(initial_state["title"], "Initial Runtime Title");
 
-    // Live title update pushes on the 500 ms watch tick.
-    *title_handle.lock().unwrap() = Some("  Refactor Workspace Titles  ".into());
-    let pushed = recv_until(&mut rx, "updated session title", |v| {
-        v["kind"] == "state" && v["title"] == "Refactor Workspace Titles"
+        // Live title update pushes on the 500 ms watch tick.
+        *title_handle.lock().unwrap() = Some("  Refactor Workspace Titles  ".into());
+        let pushed = recv_until(&mut rx, "updated session title", |v| {
+            v["kind"] == "state" && v["title"] == "Refactor Workspace Titles"
+        });
+        assert_eq!(pushed["title"], "Refactor Workspace Titles");
+
+        // Blank/whitespace titles keep the previous title and unchanged ticks deduplicate.
+        *title_handle.lock().unwrap() = Some("   ".into());
+        assert!(
+            recv_timeout(&mut rx, Duration::from_millis(700)).is_none(),
+            "unchanged or blank session title should be deduplicated"
+        );
+
+        server.router().unsubscribe(sub);
+        server.close().await;
+        drop(server);
+
+        // Persisted title survives restart before the runtime is reopened.
+        let (rt2, _log2) = MockRuntime::new("antigravity", vec![]);
+        let reopened = start_with(home.path(), rt2);
+        let (sub2, mut rx2) = reopened.router().subscribe("session.watch", json!({ "id": sid })).unwrap();
+        let _hist2 = recv_timeout(&mut rx2, Duration::from_secs(2)).unwrap();
+        let state2 = recv_timeout(&mut rx2, Duration::from_secs(2)).unwrap();
+        assert_eq!(state2["kind"], "state");
+        assert_eq!(state2["title"], "Refactor Workspace Titles");
+        reopened.router().unsubscribe(sub2);
+        reopened.close().await;
     });
-    assert_eq!(pushed["title"], "Refactor Workspace Titles");
-
-    // Blank/whitespace titles keep the previous title and unchanged ticks deduplicate.
-    *title_handle.lock().unwrap() = Some("   ".into());
-    assert!(
-        recv_timeout(&mut rx, Duration::from_millis(700)).is_none(),
-        "unchanged or blank session title should be deduplicated"
-    );
-
-    server.router().unsubscribe(sub);
-    v_core::rt::block_on(server.close());
-    drop(server);
-
-    // Persisted title survives restart before the runtime is reopened.
-    let (rt2, _log2) = MockRuntime::new("antigravity", vec![]);
-    let reopened = start_with(home.path(), rt2);
-    let (sub2, mut rx2) = reopened.router().subscribe("session.watch", json!({ "id": sid })).unwrap();
-    let _hist2 = recv_timeout(&mut rx2, Duration::from_secs(2)).unwrap();
-    let state2 = recv_timeout(&mut rx2, Duration::from_secs(2)).unwrap();
-    assert_eq!(state2["kind"], "state");
-    assert_eq!(state2["title"], "Refactor Workspace Titles");
-    reopened.router().unsubscribe(sub2);
-    v_core::rt::block_on(reopened.close());
 }
 
 #[test]
 fn workspace_session_omits_effort_for_models_without_effort_levels_and_clears_on_model_switch() {
-    vibevalley_core::i18n::set_locale("zh");
-    let home = tempfile::tempdir().unwrap();
-    let repo_dir = home.path().join("effort-repo");
-    std::fs::create_dir_all(&repo_dir).unwrap();
-    let cwd = repo_dir.to_string_lossy().into_owned();
+    v_core::testing::async_test(async {
+        vibevalley_core::i18n::set_locale("zh");
+        let home = tempfile::tempdir().unwrap();
+        let repo_dir = home.path().join("effort-repo");
+        std::fs::create_dir_all(&repo_dir).unwrap();
+        let cwd = repo_dir.to_string_lossy().into_owned();
 
-    let (rt, log) = MockRuntime::new("antigravity", vec![]);
-    let server = start_with(home.path(), rt);
-    let call = |op: &str, p: Value| server.router().call_as_sync(Caller::User, op, p);
+        let (rt, log) = MockRuntime::new("antigravity", vec![]);
+        let server = start_with(home.path(), rt);
+        let call = |op: &str, p: Value| server.router().call_as_sync(Caller::User, op, p);
 
-    // Populate cached runtime models and set a runtime-wide default effort.
-    let refreshed = call("runtime.refresh", json!({ "id": "antigravity" }));
-    assert_eq!(refreshed.biz_code, 0, "{}", refreshed.message);
-    let updated = call(
-        "runtime.setting.update",
-        json!({
-            "id": "antigravity",
-            "enabled": true,
-            "binPath": "",
-            "defaultModel": "",
-            "defaultEffort": "medium",
-            "env": {}
-        }),
-    );
-    assert_eq!(updated.biz_code, 0, "{}", updated.message);
+        // Populate cached runtime models and set a runtime-wide default effort.
+        let refreshed = call("runtime.refresh", json!({ "id": "antigravity" }));
+        assert_eq!(refreshed.biz_code, 0, "{}", refreshed.message);
+        let updated = call(
+            "runtime.setting.update",
+            json!({
+                "id": "antigravity",
+                "enabled": true,
+                "binPath": "",
+                "defaultModel": "",
+                "defaultEffort": "medium",
+                "env": {}
+            }),
+        );
+        assert_eq!(updated.biz_code, 0, "{}", updated.message);
 
-    // 1. Opening a model with empty `effort_levels` omits inherited runtime default effort.
-    let opened_default = call(
-        "session.openWorkspace",
-        json!({
-            "runtime": "antigravity",
-            "cwd": cwd,
-            "model": "gemini-pro-orchestrator-neon"
-        }),
-    );
-    assert_eq!(opened_default.biz_code, 0, "{}", opened_default.message);
-    let ws_default = opened_default.data.unwrap();
-    assert_eq!(ws_default["model"], "gemini-pro-orchestrator-neon");
-    assert!(ws_default["effort"].is_null(), "expected null effort: {ws_default}");
-    assert_eq!(log.lock().unwrap().opened.last().unwrap().effort, None);
+        // 1. Opening a model with empty `effort_levels` omits inherited runtime default effort.
+        let opened_default = call(
+            "session.openWorkspace",
+            json!({
+                "runtime": "antigravity",
+                "cwd": cwd,
+                "model": "gemini-pro-orchestrator-neon"
+            }),
+        );
+        assert_eq!(opened_default.biz_code, 0, "{}", opened_default.message);
+        let ws_default = opened_default.data.unwrap();
+        assert_eq!(ws_default["model"], "gemini-pro-orchestrator-neon");
+        assert!(ws_default["effort"].is_null(), "expected null effort: {ws_default}");
+        assert_eq!(log.lock().unwrap().opened.last().unwrap().effort, None);
 
-    // 2. Passing a stale effort for a model with empty `effort_levels` also resolves to None.
-    let opened_stale = call(
-        "session.openWorkspace",
-        json!({
-            "runtime": "antigravity",
-            "cwd": cwd,
-            "model": "gemini-pro-orchestrator-neon",
-            "effort": "high"
-        }),
-    );
-    assert_eq!(opened_stale.biz_code, 0, "{}", opened_stale.message);
-    let ws_stale = opened_stale.data.unwrap();
-    assert_eq!(ws_stale["model"], "gemini-pro-orchestrator-neon");
-    assert!(ws_stale["effort"].is_null(), "expected null effort: {ws_stale}");
-    assert_eq!(log.lock().unwrap().opened.last().unwrap().effort, None);
+        // 2. Passing a stale effort for a model with empty `effort_levels` also resolves to None.
+        let opened_stale = call(
+            "session.openWorkspace",
+            json!({
+                "runtime": "antigravity",
+                "cwd": cwd,
+                "model": "gemini-pro-orchestrator-neon",
+                "effort": "high"
+            }),
+        );
+        assert_eq!(opened_stale.biz_code, 0, "{}", opened_stale.message);
+        let ws_stale = opened_stale.data.unwrap();
+        assert_eq!(ws_stale["model"], "gemini-pro-orchestrator-neon");
+        assert!(ws_stale["effort"].is_null(), "expected null effort: {ws_stale}");
+        assert_eq!(log.lock().unwrap().opened.last().unwrap().effort, None);
 
-    // 3. Opening a model that supports the runtime default keeps it, and switching models
-    // via `session.setConfig` without passing `effort` clears the stale effort.
-    let opened_neon = call(
-        "session.openWorkspace",
-        json!({
-            "runtime": "antigravity",
-            "cwd": cwd,
-            "model": "gemini-4-neon"
-        }),
-    );
-    assert_eq!(opened_neon.biz_code, 0, "{}", opened_neon.message);
-    let ws_neon = opened_neon.data.unwrap();
-    let sid = ws_neon["id"].as_str().unwrap().to_string();
-    assert_eq!(ws_neon["effort"], "medium");
-    assert_eq!(log.lock().unwrap().opened.last().unwrap().effort.as_deref(), Some("medium"));
+        // 3. Opening a model that supports the runtime default keeps it, and switching models
+        // via `session.setConfig` without passing `effort` clears the stale effort.
+        let opened_neon = call(
+            "session.openWorkspace",
+            json!({
+                "runtime": "antigravity",
+                "cwd": cwd,
+                "model": "gemini-4-neon"
+            }),
+        );
+        assert_eq!(opened_neon.biz_code, 0, "{}", opened_neon.message);
+        let ws_neon = opened_neon.data.unwrap();
+        let sid = ws_neon["id"].as_str().unwrap().to_string();
+        assert_eq!(ws_neon["effort"], "medium");
+        assert_eq!(log.lock().unwrap().opened.last().unwrap().effort.as_deref(), Some("medium"));
 
-    let (sub, mut rx) = server.router().subscribe("session.watch", json!({ "id": sid })).unwrap();
-    let _hist = recv_timeout(&mut rx, Duration::from_secs(2)).unwrap();
-    let initial_state = recv_timeout(&mut rx, Duration::from_secs(2)).unwrap();
-    assert_eq!(initial_state["effort"], "medium");
+        let (sub, mut rx) = server.router().subscribe("session.watch", json!({ "id": sid })).unwrap();
+        let _hist = recv_timeout(&mut rx, Duration::from_secs(2)).unwrap();
+        let initial_state = recv_timeout(&mut rx, Duration::from_secs(2)).unwrap();
+        assert_eq!(initial_state["effort"], "medium");
 
-    // Updating only permissionMode keeps the current effort.
-    let perm_only = call("session.setConfig", json!({ "id": sid, "permissionMode": "bypass" }));
-    assert_eq!(perm_only.biz_code, 0, "{}", perm_only.message);
-    assert_eq!(perm_only.data.unwrap()["effort"], "medium");
+        // Updating only permissionMode keeps the current effort.
+        let perm_only = call("session.setConfig", json!({ "id": sid, "permissionMode": "bypass" }));
+        assert_eq!(perm_only.biz_code, 0, "{}", perm_only.message);
+        assert_eq!(perm_only.data.unwrap()["effort"], "medium");
 
-    // Switching model without passing `effort` clears effort in reply, watch state, and persisted meta.
-    let switched = call("session.setConfig", json!({ "id": sid, "model": "gemini-pro-orchestrator-neon" }));
-    assert_eq!(switched.biz_code, 0, "{}", switched.message);
-    let switched_data = switched.data.unwrap();
-    assert_eq!(switched_data["model"], "gemini-pro-orchestrator-neon");
-    assert!(switched_data["effort"].is_null(), "expected null effort after model switch: {switched_data}");
-    assert_eq!(
-        log.lock().unwrap().configs.last(),
-        Some(&(Some("gemini-pro-orchestrator-neon".into()), None, None))
-    );
-    let switched_state = recv_until(&mut rx, "model switch clears effort", |v| {
-        v["kind"] == "state" && v["model"] == "gemini-pro-orchestrator-neon"
+        // Switching model without passing `effort` clears effort in reply, watch state, and persisted meta.
+        let switched = call("session.setConfig", json!({ "id": sid, "model": "gemini-pro-orchestrator-neon" }));
+        assert_eq!(switched.biz_code, 0, "{}", switched.message);
+        let switched_data = switched.data.unwrap();
+        assert_eq!(switched_data["model"], "gemini-pro-orchestrator-neon");
+        assert!(switched_data["effort"].is_null(), "expected null effort after model switch: {switched_data}");
+        assert_eq!(
+            log.lock().unwrap().configs.last(),
+            Some(&(Some("gemini-pro-orchestrator-neon".into()), None, None))
+        );
+        let switched_state = recv_until(&mut rx, "model switch clears effort", |v| {
+            v["kind"] == "state" && v["model"] == "gemini-pro-orchestrator-neon"
+        });
+        assert!(switched_state["effort"].is_null(), "watch state retained stale effort: {switched_state}");
+
+        server.router().unsubscribe(sub);
+        server.close().await;
+        drop(server);
+
+        // Persisted workspace meta retains the cleared effort across restart.
+        let (rt2, _log2) = MockRuntime::new("antigravity", vec![]);
+        let reopened = start_with(home.path(), rt2);
+        let (sub2, mut rx2) = reopened.router().subscribe("session.watch", json!({ "id": sid })).unwrap();
+        let _hist2 = recv_timeout(&mut rx2, Duration::from_secs(2)).unwrap();
+        let state2 = recv_timeout(&mut rx2, Duration::from_secs(2)).unwrap();
+        assert_eq!(state2["kind"], "state");
+        assert_eq!(state2["model"], "gemini-pro-orchestrator-neon");
+        assert!(state2["effort"].is_null(), "persisted state retained stale effort: {state2}");
+        reopened.router().unsubscribe(sub2);
+        reopened.close().await;
     });
-    assert!(switched_state["effort"].is_null(), "watch state retained stale effort: {switched_state}");
-
-    server.router().unsubscribe(sub);
-    v_core::rt::block_on(server.close());
-    drop(server);
-
-    // Persisted workspace meta retains the cleared effort across restart.
-    let (rt2, _log2) = MockRuntime::new("antigravity", vec![]);
-    let reopened = start_with(home.path(), rt2);
-    let (sub2, mut rx2) = reopened.router().subscribe("session.watch", json!({ "id": sid })).unwrap();
-    let _hist2 = recv_timeout(&mut rx2, Duration::from_secs(2)).unwrap();
-    let state2 = recv_timeout(&mut rx2, Duration::from_secs(2)).unwrap();
-    assert_eq!(state2["kind"], "state");
-    assert_eq!(state2["model"], "gemini-pro-orchestrator-neon");
-    assert!(state2["effort"].is_null(), "persisted state retained stale effort: {state2}");
-    reopened.router().unsubscribe(sub2);
-    v_core::rt::block_on(reopened.close());
 }
 
 #[test]
 fn pr2_zero_binding_isolation_and_dynamic_binding_attach_detach() {
-    let home = tempfile::tempdir().unwrap();
-    let repo_dir = home.path().join("demo");
-    std::fs::create_dir_all(&repo_dir).unwrap();
-    let cwd = repo_dir.to_string_lossy().into_owned();
+    v_core::testing::async_test(async {
+        let home = tempfile::tempdir().unwrap();
+        let repo_dir = home.path().join("demo");
+        std::fs::create_dir_all(&repo_dir).unwrap();
+        let cwd = repo_dir.to_string_lossy().into_owned();
 
-    let (rt, _log) = MockRuntime::new(
-        "antigravity",
-        vec![MockTurn::EchoUsage(Usage {
-            input_tokens: Some(12),
-            output_tokens: Some(4),
-            ..Default::default()
-        })],
-    );
-    let server = start_with(home.path(), rt);
-    let call = |op: &str, p: Value| server.router().call_as_sync(Caller::User, op, p);
+        let (rt, _log) = MockRuntime::new(
+            "antigravity",
+            vec![MockTurn::EchoUsage(Usage {
+                input_tokens: Some(12),
+                output_tokens: Some(4),
+                ..Default::default()
+            })],
+        );
+        let server = start_with(home.path(), rt);
+        let call = |op: &str, p: Value| server.router().call_as_sync(Caller::User, op, p);
 
-    assert_eq!(call("repo.create", json!({ "name": "demo" })).biz_code, 0);
-    let opened = call("session.openWorkspace", json!({ "runtime": "antigravity", "cwd": cwd, "repo": "demo" }));
-    assert_eq!(opened.biz_code, 0, "{}", opened.message);
-    let sid = opened.data.unwrap()["id"].as_str().unwrap().to_string();
+        assert_eq!(call("repo.create", json!({ "name": "demo" })).biz_code, 0);
+        let opened = call("session.openWorkspace", json!({ "runtime": "antigravity", "cwd": cwd, "repo": "demo" }));
+        assert_eq!(opened.biz_code, 0, "{}", opened.message);
+        let sid = opened.data.unwrap()["id"].as_str().unwrap().to_string();
 
-    assert_eq!(call("session.send", json!({ "id": sid, "text": "hello" })).biz_code, 0);
-    until("workspace turn finishes", || {
-        crate::support::board_session(server.test_internals().board, &sid).filter(|s| s.runs >= 1 && !s.phase.is_working())
-    });
+        assert_eq!(call("session.send", json!({ "id": sid, "text": "hello" })).biz_code, 0);
+        until("workspace turn finishes", || {
+            crate::support::board_session(server.test_internals().board, &sid).filter(|s| s.runs >= 1 && !s.phase.is_working())
+        });
 
-    // F1 leak isolation: 0-binding User session never enters board slots, inbox, FarmView plays/agents, memories, or issue_chat.
-    let bundle = crate::support::board_bundle(server.test_internals().board);
-    let sessions = crate::support::board_sessions(server.test_internals().board);
-    let room = vibevalley_core::rules::room_left(&sessions, "demo", 6, 4, "");
-    assert_eq!(room.farm, 6);
-    assert_eq!(room.repo, Some(4));
-    assert!(bundle.inbox.items.is_empty());
-    assert!(!bundle.farm.view.plays.contains_key(&sid));
-    assert!(bundle.farm.view.plots.is_empty());
-    assert!(bundle.farm.progress.as_ref().is_none_or(|p| p.agents.is_empty()));
-    assert!(
-        v_core::rt::block_on(server.test_internals().agent.memory.list_memories("antigravity"))
-            .unwrap()
-            .is_empty()
-    );
-    let general = server.test_internals().channel.default_channel();
-    let msgs = call("channel.message.list", json!({ "id": general })).data.unwrap();
-    assert!(msgs.as_array().unwrap().iter().all(|m| m["kind"] != "dispatch"));
+        // F1 leak isolation: 0-binding User session never enters board slots, inbox, FarmView plays/agents, memories, or issue_chat.
+        let bundle = crate::support::board_bundle(server.test_internals().board);
+        let sessions = crate::support::board_sessions(server.test_internals().board);
+        let room = vibevalley_core::rules::room_left(&sessions, "demo", 6, 4, "");
+        assert_eq!(room.farm, 6);
+        assert_eq!(room.repo, Some(4));
+        assert!(bundle.inbox.items.is_empty());
+        assert!(!bundle.farm.view.plays.contains_key(&sid));
+        assert!(bundle.farm.view.plots.is_empty());
+        assert!(bundle.farm.progress.as_ref().is_none_or(|p| p.agents.is_empty()));
+        assert!((server.test_internals().agent.memory.list_memories("antigravity")).await.unwrap().is_empty());
+        let general = server.test_internals().channel.default_channel();
+        let msgs = call("channel.message.list", json!({ "id": general })).data.unwrap();
+        assert!(msgs.as_array().unwrap().iter().all(|m| m["kind"] != "dispatch"));
 
-    // Attach a ContextRef::Note binding dynamically to the User session and persist across restart.
-    let binding = vibevalley_protocol::ContextRef::Note { id: "n-1".into() };
-    let attached_data = v_core::rt::block_on(
-        server
+        // Attach a ContextRef::Note binding dynamically to the User session and persist across restart.
+        let binding = vibevalley_protocol::ContextRef::Note { id: "n-1".into() };
+        let attached_data = (server
             .test_internals()
             .runtime
             .session_engine()
             .attach_binding(vibevalley_protocol::SessionBindingInput {
                 id: sid.clone(),
                 binding: binding.clone(),
-            }),
-    )
-    .unwrap();
-    assert_eq!(attached_data.controller, vibevalley_protocol::SessionController::User);
-    assert_eq!(attached_data.bindings, vec![binding.clone()]);
-    assert!(!crate::support::board_session(server.test_internals().board, &sid).unwrap().is_board_worker());
+            }))
+        .await
+        .unwrap();
+        assert_eq!(attached_data.controller, vibevalley_protocol::SessionController::User);
+        assert_eq!(attached_data.bindings, vec![binding.clone()]);
+        assert!(!crate::support::board_session(server.test_internals().board, &sid).unwrap().is_board_worker());
 
-    // Binding persists across server restart; detaching removes it cleanly.
-    v_core::rt::block_on(server.close());
-    drop(server);
-    let (rt2, _log2) = MockRuntime::new("antigravity", vec![]);
-    let reopened = start_with(home.path(), rt2);
-    let persisted = crate::support::board_session(reopened.test_internals().board, &sid).unwrap();
-    assert_eq!(persisted.bindings, vec![binding.clone()]);
-    let detached_data = v_core::rt::block_on(
-        reopened
+        // Binding persists across server restart; detaching removes it cleanly.
+        server.close().await;
+        drop(server);
+        let (rt2, _log2) = MockRuntime::new("antigravity", vec![]);
+        let reopened = start_with(home.path(), rt2);
+        let persisted = crate::support::board_session(reopened.test_internals().board, &sid).unwrap();
+        assert_eq!(persisted.bindings, vec![binding.clone()]);
+        let detached_data = (reopened
             .test_internals()
             .runtime
             .session_engine()
-            .detach_binding(vibevalley_protocol::SessionBindingInput { id: sid.clone(), binding }),
-    )
-    .unwrap();
-    assert!(detached_data.bindings.is_empty());
-    assert!(!crate::support::board_session(reopened.test_internals().board, &sid).unwrap().is_board_worker());
-    assert!(reopened.server().ports().voice.is_some(), "started server exposes voice");
-    let closed = reopened.router().call_as_sync(Caller::User, "session.closeWorkspace", json!({ "id": sid }));
-    assert_eq!(closed.biz_code, 0, "{}", closed.message);
-    assert!(crate::support::board_session(reopened.test_internals().board, &sid).is_none());
-    v_core::rt::block_on(reopened.close());
+            .detach_binding(vibevalley_protocol::SessionBindingInput { id: sid.clone(), binding }))
+        .await
+        .unwrap();
+        assert!(detached_data.bindings.is_empty());
+        assert!(!crate::support::board_session(reopened.test_internals().board, &sid).unwrap().is_board_worker());
+        assert!(reopened.server().ports().voice.is_some(), "started server exposes voice");
+        let closed = reopened.router().call_as_sync(Caller::User, "session.closeWorkspace", json!({ "id": sid }));
+        assert_eq!(closed.biz_code, 0, "{}", closed.message);
+        assert!(crate::support::board_session(reopened.test_internals().board, &sid).is_none());
+        reopened.close().await;
+    });
 }
