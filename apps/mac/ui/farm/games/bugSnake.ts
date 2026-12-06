@@ -24,10 +24,10 @@ export interface BugSnake {
   readonly over: BugSnakeEnd | undefined;
 }
 
-export const seedPoints = 10;
+const seedPoints = 10;
 /** Plus the ticks it had left. */
-export const bugPoints = 20;
-export const bugTicks = 40;
+const bugPoints = 20;
+const bugTicks = 40;
 const bugEvery = 5;
 const maxTurns = 2;
 

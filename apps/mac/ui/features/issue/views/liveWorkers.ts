@@ -26,7 +26,7 @@ function isAsciiDigit(ch: string | undefined): boolean {
 }
 
 /** Extracts the first positive `#<number>` issue tag from free text (chat brief, terminal title). */
-export function parseHashIssueTag(text: string | undefined): number | undefined {
+function parseHashIssueTag(text: string | undefined): number | undefined {
   if (!text) return undefined;
   for (let i = 0; i < text.length; i += 1) {
     if (text[i] !== "#") continue;
@@ -56,7 +56,7 @@ function leadingPositiveNumber(segment: string): number | undefined {
 }
 
 /** Extracts a positive issue tag from a git branch or worktree path (e.g. `issue-362`, `feat/362-fix`, `i362`, `#362`). */
-export function parseBranchIssueTag(raw: string | undefined): number | undefined {
+function parseBranchIssueTag(raw: string | undefined): number | undefined {
   if (!raw) return undefined;
   const fromHash = parseHashIssueTag(raw);
   if (fromHash !== undefined) return fromHash;
@@ -85,7 +85,7 @@ function normalizePath(p: string | undefined): string {
 }
 
 /** Merges real-time working Workspace Chat sessions and local coding-agent terminal tabs matching `issue`. */
-export function liveIssueWorkersFor(issue: Pick<Issue, "id" | "number">, sessions: readonly SessionView[], rail: HostRailFrame | undefined): LiveIssueWorker[] {
+function liveIssueWorkersFor(issue: Pick<Issue, "id" | "number">, sessions: readonly SessionView[], rail: HostRailFrame | undefined): LiveIssueWorker[] {
   const out: LiveIssueWorker[] = [];
   const seen = new Set<string>();
   const branchByPath = new Map<string, string>();

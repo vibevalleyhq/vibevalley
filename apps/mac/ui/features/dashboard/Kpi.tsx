@@ -5,7 +5,7 @@ import type { IconName } from "../../design/icons";
 import { Link as A } from "../../infra/router";
 
 /** Splits "12 min" / "3 秒" into number and unit so the unit can sit small beside it; compound spans stay whole. */
-export function splitKpiValue(text: string): {
+function splitKpiValue(text: string): {
   readonly figure: string;
   readonly unit: string | undefined;
 } {

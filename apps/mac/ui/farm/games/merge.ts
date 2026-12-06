@@ -59,7 +59,7 @@ function lines(direction: MergeDirection): number[][] {
   );
 }
 
-export function canSlide(board: readonly number[]) {
+function canSlide(board: readonly number[]) {
   const n = mergeSize;
   for (let i = 0; i < board.length; i++) {
     if (board[i] === 0) return true;

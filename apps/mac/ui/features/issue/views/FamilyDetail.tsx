@@ -48,7 +48,7 @@ function dagClassOfStatus(status: IssueStatus, blocked: boolean): string {
 }
 
 /** Projects a parent family issue, its direct children, statuses, and `blockedBy` edges into a deterministic Mermaid flowchart. */
-export function buildFamilyMermaidDag(parent: Issue, children: readonly Issue[], allIssues: readonly Issue[] = []): string {
+function buildFamilyMermaidDag(parent: Issue, children: readonly Issue[], allIssues: readonly Issue[] = []): string {
   const lines: string[] = [
     "flowchart LR",
     `  classDef done fill:${tone("ok-soft")},stroke:${tone("leaf")},color:${tone("ok-ink")}`,

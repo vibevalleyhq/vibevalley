@@ -30,7 +30,7 @@ const AVATAR_TILE_MAX = 72;
 const AVATAR_GAP = 8;
 
 /** Row lengths as even as the width allows, so the last row is never a lone tile. */
-export function avatarGridColumns(width: number, count: number): number {
+function avatarGridColumns(width: number, count: number): number {
   const fit = Math.max(1, Math.floor((width + AVATAR_GAP) / (AVATAR_TILE + AVATAR_GAP)));
   const rows = Math.ceil(count / fit);
   return Math.ceil(count / rows);

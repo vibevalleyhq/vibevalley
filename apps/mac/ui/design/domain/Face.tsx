@@ -74,7 +74,7 @@ function Portrait(props: { size: number; src: string; class?: string; ground?: s
 
 const RAIL_PORTRAIT_MAX_SIZE = 40;
 /** Selects 38×38 (1x) or 76×76 (2x) rail thumbnails for small avatars so lists skip decoding 256×256 masters. */
-export const portraitRailDpr = (size: number, dpr = pixelRatio()): 1 | 2 | undefined => (size <= RAIL_PORTRAIT_MAX_SIZE ? (dpr >= 2 ? 2 : 1) : undefined);
+const portraitRailDpr = (size: number, dpr = pixelRatio()): 1 | 2 | undefined => (size <= RAIL_PORTRAIT_MAX_SIZE ? (dpr >= 2 ? 2 : 1) : undefined);
 
 /** A helper's portrait: its Papertrails role avatar if chosen, else its species portrait. */
 export function AgentFace(props: {

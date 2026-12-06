@@ -3125,7 +3125,6 @@ export const catalogs = {
       standalone: { missing: "这篇笔记已经删掉了，或者没有这篇笔记。", version: "第 {version} 稿", live: "最新" },
       applet: {
         button: "安装为桌面应用",
-        badgeInstalled: "已安装",
         modalTitle: "本地桌面应用",
         subtitle: "将这篇笔记安装为独立 Mac 应用，可从聚焦搜索或程序坞直接打开。",
         appNameLabel: "应用名称",
@@ -7973,7 +7972,6 @@ export const catalogs = {
       standalone: { missing: "This note was deleted, or there is no such note.", version: "v{version}", live: "Live" },
       applet: {
         button: "Install as App",
-        badgeInstalled: "Installed",
         modalTitle: "Local Desktop App",
         subtitle: "Install this note as a standalone Mac app you can launch from Spotlight or the Dock.",
         appNameLabel: "App Name",
@@ -12409,7 +12407,6 @@ export interface Messages {
   "web.note.applet.alwaysOnTopLabel": undefined;
   "web.note.applet.appNameLabel": undefined;
   "web.note.applet.appNamePlaceholder": undefined;
-  "web.note.applet.badgeInstalled": undefined;
   "web.note.applet.bundleIdLabel": undefined;
   "web.note.applet.bundlePathLabel": undefined;
   "web.note.applet.button": undefined;

@@ -19,7 +19,7 @@ ts_page_zod_objects = 8
 domain_crates = { prod_loc = 96524, prod_tokens = 802783 }
 mac_native = { prod_loc = 34174, prod_tokens = 294409 }
 server_store = { prod_loc = 85313, prod_tokens = 720977 }
-ui_ts = { prod_loc = 130478, prod_tokens = 1133025 }
+ui_ts = { prod_loc = 130470, prod_tokens = 1132930 }
 v_framework = { prod_loc = 172831, prod_tokens = 1411118 }
 
 [grandfather_files]

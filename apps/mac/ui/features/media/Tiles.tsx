@@ -270,7 +270,7 @@ function Tile(props: {
 
 const noteCardMinWidth = 256;
 
-export function noteMetaLine(note: Note, nowMs: number): string {
+function noteMetaLine(note: Note, nowMs: number): string {
   const parts: string[] = [kindLabel(note)];
   const trimmedName = note.byName.trim();
   if (isHumanParticipant(note.by) || note.by === "user") {
