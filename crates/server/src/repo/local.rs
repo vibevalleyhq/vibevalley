@@ -572,11 +572,7 @@ impl Repo {
             for p in folders {
                 out.push(self.summary(p).await);
             }
-            let next: BTreeMap<String, Option<i64>> = out
-                .iter()
-                .filter(|s| !s.name.is_empty())
-                .map(|s| (s.name.clone(), s.last))
-                .collect();
+            let next: BTreeMap<String, Option<i64>> = out.iter().filter(|s| !s.name.is_empty()).map(|s| (s.name.clone(), s.last)).collect();
             self.state.lock().health_inputs = next;
             return out;
         }
@@ -592,11 +588,7 @@ impl Repo {
             summary_of(p, max_sessions, pull_request).await
         })
         .await;
-        let next: BTreeMap<String, Option<i64>> = summaries
-            .iter()
-            .filter(|s| !s.name.is_empty())
-            .map(|s| (s.name.clone(), s.last))
-            .collect();
+        let next: BTreeMap<String, Option<i64>> = summaries.iter().filter(|s| !s.name.is_empty()).map(|s| (s.name.clone(), s.last)).collect();
         self.state.lock().health_inputs = next;
         summaries
     }

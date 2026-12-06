@@ -16,7 +16,7 @@
 |---|---|
 | `crates/server/src/channel/` | `Chat` 核心、单写锁与 `PostCommitHooks`、纯受众与环路刹车（`dispatch.rs`，零依赖 `issue`/`session`/`orchestrator`） |
 | `crates/server/src/connector/` | 外部 IM 连接器（入站同事务写游标，重启续发 `pending` 分片） |
-| `crates/server/src/orchestration/delivery.rs` | `DeliveryRouter`（`KeyedLane<ParticipantId, _>` 保序串行分派至人/主助手/会话/工单） |
+| `crates/server/src/inbox/mod.rs` | `DeliveryRouter`（`KeyedLane<ParticipantId, _>` 保序串行分派至人/主助手/会话/工单） |
 | `crates/store-sql/src/service/channel/`、`crates/core/src/channel.rs` | 双后端持久查询；消息合并与侧栏排序纯规则 |
 
 接口见 [capabilities.md](docs/reference/capabilities.md)（`channel.*`）。

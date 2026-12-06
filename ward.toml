@@ -248,6 +248,7 @@ agent = "L3"
 "agent/drive" = "L3"
 "agent/tool" = "L3"
 mcp = "L3"
+inbox = "L3"
 "agent/orchestrator" = "L3"
 orchestration = "L4"
 

@@ -17,6 +17,7 @@ mod debug_sources;
 pub mod fake;
 pub mod game;
 pub mod gateway;
+pub mod inbox;
 pub mod issue;
 pub mod log;
 pub mod mcp;

@@ -25,8 +25,8 @@ use crate::repo::Repo;
 use crate::setting::Setting;
 use crate::storage::Storage;
 
-pub use drive::{AgentDriver, instructions};
 pub use crate::mcp::Mcp;
+pub use drive::{AgentDriver, instructions};
 pub use memory::{By, FinishedRun, Memory, Note};
 pub use orchestrator::{Execution, Input, Orchestrator, Parts as OrchestratorParts, PendingExecution, Reply, RuntimeInboxObserver, Source};
 pub use profile::{Profile, ProfileStore, RuntimeFleet};

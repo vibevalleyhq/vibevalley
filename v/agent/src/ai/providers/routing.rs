@@ -71,8 +71,8 @@ impl RoutedModelClient {
         match &target.endpoint {
             ProviderEndpoint::OpenAiCompat { base_url, dialect, key } => {
                 let key = key.clone();
-                let client = OpenAiCompatClient::with_client(base_url.clone(), *dialect, Arc::new(move || key.clone()), self.client.clone())
-                    .with_retry(self.retry);
+                let client =
+                    OpenAiCompatClient::with_client(base_url.clone(), *dialect, Arc::new(move || key.clone()), self.client.clone()).with_retry(self.retry);
                 client.complete_request(request, cancel, on).await
             }
             ProviderEndpoint::Anthropic { base_url, key } => {

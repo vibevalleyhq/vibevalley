@@ -1,11 +1,11 @@
-//! Unified ordered delivery router (`orchestration::delivery`):
+//! Unified ordered inbox delivery router (`crate::inbox`):
 //!
 //! Consumes committed [`ChannelDispatched`] batches (plus boot/lag replay of
 //! pending `channel_delivery` rows) and dispatches every [`QueuedDelivery`]
 //! through a single bounded per-[`ParticipantId`] FIFO [`KeyedLane`],
-//! cleanly splitting [`HumanAdapter`] (Inbox + external IM Outbox) and
+//! cleanly splitting [`HumanAdapter`] (UI Inbox + external IM Outbox) and
 //! [`AgentAdapter`] (daemon built-in sessions, direct-talk helper profiles,
-//! and issue/worker sessions).
+//! and issue/worker sessions via [`InboxTargets`]).
 
 use std::num::NonZeroUsize;
 use std::sync::Arc;
@@ -16,11 +16,19 @@ use v_core::queue::{KeyedLane, LaneConfig};
 use v_core::sync::CancellationToken;
 use vibevalley_protocol::ParticipantId;
 
-use super::issue_chat::IssueChat;
-use super::session_chat::SessionChat;
+use crate::BoxFuture;
 use crate::agent::Orchestrator;
 use crate::channel::{ChannelDispatched, Chat, Committed, QueuedDelivery};
 use crate::context::{Context, DomainEvent};
+
+/// L4 workflow callbacks injected into [`DeliveryRouter`] so `crate::inbox` stays
+/// strictly below `crate::orchestration` in the server module DAG.
+pub trait InboxTargets: Send + Sync + 'static {
+    fn pre_enqueue_direct_mailbox<'a>(&'a self, profile: &'a str, delivery: &'a QueuedDelivery, committed: Option<&'a Committed>) -> BoxFuture<'a, ()>;
+    fn deliver_direct(&self, profile: String, delivery: QueuedDelivery, committed: Arc<Committed>) -> BoxFuture<'_, ()>;
+    fn session_issue(&self, session_id: String) -> BoxFuture<'_, Option<String>>;
+    fn deliver_session(&self, session_id: String, issue_id: String, delivery: QueuedDelivery, committed: Arc<Committed>) -> BoxFuture<'_, ()>;
+}
 
 const DELIVERY_LANE_CAPACITY: NonZeroUsize = NonZeroUsize::new(256).expect("non-zero capacity");
 
@@ -55,8 +63,7 @@ impl HumanAdapter {
 /// - Worker sessions mentioned in public channels -> `IssueChat::deliver_session`.
 struct AgentAdapter {
     channel: Arc<Chat>,
-    issue_chat: Arc<IssueChat>,
-    session_chat: Arc<SessionChat>,
+    targets: Arc<dyn InboxTargets>,
     orchestrator: Arc<Orchestrator>,
     orchestrator_listens: bool,
 }
@@ -83,7 +90,7 @@ impl AgentAdapter {
                         }
                     }
                 } else {
-                    self.session_chat.deliver_direct(&profile, delivery, Some(committed)).await;
+                    self.targets.deliver_direct(profile, delivery, committed).await;
                 }
             }
             ParticipantId::Session(sid) => {
@@ -92,8 +99,8 @@ impl AgentAdapter {
                     // so `IssueChat::deliver_session` drains them together on the session's next wake.
                     return;
                 }
-                if let Some(issue_id) = self.issue_chat.session_issue(&sid).await {
-                    self.issue_chat.deliver_session(&sid, &issue_id, delivery, Some(committed)).await;
+                if let Some(issue_id) = self.targets.session_issue(sid.clone()).await {
+                    self.targets.deliver_session(sid, issue_id, delivery, committed).await;
                     return;
                 }
                 if let Err(err) = self.channel.settle_delivery(delivery.id, true).await {
@@ -172,8 +179,7 @@ impl DeliveryRouter {
     pub fn start(
         ctx: Arc<Context>,
         channel: Arc<Chat>,
-        issue_chat: Arc<IssueChat>,
-        session_chat: Arc<SessionChat>,
+        targets: Arc<dyn InboxTargets>,
         orchestrator: Arc<Orchestrator>,
         orchestrator_listens: bool,
     ) -> Arc<Self> {
@@ -188,8 +194,7 @@ impl DeliveryRouter {
             },
             agent: AgentAdapter {
                 channel: channel.clone(),
-                issue_chat,
-                session_chat,
+                targets,
                 orchestrator,
                 orchestrator_listens,
             },
@@ -251,7 +256,7 @@ impl DeliveryRouter {
         match &delivery.recipient {
             ParticipantId::Agent(profile) if self.core.agent.orchestrator.is_daemon_profile(profile) => self.core.agent.orchestrator_listens,
             ParticipantId::Agent(profile) => {
-                self.core.agent.session_chat.pre_enqueue_direct_mailbox(profile, delivery, committed).await;
+                self.core.agent.targets.pre_enqueue_direct_mailbox(profile, delivery, committed).await;
                 true
             }
             ParticipantId::Session(_) if !delivery.wakes => false,
