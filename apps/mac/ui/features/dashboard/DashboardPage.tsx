@@ -1,7 +1,8 @@
-import { computed, Scroll, Text, View } from "nsh";
+import { computed, keymap, Scroll, signal, Text, View } from "nsh";
 
 import { t } from "@vibevalley/i18n";
 
+import { Button } from "../../design/Button";
 import { AgentFace, OrchestratorFace } from "../../design/domain/Face";
 import { Icon } from "../../design/Icon";
 import type { IconName } from "../../design/icons";
@@ -9,6 +10,7 @@ import { PageHeader, Quiet } from "../../design/layout";
 import { Segmented } from "../../design/Segmented";
 import { CountPill, Dot } from "../../design/Tag";
 import { useOrchestrators } from "../../infra/agents";
+import { useActive } from "../../infra/base/activity";
 import { useNow } from "../../infra/base/dom";
 import { ago } from "../../infra/base/format";
 import { useBoardSlice, useInboxSlice, useSessionsSlice } from "../../infra/frame";
@@ -16,6 +18,7 @@ import { ready, useAgents, useQuery } from "../../infra/query";
 import { Link as A, useRouter } from "../../infra/router";
 import { useVdpNode } from "../../infra/vdpProbe";
 import { allSessionsQuery, buildRunEntries, runActivityAt, type RunApprovals, type RunEntry, RunsPage, runStatusOf, statusMeta } from "../agent";
+import { ChannelSidePane } from "../channel";
 import { waitingOnUser, waitingTargetHref } from "../inbox";
 import { KpiCard } from "./Kpi";
 import { MorningDigestPanel } from "./MorningDigestPanel";
@@ -295,42 +298,66 @@ export function DashboardPage(props: { tab?: DashboardTab | undefined; approvals
   useVdpNode({ testId: "dashboard-page", role: "region" });
   const router = useRouter();
   const sessionsSlice = useSessionsSlice();
+  const pageActive = useActive();
+  const chatOpen = signal(false);
+  keymap.bind(
+    {
+      "mod+.": () => {
+        if (!pageActive()) return false;
+        chatOpen.set(!chatOpen());
+        return true;
+      },
+    },
+    { when: "always", overFocused: true },
+  );
   const tab = () => props.tab ?? "overview";
   const activeCount = computed(() => (sessionsSlice()?.sessions ?? []).filter((s) => s.freeUser !== true && s.phase._tag === "working").length);
   return (
-    <View testID="dashboard-page" class="h-full min-h-0 flex-1 bg-page">
-      <PageHeader
-        testid="dashboard-header"
-        title={t("web.base.dashboard.title")}
-        width={tab() === "runs" ? "wide" : "manage"}
-        right={
-          <Segmented
-            label={t("web.base.dashboard.tabsLabel")}
-            testid="dashboard-tabs"
-            value={tab()}
-            options={[
-              { value: "overview", label: t("web.base.dashboard.tab.overview") },
-              { value: "retro", label: t("web.base.dashboard.tab.retro") },
-              {
-                value: "runs",
-                label: t("web.base.dashboard.tab.runs"),
-                count: activeCount() > 0 ? activeCount() : undefined,
-                countTone: "water",
-              },
-            ]}
-            onChange={(next) => router.navigate(tabPath(next))}
-          />
-        }
-      />
-      <If when={tab() === "overview"}>
-        <DashboardOverview />
-      </If>
-      <If when={tab() === "retro"}>
-        <RetroView />
-      </If>
-      <If when={tab() === "runs"}>
-        <View class="min-h-0 flex-1">
-          <RunsPage approvals={props.approvals} />
+    <View testID="dashboard-page" class="h-full min-h-0 flex-1 flex-row overflow-hidden bg-page">
+      <View class="min-h-0 min-w-0 flex-1">
+        <PageHeader
+          testid="dashboard-header"
+          title={t("web.base.dashboard.title")}
+          width={tab() === "runs" ? "wide" : "manage"}
+          right={
+            <View class="flex-row items-center gap-2">
+              <Segmented
+                label={t("web.base.dashboard.tabsLabel")}
+                testid="dashboard-tabs"
+                value={tab()}
+                options={[
+                  { value: "overview", label: t("web.base.dashboard.tab.overview") },
+                  { value: "retro", label: t("web.base.dashboard.tab.retro") },
+                  {
+                    value: "runs",
+                    label: t("web.base.dashboard.tab.runs"),
+                    count: activeCount() > 0 ? activeCount() : undefined,
+                    countTone: "water",
+                  },
+                ]}
+                onChange={(next) => router.navigate(tabPath(next))}
+              />
+              <Button size="compact" icon="chat" testID="dashboard-toggle-chat" onPress={() => chatOpen.set(!chatOpen())}>
+                {t("web.note.whiteboard.chatWithOrchestrator")}
+              </Button>
+            </View>
+          }
+        />
+        <If when={tab() === "overview"}>
+          <DashboardOverview />
+        </If>
+        <If when={tab() === "retro"}>
+          <RetroView />
+        </If>
+        <If when={tab() === "runs"}>
+          <View class="min-h-0 flex-1">
+            <RunsPage approvals={props.approvals} />
+          </View>
+        </If>
+      </View>
+      <If when={chatOpen()}>
+        <View testID="dashboard-chat-drawer" class="min-h-0 w-88 shrink-0 border-l border-line bg-side">
+          <ChannelSidePane onClose={() => chatOpen.set(false)} />
         </View>
       </If>
     </View>

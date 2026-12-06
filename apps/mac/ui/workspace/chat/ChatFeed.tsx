@@ -6,9 +6,13 @@ import type { ChatFeedItem, ChatToolStepProjection } from "@vibevalley/protocol"
 import { Button } from "../../design/Button";
 import { Icon } from "../../design/Icon";
 import { Dot } from "../../design/Tag";
+import { toast } from "../../design/toasts";
 import { mix } from "../../design/tone";
+import { api, reasonOf } from "../../infra/api";
 import { variant } from "../../infra/base/dom";
 import { act } from "../../infra/bridge";
+import { defaultOf } from "../../infra/channelMeta";
+import { useCollabSlice } from "../../infra/frame";
 import {
   formatHumanDuration,
   formatTokens,
@@ -111,6 +115,7 @@ function MessageActionBar(props: {
   readonly editable: boolean;
   readonly onRetry?: ((step: SessionEvent) => void) | undefined;
   readonly onEdit?: ((step: SessionEvent) => void) | undefined;
+  readonly onForward?: ((step: SessionEvent) => void) | undefined;
 }) {
   const timeLabel = computed(() => formatMessageTime(props.step.time));
   return (
@@ -122,6 +127,16 @@ function MessageActionBar(props: {
         <Text class="px-1 text-2xs text-faint tabular-nums">{timeLabel()}</Text>
       </If>
       <CopyTextButton testID={`chat-msg-copy-${props.step.seq}`} text={props.step.text} label={t("web.shell.chat.copyMarkdown")} />
+      <If when={props.onForward !== undefined && props.step.text.trim().length > 0}>
+        <ShellIconButton
+          compact
+          testID={`chat-msg-forward-${props.step.seq}`}
+          icon="chat"
+          size={11}
+          label={t("web.channel.sendTo", { label: "#general" })}
+          onPress={() => props.onForward?.(props.step)}
+        />
+      </If>
       <If when={props.onRetry !== undefined}>
         <ShellIconButton
           compact
@@ -238,6 +253,7 @@ export function ChatFeed(props: {
   readonly onRespondPermission: (requestId: string, decision: SessionPermissionDecision, message?: string) => void;
   readonly onRespondInteraction: (requestId: string, decision: InteractionAnswer) => void;
 }) {
+  const collab = useCollabSlice();
   let listRef: ListRef | undefined;
   let jumpingToLatest = false;
   let jumpUnlockTimer: ReturnType<typeof setTimeout> | undefined;
@@ -605,7 +621,20 @@ export function ChatFeed(props: {
                           onDiagramPress={props.onDiagramPress}
                           onGenUiAction={props.onGenUiAction}
                         />
-                        <MessageActionBar step={single().step} editable={false} onRetry={props.onRetryMessage} />
+                        <MessageActionBar
+                          step={single().step}
+                          editable={false}
+                          onRetry={props.onRetryMessage}
+                          onForward={(step) => {
+                            const text = step.text.trim();
+                            if (!text) return;
+                            const targetId = defaultOf(collab()?.chat)?.id ?? "general";
+                            void api.channel.message
+                              .send({ id: targetId, text })
+                              .then(() => toast(t("web.channel.sendTo", { label: "#general" }), "info"))
+                              .catch((err: unknown) => toast(reasonOf(err), "bad"));
+                          }}
+                        />
                       </View>
                     </If>
 
