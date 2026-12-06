@@ -325,9 +325,28 @@ export function orchestratorMood(sessions: readonly SessionView[] | undefined, a
   return phase.doing.action === "speaking_text" ? "speaking" : "thinking";
 }
 
-/** Listens to the live events; returns how to stop. */
+/** Listens to the live events; returns how to stop. Invokes `connected` on link reconnects or transport swaps (not redundantly on initial subscribe). */
 export function subscribeLive(l: (e: LiveEvent) => void, connected?: () => void) {
-  const off = transport().live(l);
-  connected?.();
-  return off;
+  let offLive = transport().live(l);
+  let wasOpen = slices.link() === "open";
+  const offLink = connected
+    ? slices.subscribeLink(() => {
+        const isOpen = slices.link() === "open";
+        if (isOpen && !wasOpen) {
+          connected();
+        }
+        wasOpen = isOpen;
+      })
+    : undefined;
+  const offTransport = onTransportChange(() => {
+    offLive();
+    offLive = transport().live(l);
+    wasOpen = slices.link() === "open";
+    connected?.();
+  });
+  return () => {
+    offLink?.();
+    offTransport();
+    offLive();
+  };
 }

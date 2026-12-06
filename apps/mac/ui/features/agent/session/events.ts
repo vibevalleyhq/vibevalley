@@ -3,7 +3,7 @@ import { defineEndpointQuery, retryRead, useQueryClient, type QueryClient } from
 import { type Accessor, createEffect, createSignal } from "../../../infra/solid";
 import { DEFAULT_RECENT_RUNS, emptyProjectionState, SessionLogs, type SessionProjectionState } from "./runs";
 
-const eventQuery = defineEndpointQuery("session.event.list", { staleTime: 5_000, gcTime: 30_000, ...retryRead });
+const eventQuery = defineEndpointQuery("session.event.list", { staleTime: 0, gcTime: 30_000, ...retryRead });
 const logScopes = new WeakMap<QueryClient, SessionLogs>();
 function logsFor(client: QueryClient) {
   const existing = logScopes.get(client);

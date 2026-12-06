@@ -40,6 +40,18 @@ function stepKindOf(step: SessionEvent): string {
 
 function stepToneOf(step: SessionEvent): string {
   if (isErrorStep(step)) return "bad";
+  if (step.type === "tool/call") {
+    switch (step.action ?? "other") {
+      case "edit_file":
+        return "leaf";
+      case "run_command":
+        return "wheat";
+      case "wait":
+        return "muted";
+      default:
+        return "water";
+    }
+  }
   const raw = spanTone(step);
   if (raw === "leaf" || raw === "wheat" || raw === "berry" || raw === "water") return raw;
   if (raw.startsWith("leaf")) return "leaf";

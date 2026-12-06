@@ -39,6 +39,10 @@ function bucketLabel(kind: "repo" | "tag" | "agent", key: string, agentName: (id
   }
 }
 
+function escapeMdInline(raw: string): string {
+  return raw.replace(/[\r\n]+/gu, " ").replace(/([\\`*_{}[\]()#<>|])/gu, "\\$1");
+}
+
 function appendBreakdown(
   lines: string[],
   title: string,
@@ -59,7 +63,7 @@ function appendBreakdown(
       bucket.medianCycleMs !== undefined
         ? ` · ${t("web.base.dashboard.retro.breakdown.medianShort", { median: retroDurationText(bucket.medianCycleMs) })}`
         : "";
-    lines.push(`- **${label}**: ${bucket.totalCount} (${meta}${median})`);
+    lines.push(`- **${escapeMdInline(label)}**: ${bucket.totalCount} (${meta}${median})`);
   }
 }
 
@@ -103,7 +107,7 @@ export function formatRetroMarkdown(report: IssueRetroReport, agentName: (id: st
     lines.push("", `## ${t("web.base.dashboard.retro.overdue.title")}`);
     for (const item of report.overdueItems) {
       const owner = [item.repo, item.agent ? agentName(item.agent) : undefined].filter(Boolean).join(" / ");
-      lines.push(`- #${item.number} ${item.title}${owner ? ` (${owner})` : ""} — +${retroDurationText(item.overdueMs)}`);
+      lines.push(`- #${item.number} ${escapeMdInline(item.title)}${owner ? ` (${escapeMdInline(owner)})` : ""} — +${retroDurationText(item.overdueMs)}`);
     }
   }
 
@@ -115,7 +119,7 @@ export function formatRetroMarkdown(report: IssueRetroReport, agentName: (id: st
         item.unresolvedCount > 0
           ? t("web.base.dashboard.retro.rework.unresolved", { n: item.unresolvedCount })
           : t("web.base.dashboard.retro.rework.allResolved");
-      lines.push(`- #${item.number} ${item.title}${owner ? ` (${owner})` : ""} — ${item.findingsCount} (${openText})`);
+      lines.push(`- #${item.number} ${escapeMdInline(item.title)}${owner ? ` (${escapeMdInline(owner)})` : ""} — ${item.findingsCount} (${openText})`);
     }
   }
 
