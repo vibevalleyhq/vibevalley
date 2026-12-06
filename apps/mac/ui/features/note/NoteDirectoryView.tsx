@@ -54,6 +54,7 @@ export function NoteDirectoryView(props: NoteDirectoryViewProps) {
   const newFilePath = signal("");
   const addingFile = signal(false);
   const deletingPath = signal<string | undefined>(undefined);
+  const pendingSwitchPath = signal<string | undefined>(undefined);
   const fileHtmlMode = signal<"preview" | "code">("preview");
 
   const sortedFiles = computed((): readonly NoteFileMeta[] => [...snapshot().files.values()].toSorted((a, b) => a.path.localeCompare(b.path)));
@@ -81,16 +82,26 @@ export function NoteDirectoryView(props: NoteDirectoryViewProps) {
     }
   });
 
-  const selectFile = (path: string) => {
-    const changed = path !== selectedPath();
+  const applySelectFile = (path: string) => {
+    const changed = path !== untracked(selectedPath);
     selectedPath.set(path);
     deletingPath.set(undefined);
+    pendingSwitchPath.set(undefined);
     if (changed) {
       fileHtmlMode.set(/\.(?:html|htm)$/iu.test(path) ? "preview" : "code");
     }
     if (!snapshot().contents.has(path)) {
       void client().readFile(path);
     }
+  };
+
+  const selectFile = (path: string) => {
+    if (path === untracked(selectedPath)) return;
+    if (props.version === undefined && untracked(dirty)) {
+      pendingSwitchPath.set(path);
+      return;
+    }
+    applySelectFile(path);
   };
 
   const saveActiveFile = () => {
@@ -290,7 +301,10 @@ export function NoteDirectoryView(props: NoteDirectoryViewProps) {
                 accessibilityLabel={activePath()}
                 rows={20}
                 value={draftContent()}
-                onInput={(v) => draftContent.set(v)}
+                disabled={props.version !== undefined}
+                onInput={(v) => {
+                  if (props.version === undefined) draftContent.set(v);
+                }}
                 class="min-h-0 flex-1 font-mono text-xs"
               />
             }
@@ -316,6 +330,18 @@ export function NoteDirectoryView(props: NoteDirectoryViewProps) {
         onConfirm={() => {
           const target = untracked(deletingPath);
           if (target !== undefined) deleteSelectedFile(target);
+        }}
+      />
+      <ConfirmDialog
+        open={pendingSwitchPath() !== undefined}
+        onClose={() => pendingSwitchPath.set(undefined)}
+        question={t("web.note.page.discard")}
+        consequences={[t("web.note.page.unsavedSwitchAsk", { path: activePath() })]}
+        confirm={t("web.note.page.discard")}
+        testid="note-file-unsaved-switch"
+        onConfirm={() => {
+          const target = untracked(pendingSwitchPath);
+          if (target !== undefined) applySelectFile(target);
         }}
       />
     </View>

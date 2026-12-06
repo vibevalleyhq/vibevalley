@@ -485,10 +485,13 @@ export function BaseView(props: BaseViewProps) {
   const quickActionsFor = (col: BaseColumn): ColumnQuickActions | undefined => {
     if (!props.onMutateView) return undefined;
     const groupable = col.kind === "select" || col.kind === "multiSelect" || col.kind === "text" || col.kind === "agentRef";
+    const currentSummaryOp = activeView()?.summaries?.find((s) => s.columnId === col.id)?.op;
     return {
       onSort: (desc) => patchActiveView((v) => ({ ...v, sorts: [{ columnId: col.id, desc }] })),
       onGroup: groupable ? () => patchActiveView((v) => ({ ...v, groupBy: col.id })) : undefined,
       onHide: col.isPrimary === true ? undefined : () => patchActiveView((v) => ({ ...v, hiddenColumns: [...new Set([...(v.hiddenColumns ?? []), col.id])] })),
+      summaryOp: currentSummaryOp,
+      onSetSummaryOp: (op) => setColumnSummaryOp(col.id, op),
     };
   };
 

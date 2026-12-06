@@ -2634,9 +2634,20 @@ export const catalogs = {
         unsaved: "未保存",
         deleteFileTitle: "删除文件？",
         deleteFileAsk: "删除文件「{path}」？",
+        unsavedSwitchAsk: "「{path}」有未保存的改动，切换文件后将丢失。",
         snapshotNote: "手动快照",
       },
-      tree: { title: "页面树", newRoot: "新建页面", newChild: "添加子页面", moveToRoot: "移到顶层", empty: "页面树里还没有笔记" },
+      tree: {
+        title: "页面树",
+        newRoot: "新建页面",
+        newChild: "添加子页面",
+        moveToRoot: "移到顶层",
+        moveUnder: "移到某页下",
+        rename: "重命名",
+        moveUp: "上移",
+        moveDown: "下移",
+        empty: "页面树里还没有笔记",
+      },
       links: {
         outgoing: "引用去向 ({n})",
         backlinks: "反向链接 ({n})",
@@ -2669,6 +2680,8 @@ export const catalogs = {
         inlineCode: "行内代码",
         strike: "删除线",
         link: "关联笔记或工单",
+        embedMenuTitle: "嵌入多维表或工单",
+        referenceIssueTitle: "引用工单",
         moveUp: "上移",
         moveDown: "下移",
         duplicate: "复制",
@@ -2837,6 +2850,7 @@ export const catalogs = {
         rowsCount: "{n} 行",
         uncategorized: "未分类",
         addSummary: "添加汇总",
+        summaryNone: "无汇总",
         summary: {
           count: "计数",
           countEmpty: "空值数",
@@ -7449,9 +7463,20 @@ export const catalogs = {
         unsaved: "Unsaved",
         deleteFileTitle: "Delete file?",
         deleteFileAsk: "Delete file “{path}”?",
+        unsavedSwitchAsk: "Unsaved changes in “{path}” will be lost if you switch files.",
         snapshotNote: "Snapshot",
       },
-      tree: { title: "Pages", newRoot: "New page", newChild: "Add subpage", moveToRoot: "Move to top level", empty: "No pages in tree yet" },
+      tree: {
+        title: "Pages",
+        newRoot: "New page",
+        newChild: "Add subpage",
+        moveToRoot: "Move to top level",
+        moveUnder: "Move under",
+        rename: "Rename",
+        moveUp: "Move up",
+        moveDown: "Move down",
+        empty: "No pages in tree yet",
+      },
       links: {
         outgoing: "Outgoing links ({n})",
         backlinks: "Backlinks ({n})",
@@ -7484,6 +7509,8 @@ export const catalogs = {
         inlineCode: "Inline code",
         strike: "Strikethrough",
         link: "Link note or issue",
+        embedMenuTitle: "Embed Base or Issue",
+        referenceIssueTitle: "Reference Issue",
         moveUp: "Move up",
         moveDown: "Move down",
         duplicate: "Duplicate",
@@ -7652,6 +7679,7 @@ export const catalogs = {
         rowsCount: "{n} rows",
         uncategorized: "Uncategorized",
         addSummary: "Add summary",
+        summaryNone: "No summary",
         summary: {
           count: "Count",
           countEmpty: "Empty",
@@ -12409,6 +12437,7 @@ export interface Messages {
   "web.note.base.summary.percentFilled": undefined;
   "web.note.base.summary.sum": undefined;
   "web.note.base.summary.unique": undefined;
+  "web.note.base.summaryNone": undefined;
   "web.note.base.table": undefined;
   "web.note.base.timeline": undefined;
   "web.note.base.toolbarFields": undefined;
@@ -12528,6 +12557,7 @@ export interface Messages {
   "web.note.doc.diagramFitView": undefined;
   "web.note.doc.diagramPreviewError": undefined;
   "web.note.doc.duplicate": undefined;
+  "web.note.doc.embedMenuTitle": undefined;
   "web.note.doc.empty": undefined;
   "web.note.doc.emptyHint": undefined;
   "web.note.doc.expandChildren": undefined;
@@ -12565,6 +12595,7 @@ export interface Messages {
   "web.note.doc.previewEmpty": { readonly entry: string | number };
   "web.note.doc.previewTitle": undefined;
   "web.note.doc.quotePlaceholder": undefined;
+  "web.note.doc.referenceIssueTitle": undefined;
   "web.note.doc.repoFilter": undefined;
   "web.note.doc.reviewDefaultColAfter": undefined;
   "web.note.doc.reviewDefaultColBefore": undefined;
@@ -12773,6 +12804,7 @@ export interface Messages {
   "web.note.page.syncing": undefined;
   "web.note.page.title": undefined;
   "web.note.page.unsaved": undefined;
+  "web.note.page.unsavedSwitchAsk": { readonly path: string | number };
   "web.note.page.viewMode": undefined;
   "web.note.preview.blocks": { readonly n: string | number };
   "web.note.preview.slides": { readonly n: string | number };
@@ -12814,9 +12846,13 @@ export interface Messages {
   "web.note.timeline.undoneOrigin": undefined;
   "web.note.timeline.versionBanner": { readonly note: string | number; readonly version: string | number };
   "web.note.tree.empty": undefined;
+  "web.note.tree.moveDown": undefined;
   "web.note.tree.moveToRoot": undefined;
+  "web.note.tree.moveUnder": undefined;
+  "web.note.tree.moveUp": undefined;
   "web.note.tree.newChild": undefined;
   "web.note.tree.newRoot": undefined;
+  "web.note.tree.rename": undefined;
   "web.note.tree.title": undefined;
   "web.note.types.base": undefined;
   "web.note.types.canvas": undefined;

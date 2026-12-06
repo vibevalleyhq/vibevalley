@@ -1,9 +1,21 @@
-import { computed, effect, signal, Text, View, type JSX } from "nsh";
-import { MenuItem, MenuSeparator } from "nsh/base";
+import { computed, effect, signal, Text, untracked, View, type JSX } from "nsh";
+import { Input, MenuItem, MenuSeparator } from "nsh/base";
+import { z } from "zod";
 
 import { t } from "@vibevalley/i18n";
-import { type DocBlock, type IssueId, type Note, NOTE_TYPES, type NoteId, type NoteType, type Suggestion, type SuggestionId } from "@vibevalley/protocol";
-import { noteId } from "@vibevalley/protocol/schema";
+import {
+  type DocBlock,
+  type DocView,
+  type IssueId,
+  type Note,
+  type NoteHistoryPreviewResult,
+  NOTE_TYPES,
+  type NoteId,
+  type NoteType,
+  type Suggestion,
+  type SuggestionId,
+} from "@vibevalley/protocol";
+import { DocBlock as DocBlockSchema, noteId } from "@vibevalley/protocol/schema";
 
 import { Button } from "../../design/Button";
 import { ConfirmDialog } from "../../design/ConfirmButton";
@@ -268,15 +280,57 @@ function NoteDetailView(props: { note: Note; versionParam: number | undefined; n
     const v = props.versionParam;
     return v !== undefined && v > 0 && v < props.note.version ? v : undefined;
   });
+  const historyPreview = signal<NoteHistoryPreviewResult | undefined>(undefined);
+  const renamingTitle = signal(false);
+  const titleDraft = signal("");
   const isHistorical = computed(() => effectiveVersion() !== undefined);
+  const readOnlyMode = computed(() => isHistorical() || historyPreview() !== undefined);
   const displayVersion = computed(() => effectiveVersion() ?? props.note.version);
   const historicalBannerText = computed(() => {
+    const snap = historyPreview();
+    if (snap !== undefined) {
+      return t("web.note.timeline.previewBanner", { summary: snap.entry?.summary ?? snap.frontiers.slice(0, 8) });
+    }
     const v = effectiveVersion();
     if (v === undefined) return "";
     const meta = props.note.versions.find((item) => item.version === v);
     const note = meta?.note ? ` — ${meta.note}` : "";
     return t("web.note.timeline.versionBanner", { version: v, note });
   });
+  const previewDocView = computed((): DocView | undefined => {
+    const snap = historyPreview();
+    if (!snap || props.note.noteType !== "doc") return undefined;
+    const docFile = snap.files.find((f) => f.path === "structure/doc.json");
+    if (!docFile) return undefined;
+    try {
+      const parsed: unknown = JSON.parse(docFile.content);
+      if (typeof parsed !== "object" || parsed === null || !("blocks" in parsed)) return undefined;
+      const checked = z.array(DocBlockSchema).safeParse(parsed.blocks);
+      if (!checked.success) return undefined;
+      return {
+        noteId: props.note.id,
+        title: props.note.title,
+        blocks: checked.data,
+        wordCount: 0,
+        slideCount: 0,
+        extractedLinks: [],
+      };
+    } catch {
+      return undefined;
+    }
+  });
+  const startHeaderRename = () => {
+    if (readOnlyMode() || busy()) return;
+    titleDraft.set(props.note.title);
+    renamingTitle.set(true);
+  };
+  const commitHeaderRename = () => {
+    const next = untracked(titleDraft).trim();
+    renamingTitle.set(false);
+    if (next && next !== props.note.title) {
+      void updateNoteMut.mutate({ id: props.note.id, title: next });
+    }
+  };
 
   const installedApplet = useInstalledNoteApplet(() => props.note.id);
   const suggestions = useNoteSuggestions(() => props.note.id);
@@ -609,9 +663,32 @@ function NoteDetailView(props: { note: Note; versionParam: number | undefined; n
                 </>
               )}
             </Each>
-            <Text testID="note-title" class="min-w-0 shrink truncate text-sm font-semibold text-ink">
-              {props.note.title}
-            </Text>
+            <If
+              when={renamingTitle()}
+              else={
+                <View
+                  role={readOnlyMode() ? undefined : "button"}
+                  testID="note-title"
+                  onPress={readOnlyMode() ? undefined : startHeaderRename}
+                  class={`min-w-0 shrink rounded-sm px-1 py-0.5 ${readOnlyMode() ? "" : "hover:bg-hover"}`}
+                >
+                  <Text class="truncate text-sm font-semibold text-ink">{props.note.title}</Text>
+                </View>
+              }
+            >
+              <Input
+                testID="note-title-input"
+                value={titleDraft()}
+                autoFocus
+                onChange={(e) => titleDraft.set(e.value)}
+                onSubmit={commitHeaderRename}
+                onBlur={commitHeaderRename}
+                onKeyDown={(e) => {
+                  if (e.key === "Escape") renamingTitle.set(false);
+                }}
+                class="h-7 min-w-36 max-w-80 rounded-md border border-accent bg-page px-2 text-sm font-semibold text-ink"
+              />
+            </If>
             <If when={suggestingOwnEdits()}>
               <View
                 testID="note-suggest-mode"
@@ -627,9 +704,22 @@ function NoteDetailView(props: { note: Note; versionParam: number | undefined; n
         </>
       </PageHeader>
 
-      <If when={isHistorical()}>
-        <Banner testID="note-version-banner" icon="clock">
-          {historicalBannerText()}
+      <If when={readOnlyMode()}>
+        <Banner tone="info" edge icon="clock" testID="note-version-banner">
+          <View class="flex-row items-center justify-between gap-2">
+            <Text class="min-w-0 flex-1 truncate text-xs font-medium text-muted">{historicalBannerText()}</Text>
+            <Button
+              size="compact"
+              tone="quiet"
+              testID="note-version-back-live"
+              onPress={() => {
+                historyPreview.set(undefined);
+                if (isHistorical()) router.navigate(noteHref(props.note.id));
+              }}
+            >
+              {t("web.note.timeline.backToLive")}
+            </Button>
+          </View>
         </Banner>
       </If>
 
@@ -669,17 +759,18 @@ function NoteDetailView(props: { note: Note; versionParam: number | undefined; n
                 <If when={props.note.noteType === "doc"}>
                   <BlockDocView
                     note={props.note}
-                    docView={ready(docView, undefined)}
+                    docView={previewDocView() ?? ready(docView, undefined)}
                     notes={props.notes}
                     issues={issuesList()}
                     links={ready(links, undefined)}
                     presences={presence.peers()}
                     busy={busy()}
+                    readOnly={readOnlyMode()}
                     savedAt={savedAt()}
-                    onSaveDoc={saveDoc}
-                    onAppendBlock={appendBlock}
-                    onRenameTitle={(title: string) => updateNoteMut.mutate({ id: props.note.id, title }).then(() => undefined)}
-                    onCreateIssueFromBlock={createIssueFromBlock}
+                    onSaveDoc={readOnlyMode() ? () => undefined : saveDoc}
+                    onAppendBlock={readOnlyMode() ? undefined : appendBlock}
+                    onRenameTitle={readOnlyMode() ? undefined : (title: string) => updateNoteMut.mutate({ id: props.note.id, title }).then(() => undefined)}
+                    onCreateIssueFromBlock={readOnlyMode() ? undefined : createIssueFromBlock}
                     onOpenNote={(nid: NoteId) => router.navigate(noteHref(nid))}
                     onOpenIssue={(iid: IssueId) => router.navigate(`/issues/${encodeURIComponent(iid)}`)}
                     onOpenPresenter={() => router.navigate(presenterHref({ id: props.note.id, version: effectiveVersion() }))}
@@ -694,42 +785,67 @@ function NoteDetailView(props: { note: Note; versionParam: number | undefined; n
                     issues={issuesList()}
                     activeSheetId={activeSheetId()}
                     activeViewId={activeViewId()}
-                    busy={busy()}
+                    busy={busy() || readOnlyMode()}
                     onSearch={(q: string) => baseQuery.set(q)}
                     onSelectView={(sid: string, vid: string | undefined) => {
                       activeSheetId.set(sid || undefined);
                       activeViewId.set(vid || undefined);
                     }}
-                    onUpsertRow={baseActions.upsertRow}
-                    onMutateColumn={baseActions.mutateColumn}
-                    onMutateView={baseActions.mutateView}
-                    onMutateRow={baseActions.mutateRow}
-                    onSetRowInTree={baseActions.setRowInTree}
-                    onRunAgentColumn={baseActions.runAgentColumn}
+                    onUpsertRow={readOnlyMode() ? () => undefined : baseActions.upsertRow}
+                    onMutateColumn={readOnlyMode() ? undefined : baseActions.mutateColumn}
+                    onMutateView={readOnlyMode() ? undefined : baseActions.mutateView}
+                    onMutateRow={readOnlyMode() ? undefined : baseActions.mutateRow}
+                    onSetRowInTree={readOnlyMode() ? undefined : baseActions.setRowInTree}
+                    onRunAgentColumn={readOnlyMode() ? async () => undefined : baseActions.runAgentColumn}
                     onOpenNote={(nid: NoteId) => router.navigate(noteHref(nid))}
                     onOpenIssue={(iid: IssueId) => router.navigate(`/issues/${encodeURIComponent(iid)}`)}
-                    onCreatePageForRow={baseActions.createPageForRow}
+                    onCreatePageForRow={readOnlyMode() ? undefined : baseActions.createPageForRow}
                   />
                 </If>
                 <If when={props.note.noteType === "canvas"}>
                   <CanvasView
                     note={props.note}
+                    version={effectiveVersion()}
                     presence={presence}
                     onRefresh={() => void queries.invalidateTags([resourceTag.note(props.note.id), resourceTag.notes()])}
                     onOpenChat={() => railOpen.set(true)}
                   />
                 </If>
                 <If when={props.note.noteType === "media"}>
-                  <MediaView note={props.note} onOpenIssue={(iid: IssueId) => router.navigate(`/issues/${encodeURIComponent(iid)}`)} />
+                  <MediaView
+                    note={props.note}
+                    version={effectiveVersion()}
+                    onOpenIssue={(iid: IssueId) => router.navigate(`/issues/${encodeURIComponent(iid)}`)}
+                  />
                 </If>
               </>
             }
           >
-            <NoteDirectoryView noteId={props.note.id} onOpenNote={(nid: NoteId) => router.navigate(noteHref(nid))} />
+            <NoteDirectoryView noteId={props.note.id} version={effectiveVersion()} onOpenNote={(nid: NoteId) => router.navigate(noteHref(nid))} />
           </If>
         </View>
 
-        <HistoryPanel noteId={props.note.id} open={historyOpen()} onClose={() => historyOpen.set(false)} />
+        <HistoryPanel
+          noteId={props.note.id}
+          open={historyOpen()}
+          selectedVersion={effectiveVersion()}
+          onPickVersion={(version) => {
+            historyPreview.set(undefined);
+            router.navigate(noteHref(props.note.id, version));
+          }}
+          onPreview={(snap) => historyPreview.set(snap)}
+          onForked={(forked) => {
+            historyPreview.set(undefined);
+            router.navigate(noteHref(forked.id));
+          }}
+          onChanged={() => {
+            void queries.invalidateTags([...resourceTag.noteAll(props.note.id), resourceTag.notes()]);
+          }}
+          onClose={() => {
+            historyPreview.set(undefined);
+            historyOpen.set(false);
+          }}
+        />
 
         <If when={railOpen()}>
           <View testID="note-rail" accessibilityLabel={t("web.note.page.rail")} class="h-full w-84 shrink-0 border-l border-line bg-side">

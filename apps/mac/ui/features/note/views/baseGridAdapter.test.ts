@@ -97,6 +97,26 @@ describe("baseGridAdapter", () => {
     });
   });
 
+  test("regression: scrolled VvBaseGrid cell and header anchors subtract horizontal and vertical scroll offsets", () => {
+    expect(computeGridCellAnchor(columns, 5, 2, 36, undefined, { x: 120, y: 72 })).toEqual({
+      x: VV_BASE_GRID_ROW_INDEX_WIDTH + 240 + 140 - 120,
+      y: VV_BASE_GRID_HEADER_HEIGHT + 5 * 36 - 72,
+      width: 160,
+      height: 36,
+    });
+    expect(computeGridHeaderAnchor(columns, "done", undefined, { x: 120, y: 72 })).toEqual({
+      x: VV_BASE_GRID_ROW_INDEX_WIDTH + 240 + 140 - 120,
+      width: 160,
+    });
+    // Clamps to grid origin / header height when scrolled past the cell
+    expect(computeGridCellAnchor(columns, 1, 0, 36, undefined, { x: 500, y: 500 })).toEqual({
+      x: 0,
+      y: VV_BASE_GRID_HEADER_HEIGHT,
+      width: 240,
+      height: 36,
+    });
+  });
+
   test("BaseTableGrid wires native VvBaseGrid props, cell edit overlay, header menu, resize, and inline add-row", async () => {
     const app = await open("./baseNativeGrid.story.tsx", {
       width: 960,

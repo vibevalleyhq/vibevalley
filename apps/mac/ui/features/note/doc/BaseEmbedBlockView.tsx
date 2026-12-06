@@ -432,7 +432,7 @@ export function BaseEmbedBlockView(props: {
                               style={{ width: colWidth(col()) }}
                             >
                               <Text class="min-w-0 flex-1 truncate text-2xs font-semibold text-muted">{col().name}</Text>
-                              <If when={activeSort()}>{(s) => <Text class="font-mono text-2xs text-accent">{s().desc ? "↓" : "↑"}</Text>}</If>
+                              <If when={activeSort()}>{(s) => <Icon name={s().desc ? "moveDown" : "moveUp"} size={11} tone="accent" />}</If>
                             </View>
                           );
                         }}

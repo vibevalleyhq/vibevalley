@@ -32,6 +32,7 @@ import {
   toVvBaseGridColumns,
   toVvBaseGridRows,
   VV_BASE_GRID_HEADER_HEIGHT,
+  type GridScrollOffset,
   type ResolvedBaseGridCell,
 } from "./baseGridAdapter";
 import { columnKindIcon, columnWidthPx, summaryOpLabel } from "./baseModel";
@@ -143,9 +144,11 @@ function renderGridCellControl(
 
 function renderNativeGrid(props: BaseTableGridProps, Grid: (gridProps: VvBaseGridProps) => JSX.Element) {
   const liveColWidths = signal<ReadonlyMap<string, number>>(new Map());
+  const scrollOffset = signal<GridScrollOffset>({ x: 0, y: 0 });
   const pressedAnchor = signal<
     { readonly rowId: string; readonly colId: string; readonly x: number; readonly y: number; readonly width: number; readonly height: number } | undefined
   >(undefined);
+  const pressedHeaderAnchor = signal<{ readonly colId: string; readonly x: number; readonly width: number } | undefined>(undefined);
   const activeHeaderColId = signal<string | undefined>(undefined);
 
   const summaryTextByCol = computed(() => {
@@ -173,7 +176,7 @@ function renderNativeGrid(props: BaseTableGridProps, Grid: (gridProps: VvBaseGri
     const anchor =
       pressed && pressed.rowId === row.id && pressed.colId === col.id
         ? { x: pressed.x, y: pressed.y, width: pressed.width, height: pressed.height }
-        : computeGridCellAnchor(props.columns, rowIdx, colIdx, props.rowHeight, liveColWidths());
+        : computeGridCellAnchor(props.columns, rowIdx, colIdx, props.rowHeight, liveColWidths(), scrollOffset());
     return anchor ? { row, col, anchor } : undefined;
   });
 
@@ -181,7 +184,13 @@ function renderNativeGrid(props: BaseTableGridProps, Grid: (gridProps: VvBaseGri
     const colId = activeHeaderColId();
     if (colId === undefined) return undefined;
     const col = props.columns.find((c) => c.id === colId);
-    const anchor = col ? computeGridHeaderAnchor(props.columns, col.id, liveColWidths()) : undefined;
+    const pressedHdr = pressedHeaderAnchor();
+    const anchor =
+      col && pressedHdr && pressedHdr.colId === col.id
+        ? { x: pressedHdr.x, width: pressedHdr.width }
+        : col
+          ? computeGridHeaderAnchor(props.columns, col.id, liveColWidths(), scrollOffset())
+          : undefined;
     return col && anchor ? { col, anchor } : undefined;
   });
 
@@ -216,8 +225,14 @@ function renderNativeGrid(props: BaseTableGridProps, Grid: (gridProps: VvBaseGri
             }}
             onPressHeader={(ev) => {
               if (props.onMutateColumn !== undefined || props.onMutateViewDefined) {
+                pressedHeaderAnchor.set({ colId: ev.colId, x: ev.anchorX, width: ev.anchorW });
                 activeHeaderColId.set(ev.colId);
               }
+            }}
+            onScroll={(ev) => {
+              pressedAnchor.set(undefined);
+              pressedHeaderAnchor.set(undefined);
+              scrollOffset.set({ x: ev.scrollX, y: ev.scrollY });
             }}
             onResizeColumn={(ev) => {
               const width = Math.max(80, Math.min(640, Math.round(ev.width)));
@@ -278,7 +293,10 @@ function renderNativeGrid(props: BaseTableGridProps, Grid: (gridProps: VvBaseGri
               >
                 <ColumnSchemaPopover
                   defaultOpen
-                  onDismiss={() => activeHeaderColId.set(undefined)}
+                  onDismiss={() => {
+                    pressedHeaderAnchor.set(undefined);
+                    activeHeaderColId.set(undefined);
+                  }}
                   noteId={props.noteId}
                   sheetId={props.sheetId}
                   column={hdr().col}

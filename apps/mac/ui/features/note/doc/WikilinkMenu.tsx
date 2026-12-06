@@ -70,11 +70,11 @@ export function WikilinkMenu(props: WikilinkMenuProps) {
   const headerLabel = () => {
     switch (props.mode) {
       case "embed":
-        return "Embed Base or Issue";
+        return t("web.note.doc.embedMenuTitle");
       case "issue":
-        return "Reference Issue";
+        return t("web.note.doc.referenceIssueTitle");
       case "wikilink":
-        return "Link Note or Issue";
+        return t("web.note.doc.link");
     }
   };
 
