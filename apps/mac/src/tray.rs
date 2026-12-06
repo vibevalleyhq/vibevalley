@@ -392,6 +392,8 @@ mod tests {
             id: SessionId::from("s-1"),
             controller: SessionController::IssueBoard,
             role: Some(AgentRole::Worker),
+            subject: None,
+            mode: None,
             name: "w1".into(),
             profile: None,
             runtime: "codex".into(),

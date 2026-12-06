@@ -749,6 +749,8 @@ mod tests {
             id: id.into(),
             controller: SessionController::IssueBoard,
             role: Some(AgentRole::Worker),
+            subject: None,
+            mode: None,
             name: "阿狐".into(),
             profile: Some(agent_id.into()),
             runtime: runtime.into(),
