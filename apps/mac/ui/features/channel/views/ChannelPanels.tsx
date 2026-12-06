@@ -26,7 +26,7 @@ import { useLatest } from "../../../infra/state/atom";
 import { useIntents } from "../../../infra/state/intent";
 import { NoteCard } from "../../note";
 import { archiveSet, markState, notifySet, sameMessage, setMark, useMarkedChat } from "../model/marks";
-import { channelLabel, chatPath, directPeerOf, issueThreadOf, messagePath, threadOwnerOf, threadsIn, threadTitle, topsOf } from "../model/places";
+import { channelLabel, chatPath, directPeerOf, issueThreadOf, messagePath, threadOwnerOf, threadsIn, threadTitle, topsOf, unreadIn } from "../model/places";
 import { BarButton, orchestratorMoodLabels } from "./ChannelSidebar";
 import { Composer, FileDrop } from "./Composer";
 import { notifyOptions } from "./Dialogs";
@@ -474,6 +474,9 @@ function ThreadItem(props: { thread: Channel; title: string; onOpen: () => void 
             <View class="flex-row items-center gap-1.5">
               <Icon name="thread" size={14} />
               <Text class="min-w-0 flex-1 truncate text-sm font-medium text-ink">{props.title}</Text>
+              <If when={unreadIn(props.thread) > 0}>
+                <CountPill count={unreadIn(props.thread)} hoverBright />
+              </If>
               <Text class="shrink-0 text-xs text-muted tabular-nums">{t("web.channel.replies", { n: props.thread.replies })}</Text>
             </View>
             <If when={props.thread.last}>

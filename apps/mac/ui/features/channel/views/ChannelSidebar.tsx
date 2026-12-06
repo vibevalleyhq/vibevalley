@@ -141,6 +141,28 @@ export function Sidebar(props: { channel: Channel | undefined; thread: Channel |
   const filter = signal<ChatFilter>("all");
   const menuOpen = signal(false);
   const items = computed(() => sidebarChannelsOf(chat(), filter()));
+  const categoryGroups = computed(() => {
+    const list = items();
+    const uncategorized: Channel[] = [];
+    const byCategory = new Map<string, Channel[]>();
+    for (const c of list) {
+      const cat = c.category?.trim();
+      if (!cat) {
+        uncategorized.push(c);
+      } else {
+        const bucket = byCategory.get(cat);
+        if (bucket) bucket.push(c);
+        else byCategory.set(cat, [c]);
+      }
+    }
+    return {
+      uncategorized,
+      groups: [...byCategory.entries()].map(([name, channels]) => ({
+        name,
+        channels,
+      })),
+    };
+  });
   const archived = computed(() => archivedOf(chat()));
   const totalUnread = computed(() => unreadTotal(collab()?.channelSummary));
   const unreadOf = (c: Channel) => unreadUnder(c, collab()?.channelSummary);
@@ -267,8 +289,30 @@ export function Sidebar(props: { channel: Channel | undefined; thread: Channel |
             {t("web.channel.emptyList")}
           </Text>
         </If>
-        <Each of={items()} key={(c) => c.id}>
+        <Each of={categoryGroups().uncategorized} key={(c) => c.id}>
           {(c) => <ChannelRow channel={c()} here={c().id === props.channel?.id} unread={unreadOf(c())} lacks={lacks()} onClick={() => go(c())} />}
+        </Each>
+        <Each of={categoryGroups().groups} key={(g) => g.name}>
+          {(group) => {
+            const groupUnread = computed(() => group().channels.reduce((sum, c) => sum + unreadOf(c), 0));
+            return (
+              <SidebarSection
+                title={group().name}
+                count={group().channels.length}
+                collapsedBadge={
+                  <If when={groupUnread() > 0}>
+                    <Count n={groupUnread()} />
+                  </If>
+                }
+                testID={`side-section-cat-${group().name}`}
+                class="mt-2 px-1"
+              >
+                <Each of={group().channels} key={(c) => c.id}>
+                  {(c) => <ChannelRow channel={c()} here={c().id === props.channel?.id} unread={unreadOf(c())} lacks={lacks()} onClick={() => go(c())} />}
+                </Each>
+              </SidebarSection>
+            );
+          }}
         </Each>
         <If when={filter() !== "group"}>
           <LocalAgentsSection

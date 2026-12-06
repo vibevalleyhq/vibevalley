@@ -1,19 +1,24 @@
-import { computed, effect, keymap, signal, Text, untracked, View, windowSize } from "nsh";
+import { Clipboard, computed, effect, keymap, signal, Text, untracked, View, windowSize } from "nsh";
 
 import { t } from "@vibevalley/i18n";
-import { type Channel } from "@vibevalley/protocol";
+import { type Channel, isHumanParticipant } from "@vibevalley/protocol";
 
 import { Dialog, hasOpenModal } from "../../../design/Dialog";
 import { TextInput } from "../../../design/Field";
+import { Icon } from "../../../design/Icon";
 import type { IconName } from "../../../design/icons";
 import { layers } from "../../../design/layerStack";
 import { MoreMenu, type MoreItem } from "../../../design/MoreMenu";
 import { Splitter, usePaneWidth } from "../../../design/Splitter";
 import { Tabs } from "../../../design/Tabs";
 import { Bubble } from "../../../design/Tip";
+import { toast } from "../../../design/toasts";
 import { useActive } from "../../../infra/base/activity";
 import { Keyed } from "../../../infra/base/dom";
+import { workbenchClock } from "../../../infra/base/format";
+import { followed } from "../../../infra/channelFollow";
 import { channelOf } from "../../../infra/channelMeta";
+import { useLiveVoice } from "../../../infra/liveVoice";
 import { ready, settingsQuery, useQuery } from "../../../infra/query";
 import { fixOf } from "../../../infra/readiness";
 import { useRouter } from "../../../infra/router";
@@ -244,8 +249,29 @@ function ChannelMain(props: { channel: Channel | undefined; point: number | unde
       icon: "audio",
       onSelect: () => setListenToReports(!untracked(listenToReports)),
     });
+    items.push({
+      key: "export-markdown",
+      label: t("web.shell.chat.copyMarkdown"),
+      icon: "copy",
+      onSelect: () => {
+        const ch = props.channel;
+        if (!ch) return;
+        const msgs = followed.get(ch.id).messages.filter((m) => m.deleted === undefined);
+        const lines: string[] = [`# ${channelLabel(ch)}`, ""];
+        for (const m of msgs) {
+          const author = isHumanParticipant(m.from) ? t("web.channel.messages.user") : m.name;
+          lines.push(`### ${author} (${workbenchClock(m.at)})`, "", m.text, "");
+        }
+        void Clipboard.writeText(lines.join("\n"));
+        toast(t("web.base.rich.copied"), "info");
+      },
+    });
     items.push({ key: "settings", label: t("web.channel.settings"), icon: "settings", onSelect: () => settings.set(true) });
     return items;
+  });
+  const liveVoice = useLiveVoice({
+    id: () => `channel-${props.channel?.id ?? "general"}`,
+    onError: (why) => toast(why, "bad"),
   });
   return (
     <View
@@ -299,6 +325,28 @@ function ChannelMain(props: { channel: Channel | undefined; point: number | unde
               />
             </View>
           </If>
+          <If when={listenToReports()}>
+            <View
+              role="button"
+              testID="channel-listen-reports-pill"
+              accessibilityLabel={t("web.channel.listenReportsActive")}
+              tooltip={<Bubble text={t("web.channel.listenReportsActive")} />}
+              onPress={() => setListenToReports(false)}
+              class="h-6 shrink-0 flex-row items-center gap-1 rounded-full bg-selected px-2 hover:bg-hover"
+            >
+              <Icon name="audio" size={12} tone="accent" />
+              <Text class="text-2xs font-medium text-accent">{t("web.channel.listenReports")}</Text>
+            </View>
+          </If>
+          <BarButton
+            icon="record"
+            size={14}
+            testid="channel-live-voice"
+            label={t("web.note.whiteboard.meeting.liveAssistant")}
+            pressed={liveVoice.active()}
+            disabled={liveVoice.busy()}
+            onPress={() => void (liveVoice.active() ? liveVoice.stop() : liveVoice.start())}
+          />
           <BarButton
             icon="search"
             size={16}
