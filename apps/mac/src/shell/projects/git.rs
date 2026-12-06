@@ -235,10 +235,8 @@ impl Shell {
                 view.update(cx, |v, cx| v.reload(cx));
             }
         }
-        if self.workspace.ws.active_id() == Some(id)
-            && let Some(diff) = &self.chrome.code_viewport.diff
-        {
-            diff.update(cx, |v, cx| v.reload(cx));
+        if self.workspace.ws.active_id() == Some(id) {
+            self.chrome.code_viewport_registry.reload_active_diff(cx);
         }
     }
 

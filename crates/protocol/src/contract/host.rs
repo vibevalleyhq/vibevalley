@@ -144,14 +144,6 @@ crate::wire_types! {
     }
 }
 
-crate::wire_enum! {
-    pub enum HostCodeViewportKind {
-        Empty => "empty",
-        Diff => "diff",
-        File => "file",
-    }
-}
-
 crate::wire_types! {
     #[derive(Default)]
     pub struct HostCodeCommitFilesPayload {
@@ -384,45 +376,6 @@ crate::wire_types! {
         /// Activates a repository or worktree path for `/code` without navigating to `/workspace`.
         CodeSelectPath {
             path: String,
-        },
-        /// Synchronizes the native GPUI right-pane viewport (DiffView / FileViewer) on `/code`.
-        CodeViewport {
-            active: bool,
-            left: f32,
-            top: f32,
-            kind: HostCodeViewportKind,
-            #[serde(default)]
-            path: Option<String>,
-            #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-            #[cfg_attr(feature = "ts-gen", ts(as = "Option<bool>", optional))]
-            staged: bool,
-            #[serde(default)]
-            commit_id: Option<String>,
-            #[serde(default)]
-            mode: Option<String>,
-            #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-            #[cfg_attr(feature = "ts-gen", ts(as = "Option<bool>", optional))]
-            ignore_whitespace: bool,
-            #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-            #[cfg_attr(feature = "ts-gen", ts(as = "Option<bool>", optional))]
-            word_wrap: bool,
-        },
-        /// Synchronizes the native GPUI Metal whiteboard viewport hosted inside `/notes`.
-        WhiteboardViewport {
-            active: bool,
-            left: f32,
-            top: f32,
-            width: f32,
-            height: f32,
-            #[serde(default)]
-            note_id: Option<String>,
-            #[serde(default)]
-            title: Option<String>,
-            #[serde(default)]
-            seq: i64,
-            #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-            #[cfg_attr(feature = "ts-gen", ts(as = "Option<bool>", optional))]
-            read_only: bool,
         },
 
         PaletteQuery {
@@ -1596,7 +1549,6 @@ crate::typescript::module! {
     HostGitWorktree,
     HostGitCommit,
     HostGitPanelFrame,
-    HostCodeViewportKind,
     HostCodeCommitFilesPayload,
     HostCodeSearchFilesPayload,
     HostPaletteMode,

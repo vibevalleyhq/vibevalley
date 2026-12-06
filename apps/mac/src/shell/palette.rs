@@ -24,6 +24,7 @@ impl Shell {
                 HostedEvent::Action(a) => this.on_action(a.clone(), window, cx),
                 HostedEvent::HostCall { op, reply } => this.host_call(op.clone(), reply.clone(), window, cx),
                 HostedEvent::Ready => this.refresh_palette(cx),
+                HostedEvent::ContentReady => {}
             });
             self.overlays.palette = Some(Palette {
                 view,

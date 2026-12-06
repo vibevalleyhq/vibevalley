@@ -19,13 +19,21 @@ fn dispatch_key(window: &mut Window, key: &'static str, cx: &mut Context<Shell>)
 
 impl Render for Shell {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let _frame_span = crate::hosted::perf::span("ui", "Shell::render");
         let vdp_on = crate::vdp_bus::vdp_enabled();
         let frame_start = std::time::Instant::now();
         if should_ensure_workspace_panes(self.chrome.is_workspace()) {
+            let _span = crate::hosted::perf::span("ui", "Shell::ensure_panes");
             self.ensure_panes(window, cx);
         }
-        self.sync_sidebar(cx);
-        self.sync_inspector(window, cx);
+        {
+            let _span = crate::hosted::perf::span("ui", "Shell::sync_sidebar");
+            self.sync_sidebar(cx);
+        }
+        {
+            let _span = crate::hosted::perf::span("ui", "Shell::sync_inspector");
+            self.sync_inspector(window, cx);
+        }
         self.ensure_devtools_overlay(window, cx);
         let colors = Ui::get(cx).colors.clone();
         let sidebar_w: Pixels = px(self.chrome.sidebar_width);
@@ -59,9 +67,11 @@ impl Render for Shell {
                 )
         });
         let launch = self.overlays.launch.clone().map(|o| div().absolute().inset_0().occlude().child(o));
-        // Until the workbench page commits its first frame the window would show a bare page colour; when no launch scene covers it
-        // (VDP and later windows), paint the rail and page so the hand-off has no blank flash.
-        let boot_placeholder = (launch.is_none() && !self.workspace.workbench_ready).then(|| {
+        // Until the workbench page commits its first frame with applied data the window would show a bare page colour;
+        // when no launch scene covers it (VDP, motion=off, and later windows), paint the rail and page in the real theme
+        // so the hand-off has no blank flash.
+        let workbench_painted = self.chrome.workbench.read(cx).has_content() || self.workspace.workbench_content_fallback;
+        let boot_placeholder = (launch.is_none() && !workbench_painted).then(|| {
             div().absolute().inset_0().flex().flex_row().bg(colors.bg).child(
                 div()
                     .w(px(self.chrome.global_rail_width))
@@ -86,15 +96,10 @@ impl Render for Shell {
         let raise_workbench = should_raise_workbench_overlay(
             self.chrome.modal_overlay,
             active_surface == ActiveNativeSurface::Workspace,
-            matches!(
-                active_surface,
-                ActiveNativeSurface::Code | ActiveNativeSurface::Whiteboard | ActiveNativeSurface::Farm
-            ),
+            active_surface == ActiveNativeSurface::Farm,
         );
         let unoccluded = launch.is_none() && !palette_open && !raise_workbench;
-        let code_file_shown = unoccluded
-            && active_surface == ActiveNativeSurface::Code
-            && matches!(self.chrome.code_viewport.kind, vibevalley_protocol::HostCodeViewportKind::File);
+        let code_file_shown = unoccluded && self.chrome.is_code();
         self.sync_file_viewer_occlusion(unoccluded && active_surface == ActiveNativeSurface::Workspace, code_file_shown, cx);
         let workbench_layer = div().size_full().child(self.chrome.workbench.clone());
         let divider = |id: &'static str, sidebar: bool, cx: &mut Context<Self>| {
@@ -216,42 +221,6 @@ impl Render for Shell {
                     .child(slot.view.clone())
                     .into_any_element()
             }),
-            ActiveNativeSurface::Code => {
-                let vp = &self.chrome.code_viewport;
-                let content = match vp.kind {
-                    vibevalley_protocol::HostCodeViewportKind::Diff => vp.diff.as_ref().map(|v| div().size_full().child(v.clone())),
-                    vibevalley_protocol::HostCodeViewportKind::File => vp.file.as_ref().map(|(_, v)| div().size_full().child(v.clone())),
-                    vibevalley_protocol::HostCodeViewportKind::Empty => None,
-                };
-                Some(
-                    div()
-                        .id("native-code-viewport")
-                        .occlude()
-                        .absolute()
-                        .top(px(vp.top))
-                        .bottom_0()
-                        .right_0()
-                        .left(px(vp.left))
-                        .bg(colors.bg)
-                        .children(content)
-                        .into_any_element(),
-                )
-            }
-            ActiveNativeSurface::Whiteboard => {
-                let vp = &self.chrome.whiteboard_viewport;
-                Some(
-                    div()
-                        .id("native-whiteboard-viewport")
-                        .occlude()
-                        .absolute()
-                        .left(px(vp.left))
-                        .top(px(vp.top))
-                        .w(px(vp.width))
-                        .h(px(vp.height))
-                        .children(vp.view.clone())
-                        .into_any_element(),
-                )
-            }
         };
         let (workbench_below, workbench_above) = if raise_workbench {
             (None, Some(workbench_layer))
@@ -491,7 +460,22 @@ impl Render for Shell {
         let duration_us = frame_start.elapsed().as_micros() as u64;
         let ms = duration_us as f64 / 1000.0;
         let vp = window.viewport_size();
-        crate::hosted::perf::record_shell_frame(f32::from(vp.width), f32::from(vp.height), ms);
+        if crate::hosted::perf::record_shell_frame(f32::from(vp.width), f32::from(vp.height), ms) {
+            let wb_entity = self.chrome.workbench.downgrade();
+            // Frame 1 (`OpeningView` / themed placeholder) is being drawn now. Once Metal presents it,
+            // mark `first_frame_painted` and kick off the workbench engine on the next run-loop turn
+            // via an async timer (never relying on a second GPU redraw being requested).
+            window.on_next_frame(move |_, cx| {
+                crate::hosted::perf::mark_first_frame_painted();
+                cx.spawn(async move |cx| {
+                    cx.background_executor().timer(std::time::Duration::from_millis(1)).await;
+                    let t_start = std::time::Instant::now();
+                    let _ = wb_entity.update(cx, |v, cx| v.start(cx));
+                    crate::hosted::perf::record_boot_stage("shell_workbench_start", t_start.elapsed().as_secs_f64() * 1_000.0);
+                })
+                .detach();
+            });
+        }
         if ms >= crate::hosted::SEVERE_STALL_MS {
             tracing::warn!(
                 target: "perf.long_task",

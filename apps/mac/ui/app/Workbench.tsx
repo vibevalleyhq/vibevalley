@@ -28,7 +28,6 @@ import { safeLastContentPath } from "../infra/state/contentNav";
 import { prefsNow } from "../infra/state/prefs";
 import { isStorageHydrated } from "../infra/state/storage";
 import { defineStored } from "../infra/state/stored";
-import { nativeCanvasActive } from "../infra/state/voiceHud";
 import { isVdpEnabled, useVdpNode } from "../infra/vdpProbe";
 import { WorkbenchDesignHost } from "./DesignHost";
 import { places } from "./places";
@@ -181,13 +180,13 @@ const routes: readonly RouteDefinition[] = [
 ];
 
 function isNativeSurfacePath(pathname: string): boolean {
-  return pathname === "/workspace" || pathname === "/code" || pathname.startsWith("/code/") || pathname === "/farm" || pathname.startsWith("/farm/");
+  return pathname === "/workspace" || pathname === "/farm" || pathname.startsWith("/farm/");
 }
 
 function WorkbenchSurface() {
   let pageRef: ViewRef | undefined;
   const location = useLocation();
-  const transparentOverlay = () => readHostParams().globalShell && hasOpenModal() && (isNativeSurfacePath(location().pathname) || nativeCanvasActive());
+  const transparentOverlay = () => readHostParams().globalShell && hasOpenModal() && isNativeSurfacePath(location().pathname);
   useVdpNode({
     testId: "workbench-page",
     role: "main",

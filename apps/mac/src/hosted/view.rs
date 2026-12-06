@@ -20,6 +20,8 @@ pub enum HostedEvent {
     Action(Action),
     /// The view's script (re)started: it has no frames, push them all.
     Ready,
+    /// The view committed its first real frame after applying host/bridge state.
+    ContentReady,
     /// A decoded `host.*` bridge call answered by the shell on the UI thread.
     HostCall {
         op: vibevalley_protocol::HostOp,
@@ -379,6 +381,7 @@ impl HostedView {
         if is_workbench {
             super::perf::mark_workbench_commit(true);
         }
+        cx.emit(HostedEvent::ContentReady);
         cx.notify();
     }
 
@@ -390,6 +393,11 @@ impl HostedView {
 
     pub fn view_name(&self) -> &str {
         &self.view
+    }
+
+    /// Registers a native GPUI component factory (`nsh` `nativeComponent`) on this view's `AppView`.
+    pub fn register_component(&self, name: &str, factory: nsh_platform_gpui::ComponentFactory, cx: &App) {
+        self.app.read(cx).register_component(name, factory);
     }
 
     /// Sends event `E` to the view's script.

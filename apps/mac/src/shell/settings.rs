@@ -50,9 +50,14 @@ impl Shell {
         settings.inspector_open = self.chrome.inspector_open;
         settings.inspector_width = self.chrome.inspector_width;
         settings.last_route = self.chrome.last_route.clone();
+        let db_path = crate::host::Storage::configured().database;
         Self::bg_tokio(
             cx,
-            async move { vibevalley_workspace::persist::save_setting(&*store, SETTINGS_KEY, &settings).await },
+            async move {
+                let res = vibevalley_workspace::persist::save_setting(&*store, SETTINGS_KEY, &settings).await;
+                let _ = v_core::task::blocking(move || crate::theme::save_boot_settings(&db_path, &settings)).await;
+                res
+            },
             |_, r, _| {
                 if let Err(e) = r {
                     tracing::warn!(error = %e, "failed to save settings");

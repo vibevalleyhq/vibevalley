@@ -2645,7 +2645,6 @@ export const HostGitPanelFrame = z.object({
   error: z.exactOptional(z.string()),
   busy: z.boolean(),
 }) satisfies Codec<T.HostGitPanelFrame>;
-export const HostCodeViewportKind = z.enum(T.HostCodeViewportKindValues) satisfies Codec<T.HostCodeViewportKind>;
 export const HostCodeCommitFilesPayload = z.object({
   commitId: z.string(),
 }) satisfies Codec<T.HostCodeCommitFilesPayload>;
@@ -2824,29 +2823,6 @@ export const HostAction = z.discriminatedUnion("type", [z.object({
 }), z.object({
   type: z.literal("code_select_path"),
   path: z.string(),
-}), z.object({
-  type: z.literal("code_viewport"),
-  active: z.boolean(),
-  left: z.number(),
-  top: z.number(),
-  kind: HostCodeViewportKind,
-  path: z.exactOptional(z.string()),
-  staged: z.exactOptional(z.boolean()),
-  commit_id: z.exactOptional(z.string()),
-  mode: z.exactOptional(z.string()),
-  ignore_whitespace: z.exactOptional(z.boolean()),
-  word_wrap: z.exactOptional(z.boolean()),
-}), z.object({
-  type: z.literal("whiteboard_viewport"),
-  active: z.boolean(),
-  left: z.number(),
-  top: z.number(),
-  width: z.number(),
-  height: z.number(),
-  note_id: z.exactOptional(z.string()),
-  title: z.exactOptional(z.string()),
-  seq: z.number(),
-  read_only: z.exactOptional(z.boolean()),
 }), z.object({
   type: z.literal("palette_query"),
   query: z.string(),

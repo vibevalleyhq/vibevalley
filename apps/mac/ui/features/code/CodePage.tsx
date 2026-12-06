@@ -1,7 +1,7 @@
-import { cleanup, Clipboard, computed, effect, keymap, signal, Text, untracked, View, windowSize } from "nsh";
+import { Clipboard, computed, effect, keymap, nativeComponent, signal, Text, untracked, View } from "nsh";
 
 import { t } from "@vibevalley/i18n";
-import type { HostCodeViewportKind, HostGitCommit } from "@vibevalley/protocol";
+import type { HostGitCommit } from "@vibevalley/protocol";
 
 import { Button } from "../../design/Button";
 import { Icon } from "../../design/Icon";
@@ -29,8 +29,24 @@ import {
   normPath,
 } from "./model";
 
-const TOP_BAR_HEIGHT = 48;
-const VIEWER_HEADER_HEIGHT = 40;
+type CodeViewportKind = "empty" | "diff" | "file";
+
+interface CodeViewportProps {
+  readonly active: boolean;
+  readonly kind: CodeViewportKind;
+  readonly repoPath: string;
+  readonly path: string;
+  readonly staged: boolean;
+  readonly commitId: string;
+  readonly mode: DiffDisplayMode;
+  readonly ignoreWhitespace: boolean;
+  readonly wordWrap: boolean;
+}
+
+const NativeCodeViewport = nativeComponent<CodeViewportProps>("vv.code-viewport", {
+  props: ["active", "kind", "repoPath", "path", "staged", "commitId", "mode", "ignoreWhitespace", "wordWrap"],
+});
+
 const codeCommitFilesQuery = defineEndpointQuery("host.codeCommitFiles");
 
 export function CodePage(_props: { readonly rest: string }) {
@@ -112,7 +128,7 @@ export function CodePage(_props: { readonly rest: string }) {
   const worktreeMeta = (path: string): WorktreeMeta => worktreeMetaMap().get(normPath(path)) ?? { badge: null, running: false };
 
   const focusedViewport = computed<{
-    readonly kind: HostCodeViewportKind;
+    readonly kind: CodeViewportKind;
     readonly path: string | null;
     readonly staged: boolean;
     readonly commitId: string | null;
@@ -139,41 +155,12 @@ export function CodePage(_props: { readonly rest: string }) {
     return { kind: "empty", path: null, staged: false, commitId: null };
   });
 
+  const activeWorktreePath = computed(
+    () => gitFrame()?.worktrees?.find((w) => w.current)?.path ?? railFrame()?.projects?.find((p) => p.active)?.path ?? activeRepo()?.path ?? "",
+  );
   const isGlobalShell = () => readHostParams().globalShell;
   const location = useLocation();
   const onCodeRoute = computed(() => location().pathname === "/code" || location().pathname.startsWith("/code/"));
-  const railWidth = computed(() => (windowSize().width < 640 ? 56 : 76));
-
-  // Sync native GPUI DiffView / FileViewer viewport bounds and target to Rust Shell.
-  effect(() => {
-    const vp = focusedViewport();
-    const visible = onCodeRoute() && vp.kind !== "empty";
-    const left = railWidth() + leftWidth();
-    const top = TOP_BAR_HEIGHT + VIEWER_HEADER_HEIGHT;
-    act({
-      type: "code_viewport",
-      active: visible,
-      left,
-      top,
-      kind: visible ? vp.kind : "empty",
-      path: vp.path ?? undefined,
-      staged: vp.staged,
-      commit_id: vp.commitId ?? undefined,
-      mode: diffMode(),
-      ignore_whitespace: ignoreWhitespace(),
-      word_wrap: wordWrap(),
-    });
-  });
-
-  cleanup(() => {
-    act({
-      type: "code_viewport",
-      active: false,
-      left: 0,
-      top: 0,
-      kind: "empty",
-    });
-  });
 
   // Keyboard navigation: Up/Down step changed files, S toggles Split/Unified.
   const stepChange = (delta: number) => {
@@ -386,7 +373,24 @@ export function CodePage(_props: { readonly rest: string }) {
               </View>
             }
           >
-            <If when={!isGlobalShell()} else={<View testID="code-native-slot" class="flex-1 bg-transparent" />}>
+            <If
+              when={!isGlobalShell()}
+              else={
+                <NativeCodeViewport
+                  testID="code-native-slot"
+                  class="flex-1"
+                  active={onCodeRoute()}
+                  kind={focusedViewport().kind}
+                  repoPath={activeWorktreePath()}
+                  path={focusedViewport().path ?? ""}
+                  staged={focusedViewport().staged}
+                  commitId={focusedViewport().commitId ?? ""}
+                  mode={diffMode()}
+                  ignoreWhitespace={ignoreWhitespace()}
+                  wordWrap={wordWrap()}
+                />
+              }
+            >
               {/* Web / test preview surface when native GPUI shell is not mounted */}
               <View testID="code-viewer-preview" class="flex-1 items-center justify-center gap-2 bg-page p-8">
                 <Icon name={focusedViewport().kind === "file" ? "file" : "diff"} size={24} tone="accent" />

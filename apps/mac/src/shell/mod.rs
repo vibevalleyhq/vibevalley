@@ -9,6 +9,7 @@ mod host_bridge;
 mod inspector;
 mod lifecycle;
 mod menus;
+mod native_components;
 mod palette;
 mod pane_layout;
 mod pane_menus;
@@ -26,10 +27,7 @@ pub use menus::{Hide, HideOthers, Quit, ShowAll, bind_keys, update_menus};
 pub use pane_layout::{numbered_titles, tab_title};
 #[cfg(test)]
 use slots::visible_pane_tabs;
-pub use slots::{
-    ActiveNativeSurface, ChatTabStatus, CodeViewportSlot, DioramaSlot, GitSummary, InspectorSlot, NativeRoute, Palette, PaneSlot, ProjectView, TerminalSlot,
-    WhiteboardViewportSlot,
-};
+pub use slots::{ActiveNativeSurface, ChatTabStatus, DioramaSlot, GitSummary, InspectorSlot, NativeRoute, Palette, PaneSlot, ProjectView, TerminalSlot};
 
 use std::collections::{BTreeSet, HashMap};
 use std::sync::Arc;
@@ -57,6 +55,8 @@ pub struct WorkspaceProjects {
     pub loaded: bool,
     pub(super) server_ready: bool,
     pub(super) workbench_ready: bool,
+    pub(super) workbench_content_fallback: bool,
+    pub(super) opening_finishing: bool,
     pub load_error: Option<String>,
     pub projects: HashMap<ProjectId, ProjectView>,
     /// Every project's branch and worktrees, read for the sidebar whether or
@@ -85,13 +85,13 @@ pub struct HostChrome {
     pub main_window: AnyWindowHandle,
     pub sidebar: Entity<HostedView>,
     pub(super) sidebar_sub: Option<Subscription>,
+    pub(super) sidebar_start_scheduled: bool,
     pub(super) sidebar_retention: inspector::SurfaceRetention,
     pub inspector: Option<InspectorSlot>,
     pub(super) inspector_retention: inspector::SurfaceRetention,
     pub workbench: Entity<HostedView>,
     pub native_route: NativeRoute,
-    pub code_viewport: CodeViewportSlot,
-    pub whiteboard_viewport: WhiteboardViewportSlot,
+    pub code_viewport_registry: native_components::CodeViewportRegistry,
     pub native_diorama: Option<DioramaSlot>,
     pub modal_overlay: bool,
     pub global_rail_width: f32,

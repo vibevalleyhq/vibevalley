@@ -35,7 +35,20 @@ mod whiteboard;
 #[global_allocator]
 static GLOBAL: mimalloc::MiMalloc = mimalloc::MiMalloc;
 
+use std::sync::atomic::{AtomicBool, Ordering};
+
 use gpui::{App, AppContext as _, Bounds, Focusable as _, TitlebarOptions, WindowBounds, WindowOptions, point, px, size};
+
+static APP_ICON_INSTALLED: AtomicBool = AtomicBool::new(false);
+
+fn ensure_app_icon(stage: &'static str) {
+    if APP_ICON_INSTALLED.swap(true, Ordering::AcqRel) {
+        return;
+    }
+    let t = std::time::Instant::now();
+    host::set_app_icon();
+    hosted::perf::record_boot_stage(stage, t.elapsed().as_secs_f64() * 1_000.0);
+}
 
 pub fn ensure_main_window(cx: &mut App) {
     if cx.windows().into_iter().any(|w| w.downcast::<shell::Shell>().is_some()) {
@@ -53,10 +66,13 @@ pub fn ensure_main_window(cx: &mut App) {
         ..Default::default()
     };
     let mut built = None;
+    let open_started = std::time::Instant::now();
     let window = cx
         .open_window(options, |window, cx| {
             hosted::perf::mark_window_open();
+            let shell_started = std::time::Instant::now();
             let shell = cx.new(|cx| shell::Shell::new(window, cx));
+            hosted::perf::record_boot_stage("shell_new", shell_started.elapsed().as_secs_f64() * 1_000.0);
             let initial_focus = {
                 let s = shell.read(cx);
                 if s.overlays.launch.is_some() {
@@ -70,9 +86,12 @@ pub fn ensure_main_window(cx: &mut App) {
             shell
         })
         .expect("failed to open window");
+    hosted::perf::record_boot_stage("open_window_total", open_started.elapsed().as_secs_f64() * 1_000.0);
     let shell = built.expect("open_window ran its build closure");
-    host::set_app_icon();
+    ensure_app_icon("window_set_app_icon");
+    let dbg_started = std::time::Instant::now();
     debug::start(shell, window, cx);
+    hosted::perf::record_boot_stage("debug_start", dbg_started.elapsed().as_secs_f64() * 1_000.0);
 }
 
 fn open_note_in_host(note_id: &str, cx: &mut App) {
@@ -134,8 +153,8 @@ fn main() {
     hosted::perf::mark_process_start();
     log::init();
     let home = env::server_home();
-    v_core::trace::install_panic_hook(home.clone(), "vibevalley-mac", env!("CARGO_PKG_VERSION"));
-    if let Some(crash) = v_core::trace::latest_crash_report(&home) {
+    v_telemetry::install_panic_hook(home.clone(), "vibevalley-mac", env!("CARGO_PKG_VERSION"));
+    if let Some(crash) = v_telemetry::latest_crash_report(&home) {
         tracing::warn!(path = %crash.display(), "previous crash report detected; export a diagnostic bundle to inspect");
     }
     debug::configure_from_env_and_args();
@@ -156,12 +175,19 @@ fn main() {
         ensure_main_window(cx);
         cx.activate(true);
     });
+    let app_run_started = std::time::Instant::now();
     app.run(move |cx| {
+        hosted::perf::record_boot_stage("app_run_enter", app_run_started.elapsed().as_secs_f64() * 1_000.0);
         if !background {
-            host::set_app_icon();
+            ensure_app_icon("boot_set_app_icon");
         }
+        let t = std::time::Instant::now();
         tray::install(cx);
-        theme::Ui::apply(theme::Settings::default(), cx);
+        hosted::perf::record_boot_stage("tray_install", t.elapsed().as_secs_f64() * 1_000.0);
+        let t_prefs = std::time::Instant::now();
+        let boot_settings = theme::load_boot_settings(&host::Storage::configured().database);
+        hosted::perf::record_boot_stage("boot_prefs_load", t_prefs.elapsed().as_secs_f64() * 1_000.0);
+        theme::Ui::apply(boot_settings, cx);
         shell::bind_keys(cx);
         cx.on_action(|_: &shell::Quit, cx| {
             tracing::info!("quit requested via app action");
@@ -170,7 +196,9 @@ fn main() {
         cx.on_action(|_: &shell::Hide, cx| cx.hide());
         cx.on_action(|_: &shell::HideOthers, cx| cx.hide_other_apps());
         cx.on_action(|_: &shell::ShowAll, cx| cx.unhide_other_apps());
+        let t = std::time::Instant::now();
         hosted::BridgeHub::install(cx);
+        hosted::perf::record_boot_stage("bridge_hub_install", t.elapsed().as_secs_f64() * 1_000.0);
         if cx.has_global::<serving::RunningServer>() {
             let shutdown_handle = cx.global::<serving::RunningServer>().shutdown_handle();
             let desktop_quit_budget = vibevalley_server::SHUTDOWN_BUDGET.min(std::time::Duration::from_secs(4));
@@ -179,13 +207,18 @@ fn main() {
             });
         }
         applet::set_open_note_handler(cx, open_note_in_host);
+        let t = std::time::Instant::now();
         applet::AppletHost::install(cx);
+        hosted::perf::record_boot_stage("applet_install", t.elapsed().as_secs_f64() * 1_000.0);
         update::install(cx);
         if !background {
             ensure_main_window(cx);
+            let t = std::time::Instant::now();
             cx.activate(true);
+            hosted::perf::record_boot_stage("app_activate", t.elapsed().as_secs_f64() * 1_000.0);
         }
         cx.on_app_quit(|cx| {
+            hosted::perf::flush_perfetto_if_configured();
             let started = std::time::Instant::now();
             debug::shutdown(cx);
             applet::AppletHost::shutdown(cx);
