@@ -53,7 +53,7 @@ base64 = "0.23.1"
 bytemuck = { version = "1.25.2", features = ["derive"] }
 clap = { version = "4.6.10", features = ["derive", "string"] }
 futures-util = { version = "0.3.34", features = ["sink"] }
-getrandom = { version = "0.2.17", features = ["std"] }
+getrandom = { version = "0.4.3", features = ["std"] }
 hex = "0.4.3"
 hmac = "0.13.0"
 ignore = "0.4.35"
@@ -68,7 +68,7 @@ mimalloc = { version = "0.1.52", default-features = false }
 nix = { version = "0.32.0", features = ["process", "signal"] }
 nsh-base = { version = "0.8.1", default-features = false }
 nsh-core = { version = "0.8.1", default-features = false }
-parking_lot = "0.12"
+parking_lot = "0.13"
 percent-encoding = "2.3.2"
 png = "0.18.1"
 proptest = "1.12.0"
@@ -76,7 +76,7 @@ quick-xml = "0.42.0"
 quote = "1"
 regex = "1.13.2"
 reqwest = { version = "0.13.5", default-features = false, features = ["rustls-no-provider", "json", "stream"] }
-resvg = { version = "0.48.1", default-features = false }
+resvg = { version = "0.49.0", default-features = false }
 roxmltree = "0.21.2"
 rquickjs = { package = "quickjs-jit", version = "0.14.2" }
 rustls = { version = "0.23.46", default-features = false, features = ["ring", "std"] }
@@ -88,14 +88,14 @@ sha2 = "0.11.2"
 # `postgres` is strictly optional and enabled ONLY by `vibevalley-server/postgres` for enterprise deployments.
 sqlx = { version = "0.9.1", default-features = false, features = ["sqlite", "derive", "runtime-tokio"] }
 subtle = "2.6.1"
-syn = { version = "2", features = ["full", "visit", "visit-mut"] }
+syn = { version = "3", features = ["full", "visit", "visit-mut"] }
 taffy = "0.16.1"
 tempfile = "3.27.0"
 thiserror = "2.0.21"
 # Base crates carry one feature set for every member: a member adding its own forks every dependent crate into another build.
 tokio = { version = "1.54.1", features = ["fs", "io-util", "macros", "net", "process", "rt", "rt-multi-thread", "signal", "sync", "test-util", "time"] }
 tokio-stream = { version = "0.1", features = ["sync"] }
-tokio-tungstenite = { version = "0.29.0", default-features = false, features = ["connect", "handshake", "rustls-tls-native-roots"] }
+tokio-tungstenite = { version = "0.30.0", default-features = false, features = ["connect", "handshake", "rustls-tls-native-roots"] }
 tokio-util = { version = "0.7.20", features = ["rt", "io", "io-util", "codec"] }
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter", "fmt"] }
@@ -103,7 +103,7 @@ ttf-parser = "0.25"
 unicode-segmentation = "1.13.3"
 unicode-width = "0.2.3"
 url = "2.5.9"
-usvg = { version = "0.48.1", default-features = false }
+usvg = { version = "0.49.0", default-features = false }
 uuid = { version = "1.29.3", features = ["v4", "v7"] }
 v-agent = { path = "v/agent" }
 v-audio = { path = "v/audio" }
@@ -137,7 +137,7 @@ vibevalley-server = { path = "crates/server" }
 v-shiki = { path = "v/shiki" }
 vibevalley-store-sql = { path = "crates/store-sql" }
 vibevalley-workspace = { path = "crates/workspace" }
-wgpu = "29.0.4"
+wgpu = "30.0.2"
 which = "8.0.6"
 zip = { version = "9.9.0", default-features = false, features = ["deflate"] }
 
