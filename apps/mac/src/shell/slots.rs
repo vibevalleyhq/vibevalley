@@ -303,20 +303,27 @@ impl Shell {
     /// Native web views in HTML previews ignore GPUI's draw order, so every file viewer (both workspace
     /// panes and `/code`'s native file viewport) that is not drawn this frame is told to hide.
     pub(super) fn sync_file_viewer_occlusion(&self, workspace_shown: bool, code_file_shown: bool, cx: &mut gpui::Context<Self>) {
-        let active = self.workspace.ws.active();
-        let active_pid = active.map(|p| p.id());
-        let visible = visible_pane_tabs(active.map(|p| &p.layout), workspace_shown);
-        let viewers: Vec<_> = self
+        if self
             .workspace
             .panes
-            .iter()
-            .filter_map(|((pid, tab), slot)| match &slot.entity {
-                crate::panes::PaneEntity::File(v) => Some((v.clone(), Some(*pid) == active_pid && visible.contains(tab))),
-                _ => None,
-            })
-            .collect();
-        for (viewer, shown) in viewers {
-            viewer.update(cx, |v, cx| v.set_occluded(!shown, cx));
+            .values()
+            .any(|slot| matches!(slot.entity, crate::panes::PaneEntity::File(_)))
+        {
+            let active = self.workspace.ws.active();
+            let active_pid = active.map(|p| p.id());
+            let visible = visible_pane_tabs(active.map(|p| &p.layout), workspace_shown);
+            let viewers: Vec<_> = self
+                .workspace
+                .panes
+                .iter()
+                .filter_map(|((pid, tab), slot)| match &slot.entity {
+                    crate::panes::PaneEntity::File(v) => Some((v.clone(), Some(*pid) == active_pid && visible.contains(tab))),
+                    _ => None,
+                })
+                .collect();
+            for (viewer, shown) in viewers {
+                viewer.update(cx, |v, cx| v.set_occluded(!shown, cx));
+            }
         }
         self.chrome.code_viewport_registry.sync_file_occlusion(code_file_shown, cx);
     }

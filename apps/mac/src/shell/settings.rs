@@ -153,12 +153,12 @@ impl Shell {
         match crate::island::Island::start(initial_settings.clone()) {
             Ok(Some((island, mut opened))) => {
                 let mut settings_rx = island.subscribe_settings();
+                let frame_sink = island.frame_sink();
                 self.overlays.island = Some(island);
                 let server = cx.global::<crate::hosted::BridgeHub>().0.server().clone();
 
                 let routes = std::sync::Arc::new(v_core::sync::RwLock::new(std::collections::HashMap::<String, String>::new()));
                 let routes_for_click = routes.clone();
-                let (glance_tx, mut glance_rx) = tokio::sync::mpsc::unbounded_channel::<crate::island::Glance>();
 
                 // Ends when the island drops (its settings sender closes) in `stop_island` or on quit.
                 v_core::rt::current_or_global_handle().spawn(async move {
@@ -208,14 +208,14 @@ impl Shell {
                     let emit = |state: &mut crate::island::IslandState,
                                 settings: &crate::island::IslandSettings,
                                 routes: &v_core::sync::RwLock<std::collections::HashMap<String, String>>,
-                                tx: &tokio::sync::mpsc::UnboundedSender<crate::island::Glance>| {
+                                sink: &crate::island::IslandFrameSink| {
                         let glance = state.build_glance(settings);
                         *routes.write() = state.routes.clone();
-                        let _ = tx.send(glance);
+                        sink.show(&glance);
                     };
 
                     if current_settings.trigger_mode == vibevalley_protocol::HostIslandTriggerMode::Always {
-                        emit(&mut state, &current_settings, &routes, &glance_tx);
+                        emit(&mut state, &current_settings, &routes, &frame_sink);
                     }
 
                     loop {
@@ -226,7 +226,7 @@ impl Shell {
                                     break;
                                 }
                                 current_settings = settings_rx.borrow_and_update().clone();
-                                emit(&mut state, &current_settings, &routes, &glance_tx);
+                                emit(&mut state, &current_settings, &routes, &frame_sink);
                                 continue;
                             }
                             maybe_agents = agents_rx.recv() => {
@@ -234,7 +234,7 @@ impl Shell {
                                     break;
                                 };
                                 state.set_agents(agents);
-                                emit(&mut state, &current_settings, &routes, &glance_tx);
+                                emit(&mut state, &current_settings, &routes, &frame_sink);
                                 continue;
                             }
                             board = next_watch(&mut board_rx) => match board {
@@ -273,23 +273,9 @@ impl Shell {
                             last_agent_fetch = std::time::Instant::now();
                             spawn_agent_fetch(server.clone(), agents_tx.clone());
                         }
-                        emit(&mut state, &current_settings, &routes, &glance_tx);
+                        emit(&mut state, &current_settings, &routes, &frame_sink);
                     }
                 });
-
-                cx.spawn(async move |this, cx| {
-                    while let Some(glance) = glance_rx.recv().await {
-                        let alive = this.update(cx, |shell, _| {
-                            if let Some(island) = &shell.overlays.island {
-                                island.show(&glance);
-                            }
-                        });
-                        if alive.is_err() {
-                            break;
-                        }
-                    }
-                })
-                .detach();
 
                 cx.spawn(async move |this, cx| {
                     while let Some(id) = opened.recv().await {

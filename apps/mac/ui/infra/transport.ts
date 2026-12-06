@@ -1,4 +1,4 @@
-import { type Envelope, type Link, type SliceMap, trusted, type Transport } from "@vibevalley/protocol";
+import { BizCode, type Envelope, type Link, type SliceMap, trusted, type Transport } from "@vibevalley/protocol";
 
 export type { Envelope, Link, SliceMap, Transport };
 
@@ -8,7 +8,7 @@ const offline: Link = {
   slice: () => () => {},
   live: () => () => {},
   subscribe: (_name, _payload, _on, ended) => {
-    queueMicrotask(() => ended({ bizCode: 100009, message: "no server" }));
+    queueMicrotask(() => ended({ bizCode: BizCode.ServiceUnavailable, message: "no server" }));
     return () => {};
   },
 };

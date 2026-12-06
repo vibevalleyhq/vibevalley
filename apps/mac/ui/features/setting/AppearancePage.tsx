@@ -222,13 +222,10 @@ export function AppearanceGroups() {
               const next = ScaleValues.find((s) => String(s) === v);
               if (next !== undefined) {
                 const prevScale = scale();
-                const prevSize = termSize();
                 setScale(next);
                 const sized = Math.round((13 * next) / 100);
-                termSize.set(sized);
-                void applyFont({ terminalFontSize: sized, uiFontSize: sized }, () => {
+                void applyFont({ uiFontSize: sized }, () => {
                   setScale(prevScale);
-                  termSize.set(prevSize);
                 });
               }
             }}

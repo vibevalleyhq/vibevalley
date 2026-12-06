@@ -4,10 +4,6 @@
 import "../infra/polyfill";
 import { cleanup, host } from "nsh";
 
-import { setLocale } from "@vibevalley/i18n";
-
-import { applyMotion } from "../design/motion";
-import { useBridge } from "../infra/bridged";
 import { readHostParams } from "../infra/hostParams";
 import { appHistory } from "../infra/router";
 import { SOUNDS, playSound, type SoundName } from "../infra/sound";
@@ -17,21 +13,30 @@ const isSoundName = (name: string): name is SoundName => Object.hasOwn(SOUNDS, n
 
 export function VibeValley() {
   const params = readHostParams();
-  setLocale(params.locale);
-  applyMotion(params.motion);
-  useBridge();
   const route = params.route;
   if (route !== undefined && route !== "/") appHistory.navigate(route, { replace: true });
-  cleanup(host.on("route", (to) => typeof to === "string" && appHistory.navigate(to)));
-  cleanup(host.on("locale", (loc) => (loc === "en" || loc === "zh") && setLocale(loc)));
-  cleanup(host.on("motion", applyMotion));
+  let applyingHostRoute = false;
+  cleanup(
+    host.on("route", (to) => {
+      if (typeof to !== "string") return;
+      applyingHostRoute = true;
+      try {
+        appHistory.navigate(to);
+      } finally {
+        applyingHostRoute = false;
+      }
+    }),
+  );
   if (params.globalShell) {
     cleanup(
       host.on("farm-sound", (name) => {
         if (typeof name === "string" && isSoundName(name)) playSound(name);
       }),
     );
-    const changed = () => host.post("action", { type: "global_route", path: appHistory.read().pathname });
+    const changed = () => {
+      if (applyingHostRoute) return;
+      host.post("action", { type: "global_route", path: appHistory.read().pathname });
+    };
     cleanup(appHistory.subscribe(changed));
     changed();
   }

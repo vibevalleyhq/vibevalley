@@ -199,6 +199,7 @@ fn main() {
         let t = std::time::Instant::now();
         hosted::BridgeHub::install(cx);
         hosted::perf::record_boot_stage("bridge_hub_install", t.elapsed().as_secs_f64() * 1_000.0);
+        tray::start_feed(cx);
         if cx.has_global::<serving::RunningServer>() {
             let shutdown_handle = cx.global::<serving::RunningServer>().shutdown_handle();
             let desktop_quit_budget = vibevalley_server::SHUTDOWN_BUDGET.min(std::time::Duration::from_secs(4));

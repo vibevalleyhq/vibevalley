@@ -1,19 +1,36 @@
 #![forbid(unsafe_code)]
 
 use std::cell::RefCell;
+use std::collections::HashSet;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use gpui::App;
 use vibevalley_core::i18n::t;
 use vibevalley_env::home::{ReleaseChannel, current_channel};
 pub use vibevalley_protocol::HostTrayPayload as Summary;
+use vibevalley_protocol::{AgentRole, CallState, CollabSlice, InboxItem, InboxSlice, PhaseView, SessionsSlice};
+use vibevalley_server::ServerExt as _;
 
 use crate::platform::tray_ffi::{NativeTray, TrayEvent};
+
+#[derive(Clone)]
+struct FeedSnapshot {
+    sessions: Option<Arc<SessionsSlice>>,
+    collab: Option<Arc<CollabSlice>>,
+    inbox: Arc<InboxSlice>,
+}
+
+struct TrayFeedUpdate {
+    snapshot: FeedSnapshot,
+    notifications: Vec<(String, String)>,
+}
 
 struct InstalledTray {
     native: NativeTray,
     channel: ReleaseChannel,
     summary: Summary,
+    feed: Option<FeedSnapshot>,
 }
 
 thread_local! { static TRAY: RefCell<Option<InstalledTray>> = const { RefCell::new(None) }; }
@@ -95,14 +112,170 @@ pub fn install(cx: &mut App) {
             native,
             channel,
             summary: Summary::default(),
+            feed: None,
         });
     });
     refresh();
 }
 
+/// Computes the tray title and menu lines directly from typed `StateFeed` slices.
+pub(crate) fn build_tray_summary(sessions: Option<&SessionsSlice>, collab: Option<&CollabSlice>, inbox: &InboxSlice) -> Summary {
+    let working = sessions
+        .map(|s| {
+            s.sessions
+                .iter()
+                .filter(|h| h.role == Some(AgentRole::Worker) && !h.free_user && matches!(h.phase, PhaseView::Working(_)))
+                .count()
+        })
+        .unwrap_or(0);
+    let waiting: Vec<String> = inbox
+        .items
+        .iter()
+        .filter(|item| !item.words.tray.is_empty())
+        .map(|item| item.words.tray.clone())
+        .collect();
+    let unread = collab.map(|c| c.channel_summary.unread_total).unwrap_or(0);
+
+    let mut lines = Vec::with_capacity(2 + waiting.len());
+    let status_line = if inbox.call == CallState::Live {
+        if working > 0 {
+            t("web.inbox.tray.working", &[("n", (working as i64).into())])
+        } else {
+            t("web.inbox.tray.idle", &[])
+        }
+    } else {
+        t("web.inbox.tray.off", &[])
+    };
+    lines.push(status_line);
+    lines.extend(waiting.iter().cloned());
+    if unread > 0 {
+        lines.push(t("web.inbox.tray.unread", &[("n", unread.into())]));
+    }
+
+    let mut title_parts = Vec::with_capacity(2);
+    if working > 0 {
+        title_parts.push(working.to_string());
+    }
+    if !waiting.is_empty() {
+        title_parts.push(format!("{}!", waiting.len()));
+    }
+    Summary {
+        title: title_parts.join(" · "),
+        lines,
+    }
+}
+
+/// Returns newly appeared inbox items' `(title, body)` pairs.
+/// The first observation seeds `known` without firing notifications so existing items do not spam on boot.
+pub(crate) fn collect_fresh_notifications(known: &mut Option<HashSet<String>>, items: &[InboxItem]) -> Vec<(String, String)> {
+    let Some(seen) = known.as_mut() else {
+        *known = Some(items.iter().map(|i| i.id.clone()).collect());
+        return Vec::new();
+    };
+    let mut fresh = Vec::new();
+    for item in items {
+        if seen.insert(item.id.clone()) {
+            fresh.push((item.words.title.clone(), item.words.body.clone()));
+        }
+    }
+    fresh
+}
+
+/// Drives the native tray menu and background desktop notifications directly from `StateFeed`
+/// without waiting for a mounted JS workbench view (works in `--background` mode too).
+pub fn start_feed(cx: &mut App) {
+    let server = cx.global::<crate::hosted::BridgeHub>().0.server().clone();
+    let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel::<TrayFeedUpdate>();
+    v_core::rt::current_or_global_handle().spawn(async move {
+        if let Some(ready) = server.ready() {
+            ready.await;
+        }
+        let mut sessions_rx = server.subscribe_typed::<SessionsSlice>();
+        let mut collab_rx = server.subscribe_typed::<CollabSlice>();
+        let mut inbox_rx = server.subscribe_typed::<InboxSlice>();
+        let mut sessions = sessions_rx.as_mut().map(|r| r.borrow_and_update().clone());
+        let mut collab = collab_rx.as_mut().map(|r| r.borrow_and_update().clone());
+        let mut inbox = inbox_rx.as_mut().map(|r| r.borrow_and_update().clone());
+        let mut known: Option<HashSet<String>> = None;
+
+        let push =
+            |sessions: &Option<Arc<SessionsSlice>>, collab: &Option<Arc<CollabSlice>>, inbox: &Option<Arc<InboxSlice>>, known: &mut Option<HashSet<String>>| {
+                let Some(inbox) = inbox.as_ref() else { return };
+                let notifications = collect_fresh_notifications(known, &inbox.items);
+                let _ = tx.send(TrayFeedUpdate {
+                    snapshot: FeedSnapshot {
+                        sessions: sessions.clone(),
+                        collab: collab.clone(),
+                        inbox: inbox.clone(),
+                    },
+                    notifications,
+                });
+            };
+        push(&sessions, &collab, &inbox, &mut known);
+
+        loop {
+            let changed = tokio::select! {
+                s = crate::hosted::next_watch(&mut sessions_rx) => match s {
+                    Some(v) => { sessions = Some(v); true }
+                    None => false,
+                },
+                c = crate::hosted::next_watch(&mut collab_rx) => match c {
+                    Some(v) => { collab = Some(v); true }
+                    None => false,
+                },
+                i = crate::hosted::next_watch(&mut inbox_rx) => match i {
+                    Some(v) => { inbox = Some(v); true }
+                    None => false,
+                },
+            };
+            if sessions_rx.is_none() && collab_rx.is_none() && inbox_rx.is_none() {
+                break;
+            }
+            if changed {
+                push(&sessions, &collab, &inbox, &mut known);
+            }
+        }
+    });
+    cx.spawn(async move |cx| {
+        while let Some(update) = rx.recv().await {
+            cx.update(|_cx| {
+                apply_feed_snapshot(update.snapshot);
+                if !update.notifications.is_empty() && !crate::host::is_app_active() {
+                    for (title, body) in update.notifications {
+                        if let Err(err) = crate::host::notify(&title, &body) {
+                            tracing::debug!(error = %err, "tray notification skipped");
+                        }
+                    }
+                }
+            });
+        }
+    })
+    .detach();
+}
+
+fn apply_feed_snapshot(snapshot: FeedSnapshot) {
+    let summary = build_tray_summary(snapshot.sessions.as_deref(), snapshot.collab.as_deref(), &snapshot.inbox);
+    let changed = TRAY.with(|slot| {
+        let mut borrow = slot.borrow_mut();
+        let Some(tray) = borrow.as_mut() else {
+            return false;
+        };
+        tray.feed = Some(snapshot);
+        if tray.summary == summary {
+            return false;
+        }
+        tray.summary = summary;
+        true
+    });
+    if changed {
+        refresh();
+    }
+}
+
 pub fn update(summary: &Summary) {
     TRAY.with(|slot| {
         if let Some(tray) = slot.borrow_mut().as_mut() {
+            tray.feed = None;
             tray.summary = summary.clone();
         }
     });
@@ -111,8 +284,11 @@ pub fn update(summary: &Summary) {
 
 pub fn refresh() {
     TRAY.with(|slot| {
-        let borrow = slot.borrow();
-        let Some(tray) = borrow.as_ref() else { return };
+        let mut borrow = slot.borrow_mut();
+        let Some(tray) = borrow.as_mut() else { return };
+        if let Some(feed) = tray.feed.as_ref() {
+            tray.summary = build_tray_summary(feed.sessions.as_deref(), feed.collab.as_deref(), &feed.inbox);
+        }
         let tooltip = format_tooltip(tray.channel, &tray.summary.title);
         tray.native.update_menu(
             channel_app_name(tray.channel),
@@ -178,5 +354,104 @@ mod tests {
         assert_eq!(format_tooltip(ReleaseChannel::Alpha, " 1! "), "VibeValley Alpha — 1!");
         assert_eq!(format_tooltip(ReleaseChannel::Dev, ""), "VibeValley Dev");
         assert_eq!(format_tooltip(ReleaseChannel::Dev, "VibeValley Dev — 3"), "VibeValley Dev — 3");
+    }
+
+    #[test]
+    fn tray_summary_and_fresh_notifications_match_feed_state() {
+        use vibevalley_protocol::{
+            ChannelSummary, DoingView, ExecutionPolicy, InboxFrom, InboxFromOrchestrator, InboxKind, InboxTarget, InboxTargetIssue, InboxWords, IssueId,
+            PhaseWorkingView, SessionAction, SessionController, SessionId, SessionView,
+        };
+
+        let make_item = |id: &str, tray: &str| InboxItem {
+            id: id.into(),
+            kind: InboxKind::Review,
+            from: InboxFrom::Orchestrator(InboxFromOrchestrator {}),
+            who: "w1".into(),
+            text: "ready".into(),
+            at: 1,
+            target: InboxTarget::Issue(InboxTargetIssue { id: IssueId::from("i-1") }),
+            words: InboxWords {
+                label: "review".into(),
+                title: format!("title-{id}"),
+                body: format!("body-{id}"),
+                tray: tray.into(),
+            },
+        };
+        let working_worker = SessionView {
+            id: SessionId::from("s-1"),
+            controller: SessionController::IssueBoard,
+            role: Some(AgentRole::Worker),
+            name: "w1".into(),
+            profile: None,
+            runtime: "codex".into(),
+            brief: String::new(),
+            cwd: None,
+            policy: ExecutionPolicy::SandboxDir,
+            bindings: vec![],
+            hired_at: 1,
+            runs: 1,
+            last_run: None,
+            spent: None,
+            subagents: None,
+            tool_connections: None,
+            telemetry: None,
+            machine: None,
+            phase: PhaseView::Working(PhaseWorkingView {
+                since: 1,
+                quiet_since: None,
+                retry: None,
+                doing: DoingView {
+                    action: SessionAction::EditFile,
+                    label: String::new(),
+                    action_text: String::new(),
+                },
+            }),
+            phase_text: String::new(),
+            issue: None,
+            channel: None,
+            repo: None,
+            orchestrator: false,
+            free_user: false,
+        };
+        let free_worker = SessionView {
+            id: SessionId::from("s-2"),
+            free_user: true,
+            ..working_worker.clone()
+        };
+        let sessions = SessionsSlice {
+            seq: 1,
+            sessions: vec![working_worker, free_worker],
+            machines: vec![],
+        };
+        let collab = CollabSlice {
+            seq: 1,
+            chat: None,
+            channel_summary: ChannelSummary {
+                unread_total: 3,
+                unread_under: Default::default(),
+            },
+            connectors: vec![],
+        };
+        let inbox = InboxSlice {
+            seq: 1,
+            items: vec![make_item("a", "w1 is done"), make_item("b", "")],
+            call: CallState::Live,
+            call_reason: String::new(),
+        };
+
+        let summary = build_tray_summary(Some(&sessions), Some(&collab), &inbox);
+        assert_eq!(summary.title, "1 · 1!");
+        assert_eq!(summary.lines.len(), 3);
+        assert_eq!(summary.lines[1], "w1 is done");
+
+        let mut known = None;
+        assert!(collect_fresh_notifications(&mut known, &inbox.items).is_empty());
+        let next_items = vec![make_item("a", "w1 is done"), make_item("c", "w2 failed")];
+        assert_eq!(
+            collect_fresh_notifications(&mut known, &next_items),
+            vec![("title-c".to_string(), "body-c".to_string())]
+        );
+        assert!(collect_fresh_notifications(&mut known, &next_items).is_empty());
     }
 }

@@ -81,9 +81,6 @@ export function onSettled(fn: () => void | (() => void)): void {
 export const onCleanup = cleanup;
 export const untrack = untracked;
 
-/** Tracks a value as a whole; nsh's plain objects are not reactive, so the value is returned as it is. */
-export const deep = <T>(value: T): T => value;
-
 export type Context<T> = NshContext<T>;
 export function createContext<T>(defaultValue?: T): Context<T> {
   // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- matches Solid's createContext(undefined) overload

@@ -3,7 +3,7 @@ import { type Issue, type IssueHistory, DEFAULT_ORCHESTRATOR, type Session } fro
 
 import { useBoardSlice, useSessionsSlice } from "../../../infra/frame";
 import { defineEndpointQuery, keyedQuery, ready, resourceTag, retryRead, useAgents, useQuery, useQueryClient } from "../../../infra/query";
-import { createEffect, createMemo, deep } from "../../../infra/solid";
+import { createEffect, createMemo } from "../../../infra/solid";
 import { boardRows, historyKey } from "./cards";
 
 /** Every issue with its real sessions: the frame's issues as the frame has them, the history (issue.history.list) for the sessions that left and, with `older`, the issues the frame no longer keeps (rows.ts). */
@@ -21,12 +21,9 @@ export function useIssueHistory(older: () => boolean) {
     () => void queries.invalidateTags([resourceTag.issueHistory()]),
     { defer: true },
   );
-  // An issue's changes follow its helper's work, which the board slice's issues show.
+  // An issue's changes follow its helper's work, keyed by issue status/stage/sessions so unrelated board frames stay quiet.
   createEffect(
-    () => {
-      const issues = board()?.issues;
-      return issues ? deep(issues) : undefined;
-    },
+    () => issueDiffKey(board()?.issues),
     () => void queries.invalidateTags([resourceTag.issueDiffs()]),
     { defer: true },
   );
@@ -43,6 +40,9 @@ export function useIssueHistory(older: () => boolean) {
 }
 
 // An issue's reads, keyed under "issues".
+
+const issueDiffKey = (issues: readonly Issue[] | undefined): string =>
+  issues ? issues.map((i) => `${i.id}:${i.status}:${i.stage.state}:${(i.sessions ?? []).join(",")}`).join(";") : "";
 
 const issueActivityKey = (i: Issue) =>
   `${i.status}|${i.priority}|${i.startAt ?? ""}|${i.dueAt ?? ""}|${i.assignedAgent ?? ""}|${i.owner ? `${i.owner.kind}:${i.owner.id}` : ""}|${i.tags?.join(",") ?? ""}|${i.parent ?? ""}|${i.blockedBy.join(",")}|${i.relations?.map((r) => `${r.kind}:${r.issue}`).join(",") ?? ""}|${i.title}|${i.repo ?? ""}`;

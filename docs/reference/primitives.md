@@ -292,7 +292,6 @@
 | `onSettled` | `solid.ts` | Runs once the owner has mounted; its returned function runs when the owner goes. |
 | `onCleanup` | `solid.ts` |  |
 | `untrack` | `solid.ts` |  |
-| `deep` | `solid.ts` | Tracks a value as a whole; nsh's plain objects are not reactive, so the value is returned as it is. |
 | `createContext` | `solid.ts` |  |
 | `useContext` | `solid.ts` | An nsh context is its own accessor. |
 | `getOwner` | `solid.ts` | nsh has no owner handle; callers only test it for presence. |

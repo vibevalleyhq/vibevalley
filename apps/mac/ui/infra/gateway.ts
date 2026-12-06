@@ -1,6 +1,6 @@
 // The subscriptions the page follows, over the current transport's `subscribe`. A refusal or a broken stream ends one;
 // one the transport could not open at all is asked for again after reconnectDelayMs.
-import type { ChannelEvent, NoteEvent, NoteId, NotePresenceEvent, SuggestionEvent } from "@vibevalley/protocol";
+import { BizCode, type ChannelEvent, type NoteEvent, type NoteId, type NotePresenceEvent, type SuggestionEvent } from "@vibevalley/protocol";
 import type { SubscriptionName, SubscriptionTypes } from "@vibevalley/protocol/api";
 
 import { transport } from "./transport";
@@ -9,7 +9,7 @@ import { transport } from "./transport";
 const reconnectDelayMs = (attempt: number) => Math.min(500 * 1.5 ** attempt, 5000);
 
 /** VibeValley's ServiceUnavailable: the bridge had no server to ask. */
-const unreachable = 100009;
+const unreachable = BizCode.ServiceUnavailable;
 
 /** Each event of one subscription until stop() is called, or until the server ends or refuses it. A subscription that
  * could not be opened is tried again, with the same payload, after reconnectDelayMs. Events come typed by the transport

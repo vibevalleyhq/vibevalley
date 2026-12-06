@@ -10,7 +10,6 @@ import { AgentsRoute, GlobalVoiceTrajectory, OrchestratorPage, PendingApprovals,
 import { ChannelSidePane, ChatPage } from "../features/channel";
 import { CodePage } from "../features/code";
 import { DashboardPage, type DashboardTab } from "../features/dashboard";
-import { Follow } from "../features/inbox";
 import { IssuesPage, issueSearch } from "../features/issue";
 import { LibraryPage } from "../features/media";
 import { ContentShell, NotePage, PresenterPage, StandaloneNotePage } from "../features/note";
@@ -207,7 +206,6 @@ function WorkbenchSurface() {
   });
   return (
     <>
-      <Follow />
       <View
         testID="workbench-page"
         ref={

@@ -122,13 +122,13 @@ test("fixHrefOf maps typed Missing remediation codes to settings routes", () => 
   expect(fixHrefOf(undefined)).toBeUndefined();
 });
 
-test("historyKey tracks board seq and non-session issue status changes", () => {
+test("historyKey ignores unrelated board seq bumps and tracks issue status or session changes", () => {
   const backlogIssue: Issue = { ...makeIssue("i-draft", "draft"), status: "backlog" };
   const doneIssue: Issue = { ...backlogIssue, status: "done" };
   const k1 = historyKey(sampleBoardSlice([backlogIssue], 1), []);
   const k2 = historyKey(sampleBoardSlice([backlogIssue], 2), []);
   const k3 = historyKey(sampleBoardSlice([doneIssue], 2), []);
-  expect(k1).not.toBe(k2);
+  expect(k1).toBe(k2);
   expect(k2).not.toBe(k3);
   expect(historyKey(undefined, [])).toBe("");
 });

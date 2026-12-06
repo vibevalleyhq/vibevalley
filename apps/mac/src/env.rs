@@ -192,7 +192,7 @@ pub fn bundle_version() -> String {
 }
 
 pub fn devtools_enabled_from(raw: Option<&str>) -> bool {
-    raw.is_some_and(|v| v.trim() == "1")
+    raw.is_some_and(|v| vibevalley_env::env::parse_bool("VIBEVALLEY_DEBUG", v).unwrap_or(false))
 }
 
 pub fn devtools_enabled() -> bool {

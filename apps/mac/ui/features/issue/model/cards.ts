@@ -96,11 +96,9 @@ export function boardRows(
   return [...live, ...history.filter((r) => !kept.has(r.issue.id))];
 }
 
-/** Tracks board sequence, every issue's status + sessions, and active farm sessions so non-session transitions invalidate issue history too. */
+/** Tracks every issue's status + sessions and active farm sessions without invalidating on unrelated board seq bumps. */
 export const historyKey = (board: BoardSlice | undefined, sessions: readonly SessionView[] | undefined): string =>
-  board
-    ? `${board.seq}|${board.issues.map((i) => `${i.id}:${i.status}:${(i.sessions ?? []).join(",")}`).join(";")}|${(sessions ?? []).map((s) => s.id).join(",")}`
-    : "";
+  board ? `${board.issues.map((i) => `${i.id}:${i.status}:${(i.sessions ?? []).join(",")}`).join(";")}|${(sessions ?? []).map((s) => s.id).join(",")}` : "";
 
 /** The palette's names (src/style.css) a mark or flag is tinted with. */
 export type Tone = "berry" | "wheat" | "water" | "leaf" | "faint" | "muted";

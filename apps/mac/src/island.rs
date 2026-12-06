@@ -54,6 +54,31 @@ pub struct Island {
     cancel: CancellationToken,
 }
 
+/// Thread-safe handle for pushing encoded [`Glance`] frames directly to the Island stdin writer
+/// without bouncing through the GPUI UI thread.
+#[derive(Clone)]
+pub struct IslandFrameSink {
+    frames: watch::Sender<Option<String>>,
+}
+
+impl IslandFrameSink {
+    pub fn show(&self, glance: &Glance) {
+        send_glance_frame(&self.frames, glance);
+    }
+}
+
+fn send_glance_frame(frames: &watch::Sender<Option<String>>, glance: &Glance) {
+    let frame = serde_json::json!({ "glance": glance }).to_string();
+    frames.send_if_modified(|current| {
+        if current.as_deref() == Some(frame.as_str()) {
+            false
+        } else {
+            *current = Some(frame);
+            true
+        }
+    });
+}
+
 impl Island {
     pub fn start(initial_settings: IslandSettings) -> Result<Option<(Self, tokio::sync::mpsc::Receiver<String>)>, String> {
         if vibevalley_env::env::is_set("VIBEVALLEY_NO_ISLAND") {
@@ -97,16 +122,8 @@ impl Island {
         )))
     }
 
-    pub fn show(&self, glance: &Glance) {
-        let frame = serde_json::json!({ "glance": glance }).to_string();
-        self.frames.send_if_modified(|current| {
-            if current.as_deref() == Some(frame.as_str()) {
-                false
-            } else {
-                *current = Some(frame);
-                true
-            }
-        });
+    pub fn frame_sink(&self) -> IslandFrameSink {
+        IslandFrameSink { frames: self.frames.clone() }
     }
 
     pub fn set_settings(&self, next: IslandSettings) {

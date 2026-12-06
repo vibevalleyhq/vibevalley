@@ -904,10 +904,11 @@ mod tests {
     fn devtools_enable_gate_matches_only_one() {
         assert!(devtools_enabled_from(Some("1")));
         assert!(devtools_enabled_from(Some(" 1 ")));
+        assert!(devtools_enabled_from(Some("true")));
         assert!(!devtools_enabled_from(None));
         assert!(!devtools_enabled_from(Some("")));
         assert!(!devtools_enabled_from(Some("0")));
-        assert!(!devtools_enabled_from(Some("true")));
+        assert!(!devtools_enabled_from(Some("maybe")));
     }
 
     #[test]
