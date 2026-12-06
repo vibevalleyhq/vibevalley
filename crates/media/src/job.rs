@@ -998,7 +998,7 @@ impl Media {
         if length == 0 {
             return Err("nothing came".into());
         }
-        let mut wav = v_core::audio::wav_with_header_pcm16(rate as u32, channels as u16, length as u32);
+        let mut wav = v_audio::wav_with_header_pcm16(rate as u32, channels as u16, length as u32);
         wav.extend_from_slice(&pcm[..length]);
         let name = format!("moss-{id}{}.wav", if complete { "" } else { "-partial" });
         let (attachment, input) = self.keep_bytes(id, wav, &name, "audio/wav").await?;

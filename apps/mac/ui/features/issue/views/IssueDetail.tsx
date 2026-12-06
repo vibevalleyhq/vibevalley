@@ -1,6 +1,6 @@
-import { Clipboard, computed, signal, Text, View } from "nsh";
+import { Clipboard, computed, Text, View } from "nsh";
 
-import { list, t } from "@vibevalley/i18n";
+import { t } from "@vibevalley/i18n";
 import { type Issue, type IssueAct, type Session, type SessionView } from "@vibevalley/protocol";
 
 import { Button } from "../../../design/Button";
@@ -10,34 +10,31 @@ import { Icon } from "../../../design/Icon";
 import { IconButton } from "../../../design/IconButton";
 import type { IconName } from "../../../design/icons";
 import { Markdown } from "../../../design/Markdown";
+import { motionClass } from "../../../design/motion";
 import { TextLink } from "../../../design/TextLink";
 import { toast } from "../../../design/toasts";
-import { mix } from "../../../design/tone";
+import { mix, tone } from "../../../design/tone";
 import { createAct } from "../../../infra/act";
 import { useAgent } from "../../../infra/agents";
 import { api, background } from "../../../infra/api";
 import { useNow } from "../../../infra/base/dom";
-import { dateClockText, shortMomentText } from "../../../infra/base/format";
-import { useIssueChanges } from "../../../infra/issueActions";
+import { dateClockText, shortMomentText, tookText } from "../../../infra/base/format";
 import { ready, useQuery } from "../../../infra/query";
 import { plainText } from "../../../infra/rich";
-import { Link as A } from "../../../infra/router";
+import { Link as A, useRouter } from "../../../infra/router";
 import { createMemo } from "../../../infra/solid";
 import { useIntents } from "../../../infra/state/intent";
 import { SubagentProgress } from "../../agent";
 import { IssueBodyEditor, issueLinksQuery } from "../../note";
 import { createIssueActs } from "../model/acts";
 import type { Tone } from "../model/cards";
-import { changesLine } from "../model/changes";
 import { useIssueGitHub } from "../model/github";
 import { useIssueTimeline } from "../model/history";
-import { closedText } from "../model/issue";
-import { issueMove, movedIssue } from "../model/moves";
+import { issueMove, movedIssue, sendMove } from "../model/moves";
 import { issueState } from "../model/overview";
 import { acceptanceHost, AcceptanceProgressMark } from "./AcceptanceTable";
 import { ActLines } from "./ActLines";
 import { changedToast } from "./changeToast";
-import { ChangesBody, ChangesHead, ConflictFiles } from "./CloseDialog";
 import { GitHubCard } from "./GitHubCard";
 import { IssueActivity } from "./IssueActivity";
 import { IssueAttachments } from "./IssueAttachments";
@@ -45,7 +42,7 @@ import { IssueClosedBanner, IssueDeliverProperty, IssueDetailHeading, IssueOwner
 import { SubIssuesSection } from "./IssueMetaControls";
 import { AnswerView, DeliveryReceiptCard, OrchestratorIssueDetail, Question } from "./IssueSections";
 import { AgentFaceOf, StatusMark } from "./Marks";
-import { Fold, IssueChromeContext, IssueSheet, More, Note, Pick, Property, ReadOnlyValue, SheetLabel, useIssueDanger } from "./Sheet";
+import { IssueChromeContext, IssueSheet, More, Pick, Property, ReadOnlyValue, SheetLabel, useIssueDanger } from "./Sheet";
 import { IssueRelationProperties } from "./TodoSections";
 
 export { OrchestratorIssueDetail };
@@ -64,11 +61,11 @@ export function IssueDetail(props: {
   issue: Issue;
   sessions: Session[];
   session?: SessionView | undefined;
-  onClose: (session: Session, review: boolean) => void;
   onOpen?: ((id: string) => void) | undefined;
   onParent?: (() => void) | undefined;
 }) {
-  const chrome = IssueChromeContext();
+  const _chrome = IssueChromeContext();
+  const router = useRouter();
   const {
     allIssues: issues,
     allNotes,
@@ -87,23 +84,26 @@ export function IssueDetail(props: {
   const moves = useIntents(issueMove);
   const s = createMemo(() => issueState(movedIssue(live(), moves.list()), props.sessions, props.session, issues()));
   const head = () => s().head;
+  const finishWithUndo = (act: "complete" | "close", targetStatus: "done" | "canceled") => {
+    const before = live().status;
+    void acts.send(act).then((ok) => {
+      if (!ok) return;
+      changedToast(t("web.issue.detail.status"), t(`shared.status.${targetStatus}`), () => {
+        void sendMove(moves, { id: props.issue.id, status: before });
+      });
+    });
+  };
   // The box under the block holds an answer, the findings of reject, a word to the helper, or what a reopen asks for.
   const acts = createIssueActs(() => props.issue, {
     act: createAct(),
-    complete: () => props.onClose(props.session ?? head(), true),
-    close: () => props.onClose(props.session ?? head(), false),
+    complete: () => finishWithUndo("complete", "done"),
+    close: () => finishWithUndo("close", "canceled"),
     told: (title, description) => toast(t("shared.join.labeled", { label: title, text: description })),
   });
   const { busy, text, setText, box, setBox, go } = acts;
   const doAct = acts.send;
   const sayAct = acts.say;
   const agent = useAgent(() => head().profile);
-  const changesQuery = useIssueChanges(
-    () => props.issue.id,
-    () => s().showsChanges,
-  );
-  const changes = computed(() => ready(changesQuery, undefined));
-  const filesOpen = signal(false);
   const timelineQuery = useIssueTimeline(
     () => props.issue,
     () => head().runs,
@@ -190,20 +190,91 @@ export function IssueDetail(props: {
           : t("web.issue.detail.tell", { who: head().name }),
   );
 
-  const failedCheck = computed(() => {
-    const check = live().deliveryEvidence?.check;
-    return check?.status === "failed" ? check : undefined;
-  });
   const issueLinks = useQuery(() => issueLinksQuery(props.issue.id), { interval: () => 30_000 });
   const extraProjects = computed(() => (live().projects ?? []).filter((p) => p !== s().repo));
   const discussesChannels = computed(() => (ready(issueLinks, undefined)?.backlinks ?? []).filter((l) => l.kind === "discusses" && l.sourceKind === "channel"));
   const hasAttachmentsSection = computed(() => s().open || (live().attachments?.length ?? 0) > 0);
   const otherActs = createMemo(() => s().others.filter((a) => a !== "close" && a !== "stop"));
-  const hasAboveProgress = computed(
-    () => Boolean(s().ask) || Boolean(failedCheck()) || s().description !== "" || Boolean(live().bodyNoteId) || s().open || hasAttachmentsSection(),
+  const hasAboveProgress = computed(() => Boolean(s().ask) || s().description !== "" || Boolean(live().bodyNoteId) || s().open || hasAttachmentsSection());
+  const hasRecordedDelivery = computed(
+    () =>
+      deliveredRefs().length > 0 ||
+      Boolean(receiptCard()) ||
+      Boolean(receiptCard() === undefined && prReceipt()?.summary) ||
+      Boolean(live().deliver === "answer" && props.issue.answer) ||
+      Boolean(githubFailed() && props.issue.pullRequest),
   );
+  const liveHero = computed(() => {
+    if (!s().open) return undefined;
+    const phase = props.session?.phase;
+    const pr = live().pullRequest;
+    const sessionId = props.session?.id ?? head().id;
+    const resolvedSessionId = sessionId.length > 0 ? sessionId : undefined;
+    if (pr?.state === "merged") {
+      return {
+        tone: "leaf" as const,
+        pulse: false,
+        title: `PR #${pr.number} · ${t("web.issue.github.states.merged")}`,
+        sub: pr.url,
+        sessionId: resolvedSessionId,
+      };
+    }
+    if (phase?._tag === "working") {
+      const quietMs = phase.quietSince !== undefined ? now() - phase.quietSince : 0;
+      const isQuiet = quietMs >= 3 * 60_000;
+      const step = s().doing ?? t("shared.stage.working");
+      return {
+        tone: isQuiet ? ("wheat" as const) : ("water" as const),
+        pulse: !isQuiet,
+        title: isQuiet ? `${t("web.issue.card.quiet", { took: tookText(quietMs) })} · ${step}` : step,
+        sub: head().name ? `${head().name} · ${tookText(now() - phase.since)}` : tookText(now() - phase.since),
+        sessionId: resolvedSessionId,
+      };
+    }
+    return undefined;
+  });
+  const pickQuestionOption = (question: string, option: string) => {
+    if (props.issue.questions.length <= 1) {
+      void doAct("answer", option).then((ok) => ok && setText(""));
+      return;
+    }
+    const line = `${question}: ${option}`;
+    const cur = text().trim();
+    setText(cur ? `${cur}\n${line}` : line);
+  };
   const main = (
     <>
+      <If when={!s().ask ? liveHero() : undefined}>
+        {(hero) => (
+          <View
+            testID="issue-live-hero"
+            class="mb-5 flex-row flex-wrap items-center justify-between gap-3 rounded-xl border px-4 py-3"
+            style={{ borderColor: mix(hero().tone, 0.3), backgroundColor: mix(hero().tone, 0.08) }}
+          >
+            <View class="min-w-0 flex-1 flex-row items-center gap-2.5">
+              <View class={`size-2 shrink-0 rounded-full ${hero().pulse ? motionClass("animate-pulse") : ""}`} style={{ backgroundColor: tone(hero().tone) }} />
+              <View class="min-w-0 flex-1">
+                <Text class="truncate text-sm font-medium text-ink">{hero().title}</Text>
+                <Text class="truncate text-xs text-muted tabular-nums">{hero().sub}</Text>
+              </View>
+            </View>
+            <View class="shrink-0 flex-row items-center gap-2">
+              <If when={hero().sessionId}>
+                {(sid) => (
+                  <Button size="compact" testID="issue-hero-trajectory" onPress={() => router.navigate(`/runs?session=${encodeURIComponent(sid())}`)}>
+                    {t("web.issue.detail.openTrajectory")}
+                  </Button>
+                )}
+              </If>
+              <If when={s().stage.acts.some((a) => a.act === "complete")}>
+                <Button size="compact" tone="primary" testID="issue-hero-complete" disabled={acts.disabled("complete")} onPress={() => go("complete")}>
+                  {t("shared.act.complete")}
+                </Button>
+              </If>
+            </View>
+          </View>
+        )}
+      </If>
       <If when={s().ask}>
         {(ask) => (
           <View
@@ -215,13 +286,13 @@ export function IssueDetail(props: {
             <View class="flex-row items-center gap-2">
               <Icon name={askIcon[ask().tone]} size={15} tone={ask().tone === "faint" ? "muted" : ask().tone} />
               <Text class="min-w-0 flex-1 text-sm font-semibold text-ink">{ask().head}</Text>
+              <If when={head().id}>
+                <Button size="compact" testID="issue-ask-trajectory" onPress={() => router.navigate(`/runs?session=${encodeURIComponent(head().id)}`)}>
+                  {t("web.issue.detail.openTrajectory")}
+                </Button>
+              </If>
             </View>
-            <If
-              when={live().conflict}
-              else={<If when={ask().line}>{(line) => <Text class="mt-1.5 line-clamp-4 text-sm leading-relaxed text-ink">{plainText(line())}</Text>}</If>}
-            >
-              {(conflict) => <ConflictFiles files={conflict().files} worktree={head().cwd} />}
-            </If>
+            <If when={ask().line}>{(line) => <Text class="mt-1.5 line-clamp-4 text-sm leading-relaxed text-ink">{plainText(line())}</Text>}</If>
             <If when={ask().settingsHref}>
               {(href) => (
                 <View class="mt-2">
@@ -233,7 +304,7 @@ export function IssueDetail(props: {
             </If>
             <If when={s().stage.state === "asking"}>
               <Each of={props.issue.questions} key={(a) => a.question}>
-                {(a) => <Question ask={a()} busy={busy()} onPick={(o) => void doAct("answer", o).then((ok) => ok && setText(""))} />}
+                {(a) => <Question ask={a()} busy={busy()} onPick={(o) => pickQuestionOption(a().question, o)} />}
               </Each>
             </If>
             <If when={s().stage.state === "asking" || s().stage.state === "canceled" || box()}>
@@ -265,32 +336,6 @@ export function IssueDetail(props: {
           </View>
         )}
       </If>
-      <If when={failedCheck()}>
-        {(check) => (
-          <Note tone="berry" class="mb-5">
-            <Fold
-              testID="failed-project-check"
-              defaultOpen
-              bordered={false}
-              label={t("web.issue.changes.projectCheck")}
-              summary={`${t("web.issue.changes.check.failed")} · ${check().candidateCommit.slice(0, 12)}`}
-            >
-              <If when={check().command || check().output}>
-                <View class="mt-1.5 gap-1.5 rounded-md border border-line bg-code-bg px-2.5 py-2">
-                  <If when={check().command}>{(command) => <Text class="font-mono text-xs font-medium text-code-ink">{`$ ${command()}`}</Text>}</If>
-                  <If when={check().output}>
-                    {(output) => (
-                      <Text testID="failed-check-output" class="font-mono text-xs text-code-ink">
-                        {output()}
-                      </Text>
-                    )}
-                  </If>
-                </View>
-              </If>
-            </Fold>
-          </Note>
-        )}
-      </If>
       <If when={head().subagents}>{(progress) => <SubagentProgress session={head().id} progress={progress()} now={now()} />}</If>
       <ActLines issue={props.issue.id} words={acts.words()} onSayAgain={acts.sayAgain} onTakeBack={acts.takeBack} />
       <If when={!s().ask && box() === "tell"}>
@@ -320,7 +365,7 @@ export function IssueDetail(props: {
         editable={s().open}
         notes={allNotes()}
         onOpenIssue={openIssue}
-        onBodyNoteHref={(href) => chrome?.setBodyNoteHref(href)}
+        onBodyNoteHref={(href) => _chrome?.setBodyNoteHref(href)}
         hostedBase={acceptanceHost(() => live())}
         sectionTitle={t("web.issue.detail.full")}
         emptyLabel={t("web.issue.todo.addDescription")}
@@ -360,113 +405,45 @@ export function IssueDetail(props: {
         </If>
       </View>
 
-      <View accessibilityLabel={t("web.issue.detail.made")} testID="issue-made" class="mt-7 border-t border-line pt-5">
-        <SheetLabel first>{t("web.issue.detail.made")}</SheetLabel>
-        <If when={deliveredRefs().length > 0}>
-          <View testID="issue-made-github" class="mb-2.5 gap-2">
-            <Each of={deliveredRefs()} key={(r) => r.url}>
-              {(r) => <GitHubCard item={r()} />}
-            </Each>
-          </View>
-        </If>
-        <If when={receiptCard() === undefined ? prReceipt()?.summary : undefined}>
-          {(summary) => (
-            <View testID="issue-made-pr-summary" class="mb-2.5 min-w-0">
-              <Markdown size="sm" text={summary()} />
+      <If when={hasRecordedDelivery()}>
+        <View accessibilityLabel={t("web.issue.detail.made")} testID="issue-made" class="mt-7 border-t border-line pt-5">
+          <SheetLabel first>{t("web.issue.detail.made")}</SheetLabel>
+          <If when={deliveredRefs().length > 0}>
+            <View testID="issue-made-github" class="mb-2.5 gap-2">
+              <Each of={deliveredRefs()} key={(r) => r.url}>
+                {(r) => <GitHubCard item={r()} />}
+              </Each>
             </View>
-          )}
-        </If>
-        <If when={receiptCard()}>{(receipt) => <DeliveryReceiptCard receipt={receipt()} attachments={live().attachments} class="mb-2.5" />}</If>
-        <If
-          when={live().deliver === "answer"}
-          else={
-            <If
-              when={s().showsChanges ? changes() : undefined}
-              else={
-                <If when={!live().deliveryReceipt}>
-                  <View class="flex-row items-center gap-2 rounded-lg border border-line bg-side px-3.5 py-2.5">
-                    <Icon name="diff" size={14} tone="faint" />
-                    <If
-                      when={s().showsChanges}
-                      else={
-                        <Text class="min-w-0 flex-1 text-xs text-muted">
-                          {s().stage.state === "done" ? t("shared.join.sentence", { text: closedText(props.issue) }) : t("web.issue.detail.nothingToSee")}
-                        </Text>
-                      }
-                    >
-                      <Text class="min-w-0 flex-1 text-xs text-muted">
-                        {changesQuery.status() === "pending" ? t("web.issue.reading") : t("web.issue.detail.changesUnread")}
-                      </Text>
-                    </If>
-                  </View>
-                </If>
-              }
-            >
-              {(c) => (
-                <If
-                  when={c().commits.length > 0 || c().uncommitted.length > 0 || c().files.length > 0}
-                  else={
-                    <If when={!live().deliveryReceipt}>
-                      <View class="flex-row items-center gap-2 rounded-lg border border-line bg-side px-3.5 py-2.5">
-                        <Icon name="diff" size={14} tone="faint" />
-                        <Text class="min-w-0 flex-1 text-xs text-muted">{t("web.issue.detail.noChanges")}</Text>
-                      </View>
-                    </If>
-                  }
-                >
-                  <View class="gap-2 rounded-lg border border-line bg-page p-3.5">
-                    <Text class="text-sm text-ink tabular-nums">{changesLine(c())}</Text>
-                    <If when={c().conflicts.length > 0}>
-                      <Text class="text-sm text-berry">{t("web.issue.detail.conflict", { base: c().base, files: list(c().conflicts) })}</Text>
-                    </If>
-                    <Fold
-                      testID="changed-files"
-                      bordered={false}
-                      open={filesOpen()}
-                      onToggle={(v) => filesOpen.set(v)}
-                      label={t("web.issue.detail.changedFiles")}
-                      summary={t("web.issue.detail.fileCount", { n: c().files.length })}
-                    >
-                      <ChangesHead changes={c()} />
-                      <ChangesBody changes={c()} />
-                    </Fold>
-                  </View>
-                </If>
-              )}
-            </If>
-          }
-        >
-          <If
-            when={props.issue.answer}
-            else={
-              <If when={!live().deliveryReceipt}>
-                <View class="flex-row items-center gap-2 rounded-lg border border-line bg-side px-3.5 py-2.5">
-                  <Icon name="chat" size={14} tone="faint" />
-                  <Text class="min-w-0 flex-1 text-xs text-muted">{t("web.issue.detail.noAnswer")}</Text>
-                </View>
-              </If>
-            }
-          >
+          </If>
+          <If when={receiptCard() === undefined ? prReceipt()?.summary : undefined}>
+            {(summary) => (
+              <View testID="issue-made-pr-summary" class="mb-2.5 min-w-0">
+                <Markdown size="sm" text={summary()} />
+              </View>
+            )}
+          </If>
+          <If when={receiptCard()}>{(receipt) => <DeliveryReceiptCard receipt={receipt()} attachments={live().attachments} class="mb-2.5" />}</If>
+          <If when={live().deliver === "answer" ? props.issue.answer : undefined}>
             {(a) => (
               <View class="rounded-lg border border-line bg-page p-3.5">
                 <AnswerView answer={a()} />
               </View>
             )}
           </If>
-        </If>
-        <If when={githubFailed() ? props.issue.pullRequest : undefined}>
-          {(pr) => (
-            <View
-              role="link"
-              class="mt-2 flex-row items-center gap-1.5 self-start rounded-md border border-line bg-page px-2.5 py-1 hover:bg-hover"
-              onPress={() => background(api.host.openUrl({ url: pr().url }))}
-            >
-              <Icon name="branch" size={12} tone="water" />
-              <Text class="text-xs font-medium text-ink underline">{t("shared.join.aside", { text: `PR #${pr().number}`, aside: pr().state })}</Text>
-            </View>
-          )}
-        </If>
-      </View>
+          <If when={githubFailed() ? props.issue.pullRequest : undefined}>
+            {(pr) => (
+              <View
+                role="link"
+                class="mt-2 flex-row items-center gap-1.5 self-start rounded-md border border-line bg-page px-2.5 py-1 hover:bg-hover"
+                onPress={() => background(api.host.openUrl({ url: pr().url }))}
+              >
+                <Icon name="branch" size={12} tone="water" />
+                <Text class="text-xs font-medium text-ink underline">{t("shared.join.aside", { text: `PR #${pr().number}`, aside: pr().state })}</Text>
+              </View>
+            )}
+          </If>
+        </View>
+      </If>
 
       <If when={mentionedRefs().length > 0}>
         <View accessibilityLabel={t("web.issue.github.group")} testID="issue-github" class="mt-7 border-t border-line pt-5">
@@ -639,29 +616,6 @@ export function IssueDetail(props: {
           <Property label={t("web.issue.detail.waiting")} icon={<Icon name="wait" size={13} tone="muted" />}>
             <Text class="text-sm text-muted tabular-nums">{t("web.issue.detail.since", { clock: shortMomentText(at(), now()) })}</Text>
           </Property>
-        )}
-      </If>
-      <If when={live().deliveryEvidence?.reviews.at(-1)}>
-        {(review) => (
-          <Property label={t("web.issue.changes.reviewVersion")} icon={<Icon name="diff" size={13} tone="muted" />}>
-            <Text class="font-mono text-xs text-muted">{`${review().revision.baseCommit.slice(0, 8)} → ${review().revision.tree.slice(0, 12)}`}</Text>
-          </Property>
-        )}
-      </If>
-      <If when={!failedCheck() ? live().deliveryEvidence?.check : undefined}>
-        {(check) => (
-          <Property label={t("web.issue.changes.projectCheck")} icon={<Icon name="check" size={13} tone="muted" />}>
-            <Text class="text-sm text-muted">{`${t(`web.issue.changes.check.${check().status}`)} · ${check().candidateCommit.slice(0, 12)}`}</Text>
-          </Property>
-        )}
-      </If>
-      <If when={!failedCheck() ? live().deliveryEvidence?.check?.output : undefined}>
-        {(output) => (
-          <Fold label={t("web.issue.changes.checkOutput")}>
-            <View class="mt-1.5 rounded-md border border-line bg-code-bg px-2.5 py-2">
-              <Text class="font-mono text-xs text-code-ink">{output()}</Text>
-            </View>
-          </Fold>
         )}
       </If>
       <If when={live().deliveryEvidence?.mergedCommit}>

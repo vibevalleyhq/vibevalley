@@ -1,6 +1,9 @@
 [workspace]
 resolver = "3"
 members = [
+  "v/geom",
+  "v/audio",
+  "v/cache",
   "v/core",
   "v/telemetry",
   "v/net",
@@ -11,6 +14,12 @@ members = [
   "v/agent",
   "v/shiki",
   "v/pele",
+  "v/chart",
+  "v/canvas",
+  "v/genui",
+  "v/markdown",
+  "v/component",
+  "v/whiteboard",
   "v/gfx",
   "v/diorama",
   "v/ward",
@@ -22,7 +31,6 @@ members = [
   "crates/media",
   "crates/store-sql",
   "crates/rich",
-  "crates/whiteboard",
   "crates/workspace",
   "crates/server",
   "crates/cli",
@@ -96,13 +104,18 @@ url = "2.5.9"
 usvg = { version = "0.48.1", default-features = false }
 uuid = { version = "1.29.3", features = ["v4", "v7"] }
 v-agent = { path = "v/agent" }
-vibevalley-agent = { path = "crates/agent" }
-vibevalley-core = { path = "crates/core" }
-v-diorama = { path = "v/diorama" }
-vibevalley-env = { path = "crates/env" }
+v-audio = { path = "v/audio" }
+v-cache = { path = "v/cache" }
+v-canvas = { path = "v/canvas" }
+v-chart = { path = "v/chart" }
+v-component = { path = "v/component" }
 v-core = { path = "v/core" }
 v-telemetry = { path = "v/telemetry" }
 v-db = { path = "v/db" }
+v-diorama = { path = "v/diorama" }
+v-genui = { path = "v/genui" }
+v-geom = { path = "v/geom" }
+v-markdown = { path = "v/markdown" }
 v-net = { path = "v/net" }
 vibevalley-media = { path = "crates/media" }
 vibevalley-note = { path = "crates/note" }
@@ -111,12 +124,15 @@ v-pele = { path = "v/pele" }
 v-gfx = { path = "v/gfx" }
 v-term = { path = "v/term" }
 v-vfs = { path = "v/vfs" }
+v-whiteboard = { path = "v/whiteboard" }
+vibevalley-agent = { path = "crates/agent" }
+vibevalley-core = { path = "crates/core" }
+vibevalley-env = { path = "crates/env" }
 vibevalley-protocol = { path = "crates/protocol" }
 vibevalley-rich = { path = "crates/rich" }
 vibevalley-server = { path = "crates/server" }
 v-shiki = { path = "v/shiki" }
 vibevalley-store-sql = { path = "crates/store-sql" }
-vibevalley-whiteboard = { path = "crates/whiteboard" }
 vibevalley-workspace = { path = "crates/workspace" }
 wgpu = "29.0.4"
 which = "8.0.6"
@@ -171,15 +187,35 @@ strip = "none"
 debug = false
 strip = "none"
 
+[profile.dev.package.v-chart]
+debug = false
+strip = "none"
+
+[profile.dev.package.v-canvas]
+debug = false
+strip = "none"
+
+[profile.dev.package.v-genui]
+debug = false
+strip = "none"
+
+[profile.dev.package.v-markdown]
+debug = false
+strip = "none"
+
+[profile.dev.package.v-component]
+debug = false
+strip = "none"
+
+[profile.dev.package.v-whiteboard]
+debug = false
+strip = "none"
+
 [profile.dev.package.vibevalley-protocol]
 debug = false
 strip = "none"
 
 [profile.dev.package.vibevalley-rich]
-debug = false
-strip = "none"
-
-[profile.dev.package.vibevalley-whiteboard]
 debug = false
 strip = "none"
 

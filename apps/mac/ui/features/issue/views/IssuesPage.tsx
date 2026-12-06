@@ -1,16 +1,20 @@
 import { cleanup, effect, keymap, signal, Text, untracked, View, type ViewRef } from "nsh";
 
 import { t } from "@vibevalley/i18n";
+import { IssueStatusValues, type IssueStatus } from "@vibevalley/protocol";
 
 import { hasOpenModal } from "../../../design/Dialog";
+import { Icon } from "../../../design/Icon";
 import { SelectionLayer } from "../../../design/Layer";
 import { layers } from "../../../design/layerStack";
 import { motionDuration } from "../../../design/motion";
 import { isShortcutSheetOpen, openShortcutSheet } from "../../../design/ShortcutSheet";
 import { toast } from "../../../design/toasts";
+import { mix, tone } from "../../../design/tone";
 import { createAct } from "../../../infra/act";
 import { api, reasonOf } from "../../../infra/api";
 import { useActive } from "../../../infra/base/activity";
+import { useNow } from "../../../infra/base/dom";
 import { omitUndefined } from "../../../infra/base/omit";
 import { useBoardSlice, useRefreshSlice, useSessionsSlice } from "../../../infra/frame";
 import { writeIssue } from "../../../infra/issueActions";
@@ -22,16 +26,30 @@ import { pendingNewIssue } from "../../../infra/state/issueDraft";
 import { rememberPick } from "../../../infra/state/prefs";
 import { useVdpNode } from "../../../infra/vdpProbe";
 import { BacklogTriagePanel } from "../../dashboard";
-import { type BoardCard, type BoardFilter, buildCards, cardMove, cardRepo, filterAny, filterShows, type Lane, noFilter } from "../model/cards";
-import { boardLook, type GroupBy, type HierarchyMode, hierarchyShows } from "../model/display";
-import { useIssueHistory } from "../model/history";
+import {
+  type BoardCard,
+  type BoardFilter,
+  buildCards,
+  cardMatchesPulseFilter,
+  cardMove,
+  cardRepo,
+  filterAny,
+  filterShows,
+  type Lane,
+  noFilter,
+  type PulseFocusFilter,
+  pulseSummary,
+  type Tone,
+} from "../model/cards";
+import { boardLook, boardViews, type GroupBy, type HierarchyMode, hierarchyShows } from "../model/display";
+import { useIssueHistory, useNameOf } from "../model/history";
 import { issueIs } from "../model/issue";
 import { issueMove, movedCards, type PendingPlacement, placedCards, sendMove } from "../model/moves";
 import { issueSearch } from "../model/navigation";
 import { orderedVisibleCardIds, stepFocusId } from "../model/triage";
 import { issueSet, labeledIssue, sendLabel } from "../model/write";
 import { IssueBoard } from "./Board";
-import { CloseIssueDialog, ReopenDialog } from "./CloseDialog";
+import { changedToast } from "./changeToast";
 import { IssueCalendar } from "./IssueCalendar";
 import { IssueList, type ListAdd } from "./IssueList";
 import { IssuePeekModal } from "./IssuePeekModal";
@@ -47,6 +65,7 @@ import {
 } from "./issues/overlay";
 import { IssueTimeline } from "./IssueTimeline";
 import { NewIssue, type NewIssueAt } from "./NewIssue";
+import { ReopenDialog } from "./ReopenDialog";
 import { dispatchedNotice } from "./TodoDetail";
 
 export { effectiveIssueOverlay, initialIssueOverlay, isIssueOverlayBlocking, type IssueOverlay, type IssueOverlayEvent, issueOverlayTransition };
@@ -188,6 +207,9 @@ export function IssuesPage(props: { rest: string }) {
   const pendingPlacements = signal<readonly PendingPlacement[]>([]);
   const labelSets = useIntents(issueSet);
   const act = createAct();
+  const now = useNow(30_000);
+  const nameOf = useNameOf();
+  const pulseFocus = signal<PulseFocusFilter>("all");
   const all = createMemo(() => {
     const base = buildCards(history.rows() ?? [], sessions()?.sessions);
     const cards = placedCards(movedCards(base, moves.list()), pendingPlacements());
@@ -199,22 +221,27 @@ export function IssuesPage(props: { rest: string }) {
   const shown = createMemo(() => all().filter((c) => filterShows(filter(), c)));
   const effectiveGroupBy = (): GroupBy => look().groupBy ?? "none";
   const effectiveHierarchy = (): HierarchyMode => look().hierarchy ?? "all";
-  const visibleCards = createMemo(() => shown().filter((c) => hierarchyShows(effectiveHierarchy(), c, allIssues())));
+  const hierarchyFiltered = createMemo(() => shown().filter((c) => hierarchyShows(effectiveHierarchy(), c, allIssues())));
+  const livePulseCounts = createMemo(() => pulseSummary(hierarchyFiltered(), now()));
+  const visibleCards = createMemo(() =>
+    pulseFocus() === "all" ? hierarchyFiltered() : hierarchyFiltered().filter((c) => cardMatchesPulseFilter(c, pulseFocus(), now())),
+  );
   const orderedIds = createMemo(() => orderedVisibleCardIds(visibleCards(), look(), allIssues(), older(), board()?.boardSummary.schedule));
   // The keyboard's row (j/k): a press outside the cards lets it go.
   const focusedId = signal<string | undefined>(undefined);
   let cardsRegion: ViewRef | undefined;
+  let lastOrderedIds: readonly string[] = [];
   createEffect(
-    () =>
-      allIssues()
-        .map((i) => i.id)
-        .join("\0"),
+    () => orderedIds().join("\0"),
     () => {
-      const known = new Set<string>(allIssues().map((i) => i.id));
+      const ids = orderedIds();
       const focus = untracked(focusedId);
-      if (focus !== undefined && !known.has(focus)) {
-        focusedId.set(undefined);
+      if (focus !== undefined && !ids.includes(focus)) {
+        const prevIdx = lastOrderedIds.indexOf(focus);
+        const next = prevIdx >= 0 ? (ids[prevIdx] ?? ids[prevIdx - 1]) : undefined;
+        focusedId.set(next);
       }
+      lastOrderedIds = ids;
     },
     { defer: true },
   );
@@ -246,13 +273,52 @@ export function IssuesPage(props: { rest: string }) {
     const cur = activeOverlay();
     return cur.kind === "new" ? cur.at : undefined;
   });
-  const closingOverlay = createMemo(() => {
-    const cur = activeOverlay();
-    return cur.kind === "closing" ? cur : undefined;
-  });
   const reopeningOverlay = createMemo(() => {
     const cur = activeOverlay();
     return cur.kind === "reopening" ? cur : undefined;
+  });
+  const clearAllFilters = () => {
+    setFilter(noFilter);
+    pulseFocus.set("all");
+    if (effectiveHierarchy() !== "all") setLook({ ...untracked(look), hierarchy: "all" });
+  };
+  const activeFilterChips = createMemo(() => {
+    const f = filter();
+    const chips: { key: string; label: string; remove: () => void }[] = [];
+    if (f.scope !== "all") chips.push({ key: "scope", label: t(`shared.scope.${f.scope}`), remove: () => setFilter({ ...filter(), scope: "all" }) });
+    if (f.repo) chips.push({ key: "repo", label: f.repo, remove: () => setFilter({ ...filter(), repo: "" }) });
+    if (f.agent) chips.push({ key: "agent", label: nameOf()(f.agent), remove: () => setFilter({ ...filter(), agent: "" }) });
+    if (f.tag) chips.push({ key: "tag", label: `#${f.tag}`, remove: () => setFilter({ ...filter(), tag: "" }) });
+    if (f.owner) {
+      const label = f.owner === "me" ? t("web.issue.owner.mine") : f.owner;
+      chips.push({ key: "filter-owner", label, remove: () => setFilter({ ...filter(), owner: "" }) });
+    }
+    if (f.status) {
+      const knownStatus = IssueStatusValues.find((st): st is IssueStatus => st === f.status);
+      const statusText =
+        f.status === "todo,in_progress" ? t("web.issue.page.todoAndInProgress") : knownStatus !== undefined ? t(`shared.status.${knownStatus}`) : f.status;
+      chips.push({ key: "status", label: statusText, remove: () => setFilter({ ...filter(), status: "" }) });
+    }
+    if (effectiveHierarchy() !== "all") {
+      chips.push({
+        key: "hierarchy",
+        label: t(`web.issue.hierarchy.${effectiveHierarchy()}`),
+        remove: () => setLook({ ...untracked(look), hierarchy: "all" }),
+      });
+    }
+    return chips;
+  });
+  const togglePulseFocus = (next: Exclude<PulseFocusFilter, "all">) => {
+    pulseFocus.set(untracked(pulseFocus) === next ? "all" : next);
+  };
+  const pulseItems = createMemo(() => {
+    const c = livePulseCounts();
+    const items: { key: Exclude<PulseFocusFilter, "all">; count: number; label: string; tone: Tone }[] = [];
+    if (c.asking > 0) items.push({ key: "asking", count: c.asking, label: t("shared.stage.asking"), tone: "wheat" });
+    if (c.stuck > 0) items.push({ key: "stuck", count: c.stuck, label: t("shared.stage.stuck"), tone: "berry" });
+    if (c.prMerged > 0) items.push({ key: "pr_merged", count: c.prMerged, label: t("web.issue.github.states.merged"), tone: "leaf" });
+    if (c.working > 0) items.push({ key: "working", count: c.working, label: t("shared.stage.working"), tone: "water" });
+    return items;
   });
 
   const place = async (c: BoardCard, before: string | undefined) => {
@@ -295,13 +361,16 @@ export function IssuesPage(props: { rest: string }) {
         return;
       case "complete":
       case "cancel":
-      case "drop":
-        // Asked first: children, a live session, or completing sent work (which may need a delivery receipt). Anything else just lands.
-        if (c.kind === "family") dispatchOverlay({ kind: "openClose", issue: c.issue, session: undefined, review: false, lane: to });
-        else if (c.kind === "issue" && (c.session !== undefined || move === "complete"))
-          dispatchOverlay({ kind: "openClose", issue: c.issue, session: c.session, review: false, lane: to });
-        else await sendMove(moves, { id: c.id, status: to, lane: to }).done;
+      case "drop": {
+        const before = c.issue.status;
+        const done = await sendMove(moves, { id: c.id, status: to, lane: to }).done;
+        if (done && done.phase !== "failed") {
+          changedToast(t("web.issue.detail.status"), t(`shared.status.${to}`), () => {
+            void sendMove(moves, { id: c.id, status: before, lane: before });
+          });
+        }
         return;
+      }
       case "round":
       case "reopen":
         // Both take the user's words; an unsent todo card has none to give and goes straight back.
@@ -334,6 +403,8 @@ export function IssuesPage(props: { rest: string }) {
         ...(where.dueAt !== undefined ? { dueAt: where.dueAt } : {}),
         ...(where.originChannelId ? { originChannelId: where.originChannelId } : {}),
         ...(where.status ? { status: where.status } : {}),
+        ...(where.priority ? { priority: where.priority } : {}),
+        ...(where.owner ? { owner: where.owner } : {}),
       },
     });
   };
@@ -377,6 +448,10 @@ export function IssuesPage(props: { rest: string }) {
           const target = untracked(focusedId);
           if (target !== undefined && orderedIds().includes(target)) open(target);
         },
+        "1": () => setLook({ ...untracked(look), view: boardViews[0] }),
+        "2": () => setLook({ ...untracked(look), view: boardViews[1] }),
+        "3": () => setLook({ ...untracked(look), view: boardViews[2] }),
+        "4": () => setLook({ ...untracked(look), view: boardViews[3] }),
       },
       { when: "notEditing" },
     );
@@ -419,12 +494,6 @@ export function IssuesPage(props: { rest: string }) {
         when={id()}
         else={
           <>
-            <If when={history.error()}>
-              <Text class="px-3 pt-2 text-sm text-berry">
-                {t("web.issue.page.historyUnread")}
-                {reasonOf(history.error())}
-              </Text>
-            </If>
             <IssuesToolbar
               filter={filter()}
               cards={all()}
@@ -436,7 +505,75 @@ export function IssuesPage(props: { rest: string }) {
               onRefresh={refreshIssues}
               onNew={() => startNew({})}
               onShortcuts={() => openShortcutSheet("issues")}
+              onSearchSubmit={() => {
+                const first = orderedIds()[0];
+                if (first) peek(first);
+              }}
             />
+            <If when={pulseItems().length > 0 || activeFilterChips().length > 0}>
+              <View testID="issues-pulse-bar" class="shrink-0 flex-row flex-wrap items-center justify-between gap-2 border-b border-line bg-side px-4 py-1.5">
+                <View class="min-w-0 flex-1 flex-row flex-wrap items-center gap-1.5">
+                  <Each of={pulseItems()} key={(item) => item.key}>
+                    {(item) => {
+                      const active = () => pulseFocus() === item().key;
+                      return (
+                        <View
+                          role="button"
+                          testID={`pulse-filter-${item().key}`}
+                          accessibilityState={{ selected: active() }}
+                          onPress={() => togglePulseFocus(item().key)}
+                          class="h-6 flex-row items-center gap-1.5 rounded-full border px-2.5 hover:bg-hover"
+                          style={{
+                            borderColor: active() ? tone(item().tone) : mix(item().tone, 0.3),
+                            backgroundColor: active() ? mix(item().tone, 0.18) : mix(item().tone, 0.07),
+                          }}
+                        >
+                          <View class="size-1.5 rounded-full" style={{ backgroundColor: tone(item().tone) }} />
+                          <Text class="text-2xs font-semibold text-ink tabular-nums">{String(item().count)}</Text>
+                          <Text class="text-2xs font-medium text-muted">{item().label}</Text>
+                        </View>
+                      );
+                    }}
+                  </Each>
+                  <If when={pulseItems().length > 0 && activeFilterChips().length > 0}>
+                    <View class="mx-1 h-3.5 w-px bg-line" />
+                  </If>
+                  <Each of={activeFilterChips()} key={(chip) => chip.key}>
+                    {(chip) => (
+                      <View testID={`active-filter-${chip().key}`} class="h-6 flex-row items-center gap-1 rounded-md border border-line bg-page px-2">
+                        <Text class="text-2xs font-medium text-ink">{chip().label}</Text>
+                        <View
+                          role="button"
+                          testID={`active-filter-remove-${chip().key}`}
+                          onPress={() => chip().remove()}
+                          class="rounded-sm p-0.5 hover:bg-hover"
+                        >
+                          <Icon name="close" size={10} tone="muted" />
+                        </View>
+                      </View>
+                    )}
+                  </Each>
+                </View>
+                <If when={filterAny(filter()) || effectiveHierarchy() !== "all" || pulseFocus() !== "all"}>
+                  <View class="shrink-0 flex-row items-center gap-2">
+                    <Text class="text-2xs text-muted tabular-nums">{t("web.issue.page.shown", { shown: visibleCards().length, of: all().length })}</Text>
+                    <View role="button" testID="pulse-bar-clear" onPress={clearAllFilters} class="rounded-sm px-1.5 py-0.5 hover:bg-hover">
+                      <Text class="text-2xs font-medium text-muted underline">{t("web.issue.page.clear")}</Text>
+                    </View>
+                  </View>
+                </If>
+              </View>
+            </If>
+            <If when={history.error()}>
+              <View class="flex-row items-center justify-between gap-2 border-b border-line bg-bad-soft px-3.5 py-2">
+                <Text class="min-w-0 flex-1 text-xs text-berry">
+                  {t("shared.join.labeled", { label: t("web.issue.page.historyUnread"), text: reasonOf(history.error()) })}
+                </Text>
+                <View role="button" onPress={refreshIssues} class="shrink-0 rounded-md px-2 py-0.5 hover:bg-hover">
+                  <Text class="text-xs font-medium text-berry">{t("web.issue.page.refresh")}</Text>
+                </View>
+              </View>
+            </If>
             <If when={filter().scope === "backlog"}>
               <BacklogTriagePanel />
             </If>
@@ -465,14 +602,14 @@ export function IssuesPage(props: { rest: string }) {
                             cards={visibleCards()}
                             allIssues={allIssues()}
                             summary={board()?.boardSummary}
-                            filtered={filterAny(filter()) || effectiveHierarchy() !== "all"}
+                            filtered={filterAny(filter()) || effectiveHierarchy() !== "all" || pulseFocus() !== "all"}
                             loading={history.loading()}
-                            selected={returnTo()}
+                            selected={activeFocusId()}
                             density={look().density}
                             fields={look().fields}
                             onOpen={peek}
                             onNew={startNew}
-                            onClearFilter={() => setFilter(noFilter)}
+                            onClearFilter={clearAllFilters}
                           />
                         }
                       >
@@ -480,7 +617,7 @@ export function IssuesPage(props: { rest: string }) {
                           cards={visibleCards()}
                           allIssues={allIssues()}
                           summary={board()?.boardSummary}
-                          filtered={filterAny(filter()) || effectiveHierarchy() !== "all"}
+                          filtered={filterAny(filter()) || effectiveHierarchy() !== "all" || pulseFocus() !== "all"}
                           loading={history.loading()}
                           selected={activeFocusId()}
                           density={look().density}
@@ -488,7 +625,7 @@ export function IssuesPage(props: { rest: string }) {
                           onOpen={peek}
                           onUpdateDates={updateScheduleDates}
                           onNew={startNew}
-                          onClearFilter={() => setFilter(noFilter)}
+                          onClearFilter={clearAllFilters}
                         />
                       </If>
                     }
@@ -496,7 +633,7 @@ export function IssuesPage(props: { rest: string }) {
                     <IssueList
                       cards={visibleCards()}
                       allIssues={allIssues()}
-                      filtered={filterAny(filter()) || effectiveHierarchy() !== "all"}
+                      filtered={filterAny(filter()) || effectiveHierarchy() !== "all" || pulseFocus() !== "all"}
                       loading={history.loading()}
                       selected={activeFocusId()}
                       older={older()}
@@ -509,7 +646,7 @@ export function IssuesPage(props: { rest: string }) {
                       onOlder={() => older.set(!older())}
                       onOpen={peek}
                       onAdd={addInList}
-                      onClearFilter={() => setFilter(noFilter)}
+                      onClearFilter={clearAllFilters}
                     />
                   </If>
                 }
@@ -518,7 +655,7 @@ export function IssuesPage(props: { rest: string }) {
                   cards={visibleCards()}
                   allIssues={allIssues()}
                   summary={board()?.boardSummary}
-                  filtered={filterAny(filter()) || effectiveHierarchy() !== "all"}
+                  filtered={filterAny(filter()) || effectiveHierarchy() !== "all" || pulseFocus() !== "all"}
                   loading={history.loading()}
                   selected={activeFocusId()}
                   older={older()}
@@ -534,7 +671,7 @@ export function IssuesPage(props: { rest: string }) {
                   onPutBack={(c) => c.move && moves.drop(c.move.key)}
                   onPlace={(c, before) => void place(c, before)}
                   onNew={(lane) => startNew(lane ? { status: lane } : {})}
-                  onClearFilter={() => setFilter(noFilter)}
+                  onClearFilter={clearAllFilters}
                 />
               </If>
             </View>
@@ -559,47 +696,50 @@ export function IssuesPage(props: { rest: string }) {
                 repo={cur() ? cardRepo(cur()!) : undefined}
                 blocked={dialogUp}
               >
-                <Detail
-                  id={at()}
-                  cards={all}
-                  known={!history.loading() && history.rows() !== undefined}
-                  open={open}
-                  onClose={(issue, session, review) => dispatchOverlay({ kind: "openClose", issue, session, review })}
-                />
+                <Detail id={at()} cards={all} known={!history.loading() && history.rows() !== undefined} open={open} />
               </IssueView>
             );
           }}
         </Each>
       </If>
       <If when={peekCard()}>
-        {(c) => (
-          <IssuePeekModal
-            card={c()}
-            blocked={() => activeOverlay().kind !== "peeking"}
-            instantClose={instantPeekClose()}
-            onExpand={expandPeek}
-            onClose={closePeek}
-          >
-            <Each of={[c().id]} key={(cur) => cur}>
-              {(at) => (
-                <Detail
-                  id={at()}
-                  cards={all}
-                  known={!history.loading() && history.rows() !== undefined}
-                  open={(to) => (to === undefined ? closePeek() : dispatchOverlay({ kind: "peek", id: to }))}
-                  onClose={(issue, session, review) => dispatchOverlay({ kind: "openClose", issue, session, review })}
-                />
-              )}
-            </Each>
-          </IssuePeekModal>
-        )}
+        {(c) => {
+          const pos = () => {
+            const ids = orderedIds();
+            const index = ids.indexOf(c().id);
+            return index >= 0 ? { index, total: ids.length } : undefined;
+          };
+          const stepPeek = (delta: -1 | 1) => {
+            const ids = orderedIds();
+            const index = ids.indexOf(c().id);
+            const nextId = index >= 0 ? ids[index + delta] : undefined;
+            if (nextId !== undefined) peek(nextId);
+          };
+          return (
+            <IssuePeekModal
+              card={c()}
+              blocked={() => activeOverlay().kind !== "peeking"}
+              instantClose={instantPeekClose()}
+              position={pos()}
+              onStep={stepPeek}
+              onExpand={expandPeek}
+              onClose={closePeek}
+            >
+              <Each of={[c().id]} key={(cur) => cur}>
+                {(at) => (
+                  <Detail
+                    id={at()}
+                    cards={all}
+                    known={!history.loading() && history.rows() !== undefined}
+                    open={(to) => (to === undefined ? closePeek() : dispatchOverlay({ kind: "peek", id: to }))}
+                  />
+                )}
+              </Each>
+            </IssuePeekModal>
+          );
+        }}
       </If>
       <If when={newDraftAt()}>{(at) => <NewIssue at={at()} onKeep={keepNew} onClose={closeDraft} />}</If>
-      <If when={closingOverlay()}>
-        {(c) => (
-          <CloseIssueDialog issue={c().issue} session={c().session} review={c().review} lane={c().lane} onClose={() => dispatchOverlay({ kind: "dismiss" })} />
-        )}
-      </If>
       <If when={reopeningOverlay()}>
         {(r) => <ReopenDialog issue={r().issue} lane={r().lane} onClose={() => dispatchOverlay({ kind: "dismiss" })} onReopened={() => open(r().issue.id)} />}
       </If>

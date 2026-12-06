@@ -19,7 +19,7 @@ use gpui::{
     App, Bounds, Context, CursorStyle, EventEmitter, FocusHandle, Focusable, InteractiveElement as _, IntoElement, KeyDownEvent, KeyUpEvent, MouseButton,
     MouseDownEvent, MouseMoveEvent, MouseUpEvent, ParentElement as _, Pixels, Render, ScrollDelta, ScrollEvent, Styled as _, Window, canvas, div, px,
 };
-use vibevalley_whiteboard::engine::{
+use v_whiteboard::engine::{
     BoardAction, BoardViewport, ControllerEffect, ElementId, FramePaintInput, MINIMAP_DEFAULT_HEIGHT, MINIMAP_DEFAULT_WIDTH, MinimapTransform,
     Modifiers as WbModifiers, Point2, PointerButton as WbPointerButton, PointerInput, Tool, WhiteboardController, decode_board_json, encode_board_json,
     paint_board_frame, split_text_runs,
@@ -215,16 +215,16 @@ impl WhiteboardView {
             .filter_map(|id| self.controller.doc.elements.iter().find(|el| &el.id == id))
             .filter_map(|el| {
                 let raw = match &el.kind {
-                    vibevalley_whiteboard::engine::ElementKind::Text { label, .. } => label.as_str(),
-                    vibevalley_whiteboard::engine::ElementKind::Shape { title, body, .. } => {
+                    v_whiteboard::engine::ElementKind::Text { label, .. } => label.as_str(),
+                    v_whiteboard::engine::ElementKind::Shape { title, body, .. } => {
                         if title.trim().is_empty() {
                             body.as_str()
                         } else {
                             title.as_str()
                         }
                     }
-                    vibevalley_whiteboard::engine::ElementKind::Container { title, .. } => title.as_str(),
-                    vibevalley_whiteboard::engine::ElementKind::Arrow { label, .. } => label.as_deref().unwrap_or(""),
+                    v_whiteboard::engine::ElementKind::Container { title, .. } => title.as_str(),
+                    v_whiteboard::engine::ElementKind::Arrow { label, .. } => label.as_deref().unwrap_or(""),
                     _ => "",
                 };
                 let text = raw.trim();

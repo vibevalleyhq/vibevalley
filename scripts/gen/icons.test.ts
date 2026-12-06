@@ -8,8 +8,8 @@ import { EXPECTED_ICON_COUNT, assertIconNameParity, generateIconTargets, parseRu
 
 const root = resolve(import.meta.dirname, "../..");
 
-describe("crates/rich/src/icon.rs SSOT icon generator", () => {
-  const rustSource = readFileSync(resolve(root, "crates/rich/src/icon.rs"), "utf8");
+describe("v/component/src/icon.rs SSOT icon generator", () => {
+  const rustSource = readFileSync(resolve(root, "v/component/src/icon.rs"), "utf8");
   const sharedIconsSource = readFileSync(resolve(root, "packages/protocol/src/ui/index.ts"), "utf8");
 
   it("extracts all 98 icons with non-empty SVG paths and exact parity with packages/protocol/src/ui/index.ts", () => {
@@ -33,7 +33,7 @@ describe("crates/rich/src/icon.rs SSOT icon generator", () => {
       }
     }
 
-    // Spot-check all three helper constructors from crates/rich/src/icon.rs.
+    // Spot-check all three helper constructors from v/component/src/icon.rs.
     expect(byName.get("chat")?.[0]).toMatchObject({ fill: true, evenodd: true });
     expect(byName.get("close")?.[0]).toMatchObject({ fill: true });
     expect(byName.get("close")?.[0]?.evenodd).toBeUndefined();
@@ -108,11 +108,11 @@ describe("crates/rich/src/icon.rs SSOT icon generator", () => {
 
     const tempDir = mkdtempSync(join(tmpdir(), "vv-icons-gen-"));
     try {
-      mkdirSync(join(tempDir, "crates/rich/src"), { recursive: true });
+      mkdirSync(join(tempDir, "v/component/src"), { recursive: true });
       mkdirSync(join(tempDir, "packages/protocol/src/ui"), { recursive: true });
       mkdirSync(join(tempDir, "apps/mac/ui/design"), { recursive: true });
       mkdirSync(join(tempDir, "apps/mobile/design"), { recursive: true });
-      writeFileSync(join(tempDir, "crates/rich/src/icon.rs"), rustSource, "utf8");
+      writeFileSync(join(tempDir, "v/component/src/icon.rs"), rustSource, "utf8");
       writeFileSync(join(tempDir, "packages/protocol/src/ui/index.ts"), sharedIconsSource, "utf8");
 
       const initialDrift = runIconsGen(true, tempDir);

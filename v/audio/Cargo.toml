@@ -1,0 +1,6 @@
+[package]
+name = "v-audio"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Zero-dependency pure-Rust PCM16 WAV header and audio encoding primitives"

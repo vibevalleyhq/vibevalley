@@ -318,7 +318,7 @@ export function BlockedByChips(props: {
   );
 }
 
-/** Cycle-safe searchable multi-select blocker picker for IssueDetail, TodoDetail, and FamilyDetail. */
+/** Cycle-safe searchable multi-select blocker picker for IssueDetail and TodoDetail. */
 export function BlockedByPicker(props: {
   issueId: string;
   blockedBy: readonly string[];
@@ -453,11 +453,41 @@ export function RelationsPicker(props: {
     const nextForKind: IssueRelation[] = ids.map((id) => ({ kind, issue: issueId(id) }));
     props.onChange([...otherKinds, ...nextForKind]);
   };
+  const otherKindResolved = computed(() => resolvedAll().filter((item) => item.relation.kind !== activeKind()));
+  const removeRelation = (target: IssueRelation) => {
+    props.onChange(props.relations.filter((r) => !(r.kind === target.kind && r.issue === target.issue)));
+  };
   return (
     <If
       when={props.disabled === true}
       else={
-        <View class="min-w-0 flex-col gap-1">
+        <View class="min-w-0 flex-col gap-1.5">
+          <If when={otherKindResolved().length > 0}>
+            <View testID={`${testid()}-other-kinds`} class="flex-row flex-wrap gap-1 px-1">
+              <Each of={otherKindResolved()} key={(item) => `${item.relation.kind}:${item.issue.id}`}>
+                {(item) => (
+                  <View class="group flex-row items-center gap-1 rounded-md border border-line bg-page px-1.5 py-0.5">
+                    <View
+                      role={props.onOpen ? "link" : undefined}
+                      onPress={props.onOpen ? () => props.onOpen?.(item().issue.id) : undefined}
+                      class="flex-row items-center gap-1"
+                    >
+                      <Text class="text-2xs text-faint">{t(`web.issue.relations.${item().relation.kind}`)}</Text>
+                      <Text class="text-2xs font-medium text-ink tabular-nums">{`#${item().issue.number}`}</Text>
+                    </View>
+                    <View
+                      role="button"
+                      testID={`${testid()}-remove-${item().issue.id}`}
+                      onPress={() => removeRelation(item().relation)}
+                      class="rounded-sm p-0.5 opacity-60 hover:bg-hover hover:opacity-100"
+                    >
+                      <Icon name="close" size={10} tone="muted" />
+                    </View>
+                  </View>
+                )}
+              </Each>
+            </View>
+          </If>
           <Select
             label={t("web.issue.relations.title")}
             testid={`${testid()}-kind`}
@@ -481,7 +511,7 @@ export function RelationsPicker(props: {
             state={props.state}
             options={options()}
             onChange={setForKind}
-            onClear={() => props.onChange([])}
+            onClear={() => setForKind([])}
           />
         </View>
       }
@@ -529,7 +559,7 @@ export function DatePropertyEditor(props: {
   );
 }
 
-/** Sub-issues section with progress bar, shown in IssueDetail, TodoDetail, and FamilyDetail whenever children exist. */
+/** Sub-issues section with progress bar, shown in IssueDetail and TodoDetail whenever children exist. */
 export function SubIssuesSection(props: { issueId: string; allIssues: readonly Issue[]; onOpen: (id: string) => void; bordered?: boolean | undefined }) {
   const children = computed(() => childIssuesOf(props.issueId, props.allIssues));
   const doneCount = computed(() => children().filter((c) => isClosedIssueStatus(c.status)).length);

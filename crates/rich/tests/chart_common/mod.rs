@@ -1,6 +1,6 @@
 #![allow(dead_code)]
 
-use vibevalley_rich::engine::chart::RenderedChart;
+use v_chart::RenderedChart;
 
 const ALLOWED_TAGS: &[&str] = &[
     "svg", "g", "rect", "circle", "ellipse", "line", "polyline", "polygon", "path", "text", "tspan", "title",

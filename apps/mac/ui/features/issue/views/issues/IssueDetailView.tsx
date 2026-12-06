@@ -1,7 +1,6 @@
 import { keymap, Scroll, Text, View, type JSX } from "nsh";
 
 import { list, t } from "@vibevalley/i18n";
-import type { Issue, Session } from "@vibevalley/protocol";
 
 import { Icon } from "../../../../design/Icon";
 import { IconButton } from "../../../../design/IconButton";
@@ -11,19 +10,12 @@ import { variant } from "../../../../infra/base/dom";
 import { createMemo } from "../../../../infra/solid";
 import type { BoardCard } from "../../model/cards";
 import { issueIs } from "../../model/issue";
-import { FamilyDetail } from "../FamilyDetail";
 import { IssueDetail, OrchestratorIssueDetail } from "../IssueDetail";
 import { createIssueChrome, IssueChromeContext, IssueMoreMenu, IssueNumberPill, IssueParentCrumbView } from "../Sheet";
 import { TodoDetail } from "../TodoDetail";
 
 /** The open card. */
-export function Detail(props: {
-  id: string;
-  cards: () => BoardCard[];
-  known: boolean;
-  open: (id: string | undefined) => void;
-  onClose: (issue: Issue, session: Session | undefined, review: boolean) => void;
-}) {
+export function Detail(props: { id: string; cards: () => BoardCard[]; known: boolean; open: (id: string | undefined) => void }) {
   const card = createMemo<BoardCard | undefined>(
     // By its id, a session of it, or its number (#12 in a message links to /issues/12).
     (last) => props.cards().find((c) => c.id === props.id || issueIs(c.issue, props.id) || String(c.issue.number) === props.id) ?? last,
@@ -68,7 +60,6 @@ export function Detail(props: {
             issue={cardOf("issue").issue}
             sessions={cardOf("issue").sessions}
             session={cardOf("issue").session}
-            onClose={(session, review) => props.onClose(cardOf("issue").issue, session, review)}
             onOpen={props.open}
             onParent={cardOf("issue").issue.parent ? () => props.open(cardOf("issue").issue.parent) : undefined}
           />
@@ -90,14 +81,7 @@ export function Detail(props: {
         )}
       </Each>
       <Each of={shows("family")} key={(k) => k}>
-        {() => (
-          <FamilyDetail
-            issue={cardOf("family").issue}
-            children={cardOf("family").children}
-            onOpen={props.open}
-            onClose={(review) => props.onClose(cardOf("family").issue, undefined, review)}
-          />
-        )}
+        {() => <TodoDetail item={cardOf("family").issue} onDone={props.open} />}
       </Each>
     </If>
   );

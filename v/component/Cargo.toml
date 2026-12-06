@@ -1,0 +1,36 @@
+[package]
+name = "v-component"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Domain-agnostic GPUI/nsh rich UI component library: code blocks, Mermaid diagrams, interactive charts, JSON Canvas, SVG stages, math formulas, virtualized data grids, timelines, trajectories, and icons"
+
+[features]
+default = []
+ts-gen = ["nsh-core/declarations"]
+
+[dependencies]
+v-cache = { workspace = true }
+v-canvas = { workspace = true }
+v-chart = { workspace = true }
+v-markdown = { workspace = true }
+v-pele = { workspace = true }
+v-shiki = { workspace = true }
+base64 = { workspace = true }
+image = { workspace = true }
+nsh-base = { workspace = true, features = ["editor", "rich-editor"] }
+nsh-core = { workspace = true, features = ["svg"] }
+ratex-font = "0.1.16"
+ratex-layout = "0.1.16"
+ratex-parser = "0.1.16"
+ratex-types = "0.1.16"
+roxmltree = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+tokio = { workspace = true }
+ttf-parser = { workspace = true }
+usvg = { workspace = true, features = ["default"] }
+zstd = { version = "0.14", default-features = false }
+
+[dev-dependencies]
+resvg = { workspace = true, features = ["text"] }

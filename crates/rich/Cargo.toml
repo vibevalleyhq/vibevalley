@@ -8,7 +8,7 @@ description = "Native Rust rich UI set and rendering engines for VibeValley on n
 
 [features]
 default = []
-ts-gen = ["nsh-core/declarations"]
+ts-gen = ["nsh-core/declarations", "v-component/ts-gen"]
 test-runner = ["dep:nsh-testing", "dep:nsh-bundler", "dep:nsh-engine", "dep:nsh-js"]
 
 [[bin]]
@@ -34,9 +34,12 @@ name = "widget_sandbox"
 path = "tests/widget_sandbox.rs"
 
 [dependencies]
-v-core = { workspace = true }
-base64 = { workspace = true }
-image = { workspace = true }
+v-cache = { workspace = true }
+v-canvas = { workspace = true }
+v-chart = { workspace = true }
+v-component = { workspace = true }
+v-genui = { workspace = true }
+v-markdown = { workspace = true }
 nsh-base = { workspace = true, features = ["editor", "rich-editor"] }
 nsh-bundler = { version = "0.8.1", features = ["bundle"], default-features = false, optional = true }
 nsh-core = { workspace = true, features = ["svg"] }
@@ -44,27 +47,19 @@ nsh-engine = { version = "0.8.1", default-features = false, optional = true }
 nsh-js = { version = "0.8.1", features = ["zlib", "crypto"], default-features = false, optional = true }
 nsh-testing = { version = "0.8.1", features = ["js"], optional = true }
 percent-encoding = { workspace = true }
-quick-xml = { workspace = true }
-ratex-font = "0.1.16"
-ratex-layout = "0.1.16"
-ratex-parser = "0.1.16"
-ratex-types = "0.1.16"
-roxmltree = { workspace = true }
 rquickjs = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
 thiserror = { workspace = true }
 tokio = { workspace = true }
-ttf-parser = { workspace = true }
-usvg = { workspace = true, features = ["default"] }
 vibevalley-core = { workspace = true }
 vibevalley-note = { workspace = true }
 v-pele = { workspace = true }
 vibevalley-protocol = { workspace = true }
-v-shiki = { workspace = true }
-zstd = { version = "0.14", default-features = false }
 
 [dev-dependencies]
 nsh-core = { workspace = true, features = ["declarations"] }
 nsh-js = { version = "0.8.1", default-features = false }
 resvg = { workspace = true, features = ["text"] }
+roxmltree = { workspace = true }
+usvg = { workspace = true, features = ["default"] }

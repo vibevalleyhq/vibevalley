@@ -499,7 +499,7 @@ pub(super) fn render_wav(name: SoundName, seed: u32) -> Vec<u8> {
     let mut level = 0.0_f64;
 
     let data_bytes = (out.len() * 2) as u32;
-    let mut wav = v_core::audio::wav_with_header_pcm16(RATE, 1, data_bytes);
+    let mut wav = v_audio::wav_with_header_pcm16(RATE, 1, data_bytes);
 
     for sample in out {
         let x = sample * VOLUME;

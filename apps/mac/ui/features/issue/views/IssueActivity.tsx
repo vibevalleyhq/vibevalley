@@ -207,23 +207,25 @@ function CommentRow(props: {
       </View>
       <View class={`min-w-0 flex-1 ${props.hasNext ? "pb-3" : "pb-0.5"}`}>
         <View class="min-w-0 gap-1.5 rounded-lg border border-line bg-side px-3 py-2">
-          <View class="relative flex-row items-center gap-2">
+          <View class="flex-row items-center gap-2">
             <Text class="min-w-0 shrink truncate text-xs font-semibold text-ink">{props.authorName}</Text>
-            <View tooltip={<Bubble text={momentText(props.comment.createdAt)} />} class="ml-auto shrink-0">
-              <Text class="text-2xs text-faint tabular-nums">{shortMomentText(props.comment.createdAt, props.now)}</Text>
-            </View>
-            <If when={props.canDelete}>
-              <View class="absolute top-0 right-0 rounded-sm bg-side opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 focus-within:opacity-100">
-                <IconButton
-                  icon="delete"
-                  size={12}
-                  label={verb("delete")}
-                  testid={`issue-comment-delete-${props.comment.id}`}
-                  disabled={props.deleting}
-                  onClick={() => props.onDelete(props.comment.id)}
-                />
+            <View class="ml-auto flex-row items-center gap-1.5 shrink-0">
+              <If when={props.canDelete}>
+                <View class="opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 focus-within:opacity-100">
+                  <IconButton
+                    icon="delete"
+                    size={12}
+                    label={verb("delete")}
+                    testid={`issue-comment-delete-${props.comment.id}`}
+                    disabled={props.deleting}
+                    onClick={() => props.onDelete(props.comment.id)}
+                  />
+                </View>
+              </If>
+              <View tooltip={<Bubble text={momentText(props.comment.createdAt)} />} class="shrink-0">
+                <Text class="text-2xs text-faint tabular-nums">{shortMomentText(props.comment.createdAt, props.now)}</Text>
               </View>
-            </If>
+            </View>
           </View>
           <If when={props.comment.body.trim() !== "" || props.comment.attachments.length === 0}>
             <View testID="issue-message-body" class="min-w-0">

@@ -48,7 +48,7 @@
 
 ## 原生富内容离线程卸载
 
-`crates/rich` 重组件（[code_block.rs](crates/rich/src/code_block.rs)、[diagram.rs](crates/rich/src/diagram.rs)、[canvas.rs](crates/rich/src/canvas.rs)、[chart.rs](crates/rich/src/chart.rs)）未命中 [lru/mod.rs](v/core/src/cache/lru/mod.rs) `LruCache::get_by` 且超阈值（高亮 `4_096` 字节 / `120` 行，Canvas / Chart `4_096` 字节）时，应经 [highlight.rs](crates/rich/src/highlight.rs) `run_offloaded`（Tokio 内走 `spawn_blocking`，否则走 2 线程 `vv-rich-offload` 池）与 `AtomicU64` 代次守卫卸载离主线程，首帧渲染占位。不应在 `highlight.rs` 外用 `Handle::try_current()` 失败回退同步执行。
+`v-component` 重组件（[code_block.rs](v/component/src/code_block.rs)、[diagram.rs](v/component/src/diagram.rs)、[canvas.rs](v/component/src/canvas.rs)、[chart.rs](v/component/src/chart.rs)）未命中 [lru/mod.rs](v/cache/src/lru/mod.rs) `LruCache::get_by` 且超阈值（高亮 `4_096` 字节 / `120` 行，Canvas / Chart `4_096` 字节）时，应经 [highlight.rs](v/component/src/highlight.rs) `run_offloaded`（Tokio 内走 `spawn_blocking`，否则走 2 线程 `vv-rich-offload` 池）与 `AtomicU64` 代次守卫卸载离主线程，首帧渲染占位。不应在 `highlight.rs` 外用 `Handle::try_current()` 失败回退同步执行。
 
 ## 静态护栏清单
 

@@ -1749,7 +1749,9 @@ test("IssueDetail keeps close in the top bar's more menu, shows the parent in th
   await working.fake.pumpUntil(working.app, () => working.app.count("id:issue-discard") === 1);
   expect(working.app.shows("id:issue-discard >> text:废弃工单")).toBe(true);
   await working.app.press("id:issue-discard");
-  await working.fake.pumpUntil(working.app, () => working.app.count("id:act-close") === 1);
+  await working.fake.pumpUntil(working.app, () =>
+    working.fake.calls.some((c) => c.op === "issue.status.update" && (c.payload as { status?: string }).status === "canceled"),
+  );
 
   const child = await mount("/issues/i42");
   await child.fake.pumpUntil(child.app, () => child.app.count("id:issue-topbar >> id:parent-issue") === 1);
@@ -1850,7 +1852,7 @@ test("regression: issue inspector aligns fixed-width leading-icon fields, hides 
     clock: { time: SCENARIO_NOW },
     host: fake.options,
   });
-  await fake.pumpUntil(app, () => app.count("id:issue-family") === 1 && app.count("id:issue-inspector >> id:property-field") >= 8);
+  await fake.pumpUntil(app, () => app.count("id:sub-issue-row") === 1 && app.count("id:issue-inspector >> id:property-field") >= 8);
 
   const fieldCount = app.count("id:issue-inspector >> id:property-field");
   const firstField = app.layout("id:issue-inspector >> id:property-field >> nth=0")!;
@@ -1869,7 +1871,6 @@ test("regression: issue inspector aligns fixed-width leading-icon fields, hides 
   expect(app.count("id:issue-parent-clear")).toBe(0);
   expect(app.count("id:issue-start-at-clear")).toBe(0);
   expect(app.count("id:issue-due-at-clear")).toBe(0);
-  expect(app.count("id:issue-inspector >> id:readonly-value")).toBeGreaterThanOrEqual(2);
   expect(app.count("id:issue-inspector >> id:act-complete")).toBe(0);
   expect(app.count("id:issue-inspector >> id:act-tell")).toBe(0);
 });

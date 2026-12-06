@@ -11,9 +11,31 @@ use nsh_core::prelude::module;
 use serde::Deserialize;
 use vibevalley_core::i18n::{Params, Value};
 
-use crate::wire::JsonObject;
+use v_component::{ComponentString, JsonObject, set_string_resolver};
 
 include!(concat!(env!("OUT_DIR"), "/web_catalogs.rs"));
+
+fn vv_component_string(key: ComponentString<'_>) -> String {
+    match key {
+        ComponentString::Lines(n) => vibevalley_core::i18n::t("web.base.rich.lines", &[("n", n.into())]),
+        ComponentString::Wrap => vibevalley_core::i18n::t("web.base.rich.wrap", &[]),
+        ComponentString::Unwrap => vibevalley_core::i18n::t("web.base.rich.unwrap", &[]),
+        ComponentString::Copy => vibevalley_core::i18n::t("web.base.rich.copy", &[]),
+        ComponentString::Copied => vibevalley_core::i18n::t("web.base.rich.copied", &[]),
+        ComponentString::More => vibevalley_core::i18n::t("web.base.rich.more", &[]),
+        ComponentString::Less => vibevalley_core::i18n::t("web.base.rich.less", &[]),
+        ComponentString::Diagram => vibevalley_core::i18n::t("web.base.rich.diagram", &[]),
+        ComponentString::Expand => vibevalley_core::i18n::t("web.base.rich.expand", &[]),
+        ComponentString::DiagramFailed(why) => vibevalley_core::i18n::t("web.base.rich.diagramFailed", &[("why", why.into())]),
+        ComponentString::ChartLegendSolo => vibevalley_core::i18n::t("web.note.doc.chartLegendSolo", &[]),
+        ComponentString::SvgLabel => vibevalley_core::i18n::t("web.note.svgStage.svgLabel", &[]),
+    }
+}
+
+/// Installs VibeValley's i18n resolver into `v-component` once per process.
+pub fn install_vv_component_strings() {
+    set_string_resolver(vv_component_string);
+}
 
 fn flatten(prefix: &str, v: &serde_json::Value, out: &mut HashMap<String, String>) {
     match v {

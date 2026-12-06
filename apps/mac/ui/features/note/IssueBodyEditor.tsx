@@ -42,6 +42,7 @@ interface IssueBodyEditorProps {
 function MaterializedIssueBody(props: {
   readonly noteId: NoteId;
   readonly issue: Issue;
+  readonly editable: boolean;
   readonly notes: readonly Note[];
   readonly issues: readonly Issue[];
   readonly fallbackDescription: string;
@@ -156,10 +157,10 @@ function MaterializedIssueBody(props: {
             notes={props.notes}
             issues={props.issues}
             links={ready(linksQuery, undefined)}
-            busy={busy()}
+            busy={busy() || !props.editable}
             savedAt={savedAt()}
-            onSaveDoc={saveDoc}
-            onAppendBlock={appendBlock}
+            onSaveDoc={props.editable ? saveDoc : () => undefined}
+            onAppendBlock={props.editable ? appendBlock : undefined}
             onOpenNote={props.onOpenNote}
             onOpenIssue={props.onOpenIssue}
           />
@@ -200,6 +201,7 @@ export function IssueBodyEditor(props: IssueBodyEditorProps) {
         <MaterializedIssueBody
           noteId={props.issue.bodyNoteId}
           issue={props.issue}
+          editable={props.editable ?? true}
           notes={allNotes()}
           issues={allIssues()}
           fallbackDescription={resolved().markdown}

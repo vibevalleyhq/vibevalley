@@ -97,7 +97,7 @@ export function issueState(issue: Issue, sessions: Session[], session: SessionVi
     return [
       t(`shared.stage.${stage.state}`),
       ...(waited === undefined ? [] : [waited < 60_000 ? t("web.issue.issue.justNow") : t("web.issue.issue.since", { span: roughSpanText(waited) })]),
-      head.name,
+      ...(head.name ? [head.name] : []),
       ...(runs > 0 ? [t("web.issue.issue.ran", { n: runs })] : []),
       ...(used >= 60_000 ? [t("web.issue.issue.used", { span: roughSpanText(used) })] : []),
       ...(spentCny !== undefined ? [`¥${spentCny.toFixed(2)}`] : []),
@@ -147,7 +147,9 @@ export function issueState(issue: Issue, sessions: Session[], session: SessionVi
         t("web.issue.card.runs", { n: runs }),
         tookText((endedAt(head) ?? now) - head.hiredAt),
         ...(s.spent?.cny !== undefined ? [t("web.base.money.spent", { yuan: `¥${s.spent.cny.toFixed(2)}` })] : []),
-        ...(head.spent && head.spent.tokens > 0 ? [`${Math.round(head.spent.tokens)} token`] : []),
+        ...(head.spent && head.spent.tokens > 0
+          ? [head.spent.tokens >= 1000 ? `${(head.spent.tokens / 1000).toFixed(1)}k tokens` : `${Math.round(head.spent.tokens)} tokens`]
+          : []),
       ].join(" · ");
     },
     /** What it made, while there is a worktree to read it from. */

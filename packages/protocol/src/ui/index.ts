@@ -64,7 +64,7 @@ export const MOTION_ENTER_CLASSES: Readonly<Record<MotionTier, string>> = {
 /** Shared tactile press transition class (always gated through `motionClass`). */
 export const TACTILE_PRESS_CLASS = "transition-transform duration-120 ease-out active:scale-95";
 
-/** Canonical vector icon names shared across desktop (`apps/mac/ui`) and mobile (`apps/mobile`); geometry lives in `crates/rich/src/icon.rs`. */
+/** Canonical vector icon names shared across desktop (`apps/mac/ui`) and mobile (`apps/mobile`); geometry lives in `v/component/src/icon.rs`. */
 export const ICON_NAMES = [
   "chat",
   "issues",

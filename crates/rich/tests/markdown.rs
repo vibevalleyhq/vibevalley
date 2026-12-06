@@ -604,3 +604,171 @@ fn repeated_issue_reference_renders_full_chip_once_then_compact() {
     let chips = harness.find_all_test_ids("vv-issue");
     assert_eq!(chips.len(), 2, "expected both #5 references to mount as vv-issue");
 }
+
+#[test]
+fn diagram_hover_overlay_aligns_with_scaled_image_and_clamps_tooltip() {
+    let _guard = DIAGRAM_CACHE_TEST_LOCK.lock().unwrap_or_else(|p| p.into_inner());
+    const SRC: &str = r#"flowchart LR
+  subgraph Before["Before（工单 UI 强耦合 Git 与重拆单）"]
+    IP1["IssuesPage"] --> CD["CloseDialog (879L) + closeFlow (414L)"]
+    CD --> CH["model/changes.ts + issue.diff.get + issue.review"]
+    IP1 --> IDV1["IssueDetailView"]
+    IDV1 --> FD["FamilyDetail (455L DAG)"]
+    IDV1 --> ID1["IssueDetail + ConflictFiles + failed-project-check"]
+  end
+
+  subgraph After["After（边界清晰：工单仅追踪状态、卡点与只读事实）"]
+    IP2["IssuesPage + Pulse Radar + Active Filters"] -->|"直接状态流转 + 5s Undo"| SM["sendMove(done/canceled)"]
+    IP2 --> RD["ReopenDialog (45L)"]
+    IP2 --> CV["CardView / IssueList + cardLivePulse 原地解卡"]
+    IP2 --> IDV2["IssueDetailView"]
+    IDV2 --> ID2["IssueDetail + Live Status Hero + 只读事实"]
+    IDV2 --> TD["TodoDetail + SubIssuesSection"]
+    CV -->|"一键直达现场"| RUN["/runs?session=..."]
+  end"#;
+
+    let rendered = vibevalley_rich::render_diagram(SRC, false).expect("render diagram");
+    assert!(rendered.width > 900.0 && rendered.height > 600.0, "expected wide tall diagram");
+
+    #[component]
+    fn ScaledDiagramRoot() -> impl IntoElement {
+        view().w(px(720.0)).child(vibevalley_rich::vv_diagram().source(SRC).interactive(true))
+    }
+
+    let mut harness = TestHarness::mount_with_size(Root::of::<ScaledDiagramRoot>(), Size::new(px(760.0), px(700.0)));
+    assert!(harness.wait_until(Duration::from_secs(5), |h| h.find_test_id("diagram-image").is_some()));
+
+    let img_id = harness.find_test_id("diagram-image").expect("diagram-image");
+    let canvas_id = harness.find_test_id("diagram-canvas").expect("diagram-canvas");
+    let preview_id = harness.find_test_id("diagram-preview").expect("diagram-preview");
+
+    let img_frame = harness.frames.get(&img_id).expect("image frame");
+    let canvas_frame = harness.frames.get(&canvas_id).expect("canvas frame");
+    let preview_frame = harness.frames.get(&preview_id).expect("preview frame");
+
+    // Canvas wrapper and painted SVG image must share the exact scaled dimensions.
+    assert!(
+        (canvas_frame.size.width.0 - img_frame.size.width.0).abs() <= 1.0,
+        "canvas width {:?} must match image width {:?}",
+        canvas_frame.size,
+        img_frame.size
+    );
+    assert!(
+        (canvas_frame.size.height.0 - img_frame.size.height.0).abs() <= 1.0,
+        "canvas height {:?} must match image height {:?} (not unscaled intrinsic height {})",
+        canvas_frame.size,
+        img_frame.size,
+        rendered.height
+    );
+    let expected_aspect = rendered.width / rendered.height;
+    let actual_aspect = canvas_frame.size.width.0 / canvas_frame.size.height.0;
+    assert!(
+        (actual_aspect - expected_aspect).abs() < 0.02,
+        "scaled canvas aspect {actual_aspect:.4} drifted from intrinsic {expected_aspect:.4}"
+    );
+    assert!(
+        (preview_frame.size.height.0 - (canvas_frame.size.height.0 + 20.0)).abs() <= 2.0,
+        "preview body height {} should wrap scaled canvas {} + 20pt padding",
+        preview_frame.size.height.0,
+        canvas_frame.size.height.0
+    );
+
+    // Deliver Taffy's layout frame to `on_layout` (mirrors the desktop host commit loop).
+    let canvas_frame_val = *canvas_frame;
+    assert!(
+        harness
+            .core
+            .component_event(canvas_id, nsh_core::EventKind::Layout, &nsh_core::EventPayload::Layout(canvas_frame_val),)
+    );
+    harness.commit();
+
+    // Move mouse over the scaled center of node CD (`CloseDialog`) and verify hover highlight alignment.
+    let lw = canvas_frame_val.size.width.0;
+    let lh = canvas_frame_val.size.height.0;
+    let cd = rendered.hit_map.nodes.iter().find(|n| n.id == "CD").expect("CD node");
+    let ip1 = rendered.hit_map.nodes.iter().find(|n| n.id == "IP1").expect("IP1 upstream node");
+    let hover_x = ((cd.x + cd.w * 0.5) as f32) * lw;
+    let hover_y = ((cd.y + cd.h * 0.5) as f32) * lh;
+
+    assert!(harness.core.component_event(
+        canvas_id,
+        nsh_core::EventKind::MouseMove,
+        &nsh_core::EventPayload::Mouse(nsh_core::MouseEvent::new(
+            point(px(hover_x), px(hover_y)),
+            point(px(hover_x), px(hover_y)),
+            nsh_core::keymap::Modifiers::default(),
+            None,
+        )),
+    ));
+    harness.commit();
+
+    let hover_id = harness.find_test_id("diagram-hover-node").expect("diagram-hover-node");
+    let hover_frame = harness.frames.get(&hover_id).expect("hover frame");
+    let expected_cd_x = ((cd.x as f32) * lw - 2.0).max(0.0);
+    let expected_cd_y = ((cd.y as f32) * lh - 2.0).max(0.0);
+    let expected_cd_w = (cd.w as f32) * lw + 4.0;
+    let expected_cd_h = (cd.h as f32) * lh + 4.0;
+    assert!(
+        (hover_frame.origin.x.0 - expected_cd_x).abs() <= 1.5 && (hover_frame.origin.y.0 - expected_cd_y).abs() <= 1.5,
+        "hover box origin {:?} drifted from expected ({expected_cd_x:.1}, {expected_cd_y:.1})",
+        hover_frame.origin
+    );
+    assert!(
+        (hover_frame.size.width.0 - expected_cd_w).abs() <= 1.5 && (hover_frame.size.height.0 - expected_cd_h).abs() <= 1.5,
+        "hover box size {:?} drifted from expected ({expected_cd_w:.1}, {expected_cd_h:.1})",
+        hover_frame.size
+    );
+
+    let up_id = harness.find_test_id("diagram-upstream-node").expect("diagram-upstream-node");
+    let up_frame = harness.frames.get(&up_id).expect("upstream frame");
+    let expected_ip1_y = ((ip1.y as f32) * lh - 2.0).max(0.0);
+    let expected_ip1_h = (ip1.h as f32) * lh + 4.0;
+    assert!(
+        (up_frame.origin.y.0 - expected_ip1_y).abs() <= 1.5 && (up_frame.size.height.0 - expected_ip1_h).abs() <= 1.5,
+        "upstream node vertical frame ({}, {}) drifted from expected ({expected_ip1_y:.1}, {expected_ip1_h:.1})",
+        up_frame.origin.y.0,
+        up_frame.size.height.0
+    );
+
+    let tip_id = harness.find_test_id("diagram-hover-tooltip").expect("diagram-hover-tooltip");
+    let tip_frame = harness.frames.get(&tip_id).expect("tooltip frame");
+    assert!(
+        tip_frame.origin.x.0 >= 3.0 && tip_frame.origin.x.0 + tip_frame.size.width.0 <= lw - 3.0,
+        "tooltip horizontal frame {:?} should stay within canvas width {lw}",
+        tip_frame
+    );
+    assert!(
+        tip_frame.origin.y.0 >= 3.0 && tip_frame.origin.y.0 + tip_frame.size.height.0 <= 268.0,
+        "tooltip vertical frame {:?} should stay within visible interactive preview height",
+        tip_frame
+    );
+}
+
+#[test]
+fn diagram_does_not_stretch_small_graph_beyond_intrinsic_width() {
+    let _guard = DIAGRAM_CACHE_TEST_LOCK.lock().unwrap_or_else(|p| p.into_inner());
+    const SMALL_SRC: &str = "flowchart LR\n  A[Start] --> B[End]";
+    let rendered = vibevalley_rich::render_diagram(SMALL_SRC, false).expect("render small diagram");
+
+    #[component]
+    fn WideContainerSmallDiagramRoot() -> impl IntoElement {
+        view().w(px(800.0)).child(vibevalley_rich::vv_diagram().source(SMALL_SRC).interactive(true))
+    }
+
+    let mut harness = TestHarness::mount_with_size(Root::of::<WideContainerSmallDiagramRoot>(), Size::new(px(840.0), px(500.0)));
+    assert!(harness.wait_until(Duration::from_secs(5), |h| h.find_test_id("diagram-canvas").is_some()));
+
+    let canvas_id = harness.find_test_id("diagram-canvas").expect("diagram-canvas");
+    let img_id = harness.find_test_id("diagram-image").expect("diagram-image");
+    let canvas_frame = harness.frames.get(&canvas_id).expect("canvas frame");
+    let img_frame = harness.frames.get(&img_id).expect("image frame");
+
+    assert!(
+        (canvas_frame.size.width.0 - rendered.width).abs() <= 1.5 && (canvas_frame.size.height.0 - rendered.height).abs() <= 1.5,
+        "small diagram {:?} should keep intrinsic size ({}, {})",
+        canvas_frame.size,
+        rendered.width,
+        rendered.height
+    );
+    assert_eq!(canvas_frame.size, img_frame.size);
+}

@@ -12836,6 +12836,66 @@ dependencies = [
 ]
 
 [[package]]
+name = "v-audio"
+version = "0.1.0"
+
+[[package]]
+name = "v-cache"
+version = "0.1.0"
+dependencies = [
+ "parking_lot",
+ "sha2 0.11.3",
+]
+
+[[package]]
+name = "v-canvas"
+version = "0.1.0"
+dependencies = [
+ "quick-xml 0.42.0",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+]
+
+[[package]]
+name = "v-chart"
+version = "0.1.0"
+dependencies = [
+ "quick-xml 0.42.0",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+]
+
+[[package]]
+name = "v-component"
+version = "0.1.0"
+dependencies = [
+ "base64 0.23.1",
+ "image",
+ "nsh-base",
+ "nsh-core",
+ "ratex-font",
+ "ratex-layout",
+ "ratex-parser",
+ "ratex-types",
+ "resvg 0.48.1",
+ "roxmltree 0.21.2",
+ "serde",
+ "serde_json",
+ "tokio",
+ "ttf-parser",
+ "usvg 0.48.1",
+ "v-cache",
+ "v-canvas",
+ "v-chart",
+ "v-markdown",
+ "v-pele",
+ "v-shiki",
+ "zstd",
+]
+
+[[package]]
 name = "v-core"
 version = "0.1.0"
 dependencies = [
@@ -12860,6 +12920,7 @@ dependencies = [
  "tracing",
  "url",
  "uuid",
+ "v-cache",
 ]
 
 [[package]]
@@ -12887,8 +12948,24 @@ dependencies = [
  "image",
  "serde",
  "serde_json",
- "v-core",
+ "v-audio",
  "wgpu 29.0.4",
+]
+
+[[package]]
+name = "v-genui"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+]
+
+[[package]]
+name = "v-geom"
+version = "0.1.0"
+dependencies = [
+ "serde",
 ]
 
 [[package]]
@@ -12901,7 +12978,15 @@ dependencies = [
  "roxmltree 0.21.2",
  "serde",
  "serde_json",
- "v-core",
+ "v-geom",
+]
+
+[[package]]
+name = "v-markdown"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
 ]
 
 [[package]]
@@ -13043,6 +13128,26 @@ dependencies = [
  "serde_json",
  "sha2 0.11.3",
  "syn 2.0.119",
+]
+
+[[package]]
+name = "v-whiteboard"
+version = "0.1.0"
+dependencies = [
+ "base64 0.23.1",
+ "nsh-core",
+ "quick-xml 0.42.0",
+ "resvg 0.48.1",
+ "roxmltree 0.21.2",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+ "usvg 0.48.1",
+ "v-cache",
+ "v-canvas",
+ "v-component",
+ "v-geom",
+ "v-gfx",
 ]
 
 [[package]]
@@ -13214,6 +13319,7 @@ dependencies = [
  "unicode-width",
  "url",
  "uuid",
+ "v-audio",
  "v-core",
  "v-diorama",
  "v-gfx",
@@ -13221,6 +13327,7 @@ dependencies = [
  "v-telemetry",
  "v-term",
  "v-vfs",
+ "v-whiteboard",
  "vibevalley-core",
  "vibevalley-env",
  "vibevalley-media",
@@ -13228,7 +13335,6 @@ dependencies = [
  "vibevalley-protocol",
  "vibevalley-rich",
  "vibevalley-server",
- "vibevalley-whiteboard",
  "vibevalley-workspace",
  "zip",
 ]
@@ -13250,6 +13356,7 @@ dependencies = [
  "tracing",
  "url",
  "uuid",
+ "v-audio",
  "v-core",
  "v-net",
  "vibevalley-core",
@@ -13274,6 +13381,7 @@ dependencies = [
  "uuid",
  "v-core",
  "v-net",
+ "v-whiteboard",
  "vibevalley-core",
  "vibevalley-env",
  "vibevalley-protocol",
@@ -13297,8 +13405,6 @@ dependencies = [
 name = "vibevalley-rich"
 version = "0.1.0"
 dependencies = [
- "base64 0.23.1",
- "image",
  "nsh-base",
  "nsh-bundler",
  "nsh-core",
@@ -13306,27 +13412,24 @@ dependencies = [
  "nsh-js",
  "nsh-testing",
  "percent-encoding",
- "quick-xml 0.42.0",
  "quickjs-jit",
- "ratex-font",
- "ratex-layout",
- "ratex-parser",
- "ratex-types",
  "resvg 0.48.1",
  "roxmltree 0.21.2",
  "serde",
  "serde_json",
  "thiserror 2.0.21",
  "tokio",
- "ttf-parser",
  "usvg 0.48.1",
- "v-core",
+ "v-cache",
+ "v-canvas",
+ "v-chart",
+ "v-component",
+ "v-genui",
+ "v-markdown",
  "v-pele",
- "v-shiki",
  "vibevalley-core",
  "vibevalley-note",
  "vibevalley-protocol",
- "zstd",
 ]
 
 [[package]]
@@ -13363,6 +13466,7 @@ dependencies = [
  "url",
  "uuid",
  "v-agent",
+ "v-audio",
  "v-core",
  "v-db",
  "v-gfx",
@@ -13402,27 +13506,6 @@ dependencies = [
  "vibevalley-env",
  "vibevalley-note",
  "vibevalley-protocol",
-]
-
-[[package]]
-name = "vibevalley-whiteboard"
-version = "0.1.0"
-dependencies = [
- "base64 0.23.1",
- "nsh-core",
- "quick-xml 0.42.0",
- "resvg 0.48.1",
- "roxmltree 0.21.2",
- "serde",
- "serde_json",
- "thiserror 2.0.21",
- "usvg 0.48.1",
- "v-core",
- "v-gfx",
- "vibevalley-core",
- "vibevalley-note",
- "vibevalley-protocol",
- "vibevalley-rich",
 ]
 
 [[package]]

@@ -12,13 +12,30 @@ import { Bubble } from "../../../../design/Tip";
 import { toast } from "../../../../design/toasts";
 import { mix, tone } from "../../../../design/tone";
 import { fileUrl, useAttachmentFile } from "../../../../infra/attachmentFile";
+import { useNow } from "../../../../infra/base/dom";
+import { actionOf, perform } from "../../../../infra/issueActions";
 import { useRouter } from "../../../../infra/router";
 import { createEffect } from "../../../../infra/solid";
+import { useIntents } from "../../../../infra/state/intent";
 import { useVdpNode } from "../../../../infra/vdpProbe";
-import { type BoardCard, cardAgent, type CardLook, cardLook, cardRepo, cardUrgencyTone, type Lane, laneLabel, laneStatus, ownStatus } from "../../model/cards";
+import {
+  type BoardCard,
+  cardAgent,
+  cardLivePulse,
+  type CardLook,
+  cardLook,
+  cardRepo,
+  cardUrgencyTone,
+  type Lane,
+  laneLabel,
+  laneStatus,
+  ownStatus,
+} from "../../model/cards";
 import { type BoardDensity, defaultFields, formatCompactDateLabel, type HierarchyMode, type IssueFieldVisibility } from "../../model/display";
 import { useIssues, useNameOf } from "../../model/history";
 import { blockerIssuesOf, childIssuesOf, indexedBlockersOf, indexedChildrenOf, type IssueIndex } from "../../model/meta";
+import { issueMove, sendMove } from "../../model/moves";
+import { changedToast } from "../changeToast";
 import { BlockedByChips, CardChildRows, OwnerMark, ParentBadge, TagPills } from "../IssueMetaControls";
 import { useLiveIssueWorkers } from "../liveWorkers";
 import { AcceptanceMark, CardFace, FlagChip, LiveWorkingFaces, PriorityMark, ProgressMark, StatusMark } from "../Marks";
@@ -174,9 +191,58 @@ export function CardSurface(props: {
   const aboutRow = computed(() => Boolean(parentIssue()) || blockerIssues().length > 0 || tags().length > 0);
   const marks = computed(() => progressRow() || aboutRow());
   const urgency = computed(() => cardUrgencyTone(props.card));
+  const now = useNow(30_000);
+  const router = useRouter();
+  const moves = useIntents(issueMove);
+  const quickBusy = signal(false);
+  const pulse = computed(() => cardLivePulse(props.card, now()));
   const noop = () => {};
   const openTarget = (id: string) => {
     if (isInteractive()) props.onOpen?.(id);
+  };
+  const quickAnswer = async (option: string) => {
+    if (quickBusy()) return;
+    const action = actionOf(props.card.issue, "answer");
+    if (!action) {
+      props.onOpen?.(props.card.id);
+      return;
+    }
+    quickBusy.set(true);
+    try {
+      await perform(props.card.issue, action, option);
+      toast(t("web.issue.detail.answer"));
+    } finally {
+      quickBusy.set(false);
+    }
+  };
+  const quickComplete = async () => {
+    if (quickBusy()) return;
+    const before = props.card.issue.status;
+    quickBusy.set(true);
+    try {
+      const done = await sendMove(moves, { id: props.card.id, status: "done", lane: "done" }).done;
+      if (done && done.phase !== "failed") {
+        changedToast(t("web.issue.detail.status"), t("shared.status.done"), () => {
+          void sendMove(moves, { id: props.card.id, status: before, lane: before });
+        });
+      }
+    } finally {
+      quickBusy.set(false);
+    }
+  };
+  const pulseTextClass = (p: NonNullable<ReturnType<typeof pulse>>) => {
+    switch (p.tone) {
+      case "wheat":
+        return "text-warn-ink";
+      case "berry":
+        return "text-berry";
+      case "leaf":
+        return "text-ok-ink";
+      case "water":
+        return "text-water";
+      default:
+        return "text-muted";
+    }
   };
   return (
     <>
@@ -202,9 +268,73 @@ export function CardSurface(props: {
       >
         {look().title}
       </Text>
-      <If when={look().wait}>{(wait) => <Text class="mt-1 line-clamp-1 text-xs text-water">{wait()}</Text>}</If>
+      <If when={pulse()}>
+        {(p) => (
+          <View
+            testID={isInteractive() ? "card-live-pulse" : undefined}
+            class={`mt-1.5 gap-1.5 rounded-md px-2 ${compact() ? "py-1" : "py-1.5"}`}
+            style={{ backgroundColor: mix(p().tone === "muted" ? "line" : p().tone, p().tone === "muted" ? 0.35 : 0.1) }}
+          >
+            <View class="min-w-0 flex-row items-center gap-1.5">
+              <View
+                class={`size-1.5 shrink-0 rounded-full ${p().kind === "working" ? motionClass("animate-pulse") : ""}`}
+                style={{ backgroundColor: tone(p().tone) }}
+              />
+              <Text class={`min-w-0 flex-1 truncate text-2xs font-medium ${pulseTextClass(p())}`}>{p().text}</Text>
+              <If when={isInteractive() && p().sessionId && p().kind !== "pr_merged"}>
+                <View
+                  role="button"
+                  testID="card-jump-session"
+                  accessibilityLabel={t("web.issue.detail.openTrajectory")}
+                  tooltip={<Bubble text={t("web.issue.detail.openTrajectory")} />}
+                  onPress={() => {
+                    props.onBeforeNestedPress?.();
+                    router.navigate(`/runs?session=${encodeURIComponent(p().sessionId!)}`);
+                  }}
+                  class="shrink-0 rounded-sm p-0.5 opacity-70 hover:bg-hover hover:opacity-100"
+                >
+                  <Icon name="open" size={11} tone={p().tone === "muted" ? "muted" : p().tone} />
+                </View>
+              </If>
+              <If when={isInteractive() && p().kind === "pr_merged"}>
+                <View
+                  role="button"
+                  testID="card-quick-complete"
+                  onPress={() => {
+                    props.onBeforeNestedPress?.();
+                    void quickComplete();
+                  }}
+                  class="shrink-0 rounded-sm bg-ok-soft px-1.5 py-0.5 hover:bg-hover"
+                >
+                  <Text class="text-2xs font-semibold text-ok-ink">{t("shared.act.complete")}</Text>
+                </View>
+              </If>
+            </View>
+            <If when={isInteractive() && p().kind === "asking" && (p().quickOptions?.length ?? 0) > 0}>
+              <View class="flex-row flex-wrap gap-1">
+                <Each of={p().quickOptions ?? []} key={(opt) => opt}>
+                  {(opt) => (
+                    <View
+                      role="button"
+                      testID="card-quick-answer"
+                      onPress={() => {
+                        props.onBeforeNestedPress?.();
+                        void quickAnswer(opt());
+                      }}
+                      class="max-w-full rounded-sm border border-line bg-page px-1.5 py-0.5 hover:bg-hover"
+                    >
+                      <Text class="truncate text-2xs font-medium text-ink">{opt()}</Text>
+                    </View>
+                  )}
+                </Each>
+              </View>
+            </If>
+          </View>
+        )}
+      </If>
+      <If when={!pulse() ? look().wait : undefined}>{(wait) => <Text class="mt-1 line-clamp-1 text-xs text-water">{wait()}</Text>}</If>
       <If when={showPreview()}>{(pv) => <CardThumbnail preview={pv()} />}</If>
-      {/* Only what differs from the lane's default: its own status, unassigned todo, progress, attachments, flags. */}
+      {/* Only what differs from the lane's default: its own status, high-priority flags first, then progress, dates, attachments. */}
       <If when={marks() || hasWho()}>
         <View class={`${compact() ? "mt-1" : "mt-2"} flex-row items-end gap-2`}>
           <View class="min-w-0 flex-1">
@@ -215,6 +345,9 @@ export function CardSurface(props: {
                     <If when={showsStatus()}>
                       <StatusMark status={look().status} tone={look().statusTone} size={13} />
                     </If>
+                    <Each of={look().flags} key={(f) => `${f.tone}:${f.text}`}>
+                      {(f) => <FlagChip text={f().text} tone={f().tone} />}
+                    </Each>
                     <If when={unassignedTodo()}>
                       <View
                         testID={isInteractive() ? "card-unassigned" : undefined}
@@ -246,9 +379,6 @@ export function CardSurface(props: {
                         <Text class="text-2xs text-muted tabular-nums">{String(attachmentCount())}</Text>
                       </View>
                     </If>
-                    <Each of={look().flags} key={(f) => `${f.tone}:${f.text}`}>
-                      {(f) => <FlagChip text={f().text} tone={f().tone} />}
-                    </Each>
                   </View>
                 </If>
                 <If when={aboutRow()}>
@@ -338,7 +468,7 @@ export function CardView(props: {
     (sel) => {
       if (sel && cardEl) {
         requestAnimationFrame(() => {
-          cardEl?.reveal({ vertical: "nearest" });
+          cardEl?.reveal({ vertical: "nearest", horizontal: "nearest" });
         });
       }
     },

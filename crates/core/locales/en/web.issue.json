@@ -5,13 +5,6 @@
     "noParent": "No parent",
     "subProgress": "{done} / {total} done",
     "compactProgress": "{done}/{total}",
-    "dagTitle": "Dependency DAG",
-    "filterAll": "All",
-    "groupByStatus": "By status",
-    "groupByOwner": "By assignee",
-    "groupByBlocker": "By blocker",
-    "addChildPlaceholder": "Quick-add child issue and press Enter…",
-    "addChildAction": "Add sub-issue",
     "openInFull": "Expand DAG"
   },
   "owner": {
@@ -64,7 +57,6 @@
   "reading": "Reading…",
   "never": "Never mind",
   "changedTo": "{field} changed to {value}",
-  "later": "Leave it for now",
   "orchestrator": "Assistant",
   "noHelper": "No helper yet",
   "board": {
@@ -183,41 +175,9 @@
     "takeBack": "Back into the box",
     "notSaid": "Not said"
   },
-  "close": {
-    "title": "Close \"{issue}\"",
-    "working": "{who} is still working on this ticket. Canceling stops it and discards the ticket.",
-    "completable": "Review the changes or attach a delivery receipt to mark this ticket done, or cancel it.",
-    "notCompletable": "This ticket cannot be completed now. Canceling stops {who} and marks the ticket canceled.",
-    "review": "Review and complete",
-    "stopAndCancel": "Stop and cancel",
-    "cancel": "Cancel the ticket",
-    "completeWithoutDiff": "Complete with receipt"
-  },
   "changes": {
-    "checkOutput": "Check output",
-    "reviewVersion": "Review base and tree",
     "sinceReview": "Changes since last review",
-    "projectCheck": "Project check",
-    "check": {
-      "passed": "Passed",
-      "failed": "Failed",
-      "not_configured": "No check configured"
-    },
-    "mergedCommit": "Merged commit",
-    "reading": "Looking at what it changed…",
-    "unreadable": "The changes cannot be read: ",
-    "none": "This one has no changes. Completing just lets it go.",
-    "conflict": "Merging into {base} would conflict, so it cannot be completed yet",
-    "resolveHow": "Have it merge {base} into its own branch, resolve the conflicts, run the tests and commit; then complete it.",
-    "behind": "While it worked, {base} got {n} more commits; completing joins them (with one merge commit).",
-    "uncommitted": "{n} files are not committed yet; completing commits them first:",
-    "resolve": "Have it resolve the conflict",
-    "moved": "The ticket's status changed: go back to the ticket and see what it asks of you.",
-    "counts": "{commits} commits · {files} files",
-    "commits": "Commits {n}",
-    "files": "Changed files {n}",
-    "conflictMark": "Conflict",
-    "binary": "binary"
+    "mergedCommit": "Merged commit"
   },
   "reopen": {
     "title": "Reopen this ticket",
@@ -241,12 +201,6 @@
     "noCriteria": "{answer, select, true {No criteria configured yet; evaluate by the final answer.} other {No criteria configured yet; evaluate by the delivered changes.}}",
     "rejected": "Sent back last time",
     "made": "Deliverables",
-    "nothingToSee": "No changes to show.",
-    "noAnswer": "No answer yet.",
-    "noChanges": "No changes yet.",
-    "changedFiles": "Changed files",
-    "fileCount": "{n}",
-    "changesUnread": "The changes cannot be read.",
     "full": "Description",
     "openTrajectory": "Full trajectory",
     "runs": "Runs",
@@ -278,7 +232,6 @@
     "evidence": "Evidence",
     "unsure": "Uncertain items",
     "next": "Suggested next",
-    "conflict": "Merging into {base} would conflict: {files}",
     "deleteIssue": "Delete issue",
     "discardIssue": "Discard issue",
     "discardQuestion": "Discard #{n}?",
@@ -404,8 +357,6 @@
   },
   "receipt": {
     "title": "Delivery receipt",
-    "hint": "Record proof of delivery (PR, commit, note, or answer).",
-    "kind": "Receipt type",
     "kinds": {
       "none": "None",
       "pull_request": "Pull Request",
@@ -413,29 +364,8 @@
       "note": "Note",
       "answer": "Answer"
     },
-    "url": "PR URL",
-    "urlPlaceholder": "https://github.com/org/repo/pull/123",
-    "number": "PR number (optional)",
-    "numberPlaceholder": "123",
-    "sha": "Commit SHA",
-    "shaPlaceholder": "a1b2c3d4…",
-    "branch": "Branch (optional)",
-    "branchPlaceholder": "feat/my-branch",
-    "noteId": "Note ID",
-    "noteIdPlaceholder": "note-id",
-    "noteTitle": "Note title (optional)",
-    "noteTitlePlaceholder": "Design spec",
-    "summary": "Summary",
-    "summaryOptional": "Summary (optional)",
-    "summaryPlaceholder": "Key outcome or verification notes…",
     "openNote": "Open note",
-    "openPr": "Open PR",
-    "missing": {
-      "url": "Enter a pull request URL.",
-      "sha": "Enter a commit SHA.",
-      "noteId": "Enter a note ID.",
-      "summary": "Enter an answer summary."
-    }
+    "openPr": "Open PR"
   },
   "card": {
     "orchestrator": "Assistant",
@@ -480,27 +410,11 @@
     "since": "for {span}",
     "ran": "round {n}",
     "used": "{span} in all",
-    "change": {
-      "A": {
-        "mark": "A",
-        "label": "Added"
-      },
-      "M": {
-        "mark": "M",
-        "label": "Modified"
-      },
-      "D": {
-        "mark": "D",
-        "label": "Deleted"
-      }
-    },
     "and": ", ",
     "doing": "{action}",
     "doingLabel": "{action}: {label}",
     "who": "{name}",
     "whoRuntime": "{name} ({runtime})",
-    "changes": "{branch} → {base} · {commits} commits · +{added} -{removed}",
-    "changesUncommitted": "{branch} → {base} · {commits} commits · +{added} -{removed} · {uncommitted} uncommitted",
     "justNow": "just now",
     "reviewAfterFailedCheck": "Review the fix, then complete the issue to rerun the check"
   },

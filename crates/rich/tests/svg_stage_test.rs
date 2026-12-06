@@ -196,6 +196,37 @@ fn vv_svg_stage_renders_image_caches_in_lru_and_emits_node_select_events() {
 }
 
 #[test]
+fn vv_svg_stage_canvas_and_image_keep_scaled_aspect_in_narrow_container() {
+    let _guard = DIAGRAM_CACHE_TEST_LOCK.lock().unwrap_or_else(|p| p.into_inner());
+    clear_svg_stage_cache();
+
+    #[component]
+    fn NarrowStageRoot() -> impl IntoElement {
+        view().w(px(360.0)).child(vv_svg_stage().svg_markup(SAMPLE_STAGE_SVG.to_owned()))
+    }
+
+    let harness = TestHarness::mount_with_size(Root::of::<NarrowStageRoot>(), Size::new(px(400.0), px(400.0)));
+    let canvas_id = harness.find_test_id("svg-stage-canvas").expect("svg-stage-canvas");
+    let img_id = harness.find_test_id("svg-stage-image").expect("svg-stage-image");
+    let canvas_frame = harness.frames.get(&canvas_id).expect("canvas frame");
+    let img_frame = harness.frames.get(&img_id).expect("image frame");
+
+    assert!(canvas_frame.size.width.0 < 360.0);
+    assert!(
+        (canvas_frame.size.width.0 - img_frame.size.width.0).abs() <= 1.0 && (canvas_frame.size.height.0 - img_frame.size.height.0).abs() <= 1.0,
+        "svg-stage canvas {:?} must match image {:?}",
+        canvas_frame.size,
+        img_frame.size
+    );
+    let expected_aspect = 640.0 / 220.0;
+    let actual_aspect = canvas_frame.size.width.0 / canvas_frame.size.height.0;
+    assert!(
+        (actual_aspect - expected_aspect).abs() < 0.04,
+        "aspect {actual_aspect:.3} vs {expected_aspect:.3}"
+    );
+}
+
+#[test]
 fn vv_genui_syncs_external_state_json_and_emits_state_json_snapshot_on_action() {
     GENUI_ACTIONS.with(|v| v.borrow_mut().clear());
     let spec = r#"{"op":"state_init","state":{"qps":500,"enabled":false}}

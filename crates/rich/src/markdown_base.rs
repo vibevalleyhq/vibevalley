@@ -12,6 +12,7 @@ use std::num::NonZeroUsize;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::{Mutex, OnceLock};
+use std::time::{Duration, Instant};
 
 use nsh_base::text_view::{
     CodeBlock, CustomNode, Document, Image as TextViewImage, ImageLength, MarkdownExtension, MarkdownOptions, Parser, TextViewClasses, TextViewLinkPressEvent,
@@ -20,19 +21,21 @@ use nsh_base::text_view::{
 use nsh_core::element::{ImageSrc, image_size};
 use nsh_core::keymap::Modifiers;
 use nsh_core::prelude::*;
-use v_core::cache::hash_str;
+use v_cache::hash_str;
 
-use crate::canvas::vv_canvas;
-use crate::chart::vv_chart;
-pub(crate) use crate::code_block::VvCodeCopyEvent;
-use crate::code_block::vv_code_block;
-pub(crate) use crate::diagram::VvDiagramPressEvent;
-use crate::diagram::vv_diagram;
-use crate::engine::byte_cache::ByteWeightedLruCache;
 pub use crate::markdown_ext::{PATTERN_NOTE, VvMarkdownSize};
 use crate::markdown_ext::{build_vv_text_view_parts, parse_note_node_attrs, render_issue_chip, render_note_pill};
-use crate::math::render_math_element;
-use crate::theme::{AdaptiveUi, CODE_FONT_MONO};
+use crate::stream_doc::{LIVE_FENCE_NODE_NAME, StreamDocEngine};
+use v_cache::ByteWeightedLruCache;
+use v_component::canvas::vv_canvas;
+use v_component::chart::vv_chart;
+pub(crate) use v_component::code_block::VvCodeCopyEvent;
+use v_component::code_block::vv_code_block;
+pub(crate) use v_component::diagram::VvDiagramPressEvent;
+use v_component::diagram::vv_diagram;
+use v_component::math::render_math_element;
+use v_component::theme::{AdaptiveUi, CODE_FONT_MONO};
+use v_markdown::{AdaptiveStreamPacer, repair_partial_json};
 
 /// Pattern for `#12` issue references outside code and links.
 ///
@@ -808,6 +811,26 @@ fn render_callout_block(raw: &str) -> AnyElement {
     box_el.into_element()
 }
 
+fn render_kpi_streaming(raw: &str, open: bool) -> AnyElement {
+    if !open {
+        return render_kpi_block(raw);
+    }
+    if let Some(repaired) = repair_partial_json(raw) {
+        return render_kpi_block(&repaired);
+    }
+    view().into_element()
+}
+
+fn render_callout_streaming(raw: &str, open: bool) -> AnyElement {
+    if !open {
+        return render_callout_block(raw);
+    }
+    if let Some(repaired) = repair_partial_json(raw) {
+        return render_callout_block(&repaired);
+    }
+    view().into_element()
+}
+
 /// Shared `nsh_base::text_view()` assembly used by both [`VvBaseMarkdown`] (without GenUI)
 /// and [`crate::markdown::VvMarkdown`] (with GenUI and QuickJS widgets wired in).
 pub(crate) fn render_markdown_view<Emit, GenUi, WidgetFn>(
@@ -826,7 +849,27 @@ where
 
     let seen_issues = Rc::new(RefCell::new(HashSet::<u32>::new()));
     let seen_for_options = Rc::clone(&seen_issues);
-    let seen_for_md = Rc::clone(&seen_issues);
+    let seen_for_doc = Rc::clone(&seen_issues);
+
+    // Component-owned signals for the single trailing open fenced block so they outlive
+    // every `computed` re-evaluation and never remount the active streaming component.
+    let live_fence_text: Signal<SharedString> = signal(SharedString::default());
+    let live_fence_open: Signal<bool> = signal(false);
+    let live_fence_lang: Signal<Option<SharedString>> = signal(None);
+
+    let stream_engine = Rc::new(RefCell::new(StreamDocEngine::new(props.mentions.get_untracked(), allow_genui)));
+    let stream_pacer = Rc::new(RefCell::new({
+        let mut pacer = AdaptiveStreamPacer::default();
+        let initial_len = props.text.with_untracked(|t| t.len());
+        if props.streaming.get_untracked() && initial_len > 0 {
+            pacer.seed_existing(initial_len, 0);
+        }
+        pacer
+    }));
+    let pace_epoch = Instant::now();
+    let trickle_tick: Signal<u64> = signal(0);
+    let trickle_armed: Rc<RefCell<bool>> = Rc::new(RefCell::new(false));
+    let committed_doc: Signal<Option<Document>> = signal(None);
 
     let options = computed(move || {
         seen_for_options.borrow_mut().clear();
@@ -840,17 +883,72 @@ where
             vv_base_markdown_extensions(mentions)
         }
     });
-    let streaming_prop = props.streaming;
+
+    // Drive StreamDocEngine through AdaptiveStreamPacer:
+    // - Smooths initial bursts via RampIn and eases cadence on long replies.
+    // - Only updates `committed_doc` when block structure actually changes (zero TextView diff
+    //   while streaming tokens into an open fence slot!).
+    let eff_engine = Rc::clone(&stream_engine);
+    let eff_pacer = Rc::clone(&stream_pacer);
+    let eff_armed = Rc::clone(&trickle_armed);
+    effect(move || {
+        let source = props.text.get();
+        let is_streaming = props.streaming.get();
+        let mentions = props.mentions.get();
+        let _tick = trickle_tick.get();
+
+        let now_ms = pace_epoch.elapsed().as_millis() as u64;
+        let decision = eff_pacer.borrow_mut().pace(source.as_str(), is_streaming, now_ms);
+
+        if decision.should_emit || committed_doc.with_untracked(Option::is_none) {
+            let visible = &source.as_str()[..decision.visible_end];
+            let mut engine = eff_engine.borrow_mut();
+            engine.configure(mentions, allow_genui);
+            let upd = engine.update(visible, is_streaming, is_streaming);
+
+            if let Some(fence) = upd.open_fence {
+                let next_body = SharedString::from(fence.body);
+                let next_lang = fence.language.map(SharedString::from);
+                if live_fence_lang.get_untracked() != next_lang {
+                    live_fence_lang.set(next_lang);
+                }
+                if live_fence_text.get_untracked() != next_body {
+                    live_fence_text.set(next_body);
+                }
+                if !live_fence_open.get_untracked() {
+                    live_fence_open.set(true);
+                }
+            } else if live_fence_open.get_untracked() {
+                live_fence_open.set(false);
+            }
+
+            if upd.document_changed || committed_doc.with_untracked(Option::is_none) {
+                seen_for_doc.borrow_mut().clear();
+                committed_doc.set(Some((*upd.document).clone()));
+            }
+        }
+
+        if let Some(delay_ms) = decision.next_tick_in_ms
+            && !*eff_armed.borrow()
+        {
+            *eff_armed.borrow_mut() = true;
+            let armed_cb = Rc::clone(&eff_armed);
+            drop(set_timeout(Duration::from_millis(delay_ms.max(1)), move || {
+                *armed_cb.borrow_mut() = false;
+                trickle_tick.set(trickle_tick.get_untracked().wrapping_add(1));
+            }));
+        }
+    });
+
+    let render_genui = Rc::new(render_genui);
+    let render_widget = Rc::new(render_widget);
     let selectable_prop = props.selectable;
     let size_prop = props.size;
     let base_dir_prop = props.base_dir;
     let issue_revision_prop = props.issue_revision;
 
     text_view()
-        .markdown(move || {
-            seen_for_md.borrow_mut().clear();
-            Some(props.text.get())
-        })
+        .document(move || committed_doc.get())
         .options(options)
         .extensions(extensions)
         .selectable(props.selectable)
@@ -866,14 +964,65 @@ where
         })
         .render_math(move |math: &TextViewMath| render_math_element(&math.tex, math.display, size_prop.get().body_pt(), selectable_prop.get()))
         .render_custom(move |node: &CustomNode| {
+            if node.name == LIVE_FENCE_NODE_NAME {
+                let lang = node.attributes.get("lang").map(String::as_str).unwrap_or("");
+                let lang_prop = (!lang.is_empty()).then(|| SharedString::from(lang.to_owned()));
+                return match lang {
+                    "mermaid" => vv_diagram()
+                        .source(move || live_fence_text.get())
+                        .interactive(true)
+                        .streaming(move || live_fence_open.get())
+                        .on_press(move |ev: &VvDiagramPressEvent| {
+                            emit(BaseMarkdownEvent::DiagramPress(ev.clone()));
+                        })
+                        .into_element(),
+                    "chart" => vv_chart()
+                        .spec(move || live_fence_text.get())
+                        .streaming(move || live_fence_open.get())
+                        .into_element(),
+                    "canvas" => vv_canvas()
+                        .data(move || live_fence_text.get())
+                        .streaming(move || live_fence_open.get())
+                        .into_element(),
+                    "genui" if allow_genui => {
+                        let rg = Rc::clone(&render_genui);
+                        dynamic(move || rg(live_fence_text.get().as_str(), live_fence_open.get())).into_element()
+                    }
+                    "kpi" => dynamic(move || render_kpi_streaming(live_fence_text.get().as_str(), live_fence_open.get())).into_element(),
+                    "callout" => dynamic(move || render_callout_streaming(live_fence_text.get().as_str(), live_fence_open.get())).into_element(),
+                    "widget" if allow_genui => {
+                        let rw = Rc::clone(&render_widget);
+                        dynamic(move || {
+                            if live_fence_open.get() {
+                                view().into_element()
+                            } else {
+                                rw(live_fence_text.get().as_str())
+                            }
+                        })
+                        .into_element()
+                    }
+                    _ => vv_code_block()
+                        .code(move || live_fence_text.get())
+                        .language(lang_prop)
+                        .selectable(selectable_prop.get())
+                        .streaming(move || live_fence_open.get())
+                        .on_copy(move |ev: &VvCodeCopyEvent| {
+                            emit(BaseMarkdownEvent::CodeCopy(ev.clone()));
+                        })
+                        .into_element(),
+                };
+            }
+
+            // Frozen / already-closed custom blocks render with `streaming = false` even while
+            // subsequent blocks in the same message are still streaming.
             render_custom_node(
                 node,
-                streaming_prop.get(),
+                false,
                 issue_revision_prop,
                 &seen_issues,
                 emit,
-                &render_genui,
-                &render_widget,
+                render_genui.as_ref(),
+                render_widget.as_ref(),
             )
         })
         .render_code_block(move |block: &CodeBlock| {

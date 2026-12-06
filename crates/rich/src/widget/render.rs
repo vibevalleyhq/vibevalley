@@ -9,18 +9,18 @@ use nsh_core::prelude::*;
 use serde_json::{Value, json};
 use vibevalley_core::i18n::t;
 
-use crate::chart::vv_chart;
-use crate::diagram::vv_diagram;
-use crate::highlight::highlight_code_arc;
-use crate::icon::vv_icon;
 use crate::markdown_base::{VvMarkdownSize, vv_base_markdown};
-use crate::theme::{AdaptiveUi, CODE_FONT_MONO, DIAGRAM_FONT_SANS, shiki_rgba_to_hsla};
 use crate::widget::sandbox::{WidgetLimits, compile_canvas2d_svg, eval_widget_render, eval_widget_with_event, format_num, slug_id};
 use crate::widget::sdk::{
     WidgetAlign, WidgetFault, WidgetFaultKind, WidgetNode, WidgetTabItem, WidgetTableColumn, WidgetTextAlign, WidgetTone, build_widget_context,
     serialize_ops_json, state_map_to_json,
 };
 use crate::widget::{VvWidgetActionEvent, VvWidgetActionPayload, VvWidgetEvent, VvWidgetProps, VvWidgetStateEvent};
+use v_component::chart::vv_chart;
+use v_component::diagram::vv_diagram;
+use v_component::highlight::highlight_code_arc;
+use v_component::icon::vv_icon;
+use v_component::theme::{AdaptiveUi, CODE_FONT_MONO, DIAGRAM_FONT_SANS, shiki_rgba_to_hsla};
 
 type EventDispatcher = Rc<dyn Fn(&str, Option<Value>)>;
 
@@ -567,9 +567,10 @@ fn render_svg_image(svg: &str, width: Option<f32>, height: Option<f32>) -> AnyEl
     image(ImageSrc::svg_markup(svg).size(Size::new(px(w), px(h))))
         .test_id("widget-svg")
         .role(AccessibilityRole::Image)
-        .w(px(w))
-        .max_w(relative(1.0))
+        .w(relative(1.0))
+        .max_w(px(w))
         .aspect_ratio(w / h)
+        .object_fit(ResizeMode::Contain)
         .into_element()
 }
 

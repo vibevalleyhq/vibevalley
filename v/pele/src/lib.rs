@@ -8,6 +8,7 @@ pub mod hit_map;
 pub mod layout;
 pub mod measure;
 pub mod preprocess;
+pub mod stream;
 pub mod svg;
 pub mod text;
 pub mod util;
@@ -20,6 +21,7 @@ pub use diagram::{DEFAULT_LIMIT, DEFAULT_MAX_EDGES, DEFAULT_OUTPUT_LIMIT, Diagra
 pub use error::{ErrorCode, PeleError, SourceLocation};
 pub use hit_map::{DiagramConnectivity, DiagramEdgeHit, DiagramHitMap, DiagramLinkTarget, DiagramNodeHit};
 pub use measure::{METRICS_MEASURER, MetricsMeasurer, MonoMeasurer, TextMeasurer, TextStyle};
+pub use stream::{StreamingMermaidPrefix, repair_streaming_prefix};
 pub use svg::theme::{ThemeMode, ThemePalette};
 
 pub type IconResolver<'a> = dyn Fn(&str) -> Option<String> + 'a;

@@ -228,7 +228,8 @@ export function DeliveryReceiptCard(props: { receipt: DeliveryReceipt; attachmen
                     }
                   }}
                   onOpen={() => {
-                    const idx = galleryAttachments().findIndex((item) => item.id === att().id);
+                    const path = knownPaths().get(att().id);
+                    const idx = path !== undefined ? pictures().findIndex((p) => p.path === path) : -1;
                     if (idx >= 0) galleryAt.set(idx);
                   }}
                 />

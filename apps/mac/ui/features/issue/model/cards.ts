@@ -219,17 +219,19 @@ export function laneCountOf(lane: Lane, cards: readonly BoardCard[], summary: Bo
 
 function cardWords(c: BoardCard): (string | undefined)[] {
   const tags = c.issue.tags ?? [];
+  const num = `#${c.issue.number}`;
+  const rawNum = String(c.issue.number);
   switch (c.kind) {
     case "family":
     case "todo":
     case "missing":
-      return [c.issue.title, c.issue.description, c.issue.repo, ...tags];
+      return [num, rawNum, c.issue.title, c.issue.description, c.issue.repo, ...tags];
     case "issue": {
       const head = c.sessions.at(-1);
-      return [c.issue.title, c.issue.description, head?.name, c.issue.repo, c.issue.id, head?.lastRun?.summary, ...tags];
+      return [num, rawNum, c.issue.title, c.issue.description, head?.name, c.issue.repo, c.issue.id, head?.lastRun?.summary, ...tags];
     }
     case "orchestrator":
-      return [c.issue.title, c.issue.description, c.issue.repo, c.issue.id, t("web.issue.card.orchestrator"), ...tags];
+      return [num, rawNum, c.issue.title, c.issue.description, c.issue.repo, c.issue.id, t("web.issue.card.orchestrator"), ...tags];
   }
 }
 
@@ -407,11 +409,124 @@ function stageUrgencyTone(stage: IssueStageKind): "wheat" | "berry" | undefined 
   }
 }
 
+/** Live blocker / activity pulse derived from a card's stage, active session, quiet duration, or merged PR. */
+export type PulseKind = "asking" | "stuck" | "quiet" | "pr_merged" | "working" | "waiting";
+export type PulseFocusFilter = "all" | "asking" | "stuck" | "pr_merged" | "working";
+
+export interface CardLivePulse {
+  readonly kind: PulseKind;
+  readonly tone: Tone;
+  readonly text: string;
+  readonly sessionId?: string | undefined;
+  readonly quickOptions?: readonly string[] | undefined;
+}
+
+const QUIET_THRESHOLD_MS = 3 * 60_000;
+
+/** Extracts the single most actionable real-time blocker or progress line for a board card / list row. */
+export function cardLivePulse(c: BoardCard, now: number): CardLivePulse | undefined {
+  const issue = c.issue;
+  if (isClosedIssueStatus(issue.status)) return undefined;
+  const session = c.kind === "issue" ? c.session : undefined;
+  const head = c.kind === "issue" ? c.sessions.at(-1) : undefined;
+  const sessionId = session?.id ?? head?.id;
+  const phase = session?.phase;
+
+  // 1. Asking the user — surface exact question + up to 2 one-click quick options.
+  if (issue.stage.state === "asking") {
+    const q = issue.questions[0];
+    const text = q?.question?.trim() || t("shared.stage.asking");
+    const quickOptions = q !== undefined && q.options.length > 0 ? q.options.slice(0, 2) : undefined;
+    return omitUndefined({ kind: "asking" as const, tone: "wheat" as const, text, sessionId, quickOptions });
+  }
+
+  // 2. Stuck — surface exact stuck reason or error summary.
+  if (issue.stage.state === "stuck") {
+    const reason = issue.stage.stuck ? t(`shared.stuck.${issue.stage.stuck}`) : t("shared.stage.stuck");
+    const detail = (session ?? head)?.lastRun?.summary?.trim();
+    const text = detail ? t("shared.join.labeled", { label: reason, text: detail }) : reason;
+    return omitUndefined({ kind: "stuck" as const, tone: "berry" as const, text, sessionId });
+  }
+
+  // 3. Working but quiet past threshold — surface quiet duration + last known action.
+  if (phase?._tag === "working" && phase.quietSince !== undefined && now - phase.quietSince >= QUIET_THRESHOLD_MS) {
+    const quiet = t("web.issue.card.quiet", { took: tookText(now - phase.quietSince) });
+    const doing = phase.doing.action !== "none" ? phase.doing.label || phase.doing.actionText : undefined;
+    const text = doing ? `${quiet} · ${doing}` : quiet;
+    return omitUndefined({ kind: "quiet" as const, tone: "wheat" as const, text, sessionId });
+  }
+
+  // 4. Externally merged PR while issue is still open — surface "done outside, ready to close".
+  if (issue.pullRequest?.state === "merged") {
+    const pr = issue.pullRequest;
+    const text = `PR #${pr.number} · ${t("web.issue.github.states.merged")}`;
+    return omitUndefined({ kind: "pr_merged" as const, tone: "leaf" as const, text, sessionId });
+  }
+
+  // 5. Actively working — surface exact tool/action verb just like Dynamic Island.
+  if (phase?._tag === "working") {
+    const d = phase.doing;
+    if (d.action !== "none") {
+      const text = d.label ? t("web.issue.issue.doingLabel", { action: d.actionText, label: d.label }) : t("web.issue.issue.doing", { action: d.actionText });
+      return omitUndefined({ kind: "working" as const, tone: "water" as const, text, sessionId });
+    }
+    return omitUndefined({ kind: "working" as const, tone: "water" as const, text: t("shared.stage.working"), sessionId });
+  }
+
+  // 6. Handed back for review with a last-run summary.
+  const summary = (session ?? head)?.lastRun?.summary?.trim();
+  if (issue.stage.state === "reviewing" && summary) {
+    return omitUndefined({ kind: "waiting" as const, tone: "muted" as const, text: summary, sessionId });
+  }
+
+  return undefined;
+}
+
+export interface BoardPulseSummary {
+  readonly asking: number;
+  readonly stuck: number;
+  readonly prMerged: number;
+  readonly working: number;
+}
+
+export function pulseSummary(cards: readonly BoardCard[], now: number): BoardPulseSummary {
+  let asking = 0;
+  let stuck = 0;
+  let prMerged = 0;
+  let working = 0;
+  for (const c of cards) {
+    const p = cardLivePulse(c, now);
+    if (!p) continue;
+    if (p.kind === "asking") asking += 1;
+    else if (p.kind === "stuck" || p.kind === "quiet") stuck += 1;
+    else if (p.kind === "pr_merged") prMerged += 1;
+    else if (p.kind === "working") working += 1;
+  }
+  return { asking, stuck, prMerged, working };
+}
+
+export function cardMatchesPulseFilter(c: BoardCard, focus: PulseFocusFilter, now: number): boolean {
+  if (focus === "all") return true;
+  const p = cardLivePulse(c, now);
+  if (!p) return false;
+  switch (focus) {
+    case "asking":
+      return p.kind === "asking";
+    case "stuck":
+      return p.kind === "stuck" || p.kind === "quiet";
+    case "pr_merged":
+      return p.kind === "pr_merged";
+    case "working":
+      return p.kind === "working";
+  }
+}
+
 /** Left accent border tone for user-blocking board cards (`wheat` for waiting, `berry` for stuck/missing). */
-/** Only an emphasis the lane does not already say: a card waiting for review in the review lane is just that lane's card. */
+/** Asking cards keep their urgent accent even inside `in_review`; passive reviewing cards rely on the lane itself. */
 export function cardUrgencyTone(card: BoardCard): "wheat" | "berry" | undefined {
   const tone = laneNeutralUrgency(card);
-  return tone === "wheat" && card.lane === "in_review" ? undefined : tone;
+  if (tone === "wheat" && card.lane === "in_review" && card.issue.stage.state !== "asking") return undefined;
+  return tone;
 }
 
 function laneNeutralUrgency(card: BoardCard): "wheat" | "berry" | undefined {

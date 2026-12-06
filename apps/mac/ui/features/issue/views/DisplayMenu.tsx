@@ -74,40 +74,44 @@ export function DisplayMenu(props: { look: BoardLook; onChange: (l: BoardLook) =
       }
     >
       <View testID="display-menu" accessibilityLabel={t("web.issue.display.show")} class="gap-2.5">
-        <View class="flex-row items-center gap-2.5">
-          <Text class="w-16 shrink-0 text-xs font-medium text-muted">{t("web.issue.groupBy.label")}</Text>
-          <View class="min-w-0 flex-1">
-            <Select
-              size="control"
-              class="w-full"
-              label={t("web.issue.groupBy.label")}
-              testid="group-by"
-              value={currentGroupBy()}
-              options={groupByOptions()}
-              renderOption={(entry) => (
-                <Text testID={`group-by-option-${entry.value}`} class="min-w-0 truncate text-sm text-ink group-selected:font-medium">
-                  {entry.title}
-                </Text>
-              )}
-              onChange={(groupBy) => props.onChange({ ...props.look, groupBy })}
-            />
+        <If when={props.look.view === "board" || props.look.view === "list"}>
+          <View class="flex-row items-center gap-2.5">
+            <Text class="w-20 shrink-0 truncate text-xs font-medium text-muted">{t("web.issue.groupBy.label")}</Text>
+            <View class="min-w-0 flex-1">
+              <Select
+                size="control"
+                class="w-full"
+                label={t("web.issue.groupBy.label")}
+                testid="group-by"
+                value={currentGroupBy()}
+                options={groupByOptions()}
+                renderOption={(entry) => (
+                  <Text testID={`group-by-option-${entry.value}`} class="min-w-0 truncate text-sm text-ink group-selected:font-medium">
+                    {entry.title}
+                  </Text>
+                )}
+                onChange={(groupBy) => props.onChange({ ...props.look, groupBy })}
+              />
+            </View>
           </View>
-        </View>
-        <View class="flex-row items-center gap-2.5">
-          <Text class="w-16 shrink-0 text-xs font-medium text-muted">{t("web.issue.display.listGroup")}</Text>
-          <View class="min-w-0 flex-1">
-            <Segmented
-              label={t("web.issue.display.listGroup")}
-              testid="grouping"
-              block
-              value={props.look.grouping}
-              onChange={(grouping) => props.onChange({ ...props.look, grouping })}
-              options={groupingOptions()}
-            />
+        </If>
+        <If when={props.look.view === "list" && currentGroupBy() === "none"}>
+          <View class="flex-row items-center gap-2.5">
+            <Text class="w-20 shrink-0 truncate text-xs font-medium text-muted">{t("web.issue.display.listGroup")}</Text>
+            <View class="min-w-0 flex-1">
+              <Segmented
+                label={t("web.issue.display.listGroup")}
+                testid="grouping"
+                block
+                value={props.look.grouping}
+                onChange={(grouping) => props.onChange({ ...props.look, grouping })}
+                options={groupingOptions()}
+              />
+            </View>
           </View>
-        </View>
+        </If>
         <View class="flex-row items-center gap-2.5">
-          <Text class="w-16 shrink-0 text-xs font-medium text-muted">{t("web.issue.hierarchy.label")}</Text>
+          <Text class="w-20 shrink-0 truncate text-xs font-medium text-muted">{t("web.issue.hierarchy.label")}</Text>
           <View class="min-w-0 flex-1">
             <Segmented
               label={t("web.issue.hierarchy.label")}
@@ -119,21 +123,23 @@ export function DisplayMenu(props: { look: BoardLook; onChange: (l: BoardLook) =
             />
           </View>
         </View>
-        <View class="flex-row items-center gap-2.5">
-          <Text class="w-16 shrink-0 text-xs font-medium text-muted">{t("web.issue.display.order")}</Text>
-          <View class="min-w-0 flex-1">
-            <Segmented
-              label={t("web.issue.display.order")}
-              testid="ordering"
-              block
-              value={props.look.ordering}
-              onChange={(ordering) => props.onChange({ ...props.look, ordering })}
-              options={orderingOptions()}
-            />
+        <If when={props.look.view === "board" || props.look.view === "list"}>
+          <View class="flex-row items-center gap-2.5">
+            <Text class="w-20 shrink-0 truncate text-xs font-medium text-muted">{t("web.issue.display.order")}</Text>
+            <View class="min-w-0 flex-1">
+              <Segmented
+                label={t("web.issue.display.order")}
+                testid="ordering"
+                block
+                value={props.look.ordering}
+                onChange={(ordering) => props.onChange({ ...props.look, ordering })}
+                options={orderingOptions()}
+              />
+            </View>
           </View>
-        </View>
+        </If>
         <View class="flex-row items-center gap-2.5">
-          <Text class="w-16 shrink-0 text-xs font-medium text-muted">{t("web.issue.display.density")}</Text>
+          <Text class="w-20 shrink-0 truncate text-xs font-medium text-muted">{t("web.issue.display.density")}</Text>
           <View class="min-w-0 flex-1">
             <Segmented
               label={t("web.issue.display.density")}

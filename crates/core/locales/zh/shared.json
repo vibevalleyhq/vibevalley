@@ -109,7 +109,6 @@
   "join": {
     "labeled": "{label}：{text}",
     "aside": "{text}（{aside}）",
-    "sentence": "{text}。",
     "separator": "、"
   },
   "repoHealth": {

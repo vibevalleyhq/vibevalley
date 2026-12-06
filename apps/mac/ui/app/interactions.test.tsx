@@ -3,7 +3,6 @@ import { expect, open, test } from "nsh/test";
 
 import type { ChatMessage, Note, NoteHistoryEntry, NoteId, NoteType, SessionApproval, Suggestion, SuggestionId } from "@vibevalley/protocol";
 
-import { sampleChanges } from "../features/issue/model/issue.samples";
 import { fakeHost, type FakeHost } from "../fixtures/fakeHost";
 import { responses as noteResponses } from "../fixtures/notes";
 import { SCENARIO_NOW, scenarios } from "../fixtures/scenarios";
@@ -76,42 +75,21 @@ test("issue draft creation: retry keeps requestKey, mid-flight edit preserves dr
   expect(editCreates[0]?.requestKey).not.toBe(editCreates[1]?.requestKey);
 });
 
-test("issue close review: stale tree fetches diff sinceReview before permitting completion", async () => {
-  const seenRev = { baseCommit: "base", tree: "seen" };
-  const newRev = { baseCommit: "base", tree: "new" };
-  let moved = false;
-
+test("issue completion: clicking complete transitions directly to done without a git review dialog", async () => {
   const { app, fake } = await mountApp("/issues/i31", (f) => {
     const i31 = scenarios.typical.state.board.issues.find((i) => i.id === "i31");
     if (!i31) throw new Error("typical scenario must include i31");
-    f.respond("issue.diff.get", () =>
-      moved
-        ? { ...sampleChanges, revision: newRev, sinceReview: [{ path: "updated.txt", status: "M", added: 1, removed: 0 }] }
-        : { ...sampleChanges, revision: seenRev },
-    );
-    f.respond("issue.review", () => {
-      if (moved) return i31;
-      moved = true;
-      return { bizCode: 300001, message: "review changed" };
-    });
-    f.respond("issue.status.update", { ...i31, seq: scenarios.typical.state.seq + 10 });
+    f.respond("issue.status.update", { ...i31, status: "done", seq: scenarios.typical.state.seq + 10 });
   });
 
   fake.clearCalls();
   await app.press("id:act-complete");
-  await fake.pump(app);
-  await app.press("id:review-complete");
-  await fake.pumpUntil(app, () => app.count("id:changes-since-review") === 1);
-  expect(fake.calls.some((c) => c.op === "issue.status.update")).toBe(false);
-  expect(fake.calls.findLast((c) => c.op === "issue.diff.get")?.payload).toEqual({ id: "i31", sinceTree: "seen" });
-  expect(app.count("id:changes-since-review")).toBe(1);
-  expect(app.texts()).toContain("updated.txt");
-
-  await app.press("id:review-complete");
   await fake.pumpUntil(app, () => fake.calls.some((c) => c.op === "issue.status.update"));
+  expect(fake.calls.some((c) => c.op === "issue.diff.get")).toBe(false);
+  expect(fake.calls.some((c) => c.op === "issue.review")).toBe(false);
   const doneCalls = fake.calls.filter((c) => c.op === "issue.status.update");
   expect(doneCalls.length).toBe(1);
-  expect(doneCalls[0]?.payload).toMatchObject({ id: "i31", status: "done", revision: newRev });
+  expect(doneCalls[0]?.payload).toMatchObject({ id: "i31", status: "done" });
 });
 
 test("issue clarification: picking an answer option posts the selected response", async () => {

@@ -67,19 +67,59 @@ forbid = ["tokio", "sqlx", "sea-orm", "reqwest", "axum", "vibevalley-server", "v
 fix = "Keep `crates/core` pure and free of async runtimes, SQL, and higher domain crates."
 
 [[guard.crate_layer_bans]]
+manifest = "v/geom/Cargo.toml"
+forbid = ["tokio", "tokio-util", "sqlx", "sea-orm", "reqwest", "axum", "nsh-core", "nsh-base", "v-core", "vibevalley-"]
+fix = "Keep `v/geom` as a minimal pure-Rust 2D geometry primitive crate with zero `v-core`, runtime, UI, or product dependencies."
+
+[[guard.crate_layer_bans]]
+manifest = "v/audio/Cargo.toml"
+forbid = ["tokio", "tokio-util", "sqlx", "sea-orm", "reqwest", "axum", "nsh-core", "nsh-base", "v-core", "vibevalley-"]
+fix = "Keep `v/audio` as a zero-dependency pure-Rust PCM/WAV encoding crate."
+
+[[guard.crate_layer_bans]]
+manifest = "v/cache/Cargo.toml"
+forbid = ["tokio", "tokio-util", "sqlx", "sea-orm", "reqwest", "axum", "nsh-core", "nsh-base", "v-core", "vibevalley-"]
+fix = "Keep `v/cache` as a pure-sync bounded LRU and byte-weighted cache crate with zero `v-core`, async runtime, UI, or product dependencies."
+
+[[guard.crate_layer_bans]]
 manifest = "v/gfx/Cargo.toml"
-forbid = ["tokio", "tokio-util", "sqlx", "sea-orm", "reqwest", "axum"]
-fix = "Keep `v/gfx` pure sync on `v-core` with `default-features = false`."
+forbid = ["tokio", "tokio-util", "sqlx", "sea-orm", "reqwest", "axum", "v-core", "vibevalley-"]
+fix = "Keep `v/gfx` pure sync on `v-geom` with zero `v-core` or async runtime dependencies."
 
 [[guard.crate_layer_bans]]
 manifest = "v/diorama/Cargo.toml"
-forbid = ["tokio", "tokio-util", "sqlx", "sea-orm", "reqwest", "axum"]
-fix = "Keep `v/diorama` pure sync on `v-core` with `default-features = false`."
+forbid = ["tokio", "tokio-util", "sqlx", "sea-orm", "reqwest", "axum", "v-core", "vibevalley-"]
+fix = "Keep `v/diorama` pure sync on `v-audio` with zero `v-core` or async runtime dependencies."
 
 [[guard.crate_layer_bans]]
-manifest = "crates/whiteboard/Cargo.toml"
-forbid = ["tokio", "tokio-util", "sqlx", "sea-orm", "reqwest", "axum"]
-fix = "Keep `crates/whiteboard` pure sync on `v-core` with `default-features = false`."
+manifest = "v/chart/Cargo.toml"
+forbid = ["tokio", "tokio-util", "sqlx", "sea-orm", "reqwest", "axum", "nsh-core", "nsh-base", "v-core", "vibevalley-"]
+fix = "Keep `v/chart` as a pure headless sync interactive chart engine with zero `v-core`, UI, or product dependencies."
+
+[[guard.crate_layer_bans]]
+manifest = "v/canvas/Cargo.toml"
+forbid = ["tokio", "tokio-util", "sqlx", "sea-orm", "reqwest", "axum", "nsh-core", "nsh-base", "v-core", "vibevalley-"]
+fix = "Keep `v/canvas` as a pure headless sync JSON Canvas engine with zero `v-core`, UI, or product dependencies."
+
+[[guard.crate_layer_bans]]
+manifest = "v/genui/Cargo.toml"
+forbid = ["tokio", "tokio-util", "sqlx", "sea-orm", "reqwest", "axum", "nsh-core", "nsh-base", "v-core", "vibevalley-"]
+fix = "Keep `v/genui` as a pure headless sync declarative GenUI runtime with zero `v-core`, UI, or product dependencies."
+
+[[guard.crate_layer_bans]]
+manifest = "v/markdown/Cargo.toml"
+forbid = ["tokio", "tokio-util", "sqlx", "sea-orm", "reqwest", "axum", "nsh-core", "nsh-base", "v-core", "vibevalley-"]
+fix = "Keep `v/markdown` as a pure headless sync streaming Markdown & inline parsing engine with zero `v-core`, UI, or product dependencies."
+
+[[guard.crate_layer_bans]]
+manifest = "v/component/Cargo.toml"
+forbid = ["sqlx", "sea-orm", "reqwest", "axum", "v-core", "vibevalley-"]
+fix = "Keep `v/component` domain-agnostic on `v-cache` with zero `v-core`, VibeValley product, SQL, or server dependencies."
+
+[[guard.crate_layer_bans]]
+manifest = "v/whiteboard/Cargo.toml"
+forbid = ["tokio", "tokio-util", "sqlx", "sea-orm", "reqwest", "axum", "v-core", "vibevalley-"]
+fix = "Keep `v/whiteboard` pure sync on `v-geom` / `v-cache` with zero `v-core` or VibeValley product dependencies."
 
 [[guard.crate_layer_bans]]
 manifest = "crates/note/Cargo.toml"
@@ -223,7 +263,7 @@ fix = "Pass plain values/timestamps into pure domain functions."
 
 [[guard.rules]]
 id = "pure-render-no-async-rt"
-in = ["v/gfx/src/**/*.rs", "v/diorama/src/**/*.rs", "crates/whiteboard/src/**/*.rs"]
+in = ["v/gfx/src/**/*.rs", "v/diorama/src/**/*.rs", "v/whiteboard/src/**/*.rs"]
 skip_tests = true
 patterns = ["tokio::", "v_core::rt", "v_core::task", "v_core::git", "v_core::fs", "v_core::process", "v_core::storage"]
 message = "async runtime or IO module referenced in pure sync rendering crate"
@@ -392,6 +432,13 @@ word_boundary = true
 patterns = ["debugger"]
 message = "`debugger` statement in TypeScript source"
 fix = "Remove `debugger` before committing."
+
+[[guard.rules]]
+id = "no-issue-git-close-or-family-ui"
+in = ["apps/mac/ui/features/issue/**/*.ts", "apps/mac/ui/features/issue/**/*.tsx"]
+patterns = ["CloseIssueDialog", "closeFlowTransition", "FamilyDetail", "ConflictFiles", "useIssueChanges"]
+message = "retired Git close-review modal or heavy DAG family shell reintroduced into `features/issue`"
+fix = "Keep Git/worktree actions in the editor/workspace layer and future DAG orchestration in `v/workflow`; Issues only track status, live blockers, and read-only recorded facts."
 
 [[guard.ratchets]]
 id = "cjk_literals"
@@ -735,17 +782,8 @@ globs = ["crates/server/**", "crates/store-sql/**", "crates/protocol/**", "crate
 target_cut_pct = 22
 
 [doctor.battlefields.domain_crates]
-label = "Core, Note, Agent, Media, Rich & Whiteboard"
-globs = [
-  "crates/core/**",
-  "crates/note/**",
-  "crates/agent/**",
-  "crates/media/**",
-  "crates/rich/**",
-  "crates/whiteboard/**",
-  "crates/env/**",
-  "crates/workspace/**",
-]
+label = "Core, Note, Agent, Media & Rich"
+globs = ["crates/core/**", "crates/note/**", "crates/agent/**", "crates/media/**", "crates/rich/**", "crates/env/**", "crates/workspace/**"]
 target_cut_pct = 20
 
 [doctor.battlefields.mac_native]
@@ -1113,7 +1151,7 @@ cmd = "cargo run -q -p vibevalley-rich --features ts-gen --example export_rich_m
 stage = "static"
 lane = "gen"
 resource = "cargo"
-inputs = ["crates/rich/", "scripts/gen/rich.ts", "apps/mac/ui/infra/rich.gen.ts", "Cargo.toml", "Cargo.lock"]
+inputs = ["crates/rich/", "v/component/", "scripts/gen/rich.ts", "apps/mac/ui/infra/rich.gen.ts", "Cargo.toml", "Cargo.lock"]
 
 [tend.tasks.gen-rich]
 cmd = "cargo run -q -p vibevalley-rich --features ts-gen --example export_rich_meta | vpx scripts/gen/rich.ts --stdin"
@@ -1156,7 +1194,7 @@ cmd = "vpx scripts/gen/icons.ts --check"
 stage = "static"
 lane = "gen"
 resource = "light"
-inputs = ["scripts/gen/icons.ts", "crates/rich/src/icon.rs", "packages/protocol/src/ui/index.ts", "apps/mac/ui/design/icons.ts", "apps/mobile/design/"]
+inputs = ["scripts/gen/icons.ts", "v/component/src/icon.rs", "packages/protocol/src/ui/index.ts", "apps/mac/ui/design/icons.ts", "apps/mobile/design/"]
 
 [tend.tasks.gen-icons]
 cmd = "vpx scripts/gen/icons.ts"
@@ -1176,6 +1214,7 @@ inputs = [
   "apps/mac/ui/design/theme.json",
   "apps/mac/ui/nsh.json",
   "apps/mac/src/theme_tokens.rs",
+  "v/component/src/theme_palette.rs",
   "apps/site/src/ui/global.css",
   "apps/mobile/nsh.json",
   "apps/mobile/design/theme.json",
@@ -1284,7 +1323,23 @@ cmd = "cargo build -q -p vibevalley-rich --features test-runner --bin vv-nsh-tes
 stage = "lanes"
 lane = "mac"
 resource = "cargo"
-inputs = ["crates/rich/", "crates/core/", "crates/note/", "crates/protocol/", "v/core/", "v/pele/", "v/shiki/", "Cargo.toml", "Cargo.lock"]
+inputs = [
+  "crates/rich/",
+  "crates/core/",
+  "crates/note/",
+  "crates/protocol/",
+  "v/cache/",
+  "v/core/",
+  "v/pele/",
+  "v/shiki/",
+  "v/chart/",
+  "v/canvas/",
+  "v/genui/",
+  "v/markdown/",
+  "v/component/",
+  "Cargo.toml",
+  "Cargo.lock",
+]
 
 [tend.tasks.mac-tests]
 cmd = "vpx scripts/audit/mac-tests.ts"

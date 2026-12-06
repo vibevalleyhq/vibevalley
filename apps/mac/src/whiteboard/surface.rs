@@ -11,7 +11,7 @@ use gpui::{
 use nsh_core::canvas::Drawing;
 use v_gfx::raster::metal::MetalRasterizer;
 use v_gfx::raster::strip_scene::StripScene;
-use vibevalley_whiteboard::engine::{DrawingReplayBuffers, ScreenRect, TextRun, TextRunMetrics, TextSplit, replay_drawing_into_scene, visible_pieces};
+use v_whiteboard::engine::{DrawingReplayBuffers, ScreenRect, TextRun, TextRunMetrics, TextSplit, replay_drawing_into_scene, visible_pieces};
 
 /// Reusable Metal rasterizer + GPUI `DynamicTexture` backing one whiteboard canvas or minimap.
 pub struct WhiteboardMetalSurface {

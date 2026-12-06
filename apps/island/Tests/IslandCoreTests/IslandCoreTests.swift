@@ -156,4 +156,87 @@ import Testing
     let glance = Glance(working: 2, waiting: 15, strip: Strip(working: "2", waiting: "15"), rows: rows)
     #expect(IslandLayout.overflowCount(for: glance) == 11)
   }
+
+  @Test func canvasFrameFullyContainsMaxExpandedPillAndAnchorsToTopBezel() {
+    let notch = CGRect(x: 663.5, y: 950, width: 185, height: 32)
+    let s = ScreenShape(frame: laptop, notch: notch, menuBarHeight: 32)
+    let maxOpen = IslandLayout.frame(on: s, open: true, rows: IslandLayout.maxRows, hasOverflow: true)
+    let canvas = IslandLayout.canvasFrame(on: s)
+    #expect(canvas.maxY == laptop.maxY)
+    #expect(abs(canvas.midX - notch.midX) <= 0.5)
+    #expect(canvas.width == maxOpen.width + 2 * IslandLayout.canvasHorizontalBleed)
+    #expect(canvas.height == maxOpen.height + IslandLayout.canvasBottomBleed)
+    #expect(canvas.contains(maxOpen))
+  }
+}
+
+@Suite struct Transitions {
+  private func sampleRow(
+    id: String = "i1",
+    tone: Tone = .working,
+    kind: ActivityKind = .editing,
+    detail: String = "正在编辑 island.rs",
+    sinceMs: Int64? = nil,
+    name: String? = "阿狐"
+  ) -> IslandRow {
+    IslandRow(
+      issue: id,
+      number: 1,
+      title: "Fix",
+      doing: detail,
+      tone: tone,
+      agentName: name,
+      activityKind: kind,
+      activityDetail: detail,
+      sinceMs: sinceMs
+    )
+  }
+
+  @Test func detectsUrgentArrivalAndStuckEscalation() {
+    let working = Glance(working: 1, waiting: 0, strip: Strip(working: "1", waiting: ""), rows: [sampleRow(id: "i1", tone: .working)])
+    let withWaiting = Glance(
+      working: 1,
+      waiting: 1,
+      strip: Strip(working: "1", waiting: "1"),
+      rows: [sampleRow(id: "i2", tone: .waiting, kind: .asking, detail: "等你回答"), sampleRow(id: "i1", tone: .working)]
+    )
+    #expect(GlanceDiff.pulse(from: working, to: withWaiting) == .urgentArrived(.waiting))
+
+    let withStuck = Glance(
+      working: 1,
+      waiting: 2,
+      strip: Strip(working: "1", waiting: "2"),
+      rows: [sampleRow(id: "i3", tone: .stuck, kind: .error, detail: "受阻"), sampleRow(id: "i2", tone: .waiting), sampleRow(id: "i1", tone: .working)]
+    )
+    #expect(GlanceDiff.pulse(from: withWaiting, to: withStuck) == .urgentArrived(.stuck))
+  }
+
+  @Test func detectsWorkStartActivityShiftAndAllClear() {
+    let idle = Glance.empty
+    let working1 = Glance(working: 1, waiting: 0, strip: Strip(working: "1", waiting: ""), rows: [sampleRow(id: "i1", kind: .editing, detail: "编辑 A")])
+    let working2 = Glance(working: 1, waiting: 0, strip: Strip(working: "1", waiting: ""), rows: [sampleRow(id: "i1", kind: .runningCmd, detail: "运行 test")])
+
+    #expect(GlanceDiff.pulse(from: idle, to: working1) == .workStarted)
+    #expect(GlanceDiff.pulse(from: working1, to: working1) == .none)
+    #expect(GlanceDiff.pulse(from: working1, to: working2) == .activityChanged(.runningCmd))
+    #expect(GlanceDiff.pulse(from: working2, to: idle) == .allClear)
+  }
+
+  @Test func formatsElapsedMonogramsAndTimerCadence() {
+    #expect(GlanceDiff.formatElapsed(-5) == "0s")
+    #expect(GlanceDiff.formatElapsed(42) == "42s")
+    #expect(GlanceDiff.formatElapsed(125) == "2m")
+    #expect(GlanceDiff.formatElapsed(3600) == "1h")
+    #expect(GlanceDiff.formatElapsed(3900) == "1h5m")
+
+    #expect(GlanceDiff.agentMonogram(for: sampleRow(name: "  fox ")) == "F")
+    #expect(GlanceDiff.agentMonogram(for: sampleRow(name: "阿狐")) == "阿")
+    #expect(GlanceDiff.agentMonogram(for: sampleRow(name: "   ")) == nil)
+
+    let nowMs: Int64 = 1_000_000
+    let fresh = Glance(working: 1, waiting: 0, strip: Strip(working: "1", waiting: ""), rows: [sampleRow(sinceMs: nowMs - 15_000)])
+    let old = Glance(working: 1, waiting: 0, strip: Strip(working: "1", waiting: ""), rows: [sampleRow(sinceMs: nowMs - 180_000)])
+    #expect(GlanceDiff.needsFastTimer(for: fresh, nowMs: nowMs) == true)
+    #expect(GlanceDiff.needsFastTimer(for: old, nowMs: nowMs) == false)
+  }
 }

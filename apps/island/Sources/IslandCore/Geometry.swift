@@ -3,6 +3,7 @@
 // On a screen without one (an external display) it is a tab hanging from the middle of the menu bar.
 
 import CoreGraphics
+import Foundation
 
 /** What the island needs to know of a screen. */
 public struct ScreenShape: Equatable, Sendable {
@@ -28,13 +29,23 @@ public enum IslandLayout {
   /** Slimmer tab width on non-notch screens when compact style is minimalBar. */
   public static let minimalTabWidth: CGFloat = 172
   public static let openWidth: CGFloat = 440
-  public static let rowHeight: CGFloat = 44
+  public static let rowHeight: CGFloat = 46
   /** Footer row height when total active/waiting items exceed `maxRows`. */
-  public static let overflowFooterHeight: CGFloat = 22
+  public static let overflowFooterHeight: CGFloat = 24
   /** Space under the top strip and under the last row, when open. */
   public static let openPadding: CGFloat = 10
   /** At most this many rows are shown open; the rest are counted in the strip. */
   public static let maxRows = 6
+  /** Concave top shoulder flare radius when closed vs open (merges organically with top bezel). */
+  public static let closedEarRadius: CGFloat = 7
+  public static let openEarRadius: CGFloat = 11
+  /** Transparent canvas bleed around the pill so spring overshoot, ears, and ambient shadow never clip. */
+  public static let canvasHorizontalBleed: CGFloat = 32
+  public static let canvasBottomBleed: CGFloat = 34
+  /** Hover-intent dwell (seconds) before opening on passive mouse enter, preventing stray menu-bar flickers. */
+  public static let hoverIntentDelay: TimeInterval = 0.065
+  /** Exit grace (seconds) before collapsing after pointer leaves the expanded pill. */
+  public static let closeGraceDelay: TimeInterval = 0.26
 
   /** The notch as a rectangle in screen coordinates, from the parts of the menu bar either side of it. */
   public static func notch(frame: CGRect, topInset: CGFloat, leftWidth: CGFloat, rightWidth: CGFloat) -> CGRect? {
@@ -132,6 +143,19 @@ public enum IslandLayout {
     let width = isExpanded ? max(closedWidth, openWidth) : closedWidth
     let footer = isExpanded && hasOverflow ? overflowFooterHeight : 0
     let height = isExpanded ? strip + openPadding + CGFloat(shown) * rowHeight + footer + openPadding : strip
+    let midX = s.notch?.midX ?? s.frame.midX
+    return CGRect(x: (midX - width / 2).rounded(), y: s.frame.maxY - height, width: width, height: height)
+  }
+
+  /**
+   * Stable transparent NSPanel canvas anchored to the top bezel. Always large enough to hold the
+   * maximum expanded island plus concave ears, spring overshoot, and floating shadow so CoreAnimation
+   * and SwiftUI can run 120Hz springs without AppKit window-server frame resize jank.
+   */
+  public static func canvasFrame(on s: ScreenShape) -> CGRect {
+    let maxExpanded = frame(on: s, open: true, rows: maxRows, compactStyle: .avatarsAndAction, hasOverflow: true)
+    let width = maxExpanded.width + 2 * canvasHorizontalBleed
+    let height = maxExpanded.height + canvasBottomBleed
     let midX = s.notch?.midX ?? s.frame.midX
     return CGRect(x: (midX - width / 2).rounded(), y: s.frame.maxY - height, width: width, height: height)
   }

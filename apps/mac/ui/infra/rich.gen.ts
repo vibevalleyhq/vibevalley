@@ -600,6 +600,8 @@ export interface VvCodeBlockProps extends ComponentHostProps {
   selectable?: boolean;
   /** Wrap long lines instead of scrolling horizontally (default false). */
   wrap?: boolean;
+  /** When true, uses an incremental line-frontier TextMate highlighter that tokenizes only newly arrived lines and bypasses the global LRU cache until the block finishes streaming. */
+  streaming?: boolean;
   /** Fired after writing the code block's source text to the system clipboard. */
   onCopy?: (event: VvCodeCopyEvent) => void;
 }

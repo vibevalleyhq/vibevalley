@@ -61,7 +61,7 @@ const sampleTargets: DragTargets = {
   boardRect: { x: 0, y: 0, w: 680, h: 600 },
 };
 
-test("IssuesPage overlay FSM keeps overlays mutually exclusive and handles peek/close/reopen/new", () => {
+test("IssuesPage overlay FSM keeps overlays mutually exclusive and handles peek/reopen/new", () => {
   let state: IssueOverlay = initialIssueOverlay();
   expect(state).toEqual({ kind: "none" });
   expect(isIssueOverlayBlocking(state)).toBe(false);
@@ -70,17 +70,17 @@ test("IssuesPage overlay FSM keeps overlays mutually exclusive and handles peek/
   expect(state).toEqual({ kind: "peeking", id: "i1" });
   expect(isIssueOverlayBlocking(state)).toBe(true);
 
-  const issue = makeIssue("i1", "in_review");
-  state = issueOverlayTransition(state, { kind: "openClose", issue, session: undefined, review: true });
-  expect(state.kind).toBe("closing");
+  const issue = makeIssue("i1", "done");
+  state = issueOverlayTransition(state, { kind: "openReopen", issue, lane: "todo" });
+  expect(state.kind).toBe("reopening");
   expect(isIssueOverlayBlocking(state)).toBe(true);
-  if (state.kind === "closing") expect(state.returnPeekId).toBe("i1");
+  if (state.kind === "reopening") expect(state.returnPeekId).toBe("i1");
 
-  // Dismissing a close dialog opened from Quick-Peek restores Quick-Peek cleanly.
+  // Dismissing a reopen dialog opened from Quick-Peek restores Quick-Peek cleanly.
   state = issueOverlayTransition(state, { kind: "dismiss" });
   expect(state).toEqual({ kind: "peeking", id: "i1" });
 
-  // Opening New or Reopen replaces any prior overlay directly.
+  // Opening New or Reopen from board replaces any prior overlay directly.
   state = issueOverlayTransition(state, { kind: "openNew", at: { repo: "vibevalley" } });
   expect(state).toEqual({ kind: "new", at: { repo: "vibevalley" } });
 

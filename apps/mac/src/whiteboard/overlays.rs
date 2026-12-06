@@ -1,7 +1,7 @@
 //! Right-click context menu overlay for [`super::WhiteboardView`].
 
 use gpui::{AnyElement, Context, InteractiveElement as _, IntoElement, MouseButton, ParentElement as _, Styled as _, div, px};
-use vibevalley_whiteboard::engine::{BoardAction, ZOrderDir};
+use v_whiteboard::engine::{BoardAction, ZOrderDir};
 
 use super::WhiteboardView;
 use super::chrome::{ctx_item, floating_card};

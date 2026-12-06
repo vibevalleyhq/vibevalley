@@ -3,12 +3,23 @@ import { expect, test } from "nsh/test";
 
 import { setLocale, t } from "@vibevalley/i18n";
 import "@vibevalley/i18n/catalogs";
-import type { Issue, IssueId, IssueStageKind, IssueStatus, Session, SessionId } from "@vibevalley/protocol";
+import type { Issue, IssueId, IssueStageKind, IssueStatus, Session, SessionId, SessionView } from "@vibevalley/protocol";
 
 import { sampleBoardSlice } from "../../../fixtures/board";
 import { movesFrom } from "../../../fixtures/issueMoves";
 import { fixHrefOf } from "../../../infra/readiness";
-import { type BoardCard, cardLook, cardMove, cardUrgencyTone, historyKey } from "./cards";
+import {
+  type BoardCard,
+  cardLivePulse,
+  cardLook,
+  cardMatchesPulseFilter,
+  cardMove,
+  cardUrgencyTone,
+  filterShows,
+  historyKey,
+  noFilter,
+  pulseSummary,
+} from "./cards";
 import { issueState } from "./overview";
 
 function makeIssue(id: string, state: IssueStageKind): Issue {
@@ -176,4 +187,116 @@ test("regression: a dropped card does what the server's Issue.moves says, not a 
   // A status the server does not list is not a drop target, and neither is the card's own lane.
   expect(cardMove(sentCard("in_progress", ["todo"]), "done")).toBeUndefined();
   expect(cardMove(sentCard("in_progress", ["todo"]), "in_progress")).toBeUndefined();
+});
+
+test("cardLivePulse surfaces asking, stuck, quiet, merged PR, and working states with priority order", () => {
+  setLocale("zh");
+  const now = 1_700_000_000_000;
+  const baseSession: SessionView = {
+    id: "s-1" as SessionId,
+    name: "阿狐",
+    runtime: "claude",
+    brief: "fix",
+    hiredAt: now - 600_000,
+    runs: 1,
+    policy: { kind: "sandboxDir" },
+    controller: "issueBoard",
+    bindings: [],
+    orchestrator: false,
+    freeUser: false,
+    phase: {
+      _tag: "working",
+      since: now - 300_000,
+      doing: { action: "edit_file", label: "island.rs", actionText: "editing" },
+    },
+    phaseText: "",
+  };
+
+  const askingCard: BoardCard = {
+    kind: "issue",
+    id: "i-ask",
+    lane: "in_review",
+    issue: {
+      ...makeIssue("i-ask", "asking"),
+      number: 42,
+      status: "in_review",
+      questions: [{ question: "要不要直接拆掉？", options: ["直接拆", "先保留", "再看看"] }],
+    },
+    sessions: [baseSession],
+    session: baseSession,
+    tag: "waiting",
+  };
+  const askPulse = cardLivePulse(askingCard, now);
+  expect(askPulse?.kind).toBe("asking");
+  expect(askPulse?.tone).toBe("wheat");
+  expect(askPulse?.text).toBe("要不要直接拆掉？");
+  expect(askPulse?.quickOptions).toEqual(["直接拆", "先保留"]);
+  // Asking keeps wheat urgency even in in_review.
+  expect(cardUrgencyTone(askingCard)).toBe("wheat");
+  // Search matches #42 and 42.
+  expect(filterShows({ ...noFilter, query: "#42" }, askingCard)).toBe(true);
+  expect(filterShows({ ...noFilter, query: "42" }, askingCard)).toBe(true);
+
+  const quietSession: SessionView = {
+    ...baseSession,
+    phase: {
+      _tag: "working",
+      since: now - 600_000,
+      quietSince: now - 8 * 60_000,
+      doing: { action: "run_command", label: "cargo test", actionText: "running" },
+    },
+  };
+  const quietCard: BoardCard = {
+    kind: "issue",
+    id: "i-quiet",
+    lane: "in_progress",
+    issue: { ...makeIssue("i-quiet", "working"), status: "in_progress" },
+    sessions: [quietSession],
+    session: quietSession,
+    tag: "working",
+  };
+  const quietPulse = cardLivePulse(quietCard, now);
+  expect(quietPulse?.kind).toBe("quiet");
+  expect(quietPulse?.text).toContain("cargo test");
+
+  const mergedPrCard: BoardCard = {
+    kind: "todo",
+    id: "i-merged",
+    lane: "in_progress",
+    issue: {
+      ...makeIssue("i-merged", "working"),
+      status: "in_progress",
+      pullRequest: { number: 99, url: "https://github.com/org/repo/pull/99", state: "merged" },
+    },
+  };
+  const mergedPulse = cardLivePulse(mergedPrCard, now);
+  expect(mergedPulse?.kind).toBe("pr_merged");
+  expect(mergedPulse?.tone).toBe("leaf");
+  expect(mergedPulse?.text).toContain("PR #99");
+
+  const workingCard: BoardCard = {
+    kind: "issue",
+    id: "i-work",
+    lane: "in_progress",
+    issue: { ...makeIssue("i-work", "working"), status: "in_progress" },
+    sessions: [baseSession],
+    session: baseSession,
+    tag: "working",
+  };
+  expect(cardLivePulse(workingCard, now)?.kind).toBe("working");
+
+  const closedCard: BoardCard = {
+    kind: "todo",
+    id: "i-done",
+    lane: "done",
+    issue: { ...makeIssue("i-done", "done"), status: "done", pullRequest: { number: 99, url: "https://github.com/org/repo/pull/99", state: "merged" } },
+  };
+  expect(cardLivePulse(closedCard, now)).toBeUndefined();
+
+  const summary = pulseSummary([askingCard, quietCard, mergedPrCard, workingCard, closedCard], now);
+  expect(summary).toEqual({ asking: 1, stuck: 1, prMerged: 1, working: 1 });
+  expect(cardMatchesPulseFilter(askingCard, "asking", now)).toBe(true);
+  expect(cardMatchesPulseFilter(quietCard, "stuck", now)).toBe(true);
+  expect(cardMatchesPulseFilter(mergedPrCard, "pr_merged", now)).toBe(true);
+  expect(cardMatchesPulseFilter(workingCard, "working", now)).toBe(true);
 });

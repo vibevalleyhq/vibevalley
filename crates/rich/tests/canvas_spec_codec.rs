@@ -1,5 +1,5 @@
 use serde::{Deserialize, Serialize};
-use vibevalley_rich::engine::canvas::{
+use v_canvas::{
     BackgroundStyle, Canvas, CanvasColor, CanvasError, Edge, EdgeId, End, ExtensionFields, FileNode, GroupNode, LinkNode, Node, NodeBounds, NodeId,
     PresetColor, Side, TextNode, ValidationIssue, parse_hex_rgba, validate,
 };

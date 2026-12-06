@@ -6,7 +6,7 @@
 
 1. **判定渲染载体**：工作台与外壳（`apps/mac/ui/{App.tsx,app,features,farm,workspace}/`）应使用 `nsh` Tailwind 令牌与 `apps/mac/ui/design/` 原子（外壳共享样式在 `apps/mac/ui/workspace/chrome.tsx`）；官网（`apps/site/`）应使用 Tailwind v4 读 `apps/site/src/ui/global.css` `@theme static`；原生 GPUI/纸雕/终端（`apps/mac/src/`）应使用 `theme.rs` 与 `diorama::DioramaScene`。
 2. **复用共用原语**：新建跨模块帮手前应查 [primitives.md](docs/reference/primitives.md) 与 `apps/mac/ui/design/`，不应抄写重复按钮、标签、弹窗、分栏或复选框。
-3. **两套图标边界**：工作台图标应仅用 `crates/rich/src/icon.rs`（`VvIcon`）与 `apps/mac/ui/design/icons.ts`（`IconName`）的 `reicon`（`<Icon name>`）；头像、引擎与品牌图应仅取 `vibevalley-assets` 同步至 `assets/{avatars,engines,brand,icons}/` 的产物；两者均不应以 emoji 替代或在页面用 `<Canvas>` 手绘路径。
+3. **两套图标边界**：工作台图标应仅用 `v/component/src/icon.rs`（`VvIcon`）与 `apps/mac/ui/design/icons.ts`（`IconName`）的 `reicon`（`<Icon name>`）；头像、引擎与品牌图应仅取 `vibevalley-assets` 同步至 `assets/{avatars,engines,brand,icons}/` 的产物；两者均不应以 emoji 替代或在页面用 `<Canvas>` 手绘路径。
 
 ## 8.2 样式、色彩与布局纪律
 

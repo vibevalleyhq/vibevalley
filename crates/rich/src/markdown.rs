@@ -18,8 +18,8 @@ pub use crate::markdown_base::{
     VvMentionPressEvent, VvTaskPressEvent, is_incremental_streaming_safe, parse_vv_markdown, read_local_image_dimensions, resolve_markdown_image_src,
     vv_markdown_extensions, vv_markdown_options,
 };
-use crate::theme::AdaptiveUi;
 use crate::widget::{VvWidgetActionEvent, VvWidgetStateEvent, vv_widget};
+use v_component::theme::AdaptiveUi;
 
 /// Typed events emitted by [`VvMarkdown`].
 #[allow(clippy::large_enum_variant)]
@@ -101,7 +101,15 @@ pub fn VvMarkdown(props: VvMarkdownProps, cx: Scope<VvMarkdownEvent>) -> impl In
     )
 }
 
-fn decode_fenced_widget(raw: &str) -> (Option<String>, String, Option<crate::wire::JsonObject>, Option<crate::wire::JsonObject>, bool) {
+fn decode_fenced_widget(
+    raw: &str,
+) -> (
+    Option<String>,
+    String,
+    Option<v_component::wire::JsonObject>,
+    Option<v_component::wire::JsonObject>,
+    bool,
+) {
     let trimmed = raw.trim();
     if trimmed.starts_with('{')
         && let Ok(serde_json::Value::Object(map)) = serde_json::from_str::<serde_json::Value>(trimmed)
@@ -111,7 +119,7 @@ fn decode_fenced_widget(raw: &str) -> (Option<String>, String, Option<crate::wir
         let object = |key: &str| {
             map.get(key)
                 .and_then(|v| v.as_object())
-                .map(|obj| crate::wire::JsonObject(obj.iter().map(|(k, v)| (k.clone(), v.clone())).collect()))
+                .map(|obj| v_component::wire::JsonObject(obj.iter().map(|(k, v)| (k.clone(), v.clone())).collect()))
         };
         let (widget_props, state) = (object("props"), object("state"));
         let task_mode = map.get("taskMode").and_then(|v| v.as_bool()).unwrap_or(false);

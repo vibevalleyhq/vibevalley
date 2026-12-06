@@ -275,7 +275,7 @@ function formatRsArray(name: string, values: readonly string[]): string {
   return `const ${name}: [u32; ${values.length}] = [\n${lines}\n];`;
 }
 
-/** `UiPalette` field → semantic token it is drawn with (`crates/rich/src/theme.rs`); inline code sits on `side`, as the pages draw it. */
+/** `UiPalette` field → semantic token it is drawn with (`v/component/src/theme.rs`); inline code sits on `side`, as the pages draw it. */
 const UI_PALETTE_TOKENS = [
   ["page", "page"],
   ["side", "side"],
@@ -400,7 +400,7 @@ export function generateTokenTargets(tokens: DesignTokens, rootDir = root): Targ
     { path: themeJsonPath, content: themeContent },
     { path: nshJsonPath, content: renderNshJson(tokens, nshRaw) },
     { path: themeTokensRsPath, content: renderThemeTokensRs(tokens) },
-    { path: resolve(rootDir, "crates/rich/src/theme_palette.rs"), content: renderUiPaletteRs(tokens) },
+    { path: resolve(rootDir, "v/component/src/theme_palette.rs"), content: renderUiPaletteRs(tokens) },
     { path: siteCssPath, content: syncSiteGlobalCss(tokens, siteCssRaw) },
   ];
 

@@ -101,20 +101,28 @@ export function TodoTitle(props: {
       {body}
       <If when={props.showSaveStatus === true}>
         <View testID="issue-title-save-status" class="mt-1 h-4 flex-row items-center gap-1">
-          <If when={props.state === "pending" || savedBadge()}>
+          <If when={props.state === "pending" || props.state === "failed" || savedBadge()}>
             <If
-              when={props.state === "pending"}
+              when={props.state === "failed"}
               else={
-                <>
-                  <Icon name="check" size={11} tone="leaf" />
-                  <Text class="text-2xs text-leaf">{t("web.agent.saved")}</Text>
-                </>
+                <If
+                  when={props.state === "pending"}
+                  else={
+                    <>
+                      <Icon name="check" size={11} tone="leaf" />
+                      <Text class="text-2xs text-leaf">{t("web.agent.saved")}</Text>
+                    </>
+                  }
+                >
+                  <View class={motionClass("animate-spin")}>
+                    <Icon name="wait" size={11} tone="muted" />
+                  </View>
+                  <Text class="text-2xs text-muted">{t("web.agent.saving")}</Text>
+                </If>
               }
             >
-              <View class={motionClass("animate-spin")}>
-                <Icon name="wait" size={11} tone="muted" />
-              </View>
-              <Text class="text-2xs text-muted">{t("web.agent.saving")}</Text>
+              <Icon name="warn" size={11} tone="berry" />
+              <Text class="text-2xs text-berry">{t("web.issue.board.retryMove")}</Text>
             </If>
           </If>
         </View>
@@ -174,6 +182,7 @@ export function NewRepoPopoverBody(props: { onClose: () => void; onMade: (name: 
         placeholder={t("web.issue.todo.repoHint")}
         accessibilityLabel={t("web.issue.todo.repoName")}
       />
+      <If when={createRepoMut.error()}>{(err) => <Text class="text-xs text-berry">{err()}</Text>}</If>
       <View class="flex-row justify-end gap-1.5">
         <Button size="compact" tone="quiet" onPress={() => props.onClose()}>
           {t("web.issue.never")}
@@ -186,7 +195,7 @@ export function NewRepoPopoverBody(props: { onClose: () => void; onMade: (name: 
   );
 }
 
-/** Shared sidebar property stack for Parent, BlockedBy, Relations, Tags, StartAt, and DueAt across IssueDetail, TodoDetail, and FamilyDetail. */
+/** Shared sidebar property stack for Parent, BlockedBy, Relations, Tags, StartAt, and DueAt across IssueDetail and TodoDetail. */
 export function IssueRelationProperties(props: {
   readonly issueId: string;
   readonly parentId: string;

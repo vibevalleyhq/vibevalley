@@ -395,7 +395,7 @@ export function TodoDetail(props: { item: Issue; onDone: (id: string | undefined
     </If>
   );
 
-  const hasDescription = () => true;
+  const hasDescription = () => d().description.trim() !== "" || Boolean(props.item.bodyNoteId);
   const main = (
     <>
       <IssueBodyEditor
@@ -485,6 +485,7 @@ export function TodoDetail(props: { item: Issue; onDone: (id: string | undefined
                 label={t("web.issue.task.repo")}
                 testid="issue-repo"
                 value={d().repo}
+                disabled={closed()}
                 placeholder={t("web.issue.todo.whichRepo")}
                 onChange={(v) => edit({ repo: v })}
                 options={repoOptions()}
@@ -606,7 +607,7 @@ export function TodoDetail(props: { item: Issue; onDone: (id: string | undefined
           </If>
         </View>
       </Property>
-      <IssuePriorityProperty label={t("web.issue.todo.priority")} value={d().priority} onChange={(v) => edit({ priority: v })} />
+      <IssuePriorityProperty label={t("web.issue.todo.priority")} value={d().priority} disabled={closed()} onChange={(v) => edit({ priority: v })} />
       <IssueDeliverProperty value={d().deliver} disabled={closed()} onChange={(v) => edit({ deliver: v })} />
       <IssueRelationProperties
         issueId={props.item.id}
