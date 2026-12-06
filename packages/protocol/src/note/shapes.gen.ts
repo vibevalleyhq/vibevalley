@@ -410,7 +410,7 @@ serverUpdate?: string, serverSnapshot?: boolean, };
 export const EntityKindValues = ["channel", "message", "issue", "project", "note", "session", "pull"] as const;
 export type EntityKind = (typeof EntityKindValues)[number];
 
-export const RelationKindValues = ["link", "embed", "mentions", "primary_thread", "discusses", "primary_project", "in_project", "related", "duplicate", "helper_session"] as const;
+export const RelationKindValues = ["link", "embed", "mentions", "primary_thread", "discusses", "primary_project", "in_project", "related", "duplicate"] as const;
 export type RelationKind = (typeof RelationKindValues)[number];
 
 export const LinkOriginValues = ["parsed", "explicit", "agent"] as const;

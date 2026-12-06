@@ -343,6 +343,22 @@ mod tests {
              DROP INDEX session_owner;
              ALTER TABLE session DROP COLUMN owner_type;
              ALTER TABLE session DROP COLUMN owner_id;
+             ALTER TABLE session DROP COLUMN mode;
+             ALTER TABLE session ADD COLUMN base TEXT;
+             ALTER TABLE session ADD COLUMN helper_mode TEXT;
+             DROP TABLE entity_link;
+             CREATE TABLE entity_link (
+                 source_kind TEXT NOT NULL,
+                 source_id TEXT NOT NULL,
+                 kind TEXT NOT NULL,
+                 target_kind TEXT NOT NULL,
+                 target_id TEXT NOT NULL,
+                 origin TEXT NOT NULL,
+                 reason TEXT,
+                 created_by TEXT NOT NULL,
+                 created_at INTEGER NOT NULL,
+                 PRIMARY KEY (source_kind, source_id, kind, target_kind, target_id)
+             );
              DROP INDEX connector_outbox_waiting;
              ALTER TABLE connector_outbox DROP COLUMN meta;
              ALTER TABLE connector_outbox DROP COLUMN available_at;
@@ -379,11 +395,11 @@ mod tests {
              INSERT INTO channel (id, type, is_default, created_at, name)
              VALUES ('general', 'channel', 1, 100, 'general');
 
-             INSERT INTO session (id, controller, role, name, profile, runtime, brief, cwd, policy, bindings, hired_at, runs, phase, departed)
+             INSERT INTO session (id, controller, role, name, profile, runtime, brief, cwd, policy, bindings, hired_at, runs, phase, departed, base, helper_mode)
              VALUES
-                 ('orchestrator', 'daemon', 'orchestrator', 'Orch', 'main', 'claude', '', NULL, '{}', '[]', 100, 0, 'idle', 0),
-                 ('w1', 'user', NULL, 'W1', NULL, 'claude', '', '/tmp/ws', '{}', '[]', 100, 0, 'idle', 0),
-                 ('helper-1', 'issueBoard', 'worker', 'Helper', NULL, 'claude', '', NULL, '{}', '[]', 100, 0, 'idle', 0);
+                 ('orchestrator', 'daemon', 'orchestrator', 'Orch', 'main', 'claude', '', NULL, '{}', '[]', 100, 0, 'idle', 0, NULL, NULL),
+                 ('w1', 'user', NULL, 'W1', NULL, 'claude', '', '/tmp/ws', '{}', '[]', 100, 0, 'idle', 0, 'main', NULL),
+                 ('helper-1', 'issueBoard', 'worker', 'Helper', NULL, 'claude', '', NULL, '{}', '[]', 100, 0, 'idle', 0, NULL, 'drafting');
 
              INSERT INTO entity_link (source_kind, source_id, kind, target_kind, target_id, origin, created_by, created_at)
              VALUES ('issue', 'iss-1', 'helper_session', 'session', 'helper-1', 'explicit', 'user:self', 100);
@@ -453,6 +469,21 @@ mod tests {
             .unwrap()
             .unwrap();
         assert_eq!(helper_owner, "issue:iss-1");
+
+        let helper_mode_migrated: String = query_scalar(upgraded.read_pool(), "SELECT mode FROM session WHERE id = 'helper-1'")
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(
+            helper_mode_migrated, "draft",
+            "legacy helper_mode 'drafting' migrates to canonical mode 'draft'"
+        );
+
+        let remaining_helper_links: i64 = query_scalar(upgraded.read_pool(), "SELECT COUNT(*) FROM entity_link WHERE kind = 'helper_session'")
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(remaining_helper_links, 0, "retired helper_session links must be purged on upgrade");
 
         let outbox_avail: i64 = query_scalar(upgraded.read_pool(), "SELECT available_at FROM connector_outbox WHERE message_id = 'm1'")
             .await

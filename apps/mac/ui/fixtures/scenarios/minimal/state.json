@@ -126,6 +126,7 @@
         "id": "w1",
         "controller": "issueBoard",
         "role": "worker",
+        "mode": "execute",
         "name": "老周",
         "profile": "laozhou",
         "runtime": "claude",

@@ -393,8 +393,14 @@ impl Board {
         let Some(snap) = runtime.active_run_snapshot(vendor, run_id).await? else {
             return Ok(None);
         };
-        let Some(issue_id) = runtime.session_engine().session_issue_id(&snap.session.id).await else {
-            return Ok(None);
+        let issue_id = match snap.session.issue_id() {
+            Some(id) => id.to_owned(),
+            None => {
+                let Some(id) = runtime.session_engine().session_issue_id(&snap.session.id).await else {
+                    return Ok(None);
+                };
+                id
+            }
         };
         let Some(issue) = self.issue(&issue_id).await? else {
             return Ok(None);
@@ -464,7 +470,7 @@ impl Board {
         }
         let outcome = round.outcome;
         let sessions = runtime.session_engine();
-        let mode = sessions.helper_mode(&end.session, Some(&issue)).await;
+        let mode = sessions.helper_mode(&end.session, Some(&issue));
         let tx_hook = if matches!(mode, RunMode::ReadOnlyReview | RunMode::ReadOnlyCollaborator) {
             None
         } else {

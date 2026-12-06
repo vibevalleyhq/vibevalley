@@ -40,17 +40,11 @@ async fn reap_orphan_runs_on_boot(host: &Arc<dyn RuntimeHost>) -> Result<()> {
 pub async fn reopen_sessions(host: &Arc<dyn RuntimeHost>, paused_issues: &HashSet<String>) -> Result<Opened> {
     reap_orphan_runs_on_boot(host).await?;
     let durable = host.durable_store().await.map_err(RuntimeError::Store)?;
-    let (stored, (session_to_issue, drafting_sessions), all_extras, helper_modes) = tokio::try_join!(
-        host.session_all(),
-        host.session_issue_bootstrap(),
-        host.session_extras(),
-        host.session_helper_modes(),
-    )
-    .map_err(RuntimeError::Store)?;
-    let is_drafting_session = |s: &Session| helper_modes.get(&s.id).is_some_and(|tag| tag == "drafting") || drafting_sessions.contains(&s.id);
+    let (stored, all_extras) = tokio::try_join!(host.session_all(), host.session_extras()).map_err(RuntimeError::Store)?;
+    let is_drafting_session = |s: &Session| s.mode == Some(vibevalley_protocol::SessionMode::Draft);
     let mut recoverable_ids = HashSet::new();
     for s in &stored {
-        let issue_paused = session_to_issue.get(&s.id).is_some_and(|id| paused_issues.contains(id));
+        let issue_paused = s.issue_id().is_some_and(|id| paused_issues.contains(id));
         if s.phase.is_working()
             && !is_drafting_session(s)
             && !issue_paused
@@ -191,10 +185,6 @@ impl Runtime {
 
     pub fn opening_session(&self, id: &str) -> Option<Session> {
         self.session.opening_session(id)
-    }
-
-    pub fn base_branch(&self, session: &str) -> Option<String> {
-        self.session.base_branch(session)
     }
 
     pub async fn session(&self, id: &str) -> Option<Session> {

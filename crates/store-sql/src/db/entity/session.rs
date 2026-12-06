@@ -1,6 +1,6 @@
 use vibevalley_protocol::{ContextRef, ExecutionPolicy, LastRun, Phase, Spent, ToolConnection};
 
-use crate::db::enums::{DbAgentRole, DbSessionController, DbSessionPermissionMode};
+use crate::db::enums::{DbAgentRole, DbSessionController, DbSessionMode, DbSessionPermissionMode};
 use v_db::Json;
 
 v_db::sql_table! {
@@ -28,9 +28,8 @@ v_db::sql_table! {
         pub effort: Option<String>,
         pub permission_mode: Option<DbSessionPermissionMode>,
         pub agent_session: Option<String>,
-        pub base: Option<String>,
         pub run: Option<String>,
-        pub helper_mode: Option<String>,
+        pub mode: Option<DbSessionMode>,
         pub owner_type: Option<String>,
         pub owner_id: Option<String>,
     }

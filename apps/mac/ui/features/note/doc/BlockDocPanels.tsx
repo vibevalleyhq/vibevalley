@@ -33,8 +33,6 @@ function relationLabel(rel: RelationKind): string {
       return t("web.note.links.relation.related");
     case "duplicate":
       return t("web.note.links.relation.duplicate");
-    case "helper_session":
-      return t("web.note.links.relation.helper_session");
   }
 }
 

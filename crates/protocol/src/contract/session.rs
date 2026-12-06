@@ -313,7 +313,34 @@ crate::wire_enum! {
     }
 }
 
+crate::wire_enum! {
+    pub enum SessionMode {
+        Interactive => "interactive",
+        Execute => "execute",
+        Draft => "draft",
+        Review => "review",
+        Collaborate => "collaborate",
+        Daemon => "daemon",
+    }
+}
+
 crate::wire_types! {
+    #[derive(Eq)]
+    #[serde(tag = "kind", rename_all = "camelCase")]
+    pub enum SessionSubject {
+        #[serde(rename_all = "camelCase")]
+        Issue {
+            #[cfg_attr(feature = "ts-gen", ts(as = "crate::typescript::IssueId"))]
+            id: IssueId,
+        },
+        #[serde(rename_all = "camelCase")]
+        Channel { id: String },
+        #[serde(rename_all = "camelCase")]
+        Workspace { repo: String },
+        #[serde(rename_all = "camelCase")]
+        Orchestrator { agent_id: String },
+    }
+
     #[derive(Eq)]
     #[serde(tag = "kind", rename_all = "camelCase")]
     pub enum ExecutionPolicy {
@@ -330,11 +357,6 @@ crate::wire_types! {
     pub enum ContextRef {
         #[serde(rename_all = "camelCase")]
         Channel { id: String },
-        #[serde(rename_all = "camelCase")]
-        Note {
-            #[cfg_attr(feature = "ts-gen", ts(as = "crate::typescript::NoteId"))]
-            id: NoteId,
-        },
     }
 
     pub struct Session {
@@ -342,6 +364,12 @@ crate::wire_types! {
         pub id: SessionId,
         pub controller: SessionController,
         pub role: Option<AgentRole>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(feature = "ts-gen", ts(optional))]
+        pub subject: Option<SessionSubject>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(feature = "ts-gen", ts(optional))]
+        pub mode: Option<SessionMode>,
         pub name: String,
         pub profile: Option<String>,
         pub runtime: String,
@@ -367,6 +395,12 @@ crate::wire_types! {
         pub id: SessionId,
         pub controller: SessionController,
         pub role: Option<AgentRole>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(feature = "ts-gen", ts(optional))]
+        pub subject: Option<SessionSubject>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(feature = "ts-gen", ts(optional))]
+        pub mode: Option<SessionMode>,
         pub name: String,
         pub profile: Option<String>,
         pub runtime: String,
@@ -1634,11 +1668,6 @@ crate::wire_types! {
         pub trajectory: SessionTrajectoryProjection,
     }
 
-    pub struct SessionBindingInput {
-        pub id: String,
-        pub binding: ContextRef,
-    }
-
     #[derive(Default)]
     pub struct SessionContextFile {
         pub path: String,
@@ -1947,6 +1976,8 @@ crate::typescript::module! {
     "session";
     types: [SessionAction, PhaseKind, PhaseTone, PhaseSpec,
     SessionController,
+    SessionMode,
+    SessionSubject,
     ExecutionPolicy,
     ContextRef,
     Doing,
@@ -2037,7 +2068,6 @@ crate::typescript::module! {
     ChatToolSplice,
     ChatProjectionDelta,
     SessionEventPage,
-    SessionBindingInput,
     SessionContextFile,
     SessionOpenWorkspaceInput,
     SessionCloseWorkspaceInput,

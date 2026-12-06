@@ -298,6 +298,8 @@ mod tests {
             id: "s1".into(),
             controller: SessionController::User,
             role: None,
+            subject: None,
+            mode: Some(vibevalley_protocol::SessionMode::Interactive),
             name: "Fix #12".into(),
             profile: Some("claude".into()),
             runtime: "claude".into(),

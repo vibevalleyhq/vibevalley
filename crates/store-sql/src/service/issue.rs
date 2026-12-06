@@ -10,8 +10,7 @@ use v_db::{FromSqlRow, IntoExec, Json, RawQuery, RowSetter, SqlRow, SqlVal, Upse
 use vibevalley_note::doc::{DOC_SCHEMA_VERSION, DocDocument, markdown_to_blocks, serialize_doc_document};
 use vibevalley_note::{extract_note_preview, summary_from_note_preview};
 use vibevalley_protocol::{
-    AcceptanceProgress, ActorRef, Attachment, DeliveryEvidence, EntityKind, Issue, IssueActivityRecord, IssueComment, IssueRefining, JsNumber, NotePreview,
-    NoteType, RelationKind,
+    AcceptanceProgress, ActorRef, Attachment, DeliveryEvidence, Issue, IssueActivityRecord, IssueComment, IssueRefining, JsNumber, NotePreview, NoteType,
 };
 
 use super::MAX_SQL_BIND_PARAMS;
@@ -859,21 +858,13 @@ impl IssueService {
 impl super::Service {
     /// Resolves the [`Issue`] owned by a worker, drafting, or readonly helper session:
     /// 1. O(1) PK lookup on `session.(owner_type, owner_id)` (canonical spine)
-    /// 2. O(1) indexed `HelperSession` entity link
-    /// 3. Fallback narrow SQL prefilter for unbackfilled fixture rows.
+    /// 2. Fallback narrow SQL prefilter for unbackfilled fixture rows.
     pub async fn issue_for_session(&self, session_id: &str) -> DbResult<Option<Issue>> {
         if let Some((owner_type, owner_id)) = self.session.owner_of(session_id).await?
             && owner_type == "issue"
             && let Some(issue) = self.issue.get(&owner_id).await?
         {
             return Ok(Some(issue));
-        }
-        if let Some(issue_id) = self
-            .link
-            .find_primary_source(EntityKind::Session, session_id, RelationKind::HelperSession)
-            .await?
-        {
-            return self.issue.get(&issue_id).await;
         }
         let escaped = super::escape_like(session_id);
         let pattern = format!("%\"{escaped}\"%");
@@ -896,7 +887,7 @@ impl super::Service {
     }
 
     /// Loads only the sessions needed to derive a single issue (and its descendants):
-    /// targeted batched PK lookup for `session_ids` plus any refining or readonly helper sessions attached to `issue_ids`.
+    /// targeted batched PK lookup for `session_ids` plus any refining or issue-owned sessions attached to `issue_ids`.
     pub async fn sessions_for_issues(&self, session_ids: &[String], issue_ids: &[String]) -> DbResult<Vec<vibevalley_protocol::Session>> {
         use issue::cols as c;
         let mut needed: HashSet<String> = session_ids.iter().cloned().collect();
@@ -912,49 +903,10 @@ impl super::Service {
             for refining in rows.into_iter().flatten() {
                 needed.insert(refining.into_inner().session);
             }
-            let (owned_ids, helper_ids) = tokio::try_join!(self.session.ids_for_issue_owners(issue_ids), self.link.helper_session_ids_for_issues(issue_ids),)?;
-            needed.extend(owned_ids);
-            needed.extend(helper_ids);
+            needed.extend(self.session.ids_for_issue_owners(issue_ids).await?);
         }
         let needed_vec: Vec<String> = needed.into_iter().collect();
         self.session.get_many(&needed_vec).await
-    }
-
-    /// Builds `(session_id -> issue_id, drafting_session_ids)` on boot from indexed `session.(owner_type, owner_id)`
-    /// plus active `issue.refining` rows — eliminating the previous full-table `issue.all()` scan.
-    pub async fn session_issue_bootstrap(&self) -> DbResult<(HashMap<String, String>, HashSet<String>)> {
-        let refining_fut = async {
-            let mut q = RawQuery::new(self.database.backend());
-            q.sql("SELECT \"id\", \"refining\" FROM \"issue\" WHERE \"refining\" IS NOT NULL");
-            let rows = q.query_all(self.database.read_pool()).await?;
-            let mut out = Vec::with_capacity(rows.len());
-            for row in rows {
-                let issue_id: String = row.get_index(0)?;
-                let refining: Option<Json<IssueRefining>> = row.get_index(1)?;
-                if let Some(r) = refining {
-                    out.push((issue_id, r.into_inner().session));
-                }
-            }
-            DbResult::Ok(out)
-        };
-        let (owned_sessions, refining_rows, helper_links) = tokio::try_join!(
-            self.session.list_issue_owned_session_ids(),
-            refining_fut,
-            self.link.list_links_by_kind(RelationKind::HelperSession),
-        )?;
-        let mut session_to_issue = HashMap::with_capacity(owned_sessions.len() + helper_links.len() + refining_rows.len());
-        let mut drafting_sessions = HashSet::with_capacity(refining_rows.len());
-        for (_, issue_id, sid) in helper_links {
-            session_to_issue.insert(sid, issue_id);
-        }
-        for (sid, issue_id) in owned_sessions {
-            session_to_issue.insert(sid, issue_id);
-        }
-        for (issue_id, sid) in refining_rows {
-            drafting_sessions.insert(sid.clone());
-            session_to_issue.insert(sid, issue_id);
-        }
-        Ok((session_to_issue, drafting_sessions))
     }
 
     /// Seeds issue and session fixtures directly into persistence for integration tests.
@@ -1178,10 +1130,7 @@ mod tests {
 
     #[tokio::test]
     async fn session_owner_spine_syncs_workspace_issue_refining_and_helper_sessions() {
-        use vibevalley_protocol::{
-            AgentRole, Assignment, EntityRef, Execution, ExecutionPolicy, IssueRefining, LinkOrigin, Phase, PhaseResting, RelationKind, Session,
-            SessionController,
-        };
+        use vibevalley_protocol::{AgentRole, Assignment, Execution, ExecutionPolicy, IssueRefining, Phase, PhaseResting, Session, SessionController};
 
         let dir = tempfile::tempdir().unwrap();
         let svc = Service::open(dir.path()).await.unwrap();
@@ -1190,6 +1139,8 @@ mod tests {
             id: id.to_owned(),
             controller,
             role,
+            subject: None,
+            mode: None,
             name: format!("Agent {id}"),
             profile: None,
             runtime: "claude".to_owned(),
@@ -1251,19 +1202,15 @@ mod tests {
         assert_eq!(svc.session.owner_of("s-worker").await.unwrap(), Some(("issue".into(), "iss-owner-1".into())));
         assert_eq!(svc.session.owner_of("s-refine").await.unwrap(), Some(("issue".into(), "iss-owner-1".into())));
 
-        // 3. Linking a HelperSession also syncs owner_type = 'issue'.
-        let helper_link = vibevalley_core::CanonicalLink::from_wire(
-            EntityRef::Issue { id: "iss-owner-1".into() },
-            RelationKind::HelperSession,
-            EntityRef::Session { id: "s-helper".into() },
-            LinkOrigin::Explicit,
-            None,
-            "user",
-            1_000,
-        )
-        .unwrap();
-        svc.link.upsert(&helper_link).await.unwrap();
+        // 3. Explicit subject + mode persistence on a readonly helper session.
+        let mut s_helper_owned = s_helper.clone();
+        s_helper_owned.subject = Some(vibevalley_protocol::SessionSubject::Issue { id: "iss-owner-1".into() });
+        s_helper_owned.mode = Some(vibevalley_protocol::SessionMode::Review);
+        svc.session.put(&s_helper_owned, false).await.unwrap();
         assert_eq!(svc.session.owner_of("s-helper").await.unwrap(), Some(("issue".into(), "iss-owner-1".into())));
+        let loaded_helper = svc.session.get("s-helper").await.unwrap().unwrap();
+        assert_eq!(loaded_helper.issue_id(), Some("iss-owner-1"));
+        assert_eq!(loaded_helper.mode, Some(vibevalley_protocol::SessionMode::Review));
 
         // 4. Re-upserting an owned session preserves its issue ownership.
         svc.session.put(&s_worker, false).await.unwrap();
@@ -1283,15 +1230,7 @@ mod tests {
         let batch = svc.session.get_many(&["s-worker".into(), "s-ws".into(), "missing".into()]).await.unwrap();
         assert_eq!(batch.len(), 2);
 
-        // 6. Indexed session_issue_bootstrap resolves issue-owned & refining sessions without scanning all issues.
-        let (boot_map, drafting) = svc.session_issue_bootstrap().await.unwrap();
-        for sid in ["s-worker", "s-refine", "s-helper"] {
-            assert_eq!(boot_map.get(sid).map(String::as_str), Some("iss-owner-1"));
-        }
-        assert!(!boot_map.contains_key("s-ws"));
-        assert!(drafting.contains("s-refine"));
-        assert!(!drafting.contains("s-worker"));
-
+        // 6. Indexed ids_for_issue_owners resolves all issue-owned sessions directly via session_owner_idx.
         let owner_ids = svc.session.ids_for_issue_owners(&["iss-owner-1".into()]).await.unwrap();
         assert!(owner_ids.contains(&"s-worker".to_owned()));
         assert!(owner_ids.contains(&"s-refine".to_owned()));

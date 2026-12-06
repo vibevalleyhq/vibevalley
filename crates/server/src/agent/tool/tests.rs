@@ -247,24 +247,9 @@ async fn four_tier_issue_authorization_hard_gates_enforce_user_patrol_and_cron_r
     );
 
     // Tier 2: Helper on an Inferred mandate issue cannot issue_split.
-    let inferred_helper = Session::new("w-inf", SessionController::IssueBoard, "h", "scripted", ExecutionPolicy::SandboxDir, 1);
-    tools
-        .ctx
-        .service
-        .link
-        .upsert(&vibevalley_core::CanonicalLink {
-            source: vibevalley_protocol::EntityRef::Issue { id: inferred_issue.id.clone() },
-            kind: vibevalley_protocol::RelationKind::HelperSession,
-            target: vibevalley_protocol::EntityRef::Session {
-                id: inferred_helper.id.clone(),
-            },
-            origin: vibevalley_protocol::LinkOrigin::Explicit,
-            reason: None,
-            created_by: "system".to_owned(),
-            created_at: 1,
-        })
-        .await
-        .unwrap();
+    let mut inferred_helper = Session::new("w-inf", SessionController::IssueBoard, "h", "scripted", ExecutionPolicy::SandboxDir, 1);
+    inferred_helper.subject = Some(vibevalley_protocol::SessionSubject::Issue { id: inferred_issue.id.clone() });
+    tools.ctx.service.session.put(&inferred_helper, false).await.unwrap();
     let split_tool = helper().into_iter().find(|t| t.words.name == "issue_split").unwrap();
     let split_err = split_tool
         .run(
@@ -384,22 +369,9 @@ async fn four_tier_issue_authorization_hard_gates_enforce_user_patrol_and_cron_r
         .find(|i| i.title == "User answer")
         .unwrap();
     // Helper on ReadOnlyAnswer cannot issue_split even with Explicit mandate.
-    let ro_helper = Session::new("w-ro", SessionController::IssueBoard, "h", "scripted", ExecutionPolicy::SandboxDir, 2);
-    tools
-        .ctx
-        .service
-        .link
-        .upsert(&vibevalley_core::CanonicalLink {
-            source: vibevalley_protocol::EntityRef::Issue { id: ans_issue.id.clone() },
-            kind: vibevalley_protocol::RelationKind::HelperSession,
-            target: vibevalley_protocol::EntityRef::Session { id: ro_helper.id.clone() },
-            origin: vibevalley_protocol::LinkOrigin::Explicit,
-            reason: None,
-            created_by: "system".to_owned(),
-            created_at: 2,
-        })
-        .await
-        .unwrap();
+    let mut ro_helper = Session::new("w-ro", SessionController::IssueBoard, "h", "scripted", ExecutionPolicy::SandboxDir, 2);
+    ro_helper.subject = Some(vibevalley_protocol::SessionSubject::Issue { id: ans_issue.id.clone() });
+    tools.ctx.service.session.put(&ro_helper, false).await.unwrap();
     assert!(
         tools
             .call_helper(ro_helper, "issue_split", &json!({ "tasks": [{ "id": "x", "title": "X", "brief": "x" }] }),)

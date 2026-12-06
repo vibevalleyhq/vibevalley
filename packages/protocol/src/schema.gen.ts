@@ -1247,13 +1247,10 @@ export const Progress = z.object({
   purchased: z.exactOptional(z.array(z.string())),
   daily: z.exactOptional(DailyTaskBoard),
 }) satisfies Codec<T.Progress>;
-export const ContextRef = z.discriminatedUnion("kind", [z.object({
+export const ContextRef = z.object({
   kind: z.literal("channel"),
   id: z.string(),
-}), z.object({
-  kind: z.literal("note"),
-  id: NoteId,
-})]) satisfies Codec<T.ContextRef>;
+}) satisfies Codec<T.ContextRef>;
 export const SessionPermissionMode = z.enum(T.SessionPermissionModeValues) satisfies Codec<T.SessionPermissionMode>;
 export const ExecutionPolicy = z.discriminatedUnion("kind", [z.object({
   kind: z.literal("directCwd"),
@@ -1300,6 +1297,7 @@ export const PhaseWorking = z.object({
 }) satisfies Codec<T.PhaseWorking>;
 export const Phase = z.discriminatedUnion("_tag", [PhaseWorking, PhaseDone, PhaseFailed, PhaseResting, PhaseClosed]) satisfies Codec<T.Phase>;
 export const SessionController = z.enum(T.SessionControllerValues) satisfies Codec<T.SessionController>;
+export const SessionMode = z.enum(T.SessionModeValues) satisfies Codec<T.SessionMode>;
 export const SubagentStatus = z.enum(T.SubagentStatusValues) satisfies Codec<T.SubagentStatus>;
 export const SubagentStepStatus = z.enum(T.SubagentStepStatusValues) satisfies Codec<T.SubagentStepStatus>;
 export const SubagentStep = z.object({
@@ -1331,6 +1329,19 @@ export const SessionSubagents = z.object({
   threads: z.array(SubagentThread),
   waits: z.array(SubagentWait),
 }) satisfies Codec<T.SessionSubagents>;
+export const SessionSubject = z.discriminatedUnion("kind", [z.object({
+  kind: z.literal("issue"),
+  id: IssueId,
+}), z.object({
+  kind: z.literal("channel"),
+  id: z.string(),
+}), z.object({
+  kind: z.literal("workspace"),
+  repo: z.string(),
+}), z.object({
+  kind: z.literal("orchestrator"),
+  agentId: z.string(),
+})]) satisfies Codec<T.SessionSubject>;
 export const SessionTelemetry = z.object({
   inputTokens: z.number(),
   cacheReadTokens: z.number(),
@@ -1352,6 +1363,8 @@ export const Session = z.object({
   id: SessionId,
   controller: SessionController,
   role: z.exactOptional(AgentRole),
+  subject: z.exactOptional(SessionSubject),
+  mode: z.exactOptional(SessionMode),
   name: z.string(),
   profile: z.exactOptional(z.string()),
   runtime: z.string(),
@@ -1493,6 +1506,8 @@ export const SessionView = z.object({
   id: SessionId,
   controller: SessionController,
   role: z.exactOptional(AgentRole),
+  subject: z.exactOptional(SessionSubject),
+  mode: z.exactOptional(SessionMode),
   name: z.string(),
   profile: z.exactOptional(z.string()),
   runtime: z.string(),
@@ -6559,10 +6574,6 @@ export const SessionEventPage = z.object({
   newestSeq: z.exactOptional(z.number()),
   trajectory: SessionTrajectoryProjection,
 }) satisfies Codec<T.SessionEventPage>;
-export const SessionBindingInput = z.object({
-  id: z.string(),
-  binding: ContextRef,
-}) satisfies Codec<T.SessionBindingInput>;
 export const SessionContextFile = z.object({
   path: z.string(),
   startLine: z.exactOptional(z.number()),

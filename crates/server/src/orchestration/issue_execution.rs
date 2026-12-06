@@ -106,11 +106,7 @@ pub(crate) async fn dispatch_auto_reviews(board: &Board, runtime: &Runtime) {
         }
         let mut review_running = false;
         for s in &sessions {
-            if s.is_readonly_issue_helper()
-                && s.profile_id() == Some(reviewer.id.as_str())
-                && s.phase.is_working()
-                && runtime.session_engine().session_issue_id(&s.id).await.as_deref() == Some(fresh.id.as_str())
-            {
+            if s.is_readonly_issue_helper() && s.profile_id() == Some(reviewer.id.as_str()) && s.phase.is_working() && s.issue_id() == Some(fresh.id.as_str()) {
                 review_running = true;
                 break;
             }
@@ -211,8 +207,8 @@ pub(crate) async fn dispatch_collaborator(
         if s.is_readonly_issue_helper()
             && s.profile_id() == Some(agent_id)
             && !matches!(s.phase, Phase::Closed(_))
-            && engine.session_issue_id(&s.id).await.as_deref() == Some(fresh.id.as_str())
-            && engine.helper_mode(&s, Some(&fresh)).await == RunMode::ReadOnlyCollaborator
+            && s.issue_id() == Some(fresh.id.as_str())
+            && engine.helper_mode(&s, Some(&fresh)) == RunMode::ReadOnlyCollaborator
         {
             if let Some(steered) = engine.steer(&s, &prompt).await {
                 return steered.map(|()| s.id).map_err(Into::into);

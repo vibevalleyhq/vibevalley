@@ -2675,7 +2675,6 @@ export const catalogs = {
           in_project: "所属项目",
           related: "相关",
           duplicate: "重复",
-          helper_session: "执行会话",
         },
       },
       doc: {
@@ -7527,7 +7526,6 @@ export const catalogs = {
           in_project: "project",
           related: "related",
           duplicate: "duplicate",
-          helper_session: "session",
         },
       },
       doc: {
@@ -12817,7 +12815,6 @@ export interface Messages {
   "web.note.links.relation.discusses": undefined;
   "web.note.links.relation.duplicate": undefined;
   "web.note.links.relation.embed": undefined;
-  "web.note.links.relation.helper_session": undefined;
   "web.note.links.relation.in_project": undefined;
   "web.note.links.relation.link": undefined;
   "web.note.links.relation.mentions": undefined;
