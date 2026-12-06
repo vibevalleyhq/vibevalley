@@ -13,8 +13,7 @@ use tracing::instrument::WithSubscriber as _;
 use v_agent::durable::BoxFuture;
 use v_core::broadcast::Broadcaster;
 use v_core::core::OptionStrExt as _;
-use v_core::sync::CancellationToken;
-use v_core::sync::Mutex;
+use v_core::sync::{CancellationToken, KeyLock, Mutex};
 use v_oar::{ContentBlock, EventKind, McpServer, PermissionDecision, PermissionMode, SessionOptions, StopReason};
 use vibevalley_core::error::{LookIn, missing};
 use vibevalley_core::i18n::t;
@@ -179,7 +178,7 @@ pub(super) struct Inner {
     pub(super) recovering: Mutex<Vec<String>>,
     pub(super) listeners: Mutex<Vec<super::news::Listener>>,
     /// Held while a direct talk finds or hires its session.
-    pub talking: AsyncMutex<()>,
+    pub talking: KeyLock<(String, String)>,
 }
 
 /// Inputs for settling a finished session round via [`SessionEngine::settle_report`].
@@ -258,7 +257,7 @@ impl SessionEngine {
             rounds: OnceLock::new(),
             listeners: Mutex::new(Vec::new()),
             recovering: Default::default(),
-            talking: AsyncMutex::new(()),
+            talking: KeyLock::new(),
         })))
     }
 

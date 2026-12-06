@@ -166,7 +166,7 @@ impl SessionChat {
         }
     }
 
-    /// Durably upserts a direct-talk `session_mailbox` entry immediately upon channel dispatch
+    /// Durably upserts a direct-talk `session_inbox` entry immediately upon channel dispatch
     /// so deleting the message withdraws the pending mailbox item even while an earlier turn is
     /// blocked in `Runtime::open`.
     pub(crate) async fn pre_enqueue_direct_mailbox(&self, profile: &str, d: &QueuedDelivery, committed: Option<&Committed>) {
