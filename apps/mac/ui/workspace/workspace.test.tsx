@@ -2783,3 +2783,172 @@ test("regression: workspace chat watches its session again after the stream drop
   await host.pump(app);
   expect(watches()).toBe(1);
 });
+
+test("ChatPane floating middle-right Task HUD surfaces bound issues, todos, subagents, files, and pin/collapse states", async () => {
+  const start = 1_700_000_000_000;
+  const host = workspaceHost(
+    { view: "workspace-chat", tabId: 91, sessionId: "sess-hud-1", runtime: "claude", repo: "vibevalley", cwd: "/work/vibevalley" },
+    {
+      "runtime.list": [{ id: "claude", name: "Claude Code", available: true, models: [{ id: "sonnet", label: "Sonnet" }] }],
+      "issue.list": [
+        {
+          id: "iss-423",
+          number: 423,
+          title: "Chat UI Floating Task HUD",
+          description: "",
+          mandate: { strength: "explicit", source: "user", autoSubmitPr: false, maxBotReviewRounds: 2 },
+          assignments: [],
+          sessions: ["sess-hud-1"],
+          priority: "high",
+          createdAt: start,
+          blockedBy: [],
+          status: "in_progress",
+          moves: [],
+          deliver: "code",
+          findings: [],
+          questions: [],
+        },
+        {
+          id: "iss-424",
+          number: 424,
+          title: "MCP Redesign",
+          description: "",
+          mandate: { strength: "explicit", source: "user", autoSubmitPr: false, maxBotReviewRounds: 2 },
+          assignments: [],
+          priority: "medium",
+          createdAt: start,
+          blockedBy: [],
+          status: "backlog",
+          moves: [],
+          deliver: "code",
+          findings: [],
+          questions: [],
+        },
+      ],
+      "note.list": [],
+    },
+  );
+  const app = await open("../ShellApp.story.tsx", {
+    width: 1080,
+    height: 760,
+    colorScheme: "light",
+    platform: "macos",
+    host: host.options,
+    clock: { time: start },
+  });
+  await host.pump(app);
+
+  // Bound session surfaces the sleek collapsed micro-pill with `#423` before active steps start.
+  expect(app.count("id:chat-task-hud")).toBe(1);
+  expect(app.count("id:chat-task-hud-pill")).toBe(1);
+  expect(app.count("id:chat-task-hud-card")).toBe(0);
+  expect(app.texts()).toContain("#423");
+
+  const userStep = { seq: 1, revision: 1, time: start, type: "user/message" as const, text: "Implement #423 and check #424" };
+  const subTask = { seq: 2, revision: 1, time: start + 1_000, type: "tool/call" as const, tool: "Task", actionText: "Audit Chat", text: "Audit Chat" };
+  const editStep = { seq: 3, revision: 1, time: start + 2_000, type: "tool/call" as const, action: "edit_file" as const, tool: "Edit", text: "Edit", ok: true };
+  await host.emitSub(app, "session.watch", {
+    kind: "history",
+    session: "sess-hud-1",
+    projection: {
+      visibleSteps: [userStep, subTask, editStep],
+      feedItems: [
+        { kind: "step", key: "s:1", step: userStep, trailing: false },
+        {
+          kind: "subagent",
+          key: "t:2",
+          task: subTask,
+          steps: [],
+          summary: {
+            totalSteps: 1,
+            thinkingCount: 0,
+            readCount: 1,
+            searchCount: 0,
+            editCount: 0,
+            commandCount: 0,
+            otherToolCount: 0,
+            totalTools: 1,
+            runningCount: 1,
+            failedCount: 0,
+            startedAt: start + 1_000,
+            durationMs: 0,
+            editedFiles: [],
+          },
+          trailing: false,
+        },
+        { kind: "step", key: "s:3", step: editStep, trailing: true },
+      ],
+      latestTodos: {
+        seq: 4,
+        steps: [
+          { title: "Build HUD", status: "done" },
+          { title: "Wire ChatPane", status: "in_progress" },
+        ],
+        doneCount: 1,
+        inProgressCount: 1,
+        failedCount: 0,
+        totalCount: 2,
+        activeStep: { title: "Wire ChatPane", status: "in_progress" },
+      },
+      telemetry: {
+        cachedRead: 0,
+        uncachedInput: 80_000,
+        totalInput: 80_000,
+        output: 4_000,
+        reasoning: 0,
+        contextUsed: 80_000,
+        contextWindow: 100_000,
+        contextPct: 80,
+        cacheHitPct: 0,
+        turns: 2,
+        toolCount: 2,
+        hasData: true,
+      },
+      toolEntries: [
+        {
+          seq: 2,
+          details: { headline: "Audit Chat", formattedInput: "{}", outputLines: 0 },
+          preview: { kind: "subagent", description: "UI Auditor", prompt: "Audit", agent: "research" },
+        },
+        {
+          seq: 3,
+          target: { path: "apps/mac/ui/workspace/ChatPane.tsx", line: 12, canDiff: true },
+          details: { headline: "ChatPane.tsx", formattedInput: "{}", outputLines: 0 },
+          preview: { kind: "edit", path: "apps/mac/ui/workspace/ChatPane.tsx", patch: "", added: 18, removed: 4, rows: 22, created: false },
+        },
+      ],
+    },
+  });
+  await host.pump(app);
+
+  // Floating HUD auto-expands with issues, todos, subagents, files, and compact action (>=75%).
+  expect(app.count("id:chat-task-hud-card")).toBe(1);
+  expect(app.count("id:chat-task-hud-issue-423")).toBe(1);
+  expect(app.count("id:chat-task-hud-issue-424")).toBe(1);
+  expect(app.count("id:chat-todo-panel")).toBe(1);
+  expect(app.count("id:chat-task-hud-subagent-2")).toBe(1);
+  expect(app.count("id:chat-task-hud-file-ChatPane.tsx")).toBe(1);
+  expect(app.count("id:chat-task-hud-compact")).toBe(1);
+  expect(app.texts()).toContain("+18");
+  expect(app.texts()).toContain("−4");
+
+  // Clicking an issue opens its route; clicking a changed file opens adjacent diff.
+  await app.press("id:chat-task-hud-issue-423");
+  await app.press("id:chat-task-hud-file-ChatPane.tsx");
+  await host.pump(app);
+  expect(host.acts).toContainEqual({ type: "open_route", path: "/issues/iss-423" });
+  expect(host.acts).toContainEqual({ type: "open_diff_adjacent", path: "apps/mac/ui/workspace/ChatPane.tsx", staged: false });
+
+  // Collapse folds into the middle-right micro-pill; clicking pill expands again.
+  await app.press("id:chat-task-hud-collapse");
+  await host.pump(app);
+  expect(app.count("id:chat-task-hud-card")).toBe(0);
+  expect(app.count("id:chat-task-hud-pill")).toBe(1);
+  expect(app.texts()).toContain("1/2");
+  expect(app.texts()).toContain("#423");
+
+  await app.press("id:chat-task-hud-pill");
+  await app.press("id:chat-task-hud-pin");
+  await host.pump(app);
+  expect(app.count("id:chat-task-hud-card")).toBe(1);
+});

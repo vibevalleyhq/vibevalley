@@ -4451,6 +4451,18 @@ export const catalogs = {
         steerTag: "轮中引导",
         todoTitle: "任务进度",
         todoToolLabel: "更新进度",
+        taskHudPin: "固定展开",
+        taskHudUnpin: "取消固定",
+        taskHudExpand: "展开任务进度",
+        taskHudCollapse: "收起任务进度",
+        taskHudIssues: "关联工单",
+        taskHudBoundIssue: "当前",
+        taskHudSubagents: "子代理",
+        taskHudSwarm: "协作群体",
+        taskHudFiles: "变更文件",
+        taskHudMoreFiles: "还有 {n} 个文件",
+        taskHudPending: "{n} 项待确认 · 点击直达",
+        taskHudCompact: "压缩",
         thinking: "思考过程",
         toolOpenFile: "打开文件",
         toolOpenDiff: "查看 Diff",
@@ -9327,6 +9339,18 @@ export const catalogs = {
         steerTag: "Steer",
         todoTitle: "Progress",
         todoToolLabel: "Update steps",
+        taskHudPin: "Pin open",
+        taskHudUnpin: "Unpin",
+        taskHudExpand: "Expand task progress",
+        taskHudCollapse: "Collapse task progress",
+        taskHudIssues: "Issues",
+        taskHudBoundIssue: "Active",
+        taskHudSubagents: "Subagents",
+        taskHudSwarm: "Swarm",
+        taskHudFiles: "Changed files",
+        taskHudMoreFiles: "{n} more files",
+        taskHudPending: "{n} awaiting reply · jump",
+        taskHudCompact: "Compact",
         thinking: "Thinking",
         toolOpenFile: "Open file",
         toolOpenDiff: "View diff",
@@ -14102,6 +14126,18 @@ export interface Messages {
   "web.shell.chat.stopFailed": { readonly why: string | number };
   "web.shell.chat.subagentPrompt": undefined;
   "web.shell.chat.subagentResult": undefined;
+  "web.shell.chat.taskHudBoundIssue": undefined;
+  "web.shell.chat.taskHudCollapse": undefined;
+  "web.shell.chat.taskHudCompact": undefined;
+  "web.shell.chat.taskHudExpand": undefined;
+  "web.shell.chat.taskHudFiles": undefined;
+  "web.shell.chat.taskHudIssues": undefined;
+  "web.shell.chat.taskHudMoreFiles": { readonly n: string | number };
+  "web.shell.chat.taskHudPending": { readonly n: string | number };
+  "web.shell.chat.taskHudPin": undefined;
+  "web.shell.chat.taskHudSubagents": undefined;
+  "web.shell.chat.taskHudSwarm": undefined;
+  "web.shell.chat.taskHudUnpin": undefined;
   "web.shell.chat.telemetryCache": { readonly pct: string | number };
   "web.shell.chat.telemetryCacheTitle": undefined;
   "web.shell.chat.telemetryCached": undefined;

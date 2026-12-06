@@ -44,7 +44,6 @@ mount(() => (
     dictate={dictateSlot}
     errorText={undefined}
     onClearError={noop}
-    latestTodos={undefined}
     effectivePhase="ready"
     composerFocused={focused()}
     onComposerFocusChange={(v) => focused.set(v)}
