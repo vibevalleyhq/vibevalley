@@ -1,9 +1,10 @@
-import { signal, Text, View } from "nsh";
+import { Scroll, signal, Text, View } from "nsh";
 
 import { t } from "@vibevalley/i18n";
 import type { SessionRunCodeResult } from "@vibevalley/protocol";
 
 import { Button } from "../../../../design/Button";
+import { useCopy } from "../../../../design/copy";
 import { Dialog } from "../../../../design/Dialog";
 import { Field, Select, TextArea, TextInput } from "../../../../design/Field";
 import { toast } from "../../../../design/toasts";
@@ -61,7 +62,7 @@ export function RerunDialog(props: {
   createEffect(
     () => props.open,
     (open) => {
-      if (!open) return;
+      if (!open || submitting.busy()) return;
       note.set("");
       const opts = targetOptions();
       const currentAgentValue = currentProfile() ? `agent:${currentProfile()}` : undefined;
@@ -108,10 +109,14 @@ export function RerunDialog(props: {
         ...(session.name ? { title: session.name } : {}),
       });
       const promptText = guidance || props.lastPrompt || t("web.session.hub.recovery.resumePrompt");
-      await mutateEndpoint(client, "session.send", { id: ws.id, text: promptText });
-      toast(t("web.session.hub.recovery.rerunStartedToast", { target: label }));
-      props.onClose();
-      props.onRerunDone(ws.id);
+      try {
+        await mutateEndpoint(client, "session.send", { id: ws.id, text: promptText });
+        toast(t("web.session.hub.recovery.rerunStartedToast", { target: label }));
+      } finally {
+        await client.invalidateTags([resourceTag.sessions()]);
+        props.onClose();
+        props.onRerunDone(ws.id);
+      }
     });
   };
 
@@ -162,6 +167,7 @@ export function RerunDialog(props: {
 
 export function CodeModeDialog(props: { open: boolean; sessionId: string; onClose: () => void }) {
   const client = useQueryClient();
+  const { copy } = useCopy({ toast: true });
   const script = signal("");
   const result = signal<SessionRunCodeResult | undefined>(undefined);
   const running = createAct((msg) => toast(msg));
@@ -218,15 +224,22 @@ export function CodeModeDialog(props: { open: boolean; sessionId: string; onClos
             <View testID="run-codemode-output" class="gap-1 rounded-md border border-line bg-side p-2.5">
               <View class="flex-row items-center justify-between gap-2">
                 <Text class="text-2xs font-medium text-muted">{t("web.session.hub.codemode.outputLabel")}</Text>
-                <Text class="font-mono text-2xs text-faint">
-                  {t("web.session.hub.codemode.stats", {
-                    steps: res().executedSteps,
-                    calls: res().replayedCalls,
-                    sleeps: res().replayedSleeps,
-                  })}
-                </Text>
+                <View class="flex-row items-center gap-2">
+                  <Text class="font-mono text-2xs text-faint">
+                    {t("web.session.hub.codemode.stats", {
+                      steps: res().executedSteps,
+                      calls: res().replayedCalls,
+                      sleeps: res().replayedSleeps,
+                    })}
+                  </Text>
+                  <Button size="compact" tone="quiet" icon="copy" testID="run-codemode-copy" onPress={() => copy(res().outputJson)}>
+                    {t("web.base.rich.copy")}
+                  </Button>
+                </View>
               </View>
-              <Text class="font-mono text-xs text-ink">{res().outputJson}</Text>
+              <Scroll class="max-h-56">
+                <Text class="font-mono text-xs text-ink select-text">{res().outputJson}</Text>
+              </Scroll>
             </View>
           )}
         </If>

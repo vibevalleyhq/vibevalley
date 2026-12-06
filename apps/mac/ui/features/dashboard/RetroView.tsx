@@ -15,15 +15,18 @@ import { Button } from "../../design/Button";
 import { useCopy } from "../../design/copy";
 import { Banner, Empty, Quiet } from "../../design/layout";
 import { Segmented } from "../../design/Segmented";
+import { SkeletonLines } from "../../design/Skeleton";
 import { CountPill, Tag, type TagTone } from "../../design/Tag";
 import { toast } from "../../design/toasts";
 import { reasonOf } from "../../infra/api";
+import { useNow } from "../../infra/base/dom";
+import { ago } from "../../infra/base/format";
 import { useBoardSlice } from "../../infra/frame";
 import { defineEndpointQuery, ready, resourceTag, retryRead, useAgents, useQuery, useQueryClient } from "../../infra/query";
-import { Link as A } from "../../infra/router";
+import { Link as A, useRouter, useSearch } from "../../infra/router";
 import { createEffect } from "../../infra/solid";
 import { KpiCard } from "./Kpi";
-import { formatRetroMarkdown, retroDurationText, retroRateText, retroWindowLabel } from "./retroMarkdown";
+import { formatRetroCsv, formatRetroMarkdown, retroDurationText, retroRateText, retroWindowLabel } from "./retroMarkdown";
 
 const issueRetroEndpoint = defineEndpointQuery("issue.retro.get", retryRead);
 const issueRetroQuery = (window: RetroWindow) => issueRetroEndpoint({ window });
@@ -39,6 +42,23 @@ const STATUS_TAG_TONE: Readonly<Record<IssueStatusTone, TagTone>> = {
 const statusTagTone = (status: IssueStatus): TagTone => STATUS_TAG_TONE[ISSUE_STATUS_TONES[status]];
 
 const BREAKDOWN_PREVIEW = 8;
+const RETRO_TABLE_PREVIEW = 10;
+type BreakdownSort = "total" | "rework" | "overdue";
+
+function parseRetroWindow(search: URLSearchParams): RetroWindow {
+  switch (search.get("window")) {
+    case "7d":
+      return "7d";
+    case "14d":
+      return "14d";
+    case "30d":
+      return "30d";
+    case "all":
+      return "all";
+    default:
+      return "7d";
+  }
+}
 
 function BreakdownCard(props: {
   testid: string;
@@ -48,9 +68,18 @@ function BreakdownCard(props: {
   agentName: (id: string) => string;
 }) {
   const expanded = signal(false);
+  const sortBy = signal<BreakdownSort>("total");
+  const sortedBuckets = computed(() => {
+    const mode = sortBy();
+    if (mode === "total") return props.buckets;
+    return props.buckets.toSorted((a, b) => {
+      const diff = mode === "rework" ? b.reworkCount - a.reworkCount : b.overdueCount - a.overdueCount;
+      return diff !== 0 ? diff : b.totalCount - a.totalCount;
+    });
+  });
   const maxTotal = computed(() => Math.max(1, ...props.buckets.map((b) => b.totalCount)));
-  const overflow = computed(() => props.buckets.length > BREAKDOWN_PREVIEW);
-  const shown = computed(() => (expanded() || !overflow() ? props.buckets : props.buckets.slice(0, BREAKDOWN_PREVIEW)));
+  const overflow = computed(() => sortedBuckets().length > BREAKDOWN_PREVIEW);
+  const shown = computed(() => (expanded() || !overflow() ? sortedBuckets() : sortedBuckets().slice(0, BREAKDOWN_PREVIEW)));
   const labelOf = (key: string) => {
     if (key !== "") return props.kind === "agent" ? props.agentName(key) : key;
     switch (props.kind) {
@@ -66,8 +95,26 @@ function BreakdownCard(props: {
   return (
     <View testID={props.testid} class="min-w-64 flex-1 rounded-xl border border-line bg-elevated">
       <View class="flex-row items-center justify-between gap-2 border-b border-line px-4 py-2.5">
-        <Text class="truncate text-xs font-semibold text-muted">{props.title}</Text>
-        <CountPill count={props.buckets.length} />
+        <View class="min-w-0 flex-1 flex-row items-center gap-1.5">
+          <Text class="truncate text-xs font-semibold text-muted">{props.title}</Text>
+          <CountPill count={props.buckets.length} />
+        </View>
+        <If when={props.buckets.length > 1}>
+          <View class="flex-row items-center gap-0.5 rounded-sm bg-side p-0.5">
+            {(["total", "rework", "overdue"] as const).map((mode) => (
+              <View
+                role="button"
+                testID={`${props.testid}-sort-${mode}`}
+                onPress={() => sortBy.set(mode)}
+                class={`rounded-xs px-1.5 py-0.5 ${sortBy() === mode ? "bg-page" : "hover:bg-hover"}`}
+              >
+                <Text class={`text-2xs ${sortBy() === mode ? "font-semibold text-ink" : "text-muted"}`}>
+                  {mode === "total" ? "#" : mode === "rework" ? "↺" : "!"}
+                </Text>
+              </View>
+            ))}
+          </View>
+        </If>
       </View>
       <If
         when={props.buckets.length > 0}
@@ -82,6 +129,10 @@ function BreakdownCard(props: {
             <Each of={shown()} key={(b) => b.key}>
               {(bucket) => {
                 const total = () => bucket().totalCount;
+                const overdue = () => Math.min(total(), bucket().overdueCount);
+                const rework = () => Math.min(Math.max(0, total() - overdue()), bucket().reworkCount);
+                const done = () => Math.min(Math.max(0, total() - overdue() - rework()), bucket().completedCount);
+                const other = () => Math.max(0, total() - overdue() - rework() - done());
                 const remainder = () => Math.max(0, maxTotal() - total());
                 const meta = () =>
                   t("web.base.dashboard.retro.breakdown.bucketMeta", {
@@ -102,8 +153,17 @@ function BreakdownCard(props: {
                       <Text class="shrink-0 text-xs font-semibold text-ink tabular-nums">{String(total())}</Text>
                     </View>
                     <View class="h-1.5 flex-row overflow-hidden rounded-full bg-hover">
-                      <If when={total() > 0}>
-                        <View class="h-full rounded-full bg-accent" style={{ flexGrow: total(), flexBasis: 0 }} />
+                      <If when={done() > 0}>
+                        <View class="h-full bg-leaf" style={{ flexGrow: done(), flexBasis: 0 }} />
+                      </If>
+                      <If when={other() > 0}>
+                        <View class="h-full bg-accent" style={{ flexGrow: other(), flexBasis: 0 }} />
+                      </If>
+                      <If when={rework() > 0}>
+                        <View class="h-full bg-wheat" style={{ flexGrow: rework(), flexBasis: 0 }} />
+                      </If>
+                      <If when={overdue() > 0}>
+                        <View class="h-full bg-berry" style={{ flexGrow: overdue(), flexBasis: 0 }} />
                       </If>
                       <If when={remainder() > 0}>
                         <View style={{ flexGrow: remainder(), flexBasis: 0 }} />
@@ -157,11 +217,21 @@ function BreakdownCard(props: {
 }
 
 export function RetroView() {
-  const window = signal<RetroWindow>("7d");
+  const router = useRouter();
+  const search = useSearch();
+  const now = useNow();
+  const window = computed<RetroWindow>(() => parseRetroWindow(search()));
+  const overdueExpanded = signal(false);
+  const reworkExpanded = signal(false);
   const { copied, copy } = useCopy({ onCopied: () => toast(t("web.base.dashboard.retro.copiedToast"), "info") });
   const queryClient = useQueryClient();
   const board = useBoardSlice();
   const agents = useAgents();
+
+  const setWindow = (next: RetroWindow) => {
+    const href = next === "7d" ? "/dashboard/retro" : `/dashboard/retro?window=${next}`;
+    router.navigate(href, { replace: true });
+  };
 
   const retro = useQuery(() => issueRetroQuery(window()));
   const report = computed<IssueRetroReport | undefined>(() => ready(retro, undefined));
@@ -191,6 +261,12 @@ export function RetroView() {
     copy(formatRetroMarkdown(current, agentName));
   };
 
+  const copyCsv = () => {
+    const current = report();
+    if (!current) return;
+    copy(formatRetroCsv(current, agentName));
+  };
+
   return (
     <Scroll testID="dashboard-retro" class="min-h-0 flex-1 bg-page" contentClass="mx-auto w-full max-w-5xl gap-5 p-6">
       <View testID="retro-toolbar" class="flex-row flex-wrap items-center justify-between gap-3 rounded-xl border border-line bg-elevated px-4 py-3">
@@ -199,17 +275,16 @@ export function RetroView() {
             {t("web.base.dashboard.retro.title")}
           </Text>
           <Text testID="retro-subtitle" class="truncate text-xs text-muted">
-            {t("web.base.dashboard.retro.subtitle", { n: report()?.totalIssues ?? 0 })}
+            {report()
+              ? `${t("web.base.dashboard.retro.subtitle", { n: report()!.totalIssues })} · ${ago(report()!.generatedAt, now())}`
+              : t("web.base.reading")}
           </Text>
         </View>
         <View class="flex-row flex-wrap items-center gap-2">
-          <Segmented
-            label={t("web.base.dashboard.retro.windowLabel")}
-            testid="retro-window"
-            value={window()}
-            options={windowOptions()}
-            onChange={(next) => window.set(next)}
-          />
+          <Segmented label={t("web.base.dashboard.retro.windowLabel")} testid="retro-window" value={window()} options={windowOptions()} onChange={setWindow} />
+          <Button testID="retro-copy-csv" size="compact" icon="copy" disabled={!report()} onPress={copyCsv}>
+            CSV
+          </Button>
           <Button testID="retro-copy-report" tone="primary" size="compact" icon={copied() ? "check" : "copy"} disabled={!report()} onPress={copyReport}>
             {copied() ? t("web.base.dashboard.retro.copiedReport") : t("web.base.dashboard.retro.copyReport")}
           </Button>
@@ -229,7 +304,16 @@ export function RetroView() {
         )}
       </If>
 
-      <If when={report()}>
+      <If
+        when={report()}
+        else={
+          <If when={retro.fetching()}>
+            <View testID="retro-loading" class="rounded-xl border border-line bg-elevated p-5">
+              <SkeletonLines rows={4} />
+            </View>
+          </If>
+        }
+      >
         {(r) => (
           <>
             <View testID="retro-kpis" class="flex-row flex-wrap gap-3">
@@ -278,12 +362,13 @@ export function RetroView() {
                 icon="calendar"
                 label={t("web.base.dashboard.retro.kpi.dueSla")}
                 value={r().onTimeCount === 0 && r().overdueCount > 0 ? "—" : retroRateText(r().onTimeRatePct)}
+                extra={r().upcomingDueCount > 0 ? `+${r().upcomingDueCount}` : undefined}
                 sub={t("web.base.dashboard.retro.kpi.dueSub", {
                   onTime: r().onTimeCount,
                   overdue: r().overdueCount,
                   noDue: r().withoutDueCount,
                 })}
-                alert={r().overdueCount > 0 && r().onTimeCount > 0}
+                tone={r().overdueCount > 0 ? (r().onTimeCount === 0 ? "warn" : "bad") : undefined}
               />
               <KpiCard
                 testid="retro-kpi-rework"
@@ -308,7 +393,7 @@ export function RetroView() {
               }
             >
               <>
-                <View testID="retro-breakdowns" class="flex-row flex-wrap items-start gap-4">
+                <View testID="retro-breakdowns" class="flex-row flex-wrap items-stretch gap-4">
                   <BreakdownCard
                     testid="retro-breakdown-repo"
                     title={t("web.base.dashboard.retro.breakdown.byRepo")}
@@ -353,16 +438,16 @@ export function RetroView() {
                           <Text class="w-36 shrink-0 text-xs font-medium text-muted">{t("web.base.dashboard.retro.overdue.owner")}</Text>
                           <Text class="w-24 shrink-0 text-right text-xs font-medium text-muted">{t("web.base.dashboard.retro.overdue.delay")}</Text>
                         </View>
-                        <Each of={r().overdueItems} key={(item) => item.id}>
+                        <Each of={overdueExpanded() ? r().overdueItems : r().overdueItems.slice(0, RETRO_TABLE_PREVIEW)} key={(item) => item.id}>
                           {(item) => {
                             const owner = () => [item().repo, item().agent ? agentName(item().agent!) : undefined].filter(Boolean).join(" / ") || "—";
                             return (
                               <A
                                 href={`/issues/${encodeURIComponent(item().id)}`}
                                 testID={`retro-overdue-row-${item().id}`}
-                                class="flex-row items-center gap-3 border-t border-line px-4 py-2.5 hover:bg-hover"
+                                class="flex-row flex-wrap items-center gap-x-3 gap-y-1 border-t border-line px-4 py-2.5 hover:bg-hover focus-visible:outline-2 focus-visible:outline-focus"
                               >
-                                <View class="min-w-0 flex-1 flex-row items-center gap-2">
+                                <View class="min-w-44 flex-1 flex-row items-center gap-2">
                                   <Text class="shrink-0 text-xs text-faint tabular-nums">{`#${item().number}`}</Text>
                                   <Text class="min-w-0 flex-1 truncate text-sm font-medium text-ink">{item().title}</Text>
                                 </View>
@@ -377,6 +462,21 @@ export function RetroView() {
                             );
                           }}
                         </Each>
+                        <If when={r().overdueItems.length > RETRO_TABLE_PREVIEW}>
+                          <View class="border-t border-line px-3 py-1.5">
+                            <Button
+                              size="compact"
+                              tone="quiet"
+                              testID="retro-overdue-toggle"
+                              icon={overdueExpanded() ? "collapseAll" : "expandAll"}
+                              onPress={() => overdueExpanded.set(!overdueExpanded())}
+                            >
+                              {overdueExpanded()
+                                ? t("web.base.dashboard.retro.breakdown.showLess")
+                                : t("web.base.dashboard.retro.breakdown.showAll", { n: r().overdueItems.length })}
+                            </Button>
+                          </View>
+                        </If>
                       </View>
                     </If>
                   </View>
@@ -401,7 +501,7 @@ export function RetroView() {
                           <Text class="w-36 shrink-0 text-xs font-medium text-muted">{t("web.base.dashboard.retro.rework.owner")}</Text>
                           <Text class="w-32 shrink-0 text-right text-xs font-medium text-muted">{t("web.base.dashboard.retro.rework.findings")}</Text>
                         </View>
-                        <Each of={r().reworkItems} key={(item) => item.id}>
+                        <Each of={reworkExpanded() ? r().reworkItems : r().reworkItems.slice(0, RETRO_TABLE_PREVIEW)} key={(item) => item.id}>
                           {(item) => {
                             const owner = () => [item().repo, item().agent ? agentName(item().agent!) : undefined].filter(Boolean).join(" / ") || "—";
                             const findingsLabel = () =>
@@ -412,9 +512,9 @@ export function RetroView() {
                               <A
                                 href={`/issues/${encodeURIComponent(item().id)}`}
                                 testID={`retro-rework-row-${item().id}`}
-                                class="flex-row items-center gap-3 border-t border-line px-4 py-2.5 hover:bg-hover"
+                                class="flex-row flex-wrap items-center gap-x-3 gap-y-1 border-t border-line px-4 py-2.5 hover:bg-hover focus-visible:outline-2 focus-visible:outline-focus"
                               >
-                                <View class="min-w-0 flex-1 flex-row items-center gap-2">
+                                <View class="min-w-44 flex-1 flex-row items-center gap-2">
                                   <Text class="shrink-0 text-xs text-faint tabular-nums">{`#${item().number}`}</Text>
                                   <Text class="min-w-0 flex-1 truncate text-sm font-medium text-ink">{item().title}</Text>
                                 </View>
@@ -429,6 +529,21 @@ export function RetroView() {
                             );
                           }}
                         </Each>
+                        <If when={r().reworkItems.length > RETRO_TABLE_PREVIEW}>
+                          <View class="border-t border-line px-3 py-1.5">
+                            <Button
+                              size="compact"
+                              tone="quiet"
+                              testID="retro-rework-toggle"
+                              icon={reworkExpanded() ? "collapseAll" : "expandAll"}
+                              onPress={() => reworkExpanded.set(!reworkExpanded())}
+                            >
+                              {reworkExpanded()
+                                ? t("web.base.dashboard.retro.breakdown.showLess")
+                                : t("web.base.dashboard.retro.breakdown.showAll", { n: r().reworkItems.length })}
+                            </Button>
+                          </View>
+                        </If>
                       </View>
                     </If>
                   </View>

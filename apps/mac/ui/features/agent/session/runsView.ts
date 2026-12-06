@@ -16,6 +16,10 @@ export type RunsScope = "all" | "active" | "orchestrator" | "worker";
 
 export const runsScopes: readonly RunsScope[] = ["all", "active", "orchestrator", "worker"];
 
+export type RunsSort = "recent" | "cost" | "errors" | "context";
+
+export const runsSorts: readonly RunsSort[] = ["recent", "cost", "errors", "context"];
+
 export type RunEntry =
   | {
       readonly kind: "orchestrator";
@@ -48,14 +52,19 @@ export interface RunsFilter {
   readonly scope: RunsScope;
   readonly agentId?: string | undefined;
   readonly issueId?: string | undefined;
+  readonly runtimeId?: string | undefined;
   readonly query?: string | undefined;
+  readonly sort?: RunsSort | undefined;
 }
 
 export interface RunsQueryParams {
   readonly session?: string | undefined;
   readonly agent?: string | undefined;
   readonly issue?: string | undefined;
+  readonly runtime?: string | undefined;
   readonly scope?: RunsScope | undefined;
+  readonly sort?: RunsSort | undefined;
+  readonly q?: string | undefined;
 }
 
 function parseRunsScope(value: string | null): RunsScope {
@@ -70,12 +79,27 @@ function parseRunsScope(value: string | null): RunsScope {
   }
 }
 
+function parseRunsSort(value: string | null): RunsSort {
+  switch (value) {
+    case "recent":
+    case "cost":
+    case "errors":
+    case "context":
+      return value;
+    default:
+      return "recent";
+  }
+}
+
 export function runsHref(params: RunsQueryParams = {}, basePath = "/runs"): string {
   const sp = new URLSearchParams();
   if (params.session) sp.set("session", params.session);
   if (params.scope && params.scope !== "all") sp.set("scope", params.scope);
   if (params.agent) sp.set("agent", params.agent);
   if (params.issue) sp.set("issue", params.issue);
+  if (params.runtime) sp.set("runtime", params.runtime);
+  if (params.sort && params.sort !== "recent") sp.set("sort", params.sort);
+  if (params.q && params.q.trim()) sp.set("q", params.q.trim());
   const qs = sp.toString();
   return qs ? `${basePath}?${qs}` : basePath;
 }
@@ -83,14 +107,20 @@ export function runsHref(params: RunsQueryParams = {}, basePath = "/runs"): stri
 export function parseRunsSearch(search: string | URLSearchParams): RunsQueryParams {
   const sp = typeof search === "string" ? new URLSearchParams(search) : search;
   const scope = parseRunsScope(sp.get("scope"));
+  const sort = parseRunsSort(sp.get("sort"));
   const session = sp.get("session")?.trim() || undefined;
   const agent = sp.get("agent")?.trim() || undefined;
   const issue = sp.get("issue")?.trim() || undefined;
+  const runtime = sp.get("runtime")?.trim() || undefined;
+  const q = sp.get("q")?.trim() || undefined;
   return {
     ...(session !== undefined ? { session } : {}),
     ...(scope !== "all" ? { scope } : {}),
     ...(agent !== undefined ? { agent } : {}),
     ...(issue !== undefined ? { issue } : {}),
+    ...(runtime !== undefined ? { runtime } : {}),
+    ...(sort !== "recent" ? { sort } : {}),
+    ...(q !== undefined ? { q } : {}),
   };
 }
 
@@ -244,30 +274,85 @@ function matchesIssue(entry: RunEntry, issueId: string): boolean {
   }
 }
 
-function matchesQuery(entry: RunEntry, needle: string): boolean {
+function matchesRuntime(entry: RunEntry, runtimeId: string): boolean {
+  const target = runtimeId.toLowerCase();
   switch (entry.kind) {
-    case "orchestrator": {
-      const hay = [entry.id, entry.agent.name, entry.agent.duty, ...entry.agent.tags].join(" ").toLowerCase();
-      return hay.includes(needle);
-    }
-    case "worker": {
-      const issueParts = entry.issue ? [`#${entry.issue.number}`, entry.issue.title, entry.issue.repo ?? ""] : [];
-      const hay = [entry.id, entry.session.name, entry.session.profile ?? "", entry.session.runtime, entry.session.brief, entry.repo ?? "", ...issueParts]
-        .join(" ")
-        .toLowerCase();
-      return hay.includes(needle);
-    }
+    case "orchestrator":
+      return (entry.live?.runtime ?? entry.agent.runtime).toLowerCase() === target;
+    case "worker":
+      return entry.session.runtime.toLowerCase() === target;
   }
 }
 
+function matchesQuery(entry: RunEntry, rawQuery: string): boolean {
+  const tokens = rawQuery.trim().toLowerCase().split(/\s+/u).filter(Boolean);
+  if (tokens.length === 0) return true;
+  const status = runStatusOf(entry);
+  const repo = entry.kind === "worker" ? (entry.repo ?? entry.issue?.repo ?? "").toLowerCase() : "";
+  const runtime = (entry.kind === "worker" ? entry.session.runtime : (entry.live?.runtime ?? entry.agent.runtime)).toLowerCase();
+  const hay =
+    entry.kind === "orchestrator"
+      ? [entry.id, entry.agent.name, entry.agent.duty, runtime, status, ...entry.agent.tags].join(" ").toLowerCase()
+      : [
+          entry.id,
+          entry.session.name,
+          entry.session.profile ?? "",
+          runtime,
+          status,
+          entry.session.brief,
+          repo,
+          ...(entry.issue ? [`#${entry.issue.number}`, entry.issue.title] : []),
+        ]
+          .join(" ")
+          .toLowerCase();
+
+  for (const tok of tokens) {
+    if (tok.startsWith("status:")) {
+      const want = tok.slice(7);
+      if (want && status !== want) return false;
+      continue;
+    }
+    if (tok.startsWith("repo:")) {
+      const want = tok.slice(5);
+      if (want && !repo.includes(want)) return false;
+      continue;
+    }
+    if (tok.startsWith("runtime:")) {
+      const want = tok.slice(8);
+      if (want && !runtime.includes(want)) return false;
+      continue;
+    }
+    if (!hay.includes(tok)) return false;
+  }
+  return true;
+}
+
 export function filterRunEntries(entries: readonly RunEntry[], filter: RunsFilter): RunEntry[] {
-  const needle = filter.query?.trim().toLowerCase() ?? "";
-  return entries.filter((entry) => {
+  const needle = filter.query?.trim() ?? "";
+  const filtered = entries.filter((entry) => {
     if (!matchesScope(entry, filter.scope)) return false;
     if (filter.agentId && !matchesAgent(entry, filter.agentId)) return false;
     if (filter.issueId && !matchesIssue(entry, filter.issueId)) return false;
+    if (filter.runtimeId && !matchesRuntime(entry, filter.runtimeId)) return false;
     if (needle && !matchesQuery(entry, needle)) return false;
     return true;
+  });
+  const sort = filter.sort ?? "recent";
+  if (sort === "recent") return filtered;
+  return filtered.toSorted((a, b) => {
+    const ta = runTelemetryOf(a);
+    const tb = runTelemetryOf(b);
+    let diff = 0;
+    if (sort === "cost") {
+      const cnyDiff = (tb.spent?.cny ?? 0) - (ta.spent?.cny ?? 0);
+      diff = cnyDiff !== 0 ? cnyDiff : tb.totalTokens - ta.totalTokens;
+    } else if (sort === "errors") {
+      const errDiff = tb.runErrors - ta.runErrors;
+      diff = errDiff !== 0 ? errDiff : tb.llmRetries - ta.llmRetries;
+    } else if (sort === "context") {
+      diff = tb.contextPct - ta.contextPct;
+    }
+    return diff !== 0 ? diff : compareRunEntries(a, b);
   });
 }
 

@@ -4,26 +4,42 @@ import { t } from "@vibevalley/i18n";
 import type { Look } from "@vibevalley/protocol";
 
 import { Button } from "../../../design/Button";
+import { ConfirmDialog } from "../../../design/ConfirmButton";
+import { useCopy } from "../../../design/copy";
 import { SearchField } from "../../../design/Field";
 import { Icon } from "../../../design/Icon";
 import { Quiet } from "../../../design/layout";
 import { Segmented } from "../../../design/Segmented";
 import { CountPill, Dot } from "../../../design/Tag";
 import { Bubble } from "../../../design/Tip";
+import { toast } from "../../../design/toasts";
 import { mix } from "../../../design/tone";
+import { createAct } from "../../../infra/act";
 import { useOrchestrators } from "../../../infra/agents";
-import { reasonOf } from "../../../infra/api";
+import { api, reasonOf } from "../../../infra/api";
+import { useActive } from "../../../infra/base/activity";
 import { Keyed, useNow } from "../../../infra/base/dom";
 import { createSelector } from "../../../infra/base/selector";
 import { useBoardSlice, useSessionsSlice } from "../../../infra/frame";
-import { ready, settingsQuery, useAgents, useQuery } from "../../../infra/query";
+import { mutateEndpoint, ready, resourceTag, settingsQuery, useAgents, useQuery, useQueryClient } from "../../../infra/query";
 import { useLocation, useRouter, useSearch } from "../../../infra/router";
 import { createMemo } from "../../../infra/solid";
 import { useVdpNode } from "../../../infra/vdpProbe";
 import { allSessionsQuery, type RunApprovals, scopeLabel } from "./runs/presentation";
 import { RunDetail } from "./runs/RunDetail";
 import { RunListRow } from "./runs/RunListRow";
-import { buildRunEntries, filterRunEntries, parseRunsSearch, resolveSelectedRun, type RunEntry, runsHref, type RunsScope, runsScopes } from "./runsView";
+import {
+  buildRunEntries,
+  filterRunEntries,
+  parseRunsSearch,
+  resolveSelectedRun,
+  type RunEntry,
+  runsHref,
+  type RunsScope,
+  runsScopes,
+  type RunsSort,
+  runsSorts,
+} from "./runsView";
 
 export { allSessionsQuery, type RunApprovals };
 
@@ -41,6 +57,10 @@ export function RunsPage(props: { approvals?: RunApprovals }) {
   const router = useRouter();
   const location = useLocation();
   const search = useSearch();
+  const pageActive = useActive();
+  const client = useQueryClient();
+  const { copy } = useCopy({ toast: true });
+  const batchAct = createAct((msg) => toast(msg, "bad"));
   const basePath = () => (location().pathname.startsWith("/dashboard/runs") ? "/dashboard/runs" : "/runs");
   const now = useNow();
   const orchestrators = useOrchestrators();
@@ -49,16 +69,21 @@ export function RunsPage(props: { approvals?: RunApprovals }) {
   const settings = useQuery(settingsQuery);
   const orchestratorReady = () => ready(settings, undefined)?.readiness.orchestrator?.ready !== false;
 
-  const query = signal("");
+  const parsed = createMemo(() => parseRunsSearch(search()));
+  const query = signal(untracked(() => parsed().q ?? ""));
   const showOlderRuns = signal(false);
+  const batchMode = signal(false);
+  const batchChecked = signal<ReadonlySet<string>>(new Set());
+  const batchConfirm = signal<"stop" | "close" | undefined>(undefined);
   const box = signal(0);
   const wide = createMemo(() => box() === 0 || box() >= 768);
-  const parsed = createMemo(() => parseRunsSearch(search()));
   const narrowPane = signal<"list" | "detail">(untracked(() => (parsed().session !== undefined ? "detail" : "list")));
 
   const scope = () => parsed().scope ?? "all";
+  const sort = () => parsed().sort ?? "recent";
   const agentFilter = () => parsed().agent;
   const issueFilter = () => parsed().issue;
+  const runtimeFilter = () => parsed().runtime;
   const sessionParam = () => parsed().session;
 
   const allEntries = createMemo(() =>
@@ -78,11 +103,21 @@ export function RunsPage(props: { approvals?: RunApprovals }) {
       scope: scope(),
       agentId: agentFilter(),
       issueId: issueFilter(),
+      runtimeId: runtimeFilter(),
       query: query(),
+      sort: sort(),
     }),
   );
 
-  const hasFilters = createMemo(() => scope() !== "all" || agentFilter() !== undefined || issueFilter() !== undefined || query().trim().length > 0);
+  const hasFilters = createMemo(
+    () =>
+      scope() !== "all" ||
+      sort() !== "recent" ||
+      agentFilter() !== undefined ||
+      issueFilter() !== undefined ||
+      runtimeFilter() !== undefined ||
+      query().trim().length > 0,
+  );
 
   // When unfiltered, group into Active / Assistants / Recent (capped to DEFAULT_RECENT_WORKERS until expanded).
   const listLayout = createMemo((): { readonly items: readonly RunListItem[]; readonly selectable: readonly RunEntry[] } => {
@@ -156,12 +191,25 @@ export function RunsPage(props: { approvals?: RunApprovals }) {
     router.navigate(runsHref({ ...parsed(), scope: next }, basePath()), { replace: true });
   };
 
+  const setSort = (next: RunsSort) => {
+    router.navigate(runsHref({ ...parsed(), sort: next }, basePath()), { replace: true });
+  };
+
+  const setQuery = (next: string) => {
+    query.set(next);
+    router.navigate(runsHref({ ...parsed(), q: next.trim() || undefined }, basePath()), { replace: true });
+  };
+
   const clearAgent = () => {
     router.navigate(runsHref({ ...parsed(), agent: undefined }, basePath()), { replace: true });
   };
 
   const clearIssue = () => {
     router.navigate(runsHref({ ...parsed(), issue: undefined }, basePath()), { replace: true });
+  };
+
+  const clearRuntime = () => {
+    router.navigate(runsHref({ ...parsed(), runtime: undefined }, basePath()), { replace: true });
   };
 
   const clearAllFilters = () => {
@@ -174,9 +222,42 @@ export function RunsPage(props: { approvals?: RunApprovals }) {
     if (!wide()) narrowPane.set("detail");
   };
 
-  // Up/Down arrow navigation across visible runs (only when focus is outside text inputs).
+  const toggleBatchItem = (id: string) => {
+    const next = new Set(batchChecked());
+    if (next.has(id)) next.delete(id);
+    else next.add(id);
+    batchChecked.set(next);
+  };
+
+  const quickStop = (id: string) => {
+    void batchAct.run(async () => {
+      await mutateEndpoint(client, "session.stop", { id });
+      await client.invalidateTags([resourceTag.sessions()]);
+    });
+  };
+
+  const runBatchAction = (action: "stop" | "close") => {
+    const ids = [...batchChecked()];
+    if (ids.length === 0 || batchAct.busy()) return;
+    const byId = new Map(allEntries().map((e) => [e.id, e]));
+    void batchAct.run(async () => {
+      const targets = ids.filter((id) => {
+        const e = byId.get(id);
+        if (!e) return false;
+        return action === "stop" ? e.active : e.kind === "worker";
+      });
+      await Promise.allSettled(targets.map((id) => (action === "stop" ? api.session.stop({ id }) : api.session.closeWorkspace({ id }))));
+      await client.invalidateTags([resourceTag.sessions()]);
+      batchChecked.set(new Set());
+      batchMode.set(false);
+      toast(`${targets.length}`, "info");
+    });
+  };
+
+  // Full keyboard triage across visible runs: Up/Down/J/K navigate, S stops active, C copies ID, Esc clears search/batch.
   effect(() => {
     const move = (delta: number) => {
+      if (!pageActive()) return false;
       const list = visibleEntries();
       if (list.length === 0) return false;
       const curId = selected()?.id;
@@ -187,8 +268,53 @@ export function RunsPage(props: { approvals?: RunApprovals }) {
       pickEntry(next);
       return true;
     };
-    return keymap.bind({ up: () => move(-1), down: () => move(1) });
+    return keymap.bind({
+      up: () => move(-1),
+      down: () => move(1),
+      k: () => move(-1),
+      j: () => move(1),
+      c: () => {
+        if (!pageActive()) return false;
+        const cur = selected();
+        if (!cur) return false;
+        copy(cur.id);
+        return true;
+      },
+      s: () => {
+        if (!pageActive()) return false;
+        const cur = selected();
+        if (!cur || !cur.active) return false;
+        quickStop(cur.id);
+        return true;
+      },
+      escape: () => {
+        if (!pageActive()) return false;
+        if (batchMode()) {
+          batchMode.set(false);
+          batchChecked.set(new Set());
+          return true;
+        }
+        if (query().trim().length > 0) {
+          setQuery("");
+          return true;
+        }
+        return false;
+      },
+    });
   });
+
+  const sortLabel = (s: RunsSort): string => {
+    switch (s) {
+      case "recent":
+        return t("web.session.hub.sectionRecent");
+      case "cost":
+        return "$";
+      case "errors":
+        return "!";
+      case "context":
+        return "%";
+    }
+  };
 
   const listPane = () => (
     <View
@@ -204,26 +330,101 @@ export function RunsPage(props: { approvals?: RunApprovals }) {
               <CountPill count={filteredEntries().length} />
             </If>
           </View>
-          <If when={activeCount() > 0}>
-            <View class="h-5 shrink-0 flex-row items-center gap-1 rounded-sm px-1.5" style={{ backgroundColor: mix("water", 0.14) }}>
-              <Dot tone="water" size={6} ring={false} />
-              <Text class="text-2xs font-medium text-water tabular-nums">{String(activeCount())}</Text>
+          <View class="flex-row items-center gap-1.5">
+            <If when={activeCount() > 0}>
+              <View class="h-5 shrink-0 flex-row items-center gap-1 rounded-sm px-1.5" style={{ backgroundColor: mix("water", 0.14) }}>
+                <Dot tone="water" size={6} ring={false} />
+                <Text class="text-2xs font-medium text-water tabular-nums">{String(activeCount())}</Text>
+              </View>
+            </If>
+            <View
+              role="button"
+              testID="runs-batch-toggle"
+              accessibilityLabel={t("web.session.hub.list")}
+              onPress={() => {
+                const next = !batchMode();
+                batchMode.set(next);
+                if (!next) batchChecked.set(new Set());
+              }}
+              class={`h-5 shrink-0 flex-row items-center rounded-sm border px-1.5 ${
+                batchMode() ? "border-accent bg-selected" : "border-line bg-page hover:bg-hover"
+              }`}
+            >
+              <Icon name="check" size={10} tone={batchMode() ? "accent" : "muted"} />
             </View>
-          </If>
+          </View>
         </View>
         <SearchField
           testid="runs-search"
           clearTestid="runs-search-clear"
           clearLabel={t("web.session.hub.clear")}
           value={query()}
-          onInput={(v) => query.set(v)}
-          placeholder={t("web.session.hub.searchHint")}
+          onInput={setQuery}
+          placeholder={`${t("web.session.hub.searchHint")} (status:failed repo:...)`}
           label={t("web.session.hub.search")}
           class="w-full"
         />
         <Segmented testid="runs-scope" label={t("web.session.hub.scopeLabel")} value={scope()} onChange={setScope} options={scopeOptions()} />
-        <If when={agentFilterName() !== undefined || issueFilterLabel() !== undefined}>
+        <View testID="runs-sort" class="flex-row items-center gap-1">
+          <Each of={runsSorts} key={(s) => s}>
+            {(s) => (
+              <View
+                role="button"
+                testID={`runs-sort-${s()}`}
+                onPress={() => setSort(s())}
+                class={`h-5 flex-1 items-center justify-center rounded-sm border px-1.5 ${
+                  sort() === s() ? "border-line bg-page" : "border-transparent bg-transparent hover:bg-hover"
+                }`}
+              >
+                <Text class={`truncate text-2xs ${sort() === s() ? "font-semibold text-ink" : "text-muted"}`}>{sortLabel(s())}</Text>
+              </View>
+            )}
+          </Each>
+        </View>
+        <If when={batchMode() && batchChecked().size > 0}>
+          <View testID="runs-batch-bar" class="flex-row items-center justify-between gap-1.5 rounded-md border border-line bg-page px-2 py-1">
+            <Text class="text-2xs font-medium text-ink tabular-nums">{String(batchChecked().size)}</Text>
+            <View class="flex-row items-center gap-1">
+              <Button size="compact" tone="danger" icon="stop" testID="runs-batch-stop" disabled={batchAct.busy()} onPress={() => batchConfirm.set("stop")}>
+                {t("web.base.stop")}
+              </Button>
+              <Button size="compact" tone="quiet" icon="close" testID="runs-batch-close" disabled={batchAct.busy()} onPress={() => batchConfirm.set("close")}>
+                {t("shared.act.close")}
+              </Button>
+            </View>
+          </View>
+        </If>
+        <ConfirmDialog
+          open={batchConfirm() !== undefined}
+          onClose={() => batchConfirm.set(undefined)}
+          question={batchConfirm() === "stop" ? `${t("web.base.stop")} (${batchChecked().size})` : `${t("shared.act.close")} (${batchChecked().size})`}
+          confirm={batchConfirm() === "stop" ? t("web.base.stop") : t("shared.act.close")}
+          testid="runs-batch-confirm-dialog"
+          onConfirm={() => {
+            const action = batchConfirm();
+            batchConfirm.set(undefined);
+            if (action) runBatchAction(action);
+          }}
+        />
+        <If when={agentFilterName() !== undefined || issueFilterLabel() !== undefined || runtimeFilter() !== undefined}>
           <View class="flex-row flex-wrap items-center gap-1.5">
+            <If when={runtimeFilter()}>
+              {(rt) => (
+                <View testID="runs-filter-runtime" class="h-6 max-w-full flex-row items-center gap-1 rounded-full border border-line bg-page pr-1 pl-2">
+                  <Text class="min-w-0 shrink truncate font-mono text-2xs font-medium text-ink">{`runtime:${rt()}`}</Text>
+                  <View
+                    role="button"
+                    testID="runs-clear-runtime"
+                    accessibilityLabel={t("web.session.hub.clear")}
+                    tooltip={<Bubble text={t("web.session.hub.clear")} />}
+                    onPress={clearRuntime}
+                    class="size-4 shrink-0 items-center justify-center rounded-full focus-visible:outline-2 focus-visible:outline-focus hover:bg-hover"
+                  >
+                    <Icon name="close" size={10} tone="muted" />
+                  </View>
+                </View>
+              )}
+            </If>
             <If when={agentFilterName()}>
               {(name) => (
                 <View testID="runs-filter-agent" class="h-6 max-w-full flex-row items-center gap-1 rounded-full border border-line bg-page pr-1 pl-2">
@@ -314,6 +515,11 @@ export function RunsPage(props: { approvals?: RunApprovals }) {
                           selected={isSelectedRun(entry().id)}
                           now={now()}
                           onSelect={() => pickEntry(entry())}
+                          batchMode={batchMode()}
+                          checked={batchChecked().has(entry().id)}
+                          onToggleCheck={() => toggleBatchItem(entry().id)}
+                          onQuickStop={() => quickStop(entry().id)}
+                          onQuickCopyId={() => copy(entry().id)}
                         />
                       )}
                     </If>

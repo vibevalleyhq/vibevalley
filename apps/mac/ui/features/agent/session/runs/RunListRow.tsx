@@ -40,7 +40,18 @@ export function ContextSaturationMeter(props: { rollup: RunTelemetryRollup; comp
   );
 }
 
-export function RunListRow(props: { entry: RunEntry; look?: Look | undefined; selected: boolean; now: number; onSelect: () => void }) {
+export function RunListRow(props: {
+  entry: RunEntry;
+  look?: Look | undefined;
+  selected: boolean;
+  now: number;
+  onSelect: () => void;
+  batchMode?: boolean | undefined;
+  checked?: boolean | undefined;
+  onToggleCheck?: (() => void) | undefined;
+  onQuickStop?: (() => void) | undefined;
+  onQuickCopyId?: (() => void) | undefined;
+}) {
   const status = () => statusMeta(runStatusOf(props.entry));
   const at = () => runActivityAt(props.entry);
   const when = () => (at() > 0 ? ago(at(), props.now) : "");
@@ -54,13 +65,25 @@ export function RunListRow(props: { entry: RunEntry; look?: Look | undefined; se
       testID={`run-row-${props.entry.id}`}
       accessibilityLabel={entryName(props.entry)}
       accessibilityState={{ selected: props.selected }}
-      onPress={props.onSelect}
-      class={`relative flex-row items-start gap-2 rounded-md border px-2.5 py-1.5 focus-visible:outline-2 focus-visible:outline-focus ${
+      onPress={() => (props.batchMode === true ? props.onToggleCheck?.() : props.onSelect())}
+      class={`group relative flex-row items-start gap-2 rounded-md border px-2.5 py-1.5 focus-visible:outline-2 focus-visible:outline-focus ${
         props.selected ? "border-line bg-selected" : "border-transparent hover:bg-hover"
       }`}
     >
       <If when={props.selected}>
         <ActiveBar tall />
+      </If>
+      <If when={props.batchMode === true}>
+        <View
+          testID={`run-row-check-${props.entry.id}`}
+          class={`mt-1.5 size-4 shrink-0 items-center justify-center rounded-sm border ${
+            props.checked === true ? "border-accent bg-accent" : "border-line bg-page"
+          }`}
+        >
+          <If when={props.checked === true}>
+            <Icon name="check" size={10} tone="on-accent" />
+          </If>
+        </View>
       </If>
       <View class="mt-0.5 shrink-0">
         <If
@@ -136,6 +159,34 @@ export function RunListRow(props: { entry: RunEntry; look?: Look | undefined; se
           </View>
         </If>
       </View>
+      <If when={props.batchMode !== true && (props.onQuickCopyId !== undefined || (props.entry.active && props.onQuickStop !== undefined))}>
+        <View class="pointer-events-none absolute top-1.5 right-1.5 flex-row items-center gap-0.5 rounded-md border border-line bg-elevated p-0.5 opacity-0 shadow-raise group-hover:pointer-events-auto group-hover:opacity-100">
+          <If when={props.entry.active && props.onQuickStop !== undefined}>
+            <View
+              role="button"
+              testID={`run-row-stop-${props.entry.id}`}
+              accessibilityLabel={t("web.base.stop")}
+              tooltip={<Bubble text={t("web.base.stop")} />}
+              onPress={() => props.onQuickStop?.()}
+              class="size-5 items-center justify-center rounded-sm hover:bg-bad-soft"
+            >
+              <Icon name="stop" size={10} tone="berry" />
+            </View>
+          </If>
+          <If when={props.onQuickCopyId !== undefined}>
+            <View
+              role="button"
+              testID={`run-row-copy-${props.entry.id}`}
+              accessibilityLabel={t("web.session.hub.copyId")}
+              tooltip={<Bubble text={t("web.session.hub.copyId")} />}
+              onPress={() => props.onQuickCopyId?.()}
+              class="size-5 items-center justify-center rounded-sm hover:bg-hover"
+            >
+              <Icon name="copy" size={10} tone="muted" />
+            </View>
+          </If>
+        </View>
+      </If>
     </View>
   );
 }
