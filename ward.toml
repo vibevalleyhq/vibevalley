@@ -99,9 +99,14 @@ forbid = ["tokio", "tokio-util", "sqlx", "sea-orm", "reqwest", "axum", "nsh-core
 fix = "Keep `v/dolly` pure sync on `v-audio`/`v-gfx`/`v-geom` with zero `v-core`, UI, async runtime, or product dependencies."
 
 [[guard.crate_layer_bans]]
+manifest = "v/pixel/Cargo.toml"
+forbid = ["tokio", "tokio-util", "sqlx", "sea-orm", "reqwest", "axum", "nsh-core", "nsh-base", "v-core", "vibevalley-"]
+fix = "Keep `v/pixel` as a zero-dependency pure-Rust 2:1 isometric pixel engine with zero `v-core`, runtime, UI, or product dependencies."
+
+[[guard.crate_layer_bans]]
 manifest = "v/diorama/Cargo.toml"
 forbid = ["tokio", "tokio-util", "sqlx", "sea-orm", "reqwest", "axum", "v-core", "vibevalley-"]
-fix = "Keep `v/diorama` pure sync on `v-audio` with zero `v-core` or async runtime dependencies."
+fix = "Keep `v/diorama` pure sync on `v-pixel` / `v-audio` with zero `v-core` or async runtime dependencies."
 
 [[guard.crate_layer_bans]]
 manifest = "v/chart/Cargo.toml"
@@ -279,7 +284,7 @@ fix = "Pass plain values/timestamps into pure domain functions."
 
 [[guard.rules]]
 id = "pure-render-no-async-rt"
-in = ["v/gfx/src/**/*.rs", "v/dolly/src/**/*.rs", "v/diorama/src/**/*.rs", "v/whiteboard/src/**/*.rs"]
+in = ["v/gfx/src/**/*.rs", "v/dolly/src/**/*.rs", "v/pixel/src/**/*.rs", "v/diorama/src/**/*.rs", "v/whiteboard/src/**/*.rs"]
 skip_tests = true
 patterns = ["tokio::", "v_core::rt", "v_core::task", "v_core::git", "v_core::fs", "v_core::process", "v_core::storage"]
 message = "async runtime or IO module referenced in pure sync rendering crate"
@@ -800,6 +805,7 @@ max_lcom4 = 2
 "v/gfx/" = 1200
 "v/shiki/" = 1200
 "v/term/" = 800
+"v/pixel/" = 800
 "v/diorama/" = 800
 "crates/rich/" = 1000
 

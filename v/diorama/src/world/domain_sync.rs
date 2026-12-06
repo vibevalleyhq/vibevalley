@@ -1,11 +1,12 @@
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 
-use crate::asset::{AssetBundle, SceneSpec};
+use crate::asset::{SceneSpec, default_jiangnan_scene};
 use crate::camera::CameraRig;
 use crate::domain::{DecorationSync, PlayerIntent, PlotActionOutcome, ScreenAnchor, YardSnapshotSync};
 use crate::foley::SoundKind;
 use crate::math::Vec3;
 use crate::nav::{NavGraph, surface_height_at};
+use crate::pixel::project_pixel_anchors;
 use crate::rig::PuppetAnimState;
 use crate::spring::FlapSpring;
 
@@ -13,18 +14,15 @@ use super::DioramaWorld;
 use super::layout::{build_scene_entities, village_plot_grid};
 use super::types::{DioramaHit, EditAction, EditorCursor, HelperAnimSummary, PlotStage, PlotState, PropState, TimeOfDay, is_cutaway_building};
 
+impl Default for DioramaWorld {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 impl DioramaWorld {
-    pub fn new(bundle: &AssetBundle) -> Self {
-        let mut w = Self::from_scene(bundle.manifest.scene.clone(), bundle.manifest.ground_size);
-        w.available_meshes = bundle.manifest.meshes.keys().cloned().collect();
-        w.mesh_bones = bundle
-            .manifest
-            .meshes
-            .iter()
-            .filter(|(_, m)| !m.bones.is_empty())
-            .map(|(k, m)| (k.clone(), m.bones.clone()))
-            .collect();
-        w
+    pub fn new() -> Self {
+        Self::from_scene(default_jiangnan_scene(), 16.0)
     }
 
     pub fn from_scene(scene: SceneSpec, ground_size: f32) -> Self {
@@ -96,8 +94,6 @@ impl DioramaWorld {
             nav,
             harvest_count: 0,
             focused_building: None,
-            available_meshes: BTreeSet::new(),
-            mesh_bones: BTreeMap::new(),
             base_scene: scene,
             undo_stack: Vec::new(),
             redo_stack: Vec::new(),
@@ -449,73 +445,10 @@ impl DioramaWorld {
         true
     }
 
-    /// Projects urgent plot status badges and hovered building plaques into normalized viewport `[0..1]` space.
+    /// Projects urgent plot status badges and hovered building plaques into normalized viewport `[0..1]` space
+    /// using the exact same 2:1 isometric projection as [`crate::pixel::PixelRenderer`].
     pub fn project_screen_anchors(&self, aspect: f32) -> Vec<ScreenAnchor> {
-        let vp = self.camera.view_params(aspect.max(0.1)).view_proj;
-        let m = &vp.0;
-        let project = |p: Vec3| -> Option<(f32, f32)> {
-            let cx = m[0][0] * p.x + m[1][0] * p.y + m[2][0] * p.z + m[3][0];
-            let cy = m[0][1] * p.x + m[1][1] * p.y + m[2][1] * p.z + m[3][1];
-            let cw = m[0][3] * p.x + m[1][3] * p.y + m[2][3] * p.z + m[3][3];
-            if cw <= 0.05 || !cw.is_finite() {
-                return None;
-            }
-            let sx = (cx / cw) * 0.5 + 0.5;
-            let sy = 0.5 - (cy / cw) * 0.5;
-            if (0.04..=0.96).contains(&sx) && (0.10..=0.86).contains(&sy) {
-                Some(((sx * 1000.0).round() / 1000.0, (sy * 1000.0).round() / 1000.0))
-            } else {
-                None
-            }
-        };
-
-        let mut out = Vec::new();
-        for p in &self.plots {
-            let (badge, tone) = match p.stage {
-                PlotStage::Reviewing => ("可收获", "ochre"),
-                PlotStage::Asking => ("等你回答", "vermilion"),
-                PlotStage::Conflict => ("合并冲突", "vermilion"),
-                PlotStage::Failed => ("测试告警", "vermilion"),
-                _ => continue,
-            };
-            if let Some((sx, sy)) = project(Vec3::new(p.pos.x, 1.38, p.pos.z)) {
-                out.push(ScreenAnchor {
-                    kind: "plot".into(),
-                    id: format!("plot_{}", p.index),
-                    label: p.title.clone(),
-                    badge: badge.into(),
-                    tone: tone.into(),
-                    x: sx,
-                    y: sy,
-                    plot_index: Some(p.index),
-                    urgent: true,
-                });
-            }
-        }
-
-        if let Some(DioramaHit::Building { id, label, .. }) = &self.hovered
-            && let Some(b) = self.buildings.iter().find(|b| &b.id == id)
-            && self.focused_building.as_deref() != Some(b.id.as_str())
-            && let Some((sx, sy)) = project(Vec3::new(b.pos.x, 1.90, b.pos.z))
-        {
-            let badge = if is_cutaway_building(&b.asset) {
-                "点击掀顶参观"
-            } else {
-                "点击查看"
-            };
-            out.push(ScreenAnchor {
-                kind: "building".into(),
-                id: b.id.clone(),
-                label: label.clone(),
-                badge: badge.into(),
-                tone: "indigo".into(),
-                x: sx,
-                y: sy,
-                plot_index: None,
-                urgent: false,
-            });
-        }
-        out
+        project_pixel_anchors(self, aspect)
     }
 
     pub fn set_show_routes(&mut self, show: bool) {

@@ -1,5 +1,5 @@
 //! Process-wide asset directory resolution for Papertrails branding, avatars,
-//! runtime emblems, and the compiled 3D diorama bundle.
+//! and runtime emblems.
 
 use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
@@ -23,20 +23,6 @@ pub fn assets_dir() -> PathBuf {
         vibevalley_env::env::var_os("VIBEVALLEY_ASSETS").as_deref(),
         Path::new(env!("CARGO_MANIFEST_DIR")),
     )
-}
-
-/// Compiled papercraft diorama bundle directory (`manifest.json`, `meshes.bin`, `print/`, `stock/`).
-pub fn diorama_dir() -> PathBuf {
-    if let Some(dir) = vibevalley_env::env::var_path("VIBEVALLEY_DIORAMA_DIST")
-        && dir.join("manifest.json").is_file()
-    {
-        return canonicalize_or_raw(dir);
-    }
-    let bundled = assets_dir().join("diorama");
-    if bundled.join("manifest.json").is_file() {
-        return bundled;
-    }
-    canonicalize_or_raw(PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../../vibevalley-assets/dist/diorama"))
 }
 
 #[cfg(test)]

@@ -90,8 +90,7 @@ impl DioramaView {
         let theme_sub = cx.observe_global::<crate::theme::Ui>(|_, cx| cx.notify());
 
         let task = cx.background_executor().spawn(async move {
-            let dir = crate::assets::diorama_dir();
-            match DioramaScene::load(&dir).await {
+            match DioramaScene::load() {
                 Ok(scene) => SceneState::Ready(Box::new(scene)),
                 Err(error) => SceneState::Failed(error),
             }

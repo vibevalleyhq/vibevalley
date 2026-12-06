@@ -3,7 +3,6 @@ mod editor;
 mod history;
 mod layout;
 mod presets;
-mod render_batch;
 mod serialize;
 mod simulation;
 mod types;
@@ -12,13 +11,13 @@ mod types;
 mod tests;
 
 pub use types::{
-    BuildingState, DioramaHit, EditorCursor, EntityKind, HelperAnimSummary, HelperState, PlotStage, PlotState, PropState, RenderInstance, SelectedTransform,
-    TimeOfDay, building_display_info, helper_display_info, is_cutaway_building, prop_display_label,
+    BuildingState, DioramaHit, EditorCursor, EntityKind, HelperAnimSummary, HelperState, PlotStage, PlotState, PropState, SelectedTransform, TimeOfDay,
+    building_display_info, helper_display_info, is_cutaway_building, prop_display_label,
 };
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 
-use crate::asset::{BoneDesc, SceneSpec};
+use crate::asset::SceneSpec;
 use crate::camera::CameraRig;
 use crate::foley::SoundKind;
 use crate::nav::NavGraph;
@@ -48,8 +47,6 @@ pub struct DioramaWorld {
     pub nav: NavGraph,
     pub harvest_count: u32,
     pub focused_building: Option<String>,
-    available_meshes: BTreeSet<String>,
-    mesh_bones: BTreeMap<String, Vec<BoneDesc>>,
     base_scene: SceneSpec,
     undo_stack: Vec<EditAction>,
     redo_stack: Vec<EditAction>,

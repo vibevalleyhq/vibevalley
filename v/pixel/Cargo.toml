@@ -1,0 +1,7 @@
+[package]
+name = "v-pixel"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]

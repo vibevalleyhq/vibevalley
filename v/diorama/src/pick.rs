@@ -1,6 +1,5 @@
-use crate::asset::AssetBundle;
-use crate::math::{Vec3, ray_box_hit};
-use crate::world::{DioramaHit, DioramaWorld, prop_display_label};
+use crate::pixel::pick_pixel;
+use crate::world::{DioramaHit, DioramaWorld};
 
 /// Grid snap increment (world meters) for diorama map editor placement.
 pub const EDITOR_GRID_STEP: f32 = 0.5;
@@ -43,84 +42,10 @@ pub fn raycast_ground_uv(world: &DioramaWorld, nx: f32, ny: f32, aspect: f32) ->
     Some((sx, sz))
 }
 
-/// Exact 3D ray-OBB picking across standees, plots, buildings, props, and ground board.
-/// `nx`, `ny` are normalized screen coordinates in [0.0, 1.0] (top-left origin).
-pub fn pick(world: &DioramaWorld, bundle: &AssetBundle, nx: f32, ny: f32, aspect: f32) -> DioramaHit {
-    let ray = world.camera.pick_ray(nx, ny, aspect);
-    let mut best_t = f32::MAX;
-    let mut best = DioramaHit::Ground;
-
-    // 1. Agent paper standees
-    for h in &world.helpers {
-        let half = bundle.manifest.meshes.get(&h.asset).map(|m| m.obb_half).unwrap_or([0.45, 0.5, 0.15]);
-        let s = h.scale;
-        let center = Vec3::new(h.pos.x, h.pos.y + half[1] * s, h.pos.z);
-        let ext = Vec3::new((half[0] * s).max(0.32), half[1] * s, (half[2] * s).max(0.28));
-        if let Some(t) = ray_box_hit(ray, center, ext, h.yaw_rad)
-            && t < best_t
-        {
-            best_t = t;
-            best = DioramaHit::Helper {
-                id: h.id.clone(),
-                name: h.name.clone(),
-                role: h.role.clone(),
-                anim_state: h.rig.state,
-            };
-        }
-    }
-
-    // 2. Plots (soil bed + standing crop volume)
-    for p in &world.plots {
-        let ext = Vec3::new(p.size[0] * 0.52, 0.55, p.size[1] * 0.52);
-        let center = Vec3::new(p.pos.x, ext.y, p.pos.z);
-        if let Some(t) = ray_box_hit(ray, center, ext, 0.0)
-            && t < best_t
-        {
-            best_t = t;
-            best = DioramaHit::Plot {
-                index: p.index,
-                stage: p.stage,
-                title: p.title.clone(),
-            };
-        }
-    }
-
-    // 3. Courtyard buildings
-    for b in &world.buildings {
-        let half = bundle.manifest.meshes.get(&b.asset).map(|m| m.obb_half).unwrap_or([0.55, 0.5, 0.18]);
-        let center = Vec3::new(b.pos.x, half[1] * b.scale, b.pos.z);
-        let ext = Vec3::new((half[0] * b.scale).max(0.35), (half[1] * b.scale).max(0.35), (half[2] * b.scale).max(0.38));
-        if let Some(t) = ray_box_hit(ray, center, ext, b.yaw_rad)
-            && t < best_t
-        {
-            best_t = t;
-            best = DioramaHit::Building {
-                id: b.id.clone(),
-                label: b.label.clone(),
-                opens: b.opens.clone(),
-            };
-        }
-    }
-
-    // 4. Props (trees, bushes, lanterns, and dynamic editor props)
-    for pr in &world.props {
-        let half = bundle.manifest.meshes.get(&pr.asset).map(|m| m.obb_half).unwrap_or([0.35, 0.5, 0.16]);
-        let center = Vec3::new(pr.pos.x, pr.pos.y + half[1] * pr.scale, pr.pos.z);
-        let ext = Vec3::new((half[0] * pr.scale).max(0.28), (half[1] * pr.scale).max(0.30), (half[2] * pr.scale).max(0.28));
-        if let Some(t) = ray_box_hit(ray, center, ext, pr.yaw_rad)
-            && t < best_t
-        {
-            best_t = t;
-            best = DioramaHit::Prop {
-                id: pr.id.clone(),
-                asset: pr.asset.clone(),
-                label: prop_display_label(&pr.asset).into(),
-                is_lamp: pr.is_lamp,
-            };
-        }
-    }
-
-    best
+/// Exact 2:1 isometric picking across teammates, farm beds, buildings, and canal scenery.
+/// `nx`, `ny` are normalized screen coordinates in `[0.0, 1.0]` (top-left origin).
+pub fn pick(world: &DioramaWorld, nx: f32, ny: f32, aspect: f32) -> DioramaHit {
+    pick_pixel(world, nx, ny, aspect)
 }
 
 #[cfg(test)]
@@ -157,7 +82,6 @@ mod tests {
             },
             16.0,
         );
-        // Far off top corner at extreme angle should miss board perimeter
         let hit = raycast_ground(&world, 3.0, 3.0, 1.5);
         assert!(hit.is_none());
     }

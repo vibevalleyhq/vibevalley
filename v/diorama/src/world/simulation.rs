@@ -1,4 +1,3 @@
-use crate::asset::{AssetBundle, LightPreset};
 use crate::math::Vec3;
 use crate::nav::{is_in_canal, surface_height_at};
 use crate::rig::PuppetAnimState;
@@ -248,37 +247,6 @@ impl DioramaWorld {
                     h.pos.y = surface_height_at(&self.props, h.pos.x, h.pos.z);
                 }
             }
-        }
-    }
-
-    /// Interpolates active light preset cleanly during dawn/noon/dusk/night blends.
-    pub fn blended_light(&self, bundle: &AssetBundle) -> LightPreset {
-        let a = bundle
-            .lights
-            .presets
-            .get(self.prev_tod.key())
-            .copied()
-            .unwrap_or_else(|| *bundle.lights.presets.values().next().unwrap());
-        let b = bundle.lights.presets.get(self.time_of_day.key()).copied().unwrap_or(a);
-        let t = self.tod_blend;
-        let e = t * t * (3.0 - 2.0 * t);
-        let lerp3 = |x: [f32; 3], y: [f32; 3]| [x[0] + (y[0] - x[0]) * e, x[1] + (y[1] - x[1]) * e, x[2] + (y[2] - x[2]) * e];
-        let lerp1 = |x: f32, y: f32| x + (y - x) * e;
-        LightPreset {
-            azimuth_deg: lerp1(a.azimuth_deg, b.azimuth_deg),
-            elevation_deg: lerp1(a.elevation_deg, b.elevation_deg),
-            key_color: lerp3(a.key_color, b.key_color),
-            key_intensity: lerp1(a.key_intensity, b.key_intensity),
-            sky_color: lerp3(a.sky_color, b.sky_color),
-            ground_color: lerp3(a.ground_color, b.ground_color),
-            hemi_intensity: lerp1(a.hemi_intensity, b.hemi_intensity),
-            shadow_leak: lerp3(a.shadow_leak, b.shadow_leak),
-            shadow_strength: lerp1(a.shadow_strength, b.shadow_strength),
-            table_bg: lerp3(a.table_bg, b.table_bg),
-            fog_color: lerp3(a.fog_color, b.fog_color),
-            lamp_intensity: lerp1(a.lamp_intensity, b.lamp_intensity),
-            lamp_color: lerp3(a.lamp_color, b.lamp_color),
-            exposure: lerp1(a.exposure, b.exposure),
         }
     }
 

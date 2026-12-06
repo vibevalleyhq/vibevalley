@@ -1,8 +1,7 @@
-//! Cross-platform 3D papercraft Jiangnan diorama scene backed by `vibevalley-diorama`
-//! (`wgpu` + WGSL) and painted into GPUI via a double-buffered off-thread frame mailbox.
+//! Pure-Rust 2:1 isometric pixel-art Jiangnan courtyard diorama backed by `v-diorama`
+//! (`PixelRenderer` deferred 2D lighting) and painted into GPUI via a double-buffered frame mailbox.
 
 use std::collections::{BTreeSet, HashMap};
-use std::path::Path;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
@@ -12,8 +11,8 @@ use serde_json::{Value, json};
 use v_diorama::pick::pick;
 use v_diorama::world::is_cutaway_building;
 use v_diorama::{
-    AssetBundle, CameraPreset, DecorationSync, DioramaHit, DioramaWorld, DofMode, HelperTaskSync, MetalRenderer, PlotStage, PlotTicketSync, RenderQuality,
-    RenderSceneInput, ScreenAnchor, TimeOfDay, YardSnapshotSync, prepare_scene_input,
+    CameraPreset, DecorationSync, DioramaHit, DioramaWorld, HelperTaskSync, PixelRenderer, PixelSceneInput, PlotStage, PlotTicketSync, ScreenAnchor, TimeOfDay,
+    YardSnapshotSync, prepare_pixel_input,
 };
 use vibevalley_protocol::{
     Agent, AgentRole, BoardSlice, CallState, CollabSlice, Crop, FarmFrame, GameEffect, HostSoundName, InboxSlice, Issue, IssueStage, IssueStageKind,
@@ -102,14 +101,13 @@ pub struct RenderedFrame {
 }
 
 struct RenderRequest {
-    scene_input: RenderSceneInput,
+    scene_input: PixelSceneInput,
     width: u32,
     height: u32,
-    quality: RenderQuality,
 }
 
 struct RenderWorker {
-    renderer: Arc<Mutex<MetalRenderer>>,
+    renderer: Arc<Mutex<PixelRenderer>>,
     completed: Arc<Mutex<Option<RenderedFrame>>>,
     buf_pool: Arc<Mutex<Vec<Vec<u8>>>>,
     expected_bytes: Arc<AtomicUsize>,
@@ -118,18 +116,15 @@ struct RenderWorker {
 }
 
 impl RenderWorker {
-    async fn init(full_bundle: AssetBundle) -> Result<Self, String> {
-        let renderer = MetalRenderer::new(&full_bundle).await?;
-        // Free ~19 MB of CPU mesh/texture copies right after GPU upload completes.
-        drop(full_bundle);
-        Ok(Self {
-            renderer: Arc::new(Mutex::new(renderer)),
+    fn new() -> Self {
+        Self {
+            renderer: Arc::new(Mutex::new(PixelRenderer::new())),
             completed: Arc::new(Mutex::new(None)),
             buf_pool: Arc::new(Mutex::new(Vec::with_capacity(3))),
             expected_bytes: Arc::new(AtomicUsize::new(0)),
             busy: Arc::new(AtomicBool::new(false)),
             alive: Arc::new(AtomicBool::new(true)),
-        })
+        }
     }
 
     fn submit(&self, req: RenderRequest) -> bool {
@@ -157,8 +152,8 @@ impl RenderWorker {
             if !alive.load(Ordering::Acquire) {
                 return;
             }
-            if guard.should_skip_frame(&req.scene_input, req.width, req.height, req.quality) {
-                let _ = guard.render_bgra_if_changed(&req.scene_input, req.width, req.height, req.quality, Vec::new());
+            if guard.should_skip_frame(&req.scene_input, req.width, req.height) {
+                let _ = guard.render_bgra_if_changed(&req.scene_input, req.width, req.height, Vec::new());
                 return;
             }
             let needed_bytes = (req.width as usize) * (req.height as usize) * 4;
@@ -174,7 +169,7 @@ impl RenderWorker {
                 }
                 found.unwrap_or_default()
             };
-            if let Ok(Some((stats, bgra))) = guard.render_bgra_if_changed(&req.scene_input, req.width, req.height, req.quality, reuse_buf) {
+            if let Ok(Some((stats, bgra))) = guard.render_bgra_if_changed(&req.scene_input, req.width, req.height, reuse_buf) {
                 let mut out = completed.lock();
                 *out = Some(RenderedFrame {
                     width: req.width,
@@ -231,7 +226,6 @@ pub enum DioramaAction {
 }
 
 pub struct DioramaScene {
-    pub bundle: Arc<AssetBundle>,
     pub world: DioramaWorld,
     pub frame: Frame,
     pub profiles: Vec<Agent>,
@@ -267,17 +261,14 @@ pub struct DioramaScene {
 }
 
 impl DioramaScene {
-    pub async fn load(dist_dir: &Path) -> Result<Self, String> {
-        let full_bundle = AssetBundle::load(dist_dir)?;
-        let meta_bundle = Arc::new(full_bundle.metadata_only());
-        let mut world = DioramaWorld::new(&meta_bundle);
+    pub fn load() -> Result<Self, String> {
+        let mut world = DioramaWorld::new();
         world.camera.set_preset(CameraPreset::Village, true);
         world.set_show_routes(true);
         world.set_time_of_day(wall_clock_time_of_day(), true);
-        let worker = RenderWorker::init(full_bundle).await?;
+        let worker = RenderWorker::new();
         let now = Instant::now();
         let mut scene = Self {
-            bundle: meta_bundle,
             world,
             frame: Frame::default(),
             profiles: Vec::new(),
@@ -318,14 +309,10 @@ impl DioramaScene {
 
     #[cfg(test)]
     pub fn new_for_test(repo: Option<String>) -> Self {
-        let dist = Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../../assets/diorama"));
-        let full = AssetBundle::load(dist).expect("repo diorama assets");
-        let meta = Arc::new(full.metadata_only());
-        let mut world = DioramaWorld::new(&meta);
+        let mut world = DioramaWorld::new();
         world.camera.set_preset(CameraPreset::Village, true);
         let now = Instant::now();
         Self {
-            bundle: meta,
             world,
             frame: Frame::default(),
             profiles: Vec::new(),
@@ -838,7 +825,8 @@ impl DioramaScene {
 
         let size = (view_w.max(1.0), view_h.max(1.0));
         let scale = scale_factor.clamp(1.0, 2.0);
-        if self.view_size != size || (self.last_scale_factor - scale).abs() > 0.01 || self.world.camera.is_moving() {
+        let resized = self.view_size != size;
+        if resized || (self.last_scale_factor - scale).abs() > 0.01 || self.world.camera.is_moving() {
             self.last_camera_motion = now;
         }
         self.view_size = size;
@@ -853,8 +841,8 @@ impl DioramaScene {
             self.world.settle_all();
             false
         };
-        if stepped || self.changed_since_submit() {
-            self.refresh_anchors(false);
+        if resized || stepped || self.changed_since_submit() {
+            self.refresh_anchors(resized);
         }
 
         let Some(worker) = &self.worker else { return };
@@ -887,9 +875,8 @@ impl DioramaScene {
         }
 
         let aspect = self.view_size.0 / self.view_size.1.max(1.0);
-        let mut scene_input = prepare_scene_input(&self.world, &self.bundle, aspect);
-        scene_input.dof_mode = DofMode::Crisp;
-        let fp = scene_input.frame_fingerprint(rw, rh, RenderQuality::Interactive);
+        let scene_input = prepare_pixel_input(&self.world, aspect);
+        let fp = scene_input.frame_fingerprint(rw, rh);
         if self.latest_frame.is_some() && self.last_submitted_fingerprint == Some(fp) {
             self.skipped_idle_submits = self.skipped_idle_submits.saturating_add(1);
             return;
@@ -899,7 +886,6 @@ impl DioramaScene {
             scene_input,
             width: rw,
             height: rh,
-            quality: RenderQuality::Interactive,
         }) {
             self.last_submit = now;
             self.last_submitted_fingerprint = Some(fp);
@@ -947,7 +933,7 @@ impl DioramaScene {
 
     pub fn hover_at(&mut self, nx: f32, ny: f32) -> bool {
         let aspect = self.view_size.0 / self.view_size.1.max(1.0);
-        let hit = pick(&self.world, &self.bundle, nx.clamp(0.0, 1.0), ny.clamp(0.0, 1.0), aspect);
+        let hit = pick(&self.world, nx.clamp(0.0, 1.0), ny.clamp(0.0, 1.0), aspect);
         let next = match hit {
             DioramaHit::Ground => None,
             other => Some(other),
@@ -983,7 +969,7 @@ impl DioramaScene {
 
     pub fn click_at(&mut self, nx: f32, ny: f32, secondary: bool) -> DioramaAction {
         let aspect = self.view_size.0 / self.view_size.1.max(1.0);
-        let hit = pick(&self.world, &self.bundle, nx.clamp(0.0, 1.0), ny.clamp(0.0, 1.0), aspect);
+        let hit = pick(&self.world, nx.clamp(0.0, 1.0), ny.clamp(0.0, 1.0), aspect);
         self.world.selected = Some(hit.clone());
         self.touch();
         match hit {
@@ -1146,7 +1132,7 @@ impl DioramaScene {
 
     pub fn debug_state(&self) -> Value {
         json!({
-            "renderer": "diorama-wgpu",
+            "renderer": "diorama-pixel",
             "timeOfDay": format!("{:?}", self.world.time_of_day),
             "focusedBuilding": self.world.focused_building,
             "roofCutaway": self.world.roof_cutaway_open(),
@@ -1493,44 +1479,40 @@ mod tests {
     }
 
     #[test]
-    fn gpu_renderer_skips_duplicate_frames_and_hibernates_and_resumes_cleanly() {
-        let dist = Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../../assets/diorama"));
-        let Ok(mut scene) = v_core::rt::block_on(DioramaScene::load(dist)) else {
-            return;
-        };
+    fn pixel_renderer_skips_duplicate_frames_and_hibernates_and_resumes_cleanly() {
+        let mut scene = DioramaScene::load().expect("pure-rust pixel scene loads instantaneously");
         scene.world.settle_all();
 
         let worker = scene.worker.as_ref().expect("loaded scene has worker");
         let aspect = 640.0 / 400.0;
-        let mut input = prepare_scene_input(&scene.world, &scene.bundle, aspect);
-        input.dof_mode = DofMode::Crisp;
+        let input = prepare_pixel_input(&scene.world, aspect);
 
-        // First render allocates GPU targets & produces BGRA pixels.
+        // First render allocates pixel G-buffers & produces BGRA pixels.
         let first = worker
             .renderer
             .lock()
-            .render_bgra_if_changed(&input, 320, 200, RenderQuality::Interactive, Vec::new())
-            .expect("first GPU render");
+            .render_bgra_if_changed(&input, 320, 200, Vec::new())
+            .expect("first pixel render");
         assert!(first.is_some());
         let allocated_bytes = scene.estimated_target_bytes();
-        assert!(allocated_bytes > 0, "first render must allocate GPU targets");
+        assert!(allocated_bytes > 0, "first render must allocate pixel buffers");
 
-        // Identical static frame skips GPU encoding & MAP_READ completely.
+        // Identical static frame skips shading & upscaling completely.
         let second = worker
             .renderer
             .lock()
-            .render_bgra_if_changed(&input, 320, 200, RenderQuality::Interactive, Vec::new())
+            .render_bgra_if_changed(&input, 320, 200, Vec::new())
             .expect("second static check");
         assert!(second.is_none(), "identical static frame must be skipped");
         assert_eq!(scene.skipped_redundant_frames(), 1);
 
-        // Hibernating reclaims all transient GPU targets & readback buffers.
+        // Hibernating reclaims all cached pixel G-buffers cleanly.
         let reclaimed = scene.hibernate();
         assert_eq!(reclaimed, allocated_bytes);
         assert_eq!(scene.estimated_target_bytes(), 0);
         assert!(scene.is_hibernated());
 
-        // Waking and rendering recreates targets cleanly.
+        // Waking and rendering recreates buffers cleanly.
         assert!(scene.wake());
         let resumed = scene
             .worker
@@ -1538,8 +1520,8 @@ mod tests {
             .unwrap()
             .renderer
             .lock()
-            .render_bgra_if_changed(&input, 320, 200, RenderQuality::Interactive, Vec::new())
-            .expect("resumed GPU render");
+            .render_bgra_if_changed(&input, 320, 200, Vec::new())
+            .expect("resumed pixel render");
         assert!(resumed.is_some(), "post-hibernation frame must render fresh pixels");
         assert_eq!(scene.estimated_target_bytes(), allocated_bytes);
     }
