@@ -23,7 +23,9 @@ use crate::world::{DioramaHit, DioramaWorld, PlotStage, TimeOfDay, is_cutaway_bu
 use v_pixel::{FxSystem, WeatherKind};
 
 use actors::{PixelDecoration, PixelHelper, PixelPlot, draw_dynamic_world, helper_world_to_iso};
-use gbuf::{IsoProj, LightingScratch, PixelBuf, art_dims_for_aspect, iso_proj_from_world, shade_and_upscale_bgra, world_to_iso_uv};
+use gbuf::{
+    IsoProj, LightingScratch, PixelBuf, art_dims_for_aspect, iso_proj_from_world, paint_dynamic_sky, shade_and_upscale_bgra, sky_for_tod, world_to_iso_uv,
+};
 use iso_art::plot_iso_rect;
 use iso_town::bake_static_courtyard;
 use lighting::{atmosphere_for_tod, collect_scene_lights};
@@ -43,6 +45,8 @@ pub struct PixelSceneInput {
     pub prev_tod: TimeOfDay,
     pub tod_blend: f32,
     pub weather: WeatherKind,
+    pub prev_weather: WeatherKind,
+    pub weather_blend: f32,
     pub elapsed: f32,
     pub cutaway: bool,
     pub cat_awake: bool,
@@ -67,6 +71,8 @@ impl PixelSceneInput {
         self.time_of_day.key().hash(&mut h);
         self.prev_tod.key().hash(&mut h);
         self.weather.key().hash(&mut h);
+        self.prev_weather.key().hash(&mut h);
+        ((self.weather_blend * 100.0).round() as i32).hash(&mut h);
         ((self.tod_blend * 100.0).round() as i32).hash(&mut h);
         ((self.elapsed * 30.0).round() as i32).hash(&mut h);
         self.cutaway.hash(&mut h);
@@ -91,6 +97,8 @@ impl PixelSceneInput {
             ((a.u * 40.0).round() as i32).hash(&mut h);
             ((a.v * 40.0).round() as i32).hash(&mut h);
             ((a.walk_phase * 24.0).round() as i32).hash(&mut h);
+            ((a.dir_x * 10.0).round() as i32).hash(&mut h);
+            ((a.dir_z * 10.0).round() as i32).hash(&mut h);
             (a.anim_state as u8).hash(&mut h);
             a.highlighted.hash(&mut h);
         }
@@ -161,6 +169,7 @@ pub fn prepare_pixel_input(world: &DioramaWorld, aspect: f32) -> PixelSceneInput
                 anim_state: h.rig.state,
                 walk_phase: h.walk_phase,
                 dir_x: h.yaw_rad.sin(),
+                dir_z: h.yaw_rad.cos(),
                 highlighted,
             }
         })
@@ -204,6 +213,8 @@ pub fn prepare_pixel_input(world: &DioramaWorld, aspect: f32) -> PixelSceneInput
         prev_tod: world.prev_tod,
         tod_blend: world.tod_blend,
         weather: world.weather,
+        prev_weather: world.prev_weather,
+        weather_blend: world.weather_blend,
         elapsed: world.elapsed,
         cutaway: world.roof_cutaway_open,
         cat_awake: world.cat_pet_timer > 0.0,
@@ -303,11 +314,21 @@ impl PixelRenderer {
         let work = self.work_buf.get_or_insert_with(|| PixelBuf::new(art_w, art_h));
         work.copy_from(static_ref);
 
+        let w_blend = WeatherKind::blend_weights(input.prev_weather, input.weather, input.weather_blend);
+        paint_dynamic_sky(
+            work,
+            &sky_for_tod(input.prev_tod),
+            &sky_for_tod(input.time_of_day),
+            input.tod_blend,
+            w_blend.rain,
+            input.elapsed,
+        );
+
         draw_dynamic_world(
             work,
             &input.proj,
             input.time_of_day,
-            input.weather,
+            w_blend,
             input.elapsed,
             input.cat_awake,
             input.hovered_outline,
@@ -322,11 +343,12 @@ impl PixelRenderer {
             input.prev_tod,
             input.time_of_day,
             input.tod_blend,
+            w_blend.rain,
             input.elapsed,
             &input.plots,
             &input.helpers,
         );
-        let atmo = atmosphere_for_tod(input.prev_tod, input.time_of_day, input.tod_blend, input.weather, input.elapsed);
+        let atmo = atmosphere_for_tod(input.prev_tod, input.time_of_day, input.tod_blend, w_blend, input.elapsed);
         let t_shade = Instant::now();
         shade_and_upscale_bgra(work, &atmo, &lights, &mut self.lighting_scratch, w, h, &mut out_bgra);
         let total_ms = t0.elapsed().as_secs_f32() * 1000.0;
@@ -586,5 +608,26 @@ mod tests {
         let (nx, ny) = proj.to_norm(pu + pdu * 0.5, pv + pdv * 0.5, 6.0);
         let hit = pick_pixel(&world, nx, ny, aspect);
         assert!(matches!(hit, DioramaHit::Plot { index: 0, .. }), "expected plot 0, got {hit:?}");
+    }
+
+    #[test]
+    fn four_directional_animal_sprites_render_distinct_front_back_left_right_poses() {
+        use crate::rig::PuppetAnimState;
+        use sprites::{Facing, Species, draw_animal_helper};
+
+        assert_eq!(Facing::from_world_dir(0.0, 1.0, PuppetAnimState::Walk), Facing::Front);
+        assert_eq!(Facing::from_world_dir(-0.8, -0.8, PuppetAnimState::Walk), Facing::Back);
+        assert_eq!(Facing::from_world_dir(1.0, 0.0, PuppetAnimState::Walk), Facing::Right);
+        assert_eq!(Facing::from_world_dir(-1.0, 0.0, PuppetAnimState::Walk), Facing::Left);
+
+        let mut bufs = Vec::new();
+        for (dx, dz) in [(0.0_f32, 1.0_f32), (-0.8, -0.8), (1.0, 0.0), (-1.0, 0.0)] {
+            let mut pb = PixelBuf::new(40, 40);
+            draw_animal_helper(&mut pb, 20, 32, 1000, Species::Fox, PuppetAnimState::Walk, 0.25, 1.0, dx, dz, false, false);
+            bufs.push(pb.albedo);
+        }
+        assert_ne!(bufs[0], bufs[1], "Front and Back views must differ");
+        assert_ne!(bufs[0], bufs[2], "Front and Right side-profile views must differ");
+        assert_ne!(bufs[2], bufs[3], "Left and Right side-profile views must differ");
     }
 }

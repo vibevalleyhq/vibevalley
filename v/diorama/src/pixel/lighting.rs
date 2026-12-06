@@ -4,7 +4,7 @@ use super::actors::{PixelHelper, PixelPlot};
 use super::gbuf::{AtmosphereConfig, IsoProj, MoodLight, PointLight};
 use super::iso_art::plot_iso_rect;
 use crate::world::{PlotStage, TimeOfDay};
-use v_pixel::WeatherKind;
+use v_pixel::WeatherBlend;
 
 pub fn mood_for_tod(tod: TimeOfDay) -> MoodLight {
     match tod {
@@ -39,27 +39,33 @@ pub fn mood_for_tod(tod: TimeOfDay) -> MoodLight {
     }
 }
 
-pub fn atmosphere_for_tod(prev_tod: TimeOfDay, tod: TimeOfDay, tod_blend: f32, weather: WeatherKind, elapsed: f32) -> AtmosphereConfig {
+pub fn atmosphere_for_tod(prev_tod: TimeOfDay, tod: TimeOfDay, tod_blend: f32, weather: WeatherBlend, elapsed: f32) -> AtmosphereConfig {
     let mood = MoodLight::lerp(mood_for_tod(prev_tod), mood_for_tod(tod), tod_blend);
-    let wet = weather.wetness();
-    let (god_ray_strength, god_ray_color, god_ray_from_left) = if wet > 0.5 {
-        (0.0, [1.0, 0.85, 0.65], false)
-    } else {
-        match tod {
+    let wet = weather.rain.clamp(0.0, 1.0);
+    let clear_sky = (1.0 - wet).clamp(0.0, 1.0);
+    let god_ray_for = |t: TimeOfDay| -> (f32, [f32; 3], bool) {
+        match t {
             TimeOfDay::Dawn => (0.10, [1.0, 0.86, 0.64], true),
             TimeOfDay::Dusk => (0.12, [1.0, 0.68, 0.40], false),
             _ => (0.0, [1.0, 0.85, 0.65], false),
         }
     };
-    let cloud_shadow_strength = if wet > 0.5 {
-        0.0
-    } else {
-        match tod {
+    let (gr0, gc0, fl0) = god_ray_for(prev_tod);
+    let (gr1, gc1, fl1) = god_ray_for(tod);
+    let e = tod_blend.clamp(0.0, 1.0);
+    let god_ray_strength = (gr0 + (gr1 - gr0) * e) * clear_sky;
+    let god_ray_color = [gc0[0] + (gc1[0] - gc0[0]) * e, gc0[1] + (gc1[1] - gc0[1]) * e, gc0[2] + (gc1[2] - gc0[2]) * e];
+    let god_ray_from_left = if e < 0.5 && gr0 > 0.0 { fl0 } else { fl1 };
+
+    let cloud_for = |t: TimeOfDay| -> f32 {
+        match t {
             TimeOfDay::Noon => 0.09,
             TimeOfDay::Dawn => 0.05,
             _ => 0.0,
         }
     };
+    let cloud_shadow_strength = (cloud_for(prev_tod) + (cloud_for(tod) - cloud_for(prev_tod)) * e) * clear_sky;
+
     AtmosphereConfig {
         mood,
         god_ray_strength,
@@ -72,11 +78,13 @@ pub fn atmosphere_for_tod(prev_tod: TimeOfDay, tod: TimeOfDay, tod_blend: f32, w
 }
 
 /// Collects soft warm courtyard lanterns, window glows, harvest glows, Rabbit Lead's moving lantern, and the crimson radio beacon.
+#[allow(clippy::too_many_arguments)]
 pub fn collect_scene_lights(
     proj: &IsoProj,
     prev_tod: TimeOfDay,
     tod: TimeOfDay,
     tod_blend: f32,
+    rain_amount: f32,
     elapsed: f32,
     plots: &[PixelPlot],
     helpers: &[PixelHelper],
@@ -84,8 +92,8 @@ pub fn collect_scene_lights(
     let ml = MoodLight::lerp(mood_for_tod(prev_tod), mood_for_tod(tod), tod_blend);
     let mut lights = Vec::with_capacity(20);
     let warm = [1.0, 0.74, 0.40];
-    if ml.lamp_mul > 0.05 {
-        let lm = ml.lamp_mul;
+    let lm = ml.lamp_mul.max(rain_amount.clamp(0.0, 1.0) * 0.72);
+    if lm > 0.05 {
         for (lu, lv, lh, rad, inten) in [
             (2.4_f32, 3.6_f32, 22.0_f32, 66.0_f32, 0.38 * lm),
             (6.4, 3.2, 22.0, 62.0, 0.36 * lm),

@@ -335,6 +335,9 @@ impl Render for DioramaView {
                     "e" => {
                         d.cycle_weather();
                     }
+                    "t" => {
+                        d.toggle_timelapse();
+                    }
                     "m" => {
                         v.show_minimap = !v.show_minimap;
                     }

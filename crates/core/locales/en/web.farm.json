@@ -42,6 +42,7 @@
     "weatherClear": "Clear",
     "weatherBlossom": "Blossom",
     "weatherRain": "Rain",
+    "timelapse": "Flow",
     "minimap": "Map",
     "photoMode": "Photo",
     "photoHint": "Photo mode · Press F or Esc to exit"

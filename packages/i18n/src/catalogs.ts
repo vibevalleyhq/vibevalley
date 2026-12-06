@@ -1277,6 +1277,7 @@ export const catalogs = {
         weatherClear: "晴",
         weatherBlossom: "樱",
         weatherRain: "雨",
+        timelapse: "流光",
         minimap: "小图",
         photoMode: "拍照",
         photoHint: "拍照模式 · 按 F 或 Esc 退出",
@@ -6055,6 +6056,7 @@ export const catalogs = {
         weatherClear: "Clear",
         weatherBlossom: "Blossom",
         weatherRain: "Rain",
+        timelapse: "Flow",
         minimap: "Map",
         photoMode: "Photo",
         photoHint: "Photo mode · Press F or Esc to exit",
@@ -10948,6 +10950,7 @@ export interface Messages {
   "web.farm.hud.photoMode": undefined;
   "web.farm.hud.resetCamera": undefined;
   "web.farm.hud.shop": undefined;
+  "web.farm.hud.timelapse": undefined;
   "web.farm.hud.town": undefined;
   "web.farm.hud.village": undefined;
   "web.farm.hud.weatherBlossom": undefined;

@@ -56,6 +56,7 @@ fn hud_i18n_keys_resolve_in_zh_and_en() {
         hud_weather_label_key(WeatherKind::Clear),
         hud_weather_label_key(WeatherKind::Blossom),
         hud_weather_label_key(WeatherKind::Rain),
+        "web.farm.hud.timelapse",
         "web.farm.hud.minimap",
         "web.farm.hud.photoMode",
         "web.farm.hud.photoHint",

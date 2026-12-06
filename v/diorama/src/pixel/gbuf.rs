@@ -3,8 +3,8 @@
 
 pub use v_pixel::{
     AtmosphereConfig, Brush, IsoProj, LightingScratch, MAT_DEFAULT, MAT_FOLIAGE, MAT_ROOF, MAT_UNLIT, MAT_WATER, MoodLight, N_LEFT, N_RIGHT, N_ROOF_L,
-    N_ROOF_R, N_TOP, PixelBuf, PointLight, SideStyle, SkyPalette, TILE_H, TILE_W, TopStyle, draw_diamond_outline, hash2, iso_depth, paint_hip_roof,
-    paint_iso_box, paint_iso_top, paint_sky_backdrop, shade_and_upscale_bgra, value_noise, wind_gust,
+    N_ROOF_R, N_TOP, PixelBuf, PointLight, SideStyle, SkyPalette, TILE_H, TILE_W, TopStyle, WeatherBlend, draw_diamond_outline, hash2, iso_depth,
+    paint_dynamic_sky, paint_hip_roof, paint_iso_box, paint_iso_top, paint_sky_backdrop, shade_and_upscale_bgra, value_noise, wind_gust,
 };
 
 use crate::world::{DioramaWorld, TimeOfDay};

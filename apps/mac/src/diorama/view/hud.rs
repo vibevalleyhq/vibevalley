@@ -256,6 +256,7 @@ impl DioramaView {
             return None;
         };
         let active_tod = d.world.time_of_day;
+        let timelapse_on = d.world.timelapse;
         let active_weather = d.world.weather;
         let cutaway = d.world.roof_cutaway_open();
         let phone_open = d.phone.open;
@@ -364,7 +365,7 @@ impl DioramaView {
         ]
         .into_iter()
         .map(|tod| {
-            hud_pill(&palette, active_tod == tod)
+            hud_pill(&palette, !timelapse_on && active_tod == tod)
                 .on_mouse_up(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                 .on_mouse_down(
                     MouseButton::Left,
@@ -378,6 +379,19 @@ impl DioramaView {
                 )
                 .child(t(hud_tod_label_key(tod), &[]))
         });
+
+        let timelapse_button = hud_pill(&palette, timelapse_on)
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(|v, _, _, cx| {
+                    cx.stop_propagation();
+                    if let SceneState::Ready(d) = &mut v.scene {
+                        d.toggle_timelapse();
+                        cx.notify();
+                    }
+                }),
+            )
+            .child(t("web.farm.hud.timelapse", &[]));
 
         let weather_button = hud_pill(&palette, !matches!(active_weather, v_diorama::WeatherKind::Clear))
             .on_mouse_down(
@@ -438,6 +452,7 @@ impl DioramaView {
             .children(region_buttons)
             .child(hud_divider(&palette))
             .children(tod_buttons)
+            .child(timelapse_button)
             .child(hud_divider(&palette))
             .child(weather_button)
             .child(cutaway_button)

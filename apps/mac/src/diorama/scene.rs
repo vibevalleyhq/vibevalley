@@ -412,6 +412,13 @@ impl DioramaScene {
         self.touch();
     }
 
+    pub fn toggle_timelapse(&mut self) -> bool {
+        let on = self.world.toggle_timelapse();
+        self.sounds.push(HostSoundName::Tap);
+        self.touch();
+        on
+    }
+
     pub fn cycle_weather(&mut self) -> WeatherKind {
         let next = self.world.cycle_weather();
         self.sounds.push(match next {
@@ -1221,7 +1228,10 @@ impl DioramaScene {
         json!({
             "renderer": "diorama-pixel",
             "timeOfDay": format!("{:?}", self.world.time_of_day),
+            "todBlend": self.world.tod_blend,
+            "timelapse": self.world.timelapse,
             "weather": self.world.weather.key(),
+            "weatherBlend": self.world.weather_blend,
             "focusedBuilding": self.world.focused_building,
             "roofCutaway": self.world.roof_cutaway_open(),
             "plots": self.world.plots.len(),
@@ -1638,5 +1648,19 @@ mod tests {
         scene.world.fx.clear();
         scene.world.trigger_prop_fx("farm_well");
         assert!(scene.world.fx.is_active());
+
+        // Smooth weather crossfade ramps weather_blend from 0.0 -> 1.0 over 1.6s
+        scene.cycle_weather();
+        assert_eq!(scene.world.weather_blend, 0.0);
+        scene.world.step(0.05);
+        assert!(scene.world.weather_blend > 0.0 && scene.world.weather_blend < 1.0);
+
+        // Continuous timelapse glides across day-night phases without snapping
+        assert!(scene.toggle_timelapse());
+        let clock0 = scene.world.timelapse_clock;
+        for _ in 0..40 {
+            scene.world.step(0.05);
+        }
+        assert!(scene.world.timelapse_clock != clock0 && scene.world.has_active_motion());
     }
 }

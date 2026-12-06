@@ -1,8 +1,6 @@
 //! Static courtyard terrain & landmark assembly for the grand `20.0 × 17.5` Jiangnan water-town island.
 
-use super::gbuf::{
-    CLIFF, IsoProj, MAT_DEFAULT, MAT_WATER, MEADOW, PATH, PixelBuf, SOIL, SOIL_DR, STONE, TIMBER, WATER, iso_depth, paint_sky_backdrop, sky_for_tod,
-};
+use super::gbuf::{CLIFF, IsoProj, MAT_DEFAULT, MAT_WATER, MEADOW, PATH, PixelBuf, SOIL, SOIL_DR, STONE, TIMBER, WATER, iso_depth};
 use super::iso_art::{SideStyle, TopStyle, TreeKind, paint_iso_box, paint_iso_bridge, paint_iso_lantern, paint_iso_top, paint_iso_tree, plot_iso_rect};
 use super::iso_buildings::{paint_iso_stall, paint_iso_workshop, paint_jiangnan_study};
 use super::iso_landmarks::{paint_farm_well, paint_guild_hall, paint_jiangnan_library, paint_notice_board, paint_warehouse, paint_waterside_pavilion};
@@ -14,8 +12,7 @@ use crate::world::{PlotStage, TimeOfDay};
 /// + Guild Hall + Granary Warehouse + Twin Stalls + Waterside Pavilion + Peach & Willow Groves).
 pub fn bake_static_courtyard(pb: &mut PixelBuf, proj: &IsoProj, tod: TimeOfDay, plot_stages: &[PlotStage], cutaway: bool) {
     let lamps_on = !matches!(tod, TimeOfDay::Noon);
-    let sky = sky_for_tod(tod);
-    paint_sky_backdrop(pb, &sky);
+    // Sky is painted dynamically each frame behind `depth >= 65_000` for smooth timelapse & raincloud crossfades.
 
     // 1. Grand 20.0 × 17.5 cutaway floating island cliff slabs (West Bank, Central Canal Basin, East Bank)
     paint_iso_box(

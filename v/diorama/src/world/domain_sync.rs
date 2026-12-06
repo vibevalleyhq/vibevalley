@@ -83,6 +83,10 @@ impl DioramaWorld {
             prev_tod: TimeOfDay::Noon,
             tod_blend: 1.0,
             weather: WeatherKind::Clear,
+            prev_weather: WeatherKind::Clear,
+            weather_blend: 1.0,
+            timelapse: false,
+            timelapse_clock: 1.0,
             fx: FxSystem::new(),
             cat_pet_timer: 0.0,
             hovered: None,
@@ -361,7 +365,9 @@ impl DioramaWorld {
                 }
             }
         }
-        if let Some(tod) = sync.time_of_day {
+        if !self.timelapse
+            && let Some(tod) = sync.time_of_day
+        {
             self.set_time_of_day(tod, false);
         }
         self.apply_decorations_sync(sync.decorations);
@@ -530,6 +536,13 @@ impl DioramaWorld {
     }
 
     pub fn set_time_of_day(&mut self, tod: TimeOfDay, snap: bool) {
+        self.timelapse = false;
+        self.timelapse_clock = match tod {
+            TimeOfDay::Dawn => 0.0,
+            TimeOfDay::Noon => 1.0,
+            TimeOfDay::Dusk => 2.0,
+            TimeOfDay::Night => 3.0,
+        };
         if self.time_of_day == tod && !snap {
             return;
         }
@@ -538,11 +551,34 @@ impl DioramaWorld {
         self.tod_blend = if snap { 1.0 } else { 0.0 };
     }
 
+    pub fn set_timelapse(&mut self, enabled: bool) {
+        if self.timelapse == enabled {
+            return;
+        }
+        self.timelapse = enabled;
+        if enabled {
+            self.timelapse_clock = match self.time_of_day {
+                TimeOfDay::Dawn => 0.0,
+                TimeOfDay::Noon => 1.0,
+                TimeOfDay::Dusk => 2.0,
+                TimeOfDay::Night => 3.0,
+            };
+        }
+    }
+
+    pub fn toggle_timelapse(&mut self) -> bool {
+        let next = !self.timelapse;
+        self.set_timelapse(next);
+        next
+    }
+
     pub fn set_weather(&mut self, weather: WeatherKind) {
         if self.weather == weather {
             return;
         }
+        self.prev_weather = self.weather;
         self.weather = weather;
+        self.weather_blend = 0.0;
         self.pending_sounds.push(SoundKind::CardTap);
     }
 
@@ -761,7 +797,10 @@ impl DioramaWorld {
         self.settle_view();
         self.fx.clear();
         self.cat_pet_timer = 0.0;
+        self.prev_weather = WeatherKind::Clear;
         self.weather = WeatherKind::Clear;
+        self.weather_blend = 1.0;
+        self.timelapse = false;
         for helper in &mut self.helpers {
             helper.path.clear();
             helper.celebrate_timer = 0.0;

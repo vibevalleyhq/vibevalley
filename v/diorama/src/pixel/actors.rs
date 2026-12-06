@@ -11,7 +11,7 @@ use super::iso_art::{TreeKind, paint_iso_lantern, paint_iso_tree, plot_iso_rect}
 use super::sprites::{draw_animal_helper, species_for_helper};
 use crate::rig::PuppetAnimState;
 use crate::world::{PlotStage, TimeOfDay};
-use v_pixel::{FxSystem, WeatherKind, draw_weather_overlay};
+use v_pixel::{FxSystem, WeatherBlend, draw_weather_overlay};
 
 #[derive(Clone, Debug)]
 pub struct PixelPlot {
@@ -32,6 +32,7 @@ pub struct PixelHelper {
     pub anim_state: PuppetAnimState,
     pub walk_phase: f32,
     pub dir_x: f32,
+    pub dir_z: f32,
     pub highlighted: bool,
 }
 
@@ -200,7 +201,7 @@ pub fn draw_dynamic_world(
     pb: &mut PixelBuf,
     proj: &IsoProj,
     tod: TimeOfDay,
-    weather: WeatherKind,
+    weather: WeatherBlend,
     elapsed: f32,
     cat_awake: bool,
     hovered_outline: Option<(f32, f32, f32, f32, f32)>,
@@ -209,8 +210,8 @@ pub fn draw_dynamic_world(
     decorations: &[PixelDecoration],
     fx: &FxSystem,
 ) {
-    let lamps_on = !matches!(tod, TimeOfDay::Noon);
-    let is_raining = matches!(weather, WeatherKind::Rain);
+    let lamps_on = !matches!(tod, TimeOfDay::Noon) || weather.rain > 0.35;
+    let is_raining = weather.rain > 0.25;
 
     // 1. Unlocked shop decorations placed cleanly on the island!
     for (idx, d) in decorations.iter().enumerate() {
@@ -336,7 +337,20 @@ pub fn draw_dynamic_world(
         let (sx, sy) = proj.iso(h.u, h.v, h.h + 0.5);
         let z_a = iso_depth(h.u, h.v, h.h + 14.0, -0.012);
         let species = species_for_helper(&h.id, &h.asset);
-        draw_animal_helper(pb, sx, sy, z_a, species, h.anim_state, h.walk_phase, elapsed, h.dir_x, lamps_on, is_raining);
+        draw_animal_helper(
+            pb,
+            sx,
+            sy,
+            z_a,
+            species,
+            h.anim_state,
+            h.walk_phase,
+            elapsed,
+            h.dir_x,
+            h.dir_z,
+            lamps_on,
+            is_raining,
+        );
         if h.highlighted {
             pb.brush.depth = 1_550;
             pb.brush.emis = 105;
