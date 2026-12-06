@@ -7,8 +7,13 @@ use std::collections::hash_map::RandomState;
 use std::hash::{BuildHasher as _, Hash};
 use std::num::NonZeroUsize;
 
-use crate::cache::CacheStats;
-use crate::crypt::sha256_bytes;
+use sha2::{Digest as _, Sha256};
+
+use crate::CacheStats;
+
+fn sha256_bytes(bytes: &[u8]) -> [u8; 32] {
+    Sha256::digest(bytes).into()
+}
 
 /// Combined entry-count and byte-budget diagnostics for [`ByteWeightedLruCache`].
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -354,21 +359,21 @@ macro_rules! define_byte_cache {
         byte_stats: $byte_stats_fn:ident,
         clear: $clear_fn:ident $(,)?
     ) => {
-        fn $cache_fn() -> &'static std::sync::Mutex<$crate::cache::ByteWeightedLruCache<$key, $val>> {
-            static CACHE: std::sync::OnceLock<std::sync::Mutex<$crate::cache::ByteWeightedLruCache<$key, $val>>> = std::sync::OnceLock::new();
+        fn $cache_fn() -> &'static std::sync::Mutex<$crate::ByteWeightedLruCache<$key, $val>> {
+            static CACHE: std::sync::OnceLock<std::sync::Mutex<$crate::ByteWeightedLruCache<$key, $val>>> = std::sync::OnceLock::new();
             CACHE.get_or_init(|| {
-                std::sync::Mutex::new($crate::cache::ByteWeightedLruCache::new(
+                std::sync::Mutex::new($crate::ByteWeightedLruCache::new(
                     std::num::NonZeroUsize::new($cap).expect("non-zero capacity"),
                     std::num::NonZeroUsize::new($max_bytes).expect("non-zero byte budget"),
                 ))
             })
         }
 
-        pub fn $stats_fn() -> $crate::cache::CacheStats {
+        pub fn $stats_fn() -> $crate::CacheStats {
             $cache_fn().lock().unwrap_or_else(|p| p.into_inner()).stats()
         }
 
-        pub fn $byte_stats_fn() -> $crate::cache::ByteCacheStats {
+        pub fn $byte_stats_fn() -> $crate::ByteCacheStats {
             $cache_fn().lock().unwrap_or_else(|p| p.into_inner()).byte_stats()
         }
 

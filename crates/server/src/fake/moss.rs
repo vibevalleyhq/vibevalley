@@ -92,7 +92,7 @@ async fn never(timeout: Duration, cancel: CancellationToken) -> Result<Response,
 /// Synthesizes a 440 Hz tone as 24 kHz mono 16-bit WAV.
 pub fn wav(samples: usize) -> Vec<u8> {
     let rate: u32 = 24000;
-    let mut b = v_core::audio::wav_with_header_pcm16(rate, 1, (samples * 2) as u32);
+    let mut b = v_audio::wav_with_header_pcm16(rate, 1, (samples * 2) as u32);
     for i in 0..samples {
         let v = ((i as f64 * 2.0 * std::f64::consts::PI * 440.0 / rate as f64).sin() * 4096.0).round() as i16;
         b.extend_from_slice(&v.to_le_bytes());

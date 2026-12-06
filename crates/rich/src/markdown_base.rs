@@ -21,11 +21,12 @@ use nsh_base::text_view::{
 use nsh_core::element::{ImageSrc, image_size};
 use nsh_core::keymap::Modifiers;
 use nsh_core::prelude::*;
-use v_core::cache::hash_str;
+use v_cache::hash_str;
 
 pub use crate::markdown_ext::{PATTERN_NOTE, VvMarkdownSize};
 use crate::markdown_ext::{build_vv_text_view_parts, parse_note_node_attrs, render_issue_chip, render_note_pill};
 use crate::stream_doc::{LIVE_FENCE_NODE_NAME, StreamDocEngine};
+use v_cache::ByteWeightedLruCache;
 use v_component::canvas::vv_canvas;
 use v_component::chart::vv_chart;
 pub(crate) use v_component::code_block::VvCodeCopyEvent;
@@ -34,7 +35,6 @@ pub(crate) use v_component::diagram::VvDiagramPressEvent;
 use v_component::diagram::vv_diagram;
 use v_component::math::render_math_element;
 use v_component::theme::{AdaptiveUi, CODE_FONT_MONO};
-use v_core::cache::ByteWeightedLruCache;
 use v_markdown::{AdaptiveStreamPacer, repair_partial_json};
 
 /// Pattern for `#12` issue references outside code and links.

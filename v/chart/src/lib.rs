@@ -1,3 +1,29 @@
+macro_rules! mirror_enum {
+    (
+        $vis:vis fn $name:ident($src:ty) -> Option<$dst:ty> { $($variant:ident),+ $(,)? }
+        extra { $($pat:pat => $expr:expr),+ $(,)? }
+    ) => {
+        $vis fn $name(value: $src) -> Option<$dst> {
+            match value {
+                $(<$src>::$variant => Some(<$dst>::$variant),)+
+                $($pat => $expr,)+
+            }
+        }
+    };
+    (
+        $vis:vis fn $name:ident($src:ty) -> $dst:ty { $($variant:ident),+ $(,)? }
+        extra { $($pat:pat => $expr:expr),+ $(,)? }
+    ) => {
+        $vis fn $name(value: $src) -> $dst {
+            match value {
+                $(<$src>::$variant => <$dst>::$variant,)+
+                $($pat => $expr,)+
+            }
+        }
+    };
+}
+pub(crate) use mirror_enum;
+
 pub mod color;
 pub mod error;
 pub mod hit_map;

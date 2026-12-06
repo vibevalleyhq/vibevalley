@@ -25,6 +25,7 @@ team = [
 loom = ["dep:loom", "v-core/loom"]
 
 [dependencies]
+v-audio = { workspace = true }
 v-core = { workspace = true }
 v-gfx = { workspace = true }
 v-db = { workspace = true }

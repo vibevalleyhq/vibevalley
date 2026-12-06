@@ -8,7 +8,10 @@ Architecture, invariants, and design rationale live in [docs/subsystems/kit.md](
 
 | Crate | Path | Responsibility |
 |---|---|---|
-| `v-core` | `v/core` | Application lifecycle, events, broadcast, queues, schedules, caches, concurrency (`loom`), `fs`, `git`, `process`, local/memory storage, `audio` WAV helpers, virtual `Clock` |
+| `v-geom` | `v/geom` | Minimal 2D Euclidean geometry primitives (`Point2`, `Vec2`, `Rect2`, rotation, bounding boxes; `serde`-only, zero `v-core`) |
+| `v-audio` | `v/audio` | Zero-dependency pure-Rust PCM16 WAV header and audio encoding primitives |
+| `v-cache` | `v/cache` | Pure-sync bounded `LruCache`, `ShardedLruCache`, and `ByteWeightedLruCache` (`define_byte_cache!`, SHA-256 digests; zero `v-core`/Tokio) |
+| `v-core` | `v/core` | Application lifecycle, events, broadcast, queues, schedules, clock-aware/async caches, concurrency (`loom`), `fs`, `git`, `process`, local/memory storage, virtual `Clock` |
 | `v-net` | `v/net` | HTTP client (`reqwest` + SSE), `axum` web facade & `TestServer`, WebSockets (`tokio-tungstenite`), gateway RPC/`FeedHub`/bridge/remote pairing, S3 SigV4 storage |
 | `v-db` | `v/db` | SQLite WAL split pools & optional `postgres` pool, `QuerySpec`/`SqlQueryBuilder`, CAS transactions (`TxContext`, `PostCommitHooks`), `SqlOutbox`, `SeqAllocator`, schema verifier |
 | `v-vfs` | `v/vfs` | `.gitignore`-aware directory walker, parallel `grep-*` content search, `nucleo` fuzzy file index, debounced filesystem watcher, multi-language LOC counter |
@@ -29,7 +32,7 @@ Architecture, invariants, and design rationale live in [docs/subsystems/kit.md](
 ## Verification
 
 ```bash
-cargo test -p v-core -p v-net -p v-db -p v-vfs -p v-term -p v-oar -p v-agent -p v-shiki -p v-pele -p v-chart -p v-canvas -p v-genui -p v-markdown -p v-component -p v-whiteboard -p v-gfx -p v-diorama
+cargo test -p v-geom -p v-audio -p v-cache -p v-core -p v-net -p v-db -p v-vfs -p v-term -p v-oar -p v-agent -p v-shiki -p v-pele -p v-chart -p v-canvas -p v-genui -p v-markdown -p v-component -p v-whiteboard -p v-gfx -p v-diorama
 just rust-loom v-core
 just rust-loom v-oar
 ```

@@ -6,7 +6,7 @@
 use std::f64::consts::TAU;
 use std::fmt::Write as _;
 
-pub use v_core::geom::{Point2, Rect2, Vec2};
+pub use v_geom::{Point2, Rect2, Vec2};
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct CubicSegment {

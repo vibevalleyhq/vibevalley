@@ -15,7 +15,7 @@ use std::time::{Duration, Instant};
 
 use nsh_base::editor::{EditorHighlighter, EditorText, EditorTextEdit, EditorToken, EditorTokens, register_highlighter, register_language};
 
-use v_core::cache::{digest_hash, digest_key};
+use v_cache::{digest_hash, digest_key};
 use v_shiki::{
     EncodedTokenAttributes, FontStyle, Grammar, Highlighter, OnigEngine, RawGrammar, RawTheme, Rgba, ShikiError, StateStack, StyledSpan, Theme, is_plain_lang,
     normalize_theme, parse_grammar_json, parse_theme_json, split_lines,
@@ -317,7 +317,7 @@ fn highlighted_code_bytes(code: &HighlightedCode) -> usize {
     std::mem::size_of::<HighlightedCode>() + code.theme_name.len() + lines_bytes + 64
 }
 
-v_core::define_byte_cache! {
+v_cache::define_byte_cache! {
     cache: code_cache(CodeCacheKey, Arc<HighlightedCode>, CODE_CACHE_CAPACITY, CODE_CACHE_MAX_BYTES),
     stats: code_highlight_cache_stats,
     byte_stats: code_highlight_cache_byte_stats,

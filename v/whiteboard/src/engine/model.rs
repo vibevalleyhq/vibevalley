@@ -36,7 +36,7 @@ impl From<String> for ElementId {
     }
 }
 
-pub use v_core::geom::{Point2, Rect2, Vec2, rotate_point, rotated_bbox, unrotate_point};
+pub use v_geom::{Point2, Rect2, Vec2, rotate_point, rotated_bbox, unrotate_point};
 
 /// Preserves unrecognized wire fields across codec round-trips without exposing JSON inside the engine.
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]

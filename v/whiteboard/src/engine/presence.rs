@@ -1,5 +1,5 @@
 use serde::{Deserialize, Serialize};
-use v_core::geom::{Point2, Rect2};
+use v_geom::{Point2, Rect2};
 
 use super::model::ElementId;
 

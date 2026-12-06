@@ -6,6 +6,7 @@ license.workspace = true
 description = "VibeValley's L1 media domain: audio/container validation, MOSS vendor pipelines, media job state machine, speech streams, and media library"
 
 [dependencies]
+v-audio = { workspace = true }
 v-core = { workspace = true }
 v-net = { workspace = true }
 base64 = { workspace = true }

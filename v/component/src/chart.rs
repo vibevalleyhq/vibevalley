@@ -13,8 +13,8 @@ use std::time::{Duration, Instant};
 
 use nsh_core::element::ImageSrc;
 use nsh_core::prelude::*;
+use v_cache::{digest_hash, digest_key};
 use v_chart::{ChartHitMap, ChartSeriesMeta, ChartSpec, LegendPosition, RenderOptions, ThemeMode as ChartThemeMode};
-use v_core::cache::{digest_hash, digest_key};
 
 pub use crate::chart_hit::vv_chart_palette;
 use crate::chart_hit::{
@@ -87,7 +87,7 @@ fn chart_entry_bytes(out: &RenderedSvg) -> usize {
         + 128
 }
 
-v_core::define_byte_cache! {
+v_cache::define_byte_cache! {
     cache: chart_cache(ChartCacheKey, Arc<RenderedSvg>, CHART_CACHE_CAPACITY, CHART_CACHE_MAX_BYTES),
     stats: chart_cache_stats,
     byte_stats: chart_cache_byte_stats,

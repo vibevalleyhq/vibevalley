@@ -34,10 +34,10 @@ name = "widget_sandbox"
 path = "tests/widget_sandbox.rs"
 
 [dependencies]
+v-cache = { workspace = true }
 v-canvas = { workspace = true }
 v-chart = { workspace = true }
 v-component = { workspace = true }
-v-core = { workspace = true }
 v-genui = { workspace = true }
 v-markdown = { workspace = true }
 nsh-base = { workspace = true, features = ["editor", "rich-editor"] }

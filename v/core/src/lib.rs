@@ -19,7 +19,6 @@
 
 #[cfg(feature = "rt")]
 pub mod app;
-pub mod audio;
 pub mod auth;
 #[cfg(feature = "rt")]
 pub mod broadcast;
@@ -30,7 +29,6 @@ pub mod crypt;
 pub mod events;
 #[cfg(feature = "rt")]
 pub mod fs;
-pub mod geom;
 #[cfg(feature = "rt")]
 pub mod git;
 pub mod id;

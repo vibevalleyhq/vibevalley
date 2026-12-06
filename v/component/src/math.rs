@@ -19,8 +19,8 @@ use ratex_font::FontId;
 use ratex_layout::{LayoutOptions, layout, to_display_list, validate_layout};
 use ratex_types::{Color as TexColor, DisplayItem, DisplayList, MathStyle, PathCommand};
 #[cfg(test)]
-use v_core::cache::ByteCacheStats;
-use v_core::cache::{ByteWeightedLruCache, digest_hash, digest_key};
+use v_cache::ByteCacheStats;
+use v_cache::{ByteWeightedLruCache, digest_hash, digest_key};
 
 /// Math axis height above baseline in ems (KaTeX's 0.25), used to center inline formulas on x-height.
 const AXIS_EM: f64 = 0.25;

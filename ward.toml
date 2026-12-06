@@ -57,44 +57,59 @@ forbid = ["tokio", "sqlx", "sea-orm", "reqwest", "axum", "vibevalley-server", "v
 fix = "Keep `crates/core` pure and free of async runtimes, SQL, and higher domain crates."
 
 [[guard.crate_layer_bans]]
+manifest = "v/geom/Cargo.toml"
+forbid = ["tokio", "tokio-util", "sqlx", "sea-orm", "reqwest", "axum", "nsh-core", "nsh-base", "v-core", "vibevalley-"]
+fix = "Keep `v/geom` as a minimal pure-Rust 2D geometry primitive crate with zero `v-core`, runtime, UI, or product dependencies."
+
+[[guard.crate_layer_bans]]
+manifest = "v/audio/Cargo.toml"
+forbid = ["tokio", "tokio-util", "sqlx", "sea-orm", "reqwest", "axum", "nsh-core", "nsh-base", "v-core", "vibevalley-"]
+fix = "Keep `v/audio` as a zero-dependency pure-Rust PCM/WAV encoding crate."
+
+[[guard.crate_layer_bans]]
+manifest = "v/cache/Cargo.toml"
+forbid = ["tokio", "tokio-util", "sqlx", "sea-orm", "reqwest", "axum", "nsh-core", "nsh-base", "v-core", "vibevalley-"]
+fix = "Keep `v/cache` as a pure-sync bounded LRU and byte-weighted cache crate with zero `v-core`, async runtime, UI, or product dependencies."
+
+[[guard.crate_layer_bans]]
 manifest = "v/gfx/Cargo.toml"
-forbid = ["tokio", "tokio-util", "sqlx", "sea-orm", "reqwest", "axum"]
-fix = "Keep `v/gfx` pure sync on `v-core` with `default-features = false`."
+forbid = ["tokio", "tokio-util", "sqlx", "sea-orm", "reqwest", "axum", "v-core", "vibevalley-"]
+fix = "Keep `v/gfx` pure sync on `v-geom` with zero `v-core` or async runtime dependencies."
 
 [[guard.crate_layer_bans]]
 manifest = "v/diorama/Cargo.toml"
-forbid = ["tokio", "tokio-util", "sqlx", "sea-orm", "reqwest", "axum"]
-fix = "Keep `v/diorama` pure sync on `v-core` with `default-features = false`."
+forbid = ["tokio", "tokio-util", "sqlx", "sea-orm", "reqwest", "axum", "v-core", "vibevalley-"]
+fix = "Keep `v/diorama` pure sync on `v-audio` with zero `v-core` or async runtime dependencies."
 
 [[guard.crate_layer_bans]]
 manifest = "v/chart/Cargo.toml"
-forbid = ["tokio", "tokio-util", "sqlx", "sea-orm", "reqwest", "axum", "nsh-core", "nsh-base", "vibevalley-"]
-fix = "Keep `v/chart` as a pure headless sync interactive chart engine with zero UI or product dependencies."
+forbid = ["tokio", "tokio-util", "sqlx", "sea-orm", "reqwest", "axum", "nsh-core", "nsh-base", "v-core", "vibevalley-"]
+fix = "Keep `v/chart` as a pure headless sync interactive chart engine with zero `v-core`, UI, or product dependencies."
 
 [[guard.crate_layer_bans]]
 manifest = "v/canvas/Cargo.toml"
-forbid = ["tokio", "tokio-util", "sqlx", "sea-orm", "reqwest", "axum", "nsh-core", "nsh-base", "vibevalley-"]
-fix = "Keep `v/canvas` as a pure headless sync JSON Canvas engine with zero UI or product dependencies."
+forbid = ["tokio", "tokio-util", "sqlx", "sea-orm", "reqwest", "axum", "nsh-core", "nsh-base", "v-core", "vibevalley-"]
+fix = "Keep `v/canvas` as a pure headless sync JSON Canvas engine with zero `v-core`, UI, or product dependencies."
 
 [[guard.crate_layer_bans]]
 manifest = "v/genui/Cargo.toml"
-forbid = ["tokio", "tokio-util", "sqlx", "sea-orm", "reqwest", "axum", "nsh-core", "nsh-base", "vibevalley-"]
-fix = "Keep `v/genui` as a pure headless sync declarative GenUI runtime with zero UI or product dependencies."
+forbid = ["tokio", "tokio-util", "sqlx", "sea-orm", "reqwest", "axum", "nsh-core", "nsh-base", "v-core", "vibevalley-"]
+fix = "Keep `v/genui` as a pure headless sync declarative GenUI runtime with zero `v-core`, UI, or product dependencies."
 
 [[guard.crate_layer_bans]]
 manifest = "v/markdown/Cargo.toml"
-forbid = ["tokio", "tokio-util", "sqlx", "sea-orm", "reqwest", "axum", "nsh-core", "nsh-base", "vibevalley-"]
-fix = "Keep `v/markdown` as a pure headless sync streaming Markdown & inline parsing engine with zero UI or product dependencies."
+forbid = ["tokio", "tokio-util", "sqlx", "sea-orm", "reqwest", "axum", "nsh-core", "nsh-base", "v-core", "vibevalley-"]
+fix = "Keep `v/markdown` as a pure headless sync streaming Markdown & inline parsing engine with zero `v-core`, UI, or product dependencies."
 
 [[guard.crate_layer_bans]]
 manifest = "v/component/Cargo.toml"
-forbid = ["sqlx", "sea-orm", "reqwest", "axum", "vibevalley-"]
-fix = "Keep `v/component` domain-agnostic with zero VibeValley product, SQL, or server dependencies."
+forbid = ["sqlx", "sea-orm", "reqwest", "axum", "v-core", "vibevalley-"]
+fix = "Keep `v/component` domain-agnostic on `v-cache` with zero `v-core`, VibeValley product, SQL, or server dependencies."
 
 [[guard.crate_layer_bans]]
 manifest = "v/whiteboard/Cargo.toml"
-forbid = ["tokio", "tokio-util", "sqlx", "sea-orm", "reqwest", "axum", "vibevalley-"]
-fix = "Keep `v/whiteboard` pure sync on `v-core` with `default-features = false` and zero VibeValley product dependencies."
+forbid = ["tokio", "tokio-util", "sqlx", "sea-orm", "reqwest", "axum", "v-core", "vibevalley-"]
+fix = "Keep `v/whiteboard` pure sync on `v-geom` / `v-cache` with zero `v-core` or VibeValley product dependencies."
 
 [[guard.crate_layer_bans]]
 manifest = "crates/note/Cargo.toml"
@@ -1295,6 +1310,7 @@ inputs = [
   "crates/core/",
   "crates/note/",
   "crates/protocol/",
+  "v/cache/",
   "v/core/",
   "v/pele/",
   "v/shiki/",

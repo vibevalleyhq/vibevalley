@@ -9,8 +9,8 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 use nsh_core::element::ImageSrc;
 use nsh_core::prelude::*;
+use v_cache::{digest_hash, digest_key};
 use v_canvas::{Canvas, PresetSwatch as CanvasPresetSwatch, Rgba8 as CanvasRgba8, SvgRenderOptions, SvgTheme, ThemePalette as CanvasThemePalette, render_svg};
-use v_core::cache::{digest_hash, digest_key};
 
 use crate::code_block::vv_code_block;
 use crate::highlight::run_offloaded;
@@ -180,7 +180,7 @@ fn canvas_entry_bytes(entry: &CanvasCacheEntry) -> usize {
     }
 }
 
-v_core::define_byte_cache! {
+v_cache::define_byte_cache! {
     cache: canvas_cache(CanvasCacheKey, CanvasCacheEntry, CANVAS_CACHE_CAPACITY, CANVAS_CACHE_MAX_BYTES),
     stats: canvas_cache_stats,
     byte_stats: canvas_cache_byte_stats,

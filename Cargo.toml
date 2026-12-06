@@ -1,6 +1,9 @@
 [workspace]
 resolver = "3"
 members = [
+  "v/geom",
+  "v/audio",
+  "v/cache",
   "v/core",
   "v/net",
   "v/db",
@@ -100,16 +103,16 @@ url = "2.5.9"
 usvg = { version = "0.48.1", default-features = false }
 uuid = { version = "1.29.3", features = ["v4", "v7"] }
 v-agent = { path = "v/agent" }
-vibevalley-agent = { path = "crates/agent" }
-vibevalley-core = { path = "crates/core" }
-v-diorama = { path = "v/diorama" }
-vibevalley-env = { path = "crates/env" }
+v-audio = { path = "v/audio" }
+v-cache = { path = "v/cache" }
 v-canvas = { path = "v/canvas" }
 v-chart = { path = "v/chart" }
 v-component = { path = "v/component" }
 v-core = { path = "v/core" }
 v-db = { path = "v/db" }
+v-diorama = { path = "v/diorama" }
 v-genui = { path = "v/genui" }
+v-geom = { path = "v/geom" }
 v-markdown = { path = "v/markdown" }
 v-net = { path = "v/net" }
 vibevalley-media = { path = "crates/media" }
@@ -120,6 +123,9 @@ v-gfx = { path = "v/gfx" }
 v-term = { path = "v/term" }
 v-vfs = { path = "v/vfs" }
 v-whiteboard = { path = "v/whiteboard" }
+vibevalley-agent = { path = "crates/agent" }
+vibevalley-core = { path = "crates/core" }
+vibevalley-env = { path = "crates/env" }
 vibevalley-protocol = { path = "crates/protocol" }
 vibevalley-rich = { path = "crates/rich" }
 vibevalley-server = { path = "crates/server" }

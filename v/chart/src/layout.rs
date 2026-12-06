@@ -74,7 +74,7 @@ pub enum ResolvedLegend {
     None,
 }
 
-v_core::mirror_enum!(
+crate::mirror_enum!(
     fn explicit_legend_position(LegendPosition) -> Option<ResolvedLegend> {
         Top, Bottom, Right, None
     }

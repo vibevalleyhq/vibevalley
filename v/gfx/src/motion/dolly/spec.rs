@@ -27,12 +27,6 @@ impl fmt::Display for DollyError {
 
 impl std::error::Error for DollyError {}
 
-impl v_core::core::fault::Reportable for DollyError {
-    fn error_class(&self) -> v_core::core::fault::ErrorClass {
-        v_core::core::fault::ErrorClass::InvalidInput
-    }
-}
-
 #[derive(Debug, Clone, PartialEq)]
 pub enum DollySourceKind {
     Json(Box<DollySceneSpec>),

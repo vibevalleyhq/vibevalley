@@ -39,6 +39,7 @@ pub use markdown_attachments::{VvMarkdownAttachmentImage, VvMarkdownSegment};
 pub use markdown_base::{CHANNEL_MARKDOWN_BLOCK_LANGUAGES, PATTERN_NOTE};
 pub use pinyin::VvPinyin;
 pub use stream_doc::{StreamDocEngine, StreamDocUpdate};
+pub use v_cache::CacheStats;
 pub use v_component::{
     ASYNC_CANVAS_BYTE_THRESHOLD, ASYNC_CHART_BYTE_THRESHOLD, ASYNC_HIGHLIGHT_BYTE_THRESHOLD, ASYNC_HIGHLIGHT_LINE_THRESHOLD, AdaptiveUi, BUNDLED_GRAMMARS,
     BundledGrammar, CODE_FONT_MONO, CODE_LINE_HEIGHT, CanvasRenderError, CodeSpan, DEFAULT_FOLD_LINES, DEFAULT_ICON_SIZE, DEFAULT_OVERSCAN_ROWS,
@@ -72,7 +73,6 @@ pub use v_component::{
     vv_chart_palette, vv_code_block, vv_diagram, vv_doc_table, vv_icon, vv_pele_palette, vv_shiki_dark_theme, vv_shiki_light_theme, vv_svg_stage, vv_timeline,
     vv_trajectory, wire,
 };
-pub use v_core::cache::CacheStats;
 pub use v_pele::{DiagramConnectivity, DiagramEdgeHit, DiagramHitMap, DiagramLinkTarget, DiagramNodeHit, StreamingMermaidPrefix, repair_streaming_prefix};
 pub use widget::{
     VvWidget, VvWidgetActionEvent, VvWidgetActionPayload, VvWidgetElement, VvWidgetEvent, VvWidgetProps, VvWidgetStateEvent, WidgetAction, WidgetContextInfo,

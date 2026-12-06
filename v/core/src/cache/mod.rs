@@ -1,17 +1,17 @@
 //! Bounded in-memory caches requiring explicit `NonZeroUsize` capacity.
+//!
+//! Pure-sync LRU & byte-weighted cache primitives live in [`v_cache`]; this module adds
+//! clock-aware [`TtlCache`], async [`Cache`], and singleflight [`ReadThrough`].
 
-pub mod byte_cache;
 #[cfg(feature = "rt")]
 pub mod loader;
-pub mod lru;
 #[cfg(feature = "rt")]
 pub mod store;
 pub mod ttl;
 
-pub use byte_cache::{ByteCacheStats, ByteWeightedLruCache, digest_hash, digest_key};
 #[cfg(feature = "rt")]
 pub use loader::ReadThrough;
-pub use lru::{CacheStats, LruCache, ShardedLruCache, hash_str};
 #[cfg(feature = "rt")]
 pub use store::{Cache, CacheBuilder, IntoCapacity, builder, store};
 pub use ttl::TtlCache;
+pub use v_cache::{ByteCacheStats, ByteWeightedLruCache, CacheStats, LruCache, ShardedLruCache, digest_hash, digest_key, hash_str, lru};

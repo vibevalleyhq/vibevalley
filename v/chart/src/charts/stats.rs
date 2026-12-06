@@ -8,7 +8,7 @@ use crate::scale::{NumericScale, format_value, nice_number};
 use crate::spec::{AxisScale, BarOrientation, BoxStats, BoxplotSpec, ChartSpec, HistogramMode, HistogramSpec, NumberFormat};
 use crate::svg::{BarRoundEnd, Paint, SvgBuilder, TextAnchor, TextStyle, rounded_bar_path};
 
-v_core::mirror_enum!(
+crate::mirror_enum!(
     fn default_histogram_y_format(HistogramMode) -> NumberFormat {
         Percent
     }

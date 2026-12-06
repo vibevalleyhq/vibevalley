@@ -258,7 +258,7 @@ pub fn synthesize_wav(spec: &FoleySpec, kind: SoundKind, seed: u64) -> Vec<u8> {
         samples.push((clipped * i16::MAX as f32).round() as i16);
     }
 
-    v_core::audio::encode_wav_pcm16(sr, 1, &samples)
+    v_audio::encode_wav_pcm16(sr, 1, &samples)
 }
 
 #[cfg(test)]

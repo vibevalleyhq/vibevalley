@@ -146,7 +146,7 @@ fn map_anchor_side(side: AnchorSide) -> Side {
     }
 }
 
-v_core::mirror_enum!(
+crate::mirror_enum!(
     fn map_head(ArrowHead) -> End {
         None
     }
