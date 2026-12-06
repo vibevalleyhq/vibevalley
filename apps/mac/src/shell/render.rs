@@ -280,6 +280,9 @@ impl Render for Shell {
                             if e.button == MouseButton::Left
                                 && (s.chrome.modal_overlay || !s.chrome.point_in_native_surface(f32::from(e.position.x), f32::from(e.position.y)))
                             {
+                                if f32::from(e.position.x) <= s.chrome.global_rail_width {
+                                    crate::hosted::perf::mark_rail_click();
+                                }
                                 let wb_focus = s.chrome.workbench.read(cx).focus_handle(cx);
                                 if !wb_focus.contains_focused(window, cx) {
                                     window.focus(&wb_focus, cx);
@@ -487,6 +490,8 @@ impl Render for Shell {
             .children(startup_diagnostics);
         let duration_us = frame_start.elapsed().as_micros() as u64;
         let ms = duration_us as f64 / 1000.0;
+        let vp = window.viewport_size();
+        crate::hosted::perf::record_shell_frame(f32::from(vp.width), f32::from(vp.height), ms);
         if ms >= crate::hosted::SEVERE_STALL_MS {
             tracing::warn!(
                 target: "perf.long_task",

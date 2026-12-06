@@ -74,6 +74,7 @@ impl HostedView {
             return;
         }
         self.started = true;
+        super::perf::hosted_view_started();
         let motion = cx.try_global::<crate::theme::Ui>().map(|ui| ui.settings.effective_motion()).unwrap_or_default();
         let view = self.view.clone();
         self.app.update(cx, |app, cx| {
@@ -95,11 +96,14 @@ impl HostedView {
         ensure_ui_sets();
         let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel::<EngineMessage>();
         let (err_tx, mut err_rx) = tokio::sync::mpsc::unbounded_channel::<String>();
+        let trace_perf = super::perf::trace_enabled() && super::bundle::is_workbench_view(view);
         let options = AppOptions {
             appearance: Appearance::System,
             data_dir: Some(crate::host::Storage::configured().views),
             inline_root: true,
             transparent: true,
+            trace: trace_perf,
+            fps: trace_perf,
             ..Default::default()
         };
         let name = view.to_string();
@@ -254,6 +258,7 @@ impl HostedView {
                 let _ = err_tx.send(message.to_string());
             });
             if start {
+                super::perf::hosted_view_started();
                 load(&app, &name, cx);
             }
             app
@@ -303,6 +308,9 @@ impl HostedView {
                 }
                 Ok(Action::Ready) => {
                     self.ready = true;
+                    if super::bundle::is_workbench_view(&self.view) {
+                        super::perf::mark_workbench_ready();
+                    }
                     self.outbox.reset();
                     self.applied.lock().clear();
                     if crate::vdp_bus::is_vdp_log_active() {
@@ -346,6 +354,7 @@ impl HostedView {
             if let Some(handle) = cx.try_global::<super::ShellDebugHandle>() {
                 handle.record_view_commit(&self.view, &route, commit_us);
             }
+            super::perf::attach_route_commit_ms(&route, commit_ms);
             if crate::vdp_bus::vdp_enabled() && crate::vdp_bus::is_vdp_log_active() && commit_us >= super::LONG_TASK_US {
                 crate::vdp_bus::emit_log_entry(
                     vibevalley_protocol::VdpLogLevel::Warn,
@@ -359,10 +368,17 @@ impl HostedView {
                 );
             }
         }
+        let is_workbench = super::bundle::is_workbench_view(&self.view);
         if self.has_content || !self.ready || self.applied.lock().is_empty() {
+            if is_workbench {
+                super::perf::mark_workbench_commit(self.has_content);
+            }
             return;
         }
         self.has_content = true;
+        if is_workbench {
+            super::perf::mark_workbench_commit(true);
+        }
         cx.notify();
     }
 
@@ -495,6 +511,14 @@ fn load(app: &AppView, view: &str, cx: &mut Context<AppView>) {
 }
 
 impl EventEmitter<HostedEvent> for HostedView {}
+
+impl Drop for HostedView {
+    fn drop(&mut self) {
+        if self.started {
+            super::perf::hosted_view_stopped();
+        }
+    }
+}
 
 impl Focusable for HostedView {
     fn focus_handle(&self, cx: &App) -> FocusHandle {

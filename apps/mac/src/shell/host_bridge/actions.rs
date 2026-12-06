@@ -174,6 +174,7 @@ impl Shell {
     }
 
     fn on_global_rail(&mut self, rail_width: f32, cx: &mut Context<Self>) {
+        crate::hosted::perf::record_viewport_sync("global_rail");
         let next = rail_width.clamp(56.0, 80.0);
         if (self.chrome.global_rail_width - next).abs() > 0.01 {
             self.chrome.global_rail_width = next;
@@ -196,6 +197,7 @@ impl Shell {
     }
 
     fn on_global_route(&mut self, path: String, window: &mut Window, cx: &mut Context<Self>) {
+        let started = std::time::Instant::now();
         let prev_route = self.chrome.native_route;
         let next_route = NativeRoute::from_path(&path);
         let route_changed = self.chrome.last_route.as_deref() != Some(path.as_str());
@@ -228,13 +230,21 @@ impl Shell {
         }
         self.sync_devtools_route(&path);
         if route_changed {
-            self.chrome.last_route = Some(path);
+            self.chrome.last_route = Some(path.clone());
             self.save_settings(cx);
         }
         if route_changed || native_changed || slot_cleared {
             self.publish_host_debug(cx);
             cx.notify();
         }
+        let surface = match next_route {
+            NativeRoute::None => "tsx",
+            NativeRoute::Workspace => "workspace",
+            NativeRoute::Farm => "farm",
+            NativeRoute::Code => "code",
+            NativeRoute::Notes => "notes",
+        };
+        crate::hosted::perf::record_global_route(&path, surface, started.elapsed().as_secs_f64() * 1_000.0);
     }
 
     fn code_select_path(&mut self, path: PathBuf, window: &mut Window, cx: &mut Context<Self>) {
@@ -264,6 +274,9 @@ impl Shell {
     ) {
         // Reject stale activations from a keep-alive or unmounting Notes view after navigating away.
         let allowed = active && self.chrome.native_route == NativeRoute::Notes;
+        if allowed {
+            crate::hosted::perf::record_viewport_sync("whiteboard_viewport");
+        }
         self.chrome.whiteboard_viewport.active = allowed;
         self.chrome.whiteboard_viewport.left = left.max(0.0);
         self.chrome.whiteboard_viewport.top = top.max(0.0);
@@ -436,6 +449,9 @@ impl Shell {
     ) {
         // Reject stale activations from a keep-alive or unmounting Code view after navigating away.
         let allowed = active && self.chrome.native_route == NativeRoute::Code;
+        if allowed {
+            crate::hosted::perf::record_viewport_sync("code_viewport");
+        }
         self.chrome.code_viewport.active = allowed;
         self.chrome.code_viewport.left = left.max(self.chrome.global_rail_width);
         self.chrome.code_viewport.top = top.max(0.0);

@@ -16,6 +16,7 @@ import { issuesScenario } from "./issues.ts";
 import { leaksScenario } from "./leaks.ts";
 import { libraryScenario } from "./library.ts";
 import { noteScenario } from "./note.ts";
+import { perfBaselineScenario } from "./perf-baseline.ts";
 import { routeSwitchScenario } from "./route-switch.ts";
 import { settingsScenario } from "./settings.ts";
 import { whiteboardCollabScenario } from "./whiteboard-collab.ts";
@@ -39,6 +40,7 @@ export const SCENARIOS: Readonly<Record<string, VdpScenario>> = {
   [settingsScenario.id]: settingsScenario,
   [agentPlayScenario.id]: agentPlayScenario,
   [leaksScenario.id]: leaksScenario,
+  [perfBaselineScenario.id]: perfBaselineScenario,
   [routeSwitchScenario.id]: routeSwitchScenario,
   [whiteboardCollabScenario.id]: whiteboardCollabScenario,
   [whiteboardMeetingScenario.id]: whiteboardMeetingScenario,

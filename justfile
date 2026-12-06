@@ -177,6 +177,10 @@ vdp *args:
     vpx scripts/vdp/run.ts {{ args }}
 
 [group('tool')]
+perf-baseline *args:
+    vpx scripts/vdp/run.ts perf-baseline --themes light {{ args }}
+
+[group('tool')]
 ui-gallery *args:
     vpx scripts/audit/ui-gallery.ts {{ args }}
 

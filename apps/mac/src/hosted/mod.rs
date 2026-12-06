@@ -4,6 +4,7 @@
 pub mod bridge;
 pub mod connection;
 pub mod frames;
+pub mod perf;
 pub mod remote;
 
 mod bundle;

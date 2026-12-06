@@ -129,6 +129,9 @@ impl Shell {
         });
         let startup_rx = cx.try_global::<crate::hosted::ServerStartup>().map(|s| s.0.clone());
         let already_settled = startup_rx.as_ref().and_then(|rx| rx.borrow().clone());
+        if matches!(already_settled, Some(Ok(()))) {
+            crate::hosted::perf::mark_server_ready();
+        }
         let initial_failure = match &already_settled {
             Some(Err(failure)) => Some(failure.clone()),
             _ => None,
@@ -226,6 +229,7 @@ impl Shell {
                     match result {
                         Ok(()) => {
                             shell.workspace.server_ready = true;
+                            crate::hosted::perf::mark_server_ready();
                             shell.overlays.startup.slow = false;
                             shell.sync_chat_watches(cx);
                             if shell.workspace.loaded {
@@ -315,16 +319,15 @@ impl Shell {
                     } else {
                         this.stop_island();
                     }
-                    if !this.chrome.explicit_route
-                        && let Some(route) = saved_route
-                        && !route.is_empty()
-                        && route != "/issues"
-                    {
+                    let route_redirected = !this.chrome.explicit_route && saved_route.as_deref().is_some_and(|r| !r.is_empty() && r != "/issues");
+                    if route_redirected && let Some(route) = saved_route.clone() {
                         this.chrome.last_route = Some(route.clone());
                         this.sync_devtools_route(&route);
                         this.chrome.workbench.update(cx, |v, cx| v.navigate(&route, cx));
                     }
-                    if Ui::get(cx).colors.dark != was_dark {
+                    let theme_flipped = Ui::get(cx).colors.dark != was_dark;
+                    crate::hosted::perf::mark_settings_loaded(theme_flipped, route_redirected, saved_route);
+                    if theme_flipped {
                         this.theme_changed(cx);
                     }
                     if (ui_size - was_ui_size).abs() > 0.01 {

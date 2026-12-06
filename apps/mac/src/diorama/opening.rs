@@ -130,6 +130,7 @@ impl OpeningView {
             let art = task.await;
             let _ = this.update(cx, |view, cx| {
                 view.art = Some(art);
+                crate::hosted::perf::mark_opening_art_ready();
                 cx.notify();
             });
         })

@@ -55,6 +55,7 @@ pub fn ensure_main_window(cx: &mut App) {
     let mut built = None;
     let window = cx
         .open_window(options, |window, cx| {
+            hosted::perf::mark_window_open();
             let shell = cx.new(|cx| shell::Shell::new(window, cx));
             let initial_focus = {
                 let s = shell.read(cx);
@@ -130,6 +131,7 @@ where
 }
 
 fn main() {
+    hosted::perf::mark_process_start();
     log::init();
     let home = env::server_home();
     v_core::trace::install_panic_hook(home.clone(), "vibevalley-mac", env!("CARGO_PKG_VERSION"));

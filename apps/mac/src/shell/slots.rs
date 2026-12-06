@@ -300,6 +300,7 @@ impl Shell {
                     let _ = this.update(cx, |s, cx| {
                         if let Some(launch) = s.overlays.launch.take() {
                             launch.update(cx, |view, cx| view.release_art(window, cx));
+                            crate::hosted::perf::mark_opening_dismissed(s.chrome.workbench.read(cx).has_content());
                         }
                         s.restore_surface_focus(window, cx);
                         cx.notify();
