@@ -301,13 +301,31 @@ static REVIEW_EXTRAS: LazyLock<Vec<&'static Tool>> = LazyLock::new(|| {
         .filter(|t| matches!(t.words.name.as_str(), "issue_diff_get" | "issue_review"))
         .collect()
 });
+static USER_SESSION_EXTRAS: LazyLock<Vec<&'static Tool>> = LazyLock::new(|| {
+    ORCHESTRATOR
+        .iter()
+        .filter(|t| {
+            matches!(
+                t.words.name.as_str(),
+                "issue_create" | "issue_update" | "issue_status_update" | "issue_comment_create"
+            )
+        })
+        .collect()
+});
 static HELPER_INDEX: LazyLock<std::collections::HashMap<&'static str, &'static Tool>> = LazyLock::new(|| {
-    let mut map = std::collections::HashMap::with_capacity(HELPER.len() + REVIEW_EXTRAS.len());
+    let mut map = std::collections::HashMap::with_capacity(HELPER.len() + REVIEW_EXTRAS.len() + USER_SESSION_EXTRAS.len());
     for tool in HELPER.iter() {
         map.insert(tool.words.name.as_str(), tool);
     }
-    for &tool in REVIEW_EXTRAS.iter() {
+    for &tool in REVIEW_EXTRAS.iter().chain(USER_SESSION_EXTRAS.iter()) {
         map.insert(tool.words.name.as_str(), tool);
+    }
+    map
+});
+static TOOL_OP_INDEX: LazyLock<std::collections::HashMap<&'static str, &'static str>> = LazyLock::new(|| {
+    let mut map = std::collections::HashMap::with_capacity(ORCHESTRATOR.len() + HELPER.len());
+    for tool in ORCHESTRATOR.iter().chain(HELPER.iter()) {
+        map.insert(tool.words.name.as_str(), tool.words.op.as_str());
     }
     map
 });
@@ -328,6 +346,14 @@ pub(super) fn review_extra_tools() -> &'static [&'static Tool] {
     &REVIEW_EXTRAS
 }
 
+pub(super) fn user_session_extra_tools() -> &'static [&'static Tool] {
+    &USER_SESSION_EXTRAS
+}
+
 pub(super) fn helper_tool_by_name(name: &str) -> Option<&'static Tool> {
     HELPER_INDEX.get(name).copied()
+}
+
+pub(super) fn op_for_tool_name(name: &str) -> Option<&'static str> {
+    TOOL_OP_INDEX.get(name).copied()
 }

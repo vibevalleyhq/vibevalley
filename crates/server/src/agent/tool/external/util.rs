@@ -2,6 +2,7 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::LazyLock;
 
+use schemars::JsonSchema;
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -11,7 +12,7 @@ use vibevalley_protocol::ApiError;
 use super::{agent, issue, media, note, vdp};
 use crate::BoxFuture;
 use crate::agent::tool::ToolRegistry;
-use crate::agent::tool::shared::{ToolApiExt, ToolDisplayExt, non_empty_trimmed};
+use crate::agent::tool::shared::{ToolApiExt, ToolDisplayExt, mcp_input_schema, minimal_example_from_schema, non_empty_trimmed};
 
 pub(super) type ToolResult = Result<ToolCallResult, String>;
 
@@ -126,8 +127,11 @@ static EXTERNAL_TOOL_DEFS: LazyLock<Vec<ToolDef>> = LazyLock::new(|| {
         .collect()
 });
 
-pub(super) fn decode_args<T: DeserializeOwned>(tool_name: &str, args: Value) -> Result<T, String> {
-    serde_json::from_value(args).tool_ctx(format_args!("invalid arguments for {tool_name}"))
+pub(super) fn decode_args<T: DeserializeOwned + JsonSchema>(tool_name: &str, args: Value) -> Result<T, String> {
+    serde_json::from_value(args).map_err(|err| {
+        let example = minimal_example_from_schema(&mcp_input_schema::<T>());
+        format!("invalid arguments for {tool_name}: {err} (example: {example})")
+    })
 }
 
 pub(super) fn ok_json<T: Serialize>(val: &T) -> ToolResult {

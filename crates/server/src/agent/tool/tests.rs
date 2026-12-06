@@ -689,3 +689,207 @@ async fn local_readonly_principal_and_readonly_workspace_session_are_fail_closed
 
     app.close().await;
 }
+
+#[tokio::test]
+async fn user_session_execution_can_manage_issues_while_helpers_and_readonly_stay_denied() {
+    use crate::agent::runtime::RunMode;
+    use vibevalley_protocol::SessionPermissionMode;
+
+    let dir = tempfile::tempdir().unwrap();
+    let repo_dir = dir.path().join("repos").join("demo");
+    std::fs::create_dir_all(repo_dir.join("sub")).unwrap();
+    std::process::Command::new("git").args(["init"]).current_dir(&repo_dir).output().unwrap();
+    std::process::Command::new("git")
+        .args(["config", "user.email", "t@e.st"])
+        .current_dir(&repo_dir)
+        .output()
+        .unwrap();
+    std::process::Command::new("git")
+        .args(["config", "user.name", "t"])
+        .current_dir(&repo_dir)
+        .output()
+        .unwrap();
+    std::fs::write(repo_dir.join("README.md"), "hi\n").unwrap();
+    std::process::Command::new("git")
+        .args(["add", "README.md"])
+        .current_dir(&repo_dir)
+        .output()
+        .unwrap();
+    std::process::Command::new("git")
+        .args(["commit", "-m", "init"])
+        .current_dir(&repo_dir)
+        .output()
+        .unwrap();
+
+    let app = crate::app::create_app(Config::for_test(dir.path())).await.unwrap();
+    let tools = app.test_internals().agent.tool.clone();
+
+    // 1. User workspace session in Execution mode exposes and runs all 4 issue management tools.
+    let mut ws = Session::new(
+        "ws-user-1",
+        SessionController::User,
+        "Workspace",
+        "scripted",
+        ExecutionPolicy::DirectCwd {
+            repo: Some("demo".into()),
+            permission_mode: SessionPermissionMode::AcceptEdits,
+        },
+        1,
+    );
+    ws.cwd = Some(repo_dir.join("sub").to_string_lossy().into_owned());
+
+    let ws_defs = tools.helper_tool_defs(Some(&ws), Some(RunMode::Execution));
+    for name in ["issue_create", "issue_update", "issue_status_update", "issue_comment_create"] {
+        assert!(ws_defs.iter().any(|d| d.name == name), "UserSession missing {name}");
+    }
+
+    // Omitting `repo` inherits `demo` from session policy / cwd and records Explicit mandate.
+    let created_text = tools
+        .call_helper_with_mode(ws.clone(), RunMode::Execution, "issue_create", &json!({ "title": "Workspace authored issue" }))
+        .await
+        .expect("UserSession must be allowed to create issues");
+    assert!(created_text.contains("Workspace authored issue"), "{created_text}");
+
+    let created = app
+        .test_internals()
+        .board
+        .issues()
+        .await
+        .unwrap()
+        .into_iter()
+        .find(|i| i.title == "Workspace authored issue")
+        .expect("created issue must persist");
+    assert_eq!(created.repo.as_deref(), Some("demo"));
+    assert_eq!(created.mandate.strength, MandateStrength::Explicit);
+
+    // Update, comment, and status transition (including Done) all succeed for UserSession.
+    let updated_text = tools
+        .call_helper_with_mode(ws.clone(), RunMode::Execution, "issue_update", &json!({ "id": created.id, "priority": "high" }))
+        .await
+        .expect("UserSession must be allowed to update issues");
+    assert!(updated_text.contains("#"), "{updated_text}");
+
+    let comment_text = tools
+        .call_helper_with_mode(
+            ws.clone(),
+            RunMode::Execution,
+            "issue_comment_create",
+            &json!({ "id": created.id, "text": "Synced from workspace session" }),
+        )
+        .await
+        .expect("UserSession must be allowed to comment on issues");
+    assert!(!comment_text.is_empty());
+
+    let done_text = tools
+        .call_helper_with_mode(
+            ws.clone(),
+            RunMode::Execution,
+            "issue_status_update",
+            &json!({ "id": created.id, "status": "done" }),
+        )
+        .await
+        .expect("UserSession must be allowed to close issues");
+    assert!(done_text.contains(&format!("#{}", created.number)), "{done_text}");
+
+    // Workspace session without explicit policy.repo still inherits repo from subdirectory cwd.
+    let mut cwd_only_ws = Session::new(
+        "ws-user-cwd",
+        SessionController::User,
+        "Workspace Cwd",
+        "scripted",
+        ExecutionPolicy::DirectCwd {
+            repo: None,
+            permission_mode: SessionPermissionMode::Ask,
+        },
+        2,
+    );
+    cwd_only_ws.cwd = Some(repo_dir.join("sub").to_string_lossy().into_owned());
+    tools
+        .call_helper_with_mode(cwd_only_ws, RunMode::Execution, "issue_create", &json!({ "title": "Cwd inferred repo" }))
+        .await
+        .unwrap();
+    let cwd_issue = app
+        .test_internals()
+        .board
+        .issues()
+        .await
+        .unwrap()
+        .into_iter()
+        .find(|i| i.title == "Cwd inferred repo")
+        .unwrap();
+    assert_eq!(cwd_issue.repo.as_deref(), Some("demo"));
+
+    // 2. Background IssueBoard / Channel helpers and ReadOnly / Drafting modes remain strictly denied.
+    let board_helper = Session::new("w-board", SessionController::IssueBoard, "Worker", "scripted", ExecutionPolicy::SandboxDir, 3);
+    let channel_helper = Session::new("w-chan", SessionController::Channel, "Chan", "scripted", ExecutionPolicy::SandboxDir, 4);
+    let ro_ws = Session::new(
+        "ws-ro-2",
+        SessionController::User,
+        "ReadOnly",
+        "scripted",
+        ExecutionPolicy::DirectCwd {
+            repo: Some("demo".into()),
+            permission_mode: SessionPermissionMode::ReadOnly,
+        },
+        5,
+    );
+
+    for (label, sess, mode) in [
+        ("IssueBoard helper", board_helper, RunMode::Execution),
+        ("Channel helper", channel_helper, RunMode::Execution),
+        ("ReadOnly workspace", ro_ws, RunMode::Execution),
+        ("Drafting workspace", ws.clone(), RunMode::Drafting),
+        ("ReadOnlyReview workspace", ws, RunMode::ReadOnlyReview),
+    ] {
+        let defs = tools.helper_tool_defs(Some(&sess), Some(mode));
+        for forbidden in ["issue_create", "issue_update", "issue_status_update", "issue_comment_create"] {
+            assert!(!defs.iter().any(|d| d.name == forbidden), "{label} must not list {forbidden}");
+            let res = tools
+                .call_helper_with_mode(
+                    sess.clone(),
+                    mode,
+                    forbidden,
+                    &json!({ "id": created.id, "title": "blocked", "status": "done", "text": "x" }),
+                )
+                .await;
+            assert!(res.is_err(), "{label} must be denied {forbidden}, got {res:?}");
+        }
+    }
+
+    app.close().await;
+}
+
+#[test]
+fn mcp_schemas_omit_redundant_titles_and_parse_errors_include_minimal_example() {
+    let tools = orchestrator();
+    let issue_create = tools.iter().find(|t| t.words.name == "issue_create").unwrap();
+    assert!(
+        issue_create.words.parameters.get("title").is_none(),
+        "root schema should omit redundant Rust struct title: {}",
+        issue_create.words.parameters
+    );
+    assert!(
+        issue_create.words.parameters["properties"].get("title").is_some(),
+        "actual 'title' property must be preserved"
+    );
+
+    #[derive(Deserialize, Debug)]
+    struct StrictArgs {
+        #[allow(dead_code)]
+        id: String,
+        #[allow(dead_code)]
+        count: i64,
+    }
+    let schema = json!({
+        "type": "object",
+        "required": ["id", "count"],
+        "properties": {
+            "id": { "type": "string" },
+            "count": { "type": "integer" }
+        }
+    });
+    let err = parse_args::<StrictArgs>(&schema, &json!({ "id": "ok", "count": "not-an-int" })).unwrap_err();
+    assert!(err.contains("example:"), "expected actionable example in error: {err}");
+    assert!(err.contains("\"id\""), "{err}");
+    assert!(err.contains("\"count\""), "{err}");
+}

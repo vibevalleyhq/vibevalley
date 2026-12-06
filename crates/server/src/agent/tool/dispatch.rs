@@ -5,14 +5,15 @@ use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
 use v_core::sync::Snapshot;
 use v_oar::mcp::{ToolCallResult, ToolDef};
-use vibevalley_protocol::{Agent, ExecutionPolicy, Session, SessionController, SessionPermissionMode};
+use vibevalley_protocol::{Agent, Session};
 
 use super::registry::{Route, ToolRegistry, Who, Words};
 use super::replies::{render, replies};
 use super::resource::{McpResourceContentWire, McpResourceTemplateWire, McpResourceWire, ResourceReader};
-use super::{catalog, external, toolset};
+use super::{catalog, external, shared, toolset};
 use crate::BoxFuture;
 use crate::agent::runtime::RunMode;
+pub use toolset::{is_readonly_workspace_session, is_user_execution_session};
 
 pub fn run_mode_label_zh(mode: RunMode) -> &'static str {
     let p = &crate::agent::profile::prompts::runtime_prompts().mcp;
@@ -31,45 +32,9 @@ pub enum ResolvedCaller {
     Session { session: Box<Session>, mode: RunMode },
 }
 
-/// Returns whether MCP tool `name` is a strictly read-only inspection tool.
+/// Returns whether MCP tool `name` is a strictly read-only inspection tool (single source from `toolset::access_of`).
 pub fn is_readonly_tool(name: &str) -> bool {
-    matches!(
-        name,
-        "resource_read"
-            | "channel_message_list"
-            | "channel_unread_list"
-            | "session_list"
-            | "memory_search"
-            | "issue_list"
-            | "issue_get"
-            | "note_list"
-            | "note_get"
-            | "note_content_get"
-            | "note_type_list"
-            | "note_type_read"
-            | "note_link_list"
-            | "entity_link_list"
-            | "note_doc_view"
-            | "note_base_view"
-            | "note_file_list"
-            | "note_file_get"
-            | "note_suggestion_list"
-            | "library_item_list"
-            | "media_job_get"
-            | "media_job_list"
-    )
-}
-
-/// Returns whether `session` is a user-controlled workspace session running in ReadOnly (Plan) mode.
-pub fn is_readonly_workspace_session(session: &Session) -> bool {
-    session.controller == SessionController::User
-        && matches!(
-            session.policy,
-            ExecutionPolicy::DirectCwd {
-                permission_mode: SessionPermissionMode::ReadOnly,
-                ..
-            }
-        )
+    catalog::op_for_tool_name(name).is_some_and(toolset::is_readonly_op)
 }
 
 /// Returns whether MCP tool `name` is exposed and callable in `mode`.
@@ -85,26 +50,39 @@ pub fn tool_allowed_in_mode(name: &str, mode: RunMode) -> bool {
 }
 
 /// Returns whether MCP tool `name` is permitted for `session` in `mode`, honoring
-/// workspace `SessionPermissionMode::ReadOnly` as well as issue `RunMode`.
+/// workspace `SessionPermissionMode::ReadOnly`, user workspace issue elevation, and issue `RunMode`.
 pub fn tool_allowed_for_session(session: &Session, name: &str, mode: RunMode) -> bool {
     if is_readonly_workspace_session(session) {
         return is_readonly_tool(name);
     }
+    if catalog::op_for_tool_name(name).is_some_and(toolset::is_user_session_issue_op) {
+        return is_user_execution_session(session, mode);
+    }
     tool_allowed_in_mode(name, mode)
 }
 
-fn helper_candidates(include_review_extras: bool) -> impl Iterator<Item = &'static Tool> {
-    let extras: &'static [&'static Tool] = if include_review_extras { catalog::review_extra_tools() } else { &[] };
-    catalog::helper_tools_slice().iter().chain(extras.iter().copied())
+fn helper_candidates(include_review_extras: bool, include_user_issue_extras: bool) -> impl Iterator<Item = &'static Tool> {
+    let review_extras: &'static [&'static Tool] = if include_review_extras { catalog::review_extra_tools() } else { &[] };
+    let user_extras: &'static [&'static Tool] = if include_user_issue_extras {
+        catalog::user_session_extra_tools()
+    } else {
+        &[]
+    };
+    catalog::helper_tools_slice()
+        .iter()
+        .chain(review_extras.iter().copied())
+        .chain(user_extras.iter().copied())
 }
 
 impl ToolRegistry {
     pub fn helper_tool_defs(&self, session: Option<&Session>, mode: Option<RunMode>) -> Vec<ToolDef> {
         let profile = session.and_then(|s| s.profile.as_deref()).and_then(|id| self.profile.agent(id));
         let readonly_workspace = session.is_some_and(is_readonly_workspace_session);
-        let include_extras = !readonly_workspace && matches!(mode, Some(RunMode::ReadOnlyReview | RunMode::ReadOnlyCollaborator));
-        helper_candidates(include_extras)
-            .filter(|t| toolset::allows(profile.as_ref(), &t.words.op, &t.words.name, toolset::Role::Helper))
+        let include_review_extras = !readonly_workspace && matches!(mode, Some(RunMode::ReadOnlyReview | RunMode::ReadOnlyCollaborator));
+        let include_user_issue_extras = session.is_some_and(|s| is_user_execution_session(s, mode.unwrap_or(RunMode::Execution)));
+        let role = toolset::Role::for_session(session, mode);
+        helper_candidates(include_review_extras, include_user_issue_extras)
+            .filter(|t| toolset::allows(profile.as_ref(), &t.words.op, &t.words.name, role))
             .filter(|t| match (session, mode) {
                 (Some(s), Some(m)) => tool_allowed_for_session(s, &t.words.name, m),
                 (Some(s), None) if is_readonly_workspace_session(s) => is_readonly_tool(&t.words.name),
@@ -208,7 +186,11 @@ impl ToolRegistry {
 
 pub(super) fn parse_args<T: DeserializeOwned>(schema: &Value, raw: &Value) -> Result<T, String> {
     let lenient = coerce(schema, schema, raw);
-    serde_json::from_value(lenient).map_err(|e| render(&replies().dispatch.invalid_args, &[("err", &e.to_string())]))
+    serde_json::from_value(lenient).map_err(|e| {
+        let base = render(&replies().dispatch.invalid_args, &[("err", &e.to_string())]);
+        let example = shared::minimal_example_from_schema(schema);
+        format!("{base} (example: {example})")
+    })
 }
 
 fn resolve_schema<'a>(root: &'a Value, mut schema: &'a Value) -> &'a Value {

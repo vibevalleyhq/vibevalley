@@ -27,13 +27,113 @@ use crate::note::{ExecutedAgentCellOutcome, Maker, Manager as NoteManager};
 pub(super) const DEFAULT_MCP_ORIGIN: &str = "agent:mcp";
 pub(super) const PRIORITIES: &str = include_str!("../../../assets/tools/priorities.txt");
 
-/// Derives a JSON Schema object for an MCP tool's input type `T`, stripping the top-level `$schema` URI.
+/// Recursively strips redundant `$schema` and Rust struct `title` keys to keep
+/// upfront MCP JSON Schemas concise without dropping types, enums, or descriptions.
+fn slim_schema(value: &mut Value) {
+    match value {
+        Value::Object(map) => {
+            map.remove("$schema");
+            map.remove("title");
+            for (k, v) in map.iter_mut() {
+                if k == "properties" {
+                    if let Value::Object(props) = v {
+                        for prop_schema in props.values_mut() {
+                            slim_schema(prop_schema);
+                        }
+                    }
+                } else {
+                    slim_schema(v);
+                }
+            }
+        }
+        Value::Array(items) => {
+            for item in items {
+                slim_schema(item);
+            }
+        }
+        _ => {}
+    }
+}
+
+/// Derives a compact JSON Schema object for an MCP tool's input type `T`.
 pub(super) fn mcp_input_schema<T: JsonSchema>() -> serde_json::Value {
     let mut value = schemars::schema_for!(T).to_value();
-    if let serde_json::Value::Object(ref mut map) = value {
-        map.remove("$schema");
-    }
+    slim_schema(&mut value);
     value
+}
+
+fn schema_placeholder<'a>(root: &'a Value, mut schema: &'a Value, depth: u8) -> Value {
+    if depth >= 3 {
+        return json!("...");
+    }
+    for _ in 0..4 {
+        if let Some(ref_path) = schema.get("$ref").and_then(Value::as_str)
+            && let Some(name) = ref_path.strip_prefix("#/$defs/")
+            && let Some(target) = root.get("$defs").and_then(|d| d.get(name))
+        {
+            schema = target;
+            continue;
+        }
+        if let Some(variants) = schema.get("anyOf").or_else(|| schema.get("oneOf")).and_then(Value::as_array) {
+            let non_null: Vec<&Value> = variants.iter().filter(|v| v.get("type").and_then(Value::as_str) != Some("null")).collect();
+            if let Some(first) = non_null.first() {
+                schema = first;
+                continue;
+            }
+        }
+        break;
+    }
+    if let Some(values) = schema.get("enum").and_then(Value::as_array)
+        && let Some(first) = values.first()
+    {
+        return first.clone();
+    }
+    if let Some(const_val) = schema.get("const") {
+        return const_val.clone();
+    }
+    let kind = match schema.get("type") {
+        Some(Value::String(s)) => s.as_str(),
+        Some(Value::Array(arr)) => arr.iter().filter_map(Value::as_str).find(|&s| s != "null").unwrap_or(""),
+        _ => "",
+    };
+    match kind {
+        "string" => json!("<string>"),
+        "integer" => json!(1),
+        "number" => json!(1.0),
+        "boolean" => json!(true),
+        "array" => match schema.get("items") {
+            Some(item_schema) => json!([schema_placeholder(root, item_schema, depth + 1)]),
+            None => json!([]),
+        },
+        "object" => {
+            let mut obj = serde_json::Map::new();
+            if let Some(props) = schema.get("properties").and_then(Value::as_object) {
+                let required: Vec<&str> = schema
+                    .get("required")
+                    .and_then(Value::as_array)
+                    .map(|arr| arr.iter().filter_map(Value::as_str).collect())
+                    .unwrap_or_default();
+                if !required.is_empty() {
+                    for key in required {
+                        if let Some(prop_schema) = props.get(key) {
+                            obj.insert(key.to_owned(), schema_placeholder(root, prop_schema, depth + 1));
+                        }
+                    }
+                } else {
+                    for (key, prop_schema) in props.iter().take(2) {
+                        obj.insert(key.clone(), schema_placeholder(root, prop_schema, depth + 1));
+                    }
+                }
+            }
+            Value::Object(obj)
+        }
+        _ => json!("<value>"),
+    }
+}
+
+/// Builds a compact minimal valid JSON example object from a tool's JSON Schema for actionable error messages.
+pub(super) fn minimal_example_from_schema(schema: &Value) -> Value {
+    schema_placeholder(schema, schema, 0)
 }
 
 /// Unified caller identity across internal orchestrator, helper session, and external MCP tools.

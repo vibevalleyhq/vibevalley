@@ -224,6 +224,56 @@ fn workspace_coding_agent_receives_mcp_door_on_open_and_relaunch() {
         let issues: Value = serde_json::from_str(res_read["result"]["contents"][0]["text"].as_str().unwrap()).unwrap();
         assert_eq!(issues[0]["attachments"][0]["path"], expected_path.to_string_lossy().as_ref());
 
+        // Workspace session in Execution mode can also list and invoke user-authorized issue write tools.
+        let tools_list = rpc(&door, &ws_token, 4, "tools/list", json!({}));
+        let tool_names: Vec<&str> = tools_list["result"]["tools"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter_map(|t| t["name"].as_str())
+            .collect();
+        for expected in ["issue_create", "issue_update", "issue_status_update", "issue_comment_create"] {
+            assert!(tool_names.contains(&expected), "workspace tools/list missing {expected}: {tool_names:?}");
+        }
+
+        let create_res = rpc(
+            &door,
+            &ws_token,
+            5,
+            "tools/call",
+            json!({ "name": "issue_create", "arguments": { "title": "created from workspace mcp" } }),
+        );
+        assert_eq!(create_res["result"]["isError"], false, "{create_res}");
+        assert!(text_of(&create_res).contains("created from workspace mcp"), "{create_res}");
+
+        let all_issues: Value = call("issue.list", json!({})).data.unwrap();
+        let created_ws_issue = all_issues
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|i| i["title"] == "created from workspace mcp")
+            .expect("workspace-created issue should be on board");
+        assert_eq!(created_ws_issue["repo"], "farm", "workspace issue_create must inherit session repo");
+        let created_ws_id = created_ws_issue["id"].as_str().unwrap().to_string();
+
+        let upd_res = rpc(
+            &door,
+            &ws_token,
+            6,
+            "tools/call",
+            json!({ "name": "issue_update", "arguments": { "id": created_ws_id, "priority": "high" } }),
+        );
+        assert_eq!(upd_res["result"]["isError"], false, "{upd_res}");
+
+        let status_res = rpc(
+            &door,
+            &ws_token,
+            7,
+            "tools/call",
+            json!({ "name": "issue_status_update", "arguments": { "id": created_ws_id, "status": "done" } }),
+        );
+        assert_eq!(status_res["result"]["isError"], false, "{status_res}");
+
         drop(listener);
         app.close().await;
 
