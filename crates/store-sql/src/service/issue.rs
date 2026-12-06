@@ -345,64 +345,8 @@ async fn sync_issue_session_owners_impl(mut db: impl ReborrowExec, t: &Issue) ->
 async fn put_issue_checked_impl(mut db: impl ReborrowExec, t: &Issue, expected_revision: i64) -> DbResult<i64> {
     use issue::cols as c;
     ensure_issue_body_notes_impl(&mut db, &[t]).await?;
-<<<<<<< HEAD
-    super::exec_cas_update(db.as_exec(), "issue", issue::TABLE, c::id, c::revision, &t.id, expected_revision, |s| {
-        set_issue_update_fields(s, t)
-||||||| parent of 7d330cf60 (Add canonical session owner_type/owner_id spine and O(1) owner queries)
-    let exec = db.as_exec();
-    let mut q = RawQuery::new(exec.backend());
-    q.sql("SELECT \"auto_review\", \"revision\" FROM \"issue\" WHERE \"id\" = ")
-        .bind(SqlVal::Text(t.id.clone()))
-        .sql(" LIMIT 1");
-    let Some(row) = q.query_optional(exec).await? else {
-        return Err(DbError::RevisionConflict {
-            entity: "issue",
-            id: t.id.clone(),
-            expected: expected_revision,
-            actual: None,
-        });
-    };
-    let existing_auto_review: Option<Json<StoredAutoReview>> = row.get_index(0)?;
-    let actual_rev: i64 = row.get_index(1)?;
-    if actual_rev != expected_revision {
-        return Err(DbError::RevisionConflict {
-            entity: "issue",
-            id: t.id.clone(),
-            expected: expected_revision,
-            actual: Some(actual_rev),
-        });
-    }
-    let existing_ar = existing_auto_review.map(Json::into_inner);
-    super::exec_cas_update(db.as_exec(), "issue", issue::TABLE, c::id, c::revision, &t.id, expected_revision, |s| {
-        set_issue_update_fields(s, t, existing_ar)
-=======
-    let exec = db.as_exec();
-    let mut q = RawQuery::new(exec.backend());
-    q.sql("SELECT \"auto_review\", \"revision\" FROM \"issue\" WHERE \"id\" = ")
-        .bind(SqlVal::Text(t.id.clone()))
-        .sql(" LIMIT 1");
-    let Some(row) = q.query_optional(exec).await? else {
-        return Err(DbError::RevisionConflict {
-            entity: "issue",
-            id: t.id.clone(),
-            expected: expected_revision,
-            actual: None,
-        });
-    };
-    let existing_auto_review: Option<Json<StoredAutoReview>> = row.get_index(0)?;
-    let actual_rev: i64 = row.get_index(1)?;
-    if actual_rev != expected_revision {
-        return Err(DbError::RevisionConflict {
-            entity: "issue",
-            id: t.id.clone(),
-            expected: expected_revision,
-            actual: Some(actual_rev),
-        });
-    }
-    let existing_ar = existing_auto_review.map(Json::into_inner);
     let next_rev = super::exec_cas_update(db.as_exec(), "issue", issue::TABLE, c::id, c::revision, &t.id, expected_revision, |s| {
-        set_issue_update_fields(s, t, existing_ar)
->>>>>>> 7d330cf60 (Add canonical session owner_type/owner_id spine and O(1) owner queries)
+        set_issue_update_fields(s, t)
     })
     .await?;
     sync_issue_session_owners_impl(&mut db, t).await?;

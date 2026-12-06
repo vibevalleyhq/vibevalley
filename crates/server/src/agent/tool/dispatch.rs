@@ -84,22 +84,6 @@ pub fn tool_allowed_in_mode(name: &str, mode: RunMode) -> bool {
     }
 }
 
-<<<<<<< HEAD
-fn helper_candidates(include_review_extras: bool) -> impl Iterator<Item = &'static Tool> {
-    let extras: &'static [&'static Tool] = if include_review_extras { catalog::review_extra_tools() } else { &[] };
-    catalog::helper_tools_slice().iter().chain(extras.iter().copied())
-||||||| parent of efb005f53 (Unify MCP Principal, remove LocalReadOnly spoofing, and enforce ReadOnly workspace policy)
-fn helper_candidates(include_review_extras: bool) -> impl Iterator<Item = Tool> {
-    let extras = if include_review_extras {
-        orchestrator()
-            .into_iter()
-            .filter(|t| matches!(t.words.name.as_str(), "issue_diff_get" | "issue_review"))
-            .collect()
-    } else {
-        Vec::new()
-    };
-    helper().into_iter().chain(extras)
-=======
 /// Returns whether MCP tool `name` is permitted for `session` in `mode`, honoring
 /// workspace `SessionPermissionMode::ReadOnly` as well as issue `RunMode`.
 pub fn tool_allowed_for_session(session: &Session, name: &str, mode: RunMode) -> bool {
@@ -109,17 +93,9 @@ pub fn tool_allowed_for_session(session: &Session, name: &str, mode: RunMode) ->
     tool_allowed_in_mode(name, mode)
 }
 
-fn helper_candidates(include_review_extras: bool) -> impl Iterator<Item = Tool> {
-    let extras = if include_review_extras {
-        orchestrator()
-            .into_iter()
-            .filter(|t| matches!(t.words.name.as_str(), "issue_diff_get" | "issue_review"))
-            .collect()
-    } else {
-        Vec::new()
-    };
-    helper().into_iter().chain(extras)
->>>>>>> efb005f53 (Unify MCP Principal, remove LocalReadOnly spoofing, and enforce ReadOnly workspace policy)
+fn helper_candidates(include_review_extras: bool) -> impl Iterator<Item = &'static Tool> {
+    let extras: &'static [&'static Tool] = if include_review_extras { catalog::review_extra_tools() } else { &[] };
+    catalog::helper_tools_slice().iter().chain(extras.iter().copied())
 }
 
 impl ToolRegistry {
