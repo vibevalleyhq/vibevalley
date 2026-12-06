@@ -10,7 +10,7 @@
 - **嵌套圆角递减**：外框圆角减内边距应大于等于内框圆角（如 `lg` `8px` 内嵌 `md` `6px`，最小 `xs` `3px`）。
 - **1px 边框与两档阴影**：默认用 `1px` `border-line` 分隔，仅抬起或悬浮用 `shadow-raise` / `shadow-float`。
 - **容器防撑开**：列表行与网格项应带 `min-w-0` 与截断，双语标签弹性排布。
-- **两套图标分工**：工作台用 `crates/rich/src/icon.rs` 原生 `VvIcon` 的 97 枚 `reicon`（TS 由 `apps/mac/ui/design/icons.ts` 声明 `IconName`，经 `<Icon>` 调用）；头像、引擎与品牌图取 `vibevalley-assets` 经 `design/sync-assets.sh` 同步至 `assets/{avatars,engines,brand,icons}/` 的 Papertrails 产物，不应以 emoji 替代。
+- **两套图标分工**：工作台用 `v/component/src/icon.rs` 原生 `VvIcon` 的 97 枚 `reicon`（TS 由 `apps/mac/ui/design/icons.ts` 声明 `IconName`，经 `<Icon>` 调用）；头像、引擎与品牌图取 `vibevalley-assets` 经 `design/sync-assets.sh` 同步至 `assets/{avatars,engines,brand,icons}/` 的 Papertrails 产物，不应以 emoji 替代。
 - **键盘一等与双皮隔离**：核心导航、弹窗与时光切换均绑定快捷键；工作台与纸雕农场配色体系隔离。
 
 ## 1.2 表面体系与色彩阶梯
@@ -71,7 +71,7 @@
 
 - `font-mono` 仅用于代码、路径与 ID；数字、时间、计数与 KPI 应使用正文字体加 `tabular-nums`。长路径应使用 `design/PathText.tsx` `PathText`（家目录缩为 `~`，`textOverflow.ts` `middleEllipsis` 中间截断，悬停与复制用全路径）。
 - **对比度与截断**：正文与操作入口应满足 WCAG AA；`bg-wheat` 上配 `text-bark-900` (`#2f1f13`，`apps/mac/ui/app/Shell.tsx` 未读角标双主题对比度高于 `7:1`)，`ok-ink`/`warn-ink` 配对应软底。单行文本应置于 `min-w-0` 容器内并加 `truncate`（必要时加 `style={{ numberOfLines: 1 }}`）。
-- **图标（`apps/mac/ui/design/Icon.tsx`）**：`IconSize` 限定 7 档：`10`（微标/排序）、`12`（`sm` 按钮/勾号）、`14`（`md`/`lg` 按钮）、`16`（导航/表单）、`20`（副标题/卡片标）、`24`（大工具栏/弹窗）、`48`（`Empty`）。97 枚路径驻留 `crates/rich/src/icon.rs`（`VvIcon` 无锁 `OnceLock` 缓存），TS 仅留 `apps/mac/ui/design/icons.ts` `IconName` 与 `<Icon name>`。主题图标应传 `<Icon tone="on-rail" alpha={0.65}>`；不应把 `mix()`/`tone()` 结果传入 `color`（`color` 仅留给固定色）。
+- **图标（`apps/mac/ui/design/Icon.tsx`）**：`IconSize` 限定 7 档：`10`（微标/排序）、`12`（`sm` 按钮/勾号）、`14`（`md`/`lg` 按钮）、`16`（导航/表单）、`20`（副标题/卡片标）、`24`（大工具栏/弹窗）、`48`（`Empty`）。97 枚路径驻留 `v/component/src/icon.rs`（`VvIcon` 无锁 `OnceLock` 缓存），TS 仅留 `apps/mac/ui/design/icons.ts` `IconName` 与 `<Icon name>`。主题图标应传 `<Icon tone="on-rail" alpha={0.65}>`；不应把 `mix()`/`tone()` 结果传入 `color`（`color` 仅留给固定色）。
 
 ## 1.5 动效时长与缓动曲线
 

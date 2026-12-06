@@ -290,8 +290,8 @@ export function IssuesPage(props: { rest: string }) {
     if (f.agent) chips.push({ key: "agent", label: nameOf()(f.agent), remove: () => setFilter({ ...filter(), agent: "" }) });
     if (f.tag) chips.push({ key: "tag", label: `#${f.tag}`, remove: () => setFilter({ ...filter(), tag: "" }) });
     if (f.owner) {
-      const ownerText = f.owner === "me" ? t("web.issue.owner.mine") : f.owner;
-      chips.push({ key: "owner", label: ownerText, remove: () => setFilter({ ...filter(), owner: "" }) });
+      const label = f.owner === "me" ? t("web.issue.owner.mine") : f.owner;
+      chips.push({ key: "filter-owner", label, remove: () => setFilter({ ...filter(), owner: "" }) });
     }
     if (f.status) {
       const knownStatus = IssueStatusValues.find((st): st is IssueStatus => st === f.status);

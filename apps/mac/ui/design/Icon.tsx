@@ -9,7 +9,7 @@ import type { IconName } from "./icons";
 export type IconSize = 10 | 12 | 14 | 16 | 20 | 24 | 48;
 
 /**
- * A workbench icon rendered natively via Rust `VvIcon` (`crates/rich/src/icon.rs`).
+ * A workbench icon rendered natively via Rust `VvIcon` (`v/component/src/icon.rs`).
  * `tone` names a theme color and `alpha` (0..1) fades it; prefer them over a `color` derived from
  * the theme so light/dark switches repaint natively without JS round-trips.
  */
