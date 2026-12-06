@@ -14,6 +14,7 @@ use vibevalley_core::i18n::t_in;
 
 use super::WhiteboardView;
 use super::chrome::{WbIcon, floating_card, floating_pill, pill_divider, pill_icon_btn, pill_text_btn};
+use super::vdp_bridge::{WbControlId, bounds_probe};
 use crate::icon::{TOOLTIP_SHOW_DELAY, gpui_tooltip};
 use crate::theme::Palette;
 
@@ -23,6 +24,7 @@ impl WhiteboardView {
             return None;
         }
         let is_en = vibevalley_core::i18n::locale().starts_with("en");
+        let bounds = &self.control_bounds;
         let can_undo = self.controller.history.can_undo();
         let can_redo = self.controller.history.can_redo();
         let bar = floating_pill(colors)
@@ -32,7 +34,7 @@ impl WhiteboardView {
             .px(px(4.0))
             .py(px(3.0))
             .child(
-                pill_text_btn("wb-m-undo", "↩", false, false, colors)
+                pill_text_btn(WbControlId::Undo, bounds, "↩", false, false, colors)
                     .px(px(7.0))
                     .opacity(if can_undo { 1.0 } else { 0.35 })
                     .tooltip(gpui_tooltip(if is_en { "Undo (⌘Z)" } else { "撤销 (⌘Z)" }, colors))
@@ -41,12 +43,13 @@ impl WhiteboardView {
                         MouseButton::Left,
                         cx.listener(|this, _, _, cx| {
                             cx.stop_propagation();
+                            this.prepare_hud_action(cx);
                             this.run_action(BoardAction::Undo, cx);
                         }),
                     ),
             )
             .child(
-                pill_text_btn("wb-m-redo", "↪", false, false, colors)
+                pill_text_btn(WbControlId::Redo, bounds, "↪", false, false, colors)
                     .px(px(7.0))
                     .opacity(if can_redo { 1.0 } else { 0.35 })
                     .tooltip(gpui_tooltip(if is_en { "Redo (⇧⌘Z)" } else { "重做 (⇧⌘Z)" }, colors))
@@ -55,6 +58,7 @@ impl WhiteboardView {
                         MouseButton::Left,
                         cx.listener(|this, _, _, cx| {
                             cx.stop_propagation();
+                            this.prepare_hud_action(cx);
                             this.run_action(BoardAction::Redo, cx);
                         }),
                     ),
@@ -68,6 +72,7 @@ impl WhiteboardView {
         }
         let locale = vibevalley_core::i18n::locale();
         let is_en = locale.starts_with("en");
+        let bounds = &self.control_bounds;
         let first_el = self.controller.selection.first().and_then(|id| self.controller.doc.element(id));
         let active_fill = first_el.and_then(|el| match &el.kind {
             ElementKind::Shape { fill, .. } | ElementKind::Container { fill, .. } | ElementKind::Table { fill, .. } => Some(fill.as_str()),
@@ -88,14 +93,14 @@ impl WhiteboardView {
         let wb_pal = WhiteboardPalette::for_mode(colors.dark);
         let mut row = floating_pill(colors);
         for (fill, id) in [
-            (WbFill::Default, "wb-m-fill-def"),
-            (WbFill::Sun, "wb-m-fill-sun"),
-            (WbFill::Peach, "wb-m-fill-peach"),
-            (WbFill::Leaf, "wb-m-fill-leaf"),
-            (WbFill::Water, "wb-m-fill-water"),
-            (WbFill::Lavender, "wb-m-fill-lav"),
-            (WbFill::Berry, "wb-m-fill-berry"),
-            (WbFill::Side, "wb-m-fill-side"),
+            (WbFill::Default, WbControlId::FillDefault),
+            (WbFill::Sun, WbControlId::FillSun),
+            (WbFill::Peach, WbControlId::FillPeach),
+            (WbFill::Leaf, WbControlId::FillLeaf),
+            (WbFill::Water, WbControlId::FillWater),
+            (WbFill::Lavender, WbControlId::FillLavender),
+            (WbFill::Berry, WbControlId::FillBerry),
+            (WbFill::Side, WbControlId::FillSide),
         ] {
             let active = active_fill == Some(fill.as_str());
             let tone = wb_pal.tone(&fill);
@@ -103,7 +108,8 @@ impl WhiteboardView {
             let f = fill.clone();
             row = row.child(
                 div()
-                    .id(id)
+                    .id(id.as_str())
+                    .relative()
                     .size(px(22.0))
                     .rounded_full()
                     .bg(swatch_bg)
@@ -115,24 +121,27 @@ impl WhiteboardView {
                         MouseButton::Left,
                         cx.listener(move |this, _, _, cx| {
                             cx.stop_propagation();
+                            this.prepare_hud_action(cx);
                             this.run_action(BoardAction::SetFillSelection(f.clone()), cx);
                         }),
-                    ),
+                    )
+                    .child(bounds_probe(id, bounds)),
             );
         }
 
         if is_arrow {
             row = row.child(pill_divider(colors));
             for (c, key, id) in [
-                (ArrowCurve::Smooth, "web.note.whiteboard.curveSmooth", "wb-m-curve-s"),
-                (ArrowCurve::Orthogonal, "web.note.whiteboard.curveOrthogonal", "wb-m-curve-o"),
-                (ArrowCurve::Straight, "web.note.whiteboard.curveStraight", "wb-m-curve-l"),
+                (ArrowCurve::Smooth, "web.note.whiteboard.curveSmooth", WbControlId::CurveSmooth),
+                (ArrowCurve::Orthogonal, "web.note.whiteboard.curveOrthogonal", WbControlId::CurveOrthogonal),
+                (ArrowCurve::Straight, "web.note.whiteboard.curveStraight", WbControlId::CurveStraight),
             ] {
                 row = row.child(
-                    pill_text_btn(id, t_in(locale.as_str(), key, &[]), active_curve == Some(c), false, colors).on_mouse_down(
+                    pill_text_btn(id, bounds, t_in(locale.as_str(), key, &[]), active_curve == Some(c), false, colors).on_mouse_down(
                         MouseButton::Left,
                         cx.listener(move |this, _, _, cx| {
                             cx.stop_propagation();
+                            this.prepare_hud_action(cx);
                             this.run_action(BoardAction::SetArrowCurveSelection(c), cx);
                         }),
                     ),
@@ -140,14 +149,15 @@ impl WhiteboardView {
             }
             row = row.child(pill_divider(colors));
             for (st_val, key, id) in [
-                (StrokeStyle::Solid, "web.note.whiteboard.styleSolid", "wb-m-st-solid"),
-                (StrokeStyle::Dashed, "web.note.whiteboard.styleDashed", "wb-m-st-dash"),
+                (StrokeStyle::Solid, "web.note.whiteboard.styleSolid", WbControlId::StrokeSolid),
+                (StrokeStyle::Dashed, "web.note.whiteboard.styleDashed", WbControlId::StrokeDashed),
             ] {
                 row = row.child(
-                    pill_text_btn(id, t_in(locale.as_str(), key, &[]), active_style == Some(st_val), false, colors).on_mouse_down(
+                    pill_text_btn(id, bounds, t_in(locale.as_str(), key, &[]), active_style == Some(st_val), false, colors).on_mouse_down(
                         MouseButton::Left,
                         cx.listener(move |this, _, _, cx| {
                             cx.stop_propagation();
+                            this.prepare_hud_action(cx);
                             this.run_action(BoardAction::SetStrokeStyleSelection(st_val), cx);
                         }),
                     ),
@@ -159,37 +169,41 @@ impl WhiteboardView {
             row = row
                 .child(pill_divider(colors))
                 .child(
-                    pill_text_btn("wb-m-al", if is_en { "Align L" } else { "左对齐" }, false, false, colors).on_mouse_down(
+                    pill_text_btn(WbControlId::AlignLeft, bounds, if is_en { "Align L" } else { "左对齐" }, false, false, colors).on_mouse_down(
                         MouseButton::Left,
                         cx.listener(|this, _, _, cx| {
                             cx.stop_propagation();
+                            this.prepare_hud_action(cx);
                             this.run_action(BoardAction::Align(AlignOp::Left), cx);
                         }),
                     ),
                 )
                 .child(
-                    pill_text_btn("wb-m-ac", if is_en { "Center" } else { "居中" }, false, false, colors).on_mouse_down(
+                    pill_text_btn(WbControlId::AlignCenter, bounds, if is_en { "Center" } else { "居中" }, false, false, colors).on_mouse_down(
                         MouseButton::Left,
                         cx.listener(|this, _, _, cx| {
                             cx.stop_propagation();
+                            this.prepare_hud_action(cx);
                             this.run_action(BoardAction::Align(AlignOp::CenterH), cx);
                         }),
                     ),
                 )
                 .child(
-                    pill_text_btn("wb-m-dh", if is_en { "Dist" } else { "等距" }, false, false, colors).on_mouse_down(
+                    pill_text_btn(WbControlId::DistributeH, bounds, if is_en { "Dist" } else { "等距" }, false, false, colors).on_mouse_down(
                         MouseButton::Left,
                         cx.listener(|this, _, _, cx| {
                             cx.stop_propagation();
+                            this.prepare_hud_action(cx);
                             this.run_action(BoardAction::Distribute(DistributeAxis::Horizontal), cx);
                         }),
                     ),
                 )
                 .child(
-                    pill_text_btn("wb-m-tidy", if is_en { "Tidy" } else { "整理" }, false, false, colors).on_mouse_down(
+                    pill_text_btn(WbControlId::TidyGrid, bounds, if is_en { "Tidy" } else { "整理" }, false, false, colors).on_mouse_down(
                         MouseButton::Left,
                         cx.listener(|this, _, _, cx| {
                             cx.stop_propagation();
+                            this.prepare_hud_action(cx);
                             this.run_action(BoardAction::TidyGrid, cx);
                         }),
                     ),
@@ -199,17 +213,27 @@ impl WhiteboardView {
         row = row
             .child(pill_divider(colors))
             .child(
-                pill_text_btn("wb-m-dup", t_in(locale.as_str(), "web.note.whiteboard.duplicate", &[]), false, false, colors).on_mouse_down(
+                pill_text_btn(
+                    WbControlId::Duplicate,
+                    bounds,
+                    t_in(locale.as_str(), "web.note.whiteboard.duplicate", &[]),
+                    false,
+                    false,
+                    colors,
+                )
+                .on_mouse_down(
                     MouseButton::Left,
                     cx.listener(|this, _, _, cx| {
                         cx.stop_propagation();
+                        this.prepare_hud_action(cx);
                         this.run_action(BoardAction::DuplicateSelection, cx);
                     }),
                 ),
             )
             .child(
                 pill_text_btn(
-                    "wb-m-lock",
+                    WbControlId::Lock,
+                    bounds,
                     if is_locked {
                         if is_en { "Unlock" } else { "解锁" }
                     } else if is_en {
@@ -225,13 +249,15 @@ impl WhiteboardView {
                     MouseButton::Left,
                     cx.listener(|this, _, _, cx| {
                         cx.stop_propagation();
+                        this.prepare_hud_action(cx);
                         this.run_action(BoardAction::ToggleLockSelection, cx);
                     }),
                 ),
             )
             .child(
                 pill_text_btn(
-                    "wb-m-del",
+                    WbControlId::Delete,
+                    bounds,
                     t_in(locale.as_str(), "web.note.whiteboard.deleteSelected", &[]),
                     false,
                     true,
@@ -241,6 +267,7 @@ impl WhiteboardView {
                     MouseButton::Left,
                     cx.listener(|this, _, _, cx| {
                         cx.stop_propagation();
+                        this.prepare_hud_action(cx);
                         this.run_action(BoardAction::DeleteSelection, cx);
                     }),
                 ),
@@ -263,17 +290,19 @@ impl WhiteboardView {
         let locale = vibevalley_core::i18n::locale();
         let active_tool = self.controller.tool.clone();
         let ro = self.read_only;
+        let bounds = &self.control_bounds;
 
         let is_en = locale.starts_with("en");
-        let tool_btn = |id: &'static str, icon: WbIcon, tip_en: &'static str, tip_zh: &'static str, tool: Tool, cx: &mut Context<Self>| {
+        let tool_btn = |id: WbControlId, icon: WbIcon, tip_en: &'static str, tip_zh: &'static str, tool: Tool, cx: &mut Context<Self>| {
             let is_active = active_tool == tool;
-            pill_icon_btn(id, icon, is_active, false, colors)
+            pill_icon_btn(id, bounds, icon, is_active, false, colors)
                 .tooltip(gpui_tooltip(if is_en { tip_en } else { tip_zh }, colors))
                 .tooltip_show_delay(TOOLTIP_SHOW_DELAY)
                 .on_mouse_down(
                     MouseButton::Left,
                     cx.listener(move |this, _, _, cx| {
                         cx.stop_propagation();
+                        this.prepare_hud_action(cx);
                         let _ = this.controller.set_tool(tool.clone());
                         this.bump_frame();
                         cx.notify();
@@ -285,18 +314,32 @@ impl WhiteboardView {
             .gap(px(2.0))
             .px(px(6.0))
             .py(px(4.0))
-            .child(tool_btn("wb-m-t-sel", WbIcon::Cursor, "Select (V)", "选择 (V)", Tool::Select, cx))
-            .child(tool_btn("wb-m-t-hand", WbIcon::Hand, "Hand / Pan (H)", "抓手拖拽 (H)", Tool::Hand, cx));
+            .child(tool_btn(WbControlId::ToolSelect, WbIcon::Cursor, "Select (V)", "选择 (V)", Tool::Select, cx))
+            .child(tool_btn(WbControlId::ToolHand, WbIcon::Hand, "Hand / Pan (H)", "抓手拖拽 (H)", Tool::Hand, cx));
 
         if !ro {
             dock = dock
                 .child(pill_divider(colors))
-                .child(tool_btn("wb-m-t-text", WbIcon::Text, "Text (T)", "文本 (T)", Tool::Text, cx))
-                .child(tool_btn("wb-m-t-frame", WbIcon::Frame, "Frame (F)", "分区框架 (F)", Tool::Container, cx))
-                .child(tool_btn("wb-m-t-card", WbIcon::Card, "Card", "卡片", Tool::Card, cx))
-                .child(tool_btn("wb-m-t-sticky", WbIcon::Sticky, "Sticky note (S)", "便签 (S)", Tool::Sticky, cx))
+                .child(tool_btn(WbControlId::ToolText, WbIcon::Text, "Text (T)", "文本 (T)", Tool::Text, cx))
                 .child(tool_btn(
-                    "wb-m-t-rect",
+                    WbControlId::ToolContainer,
+                    WbIcon::Frame,
+                    "Frame (F)",
+                    "分区框架 (F)",
+                    Tool::Container,
+                    cx,
+                ))
+                .child(tool_btn(WbControlId::ToolCard, WbIcon::Card, "Card", "卡片", Tool::Card, cx))
+                .child(tool_btn(
+                    WbControlId::ToolSticky,
+                    WbIcon::Sticky,
+                    "Sticky note (S)",
+                    "便签 (S)",
+                    Tool::Sticky,
+                    cx,
+                ))
+                .child(tool_btn(
+                    WbControlId::ToolRect,
                     WbIcon::Rect,
                     "Rectangle (R)",
                     "矩形 (R)",
@@ -304,21 +347,28 @@ impl WhiteboardView {
                     cx,
                 ))
                 .child(tool_btn(
-                    "wb-m-t-arrow",
+                    WbControlId::ToolArrow,
                     WbIcon::Arrow,
                     "Arrow / Connector (A)",
                     "连线箭头 (A)",
                     Tool::Arrow,
                     cx,
                 ))
-                .child(tool_btn("wb-m-t-tl", WbIcon::Timeline, "Timeline", "时间轴", Tool::Timeline, cx))
-                .child(tool_btn("wb-m-t-tbl", WbIcon::Table, "Table", "表格", Tool::Table, cx))
+                .child(tool_btn(WbControlId::ToolTimeline, WbIcon::Timeline, "Timeline", "时间轴", Tool::Timeline, cx))
+                .child(tool_btn(WbControlId::ToolTable, WbIcon::Table, "Table", "表格", Tool::Table, cx))
                 .child(pill_divider(colors))
-                .child(tool_btn("wb-m-t-pen", WbIcon::Pen, "Pen (P)", "画笔 (P)", Tool::Pen, cx))
-                .child(tool_btn("wb-m-t-hi", WbIcon::Highlighter, "Highlighter", "荧光笔", Tool::Highlighter, cx))
-                .child(tool_btn("wb-m-t-era", WbIcon::Eraser, "Eraser (E)", "橡皮擦 (E)", Tool::Eraser, cx))
+                .child(tool_btn(WbControlId::ToolPen, WbIcon::Pen, "Pen (P)", "画笔 (P)", Tool::Pen, cx))
                 .child(tool_btn(
-                    "wb-m-t-stk",
+                    WbControlId::ToolHighlighter,
+                    WbIcon::Highlighter,
+                    "Highlighter",
+                    "荧光笔",
+                    Tool::Highlighter,
+                    cx,
+                ))
+                .child(tool_btn(WbControlId::ToolEraser, WbIcon::Eraser, "Eraser (E)", "橡皮擦 (E)", Tool::Eraser, cx))
+                .child(tool_btn(
+                    WbControlId::ToolSticker,
                     WbIcon::Sticker,
                     "Sticker",
                     "贴纸",
@@ -333,7 +383,8 @@ impl WhiteboardView {
             .child(pill_divider(colors))
             .child(
                 div()
-                    .id("wb-m-ask")
+                    .id(WbControlId::AskOrchestrator.as_str())
+                    .relative()
                     .flex()
                     .flex_row()
                     .items_center()
@@ -347,17 +398,20 @@ impl WhiteboardView {
                         MouseButton::Left,
                         cx.listener(|this, _, _, cx| {
                             cx.stop_propagation();
+                            this.prepare_hud_action(cx);
                             this.run_action(BoardAction::AskOrchestrator, cx);
                         }),
                     )
                     .text_size(px(11.5))
                     .font_weight(FontWeight::SEMIBOLD)
                     .text_color(if colors.dark { rgb(0x151413) } else { rgb(0xfefefe) })
+                    .child(bounds_probe(WbControlId::AskOrchestrator, bounds))
                     .child(ask_label),
             )
             .child(
                 div()
-                    .id("wb-m-live-assistant")
+                    .id(WbControlId::LiveAssistant.as_str())
+                    .relative()
                     .flex()
                     .flex_row()
                     .items_center()
@@ -375,11 +429,13 @@ impl WhiteboardView {
                         MouseButton::Left,
                         cx.listener(|this, _, _, cx| {
                             cx.stop_propagation();
+                            this.prepare_hud_action(cx);
                             if !this.note_id.is_empty() {
                                 cx.emit(super::WhiteboardEvent::StartLiveAssistant { note_id: this.note_id.clone() });
                             }
                         }),
                     )
+                    .child(bounds_probe(WbControlId::LiveAssistant, bounds))
                     .child(div().size(px(6.0)).rounded_full().bg(colors.accent))
                     .text_size(px(11.5))
                     .font_weight(FontWeight::MEDIUM)
@@ -403,6 +459,7 @@ impl WhiteboardView {
         let frame_gen = self.frame_gen;
         let dark = colors.dark;
         let minimap_open = self.minimap_open;
+        let bounds = &self.control_bounds;
 
         let minimap_el = minimap_open.then(|| {
             let mm_drawing = Rc::new(
@@ -418,19 +475,21 @@ impl WhiteboardView {
             );
             let mm_surface = Rc::clone(&self.minimap_surface);
             let mm_bounds_cell = Rc::clone(&self.minimap_bounds);
+            let mm_ctrl_bounds = Rc::clone(bounds);
             let mm_canvas = canvas(
-                move |bounds, _, _| {
-                    mm_bounds_cell.set(Some(bounds));
+                move |b, _, _| {
+                    mm_bounds_cell.set(Some(b));
+                    mm_ctrl_bounds.borrow_mut().insert(WbControlId::Minimap, b);
                 },
-                move |bounds, _, window, _| {
-                    mm_surface.borrow_mut().paint_drawing(&mm_drawing, frame_gen, bounds, window);
+                move |b, _, window, _| {
+                    mm_surface.borrow_mut().paint_drawing(&mm_drawing, frame_gen, b, window);
                 },
             )
             .w(px(MINIMAP_DEFAULT_WIDTH))
             .h(px(MINIMAP_DEFAULT_HEIGHT));
 
             floating_card(colors)
-                .id("wb-metal-minimap")
+                .id(WbControlId::Minimap.as_str())
                 .mb(px(6.0))
                 .p(px(3.0))
                 .rounded(px(8.0))
@@ -439,6 +498,7 @@ impl WhiteboardView {
                     MouseButton::Left,
                     cx.listener(|this, e: &MouseDownEvent, _, cx| {
                         cx.stop_propagation();
+                        this.prepare_hud_action(cx);
                         this.minimap_dragging = true;
                         let pos = this.minimap_local(e.position);
                         this.pan_from_minimap(pos, cx);
@@ -472,19 +532,20 @@ impl WhiteboardView {
             .px(px(4.0))
             .py(px(3.0))
             .child(
-                pill_icon_btn("wb-m-zout", WbIcon::Minus, false, false, colors)
+                pill_icon_btn(WbControlId::ZoomOut, bounds, WbIcon::Minus, false, false, colors)
                     .tooltip(gpui_tooltip(if is_en { "Zoom out" } else { "缩小" }, colors))
                     .tooltip_show_delay(TOOLTIP_SHOW_DELAY)
                     .on_mouse_down(
                         MouseButton::Left,
                         cx.listener(|this, _, _, cx| {
                             cx.stop_propagation();
+                            this.prepare_hud_action(cx);
                             this.run_action(BoardAction::ZoomBy(-0.25), cx);
                         }),
                     ),
             )
             .child(
-                pill_text_btn("wb-m-zrst", format!("{zoom_pct}%"), false, false, colors)
+                pill_text_btn(WbControlId::ZoomReset, bounds, format!("{zoom_pct}%"), false, false, colors)
                     .px(px(6.0))
                     .tooltip(gpui_tooltip(if is_en { "Reset zoom (100%)" } else { "重置缩放 (100%)" }, colors))
                     .tooltip_show_delay(TOOLTIP_SHOW_DELAY)
@@ -492,38 +553,42 @@ impl WhiteboardView {
                         MouseButton::Left,
                         cx.listener(|this, _, _, cx| {
                             cx.stop_propagation();
+                            this.prepare_hud_action(cx);
                             this.run_action(BoardAction::ResetZoom, cx);
                         }),
                     ),
             )
             .child(
-                pill_icon_btn("wb-m-zin", WbIcon::Plus, false, false, colors)
+                pill_icon_btn(WbControlId::ZoomIn, bounds, WbIcon::Plus, false, false, colors)
                     .tooltip(gpui_tooltip(if is_en { "Zoom in" } else { "放大" }, colors))
                     .tooltip_show_delay(TOOLTIP_SHOW_DELAY)
                     .on_mouse_down(
                         MouseButton::Left,
                         cx.listener(|this, _, _, cx| {
                             cx.stop_propagation();
+                            this.prepare_hud_action(cx);
                             this.run_action(BoardAction::ZoomBy(0.25), cx);
                         }),
                     ),
             )
             .child(pill_divider(colors))
             .child(
-                pill_icon_btn("wb-m-fit", WbIcon::Fit, false, false, colors)
+                pill_icon_btn(WbControlId::FitToContent, bounds, WbIcon::Fit, false, false, colors)
                     .tooltip(gpui_tooltip(if is_en { "Fit to content" } else { "自适应全览" }, colors))
                     .tooltip_show_delay(TOOLTIP_SHOW_DELAY)
                     .on_mouse_down(
                         MouseButton::Left,
                         cx.listener(|this, _, _, cx| {
                             cx.stop_propagation();
+                            this.prepare_hud_action(cx);
                             this.run_action(BoardAction::FitToContent, cx);
                         }),
                     ),
             )
             .child(
                 pill_text_btn(
-                    "wb-m-grid",
+                    WbControlId::CycleGrid,
+                    bounds,
                     match self.controller.doc.meta.grid {
                         GridStyle::Architectural => "#",
                         GridStyle::Dots => "∷",
@@ -540,6 +605,7 @@ impl WhiteboardView {
                     MouseButton::Left,
                     cx.listener(|this, _, _, cx| {
                         cx.stop_propagation();
+                        this.prepare_hud_action(cx);
                         let next = match this.controller.doc.meta.grid {
                             GridStyle::Architectural => GridStyle::Dots,
                             GridStyle::Dots => GridStyle::None,
@@ -550,7 +616,7 @@ impl WhiteboardView {
                 ),
             )
             .child(
-                pill_text_btn("wb-m-sketch", "✎", self.controller.sketch_mode, false, colors)
+                pill_text_btn(WbControlId::ToggleSketch, bounds, "✎", self.controller.sketch_mode, false, colors)
                     .px(px(6.0))
                     .tooltip(gpui_tooltip(if is_en { "Toggle sketch mode" } else { "切换手绘风格" }, colors))
                     .tooltip_show_delay(TOOLTIP_SHOW_DELAY)
@@ -558,19 +624,21 @@ impl WhiteboardView {
                         MouseButton::Left,
                         cx.listener(|this, _, _, cx| {
                             cx.stop_propagation();
+                            this.prepare_hud_action(cx);
                             let next = !this.controller.sketch_mode;
                             this.run_action(BoardAction::SetSketchMode(next), cx);
                         }),
                     ),
             )
             .child(
-                pill_icon_btn("wb-m-mm", WbIcon::Minimap, minimap_open, false, colors)
+                pill_icon_btn(WbControlId::ToggleMinimap, bounds, WbIcon::Minimap, minimap_open, false, colors)
                     .tooltip(gpui_tooltip(if is_en { "Toggle minimap" } else { "切换小地图" }, colors))
                     .tooltip_show_delay(TOOLTIP_SHOW_DELAY)
                     .on_mouse_down(
                         MouseButton::Left,
                         cx.listener(|this, _, _, cx| {
                             cx.stop_propagation();
+                            this.prepare_hud_action(cx);
                             this.minimap_open = !this.minimap_open;
                             cx.notify();
                         }),

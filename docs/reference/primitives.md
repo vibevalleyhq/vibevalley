@@ -252,6 +252,8 @@
 | `nativeDocTableComponent` | `rich.ts` | Returns the native Rust `VvDocTable` component when `vibevalley/rich` is available, else undefined (headless tests). |
 | `nativeTimelineComponent` | `rich.ts` | Returns the native Rust `VvTimeline` component when `vibevalley/rich` is available, else undefined (headless tests). |
 | `nativeTrajectoryComponent` | `rich.ts` | Returns the native Rust `VvTrajectory` component when `vibevalley/rich` is available, else undefined (headless tests). |
+| `nativeMotionStageComponent` | `rich.ts` | Returns the native Rust `VvMotionStage` component backed by `v-dolly` (zero WebView/HTML). |
+| `inspectDolly` | `rich.ts` | Validates and inspects a Dolly scene source via pure-Rust `v-dolly`. |
 | `installNativeI18n` | `rich.ts` | Routes `@vibevalley/i18n` through native Rust `VvI18n` when the host registers it. |
 | `appHistory` | `router/context.tsx` | The one history of the app's page, for code outside the tree (the host's "open this route"). |
 | `useRouter` | `router/context.tsx` |  |

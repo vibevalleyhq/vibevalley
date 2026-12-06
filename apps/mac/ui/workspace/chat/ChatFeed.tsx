@@ -236,7 +236,6 @@ export function ChatFeed(props: {
   readonly pendingInteractions: readonly SessionInteractionRequest[];
   /** Request ids whose answer is on its way. */
   readonly responding: ReadonlySet<string>;
-  readonly hudGutter?: "none" | "pill" | "card" | undefined;
   readonly scrollRequest?: ChatFeedScrollRequest | undefined;
   readonly issueRevision?: number | undefined;
   readonly repo?: string | undefined;
@@ -326,16 +325,7 @@ export function ChatFeed(props: {
     }
   });
 
-  const contentPaddingClass = computed(() => {
-    switch (props.hudGutter) {
-      case "card":
-        return "gap-3 py-4 pr-72 pl-4";
-      case "pill":
-        return "gap-3 py-4 pr-18 pl-4";
-      default:
-        return "gap-3 px-4 py-4";
-    }
-  });
+  const contentPaddingClass = () => "gap-3 px-4 py-4";
 
   const waitingForFirstToken = computed(() => {
     if (props.effectivePhase !== "working" && props.effectivePhase !== "starting") return false;

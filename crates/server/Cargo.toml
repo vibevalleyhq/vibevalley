@@ -27,8 +27,8 @@ loom = ["dep:loom", "v-core/loom"]
 [dependencies]
 v-audio = { workspace = true }
 v-core = { workspace = true }
+v-dolly = { workspace = true }
 v-telemetry = { workspace = true }
-v-gfx = { workspace = true }
 v-db = { workspace = true }
 v-net = { workspace = true }
 v-vfs = { workspace = true }

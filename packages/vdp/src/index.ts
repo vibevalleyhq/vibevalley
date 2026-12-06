@@ -18,6 +18,7 @@ export {
   withVdpWsSandbox,
   type ReviewTheme,
   type VdpDriver,
+  type VdpWhiteboardState,
 } from "./client.ts";
 export {
   defineScenario,

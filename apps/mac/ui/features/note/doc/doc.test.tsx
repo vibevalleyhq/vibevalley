@@ -1206,4 +1206,99 @@ describe("BlockDocView UI: the slash menu in every text block", () => {
     await app.waitFor("id:doc-slash-item-widget");
     expect(app.count("id:doc-slash-more")).toBe(0);
   });
+
+  test("regression: DollyMotionBlockView renders via native Rust VvMotionStage without WebView across JSON and QuickJS-JIT templates", async () => {
+    setLocale("zh");
+    const docId = toNoteId("note-dolly-native");
+    const dollyNote: Note = {
+      id: docId,
+      title: "Native Dolly Motion",
+      noteType: "doc",
+      sortOrder: 0,
+      by: LOCAL_USER_PARTICIPANT,
+      byName: "You",
+      version: 1,
+      seq: 1,
+      versions: [],
+      at: SCENARIO_NOW - 60_000,
+      updated: SCENARIO_NOW - 30_000,
+    };
+    const initialBlocks: DocBlock[] = [
+      {
+        id: "b_dolly",
+        type: "motionScene",
+        title: "Pure Rust Dolly",
+        source: JSON.stringify({
+          version: 1,
+          width: 640,
+          height: 220,
+          duration: 3,
+          root: {
+            kind: "rect",
+            id: "hero",
+            x: 40,
+            y: 40,
+            width: 180,
+            height: 90,
+            radius: 12,
+            fill: "var(--vv-accent)",
+            label: "v-dolly",
+          },
+        }),
+        durationSecs: 3,
+        posterTimeSecs: 0.5,
+        autoplay: false,
+        loopPlayback: true,
+      },
+    ];
+
+    const fake = fakeHost(scenarios.typical, { route: `/notes/${docId}`, locale: "zh" });
+    for (const [op, answer] of Object.entries(noteResponses)) {
+      fake.respond(op, answer);
+    }
+    fake.respond("note.list", () => [dollyNote]);
+    fake.respond("note.get", () => dollyNote);
+    fake.respond("note.doc.view", () => ({
+      noteId: docId,
+      title: dollyNote.title,
+      blocks: initialBlocks,
+      slideCount: 1,
+      wordCount: 5,
+      extractedLinks: [],
+    }));
+    fake.respond("note.file.list", () => ({ noteId: docId, seq: 1, files: [] }));
+    fake.respond("note.link.list", () => ({ outgoing: [], backlinks: [] }));
+    fake.respond("entity.link.list", () => ({ outgoing: [], backlinks: [] }));
+
+    const app = await open("../../../app/main.tsx", {
+      width: 1200,
+      height: 860,
+      colorScheme: "light",
+      platform: "macos",
+      clock: { time: SCENARIO_NOW },
+      host: fake.options,
+    });
+
+    await fake.pumpUntil(app, () => app.count("id:doc-dolly-stage-b_dolly") === 1);
+    expect(app.count("id:doc-dolly-webview-b_dolly")).toBe(0);
+    expect(app.count("id:motion-stage-image")).toBe(1);
+    expect(app.count("id:doc-dolly-invalid-b_dolly")).toBe(0);
+
+    // Open editor panel and switch to the QuickJS-JIT `spring` DSL template and `svgDraw` template.
+    await app.press("id:doc-dolly-toggle-edit-b_dolly");
+    await fake.pumpUntil(app, () => app.count("id:doc-dolly-template-spring-b_dolly") === 1);
+    await app.press("id:doc-dolly-template-spring-b_dolly");
+    await fake.pumpUntil(app, () => app.count("id:motion-stage-image") === 1 && app.count("id:motion-stage-error") === 0);
+
+    await app.press("id:doc-dolly-template-svgDraw-b_dolly");
+    await fake.pumpUntil(app, () => app.count("id:motion-stage-image") === 1 && app.count("id:motion-stage-error") === 0);
+
+    // Cycle playback rate and toggle play natively without WebView IPC.
+    await app.press("id:doc-dolly-rate-b_dolly");
+    await fake.pumpUntil(app, () => app.texts().includes("2x"));
+    await app.press("id:doc-dolly-play-b_dolly");
+    await app.clock?.runFor(200);
+    await app.press("id:doc-dolly-play-b_dolly");
+    expect(app.count("id:motion-stage-image")).toBe(1);
+  });
 });

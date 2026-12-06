@@ -466,6 +466,14 @@ async fn tool_vdp_input(ctx: ExternalCtx<'_>, args: VdpInputArgs) -> ToolResult 
                 button: Some(if args.right { VdpMouseButton::Right } else { VdpMouseButton::Left }),
                 end_x: None,
                 end_y: None,
+                click_count: None,
+                shift: None,
+                alt: None,
+                meta: None,
+                ctrl: None,
+                delta_x: None,
+                delta_y: None,
+                steps: None,
             })
         }
     };

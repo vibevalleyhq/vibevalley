@@ -18,6 +18,7 @@ pub mod highlight;
 pub mod icon;
 pub mod image_diff;
 pub mod math;
+pub mod motion_stage;
 pub mod strings;
 pub mod svg_stage;
 pub mod svg_stage_hit;
@@ -66,6 +67,10 @@ pub use highlight::{
 pub use icon::{DEFAULT_ICON_SIZE, ICON_NAMES, IconShape, VvIcon, VvIconElement, VvIconProps, icon_shapes, paint_icon, resolve_icon_color, vv_icon};
 pub use image_diff::{VvImageDiffMask, clear_image_diff_cache, image_diff_mask};
 pub use math::{clear_math_cache, math_render_error, render_math_element};
+pub use motion_stage::{
+    RenderedMotionStage, VvMotionInspectResult, VvMotionStage, VvMotionStageElement, VvMotionStageProps, cached_render_motion_stage, clear_motion_stage_cache,
+    inspect_motion_stage, motion_stage_cache_stats, render_motion_stage, vv_motion_stage,
+};
 pub use strings::{ComponentString, StringResolver, set_string_resolver};
 pub use svg_stage::{
     VvSvgNodeSelectEvent, VvSvgStage, VvSvgStageElement, VvSvgStageEvent, VvSvgStageProps, clear_svg_stage_cache, svg_stage_cache_stats, vv_svg_stage,
@@ -97,6 +102,7 @@ pub fn clear_all_component_caches() {
     clear_chart_cache();
     clear_diagram_cache();
     clear_code_highlight_cache();
+    clear_motion_stage_cache();
     clear_svg_stage_cache();
     clear_math_cache();
     clear_image_diff_cache();

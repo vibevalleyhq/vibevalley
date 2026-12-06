@@ -116,7 +116,6 @@ export function WorkspaceChatPane(props: { readonly dictate?: DictateSlot | unde
   const repoIssues = signal<readonly Issue[]>([]);
   const issueDirectoryRevision = signal(0);
   const paneWidth = signal(0);
-  const hudExpanded = signal(false);
   const scrollRequest = signal<ChatFeedScrollRequest | undefined>(undefined);
   let scrollNonce = 0;
   let hashRefsLoadedAt = 0;
@@ -292,10 +291,6 @@ export function WorkspaceChatPane(props: { readonly dictate?: DictateSlot | unde
     }),
   );
   const hudNarrow = computed(() => paneWidth() > 0 && paneWidth() < 720);
-  const hudGutter = computed((): "none" | "pill" | "card" => {
-    if (!hudSummary().hasContent || hudNarrow()) return "none";
-    return hudExpanded() ? "card" : "pill";
-  });
 
   const jumpToPending = () => {
     scrollNonce += 1;
@@ -945,7 +940,6 @@ export function WorkspaceChatPane(props: { readonly dictate?: DictateSlot | unde
           pendingPermissions={pendingPermissions()}
           pendingInteractions={pendingInteractions()}
           responding={responding()}
-          hudGutter={hudGutter()}
           scrollRequest={scrollRequest()}
           issueRevision={issueDirectoryRevision()}
           repo={repo}
@@ -979,7 +973,6 @@ export function WorkspaceChatPane(props: { readonly dictate?: DictateSlot | unde
           onFocusSubagent={focusSubagent}
           onOpenSwarm={() => swarmOpen.set(true)}
           onCompact={sessionId() ? () => void runSlash("compact") : undefined}
-          onExpandedChange={(open) => hudExpanded.set(open)}
         />
       </View>
 

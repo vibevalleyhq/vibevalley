@@ -870,6 +870,14 @@ pub async fn run(client: &Client, cmd: DebugCmd) -> Done {
                 button: Some(if right { VdpMouseButton::Right } else { VdpMouseButton::Left }),
                 end_x: None,
                 end_y: None,
+                click_count: None,
+                shift: None,
+                alt: None,
+                meta: None,
+                ctrl: None,
+                delta_x: None,
+                delta_y: None,
+                steps: None,
             });
             run_vdp_cmd(client, t, Some("debug click"), cmd, rpc, format_handled).await
         }

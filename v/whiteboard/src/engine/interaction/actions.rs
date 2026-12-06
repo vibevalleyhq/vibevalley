@@ -19,25 +19,48 @@ impl WhiteboardController {
         let Some(mut el) = self.doc.element(id).cloned() else {
             return Vec::new();
         };
-        match &mut el.kind {
-            ElementKind::Text { label, .. } => *label = title,
+        if el.locked {
+            return Vec::new();
+        }
+        let changed = match &mut el.kind {
+            ElementKind::Text { label, .. } => {
+                let diff = *label != title;
+                *label = title;
+                diff
+            }
             ElementKind::Shape { title: t, body: b, .. } => {
+                let diff = *t != title || *b != body;
                 *t = title;
                 *b = body;
+                diff
             }
-            ElementKind::Container { title: t, .. } => *t = title,
+            ElementKind::Container { title: t, .. } => {
+                let diff = *t != title;
+                *t = title;
+                diff
+            }
             ElementKind::Arrow { label, .. } => {
                 let clean = title.trim().to_owned();
-                *label = (!clean.is_empty()).then_some(clean);
+                let next = (!clean.is_empty()).then_some(clean);
+                let diff = *label != next;
+                *label = next;
+                diff
             }
             ElementKind::Timeline { milestones, .. } => {
                 if let Some(idx) = milestone_index
                     && let Some(m) = milestones.get_mut(idx)
                 {
+                    let diff = m.label != title;
                     m.label = title;
+                    diff
+                } else {
+                    false
                 }
             }
             _ => return Vec::new(),
+        };
+        if !changed {
+            return Vec::new();
         }
         let res = apply_command(&mut self.doc, Some(&mut self.history), BoardCommand::UpdateElement(Box::new(el)), None, true);
         let mut effects = Vec::new();
@@ -52,6 +75,7 @@ impl WhiteboardController {
                 if let Some(entry) = self.history.pop_undo() {
                     let writes = apply_history_step(&mut self.doc, &entry, true, true);
                     self.rebuild_index();
+                    self.prune_ephemeral_refs(&mut effects);
                     effects.push(ControllerEffect::FlushBatch(writes));
                     self.push_history_effect(&mut effects);
                 }
@@ -60,6 +84,7 @@ impl WhiteboardController {
                 if let Some(entry) = self.history.pop_redo() {
                     let writes = apply_history_step(&mut self.doc, &entry, false, true);
                     self.rebuild_index();
+                    self.prune_ephemeral_refs(&mut effects);
                     effects.push(ControllerEffect::FlushBatch(writes));
                     self.push_history_effect(&mut effects);
                 }
@@ -109,18 +134,18 @@ impl WhiteboardController {
             BoardAction::Paste => {
                 if !self.clipboard.is_empty() {
                     let mut id_map = BTreeMap::new();
-                    let base = self.next_id_seq;
-                    for (idx, item) in self.clipboard.iter().enumerate() {
-                        id_map.insert(item.id.clone(), ElementId::new(format!("{}-p-{}", item.id, base + idx as u64)));
+                    let snapshot = self.clipboard.clone();
+                    for item in &snapshot {
+                        id_map.insert(item.id.clone(), self.fresh_id("p"));
                     }
-                    self.next_id_seq += self.clipboard.len() as u64;
-                    let mut items = Vec::with_capacity(self.clipboard.len());
-                    for mut item in self.clipboard.clone() {
+                    let mut items = Vec::with_capacity(snapshot.len());
+                    for mut item in snapshot {
                         if let Some(nid) = id_map.get(&item.id) {
                             item.id = nid.clone();
                         }
                         item.rev = 0;
                         item.z = 0;
+                        item.locked = false;
                         item.translate(32.0, 32.0);
                         if let ElementKind::Arrow { from, to, .. } = &mut item.kind {
                             if let ArrowEndpoint::Bound { id, .. } = from
@@ -432,6 +457,9 @@ impl WhiteboardController {
         let mut deltas = Vec::new();
         for id in &self.selection {
             if let Some(el) = self.doc.element_mut(id) {
+                if el.locked {
+                    continue;
+                }
                 let before = el.clone();
                 if f(el) {
                     writes.push(encode_element_write(el, true));
@@ -470,6 +498,7 @@ impl WhiteboardController {
             self.selection = sel.clone();
             effects.push(ControllerEffect::SelectionChanged(sel));
         }
+        self.prune_ephemeral_refs(effects);
         if !res.writes.is_empty() {
             effects.push(ControllerEffect::FlushBatch(res.writes));
         }
@@ -567,24 +596,38 @@ impl WhiteboardController {
                     collapsed: false,
                 },
             ),
-            Tool::Card => make_sticky_or_shape(
-                self.fresh_id("c").as_str(),
-                rect.x,
-                rect.y,
-                ShapeKind::Card,
-                "Milestone",
-                "Details",
-                self.active_fill.clone(),
-            ),
-            Tool::Sticky => make_sticky_or_shape(
-                self.fresh_id("st").as_str(),
-                rect.x,
-                rect.y,
-                ShapeKind::Sticky,
-                "Note",
-                "",
-                self.active_fill.clone(),
-            ),
+            Tool::Card => {
+                let mut el = make_sticky_or_shape(
+                    self.fresh_id("c").as_str(),
+                    rect.x,
+                    rect.y,
+                    ShapeKind::Card,
+                    "Milestone",
+                    "Details",
+                    self.active_fill.clone(),
+                );
+                if let ElementKind::Shape { w, h, .. } = &mut el.kind {
+                    *w = (*w).max(rect.w);
+                    *h = (*h).max(rect.h);
+                }
+                el
+            }
+            Tool::Sticky => {
+                let mut el = make_sticky_or_shape(
+                    self.fresh_id("st").as_str(),
+                    rect.x,
+                    rect.y,
+                    ShapeKind::Sticky,
+                    "Note",
+                    "",
+                    self.active_fill.clone(),
+                );
+                if let ElementKind::Shape { w, h, .. } = &mut el.kind {
+                    *w = (*w).max(rect.w);
+                    *h = (*h).max(rect.h);
+                }
+                el
+            }
             Tool::Shape(kind) => ElementRecord::new(
                 self.fresh_id("sh"),
                 ElementKind::Shape {
@@ -669,6 +712,9 @@ impl WhiteboardController {
 
     pub(super) fn build_inline_target(&self, id: &ElementId, milestone_index: Option<usize>) -> Option<InlineEditTarget> {
         let el = self.doc.element(id)?;
+        if el.locked {
+            return None;
+        }
         let world_rect = match &el.kind {
             ElementKind::Arrow { from, to, bends, curve, .. } => {
                 let g = route_arrow(from, to, bends, *curve, &self.lookup)?;

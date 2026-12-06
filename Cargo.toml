@@ -21,6 +21,7 @@ members = [
   "v/component",
   "v/whiteboard",
   "v/gfx",
+  "v/dolly",
   "v/diorama",
   "v/ward",
   "crates/protocol",
@@ -88,6 +89,7 @@ sha2 = "0.11.2"
 sqlx = { version = "0.9.1", default-features = false, features = ["sqlite", "derive", "runtime-tokio"] }
 subtle = "2.6.1"
 syn = { version = "2", features = ["full", "visit", "visit-mut"] }
+taffy = "0.16.1"
 tempfile = "3.27.0"
 thiserror = "2.0.21"
 # Base crates carry one feature set for every member: a member adding its own forks every dependent crate into another build.
@@ -113,6 +115,7 @@ v-core = { path = "v/core" }
 v-telemetry = { path = "v/telemetry" }
 v-db = { path = "v/db" }
 v-diorama = { path = "v/diorama" }
+v-dolly = { path = "v/dolly" }
 v-genui = { path = "v/genui" }
 v-geom = { path = "v/geom" }
 v-markdown = { path = "v/markdown" }

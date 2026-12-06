@@ -12,7 +12,17 @@ use gpui::{
 use v_whiteboard::engine::{ElementKind, InlineEditTarget, Point2, Rect2, ShapeKind, resolve_arrow_label_positions, route_arrow, sample_polyline};
 
 use super::WhiteboardView;
+use super::vdp_bridge::{WbControlId, bounds_probe};
 use crate::theme::Palette;
+
+#[derive(Debug, Clone)]
+struct EditSnapshot {
+    title: String,
+    body: String,
+    editing_body: bool,
+    cursor: usize,
+    anchor: usize,
+}
 
 #[derive(Debug, Clone)]
 pub(super) struct InlineEditState {
@@ -26,6 +36,8 @@ pub(super) struct InlineEditState {
     pub(super) anchor: usize,
     pub(super) marked: Option<String>,
     pub(super) edit_bounds: Rc<Cell<Option<Bounds<Pixels>>>>,
+    undo_stack: Vec<EditSnapshot>,
+    redo_stack: Vec<EditSnapshot>,
 }
 
 impl InlineEditState {
@@ -43,7 +55,55 @@ impl InlineEditState {
             anchor: 0,
             marked: None,
             edit_bounds: Rc::new(Cell::new(None)),
+            undo_stack: Vec::new(),
+            redo_stack: Vec::new(),
         }
+    }
+
+    fn snapshot(&self) -> EditSnapshot {
+        EditSnapshot {
+            title: self.title.clone(),
+            body: self.body.clone(),
+            editing_body: self.editing_body,
+            cursor: self.cursor,
+            anchor: self.anchor,
+        }
+    }
+
+    fn push_undo(&mut self) {
+        self.undo_stack.push(self.snapshot());
+        if self.undo_stack.len() > 64 {
+            self.undo_stack.remove(0);
+        }
+        self.redo_stack.clear();
+    }
+
+    pub(super) fn undo(&mut self) -> bool {
+        let Some(prev) = self.undo_stack.pop() else {
+            return false;
+        };
+        self.redo_stack.push(self.snapshot());
+        self.marked = None;
+        self.title = prev.title;
+        self.body = prev.body;
+        self.editing_body = prev.editing_body;
+        self.cursor = prev.cursor;
+        self.anchor = prev.anchor;
+        true
+    }
+
+    pub(super) fn redo(&mut self) -> bool {
+        let Some(next) = self.redo_stack.pop() else {
+            return false;
+        };
+        self.undo_stack.push(self.snapshot());
+        self.marked = None;
+        self.title = next.title;
+        self.body = next.body;
+        self.editing_body = next.editing_body;
+        self.cursor = next.cursor;
+        self.anchor = next.anchor;
+        true
     }
 
     pub(super) fn active_text(&self) -> &str {
@@ -67,6 +127,7 @@ impl InlineEditState {
     }
 
     pub(super) fn insert_text(&mut self, text: &str) {
+        self.push_undo();
         self.marked = None;
         let range = self.selection_range();
         let s = self.active_text_mut();
@@ -97,6 +158,7 @@ impl InlineEditState {
         self.marked = None;
         let range = self.selection_range();
         if !range.is_empty() {
+            self.push_undo();
             self.active_text_mut().replace_range(range.clone(), "");
             self.cursor = range.start;
             self.anchor = range.start;
@@ -105,6 +167,7 @@ impl InlineEditState {
         let cur = self.cursor;
         let prev = prev_char_boundary(self.active_text(), cur);
         if prev < cur {
+            self.push_undo();
             self.active_text_mut().replace_range(prev..cur, "");
             self.cursor = prev;
             self.anchor = prev;
@@ -115,6 +178,7 @@ impl InlineEditState {
         self.marked = None;
         let range = self.selection_range();
         if !range.is_empty() {
+            self.push_undo();
             self.active_text_mut().replace_range(range.clone(), "");
             self.cursor = range.start;
             self.anchor = range.start;
@@ -123,6 +187,7 @@ impl InlineEditState {
         let cur = self.cursor;
         let prev = prev_word_boundary(self.active_text(), cur);
         if prev < cur {
+            self.push_undo();
             self.active_text_mut().replace_range(prev..cur, "");
             self.cursor = prev;
             self.anchor = prev;
@@ -133,6 +198,7 @@ impl InlineEditState {
         self.marked = None;
         let end = self.selection_range().end;
         if end > 0 {
+            self.push_undo();
             self.active_text_mut().replace_range(0..end, "");
             self.cursor = 0;
             self.anchor = 0;
@@ -143,6 +209,7 @@ impl InlineEditState {
         self.marked = None;
         let range = self.selection_range();
         if !range.is_empty() {
+            self.push_undo();
             self.active_text_mut().replace_range(range.clone(), "");
             self.cursor = range.start;
             self.anchor = range.start;
@@ -151,6 +218,7 @@ impl InlineEditState {
         let cur = self.cursor;
         let next = next_char_boundary(self.active_text(), cur);
         if next > cur {
+            self.push_undo();
             self.active_text_mut().replace_range(cur..next, "");
             self.anchor = cur;
         }
@@ -409,7 +477,7 @@ impl WhiteboardView {
                 true
             }
             "enter" => {
-                if ed.editing_body && shift && !cmd {
+                if shift && !cmd {
                     ed.insert_text("\n");
                     cx.notify();
                 } else {
@@ -461,6 +529,13 @@ impl WhiteboardView {
             "end" => {
                 ed.move_right(shift, false, true);
                 cx.notify();
+                true
+            }
+            "z" if cmd => {
+                let changed = if shift { ed.redo() } else { ed.undo() };
+                if changed {
+                    cx.notify();
+                }
                 true
             }
             "a" if cmd => {
@@ -613,29 +688,35 @@ impl WhiteboardView {
                 .border_color(colors.accent.opacity(0.6));
         }
 
-        // Native IME hook: registers `WhiteboardInlineInput` on GPUI's focus handle and captures
-        // the exact screen bounds of this inline surface for the macOS IME candidate window.
+        // Native IME hook: captures exact screen bounds during prepaint and registers
+        // `WhiteboardInlineInput` during paint (GPUI requires `window.handle_input` in paint phase).
         let view_entity = cx.entity().clone();
         let focus_handle: FocusHandle = self.focus.clone();
         let bounds_cell = Rc::clone(&edit.edit_bounds);
+        let bounds_cell_paint = Rc::clone(&edit.edit_bounds);
         let ime_hook = canvas(
-            move |bounds, window, cx| {
+            move |bounds, _, _| {
                 bounds_cell.set(Some(bounds));
+            },
+            move |bounds, _, window, cx| {
+                bounds_cell_paint.set(Some(bounds));
                 window.handle_input(
                     &focus_handle,
                     WhiteboardInlineInput {
                         view: view_entity.clone(),
-                        bounds: Rc::clone(&bounds_cell),
+                        bounds: Rc::clone(&bounds_cell_paint),
                     },
                     cx,
                 );
             },
-            |_, _, _, _| {},
         )
         .absolute()
         .inset_0();
 
-        surface = surface.child(ime_hook).child(title_row);
+        surface = surface
+            .child(bounds_probe(WbControlId::InlineEditor, &self.control_bounds))
+            .child(ime_hook)
+            .child(title_row);
 
         if show_body {
             let body_el = if edit.editing_body {
@@ -812,5 +893,15 @@ mod tests {
         let mut single = InlineEditState::from_target(target("Label", ""), false);
         single.switch_field(true);
         assert!(!single.editing_body);
+
+        // Per-edit undo/redo stack and multiline insertion.
+        let mut undo_st = InlineEditState::from_target(target("Init", ""), true);
+        undo_st.insert_text("Line 1");
+        undo_st.insert_text("\nLine 2");
+        assert_eq!(undo_st.title, "Line 1\nLine 2");
+        assert!(undo_st.undo());
+        assert_eq!(undo_st.title, "Line 1");
+        assert!(undo_st.redo());
+        assert_eq!(undo_st.title, "Line 1\nLine 2");
     }
 }

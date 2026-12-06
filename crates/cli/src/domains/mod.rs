@@ -75,6 +75,8 @@ domain_commands!(
     Chat(collab::chat::ChatCmd) => collab::chat::run,
     /// Manage notes, block docs, multi-dimensional bases, canvases, and media
     Note(content::note::NoteCmd) => content::note::run,
+    /// Inspect and render local Dolly motion scenes via v-dolly
+    Dolly(content::dolly::DollyCmd) => content::dolly::run,
     /// Manage media library items
     Library(content::library::LibraryCmd) => content::library::run,
     /// Inspect media jobs and upload binary media inputs

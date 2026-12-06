@@ -705,6 +705,11 @@ impl VvRichExport {
         }
     }
 
+    /// Validates and inspects a Dolly 2D scene spec or `@dolly/2d` script via pure-Rust `v-dolly`.
+    pub fn inspect_dolly(source: String, time_secs: f64, dark: bool) -> crate::motion_stage::VvMotionInspectResult {
+        crate::motion_stage::inspect_motion_stage(&source, time_secs, dark)
+    }
+
     /// Instruments an interactive SVG stage with theme tokens, `state_json`, and `active_step`
     /// and returns `{ ok, svg, width, height, hitMap }` JSON.
     pub fn inspect_svg_stage(svg_markup: String, state_json: Option<String>, active_step: Option<u32>, dark: bool) -> String {

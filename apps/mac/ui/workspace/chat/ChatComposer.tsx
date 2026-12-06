@@ -350,6 +350,7 @@ export function ChatComposer(props: {
     }
     props.onSend();
   };
+  const showStop = computed(() => (props.effectivePhase === "working" || props.sending === true) && !props.canSend);
   const sendTooltip = computed(() => {
     if (props.canSend) return props.effectivePhase === "working" ? t("web.shell.chat.steer") : t("web.shell.chat.send");
     return props.sending === true ? t("web.shell.chat.sendDisabledSending") : t("web.shell.chat.sendDisabledEmpty");
@@ -803,34 +804,37 @@ export function ChatComposer(props: {
 
             {dictate?.control()}
 
-            <If when={props.effectivePhase === "working"}>
+            <If
+              when={showStop()}
+              else={
+                <View
+                  role="button"
+                  testID="chat-send"
+                  accessibilityLabel={sendTooltip()}
+                  tooltip={<Bubble text={sendTooltip()} />}
+                  disabled={!props.canSend}
+                  onPress={props.onSend}
+                  class={`h-7 w-7 shrink-0 items-center justify-center rounded-md border ${
+                    props.canSend
+                      ? `border-accent bg-accent hover:bg-accent-hover ${motionClass("transition-transform duration-120 ease-out")} active:scale-95`
+                      : "border-transparent bg-hover opacity-50"
+                  } focus-visible:outline-2 focus-visible:outline-focus`}
+                >
+                  <Icon name="send" size={14} tone={props.canSend ? "page" : "muted"} />
+                </View>
+              }
+            >
               <View
                 role="button"
                 testID="chat-stop"
                 accessibilityLabel={t("web.shell.chat.stop")}
                 tooltip={<Bubble text={t("web.shell.chat.stop")} />}
                 onPress={props.onStop}
-                class={`h-7 w-7 shrink-0 items-center justify-center rounded-md border border-line hover:bg-bad-soft ${motionClass("transition-transform duration-120 ease-out")} active:scale-95 focus-visible:outline-2 focus-visible:outline-focus`}
+                class={`h-7 w-7 shrink-0 items-center justify-center rounded-md border border-berry bg-berry hover:opacity-90 ${motionClass("transition-transform duration-120 ease-out")} active:scale-95 focus-visible:outline-2 focus-visible:outline-focus`}
               >
-                <Icon name="stop" size={14} tone="berry" />
+                <Icon name="stop" size={12} tone="page" />
               </View>
             </If>
-
-            <View
-              role="button"
-              testID="chat-send"
-              accessibilityLabel={sendTooltip()}
-              tooltip={<Bubble text={sendTooltip()} />}
-              disabled={!props.canSend}
-              onPress={props.onSend}
-              class={`h-7 w-7 shrink-0 items-center justify-center rounded-md border ${
-                props.canSend
-                  ? `border-accent bg-accent hover:bg-accent-hover ${motionClass("transition-transform duration-120 ease-out")} active:scale-95`
-                  : "border-transparent bg-hover opacity-50"
-              } focus-visible:outline-2 focus-visible:outline-focus`}
-            >
-              <Icon name="send" size={14} tone={props.canSend ? "page" : "muted"} />
-            </View>
           </View>
         </View>
       </View>

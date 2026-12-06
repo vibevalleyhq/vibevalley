@@ -19,6 +19,8 @@ impl WhiteboardController {
         let world_pt = self.camera.screen_to_world(input.screen_pos);
 
         if input.button == PointerButton::Secondary {
+            self.mode = InteractionMode::Idle;
+            self.active_guides.clear();
             let hit = hit_test(&self.doc, &self.lookup, &self.selection, self.hovered.as_ref(), world_pt, &self.hit_cfg());
             let target_id = hit_element_id(&hit);
             if let Some(id) = &target_id
@@ -113,8 +115,10 @@ impl WhiteboardController {
         match hit {
             HitTarget::RotateHandle(id) => {
                 if let Some(&rect) = self.lookup.get(&id)
-                    && let Some(initial_rotation_deg) = self.doc.element(&id).map(|el| el.rotation_deg)
+                    && let Some(el) = self.doc.element(&id)
+                    && !el.locked
                 {
+                    let initial_rotation_deg = el.rotation_deg;
                     let center = rect.center();
                     let angle = (world_pt.y - center.y).atan2(world_pt.x - center.x).to_degrees();
                     let op_key = self.next_coalesce_key("rot");
@@ -129,7 +133,9 @@ impl WhiteboardController {
                 }
             }
             HitTarget::ResizeHandle { id, handle } => {
-                if let Some(&start_rect) = self.lookup.get(&id) {
+                if let Some(&start_rect) = self.lookup.get(&id)
+                    && self.doc.element(&id).is_some_and(|el| !el.locked)
+                {
                     let op_key = self.next_coalesce_key("res");
                     self.mode = InteractionMode::Resizing {
                         id,
@@ -149,28 +155,34 @@ impl WhiteboardController {
                 };
             }
             HitTarget::ArrowEndpoint { id, is_start } => {
-                let op_key = self.next_coalesce_key("arrow-ep");
-                self.mode = InteractionMode::DraggingArrowEndpoint {
-                    id,
-                    is_start,
-                    snap_target: None,
-                    op_key,
-                };
+                if self.doc.element(&id).is_some_and(|el| !el.locked) {
+                    let op_key = self.next_coalesce_key("arrow-ep");
+                    self.mode = InteractionMode::DraggingArrowEndpoint {
+                        id,
+                        is_start,
+                        snap_target: None,
+                        op_key,
+                    };
+                }
             }
             HitTarget::ArrowBend { .. } => {}
             HitTarget::TimelineControl { id, index } => {
-                let op_key = self.next_coalesce_key("tl-ctrl");
-                self.mode = InteractionMode::DraggingTimelineControl { id, index, op_key };
+                if self.doc.element(&id).is_some_and(|el| !el.locked) {
+                    let op_key = self.next_coalesce_key("tl-ctrl");
+                    self.mode = InteractionMode::DraggingTimelineControl { id, index, op_key };
+                }
             }
             HitTarget::TimelineMilestone { id, index } => {
-                if input.clicks >= 2
-                    && let Some(inline) = self.build_inline_target(&id, Some(index))
-                {
-                    effects.push(ControllerEffect::OpenInlineEditor(inline));
-                    return effects;
+                if self.doc.element(&id).is_some_and(|el| !el.locked) {
+                    if input.clicks >= 2
+                        && let Some(inline) = self.build_inline_target(&id, Some(index))
+                    {
+                        effects.push(ControllerEffect::OpenInlineEditor(inline));
+                        return effects;
+                    }
+                    let op_key = self.next_coalesce_key("tl-ms");
+                    self.mode = InteractionMode::DraggingTimelineMilestone { id, index, op_key };
                 }
-                let op_key = self.next_coalesce_key("tl-ms");
-                self.mode = InteractionMode::DraggingTimelineMilestone { id, index, op_key };
             }
             HitTarget::ContainerHeader(id) | HitTarget::Element(id) => {
                 if input.clicks >= 2
@@ -180,19 +192,25 @@ impl WhiteboardController {
                     return effects;
                 }
                 self.update_selection_on_click(&id, input.modifiers.shift, &mut effects);
-                let moving_ids = self.expand_group_and_selection();
-                let anchor_rect = self
-                    .selection_bbox(&moving_ids)
-                    .unwrap_or_else(|| self.lookup.get(&id).copied().unwrap_or(Rect2::ZERO));
-                let op_key = self.next_coalesce_key("drag");
-                self.mode = InteractionMode::Dragging {
-                    start_world: world_pt,
-                    prev_world: world_pt,
-                    anchor_rect,
-                    ids: moving_ids,
-                    moved_any: false,
-                    op_key,
-                };
+                let moving_ids: Vec<ElementId> = self
+                    .expand_group_and_selection()
+                    .into_iter()
+                    .filter(|mid| self.doc.element(mid).is_some_and(|el| !el.locked))
+                    .collect();
+                if !moving_ids.is_empty() {
+                    let anchor_rect = self
+                        .selection_bbox(&moving_ids)
+                        .unwrap_or_else(|| self.lookup.get(&id).copied().unwrap_or(Rect2::ZERO));
+                    let op_key = self.next_coalesce_key("drag");
+                    self.mode = InteractionMode::Dragging {
+                        start_world: world_pt,
+                        prev_world: world_pt,
+                        anchor_rect,
+                        ids: moving_ids,
+                        moved_any: false,
+                        op_key,
+                    };
+                }
             }
             HitTarget::Background => {
                 if !input.modifiers.shift && !self.selection.is_empty() {
@@ -768,7 +786,11 @@ impl WhiteboardController {
                 }
             }
             "escape" => {
-                if !matches!(self.tool, Tool::Select) {
+                if !matches!(self.mode, InteractionMode::Idle) {
+                    self.mode = InteractionMode::Idle;
+                    self.active_guides.clear();
+                    Vec::new()
+                } else if !matches!(self.tool, Tool::Select) {
                     self.set_tool(Tool::Select)
                 } else if !self.selection.is_empty() {
                     self.selection.clear();

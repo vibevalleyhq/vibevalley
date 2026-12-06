@@ -2,21 +2,45 @@
 //! with an `objc2-metal` compute backend running `Raster.metal`.
 
 #![allow(
+    clippy::assign_op_pattern,
+    clippy::chunks_exact_to_as_chunks,
+    clippy::excessive_precision,
+    clippy::explicit_counter_loop,
+    clippy::if_same_then_else,
+    clippy::len_without_is_empty,
     clippy::manual_clamp,
+    clippy::manual_div_ceil,
     clippy::manual_memcpy,
     clippy::manual_range_contains,
+    clippy::missing_safety_doc,
+    clippy::needless_late_init,
+    clippy::needless_range_loop,
     clippy::neg_cmp_op_on_partial_ord,
+    clippy::new_without_default,
     clippy::not_unsafe_ptr_arg_deref,
+    clippy::question_mark,
     clippy::should_implement_trait,
     clippy::too_many_arguments,
-    reason = "hot-path rasterizer kernels"
+    clippy::type_complexity,
+    clippy::unnecessary_unwrap,
+    reason = "hot-path rasterizer kernels preserving IEEE-754 parity"
 )]
 
+pub mod adaptive;
 pub mod binner;
+pub mod command_stream;
 pub mod encode;
 pub mod flatten;
+pub mod image_io;
+pub mod lines;
 #[cfg(target_os = "macos")]
 pub mod metal;
+pub mod msl_stdlib;
+pub mod post;
+#[path = "protocol.generated.rs"]
+pub mod protocol;
+pub mod replay;
+pub mod ribbon;
 pub mod strip_scene;
 pub mod stroker;
 
@@ -45,6 +69,24 @@ pub const BLEND_MODE_CLEAR_OP: i32 = 26;
 
 /// `GradientKind.boxShadow` opcode in `Raster.metal`.
 pub const GRADIENT_KIND_BOX_SHADOW: i32 = 2;
+
+/// `PaintKind.gradient` raw value.
+pub const PAINT_KIND_GRADIENT: f64 = 1.0;
+
+/// `RibbonCap` raw values.
+pub const RIBBON_CAP_BUTT: i32 = 0;
+pub const RIBBON_CAP_ROUND: i32 = 1;
+
+/// `Slot` offsets for command stream replay.
+pub mod slot {
+    pub const GLOBAL_ALPHA: usize = 7;
+    pub const FILL_KIND: usize = 12;
+    pub const FILL_COLOR: usize = 13;
+    pub const FILL_GRADIENT: usize = 17;
+    pub const STROKE_KIND: usize = 18;
+    pub const STROKE_COLOR: usize = 19;
+    pub const STROKE_GRADIENT: usize = 23;
+}
 
 /// 2D point matching Metal `float2` (size 8, align 8).
 #[repr(C, align(8))]

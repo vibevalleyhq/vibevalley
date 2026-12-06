@@ -2790,6 +2790,7 @@ test("ChatPane floating middle-right Task HUD surfaces bound issues, todos, suba
     { view: "workspace-chat", tabId: 91, sessionId: "sess-hud-1", runtime: "claude", repo: "vibevalley", cwd: "/work/vibevalley" },
     {
       "runtime.list": [{ id: "claude", name: "Claude Code", available: true, models: [{ id: "sonnet", label: "Sonnet" }] }],
+      "session.send": { ok: true },
       "issue.list": [
         {
           id: "iss-423",
@@ -2932,6 +2933,9 @@ test("ChatPane floating middle-right Task HUD surfaces bound issues, todos, suba
   expect(app.texts()).toContain("+18");
   expect(app.texts()).toContain("−4");
 
+  // Measure a chat feed turn while HUD card is expanded; collapsing must not reflow or squeeze chat content.
+  const turnWhileExpanded = app.layout("id:chat-step-1")!;
+
   // Clicking an issue opens its route; clicking a changed file opens adjacent diff.
   await app.press("id:chat-task-hud-issue-423");
   await app.press("id:chat-task-hud-file-ChatPane.tsx");
@@ -2939,16 +2943,43 @@ test("ChatPane floating middle-right Task HUD surfaces bound issues, todos, suba
   expect(host.acts).toContainEqual({ type: "open_route", path: "/issues/iss-423" });
   expect(host.acts).toContainEqual({ type: "open_diff_adjacent", path: "apps/mac/ui/workspace/ChatPane.tsx", staged: false });
 
-  // Collapse folds into the middle-right micro-pill; clicking pill expands again.
+  // Collapse folds into the middle-right micro-pill; clicking pill expands again without changing feed width.
   await app.press("id:chat-task-hud-collapse");
   await host.pump(app);
   expect(app.count("id:chat-task-hud-card")).toBe(0);
   expect(app.count("id:chat-task-hud-pill")).toBe(1);
   expect(app.texts()).toContain("1/2");
   expect(app.texts()).toContain("#423");
+  const turnWhileCollapsed = app.layout("id:chat-step-1")!;
+  expect(Math.abs(turnWhileCollapsed.width - turnWhileExpanded.width)).toBeLessThanOrEqual(1);
+  expect(Math.abs(turnWhileCollapsed.x - turnWhileExpanded.x)).toBeLessThanOrEqual(1);
 
   await app.press("id:chat-task-hud-pill");
   await app.press("id:chat-task-hud-pin");
   await host.pump(app);
   expect(app.count("id:chat-task-hud-card")).toBe(1);
+
+  // Single send/stop slot: pressing send morphs the button in-place into stop; typing a steer draft swaps back in-place.
+  expect(app.count("id:chat-send")).toBe(1);
+  expect(app.count("id:chat-stop")).toBe(0);
+  const sendBoxBefore = app.layout("id:chat-send")!;
+  await app.type("id:chat-composer-input", "Run checks");
+  await app.press("id:chat-send");
+  await host.pump(app);
+  expect(app.count("id:chat-stop")).toBe(1);
+  expect(app.count("id:chat-send")).toBe(0);
+  const stopBox = app.layout("id:chat-stop")!;
+  expect(Math.abs(stopBox.x - sendBoxBefore.x)).toBeLessThanOrEqual(1);
+  expect(Math.abs(stopBox.y - sendBoxBefore.y)).toBeLessThanOrEqual(1);
+  await app.type("id:chat-composer-input", "follow up");
+  await host.pump(app);
+  expect(app.count("id:chat-send")).toBe(1);
+  expect(app.count("id:chat-stop")).toBe(0);
+  const sendBoxSteer = app.layout("id:chat-send")!;
+  expect(Math.abs(sendBoxSteer.x - stopBox.x)).toBeLessThanOrEqual(1);
+  expect(Math.abs(sendBoxSteer.y - stopBox.y)).toBeLessThanOrEqual(1);
+  await app.clear("id:chat-composer-input");
+  await host.pump(app);
+  expect(app.count("id:chat-stop")).toBe(1);
+  expect(app.count("id:chat-send")).toBe(0);
 });

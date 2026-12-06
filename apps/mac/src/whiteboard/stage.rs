@@ -37,6 +37,7 @@ fn map_gpui_btn(btn: Option<MouseButton>) -> WbPointerButton {
 
 impl Render for WhiteboardView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        self.control_bounds.borrow_mut().clear();
         if self.controller.needs_animation() {
             let now = Instant::now();
             let dt = self.last_anim_tick.map_or(1.0 / 60.0, |prev| now.duration_since(prev).as_secs_f64());

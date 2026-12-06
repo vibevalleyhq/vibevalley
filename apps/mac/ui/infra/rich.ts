@@ -12,6 +12,8 @@ import type {
   VvI18nModule,
   VvImageDiffMask,
   VvInlineSpan,
+  VvMotionInspectResult,
+  VvMotionStageProps,
   VvPinyinModule,
   VvRichComponents,
   VvRichExportModule,
@@ -99,6 +101,16 @@ export function nativeTimelineComponent(): ((props: VvTimelineProps) => JSX.Elem
 /** Returns the native Rust `VvTrajectory` component when `vibevalley/rich` is available, else undefined (headless tests). */
 export function nativeTrajectoryComponent(): ((props: VvTrajectoryProps) => JSX.Element) | undefined {
   return richNative()?.VvTrajectory;
+}
+
+/** Returns the native Rust `VvMotionStage` component backed by `v-dolly` (zero WebView/HTML). */
+export function nativeMotionStageComponent(): ((props: VvMotionStageProps) => JSX.Element) | undefined {
+  return richNative()?.VvMotionStage;
+}
+
+/** Validates and inspects a Dolly scene source via pure-Rust `v-dolly`. */
+export function inspectDolly(source: string, timeSecs: number, dark: boolean): VvMotionInspectResult | undefined {
+  return richNative()?.inspectDolly?.(source, timeSecs, dark);
 }
 
 /** Routes `@vibevalley/i18n` through native Rust `VvI18n` when the host registers it. */

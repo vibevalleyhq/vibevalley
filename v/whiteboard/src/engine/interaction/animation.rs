@@ -301,6 +301,9 @@ impl WhiteboardController {
         self.camera_target = None;
         let existing: BTreeSet<ElementId> = self.doc.elements.iter().map(|e| e.id.clone()).collect();
         self.selection.retain(|id| existing.contains(id));
+        if self.hovered.as_ref().is_some_and(|id| !existing.contains(id)) {
+            self.hovered = None;
+        }
         self.rebuild_index();
         self.sync_presence_targets(!self.smooth_animations);
 
@@ -323,6 +326,9 @@ impl WhiteboardController {
         if had_removals {
             let rem_set: BTreeSet<ElementId> = removed.into_iter().collect();
             self.selection.retain(|id| !rem_set.contains(id));
+            if self.hovered.as_ref().is_some_and(|id| rem_set.contains(id)) {
+                self.hovered = None;
+            }
             self.element_appear.retain(|id, _| !rem_set.contains(id));
         }
         if self.smooth_animations {

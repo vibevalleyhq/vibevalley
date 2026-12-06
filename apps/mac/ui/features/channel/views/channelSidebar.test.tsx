@@ -469,3 +469,69 @@ test("regression: clicking an orchestrator in LocalAgentsSection or Members pane
   await fake.pumpUntil(app, () => directCalls.length === 2);
   expect(directCalls).toEqual(["orchestrator", "orchestrator"]);
 });
+
+test("regression: clicking send transforms the send button slot in-place into stop without showing both buttons", async () => {
+  setLocale("zh");
+  const general = makeChannel("general", { default: true, orchestrator: "orchestrator", members: ["orchestrator"] });
+  let sentCount = 0;
+  let stoppedAgent: string | undefined;
+  const { app, fake } = await mountChat(
+    "typical",
+    (f) => {
+      f.respond("channel.message.send", () => {
+        sentCount += 1;
+        return {};
+      });
+      f.respond("session.stop", (payload: { id: string }) => {
+        stoppedAgent = payload.id;
+        return {};
+      });
+    },
+    {
+      state: { ...scenarios.typical.state, collab: { ...scenarios.typical.state.collab, chat: { userMentions: [], channels: [general] } } },
+    },
+  );
+  await fake.pumpUntil(app, () => app.count("id:send") === 1);
+  expect(app.count("id:stop")).toBe(0);
+  const sendRect = app.layout("id:send")!;
+
+  await app.type("id:composer-input", "帮我检查一下构建状态");
+  await fake.pumpUntil(app, () => (app.value("id:composer-input") ?? "").includes("帮我检查"));
+  await app.press("id:send");
+
+  // Single primary slot: send morphs immediately in-place into stop (never both side-by-side).
+  await fake.pumpUntil(app, () => app.count("id:stop") === 1);
+  expect(sentCount).toBe(1);
+  expect(app.count("id:send")).toBe(0);
+  const stopRect = app.layout("id:stop")!;
+  expect(Math.abs(stopRect.x - sendRect.x)).toBeLessThanOrEqual(1);
+  expect(Math.abs(stopRect.y - sendRect.y)).toBeLessThanOrEqual(1);
+
+  // Clicking stop dispatches session.stop and restores the send slot.
+  await app.press("id:stop");
+  await fake.pumpUntil(app, () => stoppedAgent === "orchestrator" && app.count("id:send") === 1);
+  expect(app.count("id:stop")).toBe(0);
+});
+
+test("regression: opening channel members status panel floats over chat without squeezing message list width", async () => {
+  setLocale("zh");
+  const general = makeChannel("general", { default: true, orchestrator: "orchestrator", members: ["orchestrator"] });
+  const { app, fake } = await mountChat("typical", undefined, {
+    state: { ...scenarios.typical.state, collab: { ...scenarios.typical.state.collab, chat: { userMentions: [], channels: [general] } } },
+  });
+  await fake.pumpUntil(app, () => app.count("id:channel-more-menu") === 1 && app.count("id:composer") === 1);
+  const beforeComposer = app.layout("id:composer")!;
+
+  await app.press("id:channel-more-menu");
+  await fake.pumpUntil(app, () => app.shows(`text:${t("web.channel.members.open")}`));
+  await app.press(`text:${t("web.channel.members.open")}`);
+  await fake.pumpUntil(app, () => app.count("id:members-overlay") === 1 && app.count("id:members") === 1);
+
+  const afterComposer = app.layout("id:composer")!;
+  expect(Math.abs(afterComposer.width - beforeComposer.width)).toBeLessThanOrEqual(1);
+  expect(Math.abs(afterComposer.x - beforeComposer.x)).toBeLessThanOrEqual(1);
+
+  // Dismiss via backdrop without disturbing layout.
+  await app.press("id:members-backdrop");
+  await fake.pumpUntil(app, () => app.count("id:members-overlay") === 0);
+});

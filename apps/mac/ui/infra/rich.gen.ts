@@ -275,6 +275,22 @@ export interface VvMentionPressEvent {
   name: string;
 }
 
+/** Typed validation and inspection summary returned to TSX by `VvRichExport::inspect_dolly`. */
+export interface VvMotionInspectResult {
+  /** Whether the Dolly source parsed and rendered cleanly. */
+  ok: boolean;
+  /** Resolved scene duration in seconds. */
+  durationSecs: number;
+  /** Intrinsic stage width in points. */
+  width: number;
+  /** Intrinsic stage height in points. */
+  height: number;
+  /** Total node count evaluated in the scene tree. */
+  nodeCount: number;
+  /** Human-readable validation or runtime error when `ok` is `false`. */
+  error?: string | null;
+}
+
 /** Ranked palette matches returned by `VvCore::rank_palette_entities`. */
 export interface VvPaletteRanking {
   /** Indices into the input `issues` slice, best first. */
@@ -728,6 +744,16 @@ export interface VvMarkdownProps extends ComponentHostProps {
   onWidgetAction?: (event: VvWidgetActionEvent) => void;
 }
 
+/** Native GPUI/`nsh` component rendering a pure-Rust `v-dolly` motion scene without any WebView or HTML. */
+export interface VvMotionStageProps extends ComponentHostProps {
+  /** Dolly 2D JSON spec or sandboxed QuickJS-JIT `@dolly/2d` script source. */
+  source: string;
+  /** Evaluation timestamp in seconds (default 0.0). */
+  timeSecs?: number;
+  /** Target viewport height in points (default 240.0). */
+  height?: number;
+}
+
 /** Native interactive SVG architecture stage rendered via `ImageSrc::svg_markup` + hit-test overlay. */
 export interface VvSvgStageProps extends ComponentHostProps {
   /** Raw SVG markup containing `data-node`, `data-step`, `data-edge-*`, or `data-bind-*` annotations. */
@@ -829,6 +855,7 @@ export interface VvRichComponents {
   VvGenUi: (props: VvGenUiProps) => JSX.Element;
   VvIcon: (props: VvIconProps) => JSX.Element;
   VvMarkdown: (props: VvMarkdownProps) => JSX.Element;
+  VvMotionStage: (props: VvMotionStageProps) => JSX.Element;
   VvSvgStage: (props: VvSvgStageProps) => JSX.Element;
   VvTimeline: (props: VvTimelineProps) => JSX.Element;
   VvTrajectory: (props: VvTrajectoryProps) => JSX.Element;
@@ -945,6 +972,8 @@ export interface VvRichExportModule {
   chartTableData: (spec: string) => VvChartTableData | null;
   /** Typesets a LaTeX formula and returns `{ ok, error? }` so editors can show why it stays source. */
   checkMath: (source: string, display: boolean) => VvMathCheckResult;
+  /** Validates and inspects a Dolly 2D scene spec or `@dolly/2d` script via pure-Rust `v-dolly`. */
+  inspectDolly: (source: string, timeSecs: number, dark: boolean) => VvMotionInspectResult;
   /** Instruments an interactive SVG stage with theme tokens, `state_json`, and `active_step` and returns `{ ok, svg, width, height, hitMap }` JSON. */
   inspectSvgStage: (svgMarkup: string, stateJson: string | null | undefined, activeStep: number | null | undefined, dark: boolean) => string;
 }

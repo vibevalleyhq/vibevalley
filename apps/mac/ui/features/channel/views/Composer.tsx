@@ -169,7 +169,34 @@ export function Composer(props: {
       if (dictation.active()) void dictation.stop(true);
       const id = props.channel?.id;
       if (id) drafts.clear(id);
+      if (props.unavailable === undefined) armAwaitingReply();
     },
+  });
+
+  const awaitingReply = signal(false);
+  let awaitingTimer: ReturnType<typeof setTimeout> | undefined;
+  const clearAwaitingReply = () => {
+    if (awaitingTimer !== undefined) {
+      clearTimeout(awaitingTimer);
+      awaitingTimer = undefined;
+    }
+    if (untracked(awaitingReply)) awaitingReply.set(false);
+  };
+  const armAwaitingReply = () => {
+    clearAwaitingReply();
+    awaitingReply.set(true);
+    awaitingTimer = setTimeout(() => {
+      awaitingTimer = undefined;
+      awaitingReply.set(false);
+    }, 2500);
+  };
+  effect(() => {
+    void props.channel?.id;
+    clearAwaitingReply();
+    return clearAwaitingReply;
+  });
+  effect(() => {
+    if (box.stoppable() || props.unavailable !== undefined) clearAwaitingReply();
   });
 
   const dictation = createDictation({
@@ -279,10 +306,13 @@ export function Composer(props: {
   });
   const stopping = createAct((reason) => toast(reason, "bad"));
   const stop = () => {
-    const target = box.stopTarget();
+    const wasAwaiting = awaitingReply();
+    clearAwaitingReply();
+    const target = box.stopTarget() ?? (wasAwaiting ? box.here() : undefined);
     if (!target) return;
     return stopping.run(() => api.session.stop({ id: target }));
   };
+  const showStop = computed(() => props.unavailable === undefined && !box.canSend() && (box.stoppable() || awaitingReply()));
 
   return (
     <View testID="composer" class="border-t border-line px-4 pt-2.5 pb-3.5">
@@ -639,31 +669,34 @@ export function Composer(props: {
                 </View>
               }
             />
-            <If when={box.stoppable() && props.unavailable === undefined}>
-              <BoxButton
-                icon="stop"
-                iconSize={14}
-                testid="stop"
-                label={t("web.channel.composer.stopHint")}
-                disabled={stopping.busy()}
-                onPress={() => void stop()}
-                class="border border-line"
-                tone="berry"
-              />
-            </If>
-            <If when={box.canSend() || !(box.stoppable() && props.unavailable === undefined)}>
+            <If
+              when={showStop()}
+              else={
+                <View
+                  role="button"
+                  testID="send"
+                  accessibilityLabel={t("web.channel.composer.send")}
+                  tooltip={<Bubble text={t("web.channel.composer.sendHint")} />}
+                  disabled={!box.canSend()}
+                  onPress={() => void box.send()}
+                  class={`h-7 w-7 shrink-0 items-center justify-center rounded-md border ${
+                    box.canSend() ? "border-accent bg-accent hover:bg-accent-hover active:translate-y-px" : "border-transparent bg-hover opacity-50"
+                  }`}
+                >
+                  <Icon name="send" size={14} tone={box.canSend() ? "page" : "muted"} />
+                </View>
+              }
+            >
               <View
                 role="button"
-                testID="send"
-                accessibilityLabel={t("web.channel.composer.send")}
-                tooltip={<Bubble text={t("web.channel.composer.sendHint")} />}
-                disabled={!box.canSend()}
-                onPress={() => void box.send()}
-                class={`h-7 w-7 shrink-0 items-center justify-center rounded-md border ${
-                  box.canSend() ? "border-accent bg-accent hover:bg-accent-hover active:translate-y-px" : "border-transparent bg-hover opacity-50"
-                }`}
+                testID="stop"
+                accessibilityLabel={t("web.channel.composer.stopHint")}
+                tooltip={<Bubble text={t("web.channel.composer.stopHint")} />}
+                disabled={stopping.busy()}
+                onPress={() => void stop()}
+                class="h-7 w-7 shrink-0 items-center justify-center rounded-md border border-berry bg-berry hover:opacity-90 active:translate-y-px"
               >
-                <Icon name="send" size={14} tone={box.canSend() ? "page" : "muted"} />
+                <Icon name="stop" size={12} tone="page" />
               </View>
             </If>
           </View>

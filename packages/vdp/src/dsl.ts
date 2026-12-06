@@ -12,6 +12,7 @@ import {
   countUiTreeNodes,
   extractShellErrors,
   REVIEW_THEMES,
+  ShellStateSchema,
   type ReviewTheme,
   type VdpDriver,
   type VdpLayoutDump,
@@ -23,6 +24,7 @@ import {
   type VdpUiQueryResult,
   type VdpUiTreeResult,
   type VdpViewCommitSample,
+  type VdpWhiteboardState,
 } from "./client.ts";
 import { renderScenarioGalleryHtml } from "./gallery.ts";
 import {
@@ -753,13 +755,38 @@ export class VdpScenarioContext {
     this.trace(`press:${testId}`);
   }
 
-  async click(x: number, y: number, opts?: { readonly right?: boolean }): Promise<void> {
+  async click(
+    x: number,
+    y: number,
+    opts?: {
+      readonly right?: boolean;
+      readonly middle?: boolean;
+      readonly clicks?: number;
+      readonly shift?: boolean;
+      readonly alt?: boolean;
+      readonly meta?: boolean;
+      readonly ctrl?: boolean;
+    },
+  ): Promise<void> {
     await this.transport.call("Input.dispatchMouse", {
       kind: "click",
       x,
       y,
-      button: opts?.right === true ? "right" : "left",
+      button: opts?.right === true ? "right" : opts?.middle === true ? "middle" : "left",
+      ...(opts?.clicks !== undefined ? { clickCount: opts.clicks } : {}),
+      ...(opts?.shift !== undefined ? { shift: opts.shift } : {}),
+      ...(opts?.alt !== undefined ? { alt: opts.alt } : {}),
+      ...(opts?.meta !== undefined ? { meta: opts.meta } : {}),
+      ...(opts?.ctrl !== undefined ? { ctrl: opts.ctrl } : {}),
     });
+  }
+
+  async dblclick(
+    x: number,
+    y: number,
+    opts?: { readonly shift?: boolean; readonly alt?: boolean; readonly meta?: boolean; readonly ctrl?: boolean },
+  ): Promise<void> {
+    await this.click(x, y, { ...opts, clicks: 2 });
   }
 
   async hover(x: number, y: number): Promise<void> {
@@ -770,15 +797,66 @@ export class VdpScenarioContext {
     });
   }
 
-  async drag(x: number, y: number, endX: number, endY: number): Promise<void> {
+  async drag(
+    x: number,
+    y: number,
+    endX: number,
+    endY: number,
+    opts?: {
+      readonly button?: "left" | "right" | "middle";
+      readonly steps?: number;
+      readonly shift?: boolean;
+      readonly alt?: boolean;
+      readonly meta?: boolean;
+      readonly ctrl?: boolean;
+    },
+  ): Promise<void> {
     await this.transport.call("Input.dispatchMouse", {
       kind: "drag",
       x,
       y,
       endX,
       endY,
-      button: "left",
+      button: opts?.button ?? "left",
+      ...(opts?.steps !== undefined ? { steps: opts.steps } : {}),
+      ...(opts?.shift !== undefined ? { shift: opts.shift } : {}),
+      ...(opts?.alt !== undefined ? { alt: opts.alt } : {}),
+      ...(opts?.meta !== undefined ? { meta: opts.meta } : {}),
+      ...(opts?.ctrl !== undefined ? { ctrl: opts.ctrl } : {}),
     });
+  }
+
+  async wheel(
+    x: number,
+    y: number,
+    deltaX: number,
+    deltaY: number,
+    opts?: { readonly shift?: boolean; readonly alt?: boolean; readonly meta?: boolean; readonly ctrl?: boolean },
+  ): Promise<void> {
+    await this.transport.call("Input.dispatchMouse", {
+      kind: "wheel",
+      x,
+      y,
+      deltaX,
+      deltaY,
+      ...(opts?.shift !== undefined ? { shift: opts.shift } : {}),
+      ...(opts?.alt !== undefined ? { alt: opts.alt } : {}),
+      ...(opts?.meta !== undefined ? { meta: opts.meta } : {}),
+      ...(opts?.ctrl !== undefined ? { ctrl: opts.ctrl } : {}),
+    });
+  }
+
+  async typeText(text: string): Promise<void> {
+    await this.transport.call("Input.typeText", { text });
+    this.trace(`typeText:${text.length}`);
+  }
+
+  /** Returns the active native whiteboard's read-only VDP debug snapshot (or undefined when unmounted). */
+  async whiteboardState(): Promise<VdpWhiteboardState | undefined> {
+    const raw = await this.driver.getState();
+    const parsed = ShellStateSchema.safeParse(raw);
+    if (!parsed.success) return undefined;
+    return parsed.data.whiteboard ?? undefined;
   }
 
   async clickTestId(

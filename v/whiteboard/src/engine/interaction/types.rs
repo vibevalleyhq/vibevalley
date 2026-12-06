@@ -28,6 +28,37 @@ pub enum Tool {
     Table,
 }
 
+impl Tool {
+    /// Stable lowercase identifier for VDP inspection and transition coverage reports.
+    pub fn name(&self) -> &'static str {
+        match self {
+            Self::Select => "select",
+            Self::Hand => "hand",
+            Self::Text => "text",
+            Self::Callout => "callout",
+            Self::Container => "container",
+            Self::Card => "card",
+            Self::Sticky => "sticky",
+            Self::Shape(ShapeKind::Rect) => "shape:rect",
+            Self::Shape(ShapeKind::Rounded) => "shape:rounded",
+            Self::Shape(ShapeKind::Pill) => "shape:pill",
+            Self::Shape(ShapeKind::Diamond) => "shape:diamond",
+            Self::Shape(ShapeKind::Ellipse) => "shape:ellipse",
+            Self::Shape(ShapeKind::Triangle) => "shape:triangle",
+            Self::Shape(ShapeKind::Cylinder) => "shape:cylinder",
+            Self::Shape(ShapeKind::Sticky) => "shape:sticky",
+            Self::Shape(ShapeKind::Card) => "shape:card",
+            Self::Pen => "pen",
+            Self::Highlighter => "highlighter",
+            Self::Eraser => "eraser",
+            Self::Sticker(_) => "sticker",
+            Self::Arrow => "arrow",
+            Self::Timeline => "timeline",
+            Self::Table => "table",
+        }
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct Modifiers {
     pub shift: bool,
@@ -282,4 +313,41 @@ pub enum InteractionMode {
         index: usize,
         op_key: String,
     },
+}
+
+impl InteractionMode {
+    pub const ALL_NAMES: &'static [&'static str] = &[
+        "idle",
+        "panning",
+        "marquee",
+        "dragging",
+        "resizing",
+        "rotating",
+        "drawing_box",
+        "drawing_ink",
+        "erasing",
+        "connecting_arrow",
+        "dragging_arrow_endpoint",
+        "dragging_timeline_control",
+        "dragging_timeline_milestone",
+    ];
+
+    /// Stable variant name for VDP state inspection and transition coverage tracking.
+    pub fn name(&self) -> &'static str {
+        match self {
+            Self::Idle => "idle",
+            Self::Panning { .. } => "panning",
+            Self::Marquee { .. } => "marquee",
+            Self::Dragging { .. } => "dragging",
+            Self::Resizing { .. } => "resizing",
+            Self::Rotating { .. } => "rotating",
+            Self::DrawingBox { .. } => "drawing_box",
+            Self::DrawingInk { .. } => "drawing_ink",
+            Self::Erasing { .. } => "erasing",
+            Self::ConnectingArrow { .. } => "connecting_arrow",
+            Self::DraggingArrowEndpoint { .. } => "dragging_arrow_endpoint",
+            Self::DraggingTimelineControl { .. } => "dragging_timeline_control",
+            Self::DraggingTimelineMilestone { .. } => "dragging_timeline_milestone",
+        }
+    }
 }

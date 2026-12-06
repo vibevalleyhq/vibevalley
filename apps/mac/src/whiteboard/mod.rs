@@ -11,9 +11,10 @@ mod inline_edit;
 mod overlays;
 mod stage;
 pub mod surface;
+mod vdp_bridge;
 
 use std::cell::{Cell, RefCell};
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::Arc;
@@ -31,6 +32,7 @@ use vibevalley_server::ServerExt as _;
 
 use inline_edit::InlineEditState;
 use surface::WhiteboardMetalSurface;
+use vdp_bridge::ControlBoundsMap;
 
 /// Events emitted by [`WhiteboardView`] to the enclosing [`crate::shell::Shell`].
 #[derive(Debug, Clone)]
@@ -63,8 +65,9 @@ pub struct WhiteboardView {
     focus: FocusHandle,
     stage_surface: Rc<RefCell<WhiteboardMetalSurface>>,
     pub(super) minimap_surface: Rc<RefCell<WhiteboardMetalSurface>>,
-    stage_bounds: Rc<Cell<Option<Bounds<Pixels>>>>,
+    pub(super) stage_bounds: Rc<Cell<Option<Bounds<Pixels>>>>,
     pub(super) minimap_bounds: Rc<Cell<Option<Bounds<Pixels>>>>,
+    pub(super) control_bounds: ControlBoundsMap,
     pub(super) frame_gen: u64,
     last_dark: bool,
     pub(super) minimap_open: bool,
@@ -105,6 +108,7 @@ impl WhiteboardView {
             minimap_surface: Rc::new(RefCell::new(WhiteboardMetalSurface::new())),
             stage_bounds: Rc::new(Cell::new(None)),
             minimap_bounds: Rc::new(Cell::new(None)),
+            control_bounds: Rc::new(RefCell::new(BTreeMap::new())),
             frame_gen: 1,
             last_dark: false,
             minimap_open: true,
@@ -379,21 +383,20 @@ impl WhiteboardView {
                     self.context_menu = None;
                     self.open_inline_edit(target);
                 }
-                ControllerEffect::OpenContextMenu { screen_pos, .. } => {
+                ControllerEffect::OpenContextMenu { screen_pos, target_id, .. } => {
                     self.context_menu = Some(ContextMenuState {
                         x: (screen_pos.x as f32).max(12.0),
                         y: (screen_pos.y as f32).max(12.0),
-                        has_selection: !self.controller.selection.is_empty(),
+                        has_selection: target_id.is_some() && !self.controller.selection.is_empty(),
                     });
                 }
-                ControllerEffect::OpenChatWithSelection(ids) => {
-                    if !self.note_id.is_empty() {
-                        cx.emit(WhiteboardEvent::OpenChatWithSelection {
-                            note_id: self.note_id.clone(),
-                            selected_ids: ids.into_iter().map(|id| id.0).collect(),
-                        });
-                    }
+                ControllerEffect::OpenChatWithSelection(ids) if !self.note_id.is_empty() => {
+                    cx.emit(WhiteboardEvent::OpenChatWithSelection {
+                        note_id: self.note_id.clone(),
+                        selected_ids: ids.into_iter().map(|id| id.0).collect(),
+                    });
                 }
+                ControllerEffect::OpenChatWithSelection(_) => {}
                 ControllerEffect::SelectionChanged(ids) => {
                     cx.emit(WhiteboardEvent::SelectionChanged {
                         selected_ids: ids.into_iter().map(|id| id.0).collect(),
@@ -433,6 +436,25 @@ impl WhiteboardView {
         self.handle_effects(effs, cx);
         self.bump_frame();
         cx.notify();
+    }
+
+    /// Commits any open inline editor and closes any open context menu before a HUD button runs.
+    pub(super) fn prepare_hud_action(&mut self, cx: &mut Context<Self>) {
+        self.context_menu = None;
+        if self.inline_edit.is_some() {
+            self.commit_inline_edit(cx);
+        }
+    }
+
+    /// Inserts UTF-8 text into the active inline editor (used by VDP `Input.typeText` so native
+    /// macOS IME composition stays untouched).
+    pub fn insert_ime_text(&mut self, text: &str, cx: &mut Context<Self>) -> bool {
+        let Some(ed) = &mut self.inline_edit else {
+            return false;
+        };
+        ed.insert_text(text);
+        cx.notify();
+        true
     }
 
     pub(super) fn stage_local(&self, pos: gpui::Point<Pixels>) -> Point2 {

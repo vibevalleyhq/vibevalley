@@ -98,6 +98,14 @@ impl UndoHistory {
         !self.redo.is_empty()
     }
 
+    pub fn undo_len(&self) -> usize {
+        self.undo.len()
+    }
+
+    pub fn redo_len(&self) -> usize {
+        self.redo.len()
+    }
+
     pub fn push(&mut self, entry: HistoryEntry) {
         if entry.element_deltas.is_empty() && entry.meta_change.is_none() {
             return;
@@ -399,7 +407,14 @@ pub fn apply_command(
             let selected: Vec<Rect2> = ids.iter().filter_map(|id| lookup.get(id).copied()).collect();
             if let Some(first) = selected.first().copied() {
                 let union = selected.into_iter().skip(1).fold(first, Rect2::union).expand(36.0);
-                let cid = ElementId::new(format!("zone-{}", doc.next_z()));
+                let mut n = doc.next_z().max(1);
+                let cid = loop {
+                    let candidate = ElementId::new(format!("zone-{n}"));
+                    if doc.element(&candidate).is_none() {
+                        break candidate;
+                    }
+                    n += 1;
+                };
                 let mut container = ElementRecord::new(
                     cid.clone(),
                     ElementKind::Container {
@@ -444,8 +459,16 @@ pub fn apply_command(
             let set: BTreeSet<ElementId> = ids.iter().cloned().collect();
             let mut id_map: BTreeMap<ElementId, ElementId> = BTreeMap::new();
             let mut next_z = doc.next_z();
-            for (idx, old_id) in ids.iter().enumerate() {
-                id_map.insert(old_id.clone(), ElementId::new(format!("{}-copy-{}", old_id, next_z + idx as i32)));
+            let mut copy_seq = next_z.max(1);
+            for old_id in &ids {
+                let candidate = loop {
+                    let c = ElementId::new(format!("{old_id}-copy-{copy_seq}"));
+                    copy_seq += 1;
+                    if doc.element(&c).is_none() && !id_map.values().any(|v| v == &c) {
+                        break c;
+                    }
+                };
+                id_map.insert(old_id.clone(), candidate);
             }
             let mut copies = Vec::new();
             for el in &doc.elements {

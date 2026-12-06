@@ -491,6 +491,7 @@ crate::wire_enum! {
         Move => "move",
         Click => "click",
         Drag => "drag",
+        Wheel => "wheel",
     }
 }
 
@@ -517,6 +518,22 @@ pub struct VdpDispatchMouseParams {
     pub end_x: Option<f32>,
     #[serde(default)]
     pub end_y: Option<f32>,
+    #[serde(default)]
+    pub click_count: Option<u32>,
+    #[serde(default)]
+    pub shift: Option<bool>,
+    #[serde(default)]
+    pub alt: Option<bool>,
+    #[serde(default)]
+    pub meta: Option<bool>,
+    #[serde(default)]
+    pub ctrl: Option<bool>,
+    #[serde(default)]
+    pub delta_x: Option<f32>,
+    #[serde(default)]
+    pub delta_y: Option<f32>,
+    #[serde(default)]
+    pub steps: Option<u32>,
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -1472,6 +1489,14 @@ mod tests {
                     button: Some(VdpMouseButton::Right),
                     end_x: Some(100.0),
                     end_y: Some(200.0),
+                    click_count: None,
+                    shift: None,
+                    alt: None,
+                    meta: None,
+                    ctrl: None,
+                    delta_x: None,
+                    delta_y: None,
+                    steps: None,
                 }),
                 json!({ "kind": "drag", "x": 10.0, "y": 20.0, "button": "right", "endX": 100.0, "endY": 200.0 }),
             ),
@@ -1707,7 +1732,10 @@ mod tests {
     fn target_kind_and_log_level_wire_values_stay_stable() {
         assert_eq!(VdpTargetKind::ALL.map(VdpTargetKind::as_str), ["shell", "view", "diorama", "webview", "server"]);
         assert_eq!(VdpScreenshotTarget::ALL.map(VdpScreenshotTarget::as_str), ["shell", "webview"]);
-        assert_eq!(VdpMouseEventKind::ALL.map(VdpMouseEventKind::as_str), ["down", "up", "move", "click", "drag"]);
+        assert_eq!(
+            VdpMouseEventKind::ALL.map(VdpMouseEventKind::as_str),
+            ["down", "up", "move", "click", "drag", "wheel"]
+        );
         assert_eq!(VdpMouseButton::ALL.map(VdpMouseButton::as_str), ["left", "right", "middle"]);
         assert_eq!(VdpLogLevel::ALL.map(VdpLogLevel::as_str), ["trace", "debug", "info", "warn", "error"]);
         assert_eq!(VdpLogLevel::from_console_level("log"), VdpLogLevel::Info);

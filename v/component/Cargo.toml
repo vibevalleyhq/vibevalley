@@ -13,6 +13,7 @@ ts-gen = ["nsh-core/declarations"]
 v-cache = { workspace = true }
 v-canvas = { workspace = true }
 v-chart = { workspace = true }
+v-dolly = { workspace = true }
 v-markdown = { workspace = true }
 v-pele = { workspace = true }
 v-shiki = { workspace = true }

@@ -424,7 +424,13 @@ fn execute_on_gpui(shell: &Entity<Shell>, command: VdpCommand, window: &mut gpui
             executor::dispatch_keys(&params, window, cx).and_then(|res| serde_json::to_value(res).map_err(|e| VdpError::internal(e.to_string()))),
         ),
         VdpCommand::InputTypeText(params) => {
-            let res = executor::dispatch_text(&params, window, cx);
+            let registry = shell.read(cx).chrome.code_viewport_registry.clone();
+            let handled_wb = registry.type_into_whiteboard(&params.text, cx);
+            let res = if handled_wb {
+                vibevalley_protocol::VdpInputResult { handled: true }
+            } else {
+                executor::dispatch_text(&params, window, cx)
+            };
             GpuiExecResult::Ready(serde_json::to_value(res).map_err(|e| VdpError::internal(e.to_string())))
         }
         VdpCommand::InputDispatchMouse(params) => GpuiExecResult::Ready(
