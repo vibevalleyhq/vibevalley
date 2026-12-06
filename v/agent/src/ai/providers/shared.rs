@@ -27,11 +27,15 @@ pub(crate) struct ProviderBase {
 
 impl ProviderBase {
     pub(crate) fn new(base_url: impl Into<String>, key: Arc<dyn Fn() -> Option<String> + Send + Sync>) -> Self {
+        Self::with_client(base_url, key, build_http_client())
+    }
+
+    pub(crate) fn with_client(base_url: impl Into<String>, key: Arc<dyn Fn() -> Option<String> + Send + Sync>, client: Client) -> Self {
         Self {
             base_url: base_url.into().trim_end_matches('/').to_string(),
             key,
             retry: RetryPolicy::default(),
-            client: build_http_client(),
+            client,
         }
     }
 

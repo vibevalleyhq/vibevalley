@@ -324,7 +324,6 @@ pub fn search(
     out
 }
 
-#[cfg(test)]
 fn shapes() -> &'static [Regex] {
     static RE: LazyLock<Vec<Regex>> = LazyLock::new(|| {
         [
@@ -344,12 +343,10 @@ fn shapes() -> &'static [Regex] {
     &RE
 }
 
-#[cfg(test)]
 const REDACTED: &str = "[redacted]";
 
-/// Masks secrets before text leaves the machine (external memory sources,
-/// logs). The name and what joins it stay: `api_key=[redacted]`.
-#[cfg(test)]
+/// Masks secrets before text is persisted into memory or leaves the machine.
+/// The key name and separator stay: `api_key=[redacted]`.
 pub fn redact(text: &str) -> String {
     static BEARER: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?i)(\bbearer\s+)[A-Za-z0-9._~+/=-]{8,}").expect("regex"));
     static NAMED: LazyLock<Regex> = LazyLock::new(|| {

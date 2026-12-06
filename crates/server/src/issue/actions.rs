@@ -604,7 +604,7 @@ impl Board {
             .into_iter()
             .map(|r| vibevalley_core::RepoHealthInput {
                 name: r.name,
-                last_commit_at: r.last.map(|s| s * 1000),
+                last_commit_at: r.last,
             })
             .collect()
     }
@@ -625,7 +625,7 @@ impl Board {
             .iter()
             .map(|r| vibevalley_core::RepoHealthInput {
                 name: r.name.clone(),
-                last_commit_at: r.last.map(|s| s * 1000),
+                last_commit_at: r.last,
             })
             .collect();
         if let (Ok(issues), Ok(sessions)) = tokio::join!(self.issues(), self.sessions()) {

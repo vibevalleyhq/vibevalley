@@ -243,7 +243,11 @@ fn resolve_scope(kind: MemoryKind, repo: Option<&str>, raw_scope: Option<&str>) 
 }
 
 fn build_memory_entry(w: &WriteMemory, at: i64) -> Result<(NewMemory, MemoryItem), ApiError> {
-    let body = m::clip(&w.text, max_chars_for(w.kind));
+    let raw = match &w.by {
+        By::User => std::borrow::Cow::Borrowed(w.text.as_str()),
+        By::Orchestrator | By::Session(_) => std::borrow::Cow::Owned(m::redact(&w.text)),
+    };
+    let body = m::clip(&raw, max_chars_for(w.kind));
     if body.is_empty() {
         return Err(refused(t("server.memory.empty", &[])));
     }
@@ -405,7 +409,11 @@ impl Memory {
         session: Option<&str>,
         author: ActorKind,
     ) -> Result<Option<MemoryItem>, ApiError> {
-        let body = m::clip(text, m::EPISODE_MAX_CHARS);
+        let sanitized = match author {
+            ActorKind::User => std::borrow::Cow::Borrowed(text),
+            ActorKind::Agent | ActorKind::System => std::borrow::Cow::Owned(m::redact(text)),
+        };
+        let body = m::clip(&sanitized, m::EPISODE_MAX_CHARS);
         if body.is_empty() {
             return Ok(None);
         }

@@ -1707,15 +1707,14 @@ impl Runtime for ClaudeRuntime {
     fn list_models(&self) -> BoxFuture<'_, Result<Vec<ModelInfo>>> {
         Box::pin(async {
             let binary = require_binary(ID)?;
-            let opts = SessionOptions {
-                cwd: std::env::temp_dir(),
-                ..Default::default()
-            };
-            let id = uuid::Uuid::new_v4().to_string();
-            let core = SessionCore::new(ID, &id, None);
-            let started = start(&binary, &id, &opts, core).await?;
-            started.shared.proc.kill_child().await;
-            Ok(models_of(&started.init))
+            let help = crate::process::run_capture(&binary, &["--help"], std::time::Duration::from_secs(10))
+                .await
+                .unwrap_or_default();
+            if !help.contains("--safe-mode") {
+                // Never probe models without isolation from the user's hooks and MCP servers.
+                return Ok(Vec::new());
+            }
+            read_models(&binary).await
         })
     }
 
@@ -1968,6 +1967,64 @@ pub(crate) async fn read_account_usage(binary: &Path) -> Result<AccountUsage> {
             });
         }
         usage_from_reply(parsed, email).ok_or_else(|| AgentError::Protocol("claude get_usage returned no usable windows".into()))
+    }
+    .await;
+    child.kill().await;
+    result
+}
+
+/// Queries Claude's available model list via an isolated `--safe-mode --no-session-persistence`
+/// control handshake so model discovery never triggers user hooks/MCP servers or writes sessions.
+async fn read_models(binary: &Path) -> Result<Vec<ModelInfo>> {
+    let (tx, mut rx) = mpsc::channel::<WireControlResponse>(64);
+    let child = LineChild::spawn(
+        Spawn {
+            label: "claude-models",
+            binary,
+            args: [
+                "-p",
+                "--input-format",
+                "stream-json",
+                "--output-format",
+                "stream-json",
+                "--verbose",
+                "--no-session-persistence",
+                "--safe-mode",
+            ]
+            .map(str::to_string)
+            .to_vec(),
+            cwd: &std::env::temp_dir(),
+            env: &[],
+            options: None,
+            env_remove: PARENT_SESSION_MARKERS,
+        },
+        move |line| {
+            let tx = tx.clone();
+            async move {
+                if let Ok(env) = serde_json::from_str::<WireControlEnvelope>(&line)
+                    && env.kind.as_deref() == Some("control_response")
+                    && let Some(resp) = env.response
+                {
+                    let _ = tx.send(resp).await;
+                }
+            }
+        },
+        |_, _| async {},
+    )?;
+    let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(30);
+    let result = async {
+        child
+            .write_json(&json!({ "type": "control_request", "request_id": "models-init", "request": { "subtype": "initialize" } }))
+            .await?;
+        loop {
+            let reply = tokio::time::timeout_at(deadline, rx.recv())
+                .await
+                .map_err(|_| AgentError::Io("claude did not answer the model query in time".into()))?
+                .ok_or_else(|| AgentError::Io("claude did not answer the model query in time".into()))?;
+            if reply.request_id.as_deref() == Some("models-init") {
+                return Ok(models_of(reply.response.as_ref().unwrap_or(&Value::Null)));
+            }
+        }
     }
     .await;
     child.kill().await;

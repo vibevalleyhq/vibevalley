@@ -560,7 +560,7 @@ impl Repo {
         let pull_request = self.capability(&p.name);
         let summary = summary_of(p, max_sessions, pull_request).await;
         if !summary.name.is_empty() {
-            self.state.lock().health_inputs.insert(summary.name.clone(), summary.last.map(|s| s * 1000));
+            self.state.lock().health_inputs.insert(summary.name.clone(), summary.last);
         }
         summary
     }
@@ -575,7 +575,7 @@ impl Repo {
             let next: BTreeMap<String, Option<i64>> = out
                 .iter()
                 .filter(|s| !s.name.is_empty())
-                .map(|s| (s.name.clone(), s.last.map(|sec| sec * 1000)))
+                .map(|s| (s.name.clone(), s.last))
                 .collect();
             self.state.lock().health_inputs = next;
             return out;
@@ -595,7 +595,7 @@ impl Repo {
         let next: BTreeMap<String, Option<i64>> = summaries
             .iter()
             .filter(|s| !s.name.is_empty())
-            .map(|s| (s.name.clone(), s.last.map(|sec| sec * 1000)))
+            .map(|s| (s.name.clone(), s.last))
             .collect();
         self.state.lock().health_inputs = next;
         summaries
