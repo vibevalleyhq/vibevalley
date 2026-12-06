@@ -190,6 +190,14 @@ async fn sqlite_explain_query_plan_guards_prevent_full_table_scan_regressions() 
     assert_no_table_scan(&session_plan, "session", "session_all");
     assert_no_temp_btree_sort(&session_plan, "session_all");
 
+    let session_owner_plan = sqlite_explain_lines(
+        &svc,
+        "SELECT id FROM session WHERE owner_type = 'issue' AND owner_id = 'iss-1' AND departed = 0 ORDER BY hired_at DESC",
+    )
+    .await;
+    assert_no_table_scan(&session_owner_plan, "session", "session_by_owner");
+    assert_no_temp_btree_sort(&session_owner_plan, "session_by_owner");
+
     let run_plan = sqlite_explain_lines(
         &svc,
         "SELECT subagent_summary FROM session_run WHERE session = 's1' ORDER BY started_at DESC, id DESC LIMIT 1",

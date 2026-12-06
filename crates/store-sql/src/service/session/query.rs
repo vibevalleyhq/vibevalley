@@ -123,7 +123,23 @@ pub(super) async fn find_by_departed_impl(mut db: impl ReborrowExec, id: &str, d
     Ok(Some(read_session(parsed, sub)))
 }
 
+fn default_session_owner(s: &Session) -> (Option<&'static str>, Option<&str>) {
+    if s.is_orchestrator() {
+        return (Some("orchestrator"), Some(s.profile.as_deref().unwrap_or(s.id.as_str())));
+    }
+    for binding in &s.bindings {
+        if let vibevalley_protocol::ContextRef::Channel { id } = binding {
+            return (Some("channel"), Some(id.as_str()));
+        }
+    }
+    if matches!(s.controller, vibevalley_protocol::SessionController::User) {
+        return (Some("workspace"), Some(s.cwd.as_deref().unwrap_or(s.id.as_str())));
+    }
+    (None, None)
+}
+
 pub(super) async fn put_impl<'a>(db: impl IntoExec<'a>, s: &Session, departed: bool) -> DbResult<()> {
+    let (owner_type, owner_id) = default_session_owner(s);
     table(session::TABLE)
         .upsert(
             &[session::cols::id.name()],
@@ -147,6 +163,8 @@ pub(super) async fn put_impl<'a>(db: impl IntoExec<'a>, s: &Session, departed: b
                     .set(session::cols::machine, s.machine.as_deref())
                     .set(session::cols::phase, Json(s.phase.clone()))
                     .set(session::cols::departed, departed)
+                    .set(session::cols::owner_type, owner_type)
+                    .set(session::cols::owner_id, owner_id)
             },
             |spec| {
                 spec.update_cols(&[
@@ -173,6 +191,39 @@ pub(super) async fn put_impl<'a>(db: impl IntoExec<'a>, s: &Session, departed: b
         .exec(db)
         .await?;
     Ok(())
+}
+
+pub(in crate::service) async fn set_owner_impl<'a>(db: impl IntoExec<'a>, session_id: &str, owner_type: &str, owner_id: &str) -> DbResult<()> {
+    table(session::TABLE)
+        .where_eq(session::cols::id, session_id)
+        .update(|s| s.set(session::cols::owner_type, Some(owner_type)).set(session::cols::owner_id, Some(owner_id)))
+        .exec(db)
+        .await?;
+    Ok(())
+}
+
+pub(super) async fn get_many_impl(mut db: impl ReborrowExec, ids: &[String]) -> DbResult<Vec<Session>> {
+    if ids.is_empty() {
+        return Ok(Vec::new());
+    }
+    let mut parsed = Vec::with_capacity(ids.len());
+    for chunk in ids.chunks(MAX_SQL_BIND_PARAMS) {
+        let rows = table(session::TABLE)
+            .where_eq(session::cols::departed, false)
+            .where_in(session::cols::id, chunk.iter().map(String::as_str))
+            .get(db.as_exec())
+            .await?;
+        parsed.extend(rows);
+    }
+    let found_ids: Vec<String> = parsed.iter().map(|r| r.id.clone()).collect();
+    let mut subagents = latest_subagents_for_sessions_impl(db, &found_ids).await?;
+    Ok(parsed
+        .into_iter()
+        .map(|row| {
+            let sub = subagents.remove(&row.id);
+            read_session(row, sub)
+        })
+        .collect())
 }
 
 pub(super) async fn put_subagents_impl<'a>(db: impl IntoExec<'a>, summary: &SessionSubagents) -> DbResult<()> {
@@ -390,6 +441,8 @@ impl SessionService {
         pub write fn remove_extra(session_id: &str) -> DbResult<()> => remove_extra_impl;
         pub tx fn remove_extra_in_tx(session_id: &str) -> DbResult<()> => remove_extra_impl;
         pub tx fn put_helper_mode_in_tx(session_id: &str, mode: Option<&str>) -> DbResult<()> => put_helper_mode_impl;
+        pub write fn set_owner(session_id: &str, owner_type: &str, owner_id: &str) -> DbResult<()> => set_owner_impl;
+        pub tx fn set_owner_in_tx(session_id: &str, owner_type: &str, owner_id: &str) -> DbResult<()> => set_owner_impl;
         pub tx fn clear_run_in_tx(session_id: &str, run_id: &str) -> DbResult<()> => clear_run_impl;
         pub tx fn active_run_in_tx(session_id: &str, run_id: &str, root: &str) -> DbResult<bool> => active_run_impl;
         pub read fn run(id: &str) -> DbResult<Option<Run>> => run_impl;
@@ -400,6 +453,44 @@ impl SessionService {
 
     pub async fn get(&self, id: &str) -> DbResult<Option<Session>> {
         find_by_departed_impl(self.db.read_pool(), id, false).await
+    }
+
+    pub async fn get_many(&self, ids: &[String]) -> DbResult<Vec<Session>> {
+        get_many_impl(self.db.read_pool(), ids).await
+    }
+
+    /// Reads the canonical `(owner_type, owner_id)` for `session_id` via PK lookup.
+    pub async fn owner_of(&self, session_id: &str) -> DbResult<Option<(String, String)>> {
+        let mut q = RawQuery::new(self.db.backend());
+        q.sql("SELECT \"owner_type\", \"owner_id\" FROM \"session\" WHERE \"id\" = ")
+            .bind(SqlVal::Text(session_id.to_owned()))
+            .sql(" LIMIT 1");
+        let Some(row) = q.query_optional(self.db.read_pool()).await? else {
+            return Ok(None);
+        };
+        let owner_type: Option<String> = row.get_index(0)?;
+        let owner_id: Option<String> = row.get_index(1)?;
+        Ok(owner_type.zip(owner_id))
+    }
+
+    /// Lists active sessions owned by `(owner_type, owner_id)` via the `session_owner` composite index.
+    pub async fn list_by_owner(&self, owner_type: &str, owner_id: &str) -> DbResult<Vec<Session>> {
+        let parsed = table(session::TABLE)
+            .where_eq(session::cols::owner_type, Some(owner_type))
+            .where_eq(session::cols::owner_id, Some(owner_id))
+            .where_eq(session::cols::departed, false)
+            .order_desc(session::cols::hired_at)
+            .get(self.db.read_pool())
+            .await?;
+        let ids: Vec<String> = parsed.iter().map(|r| r.id.clone()).collect();
+        let mut subagents = latest_subagents_for_sessions_impl(self.db.read_pool(), &ids).await?;
+        Ok(parsed
+            .into_iter()
+            .map(|row| {
+                let sub = subagents.remove(&row.id);
+                read_session(row, sub)
+            })
+            .collect())
     }
 
     pub async fn get_in_tx(&self, tx: &crate::db::Tx, id: &str) -> DbResult<Option<Session>> {

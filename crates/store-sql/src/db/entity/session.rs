@@ -31,6 +31,8 @@ v_db::sql_table! {
         pub base: Option<String>,
         pub run: Option<String>,
         pub helper_mode: Option<String>,
+        pub owner_type: Option<String>,
+        pub owner_id: Option<String>,
     }
 }
 

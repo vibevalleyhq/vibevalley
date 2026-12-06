@@ -268,10 +268,12 @@ macro_rules! baseline_ddl {
                 agent_session TEXT,
                 base TEXT,
                 run TEXT,
-                helper_mode TEXT
+                helper_mode TEXT,
+                owner_type TEXT CHECK (owner_type IS NULL OR owner_type IN ('issue', 'channel', 'workspace', 'orchestrator')),
+                owner_id TEXT
             );
-            CREATE INDEX IF NOT EXISTS session_departed ON session (departed, hired_at);
             CREATE INDEX IF NOT EXISTS session_departed_hired_id ON session (departed, hired_at, id);
+            CREATE INDEX IF NOT EXISTS session_owner ON session (owner_type, owner_id, departed, hired_at DESC);
 
             CREATE TABLE IF NOT EXISTS session_run (
                 id TEXT NOT NULL PRIMARY KEY,
@@ -288,7 +290,6 @@ macro_rules! baseline_ddl {
                 fix TEXT,
                 pgid ", $int, "
             );
-            CREATE INDEX IF NOT EXISTS session_run_session ON session_run (session, started_at DESC);
             CREATE INDEX IF NOT EXISTS session_run_session_started_id ON session_run (session, started_at DESC, id DESC);
 
             CREATE TABLE IF NOT EXISTS session_mailbox (

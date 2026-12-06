@@ -12,6 +12,7 @@ mod query;
 mod trajectory;
 
 pub use mailbox::DEFAULT_MAILBOX_LEASE_MS;
+pub(in crate::service) use query::set_owner_impl as set_owner_raw;
 use trajectory::TelemetryCache;
 pub use vibevalley_core::store_types::{MailboxEntry, MailboxSource, MailboxStatus, SessionConfig, SessionExtra};
 
