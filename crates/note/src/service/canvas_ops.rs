@@ -152,7 +152,7 @@ impl NoteManager {
                     .await?;
 
                 sync_canvas_patches_into_doc(&ctx.doc, &board, &changed_elements).internal_ctx("collab sync canvas elements")?;
-                write_board_json_entry_only(&ctx.doc, &encoded)?;
+                write_board_json_entry_only(&ctx.doc)?;
 
                 let effective_summary = summary.map(str::trim).filter(|s| !s.is_empty()).unwrap_or(default_summary).to_owned();
                 let mut meta = commit_meta_for_maker(maker, Some(effective_summary), ctx.at);

@@ -643,25 +643,32 @@ impl CollabDoc {
         self.doc.get_map(ENTRY_META_ROOT)
     }
 
+    /// Records or updates `entry_meta` (`kind`, `mime`) for `path`, skipping writes when unchanged.
+    pub fn entry_set_meta(&self, path: &str, kind: &str, mime: &str) -> Result<(), CollabError> {
+        let meta = self.entry_meta_root().ensure_mergeable_map(path)?;
+        let deep = meta.get_deep_value();
+        if loro_val_str(&deep, "kind") != Some(kind) {
+            meta.insert("kind", kind)?;
+        }
+        if loro_val_str(&deep, "mime") != Some(mime) {
+            meta.insert("mime", mime)?;
+        }
+        Ok(())
+    }
+
     /// Applies an RFC 7396-style property-level patch to a structured JSON entry
     /// (e.g. `elements/card-1` or `board/meta`). Concurrent patches to different
     /// properties converge without conflict.
     pub fn entry_patch_json(&self, path: &str, patch: &Value) -> Result<(), CollabError> {
         let entry_map = self.entries_root().ensure_mergeable_map(path)?;
         apply_json_object_patch(&entry_map, patch)?;
-        let meta = self.entry_meta_root().ensure_mergeable_map(path)?;
-        meta.insert("kind", "json")?;
-        meta.insert("mime", "application/json")?;
-        Ok(())
+        self.entry_set_meta(path, "json", "application/json")
     }
 
     /// Writes a text store entry into `"texts"` with character-level diff update.
     pub fn entry_put_text(&self, path: &str, mime: &str, content: &str) -> Result<(), CollabError> {
         self.text_update_diff(path, content)?;
-        let meta = self.entry_meta_root().ensure_mergeable_map(path)?;
-        meta.insert("kind", "text")?;
-        meta.insert("mime", mime)?;
-        Ok(())
+        self.entry_set_meta(path, "text", mime)
     }
 
     pub fn entry_delete(&self, path: &str) -> Result<(), CollabError> {

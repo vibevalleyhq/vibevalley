@@ -292,36 +292,34 @@ pub(super) fn upsert_asset_ref(doc: &CollabDoc, path: &str, mime: &str, hash: &s
     doc.entry_put_text(path, mime, &sentinel).internal_ctx(&format!("collab asset `{path}`"))
 }
 
-pub(super) fn write_doc_json_entry_only(doc: &CollabDoc, encoded: &str) -> Result<(), ApiError> {
-    doc.text_update_diff("structure/doc.json", encoded)
-        .internal_ctx("collab text `structure/doc.json`")?;
-    doc.entry_put_text("structure/doc.json", "application/json", encoded)
-        .internal_ctx("collab entry `structure/doc.json`")?;
-    Ok(())
+pub(super) fn write_doc_json_entry_only(doc: &CollabDoc) -> Result<(), ApiError> {
+    doc.entry_set_meta("structure/doc.json", "projected", "application/json")
+        .internal_ctx("collab entry meta `structure/doc.json`")
 }
 
-pub(super) fn write_board_json_entry_only(doc: &CollabDoc, encoded: &str) -> Result<(), ApiError> {
-    doc.text_update_diff(crate::canvas::BOARD_FILE_PATH, encoded)
-        .internal_ctx("collab text `structure/board.json`")?;
-    doc.entry_put_text(crate::canvas::BOARD_FILE_PATH, "application/json", encoded)
-        .internal_ctx("collab entry `structure/board.json`")?;
-    Ok(())
+pub(super) fn write_board_json_entry_only(doc: &CollabDoc) -> Result<(), ApiError> {
+    doc.entry_set_meta(crate::canvas::BOARD_FILE_PATH, "projected", "application/json")
+        .internal_ctx("collab entry meta `structure/board.json`")
 }
 
 fn upsert_single_file_in_doc(doc: &CollabDoc, path: &str, mime: &str, bytes: &[u8]) -> Result<(), ApiError> {
     if (is_text_mime(mime) || !path.starts_with("asset/"))
         && let Ok(text) = std::str::from_utf8(bytes)
     {
-        doc.text_update_diff(path, text).internal_ctx(&format!("collab text `{path}`"))?;
-        doc.entry_put_text(path, mime, text).internal_ctx(&format!("collab entry `{path}`"))?;
         if path == "structure/doc.json"
             && let Ok(parsed_doc) = crate::doc::parse_doc_document(text)
         {
             doc.sync_doc_blocks(&parsed_doc.blocks).internal_ctx("collab sync doc blocks")?;
+            doc.entry_set_meta(path, "projected", mime)
+                .internal_ctx("collab entry meta `structure/doc.json`")?;
         } else if path == crate::canvas::BOARD_FILE_PATH
             && let Ok(parsed_board) = crate::canvas::parse_board_json(text)
         {
             crate::canvas::sync_canvas_full_into_doc(doc, &parsed_board).internal_ctx("collab sync canvas elements")?;
+            doc.entry_set_meta(path, "projected", mime)
+                .internal_ctx("collab entry meta `structure/board.json`")?;
+        } else {
+            doc.entry_put_text(path, mime, text).internal_ctx(&format!("collab entry `{path}`"))?;
         }
     } else {
         let sentinel = format!("{ASSET_SENTINEL_PREFIX}{}", sha256_hex_bytes(bytes));
@@ -547,14 +545,22 @@ impl NoteManager {
                     &[("title", row.title.as_str().into()), ("path", path.as_str().into())],
                 )));
             };
-            if std::str::from_utf8(bytes).is_err() {
+            let Ok(text) = std::str::from_utf8(bytes) else {
                 return Err(refused("Range suggestions require a UTF-8 text file"));
+            };
+            let (doc, mut needs_flush) = self.load_or_bootstrap_doc(&row, &disk_files).await?;
+            if doc.text_get(&path).is_none() {
+                doc.text_update_diff(&path, text)
+                    .internal_ctx(&format!("collab seed text anchor `{path}`"))?;
+                let seed_meta = commit_meta_for_actor(&row.by_id, Some("Seed suggestion anchor".to_string()), self.host.now());
+                doc.commit(&seed_meta).internal_ctx("collab seed anchor commit")?;
+                let _ = self.collab_cache.mark_dirty(&row.id, self.host.now());
+                needs_flush = true;
             }
-            let (doc, bootstrapped) = self.load_or_bootstrap_doc(&row, &disk_files).await?;
             let anchor = doc
                 .anchor_text_range(&path, start as usize, end.max(start) as usize)
                 .map_err(|e| refused(format!("cannot anchor text range: {e}")))?;
-            if bootstrapped {
+            if needs_flush {
                 self.flush_collab_room_locked(&row.id, FlushMode::FullOrCompact).await?;
             }
             (Some(anchor.start_cursor), Some(anchor.end_cursor))
@@ -667,9 +673,26 @@ impl NoteManager {
                                     .await?;
                             }
                             let mime = guess_mime(&path, updated_text.as_bytes());
-                            ctx.doc
-                                .entry_put_text(&path, &mime, &updated_text)
-                                .internal_ctx(&format!("collab entry `{path}`"))?;
+                            if path == "structure/doc.json"
+                                && let Ok(parsed_doc) = crate::doc::parse_doc_document(&updated_text)
+                            {
+                                ctx.doc.sync_doc_blocks(&parsed_doc.blocks).internal_ctx("collab sync doc blocks")?;
+                                ctx.doc
+                                    .entry_set_meta(&path, "projected", &mime)
+                                    .internal_ctx("collab entry meta `structure/doc.json`")?;
+                            } else if path == crate::canvas::BOARD_FILE_PATH
+                                && let Ok(parsed_board) = crate::canvas::parse_board_json(&updated_text)
+                            {
+                                crate::canvas::sync_canvas_full_into_doc(&ctx.doc, &parsed_board)
+                                    .internal_ctx("collab sync canvas elements")?;
+                                ctx.doc
+                                    .entry_set_meta(&path, "projected", &mime)
+                                    .internal_ctx("collab entry meta `structure/board.json`")?;
+                            } else {
+                                ctx.doc
+                                    .entry_set_meta(&path, "text", &mime)
+                                    .internal_ctx(&format!("collab entry meta `{path}`"))?;
+                            }
                             (updated_text, mime)
                         } else {
                             check_base_hash()?;

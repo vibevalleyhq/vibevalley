@@ -45,7 +45,7 @@ impl NoteManager {
                 append_block(&mut doc, req.block.clone(), req.after_block_id.as_deref());
                 ctx.doc.sync_doc_blocks(&doc.blocks).internal_ctx("collab sync appended doc block")?;
                 let encoded = serialize_doc_document(&doc).map_err(refused)?;
-                super::collab_ops::write_doc_json_entry_only(&ctx.doc, &encoded)?;
+                super::collab_ops::write_doc_json_entry_only(&ctx.doc)?;
 
                 let written_metas = self
                     .storage
@@ -113,7 +113,7 @@ impl NoteManager {
                     })
                     .unwrap_or_default();
                 let encoded = serialize_doc_document(&updated_doc).map_err(refused)?;
-                super::collab_ops::write_doc_json_entry_only(&ctx.doc, &encoded)?;
+                super::collab_ops::write_doc_json_entry_only(&ctx.doc)?;
 
                 let written_metas = self
                     .storage
