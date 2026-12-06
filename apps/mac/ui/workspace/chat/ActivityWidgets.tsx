@@ -16,6 +16,7 @@ import { useVdpNode } from "../../infra/vdpProbe";
 import { thinkingPreview, type ActivitySummary, type ChatFeedItem, type SessionEvent } from "../chatSession";
 import { menuItemClass, menuPopupClass, menuSeparatorClass, ShellIconButton } from "../chrome";
 import { AttachmentThumbs } from "./AttachmentThumbs";
+import { shouldRenderPreviewFailureOutput } from "./chatHelpers";
 import {
   ChatMarkdown,
   DisclosureChevron,
@@ -500,6 +501,22 @@ export function ToolCallCard(props: {
             {(checklist) => (
               <View class="gap-0.5">
                 <TodoChecklistRows steps={checklist().steps} />
+              </View>
+            )}
+          </If>
+          <If
+            when={
+              shouldRenderPreviewFailureOutput(failed(), edit() !== undefined || web() !== undefined || todo() !== undefined, props.step.output)
+                ? props.step.output
+                : undefined
+            }
+          >
+            {(out) => (
+              <View testID={`chat-tool-error-${props.step.seq}`} class={`flex-row items-start gap-1.5 ${outputBoxClass()}`}>
+                <Scroll class="max-h-40 min-w-0 flex-1">
+                  <Text class="font-mono text-xs text-berry select-text">{out()}</Text>
+                </Scroll>
+                <CopyTextButton text={out()} />
               </View>
             )}
           </If>

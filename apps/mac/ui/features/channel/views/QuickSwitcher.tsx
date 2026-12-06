@@ -23,10 +23,10 @@ import { Count, HelperFace } from "./presence";
 
 const shown = defineAtom(false);
 
-/** One switcher for the page: the shell's Ctrl+K and the chat sidebar's bar open the same one. */
+/** One switcher for the page: the shell's ⌘J and the chat sidebar's bar open the same one. */
 export const switcher = { show: () => shown.set(true), toggle: () => shown.update((s) => !s) };
 
-/** Ctrl+K: a channel, thread or direct channel by its name; a profile not yet talked with gets its direct channel. */
+/** ⌘J: a channel, thread or direct channel by its name; a profile not yet talked with gets its direct channel. */
 export function QuickSwitcher() {
   return (
     <Dialog

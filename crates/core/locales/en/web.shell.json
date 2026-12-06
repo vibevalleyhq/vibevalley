@@ -311,6 +311,8 @@
     "retryMessage": "Retry",
     "editMessage": "Edit",
     "jumpToLatest": "Jump to latest",
+    "pendingApprovalJump": "{n} awaiting approval",
+    "subagentRole": "Subagent",
     "unreadCount": "{n} new",
     "errorCategoryNetwork": "Network error",
     "errorCategoryModel": "Model error",

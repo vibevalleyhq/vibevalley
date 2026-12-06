@@ -25,6 +25,7 @@ import {
   prioritizeMentionFiles,
   removeDraftPart,
   saveChatDraft,
+  shouldRenderPreviewFailureOutput,
 } from "./chatHelpers";
 import { terminalOutputText } from "./ToolPreviews";
 
@@ -224,5 +225,13 @@ describe("prioritizeMentionFiles & draft inline parts", () => {
       { spans: [{ text: "done", dim: true, bold: false }] },
     ]);
     expect(out).toBe("ok 3 passed\ndone");
+  });
+
+  test("regression: failed Edit/Web/Todo tool cards surface raw error output instead of swallowing it", () => {
+    expect(shouldRenderPreviewFailureOutput(true, true, "old_string not found in file")).toBe(true);
+    expect(shouldRenderPreviewFailureOutput(false, true, "ok")).toBe(false);
+    expect(shouldRenderPreviewFailureOutput(true, false, "fallback already renders output")).toBe(false);
+    expect(shouldRenderPreviewFailureOutput(true, true, "   ")).toBe(false);
+    expect(shouldRenderPreviewFailureOutput(true, true, undefined)).toBe(false);
   });
 });

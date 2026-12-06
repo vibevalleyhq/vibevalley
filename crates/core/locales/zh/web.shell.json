@@ -311,6 +311,8 @@
     "retryMessage": "重试",
     "editMessage": "编辑",
     "jumpToLatest": "跳到最新",
+    "pendingApprovalJump": "待确认 ({n})",
+    "subagentRole": "子助手",
     "unreadCount": "{n} 条新消息",
     "errorCategoryNetwork": "网络错误",
     "errorCategoryModel": "模型错误",

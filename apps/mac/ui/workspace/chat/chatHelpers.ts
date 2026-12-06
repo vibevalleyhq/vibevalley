@@ -389,3 +389,8 @@ export function formatPermissionScope(tool: string, summary?: string | null, inp
   }
   return tool;
 }
+
+/** Whether a failed tool call with a specialized preview (edit/web/todo) must also show its raw error output box. */
+export function shouldRenderPreviewFailureOutput(failed: boolean, hasSpecializedPreviewWithoutOutput: boolean, output: string | undefined): boolean {
+  return failed && hasSpecializedPreviewWithoutOutput && Boolean(output && output.trim().length > 0);
+}
