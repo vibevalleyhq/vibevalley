@@ -62,6 +62,9 @@ fn registry_exports_all_components_and_documents_every_export() {
         "onToggleCollapse?: (event: VvTimelineToggleEvent) => void;",
         "onSelectStep?: (event: VvTrajectoryStepEvent) => void;",
         "onToggleExpand?: (event: VvTrajectoryStepEvent) => void;",
+        "onToggleGroup?: (event: VvTrajectoryGroupEvent) => void;",
+        "onCopyDetail?: (event: VvTrajectoryStepEvent) => void;",
+        "onMarkWrong?: (event: VvTrajectoryStepEvent) => void;",
         "onIssuePress?: (event: VvIssuePressEvent) => void;",
         "onGenUiAction?: (event: VvGenUiActionEvent) => void;",
         "onWidgetStateChange?: (event: VvWidgetStateEvent) => void;",
@@ -414,7 +417,10 @@ fn TimelineAndTrajectoryHarness() -> impl IntoElement {
         seq: 1,
         group_id: Some("turn-1".into()),
         group_title: Some("Turn 1".into()),
+        group_summary: Some("Run rich tests".into()),
         kind: "tool".into(),
+        kind_label: Some("Tool".into()),
+        kind_icon: Some("terminal".into()),
         title: "cargo test".into(),
         subtitle: Some("vibevalley-rich".into()),
         detail: Some("all tests ok".into()),
@@ -422,12 +428,13 @@ fn TimelineAndTrajectoryHarness() -> impl IntoElement {
         depth: Some(0),
         start_ms: Some(0.0),
         duration_ms: Some(420.0),
-        duration_label: None,
         tokens_label: Some("400 tok".into()),
+        expandable: Some(true),
         expanded: Some(true),
         selected: Some(true),
         error: Some(false),
         running: Some(false),
+        ..Default::default()
     }];
     view()
         .flex_col()

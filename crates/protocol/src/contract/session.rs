@@ -1197,6 +1197,7 @@ crate::wire_types! {
     pub struct SessionListInput {
         pub profile: Option<String>,
         pub controller: Option<SessionController>,
+        pub limit: Option<i64>,
     }
 
     #[derive(Default)]
@@ -1211,6 +1212,9 @@ crate::wire_types! {
         pub before_seq: Option<i64>,
         pub after_seq: Option<i64>,
         pub limit: Option<i64>,
+        /// When set (and `run`/`after_seq` are unset), returns all events covering the most recent `recent_runs`
+        /// distinct turns (bounded by `limit`, default 1000) without slicing a turn in half.
+        pub recent_runs: Option<i64>,
     }
 
     pub struct TrajectoryRunView {

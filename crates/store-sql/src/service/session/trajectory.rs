@@ -177,6 +177,93 @@ impl SessionService {
             .collect())
     }
 
+    /// Returns all events covering the most recent `recent_runs` distinct non-empty turns (optionally strictly before
+    /// `before_seq`), bounded by `max_events`, together with whether earlier events still exist (`has_more`).
+    /// Falls back to a standard tail/before query when the session has no grouped `run_id` rows.
+    pub async fn list_events_recent_runs(
+        &self,
+        session_id: &str,
+        before_seq: Option<i64>,
+        recent_runs: i64,
+        max_events: i64,
+    ) -> DbResult<(Vec<SessionEvent>, bool)> {
+        let pool = self.db.read_pool();
+        let backend = pool.backend();
+        let run_cap = recent_runs.clamp(1, 50);
+        let event_cap = max_events.clamp(1, 2000);
+
+        let mut runs_q = RawQuery::new(backend);
+        runs_q
+            .sql("SELECT \"run_id\", MIN(\"seq\"), MAX(\"seq\") FROM \"session_event\" WHERE \"session_id\" = ")
+            .bind(SqlVal::Text(session_id.to_owned()));
+        if let Some(seq) = before_seq {
+            runs_q.sql(" AND \"seq\" < ").bind(SqlVal::Int(seq));
+        }
+        runs_q
+            .sql(" AND \"run_id\" IS NOT NULL AND \"run_id\" != '' GROUP BY \"run_id\" ORDER BY MAX(\"seq\") DESC LIMIT ")
+            .bind(SqlVal::Int(run_cap + 1));
+
+        let run_rows = runs_q.query_all(pool).await?;
+        if run_rows.is_empty() {
+            let mut fallback = self.list_events_desc(session_id, "", before_seq, event_cap + 1).await?;
+            let has_more = fallback.len() > event_cap as usize;
+            if has_more {
+                fallback.drain(0..fallback.len() - event_cap as usize);
+            }
+            return Ok((fallback, has_more));
+        }
+
+        let has_older_runs = run_rows.len() > run_cap as usize;
+        let selected_count = run_rows.len().min(run_cap as usize);
+        let mut min_seq = i64::MAX;
+        for row in &run_rows[..selected_count] {
+            let start_seq: i64 = row.get_index(1)?;
+            if start_seq < min_seq {
+                min_seq = start_seq;
+            }
+        }
+
+        let mut events_q = RawQuery::new(backend);
+        events_q
+            .sql("SELECT \"payload\" FROM \"session_event\" WHERE \"session_id\" = ")
+            .bind(SqlVal::Text(session_id.to_owned()))
+            .sql(" AND \"seq\" >= ")
+            .bind(SqlVal::Int(min_seq));
+        if let Some(seq) = before_seq {
+            events_q.sql(" AND \"seq\" < ").bind(SqlVal::Int(seq));
+        }
+        events_q.sql(" ORDER BY \"seq\" DESC LIMIT ").bind(SqlVal::Int(event_cap + 1));
+
+        let rows = events_q.query_all(pool).await?;
+        let mut events: Vec<SessionEvent> = Vec::with_capacity(rows.len());
+        for row in rows {
+            let payload: Json<SessionEvent> = row.get_index(0)?;
+            events.push(payload.into_inner());
+        }
+        let hit_event_cap = events.len() > event_cap as usize;
+        if hit_event_cap {
+            events.truncate(event_cap as usize);
+        }
+        events.reverse();
+
+        let has_more = if has_older_runs || hit_event_cap {
+            true
+        } else if let Some(first_seq) = events.first().map(|e| e.seq) {
+            let mut older_q = RawQuery::new(backend);
+            older_q
+                .sql("SELECT 1 FROM \"session_event\" WHERE \"session_id\" = ")
+                .bind(SqlVal::Text(session_id.to_owned()))
+                .sql(" AND \"seq\" < ")
+                .bind(SqlVal::Int(first_seq))
+                .sql(" LIMIT 1");
+            !older_q.query_all(pool).await?.is_empty()
+        } else {
+            false
+        };
+
+        Ok((events, has_more))
+    }
+
     pub async fn telemetry_for_session(&self, session_id: &str) -> DbResult<Option<SessionTelemetry>> {
         let read_gen = {
             let mut cache = self.telemetry_cache.lock();

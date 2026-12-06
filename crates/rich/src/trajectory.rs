@@ -1,8 +1,8 @@
-//! Native Rust `VvTrajectory` execution trajectory & tool-waterfall component (#251 T5).
+//! Native Rust `VvTrajectory` execution trajectory & tool-waterfall component (#251 T5, #408).
 //!
-//! Renders viewport-culled agent turns, tool-call waterfall bars, nested subagent steps,
-//! and expandable step details directly inside `crates/rich`, eliminating the QuickJS
-//! node-tree explosion on long session trajectories.
+//! Renders viewport-culled agent turns, deduplicated turn group headers with vector icons,
+//! semantic localized badges, structured expandable details (message / input / output),
+//! copy/mark-wrong actions, and inline timing waterfall bars directly inside `crates/rich`.
 //!
 //! Typed `JsObject` props cross the bridge directly without `JSON.stringify`.
 
@@ -10,6 +10,7 @@ use std::ops::Range;
 
 use nsh_core::prelude::*;
 
+use crate::icon::vv_icon;
 use crate::theme::AdaptiveUi;
 
 /// Default collapsed trajectory step row height in logical points.
@@ -17,23 +18,51 @@ pub const TRAJECTORY_ROW_HEIGHT: f32 = 34.0;
 /// Minimum extra height reserved for an expanded step detail panel.
 pub const TRAJECTORY_DETAIL_MIN_HEIGHT: f32 = 52.0;
 /// Turn/run group header height in logical points.
-pub const TRAJECTORY_GROUP_HEADER_HEIGHT: f32 = 28.0;
+pub const TRAJECTORY_GROUP_HEADER_HEIGHT: f32 = 32.0;
 /// Width of the right-hand timing waterfall bar track in logical points.
-pub const TRAJECTORY_WATERFALL_WIDTH: f32 = 120.0;
+pub const TRAJECTORY_WATERFALL_WIDTH: f32 = 88.0;
 /// Extra steps rendered above and below the scroll viewport.
 pub const TRAJECTORY_OVERSCAN_ROWS: usize = 8;
+/// Maximum lines rendered per detail section to keep scroll height estimation exact.
+const DETAIL_MAX_LINES_PER_SECTION: usize = 16;
 
 /// One trajectory step or tool call passed to [`VvTrajectory`] without JSON serialization.
 #[derive(Debug, Clone, Default, PartialEq, JsObject)]
 pub struct VvTrajectoryStep {
     pub seq: u32,
     pub group_id: Option<SharedString>,
+    /// Turn header primary label (e.g. `"第 5 轮"`). Rendered once per contiguous group.
     pub group_title: Option<SharedString>,
+    /// Optional first-line prompt/ask preview displayed inside the turn group header.
+    pub group_summary: Option<SharedString>,
+    /// Compact metadata displayed on the right side of the turn group header (e.g. `"3 工具 · 2.4s · 1.2k/300"`).
+    pub group_meta: Option<SharedString>,
+    /// Whether this turn group is currently collapsed (controls chevron icon & hides body rows).
+    pub group_collapsed: Option<bool>,
+    /// Whether this turn group contains an error step.
+    pub group_error: Option<bool>,
+    /// Whether this turn group is currently running live.
+    pub group_running: Option<bool>,
     /// Semantic step kind (`"turn"`, `"thought"`, `"tool"`, `"message"`, `"error"`, `"subagent"`, `"status"`).
     pub kind: SharedString,
+    /// Localized badge label displayed instead of the internal `kind` identifier.
+    pub kind_label: Option<SharedString>,
+    /// Native `vv_icon` name rendered inside the semantic badge (e.g. `"terminal"`, `"chat"`, `"idea"`).
+    pub kind_icon: Option<SharedString>,
     pub title: SharedString,
     pub subtitle: Option<SharedString>,
+    /// Primary message/body detail when expanded.
     pub detail: Option<SharedString>,
+    /// Structured tool input detail when expanded.
+    pub detail_input: Option<SharedString>,
+    /// Structured tool output detail when expanded.
+    pub detail_output: Option<SharedString>,
+    /// Localized label for the structured input section (default `"Input"`).
+    pub detail_input_label: Option<SharedString>,
+    /// Localized label for the structured output section (default `"Output"`).
+    pub detail_output_label: Option<SharedString>,
+    /// Localized label for the copy action button in the expanded detail header.
+    pub detail_copy_label: Option<SharedString>,
     /// Optional semantic tone (`"ok"`, `"warn"`, `"bad"`, `"info"`, `"muted"`, `"leaf"`, `"wheat"`, `"berry"`, `"water"`).
     pub tone: Option<SharedString>,
     /// Nesting level for subagent / child tool steps.
@@ -44,12 +73,18 @@ pub struct VvTrajectoryStep {
     pub duration_ms: Option<f64>,
     /// Optional pre-formatted duration label; auto-formatted from `duration_ms` when absent.
     pub duration_label: Option<SharedString>,
-    /// Optional token summary label (e.g. `"1.4k tok"`).
+    /// Optional token summary label (e.g. `"1.4k/300"`).
     pub tokens_label: Option<SharedString>,
+    /// Explicitly indicates this row can be expanded even while collapsed (detail omitted until opened).
+    pub expandable: Option<bool>,
     pub expanded: Option<bool>,
     pub selected: Option<bool>,
     pub error: Option<bool>,
     pub running: Option<bool>,
+    /// Whether the orchestrator eval "mark wrong" action is available on this step.
+    pub markable: Option<bool>,
+    /// Localized label for the mark-wrong action button.
+    pub mark_label: Option<SharedString>,
 }
 
 /// Props of [`VvTrajectory`].
@@ -72,7 +107,7 @@ pub struct VvTrajectoryProps {
     pub empty_label: Prop<Option<SharedString>>,
 }
 
-/// Payload emitted when a step row or its expand disclosure is pressed.
+/// Payload emitted when a step row, disclosure, copy, or mark-wrong control is pressed.
 #[derive(Debug, Clone, Default, PartialEq, Eq, JsObject)]
 pub struct VvTrajectoryStepEvent {
     pub seq: u32,
@@ -98,6 +133,12 @@ pub enum VvTrajectoryEvent {
     /// Fired when a turn/run group header is clicked.
     #[args(event)]
     ToggleGroup(VvTrajectoryGroupEvent),
+    /// Fired when the copy button in an expanded step detail panel is clicked.
+    #[args(event)]
+    CopyDetail(VvTrajectoryStepEvent),
+    /// Fired when the mark-wrong eval button in an expanded step detail panel is clicked.
+    #[args(event)]
+    MarkWrong(VvTrajectoryStepEvent),
 }
 
 /// Normalized horizontal waterfall bar placement inside `[0.0, 1.0]`.
@@ -179,22 +220,77 @@ fn format_duration_ms(duration_ms: f64) -> String {
     format!("{mins}m {rem}s")
 }
 
+/// Truncates a detail section to at most [`DETAIL_MAX_LINES_PER_SECTION`] lines for stable layout.
+fn clamp_detail_lines(raw: &str) -> (String, usize) {
+    let mut lines = raw.lines();
+    let mut kept = Vec::with_capacity(DETAIL_MAX_LINES_PER_SECTION);
+    for _ in 0..DETAIL_MAX_LINES_PER_SECTION {
+        if let Some(line) = lines.next() {
+            kept.push(line);
+        } else {
+            break;
+        }
+    }
+    let remaining = lines.count();
+    let mut text = kept.join("\n");
+    if remaining > 0 {
+        text.push_str(&format!("\n… (+{remaining} lines)"));
+    }
+    let rendered_lines = kept.len() + usize::from(remaining > 0);
+    (text, rendered_lines.max(1))
+}
+
+fn step_has_any_detail(step: &VvTrajectoryStep) -> bool {
+    step.detail.as_deref().is_some_and(|d| !d.is_empty())
+        || step.detail_input.as_deref().is_some_and(|d| !d.is_empty())
+        || step.detail_output.as_deref().is_some_and(|d| !d.is_empty())
+}
+
+/// Returns whether the group header should be rendered for `steps[idx]` (deduplicated by `group_id`).
+pub fn should_render_group_header(steps: &[VvTrajectoryStep], idx: usize) -> bool {
+    let Some(step) = steps.get(idx) else {
+        return false;
+    };
+    if !step.group_title.as_deref().is_some_and(|t| !t.is_empty()) {
+        return false;
+    }
+    if idx == 0 {
+        return true;
+    }
+    match (steps[idx - 1].group_id.as_deref(), step.group_id.as_deref()) {
+        (Some(prev), Some(curr)) => prev != curr,
+        _ => true,
+    }
+}
+
 /// Estimates one step's height in logical points for scroll virtualization.
 pub fn estimate_step_height(step: &VvTrajectoryStep, base_row_height: f32) -> f32 {
+    estimate_step_height_with_header(step, base_row_height, step.group_title.as_deref().is_some_and(|t| !t.is_empty()))
+}
+
+fn estimate_step_height_with_header(step: &VvTrajectoryStep, base_row_height: f32, has_group_header: bool) -> f32 {
     let base = if base_row_height.is_finite() && base_row_height > 20.0 {
         base_row_height
     } else {
         TRAJECTORY_ROW_HEIGHT
     };
+    let collapsed_turn_row = step.kind.as_ref() == "turn" && step.group_collapsed.unwrap_or(false);
+    if collapsed_turn_row {
+        return TRAJECTORY_GROUP_HEADER_HEIGHT;
+    }
     let mut height = base;
-    if step.group_title.as_deref().is_some_and(|t| !t.is_empty()) {
+    if has_group_header {
         height += TRAJECTORY_GROUP_HEADER_HEIGHT;
     }
-    if step.expanded.unwrap_or(false)
-        && let Some(detail) = step.detail.as_deref().filter(|d| !d.is_empty())
-    {
-        let lines = detail.lines().count().clamp(1, 14) as f32;
-        height += (lines * 16.0 + 16.0).max(TRAJECTORY_DETAIL_MIN_HEIGHT);
+    if step.expanded.unwrap_or(false) && step_has_any_detail(step) {
+        let mut detail_h = 30.0f32; // action header + vertical padding
+        for section in [&step.detail, &step.detail_input, &step.detail_output] {
+            if let Some(raw) = section.as_deref().filter(|d| !d.is_empty()) {
+                let lines = raw.lines().count().clamp(1, DETAIL_MAX_LINES_PER_SECTION + 1) as f32;
+                detail_h += lines * 16.0 + 22.0;
+            }
+        }
+        height += detail_h.max(TRAJECTORY_DETAIL_MIN_HEIGHT);
     }
     height
 }
@@ -242,6 +338,41 @@ fn step_tone_color(step: &VvTrajectoryStep) -> AdaptiveColor {
     }
 }
 
+fn step_tone_name(step: &VvTrajectoryStep) -> &'static str {
+    if step.error.unwrap_or(false) || step.kind.as_ref() == "error" {
+        return "berry";
+    }
+    match step.tone.as_deref() {
+        Some("leaf" | "ok") => "ok-ink",
+        Some("wheat" | "warn") => "warn-ink",
+        Some("berry" | "bad") => "berry",
+        Some("water" | "info") => "water",
+        Some("muted") => "muted",
+        _ => match step.kind.as_ref() {
+            "tool" => "water",
+            "thought" => "muted",
+            "subagent" => "warn-ink",
+            "turn" => "ink",
+            _ => "ink",
+        },
+    }
+}
+
+fn default_kind_icon(step: &VvTrajectoryStep) -> &'static str {
+    if step.error.unwrap_or(false) || step.kind.as_ref() == "error" {
+        return "cross";
+    }
+    match step.kind.as_ref() {
+        "tool" => "terminal",
+        "thought" => "idea",
+        "message" => "chat",
+        "status" => "info",
+        "subagent" => "agents",
+        "turn" => "log",
+        _ => "info",
+    }
+}
+
 fn step_badge_bg(step: &VvTrajectoryStep) -> AdaptiveColor {
     if step.error.unwrap_or(false) || step.kind.as_ref() == "error" {
         return AdaptiveUi::BAD_SOFT;
@@ -251,6 +382,23 @@ fn step_badge_bg(step: &VvTrajectoryStep) -> AdaptiveColor {
         Some("berry" | "bad") => AdaptiveUi::BAD_SOFT,
         _ => AdaptiveUi::HOVER,
     }
+}
+
+fn detail_section(label: Option<SharedString>, raw: &str, is_code: bool) -> AnyElement {
+    let (clamped, _) = clamp_detail_lines(raw);
+    let mut section = view().flex_col().gap(px(4.0));
+    if let Some(lbl) = label.filter(|s| !s.is_empty()) {
+        section = section.child(text(lbl).text_size(px(10.5)).font_weight(FontWeight::SEMIBOLD).text_color(AdaptiveUi::FAINT));
+    }
+    let body = view()
+        .rounded_md()
+        .bg(if is_code { AdaptiveUi::PAGE } else { AdaptiveUi::SIDE })
+        .border_1()
+        .border_color(AdaptiveUi::LINE)
+        .px(px(10.0))
+        .py(px(7.0))
+        .child(text(clamped).text_size(px(11.5)).text_color(AdaptiveUi::INK));
+    section.child(body).into_element()
 }
 
 /// Native viewport-culled agent execution trajectory & waterfall viewer.
@@ -310,8 +458,12 @@ pub fn VvTrajectory(props: VvTrajectoryProps, cx: Scope<VvTrajectoryEvent>) -> i
                     let total_span_ms = compute_total_span_ms(&steps, props.total_duration_ms.get());
                     let range = visible_trajectory_range(scroll_y.get(), viewport_h.get(), base_rh, steps.len(), TRAJECTORY_OVERSCAN_ROWS);
 
-                    let top_spacer_h: f32 = steps[..range.start].iter().map(|s| estimate_step_height(s, base_rh)).sum();
-                    let bottom_spacer_h: f32 = steps[range.end..].iter().map(|s| estimate_step_height(s, base_rh)).sum();
+                    let top_spacer_h: f32 = (0..range.start)
+                        .map(|i| estimate_step_height_with_header(&steps[i], base_rh, should_render_group_header(&steps, i)))
+                        .sum();
+                    let bottom_spacer_h: f32 = (range.end..steps.len())
+                        .map(|i| estimate_step_height_with_header(&steps[i], base_rh, should_render_group_header(&steps, i)))
+                        .sum();
 
                     let mut out: Vec<AnyElement> = Vec::with_capacity(range.len() * 2 + 2);
                     if top_spacer_h > 0.0 {
@@ -320,57 +472,102 @@ pub fn VvTrajectory(props: VvTrajectoryProps, cx: Scope<VvTrajectoryEvent>) -> i
 
                     for idx in range {
                         let step = &steps[idx];
-                        if let Some(group_title) = step.group_title.as_ref().filter(|t| !t.is_empty()) {
+                        let collapsed_turn_row = step.kind.as_ref() == "turn" && step.group_collapsed.unwrap_or(false);
+
+                        if should_render_group_header(&steps, idx) {
+                            let group_title = step.group_title.clone().unwrap_or_default();
                             let gid = step.group_id.clone().unwrap_or_else(|| format!("g-{}", step.seq).into());
                             let group_test_id = format!("vv-trajectory-group-{gid}");
-                            out.push(
-                                view()
-                                    .test_id(&group_test_id)
-                                    .role(AccessibilityRole::Button)
-                                    .flex_row()
-                                    .items_center()
-                                    .h(px(TRAJECTORY_GROUP_HEADER_HEIGHT))
-                                    .flex_shrink_0()
-                                    .px(px(12.0))
-                                    .bg(AdaptiveUi::SIDE)
-                                    .border_b_1()
-                                    .border_color(AdaptiveUi::LINE)
-                                    .cursor_pointer()
-                                    .hover(|s| s.bg(AdaptiveUi::HOVER))
-                                    .on_press(move |_: &PressEvent| {
-                                        cx.emit(VvTrajectoryEvent::ToggleGroup(VvTrajectoryGroupEvent { group_id: gid.clone() }));
-                                    })
-                                    .child(
-                                        text(group_title.clone())
-                                            .min_w(px(0.0))
-                                            .flex_1()
-                                            .truncate()
-                                            .text_size(px(11.0))
-                                            .font_weight(FontWeight::MEDIUM)
-                                            .text_color(AdaptiveUi::MUTED),
-                                    )
-                                    .into_element(),
-                            );
+                            let is_collapsed = step.group_collapsed.unwrap_or(false);
+                            let is_error = step.group_error.unwrap_or(false);
+                            let is_running = step.group_running.unwrap_or(false);
+                            let chevron_icon = if is_collapsed { "expand" } else { "choose" };
+
+                            let mut header = view()
+                                .test_id(&group_test_id)
+                                .role(AccessibilityRole::Button)
+                                .flex_row()
+                                .items_center()
+                                .gap(px(8.0))
+                                .h(px(TRAJECTORY_GROUP_HEADER_HEIGHT))
+                                .flex_shrink_0()
+                                .px(px(12.0))
+                                .bg(AdaptiveUi::SIDE)
+                                .border_b_1()
+                                .border_color(AdaptiveUi::LINE)
+                                .cursor_pointer()
+                                .hover(|s| s.bg(AdaptiveUi::HOVER))
+                                .on_press(move |_: &PressEvent| {
+                                    cx.emit(VvTrajectoryEvent::ToggleGroup(VvTrajectoryGroupEvent { group_id: gid.clone() }));
+                                })
+                                .child(vv_icon().name(chevron_icon).size(11.0).tone("muted"))
+                                .child(
+                                    text(group_title)
+                                        .flex_shrink_0()
+                                        .text_size(px(11.5))
+                                        .font_weight(FontWeight::SEMIBOLD)
+                                        .text_color(if is_error { AdaptiveUi::BERRY } else { AdaptiveUi::INK }),
+                                );
+
+                            if is_error {
+                                header = header.child(vv_icon().name("warn").size(11.0).tone("berry"));
+                            } else if is_running {
+                                header = header.child(view().w(px(6.0)).h(px(6.0)).rounded_full().flex_shrink_0().bg(AdaptiveUi::WATER));
+                            }
+
+                            if let Some(summary) = step.group_summary.as_ref().filter(|s| !s.is_empty()) {
+                                header = header.child(
+                                    text(summary.clone())
+                                        .min_w(px(0.0))
+                                        .flex_1()
+                                        .truncate()
+                                        .text_size(px(11.5))
+                                        .text_color(AdaptiveUi::MUTED),
+                                );
+                            } else {
+                                header = header.child(view().flex_1());
+                            }
+
+                            if let Some(meta) = step.group_meta.as_ref().filter(|s| !s.is_empty()) {
+                                header = header.child(text(meta.clone()).flex_shrink_0().text_size(px(10.5)).text_color(AdaptiveUi::FAINT));
+                            }
+
+                            out.push(header.into_element());
+                        }
+
+                        if collapsed_turn_row {
+                            continue;
                         }
 
                         let depth = step.depth.unwrap_or(0).min(6);
-                        let indent = 10.0 + (depth as f32) * 14.0;
+                        let indent = 12.0 + (depth as f32) * 14.0;
                         let expanded = step.expanded.unwrap_or(false);
                         let selected = step.selected.unwrap_or(false);
-                        let has_detail = step.detail.as_deref().is_some_and(|d| !d.is_empty());
+                        let has_detail = step_has_any_detail(step);
+                        let is_expandable = step.expandable.unwrap_or(false) || has_detail;
                         let tone_color = step_tone_color(step);
+                        let tone_name = step_tone_name(step);
                         let badge_bg = step_badge_bg(step);
+                        let badge_label = step.kind_label.as_ref().filter(|s| !s.is_empty()).cloned().unwrap_or_else(|| step.kind.clone());
+                        let badge_icon = step
+                            .kind_icon
+                            .as_ref()
+                            .filter(|s| !s.is_empty())
+                            .cloned()
+                            .unwrap_or_else(|| SharedString::from(default_kind_icon(step)));
                         let row_test_id = format!("vv-trajectory-step-{}", step.seq);
 
-                        let step_event_select = VvTrajectoryStepEvent {
+                        let step_event_row = VvTrajectoryStepEvent {
                             seq: step.seq,
                             kind: step.kind.clone(),
                             group_id: step.group_id.clone(),
                         };
-                        let step_event_toggle = step_event_select.clone();
+                        let step_event_toggle = step_event_row.clone();
+                        let step_event_copy = step_event_row.clone();
+                        let step_event_mark = step_event_row.clone();
 
-                        let disclosure: AnyElement = if has_detail {
-                            let glyph = if expanded { "v" } else { ">" };
+                        let disclosure: AnyElement = if is_expandable {
+                            let icon_name = if expanded { "choose" } else { "expand" };
                             view()
                                 .role(AccessibilityRole::Button)
                                 .w(px(18.0))
@@ -384,7 +581,7 @@ pub fn VvTrajectory(props: VvTrajectoryProps, cx: Scope<VvTrajectoryEvent>) -> i
                                 .on_press(move |_: &PressEvent| {
                                     cx.emit(VvTrajectoryEvent::ToggleExpand(step_event_toggle.clone()));
                                 })
-                                .child(text(glyph).text_size(px(10.0)).text_color(AdaptiveUi::MUTED))
+                                .child(vv_icon().name(icon_name).size(11.0).tone("muted"))
                                 .into_element()
                         } else {
                             view()
@@ -393,9 +590,11 @@ pub fn VvTrajectory(props: VvTrajectoryProps, cx: Scope<VvTrajectoryEvent>) -> i
                                 .flex_shrink_0()
                                 .items_center()
                                 .justify_center()
-                                .child(view().w(px(6.0)).h(px(6.0)).rounded_full().bg(tone_color))
+                                .child(view().w(px(5.0)).h(px(5.0)).rounded_full().bg(tone_color))
                                 .into_element()
                         };
+
+                        let has_subtitle = step.subtitle.as_deref().is_some_and(|s| !s.is_empty());
 
                         let mut row = view()
                             .test_id(&row_test_id)
@@ -413,29 +612,60 @@ pub fn VvTrajectory(props: VvTrajectoryProps, cx: Scope<VvTrajectoryEvent>) -> i
                             .cursor_pointer()
                             .hover(|s| s.bg(AdaptiveUi::HOVER))
                             .on_press(move |_: &PressEvent| {
-                                cx.emit(VvTrajectoryEvent::SelectStep(step_event_select.clone()));
+                                if is_expandable {
+                                    cx.emit(VvTrajectoryEvent::ToggleExpand(step_event_row.clone()));
+                                } else {
+                                    cx.emit(VvTrajectoryEvent::SelectStep(step_event_row.clone()));
+                                }
                             })
                             .child(disclosure)
                             .child(
                                 view()
+                                    .flex_row()
+                                    .items_center()
+                                    .gap(px(4.0))
                                     .flex_shrink_0()
                                     .rounded_sm()
                                     .bg(badge_bg)
                                     .px(px(6.0))
-                                    .py(px(1.5))
-                                    .child(text(step.kind.clone()).text_size(px(10.5)).text_color(tone_color)),
-                            )
-                            .child(
+                                    .py(px(2.0))
+                                    .child(vv_icon().name(badge_icon).size(10.5).tone(tone_name))
+                                    .child(text(badge_label).text_size(px(10.5)).font_weight(FontWeight::MEDIUM).text_color(tone_color)),
+                            );
+
+                        if has_subtitle {
+                            row = row
+                                .child(
+                                    text(step.title.clone())
+                                        .flex_shrink_0()
+                                        .max_w(px(180.0))
+                                        .truncate()
+                                        .text_size(px(12.0))
+                                        .font_weight(FontWeight::MEDIUM)
+                                        .text_color(AdaptiveUi::INK),
+                                )
+                                .child(
+                                    text(step.subtitle.clone().unwrap_or_default())
+                                        .min_w(px(0.0))
+                                        .flex_1()
+                                        .truncate()
+                                        .text_size(px(12.0))
+                                        .text_color(AdaptiveUi::MUTED),
+                                );
+                        } else {
+                            row = row.child(
                                 text(step.title.clone())
                                     .min_w(px(0.0))
                                     .flex_1()
                                     .truncate()
                                     .text_size(px(12.0))
+                                    .font_weight(FontWeight::MEDIUM)
                                     .text_color(AdaptiveUi::INK),
                             );
+                        }
 
-                        if let Some(sub) = step.subtitle.as_ref().filter(|s| !s.is_empty()) {
-                            row = row.child(text(sub.clone()).max_w(px(200.0)).truncate().text_size(px(11.0)).text_color(AdaptiveUi::MUTED));
+                        if step.running.unwrap_or(false) {
+                            row = row.child(view().w(px(6.0)).h(px(6.0)).rounded_full().flex_shrink_0().bg(AdaptiveUi::WATER));
                         }
 
                         if let Some(tok) = step.tokens_label.as_ref().filter(|s| !s.is_empty()) {
@@ -459,9 +689,9 @@ pub fn VvTrajectory(props: VvTrajectoryProps, cx: Scope<VvTrajectoryEvent>) -> i
                                 view()
                                     .relative()
                                     .w(px(TRAJECTORY_WATERFALL_WIDTH))
-                                    .h(px(12.0))
+                                    .h(px(10.0))
                                     .flex_shrink_0()
-                                    .rounded_sm()
+                                    .rounded_full()
                                     .bg(AdaptiveUi::SIDE)
                                     .child(
                                         view()
@@ -469,8 +699,8 @@ pub fn VvTrajectory(props: VvTrajectoryProps, cx: Scope<VvTrajectoryEvent>) -> i
                                             .left(px(left_px))
                                             .top(px(2.0))
                                             .w(px(width_px))
-                                            .h(px(8.0))
-                                            .rounded_sm()
+                                            .h(px(6.0))
+                                            .rounded_full()
                                             .bg(tone_color),
                                     ),
                             );
@@ -478,21 +708,105 @@ pub fn VvTrajectory(props: VvTrajectoryProps, cx: Scope<VvTrajectoryEvent>) -> i
 
                         out.push(row.into_element());
 
-                        if expanded && let Some(detail) = step.detail.as_ref().filter(|d| !d.is_empty()) {
+                        if expanded && has_detail {
                             let detail_test_id = format!("vv-trajectory-detail-{}", step.seq);
-                            out.push(
+                            let copy_label = step
+                                .detail_copy_label
+                                .as_ref()
+                                .filter(|s| !s.is_empty())
+                                .cloned()
+                                .unwrap_or_else(|| SharedString::from("Copy"));
+
+                            let mut action_bar = view().flex_row().items_center().justify_end().gap(px(8.0));
+                            if step.markable.unwrap_or(false) {
+                                let mark_label = step
+                                    .mark_label
+                                    .as_ref()
+                                    .filter(|s| !s.is_empty())
+                                    .cloned()
+                                    .unwrap_or_else(|| SharedString::from("Mark wrong"));
+                                let mark_test_id = format!("vv-trajectory-mark-{}", step.seq);
+                                action_bar = action_bar.child(
+                                    view()
+                                        .test_id(&mark_test_id)
+                                        .role(AccessibilityRole::Button)
+                                        .flex_row()
+                                        .items_center()
+                                        .gap(px(4.0))
+                                        .rounded_sm()
+                                        .px(px(6.0))
+                                        .py(px(2.0))
+                                        .bg(AdaptiveUi::HOVER)
+                                        .cursor_pointer()
+                                        .hover(|s| s.bg(AdaptiveUi::HOVER))
+                                        .on_press(move |_: &PressEvent| {
+                                            cx.emit(VvTrajectoryEvent::MarkWrong(step_event_mark.clone()));
+                                        })
+                                        .child(vv_icon().name("warn").size(10.5).tone("warn-ink"))
+                                        .child(
+                                            text(mark_label)
+                                                .text_size(px(10.5))
+                                                .font_weight(FontWeight::MEDIUM)
+                                                .text_color(AdaptiveUi::WARN_INK),
+                                        ),
+                                );
+                            }
+                            let copy_test_id = format!("vv-trajectory-copy-{}", step.seq);
+                            action_bar = action_bar.child(
                                 view()
-                                    .test_id(&detail_test_id)
-                                    .flex_col()
-                                    .pl(px(indent + 24.0))
-                                    .pr(px(14.0))
-                                    .py(px(8.0))
-                                    .bg(AdaptiveUi::CODE_SURFACE)
-                                    .border_b_1()
+                                    .test_id(&copy_test_id)
+                                    .role(AccessibilityRole::Button)
+                                    .flex_row()
+                                    .items_center()
+                                    .gap(px(4.0))
+                                    .rounded_sm()
+                                    .px(px(6.0))
+                                    .py(px(2.0))
+                                    .border_1()
                                     .border_color(AdaptiveUi::LINE)
-                                    .child(text(detail.clone()).text_size(px(11.5)).text_color(AdaptiveUi::MUTED))
-                                    .into_element(),
+                                    .bg(AdaptiveUi::PAGE)
+                                    .cursor_pointer()
+                                    .hover(|s| s.bg(AdaptiveUi::HOVER))
+                                    .on_press(move |_: &PressEvent| {
+                                        cx.emit(VvTrajectoryEvent::CopyDetail(step_event_copy.clone()));
+                                    })
+                                    .child(vv_icon().name("copy").size(10.5).tone("muted"))
+                                    .child(text(copy_label).text_size(px(10.5)).text_color(AdaptiveUi::MUTED)),
                             );
+
+                            let mut detail_panel = view()
+                                .test_id(&detail_test_id)
+                                .flex_col()
+                                .gap(px(8.0))
+                                .pl(px(indent + 24.0))
+                                .pr(px(14.0))
+                                .py(px(8.0))
+                                .bg(AdaptiveUi::CODE_SURFACE)
+                                .border_b_1()
+                                .border_color(AdaptiveUi::LINE)
+                                .child(action_bar);
+
+                            if let Some(primary) = step.detail.as_deref().filter(|d| !d.is_empty()) {
+                                detail_panel = detail_panel.child(detail_section(None, primary, false));
+                            }
+                            if let Some(inp) = step.detail_input.as_deref().filter(|d| !d.is_empty()) {
+                                let lbl = step
+                                    .detail_input_label
+                                    .clone()
+                                    .filter(|s| !s.is_empty())
+                                    .or_else(|| Some(SharedString::from("Input")));
+                                detail_panel = detail_panel.child(detail_section(lbl, inp, true));
+                            }
+                            if let Some(out_text) = step.detail_output.as_deref().filter(|d| !d.is_empty()) {
+                                let lbl = step
+                                    .detail_output_label
+                                    .clone()
+                                    .filter(|s| !s.is_empty())
+                                    .or_else(|| Some(SharedString::from("Output")));
+                                detail_panel = detail_panel.child(detail_section(lbl, out_text, true));
+                            }
+
+                            out.push(detail_panel.into_element());
                         }
                     }
 
@@ -515,7 +829,11 @@ mod tests {
                 seq: 1,
                 group_id: Some("turn-1".into()),
                 group_title: Some("Turn 1".into()),
+                group_summary: Some("Fix login race".into()),
+                group_meta: Some("2 tools · 1.0s".into()),
                 kind: "tool".into(),
+                kind_label: Some("工具".into()),
+                kind_icon: Some("terminal".into()),
                 title: "read_file".into(),
                 subtitle: Some("crates/rich/src/lib.rs".into()),
                 detail: Some("line 1\nline 2\nline 3".into()),
@@ -523,33 +841,39 @@ mod tests {
                 depth: Some(0),
                 start_ms: Some(0.0),
                 duration_ms: Some(250.0),
-                duration_label: None,
-                tokens_label: None,
+                expandable: Some(true),
                 expanded: Some(true),
-                selected: None,
                 error: Some(false),
                 running: Some(false),
+                ..Default::default()
             },
             VvTrajectoryStep {
                 seq: 2,
                 group_id: Some("turn-1".into()),
-                group_title: None,
+                group_title: Some("Turn 1".into()),
                 kind: "error".into(),
+                kind_label: Some("出错".into()),
                 title: "cargo test failed".into(),
-                subtitle: None,
-                detail: None,
                 tone: Some("bad".into()),
                 depth: Some(1),
                 start_ms: Some(250.0),
                 duration_ms: Some(750.0),
-                duration_label: None,
-                tokens_label: Some("1.2k tok".into()),
+                tokens_label: Some("1.2k/200".into()),
+                expandable: Some(true),
                 expanded: Some(false),
                 selected: Some(true),
                 error: Some(true),
                 running: Some(true),
+                ..Default::default()
             },
         ]
+    }
+
+    #[test]
+    fn group_headers_deduplicate_by_group_id_even_when_repeated_on_steps() {
+        let steps = sample_steps();
+        assert!(should_render_group_header(&steps, 0));
+        assert!(!should_render_group_header(&steps, 1));
     }
 
     #[test]
@@ -580,8 +904,8 @@ mod tests {
         assert_eq!(summary.error_steps, 1);
         assert_eq!(summary.running_steps, 1);
 
-        let h0 = estimate_step_height(&steps[0], TRAJECTORY_ROW_HEIGHT);
-        let h1 = estimate_step_height(&steps[1], TRAJECTORY_ROW_HEIGHT);
+        let h0 = estimate_step_height_with_header(&steps[0], TRAJECTORY_ROW_HEIGHT, should_render_group_header(&steps, 0));
+        let h1 = estimate_step_height_with_header(&steps[1], TRAJECTORY_ROW_HEIGHT, should_render_group_header(&steps, 1));
         assert!(h0 > TRAJECTORY_ROW_HEIGHT + TRAJECTORY_GROUP_HEADER_HEIGHT);
         assert_eq!(h1, TRAJECTORY_ROW_HEIGHT);
 

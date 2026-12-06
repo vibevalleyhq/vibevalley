@@ -113,7 +113,7 @@ impl Router {
             E::RepoTemplateList => h::<o::RepoTemplateList, _, _, _>(p, |r| async move { glue::repo_templates(c, &r.id).await }),
             E::RepoActivityGet => h::<o::RepoActivityGet, _, _, _>(p, |r| async move { c.repo.activity_endpoint(&r.id).await }),
             E::SessionStop => hv::<o::SessionStop, _, _, _, _>(p, |r| async move { w.issue.stop_session(&r.id).await }),
-            E::SessionList => h::<o::SessionList, _, _, _>(p, |r| se.list_settled(r.profile, r.controller)),
+            E::SessionList => h::<o::SessionList, _, _, _>(p, |r| se.list_settled(r.profile, r.controller, r.limit)),
             E::SessionGet => h::<o::SessionGet, _, _, _>(p, |r| async move { se.get_settled(&r.id).await }),
             E::SessionEventList => h::<o::SessionEventList, _, _, ApiError>(p, |r| async move { Ok(se.event_list(&r).await) }),
             E::SessionOpenWorkspace => h::<o::SessionOpenWorkspace, _, _, _>(p, |r| se.open_workspace(r)),

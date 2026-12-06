@@ -209,6 +209,7 @@ mod journal_tests {
                 before_seq: None,
                 after_seq: None,
                 limit: Some(100),
+                recent_runs: None,
             })
             .await
             .unwrap();
@@ -224,6 +225,7 @@ mod journal_tests {
                 before_seq: page1.oldest_seq,
                 after_seq: None,
                 limit: Some(200),
+                recent_runs: None,
             })
             .await
             .unwrap();
@@ -255,12 +257,64 @@ mod journal_tests {
                 before_seq: None,
                 after_seq: None,
                 limit: Some(500),
+                recent_runs: None,
             })
             .await
             .unwrap();
         assert_eq!(burst.events.len(), 265);
         assert_eq!(burst.oldest_seq, Some(0));
         assert_eq!(burst.newest_seq, Some(264));
+
+        // Verify `recent_runs` fetches complete turns without slicing mid-turn and paginates with `before_seq`.
+        for run_idx in 1..=7 {
+            let run_id = format!("r-{run_idx}");
+            tr4.step("w-runs", &run_id, Step::RunStarted { run: run_id.clone() }).await;
+            tr4.step(
+                "w-runs",
+                &run_id,
+                Step::Asked {
+                    text: format!("ask-{run_idx}"),
+                    attachments: vec![],
+                    send_key: None,
+                },
+            )
+            .await;
+            tr4.step(
+                "w-runs",
+                &run_id,
+                Step::RunEnded {
+                    run: run_id.clone(),
+                    outcome: vibevalley_protocol::Outcome::Completed,
+                },
+            )
+            .await;
+        }
+        let recent = tr4
+            .events_page(&SessionEventListInput {
+                id: "w-runs".into(),
+                recent_runs: Some(3),
+                ..Default::default()
+            })
+            .await
+            .unwrap();
+        assert_eq!(recent.trajectory.runs.len(), 3);
+        assert_eq!(recent.trajectory.runs[0].run.as_deref(), Some("r-5"));
+        assert_eq!(recent.trajectory.runs[2].run.as_deref(), Some("r-7"));
+        assert!(recent.has_more);
+
+        let older = tr4
+            .events_page(&SessionEventListInput {
+                id: "w-runs".into(),
+                before_seq: recent.oldest_seq,
+                recent_runs: Some(5),
+                ..Default::default()
+            })
+            .await
+            .unwrap();
+        assert_eq!(older.trajectory.runs.len(), 4);
+        assert_eq!(older.trajectory.runs[0].run.as_deref(), Some("r-1"));
+        assert_eq!(older.trajectory.runs[3].run.as_deref(), Some("r-4"));
+        assert!(!older.has_more);
         tr4.close().await;
         let _ = ctx.shutdown(Duration::from_secs(1)).await;
         ctx.service.close().await;

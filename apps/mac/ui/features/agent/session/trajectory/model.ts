@@ -31,14 +31,66 @@ export function isErrorStep(step: SessionEvent): boolean {
   return step.type === "run/error" || (step.type === "tool/call" && step.ok === false);
 }
 
+export function isToolStep(step: SessionEvent): boolean {
+  return step.type === "tool/call";
+}
+
 export function matchesStepFilter(step: SessionEvent, filter: StepFilter): boolean {
   switch (filter) {
     case "all":
       return true;
     case "tools":
-      return step.type === "tool/call";
+      return isToolStep(step);
     case "errors":
       return isErrorStep(step);
+  }
+}
+
+export interface StepKindBadge {
+  readonly label: string;
+  readonly icon: string;
+}
+
+/** Localized semantic badge label + native `vv_icon` name for one trajectory step. */
+export function stepKindBadge(step: SessionEvent): StepKindBadge {
+  if (isErrorStep(step)) {
+    return { label: t("web.session.trajectory.kind.error"), icon: "cross" };
+  }
+  switch (step.type) {
+    case "user/message":
+      return { label: t("web.session.trajectory.kind.asked"), icon: "chat" };
+    case "assistant/message":
+      return { label: t("web.session.trajectory.kind.reply"), icon: "chat" };
+    case "assistant/thinking":
+      return { label: t("web.session.trajectory.kind.thought"), icon: "idea" };
+    case "tool/call":
+    case "tool/result": {
+      const action = step.type === "tool/call" ? step.action : undefined;
+      switch (action) {
+        case "read_file":
+        case "edit_file":
+          return { label: t("web.session.trajectory.kind.tool"), icon: "file" };
+        case "search":
+          return { label: t("web.session.trajectory.kind.tool"), icon: "search" };
+        case "web":
+          return { label: t("web.session.trajectory.kind.tool"), icon: "web" };
+        case "mcp":
+          return { label: t("web.session.trajectory.kind.tool"), icon: "plug" };
+        case "wait":
+          return { label: t("web.session.trajectory.kind.tool"), icon: "wait" };
+        default:
+          return { label: t("web.session.trajectory.kind.tool"), icon: "terminal" };
+      }
+    }
+    case "llm/retry":
+      return { label: t("web.session.trajectory.kind.status"), icon: "retry" };
+    case "run/error":
+      return { label: t("web.session.trajectory.kind.error"), icon: "cross" };
+    case "run/start":
+    case "run/end":
+      return { label: t("web.session.trajectory.kind.turn"), icon: "log" };
+    default:
+      return { label: t("web.session.trajectory.kind.status"), icon: "info" };
   }
 }
 
@@ -97,6 +149,7 @@ export interface RowSpec {
 export interface RunGroup {
   readonly key: string;
   readonly label: string;
+  readonly summary: string | undefined;
   readonly when: string;
   readonly took: string;
   readonly stepsCount: number;

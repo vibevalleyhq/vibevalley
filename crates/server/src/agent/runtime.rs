@@ -261,6 +261,7 @@ impl RuntimeHost for ServerRuntimeHost {
         fn session_list_events_tail(id: &'a str, run_id: &'a str, limit: i64) -> Vec<SessionEvent> => list_events_tail;
         fn session_list_events_after(id: &'a str, run_id: &'a str, after_seq: i64, limit: i64) -> Vec<SessionEvent> => list_events_after;
         fn session_list_events_before(id: &'a str, run_id: &'a str, before_seq: i64, limit: i64) -> Vec<SessionEvent> => list_events_before;
+        fn session_list_events_recent_runs(id: &'a str, before_seq: Option<i64>, recent_runs: i64, max_events: i64) -> (Vec<SessionEvent>, bool) => list_events_recent_runs;
         fn session_delete_events(id: &'a str) -> () => delete_events;
         fn session_enqueue_mailbox(session_id: &'a str, idempotency_key: &'a str, source: MailboxSource, source_message_id: Option<&'a str>, payload_json: &'a str, now: i64) -> MailboxEntry => enqueue_mailbox;
         fn session_withdraw_mailbox(idempotency_key: &'a str, now: i64) -> bool => withdraw_mailbox;

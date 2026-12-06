@@ -1,23 +1,23 @@
 import { signal, Text, untracked, View, type JSX } from "nsh";
 
 import { t } from "@vibevalley/i18n";
-import type { Session, SessionTrajectoryProjection, TrajectoryStepMeta } from "@vibevalley/protocol";
+import type { SessionTrajectoryProjection, TrajectoryStepMeta } from "@vibevalley/protocol";
 
 import { Button } from "../../../design/Button";
-import { SearchField } from "../../../design/Field";
-import { Quiet } from "../../../design/layout";
-import { Bubble } from "../../../design/Tip";
+import { useCopy } from "../../../design/copy";
+import { Dialog } from "../../../design/Dialog";
+import { Field, SearchField, TextArea } from "../../../design/Field";
+import { toast } from "../../../design/toasts";
 import { tone } from "../../../design/tone";
-import { useNow } from "../../../infra/base/dom";
+import { createAct } from "../../../infra/act";
 import { ago } from "../../../infra/base/format";
 import { nativeTrajectoryComponent, type VvTrajectoryProps } from "../../../infra/rich";
 import { createMemo } from "../../../infra/solid";
-import { createSessionProjection } from "./events";
-import { collapsedStepSummary, collapsedSummaryText, EMPTY_TRAJECTORY, secondsText, spanTone, tagOf, tokensText } from "./runs";
-import { SubagentProgress } from "./SubagentProgress";
+import { collapsedStepSummary, collapsedSummaryText, DEFAULT_RECENT_RUNS, EMPTY_TRAJECTORY, secondsText, spanTone, tagOf, tokensText } from "./runs";
 import {
   haystack,
   isErrorStep,
+  isToolStep,
   type MarkWrong,
   matchesStepFilter,
   type RowSpec,
@@ -28,7 +28,7 @@ import {
   stepTextOf,
   summaryText,
 } from "./trajectory/model";
-import { toVvTrajectorySteps } from "./trajectory/trajectoryAdapter";
+import { copyTextOfStep, toVvTrajectorySteps } from "./trajectory/trajectoryAdapter";
 import { WaterfallView } from "./trajectory/WaterfallView";
 
 function NativeTrajectoryHost(props: {
@@ -38,6 +38,8 @@ function NativeTrajectoryHost(props: {
   readonly onSelectStep: NonNullable<VvTrajectoryProps["onSelectStep"]>;
   readonly onToggleExpand: NonNullable<VvTrajectoryProps["onToggleExpand"]>;
   readonly onToggleGroup: NonNullable<VvTrajectoryProps["onToggleGroup"]>;
+  readonly onCopyDetail: NonNullable<VvTrajectoryProps["onCopyDetail"]>;
+  readonly onMarkWrong: NonNullable<VvTrajectoryProps["onMarkWrong"]>;
 }) {
   const Comp = untracked(() => props.component);
   return (
@@ -49,63 +51,18 @@ function NativeTrajectoryHost(props: {
       onSelectStep={props.onSelectStep}
       onToggleExpand={props.onToggleExpand}
       onToggleGroup={props.onToggleGroup}
+      onCopyDetail={props.onCopyDetail}
+      onMarkWrong={props.onMarkWrong}
       class="h-full min-h-60 w-full flex-1"
     />
   );
 }
 
-/** A session's (or the orchestrator's) trajectory, read and then followed live. */
-export function TrajectoryLog(props: {
-  id: string;
-  asked?: string;
-  empty?: string;
-  working?: boolean;
-  onMarkWrong?: MarkWrong;
-  title?: string;
-  about?: string;
-  subagents?: Session["subagents"];
-}) {
-  const proj = createSessionProjection(
-    () => props.id,
-    () => true,
-  );
-  const now = useNow();
-  const head = () => (
-    <If when={props.title}>
-      {(title) => (
-        <View tooltip={<If when={props.about}>{(about) => <Bubble text={about()} />}</If>}>
-          <Text class="truncate text-sm font-semibold text-ink">{title()}</Text>
-        </View>
-      )}
-    </If>
-  );
-  return (
-    <View class="min-h-0 flex-1">
-      <If when={props.subagents}>{(progress) => <SubagentProgress session={props.id} progress={progress()} now={now()} />}</If>
-      <If
-        when={proj().steps.length > 0}
-        else={
-          <View class="gap-2">
-            {head()}
-            <Quiet>{props.empty ?? t("web.session.trajectory.quiet")}</Quiet>
-          </View>
-        }
-      >
-        <Trajectory
-          trajectory={proj().trajectory}
-          now={now()}
-          asked={props.asked}
-          working={props.working === true}
-          onMarkWrong={props.onMarkWrong}
-          head={head()}
-        />
-      </If>
-    </View>
-  );
-}
-
 export function Trajectory(props: {
   trajectory?: SessionTrajectoryProjection | undefined;
+  hasMore?: boolean;
+  loadingMore?: boolean;
+  onLoadOlder?: (() => void) | undefined;
   now: number;
   asked?: string | undefined;
   working?: boolean;
@@ -116,12 +73,20 @@ export function Trajectory(props: {
 }) {
   const query = signal("");
   const stepFilter = signal<StepFilter>("all");
+  const showTimeline = signal(false);
   const open = signal<ReadonlySet<number>>(new Set());
-  const collapsedRuns = signal<ReadonlySet<string>>(new Set());
+  /** Explicit user expand/collapse overrides per group key (`true` = collapsed, `false` = expanded). */
+  const groupOverrides = signal<ReadonlyMap<string, boolean>>(new Map());
   const marked = signal<number>();
+  const markWrongSeq = signal<number | undefined>(undefined);
+  const markWrongWant = signal("");
+  const markAct = createAct((msg) => toast(msg));
+  const { copy } = useCopy({ toast: true });
 
   const activeProj = createMemo(() => props.trajectory ?? EMPTY_TRAJECTORY);
   const shown = createMemo(() => activeProj()?.shown ?? []);
+  const totalCount = createMemo(() => shown().length);
+  const toolCount = createMemo(() => shown().filter(isToolStep).length);
   const errorCount = createMemo(() => shown().filter(isErrorStep).length);
   const hasActiveFilter = createMemo(() => query().trim().length > 0 || stepFilter() !== "all");
   const clearFilters = () => {
@@ -134,6 +99,7 @@ export function Trajectory(props: {
   const summary = createMemo(() => summaryText(activeProj().summary));
   const nativeTrajectory = createMemo(() => props.trajectoryComponent ?? nativeTrajectoryComponent());
 
+  // Build newest-first turn groups so the most recent turn lands immediately at the top.
   const groups = createMemo((): readonly RunGroup[] => {
     const firstAsked = shown().find((s) => s.type === "user/message" && s.under === undefined)?.seq;
     const filter = stepFilter();
@@ -170,20 +136,45 @@ export function Trajectory(props: {
       const runSummary = view.summary;
       const tokIn = runSummary.input + runSummary.cacheRead;
       const tokOut = runSummary.output;
+      const askStep = view.asked ?? allSteps.find((s) => s.type === "user/message" && s.under === undefined);
+      const askMeta = askStep !== undefined ? metaMap.get(askStep.seq)?.collapsedSummary : undefined;
+      const askPreview =
+        askStep !== undefined ? (askMeta !== undefined ? collapsedSummaryText(askMeta) : collapsedStepSummary(askStep, stepTextOf(askStep))).trim() : "";
       out.push({
         key: view.run ?? `earlier-${firstStep?.seq ?? idx}`,
         label: view.run !== undefined ? t("web.session.trajectory.run", { n }) : t("web.session.trajectory.earlier"),
+        summary: askPreview.length > 0 ? askPreview : undefined,
         when: firstStep !== undefined ? ago(firstStep.time, props.now) : "",
         took: secondsText(runSummary.modelMs + runSummary.toolMs),
         stepsCount: runSummary.steps,
         toolsCount,
         tokens: tokIn + tokOut > 0 ? `${tokensText(tokIn)}/${tokensText(tokOut)}` : undefined,
         live: isLive,
-        hasError: allSteps.some((s) => s.type === "run/error"),
+        hasError: allSteps.some(isErrorStep),
         rows,
       });
     });
-    return out;
+    return out.toReversed();
+  });
+
+  const rowBySeq = createMemo(() => {
+    const map = new Map<number, RowSpec>();
+    for (const g of groups()) {
+      for (const r of g.rows) map.set(r.step.seq, r);
+    }
+    return map;
+  });
+
+  // Default: latest turn (index 0 in newest-first order) expanded; earlier turns collapsed as 1-line summaries.
+  const collapsedRuns = createMemo((): ReadonlySet<string> => {
+    const overrides = groupOverrides();
+    const collapsed = new Set<string>();
+    groups().forEach((g, idx) => {
+      const explicit = overrides.get(g.key);
+      const isCollapsed = explicit ?? idx > 0;
+      if (isCollapsed) collapsed.add(g.key);
+    });
+    return collapsed;
   });
 
   const visibleSeqs = createMemo(() => groups().flatMap((g) => g.rows.map((r) => r.step.seq)));
@@ -198,43 +189,101 @@ export function Trajectory(props: {
   const toggleAll = () => {
     if (allExpanded()) {
       open.set(new Set());
+      const next = new Map<string, boolean>();
+      groups().forEach((g, idx) => next.set(g.key, idx > 0));
+      groupOverrides.set(next);
       return;
     }
-    collapsedRuns.set(new Set());
+    const next = new Map<string, boolean>();
+    for (const g of groups()) next.set(g.key, false);
+    groupOverrides.set(next);
     open.set(new Set(visibleSeqs()));
   };
 
-  const show = (seq: number) => {
-    clearFilters();
-    const targetGroup = groups().find((g) => g.rows.some((r) => r.step.seq === seq));
-    if (targetGroup && collapsedRuns().has(targetGroup.key)) {
-      collapsedRuns.set(new Set([...collapsedRuns()].filter((k) => k !== targetGroup.key)));
+  const setGroupCollapsed = (key: string, collapsed: boolean) => {
+    const next = new Map(groupOverrides());
+    next.set(key, collapsed);
+    groupOverrides.set(next);
+  };
+
+  const toggle = (seq: number) => {
+    marked.set(seq);
+    const o = open();
+    open.set(o.has(seq) ? new Set([...o].filter((x) => x !== seq)) : new Set([...o, seq]));
+  };
+
+  const jumpToSeq = (seq: number, resetFilterIfHidden: boolean) => {
+    let targetGroup = groups().find((g) => g.rows.some((r) => r.step.seq === seq));
+    if (!targetGroup && resetFilterIfHidden) {
+      clearFilters();
+      targetGroup = groups().find((g) => g.rows.some((r) => r.step.seq === seq));
     }
+    if (targetGroup) setGroupCollapsed(targetGroup.key, false);
     const o = open();
     if (!o.has(seq)) open.set(new Set([...o, seq]));
     marked.set(seq);
   };
 
-  const toggle = (n: number) => {
-    const o = open();
-    open.set(o.has(n) ? new Set([...o].filter((x) => x !== n)) : new Set([...o, n]));
+  const jumpToFirstError = () => {
+    const firstErrGroup = groups().find((g) => g.rows.some((r) => isErrorStep(r.step)));
+    const firstErr = firstErrGroup?.rows.find((r) => isErrorStep(r.step));
+    if (firstErr) {
+      jumpToSeq(firstErr.step.seq, false);
+      return;
+    }
+    stepFilter.set("errors");
+    const filteredErr = groups()[0]?.rows[0];
+    if (filteredErr !== undefined) jumpToSeq(filteredErr.step.seq, false);
   };
 
   const toggleRun = (key: string) => {
-    const c = collapsedRuns();
-    collapsedRuns.set(c.has(key) ? new Set([...c].filter((k) => k !== key)) : new Set([...c, key]));
+    const currentlyCollapsed = collapsedRuns().has(key);
+    setGroupCollapsed(key, !currentlyCollapsed);
+  };
+
+  const copyStepDetail = (seq: number) => {
+    const row = rowBySeq().get(seq);
+    if (!row) return;
+    copy(copyTextOfStep(row));
+  };
+
+  const submitMarkWrong = () => {
+    const seq = markWrongSeq();
+    const want = markWrongWant().trim();
+    if (seq === undefined || !want || !props.onMarkWrong || markAct.busy()) return;
+    const handler = props.onMarkWrong;
+    void markAct.run(async () => {
+      await handler(seq, want);
+      markWrongSeq.set(undefined);
+      markWrongWant.set("");
+      toast(t("web.session.trajectory.markWrongSaved"));
+    });
+  };
+
+  const filterCountOf = (kind: StepFilter): number => {
+    switch (kind) {
+      case "all":
+        return totalCount();
+      case "tools":
+        return toolCount();
+      case "errors":
+        return errorCount();
+    }
   };
 
   return (
     <View testID="trajectory" class="min-h-0 flex-1">
       <View class="flex-row flex-wrap items-center gap-2 pb-2">
-        <View class="min-w-0 flex-1">{props.head}</View>
+        <If when={props.head}>
+          <View class="min-w-0 shrink">{props.head}</View>
+        </If>
         <View testID="trajectory-filters" class="flex-row items-center gap-0.5 rounded-md border border-line bg-side p-0.5">
           <Each of={stepFilters} key={(f) => f}>
             {(f) => {
               const active = () => stepFilter() === f();
-              const hasErrors = () => f() === "errors" && errorCount() > 0;
-              const label = () => (hasErrors() ? `${stepFilterLabel(f())} (${errorCount()})` : stepFilterLabel(f()));
+              const count = () => filterCountOf(f());
+              const hasErrors = () => f() === "errors" && count() > 0;
+              const label = () => (count() > 0 ? `${stepFilterLabel(f())} ${count()}` : stepFilterLabel(f()));
               return (
                 <View
                   role="button"
@@ -246,7 +295,7 @@ export function Trajectory(props: {
                   }`}
                 >
                   <Text
-                    class={`text-xs ${active() ? (hasErrors() ? "font-medium text-berry" : "font-medium text-ink") : hasErrors() ? "text-berry" : "text-muted"}`}
+                    class={`text-xs tabular-nums ${active() ? (hasErrors() ? "font-medium text-berry" : "font-medium text-ink") : hasErrors() ? "text-berry" : "text-muted"}`}
                   >
                     {label()}
                   </Text>
@@ -255,6 +304,17 @@ export function Trajectory(props: {
             }}
           </Each>
         </View>
+        <If when={errorCount() > 0}>
+          <Button size="compact" tone="danger" icon="warn" testID="trajectory-jump-error" onPress={jumpToFirstError}>
+            {t("web.session.trajectory.jumpError")}
+          </Button>
+        </If>
+        <View class="flex-1" />
+        <If when={(activeProj()?.waterfall.spans.length ?? 0) > 0}>
+          <Button size="compact" icon="clock" testID="trajectory-toggle-timeline" onPress={() => showTimeline.set(!showTimeline())}>
+            {t("web.session.trajectory.timeline")}
+          </Button>
+        </If>
         <If when={visibleSeqs().length > 0}>
           <Button size="compact" testID="trajectory-toggle-all" icon={allExpanded() ? "collapseAll" : "expandAll"} onPress={toggleAll}>
             {allExpanded() ? t("web.session.trajectory.collapseAll") : t("web.session.trajectory.expandAll")}
@@ -268,29 +328,33 @@ export function Trajectory(props: {
           onInput={(v) => query.set(v)}
           placeholder={t("web.session.trajectory.searchHint")}
           label={t("web.session.trajectory.search")}
-          class="w-48"
+          class="w-44"
         />
       </View>
-      <WaterfallView
-        waterfall={activeProj()?.waterfall}
-        selectedSeq={marked()}
-        colorOf={(seq) => {
-          const s = bySeq().get(seq);
-          return s ? tone(spanTone(s)) : tone("bark-400");
-        }}
-        summaryOf={(seq) => {
-          const s = bySeq().get(seq);
-          if (!s) return "";
-          const pre = metaBySeq().get(seq)?.collapsedSummary;
-          if (pre !== undefined) return collapsedSummaryText(pre);
-          return collapsedStepSummary(s, stepTextOf(s));
-        }}
-        onPick={show}
-      />
+      <If when={showTimeline()}>
+        <View class="pb-2">
+          <WaterfallView
+            waterfall={activeProj()?.waterfall}
+            selectedSeq={marked()}
+            colorOf={(seq) => {
+              const s = bySeq().get(seq);
+              return s ? tone(spanTone(s)) : tone("bark-400");
+            }}
+            summaryOf={(seq) => {
+              const s = bySeq().get(seq);
+              if (!s) return "";
+              const pre = metaBySeq().get(seq)?.collapsedSummary;
+              if (pre !== undefined) return collapsedSummaryText(pre);
+              return collapsedStepSummary(s, stepTextOf(s));
+            }}
+            onPick={(seq) => jumpToSeq(seq, true)}
+          />
+        </View>
+      </If>
       <If
         when={groups().length > 0}
         else={
-          <View class="mt-2 min-h-0 flex-1">
+          <View class="min-h-0 flex-1">
             <View class="items-start gap-2 rounded-lg border border-line bg-elevated px-3.5 py-4">
               <Text testID="steps-empty" class="text-sm text-muted">
                 {t("web.session.trajectory.noMatch")}
@@ -315,25 +379,74 @@ export function Trajectory(props: {
               }),
             );
             return (
-              <View class="mt-2 min-h-0 flex-1">
+              <View class="min-h-0 flex-1">
                 <NativeTrajectoryHost
                   component={NativeTrajectory()}
                   steps={payload().steps}
                   totalDurationMs={payload().totalDurationMs}
-                  onSelectStep={(ev) => show(ev.seq)}
+                  onSelectStep={(ev) => marked.set(ev.seq)}
                   onToggleExpand={(ev) => toggle(ev.seq)}
                   onToggleGroup={(ev) => toggleRun(ev.groupId)}
+                  onCopyDetail={(ev) => copyStepDetail(ev.seq)}
+                  onMarkWrong={(ev) => {
+                    markWrongSeq.set(ev.seq);
+                    markWrongWant.set("");
+                  }}
                 />
               </View>
             );
           }}
         </If>
       </If>
-      <View class="shrink-0 border-t border-line pt-2">
-        <Text testID="trajectory-summary" class="text-xs text-muted tabular-nums">
-          {summary()}
-        </Text>
+      <View class="shrink-0 flex-row items-center justify-between gap-2 border-t border-line pt-2">
+        <View class="min-w-0 flex-1 flex-row items-center gap-2">
+          <Text testID="trajectory-summary" class="truncate text-xs text-muted tabular-nums">
+            {summary()}
+          </Text>
+          <If when={props.hasMore === true}>
+            <View class="shrink-0 rounded-sm bg-hover px-1.5 py-px">
+              <Text class="text-2xs text-muted tabular-nums">{t("web.session.trajectory.recentHint", { n: groups().length })}</Text>
+            </View>
+          </If>
+        </View>
+        <If when={props.hasMore === true && props.onLoadOlder !== undefined}>
+          <Button size="compact" icon="clock" testID="trajectory-load-older" disabled={props.loadingMore === true} onPress={() => props.onLoadOlder?.()}>
+            {props.loadingMore === true ? t("web.session.trajectory.loadingOlder") : t("web.session.trajectory.loadOlder", { n: DEFAULT_RECENT_RUNS })}
+          </Button>
+        </If>
       </View>
+      <Dialog
+        open={markWrongSeq() !== undefined}
+        onClose={() => markWrongSeq.set(undefined)}
+        title={t("web.session.trajectory.markWrongTitle")}
+        testid="trajectory-mark-wrong-dialog"
+      >
+        <View class="gap-3">
+          <Field label={t("web.session.trajectory.markWrong")}>
+            <TextArea
+              testID="trajectory-mark-wrong-input"
+              value={markWrongWant()}
+              onInput={(v) => markWrongWant.set(v)}
+              placeholder={t("web.session.trajectory.markWrongHint")}
+              rows={4}
+            />
+          </Field>
+          <View class="flex-row justify-end gap-2">
+            <Button size="compact" onPress={() => markWrongSeq.set(undefined)}>
+              {t("web.base.verb.cancel")}
+            </Button>
+            <Button
+              size="compact"
+              tone="primary"
+              testID="trajectory-mark-wrong-submit"
+              disabled={markAct.busy() || markWrongWant().trim().length === 0}
+              onPress={submitMarkWrong}
+            >
+              {t("web.base.verb.save")}
+            </Button>
+          </View>
+        </View>
+      </Dialog>
     </View>
   );
 }
