@@ -595,6 +595,12 @@ export const catalogs = {
           mention: "叫人",
           editLast: "改自己上一条（输入框空着时）",
           dropReply: "不回复那一条了",
+          searchChat: "搜索消息",
+          clearChat: "清屏当前对话",
+          cycleMode: "切换权限模式",
+          approveOnce: "同意本次工具调用",
+          approveAlways: "始终允许该工具",
+          denyApproval: "拒绝本次工具调用",
           move: "上下挑",
           pick: "选中",
           flip: "上一张、下一张",
@@ -4572,6 +4578,8 @@ export const catalogs = {
         retryMessage: "重试",
         editMessage: "编辑",
         jumpToLatest: "跳到最新",
+        pendingApprovalJump: "待确认 ({n})",
+        subagentRole: "子助手",
         unreadCount: "{n} 条新消息",
         errorCategoryNetwork: "网络错误",
         errorCategoryModel: "模型错误",
@@ -5326,6 +5334,12 @@ export const catalogs = {
           mention: "Call someone",
           editLast: "Edit your last message (box empty)",
           dropReply: "Stop replying to that message",
+          searchChat: "Search messages",
+          clearChat: "Clear conversation view",
+          cycleMode: "Cycle permission mode",
+          approveOnce: "Approve pending tool call once",
+          approveAlways: "Always allow pending tool",
+          denyApproval: "Deny pending tool call",
           move: "Move up and down",
           pick: "Pick",
           flip: "Previous, next",
@@ -9454,6 +9468,8 @@ export const catalogs = {
         retryMessage: "Retry",
         editMessage: "Edit",
         jumpToLatest: "Jump to latest",
+        pendingApprovalJump: "{n} awaiting approval",
+        subagentRole: "Subagent",
         unreadCount: "{n} new",
         errorCategoryNetwork: "Network error",
         errorCategoryModel: "Model error",
@@ -10245,9 +10261,14 @@ export interface Messages {
   "web.base.shortcuts.place.library": undefined;
   "web.base.shortcuts.place.lists": undefined;
   "web.base.shortcuts.place.pictures": undefined;
+  "web.base.shortcuts.say.approveAlways": undefined;
+  "web.base.shortcuts.say.approveOnce": undefined;
+  "web.base.shortcuts.say.clearChat": undefined;
   "web.base.shortcuts.say.close": undefined;
   "web.base.shortcuts.say.command": undefined;
+  "web.base.shortcuts.say.cycleMode": undefined;
   "web.base.shortcuts.say.debug": undefined;
+  "web.base.shortcuts.say.denyApproval": undefined;
   "web.base.shortcuts.say.dropReply": undefined;
   "web.base.shortcuts.say.editLast": undefined;
   "web.base.shortcuts.say.farmMenu": undefined;
@@ -10267,6 +10288,7 @@ export interface Messages {
   "web.base.shortcuts.say.newline": undefined;
   "web.base.shortcuts.say.palette": undefined;
   "web.base.shortcuts.say.pick": undefined;
+  "web.base.shortcuts.say.searchChat": undefined;
   "web.base.shortcuts.say.send": undefined;
   "web.base.shortcuts.say.sheet": undefined;
   "web.base.shortcuts.say.switcher": undefined;
@@ -14038,6 +14060,7 @@ export interface Messages {
   "web.shell.chat.orchestrator": undefined;
   "web.shell.chat.pasteFailed": { readonly why: string | number };
   "web.shell.chat.pastedImage": undefined;
+  "web.shell.chat.pendingApprovalJump": { readonly n: string | number };
   "web.shell.chat.permissionAllowAllSafe": { readonly n: string | number };
   "web.shell.chat.permissionAllowOnce": undefined;
   "web.shell.chat.permissionAllowSession": undefined;
@@ -14090,6 +14113,7 @@ export interface Messages {
   "web.shell.chat.streamingUnread": undefined;
   "web.shell.chat.subagentPrompt": undefined;
   "web.shell.chat.subagentResult": undefined;
+  "web.shell.chat.subagentRole": undefined;
   "web.shell.chat.taskHudBoundIssue": undefined;
   "web.shell.chat.taskHudCollapse": undefined;
   "web.shell.chat.taskHudCompact": undefined;

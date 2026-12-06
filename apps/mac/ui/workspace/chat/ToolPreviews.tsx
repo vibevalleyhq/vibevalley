@@ -249,6 +249,23 @@ export function PermissionPreview(props: { preview: ToolPreview }) {
       </If>
       <If when={variant(props.preview, "kind", "fields")}>{(f) => <FieldRows fields={f().fields} />}</If>
       <If when={variant(props.preview, "kind", "mcp")}>{(m) => <FieldRows fields={m().fields} />}</If>
+      <If when={variant(props.preview, "kind", "subagent")}>
+        {(sub) => (
+          <View testID="chat-permission-subagent" class="gap-1.5 rounded-md border border-line bg-side px-2.5 py-2">
+            <View class="flex-row flex-wrap items-center gap-1.5">
+              <View class="rounded-sm bg-hover px-1.5 py-px">
+                <Text class="text-2xs font-medium text-ink">{sub().agent ?? t("web.shell.chat.subagentRole")}</Text>
+              </View>
+              <If when={sub().description}>{(desc) => <Text class="min-w-0 flex-1 truncate text-xs font-medium text-ink">{desc()}</Text>}</If>
+            </View>
+            <If when={sub().prompt}>
+              <Scroll class="max-h-32">
+                <Text class="text-xs leading-relaxed text-muted select-text">{sub().prompt}</Text>
+              </Scroll>
+            </If>
+          </View>
+        )}
+      </If>
     </>
   );
 }

@@ -254,6 +254,7 @@ export function ChatFeed(props: {
     const from = awayAnchor();
     return from === undefined ? 0 : Math.max(0, props.feedItems.length - from.count);
   });
+  const pendingActionCount = computed(() => props.pendingPermissions.length + props.pendingInteractions.length);
   const hasStreamingUnread = computed(() => {
     const from = awayAnchor();
     if (from === undefined) return false;
@@ -715,13 +716,29 @@ export function ChatFeed(props: {
 
       <If when={scrolledUp()}>
         <View style={{ pointerEvents: "box-none" }} class="absolute right-4 bottom-3">
-          <Button size="compact" testID="chat-jump-latest" onPress={jumpToLatest} class="rounded-full border border-line bg-elevated px-2.5 shadow-float">
-            {unreadCount() > 0
-              ? `${t("web.shell.chat.jumpToLatest")} · ${t("web.shell.chat.unreadCount", { n: unreadCount() })}`
-              : hasStreamingUnread()
-                ? `${t("web.shell.chat.jumpToLatest")} · ${t("web.shell.chat.streamingUnread")}`
-                : t("web.shell.chat.jumpToLatest")}
-          </Button>
+          <If
+            when={pendingActionCount() > 0}
+            else={
+              <Button size="compact" testID="chat-jump-latest" onPress={jumpToLatest} class="rounded-full border border-line bg-elevated px-2.5 shadow-float">
+                {unreadCount() > 0
+                  ? `${t("web.shell.chat.jumpToLatest")} · ${t("web.shell.chat.unreadCount", { n: unreadCount() })}`
+                  : hasStreamingUnread() || props.effectivePhase === "working"
+                    ? `${t("web.shell.chat.jumpToLatest")} · ${t("web.shell.chat.streamingUnread")}`
+                    : t("web.shell.chat.jumpToLatest")}
+              </Button>
+            }
+          >
+            <View
+              role="button"
+              testID="chat-jump-latest"
+              onPress={jumpToLatest}
+              class="h-7 cursor-pointer flex-row items-center gap-1.5 rounded-full border border-wheat bg-warn-soft px-3 shadow-float hover:opacity-90 focus-visible:outline-2 focus-visible:outline-focus"
+            >
+              <Icon name="warn" size={12} tone="warn-ink" />
+              <Text class="text-xs font-semibold text-warn-ink">{t("web.shell.chat.pendingApprovalJump", { n: pendingActionCount() })}</Text>
+              <Icon name="moveDown" size={11} tone="warn-ink" />
+            </View>
+          </If>
         </View>
       </If>
     </View>

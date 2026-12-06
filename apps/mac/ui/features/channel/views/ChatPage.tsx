@@ -31,9 +31,10 @@ import { ChannelSettingsDialog, NewChannelDialog } from "./Dialogs";
 import { MessageList } from "./MessageList";
 import { ChannelIssues, Crons } from "./Tabs";
 
-/** Tailwind's md (48rem) and lg (64rem). */
+/** Tailwind's md (48rem), lg (64rem), and 3-pane comfort threshold (1520px). */
 const md = () => windowSize().width >= 768;
 const lg = () => windowSize().width >= 1024;
+const wide3 = () => windowSize().width >= 1520;
 
 /** /chat is the general; /chat/<id> a channel, or a thread shown beside its channel. */
 export function ChatPage() {
@@ -77,7 +78,10 @@ function Chat() {
     router.navigate(`${path}${qs ? `?${qs}` : ""}`, { replace: true });
   };
 
-  effect(() => keymap.bind("mod+shift+f", () => dialog.set("search"), { when: "always" }));
+  effect(() => {
+    if (!routeActive()) return;
+    return keymap.bind("mod+shift+f", () => dialog.set("search"), { when: "always" });
+  });
   const sidebar = () => (
     <Sidebar channel={channel()} thread={thread()} onNew={() => dialog.set("new")} onSearch={() => dialog.set("search")} onPick={() => drawer.set(false)} />
   );
@@ -98,7 +102,7 @@ function Chat() {
           {() => <ChannelMain channel={channel()} point={thread() ? undefined : point()} onDrawer={() => drawer.set(!drawer())} />}
         </Keyed>
       </If>
-      <If when={thread()}>
+      <If when={thread() && (!note() || wide3() || !lg()) ? thread() : undefined}>
         {(open) => (
           <View class={`border-l border-line bg-page ${lg() ? "shrink-0" : "absolute inset-0 z-20"}`} style={lg() ? { width: threadWidth() } : undefined}>
             <If when={lg()}>
@@ -110,7 +114,7 @@ function Chat() {
       </If>
       <If when={note()}>
         {(id) => (
-          <View class={`border-l border-line bg-page ${lg() ? "shrink-0" : "absolute inset-0 z-20"}`} style={lg() ? { width: noteWidth() } : undefined}>
+          <View class={`border-l border-line bg-page ${lg() ? "shrink-0" : "absolute inset-0 z-30"}`} style={lg() ? { width: noteWidth() } : undefined}>
             <If when={lg()}>
               <Splitter pane="channelNote" side="left" width={noteWidth()} min={360} max={900} label={t("web.channel.noteWidth")} />
             </If>

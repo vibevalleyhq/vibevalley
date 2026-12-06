@@ -1,4 +1,4 @@
-import { effect, Overlay, signal, Text, View } from "nsh";
+import { effect, Overlay, signal, Text, View, windowSize } from "nsh";
 
 import { t } from "@vibevalley/i18n";
 
@@ -94,7 +94,7 @@ export function GlobalVoiceTrajectory() {
     <>
       <If when={voiceHudOpen()}>
         <FloatingLayer name="voice-trajectory" onDismiss={closeVoiceHud} />
-        <Overlay style={{ right: 16, top: 56, bottom: 16, width: 420 }} onCancel={closeVoiceHud}>
+        <Overlay style={{ right: 16, top: 56, bottom: 16, width: Math.min(420, Math.max(280, windowSize().width - 32)) }} onCancel={closeVoiceHud}>
           <View testID="global-voice-trajectory" class="h-full w-full overflow-hidden rounded-xl border border-line bg-side shadow-float">
             <View class="h-11 shrink-0 flex-row items-center justify-between gap-2 border-b border-line px-3">
               <View class="min-w-0 flex-row items-center gap-2">
@@ -103,7 +103,7 @@ export function GlobalVoiceTrajectory() {
                   size={7}
                   ring={false}
                 />
-                <Text class="text-xs font-semibold text-ink">MOSS Live</Text>
+                <Text class="truncate text-xs font-semibold text-ink">{t("web.voice.moss.nativeCall")}</Text>
                 <If when={snap().phase === "connecting"}>
                   <Text class="text-2xs font-medium text-warn-ink">{t("web.voice.moss.connecting")}</Text>
                 </If>
@@ -168,7 +168,7 @@ export function GlobalVoiceTrajectory() {
           >
             <Dot tone={snap().muted ? "berry" : "leaf"} size={7} ring={false} />
             <Icon name="realtime" size={12} tone="accent" />
-            <Text class="text-xs font-semibold text-ink">MOSS Live</Text>
+            <Text class="text-xs font-semibold text-ink">{t("web.voice.moss.nativeCall")}</Text>
             <If when={hasSteps()}>
               <Text class="text-2xs text-faint tabular-nums">{voiceHudStepCount()}</Text>
             </If>
