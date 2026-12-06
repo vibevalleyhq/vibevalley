@@ -696,32 +696,8 @@ impl ChatModel {
             .collect()
     }
 
-    /// `counted`: a channel as a page lists it, with the user's unread and
-    /// a title.
-    pub(super) async fn counted(&self, host: &ChannelHost, row: &ChannelRow) -> Result<Channel, ApiError> {
-        let viewer = local_user_id();
-        let n = match row.notify {
-            Notify::None => 0,
-            Notify::Mentions => host.user_mentions(&viewer).await?.iter().filter(|m| m.row.channel_id == row.id).count() as i64,
-            Notify::All => host.user_unread(&row.id, &viewer, self.read_in(&viewer, &row.id).unwrap_or(0)).await?,
-        };
-        let mut title = self.base_title(row);
-        if title.is_empty()
-            && row.r#type == ChannelType::Thread
-            && let Some(root) = &row.root_id
-        {
-            let body = host.message_by_id(root).await?.map(|m| m.body).unwrap_or_default();
-            title = line_of(&body, THREAD_TITLE_MAX);
-        }
-        let last = match row.last_number {
-            Some(n) if n != 0 => host.message_by_number(&row.id, n).await?,
-            _ => None,
-        };
-        Ok(self.to_channel(row, n, title, last.as_ref()))
-    }
-
-    /// Batched equivalent of [`Self::counted`] resolving unreads, root thread titles,
-    /// and last messages in constant O(1) SQL queries instead of 3N sequential queries.
+    /// Resolves channels with user unreads, root thread titles, and last messages
+    /// in constant O(1) SQL queries instead of 3N sequential queries.
     pub(super) async fn counted_batch(
         &self,
         host: &ChannelHost,

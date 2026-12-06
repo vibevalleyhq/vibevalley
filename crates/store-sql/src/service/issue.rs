@@ -837,20 +837,36 @@ impl IssueService {
 }
 
 impl super::Service {
-    /// Resolves the [`Issue`] owned by a worker, drafting, or readonly helper session.
+    /// Resolves the [`Issue`] owned by a worker, drafting, or readonly helper session
+    /// without deserializing unrelated issues from the table.
     pub async fn issue_for_session(&self, session_id: &str) -> DbResult<Option<Issue>> {
-        let issues = self.issue.all().await?;
-        if let Some(found) = vibevalley_protocol::session_issue(&issues, session_id)
-            .or_else(|| issues.iter().find(|i| i.refining.as_ref().is_some_and(|r| r.session == session_id)))
-        {
-            return Ok(Some(found.clone()));
+        // Fast SQL prefilter: narrow to the 0-1 issue rows whose JSON references `session_id`,
+        // then deserialize only those candidate rows and verify exact session membership in Rust.
+        let escaped = super::escape_like(session_id);
+        let pattern = format!("%\"{escaped}\"%");
+        let mut q = RawQuery::new(self.database.backend());
+        q.sql("SELECT \"id\" FROM \"issue\" WHERE \"assignments\" LIKE ")
+            .bind(SqlVal::Text(pattern.clone()))
+            .sql(" ESCAPE '\\' OR \"auto_review\" LIKE ")
+            .bind(SqlVal::Text(pattern))
+            .sql(" ESCAPE '\\'");
+        let rows = q.query_all(self.database.read_pool()).await?;
+        for row in rows {
+            let candidate_id: String = row.get_index(0)?;
+            if let Some(candidate) = self.issue.get(&candidate_id).await? {
+                if candidate.executions().any(|exec| exec.session() == session_id)
+                    || candidate.refining.as_ref().is_some_and(|r| r.session == session_id)
+                {
+                    return Ok(Some(candidate));
+                }
+            }
         }
         if let Some(issue_id) = self
             .link
             .find_primary_source(EntityKind::Session, session_id, RelationKind::HelperSession)
             .await?
         {
-            return Ok(issues.into_iter().find(|i| i.id == issue_id));
+            return self.issue.get(&issue_id).await;
         }
         Ok(None)
     }

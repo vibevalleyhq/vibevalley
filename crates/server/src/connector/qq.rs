@@ -291,7 +291,9 @@ impl Adapter for Qq {
     }
 
     async fn send(&self, keys: &Keys, to: &str, text: &str, reply: &str) -> Result<String, AppFailed> {
-        let token = self.token(keys).await.map_err(|e| send_failure(401, e.message))?;
+        // Preserve `self.token(keys)` failure classification so transient DNS/timeout errors
+        // retry normally instead of being coerced into 401 `Stale` (60-minute pause).
+        let token = self.token(keys).await?;
         let mut payload = json!({ "content": text, "msg_type": 0 });
         if !reply.is_empty() {
             payload["msg_id"] = json!(reply);

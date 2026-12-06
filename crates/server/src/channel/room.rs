@@ -104,11 +104,12 @@ impl Chat {
     pub async fn list(&self) -> Result<Vec<Channel>, ApiError> {
         let model = self.snapshot.get();
         let host = self.host.as_ref();
-        let mut out = vec![];
-        for row in model.channels(ChannelType::Channel).iter().chain(model.channels(ChannelType::Direct).iter()) {
-            out.push(model.counted(host, row).await?);
-        }
-        Ok(out)
+        let rows: Vec<ChannelRow> = model
+            .channels(ChannelType::Channel)
+            .into_iter()
+            .chain(model.channels(ChannelType::Direct))
+            .collect();
+        model.counted_batch(host, &rows, None).await
     }
 
     /// `history`: a place's messages before a number, oldest first.

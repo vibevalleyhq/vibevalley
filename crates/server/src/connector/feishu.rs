@@ -359,6 +359,9 @@ impl Frame {
     }
 }
 
+const MAX_FRAME_PARTS: usize = 64;
+const MAX_PENDING_PART_MESSAGES: usize = 256;
+
 /// An event's whole payload once every part of it came; a long event comes in `sum` frames.
 fn whole(parts: &mut HashMap<String, Vec<Option<Vec<u8>>>>, frame: &Frame) -> Option<Vec<u8>> {
     let payload = frame.payload.clone().unwrap_or_default();
@@ -366,8 +369,17 @@ fn whole(parts: &mut HashMap<String, Vec<Option<Vec<u8>>>>, frame: &Frame) -> Op
     if sum <= 1 {
         return Some(payload);
     }
+    if sum > MAX_FRAME_PARTS {
+        tracing::warn!(sum, max = MAX_FRAME_PARTS, "feishu dropped oversized multi-part frame");
+        return None;
+    }
     let id = frame.header("message_id").to_string();
     let at: usize = frame.header("seq").parse().ok().filter(|at| *at < sum)?;
+    if !parts.contains_key(&id) && parts.len() >= MAX_PENDING_PART_MESSAGES {
+        if let Some(evict_key) = parts.keys().next().cloned() {
+            parts.remove(&evict_key);
+        }
+    }
     let slots = parts.entry(id.clone()).or_insert_with(|| vec![None; sum]);
     if slots.len() != sum {
         *slots = vec![None; sum];

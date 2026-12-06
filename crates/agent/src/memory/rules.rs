@@ -123,6 +123,12 @@ pub fn is_similar(a: &str, b: &str) -> bool {
     a.trim() == b.trim() || likeness(&terms_of(a), &terms_of(b)) >= 0.8
 }
 
+/// Same as [`is_similar`], reusing precomputed terms for `candidate` so batch scans
+/// inside a write transaction only segment `candidate` once (`O(1)` instead of `O(N)`).
+pub fn is_similar_with_terms(existing: &str, candidate: &str, candidate_terms: &HashSet<String>) -> bool {
+    existing.trim() == candidate.trim() || likeness(&terms_of(existing), candidate_terms) >= 0.8
+}
+
 /// Whether `text` is worth a new note: no note in the same scope says the
 /// same thing (equal, or ≥ 0.8 likeness).
 #[cfg(test)]

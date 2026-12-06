@@ -360,8 +360,12 @@ impl Memory {
     pub async fn write_entry(&self, w: &WriteMemory) -> Result<MemoryItem, ApiError> {
         let (entry, wire) = build_memory_entry(w, self.host.now())?;
         let candidate_body = entry.body.clone();
+        let candidate_terms = m::terms_of(&candidate_body);
         self.host
-            .memory_insert_superseding(&entry, Arc::new(move |existing| m::is_similar(&existing.text, &candidate_body)))
+            .memory_insert_superseding(
+                &entry,
+                Arc::new(move |existing| m::is_similar_with_terms(&existing.text, &candidate_body, &candidate_terms)),
+            )
             .await
             .map_err(db_failed)?;
         Ok(wire)
@@ -437,8 +441,12 @@ impl Memory {
             created_at: at,
         };
         let candidate_body = entry.body.clone();
+        let candidate_terms = m::terms_of(&candidate_body);
         self.host
-            .memory_insert_superseding(&entry, Arc::new(move |existing| m::is_similar(&existing.text, &candidate_body)))
+            .memory_insert_superseding(
+                &entry,
+                Arc::new(move |existing| m::is_similar_with_terms(&existing.text, &candidate_body, &candidate_terms)),
+            )
             .await
             .map_err(db_failed)?;
         Ok(Some(MemoryItem {
