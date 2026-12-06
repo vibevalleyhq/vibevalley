@@ -97,7 +97,7 @@ export function Pins(props: { channel: Channel; onPick: () => void }) {
   );
 }
 
-export function Members(props: { channel: Channel }) {
+export function Members(props: { channel: Channel; onClose?: () => void }) {
   const collab = useCollabSlice();
   const sessions = useSessionsSlice();
   const settings = useQuery(settingsQuery);
@@ -128,10 +128,15 @@ export function Members(props: { channel: Channel }) {
   };
   const totalCount = () => 1 + inside().length + helpers().length;
   return (
-    <Scroll accessibilityLabel={t("web.channel.members.title")} testID="members" class="w-60 shrink-0 border-l border-line bg-side" contentClass="gap-1 p-3">
+    <Scroll accessibilityLabel={t("web.channel.members.title")} testID="members" class="min-h-0 flex-1 bg-elevated" contentClass="gap-1 p-3">
       <View class="mb-1 flex-row items-center justify-between border-b border-line px-1.5 pb-2">
-        <Text class="text-xs font-semibold text-muted">{t("web.channel.members.title")}</Text>
-        <CountPill count={totalCount()} hoverBright />
+        <View class="flex-row items-center gap-1.5">
+          <Text class="text-xs font-semibold text-muted">{t("web.channel.members.title")}</Text>
+          <CountPill count={totalCount()} hoverBright />
+        </View>
+        <If when={props.onClose}>
+          {(close) => <BarButton icon="close" size={14} compact testid="members-close" label={t("web.base.lightbox.close")} onPress={() => close()()} />}
+        </If>
       </View>
       <View class="flex-row items-center gap-2 rounded-md px-2 py-1.5">
         <UserFace size={28} />

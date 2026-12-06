@@ -200,6 +200,23 @@ function ChannelMain(props: { channel: Channel | undefined; point: number | unde
     );
   });
   const membersOpen = signal(false);
+  effect(() => {
+    if (!paneActive()) membersOpen.set(false);
+  });
+  effect(() => {
+    if (!paneActive() || !membersOpen()) return;
+    const handle = layers.open({
+      kind: "floating",
+      name: "channel-members",
+      outside: () => membersOpen.set(false),
+      escape: () => membersOpen.set(false),
+    });
+    const offEsc = keymap.bind("escape", () => handle.escape(), { when: "always" });
+    return () => {
+      offEsc();
+      handle.close();
+    };
+  });
   const mainWidth = signal(0);
   const wideHead = computed(() => isWideChannelHead(windowSize().width, mainWidth(), search() !== undefined));
   const tabItems = createMemo(() =>
@@ -231,18 +248,16 @@ function ChannelMain(props: { channel: Channel | undefined; point: number | unde
       icon: "pin",
       onSelect: () => overlay.set("pins"),
     });
-    if (md()) {
-      items.push({
-        key: "members",
-        label: t("web.channel.members.open"),
-        icon: "agents",
-        onSelect: () => {
-          const next = !untracked(membersOpen);
-          membersOpen.set(next);
-          if (next) tab.set("chat");
-        },
-      });
-    }
+    items.push({
+      key: "members",
+      label: t("web.channel.members.open"),
+      icon: "agents",
+      onSelect: () => {
+        const next = !untracked(membersOpen);
+        membersOpen.set(next);
+        if (next) tab.set("chat");
+      },
+    });
     items.push({
       key: "listen-reports",
       label: listenToReports() ? t("web.channel.listenReportsActive") : t("web.channel.listenReports"),
@@ -369,7 +384,7 @@ function ChannelMain(props: { channel: Channel | undefined; point: number | unde
         </View>
       </If>
       <If when={tab() === "chat"}>
-        <View class="min-h-0 flex-1 flex-row">
+        <View class="relative min-h-0 flex-1 flex-row">
           <FileDrop channel={props.channel}>
             <MessageList
               channel={props.channel}
@@ -386,7 +401,16 @@ function ChannelMain(props: { channel: Channel | undefined; point: number | unde
               placeholder={t(lacks() ? "web.channel.sendToPeople" : "web.channel.sendTo", { label: channelLabel(props.channel) })}
             />
           </FileDrop>
-          <If when={md() && membersOpen() ? props.channel : undefined}>{(c) => <Members channel={c()} />}</If>
+          <If when={membersOpen() ? props.channel : undefined}>
+            {(c) => (
+              <View testID="members-overlay" class="absolute inset-0 z-20">
+                <View testID="members-backdrop" class="absolute inset-0" onPress={() => membersOpen.set(false)} />
+                <View class="absolute top-2 right-2 bottom-2 w-64 overflow-hidden rounded-xl border border-line bg-elevated shadow-float">
+                  <Members channel={c()} onClose={() => membersOpen.set(false)} />
+                </View>
+              </View>
+            )}
+          </If>
         </View>
       </If>
       <If when={props.channel}>

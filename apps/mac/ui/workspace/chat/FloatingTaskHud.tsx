@@ -1,4 +1,4 @@
-import { computed, effect, Scroll, signal, Text, untracked, View, type ViewRef } from "nsh";
+import { computed, Scroll, signal, Text, untracked, View, type ViewRef } from "nsh";
 
 import { t } from "@vibevalley/i18n";
 import type { ChatTelemetry, IssueStatus, SessionSwarmState, TodoChecklist } from "@vibevalley/protocol";
@@ -83,7 +83,6 @@ export interface FloatingTaskHudProps {
   readonly onFocusSubagent: (seq: number) => void;
   readonly onOpenSwarm: () => void;
   readonly onCompact?: (() => void) | undefined;
-  readonly onExpandedChange?: ((expanded: boolean) => void) | undefined;
 }
 
 /**
@@ -102,12 +101,8 @@ export function FloatingTaskHud(props: FloatingTaskHudProps) {
     if (pinned()) return true;
     const manual = userOpen();
     if (manual !== undefined) return manual;
-    if (props.narrow) return false;
+    if (props.narrow || props.summary.pendingCount > 0) return false;
     return props.summary.hasActiveWork;
-  });
-
-  effect(() => {
-    props.onExpandedChange?.(expanded());
   });
 
   const activeAgentCount = computed(() => props.summary.runningSubagents + props.summary.workingSwarmMembers);
@@ -139,7 +134,7 @@ export function FloatingTaskHud(props: FloatingTaskHudProps) {
 
   return (
     <If when={props.summary.hasContent}>
-      <PaneLayer active={props.narrow && expanded() && !pinned()} name="task-hud" onClose={collapse} />
+      <PaneLayer active={expanded() && !pinned()} name="task-hud" onClose={collapse} />
       <View testID="chat-task-hud" style={{ pointerEvents: "box-none" }} class="absolute inset-y-0 right-3 z-20 justify-center">
         <If
           when={expanded()}
