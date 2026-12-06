@@ -7,7 +7,9 @@ use rquickjs::{CatchResultExt, Context, Function, Runtime};
 use serde::{Deserialize, Serialize};
 
 use crate::core::easing::{Easing, ease};
-use crate::poster::{DollyNode, DollySceneSpec, DollySourceKind, evaluate_dolly_frame, validate_dolly_source};
+use crate::poster::{
+    DollyNode, DollySceneSpec, DollySourceKind, Keyframe, SpringConfig, eval_keyframes, eval_spring, evaluate_dolly_frame, validate_dolly_source,
+};
 
 const DEFAULT_WIDTH: f64 = 640.0;
 const DEFAULT_HEIGHT: f64 = 240.0;
@@ -73,7 +75,7 @@ fn eval_spec(spec: &DollySceneSpec, t_secs: f64, dark: bool) -> Result<DollyScri
     Ok(DollyScriptEval {
         width: spec.width.unwrap_or(DEFAULT_WIDTH),
         height: spec.height.unwrap_or(DEFAULT_HEIGHT),
-        duration_secs: spec.duration.unwrap_or(4.0),
+        duration_secs: spec.duration.unwrap_or(3.0),
         time_secs: t_secs,
         node_count: count_nodes(&spec.root),
         svg,
@@ -83,12 +85,17 @@ fn eval_spec(spec: &DollySceneSpec, t_secs: f64, dark: bool) -> Result<DollyScri
 
 /// Evaluates a Dolly JavaScript scene script in an isolated `rquickjs` QuickJS-JIT realm.
 ///
-/// A script may export `scene(t)` / `render(t)` or evaluate to a `DollySceneSpec` JSON object;
-/// the built-in `dolly` global exposes deterministic easing (`dolly.ease(name, t)`) and math helpers.
+/// Supports three authoring shapes:
+/// 1. Direct JSON `DollySceneSpec` (fast path without JS VM spin-up).
+/// 2. `function scene(t) { return { width, height, duration, root: ... }; }` or `render(t)`.
+/// 3. Declarative `@dolly/2d` DSL `scene(({ Layout, Rect, Circle, Line, Path, CubicBezier, Txt, Img, Svg, Node, useTime, spring, keyframes, ease }) => ...)`.
 pub fn evaluate_dolly_script(source: &str, t_secs: f64, dark: bool, limits: DollyRuntimeLimits) -> Result<DollyScriptEval, String> {
     let trimmed = source.trim();
     if trimmed.is_empty() {
         return Err("dolly scene source is empty".to_owned());
+    }
+    if let Some(tok) = crate::poster::detect_unsupported_3d_or_metal(trimmed) {
+        return Err(crate::poster::DollyError::Unsupported3dOrMetal(tok).to_string());
     }
 
     // Fast path: direct JSON `DollySceneSpec` needs no JS VM spin-up.
@@ -115,10 +122,10 @@ pub fn evaluate_dolly_script(source: &str, t_secs: f64, dark: bool, limits: Doll
                 "easeInOut" | "quadInOut" | "inOutQuad" => Easing::InOutQuad,
                 "cubicIn" | "inCubic" => Easing::InCubic,
                 "cubicOut" | "outCubic" => Easing::OutCubic,
-                "cubicInOut" | "inOutCubic" => Easing::InOutCubic,
+                "cubicInOut" | "inOutCubic" | "easeInOutCubic" => Easing::InOutCubic,
                 "sineInOut" | "inOutSine" => Easing::InOutSine,
                 "expoOut" | "outExpo" => Easing::OutExpo,
-                "outBack" => Easing::OutBack,
+                "outBack" | "easeOutBack" => Easing::OutBack,
                 "outBounce" => Easing::OutBounce,
                 "smooth" => Easing::Smooth,
                 _ => Easing::InOutCubic,
@@ -126,7 +133,19 @@ pub fn evaluate_dolly_script(source: &str, t_secs: f64, dark: bool, limits: Doll
             ease(kind, x)
         })
         .map_err(|e| e.to_string())?;
+        let spring_fn = Function::new(ctx.clone(), |cfg_json: String, t: f64| -> f64 {
+            serde_json::from_str::<SpringConfig>(&cfg_json).map(|cfg| eval_spring(&cfg, t)).unwrap_or(0.0)
+        })
+        .map_err(|e| e.to_string())?;
+        let keyframes_fn = Function::new(ctx.clone(), |kf_json: String, t: f64| -> f64 {
+            serde_json::from_str::<Vec<Keyframe>>(&kf_json)
+                .map(|kfs| eval_keyframes(&kfs, t))
+                .unwrap_or(0.0)
+        })
+        .map_err(|e| e.to_string())?;
         dolly_obj.set("ease", ease_fn).map_err(|e| e.to_string())?;
+        dolly_obj.set("__spring", spring_fn).map_err(|e| e.to_string())?;
+        dolly_obj.set("__keyframes", keyframes_fn).map_err(|e| e.to_string())?;
         dolly_obj.set("time", t_secs).map_err(|e| e.to_string())?;
         dolly_obj.set("dark", dark).map_err(|e| e.to_string())?;
         globals.set("dolly", dolly_obj).map_err(|e| e.to_string())?;
@@ -135,14 +154,47 @@ pub fn evaluate_dolly_script(source: &str, t_secs: f64, dark: bool, limits: Doll
         let wrapped = format!(
             r#"(function(t) {{
                 const useTime = () => t;
-                const exports = {{}};
-                const module = {{ exports }};
-                {trimmed}
-                const out = typeof scene === "function" ? scene(t)
-                    : typeof render === "function" ? render(t)
-                    : typeof module.exports === "function" ? module.exports(t)
-                    : module.exports;
-                return JSON.stringify(out);
+                const ease = (name, u) => dolly.ease(String(name), Number(u));
+                const spring = (cfg, at) => dolly.__spring(JSON.stringify(cfg || {{}}), at === undefined ? t : Number(at));
+                const keyframes = (list, at) => dolly.__keyframes(JSON.stringify(list || []), at === undefined ? t : Number(at));
+                const mk = (kind) => (props) => Object.assign({{ kind }}, props || {{}});
+                const __dsl = {{
+                    Node: mk("node"),
+                    Layout: mk("layout"),
+                    Rect: mk("rect"),
+                    Circle: mk("circle"),
+                    Line: mk("line"),
+                    Path: mk("path"),
+                    CubicBezier: mk("cubicBezier"),
+                    Txt: mk("txt"),
+                    Img: mk("img"),
+                    Svg: mk("svg"),
+                    useTime,
+                    spring,
+                    keyframes,
+                    ease,
+                }};
+                let __dslResult = undefined;
+                const __registerScene = (fn) => {{
+                    if (typeof fn === "function") {{
+                        __dslResult = fn(__dsl);
+                    }}
+                    return __dslResult;
+                }};
+                return (function(scene) {{
+                    const exports = {{}};
+                    const module = {{ exports }};
+                    {trimmed}
+                    let out = __dslResult !== undefined ? __dslResult
+                        : (typeof scene === "function" && scene !== __registerScene) ? scene(t)
+                        : typeof render === "function" ? render(t)
+                        : typeof module.exports === "function" ? module.exports(t)
+                        : module.exports;
+                    if (out && typeof out === "object" && !out.root && typeof out.kind === "string") {{
+                        out = {{ width: 640, height: 220, duration: 3.0, root: out }};
+                    }}
+                    return JSON.stringify(out);
+                }})(__registerScene);
             }})(__t)"#
         );
 
@@ -192,7 +244,7 @@ pub fn inspect_dolly_source(source: &str, t_secs: Option<f64>, dark: bool) -> Re
                 source_kind: "script".to_owned(),
                 width: DEFAULT_WIDTH,
                 height: 220.0,
-                duration_secs: 4.0,
+                duration_secs: 3.0,
                 node_count: 0,
                 has_3d: false,
                 poster_sha256: sha256_hex(svg.as_bytes()),
@@ -238,6 +290,32 @@ mod tests {
         assert_eq!(a.sha256, b.sha256, "deterministic poster hash");
         assert_eq!(a.node_count, 2);
         assert!(a.svg.contains("data-dolly-id=\"card\""));
+    }
+
+    #[test]
+    fn quickjs_jit_evaluates_declarative_scene_dsl_with_spring() {
+        let dsl = r##"
+            scene(({ Layout, Rect, useTime, spring }) => {
+                const t = useTime();
+                const s1 = spring({ mass: 1, stiffness: 180, damping: 15, from: 0.72, to: 1, delay: 0.05 }, t);
+                return Layout({
+                    direction: "row",
+                    gap: 18,
+                    padding: 28,
+                    align: "center",
+                    justify: "center",
+                    children: [
+                        Rect({ id: "spring-a", width: 150, height: 84, radius: 12, scale: s1, fill: "var(--vv-surface)", stroke: "var(--vv-line)", label: "Spring A" }),
+                    ],
+                });
+            });
+        "##;
+        let f0 = evaluate_dolly_script(dsl, 0.0, false, DollyRuntimeLimits::default()).expect("eval dsl at t=0");
+        let f1 = evaluate_dolly_script(dsl, 0.5, false, DollyRuntimeLimits::default()).expect("eval dsl at t=0.5");
+        assert_eq!(f0.node_count, 2);
+        assert!(f0.svg.contains("Spring A"));
+        assert!(!f0.svg.contains("var(--vv-"), "CSS vars must resolve for resvg: {}", f0.svg);
+        assert_ne!(f0.sha256, f1.sha256, "spring animation must evolve across timestamps");
     }
 
     #[test]

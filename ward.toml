@@ -319,6 +319,14 @@ message = "Reintroduced deleted `v_gfx::motion` dual track"
 fix = "Use `v_gfx::marks` for hand-drawn geometry and `v_dolly` for Dolly motion scenes."
 
 [[guard.rules]]
+id = "no-dolly-webview"
+in = ["apps/mac/ui/**/*.ts", "apps/mac/ui/**/*.tsx"]
+skip_tests = true
+patterns = ["dollyWebRuntime", "buildDollyWebViewHtml"]
+message = "Reintroduced deleted WebView/HTML Dolly runtime"
+fix = "Render Dolly scenes natively in pure Rust via `VvMotionStage` (`v-dolly`)."
+
+[[guard.rules]]
 id = "no-sync-fs-in-server"
 in = ["crates/server/src/**/*.rs"]
 exclude = ["crates/server/src/fake/**"]

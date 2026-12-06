@@ -1,4 +1,4 @@
-import { colorScheme, computed, ErrorBoundary, signal, Text, untracked, View, WebView, type WebViewRef } from "nsh";
+import { cleanup, colorScheme, computed, effect, ErrorBoundary, signal, Text, untracked, View } from "nsh";
 import { Editor } from "nsh/base";
 
 import { t } from "@vibevalley/i18n";
@@ -8,32 +8,15 @@ import { Button } from "../../../design/Button";
 import { TextInput } from "../../../design/Field";
 import { Toggle } from "../../../design/layout";
 import { Slider } from "../../../design/Slider";
-import { jsonBool, jsonNum, jsonStr, parseJsonObject } from "../../../infra/base/json";
-import { useVdpNode } from "../../../infra/vdpProbe";
-import { buildDollyWebViewHtml, DOLLY_TEMPLATES } from "../dolly/dollyWebRuntime";
+import { inspectDolly, nativeMotionStageComponent } from "../../../infra/rich";
+import { DOLLY_TEMPLATES } from "../dolly/templates";
 import { BlockFrame } from "./BlockFrame";
 
 type MotionSceneBlockData = Extract<DocBlock, { type: "motionScene" }>;
 
 const PLAYBACK_RATES = [1, 2, 0.5] as const;
 type PlaybackRate = (typeof PLAYBACK_RATES)[number];
-
-interface DollyTimeMessage {
-  readonly time: number;
-  readonly playing: boolean;
-  readonly duration?: number | undefined;
-}
-
-function parseDollyTimeMessage(raw: string): DollyTimeMessage | undefined {
-  const data = parseJsonObject(raw);
-  if (!data || jsonStr(data, "type") !== "dolly:time") return undefined;
-  const time = jsonNum(data, "time");
-  const playing = jsonBool(data, "playing");
-  if (time === undefined || playing === undefined) return undefined;
-  const rawDuration = jsonNum(data, "duration");
-  const duration = rawDuration !== undefined && rawDuration > 0 ? rawDuration : undefined;
-  return { time, playing, duration };
-}
+const FRAME_INTERVAL_MS = 33;
 
 function clampTime(value: number, durationSecs: number): number {
   return Math.max(0, Math.min(durationSecs, Number.isFinite(value) ? value : 0));
@@ -73,12 +56,6 @@ function DollyMotionBlockBody(props: DollyMotionBlockViewProps) {
   const currentTime = signal(untracked(() => props.block.posterTimeSecs ?? 0));
   const rate = signal<PlaybackRate>(1);
   const editing = signal(false);
-  let webViewRef: WebViewRef | undefined;
-  useVdpNode({
-    testId: untracked(() => `doc-dolly-webview-${props.block.id}`),
-    role: "region",
-    getRef: () => webViewRef,
-  });
 
   const isDark = computed(() => colorScheme() === "dark");
   const looping = computed(() => props.block.loopPlayback ?? true);
@@ -87,19 +64,37 @@ function DollyMotionBlockBody(props: DollyMotionBlockViewProps) {
     return raw !== undefined ? Math.min(640, Math.max(160, raw)) : 240;
   });
 
-  const runtime = computed(() =>
-    buildDollyWebViewHtml({
-      source: props.block.source,
-      title: props.block.title,
-      durationSecs: props.block.durationSecs,
-      initialTimeSecs: untracked(currentTime),
-      autoplay: untracked(playing),
-      loop: looping(),
-      dark: isDark(),
-    }),
-  );
+  const inspection = computed(() => inspectDolly(props.block.source, untracked(currentTime), isDark()));
 
-  const durationSecs = computed(() => runtime().durationSecs);
+  const durationSecs = computed(() => {
+    const explicit = props.block.durationSecs;
+    if (explicit !== undefined && Number.isFinite(explicit) && explicit > 0) return explicit;
+    const fromRust = inspection()?.durationSecs;
+    return fromRust !== undefined && Number.isFinite(fromRust) && fromRust > 0 ? fromRust : 3;
+  });
+
+  effect(() => {
+    if (!playing()) return;
+    let lastMs = Date.now();
+    const timer = setInterval(() => {
+      const now = Date.now();
+      const dt = Math.min(0.1, Math.max(0, (now - lastMs) / 1000));
+      lastMs = now;
+      const dur = untracked(durationSecs);
+      let next = untracked(currentTime) + dt * untracked(rate);
+      if (next >= dur) {
+        if (untracked(looping)) {
+          next = dur > 0 ? next % dur : 0;
+        } else {
+          next = dur;
+          playing.set(false);
+        }
+      }
+      currentTime.set(next);
+    }, FRAME_INTERVAL_MS);
+    cleanup(() => clearInterval(timer));
+  });
+
   const formattedTime = computed(() =>
     t("web.note.dolly.timeReadout", {
       current: currentTime().toFixed(1),
@@ -107,51 +102,32 @@ function DollyMotionBlockBody(props: DollyMotionBlockViewProps) {
     }),
   );
 
-  const injectControl = (script: string) => {
-    if (!webViewRef) return;
-    try {
-      webViewRef.injectJavaScript(script);
-    } catch {
-      // Headless test harnesses may omit native WebView bridge methods.
-    }
-  };
-
   const togglePlay = () => {
-    const next = !untracked(playing);
-    playing.set(next);
-    injectControl(`window.__dollyControl?.setPlaying(${next ? "true" : "false"})`);
+    const dur = untracked(durationSecs);
+    if (!untracked(playing) && untracked(currentTime) >= dur - 0.01) {
+      currentTime.set(0);
+    }
+    playing.set(!untracked(playing));
   };
 
   const replay = () => {
     currentTime.set(0);
     playing.set(true);
-    injectControl("window.__dollyControl?.replay()");
   };
 
   const seekTo = (nextTime: number) => {
-    const clamped = clampTime(nextTime, untracked(durationSecs));
-    currentTime.set(clamped);
-    injectControl(`window.__dollyControl?.seek(${clamped.toFixed(4)})`);
+    currentTime.set(clampTime(nextTime, untracked(durationSecs)));
   };
 
   const cycleRate = () => {
     const idx = PLAYBACK_RATES.indexOf(untracked(rate));
     const next = PLAYBACK_RATES[(idx + 1) % PLAYBACK_RATES.length] ?? 1;
     rate.set(next);
-    injectControl(`window.__dollyControl?.setRate(${next})`);
   };
 
   const toggleLoop = () => {
     const next = !untracked(looping);
-    injectControl(`window.__dollyControl?.setLoop(${next ? "true" : "false"})`);
     props.onUpdate({ ...props.block, loopPlayback: next });
-  };
-
-  const handleWebViewMessage = (event: { data: string }) => {
-    const parsed = parseDollyTimeMessage(event.data);
-    if (!parsed) return;
-    currentTime.set(clampTime(parsed.time, parsed.duration ?? untracked(durationSecs)));
-    playing.set(parsed.playing);
   };
 
   const titleLabel = computed(() => {
@@ -159,7 +135,13 @@ function DollyMotionBlockBody(props: DollyMotionBlockViewProps) {
     return trimmed || "Dolly 2D Motion";
   });
 
-  const sceneFault = computed(() => (!runtime().valid && !editing() ? { title: t("web.note.dolly.invalidScene"), detail: runtime().error } : undefined));
+  const sceneFault = computed(() => {
+    const info = inspection();
+    if (!info || info.ok || editing()) return undefined;
+    return { title: t("web.note.dolly.invalidScene"), detail: info.error ?? undefined };
+  });
+
+  const NativeMotionStage = nativeMotionStageComponent();
 
   return (
     <BlockFrame
@@ -187,18 +169,18 @@ function DollyMotionBlockBody(props: DollyMotionBlockViewProps) {
       }
     >
       <View class="min-w-0">
-        <WebView
-          ref={(el) => {
-            webViewRef = el;
-          }}
-          testID={`doc-dolly-webview-${props.block.id}`}
+        <View
+          testID={`doc-dolly-stage-${props.block.id}`}
           accessibilityLabel={titleLabel()}
-          html={runtime().html}
-          incognito
-          onMessage={handleWebViewMessage}
-          class="w-full border-t border-line bg-page"
+          class="w-full items-center justify-center border-t border-line bg-page"
           style={{ height: frameHeight() }}
-        />
+        >
+          {NativeMotionStage ? (
+            <NativeMotionStage source={props.block.source} timeSecs={currentTime()} height={frameHeight()} />
+          ) : (
+            <Text class="text-xs text-muted">{`${titleLabel()} · ${formattedTime()}`}</Text>
+          )}
+        </View>
 
         <View class="flex-row flex-wrap items-center gap-2 border-t border-line px-3 py-2">
           <View class="shrink-0">

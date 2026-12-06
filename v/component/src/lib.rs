@@ -68,8 +68,8 @@ pub use icon::{DEFAULT_ICON_SIZE, ICON_NAMES, IconShape, VvIcon, VvIconElement, 
 pub use image_diff::{VvImageDiffMask, clear_image_diff_cache, image_diff_mask};
 pub use math::{clear_math_cache, math_render_error, render_math_element};
 pub use motion_stage::{
-    RenderedMotionStage, VvMotionStage, VvMotionStageProps, cached_render_motion_stage, clear_motion_stage_cache, motion_stage_cache_stats,
-    render_motion_stage, vv_motion_stage,
+    RenderedMotionStage, VvMotionInspectResult, VvMotionStage, VvMotionStageElement, VvMotionStageProps, cached_render_motion_stage, clear_motion_stage_cache,
+    inspect_motion_stage, motion_stage_cache_stats, render_motion_stage, vv_motion_stage,
 };
 pub use strings::{ComponentString, StringResolver, set_string_resolver};
 pub use svg_stage::{

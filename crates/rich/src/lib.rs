@@ -56,22 +56,22 @@ pub use v_component::{
     VvChartTableData, VvChartTableSeries, VvCodeBlock, VvCodeBlockElement, VvCodeBlockEvent, VvCodeBlockProps, VvCodeCopyEvent, VvDiagram, VvDiagramElement,
     VvDiagramEvent, VvDiagramNodePressEvent, VvDiagramPressEvent, VvDiagramPreviewResult, VvDiagramProps, VvDocTable, VvDocTableCellEvent, VvDocTableColumn,
     VvDocTableColumnEvent, VvDocTableElement, VvDocTableEvent, VvDocTableProps, VvDocTableResizeEvent, VvDocTableRow, VvIcon, VvIconElement, VvIconProps,
-    VvImageDiffMask, VvMathCheckResult, VvRichExport, VvRichExportResult, VvSvgNodeSelectEvent, VvSvgStage, VvSvgStageElement, VvSvgStageEvent,
-    VvSvgStageProps, VvTimeline, VvTimelineElement, VvTimelineEvent, VvTimelineItem, VvTimelineItemEvent, VvTimelineProps, VvTimelineShiftEvent,
-    VvTimelineTick, VvTimelineToggleEvent, VvTrajectory, VvTrajectoryElement, VvTrajectoryEvent, VvTrajectoryGroupEvent, VvTrajectoryProps, VvTrajectoryStep,
-    VvTrajectoryStepEvent, WaterfallBar, Wire, base_grid, cached_highlight_code, cached_render_chart, cached_render_diagram_with_max_width, canvas,
-    canvas_cache_stats, chart, chart_cache_stats, clamp_column_width, clamp_day_width, clamp_doc_table_col_width, clamp_doc_table_row_height,
-    clamp_label_width, clear_all_component_caches, clear_canvas_cache, clear_chart_cache, clear_code_highlight_cache, clear_diagram_cache,
-    clear_svg_stage_cache, code_block, code_highlight_cache_stats, compute_bar_rect, compute_total_span_ms, compute_waterfall_bar, count_code_lines, diagram,
-    diagram_cache_stats, doc_table, doc_table_total_width, editor_token_from_scopes, estimate_step_height, frozen_width, grammars, highlight, highlight_code,
-    hit_test_doc_table, icon, icon_shapes, image_diff, is_numeric_column, loaded_languages, move_focus_cell, paint_icon, parse_doc_table_align,
-    prepare_svg_stage, rasterize_svg_to_png_data_url, register_grammar_json, register_raw_grammar, register_raw_theme, register_shiki_editor_highlighters,
-    register_theme_json, render_canvas, render_chart, render_diagram, render_diagram_with_max_width, resolve_doc_table_col_widths, resolve_icon_color,
-    should_offload_canvas, should_offload_chart, should_offload_highlight, snap_pixel_delta_to_days, summarize_trajectory, svg_stage, svg_stage_cache_stats,
-    svg_stage_hit, theme, timeline, timeline_canvas_width, today_marker_x, tokenize_scopes, total_content_width, trajectory, visible_day_range,
-    visible_doc_table_rows, visible_row_range, visible_timeline_rows, visible_trajectory_range, vv_base_grid, vv_canvas, vv_canvas_palette, vv_chart,
-    vv_chart_palette, vv_code_block, vv_diagram, vv_doc_table, vv_icon, vv_pele_palette, vv_shiki_dark_theme, vv_shiki_light_theme, vv_svg_stage, vv_timeline,
-    vv_trajectory, wire,
+    VvImageDiffMask, VvMathCheckResult, VvMotionInspectResult, VvMotionStage, VvMotionStageElement, VvMotionStageProps, VvRichExport, VvRichExportResult,
+    VvSvgNodeSelectEvent, VvSvgStage, VvSvgStageElement, VvSvgStageEvent, VvSvgStageProps, VvTimeline, VvTimelineElement, VvTimelineEvent, VvTimelineItem,
+    VvTimelineItemEvent, VvTimelineProps, VvTimelineShiftEvent, VvTimelineTick, VvTimelineToggleEvent, VvTrajectory, VvTrajectoryElement, VvTrajectoryEvent,
+    VvTrajectoryGroupEvent, VvTrajectoryProps, VvTrajectoryStep, VvTrajectoryStepEvent, WaterfallBar, Wire, base_grid, cached_highlight_code,
+    cached_render_chart, cached_render_diagram_with_max_width, canvas, canvas_cache_stats, chart, chart_cache_stats, clamp_column_width, clamp_day_width,
+    clamp_doc_table_col_width, clamp_doc_table_row_height, clamp_label_width, clear_all_component_caches, clear_canvas_cache, clear_chart_cache,
+    clear_code_highlight_cache, clear_diagram_cache, clear_motion_stage_cache, clear_svg_stage_cache, code_block, code_highlight_cache_stats, compute_bar_rect,
+    compute_total_span_ms, compute_waterfall_bar, count_code_lines, diagram, diagram_cache_stats, doc_table, doc_table_total_width, editor_token_from_scopes,
+    estimate_step_height, frozen_width, grammars, highlight, highlight_code, hit_test_doc_table, icon, icon_shapes, image_diff, is_numeric_column,
+    loaded_languages, move_focus_cell, paint_icon, parse_doc_table_align, prepare_svg_stage, rasterize_svg_to_png_data_url, register_grammar_json,
+    register_raw_grammar, register_raw_theme, register_shiki_editor_highlighters, register_theme_json, render_canvas, render_chart, render_diagram,
+    render_diagram_with_max_width, resolve_doc_table_col_widths, resolve_icon_color, should_offload_canvas, should_offload_chart, should_offload_highlight,
+    snap_pixel_delta_to_days, summarize_trajectory, svg_stage, svg_stage_cache_stats, svg_stage_hit, theme, timeline, timeline_canvas_width, today_marker_x,
+    tokenize_scopes, total_content_width, trajectory, visible_day_range, visible_doc_table_rows, visible_row_range, visible_timeline_rows,
+    visible_trajectory_range, vv_base_grid, vv_canvas, vv_canvas_palette, vv_chart, vv_chart_palette, vv_code_block, vv_diagram, vv_doc_table, vv_icon,
+    vv_motion_stage, vv_pele_palette, vv_shiki_dark_theme, vv_shiki_light_theme, vv_svg_stage, vv_timeline, vv_trajectory, wire,
 };
 pub use v_pele::{DiagramConnectivity, DiagramEdgeHit, DiagramHitMap, DiagramLinkTarget, DiagramNodeHit, StreamingMermaidPrefix, repair_streaming_prefix};
 pub use widget::{
@@ -104,6 +104,7 @@ pub fn registry() -> Registry {
         .register::<VvChart>()
         .register::<VvGenUi>()
         .register::<VvIcon>()
+        .register::<VvMotionStage>()
         .register::<VvSvgStage>()
         .register::<VvWidget>()
         .module::<VvI18n>()

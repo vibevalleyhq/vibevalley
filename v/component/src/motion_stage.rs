@@ -1,8 +1,8 @@
-//! Native `VvMotionStage` component backed directly by `v-dolly`.
+//! Native `VvMotionStage` GPUI/`nsh` component backed directly by `v-dolly`.
 //!
-//! Evaluates Dolly JSON specs and sandboxed QuickJS-JIT motion scripts deterministically at
-//! `time_secs`, caches the rendered SVG frame in a bounded byte-weighted LRU cache, and paints
-//! via `nsh_core::element::image(ImageSrc::svg_markup(&svg).size(...))`.
+//! Evaluates Dolly JSON specs and sandboxed QuickJS-JIT `@dolly/2d` scripts deterministically in
+//! pure Rust at `time_secs`, caches rendered SVG frames in a bounded byte-weighted LRU cache, and
+//! rasterizes directly via GPUI `ImageSrc::svg_markup` with zero WebView and zero HTML.
 
 use std::sync::Arc;
 
@@ -11,8 +11,10 @@ use nsh_core::prelude::*;
 use v_cache::{digest_hash, digest_key};
 use v_dolly::{DollyRuntimeLimits, evaluate_dolly_script, inspect_dolly_source, render_dolly_poster_svg};
 
-const MOTION_STAGE_CACHE_CAPACITY: usize = 64;
-const MOTION_STAGE_CACHE_MAX_BYTES: usize = 1536 * 1024;
+use crate::theme::AdaptiveUi;
+
+const MOTION_STAGE_CACHE_CAPACITY: usize = 96;
+const MOTION_STAGE_CACHE_MAX_BYTES: usize = 2048 * 1024;
 
 /// Rendered deterministic motion stage frame from `v-dolly`.
 #[derive(Debug, Clone, PartialEq)]
@@ -24,6 +26,23 @@ pub struct RenderedMotionStage {
     pub time_secs: f64,
     pub node_count: usize,
     pub sha256: String,
+}
+
+/// Typed validation and inspection summary returned to TSX by `VvRichExport::inspect_dolly`.
+#[derive(Debug, Clone, PartialEq, JsObject)]
+pub struct VvMotionInspectResult {
+    /// Whether the Dolly source parsed and rendered cleanly.
+    pub ok: bool,
+    /// Resolved scene duration in seconds.
+    pub duration_secs: f64,
+    /// Intrinsic stage width in points.
+    pub width: f32,
+    /// Intrinsic stage height in points.
+    pub height: f32,
+    /// Total node count evaluated in the scene tree.
+    pub node_count: u32,
+    /// Human-readable validation or runtime error when `ok` is `false`.
+    pub error: Option<SharedString>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
@@ -86,17 +105,21 @@ pub fn render_motion_stage(source: &str, time_secs: f64, dark: bool) -> Result<R
             node_count: eval.node_count,
             sha256: eval.sha256,
         },
-        Err(_) => {
-            let svg = render_dolly_poster_svg(source, Some(clamped_t), dark)?;
-            let meta = inspect_dolly_source(source, Some(clamped_t), dark)?;
-            RenderedMotionStage {
-                svg,
-                width: (meta.width as f32).max(1.0),
-                height: (meta.height as f32).max(1.0),
-                duration_secs: meta.duration_secs,
-                time_secs: clamped_t,
-                node_count: meta.node_count,
-                sha256: meta.poster_sha256,
+        Err(script_err) => {
+            if let Ok(svg) = render_dolly_poster_svg(source, Some(clamped_t), dark)
+                && let Ok(meta) = inspect_dolly_source(source, Some(clamped_t), dark)
+            {
+                RenderedMotionStage {
+                    svg,
+                    width: (meta.width as f32).max(1.0),
+                    height: (meta.height as f32).max(1.0),
+                    duration_secs: meta.duration_secs,
+                    time_secs: clamped_t,
+                    node_count: meta.node_count,
+                    sha256: meta.poster_sha256,
+                }
+            } else {
+                return Err(script_err);
             }
         }
     };
@@ -118,51 +141,95 @@ pub fn render_motion_stage(source: &str, time_secs: f64, dark: bool) -> Result<R
     Ok(rendered)
 }
 
-#[derive(Debug, Clone)]
-pub struct VvMotionStageProps {
-    pub source: String,
-    pub time_secs: f64,
-    pub max_height: Option<f32>,
-}
-
-/// Native GPUI/`nsh` component rendering a Dolly 2D motion poster frame.
-pub struct VvMotionStage;
-
-impl VvMotionStage {
-    pub fn render(props: VvMotionStageProps) -> impl Element {
-        let is_dark = dark();
-        let max_h = props.max_height.unwrap_or(420.0).max(64.0);
-        match render_motion_stage(&props.source, props.time_secs, is_dark) {
-            Ok(frame) => {
-                let scale = if frame.height > max_h { max_h / frame.height } else { 1.0 };
-                let w = (frame.width * scale).max(1.0);
-                let h = (frame.height * scale).max(1.0);
-                let src = ImageSrc::svg_markup(&frame.svg).size(Size::new(px(w), px(h)));
-                view()
-                    .test_id("motion-stage")
-                    .w(relative(1.0))
-                    .flex_row()
-                    .items_center()
-                    .justify_center()
-                    .child(image(src).w(px(w)).h(px(h)))
-            }
-            Err(err) => view()
-                .test_id("motion-stage-error")
-                .w(relative(1.0))
-                .p(px(12.0))
-                .rounded(px(8.0))
-                .child(text(format!("Dolly render error: {err}"))),
-        }
+/// Validates and inspects a Dolly source via pure-Rust `v-dolly`.
+pub fn inspect_motion_stage(source: &str, time_secs: f64, dark: bool) -> VvMotionInspectResult {
+    match render_motion_stage(source, time_secs, dark) {
+        Ok(frame) => VvMotionInspectResult {
+            ok: true,
+            duration_secs: frame.duration_secs,
+            width: frame.width,
+            height: frame.height,
+            node_count: frame.node_count as u32,
+            error: None,
+        },
+        Err(err) => VvMotionInspectResult {
+            ok: false,
+            duration_secs: 3.0,
+            width: 640.0,
+            height: 220.0,
+            node_count: 0,
+            error: Some(SharedString::from(err)),
+        },
     }
 }
 
-/// Convenience builder for `VvMotionStage`.
-pub fn vv_motion_stage(source: impl Into<String>, time_secs: f64) -> impl Element {
-    VvMotionStage::render(VvMotionStageProps {
-        source: source.into(),
-        time_secs,
-        max_height: None,
-    })
+/// Props of [`VvMotionStage`].
+#[derive(Debug, Clone, Copy, PartialEq, Props)]
+pub struct VvMotionStageProps {
+    /// Dolly 2D JSON spec or sandboxed QuickJS-JIT `@dolly/2d` script source.
+    pub source: Prop<SharedString>,
+    /// Evaluation timestamp in seconds (default 0.0).
+    #[prop(default = 0.0)]
+    pub time_secs: Prop<f64>,
+    /// Target viewport height in points (default 240.0).
+    #[prop(default = 240.0)]
+    pub height: Prop<f32>,
+}
+
+/// Native GPUI/`nsh` component rendering a pure-Rust `v-dolly` motion scene without any WebView or HTML.
+#[component]
+pub fn VvMotionStage(props: VvMotionStageProps) -> impl IntoElement {
+    view()
+        .test_id("motion-stage")
+        .w(relative(1.0))
+        .flex_row()
+        .items_center()
+        .justify_center()
+        .child(dynamic(move || {
+            let source = props.source.get();
+            let t = props.time_secs.get();
+            let raw_h = props.height.get();
+            let max_h = if raw_h.is_finite() { raw_h.clamp(64.0, 640.0) } else { 240.0 };
+            let is_dark = dark();
+
+            match render_motion_stage(source.as_str(), t, is_dark) {
+                Ok(frame) => {
+                    let scale = if frame.height > max_h { max_h / frame.height } else { 1.0 };
+                    let w = (frame.width * scale).max(1.0);
+                    let h = (frame.height * scale).max(1.0);
+                    let src = ImageSrc::svg_markup(&frame.svg).size(Size::new(px(w), px(h)));
+                    view()
+                        .w(relative(1.0))
+                        .h(px(max_h))
+                        .flex_row()
+                        .items_center()
+                        .justify_center()
+                        .child(
+                            image(src)
+                                .test_id("motion-stage-image")
+                                .role(AccessibilityRole::Image)
+                                .accessible(true)
+                                .label(SharedString::from("Dolly 2D Motion"))
+                                .w(px(w))
+                                .h(px(h)),
+                        )
+                        .into_element()
+                }
+                Err(err) => view()
+                    .test_id("motion-stage-error")
+                    .w(relative(1.0))
+                    .min_h(px(96.0))
+                    .p(px(12.0))
+                    .rounded_md()
+                    .border_1()
+                    .border_color(AdaptiveUi::LINE)
+                    .bg(AdaptiveUi::SIDE)
+                    .flex_col()
+                    .justify_center()
+                    .child(text(format!("Dolly render error: {err}")).text_size(px(12.0)).text_color(AdaptiveUi::MUTED))
+                    .into_element(),
+            }
+        }))
 }
 
 #[cfg(test)]
@@ -193,6 +260,9 @@ mod tests {
         let js_frame = render_motion_stage(script, 1.0, true).expect("render js");
         assert!(js_frame.svg.contains("data-dolly-id=\"dot\""));
         assert!(motion_stage_cache_stats().entries >= 2);
+        let meta = inspect_motion_stage(script, 1.0, true);
+        assert!(meta.ok);
+        assert_eq!(meta.duration_secs, 3.0);
         clear_motion_stage_cache();
         assert_eq!(motion_stage_cache_stats().entries, 0);
     }

@@ -420,7 +420,8 @@ fn decompose_svg_element(el: roxmltree::Node<'_, '_>, ctx: &mut EvalCtx<'_>, def
         if name == "opacity" && (sub_opacity - 1.0).abs() > 1e-6 {
             continue;
         }
-        let _ = write!(out, " {name}=\"{}\"", escape_xml_attr(attr.value()));
+        let resolved_val = ctx.theme.resolve_css_var(attr.value());
+        let _ = write!(out, " {name}=\"{}\"", escape_xml_attr(&resolved_val));
     }
     if (sub_opacity - 1.0).abs() > 1e-6 {
         let _ = write!(out, " opacity=\"{sub_opacity:.3}\"");
