@@ -14,7 +14,7 @@ use vibevalley_core::{
 use vibevalley_protocol::{Issue, Millis, Session, SliceBundle};
 
 pub use super::types::{BoardConfig, BoardError, IssueChange, Result};
-pub(crate) use super::types::{best_pull_for_issue, best_pulls_by_issue, derive_all_issues, find_issue};
+pub(crate) use super::types::{best_pulls_by_issue, derive_all_issues, find_issue};
 use crate::agent::runtime::{AtomicTxHook, SessionTx};
 pub use crate::agent::runtime::{Opened, RuntimeBoxFuture, Step};
 use crate::context::Context;
@@ -155,7 +155,7 @@ impl IssueState {
         Ok(overlay_sessions(&stored, &overlays))
     }
 
-    pub async fn issues(&self) -> Result<Vec<Issue>> {
+    pub async fn issues_and_sessions(&self) -> Result<(Vec<Issue>, Vec<Session>)> {
         let (raw_issues, sessions, pulls) = tokio::try_join!(self.raw_issues(), self.sessions(), async {
             self.ctx.service.pull.list().await.map_err(BoardError::from)
         })?;
@@ -166,7 +166,11 @@ impl IssueState {
                 issue.pull_request = Some(pr.clone());
             }
         }
-        Ok(derived)
+        Ok((derived, sessions))
+    }
+
+    pub async fn issues(&self) -> Result<Vec<Issue>> {
+        self.issues_and_sessions().await.map(|(issues, _)| issues)
     }
 
     async fn derive_single_issue(&self, target: Issue) -> Result<Issue> {
@@ -184,11 +188,14 @@ impl IssueState {
             }
         }
         let sid_vec: Vec<String> = session_ids.into_iter().collect();
-        let (stored_sessions, pulls) = tokio::try_join!(self.ctx.service.sessions_for_issues(&sid_vec, &issue_ids), self.ctx.service.pull.list(),)?;
+        let (stored_sessions, pull) = tokio::try_join!(
+            self.ctx.service.sessions_for_issues(&sid_vec, &issue_ids),
+            self.ctx.service.pull.for_issue(&target.id),
+        )?;
         let overlays = self.ctx.live.core_session_overlays();
         let sessions = overlay_sessions(&stored_sessions, &overlays);
         let mut derived = derive_single_issue(&target, &descendants, &sessions);
-        derived.pull_request = best_pull_for_issue(&pulls, &derived.id);
+        derived.pull_request = pull;
         Ok(derived)
     }
 

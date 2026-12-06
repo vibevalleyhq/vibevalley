@@ -74,9 +74,9 @@ fn a_models_loose_arguments_read() {
         text: Option<String>,
     }
     let schema = json!({ "type": "object", "properties": { "n": { "type": "integer" }, "on": { "type": "boolean" }, "text": { "type": "string" } } });
-    let a: A = parse_args(&schema, &json!({ "n": "3", "on": "true", "text": null, "extra": 1 }).to_string()).unwrap();
+    let a: A = parse_args(&schema, &json!({ "n": "3", "on": "true", "text": null, "extra": 1 })).unwrap();
     assert_eq!((a.n, a.on, a.text), (3, true, None));
-    let refused = parse_args::<A>(&schema, &json!({ "n": "three", "on": true }).to_string());
+    let refused = parse_args::<A>(&schema, &json!({ "n": "three", "on": true }));
     assert!(refused.unwrap_err().starts_with("参数不对"));
 }
 
@@ -175,7 +175,7 @@ async fn four_tier_issue_authorization_hard_gates_enforce_user_patrol_and_cron_r
     let run_orch = |name: &str, route: Route, args: serde_json::Value| {
         let tools = tools.clone();
         let tool = orchestrator().into_iter().find(|t| t.words.name == name).unwrap();
-        async move { tool.run(&tools, &Who::Orchestrator(route), &args.to_string()).await }
+        async move { tool.run(&tools, &Who::Orchestrator(route), &args).await }
     };
 
     let patrol_route = Route {
@@ -270,7 +270,7 @@ async fn four_tier_issue_authorization_hard_gates_enforce_user_patrol_and_cron_r
         .run(
             &tools,
             &Who::Helper(Box::new(inferred_helper)),
-            &json!({ "tasks": [{ "id": "a", "title": "A", "brief": "do a" }] }).to_string(),
+            &json!({ "tasks": [{ "id": "a", "title": "A", "brief": "do a" }] }),
         )
         .await
         .unwrap_err();
@@ -402,11 +402,7 @@ async fn four_tier_issue_authorization_hard_gates_enforce_user_patrol_and_cron_r
         .unwrap();
     assert!(
         tools
-            .call_helper(
-                ro_helper,
-                "issue_split",
-                &json!({ "tasks": [{ "id": "x", "title": "X", "brief": "x" }] }).to_string(),
-            )
+            .call_helper(ro_helper, "issue_split", &json!({ "tasks": [{ "id": "x", "title": "X", "brief": "x" }] }),)
             .await
             .is_err()
     );
@@ -473,8 +469,7 @@ async fn entity_link_governance_and_parsed_preservation() {
                 "targetKind": "issue",
                 "targetId": i2.id,
                 "reason": "   "
-            })
-            .to_string(),
+            }),
         )
         .await
         .unwrap_err();
@@ -492,8 +487,7 @@ async fn entity_link_governance_and_parsed_preservation() {
                 "targetKind": "issue",
                 "targetId": i2.id,
                 "reason": "must reject hard blocker"
-            })
-            .to_string(),
+            }),
         )
         .await
         .unwrap_err();
@@ -511,8 +505,7 @@ async fn entity_link_governance_and_parsed_preservation() {
                 "targetKind": "channel",
                 "targetId": "ch_general",
                 "reason": "must reject primary slot"
-            })
-            .to_string(),
+            }),
         )
         .await
         .unwrap_err();
@@ -530,8 +523,7 @@ async fn entity_link_governance_and_parsed_preservation() {
                 "targetKind": "issue",
                 "targetId": i1.id,
                 "reason": "  touch same parser  "
-            })
-            .to_string(),
+            }),
         )
         .await
         .unwrap();
@@ -575,8 +567,7 @@ async fn entity_link_governance_and_parsed_preservation() {
                 "targetKind": "issue",
                 "targetId": i2.id,
                 "reason": "agent spotted second issue"
-            })
-            .to_string(),
+            }),
         )
         .await
         .unwrap();
@@ -599,7 +590,7 @@ async fn entity_link_governance_and_parsed_preservation() {
 
     let listed: vibevalley_protocol::EntityLinkListResult = serde_json::from_str(
         &list_tool
-            .run(&tools, &orch, &json!({ "entityKind": "note", "entityId": note.id }).to_string())
+            .run(&tools, &orch, &json!({ "entityKind": "note", "entityId": note.id }))
             .await
             .unwrap(),
     )
@@ -624,8 +615,7 @@ async fn entity_link_governance_and_parsed_preservation() {
                 "source": { "kind": "issue", "id": i1.id },
                 "kind": "related",
                 "target": { "kind": "issue", "id": i2.id }
-            })
-            .to_string(),
+            }),
         )
         .await
         .unwrap();

@@ -11,9 +11,9 @@ use tokio::sync::mpsc;
 use v_core::broadcast::ReplayHub;
 use v_core::sync::{Mutex, PendingRpcTable, RpcWaitError};
 use vibevalley_protocol::{
-    MachineHello, MachineInfo, MachineInputKind, MachinePlatform, MachineRuntimeSummary, MachineSessionAck, MachineSessionAttach, MachineSessionEvent,
-    MachineSessionInput, MachineSessionOpen, MachineSessionOpened, MachineSessionRecord, MachineSessionRespond, MachineStatus, MachineWireError,
-    MachineWireFrame, Millis, RuntimeCapability,
+    MachineHello, MachineInfo, MachineInputKind, MachinePlatform, MachineRespondPayload, MachineRuntimeSummary, MachineSessionAck, MachineSessionAttach,
+    MachineSessionEvent, MachineSessionInput, MachineSessionOpen, MachineSessionOpened, MachineSessionRecord, MachineSessionRespond, MachineStatus,
+    MachineWireError, MachineWireFrame, Millis, RuntimeCapability,
 };
 
 use super::types::{Machine, MachineDescriptor};
@@ -806,13 +806,12 @@ impl RemoteSessionInner {
         }
     }
 
-    async fn send_respond(&self, target_id: &str, allow: bool, answer: Option<String>) -> OarResult<()> {
+    async fn send_respond(&self, target_id: &str, decision: MachineRespondPayload) -> OarResult<()> {
         let frame = MachineWireFrame::MachineSessionRespond(MachineSessionRespond {
             request_id: format!("resp_{}", uuid::Uuid::new_v4().simple()),
             session_id: self.session_id.clone(),
             target_id: target_id.to_string(),
-            allow,
-            answer,
+            decision,
         });
         self.machine.send_frame(frame).await.map_err(AgentError::Io)
     }
@@ -965,24 +964,24 @@ impl Session for RemoteSession {
 
     fn respond_permission<'a>(&'a self, request_id: &'a str, decision: PermissionDecision) -> BoxFuture<'a, OarResult<()>> {
         Box::pin(async move {
-            let (allow, answer) = match decision {
-                PermissionDecision::AllowOnce => (true, None),
-                PermissionDecision::AllowAlways => (true, Some("always".into())),
-                PermissionDecision::Deny { message } => (false, message),
+            let payload = match decision {
+                PermissionDecision::AllowOnce => MachineRespondPayload::PermissionAllowOnce,
+                PermissionDecision::AllowAlways => MachineRespondPayload::PermissionAllowAlways,
+                PermissionDecision::Deny { message } => MachineRespondPayload::PermissionDeny { message },
             };
-            self.inner.send_respond(request_id, allow, answer).await
+            self.inner.send_respond(request_id, payload).await
         })
     }
 
     fn respond_interaction<'a>(&'a self, request_id: &'a str, decision: InteractionDecision) -> BoxFuture<'a, OarResult<()>> {
         Box::pin(async move {
-            let (allow, answer) = match decision {
-                InteractionDecision::Select { option_id } => (true, Some(option_id)),
-                InteractionDecision::SelectMany { option_ids } => (true, Some(option_ids.join(","))),
-                InteractionDecision::Custom { text } => (true, Some(text)),
-                InteractionDecision::Cancel => (false, None),
+            let payload = match decision {
+                InteractionDecision::Select { option_id } => MachineRespondPayload::InteractionSelect { option_id },
+                InteractionDecision::SelectMany { option_ids } => MachineRespondPayload::InteractionSelectMany { option_ids },
+                InteractionDecision::Custom { text } => MachineRespondPayload::InteractionCustom { text },
+                InteractionDecision::Cancel => MachineRespondPayload::InteractionCancel,
             };
-            self.inner.send_respond(request_id, allow, answer).await
+            self.inner.send_respond(request_id, payload).await
         })
     }
 

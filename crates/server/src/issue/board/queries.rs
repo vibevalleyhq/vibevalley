@@ -72,6 +72,10 @@ impl Board {
         self.state.issues().await
     }
 
+    pub async fn issues_and_sessions(&self) -> Result<(Vec<Issue>, Vec<Session>)> {
+        self.state.issues_and_sessions().await
+    }
+
     pub async fn raw_issues(&self) -> Result<Vec<Issue>> {
         self.state.raw_issues().await
     }

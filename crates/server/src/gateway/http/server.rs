@@ -268,31 +268,15 @@ async fn mcp(State(state): State<HttpState>, _local: LocalOnly, headers: HeaderM
             mcp_headers.protocol_version.as_deref().unwrap_or(v_oar::mcp::PROTOCOL_STATELESS),
         ));
     };
-    let validated = match mcp_headers.validate_raw_json(message_json) {
-        Ok(v) => v,
-        Err(err) => {
-            let status = StatusCode::from_u16(err.status).unwrap_or(StatusCode::BAD_REQUEST);
-            let encoded = serde_json::to_string(&err.response)
-                .unwrap_or_else(|_| r#"{"jsonrpc":"2.0","id":null,"error":{"code":-32603,"message":"internal error"}}"#.to_string());
-            return Ok(mcp_json_response(
-                status,
-                err.headers.protocol_version,
-                err.headers.cache_control,
-                Some(encoded),
-            ));
-        }
-    };
-    Ok(match crate::gateway::api::dispatch_mcp_message(door, token, message_json.to_string()).await {
-        Ok(Some(answer_json)) => {
-            let resp_headers = v_oar::mcp::build_response_headers(&validated, Some(&answer_json));
-            mcp_json_response(StatusCode::OK, resp_headers.protocol_version, resp_headers.cache_control, Some(answer_json))
-        }
-        Ok(None) => {
-            let resp_headers = v_oar::mcp::build_response_headers(&validated, None);
-            mcp_json_response(StatusCode::ACCEPTED, resp_headers.protocol_version, resp_headers.cache_control, None)
-        }
-        Err(_) => mcp_parse_error_response(validated.negotiated_protocol),
-    })
+    let bearer_token = (!token.is_empty()).then_some(token);
+    let reply = door.handle_http(mcp_headers, bearer_token, message_json.to_string()).await;
+    let status = StatusCode::from_u16(reply.status).unwrap_or(StatusCode::INTERNAL_SERVER_ERROR);
+    Ok(mcp_json_response(
+        status,
+        reply.headers.protocol_version,
+        reply.headers.cache_control,
+        reply.body,
+    ))
 }
 
 /// The op is read from the URL, not a route parameter: the GET routes

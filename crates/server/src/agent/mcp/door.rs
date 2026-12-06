@@ -7,7 +7,7 @@ use std::sync::Arc;
 use serde_json::Value;
 use v_oar::mcp::{
     McpHandler, RequestContext, ResourceContent, ResourceDef, ResourceTemplateDef, RpcError, ServerCapabilities, ServerInfo, SkillCatalog, ToolCallResult,
-    ToolDef, dispatch_json, scrub_resource_content, scrub_tool_result,
+    ToolDef, scrub_resource_content, scrub_tool_result,
 };
 
 use super::skills;
@@ -49,13 +49,13 @@ impl Mcp {
         Some(self.dispatch.helper_tool_defs(Some(&me), Some(mode)))
     }
 
-    async fn dispatch_tool_for_token(&self, bearer_token: Option<&str>, name: &str, args_json: &str) -> Result<String, String> {
+    async fn dispatch_tool_for_token(&self, bearer_token: Option<&str>, name: &str, args: &Value) -> Result<String, String> {
         let token = bearer_token.unwrap_or("");
         if token.is_empty() {
             if !matches!(name, "issue_list" | "issue_get") {
                 return Err(unknown_caller().to_string());
             }
-            return self.dispatch.call_readonly_issue_tool(name, args_json).await;
+            return self.dispatch.call_readonly_issue_tool(name, args).await;
         }
         let Some(me) = self.dispatch.session_for_token(token).await else {
             return Err(unknown_caller().to_string());
@@ -67,7 +67,7 @@ impl Mcp {
                 &[("mode", run_mode_label_zh(mode)), ("name", name)],
             ));
         }
-        self.dispatch.call_helper(me, name, args_json).await
+        self.dispatch.call_helper_in_mode(me, mode, name, args).await
     }
 }
 
@@ -109,13 +109,13 @@ impl McpHandler for Mcp {
     fn call_tool<'a>(&'a self, ctx: &'a RequestContext, name: &'a str, arguments: Value) -> v_oar::mcp::BoxFuture<'a, Result<ToolCallResult, RpcError>> {
         Box::pin(async move {
             let token = ctx.bearer_token.as_deref().unwrap_or("");
-            let args_json = serde_json::to_string(&arguments).unwrap_or_else(|_| "{}".to_string());
             let mut result = if token.is_empty() && self.dispatch.is_external_tool(name) {
+                let args_json = serde_json::to_string(&arguments).unwrap_or_else(|_| "{}".to_string());
                 self.dispatch
                     .call_external(self.home.as_deref(), name, &args_json, ctx.caller_hint.as_deref())
                     .await
             } else {
-                let called = self.dispatch_tool_for_token(ctx.bearer_token.as_deref(), name, &args_json).await;
+                let called = self.dispatch_tool_for_token(ctx.bearer_token.as_deref(), name, &arguments).await;
                 let mcp_p = &crate::agent::profile::prompts::runtime_prompts().mcp;
                 match called {
                     Ok(text) => ToolCallResult::text(text),
@@ -189,16 +189,13 @@ impl McpHandler for Mcp {
 }
 
 impl McpGateway for Mcp {
-    fn message_json(self: Arc<Self>, token: String, message_json: String) -> BoxFuture<'static, Option<String>> {
-        Box::pin(async move {
-            let ctx = RequestContext {
-                protocol_version: None,
-                meta: Default::default(),
-                bearer_token: (!token.is_empty()).then_some(token),
-                caller_hint: None,
-            };
-            dispatch_json(self.as_ref(), &ctx, &message_json).await.ok().flatten()
-        })
+    fn handle_http(
+        self: Arc<Self>,
+        headers: v_oar::mcp::HttpHeaders,
+        bearer_token: Option<String>,
+        body_json: String,
+    ) -> BoxFuture<'static, v_oar::mcp::HttpReply> {
+        Box::pin(async move { v_oar::mcp::dispatch_http(self.as_ref(), &headers, bearer_token, &body_json).await })
     }
 }
 

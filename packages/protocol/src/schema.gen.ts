@@ -3967,13 +3967,31 @@ export const MachineSessionAck = z.object({
   ok: z.boolean(),
   error: z.exactOptional(z.string()),
 }) satisfies Codec<T.MachineSessionAck>;
+export const MachineRespondPayload = z.discriminatedUnion("kind", [z.object({
+  kind: z.literal("permission_allow_once"),
+}), z.object({
+  kind: z.literal("permission_allow_always"),
+}), z.object({
+  kind: z.literal("permission_deny"),
+  message: z.exactOptional(z.string()),
+}), z.object({
+  kind: z.literal("interaction_select"),
+  option_id: z.string(),
+}), z.object({
+  kind: z.literal("interaction_select_many"),
+  option_ids: z.array(z.string()),
+}), z.object({
+  kind: z.literal("interaction_custom"),
+  text: z.string(),
+}), z.object({
+  kind: z.literal("interaction_cancel"),
+})]) satisfies Codec<T.MachineRespondPayload>;
 export const MachineSessionRespond = z.object({
   type: z.literal("session.respond"),
   requestId: z.string(),
   sessionId: z.string(),
   targetId: z.string(),
-  allow: z.boolean(),
-  answer: z.exactOptional(z.string()),
+  decision: MachineRespondPayload,
 }) satisfies Codec<T.MachineSessionRespond>;
 export const MachineSessionAttach = z.object({
   type: z.literal("session.attach"),

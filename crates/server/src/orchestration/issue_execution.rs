@@ -86,7 +86,7 @@ pub(crate) async fn dispatch_auto_reviews(board: &Board, runtime: &Runtime) {
     let Some(reviewer) = runtime.driver().reviewer_profile() else {
         return;
     };
-    let (issues, sessions) = match tokio::try_join!(board.issues(), board.sessions()) {
+    let (issues, sessions) = match board.issues_and_sessions().await {
         Ok(pair) => pair,
         Err(err) => {
             tracing::warn!(error = %err, "orchestration.issue_execution auto-review failed to load issues/sessions");

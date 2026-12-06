@@ -350,6 +350,21 @@ fn issue_stage_wants_user_decl() -> Decl {
     }
 }
 
+fn provider_default_base_urls_decl() -> Decl {
+    let mut text = String::from("export const PROVIDER_DEFAULT_BASE_URLS: Readonly<Record<ProviderConnectionAdapter, string>> = {\n");
+    for adapter in crate::contract::ProviderConnectionAdapter::ALL {
+        let key = serde_json::to_string(adapter.as_str()).expect("serialize provider adapter");
+        let url = serde_json::to_string(adapter.default_base_url()).expect("serialize provider default base url");
+        text.push_str(&format!("  {key}: {url},\n"));
+    }
+    text.push_str("};");
+    Decl {
+        name: "PROVIDER_DEFAULT_BASE_URLS".to_owned(),
+        text,
+        is_unit_enum: false,
+    }
+}
+
 /// The strings of `type X = "a" | "b";`, when that is all it is.
 fn string_union(decl: &str) -> Option<Vec<&str>> {
     let body = decl.split_once(" = ")?.1.strip_suffix(';')?;
@@ -412,6 +427,14 @@ fn shape_and_schema_files() -> Vec<(String, String)> {
             m.decls.insert(specs_pos, note_types_decl());
             m.decls.insert(specs_pos + 1, note_type_specs_decl());
             m.decls.push(base_date_range_separators_decl());
+        }
+        if m.name == "provider" {
+            let pos = m
+                .decls
+                .iter()
+                .position(|d| d.name == "ProviderConnectionAdapter")
+                .map_or(m.decls.len(), |i| i + 1);
+            m.decls.insert(pos, provider_default_base_urls_decl());
         }
     }
     fold_tags(&mut modules);

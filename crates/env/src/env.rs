@@ -337,6 +337,38 @@ pub const ENV_REGISTRY: &[EnvSpec] = &[
         description: "Bearer token override for CLI remote requests.",
     },
     EnvSpec {
+        name: "VIBEVALLEY_S3_ACCESS_KEY_ID",
+        kind: EnvType::String,
+        default: None,
+        secret: true,
+        scopes: &[EnvScope::Server],
+        description: "S3 access key ID override for object storage backend.",
+    },
+    EnvSpec {
+        name: "VIBEVALLEY_S3_ENDPOINT",
+        kind: EnvType::Url,
+        default: None,
+        secret: false,
+        scopes: &[EnvScope::Server],
+        description: "Custom S3-compatible endpoint URL for object storage backend.",
+    },
+    EnvSpec {
+        name: "VIBEVALLEY_S3_REGION",
+        kind: EnvType::String,
+        default: None,
+        secret: false,
+        scopes: &[EnvScope::Server],
+        description: "S3 region override for object storage backend.",
+    },
+    EnvSpec {
+        name: "VIBEVALLEY_S3_SECRET_ACCESS_KEY",
+        kind: EnvType::String,
+        default: None,
+        secret: true,
+        scopes: &[EnvScope::Server],
+        description: "S3 secret access key override for object storage backend.",
+    },
+    EnvSpec {
         name: "VIBEVALLEY_SANDBOX",
         kind: EnvType::Bool,
         default: Some("0"),
@@ -634,10 +666,19 @@ mod tests {
             assert!(!spec.description.is_empty(), "{} has no description", spec.name);
             assert!(seen.insert(spec.name), "duplicate ENV_REGISTRY entry: {}", spec.name);
         }
+        let mut canonical_managed = BTreeSet::new();
         for &canonical in CANONICAL_ENV_VARS {
             if canonical.starts_with("VIBEVALLEY_") || canonical.starts_with("DEEPSEEK_") || canonical == "GITHUB_TOKEN" {
                 assert!(seen.contains(canonical), "CANONICAL_ENV_VARS entry {canonical} missing from ENV_REGISTRY");
+                canonical_managed.insert(canonical);
             }
+        }
+        for spec in ENV_REGISTRY {
+            assert!(
+                canonical_managed.contains(spec.name),
+                "ENV_REGISTRY entry {} missing from CANONICAL_ENV_VARS",
+                spec.name
+            );
         }
     }
 

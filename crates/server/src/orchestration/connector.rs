@@ -13,8 +13,8 @@ use v_core::sync::{CancellationToken, Mutex};
 use vibevalley_core::channel::for_user;
 use vibevalley_core::i18n::t;
 use vibevalley_protocol::{
-    ApiError, BizCode, BoardSlice, ConnectorID, ConnectorStatus, Issue, IssueStageKind, Millis, Notify, Op, Outcome, Session, SessionPermissionDecision,
-    SessionRespondPermissionInput, SliceKind, StuckReason, ops,
+    ApiError, BizCode, BoardSlice, ConnectorID, ConnectorStatus, Issue, IssueStageKind, Millis, Notify, Op, Outcome, SessionPermissionDecision,
+    SessionRespondPermissionInput, StuckReason, ops,
 };
 
 use super::connector_digest::{
@@ -489,7 +489,11 @@ impl ConnectorWorkflow {
             let Some(issue) = derived.into_iter().next() else {
                 return;
             };
-            let channel_id = issue_top_channel(&self.chat, &issue, &sessions);
+            let channel_id = issue
+                .latest_session_id()
+                .and_then(|sid| sessions.iter().find(|s| &s.id == sid))
+                .and_then(|s| s.channel_id())
+                .map(|ch| self.chat.top_of(ch).id);
             let session_summary = (!report.summary.trim().is_empty())
                 .then_some(report.summary.as_str())
                 .or_else(|| session.last_run.as_ref().map(|r| r.summary.as_str()));
@@ -611,9 +615,9 @@ fn spawn_channel_feed(ctx: &Context, connector: Arc<Connector>, chat: Arc<Chat>)
         })
 }
 
-fn issue_top_channel(chat: &Chat, issue: &Issue, sessions: &[Session]) -> Option<String> {
+fn issue_top_channel(chat: &Chat, issue: &Issue, sessions: &[vibevalley_protocol::SessionView]) -> Option<String> {
     let sid = issue.latest_session_id()?;
-    let ch = sessions.iter().find(|s| &s.id == sid).and_then(|s| s.channel_id())?;
+    let ch = sessions.iter().find(|s| &s.id == sid).and_then(|s| s.channel.as_deref())?;
     Some(chat.top_of(ch).id)
 }
 
@@ -621,19 +625,23 @@ fn has_paired_push_target(connector: &Connector, notify: &NotifyRouter) -> bool 
     notify.options().push_targets.iter().any(|id| connector.is_paired(*id))
 }
 
-async fn process_board_slice_json(ctx: &Context, connector: &Connector, chat: &Chat, notify: &NotifyRouter, json: &str, require_published_seq: bool) {
+async fn process_board_slice(
+    ctx: &Context,
+    connector: &Connector,
+    chat: &Chat,
+    notify: &NotifyRouter,
+    board: &BoardSlice,
+    sessions: &[vibevalley_protocol::SessionView],
+    require_published_seq: bool,
+) {
     if connector.is_closing() || !has_paired_push_target(connector, notify) {
         return;
     }
-    let Ok(board) = serde_json::from_str::<BoardSlice>(json) else {
-        return;
-    };
     if require_published_seq && board.seq <= 0 {
         return;
     }
-    let sessions = ctx.service.session.all().await.unwrap_or_default();
     let now_ms = ctx.now();
-    let (events, settled) = notify.diff_board_issues(&board.issues, &sessions, now_ms, |issue| issue_top_channel(chat, issue, &sessions));
+    let (events, settled) = notify.diff_board_issues(&board.issues, sessions, now_ms, |issue| issue_top_channel(chat, issue, sessions));
     for settled_msg_id in settled {
         connector.withdraw_push_message_all(&settled_msg_id).await;
     }
@@ -651,7 +659,8 @@ async fn watch_board_events(
     mut connector_rx: watch::Receiver<u64>,
     cancel: CancellationToken,
 ) {
-    let mut board_rx: Option<watch::Receiver<Arc<str>>> = None;
+    let mut board_rx: Option<watch::Receiver<Arc<BoardSlice>>> = None;
+    let mut sessions_rx: Option<watch::Receiver<Arc<vibevalley_protocol::SessionsSlice>>> = None;
     loop {
         if connector.is_closing() {
             return;
@@ -661,6 +670,7 @@ async fn watch_board_events(
         let _ = connector_rx.borrow_and_update();
         if !has_paired_push_target(&connector, &notify) {
             board_rx = None;
+            sessions_rx = None;
             tokio::select! {
                 biased;
                 _ = cancel.cancelled() => return,
@@ -674,10 +684,13 @@ async fn watch_board_events(
         }
 
         if board_rx.is_none() {
-            let mut rx = ctx.feed.subscribe_json(SliceKind::Board);
-            let initial_json = rx.borrow_and_update().clone();
-            board_rx = Some(rx);
-            process_board_slice_json(&ctx, &connector, &chat, &notify, &initial_json, true).await;
+            let mut b_rx = ctx.feed.subscribe_typed::<BoardSlice>();
+            let mut s_rx = ctx.feed.subscribe_typed::<vibevalley_protocol::SessionsSlice>();
+            let initial_board = b_rx.borrow_and_update().clone();
+            let initial_sessions = s_rx.borrow_and_update().clone();
+            board_rx = Some(b_rx);
+            sessions_rx = Some(s_rx);
+            process_board_slice(&ctx, &connector, &chat, &notify, &initial_board, &initial_sessions.sessions, true).await;
             continue;
         }
 
@@ -705,13 +718,15 @@ async fn watch_board_events(
         }
         if !has_paired_push_target(&connector, &notify) {
             board_rx = None;
+            sessions_rx = None;
             continue;
         }
         let Some(rx) = board_rx.as_mut() else {
             continue;
         };
-        let json = rx.borrow_and_update().clone();
-        process_board_slice_json(&ctx, &connector, &chat, &notify, &json, false).await;
+        let board = rx.borrow_and_update().clone();
+        let sessions = sessions_rx.as_mut().map(|s| s.borrow_and_update().clone()).unwrap_or_default();
+        process_board_slice(&ctx, &connector, &chat, &notify, &board, &sessions.sessions, false).await;
     }
 }
 
