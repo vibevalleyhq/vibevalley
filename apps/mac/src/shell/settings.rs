@@ -157,7 +157,7 @@ impl Shell {
 
                 // Ends when the island drops (its settings sender closes) in `stop_island` or on quit.
                 v_core::rt::current_or_global_handle().spawn(async move {
-                    if let Some(ready) = server.ready_async() {
+                    if let Some(ready) = server.ready() {
                         ready.await;
                     }
                     let mut board_rx = server.subscribe_typed::<BoardSlice>();
@@ -171,7 +171,7 @@ impl Shell {
                          tx: tokio::sync::mpsc::UnboundedSender<Vec<vibevalley_protocol::Agent>>| {
                             v_core::rt::current_or_global_handle().spawn(async move {
                                 let env = srv
-                                    .call_with_async(
+                                    .call_with(
                                         vibevalley_server::gateway::bridge::CallerContext::local(),
                                         "agent.list".into(),
                                         serde_json::json!({}),

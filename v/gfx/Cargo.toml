@@ -9,7 +9,7 @@ description = "v framework 2D graphics: Vello-style sparse-strip Metal rasterize
 roxmltree = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
-v-core = { workspace = true }
+v-core = { path = "../core", default-features = false }
 
 [target.'cfg(target_os = "macos")'.dependencies]
 objc2 = "0.6.5"

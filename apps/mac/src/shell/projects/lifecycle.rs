@@ -364,7 +364,7 @@ impl Shell {
                 let mut any_mounted = false;
                 for root in repo_roots {
                     let env = Arc::clone(&server)
-                        .call_with_async(
+                        .call_with(
                             vibevalley_server::gateway::bridge::CallerContext::local(),
                             "repo.mount".into(),
                             json!({ "path": root.to_string_lossy() }),

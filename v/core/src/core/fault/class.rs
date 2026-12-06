@@ -1,5 +1,6 @@
 use std::borrow::Cow;
 use std::fmt;
+#[cfg(feature = "rt")]
 use std::io::ErrorKind;
 
 use serde::{Deserialize, Serialize};
@@ -130,12 +131,14 @@ impl Reportable for WireError {
     }
 }
 
+#[cfg(feature = "rt")]
 impl Reportable for crate::task::CronError {
     fn error_class(&self) -> ErrorClass {
         ErrorClass::InvalidInput
     }
 }
 
+#[cfg(feature = "rt")]
 impl Reportable for crate::queue::OutboxError {
     fn error_class(&self) -> ErrorClass {
         match self {
@@ -145,6 +148,7 @@ impl Reportable for crate::queue::OutboxError {
     }
 }
 
+#[cfg(feature = "rt")]
 impl Reportable for crate::fs::FsJsonError {
     fn error_class(&self) -> ErrorClass {
         match self {
@@ -154,6 +158,7 @@ impl Reportable for crate::fs::FsJsonError {
     }
 }
 
+#[cfg(feature = "rt")]
 impl Reportable for crate::process::ProcessError {
     fn error_class(&self) -> ErrorClass {
         match self {
@@ -164,6 +169,7 @@ impl Reportable for crate::process::ProcessError {
     }
 }
 
+#[cfg(feature = "rt")]
 impl Reportable for crate::storage::StorageError {
     fn error_class(&self) -> ErrorClass {
         match self {
@@ -175,6 +181,7 @@ impl Reportable for crate::storage::StorageError {
     }
 }
 
+#[cfg(feature = "rt")]
 impl Reportable for crate::storage::CasError {
     fn error_class(&self) -> ErrorClass {
         match self {
@@ -184,6 +191,7 @@ impl Reportable for crate::storage::CasError {
     }
 }
 
+#[cfg(feature = "rt")]
 impl Reportable for crate::storage::StageError {
     fn error_class(&self) -> ErrorClass {
         match self {

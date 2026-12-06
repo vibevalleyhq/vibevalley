@@ -96,7 +96,7 @@ impl Shell {
         };
         let currently_enabled = self.workspace.terminal_hooks.is_workspace_hook_enabled(Some(&root), hook_id);
         self.workspace.terminal_hooks.set_workspace_hook_enabled(&root, hook_id, !currently_enabled);
-        self.save_terminal_hooks_async(cx);
+        self.save_terminal_hooks(cx);
         let terminal_ids = self.workspace.ws.project(pid).map(|p| p.layout.terminal_ids()).unwrap_or_default();
         for tid in terminal_ids {
             self.apply_terminal_hook_change(pid, &tid, cx);
@@ -150,7 +150,7 @@ impl Shell {
         }
     }
 
-    fn save_terminal_hooks_async(&self, cx: &mut Context<Self>) {
+    fn save_terminal_hooks(&self, cx: &mut Context<Self>) {
         let Some(store) = self.workspace.store.clone() else { return };
         let config = self.workspace.terminal_hooks.clone();
         Self::bg_tokio(

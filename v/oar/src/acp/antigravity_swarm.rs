@@ -10,6 +10,7 @@ use std::fs::File;
 use std::io::{Read, Seek, SeekFrom};
 use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use std::time::{Duration, Instant, SystemTime};
 
 use serde::Deserialize;
@@ -27,12 +28,19 @@ const TOOL_SUMMARY_CAP: usize = 200;
 const BOARD_READ_CAP: usize = 4 * 1024 * 1024;
 const WORKTREE_DIFF_TTL: Duration = Duration::from_secs(5);
 
-fn read_worktree_diff_stats(workspace: &str) -> Option<(u64, u64)> {
-    let dir = Path::new(workspace);
-    if !dir.is_dir() {
+#[derive(Debug, Clone, Copy)]
+struct DiffCacheEntry {
+    refreshed_at: Option<Instant>,
+    inflight: bool,
+    stats: Option<(u64, u64)>,
+}
+
+async fn read_worktree_diff_stats(workspace: PathBuf) -> Option<(u64, u64)> {
+    if !v_core::fs::metadata(&workspace).await.is_ok_and(|m| m.is_dir()) {
         return None;
     }
-    let changes = v_core::git::Repo::discover_blocking(dir).ok()??.line_changes_blocking().ok()?;
+    let repo = v_core::git::Repo::discover(&workspace).await.ok()??;
+    let changes = repo.line_changes().await.ok()?;
     Some((u64::from(changes.added), u64::from(changes.removed)))
 }
 
@@ -352,7 +360,7 @@ pub(crate) struct SwarmReader {
     board_head: Vec<u8>,
     board_messages: VecDeque<SwarmMessage>,
     board_total: u64,
-    diff_cache: HashMap<String, (Instant, Option<(u64, u64)>)>,
+    diff_cache: Arc<v_core::sync::Mutex<HashMap<String, DiffCacheEntry>>>,
 }
 
 impl SwarmReader {
@@ -373,7 +381,7 @@ impl SwarmReader {
             board_head: Vec::new(),
             board_messages: VecDeque::new(),
             board_total: 0,
-            diff_cache: HashMap::new(),
+            diff_cache: Arc::new(v_core::sync::Mutex::new(HashMap::new())),
         }
     }
 
@@ -602,14 +610,37 @@ impl SwarmReader {
             let Some(ws) = member.workspace.as_deref().filter(|_| isolated) else {
                 continue;
             };
-            let stats = match self.diff_cache.get(ws) {
-                Some((at, cached)) if now.duration_since(*at) < WORKTREE_DIFF_TTL => *cached,
-                _ => {
-                    let fresh = read_worktree_diff_stats(ws);
-                    self.diff_cache.insert(ws.to_string(), (now, fresh));
-                    fresh
+            let (stats, should_refresh) = {
+                let mut cache = self.diff_cache.lock();
+                let entry = cache.entry(ws.to_string()).or_insert(DiffCacheEntry {
+                    refreshed_at: None,
+                    inflight: false,
+                    stats: None,
+                });
+                let fresh = entry.refreshed_at.is_some_and(|at| now.duration_since(at) < WORKTREE_DIFF_TTL);
+                let spawn = !fresh && !entry.inflight;
+                if spawn {
+                    entry.inflight = true;
                 }
+                (entry.stats, spawn)
             };
+            if should_refresh {
+                let cache = Arc::clone(&self.diff_cache);
+                let key = ws.to_string();
+                let workspace_path = PathBuf::from(ws);
+                v_core::rt::current_or_global_handle().spawn(async move {
+                    let fresh = read_worktree_diff_stats(workspace_path).await;
+                    let mut guard = cache.lock();
+                    guard.insert(
+                        key,
+                        DiffCacheEntry {
+                            refreshed_at: Some(Instant::now()),
+                            inflight: false,
+                            stats: fresh,
+                        },
+                    );
+                });
+            }
             if let Some((added, removed)) = stats {
                 member.diff_added = Some(added);
                 member.diff_removed = Some(removed);

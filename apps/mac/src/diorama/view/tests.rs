@@ -107,94 +107,100 @@ fn regression_folded_phone_fits_3x2_icon_grid_and_unfolded_fits_handset_plus_cha
 
 #[test]
 fn regression_dropping_diorama_bridge_and_task_releases_all_slice_watches() {
-    use std::collections::BTreeSet;
-    use std::sync::Arc;
-    use std::time::Duration;
+    v_core::testing::async_test(async {
+        use std::collections::BTreeSet;
+        use std::sync::Arc;
+        use std::time::Duration;
 
-    use tokio::sync::Notify;
-    use v_core::sync::Mutex;
-    use vibevalley_protocol::SliceKind;
-    use vibevalley_server::gateway::bridge::fake::{FakeServer, empty_bundle};
+        use tokio::sync::Notify;
+        use v_core::sync::Mutex;
+        use vibevalley_protocol::SliceKind;
+        use vibevalley_server::gateway::bridge::fake::{FakeServer, empty_bundle};
 
-    const DIORAMA_SLICES: &[SliceKind] = &[SliceKind::Farm, SliceKind::Board, SliceKind::Sessions, SliceKind::Inbox, SliceKind::Collab];
+        const DIORAMA_SLICES: &[SliceKind] = &[SliceKind::Farm, SliceKind::Board, SliceKind::Sessions, SliceKind::Inbox, SliceKind::Collab];
 
-    let fake = Arc::new(FakeServer::from_bundle(empty_bundle(1)));
+        let fake = Arc::new(FakeServer::from_bundle(empty_bundle(1)));
 
-    for visit in 0..3 {
-        let seen_topics = Arc::new(Mutex::new(BTreeSet::new()));
-        let notify = Arc::new(Notify::new());
-        let stop_next = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        for visit in 0..3 {
+            let seen_topics = Arc::new(Mutex::new(BTreeSet::new()));
+            let notify = Arc::new(Notify::new());
+            let stop_next = Arc::new(std::sync::atomic::AtomicBool::new(false));
 
-        let task_topics = seen_topics.clone();
-        let task_notify = notify.clone();
-        let task_stop = stop_next.clone();
-        let server: Arc<dyn vibevalley_server::gateway::bridge::Server> = fake.clone();
-        let pump_handle = v_core::rt::current_or_global_handle().spawn(async move {
-            pump_diorama_slices(server, move |slice| {
-                let name = match slice {
-                    DioramaSlice::Farm(_) => "farm",
-                    DioramaSlice::Board(_) => "board",
-                    DioramaSlice::Sessions(_) => "sessions",
-                    DioramaSlice::Inbox(_) => "inbox",
-                    DioramaSlice::Collab(_) => "collab",
-                };
-                task_topics.lock().insert(name);
-                task_notify.notify_waiters();
-                !task_stop.load(std::sync::atomic::Ordering::Acquire)
+            let task_topics = seen_topics.clone();
+            let task_notify = notify.clone();
+            let task_stop = stop_next.clone();
+            let server: Arc<dyn vibevalley_server::gateway::bridge::Server> = fake.clone();
+            let pump_handle = v_core::rt::current_or_global_handle().spawn(async move {
+                pump_diorama_slices(server, move |slice| {
+                    let name = match slice {
+                        DioramaSlice::Farm(_) => "farm",
+                        DioramaSlice::Board(_) => "board",
+                        DioramaSlice::Sessions(_) => "sessions",
+                        DioramaSlice::Inbox(_) => "inbox",
+                        DioramaSlice::Collab(_) => "collab",
+                    };
+                    task_topics.lock().insert(name);
+                    task_notify.notify_waiters();
+                    !task_stop.load(std::sync::atomic::Ordering::Acquire)
+                })
+                .await;
+            });
+
+            (async {
+                v_core::task::timeout(Duration::from_secs(3), async {
+                    loop {
+                        let notified = notify.notified();
+                        tokio::pin!(notified);
+                        notified.as_mut().enable();
+                        if seen_topics.lock().len() == DIORAMA_SLICES.len() {
+                            return;
+                        }
+                        notified.await;
+                    }
+                })
+                .await
+            })
+            .await
+            .expect("all 5 diorama slices should deliver initial frames");
+
+            for slice in DIORAMA_SLICES {
+                assert_eq!(fake.slice_watchers(*slice), 1, "visit {visit}: expected active watcher for {slice:?}");
+            }
+
+            if visit % 2 == 0 {
+                stop_next.store(true, std::sync::atomic::Ordering::Release);
+                fake.swap_bundle(empty_bundle((visit + 2) as i64));
+                (async {
+                    v_core::task::timeout(Duration::from_secs(3), pump_handle)
+                        .await
+                        .expect("slice pump task should exit once apply returns false")
+                        .expect("slice pump task should not panic");
+                })
+                .await;
+            } else {
+                pump_handle.abort();
+                (async {
+                    let _ = v_core::task::timeout(Duration::from_secs(1), pump_handle).await;
+                })
+                .await;
+            }
+
+            (async {
+                v_core::task::timeout(Duration::from_secs(3), async {
+                    let mut yields = 0usize;
+                    while DIORAMA_SLICES.iter().any(|slice| fake.slice_watchers(*slice) != 0) {
+                        if yields < 64 {
+                            yields += 1;
+                            tokio::task::yield_now().await;
+                        } else {
+                            v_core::task::sleep(Duration::from_millis(1)).await;
+                        }
+                    }
+                })
+                .await
+                .expect("all 5 FakeServer slice watchers should drop to 0");
             })
             .await;
-        });
-
-        v_core::rt::block_on(async {
-            v_core::task::timeout(Duration::from_secs(3), async {
-                loop {
-                    let notified = notify.notified();
-                    tokio::pin!(notified);
-                    notified.as_mut().enable();
-                    if seen_topics.lock().len() == DIORAMA_SLICES.len() {
-                        return;
-                    }
-                    notified.await;
-                }
-            })
-            .await
-        })
-        .expect("all 5 diorama slices should deliver initial frames");
-
-        for slice in DIORAMA_SLICES {
-            assert_eq!(fake.slice_watchers(*slice), 1, "visit {visit}: expected active watcher for {slice:?}");
         }
-
-        if visit % 2 == 0 {
-            stop_next.store(true, std::sync::atomic::Ordering::Release);
-            fake.swap_bundle(empty_bundle((visit + 2) as i64));
-            v_core::rt::block_on(async {
-                v_core::task::timeout(Duration::from_secs(3), pump_handle)
-                    .await
-                    .expect("slice pump task should exit once apply returns false")
-                    .expect("slice pump task should not panic");
-            });
-        } else {
-            pump_handle.abort();
-            v_core::rt::block_on(async {
-                let _ = v_core::task::timeout(Duration::from_secs(1), pump_handle).await;
-            });
-        }
-
-        v_core::rt::block_on(async {
-            v_core::task::timeout(Duration::from_secs(3), async {
-                let mut yields = 0usize;
-                while DIORAMA_SLICES.iter().any(|slice| fake.slice_watchers(*slice) != 0) {
-                    if yields < 64 {
-                        yields += 1;
-                        tokio::task::yield_now().await;
-                    } else {
-                        v_core::task::sleep(Duration::from_millis(1)).await;
-                    }
-                }
-            })
-            .await
-            .expect("all 5 FakeServer slice watchers should drop to 0");
-        });
-    }
+    });
 }

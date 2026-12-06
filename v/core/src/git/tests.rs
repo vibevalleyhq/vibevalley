@@ -83,25 +83,8 @@ impl Fixture {
         self.root().join(path).exists()
     }
 
-    fn entry(&self, path: &str) -> Option<StatusEntry> {
-        self.repo.status_blocking().unwrap().entries.into_iter().find(|e| e.path == Path::new(path))
-    }
-
     async fn fetch_entry(&self, path: &str) -> Option<StatusEntry> {
         self.repo.status().await.unwrap().entries.into_iter().find(|e| e.path == Path::new(path))
-    }
-
-    fn states(&self) -> Vec<(String, Change, Change)> {
-        let mut all: Vec<_> = self
-            .repo
-            .status_blocking()
-            .unwrap()
-            .entries
-            .into_iter()
-            .map(|e| (e.path.to_string_lossy().into_owned(), e.index, e.worktree))
-            .collect();
-        all.sort_by(|a, b| a.0.cmp(&b.0));
-        all
     }
 
     async fn fetch_states(&self) -> Vec<(String, Change, Change)> {
@@ -152,373 +135,388 @@ fn discover() {
 
 #[test]
 fn status_before_first_commit() {
-    let f = Fixture::empty();
-    let status = f.repo.status_blocking().unwrap();
-    assert_eq!(status.branch.as_deref(), Some("main"));
-    assert_eq!(status.head, None);
-    assert!(status.entries.is_empty());
+    crate::testing::async_test(async {
+        let f = Fixture::empty();
+        let status = f.repo.status().await.unwrap();
+        assert_eq!(status.branch.as_deref(), Some("main"));
+        assert_eq!(status.head, None);
+        assert!(status.entries.is_empty());
 
-    f.write(CHINESE, "内容\n");
-    f.write("staged.txt", "x\n");
-    f.repo.stage_blocking(&paths(&["staged.txt"])).unwrap();
-    assert_eq!(
-        f.states(),
-        vec![
-            ("staged.txt".to_string(), Change::Added, Change::Unmodified),
-            (CHINESE.to_string(), Change::Unmodified, Change::Untracked),
-        ]
-    );
-    assert_eq!(crate::git::cmd::block_on(f.repo.head()).unwrap(), None);
-    assert!(f.repo.log_blocking(None, 0, 10).unwrap().is_empty());
+        f.write(CHINESE, "内容\n");
+        f.write("staged.txt", "x\n");
+        f.repo.stage(&paths(&["staged.txt"])).await.unwrap();
+        assert_eq!(
+            f.fetch_states().await,
+            vec![
+                ("staged.txt".to_string(), Change::Added, Change::Unmodified),
+                (CHINESE.to_string(), Change::Unmodified, Change::Untracked),
+            ]
+        );
+        assert_eq!(f.repo.head().await.unwrap(), None);
+        assert!(f.repo.log(None, 0, 10).await.unwrap().is_empty());
 
-    f.repo.unstage_blocking(&paths(&["staged.txt"])).unwrap();
-    assert_eq!(f.entry("staged.txt").unwrap().worktree, Change::Untracked);
+        f.repo.unstage(&paths(&["staged.txt"])).await.unwrap();
+        assert_eq!(f.fetch_entry("staged.txt").await.unwrap().worktree, Change::Untracked);
+    });
 }
 
 #[test]
 fn status_reports_every_kind_of_change() {
-    let f = Fixture::new();
-    let status = f.repo.status_blocking().unwrap();
-    assert_eq!(status.branch.as_deref(), Some("main"));
-    assert_eq!(status.head, crate::git::cmd::block_on(f.repo.head()).unwrap());
-    assert_eq!(status.upstream, None);
-    assert!(status.entries.is_empty());
+    crate::testing::async_test(async {
+        let f = Fixture::new();
+        let status = f.repo.status().await.unwrap();
+        assert_eq!(status.branch.as_deref(), Some("main"));
+        assert_eq!(status.head, f.repo.head().await.unwrap());
+        assert_eq!(status.upstream, None);
+        assert!(status.entries.is_empty());
 
-    f.write("a.txt", "changed\n");
-    f.write(SPACED, "one\ntwo\nthree\nfour\n");
-    f.repo.stage_blocking(&paths(&[SPACED])).unwrap();
-    f.write(SPACED, "one\ntwo\nthree\nfour\nfive\n");
-    f.git(&["mv", CHINESE, "文档/改名 后.md"]);
-    f.write("新 文件.txt", "untracked\n");
-    f.write("gone.txt", "x\n");
-    f.git(&["add", "gone.txt"]);
-    f.git(&["commit", "-q", "-m", "add gone", "--", "gone.txt"]);
-    fs::remove_file(f.root().join("gone.txt")).unwrap();
+        f.write("a.txt", "changed\n");
+        f.write(SPACED, "one\ntwo\nthree\nfour\n");
+        f.repo.stage(&paths(&[SPACED])).await.unwrap();
+        f.write(SPACED, "one\ntwo\nthree\nfour\nfive\n");
+        f.git(&["mv", CHINESE, "文档/改名 后.md"]);
+        f.write("新 文件.txt", "untracked\n");
+        f.write("gone.txt", "x\n");
+        f.git(&["add", "gone.txt"]);
+        f.git(&["commit", "-q", "-m", "add gone", "--", "gone.txt"]);
+        fs::remove_file(f.root().join("gone.txt")).unwrap();
 
-    assert_eq!(
-        f.states(),
-        vec![
-            ("a.txt".to_string(), Change::Unmodified, Change::Modified),
-            (SPACED.to_string(), Change::Modified, Change::Modified),
-            ("gone.txt".to_string(), Change::Unmodified, Change::Deleted),
-            ("文档/改名 后.md".to_string(), Change::Renamed, Change::Unmodified),
-            ("新 文件.txt".to_string(), Change::Unmodified, Change::Untracked),
-        ]
-    );
-    let renamed = f.entry("文档/改名 后.md").unwrap();
-    assert_eq!(renamed.orig_path, Some(PathBuf::from(CHINESE)));
+        assert_eq!(
+            f.fetch_states().await,
+            vec![
+                ("a.txt".to_string(), Change::Unmodified, Change::Modified),
+                (SPACED.to_string(), Change::Modified, Change::Modified),
+                ("gone.txt".to_string(), Change::Unmodified, Change::Deleted),
+                ("文档/改名 后.md".to_string(), Change::Renamed, Change::Unmodified),
+                ("新 文件.txt".to_string(), Change::Unmodified, Change::Untracked),
+            ]
+        );
+        let renamed = f.fetch_entry("文档/改名 后.md").await.unwrap();
+        assert_eq!(renamed.orig_path, Some(PathBuf::from(CHINESE)));
+    });
 }
 
 #[test]
 fn status_detached_head_and_upstream_counts() {
-    let f = Fixture::new();
-    let head = crate::git::cmd::block_on(f.repo.head()).unwrap().unwrap();
-    f.git(&["checkout", "-q", "--detach"]);
-    let status = f.repo.status_blocking().unwrap();
-    assert_eq!(status.branch, None);
-    assert_eq!(status.head.as_deref(), Some(head.as_str()));
-    f.git(&["checkout", "-q", "main"]);
+    crate::testing::async_test(async {
+        let f = Fixture::new();
+        let head = f.repo.head().await.unwrap().unwrap();
+        f.git(&["checkout", "-q", "--detach"]);
+        let status = f.repo.status().await.unwrap();
+        assert_eq!(status.branch, None);
+        assert_eq!(status.head.as_deref(), Some(head.as_str()));
+        f.git(&["checkout", "-q", "main"]);
 
-    let clone_dir = tempfile::tempdir().unwrap();
-    let clone_path = clone_dir.path().join("clone");
-    git_in(clone_dir.path(), &["clone", "-q", f.root().to_str().unwrap(), clone_path.to_str().unwrap()]);
-    let clone = Repo::discover_blocking(&clone_path).unwrap().unwrap();
-    fs::write(clone_path.join("local.txt"), "x\n").unwrap();
-    clone.stage_blocking(&paths(&["local.txt"])).unwrap();
-    clone.commit_blocking("local work").unwrap();
-    f.write("upstream1.txt", "x\n");
-    f.git(&["add", "-A"]);
-    f.git(&["commit", "-q", "-m", "upstream 1"]);
-    f.write("upstream2.txt", "x\n");
-    f.git(&["add", "-A"]);
-    f.git(&["commit", "-q", "-m", "upstream 2"]);
-    git_in(&clone_path, &["fetch", "-q"]);
+        let clone_dir = tempfile::tempdir().unwrap();
+        let clone_path = clone_dir.path().join("clone");
+        git_in(clone_dir.path(), &["clone", "-q", f.root().to_str().unwrap(), clone_path.to_str().unwrap()]);
+        let clone = Repo::discover_blocking(&clone_path).unwrap().unwrap();
+        fs::write(clone_path.join("local.txt"), "x\n").unwrap();
+        clone.stage(&paths(&["local.txt"])).await.unwrap();
+        clone.commit("local work").await.unwrap();
+        f.write("upstream1.txt", "x\n");
+        f.git(&["add", "-A"]);
+        f.git(&["commit", "-q", "-m", "upstream 1"]);
+        f.write("upstream2.txt", "x\n");
+        f.git(&["add", "-A"]);
+        f.git(&["commit", "-q", "-m", "upstream 2"]);
+        git_in(&clone_path, &["fetch", "-q"]);
 
-    let status = clone.status_blocking().unwrap();
-    assert_eq!(status.upstream.as_deref(), Some("origin/main"));
-    assert_eq!((status.ahead, status.behind), (1, 2));
+        let status = clone.status().await.unwrap();
+        assert_eq!(status.upstream.as_deref(), Some("origin/main"));
+        assert_eq!((status.ahead, status.behind), (1, 2));
 
-    let branches = clone.branches_blocking().unwrap();
-    let names: Vec<_> = branches.iter().map(|b| (b.name.as_str(), b.is_remote, b.is_head)).collect();
-    assert_eq!(names, vec![("main", false, true), ("origin/main", true, false)]);
-    assert_eq!(branches[0].upstream.as_deref(), Some("origin/main"));
-    assert_eq!(branches[1].tip, crate::git::cmd::block_on(f.repo.head()).unwrap().unwrap());
+        let branches = clone.branches_blocking().unwrap();
+        let names: Vec<_> = branches.iter().map(|b| (b.name.as_str(), b.is_remote, b.is_head)).collect();
+        assert_eq!(names, vec![("main", false, true), ("origin/main", true, false)]);
+        assert_eq!(branches[0].upstream.as_deref(), Some("origin/main"));
+        assert_eq!(branches[1].tip, f.repo.head().await.unwrap().unwrap());
+    });
 }
 
 #[test]
 fn diff_unstaged_and_staged_line_numbers() {
-    let f = Fixture::new();
-    let mut text = numbered(30);
-    text = text.replace("line 5\n", "line five\n").replace("line 25\n", "line 25\nextra\n");
-    f.write("a.txt", text);
+    crate::testing::async_test(async {
+        let f = Fixture::new();
+        let mut text = numbered(30);
+        text = text.replace("line 5\n", "line five\n").replace("line 25\n", "line 25\nextra\n");
+        f.write("a.txt", text);
 
-    let file = one(f.repo.diff_blocking(&DiffTarget::Unstaged, None).unwrap());
-    assert_eq!(file.old_path.as_deref(), Some(Path::new("a.txt")));
-    assert_eq!(file.new_path.as_deref(), Some(Path::new("a.txt")));
-    assert_eq!(file.change, Change::Modified);
-    assert!(!file.binary);
-    assert_eq!((file.added, file.removed), (2, 1));
-    assert_eq!(file.hunks.len(), 2);
+        let file = one(f.repo.diff(&DiffTarget::Unstaged, None).await.unwrap());
+        assert_eq!(file.old_path.as_deref(), Some(Path::new("a.txt")));
+        assert_eq!(file.new_path.as_deref(), Some(Path::new("a.txt")));
+        assert_eq!(file.change, Change::Modified);
+        assert!(!file.binary);
+        assert_eq!((file.added, file.removed), (2, 1));
+        assert_eq!(file.hunks.len(), 2);
 
-    let first = &file.hunks[0];
-    assert_eq!((first.old_start, first.old_lines, first.new_start, first.new_lines), (2, 7, 2, 7));
-    assert!(first.header.starts_with("@@ -2,7 +2,7 @@"));
-    let removed = first.lines.iter().find(|l| l.kind == LineKind::Removed).unwrap();
-    let added = first.lines.iter().find(|l| l.kind == LineKind::Added).unwrap();
-    assert_eq!((removed.old_no, removed.new_no, removed.text.as_str()), (Some(5), None, "line 5"));
-    assert_eq!((added.old_no, added.new_no, added.text.as_str()), (None, Some(5), "line five"));
-    assert_eq!(removed.emphasis, vec![5..6]);
-    assert_eq!(added.emphasis, vec![5..9]);
-    let context = &first.lines[0];
-    assert_eq!((context.kind, context.old_no, context.new_no), (LineKind::Context, Some(2), Some(2)));
+        let first = &file.hunks[0];
+        assert_eq!((first.old_start, first.old_lines, first.new_start, first.new_lines), (2, 7, 2, 7));
+        assert!(first.header.starts_with("@@ -2,7 +2,7 @@"));
+        let removed = first.lines.iter().find(|l| l.kind == LineKind::Removed).unwrap();
+        let added = first.lines.iter().find(|l| l.kind == LineKind::Added).unwrap();
+        assert_eq!((removed.old_no, removed.new_no, removed.text.as_str()), (Some(5), None, "line 5"));
+        assert_eq!((added.old_no, added.new_no, added.text.as_str()), (None, Some(5), "line five"));
+        assert_eq!(removed.emphasis, vec![5..6]);
+        assert_eq!(added.emphasis, vec![5..9]);
+        let context = &first.lines[0];
+        assert_eq!((context.kind, context.old_no, context.new_no), (LineKind::Context, Some(2), Some(2)));
 
-    let second = &file.hunks[1];
-    let extra = second.lines.iter().find(|l| l.kind == LineKind::Added).unwrap();
-    assert_eq!((extra.new_no, extra.text.as_str()), (Some(26), "extra"));
-    assert!(extra.emphasis.is_empty());
-    let after = second.lines.iter().find(|l| l.text == "line 26").unwrap();
-    assert_eq!((after.old_no, after.new_no), (Some(26), Some(27)));
+        let second = &file.hunks[1];
+        let extra = second.lines.iter().find(|l| l.kind == LineKind::Added).unwrap();
+        assert_eq!((extra.new_no, extra.text.as_str()), (Some(26), "extra"));
+        assert!(extra.emphasis.is_empty());
+        let after = second.lines.iter().find(|l| l.text == "line 26").unwrap();
+        assert_eq!((after.old_no, after.new_no), (Some(26), Some(27)));
 
-    assert!(f.repo.diff_blocking(&DiffTarget::Staged, None).unwrap().is_empty());
-    f.repo.stage_blocking(&paths(&["a.txt"])).unwrap();
-    assert!(f.repo.diff_blocking(&DiffTarget::Unstaged, None).unwrap().is_empty());
-    assert_eq!(one(f.repo.diff_blocking(&DiffTarget::Staged, None).unwrap()), file);
+        assert!(f.repo.diff(&DiffTarget::Staged, None).await.unwrap().is_empty());
+        f.repo.stage(&paths(&["a.txt"])).await.unwrap();
+        assert!(f.repo.diff(&DiffTarget::Unstaged, None).await.unwrap().is_empty());
+        assert_eq!(one(f.repo.diff(&DiffTarget::Staged, None).await.unwrap()), file);
+    });
 }
 
 #[test]
 fn diff_new_deleted_renamed_binary_and_no_newline() {
-    let f = Fixture::new();
-    f.write("bin.dat", [0u8, 159, 146, 150, 0, 1, 2, 3]);
-    f.git(&["add", "-A"]);
-    f.git(&["commit", "-q", "-m", "binary"]);
+    crate::testing::async_test(async {
+        let f = Fixture::new();
+        f.write("bin.dat", [0u8, 159, 146, 150, 0, 1, 2, 3]);
+        f.git(&["add", "-A"]);
+        f.git(&["commit", "-q", "-m", "binary"]);
 
-    f.write("bin.dat", [9u8, 0, 0, 7, 255, 254]);
-    f.write("新 文件.txt", "alpha\nbeta");
-    fs::remove_file(f.root().join("a.txt")).unwrap();
-    f.git(&["mv", SPACED, "dir with space/renamed file.txt"]);
-    f.write("dir with space/renamed file.txt", "one\ntwo\nthree\nfour");
-    f.write(CHINESE, "第一行\n第二行改\n");
-    f.git(&["add", "-A"]);
+        f.write("bin.dat", [9u8, 0, 0, 7, 255, 254]);
+        f.write("新 文件.txt", "alpha\nbeta");
+        fs::remove_file(f.root().join("a.txt")).unwrap();
+        f.git(&["mv", SPACED, "dir with space/renamed file.txt"]);
+        f.write("dir with space/renamed file.txt", "one\ntwo\nthree\nfour");
+        f.write(CHINESE, "第一行\n第二行改\n");
+        f.git(&["add", "-A"]);
 
-    let diffs = f.repo.diff_blocking(&DiffTarget::Staged, None).unwrap();
-    let by_change = |change: Change| diffs.iter().find(|d| d.change == change).unwrap();
-    assert_eq!(diffs.len(), 5);
+        let diffs = f.repo.diff(&DiffTarget::Staged, None).await.unwrap();
+        let by_change = |change: Change| diffs.iter().find(|d| d.change == change).unwrap();
+        assert_eq!(diffs.len(), 5);
 
-    let added = by_change(Change::Added);
-    assert_eq!(added.old_path, None);
-    assert_eq!(added.new_path.as_deref(), Some(Path::new("新 文件.txt")));
-    assert_eq!((added.added, added.removed), (2, 0));
-    let kinds: Vec<_> = added.hunks[0].lines.iter().map(|l| l.kind).collect();
-    assert_eq!(kinds, vec![LineKind::Added, LineKind::Added, LineKind::NoNewline]);
-    assert_eq!(added.hunks[0].lines[1].new_no, Some(2));
-    assert_eq!((added.hunks[0].old_start, added.hunks[0].old_lines), (0, 0));
+        let added = by_change(Change::Added);
+        assert_eq!(added.old_path, None);
+        assert_eq!(added.new_path.as_deref(), Some(Path::new("新 文件.txt")));
+        assert_eq!((added.added, added.removed), (2, 0));
+        let kinds: Vec<_> = added.hunks[0].lines.iter().map(|l| l.kind).collect();
+        assert_eq!(kinds, vec![LineKind::Added, LineKind::Added, LineKind::NoNewline]);
+        assert_eq!(added.hunks[0].lines[1].new_no, Some(2));
+        assert_eq!((added.hunks[0].old_start, added.hunks[0].old_lines), (0, 0));
 
-    let deleted = by_change(Change::Deleted);
-    assert_eq!(deleted.old_path.as_deref(), Some(Path::new("a.txt")));
-    assert_eq!(deleted.new_path, None);
-    assert_eq!((deleted.added, deleted.removed), (0, 30));
-    assert_eq!(deleted.hunks[0].lines[29].old_no, Some(30));
+        let deleted = by_change(Change::Deleted);
+        assert_eq!(deleted.old_path.as_deref(), Some(Path::new("a.txt")));
+        assert_eq!(deleted.new_path, None);
+        assert_eq!((deleted.added, deleted.removed), (0, 30));
+        assert_eq!(deleted.hunks[0].lines[29].old_no, Some(30));
 
-    let renamed = by_change(Change::Renamed);
-    assert_eq!(renamed.old_path.as_deref(), Some(Path::new(SPACED)));
-    assert_eq!(renamed.new_path.as_deref(), Some(Path::new("dir with space/renamed file.txt")));
-    assert_eq!(texts(&renamed.hunks[0], LineKind::Added), vec!["four"]);
-    assert_eq!(renamed.hunks[0].lines.last().unwrap().kind, LineKind::NoNewline);
+        let renamed = by_change(Change::Renamed);
+        assert_eq!(renamed.old_path.as_deref(), Some(Path::new(SPACED)));
+        assert_eq!(renamed.new_path.as_deref(), Some(Path::new("dir with space/renamed file.txt")));
+        assert_eq!(texts(&renamed.hunks[0], LineKind::Added), vec!["four"]);
+        assert_eq!(renamed.hunks[0].lines.last().unwrap().kind, LineKind::NoNewline);
 
-    let binary = diffs.iter().find(|d| d.binary).unwrap();
-    assert_eq!(binary.new_path.as_deref(), Some(Path::new("bin.dat")));
-    assert_eq!(binary.change, Change::Modified);
-    assert!(binary.hunks.is_empty());
+        let binary = diffs.iter().find(|d| d.binary).unwrap();
+        assert_eq!(binary.new_path.as_deref(), Some(Path::new("bin.dat")));
+        assert_eq!(binary.change, Change::Modified);
+        assert!(binary.hunks.is_empty());
 
-    let chinese = diffs.iter().find(|d| d.new_path.as_deref() == Some(Path::new(CHINESE))).unwrap();
-    let hunk = &chinese.hunks[0];
-    assert_eq!(texts(hunk, LineKind::Removed), vec!["第二行"]);
-    assert_eq!(texts(hunk, LineKind::Added), vec!["第二行改"]);
-    let added_line = hunk.lines.iter().find(|l| l.kind == LineKind::Added).unwrap();
-    assert_eq!(&added_line.text[added_line.emphasis[0].clone()], "改");
+        let chinese = diffs.iter().find(|d| d.new_path.as_deref() == Some(Path::new(CHINESE))).unwrap();
+        let hunk = &chinese.hunks[0];
+        assert_eq!(texts(hunk, LineKind::Removed), vec!["第二行"]);
+        assert_eq!(texts(hunk, LineKind::Added), vec!["第二行改"]);
+        let added_line = hunk.lines.iter().find(|l| l.kind == LineKind::Added).unwrap();
+        assert_eq!(&added_line.text[added_line.emphasis[0].clone()], "改");
 
-    // A pure rename has no hunks at all.
-    f.git(&["commit", "-q", "-m", "changes"]);
-    f.git(&["mv", CHINESE, "文档/新名字.md"]);
-    let pure = one(f.repo.diff_blocking(&DiffTarget::Staged, None).unwrap());
-    assert_eq!(pure.change, Change::Renamed);
-    assert_eq!(pure.old_path.as_deref(), Some(Path::new(CHINESE)));
-    assert_eq!(pure.new_path.as_deref(), Some(Path::new("文档/新名字.md")));
-    assert!(pure.hunks.is_empty());
+        // A pure rename has no hunks at all.
+        f.git(&["commit", "-q", "-m", "changes"]);
+        f.git(&["mv", CHINESE, "文档/新名字.md"]);
+        let pure = one(f.repo.diff(&DiffTarget::Staged, None).await.unwrap());
+        assert_eq!(pure.change, Change::Renamed);
+        assert_eq!(pure.old_path.as_deref(), Some(Path::new(CHINESE)));
+        assert_eq!(pure.new_path.as_deref(), Some(Path::new("文档/新名字.md")));
+        assert!(pure.hunks.is_empty());
+    });
 }
 
 #[test]
 fn diff_uncommitted_includes_untracked_files() {
-    let f = Fixture::new();
-    f.write(".gitignore", "ignored/\n");
-    f.git(&["add", ".gitignore"]);
-    f.git(&["commit", "-q", "-m", "ignore"]);
+    crate::testing::async_test(async {
+        let f = Fixture::new();
+        f.write(".gitignore", "ignored/\n");
+        f.git(&["add", ".gitignore"]);
+        f.git(&["commit", "-q", "-m", "ignore"]);
 
-    f.write("a.txt", numbered(30).replace("line 10\n", "LINE 10\n"));
-    f.write(SPACED, "one\ntwo\nthree\nstaged\n");
-    f.repo.stage_blocking(&paths(&[SPACED])).unwrap();
-    f.write("新目录/未跟踪 文件.txt", "甲\n乙\n丙\n");
-    f.write("untracked.bin", [0u8, 1, 2, 0, 255]);
-    f.write("empty.txt", "");
-    f.write("ignored/skip.txt", "never shown\n");
-    let index_before = fs::read(f.root().join(".git/index")).unwrap();
-    let status_before = f.git(&["status", "--porcelain"]);
+        f.write("a.txt", numbered(30).replace("line 10\n", "LINE 10\n"));
+        f.write(SPACED, "one\ntwo\nthree\nstaged\n");
+        f.repo.stage(&paths(&[SPACED])).await.unwrap();
+        f.write("新目录/未跟踪 文件.txt", "甲\n乙\n丙\n");
+        f.write("untracked.bin", [0u8, 1, 2, 0, 255]);
+        f.write("empty.txt", "");
+        f.write("ignored/skip.txt", "never shown\n");
+        let index_before = fs::read(f.root().join(".git/index")).unwrap();
+        let status_before = f.git(&["status", "--porcelain"]);
 
-    let diffs = f.repo.diff_blocking(&DiffTarget::Uncommitted, None).unwrap();
-    let find = |p: &str| {
-        diffs
-            .iter()
-            .find(|d| d.new_path.as_deref() == Some(Path::new(p)))
-            .unwrap_or_else(|| panic!("no diff for {p}: {diffs:#?}"))
-    };
-    assert_eq!(diffs.len(), 5);
-    assert_eq!(find("a.txt").change, Change::Modified);
-    assert_eq!(texts(&find(SPACED).hunks[0], LineKind::Added), vec!["staged"]);
+        let diffs = f.repo.diff(&DiffTarget::Uncommitted, None).await.unwrap();
+        let find = |p: &str| {
+            diffs
+                .iter()
+                .find(|d| d.new_path.as_deref() == Some(Path::new(p)))
+                .unwrap_or_else(|| panic!("no diff for {p}: {diffs:#?}"))
+        };
+        assert_eq!(diffs.len(), 5);
+        assert_eq!(find("a.txt").change, Change::Modified);
+        assert_eq!(texts(&find(SPACED).hunks[0], LineKind::Added), vec!["staged"]);
 
-    let untracked = find("新目录/未跟踪 文件.txt");
-    assert_eq!(untracked.change, Change::Added);
-    assert_eq!(untracked.old_path, None);
-    assert_eq!((untracked.added, untracked.removed), (3, 0));
-    assert_eq!(texts(&untracked.hunks[0], LineKind::Added), vec!["甲", "乙", "丙"]);
-    assert_eq!(untracked.hunks[0].lines[2].new_no, Some(3));
+        let untracked = find("新目录/未跟踪 文件.txt");
+        assert_eq!(untracked.change, Change::Added);
+        assert_eq!(untracked.old_path, None);
+        assert_eq!((untracked.added, untracked.removed), (3, 0));
+        assert_eq!(texts(&untracked.hunks[0], LineKind::Added), vec!["甲", "乙", "丙"]);
+        assert_eq!(untracked.hunks[0].lines[2].new_no, Some(3));
 
-    let binary = find("untracked.bin");
-    assert!(binary.binary && binary.hunks.is_empty());
-    assert_eq!(binary.change, Change::Added);
-    assert_eq!(find("empty.txt").change, Change::Added);
+        let binary = find("untracked.bin");
+        assert!(binary.binary && binary.hunks.is_empty());
+        assert_eq!(binary.change, Change::Added);
+        assert_eq!(find("empty.txt").change, Change::Added);
 
-    // The user's index and status are exactly as before.
-    assert_eq!(fs::read(f.root().join(".git/index")).unwrap(), index_before);
-    assert_eq!(f.git(&["status", "--porcelain"]), status_before);
-    let leftovers: Vec<_> = fs::read_dir(f.root().join(".git"))
-        .unwrap()
-        .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
-        .filter(|n| n.starts_with("vibevalley-index"))
-        .collect();
-    assert!(leftovers.is_empty(), "{leftovers:?}");
+        // The user's index and status are exactly as before.
+        assert_eq!(fs::read(f.root().join(".git/index")).unwrap(), index_before);
+        assert_eq!(f.git(&["status", "--porcelain"]), status_before);
+        let leftovers: Vec<_> = fs::read_dir(f.root().join(".git"))
+            .unwrap()
+            .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+            .filter(|n| n.starts_with("vibevalley-index"))
+            .collect();
+        assert!(leftovers.is_empty(), "{leftovers:?}");
 
-    // Limited to one path.
-    let only = one(f
-        .repo
-        .diff_blocking(&DiffTarget::Uncommitted, Some(Path::new("新目录/未跟踪 文件.txt")))
-        .unwrap());
-    assert_eq!(&only, untracked);
-    let only = one(f.repo.diff_blocking(&DiffTarget::Uncommitted, Some(Path::new("a.txt"))).unwrap());
-    assert_eq!(only.change, Change::Modified);
+        // Limited to one path.
+        let only = one(f.repo.diff(&DiffTarget::Uncommitted, Some(Path::new("新目录/未跟踪 文件.txt"))).await.unwrap());
+        assert_eq!(&only, untracked);
+        let only = one(f.repo.diff(&DiffTarget::Uncommitted, Some(Path::new("a.txt"))).await.unwrap());
+        assert_eq!(only.change, Change::Modified);
+    });
 }
 
 #[test]
 fn diff_uncommitted_before_first_commit() {
-    let f = Fixture::empty();
-    f.write("staged.txt", "s\n");
-    f.repo.stage_blocking(&paths(&["staged.txt"])).unwrap();
-    f.write("loose.txt", "l\n");
-    let diffs = f.repo.diff_blocking(&DiffTarget::Uncommitted, None).unwrap();
-    let mut names: Vec<_> = diffs.iter().map(|d| d.new_path.clone().unwrap()).collect();
-    names.sort();
-    assert_eq!(names, paths(&["loose.txt", "staged.txt"]));
-    assert!(diffs.iter().all(|d| d.change == Change::Added && d.added == 1));
-    assert_eq!(one(f.repo.diff_blocking(&DiffTarget::Staged, None).unwrap()).change, Change::Added);
+    crate::testing::async_test(async {
+        let f = Fixture::empty();
+        f.write("staged.txt", "s\n");
+        f.repo.stage(&paths(&["staged.txt"])).await.unwrap();
+        f.write("loose.txt", "l\n");
+        let diffs = f.repo.diff(&DiffTarget::Uncommitted, None).await.unwrap();
+        let mut names: Vec<_> = diffs.iter().map(|d| d.new_path.clone().unwrap()).collect();
+        names.sort();
+        assert_eq!(names, paths(&["loose.txt", "staged.txt"]));
+        assert!(diffs.iter().all(|d| d.change == Change::Added && d.added == 1));
+        assert_eq!(one(f.repo.diff(&DiffTarget::Staged, None).await.unwrap()).change, Change::Added);
+    });
 }
 
 #[test]
 fn diff_commit_and_range() {
-    let f = Fixture::new();
-    let first = crate::git::cmd::block_on(f.repo.head()).unwrap().unwrap();
+    crate::testing::async_test(async {
+        let f = Fixture::new();
+        let first = f.repo.head().await.unwrap().unwrap();
 
-    // The root commit is diffed against nothing.
-    let root = f.repo.diff_blocking(&DiffTarget::Commit(first.clone()), None).unwrap();
-    assert_eq!(root.len(), 3);
-    assert!(root.iter().all(|d| d.change == Change::Added));
+        // The root commit is diffed against nothing.
+        let root = f.repo.diff(&DiffTarget::Commit(first.clone()), None).await.unwrap();
+        assert_eq!(root.len(), 3);
+        assert!(root.iter().all(|d| d.change == Change::Added));
 
-    f.write("a.txt", numbered(30).replace("line 3\n", ""));
-    f.write("b.txt", "new\n");
-    f.repo.stage_blocking(&paths(&["a.txt", "b.txt"])).unwrap();
-    let second = f.repo.commit_blocking("second").unwrap();
+        f.write("a.txt", numbered(30).replace("line 3\n", ""));
+        f.write("b.txt", "new\n");
+        f.repo.stage(&paths(&["a.txt", "b.txt"])).await.unwrap();
+        let second = f.repo.commit("second").await.unwrap();
 
-    let diffs = f.repo.diff_blocking(&DiffTarget::Commit("HEAD".into()), None).unwrap();
-    assert_eq!(diffs.len(), 2);
-    assert_eq!(texts(&diffs[0].hunks[0], LineKind::Removed), vec!["line 3"]);
-    assert_eq!(diffs[1].change, Change::Added);
+        let diffs = f.repo.diff(&DiffTarget::Commit("HEAD".into()), None).await.unwrap();
+        assert_eq!(diffs.len(), 2);
+        assert_eq!(texts(&diffs[0].hunks[0], LineKind::Removed), vec!["line 3"]);
+        assert_eq!(diffs[1].change, Change::Added);
 
-    let range = DiffTarget::Range {
-        from: first.clone(),
-        to: second.clone(),
-    };
-    assert_eq!(f.repo.diff_blocking(&range, None).unwrap(), diffs);
-    let only_b = one(f.repo.diff_blocking(&range, Some(Path::new("b.txt"))).unwrap());
-    assert_eq!(only_b.new_path.as_deref(), Some(Path::new("b.txt")));
-    let reverse = DiffTarget::Range { from: second, to: first };
-    let back = f.repo.diff_blocking(&reverse, Some(Path::new("b.txt"))).unwrap();
-    assert_eq!(one(back).change, Change::Deleted);
+        let range = DiffTarget::Range {
+            from: first.clone(),
+            to: second.clone(),
+        };
+        assert_eq!(f.repo.diff(&range, None).await.unwrap(), diffs);
+        let only_b = one(f.repo.diff(&range, Some(Path::new("b.txt"))).await.unwrap());
+        assert_eq!(only_b.new_path.as_deref(), Some(Path::new("b.txt")));
+        let reverse = DiffTarget::Range { from: second, to: first };
+        let back = f.repo.diff(&reverse, Some(Path::new("b.txt"))).await.unwrap();
+        assert_eq!(one(back).change, Change::Deleted);
 
-    // A merge commit is shown against its first parent.
-    f.git(&["checkout", "-q", "-b", "side", "HEAD~1"]);
-    f.write("side.txt", "side\n");
-    f.git(&["add", "-A"]);
-    f.git(&["commit", "-q", "-m", "side"]);
-    f.git(&["checkout", "-q", "main"]);
-    f.git(&["merge", "-q", "--no-ff", "-m", "merge side", "side"]);
-    let merge = one(f.repo.diff_blocking(&DiffTarget::Commit("HEAD".into()), None).unwrap());
-    assert_eq!(merge.new_path.as_deref(), Some(Path::new("side.txt")));
+        // A merge commit is shown against its first parent.
+        f.git(&["checkout", "-q", "-b", "side", "HEAD~1"]);
+        f.write("side.txt", "side\n");
+        f.git(&["add", "-A"]);
+        f.git(&["commit", "-q", "-m", "side"]);
+        f.git(&["checkout", "-q", "main"]);
+        f.git(&["merge", "-q", "--no-ff", "-m", "merge side", "side"]);
+        let merge = one(f.repo.diff(&DiffTarget::Commit("HEAD".into()), None).await.unwrap());
+        assert_eq!(merge.new_path.as_deref(), Some(Path::new("side.txt")));
 
-    assert!(matches!(
-        f.repo.diff_blocking(&DiffTarget::Commit("no-such-rev".into()), None),
-        Err(GitError::Command { .. })
-    ));
-    assert!(f.repo.diff_blocking(&DiffTarget::Commit("--output=/tmp/x".into()), None).is_err());
+        assert!(matches!(
+            f.repo.diff(&DiffTarget::Commit("no-such-rev".into()), None).await,
+            Err(GitError::Command { .. })
+        ));
+        assert!(f.repo.diff(&DiffTarget::Commit("--output=/tmp/x".into()), None).await.is_err());
+    });
 }
 
 #[test]
 fn stage_unstage_discard_paths() {
-    let f = Fixture::new();
-    f.write(SPACED, "edited\n");
-    f.write(CHINESE, "改\n");
-    f.write("新目录/新 文件.txt", "new\n");
-    fs::remove_file(f.root().join("a.txt")).unwrap();
-    let all = paths(&[SPACED, CHINESE, "新目录/新 文件.txt", "a.txt"]);
+    crate::testing::async_test(async {
+        let f = Fixture::new();
+        f.write(SPACED, "edited\n");
+        f.write(CHINESE, "改\n");
+        f.write("新目录/新 文件.txt", "new\n");
+        fs::remove_file(f.root().join("a.txt")).unwrap();
+        let all = paths(&[SPACED, CHINESE, "新目录/新 文件.txt", "a.txt"]);
 
-    f.repo.stage_blocking(&all).unwrap();
-    assert_eq!(
-        f.states(),
-        vec![
-            ("a.txt".to_string(), Change::Deleted, Change::Unmodified),
-            (SPACED.to_string(), Change::Modified, Change::Unmodified),
-            (CHINESE.to_string(), Change::Modified, Change::Unmodified),
-            ("新目录/新 文件.txt".to_string(), Change::Added, Change::Unmodified),
-        ]
-    );
+        f.repo.stage(&all).await.unwrap();
+        assert_eq!(
+            f.fetch_states().await,
+            vec![
+                ("a.txt".to_string(), Change::Deleted, Change::Unmodified),
+                (SPACED.to_string(), Change::Modified, Change::Unmodified),
+                (CHINESE.to_string(), Change::Modified, Change::Unmodified),
+                ("新目录/新 文件.txt".to_string(), Change::Added, Change::Unmodified),
+            ]
+        );
 
-    f.repo.unstage_blocking(&all).unwrap();
-    assert_eq!(
-        f.states(),
-        vec![
-            ("a.txt".to_string(), Change::Unmodified, Change::Deleted),
-            (SPACED.to_string(), Change::Unmodified, Change::Modified),
-            (CHINESE.to_string(), Change::Unmodified, Change::Modified),
-            ("新目录/新 文件.txt".to_string(), Change::Unmodified, Change::Untracked),
-        ]
-    );
+        f.repo.unstage(&all).await.unwrap();
+        assert_eq!(
+            f.fetch_states().await,
+            vec![
+                ("a.txt".to_string(), Change::Unmodified, Change::Deleted),
+                (SPACED.to_string(), Change::Unmodified, Change::Modified),
+                (CHINESE.to_string(), Change::Unmodified, Change::Modified),
+                ("新目录/新 文件.txt".to_string(), Change::Unmodified, Change::Untracked),
+            ]
+        );
 
-    // Discard keeps what is staged and drops the rest.
-    f.repo.stage_blocking(&paths(&[CHINESE])).unwrap();
-    f.write(CHINESE, "改了又改\n");
-    f.repo.discard_blocking(&all).unwrap();
-    assert_eq!(f.read(SPACED), "one\ntwo\nthree\n");
-    assert_eq!(f.read("a.txt"), numbered(30));
-    assert_eq!(f.read(CHINESE), "改\n");
-    assert!(!f.exists("新目录"));
-    assert_eq!(f.states(), vec![(CHINESE.to_string(), Change::Modified, Change::Unmodified)]);
+        // Discard keeps what is staged and drops the rest.
+        f.repo.stage(&paths(&[CHINESE])).await.unwrap();
+        f.write(CHINESE, "改了又改\n");
+        f.repo.discard(&all).await.unwrap();
+        assert_eq!(f.read(SPACED), "one\ntwo\nthree\n");
+        assert_eq!(f.read("a.txt"), numbered(30));
+        assert_eq!(f.read(CHINESE), "改\n");
+        assert!(!f.exists("新目录"));
+        assert_eq!(f.fetch_states().await, vec![(CHINESE.to_string(), Change::Modified, Change::Unmodified)]);
 
-    // Glob characters in names are literal.
-    f.write("star*.txt", "x\n");
-    f.write("starry.txt", "y\n");
-    f.repo.stage_blocking(&paths(&["star*.txt"])).unwrap();
-    assert_eq!(f.entry("star*.txt").unwrap().index, Change::Added);
-    assert_eq!(f.entry("starry.txt").unwrap().worktree, Change::Untracked);
-    f.repo.stage_blocking(&[]).unwrap();
-    f.repo.unstage_blocking(&[]).unwrap();
-    f.repo.discard_blocking(&[]).unwrap();
+        // Glob characters in names are literal.
+        f.write("star*.txt", "x\n");
+        f.write("starry.txt", "y\n");
+        f.repo.stage(&paths(&["star*.txt"])).await.unwrap();
+        assert_eq!(f.fetch_entry("star*.txt").await.unwrap().index, Change::Added);
+        assert_eq!(f.fetch_entry("starry.txt").await.unwrap().worktree, Change::Untracked);
+        f.repo.stage(&[]).await.unwrap();
+        f.repo.unstage(&[]).await.unwrap();
+        f.repo.discard(&[]).await.unwrap();
+    });
 }
 
 async fn two_hunk_edit(f: &Fixture, path: &str) -> FileDiff {
@@ -582,43 +580,45 @@ async fn hunk_stage_unstage_discard_round_trip() {
 
 #[test]
 fn hunks_of_new_deleted_and_renamed_files() {
-    let f = Fixture::new();
+    crate::testing::async_test(async {
+        let f = Fixture::new();
 
-    // Unstaging the only hunk of a staged new file leaves it untracked.
-    f.write("新 文件.txt", "a\nb\n");
-    f.repo.stage_blocking(&paths(&["新 文件.txt"])).unwrap();
-    let staged = one(f.repo.diff_blocking(&DiffTarget::Staged, None).unwrap());
-    assert_eq!(staged.change, Change::Added);
-    f.repo.unstage_hunk_blocking(&staged, &staged.hunks[0]).unwrap();
-    assert_eq!(f.entry("新 文件.txt").unwrap().worktree, Change::Untracked);
-    assert_eq!(f.read("新 文件.txt"), "a\nb\n");
-    fs::remove_file(f.root().join("新 文件.txt")).unwrap();
+        // Unstaging the only hunk of a staged new file leaves it untracked.
+        f.write("新 文件.txt", "a\nb\n");
+        f.repo.stage(&paths(&["新 文件.txt"])).await.unwrap();
+        let staged = one(f.repo.diff(&DiffTarget::Staged, None).await.unwrap());
+        assert_eq!(staged.change, Change::Added);
+        f.repo.unstage_hunk(&staged, &staged.hunks[0]).await.unwrap();
+        assert_eq!(f.fetch_entry("新 文件.txt").await.unwrap().worktree, Change::Untracked);
+        assert_eq!(f.read("新 文件.txt"), "a\nb\n");
+        fs::remove_file(f.root().join("新 文件.txt")).unwrap();
 
-    // A deletion: stage its hunk, unstage it, then discard it (file returns).
-    fs::remove_file(f.root().join(SPACED)).unwrap();
-    let deleted = one(f.repo.diff_blocking(&DiffTarget::Unstaged, None).unwrap());
-    assert_eq!(deleted.change, Change::Deleted);
-    f.repo.stage_hunk_blocking(&deleted, &deleted.hunks[0]).unwrap();
-    assert_eq!(f.entry(SPACED).unwrap().index, Change::Deleted);
-    let staged = one(f.repo.diff_blocking(&DiffTarget::Staged, None).unwrap());
-    f.repo.unstage_hunk_blocking(&staged, &staged.hunks[0]).unwrap();
-    assert_eq!(f.entry(SPACED).unwrap().worktree, Change::Deleted);
-    let deleted = one(f.repo.diff_blocking(&DiffTarget::Unstaged, None).unwrap());
-    f.repo.discard_hunk_blocking(&deleted, &deleted.hunks[0]).unwrap();
-    assert_eq!(f.read(SPACED), "one\ntwo\nthree\n");
-    assert!(f.repo.status_blocking().unwrap().entries.is_empty());
+        // A deletion: stage its hunk, unstage it, then discard it (file returns).
+        fs::remove_file(f.root().join(SPACED)).unwrap();
+        let deleted = one(f.repo.diff(&DiffTarget::Unstaged, None).await.unwrap());
+        assert_eq!(deleted.change, Change::Deleted);
+        f.repo.stage_hunk(&deleted, &deleted.hunks[0]).await.unwrap();
+        assert_eq!(f.fetch_entry(SPACED).await.unwrap().index, Change::Deleted);
+        let staged = one(f.repo.diff(&DiffTarget::Staged, None).await.unwrap());
+        f.repo.unstage_hunk(&staged, &staged.hunks[0]).await.unwrap();
+        assert_eq!(f.fetch_entry(SPACED).await.unwrap().worktree, Change::Deleted);
+        let deleted = one(f.repo.diff(&DiffTarget::Unstaged, None).await.unwrap());
+        f.repo.discard_hunk(&deleted, &deleted.hunks[0]).await.unwrap();
+        assert_eq!(f.read(SPACED), "one\ntwo\nthree\n");
+        assert!(f.repo.status().await.unwrap().entries.is_empty());
 
-    // A staged rename with an edit: unstaging the hunk keeps the rename.
-    f.git(&["mv", "a.txt", "moved 文件.txt"]);
-    f.write("moved 文件.txt", numbered(30).replace("line 15\n", "line fifteen\n"));
-    f.repo.stage_blocking(&paths(&["moved 文件.txt"])).unwrap();
-    let renamed = one(f.repo.diff_blocking(&DiffTarget::Staged, None).unwrap());
-    assert_eq!(renamed.change, Change::Renamed);
-    f.repo.unstage_hunk_blocking(&renamed, &renamed.hunks[0]).unwrap();
-    let after = one(f.repo.diff_blocking(&DiffTarget::Staged, None).unwrap());
-    assert_eq!(after.change, Change::Renamed);
-    assert!(after.hunks.is_empty());
-    assert_eq!(f.entry("moved 文件.txt").unwrap().worktree, Change::Modified);
+        // A staged rename with an edit: unstaging the hunk keeps the rename.
+        f.git(&["mv", "a.txt", "moved 文件.txt"]);
+        f.write("moved 文件.txt", numbered(30).replace("line 15\n", "line fifteen\n"));
+        f.repo.stage(&paths(&["moved 文件.txt"])).await.unwrap();
+        let renamed = one(f.repo.diff(&DiffTarget::Staged, None).await.unwrap());
+        assert_eq!(renamed.change, Change::Renamed);
+        f.repo.unstage_hunk(&renamed, &renamed.hunks[0]).await.unwrap();
+        let after = one(f.repo.diff(&DiffTarget::Staged, None).await.unwrap());
+        assert_eq!(after.change, Change::Renamed);
+        assert!(after.hunks.is_empty());
+        assert_eq!(f.fetch_entry("moved 文件.txt").await.unwrap().worktree, Change::Modified);
+    });
 }
 
 #[tokio::test]
@@ -853,36 +853,38 @@ async fn merge_conflicts_are_detected_without_touching_anything() {
 
 #[test]
 fn conflicted_working_tree_status_and_diff() {
-    let f = Fixture::new();
-    conflicting_branches(&f);
-    let out = Command::new("git")
-        .current_dir(f.root())
-        .args(["merge", "-q", "theirs"])
-        .envs(ISOLATED_ENV.iter().copied())
-        .output()
-        .unwrap();
-    assert!(!out.status.success());
+    crate::testing::async_test(async {
+        let f = Fixture::new();
+        conflicting_branches(&f);
+        let out = Command::new("git")
+            .current_dir(f.root())
+            .args(["merge", "-q", "theirs"])
+            .envs(ISOLATED_ENV.iter().copied())
+            .output()
+            .unwrap();
+        assert!(!out.status.success());
 
-    assert_eq!(
-        f.states(),
-        vec![
-            (SPACED.to_string(), Change::Conflicted, Change::Conflicted),
-            ("only-theirs.txt".to_string(), Change::Added, Change::Unmodified),
-            (CHINESE.to_string(), Change::Conflicted, Change::Conflicted),
-        ]
-    );
-    let unstaged = f.repo.diff_blocking(&DiffTarget::Unstaged, None).unwrap();
-    assert_eq!(unstaged.len(), 2);
-    assert!(unstaged.iter().all(|d| d.change == Change::Conflicted && d.hunks.is_empty()));
-    assert_eq!(unstaged[0].new_path.as_deref(), Some(Path::new(SPACED)));
-    // Against HEAD the conflict markers are an ordinary diff.
-    let uncommitted = f.repo.diff_blocking(&DiffTarget::Uncommitted, Some(Path::new(SPACED))).unwrap();
-    assert!(texts(&one(uncommitted).hunks[0], LineKind::Added).contains(&"THEIRS"));
+        assert_eq!(
+            f.fetch_states().await,
+            vec![
+                (SPACED.to_string(), Change::Conflicted, Change::Conflicted),
+                ("only-theirs.txt".to_string(), Change::Added, Change::Unmodified),
+                (CHINESE.to_string(), Change::Conflicted, Change::Conflicted),
+            ]
+        );
+        let unstaged = f.repo.diff(&DiffTarget::Unstaged, None).await.unwrap();
+        assert_eq!(unstaged.len(), 2);
+        assert!(unstaged.iter().all(|d| d.change == Change::Conflicted && d.hunks.is_empty()));
+        assert_eq!(unstaged[0].new_path.as_deref(), Some(Path::new(SPACED)));
+        // Against HEAD the conflict markers are an ordinary diff.
+        let uncommitted = f.repo.diff(&DiffTarget::Uncommitted, Some(Path::new(SPACED))).await.unwrap();
+        assert!(texts(&one(uncommitted).hunks[0], LineKind::Added).contains(&"THEIRS"));
 
-    // Resolving and staging clears the conflict.
-    f.write(SPACED, "one\nBOTH\nthree\n");
-    f.repo.stage_blocking(&paths(&[SPACED])).unwrap();
-    assert_eq!(f.entry(SPACED).unwrap().index, Change::Modified);
+        // Resolving and staging clears the conflict.
+        f.write(SPACED, "one\nBOTH\nthree\n");
+        f.repo.stage(&paths(&[SPACED])).await.unwrap();
+        assert_eq!(f.fetch_entry(SPACED).await.unwrap().index, Change::Modified);
+    });
 }
 
 #[tokio::test]
@@ -990,23 +992,25 @@ async fn snapshot_before_first_commit() {
 
 #[test]
 fn errors_are_reported_not_panicked() {
-    let f = Fixture::new();
-    let root = f.root().to_path_buf();
-    let gone = Repo {
-        root: root.join("does-not-exist"),
-    };
-    assert!(matches!(gone.status_blocking(), Err(GitError::Io(_))));
+    crate::testing::async_test(async {
+        let f = Fixture::new();
+        let root = f.root().to_path_buf();
+        let gone = Repo {
+            root: root.join("does-not-exist"),
+        };
+        assert!(matches!(gone.status().await, Err(GitError::Io(_))));
 
-    let plain = tempfile::tempdir().unwrap();
-    let not_repo = Repo {
-        root: plain.path().to_path_buf(),
-    };
-    let err = not_repo.status_blocking().unwrap_err();
-    assert!(
-        matches!(&err, GitError::Command { command, stderr }
-        if command == "status" && stderr.contains("not a git repository")),
-        "{err}"
-    );
+        let plain = tempfile::tempdir().unwrap();
+        let not_repo = Repo {
+            root: plain.path().to_path_buf(),
+        };
+        let err = not_repo.status().await.unwrap_err();
+        assert!(
+            matches!(&err, GitError::Command { command, stderr }
+            if command == "status" && stderr.contains("not a git repository")),
+            "{err}"
+        );
+    });
 }
 
 #[tokio::test]
@@ -1130,17 +1134,19 @@ async fn stash_push_captures_tracked_and_untracked_changes_and_skips_clean_trees
 
 #[test]
 fn line_changes_add_up_staged_and_unstaged_edits_against_head() {
-    let empty = Fixture::empty();
-    empty.write("new.txt", "x\n");
-    assert_eq!(empty.repo.line_changes_blocking().unwrap(), LineChanges::default());
+    crate::testing::async_test(async {
+        let empty = Fixture::empty();
+        empty.write("new.txt", "x\n");
+        assert_eq!(empty.repo.line_changes().await.unwrap(), LineChanges::default());
 
-    let f = Fixture::new();
-    assert_eq!(f.repo.line_changes_blocking().unwrap(), LineChanges::default());
-    f.write("a.txt", numbered(28) + "extra 1\nextra 2\nextra 3\n");
-    f.write(SPACED, "one\nTWO\nthree\n");
-    f.git(&["add", SPACED]);
-    f.write("untracked.txt", "not counted\n");
-    assert_eq!(f.repo.line_changes_blocking().unwrap(), LineChanges { added: 4, removed: 3 });
+        let f = Fixture::new();
+        assert_eq!(f.repo.line_changes().await.unwrap(), LineChanges::default());
+        f.write("a.txt", numbered(28) + "extra 1\nextra 2\nextra 3\n");
+        f.write(SPACED, "one\nTWO\nthree\n");
+        f.git(&["add", SPACED]);
+        f.write("untracked.txt", "not counted\n");
+        assert_eq!(f.repo.line_changes().await.unwrap(), LineChanges { added: 4, removed: 3 });
+    });
 }
 
 #[tokio::test]

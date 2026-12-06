@@ -13493,7 +13493,6 @@ dependencies = [
  "serde",
  "serde_json",
  "thiserror 2.0.21",
- "tokio",
  "usvg 0.48.1",
  "v-core",
  "v-gfx",

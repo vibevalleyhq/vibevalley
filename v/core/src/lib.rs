@@ -17,40 +17,64 @@
 //! - [`testing`]: deterministic `ManualClock`, `MemoryOutbox`, and `Kit::fake`.
 //! - [`rt`], [`core`], [`sync`], [`task`], [`trace`]: low-level Tokio runtime, clock/secret/retry, `loom` locks, `TaskGroup`, and tracing.
 
+#[cfg(feature = "rt")]
 pub mod app;
 pub mod audio;
 pub mod auth;
+#[cfg(feature = "rt")]
 pub mod broadcast;
 pub mod cache;
 pub mod core;
 pub mod crypt;
+#[cfg(feature = "rt")]
 pub mod events;
+#[cfg(feature = "rt")]
 pub mod fs;
 pub mod geom;
+#[cfg(feature = "rt")]
 pub mod git;
 pub mod id;
+#[cfg(feature = "rt")]
 pub mod prelude;
+#[cfg(feature = "rt")]
 pub mod process;
+#[cfg(feature = "rt")]
 pub mod queue;
+#[cfg(feature = "rt")]
 pub mod rt;
+#[cfg(feature = "rt")]
 pub mod schedule;
+#[cfg(feature = "rt")]
 pub mod storage;
+#[cfg(feature = "rt")]
 pub mod sync;
+#[cfg(feature = "rt")]
 pub mod task;
+#[cfg(feature = "rt")]
 pub mod testing;
+#[cfg(feature = "rt")]
 pub mod time;
+#[cfg(feature = "rt")]
 pub mod trace;
 
+#[cfg(feature = "rt")]
 use std::sync::Arc;
+#[cfg(feature = "rt")]
 use std::time::Duration;
 
+#[cfg(feature = "rt")]
 use crate::app::Lifecycle;
+#[cfg(feature = "rt")]
 use crate::core::time::{ManualClock, SharedClock, system_clock};
+#[cfg(feature = "rt")]
 use crate::events::EventBus;
+#[cfg(feature = "rt")]
 use crate::schedule::Schedule;
+#[cfg(feature = "rt")]
 use crate::task::TaskGroup;
 
 /// Composite application kernel handle carrying clock, structured task tree, typed event bus, and phased lifecycle.
+#[cfg(feature = "rt")]
 #[derive(Clone)]
 pub struct Kit {
     pub clock: SharedClock,
@@ -59,12 +83,14 @@ pub struct Kit {
     pub lifecycle: Lifecycle,
 }
 
+#[cfg(feature = "rt")]
 impl Default for Kit {
     fn default() -> Self {
         Self::new()
     }
 }
 
+#[cfg(feature = "rt")]
 impl Kit {
     pub fn new() -> Self {
         Self::with_clock(system_clock())

@@ -37,12 +37,12 @@ impl ApplicationBuilder {
     }
 
     /// Registers an ad-hoc async teardown hook in `phase`.
-    pub fn on_shutdown_async<F, Fut>(self, phase: ShutdownPhase, name: &'static str, f: F) -> Self
+    pub fn on_shutdown<F, Fut>(self, phase: ShutdownPhase, name: &'static str, f: F) -> Self
     where
         F: FnOnce() -> Fut + Send + 'static,
         Fut: Future<Output = ()> + Send + 'static,
     {
-        self.kit.lifecycle.on_shutdown_async(phase, name, f);
+        self.kit.lifecycle.on_shutdown(phase, name, f);
         self
     }
 

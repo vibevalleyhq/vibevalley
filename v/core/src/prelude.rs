@@ -12,6 +12,7 @@ pub use crate::core::{Clock, DirtyMask, ErrorClass, IntoBearer, OptionStrExt, Re
 pub use crate::events::{CommitEvents, Event, EventBus};
 pub use crate::id;
 pub use crate::queue::{Job, JobContext, KeyedLane, MemoryOutbox, OutboxDispatcher, OutboxStore, QueueWorker};
+pub use crate::rt::BoxFuture;
 pub use crate::schedule::{CronExpr, Schedule, ScheduledHandle, Ticker, Zone};
 pub use crate::storage::StorageBackend;
 pub use crate::sync::{

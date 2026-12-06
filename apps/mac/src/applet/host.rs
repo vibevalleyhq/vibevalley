@@ -599,7 +599,7 @@ fn dispatch_input(inner: &Rc<HostInner>, conn_id: u64, input: PlatformInput, cx:
 
 async fn fetch_note(server: &Arc<dyn Server>, note_id: &str) -> Result<Note, String> {
     let env = Arc::clone(server)
-        .call_with_async(CallerContext::local(), "note.get".into(), json!({ "id": note_id }))
+        .call_with(CallerContext::local(), "note.get".into(), json!({ "id": note_id }))
         .await;
     if env.biz_code != 0 {
         return Err(env.message);
