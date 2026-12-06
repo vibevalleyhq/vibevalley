@@ -1,5 +1,5 @@
 use crate::chart_common::assert_valid_resolved_svg;
-use vibevalley_rich::engine::chart::{
+use v_chart::{
     Annotation, AreaMode, AreaSpec, AxisScale, BarMode, BarOrientation, BarSeries, BarSpec, BoxStats, BoxplotGroup, BoxplotSpec, ChartError, ChartKind,
     ChartSpec, HeatmapScale, HeatmapSpec, HistogramMode, HistogramSpec, Interpolation, LineSeries, LineSpec, NumberFormat, PieLabelFormat, PieSlice, PieSpec,
     RenderOptions, ScatterPoint, ScatterSeries, ScatterSpec, SparklineSpec, SparklineVariant, ValueAxisSide, XRef, parse_spec, render, render_json,

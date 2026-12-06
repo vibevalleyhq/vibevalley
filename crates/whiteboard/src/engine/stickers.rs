@@ -4,7 +4,7 @@ use std::sync::{Arc, Mutex, OnceLock};
 use nsh_core::canvas::Drawing;
 use v_core::cache::CacheStats;
 
-use vibevalley_rich::engine::byte_cache::{ByteCacheStats, ByteWeightedLruCache, digest_hash, digest_key};
+use v_core::cache::{ByteCacheStats, ByteWeightedLruCache, digest_hash, digest_key};
 
 const SVG_DRAWING_CACHE_CAPACITY: usize = 64;
 /// Strict heap-byte ceiling (4 MiB) for parsed whiteboard sticker SVG drawings.

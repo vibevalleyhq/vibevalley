@@ -1,7 +1,5 @@
-//! Pure-Rust rich content rendering engines (`canvas`, `chart`, `genui`, `pinyin`).
+//! Pure-Rust helper engines remaining inside `vibevalley-rich` (`pinyin`).
+//!
+//! `chart`, `canvas`, `genui`, and `byte_cache` live in `v-chart`, `v-canvas`, `v-genui`, and `v-core::cache`.
 
-pub mod byte_cache;
-pub mod canvas;
-pub mod chart;
-pub mod genui;
 pub mod pinyin;

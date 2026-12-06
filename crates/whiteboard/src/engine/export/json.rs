@@ -2,7 +2,7 @@ use std::collections::BTreeSet;
 
 use crate::engine::codec::encode_element_json;
 use crate::engine::model::{AnchorSide, ArrowEndpoint, ArrowHead, BoardDoc, ElementId, ElementKind, WbFill};
-use vibevalley_rich::engine::canvas::{Canvas, CanvasColor, Edge, End, Node as CanvasNode, NodeBounds, PresetColor, Side};
+use v_canvas::{Canvas, CanvasColor, Edge, End, Node as CanvasNode, NodeBounds, PresetColor, Side};
 
 pub fn export_json(doc: &BoardDoc) -> Result<String, serde_json::Error> {
     let elements: Vec<serde_json::Value> = doc

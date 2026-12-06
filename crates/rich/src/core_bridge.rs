@@ -292,7 +292,7 @@ impl VvCore {
 
     /// UTF-16 character boundary in `line` nearest to `x` points from its start using `x_height`.
     pub fn boundary_at_x(line: String, x: f64, x_height: f64) -> u32 {
-        crate::engine::chart::measure::boundary_at_x(&line, x, x_height)
+        v_chart::measure::boundary_at_x(&line, x, x_height)
     }
 
     /// Extracts a VibeValley attachment ID from `/api/v1/attachment/<id>` or `http(s)://.../api/v1/attachment/<id>`.

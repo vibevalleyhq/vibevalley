@@ -11,6 +11,7 @@ name = "suite"
 path = "tests/suite.rs"
 
 [dependencies]
+v-canvas = { workspace = true }
 v-gfx = { workspace = true }
 vibevalley-core = { workspace = true }
 v-core = { path = "../../v/core", default-features = false }

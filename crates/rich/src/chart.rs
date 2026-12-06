@@ -11,10 +11,10 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
-use crate::engine::byte_cache::{digest_hash, digest_key};
-use crate::engine::chart::{ChartHitMap, ChartSeriesMeta, ChartSpec, LegendPosition, RenderOptions, ThemeMode as ChartThemeMode};
 use nsh_core::element::ImageSrc;
 use nsh_core::prelude::*;
+use v_chart::{ChartHitMap, ChartSeriesMeta, ChartSpec, LegendPosition, RenderOptions, ThemeMode as ChartThemeMode};
+use v_core::cache::{digest_hash, digest_key};
 
 pub use crate::chart_hit::vv_chart_palette;
 use crate::chart_hit::{
@@ -87,7 +87,7 @@ fn chart_entry_bytes(out: &RenderedSvg) -> usize {
         + 128
 }
 
-crate::define_byte_cache! {
+v_core::define_byte_cache! {
     cache: chart_cache(ChartCacheKey, Arc<RenderedSvg>, CHART_CACHE_CAPACITY, CHART_CACHE_MAX_BYTES),
     stats: chart_cache_stats,
     byte_stats: chart_cache_byte_stats,
@@ -127,10 +127,10 @@ pub(crate) fn render_chart_arc(spec: &str, dark: bool) -> Result<Arc<RenderedSvg
         return Ok(cached);
     }
 
-    let parsed = crate::engine::chart::parse_spec(spec).map_err(|err| err.to_string())?;
+    let parsed = v_chart::parse_spec(spec).map_err(|err| err.to_string())?;
     let label = parsed.title.clone();
     let options = RenderOptions::default().with_theme(ChartThemeMode::resolved(vv_chart_palette(dark)));
-    let rendered = crate::engine::chart::render(&parsed, &options).map_err(|err| err.to_string())?;
+    let rendered = v_chart::render(&parsed, &options).map_err(|err| err.to_string())?;
     let mut out = RenderedSvg::new(rendered.svg, rendered.width as f32, rendered.height as f32).with_hit_map(rendered.hit_map);
     if let Some(title) = label.filter(|t| !t.trim().is_empty()) {
         out = out.with_label(title);
@@ -149,10 +149,10 @@ pub(crate) fn render_chart_arc(spec: &str, dark: bool) -> Result<Arc<RenderedSvg
 
 /// Renders a partial streaming chart spec without reading or polluting the global LRU cache.
 pub(crate) fn render_chart_streaming_uncached(spec: &str, dark: bool) -> Result<Arc<RenderedSvg>, String> {
-    let parsed = crate::engine::chart::parse_spec(spec).map_err(|err| err.to_string())?;
+    let parsed = v_chart::parse_spec(spec).map_err(|err| err.to_string())?;
     let label = parsed.title.clone();
     let options = RenderOptions::default().with_theme(ChartThemeMode::resolved(vv_chart_palette(dark)));
-    let rendered = crate::engine::chart::render(&parsed, &options).map_err(|err| err.to_string())?;
+    let rendered = v_chart::render(&parsed, &options).map_err(|err| err.to_string())?;
     let mut out = RenderedSvg::new(rendered.svg, rendered.width as f32, rendered.height as f32).with_hit_map(rendered.hit_map);
     if let Some(title) = label.filter(|t| !t.trim().is_empty()) {
         out = out.with_label(title);
@@ -313,7 +313,7 @@ pub fn VvChart(props: VvChartProps) -> impl IntoElement {
                 // With 2+ series the interactive legend pills replace the SVG's own legend, so the chart never shows two.
                 let interactive_legend = series_count > 1;
                 let active_rendered = if interactive_legend && !all_hidden {
-                    if let Ok(mut parsed) = crate::engine::chart::parse_spec(spec.as_str()) {
+                    if let Ok(mut parsed) = v_chart::parse_spec(spec.as_str()) {
                         inject_chart_title(&mut parsed, title.as_deref());
                         let mut filtered = filter_chart_spec(&parsed, &hidden, &base_series);
                         filtered.legend = LegendPosition::None;
@@ -410,7 +410,7 @@ fn effective_chart_spec_text(spec: &str, title: Option<&str>) -> String {
     let Some(fallback) = title.map(str::trim).filter(|t| !t.is_empty()) else {
         return spec.to_owned();
     };
-    let Ok(mut parsed) = crate::engine::chart::parse_spec(spec) else {
+    let Ok(mut parsed) = v_chart::parse_spec(spec) else {
         return spec.to_owned();
     };
     let had_title = parsed.title.as_deref().map(str::trim).is_some_and(|t| !t.is_empty());

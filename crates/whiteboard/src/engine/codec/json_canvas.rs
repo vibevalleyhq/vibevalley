@@ -3,7 +3,7 @@ use std::collections::HashMap;
 use crate::engine::model::{
     AnchorSide, ArrowCurve, ArrowEndpoint, ArrowHead, BoardDoc, ElementId, ElementKind, ElementRecord, Rect2, ShapeKind, StrokeStyle, TextAlign, WbFill,
 };
-use vibevalley_rich::engine::canvas::{Canvas, CanvasColor, End, Node as CanvasNode, PresetColor, Side};
+use v_canvas::{Canvas, CanvasColor, End, Node as CanvasNode, PresetColor, Side};
 
 pub fn import_json_canvas(canvas: &Canvas, title: impl Into<String>) -> BoardDoc {
     let mut doc = BoardDoc::new(title);

@@ -29,13 +29,13 @@ pub(crate) use crate::code_block::VvCodeCopyEvent;
 use crate::code_block::vv_code_block;
 pub(crate) use crate::diagram::VvDiagramPressEvent;
 use crate::diagram::vv_diagram;
-use crate::engine::byte_cache::ByteWeightedLruCache;
 pub use crate::markdown_ext::{PATTERN_NOTE, VvMarkdownSize};
 use crate::markdown_ext::{build_vv_text_view_parts, parse_note_node_attrs, render_issue_chip, render_note_pill};
 use crate::math::render_math_element;
 use crate::stream_doc::{LIVE_FENCE_NODE_NAME, StreamDocEngine, repair_partial_json};
 use crate::stream_pacer::AdaptiveStreamPacer;
 use crate::theme::{AdaptiveUi, CODE_FONT_MONO};
+use v_core::cache::ByteWeightedLruCache;
 
 /// Pattern for `#12` issue references outside code and links.
 ///

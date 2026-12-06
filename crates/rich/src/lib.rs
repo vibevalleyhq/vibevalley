@@ -87,7 +87,6 @@ pub use doc_table::{
     VvDocTableElement, VvDocTableEvent, VvDocTableProps, VvDocTableResizeEvent, VvDocTableRow, clamp_doc_table_col_width, clamp_doc_table_row_height,
     doc_table_total_width, hit_test_doc_table, is_numeric_column, parse_doc_table_align, resolve_doc_table_col_widths, visible_doc_table_rows, vv_doc_table,
 };
-pub use engine::chart::{ChartColumnHit, ChartDatumHit, ChartHitMap, ChartHoverTarget, ChartPointHit, ChartSeriesMeta, NormRect};
 pub use genui::{VvGenUi, VvGenUiActionEvent, VvGenUiElement, VvGenUiEvent, VvGenUiProps, vv_gen_ui};
 pub use grammars::{BUNDLED_GRAMMARS, BundledGrammar, MERMAID_LANGUAGE};
 pub use highlight::{
@@ -129,6 +128,7 @@ pub use trajectory::{
     VvTrajectoryStepEvent, WaterfallBar, compute_total_span_ms, compute_waterfall_bar, estimate_step_height, summarize_trajectory, visible_trajectory_range,
     vv_trajectory,
 };
+pub use v_chart::{ChartColumnHit, ChartDatumHit, ChartHitMap, ChartHoverTarget, ChartPointHit, ChartSeriesMeta, NormRect};
 pub use v_core::cache::CacheStats;
 pub use v_pele::{DiagramConnectivity, DiagramEdgeHit, DiagramHitMap, DiagramLinkTarget, DiagramNodeHit, StreamingMermaidPrefix, repair_streaming_prefix};
 pub use widget::{

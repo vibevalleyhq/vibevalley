@@ -1,7 +1,7 @@
 //! Native `VvGenUi` component backed directly by `vibevalley-genui`.
 //!
-//! Streams JSONL patches (or parses a standalone [`crate::engine::genui::GenUiSpec`] JSON document)
-//! into [`crate::engine::genui::GenUiRuntime`] and renders all 19 [`ResolvedNodeKind`] variants
+//! Streams JSONL patches (or parses a standalone [`v_genui::GenUiSpec`] JSON document)
+//! into [`v_genui::GenUiRuntime`] and renders all 19 [`ResolvedNodeKind`] variants
 //! natively with `nsh_core` and `nsh_base` elements (zero `WKWebView`). Interactive controls
 //! (`Slider`, `Switch`, `Select`, `Tabs`) update `GenUiRuntime` state and bump a reactive
 //! `nsh_core` `Signal`, re-resolving dependent KPIs, tables, callouts, and embedded `VvChart`
@@ -10,12 +10,12 @@
 use std::cell::RefCell;
 use std::rc::Rc;
 
-use crate::engine::genui::{
+use nsh_base::{SliderValue, slider, switch};
+use nsh_core::prelude::*;
+use v_genui::{
     Align, CalloutKind, GenUiRuntime, GenUiSpec, ResolvedDoc, ResolvedNode, ResolvedNodeKind, RuntimeEvent, StackDirection, StateValue, TextAlign, TextSize,
     Tone,
 };
-use nsh_base::{SliderValue, slider, switch};
-use nsh_core::prelude::*;
 
 use crate::canvas::vv_canvas;
 use crate::chart::vv_chart;

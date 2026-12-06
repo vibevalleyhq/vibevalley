@@ -1,6 +1,6 @@
 use std::collections::BTreeMap;
 
-use vibevalley_rich::engine::canvas::{Canvas, End, Node as CanvasNode, Side};
+use v_canvas::{Canvas, End, Node as CanvasNode, Side};
 use vibevalley_whiteboard::engine::{
     AlignOp, AnchorSide, ArrowCurve, ArrowEndpoint, ArrowHead, BoardAction, BoardCommand, BoardDoc, Camera, ControllerEffect, DEFAULT_HISTORY_LIMIT,
     DistributeAxis, ElementId, ElementKind, ElementRecord, ExtraFields, GridStyle, InkMode, MilestoneKind, Modifiers, Point2, PointerButton, PointerInput,

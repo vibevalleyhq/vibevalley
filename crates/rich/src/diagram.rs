@@ -18,11 +18,11 @@ use vibevalley_core::i18n::t;
 
 use crate::code_block::{CODE_LINE_HEIGHT, vv_code_block};
 use crate::diagram_hit::{extract_node_link_parts, render_diagram_hover_overlay};
-use crate::engine::byte_cache::{digest_hash, digest_key};
 use crate::highlight::run_offloaded;
 use crate::icon::vv_icon;
 use crate::stream_pacer::adaptive_mermaid_throttle;
 use crate::theme::{AdaptiveUi, CODE_FONT_MONO, DIAGRAM_FONT_SANS, vv_pele_palette};
+use v_core::cache::{digest_hash, digest_key};
 
 /// Maximum number of rendered Mermaid SVGs retained in the LRU cache.
 const DIAGRAM_CACHE_CAPACITY: usize = 64;
@@ -71,7 +71,7 @@ fn diagram_entry_bytes(entry: &DiagramCacheEntry) -> usize {
     }
 }
 
-crate::define_byte_cache! {
+v_core::define_byte_cache! {
     cache: diagram_cache(DiagramCacheKey, DiagramCacheEntry, DIAGRAM_CACHE_CAPACITY, DIAGRAM_CACHE_MAX_BYTES),
     stats: diagram_cache_stats,
     byte_stats: diagram_cache_byte_stats,

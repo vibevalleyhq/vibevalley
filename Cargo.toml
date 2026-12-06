@@ -10,6 +10,9 @@ members = [
   "v/agent",
   "v/shiki",
   "v/pele",
+  "v/chart",
+  "v/canvas",
+  "v/genui",
   "v/gfx",
   "v/diorama",
   "v/ward",
@@ -99,8 +102,11 @@ vibevalley-agent = { path = "crates/agent" }
 vibevalley-core = { path = "crates/core" }
 v-diorama = { path = "v/diorama" }
 vibevalley-env = { path = "crates/env" }
+v-canvas = { path = "v/canvas" }
+v-chart = { path = "v/chart" }
 v-core = { path = "v/core" }
 v-db = { path = "v/db" }
+v-genui = { path = "v/genui" }
 v-net = { path = "v/net" }
 vibevalley-media = { path = "crates/media" }
 vibevalley-note = { path = "crates/note" }
@@ -166,6 +172,18 @@ strip = "none"
 
 
 [profile.dev.package.v-shiki]
+debug = false
+strip = "none"
+
+[profile.dev.package.v-chart]
+debug = false
+strip = "none"
+
+[profile.dev.package.v-canvas]
+debug = false
+strip = "none"
+
+[profile.dev.package.v-genui]
 debug = false
 strip = "none"
 

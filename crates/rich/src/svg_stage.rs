@@ -10,10 +10,10 @@ use nsh_core::prelude::*;
 use serde_json::Value;
 use vibevalley_core::i18n::t;
 
-use crate::engine::byte_cache::{digest_hash, digest_key};
 use crate::svg_stage_hit::{PreparedSvgStage, prepare_svg_stage_with_state, render_svg_stage_overlay};
 use crate::theme::{AdaptiveUi, CODE_FONT_MONO};
 use crate::wire::JsonObject;
+use v_core::cache::{digest_hash, digest_key};
 
 const SVG_STAGE_CACHE_CAPACITY: usize = 64;
 /// Strict heap-byte ceiling (6 MiB) for prepared interactive SVG stages.
@@ -38,7 +38,7 @@ fn svg_stage_entry_bytes(entry: &SvgStageCacheEntry, state: &BTreeMap<String, Va
     }
 }
 
-crate::define_byte_cache! {
+v_core::define_byte_cache! {
     cache: svg_stage_cache(SvgStageCacheKey, SvgStageCacheEntry, SVG_STAGE_CACHE_CAPACITY, SVG_STAGE_CACHE_MAX_BYTES),
     stats: svg_stage_cache_stats,
     byte_stats: svg_stage_cache_byte_stats,

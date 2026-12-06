@@ -67,6 +67,21 @@ forbid = ["tokio", "tokio-util", "sqlx", "sea-orm", "reqwest", "axum"]
 fix = "Keep `v/diorama` pure sync on `v-core` with `default-features = false`."
 
 [[guard.crate_layer_bans]]
+manifest = "v/chart/Cargo.toml"
+forbid = ["tokio", "tokio-util", "sqlx", "sea-orm", "reqwest", "axum", "nsh-core", "nsh-base", "vibevalley-"]
+fix = "Keep `v/chart` as a pure headless sync interactive chart engine with zero UI or product dependencies."
+
+[[guard.crate_layer_bans]]
+manifest = "v/canvas/Cargo.toml"
+forbid = ["tokio", "tokio-util", "sqlx", "sea-orm", "reqwest", "axum", "nsh-core", "nsh-base", "vibevalley-"]
+fix = "Keep `v/canvas` as a pure headless sync JSON Canvas engine with zero UI or product dependencies."
+
+[[guard.crate_layer_bans]]
+manifest = "v/genui/Cargo.toml"
+forbid = ["tokio", "tokio-util", "sqlx", "sea-orm", "reqwest", "axum", "nsh-core", "nsh-base", "vibevalley-"]
+fix = "Keep `v/genui` as a pure headless sync declarative GenUI runtime with zero UI or product dependencies."
+
+[[guard.crate_layer_bans]]
 manifest = "crates/whiteboard/Cargo.toml"
 forbid = ["tokio", "tokio-util", "sqlx", "sea-orm", "reqwest", "axum"]
 fix = "Keep `crates/whiteboard` pure sync on `v-core` with `default-features = false`."

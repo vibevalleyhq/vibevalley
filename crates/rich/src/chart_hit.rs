@@ -6,10 +6,10 @@ use base64::{Engine as _, engine::general_purpose::STANDARD as BASE64};
 use nsh_core::prelude::*;
 use vibevalley_core::i18n::t;
 
-use crate::engine::chart::{ChartHitMap, ChartHoverTarget, ChartKind, ChartSeriesMeta, ChartSpec, ThemePalette as ChartThemePalette};
 use crate::theme::{AdaptiveUi, CODE_FONT_MONO, DIAGRAM_FONT_SANS, UiPalette};
+use v_chart::{ChartHitMap, ChartHoverTarget, ChartKind, ChartSeriesMeta, ChartSpec, ThemePalette as ChartThemePalette};
 
-/// Builds a resolved `crate::engine::chart::ThemePalette` from VibeValley's design tokens ([`UiPalette`]).
+/// Builds a resolved `v_chart::ThemePalette` from VibeValley's design tokens ([`UiPalette`]).
 ///
 /// Charts sit unframed on the page, so text, axes and grid take the page's ink, muted, faint and
 /// line tokens, flattened over `page` into concrete hex (zero CSS `var()`) so `resvg` renders them.
@@ -546,7 +546,7 @@ pub struct VvRichExport;
 impl VvRichExport {
     /// Renders a chart spec to SVG and optional retina PNG data URL (`include_png`).
     pub fn export_chart(spec: String, dark: bool, include_png: bool) -> VvRichExportResult {
-        let mut parsed = match crate::engine::chart::parse_spec(&spec) {
+        let mut parsed = match v_chart::parse_spec(&spec) {
             Ok(parsed) => parsed,
             Err(err) => {
                 return VvRichExportResult {
@@ -556,8 +556,8 @@ impl VvRichExport {
                 };
             }
         };
-        let options = crate::engine::chart::RenderOptions::default().with_theme(crate::engine::chart::ThemeMode::resolved(vv_chart_palette(dark)));
-        let rendered = match crate::engine::chart::render(&parsed, &options) {
+        let options = v_chart::RenderOptions::default().with_theme(v_chart::ThemeMode::resolved(vv_chart_palette(dark)));
+        let rendered = match v_chart::render(&parsed, &options) {
             Ok(r) => r,
             Err(err) => {
                 return VvRichExportResult {
@@ -635,7 +635,7 @@ impl VvRichExport {
 
     /// Extracts tabular labels and numeric series from a JSON/JSONC chart specification.
     pub fn chart_table_data(spec: String) -> Option<VvChartTableData> {
-        let parsed = crate::engine::chart::parse_spec(&spec).ok()?;
+        let parsed = v_chart::parse_spec(&spec).ok()?;
         let (labels, series): (Vec<SharedString>, Vec<VvChartTableSeries>) = match parsed.kind {
             ChartKind::Bar(bar) => (
                 bar.categories.into_iter().map(SharedString::from).collect(),

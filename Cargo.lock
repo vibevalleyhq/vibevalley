@@ -12836,6 +12836,27 @@ dependencies = [
 ]
 
 [[package]]
+name = "v-canvas"
+version = "0.1.0"
+dependencies = [
+ "quick-xml 0.42.0",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+]
+
+[[package]]
+name = "v-chart"
+version = "0.1.0"
+dependencies = [
+ "quick-xml 0.42.0",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+ "v-core",
+]
+
+[[package]]
 name = "v-core"
 version = "0.1.0"
 dependencies = [
@@ -12890,6 +12911,15 @@ dependencies = [
  "serde_json",
  "v-core",
  "wgpu 29.0.4",
+]
+
+[[package]]
+name = "v-genui"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
 ]
 
 [[package]]
@@ -13299,7 +13329,10 @@ dependencies = [
  "tokio",
  "ttf-parser",
  "usvg 0.48.1",
+ "v-canvas",
+ "v-chart",
  "v-core",
+ "v-genui",
  "v-pele",
  "v-shiki",
  "vibevalley-core",
@@ -13395,6 +13428,7 @@ dependencies = [
  "serde_json",
  "thiserror 2.0.21",
  "usvg 0.48.1",
+ "v-canvas",
  "v-core",
  "v-gfx",
  "vibevalley-core",
