@@ -74,6 +74,25 @@ fn helper_candidates(include_review_extras: bool, include_user_issue_extras: boo
         .chain(user_extras.iter().copied())
 }
 
+/// Lean default Eager MCP tool surface (`<= 15`) listed to direct user workspace sessions (`Role::UserSession`).
+/// Specialized note/canvas/base/media tools remain directly callable by name when guided by skills.
+const USER_SESSION_EAGER_TOOLS: &[&str] = &[
+    "search",
+    "fetch",
+    "issue_list",
+    "issue_get",
+    "issue_create",
+    "issue_update",
+    "issue_status_update",
+    "issue_comment_create",
+    "note_list",
+    "note_create",
+    "note_file_write",
+    "memory_search",
+    "memory_create",
+    "channel_message_send",
+];
+
 impl ToolRegistry {
     pub fn helper_tool_defs(&self, session: Option<&Session>, mode: Option<RunMode>) -> Vec<ToolDef> {
         let profile = session.and_then(|s| s.profile.as_deref()).and_then(|id| self.profile.agent(id));
@@ -82,6 +101,7 @@ impl ToolRegistry {
         let include_user_issue_extras = session.is_some_and(|s| is_user_execution_session(s, mode.unwrap_or(RunMode::Execution)));
         let role = toolset::Role::for_session(session, mode);
         helper_candidates(include_review_extras, include_user_issue_extras)
+            .filter(|t| role != toolset::Role::UserSession || USER_SESSION_EAGER_TOOLS.contains(&t.words.name.as_str()))
             .filter(|t| toolset::allows(profile.as_ref(), &t.words.op, &t.words.name, role))
             .filter(|t| match (session, mode) {
                 (Some(s), Some(m)) => tool_allowed_for_session(s, &t.words.name, m),

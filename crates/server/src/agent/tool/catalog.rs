@@ -55,6 +55,8 @@ macro_rules! entry {
 }
 
 const ORCHESTRATOR_ORDER: &[&str] = &[
+    "workspace.search",
+    "workspace.fetch",
     "issue.list",
     "issue.get",
     "issue.create",
@@ -127,6 +129,8 @@ const ORCHESTRATOR_ORDER: &[&str] = &[
 ];
 
 const HELPER_ORDER: &[&str] = &[
+    "workspace.search",
+    "workspace.fetch",
     "channel.message.send",
     "resource.read",
     "channel.message.list",
@@ -184,6 +188,8 @@ const HELPER_ORDER: &[&str] = &[
 
 fn entries() -> Vec<ToolEntry> {
     vec![
+        entry!("workspace.search", "search", shared::WorkspaceSearchArgs => content::workspace_search),
+        entry!("workspace.fetch", "fetch", shared::WorkspaceFetchArgs => content::workspace_fetch),
         entry!("issue.list", "issue_list", issue::ListArgs => issue::list),
         entry!("issue.get", "issue_get", shared::LooseIdArgs => issue::get),
         entry!("issue.create", "issue_create", issue::CreateArgs => issue::create),

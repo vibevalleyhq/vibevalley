@@ -20,11 +20,11 @@ use super::util::{
 };
 use crate::agent::tool::ToolRegistry;
 use crate::agent::tool::shared::{
-    DEFAULT_MCP_ORIGIN, EntityLinkCreateArgs, NoteListArgs, PageArgs, ToolApiExt, ToolCaller, ToolDisplayExt, base_column_mutate, base_row_mutate,
-    base_run_agent_column, base_upsert_row, base_view, base_view_mutate, canvas_add_sticky, canvas_allocate_frame, canvas_apply_template,
-    canvas_draw_flowchart, canvas_meeting_wrap_up, canvas_pin_image, create_base_with_links, create_note_with_card, delete_entity_link, doc_append_block,
-    doc_view, import_note_asset, issue_ref, lenient_id, list_entity_links, list_notes, non_empty_trimmed, opt_lenient_id, paginate_vec, require_non_empty,
-    set_note_cover, upsert_entity_link, write_note_files,
+    DEFAULT_MCP_ORIGIN, EntityLinkCreateArgs, NoteListArgs, PageArgs, ToolApiExt, ToolCaller, ToolDisplayExt, WorkspaceFetchArgs, WorkspaceSearchArgs,
+    base_column_mutate, base_row_mutate, base_run_agent_column, base_upsert_row, base_view, base_view_mutate, canvas_add_sticky, canvas_allocate_frame,
+    canvas_apply_template, canvas_draw_flowchart, canvas_meeting_wrap_up, canvas_pin_image, create_base_with_links, create_note_with_card, delete_entity_link,
+    doc_append_block, doc_view, import_note_asset, issue_ref, lenient_id, list_entity_links, list_notes, non_empty_trimmed, opt_lenient_id, paginate_vec,
+    require_non_empty, set_note_cover, upsert_entity_link, workspace_fetch, workspace_search, write_note_files,
 };
 
 /// Typed RFC 7396 JSON Merge Patch object (rejects stringified JSON / non-objects at the boundary).
@@ -61,6 +61,8 @@ struct NoteCreateArgs {
     parent_id: Option<String>,
     #[serde(default)]
     sort_order: Option<i64>,
+    #[serde(default)]
+    markdown: Option<String>,
     #[serde(default)]
     content: Option<String>,
     #[serde(default)]
@@ -218,6 +220,8 @@ struct EntityLinkDeleteArgs {
 
 pub(super) fn tool_definitions() -> Vec<ToolSpec> {
     external_tools! {
+        "vv_search", "workspace.search", WorkspaceSearchArgs => shared workspace_search: "Search issues, notes, and memories in one call.";
+        "vv_fetch", "workspace.fetch", WorkspaceFetchArgs => shared workspace_fetch: "Fetch an issue, note (rendered Markdown-first), or vv:// resource by id/number/URI.";
         "vv_note_list", "note.list", NoteListArgs => tool_note_list: "List notes with optional type, channel, issue, or parentId filters.";
         "vv_note_get", "note.get", NoteGetInput => tool_note_get: "Fetch metadata, versions, and entry preview for a note by id.";
         "vv_note_create", "note.create", NoteCreateArgs => tool_note_create: "Create a collaborative note (`doc`, `base`, `canvas`, or `media`).";
@@ -352,7 +356,7 @@ async fn tool_note_create(ctx: ExternalCtx<'_>, args: NoteCreateArgs) -> ToolRes
         None => None,
     };
     let req = NoteRequest {
-        markdown: None,
+        markdown: args.markdown,
         title,
         note_type: args.note_type,
         parent_id: non_empty_trimmed(args.parent_id),
