@@ -345,8 +345,34 @@ fn build_snapshot(input: SnapshotRawInput<'_>) -> GitHubPullSnapshot {
     }
 }
 
+/// Resolves the authenticated GitHub viewer login once per poll cycle.
+pub(crate) async fn fetch_viewer(gh: &HostRunner, github_rest: Option<&GitHubRest>) -> String {
+    if let Some(rest) = github_rest.filter(|r| r.has_token()) {
+        return rest.get_json::<RawViewer>("/user", &[]).await.ok().map(|v| v.login).unwrap_or_default();
+    }
+    gh_call(gh, &["api", "user"])
+        .await
+        .ok()
+        .and_then(|s| serde_json::from_str::<RawViewer>(&s).ok())
+        .map(|v| v.login)
+        .unwrap_or_default()
+}
+
 /// Fetches a GitHub PR snapshot via REST API (when Token is configured) or `gh`.
+#[cfg_attr(not(test), allow(dead_code))]
 pub(crate) async fn fetch_snapshot(gh: &HostRunner, github_rest: Option<&GitHubRest>, remote_repo: &str, number: i64) -> Result<GitHubPullSnapshot, ApiError> {
+    fetch_snapshot_with_viewer(gh, github_rest, remote_repo, number, None).await
+}
+
+/// Fetches a GitHub PR snapshot reusing an optional cycle-cached `known_viewer` login
+/// and skipping check/review/comment calls when the PR is already `MERGED` or `CLOSED`.
+pub(crate) async fn fetch_snapshot_with_viewer(
+    gh: &HostRunner,
+    github_rest: Option<&GitHubRest>,
+    remote_repo: &str,
+    number: i64,
+    known_viewer: Option<&str>,
+) -> Result<GitHubPullSnapshot, ApiError> {
     if let Some(rest) = github_rest.filter(|r| r.has_token()) {
         let pull_path = format!("/repos/{remote_repo}/pulls/{number}");
         let pr: RestPull = rest.get_json(&pull_path, &[]).await.map_err(|e| rest_snapshot_err("PR", e))?;
@@ -358,13 +384,33 @@ pub(crate) async fn fetch_snapshot(gh: &HostRunner, github_rest: Option<&GitHubR
             "CLOSED".to_string()
         };
         let head = pr.head.map(|h| h.sha).unwrap_or_default();
+        if state != "OPEN"
+            && let Some(viewer) = known_viewer
+        {
+            return Ok(build_snapshot(SnapshotRawInput {
+                remote_repo,
+                number,
+                state,
+                head,
+                viewer: viewer.to_owned(),
+                checks: Vec::new(),
+                reviews_raw: Vec::new(),
+                review_comments_raw: Vec::new(),
+                issue_comments_raw: Vec::new(),
+            }));
+        }
         let reviews_path = format!("/repos/{remote_repo}/pulls/{number}/reviews");
         let review_comments_path = format!("/repos/{remote_repo}/pulls/{number}/comments");
         let issue_comments_path = format!("/repos/{remote_repo}/issues/{number}/comments");
         let checks_path = format!("/repos/{remote_repo}/commits/{head}/check-runs");
 
         let (viewer_res, checks_res, reviews_res, review_comments_res, issue_comments_res) = tokio::join!(
-            rest.get_json::<RawViewer>("/user", &[]),
+            async {
+                match known_viewer {
+                    Some(v) => Ok(v.to_owned()),
+                    None => rest.get_json::<RawViewer>("/user", &[]).await.map(|v| v.login),
+                }
+            },
             async {
                 if head.is_empty() {
                     Ok(RestCheckRunsResponse { check_runs: vec![] })
@@ -377,7 +423,7 @@ pub(crate) async fn fetch_snapshot(gh: &HostRunner, github_rest: Option<&GitHubR
             rest.get_json::<Vec<RawIssueComment>>(&issue_comments_path, &[]),
         );
 
-        let viewer = viewer_res.ok().map(|v| v.login).unwrap_or_default();
+        let viewer = viewer_res.unwrap_or_default();
         let checks = checks_res
             .ok()
             .map(|r| {
@@ -412,6 +458,21 @@ pub(crate) async fn fetch_snapshot(gh: &HostRunner, github_rest: Option<&GitHubR
     )
     .await?;
     let pr: RawPrView = serde_json::from_str(&pr_out).map_err(|_| refuse(BizCode::RepoRefused, "GitHub PR decode failed"))?;
+    if !pr.state.eq_ignore_ascii_case("OPEN")
+        && let Some(viewer) = known_viewer
+    {
+        return Ok(build_snapshot(SnapshotRawInput {
+            remote_repo,
+            number,
+            state: pr.state,
+            head: pr.head_ref_oid,
+            viewer: viewer.to_owned(),
+            checks: Vec::new(),
+            reviews_raw: Vec::new(),
+            review_comments_raw: Vec::new(),
+            issue_comments_raw: Vec::new(),
+        }));
+    }
 
     let reviews_path = format!("repos/{remote_repo}/pulls/{number}/reviews");
     let review_comments_path = format!("repos/{remote_repo}/pulls/{number}/comments");
@@ -420,18 +481,22 @@ pub(crate) async fn fetch_snapshot(gh: &HostRunner, github_rest: Option<&GitHubR
     let review_comments_args = ["api", review_comments_path.as_str()];
     let issue_comments_args = ["api", issue_comments_path.as_str()];
 
-    let (viewer_res, reviews_res, review_comments_res, issue_comments_res) = tokio::join!(
-        gh_call(gh, &["api", "user"]),
+    let (viewer, reviews_res, review_comments_res, issue_comments_res) = tokio::join!(
+        async {
+            match known_viewer {
+                Some(v) => v.to_owned(),
+                None => gh_call(gh, &["api", "user"])
+                    .await
+                    .ok()
+                    .and_then(|s| serde_json::from_str::<RawViewer>(&s).ok())
+                    .map(|v| v.login)
+                    .unwrap_or_default(),
+            }
+        },
         gh_call(gh, &reviews_args),
         gh_call(gh, &review_comments_args),
         gh_call(gh, &issue_comments_args),
     );
-
-    let viewer = viewer_res
-        .ok()
-        .and_then(|s| serde_json::from_str::<RawViewer>(&s).ok())
-        .map(|v| v.login)
-        .unwrap_or_default();
 
     let checks: Vec<GitHubCheck> = pr
         .status_check_rollup
