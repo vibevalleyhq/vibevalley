@@ -241,6 +241,7 @@ impl Router {
             E::NoteCanvasPinImage => h::<o::NoteCanvasPinImage, _, _, _>(p, |r| async move { n.canvas_pin_image_for_caller(ctx, &r).await }),
             E::NoteCanvasApplyTemplate => h::<o::NoteCanvasApplyTemplate, _, _, _>(p, |r| async move { n.canvas_apply_template_for_caller(ctx, &r).await }),
             E::NoteCanvasMeetingWrapUp => h::<o::NoteCanvasMeetingWrapUp, _, _, _>(p, |r| async move { w.note.canvas_meeting_wrap_up(ctx, &r).await }),
+            E::NoteCanvasPatch => h::<o::NoteCanvasPatch, _, _, _>(p, |r| async move { n.canvas_patch_for_caller(ctx, &r).await }),
             E::NoteBaseView => h::<o::NoteBaseView, _, _, _>(p, |r| async move { n.base_view(&r).await }),
             E::NoteBaseUpsertRow => h::<o::NoteBaseUpsertRow, _, _, _>(p, |r| async move { n.base_upsert_row_for_caller(ctx, &r).await }),
             E::NoteBaseCreate => h::<o::NoteBaseCreate, _, _, _>(p, |r| async move { n.base_create_for_caller(ctx, &r).await }),

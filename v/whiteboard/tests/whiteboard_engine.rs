@@ -1350,13 +1350,14 @@ fn split_text_runs_lifts_upright_text_out_of_the_frame_and_keeps_the_rest() {
     let texts: Vec<&str> = split.runs.iter().map(|r| r.text.as_ref()).collect();
     assert_eq!(
         texts,
-        ["标题", "faded", "after restore"],
-        "blank and off-screen runs are dropped, canvas-only text stays"
+        ["标题", "faded", "rotated", "after restore"],
+        "blank and off-screen runs are dropped; upright and uniformly-rotated fillText lift into TextRuns"
     );
 
     let title = &split.runs[0];
     assert_eq!((title.x, title.y), (120.0, 90.0), "anchor goes through translate then scale");
     assert_eq!(title.scale, 2.0);
+    assert_eq!(title.rotation, 0.0);
     assert_eq!(title.font_size(), 24.0);
     assert_eq!(title.font.weight, 600);
     assert_eq!(title.align, TextRunAlign::Center);
@@ -1365,7 +1366,11 @@ fn split_text_runs_lifts_upright_text_out_of_the_frame_and_keeps_the_rest() {
 
     assert_eq!(split.runs[1].color.0 & 0xff, 128, "global alpha folds into the run's color");
 
-    let after = &split.runs[2];
+    let rotated = &split.runs[2];
+    assert!((rotated.rotation - 0.5).abs() < 1e-4, "rotated fillText preserves its transform rotation");
+    assert!((rotated.scale - 2.0).abs() < 1e-4);
+
+    let after = &split.runs[3];
     assert_eq!((after.x, after.y, after.scale), (300.0, 200.0, 1.0), "restore drops the saved transform");
     assert_eq!(after.align, TextRunAlign::End);
     assert_eq!(
@@ -1387,11 +1392,11 @@ fn split_text_runs_lifts_upright_text_out_of_the_frame_and_keeps_the_rest() {
             }
         })
         .collect();
-    assert_eq!(kept_text, ["rotated", "squeezed", "outlined"]);
+    assert_eq!(kept_text, ["squeezed", "outlined"]);
     assert_eq!(
         split.drawing.ops.len(),
-        total_ops - 5,
-        "only the five lifted or dropped fillText ops leave the drawing"
+        total_ops - 6,
+        "only the six lifted or dropped fillText ops leave the drawing"
     );
 }
 
@@ -1464,6 +1469,7 @@ fn text_run_line_box_and_visible_pieces_follow_canvas_placement() {
         x: 100.0,
         y: 50.0,
         scale: 2.0,
+        rotation: 0.0,
         font: CanvasFont {
             size: px(10.0),
             ..CanvasFont::default()
@@ -1557,4 +1563,159 @@ fn split_text_runs_of_a_board_frame_leaves_no_fill_text_for_unrotated_elements()
         split.runs.iter().any(|r| (r.scale - zoom).abs() < 1e-3),
         "board labels scale with the camera zoom"
     );
+}
+
+#[test]
+fn regression_gpui_arrow_key_names_nudge_selection() {
+    let mut doc = BoardDoc::default();
+    let id = ElementId("n1".to_owned());
+    doc.elements.push(ElementRecord::new(
+        id.clone(),
+        ElementKind::Shape {
+            x: 100.0,
+            y: 100.0,
+            w: 120.0,
+            h: 80.0,
+            shape: ShapeKind::Rect,
+            title: "Box".to_owned(),
+            body: String::new(),
+            fill: WbFill::Default,
+            stroke: None,
+            stroke_style: StrokeStyle::Solid,
+            corner_radius: None,
+            sticker: None,
+            sticker_svg: None,
+            badge: None,
+            align: TextAlign::Left,
+        },
+    ));
+    let mut ctrl = WhiteboardController::new(doc);
+    ctrl.selection = vec![id.clone()];
+
+    let eff_r = ctrl.handle_key_down("right", Modifiers::default());
+    assert!(!eff_r.is_empty());
+    let _ = ctrl.handle_key_down(
+        "down",
+        Modifiers {
+            shift: true,
+            ..Modifiers::default()
+        },
+    );
+    let _ = ctrl.handle_key_down("left", Modifiers::default());
+    let _ = ctrl.handle_key_down("up", Modifiers::default());
+
+    let rect = ctrl.lookup.get(&id).copied().expect("box rect");
+    assert_eq!((rect.x, rect.y), (100.0, 109.0), "GPUI bare arrow key names nudge by 1px and 10px with Shift");
+}
+
+#[test]
+fn regression_rotated_text_emits_text_run() {
+    use std::collections::BTreeSet;
+    use v_whiteboard::engine::{FramePaintInput, paint_board_frame, split_text_runs};
+
+    let mut doc = BoardDoc::default();
+    let mut card = ElementRecord::new(
+        ElementId("rot1".to_owned()),
+        ElementKind::Shape {
+            x: 200.0,
+            y: 200.0,
+            w: 180.0,
+            h: 100.0,
+            shape: ShapeKind::Card,
+            title: "Rotated Card".to_owned(),
+            body: String::new(),
+            fill: WbFill::Sun,
+            stroke: None,
+            stroke_style: StrokeStyle::Solid,
+            corner_radius: None,
+            sticker: None,
+            sticker_svg: None,
+            badge: None,
+            align: TextAlign::Left,
+        },
+    );
+    card.rotation_deg = 45.0;
+    doc.elements.push(card);
+
+    let mut ctrl = WhiteboardController::new(doc);
+    ctrl.set_viewport_size(1200.0, 800.0);
+    let hidden = BTreeSet::new();
+    let dismissed = BTreeSet::new();
+    let frame = paint_board_frame(&FramePaintInput {
+        controller: &ctrl,
+        viewport_size: (1200.0, 800.0),
+        editing_id: None,
+        editing_milestone: None,
+        dark: false,
+        anim_hidden_ids: &hidden,
+        dismissed_notes: &dismissed,
+        fast_shadows: false,
+    });
+    let split = split_text_runs(frame, (1200.0, 800.0));
+    let run = split
+        .runs
+        .iter()
+        .find(|r| r.text.as_ref() == "Rotated Card")
+        .expect("rotated text lifted into TextRun");
+    assert!((run.rotation.to_degrees() - 45.0).abs() < 0.5, "rotation preserved on TextRun");
+}
+
+#[test]
+fn regression_anchor_port_click_quick_adds_connected_node() {
+    use v_whiteboard::engine::{AnchorSide, PointerButton, PointerInput, anchor_point};
+
+    let mut doc = BoardDoc::default();
+    let src_id = ElementId("n1".to_owned());
+    doc.elements.push(ElementRecord::new(
+        src_id.clone(),
+        ElementKind::Shape {
+            x: 100.0,
+            y: 120.0,
+            w: 180.0,
+            h: 96.0,
+            shape: ShapeKind::Card,
+            title: "Step 1".to_owned(),
+            body: String::new(),
+            fill: WbFill::Water,
+            stroke: None,
+            stroke_style: StrokeStyle::Solid,
+            corner_radius: None,
+            sticker: None,
+            sticker_svg: None,
+            badge: None,
+            align: TextAlign::Left,
+        },
+    ));
+    let mut ctrl = WhiteboardController::new(doc);
+    ctrl.set_viewport_size(1200.0, 800.0);
+    ctrl.camera.pan_x = 0.0;
+    ctrl.camera.pan_y = 0.0;
+    ctrl.camera.zoom = 1.0;
+    ctrl.selection = vec![src_id.clone()];
+
+    let src_rect = *ctrl.lookup.get(&src_id).expect("src rect");
+    let east_world = anchor_point(src_rect, AnchorSide::E) + AnchorSide::E.normal().scale(14.0);
+    let east_screen = ctrl.camera.world_to_screen(east_world);
+
+    let _ = ctrl.handle_pointer_down(PointerInput {
+        screen_pos: east_screen,
+        clicks: 1,
+        button: PointerButton::Primary,
+        modifiers: Modifiers::default(),
+        pressure: 0.5,
+    });
+    let effs = ctrl.handle_pointer_up(PointerInput {
+        screen_pos: east_screen,
+        clicks: 1,
+        button: PointerButton::Primary,
+        modifiers: Modifiers::default(),
+        pressure: 0.5,
+    });
+
+    assert_eq!(ctrl.doc.elements.len(), 3, "source node + newly spawned sibling + bound connector arrow");
+    assert!(effs.iter().any(|e| matches!(e, ControllerEffect::OpenInlineEditor(_))));
+    let new_node_id = ctrl.selection.first().expect("new node selected").clone();
+    assert_ne!(new_node_id, src_id);
+    let new_rect = *ctrl.lookup.get(&new_node_id).expect("new node rect");
+    assert!(new_rect.x > src_rect.right(), "east anchor click spawns sibling to the right");
 }

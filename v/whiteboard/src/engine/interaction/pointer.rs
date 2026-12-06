@@ -603,7 +603,76 @@ impl WhiteboardController {
                     Some((id, side, _)) => ArrowEndpoint::Bound { id, side: Some(side) },
                     None => ArrowEndpoint::Free(cur_world),
                 };
-                if !is_tiny_free_arrow(&from, &to) {
+                if let (ArrowEndpoint::Bound { id: src_id, side: Some(side) }, ArrowEndpoint::Free(end_pt)) = (&from, &to)
+                    && let Some(&src_rect) = self.lookup.get(src_id)
+                    && let zoom = self.camera.zoom.max(0.1)
+                    && end_pt.distance(crate::engine::hit::anchor_port_pos(src_rect, *side, 14.0 / zoom)) < 14.0 / zoom
+                {
+                    let (new_w, new_h, shape, fill) = match self.doc.element(src_id).map(|el| &el.kind) {
+                        Some(ElementKind::Shape { shape, fill, w, h, .. }) => (*w, *h, *shape, fill.clone()),
+                        _ => (184.0, 108.0, ShapeKind::Card, self.active_fill.clone()),
+                    };
+                    let gap = 76.0;
+                    let (nx, ny, target_side) = match side {
+                        AnchorSide::E => (src_rect.right() + gap, src_rect.center().y - new_h * 0.5, AnchorSide::W),
+                        AnchorSide::W => (src_rect.x - gap - new_w, src_rect.center().y - new_h * 0.5, AnchorSide::E),
+                        AnchorSide::S => (src_rect.center().x - new_w * 0.5, src_rect.bottom() + gap, AnchorSide::N),
+                        AnchorSide::N => (src_rect.center().x - new_w * 0.5, src_rect.y - gap - new_h, AnchorSide::S),
+                    };
+                    let node_id = self.fresh_id("n");
+                    let arrow_id = self.fresh_id("a");
+                    let node_el = ElementRecord::new(
+                        node_id.clone(),
+                        ElementKind::Shape {
+                            x: nx.round(),
+                            y: ny.round(),
+                            w: new_w,
+                            h: new_h,
+                            shape,
+                            title: String::new(),
+                            body: String::new(),
+                            fill,
+                            stroke: None,
+                            stroke_style: StrokeStyle::Solid,
+                            corner_radius: None,
+                            sticker: None,
+                            sticker_svg: None,
+                            badge: None,
+                            align: crate::engine::TextAlign::Left,
+                        },
+                    );
+                    let arrow_el = ElementRecord::new(
+                        arrow_id,
+                        ElementKind::Arrow {
+                            from: from.clone(),
+                            to: ArrowEndpoint::Bound {
+                                id: node_id.clone(),
+                                side: Some(target_side),
+                            },
+                            bends: Vec::new(),
+                            curve: ArrowCurve::Smooth,
+                            style: StrokeStyle::Solid,
+                            start_head: ArrowHead::None,
+                            end_head: ArrowHead::Arrow,
+                            stroke: None,
+                            stroke_width: 1.75,
+                            label: None,
+                        },
+                    );
+                    let res = apply_command(
+                        &mut self.doc,
+                        Some(&mut self.history),
+                        BoardCommand::CreateElements(vec![node_el, arrow_el]),
+                        None,
+                        false,
+                    );
+                    self.emit_apply_effects(res, &mut effects);
+                    self.selection = vec![node_id.clone()];
+                    effects.push(ControllerEffect::SelectionChanged(self.selection.clone()));
+                    if let Some(inline) = self.build_inline_target(&node_id, None) {
+                        effects.push(ControllerEffect::OpenInlineEditor(inline));
+                    }
+                } else if !is_tiny_free_arrow(&from, &to) {
                     let id = self.fresh_id("a");
                     let el = ElementRecord::new(
                         id,
@@ -704,10 +773,10 @@ impl WhiteboardController {
             }
             "[" => self.run_action(BoardAction::Reorder(if modifiers.shift { ZOrderDir::Back } else { ZOrderDir::Backward })),
             "]" => self.run_action(BoardAction::Reorder(if modifiers.shift { ZOrderDir::Front } else { ZOrderDir::Forward })),
-            "arrowleft" => self.nudge_selection(-nudge_step(modifiers.shift), 0.0),
-            "arrowright" => self.nudge_selection(nudge_step(modifiers.shift), 0.0),
-            "arrowup" => self.nudge_selection(0.0, -nudge_step(modifiers.shift)),
-            "arrowdown" => self.nudge_selection(0.0, nudge_step(modifiers.shift)),
+            "arrowleft" | "left" => self.nudge_selection(-nudge_step(modifiers.shift), 0.0),
+            "arrowright" | "right" => self.nudge_selection(nudge_step(modifiers.shift), 0.0),
+            "arrowup" | "up" => self.nudge_selection(0.0, -nudge_step(modifiers.shift)),
+            "arrowdown" | "down" => self.nudge_selection(0.0, nudge_step(modifiers.shift)),
             "v" => self.set_tool(Tool::Select),
             "h" => self.set_tool(Tool::Hand),
             "t" => self.set_tool(Tool::Text),

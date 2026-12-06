@@ -2039,6 +2039,35 @@ crate::wire_types! {
     }
 }
 
+crate::wire_enum! {
+    #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+    pub enum CanvasPatchOpKind {
+        UpsertElement => "upsertElement",
+        DeleteElement => "deleteElement",
+        SetMeta => "setMeta",
+    }
+}
+
+crate::wire_types! {
+    #[derive(Eq)]
+    #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+    pub struct CanvasPatchEntry {
+        pub op: CanvasPatchOpKind,
+        pub element_id: Option<String>,
+        pub value_json: Option<String>,
+    }
+
+    #[derive(Eq)]
+    #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+    pub struct NoteCanvasPatchRequest {
+        #[cfg_attr(feature = "ts-gen", ts(as = "crate::typescript::NoteId"))]
+        pub id: NoteId,
+        pub ops: Vec<CanvasPatchEntry>,
+        pub origin: Option<String>,
+        pub summary: Option<String>,
+    }
+}
+
 // ============================================================================
 // Multi-Dimensional Database Base (#32, #38, #40)
 // ============================================================================
@@ -2784,6 +2813,9 @@ crate::typescript::module! {
     NoteCanvasMeetingWrapUpResult,
     NoteCanvasApplyTemplateRequest,
     NoteCanvasApplyTemplateResult,
+    CanvasPatchOpKind,
+    CanvasPatchEntry,
+    NoteCanvasPatchRequest,
     BaseColumnKind,
     BaseViewKind,
     BaseRowDensity,

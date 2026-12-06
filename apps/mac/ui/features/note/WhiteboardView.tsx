@@ -34,11 +34,19 @@ interface WhiteboardViewportProps {
   readonly noteId: string;
   readonly title: string;
   readonly seq: number;
+  readonly version?: number | undefined;
   readonly readOnly: boolean;
 }
 
-const NativeWhiteboardViewport = nativeComponent<WhiteboardViewportProps>("vv.whiteboard-viewport", {
-  props: ["active", "noteId", "title", "seq", "readOnly"],
+interface WhiteboardViewportEvents {
+  readonly openChat: { readonly noteId: string; readonly selectedIds: readonly string[] };
+  readonly boardSelection: { readonly selectedIds: readonly string[] };
+  readonly viewportChange: { readonly panX: number; readonly panY: number; readonly zoom: number };
+}
+
+const NativeWhiteboardViewport = nativeComponent<WhiteboardViewportProps, WhiteboardViewportEvents>("vv.whiteboard-viewport", {
+  props: ["active", "noteId", "title", "seq", "version", "readOnly"],
+  events: ["openChat", "boardSelection", "viewportChange"],
 });
 
 const STARTER_TEMPLATES: readonly { readonly id: WhiteboardMeetingTemplateId; readonly dot: "water" | "leaf" | "wheat" | "berry" }[] = [
@@ -352,11 +360,14 @@ export function WhiteboardView(props: WhiteboardViewerProps) {
     const boardReady = computed(() => !snapshot().loading || boardRaw() !== undefined);
     const starterDismissed = signal(false);
     const stageSize = signal({ w: 1180, h: 740 });
+    const liveCamera = signal<{ readonly panX: number; readonly panY: number; readonly zoom: number } | undefined>(undefined);
     const pageActive = useDesignHost().useActive();
 
     effect(() => {
       void props.note.id;
+      void props.version;
       starterDismissed.set(false);
+      liveCamera.set(undefined);
     });
 
     const badgePeers = computed(() => filterRemotePresences(presences(), LOCAL_USER_PARTICIPANT));
@@ -371,7 +382,7 @@ export function WhiteboardView(props: WhiteboardViewerProps) {
       }
       return false;
     });
-    const activeCamera = computed(() => computeFittedCamera(boardDoc(), stageSize().w, stageSize().h));
+    const activeCamera = computed(() => liveCamera() ?? computeFittedCamera(boardDoc(), stageSize().w, stageSize().h));
     let emptyStarterRef: ViewRef | undefined;
     useVdpNode({
       testId: "wb-empty-starter",
@@ -409,7 +420,22 @@ export function WhiteboardView(props: WhiteboardViewerProps) {
                   noteId={props.note.id}
                   title={props.note.title}
                   seq={seq()}
+                  version={props.version}
                   readOnly={props.version !== undefined}
+                  onOpenChat={(data) => {
+                    if (data.selectedIds.length > 0) {
+                      selectedIds.set(data.selectedIds);
+                      publishSelectionPresence(data.selectedIds);
+                    }
+                    props.onOpenChat?.();
+                  }}
+                  onBoardSelection={(data) => {
+                    selectedIds.set(data.selectedIds);
+                    publishSelectionPresence(data.selectedIds);
+                  }}
+                  onViewportChange={(cam) => {
+                    liveCamera.set(cam);
+                  }}
                 />
               </If>
             }

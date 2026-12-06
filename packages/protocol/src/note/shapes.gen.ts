@@ -670,6 +670,13 @@ export type NoteCanvasApplyTemplateRequest = { id: NoteId, template: WhiteboardM
 
 export type NoteCanvasApplyTemplateResult = { noteId: NoteId, seq: number, template: WhiteboardMeetingTemplateId, mode: WhiteboardTemplateMode, frameIds: Array<string>, createdIds: Array<string>, movedIds: Array<string>, bounds: CanvasRect, };
 
+export const CanvasPatchOpKindValues = ["upsertElement", "deleteElement", "setMeta"] as const;
+export type CanvasPatchOpKind = (typeof CanvasPatchOpKindValues)[number];
+
+export type CanvasPatchEntry = { op: CanvasPatchOpKind, elementId?: string, valueJson?: string, };
+
+export type NoteCanvasPatchRequest = { id: NoteId, ops: Array<CanvasPatchEntry>, origin?: string, summary?: string, };
+
 export const BaseColumnKindValues = ["text", "number", "select", "multiSelect", "date", "checkbox", "media", "issueRef", "agentRef", "agentAction", "noteRef", "formula", "rating", "progress", "url", "compare"] as const;
 export type BaseColumnKind = (typeof BaseColumnKindValues)[number];
 

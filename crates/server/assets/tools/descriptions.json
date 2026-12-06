@@ -164,6 +164,12 @@
   "note.canvas.pinImage": {
     "both": "向 canvas 白板贴入生成图或本地图片卡片（image），支持自动排入目标 Frame 或紧邻指定元素而不重叠。"
   },
+  "note.canvas.applyTemplate": {
+    "both": "为 canvas 白板一键应用 4 区会议模板（apply）或将现有元素归类整理进模板分区（organize）。"
+  },
+  "note.canvas.meetingWrapUp": {
+    "both": "将 canvas 白板会议内容归档为结构化纪要文档（doc），关联原白板，并可选把 todo 便签批量转为工单。"
+  },
   "note.base.create": {
     "both": "用内置模板（blank、book_shelf、game_library、acceptance、ui_review、watchlist）或自定义列创建多维数据库 Base，并自动绑定行即 Page 子文档。"
   },

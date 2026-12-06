@@ -14,9 +14,10 @@ use vibevalley_protocol::{
     BaseRunAgentColumnResult, BaseUpsertRowRequest, BaseViewMutateRequest, BaseViewRequest, BaseViewSnapshot, DocView, EntityKind, EntityLink,
     EntityLinkListRequest, EntityLinkListResult, EntityRef, IssueRequest, IssueStatus, IssueUpdate, IssueUpdateInput, JsNumber, LinkOrigin, Note,
     NoteAssetImportRequest, NoteAssetImportResult, NoteCanvasAddStickyRequest, NoteCanvasAllocateFrameRequest, NoteCanvasApplyTemplateRequest,
-    NoteCanvasApplyTemplateResult, NoteCanvasDrawFlowchartRequest, NoteCanvasFrameResult, NoteCanvasMutationResult, NoteCanvasPinImageRequest, NoteCard,
-    NoteCoverSetRequest, NoteDocAppendBlockRequest, NoteFileWriteRequest, NoteFileWriteResult, NoteListRequest, NoteRequest, NoteSuggestionCreateInput,
-    NoteType, Priority, RelationKind, RepoHealthStatus, Session, SuggestionChange,
+    NoteCanvasApplyTemplateResult, NoteCanvasDrawFlowchartRequest, NoteCanvasFrameResult, NoteCanvasMeetingWrapUpRequest, NoteCanvasMeetingWrapUpResult,
+    NoteCanvasMutationResult, NoteCanvasPinImageRequest, NoteCanvasWrapUpIssue, NoteCard, NoteCoverSetRequest, NoteDocAppendBlockRequest, NoteFileWriteRequest,
+    NoteFileWriteResult, NoteListRequest, NoteRequest, NoteSuggestionCreateInput, NoteType, Priority, RelationKind, RepoHealthStatus, Session,
+    SuggestionChange,
 };
 
 use super::registry::{Route, ToolRegistry, Who};
@@ -884,6 +885,99 @@ note_mut_tool!(canvas_draw_flowchart, canvas_draw_flowchart, NoteCanvasDrawFlowc
 note_mut_tool!(canvas_add_sticky, canvas_add_sticky, NoteCanvasAddStickyRequest, NoteCanvasMutationResult, req_fields: [title => "title"], trim: []);
 note_mut_tool!(canvas_pin_image, canvas_pin_image, NoteCanvasPinImageRequest, NoteCanvasMutationResult, req_fields: [], trim: []);
 note_mut_tool!(canvas_apply_template, canvas_apply_template, NoteCanvasApplyTemplateRequest, NoteCanvasApplyTemplateResult, req_fields: [], trim: []);
+
+pub(super) async fn canvas_meeting_wrap_up(
+    tools: &ToolRegistry,
+    caller: &ToolCaller<'_>,
+    tool_name: &str,
+    mut req: NoteCanvasMeetingWrapUpRequest,
+) -> Result<NoteCanvasMeetingWrapUpResult, String> {
+    req.id = require_non_empty(tool_name, "id", &req.id)?;
+    req.doc_title = non_empty_trimmed(req.doc_title);
+    req.repo = non_empty_trimmed(req.repo);
+    req.channel = non_empty_trimmed(req.channel);
+    let prepared = tools
+        .note
+        .canvas_prepare_meeting_wrap_up(&req.id, req.doc_title.as_deref())
+        .await
+        .for_caller(caller)?;
+    let maker = caller.maker();
+    let actor = caller.actor();
+    let created_doc = tools
+        .note
+        .create(
+            &maker,
+            &NoteRequest {
+                title: prepared.doc_title.clone(),
+                note_type: NoteType::Doc,
+                parent_id: Some(prepared.board_note_id.clone()),
+                sort_order: None,
+                in_tree: Some(true),
+                content: Some(prepared.doc_json),
+                markdown: None,
+                files: None,
+                announce: Some(false),
+                note: None,
+                channel: req.channel.clone(),
+                issue: None,
+            },
+        )
+        .await
+        .for_caller(caller)?;
+    let _ = upsert_entity_link(
+        tools,
+        EntityLinkCreateArgs {
+            source_kind: EntityKind::Note,
+            source_id: created_doc.id.clone(),
+            kind: RelationKind::Link.as_str().to_owned(),
+            target_kind: EntityKind::Note,
+            target_id: prepared.board_note_id.clone(),
+            reason: "Meeting minutes archived from whiteboard".to_owned(),
+        },
+        &actor,
+    )
+    .await;
+    let mut created_issues = Vec::new();
+    if req.create_issues == Some(true) {
+        let repo_path = req.repo.as_deref().map(PathBuf::from);
+        for (title, description) in prepared.todo_items {
+            if let Ok(issue) = tools
+                .issue
+                .create(NewIssue {
+                    title,
+                    description,
+                    repo: repo_path.clone(),
+                    ..Default::default()
+                })
+                .await
+            {
+                let _ = upsert_entity_link(
+                    tools,
+                    EntityLinkCreateArgs {
+                        source_kind: EntityKind::Note,
+                        source_id: created_doc.id.clone(),
+                        kind: RelationKind::Link.as_str().to_owned(),
+                        target_kind: EntityKind::Issue,
+                        target_id: issue.id.clone(),
+                        reason: "Action item from whiteboard meeting".to_owned(),
+                    },
+                    &actor,
+                )
+                .await;
+                created_issues.push(NoteCanvasWrapUpIssue {
+                    id: issue.id,
+                    number: issue.number,
+                    title: issue.title,
+                });
+            }
+        }
+    }
+    Ok(NoteCanvasMeetingWrapUpResult {
+        doc_id: created_doc.id,
+        doc_title: created_doc.title,
+        created_issues,
+    })
+}
 note_mut_tool!(base_column_mutate, base_column_mutate, BaseColumnMutateRequest, BaseViewSnapshot, req_fields: [], trim: [sheet_id, column_id]);
 note_mut_tool!(base_view_mutate, base_view_mutate, BaseViewMutateRequest, BaseViewSnapshot, req_fields: [], trim: [sheet_id, view_id]);
 note_mut_tool!(base_row_mutate, base_row_mutate, BaseRowMutateRequest, BaseViewSnapshot, req_fields: [], trim: [sheet_id]);

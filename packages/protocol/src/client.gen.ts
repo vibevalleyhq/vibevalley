@@ -434,6 +434,8 @@ export abstract class VibeValleyApiMethods {
       applyTemplate: (a: T.NoteCanvasApplyTemplateRequest, options?: { signal?: AbortSignal }): Promise<T.NoteCanvasApplyTemplateResult> => this.call("note.canvas.applyTemplate", a, options),
       /** Archives a collaborative whiteboard into a structured meeting minutes Doc and optionally batch-creates Issues from `todo` stickies. */
       meetingWrapUp: (a: T.NoteCanvasMeetingWrapUpRequest, options?: { signal?: AbortSignal }): Promise<T.NoteCanvasMeetingWrapUpResult> => this.call("note.canvas.meetingWrapUp", a, options),
+      /** Applies element-level Loro CRDT patches (upsert/delete elements or update meta) to a `canvas` whiteboard without clobbering concurrent peers. */
+      patch: (a: T.NoteCanvasPatchRequest, options?: { signal?: AbortSignal }): Promise<T.NoteCanvasMutationResult> => this.call("note.canvas.patch", a, options),
     },
     collab: {
       /** Export incremental Loro CRDT updates (or full snapshot) relative to a client VersionVector. */

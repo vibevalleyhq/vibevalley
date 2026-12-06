@@ -348,6 +348,8 @@ impl NativeComponent for CodeViewportComponent {
     }
 }
 
+type LoadedBoardKey = (String, i64, Option<i64>);
+
 /// Embedded native GPUI Metal whiteboard inside `/notes` (`vv.whiteboard-viewport`).
 struct WhiteboardViewportComponent {
     cx: ComponentContext,
@@ -355,9 +357,10 @@ struct WhiteboardViewportComponent {
     note_id: String,
     title: String,
     seq: i64,
+    version: Option<i64>,
     read_only: bool,
     dirty: bool,
-    loaded: Rc<RefCell<Option<(String, i64)>>>,
+    loaded: Rc<RefCell<Option<LoadedBoardKey>>>,
     fetch_gen: Rc<RefCell<u64>>,
     active_flag: Rc<RefCell<bool>>,
     view: Option<Entity<WhiteboardView>>,
@@ -373,6 +376,7 @@ impl WhiteboardViewportComponent {
             note_id: String::new(),
             title: String::new(),
             seq: 0,
+            version: None,
             read_only: false,
             dirty: true,
             loaded: Rc::new(RefCell::new(None)),
@@ -399,7 +403,40 @@ impl WhiteboardViewportComponent {
         let view = cx.new(|cx| WhiteboardView::new(self.note_id.clone(), &self.title, "", 0, self.read_only, cx));
         let loaded_ref = self.loaded.clone();
         let active_flag = self.active_flag.clone();
+        let emit_cx = self.cx.clone();
         let sub = cx.subscribe(&view, move |view_ent, event: &WhiteboardEvent, cx| match event {
+            WhiteboardEvent::PatchBoard { note_id, ops } => {
+                let Some(hub) = cx.try_global::<crate::hosted::BridgeHub>() else { return };
+                let server = hub.0.server().clone();
+                let note_id_owned = note_id.clone();
+                let payload = json!({
+                    "id": note_id,
+                    "ops": ops,
+                });
+                let view_weak = view_ent.downgrade();
+                let loaded_ref = loaded_ref.clone();
+                cx.spawn(async move |cx| {
+                    let res = cx
+                        .background_executor()
+                        .spawn(async move {
+                            server
+                                .call_with(vibevalley_server::CallerContext::default(), "note.canvas.patch".to_owned(), payload)
+                                .await
+                        })
+                        .await;
+                    if let Some(val) = res.data
+                        && let Ok(patched) = serde_json::from_value::<vibevalley_protocol::NoteCanvasMutationResult>(val)
+                    {
+                        let next_seq = patched.seq;
+                        let _ = view_weak.update(cx, |v, _| v.mark_persisted_seq(&note_id_owned, next_seq));
+                        let mut loaded = loaded_ref.borrow_mut();
+                        if loaded.as_ref().is_some_and(|(id, _, ver)| id == &note_id_owned && ver.is_none()) {
+                            *loaded = Some((note_id_owned, next_seq, None));
+                        }
+                    }
+                })
+                .detach();
+            }
             WhiteboardEvent::PersistBoard { note_id, board_json } => {
                 let Some(hub) = cx.try_global::<crate::hosted::BridgeHub>() else { return };
                 let server = hub.0.server().clone();
@@ -429,8 +466,8 @@ impl WhiteboardViewportComponent {
                         let next_seq = written.seq;
                         let _ = view_weak.update(cx, |v, _| v.mark_persisted_seq(&note_id_owned, next_seq));
                         let mut loaded = loaded_ref.borrow_mut();
-                        if loaded.as_ref().is_some_and(|(id, _)| id == &note_id_owned) {
-                            *loaded = Some((note_id_owned, next_seq));
+                        if loaded.as_ref().is_some_and(|(id, _, ver)| id == &note_id_owned && ver.is_none()) {
+                            *loaded = Some((note_id_owned, next_seq, None));
                         }
                     }
                 })
@@ -443,6 +480,75 @@ impl WhiteboardViewportComponent {
                 {
                     voice.set_viewport_context(Some(ctx.clone()));
                 }
+            }
+            WhiteboardEvent::ViewportChanged { pan_x, pan_y, zoom } => {
+                if *active_flag.borrow() {
+                    emit_cx.emit("viewportChange", json!({ "panX": pan_x, "panY": pan_y, "zoom": zoom }));
+                }
+            }
+            WhiteboardEvent::SelectionChanged { selected_ids } => {
+                if *active_flag.borrow() {
+                    emit_cx.emit("boardSelection", json!({ "selectedIds": selected_ids }));
+                }
+            }
+            WhiteboardEvent::OpenChatWithSelection { note_id, selected_ids } => {
+                if *active_flag.borrow() {
+                    emit_cx.emit("openChat", json!({ "noteId": note_id, "selectedIds": selected_ids }));
+                }
+            }
+            WhiteboardEvent::ImportDroppedFiles { note_id, paths } => {
+                let Some(hub) = cx.try_global::<crate::hosted::BridgeHub>() else { return };
+                let server = hub.0.server().clone();
+                let note_id_owned = note_id.clone();
+                let image_paths: Vec<PathBuf> = paths
+                    .iter()
+                    .filter(|p| {
+                        p.extension()
+                            .and_then(|e| e.to_str())
+                            .is_some_and(|ext| matches!(ext.to_ascii_lowercase().as_str(), "png" | "jpg" | "jpeg" | "webp" | "gif"))
+                    })
+                    .cloned()
+                    .collect();
+                if image_paths.is_empty() {
+                    return;
+                }
+                cx.spawn(async move |cx| {
+                    cx.background_executor()
+                        .spawn(async move {
+                            for path in image_paths {
+                                let alt = path.file_stem().and_then(|s| s.to_str()).unwrap_or("Image").to_owned();
+                                let import_res = server
+                                    .clone()
+                                    .call_with(
+                                        vibevalley_server::CallerContext::default(),
+                                        "note.asset.import".to_owned(),
+                                        json!({
+                                            "id": note_id_owned,
+                                            "sourcePath": path.to_string_lossy(),
+                                        }),
+                                    )
+                                    .await;
+                                if let Some(val) = import_res.data
+                                    && let Ok(imported) = serde_json::from_value::<vibevalley_protocol::NoteAssetImportResult>(val)
+                                {
+                                    let _ = server
+                                        .clone()
+                                        .call_with(
+                                            vibevalley_server::CallerContext::default(),
+                                            "note.canvas.pinImage".to_owned(),
+                                            json!({
+                                                "id": note_id_owned,
+                                                "uri": imported.asset_path,
+                                                "alt": alt,
+                                            }),
+                                        )
+                                        .await;
+                                }
+                            }
+                        })
+                        .await;
+                })
+                .detach();
             }
             WhiteboardEvent::StartLiveAssistant { note_id } => {
                 let owner = format!("wb-meeting-{note_id}");
@@ -496,11 +602,9 @@ impl WhiteboardViewportComponent {
             return;
         }
         self.ensure_view(cx);
-        let needs_fetch = self
-            .loaded
-            .borrow()
-            .as_ref()
-            .is_none_or(|(loaded_id, loaded_seq)| loaded_id != &self.note_id || self.seq > *loaded_seq);
+        let needs_fetch = self.loaded.borrow().as_ref().is_none_or(|(loaded_id, loaded_seq, loaded_ver)| {
+            loaded_id != &self.note_id || *loaded_ver != self.version || (self.version.is_none() && self.seq > *loaded_seq)
+        });
         if needs_fetch {
             let next_gen = {
                 let mut g = self.fetch_gen.borrow_mut();
@@ -512,11 +616,17 @@ impl WhiteboardViewportComponent {
             let note_id_req = self.note_id.clone();
             let title_req = self.title.clone();
             let seq = self.seq;
-            let read_only = self.read_only;
-            let payload = json!({
+            let version = self.version;
+            let read_only = self.read_only || version.is_some();
+            let mut payload = json!({
                 "id": note_id_req,
                 "path": "structure/board.json",
             });
+            if let Some(ver) = version
+                && let Some(obj) = payload.as_object_mut()
+            {
+                obj.insert("version".to_owned(), json!(ver));
+            }
             let fetch_gen = self.fetch_gen.clone();
             let loaded_ref = self.loaded.clone();
             let active_flag = self.active_flag.clone();
@@ -541,7 +651,7 @@ impl WhiteboardViewportComponent {
                 if *fetch_gen.borrow() != next_gen || !*active_flag.borrow() {
                     return;
                 }
-                *loaded_ref.borrow_mut() = Some((note_id_req.clone(), seq));
+                *loaded_ref.borrow_mut() = Some((note_id_req.clone(), seq, version));
                 if let Some(view_weak) = view_weak {
                     let _ = view_weak.update(cx, |v, cx| {
                         v.sync_board(&note_id_req, &title_req, &board_json, seq, read_only, cx);
@@ -555,11 +665,19 @@ impl WhiteboardViewportComponent {
                 }
             })
             .detach();
-        } else if let Some(view) = self.view.clone()
-            && let Some(hub) = cx.try_global::<crate::hosted::BridgeHub>()
-            && let Some(voice) = hub.0.server().voice()
-        {
-            voice.set_viewport_context(Some(view.read(cx).voice_viewport_context()));
+        } else if let Some(view) = self.view.clone() {
+            let effective_ro = self.read_only || self.version.is_some();
+            if view.read(cx).read_only != effective_ro {
+                view.update(cx, |v, cx| {
+                    v.read_only = effective_ro;
+                    cx.notify();
+                });
+            }
+            if let Some(hub) = cx.try_global::<crate::hosted::BridgeHub>()
+                && let Some(voice) = hub.0.server().voice()
+            {
+                voice.set_viewport_context(Some(view.read(cx).voice_viewport_context()));
+            }
         }
     }
 }
@@ -621,6 +739,14 @@ impl NativeComponent for WhiteboardViewportComponent {
                 let next = value.and_then(Value::as_i64).unwrap_or(0);
                 if self.seq != next {
                     self.seq = next;
+                    self.dirty = true;
+                    self.cx.redraw();
+                }
+            }
+            "version" => {
+                let next = value.and_then(Value::as_i64);
+                if self.version != next {
+                    self.version = next;
                     self.dirty = true;
                     self.cx.redraw();
                 }

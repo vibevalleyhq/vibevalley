@@ -5682,6 +5682,18 @@ export const NoteCanvasApplyTemplateResult = z.object({
   movedIds: z.array(z.string()),
   bounds: CanvasRect,
 }) satisfies Codec<T.NoteCanvasApplyTemplateResult>;
+export const CanvasPatchOpKind = z.enum(T.CanvasPatchOpKindValues) satisfies Codec<T.CanvasPatchOpKind>;
+export const CanvasPatchEntry = z.object({
+  op: CanvasPatchOpKind,
+  elementId: z.exactOptional(z.string()),
+  valueJson: z.exactOptional(z.string()),
+}) satisfies Codec<T.CanvasPatchEntry>;
+export const NoteCanvasPatchRequest = z.object({
+  id: NoteId,
+  ops: z.array(CanvasPatchEntry),
+  origin: z.exactOptional(z.string()),
+  summary: z.exactOptional(z.string()),
+}) satisfies Codec<T.NoteCanvasPatchRequest>;
 export const BaseSheet = z.object({
   id: z.string(),
   name: z.string(),

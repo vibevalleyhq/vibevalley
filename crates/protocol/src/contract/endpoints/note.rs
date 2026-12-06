@@ -44,6 +44,8 @@ macro_rules! endpoints {
             NoteCanvasApplyTemplate "note.canvas.applyTemplate" (NoteCanvasApplyTemplateRequest) -> (NoteCanvasApplyTemplateResult) { about: ["id"], can: [User, Remote, Orchestrator, Session] },
             /// Archives a collaborative whiteboard into a structured meeting minutes Doc and optionally batch-creates Issues from `todo` stickies.
             NoteCanvasMeetingWrapUp "note.canvas.meetingWrapUp" (NoteCanvasMeetingWrapUpRequest) -> (NoteCanvasMeetingWrapUpResult) { about: ["id"], can: [User, Remote, Orchestrator, Session] },
+            /// Applies element-level Loro CRDT patches (upsert/delete elements or update meta) to a `canvas` whiteboard without clobbering concurrent peers.
+            NoteCanvasPatch "note.canvas.patch" (NoteCanvasPatchRequest) -> (NoteCanvasMutationResult) { about: ["id"], can: [User, Remote, Orchestrator, Session] },
             /// Projects a filtered, sorted, grouped, and summarized Multi-Dimensional Base sheet.
             NoteBaseView "note.base.view" (BaseViewRequest) -> (BaseViewSnapshot) { about: ["id"], can: [User, Remote, Orchestrator, Session] },
             /// Inserts or updates a row in a `base` note sheet.

@@ -4,17 +4,19 @@
 use serde_json::Value;
 use vibevalley_core::error::ApiResultExt as _;
 use vibevalley_protocol::{
-    ApiError, CanvasAgentPresence, JsNumber, Note, NoteCanvasAddStickyRequest, NoteCanvasAllocateFrameRequest, NoteCanvasApplyTemplateRequest,
-    NoteCanvasApplyTemplateResult, NoteCanvasDrawFlowchartRequest, NoteCanvasFrameResult, NoteCanvasMutationResult, NoteCanvasPinImageRequest,
-    NoteFileEncoding, NoteFileWriteItem, NotePresence, NotePresenceKind, NotePresenceUpdateRequest, NoteType, WhiteboardTemplateMode,
+    ApiError, CanvasAgentPresence, CanvasPatchOpKind, JsNumber, Note, NoteCanvasAddStickyRequest, NoteCanvasAllocateFrameRequest,
+    NoteCanvasApplyTemplateRequest, NoteCanvasApplyTemplateResult, NoteCanvasDrawFlowchartRequest, NoteCanvasFrameResult, NoteCanvasMutationResult,
+    NoteCanvasPatchRequest, NoteCanvasPinImageRequest, NoteFileEncoding, NoteFileWriteItem, NotePresence, NotePresenceKind, NotePresenceUpdateRequest,
+    NoteType, WhiteboardTemplateMode,
 };
 
 use super::collab_ops::{commit_meta_for_maker, write_board_json_entry_only};
 use super::commit_tx::{NoteTxAction, NoteTxCommit, apply_origin_override};
 use super::{Maker, NoteManager, is_user_actor, new_id, refused};
 use crate::canvas::{
-    BOARD_FILE_PATH, BoardDoc, Rect2, add_sticky, allocate_frame, apply_meeting_template, draw_flowchart, encode_board_json, extract_deduped_todo_items,
-    parse_board_json, pin_image, rect_to_wire, render_meeting_minutes_markdown, summarize_canvas, sync_canvas_patches_into_doc,
+    BOARD_FILE_PATH, BoardDoc, Rect2, add_sticky, allocate_frame, apply_meeting_template, decode_element_value, draw_flowchart, encode_board_json,
+    encode_element_value, extract_deduped_todo_items, grid_style_from_value, parse_board_json, pin_image, rect_to_wire, render_meeting_minutes_markdown,
+    summarize_canvas, sync_canvas_patches_into_doc, viewport_from_value,
 };
 use crate::doc::{DocDocument, markdown_to_blocks, serialize_doc_document};
 
@@ -356,6 +358,139 @@ impl NoteManager {
             created_ids: applied.created_ids,
             moved_ids: applied.moved_ids,
             bounds: rect_to_wire(applied.bounds),
+        })
+    }
+
+    /// Applies element-level Loro CRDT patches (upsert/delete elements or update meta)
+    /// onto the latest persisted `BoardDoc`, preserving concurrent changes from other peers.
+    pub async fn canvas_patch(&self, maker: &Maker, req: &NoteCanvasPatchRequest) -> Result<NoteCanvasMutationResult, ApiError> {
+        let ops = req.ops.clone();
+        let outcome = self
+            .commit_note_tx(&req.id, |mut ctx| async move {
+                let ty = ctx.row.note_type;
+                if ty != NoteType::Canvas {
+                    return Err(refused(format!("note `{}` is `{}`, expected `canvas`", ctx.row.id, ty.as_str())));
+                }
+                let mut board = parse_board_from_disk(&ctx.disk_files)?;
+                let mut changed_elements: Vec<(String, Value)> = Vec::new();
+                let mut touched_ids: Vec<String> = Vec::new();
+                let mut meta_changed = false;
+
+                for entry in &ops {
+                    match entry.op {
+                        CanvasPatchOpKind::UpsertElement => {
+                            let id = entry
+                                .element_id
+                                .as_deref()
+                                .map(str::trim)
+                                .filter(|s| !s.is_empty())
+                                .ok_or_else(|| refused("canvas.patch upsertElement requires non-empty elementId"))?;
+                            let raw_json = entry
+                                .value_json
+                                .as_deref()
+                                .ok_or_else(|| refused(format!("canvas.patch upsertElement `{id}` requires valueJson")))?;
+                            let val: Value = serde_json::from_str(raw_json).map_err(|e| refused(format!("canvas.patch invalid element json `{id}`: {e}")))?;
+                            let el = decode_element_value(id, 0, &val).map_err(|e| refused(format!("canvas.patch decode element `{id}`: {e}")))?;
+                            let encoded_val = encode_element_value(&el);
+                            if let Some(slot) = board.elements.iter_mut().find(|existing| existing.id.0 == id) {
+                                *slot = el;
+                            } else {
+                                board.elements.push(el);
+                            }
+                            changed_elements.push((id.to_owned(), encoded_val));
+                            touched_ids.push(id.to_owned());
+                        }
+                        CanvasPatchOpKind::DeleteElement => {
+                            let id = entry
+                                .element_id
+                                .as_deref()
+                                .map(str::trim)
+                                .filter(|s| !s.is_empty())
+                                .ok_or_else(|| refused("canvas.patch deleteElement requires non-empty elementId"))?;
+                            let before_len = board.elements.len();
+                            board.elements.retain(|el| el.id.0 != id);
+                            if board.elements.len() != before_len {
+                                changed_elements.push((id.to_owned(), Value::Null));
+                            }
+                        }
+                        CanvasPatchOpKind::SetMeta => {
+                            let raw_json = entry.value_json.as_deref().ok_or_else(|| refused("canvas.patch setMeta requires valueJson"))?;
+                            let val: Value = serde_json::from_str(raw_json).map_err(|e| refused(format!("canvas.patch invalid meta json: {e}")))?;
+                            if let Some(obj) = val.as_object() {
+                                if let Some(grid) = obj.get("grid") {
+                                    board.meta.grid = grid_style_from_value(Some(grid));
+                                }
+                                if let Some(theme) = obj.get("theme").and_then(Value::as_str) {
+                                    board.theme = Some(theme.to_owned());
+                                }
+                                if let Some(bg) = obj.get("background").and_then(Value::as_str) {
+                                    board.meta.background = Some(bg.to_owned());
+                                }
+                                if let Some(vp) = obj.get("viewport") {
+                                    board.viewport = viewport_from_value(Some(vp));
+                                }
+                                meta_changed = true;
+                            }
+                        }
+                    }
+                }
+
+                if changed_elements.is_empty() && !meta_changed {
+                    return Ok(NoteTxAction::Skip((ctx.row.seq, (Vec::new(), Rect2::new(0.0, 0.0, 0.0, 0.0)))));
+                }
+                board.sort_by_z();
+                let bounds = board.content_bounds().unwrap_or(Rect2::new(0.0, 0.0, 0.0, 0.0));
+                let encoded = encode_board_json(&board).map_err(refused)?;
+                let written_metas = self
+                    .storage
+                    .write_files(
+                        &ctx.row.id,
+                        ty,
+                        &ctx.row.title,
+                        &[NoteFileWriteItem {
+                            path: BOARD_FILE_PATH.to_owned(),
+                            content: encoded.clone(),
+                            encoding: Some(NoteFileEncoding::Utf8),
+                            mime: Some("application/json".to_owned()),
+                            expected_hash: None,
+                        }],
+                    )
+                    .await?;
+
+                sync_canvas_patches_into_doc(&ctx.doc, &board, &changed_elements).internal_ctx("collab sync canvas patches")?;
+                write_board_json_entry_only(&ctx.doc)?;
+
+                let effective_summary = req
+                    .summary
+                    .as_deref()
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+                    .unwrap_or("Patch whiteboard elements")
+                    .to_owned();
+                let mut meta = commit_meta_for_maker(maker, Some(effective_summary), ctx.at);
+                apply_origin_override(&mut meta, req.origin.as_deref());
+                let record_human_touched = is_user_actor(&meta.author);
+
+                ctx.disk_files.insert(BOARD_FILE_PATH.to_owned(), encoded.into_bytes());
+                Ok(NoteTxAction::commit(
+                    NoteTxCommit::with_commit(ctx.doc, ctx.disk_files, meta)
+                        .written(written_metas)
+                        .human_touched(record_human_touched),
+                    (touched_ids, bounds),
+                ))
+            })
+            .await?;
+
+        let (seq, (created_ids, bounds)) = match outcome {
+            super::commit_tx::NoteTxOutcome::Committed(edit, value) => (edit.seq, value),
+            super::commit_tx::NoteTxOutcome::Skipped((seq, value)) => (seq, value),
+        };
+        Ok(NoteCanvasMutationResult {
+            note_id: req.id.clone(),
+            seq,
+            frame_id: None,
+            created_ids,
+            bounds: rect_to_wire(bounds),
         })
     }
 

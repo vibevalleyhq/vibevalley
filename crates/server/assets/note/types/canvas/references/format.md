@@ -1,6 +1,6 @@
 # Canvas JSON Format (`structure/board.json`)
 
-`structure/board.json` stores a spatial whiteboard/diagram document rendered by native `VvWhiteboard` (`crates/rich/src/engine/whiteboard/codec.rs`). Keys are camelCase.
+`structure/board.json` stores a spatial whiteboard/diagram document rendered by native `VvWhiteboard` (`v/whiteboard/src/engine/codec.rs`). Keys are camelCase.
 
 ## Top-Level Shape
 
