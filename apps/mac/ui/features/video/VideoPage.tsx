@@ -1,4 +1,4 @@
-import { cleanup, colorScheme, computed, effect, keymap, signal, Text, untracked, View } from "nsh";
+import { cleanup, colorScheme, computed, effect, keymap, nativeComponent, signal, Text, untracked, View } from "nsh";
 import { Editor } from "nsh/base";
 
 import { t } from "@vibevalley/i18n";
@@ -35,6 +35,20 @@ import { VideoTimeline } from "./VideoTimeline";
 import { VideoTopBar } from "./VideoTopBar";
 
 const FRAME_TICK_MS = 33;
+
+interface DollyViewportProps {
+  readonly active: boolean;
+  readonly projectRoot: string;
+  readonly timeSecs: number;
+  readonly fps: number;
+  readonly playing: boolean;
+  readonly revision: number;
+  readonly zoomMode: string;
+}
+
+const NativeDollyViewport = nativeComponent<DollyViewportProps>("vv.dolly-viewport", {
+  props: ["active", "projectRoot", "timeSecs", "fps", "playing", "revision", "zoomMode"],
+});
 
 export function VideoPage(_props: { readonly rest: string }) {
   useVdpNode({ testId: "video-page", role: "region" });
@@ -497,28 +511,43 @@ export function VideoPage(_props: { readonly rest: string }) {
             />
 
             <View class="min-h-0 min-w-0 flex-1 flex-col bg-page">
-              <View testID="video-stage-viewport" class="min-h-0 flex-1 items-center justify-center overflow-hidden bg-side p-5">
-                <View class="w-full max-w-4xl items-center justify-center rounded-xl border border-line bg-page p-4">
-                  <If
-                    when={isDollyTsx() || (previewable() && draftSource().trim().length > 0)}
-                    else={
-                      <View class="h-60 items-center justify-center">
-                        <Text class="text-xs text-muted">{activeFile() ?? t("web.video.left.emptyFiles")}</Text>
-                      </View>
-                    }
-                  >
-                    {NativeMotionStage ? (
-                      isDollyTsx() ? (
-                        <NativeMotionStage projectRoot={proj().root} revision={saveRevision()} previewWidth={960} timeSecs={currentTime()} height={420} />
-                      ) : (
-                        <NativeMotionStage source={draftSource()} timeSecs={currentTime()} height={360} />
-                      )
-                    ) : (
-                      <Text testID="video-stage-fallback" class="text-xs text-muted">{`${proj().name} · ${activeFile()}`}</Text>
-                    )}
-                  </If>
+              <If
+                when={isDollyTsx()}
+                else={
+                  <View testID="video-stage-viewport" class="min-h-0 flex-1 items-center justify-center overflow-hidden bg-side p-5">
+                    <View class="w-full max-w-4xl items-center justify-center rounded-xl border border-line bg-page p-4">
+                      <If
+                        when={previewable() && draftSource().trim().length > 0}
+                        else={
+                          <View class="h-60 items-center justify-center">
+                            <Text class="text-xs text-muted">{activeFile() ?? t("web.video.left.emptyFiles")}</Text>
+                          </View>
+                        }
+                      >
+                        {NativeMotionStage ? (
+                          <NativeMotionStage source={draftSource()} timeSecs={currentTime()} height={360} />
+                        ) : (
+                          <Text testID="video-stage-fallback" class="text-xs text-muted">{`${proj().name} · ${activeFile()}`}</Text>
+                        )}
+                      </If>
+                    </View>
+                  </View>
+                }
+              >
+                <View testID="video-stage-viewport" class="min-h-0 flex-1 overflow-hidden bg-side p-3">
+                  <NativeDollyViewport
+                    testID="video-dolly-viewport"
+                    active={onVideoRoute()}
+                    projectRoot={proj().root}
+                    timeSecs={currentTime()}
+                    fps={fps()}
+                    playing={playing()}
+                    revision={saveRevision()}
+                    zoomMode="fit"
+                    class="h-full w-full"
+                  />
                 </View>
-              </View>
+              </If>
 
               <VideoTimeline
                 currentTime={currentTime()}

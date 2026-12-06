@@ -29,6 +29,7 @@ mod tray;
 mod update;
 mod vdp_bus;
 mod video_export;
+mod video_viewport;
 mod viewer;
 mod voice_asr;
 mod whiteboard;

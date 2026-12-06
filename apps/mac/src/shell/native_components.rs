@@ -803,4 +803,9 @@ pub fn register_workbench_components(workbench: &Entity<crate::hosted::HostedVie
         Rc::new(move |ctx| Box::new(WhiteboardViewportComponent::new(ctx, wb_registry.clone()))),
         cx,
     );
+    workbench.read(cx).register_component(
+        crate::video_viewport::DOLLY_VIEWPORT_COMPONENT,
+        Rc::new(|ctx| Box::new(crate::video_viewport::DollyViewportComponent::new(ctx))),
+        cx,
+    );
 }
