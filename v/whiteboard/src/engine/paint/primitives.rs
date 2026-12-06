@@ -89,11 +89,13 @@ pub fn paint_grid(mut painter: Painter, style: GridStyle, camera: Camera, vw: f3
         return painter;
     }
     let zoom = camera.zoom.max(0.1);
-    let step_world = if zoom < 0.45 { 96.0 } else { 24.0 };
-    let step_px = step_world * zoom;
-    if step_px < 6.0 {
-        return painter;
+    // Continuous multi-level grid doubling (24, 96, 384...) so zooming never pops abruptly.
+    let mut step_world = 24.0;
+    while step_world * zoom < 10.0 {
+        step_world *= 4.0;
     }
+    let step_px = step_world * zoom;
+    let minor_fade = ((step_px - 10.0) / 14.0).clamp(0.0, 1.0) as f32;
 
     let world_view = camera.visible_world_rect(f64::from(vw), f64::from(vh));
     let start_wx = (world_view.x / step_world).floor() * step_world;
@@ -101,44 +103,48 @@ pub fn paint_grid(mut painter: Painter, style: GridStyle, camera: Camera, vw: f3
 
     match style {
         GridStyle::Architectural => {
-            let major = step_world * 5.0;
-            // Batch all minor vertical + horizontal lines into one path & stroke.
-            painter = painter.stroke_color(pal.grid_minor).line_width(1.0).begin_path();
-            let mut has_minor = false;
-            let mut wx = start_wx;
-            while wx <= world_view.right() {
-                if (wx / major).fract().abs() > 0.05 {
-                    let sx = (wx * zoom + camera.pan_x) as f32;
-                    painter = painter.move_to(sx, 0.0).line_to(sx, vh);
-                    has_minor = true;
+            let major = step_world * 4.0;
+            if minor_fade > 0.05 {
+                let minor_col = Hsla {
+                    a: (pal.grid_minor.a.max(0.06) * minor_fade).min(0.14),
+                    ..pal.grid_minor
+                };
+                painter = painter.stroke_color(minor_col).line_width(1.0).begin_path();
+                let mut has_minor = false;
+                let mut wx = start_wx;
+                while wx <= world_view.right() {
+                    if (wx / major).fract().abs() > 0.05 {
+                        let sx = (wx * zoom + camera.pan_x).floor() as f32 + 0.5;
+                        painter = painter.move_to(sx, 0.0).line_to(sx, vh);
+                        has_minor = true;
+                    }
+                    wx += step_world;
                 }
-                wx += step_world;
-            }
-            let mut wy = start_wy;
-            while wy <= world_view.bottom() {
-                if (wy / major).fract().abs() > 0.05 {
-                    let sy = (wy * zoom + camera.pan_y) as f32;
-                    painter = painter.move_to(0.0, sy).line_to(vw, sy);
-                    has_minor = true;
+                let mut wy = start_wy;
+                while wy <= world_view.bottom() {
+                    if (wy / major).fract().abs() > 0.05 {
+                        let sy = (wy * zoom + camera.pan_y).floor() as f32 + 0.5;
+                        painter = painter.move_to(0.0, sy).line_to(vw, sy);
+                        has_minor = true;
+                    }
+                    wy += step_world;
                 }
-                wy += step_world;
+                if has_minor {
+                    painter = painter.stroke();
+                }
             }
-            if has_minor {
-                painter = painter.stroke();
-            }
-            // Batch all major vertical + horizontal lines into one path & stroke.
             painter = painter.stroke_color(pal.grid_major).line_width(1.0).begin_path();
             let mut has_major = false;
             let mut mwx = (world_view.x / major).floor() * major;
             while mwx <= world_view.right() {
-                let sx = (mwx * zoom + camera.pan_x) as f32;
+                let sx = (mwx * zoom + camera.pan_x).floor() as f32 + 0.5;
                 painter = painter.move_to(sx, 0.0).line_to(sx, vh);
                 has_major = true;
                 mwx += major;
             }
             let mut mwy = (world_view.y / major).floor() * major;
             while mwy <= world_view.bottom() {
-                let sy = (mwy * zoom + camera.pan_y) as f32;
+                let sy = (mwy * zoom + camera.pan_y).floor() as f32 + 0.5;
                 painter = painter.move_to(0.0, sy).line_to(vw, sy);
                 has_major = true;
                 mwy += major;
@@ -149,14 +155,18 @@ pub fn paint_grid(mut painter: Painter, style: GridStyle, camera: Camera, vw: f3
         }
         GridStyle::Dots => {
             let dot_r = (1.15 * zoom.sqrt()).clamp(0.8, 2.0) as f32;
-            painter = painter.fill_color(pal.grid_dot).begin_path();
+            let dot_col = Hsla {
+                a: (pal.grid_dot.a * (0.45 + 0.55 * minor_fade)).clamp(0.05, 0.25),
+                ..pal.grid_dot
+            };
+            painter = painter.fill_color(dot_col).begin_path();
             let mut has_dots = false;
             let mut wx = start_wx;
             while wx <= world_view.right() {
-                let sx = (wx * zoom + camera.pan_x) as f32;
+                let sx = (wx * zoom + camera.pan_x).round() as f32;
                 let mut wy = start_wy;
                 while wy <= world_view.bottom() {
-                    let sy = (wy * zoom + camera.pan_y) as f32;
+                    let sy = (wy * zoom + camera.pan_y).round() as f32;
                     // Move to each circle's angle-0 point so tiny-skia starts a disconnected subpath per dot.
                     painter = painter.move_to(sx + dot_r, sy).ellipse(
                         point(px(sx), px(sy)),

@@ -7,17 +7,61 @@ use gpui::{
     StatefulInteractiveElement as _, Styled as _, canvas, div, px, rgb,
 };
 use v_whiteboard::engine::{
-    AlignOp, ArrowCurve, BoardAction, DistributeAxis, ElementKind, MINIMAP_DEFAULT_HEIGHT, MINIMAP_DEFAULT_WIDTH, ShapeKind, StrokeStyle, Tool, WbFill,
-    paint_minimap_painter,
+    AlignOp, ArrowCurve, BoardAction, DistributeAxis, ElementKind, GridStyle, MINIMAP_DEFAULT_HEIGHT, MINIMAP_DEFAULT_WIDTH, ShapeKind, StrokeStyle, Tool,
+    WbFill, WhiteboardPalette, paint_minimap_painter,
 };
 use vibevalley_core::i18n::t_in;
 
 use super::WhiteboardView;
-use super::chrome::{WbIcon, floating_card, floating_pill, hex_hsla, pill_divider, pill_icon_btn, pill_text_btn};
+use super::chrome::{WbIcon, floating_card, floating_pill, pill_divider, pill_icon_btn, pill_text_btn};
 use crate::icon::{TOOLTIP_SHOW_DELAY, gpui_tooltip};
 use crate::theme::Palette;
 
 impl WhiteboardView {
+    pub(super) fn render_history_bar(&self, colors: &Palette, cx: &mut Context<Self>) -> Option<AnyElement> {
+        if self.read_only {
+            return None;
+        }
+        let is_en = vibevalley_core::i18n::locale().starts_with("en");
+        let can_undo = self.controller.history.can_undo();
+        let can_redo = self.controller.history.can_redo();
+        let bar = floating_pill(colors)
+            .id("wb-m-history")
+            .rounded(px(10.0))
+            .gap(px(2.0))
+            .px(px(4.0))
+            .py(px(3.0))
+            .child(
+                pill_text_btn("wb-m-undo", "↩", false, false, colors)
+                    .px(px(7.0))
+                    .opacity(if can_undo { 1.0 } else { 0.35 })
+                    .tooltip(gpui_tooltip(if is_en { "Undo (⌘Z)" } else { "撤销 (⌘Z)" }, colors))
+                    .tooltip_show_delay(TOOLTIP_SHOW_DELAY)
+                    .on_mouse_down(
+                        MouseButton::Left,
+                        cx.listener(|this, _, _, cx| {
+                            cx.stop_propagation();
+                            this.run_action(BoardAction::Undo, cx);
+                        }),
+                    ),
+            )
+            .child(
+                pill_text_btn("wb-m-redo", "↪", false, false, colors)
+                    .px(px(7.0))
+                    .opacity(if can_redo { 1.0 } else { 0.35 })
+                    .tooltip(gpui_tooltip(if is_en { "Redo (⇧⌘Z)" } else { "重做 (⇧⌘Z)" }, colors))
+                    .tooltip_show_delay(TOOLTIP_SHOW_DELAY)
+                    .on_mouse_down(
+                        MouseButton::Left,
+                        cx.listener(|this, _, _, cx| {
+                            cx.stop_propagation();
+                            this.run_action(BoardAction::Redo, cx);
+                        }),
+                    ),
+            );
+        Some(div().absolute().top(px(12.0)).left(px(12.0)).child(bar).into_any_element())
+    }
+
     pub(super) fn render_style_bar(&self, colors: &Palette, cx: &mut Context<Self>) -> Option<AnyElement> {
         if self.controller.selection.is_empty() || self.read_only {
             return None;
@@ -41,25 +85,28 @@ impl WhiteboardView {
         });
         let is_locked = first_el.is_some_and(|el| el.locked);
 
+        let wb_pal = WhiteboardPalette::for_mode(colors.dark);
         let mut row = floating_pill(colors);
-        for (fill, hex, id) in [
-            (WbFill::Default, 0xfffdf9u32, "wb-m-fill-def"),
-            (WbFill::Sun, 0xffe57fu32, "wb-m-fill-sun"),
-            (WbFill::Peach, 0xf9ba7bu32, "wb-m-fill-peach"),
-            (WbFill::Leaf, 0xcce6b6u32, "wb-m-fill-leaf"),
-            (WbFill::Water, 0xcde2f8u32, "wb-m-fill-water"),
-            (WbFill::Lavender, 0xdfd4f8u32, "wb-m-fill-lav"),
-            (WbFill::Berry, 0xf8d0cau32, "wb-m-fill-berry"),
-            (WbFill::Side, 0xf6f5f3u32, "wb-m-fill-side"),
+        for (fill, id) in [
+            (WbFill::Default, "wb-m-fill-def"),
+            (WbFill::Sun, "wb-m-fill-sun"),
+            (WbFill::Peach, "wb-m-fill-peach"),
+            (WbFill::Leaf, "wb-m-fill-leaf"),
+            (WbFill::Water, "wb-m-fill-water"),
+            (WbFill::Lavender, "wb-m-fill-lav"),
+            (WbFill::Berry, "wb-m-fill-berry"),
+            (WbFill::Side, "wb-m-fill-side"),
         ] {
             let active = active_fill == Some(fill.as_str());
+            let tone = wb_pal.tone(&fill);
+            let swatch_bg = gpui::hsla(tone.fill.h, tone.fill.s, tone.fill.l, tone.fill.a);
             let f = fill.clone();
             row = row.child(
                 div()
                     .id(id)
-                    .size(px(18.0))
+                    .size(px(22.0))
                     .rounded_full()
-                    .bg(hex_hsla(hex))
+                    .bg(swatch_bg)
                     .border(if active { px(2.0) } else { px(1.0) })
                     .border_color(if active { colors.accent } else { colors.border })
                     .cursor_pointer()
@@ -432,7 +479,7 @@ impl WhiteboardView {
                         MouseButton::Left,
                         cx.listener(|this, _, _, cx| {
                             cx.stop_propagation();
-                            this.run_action(BoardAction::ZoomBy(-0.15), cx);
+                            this.run_action(BoardAction::ZoomBy(-0.25), cx);
                         }),
                     ),
             )
@@ -457,7 +504,7 @@ impl WhiteboardView {
                         MouseButton::Left,
                         cx.listener(|this, _, _, cx| {
                             cx.stop_propagation();
-                            this.run_action(BoardAction::ZoomBy(0.15), cx);
+                            this.run_action(BoardAction::ZoomBy(0.25), cx);
                         }),
                     ),
             )
@@ -471,6 +518,48 @@ impl WhiteboardView {
                         cx.listener(|this, _, _, cx| {
                             cx.stop_propagation();
                             this.run_action(BoardAction::FitToContent, cx);
+                        }),
+                    ),
+            )
+            .child(
+                pill_text_btn(
+                    "wb-m-grid",
+                    match self.controller.doc.meta.grid {
+                        GridStyle::Architectural => "#",
+                        GridStyle::Dots => "∷",
+                        GridStyle::None => "□",
+                    },
+                    self.controller.doc.meta.grid != GridStyle::None,
+                    false,
+                    colors,
+                )
+                .px(px(6.0))
+                .tooltip(gpui_tooltip(if is_en { "Cycle grid style" } else { "切换背景网格" }, colors))
+                .tooltip_show_delay(TOOLTIP_SHOW_DELAY)
+                .on_mouse_down(
+                    MouseButton::Left,
+                    cx.listener(|this, _, _, cx| {
+                        cx.stop_propagation();
+                        let next = match this.controller.doc.meta.grid {
+                            GridStyle::Architectural => GridStyle::Dots,
+                            GridStyle::Dots => GridStyle::None,
+                            GridStyle::None => GridStyle::Architectural,
+                        };
+                        this.run_action(BoardAction::SetGrid(next), cx);
+                    }),
+                ),
+            )
+            .child(
+                pill_text_btn("wb-m-sketch", "✎", self.controller.sketch_mode, false, colors)
+                    .px(px(6.0))
+                    .tooltip(gpui_tooltip(if is_en { "Toggle sketch mode" } else { "切换手绘风格" }, colors))
+                    .tooltip_show_delay(TOOLTIP_SHOW_DELAY)
+                    .on_mouse_down(
+                        MouseButton::Left,
+                        cx.listener(|this, _, _, cx| {
+                            cx.stop_propagation();
+                            let next = !this.controller.sketch_mode;
+                            this.run_action(BoardAction::SetSketchMode(next), cx);
                         }),
                     ),
             )

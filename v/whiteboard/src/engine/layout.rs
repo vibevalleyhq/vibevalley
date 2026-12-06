@@ -110,16 +110,28 @@ pub fn wrap_text(text: &str, max_width: f64, font_size: f64, bold: bool, max_lin
             lines.push(current.trim_end().to_owned());
         }
     }
-    lines.truncate(max_lines.max(1));
-    // Avoid leaving a single orphan CJK character on the last line when the previous line can lend one.
-    if lines.len() >= 2 {
+    let cap = max_lines.max(1);
+    let truncated = lines.len() > cap;
+    lines.truncate(cap);
+    if truncated && let Some(last) = lines.last_mut() {
+        let mut chars: Vec<char> = last.chars().collect();
+        if chars.len() >= 2 {
+            chars.pop();
+        }
+        *last = format!("{}…", chars.into_iter().collect::<String>().trim_end());
+    }
+    // Avoid leaving 1–2 orphan CJK characters on the last line when the previous line can lend characters.
+    if lines.len() >= 2 && !truncated {
         let last_idx = lines.len() - 1;
         let last_chars: Vec<char> = lines[last_idx].chars().collect();
         let prev_chars: Vec<char> = lines[last_idx - 1].chars().collect();
-        if last_chars.len() == 1 && prev_chars.len() >= 4 {
-            let borrowed = prev_chars[prev_chars.len() - 1];
-            if (borrowed as u32) > 0xff {
-                let prev_trimmed: String = prev_chars[..prev_chars.len() - 1].iter().collect();
+        let all_cjk_last = !last_chars.is_empty() && last_chars.iter().all(|c| (*c as u32) > 0xff);
+        if all_cjk_last && last_chars.len() <= 2 && prev_chars.len() >= 5 {
+            let borrow = if last_chars.len() == 1 { 2 } else { 1 };
+            let split = prev_chars.len() - borrow;
+            if prev_chars[split..].iter().all(|c| (*c as u32) > 0xff) {
+                let prev_trimmed: String = prev_chars[..split].iter().collect();
+                let borrowed: String = prev_chars[split..].iter().collect();
                 lines[last_idx - 1] = prev_trimmed.trim_end().to_owned();
                 lines[last_idx] = format!("{borrowed}{}", lines[last_idx]);
             }
