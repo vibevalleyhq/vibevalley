@@ -383,6 +383,20 @@ pub fn project_farm(input: &FarmInput, live: &LiveSnapshot, seq: i64) -> FarmFra
     }
 }
 
+/// Projects an empty [`vibevalley_protocol::SliceBundle`] at `seq` directly without constructing legacy `SpaceState`.
+pub fn empty_slice_bundle(seq: i64) -> vibevalley_protocol::SliceBundle {
+    let live = LiveSnapshot::default();
+    vibevalley_protocol::SliceBundle {
+        seq,
+        board: project_board(&BoardInput::default(), &live, seq),
+        sessions: project_sessions(&SessionInput::default(), &live, seq),
+        collab: project_collab(&CollabInput::default(), seq),
+        inbox: project_inbox(&InboxInput::default(), &live, seq),
+        ops: project_ops(&OpsInput::default(), seq),
+        farm: project_farm(&FarmInput::default(), &live, seq),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

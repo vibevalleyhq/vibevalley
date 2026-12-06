@@ -100,7 +100,7 @@ impl IssueState {
             &live,
             0,
         );
-        let empty = vibevalley_core::slice_bundle(&vibevalley_core::empty_space_state(), vec![], 0);
+        let empty = vibevalley_core::empty_slice_bundle(0);
         Ok(SliceBundle {
             seq: 0,
             board,

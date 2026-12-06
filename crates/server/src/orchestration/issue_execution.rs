@@ -6,48 +6,27 @@
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use serde::{Deserialize, Serialize};
 use v_agent::durable::BoxFuture;
 use vibevalley_protocol::{ApiError, BizCode, Deliverable, Issue, IssueStageKind as StageKind, IssueStatus, Outcome, Phase, RunTriggerKind};
+use vibevalley_store_sql::IssueAutoReviewState;
 
 use crate::agent::runtime::{Hire, RunMode, Runtime, trigger_of};
 use crate::issue::{Board, BoardError, IssueAfterRoundHook, Result};
 
-#[derive(Debug, Clone, Default, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct AutoReviewDoc {
-    #[serde(default)]
-    rounds: i64,
-    #[serde(default)]
-    last_session_id: Option<String>,
-    #[serde(default)]
-    last_session_runs: i64,
-}
-
-async fn load_auto_review(board: &Board, issue_id: &str) -> AutoReviewDoc {
+async fn load_auto_review(board: &Board, issue_id: &str) -> IssueAutoReviewState {
     match board.ctx().service.issue.get_auto_review(issue_id).await {
-        Ok(Some(raw)) => serde_json::from_str::<AutoReviewDoc>(&raw).unwrap_or_else(|err| {
-            tracing::error!(issue_id, error = %err, "orchestration.issue_execution failed to decode auto_review state");
-            AutoReviewDoc::default()
-        }),
-        Ok(None) => AutoReviewDoc::default(),
+        Ok(Some(state)) => state,
+        Ok(None) => IssueAutoReviewState::default(),
         Err(err) => {
             tracing::error!(issue_id, error = %err, "orchestration.issue_execution failed to load auto_review state");
-            AutoReviewDoc::default()
+            IssueAutoReviewState::default()
         }
     }
 }
 
-async fn save_auto_review(board: &Board, issue_id: &str, doc: &AutoReviewDoc) {
-    match serde_json::to_string(doc) {
-        Ok(raw) => {
-            if let Err(err) = board.ctx().service.issue.set_auto_review(issue_id, Some(&raw)).await {
-                tracing::warn!(issue_id, error = %err, "orchestration.issue_execution failed to persist auto_review state");
-            }
-        }
-        Err(err) => {
-            tracing::warn!(issue_id, error = %err, "orchestration.issue_execution failed to serialize auto_review state");
-        }
+async fn save_auto_review(board: &Board, issue_id: &str, doc: &IssueAutoReviewState) {
+    if let Err(err) = board.ctx().service.issue.set_auto_review(issue_id, Some(doc)).await {
+        tracing::warn!(issue_id, error = %err, "orchestration.issue_execution failed to persist auto_review state");
     }
 }
 
@@ -151,7 +130,7 @@ pub(crate) async fn dispatch_auto_reviews(board: &Board, runtime: &Runtime) {
         };
         let cwd = readonly_issue_place(board, &fresh, drive.is_local).await;
         let next_round = previous_doc.rounds + 1;
-        let next_doc = AutoReviewDoc {
+        let next_doc = IssueAutoReviewState {
             rounds: next_round,
             last_session_id: Some(worker.id.clone()),
             last_session_runs: worker.runs,

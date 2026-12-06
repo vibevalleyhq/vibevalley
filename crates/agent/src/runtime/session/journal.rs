@@ -960,6 +960,17 @@ impl Trajectory {
                         j.close();
                     }
                     Step::Asked { text, attachments, send_key } => j.asked(&text, attachments, send_key, &[]),
+                    Step::ToolStarted {
+                        call,
+                        name,
+                        action,
+                        detail,
+                        input,
+                        from,
+                    } => {
+                        let text = if detail.is_empty() { name.clone() } else { detail };
+                        j.tool_started(&call, text, action, &name, input, &from);
+                    }
                     Step::ToolImages { call, from, attachments } => j.tool_images(&call, attachments, &from),
                     Step::Agent(event) => {
                         let from = event.agent_path.as_slice();

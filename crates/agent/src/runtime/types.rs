@@ -123,6 +123,15 @@ pub enum Step {
     },
     /// What the agent did.
     Agent(v_oar::Event),
+    /// Pre-normalized tool call start so `(action, detail)` is extracted once at ingress.
+    ToolStarted {
+        call: String,
+        name: String,
+        action: vibevalley_protocol::ToolAction,
+        detail: String,
+        input: Option<String>,
+        from: Vec<String>,
+    },
     /// Images a finished tool call `call` (of the agent at `from`) returned, kept as attachments.
     ToolImages {
         call: String,

@@ -244,14 +244,7 @@ fn bundle_root(exe: &Path) -> Option<PathBuf> {
 }
 
 fn plist_version(xml: &str) -> Option<&str> {
-    let key = if xml.contains("<key>VibeValleyVersion</key>") {
-        "<key>VibeValleyVersion</key>"
-    } else {
-        "<key>CFBundleShortVersionString</key>"
-    };
-    let rest = &xml[xml.find(key)? + key.len()..];
-    let rest = rest.trim_start().strip_prefix("<string>")?;
-    Some(rest[..rest.find('<')?].trim())
+    crate::plist::plist_version(xml)
 }
 
 /// Resolves the release channel from an explicit env override, executable path, and optional `Info.plist` XML.

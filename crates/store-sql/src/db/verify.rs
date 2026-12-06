@@ -179,7 +179,8 @@ mod tests {
         }
 
         let applied = list_applied_migrations(db.read_pool(), &existing).await.unwrap();
-        assert_eq!(applied, vec!["m20261203_000001_baseline".to_string()]);
+        let expected_migrations: Vec<String> = crate::db::migration::MIGRATIONS.iter().map(|m| m.version.to_string()).collect();
+        assert_eq!(applied, expected_migrations);
 
         let server_tables: BTreeSet<String> = existing
             .into_iter()
