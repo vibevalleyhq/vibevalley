@@ -33,6 +33,7 @@ export function IssuesToolbar(props: {
   onRefresh: () => void;
   onNew: () => void;
   onShortcuts: () => void;
+  onSearchSubmit?: (() => void) | undefined;
 }) {
   const nameOf = useNameOf();
   const repos = createMemo(() => [...new Set(props.cards.map(cardRepo).filter((p): p is string => !!p))].toSorted());
@@ -42,8 +43,10 @@ export function IssuesToolbar(props: {
   const board = useBoardSlice();
   // The server ranks the workspace's tags (`BoardSummary.tags`).
   const tags = createMemo(() => board()?.boardSummary.tags ?? []);
-  const repoOptions = createMemo(() => repos().map((p) => ({ value: p, label: p })));
-  const agentOptions = createMemo(() => agents().map((a) => ({ value: a, label: nameOf()(a) })));
+  const repoOptions = createMemo(() => [...new Set([...repos(), ...(props.filter.repo ? [props.filter.repo] : [])])].map((p) => ({ value: p, label: p })));
+  const agentOptions = createMemo(() =>
+    [...new Set([...agents(), ...(props.filter.agent ? [props.filter.agent] : [])])].map((a) => ({ value: a, label: nameOf()(a) })),
+  );
   const tagOptions = createMemo(() => [...new Set([...tags(), ...(props.filter.tag ? [props.filter.tag] : [])])].map((tag) => ({ value: tag, label: tag })));
   const statusOptions = createMemo(() => {
     const base: { value: string; label: string }[] = IssueStatusValues.map((s) => ({ value: s, label: t(`shared.status.${s}`) }));
@@ -129,6 +132,7 @@ export function IssuesToolbar(props: {
             label={t("web.issue.page.byRepo")}
             testid="filter-repo"
             filter
+            searchable={repoOptions().length > 6}
             value={props.filter.repo}
             placeholder={t("web.issue.page.allRepos")}
             options={repoOptions()}
@@ -143,6 +147,7 @@ export function IssuesToolbar(props: {
             label={t("web.issue.page.byHelper")}
             testid="filter-agent"
             filter
+            searchable={agentOptions().length > 6}
             value={props.filter.agent}
             placeholder={t("web.issue.page.allHelpers")}
             options={agentOptions()}
@@ -157,6 +162,7 @@ export function IssuesToolbar(props: {
             label={t("web.issue.tags.byTag")}
             testid="filter-tag"
             filter
+            searchable={tagOptions().length > 6}
             value={props.filter.tag}
             placeholder={t("web.issue.tags.allTags")}
             options={tagOptions()}
@@ -170,6 +176,8 @@ export function IssuesToolbar(props: {
             class="w-full"
             label={t("web.issue.owner.label")}
             testid="filter-owner"
+            filter
+            searchable={ownerOptions().length > 6}
             value={props.filter.owner}
             placeholder={t("web.issue.owner.anyone")}
             options={ownerOptions()}
@@ -187,7 +195,7 @@ export function IssuesToolbar(props: {
             value={props.filter.status}
             placeholder={t("web.issue.page.allStatuses")}
             options={statusOptions()}
-            onChange={(status) => props.onFilter({ ...props.filter, status })}
+            onChange={(status) => props.onFilter({ ...props.filter, status, ...(status ? { scope: "all" } : {}) })}
           />
         </View>
         <If when={isFiltered()}>
@@ -220,19 +228,14 @@ export function IssuesToolbar(props: {
       accessibilityState={{ busy: props.refreshing }}
       tooltip={<Bubble text={props.refreshing ? t("web.issue.page.refreshing") : t("web.issue.page.refresh")} />}
       onPress={() => props.onRefresh()}
-      class={`h-7 shrink-0 flex-row items-center justify-center gap-1 rounded-md border border-line ${
-        props.refreshing ? "bg-selected px-2" : "w-7 bg-page hover:bg-hover"
+      class={`h-7 w-7 shrink-0 flex-row items-center justify-center rounded-md border border-line ${
+        props.refreshing ? "bg-selected" : "bg-page hover:bg-hover"
       } ${motionClass("transition-transform duration-120 ease-out")} active:translate-y-px focus-visible:outline-2 focus-visible:outline-focus`}
     >
       <If when={props.refreshing} else={<Icon name="refresh" size={14} tone="muted" />}>
-        <View class={motionClass("animate-spin")}>
+        <View testID="issue-syncing" class={motionClass("animate-spin")}>
           <Icon name="refresh" size={14} tone="water" />
         </View>
-      </If>
-      <If when={props.refreshing}>
-        <Text testID="issue-syncing" class="whitespace-nowrap text-xs font-medium text-muted">
-          {t("web.issue.page.refreshing")}
-        </Text>
       </If>
     </View>
   );
@@ -273,6 +276,7 @@ export function IssuesToolbar(props: {
               clearTestid="issue-search-clear"
               value={props.filter.query}
               onInput={(query) => props.onFilter({ ...props.filter, query })}
+              onSubmit={props.onSearchSubmit}
               placeholder={t("web.issue.page.find")}
               label={t("web.issue.page.findLabel")}
               class="min-w-0 flex-1"
@@ -284,8 +288,9 @@ export function IssuesToolbar(props: {
           </View>
           <View class="h-9 flex-row items-center justify-between gap-2 border-t border-line">
             <View class="min-w-0 shrink-0">{viewSwitcher()}</View>
-            <View class="shrink-0">
+            <View class="shrink-0 flex-row items-center gap-1.5">
               <DisplayMenu look={props.look} onChange={props.onLook} />
+              {shortcutsButton()}
             </View>
           </View>
         </View>
@@ -309,9 +314,10 @@ export function IssuesToolbar(props: {
           clearTestid="issue-search-clear"
           value={props.filter.query}
           onInput={(query) => props.onFilter({ ...props.filter, query })}
+          onSubmit={props.onSearchSubmit}
           placeholder={t("web.issue.page.find")}
           label={t("web.issue.page.findLabel")}
-          class="min-w-20 max-w-44 flex-1"
+          class="min-w-20 max-w-60 flex-1"
         />
         {filterPopover()}
         <If when={wideScope() && isFiltered()}>

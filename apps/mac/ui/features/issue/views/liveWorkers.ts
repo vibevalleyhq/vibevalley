@@ -9,6 +9,7 @@ export interface LiveIssueWorker {
   readonly key: string;
   readonly agent?: string | undefined;
   readonly runtime?: string | undefined;
+  readonly sessionId?: string | undefined;
   readonly label: string;
   readonly source: "chat" | "terminal";
 }
@@ -114,6 +115,7 @@ function liveIssueWorkersFor(issue: Pick<Issue, "id" | "number">, sessions: read
       key: dedupe,
       agent: s.profile,
       runtime: s.runtime,
+      sessionId: s.id,
       label: s.name || s.runtime,
       source: "chat",
     });

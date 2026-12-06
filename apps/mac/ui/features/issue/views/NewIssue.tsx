@@ -167,7 +167,15 @@ export function NewIssue(props: { at: NewIssueAt; onKeep: (words: string, where:
   // Escape and backdrop clicks are easy to hit by accident; a non-empty draft needs a second press within 2s.
   let discardArmedAt = 0;
   const softClose = () => {
-    const hasDraft = untracked(draft).text.trim() !== "" || untracked(draft).attachments.length > 0;
+    const cur = untracked(draft);
+    const hasDraft =
+      cur.text.trim() !== "" ||
+      cur.attachments.length > 0 ||
+      untracked(tags).length > (initAt.tags?.length ?? 0) ||
+      untracked(parent) !== (initAt.parent ?? "") ||
+      untracked(priority) !== (initAt.priority ?? "medium") ||
+      untracked(startAt) !== initAt.startAt ||
+      untracked(dueAt) !== initAt.dueAt;
     const sinceArmed = Date.now() - discardArmedAt;
     // One Escape can reach both the keymap and the Dialog's own cancel handler.
     if (hasDraft && sinceArmed < 150) return;
@@ -354,7 +362,7 @@ export function NewIssue(props: { at: NewIssueAt; onKeep: (words: string, where:
           <View class="mr-auto">
             <IconButton icon="attach" size={14} label={t("web.issue.attachments.attachFile")} onClick={() => void uploader.pick()} testid="issue-new-attach" />
           </View>
-          <Button tone="quiet" testID="issue-new-dialog-never" onPress={() => props.onClose()}>
+          <Button tone="quiet" testID="issue-new-dialog-never" onPress={softClose}>
             {verb("cancel")}
           </Button>
           <Kbd>⌘↵</Kbd>

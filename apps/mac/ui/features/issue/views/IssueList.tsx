@@ -9,16 +9,17 @@ import { FilterEmptyArt, IssueBoardArt } from "../../../design/EmptyArt";
 import { Icon } from "../../../design/Icon";
 import { IconButton } from "../../../design/IconButton";
 import { ActiveBar, Empty } from "../../../design/layout";
-import { motionDuration, motionOff } from "../../../design/motion";
+import { motionClass, motionDuration, motionOff } from "../../../design/motion";
 import { CountPill } from "../../../design/Tag";
 import { Bubble } from "../../../design/Tip";
-import { mix } from "../../../design/tone";
+import { mix, tone } from "../../../design/tone";
 import { useOrchestrators } from "../../../infra/agents";
+import { useNow } from "../../../infra/base/dom";
 import { ago } from "../../../infra/base/format";
 import { createSelector } from "../../../infra/base/selector";
 import { createEffect } from "../../../infra/solid";
 import { useVdpNode } from "../../../infra/vdpProbe";
-import { type BoardCard, cardAgent, cardLook, cardRepo, closedShown, laneLabel, laneStatus } from "../model/cards";
+import { type BoardCard, cardAgent, cardLivePulse, cardLook, cardRepo, closedShown, laneLabel, laneStatus } from "../model/cards";
 import {
   type BoardDensity,
   defaultFields,
@@ -123,13 +124,23 @@ export function IssueList(props: {
             ? { agent: g.key }
             : gb === "owner" && g.owner
               ? { owner: g.owner }
-              : gb === "parent" && g.key
-                ? { parent: g.key }
-                : {},
+              : gb === "priority" && g.priority
+                ? { priority: g.priority }
+                : gb === "parent" && g.key
+                  ? { parent: g.key }
+                  : {},
       );
       return;
     }
-    props.onAdd(props.grouping === "repo" ? { repo: g.key } : props.grouping === "agent" ? { agent: g.key } : {});
+    props.onAdd(
+      props.grouping === "repo"
+        ? { repo: g.key }
+        : props.grouping === "agent"
+          ? { agent: g.key }
+          : props.grouping === "status" && g.lane
+            ? { status: g.lane }
+            : {},
+    );
   };
   const fold = (key: string) => {
     const n = new Set(folded());
@@ -336,8 +347,9 @@ function Row(props: {
   onOpen: (id: string) => void;
   nameOf: (id: string) => string;
 }) {
-  const now = () => Date.now();
+  const now = useNow(30_000);
   const look = computed(() => cardLook(props.card, props.nameOf, props.issueIndex.byId, now()));
+  const pulse = computed(() => cardLivePulse(props.card, now()));
   const repo = computed(() => cardRepo(props.card));
   const fields = computed(() => props.fields ?? defaultFields);
   const compact = computed(() => props.density === "compact");
@@ -420,6 +432,9 @@ function Row(props: {
             <If when={parentIssue()}>{(p) => <ParentBadge parent={p()} onOpen={props.onOpen} testid="row-parent-badge" />}</If>
             <If when={props.wide}>
               <>
+                <Each of={shownFlags()} key={(f) => `${f.tone}:${f.text}`}>
+                  {(f) => <FlagChip text={f().text} tone={f().tone} />}
+                </Each>
                 <BlockedByChips blockers={blockerIssues()} max={2} onOpen={props.onOpen} testid="row-blocked-by" />
                 <If when={showProgress()}>{(pg) => <ProgressMark done={pg().done} inReview={pg().inReview} total={pg().total} />}</If>
                 <If when={fields().progress ? look().acceptance : undefined}>{(acc) => <AcceptanceMark progress={acc()} />}</If>
@@ -434,13 +449,34 @@ function Row(props: {
                     <Text class="text-2xs text-muted tabular-nums">{String(attachmentCount())}</Text>
                   </View>
                 </If>
-                <Each of={shownFlags()} key={(f) => `${f.tone}:${f.text}`}>
-                  {(f) => <FlagChip text={f().text} tone={f().tone} />}
-                </Each>
               </>
             </If>
           </View>
-          <If when={look().wait}>{(wait) => <Text class="truncate text-xs text-water">{wait()}</Text>}</If>
+          <If when={pulse()} else={<If when={look().wait}>{(wait) => <Text class="truncate text-xs text-water">{wait()}</Text>}</If>}>
+            {(p) => (
+              <View testID="list-live-pulse" class="min-w-0 flex-row items-center gap-1.5">
+                <View
+                  class={`size-1.5 shrink-0 rounded-full ${p().kind === "working" ? motionClass("animate-pulse") : ""}`}
+                  style={{ backgroundColor: tone(p().tone) }}
+                />
+                <Text
+                  class={`min-w-0 flex-1 truncate text-2xs ${
+                    p().tone === "wheat"
+                      ? "text-warn-ink"
+                      : p().tone === "berry"
+                        ? "text-berry"
+                        : p().tone === "leaf"
+                          ? "text-ok-ink"
+                          : p().tone === "water"
+                            ? "text-water"
+                            : "text-muted"
+                  }`}
+                >
+                  {p().text}
+                </Text>
+              </View>
+            )}
+          </If>
         </View>
         {/* Fixed columns from here on, empty cells keep their width, so the rows compare top to bottom. */}
         <If when={props.wide && fields().tags}>

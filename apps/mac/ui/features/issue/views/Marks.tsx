@@ -6,10 +6,12 @@ import { type AcceptanceProgress, type Agent, DEFAULT_ORCHESTRATOR, ISSUE_STATUS
 import { withDefaultWorkerAvatar, assignWorkerAvatars } from "../../../design/domain/avatar";
 import { AgentCodeBadge, AgentFace, AgentModeBadge, OrchestratorFace } from "../../../design/domain/Face";
 import { Icon } from "../../../design/Icon";
+import { motionClass } from "../../../design/motion";
 import { Bubble } from "../../../design/Tip";
 import { mix, tone } from "../../../design/tone";
 import { useAgent } from "../../../infra/agents";
 import { ready, useAgents } from "../../../infra/query";
+import { useRouter } from "../../../infra/router";
 import type { BoardCard, Tone } from "../model/cards";
 import { cardAgent } from "../model/cards";
 import type { LiveIssueWorker } from "./liveWorkers";
@@ -333,11 +335,13 @@ export function CardFace(props: {
   );
 }
 
-/** Real-time working agent avatar(s) from Workspace Chat UI or local terminals, with a live green status dot. */
+/** Real-time working agent avatar(s) from Workspace Chat UI or local terminals, with a live breathing dot and click-to-jump. */
 export function LiveWorkingFaces(props: { workers: readonly LiveIssueWorker[]; size?: number; testid?: string | undefined }) {
   const allAgents = useAgents();
+  const router = useRouter();
   const size = () => props.size ?? 18;
   const shown = () => props.workers.slice(0, 3);
+  const extra = () => Math.max(0, props.workers.length - shown().length);
   return (
     <If when={shown().length > 0}>
       <View testID={props.testid ?? "live-working-faces"} class="shrink-0 flex-row items-center gap-1">
@@ -357,12 +361,21 @@ export function LiveWorkingFaces(props: { workers: readonly LiveIssueWorker[]; s
             const displayName = () => agent()?.name ?? w().label;
             const tip = () =>
               w().source === "terminal" ? t("web.issue.card.liveTerminal", { name: displayName() }) : t("web.issue.card.liveChat", { name: displayName() });
+            const jumpHref = () => (w().sessionId ? `/runs?session=${encodeURIComponent(w().sessionId!)}` : undefined);
             return (
               <View
                 testID={`live-worker-${w().key}`}
+                role={jumpHref() ? "button" : undefined}
                 accessible
                 accessibilityLabel={tip()}
                 tooltip={<Bubble text={tip()} />}
+                onPress={
+                  jumpHref()
+                    ? () => {
+                        router.navigate(jumpHref()!);
+                      }
+                    : undefined
+                }
                 class="relative shrink-0"
                 style={{ width: size(), height: size() }}
               >
@@ -373,11 +386,16 @@ export function LiveWorkingFaces(props: { workers: readonly LiveIssueWorker[]; s
                   look={resolvedLook()}
                   size={size()}
                 />
-                <View class="absolute -right-0.5 -bottom-0.5 size-2 rounded-full border border-page bg-leaf" />
+                <View class={`absolute -right-0.5 -bottom-0.5 size-2 rounded-full border border-page bg-leaf ${motionClass("animate-pulse")}`} />
               </View>
             );
           }}
         </Each>
+        <If when={extra() > 0}>
+          <View class="h-4 min-w-4 items-center justify-center rounded-full bg-hover px-1">
+            <Text class="text-2xs font-medium text-muted tabular-nums">{`+${extra()}`}</Text>
+          </View>
+        </If>
       </View>
     </If>
   );

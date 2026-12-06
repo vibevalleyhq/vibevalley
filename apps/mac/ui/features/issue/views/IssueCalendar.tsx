@@ -73,6 +73,8 @@ export function IssueCalendar(props: {
   const initial = untracked(() => monthDateParts(now()));
   const cursor = signal<{ year: number; month: number }>(initial);
   const expandedWeeks = signal<ReadonlySet<string>>(new Set());
+  const hoveredDay = signal<string | undefined>(undefined);
+  const pendingTodayScroll = signal(false);
   let gridScroll: ScrollRef | undefined;
   const weekOffsets = new Map<string, number>();
   let scrolledInitialToday = false;
@@ -84,25 +86,25 @@ export function IssueCalendar(props: {
     return todayWeek?.[0]?.dateKey;
   });
 
-  const scrollToTodayWeek = (animated: boolean) => {
+  const scrollToTodayWeek = (animated: boolean): boolean => {
     const key = untracked(todayWeekKey);
-    if (!key || !gridScroll) return;
+    if (!key || !gridScroll) return false;
     const y = weekOffsets.get(key);
     if (y !== undefined) {
       gridScroll.scrollTo({ y, animated });
       scrolledInitialToday = true;
+      pendingTodayScroll.set(false);
+      return true;
     }
+    return false;
   };
 
   effect(() => {
     if (props.loading) return;
     const key = todayWeekKey();
-    if (!key || scrolledInitialToday) return;
-    const y = weekOffsets.get(key);
-    if (y !== undefined && gridScroll) {
-      gridScroll.scrollTo({ y, animated: false });
-      scrolledInitialToday = true;
-    }
+    const force = pendingTodayScroll();
+    if (!key || (scrolledInitialToday && !force)) return;
+    scrollToTodayWeek(force);
   });
 
   const goMonth = (delta: number) => {
@@ -112,6 +114,7 @@ export function IssueCalendar(props: {
   const goToday = () => {
     cursor.set(monthDateParts(now()));
     scrolledInitialToday = false;
+    pendingTodayScroll.set(true);
     scrollToTodayWeek(true);
   };
 
@@ -188,20 +191,26 @@ export function IssueCalendar(props: {
                     onLayout={(e) => {
                       const k = weekKey();
                       weekOffsets.set(k, e.bounds.origin.y);
-                      if (!scrolledInitialToday && k === untracked(todayWeekKey) && gridScroll) {
-                        gridScroll.scrollTo({ y: e.bounds.origin.y, animated: false });
+                      const force = untracked(pendingTodayScroll);
+                      if ((!scrolledInitialToday || force) && k === untracked(todayWeekKey) && gridScroll) {
+                        gridScroll.scrollTo({ y: e.bounds.origin.y, animated: force });
                         scrolledInitialToday = true;
+                        if (force) pendingTodayScroll.set(false);
                       }
                     }}
                     class={`relative ${compact() ? (compactHeight() ? "min-h-16" : "min-h-22") : compactHeight() ? "min-h-20" : "min-h-28"} grow flex-col ${
                       weekIdx() < grid().weeks.length - 1 ? "border-b border-line" : ""
                     }`}
                   >
-                    {/* 7-column day background & vertical dividers */}
-                    <View class="pointer-events-none absolute inset-0 flex-row">
+                    {/* 7-column day background & full-cell hover / click hit target */}
+                    <View class="absolute inset-0 flex-row">
                       <Each of={week()} key={(cell) => cell.dateKey}>
                         {(cell, colIdx) => (
                           <View
+                            onMouseEnter={() => hoveredDay.set(cell().dateKey)}
+                            onMouseLeave={() => {
+                              if (untracked(hoveredDay) === cell().dateKey) hoveredDay.set(undefined);
+                            }}
                             class={`min-w-0 flex-1 ${colIdx() < 6 ? "border-r border-line" : ""} ${cell().inMonth ? "bg-page" : "bg-side opacity-65"}`}
                             style={cell().isWeekend && cell().inMonth ? { backgroundColor: mix("side", 0.45) } : undefined}
                           />
@@ -238,7 +247,7 @@ export function IssueCalendar(props: {
                                 accessibilityLabel={t("web.issue.calendar.newOnDate", { date: cell().dateKey })}
                                 tooltip={<Bubble text={t("web.issue.calendar.newOnDate", { date: cell().dateKey })} />}
                                 onPress={() => props.onNew({ startAt: cell().dayMs, dueAt: cell().dayMs })}
-                                class={`absolute top-0 right-0 size-5 items-center justify-center rounded-sm opacity-0 group-hover:opacity-100 hover:bg-hover focus-visible:opacity-100 ${motionClass(
+                                class={`absolute top-0 right-0 size-5 items-center justify-center rounded-sm ${hoveredDay() === cell().dateKey ? "opacity-100" : "opacity-0"} group-hover:opacity-100 hover:bg-hover focus-visible:opacity-100 ${motionClass(
                                   "transition-transform duration-120 ease-out",
                                 )} active:translate-y-px focus-visible:outline-2 focus-visible:outline-focus`}
                               >

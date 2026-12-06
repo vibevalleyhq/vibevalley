@@ -375,6 +375,13 @@ patterns = ["debugger"]
 message = "`debugger` statement in TypeScript source"
 fix = "Remove `debugger` before committing."
 
+[[guard.rules]]
+id = "no-issue-git-close-or-family-ui"
+in = ["apps/mac/ui/features/issue/**/*.ts", "apps/mac/ui/features/issue/**/*.tsx"]
+patterns = ["CloseIssueDialog", "closeFlowTransition", "FamilyDetail", "ConflictFiles", "useIssueChanges"]
+message = "retired Git close-review modal or heavy DAG family shell reintroduced into `features/issue`"
+fix = "Keep Git/worktree actions in the editor/workspace layer and future DAG orchestration in `v/workflow`; Issues only track status, live blockers, and read-only recorded facts."
+
 [[guard.ratchets]]
 id = "cjk_literals"
 in = ["crates/server/src/**/*.rs", "crates/core/src/**/*.rs", "v/agent/src/**/*.rs"]

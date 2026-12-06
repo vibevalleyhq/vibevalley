@@ -67,7 +67,7 @@ export const catalogs = {
       greeting: "来啦！今天想种点什么？",
       seconds: "{n} 秒",
       minutes: "{n} 分钟",
-      join: { labeled: "{label}：{text}", aside: "{text}（{aside}）", sentence: "{text}。", separator: "、" },
+      join: { labeled: "{label}：{text}", aside: "{text}（{aside}）", separator: "、" },
       repoHealth: { on_track: "正常推进", at_risk: "存在风险", off_track: "进度偏离" },
       repoHealthReason: {
         stuck_issues: "存在卡住待处理的工单",
@@ -1407,13 +1407,6 @@ export const catalogs = {
         noParent: "无父工单",
         subProgress: "{done} / {total} 已完成",
         compactProgress: "{done}/{total}",
-        dagTitle: "依赖关系图",
-        filterAll: "全部状态",
-        groupByStatus: "按状态",
-        groupByOwner: "按负责人",
-        groupByBlocker: "按阻塞关系",
-        addChildPlaceholder: "输入子工单标题并回车快速追加…",
-        addChildAction: "添加子工单",
         openInFull: "打开依赖图大图",
       },
       owner: {
@@ -1445,7 +1438,6 @@ export const catalogs = {
       reading: "读取中…",
       never: "取消",
       changedTo: "{field}已改为「{value}」",
-      later: "稍后处理",
       orchestrator: "主助手",
       noHelper: "未指定角色",
       board: {
@@ -1556,38 +1548,7 @@ export const catalogs = {
         takeBack: "退回输入框",
         notSaid: "发送失败",
       },
-      close: {
-        title: "关闭「{issue}」",
-        working: "{who} 还在处理这个工单。取消将停止执行会话并将工单标为已取消。",
-        completable: "可以查看改动或附上交付回执来完成工单，也可以直接取消。",
-        notCompletable: "当前无法直接完成此工单。取消将停止 {who} 并关闭工单。",
-        review: "查看并完成",
-        stopAndCancel: "停止并取消",
-        cancel: "取消工单",
-        completeWithoutDiff: "附回执完成",
-      },
-      changes: {
-        checkOutput: "检查输出",
-        reviewVersion: "审查版本",
-        sinceReview: "自上次审查后的改动",
-        projectCheck: "项目检查",
-        check: { passed: "通过", failed: "失败", not_configured: "未配置检查" },
-        mergedCommit: "合入提交",
-        reading: "正在读取代码改动…",
-        unreadable: "无法读取改动：",
-        none: "当前工单无代码改动，确认完成即可结单。",
-        conflict: "合入 {base} 会冲突，暂无法完成",
-        resolveHow: "请让它在自己分支上合入 {base}、解决冲突、运行测试并提交，随后再完成。",
-        behind: "执行期间，{base} 新增了 {n} 个提交；完成时将合并这些提交（新增一个合并提交）。",
-        uncommitted: "还有 {n} 个文件未提交，完成时会先协助提交：",
-        resolve: "让它解决冲突",
-        moved: "工单状态已变更，请返回工单确认待处理事项。",
-        counts: "{commits} 个提交 · {files} 个文件",
-        commits: "提交 {n}",
-        files: "变更文件 {n}",
-        conflictMark: "冲突",
-        binary: "二进制",
-      },
+      changes: { sinceReview: "自上次审查后的改动", mergedCommit: "合入提交" },
       reopen: {
         title: "重开工单",
         line: "将由同一角色的新执行会话继续处理「{issue}」，并继承原有工单目标与上次关闭记录。",
@@ -1610,12 +1571,6 @@ export const catalogs = {
         noCriteria: "{answer, select, true {暂未设置验收标准，交回后按结论验收。} other {暂未设置验收标准，交回后按改动验收。}}",
         rejected: "上次打回意见",
         made: "交付结果",
-        nothingToSee: "暂无可查看的改动。",
-        noAnswer: "暂无结论。",
-        noChanges: "暂无改动。",
-        changedFiles: "变更文件",
-        fileCount: "{n} 个",
-        changesUnread: "无法读取改动。",
         full: "工单说明",
         openTrajectory: "完整轨迹",
         runs: "运行轮次",
@@ -1647,7 +1602,6 @@ export const catalogs = {
         evidence: "依据",
         unsure: "待确认项",
         next: "后续建议",
-        conflict: "合入 {base} 会冲突：{files}",
         deleteIssue: "删除工单",
         discardIssue: "废弃工单",
         discardQuestion: "废弃 #{n}？",
@@ -1736,27 +1690,9 @@ export const catalogs = {
       },
       receipt: {
         title: "交付回执",
-        hint: "可选附上交付凭证（PR、提交、笔记或结论）。",
-        kind: "回执类型",
         kinds: { none: "无", pull_request: "拉取请求", commit: "提交", note: "笔记", answer: "结论" },
-        url: "PR 链接",
-        urlPlaceholder: "例如 https://github.com/org/repo/pull/123",
-        number: "PR 编号（可选）",
-        numberPlaceholder: "123",
-        sha: "提交 SHA",
-        shaPlaceholder: "例如 a1b2c3d4…",
-        branch: "分支（可选）",
-        branchPlaceholder: "例如 feat/my-branch",
-        noteId: "笔记 ID",
-        noteIdPlaceholder: "输入笔记 ID",
-        noteTitle: "笔记标题（可选）",
-        noteTitlePlaceholder: "设计方案",
-        summary: "交付摘要",
-        summaryOptional: "摘要（可选）",
-        summaryPlaceholder: "关键结果或验证说明…",
         openNote: "打开笔记",
         openPr: "打开 PR",
-        missing: { url: "请填写 PR 链接。", sha: "请填写提交 SHA。", noteId: "请填写笔记 ID。", summary: "请填写结论摘要。" },
       },
       card: {
         orchestrator: "主助手",
@@ -1801,14 +1737,11 @@ export const catalogs = {
         since: "{span}了",
         ran: "第 {n} 轮",
         used: "共用 {span}",
-        change: { A: { mark: "新", label: "新增" }, M: { mark: "改", label: "修改" }, D: { mark: "删", label: "删除" } },
         and: "、",
         doing: "正在{action}",
         doingLabel: "正在{action}：{label}",
         who: "{name}",
         whoRuntime: "{name}（{runtime}）",
-        changes: "{branch} → {base} · {commits} 个提交 · +{added} -{removed}",
-        changesUncommitted: "{branch} → {base} · {commits} 个提交 · +{added} -{removed} · {uncommitted} 个没提交",
         justNow: "刚刚",
         reviewAfterFailedCheck: "核对修复后，再次完成工单以重跑检查",
       },
@@ -4803,7 +4736,7 @@ export const catalogs = {
       greeting: "Hey there! What shall we grow today?",
       seconds: "{n} s",
       minutes: "{n} min",
-      join: { labeled: "{label}: {text}", aside: "{text} ({aside})", sentence: "{text}.", separator: ", " },
+      join: { labeled: "{label}: {text}", aside: "{text} ({aside})", separator: ", " },
       repoHealth: { on_track: "On track", at_risk: "At risk", off_track: "Off track" },
       repoHealthReason: {
         stuck_issues: "Stuck issues need attention",
@@ -6231,13 +6164,6 @@ export const catalogs = {
         noParent: "No parent",
         subProgress: "{done} / {total} done",
         compactProgress: "{done}/{total}",
-        dagTitle: "Dependency DAG",
-        filterAll: "All",
-        groupByStatus: "By status",
-        groupByOwner: "By assignee",
-        groupByBlocker: "By blocker",
-        addChildPlaceholder: "Quick-add child issue and press Enter…",
-        addChildAction: "Add sub-issue",
         openInFull: "Expand DAG",
       },
       owner: {
@@ -6278,7 +6204,6 @@ export const catalogs = {
       reading: "Reading…",
       never: "Never mind",
       changedTo: "{field} changed to {value}",
-      later: "Leave it for now",
       orchestrator: "Assistant",
       noHelper: "No helper yet",
       board: {
@@ -6389,38 +6314,7 @@ export const catalogs = {
         takeBack: "Back into the box",
         notSaid: "Not said",
       },
-      close: {
-        title: 'Close "{issue}"',
-        working: "{who} is still working on this ticket. Canceling stops it and discards the ticket.",
-        completable: "Review the changes or attach a delivery receipt to mark this ticket done, or cancel it.",
-        notCompletable: "This ticket cannot be completed now. Canceling stops {who} and marks the ticket canceled.",
-        review: "Review and complete",
-        stopAndCancel: "Stop and cancel",
-        cancel: "Cancel the ticket",
-        completeWithoutDiff: "Complete with receipt",
-      },
-      changes: {
-        checkOutput: "Check output",
-        reviewVersion: "Review base and tree",
-        sinceReview: "Changes since last review",
-        projectCheck: "Project check",
-        check: { passed: "Passed", failed: "Failed", not_configured: "No check configured" },
-        mergedCommit: "Merged commit",
-        reading: "Looking at what it changed…",
-        unreadable: "The changes cannot be read: ",
-        none: "This one has no changes. Completing just lets it go.",
-        conflict: "Merging into {base} would conflict, so it cannot be completed yet",
-        resolveHow: "Have it merge {base} into its own branch, resolve the conflicts, run the tests and commit; then complete it.",
-        behind: "While it worked, {base} got {n} more commits; completing joins them (with one merge commit).",
-        uncommitted: "{n} files are not committed yet; completing commits them first:",
-        resolve: "Have it resolve the conflict",
-        moved: "The ticket's status changed: go back to the ticket and see what it asks of you.",
-        counts: "{commits} commits · {files} files",
-        commits: "Commits {n}",
-        files: "Changed files {n}",
-        conflictMark: "Conflict",
-        binary: "binary",
-      },
+      changes: { sinceReview: "Changes since last review", mergedCommit: "Merged commit" },
       reopen: {
         title: "Reopen this ticket",
         line: 'A new helper of the same profile carries "{issue}" on; it will know what the ticket was for and how it was closed last time.',
@@ -6444,12 +6338,6 @@ export const catalogs = {
           "{answer, select, true {No criteria configured yet; evaluate by the final answer.} other {No criteria configured yet; evaluate by the delivered changes.}}",
         rejected: "Sent back last time",
         made: "Deliverables",
-        nothingToSee: "No changes to show.",
-        noAnswer: "No answer yet.",
-        noChanges: "No changes yet.",
-        changedFiles: "Changed files",
-        fileCount: "{n}",
-        changesUnread: "The changes cannot be read.",
         full: "Description",
         openTrajectory: "Full trajectory",
         runs: "Runs",
@@ -6481,7 +6369,6 @@ export const catalogs = {
         evidence: "Evidence",
         unsure: "Uncertain items",
         next: "Suggested next",
-        conflict: "Merging into {base} would conflict: {files}",
         deleteIssue: "Delete issue",
         discardIssue: "Discard issue",
         discardQuestion: "Discard #{n}?",
@@ -6570,27 +6457,9 @@ export const catalogs = {
       },
       receipt: {
         title: "Delivery receipt",
-        hint: "Record proof of delivery (PR, commit, note, or answer).",
-        kind: "Receipt type",
         kinds: { none: "None", pull_request: "Pull Request", commit: "Commit", note: "Note", answer: "Answer" },
-        url: "PR URL",
-        urlPlaceholder: "https://github.com/org/repo/pull/123",
-        number: "PR number (optional)",
-        numberPlaceholder: "123",
-        sha: "Commit SHA",
-        shaPlaceholder: "a1b2c3d4…",
-        branch: "Branch (optional)",
-        branchPlaceholder: "feat/my-branch",
-        noteId: "Note ID",
-        noteIdPlaceholder: "note-id",
-        noteTitle: "Note title (optional)",
-        noteTitlePlaceholder: "Design spec",
-        summary: "Summary",
-        summaryOptional: "Summary (optional)",
-        summaryPlaceholder: "Key outcome or verification notes…",
         openNote: "Open note",
         openPr: "Open PR",
-        missing: { url: "Enter a pull request URL.", sha: "Enter a commit SHA.", noteId: "Enter a note ID.", summary: "Enter an answer summary." },
       },
       card: {
         orchestrator: "Assistant",
@@ -6635,14 +6504,11 @@ export const catalogs = {
         since: "for {span}",
         ran: "round {n}",
         used: "{span} in all",
-        change: { A: { mark: "A", label: "Added" }, M: { mark: "M", label: "Modified" }, D: { mark: "D", label: "Deleted" } },
         and: ", ",
         doing: "{action}",
         doingLabel: "{action}: {label}",
         who: "{name}",
         whoRuntime: "{name} ({runtime})",
-        changes: "{branch} → {base} · {commits} commits · +{added} -{removed}",
-        changesUncommitted: "{branch} → {base} · {commits} commits · +{added} -{removed} · {uncommitted} uncommitted",
         justNow: "just now",
         reviewAfterFailedCheck: "Review the fix, then complete the issue to rerun the check",
       },
@@ -9686,7 +9552,6 @@ export interface Messages {
   "shared.greeting": undefined;
   "shared.join.aside": { readonly aside: string | number; readonly text: string | number };
   "shared.join.labeled": { readonly label: string | number; readonly text: string | number };
-  "shared.join.sentence": { readonly text: string | number };
   "shared.join.separator": undefined;
   "shared.minutes": { readonly n: string | number };
   "shared.order.invalid": undefined;
@@ -11211,36 +11076,8 @@ export interface Messages {
   "web.issue.card.waiting": { readonly ago: string | number };
   "web.issue.card.written": { readonly ago: string | number };
   "web.issue.changedTo": { readonly field: string | number; readonly value: string | number };
-  "web.issue.changes.behind": { readonly base: string | number; readonly n: string | number };
-  "web.issue.changes.binary": undefined;
-  "web.issue.changes.check.failed": undefined;
-  "web.issue.changes.check.not_configured": undefined;
-  "web.issue.changes.check.passed": undefined;
-  "web.issue.changes.checkOutput": undefined;
-  "web.issue.changes.commits": { readonly n: string | number };
-  "web.issue.changes.conflict": { readonly base: string | number };
-  "web.issue.changes.conflictMark": undefined;
-  "web.issue.changes.counts": { readonly commits: string | number; readonly files: string | number };
-  "web.issue.changes.files": { readonly n: string | number };
   "web.issue.changes.mergedCommit": undefined;
-  "web.issue.changes.moved": undefined;
-  "web.issue.changes.none": undefined;
-  "web.issue.changes.projectCheck": undefined;
-  "web.issue.changes.reading": undefined;
-  "web.issue.changes.resolve": undefined;
-  "web.issue.changes.resolveHow": { readonly base: string | number };
-  "web.issue.changes.reviewVersion": undefined;
   "web.issue.changes.sinceReview": undefined;
-  "web.issue.changes.uncommitted": { readonly n: string | number };
-  "web.issue.changes.unreadable": undefined;
-  "web.issue.close.cancel": undefined;
-  "web.issue.close.completable": undefined;
-  "web.issue.close.completeWithoutDiff": undefined;
-  "web.issue.close.notCompletable": { readonly who: string | number };
-  "web.issue.close.review": undefined;
-  "web.issue.close.stopAndCancel": undefined;
-  "web.issue.close.title": { readonly issue: string | number };
-  "web.issue.close.working": { readonly who: string | number };
   "web.issue.conversation.closedHint": undefined;
   "web.issue.conversation.closedPlaceholder": undefined;
   "web.issue.conversation.placeholder": undefined;
@@ -11258,10 +11095,7 @@ export interface Messages {
   "web.issue.detail.answer": undefined;
   "web.issue.detail.answerTo": { readonly question: string | number };
   "web.issue.detail.answered": undefined;
-  "web.issue.detail.changedFiles": undefined;
-  "web.issue.detail.changesUnread": undefined;
   "web.issue.detail.closedAt": undefined;
-  "web.issue.detail.conflict": { readonly base: string | number; readonly files: string | number };
   "web.issue.detail.copyPath": undefined;
   "web.issue.detail.crew": undefined;
   "web.issue.detail.cwd": undefined;
@@ -11270,7 +11104,6 @@ export interface Messages {
   "web.issue.detail.discardIssue": undefined;
   "web.issue.detail.discardQuestion": { readonly n: string | number };
   "web.issue.detail.evidence": undefined;
-  "web.issue.detail.fileCount": { readonly n: string | number };
   "web.issue.detail.from": undefined;
   "web.issue.detail.fromCron": undefined;
   "web.issue.detail.full": undefined;
@@ -11279,12 +11112,9 @@ export interface Messages {
   "web.issue.detail.made": undefined;
   "web.issue.detail.model": undefined;
   "web.issue.detail.next": undefined;
-  "web.issue.detail.noAnswer": undefined;
-  "web.issue.detail.noChanges": undefined;
   "web.issue.detail.noCriteria": { readonly answer: boolean };
   "web.issue.detail.noRepo": undefined;
   "web.issue.detail.noRuns": undefined;
-  "web.issue.detail.nothingToSee": undefined;
   "web.issue.detail.now": undefined;
   "web.issue.detail.openTrajectory": undefined;
   "web.issue.detail.opened": undefined;
@@ -11367,15 +11197,8 @@ export interface Messages {
   "web.issue.display.show": undefined;
   "web.issue.error.goSettings": undefined;
   "web.issue.error.missingApiKey": undefined;
-  "web.issue.family.addChildAction": undefined;
-  "web.issue.family.addChildPlaceholder": undefined;
   "web.issue.family.children": undefined;
   "web.issue.family.compactProgress": { readonly done: string | number; readonly total: string | number };
-  "web.issue.family.dagTitle": undefined;
-  "web.issue.family.filterAll": undefined;
-  "web.issue.family.groupByBlocker": undefined;
-  "web.issue.family.groupByOwner": undefined;
-  "web.issue.family.groupByStatus": undefined;
   "web.issue.family.noParent": undefined;
   "web.issue.family.openInFull": undefined;
   "web.issue.family.parent": undefined;
@@ -11408,27 +11231,6 @@ export interface Messages {
   "web.issue.issue.asking": { readonly n: number; readonly who: string | number };
   "web.issue.issue.askingLine": undefined;
   "web.issue.issue.canceled": undefined;
-  "web.issue.issue.change.A.label": undefined;
-  "web.issue.issue.change.A.mark": undefined;
-  "web.issue.issue.change.D.label": undefined;
-  "web.issue.issue.change.D.mark": undefined;
-  "web.issue.issue.change.M.label": undefined;
-  "web.issue.issue.change.M.mark": undefined;
-  "web.issue.issue.changes": {
-    readonly added: string | number;
-    readonly base: string | number;
-    readonly branch: string | number;
-    readonly commits: string | number;
-    readonly removed: string | number;
-  };
-  "web.issue.issue.changesUncommitted": {
-    readonly added: string | number;
-    readonly base: string | number;
-    readonly branch: string | number;
-    readonly commits: string | number;
-    readonly removed: string | number;
-    readonly uncommitted: string | number;
-  };
   "web.issue.issue.conflict": { readonly base: string | number };
   "web.issue.issue.doing": { readonly action: string | number };
   "web.issue.issue.doingLabel": { readonly action: string | number; readonly label: string | number };
@@ -11451,7 +11253,6 @@ export interface Messages {
   "web.issue.issue.used": { readonly span: string | number };
   "web.issue.issue.who": { readonly name: string | number };
   "web.issue.issue.whoRuntime": { readonly name: string | number; readonly runtime: string | number };
-  "web.issue.later": undefined;
   "web.issue.list.all": undefined;
   "web.issue.list.empty": undefined;
   "web.issue.list.emptyFiltered": undefined;
@@ -11513,35 +11314,14 @@ export interface Messages {
   "web.issue.peek.compareBadge": undefined;
   "web.issue.peek.expand": undefined;
   "web.issue.reading": undefined;
-  "web.issue.receipt.branch": undefined;
-  "web.issue.receipt.branchPlaceholder": undefined;
-  "web.issue.receipt.hint": undefined;
-  "web.issue.receipt.kind": undefined;
   "web.issue.receipt.kinds.answer": undefined;
   "web.issue.receipt.kinds.commit": undefined;
   "web.issue.receipt.kinds.none": undefined;
   "web.issue.receipt.kinds.note": undefined;
   "web.issue.receipt.kinds.pull_request": undefined;
-  "web.issue.receipt.missing.noteId": undefined;
-  "web.issue.receipt.missing.sha": undefined;
-  "web.issue.receipt.missing.summary": undefined;
-  "web.issue.receipt.missing.url": undefined;
-  "web.issue.receipt.noteId": undefined;
-  "web.issue.receipt.noteIdPlaceholder": undefined;
-  "web.issue.receipt.noteTitle": undefined;
-  "web.issue.receipt.noteTitlePlaceholder": undefined;
-  "web.issue.receipt.number": undefined;
-  "web.issue.receipt.numberPlaceholder": undefined;
   "web.issue.receipt.openNote": undefined;
   "web.issue.receipt.openPr": undefined;
-  "web.issue.receipt.sha": undefined;
-  "web.issue.receipt.shaPlaceholder": undefined;
-  "web.issue.receipt.summary": undefined;
-  "web.issue.receipt.summaryOptional": undefined;
-  "web.issue.receipt.summaryPlaceholder": undefined;
   "web.issue.receipt.title": undefined;
-  "web.issue.receipt.url": undefined;
-  "web.issue.receipt.urlPlaceholder": undefined;
   "web.issue.relations.channels": undefined;
   "web.issue.relations.clear": undefined;
   "web.issue.relations.duplicate": undefined;

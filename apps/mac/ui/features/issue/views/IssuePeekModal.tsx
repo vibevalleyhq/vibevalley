@@ -1,4 +1,4 @@
-import { computed, signal, Text, View, windowSize, type JSX } from "nsh";
+import { computed, keymap, signal, Text, View, windowSize, type JSX } from "nsh";
 import { Dialog as Base } from "nsh/base";
 
 import { t } from "@vibevalley/i18n";
@@ -16,6 +16,8 @@ export function IssuePeekModal(props: {
   card: BoardCard;
   blocked: () => boolean;
   instantClose?: boolean | undefined;
+  position?: { index: number; total: number } | undefined;
+  onStep?: ((delta: -1 | 1) => void) | undefined;
   onExpand: (id: string) => void;
   onClose: () => void;
   children: JSX.Element;
@@ -39,6 +41,20 @@ export function IssuePeekModal(props: {
       props.onExpand(props.card.id);
     }, 24);
   };
+  keymap.bind(
+    {
+      e: () => {
+        if (!props.blocked() && !instantDismiss()) handleExpand();
+      },
+      j: () => {
+        if (!props.blocked() && !instantDismiss()) props.onStep?.(1);
+      },
+      k: () => {
+        if (!props.blocked() && !instantDismiss()) props.onStep?.(-1);
+      },
+    },
+    { when: "notEditing" },
+  );
 
   return (
     <Base
@@ -47,7 +63,13 @@ export function IssuePeekModal(props: {
       accessibilityLabel={props.card.issue.title}
       animation={expanding() || instantDismiss() || props.instantClose === true ? "none" : fadeAnimation()}
       onOpenChange={(e) => {
-        if (!e.open && !instantDismiss() && !props.blocked()) props.onClose();
+        if (!e.open && !instantDismiss() && !props.blocked()) {
+          if (!chrome.wide() && chrome.drawerOpen()) {
+            chrome.closeDrawer();
+            return;
+          }
+          props.onClose();
+        }
       }}
       backdropClass="bg-scrim"
       class="mx-auto flex-col overflow-hidden rounded-xl border border-line bg-page shadow-float"
@@ -68,7 +90,39 @@ export function IssuePeekModal(props: {
               </View>
             </View>
             <View class="shrink-0 flex-row items-center gap-1.5">
-              <IssueMoreMenu issueNumber={props.card.issue.number} onExpand={handleExpand} />
+              <If when={props.position && props.position.total > 1 && props.onStep}>
+                <View class="mr-1 flex-row items-center gap-0.5">
+                  <IconButton
+                    testid="issue-peek-prev"
+                    icon="back"
+                    size={12}
+                    label="K"
+                    disabled={(props.position?.index ?? 0) <= 0}
+                    onClick={() => props.onStep?.(-1)}
+                  />
+                  <Text class="px-1 text-2xs text-faint tabular-nums">{`${(props.position?.index ?? 0) + 1}/${props.position?.total ?? 0}`}</Text>
+                  <IconButton
+                    testid="issue-peek-next"
+                    icon="next"
+                    size={12}
+                    label="J"
+                    disabled={(props.position?.index ?? 0) >= (props.position?.total ?? 1) - 1}
+                    onClick={() => props.onStep?.(1)}
+                  />
+                </View>
+              </If>
+              <IconButton testid="issue-peek-expand" icon="open" size={14} label={t("web.issue.peek.expand")} onClick={handleExpand} />
+              <If when={chrome.hasSheet()}>
+                <IconButton
+                  testid="issue-inspector-toggle"
+                  icon="sidebarRight"
+                  size={14}
+                  pressed={chrome.inspectorVisible()}
+                  label={t("web.issue.detail.properties")}
+                  onClick={() => chrome.toggleInspector()}
+                />
+              </If>
+              <IssueMoreMenu issueNumber={props.card.issue.number} />
               <IconButton testid="issue-peek-close" icon="close" size={14} label={t("web.issue.peek.close")} onClick={() => props.onClose()} />
             </View>
           </View>
