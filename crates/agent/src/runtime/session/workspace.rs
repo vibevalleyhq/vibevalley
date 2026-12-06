@@ -804,7 +804,14 @@ impl SessionEngine {
         } else {
             format!("[{} attachment(s)]", blocks.len())
         };
-        let mail_key = format!("ws:{}:{}", session.id, uuid::Uuid::new_v4());
+        let dedupe_part = input
+            .send_key
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(ToOwned::to_owned)
+            .unwrap_or_else(|| uuid::Uuid::new_v4().to_string());
+        let mail_key = format!("ws:{}:{dedupe_part}", session.id);
         let entry = self
             .enqueue_mailbox(&session.id, &mail_key, MailboxSource::WorkspaceUser, None, &logged_text)
             .await?;

@@ -467,4 +467,34 @@ mod tests {
         let reopened = Database::open_at(&db_path).await.expect("reopen after upgrade must succeed");
         reopened.close().await;
     }
+
+    #[tokio::test]
+    async fn regression_delete_channel_cleans_session_inbox_rows() {
+        let dir = tempfile::tempdir().unwrap();
+        let svc = crate::Service::open(dir.path()).await.unwrap();
+        let db = svc.database();
+
+        exec_raw_sql(
+            db.write_pool(),
+            "INSERT INTO channel (id, type, name, is_default, notify, created_at) VALUES ('ch-del-1', 'channel', 'temp', 0, 'all', 1);
+             INSERT INTO session_inbox (recipient_kind, recipient_id, channel_id, idempotency_key, source, source_message_id, reason, wakes, payload, status, created_at, updated_at)
+             VALUES ('agent', 'main', 'ch-del-1', 'ch:del-msg:agent:main', 'channel', 'del-msg', 'mention', 1, 'hi', 'pending', 10, 10);",
+        )
+        .await
+        .unwrap();
+
+        let tx = svc.begin_tx().await.unwrap();
+        svc.channel.delete_channel_in_tx(&tx, "ch-del-1").await.unwrap();
+        tx.commit().await.unwrap();
+
+        let remaining: i64 = query_scalar(db.read_pool(), "SELECT COUNT(*) FROM session_inbox WHERE channel_id = 'ch-del-1'")
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(
+            remaining, 0,
+            "delete_channel must purge session_inbox rows without touching dropped channel_delivery"
+        );
+        svc.close().await;
+    }
 }

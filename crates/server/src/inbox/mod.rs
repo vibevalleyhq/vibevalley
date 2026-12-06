@@ -1,7 +1,7 @@
 //! Unified ordered inbox delivery router (`crate::inbox`):
 //!
 //! Consumes committed [`ChannelDispatched`] batches (plus boot/lag replay of
-//! pending `channel_delivery` rows) and dispatches every [`QueuedDelivery`]
+//! pending `session_inbox` rows) and dispatches every [`QueuedDelivery`]
 //! through a single bounded per-[`ParticipantId`] FIFO [`KeyedLane`],
 //! cleanly splitting [`HumanAdapter`] (UI Inbox + external IM Outbox) and
 //! [`AgentAdapter`] (daemon built-in sessions, direct-talk helper profiles,
@@ -96,7 +96,7 @@ impl AgentAdapter {
             }
             ParticipantId::Session(sid) => {
                 if !delivery.wakes {
-                    // Passive ambient deliveries for worker sessions remain pending in `channel_delivery`
+                    // Passive ambient deliveries for worker sessions remain pending in `session_inbox`
                     // so `IssueChat::deliver_session` drains them together on the session's next wake.
                     return;
                 }

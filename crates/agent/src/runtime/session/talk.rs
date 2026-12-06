@@ -25,11 +25,9 @@ impl SessionEngine {
     /// The user's words to `agent` in `channel`: its talking session's next
     /// round, hiring one the first time.
     pub async fn talk(&self, agent: &str, channel: &str, words: &str) -> Result<String> {
-        let _talking = self.0.talking.lock().await;
+        let _talking = self.0.talking.lock((agent.to_owned(), channel.to_owned())).await;
         if let Some(session) = self.talker(agent, channel).await {
             if let Some(live) = self.live_agent(&session.id) {
-                let phase = Phase::working(self.0.host.now(), SessionAction::Thinking, "");
-                self.persist_phase_change(&session.id, phase, None, None).await?;
                 let words = self.with_recall(&session, words.to_string()).await;
                 self.record(
                     &session.id,
@@ -40,6 +38,15 @@ impl SessionEngine {
                     },
                 )
                 .await;
+                if session.phase.is_working() {
+                    let blocks = text(&words);
+                    if live.steer(blocks.clone()).await.is_err() {
+                        live.queue(blocks).await?;
+                    }
+                    return Ok(session.id);
+                }
+                let phase = Phase::working(self.0.host.now(), SessionAction::Thinking, "");
+                self.persist_phase_change(&session.id, phase, None, None).await?;
                 live.prompt(text(&words)).await?;
                 return Ok(session.id);
             }

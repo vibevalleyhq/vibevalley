@@ -340,7 +340,7 @@ pub(super) async fn delete_channel_impl(tx: &Tx, id: &str) -> DbResult<()> {
 
     let mut q_deliv = RawQuery::new(backend);
     q_deliv
-        .sql("DELETE FROM \"channel_delivery\" WHERE \"channel_id\" = ")
+        .sql("DELETE FROM \"session_inbox\" WHERE \"channel_id\" = ")
         .bind(SqlVal::Text(id.to_owned()))
         .sql(" OR \"channel_id\" IN (SELECT \"id\" FROM \"channel\" WHERE \"parent_id\" = ")
         .bind(SqlVal::Text(id.to_owned()))
