@@ -20,9 +20,9 @@ use crate::code_block::{CODE_LINE_HEIGHT, vv_code_block};
 use crate::diagram_hit::{extract_node_link_parts, render_diagram_hover_overlay};
 use crate::highlight::run_offloaded;
 use crate::icon::vv_icon;
-use crate::stream_pacer::adaptive_mermaid_throttle;
 use crate::theme::{AdaptiveUi, CODE_FONT_MONO, DIAGRAM_FONT_SANS, vv_pele_palette};
 use v_core::cache::{digest_hash, digest_key};
+use v_markdown::adaptive_mermaid_throttle;
 
 /// Maximum number of rendered Mermaid SVGs retained in the LRU cache.
 const DIAGRAM_CACHE_CAPACITY: usize = 64;

@@ -20,13 +20,14 @@ Architecture, invariants, and design rationale live in [docs/subsystems/kit.md](
 | `v-chart` | `v/chart` | Pure-Rust ECharts-grade interactive chart engine: JSONC specs, validation, scales, layout, hit-maps, and `resvg`-safe SVG rendering |
 | `v-canvas` | `v/canvas` | Pure-Rust JSON Canvas 1.0 codec, validator, layout geometry, and `resvg`-safe SVG renderer |
 | `v-genui` | `v/genui` | Pure-Rust declarative JSONL GenUI runtime, expression evaluator, reactive dependency graph, and validation engine |
+| `v-markdown` | `v/markdown` | Pure-Rust `O(n)` streaming Markdown boundary scanner, adaptive burst pacer, partial-JSON repairer, inline span parser, and prefix-image segmenter |
 | `v-gfx` | `v/gfx` | 2D vector sparse-strip Metal rasterizer (`v_gfx::raster`), Dolly 2D keyframe/spring camera evaluator & SVG renderer (`v_gfx::motion::dolly`), rough hand-drawn geometry (`v_gfx::motion::marks`) |
 | `v-diorama` | `v/diorama` | `wgpu`/Metal 3D papercraft scene renderer, PBR/shadow passes, tilt-shift camera, and procedural foley audio synthesizer |
 
 ## Verification
 
 ```bash
-cargo test -p v-core -p v-net -p v-db -p v-vfs -p v-term -p v-oar -p v-agent -p v-shiki -p v-pele -p v-chart -p v-canvas -p v-genui -p v-gfx -p v-diorama
+cargo test -p v-core -p v-net -p v-db -p v-vfs -p v-term -p v-oar -p v-agent -p v-shiki -p v-pele -p v-chart -p v-canvas -p v-genui -p v-markdown -p v-gfx -p v-diorama
 just rust-loom v-core
 just rust-loom v-oar
 ```

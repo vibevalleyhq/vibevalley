@@ -82,6 +82,11 @@ forbid = ["tokio", "tokio-util", "sqlx", "sea-orm", "reqwest", "axum", "nsh-core
 fix = "Keep `v/genui` as a pure headless sync declarative GenUI runtime with zero UI or product dependencies."
 
 [[guard.crate_layer_bans]]
+manifest = "v/markdown/Cargo.toml"
+forbid = ["tokio", "tokio-util", "sqlx", "sea-orm", "reqwest", "axum", "nsh-core", "nsh-base", "vibevalley-"]
+fix = "Keep `v/markdown` as a pure headless sync streaming Markdown & inline parsing engine with zero UI or product dependencies."
+
+[[guard.crate_layer_bans]]
 manifest = "crates/whiteboard/Cargo.toml"
 forbid = ["tokio", "tokio-util", "sqlx", "sea-orm", "reqwest", "axum"]
 fix = "Keep `crates/whiteboard` pure sync on `v-core` with `default-features = false`."
@@ -1288,7 +1293,21 @@ cmd = "cargo build -q -p vibevalley-rich --features test-runner --bin vv-nsh-tes
 stage = "lanes"
 lane = "mac"
 resource = "cargo"
-inputs = ["crates/rich/", "crates/core/", "crates/note/", "crates/protocol/", "v/core/", "v/pele/", "v/shiki/", "Cargo.toml", "Cargo.lock"]
+inputs = [
+  "crates/rich/",
+  "crates/core/",
+  "crates/note/",
+  "crates/protocol/",
+  "v/core/",
+  "v/pele/",
+  "v/shiki/",
+  "v/chart/",
+  "v/canvas/",
+  "v/genui/",
+  "v/markdown/",
+  "Cargo.toml",
+  "Cargo.lock",
+]
 
 [tend.tasks.mac-tests]
 cmd = "vpx scripts/audit/mac-tests.ts"

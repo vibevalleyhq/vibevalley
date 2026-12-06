@@ -4,9 +4,10 @@ use std::time::{Duration, Instant};
 
 use nsh_core::element::Root;
 use nsh_core::prelude::*;
+use v_markdown::AdaptiveStreamPacer;
 use vibevalley_rich::{
-    AdaptiveStreamPacer, IncrementalCodeHighlighter, StreamDocEngine, clear_code_highlight_cache, clear_diagram_cache, code_highlight_cache_stats,
-    diagram_cache_stats, highlight_code, parse_vv_markdown, repair_streaming_prefix, vv_markdown,
+    IncrementalCodeHighlighter, StreamDocEngine, clear_code_highlight_cache, clear_diagram_cache, code_highlight_cache_stats, diagram_cache_stats,
+    highlight_code, parse_vv_markdown, repair_streaming_prefix, vv_markdown,
 };
 
 use crate::support::{DIAGRAM_CACHE_TEST_LOCK, TestHarness};

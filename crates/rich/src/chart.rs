@@ -22,8 +22,8 @@ use crate::chart_hit::{
 };
 use crate::code_block::vv_code_block;
 use crate::highlight::run_offloaded;
-use crate::stream_doc::repair_partial_json;
 use crate::theme::AdaptiveUi;
+use v_markdown::repair_partial_json;
 
 const CHART_CACHE_CAPACITY: usize = 64;
 /// Strict heap-byte ceiling (6 MiB) for rendered chart SVGs.

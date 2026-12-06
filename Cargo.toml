@@ -13,6 +13,7 @@ members = [
   "v/chart",
   "v/canvas",
   "v/genui",
+  "v/markdown",
   "v/gfx",
   "v/diorama",
   "v/ward",
@@ -107,6 +108,7 @@ v-chart = { path = "v/chart" }
 v-core = { path = "v/core" }
 v-db = { path = "v/db" }
 v-genui = { path = "v/genui" }
+v-markdown = { path = "v/markdown" }
 v-net = { path = "v/net" }
 vibevalley-media = { path = "crates/media" }
 vibevalley-note = { path = "crates/note" }
@@ -184,6 +186,10 @@ debug = false
 strip = "none"
 
 [profile.dev.package.v-genui]
+debug = false
+strip = "none"
+
+[profile.dev.package.v-markdown]
 debug = false
 strip = "none"
 

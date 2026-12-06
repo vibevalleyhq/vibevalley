@@ -1,6 +1,6 @@
 # 通用应用框架（`v`）
 
-`v`（`v/{core,net,db,vfs,term,oar,agent,shiki,pele,chart,canvas,genui,gfx,diorama,ward}`）是零业务依赖的全栈原生与 AI 应用框架层，对照 Laravel 分层收拢运行时基础设施、数据库与网关、外部/自研 Agent 引擎、终端、虚拟文件系统、图表/画布/GenUI/2D/3D 渲染引擎与代码库治理引擎。
+`v`（`v/{core,net,db,vfs,term,oar,agent,shiki,pele,chart,canvas,genui,markdown,gfx,diorama,ward}`）是零业务依赖的全栈原生与 AI 应用框架层，对照 Laravel 分层收拢运行时基础设施、数据库与网关、外部/自研 Agent 引擎、终端、虚拟文件系统、流式 Markdown/图表/画布/GenUI/2D/3D 渲染引擎与代码库治理引擎。
 
 ## 管什么，不管什么
 
@@ -10,7 +10,7 @@
 
 ## 在哪
 
-入口位于顶层 `v/` 下 15 个独立包：`v-core`（内核/并发/缓存含 `ByteWeightedLruCache`/文件/Git/音频）、`v-net`（HTTP/WS/网关/S3）、`v-db`（双后端 SQL/CAS/Outbox）、`v-vfs`（文件索引/搜索/监听/LOC）、`v-term`（PTY + VT）、`v-oar`（外部 Agent 驱动 + MCP）、`v-agent`（Durable Agent 构建块）、`v-shiki`（语法高亮）、`v-pele`（Mermaid 布局与流式渲染）、`v-chart`（纯 Rust 类 ECharts 交互图表引擎）、`v-canvas`（JSON Canvas 1.0 布局与 SVG 渲染）、`v-genui`（声明式 JSONL 增量 UI 运行时）、`v-gfx`（2D Metal 栅格化与动画）、`v-diorama`（3D 纸雕渲染）与 `v-ward`（声明式四角色治理引擎）。
+入口位于顶层 `v/` 下 16 个独立包：`v-core`（内核/并发/缓存含 `ByteWeightedLruCache`/文件/Git/音频）、`v-net`（HTTP/WS/网关/S3）、`v-db`（双后端 SQL/CAS/Outbox）、`v-vfs`（文件索引/搜索/监听/LOC）、`v-term`（PTY + VT）、`v-oar`（外部 Agent 驱动 + MCP）、`v-agent`（Durable Agent 构建块）、`v-shiki`（语法高亮）、`v-pele`（Mermaid 布局与流式渲染）、`v-chart`（纯 Rust 类 ECharts 交互图表引擎）、`v-canvas`（JSON Canvas 1.0 布局与 SVG 渲染）、`v-genui`（声明式 JSONL 增量 UI 运行时）、`v-markdown`（纯 Rust `O(n)` 流式 Markdown 边界扫描、自适应节拍器、半成品 JSON 补全与行内 span/图片分段解析）、`v-gfx`（2D Metal 栅格化与动画）、`v-diorama`（3D 纸雕渲染）与 `v-ward`（声明式四角色治理引擎）。
 
 ## 分层与停机顺序
 

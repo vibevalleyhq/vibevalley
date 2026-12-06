@@ -12936,6 +12936,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "v-markdown"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "v-net"
 version = "0.1.0"
 dependencies = [
@@ -13333,6 +13341,7 @@ dependencies = [
  "v-chart",
  "v-core",
  "v-genui",
+ "v-markdown",
  "v-pele",
  "v-shiki",
  "vibevalley-core",

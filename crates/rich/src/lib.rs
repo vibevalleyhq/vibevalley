@@ -41,7 +41,6 @@ mod math;
 pub mod metadata;
 pub mod pinyin;
 pub mod stream_doc;
-pub mod stream_pacer;
 pub mod svg_stage;
 pub mod svg_stage_hit;
 pub mod theme;
@@ -106,8 +105,7 @@ pub use markdown_attachments::{VvMarkdownAttachmentImage, VvMarkdownSegment};
 pub use markdown_base::CHANNEL_MARKDOWN_BLOCK_LANGUAGES;
 pub use markdown_base::PATTERN_NOTE;
 pub use pinyin::VvPinyin;
-pub use stream_doc::{StreamDocEngine, StreamDocUpdate, TrailingOpenFence, repair_partial_json};
-pub use stream_pacer::{AdaptiveStreamPacer, StreamPaceDecision, StreamPacePhase, StreamPacerConfig, adaptive_mermaid_throttle};
+pub use stream_doc::{StreamDocEngine, StreamDocUpdate};
 pub use svg_stage::{
     VvSvgNodeSelectEvent, VvSvgStage, VvSvgStageElement, VvSvgStageEvent, VvSvgStageProps, clear_svg_stage_cache, svg_stage_cache_stats, vv_svg_stage,
 };
