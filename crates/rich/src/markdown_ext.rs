@@ -246,20 +246,23 @@ pub(crate) fn parse_note_node_attrs(id_raw: Option<&str>, alias_raw: Option<&str
     Some((id.to_owned(), display))
 }
 
-/// An entity reference in text (`#12`, `[[note:...]]`): one neutral pill, so the same kind of thing looks the same everywhere.
+/// An entity reference in text (`#12`, `[[note:...]]`): one neutral pill with a subtle border so it never fuses into body prose.
 pub(crate) fn entity_pill(label: String, test_id: &'static str) -> Text {
     text(label)
         .test_id(test_id)
         .role(AccessibilityRole::Link)
         .rounded(px(4.0))
-        .bg(AdaptiveUi::HOVER)
+        .border_1()
+        .border_color(AdaptiveUi::LINE)
+        .bg(AdaptiveUi::SIDE)
         .px(px(5.0))
-        .py(px(0.0))
-        .mx(px(3.0))
+        .py(px(0.5))
+        .mx(px(2.0))
         .font_weight(FontWeight::MEDIUM)
         .text_color(AdaptiveUi::INK)
         .tabular_nums()
         .cursor_pointer()
+        .hover(|s| s.bg(AdaptiveUi::HOVER))
 }
 
 fn status_color(tone: IssueStatusTone) -> AdaptiveColor {

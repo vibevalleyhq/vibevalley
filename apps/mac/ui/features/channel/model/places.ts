@@ -154,6 +154,33 @@ interface FeedItem {
   day?: string;
 }
 
+export const HANDED_REACTION_EMOJI = "👀";
+
+/**
+ * Maps each message id to the automated non-human participants whose latest `👀` receipt
+ * landed on that message, preventing historical rows from repeating receipt badges.
+ */
+export function latestHandedByMessage(messages: readonly ChatMessage[]): ReadonlyMap<string, readonly string[]> {
+  const latestByParticipant = new Map<string, string>();
+  for (const m of messages) {
+    for (const r of m.reactions) {
+      if (r.emoji !== HANDED_REACTION_EMOJI) continue;
+      for (const participant of r.by) {
+        if (!isHumanParticipant(participant)) {
+          latestByParticipant.set(participant, m.id);
+        }
+      }
+    }
+  }
+  const byMessage = new Map<string, string[]>();
+  for (const [participant, messageId] of latestByParticipant) {
+    const list = byMessage.get(messageId);
+    if (list !== undefined) list.push(participant);
+    else byMessage.set(messageId, [participant]);
+  }
+  return byMessage;
+}
+
 /** The channel's messages as the list draws them; without `VvCore` (headless tests) each message stands alone. */
 export function feedOf(chat: Chat | undefined, said: readonly ChatMessage[], filter = "", now = new Date()): FeedItem[] {
   const threads = new Map<string, Channel>();

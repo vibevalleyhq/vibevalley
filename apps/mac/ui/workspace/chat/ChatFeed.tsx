@@ -23,7 +23,7 @@ import {
 import { ShellIconButton } from "../chrome";
 import { ActivityGroup, MemoryRecalledRow, SubagentGroup, ThinkingBlock, ToolCallCard } from "./ActivityWidgets";
 import { AttachmentThumbs } from "./AttachmentThumbs";
-import { classifyChatError, errorCategoryLabel, extractDraftParts, formatMessageTime, parseRetryAfterSeconds } from "./chatHelpers";
+import { classifyChatError, errorCategoryLabel, extractDraftParts, formatMessageTime, parseRetryAfterSeconds, partitionBatchPermissions } from "./chatHelpers";
 import { ChatMarkdown, LiveDurationPill, ShimmerText, WorkingSpinner } from "./ChatPrimitives";
 import { PlanCard } from "./PlanCard";
 import { InteractionCard, PermissionCard } from "./PromptCards";
@@ -116,7 +116,7 @@ function MessageActionBar(props: {
   return (
     <View
       testID={`chat-msg-actions-${props.step.seq}`}
-      class="absolute top-1.5 right-2 flex-row items-center gap-0.5 rounded-md border border-line bg-elevated px-1 py-0.5 shadow-raise opacity-0 group-hover:opacity-100 group-focus-within:opacity-100"
+      class="pointer-events-none absolute -top-3 right-2 z-10 flex-row items-center gap-0.5 rounded-md border border-line bg-elevated px-1 py-0.5 opacity-0 shadow-raise group-hover:pointer-events-auto group-hover:opacity-100 group-focus-within:pointer-events-auto group-focus-within:opacity-100"
     >
       <If when={timeLabel().length > 0}>
         <Text class="px-1 text-2xs text-faint tabular-nums">{timeLabel()}</Text>
@@ -322,9 +322,22 @@ export function ChatFeed(props: {
 
   const waitingForFirstToken = computed(() => {
     if (props.effectivePhase !== "working" && props.effectivePhase !== "starting") return false;
+    if (props.pendingPermissions.length > 0 || props.pendingInteractions.length > 0) return false;
     const last = props.feedItems.at(-1);
     if (last === undefined) return true;
-    return last.kind === "step" && last.step.type === "user/message";
+    if (last.kind !== "step") return false;
+    const tpe = last.step.type;
+    if (tpe === "user/message" || tpe === "permission/resolved" || tpe === "interaction/resolved" || tpe === "memory/recalled" || tpe === "context/compacted") {
+      return true;
+    }
+    return tpe === "tool/call" && last.step.ok !== undefined;
+  });
+
+  const streamingReply = computed(() => {
+    if (props.effectivePhase !== "working") return false;
+    if (props.pendingPermissions.length > 0 || props.pendingInteractions.length > 0) return false;
+    const last = props.feedItems.at(-1);
+    return last !== undefined && last.kind === "step" && last.step.type === "assistant/message";
   });
 
   const workingStartedAt = computed(() => {
@@ -388,8 +401,22 @@ export function ChatFeed(props: {
     </If>
   );
 
+  const batchPermissions = computed(() => partitionBatchPermissions(props.pendingPermissions));
+  const pendingSafe = computed(() => batchPermissions().safe.filter((p) => !props.responding.has(p.requestId)));
+  const pendingIdle = computed(() => props.pendingPermissions.filter((p) => !props.responding.has(p.requestId)));
+  const allowAllSafe = () => {
+    for (const perm of untracked(pendingSafe)) {
+      props.onRespondPermission(perm.requestId, "allowOnce");
+    }
+  };
+  const denyAllPending = () => {
+    for (const perm of untracked(pendingIdle)) {
+      props.onRespondPermission(perm.requestId, "deny");
+    }
+  };
+
   const footer = () => (
-    <If when={waitingForFirstToken() || props.pendingPermissions.length > 0 || props.pendingInteractions.length > 0}>
+    <If when={waitingForFirstToken() || streamingReply() || props.pendingPermissions.length > 0 || props.pendingInteractions.length > 0}>
       <View class="gap-3">
         <If when={waitingForFirstToken()}>
           <View testID="chat-working-indicator" class="flex-row items-center gap-2 px-1.5 py-1">
@@ -400,6 +427,33 @@ export function ChatFeed(props: {
               class="truncate text-xs font-medium text-muted"
             />
             <LiveDurationPill startedAt={workingStartedAt()} />
+          </View>
+        </If>
+        <If when={streamingReply()}>
+          <View testID="chat-streaming-indicator" class="flex-row items-center gap-1.5 px-1.5 py-0.5">
+            <WorkingSpinner size={10} />
+            <Text class="text-2xs text-muted">{t("web.shell.chat.streamingReply")}</Text>
+          </View>
+        </If>
+
+        <If when={props.pendingPermissions.length > 1}>
+          <View testID="chat-permission-batch" class="flex-row flex-wrap items-center justify-between gap-2 rounded-lg border border-line bg-side px-3 py-2">
+            <View class="flex-row items-center gap-1.5">
+              <Icon name="lock" size={12} tone="warn-ink" />
+              <Text class="text-xs font-semibold text-ink tabular-nums">
+                {t("web.shell.chat.permissionQueueCount", { n: props.pendingPermissions.length })}
+              </Text>
+            </View>
+            <View class="flex-row items-center gap-1.5">
+              <If when={pendingSafe().length > 0}>
+                <Button size="compact" tone="primary" testID="chat-permission-allow-safe" onPress={allowAllSafe}>
+                  {t("web.shell.chat.permissionAllowAllSafe", { n: pendingSafe().length })}
+                </Button>
+              </If>
+              <Button size="compact" tone="quiet" testID="chat-permission-deny-all" disabled={pendingIdle().length === 0} onPress={denyAllPending}>
+                {t("web.shell.chat.permissionDenyAll")}
+              </Button>
+            </View>
           </View>
         </If>
 

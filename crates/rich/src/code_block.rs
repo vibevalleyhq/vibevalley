@@ -140,6 +140,7 @@ struct HighlightSlot {
 #[component]
 pub fn VvCodeBlock(props: VvCodeBlockProps, cx: Scope<VvCodeBlockEvent>) -> impl IntoElement {
     let folded = signal(true);
+    let wrap_override: Signal<Option<bool>> = signal(None);
     let copied = signal(false);
     let copy_seq = signal(0u64);
     let async_result: Signal<Option<HighlightSlot>> = signal(None);
@@ -188,18 +189,60 @@ pub fn VvCodeBlock(props: VvCodeBlockProps, cx: Scope<VvCodeBlockEvent>) -> impl
 
     let header_label = move || {
         let lang = props.language.get();
+        let lines = props.code.with(|c| count_code_lines(c.as_str()));
+        let lines_text = t("web.base.rich.lines", &[("n", lines.into())]);
         if let Some(name) = lang.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
-            SharedString::from(name.to_owned())
+            SharedString::from(format!("{name} · {lines_text}"))
         } else {
-            let lines = props.code.with(|c| count_code_lines(c.as_str()));
-            SharedString::from(t("web.base.rich.lines", &[("n", lines.into())]))
+            SharedString::from(lines_text)
         }
     };
+
+    let effective_wrap = move || wrap_override.get().unwrap_or_else(|| props.wrap.get());
 
     let is_long = move || {
         let limit = props.fold_lines.get() as usize;
         limit > 0 && props.code.with(|c| count_code_lines(c.as_str()) > limit)
     };
+
+    let wrap_button = view()
+        .test_id("code-wrap")
+        .role(AccessibilityRole::Button)
+        .accessibility_state(move || AccessibilityState {
+            selected: effective_wrap(),
+            ..AccessibilityState::default()
+        })
+        .label(move || {
+            SharedString::from(if effective_wrap() {
+                t("web.base.rich.unwrap", &[])
+            } else {
+                t("web.base.rich.wrap", &[])
+            })
+        })
+        .rounded_sm()
+        .px(px(6.0))
+        .py(px(2.0))
+        .cursor_pointer()
+        .hover(|s| s.bg(AdaptiveUi::HOVER))
+        .active(|s| s.opacity(0.75))
+        .on_press(move |_: &PressEvent| {
+            let next = !wrap_override.get_untracked().unwrap_or_else(|| props.wrap.get_untracked());
+            wrap_override.set(Some(next));
+        })
+        .child(
+            text(move || {
+                SharedString::from(if effective_wrap() {
+                    t("web.base.rich.unwrap", &[])
+                } else {
+                    t("web.base.rich.wrap", &[])
+                })
+            })
+            .text_size(px(11.0))
+            .text_color(move || {
+                let p = UiPalette::for_mode(dark());
+                if effective_wrap() { p.ink } else { p.muted }
+            }),
+        );
 
     let copy_button = view()
         .test_id("code-copy")
@@ -263,6 +306,7 @@ pub fn VvCodeBlock(props: VvCodeBlockProps, cx: Scope<VvCodeBlockEvent>) -> impl
                 .text_size(px(11.0))
                 .text_color(AdaptiveUi::MUTED),
         )
+        .child(wrap_button)
         .child(copy_button);
 
     let body = dynamic(move || {
@@ -270,7 +314,7 @@ pub fn VvCodeBlock(props: VvCodeBlockProps, cx: Scope<VvCodeBlockEvent>) -> impl
         let lang = props.language.get();
         let is_dark = dark();
         let selectable = props.selectable.get();
-        let wrap = props.wrap.get();
+        let wrap = effective_wrap();
         let fold_limit = props.fold_lines.get();
         let collapsed = is_long() && folded.get();
 

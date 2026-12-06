@@ -2,7 +2,7 @@ import { expect, test } from "nsh/test";
 
 import type { Chat, ChatMessage } from "@vibevalley/protocol";
 
-import { firstUnreadId, linkedMessages } from "./places";
+import { firstUnreadId, latestHandedByMessage, linkedMessages } from "./places";
 
 const message = (number: number, from = "agent:orchestrator") => ({ id: `m${number}`, number, from }) as unknown as ChatMessage;
 
@@ -30,4 +30,16 @@ test("regression: linkedMessages resolves both absolute URLs and relative /chat/
     { channel: "general", number: 3 },
   ]);
   expect(linkedMessages(`https://127.0.0.1:8790/chat/${chId}?m=21`, chat, "127.0.0.1:8790")).toEqual([{ channel: chId, number: 21 }]);
+});
+
+test("latestHandedByMessage keeps automated ack receipts only on each participant's newest acked message", () => {
+  const msg = (id: string, by: readonly string[]) => ({ id, number: 1, from: "user:self", reactions: [{ emoji: "👀", by }] }) as unknown as ChatMessage;
+  const map = latestHandedByMessage([
+    msg("m1", ["agent:orchestrator", "user:self"]),
+    msg("m2", ["agent:orchestrator", "agent:reviewer"]),
+    msg("m3", ["agent:orchestrator"]),
+  ]);
+  expect(map.get("m1")).toBeUndefined();
+  expect(map.get("m2")).toEqual(["agent:reviewer"]);
+  expect(map.get("m3")).toEqual(["agent:orchestrator"]);
 });

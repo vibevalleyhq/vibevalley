@@ -345,6 +345,8 @@
     "copied": "复制了",
     "more": "展开",
     "less": "收起",
+    "wrap": "换行",
+    "unwrap": "不换行",
     "lines": "{n} 行",
     "diagram": "图",
     "diagramFailed": "这张图画不出来：{why}",

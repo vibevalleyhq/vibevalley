@@ -345,6 +345,8 @@
     "copied": "Copied",
     "more": "Show all",
     "less": "Show less",
+    "wrap": "Wrap",
+    "unwrap": "No wrap",
     "lines": "{n} lines",
     "diagram": "Diagram",
     "diagramFailed": "This diagram cannot be drawn: {why}",

@@ -281,359 +281,372 @@ export function Composer(props: {
   };
 
   return (
-    <View
-      ref={(el) => {
-        composerRef = el;
-      }}
-      testID="composer"
-      class="border-t border-line px-4 pt-2.5 pb-3.5"
-    >
-      <FloatingPanel
-        open={box.offered().length > 0}
-        name="mentions"
-        anchor={() => composerRef}
-        placement="top"
-        align="start"
-        offset={-8}
-        onClose={() => onKey("Escape")}
+    <View testID="composer" class="border-t border-line px-4 pt-2.5 pb-3.5">
+      <View
+        ref={(el) => {
+          composerRef = el;
+        }}
+        class="mx-auto w-full max-w-3xl"
       >
-        <View
-          role="listbox"
-          accessibilityLabel={t("web.channel.composer.who")}
-          testID="mentions"
-          class="ml-4 max-h-72 w-76 max-w-full rounded-lg border border-line bg-elevated p-1 shadow-float"
+        <FloatingPanel
+          open={box.offered().length > 0}
+          name="mentions"
+          anchor={() => composerRef}
+          placement="top"
+          align="start"
+          offset={-8}
+          onClose={() => onKey("Escape")}
         >
-          <Each of={box.offered()} key={(n) => n.token}>
-            {(n, i) => (
-              <View
-                role="option"
-                testID={`mention-${n().token}`}
-                accessibilityState={{ selected: i() === box.active() }}
-                onMouseEnter={() => box.setActive(i())}
-                focusable={false}
-                onPress={() => box.choose(n())}
-                class={`flex-row items-center gap-2 rounded-md px-2 py-1.5 ${i() === box.active() ? "bg-selected" : ""}`}
-              >
-                <If
-                  when={n().session}
-                  else={
-                    <If
-                      when={n().orchestrator}
-                      else={
-                        <If
-                          when={n().teammate}
-                          else={
-                            <View class="h-5 w-5 shrink-0 items-center justify-center">
-                              <If when={n().args !== undefined}>
-                                <Icon name="command" size={14} tone="muted" />
-                              </If>
-                              <If when={n().issueStatus}>{(status) => <Dot tone={ISSUE_STATUS_TONES[status()]} size={8} ring={false} />}</If>
-                              <If when={n().noteRef}>
-                                <Icon name="notes" size={14} tone="muted" />
-                              </If>
-                            </View>
-                          }
-                        >
-                          {(a) => <HelperFace agent={a().id} runtime={a().runtime} size={20} />}
-                        </If>
-                      }
-                    >
-                      {(o) => <OrchestratorFace size={20} agent={o()} />}
-                    </If>
-                  }
-                >
-                  {(s) => <HelperFace agent={s().profile ?? ""} runtime={s().runtime} size={20} />}
-                </If>
-                {/* People by name only: a token like `@agent:ext-arch` is for the server, not the reader. */}
-                <If
-                  when={n().label ?? (namesPerson(n()) ? n().name : undefined)}
-                  else={
-                    <Text class={n().issueStatus !== undefined ? "shrink-0 text-xs font-medium text-ink tabular-nums" : "shrink-0 font-mono text-xs text-ink"}>
-                      {n().token}
-                      {n().args !== undefined && n().args !== "" ? ` ${n().args}` : ""}
-                    </Text>
-                  }
-                >
-                  {(label) => <Text class="min-w-0 shrink truncate text-sm text-ink">{label()}</Text>}
-                </If>
-                <If when={n().args !== undefined || n().issueStatus !== undefined}>
-                  <Text class="min-w-0 shrink truncate text-sm text-ink">{n().name}</Text>
-                </If>
-                <If
-                  when={n().orchestrator !== undefined ? props.unavailable : undefined}
-                  else={<Text class="min-w-0 flex-1 truncate text-xs text-muted">{n().note}</Text>}
-                >
-                  {(why) => (
-                    <Text testID="mention-unavailable" class="min-w-0 flex-1 truncate text-xs text-berry">
-                      {t("web.channel.orchestratorUnavailable", { why: why().words })}
-                    </Text>
-                  )}
-                </If>
-              </View>
-            )}
-          </Each>
-        </View>
-      </FloatingPanel>
-      <If when={problem()}>
-        {(p) => (
-          <Text role="alert" testID="chat-problem" class="mb-2 text-xs text-berry">
-            {p()}
-          </Text>
-        )}
-      </If>
-      <If when={replying()}>
-        {(m) => (
-          <View testID="replying" class="mb-2 flex-row items-center gap-2 rounded-md border border-line bg-side py-1 pr-1.5 pl-2.5">
-            <Icon name="reply" size={12} tone="muted" />
-            <Text class="min-w-0 flex-1 truncate text-xs text-muted">
-              {t("shared.join.labeled", {
-                label: t("web.channel.composer.replying", { name: isHumanParticipant(m().from) ? t("web.channel.messages.user") : m().name }),
-                text: m().text,
-              })}
-            </Text>
-            <BoxButton
-              icon="close"
-              iconSize={12}
-              testid="cancel-reply"
-              label={t("web.channel.composer.cancelReply")}
-              onPress={() => props.channel && drafts.reply(props.channel.id, undefined)}
-              class="h-5 w-5"
-            />
-          </View>
-        )}
-      </If>
-      <If when={visibleNoteContext()}>
-        {(ctx) => (
           <View
-            testID="note-context-pill"
-            class="mb-2 h-6 max-w-full min-w-0 flex-row items-center gap-1.5 self-start rounded-full border border-line bg-side pr-1 pl-2.5"
+            role="listbox"
+            accessibilityLabel={t("web.channel.composer.who")}
+            testID="mentions"
+            class="ml-4 max-h-72 w-76 max-w-full rounded-lg border border-line bg-elevated p-1 shadow-float"
           >
-            <Icon name="notes" size={12} tone="muted" />
-            <Text class="min-w-0 shrink truncate text-xs text-ink">{noteContextLabel(ctx())}</Text>
-            <BoxButton
-              icon="close"
-              iconSize={12}
-              testid="note-context-clear"
-              label={t("web.channel.composer.clearContext")}
-              onPress={clearActiveNoteViewContext}
-              class="h-5 w-5 shrink-0 rounded-full"
-            />
+            <Each of={box.offered()} key={(n) => n.token}>
+              {(n, i) => (
+                <View
+                  role="option"
+                  testID={`mention-${n().token}`}
+                  accessibilityState={{ selected: i() === box.active() }}
+                  onMouseEnter={() => box.setActive(i())}
+                  focusable={false}
+                  onPress={() => box.choose(n())}
+                  class={`flex-row items-center gap-2 rounded-md px-2 py-1.5 ${i() === box.active() ? "bg-selected" : ""}`}
+                >
+                  <If
+                    when={n().session}
+                    else={
+                      <If
+                        when={n().orchestrator}
+                        else={
+                          <If
+                            when={n().teammate}
+                            else={
+                              <View class="h-5 w-5 shrink-0 items-center justify-center">
+                                <If when={n().args !== undefined}>
+                                  <Icon name="command" size={14} tone="muted" />
+                                </If>
+                                <If when={n().issueStatus}>{(status) => <Dot tone={ISSUE_STATUS_TONES[status()]} size={8} ring={false} />}</If>
+                                <If when={n().noteRef}>
+                                  <Icon name="notes" size={14} tone="muted" />
+                                </If>
+                              </View>
+                            }
+                          >
+                            {(a) => <HelperFace agent={a().id} runtime={a().runtime} size={20} />}
+                          </If>
+                        }
+                      >
+                        {(o) => <OrchestratorFace size={20} agent={o()} />}
+                      </If>
+                    }
+                  >
+                    {(s) => <HelperFace agent={s().profile ?? ""} runtime={s().runtime} size={20} />}
+                  </If>
+                  {/* People by name only: a token like `@agent:ext-arch` is for the server, not the reader. */}
+                  <If
+                    when={n().label ?? (namesPerson(n()) ? n().name : undefined)}
+                    else={
+                      <Text
+                        class={n().issueStatus !== undefined ? "shrink-0 text-xs font-medium text-ink tabular-nums" : "shrink-0 font-mono text-xs text-ink"}
+                      >
+                        {n().token}
+                        {n().args !== undefined && n().args !== "" ? ` ${n().args}` : ""}
+                      </Text>
+                    }
+                  >
+                    {(label) => <Text class="min-w-0 shrink truncate text-sm text-ink">{label()}</Text>}
+                  </If>
+                  <If when={n().args !== undefined || n().issueStatus !== undefined}>
+                    <Text class="min-w-0 shrink truncate text-sm text-ink">{n().name}</Text>
+                  </If>
+                  <If
+                    when={n().orchestrator !== undefined ? props.unavailable : undefined}
+                    else={<Text class="min-w-0 flex-1 truncate text-xs text-muted">{n().note}</Text>}
+                  >
+                    {(why) => (
+                      <Text testID="mention-unavailable" class="min-w-0 flex-1 truncate text-xs text-berry">
+                        {t("web.channel.orchestratorUnavailable", { why: why().words })}
+                      </Text>
+                    )}
+                  </If>
+                </View>
+              )}
+            </Each>
           </View>
-        )}
-      </If>
-      <If when={draftFiles().length > 0 || uploading().length > 0}>
-        <View class="mb-2 flex-row flex-wrap gap-1.5">
-          <Each of={draftFiles()} key={(f) => f.id}>
-            {(f) => <AttachmentTile testid="pending-file" file={f()} onRemove={() => props.channel && drafts.drop(props.channel.id, f().id)} />}
-          </Each>
-          <Each of={uploading()} key={(u) => u.key}>
-            {(u) => (
-              <Progress
-                value={u().percent}
-                accessibilityLabel={u().name}
-                class="h-10 flex-row items-center rounded-md border border-line bg-page px-2.5"
-                trackClass="absolute inset-0"
-                indicatorClass="h-full"
-                indicatorStyle={{ backgroundColor: mix("leaf", 0.2) }}
-              >
-                <Text class="max-w-48 truncate text-xs text-muted">{t("web.channel.media.uploadingFile", { name: u().name, percent: u().percent })}</Text>
-              </Progress>
-            )}
-          </Each>
-        </View>
-      </If>
-      <View class={`overflow-hidden rounded-lg border bg-page ${focused() ? "border-focus" : "border-line"}`}>
-        <If when={props.unavailable}>
-          {(fix) => (
-            <View testID="channel-readiness-alert" class="flex-row items-center gap-2 bg-bad-soft py-1 pr-1 pl-3">
-              <Icon name="warn" size={14} tone="berry" />
-              <Text class="min-w-0 flex-1 truncate text-xs font-medium text-berry">{t("web.channel.lacks", { why: fix().words })}</Text>
-              <ButtonLink href={fix().href} testID="orchestrator-fix" tone="danger" size="compact">
-                {t("web.channel.lacksFix")}
-              </ButtonLink>
+        </FloatingPanel>
+        <If when={problem()}>
+          {(p) => (
+            <Text role="alert" testID="chat-problem" class="mb-2 text-xs text-berry">
+              {p()}
+            </Text>
+          )}
+        </If>
+        <If when={replying()}>
+          {(m) => (
+            <View testID="replying" class="mb-2 flex-row items-center gap-2 rounded-md border border-line bg-side py-1 pr-1.5 pl-2.5">
+              <Icon name="reply" size={12} tone="muted" />
+              <Text class="min-w-0 flex-1 truncate text-xs text-muted">
+                {t("shared.join.labeled", {
+                  label: t("web.channel.composer.replying", { name: isHumanParticipant(m().from) ? t("web.channel.messages.user") : m().name }),
+                  text: m().text,
+                })}
+              </Text>
+              <BoxButton
+                icon="close"
+                iconSize={12}
+                testid="cancel-reply"
+                label={t("web.channel.composer.cancelReply")}
+                onPress={() => props.channel && drafts.reply(props.channel.id, undefined)}
+                class="h-5 w-5"
+              />
             </View>
           )}
         </If>
-        <Input
-          ref={(el) => {
-            inputRef = el;
-          }}
-          multiline
-          submitBehavior="submit"
-          pasteBehavior="insert"
-          testID="composer-input"
-          accessibilityLabel={props.placeholder}
-          placeholder={props.placeholder}
-          value={box.text()}
-          selectedRange={placed()}
-          onChange={(e) => {
-            const was = untracked(box.text);
-            const minLen = Math.min(was.length, e.value.length);
-            let prefix = 0;
-            while (prefix < minLen && was.charCodeAt(prefix) === e.value.charCodeAt(prefix)) prefix++;
-            let suffix = 0;
-            while (suffix < minLen - prefix && was.charCodeAt(was.length - 1 - suffix) === e.value.charCodeAt(e.value.length - 1 - suffix)) suffix++;
-            const caret = e.value.length - suffix;
-            const mark = typedMarks(e.value, caret, chatMarks);
-            if (mark) return put(e.value.slice(0, mark.from) + mark.text + e.value.slice(mark.to), mark.from + mark.text.length);
-            box.edit(e.value, caret);
-            selection.set({ start: caret, end: caret });
-          }}
-          onSelectionChange={(e) => {
-            const cur = untracked(selection);
-            if (cur.start === e.start && cur.end === e.end) return;
-            selection.set({ start: e.start, end: e.end });
-            box.caret(e.start);
-          }}
-          onSubmit={() => void onKey("Enter")}
-          onFocus={() => {
-            focused.set(true);
-            box.focus();
-          }}
-          onBlur={() => {
-            focused.set(false);
-            box.blur();
-          }}
-          onPaste={(e) => attach(e.files ?? [])}
-          class="max-h-50 min-h-12 w-full px-3 pt-2.5 pb-1.5 text-sm text-ink"
-        />
-        <If when={dictation.phase() !== "idle"}>
-          <View
-            testID="composer-dictating"
-            accessibilityLabel={
-              dictation.phase() === "connecting"
-                ? t("web.channel.composer.dictateConnecting")
-                : dictation.phase() === "finishing"
-                  ? t("web.channel.composer.dictateFinishing")
-                  : dictation.phase() === "polishing"
-                    ? t("web.channel.composer.dictatePolishing")
-                    : t("web.channel.composer.dictateListening")
-            }
-            class="mx-2 mb-1.5 h-10 flex-row items-center gap-3 rounded-xl border border-line-strong bg-elevated px-3 shadow-raise"
-          >
-            <If
-              when={dictation.phase() === "listening"}
-              else={
-                <View class="min-w-0 flex-1 flex-row items-center gap-2">
-                  <If when={dictation.phase() === "polishing"} else={<Dot tone="berry" size={8} ring={false} class={motionClass("animate-pulse")} />}>
-                    <Icon name="generate" size={14} tone="warn-ink" />
-                  </If>
-                  <Text class={`text-xs font-medium ${dictation.phase() === "polishing" ? "text-warn-ink" : "text-ink"}`}>
-                    {dictation.phase() === "connecting"
-                      ? t("web.channel.composer.dictateConnecting")
-                      : dictation.phase() === "finishing"
-                        ? t("web.channel.composer.dictateFinishing")
-                        : t("web.channel.composer.dictatePolishing")}
-                  </Text>
-                </View>
-              }
-            >
-              <View class="min-w-0 flex-1 flex-row items-center gap-3">
-                <View class="shrink-0 flex-row items-center gap-2">
-                  <Dot tone="berry" size={8} ring={false} class={motionClass("animate-pulse")} />
-                  <Text testID="composer-dictate-timer" class="text-xs font-medium text-ink tabular-nums">
-                    {dictation.elapsed()}
-                  </Text>
-                </View>
-                <View class="min-w-0 flex-1 items-center justify-center overflow-hidden">
-                  <MicWaveform
-                    testid="composer-waveform"
-                    variant="strip"
-                    bars={32}
-                    tone="ink"
-                    active={true}
-                    level={dictation.level()}
-                    label={t("web.channel.composer.dictateListening")}
-                  />
-                </View>
-              </View>
-            </If>
+        <If when={visibleNoteContext()}>
+          {(ctx) => (
             <View
-              role="button"
-              testID="composer-dictate"
-              accessibilityLabel={t("web.channel.composer.dictateStop")}
-              tooltip={<Bubble text={t("web.channel.composer.dictateStop")} />}
-              onPress={() => void toggleDictation()}
-              class={`h-7 w-7 shrink-0 items-center justify-center rounded-full bg-ink ${motionClass("transition-opacity duration-120")} hover:opacity-90 active:translate-y-px`}
+              testID="note-context-pill"
+              class="mb-2 h-6 max-w-full min-w-0 flex-row items-center gap-1.5 self-start rounded-full border border-line bg-side pr-1 pl-2.5"
             >
-              <Icon name="stop" size={12} tone="page" />
+              <Icon name="notes" size={12} tone="muted" />
+              <Text class="min-w-0 shrink truncate text-xs text-ink">{noteContextLabel(ctx())}</Text>
+              <BoxButton
+                icon="close"
+                iconSize={12}
+                testid="note-context-clear"
+                label={t("web.channel.composer.clearContext")}
+                onPress={clearActiveNoteViewContext}
+                class="h-5 w-5 shrink-0 rounded-full"
+              />
             </View>
+          )}
+        </If>
+        <If when={draftFiles().length > 0 || uploading().length > 0}>
+          <View class="mb-2 flex-row flex-wrap gap-1.5">
+            <Each of={draftFiles()} key={(f) => f.id}>
+              {(f) => <AttachmentTile testid="pending-file" file={f()} onRemove={() => props.channel && drafts.drop(props.channel.id, f().id)} />}
+            </Each>
+            <Each of={uploading()} key={(u) => u.key}>
+              {(u) => (
+                <Progress
+                  value={u().percent}
+                  accessibilityLabel={u().name}
+                  class="h-10 flex-row items-center rounded-md border border-line bg-page px-2.5"
+                  trackClass="absolute inset-0"
+                  indicatorClass="h-full"
+                  indicatorStyle={{ backgroundColor: mix("leaf", 0.2) }}
+                >
+                  <Text class="max-w-48 truncate text-xs text-muted">{t("web.channel.media.uploadingFile", { name: u().name, percent: u().percent })}</Text>
+                </Progress>
+              )}
+            </Each>
           </View>
         </If>
-        <View class="h-9 flex-row items-center gap-1 px-2 pb-1.5">
-          <If when={props.channel?.type !== "direct"}>
-            <BoxButton
-              icon="mention"
-              testid="mention-open"
-              label={t("web.channel.composer.mention")}
-              onPress={startMention}
-              disabled={props.channel === undefined}
-            />
+        <View class={`overflow-hidden rounded-lg border bg-page ${focused() ? "border-focus" : "border-line"}`}>
+          <If when={props.unavailable}>
+            {(fix) => (
+              <View testID="channel-readiness-alert" class="flex-row items-center gap-2 bg-bad-soft py-1 pr-1 pl-3">
+                <Icon name="warn" size={14} tone="berry" />
+                <Text class="min-w-0 flex-1 truncate text-xs font-medium text-berry">{t("web.channel.lacks", { why: fix().words })}</Text>
+                <ButtonLink href={fix().href} testID="orchestrator-fix" tone="danger" size="compact">
+                  {t("web.channel.lacksFix")}
+                </ButtonLink>
+              </View>
+            )}
           </If>
-          <BoxButton
-            icon="command"
-            testid="command-open"
-            label={t("web.channel.composer.command")}
-            onPress={startCommand}
-            disabled={props.channel === undefined}
+          <Input
+            ref={(el) => {
+              inputRef = el;
+            }}
+            multiline
+            submitBehavior="submit"
+            pasteBehavior="insert"
+            testID="composer-input"
+            accessibilityLabel={props.placeholder}
+            placeholder={props.placeholder}
+            value={box.text()}
+            selectedRange={placed()}
+            onChange={(e) => {
+              const was = untracked(box.text);
+              const minLen = Math.min(was.length, e.value.length);
+              let prefix = 0;
+              while (prefix < minLen && was.charCodeAt(prefix) === e.value.charCodeAt(prefix)) prefix++;
+              let suffix = 0;
+              while (suffix < minLen - prefix && was.charCodeAt(was.length - 1 - suffix) === e.value.charCodeAt(e.value.length - 1 - suffix)) suffix++;
+              const caret = e.value.length - suffix;
+              const mark = typedMarks(e.value, caret, chatMarks);
+              if (mark) return put(e.value.slice(0, mark.from) + mark.text + e.value.slice(mark.to), mark.from + mark.text.length);
+              box.edit(e.value, caret);
+              selection.set({ start: caret, end: caret });
+            }}
+            onSelectionChange={(e) => {
+              const cur = untracked(selection);
+              if (cur.start === e.start && cur.end === e.end) return;
+              selection.set({ start: e.start, end: e.end });
+              box.caret(e.start);
+            }}
+            onSubmit={() => void onKey("Enter")}
+            onFocus={() => {
+              focused.set(true);
+              box.focus();
+            }}
+            onBlur={() => {
+              focused.set(false);
+              box.blur();
+            }}
+            onPaste={(e) => attach(e.files ?? [])}
+            class="max-h-50 min-h-12 w-full px-3 pt-2.5 pb-1.5 text-sm text-ink"
           />
-          <If when={box.stoppable() && props.unavailable === undefined} else={<View class="flex-1" />}>
-            <View testID="composer-running-hint" class="min-w-0 flex-1 flex-row items-center gap-1.5 px-1.5">
-              <View class="h-1.5 w-1.5 shrink-0 rounded-full bg-leaf" />
-              <Text class="min-w-0 flex-1 truncate text-xs text-muted">{t("web.channel.composer.runningHint")}</Text>
-            </View>
-          </If>
-          <If when={dictation.phase() === "idle"}>
-            <If when={dictation.raw() !== undefined}>
+          <If when={dictation.phase() !== "idle"}>
+            <View
+              testID="composer-dictating"
+              accessibilityLabel={
+                dictation.phase() === "connecting"
+                  ? t("web.channel.composer.dictateConnecting")
+                  : dictation.phase() === "finishing"
+                    ? t("web.channel.composer.dictateFinishing")
+                    : dictation.phase() === "polishing"
+                      ? t("web.channel.composer.dictatePolishing")
+                      : t("web.channel.composer.dictateListening")
+              }
+              class="mx-2 mb-1.5 h-10 flex-row items-center gap-3 rounded-xl border border-line-strong bg-elevated px-3 shadow-raise"
+            >
+              <If
+                when={dictation.phase() === "listening"}
+                else={
+                  <View class="min-w-0 flex-1 flex-row items-center gap-2">
+                    <If when={dictation.phase() === "polishing"} else={<Dot tone="berry" size={8} ring={false} class={motionClass("animate-pulse")} />}>
+                      <Icon name="generate" size={14} tone="warn-ink" />
+                    </If>
+                    <Text class={`text-xs font-medium ${dictation.phase() === "polishing" ? "text-warn-ink" : "text-ink"}`}>
+                      {dictation.phase() === "connecting"
+                        ? t("web.channel.composer.dictateConnecting")
+                        : dictation.phase() === "finishing"
+                          ? t("web.channel.composer.dictateFinishing")
+                          : t("web.channel.composer.dictatePolishing")}
+                    </Text>
+                  </View>
+                }
+              >
+                <View class="min-w-0 flex-1 flex-row items-center gap-3">
+                  <View class="shrink-0 flex-row items-center gap-2">
+                    <Dot tone="berry" size={8} ring={false} class={motionClass("animate-pulse")} />
+                    <Text testID="composer-dictate-timer" class="text-xs font-medium text-ink tabular-nums">
+                      {dictation.elapsed()}
+                    </Text>
+                  </View>
+                  <View class="min-w-0 flex-1 items-center justify-center overflow-hidden">
+                    <MicWaveform
+                      testid="composer-waveform"
+                      variant="strip"
+                      bars={32}
+                      tone="ink"
+                      active={true}
+                      level={dictation.level()}
+                      label={t("web.channel.composer.dictateListening")}
+                    />
+                  </View>
+                </View>
+              </If>
               <View
                 role="button"
-                testID="composer-dictate-revert"
-                accessibilityLabel={t("web.channel.composer.dictateRevertRaw")}
-                onPress={() => dictation.revert()}
-                class="h-6 flex-row items-center gap-1 rounded-full bg-hover px-2 hover:bg-selected active:translate-y-px"
+                testID="composer-dictate"
+                accessibilityLabel={t("web.channel.composer.dictateStop")}
+                tooltip={<Bubble text={t("web.channel.composer.dictateStop")} />}
+                onPress={() => void toggleDictation()}
+                class={`h-7 w-7 shrink-0 items-center justify-center rounded-full bg-ink ${motionClass("transition-opacity duration-120")} hover:opacity-90 active:translate-y-px`}
               >
-                <Icon name="undo" size={12} tone="muted" />
-                <Text class="text-2xs font-medium text-muted">{t("web.channel.composer.dictateRevertRaw")}</Text>
+                <Icon name="stop" size={12} tone="page" />
+              </View>
+            </View>
+          </If>
+          <View class="h-9 flex-row items-center gap-1 px-2 pb-1.5">
+            <If when={props.channel?.type !== "direct"}>
+              <BoxButton
+                icon="mention"
+                testid="mention-open"
+                label={t("web.channel.composer.mention")}
+                onPress={startMention}
+                disabled={props.channel === undefined}
+              />
+            </If>
+            <BoxButton
+              icon="command"
+              testid="command-open"
+              label={t("web.channel.composer.command")}
+              onPress={startCommand}
+              disabled={props.channel === undefined}
+            />
+            <If when={box.stoppable() && props.unavailable === undefined} else={<View class="flex-1" />}>
+              <View testID="composer-running-hint" class="min-w-0 flex-1 flex-row items-center gap-1.5 px-1.5">
+                <View class="h-1.5 w-1.5 shrink-0 rounded-full bg-leaf" />
+                <Text class="min-w-0 flex-1 truncate text-xs text-muted">{t("web.channel.composer.runningHint")}</Text>
               </View>
             </If>
-          </If>
-          <If when={dictation.phase() === "idle"}>
+            <If when={dictation.phase() === "idle"}>
+              <If when={dictation.raw() !== undefined}>
+                <View
+                  role="button"
+                  testID="composer-dictate-revert"
+                  accessibilityLabel={t("web.channel.composer.dictateRevertRaw")}
+                  onPress={() => dictation.revert()}
+                  class="h-6 flex-row items-center gap-1 rounded-full bg-hover px-2 hover:bg-selected active:translate-y-px"
+                >
+                  <Icon name="undo" size={12} tone="muted" />
+                  <Text class="text-2xs font-medium text-muted">{t("web.channel.composer.dictateRevertRaw")}</Text>
+                </View>
+              </If>
+            </If>
+            <If when={dictation.phase() === "idle"}>
+              <BoxButton
+                icon="record"
+                iconSize={14}
+                testid="composer-dictate"
+                label={t("web.channel.composer.dictateStart")}
+                tone="muted"
+                onPress={() => void toggleDictation()}
+                disabled={!props.channel}
+              />
+            </If>
+            <BoxButton icon="attach" testid="attach" label={t("web.channel.composer.attach")} onPress={() => void pick()} disabled={!props.channel} />
             <BoxButton
-              icon="record"
-              iconSize={14}
-              testid="composer-dictate"
-              label={t("web.channel.composer.dictateStart")}
-              tone="muted"
-              onPress={() => void toggleDictation()}
+              icon="diff"
+              testid="composer-compare-btn"
+              label={t("web.base.compare.addAction")}
+              onPress={() => compareOpen.set(true)}
               disabled={!props.channel}
             />
-          </If>
-          <BoxButton icon="attach" testid="attach" label={t("web.channel.composer.attach")} onPress={() => void pick()} disabled={!props.channel} />
-          <BoxButton
-            icon="diff"
-            testid="composer-compare-btn"
-            label={t("web.base.compare.addAction")}
-            onPress={() => compareOpen.set(true)}
-            disabled={!props.channel}
-          />
-          <EmojiPopover
-            open={emoji()}
-            onOpenChange={(v) => emoji.set(v)}
-            label={t("web.channel.emoji.open")}
-            testid="emoji"
-            onPick={(e) => {
-              emoji.set(false);
-              insert(e);
-            }}
-            trigger={
-              <View class={`h-7 w-7 shrink-0 items-center justify-center rounded-md hover:bg-hover ${props.channel ? "active:translate-y-px" : "opacity-50"}`}>
-                <Icon name="react" size={16} tone="muted" />
-              </View>
-            }
-          />
-          <If
-            when={box.stoppable() && props.unavailable === undefined && !box.canSend()}
-            else={
+            <EmojiPopover
+              open={emoji()}
+              onOpenChange={(v) => emoji.set(v)}
+              label={t("web.channel.emoji.open")}
+              testid="emoji"
+              onPick={(e) => {
+                emoji.set(false);
+                insert(e);
+              }}
+              trigger={
+                <View
+                  class={`h-7 w-7 shrink-0 items-center justify-center rounded-md hover:bg-hover ${props.channel ? "active:translate-y-px" : "opacity-50"}`}
+                >
+                  <Icon name="react" size={16} tone="muted" />
+                </View>
+              }
+            />
+            <If when={box.stoppable() && props.unavailable === undefined}>
+              <BoxButton
+                icon="stop"
+                iconSize={14}
+                testid="stop"
+                label={t("web.channel.composer.stopHint")}
+                onPress={() => void stop()}
+                class="border border-line"
+                tone="berry"
+              />
+            </If>
+            <If when={box.canSend() || !(box.stoppable() && props.unavailable === undefined)}>
               <View
                 role="button"
                 testID="send"
@@ -647,18 +660,8 @@ export function Composer(props: {
               >
                 <Icon name="send" size={14} tone={box.canSend() ? "page" : "muted"} />
               </View>
-            }
-          >
-            <BoxButton
-              icon="stop"
-              iconSize={14}
-              testid="stop"
-              label={t("web.channel.composer.stopHint")}
-              onPress={() => void stop()}
-              class="border border-line"
-              tone="berry"
-            />
-          </If>
+            </If>
+          </View>
         </View>
       </View>
       <CompareUploadDialog open={compareOpen()} onClose={() => compareOpen.set(false)} onSubmit={insertCompare} />

@@ -8,7 +8,7 @@ import type { HashRefItem } from "./chatHelpers";
 /** Issues and notes matching `#query`, shown above the composer input. */
 export function HashRefMenu(props: { readonly items: readonly HashRefItem[]; readonly active: number; readonly onPick: (item: HashRefItem) => void }) {
   return (
-    <View testID="chat-hash-menu" accessibilityLabel={t("web.shell.chat.mentionTitle")} class="border-b border-line px-1.5 pt-1.5 pb-1">
+    <View testID="chat-hash-menu" accessibilityLabel={t("web.shell.chat.hashTitle")} class="border-b border-line px-1.5 pt-1.5 pb-1">
       <If when={props.items.length > 0} else={<Text class="px-2 py-1.5 text-xs text-muted">{t("web.runtime.library.noMatch")}</Text>}>
         <Scroll class="max-h-52" contentClass="gap-px">
           <Each of={props.items} key={(item) => item.key}>
