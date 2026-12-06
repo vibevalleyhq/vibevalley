@@ -21,11 +21,10 @@ import { useNotes } from "../../note";
 import { useIssues } from "../model/history";
 import { blockerIssuesOf, closedStatusOf, readOnlyNote, relationIssuesOf } from "../model/meta";
 import { issueSet, labeledIssue, sendLabel, updateIssueAttachments } from "../model/write";
-import { changedToast } from "./changeToast";
 import { BlockedByChips, OwnerMark, OwnerPicker, RelationChips, useOwnerLabel } from "./IssueMetaControls";
 import { PriorityMark } from "./Marks";
 import { Pick, Property, IssueTrail } from "./Sheet";
-import { IssueRelationProperties, TodoTitle } from "./TodoSections";
+import { TodoTitle } from "./TodoSections";
 
 /** Shared live issue state (optimistic labels, notes list, parent/blockers/relations, and attachment mutations). */
 export function useLiveIssueState(issue: () => Issue) {
@@ -202,53 +201,5 @@ export function IssueOwnerProperty(props: {
         onChange={props.onChange}
       />
     </Property>
-  );
-}
-
-/** Shared owner + relation properties block wired directly to `useLiveIssueState` (used by active issues and families). */
-export function LiveIssueMetaProperties(props: {
-  readonly issueId: string;
-  readonly live: Issue;
-  readonly allIssues: readonly Issue[];
-  readonly disabled: boolean;
-  readonly ownerLabel: () => (owner: ActorRef | undefined) => string;
-  readonly ownerState?: Parameters<typeof OwnerPicker>[0]["state"] | undefined;
-  readonly fieldState: (field: "blockedBy" | "parent" | "relations") => Parameters<typeof OwnerPicker>[0]["state"];
-  readonly setLabel: (label: Omit<Parameters<typeof sendLabel>[1], "id">) => void;
-  readonly onOpen: (id: string) => void;
-}) {
-  return (
-    <>
-      <IssueOwnerProperty
-        owner={props.live.owner}
-        allIssues={props.allIssues}
-        disabled={props.disabled}
-        state={props.ownerState}
-        onChange={(owner) => {
-          const before = props.live.owner ?? { kind: "user", id: "" };
-          props.setLabel({ owner: owner ?? { kind: "user", id: "" } });
-          changedToast(t("web.issue.owner.label"), props.ownerLabel()(owner), () => props.setLabel({ owner: before }));
-        }}
-      />
-      <IssueRelationProperties
-        issueId={props.issueId}
-        parentId={props.live.parent ?? ""}
-        blockedBy={props.live.blockedBy}
-        relations={props.live.relations ?? []}
-        tags={props.live.tags ?? []}
-        startAt={props.live.startAt}
-        dueAt={props.live.dueAt}
-        allIssues={props.allIssues}
-        disabled={props.disabled}
-        fieldState={props.fieldState}
-        onOpen={props.onOpen}
-        onParent={(parent) => props.setLabel({ parent })}
-        onBlockedBy={(blockedBy) => props.setLabel({ blockedBy })}
-        onRelations={(relations) => props.setLabel({ relations })}
-        onTags={(tags) => props.setLabel({ tags })}
-        onStartAt={(startAt) => props.setLabel({ startAt })}
-        onDueAt={(dueAt) => props.setLabel({ dueAt })}
-      />
-    </>
   );
 }

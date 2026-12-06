@@ -320,54 +320,6 @@ export function Property(props: { label: string; icon?: JSX.Element; align?: "ce
   );
 }
 
-/** A second-level part: folded until asked for, its summary beside the label. */
-export function Fold(props: {
-  label: string;
-  summary?: string | undefined;
-  open?: boolean;
-  defaultOpen?: boolean;
-  bordered?: boolean;
-  leading?: JSX.Element;
-  aside?: JSX.Element;
-  testID?: string;
-  onToggle?: (open: boolean) => void;
-  children: JSX.Element;
-}) {
-  const localOpen = signal(untracked(() => props.defaultOpen ?? false));
-  const open = () => props.open ?? localOpen();
-  const toggle = () => {
-    const next = !open();
-    if (props.open === undefined) localOpen.set(next);
-    props.onToggle?.(next);
-  };
-  return (
-    <View class={props.bordered === false ? "" : "border-b border-line"}>
-      <View class="flex-row items-center gap-2">
-        <View
-          role="button"
-          testID={props.testID}
-          accessibilityState={{ expanded: open() }}
-          onPress={toggle}
-          class="-mx-2 min-w-0 flex-1 flex-row items-center gap-2 rounded-md px-2 py-2.5 hover:bg-hover"
-        >
-          <View class="size-3.5 shrink-0 items-center justify-center" style={{ transform: [{ rotate: open() ? "90deg" : "0deg" }] }}>
-            <Icon name="expand" size={10} tone="muted" />
-          </View>
-          {props.leading}
-          <Text class="shrink-0 text-sm font-semibold text-ink">{props.label}</Text>
-          <If when={props.summary}>
-            <Text class="min-w-0 truncate text-xs text-muted tabular-nums">{props.summary}</Text>
-          </If>
-        </View>
-        {props.aside}
-      </View>
-      <If when={open()}>
-        <View class="pb-3 pl-5.5">{props.children}</View>
-      </If>
-    </View>
-  );
-}
-
 /** The properties asked about less often, behind More. */
 export function More(props: { children: JSX.Element }) {
   const open = signal(false);

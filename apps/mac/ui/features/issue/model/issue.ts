@@ -37,7 +37,7 @@ export function issueTag(issue: Issue): IssueTag {
 export const tagOpen = (tag: IssueTag) => tag !== "closed";
 
 /** What its close says: done with what it delivered, or canceled and why (via Rust `VvCore`). */
-export const closedText = (pick: Pick<Issue, "status" | "delivered" | "canceled">): string =>
+const closedText = (pick: Pick<Issue, "status" | "delivered" | "canceled">): string =>
   coreBridge()?.closedText?.(pick.status, pick.delivered ?? null, pick.canceled ?? null) ??
   (pick.delivered
     ? t("shared.doneWith", { what: t(`shared.delivered.${pick.delivered}`) })
