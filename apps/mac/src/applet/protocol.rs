@@ -194,25 +194,6 @@ pub enum HostToShim {
         note_type: String,
     },
     #[serde(rename_all = "camelCase")]
-    ReadyWebview {
-        html: String,
-        title: String,
-        note_type: String,
-    },
-    #[serde(rename_all = "camelCase")]
-    UpdateWebview {
-        html: String,
-        title: String,
-    },
-    #[serde(rename_all = "camelCase")]
-    SetTitle {
-        title: String,
-    },
-    #[serde(rename_all = "camelCase")]
-    SetAlwaysOnTop {
-        enabled: bool,
-    },
-    #[serde(rename_all = "camelCase")]
     Error {
         message: String,
     },

@@ -7,7 +7,6 @@ import type {
   HostCommandLineState,
   HostMotionChoice,
   HostNotifyPayload,
-  HostOpeningPayload,
   HostThemeChoice,
   HostTrayPayload,
   Locale,
@@ -52,8 +51,6 @@ export interface Host {
   readonly reveal?: (path: string) => void;
   readonly theme?: (theme: HostThemeChoice) => void;
   readonly motion?: (choice: HostMotionChoice) => void;
-  /** Terminal phases uncover the page. */
-  readonly opening?: (opening: HostOpeningPayload) => Promise<void>;
   readonly update?: Updates;
   readonly commandLine?: CommandLine;
   readonly applet?: NoteApplets;
@@ -120,7 +117,6 @@ const desktop: Host = (() => {
     reveal: (path) => background(api.host.reveal(path)),
     theme: (theme) => background(api.host.theme(theme)),
     motion: (choice) => background(api.host.motion(choice)),
-    opening: (opening) => api.host.opening(opening),
     update: {
       watch: (listener) => {
         let stopped = false;

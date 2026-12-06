@@ -119,10 +119,9 @@ pub struct NativeOverlays {
     pub(super) startup: startup_error::StartupUiState,
     pub palette: Option<Palette>,
     pub devtools: devtools::DevtoolsSlot,
-    /// Last `host.tray` summary, `host.locale` and `host.opening` from the views.
+    /// Last `host.tray` summary and `host.locale` from the views.
     pub tray: Option<Value>,
     pub locale: Option<String>,
-    pub opening: Option<Value>,
     pub probe: Option<Value>,
 }
 

@@ -216,7 +216,6 @@ impl Shell {
                 devtools: devtools::DevtoolsSlot::new(devtools_enabled()),
                 tray: None,
                 locale: None,
-                opening: None,
                 probe: None,
             },
             focus: cx.focus_handle(),

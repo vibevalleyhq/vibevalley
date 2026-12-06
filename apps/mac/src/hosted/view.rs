@@ -151,29 +151,18 @@ impl HostedView {
             // stateless host ops answer directly here; decoded shell host ops go to the GPUI thread.
             host.handle("action", move |call| {
                 let v = call.data();
-                #[derive(serde::Deserialize)]
-                #[serde(tag = "type")]
-                enum UiActionHeader {
-                    #[serde(rename = "vdp_ui_res")]
-                    VdpUiRes,
-                    #[serde(rename = "vdp_ui_log")]
-                    VdpUiLog(crate::vdp_bus::UiLogMessage),
-                    #[serde(rename = "ui_log")]
-                    UiLog(crate::vdp_bus::UiLogMessage),
-                }
-                let action_type = v.get("type").and_then(Value::as_str);
-                if matches!(action_type, Some("vdp_ui_res" | "vdp_ui_log" | "ui_log"))
-                    && let Ok(header) = serde_json::from_value::<UiActionHeader>(v.clone())
-                {
-                    match header {
-                        UiActionHeader::VdpUiRes => {
-                            crate::vdp_bus::resolve_ui_response(v);
-                        }
-                        UiActionHeader::VdpUiLog(msg) | UiActionHeader::UiLog(msg) => {
+                match v.get("type").and_then(Value::as_str) {
+                    Some("vdp_ui_res") => {
+                        crate::vdp_bus::resolve_ui_response(v);
+                        return;
+                    }
+                    Some("vdp_ui_log" | "ui_log") => {
+                        if let Ok(msg) = <crate::vdp_bus::UiLogMessage as serde::Deserialize>::deserialize(v) {
                             crate::vdp_bus::record_ui_console(&vdp_view_name, msg);
                         }
+                        return;
                     }
-                    return;
+                    _ => {}
                 }
                 if v["type"].as_str() == Some("call")
                     && let Some(op) = v["op"].as_str()
@@ -421,6 +410,14 @@ impl HostedView {
     pub fn push<F: HostFrame>(&mut self, data: &F::Data, cx: &App) {
         let data = serde_json::to_value(data).expect("a host frame serializes");
         if let Some((name, envelope)) = self.outbox.envelope(F::NAME, data) {
+            let _ = self.app.read(cx).host().send(name, envelope);
+        }
+    }
+
+    /// Sends a pre-encoded frame shared across a multi-view fan-out unless the view
+    /// already has the same digest.
+    pub fn push_encoded(&mut self, frame: &super::EncodedFrame, cx: &App) {
+        if let Some((name, envelope)) = self.outbox.envelope_encoded(frame) {
             let _ = self.app.read(cx).host().send(name, envelope);
         }
     }

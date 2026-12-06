@@ -4,7 +4,7 @@ use gpui::{Context, Window};
 use serde_json::Value;
 use vibevalley_protocol::{
     HostAssetsDir, HostFontPayload, HostFontSettings, HostInfo, HostIslandPayload, HostNotifyPayload, HostOpenTerminalPayload, HostOpenUrlPayload,
-    HostOpenedTerminal, HostOpeningPayload, HostOpeningPhase, HostTrayPayload, HostVdpCallPayload, HostVdpDiscoverPayload, Locale, host_ops,
+    HostOpenedTerminal, HostTrayPayload, HostVdpCallPayload, HostVdpDiscoverPayload, Locale, host_ops,
 };
 use vibevalley_server::gateway::bridge::{BizCode, Envelope, refusal};
 
@@ -107,19 +107,6 @@ impl Shell {
     pub(super) fn host_island(&mut self, req: HostIslandPayload, cx: &mut Context<Self>) -> Envelope {
         let updated = self.update_island_settings(req, cx);
         Envelope::answer::<host_ops::Island>(crate::host::island_settings(&updated))
-    }
-
-    pub(super) fn host_opening(&mut self, state: HostOpeningPayload, cx: &mut Context<Self>) -> Envelope {
-        if let Some(opening) = &self.overlays.launch {
-            let phase = crate::diorama::opening::Phase::from_host_phase(state.phase);
-            opening.update(cx, |view, _| view.set_phase(phase, (state.progress as f32).clamp(0.0, 100.0)));
-        }
-        self.overlays.opening = Some(serde_json::to_value(&state).unwrap_or(Value::Null));
-        if state.phase == HostOpeningPhase::Ready {
-            self.finish_opening(true, cx);
-        }
-        cx.notify();
-        Envelope::void()
     }
 
     pub(super) fn host_open_terminal(&mut self, req: HostOpenTerminalPayload, reply: Replier, window: &mut Window, cx: &mut Context<Self>) {

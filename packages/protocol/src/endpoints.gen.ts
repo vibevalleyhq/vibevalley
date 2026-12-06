@@ -612,7 +612,6 @@ export interface OpTypes {
   readonly "host.theme": { readonly input: T.HostThemeChoice; readonly result: undefined };
   readonly "host.motion": { readonly input: T.HostMotionChoice; readonly result: undefined };
   readonly "host.island": { readonly input: T.HostIslandPayload; readonly result: T.HostIslandSettings };
-  readonly "host.opening": { readonly input: T.HostOpeningPayload; readonly result: undefined };
   readonly "host.openTerminal": { readonly input: T.HostOpenTerminalPayload; readonly result: T.HostOpenedTerminal };
   readonly "host.openUrl": { readonly input: T.HostOpenUrlPayload; readonly result: undefined };
   readonly "host.openFile": { readonly input: T.HostOpenFilePayload; readonly result: undefined };

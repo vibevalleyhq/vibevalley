@@ -81,31 +81,32 @@ pub struct ChatModel {
     /// Per-participant read cursor `(participant_id, channel_id) -> read_number`.
     read_cursors: HashMap<(String, String), i64>,
     members: Members,
-    /// The target each participant last read, for `speak`'s confirmation.
-    pub last_read: HashMap<String, String>,
-    published_last: HashMap<String, i64>,
 }
 
-/// Write-side state under `Chat::inner`: the committed `ChatModel` staged
-/// inside transactions, delivery loop-guard state, and the atomic snapshot
-/// handle published on commit. Read-only queries bypass this lock and read
-/// `Chat::snapshot` + `ctx.service.channel` directly.
+/// Write-side state under `Chat::inner`: delivery loop-guard state (`reach`),
+/// per-participant last-read targets for `speak` confirmation (`last_read`), and
+/// the atomic [`Snapshot`] of the single committed [`ChatModel`] (no duplicate
+/// write-side copy; [`WriteTx::commit`] moves the staged model straight into the
+/// snapshot without a second deep clone). Read-only queries bypass this lock and
+/// read `Chat::snapshot` + `ChannelHost` directly.
 pub struct Inner {
-    pub(super) model: ChatModel,
     pub(super) reach: Reach,
+    /// The target each participant last read, for `speak`'s confirmation.
+    pub(super) last_read: HashMap<String, String>,
     pub(super) snapshot: Arc<Snapshot<ChatModel>>,
 }
 
 impl Inner {
-    pub(super) fn publish_snapshot(&self) {
-        self.snapshot.set(self.model.clone());
+    pub(super) fn model(&self) -> Arc<ChatModel> {
+        self.snapshot.get()
     }
 }
 
 /// Stages in-memory `ChatModel` and `Reach` mutations alongside an open
 /// write transaction. Dropping without [`WriteTx::commit`]
 /// rolls back automatically and leaves [`Inner`] untouched; on commit,
-/// the new `ChatModel` is published atomically to lock-free readers via `snapshot`.
+/// the new `ChatModel` is moved atomically into `snapshot` for lock-free readers
+/// with a single clone on begin and zero clone on commit.
 pub(super) struct WriteTx<'a> {
     inner: &'a mut Inner,
     host: &'a ChannelHost,
@@ -119,7 +120,7 @@ impl<'a> WriteTx<'a> {
     pub(super) async fn begin(inner: &'a mut Inner, host: &'a ChannelHost) -> Result<Self, ApiError> {
         let tx = host.begin_write().await?;
         Ok(Self {
-            model: inner.model.clone(),
+            model: (*inner.snapshot.get()).clone(),
             reach: inner.reach.clone(),
             inner,
             host,
@@ -130,9 +131,8 @@ impl<'a> WriteTx<'a> {
 
     pub(super) async fn commit(self) -> Result<(), ApiError> {
         self.tx.commit().await?;
-        self.inner.model = self.model;
         self.inner.reach = self.reach;
-        self.inner.publish_snapshot();
+        self.inner.snapshot.set(self.model);
         self.hooks.fire();
         Ok(())
     }
@@ -428,7 +428,6 @@ impl ChatModel {
         for c in gone {
             self.by_id.remove(&c.id);
             self.read_cursors.retain(|(_, ch), _| ch != &c.id);
-            self.published_last.remove(&c.id);
             self.members.channel_removed(&c.id);
             self.homes.retain(|_, h| h != &c.id);
             if let Some(root) = &c.root_id {
@@ -484,7 +483,6 @@ impl ChatModel {
     pub fn left(&mut self, id: &str, at: i64) {
         self.members.left(id);
         self.homes.remove(id);
-        self.last_read.remove(id);
         if let Some(p) = self.people.iter_mut().find(|p| p.id == id)
             && p.left_at.is_none()
         {
@@ -502,15 +500,6 @@ impl ChatModel {
 
     pub fn members_of(&self, channel: &str) -> Vec<String> {
         self.members.members_of(channel)
-    }
-
-    pub fn published_number(&self, channel: &str) -> Option<i64> {
-        self.published_last.get(channel).copied()
-    }
-
-    pub fn note_published(&mut self, channel: &str, number: i64) {
-        let n = self.published_last.entry(channel.into()).or_insert(0);
-        *n = (*n).max(number);
     }
 
     pub fn read_in(&self, viewer: &str, channel: &str) -> Option<i64> {

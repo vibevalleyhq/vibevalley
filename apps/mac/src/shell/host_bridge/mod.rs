@@ -52,7 +52,6 @@ impl Shell {
                 Envelope::void()
             }
             HostOp::Island(req) => self.host_island(req, cx),
-            HostOp::Opening(state) => self.host_opening(state, cx),
             HostOp::OpenTerminal(req) => return self.host_open_terminal(req, reply, window, cx),
             HostOp::OpenUrl(req) => self.host_open_url(req, cx),
             HostOp::OpenFile(req) => return self.host_open_file(req, reply, window, cx),

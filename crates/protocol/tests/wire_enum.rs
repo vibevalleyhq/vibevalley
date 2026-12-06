@@ -24,7 +24,7 @@ use vibevalley_protocol::{
 };
 use vibevalley_protocol::{
     DesktopConnectionMode, DesktopConnectionSource, HostCapability, HostIslandAgentVisibility, HostIslandCompactStyle, HostIslandTriggerMode, HostMotionChoice,
-    HostOpeningPhase, HostPaletteMode, HostPanel, HostRailRunningState, HostSoundName, HostThemeChoice,
+    HostPaletteMode, HostPanel, HostRailRunningState, HostSoundName, HostThemeChoice,
 };
 
 fn assert_wire_enum_roundtrip<E: WireEnum>() {
@@ -96,7 +96,6 @@ fn every_wire_enum_roundtrips_with_serde_and_from_str() {
     assert_wire_enum_roundtrip::<HostPaletteMode>();
     assert_wire_enum_roundtrip::<HostThemeChoice>();
     assert_wire_enum_roundtrip::<HostMotionChoice>();
-    assert_wire_enum_roundtrip::<HostOpeningPhase>();
     assert_wire_enum_roundtrip::<DesktopConnectionMode>();
     assert_wire_enum_roundtrip::<DesktopConnectionSource>();
     assert_wire_enum_roundtrip::<HostSoundName>();

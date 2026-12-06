@@ -2,6 +2,7 @@ use gpui::Context;
 use vibevalley_protocol::host_frames;
 use vibevalley_workspace::PaneKind;
 
+use crate::hosted::EncodedFrame;
 use crate::hosted::frames::{self, RailProject};
 use crate::panes::PaneEntity;
 use crate::shell::slots::ProjectView;
@@ -137,40 +138,47 @@ impl Shell {
                     }
                 })
                 .collect();
-            frames::rail(&rail_items, self.chrome.panel, Some(self.chrome.inspector_open))
+            EncodedFrame::encode::<host_frames::Rail>(&frames::rail(&rail_items, self.chrome.panel, Some(self.chrome.inspector_open)))
         });
         let code_ready = workbench_ready && self.chrome.is_code();
         let inspector_rail = (inspector_ready && topics.rail).then(|| frames::rail(&[], self.chrome.panel, Some(self.chrome.inspector_open)));
+        let active_id = self.workspace.ws.active_id();
         let active_pv = (inspector_ready || code_ready)
-            .then(|| self.workspace.ws.active_id().and_then(|id| self.workspace.projects.get(&id)))
+            .then(|| active_id.and_then(|id| self.workspace.projects.get(&id)))
             .flatten();
-        let files = ((inspector_ready || code_ready) && topics.files).then(|| match active_pv {
-            Some(pv) => frames::file_tree(&pv.tree, &pv.tones),
-            None => frames::empty_file_tree(!self.workspace.loaded),
+        let files = ((inspector_ready || code_ready) && topics.files).then(|| {
+            let frame = match active_pv {
+                Some(pv) => frames::file_tree(&pv.tree, &pv.tones),
+                None => frames::empty_file_tree(!self.workspace.loaded),
+            };
+            EncodedFrame::encode::<host_frames::Files>(&frame)
         });
-        let git = ((inspector_ready || code_ready) && topics.git).then(|| match active_pv {
-            Some(pv) => git_frame(pv, self.workspace.latest_sessions.as_deref(), self.workspace.latest_board.as_deref()),
-            None => frames::empty_git_panel(!self.workspace.loaded),
+        let git = ((inspector_ready || code_ready) && topics.git).then(|| {
+            let frame = match active_pv {
+                Some(pv) => git_frame(pv, self.workspace.latest_sessions.as_deref(), self.workspace.latest_board.as_deref()),
+                None => frames::empty_git_panel(!self.workspace.loaded),
+            };
+            EncodedFrame::encode::<host_frames::Git>(&frame)
         });
         if let Some(r) = &rail {
             if sidebar_ready && let Some(view) = self.shown_sidebar() {
                 view.update(cx, |v, cx| {
-                    v.push::<host_frames::Rail>(r, cx);
+                    v.push_encoded(r, cx);
                 });
             }
             if workbench_ready {
                 self.chrome.workbench.update(cx, |v, cx| {
-                    v.push::<host_frames::Rail>(r, cx);
+                    v.push_encoded(r, cx);
                 });
             }
         }
         if code_ready && (files.is_some() || git.is_some()) {
             self.chrome.workbench.update(cx, |v, cx| {
                 if let Some(f) = &files {
-                    v.push::<host_frames::Files>(f, cx);
+                    v.push_encoded(f, cx);
                 }
                 if let Some(g) = &git {
-                    v.push::<host_frames::Git>(g, cx);
+                    v.push_encoded(g, cx);
                 }
             });
         }
@@ -182,16 +190,16 @@ impl Shell {
                 if let Some(r) = inspector_rail {
                     v.push::<host_frames::Rail>(&r, cx);
                 }
-                if let Some(f) = files {
-                    v.push::<host_frames::Files>(&f, cx);
+                if let Some(f) = &files {
+                    v.push_encoded(f, cx);
                 }
-                if let Some(g) = git {
-                    v.push::<host_frames::Git>(&g, cx);
+                if let Some(g) = &git {
+                    v.push_encoded(g, cx);
                 }
             });
         }
         if topics.git || topics.files || topics.rail {
-            self.push_chat_pane_context(topics, rail.as_ref(), cx);
+            self.push_chat_pane_context(topics, rail.as_ref(), active_id, files.as_ref(), git.as_ref(), cx);
         }
     }
 
@@ -206,22 +214,33 @@ impl Shell {
                 git: true,
             },
             None,
+            None,
+            None,
+            None,
             cx,
         );
     }
 
-    fn push_chat_pane_context(&self, topics: SidebarTopics, prebuilt_rail: Option<&vibevalley_protocol::HostRailFrame>, cx: &mut Context<Self>) {
-        let mut built_rail = None;
+    fn push_chat_pane_context(
+        &self,
+        topics: SidebarTopics,
+        prebuilt_rail: Option<&EncodedFrame>,
+        active_id: Option<vibevalley_workspace::ProjectId>,
+        active_files: Option<&EncodedFrame>,
+        active_git: Option<&EncodedFrame>,
+        cx: &mut Context<Self>,
+    ) {
+        let mut built_rail: Option<EncodedFrame> = None;
         for ((pid, _), slot) in &self.workspace.panes {
             let PaneEntity::Hosted(view) = &slot.entity else { continue };
             if view.read(cx).view_name() != CHAT_PANE_VIEW {
                 continue;
             }
             let Some(pv) = self.workspace.projects.get(pid) else { continue };
-            let git = topics
-                .git
+            let reuse_active = active_id == Some(*pid);
+            let local_git = (topics.git && !(reuse_active && active_git.is_some()))
                 .then(|| git_frame(pv, self.workspace.latest_sessions.as_deref(), self.workspace.latest_board.as_deref()));
-            let files = topics.files.then(|| frames::file_tree(&pv.tree, &pv.tones));
+            let local_files = (topics.files && !(reuse_active && active_files.is_some())).then(|| frames::file_tree(&pv.tree, &pv.tones));
             let rail_ref = if topics.rail {
                 if let Some(r) = prebuilt_rail {
                     Some(r)
@@ -277,7 +296,11 @@ impl Shell {
                                 }
                             })
                             .collect();
-                        built_rail = Some(frames::rail(&rail_items, self.chrome.panel, Some(self.chrome.inspector_open)));
+                        built_rail = Some(EncodedFrame::encode::<host_frames::Rail>(&frames::rail(
+                            &rail_items,
+                            self.chrome.panel,
+                            Some(self.chrome.inspector_open),
+                        )));
                     }
                     built_rail.as_ref()
                 }
@@ -285,14 +308,22 @@ impl Shell {
                 None
             };
             view.update(cx, |v, cx| {
-                if let Some(g) = &git {
-                    v.push::<host_frames::Git>(g, cx);
+                if topics.git {
+                    if reuse_active && let Some(g) = active_git {
+                        v.push_encoded(g, cx);
+                    } else if let Some(g) = &local_git {
+                        v.push::<host_frames::Git>(g, cx);
+                    }
                 }
-                if let Some(f) = &files {
-                    v.push::<host_frames::Files>(f, cx);
+                if topics.files {
+                    if reuse_active && let Some(f) = active_files {
+                        v.push_encoded(f, cx);
+                    } else if let Some(f) = &local_files {
+                        v.push::<host_frames::Files>(f, cx);
+                    }
                 }
                 if let Some(r) = rail_ref {
-                    v.push::<host_frames::Rail>(r, cx);
+                    v.push_encoded(r, cx);
                 }
             });
         }

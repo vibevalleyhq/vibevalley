@@ -2702,9 +2702,6 @@ export const HostAction = z.discriminatedUnion("type", [z.object({
   type: z.literal("open_route"),
   path: z.string(),
 }), z.object({
-  type: z.literal("global_rail"),
-  rail_width: z.number(),
-}), z.object({
   type: z.literal("global_modal"),
   active: z.boolean(),
 }), z.object({
@@ -2868,7 +2865,6 @@ export const HostAction = z.discriminatedUnion("type", [z.object({
 })]) satisfies Codec<T.HostAction>;
 export const HostThemeChoice = z.enum(T.HostThemeChoiceValues) satisfies Codec<T.HostThemeChoice>;
 export const HostMotionChoice = z.enum(T.HostMotionChoiceValues) satisfies Codec<T.HostMotionChoice>;
-export const HostOpeningPhase = z.enum(T.HostOpeningPhaseValues) satisfies Codec<T.HostOpeningPhase>;
 export const DesktopConnectionMode = z.enum(T.DesktopConnectionModeValues) satisfies Codec<T.DesktopConnectionMode>;
 export const DesktopConnectionSource = z.enum(T.DesktopConnectionSourceValues) satisfies Codec<T.DesktopConnectionSource>;
 export const DesktopConnectionSnapshot = z.object({
@@ -2918,10 +2914,6 @@ export const HostTrayPayload = z.object({
   title: z.string(),
   lines: z.array(z.string()),
 }) satisfies Codec<T.HostTrayPayload>;
-export const HostOpeningPayload = z.object({
-  phase: HostOpeningPhase,
-  progress: z.number(),
-}) satisfies Codec<T.HostOpeningPayload>;
 export const HostOpenTerminalPayload = z.object({
   cwd: z.string(),
   title: z.exactOptional(z.string()),
@@ -3318,9 +3310,6 @@ export const HostOp = z.discriminatedUnion("op", [z.object({
 }), z.object({
   op: z.literal("host.island"),
   payload: HostIslandPayload,
-}), z.object({
-  op: z.literal("host.opening"),
-  payload: HostOpeningPayload,
 }), z.object({
   op: z.literal("host.openTerminal"),
   payload: HostOpenTerminalPayload,

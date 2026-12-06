@@ -13,7 +13,6 @@ impl Shell {
     pub fn on_action(&mut self, action: Action, window: &mut Window, cx: &mut Context<Self>) {
         let active = self.workspace.ws.active_id();
         match action {
-            Action::GlobalRail { rail_width } => self.on_global_rail(rail_width, cx),
             Action::GlobalModal { active } => self.on_global_modal(active, window, cx),
             Action::GlobalRoute { path } => self.on_global_route(path, window, cx),
             Action::OpenRoute { path } => {
@@ -143,15 +142,6 @@ impl Shell {
             crate::diorama::DioramaEvent::Terminal { cwd, title } => {
                 self.open_terminal_at(PathBuf::from(cwd), Some(title), None, window, cx, |_| {});
             }
-        }
-    }
-
-    fn on_global_rail(&mut self, rail_width: f32, cx: &mut Context<Self>) {
-        crate::hosted::perf::record_viewport_sync("global_rail");
-        let next = rail_width.clamp(56.0, 80.0);
-        if (self.chrome.global_rail_width - next).abs() > 0.01 {
-            self.chrome.global_rail_width = next;
-            cx.notify();
         }
     }
 

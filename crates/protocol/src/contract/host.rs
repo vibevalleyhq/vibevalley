@@ -238,9 +238,6 @@ crate::wire_types! {
         OpenRoute {
             path: String,
         },
-        GlobalRail {
-            rail_width: f32,
-        },
         /// Whether a workbench modal overlay (`Dialog`, `Lightbox`, etc.) is currently open,
         /// raising the workbench above native workspace/diorama layers.
         GlobalModal {
@@ -459,17 +456,6 @@ crate::wire_enum! {
 }
 
 crate::wire_enum! {
-    pub enum HostOpeningPhase {
-        Connecting => "connecting",
-        Reading => "reading",
-        Loading => "loading",
-        Ready => "ready",
-        Waiting => "waiting",
-        Failed => "failed",
-    }
-}
-
-crate::wire_enum! {
     /// Active or configured Control Plane connection mode for the macOS desktop app.
     pub enum DesktopConnectionMode {
         Embedded => "embedded",
@@ -677,11 +663,6 @@ pub struct HostIslandGlance {
 }
 
 crate::wire_types! {
-    pub struct HostOpeningPayload {
-        pub phase: HostOpeningPhase,
-        pub progress: f64,
-    }
-
     #[derive(Default)]
     pub struct HostOpenTerminalPayload {
         pub cwd: String,
@@ -1064,7 +1045,6 @@ crate::wire_enum! {
         Motion => "motion",
         Island => "island",
         Font => "font",
-        Opening => "opening",
         OpenTerminal => "openTerminal",
         OpenUrl => "openUrl",
         OpenFile => "openFile",
@@ -1293,8 +1273,6 @@ pub enum HostOp {
     Motion(HostMotionChoice),
     #[serde(rename = "host.island")]
     Island(HostIslandPayload),
-    #[serde(rename = "host.opening")]
-    Opening(HostOpeningPayload),
     #[serde(rename = "host.openTerminal")]
     OpenTerminal(HostOpenTerminalPayload),
     #[serde(rename = "host.openUrl")]
@@ -1387,7 +1365,6 @@ impl HostOp {
             HostOp::Theme(_) => "host.theme",
             HostOp::Motion(_) => "host.motion",
             HostOp::Island(_) => "host.island",
-            HostOp::Opening(_) => "host.opening",
             HostOp::OpenTerminal(_) => "host.openTerminal",
             HostOp::OpenUrl(_) => "host.openUrl",
             HostOp::OpenFile(_) => "host.openFile",
@@ -1462,7 +1439,6 @@ impl HostOp {
                 .map(HostOp::Motion)
                 .map_err(|_| "motion is off, on or system".to_string()),
             "host.island" => serde_json::from_value(payload).map(HostOp::Island).map_err(|e| format!("island: {e}")),
-            "host.opening" => serde_json::from_value(payload).map(HostOp::Opening).map_err(|e| e.to_string()),
             "host.openTerminal" => serde_json::from_value(payload)
                 .map(HostOp::OpenTerminal)
                 .map_err(|e| format!("openTerminal: {e}")),
@@ -1566,7 +1542,6 @@ crate::typescript::module! {
     HostAction,
     HostThemeChoice,
     HostMotionChoice,
-    HostOpeningPhase,
     DesktopConnectionMode,
     DesktopConnectionSource,
     DesktopConnectionSnapshot,
@@ -1580,7 +1555,6 @@ crate::typescript::module! {
     HostIslandPayload,
     HostNotifyPayload,
     HostTrayPayload,
-    HostOpeningPayload,
     HostOpenTerminalPayload,
     HostOpenUrlPayload,
     HostOpenFilePayload,
@@ -1694,14 +1668,6 @@ mod tests {
                 HostOp::Island(HostIslandPayload {
                     enabled: Some(false),
                     ..Default::default()
-                }),
-            ),
-            (
-                "host.opening",
-                json!({ "phase": "ready", "progress": 100.0 }),
-                HostOp::Opening(HostOpeningPayload {
-                    phase: HostOpeningPhase::Ready,
-                    progress: 100.0,
                 }),
             ),
             (

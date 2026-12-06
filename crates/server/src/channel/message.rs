@@ -54,30 +54,30 @@ impl Chat {
         let sender_id = sender.to_string();
         let written = {
             let mut inner = self.locked().await;
-            if inner.model.participant(&sender_id).is_none() {
+            if inner.model().participant(&sender_id).is_none() {
                 let mut wtx = WriteTx::begin(&mut inner, self.host.as_ref()).await?;
                 wtx.ensure_human(&sender, s.from_name.as_deref()).await?;
                 wtx.commit().await?;
             }
             if let Some(to) = &s.to
-                && !inner.model.is_orchestrator_seat(to)
+                && !inner.model().is_orchestrator_seat(to)
             {
                 return Err(refused(t("server.channel.notOrchestrator", &[("id", to.as_str().into())])));
             }
             let mut opened = None;
             let place = match &s.channel {
-                None => inner.model.default_id(),
-                Some(c) if inner.model.channel(c).is_some() => c.clone(),
+                None => inner.model().default_id(),
+                Some(c) if inner.model().channel(c).is_some() => c.clone(),
                 Some(c) => {
                     let (place, thread) = self.resolve_target(&mut inner, &sender_id, c).await?;
                     opened = thread;
                     place
                 }
             };
-            if let Some(thread) = opened {
-                self.publish_channel(&inner.model, &thread).await?;
+            if opened.is_some() {
+                self.publish_channel();
             }
-            if inner.model.channel(&place).is_none() {
+            if inner.model().channel(&place).is_none() {
                 return Err(no_channel(&place));
             }
             self.answered(&place, s.reply_to).await?;
@@ -155,15 +155,15 @@ impl Chat {
             return Err(refused(t("server.channel.empty", &[])));
         }
         let (channel, opened) = self.resolve_target(&mut inner, &s.from, s.target.as_deref().unwrap_or("")).await?;
-        if let Some(thread) = opened {
-            self.publish_channel(&inner.model, &thread).await?;
+        if opened.is_some() {
+            self.publish_channel();
         }
-        let row = inner
-            .model
-            .channel(&channel)
-            .cloned()
-            .ok_or_else(|| refused(t("server.channel.channelGone", &[])))?;
-        let target = inner.model.target_of_channel(&row);
+        let (row, target) = {
+            let model = inner.model();
+            let row = model.channel(&channel).cloned().ok_or_else(|| refused(t("server.channel.channelGone", &[])))?;
+            let target = model.target_of_channel(&row);
+            (row, target)
+        };
         {
             if let Some(again) = self.host.recent_duplicate(&s.from, &channel, text, self.host.now() - RETRY_WINDOW_MS).await?
                 && let Some(m) = self.host.message_by_id(&again).await?
@@ -175,16 +175,17 @@ impl Chat {
                 });
             }
         }
-        let last = inner.model.last_read.get(&s.from).cloned().unwrap_or_default();
+        let last = inner.last_read.get(&s.from).cloned().unwrap_or_default();
         if row.r#type != ChannelType::Thread && !s.confirm && !last.is_empty() && last != target {
             return Ok(Spoken::Confirm { target, last_read: last });
         }
         let unseen = self.host.unseen_in(&channel, &s.from).await?;
         if !unseen.is_empty() && !s.anyway {
+            let model = inner.model();
             let mut shown = vec![];
             for id in unseen.iter().take(HELD_SHOWN) {
                 if let Some(m) = self.host.message_by_id(id).await? {
-                    shown.push(inner.model.addressed_of(&m, self.host.as_ref()));
+                    shown.push(model.addressed_of(&m, self.host.as_ref()));
                 }
             }
             if let Some(newest) = shown.last() {
@@ -234,16 +235,16 @@ impl Chat {
             if p.text.trim().is_empty() && p.made.is_none() {
                 return Err(refused(t("server.channel.empty", &[])));
             }
-            let place = if inner.model.channel(&p.channel).is_some() {
+            let place = if inner.model().channel(&p.channel).is_some() {
                 p.channel.clone()
             } else {
                 let (place, opened) = self.resolve_target(&mut inner, &p.from, &p.channel).await?;
-                if let Some(thread) = opened {
-                    self.publish_channel(&inner.model, &thread).await?;
+                if opened.is_some() {
+                    self.publish_channel();
                 }
                 place
             };
-            if inner.model.channel(&place).is_none() {
+            if inner.model().channel(&place).is_none() {
                 return Err(refused(t("server.channel.channelGone", &[])));
             }
             let mut meta = Meta {
@@ -413,7 +414,7 @@ impl Chat {
                 .await?;
             wtx.commit().await?;
         }
-        let changed = self.finish_message_change(&inner.model, &row).await?;
+        let changed = self.finish_message_change(&row).await?;
         self.emit_event(ChannelEvent::Edited(changed.clone()));
         if words != row.body {
             self.embed_later(&MsgRow { body: words.clone(), ..row });
@@ -438,8 +439,8 @@ impl Chat {
             wtx.tx.delete_links_for_entity(vibevalley_protocol::EntityKind::Message, id).await?;
             wtx.commit().await?;
         }
-        let message = self.finish_message_change(&inner.model, &row).await?;
-        self.publish_user_mentions(&inner.model).await?;
+        let message = self.finish_message_change(&row).await?;
+        self.publish_user_mentions();
         self.emit_event(ChannelEvent::Removed(message));
         Ok(())
     }
@@ -503,7 +504,7 @@ impl Chat {
             wtx.tx.set_reactions(id, text.as_deref(), revision).await?;
             wtx.commit().await?;
         }
-        let message = self.finish_message_change(&inner.model, &row).await?;
+        let message = self.finish_message_change(&row).await?;
         self.emit_event(ChannelEvent::Reacted(message.clone()));
         Ok(message)
     }
@@ -524,7 +525,7 @@ impl Chat {
             wtx.tx.set_pinned(id, on.then_some(at), revision).await?;
             wtx.commit().await?;
         }
-        let message = self.finish_message_change(&inner.model, &row).await?;
+        let message = self.finish_message_change(&row).await?;
         self.emit_event(ChannelEvent::Pinned(message.clone()));
         Ok(message)
     }
@@ -547,7 +548,7 @@ impl Chat {
     pub async fn thread_under(&self, id: &str) -> Result<String, ApiError> {
         let mut inner = self.locked().await;
         let row = message_of(self.host.as_ref(), id).await?;
-        if inner.model.channel(&row.channel_id).is_none_or(|c| c.r#type != ChannelType::Channel) {
+        if inner.model().channel(&row.channel_id).is_none_or(|c| c.r#type != ChannelType::Channel) {
             return Err(refused(t("server.channel.threadOnlyInChannel", &[])));
         }
         let talk = ThreadSubject {
@@ -561,7 +562,7 @@ impl Chat {
             wtx.commit().await?;
             thread
         };
-        self.publish_channel(&inner.model, &thread).await?;
+        self.publish_channel();
         Ok(thread)
     }
 
@@ -572,13 +573,17 @@ impl Chat {
             return Ok(existing.to_string());
         }
         let mut inner = self.locked().await;
-        if let Some(existing) = inner.model.thread_of_subject("issue", issue) {
-            return Ok(existing.to_string());
-        }
-        let place = channel.map(str::to_string).unwrap_or_else(|| inner.model.default_id());
-        if inner.model.channel(&place).is_none_or(|c| c.r#type != ChannelType::Channel) {
-            return Err(refused(t("server.channel.threadOnlyInChannel", &[])));
-        }
+        let place = {
+            let model = inner.model();
+            if let Some(existing) = model.thread_of_subject("issue", issue) {
+                return Ok(existing.to_string());
+            }
+            let place = channel.map(str::to_string).unwrap_or_else(|| model.default_id());
+            if model.channel(&place).is_none_or(|c| c.r#type != ChannelType::Channel) {
+                return Err(refused(t("server.channel.threadOnlyInChannel", &[])));
+            }
+            place
+        };
         let written = self
             .write(
                 &mut inner,
@@ -604,7 +609,7 @@ impl Chat {
         let thread = self.issue_thread(issue, title, None).await?;
         let viewer = local_user_id();
         let mut inner = self.locked().await;
-        if inner.model.participant(&viewer).is_none() {
+        if inner.model().participant(&viewer).is_none() {
             let mut wtx = WriteTx::begin(&mut inner, self.host.as_ref()).await?;
             wtx.ensure_human(&ParticipantId::local_user(), None).await?;
             wtx.commit().await?;

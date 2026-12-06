@@ -291,7 +291,6 @@ pub(crate) struct GatewayMeta {
     pub(crate) fault_gate: Option<SharedFaultGate>,
     pub(crate) host_debug: Option<SharedHostDebug>,
     pub(crate) subs: SubscriptionRegistry,
-    pub(crate) kernel: v_net::web::Pipeline<GatewayMeta, super::rpc::RpcCall, Envelope>,
 }
 
 impl GatewayMeta {
@@ -308,7 +307,6 @@ impl GatewayMeta {
             fault_gate,
             host_debug,
             subs: SubscriptionRegistry::with_counter(active_subscriptions),
-            kernel: super::rpc::rpc_pipeline(),
         }
     }
 }

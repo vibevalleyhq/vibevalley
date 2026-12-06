@@ -83,14 +83,12 @@ struct PerfState {
     last_resize_at: Option<Instant>,
     last_resize_seq: u64,
     resize_commit_recorded_seq: u64,
-    resize_sync_recorded_seq: u64,
     last_rail_click_at: Option<Instant>,
     resize_count: u64,
     render_frames: VecDeque<TimedSample>,
     frame_gaps: VecDeque<TimedSample>,
     resize_frame_gaps: VecDeque<TimedSample>,
     resize_to_commit: VecDeque<TimedSample>,
-    resize_to_viewport_sync: VecDeque<TimedSample>,
     route_switches: VecDeque<RouteSwitchSample>,
     nsh_fps_lines: VecDeque<String>,
 }
@@ -461,38 +459,6 @@ pub fn record_shell_frame(viewport_w: f32, viewport_h: f32, render_ms: f64) -> b
     is_first_render
 }
 
-pub fn record_viewport_sync(kind: &str) {
-    let now = Instant::now();
-    let mut state = registry().lock();
-    let Some(resize_at) = state.last_resize_at else {
-        return;
-    };
-    if state.resize_sync_recorded_seq == state.last_resize_seq {
-        return;
-    }
-    let lag_ms = now.duration_since(resize_at).as_secs_f64() * 1_000.0;
-    if lag_ms > RESIZE_CORRELATION_WINDOW_MS {
-        return;
-    }
-    state.resize_sync_recorded_seq = state.last_resize_seq;
-    let seq = state.next_seq();
-    let rounded = round2(lag_ms);
-    push_capped(
-        &mut state.resize_to_viewport_sync,
-        MAX_SAMPLES,
-        TimedSample {
-            seq,
-            ms: rounded,
-            label: Some(kind.to_string()),
-        },
-    );
-    global_metrics().record_latency("ui.viewport_desync", (lag_ms * 1_000.0) as u64);
-    global_timeline().record_ended_span("resize", "viewport_desync", (lag_ms * 1_000.0) as u64, Some(json!({ "kind": kind })));
-    if trace_enabled() {
-        tracing::info!(target: "perf.chain", stage = "resize_to_viewport_sync", kind, ms = rounded, "resize ping-pong");
-    }
-}
-
 pub fn record_global_route(route: &str, surface: &str, handler_ms: f64) {
     let now = Instant::now();
     let mut state = registry().lock();
@@ -583,7 +549,7 @@ pub fn snapshot() -> Value {
         "frameGap": gap_summary,
         "resizeFrameGap": resize_gap_summary,
         "resizeToCommit": summarize_ring(&state.resize_to_commit, Some(HITCH_BUDGET_60HZ_MS)),
-        "resizeToViewportSync": summarize_ring(&state.resize_to_viewport_sync, Some(HITCH_BUDGET_60HZ_MS)),
+        "resizeToViewportSync": summarize_ring(&VecDeque::new(), Some(HITCH_BUDGET_60HZ_MS)),
         "nshFps": state.nsh_fps_lines.iter().cloned().collect::<Vec<_>>(),
         "hitches": global_hitches().snapshot(),
         "metrics": global_metrics().snapshot(),
@@ -592,7 +558,7 @@ pub fn snapshot() -> Value {
             "renderFrames": state.render_frames.iter().cloned().collect::<Vec<_>>(),
             "resizeFrameGaps": state.resize_frame_gaps.iter().cloned().collect::<Vec<_>>(),
             "resizeToCommit": state.resize_to_commit.iter().cloned().collect::<Vec<_>>(),
-            "resizeToViewportSync": state.resize_to_viewport_sync.iter().cloned().collect::<Vec<_>>(),
+            "resizeToViewportSync": Vec::<TimedSample>::new(),
             "routeSwitches": state.route_switches.iter().cloned().collect::<Vec<_>>(),
         },
     })

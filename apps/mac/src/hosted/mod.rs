@@ -18,7 +18,7 @@ mod tests;
 
 #[cfg(test)]
 pub use bridge::Outbox;
-pub use bridge::{Action, Panel};
+pub use bridge::{Action, EncodedFrame, Panel};
 pub use debug::{DebugCacheEntry, LONG_TASK_US, SEVERE_STALL_MS, SLOW_FRAME_US, ShellDebugHandle};
 #[cfg(test)]
 pub use debug::{MAX_DEBUG_FRAMES, MAX_DEBUG_VIEW_COMMITS};

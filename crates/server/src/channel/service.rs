@@ -1,3 +1,4 @@
+use std::collections::HashMap;
 use std::sync::{Arc, Weak};
 
 use tokio::sync::{Mutex as AsyncMutex, MutexGuard as AsyncMutexGuard, broadcast};
@@ -40,8 +41,11 @@ pub struct Chat {
     /// used by read-only queries alongside [`ChannelHost`]
     /// without contending on `inner`.
     pub(super) snapshot: Arc<Snapshot<ChatModel>>,
-    /// Write-side async lock serializing transactions and protecting `reach`.
+    /// Write-side async lock serializing transactions and protecting `reach` and `last_read`.
     inner: AsyncMutex<Inner>,
+    /// Highest message number broadcast per channel so slice projections never outrun live events;
+    /// updated out-of-band without cloning or republishing [`ChatModel`].
+    published_last: RwLock<HashMap<String, i64>>,
     /// Idempotency gate for `channel.thread.create` (`request_key`).
     pub(super) thread_keys: AsyncRequestKeys<String>,
     me: Weak<Chat>,
@@ -76,16 +80,17 @@ impl Chat {
         let system_links = host.list_primary_thread_links().await?;
         let mut model = ChatModel::default();
         model.load(host.all_channels().await?, host.participants().await?, system_links);
-        let snapshot = Arc::new(Snapshot::new(model.clone()));
+        let snapshot = Arc::new(Snapshot::new(model));
         let thread_keys = AsyncRequestKeys::new(host.clock());
         Ok(Arc::new_cyclic(|me| Chat {
             host,
             snapshot: snapshot.clone(),
             inner: AsyncMutex::new(Inner {
-                model,
                 reach: Reach::default(),
+                last_read: HashMap::new(),
                 snapshot,
             }),
+            published_last: RwLock::default(),
             thread_keys,
             me: me.clone(),
             events: Broadcaster::new(CHANNEL_EVENT_CAPACITY),
@@ -124,8 +129,9 @@ impl Chat {
 
         let channels = if need_channels {
             let mut list = model.counted_batch(host, &recent, raw_mentions.as_deref()).await?;
+            let published_last = self.published_last.read();
             for ch in &mut list {
-                if let Some(published) = model.published_number(&ch.id)
+                if let Some(&published) = published_last.get(&ch.id)
                     && ch.last_number.unwrap_or(0) > published
                 {
                     ch.last_number = Some(published);
@@ -194,20 +200,31 @@ impl Chat {
     }
 
     /// Marks `SliceMask::COLLAB` dirty after a channel mutation commits.
-    pub(super) async fn publish_channel(&self, _model: &ChatModel, _id: &str) -> Result<(), ApiError> {
+    pub(super) fn publish_channel(&self) {
         self.host.mark_dirty(SliceMask::COLLAB);
-        Ok(())
     }
 
     /// Marks `SliceMask::COLLAB | SliceMask::INBOX` dirty after user mention / read-cursor changes.
-    pub(super) async fn publish_user_mentions(&self, _model: &ChatModel) -> Result<(), ApiError> {
+    pub(super) fn publish_user_mentions(&self) {
         self.host.mark_dirty(SliceMask::COLLAB | SliceMask::INBOX);
-        Ok(())
     }
 
-    fn publish_message(&self, inner: &mut Inner, row: &MsgRow, answers: Option<String>) {
+    pub(super) fn note_published(&self, channel: &str, number: i64) {
+        let mut map = self.published_last.write();
+        let entry = map.entry(channel.to_string()).or_insert(0);
+        *entry = (*entry).max(number);
+    }
+
+    pub(super) fn remove_published(&self, channel_ids: &[String]) {
+        let mut map = self.published_last.write();
+        for id in channel_ids {
+            map.remove(id);
+        }
+    }
+
+    fn publish_message(&self, inner: &Inner, row: &MsgRow, answers: Option<String>) {
         let thread = inner
-            .model
+            .model()
             .thread_topic(&row.channel_id)
             .and_then(|(k, id)| (k == SubjectKind::Issue).then_some(id));
         let message = to_message(row);
@@ -217,8 +234,7 @@ impl Chat {
             thread_issue_id: thread,
             answers,
         });
-        inner.model.note_published(&row.channel_id, row.number);
-        inner.publish_snapshot();
+        self.note_published(&row.channel_id, row.number);
         let mask = if has_user_mention {
             SliceMask::COLLAB | SliceMask::INBOX
         } else {
@@ -244,16 +260,16 @@ impl Chat {
             wtx.commit().await?;
         }
         if is_human {
-            self.publish_user_mentions(&inner.model).await?;
+            self.publish_user_mentions();
         }
         Ok(())
     }
 
     /// Reads back the committed row after a message mutation and publishes its updated channel summary.
-    pub(super) async fn finish_message_change(&self, model: &ChatModel, row: &MsgRow) -> Result<ChatMessage, ApiError> {
+    pub(super) async fn finish_message_change(&self, row: &MsgRow) -> Result<ChatMessage, ApiError> {
         let updated = self.host.message_by_id(&row.id).await?;
         let message = to_message(updated.as_ref().unwrap_or(row));
-        self.publish_channel(model, &row.channel_id).await?;
+        self.publish_channel();
         Ok(message)
     }
 
@@ -268,14 +284,14 @@ impl Chat {
 
     /// `resolveTarget`: an address as `who` would mean it.
     pub(super) async fn resolve_target(&self, inner: &mut Inner, who: &str, target: &str) -> Result<(String, Option<String>), ApiError> {
+        let model = inner.model();
         if target.trim().is_empty() {
-            return Ok((inner.model.home_of(who).unwrap_or_else(|| inner.model.default_id()), None));
+            return Ok((model.home_of(who).unwrap_or_else(|| model.default_id()), None));
         }
         let parsed = words::parse_chat_target(target).ok_or_else(|| refused(t("server.channel.badTarget", &[("target", target.into())])))?;
         let root = match parsed {
             ChatTarget::Direct(peer) => {
-                let direct = inner
-                    .model
+                let direct = model
                     .direct_with(who, &peer)
                     .ok_or_else(|| refused(t("server.channel.noDirect", &[("target", target.trim().into())])))?;
                 return Ok((direct.id, None));
@@ -286,14 +302,11 @@ impl Chat {
         let trimmed = target.trim();
         let text = trimmed.strip_prefix('#').unwrap_or(trimmed);
         let name = text.split(':').next().unwrap_or("");
-        let mut channel = inner.model.default_id();
+        let mut channel = model.default_id();
         if !name.is_empty() {
-            let found = inner.model.channel_by_name(name).ok_or_else(|| {
+            let found = model.channel_by_name(name).ok_or_else(|| {
                 missing(
-                    t(
-                        "server.channel.noChannelNamed",
-                        &[("name", name.into()), ("tags", inner.model.channel_tags().into())],
-                    ),
+                    t("server.channel.noChannelNamed", &[("name", name.into()), ("tags", model.channel_tags().into())]),
                     LookIn::Channel,
                 )
             })?;
@@ -475,23 +488,24 @@ impl Chat {
         if written.again {
             return Ok(written);
         }
-        let answers = inner.model.answers_of(self.host.as_ref(), &written.row).await?;
+        let model = inner.model();
+        let answers = model.answers_of(self.host.as_ref(), &written.row).await?;
         let written = Written { answers, ..written };
         self.publish_message(inner, &written.row, written.answers.clone());
         self.embed_later(&written.row);
-        self.publish_channel(&inner.model, &w.channel).await?;
+        self.publish_channel();
         let meta = meta_of(written.row.meta.as_deref());
         let human_touched = written.row.sender_kind == ActorKind::User
             || meta
                 .mentions
                 .is_some_and(|m| m.iter().any(|x| ParticipantId::parse(x).is_some_and(|p| p.is_human())));
         if human_touched {
-            self.publish_user_mentions(&inner.model).await?;
+            self.publish_user_mentions();
         }
         if !written.thread.is_empty() {
-            self.publish_channel(&inner.model, &written.thread).await?;
+            self.publish_channel();
         }
-        if let Some(posted) = inner.model.committed_from(&written.row) {
+        if let Some(posted) = model.committed_from(&written.row) {
             self.emit_event(ChannelEvent::Posted(Box::new(posted)));
         }
         if written.hop_limit_hit {
@@ -568,7 +582,7 @@ impl Chat {
                 }
                 wtx.commit().await.is_ok()
             };
-            if committed && let Ok(message) = chat.finish_message_change(&inner.model, &current).await {
+            if committed && let Ok(message) = chat.finish_message_change(&current).await {
                 chat.emit_event(ChannelEvent::Edited(message));
             }
         };

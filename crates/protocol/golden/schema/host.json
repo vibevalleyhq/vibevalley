@@ -310,14 +310,6 @@
   "on",
   "system"
  ],
- "HostOpeningPhase": [
-  "connecting",
-  "reading",
-  "loading",
-  "ready",
-  "waiting",
-  "failed"
- ],
  "HostSoundName": [
   "tap",
   "levelUp",
@@ -343,12 +335,6 @@
    "lines": [
     "#1 Fix bug"
    ]
-  }
- ],
- "HostOpeningPayload": [
-  {
-   "phase": "ready",
-   "progress": 100.0
   }
  ],
  "HostOpenTerminalPayload": [
@@ -497,13 +483,6 @@
   {
    "op": "host.motion",
    "payload": "off"
-  },
-  {
-   "op": "host.opening",
-   "payload": {
-    "phase": "ready",
-    "progress": 100.0
-   }
   },
   {
    "op": "host.openTerminal",
