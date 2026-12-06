@@ -192,9 +192,13 @@ async fn create_app_inner(mut config: Config, storage_config: StorageConfig, mut
     ))
     .await
     .map_err(|e| failed("the profiles")(&e))?;
-    let remote = Box::pin(Remote::open(ctx.clone(), setting.clone(), config.version.clone()))
-        .await
-        .map_err(|e| failed("remote access")(&e.message))?;
+    let remote = Box::pin(Remote::open(
+        crate::gateway::remote::RemoteEnv::new(ctx.service.clone(), ctx.clock.clone()),
+        setting.clone(),
+        config.version.clone(),
+    ))
+    .await
+    .map_err(|e| failed("remote access")(&e.message))?;
 
     let memory = crate::agent::memory::open_memory(ctx.clone(), profile.clone());
     crate::agent::memory::register_memory_outbox(&ctx, &memory);
@@ -264,7 +268,7 @@ async fn create_app_inner(mut config: Config, storage_config: StorageConfig, mut
     game.count_commits(config.git_emails.clone());
     spawn_skin_event_bridge(&ctx, &game, &runtime, &channel).await;
     crate::orchestration::register_session_reported_outbox(
-        &ctx,
+        &ctx.outbox,
         crate::orchestration::SessionReportedTargets {
             issue_chat: Some(Arc::downgrade(&orchestration.issue_chat)),
             session_chat: Some(Arc::downgrade(&orchestration.session_chat)),
@@ -274,6 +278,7 @@ async fn create_app_inner(mut config: Config, storage_config: StorageConfig, mut
             connector: Some(Arc::downgrade(&orchestration.connector)),
         },
     );
+    crate::orchestration::register_issue_settled_outbox(&ctx.outbox, Arc::downgrade(&board));
 
     let debug = build_debug_kit(DebugKitParts {
         ctx: ctx.clone(),

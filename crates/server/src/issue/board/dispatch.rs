@@ -31,7 +31,7 @@ impl Board {
         Ok(())
     }
 
-    pub(in crate::issue) async fn refresh_queue_unlocked(&self) {
+    pub(crate) async fn refresh_queue_unlocked(&self) {
         if !self.execution.supports_direct_dispatch() {
             return;
         }

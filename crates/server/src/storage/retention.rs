@@ -19,9 +19,10 @@ use vibevalley_env::home::{HomeSubdir, debug_bundles_dir, records_dir, talk_dir}
 use vibevalley_protocol::ApiError;
 use vibevalley_store_sql::SchemaTable;
 
+use super::StorageEnv;
 use super::attachment::AttachmentStorage;
 use super::backend::StorageBackend;
-use crate::context::{ApiResultExt, Context, internal};
+use crate::context::{ApiResultExt, internal};
 
 const DAY_SECS: u64 = 86_400;
 const HOUR_SECS: u64 = 3_600;
@@ -319,26 +320,26 @@ pub struct Housekeeper {
     home: PathBuf,
     backend: Arc<dyn StorageBackend>,
     attachment: Arc<AttachmentStorage>,
-    ctx: Arc<Context>,
+    env: StorageEnv,
     policy: RetentionPolicy,
     stop: CancellationToken,
 }
 
 impl Housekeeper {
-    /// Creates a [`Housekeeper`] and registers its retention service on `ctx.supervisor`
+    /// Creates a [`Housekeeper`] and registers its retention service on `env.supervisor`
     /// when `policy.interval > 0`.
     pub fn open_and_start(
         home: &Path,
         backend: Arc<dyn StorageBackend>,
         attachment: Arc<AttachmentStorage>,
-        ctx: Arc<Context>,
+        env: StorageEnv,
         policy: RetentionPolicy,
     ) -> Arc<Self> {
         let housekeeper = Arc::new(Self {
             home: home.to_path_buf(),
             backend,
             attachment,
-            ctx,
+            env,
             policy,
             stop: CancellationToken::new(),
         });
@@ -357,7 +358,7 @@ impl Housekeeper {
         let housekeeper = Arc::downgrade(self);
         let interval = self.policy.interval;
         let stop = self.stop.clone();
-        self.ctx.supervisor.register(service("storage.retention", move |cancel| async move {
+        self.env.supervisor.register(service("storage.retention", move |cancel| async move {
             loop {
                 tokio::select! {
                     biased;
@@ -381,26 +382,26 @@ impl Housekeeper {
 
     /// Executes one bounded, batched retention sweep across append-only DB tables and host disk artifacts.
     pub async fn run_once(&self) -> Result<RetentionReport, ApiError> {
-        let now_ms = self.ctx.now();
+        let now_ms = self.env.now();
         let batch = self.policy.batch_size.max(1);
         let max_batches = self.policy.max_batches_per_tick.max(1);
 
         let outbox_cutoff = cutoff_ms(now_ms, self.policy.outbox_done_ttl);
         let outbox_done = prune_in_batches(batch, max_batches, |limit| async move {
-            self.ctx.service.outbox.prune_done_batch(outbox_cutoff, limit).await.map_internal()
+            self.env.service.outbox.prune_done_batch(outbox_cutoff, limit).await.map_internal()
         })
         .await?;
 
         let inbox_cutoff = cutoff_ms(now_ms, self.policy.session_inbox_ttl);
         let session_inbox = prune_in_batches(batch, max_batches, |limit| async move {
-            self.ctx.service.session.prune_settled_inbox_batch(inbox_cutoff, limit).await.map_internal()
+            self.env.service.session.prune_settled_inbox_batch(inbox_cutoff, limit).await.map_internal()
         })
         .await?;
 
         let note_changes = if self.policy.note_changes_keep_per_note > 0 {
             let keep = self.policy.note_changes_keep_per_note;
             prune_in_batches(batch, max_batches, |limit| async move {
-                self.ctx.service.note.prune_excess_note_changes_batch(keep, limit).await.map_internal()
+                self.env.service.note.prune_excess_note_changes_batch(keep, limit).await.map_internal()
             })
             .await?
         } else {
@@ -409,7 +410,7 @@ impl Housekeeper {
 
         let session_events_cutoff = cutoff_ms(now_ms, self.policy.departed_session_events_ttl);
         let departed_session_events = prune_in_batches(batch, max_batches, |limit| async move {
-            self.ctx
+            self.env
                 .service
                 .session
                 .prune_departed_events_batch(session_events_cutoff, limit)
@@ -421,7 +422,7 @@ impl Housekeeper {
         let active_session_events = if self.policy.active_session_events_keep_per_session > 0 {
             let keep = self.policy.active_session_events_keep_per_session;
             prune_in_batches(batch, max_batches, |limit| async move {
-                self.ctx.service.session.prune_excess_active_events_batch(keep, limit).await.map_internal()
+                self.env.service.session.prune_excess_active_events_batch(keep, limit).await.map_internal()
             })
             .await?
         } else {
@@ -429,7 +430,7 @@ impl Housekeeper {
         };
 
         let durable_cutoff = cutoff_ms(now_ms, self.policy.durable_ttl);
-        let durable_store = self.ctx.service.durable();
+        let durable_store = self.env.service.durable();
         let mut durable_pruned = DurablePruneReport::default();
         for _ in 0..max_batches {
             let step = durable_store.prune_expired_batch(durable_cutoff, batch).await.map_internal()?;
@@ -454,7 +455,7 @@ impl Housekeeper {
         .await?;
 
         let talk_cutoff = cutoff_ms(now_ms, self.policy.talk_dirs_ttl);
-        let live_or_recent_sessions = self.ctx.service.session.list_live_or_recent_session_ids(talk_cutoff).await.map_internal()?;
+        let live_or_recent_sessions = self.env.service.session.list_live_or_recent_session_ids(talk_cutoff).await.map_internal()?;
         let (talk_dirs_removed, talk_dirs_bytes) = prune_disk_entries(
             &talk_dir(&self.home),
             DiskPrunePolicy::dirs().cutoff(talk_cutoff).protected(&live_or_recent_sessions),
@@ -514,8 +515,8 @@ impl Housekeeper {
     /// (and matching object-storage prefixes) whose note ID no longer exists in the `note` table
     /// and whose modification time is older than `policy.orphan_note_dir_grace`.
     pub async fn gc_orphan_note_dirs(&self, dry_run: bool) -> Result<OrphanNoteDirReport, ApiError> {
-        let cutoff = cutoff_ms(self.ctx.now(), self.policy.orphan_note_dir_grace);
-        let live_note_ids = self.ctx.service.note.list_all_note_ids().await.map_internal()?;
+        let cutoff = cutoff_ms(self.env.now(), self.policy.orphan_note_dir_grace);
+        let live_note_ids = self.env.service.note.list_all_note_ids().await.map_internal()?;
 
         let mut candidates = Vec::new();
         let mut seen = HashSet::new();
@@ -617,11 +618,11 @@ impl Housekeeper {
     /// When `dry_run` is `true`, no blobs or database rows are deleted and the returned
     /// report lists every candidate that would be reclaimed.
     pub async fn gc_orphan_attachments(&self, dry_run: bool) -> Result<OrphanAttachmentReport, ApiError> {
-        let cutoff = cutoff_ms(self.ctx.now(), self.policy.orphan_attachment_grace);
+        let cutoff = cutoff_ms(self.env.now(), self.policy.orphan_attachment_grace);
 
-        let db_candidates = self.ctx.service.storage.list_attachments_older_than(cutoff).await.map_internal()?;
-        let all_db_ids = self.ctx.service.storage.list_all_attachment_ids().await.map_internal()?;
-        let mut referenced = self.ctx.service.storage.list_referenced_attachment_ids().await.map_internal()?;
+        let db_candidates = self.env.service.storage.list_attachments_older_than(cutoff).await.map_internal()?;
+        let all_db_ids = self.env.service.storage.list_all_attachment_ids().await.map_internal()?;
+        let mut referenced = self.env.service.storage.list_referenced_attachment_ids().await.map_internal()?;
         referenced.extend(collect_note_attachment_refs(&self.backend).await?);
 
         let mut candidates = Vec::new();
@@ -685,7 +686,7 @@ impl Housekeeper {
 
         let db_ids_to_delete = db_ids_to_delete.into_inner();
         if !db_ids_to_delete.is_empty() {
-            self.ctx.service.storage.delete_attachments_batch(&db_ids_to_delete).await.map_internal()?;
+            self.env.service.storage.delete_attachments_batch(&db_ids_to_delete).await.map_internal()?;
         }
 
         if report.removed_count > 0 {
@@ -981,6 +982,10 @@ mod tests {
         Context::test_with_clock(Service::open(home).await.unwrap(), clock)
     }
 
+    fn test_env(ctx: &Context) -> StorageEnv {
+        StorageEnv::new(ctx.service.clone(), ctx.clock.clone(), ctx.task.clone(), ctx.supervisor.clone())
+    }
+
     #[test]
     fn extract_sha256_tokens_matches_only_64_lower_hex_ids() {
         let valid = "a".repeat(64);
@@ -1089,8 +1094,8 @@ mod tests {
         ctx.service.outbox.fail(failed_id, "boom").await.unwrap();
 
         let backend: Arc<dyn StorageBackend> = Arc::new(crate::storage::LocalFsBackend::new(dir.path()));
-        let attachment = AttachmentStorage::open_with_backend(dir.path(), backend.clone(), ctx.clone());
-        let housekeeper = Housekeeper::open_and_start(dir.path(), backend, attachment, ctx.clone(), policy);
+        let attachment = AttachmentStorage::open_with_backend(dir.path(), backend.clone(), test_env(&ctx));
+        let housekeeper = Housekeeper::open_and_start(dir.path(), backend, attachment, test_env(&ctx), policy);
         ctx.supervisor.start_all().await.unwrap();
         assert!(ctx.supervisor.is_running("storage.retention"));
 
@@ -1139,7 +1144,7 @@ mod tests {
         };
         let storage = Storage::open_with(
             dir.path(),
-            ctx.clone(),
+            test_env(&ctx),
             crate::storage::StorageOpenOptions {
                 backend: Some(Arc::new(crate::storage::LocalFsBackend::new(dir.path()))),
                 policy: Some(policy),
@@ -1285,7 +1290,7 @@ mod tests {
         };
         let storage = Storage::open_with(
             dir.path(),
-            ctx.clone(),
+            test_env(&ctx),
             crate::storage::StorageOpenOptions {
                 backend: Some(Arc::new(crate::storage::LocalFsBackend::new(dir.path()))),
                 policy: Some(policy),
@@ -1621,7 +1626,7 @@ mod tests {
         };
         let storage = Storage::open_with(
             dir.path(),
-            ctx.clone(),
+            test_env(&ctx),
             crate::storage::StorageOpenOptions {
                 backend: Some(Arc::new(crate::storage::LocalFsBackend::new(dir.path()))),
                 policy: Some(policy),
@@ -1824,7 +1829,7 @@ mod tests {
         let t0 = 2_000_000_000_000i64;
         let clock = Arc::new(ManualClock::new(t0));
         let ctx = open_test_ctx(dir.path(), clock.clone()).await;
-        let storage = Storage::open(dir.path(), ctx.clone()).await.unwrap();
+        let storage = Storage::open(dir.path(), test_env(&ctx)).await.unwrap();
 
         let att_comment = storage
             .attachment

@@ -134,6 +134,7 @@ impl Board {
 
 #[cfg(test)]
 mod tests {
+    use std::sync::Arc;
     use std::time::Duration;
 
     use vibevalley_protocol::{ActorRef, BizCode, Caller, IssueCommentCreateInput, IssueStatus};
@@ -145,9 +146,20 @@ mod tests {
     async fn standalone_issue_comments_crud_events_and_delete_cascade_without_channels() {
         let dir = tempfile::tempdir().unwrap();
         let ctx = Context::test_in(dir.path()).await;
-        let board = Board::open_work_item_board(ctx.clone(), BoardConfig::under(dir.path()), None, None)
-            .await
-            .unwrap();
+        let board = Board::open_work_item_board(
+            Arc::new(crate::issue::IssueEnv::new(
+                ctx.service.clone(),
+                ctx.live.clone(),
+                ctx.outbox.clone(),
+                ctx.feed.clone(),
+                ctx.clock.clone(),
+            )),
+            BoardConfig::under(dir.path()),
+            None,
+            None,
+        )
+        .await
+        .unwrap();
 
         let issue = board
             .create(NewIssue {

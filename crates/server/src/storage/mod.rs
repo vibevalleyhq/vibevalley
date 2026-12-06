@@ -9,11 +9,15 @@ pub mod retention;
 pub use vibevalley_media::validate;
 pub use vibevalley_note::storage as note;
 
+use std::future::Future;
 use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::time::Duration;
 
-use vibevalley_protocol::{ApiError, Attachment, AttachmentFile, AttachmentImportPathInput, AttachmentUpload, MediaInput, MediaInputRequest, Preview};
+use v_core::app::ServiceSupervisor;
+use v_core::core::time::SharedClock;
+use vibevalley_protocol::{ApiError, Attachment, AttachmentFile, AttachmentImportPathInput, AttachmentUpload, MediaInput, MediaInputRequest, Millis, Preview};
 
 pub use attachment::{ATTACHMENT_MAX, AttachmentStorage};
 pub use backend::{LocalFsBackend, MemoryBackend, ObjectMeta, S3Backend, S3Config, StorageBackend, StorageConfig, StorageError, StorageKind, build_backend};
@@ -25,8 +29,40 @@ pub use retention::{
 };
 pub use validate::{AudioFacts, audio_facts};
 
-use crate::context::{Context, internal};
-use crate::service::Tx;
+use crate::context::{TaskGroup, Ticker, internal};
+use crate::service::{Service, Tx};
+
+/// Narrow L0 dependencies required by [`Storage`] and its sub-stores (decoupled from fat `Context`).
+#[derive(Clone)]
+pub struct StorageEnv {
+    pub service: Arc<Service>,
+    pub clock: SharedClock,
+    pub task: TaskGroup,
+    pub supervisor: ServiceSupervisor,
+}
+
+impl StorageEnv {
+    pub fn new(service: Arc<Service>, clock: SharedClock, task: TaskGroup, supervisor: ServiceSupervisor) -> Self {
+        Self {
+            service,
+            clock,
+            task,
+            supervisor,
+        }
+    }
+
+    pub fn now(&self) -> Millis {
+        self.clock.now_ms()
+    }
+
+    pub fn every<F, Fut>(&self, name: &'static str, interval: Duration, f: F) -> Ticker
+    where
+        F: FnMut() -> Fut + Send + 'static,
+        Fut: Future<Output = bool> + Send + 'static,
+    {
+        self.task.every(name, interval, f)
+    }
+}
 
 /// Unified server file storage: pluggable object backend, content-addressed attachments,
 /// staged media inputs, note directories, and periodic retention housekeeping.
@@ -49,23 +85,23 @@ pub struct StorageOpenOptions {
 impl Storage {
     /// Opens attachment CAS, staged media input storage, and note directory storage under `home`
     /// using the default [`LocalFsBackend`], awaiting the initial staged-input recovery sweep and
-    /// starting the periodic sweepers on `ctx.task`.
-    pub async fn open(home: &Path, ctx: Arc<Context>) -> Result<Arc<Self>, ApiError> {
-        Self::open_with(home, ctx, StorageOpenOptions::default()).await
+    /// starting the periodic sweepers on `env.task`.
+    pub async fn open(home: &Path, env: StorageEnv) -> Result<Arc<Self>, ApiError> {
+        Self::open_with(home, env, StorageOpenOptions::default()).await
     }
 
     /// Opens [`Storage`] with optional explicit backend, [`StorageConfig`], or [`RetentionPolicy`].
-    pub async fn open_with(home: &Path, ctx: Arc<Context>, opts: StorageOpenOptions) -> Result<Arc<Self>, ApiError> {
+    pub async fn open_with(home: &Path, env: StorageEnv, opts: StorageOpenOptions) -> Result<Arc<Self>, ApiError> {
         let backend: Arc<dyn StorageBackend> = match (opts.backend, opts.config) {
             (Some(b), _) => b,
             (None, Some(cfg)) => build_backend(&cfg).map_err(internal)?,
             (None, None) => Arc::new(LocalFsBackend::new(home)),
         };
         let policy = opts.policy.unwrap_or_else(RetentionPolicy::from_env);
-        let attachment = AttachmentStorage::open_with_backend(home, backend.clone(), ctx.clone());
-        let media_input = MediaInputStorage::open(home, ctx.clone(), attachment.clone()).await?;
-        let note = NoteStorage::open_with_backend(home, backend.clone(), ctx.clock.clone());
-        let housekeeper = Housekeeper::open_and_start(home, backend.clone(), attachment.clone(), ctx, policy);
+        let attachment = AttachmentStorage::open_with_backend(home, backend.clone(), env.clone());
+        let media_input = MediaInputStorage::open(home, env.clone(), attachment.clone()).await?;
+        let note = NoteStorage::open_with_backend(home, backend.clone(), env.clock.clone());
+        let housekeeper = Housekeeper::open_and_start(home, backend.clone(), attachment.clone(), env, policy);
         Ok(Arc::new(Self {
             backend,
             attachment,

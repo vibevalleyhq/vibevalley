@@ -49,7 +49,7 @@ pub use issue_chat::IssueChat;
 pub use issue_execution::AutoReviewDispatcher;
 pub use note::NoteWorkflow;
 pub use notify::{NotifyDecision, NotifyGate, NotifyOptions, NotifyRouter, QuietHours, SuppressReason};
-pub(crate) use outbox::{SessionReportedTargets, register_session_reported_outbox};
+pub(crate) use outbox::{SessionReportedTargets, register_issue_settled_outbox, register_session_reported_outbox};
 pub use session_chat::SessionChat;
 pub use voice::VoiceWorkflow;
 

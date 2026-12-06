@@ -7,10 +7,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use tokio::sync::{Mutex as AsyncMutex, Notify};
-use tracing::Instrument as _;
-use v_core::core::sleep_cancelable;
-use v_core::crypt::sha256_hex;
-use v_core::queue::outbox::{DEFAULT_OUTBOX_LEASE_MS, OutboxDispatcherConfig};
+use v_core::queue::outbox::OutboxDispatcherConfig;
 use v_core::sync::CancellationToken;
 use v_core::sync::Mutex;
 use v_core::task::TaskGroup;
@@ -18,14 +15,14 @@ use vibevalley_core::SliceMask;
 use vibevalley_core::i18n::t;
 use vibevalley_protocol::{ApiError, ConnectorID, ConnectorLogin, ConnectorState, ConnectorStatus, Secret};
 
-use super::adapter::{App, AppFailed, ConnectorHost, FailedKind, Inbound, InboundDispatch, LoginIo, Progress, Receiving};
-use super::render::{DIGEST_OVER, DigestEntry, adapt_notification, is_pairing, parse_digest_entry, render_digest, short_id, split_text};
+use super::adapter::{App, AppFailed, ConnectorHost, Inbound, LoginIo, Progress};
+use super::render::{DigestEntry, parse_digest_entry, render_digest, short_id, split_text};
 use crate::context::Context;
 use crate::service::internal_db;
 use vibevalley_store_sql::store_types::{ConnectorAccountRow, ConnectorInboundRow, ConnectorOutgoingRow};
 
 /// WeChat's official client rests this long too.
-const STALE_PAUSE_MS: i64 = 60 * 60_000;
+pub(super) const STALE_PAUSE_MS: i64 = 60 * 60_000;
 /// Default idle poll interval when nothing wakes the connector outbox worker.
 pub(super) const OUTBOX_IDLE_POLL: Duration = Duration::from_secs(60);
 
@@ -58,7 +55,7 @@ impl From<ConnectorAccountRow> for Account {
     }
 }
 
-fn inbound_to_row(m: &Inbound) -> ConnectorInboundRow {
+pub(super) fn inbound_to_row(m: &Inbound) -> ConnectorInboundRow {
     ConnectorInboundRow {
         id: m.id.clone(),
         from: m.from.clone(),
@@ -68,7 +65,7 @@ fn inbound_to_row(m: &Inbound) -> ConnectorInboundRow {
     }
 }
 
-fn inbound_from_row(r: ConnectorInboundRow) -> Inbound {
+pub(super) fn inbound_from_row(r: ConnectorInboundRow) -> Inbound {
     Inbound {
         id: r.id,
         from: r.from,
@@ -93,7 +90,7 @@ pub struct Env {
 
 /// Why a step did not go through: the database's or the farm's words.
 #[derive(Debug)]
-struct Held(String);
+pub(super) struct Held(pub(super) String);
 
 impl From<ApiError> for Held {
     fn from(e: ApiError) -> Held {
@@ -113,8 +110,8 @@ struct SigningIn {
 }
 
 #[derive(Default)]
-struct Shown {
-    account: Option<Account>,
+pub(super) struct Shown {
+    pub(super) account: Option<Account>,
     signing_in: Option<SigningIn>,
     error: String,
     /// A login stopped by a newer one leaves the newer one's progress alone.
@@ -122,25 +119,25 @@ struct Shown {
 }
 
 /// One logical outgoing delivery batch, possibly split across channel-sized pieces.
-struct DrainBatch {
-    seqs: Vec<i64>,
-    pieces: Vec<String>,
+pub(super) struct DrainBatch {
+    pub(super) seqs: Vec<i64>,
+    pub(super) pieces: Vec<String>,
 }
 
 /// Prepared outgoing work for [`Bridge::drain`].
-struct DrainPlan {
-    account: Account,
-    batches: Vec<DrainBatch>,
+pub(super) struct DrainPlan {
+    pub(super) account: Account,
+    pub(super) batches: Vec<DrainBatch>,
 }
 
-struct CoalescedOutgoing {
-    message: String,
-    body: String,
-    meta: Option<String>,
-    seqs: Vec<i64>,
+pub(super) struct CoalescedOutgoing {
+    pub(super) message: String,
+    pub(super) body: String,
+    pub(super) meta: Option<String>,
+    pub(super) seqs: Vec<i64>,
 }
 
-fn coalesce_outgoing(rows: &[&ConnectorOutgoingRow]) -> Vec<CoalescedOutgoing> {
+pub(super) fn coalesce_outgoing(rows: &[&ConnectorOutgoingRow]) -> Vec<CoalescedOutgoing> {
     let mut grouped: Vec<CoalescedOutgoing> = Vec::new();
     for row in rows {
         if let Some(existing) = grouped.iter_mut().find(|g| g.message == row.message) {
@@ -167,7 +164,7 @@ fn coalesce_outgoing(rows: &[&ConnectorOutgoingRow]) -> Vec<CoalescedOutgoing> {
 /// Packs a missed-batch digest into channel-sized batches so each delivered message immediately
 /// acknowledges its own `seqs`. If a later batch hits WeChat's reachability/rate restriction,
 /// earlier batches stay confirmed sent and are never re-sent on the next wake.
-fn plan_digest_batches(channel: ConnectorID, coalesced: Vec<CoalescedOutgoing>, max_chars: usize) -> Vec<DrainBatch> {
+pub(super) fn plan_digest_batches(channel: ConnectorID, coalesced: Vec<CoalescedOutgoing>, max_chars: usize) -> Vec<DrainBatch> {
     let items: Vec<(DigestEntry, Vec<i64>)> = coalesced
         .into_iter()
         .map(|group| {
@@ -211,17 +208,17 @@ fn plan_digest_batches(channel: ConnectorID, coalesced: Vec<CoalescedOutgoing>, 
 }
 
 pub struct Bridge {
-    app: Arc<dyn App>,
-    env: Arc<Env>,
-    shown: Mutex<Shown>,
+    pub(super) app: Arc<dyn App>,
+    pub(super) env: Arc<Env>,
+    pub(super) shown: Mutex<Shown>,
     progressed: Notify,
     /// One command at a time; only its holder replaces the active task group.
     commands: AsyncMutex<Option<TaskGroup>>,
-    wake: Notify,
+    pub(super) wake: Notify,
     told: Mutex<Option<ConnectorStatus>>,
 }
 
-fn paused(a: &Account, at: i64) -> bool {
+pub(super) fn paused(a: &Account, at: i64) -> bool {
     a.paused_until != 0 && a.paused_until > at
 }
 
@@ -247,11 +244,11 @@ impl Bridge {
         self.app.id()
     }
 
-    fn snapshot(&self) -> Option<Account> {
+    pub(super) fn snapshot(&self) -> Option<Account> {
         self.shown.lock().account.clone()
     }
 
-    fn closing(&self) -> bool {
+    pub(super) fn closing(&self) -> bool {
         self.env.closing.load(Ordering::SeqCst)
     }
 
@@ -316,7 +313,7 @@ impl Bridge {
         }
     }
 
-    async fn tell(&self) {
+    pub(super) async fn tell(&self) {
         if self.closing() {
             return;
         }
@@ -334,13 +331,13 @@ impl Bridge {
         true
     }
 
-    async fn set_err(&self, e: impl Into<String>) {
+    pub(super) async fn set_err(&self, e: impl Into<String>) {
         if self.record_err(e) {
             self.tell().await;
         }
     }
 
-    async fn clear_transient_err(&self) {
+    pub(super) async fn clear_transient_err(&self) {
         let now_ms = self.env.ctx.now();
         let changed = {
             let mut s = self.shown.lock();
@@ -377,19 +374,19 @@ impl Bridge {
         self.tell().await;
     }
 
-    async fn reload(&self) -> Result<(), ApiError> {
+    pub(super) async fn reload(&self) -> Result<(), ApiError> {
         self.reload_with_err(None).await
     }
 
     /// Updates account and error under one lock so observers never see a torn status (e.g. `paused` with empty `error`).
-    async fn reload_with_err(&self, err: Option<String>) -> Result<(), ApiError> {
+    pub(super) async fn reload_with_err(&self, err: Option<String>) -> Result<(), ApiError> {
         let account = self.env.ctx.service.connector.account(self.id()).await.map_err(internal_db)?.map(Account::from);
         self.apply_loaded(account, err).await;
         Ok(())
     }
 
     /// Whether the pause was kept.
-    async fn pause(&self) -> bool {
+    pub(super) async fn pause(&self) -> bool {
         let until = self.env.ctx.now() + STALE_PAUSE_MS;
         match self.env.ctx.service.connector.pause(self.id(), Some(until)).await.map_err(internal_db) {
             Ok(()) => match self.reload_with_err(Some(t("server.connector.expired", &[]))).await {
@@ -406,7 +403,7 @@ impl Bridge {
         }
     }
 
-    fn wake(&self) {
+    pub(super) fn wake(&self) {
         self.wake.notify_waiters();
     }
 
@@ -486,400 +483,6 @@ impl Bridge {
     }
 
     /// Prepares pending outgoing batches asynchronously.
-    async fn prepare_drain(self: &Arc<Self>, late: bool) -> Result<Option<DrainPlan>, ()> {
-        let Some(a) = self.snapshot().filter(|a| !a.user.is_empty()) else {
-            return Ok(None);
-        };
-        let id = self.id();
-        let store = &self.env.ctx.service.connector;
-        let now_ms = self.env.ctx.now();
-        if let Err(e) = store.reclaim_expired_outbox(now_ms).await {
-            tracing::warn!(connector = %id.as_str(), error = %e, "outbox lease reclaim failed");
-        }
-        let listed = match store.pending_outgoing_due(id, now_ms).await {
-            Ok(l) => l,
-            Err(e) => {
-                tracing::warn!(connector = %id.as_str(), error = %e, "outbox could not be read");
-                return Err(());
-            }
-        };
-        let mut unique_ids = Vec::new();
-        let mut seen_ids = std::collections::HashSet::with_capacity(listed.len());
-        for row in &listed {
-            if seen_ids.insert(row.message.clone()) {
-                unique_ids.push(row.message.clone());
-            }
-        }
-        let unseen = match self.env.host.filter_unseen_outgoing(&unique_ids).await {
-            Ok(set) => set,
-            Err(e) => {
-                self.set_err(e.message).await;
-                return Err(());
-            }
-        };
-        let mut withdrew_any = false;
-        for msg_id in &unique_ids {
-            if !unseen.contains(msg_id) {
-                if let Err(e) = store.withdraw(msg_id).await.map_err(internal_db) {
-                    self.set_err(e.message).await;
-                    return Err(());
-                }
-                withdrew_any = true;
-            }
-        }
-        let pending: Vec<_> = listed.iter().filter(|r| unseen.contains(&r.message)).collect();
-        if withdrew_any {
-            self.tell().await;
-        }
-        if paused(&a, self.env.ctx.now()) || pending.is_empty() {
-            return Ok(None);
-        }
-        let (digests, regular): (Vec<_>, Vec<_>) = pending.into_iter().partition(|r| r.message.starts_with("digest:"));
-        let mut batches: Vec<DrainBatch> = Vec::new();
-        let coalesced = coalesce_outgoing(&regular);
-        if late && coalesced.len() > DIGEST_OVER {
-            batches.extend(plan_digest_batches(id, coalesced, self.app.max_chars()));
-        } else {
-            for r in regular {
-                let text = if r.message.starts_with("push:") {
-                    adapt_notification(id, &r.body)
-                } else {
-                    r.body.clone()
-                };
-                let pieces = split_text(&text, self.app.max_chars());
-                batches.push(DrainBatch { seqs: vec![r.seq], pieces });
-            }
-        }
-        for r in digests {
-            let pieces = split_text(&r.body, self.app.max_chars());
-            batches.push(DrainBatch { seqs: vec![r.seq], pieces });
-        }
-        Ok(Some(DrainPlan { account: a, batches }))
-    }
-
-    /// Sends what waits, in order; false when some of it is held. Only the worker calls it, so a message sent is
-    /// marked before the next is looked at.
-    async fn drain(self: &Arc<Self>, late: bool, cancel: &CancellationToken) -> bool {
-        let DrainPlan { account: a, batches } = match self.prepare_drain(late).await {
-            Ok(Some(plan)) => plan,
-            Ok(None) => return true,
-            Err(()) => return false,
-        };
-        let lease_ms = self.env.outbox.lease_ms.unwrap_or(DEFAULT_OUTBOX_LEASE_MS);
-        let id = self.id();
-        let store = &self.env.ctx.service.connector;
-        for batch in batches {
-            match store.claim_outgoing(&batch.seqs, self.env.ctx.now(), lease_ms).await.map_err(internal_db) {
-                Ok(true) => {}
-                Ok(false) => continue,
-                Err(e) => {
-                    self.set_err(e.message).await;
-                    return false;
-                }
-            }
-            let mut last_ext = String::new();
-            for piece in batch.pieces {
-                if cancel.is_cancelled() {
-                    let _ = store.not_sent(&batch.seqs, "").await;
-                    return false;
-                }
-                match self.app.send(&a.keys, &a.user, &piece, &a.reply_context).await {
-                    Ok(ext) => last_ext = ext,
-                    Err(refused) => {
-                        if let Err(e) = store.not_sent(&batch.seqs, &refused.message).await {
-                            tracing::warn!(connector = %id.as_str(), error = %e, "failed to record unsent outbox batch");
-                        }
-                        match refused.kind {
-                            FailedKind::Stale => {
-                                self.pause().await;
-                            }
-                            // Tried again later, and with the user's next message.
-                            FailedKind::Restricted => self.clear_transient_err().await,
-                            FailedKind::Failed => self.set_err(refused.message).await,
-                        }
-                        return false;
-                    }
-                }
-            }
-            match store.sent(&batch.seqs, self.env.ctx.now(), &last_ext).await.map_err(internal_db) {
-                Ok(()) => {
-                    self.clear_transient_err().await;
-                    self.tell().await;
-                }
-                Err(e) => {
-                    self.set_err(e.message).await;
-                    return false;
-                }
-            }
-        }
-        true
-    }
-
-    async fn quoted_message_id(&self, ext: &str) -> Result<Option<String>, Held> {
-        if ext.is_empty() {
-            return Ok(None);
-        }
-        Ok(self.env.ctx.service.connector.message_of_ext(self.id(), ext).await?)
-    }
-
-    async fn send_reply_receipt(self: &Arc<Self>, inbound_id: &str, receipt: &str, cancel: &CancellationToken) -> Result<(), Held> {
-        let pieces = split_text(receipt, self.app.max_chars());
-        let receipt_msg_id = format!("push:receipt:{inbound_id}");
-        if self
-            .env
-            .ctx
-            .service
-            .connector
-            .add_outgoing_once(self.id(), &receipt_msg_id, &pieces, self.env.ctx.now())
-            .await?
-        {
-            self.tell().await;
-        }
-        self.drain(false, cancel).await;
-        Ok(())
-    }
-
-    /// One message of the app's: the pairing word, or delegated to [`ConnectorHost::handle_inbound`].
-    async fn got(self: &Arc<Self>, m: &Inbound, cancel: &CancellationToken) -> Result<Option<String>, Held> {
-        enum Step {
-            Ignore,
-            Paired(Account),
-            Speak { key: String },
-        }
-        let step = {
-            let Some(a) = self.snapshot() else { return Ok(None) };
-            let id = self.id();
-            let store = &self.env.ctx.service.connector;
-            if a.user.is_empty() {
-                if a.pair_code.is_empty() || !is_pairing(&m.text, &a.pair_code) {
-                    Step::Ignore
-                } else {
-                    store.paired(id, &m.from, &m.id, &m.reply, self.env.ctx.now()).await?;
-                    self.shown.lock().account = store.account(id).await?.map(Account::from);
-                    Step::Paired(a)
-                }
-            } else if m.from != a.user {
-                Step::Ignore
-            } else {
-                store.replied(id, &m.reply, self.env.ctx.now()).await?;
-                self.reload().await?;
-                let key = if m.text.is_empty() {
-                    String::new()
-                } else {
-                    // Keyed by the app's message: one said but not yet settled when the farm stopped is said once, not twice.
-                    sha256_hex(format!("{}:{}", id.as_str(), m.id).as_bytes())
-                };
-                Step::Speak { key }
-            }
-        };
-        match step {
-            Step::Ignore => Ok(None),
-            Step::Paired(a) => {
-                // Told once the user has the word: the status is not paired before the app's confirmation went out.
-                if let Err(e) = self.app.send(&a.keys, &m.from, &t("server.connector.paired", &[]), &m.reply).await {
-                    tracing::warn!(
-                        connector = %self.id().as_str(),
-                        error = %e.message,
-                        "pairing confirmation was not sent",
-                    );
-                }
-                self.tell().await;
-                Ok(None)
-            }
-            Step::Speak { key } => {
-                let quoted_message_id = self.quoted_message_id(&m.quoted).await?;
-                let bound_channel_id = self.snapshot().and_then(|a| a.channel);
-                let handled = self
-                    .env
-                    .host
-                    .handle_inbound(InboundDispatch {
-                        connector: self.id(),
-                        inbound_id: m.id.clone(),
-                        text: m.text.clone(),
-                        send_key: key,
-                        quoted_message_id,
-                        bound_channel_id,
-                    })
-                    .await?;
-                for msg_id in &handled.withdraw_messages {
-                    self.withdraw_push_message(msg_id).await;
-                }
-                for prefix in &handled.withdraw_prefixes {
-                    self.withdraw_prefix(prefix).await;
-                }
-                if let Some(reply) = handled.reply_text {
-                    self.send_reply_receipt(&m.id, &reply, cancel).await?;
-                    return Ok(handled.delivered_id);
-                }
-                // The user's words withdraw what they answer, before the fresh reply opens the app's delivery window.
-                self.drain(true, cancel).await;
-                Ok(handled.delivered_id)
-            }
-        }
-    }
-
-    async fn drain_inbox(self: &Arc<Self>, cancel: &CancellationToken) -> Result<(), Held> {
-        let id = self.id();
-        let store = &self.env.ctx.service.connector;
-        let pending: Vec<Inbound> = store.pending_inbound(id).await?.into_iter().map(inbound_from_row).collect();
-        for m in pending {
-            if cancel.is_cancelled() {
-                break;
-            }
-            let said = self.got(&m, cancel).await?;
-            store.delivered(id, &m.id, said.as_deref()).await?;
-        }
-        Ok(())
-    }
-
-    /// The worker: what came in goes to the farm in order, then what waits goes out; what is held is tried again.
-    async fn work(self: Arc<Self>, cancel: CancellationToken) {
-        let span = tracing::debug_span!("connector.bridge", account_id = self.id().as_str(), role = "work");
-        async move {
-            let mut retry_attempt: i64 = 0;
-            while !cancel.is_cancelled() {
-                let notified = self.wake.notified();
-                tokio::pin!(notified);
-                notified.as_mut().enable();
-                let taken = match self.drain_inbox(&cancel).await {
-                    Ok(()) => true,
-                    Err(e) => {
-                        self.set_err(e.0).await;
-                        false
-                    }
-                };
-                let held = !self.drain(false, &cancel).await || !taken;
-                let wait_for = if held {
-                    if retry_attempt == 0 {
-                        retry_attempt = 1;
-                    }
-                    self.env.outbox.retry_policy.backoff_delay(retry_attempt)
-                } else {
-                    retry_attempt = 0;
-                    let poll = self.env.outbox.poll_interval;
-                    match self.env.ctx.service.connector.next_pending_outgoing_at(self.id()).await {
-                        Ok(Some(next_at)) => {
-                            let delay_ms = next_at.saturating_sub(self.env.ctx.now()).max(1);
-                            poll.min(Duration::from_millis(u64::try_from(delay_ms).unwrap_or(u64::MAX)))
-                        }
-                        _ => poll,
-                    }
-                };
-                tokio::select! {
-                    biased;
-                    _ = cancel.cancelled() => break,
-                    _ = notified => {}
-                    _ = v_core::task::sleep(wait_for) => {
-                        if held {
-                            retry_attempt = retry_attempt.saturating_add(1);
-                        }
-                    }
-                }
-            }
-        }
-        .instrument(span)
-        .await
-    }
-
-    async fn accept(&self, messages: Vec<Inbound>, cursor: String) -> Result<(), AppFailed> {
-        let named: Vec<ConnectorInboundRow> = messages
-            .into_iter()
-            .map(|m| {
-                let m = if m.id.is_empty() {
-                    Inbound {
-                        id: uuid::Uuid::now_v7().to_string(),
-                        ..m
-                    }
-                } else {
-                    m
-                };
-                inbound_to_row(&m)
-            })
-            .collect();
-        let at = self.env.ctx.now();
-        match self.env.ctx.service.connector.accept(self.id(), &named, &cursor, at).await.map_err(internal_db) {
-            Ok(true) => {
-                self.wake();
-                Ok(())
-            }
-            Ok(false) => Err(AppFailed::failed(t("server.connector.stopped", &[]))),
-            Err(e) => {
-                let msg = e.message;
-                if !self.closing() {
-                    self.set_err(msg.clone()).await;
-                }
-                Err(AppFailed::failed(msg))
-            }
-        }
-    }
-
-    /// Receives until stopped: a connection that ends is opened again, a stale login rests.
-    async fn receiving(self: Arc<Self>, cancel: CancellationToken) {
-        let id = self.id();
-        let span = tracing::debug_span!("connector.bridge", account_id = id.as_str(), role = "receiving");
-        async move {
-            let mut failures = 0;
-            loop {
-                let Some(a) = self.snapshot() else { return };
-                let now_ms = self.env.ctx.now();
-                if paused(&a, now_ms) {
-                    if !sleep_cancelable(Duration::from_millis((a.paused_until - now_ms).max(0) as u64), &cancel).await {
-                        return;
-                    }
-                    let resumed = match self.env.ctx.service.connector.pause(id, None).await.map_err(internal_db) {
-                        Ok(()) => self.reload().await,
-                        Err(e) => Err(e),
-                    };
-                    if let Err(e) = resumed {
-                        self.set_err(e.message).await;
-                        if !sleep_cancelable(self.env.reconnect, &cancel).await {
-                            return;
-                        }
-                    }
-                    continue;
-                }
-                let cursor = match self.env.ctx.service.connector.account(id).await.map_err(internal_db) {
-                    Ok(row) => row.map(|r| r.cursor).unwrap_or_default(),
-                    Err(e) => {
-                        self.set_err(e.message).await;
-                        if !sleep_cancelable(self.env.reconnect, &cancel).await {
-                            return;
-                        }
-                        continue;
-                    }
-                };
-                let accept = |messages: Vec<Inbound>, cursor: String| -> super::adapter::BoxFuture<'_, Result<(), AppFailed>> {
-                    Box::pin(self.accept(messages, cursor))
-                };
-                let io = Receiving { cursor, accept: &accept };
-                let ended = tokio::select! {
-                    biased;
-                    _ = cancel.cancelled() => return,
-                    ended = self.app.receive(&a.keys, &io) => ended,
-                };
-                if ended.kind == FailedKind::Stale {
-                    let paused_ok = self.pause().await;
-                    if !paused_ok && !sleep_cancelable(self.env.reconnect, &cancel).await {
-                        return;
-                    }
-                    continue;
-                }
-                self.set_err(ended.message).await;
-                failures += 1;
-                let mut wait = self.env.reconnect;
-                if failures >= 3 {
-                    wait *= 15;
-                    failures = 0;
-                }
-                if !sleep_cancelable(wait, &cancel).await {
-                    return;
-                }
-            }
-        }
-        .instrument(span)
-        .await
-    }
-
     async fn stop_generation(current: &mut Option<TaskGroup>) {
         if let Some(group) = current.take() {
             let _ = group.shutdown(Duration::from_secs(30)).await;
@@ -1130,12 +733,13 @@ mod tests {
     use std::time::Duration;
 
     use v_core::core::time::ManualClock;
+    use v_core::queue::outbox::DEFAULT_OUTBOX_LEASE_MS;
     use v_core::sync::CancellationToken;
     use v_core::sync::Mutex;
     use vibevalley_protocol::{ApiError, ConnectorID, ConnectorLogin};
 
     use super::*;
-    use crate::connector::adapter::{AppFailed, BoxFuture, ConnectorHost, InboundDispatch, InboundHandled, Linked, LoginIo, Receiving};
+    use crate::connector::adapter::{AppFailed, BoxFuture, ConnectorHost, FailedKind, InboundDispatch, InboundHandled, Linked, LoginIo, Receiving};
 
     struct AlwaysUnseenHost;
 

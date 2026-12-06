@@ -10,7 +10,7 @@ pub mod snapshot;
 
 pub use crate::service::pull::{KnownPullEvent, PullRecord, UpsertPullInput};
 pub use publish::{Answer, HostRun, HostedRepo, NetFuture, Network, Publisher, hosted_origin};
-pub use service::Pull;
+pub use service::{Pull, PullEnv};
 pub use snapshot::{GitHubCheck, GitHubComment, GitHubPullSnapshot, GitHubReview, actions_job_of, checks_fingerprint, checks_verdict};
 
 #[cfg(test)]

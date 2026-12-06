@@ -235,18 +235,18 @@ where
     Ok((id, rx))
 }
 
-pub(crate) async fn flush_and_snapshot_json(ctx: Arc<crate::context::Context>, slice: SliceKind) -> Arc<str> {
-    if ctx.feed.feed(slice).seq() < ctx.feed.dirty_seq(slice) {
-        ctx.feed.flush().await;
+pub(crate) async fn flush_and_snapshot_json(feed: Arc<crate::context::StateFeed>, slice: SliceKind) -> Arc<str> {
+    if feed.feed(slice).seq() < feed.dirty_seq(slice) {
+        feed.flush().await;
     }
-    ctx.feed.snapshot_json(slice)
+    feed.snapshot_json(slice)
 }
 
-pub(crate) async fn flush_and_subscribe_slice(ctx: Arc<crate::context::Context>, slice: SliceKind) -> Option<crate::context::SliceSubscription> {
-    if ctx.feed.feed(slice).seq() < ctx.feed.dirty_seq(slice) {
-        ctx.feed.flush().await;
+pub(crate) async fn flush_and_subscribe_slice(feed: Arc<crate::context::StateFeed>, slice: SliceKind) -> Option<crate::context::SliceSubscription> {
+    if feed.feed(slice).seq() < feed.dirty_seq(slice) {
+        feed.flush().await;
     }
-    Some(ctx.feed.subscribe(slice))
+    Some(feed.subscribe(slice))
 }
 
 #[derive(Default)]

@@ -349,9 +349,16 @@ impl Board {
         storage: Option<Arc<Storage>>,
     ) -> Result<Arc<Board>> {
         let config = runtime.config().clone();
-        let state = Arc::new(IssueState::new(ctx.clone()));
+        let env = Arc::new(super::super::types::IssueEnv::new(
+            ctx.service.clone(),
+            ctx.live.clone(),
+            ctx.outbox.clone(),
+            ctx.feed.clone(),
+            ctx.clock.clone(),
+        ));
+        let state = Arc::new(IssueState::new(env.clone()));
         let execution: Arc<dyn IssueExecutionPort> = Arc::new(RuntimeExecutionAdapter::new(runtime.clone(), state.clone(), storage.clone()));
-        let board = Self::open_inner(ctx, state, config, execution, Some(runtime.clone()), repos, storage).await?;
+        let board = Self::open_inner(env, state, config, execution, Some(runtime.clone()), repos, storage).await?;
         runtime.session_engine().on_rounds(Box::new(Heard(Arc::downgrade(&board))));
         // A draft cut short leaves its issue as it was.
         for draft in opened.drafts {
@@ -362,7 +369,7 @@ impl Board {
 
     /// Standalone convenience constructor opening a [`Runtime`] backed by `registry`.
     pub async fn open_standalone(ctx: Arc<Context>, registry: Arc<Registry>, config: BoardConfig) -> Result<Arc<Board>> {
-        let paused = Self::paused_issue_ids(&ctx).await?;
+        let paused = Self::paused_issue_ids(&ctx.service).await?;
         let drivers = Arc::new(crate::agent::runtime::RuntimeDriver {
             registry,
             model: config.model.clone(),
