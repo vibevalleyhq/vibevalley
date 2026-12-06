@@ -18,7 +18,7 @@
     "ui:gallery": "vpx scripts/audit/ui-gallery.ts",
     "vdp": "vpx scripts/vdp/run.ts",
     "i18n:gen": "vpx scripts/gen/i18n.ts gen",
-    "nsh:install": "sh scripts/release/install-nsh.sh 0.7.1",
+    "nsh:install": "sh scripts/release/install-nsh.sh 0.8.1",
     "package:mac": "vpx scripts/release/package.ts",
     "package:mac:alpha": "vpx scripts/release/package.ts --profile alpha --fast --no-dmg --no-zip",
     "package:mac:alpha:dmg": "vpx scripts/release/package.ts --profile alpha --fast --no-zip",

@@ -1,7 +1,7 @@
 import { cleanup, computed, effect, host, signal, untracked, View } from "nsh";
 
 import { t } from "@vibevalley/i18n";
-import type { ChatFeedItem, ChatSessionProjection, ChatToolStepProjection, PhaseView } from "@vibevalley/protocol";
+import type { ChatFeedItem, ChatSessionProjection, ChatToolStepProjection } from "@vibevalley/protocol";
 import { applyChatDelta, EMPTY_CHAT } from "@vibevalley/protocol/store";
 
 import { formatGenUiAction } from "../design/code/GenUi";
@@ -17,12 +17,14 @@ import type { ComposerBranch } from "./chat/BranchChip";
 import { ChatComposer } from "./chat/ChatComposer";
 import { ChatFeed } from "./chat/ChatFeed";
 import {
+  buildHashRefItems,
   clearChatDraft,
   computeDeniedToolSeqs,
   computeTurnDurations,
   draftStorageKey,
   flattenTreeFiles,
   loadChatDraft,
+  phaseFromSessionTag,
   prioritizeMentionFiles,
   saveChatDraft,
   type HashRefItem,
@@ -63,19 +65,6 @@ import {
   type WorkspaceRuntimeOption,
 } from "./chatSession";
 import { SwarmPanel } from "./SwarmPanel";
-
-function phaseFromSessionTag(tag: PhaseView["_tag"]): ChatPhase {
-  switch (tag) {
-    case "working":
-      return "working";
-    case "failed":
-      return "error";
-    case "done":
-    case "resting":
-    case "closed":
-      return "ready";
-  }
-}
 
 const WATCH_RETRY_MIN_MS = 1_000;
 const WATCH_RETRY_MAX_MS = 15_000;
@@ -129,30 +118,7 @@ export function WorkspaceChatPane(props: { readonly dictate?: DictateSlot | unde
     hashRefsLoading = true;
     void Promise.allSettled([api.issue.list({ ...(repo ? { repo } : {}), limit: 30 }), api.note.list({})])
       .then(([issuesRes, notesRes]) => {
-        const items: HashRefItem[] = [];
-        if (issuesRes.status === "fulfilled") {
-          for (const issue of issuesRes.value) {
-            items.push({
-              key: `issue:${issue.id}`,
-              kind: "issue",
-              token: `#${issue.number}`,
-              title: issue.title,
-              subtitle: issue.status,
-            });
-          }
-        }
-        if (notesRes.status === "fulfilled") {
-          for (const note of notesRes.value) {
-            items.push({
-              key: `note:${note.id}`,
-              kind: "note",
-              token: `[[${note.title}]]`,
-              title: note.title,
-              subtitle: note.noteType,
-            });
-          }
-        }
-        hashRefs.set(items);
+        hashRefs.set(buildHashRefItems(issuesRes.status === "fulfilled" ? issuesRes.value : [], notesRes.status === "fulfilled" ? notesRes.value : []));
         hashRefsLoadedAt = Date.now();
       })
       .finally(() => {

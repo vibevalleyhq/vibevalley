@@ -40,10 +40,19 @@ fn channel_default_port_falls_back_to_ephemeral_on_addr_in_use() {
 
 #[test]
 fn is_workbench_view_routes_workbench_and_farm_views() {
-    for view in ["vv", "vibevalley", "farm-form", "farm-phone"] {
+    for view in ["vv", "vibevalley"] {
         assert!(is_workbench_view(view), "{view} should use the full workbench bundle");
     }
-    for view in ["sidebar", "palette", "markdown", "workspace-chat", "probe", "devtools"] {
+    for view in [
+        "sidebar",
+        "palette",
+        "markdown",
+        "workspace-chat",
+        "probe",
+        "devtools",
+        "farm-form",
+        "farm-phone",
+    ] {
         assert!(!is_workbench_view(view), "{view} should use the lightweight shell bundle");
     }
 }

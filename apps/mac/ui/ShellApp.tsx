@@ -7,6 +7,8 @@ import { setLocale } from "@vibevalley/i18n";
 import { createAppDesignHost, installMotionReporter } from "./app/DesignHost";
 import { DesignHostProvider } from "./design/host";
 import { applyMotion } from "./design/motion";
+import { FarmForm } from "./farm/FarmForm";
+import { FarmPhone } from "./farm/FarmPhone";
 import { DevToolsApp } from "./features/devtools/DevToolsApp";
 import { dictateSlot } from "./features/voice";
 import { act, viewName } from "./infra/bridge";
@@ -31,6 +33,8 @@ function Unknown() {
 
 const views: Record<string, Component> = {
   devtools: DevToolsApp,
+  "farm-form": FarmForm,
+  "farm-phone": FarmPhone,
   sidebar: Sidebar,
   palette: Palette,
   "workspace-chat": () => <WorkspaceChatPane dictate={dictateSlot} />,

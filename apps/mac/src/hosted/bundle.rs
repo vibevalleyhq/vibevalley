@@ -67,7 +67,7 @@ pub fn workbench_bundle_mode() -> &'static str {
 }
 
 pub(super) fn is_workbench_view(view: &str) -> bool {
-    matches!(view, "vv" | "vibevalley" | "farm-form" | "farm-phone")
+    matches!(view, "vv" | "vibevalley")
 }
 
 fn dir_has_bundle(dir: &std::path::Path) -> bool {
@@ -170,8 +170,8 @@ fn load_bundle(disk: Option<&DiskBundle>, bytecode: &[u8], js: &str, fallback_ca
     build_embedded_bundle(bytecode, js, &capabilities_from(fallback_caps))
 }
 
-/// Full workbench bundle for `"vv"`/`"vibevalley"` and diorama overlays, lightweight shell
-/// bundle for all other hosted surfaces (including `"devtools"`).
+/// Full workbench bundle for `"vv"`/`"vibevalley"`, lightweight shell bundle for all other
+/// hosted surfaces (including `"devtools"` and diorama overlays `"farm-form"` / `"farm-phone"`).
 ///
 /// Built anew for every view and moved into its engine: nsh owns the code as a `Vec<u8>`/`String`
 /// (`Bundle::clone` deep-copies it) and frees it once the VM has evaluated it, so a process-wide

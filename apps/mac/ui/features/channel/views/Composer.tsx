@@ -468,7 +468,12 @@ export function Composer(props: {
           selectedRange={placed()}
           onChange={(e) => {
             const was = untracked(box.text);
-            const caret = Math.max(0, untracked(selection).start + (e.value.length - was.length));
+            const minLen = Math.min(was.length, e.value.length);
+            let prefix = 0;
+            while (prefix < minLen && was.charCodeAt(prefix) === e.value.charCodeAt(prefix)) prefix++;
+            let suffix = 0;
+            while (suffix < minLen - prefix && was.charCodeAt(was.length - 1 - suffix) === e.value.charCodeAt(e.value.length - 1 - suffix)) suffix++;
+            const caret = e.value.length - suffix;
             const mark = typedMarks(e.value, caret, chatMarks);
             if (mark) return put(e.value.slice(0, mark.from) + mark.text + e.value.slice(mark.to), mark.from + mark.text.length);
             box.edit(e.value, caret);

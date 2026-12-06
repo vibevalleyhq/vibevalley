@@ -56,8 +56,8 @@ loom = "0.7"
 loro = { version = "1.19.1", default-features = false }
 mimalloc = { version = "0.1.52", default-features = false }
 nix = { version = "0.32.0", features = ["process", "signal"] }
-nsh-base = { version = "0.7.2", default-features = false }
-nsh-core = { version = "0.7.2", default-features = false }
+nsh-base = { version = "0.8.1", default-features = false }
+nsh-core = { version = "0.8.1", default-features = false }
 parking_lot = "0.12"
 percent-encoding = "2.3.2"
 png = "0.18.1"

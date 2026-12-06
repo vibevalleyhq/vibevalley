@@ -182,7 +182,7 @@ ui-gallery *args:
 
 [group('tool')]
 nsh-install:
-    sh scripts/release/install-nsh.sh 0.7.1
+    sh scripts/release/install-nsh.sh 0.8.1
 
 [group('tool')]
 shim-test:
