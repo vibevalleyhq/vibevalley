@@ -451,7 +451,12 @@ pub fn render_dolly_poster_svg(source: &str, poster_time_secs: Option<f64>, dark
     let t = poster_time_secs.unwrap_or(0.0);
     match kind {
         DollySourceKind::Json(spec) => evaluate_dolly_frame(&spec, t, dark).map_err(|e| e.to_string()),
-        DollySourceKind::Script2d { source: script } => Ok(render_script_poster_svg(&script, t, dark)),
+        DollySourceKind::Script2d { source: script } => {
+            if let Ok(eval) = crate::runtime::evaluate_dolly_script(&script, t, dark, crate::runtime::DollyRuntimeLimits::default()) {
+                return Ok(eval.svg);
+            }
+            Ok(render_script_poster_svg(&script, t, dark))
+        }
     }
 }
 

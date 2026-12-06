@@ -71,7 +71,7 @@ impl Camera {
     }
 }
 
-pub use v_gfx::motion::marks::{CubicSegment, catmull_rom_cubics, cubics_to_svg_path};
+pub use v_gfx::marks::{CubicSegment, catmull_rom_cubics, cubics_to_svg_path};
 
 /// Samples a Catmull-Rom spline or polyline along normalized arc length `t` in `[0, 1]`.
 pub fn sample_polyline(points: &[Point2], t: f64) -> Point2 {

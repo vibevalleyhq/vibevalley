@@ -1,0 +1,17 @@
+[package]
+name = "v-dolly"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Unified Dolly motion scene engine: timeline tracks, easing, Taffy 0.16 layout, display-list painter, video decode broker, QuickJS-JIT scene runtime, and deterministic SVG/Metal frame renderer"
+
+[dependencies]
+libc = { workspace = true }
+roxmltree = { workspace = true }
+rquickjs = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+taffy = { workspace = true }
+v-audio = { workspace = true }
+v-geom = { workspace = true }
+v-gfx = { workspace = true }

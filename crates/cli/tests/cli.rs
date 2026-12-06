@@ -155,6 +155,8 @@ const COMMANDS: &[&str] = &[
     "debug version",
     "debug watch",
     "doctor",
+    "dolly inspect",
+    "dolly render",
     "issue comment",
     "issue create",
     "issue delete",
@@ -674,4 +676,57 @@ fn session_compact_and_run_code_cli_work() {
 
     let missing = srv.run(&["session", "run-code", "orchestrator"]);
     assert_eq!((missing.code, missing.tag()), (2, "MissingArgument"));
+}
+
+#[test]
+fn dolly_inspect_and_render_cli_work() {
+    let dir = tempfile::tempdir().unwrap();
+    let script_path = dir.path().join("motion.js");
+    std::fs::write(
+        &script_path,
+        r##"
+        function scene(t) {
+            return {
+                width: 480,
+                height: 240,
+                duration: 2.0,
+                root: {
+                    kind: "rect",
+                    id: "card",
+                    x: 20 + dolly.ease("cubicOut", Math.min(1, t)) * 100,
+                    y: 40,
+                    width: 140,
+                    height: 80,
+                    fill: "#c96442"
+                }
+            };
+        }
+        "##,
+    )
+    .unwrap();
+    let out_svg = dir.path().join("frame.svg");
+
+    let srv = spawn_server();
+    let inspected = srv.run(&["dolly", "inspect", script_path.to_str().unwrap(), "--at", "0.5", "--json"]);
+    assert_eq!(inspected.code, 0, "{:?}", inspected.failure);
+    let info = inspected.json();
+    assert_eq!(info["sourceKind"], "script");
+    assert_eq!(info["nodeCount"], 1);
+    assert_eq!(info["posterSha256"].as_str().unwrap().len(), 64);
+
+    let rendered = srv.run(&[
+        "dolly",
+        "render",
+        script_path.to_str().unwrap(),
+        "--at",
+        "0.5",
+        "--out",
+        out_svg.to_str().unwrap(),
+        "--json",
+    ]);
+    assert_eq!(rendered.code, 0, "{:?}", rendered.failure);
+    let meta = rendered.json();
+    assert_eq!(meta["sha256"], info["posterSha256"]);
+    let svg_text = std::fs::read_to_string(&out_svg).unwrap();
+    assert!(svg_text.contains("<svg") && svg_text.contains("data-dolly-id=\"card\""));
 }

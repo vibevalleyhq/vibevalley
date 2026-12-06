@@ -24,6 +24,7 @@ eval = ["dep:v-agent"]
 
 [dependencies]
 v-core = { workspace = true }
+v-dolly = { workspace = true }
 v-net = { workspace = true }
 base64 = { workspace = true }
 clap = { workspace = true }

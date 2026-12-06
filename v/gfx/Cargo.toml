@@ -3,12 +3,14 @@ name = "v-gfx"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
-description = "v framework 2D graphics: Vello-style sparse-strip Metal rasterizer, Dolly 2D motion engine, and rough marks geometry"
+description = "v framework 2D/3D graphics: sparse-strip Metal rasterizer, IEEE-754 marks, CSS/SVG style engine, and 3D geometry/extrusion"
 
 [dependencies]
-roxmltree = { workspace = true }
+base64 = { workspace = true }
+png = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
+sha2 = { workspace = true }
 v-geom = { workspace = true }
 
 [target.'cfg(target_os = "macos")'.dependencies]

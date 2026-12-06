@@ -44,6 +44,15 @@ impl Binner {
     }
 
     #[inline(always)]
+    pub fn segs(&self) -> &[Seg4] {
+        &self.segs
+    }
+
+    pub fn add_p2(&mut self, a: P2, b: P2) {
+        self.add(a.x, a.y, b.x, b.y);
+    }
+
+    #[inline(always)]
     pub fn add(&mut self, x0: f32, y0: f32, x1: f32, y1: f32) {
         if x0.is_finite() && y0.is_finite() && x1.is_finite() && y1.is_finite() {
             self.segs.push(Seg4::new(x0, y0, x1, y1));

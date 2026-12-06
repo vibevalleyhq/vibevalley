@@ -1,4 +1,7 @@
-//! Shared PCM-16 WAV/RIFF container helpers.
+//! Zero-dependency pure-Rust audio primitives: PCM-16 WAV/RIFF helpers and offline Web Audio DSP
+//! graph, EBU R128 loudness, lookahead limiter, FFT, waveform peaks, and stem mixing (`dsp`).
+
+pub mod dsp;
 
 /// Builds the 44-byte RIFF/WAVE header for uncompressed 16-bit signed PCM audio.
 pub fn wav_header_pcm16(sample_rate: u32, channels: u16, data_bytes: u32) -> [u8; 44] {

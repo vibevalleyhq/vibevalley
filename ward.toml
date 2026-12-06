@@ -21,6 +21,13 @@ exempt_data = [
   "v/shiki/src/onig/unicode/props_data.rs",
   "v/shiki/src/onig/unicode/fold_data.rs",
   "v/shiki/src/onig/unicode/segment_data.rs",
+  "v/audio/src/dsp/codes.generated.rs",
+  "v/audio/src/dsp/sound.generated.rs",
+  "v/gfx/src/style/named_colors.generated.rs",
+  "v/gfx/src/geo3d/protocol.generated.rs",
+  "v/gfx/src/raster/protocol.generated.rs",
+  "v/dolly/src/core/easing.generated.rs",
+  "v/dolly/src/scene/nodes.generated.rs",
 ]
 
 # ── 1. Guard (保安): Boundaries, DAGs, Forbidden Patterns, Security, SSOT ────
@@ -85,6 +92,11 @@ fix = "Keep `v/cache` as a pure-sync bounded LRU and byte-weighted cache crate w
 manifest = "v/gfx/Cargo.toml"
 forbid = ["tokio", "tokio-util", "sqlx", "sea-orm", "reqwest", "axum", "v-core", "vibevalley-"]
 fix = "Keep `v/gfx` pure sync on `v-geom` with zero `v-core` or async runtime dependencies."
+
+[[guard.crate_layer_bans]]
+manifest = "v/dolly/Cargo.toml"
+forbid = ["tokio", "tokio-util", "sqlx", "sea-orm", "reqwest", "axum", "nsh-core", "nsh-base", "v-core", "vibevalley-"]
+fix = "Keep `v/dolly` pure sync on `v-audio`/`v-gfx`/`v-geom` with zero `v-core`, UI, async runtime, or product dependencies."
 
 [[guard.crate_layer_bans]]
 manifest = "v/diorama/Cargo.toml"
@@ -267,7 +279,7 @@ fix = "Pass plain values/timestamps into pure domain functions."
 
 [[guard.rules]]
 id = "pure-render-no-async-rt"
-in = ["v/gfx/src/**/*.rs", "v/diorama/src/**/*.rs", "v/whiteboard/src/**/*.rs"]
+in = ["v/gfx/src/**/*.rs", "v/dolly/src/**/*.rs", "v/diorama/src/**/*.rs", "v/whiteboard/src/**/*.rs"]
 skip_tests = true
 patterns = ["tokio::", "v_core::rt", "v_core::task", "v_core::git", "v_core::fs", "v_core::process", "v_core::storage"]
 message = "async runtime or IO module referenced in pure sync rendering crate"
@@ -297,6 +309,14 @@ skip_tests = true
 patterns = ["\"code_viewport\"", "\"whiteboard_viewport\"", "setNativeCanvasLease", "nativeCanvasActive", "v_core::trace"]
 message = "Reintroduced legacy cyclic viewport coordinate IPC or deleted `v_core::trace` path"
 fix = "Embed GPUI surfaces inside TSX via `nsh` `NativeComponent` (`apps/mac/src/shell/native_components.rs`) and use `v_telemetry` for observability."
+
+[[guard.rules]]
+id = "no-legacy-v-gfx-motion"
+in = ["v/*/src/**/*.rs", "crates/*/src/**/*.rs", "apps/mac/src/**/*.rs"]
+skip_tests = true
+patterns = ["v_gfx::motion"]
+message = "Reintroduced deleted `v_gfx::motion` dual track"
+fix = "Use `v_gfx::marks` for hand-drawn geometry and `v_dolly` for Dolly motion scenes."
 
 [[guard.rules]]
 id = "no-sync-fs-in-server"
@@ -454,7 +474,7 @@ fix = "Move user-facing strings to `crates/core/locales/` and prompts to `crates
 [[guard.ratchets]]
 id = "mirror_enum_branches"
 in = ["v/*/src/**/*.rs", "crates/*/src/**/*.rs"]
-exclude = ["v/core/src/core/mirror.rs", "v/ward/**"]
+exclude = ["v/core/src/core/mirror.rs", "v/ward/**", "**/*.generated.rs"]
 detector = "mirror_enum_branch"
 message = "mirror enum conversion arms (`A::X => B::X`) exceeded ceiling"
 fix = "Share a single enum in `crates/protocol` or generate conversions via `v_core::mirror_enum!`."
