@@ -531,6 +531,8 @@
     "triageConfirm": "确认应用",
     "triageApply": "应用",
     "triageConfirmAll": "全部应用",
+    "triageConfirmAllAsk": "确认将全部 {n} 条待处理整理建议应用到看板？",
+    "triagePartialFailed": "已应用 {ok} 条，{failed} 条失败",
     "triageDismiss": "忽略",
     "triageEmpty": "当前没有待确认的需求池梳理建议。",
     "quiet": "本时段暂无新增进展或待处理事项。",

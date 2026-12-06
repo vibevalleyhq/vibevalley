@@ -1,4 +1,4 @@
-import { signal } from "nsh";
+import { signal, untracked } from "nsh";
 
 import type { HostLiveVoiceState } from "@vibevalley/protocol";
 
@@ -29,6 +29,21 @@ export function voiceHudStepCount(): number {
   return voiceHudState().trajectory?.shown.length ?? 0;
 }
 
+function sameVoiceSnapshot(a: HostLiveVoiceState, b: HostLiveVoiceState): boolean {
+  if (a.phase !== b.phase || a.muted !== b.muted || a.micLevel !== b.micLevel || a.problem !== b.problem || a.heard !== b.heard || a.said !== b.said) {
+    return false;
+  }
+  const aSteps = a.trajectory?.shown;
+  const bSteps = b.trajectory?.shown;
+  if (aSteps === bSteps) return true;
+  if (!aSteps || !bSteps || aSteps.length !== bSteps.length) return false;
+  if (aSteps.length === 0) return true;
+  const aLast = aSteps[aSteps.length - 1];
+  const bLast = bSteps[bSteps.length - 1];
+  return aLast?.seq === bLast?.seq && aLast?.text === bLast?.text;
+}
+
 export function setVoiceHudState(next: HostLiveVoiceState): void {
+  if (sameVoiceSnapshot(untracked(voiceHudState), next)) return;
   voiceHudState.set(next);
 }

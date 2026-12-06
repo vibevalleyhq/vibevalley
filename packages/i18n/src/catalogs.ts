@@ -274,6 +274,7 @@ export const catalogs = {
         all: "全部",
         orchestrators: "主助手",
         helpers: "执行角色",
+        unavailableHelpers: "未就绪环境",
         search: "搜索角色",
         searchHint: "搜编号、名字、职责、环境、标签…",
         make: "新建执行角色",
@@ -1839,6 +1840,8 @@ export const catalogs = {
         triageConfirm: "确认应用",
         triageApply: "应用",
         triageConfirmAll: "全部应用",
+        triageConfirmAllAsk: "确认将全部 {n} 条待处理整理建议应用到看板？",
+        triagePartialFailed: "已应用 {ok} 条，{failed} 条失败",
         triageDismiss: "忽略",
         triageEmpty: "当前没有待确认的需求池梳理建议。",
         quiet: "本时段暂无新增进展或待处理事项。",
@@ -3429,6 +3432,7 @@ export const catalogs = {
       tabs: { inbox: "收件箱", channels: "频道", sessions: "会话", issues: "工单" },
       inbox: {
         approve: "同意",
+        allowAlways: "始终允许",
         deny: "拒绝",
         answer: "回复",
         accept: "通过验收",
@@ -3475,7 +3479,7 @@ export const catalogs = {
       repos: "代码库",
       all: "全部",
       allLine: "所有仓库的概况",
-      selectPrompt: "从左侧选择一个仓库查看健康度、语言分布与提交历史。",
+      allOverviewTitle: "全部仓库概览（{n}）",
       notGit: "还不是 git 仓库",
       finding: "在找……",
       none: "项目里还没有仓库。点「新增仓库」新建一个，或从 GitHub 下载一个。",
@@ -3603,6 +3607,7 @@ export const catalogs = {
       makeAgent: "用它捏一个新 agent",
       noneYet: "还没有。",
       afterInstall: "装好以后才能读到。",
+      usageUnavailable: "暂时无法读取账户额度，请稍后重试。",
       noUsage: "这个环境不报告账户用量。",
       signedOut: "没登录。在这台机器上运行 {runtime} 登录一次。",
       unreadable: "读不到：{why}",
@@ -3733,6 +3738,7 @@ export const catalogs = {
         editTitle: "编辑 MCP 服务器",
         edit: "编辑 {name}",
         remove: "移除 {name}",
+        removeAsk: "确认从 {path} 移除 MCP 服务器「{name}」？",
         toggle: "开关 {name}",
         name: "名称",
         nameHint: "写进宿主配置里的服务器键名，比如 github 或 context7。",
@@ -4985,6 +4991,7 @@ export const catalogs = {
         all: "All",
         orchestrators: "Assistants",
         helpers: "Helpers",
+        unavailableHelpers: "Unavailable environments",
         search: "Search profiles",
         searchHint: "Search code, name, duty, environment, tags…",
         make: "New helper",
@@ -6643,6 +6650,8 @@ export const catalogs = {
         triageConfirm: "Confirm & Apply",
         triageApply: "Apply",
         triageConfirmAll: "Apply all",
+        triageConfirmAllAsk: "Apply all {n} pending triage suggestions to the board?",
+        triagePartialFailed: "{ok} applied, {failed} failed",
         triageDismiss: "Dismiss",
         triageEmpty: "No backlog triage suggestions right now.",
         quiet: "No overnight progress or attention items in the selected window.",
@@ -8283,6 +8292,7 @@ export const catalogs = {
       tabs: { inbox: "Inbox", channels: "Channels", sessions: "Sessions", issues: "Issues" },
       inbox: {
         approve: "Approve",
+        allowAlways: "Always allow",
         deny: "Deny",
         answer: "Answer",
         accept: "Accept",
@@ -8335,7 +8345,7 @@ export const catalogs = {
       repos: "Code bases",
       all: "All",
       allLine: "An overview of every repo",
-      selectPrompt: "Select a repository from the list to inspect its health, languages, and commit history.",
+      allOverviewTitle: "All repositories ({n})",
       notGit: "Not a git repository yet",
       finding: "Looking…",
       none: "No repos in your projects yet. Press New repo to add one, or download one from GitHub.",
@@ -8463,6 +8473,7 @@ export const catalogs = {
       makeAgent: "Make a new agent with it",
       noneYet: "None yet.",
       afterInstall: "Readable once it is installed.",
+      usageUnavailable: "Usage quota is temporarily unavailable.",
       noUsage: "This environment does not report account usage.",
       signedOut: "Not signed in. Run {runtime} on this computer and sign in once.",
       unreadable: "Cannot be read: {why}",
@@ -8596,6 +8607,7 @@ export const catalogs = {
         editTitle: "Edit MCP server",
         edit: "Edit {name}",
         remove: "Remove {name}",
+        removeAsk: 'Remove MCP server "{name}" from {path}?',
         toggle: "Toggle {name}",
         name: "Name",
         nameHint: "Unique server key in the host config, such as github or context7.",
@@ -9745,6 +9757,7 @@ export interface Messages {
   "web.agent.list.search": undefined;
   "web.agent.list.searchHint": undefined;
   "web.agent.list.toggle": { readonly act: string | number; readonly name: string | number };
+  "web.agent.list.unavailableHelpers": undefined;
   "web.agent.loading": undefined;
   "web.agent.loadingModels": undefined;
   "web.agent.looksAs": undefined;
@@ -11243,8 +11256,10 @@ export interface Messages {
   "web.issue.digest.triageApply": undefined;
   "web.issue.digest.triageConfirm": undefined;
   "web.issue.digest.triageConfirmAll": undefined;
+  "web.issue.digest.triageConfirmAllAsk": { readonly n: string | number };
   "web.issue.digest.triageDismiss": undefined;
   "web.issue.digest.triageEmpty": undefined;
+  "web.issue.digest.triagePartialFailed": { readonly failed: string | number; readonly ok: string | number };
   "web.issue.digest.triageTitle": undefined;
   "web.issue.display.boardNote": undefined;
   "web.issue.display.defaultNote": undefined;
@@ -13109,6 +13124,7 @@ export interface Messages {
   "web.remote.devices.revokeAsk": { readonly name: string | number };
   "web.remote.devices.title": undefined;
   "web.remote.inbox.accept": undefined;
+  "web.remote.inbox.allowAlways": undefined;
   "web.remote.inbox.answer": undefined;
   "web.remote.inbox.approve": undefined;
   "web.remote.inbox.deny": undefined;
@@ -13175,6 +13191,7 @@ export interface Messages {
   "web.repo.add": undefined;
   "web.repo.all": undefined;
   "web.repo.allLine": undefined;
+  "web.repo.allOverviewTitle": { readonly n: string | number };
   "web.repo.badgeLocal": undefined;
   "web.repo.badgeManaged": undefined;
   "web.repo.busiest": { readonly day: string | number; readonly n: string | number };
@@ -13268,7 +13285,6 @@ export interface Messages {
   "web.repo.rows.4": undefined;
   "web.repo.rows.5": undefined;
   "web.repo.rows.6": undefined;
-  "web.repo.selectPrompt": undefined;
   "web.repo.times": { readonly n: string | number };
   "web.repo.uncounted": undefined;
   "web.repo.unmount": undefined;
@@ -13399,6 +13415,7 @@ export interface Messages {
   "web.runtime.mcpServer.name": undefined;
   "web.runtime.mcpServer.nameHint": undefined;
   "web.runtime.mcpServer.remove": { readonly name: string | number };
+  "web.runtime.mcpServer.removeAsk": { readonly name: string | number; readonly path: string | number };
   "web.runtime.mcpServer.removedToast": { readonly name: string | number };
   "web.runtime.mcpServer.save": undefined;
   "web.runtime.mcpServer.savedToast": { readonly name: string | number };
@@ -13464,6 +13481,7 @@ export interface Messages {
   "web.runtime.unreported": undefined;
   "web.runtime.unsupported": undefined;
   "web.runtime.unsupportedWhy": { readonly why: string | number };
+  "web.runtime.usageUnavailable": undefined;
   "web.runtime.usedAndLeft": { readonly left: string | number; readonly used: string | number };
   "web.runtime.usedBy": { readonly n: string | number };
   "web.runtime.windowUsedAndLeft": { readonly label: string | number; readonly left: string | number; readonly used: string | number };

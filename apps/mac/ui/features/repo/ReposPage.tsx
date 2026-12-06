@@ -26,8 +26,8 @@ import { useVdpNode } from "../../infra/vdpProbe";
 import { dateText, type Recency, recencyOf, recencyText, since } from "./calendar";
 import { type Asked, CommitCalendar, Hands, Languages, NewRepoForm, Stat } from "./RepoPanels";
 
-const languagesQuery = defineEndpointQuery("repo.language.list", retryRead);
-const activityQuery = defineEndpointQuery("repo.activity.get", retryRead);
+const languagesQuery = defineEndpointQuery("repo.language.list", { ...retryRead, staleTime: 30_000 });
+const activityQuery = defineEndpointQuery("repo.activity.get", { ...retryRead, staleTime: 30_000 });
 const useSurvey = (repo: () => string) => ({
   languages: useQuery(() => languagesQuery({ id: repo() })),
   activity: useQuery(() => activityQuery({ id: repo() })),
@@ -162,7 +162,7 @@ export function ReposPage(props: { rest: string }) {
         </Scroll>
         <Scroll class="min-h-120 min-w-0 flex-1 bg-page md:min-h-0" contentClass="p-4">
           {/* Keyed by the name, a plain value: the panel's queries ask about this one repo for its life. */}
-          <If when={selected()?.name} else={<ReposOverviewEmpty hasRepos={sorted().length > 0} onMountLocal={() => openAdd("local")} />}>
+          <If when={selected()?.name} else={<ReposOverviewEmpty repos={sorted()} healthFor={healthFor} now={now()} onMountLocal={() => openAdd("local")} />}>
             {(name) => <Keyed key={name()}>{() => <RepoPanel name={untrack(name)} repos={sorted} healthFor={healthFor} now={now()} />}</Keyed>}
           </If>
         </Scroll>
@@ -188,10 +188,15 @@ export function ReposPage(props: { rest: string }) {
   );
 }
 
-function ReposOverviewEmpty(props: { hasRepos: boolean; onMountLocal: () => void }) {
+function ReposOverviewEmpty(props: {
+  repos: readonly RepoSummary[];
+  healthFor: (r: RepoSummary) => RepoHealth | undefined;
+  now: number;
+  onMountLocal: () => void;
+}) {
   return (
     <If
-      when={props.hasRepos}
+      when={props.repos.length > 0}
       else={
         <Empty
           icon="repos"
@@ -206,9 +211,45 @@ function ReposOverviewEmpty(props: { hasRepos: boolean; onMountLocal: () => void
         </Empty>
       }
     >
-      <Empty icon="repos" testid="repos-empty">
-        {t("web.repo.selectPrompt")}
-      </Empty>
+      <View testID="repos-all-overview" class="mx-auto w-full max-w-4xl gap-3">
+        <Card title={t("web.repo.allOverviewTitle", { n: props.repos.length })} testid="repos-overview-card">
+          <View class="gap-1">
+            <Each of={props.repos} key={(r) => r.name}>
+              {(r, i) => {
+                const h = () => props.healthFor(r());
+                const style = () => (h() ? healthBadgeClasses(h()!.status) : undefined);
+                return (
+                  <A
+                    href={`/repos/${encodeURIComponent(r().name)}`}
+                    testID={`repos-overview-row-${r().name}`}
+                    class={`flex-row items-center justify-between gap-3 rounded-md px-2.5 py-2 hover:bg-hover ${i() > 0 ? "border-t border-line" : ""}`}
+                  >
+                    <View class="min-w-0 flex-1 flex-row items-center gap-2.5">
+                      <Plot recency={recencyOf(r().last, props.now)} size={28} />
+                      <View class="min-w-0 flex-1">
+                        <Text class="truncate text-sm font-medium text-ink">{r().name}</Text>
+                        <Text class="truncate font-mono text-2xs text-faint">{formatRepoPath(r().path)}</Text>
+                      </View>
+                    </View>
+                    <If when={h()}>
+                      {(health) => (
+                        <View class="shrink-0 flex-row items-center gap-2">
+                          <Text class="text-xs text-muted tabular-nums">
+                            {t("web.issue.digest.healthProgress", { working: health().inProgressIssues, review: health().inReviewIssues })}
+                          </Text>
+                          <View class={`rounded-sm px-1.5 py-0.5 ${style()?.box ?? ""}`}>
+                            <Text class={`text-2xs font-medium ${style()?.ink ?? "text-muted"}`}>{t(`shared.repoHealth.${health().status}`)}</Text>
+                          </View>
+                        </View>
+                      )}
+                    </If>
+                  </A>
+                );
+              }}
+            </Each>
+          </View>
+        </Card>
+      </View>
     </If>
   );
 }
@@ -225,7 +266,8 @@ function RepoPanel(props: { name: string; repos: () => RepoSummary[]; healthFor:
 function RepoHealthCard(props: { health: RepoHealth }) {
   const reasonText = () => list(props.health.reasons.map((r) => t(`shared.repoHealthReason.${r}`)));
   const style = () => healthBadgeClasses(props.health.status);
-  const issuesHref = () => `/issues?repo=${encodeURIComponent(props.health.repo)}`;
+  const repoParam = () => encodeURIComponent(props.health.repo);
+  const repoIssuesHref = (extra?: string) => `/issues?repo=${repoParam()}${extra ? `&${extra}` : ""}`;
   return (
     <Card title={t("web.repo.health.title")} testid="repo-health-card">
       <If when={props.health.status !== "on_track" && props.health.reasons.length > 0}>
@@ -235,22 +277,75 @@ function RepoHealthCard(props: { health: RepoHealth }) {
         </View>
       </If>
       <View class="flex-row flex-wrap gap-x-6 gap-y-2">
-        <Stat label={t("web.repo.health.open")} value={String(props.health.openIssues)} />
-        <Stat label={t("web.repo.health.inProgress")} value={String(props.health.inProgressIssues)} />
-        <Stat label={t("web.repo.health.inReview")} value={String(props.health.inReviewIssues)} />
-        <RiskStat testid="repo-risk-blocked" label={t("web.repo.health.blocked")} count={props.health.blockedIssues} href={issuesHref()} />
-        <RiskStat testid="repo-risk-stuck" label={t("web.repo.health.stuck")} count={props.health.stuckIssues} href={issuesHref()} />
-        <Stat label={t("web.repo.health.asking")} value={String(props.health.askingIssues)} />
-        <RiskStat testid="repo-risk-failed-checks" label={t("web.repo.health.failedChecks")} count={props.health.failedChecks} href={issuesHref()} />
-        <RiskStat testid="repo-risk-overdue" label={t("web.repo.health.overdue")} count={props.health.overdueIssues} href={issuesHref()} />
+        <HealthCountStat
+          testid="repo-stat-open"
+          label={t("web.repo.health.open")}
+          count={props.health.openIssues}
+          href={repoIssuesHref("status=todo,in_progress")}
+        />
+        <HealthCountStat
+          testid="repo-stat-in-progress"
+          label={t("web.repo.health.inProgress")}
+          count={props.health.inProgressIssues}
+          href={repoIssuesHref("status=in_progress")}
+        />
+        <HealthCountStat
+          testid="repo-stat-in-review"
+          label={t("web.repo.health.inReview")}
+          count={props.health.inReviewIssues}
+          href={repoIssuesHref("status=in_review")}
+        />
+        <HealthCountStat
+          testid="repo-risk-blocked"
+          label={t("web.repo.health.blocked")}
+          count={props.health.blockedIssues}
+          href={repoIssuesHref("scope=attention")}
+          risk
+        />
+        <HealthCountStat
+          testid="repo-risk-stuck"
+          label={t("web.repo.health.stuck")}
+          count={props.health.stuckIssues}
+          href={repoIssuesHref("scope=attention")}
+          risk
+        />
+        <HealthCountStat
+          testid="repo-stat-asking"
+          label={t("web.repo.health.asking")}
+          count={props.health.askingIssues}
+          href={repoIssuesHref("scope=attention")}
+          risk
+        />
+        <HealthCountStat
+          testid="repo-risk-failed-checks"
+          label={t("web.repo.health.failedChecks")}
+          count={props.health.failedChecks}
+          href={repoIssuesHref("scope=attention")}
+          risk
+        />
+        <HealthCountStat
+          testid="repo-risk-overdue"
+          label={t("web.repo.health.overdue")}
+          count={props.health.overdueIssues}
+          href={repoIssuesHref("scope=attention")}
+          risk
+        />
       </View>
     </Card>
   );
 }
 
-function RiskStat(props: { label: string; count: number; href: string; testid: string }) {
+function HealthCountStat(props: { label: string; count: number; href: string; testid: string; risk?: boolean }) {
   return (
-    <If when={props.count > 0} else={<Stat label={props.label} value={String(props.count)} />}>
+    <If
+      when={props.count > 0}
+      else={
+        <View class="min-w-18 gap-0.5 opacity-55">
+          <Text class="text-xs text-faint">{props.label}</Text>
+          <Text class="text-sm font-medium tabular-nums text-faint">0</Text>
+        </View>
+      }
+    >
       <A
         href={props.href}
         testID={props.testid}
@@ -258,7 +353,7 @@ function RiskStat(props: { label: string; count: number; href: string; testid: s
         class="min-w-18 gap-0.5 rounded-sm hover:bg-hover focus-visible:outline-2 focus-visible:outline-focus"
       >
         <Text class="text-xs text-muted">{props.label}</Text>
-        <Text class="text-sm font-semibold tabular-nums text-warn-ink">{String(props.count)}</Text>
+        <Text class={`text-sm font-semibold tabular-nums ${props.risk === true ? "text-warn-ink" : "text-ink"}`}>{String(props.count)}</Text>
       </A>
     </If>
   );
@@ -331,7 +426,13 @@ function Overview(props: { repo: RepoSummary; health: RepoHealth | undefined; la
   const notCounted = () => !!props.languages.error();
   const firstCommit = () => {
     const w = worked();
-    return w?.first !== undefined ? dateText(w.first) : w ? t("web.repo.noCommits") : props.activity.fetching() ? "…" : t("web.repo.noCommits");
+    return w?.first !== undefined
+      ? dateText(w.first)
+      : w
+        ? t("web.repo.noCommits")
+        : props.activity.fetching()
+          ? t("web.base.form.asking")
+          : t("web.repo.noCommits");
   };
   const codeLines = () => {
     const n = lines();
@@ -340,7 +441,7 @@ function Overview(props: { repo: RepoSummary; health: RepoHealth | undefined; la
       : notCounted()
         ? t("web.repo.uncounted")
         : props.languages.fetching()
-          ? "…"
+          ? t("web.base.form.asking")
           : t("web.repo.uncounted");
   };
   const languageCount = createMemo(() => {
@@ -349,7 +450,7 @@ function Overview(props: { repo: RepoSummary; health: RepoHealth | undefined; la
   });
   const commitTotal = () => {
     const w = worked();
-    return w ? t("web.repo.commits", { n: number(w.total) }) : props.activity.fetching() ? "…" : t("web.repo.commits", { n: "0" });
+    return w ? t("web.repo.commits", { n: number(w.total) }) : props.activity.fetching() ? t("web.base.form.asking") : t("web.repo.commits", { n: "0" });
   };
   const languageTotal = () => {
     const count = languageCount();
@@ -358,7 +459,7 @@ function Overview(props: { repo: RepoSummary; health: RepoHealth | undefined; la
       : notCounted()
         ? t("web.repo.uncounted")
         : props.languages.fetching()
-          ? "…"
+          ? t("web.base.form.asking")
           : t("web.repo.uncounted");
   };
   const busy = createMemo(() => props.languages.fetching() || props.activity.fetching());

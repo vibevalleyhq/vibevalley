@@ -14,7 +14,7 @@ function splitKpiValue(text: string): {
   return { figure: m[1] ?? text, unit: m[2]?.trim() || undefined };
 }
 
-const CARD = "min-w-40 flex-1 rounded-xl border border-line bg-elevated px-3.5 py-3";
+const CARD = "min-w-44 flex-1 rounded-xl border border-line bg-elevated px-3.5 py-3";
 
 function KpiBody(props: { icon: IconName; label: string; value: string; alert?: boolean | undefined; extra?: string | undefined; sub?: string | undefined }) {
   const parts = () => splitKpiValue(props.value);

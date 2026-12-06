@@ -610,8 +610,10 @@ test("RuntimesPage: MCP InventoryCard displays real host entries and supports ad
   await app.press("id:mcp-server-save");
   await fake.pumpUntil(app, () => app.texts().includes("https://mcp.context7.com/v2"));
 
-  // Remove entry -> disappears from inventory card.
+  // Remove entry -> requires confirmation before disappearing from inventory card.
   await app.press("id:mcp-server-remove-context7");
+  await fake.pumpUntil(app, () => app.count("id:mcp-server-remove-confirm-sure") === 1);
+  await app.press("id:mcp-server-remove-confirm-sure");
   await fake.pumpUntil(app, () => app.count("id:mcp-server-row-context7") === 0);
 });
 

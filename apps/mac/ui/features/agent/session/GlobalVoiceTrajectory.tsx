@@ -1,4 +1,4 @@
-import { Overlay, signal, Text, View } from "nsh";
+import { effect, Overlay, signal, Text, View } from "nsh";
 
 import { t } from "@vibevalley/i18n";
 
@@ -10,7 +10,6 @@ import { Dot } from "../../../design/Tag";
 import { toast } from "../../../design/toasts";
 import { api, reasonOf } from "../../../infra/api";
 import { useNow } from "../../../infra/base/dom";
-import { useInterval } from "../../../infra/base/timer";
 import { closeVoiceHud, openVoiceHud, setVoiceHudState, voiceHudOpen, voiceHudState, voiceHudStepCount } from "../../../infra/state/voiceHud";
 import { reportIgnored } from "../../../infra/uiLogger";
 import { Trajectory } from "./Trajectory";
@@ -24,7 +23,7 @@ export function GlobalVoiceTrajectory() {
   let wasLive = false;
   let mutationSeq = 0;
 
-  useInterval(() => {
+  const pollOnce = () => {
     if (polling) return;
     polling = true;
     const pollSeq = mutationSeq;
@@ -50,11 +49,20 @@ export function GlobalVoiceTrajectory() {
       .finally(() => {
         polling = false;
       });
-  }, 400);
+  };
+
+  // Fetch once on mount so an already-live call is picked up immediately, then poll ONLY while active or HUD is open (0 IPC/s while idle).
+  pollOnce();
 
   const snap = () => voiceHudState();
   const active = () => snap().phase !== "idle";
   const hasSteps = () => voiceHudStepCount() > 0;
+
+  effect(() => {
+    if (!voiceHudOpen() && !active()) return;
+    const timer = setInterval(pollOnce, 400);
+    return () => clearInterval(timer);
+  });
 
   const toggleMute = () => {
     if (busy() || snap().phase !== "live") return;

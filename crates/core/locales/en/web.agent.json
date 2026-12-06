@@ -216,6 +216,7 @@
     "all": "All",
     "orchestrators": "Assistants",
     "helpers": "Helpers",
+    "unavailableHelpers": "Unavailable environments",
     "search": "Search profiles",
     "searchHint": "Search code, name, duty, environment, tags…",
     "make": "New helper",

@@ -17,6 +17,18 @@ use v_core::time::now_ms as now;
 use vibevalley_core::error::{LookIn, missing};
 
 const YEAR_DAYS: i64 = 53 * 7;
+const SURVEY_CACHE_TTL_MS: i64 = 30_000;
+const SURVEY_CACHE_CAPACITY: NonZeroUsize = NonZeroUsize::new(64).unwrap();
+
+fn languages_cache() -> &'static Cache<PathBuf, RepoLanguages> {
+    static CACHE: OnceLock<Cache<PathBuf, RepoLanguages>> = OnceLock::new();
+    CACHE.get_or_init(|| Cache::new(SURVEY_CACHE_CAPACITY))
+}
+
+fn activity_cache() -> &'static Cache<PathBuf, RepoActivity> {
+    static CACHE: OnceLock<Cache<PathBuf, RepoActivity>> = OnceLock::new();
+    CACHE.get_or_init(|| Cache::new(SURVEY_CACHE_CAPACITY))
+}
 
 /// Folders `repo_dirs` skips.
 const SKIP_DIRS: [&str; 8] = ["node_modules", ".git", ".venv", "vendor", "dist", "build", "target", ".next"];
@@ -75,8 +87,15 @@ impl Repo {
     pub async fn languages(&self, name: &str) -> Result<Option<RepoLanguages>, ApiError> {
         let Some(p) = self.find(name).await else { return Ok(None) };
         let path = p.path;
+        let current = now();
+        if let Some(cached) = languages_cache().get(&path)
+            && current.saturating_sub(cached.at) < SURVEY_CACHE_TTL_MS
+        {
+            return Ok(Some(cached));
+        }
+        let scan_path = path.clone();
         let stats = try_blocking(
-            move || v_vfs::count_loc(&path).map_err(|e| refused(e.to_string())),
+            move || v_vfs::count_loc(&scan_path).map_err(|e| refused(e.to_string())),
             || refused("blocking task cancelled".into()),
         )
         .await?;
@@ -90,16 +109,23 @@ impl Repo {
                 blanks: i64::try_from(s.blanks).unwrap_or(i64::MAX),
             })
             .collect();
-        Ok(Some(RepoLanguages {
+        let out = RepoLanguages {
             repo: name.into(),
             at: now(),
             languages,
-        }))
+        };
+        languages_cache().put(path, out.clone());
+        Ok(Some(out))
     }
 
     pub async fn activity(&self, name: &str) -> Option<RepoActivity> {
         let p = self.find(name).await?;
         let at = now();
+        if let Some(cached) = activity_cache().get(&p.path)
+            && at.saturating_sub(cached.at) < SURVEY_CACHE_TTL_MS
+        {
+            return Some(cached);
+        }
         let mut out = RepoActivity {
             repo: name.to_string(),
             at,
@@ -111,16 +137,22 @@ impl Repo {
         let since = jiff::Timestamp::from_millisecond(at - YEAR_DAYS * 86_400_000)
             .map(|t| t.to_string())
             .unwrap_or_default();
-        let log = git_quiet(&p.path, &["log", "--all", "--no-merges", &format!("--since={since}"), "--format=%at%x09%aN"]).await;
-        let total = git_quiet(&p.path, &["rev-list", "--all", "--no-merges", "--count"]).await;
-        let roots = git_quiet(&p.path, &["log", "--all", "--max-parents=0", "--format=%at"]).await;
-        let last = seconds_of(&git_quiet(&p.path, &["log", "--all", "-1", "--format=%at"]).await);
+        let since_arg = format!("--since={since}");
+        let log_args = ["log", "--all", "--no-merges", &since_arg, "--format=%at%x09%aN"];
+        let (log, total, roots, last_raw) = tokio::join!(
+            git_quiet(&p.path, &log_args),
+            git_quiet(&p.path, &["rev-list", "--all", "--no-merges", "--count"]),
+            git_quiet(&p.path, &["log", "--all", "--max-parents=0", "--format=%at"]),
+            git_quiet(&p.path, &["log", "--all", "-1", "--format=%at"]),
+        );
+        let last = seconds_of(&last_raw);
         let (days, authors) = activity_of(&log, local_day);
         out.days = days;
         out.authors = authors;
         out.total = total.trim().parse().unwrap_or(0);
         out.first = roots.lines().map(seconds_of).filter(|x| *x > 0).min();
         out.last = (last > 0).then_some(last);
+        activity_cache().put(p.path, out.clone());
         Some(out)
     }
 

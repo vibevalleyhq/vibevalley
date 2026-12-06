@@ -271,13 +271,22 @@ export function SessionsTab(props: {
     }
   };
 
-  const respondInteraction = async (requestId: string, payload: { readonly optionId?: string; readonly text?: string }) => {
+  const respondInteraction = async (
+    requestId: string,
+    payload: { readonly optionId?: string; readonly optionIds?: readonly string[]; readonly text?: string },
+  ) => {
     const id = untracked(props.selectedSessionId);
     if (id === undefined || untracked(busyAction) === requestId) return;
     busyAction.set(requestId);
     actionError.set(undefined);
     try {
-      await props.session.respondInteraction({ id, requestId, ...payload });
+      await props.session.respondInteraction({
+        id,
+        requestId,
+        ...(payload.optionId !== undefined ? { optionId: payload.optionId } : {}),
+        ...(payload.optionIds !== undefined ? { optionIds: [...payload.optionIds] } : {}),
+        ...(payload.text !== undefined ? { text: payload.text } : {}),
+      });
       setInteractionDraft(requestId, "");
       hapticImpact("light");
     } catch (err: unknown) {
@@ -374,6 +383,7 @@ export function SessionsTab(props: {
             title={req().tool}
             titleClass="text-xs font-semibold text-warn-ink"
             request={req()}
+            showInput
             busy={busyAction() === req().requestId}
             onRespond={(decision) => {
               void respondPermission(req().requestId, decision);

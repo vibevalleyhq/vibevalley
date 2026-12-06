@@ -89,8 +89,14 @@ function BreakdownCard(props: {
                     rework: bucket().reworkCount,
                     overdue: bucket().overdueCount,
                   });
-                return (
-                  <View class="gap-1">
+                const drillHref = () => {
+                  const key = bucket().key;
+                  if (key === "") return undefined;
+                  const param = props.kind === "repo" ? "repo" : props.kind === "tag" ? "tag" : "agent";
+                  return `/issues?${param}=${encodeURIComponent(key)}`;
+                };
+                const inner = () => (
+                  <>
                     <View class="flex-row items-center justify-between gap-2">
                       <Text class="min-w-0 flex-1 truncate text-xs font-medium text-ink">{labelOf(bucket().key)}</Text>
                       <Text class="shrink-0 text-xs font-semibold text-ink tabular-nums">{String(total())}</Text>
@@ -113,7 +119,20 @@ function BreakdownCard(props: {
                         </Text>
                       </If>
                     </View>
-                  </View>
+                  </>
+                );
+                return (
+                  <If when={drillHref()} else={<View class="gap-1">{inner()}</View>}>
+                    {(href) => (
+                      <A
+                        href={href()}
+                        testID={`${props.testid}-row-${bucket().key}`}
+                        class="-mx-1.5 gap-1 rounded-md px-1.5 py-1 hover:bg-hover focus-visible:outline-2 focus-visible:outline-focus"
+                      >
+                        {inner()}
+                      </A>
+                    )}
+                  </If>
                 );
               }}
             </Each>
@@ -258,13 +277,13 @@ export function RetroView() {
                 testid="retro-kpi-due"
                 icon="calendar"
                 label={t("web.base.dashboard.retro.kpi.dueSla")}
-                value={retroRateText(r().onTimeRatePct)}
+                value={r().onTimeCount === 0 && r().overdueCount > 0 ? "—" : retroRateText(r().onTimeRatePct)}
                 sub={t("web.base.dashboard.retro.kpi.dueSub", {
                   onTime: r().onTimeCount,
                   overdue: r().overdueCount,
                   noDue: r().withoutDueCount,
                 })}
-                alert={r().overdueCount > 0}
+                alert={r().overdueCount > 0 && r().onTimeCount > 0}
               />
               <KpiCard
                 testid="retro-kpi-rework"
@@ -289,7 +308,7 @@ export function RetroView() {
               }
             >
               <>
-                <View testID="retro-breakdowns" class="flex-row flex-wrap items-stretch gap-4">
+                <View testID="retro-breakdowns" class="flex-row flex-wrap items-start gap-4">
                   <BreakdownCard
                     testid="retro-breakdown-repo"
                     title={t("web.base.dashboard.retro.breakdown.byRepo")}

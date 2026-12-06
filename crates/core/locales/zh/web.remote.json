@@ -77,6 +77,7 @@
   },
   "inbox": {
     "approve": "同意",
+    "allowAlways": "始终允许",
     "deny": "拒绝",
     "answer": "回复",
     "accept": "通过验收",

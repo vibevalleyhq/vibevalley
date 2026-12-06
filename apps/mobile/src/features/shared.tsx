@@ -35,12 +35,19 @@ export function PermissionRequestCard(props: {
       <Text class="text-sm text-ink">{props.request.summary}</Text>
       <If when={props.showInput === true ? props.request.input : undefined}>
         {(inputText) => (
-          <View class="rounded-md bg-code-bg px-2.5 py-2">
+          <View testID={`${props.testIDPrefix}-permission-input-${props.request.requestId}`} class="rounded-md bg-code-bg px-2.5 py-2">
             <Text class="font-mono text-xs text-code-ink">{inputText()}</Text>
           </View>
         )}
       </If>
-      <View class="flex-row items-center gap-2">
+      <If when={props.request.plan}>
+        {(planText) => (
+          <View testID={`${props.testIDPrefix}-permission-plan-${props.request.requestId}`} class="rounded-md border border-line bg-side px-2.5 py-2">
+            <Text class="text-xs leading-relaxed text-ink">{planText()}</Text>
+          </View>
+        )}
+      </If>
+      <View class="flex-row flex-wrap items-center gap-2">
         <PillButton
           testID={`${props.testIDPrefix}-approve-${props.request.requestId}`}
           tone="ok"
@@ -51,6 +58,17 @@ export function PermissionRequestCard(props: {
           onPress={() => props.onRespond("allowOnce")}
           class="flex-1"
         />
+        <If when={!props.request.plan}>
+          <PillButton
+            testID={`${props.testIDPrefix}-allow-always-${props.request.requestId}`}
+            tone="plain"
+            size="sm"
+            icon="check"
+            label={t("web.remote.inbox.allowAlways")}
+            disabled={props.busy}
+            onPress={() => props.onRespond("allowAlways")}
+          />
+        </If>
         <PillButton
           testID={`${props.testIDPrefix}-deny-${props.request.requestId}`}
           tone="danger"
@@ -76,34 +94,66 @@ export function InteractionRequestCard(props: {
   readonly draft: string;
   readonly busy: boolean;
   readonly onDraft: (value: string) => void;
-  readonly onRespond: (payload: { readonly optionId?: string; readonly text?: string }) => void;
+  readonly onRespond: (payload: { readonly optionId?: string; readonly optionIds?: readonly string[]; readonly text?: string }) => void;
 }) {
   const canSubmit = computed(() => !props.busy && props.draft.trim() !== "");
+  const selectedIds = signal<ReadonlySet<string>>(new Set());
+  const toggleMulti = (id: string) => {
+    const next = new Set(untracked(selectedIds));
+    if (next.has(id)) next.delete(id);
+    else next.add(id);
+    selectedIds.set(next);
+  };
   return (
     <SectionCard testID={`${props.testIDPrefix}-interaction-${props.request.requestId}`} class={props.headerTitle !== undefined ? "gap-3" : "gap-2.5"}>
       <If when={props.headerTitle}>
         {(title) => (
           <View class="flex-row items-center justify-between gap-2">
             <Text class="min-w-0 flex-1 truncate text-sm font-semibold text-ink">{title()}</Text>
-            <StatusTag label={t("web.remote.inbox.answer")} tone="info" icon="chat" />
+            <StatusTag label={props.request.header ?? t("web.remote.inbox.answer")} tone="info" icon="chat" />
           </View>
         )}
       </If>
+      <If when={!props.headerTitle ? props.request.header : undefined}>{(hdr) => <StatusTag label={hdr()} tone="info" icon="chat" />}</If>
       <Text class={props.headerTitle !== undefined ? "text-sm text-ink" : "text-sm font-medium text-ink"}>{props.request.question}</Text>
       <If when={props.request.options.length > 0}>
-        <View class="flex-row flex-wrap gap-2">
+        <View class="gap-2">
           <Each of={props.request.options} key={(opt) => opt.id}>
-            {(opt) => (
-              <PillButton
-                testID={`${props.testIDPrefix}-option-${props.request.requestId}-${opt().id}`}
-                tone="plain"
-                size="sm"
-                label={opt().label}
-                disabled={props.busy}
-                onPress={() => props.onRespond({ optionId: opt().id })}
-              />
-            )}
+            {(opt) => {
+              const picked = () => props.request.multiSelect === true && selectedIds().has(opt().id);
+              return (
+                <View class="gap-1">
+                  <PillButton
+                    testID={`${props.testIDPrefix}-option-${props.request.requestId}-${opt().id}`}
+                    tone={picked() ? "primary" : "plain"}
+                    size="sm"
+                    label={opt().label}
+                    disabled={props.busy}
+                    onPress={() => {
+                      if (props.request.multiSelect === true) toggleMulti(opt().id);
+                      else props.onRespond({ optionId: opt().id });
+                    }}
+                  />
+                  <If when={opt().description}>{(desc) => <Text class="px-1 text-xs text-muted">{desc()}</Text>}</If>
+                  <If when={opt().warning}>{(warn) => <Text class="px-1 text-xs font-medium text-warn-ink">{warn()}</Text>}</If>
+                </View>
+              );
+            }}
           </Each>
+          <If when={props.request.multiSelect === true}>
+            <PillButton
+              testID={`${props.testIDPrefix}-option-submit-${props.request.requestId}`}
+              tone="primary"
+              size="sm"
+              label={t("web.remote.inbox.answer")}
+              disabled={props.busy || selectedIds().size === 0}
+              onPress={() => {
+                const ids = [...untracked(selectedIds)];
+                selectedIds.set(new Set());
+                props.onRespond({ optionIds: ids });
+              }}
+            />
+          </If>
         </View>
       </If>
       <If when={props.request.allowCustom}>

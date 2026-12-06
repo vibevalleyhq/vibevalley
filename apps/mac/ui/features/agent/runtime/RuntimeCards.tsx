@@ -70,7 +70,13 @@ export function Usage(props: { info: RuntimeInfo; terminalDirectory?: string | u
       }
       else={
         <View class="px-4 py-3.5">
-          <Quiet>{props.info.support.capabilities.includes("accountUsage") ? t("web.runtime.afterInstall") : t("web.runtime.noUsage")}</Quiet>
+          <Quiet>
+            {!props.info.support.capabilities.includes("accountUsage")
+              ? t("web.runtime.noUsage")
+              : props.info.installation.status === "available"
+                ? t("web.runtime.usageUnavailable")
+                : t("web.runtime.afterInstall")}
+          </Quiet>
         </View>
       }
     >
@@ -238,7 +244,15 @@ function NumberInput(props: {
   testid?: string;
   class?: string;
 }) {
-  const text = signal(untrack(() => (props.value != null && props.value !== 0 ? String(props.value) : "")));
+  const format = (v: number | undefined) => (v != null && v !== 0 ? String(v) : "");
+  const text = signal(untrack(() => format(props.value)));
+  let lastExternal = untrack(() => props.value);
+  createEffect(() => {
+    const cur = props.value;
+    if (cur === lastExternal) return;
+    lastExternal = cur;
+    text.set(format(cur));
+  });
   return (
     <TextInput
       testID={props.testid}
@@ -249,7 +263,9 @@ function NumberInput(props: {
       onInput={(typed) => {
         text.set(typed);
         const n = Number(typed.trim());
-        props.onChange(typed.trim() && Number.isFinite(n) && n > 0 ? n : undefined);
+        const next = typed.trim() && Number.isFinite(n) && n > 0 ? n : undefined;
+        lastExternal = next;
+        props.onChange(next);
       }}
     />
   );
@@ -391,6 +407,7 @@ export function SettingsCard(props: { info: RuntimeInfo; onSaved: (got: RuntimeI
 
 export function ModelsCard(props: { info: RuntimeInfo }) {
   const models = computed(() => props.info.models ?? []);
+  const hasEffort = computed(() => models().some((m) => m.effortLevels.length > 0));
   return (
     <SettingsGroup title={t("web.runtime.models")} note={props.info.models ? t("web.runtime.modelCount", { n: props.info.models.length }) : undefined}>
       <If
@@ -404,7 +421,9 @@ export function ModelsCard(props: { info: RuntimeInfo }) {
         <View testID="runtime-models" accessibilityLabel={t("web.runtime.models")}>
           <View class="flex-row items-center justify-between gap-4 border-b border-line bg-side px-4 py-2">
             <Text class="text-2xs font-semibold text-faint">{t("web.runtime.models")}</Text>
-            <Text class="text-2xs font-semibold text-faint">{t("web.runtime.effort")}</Text>
+            <If when={hasEffort()}>
+              <Text class="text-2xs font-semibold text-faint">{t("web.runtime.effort")}</Text>
+            </If>
           </View>
           <Each of={models()} key={(m) => m.id}>
             {(m, i) => (
@@ -417,7 +436,9 @@ export function ModelsCard(props: { info: RuntimeInfo }) {
                     </View>
                   </If>
                 </View>
-                <Text class="shrink-0 text-xs text-muted">{m().effortLevels.join(" · ") || "—"}</Text>
+                <If when={hasEffort()}>
+                  <Text class="shrink-0 text-xs text-muted">{m().effortLevels.join(" · ") || "—"}</Text>
+                </If>
               </View>
             )}
           </Each>

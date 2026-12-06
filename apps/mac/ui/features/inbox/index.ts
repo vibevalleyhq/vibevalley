@@ -1,1 +1,1 @@
-export { waitingOnUser } from "./tray";
+export { waitingOnUser, waitingTargetHref } from "./tray";
