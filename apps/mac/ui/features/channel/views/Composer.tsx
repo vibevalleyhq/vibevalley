@@ -301,7 +301,7 @@ export function Composer(props: {
           role="listbox"
           accessibilityLabel={t("web.channel.composer.who")}
           testID="mentions"
-          class="ml-4 max-h-72 w-90 rounded-lg border border-line bg-elevated p-1 shadow-float"
+          class="ml-4 max-h-72 w-76 max-w-full rounded-lg border border-line bg-elevated p-1 shadow-float"
         >
           <Each of={box.offered()} key={(n) => n.token}>
             {(n, i) => (
@@ -577,7 +577,7 @@ export function Composer(props: {
             onPress={startCommand}
             disabled={props.channel === undefined}
           />
-          <If when={box.stoppable()} else={<View class="flex-1" />}>
+          <If when={box.stoppable() && props.unavailable === undefined} else={<View class="flex-1" />}>
             <View testID="composer-running-hint" class="min-w-0 flex-1 flex-row items-center gap-1.5 px-1.5">
               <View class="h-1.5 w-1.5 shrink-0 rounded-full bg-leaf" />
               <Text class="min-w-0 flex-1 truncate text-xs text-muted">{t("web.channel.composer.runningHint")}</Text>
@@ -632,7 +632,7 @@ export function Composer(props: {
             }
           />
           <If
-            when={box.stoppable() && !box.canSend()}
+            when={box.stoppable() && props.unavailable === undefined && !box.canSend()}
             else={
               <View
                 role="button"

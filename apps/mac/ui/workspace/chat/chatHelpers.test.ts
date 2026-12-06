@@ -4,7 +4,9 @@ import { describe, expect, test } from "nsh/test";
 import {
   applyHashReference,
   applyMention,
+  buildHashRefItems,
   classifyChatError,
+  classifyPermissionRisk,
   clearChatDraft,
   computeDeniedToolSeqs,
   computeTurnDurations,
@@ -13,9 +15,11 @@ import {
   filterHashRefs,
   filterMentionFiles,
   flattenTreeFiles,
+  formatPermissionScope,
   hashQuery,
   loadChatDraft,
   mentionQuery,
+  parseFileLineUrl,
   parseRetryAfterSeconds,
   prioritizeMentionFiles,
   removeDraftPart,
@@ -159,5 +163,40 @@ describe("prioritizeMentionFiles & draft inline parts", () => {
     ];
     expect(filterHashRefs(items, "composer").map((i) => i.token)).toEqual(["#411"]);
     expect(filterHashRefs(items, "audit").map((i) => i.token)).toEqual(["[[Audit]]"]);
+  });
+
+  test("regression: buildHashRefItems uses canonical [[note:id|title]] and extractDraftParts displays title", () => {
+    const refs = buildHashRefItems(
+      [],
+      [
+        {
+          id: "note_123",
+          title: "Design Spec",
+          noteType: "doc",
+          version: 1,
+          createdAt: 1,
+          updatedAt: 1,
+        } as never,
+      ],
+    );
+    expect(refs[0]?.token).toBe("[[note:note_123|Design Spec]]");
+    const parts = extractDraftParts("review [[note:note_123|Design Spec]] please");
+    expect(parts).toEqual([{ key: "note:note_123", kind: "note", token: "[[note:note_123|Design Spec]]", label: "Design Spec" }]);
+  });
+
+  test("regression: parseFileLineUrl strips :line and #L line suffixes from file:// URLs", () => {
+    expect(parseFileLineUrl("file:///Users/a/src/lib.rs:42")).toEqual({ path: "/Users/a/src/lib.rs", line: 42 });
+    expect(parseFileLineUrl("file:///Users/a/src/lib.rs:42:7")).toEqual({ path: "/Users/a/src/lib.rs", line: 42 });
+    expect(parseFileLineUrl("file:///Users/a/my%20file.ts#L18-L24")).toEqual({ path: "/Users/a/my file.ts", line: 18 });
+    expect(parseFileLineUrl("file:///Users/a/README.md")).toEqual({ path: "/Users/a/README.md" });
+  });
+
+  test("classifies destructive permissions as high risk and formats human-readable scope hints", () => {
+    expect(classifyPermissionRisk("Bash", "rm -rf /tmp/demo")).toBe("high");
+    expect(classifyPermissionRisk("Bash", "git push --force origin main")).toBe("high");
+    expect(classifyPermissionRisk("Bash", "sudo launchctl stop")).toBe("high");
+    expect(classifyPermissionRisk("Bash", "git status")).toBe("normal");
+    expect(formatPermissionScope("Bash", "git status")).toBe("Bash (git status)");
+    expect(formatPermissionScope("Edit", undefined, JSON.stringify({ file_path: "apps/mac/ui/ChatPane.tsx" }))).toBe("Edit (apps/mac/ui/ChatPane.tsx)");
   });
 });

@@ -153,7 +153,7 @@ export const EMPTY_SESSION_WATCH_STATE: SessionWatchState = {
   missing: false,
 };
 
-const splice = <T>(list: readonly T[], from: number, rest: readonly T[]): T[] => [...list.slice(0, from), ...rest];
+const splice = <T>(list: T[], from: number, rest: readonly T[]): T[] => (from === list.length && rest.length === 0 ? list : [...list.slice(0, from), ...rest]);
 
 /**
  * The chat after one `session.watch` delta: each list keeps its items before the splice's `from` and takes the rest.

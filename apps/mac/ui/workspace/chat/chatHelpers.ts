@@ -203,13 +203,15 @@ export function extractDraftParts(draft: string): readonly DraftInlinePart[] {
   }
   const noteRe = /\[\[([^[\]]+)\]\]/gu;
   for (const m of draft.matchAll(noteRe)) {
-    const title = m[1]?.trim();
-    if (!title) continue;
+    const raw = m[1]?.trim();
+    if (!raw) continue;
     const token = `[[${m[1]}]]`;
-    const key = `note:${title}`;
+    const noteMatch = /^note:([^|]+)\|(.+)$/u.exec(raw);
+    const label = noteMatch?.[2]?.trim() || raw;
+    const key = noteMatch?.[1] ? `note:${noteMatch[1].trim()}` : `note:${label}`;
     if (seen.has(key)) continue;
     seen.add(key);
-    parts.push({ key, kind: "note", token, label: title });
+    parts.push({ key, kind: "note", token, label });
   }
   return parts;
 }
@@ -309,7 +311,65 @@ export function buildHashRefItems(issues: readonly Issue[], notes: readonly Note
     items.push({ key: `issue:${issue.id}`, kind: "issue", token: `#${issue.number}`, title: issue.title, subtitle: issue.status });
   }
   for (const note of notes) {
-    items.push({ key: `note:${note.id}`, kind: "note", token: `[[${note.title}]]`, title: note.title, subtitle: note.noteType });
+    items.push({ key: `note:${note.id}`, kind: "note", token: `[[note:${note.id}|${note.title}]]`, title: note.title, subtitle: note.noteType });
   }
   return items;
+}
+
+/** Parses `file:///path/to/file.ts:42` or `file:///path/to/file.ts#L42-L50` into `{ path, line }`. */
+export function parseFileLineUrl(url: string): { readonly path: string; readonly line?: number | undefined } {
+  const raw = url.startsWith("file://") ? url.slice("file://".length) : url;
+  let decoded = raw;
+  try {
+    decoded = decodeURI(raw);
+  } catch {
+    // Keep raw path when percent-encoding is malformed.
+  }
+  const hashLine = /^(.+?)#L(\d+)(?:-L?\d+)?$/iu.exec(decoded);
+  if (hashLine?.[1] && hashLine[2]) {
+    const line = Number.parseInt(hashLine[2], 10);
+    return { path: hashLine[1], ...(line > 0 ? { line } : {}) };
+  }
+  const colonLine = /^(.+?):(\d+)(?::\d+)?$/u.exec(decoded);
+  if (colonLine?.[1] && colonLine[2]) {
+    const line = Number.parseInt(colonLine[2], 10);
+    return { path: colonLine[1], ...(line > 0 ? { line } : {}) };
+  }
+  return { path: decoded };
+}
+
+const DESTRUCTIVE_PERMISSION_RE =
+  /(?:\brm\s+-[a-z]*r[a-z]*f|\brm\s+-rf\b|\bgit\s+push\s+(?:--force|-f\b|--force-with-lease)|\bgit\s+reset\s+--hard\b|\bgit\s+clean\s+-[a-z]*f|\bsudo\b|\bmkfs\b|\bdd\s+if=|\bchmod\s+-R\s+777\b|\bdrop\s+(?:table|database)\b|\btruncate\s+table\b|\bkillall\b|\bshutdown\b|\breboot\b)/iu;
+
+/** Flags high-risk destructive shell/tool permission requests so the card renders explicit risk affordances. */
+export function classifyPermissionRisk(tool: string, summary?: string | null, input?: string | null): "high" | "normal" {
+  const combined = `${tool} ${summary ?? ""} ${input ?? ""}`;
+  return DESTRUCTIVE_PERMISSION_RE.test(combined) ? "high" : "normal";
+}
+
+/** Formats a concise human-readable scope rule for `allowAlways` permission grants. */
+export function formatPermissionScope(tool: string, summary?: string | null, input?: string | null): string {
+  const trimmedSummary = summary?.trim() ?? "";
+  if (trimmedSummary.length > 0) {
+    const firstLine = trimmedSummary.split("\n")[0]?.trim() ?? trimmedSummary;
+    const clipped = firstLine.length > 48 ? `${firstLine.slice(0, 47)}…` : firstLine;
+    return `${tool} (${clipped})`;
+  }
+  if (input !== undefined && input !== null && input.length > 0) {
+    try {
+      const parsed: unknown = JSON.parse(input);
+      if (parsed !== null && typeof parsed === "object" && !Array.isArray(parsed)) {
+        const entries = new Map<string, unknown>(Object.entries(parsed));
+        const target: unknown = entries.get("command") ?? entries.get("CommandLine") ?? entries.get("path") ?? entries.get("file_path") ?? entries.get("Path");
+        if (typeof target === "string" && target.trim().length > 0) {
+          const text = target.trim();
+          const clipped = text.length > 48 ? `${text.slice(0, 47)}…` : text;
+          return `${tool} (${clipped})`;
+        }
+      }
+    } catch {
+      // Ignore malformed JSON payloads.
+    }
+  }
+  return tool;
 }

@@ -20,6 +20,7 @@ import { workbenchClock } from "../../../infra/base/format";
 import { channelOf, defaultOf } from "../../../infra/channelMeta";
 import { orchestratorMood, useBoardSlice, useCollabSlice, useSessionsSlice } from "../../../infra/frame";
 import { ready, settingsQuery, useQuery } from "../../../infra/query";
+import { fixOf } from "../../../infra/readiness";
 import { Link as A, useRouter } from "../../../infra/router";
 import { useLatest } from "../../../infra/state/atom";
 import { useIntents } from "../../../infra/state/intent";
@@ -216,6 +217,11 @@ export function Members(props: { channel: Channel }) {
 export function ThreadPane(props: { thread: Channel; point: number | undefined; onClose: () => void }) {
   const board = useBoardSlice();
   const sessionsSlice = useSessionsSlice();
+  const settingsQueryState = useQuery(settingsQuery);
+  const lacks = computed(() => {
+    const readiness = ready(settingsQueryState, undefined)?.readiness.orchestrator;
+    return readiness?.ready === false ? fixOf(readiness.missing) : undefined;
+  });
   const notifies = useIntents(notifySet);
   const now = useNow();
   const sessions = () => sessionsSlice()?.sessions ?? [];
@@ -258,8 +264,12 @@ export function ThreadPane(props: { thread: Channel; point: number | undefined; 
         <BarButton icon="close" size={16} testid="thread-close" label={t("web.channel.closeThread")} onPress={() => props.onClose()} />
       </View>
       <FileDrop channel={props.thread}>
-        <MessageList channel={props.thread} point={props.point} emptyText={t("web.channel.threadEmpty")} />
-        <Composer channel={props.thread} placeholder={session() ? t("web.channel.sayInThread", { name: session()?.name ?? "" }) : t("web.channel.reply")} />
+        <MessageList channel={props.thread} point={props.point} unavailable={lacks() !== undefined} emptyText={t("web.channel.threadEmpty")} />
+        <Composer
+          channel={props.thread}
+          unavailable={lacks()}
+          placeholder={session() ? t("web.channel.sayInThread", { name: session()?.name ?? "" }) : t("web.channel.reply")}
+        />
       </FileDrop>
     </View>
   );
@@ -273,9 +283,26 @@ export function ChannelSidePane(props: {
   onClose?: (() => void) | undefined;
 }) {
   const chat = useMarkedChat();
+  const settingsQueryState = useQuery(settingsQuery);
+  const lacks = computed(() => {
+    const readiness = ready(settingsQueryState, undefined)?.readiness.orchestrator;
+    return readiness?.ready === false ? fixOf(readiness.missing) : undefined;
+  });
+  const pickedChannel = signal<string | undefined>(undefined);
+  const channelOptions = computed(() =>
+    topsOf(chat()).map((c) => ({
+      value: c.id,
+      label: channelLabel(c),
+    })),
+  );
   const shown = computed(() => {
     const c = chat();
     if (!c) return undefined;
+    const picked = pickedChannel();
+    if (picked) {
+      const found = channelOf(c, picked);
+      if (found) return found;
+    }
     if (props.channel) {
       const found = channelOf(c, props.channel);
       if (found) return found;
@@ -298,18 +325,49 @@ export function ChannelSidePane(props: {
           {() => (
             <View testID="note-chat-pane" class="min-h-0 min-w-0 flex-1">
               <View desktop={{ windowDrag: true }} class="h-11 shrink-0 flex-row items-center justify-between gap-1.5 border-b border-line px-2.5">
-                <A href={href()} testID="note-message" class="min-w-0 flex-1 flex-row items-center gap-1.5 rounded-md px-1.5 py-1 hover:bg-hover">
-                  <Icon name="chat" size={14} tone="muted" />
-                  <Text class="min-w-0 flex-1 truncate text-sm font-semibold text-ink">{channelLabel(c())}</Text>
-                  <Icon name="open" size={12} tone="muted" />
-                </A>
+                <If
+                  when={channelOptions().length > 1 && c().type !== "thread"}
+                  else={
+                    <A href={href()} testID="note-message" class="min-w-0 flex-1 flex-row items-center gap-1.5 rounded-md px-1.5 py-1 hover:bg-hover">
+                      <Icon name="chat" size={14} tone="muted" />
+                      <Text class="min-w-0 flex-1 truncate text-sm font-semibold text-ink">{channelLabel(c())}</Text>
+                      <Icon name="open" size={12} tone="muted" />
+                    </A>
+                  }
+                >
+                  <View class="min-w-0 flex-1 flex-row items-center gap-1">
+                    <Select
+                      label={t("web.channel.tab.chat")}
+                      value={c().id}
+                      options={channelOptions()}
+                      text="xs"
+                      class="min-w-0 flex-1"
+                      testid="note-rail-channel-select"
+                      onChange={(v) => pickedChannel.set(v)}
+                    />
+                    <A href={href()} testID="note-message" class="h-7 w-7 shrink-0 items-center justify-center rounded-md hover:bg-hover">
+                      <Icon name="open" size={13} tone="muted" />
+                    </A>
+                  </View>
+                </If>
                 <If when={props.onClose}>
                   <BarButton icon="close" size={14} testid="note-rail-close" label={t("web.note.page.railHide")} onPress={() => props.onClose?.()} />
                 </If>
               </View>
               <FileDrop channel={c()}>
-                <MessageList channel={c()} point={props.point} emptyText={t("web.channel.empty", { label: channelLabel(c()) })} />
-                <Composer channel={c()} replyTo={props.point} placeholder={t("web.channel.sendTo", { label: channelLabel(c()) })} />
+                <MessageList
+                  channel={c()}
+                  point={props.point}
+                  unavailable={lacks() !== undefined}
+                  surface="side"
+                  emptyText={t("web.channel.empty", { label: channelLabel(c()) })}
+                />
+                <Composer
+                  channel={c()}
+                  replyTo={props.point}
+                  unavailable={lacks()}
+                  placeholder={t(lacks() ? "web.channel.sendToPeople" : "web.channel.sendTo", { label: channelLabel(c()) })}
+                />
               </FileDrop>
             </View>
           )}

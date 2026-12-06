@@ -189,7 +189,7 @@ export function ToolCallCard(props: {
   useVdpNode({
     testId: untracked(() => `chat-tool-toggle-${props.step.seq}`),
     role: "tool-step",
-    onPress: () => setToggled(!(untracked(toggled) ?? false)),
+    onPress: () => setToggled(!untracked(open)),
   });
   // The server projects every tool call it sends (`ChatToolStepProjection`); until its entry lands the card shows the raw call.
   const target = computed(() => props.projected?.target);

@@ -638,6 +638,7 @@ where
         CustomNodeKind::Mermaid => vv_diagram()
             .source(node.text.clone())
             .interactive(true)
+            .streaming(streaming)
             .on_press(move |ev: &VvDiagramPressEvent| {
                 emit(BaseMarkdownEvent::DiagramPress(ev.clone()));
             })

@@ -115,7 +115,7 @@ function setMessageExpanded(id: string, open: boolean) {
   expandedMessages.set(next);
 }
 
-export function MessageBody(props: { m: ChatMessage }) {
+export function MessageBody(props: { m: ChatMessage; surface?: "page" | "side" | undefined }) {
   const says = useIntentRunner(chatSay);
   const long = signal(false);
   createEffect(
@@ -147,7 +147,9 @@ export function MessageBody(props: { m: ChatMessage }) {
             <View
               testID="message-body-fade"
               class="pointer-events-none absolute right-0 bottom-0 left-0 h-8"
-              style={{ backgroundImage: `linear-gradient(to bottom, ${mix("page", 0)}, ${tone("page")})` }}
+              style={{
+                backgroundImage: `linear-gradient(to bottom, ${mix(props.surface ?? "page", 0)}, ${tone(props.surface ?? "page")})`,
+              }}
             />
           </If>
         </View>
@@ -518,7 +520,7 @@ function Tool(props: { icon: IconName; size?: 14 | 16; label: string; testid: st
 }
 
 /** The row's tools; `shown` while the row is hovered, and while something they opened is. */
-export function MessageTools(props: { m: ChatMessage; inChannel: boolean; onEdit: () => void; shown: boolean }) {
+export function MessageTools(props: { m: ChatMessage; inChannel: boolean; replyChannel?: string | undefined; onEdit: () => void; shown: boolean }) {
   const router = useRouter();
   const collab = useCollabSlice();
   const menu = signal<ToolbarMenu>("closed");
@@ -543,6 +545,13 @@ export function MessageTools(props: { m: ChatMessage; inChannel: boolean; onEdit
     const link = messagePath(channelOf(collab()?.chat, props.m.channel), props.m.number);
     void act.run(async () => {
       await Clipboard.writeText(link);
+      toast(t("web.channel.more.copied"));
+    });
+  };
+  const copyText = () => {
+    if (!props.m.text) return;
+    void act.run(async () => {
+      await Clipboard.writeText(props.m.text);
       toast(t("web.channel.more.copied"));
     });
   };
@@ -614,7 +623,13 @@ export function MessageTools(props: { m: ChatMessage; inChannel: boolean; onEdit
           </View>
         </If>
         <Tool icon="react" testid="message-tool-react" label={t("web.channel.tools.react")} onPress={() => menu.set(picking() ? "closed" : "quickEmoji")} />
-        <Tool icon="reply" size={14} testid="message-tool-reply" label={t("web.channel.tools.reply")} onPress={() => drafts.reply(props.m.channel, props.m)} />
+        <Tool
+          icon="reply"
+          size={14}
+          testid="message-tool-reply"
+          label={t("web.channel.tools.reply")}
+          onPress={() => drafts.reply(props.replyChannel ?? props.m.channel, props.m)}
+        />
         <If when={props.inChannel}>
           <Tool
             icon="thread"
@@ -648,6 +663,7 @@ export function MessageTools(props: { m: ChatMessage; inChannel: boolean; onEdit
             },
             { key: "promote-issue", label: t("web.channel.more.promoteIssue"), icon: "issues", onSelect: promoteIssue },
             { key: "save-note", label: t("web.channel.more.saveNote"), icon: "notes", onSelect: () => menu.set("saveNote") },
+            ...(props.m.text ? [{ key: "copy-text", label: t("web.base.rich.copy"), icon: "copy" as const, onSelect: copyText }] : []),
             { key: "copy-link", label: t("web.channel.more.copyLink"), icon: "copy", onSelect: copyLink },
             { key: "mark-unread", label: t("web.channel.more.markUnread"), icon: "show", onSelect: unread },
             { key: "delete", label: verb("delete"), icon: "delete", danger: true, onSelect: () => menu.set("confirmDelete") },

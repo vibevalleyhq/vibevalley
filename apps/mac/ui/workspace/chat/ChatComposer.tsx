@@ -107,6 +107,7 @@ export function ChatComposer(props: {
   readonly currentAgent?: WorkspaceAgentOption | undefined;
   readonly currentRuntime: WorkspaceRuntimeOption | undefined;
   readonly currentRuntimeLabel: string;
+  readonly supportsSteer?: boolean | undefined;
   readonly model: string;
   readonly currentModels: readonly RuntimeModelOption[];
   readonly modelsLoading?: boolean | undefined;
@@ -455,7 +456,9 @@ export function ChatComposer(props: {
           accessibilityLabel={t("web.shell.chat.title")}
           placeholder={
             props.effectivePhase === "working"
-              ? t("web.shell.chat.steerPlaceholder")
+              ? props.supportsSteer === false
+                ? t("web.shell.chat.queuePlaceholder")
+                : t("web.shell.chat.steerPlaceholder")
               : t("web.shell.chat.composerPlaceholder", { runtime: props.currentRuntimeLabel })
           }
           value={props.draft}
@@ -465,7 +468,7 @@ export function ChatComposer(props: {
           onPaste={(e) => props.onPasteFiles(e.files ?? [])}
           onFocus={() => props.onComposerFocusChange(true)}
           onBlur={() => props.onComposerFocusChange(false)}
-          class="max-h-36 min-h-12 w-full px-3 pt-2.5 pb-1 text-sm text-ink placeholder:text-faint"
+          class="max-h-52 min-h-12 w-full px-3 pt-2.5 pb-1 text-sm text-ink placeholder:text-faint"
         />
 
         <View class="h-9 flex-row items-center gap-1 px-2 pb-1.5">

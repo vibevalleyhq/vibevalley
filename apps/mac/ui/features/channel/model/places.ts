@@ -74,13 +74,14 @@ export interface LinkedMessage {
   readonly number: number;
 }
 
-const farmLink = /https?:\/\/([^/\s]+)\/chat(?:\/([0-9a-f-]{36}))?\?m=(\d+)/gu;
+const farmLink = /(?:https?:\/\/([^/\s]+)|(?:^|[\s([「『"'`]))\/chat(?:\/([0-9a-f-]{36}))?\?m=(\d+)/gu;
 
-/** Extracts up to 3 distinct internal chat message links; accepts explicit channel ids from any LAN/local host. */
+/** Extracts up to 3 distinct internal chat message links; accepts both absolute URLs and relative `/chat/...?m=N` links produced by "Copy link". */
 export function linkedMessages(text: string, chat: Chat | undefined, host: string): LinkedMessage[] {
   const out: LinkedMessage[] = [];
   for (const m of text.matchAll(farmLink)) {
-    const channel = m[2] ? channelOf(chat, m[2])?.id : m[1] === host ? defaultOf(chat)?.id : undefined;
+    const linkHost = m[1];
+    const channel = m[2] ? channelOf(chat, m[2])?.id : linkHost === undefined || linkHost === host ? defaultOf(chat)?.id : undefined;
     const number = Number(m[3]);
     if (channel && !out.some((l) => l.channel === channel && l.number === number)) out.push({ channel, number });
   }

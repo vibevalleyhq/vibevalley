@@ -9,7 +9,8 @@ use vibevalley_protocol::{
 };
 
 use crate::trajectory::{
-    chat_tool_entry, compute_telemetry, group_chat_steps_from, is_chat_hidden, latest_session_todos, project_chat_session, subagent_roots,
+    chat_tool_entry, compute_telemetry, group_chat_steps_from, group_chat_steps_from_with_roots, is_chat_hidden, latest_session_todos, parse_todo_checklist,
+    project_chat_session, subagent_roots,
 };
 
 /// The events of one watched session and the chat projection over them, kept so each new event costs only the tail it
@@ -62,10 +63,15 @@ impl ChatWatch {
     /// telemetry falls back on.
     pub fn apply(&mut self, event: &SessionEvent, latest_tokens: Option<&EventTokens>) -> ChatProjectionDelta {
         // A step that leaves a subagent group changes that group's item, which comes before the step.
-        let held_by = self
-            .visible_index(event.seq)
-            .map(|at| self.item_holding(&subagent_roots(&self.projection.visible_steps), at));
-        let dirty = match self.merge(event) {
+        // Skip scanning `subagent_roots` unless the existing step actually belonged to a subagent.
+        let held_by = self.visible_index(event.seq).and_then(|at| {
+            self.projection.visible_steps[at]
+                .under
+                .is_some()
+                .then(|| self.item_holding(&subagent_roots(&self.projection.visible_steps), at))
+        });
+        let merged = self.merge(event);
+        let dirty = match merged {
             Merged::Stale => None,
             Merged::Reshaped => {
                 self.rebuild(latest_tokens);
@@ -77,8 +83,27 @@ impl ChatWatch {
         let dirty = dirty.unwrap_or(visible_len);
         let feed_from = self.refeed(dirty, held_by);
         let tools_from = self.retool(dirty);
-        self.projection.latest_todos = latest_session_todos(&self.projection.visible_steps);
-        self.projection.telemetry = compute_telemetry(&self.events, latest_tokens, self.default_window);
+        if matches!(merged, Merged::Reshaped) {
+            self.projection.latest_todos = latest_session_todos(&self.projection.visible_steps);
+        } else if event.event_type() == SessionEventType::ToolCall {
+            if let Some(parsed) = parse_todo_checklist(event.seq, event.event_type(), event.tool(), event.input()) {
+                let replace = self.projection.latest_todos.as_ref().is_none_or(|cur| parsed.seq >= cur.seq);
+                if replace {
+                    self.projection.latest_todos = Some(parsed);
+                }
+            } else if self.projection.latest_todos.as_ref().is_some_and(|cur| cur.seq == event.seq) {
+                self.projection.latest_todos = latest_session_todos(&self.projection.visible_steps);
+            }
+        }
+        if matches!(merged, Merged::Reshaped)
+            || latest_tokens.is_some()
+            || matches!(
+                event.event_type(),
+                SessionEventType::LlmUsage | SessionEventType::UserMessage | SessionEventType::ToolCall | SessionEventType::ContextCompacted
+            )
+        {
+            self.projection.telemetry = compute_telemetry(&self.events, latest_tokens, self.default_window);
+        }
         ChatProjectionDelta {
             visible: ChatStepSplice {
                 from: dirty as u32,
@@ -212,7 +237,7 @@ impl ChatWatch {
         }
         let steps = &self.projection.visible_steps;
         let start = self.item_starts.get(item).copied().unwrap_or(0);
-        let (items, starts) = group_chat_steps_from(steps, start);
+        let (items, starts) = group_chat_steps_from_with_roots(steps, start, &roots);
         self.projection.feed_items.truncate(item);
         self.projection.feed_items.extend(items);
         self.item_starts.truncate(item);

@@ -124,6 +124,14 @@ fn visible_plain_code(code: &str, max_lines: Option<usize>) -> String {
     }
 }
 
+#[derive(PartialEq)]
+struct HighlightSlot {
+    gen_id: u64,
+    is_dark: bool,
+    source: SharedString,
+    highlighted: Arc<HighlightedCode>,
+}
+
 /// Syntax-highlighted fenced code block rendered natively via `vibevalley-shiki` (`vibevalley-onig`).
 ///
 /// Tracks the surface's light/dark appearance reactively, folds long blocks past `foldLines`
@@ -134,7 +142,7 @@ pub fn VvCodeBlock(props: VvCodeBlockProps, cx: Scope<VvCodeBlockEvent>) -> impl
     let folded = signal(true);
     let copied = signal(false);
     let copy_seq = signal(0u64);
-    let async_result: Signal<Option<(u64, Arc<HighlightedCode>)>> = signal(None);
+    let async_result: Signal<Option<HighlightSlot>> = signal(None);
     let generation = signal(0u64);
     let latest_gen = Arc::new(AtomicU64::new(0));
 
@@ -154,7 +162,9 @@ pub fn VvCodeBlock(props: VvCodeBlockProps, cx: Scope<VvCodeBlockEvent>) -> impl
             return;
         }
 
-        async_result.set(None);
+        // Preserve any previous matching-theme highlighted prefix while the worker tokenizes
+        // the updated text so streaming code blocks never flash back to unhighlighted plain text.
+        let code_snapshot = code.clone();
         let code_owned = code.to_string();
         let lang_owned = lang.map(|s| s.to_string());
         let job_latest_gen = Arc::clone(&effect_latest_gen);
@@ -166,7 +176,12 @@ pub fn VvCodeBlock(props: VvCodeBlockProps, cx: Scope<VvCodeBlockEvent>) -> impl
             if let Some(highlighted) = highlighted
                 && generation.get_untracked() == next_gen
             {
-                async_result.set(Some((next_gen, highlighted)));
+                async_result.set(Some(HighlightSlot {
+                    gen_id: next_gen,
+                    is_dark,
+                    source: code_snapshot,
+                    highlighted,
+                }));
             }
         });
     });
@@ -259,16 +274,22 @@ pub fn VvCodeBlock(props: VvCodeBlockProps, cx: Scope<VvCodeBlockEvent>) -> impl
         let fold_limit = props.fold_lines.get();
         let collapsed = is_long() && folded.get();
 
-        let highlighted = if should_offload_highlight(code.as_str()) {
-            let current_gen = generation.get_untracked();
-            async_result
-                .with(|slot| match slot {
-                    Some((gen_id, res)) if *gen_id == current_gen => Some(Arc::clone(res)),
-                    Some(_) | None => None,
+        let (highlighted, streaming_tail): (Option<Arc<HighlightedCode>>, Option<&str>) = if should_offload_highlight(code.as_str()) {
+            if let Some(hit) = cached_highlight_code_arc(code.as_str(), lang.as_deref(), is_dark) {
+                (Some(hit), None)
+            } else {
+                let current_gen = generation.get_untracked();
+                async_result.with(|slot| match slot {
+                    Some(entry) if entry.gen_id == current_gen && entry.is_dark == is_dark => (Some(Arc::clone(&entry.highlighted)), None),
+                    Some(entry) if entry.is_dark == is_dark && code.as_str().starts_with(entry.source.as_str()) => {
+                        let tail = &code.as_str()[entry.source.len()..];
+                        (Some(Arc::clone(&entry.highlighted)), (!tail.is_empty()).then_some(tail))
+                    }
+                    Some(_) | None => (None, None),
                 })
-                .or_else(|| cached_highlight_code_arc(code.as_str(), lang.as_deref(), is_dark))
+            }
         } else {
-            Some(highlight_code_arc(code.as_str(), lang.as_deref(), is_dark))
+            (Some(highlight_code_arc(code.as_str(), lang.as_deref(), is_dark)), None)
         };
 
         let visible_lines = collapsed.then_some(fold_limit as usize);
@@ -276,13 +297,27 @@ pub fn VvCodeBlock(props: VvCodeBlockProps, cx: Scope<VvCodeBlockEvent>) -> impl
         let code_text = match highlighted {
             Some(res) if res.highlighted => {
                 let base_fg = res.fg.map(shiki_rgba_to_hsla).unwrap_or(palette.code_ink);
+                let mut children = render_highlighted_spans(&res, visible_lines);
+                if let Some(tail) = streaming_tail {
+                    let shown = res.lines.len();
+                    let remaining = visible_lines.map(|cap| cap.saturating_sub(shown));
+                    if remaining.is_none_or(|r| r > 0) {
+                        let tail_text = match remaining {
+                            None => tail.to_owned(),
+                            Some(cap) => tail.lines().take(cap).collect::<Vec<_>>().join("\n"),
+                        };
+                        if !tail_text.is_empty() {
+                            children.push(text(tail_text).into_element());
+                        }
+                    }
+                }
                 text("")
                     .font_family(CODE_FONT_MONO)
                     .text_size(px(12.0))
                     .line_height(px(CODE_LINE_HEIGHT))
                     .text_color(base_fg)
                     .when(selectable, |t| t.select_text())
-                    .children(render_highlighted_spans(&res, visible_lines))
+                    .children(children)
             }
             Some(_) | None => text(visible_plain_code(code.as_str(), visible_lines))
                 .font_family(CODE_FONT_MONO)

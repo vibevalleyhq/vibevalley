@@ -4504,11 +4504,15 @@ export const catalogs = {
         interactionConfirm: "确认并继续",
         interactionDecline: "拒绝",
         permissionBadge: "工具权限请求",
+        permissionRiskHigh: "高危操作 · 请审慎确认",
+        permissionScopeHint: "放行范围：{scope}",
         permissionAllowOnce: "仅允许本次",
         permissionAllowSession: "本会话始终允许",
         permissionDeny: "拒绝",
         composerPlaceholder: "向 {runtime} 提问或下达改动任务… (Enter 发送，Shift+Enter 换行)",
         steerPlaceholder: "继续输入或补充指令…",
+        queuePlaceholder: "继续输入，将在当前轮次完成后发送…",
+        streamingUnread: "正在输出新内容",
         send: "发送",
         steer: "插入引导",
         stop: "停止",
@@ -9392,11 +9396,15 @@ export const catalogs = {
         interactionConfirm: "Confirm & continue",
         interactionDecline: "Decline",
         permissionBadge: "Tool permission request",
+        permissionRiskHigh: "High risk · review carefully",
+        permissionScopeHint: "Scope: {scope}",
         permissionAllowOnce: "Allow once",
         permissionAllowSession: "Allow for session",
         permissionDeny: "Deny",
         composerPlaceholder: "Ask {runtime} or describe a change… (Enter to send, Shift+Enter for newline)",
         steerPlaceholder: "Add instructions while running…",
+        queuePlaceholder: "Queue a follow-up for after this turn…",
+        streamingUnread: "New output streaming",
         send: "Send",
         steer: "Steer",
         stop: "Stop",
@@ -14091,6 +14099,8 @@ export interface Messages {
   "web.shell.chat.permissionDeny": undefined;
   "web.shell.chat.permissionDenyReasonPlaceholder": undefined;
   "web.shell.chat.permissionMode": undefined;
+  "web.shell.chat.permissionRiskHigh": undefined;
+  "web.shell.chat.permissionScopeHint": { readonly scope: string | number };
   "web.shell.chat.planApprove": undefined;
   "web.shell.chat.planApproved": undefined;
   "web.shell.chat.planBadge": undefined;
@@ -14099,6 +14109,7 @@ export interface Messages {
   "web.shell.chat.planKeepPlaceholder": undefined;
   "web.shell.chat.planKept": undefined;
   "web.shell.chat.planWaiting": undefined;
+  "web.shell.chat.queuePlaceholder": undefined;
   "web.shell.chat.refreshModels": undefined;
   "web.shell.chat.removeFile": { readonly name: string | number };
   "web.shell.chat.respondFailed": { readonly why: string | number };
@@ -14124,6 +14135,7 @@ export interface Messages {
   "web.shell.chat.steerTag": undefined;
   "web.shell.chat.stop": undefined;
   "web.shell.chat.stopFailed": { readonly why: string | number };
+  "web.shell.chat.streamingUnread": undefined;
   "web.shell.chat.subagentPrompt": undefined;
   "web.shell.chat.subagentResult": undefined;
   "web.shell.chat.taskHudBoundIssue": undefined;
