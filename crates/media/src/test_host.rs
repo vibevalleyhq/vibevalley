@@ -23,7 +23,7 @@ use crate::{AdmitOutcome, MediaBoxFuture, MediaHost, MediaJobAdmit, MediaJobPatc
 struct UnusedFetch;
 
 impl Fetch for UnusedFetch {
-    fn fetch_async(self: Arc<Self>, _request: Request, _cancel: CancellationToken) -> crate::MediaBoxFuture<'static, Result<Response, FetchError>> {
+    fn fetch(self: Arc<Self>, _request: Request, _cancel: CancellationToken) -> crate::MediaBoxFuture<'static, Result<Response, FetchError>> {
         Box::pin(async { Err(FetchError::Network("unused in media unit test".into())) })
     }
 }

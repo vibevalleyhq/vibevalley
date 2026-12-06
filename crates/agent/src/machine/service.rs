@@ -1,6 +1,4 @@
 use std::collections::HashMap;
-use std::future::Future;
-use std::pin::Pin;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
@@ -18,7 +16,7 @@ use vibevalley_protocol::{
     MachinePing, MachinePlatform, MachineRuntimeSummary, MachineStatus, MachineWireError, MachineWireFrame, Millis, RuntimeCapability,
 };
 
-pub type MachineBoxFuture<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
+pub use v_core::rt::BoxFuture as MachineBoxFuture;
 
 /// Narrow host port decoupling [`Machine`] from `Context`, `LiveState`, and `Storage`.
 pub trait MachineHost: Send + Sync + 'static {
@@ -27,7 +25,7 @@ pub trait MachineHost: Send + Sync + 'static {
     fn mark_dirty(&self, mask: SliceMask);
     fn upsert_live_machine(&self, machine: ProtocolMachine) -> bool;
     fn remove_live_machine(&self, machine_id: &str) -> bool;
-    fn read_attachment_bytes_async<'a>(&'a self, id: &'a str) -> MachineBoxFuture<'a, Result<(String, Vec<u8>), ApiError>>;
+    fn read_attachment_bytes<'a>(&'a self, id: &'a str) -> MachineBoxFuture<'a, Result<(String, Vec<u8>), ApiError>>;
 }
 
 /// Heartbeat interval advertised in `MachineHelloAck` and used by `gateway::http::machine_ws`.
@@ -288,7 +286,7 @@ impl Machine {
         let host = self.host.clone();
         self.host.task().spawn(
             async move {
-                let reply = match host.read_attachment_bytes_async(&req.attachment_id).await {
+                let reply = match host.read_attachment_bytes(&req.attachment_id).await {
                     Ok((mime, bytes)) => MachineAttachmentData {
                         request_id: req.request_id,
                         ok: true,

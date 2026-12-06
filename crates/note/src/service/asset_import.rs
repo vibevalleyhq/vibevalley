@@ -161,7 +161,7 @@ async fn load_source(mgr: &NoteManager, source: &AssetImportSource) -> Result<Lo
         AssetImportSource::Attachment(att_id) => {
             let (name, bytes) = mgr
                 .host
-                .read_attachment_for_import_async(att_id)
+                .read_attachment_for_import(att_id)
                 .await?
                 .ok_or_else(|| ApiError::new(BizCode::NotFound, format!("attachment not found: {att_id}")))?;
             let slug = Path::new(&name).file_stem().and_then(|s| s.to_str()).unwrap_or("attachment").to_owned();
@@ -173,7 +173,7 @@ async fn load_source(mgr: &NoteManager, source: &AssetImportSource) -> Result<Lo
             })
         }
         AssetImportSource::MediaJob(job_id) => {
-            let job = mgr.host.media_job_async(job_id).await?;
+            let job = mgr.host.media_job(job_id).await?;
             let MediaJob::MediaImageJob(img) = job else {
                 return Err(refused(format!("media job '{job_id}' is not an image job")));
             };
@@ -190,7 +190,7 @@ async fn load_source(mgr: &NoteManager, source: &AssetImportSource) -> Result<Lo
                 .ok_or_else(|| refused(format!("media job '{job_id}' has no output attachment")))?;
             let (_name, bytes) = mgr
                 .host
-                .read_attachment_for_import_async(&att.id)
+                .read_attachment_for_import(&att.id)
                 .await?
                 .ok_or_else(|| ApiError::new(BizCode::NotFound, format!("attachment not found: {}", att.id)))?;
             Ok(LoadedSource {

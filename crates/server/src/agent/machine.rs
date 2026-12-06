@@ -39,7 +39,7 @@ impl MachineHost for ServerMachineHost {
         self.ctx.live.remove_machine(id)
     }
 
-    fn read_attachment_bytes_async<'a>(&'a self, id: &'a str) -> MachineBoxFuture<'a, Result<(String, Vec<u8>), ApiError>> {
+    fn read_attachment_bytes<'a>(&'a self, id: &'a str) -> MachineBoxFuture<'a, Result<(String, Vec<u8>), ApiError>> {
         Box::pin(async move {
             let file = self.storage.file(id).await?;
             let bytes = tokio::fs::read(&file.path)

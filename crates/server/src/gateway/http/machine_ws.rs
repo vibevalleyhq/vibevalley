@@ -115,7 +115,7 @@ async fn handle_socket(
                             let bus_ref = bus.clone();
                             let tx = out_tx.clone();
                             conn_tasks.spawn_named("machine.ws.mcp_tunnel", async move {
-                                let resp = bus_ref.mcp_tunnel_async(srv.mcp(), req).await;
+                                let resp = bus_ref.mcp_tunnel(srv.mcp(), req).await;
                                 let _ = tx.send(MachineWireFrame::MachineMcpResponse(resp)).await;
                             });
                         }

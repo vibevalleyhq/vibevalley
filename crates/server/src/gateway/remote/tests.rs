@@ -120,18 +120,18 @@ async fn pairing_code_format_expiry_cap_and_rate_limit_work() {
 
     // Verify LAST_SEEN_THROTTLE_MS uses the injected clock deterministically.
     let first_seen = clock.now_ms();
-    RemoteAuth::verify_bearer_async(remote.clone(), paired.token.clone()).await.unwrap();
+    RemoteAuth::verify_bearer(remote.clone(), paired.token.clone()).await.unwrap();
     let dev = ctx.service.remote.find_device_by_id(&paired.device.id).await.unwrap().unwrap();
     assert_eq!(dev.last_seen_at, Some(first_seen));
 
     clock.advance(Duration::from_millis((LAST_SEEN_THROTTLE_MS - 1) as u64));
-    RemoteAuth::verify_bearer_async(remote.clone(), paired.token.clone()).await.unwrap();
+    RemoteAuth::verify_bearer(remote.clone(), paired.token.clone()).await.unwrap();
     let dev = ctx.service.remote.find_device_by_id(&paired.device.id).await.unwrap().unwrap();
     assert_eq!(dev.last_seen_at, Some(first_seen));
 
     clock.advance(Duration::from_millis(1));
     let refreshed_seen = clock.now_ms();
-    RemoteAuth::verify_bearer_async(remote.clone(), paired.token.clone()).await.unwrap();
+    RemoteAuth::verify_bearer(remote.clone(), paired.token.clone()).await.unwrap();
     let dev = ctx.service.remote.find_device_by_id(&paired.device.id).await.unwrap().unwrap();
     assert_eq!(dev.last_seen_at, Some(refreshed_seen));
 
@@ -150,7 +150,7 @@ async fn pairing_code_format_expiry_cap_and_rate_limit_work() {
             .await
             .unwrap();
         assert_eq!(res.device.platform, platform);
-        let verified = RemoteAuth::verify_bearer_async(remote.clone(), res.token).await.unwrap();
+        let verified = RemoteAuth::verify_bearer(remote.clone(), res.token).await.unwrap();
         assert_eq!(verified.scope, default_scope_for_platform(platform));
     }
 
@@ -208,18 +208,18 @@ async fn verify_bearer_async_reads_wal_read_pool_while_writer_holds_transaction(
         .await
         .unwrap();
 
-    // Prime last_seen_cache so the next verify_bearer_async is pure read_pool.
-    let first = RemoteAuth::verify_bearer_async(remote.clone(), exchanged.token.clone()).await.unwrap();
+    // Prime last_seen_cache so the next verify_bearer is pure read_pool.
+    let first = RemoteAuth::verify_bearer(remote.clone(), exchanged.token.clone()).await.unwrap();
     assert_eq!(first.device_id, exchanged.device.id);
 
-    // Hold an open write transaction while verify_bearer_async runs.
+    // Hold an open write transaction while verify_bearer runs.
     let tx = ctx.service.begin_tx().await.unwrap();
     let second = v_core::task::timeout(
         std::time::Duration::from_secs(2),
-        RemoteAuth::verify_bearer_async(remote.clone(), exchanged.token.clone()),
+        RemoteAuth::verify_bearer(remote.clone(), exchanged.token.clone()),
     )
     .await
-    .expect("verify_bearer_async must not block on write_conn")
+    .expect("verify_bearer must not block on write_conn")
     .unwrap();
     assert_eq!(second.device_id, exchanged.device.id);
     ctx.service.rollback_tx(tx).await.unwrap();
@@ -320,7 +320,7 @@ async fn enable_pair_and_token_auth_work_without_tailscale() {
     assert_eq!(exchanged.device.scope, SCOPE_REMOTE_CLIENT);
     assert!(exchanged.device.expires_at.is_some());
 
-    let identity = RemoteAuth::verify_bearer_async(remote.clone(), exchanged.token.clone()).await.unwrap();
+    let identity = RemoteAuth::verify_bearer(remote.clone(), exchanged.token.clone()).await.unwrap();
     assert_eq!(identity.device_id, exchanged.device.id);
     assert_eq!(identity.scope, SCOPE_REMOTE_CLIENT);
 
@@ -345,12 +345,12 @@ async fn enable_pair_and_token_auth_work_without_tailscale() {
     let did = params["did"].clone();
     let exp: i64 = params["exp"].parse().unwrap();
     let sig = params["sig"].clone();
-    let verified = RemoteAuth::verify_signed_media_url_async(remote.clone(), "/api/v1/attachment/att_123".into(), did.clone(), exp, sig.clone())
+    let verified = RemoteAuth::verify_signed_media_url(remote.clone(), "/api/v1/attachment/att_123".into(), did.clone(), exp, sig.clone())
         .await
         .unwrap();
     assert_eq!(verified.device_id, exchanged.device.id);
     assert!(
-        RemoteAuth::verify_signed_media_url_async(remote.clone(), "/api/v1/attachment/att_other".into(), did.clone(), exp, sig.clone())
+        RemoteAuth::verify_signed_media_url(remote.clone(), "/api/v1/attachment/att_other".into(), did.clone(), exp, sig.clone())
             .await
             .is_err(),
         "signed URL must be bound to its exact resource path"
@@ -361,19 +361,19 @@ async fn enable_pair_and_token_auth_work_without_tailscale() {
     let rotated = remote.rotate_device_token(&principal).await.unwrap();
     assert_ne!(rotated.token, exchanged.token);
     assert!(rotated.device.expires_at.unwrap() > exchanged.device.expires_at.unwrap());
-    assert!(RemoteAuth::verify_bearer_async(remote.clone(), exchanged.token).await.is_err());
-    assert!(RemoteAuth::verify_bearer_async(remote.clone(), rotated.token.clone()).await.is_ok());
+    assert!(RemoteAuth::verify_bearer(remote.clone(), exchanged.token).await.is_err());
+    assert!(RemoteAuth::verify_bearer(remote.clone(), rotated.token.clone()).await.is_ok());
 
     // Advancing past the signed URL TTL invalidates the signed URL; advancing past device TTL invalidates the Bearer token.
     assert!(
-        RemoteAuth::verify_signed_media_url_async(remote.clone(), "/api/v1/attachment/att_123".into(), did, exp, sig)
+        RemoteAuth::verify_signed_media_url(remote.clone(), "/api/v1/attachment/att_123".into(), did, exp, sig)
             .await
             .is_err(),
         "signed URL must fail after its short TTL expires"
     );
     clock.advance(std::time::Duration::from_secs(91 * 24 * 60 * 60));
     assert!(
-        RemoteAuth::verify_bearer_async(remote.clone(), rotated.token).await.is_err(),
+        RemoteAuth::verify_bearer(remote.clone(), rotated.token).await.is_err(),
         "expired device token must be rejected"
     );
 

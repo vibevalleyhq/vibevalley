@@ -4,7 +4,7 @@ use super::{Error, Read, Result, Signal, Task, TaskStatus, Tx, id};
 
 impl Read<'_> {
     pub async fn task(&self, id: &str) -> Result<Task> {
-        self.ops.task_async(id).await?.ok_or_else(|| Error::Missing(id.into()))
+        self.ops.task(id).await?.ok_or_else(|| Error::Missing(id.into()))
     }
 
     pub async fn task_by_dedup(&self, owner: &str, key: &str) -> Result<Option<Task>> {
@@ -12,7 +12,7 @@ impl Read<'_> {
     }
 
     pub async fn tasks_by_conversation(&self, id: &str) -> Result<Vec<Task>> {
-        self.ops.tasks_by_conversation_async(id).await
+        self.ops.tasks_by_conversation(id).await
     }
 
     pub async fn children(&self, owner: &str) -> Result<Vec<Task>> {
@@ -52,7 +52,7 @@ impl Tx<'_> {
         if t.restart_limit == 0 {
             t.restart_limit = 5;
         }
-        self.write.insert_task_async(&t).await?;
+        self.write.insert_task(&t).await?;
         self.tasks_changed = true;
         Ok((t, false))
     }
@@ -71,7 +71,7 @@ impl Tx<'_> {
         }
         let key = key.unwrap_or("");
         if !key.is_empty()
-            && let Some(previous) = self.ops.signal_by_key_async(task, name, key).await?
+            && let Some(previous) = self.ops.signal_by_key(task, name, key).await?
         {
             return Ok((previous, true));
         }
@@ -85,12 +85,12 @@ impl Tx<'_> {
             consumed_at_ms: 0,
             created_at_ms: self.now_ms,
         };
-        let inserted = self.write.insert_signal_async(&signal).await?;
+        let inserted = self.write.insert_signal(&signal).await?;
         self.tasks_changed = true;
         Ok((inserted, false))
     }
 
     pub async fn consume_first_signal(&mut self, task: &str, name: &str) -> Result<Option<Signal>> {
-        self.write.consume_first_signal_async(task, name, self.now_ms).await
+        self.write.consume_first_signal(task, name, self.now_ms).await
     }
 }

@@ -233,7 +233,7 @@ mod tests {
         assert_eq!(missing.biz_code, BizCode::NotFound);
 
         // Closed issue refuses new comments.
-        board.move_to_async(&issue.id, IssueStatus::Done, None).await.unwrap();
+        board.move_to(&issue.id, IssueStatus::Done, None).await.unwrap();
         let closed_err = board
             .create_comment(
                 Caller::User,

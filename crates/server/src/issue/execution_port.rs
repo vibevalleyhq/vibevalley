@@ -82,7 +82,7 @@ pub trait IssueAfterRoundHook: Send + Sync {
 
 /// Narrow port decoupling [`Board`] work-item operations from concrete session execution.
 pub trait IssueExecutionPort: Send + Sync {
-    /// Whether direct `Board::move_to_async` / `tell_async` calls should immediately
+    /// Whether direct `Board::move_to` / `tell` calls should immediately
     /// dispatch a session run. Pure work-item boards (e.g. [`NoopIssueExecutionPort`])
     /// return `false` so work-item mutations run without an attached runtime.
     fn supports_direct_dispatch(&self) -> bool {

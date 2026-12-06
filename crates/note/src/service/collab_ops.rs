@@ -427,7 +427,7 @@ impl NoteManager {
     }
 
     pub(super) async fn human_touched_paths(&self, note_id: &str) -> Result<HashSet<String>, ApiError> {
-        let row = self.host.get_note_async(note_id).await?;
+        let row = self.host.get_note(note_id).await?;
         Ok(row
             .map(|r| r.human_touched_paths.into_iter().filter(|p| p != "manifest.json").collect())
             .unwrap_or_default())
@@ -476,7 +476,7 @@ impl NoteManager {
 
     pub async fn suggestions(&self, id: &str) -> Result<Vec<Suggestion>, ApiError> {
         let _ = self.row(id).await?;
-        let stored = self.host.stored_suggestions_async(id, SUGGESTIONS_LIMIT).await?;
+        let stored = self.host.stored_suggestions(id, SUGGESTIONS_LIMIT).await?;
         Ok(stored.into_iter().map(|s| s.wire).collect())
     }
 
@@ -549,7 +549,7 @@ impl NoteManager {
             end_offset: req.end_offset,
         };
         self.host
-            .add_suggestion_async(&StoredSuggestion {
+            .add_suggestion(&StoredSuggestion {
                 wire: suggestion.clone(),
                 origin: Some(commit_meta_for_actor(actor, req.change.summary.clone(), at).origin),
             })
@@ -557,7 +557,7 @@ impl NoteManager {
 
         let all = self
             .host
-            .stored_suggestions_async(&row.id, SUGGESTIONS_LIMIT)
+            .stored_suggestions(&row.id, SUGGESTIONS_LIMIT)
             .await?
             .into_iter()
             .map(|s| s.wire)
@@ -572,7 +572,7 @@ impl NoteManager {
                 let ty = ctx.row.note_type;
                 let stored = self
                     .host
-                    .stored_suggestion_async(&req.suggestion)
+                    .stored_suggestion(&req.suggestion)
                     .await?
                     .filter(|s| s.wire.note_id == req.id)
                     .ok_or_else(|| refused(t("server.note.suggestion.missing", &[("id", req.suggestion.as_str().into())])))?;
@@ -694,7 +694,7 @@ impl NoteManager {
     async fn finish_suggestion_resolution(&self, note_id: &str, suggestion_id: &str) -> Result<Suggestion, ApiError> {
         let all = self
             .host
-            .stored_suggestions_async(note_id, SUGGESTIONS_LIMIT)
+            .stored_suggestions(note_id, SUGGESTIONS_LIMIT)
             .await?
             .into_iter()
             .map(|s| s.wire)
@@ -702,7 +702,7 @@ impl NoteManager {
         self.emit_suggestions(note_id, all);
 
         self.host
-            .stored_suggestion_async(suggestion_id)
+            .stored_suggestion(suggestion_id)
             .await?
             .map(|s| s.wire)
             .ok_or_else(|| refused(t("server.note.suggestion.missing", &[("id", suggestion_id.into())])))
@@ -712,7 +712,7 @@ impl NoteManager {
         let _ = self.row(id).await?;
         let stored = self
             .host
-            .stored_suggestion_async(suggestion_id)
+            .stored_suggestion(suggestion_id)
             .await?
             .filter(|s| s.wire.note_id == id)
             .ok_or_else(|| refused(t("server.note.suggestion.missing", &[("id", suggestion_id.into())])))?;
@@ -720,9 +720,7 @@ impl NoteManager {
             return Err(refused("Suggestion is already resolved"));
         }
         let at = self.host.now();
-        self.host
-            .resolve_suggestion_async(suggestion_id, SuggestionStatus::Rejected, at, resolver)
-            .await?;
+        self.host.resolve_suggestion(suggestion_id, SuggestionStatus::Rejected, at, resolver).await?;
 
         self.finish_suggestion_resolution(id, suggestion_id).await
     }
@@ -925,7 +923,7 @@ impl NoteManager {
 
         let parsed_links_fork = Self::extract_note_parsed_links(&new_id, &new_title, ty, &forked_files);
         self.host
-            .create_note_async(NoteCreateCommit {
+            .create_note(NoteCreateCommit {
                 note: new_row,
                 version: ver,
                 doc_snapshot: forked_bytes,
@@ -992,7 +990,7 @@ impl NoteManager {
         let vv = doc.version_vector();
         let compacted = doc.compact_shallow_snapshot().internal_ctx("collab compact")?;
         let at = self.host.now();
-        self.host.upsert_collab_snapshot_async(&row.id, &compacted, at).await?;
+        self.host.upsert_collab_snapshot(&row.id, &compacted, at).await?;
         self.collab_cache
             .mark_flushed_and_shrink(&row.id, &vv, &compacted, at)
             .internal_ctx("collab compact shrink")?;
@@ -1137,7 +1135,7 @@ impl NoteManager {
 
         let mut last_seq = after;
         if row.seq > after {
-            let changes = self.host.file_changes_after_async(&row.id, after, CHANGE_EVENT_HISTORY_LIMIT + 1).await?;
+            let changes = self.host.file_changes_after(&row.id, after, CHANGE_EVENT_HISTORY_LIMIT + 1).await?;
             if changes.len() > CHANGE_EVENT_HISTORY_LIMIT as usize {
                 let _ = sink.send(&NoteEvent::Reset {});
                 last_seq = row.seq;

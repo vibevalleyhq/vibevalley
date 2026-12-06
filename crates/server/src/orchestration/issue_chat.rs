@@ -683,7 +683,7 @@ mod tests {
         assert_eq!(board.list_comments(&issue.id, None, None).await.unwrap().len(), 1);
 
         // Moving Backlog -> Todo is pure status tracking (Move::Track) with zero implicit session spawn.
-        let mv = board.move_to_async(&issue.id, vibevalley_protocol::IssueStatus::Todo, None).await.unwrap();
+        let mv = board.move_to(&issue.id, vibevalley_protocol::IssueStatus::Todo, None).await.unwrap();
         assert_eq!(mv, vibevalley_core::Move::Track);
         assert_eq!(board.get(&issue.id).await.unwrap().status, vibevalley_protocol::IssueStatus::Todo);
         assert!(board.get(&issue.id).await.unwrap().latest_session_id().is_none());

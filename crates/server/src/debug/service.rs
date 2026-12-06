@@ -274,7 +274,7 @@ impl DebugKit {
     ) {
         let mut host = self.read_host_payload(redactor, prior_redactions);
         let probe = self.sources.runtime_probe();
-        let snap = self.sources.state_snapshot_async().await;
+        let snap = self.sources.state_snapshot().await;
         let metrics = extract_state_metrics(&snap);
         let raw_sessions = extract_graph_sessions(&snap.issues, &snap.sessions, &probe.orchestrator_ids);
         let active_clients = host.clients.len() as u32;
@@ -338,7 +338,7 @@ impl DebugKit {
 
     pub async fn trajectory_list(&self) -> Result<Vec<DebugTrajectorySummary>, ApiError> {
         self.ensure_enabled()?;
-        let snap = self.sources.state_snapshot_async().await;
+        let snap = self.sources.state_snapshot().await;
         let index = trajectory::extract_trajectory_index(&snap.issues, &snap.sessions);
         let probe = self.sources.runtime_probe();
         let redactor = Redactor::from_setting(&self.setting);
@@ -352,7 +352,7 @@ impl DebugKit {
         if !trajectory::is_safe_id(id) {
             return Err(ApiError::new(BizCode::InvalidInput, "invalid trajectory id"));
         }
-        let snap = self.sources.state_snapshot_async().await;
+        let snap = self.sources.state_snapshot().await;
         let meta = trajectory::extract_session_meta(&snap.issues, &snap.sessions, id);
         let probe = self.sources.runtime_probe();
         let redactor = Redactor::from_setting(&self.setting);
@@ -375,7 +375,7 @@ impl DebugKit {
         if !trajectory::is_safe_id(id) {
             return Err(ApiError::new(BizCode::InvalidInput, "invalid trajectory id"));
         }
-        let snap = self.sources.state_snapshot_async().await;
+        let snap = self.sources.state_snapshot().await;
         let meta = trajectory::extract_session_meta(&snap.issues, &snap.sessions, id);
         let probe = self.sources.runtime_probe();
         let redactor = Redactor::from_setting(&self.setting);
@@ -388,7 +388,7 @@ impl DebugKit {
         let mut count = 0u32;
         let host = self.read_host_payload(&redactor, &mut count);
         let probe = self.sources.runtime_probe();
-        let snap = self.sources.state_snapshot_async().await;
+        let snap = self.sources.state_snapshot().await;
         let raw_sessions = extract_graph_sessions(&snap.issues, &snap.sessions, &probe.orchestrator_ids);
         Ok(finish_graph(raw_sessions, host.clients, &redactor, &mut count))
     }

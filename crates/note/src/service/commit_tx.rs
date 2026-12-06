@@ -234,7 +234,7 @@ impl NoteManager {
 
         let dirty_issue = self
             .host
-            .commit_note_edit_async(NoteCommitInput {
+            .commit_note_edit(NoteCommitInput {
                 note_id: row.id.clone(),
                 note_type: ty,
                 new_seq,

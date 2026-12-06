@@ -109,7 +109,7 @@ async fn authenticate_parts(state: &HttpState, parts: &Parts, allow_signed_query
                 vibevalley_core::i18n::t("server.remote.unauthorized", &[]),
             ));
         };
-        let identity = auth.verify_bearer_async(token.to_string()).await?;
+        let identity = auth.verify_bearer(token.to_string()).await?;
         return Ok(CallerContext {
             caller: Caller::Remote,
             principal: CallerPrincipal::RemoteDevice {
@@ -138,7 +138,7 @@ async fn authenticate_parts(state: &HttpState, parts: &Parts, allow_signed_query
                     vibevalley_core::i18n::t("server.remote.unauthorized", &[]),
                 ));
             };
-            let identity = auth.verify_signed_media_url_async(normalized_path.to_string(), did, exp, sig).await?;
+            let identity = auth.verify_signed_media_url(normalized_path.to_string(), did, exp, sig).await?;
             if identity.device_id == "local" {
                 if state.is_remote || !from_the_farm(&parts.headers) {
                     return Err(ApiError::new(BizCode::Forbidden, "forbidden"));
@@ -269,7 +269,7 @@ impl FromRequestParts<HttpState> for MachineAuth {
             .remote
             .ok_or_else(|| HttpError::new(BizCode::Unauthorized, vibevalley_core::i18n::t("server.remote.unauthorized", &[])))?;
 
-        let identity = auth.verify_bearer_async(token.to_string()).await?;
+        let identity = auth.verify_bearer(token.to_string()).await?;
         let ctx = principal_context(&CallerPrincipal::RemoteDevice {
             device_id: identity.device_id.clone(),
             scope: identity.scope.clone(),

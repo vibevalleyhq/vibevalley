@@ -9,10 +9,10 @@ use super::host::RuntimeBoxFuture;
 /// Narrow read-only repository lookup port for `runtime`.
 pub trait WorkspaceRepoResolver: Send + Sync + 'static {
     fn root(&self) -> &Path;
-    fn origin_url_async<'a>(&'a self, name: &'a str) -> RuntimeBoxFuture<'a, Option<String>>;
-    fn house_rules_async<'a>(&'a self) -> RuntimeBoxFuture<'a, String>;
-    fn infer_name_for_dir_async<'a>(&'a self, dir: &'a Path) -> RuntimeBoxFuture<'a, Option<String>>;
-    fn exists_async<'a>(&'a self, name: &'a str) -> RuntimeBoxFuture<'a, bool>;
+    fn origin_url<'a>(&'a self, name: &'a str) -> RuntimeBoxFuture<'a, Option<String>>;
+    fn house_rules<'a>(&'a self) -> RuntimeBoxFuture<'a, String>;
+    fn infer_name_for_dir<'a>(&'a self, dir: &'a Path) -> RuntimeBoxFuture<'a, Option<String>>;
+    fn exists<'a>(&'a self, name: &'a str) -> RuntimeBoxFuture<'a, bool>;
 }
 
 /// Errors returned by [`super::Runtime`].

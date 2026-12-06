@@ -2,10 +2,9 @@
 
 use std::fmt;
 use std::future::Future;
-use std::pin::Pin;
 
 /// Boxed `Send` future returned by [`Middleware`] stages and [`Pipeline`] runs.
-pub type BoxFuture<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
+pub use v_core::rt::BoxFuture;
 
 type HandlerFn<'a, Req, Res> = Box<dyn FnOnce(Req) -> BoxFuture<'a, Res> + Send + 'a>;
 

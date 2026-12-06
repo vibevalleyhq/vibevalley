@@ -2,8 +2,6 @@
 //! and span-propagating traced dispatch wrapper with lock-free observer hooks.
 
 use std::fmt;
-use std::future::Future;
-use std::pin::Pin;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Instant;
@@ -14,7 +12,7 @@ use tracing::Instrument as _;
 use v_core::trace::{Observer, ObserverSlot};
 
 /// Heap-allocated `Send` future returned by [`RpcDispatcher`].
-pub type BoxFuture<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
+pub use v_core::rt::BoxFuture;
 
 /// Domain-agnostic structured RPC error carrying a numeric code and message.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -119,7 +117,7 @@ pub trait RpcDispatcher<Ctx = ()>: Send + Sync + 'static {
     type Output: Send + 'static;
     type Error: Send + 'static;
 
-    fn dispatch_async(self: Arc<Self>, ctx: Ctx, method: String, payload: serde_json::Value) -> BoxFuture<'static, Result<Self::Output, Self::Error>>;
+    fn dispatch(self: Arc<Self>, ctx: Ctx, method: String, payload: serde_json::Value) -> BoxFuture<'static, Result<Self::Output, Self::Error>>;
 }
 
 /// Telemetry record emitted after each traced RPC invocation.
@@ -168,7 +166,7 @@ impl<D> TracedRpcDispatcher<D> {
         let trace_id = self.next_trace_id();
         let span = tracing::info_span!("kit.rpc", method = %method, trace_id);
         let started = Instant::now();
-        let outcome = Arc::clone(&self.inner).dispatch_async(ctx, method.clone(), payload).instrument(span).await;
+        let outcome = Arc::clone(&self.inner).dispatch(ctx, method.clone(), payload).instrument(span).await;
         let elapsed_ms = u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX);
         self.observer.notify(|obs| {
             obs.observe(&RpcInvocation {
@@ -198,12 +196,7 @@ mod tests {
         type Output = serde_json::Value;
         type Error = RpcError;
 
-        fn dispatch_async(
-            self: Arc<Self>,
-            ctx: &'static str,
-            method: String,
-            payload: serde_json::Value,
-        ) -> BoxFuture<'static, Result<Self::Output, Self::Error>> {
+        fn dispatch(self: Arc<Self>, ctx: &'static str, method: String, payload: serde_json::Value) -> BoxFuture<'static, Result<Self::Output, Self::Error>> {
             Box::pin(async move {
                 if method == "fail" {
                     return Err(RpcError::invalid_input("bad payload"));

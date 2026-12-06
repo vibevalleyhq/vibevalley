@@ -2,7 +2,6 @@
 
 use std::collections::{HashMap, HashSet};
 use std::future::Future;
-use std::pin::Pin;
 use std::sync::Arc;
 
 use serde::{Deserialize, Serialize};
@@ -28,7 +27,7 @@ v_core::mirror_enum!(
     }
 );
 
-pub type MemoryBoxFuture<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
+pub use v_core::rt::BoxFuture as MemoryBoxFuture;
 pub type ForgetSelector = Arc<dyn Fn(&[MemoryItem]) -> Vec<String> + Send + Sync>;
 
 pub trait MemoryHost: Send + Sync + 'static {

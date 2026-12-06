@@ -387,7 +387,7 @@ impl Voice {
             };
         };
         let why = |key: &str, why: String| t(key, &[("why", why.into())]);
-        let problem = match self.realtime.verify_async(&account.key, &account.model).await {
+        let problem = match self.realtime.verify(&account.key, &account.model).await {
             Verdict::Ok => String::new(),
             Verdict::Refused(w) => why("server.voice.moss.refused", w),
             Verdict::Unreachable(w) => why("server.voice.moss.unreachable", w),
@@ -466,7 +466,7 @@ impl Voice {
             .providers()
             .account(Use::Transcription)
             .ok_or_else(|| unavailable(t("server.voice.moss.noTranscribeKey", &[]), Some(VoiceFix::Moss)))?;
-        self.transcriber.transcribe_wav_async(&account.key, &account.model, wav).await.map_err(failed)
+        self.transcriber.transcribe_wav(&account.key, &account.model, wav).await.map_err(failed)
     }
 
     /// Lightweight dictation-only MOSS Live WebSocket credentials (no tools or commentary).

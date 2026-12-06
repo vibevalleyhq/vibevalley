@@ -28,19 +28,19 @@ impl WorkspaceRepoResolver for ServerRepoResolver {
         self.0.root()
     }
 
-    fn origin_url_async<'a>(&'a self, name: &'a str) -> RuntimeBoxFuture<'a, Option<String>> {
+    fn origin_url<'a>(&'a self, name: &'a str) -> RuntimeBoxFuture<'a, Option<String>> {
         Box::pin(self.0.origin_url(name))
     }
 
-    fn house_rules_async<'a>(&'a self) -> RuntimeBoxFuture<'a, String> {
+    fn house_rules<'a>(&'a self) -> RuntimeBoxFuture<'a, String> {
         Box::pin(self.0.house_rules())
     }
 
-    fn infer_name_for_dir_async<'a>(&'a self, dir: &'a Path) -> RuntimeBoxFuture<'a, Option<String>> {
+    fn infer_name_for_dir<'a>(&'a self, dir: &'a Path) -> RuntimeBoxFuture<'a, Option<String>> {
         Box::pin(self.0.infer_name_for_dir(dir))
     }
 
-    fn exists_async<'a>(&'a self, name: &'a str) -> RuntimeBoxFuture<'a, bool> {
+    fn exists<'a>(&'a self, name: &'a str) -> RuntimeBoxFuture<'a, bool> {
         Box::pin(async move { self.0.find(name).await.is_some() })
     }
 }
@@ -181,7 +181,7 @@ impl RuntimeHost for ServerRuntimeHost {
         Box::new(ServerSessionsSliceSubscription(self.ctx.feed.subscribe(SliceKind::Sessions)))
     }
 
-    fn keep_tool_image_async<'a>(
+    fn keep_tool_image<'a>(
         &'a self,
         bytes: Vec<u8>,
         filename: String,
@@ -193,7 +193,7 @@ impl RuntimeHost for ServerRuntimeHost {
         })
     }
 
-    fn attachment_file_async<'a>(&'a self, id: &'a str) -> RuntimeBoxFuture<'a, Option<std::result::Result<(String, String), ApiError>>> {
+    fn attachment_file<'a>(&'a self, id: &'a str) -> RuntimeBoxFuture<'a, Option<std::result::Result<(String, String), ApiError>>> {
         Box::pin(async move {
             let storage = self.storage.as_ref()?;
             Some(storage.file(id).await.map(|f| (f.path, f.r#type)))

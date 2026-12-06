@@ -99,7 +99,7 @@ impl DebugDataSource for ServerDebugSources {
         self.runtime.trajectory().open_session_ids()
     }
 
-    fn system_prompt_async<'a>(&'a self, session_id: &'a str, kind: DebugTrajectoryKind) -> v_agent::durable::BoxFuture<'a, Option<String>> {
+    fn system_prompt<'a>(&'a self, session_id: &'a str, kind: DebugTrajectoryKind) -> v_agent::durable::BoxFuture<'a, Option<String>> {
         Box::pin(async move {
             match kind {
                 DebugTrajectoryKind::IssueSession | DebugTrajectoryKind::WorkspaceChat => None,
@@ -142,7 +142,7 @@ impl DebugDataSource for ServerDebugSources {
         }
     }
 
-    fn state_snapshot_async(&self) -> BoxFuture<'_, DebugStateSnapshot> {
+    fn state_snapshot(&self) -> BoxFuture<'_, DebugStateSnapshot> {
         Box::pin(async move {
             let (raw_sessions, raw_issues) = self.board.projection_snapshot().await.unwrap_or_default();
             let sessions = self.board.sessions().await.unwrap_or_default();
@@ -187,11 +187,7 @@ impl DebugDataSource for ServerDebugSources {
         })
     }
 
-    fn export_durable_conversation_async<'a>(
-        &'a self,
-        session_id: &'a str,
-        dest_dir: &'a Path,
-    ) -> BoxFuture<'a, Result<Option<DurableExportSummary>, ApiError>> {
+    fn export_durable_conversation<'a>(&'a self, session_id: &'a str, dest_dir: &'a Path) -> BoxFuture<'a, Result<Option<DurableExportSummary>, ApiError>> {
         Box::pin(async move {
             let store = self.runtime.durable_store();
             let extras = self.ctx.service.session.extras().await.unwrap_or_default();

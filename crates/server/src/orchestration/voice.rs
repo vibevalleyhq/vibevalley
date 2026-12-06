@@ -226,12 +226,12 @@ impl LiveVoicePort for VoiceWorkflow {
         self.voice.can_transcribe()
     }
 
-    fn transcribe_wav_async(&self, wav: Vec<u8>) -> BoxFuture<'static, Result<String, ApiError>> {
+    fn transcribe_wav(&self, wav: Vec<u8>) -> BoxFuture<'static, Result<String, ApiError>> {
         let voice = self.voice.clone();
         Box::pin(async move { voice.transcribe_wav(wav).await })
     }
 
-    fn polish_transcript_async(&self, raw: String) -> BoxFuture<'static, Result<String, ApiError>> {
+    fn polish_transcript(&self, raw: String) -> BoxFuture<'static, Result<String, ApiError>> {
         let me = self.me.upgrade();
         Box::pin(async move {
             let me = me.ok_or_else(Voice::stopped)?;

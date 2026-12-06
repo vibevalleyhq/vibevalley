@@ -202,7 +202,7 @@ impl Media {
             .await?
         {
             self.hold(id, Held::Account(account));
-            self.schedule_async().await;
+            self.schedule().await;
         }
         shown(&self.found(id).await?)
     }

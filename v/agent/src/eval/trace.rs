@@ -452,7 +452,7 @@ async fn collect_full_entries(store: &Store, conv_id: &str) -> Result<Vec<Entry>
                         return Err(Error::Invalid("conversation fork cycle".into()));
                     }
                     let seg = if limit >= 1 {
-                        r.ops.entries_within_async(&current.id, 1, limit).await?
+                        r.ops.entries_within(&current.id, 1, limit).await?
                     } else {
                         Vec::new()
                     };

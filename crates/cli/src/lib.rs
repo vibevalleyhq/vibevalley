@@ -144,7 +144,7 @@ pub fn parse_failure(err: &clap::Error) -> Failure {
 }
 
 /// Parses `args` into `C`, prints help/version cleanly, runs `execute`, and returns the process exit code.
-pub fn run_cli<C: Parser>(args: impl IntoIterator<Item = OsString>, execute: impl FnOnce(C) -> Done) -> i32 {
+pub fn run_cli_sync<C: Parser>(args: impl IntoIterator<Item = OsString>, execute: impl FnOnce(C) -> Done) -> i32 {
     let cli = match C::try_parse_from(args) {
         Ok(parsed) => parsed,
         Err(err) => {
@@ -170,8 +170,8 @@ pub fn run_cli<C: Parser>(args: impl IntoIterator<Item = OsString>, execute: imp
 }
 
 /// Parses `args` into `C`, prints help/version cleanly, drives `execute` on the shared Tokio runtime, and returns the process exit code.
-pub fn run_cli_async<C: Parser, Fut: std::future::Future<Output = Done>>(args: impl IntoIterator<Item = OsString>, execute: impl FnOnce(C) -> Fut) -> i32 {
-    run_cli(args, |cli| v_core::rt::block_on(execute(cli)))
+pub fn run_cli<C: Parser, Fut: std::future::Future<Output = Done>>(args: impl IntoIterator<Item = OsString>, execute: impl FnOnce(C) -> Fut) -> i32 {
+    run_cli_sync(args, |cli| v_core::rt::block_on(execute(cli)))
 }
 
 #[cfg(test)]
@@ -218,11 +218,11 @@ mod tests {
 
     #[test]
     fn run_cli_returns_typed_exit_codes() {
-        assert_eq!(run_cli::<SampleCli>(os_args(&["sample"]), |_| Ok(())), exit::OK);
-        assert_eq!(run_cli::<SampleCli>(os_args(&["sample", "--help"]), |_| Ok(())), exit::OK);
-        assert_eq!(run_cli::<SampleCli>(os_args(&["sample", "bogus"]), |_| Ok(())), exit::USAGE);
+        assert_eq!(run_cli_sync::<SampleCli>(os_args(&["sample"]), |_| Ok(())), exit::OK);
+        assert_eq!(run_cli_sync::<SampleCli>(os_args(&["sample", "--help"]), |_| Ok(())), exit::OK);
+        assert_eq!(run_cli_sync::<SampleCli>(os_args(&["sample", "bogus"]), |_| Ok(())), exit::USAGE);
         assert_eq!(
-            run_cli::<SampleCli>(os_args(&["sample", "--json", "ping", "--target", "ok"]), |cli| {
+            run_cli_sync::<SampleCli>(os_args(&["sample", "--json", "ping", "--target", "ok"]), |cli| {
                 assert!(cli.json);
                 let SampleCommand::Ping { target } = cli.command;
                 assert_eq!(target, "ok");
@@ -231,7 +231,7 @@ mod tests {
             exit::OK
         );
         assert_eq!(
-            run_cli::<SampleCli>(os_args(&["sample", "ping", "--target", "nope"]), |_| {
+            run_cli_sync::<SampleCli>(os_args(&["sample", "ping", "--target", "nope"]), |_| {
                 Err(Failure::new(exit::REFUSED, "Refused", "denied"))
             }),
             exit::REFUSED

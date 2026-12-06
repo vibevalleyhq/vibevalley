@@ -364,99 +364,108 @@ mod tests {
 
     #[test]
     fn second_instance_on_same_home_fails_with_already_running() {
-        let dir = tempfile::tempdir().unwrap();
+        v_core::testing::async_test(async {
+            let dir = tempfile::tempdir().unwrap();
 
-        let (cfg, ov) = test_app_inputs(dir.path());
-        let first = v_core::rt::block_on(create_app_with_overrides(cfg, ov)).unwrap();
-        let (cfg, ov) = test_app_inputs(dir.path());
-        let err = match v_core::rt::block_on(create_app_with_overrides(cfg, ov)) {
-            Ok(_) => panic!("second instance on same home must fail"),
-            Err(err) => err,
-        };
-        assert_eq!(err.kind, StartErrorKind::AlreadyRunning);
+            let (cfg, ov) = test_app_inputs(dir.path());
+            let first = create_app_with_overrides(cfg, ov).await.unwrap();
+            let (cfg, ov) = test_app_inputs(dir.path());
+            let err = match create_app_with_overrides(cfg, ov).await {
+                Ok(_) => panic!("second instance on same home must fail"),
+                Err(err) => err,
+            };
+            assert_eq!(err.kind, StartErrorKind::AlreadyRunning);
 
-        v_core::rt::block_on(first.close());
-        let (cfg, ov) = test_app_inputs(dir.path());
-        let second = v_core::rt::block_on(create_app_with_overrides(cfg, ov)).expect("lock released after close");
-        v_core::rt::block_on(second.close());
+            first.close().await;
+            let (cfg, ov) = test_app_inputs(dir.path());
+            let second = create_app_with_overrides(cfg, ov).await.expect("lock released after close");
+            second.close().await;
+        });
     }
 
     #[test]
     fn reopen_reaps_surviving_orphan_process_group() {
-        let dir = tempfile::tempdir().unwrap();
+        v_core::testing::async_test(async {
+            let dir = tempfile::tempdir().unwrap();
 
-        let (cfg, ov) = test_app_inputs(dir.path());
-        let first = v_core::rt::block_on(create_app_with_overrides(cfg, ov)).unwrap();
-        let run_id = v_core::rt::block_on(first.test_internals().runtime.session_engine().begin_run(
-            "orphan-session",
-            vibevalley_protocol::RunTrigger {
-                kind: vibevalley_protocol::RunTriggerKind::Runtime,
-                message: None,
-                channel: None,
-                cron: None,
-                missed: None,
-            },
-        ))
-        .unwrap();
+            let (cfg, ov) = test_app_inputs(dir.path());
+            let first = create_app_with_overrides(cfg, ov).await.unwrap();
+            let run_id = first
+                .test_internals()
+                .runtime
+                .session_engine()
+                .begin_run(
+                    "orphan-session",
+                    vibevalley_protocol::RunTrigger {
+                        kind: vibevalley_protocol::RunTriggerKind::Runtime,
+                        message: None,
+                        channel: None,
+                        cron: None,
+                        missed: None,
+                    },
+                )
+                .await
+                .unwrap();
 
-        // Spawn an isolated process group held outside `first` to simulate a crash where
-        // `LineChild::drop` never ran, and register its pgid in `session_run`.
-        let mut cmd = tokio::process::Command::new("sleep");
-        cmd.arg("60");
-        let mut orphan = {
-            let _enter = v_core::rt::handle().enter();
-            v_oar::spawn_in_process_group(&mut cmd).expect("spawn orphan sleep")
-        };
-        let pgid = orphan.id().expect("orphan pid");
-        v_core::rt::block_on(first.test_internals().service.session.set_run_pgid(&run_id, Some(pgid))).unwrap();
-        v_core::rt::block_on(first.close());
+            // Spawn an isolated process group held outside `first` to simulate a crash where
+            // `LineChild::drop` never ran, and register its pgid in `session_run`.
+            let mut cmd = tokio::process::Command::new("sleep");
+            cmd.arg("60");
+            let mut orphan = v_oar::spawn_in_process_group(&mut cmd).expect("spawn orphan sleep");
+            let pgid = orphan.id().expect("orphan pid");
+            first.test_internals().service.session.set_run_pgid(&run_id, Some(pgid)).await.unwrap();
+            first.close().await;
 
-        // Rebooting the server must reap the surviving process group before session reconciliation.
-        let (cfg, ov) = test_app_inputs(dir.path());
-        let second = v_core::rt::block_on(create_app_with_overrides(cfg, ov)).unwrap();
-        let status = v_core::rt::block_on(async { v_core::task::timeout(std::time::Duration::from_secs(3), orphan.wait()).await })
-            .expect("orphan process group must be terminated on boot")
-            .expect("wait on orphan");
-        assert!(!status.success(), "orphan should exit via signal, got {status}");
+            // Rebooting the server must reap the surviving process group before session reconciliation.
+            let (cfg, ov) = test_app_inputs(dir.path());
+            let second = create_app_with_overrides(cfg, ov).await.unwrap();
+            let status = v_core::task::timeout(std::time::Duration::from_secs(3), orphan.wait())
+                .await
+                .expect("orphan process group must be terminated on boot")
+                .expect("wait on orphan");
+            assert!(!status.success(), "orphan should exit via signal, got {status}");
 
-        let remaining = v_core::rt::block_on(second.test_internals().service.session.active_run_pgids()).unwrap();
-        assert!(remaining.is_empty(), "pgid must be cleared after boot reap: {remaining:?}");
-        v_core::rt::block_on(second.close());
+            let remaining = second.test_internals().service.session.active_run_pgids().await.unwrap();
+            assert!(remaining.is_empty(), "pgid must be cleared after boot reap: {remaining:?}");
+            second.close().await;
+        });
     }
 
     #[test]
     fn bundle_export_works_in_normal_mode_and_includes_metrics_logs_crashes_and_oar_wire() {
-        let dir = tempfile::tempdir().unwrap();
-        let (mut cfg, ov) = test_app_inputs(dir.path());
-        cfg.debug_enabled = false;
-        let app = v_core::rt::block_on(create_app_with_overrides(cfg, ov)).unwrap();
+        v_core::testing::async_test(async {
+            let dir = tempfile::tempdir().unwrap();
+            let (mut cfg, ov) = test_app_inputs(dir.path());
+            cfg.debug_enabled = false;
+            let app = create_app_with_overrides(cfg, ov).await.unwrap();
 
-        v_core::trace::write_crash_report(
-            dir.path(),
-            "vibevalley-server",
-            "0.1.0",
-            "main",
-            "test:1:1",
-            "boom sk-fake-bundle-secret-1234",
-            "bt",
-        )
-        .unwrap();
+            v_core::trace::write_crash_report(
+                dir.path(),
+                "vibevalley-server",
+                "0.1.0",
+                "main",
+                "test:1:1",
+                "boom sk-fake-bundle-secret-1234",
+                "bt",
+            )
+            .unwrap();
 
-        let res = v_core::rt::block_on(
-            app.router()
-                .invoke_as::<vibevalley_protocol::ops::DebugBundleExport>(vibevalley_protocol::Caller::User, ()),
-        )
-        .expect("diagnostic bundle export must work even when debug_enabled=false");
+            let res = app
+                .router()
+                .invoke_as::<vibevalley_protocol::ops::DebugBundleExport>(vibevalley_protocol::Caller::User, ())
+                .await
+                .expect("diagnostic bundle export must work even when debug_enabled=false");
 
-        for expected in ["metrics.json", "settings.json", "logs.json", "crashes.json", "oar-wire.json"] {
-            assert!(
-                res.files.iter().any(|f| f == expected),
-                "expected {expected} in diagnostic bundle files: {:?}",
-                res.files
-            );
-        }
-        assert!(std::path::Path::new(&res.path).is_file());
-        v_core::rt::block_on(app.close());
+            for expected in ["metrics.json", "settings.json", "logs.json", "crashes.json", "oar-wire.json"] {
+                assert!(
+                    res.files.iter().any(|f| f == expected),
+                    "expected {expected} in diagnostic bundle files: {:?}",
+                    res.files
+                );
+            }
+            assert!(std::path::Path::new(&res.path).is_file());
+            app.close().await;
+        });
     }
 
     #[test]
@@ -470,37 +479,39 @@ mod tests {
 
     #[test]
     fn supervised_background_services_start_in_order_and_drain_cleanly_on_close() {
-        let dir = tempfile::tempdir().unwrap();
-        let (cfg, ov) = test_app_inputs(dir.path());
-        let app = v_core::rt::block_on(create_app_with_overrides(cfg, ov)).unwrap();
+        v_core::testing::async_test(async {
+            let dir = tempfile::tempdir().unwrap();
+            let (cfg, ov) = test_app_inputs(dir.path());
+            let app = create_app_with_overrides(cfg, ov).await.unwrap();
 
-        let running = app.running_services();
-        for expected in [
-            "storage.retention",
-            "orchestration.delivery",
-            "connector.prune_history",
-            "connector.board_events",
-            "orchestration.cron",
-            "outbox.dispatch",
-        ] {
-            assert!(
-                running.contains(&expected),
-                "expected managed service `{expected}` to be running, got: {running:?}"
-            );
-        }
+            let running = app.running_services();
+            for expected in [
+                "storage.retention",
+                "orchestration.delivery",
+                "connector.prune_history",
+                "connector.board_events",
+                "orchestration.cron",
+                "outbox.dispatch",
+            ] {
+                assert!(
+                    running.contains(&expected),
+                    "expected managed service `{expected}` to be running, got: {running:?}"
+                );
+            }
 
-        v_core::rt::block_on(app.close());
+            app.close().await;
 
-        assert!(app.running_services().is_empty(), "all supervised services must stop after App::close");
-        for status in app.service_statuses() {
-            assert_eq!(
-                status.state,
-                v_core::app::ServiceState::Stopped,
-                "service `{}` did not reach Stopped state: {status:?}",
-                status.name
-            );
-            assert!(status.started_at_ms.is_some());
-            assert!(status.stopped_at_ms.is_some());
-        }
+            assert!(app.running_services().is_empty(), "all supervised services must stop after App::close");
+            for status in app.service_statuses() {
+                assert_eq!(
+                    status.state,
+                    v_core::app::ServiceState::Stopped,
+                    "service `{}` did not reach Stopped state: {status:?}",
+                    status.name
+                );
+                assert!(status.started_at_ms.is_some());
+                assert!(status.stopped_at_ms.is_some());
+            }
+        });
     }
 }

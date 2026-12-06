@@ -32,7 +32,7 @@ impl NoteManager {
         let row = self.row(&req.id).await?;
         let storage_id = match req.version {
             Some(ver) => {
-                let v = self.host.get_version_async(&row.id, ver).await?.ok_or_else(|| {
+                let v = self.host.get_version(&row.id, ver).await?.ok_or_else(|| {
                     ApiError::new(
                         BizCode::NoteNotFound,
                         t(
@@ -148,7 +148,7 @@ impl NoteManager {
                             end_offset: None,
                         };
                         self.host
-                            .add_suggestion_async(&StoredSuggestion {
+                            .add_suggestion(&StoredSuggestion {
                                 wire: sug.clone(),
                                 origin: Some(meta.origin.clone()),
                             })
@@ -160,13 +160,7 @@ impl NoteManager {
                 }
 
                 if !diverted_suggestions.is_empty() {
-                    let all = self
-                        .host
-                        .stored_suggestions_async(&ctx.row.id, 1000)
-                        .await?
-                        .into_iter()
-                        .map(|s| s.wire)
-                        .collect();
+                    let all = self.host.stored_suggestions(&ctx.row.id, 1000).await?.into_iter().map(|s| s.wire).collect();
                     self.emit_suggestions(&ctx.row.id, all);
                 }
 

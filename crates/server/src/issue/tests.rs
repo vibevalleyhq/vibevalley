@@ -374,7 +374,7 @@ async fn issue_tags_dates_cycle_safe_parent_and_manual_done_roundtrip() {
 
     // Direct backlog -> done (manual completion without agent session) and revive -> backlog.
     assert_eq!(
-        board.move_to_async(&cleared.id, IssueStatus::Done, None).await.unwrap(),
+        board.move_to(&cleared.id, IssueStatus::Done, None).await.unwrap(),
         vibevalley_core::Move::Complete
     );
     let done = board.get(&cleared.id).await.unwrap();
@@ -383,7 +383,7 @@ async fn issue_tags_dates_cycle_safe_parent_and_manual_done_roundtrip() {
     assert!(done.closed_at.is_some());
 
     assert_eq!(
-        board.move_to_async(&cleared.id, IssueStatus::Backlog, None).await.unwrap(),
+        board.move_to(&cleared.id, IssueStatus::Backlog, None).await.unwrap(),
         vibevalley_core::Move::Revive
     );
     let revived = board.get(&cleared.id).await.unwrap();
@@ -393,7 +393,7 @@ async fn issue_tags_dates_cycle_safe_parent_and_manual_done_roundtrip() {
 
     // Direct backlog -> canceled.
     assert_eq!(
-        board.move_to_async(&cleared.id, IssueStatus::Canceled, None).await.unwrap(),
+        board.move_to(&cleared.id, IssueStatus::Canceled, None).await.unwrap(),
         vibevalley_core::Move::Drop
     );
     assert_eq!(board.get(&cleared.id).await.unwrap().status, IssueStatus::Canceled);
@@ -438,7 +438,7 @@ async fn unsent_issue_workflow_tracks_in_progress_in_review_and_acceptance_persi
 
     // Move backlog -> in_progress (persisted across DB reopen).
     let in_prog = board
-        .status_from_input_async(&IssueStatusUpdateInput {
+        .status_from_input(&IssueStatusUpdateInput {
             revision: None,
             id: created.id.clone(),
             status: IssueStatus::InProgress,
@@ -484,7 +484,7 @@ async fn unsent_issue_workflow_tracks_in_progress_in_review_and_acceptance_persi
 
     // Move in_progress -> in_review: shows Reviewing stage with one-click Complete & Close acts, and appears in wants_user list.
     let in_rev = board2
-        .status_from_input_async(&IssueStatusUpdateInput {
+        .status_from_input(&IssueStatusUpdateInput {
             revision: None,
             id: created.id.clone(),
             status: IssueStatus::InReview,
@@ -528,7 +528,7 @@ async fn unsent_issue_workflow_tracks_in_progress_in_review_and_acceptance_persi
     assert_eq!(reloaded_review.stage.state, IssueStageKind::Reviewing);
 
     let done = board3
-        .status_from_input_async(&IssueStatusUpdateInput {
+        .status_from_input(&IssueStatusUpdateInput {
             revision: None,
             id: created.id.clone(),
             status: IssueStatus::Done,
@@ -544,7 +544,7 @@ async fn unsent_issue_workflow_tracks_in_progress_in_review_and_acceptance_persi
     assert_eq!(done.delivered, Some(Landing::None));
 
     let reopened_progress = board3
-        .status_from_input_async(&IssueStatusUpdateInput {
+        .status_from_input(&IssueStatusUpdateInput {
             revision: None,
             id: created.id.clone(),
             status: IssueStatus::InProgress,
@@ -561,7 +561,7 @@ async fn unsent_issue_workflow_tracks_in_progress_in_review_and_acceptance_persi
     assert_eq!(reopened_progress.delivered, None);
 
     let back = board3
-        .status_from_input_async(&IssueStatusUpdateInput {
+        .status_from_input(&IssueStatusUpdateInput {
             revision: None,
             id: created.id.clone(),
             status: IssueStatus::Backlog,
@@ -819,7 +819,7 @@ async fn issue_relations_sync_bidirectionally_and_never_block_or_cycle_and_triag
     );
 
     // Non-blocking: B can leave Backlog and start work even while duplicate/related to open A.
-    board.move_to_async(&b.id, vibevalley_protocol::IssueStatus::Todo, None).await.unwrap();
+    board.move_to(&b.id, vibevalley_protocol::IssueStatus::Todo, None).await.unwrap();
     assert_ne!(board.issue(&b.id).await.unwrap().unwrap().status, vibevalley_protocol::IssueStatus::Backlog);
 
     // Updating A's relations to Related updates B bidirectionally.
@@ -961,7 +961,7 @@ async fn issue_state_decoupled_from_runtime_write_lock_and_uses_targeted_derivat
 
     let edited = v_core::task::timeout(
         Duration::from_secs(2),
-        board.edit_async(
+        board.edit(
             &sibling.id,
             &IssueUpdate {
                 priority: Some(Priority::High),
@@ -970,7 +970,7 @@ async fn issue_state_decoupled_from_runtime_write_lock_and_uses_targeted_derivat
         ),
     )
     .await
-    .expect("Board::edit_async must never block on SessionEngine write_lock")
+    .expect("Board::edit must never block on SessionEngine write_lock")
     .unwrap();
     assert_eq!(edited.priority, Priority::High);
 
@@ -1024,7 +1024,7 @@ async fn delivery_receipt_polymorphic_persists_via_update_and_done_across_reopen
         summary: Some("All checks green".into()),
     };
     let done_pr = board
-        .status_from_input_async(&IssueStatusUpdateInput {
+        .status_from_input(&IssueStatusUpdateInput {
             id: pr_issue.id.clone(),
             status: IssueStatus::Done,
             text: None,
@@ -1062,7 +1062,7 @@ async fn delivery_receipt_polymorphic_persists_via_update_and_done_across_reopen
         .unwrap();
     assert_eq!(updated_commit.delivery_receipt, Some(commit_receipt.clone()));
     let done_commit = board
-        .status_from_input_async(&IssueStatusUpdateInput {
+        .status_from_input(&IssueStatusUpdateInput {
             id: commit_issue.id.clone(),
             status: IssueStatus::Done,
             text: None,
@@ -1091,7 +1091,7 @@ async fn delivery_receipt_polymorphic_persists_via_update_and_done_across_reopen
         summary: Some("Documented autonomous delivery".into()),
     };
     let done_note = board
-        .status_from_input_async(&IssueStatusUpdateInput {
+        .status_from_input(&IssueStatusUpdateInput {
             id: note_issue.id.clone(),
             status: IssueStatus::Done,
             text: None,
@@ -1143,14 +1143,14 @@ async fn work_item_board_runs_crud_status_and_assignment_without_runtime() {
     assert_eq!(created.assigned_agent(), Some("laozhou"));
 
     // 2. Move Backlog -> Todo without invoking any SessionEngine.
-    board.move_to_async(&created.id, IssueStatus::Todo, None).await.unwrap();
+    board.move_to(&created.id, IssueStatus::Todo, None).await.unwrap();
     let in_todo = board.get(&created.id).await.unwrap();
     assert_eq!(in_todo.status, IssueStatus::Todo);
     assert!(in_todo.latest_session_id().is_none(), "work-item board must not spawn sessions");
 
     // 3. Reassign in Todo.
     let reassigned = board
-        .edit_async(
+        .edit(
             &created.id,
             &IssueUpdate {
                 agent: Some("codex".into()),
@@ -1162,7 +1162,7 @@ async fn work_item_board_runs_crud_status_and_assignment_without_runtime() {
     assert_eq!(reassigned.assigned_agent(), Some("codex"));
 
     // 4. Complete and cancel/revive transitions work cleanly without Runtime.
-    board.move_to_async(&created.id, IssueStatus::Done, None).await.unwrap();
+    board.move_to(&created.id, IssueStatus::Done, None).await.unwrap();
     assert_eq!(board.get(&created.id).await.unwrap().status, IssueStatus::Done);
 
     let disposable = board
@@ -1172,9 +1172,9 @@ async fn work_item_board_runs_crud_status_and_assignment_without_runtime() {
         })
         .await
         .unwrap();
-    board.move_to_async(&disposable.id, IssueStatus::Canceled, None).await.unwrap();
+    board.move_to(&disposable.id, IssueStatus::Canceled, None).await.unwrap();
     assert_eq!(board.get(&disposable.id).await.unwrap().status, IssueStatus::Canceled);
-    board.move_to_async(&disposable.id, IssueStatus::Backlog, None).await.unwrap();
+    board.move_to(&disposable.id, IssueStatus::Backlog, None).await.unwrap();
     assert_eq!(board.get(&disposable.id).await.unwrap().status, IssueStatus::Backlog);
     board.remove(&disposable.id).await.unwrap();
     assert!(board.issue(&disposable.id).await.unwrap().is_none());
@@ -1223,7 +1223,7 @@ async fn issue_property_and_status_changes_persist_in_timeline() {
         .unwrap();
 
     board
-        .edit_async(
+        .edit(
             &target.id,
             &IssueUpdate {
                 priority: Some(Priority::High),
@@ -1244,8 +1244,8 @@ async fn issue_property_and_status_changes_persist_in_timeline() {
         .await
         .unwrap();
 
-    board.move_to_async(&target.id, IssueStatus::Todo, None).await.unwrap();
-    board.move_to_async(&target.id, IssueStatus::InProgress, None).await.unwrap();
+    board.move_to(&target.id, IssueStatus::Todo, None).await.unwrap();
+    board.move_to(&target.id, IssueStatus::InProgress, None).await.unwrap();
 
     let timeline = board.issue_timeline(&target.id).await.unwrap();
     let kinds: Vec<MilestoneKind> = timeline.milestones.iter().map(|m| m.kind).collect();

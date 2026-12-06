@@ -65,48 +65,49 @@ fn commands_reach_the_server_by_op_name_with_vibevalleys_envelope() {
 
 #[test]
 fn loopback_requires_local_token_except_anonymous_health_check() {
-    let (fake, l) = start();
-    fake.respond("issue.create", json!({ "id": "i1" }));
-    fake.respond("issue.list", json!([]));
-    fake.respond("server.health.get", json!({ "ok": true, "version": "test" }));
+    v_core::testing::async_test(async {
+        let (fake, l) = start();
+        fake.respond("issue.create", json!({ "id": "i1" }));
+        fake.respond("issue.list", json!([]));
+        fake.respond("server.health.get", json!({ "ok": true, "version": "test" }));
 
-    // Unauthenticated loopback requests to write/read endpoints and streams must be rejected.
-    for path in ["/api/v1/issue/create", "/api/v1/setting/update", "/api/v1/issue/list"] {
-        let (status, body) = post(&format!("{}{path}", l.url()), json!({}));
-        assert_eq!(status, 403, "{path} must reject unauthenticated loopback");
-        assert_eq!(body["bizCode"], BizCode::Forbidden.code(), "{path}");
-    }
-    for path in ["/api/v1/slice/board?once=1", "/api/v1/live", "/api/v1/attachment/a1"] {
-        let res = v_core::rt::block_on(agent().get(format!("{}{path}", l.url())).send()).unwrap();
-        assert_eq!(res.status(), 403, "{path} must reject unauthenticated loopback");
-    }
-    assert!(fake.calls().is_empty(), "unauthenticated loopback must never reach server handlers");
+        // Unauthenticated loopback requests to write/read endpoints and streams must be rejected.
+        for path in ["/api/v1/issue/create", "/api/v1/setting/update", "/api/v1/issue/list"] {
+            let (status, body) = post(&format!("{}{path}", l.url()), json!({}));
+            assert_eq!(status, 403, "{path} must reject unauthenticated loopback");
+            assert_eq!(body["bizCode"], BizCode::Forbidden.code(), "{path}");
+        }
+        for path in ["/api/v1/slice/board?once=1", "/api/v1/live", "/api/v1/attachment/a1"] {
+            let res = (agent().get(format!("{}{path}", l.url())).send()).await.unwrap();
+            assert_eq!(res.status(), 403, "{path} must reject unauthenticated loopback");
+        }
+        assert!(fake.calls().is_empty(), "unauthenticated loopback must never reach server handlers");
 
-    // Wrong local token returns 401 Unauthorized.
-    let (status, body) = post_with_token(&format!("{}/api/v1/issue/create", l.url()), "vv_local_wrong_token", json!({}));
-    assert_eq!(status, 401);
-    assert_eq!(body["bizCode"], BizCode::Unauthorized.code());
+        // Wrong local token returns 401 Unauthorized.
+        let (status, body) = post_with_token(&format!("{}/api/v1/issue/create", l.url()), "vv_local_wrong_token", json!({}));
+        assert_eq!(status, 401);
+        assert_eq!(body["bizCode"], BizCode::Unauthorized.code());
 
-    // Anonymous loopback is allowed ONLY for server.health.get.
-    let (status, body) = post(&format!("{}/api/v1/server/health/get", l.url()), json!({}));
-    assert_eq!(status, 200);
-    assert_eq!(body["data"]["ok"], true);
+        // Anonymous loopback is allowed ONLY for server.health.get.
+        let (status, body) = post(&format!("{}/api/v1/server/health/get", l.url()), json!({}));
+        assert_eq!(status, 200);
+        assert_eq!(body["data"]["ok"], true);
 
-    // Valid local token unlocks endpoints, while still enforcing same-origin checks.
-    let (status, body) = post_with_token(&format!("{}/api/v1/issue/create", l.url()), l.local_token().unwrap(), json!({ "title": "ok" }));
-    assert_eq!(status, 200);
-    assert_eq!(body["data"]["id"], "i1");
+        // Valid local token unlocks endpoints, while still enforcing same-origin checks.
+        let (status, body) = post_with_token(&format!("{}/api/v1/issue/create", l.url()), l.local_token().unwrap(), json!({ "title": "ok" }));
+        assert_eq!(status, 200);
+        assert_eq!(body["data"]["id"], "i1");
 
-    let cross_origin = v_core::rt::block_on(
-        agent()
+        let cross_origin = agent()
             .post(format!("{}/api/v1/issue/create", l.url()))
             .header("authorization", bearer(&l))
             .header("origin", "http://evil.example")
             .json(&json!({}))
-            .send(),
-    )
-    .unwrap();
-    assert_eq!(cross_origin.status(), 403);
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(cross_origin.status(), 403);
+    });
 }
 
 #[test]
@@ -530,7 +531,7 @@ impl RemoteAuth for StaticRemoteAuth {
         self.enabled
     }
 
-    fn verify_bearer_async(self: Arc<Self>, token: String) -> BoxFuture<'static, Result<RemoteDeviceIdentity, ApiError>> {
+    fn verify_bearer(self: Arc<Self>, token: String) -> BoxFuture<'static, Result<RemoteDeviceIdentity, ApiError>> {
         Box::pin(async move {
             if token == self.valid_token {
                 Ok(RemoteDeviceIdentity {
@@ -544,7 +545,7 @@ impl RemoteAuth for StaticRemoteAuth {
         })
     }
 
-    fn verify_signed_media_url_async(
+    fn verify_signed_media_url(
         self: Arc<Self>,
         path: String,
         device_id: String,
@@ -819,102 +820,106 @@ fn auth_extractors_enforce_authenticated_query_local_only_and_local_only_status(
 
 #[test]
 fn tokio_util_streaming_upload_and_ranged_download_enforce_bounds_timeout_and_truncation() {
-    // 1. StreamReader + SyncIoBridge multi-chunk upload.
-    v_core::rt::block_on(async {
-        let chunks = v_net::stream::iter([
-            Ok::<_, io::Error>(Bytes::from_static(b"hello ")),
-            Ok(Bytes::from_static(b"tokio-")),
-            Ok(Bytes::from_static(b"util!")),
-        ]);
-        let stream = Box::pin(media::bounded_upload_stream(Body::from_stream(chunks), 64, Duration::from_secs(5)));
-        let mut reader = SyncIoBridge::new(StreamReader::new(stream));
-        let collected = v_core::task::blocking(move || {
-            let mut out = Vec::new();
-            reader.read_to_end(&mut out).map(|_| out)
-        })
-        .await
-        .unwrap();
-        assert_eq!(collected, b"hello tokio-util!");
+    v_core::testing::async_test(async {
+        // 1. StreamReader + SyncIoBridge multi-chunk upload.
+        (async {
+            let chunks = v_net::stream::iter([
+                Ok::<_, io::Error>(Bytes::from_static(b"hello ")),
+                Ok(Bytes::from_static(b"tokio-")),
+                Ok(Bytes::from_static(b"util!")),
+            ]);
+            let stream = Box::pin(media::bounded_upload_stream(Body::from_stream(chunks), 64, Duration::from_secs(5)));
+            let mut reader = SyncIoBridge::new(StreamReader::new(stream));
+            let collected = v_core::task::blocking(move || {
+                let mut out = Vec::new();
+                reader.read_to_end(&mut out).map(|_| out)
+            })
+            .await
+            .unwrap();
+            assert_eq!(collected, b"hello tokio-util!");
 
-        // 2. Max-size cap returns InvalidData.
-        let oversized = v_net::stream::iter([Ok::<_, io::Error>(Bytes::from(vec![b'a'; 10])), Ok(Bytes::from(vec![b'b'; 10]))]);
-        let stream = Box::pin(media::bounded_upload_stream(Body::from_stream(oversized), 15, Duration::from_secs(5)));
-        let mut reader = SyncIoBridge::new(StreamReader::new(stream));
-        let err = v_core::task::blocking(move || {
-            let mut out = Vec::new();
-            reader.read_to_end(&mut out)
-        })
-        .await
-        .unwrap_err();
-        assert_eq!(err.kind(), io::ErrorKind::InvalidData);
+            // 2. Max-size cap returns InvalidData.
+            let oversized = v_net::stream::iter([Ok::<_, io::Error>(Bytes::from(vec![b'a'; 10])), Ok(Bytes::from(vec![b'b'; 10]))]);
+            let stream = Box::pin(media::bounded_upload_stream(Body::from_stream(oversized), 15, Duration::from_secs(5)));
+            let mut reader = SyncIoBridge::new(StreamReader::new(stream));
+            let err = v_core::task::blocking(move || {
+                let mut out = Vec::new();
+                reader.read_to_end(&mut out)
+            })
+            .await
+            .unwrap_err();
+            assert_eq!(err.kind(), io::ErrorKind::InvalidData);
 
-        // 3. Stalled body stream returns TimedOut when deadline elapses.
-        let stalled = v_net::stream::pending::<Result<Bytes, io::Error>>();
-        let stream = Box::pin(media::bounded_upload_stream(Body::from_stream(stalled), 64, Duration::from_millis(25)));
-        let mut reader = SyncIoBridge::new(StreamReader::new(stream));
-        let err = v_core::task::blocking(move || {
-            let mut buf = [0u8; 16];
-            reader.read(&mut buf)
-        })
-        .await
-        .unwrap_err();
-        assert_eq!(err.kind(), io::ErrorKind::TimedOut);
+            // 3. Stalled body stream returns TimedOut when deadline elapses.
+            let stalled = v_net::stream::pending::<Result<Bytes, io::Error>>();
+            let stream = Box::pin(media::bounded_upload_stream(Body::from_stream(stalled), 64, Duration::from_millis(25)));
+            let mut reader = SyncIoBridge::new(StreamReader::new(stream));
+            let err = v_core::task::blocking(move || {
+                let mut buf = [0u8; 16];
+                reader.read(&mut buf)
+            })
+            .await
+            .unwrap_err();
+            assert_eq!(err.kind(), io::ErrorKind::TimedOut);
 
-        // 4. ReaderStream file_range_stream flags truncated files with UnexpectedEof.
-        let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("short.bin");
-        std::fs::write(&path, b"short").unwrap();
-        let file = tokio::fs::File::open(&path).await.unwrap();
-        let mut stream = file_range_stream(file, 32, "truncated");
-        let mut seen = Vec::new();
-        let mut got_eof = false;
-        while let Some(item) = stream.next().await {
-            match item {
-                Ok(bytes) => seen.extend_from_slice(&bytes),
-                Err(err) => {
-                    assert_eq!(err.kind(), io::ErrorKind::UnexpectedEof);
-                    got_eof = true;
-                    break;
+            // 4. ReaderStream file_range_stream flags truncated files with UnexpectedEof.
+            let dir = tempfile::tempdir().unwrap();
+            let path = dir.path().join("short.bin");
+            std::fs::write(&path, b"short").unwrap();
+            let file = tokio::fs::File::open(&path).await.unwrap();
+            let mut stream = file_range_stream(file, 32, "truncated");
+            let mut seen = Vec::new();
+            let mut got_eof = false;
+            while let Some(item) = stream.next().await {
+                match item {
+                    Ok(bytes) => seen.extend_from_slice(&bytes),
+                    Err(err) => {
+                        assert_eq!(err.kind(), io::ErrorKind::UnexpectedEof);
+                        got_eof = true;
+                        break;
+                    }
                 }
             }
-        }
-        assert_eq!(seen, b"short");
-        assert!(got_eof, "truncated stream must surface UnexpectedEof");
-    });
+            assert_eq!(seen, b"short");
+            assert!(got_eof, "truncated stream must surface UnexpectedEof");
+        })
+        .await;
 
-    // 5. Real HTTP attachment ranged streaming across multiple 64 KiB ReaderStream chunks.
-    let (fake, l) = start();
-    let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("big.bin");
-    let payload: Vec<u8> = (0..(150 * 1024)).map(|i| (i % 251) as u8).collect();
-    std::fs::write(&path, &payload).unwrap();
-    fake.respond(
-        "attachment.file",
-        json!({ "path": path, "type": "application/octet-stream", "name": "big.bin" }),
-    );
+        // 5. Real HTTP attachment ranged streaming across multiple 64 KiB ReaderStream chunks.
+        let (fake, l) = start();
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("big.bin");
+        let payload: Vec<u8> = (0..(150 * 1024)).map(|i| (i % 251) as u8).collect();
+        std::fs::write(&path, &payload).unwrap();
+        fake.respond(
+            "attachment.file",
+            json!({ "path": path, "type": "application/octet-stream", "name": "big.bin" }),
+        );
 
-    v_core::rt::block_on(async {
-        let full = agent()
-            .get(format!("{}/api/v1/attachment/big", l.url()))
-            .header("authorization", bearer(&l))
-            .send()
-            .await
-            .unwrap();
-        assert_eq!(full.status(), 200);
-        assert_eq!(full.header("content-length"), Some(payload.len().to_string().as_str()));
-        assert_eq!(full.bytes().await.unwrap().as_slice(), payload.as_slice());
+        (async {
+            let full = agent()
+                .get(format!("{}/api/v1/attachment/big", l.url()))
+                .header("authorization", bearer(&l))
+                .send()
+                .await
+                .unwrap();
+            assert_eq!(full.status(), 200);
+            assert_eq!(full.header("content-length"), Some(payload.len().to_string().as_str()));
+            assert_eq!(full.bytes().await.unwrap().as_slice(), payload.as_slice());
 
-        let partial = agent()
-            .get(format!("{}/api/v1/attachment/big", l.url()))
-            .header("authorization", bearer(&l))
-            .header("range", "bytes=65530-131080")
-            .send()
-            .await
-            .unwrap();
-        assert_eq!(partial.status(), 206);
-        assert_eq!(partial.header("content-range"), Some(format!("bytes 65530-131080/{}", payload.len()).as_str()));
-        assert_eq!(partial.header("content-length"), Some((131080 - 65530 + 1).to_string().as_str()));
-        assert_eq!(partial.bytes().await.unwrap().as_slice(), &payload[65530..=131080]);
+            let partial = agent()
+                .get(format!("{}/api/v1/attachment/big", l.url()))
+                .header("authorization", bearer(&l))
+                .header("range", "bytes=65530-131080")
+                .send()
+                .await
+                .unwrap();
+            assert_eq!(partial.status(), 206);
+            assert_eq!(partial.header("content-range"), Some(format!("bytes 65530-131080/{}", payload.len()).as_str()));
+            assert_eq!(partial.header("content-length"), Some((131080 - 65530 + 1).to_string().as_str()));
+            assert_eq!(partial.bytes().await.unwrap().as_slice(), &payload[65530..=131080]);
+        })
+        .await;
     });
 }
 
@@ -942,15 +947,11 @@ struct StaticMediaInputs {
 }
 
 impl crate::gateway::api::media::MediaInputs for StaticMediaInputs {
-    fn upload_async(
-        self: Arc<Self>,
-        _id: String,
-        _source: Box<dyn std::io::Read + Send>,
-    ) -> BoxFuture<'static, Result<vibevalley_protocol::MediaInput, ApiError>> {
+    fn upload(self: Arc<Self>, _id: String, _source: Box<dyn std::io::Read + Send>) -> BoxFuture<'static, Result<vibevalley_protocol::MediaInput, ApiError>> {
         Box::pin(async { Err(ApiError::new(BizCode::InvalidInput, "unused")) })
     }
 
-    fn content_async(self: Arc<Self>, _id: String) -> BoxFuture<'static, Result<vibevalley_protocol::AttachmentFile, ApiError>> {
+    fn content(self: Arc<Self>, _id: String) -> BoxFuture<'static, Result<vibevalley_protocol::AttachmentFile, ApiError>> {
         let path = self.path.to_string_lossy().into_owned();
         let r#type = self.content_type.clone();
         let name = self.name.clone();
@@ -960,114 +961,118 @@ impl crate::gateway::api::media::MediaInputs for StaticMediaInputs {
 
 #[test]
 fn attachment_and_media_content_share_security_headers_rfc5987_ranges_and_zero_byte_policy() {
-    let dir = tempfile::tempdir().unwrap();
-    let non_empty_path = dir.path().join("payload.bin");
-    let empty_path = dir.path().join("empty.bin");
-    std::fs::write(&non_empty_path, b"0123456789").unwrap();
-    std::fs::write(&empty_path, b"").unwrap();
+    v_core::testing::async_test(async {
+        let dir = tempfile::tempdir().unwrap();
+        let non_empty_path = dir.path().join("payload.bin");
+        let empty_path = dir.path().join("empty.bin");
+        std::fs::write(&non_empty_path, b"0123456789").unwrap();
+        std::fs::write(&empty_path, b"").unwrap();
 
-    let raw_name = "报告 \"1\".png";
-    let expected_disposition = "inline; filename*=UTF-8''%E6%8A%A5%E5%91%8A%20%221%22.png";
-    let media_id = "0196f8e2-7c0a-7f10-8b2d-9e5a4c1d2e3f";
+        let raw_name = "报告 \"1\".png";
+        let expected_disposition = "inline; filename*=UTF-8''%E6%8A%A5%E5%91%8A%20%221%22.png";
+        let media_id = "0196f8e2-7c0a-7f10-8b2d-9e5a4c1d2e3f";
 
-    // 1. Non-empty file on both attachment and media::content: full 200, Range 206, OOB 416.
-    let fake = Arc::new(FakeServer::new());
-    fake.respond("attachment.file", json!({ "path": non_empty_path, "type": "image/png", "name": raw_name }));
-    let media_server = WithPorts::shared(
-        fake.clone(),
-        GatewayPorts {
-            media_input: Some(Arc::new(StaticMediaInputs {
-                path: non_empty_path.clone(),
-                content_type: "image/png".into(),
-                name: raw_name.into(),
-            })),
-            ..Default::default()
-        },
-    );
-    let l = serve(media_server, "127.0.0.1:0".parse().unwrap()).unwrap();
+        // 1. Non-empty file on both attachment and media::content: full 200, Range 206, OOB 416.
+        let fake = Arc::new(FakeServer::new());
+        fake.respond("attachment.file", json!({ "path": non_empty_path, "type": "image/png", "name": raw_name }));
+        let media_server = WithPorts::shared(
+            fake.clone(),
+            GatewayPorts {
+                media_input: Some(Arc::new(StaticMediaInputs {
+                    path: non_empty_path.clone(),
+                    content_type: "image/png".into(),
+                    name: raw_name.into(),
+                })),
+                ..Default::default()
+            },
+        );
+        let l = serve(media_server, "127.0.0.1:0".parse().unwrap()).unwrap();
 
-    v_core::rt::block_on(async {
-        for url in [
-            format!("{}/api/v1/attachment/a-nonempty", l.url()),
-            format!("{}/api/v1/media/input/{media_id}/content", l.url()),
-        ] {
-            let full = agent().get(&url).header("authorization", bearer(&l)).send().await.unwrap();
-            assert_eq!(full.status(), 200, "{url}");
-            assert_eq!(full.header("x-content-type-options"), Some("nosniff"), "{url}");
-            assert_eq!(full.header("content-security-policy"), Some("sandbox"), "{url}");
-            assert_eq!(full.header("accept-ranges"), Some("bytes"), "{url}");
-            assert_eq!(full.header("content-disposition"), Some(expected_disposition), "{url}");
-            assert_eq!(full.header("content-length"), Some("10"), "{url}");
-            assert_eq!(full.bytes().await.unwrap().as_slice(), b"0123456789", "{url}");
+        (async {
+            for url in [
+                format!("{}/api/v1/attachment/a-nonempty", l.url()),
+                format!("{}/api/v1/media/input/{media_id}/content", l.url()),
+            ] {
+                let full = agent().get(&url).header("authorization", bearer(&l)).send().await.unwrap();
+                assert_eq!(full.status(), 200, "{url}");
+                assert_eq!(full.header("x-content-type-options"), Some("nosniff"), "{url}");
+                assert_eq!(full.header("content-security-policy"), Some("sandbox"), "{url}");
+                assert_eq!(full.header("accept-ranges"), Some("bytes"), "{url}");
+                assert_eq!(full.header("content-disposition"), Some(expected_disposition), "{url}");
+                assert_eq!(full.header("content-length"), Some("10"), "{url}");
+                assert_eq!(full.bytes().await.unwrap().as_slice(), b"0123456789", "{url}");
 
-            let partial = agent()
-                .get(&url)
-                .header("authorization", bearer(&l))
-                .header("range", "bytes=2-5")
-                .send()
-                .await
-                .unwrap();
-            assert_eq!(partial.status(), 206, "{url}");
-            assert_eq!(partial.header("x-content-type-options"), Some("nosniff"), "{url}");
-            assert_eq!(partial.header("content-security-policy"), Some("sandbox"), "{url}");
-            assert_eq!(partial.header("accept-ranges"), Some("bytes"), "{url}");
-            assert_eq!(partial.header("content-disposition"), Some(expected_disposition), "{url}");
-            assert_eq!(partial.header("content-range"), Some("bytes 2-5/10"), "{url}");
-            assert_eq!(partial.header("content-length"), Some("4"), "{url}");
-            assert_eq!(partial.bytes().await.unwrap().as_slice(), b"2345", "{url}");
+                let partial = agent()
+                    .get(&url)
+                    .header("authorization", bearer(&l))
+                    .header("range", "bytes=2-5")
+                    .send()
+                    .await
+                    .unwrap();
+                assert_eq!(partial.status(), 206, "{url}");
+                assert_eq!(partial.header("x-content-type-options"), Some("nosniff"), "{url}");
+                assert_eq!(partial.header("content-security-policy"), Some("sandbox"), "{url}");
+                assert_eq!(partial.header("accept-ranges"), Some("bytes"), "{url}");
+                assert_eq!(partial.header("content-disposition"), Some(expected_disposition), "{url}");
+                assert_eq!(partial.header("content-range"), Some("bytes 2-5/10"), "{url}");
+                assert_eq!(partial.header("content-length"), Some("4"), "{url}");
+                assert_eq!(partial.bytes().await.unwrap().as_slice(), b"2345", "{url}");
 
-            let oob = agent()
-                .get(&url)
-                .header("authorization", bearer(&l))
-                .header("range", "bytes=99-")
-                .send()
-                .await
-                .unwrap();
-            assert_eq!(oob.status(), 416, "{url}");
-            assert_eq!(oob.header("content-range"), Some("bytes */10"), "{url}");
-        }
-    });
+                let oob = agent()
+                    .get(&url)
+                    .header("authorization", bearer(&l))
+                    .header("range", "bytes=99-")
+                    .send()
+                    .await
+                    .unwrap();
+                assert_eq!(oob.status(), 416, "{url}");
+                assert_eq!(oob.header("content-range"), Some("bytes */10"), "{url}");
+            }
+        })
+        .await;
 
-    // 2. 0-byte file on both attachment and media::content: 200 (no Range) with headers, 416 (with Range).
-    let empty_fake = Arc::new(FakeServer::new());
-    empty_fake.respond("attachment.file", json!({ "path": empty_path, "type": "text/plain", "name": raw_name }));
-    let empty_server = WithPorts::shared(
-        empty_fake,
-        GatewayPorts {
-            media_input: Some(Arc::new(StaticMediaInputs {
-                path: empty_path,
-                content_type: "text/plain".into(),
-                name: raw_name.into(),
-            })),
-            ..Default::default()
-        },
-    );
-    let l_empty = serve(empty_server, "127.0.0.1:0".parse().unwrap()).unwrap();
+        // 2. 0-byte file on both attachment and media::content: 200 (no Range) with headers, 416 (with Range).
+        let empty_fake = Arc::new(FakeServer::new());
+        empty_fake.respond("attachment.file", json!({ "path": empty_path, "type": "text/plain", "name": raw_name }));
+        let empty_server = WithPorts::shared(
+            empty_fake,
+            GatewayPorts {
+                media_input: Some(Arc::new(StaticMediaInputs {
+                    path: empty_path,
+                    content_type: "text/plain".into(),
+                    name: raw_name.into(),
+                })),
+                ..Default::default()
+            },
+        );
+        let l_empty = serve(empty_server, "127.0.0.1:0".parse().unwrap()).unwrap();
 
-    v_core::rt::block_on(async {
-        for url in [
-            format!("{}/api/v1/attachment/a-empty", l_empty.url()),
-            format!("{}/api/v1/media/input/{media_id}/content", l_empty.url()),
-        ] {
-            let full = agent().get(&url).header("authorization", bearer(&l_empty)).send().await.unwrap();
-            assert_eq!(full.status(), 200, "{url}");
-            assert_eq!(full.header("x-content-type-options"), Some("nosniff"), "{url}");
-            assert_eq!(full.header("content-security-policy"), Some("sandbox"), "{url}");
-            assert_eq!(full.header("accept-ranges"), Some("bytes"), "{url}");
-            assert_eq!(full.header("content-disposition"), Some(expected_disposition), "{url}");
-            assert_eq!(full.header("content-length"), Some("0"), "{url}");
-            assert_eq!(full.bytes().await.unwrap().as_slice(), b"", "{url}");
+        (async {
+            for url in [
+                format!("{}/api/v1/attachment/a-empty", l_empty.url()),
+                format!("{}/api/v1/media/input/{media_id}/content", l_empty.url()),
+            ] {
+                let full = agent().get(&url).header("authorization", bearer(&l_empty)).send().await.unwrap();
+                assert_eq!(full.status(), 200, "{url}");
+                assert_eq!(full.header("x-content-type-options"), Some("nosniff"), "{url}");
+                assert_eq!(full.header("content-security-policy"), Some("sandbox"), "{url}");
+                assert_eq!(full.header("accept-ranges"), Some("bytes"), "{url}");
+                assert_eq!(full.header("content-disposition"), Some(expected_disposition), "{url}");
+                assert_eq!(full.header("content-length"), Some("0"), "{url}");
+                assert_eq!(full.bytes().await.unwrap().as_slice(), b"", "{url}");
 
-            let ranged = agent()
-                .get(&url)
-                .header("authorization", bearer(&l_empty))
-                .header("range", "bytes=0-0")
-                .send()
-                .await
-                .unwrap();
-            assert_eq!(ranged.status(), 416, "{url}");
-            assert_eq!(ranged.header("content-range"), Some("bytes */0"), "{url}");
-        }
+                let ranged = agent()
+                    .get(&url)
+                    .header("authorization", bearer(&l_empty))
+                    .header("range", "bytes=0-0")
+                    .send()
+                    .await
+                    .unwrap();
+                assert_eq!(ranged.status(), 416, "{url}");
+                assert_eq!(ranged.header("content-range"), Some("bytes */0"), "{url}");
+            }
+        })
+        .await;
     });
 }
 
@@ -1150,11 +1155,7 @@ fn gateway_mcp_route_serves_stateless_discover_skills_and_routable_headers() {
     }
 
     impl crate::context::api::Mcp for GatewayMcpDoor {
-        fn message_json(&self, _token: &str, _message_json: &str) -> Option<String> {
-            None
-        }
-
-        fn message_json_async(self: Arc<Self>, token: String, message_json: String) -> BoxFuture<'static, Option<String>> {
+        fn message_json(self: Arc<Self>, token: String, message_json: String) -> BoxFuture<'static, Option<String>> {
             Box::pin(async move {
                 let ctx = RequestContext {
                     protocol_version: None,
@@ -1308,116 +1309,120 @@ fn live_sse_emits_lagged_event_and_recovers_subsequent_events() {
 
 #[test]
 fn remote_media_routes_reject_machine_scope_and_support_range_playback_with_client_token() {
-    struct StubMediaPort {
-        file: std::path::PathBuf,
-    }
-    impl crate::gateway::api::media::MediaInputs for StubMediaPort {
-        fn upload_async(
-            self: Arc<Self>,
-            _id: String,
-            _source: Box<dyn io::Read + Send>,
-        ) -> BoxFuture<'static, Result<vibevalley_protocol::MediaInput, ApiError>> {
-            Box::pin(async { Err(ApiError::new(BizCode::InvalidInput, "unused")) })
+    v_core::testing::async_test(async {
+        struct StubMediaPort {
+            file: std::path::PathBuf,
         }
-        fn content_async(self: Arc<Self>, _id: String) -> BoxFuture<'static, Result<vibevalley_protocol::AttachmentFile, ApiError>> {
-            let path = self.file.to_string_lossy().into_owned();
-            Box::pin(async move {
-                Ok(vibevalley_protocol::AttachmentFile {
-                    path,
-                    r#type: "application/octet-stream".into(),
-                    name: "sample.bin".into(),
+        impl crate::gateway::api::media::MediaInputs for StubMediaPort {
+            fn upload(
+                self: Arc<Self>,
+                _id: String,
+                _source: Box<dyn io::Read + Send>,
+            ) -> BoxFuture<'static, Result<vibevalley_protocol::MediaInput, ApiError>> {
+                Box::pin(async { Err(ApiError::new(BizCode::InvalidInput, "unused")) })
+            }
+            fn content(self: Arc<Self>, _id: String) -> BoxFuture<'static, Result<vibevalley_protocol::AttachmentFile, ApiError>> {
+                let path = self.file.to_string_lossy().into_owned();
+                Box::pin(async move {
+                    Ok(vibevalley_protocol::AttachmentFile {
+                        path,
+                        r#type: "application/octet-stream".into(),
+                        name: "sample.bin".into(),
+                    })
                 })
-            })
+            }
         }
-    }
-    let dir = tempfile::tempdir().unwrap();
-    let media_file = dir.path().join("sample.bin");
-    std::fs::write(&media_file, b"0123456789abcdef").unwrap();
-    let media_id = "0196f8e2-7c0a-7f10-8b2d-9e5a4c1d2e3f";
-    let port: crate::gateway::api::media::SharedMediaInputs = Arc::new(StubMediaPort { file: media_file });
+        let dir = tempfile::tempdir().unwrap();
+        let media_file = dir.path().join("sample.bin");
+        std::fs::write(&media_file, b"0123456789abcdef").unwrap();
+        let media_id = "0196f8e2-7c0a-7f10-8b2d-9e5a4c1d2e3f";
+        let port: crate::gateway::api::media::SharedMediaInputs = Arc::new(StubMediaPort { file: media_file });
 
-    // Client scope gets 200 full body and 206 Range via signed URL and Bearer (and rejects ?token=).
-    let client_server = WithPorts::shared(
-        Arc::new(FakeServer::new()),
-        GatewayPorts {
-            remote: Some(Arc::new(StaticRemoteAuth {
-                enabled: true,
-                valid_token: "vv_dev_good",
-                scope: SCOPE_REMOTE_CLIENT,
-            })),
-            media_input: Some(port.clone()),
-            ..Default::default()
-        },
-    );
-    let remote = serve_remote(client_server, "127.0.0.1:0".parse().unwrap()).unwrap();
-    let content_path = format!("/api/v1/media/input/{media_id}/content");
-    v_core::rt::block_on(async {
-        let rejected_query_tok = agent().get(format!("{}{content_path}?token=vv_dev_good", remote.url())).send().await.unwrap();
-        assert_eq!(rejected_query_tok.status(), 401);
+        // Client scope gets 200 full body and 206 Range via signed URL and Bearer (and rejects ?token=).
+        let client_server = WithPorts::shared(
+            Arc::new(FakeServer::new()),
+            GatewayPorts {
+                remote: Some(Arc::new(StaticRemoteAuth {
+                    enabled: true,
+                    valid_token: "vv_dev_good",
+                    scope: SCOPE_REMOTE_CLIENT,
+                })),
+                media_input: Some(port.clone()),
+                ..Default::default()
+            },
+        );
+        let remote = serve_remote(client_server, "127.0.0.1:0".parse().unwrap()).unwrap();
+        let content_path = format!("/api/v1/media/input/{media_id}/content");
+        (async {
+            let rejected_query_tok = agent().get(format!("{}{content_path}?token=vv_dev_good", remote.url())).send().await.unwrap();
+            assert_eq!(rejected_query_tok.status(), 401);
 
-        let full = agent()
-            .get(format!(
-                "{}{content_path}?did=dev_1&exp=9999999999999&sig=sig:{content_path}:9999999999999",
-                remote.url()
-            ))
-            .send()
-            .await
-            .unwrap();
-        assert_eq!(full.status(), 200);
-        assert_eq!(full.bytes().await.unwrap().as_slice(), b"0123456789abcdef");
+            let full = agent()
+                .get(format!(
+                    "{}{content_path}?did=dev_1&exp=9999999999999&sig=sig:{content_path}:9999999999999",
+                    remote.url()
+                ))
+                .send()
+                .await
+                .unwrap();
+            assert_eq!(full.status(), 200);
+            assert_eq!(full.bytes().await.unwrap().as_slice(), b"0123456789abcdef");
 
-        let partial = agent()
-            .get(format!("{}{content_path}", remote.url()))
-            .header("authorization", "Bearer vv_dev_good")
-            .header("range", "bytes=4-9")
-            .send()
-            .await
-            .unwrap();
-        assert_eq!(partial.status(), 206);
-        assert_eq!(partial.header("content-range"), Some("bytes 4-9/16"));
-        assert_eq!(partial.bytes().await.unwrap().as_slice(), b"456789");
-    });
+            let partial = agent()
+                .get(format!("{}{content_path}", remote.url()))
+                .header("authorization", "Bearer vv_dev_good")
+                .header("range", "bytes=4-9")
+                .send()
+                .await
+                .unwrap();
+            assert_eq!(partial.status(), 206);
+            assert_eq!(partial.header("content-range"), Some("bytes 4-9/16"));
+            assert_eq!(partial.bytes().await.unwrap().as_slice(), b"456789");
+        })
+        .await;
 
-    // Machine scope is rejected with 403 across content, upload, and speech routes.
-    let machine_server = WithPorts::shared(
-        Arc::new(FakeServer::new()),
-        GatewayPorts {
-            remote: Some(Arc::new(StaticRemoteAuth {
-                enabled: true,
-                valid_token: "vv_dev_machine",
-                scope: SCOPE_REMOTE_MACHINE,
-            })),
-            media_input: Some(port),
-            ..Default::default()
-        },
-    );
-    let machine_remote = serve_remote(machine_server, "127.0.0.1:0".parse().unwrap()).unwrap();
-    v_core::rt::block_on(async {
-        let res = agent()
-            .get(format!("{}{content_path}", machine_remote.url()))
-            .header("authorization", "Bearer vv_dev_machine")
-            .send()
-            .await
-            .unwrap();
-        assert_eq!(res.status(), 403);
-        let res = agent()
-            .put(format!("{}{content_path}", machine_remote.url()))
-            .header("authorization", "Bearer vv_dev_machine")
-            .header("content-type", "application/octet-stream")
-            .body_bytes(vec![1, 2, 3])
-            .send()
-            .await
-            .unwrap();
-        assert_eq!(res.status(), 403);
-        assert_eq!(res.json::<Value>().await.unwrap()["bizCode"], BizCode::Forbidden.code());
-        let res = agent()
-            .get(format!("{}/api/v1/media/speech/{media_id}/stream", machine_remote.url()))
-            .header("authorization", "Bearer vv_dev_machine")
-            .send()
-            .await
-            .unwrap();
-        assert_eq!(res.status(), 403);
-        assert_eq!(res.json::<Value>().await.unwrap()["bizCode"], BizCode::Forbidden.code());
+        // Machine scope is rejected with 403 across content, upload, and speech routes.
+        let machine_server = WithPorts::shared(
+            Arc::new(FakeServer::new()),
+            GatewayPorts {
+                remote: Some(Arc::new(StaticRemoteAuth {
+                    enabled: true,
+                    valid_token: "vv_dev_machine",
+                    scope: SCOPE_REMOTE_MACHINE,
+                })),
+                media_input: Some(port),
+                ..Default::default()
+            },
+        );
+        let machine_remote = serve_remote(machine_server, "127.0.0.1:0".parse().unwrap()).unwrap();
+        (async {
+            let res = agent()
+                .get(format!("{}{content_path}", machine_remote.url()))
+                .header("authorization", "Bearer vv_dev_machine")
+                .send()
+                .await
+                .unwrap();
+            assert_eq!(res.status(), 403);
+            let res = agent()
+                .put(format!("{}{content_path}", machine_remote.url()))
+                .header("authorization", "Bearer vv_dev_machine")
+                .header("content-type", "application/octet-stream")
+                .body_bytes(vec![1, 2, 3])
+                .send()
+                .await
+                .unwrap();
+            assert_eq!(res.status(), 403);
+            assert_eq!(res.json::<Value>().await.unwrap()["bizCode"], BizCode::Forbidden.code());
+            let res = agent()
+                .get(format!("{}/api/v1/media/speech/{media_id}/stream", machine_remote.url()))
+                .header("authorization", "Bearer vv_dev_machine")
+                .send()
+                .await
+                .unwrap();
+            assert_eq!(res.status(), 403);
+            assert_eq!(res.json::<Value>().await.unwrap()["bizCode"], BizCode::Forbidden.code());
+        })
+        .await;
     });
 }
 

@@ -117,7 +117,7 @@ pub(crate) fn derive_all_issues(raw_issues: &[Issue], sessions: &[Session]) -> V
 }
 
 /// Every way an issue on the board changes after it is made, besides an
-/// edit of its fields (`Board::edit_async`). [`IssueChange::fold`] is the
+/// edit of its fields (`Board::edit`). [`IssueChange::fold`] is the
 /// one place each is written.
 #[derive(Debug, Clone)]
 pub enum IssueChange {

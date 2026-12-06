@@ -53,14 +53,14 @@ impl NoteHost for ServerNoteHost {
     }
 
     note_host_svc_str! {
-        get_note_async(id) => get -> Option<NoteRow>,
-        list_versions_async(note_id) => versions -> Vec<VersionRow>,
-        delete_note_async(id) => delete -> (),
-        collab_snapshot_async(note_id) => collab_snapshot -> Option<Vec<u8>>,
-        stored_suggestion_async(suggestion_id) => stored_suggestion -> Option<StoredSuggestion>,
+        get_note(id) => get -> Option<NoteRow>,
+        list_versions(note_id) => versions -> Vec<VersionRow>,
+        delete_note(id) => delete -> (),
+        collab_snapshot(note_id) => collab_snapshot -> Option<Vec<u8>>,
+        stored_suggestion(suggestion_id) => stored_suggestion -> Option<StoredSuggestion>,
     }
 
-    fn list_notes_async(&self, filter: NoteListFilter) -> NoteBoxFuture<'_, Result<Vec<NoteRow>, ApiError>> {
+    fn list_notes(&self, filter: NoteListFilter) -> NoteBoxFuture<'_, Result<Vec<NoteRow>, ApiError>> {
         Box::pin(async move {
             match filter {
                 NoteListFilter::All { note_type, limit } => self.ctx.service.note.list(note_type, limit).await.internal_ctx("note"),
@@ -73,38 +73,38 @@ impl NoteHost for ServerNoteHost {
         })
     }
 
-    fn versions_by_note_ids_async(&self, note_ids: &[String]) -> NoteBoxFuture<'_, Result<HashMap<String, Vec<VersionRow>>, ApiError>> {
+    fn versions_by_note_ids(&self, note_ids: &[String]) -> NoteBoxFuture<'_, Result<HashMap<String, Vec<VersionRow>>, ApiError>> {
         let note_ids = note_ids.to_vec();
         Box::pin(async move { self.ctx.service.note.versions_by_note_ids(&note_ids).await.internal_ctx("note") })
     }
 
-    fn get_version_async(&self, note_id: &str, version: i64) -> NoteBoxFuture<'_, Result<Option<VersionRow>, ApiError>> {
+    fn get_version(&self, note_id: &str, version: i64) -> NoteBoxFuture<'_, Result<Option<VersionRow>, ApiError>> {
         let note_id = note_id.to_owned();
         Box::pin(async move { self.ctx.service.note.version(&note_id, version).await.internal_ctx("note") })
     }
 
-    fn upsert_collab_snapshot_async(&self, note_id: &str, snapshot: &[u8], at: i64) -> NoteBoxFuture<'_, Result<(), ApiError>> {
+    fn upsert_collab_snapshot(&self, note_id: &str, snapshot: &[u8], at: i64) -> NoteBoxFuture<'_, Result<(), ApiError>> {
         let note_id = note_id.to_owned();
         let snapshot = snapshot.to_vec();
         Box::pin(async move { self.ctx.service.note.upsert_collab_snapshot(&note_id, &snapshot, at).await.internal_ctx("note") })
     }
 
-    fn file_changes_after_async(&self, note_id: &str, after_seq: i64, limit: i64) -> NoteBoxFuture<'_, Result<Vec<FileChangeRow>, ApiError>> {
+    fn file_changes_after(&self, note_id: &str, after_seq: i64, limit: i64) -> NoteBoxFuture<'_, Result<Vec<FileChangeRow>, ApiError>> {
         let note_id = note_id.to_owned();
         Box::pin(async move { self.ctx.service.note.file_changes_after(&note_id, after_seq, limit).await.internal_ctx("note") })
     }
 
-    fn stored_suggestions_async(&self, note_id: &str, limit: i64) -> NoteBoxFuture<'_, Result<Vec<StoredSuggestion>, ApiError>> {
+    fn stored_suggestions(&self, note_id: &str, limit: i64) -> NoteBoxFuture<'_, Result<Vec<StoredSuggestion>, ApiError>> {
         let note_id = note_id.to_owned();
         Box::pin(async move { self.ctx.service.note.stored_suggestions(&note_id, limit).await.internal_ctx("note") })
     }
 
-    fn add_suggestion_async(&self, sug: &StoredSuggestion) -> NoteBoxFuture<'_, Result<(), ApiError>> {
+    fn add_suggestion(&self, sug: &StoredSuggestion) -> NoteBoxFuture<'_, Result<(), ApiError>> {
         let sug = sug.clone();
         Box::pin(async move { self.ctx.service.note.add_suggestion(&sug).await.internal_ctx("note") })
     }
 
-    fn resolve_suggestion_async(&self, id: &str, status: SuggestionStatus, at: i64, resolved_by: &str) -> NoteBoxFuture<'_, Result<(), ApiError>> {
+    fn resolve_suggestion(&self, id: &str, status: SuggestionStatus, at: i64, resolved_by: &str) -> NoteBoxFuture<'_, Result<(), ApiError>> {
         let id = id.to_owned();
         let resolved_by = resolved_by.to_owned();
         Box::pin(async move {
@@ -117,28 +117,28 @@ impl NoteHost for ServerNoteHost {
         })
     }
 
-    fn create_note_async(&self, commit: NoteCreateCommit) -> NoteBoxFuture<'_, Result<(), ApiError>> {
+    fn create_note(&self, commit: NoteCreateCommit) -> NoteBoxFuture<'_, Result<(), ApiError>> {
         Box::pin(async move { self.ctx.service.create_note_commit(commit).await.internal_ctx("note") })
     }
 
-    fn commit_note_edit_async(&self, commit: NoteCommitInput) -> NoteBoxFuture<'_, Result<bool, ApiError>> {
+    fn commit_note_edit(&self, commit: NoteCommitInput) -> NoteBoxFuture<'_, Result<bool, ApiError>> {
         Box::pin(async move { self.ctx.service.commit_note_edit(commit).await.internal_ctx("note") })
     }
 
-    fn add_note_version_async(&self, ver: NewVersion) -> NoteBoxFuture<'_, Result<(), ApiError>> {
+    fn add_note_version(&self, ver: NewVersion) -> NoteBoxFuture<'_, Result<(), ApiError>> {
         Box::pin(async move { self.ctx.service.add_note_version(ver).await.internal_ctx("note") })
     }
 
-    fn update_note_meta_async(&self, update: NoteMetaUpdate) -> NoteBoxFuture<'_, Result<(), ApiError>> {
+    fn update_note_meta(&self, update: NoteMetaUpdate) -> NoteBoxFuture<'_, Result<(), ApiError>> {
         Box::pin(async move { self.ctx.service.update_note_meta(update).await })
     }
 
-    fn resolve_issue_ref_async(&self, issue_ref: &str) -> NoteBoxFuture<'_, Result<Option<String>, ApiError>> {
+    fn resolve_issue_ref(&self, issue_ref: &str) -> NoteBoxFuture<'_, Result<Option<String>, ApiError>> {
         let issue_ref = issue_ref.to_owned();
         Box::pin(async move { self.ctx.service.issue.resolve_id_or_number(&issue_ref).await.internal_ctx("note") })
     }
 
-    fn issue_acceptance_note_async(&self, issue_ref: &str) -> NoteBoxFuture<'_, Result<Option<IssueAcceptanceNote>, ApiError>> {
+    fn issue_acceptance_note(&self, issue_ref: &str) -> NoteBoxFuture<'_, Result<Option<IssueAcceptanceNote>, ApiError>> {
         let issue_ref = issue_ref.to_owned();
         Box::pin(async move {
             Ok(self
@@ -152,7 +152,7 @@ impl NoteHost for ServerNoteHost {
         })
     }
 
-    fn is_acceptance_note_dispatched_async(&self, note_id: &str) -> NoteBoxFuture<'_, Result<bool, ApiError>> {
+    fn is_acceptance_note_dispatched(&self, note_id: &str) -> NoteBoxFuture<'_, Result<bool, ApiError>> {
         let note_id = note_id.to_owned();
         Box::pin(async move {
             Ok(self
@@ -166,12 +166,12 @@ impl NoteHost for ServerNoteHost {
         })
     }
 
-    fn issue_repo_async(&self, issue_id: &str) -> NoteBoxFuture<'_, Result<Option<Option<String>>, ApiError>> {
+    fn issue_repo(&self, issue_id: &str) -> NoteBoxFuture<'_, Result<Option<Option<String>>, ApiError>> {
         let issue_id = issue_id.to_owned();
         Box::pin(async move { Ok(self.ctx.service.issue.get(&issue_id).await.internal_ctx("note")?.map(|iss| iss.repo)) })
     }
 
-    fn read_attachment_for_import_async(&self, attachment_id: &str) -> NoteBoxFuture<'_, Result<Option<ImportedAttachment>, ApiError>> {
+    fn read_attachment_for_import(&self, attachment_id: &str) -> NoteBoxFuture<'_, Result<Option<ImportedAttachment>, ApiError>> {
         let attachment_id = attachment_id.to_owned();
         Box::pin(async move {
             let Some(att) = self.storage.by_id(&attachment_id).await? else {
@@ -182,7 +182,7 @@ impl NoteHost for ServerNoteHost {
         })
     }
 
-    fn media_job_async(&self, job_id: &str) -> NoteBoxFuture<'_, Result<MediaJob, ApiError>> {
+    fn media_job(&self, job_id: &str) -> NoteBoxFuture<'_, Result<MediaJob, ApiError>> {
         let job_id = job_id.to_owned();
         Box::pin(async move { self.media.get(&job_id).await })
     }

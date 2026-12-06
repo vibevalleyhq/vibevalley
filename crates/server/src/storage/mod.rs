@@ -195,11 +195,11 @@ impl Storage {
 }
 
 impl crate::context::api::media::MediaInputs for Storage {
-    fn upload_async(self: Arc<Self>, id: String, source: Box<dyn Read + Send>) -> crate::BoxFuture<'static, Result<MediaInput, ApiError>> {
-        self.media_input.clone().upload_async(id, source)
+    fn upload(self: Arc<Self>, id: String, source: Box<dyn Read + Send>) -> crate::BoxFuture<'static, Result<MediaInput, ApiError>> {
+        self.media_input.clone().upload(id, source)
     }
 
-    fn content_async(self: Arc<Self>, id: String) -> crate::BoxFuture<'static, Result<AttachmentFile, ApiError>> {
-        self.media_input.clone().content_async(id)
+    fn content(self: Arc<Self>, id: String) -> crate::BoxFuture<'static, Result<AttachmentFile, ApiError>> {
+        self.media_input.clone().content(id)
     }
 }

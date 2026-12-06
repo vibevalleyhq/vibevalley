@@ -130,7 +130,7 @@ impl NoteManager {
 
     pub(super) async fn row(&self, id: &str) -> Result<NoteRow, ApiError> {
         self.host
-            .get_note_async(id)
+            .get_note(id)
             .await?
             .ok_or_else(|| missing(t("server.note.missing", &[("id", id.into())]), LookIn::Note))
     }
@@ -144,7 +144,7 @@ impl NoteManager {
 
     pub(super) async fn issue_id_for_ref(&self, issue_ref: &str) -> Result<String, ApiError> {
         let trimmed = issue_ref.trim();
-        if let Some(found) = self.host.resolve_issue_ref_async(trimmed).await? {
+        if let Some(found) = self.host.resolve_issue_ref(trimmed).await? {
             return Ok(found);
         }
         Err(missing(t("server.issue.notFound", &[("id", trimmed.into())]), LookIn::Issue))

@@ -695,11 +695,11 @@ impl RemoteAuth for Remote {
         self.state.lock().is_enabled()
     }
 
-    fn verify_bearer_async(self: Arc<Self>, token: String) -> BoxFuture<'static, Result<RemoteDeviceIdentity, ApiError>> {
+    fn verify_bearer(self: Arc<Self>, token: String) -> BoxFuture<'static, Result<RemoteDeviceIdentity, ApiError>> {
         Box::pin(async move { self.verify_bearer_inner(&token).await })
     }
 
-    fn verify_signed_media_url_async(
+    fn verify_signed_media_url(
         self: Arc<Self>,
         path: String,
         device_id: String,

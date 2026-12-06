@@ -668,7 +668,7 @@ impl Moss {
             timeout: req.timeout,
         };
         let cancel = req.stop.map(Stop::token).unwrap_or_default();
-        self.fetch.clone().fetch_async(request, cancel).await.map_err(|e| match e {
+        self.fetch.clone().fetch(request, cancel).await.map_err(|e| match e {
             FetchError::Timeout => VendorError::new(Reason::Timeout, Outcome::Unknown),
             FetchError::Network(why) => VendorError {
                 message: Some(why),

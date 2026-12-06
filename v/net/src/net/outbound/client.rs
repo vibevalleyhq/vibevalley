@@ -17,7 +17,7 @@ use tokio_util::io::{StreamReader, SyncIoBridge};
 use tokio_util::sync::{CancellationToken, WaitForCancellationFutureOwned};
 
 /// Heap-allocated `Send` future returned by async outbound fetch implementations.
-pub type BoxFuture<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
+pub use v_core::rt::BoxFuture;
 
 /// Installs the process-wide `ring` TLS crypto provider once (idempotent).
 pub fn install_tls() {
@@ -69,11 +69,11 @@ impl std::error::Error for FetchError {}
 
 /// Async outbound HTTP fetcher abstraction (real network or offline test fixture).
 pub trait Fetch: Send + Sync + 'static {
-    fn fetch_async(self: Arc<Self>, request: Request, cancel: CancellationToken) -> BoxFuture<'static, Result<Response, FetchError>>;
+    fn fetch(self: Arc<Self>, request: Request, cancel: CancellationToken) -> BoxFuture<'static, Result<Response, FetchError>>;
 }
 
 impl<F: Fn(Request) -> Result<Response, FetchError> + Send + Sync + 'static> Fetch for F {
-    fn fetch_async(self: Arc<Self>, request: Request, cancel: CancellationToken) -> BoxFuture<'static, Result<Response, FetchError>> {
+    fn fetch(self: Arc<Self>, request: Request, cancel: CancellationToken) -> BoxFuture<'static, Result<Response, FetchError>> {
         Box::pin(async move {
             if cancel.is_cancelled() {
                 return Err(FetchError::Network("cancelled".into()));
@@ -96,7 +96,7 @@ impl Http {
 }
 
 impl Fetch for Http {
-    fn fetch_async(self: Arc<Self>, request: Request, cancel: CancellationToken) -> BoxFuture<'static, Result<Response, FetchError>> {
+    fn fetch(self: Arc<Self>, request: Request, cancel: CancellationToken) -> BoxFuture<'static, Result<Response, FetchError>> {
         Box::pin(Self::fetch(request, Some(cancel)))
     }
 }
@@ -354,7 +354,7 @@ impl MemoryFetch {
 }
 
 impl Fetch for MemoryFetch {
-    fn fetch_async(self: Arc<Self>, request: Request, cancel: CancellationToken) -> BoxFuture<'static, Result<Response, FetchError>> {
+    fn fetch(self: Arc<Self>, request: Request, cancel: CancellationToken) -> BoxFuture<'static, Result<Response, FetchError>> {
         Box::pin(async move {
             if cancel.is_cancelled() {
                 return Err(FetchError::Network("cancelled".into()));
@@ -417,7 +417,7 @@ mod tests {
 
         let res = fake
             .clone()
-            .fetch_async(
+            .fetch(
                 Request {
                     method: "POST",
                     url: "https://example.com/v1/items".into(),
@@ -443,7 +443,7 @@ mod tests {
         let cancelled = CancellationToken::new();
         cancelled.cancel();
         let err = fake
-            .fetch_async(
+            .fetch(
                 Request {
                     method: "GET",
                     url: "https://example.com/cancelled".into(),

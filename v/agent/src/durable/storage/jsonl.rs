@@ -380,7 +380,7 @@ impl StorageBackend for JsonlStorage {
         self.0.hub.now_ms()
     }
 
-    fn read_dyn_async<'a>(&'a self, op: &'a mut dyn ReadAsyncOp<'a>) -> BoxFuture<'a, Result<()>> {
+    fn read_dyn<'a>(&'a self, op: &'a mut dyn ReadAsyncOp<'a>) -> BoxFuture<'a, Result<()>> {
         Box::pin(async move {
             let mut state = self.0.state.lock().await;
             if self.0.hub.is_closed() {
@@ -392,7 +392,7 @@ impl StorageBackend for JsonlStorage {
         })
     }
 
-    fn write_dyn_async<'a>(&'a self, op: &'a mut dyn WriteAsyncOp<'a>) -> BoxFuture<'a, Result<()>> {
+    fn write_dyn<'a>(&'a self, op: &'a mut dyn WriteAsyncOp<'a>) -> BoxFuture<'a, Result<()>> {
         Box::pin(async move {
             if self.0.opts.read_only {
                 return Err(Error::Invalid("jsonl storage is open read-only".into()));

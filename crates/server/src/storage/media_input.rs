@@ -432,11 +432,11 @@ async fn remove_dir(path: PathBuf) -> Result<(), ApiError> {
 }
 
 impl crate::context::api::media::MediaInputs for MediaInputStorage {
-    fn upload_async(self: Arc<Self>, id: String, source: Box<dyn Read + Send>) -> crate::BoxFuture<'static, Result<MediaInput, ApiError>> {
+    fn upload(self: Arc<Self>, id: String, source: Box<dyn Read + Send>) -> crate::BoxFuture<'static, Result<MediaInput, ApiError>> {
         Box::pin(async move { MediaInputStorage::upload(&self, &id, source).await })
     }
 
-    fn content_async(self: Arc<Self>, id: String) -> crate::BoxFuture<'static, Result<AttachmentFile, ApiError>> {
+    fn content(self: Arc<Self>, id: String) -> crate::BoxFuture<'static, Result<AttachmentFile, ApiError>> {
         Box::pin(async move { MediaInputStorage::content(&self, &id).await })
     }
 }
@@ -524,13 +524,9 @@ mod tests {
         let inputs_async = inputs.clone();
         let file = v_core::task::spawn(async move {
             let reserved = inputs_async.create(&png_request()).await.unwrap();
-            let uploaded = shared
-                .clone()
-                .upload_async(reserved.id.clone(), Box::new(Cursor::new(png_bytes())))
-                .await
-                .unwrap();
+            let uploaded = shared.clone().upload(reserved.id.clone(), Box::new(Cursor::new(png_bytes()))).await.unwrap();
             assert_eq!(uploaded.phase, MediaInputPhase::Ready);
-            shared.content_async(reserved.id).await.unwrap()
+            shared.content(reserved.id).await.unwrap()
         })
         .await
         .unwrap();

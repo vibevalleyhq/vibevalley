@@ -459,7 +459,7 @@ async fn provider_get(
     }
     let response = fetch
         .clone()
-        .fetch_async(
+        .fetch(
             Request {
                 method: "GET",
                 url: target.to_string(),

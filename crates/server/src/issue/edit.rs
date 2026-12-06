@@ -21,11 +21,7 @@ impl Board {
     /// the issue is open; the rest is what the helper was asked, so only before
     /// it is sent. An empty `agent` leaves it unassigned; `before` places it on
     /// the board before that issue ("" last).
-    pub fn edit_async<'a>(
-        &'a self,
-        reference: &'a str,
-        upd: &'a IssueUpdate,
-    ) -> std::pin::Pin<Box<dyn std::future::Future<Output = Result<Issue>> + Send + 'a>> {
+    pub fn edit<'a>(&'a self, reference: &'a str, upd: &'a IssueUpdate) -> std::pin::Pin<Box<dyn std::future::Future<Output = Result<Issue>> + Send + 'a>> {
         Box::pin(async move {
             let _work = self.work.lock().await;
             let was = self.stored(reference).await?;
@@ -287,7 +283,7 @@ impl Board {
     /// The verdict on what was handed back: a pass marks it reviewed (the
     /// user completes it by moving it to done); a fail records the findings
     /// and sends them to the session for another round.
-    pub fn review_async<'a>(
+    pub fn review<'a>(
         &'a self,
         reference: &'a str,
         pass: bool,
@@ -302,7 +298,7 @@ impl Board {
                 return Err(refused("server.issue.nothingToAccept", &[]));
             }
             if pass {
-                return self.change_async(&issue.id, IssueChange::Reviewed(seen.cloned())).await;
+                return self.change(&issue.id, IssueChange::Reviewed(seen.cloned())).await;
             }
             let fresh = vibevalley_core::refine::kept(findings);
             let text = text.trim();
@@ -320,8 +316,8 @@ impl Board {
                 });
             }
             let words = failed_text(&all, text);
-            self.change_async(&issue.id, IssueChange::Failed { findings: all }).await?;
-            self.tell_async(&issue.id, &words).await?;
+            self.change(&issue.id, IssueChange::Failed { findings: all }).await?;
+            self.tell(&issue.id, &words).await?;
             self.stored(&issue.id).await
         })
     }
@@ -351,7 +347,7 @@ pub(super) fn assign(issue: &mut Issue, agent: &str, at: i64) {
 }
 
 impl Board {
-    pub fn hand_over_and_move_async<'a>(
+    pub fn hand_over_and_move<'a>(
         &'a self,
         reference: &'a str,
         agent: &'a str,
@@ -400,23 +396,23 @@ impl Board {
                     });
                 }
                 send_words = Some(failed_text(&all, if findings.is_empty() { text } else { "" }));
-                self.change_async(&issue.id, IssueChange::Failed { findings: all }).await?;
+                self.change(&issue.id, IssueChange::Failed { findings: all }).await?;
             }
             if let Some(s) = self.on_board(&issue).await {
                 self.execution.dismiss_session(&s.id, None).await?;
             }
-            self.change_async(&issue.id, IssueChange::Assigned(agent.to_string())).await?;
+            self.change(&issue.id, IssueChange::Assigned(agent.to_string())).await?;
             if issue.mandate.is_paused() {
-                self.change_async(&issue.id, IssueChange::Resumed).await?;
+                self.change(&issue.id, IssueChange::Resumed).await?;
             }
             let kind = if mv == vibevalley_core::Move::Start {
-                self.change_async(&issue.id, IssueChange::Queued).await?;
+                self.change(&issue.id, IssueChange::Queued).await?;
                 vibevalley_protocol::RunTriggerKind::Issue
             } else {
-                self.change_async(&issue.id, IssueChange::Reopened).await?;
+                self.change(&issue.id, IssueChange::Reopened).await?;
                 vibevalley_protocol::RunTriggerKind::Comment
             };
-            self.send_async(&issue.id, send_words, kind).await?;
+            self.send(&issue.id, send_words, kind).await?;
             self.refresh_queue_locked().await;
             Ok(mv)
         })
@@ -425,7 +421,7 @@ impl Board {
     /// Upgrades an issue's mandate (e.g. from `Inferred` to `Explicit` when a user explicitly starts it).
     pub async fn set_mandate(&self, id: &str, mandate: vibevalley_protocol::IssueMandate) -> Result<Issue> {
         let _work = self.work.lock().await;
-        self.change_async(id, IssueChange::Mandate(mandate)).await
+        self.change(id, IssueChange::Mandate(mandate)).await
     }
 
     /// Why one more session cannot start on `issue` now (`noRoom`), or ""

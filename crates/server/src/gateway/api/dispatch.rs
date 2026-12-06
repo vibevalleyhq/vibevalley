@@ -36,7 +36,7 @@ pub trait Server: Send + Sync + 'static {
     /// off-thread (such as desktop `LateServer`). Returning `None` indicates
     /// the server is immediately ready for [`Self::subscribe_slice`] and
     /// [`Self::subscribe_live`].
-    fn ready_async(&self) -> Option<std::pin::Pin<Box<dyn std::future::Future<Output = ()> + Send>>> {
+    fn ready(&self) -> Option<std::pin::Pin<Box<dyn std::future::Future<Output = ()> + Send>>> {
         None
     }
     /// Direct `tokio::sync::watch` subscription for a domain slice when backed
@@ -87,23 +87,23 @@ pub trait Server: Send + Sync + 'static {
 /// generic typed slice subscriptions, and [`GatewayPorts`] convenience accessors.
 pub trait ServerExt: Server {
     /// Asynchronous endpoint invocation on the shared Tokio runtime.
-    fn call_with_async(self: Arc<Self>, ctx: CallerContext, op: String, payload: Value) -> BoxFuture<'static, Envelope> {
+    fn call_with(self: Arc<Self>, ctx: CallerContext, op: String, payload: Value) -> BoxFuture<'static, Envelope> {
         Box::pin(v_core::rt::on_runtime(async move { self.call_with_raw(ctx, op, payload).await }))
     }
 
     /// Asynchronous pre-encoded UTF-8 JSON snapshot for one domain slice on the shared Tokio runtime.
-    fn slice_snapshot_json_async(self: Arc<Self>, slice: SliceKind) -> BoxFuture<'static, Arc<str>> {
+    fn snapshot_slice_json(self: Arc<Self>, slice: SliceKind) -> BoxFuture<'static, Arc<str>> {
         Box::pin(v_core::rt::on_runtime(async move { self.slice_snapshot_json_raw(slice).await }))
     }
 
     /// Asynchronous `tokio::sync::watch` subscription for a domain slice on the shared Tokio runtime.
-    fn subscribe_slice_async(self: Arc<Self>, slice: SliceKind) -> BoxFuture<'static, Option<crate::context::SliceSubscription>> {
+    fn slice_stream(self: Arc<Self>, slice: SliceKind) -> BoxFuture<'static, Option<crate::context::SliceSubscription>> {
         Box::pin(v_core::rt::on_runtime(async move { self.subscribe_slice_raw(slice).await }))
     }
 
     /// Asynchronous subscription invocation on the shared Tokio runtime.
     #[allow(clippy::result_large_err, reason = "the approved contract returns the refusal envelope itself")]
-    fn subscribe_with_async(
+    fn subscribe_with(
         self: Arc<Self>,
         ctx: CallerContext,
         name: String,
