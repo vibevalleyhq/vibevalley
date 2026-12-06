@@ -71,6 +71,7 @@ function appendBreakdown(
 export function formatRetroMarkdown(report: IssueRetroReport, agentName: (id: string) => string): string {
   const lines: string[] = [
     `# ${t("web.base.dashboard.retro.markdown.heading", { window: retroWindowLabel(report.window) })}`,
+    `_${new Date(report.generatedAt).toISOString().slice(0, 16).replace("T", " ")} UTC${report.completionRatePct !== undefined ? ` · ${report.completionRatePct}%` : ""}_`,
     "",
     `## ${t("web.base.dashboard.retro.markdown.summary")}`,
     `- ${t("web.base.dashboard.retro.markdown.throughputLine", {
@@ -94,7 +95,7 @@ export function formatRetroMarkdown(report: IssueRetroReport, agentName: (id: st
       onTime: report.onTimeCount,
       overdue: report.overdueCount,
       noDue: report.withoutDueCount,
-    })}`,
+    })}${report.upcomingDueCount > 0 ? ` (+${report.upcomingDueCount})` : ""}`,
     `- ${t("web.base.dashboard.retro.markdown.reworkLine", {
       reworkRate: retroRateText(report.reworkRatePct),
       issues: report.reworkIssueCount,
@@ -128,4 +129,37 @@ export function formatRetroMarkdown(report: IssueRetroReport, agentName: (id: st
   appendBreakdown(lines, t("web.base.dashboard.retro.breakdown.byAgent"), "agent", report.byAgent, agentName);
 
   return lines.join("\n");
+}
+
+function csvCell(raw: string | number): string {
+  const s = String(raw);
+  return /[",\r\n]/u.test(s) ? `"${s.replaceAll('"', '""')}"` : s;
+}
+
+/** Formats overdue and rework items from an `IssueRetroReport` as RFC-4180 CSV. */
+export function formatRetroCsv(report: IssueRetroReport, agentName: (id: string) => string): string {
+  const rows: string[] = ["section,number,title,status,repo,agent,metric"];
+  for (const item of report.overdueItems) {
+    rows.push(
+      ["overdue", item.number, item.title, item.status, item.repo ?? "", item.agent ? agentName(item.agent) : "", `+${retroDurationText(item.overdueMs)}`]
+        .map(csvCell)
+        .join(","),
+    );
+  }
+  for (const item of report.reworkItems) {
+    rows.push(
+      [
+        "rework",
+        item.number,
+        item.title,
+        item.status,
+        item.repo ?? "",
+        item.agent ? agentName(item.agent) : "",
+        `${item.findingsCount} (${item.unresolvedCount} open)`,
+      ]
+        .map(csvCell)
+        .join(","),
+    );
+  }
+  return rows.join("\n");
 }

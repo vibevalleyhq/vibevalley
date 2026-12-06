@@ -12,7 +12,7 @@ import { toast } from "../../design/toasts";
 import { createAct } from "../../infra/act";
 import { api, reasonOf } from "../../infra/api";
 import { useNow } from "../../infra/base/dom";
-import { ago } from "../../infra/base/format";
+import { ago, formatTokens } from "../../infra/base/format";
 import { useRefreshSlice } from "../../infra/frame";
 import { defineEndpointQuery, mutateEndpoint, ready, resourceTag, retryRead, useQuery, useQueryClient } from "../../infra/query";
 import { Link as A } from "../../infra/router";
@@ -63,19 +63,25 @@ function formatTriageText(text: string): string {
 
 function TriageSuggestionSection(props: { suggestions: readonly BacklogTriageSuggestion[]; onChanged?: () => void }) {
   const act = createAct();
+  const busyId = signal<string | undefined>(undefined);
   const client = useQueryClient();
   const refreshBoard = useRefreshSlice("board");
   const confirmAllOpen = signal(false);
 
   const confirm = async (id: string) => {
-    const ok = await act.run(async () => {
-      await mutateEndpoint(client, "issue.triage.confirm", { id });
-      refreshBoard();
-      return true;
-    });
-    if (ok === true) {
-      toast(t("web.issue.digest.triageConfirm"));
-      props.onChanged?.();
+    busyId.set(id);
+    try {
+      const ok = await act.run(async () => {
+        await mutateEndpoint(client, "issue.triage.confirm", { id });
+        refreshBoard();
+        return true;
+      });
+      if (ok === true) {
+        toast(t("web.issue.digest.triageConfirm"));
+        props.onChanged?.();
+      }
+    } finally {
+      if (busyId() === id) busyId.set(undefined);
     }
   };
 
@@ -106,11 +112,16 @@ function TriageSuggestionSection(props: { suggestions: readonly BacklogTriageSug
   };
 
   const dismiss = async (id: string) => {
-    await act.run(async () => {
-      await mutateEndpoint(client, "issue.triage.dismiss", { id });
-      return true;
-    });
-    props.onChanged?.();
+    busyId.set(id);
+    try {
+      await act.run(async () => {
+        await mutateEndpoint(client, "issue.triage.dismiss", { id });
+        return true;
+      });
+      props.onChanged?.();
+    } finally {
+      if (busyId() === id) busyId.set(undefined);
+    }
   };
 
   return (
@@ -157,10 +168,21 @@ function TriageSuggestionSection(props: { suggestions: readonly BacklogTriageSug
                   </A>
                 </View>
                 <View class="shrink-0 flex-row items-center gap-1.5">
-                  <Button size="compact" testID={`triage-confirm-${s().id}`} disabled={act.busy()} onPress={() => void confirm(s().id)}>
+                  <Button
+                    size="compact"
+                    testID={`triage-confirm-${s().id}`}
+                    disabled={busyId() === s().id || (act.busy() && busyId() === undefined)}
+                    onPress={() => void confirm(s().id)}
+                  >
                     {t("web.issue.digest.triageApply")}
                   </Button>
-                  <Button size="compact" tone="quiet" testID={`triage-dismiss-${s().id}`} disabled={act.busy()} onPress={() => void dismiss(s().id)}>
+                  <Button
+                    size="compact"
+                    tone="quiet"
+                    testID={`triage-dismiss-${s().id}`}
+                    disabled={busyId() === s().id || (act.busy() && busyId() === undefined)}
+                    onPress={() => void dismiss(s().id)}
+                  >
                     {t("web.issue.digest.triageDismiss")}
                   </Button>
                 </View>
@@ -247,6 +269,7 @@ export function MorningDigestPanel() {
                       failed: p().runsFailed,
                       interrupted: p().runsInterrupted,
                     })}
+                    {p().tokensSpent > 0 ? ` · ${formatTokens(p().tokensSpent)} tok` : ""}
                   </Text>
                   <If when={attentionItems().length > 0}>
                     <View class="gap-1 pt-1">
@@ -254,6 +277,21 @@ export function MorningDigestPanel() {
                         {(item) => (
                           <A href={`/issues/${encodeURIComponent(item().id)}`} class="text-xs text-muted underline hover:text-ink">
                             {`#${item().number} ${item().title}${item().detail ? ` · ${item().detail}` : ""}`}
+                          </A>
+                        )}
+                      </Each>
+                    </View>
+                  </If>
+                  <If when={p().completedRecent.length > 0}>
+                    <View testID="digest-completed-recent" class="flex-row flex-wrap items-center gap-1.5 pt-1">
+                      <Each of={p().completedRecent.slice(0, 6)} key={(item) => item.id}>
+                        {(item) => (
+                          <A
+                            href={`/issues/${encodeURIComponent(item().id)}`}
+                            class="flex-row items-center gap-1 rounded-md border border-line bg-ok-soft/40 px-2 py-0.5 hover:bg-hover"
+                          >
+                            <Icon name="check" size={10} tone="leaf" />
+                            <Text class="max-w-48 truncate text-2xs font-medium text-ink">{`#${item().number} ${item().title}`}</Text>
                           </A>
                         )}
                       </Each>
@@ -272,8 +310,8 @@ export function MorningDigestPanel() {
                         return (
                           <View class={i() > 0 ? "border-t border-line" : ""}>
                             <A
-                              href={`/repos/${encodeURIComponent(h().repo)}`}
-                              class="-mx-2 flex-row flex-wrap items-center justify-between gap-2 rounded-md px-2 py-2 hover:bg-hover"
+                              href={h().status === "on_track" ? `/repos/${encodeURIComponent(h().repo)}` : `/issues?repo=${encodeURIComponent(h().repo)}`}
+                              class="-mx-2 flex-row flex-wrap items-center justify-between gap-2 rounded-md px-2 py-2 hover:bg-hover focus-visible:outline-2 focus-visible:outline-focus"
                             >
                               <View class="min-w-0 flex-1 flex-row items-center gap-2">
                                 <Text class="text-sm font-medium text-ink">{h().repo}</Text>

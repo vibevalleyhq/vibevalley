@@ -7,6 +7,7 @@ import { Button, ButtonLink } from "../../../../design/Button";
 import { ConfirmButton } from "../../../../design/ConfirmButton";
 import { useCopy } from "../../../../design/copy";
 import { AgentFace, OrchestratorFace } from "../../../../design/domain/Face";
+import { TextInput } from "../../../../design/Field";
 import { Icon } from "../../../../design/Icon";
 import { Quiet } from "../../../../design/layout";
 import { MoreMenu, type MoreItem } from "../../../../design/MoreMenu";
@@ -16,6 +17,7 @@ import { toast } from "../../../../design/toasts";
 import { createAct } from "../../../../infra/act";
 import { api, background } from "../../../../infra/api";
 import { spentText, formatTokens } from "../../../../infra/base/format";
+import { useLink } from "../../../../infra/frame";
 import { mutateEndpoint, ready, resourceTag, useQueryClient, useRuntimes } from "../../../../infra/query";
 import { createEffect, createMemo } from "../../../../infra/solid";
 import { createSessionTrajectory } from "../events";
@@ -37,11 +39,15 @@ export function RunDetail(props: {
   approvals?: RunApprovals;
 }) {
   const client = useQueryClient();
+  const link = useLink();
   const rerunOpen = signal(false);
   const codeModeOpen = signal(false);
+  const errorJumpNonce = signal(0);
+  const steerText = signal("");
   const resumeAct = createAct((msg) => toast(msg));
   const compactAct = createAct((msg) => toast(msg));
   const stopAct = createAct((msg) => toast(msg));
+  const steerAct = createAct((msg) => toast(msg));
   const stopRun = () => {
     if (stopAct.busy()) return;
     return stopAct.run(async () => {
@@ -87,7 +93,31 @@ export function RunDetail(props: {
       toast(res.compacted ? t("web.session.hub.compact.compacted") : (res.reason ?? t("web.session.hub.compact.skipped")));
     });
   };
+  const copyTraceJson = () => {
+    copy(JSON.stringify({ id: props.entry.id, steps: steps(), telemetry: rollup() }, null, 2));
+  };
+  const copyTraceMarkdown = () => {
+    const lines = [`# ${entryName(props.entry)} (\`${props.entry.id}\`)`, ""];
+    for (const s of steps()) {
+      const toolTag = s.type === "tool/call" ? ` (${s.tool})` : "";
+      const errTag = (s.type === "tool/call" && s.ok === false) || s.type === "run/error" ? " [ERROR]" : "";
+      const head = `## #${s.seq} ${s.type}${toolTag}${errTag}`;
+      lines.push(head, s.text.slice(0, 1_200), "");
+    }
+    copy(lines.join("\n"));
+  };
+  const sendSteer = () => {
+    const text = steerText().trim();
+    if (!text || steerAct.busy()) return;
+    void steerAct.run(async () => {
+      await mutateEndpoint(client, "session.send", { id: props.entry.id, text });
+      steerText.set("");
+    });
+  };
   const moreItems = computed<MoreItem[]>(() => [
+    ...(props.entry.kind === "worker"
+      ? [{ key: "rerun-other", label: t("web.session.hub.recovery.rerunOther"), icon: "shuffle" as const, onSelect: () => rerunOpen.set(true) }]
+      : []),
     ...(canCompact()
       ? [
           {
@@ -101,6 +131,8 @@ export function RunDetail(props: {
     ...(canRunCode()
       ? [{ key: "codemode-open", label: t("web.session.hub.codemode.button"), icon: "bolt" as const, onSelect: () => codeModeOpen.set(true) }]
       : []),
+    { key: "copy-trace-md", label: `${t("web.base.rich.copy")} Markdown`, icon: "copy", onSelect: copyTraceMarkdown },
+    { key: "copy-trace-json", label: `${t("web.base.rich.copy")} JSON`, icon: "copy", onSelect: copyTraceJson },
     { key: "copy-id", label: t("web.session.hub.copyId"), icon: "copy", onSelect: copyRunId },
   ]);
   const terminalCwd = () => {
@@ -108,8 +140,19 @@ export function RunDetail(props: {
     const s = props.entry.live ?? props.entry.session;
     return s.cwd;
   };
+  const cacheHitPct = computed(() => {
+    const denom = rollup().inputTokens + rollup().cacheReadTokens;
+    return denom > 0 && rollup().cacheReadTokens > 0 ? Math.round((rollup().cacheReadTokens / denom) * 100) : undefined;
+  });
   const hasTelemetryBar = createMemo(
-    () => rollup().spent !== undefined || rollup().hasContext || rollup().llmRetries > 0 || rollup().runErrors > 0 || recoverable(),
+    () =>
+      rollup().spent !== undefined ||
+      rollup().hasContext ||
+      rollup().llmRetries > 0 ||
+      rollup().runErrors > 0 ||
+      recoverable() ||
+      terminalCwd() !== undefined ||
+      link() !== "open",
   );
   const tokenBreakdownText = () =>
     t("web.session.hub.telemetry.tokenBreakdown", {
@@ -202,9 +245,11 @@ export function RunDetail(props: {
                 </ButtonLink>
               )}
             </If>
-            <ButtonLink size="compact" href={`/agents/${encodeURIComponent(profileId())}`} icon="agents" testID="run-open-profile">
-              {t("web.session.hub.openProfile")}
-            </ButtonLink>
+            <If when={profileId().length > 0}>
+              <ButtonLink size="compact" href={`/agents/${encodeURIComponent(profileId())}`} icon="agents" testID="run-open-profile">
+                {t("web.session.hub.openProfile")}
+              </ButtonLink>
+            </If>
             <MoreMenu label={t("web.session.hub.more")} testid="run-detail-more" items={moreItems()} />
           </View>
         </View>
@@ -227,11 +272,30 @@ export function RunDetail(props: {
                   </View>
                 )}
               </If>
+              <If when={cacheHitPct()}>
+                {(pct) => (
+                  <View testID="run-detail-cache-hit" class="h-5 flex-row items-center rounded-sm border border-line bg-page px-1.5">
+                    <Text class="whitespace-nowrap text-2xs font-medium text-muted tabular-nums">{`cache ${pct()}%`}</Text>
+                  </View>
+                )}
+              </If>
               <If when={rollup().hasContext}>
-                <ContextSaturationMeter rollup={rollup()} testID="run-detail-context-meter" />
+                <View class="flex-row items-center gap-1.5">
+                  <ContextSaturationMeter rollup={rollup()} testID="run-detail-context-meter" />
+                  <If when={rollup().contextPct >= 80 && canCompact()}>
+                    <Button size="compact" icon="collapse" testID="run-detail-compact-inline" disabled={compactAct.busy()} onPress={compactContext}>
+                      {t("web.session.hub.compact.button")}
+                    </Button>
+                  </If>
+                </View>
               </If>
               <If when={rollup().llmRetries > 0}>
-                <View testID="run-detail-retry-badge" class="h-5 flex-row items-center gap-1 rounded-sm bg-warn-soft px-1.5">
+                <View
+                  role="button"
+                  testID="run-detail-retry-badge"
+                  onPress={() => errorJumpNonce.set(errorJumpNonce() + 1)}
+                  class="h-5 flex-row items-center gap-1 rounded-sm bg-warn-soft px-1.5 hover:opacity-90 focus-visible:outline-2 focus-visible:outline-focus"
+                >
                   <Icon name="retry" size={11} tone="warn-ink" />
                   <Text class="whitespace-nowrap text-2xs font-medium text-warn-ink tabular-nums">
                     {t("web.session.hub.telemetry.retries", { n: rollup().llmRetries })}
@@ -239,22 +303,37 @@ export function RunDetail(props: {
                 </View>
               </If>
               <If when={rollup().runErrors > 0}>
-                <View testID="run-detail-error-badge" class="h-5 flex-row items-center gap-1 rounded-sm bg-bad-soft px-1.5">
+                <View
+                  role="button"
+                  testID="run-detail-error-badge"
+                  onPress={() => errorJumpNonce.set(errorJumpNonce() + 1)}
+                  class="h-5 flex-row items-center gap-1 rounded-sm bg-bad-soft px-1.5 hover:opacity-90 focus-visible:outline-2 focus-visible:outline-focus"
+                >
                   <Icon name="cross" size={11} tone="berry" />
                   <Text class="whitespace-nowrap text-2xs font-medium text-berry tabular-nums">
                     {t("web.session.hub.telemetry.errors", { n: rollup().runErrors })}
                   </Text>
                 </View>
               </If>
+              <If when={link() !== "open"}>
+                <View testID="run-detail-link-status" class="h-5 flex-row items-center gap-1 rounded-sm bg-warn-soft px-1.5">
+                  <Dot tone="wheat" size={6} ring={false} />
+                  <Text class="whitespace-nowrap text-2xs font-medium text-warn-ink">{link()}</Text>
+                </View>
+              </If>
             </View>
-            <If when={recoverable()}>
-              <View testID="run-detail-recovery" class="flex-row flex-wrap items-center gap-1.5">
-                <Button size="compact" tone="primary" icon="retry" testID="run-resume-same" disabled={resumeAct.busy()} onPress={resumeSameConfig}>
-                  {runStatus() === "failed" ? t("web.session.hub.recovery.retrySame") : t("web.session.hub.recovery.resumeSame")}
-                </Button>
-                <Button size="compact" icon="shuffle" testID="run-rerun-other" onPress={() => rerunOpen.set(true)}>
-                  {t("web.session.hub.recovery.rerunOther")}
-                </Button>
+            <View testID="run-detail-recovery" class="flex-row flex-wrap items-center gap-1.5">
+              <If when={recoverable()}>
+                <>
+                  <Button size="compact" tone="primary" icon="retry" testID="run-resume-same" disabled={resumeAct.busy()} onPress={resumeSameConfig}>
+                    {runStatus() === "failed" ? t("web.session.hub.recovery.retrySame") : t("web.session.hub.recovery.resumeSame")}
+                  </Button>
+                  <Button size="compact" icon="shuffle" testID="run-rerun-other" onPress={() => rerunOpen.set(true)}>
+                    {t("web.session.hub.recovery.rerunOther")}
+                  </Button>
+                </>
+              </If>
+              <If when={terminalCwd() !== undefined || recoverable()}>
                 <Button
                   size="compact"
                   icon="terminal"
@@ -272,8 +351,8 @@ export function RunDetail(props: {
                 >
                   {t("web.session.hub.recovery.openWorktree")}
                 </Button>
-              </View>
-            </If>
+              </If>
+            </View>
           </View>
         </If>
       </View>
@@ -319,10 +398,34 @@ export function RunDetail(props: {
                 now={props.now}
                 asked={props.entry.kind === "orchestrator" ? t("web.orchestrator.orchestrator.heard") : undefined}
                 working={props.entry.active}
+                errorJumpNonce={errorJumpNonce()}
                 onMarkWrong={props.entry.kind === "orchestrator" ? markWrongOf(props.entry.id) : undefined}
               />
             </If>
           </View>
+          <If when={runStatus() === "working"}>
+            <View testID="run-quick-steer" class="shrink-0 flex-row items-center gap-2 border-t border-line pt-2">
+              <TextInput
+                testID="run-quick-steer-input"
+                accessibilityLabel={t("web.session.hub.recovery.resumePrompt")}
+                placeholder={t("web.session.hub.recovery.rerunNotePlaceholder")}
+                value={steerText()}
+                onInput={(v) => steerText.set(v)}
+                onSubmit={sendSteer}
+                class="min-w-0 flex-1"
+              />
+              <Button
+                size="compact"
+                tone="primary"
+                icon="send"
+                testID="run-quick-steer-send"
+                disabled={!steerText().trim() || steerAct.busy()}
+                onPress={sendSteer}
+              >
+                {t("web.channel.composer.send")}
+              </Button>
+            </View>
+          </If>
         </View>
       </View>
     </View>

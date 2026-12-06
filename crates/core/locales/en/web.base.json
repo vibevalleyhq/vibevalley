@@ -139,7 +139,6 @@
       "title": "Needs Review & Action",
       "waiting": "Waiting on your reply",
       "inReview": "Issues in review",
-      "todo": "Todo issues",
       "zeroTitle": "All caught up",
       "empty": "Nothing needs your attention right now.",
       "openIssues": "Open issues board"
@@ -147,9 +146,6 @@
     "recent": {
       "title": "Recent Runs",
       "empty": "No runs recorded yet."
-    },
-    "quick": {
-      "title": "Quick Navigation"
     }
   },
   "link": {

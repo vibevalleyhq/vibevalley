@@ -49,6 +49,10 @@ export function WaterfallView(props: {
       return (lefts[r] ?? 0) + (runTook > 0 ? ((t - run.start) / runTook) * run.share * room : 0);
     };
     const minTickWidth = 6;
+    const totalSpanMs = Math.max(
+      1,
+      fall().spans.reduce((acc, s) => acc + Math.max(0, s.end - s.start), 0),
+    );
     let r = 0;
     const rowOf = shownLanes();
     return fall().spans.map((span) => {
@@ -57,15 +61,18 @@ export function WaterfallView(props: {
       const rawLeft = at(r, span.start);
       const barWidth = Math.max(minTickWidth, at(r, span.end) - rawLeft - 1);
       const left = Math.min(rawLeft, Math.max(0, width() - barWidth));
+      const spanMs = Math.max(0, span.end - span.start);
+      const critical = spanMs / totalSpanMs >= 0.25 && spanMs >= 1_000;
       const preview = props.summaryOf(span.seq);
-      const head = `${laneNames[span.lane]} · ${secondsText(span.end - span.start)}`;
+      const head = `${laneNames[span.lane]} · ${secondsText(spanMs)}${critical ? " · ★" : ""}`;
       return {
         seq: span.seq,
         left,
         width: barWidth,
         top: Math.max(0, rowOf.indexOf(span.lane)) * (lane + gap),
         label: preview ? `${head}\n${preview}` : head,
-        color: span.lane === "asked" ? tone("wheat") : span.lane === "model" ? tone("leaf") : props.colorOf(span.seq),
+        color: span.lane === "asked" ? tone("wheat") : props.colorOf(span.seq),
+        critical,
       };
     });
   });

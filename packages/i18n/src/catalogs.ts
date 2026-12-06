@@ -423,7 +423,7 @@ export const catalogs = {
           retry: "重试",
           empty: "这个时间窗口内暂无工单记录。",
           kpi: {
-            throughput: "完成与取消",
+            throughput: "完成吞吐",
             throughputSub: "完成 {done} · 取消 {canceled} · 进行中 {open}",
             completionRate: "完成率 {pct}%",
             cycleTime: "总周期（创建 → 关闭）",
@@ -480,13 +480,11 @@ export const catalogs = {
           title: "工作台待关注",
           waiting: "正在等你答复",
           inReview: "工单待验收",
-          todo: "待办工单",
           zeroTitle: "全部处理完了",
           empty: "暂无需要立即处理的事项。",
           openIssues: "打开工单看板",
         },
         recent: { title: "最近运行记录", empty: "还没有运行记录。" },
-        quick: { title: "快捷入口" },
       },
       link: { connecting: "连接中", open: "已连上", lost: "断了，重连中" },
       rail: "工作台",
@@ -5213,13 +5211,11 @@ export const catalogs = {
           title: "Needs Review & Action",
           waiting: "Waiting on your reply",
           inReview: "Issues in review",
-          todo: "Todo issues",
           zeroTitle: "All caught up",
           empty: "Nothing needs your attention right now.",
           openIssues: "Open issues board",
         },
         recent: { title: "Recent Runs", empty: "No runs recorded yet." },
-        quick: { title: "Quick Navigation" },
       },
       link: { connecting: "Connecting", open: "Connected", lost: "Lost, reconnecting" },
       rail: "Workbench",
@@ -10079,14 +10075,12 @@ export interface Messages {
   "web.base.dashboard.pending.inReview": undefined;
   "web.base.dashboard.pending.openIssues": undefined;
   "web.base.dashboard.pending.title": undefined;
-  "web.base.dashboard.pending.todo": undefined;
   "web.base.dashboard.pending.waiting": undefined;
   "web.base.dashboard.pending.zeroTitle": undefined;
   "web.base.dashboard.pulse.active": { readonly n: string | number };
   "web.base.dashboard.pulse.empty": undefined;
   "web.base.dashboard.pulse.openRuns": undefined;
   "web.base.dashboard.pulse.title": undefined;
-  "web.base.dashboard.quick.title": undefined;
   "web.base.dashboard.recent.empty": undefined;
   "web.base.dashboard.recent.title": undefined;
   "web.base.dashboard.retro.breakdown.bucketMeta": { readonly done: string | number; readonly overdue: string | number; readonly rework: string | number };

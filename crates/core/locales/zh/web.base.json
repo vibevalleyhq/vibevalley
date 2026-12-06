@@ -70,7 +70,7 @@
       "retry": "重试",
       "empty": "这个时间窗口内暂无工单记录。",
       "kpi": {
-        "throughput": "完成与取消",
+        "throughput": "完成吞吐",
         "throughputSub": "完成 {done} · 取消 {canceled} · 进行中 {open}",
         "completionRate": "完成率 {pct}%",
         "cycleTime": "总周期（创建 → 关闭）",
@@ -139,7 +139,6 @@
       "title": "工作台待关注",
       "waiting": "正在等你答复",
       "inReview": "工单待验收",
-      "todo": "待办工单",
       "zeroTitle": "全部处理完了",
       "empty": "暂无需要立即处理的事项。",
       "openIssues": "打开工单看板"
@@ -147,9 +146,6 @@
     "recent": {
       "title": "最近运行记录",
       "empty": "还没有运行记录。"
-    },
-    "quick": {
-      "title": "快捷入口"
     }
   },
   "link": {

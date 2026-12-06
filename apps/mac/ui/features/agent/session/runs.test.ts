@@ -7,6 +7,65 @@ import type { SessionEvent } from "@vibevalley/protocol";
 
 import { setCoreBridgeForTest } from "../../../infra/rich";
 import { collapsedStepSummary, collapsedSummaryText } from "./runs";
+import { filterRunEntries, parseRunsSearch, type RunEntry, runsHref } from "./runsView";
+
+test("parseRunsSearch and runsHref roundtrip runtime, sort and structured query", () => {
+  const href = runsHref({ scope: "active", runtime: "claude", sort: "cost", q: "status:failed repo:app" }, "/dashboard/runs");
+  expect(href).toBe("/dashboard/runs?scope=active&runtime=claude&sort=cost&q=status%3Afailed+repo%3Aapp");
+  const parsed = parseRunsSearch(href.split("?")[1] ?? "");
+  expect(parsed).toEqual({
+    scope: "active",
+    runtime: "claude",
+    sort: "cost",
+    q: "status:failed repo:app",
+  });
+});
+
+test("filterRunEntries supports structured status/repo/runtime tokens and cost/error/context sort", () => {
+  const mkWorker = (
+    id: string,
+    opts: { runtime: string; repo?: string; outcome?: "failed" | "completed"; cny?: number; errors?: number; ctxPct?: number },
+  ): RunEntry => ({
+    kind: "worker",
+    id,
+    repo: opts.repo,
+    active: false,
+    session: {
+      id,
+      name: `Session ${id}`,
+      runtime: opts.runtime,
+      role: "worker",
+      controller: "daemon",
+      brief: "test",
+      hiredAt: 1_000,
+      policy: { kind: "directCwd", cwd: "/tmp", ...(opts.repo ? { repo: opts.repo } : {}) },
+      phase: opts.outcome === "failed" ? { _tag: "failed", message: "boom" } : { _tag: "resting", since: 2_000 },
+      lastRun: { at: 2_000, outcome: opts.outcome ?? "completed", ...(opts.cny !== undefined ? { spent: { tokens: 1000, cny: opts.cny } } : {}) },
+      telemetry: {
+        inputTokens: 100,
+        cacheReadTokens: 0,
+        cacheWriteTokens: 0,
+        outputTokens: 50,
+        reasoningTokens: 0,
+        contextUsed: opts.ctxPct ?? 10,
+        contextWindow: 100,
+        llmRetries: 0,
+        runErrors: opts.errors ?? 0,
+      },
+    } as unknown as Extract<RunEntry, { kind: "worker" }>["session"],
+  });
+
+  const list: RunEntry[] = [
+    mkWorker("a", { runtime: "claude", repo: "web", outcome: "failed", cny: 0.2, errors: 3, ctxPct: 40 }),
+    mkWorker("b", { runtime: "codex", repo: "api", outcome: "completed", cny: 1.5, errors: 0, ctxPct: 90 }),
+  ];
+
+  expect(filterRunEntries(list, { scope: "all", query: "status:failed repo:web" }).map((e) => e.id)).toEqual(["a"]);
+  expect(filterRunEntries(list, { scope: "all", runtimeId: "codex" }).map((e) => e.id)).toEqual(["b"]);
+  expect(filterRunEntries(list, { scope: "all", sort: "cost" }).map((e) => e.id)).toEqual(["b", "a"]);
+  expect(filterRunEntries(list, { scope: "all", sort: "errors" }).map((e) => e.id)).toEqual(["a", "b"]);
+  expect(filterRunEntries(list, { scope: "all", sort: "context" }).map((e) => e.id)).toEqual(["b", "a"]);
+});
 
 test("collapsedSummaryText and collapsedStepSummary preserve server text and apply context-update fallback", () => {
   setLocale("zh");

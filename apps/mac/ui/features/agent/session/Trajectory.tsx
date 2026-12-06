@@ -1,4 +1,4 @@
-import { signal, Text, untracked, View, type JSX } from "nsh";
+import { effect, keymap, signal, Text, untracked, View, type JSX } from "nsh";
 
 import { t } from "@vibevalley/i18n";
 import type { SessionTrajectoryProjection, TrajectoryStepMeta } from "@vibevalley/protocol";
@@ -10,9 +10,10 @@ import { Field, SearchField, TextArea } from "../../../design/Field";
 import { toast } from "../../../design/toasts";
 import { tone } from "../../../design/tone";
 import { createAct } from "../../../infra/act";
+import { useActive } from "../../../infra/base/activity";
 import { ago } from "../../../infra/base/format";
 import { nativeTrajectoryComponent, type VvTrajectoryProps } from "../../../infra/rich";
-import { createMemo } from "../../../infra/solid";
+import { createEffect, createMemo } from "../../../infra/solid";
 import { collapsedStepSummary, collapsedSummaryText, DEFAULT_RECENT_RUNS, EMPTY_TRAJECTORY, secondsText, spanTone, tagOf, tokensText } from "./runs";
 import {
   haystack,
@@ -67,11 +68,13 @@ export function Trajectory(props: {
   now: number;
   asked?: string | undefined;
   working?: boolean;
+  errorJumpNonce?: number | undefined;
   onMarkWrong?: MarkWrong | undefined;
   head?: JSX.Element;
   /** Optional native `VvTrajectory` component override for stories/tests; defaults to `vibevalley/rich`. */
   trajectoryComponent?: ((trajectoryProps: VvTrajectoryProps) => JSX.Element) | undefined;
 }) {
+  const pageActive = useActive();
   const query = signal("");
   const stepFilter = signal<StepFilter>("all");
   const showTimeline = signal(false);
@@ -231,17 +234,45 @@ export function Trajectory(props: {
     marked.set(seq);
   };
 
+  const errorSeqs = createMemo(() =>
+    shown()
+      .filter(isErrorStep)
+      .map((s) => s.seq),
+  );
+
+  const stepError = (delta: 1 | -1) => {
+    const errs = errorSeqs();
+    if (errs.length === 0) return false;
+    const cur = marked();
+    const idx = cur !== undefined ? errs.indexOf(cur) : -1;
+    const nextIdx = idx < 0 ? (delta > 0 ? 0 : errs.length - 1) : (idx + delta + errs.length) % errs.length;
+    const seq = errs[nextIdx];
+    if (seq === undefined) return false;
+    jumpToSeq(seq, true);
+    return true;
+  };
+
   const jumpToFirstError = () => {
-    const firstErrGroup = groups().find((g) => g.rows.some((r) => isErrorStep(r.step)));
-    const firstErr = firstErrGroup?.rows.find((r) => isErrorStep(r.step));
-    if (firstErr) {
-      jumpToSeq(firstErr.step.seq, false);
-      return;
-    }
+    if (stepError(1)) return;
     stepFilter.set("errors");
     const filteredErr = groups()[0]?.rows[0];
     if (filteredErr !== undefined) jumpToSeq(filteredErr.step.seq, false);
   };
+
+  createEffect(
+    () => props.errorJumpNonce,
+    (nonce) => {
+      if (nonce !== undefined && nonce > 0) jumpToFirstError();
+    },
+    { defer: true },
+  );
+
+  effect(() =>
+    keymap.bind({
+      e: () => (pageActive() ? stepError(1) : false),
+      "shift+e": () => (pageActive() ? stepError(-1) : false),
+    }),
+  );
 
   const toggleRun = (key: string) => {
     const currentlyCollapsed = collapsedRuns().has(key);
