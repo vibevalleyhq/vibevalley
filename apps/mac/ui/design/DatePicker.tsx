@@ -32,7 +32,7 @@ export type DateRangeIso = readonly [string | undefined, string | undefined];
 export type DateInputValue = string | DateRangeIso;
 
 /** Formats Unix epoch milliseconds (positive finite) as UTC `YYYY-MM-DD`, or `undefined` when unset. */
-export function epochMsToIsoDate(ms: number | undefined): string | undefined {
+function epochMsToIsoDate(ms: number | undefined): string | undefined {
   if (ms === undefined || !Number.isFinite(ms) || ms <= 0) return undefined;
   const d = new Date(ms);
   if (Number.isNaN(d.getTime())) return undefined;
@@ -43,7 +43,7 @@ export function epochMsToIsoDate(ms: number | undefined): string | undefined {
 }
 
 /** Parses `YYYY-MM-DD` (or `YYYY-MM-DDTHH:mm` prefix) into UTC midnight epoch ms, or `undefined` if empty/invalid. */
-export function isoDateToEpochMs(iso: string | undefined): number | undefined {
+function isoDateToEpochMs(iso: string | undefined): number | undefined {
   if (iso === undefined) return undefined;
   const datePart = iso.trim().split("T")[0] ?? "";
   if (datePart === "") return undefined;
@@ -60,17 +60,17 @@ export function isoDateToEpochMs(iso: string | undefined): number | undefined {
 }
 
 /** Parses `YYYY-MM-DD` into UTC midnight epoch ms, returning `0` when unset/cleared (matches issue date mutation API). */
-export function isoDateToCommitMs(iso: string | undefined): number {
+function isoDateToCommitMs(iso: string | undefined): number {
   return isoDateToEpochMs(iso) ?? 0;
 }
 
 /** Returns today's UTC `YYYY-MM-DD` ISO date string. */
-export function todayIsoDate(nowMs = Date.now()): string {
+function todayIsoDate(nowMs = Date.now()): string {
   return epochMsToIsoDate(nowMs) ?? "1970-01-01";
 }
 
 /** Shifts an ISO `YYYY-MM-DD` date by `days` UTC calendar days. */
-export function addIsoDays(iso: string, days: number): string {
+function addIsoDays(iso: string, days: number): string {
   const base = isoDateToEpochMs(iso);
   if (base === undefined) return iso;
   return epochMsToIsoDate(base + days * DAY_MS) ?? iso;
@@ -107,7 +107,7 @@ function formatTriggerText(value: DateInputValue | undefined, placeholder: strin
 }
 
 /** Default Papertrails quick presets: Today / +3d / +1w / Clear. */
-export function defaultDatePresets(options?: { readonly range?: boolean | undefined; readonly nowMs?: number | undefined }): DateRangePreset[] {
+function defaultDatePresets(options?: { readonly range?: boolean | undefined; readonly nowMs?: number | undefined }): DateRangePreset[] {
   const baseIso = todayIsoDate(options?.nowMs);
   const plus3Iso = addIsoDays(baseIso, 3);
   const plus7Iso = addIsoDays(baseIso, 7);

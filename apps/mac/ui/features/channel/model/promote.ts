@@ -5,7 +5,7 @@ import type { PendingNewIssueDraft } from "../../../infra/state/issueDraft";
 import { channelLabel } from "./places";
 
 /** Canonical route back-link to a specific channel message. */
-export function messageSourcePath(m: Pick<ChatMessage, "channel" | "number">): string {
+function messageSourcePath(m: Pick<ChatMessage, "channel" | "number">): string {
   return `/chat/${encodeURIComponent(m.channel)}?m=${m.number}`;
 }
 

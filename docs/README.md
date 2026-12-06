@@ -90,8 +90,8 @@ VibeValley 是 AI 版的 [Linear](https://linear.app)，穿着 Papertrails 纸�
 | 笔记 | note | note（`Note`，原语 `doc`、`base`、`canvas`、`media`） | 作品、稿子、草稿（指笔记时）、产出、Artifact（中文界面） |
 | 项目 | project | repo（`RepoSummary`） | 一块地（指农场皮肤外）、工作区（指项目导航时） |
 | 空间 | space | `SpaceState`；目录是 `work_root`（`VIBEVALLEY_WORK_ROOT`） | 世界、全图 |
-| 宿主 | host | `ServerConfig.home`（`$VIBEVALLEY_HOME`） |  |
-| 并发上限 | spot | `ServerConfig.repo.maxSessions`（配置 `repo.max_sessions`）、`Session.room`；每个环境另有 `maxWorking` | 并发位、空地、空位（中文界面） |
+| 宿主 | host | `Config.home`（`$VIBEVALLEY_HOME`） |  |
+| 并发上限 | spot | `Config`（配置 `repo.max_sessions`）、`Session.room`；每个环境另有 `maxWorking` | 并发位、空地、空位（中文界面） |
 | 角色模板 | profile template | `AgentTemplate`（`agent.template.*`） | 种子、预设 |
 | 工单模板 | ticket template | issue template（`IssueTemplate`、`repo.template.list`） | seed |
 | 阶段 | what it is doing | phase（`Session.phase`） | 状态（指阶段时） |
@@ -117,7 +117,7 @@ VibeValley 是 AI 版的 [Linear](https://linear.app)，穿着 Papertrails 纸�
 | 子工单 | child issue | `Issue`（带 `parent`、`blockedBy`；拆单输入为 `IssueChildDraft`） | Task、步骤状态机、子任务（中文界面） |
 | 派活 | dispatch | hire（`Issue.hire`、事实 `FactSessionChanged`） |  |
 | 派工关联 | assignment | `Assignment`（`Issue.assignments`） |  |
-| 执行器 | executor | `Drivers`（角色经 oar 开会话） |  |
+| 执行器 | executor | `RuntimeDriver`（角色经 oar 开会话） |  |
 | 起草 | refine | refine（`refine`、`refinement_brief`） |  |
 | 用户 | user | user（`User`、`ParticipantId`） | 主人、owner |
 | 默认频道 | the farm chat | 默认频道（`default_channel`） | 群（指默认频道时）、田头（中文界面） |
@@ -158,7 +158,7 @@ VibeValley 是 AI 版的 [Linear](https://linear.app)，穿着 Papertrails 纸�
 | 农机、农具 | machine, tools | 环境 | `RuntimeInfo` |
 | 田头 | the farm chat | 默认频道 | `default_channel` |
 | 记性 | memory | 记忆 | `Memory` |
-| 空位 | spot | 并发上限 | `ServerConfig.repo.maxSessions`、`maxWorking` |
+| 空位 | spot | 并发上限 | `Config`（`repo.max_sessions`）、`maxWorking` |
 | 技能书 | skill book | 技能 | `Skill` |
 | 账本 | ledger | 值得记的事；金币、连胜、成就由它折出来 | `LedgerEntry`（家目录的 `ledger.jsonl`） |
 | 成就 | achievement | 从账本折出来的里程碑 | `Achievement` |

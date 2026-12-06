@@ -16,7 +16,7 @@ import { prefsNow, ScaleValues, setScale, setTheme, usePrefs } from "../../infra
 
 const themeIcon: Record<HostThemeChoice, IconName> = { light: "themeLight", dark: "themeDark", system: "themeSystem" };
 
-export const defaultMonoFonts = [
+const defaultMonoFonts = [
   "Maple Mono NF CN",
   "JetBrainsMono Nerd Font",
   "JetBrains Maple Mono",
@@ -40,11 +40,6 @@ interface CachedHostFont {
 
 let cachedHostFont: CachedHostFont | undefined;
 
-/** Resets cached host font metadata (used by tests to isolate fresh-mount behavior). */
-export function resetAppearanceFontCache(): void {
-  cachedHostFont = undefined;
-}
-
 export interface MonoFontOption {
   readonly value: string;
   readonly label: string;
@@ -53,7 +48,7 @@ export interface MonoFontOption {
 }
 
 /** Appends CJK and monospace fallbacks so every font name renders both Latin glyphs and Chinese samples cleanly. */
-export function fontFamilyStack(family: string): string {
+function fontFamilyStack(family: string): string {
   const trimmed = family.trim();
   if (trimmed === "") return "'PingFang SC', Menlo, monospace";
   const escaped = trimmed.replaceAll("'", "\\'");
@@ -62,7 +57,7 @@ export function fontFamilyStack(family: string): string {
 }
 
 /** Places genuinely installed host fonts first (curated order, then alphabetical) before uninstalled fallback presets. */
-export function buildMonoFontOptions(
+function buildMonoFontOptions(
   hostFonts: readonly string[],
   currentFont?: string,
   labels: { readonly installed: string; readonly fallback: string } = {

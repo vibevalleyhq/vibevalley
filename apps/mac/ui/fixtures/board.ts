@@ -48,13 +48,6 @@ export const sampleBoardSlice = (issues: Issue[], seq = 1, cards: SampleCards = 
   boardSummary: sampleBoardSummary(issues, cards),
 });
 
-/** `board` holding `issues` instead: the summaries it has stay, issues new to it get the plain reading. */
-export const withBoardIssues = (board: BoardSlice, issues: Issue[]): BoardSlice => ({
-  ...board,
-  issues,
-  boardSummary: sampleBoardSummary(issues, board.boardSummary.byIssue, board.boardSummary.schedule.todayDayMs),
-});
-
 /** History rows for `issues`, their sessions picked out of `sessions`. */
 export const sampleHistory = (issues: readonly Issue[], sessions: readonly Session[] = [], cards: SampleCards = {}): IssueHistory[] =>
   issues.map((issue) => ({

@@ -642,7 +642,6 @@
   },
   "applet": {
     "button": "安装为桌面应用",
-    "badgeInstalled": "已安装",
     "modalTitle": "本地桌面应用",
     "subtitle": "将这篇笔记安装为独立 Mac 应用，可从聚焦搜索或程序坞直接打开。",
     "appNameLabel": "应用名称",

@@ -56,7 +56,6 @@ import {
   type MediaDropSide,
   refreshDropBoxes,
 } from "./mediaDropLayout";
-export { arrangeMediaBlocksSideBySide };
 
 function gutterTopClass(block: DocBlock, compact: boolean): string {
   // A column's first child hangs its handles where the columns block's own would sit, so those move up beside its floating controls.

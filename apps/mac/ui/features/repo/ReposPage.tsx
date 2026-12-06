@@ -280,7 +280,7 @@ function Details(props: { repo: RepoSummary; health: RepoHealth | undefined; now
 }
 
 /** Replaces home prefix with `~/` and middle-ellipsizes overly long local paths for display while preserving full path for tooltips and copy. */
-export function formatRepoPath(rawPath: string, maxLen = 44): string {
+function formatRepoPath(rawPath: string, maxLen = 44): string {
   const trimmed = rawPath.trim();
   if (trimmed === "") return "";
   const normalized = homeRelativePath(trimmed);

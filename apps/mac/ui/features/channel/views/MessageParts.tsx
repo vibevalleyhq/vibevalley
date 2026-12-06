@@ -336,7 +336,7 @@ export function Embeds(props: { embeds: readonly Embed[] }) {
 const HANDED_EMOJI = "👀";
 
 /** Separates automated agent/session `👀` acks from human emoji reactions so acks render as a subtle status line. */
-export function partitionReactions(reactions: readonly { readonly emoji: string; readonly by: readonly string[] }[]): {
+function partitionReactions(reactions: readonly { readonly emoji: string; readonly by: readonly string[] }[]): {
   readonly handedBy: readonly string[];
   readonly emojis: readonly { readonly emoji: string; readonly by: readonly string[] }[];
 } {

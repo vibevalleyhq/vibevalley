@@ -60,7 +60,7 @@ vp run build:alpha|beta|release -- --bump    # bump 并产出 .app、.dmg、.zip
 | `rust` | `fmt`、`clippy -D warnings`、`cargo test` 与 doctest；`vibevalley-core` 含 golden 与场景校验（改投影后跑 `just gen-goldens`、`just gen-scenarios`）；单 crate 用 `just rust-tests <crate>` |
 | `audit` | 全仓规则声明于 [ward.toml](ward.toml)、数目字棘轮锁定于 [ward.lock](ward.lock)（改配置免重编）：单进程毫秒级并行执行 `ward guard`、`ward doctor --strict`、`ward clean --strict` 与 `deadcode`（[deadcode.ts](scripts/audit/deadcode.ts)） |
 | `gen` | `gen-protocol-check` 及工作台样例、capabilities、primitives、图标、rich、令牌、词典校验 |
-| `mac` / `mobile` | nsh 类型检查、打包（`mac-build-app`/`shell`）、虚拟时钟测试（[scenarios](apps/mac/ui/app/scenarios.test.tsx)、[interactions](apps/mac/ui/app/interactions.test.tsx)、[theme](apps/mac/ui/app/theme.test.tsx)、[workspace](apps/mac/ui/workspace/workspace.test.tsx)）、令牌与 lint；`vp run ui:gallery` 跑隔离截图画廊 |
+| `mac` / `mobile` | nsh 类型检查、打包（`mac-build-app`/`shell`）、虚拟时钟测试（[interactions](apps/mac/ui/app/interactions.test.tsx)、[workspace](apps/mac/ui/workspace/workspace.test.tsx)）、令牌与 lint；`vp run ui:gallery` 跑隔离截图画廊 |
 | `ts` / `docs` / `site` | `vp check --deny-warnings`、包声明与测试、`scripts-test`、`verify-server-test`；`docs-skills`/`links`/`stale-names`/`glossary`；`just site-check`/`site-build`（不进 `check`/`pr`） |
 
 - **离线测试与 CI**：测试不连真实模型（服务端用替身模型与 [fake/runtime.rs](crates/server/src/fake/runtime.rs) scripted 环境，页面用 `nsh/test` 假 `Transport`，纸雕测于 `apps/mac/src/diorama/` 与 `v/diorama/`）。工单交付前服务端跑 [仓库检查](.vibevalley/check)（清环境、锁依赖、以分叉点为基线跑 `just check`），新 worktree 跑 `.vibevalley/setup`。Linux CI（[ci.yml](.github/workflows/ci.yml)）不编 Rust 与原生页面，合并前应在本机跑 `just pr`。

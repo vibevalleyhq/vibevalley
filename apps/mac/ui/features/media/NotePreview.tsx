@@ -51,7 +51,7 @@ function replaceWikilinksForPreview(raw: string, ctx?: PreviewTextContext): stri
 }
 
 /** Strips raw Markdown syntax and resolves/cleans wikilinks for card preview snippets. */
-export function cleanPreviewText(raw: string, ctx?: PreviewTextContext): string {
+function cleanPreviewText(raw: string, ctx?: PreviewTextContext): string {
   if (!raw || DATA_URI_RE.test(raw)) return "";
   return replaceWikilinksForPreview(raw, ctx)
     .replace(/!\[([^\]]*)\]\([^)]*\)/gu, (_, alt: string) => alt.trim())

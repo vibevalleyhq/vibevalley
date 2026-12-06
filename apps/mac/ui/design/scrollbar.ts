@@ -30,7 +30,7 @@ function buildLook(axis: "vertical" | "horizontal", thumbColor: string): Scrollb
 }
 
 /** Builds the Papertrails scrollbar theme from the active light or dark semantic tokens. */
-export function buildScrollbarTheme(dark = colorScheme() === "dark"): ScrollbarTheme {
+function buildScrollbarTheme(dark = colorScheme() === "dark"): ScrollbarTheme {
   // Subtle warm ink at low resting opacity (via thumbClass opacity-45..100) replaces GPUI's harsh dark fill + white rim.
   const thumbColor = mix("ink", dark ? 0.42 : 0.36);
   return {

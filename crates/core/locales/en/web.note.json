@@ -642,7 +642,6 @@
   },
   "applet": {
     "button": "Install as App",
-    "badgeInstalled": "Installed",
     "modalTitle": "Local Desktop App",
     "subtitle": "Install this note as a standalone Mac app you can launch from Spotlight or the Dock.",
     "appNameLabel": "App Name",

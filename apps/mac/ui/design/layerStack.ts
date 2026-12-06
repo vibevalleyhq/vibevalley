@@ -46,7 +46,7 @@ interface Entry {
  * sentinels that report it after find it spent until the dispatch is over (`afterDispatch`), so stacked layers close one
  * at a time.
  */
-export function createLayerStack(afterDispatch: (fn: () => void) => void = (fn) => void setTimeout(fn, 0)): LayerStack {
+function createLayerStack(afterDispatch: (fn: () => void) => void = (fn) => void setTimeout(fn, 0)): LayerStack {
   const stack = signal<readonly Entry[]>([]);
   let nextId = 1;
   let spent = false;

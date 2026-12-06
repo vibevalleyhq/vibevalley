@@ -7,7 +7,6 @@ export {
   duplicateBlockById,
   extractTocEntries,
   findBlockById,
-  findParentBlock,
   indentBlock,
   insertBlockAfter,
   insertBlockBefore,
