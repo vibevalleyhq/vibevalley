@@ -893,3 +893,85 @@ fn mcp_schemas_omit_redundant_titles_and_parse_errors_include_minimal_example() 
     assert!(err.contains("\"id\""), "{err}");
     assert!(err.contains("\"count\""), "{err}");
 }
+
+#[tokio::test]
+async fn regression_user_session_eager_tools_stay_under_15_and_search_fetch_work_markdown_first() {
+    use crate::agent::runtime::RunMode;
+    use vibevalley_protocol::SessionPermissionMode;
+
+    let dir = tempfile::tempdir().unwrap();
+    let app = crate::app::create_app(Config::for_test(dir.path())).await.unwrap();
+    let tools = app.test_internals().agent.tool.clone();
+
+    let ws = Session::new(
+        "ws-eager-1",
+        SessionController::User,
+        "Workspace",
+        "scripted",
+        ExecutionPolicy::DirectCwd {
+            repo: None,
+            permission_mode: SessionPermissionMode::AcceptEdits,
+        },
+        1,
+    );
+
+    let defs = tools.helper_tool_defs(Some(&ws), Some(RunMode::Execution));
+    assert!(
+        defs.len() <= 15,
+        "UserSession default Eager MCP tool count must be <= 15, got {}: {:?}",
+        defs.len(),
+        defs.iter().map(|d| d.name.as_str()).collect::<Vec<_>>()
+    );
+    for required in ["search", "fetch", "issue_create", "note_create"] {
+        assert!(defs.iter().any(|d| d.name == required), "UserSession missing {required}");
+    }
+
+    let note_raw = tools
+        .call_helper_with_mode(
+            ws.clone(),
+            RunMode::Execution,
+            "note_create",
+            &json!({ "title": "MCP Architecture Note", "noteType": "doc", "markdown": "# Overview\n\nMarkdown-first works." }),
+        )
+        .await
+        .expect("create doc note");
+    let note_val: serde_json::Value = serde_json::from_str(&note_raw).unwrap();
+    let note_id = note_val["id"].as_str().unwrap().to_owned();
+
+    let issue_raw = tools
+        .call_helper_with_mode(
+            ws.clone(),
+            RunMode::Execution,
+            "issue_create",
+            &json!({ "title": "MCP Architecture Issue", "description": "Verify unified search and fetch." }),
+        )
+        .await
+        .expect("create issue");
+    assert!(issue_raw.contains("MCP Architecture Issue"), "{issue_raw}");
+
+    let search_raw = tools
+        .call_helper_with_mode(ws.clone(), RunMode::Execution, "search", &json!({ "query": "MCP Architecture" }))
+        .await
+        .expect("unified search");
+    let search_val: serde_json::Value = serde_json::from_str(&search_raw).unwrap();
+    let hits = search_val["hits"].as_array().unwrap();
+    assert!(
+        hits.iter().any(|h| h["kind"] == "note" && h["id"] == note_id),
+        "search must find note: {search_raw}"
+    );
+    assert!(hits.iter().any(|h| h["kind"] == "issue"), "search must find issue: {search_raw}");
+
+    let fetched_note_raw = tools
+        .call_helper_with_mode(ws.clone(), RunMode::Execution, "fetch", &json!({ "target": note_id }))
+        .await
+        .expect("fetch doc note");
+    let fetched_note: serde_json::Value = serde_json::from_str(&fetched_note_raw).unwrap();
+    assert_eq!(fetched_note["kind"], "note");
+    let md = fetched_note["markdown"].as_str().unwrap();
+    assert!(
+        md.contains("Overview") && md.contains("Markdown-first works."),
+        "expected Markdown-first projection, got: {md}"
+    );
+
+    app.close().await;
+}

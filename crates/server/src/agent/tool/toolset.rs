@@ -122,7 +122,7 @@ pub fn access_of(op: &str) -> Option<ToolAccess> {
         "repo.list" => ToolAccess::ro(Repo, true, false),
         "cron.list" => ToolAccess::ro(Cron, true, false),
         "cron.create" | "cron.delete" => ToolAccess::rw(Cron, true, false),
-        "resource.read" => ToolAccess::ro(Resource, true, true),
+        "resource.read" | "workspace.search" | "workspace.fetch" => ToolAccess::ro(Resource, true, true),
         "memory.search" => ToolAccess::ro(Memory, true, true),
         "memory.create" => ToolAccess::rw(Memory, true, true),
         "media.job.get" | "media.job.list" => ToolAccess::ro(Media, true, true),

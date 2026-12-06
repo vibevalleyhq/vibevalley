@@ -20,10 +20,11 @@ use super::registry::{ToolRegistry, Who};
 use super::replies::{render, replies};
 use super::resource::ResourceReadArgs as McpResourceReadArgs;
 use super::shared::{
-    EmptyArgs, EntityLinkCreateArgs, LooseIdArgs, NoteListArgs, ToolApiExt, ToolCaller, ToolDisplayExt, base_column_mutate, base_row_mutate,
-    base_run_agent_column, base_upsert_row, base_view, base_view_mutate, canvas_add_sticky, canvas_allocate_frame, canvas_apply_template,
-    canvas_draw_flowchart, canvas_meeting_wrap_up, canvas_pin_image, create_base_with_links, create_note_with_card, delete_entity_link, doc_append_block,
-    doc_view, given, import_note_asset, json_string, lenient_id, list_entity_links, list_notes, set_note_cover, upsert_entity_link, write_note_files,
+    EmptyArgs, EntityLinkCreateArgs, LooseIdArgs, NoteListArgs, ToolApiExt, ToolCaller, ToolDisplayExt, WorkspaceFetchArgs, WorkspaceSearchArgs,
+    base_column_mutate, base_row_mutate, base_run_agent_column, base_upsert_row, base_view, base_view_mutate, canvas_add_sticky, canvas_allocate_frame,
+    canvas_apply_template, canvas_draw_flowchart, canvas_meeting_wrap_up, canvas_pin_image, create_base_with_links, create_note_with_card, delete_entity_link,
+    doc_append_block, doc_view, given, import_note_asset, json_string, lenient_id, list_entity_links, list_notes, set_note_cover, upsert_entity_link,
+    workspace_fetch as shared_workspace_fetch, workspace_search as shared_workspace_search, write_note_files,
 };
 use crate::note::AddedBy;
 
@@ -306,6 +307,8 @@ pub(super) async fn note_suggestion_create(f: &ToolRegistry, who: &Who, mut req:
 
 caller_json_op!(note_cover_set(f, caller, req: NoteCoverSetRequest) => set_note_cover(f, &caller, "note_cover_set", req));
 caller_json_op!(note_asset_import(f, caller, req: NoteAssetImportRequest) => import_note_asset(f, &caller, "note_asset_import", req));
+caller_json_op!(workspace_search(f, caller, req: WorkspaceSearchArgs) => shared_workspace_search(f, &caller, "search", req));
+caller_json_op!(workspace_fetch(f, caller, req: WorkspaceFetchArgs) => shared_workspace_fetch(f, &caller, "fetch", req));
 
 async fn read_helper_file(f: &ToolRegistry, me: &Session, file: &Option<String>) -> Result<Option<String>, String> {
     let c = &replies().content;

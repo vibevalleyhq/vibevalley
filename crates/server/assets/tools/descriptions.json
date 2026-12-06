@@ -1,4 +1,10 @@
 {
+  "workspace.search": {
+    "both": "一次搜索工单（issue）、笔记（note）与记忆（memory），按需通过 kinds/repo 过滤，返回统一命中列表与 vv:// 引用。"
+  },
+  "workspace.fetch": {
+    "both": "按编号/ID/URI 读取工单、笔记或 vv:// 资源；文档、工单正文与白板优先投影为可读 Markdown，无需手拆裸块 JSON。"
+  },
   "issue.list": {
     "orch": "找任务、看一批任务：用户问「哪些在等我」（wantsUser）、「某个仓库有哪些」「卡住了哪些」、记一件事之前查有没有重复（text），都用它；看一张的全部用 issue_get。每行是编号、短标题、现在怎样、仓库、谁在做、等了多久。",
     "helper": "查看工单列表：可按仓库（repo）、状态（status）、关键词（text）、是否只看等用户的（wantsUser）或是否包含已关闭工单（closed）筛选；每行显示编号、短标题、状态、仓库、执行者与附件数量。查看单张工单全文与附件本地路径用 issue_get。"
