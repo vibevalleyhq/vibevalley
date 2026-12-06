@@ -11,23 +11,13 @@ import { usePaneWidth } from "../../design/Splitter";
 import { toast } from "../../design/toasts";
 import { useNow } from "../../infra/base/dom";
 import { act, frame } from "../../infra/bridge";
-import { useBoardSlice, useSessionsSlice } from "../../infra/frame";
 import { readHostParams } from "../../infra/hostParams";
 import { defineEndpointQuery, ready, useQuery, useRepos } from "../../infra/query";
 import { useLocation } from "../../infra/router";
 import { useVdpNode } from "../../infra/vdpProbe";
 import { CodeLeftPane } from "./CodeLeftPane";
-import { CodeTopBar, type WorktreeMeta } from "./CodeTopBar";
-import {
-  type ChangeStatusFilter,
-  type CodeChangeItem,
-  type CodeTab,
-  type DiffDisplayMode,
-  filterCommits,
-  flattenChanges,
-  mergeRepoOptions,
-  normPath,
-} from "./model";
+import { CodeTopBar } from "./CodeTopBar";
+import { type ChangeStatusFilter, type CodeChangeItem, type CodeTab, type DiffDisplayMode, filterCommits, flattenChanges, mergeRepoOptions } from "./model";
 
 type CodeViewportKind = "empty" | "diff" | "file";
 
@@ -57,8 +47,6 @@ export function CodePage(_props: { readonly rest: string }) {
   const railFrame = frame("rail");
   const gitFrame = frame("git");
   const reposQuery = useRepos();
-  const board = useBoardSlice();
-  const sessionsSlice = useSessionsSlice();
 
   const tab = signal<CodeTab>("changes");
   const changesQuery = signal("");
@@ -109,23 +97,6 @@ export function CodePage(_props: { readonly rest: string }) {
       viewAsSource.set(false);
     }
   });
-
-  const worktreeMetaMap = computed(() => {
-    const map = new Map<string, WorktreeMeta>();
-    const issues = board()?.issues ?? [];
-    const issuesById = new Map(issues.map((i) => [i.id, i]));
-    const sessions = (sessionsSlice()?.sessions ?? []).toSorted((a, b) => Number(a.phase._tag === "closed") - Number(b.phase._tag === "closed"));
-    for (const session of sessions) {
-      const target = normPath(session.cwd);
-      if (!target || map.has(target)) continue;
-      const issue = session.issue ? issuesById.get(session.issue) : undefined;
-      const running = session.phase._tag === "working";
-      const parts = [session.name, issue ? `#${issue.number} ${issue.title}` : undefined].filter(Boolean);
-      map.set(target, { badge: parts.join(" · ") || null, running });
-    }
-    return map;
-  });
-  const worktreeMeta = (path: string): WorktreeMeta => worktreeMetaMap().get(normPath(path)) ?? { badge: null, running: false };
 
   const focusedViewport = computed<{
     readonly kind: CodeViewportKind;
@@ -204,14 +175,7 @@ export function CodePage(_props: { readonly rest: string }) {
   return (
     <View testID="code-page" class="h-full min-h-0 flex-1 bg-page">
       {/* Zone 1: 4-slot GitHub-Desktop-style top bar */}
-      <CodeTopBar
-        repos={repoOptions()}
-        activeRepo={activeRepo()}
-        gitFrame={gitFrame()}
-        worktreeMeta={worktreeMeta}
-        nowMs={now()}
-        onSelectPath={handleSelectPath}
-      />
+      <CodeTopBar repos={repoOptions()} activeRepo={activeRepo()} gitFrame={gitFrame()} nowMs={now()} onSelectPath={handleSelectPath} />
 
       {/* Zone 2 & 3: Left Pane + Right Native Code Viewport */}
       <View class="min-h-0 flex-1 flex-row">

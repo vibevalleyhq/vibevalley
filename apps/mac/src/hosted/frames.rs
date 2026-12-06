@@ -236,6 +236,48 @@ pub struct GitView<'a> {
     pub last_fetched_at: Option<i64>,
     pub error: Option<&'a str>,
     pub busy: bool,
+    pub sessions: &'a [vibevalley_protocol::SessionView],
+    pub issues: &'a [vibevalley_protocol::Issue],
+}
+
+fn norm_worktree_path(path: &str) -> &str {
+    let trimmed = path.trim_end_matches('/');
+    if trimmed.is_empty() && !path.is_empty() { "/" } else { trimmed }
+}
+
+fn project_worktree_sessions(sessions: &[vibevalley_protocol::SessionView], issues: &[vibevalley_protocol::Issue]) -> HashMap<String, (Option<String>, bool)> {
+    use vibevalley_protocol::PhaseView;
+
+    if sessions.is_empty() {
+        return HashMap::new();
+    }
+    let issues_by_id: HashMap<&str, &vibevalley_protocol::Issue> = issues.iter().map(|i| (i.id.as_str(), i)).collect();
+    let mut ordered: Vec<&vibevalley_protocol::SessionView> = sessions.iter().collect();
+    ordered.sort_by_key(|s| usize::from(matches!(s.phase, PhaseView::Closed(_))));
+
+    let mut out = HashMap::new();
+    for session in ordered {
+        let Some(cwd) = session.cwd.as_deref() else { continue };
+        let key = norm_worktree_path(cwd);
+        if key.is_empty() || out.contains_key(key) {
+            continue;
+        }
+        let issue = session.issue.as_deref().and_then(|id| issues_by_id.get(id).copied());
+        let running = matches!(session.phase, PhaseView::Working(_));
+        let mut parts: Vec<String> = Vec::with_capacity(3);
+        if !session.name.trim().is_empty() {
+            parts.push(session.name.clone());
+        }
+        if let Some(issue) = issue {
+            parts.push(format!("#{} {}", issue.number, issue.title));
+        }
+        if running {
+            parts.push(vibevalley_core::i18n::t("web.shell.git.wtRunning", &[]));
+        }
+        let badge = (!parts.is_empty()).then(|| parts.join(" · "));
+        out.insert(key.to_string(), (badge, running));
+    }
+    out
 }
 
 pub fn git_panel(v: &GitView<'_>) -> HostGitPanelFrame {
@@ -296,14 +338,17 @@ pub fn git_panel(v: &GitView<'_>) -> HostGitPanelFrame {
                 })
                 .collect(),
         ),
-        worktrees: Some(
+        worktrees: Some({
+            let wt_sessions = project_worktree_sessions(v.sessions, v.issues);
             v.worktrees
                 .iter()
                 .map(|w| {
                     let act = v.worktree_activity.get(&w.path);
                     let current = v.current_root.is_some_and(|cur| cur == w.path);
+                    let path_str = w.path.to_string_lossy().into_owned();
+                    let (session_badge, session_running) = wt_sessions.get(norm_worktree_path(&path_str)).cloned().unwrap_or((None, false));
                     HostGitWorktree {
-                        path: w.path.to_string_lossy().into_owned(),
+                        path: path_str,
                         branch: w.branch.clone(),
                         main: w.is_main,
                         locked: w.locked,
@@ -313,10 +358,12 @@ pub fn git_panel(v: &GitView<'_>) -> HostGitPanelFrame {
                         ahead: act.map_or(0, |a| a.ahead),
                         behind: act.map_or(0, |a| a.behind),
                         summary: act.and_then(|a| a.summary.clone()),
+                        session_badge,
+                        session_running,
                     }
                 })
-                .collect(),
-        ),
+                .collect()
+        }),
         log: Some(
             v.log
                 .iter()
@@ -611,6 +658,8 @@ mod tests {
             last_fetched_at: None,
             error: None,
             busy: false,
+            sessions: &[],
+            issues: &[],
         }));
         assert_eq!(v["head"], "01234567");
         assert_eq!(v["staged"].as_array().unwrap().len(), 1);
@@ -632,6 +681,8 @@ mod tests {
             last_fetched_at: None,
             error: Some("not a repo"),
             busy: false,
+            sessions: &[],
+            issues: &[],
         }));
         assert_eq!(none["repo"], false);
         let decoded_none: HostGitPanelFrame = serde_json::from_value(none).unwrap();

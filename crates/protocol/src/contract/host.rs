@@ -109,6 +109,12 @@ crate::wire_types! {
         pub ahead: u32,
         pub behind: u32,
         pub summary: Option<String>,
+        /// Concise agent + issue badge for a session bound to this worktree (projected in Rust).
+        pub session_badge: Option<String>,
+        /// Whether an active agent session is currently working in this worktree.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        #[cfg_attr(feature = "ts-gen", ts(as = "Option<bool>", optional))]
+        pub session_running: bool,
     }
 
     #[derive(Default)]

@@ -27,7 +27,15 @@ export type HostGitFileRow = { path: string, code: string, tone: string, };
 
 export type HostGitBranch = { name: string, head: boolean, upstream?: string, };
 
-export type HostGitWorktree = { path: string, branch?: string, main: boolean, locked: boolean, current: boolean, changed: number, conflicts: number, ahead: number, behind: number, summary?: string, };
+export type HostGitWorktree = { path: string, branch?: string, main: boolean, locked: boolean, current: boolean, changed: number, conflicts: number, ahead: number, behind: number, summary?: string,
+/**
+ * Concise agent + issue badge for a session bound to this worktree (projected in Rust).
+ */
+sessionBadge?: string,
+/**
+ * Whether an active agent session is currently working in this worktree.
+ */
+sessionRunning?: boolean, };
 
 export type HostGitCommit = { id: string, short: string, summary: string, author: string, time: number, };
 

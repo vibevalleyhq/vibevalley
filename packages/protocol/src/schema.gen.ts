@@ -2618,6 +2618,8 @@ export const HostGitWorktree = z.object({
   ahead: z.number(),
   behind: z.number(),
   summary: z.exactOptional(z.string()),
+  sessionBadge: z.exactOptional(z.string()),
+  sessionRunning: z.exactOptional(z.boolean()),
 }) satisfies Codec<T.HostGitWorktree>;
 export const HostGitCommit = z.object({
   id: z.string(),

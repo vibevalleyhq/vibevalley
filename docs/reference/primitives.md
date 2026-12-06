@@ -176,6 +176,7 @@
 | `useFarmSlice` | `frame.ts` |  |
 | `useLink` | `frame.ts` |  |
 | `useRefreshSlice` | `frame.ts` |  |
+| `useIssuesMap` | `frame.ts` |  |
 | `useSessionsMap` | `frame.ts` |  |
 | `useSession` | `frame.ts` |  |
 | `useIssue` | `frame.ts` |  |

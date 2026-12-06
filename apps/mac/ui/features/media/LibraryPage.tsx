@@ -15,12 +15,12 @@ import { api, reasonOf } from "../../infra/api";
 import { attachmentData, decodeBase64Utf8 } from "../../infra/attachment";
 import { importLocalAttachment, localPathFromUri } from "../../infra/attachmentFile";
 import { useActive } from "../../infra/base/activity";
-import { useBoardSlice, useCollabSlice, useOpsSlice, useSessionsSlice } from "../../infra/frame";
+import { useCollabSlice, useIssuesMap, useOpsSlice, useSessionsMap } from "../../infra/frame";
 import { currentHost } from "../../infra/host";
 import { libraryQuery } from "../../infra/libraryQuery";
-import { mutateEndpoint, ready, useAgents, useQuery, useQueryClient, useRepos } from "../../infra/query";
+import { mutateEndpoint, ready, resourceTag, useAgents, useQuery, useQueryClient, useRepos } from "../../infra/query";
 import { useRouter, useSearchParams } from "../../infra/router";
-import { createMemo } from "../../infra/solid";
+import { createEffect, createMemo } from "../../infra/solid";
 import {
   type ContentBucket,
   contentBrowseBucket,
@@ -98,9 +98,9 @@ const tileMax = 280;
 export function LibraryPage() {
   useVdpNode({ testId: "library-page", role: "region" });
   const ops = useOpsSlice();
-  const board = useBoardSlice();
+  const issuesById = useIssuesMap();
   const collab = useCollabSlice();
-  const sessions = useSessionsSlice();
+  const sessionsById = useSessionsMap();
   const agents = useAgents();
   const reposQuery = useRepos();
   const router = useRouter();
@@ -108,7 +108,16 @@ export function LibraryPage() {
   const [search, setSearch] = useSearchParams();
   const sort = signal<LibrarySort>("recent");
   const category = signal<ContentCategoryFilter>(emptyCategoryFilter);
-  const items = useQuery(() => libraryQuery({ text: "", sort: sort() }), { interval: () => 60_000, keepPrevious: true });
+  const items = useQuery(() => libraryQuery({ text: "", sort: sort() }), { keepPrevious: true });
+  createEffect(
+    () => {
+      const summary = ops()?.mediaSummary;
+      const jobsKey = (ops()?.media ?? []).map((j) => `${j.id}:${j.phase}`).join(",");
+      return summary ? `${summary.activeCount}|${summary.activeIds.join(",")}|${jobsKey}` : jobsKey;
+    },
+    () => void queries.invalidateTags([resourceTag.library()]),
+    { defer: true },
+  );
   const notesQuery = useNotes(() => ({}));
   const installedApplets = useInstalledApplets();
   const selection = signal<LibrarySelection>(initialLibrarySelection);
@@ -153,12 +162,11 @@ export function LibraryPage() {
     }),
   );
   const notesById = createMemo(() => new Map(allNotes().map((n) => [String(n.id), n])));
-  const issuesById = createMemo(() => new Map((board()?.issues ?? []).map((issue) => [String(issue.id), issue])));
 
   const contextLookup = createMemo((): ContentContextLookup => ({
-    issuesById: new Map((board()?.issues ?? []).map((issue) => [issue.id, issue])),
+    issuesById: issuesById(),
     channelsById: new Map((collab()?.chat?.channels ?? []).map((ch) => [ch.id, ch])),
-    sessionsById: new Map((sessions()?.sessions ?? []).map((s) => [s.id, s])),
+    sessionsById: sessionsById(),
     jobsById: new Map(jobs().map((job) => [job.id, job])),
   }));
   const effectiveCategory = createMemo((): ContentCategoryFilter => {

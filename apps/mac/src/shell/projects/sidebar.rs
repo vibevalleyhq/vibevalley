@@ -149,7 +149,7 @@ impl Shell {
             None => frames::empty_file_tree(!self.workspace.loaded),
         });
         let git = ((inspector_ready || code_ready) && topics.git).then(|| match active_pv {
-            Some(pv) => git_frame(pv),
+            Some(pv) => git_frame(pv, self.workspace.latest_sessions.as_deref(), self.workspace.latest_board.as_deref()),
             None => frames::empty_git_panel(!self.workspace.loaded),
         });
         if let Some(r) = &rail {
@@ -218,7 +218,9 @@ impl Shell {
                 continue;
             }
             let Some(pv) = self.workspace.projects.get(pid) else { continue };
-            let git = topics.git.then(|| git_frame(pv));
+            let git = topics
+                .git
+                .then(|| git_frame(pv, self.workspace.latest_sessions.as_deref(), self.workspace.latest_board.as_deref()));
             let files = topics.files.then(|| frames::file_tree(&pv.tree, &pv.tones));
             let rail_ref = if topics.rail {
                 if let Some(r) = prebuilt_rail {
@@ -300,7 +302,11 @@ impl Shell {
 /// The hosted view name of a workspace chat pane.
 pub(in crate::shell) const CHAT_PANE_VIEW: &str = "workspace-chat";
 
-fn git_frame(pv: &ProjectView) -> vibevalley_protocol::HostGitPanelFrame {
+fn git_frame(
+    pv: &ProjectView,
+    sessions: Option<&vibevalley_protocol::SessionsSlice>,
+    board: Option<&vibevalley_protocol::BoardSlice>,
+) -> vibevalley_protocol::HostGitPanelFrame {
     frames::git_panel(&frames::GitView {
         status: pv.status.as_ref(),
         branches: &pv.branches,
@@ -312,5 +318,7 @@ fn git_frame(pv: &ProjectView) -> vibevalley_protocol::HostGitPanelFrame {
         last_fetched_at: pv.last_fetched_at,
         error: pv.git_error.as_deref(),
         busy: pv.git_busy,
+        sessions: sessions.map(|s| s.sessions.as_slice()).unwrap_or(&[]),
+        issues: board.map(|b| b.issues.as_slice()).unwrap_or(&[]),
     })
 }

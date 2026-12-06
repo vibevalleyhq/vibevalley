@@ -60,7 +60,6 @@ export interface Host {
   readonly captureWebView?: (options?: HostCaptureWebViewPayload) => Promise<HostCapturedImage | null>;
 }
 
-const UPDATE_FALLBACK_POLL_MS = 60_000;
 const BYTES_PER_KB = 1024;
 const BYTES_PER_MB = 1024 * 1024;
 
@@ -125,19 +124,10 @@ const desktop: Host = (() => {
     update: {
       watch: (listener) => {
         let stopped = false;
-        let timer: ReturnType<typeof setTimeout> | undefined;
         let inFlight: Promise<void> | undefined;
         let pushSeq = 0;
-        const scheduleRefresh = () => {
-          if (timer !== undefined) clearTimeout(timer);
-          if (!stopped) timer = setTimeout(() => void poll(), UPDATE_FALLBACK_POLL_MS);
-        };
         const poll = async () => {
           if (stopped) return;
-          if (timer !== undefined) {
-            clearTimeout(timer);
-            timer = undefined;
-          }
           if (inFlight) return inFlight;
           const seenPush = pushSeq;
           inFlight = (async () => {
@@ -148,17 +138,15 @@ const desktop: Host = (() => {
               if (!stopped && pushSeq === seenPush) listener(state);
             } finally {
               inFlight = undefined;
-              scheduleRefresh();
             }
           })();
           return inFlight;
         };
-        // The shell pushes every change; polling only covers a push missed while the view slept.
+        // The shell pushes every state transition via `update_state`; we only read once on mount and on explicit `check()`.
         const pushOff = onHostEvent("update_state", (state) => {
           if (stopped) return;
           pushSeq += 1;
           listener(state);
-          scheduleRefresh();
         });
         updateRefreshers.add(poll);
         void poll();
@@ -166,7 +154,6 @@ const desktop: Host = (() => {
           stopped = true;
           updateRefreshers.delete(poll);
           pushOff();
-          if (timer !== undefined) clearTimeout(timer);
         };
       },
       check: async () => {

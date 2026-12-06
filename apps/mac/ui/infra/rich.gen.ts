@@ -815,6 +815,8 @@ export interface VvCoreModule {
   prepareToolOutputCode: (raw: string, headline: string, targetPath?: string | null) => VvPreparedToolOutputCode | null;
   /** Hands the board's issues to Markdown `#12` chips (status dot, number, short title); returns the revision a `VvMarkdown` takes as `issueRevision` so its chips redraw. */
   setIssueDirectory: (issues: Issue[]) => number;
+  /** Current revision of the Rust-fed issue chip directory (updated directly from `StateFeed` in the desktop host). */
+  issueDirectoryRevision: () => number;
   /** `text` cut at its wikilinks by the one Rust parser (`vibevalley_note::links::wikilink_segments`). */
   wikilinkSegments: (text: string) => WikiSegment[];
   /** Parses inline Markdown into structured spans (nested bold/italic/strike, inline code, links, wikilinks, `#123` refs, and hard breaks). */

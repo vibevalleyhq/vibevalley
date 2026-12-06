@@ -9,7 +9,7 @@ use gpui::App;
 use vibevalley_core::i18n::t;
 use vibevalley_env::home::{ReleaseChannel, current_channel};
 pub use vibevalley_protocol::HostTrayPayload as Summary;
-use vibevalley_protocol::{AgentRole, CallState, CollabSlice, InboxItem, InboxSlice, PhaseView, SessionsSlice};
+use vibevalley_protocol::{AgentRole, BoardSlice, CallState, CollabSlice, InboxItem, InboxSlice, PhaseView, SessionsSlice};
 use vibevalley_server::ServerExt as _;
 
 use crate::platform::tray_ffi::{NativeTray, TrayEvent};
@@ -190,9 +190,13 @@ pub fn start_feed(cx: &mut App) {
         if let Some(ready) = server.ready() {
             ready.await;
         }
+        let mut board_rx = server.subscribe_typed::<BoardSlice>();
         let mut sessions_rx = server.subscribe_typed::<SessionsSlice>();
         let mut collab_rx = server.subscribe_typed::<CollabSlice>();
         let mut inbox_rx = server.subscribe_typed::<InboxSlice>();
+        if let Some(board) = board_rx.as_mut().map(|r| r.borrow_and_update().clone()) {
+            vibevalley_rich::issue_chip::set_directory(&board.issues);
+        }
         let mut sessions = sessions_rx.as_mut().map(|r| r.borrow_and_update().clone());
         let mut collab = collab_rx.as_mut().map(|r| r.borrow_and_update().clone());
         let mut inbox = inbox_rx.as_mut().map(|r| r.borrow_and_update().clone());
@@ -215,6 +219,12 @@ pub fn start_feed(cx: &mut App) {
 
         loop {
             let changed = tokio::select! {
+                b = crate::hosted::next_watch(&mut board_rx) => {
+                    if let Some(board) = b {
+                        vibevalley_rich::issue_chip::set_directory(&board.issues);
+                    }
+                    false
+                },
                 s = crate::hosted::next_watch(&mut sessions_rx) => match s {
                     Some(v) => { sessions = Some(v); true }
                     None => false,
@@ -228,7 +238,7 @@ pub fn start_feed(cx: &mut App) {
                     None => false,
                 },
             };
-            if sessions_rx.is_none() && collab_rx.is_none() && inbox_rx.is_none() {
+            if board_rx.is_none() && sessions_rx.is_none() && collab_rx.is_none() && inbox_rx.is_none() {
                 break;
             }
             if changed {

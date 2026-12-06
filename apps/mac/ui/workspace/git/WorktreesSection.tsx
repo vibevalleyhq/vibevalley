@@ -238,21 +238,18 @@ export function WorktreesSection(props: { sectionKey: string; title: string; bor
             )}
           </If>
           <Each of={props.ctx.worktrees()} key={(w) => w.path}>
-            {(w) => {
-              const meta = () => props.ctx.worktreeMeta(w().path);
-              return (
-                <WorktreeRow
-                  w={w()}
-                  badge={meta().badge}
-                  running={meta().running}
-                  pendingRemove={props.ctx.pendingRemove}
-                  setPendingRemove={props.ctx.setPendingRemove}
-                  removingPath={props.ctx.removingPath}
-                  removeError={props.ctx.removeError}
-                  onConfirmRemove={props.ctx.startRemove}
-                />
-              );
-            }}
+            {(w) => (
+              <WorktreeRow
+                w={w()}
+                badge={w().sessionBadge ?? null}
+                running={w().sessionRunning === true}
+                pendingRemove={props.ctx.pendingRemove}
+                setPendingRemove={props.ctx.setPendingRemove}
+                removingPath={props.ctx.removingPath}
+                removeError={props.ctx.removeError}
+                onConfirmRemove={props.ctx.startRemove}
+              />
+            )}
           </Each>
         </View>
       </If>
