@@ -61,6 +61,20 @@ impl Shell {
         });
         let code_viewport_registry = super::native_components::CodeViewportRegistry::default();
         super::native_components::register_workbench_components(&workbench, cx.entity().downgrade(), code_viewport_registry.clone(), cx);
+        // Always-on lightweight GPUI main-thread heartbeat watchdog (100ms period) to detect UI freezes (>50ms drift).
+        cx.spawn(async move |this, cx| {
+            const PERIOD_MS: u64 = 100;
+            loop {
+                let tick_start = std::time::Instant::now();
+                cx.background_executor().timer(std::time::Duration::from_millis(PERIOD_MS)).await;
+                if this.upgrade().is_none() {
+                    break;
+                }
+                let elapsed_ms = tick_start.elapsed().as_secs_f64() * 1_000.0;
+                crate::hosted::perf::record_heartbeat_tick(elapsed_ms, PERIOD_MS as f64);
+            }
+        })
+        .detach();
         let mut update_rx = crate::update::subscribe();
         cx.spawn(async move |this, cx| {
             while update_rx.changed().await.is_ok() {

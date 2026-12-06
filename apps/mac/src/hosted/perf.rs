@@ -25,6 +25,22 @@ const RESIZE_CORRELATION_WINDOW_MS: f64 = 2_000.0;
 const CLICK_CORRELATION_WINDOW_MS: f64 = 2_000.0;
 const HITCH_BUDGET_60HZ_MS: f64 = 25.0;
 const HITCH_STALL_MS: f64 = 50.0;
+const SEVERE_FREEZE_MS: f64 = 200.0;
+const SLOW_HOST_OP_MS: f64 = 16.0;
+const MAX_OFFENDERS: usize = 32;
+
+/// One recorded responsiveness stall or slow main-thread dispatch with attribution.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct HitchOffender {
+    pub seq: u64,
+    pub kind: String,
+    pub label: String,
+    pub ms: f64,
+    pub route: String,
+    pub at_ms: f64,
+    pub severe: bool,
+}
 
 static PROCESS_START: OnceLock<Instant> = OnceLock::new();
 static TRACE_ENABLED: OnceLock<bool> = OnceLock::new();
@@ -84,11 +100,20 @@ struct PerfState {
     last_resize_seq: u64,
     resize_commit_recorded_seq: u64,
     last_rail_click_at: Option<Instant>,
+    active_route: String,
+    last_input_kind: Option<String>,
+    last_host_op: Option<String>,
     resize_count: u64,
+    hitch_count_50ms: u64,
+    severe_freeze_count_200ms: u64,
     render_frames: VecDeque<TimedSample>,
     frame_gaps: VecDeque<TimedSample>,
     resize_frame_gaps: VecDeque<TimedSample>,
     resize_to_commit: VecDeque<TimedSample>,
+    input_to_paint: VecDeque<TimedSample>,
+    heartbeat_stalls: VecDeque<TimedSample>,
+    slow_host_ops: VecDeque<TimedSample>,
+    offenders: VecDeque<HitchOffender>,
     route_switches: VecDeque<RouteSwitchSample>,
     nsh_fps_lines: VecDeque<String>,
 }
@@ -385,8 +410,191 @@ pub fn mark_opening_dismissed(had_content: bool) {
 }
 
 pub fn mark_rail_click() {
-    registry().lock().last_rail_click_at = Some(Instant::now());
+    let mut state = registry().lock();
+    state.last_rail_click_at = Some(Instant::now());
+    state.last_input_kind = Some("rail_click".to_owned());
     global_timeline().mark("input", "rail_mouse_down", None);
+}
+
+/// Records click/key input-to-next-painted-frame latency measured on the GPUI main thread.
+pub fn record_input_to_paint(kind: &str, ms: f64) {
+    if !ms.is_finite() || ms < 0.0 {
+        return;
+    }
+    let rounded = round2(ms);
+    let at_ms = since_start_ms();
+    let route = {
+        let mut state = registry().lock();
+        state.last_input_kind = Some(kind.to_owned());
+        let seq = state.next_seq();
+        push_capped(
+            &mut state.input_to_paint,
+            MAX_SAMPLES,
+            TimedSample {
+                seq,
+                ms: rounded,
+                label: Some(kind.to_owned()),
+            },
+        );
+        let route = state.active_route.clone();
+        if rounded >= HITCH_STALL_MS {
+            state.hitch_count_50ms = state.hitch_count_50ms.saturating_add(1);
+            let severe = rounded >= SEVERE_FREEZE_MS;
+            if severe {
+                state.severe_freeze_count_200ms = state.severe_freeze_count_200ms.saturating_add(1);
+            }
+            push_capped(
+                &mut state.offenders,
+                MAX_OFFENDERS,
+                HitchOffender {
+                    seq,
+                    kind: "input_to_paint".to_owned(),
+                    label: kind.to_owned(),
+                    ms: rounded,
+                    route: route.clone(),
+                    at_ms,
+                    severe,
+                },
+            );
+        }
+        route
+    };
+    global_metrics().record_latency("ui.input_to_paint", (ms * 1_000.0) as u64);
+    global_hitches().record_if_slow("input", kind, rounded, HITCH_STALL_MS, || Some(json!({ "route": route, "atMs": at_ms })));
+    if rounded >= HITCH_STALL_MS {
+        tracing::warn!(target: "perf.hitch", kind, input_to_paint_ms = rounded, route = %route, "slow click/input-to-paint latency");
+    }
+}
+
+/// Records GPUI foreground event-loop heartbeat scheduling drift (`elapsed_ms - expected_ms`).
+pub fn record_heartbeat_tick(elapsed_ms: f64, expected_ms: f64) {
+    let drift = (elapsed_ms - expected_ms).max(0.0);
+    if !drift.is_finite() || drift < HITCH_STALL_MS {
+        return;
+    }
+    let rounded = round2(drift);
+    let at_ms = since_start_ms();
+    let (route, last_op, last_input) = {
+        let mut state = registry().lock();
+        let seq = state.next_seq();
+        let route = state.active_route.clone();
+        let last_op = state.last_host_op.clone().unwrap_or_default();
+        let last_input = state.last_input_kind.clone().unwrap_or_default();
+        let label = if !last_op.is_empty() {
+            format!("stall:{last_op}")
+        } else if !last_input.is_empty() {
+            format!("stall:{last_input}")
+        } else {
+            "main_thread_stall".to_owned()
+        };
+        push_capped(
+            &mut state.heartbeat_stalls,
+            MAX_SAMPLES,
+            TimedSample {
+                seq,
+                ms: rounded,
+                label: Some(label.clone()),
+            },
+        );
+        state.hitch_count_50ms = state.hitch_count_50ms.saturating_add(1);
+        let severe = rounded >= SEVERE_FREEZE_MS;
+        if severe {
+            state.severe_freeze_count_200ms = state.severe_freeze_count_200ms.saturating_add(1);
+        }
+        push_capped(
+            &mut state.offenders,
+            MAX_OFFENDERS,
+            HitchOffender {
+                seq,
+                kind: "main_thread_heartbeat".to_owned(),
+                label,
+                ms: rounded,
+                route: route.clone(),
+                at_ms,
+                severe,
+            },
+        );
+        (route, last_op, last_input)
+    };
+    global_metrics().record_latency("ui.main_thread_heartbeat_drift", (drift * 1_000.0) as u64);
+    global_hitches().record_if_slow("ui", "main_thread_heartbeat", rounded, HITCH_STALL_MS, || {
+        Some(json!({ "route": route, "lastHostOp": last_op, "lastInput": last_input, "atMs": at_ms }))
+    });
+    tracing::warn!(
+        target: "perf.hitch",
+        drift_ms = rounded,
+        route = %route,
+        last_host_op = %last_op,
+        last_input = %last_input,
+        "GPUI main-thread heartbeat stall detected"
+    );
+}
+
+/// RAII guard measuring synchronous GPUI main-thread time spent inside `Shell::host_call`.
+pub struct HostOpDispatchGuard {
+    op: &'static str,
+    started: Instant,
+}
+
+impl HostOpDispatchGuard {
+    pub fn start(op: &'static str) -> Self {
+        registry().lock().last_host_op = Some(op.to_owned());
+        Self { op, started: Instant::now() }
+    }
+}
+
+impl Drop for HostOpDispatchGuard {
+    fn drop(&mut self) {
+        let ms = self.started.elapsed().as_secs_f64() * 1_000.0;
+        record_host_op_dispatch(self.op, ms);
+    }
+}
+
+/// Records synchronous `HostOp` dispatch duration; flags any handler spending >=16ms on the UI thread.
+pub fn record_host_op_dispatch(op: &str, ms: f64) {
+    if !ms.is_finite() || ms < SLOW_HOST_OP_MS {
+        return;
+    }
+    let rounded = round2(ms);
+    let at_ms = since_start_ms();
+    let route = {
+        let mut state = registry().lock();
+        let seq = state.next_seq();
+        let route = state.active_route.clone();
+        push_capped(
+            &mut state.slow_host_ops,
+            MAX_SAMPLES,
+            TimedSample {
+                seq,
+                ms: rounded,
+                label: Some(op.to_owned()),
+            },
+        );
+        if rounded >= HITCH_STALL_MS {
+            state.hitch_count_50ms = state.hitch_count_50ms.saturating_add(1);
+        }
+        let severe = rounded >= SEVERE_FREEZE_MS;
+        if severe {
+            state.severe_freeze_count_200ms = state.severe_freeze_count_200ms.saturating_add(1);
+        }
+        push_capped(
+            &mut state.offenders,
+            MAX_OFFENDERS,
+            HitchOffender {
+                seq,
+                kind: "sync_host_op".to_owned(),
+                label: op.to_owned(),
+                ms: rounded,
+                route: route.clone(),
+                at_ms,
+                severe,
+            },
+        );
+        route
+    };
+    global_metrics().record_latency("ui.host_op_sync", (ms * 1_000.0) as u64);
+    global_hitches().record_if_slow("host_op", op, rounded, SLOW_HOST_OP_MS, || Some(json!({ "route": route, "atMs": at_ms })));
+    tracing::warn!(target: "perf.hitch", op, sync_ms = rounded, route = %route, "HostOp blocked GPUI main thread >=16ms");
 }
 
 pub fn record_shell_frame(viewport_w: f32, viewport_h: f32, render_ms: f64) -> bool {
@@ -462,6 +670,7 @@ pub fn record_shell_frame(viewport_w: f32, viewport_h: f32, render_ms: f64) -> b
 pub fn record_global_route(route: &str, surface: &str, handler_ms: f64) {
     let now = Instant::now();
     let mut state = registry().lock();
+    state.active_route = route.to_owned();
     let click_to_route_ms = state
         .last_rail_click_at
         .take()
@@ -538,6 +747,16 @@ pub fn snapshot() -> Value {
     } else {
         None
     };
+    let input_summary = summarize_ring(&state.input_to_paint, Some(HITCH_STALL_MS));
+    let heartbeat_summary = summarize_ring(&state.heartbeat_stalls, Some(HITCH_STALL_MS));
+    let host_op_summary = summarize_ring(&state.slow_host_ops, Some(SLOW_HOST_OP_MS));
+    let responsiveness_status = if state.severe_freeze_count_200ms > 0 {
+        "stalled"
+    } else if state.hitch_count_50ms > 0 || !state.slow_host_ops.is_empty() {
+        "degraded"
+    } else {
+        "healthy"
+    };
     json!({
         "seq": state.seq,
         "liveHostedViews": live_hosted_views(),
@@ -550,6 +769,16 @@ pub fn snapshot() -> Value {
         "resizeFrameGap": resize_gap_summary,
         "resizeToCommit": summarize_ring(&state.resize_to_commit, Some(HITCH_BUDGET_60HZ_MS)),
         "resizeToViewportSync": summarize_ring(&VecDeque::new(), Some(HITCH_BUDGET_60HZ_MS)),
+        "responsiveness": {
+            "status": responsiveness_status,
+            "activeRoute": state.active_route,
+            "hitchCount50ms": state.hitch_count_50ms,
+            "severeFreezeCount200ms": state.severe_freeze_count_200ms,
+            "inputToPaint": input_summary,
+            "heartbeatStalls": heartbeat_summary,
+            "slowHostOps": host_op_summary,
+            "recentOffenders": state.offenders.iter().cloned().collect::<Vec<_>>(),
+        },
         "nshFps": state.nsh_fps_lines.iter().cloned().collect::<Vec<_>>(),
         "hitches": global_hitches().snapshot(),
         "metrics": global_metrics().snapshot(),
@@ -562,4 +791,29 @@ pub fn snapshot() -> Value {
             "routeSwitches": state.route_switches.iter().cloned().collect::<Vec<_>>(),
         },
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn responsiveness_detector_records_input_heartbeat_and_slow_host_op_offenders() {
+        record_global_route("/video", "workbench", 2.0);
+        record_input_to_paint("mouse_down", 8.5);
+        record_input_to_paint("mouse_down", 74.2);
+        record_host_op_dispatch("host.videoScan", 28.4);
+        record_heartbeat_tick(340.0, 100.0);
+
+        let snap = snapshot();
+        let resp = &snap["responsiveness"];
+        assert_eq!(resp["status"], "stalled");
+        assert_eq!(resp["activeRoute"], "/video");
+        assert!(resp["hitchCount50ms"].as_u64().unwrap_or(0) >= 2);
+        assert!(resp["severeFreezeCount200ms"].as_u64().unwrap_or(0) >= 1);
+        let offenders = resp["recentOffenders"].as_array().expect("recentOffenders array");
+        assert!(offenders.iter().any(|o| o["kind"] == "input_to_paint" && o["label"] == "mouse_down"));
+        assert!(offenders.iter().any(|o| o["kind"] == "sync_host_op" && o["label"] == "host.videoScan"));
+        assert!(offenders.iter().any(|o| o["kind"] == "main_thread_heartbeat" && o["severe"] == true));
+    }
 }

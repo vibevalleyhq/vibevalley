@@ -4663,6 +4663,7 @@ export const catalogs = {
     },
     "web.video": {
       title: "视频工作台",
+      gallery: { title: "Dolly 工程库", subtitle: "原生 Metal 实时渲染 · 支持 Dolly TSX 工程与本地视频目录", searchPlaceholder: "搜索工程名称或简介…" },
       empty: {
         title: "新建或打开本地 Dolly 视频工程",
         body: "默认保存在工作区 videos 目录，以独立本地目录组织（dolly.json + scenes/*.js + assets/），纯 Rust 原生渲染，支持实时编辑与导出 MP4。",
@@ -4681,10 +4682,11 @@ export const catalogs = {
         create: "创建工程",
       },
       topBar: {
+        gallery: "工程库",
         openFolder: "打开目录",
         newProject: "新建工程",
         initManifest: "初始化 dolly.json",
-        refresh: "刷新目录",
+        refresh: "刷新",
         reveal: "在 Finder 中显示",
         save: "保存",
         saved: "已保存",
@@ -4693,6 +4695,41 @@ export const catalogs = {
         exporting: "导出中…",
         exportSvg: "导出当前帧 SVG",
         toggleEditor: "代码面板",
+      },
+      studio: {
+        boxes: "边框",
+        safe: "安全区",
+        copyFrame: "复制当前帧 PNG",
+        saveFrame: "保存当前帧 PNG",
+        copiedFrameToast: "已复制当前帧到剪贴板",
+        inspectorBtn: "检查器",
+        clearLoop: "清除区间",
+        sound: "声音",
+        muted: "静音",
+        tabInspector: "节点",
+        tabCode: "源码",
+        tabActivity: "日志",
+        outlinePlaceholder: "筛选场景节点或 ID…",
+        emptyOutline: "当前帧暂无可检查的节点树",
+        clearSelection: "取消选中",
+        activityHeading: "渲染与诊断记录",
+        emptyActivity: "暂无渲染日志或诊断记录",
+      },
+      perf: {
+        title: "界面响应与卡顿监测",
+        subtitle: "实时采样点击到首帧绘制、主线程心跳漂移与同步 HostOp 耗时",
+        refresh: "刷新",
+        healthyBadge: "流畅",
+        degradedBadge: "卡顿 {n}",
+        stalledBadge: "阻塞 {n}",
+        inputLatency: "点击响应 P95",
+        mainThreadStalls: "主线程卡顿/阻塞",
+        slowHostOps: "慢 HostOp",
+        recentOffenders: "近期卡顿来源",
+        noOffenders: "未检测到超过 50ms 的界面卡顿或慢同步调用",
+        kindInput: "点击绘制",
+        kindHeartbeat: "主线程阻塞",
+        kindHostOp: "同步调用",
       },
       left: {
         filterPlaceholder: "筛选场景、脚本或素材…",
@@ -9617,6 +9654,11 @@ export const catalogs = {
     },
     "web.video": {
       title: "Video Workbench",
+      gallery: {
+        title: "Dolly Studio Library",
+        subtitle: "Native Metal live preview for Dolly TSX projects and local video directories",
+        searchPlaceholder: "Filter projects or descriptions…",
+      },
       empty: {
         title: "Create or open a local Dolly video project",
         body: "Saved under your workspace videos folder as a standalone directory (dolly.json + scenes/*.js + assets/), rendered natively in Rust with MP4 export.",
@@ -9635,6 +9677,7 @@ export const catalogs = {
         create: "Create project",
       },
       topBar: {
+        gallery: "Library",
         openFolder: "Open folder",
         newProject: "New project",
         initManifest: "Init dolly.json",
@@ -9647,6 +9690,41 @@ export const catalogs = {
         exporting: "Exporting…",
         exportSvg: "Export frame SVG",
         toggleEditor: "Code pane",
+      },
+      studio: {
+        boxes: "Boxes",
+        safe: "Safe",
+        copyFrame: "Copy frame PNG",
+        saveFrame: "Save frame PNG",
+        copiedFrameToast: "Copied current frame to clipboard",
+        inspectorBtn: "Inspector",
+        clearLoop: "Clear range",
+        sound: "Audio",
+        muted: "Muted",
+        tabInspector: "Nodes",
+        tabCode: "Code",
+        tabActivity: "Activity",
+        outlinePlaceholder: "Filter scene nodes or ID…",
+        emptyOutline: "No inspectable outline nodes on this frame",
+        clearSelection: "Clear",
+        activityHeading: "Render & diagnostic logs",
+        emptyActivity: "No render diagnostics or activity yet",
+      },
+      perf: {
+        title: "UI Responsiveness & Hitch Monitor",
+        subtitle: "Live sampling of click-to-paint latency, main-thread heartbeat drift, and sync HostOps",
+        refresh: "Refresh",
+        healthyBadge: "Smooth",
+        degradedBadge: "Hitches {n}",
+        stalledBadge: "Stalls {n}",
+        inputLatency: "Click-to-Paint P95",
+        mainThreadStalls: "Hitches / Freezes",
+        slowHostOps: "Slow HostOps",
+        recentOffenders: "Recent hitch offenders",
+        noOffenders: "No UI hitches (>50ms) or slow sync calls detected",
+        kindInput: "Click-to-Paint",
+        kindHeartbeat: "Main-Thread Stall",
+        kindHostOp: "Sync HostOp",
       },
       left: {
         filterPlaceholder: "Filter scenes, scripts, or assets…",
@@ -14486,6 +14564,9 @@ export interface Messages {
   "web.video.empty.openFolder": undefined;
   "web.video.empty.recent": undefined;
   "web.video.empty.title": undefined;
+  "web.video.gallery.searchPlaceholder": undefined;
+  "web.video.gallery.subtitle": undefined;
+  "web.video.gallery.title": undefined;
   "web.video.inspector.editorTitle": undefined;
   "web.video.inspector.exportedMp4Toast": { readonly frames: string | number; readonly path: string | number };
   "web.video.inspector.exportedToast": { readonly path: string | number };
@@ -14510,6 +14591,37 @@ export interface Messages {
   "web.video.newDialog.namePlaceholder": undefined;
   "web.video.newDialog.resetFolder": undefined;
   "web.video.newDialog.title": undefined;
+  "web.video.perf.degradedBadge": { readonly n: string | number };
+  "web.video.perf.healthyBadge": undefined;
+  "web.video.perf.inputLatency": undefined;
+  "web.video.perf.kindHeartbeat": undefined;
+  "web.video.perf.kindHostOp": undefined;
+  "web.video.perf.kindInput": undefined;
+  "web.video.perf.mainThreadStalls": undefined;
+  "web.video.perf.noOffenders": undefined;
+  "web.video.perf.recentOffenders": undefined;
+  "web.video.perf.refresh": undefined;
+  "web.video.perf.slowHostOps": undefined;
+  "web.video.perf.stalledBadge": { readonly n: string | number };
+  "web.video.perf.subtitle": undefined;
+  "web.video.perf.title": undefined;
+  "web.video.studio.activityHeading": undefined;
+  "web.video.studio.boxes": undefined;
+  "web.video.studio.clearLoop": undefined;
+  "web.video.studio.clearSelection": undefined;
+  "web.video.studio.copiedFrameToast": undefined;
+  "web.video.studio.copyFrame": undefined;
+  "web.video.studio.emptyActivity": undefined;
+  "web.video.studio.emptyOutline": undefined;
+  "web.video.studio.inspectorBtn": undefined;
+  "web.video.studio.muted": undefined;
+  "web.video.studio.outlinePlaceholder": undefined;
+  "web.video.studio.safe": undefined;
+  "web.video.studio.saveFrame": undefined;
+  "web.video.studio.sound": undefined;
+  "web.video.studio.tabActivity": undefined;
+  "web.video.studio.tabCode": undefined;
+  "web.video.studio.tabInspector": undefined;
   "web.video.timeline.audioTrack": undefined;
   "web.video.timeline.loop": undefined;
   "web.video.timeline.noAudio": undefined;
@@ -14523,6 +14635,7 @@ export interface Messages {
   "web.video.topBar.exportMp4": undefined;
   "web.video.topBar.exportSvg": undefined;
   "web.video.topBar.exporting": undefined;
+  "web.video.topBar.gallery": undefined;
   "web.video.topBar.initManifest": undefined;
   "web.video.topBar.newProject": undefined;
   "web.video.topBar.openFolder": undefined;

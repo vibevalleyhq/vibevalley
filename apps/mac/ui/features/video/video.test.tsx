@@ -145,7 +145,32 @@ test("regression: /video creates project by name in default location, renders pu
     colorScheme: "light",
     platform: "macos",
     clock: { time: SCENARIO_NOW },
-    host: fake.options,
+    host: {
+      ...fake.options,
+      handlers: {
+        ...fake.options.handlers,
+        "dolly.catalog": () => ({
+          ok: true,
+          repoRoot: "",
+          videosRoot: "/Users/demo/vibevalley-dev/videos",
+          engineAvailable: false,
+          projects: [],
+        }),
+        "dolly.perfSnapshot": () => ({
+          activeFps: 60,
+          responsiveness: {
+            status: "healthy",
+            activeRoute: "/video",
+            hitchCount50ms: 0,
+            severeFreezeCount200ms: 0,
+            inputToPaint: { count: 2, meanMs: 6.2, p50Ms: 6.0, p95Ms: 8.4, p99Ms: 8.4, maxMs: 8.4 },
+            heartbeatStalls: { count: 0, meanMs: 0, p50Ms: 0, p95Ms: 0, p99Ms: 0, maxMs: 0 },
+            slowHostOps: { count: 0, meanMs: 0, p50Ms: 0, p95Ms: 0, p99Ms: 0, maxMs: 0 },
+            recentOffenders: [],
+          },
+        }),
+      },
+    },
   });
 
   // Name-only creation in default location (never calls pickFolder).
@@ -192,7 +217,7 @@ test("regression: /video creates project by name in default location, renders pu
   await fake.pumpUntil(app, () => svgExportCount === 1);
 });
 
-test("regression: /video opens Dolly TSX project (P932-asset-code), seeks continuous scene timeline, and exports MP4", async () => {
+test("regression: /video opens Dolly Studio for P932-asset-code, inspects outline nodes, monitors UI hitches, and exports MP4", async () => {
   setLocale("zh");
   const p932Root = "/Users/demo/dolly/src/projects/P932-asset-code";
   const p932Proj: HostVideoProject = {
@@ -219,12 +244,14 @@ test("regression: /video opens Dolly TSX project (P932-asset-code), seeks contin
       { path: "assets/voice.mp3", name: "voice.mp3", kind: "Audio", bytes: 8_000_000, modifiedMs: SCENARIO_NOW },
     ],
   };
+  let openCalls = 0;
+  let lastSeekFrame: number | null = null;
   let mp4ExportCount = 0;
 
   const fake = fakeHost(scenarios.typical, { route: "/video", locale: "zh" });
   fake.respond("host.videoDefaultRoot", () => ({
     root: "/Users/demo/vibevalley-dev/videos",
-    projects: [{ root: p932Root, name: "P932-asset-code", hasManifest: true, modifiedMs: SCENARIO_NOW }],
+    projects: [],
   }));
   fake.respond("host.videoScan", () => p932Proj);
   fake.respond("host.videoReadFile", (payload: { path: string }) => ({
@@ -238,25 +265,146 @@ test("regression: /video opens Dolly TSX project (P932-asset-code), seeks contin
   });
 
   const app = await open("../../app/main.tsx", {
-    width: 1280,
-    height: 860,
-    colorScheme: "light",
+    width: 1440,
+    height: 900,
+    colorScheme: "dark",
     platform: "macos",
     clock: { time: SCENARIO_NOW },
-    host: fake.options,
+    host: {
+      ...fake.options,
+      handlers: {
+        ...fake.options.handlers,
+        "dolly.catalog": () => ({
+          ok: true,
+          repoRoot: "/Users/demo/dolly",
+          videosRoot: "/Users/demo/vibevalley-dev/videos",
+          engineAvailable: true,
+          projects: [
+            {
+              name: "P932-asset-code",
+              project: "src/projects/P932-asset-code/project.tsx",
+              root: p932Root,
+              entryPath: `${p932Root}/project.tsx`,
+              engineKind: "dollyTsx",
+              width: 1920,
+              height: 1080,
+              fps: 60,
+              built: true,
+              stale: false,
+              isMain: false,
+              blurb: "Asset Code GPU motion showcase",
+              aspect: "16:9",
+              posterPath: null,
+              atlasPath: null,
+              duration: 54.0,
+              thumbsColumns: 4,
+              thumbsRows: 3,
+              thumbsTimes: [],
+            },
+          ],
+        }),
+        "dolly.openProject": () => {
+          openCalls += 1;
+          return {
+            project: "src/projects/P932-asset-code/project.tsx",
+            seconds: 54.0,
+            frames: 3240,
+            fps: 60,
+            width: 1920,
+            height: 1080,
+            kind: "video",
+            frame: 0,
+            t: 0,
+            drawMs: 3.4,
+            scenes: [
+              { name: "S010-intro", start: 0, duration: 8.5 },
+              { name: "S011-mesh", start: 8.5, duration: 6.0 },
+            ],
+            outline: {
+              kind: "video",
+              nodes: [
+                {
+                  id: 1,
+                  kind: "Scene",
+                  key: "S010-intro",
+                  bounds: { x: 0, y: 0, w: 1920, h: 1080 },
+                  children: [
+                    {
+                      id: 2,
+                      kind: "Text",
+                      key: "headline",
+                      bounds: { x: 120, y: 240, w: 960, h: 96 },
+                      props: [{ name: "text", value: "Asset Code" }],
+                    },
+                  ],
+                },
+              ],
+            },
+          };
+        },
+        "dolly.seek": (payload: unknown) => {
+          const data = payload as { frame?: number };
+          if (typeof data.frame === "number") lastSeekFrame = data.frame;
+          return { frame: data.frame ?? 0, t: (data.frame ?? 0) / 60, drawMs: 2.1 };
+        },
+        "dolly.setLoop": () => ({ loopEnabled: true }),
+        "dolly.setMuted": () => ({ muted: false }),
+        "dolly.activity": () => ({ looks: [], logs: [] }),
+        "dolly.perfSnapshot": () => ({
+          activeFps: 59.8,
+          responsiveness: {
+            status: "degraded",
+            activeRoute: "/video",
+            hitchCount50ms: 2,
+            severeFreezeCount200ms: 0,
+            inputToPaint: { count: 8, meanMs: 14.5, p50Ms: 9.2, p95Ms: 64.1, p99Ms: 64.1, maxMs: 64.1 },
+            heartbeatStalls: { count: 1, meanMs: 72.0, p50Ms: 72.0, p95Ms: 72.0, p99Ms: 72.0, maxMs: 72.0 },
+            slowHostOps: { count: 1, meanMs: 24.0, p50Ms: 24.0, p95Ms: 24.0, p99Ms: 24.0, maxMs: 24.0 },
+            recentOffenders: [
+              { seq: 1, kind: "sync_host_op", label: "host.videoScan", ms: 24.0, route: "/video", atMs: 1200, severe: false },
+              { seq: 2, kind: "input_to_paint", label: "mouse_down", ms: 64.1, route: "/video", atMs: 1850, severe: false },
+            ],
+          },
+        }),
+      },
+    },
   });
 
-  await fake.pumpUntil(app, () => app.count("id:video-empty-recent-P932-asset-code") === 1);
+  // Gallery loads P932-asset-code from `dolly.catalog` and opens full native Dolly Studio.
+  await fake.pumpUntil(app, () => app.count("id:video-gallery-card-P932-asset-code") === 1);
   await app.press("id:video-empty-recent-P932-asset-code");
 
-  await fake.pumpUntil(app, () => app.count("id:video-metal-badge") === 1 && app.count("id:video-track-scene-S011-mesh") === 1);
+  await fake.pumpUntil(
+    app,
+    () =>
+      openCalls === 1 &&
+      app.count("id:video-dolly-studio") === 1 &&
+      app.count("id:video-dolly-viewport") === 1 &&
+      app.count("id:video-dolly-timeline") === 1 &&
+      app.count("id:video-metal-badge") === 1,
+  );
   expect(app.texts()).toContain("Metal");
   expect(app.texts()).toContain("1920×1080 · 60fps");
 
-  // Clicking a scene in continuous timeline seeks playhead to scene.startSecs (8.5s -> 00:08.30 at 60fps) and loads its TSX file.
+  // Jump to S011-mesh via scene track chip -> calls `dolly.seek` at frame 510 (8.5s * 60fps).
   await app.press("id:video-track-scene-S011-mesh");
-  await fake.pumpUntil(app, () => app.texts().includes("scenes/S011-mesh.tsx") && app.texts().some((txt) => txt.includes("00:08.30")));
+  await fake.pumpUntil(app, () => lastSeekFrame === 510 && app.texts().some((txt) => txt.includes("00:08.30")));
 
+  // Open Inspector panel -> inspect outline node tree and select headline node #2.
+  await app.press("id:video-toggle-editor-btn");
+  await fake.pumpUntil(app, () => app.count("id:video-outline-node-2") === 1);
+  await app.press("id:video-outline-node-2");
+  await fake.pumpUntil(app, () => app.count("id:video-selected-node-card") === 1 && app.texts().includes("Asset Code"));
+
+  // Open UI Responsiveness / Hitch Monitor popover -> verifies detected slowHostOp + input_to_paint offenders.
+  await app.press("id:video-perf-badge");
+  await fake.pumpUntil(app, () => app.count("id:video-perf-popover") === 1);
+  expect(app.texts().some((txt) => txt.includes("host.videoScan"))).toBe(true);
+  expect(app.texts().some((txt) => txt.includes("64.1ms"))).toBe(true);
+
+  // Close popover by clicking badge again, then export MP4.
+  await app.press("id:video-perf-badge");
+  await fake.pumpUntil(app, () => app.count("id:video-perf-popover") === 0);
   await app.press("id:video-export-mp4-btn");
   await fake.pumpUntil(app, () => mp4ExportCount === 1);
 });

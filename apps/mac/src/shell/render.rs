@@ -412,6 +412,12 @@ impl Render for Shell {
             .on_action(cx.listener(|s, _: &ToggleTheme, _, cx| s.toggle_theme(cx)))
             .on_action(cx.listener(|s, _: &ToggleDevtools, w, cx| s.toggle_devtools(w, cx)))
             .on_action(cx.listener(|_, _: &Quit, _, cx| cx.quit()))
+            .capture_any_mouse_down(|_, window, _| {
+                let started = std::time::Instant::now();
+                window.on_next_frame(move |_, _| {
+                    crate::hosted::perf::record_input_to_paint("mouse_down", started.elapsed().as_secs_f64() * 1_000.0);
+                });
+            })
             .child(window_mouse_bridge)
             .children(workbench_below)
             .children(native_surface_layer)

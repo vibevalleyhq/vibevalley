@@ -389,6 +389,11 @@ impl HostedView {
         self.app.read(cx).register_component(name, factory);
     }
 
+    /// Returns a clone of the underlying `nsh_engine::HostChannel` for subsystem RPC/event bridges.
+    pub fn host_channel(&self, cx: &App) -> nsh_engine::HostChannel {
+        self.app.read(cx).host()
+    }
+
     /// Sends event `E` to the view's script.
     fn send<E: HostEvent>(&self, data: &E::Data, cx: &App) {
         let _ = self

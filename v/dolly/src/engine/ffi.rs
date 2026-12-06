@@ -47,6 +47,8 @@ pub type FnEnginePreviewInfo =
 pub type FnEnginePreviewAudio =
     unsafe extern "C" fn(engine: *mut c_void, req_json_utf8: *const c_char, out_json: *mut *mut c_char, out_error: *mut *mut c_char) -> bool;
 
+pub type FnEnginePreviewActivity = unsafe extern "C" fn(engine: *mut c_void, out_json: *mut *mut c_char, out_error: *mut *mut c_char) -> bool;
+
 pub type FnEngineCallTool = unsafe extern "C" fn(
     engine: *mut c_void,
     name_utf8: *const c_char,
@@ -64,6 +66,7 @@ pub struct DollyEngineApi {
     pub preview_frame: FnEnginePreviewFrame,
     pub preview_info: FnEnginePreviewInfo,
     pub preview_audio: FnEnginePreviewAudio,
+    pub preview_activity: FnEnginePreviewActivity,
     pub call_tool: FnEngineCallTool,
     pub string_free: FnStringFree,
 }
@@ -171,6 +174,7 @@ impl DollyEngineApi {
                 preview_frame: load_symbol(handle, "dolly_engine_preview_frame")?,
                 preview_info: load_symbol(handle, "dolly_engine_preview_info")?,
                 preview_audio: load_symbol(handle, "dolly_engine_preview_audio")?,
+                preview_activity: load_symbol(handle, "dolly_engine_preview_activity")?,
                 call_tool: load_symbol(handle, "dolly_engine_call_tool")?,
                 string_free: load_symbol(handle, "dolly_string_free")?,
             })

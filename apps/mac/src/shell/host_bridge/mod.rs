@@ -30,6 +30,7 @@ impl Shell {
     /// The `host.*` ops of the bridge: VibeValley's host capabilities
     /// (packages/protocol/src/host.ts) and VibeValley's terminal, decoded once into [`HostOp`].
     pub fn host_call(&mut self, op: HostOp, reply: Replier, window: &mut Window, cx: &mut Context<Self>) {
+        let _dispatch_guard = crate::hosted::perf::HostOpDispatchGuard::start(op.op_name());
         let envelope = match op {
             HostOp::UpdateState => return crate::update::host_call(crate::update::UpdateOp::State, reply, cx),
             HostOp::UpdateCheck => return crate::update::host_call(crate::update::UpdateOp::Check, reply, cx),

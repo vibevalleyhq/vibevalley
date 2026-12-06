@@ -1,6 +1,7 @@
 //! Native Dolly Metal/QuickJS-NG C ABI engine discovery and shared in-process runtime.
 
 pub mod bridge;
+pub mod catalog;
 pub mod ffi;
 
 use std::collections::HashMap;

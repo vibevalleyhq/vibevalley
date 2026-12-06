@@ -1,5 +1,10 @@
 {
   "title": "Video Workbench",
+  "gallery": {
+    "title": "Dolly Studio Library",
+    "subtitle": "Native Metal live preview for Dolly TSX projects and local video directories",
+    "searchPlaceholder": "Filter projects or descriptions…"
+  },
   "empty": {
     "title": "Create or open a local Dolly video project",
     "body": "Saved under your workspace videos folder as a standalone directory (dolly.json + scenes/*.js + assets/), rendered natively in Rust with MP4 export.",
@@ -18,6 +23,7 @@
     "create": "Create project"
   },
   "topBar": {
+    "gallery": "Library",
     "openFolder": "Open folder",
     "newProject": "New project",
     "initManifest": "Init dolly.json",
@@ -30,6 +36,41 @@
     "exporting": "Exporting…",
     "exportSvg": "Export frame SVG",
     "toggleEditor": "Code pane"
+  },
+  "studio": {
+    "boxes": "Boxes",
+    "safe": "Safe",
+    "copyFrame": "Copy frame PNG",
+    "saveFrame": "Save frame PNG",
+    "copiedFrameToast": "Copied current frame to clipboard",
+    "inspectorBtn": "Inspector",
+    "clearLoop": "Clear range",
+    "sound": "Audio",
+    "muted": "Muted",
+    "tabInspector": "Nodes",
+    "tabCode": "Code",
+    "tabActivity": "Activity",
+    "outlinePlaceholder": "Filter scene nodes or ID…",
+    "emptyOutline": "No inspectable outline nodes on this frame",
+    "clearSelection": "Clear",
+    "activityHeading": "Render & diagnostic logs",
+    "emptyActivity": "No render diagnostics or activity yet"
+  },
+  "perf": {
+    "title": "UI Responsiveness & Hitch Monitor",
+    "subtitle": "Live sampling of click-to-paint latency, main-thread heartbeat drift, and sync HostOps",
+    "refresh": "Refresh",
+    "healthyBadge": "Smooth",
+    "degradedBadge": "Hitches {n}",
+    "stalledBadge": "Stalls {n}",
+    "inputLatency": "Click-to-Paint P95",
+    "mainThreadStalls": "Hitches / Freezes",
+    "slowHostOps": "Slow HostOps",
+    "recentOffenders": "Recent hitch offenders",
+    "noOffenders": "No UI hitches (>50ms) or slow sync calls detected",
+    "kindInput": "Click-to-Paint",
+    "kindHeartbeat": "Main-Thread Stall",
+    "kindHostOp": "Sync HostOp"
   },
   "left": {
     "filterPlaceholder": "Filter scenes, scripts, or assets…",

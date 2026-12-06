@@ -222,6 +222,37 @@ impl DollyEngine {
 
     /// Draws one frame in-process via Metal and copies locked BGRA8 pixel rows into `RawBgraFrame`.
     pub fn preview_frame(&self, project: &str, frame: Option<i64>, at: Option<f64>, width: Option<u32>, overrides: &[String]) -> Result<RawBgraFrame, String> {
+        self.preview_frame_with_opts(project, frame, at, width, None, &[], overrides)
+    }
+
+    /// Draws one frame in-process with optional `fps` and `params` overrides.
+    #[allow(clippy::too_many_arguments)]
+    pub fn preview_frame_with_opts(
+        &self,
+        project: &str,
+        frame: Option<i64>,
+        at: Option<f64>,
+        width: Option<u32>,
+        fps: Option<u32>,
+        params: &[String],
+        overrides: &[String],
+    ) -> Result<RawBgraFrame, String> {
+        self.preview_frame_with_opts_prefetch(project, frame, at, width, fps, params, overrides, false)
+    }
+
+    /// Draws one frame in-process; when `prefetch` is true, routes to Dolly's background prefetch worker pool.
+    #[allow(clippy::too_many_arguments)]
+    pub fn preview_frame_with_opts_prefetch(
+        &self,
+        project: &str,
+        frame: Option<i64>,
+        at: Option<f64>,
+        width: Option<u32>,
+        fps: Option<u32>,
+        params: &[String],
+        overrides: &[String],
+        prefetch: bool,
+    ) -> Result<RawBgraFrame, String> {
         let mut req = serde_json::Map::new();
         req.insert("project".into(), json!(project));
         if let Some(f) = frame {
@@ -233,8 +264,17 @@ impl DollyEngine {
         if let Some(w) = width {
             req.insert("width".into(), json!(w));
         }
+        if let Some(fps_val) = fps {
+            req.insert("fps".into(), json!(fps_val));
+        }
+        if !params.is_empty() {
+            req.insert("params".into(), json!(params));
+        }
         if !overrides.is_empty() {
             req.insert("set".into(), json!(overrides));
+        }
+        if prefetch {
+            req.insert("prefetch".into(), json!(true));
         }
         let req_text = serde_json::to_string(&Value::Object(req)).map_err(|e| format!("encode preview_frame request: {e}"))?;
         let req_cstr = CString::new(req_text).map_err(|e| format!("preview_frame request contains NUL: {e}"))?;
@@ -263,10 +303,21 @@ impl DollyEngine {
 
     /// Returns timeline, scenes, time events, and watched files in-process.
     pub fn preview_info(&self, project: &str, width: Option<u32>) -> Result<ProjectInfo, String> {
+        self.preview_info_with_opts(project, width, None, &[])
+    }
+
+    /// Returns timeline, scenes, time events, and watched files with optional `fps` and `params`.
+    pub fn preview_info_with_opts(&self, project: &str, width: Option<u32>, fps: Option<u32>, params: &[String]) -> Result<ProjectInfo, String> {
         let mut req = serde_json::Map::new();
         req.insert("project".into(), json!(project));
         if let Some(w) = width {
             req.insert("width".into(), json!(w));
+        }
+        if let Some(fps_val) = fps {
+            req.insert("fps".into(), json!(fps_val));
+        }
+        if !params.is_empty() {
+            req.insert("params".into(), json!(params));
         }
         let req_text = serde_json::to_string(&Value::Object(req)).map_err(|e| format!("encode preview_info request: {e}"))?;
         let req_cstr = CString::new(req_text).map_err(|e| format!("preview_info request contains NUL: {e}"))?;
@@ -274,6 +325,33 @@ impl DollyEngine {
             (self.api.preview_info)(ptr, req_cstr.as_ptr(), out_json, out_err)
         })?;
         parse_project_info(&val, project)
+    }
+
+    /// Retrieves Dolly Studio's recent look activity, render jobs, and diagnostics in-process.
+    pub fn preview_activity(&self) -> Result<Value, String> {
+        self.call_json_endpoint("preview_activity", |ptr, out_json, out_err| unsafe {
+            (self.api.preview_activity)(ptr, out_json, out_err)
+        })
+    }
+
+    /// Lists all Dolly projects known to the engine.
+    pub fn list_projects(&self) -> Result<Value, String> {
+        self.call_tool("dolly_list_projects", json!({}))
+    }
+
+    /// Returns the interactive scene tree & properties outline for `project` at `frame` or `at`.
+    pub fn outline(&self, project: &str, frame: Option<i64>, at: Option<f64>, overrides: &[String]) -> Result<Value, String> {
+        let mut args = serde_json::Map::new();
+        args.insert("project".into(), json!(project));
+        if let Some(f) = frame {
+            args.insert("frame".into(), json!(f));
+        } else if let Some(t) = at {
+            args.insert("at".into(), json!(t));
+        }
+        if !overrides.is_empty() {
+            args.insert("set".into(), json!(overrides));
+        }
+        self.call_tool("dolly_outline", Value::Object(args))
     }
 
     /// Mixes and retrieves WAV path + per-layer waveform peaks in-process.
