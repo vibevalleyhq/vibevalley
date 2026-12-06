@@ -94,11 +94,44 @@ pub(super) const fn hud_cutaway_label_key(cutaway: bool) -> &'static str {
     if cutaway { "web.farm.hud.closeRoof" } else { "web.farm.hud.liftRoof" }
 }
 
+pub(super) const fn hud_weather_label_key(weather: v_diorama::WeatherKind) -> &'static str {
+    match weather {
+        v_diorama::WeatherKind::Clear => "web.farm.hud.weatherClear",
+        v_diorama::WeatherKind::Blossom => "web.farm.hud.weatherBlossom",
+        v_diorama::WeatherKind::Rain => "web.farm.hud.weatherRain",
+    }
+}
+
+fn plot_stage_zh_hint(stage: v_diorama::PlotStage) -> &'static str {
+    match stage {
+        v_diorama::PlotStage::Empty => "空地 · 点击播种",
+        v_diorama::PlotStage::Seeded => "已播种",
+        v_diorama::PlotStage::Sprout => "发芽中",
+        v_diorama::PlotStage::Leafy => "生长中",
+        v_diorama::PlotStage::Flowering => "花期",
+        v_diorama::PlotStage::Reviewing => "已成熟 · 点击收获",
+        v_diorama::PlotStage::Asking => "等你回答 · 点击浇水",
+        v_diorama::PlotStage::Conflict => "合并冲突",
+        v_diorama::PlotStage::Failed => "测试告警",
+        v_diorama::PlotStage::Weeds => "杂草待清理",
+    }
+}
+
+fn helper_anim_zh_hint(state: v_diorama::PuppetAnimState) -> &'static str {
+    match state {
+        v_diorama::PuppetAnimState::Walk => "巡游中",
+        v_diorama::PuppetAnimState::TendCrop => "照料农田",
+        v_diorama::PuppetAnimState::WaveAsk => "挥手询问",
+        v_diorama::PuppetAnimState::Celebrate => "丰收欢呼",
+        v_diorama::PuppetAnimState::Idle => "庭院歇息",
+    }
+}
+
 fn hud_divider(palette: &HudPalette) -> gpui::Div {
     div().w(px(1.0)).h(px(12.0)).mx(px(2.0)).bg(palette.divider)
 }
 
-fn hud_surface(palette: &HudPalette, radius: f32) -> gpui::Div {
+pub(super) fn hud_surface(palette: &HudPalette, radius: f32) -> gpui::Div {
     div().rounded(px(radius)).bg(palette.surface).border_1().border_color(palette.border)
 }
 
@@ -223,22 +256,28 @@ impl DioramaView {
             return None;
         };
         let active_tod = d.world.time_of_day;
+        let timelapse_on = d.world.timelapse;
+        let active_weather = d.world.weather;
         let cutaway = d.world.roof_cutaway_open();
+        let phone_open = d.phone.open;
         let focused_building = d
             .world
             .focused_building
             .as_ref()
             .and_then(|fid| d.world.buildings.iter().find(|b| &b.id == fid).map(|b| (b.label.clone(), b.opens.clone())));
         let anchors = d.anchors.clone();
-        let (vw, vh) = self
-            .bounds
-            .get()
-            .map(|b| (f32::from(b.size.width), f32::from(b.size.height)))
-            .unwrap_or(d.view_size);
+        let bounds = self.bounds.get();
+        let (vw, vh) = bounds.map(|b| (f32::from(b.size.width), f32::from(b.size.height))).unwrap_or(d.view_size);
         let hovered_text = d.hovered.as_ref().map(|h| match h {
-            v_diorama::DioramaHit::Plot { title, .. } => title.clone(),
+            v_diorama::DioramaHit::Plot { title, stage, .. } => format!("{title} · {}", plot_stage_zh_hint(*stage)),
             v_diorama::DioramaHit::Building { label, .. } => label.clone(),
-            v_diorama::DioramaHit::Helper { name, .. } => name.clone(),
+            v_diorama::DioramaHit::Helper { name, role, anim_state, .. } => {
+                if role.is_empty() {
+                    format!("{name} · {}", helper_anim_zh_hint(*anim_state))
+                } else {
+                    format!("{name} · {role} · {}", helper_anim_zh_hint(*anim_state))
+                }
+            }
             v_diorama::DioramaHit::Prop { label, .. } => label.clone(),
             v_diorama::DioramaHit::Ground => String::new(),
         });
@@ -250,9 +289,50 @@ impl DioramaView {
             (done, board.tasks.len() as i64)
         });
 
+        let minimap_plots: Vec<(f32, f32, v_diorama::PlotStage)> = d
+            .world
+            .plots
+            .iter()
+            .map(|p| (((p.pos.x + 7.5) / 15.0).clamp(0.04, 0.96), ((p.pos.z + 6.5) / 12.0).clamp(0.04, 0.96), p.stage))
+            .collect();
+        let minimap_helpers: Vec<(f32, f32)> = d
+            .world
+            .helpers
+            .iter()
+            .map(|h| (((h.pos.x + 7.5) / 15.0).clamp(0.04, 0.96), ((h.pos.z + 6.5) / 12.0).clamp(0.04, 0.96)))
+            .collect();
+        let minimap_cam = d.minimap_camera_norm();
+
         let ui_dark = app_dark(window, cx);
         let palette = HudPalette::for_scene(ui_dark, active_tod);
         let hover_bg = palette.hover;
+
+        if self.photo_mode {
+            let hint_w = 216.0_f32;
+            let photo_overlay = div().absolute().inset_0().child(
+                hud_surface(&palette, 999.0)
+                    .absolute()
+                    .bottom(px(16.0))
+                    .left(px(((vw - hint_w) * 0.5).max(16.0)))
+                    .px(px(12.0))
+                    .py(px(5.0))
+                    .cursor_pointer()
+                    .text_size(px(11.5))
+                    .text_color(palette.muted)
+                    .hover(move |s| s.bg(hover_bg))
+                    .on_mouse_up(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                    .on_mouse_down(
+                        MouseButton::Left,
+                        cx.listener(|v, _, _, cx| {
+                            cx.stop_propagation();
+                            v.photo_mode = false;
+                            cx.notify();
+                        }),
+                    )
+                    .child(t("web.farm.hud.photoHint", &[])),
+            );
+            return Some(photo_overlay.into_any_element());
+        }
 
         let active_preset = d.world.camera.preset;
         let region_buttons = [
@@ -285,7 +365,7 @@ impl DioramaView {
         ]
         .into_iter()
         .map(|tod| {
-            hud_pill(&palette, active_tod == tod)
+            hud_pill(&palette, !timelapse_on && active_tod == tod)
                 .on_mouse_up(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                 .on_mouse_down(
                     MouseButton::Left,
@@ -300,6 +380,32 @@ impl DioramaView {
                 .child(t(hud_tod_label_key(tod), &[]))
         });
 
+        let timelapse_button = hud_pill(&palette, timelapse_on)
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(|v, _, _, cx| {
+                    cx.stop_propagation();
+                    if let SceneState::Ready(d) = &mut v.scene {
+                        d.toggle_timelapse();
+                        cx.notify();
+                    }
+                }),
+            )
+            .child(t("web.farm.hud.timelapse", &[]));
+
+        let weather_button = hud_pill(&palette, !matches!(active_weather, v_diorama::WeatherKind::Clear))
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(|v, _, _, cx| {
+                    cx.stop_propagation();
+                    if let SceneState::Ready(d) = &mut v.scene {
+                        d.cycle_weather();
+                        cx.notify();
+                    }
+                }),
+            )
+            .child(t(hud_weather_label_key(active_weather), &[]));
+
         let cutaway_button = hud_pill(&palette, cutaway)
             .on_mouse_down(
                 MouseButton::Left,
@@ -313,19 +419,45 @@ impl DioramaView {
             )
             .child(t(hud_cutaway_label_key(cutaway), &[]));
 
+        let minimap_button = hud_pill(&palette, self.show_minimap)
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(|v, _, _, cx| {
+                    cx.stop_propagation();
+                    v.show_minimap = !v.show_minimap;
+                    cx.notify();
+                }),
+            )
+            .child(t("web.farm.hud.minimap", &[]));
+
+        let photo_button = hud_pill(&palette, self.photo_mode)
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(|v, _, _, cx| {
+                    cx.stop_propagation();
+                    v.photo_mode = !v.photo_mode;
+                    cx.notify();
+                }),
+            )
+            .child(t("web.farm.hud.photoMode", &[]));
+
         let toolbar = hud_surface(&palette, 10.0)
             .flex()
             .items_center()
-            .gap(px(4.0))
-            .px(px(8.0))
+            .gap(px(3.0))
+            .px(px(7.0))
             .py(px(4.0))
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
             .on_mouse_up(MouseButton::Left, |_, _, cx| cx.stop_propagation())
             .children(region_buttons)
             .child(hud_divider(&palette))
             .children(tod_buttons)
+            .child(timelapse_button)
             .child(hud_divider(&palette))
+            .child(weather_button)
             .child(cutaway_button)
+            .child(minimap_button)
+            .child(photo_button)
             .child(hud_divider(&palette))
             .child(
                 hud_pill(&palette, false)
@@ -547,6 +679,19 @@ impl DioramaView {
                             .child(t("web.farm.hud.backToYard", &[])),
                     ),
             );
+        }
+
+        if self.show_minimap && !phone_open && vw >= 720.0 && vh >= 420.0 {
+            overlay = overlay.child(super::minimap::render_minimap(
+                &palette,
+                bounds,
+                vw,
+                vh,
+                minimap_plots,
+                minimap_helpers,
+                minimap_cam,
+                cx,
+            ));
         }
 
         Some(overlay.into_any_element())

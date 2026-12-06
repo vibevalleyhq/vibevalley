@@ -1,7 +1,7 @@
-use crate::asset::{AssetBundle, LightPreset};
 use crate::math::Vec3;
 use crate::nav::{is_in_canal, surface_height_at};
 use crate::rig::PuppetAnimState;
+use v_pixel::WeatherKind;
 
 use super::DioramaWorld;
 use super::types::PropState;
@@ -12,7 +12,12 @@ impl DioramaWorld {
     pub fn has_active_motion(&self) -> bool {
         self.camera.is_moving()
             || self.tod_blend < 1.0
+            || self.weather_blend < 1.0
+            || self.timelapse
             || self.roof_cutaway_spring.is_moving()
+            || self.fx.is_active()
+            || self.cat_pet_timer > 0.0
+            || !matches!(self.weather, WeatherKind::Clear)
             || self.plots.iter().any(|p| p.crop_spring.is_moving() || p.sign_spring.is_moving())
             || self.buildings.iter().any(|b| b.spring.is_moving())
             || self.props.iter().any(|pr| pr.spring.is_moving())
@@ -48,9 +53,27 @@ impl DioramaWorld {
         self.elapsed += dt;
         self.camera.update(dt);
         self.roof_cutaway_spring.step(dt);
+        self.fx.step(dt);
+        self.cat_pet_timer = (self.cat_pet_timer - dt).max(0.0);
 
-        if self.tod_blend < 1.0 {
-            self.tod_blend = (self.tod_blend + elapsed / 1.1).min(1.0);
+        if self.timelapse {
+            self.timelapse_clock = (self.timelapse_clock + dt / 5.5).rem_euclid(4.0);
+            let seg = self.timelapse_clock.floor() as u32 % 4;
+            let frac = self.timelapse_clock.fract();
+            let (prev, next) = match seg {
+                0 => (crate::world::TimeOfDay::Dawn, crate::world::TimeOfDay::Noon),
+                1 => (crate::world::TimeOfDay::Noon, crate::world::TimeOfDay::Dusk),
+                2 => (crate::world::TimeOfDay::Dusk, crate::world::TimeOfDay::Night),
+                _ => (crate::world::TimeOfDay::Night, crate::world::TimeOfDay::Dawn),
+            };
+            self.prev_tod = prev;
+            self.time_of_day = next;
+            self.tod_blend = frac;
+        } else if self.tod_blend < 1.0 {
+            self.tod_blend = (self.tod_blend + elapsed / 1.4).min(1.0);
+        }
+        if self.weather_blend < 1.0 {
+            self.weather_blend = (self.weather_blend + dt / 1.6).min(1.0);
         }
 
         for p in &mut self.plots {
@@ -126,12 +149,7 @@ impl DioramaWorld {
                 h.rig.step(dt, speed);
 
                 if dist > 0.01 {
-                    let mut desired_yaw = dx.atan2(dz);
-                    let edge_on = (1.0 - desired_yaw.cos().abs() / 0.22).clamp(0.0, 1.0);
-                    if edge_on > 0.0 {
-                        let nudge = 0.20 * edge_on;
-                        desired_yaw = if desired_yaw >= 0.0 { desired_yaw - nudge } else { desired_yaw + nudge };
-                    }
+                    let desired_yaw = dx.atan2(dz);
                     step_heading(&mut h.yaw_rad, &mut h.yaw_vel, desired_yaw, dt);
                 }
             } else {
@@ -167,7 +185,7 @@ impl DioramaWorld {
                             if pdx.hypot(pdz) > 0.05 { pdx.atan2(pdz) } else { 0.0 }
                         }
                         PuppetAnimState::WaveAsk | PuppetAnimState::Celebrate => 0.0,
-                        _ => ((idx as f32 - 2.5) * 0.14).clamp(-0.32, 0.32),
+                        _ => h.yaw_rad,
                     };
                     step_heading(&mut h.yaw_rad, &mut h.yaw_vel, desired_yaw, dt);
                 }
@@ -248,37 +266,6 @@ impl DioramaWorld {
                     h.pos.y = surface_height_at(&self.props, h.pos.x, h.pos.z);
                 }
             }
-        }
-    }
-
-    /// Interpolates active light preset cleanly during dawn/noon/dusk/night blends.
-    pub fn blended_light(&self, bundle: &AssetBundle) -> LightPreset {
-        let a = bundle
-            .lights
-            .presets
-            .get(self.prev_tod.key())
-            .copied()
-            .unwrap_or_else(|| *bundle.lights.presets.values().next().unwrap());
-        let b = bundle.lights.presets.get(self.time_of_day.key()).copied().unwrap_or(a);
-        let t = self.tod_blend;
-        let e = t * t * (3.0 - 2.0 * t);
-        let lerp3 = |x: [f32; 3], y: [f32; 3]| [x[0] + (y[0] - x[0]) * e, x[1] + (y[1] - x[1]) * e, x[2] + (y[2] - x[2]) * e];
-        let lerp1 = |x: f32, y: f32| x + (y - x) * e;
-        LightPreset {
-            azimuth_deg: lerp1(a.azimuth_deg, b.azimuth_deg),
-            elevation_deg: lerp1(a.elevation_deg, b.elevation_deg),
-            key_color: lerp3(a.key_color, b.key_color),
-            key_intensity: lerp1(a.key_intensity, b.key_intensity),
-            sky_color: lerp3(a.sky_color, b.sky_color),
-            ground_color: lerp3(a.ground_color, b.ground_color),
-            hemi_intensity: lerp1(a.hemi_intensity, b.hemi_intensity),
-            shadow_leak: lerp3(a.shadow_leak, b.shadow_leak),
-            shadow_strength: lerp1(a.shadow_strength, b.shadow_strength),
-            table_bg: lerp3(a.table_bg, b.table_bg),
-            fog_color: lerp3(a.fog_color, b.fog_color),
-            lamp_intensity: lerp1(a.lamp_intensity, b.lamp_intensity),
-            lamp_color: lerp3(a.lamp_color, b.lamp_color),
-            exposure: lerp1(a.exposure, b.exposure),
         }
     }
 

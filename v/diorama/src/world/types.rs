@@ -1,7 +1,7 @@
 use serde::{Deserialize, Serialize};
 
-use crate::math::{Mat4, Vec3};
-use crate::rig::{MAX_BONES, PuppetAnimState, PuppetRig};
+use crate::math::Vec3;
+use crate::rig::{PuppetAnimState, PuppetRig};
 use crate::spring::FlapSpring;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -229,17 +229,6 @@ pub struct HelperState {
 }
 
 #[derive(Clone, Debug)]
-pub struct RenderInstance {
-    pub mesh_id: String,
-    pub model: Mat4,
-    pub highlight: f32,
-    /// Flat GPU bone buffer start offset (0 = static identity palette; 16*k = animated palette).
-    pub bone_base: u32,
-    /// Local-space 16-bone rigid-joint palette when animated (`None` = static identity).
-    pub bone_palette: Option<[Mat4; MAX_BONES]>,
-}
-
-#[derive(Clone, Debug)]
 pub(super) enum EditAction {
     PlaceBuilding {
         state: BuildingState,
@@ -300,7 +289,7 @@ pub(super) struct AtlasSnapshot {
 pub(super) type PresetEntities = (Vec<PlotState>, Vec<BuildingState>, Vec<PropState>, Vec<HelperState>);
 
 pub fn is_cutaway_building(asset: &str) -> bool {
-    matches!(asset, "b_workshop" | "b_guild_hall" | "b_library")
+    matches!(asset, "b_study" | "b_workshop" | "b_guild_hall" | "b_library")
 }
 
 pub fn building_display_info(asset: &str) -> (&'static str, &'static str) {

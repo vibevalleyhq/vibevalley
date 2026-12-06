@@ -38,7 +38,14 @@
     "backToYard": "Back to yard",
     "shop": "Shop",
     "coins": "{n} coins",
-    "daily": "Today {done}/{total}"
+    "daily": "Today {done}/{total}",
+    "weatherClear": "Clear",
+    "weatherBlossom": "Blossom",
+    "weatherRain": "Rain",
+    "timelapse": "Flow",
+    "minimap": "Map",
+    "photoMode": "Photo",
+    "photoHint": "Photo mode · Press F or Esc to exit"
   },
   "shop": {
     "coins": "{n} coins available",

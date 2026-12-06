@@ -3,6 +3,7 @@
 
 mod bridge;
 mod hud;
+mod minimap;
 mod render;
 mod surface;
 #[cfg(test)]
@@ -67,6 +68,10 @@ pub struct DioramaView {
     sheet_request: Option<Value>,
     sheet: Option<(Entity<HostedView>, Subscription)>,
     last_dark: Option<bool>,
+    /// Interactive corner minimap toggle (hotkey `M`).
+    pub(super) show_minimap: bool,
+    /// Clean HUD-free postcard photo mode (hotkey `F` / `Esc`).
+    pub(super) photo_mode: bool,
     /// Only reveals the cold-load indicator after 150ms so fast loads never flash.
     show_loading: bool,
     _theme_sub: Subscription,
@@ -90,8 +95,7 @@ impl DioramaView {
         let theme_sub = cx.observe_global::<crate::theme::Ui>(|_, cx| cx.notify());
 
         let task = cx.background_executor().spawn(async move {
-            let dir = crate::assets::diorama_dir();
-            match DioramaScene::load(&dir).await {
+            match DioramaScene::load() {
                 Ok(scene) => SceneState::Ready(Box::new(scene)),
                 Err(error) => SceneState::Failed(error),
             }
@@ -139,6 +143,8 @@ impl DioramaView {
             sheet_request: None,
             sheet: None,
             last_dark: None,
+            show_minimap: true,
+            photo_mode: false,
             show_loading: false,
             _theme_sub: theme_sub,
             _slice_task: slice_task,

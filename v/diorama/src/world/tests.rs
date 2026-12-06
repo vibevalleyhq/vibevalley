@@ -1,7 +1,8 @@
 use super::*;
-use crate::asset::{BoneDesc, BuildingSpec, HelperSpec, PlotSpec, PropSpec, SceneSpec};
+use crate::asset::{BuildingSpec, HelperSpec, PlotSpec, PropSpec, SceneSpec};
 use crate::foley::SoundKind;
 use crate::math::Vec3;
+use crate::pixel::prepare_pixel_input;
 use crate::rig::PuppetAnimState;
 
 fn sample_world() -> DioramaWorld {
@@ -10,17 +11,13 @@ fn sample_world() -> DioramaWorld {
             plots: vec![
                 PlotSpec {
                     index: 0,
-                    station: 0,
                     pos: [-3.0, 0.0, -3.0],
                     size: [2.1, 2.1],
-                    unlock_level: None,
                 },
                 PlotSpec {
                     index: 1,
-                    station: 1,
                     pos: [0.0, 0.0, -3.0],
                     size: [2.1, 2.1],
-                    unlock_level: None,
                 },
             ],
             buildings: vec![
@@ -57,6 +54,8 @@ fn sample_world() -> DioramaWorld {
                 asset: "h_fox".into(),
                 home_plot: 0,
                 default_spot: "runtimes".into(),
+                pos: [-3.0, 0.0, -2.0],
+                scale: 1.0,
             }],
         },
         16.0,
@@ -134,7 +133,6 @@ fn place_nudge_rotate_scale_undo_and_redo_lifecycle() {
 #[test]
 fn cursor_gizmo_emits_only_when_active() {
     let mut w = sample_world();
-    let base_count = w.collect_instances().len();
     w.set_editor_cursor(Some(EditorCursor {
         x: 1.5,
         z: -2.0,
@@ -145,17 +143,13 @@ fn cursor_gizmo_emits_only_when_active() {
         valid: true,
         reason: None,
     }));
-    let with_cursor = w.collect_instances();
-    assert_eq!(with_cursor.len(), base_count + 2);
-    assert_eq!(with_cursor[with_cursor.len() - 2].mesh_id, "plot_frame");
-    assert_eq!(with_cursor[with_cursor.len() - 1].mesh_id, "p_lantern");
-
     let mini: serde_json::Value = serde_json::from_str(&w.minimap_snapshot_json()).expect("valid minimap json");
     assert_eq!(mini["cursor"]["x"], 1.5);
     assert_eq!(mini["cursor"]["z"], -2.0);
 
     w.clear_editor_cursor();
-    assert_eq!(w.collect_instances().len(), base_count);
+    let mini_after: serde_json::Value = serde_json::from_str(&w.minimap_snapshot_json()).expect("valid minimap json");
+    assert!(mini_after["cursor"].is_null());
 }
 
 #[test]
@@ -216,31 +210,6 @@ fn presets_export_and_minimap_snapshot_are_valid_json() {
 #[test]
 fn roof_cutaway_and_puppet_anim_state_follow_plot_stage() {
     let mut w = sample_world();
-    w.mesh_bones.insert(
-        "b_workshop".into(),
-        vec![
-            BoneDesc {
-                name: "root".into(),
-                parent: -1,
-                pivot: [0.0, 0.0, 0.0],
-            },
-            BoneDesc {
-                name: "waterwheel".into(),
-                parent: 0,
-                pivot: [-0.54, 0.40, 0.14],
-            },
-            BoneDesc {
-                name: "lantern_swing".into(),
-                parent: 0,
-                pivot: [0.0, 0.80, 0.45],
-            },
-            BoneDesc {
-                name: "roof_lid".into(),
-                parent: 0,
-                pivot: [0.0, 0.78, -0.42],
-            },
-        ],
-    );
     assert!(!w.roof_cutaway_open());
     assert!(w.toggle_roof_cutaway());
     assert!(w.roof_cutaway_open());
@@ -255,10 +224,8 @@ fn roof_cutaway_and_puppet_anim_state_follow_plot_stage() {
     w.step(1.0 / 60.0);
     assert_eq!(w.helpers[0].rig.state, PuppetAnimState::WaveAsk);
 
-    let instances = w.collect_instances();
-    let ws = instances.iter().find(|i| i.mesh_id == "b_workshop").expect("workshop instance");
-    assert!(ws.bone_base > 0);
-    assert!(ws.bone_palette.is_some());
+    let input = prepare_pixel_input(&w, 16.0 / 10.0);
+    assert!(input.cutaway);
 }
 
 #[test]
@@ -266,10 +233,8 @@ fn helper_climbs_over_bridge_arch_and_rabbit_emits_moving_lantern_pool() {
     let scene = SceneSpec {
         plots: vec![PlotSpec {
             index: 5,
-            station: 5,
             pos: [-2.80, 0.0, -0.55],
             size: [1.22, 1.04],
-            unlock_level: None,
         }],
         buildings: vec![BuildingSpec {
             id: "shop".into(),
@@ -295,6 +260,8 @@ fn helper_climbs_over_bridge_arch_and_rabbit_emits_moving_lantern_pool() {
                 asset: "h_cat".into(),
                 home_plot: 0,
                 default_spot: "shop".into(),
+                pos: [-2.0, 0.0, 0.5],
+                scale: 1.0,
             },
             HelperSpec {
                 id: "orchestrator".into(),
@@ -303,14 +270,15 @@ fn helper_climbs_over_bridge_arch_and_rabbit_emits_moving_lantern_pool() {
                 asset: "h_rabbit".into(),
                 home_plot: 0,
                 default_spot: "shop".into(),
+                pos: [-1.5, 0.0, 0.5],
+                scale: 1.0,
             },
         ],
     };
     let mut w = DioramaWorld::from_scene(scene, 16.0);
     assert!(!w.helpers[0].path.is_empty(), "Cat should have an active bridge route");
-    let base_insts = w.collect_instances().len();
     w.set_show_routes(true);
-    assert!(w.collect_instances().len() > base_insts, "show_routes should emit 3D route markers");
+    assert!(w.show_routes());
 
     let mut max_y = 0.0f32;
     for _ in 0..160 {
@@ -518,10 +486,6 @@ fn village_plot_grid_and_apply_domain_sync_expand_dynamically_on_dry_west_farm()
 
 #[test]
 fn static_settled_world_skips_idle_step_and_keeps_frame_fingerprint_identical() {
-    use crate::asset::{AssetBundle, AtlasDesc, LightPreset, LightsFile, Manifest, TextureImage, TiltShiftSpec};
-    use crate::foley::FoleySpec;
-    use crate::metal::{RenderQuality, estimate_render_targets_bytes, prepare_scene_input};
-
     let mut w = sample_world();
     w.settle_all();
     assert!(w.is_static_settled());
@@ -531,102 +495,19 @@ fn static_settled_world_skips_idle_step_and_keeps_frame_fingerprint_identical() 
     assert!(!w.step_if_active(0.066), "settled world must skip idle simulation step");
     assert_eq!(w.elapsed, elapsed_before, "idle frame must not drift elapsed time");
 
-    let light = LightPreset {
-        azimuth_deg: 35.0,
-        elevation_deg: 48.0,
-        key_color: [1.0, 0.96, 0.90],
-        key_intensity: 1.2,
-        sky_color: [0.68, 0.80, 0.94],
-        ground_color: [0.40, 0.36, 0.30],
-        hemi_intensity: 0.55,
-        shadow_leak: [0.22, 0.25, 0.32],
-        shadow_strength: 0.65,
-        table_bg: [0.16, 0.18, 0.17],
-        fog_color: [0.72, 0.78, 0.82],
-        lamp_intensity: 0.4,
-        lamp_color: [1.0, 0.85, 0.55],
-        exposure: 1.0,
-    };
-    let mut presets = BTreeMap::new();
-    presets.insert("noon".into(), light);
-    let dummy_tex = || TextureImage {
-        width: 1,
-        height: 1,
-        rgba: vec![0, 0, 0, 0],
-    };
-    let bundle = AssetBundle {
-        manifest: Manifest {
-            version: 1,
-            source_sha256: "test".into(),
-            ground_size: 16.0,
-            ground_thickness: 0.4,
-            card_thickness: 0.02,
-            atlases: vec![AtlasDesc {
-                index: 0,
-                file: "atlas.png".into(),
-                width: 1,
-                height: 1,
-            }],
-            meshes: BTreeMap::new(),
-            scene: w.base_scene.clone(),
-        },
-        lights: LightsFile {
-            presets,
-            tilt_shift: TiltShiftSpec {
-                focus_screen_y: 0.5,
-                half_band: 0.14,
-                ramp: 0.28,
-                max_blur_px: 8.0,
-                depth_weight: 0.5,
-                ao_radius: 0.25,
-                ao_intensity: 0.35,
-                vignette: 0.2,
-            },
-        },
-        foley: FoleySpec::default(),
-        vertices: Vec::new(),
-        indices: Vec::new(),
-        atlases: vec![dummy_tex()],
-        card_fibre: dummy_tex(),
-        page_fibre: dummy_tex(),
-        cut_edge: dummy_tex(),
-        blue_noise: dummy_tex(),
-        ground_bc: None,
-        card_fibre_bc: None,
-        page_fibre_bc: None,
-        cut_edge_bc: None,
-        materials_bc: None,
-        dist_dir: None,
-    };
-
-    let input1 = prepare_scene_input(&w, &bundle, 16.0 / 10.0);
-    let input2 = prepare_scene_input(&w, &bundle, 16.0 / 10.0);
-    let fp1 = input1.frame_fingerprint(1024, 640, RenderQuality::Interactive);
-    let fp2 = input2.frame_fingerprint(1024, 640, RenderQuality::Interactive);
+    let input1 = prepare_pixel_input(&w, 16.0 / 10.0);
+    let input2 = prepare_pixel_input(&w, 16.0 / 10.0);
+    let fp1 = input1.frame_fingerprint(1024, 640);
+    let fp2 = input2.frame_fingerprint(1024, 640);
     assert_eq!(fp1, fp2, "identical static scene must yield identical fingerprint");
-    assert_ne!(
-        fp1,
-        input2.frame_fingerprint(1024, 640, RenderQuality::Ultra),
-        "quality change must alter fingerprint"
-    );
-    assert_ne!(
-        fp1,
-        input2.frame_fingerprint(1280, 720, RenderQuality::Interactive),
-        "dimension change must alter fingerprint"
-    );
+    assert_ne!(fp1, input2.frame_fingerprint(1280, 720), "dimension change must alter fingerprint");
 
     // Triggering camera pan wakes motion and changes fingerprint.
     w.camera.pan(24.0, 0.0);
     assert!(w.has_active_motion());
     assert!(w.step_if_active(0.016));
-    let input3 = prepare_scene_input(&w, &bundle, 16.0 / 10.0);
-    assert_ne!(fp1, input3.frame_fingerprint(1024, 640, RenderQuality::Interactive));
-
-    // Verify target byte estimation reflects transient MSAA savings & Retina footprint.
-    let mem_with_msaa = estimate_render_targets_bytes(2048, 1312, 1024, 2, false, 4);
-    let mem_transient = estimate_render_targets_bytes(2048, 1312, 1024, 2, true, 4);
-    assert!(mem_with_msaa > mem_transient);
-    assert!(mem_transient > 40 * 1024 * 1024, "Retina targets + readback should exceed 40MB");
+    let input3 = prepare_pixel_input(&w, 16.0 / 10.0);
+    assert_ne!(fp1, input3.frame_fingerprint(1024, 640));
 }
 
 #[test]

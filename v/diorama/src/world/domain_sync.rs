@@ -1,30 +1,29 @@
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 
-use crate::asset::{AssetBundle, SceneSpec};
+use crate::asset::{SceneSpec, default_jiangnan_scene};
 use crate::camera::CameraRig;
 use crate::domain::{DecorationSync, PlayerIntent, PlotActionOutcome, ScreenAnchor, YardSnapshotSync};
 use crate::foley::SoundKind;
 use crate::math::Vec3;
 use crate::nav::{NavGraph, surface_height_at};
+use crate::pixel::{iso_art::plot_iso_rect, project_pixel_anchors};
 use crate::rig::PuppetAnimState;
 use crate::spring::FlapSpring;
+use v_pixel::{EmoteKind, FxSystem, WeatherKind};
 
 use super::DioramaWorld;
 use super::layout::{build_scene_entities, village_plot_grid};
 use super::types::{DioramaHit, EditAction, EditorCursor, HelperAnimSummary, PlotStage, PlotState, PropState, TimeOfDay, is_cutaway_building};
 
+impl Default for DioramaWorld {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 impl DioramaWorld {
-    pub fn new(bundle: &AssetBundle) -> Self {
-        let mut w = Self::from_scene(bundle.manifest.scene.clone(), bundle.manifest.ground_size);
-        w.available_meshes = bundle.manifest.meshes.keys().cloned().collect();
-        w.mesh_bones = bundle
-            .manifest
-            .meshes
-            .iter()
-            .filter(|(_, m)| !m.bones.is_empty())
-            .map(|(k, m)| (k.clone(), m.bones.clone()))
-            .collect();
-        w
+    pub fn new() -> Self {
+        Self::from_scene(default_jiangnan_scene(), 16.0)
     }
 
     pub fn from_scene(scene: SceneSpec, ground_size: f32) -> Self {
@@ -83,6 +82,13 @@ impl DioramaWorld {
             time_of_day: TimeOfDay::Noon,
             prev_tod: TimeOfDay::Noon,
             tod_blend: 1.0,
+            weather: WeatherKind::Clear,
+            prev_weather: WeatherKind::Clear,
+            weather_blend: 1.0,
+            timelapse: false,
+            timelapse_clock: 1.0,
+            fx: FxSystem::new(),
+            cat_pet_timer: 0.0,
             hovered: None,
             selected: None,
             editor_cursor: None,
@@ -96,8 +102,6 @@ impl DioramaWorld {
             nav,
             harvest_count: 0,
             focused_building: None,
-            available_meshes: BTreeSet::new(),
-            mesh_bones: BTreeMap::new(),
             base_scene: scene,
             undo_stack: Vec::new(),
             redo_stack: Vec::new(),
@@ -361,7 +365,9 @@ impl DioramaWorld {
                 }
             }
         }
-        if let Some(tod) = sync.time_of_day {
+        if !self.timelapse
+            && let Some(tod) = sync.time_of_day
+        {
             self.set_time_of_day(tod, false);
         }
         self.apply_decorations_sync(sync.decorations);
@@ -449,73 +455,10 @@ impl DioramaWorld {
         true
     }
 
-    /// Projects urgent plot status badges and hovered building plaques into normalized viewport `[0..1]` space.
+    /// Projects urgent plot status badges and hovered building plaques into normalized viewport `[0..1]` space
+    /// using the exact same 2:1 isometric projection as [`crate::pixel::PixelRenderer`].
     pub fn project_screen_anchors(&self, aspect: f32) -> Vec<ScreenAnchor> {
-        let vp = self.camera.view_params(aspect.max(0.1)).view_proj;
-        let m = &vp.0;
-        let project = |p: Vec3| -> Option<(f32, f32)> {
-            let cx = m[0][0] * p.x + m[1][0] * p.y + m[2][0] * p.z + m[3][0];
-            let cy = m[0][1] * p.x + m[1][1] * p.y + m[2][1] * p.z + m[3][1];
-            let cw = m[0][3] * p.x + m[1][3] * p.y + m[2][3] * p.z + m[3][3];
-            if cw <= 0.05 || !cw.is_finite() {
-                return None;
-            }
-            let sx = (cx / cw) * 0.5 + 0.5;
-            let sy = 0.5 - (cy / cw) * 0.5;
-            if (0.04..=0.96).contains(&sx) && (0.10..=0.86).contains(&sy) {
-                Some(((sx * 1000.0).round() / 1000.0, (sy * 1000.0).round() / 1000.0))
-            } else {
-                None
-            }
-        };
-
-        let mut out = Vec::new();
-        for p in &self.plots {
-            let (badge, tone) = match p.stage {
-                PlotStage::Reviewing => ("可收获", "ochre"),
-                PlotStage::Asking => ("等你回答", "vermilion"),
-                PlotStage::Conflict => ("合并冲突", "vermilion"),
-                PlotStage::Failed => ("测试告警", "vermilion"),
-                _ => continue,
-            };
-            if let Some((sx, sy)) = project(Vec3::new(p.pos.x, 1.38, p.pos.z)) {
-                out.push(ScreenAnchor {
-                    kind: "plot".into(),
-                    id: format!("plot_{}", p.index),
-                    label: p.title.clone(),
-                    badge: badge.into(),
-                    tone: tone.into(),
-                    x: sx,
-                    y: sy,
-                    plot_index: Some(p.index),
-                    urgent: true,
-                });
-            }
-        }
-
-        if let Some(DioramaHit::Building { id, label, .. }) = &self.hovered
-            && let Some(b) = self.buildings.iter().find(|b| &b.id == id)
-            && self.focused_building.as_deref() != Some(b.id.as_str())
-            && let Some((sx, sy)) = project(Vec3::new(b.pos.x, 1.90, b.pos.z))
-        {
-            let badge = if is_cutaway_building(&b.asset) {
-                "点击掀顶参观"
-            } else {
-                "点击查看"
-            };
-            out.push(ScreenAnchor {
-                kind: "building".into(),
-                id: b.id.clone(),
-                label: label.clone(),
-                badge: badge.into(),
-                tone: "indigo".into(),
-                x: sx,
-                y: sy,
-                plot_index: None,
-                urgent: false,
-            });
-        }
-        out
+        project_pixel_anchors(self, aspect)
     }
 
     pub fn set_show_routes(&mut self, show: bool) {
@@ -554,6 +497,12 @@ impl DioramaWorld {
             self.roof_cutaway_spring.settle();
         } else {
             self.pending_sounds.push(if open { SoundKind::FoldUp } else { SoundKind::CardTap });
+            self.fx.trauma.add(0.28);
+            let seed = (self.elapsed * 60.0) as u32;
+            self.fx
+                .spawn_burst(2.4, 2.0, 26.0, 10.0, 10, &[0xe8decb, 0x98aecb, 0xf2c258], 2.2, 22.0, false, seed);
+            self.fx
+                .spawn_burst(15.4, 2.0, 24.0, 10.0, 10, &[0xc48b5c, 0x98aecb, 0xffe284], 2.2, 22.0, false, seed + 7);
         }
     }
 
@@ -587,12 +536,142 @@ impl DioramaWorld {
     }
 
     pub fn set_time_of_day(&mut self, tod: TimeOfDay, snap: bool) {
+        self.timelapse = false;
+        self.timelapse_clock = match tod {
+            TimeOfDay::Dawn => 0.0,
+            TimeOfDay::Noon => 1.0,
+            TimeOfDay::Dusk => 2.0,
+            TimeOfDay::Night => 3.0,
+        };
         if self.time_of_day == tod && !snap {
             return;
         }
         self.prev_tod = self.time_of_day;
         self.time_of_day = tod;
         self.tod_blend = if snap { 1.0 } else { 0.0 };
+    }
+
+    pub fn set_timelapse(&mut self, enabled: bool) {
+        if self.timelapse == enabled {
+            return;
+        }
+        self.timelapse = enabled;
+        if enabled {
+            self.timelapse_clock = match self.time_of_day {
+                TimeOfDay::Dawn => 0.0,
+                TimeOfDay::Noon => 1.0,
+                TimeOfDay::Dusk => 2.0,
+                TimeOfDay::Night => 3.0,
+            };
+        }
+    }
+
+    pub fn toggle_timelapse(&mut self) -> bool {
+        let next = !self.timelapse;
+        self.set_timelapse(next);
+        next
+    }
+
+    pub fn set_weather(&mut self, weather: WeatherKind) {
+        if self.weather == weather {
+            return;
+        }
+        self.prev_weather = self.weather;
+        self.weather = weather;
+        self.weather_blend = 0.0;
+        self.pending_sounds.push(SoundKind::CardTap);
+    }
+
+    pub fn cycle_weather(&mut self) -> WeatherKind {
+        let next = self.weather.next();
+        self.set_weather(next);
+        next
+    }
+
+    /// Triggers tactile world-space particles, floating pixel emote, and subtle camera trauma for a plot click.
+    pub fn trigger_plot_fx(&mut self, index: usize, stage: PlotStage) {
+        let total = self.plots.len().clamp(1, 24);
+        let (pu, pv, pdu, pdv) = plot_iso_rect(index, total);
+        let cu = pu + pdu * 0.5;
+        let cv = pv + pdv * 0.5;
+        let seed = (self.elapsed * 60.0) as u32 + index as u32 * 13;
+        match stage {
+            PlotStage::Reviewing => {
+                self.fx
+                    .spawn_burst(cu, cv, 10.0, 5.8, 16, &[0xffe284, 0xffd252, 0xfff8d4], 2.6, 36.0, true, seed);
+                self.fx.spawn_emote(cu, cv, 12.0, EmoteKind::Star);
+                self.fx.trauma.add(0.42);
+            }
+            PlotStage::Asking => {
+                self.fx
+                    .spawn_burst(cu, cv, 9.0, 5.8, 12, &[0x86dcf8, 0x60afc0, 0xdcf8ff], 2.1, 30.0, false, seed);
+                self.fx.spawn_emote(cu, cv, 11.0, EmoteKind::WaterDrop);
+                self.fx.spawn_ripple(cu, cv, 6.2, 11.0, 0x86dcf8);
+            }
+            PlotStage::Empty => {
+                self.fx
+                    .spawn_burst(cu, cv, 7.0, 5.8, 10, &[0x825537, 0x8ecf54, 0xc4ea78], 1.8, 24.0, false, seed);
+                self.fx.spawn_emote(cu, cv, 10.0, EmoteKind::Sparkle);
+            }
+            _ => {
+                self.fx
+                    .spawn_burst(cu, cv, 8.0, 5.8, 8, &[0x8ecf54, 0xffe284, 0xf2b0be], 1.6, 22.0, false, seed);
+                self.fx.spawn_emote(cu, cv, 10.0, EmoteKind::Sparkle);
+            }
+        }
+    }
+
+    /// Triggers joyful Paper-Mario jump/flip & heart/note VFX when interacting with an animal teammate.
+    pub fn trigger_helper_fx(&mut self, id: &str) {
+        let seed = (self.elapsed * 60.0) as u32;
+        if let Some(h) = self.helpers.iter_mut().find(|h| h.id == id) {
+            h.rig.trigger_cardboard_flip();
+            h.celebrate_timer = h.celebrate_timer.max(1.4);
+            h.spring.impulse(5.5);
+            let (u, v, elev) = crate::pixel::actors::helper_world_to_iso(h.pos.x, h.pos.z);
+            self.fx
+                .spawn_burst(u, v, elev + 12.0, elev, 10, &[0xf29aa6, 0xffe484, 0xfff8d4], 1.8, 28.0, true, seed);
+            self.fx.spawn_emote(u, v, elev + 16.0, EmoteKind::Heart);
+        }
+    }
+
+    /// Triggers interactive world-toybox secrets (petting the calico cat, canal splash, well, pavilion, waterwheel).
+    pub fn trigger_prop_fx(&mut self, id: &str) {
+        let seed = (self.elapsed * 60.0) as u32;
+        match id {
+            "calico_cat" => {
+                self.cat_pet_timer = 2.8;
+                self.fx
+                    .spawn_burst(2.4, 3.85, 13.0, 10.2, 10, &[0xf29aa6, 0xffd8e0, 0xffe484], 1.5, 24.0, true, seed);
+                self.fx.spawn_emote(2.4, 3.85, 13.0, EmoteKind::Heart);
+            }
+            "canal_boat" => {
+                self.fx.spawn_ripple(11.9, 14.8, 2.7, 16.0, 0xa6dce4);
+                self.fx.spawn_ripple(12.15, 8.9, 2.7, 14.0, 0xa6dce4);
+                self.fx
+                    .spawn_burst(11.9, 14.8, 4.0, 2.6, 12, &[0xa6dce4, 0xdcf8ff, 0x60afc0], 2.0, 28.0, false, seed);
+                self.fx.spawn_emote(11.9, 14.8, 6.0, EmoteKind::WaterDrop);
+            }
+            "farm_well" => {
+                self.fx
+                    .spawn_burst(9.55, 8.0, 10.0, 4.2, 12, &[0x86dcf8, 0xdcf8ff, 0x60afc0], 1.6, 30.0, false, seed);
+                self.fx.spawn_emote(9.55, 8.0, 12.0, EmoteKind::WaterDrop);
+            }
+            "waterwheel" => {
+                self.fx.spawn_ripple(13.35, 2.25, 2.7, 14.0, 0xdcf4f8);
+                self.fx
+                    .spawn_burst(13.35, 2.25, 6.0, 2.6, 14, &[0xdcf4f8, 0xa6dce4, 0x60afc0], 2.0, 32.0, false, seed);
+                self.fx.spawn_emote(13.35, 2.25, 9.0, EmoteKind::WaterDrop);
+            }
+            "waterside_pavilion" => {
+                self.fx
+                    .spawn_burst(16.3, 14.4, 18.0, 4.2, 16, &[0xffdce4, 0xf2b0be, 0xffe696], 2.8, 26.0, true, seed);
+                self.fx.spawn_emote(16.3, 14.4, 20.0, EmoteKind::Note);
+            }
+            _ => {
+                self.fx.spawn_burst(10.0, 9.0, 10.0, 4.2, 8, &[0xffe484, 0xfff8d4], 1.8, 22.0, true, seed);
+            }
+        }
     }
 
     pub fn set_editor_cursor(&mut self, cursor: Option<EditorCursor>) {
@@ -675,13 +754,22 @@ impl DioramaWorld {
         self.pending_sounds.push(SoundKind::FoldUp);
     }
 
-    /// Pans the 3D camera target directly to `(world_x, world_z)` (used by minimap click-to-pan).
+    /// Pans the 3D camera target directly to `(world_x, world_z)` (used by tests & direct snaps).
     pub fn pan_camera_to(&mut self, world_x: f32, world_z: f32) {
         let base_target = self.camera.view_params(1.0).target.sub(self.camera.pan_offset);
-        let limit = (self.ground_size * 0.42).max(4.2);
+        let limit = (self.ground_size * 0.52).max(6.5);
         let nx = (world_x - base_target.x).clamp(-limit, limit);
         let nz = (world_z - base_target.z).clamp(-limit, limit);
         self.camera.set_pan_offset(Vec3::new(nx, 0.0, nz));
+    }
+
+    /// Smoothly glides the camera target toward `(world_x, world_z)` (used by interactive minimap clicks).
+    pub fn smooth_pan_camera_to(&mut self, world_x: f32, world_z: f32) {
+        let base_target = self.camera.view_params(1.0).target.sub(self.camera.pan_offset);
+        let limit = (self.ground_size * 0.52).max(6.5);
+        let nx = (world_x - base_target.x).clamp(-limit, limit);
+        let nz = (world_z - base_target.z).clamp(-limit, limit);
+        self.camera.smooth_pan_to(Vec3::new(nx, 0.0, nz));
     }
 
     pub fn settle_view(&mut self) {
@@ -707,6 +795,12 @@ impl DioramaWorld {
     /// [`Self::is_static_settled`] becomes `true` immediately.
     pub fn settle_all(&mut self) {
         self.settle_view();
+        self.fx.clear();
+        self.cat_pet_timer = 0.0;
+        self.prev_weather = WeatherKind::Clear;
+        self.weather = WeatherKind::Clear;
+        self.weather_blend = 1.0;
+        self.timelapse = false;
         for helper in &mut self.helpers {
             helper.path.clear();
             helper.celebrate_timer = 0.0;

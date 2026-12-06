@@ -28,12 +28,13 @@ Architecture, invariants, and design rationale live in [docs/subsystems/kit.md](
 | `v-whiteboard` | `v/whiteboard` | Domain-agnostic collaborative infinite whiteboard IR (`default-features = false` zero-UI), wire codec, interaction engine, SVG/JSON Canvas export, and GPUI/`nsh` + `v-gfx` painter |
 | `v-gfx` | `v/gfx` | Unified 2D/3D vector graphics engine: sparse-strip Metal rasterizer & post/MSL stdlib (`v_gfx::raster`), hand-drawn marks & rough/cel/hatch/wob (`v_gfx::marks`), CSS/SVG style parser (`v_gfx::style`), 3D scene graph & outlines (`v_gfx::geo3d`) |
 | `v-dolly` | `v/dolly` | Unified pure-Rust Dolly motion engine: clock/easing/tracks/diff (`core`), Taffy 2D scene graph & display lists (`scene`), video decode broker (`video`), sandboxed QuickJS-JIT evaluator (`runtime`), deterministic poster SVG renderer (`poster`) |
-| `v-diorama` | `v/diorama` | `wgpu`/Metal 3D papercraft scene renderer, PBR/shadow passes, tilt-shift camera, and procedural foley audio synthesizer |
+| `v-pixel` | `v/pixel` | Zero-dependency pure-Rust 2:1 isometric deferred-2D pixel-art engine: multi-channel G-buffer (`PixelBuf`), contact-AO & directional cast-shadow baking, prism/roof rasterizers, live Bayer-dithered sky/clouds, wind field, `FxSystem` (particles/emotes/ripples/camera trauma), `WeatherKind` (Clear/Blossom/Rain), and allocation-free lighting/bloom/ACES upscaler |
+| `v-diorama` | `v/diorama` | Jiangnan courtyard world simulation, nav/camera, Papertrails animal sprites & procedural foley audio synthesizer built on `v-pixel` and `v-audio` |
 
 ## Verification
 
 ```bash
-cargo test -p v-geom -p v-audio -p v-cache -p v-core -p v-net -p v-db -p v-vfs -p v-term -p v-oar -p v-agent -p v-shiki -p v-pele -p v-chart -p v-canvas -p v-genui -p v-markdown -p v-component -p v-whiteboard -p v-gfx -p v-dolly -p v-diorama
+cargo test -p v-geom -p v-audio -p v-cache -p v-core -p v-net -p v-db -p v-vfs -p v-term -p v-oar -p v-agent -p v-shiki -p v-pele -p v-chart -p v-canvas -p v-genui -p v-markdown -p v-component -p v-whiteboard -p v-gfx -p v-dolly -p v-pixel -p v-diorama
 just rust-loom v-core
 just rust-loom v-oar
 ```
