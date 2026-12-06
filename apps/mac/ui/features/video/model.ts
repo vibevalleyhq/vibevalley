@@ -90,9 +90,12 @@ export function formatBytes(bytes: number): string {
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 }
 
-export function editorLanguageFor(path: string | null): "javascript" | "json" {
+export function editorLanguageFor(path: string | null): "javascript" | "typescript" | "json" {
   if (!path) return "javascript";
-  return path.toLowerCase().endsWith(".json") ? "json" : "javascript";
+  const lower = path.toLowerCase();
+  if (lower.endsWith(".json") || lower.endsWith(".meta")) return "json";
+  if (lower.endsWith(".ts") || lower.endsWith(".tsx")) return "typescript";
+  return "javascript";
 }
 
 export function isEditableSceneFile(file: HostVideoProjectFile): boolean {

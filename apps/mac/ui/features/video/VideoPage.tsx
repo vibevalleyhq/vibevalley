@@ -50,6 +50,7 @@ export function VideoPage(_props: { readonly rest: string }) {
   const saving = signal(false);
   const exporting = signal(false);
   const editorOpen = signal(true);
+  const saveRevision = signal(0);
 
   const newDialogOpen = signal(false);
   const newProjectName = signal("");
@@ -61,6 +62,7 @@ export function VideoPage(_props: { readonly rest: string }) {
   const looping = signal(true);
 
   const isDark = computed(() => colorScheme() === "dark");
+  const isDollyTsx = computed(() => project()?.engineKind === "dollyTsx");
   const dirty = computed(() => activeFile() !== null && draftSource() !== savedSource());
   const knownProjects = computed(() => mergeVideoProjects(workspaceProjects(), recentVideoProjects()));
 
@@ -74,8 +76,8 @@ export function VideoPage(_props: { readonly rest: string }) {
   const location = useLocation();
   const onVideoRoute = computed(() => routeActive() && (location().pathname === "/video" || location().pathname.startsWith("/video/")));
 
-  const previewable = computed(() => isPreviewableSceneFile(activeFile(), project()?.files ?? []));
-  const inspection = computed(() => (previewable() ? inspectDolly(draftSource(), untracked(currentTime), isDark()) : undefined));
+  const previewable = computed(() => isDollyTsx() || isPreviewableSceneFile(activeFile(), project()?.files ?? []));
+  const inspection = computed(() => (!isDollyTsx() && previewable() ? inspectDolly(draftSource(), untracked(currentTime), isDark()) : undefined));
 
   const fps = computed(() => {
     const raw = project()?.fps;
@@ -83,6 +85,10 @@ export function VideoPage(_props: { readonly rest: string }) {
   });
 
   const durationSecs = computed(() => {
+    if (isDollyTsx()) {
+      const fromProj = project()?.durationSecs;
+      return fromProj !== undefined && Number.isFinite(fromProj) && fromProj > 0 ? fromProj : 10;
+    }
     const fromRust = inspection()?.durationSecs;
     if (fromRust !== undefined && Number.isFinite(fromRust) && fromRust > 0) return fromRust;
     const fromProj = project()?.durationSecs;
@@ -99,13 +105,15 @@ export function VideoPage(_props: { readonly rest: string }) {
     }
   };
 
-  const loadFile = async (root: string, relPath: string) => {
+  const loadFile = async (root: string, relPath: string, resetTime = true) => {
     try {
       const res = await api.host.videoReadFile({ root, path: relPath });
       activeFile.set(res.path);
       savedSource.set(res.content);
       draftSource.set(res.content);
-      currentTime.set(0);
+      if (resetTime) {
+        currentTime.set(0);
+      }
     } catch (err) {
       toast(reasonOf(err), "bad");
     }
@@ -146,9 +154,13 @@ export function VideoPage(_props: { readonly rest: string }) {
     }
   });
 
-  // Playback loop driven purely in-process; VvMotionStage evaluates frames in Rust with zero WebView.
+  // Playback loop driven purely in-process; VvMotionStage evaluates frames in Rust/Metal with zero WebView.
   effect(() => {
     if (!playing() || !onVideoRoute()) return;
+    const wav = untracked(project)?.audioWav;
+    if (wav && untracked(rate) === 1) {
+      void api.host.playAudio({ path: wav, position: untracked(currentTime) }).catch(() => {});
+    }
     let lastMs = Date.now();
     const timer = setInterval(() => {
       const now = Date.now();
@@ -159,6 +171,9 @@ export function VideoPage(_props: { readonly rest: string }) {
       if (next >= dur) {
         if (untracked(looping)) {
           next = dur > 0 ? next % dur : 0;
+          if (wav && untracked(rate) === 1) {
+            void api.host.playAudio({ path: wav, position: next }).catch(() => {});
+          }
         } else {
           next = dur;
           playing.set(false);
@@ -166,7 +181,12 @@ export function VideoPage(_props: { readonly rest: string }) {
       }
       currentTime.set(next);
     }, FRAME_TICK_MS);
-    cleanup(() => clearInterval(timer));
+    cleanup(() => {
+      clearInterval(timer);
+      if (wav) {
+        void api.host.stopAudio().catch(() => {});
+      }
+    });
   });
 
   const pickAndOpenFolder = async () => {
@@ -245,6 +265,7 @@ export function VideoPage(_props: { readonly rest: string }) {
       const content = untracked(draftSource);
       await api.host.videoWriteFile({ root: proj.root, path: file, content });
       savedSource.set(content);
+      saveRevision.set(untracked(saveRevision) + 1);
       toast(t("web.video.inspector.savedToast", { path: file }));
       const refreshed = await api.host.videoScan({ root: proj.root });
       project.set(refreshed);
@@ -335,7 +356,12 @@ export function VideoPage(_props: { readonly rest: string }) {
   };
 
   const seekTo = (nextSecs: number) => {
-    currentTime.set(clampTime(nextSecs, untracked(durationSecs)));
+    const clamped = clampTime(nextSecs, untracked(durationSecs));
+    currentTime.set(clamped);
+    const wav = untracked(project)?.audioWav;
+    if (wav && untracked(playing) && untracked(rate) === 1) {
+      void api.host.playAudio({ path: wav, position: clamped }).catch(() => {});
+    }
   };
 
   const handleStepFrame = (delta: number) => {
@@ -351,14 +377,21 @@ export function VideoPage(_props: { readonly rest: string }) {
   const handleSelectFile = (file: HostVideoProjectFile) => {
     const proj = untracked(project);
     if (!proj || !isEditableSceneFile(file)) return;
-    void loadFile(proj.root, file.path);
+    void loadFile(proj.root, file.path, !untracked(isDollyTsx));
   };
 
   const handleSelectScene = (scene: HostVideoSceneEntry) => {
     const proj = untracked(project);
     if (!proj) return;
+    if (untracked(isDollyTsx)) {
+      seekTo(scene.startSecs);
+      if (scene.file && untracked(activeFile) !== scene.file) {
+        void loadFile(proj.root, scene.file, false);
+      }
+      return;
+    }
     if (untracked(activeFile) !== scene.file) {
-      void loadFile(proj.root, scene.file);
+      void loadFile(proj.root, scene.file, true);
     } else {
       currentTime.set(0);
     }
@@ -467,7 +500,7 @@ export function VideoPage(_props: { readonly rest: string }) {
               <View testID="video-stage-viewport" class="min-h-0 flex-1 items-center justify-center overflow-hidden bg-side p-5">
                 <View class="w-full max-w-4xl items-center justify-center rounded-xl border border-line bg-page p-4">
                   <If
-                    when={previewable() && draftSource().trim().length > 0}
+                    when={isDollyTsx() || (previewable() && draftSource().trim().length > 0)}
                     else={
                       <View class="h-60 items-center justify-center">
                         <Text class="text-xs text-muted">{activeFile() ?? t("web.video.left.emptyFiles")}</Text>
@@ -475,7 +508,11 @@ export function VideoPage(_props: { readonly rest: string }) {
                     }
                   >
                     {NativeMotionStage ? (
-                      <NativeMotionStage source={draftSource()} timeSecs={currentTime()} height={360} />
+                      isDollyTsx() ? (
+                        <NativeMotionStage projectRoot={proj().root} revision={saveRevision()} previewWidth={960} timeSecs={currentTime()} height={420} />
+                      ) : (
+                        <NativeMotionStage source={draftSource()} timeSecs={currentTime()} height={360} />
+                      )
                     ) : (
                       <Text testID="video-stage-fallback" class="text-xs text-muted">{`${proj().name} · ${activeFile()}`}</Text>
                     )}
@@ -491,6 +528,7 @@ export function VideoPage(_props: { readonly rest: string }) {
                 looping={looping()}
                 rate={rate()}
                 activeFile={activeFile()}
+                continuousTimeline={isDollyTsx()}
                 scenes={proj().scenes}
                 audioTracks={proj().audioTracks}
                 onTogglePlay={togglePlay}

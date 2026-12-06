@@ -123,6 +123,11 @@ export function VideoTopBar(props: VideoTopBarProps) {
               <View class="shrink-0 rounded bg-side px-1.5 py-0.5">
                 <Text class="font-mono text-2xs text-muted tabular-nums">{`${proj().width}×${proj().height} · ${Math.round(proj().fps)}fps`}</Text>
               </View>
+              <If when={proj().engineKind === "dollyTsx"}>
+                <View testID="video-metal-badge" class="shrink-0 rounded bg-ok-soft px-1.5 py-0.5">
+                  <Text class="font-mono text-2xs font-medium text-accent">Metal</Text>
+                </View>
+              </If>
               <If when={props.dirty}>
                 <View testID="video-dirty-badge" class="shrink-0 rounded bg-warn-soft px-1.5 py-0.5">
                   <Text class="text-2xs font-medium text-wheat">{t("web.video.topBar.unsaved")}</Text>
@@ -142,7 +147,9 @@ export function VideoTopBar(props: VideoTopBarProps) {
         <View class="shrink-0 flex-row items-center gap-1.5 pr-3">
           <IconButton testid="video-refresh-btn" icon="refresh" label={t("web.video.topBar.refresh")} size={14} onClick={props.onRefresh} />
           <IconButton testid="video-reveal-btn" icon="folder" label={t("web.video.topBar.reveal")} size={14} onClick={props.onReveal} />
-          <IconButton testid="video-export-svg-btn" icon="media" label={t("web.video.topBar.exportSvg")} size={14} onClick={props.onExportSvg} />
+          <If when={props.project?.engineKind !== "dollyTsx"}>
+            <IconButton testid="video-export-svg-btn" icon="media" label={t("web.video.topBar.exportSvg")} size={14} onClick={props.onExportSvg} />
+          </If>
           <Button size="compact" tone={props.dirty ? "plain" : "quiet"} testID="video-save-btn" disabled={!props.dirty || props.saving} onPress={props.onSave}>
             {props.dirty ? t("web.video.topBar.save") : t("web.video.topBar.saved")}
           </Button>

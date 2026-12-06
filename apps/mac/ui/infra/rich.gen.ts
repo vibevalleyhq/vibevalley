@@ -744,10 +744,16 @@ export interface VvMarkdownProps extends ComponentHostProps {
   onWidgetAction?: (event: VvWidgetActionEvent) => void;
 }
 
-/** Native GPUI/`nsh` component rendering a pure-Rust `v-dolly` motion scene without any WebView or HTML. */
+/** Native GPUI/`nsh` component rendering `v-dolly` motion scenes (both pure-Rust SVG and Metal `DollyEngine` RGBA) without any WebView. */
 export interface VvMotionStageProps extends ComponentHostProps {
   /** Dolly 2D JSON spec or sandboxed QuickJS-JIT `@dolly/2d` script source. */
-  source: string;
+  source?: string;
+  /** Optional local Dolly TSX project directory rendered via native Metal `DollyEngine` (`project.tsx`). */
+  projectRoot?: string | null;
+  /** Monotonic revision bumped after saving TSX files to invalidate Metal frame cache. */
+  revision?: number;
+  /** Preview raster width in pixels for Metal `DollyEngine` frames (default 960). */
+  previewWidth?: number;
   /** Evaluation timestamp in seconds (default 0.0). */
   timeSecs?: number;
   /** Target viewport height in points (default 240.0). */

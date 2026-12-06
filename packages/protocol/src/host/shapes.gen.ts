@@ -217,6 +217,15 @@ export type HostLocalFile = { path: string, name: string, type: string, size: nu
 export type HostLocalFolder = { path: string, name: string, git: boolean, };
 
 /**
+ * Runtime backend used to evaluate and render a local Dolly video project.
+ */
+export const HostVideoEngineKindValues = ["standalone", "dollyTsx"] as const;
+/**
+ * Runtime backend used to evaluate and render a local Dolly video project.
+ */
+export type HostVideoEngineKind = (typeof HostVideoEngineKindValues)[number];
+
+/**
  * Classification of a file inside a local Dolly video project folder.
  */
 export const HostVideoFileKindValues = ["Manifest", "Script", "Spec", "Audio", "Asset", "Other"] as const;
@@ -243,7 +252,7 @@ export type HostVideoProjectFile = { path: string, name: string, kind: HostVideo
 /**
  * Scanned snapshot of a local directory-based Dolly video project (`host.videoScan` / `host.videoInit`).
  */
-export type HostVideoProject = { root: string, name: string, hasManifest: boolean, width: number, height: number, fps: number, durationSecs: number, entry: string, activeEntry?: string, scenes: Array<HostVideoSceneEntry>, audioTracks: Array<HostVideoAudioTrack>, files: Array<HostVideoProjectFile>, };
+export type HostVideoProject = { root: string, name: string, hasManifest: boolean, engineKind: HostVideoEngineKind, width: number, height: number, fps: number, durationSecs: number, entry: string, activeEntry?: string, audioWav?: string, scenes: Array<HostVideoSceneEntry>, audioTracks: Array<HostVideoAudioTrack>, files: Array<HostVideoProjectFile>, };
 
 /**
  * Summary of one local Dolly video project folder inside the default videos directory.

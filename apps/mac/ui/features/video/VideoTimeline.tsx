@@ -18,6 +18,7 @@ export interface VideoTimelineProps {
   readonly looping: boolean;
   readonly rate: PlaybackRate;
   readonly activeFile: string | null;
+  readonly continuousTimeline?: boolean;
   readonly scenes: readonly HostVideoSceneEntry[];
   readonly audioTracks: readonly HostVideoAudioTrack[];
   readonly onTogglePlay: () => void;
@@ -81,7 +82,13 @@ export function VideoTimeline(props: VideoTimelineProps) {
             <View class="flex-row items-center gap-1.5">
               <Each of={props.scenes} key={(sc) => sc.id}>
                 {(sc) => {
-                  const active = () => props.activeFile === sc().file;
+                  const active = () => {
+                    if (props.continuousTimeline === true) {
+                      const s = sc();
+                      return props.currentTime >= s.startSecs - 0.01 && props.currentTime < s.startSecs + Math.max(0.05, s.durationSecs);
+                    }
+                    return props.activeFile === sc().file;
+                  };
                   return (
                     <View
                       role="button"

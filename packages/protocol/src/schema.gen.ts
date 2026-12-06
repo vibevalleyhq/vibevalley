@@ -3027,6 +3027,7 @@ export const HostLocalFolder = z.object({
   name: z.string(),
   git: z.boolean(),
 }) satisfies Codec<T.HostLocalFolder>;
+export const HostVideoEngineKind = z.enum(T.HostVideoEngineKindValues) satisfies Codec<T.HostVideoEngineKind>;
 export const HostVideoFileKind = z.enum(T.HostVideoFileKindValues) satisfies Codec<T.HostVideoFileKind>;
 export const HostVideoSceneEntry = z.object({
   id: z.string(),
@@ -3053,12 +3054,14 @@ export const HostVideoProject = z.object({
   root: z.string(),
   name: z.string(),
   hasManifest: z.boolean(),
+  engineKind: HostVideoEngineKind,
   width: z.number(),
   height: z.number(),
   fps: z.number(),
   durationSecs: z.number(),
   entry: z.string(),
   activeEntry: z.exactOptional(z.string()),
+  audioWav: z.exactOptional(z.string()),
   scenes: z.array(HostVideoSceneEntry),
   audioTracks: z.array(HostVideoAudioTrack),
   files: z.array(HostVideoProjectFile),

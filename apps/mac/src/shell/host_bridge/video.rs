@@ -4,9 +4,9 @@ use std::path::PathBuf;
 
 use gpui::{AppContext as _, Context};
 use vibevalley_protocol::{
-    HostVideoAudioTrack, HostVideoDefaultRoot, HostVideoExportFramePayload, HostVideoExportMp4Payload, HostVideoExportResult, HostVideoFileContent,
-    HostVideoFileKind, HostVideoInitPayload, HostVideoProject, HostVideoProjectFile, HostVideoProjectSummary, HostVideoReadFilePayload, HostVideoScanPayload,
-    HostVideoSceneEntry, HostVideoWriteFilePayload, HostVideoWriteResult, host_ops,
+    HostVideoAudioTrack, HostVideoDefaultRoot, HostVideoEngineKind, HostVideoExportFramePayload, HostVideoExportMp4Payload, HostVideoExportResult,
+    HostVideoFileContent, HostVideoFileKind, HostVideoInitPayload, HostVideoProject, HostVideoProjectFile, HostVideoProjectSummary, HostVideoReadFilePayload,
+    HostVideoScanPayload, HostVideoSceneEntry, HostVideoWriteFilePayload, HostVideoWriteResult, host_ops,
 };
 use vibevalley_server::gateway::bridge::BizCode;
 
@@ -27,17 +27,26 @@ fn map_file_kind(kind: v_dolly::DollyProjectFileKind) -> HostVideoFileKind {
     }
 }
 
+fn map_engine_kind(kind: v_dolly::DollyProjectEngineKind) -> HostVideoEngineKind {
+    match kind {
+        v_dolly::DollyProjectEngineKind::Standalone => HostVideoEngineKind::Standalone,
+        v_dolly::DollyProjectEngineKind::DollyTsx => HostVideoEngineKind::DollyTsx,
+    }
+}
+
 fn map_snapshot(snap: v_dolly::DollyProjectSnapshot) -> HostVideoProject {
     HostVideoProject {
         root: snap.root,
         name: snap.name,
         has_manifest: snap.has_manifest,
+        engine_kind: map_engine_kind(snap.engine_kind),
         width: snap.manifest.width,
         height: snap.manifest.height,
         fps: snap.manifest.fps,
         duration_secs: snap.manifest.duration_secs,
         entry: snap.manifest.entry,
         active_entry: snap.active_entry,
+        audio_wav: snap.audio_wav,
         scenes: snap
             .manifest
             .scenes
@@ -82,15 +91,41 @@ impl Shell {
             cx,
             move || -> Result<HostVideoDefaultRoot, String> {
                 let videos_root = crate::env::videos_root();
-                let projects = v_dolly::list_projects_in_dir(&videos_root)
+                let mut seen = std::collections::HashSet::new();
+                let mut projects: Vec<HostVideoProjectSummary> = v_dolly::list_projects_in_dir(&videos_root)
                     .into_iter()
-                    .map(|p| HostVideoProjectSummary {
-                        root: p.root,
-                        name: p.name,
-                        has_manifest: p.has_manifest,
-                        modified_ms: p.modified_ms,
+                    .map(|p| {
+                        seen.insert(p.root.clone());
+                        HostVideoProjectSummary {
+                            root: p.root,
+                            name: p.name,
+                            has_manifest: p.has_manifest,
+                            modified_ms: p.modified_ms,
+                        }
                     })
                     .collect();
+
+                // Surface real Dolly TSX projects (starting with `P932-asset-code`) from the Dolly checkout.
+                for repo_proj in v_dolly::engine::discover_repo_projects().into_iter().take(12) {
+                    let canon = std::fs::canonicalize(&repo_proj).unwrap_or(repo_proj);
+                    let root_str = canon.display().to_string();
+                    if !seen.insert(root_str.clone()) {
+                        continue;
+                    }
+                    let name = canon.file_name().and_then(|s| s.to_str()).unwrap_or("Dolly Project").to_owned();
+                    let modified_ms = std::fs::metadata(&canon)
+                        .ok()
+                        .and_then(|m| m.modified().ok())
+                        .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+                        .map_or(0, |d| d.as_millis() as u64);
+                    projects.push(HostVideoProjectSummary {
+                        root: root_str,
+                        name,
+                        has_manifest: true,
+                        modified_ms,
+                    });
+                }
+
                 Ok(HostVideoDefaultRoot {
                     root: videos_root.display().to_string(),
                     projects,

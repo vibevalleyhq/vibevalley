@@ -218,9 +218,12 @@ fn collect_segments(root: &Path, snap: &v_dolly::DollyProjectSnapshot, entry: Op
     }])
 }
 
-/// Renders a local Dolly project (full timeline or a single scene) into a native H.264 `.mp4`.
+/// Renders a local Dolly project (full Metal+AudioMux for `DollyTsx`, or pure-Rust `resvg` + `AVAssetWriter` for standalone `dolly.json`) into `.mp4`.
 pub fn export_project_mp4(root: &Path, opts: VideoMp4ExportOptions, out_path: &Path) -> Result<VideoMp4ExportReceipt, String> {
     let snap = v_dolly::scan_project_dir(root)?;
+    if snap.engine_kind == v_dolly::DollyProjectEngineKind::DollyTsx {
+        return export_dolly_tsx_mp4(root, &snap, &opts, out_path);
+    }
     let segments = collect_segments(root, &snap, opts.entry.as_deref(), opts.dark)?;
 
     let width = ensure_even_dimension(opts.width.unwrap_or(snap.manifest.width), 960);
@@ -294,6 +297,114 @@ pub fn export_project_mp4(root: &Path, opts: VideoMp4ExportOptions, out_path: &P
     })
 }
 
+fn export_dolly_tsx_mp4_with_slice(
+    root: &Path,
+    snap: &v_dolly::DollyProjectSnapshot,
+    opts: &VideoMp4ExportOptions,
+    out_path: &Path,
+    start_frame: Option<i64>,
+    max_frames: Option<i64>,
+) -> Result<VideoMp4ExportReceipt, String> {
+    if let Some(parent) = out_path.parent()
+        && !parent.as_os_str().is_empty()
+    {
+        fs::create_dir_all(parent).map_err(|e| format!("failed to create export directory: {e}"))?;
+    }
+    let engine = v_dolly::engine::shared_dolly_engine(Some(root))?;
+    let root_str = root.display().to_string();
+
+    // `dolly_render` confines output paths inside `engine.repo_root`; when saving outside
+    // `repo_root` (e.g. Desktop/Downloads), render to a unique staging path inside
+    // `<repo_root>/out/`, copy to `out_path`, and remove the staging file via RAII cleanup.
+    let canon_repo = fs::canonicalize(&engine.repo_root).unwrap_or_else(|_| engine.repo_root.clone());
+    let out_inside_repo = out_path
+        .parent()
+        .and_then(|p| fs::canonicalize(p).ok())
+        .is_some_and(|p| p.starts_with(&canon_repo));
+    let staged_path = if out_inside_repo {
+        None
+    } else {
+        static STAGE_SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+        let seq = STAGE_SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let stage_dir = canon_repo.join("out");
+        fs::create_dir_all(&stage_dir).map_err(|e| format!("failed to create Dolly staging dir: {e}"))?;
+        Some(stage_dir.join(format!("vv-export-{}-{seq}.mp4", std::process::id())))
+    };
+    let render_target = staged_path.as_deref().unwrap_or(out_path);
+    let out_str = render_target.display().to_string();
+
+    struct StageCleanup(Option<std::path::PathBuf>);
+    impl Drop for StageCleanup {
+        fn drop(&mut self) {
+            if let Some(path) = &self.0 {
+                let _ = fs::remove_file(path);
+            }
+        }
+    }
+    let _cleanup = StageCleanup(staged_path.clone());
+
+    let width = opts.width.or(Some(snap.manifest.width.clamp(320, 3840)));
+    let fps = opts.fps.map(|f| f.round().clamp(1.0, 60.0) as u32);
+    let started = engine.start_render(&root_str, &out_str, width, fps, start_frame, max_frames, Some("h264"))?;
+    let job_id = started
+        .get("job")
+        .and_then(serde_json::Value::as_i64)
+        .ok_or_else(|| format!("Dolly render did not return a job id: {started}"))?;
+
+    let mut total_frames = max_frames
+        .map(|n| n.max(1) as u32)
+        .unwrap_or_else(|| (snap.manifest.duration_secs * snap.manifest.fps).round().max(1.0) as u32);
+    let mut final_rendered = render_target.to_path_buf();
+    loop {
+        let status = engine.render_status(job_id)?;
+        let state = status.get("state").and_then(serde_json::Value::as_str).unwrap_or("running");
+        if let Some(n) = status.get("frames").or_else(|| status.get("totalFrames")).and_then(serde_json::Value::as_u64) {
+            total_frames = n as u32;
+        }
+        match state {
+            "done" | "completed" => {
+                if let Some(p) = status.get("out").and_then(serde_json::Value::as_str)
+                    && !p.is_empty()
+                {
+                    final_rendered = Path::new(p).to_path_buf();
+                }
+                break;
+            }
+            "failed" | "error" | "cancelled" => {
+                let reason = status.get("error").and_then(serde_json::Value::as_str).unwrap_or("Dolly MP4 render failed");
+                return Err(reason.to_owned());
+            }
+            _ => {
+                #[allow(clippy::disallowed_methods, reason = "blocking C ABI render-status poll on dedicated background thread")]
+                std::thread::sleep(std::time::Duration::from_millis(80));
+            }
+        }
+    }
+
+    if staged_path.is_some() {
+        fs::copy(&final_rendered, out_path)
+            .map_err(|e| format!("failed to copy exported MP4 from {} to {}: {e}", final_rendered.display(), out_path.display()))?;
+    }
+
+    let encoded = fs::read(out_path).map_err(|e| format!("failed to read finished Dolly MP4 {}: {e}", out_path.display()))?;
+    let sha256 = v_dolly::gfx::raster::image_io::sha256_hex(&encoded);
+    Ok(VideoMp4ExportReceipt {
+        bytes: encoded.len(),
+        sha256,
+        frames: total_frames,
+        duration_secs: snap.manifest.duration_secs,
+    })
+}
+
+fn export_dolly_tsx_mp4(
+    root: &Path,
+    snap: &v_dolly::DollyProjectSnapshot,
+    opts: &VideoMp4ExportOptions,
+    out_path: &Path,
+) -> Result<VideoMp4ExportReceipt, String> {
+    export_dolly_tsx_mp4_with_slice(root, snap, opts, out_path, None, None)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -324,5 +435,37 @@ mod tests {
 
         let raw = fs::read(&out_mp4).expect("read exported mp4");
         assert!(raw.len() > 16 && &raw[4..8] == b"ftyp", "exported file must have ISO BMFF ftyp header");
+    }
+
+    #[test]
+    fn p932_asset_code_exports_real_metal_h264_mp4_when_engine_is_present() {
+        let Some(repo_root) = v_dolly::engine::find_dolly_repo_root(None) else {
+            return;
+        };
+        let p932 = repo_root.join("src/projects/P932-asset-code");
+        if !p932.join("project.tsx").is_file() {
+            return;
+        }
+        let snap = v_dolly::scan_project_dir(&p932).expect("scan P932-asset-code");
+        let dir = tempfile::tempdir().expect("tempdir");
+        let out_mp4 = dir.path().join("p932-slice.mp4");
+        let receipt = export_dolly_tsx_mp4_with_slice(
+            &p932,
+            &snap,
+            &VideoMp4ExportOptions {
+                entry: None,
+                fps: Some(30.0),
+                width: Some(640),
+                height: None,
+                dark: false,
+            },
+            &out_mp4,
+            Some(150),
+            Some(20),
+        )
+        .expect("export P932-asset-code to external path");
+        assert!(receipt.bytes > 2048, "expected non-trivial P932 MP4 size, got {}", receipt.bytes);
+        let raw = fs::read(&out_mp4).expect("read rendered P932 mp4");
+        assert_eq!(&raw[4..8], b"ftyp", "P932 MP4 must have valid ISO BMFF ftyp header");
     }
 }

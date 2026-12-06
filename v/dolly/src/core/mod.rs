@@ -18,4 +18,5 @@ pub mod diff;
 #[path = "easing.generated.rs"]
 pub mod easing;
 pub mod frame_order;
+pub mod prefetch;
 pub mod tracks;

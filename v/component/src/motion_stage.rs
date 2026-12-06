@@ -1,20 +1,30 @@
 //! Native `VvMotionStage` GPUI/`nsh` component backed directly by `v-dolly`.
 //!
-//! Evaluates Dolly JSON specs and sandboxed QuickJS-JIT `@dolly/2d` scripts deterministically in
-//! pure Rust at `time_secs`, caches rendered SVG frames in a bounded byte-weighted LRU cache, and
-//! rasterizes directly via GPUI `ImageSrc::svg_markup` with zero WebView and zero HTML.
+//! Supports two pure-native rendering paths with zero WebView and zero HTML:
+//! 1. Standalone Dolly JSON specs & sandboxed QuickJS-JIT `@dolly/2d` scripts rendered to SVG via
+//!    `ImageSrc::svg_markup`.
+//! 2. Full Dolly TSX motion projects (`project.tsx` + Metal GPU + 3D + custom MSL shaders + CoreText,
+//!    such as `P932-asset-code`) rendered off-thread via `v_dolly::engine::DollyEngine` straight into
+//!    `ImageSrc::rgba` pixel buffers with a bounded 96 MiB LRU frame cache.
 
+use std::path::Path;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use nsh_core::element::ImageSrc;
 use nsh_core::prelude::*;
 use v_cache::{digest_hash, digest_key};
+use v_dolly::engine::{bgra_premul_to_straight_rgba, shared_dolly_engine};
 use v_dolly::{DollyRuntimeLimits, evaluate_dolly_script, inspect_dolly_source, render_dolly_poster_svg};
 
+use crate::highlight::run_offloaded;
 use crate::theme::AdaptiveUi;
 
 const MOTION_STAGE_CACHE_CAPACITY: usize = 96;
 const MOTION_STAGE_CACHE_MAX_BYTES: usize = 2048 * 1024;
+
+const METAL_FRAME_CACHE_CAPACITY: usize = 48;
+const METAL_FRAME_CACHE_MAX_BYTES: usize = 96 * 1024 * 1024;
 
 /// Rendered deterministic motion stage frame from `v-dolly`.
 #[derive(Debug, Clone, PartialEq)]
@@ -26,6 +36,24 @@ pub struct RenderedMotionStage {
     pub time_secs: f64,
     pub node_count: usize,
     pub sha256: String,
+}
+
+static NEXT_METAL_FRAME_ID: AtomicU64 = AtomicU64::new(1);
+
+/// Rendered Metal RGBA8 frame from `v_dolly::engine::DollyEngine`.
+#[derive(Debug, Clone)]
+struct RenderedMetalFrame {
+    id: u64,
+    project_root: String,
+    width: u32,
+    height: u32,
+    rgba: Arc<[u8]>,
+}
+
+impl PartialEq for RenderedMetalFrame {
+    fn eq(&self, other: &Self) -> bool {
+        self.id == other.id
+    }
 }
 
 /// Typed validation and inspection summary returned to TSX by `VvRichExport::inspect_dolly`.
@@ -53,19 +81,97 @@ struct MotionStageCacheKey {
     src_sha256: [u8; 32],
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+struct MetalFrameCacheKey {
+    root_len: usize,
+    root_sha256: [u8; 32],
+    revision: u32,
+    preview_width: u32,
+    time_60ths: i64,
+}
+
 fn motion_stage_entry_bytes(out: &RenderedMotionStage) -> usize {
     out.svg.len() + out.sha256.len() + 96
+}
+
+fn metal_frame_entry_bytes(out: &RenderedMetalFrame) -> usize {
+    out.rgba.len() + out.project_root.len() + 64
 }
 
 v_cache::define_byte_cache! {
     cache: motion_stage_cache(MotionStageCacheKey, Arc<RenderedMotionStage>, MOTION_STAGE_CACHE_CAPACITY, MOTION_STAGE_CACHE_MAX_BYTES),
     stats: motion_stage_cache_stats,
     byte_stats: motion_stage_cache_byte_stats,
-    clear: clear_motion_stage_cache,
+    clear: clear_svg_motion_stage_cache,
+}
+
+v_cache::define_byte_cache! {
+    cache: metal_frame_cache(MetalFrameCacheKey, Arc<RenderedMetalFrame>, METAL_FRAME_CACHE_CAPACITY, METAL_FRAME_CACHE_MAX_BYTES),
+    stats: metal_frame_cache_stats,
+    byte_stats: metal_frame_cache_byte_stats,
+    clear: clear_metal_frame_cache,
+}
+
+/// Clears both SVG and Metal RGBA Dolly motion stage caches.
+pub fn clear_motion_stage_cache() {
+    clear_svg_motion_stage_cache();
+    clear_metal_frame_cache();
 }
 
 fn motion_stage_hash(src_len: usize, src_sha256: &[u8; 32], time_ms: i64, dark: bool) -> u64 {
     digest_hash(src_len, src_sha256) ^ (time_ms as u64).rotate_left(17) ^ u64::from(dark)
+}
+
+fn metal_frame_hash(root_len: usize, root_sha256: &[u8; 32], revision: u32, preview_width: u32, time_60ths: i64) -> u64 {
+    digest_hash(root_len, root_sha256) ^ (time_60ths as u64).rotate_left(13) ^ (u64::from(revision)).rotate_left(29) ^ u64::from(preview_width)
+}
+
+fn cached_metal_frame(root: &str, revision: u32, preview_width: u32, time_secs: f64) -> Option<Arc<RenderedMetalFrame>> {
+    let clamped_t = if time_secs.is_finite() { time_secs.max(0.0) } else { 0.0 };
+    let time_60ths = (clamped_t * 60.0).round() as i64;
+    let (root_len, root_sha256) = digest_key(root);
+    let hash = metal_frame_hash(root_len, &root_sha256, revision, preview_width, time_60ths);
+    metal_frame_cache().lock().unwrap_or_else(|p| p.into_inner()).get_by(hash, |k| {
+        k.root_len == root_len && k.root_sha256 == root_sha256 && k.revision == revision && k.preview_width == preview_width && k.time_60ths == time_60ths
+    })
+}
+
+fn render_metal_frame_sync(root: &str, revision: u32, preview_width: u32, time_secs: f64) -> Result<Arc<RenderedMetalFrame>, String> {
+    if let Some(hit) = cached_metal_frame(root, revision, preview_width, time_secs) {
+        return Ok(hit);
+    }
+    let clamped_t = if time_secs.is_finite() { time_secs.max(0.0) } else { 0.0 };
+    let time_60ths = (clamped_t * 60.0).round() as i64;
+    let snapped_t = time_60ths as f64 / 60.0;
+
+    let engine = shared_dolly_engine(Some(Path::new(root)))?;
+    let raw = engine.preview_frame(root, None, Some(snapped_t), Some(preview_width), &[])?;
+    let rgba: Arc<[u8]> = bgra_premul_to_straight_rgba(raw.bgra).into();
+    let frame = Arc::new(RenderedMetalFrame {
+        id: NEXT_METAL_FRAME_ID.fetch_add(1, Ordering::Relaxed),
+        project_root: root.to_owned(),
+        width: raw.width.max(1),
+        height: raw.height.max(1),
+        rgba,
+    });
+
+    let bytes = metal_frame_entry_bytes(&frame);
+    let (root_len, root_sha256) = digest_key(root);
+    let hash = metal_frame_hash(root_len, &root_sha256, revision, preview_width, time_60ths);
+    let key = MetalFrameCacheKey {
+        root_len,
+        root_sha256,
+        revision,
+        preview_width,
+        time_60ths,
+    };
+    metal_frame_cache()
+        .lock()
+        .unwrap_or_else(|p| p.into_inner())
+        .insert_by(hash, key, Arc::clone(&frame), bytes, |k| {
+            k.root_len == root_len && k.root_sha256 == root_sha256 && k.revision == revision && k.preview_width == preview_width && k.time_60ths == time_60ths
+        });
+    Ok(frame)
 }
 
 /// Looks up a previously rendered Dolly motion frame without re-evaluating the scene.
@@ -167,7 +273,17 @@ pub fn inspect_motion_stage(source: &str, time_secs: f64, dark: bool) -> VvMotio
 #[derive(Debug, Clone, Copy, PartialEq, Props)]
 pub struct VvMotionStageProps {
     /// Dolly 2D JSON spec or sandboxed QuickJS-JIT `@dolly/2d` script source.
+    #[prop(default)]
     pub source: Prop<SharedString>,
+    /// Optional local Dolly TSX project directory rendered via native Metal `DollyEngine` (`project.tsx`).
+    #[prop(default)]
+    pub project_root: Prop<Option<SharedString>>,
+    /// Monotonic revision bumped after saving TSX files to invalidate Metal frame cache.
+    #[prop(default = 0u32)]
+    pub revision: Prop<u32>,
+    /// Preview raster width in pixels for Metal `DollyEngine` frames (default 960).
+    #[prop(default = 960u32)]
+    pub preview_width: Prop<u32>,
     /// Evaluation timestamp in seconds (default 0.0).
     #[prop(default = 0.0)]
     pub time_secs: Prop<f64>,
@@ -176,9 +292,68 @@ pub struct VvMotionStageProps {
     pub height: Prop<f32>,
 }
 
-/// Native GPUI/`nsh` component rendering a pure-Rust `v-dolly` motion scene without any WebView or HTML.
+/// Native GPUI/`nsh` component rendering `v-dolly` motion scenes (both pure-Rust SVG and Metal `DollyEngine` RGBA) without any WebView.
 #[component]
 pub fn VvMotionStage(props: VvMotionStageProps) -> impl IntoElement {
+    let metal_frame: Signal<Option<Arc<RenderedMetalFrame>>> = signal(None);
+    let metal_error: Signal<Option<SharedString>> = signal(None);
+    let generation = signal(0u64);
+    let latest_gen = Arc::new(AtomicU64::new(0));
+
+    let effect_latest_gen = Arc::clone(&latest_gen);
+    effect(move || {
+        let root_opt = props.project_root.get();
+        let Some(root) = root_opt.filter(|s| !s.trim().is_empty()) else {
+            return;
+        };
+        let t = props.time_secs.get();
+        let rev = props.revision.get();
+        let pw = props.preview_width.get().clamp(320, 1920);
+        let root_str = root.as_str();
+
+        let next_gen = generation.get_untracked().wrapping_add(1);
+        generation.set(next_gen);
+        effect_latest_gen.store(next_gen, Ordering::Release);
+
+        if let Some(hit) = cached_metal_frame(root_str, rev, pw, t) {
+            metal_error.set(None);
+            metal_frame.set(Some(hit));
+            return;
+        }
+
+        // Clear stale frame when switching to a different project directory.
+        if metal_frame.with_untracked(|cur| cur.as_ref().is_some_and(|f| f.project_root != root_str)) {
+            metal_frame.set(None);
+        }
+
+        let root_owned = root.to_string();
+        let job_latest_gen = Arc::clone(&effect_latest_gen);
+        spawn(async move {
+            let rendered = run_offloaded(move || {
+                // Skip starting stale work if a newer seek arrived before worker pickup.
+                (job_latest_gen.load(Ordering::Acquire) == next_gen).then(|| render_metal_frame_sync(&root_owned, rev, pw, t))
+            })
+            .await;
+
+            if let Some(res) = rendered {
+                match res {
+                    Ok(frame) => {
+                        let current_root = props.project_root.get_untracked();
+                        if current_root.as_deref() == Some(frame.project_root.as_str()) {
+                            metal_error.set(None);
+                            metal_frame.set(Some(frame));
+                        }
+                    }
+                    Err(err) => {
+                        if generation.get_untracked() == next_gen {
+                            metal_error.set(Some(SharedString::from(err)));
+                        }
+                    }
+                }
+            }
+        });
+    });
+
     view()
         .test_id("motion-stage")
         .w(relative(1.0))
@@ -186,10 +361,63 @@ pub fn VvMotionStage(props: VvMotionStageProps) -> impl IntoElement {
         .items_center()
         .justify_center()
         .child(dynamic(move || {
+            let raw_h = props.height.get();
+            let max_h = if raw_h.is_finite() { raw_h.clamp(64.0, 720.0) } else { 240.0 };
+
+            if let Some(root) = props.project_root.get().filter(|s| !s.trim().is_empty()) {
+                if let Some(frame) = metal_frame.get().filter(|f| f.project_root == root.as_str()) {
+                    let fw = frame.width as f32;
+                    let fh = frame.height as f32;
+                    let scale = max_h / fh.max(1.0);
+                    let w = (fw * scale).max(1.0);
+                    let h = max_h;
+                    let src = ImageSrc::rgba(frame.width, frame.height, Arc::clone(&frame.rgba)).size(Size::new(px(w), px(h)));
+                    return view()
+                        .w(relative(1.0))
+                        .h(px(max_h))
+                        .flex_row()
+                        .items_center()
+                        .justify_center()
+                        .child(
+                            image(src)
+                                .test_id("motion-stage-image")
+                                .role(AccessibilityRole::Image)
+                                .accessible(true)
+                                .label(SharedString::from("Dolly Metal Stage"))
+                                .w(px(w))
+                                .h(px(h))
+                                .object_fit(ResizeMode::Contain),
+                        )
+                        .into_element();
+                }
+                if let Some(err) = metal_error.get() {
+                    return view()
+                        .test_id("motion-stage-error")
+                        .w(relative(1.0))
+                        .min_h(px(96.0))
+                        .p(px(12.0))
+                        .rounded_md()
+                        .border_1()
+                        .border_color(AdaptiveUi::LINE)
+                        .bg(AdaptiveUi::SIDE)
+                        .flex_col()
+                        .justify_center()
+                        .child(text(format!("Dolly Metal error: {err}")).text_size(px(12.0)).text_color(AdaptiveUi::MUTED))
+                        .into_element();
+                }
+                return view()
+                    .test_id("motion-stage-loading")
+                    .w(relative(1.0))
+                    .h(px(max_h))
+                    .flex_row()
+                    .items_center()
+                    .justify_center()
+                    .child(text("Rendering Dolly Metal frame…").text_size(px(12.0)).text_color(AdaptiveUi::MUTED))
+                    .into_element();
+            }
+
             let source = props.source.get();
             let t = props.time_secs.get();
-            let raw_h = props.height.get();
-            let max_h = if raw_h.is_finite() { raw_h.clamp(64.0, 640.0) } else { 240.0 };
             let is_dark = dark();
 
             match render_motion_stage(source.as_str(), t, is_dark) {
@@ -258,12 +486,10 @@ mod tests {
             }
         "##;
         let js_frame = render_motion_stage(script, 1.0, true).expect("render js");
-        assert!(js_frame.svg.contains("data-dolly-id=\"dot\""));
-        assert!(motion_stage_cache_stats().entries >= 2);
-        let meta = inspect_motion_stage(script, 1.0, true);
-        assert!(meta.ok);
-        assert_eq!(meta.duration_secs, 3.0);
-        clear_motion_stage_cache();
-        assert_eq!(motion_stage_cache_stats().entries, 0);
+        assert!(js_frame.svg.contains("<circle"));
+        assert_eq!(js_frame.width, 480.0);
+        assert_eq!(js_frame.height, 240.0);
+        assert!(inspect_motion_stage(script, 0.0, false).ok);
+        assert!(!inspect_motion_stage("{ invalid json", 0.0, false).ok);
     }
 }

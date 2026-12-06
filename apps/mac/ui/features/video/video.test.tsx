@@ -50,12 +50,14 @@ function sampleProject(root = "/Users/demo/vibevalley-dev/videos/demo-video", na
     root,
     name,
     hasManifest: true,
+    engineKind: "standalone",
     width: 960,
     height: 540,
     fps: 30,
     durationSecs: 6,
     entry: "scenes/intro.js",
     activeEntry: "scenes/intro.js",
+    audioWav: undefined,
     scenes: [
       { id: "intro", label: "Intro Card", file: "scenes/intro.js", startSecs: 0, durationSecs: 3 },
       { id: "spring", label: "Spring Trio", file: "scenes/spring.js", startSecs: 3, durationSecs: 3 },
@@ -188,4 +190,73 @@ test("regression: /video creates project by name in default location, renders pu
 
   await app.press("id:video-export-svg-btn");
   await fake.pumpUntil(app, () => svgExportCount === 1);
+});
+
+test("regression: /video opens Dolly TSX project (P932-asset-code), seeks continuous scene timeline, and exports MP4", async () => {
+  setLocale("zh");
+  const p932Root = "/Users/demo/dolly/src/projects/P932-asset-code";
+  const p932Proj: HostVideoProject = {
+    root: p932Root,
+    name: "P932-asset-code",
+    hasManifest: true,
+    engineKind: "dollyTsx",
+    width: 1920,
+    height: 1080,
+    fps: 60,
+    durationSecs: 54.0,
+    entry: "project.tsx",
+    activeEntry: "scenes/S010-intro.tsx",
+    audioWav: "/tmp/p932-voice.wav",
+    scenes: [
+      { id: "S010-intro", label: "S010-intro", file: "scenes/S010-intro.tsx", startSecs: 0, durationSecs: 8.5 },
+      { id: "S011-mesh", label: "S011-mesh", file: "scenes/S011-mesh.tsx", startSecs: 8.5, durationSecs: 6.0 },
+    ],
+    audioTracks: [{ id: "audio-1", label: "voice.mp3", file: "assets/voice.mp3", startSecs: 0, gain: 1 }],
+    files: [
+      { path: "project.tsx", name: "project.tsx", kind: "Script", bytes: 1103, modifiedMs: SCENARIO_NOW },
+      { path: "scenes/S010-intro.tsx", name: "S010-intro.tsx", kind: "Script", bytes: 4200, modifiedMs: SCENARIO_NOW },
+      { path: "scenes/S011-mesh.tsx", name: "S011-mesh.tsx", kind: "Script", bytes: 3800, modifiedMs: SCENARIO_NOW },
+      { path: "assets/voice.mp3", name: "voice.mp3", kind: "Audio", bytes: 8_000_000, modifiedMs: SCENARIO_NOW },
+    ],
+  };
+  let mp4ExportCount = 0;
+
+  const fake = fakeHost(scenarios.typical, { route: "/video", locale: "zh" });
+  fake.respond("host.videoDefaultRoot", () => ({
+    root: "/Users/demo/vibevalley-dev/videos",
+    projects: [{ root: p932Root, name: "P932-asset-code", hasManifest: true, modifiedMs: SCENARIO_NOW }],
+  }));
+  fake.respond("host.videoScan", () => p932Proj);
+  fake.respond("host.videoReadFile", (payload: { path: string }) => ({
+    path: payload.path,
+    content: `// ${payload.path}\nexport default {};\n`,
+    bytes: 32,
+  }));
+  fake.respond("host.videoExportMp4", () => {
+    mp4ExportCount += 1;
+    return { saved: true, outPath: `${p932Root}/p932-asset-code.mp4`, bytes: 4_500_000, sha256: "d".repeat(64), frames: 3240, durationSecs: 54 };
+  });
+
+  const app = await open("../../app/main.tsx", {
+    width: 1280,
+    height: 860,
+    colorScheme: "light",
+    platform: "macos",
+    clock: { time: SCENARIO_NOW },
+    host: fake.options,
+  });
+
+  await fake.pumpUntil(app, () => app.count("id:video-empty-recent-P932-asset-code") === 1);
+  await app.press("id:video-empty-recent-P932-asset-code");
+
+  await fake.pumpUntil(app, () => app.count("id:video-metal-badge") === 1 && app.count("id:video-track-scene-S011-mesh") === 1);
+  expect(app.texts()).toContain("Metal");
+  expect(app.texts()).toContain("1920×1080 · 60fps");
+
+  // Clicking a scene in continuous timeline seeks playhead to scene.startSecs (8.5s -> 00:08.30 at 60fps) and loads its TSX file.
+  await app.press("id:video-track-scene-S011-mesh");
+  await fake.pumpUntil(app, () => app.texts().includes("scenes/S011-mesh.tsx") && app.texts().some((txt) => txt.includes("00:08.30")));
+
+  await app.press("id:video-export-mp4-btn");
+  await fake.pumpUntil(app, () => mp4ExportCount === 1);
 });

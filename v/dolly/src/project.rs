@@ -14,6 +14,17 @@ const MAX_TEXT_FILE_BYTES: u64 = 2 * 1024 * 1024;
 const MAX_SCAN_DEPTH: usize = 4;
 const MAX_SCAN_FILES: usize = 512;
 
+/// Runtime backend used to evaluate and render a local Dolly video project.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum DollyProjectEngineKind {
+    /// Lightweight standalone `dolly.json` + JS/JSON poster/motion scenes (`rquickjs` + `resvg`).
+    #[default]
+    Standalone,
+    /// Full Dolly TypeScript/TSX motion project (`project.tsx` + Metal GPU + 3D + Web Audio via `libDollyEngine.dylib`).
+    DollyTsx,
+}
+
 /// Classification of a file inside a local Dolly project directory.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -122,13 +133,17 @@ pub struct DollyProjectSnapshot {
     pub root: String,
     pub name: String,
     pub has_manifest: bool,
+    #[serde(default)]
+    pub engine_kind: DollyProjectEngineKind,
     pub manifest: DollyProjectManifest,
     pub files: Vec<DollyProjectFile>,
     pub active_entry: Option<String>,
+    #[serde(default)]
+    pub audio_wav: Option<String>,
 }
 
 fn classify_file(rel: &str) -> DollyProjectFileKind {
-    if rel == "dolly.json" {
+    if rel == "dolly.json" || rel == "project.meta" {
         return DollyProjectFileKind::Manifest;
     }
     let ext = Path::new(rel)
@@ -137,10 +152,11 @@ fn classify_file(rel: &str) -> DollyProjectFileKind {
         .map(str::to_ascii_lowercase)
         .unwrap_or_default();
     match ext.as_str() {
-        "js" | "mjs" | "cjs" | "ts" => DollyProjectFileKind::Script,
+        "meta" => DollyProjectFileKind::Manifest,
+        "js" | "mjs" | "cjs" | "ts" | "tsx" => DollyProjectFileKind::Script,
         "json" => DollyProjectFileKind::Spec,
         "wav" | "mp3" | "m4a" | "ogg" | "flac" => DollyProjectFileKind::Audio,
-        "png" | "jpg" | "jpeg" | "webp" | "svg" | "mp4" | "mov" => DollyProjectFileKind::Asset,
+        "png" | "jpg" | "jpeg" | "webp" | "svg" | "mp4" | "mov" | "ttf" | "otf" | "metal" => DollyProjectFileKind::Asset,
         _ => DollyProjectFileKind::Other,
     }
 }
@@ -251,6 +267,18 @@ pub fn scan_project_dir(root: &Path) -> Result<DollyProjectSnapshot, String> {
     files.sort_by(|a, b| a.kind.cmp(&b.kind).then_with(|| a.path.cmp(&b.path)));
 
     let manifest_path = canon_root.join("dolly.json");
+    let tsx_entry = if canon_root.join("project.tsx").is_file() {
+        Some("project.tsx")
+    } else if canon_root.join("project.ts").is_file() {
+        Some("project.ts")
+    } else {
+        None
+    };
+
+    if let Some(entry_file) = tsx_entry {
+        return scan_dolly_tsx_project(&canon_root, &folder_name, entry_file, files);
+    }
+
     let (has_manifest, manifest) = if manifest_path.is_file() {
         let raw = fs::read_to_string(&manifest_path).map_err(|e| format!("failed to read dolly.json: {e}"))?;
         let parsed: DollyProjectManifest = serde_json::from_str(&raw).map_err(|e| format!("invalid dolly.json: {e}"))?;
@@ -321,9 +349,124 @@ pub fn scan_project_dir(root: &Path) -> Result<DollyProjectSnapshot, String> {
             manifest.name.clone()
         },
         has_manifest,
+        engine_kind: DollyProjectEngineKind::Standalone,
         manifest,
         files,
         active_entry,
+        audio_wav: None,
+    })
+}
+
+fn match_scene_source_file(scene_name: &str, files: &[DollyProjectFile], fallback: &str) -> String {
+    let lower = scene_name.to_ascii_lowercase();
+    for f in files.iter().filter(|f| f.kind == DollyProjectFileKind::Script) {
+        let stem = Path::new(&f.name).file_stem().and_then(|s| s.to_str()).unwrap_or_default().to_ascii_lowercase();
+        if stem == lower || f.path.eq_ignore_ascii_case(&format!("scenes/{scene_name}.tsx")) || f.path.eq_ignore_ascii_case(&format!("scenes/{scene_name}.ts"))
+        {
+            return f.path.clone();
+        }
+    }
+    fallback.to_owned()
+}
+
+fn scan_dolly_tsx_project(canon_root: &Path, folder_name: &str, entry_file: &str, files: Vec<DollyProjectFile>) -> Result<DollyProjectSnapshot, String> {
+    let root_str = canon_root.display().to_string();
+    let audio_tracks: Vec<DollyAudioTrackEntry> = files
+        .iter()
+        .filter(|f| f.kind == DollyProjectFileKind::Audio)
+        .enumerate()
+        .map(|(i, f)| DollyAudioTrackEntry {
+            id: format!("audio-{}", i + 1),
+            label: f.name.clone(),
+            file: f.path.clone(),
+            start_secs: 0.0,
+            gain: 1.0,
+        })
+        .collect();
+
+    let mut width = 1920u32;
+    let mut height = 1080u32;
+    let mut fps = 60.0f64;
+    let mut duration_secs = 10.0f64;
+    let mut scenes: Vec<DollySceneEntry> = Vec::new();
+    let mut audio_wav: Option<String> = None;
+
+    if let Ok(engine) = crate::engine::shared_dolly_engine(Some(canon_root)) {
+        if let Ok(info) = engine.preview_info(&root_str, Some(960)) {
+            if info.width > 0 {
+                width = info.width;
+            }
+            if info.height > 0 {
+                height = info.height;
+            }
+            if info.fps > 0 {
+                fps = info.fps as f64;
+            }
+            if info.seconds > 0.0 {
+                duration_secs = info.seconds;
+            }
+            for (idx, band) in info.scenes.into_iter().enumerate() {
+                let id = if band.name.trim().is_empty() {
+                    format!("scene-{}", idx + 1)
+                } else {
+                    band.name.clone()
+                };
+                let file = match_scene_source_file(&id, &files, entry_file);
+                scenes.push(DollySceneEntry {
+                    id: id.clone(),
+                    label: id,
+                    file,
+                    start_secs: band.start,
+                    duration_secs: band.duration,
+                });
+            }
+        }
+        if let Ok(audio) = engine.preview_audio(&root_str, None)
+            && audio.has_sound
+        {
+            audio_wav = audio.wav;
+        }
+    }
+
+    if scenes.is_empty() {
+        let mut cursor = 0.0;
+        for f in files.iter().filter(|f| f.kind == DollyProjectFileKind::Script && f.path.starts_with("scenes/")) {
+            let stem = Path::new(&f.name).file_stem().and_then(|s| s.to_str()).unwrap_or(&f.name).to_owned();
+            scenes.push(DollySceneEntry {
+                id: stem.clone(),
+                label: stem,
+                file: f.path.clone(),
+                start_secs: cursor,
+                duration_secs: 3.0,
+            });
+            cursor += 3.0;
+        }
+        if cursor > 0.0 {
+            duration_secs = cursor;
+        }
+    }
+
+    let active_entry = scenes.first().map(|s| s.file.clone()).or_else(|| Some(entry_file.to_owned()));
+
+    Ok(DollyProjectSnapshot {
+        root: root_str,
+        name: folder_name.to_owned(),
+        has_manifest: true,
+        engine_kind: DollyProjectEngineKind::DollyTsx,
+        manifest: DollyProjectManifest {
+            version: 1,
+            name: folder_name.to_owned(),
+            width,
+            height,
+            fps,
+            duration_secs,
+            entry: entry_file.to_owned(),
+            scenes,
+            audio_tracks,
+        },
+        files,
+        active_entry,
+        audio_wav,
     })
 }
 
@@ -686,5 +829,23 @@ mod tests {
         assert!(listed.iter().any(|p| p.name == "Product Reel 2"));
 
         let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn scan_project_dir_detects_real_dolly_tsx_p932_asset_code() {
+        let Some(repo_root) = crate::engine::find_dolly_repo_root(None) else {
+            return;
+        };
+        let p932 = repo_root.join("src/projects/P932-asset-code");
+        if !p932.join("project.tsx").is_file() {
+            return;
+        }
+        let snap = scan_project_dir(&p932).expect("scan P932-asset-code");
+        assert_eq!(snap.engine_kind, DollyProjectEngineKind::DollyTsx);
+        assert!(snap.has_manifest);
+        assert!(snap.manifest.scenes.len() >= 12);
+        assert!(snap.manifest.duration_secs > 10.0);
+        assert!(snap.audio_wav.is_some());
+        assert!(snap.files.iter().any(|f| f.path == "project.tsx"));
     }
 }

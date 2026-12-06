@@ -872,6 +872,15 @@ crate::wire_types! {
         pub git: bool,
     }
 
+    /// Runtime backend used to evaluate and render a local Dolly video project.
+    #[derive(Default, Eq)]
+    #[serde(rename_all = "camelCase")]
+    pub enum HostVideoEngineKind {
+        #[default]
+        Standalone,
+        DollyTsx,
+    }
+
     /// Classification of a file inside a local Dolly video project folder.
     #[derive(Default, Eq)]
     pub enum HostVideoFileKind {
@@ -920,12 +929,16 @@ crate::wire_types! {
         pub root: String,
         pub name: String,
         pub has_manifest: bool,
+        #[serde(default)]
+        pub engine_kind: HostVideoEngineKind,
         pub width: u32,
         pub height: u32,
         pub fps: f64,
         pub duration_secs: f64,
         pub entry: String,
         pub active_entry: Option<String>,
+        #[serde(default)]
+        pub audio_wav: Option<String>,
         pub scenes: Vec<HostVideoSceneEntry>,
         pub audio_tracks: Vec<HostVideoAudioTrack>,
         pub files: Vec<HostVideoProjectFile>,
@@ -1784,6 +1797,7 @@ crate::typescript::module! {
     QrMatrix,
     HostLocalFile,
     HostLocalFolder,
+    HostVideoEngineKind,
     HostVideoFileKind,
     HostVideoSceneEntry,
     HostVideoAudioTrack,
