@@ -16,6 +16,7 @@ use super::shared::{
     EmptyArgs, IssueFields, LooseIdArgs, OneOrMany, ToolApiExt, ToolDisplayExt, given, issue_update_input, lenient_id, parse_priority_opt, parse_status,
     parse_status_opt, repo_health_str,
 };
+use super::toolset::is_user_execution_session;
 use crate::agent::profile::text;
 use crate::agent::runtime::{Report, ReportQuestion, ReportStatus, RunMode};
 use crate::issue::ChildDraft;
@@ -62,8 +63,28 @@ async fn authorize_orchestrator(f: &ToolRegistry, route: &Route, tier: AuthTier)
 async fn authorize_who(f: &ToolRegistry, who: &Who, tier: AuthTier) -> Result<(), String> {
     match who {
         Who::Orchestrator(route) => authorize_orchestrator(f, route, tier).await,
+        Who::Helper { session, mode } if is_user_execution_session(session, *mode) => Ok(()),
         Who::Helper { .. } | Who::LocalReadOnly => Err(replies().issue.auth_helper_denied.clone()),
     }
+}
+
+async fn infer_session_repo(f: &ToolRegistry, session: &vibevalley_protocol::Session) -> Option<String> {
+    if let Some(repo) = session.repo_name().map(str::trim).filter(|r| !r.is_empty()) {
+        return Some(repo.to_owned());
+    }
+    let cwd = session.cwd.as_deref().map(str::trim).filter(|c| !c.is_empty())?;
+    let cwd_path = std::path::Path::new(cwd);
+    if let Some(exact) = f.repo.name_for_path(cwd_path).await {
+        return Some(exact);
+    }
+    let canon_cwd = tokio::fs::canonicalize(cwd_path).await.unwrap_or_else(|_| cwd_path.to_path_buf());
+    f.repo
+        .list()
+        .await
+        .into_iter()
+        .filter(|folder| canon_cwd.starts_with(&folder.path))
+        .max_by_key(|folder| folder.path.as_os_str().len())
+        .map(|folder| folder.name)
 }
 
 #[derive(Deserialize, JsonSchema)]
@@ -212,7 +233,12 @@ pub(super) struct CommentArgs {
     text: String,
 }
 
-pub(super) async fn comment(f: &ToolRegistry, _: &Who, a: CommentArgs) -> Result<String, String> {
+pub(super) async fn comment(f: &ToolRegistry, who: &Who, a: CommentArgs) -> Result<String, String> {
+    match who {
+        Who::Orchestrator(_) => {}
+        Who::Helper { session, mode } if is_user_execution_session(session, *mode) => {}
+        Who::Helper { .. } | Who::LocalReadOnly => return Err(replies().issue.auth_helper_denied.clone()),
+    }
     let item = match f.issue(&a.id).await {
         Ok(i) => i,
         Err(why) => return Ok(why),
@@ -382,14 +408,17 @@ pub(super) async fn status(f: &ToolRegistry, who: &Who, a: StatusArgs) -> Result
         Ok(None) => {}
         Err(why) => return Ok(render(&rep.status_failed, &[("why", &why)])),
     }
-    if let Who::Orchestrator(route) = who
-        && route.user
-        && to == IssueStatus::Todo
-        && item.mandate.strength == MandateStrength::Inferred
-    {
-        let mut upgraded = IssueMandate::explicit(&route.envelope, item.mandate.auto_submit_pr);
-        upgraded.max_bot_review_rounds = item.mandate.max_bot_review_rounds;
-        let _ = f.issue.set_mandate(&item.id, upgraded).await;
+    if to == IssueStatus::Todo && item.mandate.strength == MandateStrength::Inferred {
+        let upgrade_envelope = match who {
+            Who::Orchestrator(route) if route.user => Some(route.envelope.clone()),
+            Who::Helper { session, mode } if is_user_execution_session(session, *mode) => Some(format!("session:{}", session.id)),
+            _ => None,
+        };
+        if let Some(envelope) = upgrade_envelope {
+            let mut upgraded = IssueMandate::explicit(&envelope, item.mandate.auto_submit_pr);
+            upgraded.max_bot_review_rounds = item.mandate.max_bot_review_rounds;
+            let _ = f.issue.set_mandate(&item.id, upgraded).await;
+        }
     }
     Ok(match f.issue.status_from_input(&req).await.tool_msg() {
         Ok(done) => {
@@ -426,26 +455,34 @@ pub(super) struct CreateArgs {
 
 pub(super) async fn create(f: &ToolRegistry, who: &Who, a: CreateArgs) -> Result<String, String> {
     let rep = &replies().issue;
-    let Who::Orchestrator(route) = who else {
-        return Err(rep.create_helper_denied.clone());
-    };
     if a.start && a.draft {
         return Ok(rep.create_start_and_draft_conflict.clone());
     }
-    if a.start || a.draft {
-        authorize_orchestrator(f, route, AuthTier::CreateAndStart).await?;
-    }
-    if a.auto_submit_pr == Some(true) && !route.user {
-        return Err(rep.create_auto_pr_denied.clone());
-    }
-    let mandate = if route.user {
-        IssueMandate::explicit(&route.envelope, a.auto_submit_pr == Some(true))
-    } else if is_approved_cron(f, route).await {
-        IssueMandate::explicit(&format!("cron:{}", route.cron_id.as_deref().unwrap_or("")), false)
-    } else {
-        IssueMandate::inferred(&route.envelope)
+    let (mandate, default_channel_id, session_default_repo) = match who {
+        Who::Orchestrator(route) => {
+            if a.start || a.draft {
+                authorize_orchestrator(f, route, AuthTier::CreateAndStart).await?;
+            }
+            if a.auto_submit_pr == Some(true) && !route.user {
+                return Err(rep.create_auto_pr_denied.clone());
+            }
+            let mandate = if route.user {
+                IssueMandate::explicit(&route.envelope, a.auto_submit_pr == Some(true))
+            } else if is_approved_cron(f, route).await {
+                IssueMandate::explicit(&format!("cron:{}", route.cron_id.as_deref().unwrap_or("")), false)
+            } else {
+                IssueMandate::inferred(&route.envelope)
+            };
+            (mandate, route.channel.clone(), None)
+        }
+        Who::Helper { session, mode } if is_user_execution_session(session, *mode) => {
+            let mandate = IssueMandate::explicit(&format!("session:{}", session.id), a.auto_submit_pr == Some(true));
+            let repo = infer_session_repo(f, session).await;
+            (mandate, f.chat.default_channel(), repo)
+        }
+        Who::Helper { .. } | Who::LocalReadOnly => return Err(rep.create_helper_denied.clone()),
     };
-    let mut channel = f.chat.top_of(&route.channel);
+    let mut channel = f.chat.top_of(&default_channel_id);
     if let Some(name) = given(&a.channel) {
         match f.chat.channel_by_name(name) {
             Some(c) => channel = c,
@@ -465,6 +502,7 @@ pub(super) async fn create(f: &ToolRegistry, who: &Who, a: CreateArgs) -> Result
     req.auto_submit_pr = a.auto_submit_pr;
     match explicit_repo {
         Some(r) => req.repo = Some(r),
+        None if session_default_repo.is_some() => req.repo = session_default_repo,
         None if !channel.repo.is_empty() => req.repo = Some(channel.repo.clone()),
         None if a.start => return Ok(render(&rep.create_no_default_repo, &[("channel", &channel.name)])),
         None => {}
