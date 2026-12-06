@@ -6336,6 +6336,7 @@ export const SessionStopInput = z.object({
 export const SessionListInput = z.object({
   profile: z.exactOptional(z.string()),
   controller: z.exactOptional(SessionController),
+  limit: z.exactOptional(z.number()),
 }) satisfies Codec<T.SessionListInput>;
 export const SessionGetInput = z.object({
   id: z.string(),
@@ -6346,6 +6347,7 @@ export const SessionEventListInput = z.object({
   beforeSeq: z.exactOptional(z.number()),
   afterSeq: z.exactOptional(z.number()),
   limit: z.exactOptional(z.number()),
+  recentRuns: z.exactOptional(z.number()),
 }) satisfies Codec<T.SessionEventListInput>;
 export const ActivityStep = z.object({
   step: SessionEvent,

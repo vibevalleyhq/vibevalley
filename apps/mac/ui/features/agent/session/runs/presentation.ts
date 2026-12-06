@@ -20,7 +20,7 @@ export const markWrongOf =
     api.session.eval.create({ id, on, want });
 
 const sessionsListEndpoint = defineEndpointQuery("session.list", retryRead);
-export const allSessionsQuery = () => sessionsListEndpoint({});
+export const allSessionsQuery = () => sessionsListEndpoint({ limit: 80 });
 
 export function scopeLabel(scope: RunsScope): string {
   switch (scope) {

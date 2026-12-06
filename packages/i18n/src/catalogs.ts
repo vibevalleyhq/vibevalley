@@ -3294,9 +3294,6 @@ export const catalogs = {
         tabs: "主助手的",
         heard: "收到",
         quiet: "主助手还没开过口。",
-        trajectory: "主助手每一轮的经过",
-        about:
-          "它收到的话、调的每个工具（点一行看参数和结果）、它说的话。新的在下面，一直留着最近的 1000 步。哪一轮做错了，在它收到的话上点「这一轮做错了」，写一句应该怎样，存成一条评测。",
       },
       approval: { title: "待审批的工具调用", allow: "允许这次调用", deny: "拒绝这次调用", unavailable: "读不到待审批的工具调用：{why}", retry: "重试" },
     },
@@ -3906,6 +3903,18 @@ export const catalogs = {
         contextUpdate: "状态上下文更新",
         expandAll: "全部展开",
         collapseAll: "全部收起",
+        recentHint: "仅显示最近 {n} 轮",
+        loadOlder: "加载更早 {n} 轮",
+        loadingOlder: "正在加载更早轮次…",
+        timeline: "时间轴",
+        jumpError: "定位错误",
+        copy: "复制",
+        markWrong: "标记偏差",
+        markWrongTitle: "记录主助手偏差",
+        markWrongHint: "说明它这一步本来应该怎么做…",
+        markWrongSaved: "已记入评测样例",
+        toolsCount: "{n} 工具",
+        kind: { asked: "提问", reply: "回复", thought: "思考", tool: "工具", error: "出错", status: "状态", turn: "轮次" },
       },
       hub: {
         more: "更多操作",
@@ -3926,6 +3935,11 @@ export const catalogs = {
         openIssue: "看工单",
         openProfile: "看角色",
         orchestratorRole: "主助手",
+        sectionActive: "进行中",
+        sectionAssistants: "常驻主助手",
+        sectionRecent: "最近运行",
+        showOlder: "展开更早 {n} 条",
+        hideOlder: "仅看最近",
         status: {
           working: "进行中",
           listening: "在线",
@@ -8171,9 +8185,6 @@ export const catalogs = {
         tabs: "The assistant's",
         heard: "Heard",
         quiet: "The assistant has not spoken yet.",
-        trajectory: "Each of the assistant's rounds",
-        about:
-          'What it heard, every tool it called (click a row for the arguments and the result), what it said. Newest at the bottom; the last 1000 steps are kept. When a round went wrong, click "This round went wrong" on what it heard, write what it should have done, and it is kept as an eval.',
       },
       approval: {
         title: "Tool calls awaiting approval",
@@ -8809,6 +8820,18 @@ export const catalogs = {
         contextUpdate: "Context snapshot",
         expandAll: "Expand all",
         collapseAll: "Collapse all",
+        recentHint: "Latest {n, plural, one {# round} other {# rounds}}",
+        loadOlder: "Load {n} earlier rounds",
+        loadingOlder: "Loading earlier rounds…",
+        timeline: "Timeline",
+        jumpError: "Jump to error",
+        copy: "Copy",
+        markWrong: "Mark wrong",
+        markWrongTitle: "Record assistant correction",
+        markWrongHint: "Describe what the assistant should have done…",
+        markWrongSaved: "Saved to eval cases",
+        toolsCount: "{n, plural, one {# tool} other {# tools}}",
+        kind: { asked: "Prompt", reply: "Reply", thought: "Thought", tool: "Tool", error: "Error", status: "Status", turn: "Round" },
       },
       hub: {
         more: "More actions",
@@ -8829,6 +8852,11 @@ export const catalogs = {
         openIssue: "Open ticket",
         openProfile: "Open profile",
         orchestratorRole: "Assistant",
+        sectionActive: "Active",
+        sectionAssistants: "Assistants",
+        sectionRecent: "Recent",
+        showOlder: "Show {n} older runs",
+        hideOlder: "Recent only",
         status: {
           working: "Working",
           listening: "Online",
@@ -13076,7 +13104,6 @@ export interface Messages {
   "web.orchestrator.looks.grandpa.name": undefined;
   "web.orchestrator.looks.robot.blurb": undefined;
   "web.orchestrator.looks.robot.name": undefined;
-  "web.orchestrator.orchestrator.about": undefined;
   "web.orchestrator.orchestrator.all": undefined;
   "web.orchestrator.orchestrator.heard": undefined;
   "web.orchestrator.orchestrator.intro": undefined;
@@ -13087,7 +13114,6 @@ export interface Messages {
   "web.orchestrator.orchestrator.tab.voice": undefined;
   "web.orchestrator.orchestrator.tabs": undefined;
   "web.orchestrator.orchestrator.title": undefined;
-  "web.orchestrator.orchestrator.trajectory": undefined;
   "web.provider.adapted": undefined;
   "web.provider.add": undefined;
   "web.provider.addConnection": undefined;
@@ -13623,6 +13649,7 @@ export interface Messages {
   "web.session.hub.emptyFiltered": undefined;
   "web.session.hub.filterAgent": { readonly name: string | number };
   "web.session.hub.filterIssue": { readonly label: string | number };
+  "web.session.hub.hideOlder": undefined;
   "web.session.hub.list": undefined;
   "web.session.hub.more": undefined;
   "web.session.hub.openIssue": undefined;
@@ -13652,6 +13679,10 @@ export interface Messages {
   "web.session.hub.scopeLabel": undefined;
   "web.session.hub.search": undefined;
   "web.session.hub.searchHint": undefined;
+  "web.session.hub.sectionActive": undefined;
+  "web.session.hub.sectionAssistants": undefined;
+  "web.session.hub.sectionRecent": undefined;
+  "web.session.hub.showOlder": { readonly n: string | number };
   "web.session.hub.status.closed": undefined;
   "web.session.hub.status.done": undefined;
   "web.session.hub.status.failed": undefined;
@@ -13741,27 +13772,45 @@ export interface Messages {
   "web.session.trajectory.cacheHit": { readonly pct: string | number };
   "web.session.trajectory.collapseAll": undefined;
   "web.session.trajectory.contextUpdate": undefined;
+  "web.session.trajectory.copy": undefined;
   "web.session.trajectory.earlier": undefined;
   "web.session.trajectory.expandAll": undefined;
   "web.session.trajectory.hired": { readonly ago: string | number };
   "web.session.trajectory.hiredAndLeft": { readonly hired: string | number; readonly left: string | number };
   "web.session.trajectory.input": undefined;
+  "web.session.trajectory.jumpError": undefined;
+  "web.session.trajectory.kind.asked": undefined;
+  "web.session.trajectory.kind.error": undefined;
+  "web.session.trajectory.kind.reply": undefined;
+  "web.session.trajectory.kind.status": undefined;
+  "web.session.trajectory.kind.thought": undefined;
+  "web.session.trajectory.kind.tool": undefined;
+  "web.session.trajectory.kind.turn": undefined;
   "web.session.trajectory.lane.asked": undefined;
   "web.session.trajectory.lane.model": undefined;
   "web.session.trajectory.lane.tool": undefined;
   "web.session.trajectory.laneNoModel": undefined;
   "web.session.trajectory.laneNoTool": undefined;
+  "web.session.trajectory.loadOlder": { readonly n: string | number };
+  "web.session.trajectory.loadingOlder": undefined;
+  "web.session.trajectory.markWrong": undefined;
+  "web.session.trajectory.markWrongHint": undefined;
+  "web.session.trajectory.markWrongSaved": undefined;
+  "web.session.trajectory.markWrongTitle": undefined;
   "web.session.trajectory.modelTime": { readonly took: string | number };
   "web.session.trajectory.noMatch": undefined;
   "web.session.trajectory.output": undefined;
   "web.session.trajectory.quiet": undefined;
+  "web.session.trajectory.recentHint": { readonly n: number };
   "web.session.trajectory.run": { readonly n: string | number };
   "web.session.trajectory.runs": { readonly n: number };
   "web.session.trajectory.search": undefined;
   "web.session.trajectory.searchHint": undefined;
   "web.session.trajectory.steps": { readonly n: number };
+  "web.session.trajectory.timeline": undefined;
   "web.session.trajectory.tokens": { readonly input: string | number; readonly output: string | number };
   "web.session.trajectory.toolTime": { readonly took: string | number };
+  "web.session.trajectory.toolsCount": { readonly n: number };
   "web.setting.about.check": undefined;
   "web.setting.about.checking": undefined;
   "web.setting.about.cli": undefined;

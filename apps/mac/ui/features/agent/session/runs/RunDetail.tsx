@@ -8,18 +8,21 @@ import { ConfirmButton } from "../../../../design/ConfirmButton";
 import { useCopy } from "../../../../design/copy";
 import { AgentFace, OrchestratorFace } from "../../../../design/domain/Face";
 import { Icon } from "../../../../design/Icon";
+import { Quiet } from "../../../../design/layout";
 import { MoreMenu, type MoreItem } from "../../../../design/MoreMenu";
 import { Dot } from "../../../../design/Tag";
 import { Bubble } from "../../../../design/Tip";
 import { toast } from "../../../../design/toasts";
 import { createAct } from "../../../../infra/act";
 import { api, background } from "../../../../infra/api";
-import { spentText, formatTokens, singleLine } from "../../../../infra/base/format";
+import { spentText, formatTokens } from "../../../../infra/base/format";
 import { mutateEndpoint, ready, resourceTag, useQueryClient, useRuntimes } from "../../../../infra/query";
 import { createEffect, createMemo } from "../../../../infra/solid";
-import { createSessionProjection } from "../events";
+import { createSessionTrajectory } from "../events";
+import { DEFAULT_RECENT_RUNS } from "../runs";
 import { isRecoverableRun, type RunEntry, runStatusOf, runTelemetryOf, supportsCodeMode, supportsManualCompaction } from "../runsView";
-import { TrajectoryLog } from "../Trajectory";
+import { SubagentProgress } from "../SubagentProgress";
+import { Trajectory } from "../Trajectory";
 import { entryName, entryTiming, lastUserPromptOf, markWrongOf, type RunApprovals, statusMeta } from "./presentation";
 import { CodeModeDialog, RerunDialog } from "./RunDialogs";
 import { ContextSaturationMeter } from "./RunListRow";
@@ -46,7 +49,7 @@ export function RunDetail(props: {
       await client.invalidateTags([resourceTag.sessions()]);
     });
   };
-  const proj = createSessionProjection(
+  const { state: proj, loadOlder } = createSessionTrajectory(
     () => props.entry.id,
     () => true,
   );
@@ -297,37 +300,26 @@ export function RunDetail(props: {
             }}
           </If>
           <View class="min-h-0 flex-1">
+            <If when={props.entry.kind === "worker" ? (props.entry.live ?? props.entry.session).subagents : undefined}>
+              {(progress) => <SubagentProgress session={props.entry.id} progress={progress()} now={props.now} />}
+            </If>
             <If
-              when={props.entry.kind === "orchestrator"}
+              when={steps().length > 0}
               else={
-                <If when={props.entry.kind === "worker" ? props.entry : undefined}>
-                  {(w) => (
-                    <TrajectoryLog
-                      id={w().id}
-                      working={w().active}
-                      subagents={(w().live ?? w().session).subagents}
-                      title={(() => {
-                        const entry = w();
-                        return entry.issue
-                          ? `#${entry.issue.number} ${entry.issue.title}`
-                          : entry.session.brief
-                            ? singleLine(entry.session.brief).trim()
-                            : entryName(entry);
-                      })()}
-                      about={w().session.brief || undefined}
-                    />
-                  )}
-                </If>
+                <View class="py-4">
+                  <Quiet>{props.entry.kind === "orchestrator" ? t("web.orchestrator.orchestrator.quiet") : t("web.session.trajectory.quiet")}</Quiet>
+                </View>
               }
             >
-              <TrajectoryLog
-                id={props.entry.id}
+              <Trajectory
+                trajectory={proj().trajectory}
+                hasMore={proj().hasMore}
+                loadingMore={proj().loadingMore}
+                onLoadOlder={() => loadOlder(DEFAULT_RECENT_RUNS)}
+                now={props.now}
+                asked={props.entry.kind === "orchestrator" ? t("web.orchestrator.orchestrator.heard") : undefined}
                 working={props.entry.active}
-                asked={t("web.orchestrator.orchestrator.heard")}
-                empty={t("web.orchestrator.orchestrator.quiet")}
-                title={t("web.orchestrator.orchestrator.trajectory")}
-                about={t("web.orchestrator.orchestrator.about")}
-                onMarkWrong={markWrongOf(props.entry.id)}
+                onMarkWrong={props.entry.kind === "orchestrator" ? markWrongOf(props.entry.id) : undefined}
               />
             </If>
           </View>

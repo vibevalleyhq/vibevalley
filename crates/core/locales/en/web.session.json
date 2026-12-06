@@ -85,7 +85,27 @@
     "hiredAndLeft": "took the ticket {hired} · left {left}",
     "contextUpdate": "Context snapshot",
     "expandAll": "Expand all",
-    "collapseAll": "Collapse all"
+    "collapseAll": "Collapse all",
+    "recentHint": "Latest {n, plural, one {# round} other {# rounds}}",
+    "loadOlder": "Load {n} earlier rounds",
+    "loadingOlder": "Loading earlier rounds…",
+    "timeline": "Timeline",
+    "jumpError": "Jump to error",
+    "copy": "Copy",
+    "markWrong": "Mark wrong",
+    "markWrongTitle": "Record assistant correction",
+    "markWrongHint": "Describe what the assistant should have done…",
+    "markWrongSaved": "Saved to eval cases",
+    "toolsCount": "{n, plural, one {# tool} other {# tools}}",
+    "kind": {
+      "asked": "Prompt",
+      "reply": "Reply",
+      "thought": "Thought",
+      "tool": "Tool",
+      "error": "Error",
+      "status": "Status",
+      "turn": "Round"
+    }
   },
   "hub": {
     "more": "More actions",
@@ -111,6 +131,11 @@
     "openIssue": "Open ticket",
     "openProfile": "Open profile",
     "orchestratorRole": "Assistant",
+    "sectionActive": "Active",
+    "sectionAssistants": "Assistants",
+    "sectionRecent": "Recent",
+    "showOlder": "Show {n} older runs",
+    "hideOlder": "Recent only",
     "status": {
       "working": "Working",
       "listening": "Online",

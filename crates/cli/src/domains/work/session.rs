@@ -150,7 +150,19 @@ fn event_line(event: &SessionEvent) -> String {
 
 pub async fn run(client: &Client, cmd: SessionCmd) -> Done {
     match cmd.action {
-        SessionAction::List { profile } => list_op::<ops::SessionList, _>(client, &SessionListInput { profile, controller: None }, "", session_line).await,
+        SessionAction::List { profile } => {
+            list_op::<ops::SessionList, _>(
+                client,
+                &SessionListInput {
+                    profile,
+                    controller: None,
+                    limit: None,
+                },
+                "",
+                session_line,
+            )
+            .await
+        }
         SessionAction::Show { session } => {
             call_op::<ops::SessionGet>(client, &SessionGetInput { id: session }, |s| {
                 [
@@ -178,6 +190,7 @@ pub async fn run(client: &Client, cmd: SessionCmd) -> Done {
                 before_seq: before,
                 after_seq: after,
                 limit,
+                recent_runs: None,
             };
             call_op::<ops::SessionEventList>(client, &req, |p| {
                 let mut lines: Vec<String> = p.events.iter().map(event_line).collect();
