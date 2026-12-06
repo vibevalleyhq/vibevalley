@@ -148,6 +148,18 @@ pub struct Account {
     pub key: String,
 }
 
+impl std::fmt::Debug for Account {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Account")
+            .field("connection", &self.connection)
+            .field("revision", &self.revision)
+            .field("model", &self.model)
+            .field("fingerprint", &self.fingerprint)
+            .field("key", &"[REDACTED]")
+            .finish()
+    }
+}
+
 pub fn fingerprint(key: &str) -> String {
     v_core::crypt::sha256_hex(key.as_bytes())
 }

@@ -520,41 +520,43 @@ impl Engine {
             })
             .await?;
 
-        let level = if est_tokens >= compactor.hard_tokens { Level::Hard } else { Level::Soft };
-        let compact_ctx = CompactCtx {
-            store: &self.store,
-            conversation_id: conv,
-            level,
-            estimated_tokens: est_tokens,
-        };
-        match runner.run_before_compact(&compact_ctx).await? {
-            crate::core::extension::HookOutcome::Continue => {
-                compactor.before_request(conv).await?;
-                let conv_read = conv.clone();
-                if let Some(entry) = self
-                    .store
-                    .read(move |tx| {
-                        Box::pin(async move {
-                            Ok(tx
-                                .visible_entries(&conv_read)
-                                .await?
-                                .into_iter()
-                                .rev()
-                                .find(|e| e.kind == "pi.compaction" && Some(e.seq) != prev_compaction_seq))
+        if est_tokens >= compactor.soft_tokens {
+            let level = if est_tokens >= compactor.hard_tokens { Level::Hard } else { Level::Soft };
+            let compact_ctx = CompactCtx {
+                store: &self.store,
+                conversation_id: conv,
+                level,
+                estimated_tokens: est_tokens,
+            };
+            match runner.run_before_compact(&compact_ctx).await? {
+                crate::core::extension::HookOutcome::Continue => {
+                    compactor.before_request(conv).await?;
+                    let conv_read = conv.clone();
+                    if let Some(entry) = self
+                        .store
+                        .read(move |tx| {
+                            Box::pin(async move {
+                                Ok(tx
+                                    .visible_entries(&conv_read)
+                                    .await?
+                                    .into_iter()
+                                    .rev()
+                                    .find(|e| e.kind == "pi.compaction" && Some(e.seq) != prev_compaction_seq))
+                            })
                         })
-                    })
-                    .await?
-                {
-                    let lvl = entry.payload["level"].as_str().unwrap_or("soft").to_owned();
-                    let summary = entry.payload["summary"].as_str().unwrap_or_default().to_owned();
-                    self.emit(conv, &tc.task.id, AgentEvent::Compacted { level: lvl, summary });
+                        .await?
+                    {
+                        let lvl = entry.payload["level"].as_str().unwrap_or("soft").to_owned();
+                        let summary = entry.payload["summary"].as_str().unwrap_or_default().to_owned();
+                        self.emit(conv, &tc.task.id, AgentEvent::Compacted { level: lvl, summary });
+                    }
                 }
+                crate::core::extension::HookOutcome::Park { signal, until_ms } => {
+                    return Ok(sleep(PHASE_PREPARE, cp, &signal, until_ms));
+                }
+                crate::core::extension::HookOutcome::Deny { .. } => {}
+                crate::core::extension::HookOutcome::Retry { .. } => {}
             }
-            crate::core::extension::HookOutcome::Park { signal, until_ms } => {
-                return Ok(sleep(PHASE_PREPARE, cp, &signal, until_ms));
-            }
-            crate::core::extension::HookOutcome::Deny { .. } => {}
-            crate::core::extension::HookOutcome::Retry { .. } => {}
         }
 
         Ok(next_phase(cp, PHASE_GENERATE))

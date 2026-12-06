@@ -271,8 +271,7 @@ impl MemoryService {
 
     /// Searches active memories for `agent` using SQLite FTS5 (`memory_fts`) or PostgreSQL
     /// trigram GIN (`memory_text_trgm_idx`) with exact case-insensitive substring fallback.
-    #[cfg(test)]
-    pub(super) async fn search(&self, agent: &str, text: &str, limit: u64) -> DbResult<Vec<Memory>> {
+    pub async fn search(&self, agent: &str, text: &str, limit: u64) -> DbResult<Vec<Memory>> {
         use v_db::{RawQuery, SqlVal};
 
         use super::fts5_trigram_phrase;

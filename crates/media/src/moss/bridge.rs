@@ -27,7 +27,7 @@ use super::progress::{MAX_PROGRESS_BYTES, ProgressOptions, ProgressSink};
 /// Boxed `Send` future alias used across async runner/sender/summarizer boundaries.
 pub type BoxFuture<T> = v_core::rt::BoxFuture<'static, T>;
 
-const DEFAULT_MAX_CONCURRENCY: usize = 1;
+const DEFAULT_MAX_CONCURRENCY: usize = 2;
 const DEFAULT_MAX_QUEUE: usize = 8;
 const DEFAULT_EXECUTION_TIMEOUT: Duration = Duration::from_secs(600);
 const DEFAULT_CANCEL_GRACE: Duration = Duration::from_secs(5);

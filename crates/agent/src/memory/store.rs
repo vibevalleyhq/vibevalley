@@ -37,6 +37,10 @@ pub trait MemoryHost: Send + Sync + 'static {
     fn memory_list_all<'a>(&'a self, agent: &'a str) -> MemoryBoxFuture<'a, Result<Vec<MemoryItem>, String>>;
     fn memory_list_all_active<'a>(&'a self) -> MemoryBoxFuture<'a, Result<Vec<MemoryItem>, String>>;
     fn memory_list_farm_profiles<'a>(&'a self) -> MemoryBoxFuture<'a, Result<Vec<MemoryItem>, String>>;
+    /// Optional indexed FTS5/trigram candidate prefilter for `agent` and `text`; returns `None` to fall back to `memory_list`.
+    fn memory_search<'a>(&'a self, _agent: &'a str, _text: &'a str, _limit: u64) -> MemoryBoxFuture<'a, Result<Option<Vec<MemoryItem>>, String>> {
+        Box::pin(async { Ok(None) })
+    }
     fn memory_insert_superseding<'a>(
         &'a self,
         entry: &'a NewMemory,
@@ -620,11 +624,28 @@ impl Memory {
     }
 
     /// `search_memories`: one agent's (plus farm-wide profiles), or every active memory when none is named.
+    /// Uses indexed FTS5/trigram prefiltering when `agent` is named and `text` is a single multi-character query.
     pub async fn search_memories(&self, agent: &str, repo: &str, text: &str, limit: usize) -> MemorySearch {
+        let trimmed = text.trim();
         let all: Vec<m::Memory> = if agent.is_empty() {
             self.host.memory_list_all_active().await.unwrap_or_default().into_iter().map(to_rules).collect()
         } else {
-            let mut combined = self.list_memories(agent).await.unwrap_or_default();
+            let fts_candidates = if !trimmed.is_empty() && !trimmed.contains(char::is_whitespace) && trimmed.chars().count() >= 3 {
+                let prefilter_limit = u64::try_from(limit.max(64)).unwrap_or(64);
+                self.host
+                    .memory_search(agent, trimmed, prefilter_limit)
+                    .await
+                    .ok()
+                    .flatten()
+                    .filter(|rows| !rows.is_empty())
+                    .map(|rows| rows.into_iter().map(to_rules).collect::<Vec<_>>())
+            } else {
+                None
+            };
+            let mut combined = match fts_candidates {
+                Some(rows) => rows,
+                None => self.list_memories(agent).await.unwrap_or_default(),
+            };
             let mut seen: HashSet<String> = combined.iter().map(|m| m.id.clone()).collect();
             for p in self.list_farm_profiles().await.unwrap_or_default() {
                 if seen.insert(p.id.clone()) {
