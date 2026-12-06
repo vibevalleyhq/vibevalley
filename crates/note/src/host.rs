@@ -2,8 +2,6 @@
 //! from SQL persistence, `Context`, `SeaORM`, `&Tx`, and `Media`.
 
 use std::collections::HashMap;
-use std::future::Future;
-use std::pin::Pin;
 use std::sync::Arc;
 
 use v_core::core::time::SharedClock;
@@ -14,7 +12,7 @@ use vibevalley_protocol::{ApiError, MediaJob, SuggestionStatus};
 
 use crate::store_types::{FileChangeRow, NewVersion, NoteCommitInput, NoteCreateCommit, NoteListFilter, NoteMetaUpdate, NoteRow, StoredSuggestion, VersionRow};
 
-pub type NoteBoxFuture<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
+pub use v_core::rt::BoxFuture as NoteBoxFuture;
 pub type IssueAcceptanceNote = (i64, Option<String>);
 pub type ImportedAttachment = (String, Vec<u8>);
 
@@ -27,34 +25,34 @@ pub trait NoteHost: Send + Sync + 'static {
     fn download(&self) -> Arc<dyn Fetch>;
     fn mark_dirty(&self, mask: SliceMask);
 
-    fn get_note_async(&self, id: &str) -> NoteBoxFuture<'_, Result<Option<NoteRow>, ApiError>>;
-    fn list_notes_async(&self, filter: NoteListFilter) -> NoteBoxFuture<'_, Result<Vec<NoteRow>, ApiError>>;
-    fn list_versions_async(&self, note_id: &str) -> NoteBoxFuture<'_, Result<Vec<VersionRow>, ApiError>>;
-    fn versions_by_note_ids_async(&self, note_ids: &[String]) -> NoteBoxFuture<'_, Result<HashMap<String, Vec<VersionRow>>, ApiError>>;
-    fn get_version_async(&self, note_id: &str, version: i64) -> NoteBoxFuture<'_, Result<Option<VersionRow>, ApiError>>;
-    fn delete_note_async(&self, id: &str) -> NoteBoxFuture<'_, Result<(), ApiError>>;
+    fn get_note(&self, id: &str) -> NoteBoxFuture<'_, Result<Option<NoteRow>, ApiError>>;
+    fn list_notes(&self, filter: NoteListFilter) -> NoteBoxFuture<'_, Result<Vec<NoteRow>, ApiError>>;
+    fn list_versions(&self, note_id: &str) -> NoteBoxFuture<'_, Result<Vec<VersionRow>, ApiError>>;
+    fn versions_by_note_ids(&self, note_ids: &[String]) -> NoteBoxFuture<'_, Result<HashMap<String, Vec<VersionRow>>, ApiError>>;
+    fn get_version(&self, note_id: &str, version: i64) -> NoteBoxFuture<'_, Result<Option<VersionRow>, ApiError>>;
+    fn delete_note(&self, id: &str) -> NoteBoxFuture<'_, Result<(), ApiError>>;
 
-    fn collab_snapshot_async(&self, note_id: &str) -> NoteBoxFuture<'_, Result<Option<Vec<u8>>, ApiError>>;
-    fn upsert_collab_snapshot_async(&self, note_id: &str, snapshot: &[u8], at: i64) -> NoteBoxFuture<'_, Result<(), ApiError>>;
-    fn file_changes_after_async(&self, note_id: &str, after_seq: i64, limit: i64) -> NoteBoxFuture<'_, Result<Vec<FileChangeRow>, ApiError>>;
+    fn collab_snapshot(&self, note_id: &str) -> NoteBoxFuture<'_, Result<Option<Vec<u8>>, ApiError>>;
+    fn upsert_collab_snapshot(&self, note_id: &str, snapshot: &[u8], at: i64) -> NoteBoxFuture<'_, Result<(), ApiError>>;
+    fn file_changes_after(&self, note_id: &str, after_seq: i64, limit: i64) -> NoteBoxFuture<'_, Result<Vec<FileChangeRow>, ApiError>>;
 
-    fn stored_suggestions_async(&self, note_id: &str, limit: i64) -> NoteBoxFuture<'_, Result<Vec<StoredSuggestion>, ApiError>>;
-    fn stored_suggestion_async(&self, suggestion_id: &str) -> NoteBoxFuture<'_, Result<Option<StoredSuggestion>, ApiError>>;
-    fn add_suggestion_async(&self, sug: &StoredSuggestion) -> NoteBoxFuture<'_, Result<(), ApiError>>;
-    fn resolve_suggestion_async(&self, id: &str, status: SuggestionStatus, at: i64, resolved_by: &str) -> NoteBoxFuture<'_, Result<(), ApiError>>;
+    fn stored_suggestions(&self, note_id: &str, limit: i64) -> NoteBoxFuture<'_, Result<Vec<StoredSuggestion>, ApiError>>;
+    fn stored_suggestion(&self, suggestion_id: &str) -> NoteBoxFuture<'_, Result<Option<StoredSuggestion>, ApiError>>;
+    fn add_suggestion(&self, sug: &StoredSuggestion) -> NoteBoxFuture<'_, Result<(), ApiError>>;
+    fn resolve_suggestion(&self, id: &str, status: SuggestionStatus, at: i64, resolved_by: &str) -> NoteBoxFuture<'_, Result<(), ApiError>>;
 
-    fn create_note_async(&self, commit: NoteCreateCommit) -> NoteBoxFuture<'_, Result<(), ApiError>>;
-    fn commit_note_edit_async(&self, commit: NoteCommitInput) -> NoteBoxFuture<'_, Result<bool, ApiError>>;
-    fn add_note_version_async(&self, ver: NewVersion) -> NoteBoxFuture<'_, Result<(), ApiError>>;
-    fn update_note_meta_async(&self, update: NoteMetaUpdate) -> NoteBoxFuture<'_, Result<(), ApiError>>;
+    fn create_note(&self, commit: NoteCreateCommit) -> NoteBoxFuture<'_, Result<(), ApiError>>;
+    fn commit_note_edit(&self, commit: NoteCommitInput) -> NoteBoxFuture<'_, Result<bool, ApiError>>;
+    fn add_note_version(&self, ver: NewVersion) -> NoteBoxFuture<'_, Result<(), ApiError>>;
+    fn update_note_meta(&self, update: NoteMetaUpdate) -> NoteBoxFuture<'_, Result<(), ApiError>>;
 
-    fn resolve_issue_ref_async(&self, issue_ref: &str) -> NoteBoxFuture<'_, Result<Option<String>, ApiError>>;
-    fn issue_acceptance_note_async(&self, issue_ref: &str) -> NoteBoxFuture<'_, Result<Option<IssueAcceptanceNote>, ApiError>>;
-    fn is_acceptance_note_dispatched_async(&self, note_id: &str) -> NoteBoxFuture<'_, Result<bool, ApiError>>;
-    fn issue_repo_async(&self, issue_id: &str) -> NoteBoxFuture<'_, Result<Option<Option<String>>, ApiError>>;
+    fn resolve_issue_ref(&self, issue_ref: &str) -> NoteBoxFuture<'_, Result<Option<String>, ApiError>>;
+    fn issue_acceptance_note(&self, issue_ref: &str) -> NoteBoxFuture<'_, Result<Option<IssueAcceptanceNote>, ApiError>>;
+    fn is_acceptance_note_dispatched(&self, note_id: &str) -> NoteBoxFuture<'_, Result<bool, ApiError>>;
+    fn issue_repo(&self, issue_id: &str) -> NoteBoxFuture<'_, Result<Option<Option<String>>, ApiError>>;
 
-    fn read_attachment_for_import_async(&self, attachment_id: &str) -> NoteBoxFuture<'_, Result<Option<ImportedAttachment>, ApiError>>;
-    fn media_job_async(&self, job_id: &str) -> NoteBoxFuture<'_, Result<MediaJob, ApiError>>;
+    fn read_attachment_for_import(&self, attachment_id: &str) -> NoteBoxFuture<'_, Result<Option<ImportedAttachment>, ApiError>>;
+    fn media_job(&self, job_id: &str) -> NoteBoxFuture<'_, Result<MediaJob, ApiError>>;
 }
 
 #[cfg(test)]
@@ -85,7 +83,7 @@ mod tests {
 
     struct StubFetch;
     impl Fetch for StubFetch {
-        fn fetch_async(self: Arc<Self>, _req: Request, _cancel: CancellationToken) -> NoteBoxFuture<'static, Result<Response, FetchError>> {
+        fn fetch(self: Arc<Self>, _req: Request, _cancel: CancellationToken) -> NoteBoxFuture<'static, Result<Response, FetchError>> {
             Box::pin(async {
                 Ok(Response {
                     status: 404,
@@ -146,12 +144,12 @@ mod tests {
             self.dirty_bits.fetch_or(i64::from(mask.bits()), Ordering::Relaxed);
         }
 
-        fn get_note_async(&self, id: &str) -> NoteBoxFuture<'_, Result<Option<NoteRow>, ApiError>> {
+        fn get_note(&self, id: &str) -> NoteBoxFuture<'_, Result<Option<NoteRow>, ApiError>> {
             let out = self.state.lock().notes.get(id).cloned();
             Box::pin(async move { Ok(out) })
         }
 
-        fn list_notes_async(&self, filter: NoteListFilter) -> NoteBoxFuture<'_, Result<Vec<NoteRow>, ApiError>> {
+        fn list_notes(&self, filter: NoteListFilter) -> NoteBoxFuture<'_, Result<Vec<NoteRow>, ApiError>> {
             let mut rows: Vec<NoteRow> = self
                 .state
                 .lock()
@@ -168,12 +166,12 @@ mod tests {
             Box::pin(async move { Ok(rows) })
         }
 
-        fn list_versions_async(&self, note_id: &str) -> NoteBoxFuture<'_, Result<Vec<VersionRow>, ApiError>> {
+        fn list_versions(&self, note_id: &str) -> NoteBoxFuture<'_, Result<Vec<VersionRow>, ApiError>> {
             let out = self.state.lock().versions.get(note_id).cloned().unwrap_or_default();
             Box::pin(async move { Ok(out) })
         }
 
-        fn versions_by_note_ids_async(&self, note_ids: &[String]) -> NoteBoxFuture<'_, Result<HashMap<String, Vec<VersionRow>>, ApiError>> {
+        fn versions_by_note_ids(&self, note_ids: &[String]) -> NoteBoxFuture<'_, Result<HashMap<String, Vec<VersionRow>>, ApiError>> {
             let st = self.state.lock();
             let out = note_ids
                 .iter()
@@ -182,7 +180,7 @@ mod tests {
             Box::pin(async move { Ok(out) })
         }
 
-        fn get_version_async(&self, note_id: &str, version: i64) -> NoteBoxFuture<'_, Result<Option<VersionRow>, ApiError>> {
+        fn get_version(&self, note_id: &str, version: i64) -> NoteBoxFuture<'_, Result<Option<VersionRow>, ApiError>> {
             let out = self
                 .state
                 .lock()
@@ -192,7 +190,7 @@ mod tests {
             Box::pin(async move { Ok(out) })
         }
 
-        fn delete_note_async(&self, id: &str) -> NoteBoxFuture<'_, Result<(), ApiError>> {
+        fn delete_note(&self, id: &str) -> NoteBoxFuture<'_, Result<(), ApiError>> {
             let mut st = self.state.lock();
             st.notes.remove(id);
             st.versions.remove(id);
@@ -202,17 +200,17 @@ mod tests {
             Box::pin(async { Ok(()) })
         }
 
-        fn collab_snapshot_async(&self, note_id: &str) -> NoteBoxFuture<'_, Result<Option<Vec<u8>>, ApiError>> {
+        fn collab_snapshot(&self, note_id: &str) -> NoteBoxFuture<'_, Result<Option<Vec<u8>>, ApiError>> {
             let out = self.state.lock().snapshots.get(note_id).cloned();
             Box::pin(async move { Ok(out) })
         }
 
-        fn upsert_collab_snapshot_async(&self, note_id: &str, snapshot: &[u8], _at: i64) -> NoteBoxFuture<'_, Result<(), ApiError>> {
+        fn upsert_collab_snapshot(&self, note_id: &str, snapshot: &[u8], _at: i64) -> NoteBoxFuture<'_, Result<(), ApiError>> {
             self.state.lock().snapshots.insert(note_id.to_owned(), snapshot.to_vec());
             Box::pin(async { Ok(()) })
         }
 
-        fn file_changes_after_async(&self, note_id: &str, after_seq: i64, _limit: i64) -> NoteBoxFuture<'_, Result<Vec<FileChangeRow>, ApiError>> {
+        fn file_changes_after(&self, note_id: &str, after_seq: i64, _limit: i64) -> NoteBoxFuture<'_, Result<Vec<FileChangeRow>, ApiError>> {
             let out = self
                 .state
                 .lock()
@@ -223,22 +221,22 @@ mod tests {
             Box::pin(async move { Ok(out) })
         }
 
-        fn stored_suggestions_async(&self, note_id: &str, _limit: i64) -> NoteBoxFuture<'_, Result<Vec<StoredSuggestion>, ApiError>> {
+        fn stored_suggestions(&self, note_id: &str, _limit: i64) -> NoteBoxFuture<'_, Result<Vec<StoredSuggestion>, ApiError>> {
             let out = self.state.lock().suggestions.get(note_id).cloned().unwrap_or_default();
             Box::pin(async move { Ok(out) })
         }
 
-        fn stored_suggestion_async(&self, suggestion_id: &str) -> NoteBoxFuture<'_, Result<Option<StoredSuggestion>, ApiError>> {
+        fn stored_suggestion(&self, suggestion_id: &str) -> NoteBoxFuture<'_, Result<Option<StoredSuggestion>, ApiError>> {
             let out = self.state.lock().suggestions.values().flatten().find(|s| s.wire.id == suggestion_id).cloned();
             Box::pin(async move { Ok(out) })
         }
 
-        fn add_suggestion_async(&self, sug: &StoredSuggestion) -> NoteBoxFuture<'_, Result<(), ApiError>> {
+        fn add_suggestion(&self, sug: &StoredSuggestion) -> NoteBoxFuture<'_, Result<(), ApiError>> {
             self.state.lock().suggestions.entry(sug.wire.note_id.clone()).or_default().push(sug.clone());
             Box::pin(async { Ok(()) })
         }
 
-        fn resolve_suggestion_async(&self, id: &str, status: SuggestionStatus, at: i64, resolved_by: &str) -> NoteBoxFuture<'_, Result<(), ApiError>> {
+        fn resolve_suggestion(&self, id: &str, status: SuggestionStatus, at: i64, resolved_by: &str) -> NoteBoxFuture<'_, Result<(), ApiError>> {
             let mut st = self.state.lock();
             for list in st.suggestions.values_mut() {
                 for s in list.iter_mut() {
@@ -252,7 +250,7 @@ mod tests {
             Box::pin(async { Ok(()) })
         }
 
-        fn create_note_async(&self, commit: NoteCreateCommit) -> NoteBoxFuture<'_, Result<(), ApiError>> {
+        fn create_note(&self, commit: NoteCreateCommit) -> NoteBoxFuture<'_, Result<(), ApiError>> {
             let mut st = self.state.lock();
             let id = commit.note.id.clone();
             let preview = commit.sync_preview.or(commit.note.preview);
@@ -295,7 +293,7 @@ mod tests {
             Box::pin(async { Ok(()) })
         }
 
-        fn commit_note_edit_async(&self, commit: NoteCommitInput) -> NoteBoxFuture<'_, Result<bool, ApiError>> {
+        fn commit_note_edit(&self, commit: NoteCommitInput) -> NoteBoxFuture<'_, Result<bool, ApiError>> {
             let mut st = self.state.lock();
             if let Some(row) = st.notes.get_mut(&commit.note_id) {
                 if let Some(t) = commit.new_title {
@@ -325,7 +323,7 @@ mod tests {
             Box::pin(async { Ok(false) })
         }
 
-        fn add_note_version_async(&self, ver: NewVersion) -> NoteBoxFuture<'_, Result<(), ApiError>> {
+        fn add_note_version(&self, ver: NewVersion) -> NoteBoxFuture<'_, Result<(), ApiError>> {
             let mut st = self.state.lock();
             if let Some(row) = st.notes.get_mut(&ver.note_id) {
                 row.version = ver.version;
@@ -343,7 +341,7 @@ mod tests {
             Box::pin(async { Ok(()) })
         }
 
-        fn update_note_meta_async(&self, update: NoteMetaUpdate) -> NoteBoxFuture<'_, Result<(), ApiError>> {
+        fn update_note_meta(&self, update: NoteMetaUpdate) -> NoteBoxFuture<'_, Result<(), ApiError>> {
             let mut st = self.state.lock();
             if let Some(row) = st.notes.get_mut(&update.note_id) {
                 if let Some(t) = update.new_title {
@@ -361,27 +359,27 @@ mod tests {
             Box::pin(async { Ok(()) })
         }
 
-        fn resolve_issue_ref_async(&self, _issue_ref: &str) -> NoteBoxFuture<'_, Result<Option<String>, ApiError>> {
+        fn resolve_issue_ref(&self, _issue_ref: &str) -> NoteBoxFuture<'_, Result<Option<String>, ApiError>> {
             Box::pin(async { Ok(None) })
         }
 
-        fn issue_acceptance_note_async(&self, _issue_ref: &str) -> NoteBoxFuture<'_, Result<Option<IssueAcceptanceNote>, ApiError>> {
+        fn issue_acceptance_note(&self, _issue_ref: &str) -> NoteBoxFuture<'_, Result<Option<IssueAcceptanceNote>, ApiError>> {
             Box::pin(async { Ok(None) })
         }
 
-        fn is_acceptance_note_dispatched_async(&self, _note_id: &str) -> NoteBoxFuture<'_, Result<bool, ApiError>> {
+        fn is_acceptance_note_dispatched(&self, _note_id: &str) -> NoteBoxFuture<'_, Result<bool, ApiError>> {
             Box::pin(async { Ok(false) })
         }
 
-        fn issue_repo_async(&self, _issue_id: &str) -> NoteBoxFuture<'_, Result<Option<Option<String>>, ApiError>> {
+        fn issue_repo(&self, _issue_id: &str) -> NoteBoxFuture<'_, Result<Option<Option<String>>, ApiError>> {
             Box::pin(async { Ok(None) })
         }
 
-        fn read_attachment_for_import_async(&self, _attachment_id: &str) -> NoteBoxFuture<'_, Result<Option<ImportedAttachment>, ApiError>> {
+        fn read_attachment_for_import(&self, _attachment_id: &str) -> NoteBoxFuture<'_, Result<Option<ImportedAttachment>, ApiError>> {
             Box::pin(async { Ok(None) })
         }
 
-        fn media_job_async(&self, job_id: &str) -> NoteBoxFuture<'_, Result<MediaJob, ApiError>> {
+        fn media_job(&self, job_id: &str) -> NoteBoxFuture<'_, Result<MediaJob, ApiError>> {
             let msg = format!("job {job_id} missing");
             Box::pin(async move { Err(ApiError::new(BizCode::NotFound, msg)) })
         }

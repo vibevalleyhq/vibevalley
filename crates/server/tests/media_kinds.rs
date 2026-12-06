@@ -21,12 +21,12 @@ struct RecordedFetch {
 }
 
 impl Fetch for RecordedFetch {
-    fn fetch_async(self: Arc<Self>, r: Request, cancel: v_core::sync::CancellationToken) -> BoxFuture<'static, Result<Response, FetchError>> {
+    fn fetch(self: Arc<Self>, r: Request, cancel: v_core::sync::CancellationToken) -> BoxFuture<'static, Result<Response, FetchError>> {
         Box::pin(async move {
             let path = r.url.trim_start_matches("https://api.mosi.cn/v1").to_string();
             self.calls.lock().unwrap().push(format!("{} {path}", r.method));
             self.changed.notify_all();
-            self.inner.clone().fetch_async(r, cancel).await
+            self.inner.clone().fetch(r, cancel).await
         })
     }
 }
@@ -179,38 +179,40 @@ fn tools(s: &App, channel: &str) -> Tools {
 
 #[test]
 fn a_dialogue_and_a_designed_voice_are_followed_kept_and_released() {
-    let dir = tempfile::tempdir().unwrap();
-    let network = Network::new();
-    let s = start(dir.path(), &network);
-    let revision = bind(&s, "test-audio");
-    let made = ok(&s, "media.dialogue.create", dialogue("talk", revision, "Hello there."));
-    assert_eq!(
-        (&made["kind"], &made["prompt"]),
-        (&json!("speakers"), &json!("a: Hello there.\nb: Hello back."))
-    );
-    let ready = wait(&s, "talk", "ready");
-    assert_eq!((&ready["format"], &ready["contentType"]), (&json!("wav"), &json!("audio/wav")));
-    assert_eq!(ready["metadata"]["sampleRate"].as_f64(), Some(24000.0));
-    assert!(v_core::rt::block_on(s.test_internals().storage.file(ready["attachment"]["id"].as_str().unwrap())).is_ok());
-    // The same request is the same job; another under its id is refused; nothing is asked of the vendor twice.
-    assert_eq!(ok(&s, "media.dialogue.create", dialogue("talk", revision, "Hello there."))["phase"], "ready");
-    refused(&s, "media.dialogue.create", dialogue("talk", revision, "Something else."));
-    refused(&s, "media.voiceDesign.create", design("talk", revision, "Hello there."));
-    assert_eq!(network.count("POST /audio/speech/speakers"), 1);
-    refused(&s, "media.dialogue.create", dialogue("stale", revision + 1, "Hello there."));
+    v_core::testing::async_test(async {
+        let dir = tempfile::tempdir().unwrap();
+        let network = Network::new();
+        let s = start(dir.path(), &network);
+        let revision = bind(&s, "test-audio");
+        let made = ok(&s, "media.dialogue.create", dialogue("talk", revision, "Hello there."));
+        assert_eq!(
+            (&made["kind"], &made["prompt"]),
+            (&json!("speakers"), &json!("a: Hello there.\nb: Hello back."))
+        );
+        let ready = wait(&s, "talk", "ready");
+        assert_eq!((&ready["format"], &ready["contentType"]), (&json!("wav"), &json!("audio/wav")));
+        assert_eq!(ready["metadata"]["sampleRate"].as_f64(), Some(24000.0));
+        assert!((s.test_internals().storage.file(ready["attachment"]["id"].as_str().unwrap())).await.is_ok());
+        // The same request is the same job; another under its id is refused; nothing is asked of the vendor twice.
+        assert_eq!(ok(&s, "media.dialogue.create", dialogue("talk", revision, "Hello there."))["phase"], "ready");
+        refused(&s, "media.dialogue.create", dialogue("talk", revision, "Something else."));
+        refused(&s, "media.voiceDesign.create", design("talk", revision, "Hello there."));
+        assert_eq!(network.count("POST /audio/speech/speakers"), 1);
+        refused(&s, "media.dialogue.create", dialogue("stale", revision + 1, "Hello there."));
 
-    ok(&s, "media.voiceDesign.create", design("voice", revision, "A short line."));
-    let voice = wait(&s, "voice", "ready");
-    assert_eq!(voice["kind"], "voiceDesign");
-    // A short designed voice is an input too, to clone from.
-    let preview = voice["previewInput"].as_str().unwrap().to_string();
-    assert!(!deletable(&s, &preview));
-    assert_eq!(ok(&s, "media.job.previewRelease", json!({"id":"voice"}))["does"].as_array().unwrap().len(), 3);
-    let released = ok(&s, "media.job.release", json!({"id":"voice"}));
-    assert_eq!((&released["canRelease"], &released["previewInput"]), (&json!(false), &Value::Null));
-    assert!(released.get("attachment").is_none());
-    assert!(ok(&s, "media.input.list", Value::Null).as_array().unwrap().iter().all(|i| i["id"] != preview));
-    v_core::rt::block_on(s.close());
+        ok(&s, "media.voiceDesign.create", design("voice", revision, "A short line."));
+        let voice = wait(&s, "voice", "ready");
+        assert_eq!(voice["kind"], "voiceDesign");
+        // A short designed voice is an input too, to clone from.
+        let preview = voice["previewInput"].as_str().unwrap().to_string();
+        assert!(!deletable(&s, &preview));
+        assert_eq!(ok(&s, "media.job.previewRelease", json!({"id":"voice"}))["does"].as_array().unwrap().len(), 3);
+        let released = ok(&s, "media.job.release", json!({"id":"voice"}));
+        assert_eq!((&released["canRelease"], &released["previewInput"]), (&json!(false), &Value::Null));
+        assert!(released.get("attachment").is_none());
+        assert!(ok(&s, "media.input.list", Value::Null).as_array().unwrap().iter().all(|i| i["id"] != preview));
+        s.close().await;
+    });
 }
 
 #[test]
@@ -234,89 +236,93 @@ fn an_unknown_audio_answer_is_not_asked_again_and_a_failed_download_retries_alon
 
 #[test]
 fn followed_audio_tasks_resume_by_hand_and_after_a_restart_without_being_asked_again() {
-    let dir = tempfile::tempdir().unwrap();
-    let network = Network::new();
-    let s = start(dir.path(), &network);
-    let revision = bind(&s, "test-audio-pending");
-    // Stopped while its vendor task is known: only that task is asked about again.
-    ok(&s, "media.dialogue.create", dialogue("paused", revision, "[audio:pending] Hello."));
-    network.until("GET /audio/tasks/", 1);
-    let canceled = ok(&s, "media.job.cancel", json!({"id":"paused"}));
-    assert_eq!((&canceled["phase"], &canceled["canResume"]), (&json!("canceled"), &json!(true)));
-    assert_eq!(ok(&s, "media.audio.resume", json!({"id":"paused"}))["phase"], "generating");
-    wait(&s, "paused", "ready");
+    v_core::testing::async_test(async {
+        let dir = tempfile::tempdir().unwrap();
+        let network = Network::new();
+        let s = start(dir.path(), &network);
+        let revision = bind(&s, "test-audio-pending");
+        // Stopped while its vendor task is known: only that task is asked about again.
+        ok(&s, "media.dialogue.create", dialogue("paused", revision, "[audio:pending] Hello."));
+        network.until("GET /audio/tasks/", 1);
+        let canceled = ok(&s, "media.job.cancel", json!({"id":"paused"}));
+        assert_eq!((&canceled["phase"], &canceled["canResume"]), (&json!("canceled"), &json!(true)));
+        assert_eq!(ok(&s, "media.audio.resume", json!({"id":"paused"}))["phase"], "generating");
+        wait(&s, "paused", "ready");
 
-    let audio = sample(&s);
-    ok(&s, "media.dialogue.create", dialogue("talk", revision, "[audio:pending] Hello."));
-    ok(&s, "media.voiceDesign.create", design("voice", revision, "[audio:pending] A line."));
-    ok(&s, "media.transcription.create", transcription("words", revision, &audio, false));
-    network.until("GET /audio/tasks/", 5);
-    for id in ["talk", "voice", "words"] {
-        assert_eq!(ok(&s, "media.job.get", json!({"id":id}))["phase"], "generating");
-    }
-    v_core::rt::block_on(s.close());
-    let reopened = start(dir.path(), &network);
-    assert!(wait(&reopened, "talk", "ready")["attachment"]["id"].is_string());
-    assert!(wait(&reopened, "voice", "ready")["attachment"]["id"].is_string());
-    let words = until(&reopened, "words", "ready and cleaned", |j| j["phase"] == "ready" && j["canCleanup"] == false);
-    assert_eq!(words["result"]["segments"].as_array().unwrap().len(), 2);
-    assert_eq!(network.count("POST /audio/speech/speakers"), 2);
-    assert_eq!(network.count("POST /audio/voice/generations"), 1);
-    assert_eq!(network.count("POST /audio/transcriptions"), 1);
-    assert_eq!((network.count("POST /files"), network.count("DELETE /files/")), (1, 1));
-    v_core::rt::block_on(reopened.close());
+        let audio = sample(&s);
+        ok(&s, "media.dialogue.create", dialogue("talk", revision, "[audio:pending] Hello."));
+        ok(&s, "media.voiceDesign.create", design("voice", revision, "[audio:pending] A line."));
+        ok(&s, "media.transcription.create", transcription("words", revision, &audio, false));
+        network.until("GET /audio/tasks/", 5);
+        for id in ["talk", "voice", "words"] {
+            assert_eq!(ok(&s, "media.job.get", json!({"id":id}))["phase"], "generating");
+        }
+        s.close().await;
+        let reopened = start(dir.path(), &network);
+        assert!(wait(&reopened, "talk", "ready")["attachment"]["id"].is_string());
+        assert!(wait(&reopened, "voice", "ready")["attachment"]["id"].is_string());
+        let words = until(&reopened, "words", "ready and cleaned", |j| j["phase"] == "ready" && j["canCleanup"] == false);
+        assert_eq!(words["result"]["segments"].as_array().unwrap().len(), 2);
+        assert_eq!(network.count("POST /audio/speech/speakers"), 2);
+        assert_eq!(network.count("POST /audio/voice/generations"), 1);
+        assert_eq!(network.count("POST /audio/transcriptions"), 1);
+        assert_eq!((network.count("POST /files"), network.count("DELETE /files/")), (1, 1));
+        reopened.close().await;
+    });
 }
 
 #[test]
 fn a_voice_is_cloned_once_from_the_users_sample() {
-    let dir = tempfile::tempdir().unwrap();
-    let network = Network::new();
-    let s = start(dir.path(), &network);
-    let revision = bind(&s, "test-audio");
-    let audio = sample(&s);
-    let clone = |id: &str, name: &str| json!({"id":id,"connection":"moss","revision":revision,"input":audio,"name":name,"consent":true});
-    // Only the user says whose voice a sample is, and says so each time.
-    assert_ne!(
-        s.router()
-            .call_as_sync(Caller::Orchestrator, "media.clone.create", clone("mine", "Mine"))
-            .biz_code,
-        0
-    );
-    let mut silent = clone("mine", "Mine");
-    silent["consent"] = json!(false);
-    refused(&s, "media.clone.create", silent);
-    refused(
-        &s,
-        "media.clone.create",
-        json!({"id":"picture","connection":"moss","revision":revision,"input":picture(&s),"consent":true}),
-    );
+    v_core::testing::async_test(async {
+        let dir = tempfile::tempdir().unwrap();
+        let network = Network::new();
+        let s = start(dir.path(), &network);
+        let revision = bind(&s, "test-audio");
+        let audio = sample(&s);
+        let clone = |id: &str, name: &str| json!({"id":id,"connection":"moss","revision":revision,"input":audio,"name":name,"consent":true});
+        // Only the user says whose voice a sample is, and says so each time.
+        assert_ne!(
+            s.router()
+                .call_as_sync(Caller::Orchestrator, "media.clone.create", clone("mine", "Mine"))
+                .biz_code,
+            0
+        );
+        let mut silent = clone("mine", "Mine");
+        silent["consent"] = json!(false);
+        refused(&s, "media.clone.create", silent);
+        refused(
+            &s,
+            "media.clone.create",
+            json!({"id":"picture","connection":"moss","revision":revision,"input":picture(&s),"consent":true}),
+        );
 
-    let made = ok(&s, "media.clone.create", clone("mine", "Mine"));
-    assert_eq!((&made["kind"], &made["input"]["id"]), (&json!("clone"), &json!(audio)));
-    let ready = wait(&s, "mine", "ready");
-    assert_eq!(ready["result"]["kind"], "clone");
-    assert_eq!(ready["result"]["voice"]["name"], "Mine");
-    ok(&s, "media.clone.create", clone("mine", "Mine"));
-    assert_eq!(network.count("POST /audio/voices"), 1);
-    // The voice keeps its sample until the user releases the job.
-    assert!(!deletable(&s, &audio));
-    assert_eq!(ok(&s, "media.job.release", json!({"id":"mine"}))["result"]["voice"]["name"], "Mine");
-    assert!(deletable(&s, &audio));
+        let made = ok(&s, "media.clone.create", clone("mine", "Mine"));
+        assert_eq!((&made["kind"], &made["input"]["id"]), (&json!("clone"), &json!(audio)));
+        let ready = wait(&s, "mine", "ready");
+        assert_eq!(ready["result"]["kind"], "clone");
+        assert_eq!(ready["result"]["voice"]["name"], "Mine");
+        ok(&s, "media.clone.create", clone("mine", "Mine"));
+        assert_eq!(network.count("POST /audio/voices"), 1);
+        // The voice keeps its sample until the user releases the job.
+        assert!(!deletable(&s, &audio));
+        assert_eq!(ok(&s, "media.job.release", json!({"id":"mine"}))["result"]["voice"]["name"], "Mine");
+        assert!(deletable(&s, &audio));
 
-    ok(&s, "media.clone.create", clone("refused", "[clone:rejected]"));
-    wait(&s, "refused", "failed");
-    until(&s, "refused", "its sample let go", |_| deletable(&s, &audio));
-    ok(&s, "media.clone.create", clone("lost", "[clone:unknown]"));
-    assert_eq!(wait(&s, "lost", "unknown")["canResume"], false);
+        ok(&s, "media.clone.create", clone("refused", "[clone:rejected]"));
+        wait(&s, "refused", "failed");
+        until(&s, "refused", "its sample let go", |_| deletable(&s, &audio));
+        ok(&s, "media.clone.create", clone("lost", "[clone:unknown]"));
+        assert_eq!(wait(&s, "lost", "unknown")["canResume"], false);
 
-    // A restart in the middle never clones again: the voice may or may not exist.
-    ok(&s, "media.clone.create", clone("cut", "[clone:hold]"));
-    network.until("POST /audio/voices", 4);
-    v_core::rt::block_on(s.close());
-    let reopened = start(dir.path(), &network);
-    assert_eq!(wait(&reopened, "cut", "unknown")["canResume"], false);
-    assert_eq!(network.count("POST /audio/voices"), 4);
-    v_core::rt::block_on(reopened.close());
+        // A restart in the middle never clones again: the voice may or may not exist.
+        ok(&s, "media.clone.create", clone("cut", "[clone:hold]"));
+        network.until("POST /audio/voices", 4);
+        s.close().await;
+        let reopened = start(dir.path(), &network);
+        assert_eq!(wait(&reopened, "cut", "unknown")["canResume"], false);
+        assert_eq!(network.count("POST /audio/voices"), 4);
+        reopened.close().await;
+    });
 }
 
 #[test]
@@ -446,149 +452,170 @@ fn understanding_uploads_asks_once_and_deletes_what_it_uploaded() {
 
 #[test]
 fn understanding_cut_by_a_restart_is_unknown_and_cleans_when_asked() {
-    let dir = tempfile::tempdir().unwrap();
-    let network = Network::new();
-    let s = start(dir.path(), &network);
-    let revision = bind(&s, "test-understanding");
-    let image = picture(&s);
-    ok(
-        &s,
-        "media.understanding.create",
-        understanding("cut", revision, &image, "[understanding:hold] Describe."),
-    );
-    network.until("POST /responses", 1);
-    assert_eq!(ok(&s, "media.job.get", json!({"id":"cut"}))["phase"], "generating");
-    refused(&s, "media.understanding.cleanup", json!({"id":"cut"}));
-    let channel = s.test_internals().channel.default_channel();
-    let mut approved = understanding("waiting", revision, &image, "Describe.");
-    approved["channel"] = json!(channel);
-    assert_eq!(ok(&s, "media.understanding.authorize", approved)["phase"], "authorized");
-    v_core::rt::block_on(s.close());
-    let reopened = start(dir.path(), &network);
-    let cut = wait(&reopened, "cut", "unknown");
-    assert_eq!((&cut["cleanup"], &cut["canCleanup"]), (&json!("pending"), &json!(true)));
-    // An approval does not outlive the server that took it.
-    assert_eq!(wait(&reopened, "waiting", "canceled")["cleanup"], "done");
-    assert_eq!(ok(&reopened, "media.understanding.cleanup", json!({"id":"cut"}))["cleanup"], "done");
-    assert!(deletable(&reopened, &image));
-    assert_eq!((network.count("POST /responses"), network.count("DELETE /files/")), (1, 1));
-    v_core::rt::block_on(reopened.close());
+    v_core::testing::async_test(async {
+        let dir = tempfile::tempdir().unwrap();
+        let network = Network::new();
+        let s = start(dir.path(), &network);
+        let revision = bind(&s, "test-understanding");
+        let image = picture(&s);
+        ok(
+            &s,
+            "media.understanding.create",
+            understanding("cut", revision, &image, "[understanding:hold] Describe."),
+        );
+        network.until("POST /responses", 1);
+        assert_eq!(ok(&s, "media.job.get", json!({"id":"cut"}))["phase"], "generating");
+        refused(&s, "media.understanding.cleanup", json!({"id":"cut"}));
+        let channel = s.test_internals().channel.default_channel();
+        let mut approved = understanding("waiting", revision, &image, "Describe.");
+        approved["channel"] = json!(channel);
+        assert_eq!(ok(&s, "media.understanding.authorize", approved)["phase"], "authorized");
+        s.close().await;
+        let reopened = start(dir.path(), &network);
+        let cut = wait(&reopened, "cut", "unknown");
+        assert_eq!((&cut["cleanup"], &cut["canCleanup"]), (&json!("pending"), &json!(true)));
+        // An approval does not outlive the server that took it.
+        assert_eq!(wait(&reopened, "waiting", "canceled")["cleanup"], "done");
+        assert_eq!(ok(&reopened, "media.understanding.cleanup", json!({"id":"cut"}))["cleanup"], "done");
+        assert!(deletable(&reopened, &image));
+        assert_eq!((network.count("POST /responses"), network.count("DELETE /files/")), (1, 1));
+        reopened.close().await;
+    });
 }
 
 #[test]
 fn an_orchestrator_makes_audio_and_starts_understanding_only_with_the_users_word() {
-    let dir = tempfile::tempdir().unwrap();
-    let network = Network::new();
-    let s = start(dir.path(), &network);
-    let revision = bind(&s, "test-understanding");
-    let image = picture(&s);
-    let channel = s.test_internals().channel.default_channel();
-    let mut approved = understanding("look", revision, &image, "What is this?");
-    approved["channel"] = json!("no-such-channel");
-    refused(&s, "media.understanding.authorize", approved.clone());
-    approved["channel"] = json!(channel);
-    let waiting = ok(&s, "media.understanding.authorize", approved.clone());
-    assert_eq!(
-        (&waiting["phase"], &waiting["authorization"]["channel"]),
-        (&json!("authorized"), &json!(channel))
-    );
-    assert_eq!(ok(&s, "media.understanding.authorize", approved)["phase"], "authorized");
-    // Asked directly it would be another request under the same id.
-    refused(&s, "media.understanding.create", understanding("look", revision, &image, "What is this?"));
-    assert_eq!(network.count("POST /files"), 0);
+    v_core::testing::async_test(async {
+        let dir = tempfile::tempdir().unwrap();
+        let network = Network::new();
+        let s = start(dir.path(), &network);
+        let revision = bind(&s, "test-understanding");
+        let image = picture(&s);
+        let channel = s.test_internals().channel.default_channel();
+        let mut approved = understanding("look", revision, &image, "What is this?");
+        approved["channel"] = json!("no-such-channel");
+        refused(&s, "media.understanding.authorize", approved.clone());
+        approved["channel"] = json!(channel);
+        let waiting = ok(&s, "media.understanding.authorize", approved.clone());
+        assert_eq!(
+            (&waiting["phase"], &waiting["authorization"]["channel"]),
+            (&json!("authorized"), &json!(channel))
+        );
+        assert_eq!(ok(&s, "media.understanding.authorize", approved)["phase"], "authorized");
+        // Asked directly it would be another request under the same id.
+        refused(&s, "media.understanding.create", understanding("look", revision, &image, "What is this?"));
+        assert_eq!(network.count("POST /files"), 0);
 
-    let (tools, route) = tools(&s, "elsewhere");
-    let tool = |name: &str| tools.iter().find(|t| t.spec().name == name).unwrap();
-    let start = tool("media_understanding_start");
-    assert!(v_core::rt::block_on(start.execute(&json!({"id":"look"}))).is_error);
-    route.rcu(|r| {
-        let mut next = (**r).clone();
-        next.user = true;
-        next
-    });
-    assert!(v_core::rt::block_on(start.execute(&json!({"id":"look"}))).is_error);
-    assert_eq!(ok(&s, "media.job.get", json!({"id":"look"}))["phase"], "authorized");
-    route.rcu(|r| {
-        let mut next = (**r).clone();
-        next.channel = channel.clone();
-        next
-    });
-    let started = v_core::rt::block_on(start.execute(&json!({"id":"look"})));
-    assert!(!started.is_error, "{}", started.text);
-    let done = until(&s, "look", "ready and cleaned", |j| j["phase"] == "ready" && j["cleanup"] == "done");
-    assert_eq!(done["source"], json!({"kind":"orchestrator","agent":"orchestrator","channel":channel}));
-    assert!(!v_core::rt::block_on(start.execute(&json!({"id":"look"}))).is_error);
-    assert_eq!((network.count("POST /files"), network.count("POST /responses")), (1, 1));
+        let (tools, route) = tools(&s, "elsewhere");
+        let tool = |name: &str| tools.iter().find(|t| t.spec().name == name).unwrap();
+        let start = tool("media_understanding_start");
+        assert!((start.execute(&json!({"id":"look"}))).await.is_error);
+        route.rcu(|r| {
+            let mut next = (**r).clone();
+            next.user = true;
+            next
+        });
+        assert!((start.execute(&json!({"id":"look"}))).await.is_error);
+        assert_eq!(ok(&s, "media.job.get", json!({"id":"look"}))["phase"], "authorized");
+        route.rcu(|r| {
+            let mut next = (**r).clone();
+            next.channel = channel.clone();
+            next
+        });
+        let started = (start.execute(&json!({"id":"look"}))).await;
+        assert!(!started.is_error, "{}", started.text);
+        let done = until(&s, "look", "ready and cleaned", |j| j["phase"] == "ready" && j["cleanup"] == "done");
+        assert_eq!(done["source"], json!({"kind":"orchestrator","agent":"orchestrator","channel":channel}));
+        assert!(!(start.execute(&json!({"id":"look"}))).await.is_error);
+        assert_eq!((network.count("POST /files"), network.count("POST /responses")), (1, 1));
 
-    // An approval the user withdraws lets go of its inputs and can no longer be started.
-    let mut second = understanding("withdrawn", revision, &image, "And this?");
-    second["channel"] = json!(channel);
-    ok(&s, "media.understanding.authorize", second);
-    assert!(!deletable(&s, &image));
-    assert_eq!(ok(&s, "media.job.cancel", json!({"id":"withdrawn"}))["cleanup"], "done");
-    assert!(deletable(&s, &image));
-    assert!(!v_core::rt::block_on(start.execute(&json!({"id":"withdrawn"}))).is_error);
-    assert_eq!(ok(&s, "media.job.get", json!({"id":"withdrawn"}))["phase"], "canceled");
+        // An approval the user withdraws lets go of its inputs and can no longer be started.
+        let mut second = understanding("withdrawn", revision, &image, "And this?");
+        second["channel"] = json!(channel);
+        ok(&s, "media.understanding.authorize", second);
+        assert!(!deletable(&s, &image));
+        assert_eq!(ok(&s, "media.job.cancel", json!({"id":"withdrawn"}))["cleanup"], "done");
+        assert!(deletable(&s, &image));
+        assert!(!(start.execute(&json!({"id":"withdrawn"}))).await.is_error);
+        assert_eq!(ok(&s, "media.job.get", json!({"id":"withdrawn"}))["phase"], "canceled");
 
-    let talk = tool("media_dialogue_create");
-    route.rcu(|r| {
-        let mut next = (**r).clone();
-        next.user = false;
-        next
+        let talk = tool("media_dialogue_create");
+        route.rcu(|r| {
+            let mut next = (**r).clone();
+            next.user = false;
+            next
+        });
+        assert!((talk.execute(&dialogue("talk", revision, "Hello there."))).await.is_error);
+        route.rcu(|r| {
+            let mut next = (**r).clone();
+            next.user = true;
+            next
+        });
+        let asked = (talk.execute(&dialogue("talk", revision, "Hello there."))).await;
+        assert!(!asked.is_error, "{}", asked.text);
+        assert_eq!(wait(&s, "talk", "ready")["source"]["kind"], "orchestrator");
+        let voice = (tool("media_voice_design_create").execute(&design("voice", revision, "A short line."))).await;
+        assert!(!voice.is_error, "{}", voice.text);
+        assert_eq!(wait(&s, "voice", "ready")["source"]["agent"], "orchestrator");
+        s.close().await;
     });
-    assert!(v_core::rt::block_on(talk.execute(&dialogue("talk", revision, "Hello there."))).is_error);
-    route.rcu(|r| {
-        let mut next = (**r).clone();
-        next.user = true;
-        next
-    });
-    let asked = v_core::rt::block_on(talk.execute(&dialogue("talk", revision, "Hello there.")));
-    assert!(!asked.is_error, "{}", asked.text);
-    assert_eq!(wait(&s, "talk", "ready")["source"]["kind"], "orchestrator");
-    let voice = v_core::rt::block_on(tool("media_voice_design_create").execute(&design("voice", revision, "A short line.")));
-    assert!(!voice.is_error, "{}", voice.text);
-    assert_eq!(wait(&s, "voice", "ready")["source"]["agent"], "orchestrator");
-    v_core::rt::block_on(s.close());
 }
 
 #[test]
 fn regression_job_admission_rolls_back_input_pins_without_a_second_write() {
-    use sqlx::ConnectOptions;
-    let dir = tempfile::tempdir().unwrap();
-    let network = Network::new();
-    let s = start(dir.path(), &network);
-    let revision = bind(&s, "test-understanding");
-    let image = picture(&s);
-    let mut approved = understanding("atomic", revision, &image, "Describe");
-    approved["channel"] = json!(s.test_internals().channel.default_channel());
-    let mut db = v_core::rt::block_on(sqlx::sqlite::SqliteConnectOptions::new().filename(dir.path().join("server.db")).connect()).unwrap();
-    v_core::rt::block_on(
+    v_core::testing::async_test(async {
+        use sqlx::ConnectOptions;
+        let dir = tempfile::tempdir().unwrap();
+        let network = Network::new();
+        let s = start(dir.path(), &network);
+        let revision = bind(&s, "test-understanding");
+        let image = picture(&s);
+        let mut approved = understanding("atomic", revision, &image, "Describe");
+        approved["channel"] = json!(s.test_internals().channel.default_channel());
+        let mut db = sqlx::sqlite::SqliteConnectOptions::new()
+            .filename(dir.path().join("server.db"))
+            .connect()
+            .await
+            .unwrap();
         sqlx::raw_sql(
             "CREATE TRIGGER reject_job BEFORE INSERT ON media_job BEGIN SELECT RAISE(ABORT,'job store failed'); END;
          CREATE TRIGGER reject_unpin BEFORE DELETE ON media_input_pin BEGIN SELECT RAISE(ABORT,'storage unavailable'); END;",
         )
-        .execute(&mut db),
-    )
-    .unwrap();
-    refused(&s, "media.understanding.authorize", approved.clone());
-    assert!(deletable(&s, &image));
-    refused(&s, "media.job.get", json!({"id":"atomic"}));
-    v_core::rt::block_on(sqlx::raw_sql("DROP TRIGGER reject_job; DROP TRIGGER reject_unpin;").execute(&mut db)).unwrap();
+        .execute(&mut db)
+        .await
+        .unwrap();
+        refused(&s, "media.understanding.authorize", approved.clone());
+        assert!(deletable(&s, &image));
+        refused(&s, "media.job.get", json!({"id":"atomic"}));
+        sqlx::raw_sql("DROP TRIGGER reject_job; DROP TRIGGER reject_unpin;")
+            .execute(&mut db)
+            .await
+            .unwrap();
 
-    std::thread::scope(|scope| {
-        let duplicate = scope.spawn(|| ok(&s, "media.understanding.authorize", approved.clone()));
-        assert_eq!(ok(&s, "media.understanding.authorize", approved.clone())["phase"], "authorized");
-        assert_eq!(duplicate.join().unwrap()["phase"], "authorized");
+        let r1 = s.router().clone();
+        let r2 = s.router().clone();
+        let p1 = approved.clone();
+        let p2 = approved.clone();
+        let (a, b) = tokio::join!(
+            v_core::task::spawn(async move { r1.call_as(Caller::User, "media.understanding.authorize", p1).await }),
+            v_core::task::spawn(async move { r2.call_as(Caller::User, "media.understanding.authorize", p2).await }),
+        );
+        let a = a.unwrap();
+        let b = b.unwrap();
+        assert_eq!(a.biz_code, 0, "{}", a.message);
+        assert_eq!(b.biz_code, 0, "{}", b.message);
+        assert_eq!(a.data.unwrap()["phase"], "authorized");
+        assert_eq!(b.data.unwrap()["phase"], "authorized");
+        assert!(!deletable(&s, &image));
+        let different = picture(&s);
+        let mut conflicting = approved;
+        conflicting["inputs"] = json!([different]);
+        refused(&s, "media.understanding.authorize", conflicting);
+        assert!(!deletable(&s, &image));
+        assert!(deletable(&s, &different));
+        assert_eq!(network.count("POST /files"), 0);
+        ok(&s, "media.job.cancel", json!({"id":"atomic"}));
+        assert!(deletable(&s, &image));
+        s.close().await;
     });
-    assert!(!deletable(&s, &image));
-    let different = picture(&s);
-    let mut conflicting = approved;
-    conflicting["inputs"] = json!([different]);
-    refused(&s, "media.understanding.authorize", conflicting);
-    assert!(!deletable(&s, &image));
-    assert!(deletable(&s, &different));
-    assert_eq!(network.count("POST /files"), 0);
-    ok(&s, "media.job.cancel", json!({"id":"atomic"}));
-    assert!(deletable(&s, &image));
-    v_core::rt::block_on(s.close());
 }

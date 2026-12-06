@@ -1,5 +1,7 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::future::Future;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use std::time::Duration;
 
 use gpui::{AppContext as _, Context, Window};
@@ -29,18 +31,18 @@ impl Shell {
         self.workspace.summaries_gen = self.workspace.summaries_gen.wrapping_add(1);
         let generation = self.workspace.summaries_gen;
         let roots: Vec<(ProjectId, PathBuf)> = self.workspace.ws.projects().iter().map(|p| (p.id(), p.root().to_path_buf())).collect();
-        Self::bg(
+        Self::bg_tokio(
             cx,
-            move || {
-                roots
-                    .into_iter()
-                    .filter_map(|(id, root)| {
-                        let repo = Repo::discover_blocking(&root).ok()??;
-                        let branch = repo.status_blocking().ok().and_then(|s| s.branch);
-                        let worktrees = repo.worktrees_blocking().unwrap_or_default();
-                        Some((id, GitSummary { branch, worktrees }))
-                    })
-                    .collect::<Vec<_>>()
+            async move {
+                let mut out = Vec::with_capacity(roots.len());
+                for (id, root) in roots {
+                    let Ok(Some(repo)) = Repo::discover(&root).await else { continue };
+                    let (status, worktrees) = tokio::join!(repo.status(), repo.worktrees());
+                    let branch = status.ok().and_then(|s| s.branch);
+                    let worktrees = worktrees.unwrap_or_default();
+                    out.push((id, GitSummary { branch, worktrees }));
+                }
+                out
             },
             move |s, read, cx| {
                 if s.workspace.summaries_gen != generation {
@@ -61,17 +63,19 @@ impl Shell {
         let generation = pv.git_gen;
         pv.git_busy = true;
         let root = pv.tree.root.clone();
-        Self::bg(
+        Self::bg_tokio(
             cx,
-            move || -> Result<Option<GitSnapshot>, String> {
-                let Some(repo) = Repo::discover_blocking(&root).map_err(|e| e.to_string())? else {
-                    return Ok(None);
+            async move {
+                let Some(repo) = Repo::discover(&root).await.map_err(|e| e.to_string())? else {
+                    return Ok::<Option<GitSnapshot>, String>(None);
                 };
-                let status = repo.status_blocking().map_err(|e| e.to_string())?;
-                let branches = repo.branches_blocking().unwrap_or_default();
-                let worktrees = repo.worktrees_blocking().unwrap_or_default();
-                let log = repo.log_blocking(None, 0, 50).unwrap_or_default();
-                let lines = repo.line_changes_blocking().ok();
+                let (status_res, branches_res, worktrees_res, log_res, lines_res) =
+                    tokio::join!(repo.status(), repo.branches(), repo.worktrees(), repo.log(None, 0, 50), repo.line_changes());
+                let status = status_res.map_err(|e| e.to_string())?;
+                let branches = branches_res.unwrap_or_default();
+                let worktrees = worktrees_res.unwrap_or_default();
+                let log = log_res.unwrap_or_default();
+                let lines = lines_res.ok();
                 let mut worktree_activity = HashMap::new();
                 if worktrees.len() > 1 {
                     const MAX_WORKTREE_GIT_CONCURRENCY: usize = 4;
@@ -104,26 +108,23 @@ impl Shell {
                             secondary_paths.push(w.path.clone());
                         }
                     }
-                    for chunk in secondary_paths.chunks(MAX_WORKTREE_GIT_CONCURRENCY) {
-                        let results: Vec<(std::path::PathBuf, frames::WorktreeActivity)> = std::thread::scope(|scope| {
-                            let handles: Vec<_> = chunk
-                                .iter()
-                                .map(|path| {
-                                    scope.spawn(move || {
-                                        let act = if let Ok(Some(wrepo)) = Repo::discover_blocking(path) {
-                                            let wstatus = wrepo.status_blocking().ok();
-                                            let wlog = wrepo.log_blocking(None, 0, 1).unwrap_or_default();
-                                            build_activity(wstatus.as_ref(), &wlog)
-                                        } else {
-                                            frames::WorktreeActivity::default()
-                                        };
-                                        (path.clone(), act)
-                                    })
-                                })
-                                .collect();
-                            handles.into_iter().filter_map(|h| h.join().ok()).collect()
+                    let sem = Arc::new(tokio::sync::Semaphore::new(MAX_WORKTREE_GIT_CONCURRENCY));
+                    let mut set = tokio::task::JoinSet::new();
+                    for path in secondary_paths {
+                        let sem = Arc::clone(&sem);
+                        set.spawn(async move {
+                            let _permit = sem.acquire_owned().await.ok();
+                            let act = if let Ok(Some(wrepo)) = Repo::discover(&path).await {
+                                let (wstatus, wlog) = tokio::join!(wrepo.status(), wrepo.log(None, 0, 1));
+                                build_activity(wstatus.ok().as_ref(), &wlog.unwrap_or_default())
+                            } else {
+                                frames::WorktreeActivity::default()
+                            };
+                            (path, act)
                         });
-                        for (path, act) in results {
+                    }
+                    while let Some(joined) = set.join_next().await {
+                        if let Ok((path, act)) = joined {
                             worktree_activity.insert(path, act);
                         }
                     }
@@ -248,16 +249,16 @@ impl Shell {
         pv.git_error = None;
         let root = pv.tree.root.clone();
         self.push_sidebar(cx);
-        Self::bg(
+        Self::bg_tokio(
             cx,
-            move || -> Result<i64, String> {
-                let Some(repo) = Repo::discover_blocking(&root).map_err(|e| e.to_string())? else {
-                    return Err("not a git repository".into());
+            async move {
+                let Some(repo) = Repo::discover(&root).await.map_err(|e| e.to_string())? else {
+                    return Err::<i64, String>("not a git repository".into());
                 };
                 if pull {
-                    repo.pull_blocking().map_err(|e| e.to_string())?;
+                    repo.pull().await.map_err(|e| e.to_string())?;
                 } else {
-                    repo.fetch_blocking().map_err(|e| e.to_string())?;
+                    repo.fetch().await.map_err(|e| e.to_string())?;
                 }
                 let now_ms = v_core::time::now_ms();
                 Ok(now_ms)
@@ -311,18 +312,19 @@ impl Shell {
         self.push_sidebar(cx);
         let window_handle = window.window_handle();
         cx.spawn(async move |this, cx| {
-            let result = cx
-                .background_spawn(async move {
+            let result = v_core::rt::current_or_global_handle()
+                .spawn(async move {
                     if let Some(parent) = target_dir.parent() {
-                        std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+                        v_core::fs::create_dir_all(parent).await.map_err(|e| e.to_string())?;
                     }
-                    let Some(repo) = Repo::discover_blocking(&main_root).map_err(|e| e.to_string())? else {
+                    let Some(repo) = Repo::discover(&main_root).await.map_err(|e| e.to_string())? else {
                         return Err("not a git repository".into());
                     };
-                    let created = repo.worktree_add_blocking(&target_dir, &branch, None).map_err(|e| e.to_string())?;
+                    let created = repo.worktree_add(&target_dir, &branch, None).await.map_err(|e| e.to_string())?;
                     Ok::<PathBuf, String>(created.root().to_path_buf())
                 })
-                .await;
+                .await
+                .unwrap_or_else(|e| Err(e.to_string()));
             let _ = cx.update_window(window_handle, |_, window, cx| {
                 let _ = this.update(cx, |s, cx| match result {
                     Ok(new_path) => {
@@ -373,13 +375,13 @@ impl Shell {
             pv.git_error = None;
         }
         self.push_sidebar(cx);
-        Self::bg(
+        Self::bg_tokio(
             cx,
-            move || -> Result<(), String> {
-                let Some(repo) = Repo::discover_blocking(&main_root).map_err(|e| e.to_string())? else {
-                    return Err("not a git repository".into());
+            async move {
+                let Some(repo) = Repo::discover(&main_root).await.map_err(|e| e.to_string())? else {
+                    return Err::<(), String>("not a git repository".into());
                 };
-                repo.worktree_remove_blocking(&path, force).map_err(|e| e.to_string())
+                repo.worktree_remove(&path, force).await.map_err(|e| e.to_string())
             },
             move |s, result, cx| {
                 if let Err(e) = result {
@@ -398,16 +400,20 @@ impl Shell {
         );
     }
 
-    pub(in crate::shell) fn git_op(&mut self, op: impl FnOnce(&Repo) -> v_core::git::Result<()> + Send + 'static, cx: &mut Context<Self>) {
+    pub(in crate::shell) fn git_op<F, Fut>(&mut self, op: F, cx: &mut Context<Self>)
+    where
+        F: FnOnce(Repo) -> Fut + Send + 'static,
+        Fut: Future<Output = v_core::git::Result<()>> + Send + 'static,
+    {
         let Some(id) = self.workspace.ws.active_id() else { return };
         let Some(root) = self.workspace.projects.get(&id).map(|p| p.repo_root.clone().unwrap_or(p.tree.root.clone())) else {
             return;
         };
-        Self::bg(
+        Self::bg_tokio(
             cx,
-            move || -> Result<(), String> {
-                let repo = Repo::discover_blocking(&root).map_err(|e| e.to_string())?.ok_or("not a repository")?;
-                op(&repo).map_err(|e| e.to_string())
+            async move {
+                let repo = Repo::discover(&root).await.map_err(|e| e.to_string())?.ok_or("not a repository")?;
+                op(repo).await.map_err(|e| e.to_string())
             },
             move |s, result, cx| {
                 if let Err(e) = result

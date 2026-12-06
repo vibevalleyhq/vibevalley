@@ -69,17 +69,17 @@ impl AppCore {
         lc.on_shutdown_blocking(Modules, "note", move || note.close());
         lc.on_shutdown_blocking(Modules, "voice", move || voice.close());
         let (game, storage, repo) = (self.game.clone(), self.storage.clone(), self.repo.clone());
-        lc.on_shutdown_async(Modules, "game", move || async move { game.close().await });
-        lc.on_shutdown_async(Modules, "storage", move || async move { storage.close().await });
-        lc.on_shutdown_async(Modules, "repo", move || async move { repo.close().await });
+        lc.on_shutdown(Modules, "game", move || async move { game.close().await });
+        lc.on_shutdown(Modules, "storage", move || async move { storage.close().await });
+        lc.on_shutdown(Modules, "repo", move || async move { repo.close().await });
         let (board, pull, orch, agent) = (self.board.clone(), self.pull.clone(), self.orchestration.clone(), self.agent.clone());
-        lc.on_shutdown_async(Modules, "board", move || async move { board.close().await });
-        lc.on_shutdown_async(Modules, "pull", move || async move { pull.close().await });
-        lc.on_shutdown_async(Modules, "orchestration", move || async move { orch.close().await });
-        lc.on_shutdown_async(Modules, "agent", move || async move { agent.close().await });
+        lc.on_shutdown(Modules, "board", move || async move { board.close().await });
+        lc.on_shutdown(Modules, "pull", move || async move { pull.close().await });
+        lc.on_shutdown(Modules, "orchestration", move || async move { orch.close().await });
+        lc.on_shutdown(Modules, "agent", move || async move { agent.close().await });
         let (rt, svc) = (self.runtime.clone(), self.ctx.service.clone());
-        lc.on_shutdown_async(Runtime, "runtime", move || async move { rt.close().await });
-        lc.on_shutdown_async(Persistence, "service", move || async move { svc.close().await });
+        lc.on_shutdown(Runtime, "runtime", move || async move { rt.close().await });
+        lc.on_shutdown(Persistence, "service", move || async move { svc.close().await });
     }
 
     pub(crate) async fn close_all(&self) {

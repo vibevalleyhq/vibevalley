@@ -72,37 +72,35 @@ impl Store {
         dest.write(move |tx| {
             Box::pin(async move {
                 for conv in &bundle.conversations {
-                    tx.write.insert_conversation_async(conv).await?;
+                    tx.write.insert_conversation(conv).await?;
                 }
                 for entry in &bundle.entries {
-                    tx.write.insert_entry_async(entry).await?;
+                    tx.write.insert_entry(entry).await?;
                 }
                 for doc in &bundle.documents {
                     tx.write
-                        .put_document_async(&doc.scope_kind, &doc.scope_id, &doc.doc_kind, &doc.state, doc.updated_at_ms)
+                        .put_document(&doc.scope_kind, &doc.scope_id, &doc.doc_kind, &doc.state, doc.updated_at_ms)
                         .await?;
                 }
                 for sub in &bundle.submissions {
-                    tx.write.insert_submission_async(sub).await?;
+                    tx.write.insert_submission(sub).await?;
                     match sub.status {
                         SubmissionStatus::Queued => {}
                         SubmissionStatus::Placed => {
-                            tx.write
-                                .set_submission_status_async(&sub.id, SubmissionStatus::Placed, sub.updated_at_ms)
-                                .await?;
+                            tx.write.set_submission_status(&sub.id, SubmissionStatus::Placed, sub.updated_at_ms).await?;
                         }
                         SubmissionStatus::Done | SubmissionStatus::Unanswered => {
-                            tx.write.settle_submission_async(&sub.id, sub.status, &sub.result, sub.updated_at_ms).await?;
+                            tx.write.settle_submission(&sub.id, sub.status, &sub.result, sub.updated_at_ms).await?;
                         }
                     }
                 }
                 for task in &bundle.tasks {
-                    tx.write.insert_task_async(task).await?;
+                    tx.write.insert_task(task).await?;
                 }
                 for sig in &bundle.signals {
-                    let _ = tx.write.insert_signal_async(sig).await?;
+                    let _ = tx.write.insert_signal(sig).await?;
                     if sig.consumed {
-                        let _ = tx.write.consume_first_signal_async(&sig.task_id, &sig.signal_name, sig.consumed_at_ms).await?;
+                        let _ = tx.write.consume_first_signal(&sig.task_id, &sig.signal_name, sig.consumed_at_ms).await?;
                     }
                 }
                 Ok(())
@@ -171,7 +169,7 @@ where
     }
     for (mut anc, max_seq) in ancestor_chain.into_iter().rev() {
         let anc_entries = if max_seq >= 1 {
-            r.ops.entries_within_async(&anc.id, 1, max_seq).await?
+            r.ops.entries_within(&anc.id, 1, max_seq).await?
         } else {
             Vec::new()
         };
@@ -203,7 +201,7 @@ where
         sliced_root.head_seq = if cut == 0 { 1 } else { root.head_seq.min(cut) };
         conv_map.insert(sliced_root.id.clone(), sliced_root);
         if cut >= 1 {
-            for e in r.ops.entries_within_async(&root.id, 1, cut).await? {
+            for e in r.ops.entries_within(&root.id, 1, cut).await? {
                 if entry_keys.insert((e.conversation_id.clone(), e.seq)) {
                     entries.push(e);
                 }

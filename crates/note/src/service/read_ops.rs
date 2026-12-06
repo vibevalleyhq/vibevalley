@@ -28,7 +28,7 @@ impl NoteManager {
         let row = self.row(id).await?;
         let storage_id = match version {
             Some(ver) => {
-                let v = self.host.get_version_async(&row.id, ver).await?.ok_or_else(|| {
+                let v = self.host.get_version(&row.id, ver).await?.ok_or_else(|| {
                     ApiError::new(
                         BizCode::NoteNotFound,
                         t(
@@ -156,9 +156,9 @@ impl NoteManager {
                 limit: LIST_LIMIT,
             }
         };
-        let rows = self.host.list_notes_async(filter).await?;
+        let rows = self.host.list_notes(filter).await?;
         let note_ids: Vec<String> = rows.iter().map(|r| r.id.clone()).collect();
-        let mut versions_map = self.host.versions_by_note_ids_async(&note_ids).await?;
+        let mut versions_map = self.host.versions_by_note_ids(&note_ids).await?;
         stream::iter(rows.into_iter().map(|row| {
             let versions = versions_map.remove(&row.id).unwrap_or_default();
             self.wire_of(row, versions)
@@ -172,7 +172,7 @@ impl NoteManager {
 
     pub async fn get(&self, id: &str) -> Result<Wire, ApiError> {
         let row = self.row(id).await?;
-        let versions = self.host.list_versions_async(&row.id).await?;
+        let versions = self.host.list_versions(&row.id).await?;
         self.wire_of(row, versions).await
     }
 
@@ -185,7 +185,7 @@ impl NoteManager {
         let spec = type_spec(ty);
         let (target_version, storage_id) = match version {
             Some(ver) => {
-                let v = self.host.get_version_async(&row.id, ver).await?.ok_or_else(|| {
+                let v = self.host.get_version(&row.id, ver).await?.ok_or_else(|| {
                     ApiError::new(
                         BizCode::NoteNotFound,
                         t(
@@ -207,7 +207,7 @@ impl NoteManager {
 
     pub async fn preview_remove(&self, id: &str) -> Result<Preview, ApiError> {
         let row = self.row(id).await?;
-        let versions = self.host.list_versions_async(&row.id).await?;
+        let versions = self.host.list_versions(&row.id).await?;
         let n = versions.len();
         let does = vec![t("server.note.preview.remove", &[("title", row.title.as_str().into()), ("n", n.into())])];
         Ok(Preview { does })

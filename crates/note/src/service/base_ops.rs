@@ -194,7 +194,7 @@ impl NoteManager {
             };
             if let (Some(allowed_repo), BaseCellValue::IssueRef { issue_id }) = (constraints.allowed_repo.as_deref(), cell)
                 && !issue_id.trim().is_empty()
-                && let Some(iss_repo) = self.host.issue_repo_async(issue_id.trim()).await?
+                && let Some(iss_repo) = self.host.issue_repo(issue_id.trim()).await?
             {
                 let matches_repo = iss_repo
                     .as_deref()
@@ -212,7 +212,7 @@ impl NoteManager {
             if let (Some(allowed_types), BaseCellValue::NoteRef { note_id }) = (constraints.allowed_note_types.as_ref(), cell)
                 && !note_id.trim().is_empty()
                 && !allowed_types.is_empty()
-                && let Some(target_note) = self.host.get_note_async(note_id.trim()).await?
+                && let Some(target_note) = self.host.get_note(note_id.trim()).await?
                 && !allowed_types.contains(&target_note.note_type)
             {
                 return Err(refused(format!(
@@ -233,7 +233,7 @@ impl NoteManager {
         if trimmed.is_empty() {
             return;
         }
-        let Ok(Some(row)) = self.host.get_note_async(doc_note_id).await else {
+        let Ok(Some(row)) = self.host.get_note(doc_note_id).await else {
             return;
         };
         if row.title == trimmed {
@@ -243,7 +243,7 @@ impl NoteManager {
         let _ = self.storage.sync_manifest_title(&row.id, ty, trimmed).await;
         let _ = self
             .host
-            .update_note_meta_async(NoteMetaUpdate {
+            .update_note_meta(NoteMetaUpdate {
                 note_id: row.id,
                 new_title: Some(trimmed.to_owned()),
                 in_tree: None,
@@ -912,7 +912,7 @@ impl NoteManager {
         }
 
         for doc_id in deleted_doc_ids {
-            if let Ok(Some(child_row)) = self.host.get_note_async(&doc_id).await
+            if let Ok(Some(child_row)) = self.host.get_note(&doc_id).await
                 && child_row.parent_id.as_deref() == Some(req.id.as_str())
                 && !child_row.in_tree
             {

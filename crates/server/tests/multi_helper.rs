@@ -16,7 +16,7 @@ use vibevalley_protocol::{
     Toolset,
 };
 
-use crate::support::{self, HookRuntime, block_on, quick, wait_until_transition};
+use crate::support::{self, HookRuntime, quick, wait_until_transition};
 
 fn default_look() -> Look {
     Look {
@@ -266,388 +266,402 @@ impl Session for InteractiveSession {
 
 #[test]
 fn auto_reviewer_dispatches_on_in_review_rejects_and_passes_within_max_bot_rounds() {
-    vibevalley_core::i18n::set_locale("en");
-    let dir = tempfile::tempdir().unwrap();
+    v_core::testing::async_test(async {
+        vibevalley_core::i18n::set_locale("en");
+        let dir = tempfile::tempdir().unwrap();
 
-    let coder_rt = HookRuntime::new("coder-rt", quick(), |turn| {
-        if turn.index == 0 {
-            turn.commit("impl.rs", "pub fn broken() {}\n");
-            turn.done("Initial implementation ready");
-        } else {
-            turn.commit("impl.rs", "pub fn fixed() -> bool { true }\n");
-            turn.done("Fixed finding and added implementation");
-        }
-    });
+        let coder_rt = HookRuntime::new("coder-rt", quick(), |turn| {
+            if turn.index == 0 {
+                turn.commit("impl.rs", "pub fn broken() {}\n");
+                turn.done("Initial implementation ready");
+            } else {
+                turn.commit("impl.rs", "pub fn fixed() -> bool { true }\n");
+                turn.done("Fixed finding and added implementation");
+            }
+        });
 
-    let rev_checks = Arc::new(Mutex::new(Vec::<(String, bool)>::new()));
-    let rev_checks_clone = rev_checks.clone();
-    let rev_rt = InteractiveRuntime::new("reviewer-rt", move |opts, _cwd, report, prompt, idx| {
-        assert!(prompt.contains("Automated review round"), "{prompt}");
-        let (door, token) = mcp_token_from(opts);
-        let listed = rpc(&door, &token, 1, "tools/list", json!({}));
-        let tool_names: Vec<String> = listed["result"]["tools"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .map(|t| t["name"].as_str().unwrap().to_string())
-            .collect();
-        assert!(tool_names.iter().any(|n| n == "issue_diff_get"), "{tool_names:?}");
-        assert!(tool_names.iter().any(|n| n == "issue_review"), "{tool_names:?}");
-        assert!(!tool_names.iter().any(|n| n == "issue_update"), "{tool_names:?}");
-        assert!(!tool_names.iter().any(|n| n == "note_file_write"), "{tool_names:?}");
+        let rev_checks = Arc::new(Mutex::new(Vec::<(String, bool)>::new()));
+        let rev_checks_clone = rev_checks.clone();
+        let rev_rt = InteractiveRuntime::new("reviewer-rt", move |opts, _cwd, report, prompt, idx| {
+            assert!(prompt.contains("Automated review round"), "{prompt}");
+            let (door, token) = mcp_token_from(opts);
+            let listed = rpc(&door, &token, 1, "tools/list", json!({}));
+            let tool_names: Vec<String> = listed["result"]["tools"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|t| t["name"].as_str().unwrap().to_string())
+                .collect();
+            assert!(tool_names.iter().any(|n| n == "issue_diff_get"), "{tool_names:?}");
+            assert!(tool_names.iter().any(|n| n == "issue_review"), "{tool_names:?}");
+            assert!(!tool_names.iter().any(|n| n == "issue_update"), "{tool_names:?}");
+            assert!(!tool_names.iter().any(|n| n == "note_file_write"), "{tool_names:?}");
 
-        let denied = rpc(
-            &door,
-            &token,
-            2,
-            "tools/call",
-            json!({ "name": "issue_update", "arguments": { "id": "#1", "title": "hijack" } }),
-        );
-        assert_eq!(denied["result"]["isError"], true, "{denied}");
-
-        let diff = rpc(&door, &token, 3, "tools/call", json!({ "name": "issue_diff_get", "arguments": { "id": "#1" } }));
-        assert_eq!(diff["result"]["isError"], false, "{diff}");
-        let diff_text = diff["result"]["content"][0]["text"].as_str().unwrap().to_string();
-        assert!(diff_text.contains("impl.rs"), "{diff_text}");
-
-        rev_checks_clone.lock().unwrap().push((diff_text.clone(), idx > 0));
-        std::fs::write(report, r#"{"status":"done","summary":"Review submitted"}"#).unwrap();
-
-        let verdict = if idx == 0 {
-            rpc(
+            let denied = rpc(
                 &door,
                 &token,
-                4,
+                2,
+                "tools/call",
+                json!({ "name": "issue_update", "arguments": { "id": "#1", "title": "hijack" } }),
+            );
+            assert_eq!(denied["result"]["isError"], true, "{denied}");
+
+            let diff = rpc(&door, &token, 3, "tools/call", json!({ "name": "issue_diff_get", "arguments": { "id": "#1" } }));
+            assert_eq!(diff["result"]["isError"], false, "{diff}");
+            let diff_text = diff["result"]["content"][0]["text"].as_str().unwrap().to_string();
+            assert!(diff_text.contains("impl.rs"), "{diff_text}");
+
+            rev_checks_clone.lock().unwrap().push((diff_text.clone(), idx > 0));
+            std::fs::write(report, r#"{"status":"done","summary":"Review submitted"}"#).unwrap();
+
+            let verdict = if idx == 0 {
+                rpc(
+                    &door,
+                    &token,
+                    4,
+                    "tools/call",
+                    json!({
+                        "name": "issue_review",
+                        "arguments": {
+                            "id": "#1",
+                            "pass": false,
+                            "findings": ["broken() should return bool"],
+                            "text": "Fix broken() return value"
+                        }
+                    }),
+                )
+            } else {
+                rpc(
+                    &door,
+                    &token,
+                    4,
+                    "tools/call",
+                    json!({
+                        "name": "issue_review",
+                        "arguments": {
+                            "id": "#1",
+                            "pass": true,
+                            "text": "Verified fix against criteria"
+                        }
+                    }),
+                )
+            };
+            assert_eq!(verdict["result"]["isError"], false, "{verdict}");
+        });
+
+        let mut registry = Registry::new();
+        registry.register(coder_rt.clone());
+        registry.register(rev_rt.clone());
+        let app = (vibevalley_server::app::create_app_with_overrides(
+            vibevalley_server::Config::for_test(dir.path()),
+            vibevalley_server::app::TestOverrides::new().with_registry(Arc::new(registry)),
+        ))
+        .await
+        .unwrap();
+        let listener = vibevalley_server::gateway::http::serve(app.server(), "127.0.0.1:0".parse().unwrap()).unwrap();
+        app.set_mcp_url(format!("{}/mcp", listener.url()));
+        let call = |op: &str, p| app.router().call_as_sync(Caller::User, op, p);
+
+        assert_eq!(call("repo.create", json!({ "name": "rev-repo" })).biz_code, 0);
+        (app.test_internals().agent.profile.store.save(worker_profile("coder", "Coder", "coder-rt")))
+            .await
+            .unwrap();
+        let mut reviewer = (app.test_internals().agent.profile.store.install_template("reviewer")).await.unwrap();
+        reviewer.runtime = "reviewer-rt".into();
+        (app.test_internals().agent.profile.store.save(reviewer)).await.unwrap();
+
+        let created = call(
+            "issue.create",
+            json!({
+                "title": "Implement bool check",
+                "acceptance": ["fixed() returns true"],
+                "repo": "rev-repo",
+                "agent": "coder"
+            }),
+        );
+        assert_eq!(created.biz_code, 0, "{}", created.message);
+        let issue_id = created.data.unwrap()["id"].as_str().unwrap().to_string();
+        assert_eq!(call("issue.status.update", json!({ "id": issue_id, "status": "todo" })).biz_code, 0);
+
+        let accepted = wait_until_transition(app.ctx(), Duration::from_secs(15), "issue reviewed by auto-reviewer", || {
+            support::board_issue(app.test_internals().board, &issue_id).filter(|i| i.reviewed_at.is_some() && i.stage.state == StageKind::Reviewing)
+        });
+        assert!(accepted.reviewed_at.is_some());
+        assert_eq!(
+            accepted.assignments.len(),
+            1,
+            "readonly reviewer must not hijack assignments: {:?}",
+            accepted.assignments
+        );
+        assert_eq!(accepted.assignments[0].agent, "coder");
+        assert_eq!(coder_rt.prompts.lock().unwrap().len(), 2, "primary worker ran initial + reject-fix round");
+        assert_eq!(rev_checks.lock().unwrap().len(), 2, "auto-reviewer ran reject round + pass round");
+
+        let opens = rev_rt.opens.lock().unwrap().clone();
+        assert_eq!(opens.len(), 2);
+        for open in &opens {
+            assert_eq!(open.permission_mode, PermissionMode::Plan);
+            assert!(open.append_system_prompt.as_deref().unwrap_or("").contains("只读审查"));
+            assert!(open.disallowed_tools.iter().any(|t| t == "write" || t == "Write"));
+            assert!(open.disallowed_tools.iter().any(|t| t == "bash" || t == "Bash"));
+        }
+
+        let sessions = (app.test_internals().board.sessions()).await.unwrap();
+        let rev_sessions: Vec<_> = sessions.iter().filter(|s| s.profile_id() == Some("reviewer")).collect();
+        assert_eq!(rev_sessions.len(), 2);
+        for s in rev_sessions {
+            assert!(s.is_readonly_issue_helper());
+            assert!(!s.is_board_worker());
+            assert!(matches!(
+                s.policy,
+                ExecutionPolicy::DirectCwd {
+                    permission_mode: SessionPermissionMode::ReadOnly,
+                    ..
+                }
+            ));
+        }
+
+        drop(listener);
+        app.close().await;
+    });
+}
+
+#[test]
+fn auto_reviewer_stops_at_max_bot_review_rounds_and_respects_disabled_profile() {
+    v_core::testing::async_test(async {
+        vibevalley_core::i18n::set_locale("en");
+        let dir = tempfile::tempdir().unwrap();
+
+        let coder_seq = Arc::new(AtomicUsize::new(0));
+        let coder_rt = HookRuntime::new("coder-rt", quick(), move |turn| {
+            let n = coder_seq.fetch_add(1, Ordering::SeqCst);
+            turn.commit(&format!("round_{n}.txt"), &format!("work {n}\n"));
+            turn.done("Done round");
+        });
+
+        let rev_rt = InteractiveRuntime::new("reviewer-rt", |opts, _cwd, report, _prompt, _idx| {
+            let (door, token) = mcp_token_from(opts);
+            let verdict = rpc(
+                &door,
+                &token,
+                1,
                 "tools/call",
                 json!({
                     "name": "issue_review",
                     "arguments": {
                         "id": "#1",
                         "pass": false,
-                        "findings": ["broken() should return bool"],
-                        "text": "Fix broken() return value"
+                        "findings": ["still needs polish"]
                     }
                 }),
-            )
-        } else {
-            rpc(
-                &door,
-                &token,
-                4,
-                "tools/call",
-                json!({
-                    "name": "issue_review",
-                    "arguments": {
-                        "id": "#1",
-                        "pass": true,
-                        "text": "Verified fix against criteria"
-                    }
-                }),
-            )
-        };
-        assert_eq!(verdict["result"]["isError"], false, "{verdict}");
-    });
+            );
+            assert_eq!(verdict["result"]["isError"], false, "{verdict}");
+            std::fs::write(report, r#"{"status":"done","summary":"Rejected once"}"#).unwrap();
+        });
 
-    let mut registry = Registry::new();
-    registry.register(coder_rt.clone());
-    registry.register(rev_rt.clone());
-    let app = v_core::rt::block_on(vibevalley_server::app::create_app_with_overrides(
-        vibevalley_server::Config::for_test(dir.path()),
-        vibevalley_server::app::TestOverrides::new().with_registry(Arc::new(registry)),
-    ))
-    .unwrap();
-    let listener = vibevalley_server::gateway::http::serve(app.server(), "127.0.0.1:0".parse().unwrap()).unwrap();
-    app.set_mcp_url(format!("{}/mcp", listener.url()));
-    let call = |op: &str, p| app.router().call_as_sync(Caller::User, op, p);
+        let mut registry = Registry::new();
+        registry.register(coder_rt.clone());
+        registry.register(rev_rt.clone());
+        let app = (vibevalley_server::app::create_app_with_overrides(
+            vibevalley_server::Config::for_test(dir.path()),
+            vibevalley_server::app::TestOverrides::new().with_registry(Arc::new(registry)),
+        ))
+        .await
+        .unwrap();
+        let listener = vibevalley_server::gateway::http::serve(app.server(), "127.0.0.1:0".parse().unwrap()).unwrap();
+        app.set_mcp_url(format!("{}/mcp", listener.url()));
+        let call = |op: &str, p| app.router().call_as_sync(Caller::User, op, p);
 
-    assert_eq!(call("repo.create", json!({ "name": "rev-repo" })).biz_code, 0);
-    block_on(app.test_internals().agent.profile.store.save(worker_profile("coder", "Coder", "coder-rt"))).unwrap();
-    let mut reviewer = block_on(app.test_internals().agent.profile.store.install_template("reviewer")).unwrap();
-    reviewer.runtime = "reviewer-rt".into();
-    block_on(app.test_internals().agent.profile.store.save(reviewer)).unwrap();
+        assert_eq!(call("repo.create", json!({ "name": "bound-repo" })).biz_code, 0);
+        (app.test_internals().agent.profile.store.save(worker_profile("coder", "Coder", "coder-rt")))
+            .await
+            .unwrap();
+        let mut reviewer = (app.test_internals().agent.profile.store.install_template("reviewer")).await.unwrap();
+        reviewer.runtime = "reviewer-rt".into();
+        (app.test_internals().agent.profile.store.save(reviewer.clone())).await.unwrap();
 
-    let created = call(
-        "issue.create",
-        json!({
-            "title": "Implement bool check",
-            "acceptance": ["fixed() returns true"],
-            "repo": "rev-repo",
-            "agent": "coder"
-        }),
-    );
-    assert_eq!(created.biz_code, 0, "{}", created.message);
-    let issue_id = created.data.unwrap()["id"].as_str().unwrap().to_string();
-    assert_eq!(call("issue.status.update", json!({ "id": issue_id, "status": "todo" })).biz_code, 0);
-
-    let accepted = wait_until_transition(app.ctx(), Duration::from_secs(15), "issue reviewed by auto-reviewer", || {
-        support::board_issue(app.test_internals().board, &issue_id).filter(|i| i.reviewed_at.is_some() && i.stage.state == StageKind::Reviewing)
-    });
-    assert!(accepted.reviewed_at.is_some());
-    assert_eq!(
-        accepted.assignments.len(),
-        1,
-        "readonly reviewer must not hijack assignments: {:?}",
-        accepted.assignments
-    );
-    assert_eq!(accepted.assignments[0].agent, "coder");
-    assert_eq!(coder_rt.prompts.lock().unwrap().len(), 2, "primary worker ran initial + reject-fix round");
-    assert_eq!(rev_checks.lock().unwrap().len(), 2, "auto-reviewer ran reject round + pass round");
-
-    let opens = rev_rt.opens.lock().unwrap().clone();
-    assert_eq!(opens.len(), 2);
-    for open in &opens {
-        assert_eq!(open.permission_mode, PermissionMode::Plan);
-        assert!(open.append_system_prompt.as_deref().unwrap_or("").contains("只读审查"));
-        assert!(open.disallowed_tools.iter().any(|t| t == "write" || t == "Write"));
-        assert!(open.disallowed_tools.iter().any(|t| t == "bash" || t == "Bash"));
-    }
-
-    let sessions = block_on(app.test_internals().board.sessions()).unwrap();
-    let rev_sessions: Vec<_> = sessions.iter().filter(|s| s.profile_id() == Some("reviewer")).collect();
-    assert_eq!(rev_sessions.len(), 2);
-    for s in rev_sessions {
-        assert!(s.is_readonly_issue_helper());
-        assert!(!s.is_board_worker());
-        assert!(matches!(
-            s.policy,
-            ExecutionPolicy::DirectCwd {
-                permission_mode: SessionPermissionMode::ReadOnly,
-                ..
-            }
-        ));
-    }
-
-    drop(listener);
-    v_core::rt::block_on(app.close());
-}
-
-#[test]
-fn auto_reviewer_stops_at_max_bot_review_rounds_and_respects_disabled_profile() {
-    vibevalley_core::i18n::set_locale("en");
-    let dir = tempfile::tempdir().unwrap();
-
-    let coder_seq = Arc::new(AtomicUsize::new(0));
-    let coder_rt = HookRuntime::new("coder-rt", quick(), move |turn| {
-        let n = coder_seq.fetch_add(1, Ordering::SeqCst);
-        turn.commit(&format!("round_{n}.txt"), &format!("work {n}\n"));
-        turn.done("Done round");
-    });
-
-    let rev_rt = InteractiveRuntime::new("reviewer-rt", |opts, _cwd, report, _prompt, _idx| {
-        let (door, token) = mcp_token_from(opts);
-        let verdict = rpc(
-            &door,
-            &token,
-            1,
-            "tools/call",
+        let created = call(
+            "issue.create",
             json!({
-                "name": "issue_review",
-                "arguments": {
-                    "id": "#1",
-                    "pass": false,
-                    "findings": ["still needs polish"]
-                }
+                "title": "Bounded review rounds",
+                "repo": "bound-repo",
+                "agent": "coder"
             }),
         );
-        assert_eq!(verdict["result"]["isError"], false, "{verdict}");
-        std::fs::write(report, r#"{"status":"done","summary":"Rejected once"}"#).unwrap();
+        let issue_id = created.data.unwrap()["id"].as_str().unwrap().to_string();
+        let mut mandate = IssueMandate::explicit("test", false);
+        mandate.max_bot_review_rounds = 1;
+        (app.test_internals().board.set_mandate(&issue_id, mandate)).await.unwrap();
+        assert_eq!(call("issue.status.update", json!({ "id": issue_id, "status": "todo" })).biz_code, 0);
+
+        // Coder runs 2 rounds (initial + 1 rejection); after round 2, max_bot_review_rounds=1 blocks a 2nd auto-review.
+        let final_issue = wait_until_transition(
+            app.ctx(),
+            Duration::from_secs(15),
+            "coder completes second round without second bot review",
+            || {
+                let issue = support::board_issue(app.test_internals().board, &issue_id)?;
+                let prompts = coder_rt.prompts.lock().unwrap().len();
+                (prompts == 2 && issue.status == IssueStatus::InReview && issue.reviewed_at.is_none()).then_some(issue)
+            },
+        );
+        assert_eq!(final_issue.status, IssueStatus::InReview);
+        assert_eq!(rev_rt.turns.load(Ordering::SeqCst), 1, "must stay bounded to 1 bot review round");
+
+        // Disabled reviewer profile must not dispatch auto-reviewer on a new issue.
+        reviewer.enabled = false;
+        (app.test_internals().agent.profile.store.save(reviewer)).await.unwrap();
+        let second = call(
+            "issue.create",
+            json!({
+                "title": "Disabled reviewer skips",
+                "repo": "bound-repo",
+                "agent": "coder"
+            }),
+        );
+        let second_id = second.data.unwrap()["id"].as_str().unwrap().to_string();
+        assert_eq!(call("issue.status.update", json!({ "id": second_id, "status": "todo" })).biz_code, 0);
+        wait_until_transition(app.ctx(), Duration::from_secs(10), "second issue finishes without reviewer", || {
+            support::board_issue(app.test_internals().board, &second_id).filter(|i| i.status == IssueStatus::InReview)
+        });
+        assert_eq!(rev_rt.turns.load(Ordering::SeqCst), 1);
+
+        drop(listener);
+        app.close().await;
     });
-
-    let mut registry = Registry::new();
-    registry.register(coder_rt.clone());
-    registry.register(rev_rt.clone());
-    let app = v_core::rt::block_on(vibevalley_server::app::create_app_with_overrides(
-        vibevalley_server::Config::for_test(dir.path()),
-        vibevalley_server::app::TestOverrides::new().with_registry(Arc::new(registry)),
-    ))
-    .unwrap();
-    let listener = vibevalley_server::gateway::http::serve(app.server(), "127.0.0.1:0".parse().unwrap()).unwrap();
-    app.set_mcp_url(format!("{}/mcp", listener.url()));
-    let call = |op: &str, p| app.router().call_as_sync(Caller::User, op, p);
-
-    assert_eq!(call("repo.create", json!({ "name": "bound-repo" })).biz_code, 0);
-    block_on(app.test_internals().agent.profile.store.save(worker_profile("coder", "Coder", "coder-rt"))).unwrap();
-    let mut reviewer = block_on(app.test_internals().agent.profile.store.install_template("reviewer")).unwrap();
-    reviewer.runtime = "reviewer-rt".into();
-    block_on(app.test_internals().agent.profile.store.save(reviewer.clone())).unwrap();
-
-    let created = call(
-        "issue.create",
-        json!({
-            "title": "Bounded review rounds",
-            "repo": "bound-repo",
-            "agent": "coder"
-        }),
-    );
-    let issue_id = created.data.unwrap()["id"].as_str().unwrap().to_string();
-    let mut mandate = IssueMandate::explicit("test", false);
-    mandate.max_bot_review_rounds = 1;
-    block_on(app.test_internals().board.set_mandate(&issue_id, mandate)).unwrap();
-    assert_eq!(call("issue.status.update", json!({ "id": issue_id, "status": "todo" })).biz_code, 0);
-
-    // Coder runs 2 rounds (initial + 1 rejection); after round 2, max_bot_review_rounds=1 blocks a 2nd auto-review.
-    let final_issue = wait_until_transition(
-        app.ctx(),
-        Duration::from_secs(15),
-        "coder completes second round without second bot review",
-        || {
-            let issue = support::board_issue(app.test_internals().board, &issue_id)?;
-            let prompts = coder_rt.prompts.lock().unwrap().len();
-            (prompts == 2 && issue.status == IssueStatus::InReview && issue.reviewed_at.is_none()).then_some(issue)
-        },
-    );
-    assert_eq!(final_issue.status, IssueStatus::InReview);
-    assert_eq!(rev_rt.turns.load(Ordering::SeqCst), 1, "must stay bounded to 1 bot review round");
-
-    // Disabled reviewer profile must not dispatch auto-reviewer on a new issue.
-    reviewer.enabled = false;
-    block_on(app.test_internals().agent.profile.store.save(reviewer)).unwrap();
-    let second = call(
-        "issue.create",
-        json!({
-            "title": "Disabled reviewer skips",
-            "repo": "bound-repo",
-            "agent": "coder"
-        }),
-    );
-    let second_id = second.data.unwrap()["id"].as_str().unwrap().to_string();
-    assert_eq!(call("issue.status.update", json!({ "id": second_id, "status": "todo" })).biz_code, 0);
-    wait_until_transition(app.ctx(), Duration::from_secs(10), "second issue finishes without reviewer", || {
-        support::board_issue(app.test_internals().board, &second_id).filter(|i| i.status == IssueStatus::InReview)
-    });
-    assert_eq!(rev_rt.turns.load(Ordering::SeqCst), 1);
-
-    drop(listener);
-    v_core::rt::block_on(app.close());
 }
 
 #[test]
 fn thread_agent_mentions_dispatch_readonly_collaborators_without_clobbering_primary_worker() {
-    vibevalley_core::i18n::set_locale("en");
-    let dir = tempfile::tempdir().unwrap();
+    v_core::testing::async_test(async {
+        vibevalley_core::i18n::set_locale("en");
+        let dir = tempfile::tempdir().unwrap();
 
-    let coder_rt = HookRuntime::new("coder-rt", quick(), |turn| {
-        turn.commit("module.rs", "pub fn module_ok() -> i32 { 42 }\n");
-        turn.done("Implemented module.rs");
-    });
+        let coder_rt = HookRuntime::new("coder-rt", quick(), |turn| {
+            turn.commit("module.rs", "pub fn module_ok() -> i32 { 42 }\n");
+            turn.done("Implemented module.rs");
+        });
 
-    let (collab_done_tx, collab_done_rx) = mpsc::channel::<(String, usize)>();
-    let collab_rt = InteractiveRuntime::new("collab-rt", move |opts, _cwd, report, prompt, idx| {
-        assert!(prompt.contains("You were @mentioned"), "{prompt}");
-        let (door, token) = mcp_token_from(opts);
-        let listed = rpc(&door, &token, 1, "tools/list", json!({}));
-        let names: Vec<String> = listed["result"]["tools"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .map(|t| t["name"].as_str().unwrap().to_string())
-            .collect();
-        assert!(names.iter().any(|n| n == "issue_diff_get"), "{names:?}");
-        assert!(names.iter().any(|n| n == "channel_message_send"), "{names:?}");
-        assert!(names.iter().any(|n| n == "issue_report"), "{names:?}");
-        assert!(!names.iter().any(|n| n == "issue_review"), "{names:?}");
-        assert!(!names.iter().any(|n| n == "note_file_write"), "{names:?}");
+        let (collab_done_tx, collab_done_rx) = mpsc::channel::<(String, usize)>();
+        let collab_rt = InteractiveRuntime::new("collab-rt", move |opts, _cwd, report, prompt, idx| {
+            assert!(prompt.contains("You were @mentioned"), "{prompt}");
+            let (door, token) = mcp_token_from(opts);
+            let listed = rpc(&door, &token, 1, "tools/list", json!({}));
+            let names: Vec<String> = listed["result"]["tools"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|t| t["name"].as_str().unwrap().to_string())
+                .collect();
+            assert!(names.iter().any(|n| n == "issue_diff_get"), "{names:?}");
+            assert!(names.iter().any(|n| n == "channel_message_send"), "{names:?}");
+            assert!(names.iter().any(|n| n == "issue_report"), "{names:?}");
+            assert!(!names.iter().any(|n| n == "issue_review"), "{names:?}");
+            assert!(!names.iter().any(|n| n == "note_file_write"), "{names:?}");
 
-        let denied = rpc(
-            &door,
-            &token,
-            2,
-            "tools/call",
-            json!({ "name": "issue_review", "arguments": { "id": "#1", "pass": true } }),
-        );
-        assert_eq!(denied["result"]["isError"], true, "{denied}");
+            let denied = rpc(
+                &door,
+                &token,
+                2,
+                "tools/call",
+                json!({ "name": "issue_review", "arguments": { "id": "#1", "pass": true } }),
+            );
+            assert_eq!(denied["result"]["isError"], true, "{denied}");
 
-        let diff = rpc(&door, &token, 3, "tools/call", json!({ "name": "issue_diff_get", "arguments": { "id": "#1" } }));
-        assert_eq!(diff["result"]["isError"], false, "{diff}");
-        let diff_text = diff["result"]["content"][0]["text"].as_str().unwrap().to_string();
-        assert!(diff_text.contains("module.rs"), "{diff_text}");
+            let diff = rpc(&door, &token, 3, "tools/call", json!({ "name": "issue_diff_get", "arguments": { "id": "#1" } }));
+            assert_eq!(diff["result"]["isError"], false, "{diff}");
+            let diff_text = diff["result"]["content"][0]["text"].as_str().unwrap().to_string();
+            assert!(diff_text.contains("module.rs"), "{diff_text}");
 
-        std::fs::write(
-            report,
-            format!(r#"{{"status":"done","summary":"Collaborator audit round {idx}: module.rs is clean"}}"#),
-        )
+            std::fs::write(
+                report,
+                format!(r#"{{"status":"done","summary":"Collaborator audit round {idx}: module.rs is clean"}}"#),
+            )
+            .unwrap();
+            let _ = collab_done_tx.send((diff_text, idx));
+        });
+
+        let mut registry = Registry::new();
+        registry.register(coder_rt.clone());
+        registry.register(collab_rt.clone());
+        let app = (vibevalley_server::app::create_app_with_overrides(
+            vibevalley_server::Config::for_test(dir.path()),
+            vibevalley_server::app::TestOverrides::new().with_registry(Arc::new(registry)),
+        ))
+        .await
         .unwrap();
-        let _ = collab_done_tx.send((diff_text, idx));
-    });
+        let listener = vibevalley_server::gateway::http::serve(app.server(), "127.0.0.1:0".parse().unwrap()).unwrap();
+        app.set_mcp_url(format!("{}/mcp", listener.url()));
+        let call = |op: &str, p| app.router().call_as_sync(Caller::User, op, p);
 
-    let mut registry = Registry::new();
-    registry.register(coder_rt.clone());
-    registry.register(collab_rt.clone());
-    let app = v_core::rt::block_on(vibevalley_server::app::create_app_with_overrides(
-        vibevalley_server::Config::for_test(dir.path()),
-        vibevalley_server::app::TestOverrides::new().with_registry(Arc::new(registry)),
-    ))
-    .unwrap();
-    let listener = vibevalley_server::gateway::http::serve(app.server(), "127.0.0.1:0".parse().unwrap()).unwrap();
-    app.set_mcp_url(format!("{}/mcp", listener.url()));
-    let call = |op: &str, p| app.router().call_as_sync(Caller::User, op, p);
-
-    assert_eq!(call("repo.create", json!({ "name": "collab-repo" })).biz_code, 0);
-    block_on(app.test_internals().agent.profile.store.save(worker_profile("coder", "Coder", "coder-rt"))).unwrap();
-    block_on(
-        app.test_internals()
+        assert_eq!(call("repo.create", json!({ "name": "collab-repo" })).biz_code, 0);
+        (app.test_internals().agent.profile.store.save(worker_profile("coder", "Coder", "coder-rt")))
+            .await
+            .unwrap();
+        (app.test_internals()
             .agent
             .profile
             .store
-            .save(worker_profile("security", "Security Auditor", "collab-rt")),
-    )
-    .unwrap();
+            .save(worker_profile("security", "Security Auditor", "collab-rt")))
+        .await
+        .unwrap();
 
-    let created = call("issue.create", json!({ "title": "Build module", "repo": "collab-repo", "agent": "coder" }));
-    let issue_id = created.data.unwrap()["id"].as_str().unwrap().to_string();
-    assert_eq!(call("issue.status.update", json!({ "id": issue_id, "status": "todo" })).biz_code, 0);
+        let created = call("issue.create", json!({ "title": "Build module", "repo": "collab-repo", "agent": "coder" }));
+        let issue_id = created.data.unwrap()["id"].as_str().unwrap().to_string();
+        assert_eq!(call("issue.status.update", json!({ "id": issue_id, "status": "todo" })).biz_code, 0);
 
-    let in_review = wait_until_transition(app.ctx(), Duration::from_secs(10), "primary worker reaches in_review", || {
-        support::board_issue(app.test_internals().board, &issue_id).filter(|i| i.status == IssueStatus::InReview)
+        let in_review = wait_until_transition(app.ctx(), Duration::from_secs(10), "primary worker reaches in_review", || {
+            support::board_issue(app.test_internals().board, &issue_id).filter(|i| i.status == IssueStatus::InReview)
+        });
+        let primary_sid = in_review.latest_session_id().unwrap().to_string();
+
+        // Mention `@security` in an issue comment; primary worker must NOT be woken or clobbered.
+        let comment = call(
+            "issue.comment.create",
+            json!({ "id": issue_id, "text": "@security please inspect module.rs for safety (ignore email foo@security.com and `@security`)" }),
+        );
+        assert_eq!(comment.biz_code, 0, "{}", comment.message);
+
+        let (_diff, idx) = collab_done_rx.recv_timeout(Duration::from_secs(10)).expect("collaborator ran");
+        assert_eq!(idx, 0);
+
+        assert!(
+            app.test_internals().channel.issue_thread_id(&issue_id).is_none(),
+            "collaborator comments must not create hidden issue threads"
+        );
+        let posted = wait_until_transition(app.ctx(), Duration::from_secs(10), "collaborator report posted to issue comments", || {
+            let list = call("issue.comment.list", json!({ "id": issue_id, "limit": 20 })).data?;
+            let comments = list.as_array()?.clone();
+            comments
+                .into_iter()
+                .find(|c| c["body"].as_str().is_some_and(|t| t.contains("Collaborator audit round 0")))
+        });
+        assert!(posted["body"].as_str().unwrap().contains("module.rs is clean"));
+        assert_eq!(posted["author"]["kind"], "agent");
+        assert_eq!(posted["author"]["id"], "security");
+
+        let issue_after = support::board_issue(app.test_internals().board, &issue_id).unwrap();
+        assert_eq!(issue_after.latest_session_id().map(String::as_str), Some(primary_sid.as_str()));
+        assert_eq!(issue_after.assignments.len(), 1);
+        assert_eq!(
+            coder_rt.prompts.lock().unwrap().len(),
+            1,
+            "primary worker must not be woken by @collaborator mention"
+        );
+
+        // Re-mentioning `@security` reuses the existing readonly collaborator session.
+        let followup = call("issue.comment.create", json!({ "id": issue_id, "text": "@security check error paths too" }));
+        assert_eq!(followup.biz_code, 0, "{}", followup.message);
+        let (_diff2, idx2) = collab_done_rx.recv_timeout(Duration::from_secs(10)).expect("collaborator ran round 2");
+        assert_eq!(idx2, 1);
+
+        let sessions = (app.test_internals().board.sessions()).await.unwrap();
+        let collab_sessions: Vec<_> = sessions.iter().filter(|s| s.profile_id() == Some("security")).collect();
+        assert_eq!(collab_sessions.len(), 1, "should reuse existing collaborator session: {collab_sessions:?}");
+        assert_eq!(coder_rt.prompts.lock().unwrap().len(), 1);
+        assert!(app.test_internals().channel.issue_thread_id(&issue_id).is_none());
+
+        drop(listener);
+        app.close().await;
     });
-    let primary_sid = in_review.latest_session_id().unwrap().to_string();
-
-    // Mention `@security` in an issue comment; primary worker must NOT be woken or clobbered.
-    let comment = call(
-        "issue.comment.create",
-        json!({ "id": issue_id, "text": "@security please inspect module.rs for safety (ignore email foo@security.com and `@security`)" }),
-    );
-    assert_eq!(comment.biz_code, 0, "{}", comment.message);
-
-    let (_diff, idx) = collab_done_rx.recv_timeout(Duration::from_secs(10)).expect("collaborator ran");
-    assert_eq!(idx, 0);
-
-    assert!(
-        app.test_internals().channel.issue_thread_id(&issue_id).is_none(),
-        "collaborator comments must not create hidden issue threads"
-    );
-    let posted = wait_until_transition(app.ctx(), Duration::from_secs(10), "collaborator report posted to issue comments", || {
-        let list = call("issue.comment.list", json!({ "id": issue_id, "limit": 20 })).data?;
-        let comments = list.as_array()?.clone();
-        comments
-            .into_iter()
-            .find(|c| c["body"].as_str().is_some_and(|t| t.contains("Collaborator audit round 0")))
-    });
-    assert!(posted["body"].as_str().unwrap().contains("module.rs is clean"));
-    assert_eq!(posted["author"]["kind"], "agent");
-    assert_eq!(posted["author"]["id"], "security");
-
-    let issue_after = support::board_issue(app.test_internals().board, &issue_id).unwrap();
-    assert_eq!(issue_after.latest_session_id().map(String::as_str), Some(primary_sid.as_str()));
-    assert_eq!(issue_after.assignments.len(), 1);
-    assert_eq!(
-        coder_rt.prompts.lock().unwrap().len(),
-        1,
-        "primary worker must not be woken by @collaborator mention"
-    );
-
-    // Re-mentioning `@security` reuses the existing readonly collaborator session.
-    let followup = call("issue.comment.create", json!({ "id": issue_id, "text": "@security check error paths too" }));
-    assert_eq!(followup.biz_code, 0, "{}", followup.message);
-    let (_diff2, idx2) = collab_done_rx.recv_timeout(Duration::from_secs(10)).expect("collaborator ran round 2");
-    assert_eq!(idx2, 1);
-
-    let sessions = block_on(app.test_internals().board.sessions()).unwrap();
-    let collab_sessions: Vec<_> = sessions.iter().filter(|s| s.profile_id() == Some("security")).collect();
-    assert_eq!(collab_sessions.len(), 1, "should reuse existing collaborator session: {collab_sessions:?}");
-    assert_eq!(coder_rt.prompts.lock().unwrap().len(), 1);
-    assert!(app.test_internals().channel.issue_thread_id(&issue_id).is_none());
-
-    drop(listener);
-    v_core::rt::block_on(app.close());
 }

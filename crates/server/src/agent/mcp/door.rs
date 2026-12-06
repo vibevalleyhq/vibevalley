@@ -7,7 +7,7 @@ use std::sync::Arc;
 use serde_json::Value;
 use v_oar::mcp::{
     McpHandler, RequestContext, ResourceContent, ResourceDef, ResourceTemplateDef, RpcError, ServerCapabilities, ServerInfo, SkillCatalog, ToolCallResult,
-    ToolDef, dispatch_json, error_code, scrub_resource_content, scrub_tool_result,
+    ToolDef, dispatch_json, scrub_resource_content, scrub_tool_result,
 };
 
 use super::skills;
@@ -84,7 +84,7 @@ impl McpHandler for Mcp {
         Some(&skills::NOTE_SKILLS)
     }
 
-    fn resolve_skills_async<'a>(&'a self, _ctx: &'a RequestContext) -> v_oar::mcp::BoxFuture<'a, Option<Cow<'a, SkillCatalog>>> {
+    fn resolve_skills<'a>(&'a self, _ctx: &'a RequestContext) -> v_oar::mcp::BoxFuture<'a, Option<Cow<'a, SkillCatalog>>> {
         Box::pin(async move { Some(skills::catalog_for_home(self.home.as_deref()).await) })
     }
 
@@ -189,17 +189,7 @@ impl McpHandler for Mcp {
 }
 
 impl McpGateway for Mcp {
-    fn message_json(&self, _token: &str, message_json: &str) -> Option<String> {
-        let req: v_oar::mcp::RpcRequest = serde_json::from_str(message_json).ok()?;
-        let id = req.id.filter(|id| !id.is_null())?;
-        let resp = v_oar::mcp::RpcResponse::err(
-            id,
-            RpcError::new(error_code::INTERNAL_ERROR, "sync Mcp::message_json is unsupported; use Mcp::message_json_async"),
-        );
-        serde_json::to_string(&resp).ok()
-    }
-
-    fn message_json_async(self: Arc<Self>, token: String, message_json: String) -> BoxFuture<'static, Option<String>> {
+    fn message_json(self: Arc<Self>, token: String, message_json: String) -> BoxFuture<'static, Option<String>> {
         Box::pin(async move {
             let ctx = RequestContext {
                 protocol_version: None,

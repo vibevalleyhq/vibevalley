@@ -129,7 +129,7 @@ impl Store {
     /// Prunes up to `limit` expired rows per durable table (`durable_task`, `durable_submission`,
     /// `durable_signal`, `durable_entry`, and unreferenced stale `durable_conversation`).
     pub async fn prune_expired_batch(&self, before_ms: i64, limit: u64) -> Result<PruneReport> {
-        self.backend.prune_expired_batch_async(before_ms, limit).await
+        self.backend.prune_expired_batch(before_ms, limit).await
     }
 
     pub fn now_ms(&self) -> i64 {
@@ -154,7 +154,7 @@ impl Store {
             where
                 'env: 'tx,
             {
-                let fun = self.f.take().expect("read_dyn_async calls closure once");
+                let fun = self.f.take().expect("read_dyn calls closure once");
                 let out = &mut *self.out;
                 Box::pin(async move {
                     let read = Read { ops };
@@ -166,8 +166,8 @@ impl Store {
         }
         let mut out = None;
         let mut op = Op { f: Some(f), out: &mut out };
-        self.backend.read_dyn_async(&mut op).await?;
-        Ok(out.expect("read_dyn_async completed without value"))
+        self.backend.read_dyn(&mut op).await?;
+        Ok(out.expect("read_dyn completed without value"))
     }
 
     pub async fn read_with<C, T, F>(&self, ctx: C, f: F) -> Result<T>
@@ -191,7 +191,7 @@ impl Store {
             where
                 'env: 'tx,
             {
-                let fun = self.f.take().expect("read_dyn_async calls closure once");
+                let fun = self.f.take().expect("read_dyn calls closure once");
                 let ctx = &self.ctx;
                 let out = &mut *self.out;
                 Box::pin(async move {
@@ -208,8 +208,8 @@ impl Store {
             f: Some(f),
             out: &mut out,
         };
-        self.backend.read_dyn_async(&mut op).await?;
-        Ok(out.expect("read_dyn_async completed without value"))
+        self.backend.read_dyn(&mut op).await?;
+        Ok(out.expect("read_dyn completed without value"))
     }
 
     pub async fn write<T, F>(&self, f: F) -> Result<T>
@@ -237,7 +237,7 @@ impl Store {
             where
                 'env: 'tx,
             {
-                let fun = self.f.take().expect("write_dyn_async calls closure once");
+                let fun = self.f.take().expect("write_dyn calls closure once");
                 self.telemetry.clear();
                 let out = &mut *self.out;
                 let telemetry = &mut *self.telemetry;
@@ -268,11 +268,11 @@ impl Store {
             out: &mut out,
             telemetry: &mut staged_telemetry,
         };
-        self.backend.write_dyn_async(&mut op).await?;
+        self.backend.write_dyn(&mut op).await?;
         for event in staged_telemetry {
             self.emit_telemetry(event);
         }
-        Ok(out.expect("write_dyn_async completed without value"))
+        Ok(out.expect("write_dyn completed without value"))
     }
 
     pub async fn write_with<C, T, F>(&self, ctx: C, f: F) -> Result<T>
@@ -303,7 +303,7 @@ impl Store {
             where
                 'env: 'tx,
             {
-                let fun = self.f.take().expect("write_dyn_async calls closure once");
+                let fun = self.f.take().expect("write_dyn calls closure once");
                 self.telemetry.clear();
                 let ctx = &self.ctx;
                 let out = &mut *self.out;
@@ -336,11 +336,11 @@ impl Store {
             out: &mut out,
             telemetry: &mut staged_telemetry,
         };
-        self.backend.write_dyn_async(&mut op).await?;
+        self.backend.write_dyn(&mut op).await?;
         for event in staged_telemetry {
             self.emit_telemetry(event);
         }
-        Ok(out.expect("write_dyn_async completed without value"))
+        Ok(out.expect("write_dyn completed without value"))
     }
 
     pub fn stats(&self) -> CommitStats {
@@ -363,11 +363,11 @@ impl Store {
 
 impl Read<'_> {
     pub async fn document(&self, scope: &str, id: &str, kind: &str) -> Result<Option<Document>> {
-        self.ops.document_async(scope, id, kind).await
+        self.ops.document(scope, id, kind).await
     }
 
     pub async fn documents_by_kind(&self, scope: &str, kind: &str) -> Result<Vec<Document>> {
-        self.ops.documents_by_kind_async(scope, kind).await
+        self.ops.documents_by_kind(scope, kind).await
     }
 
     pub async fn documents_by_scope(&self, scope: &str, id: &str) -> Result<Vec<Document>> {
@@ -423,7 +423,7 @@ impl<'a> Tx<'a> {
         if [scope, id, kind].contains(&"") {
             return Err(Error::Invalid("document key is empty".into()));
         }
-        let rev = self.write.put_document_async(scope, id, kind, state, self.now_ms).await?;
+        let rev = self.write.put_document(scope, id, kind, state, self.now_ms).await?;
         Ok(self.record_put_document(scope, id, kind, state, rev))
     }
 

@@ -321,7 +321,7 @@ async fn fetch_public_bytes(fetcher: &Arc<dyn Fetch>, start_url: &str, accept: &
             body: None,
             timeout: FETCH_TIMEOUT,
         };
-        let Ok(resp) = fetcher.clone().fetch_async(req, CancellationToken::new()).await else {
+        let Ok(resp) = fetcher.clone().fetch(req, CancellationToken::new()).await else {
             return Ok(None);
         };
 

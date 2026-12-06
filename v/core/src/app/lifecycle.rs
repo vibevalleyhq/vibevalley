@@ -1,5 +1,4 @@
 use std::future::Future;
-use std::pin::Pin;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -11,7 +10,7 @@ use crate::Kit;
 use crate::task::TaskGroup;
 
 /// Boxed `Send` future returned by [`ServiceProvider`] lifecycle hooks.
-pub type BoxFuture<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
+pub use crate::rt::BoxFuture;
 
 /// Ordered shutdown phase guaranteeing upper-layer modules drain before runtimes and storage pools.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -66,7 +65,7 @@ impl Lifecycle {
     }
 
     /// Registers an async teardown hook executed when `phase` drains.
-    pub fn on_shutdown_async<F, Fut>(&self, phase: ShutdownPhase, name: &'static str, f: F)
+    pub fn on_shutdown<F, Fut>(&self, phase: ShutdownPhase, name: &'static str, f: F)
     where
         F: FnOnce() -> Fut + Send + 'static,
         Fut: Future<Output = ()> + Send + 'static,
@@ -94,7 +93,7 @@ impl Lifecycle {
     pub fn register_provider(&self, provider: Arc<dyn ServiceProvider>) {
         let phase = provider.phase();
         let name = provider.name();
-        self.on_shutdown_async(phase, name, move || async move {
+        self.on_shutdown(phase, name, move || async move {
             provider.close().await;
         });
     }
@@ -177,17 +176,17 @@ mod tests {
         let tasks = TaskGroup::new();
 
         let l_persist = log.clone();
-        lifecycle.on_shutdown_async(ShutdownPhase::Persistence, "db", move || async move {
+        lifecycle.on_shutdown(ShutdownPhase::Persistence, "db", move || async move {
             l_persist.lock().push("persistence");
         });
 
         let l_rt = log.clone();
-        lifecycle.on_shutdown_async(ShutdownPhase::Runtime, "runtime", move || async move {
+        lifecycle.on_shutdown(ShutdownPhase::Runtime, "runtime", move || async move {
             l_rt.lock().push("runtime");
         });
 
         let l_mod = log.clone();
-        lifecycle.on_shutdown_async(ShutdownPhase::Modules, "board", move || async move {
+        lifecycle.on_shutdown(ShutdownPhase::Modules, "board", move || async move {
             tokio::time::sleep(Duration::from_millis(20)).await;
             l_mod.lock().push("modules");
         });
@@ -209,7 +208,7 @@ mod tests {
     #[tokio::test(start_paused = true)]
     async fn drain_phase_reports_timeout_when_hook_exceeds_grace() {
         let lifecycle = Lifecycle::new();
-        lifecycle.on_shutdown_async(ShutdownPhase::Modules, "hung", || async {
+        lifecycle.on_shutdown(ShutdownPhase::Modules, "hung", || async {
             tokio::time::sleep(Duration::from_secs(60)).await;
         });
 

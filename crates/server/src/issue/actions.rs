@@ -447,11 +447,11 @@ impl Board {
             relations: input.relations,
         };
         let id = self.get(&input.id).await?.id;
-        Ok(self.edit_async(&id, &upd).await?)
+        Ok(self.edit(&id, &upd).await?)
     }
 
     /// Moves an issue according to [`IssueStatusUpdateInput`] (used by tools and `issue.status.update`).
-    pub fn status_from_input_async<'a>(
+    pub fn status_from_input<'a>(
         &'a self,
         input: &'a IssueStatusUpdateInput,
     ) -> std::pin::Pin<Box<dyn std::future::Future<Output = Result<Issue, ApiError>> + Send + 'a>> {
@@ -460,7 +460,7 @@ impl Board {
             Self::verify_approval(&item, input.status, input.revision.as_ref())?;
             if let Some(mut edit) = input.edit.clone() {
                 edit.agent = edit.agent.map(|a| resolve_agent(self, &a));
-                item = self.edit_async(&item.id, &edit).await?;
+                item = self.edit(&item.id, &edit).await?;
             }
             if let Some(raw_agent) = &input.agent {
                 let agent = resolve_agent(self, raw_agent);
@@ -481,14 +481,14 @@ impl Board {
                         } else {
                             vec![]
                         };
-                        self.hand_over_and_move_async(&item.id, &agent, words, &findings).await?;
+                        self.hand_over_and_move(&item.id, &agent, words, &findings).await?;
                         return self.get(&item.id).await;
                     }
                     let edit = IssueUpdate {
                         agent: Some(agent),
                         ..Default::default()
                     };
-                    item = self.edit_async(&item.id, &edit).await?;
+                    item = self.edit(&item.id, &edit).await?;
                 }
             }
             let settled = settle(&item, input.status, input.text.as_deref().unwrap_or(""), input.delivery_receipt.as_ref())?;
@@ -499,9 +499,9 @@ impl Board {
             }
             let words = (!settled.said.is_empty()).then_some(settled.said.as_str());
             if settled.mv == Move::Round && words.is_some() && item.stage.state == IssueStageKind::Reviewing {
-                self.review_async(&item.id, false, &findings_of(&settled.said), "", None).await?;
+                self.review(&item.id, false, &findings_of(&settled.said), "", None).await?;
             } else {
-                self.move_with_receipt_async(&item.id, input.status, words, input.revision.as_ref(), input.delivery_receipt.clone())
+                self.move_with_receipt(&item.id, input.status, words, input.revision.as_ref(), input.delivery_receipt.clone())
                     .await?;
             }
             self.get(&item.id).await
@@ -515,7 +515,7 @@ impl Board {
             return Err(refused_t(BizCode::IssueRefused, "server.issue.nothingToAccept", &[]).with_next(next_steps(&item)));
         }
         Ok(self
-            .review_async(
+            .review(
                 &item.id,
                 input.pass,
                 &input.findings.unwrap_or_default(),
@@ -531,14 +531,14 @@ impl Board {
         if item.status.is_closed() {
             return Err(refused_t(BizCode::IssueRefused, "server.issue.closedReopen", &[]));
         }
-        Ok(self.tell_async(&item.id, text).await?)
+        Ok(self.tell(&item.id, text).await?)
     }
 
     /// `issue.refine`: starts a drafting session for an issue in backlog with optional pre-loaded discussion text.
     pub async fn refine_with_discussion(&self, input: &IssueRefineInput, discussion: &str) -> Result<Issue, ApiError> {
         let mut item = self.get(&input.id).await?;
         if let Some(edit) = &input.edit {
-            item = self.edit_async(&item.id, edit).await?;
+            item = self.edit(&item.id, edit).await?;
         }
         if item.status != IssueStatus::Backlog {
             return Err(refused_t(BizCode::IssueRefused, "server.issue.refinement.onlyBacklog", &[]).with_next(next_steps(&item)));
@@ -762,7 +762,7 @@ impl Board {
             && target_status != IssueStatus::Backlog
         {
             updated = self
-                .status_from_input_async(&IssueStatusUpdateInput {
+                .status_from_input(&IssueStatusUpdateInput {
                     id: updated.id.clone(),
                     status: target_status,
                     text: None,
@@ -858,7 +858,7 @@ impl Board {
         let key = input.request_key.clone();
         self.status_keys
             .once(key.as_deref(), async move {
-                let issue = self.status_from_input_async(input).await?;
+                let issue = self.status_from_input(input).await?;
                 Ok(AppliedIssue::from_issue(issue, self.seq()))
             })
             .await
@@ -906,7 +906,7 @@ impl Board {
         let mut parent = self.get(&input.id).await?;
         if let Some(title) = input.title.trimmed_non_empty() {
             parent = self
-                .edit_async(
+                .edit(
                     &parent.id,
                     &IssueUpdate {
                         title: Some(title.into()),

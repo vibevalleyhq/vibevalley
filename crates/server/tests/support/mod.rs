@@ -459,6 +459,78 @@ pub fn board_bundle(board: &Board) -> SliceBundle {
     })
 }
 
+/// Async event-driven waiter waking on `ctx.feed` (`dirty` + `cycles`) and `ctx.live`, accepting an async predicate.
+pub async fn await_transition_with<T, Fut: std::future::Future<Output = Option<T>>>(
+    ctx: &Context,
+    timeout: Duration,
+    what: &str,
+    mut pred: impl FnMut() -> Fut,
+) -> T {
+    let mut dirty = ctx.feed.subscribe_dirty();
+    let mut cycles = ctx.feed.subscribe_cycles();
+    let mut live = ctx.live.subscribe_live();
+    let _ = *dirty.borrow_and_update();
+    let _ = *cycles.borrow_and_update();
+    v_core::task::timeout(timeout, async {
+        loop {
+            if ctx.feed.has_unprojected_dirty() {
+                ctx.feed.flush().await;
+            }
+            if let Some(val) = pred().await {
+                return Some(val);
+            }
+            tokio::select! {
+                _ = dirty.changed() => {}
+                _ = cycles.changed() => {}
+                res = live.recv() => {
+                    if matches!(res, Err(tokio::sync::broadcast::error::RecvError::Closed)) {
+                        if ctx.feed.has_unprojected_dirty() {
+                            ctx.feed.flush().await;
+                        }
+                        return pred().await;
+                    }
+                }
+            }
+        }
+    })
+    .await
+    .ok()
+    .flatten()
+    .unwrap_or_else(|| panic!("timed out after {timeout:?} waiting for {what}"))
+}
+
+/// Async waiter with bounded fallback sleep for background side effects, accepting an async predicate.
+pub async fn await_settled_with<T, Fut: std::future::Future<Output = Option<T>>>(
+    ctx: Option<&Context>,
+    timeout: Duration,
+    what: &str,
+    mut pred: impl FnMut() -> Fut,
+) -> T {
+    let mut dirty = ctx.map(|c| c.feed.subscribe_dirty());
+    let mut cycles = ctx.map(|c| c.feed.subscribe_cycles());
+    let deadline = Instant::now() + timeout;
+    loop {
+        if let Some(val) = pred().await {
+            return val;
+        }
+        let Some(remaining) = deadline.checked_duration_since(Instant::now()) else {
+            panic!("timed out after {timeout:?} waiting for {what}");
+        };
+        let step = remaining.min(Duration::from_millis(5));
+        if let (Some(d), Some(c)) = (dirty.as_mut(), cycles.as_mut()) {
+            let _ = v_core::task::timeout(step, async {
+                tokio::select! {
+                    _ = d.changed() => {}
+                    _ = c.changed() => {}
+                }
+            })
+            .await;
+        } else {
+            v_core::task::sleep(step).await;
+        }
+    }
+}
+
 /// Async event-driven waiter waking on `ctx.feed` (`dirty` + `cycles`) and `ctx.live`.
 pub async fn await_transition<T>(ctx: &Context, timeout: Duration, what: &str, mut pred: impl FnMut() -> Option<T>) -> T {
     let mut dirty = ctx.feed.subscribe_dirty();
@@ -658,7 +730,7 @@ impl<T: vibevalley_server::gateway::api::Server + ?Sized> ServerTestExt for Arc<
     }
 
     fn call_with(&self, ctx: &vibevalley_server::gateway::api::CallerContext, op: &str, payload: serde_json::Value) -> vibevalley_protocol::Envelope {
-        v_core::rt::block_on(self.clone().call_with_async(ctx.clone(), op.to_owned(), payload))
+        v_core::rt::block_on(self.clone().call_with(ctx.clone(), op.to_owned(), payload))
     }
 
     fn subscribe(
@@ -675,11 +747,11 @@ impl<T: vibevalley_server::gateway::api::Server + ?Sized> ServerTestExt for Arc<
         name: &str,
         payload: serde_json::Value,
     ) -> Result<(u64, tokio::sync::mpsc::Receiver<serde_json::Value>), vibevalley_protocol::Envelope> {
-        v_core::rt::block_on(self.clone().subscribe_with_async(ctx.clone(), name.to_owned(), payload))
+        v_core::rt::block_on(self.clone().subscribe_with(ctx.clone(), name.to_owned(), payload))
     }
 
     fn slice_snapshot(&self, slice: SliceKind) -> serde_json::Value {
-        let json = v_core::rt::block_on(self.clone().slice_snapshot_json_async(slice));
+        let json = v_core::rt::block_on(self.clone().snapshot_slice_json(slice));
         serde_json::from_str(&json).unwrap_or(serde_json::Value::Null)
     }
 
@@ -687,7 +759,7 @@ impl<T: vibevalley_server::gateway::api::Server + ?Sized> ServerTestExt for Arc<
         use v_net::stream::StreamExt as _;
         let server = self.clone();
         v_core::rt::block_on(async {
-            let Some(sub) = server.clone().subscribe_slice_async(slice).await else {
+            let Some(sub) = server.clone().slice_stream(slice).await else {
                 return;
             };
             let topic = sub.topic();

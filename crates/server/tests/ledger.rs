@@ -6,32 +6,36 @@ use vibevalley_server::service::Service;
 
 #[test]
 fn regression_failed_batch_changes_neither_database_nor_core() {
-    let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("server.db");
-    let service = v_core::rt::block_on(Service::open_config(&DatabaseConfig::Sqlite { path: path.clone() })).unwrap();
-    let mut db = inspect_db(&path);
-    execute_sql(
-        &mut db,
-        "create trigger refuse_second before insert on issue when new.id = 'second' begin select raise(abort, 'refused'); end;",
-    );
-    let result = v_core::rt::block_on(service.seed_for_test(&[Issue::new("first", 1, "First", 1), Issue::new("second", 2, "Second", 1)], &[]));
-    assert!(result.is_err());
-    assert!(v_core::rt::block_on(IssueState::snapshot(&path)).unwrap().board.issues.is_empty());
-    assert_eq!(
-        v_core::rt::block_on(sqlx::query_scalar::<_, i64>("select count(*) from issue").fetch_one(&mut db)).unwrap(),
-        0
-    );
-    v_core::rt::block_on(service.close());
+    v_core::testing::async_test(async {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("server.db");
+        let service = (Service::open_config(&DatabaseConfig::Sqlite { path: path.clone() })).await.unwrap();
+        let mut db = inspect_db(&path);
+        execute_sql(
+            &mut db,
+            "create trigger refuse_second before insert on issue when new.id = 'second' begin select raise(abort, 'refused'); end;",
+        );
+        let result = (service.seed_for_test(&[Issue::new("first", 1, "First", 1), Issue::new("second", 2, "Second", 1)], &[])).await;
+        assert!(result.is_err());
+        assert!(IssueState::snapshot(&path).await.unwrap().board.issues.is_empty());
+        assert_eq!(
+            (sqlx::query_scalar::<_, i64>("select count(*) from issue").fetch_one(&mut db)).await.unwrap(),
+            0
+        );
+        service.close().await;
+    });
 }
 
 #[test]
 fn regression_invalid_stored_enum_fails_open_instead_of_losing_the_issue() {
-    let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("server.db");
-    let service = v_core::rt::block_on(Service::open_config(&DatabaseConfig::Sqlite { path: path.clone() })).unwrap();
-    v_core::rt::block_on(service.seed_for_test(&[Issue::new("first", 1, "First", 1)], &[])).unwrap();
-    let mut db = inspect_db(&path);
-    execute_sql(&mut db, "update issue set priority = 'unknown'");
-    assert!(v_core::rt::block_on(IssueState::snapshot(&path)).is_err());
-    v_core::rt::block_on(service.close());
+    v_core::testing::async_test(async {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("server.db");
+        let service = (Service::open_config(&DatabaseConfig::Sqlite { path: path.clone() })).await.unwrap();
+        (service.seed_for_test(&[Issue::new("first", 1, "First", 1)], &[])).await.unwrap();
+        let mut db = inspect_db(&path);
+        execute_sql(&mut db, "update issue set priority = 'unknown'");
+        assert!(IssueState::snapshot(&path).await.is_err());
+        service.close().await;
+    });
 }

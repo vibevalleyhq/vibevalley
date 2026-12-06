@@ -110,7 +110,7 @@ pub(super) type HttpResult<T = Response> = Result<T, HttpError>;
 
 pub(super) async fn invoke_op<O: Op>(server: &Shared, ctx: CallerContext, input: O::Input) -> HttpResult<O::Result> {
     let payload = serde_json::to_value(input).map_err(|e| HttpError::new(BizCode::InvalidInput, e.to_string()))?;
-    let envelope = server.clone().call_with_async(ctx, O::NAME.into(), payload).await;
+    let envelope = server.clone().call_with(ctx, O::NAME.into(), payload).await;
     if envelope.biz_code != 0 {
         let code = BizCode::from_code(envelope.biz_code).unwrap_or(BizCode::InternalError);
         return Err(HttpError(ApiError {

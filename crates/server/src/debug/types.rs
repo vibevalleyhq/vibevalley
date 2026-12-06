@@ -46,14 +46,10 @@ pub struct DebugStateSnapshot {
 pub trait DebugDataSource: Send + Sync {
     fn trajectory_events(&self, session_id: &str) -> Vec<SessionEvent>;
     fn open_trajectory_ids(&self) -> Vec<String>;
-    fn system_prompt_async<'a>(&'a self, session_id: &'a str, kind: DebugTrajectoryKind) -> BoxFuture<'a, Option<String>>;
+    fn system_prompt<'a>(&'a self, session_id: &'a str, kind: DebugTrajectoryKind) -> BoxFuture<'a, Option<String>>;
     fn runtime_probe(&self) -> RuntimeProbeSnapshot;
-    fn state_snapshot_async(&self) -> BoxFuture<'_, DebugStateSnapshot>;
-    fn export_durable_conversation_async<'a>(
-        &'a self,
-        _session_id: &'a str,
-        _dest_dir: &'a Path,
-    ) -> BoxFuture<'a, Result<Option<DurableExportSummary>, ApiError>> {
+    fn state_snapshot(&self) -> BoxFuture<'_, DebugStateSnapshot>;
+    fn export_durable_conversation<'a>(&'a self, _session_id: &'a str, _dest_dir: &'a Path) -> BoxFuture<'a, Result<Option<DurableExportSummary>, ApiError>> {
         Box::pin(async { Ok(None) })
     }
 }
@@ -71,7 +67,7 @@ impl DebugDataSource for EmptyDebugDataSource {
         vec![]
     }
 
-    fn system_prompt_async<'a>(&'a self, _session_id: &'a str, _kind: DebugTrajectoryKind) -> BoxFuture<'a, Option<String>> {
+    fn system_prompt<'a>(&'a self, _session_id: &'a str, _kind: DebugTrajectoryKind) -> BoxFuture<'a, Option<String>> {
         Box::pin(async { None })
     }
 
@@ -79,7 +75,7 @@ impl DebugDataSource for EmptyDebugDataSource {
         RuntimeProbeSnapshot::default()
     }
 
-    fn state_snapshot_async(&self) -> BoxFuture<'_, DebugStateSnapshot> {
+    fn state_snapshot(&self) -> BoxFuture<'_, DebugStateSnapshot> {
         Box::pin(async { DebugStateSnapshot::default() })
     }
 }

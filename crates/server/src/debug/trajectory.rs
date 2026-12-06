@@ -1142,7 +1142,7 @@ pub(crate) async fn build_detail(
     let voyage_record_count = inputs.voyage.as_ref().map(|v| v.records.len() as u32).unwrap_or(0);
 
     let raw_system_prompt = sources
-        .system_prompt_async(id, kind)
+        .system_prompt(id, kind)
         .await
         .or_else(|| inputs.voyage.as_ref().and_then(extract_voyage_system_prompt));
     let system_prompt = redactor.redact_opt_str(raw_system_prompt, redacted_count);
@@ -1331,7 +1331,7 @@ pub(crate) async fn export_bundle(
     tokio::fs::create_dir_all(&dest_dir).await.internal_ctx("create export dir")?;
 
     let (conv_id, source_kind, entries_exported, tasks_exported, conversations_exported, at_seq) =
-        if let Some(durable) = sources.export_durable_conversation_async(&safe_id, &dest_dir).await? {
+        if let Some(durable) = sources.export_durable_conversation(&safe_id, &dest_dir).await? {
             redact_jsonl_tree(&dest_dir, redactor).await?;
             let ro = Store::open_any_read_only(&dest_dir).await.internal_ctx("verify exported store")?;
             let target_conv = durable.conversation_id.clone();

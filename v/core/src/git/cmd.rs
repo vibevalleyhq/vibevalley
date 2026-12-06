@@ -7,7 +7,6 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
 
 use crate::process::{ProcessError, command};
-pub(crate) use crate::rt::block_on;
 use tokio::sync::Semaphore;
 
 use crate::git::{GitError, Result};

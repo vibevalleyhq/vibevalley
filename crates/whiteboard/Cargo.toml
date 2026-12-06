@@ -13,7 +13,7 @@ path = "tests/suite.rs"
 [dependencies]
 v-gfx = { workspace = true }
 vibevalley-core = { workspace = true }
-v-core = { workspace = true }
+v-core = { path = "../../v/core", default-features = false }
 base64 = { workspace = true }
 nsh-core = { workspace = true, features = ["svg"] }
 quick-xml = { workspace = true }
@@ -27,6 +27,5 @@ vibevalley-rich = { workspace = true }
 [dev-dependencies]
 resvg = { workspace = true, features = ["text"] }
 roxmltree = { workspace = true }
-tokio = { workspace = true }
 usvg = { workspace = true, features = ["default"] }
 

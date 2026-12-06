@@ -54,7 +54,7 @@ impl Board {
                 // One that cannot go any more leaves the queue.
                 tracing::warn!(issue_id = %id, error = %e, "issue.board queued issue could not be sent; unqueuing");
                 let _work = self.work.lock().await;
-                if let Err(err) = self.change_async(&id, IssueChange::Unqueued).await {
+                if let Err(err) = self.change(&id, IssueChange::Unqueued).await {
                     tracing::warn!(issue_id = %id, error = %err, "issue.board failed to persist Unqueued state");
                 }
             }
@@ -78,10 +78,10 @@ impl Board {
             .map(|t| t.id.clone())
             .collect();
         for id in queued {
-            if let Err(e) = self.send_async(&id, None, RunTriggerKind::Issue).await {
+            if let Err(e) = self.send(&id, None, RunTriggerKind::Issue).await {
                 // One that cannot go any more leaves the queue.
                 tracing::warn!(issue_id = %id, error = %e, "issue.board queued issue could not be sent; unqueuing");
-                if let Err(err) = self.change_async(&id, IssueChange::Unqueued).await {
+                if let Err(err) = self.change(&id, IssueChange::Unqueued).await {
                     tracing::warn!(issue_id = %id, error = %err, "issue.board failed to persist Unqueued state");
                 }
             }
@@ -160,7 +160,7 @@ impl Board {
                 if let Err(e) = self.stash_words(issue, session, explicit_words).await {
                     tracing::warn!(issue_id = %issue.id, error = %e, "issue.board failed to preserve retry words after dispatch error");
                 }
-                if let Err(e) = self.change_async(&issue.id, IssueChange::Unqueued).await {
+                if let Err(e) = self.change(&issue.id, IssueChange::Unqueued).await {
                     tracing::warn!(issue_id = %issue.id, error = %e, "issue.board failed to unqueue issue after dispatch error");
                 }
             }
@@ -169,7 +169,7 @@ impl Board {
 
     async fn send_queued_unlocked(&self, id: &str) -> Result<Option<Sent>> {
         let _issue_guard = self.issue_lock(id).await;
-        // Re-check under the per-issue lock: another caller (e.g. `move_to_async`) may have
+        // Re-check under the per-issue lock: another caller (e.g. `move_to`) may have
         // already dispatched or unqueued this issue between the queue snapshot and lock acquisition.
         let still_queued = {
             let _work = self.work.lock().await;
@@ -179,7 +179,7 @@ impl Board {
         if !still_queued {
             return Ok(None);
         }
-        self.send_for_issue_async(id, None, RunTriggerKind::Issue).await.map(Some)
+        self.send_for_issue(id, None, RunTriggerKind::Issue).await.map(Some)
     }
 
     /// Explicit primary-worker dispatch for an open issue (invoked by comment `@agent`
@@ -207,25 +207,25 @@ impl Board {
                 {
                     self.execution.dismiss_session(&s.id, None).await?;
                 }
-                self.change_async(&issue.id, IssueChange::Assigned(agent.to_string())).await?;
+                self.change(&issue.id, IssueChange::Assigned(agent.to_string())).await?;
             }
             if issue.mandate.is_paused() {
-                self.change_async(&issue.id, IssueChange::Resumed).await?;
+                self.change(&issue.id, IssueChange::Resumed).await?;
             }
             if matches!(issue.status, IssueStatus::Backlog | IssueStatus::Todo) {
-                self.change_async(&issue.id, IssueChange::Queued).await?;
+                self.change(&issue.id, IssueChange::Queued).await?;
             } else {
                 self.room_for_round(&issue).await?;
-                self.change_async(&issue.id, IssueChange::Reopened).await?;
+                self.change(&issue.id, IssueChange::Reopened).await?;
             }
             issue.id
         };
         let prompt = (!words.is_empty()).then(|| words.to_string());
         let kind = if prompt.is_some() { RunTriggerKind::Comment } else { RunTriggerKind::Issue };
-        self.send_for_issue_async(&issue_id, prompt, kind).await
+        self.send_for_issue(&issue_id, prompt, kind).await
     }
 
-    pub(in crate::issue) fn send_for_issue_async<'a>(
+    pub(in crate::issue) fn send_for_issue<'a>(
         &'a self,
         id: &'a str,
         words: Option<String>,
@@ -332,7 +332,7 @@ impl Board {
             })
             .await?;
         if had_session {
-            let _ = self.change_async(&issue.id, IssueChange::Unqueued).await;
+            let _ = self.change(&issue.id, IssueChange::Unqueued).await;
         }
         Ok(dispatched)
     }
@@ -340,7 +340,7 @@ impl Board {
     /// Starts (or continues) the issue's session when its blockers are done
     /// and there is room; else it waits in todo and `refresh_queue` sends
     /// it later. Holds `work`.
-    pub(in crate::issue) fn send_async<'a>(
+    pub(in crate::issue) fn send<'a>(
         &'a self,
         id: &'a str,
         words: Option<String>,

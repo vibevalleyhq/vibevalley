@@ -7,7 +7,7 @@ use super::{Compaction, Conversation, Entry, Error, Read, Result, Submission, Su
 
 impl Read<'_> {
     pub async fn conversation(&self, id: &str) -> Result<Conversation> {
-        self.ops.conversation_async(id).await?.ok_or_else(|| Error::Missing(id.into()))
+        self.ops.conversation(id).await?.ok_or_else(|| Error::Missing(id.into()))
     }
 
     pub async fn conversations(&self) -> Result<Vec<Conversation>> {
@@ -19,7 +19,7 @@ impl Read<'_> {
     }
 
     pub async fn entries(&self, id: &str, from: i64) -> Result<Vec<Entry>> {
-        self.ops.entries_from_async(id, from.max(1)).await
+        self.ops.entries_from(id, from.max(1)).await
     }
 
     pub async fn visible_entries(&self, id: &str) -> Result<Vec<Entry>> {
@@ -32,7 +32,7 @@ impl Read<'_> {
             if !seen.insert(current.id.clone()) {
                 return Err(Error::Invalid("conversation fork cycle".into()));
             }
-            let segment = self.ops.entries_within_async(&current.id, head, limit).await?;
+            let segment = self.ops.entries_within(&current.id, head, limit).await?;
             chain.push(segment);
             if current.parent_id.is_empty() {
                 break;
@@ -48,11 +48,11 @@ impl Read<'_> {
     }
 
     pub async fn submission_by_request(&self, conv: &str, request: &str) -> Result<Option<Submission>> {
-        self.ops.submission_by_request_async(conv, request).await
+        self.ops.submission_by_request(conv, request).await
     }
 
     pub async fn submissions(&self, conv: &str) -> Result<Vec<Submission>> {
-        self.ops.submissions_async(conv).await
+        self.ops.submissions(conv).await
     }
 }
 
@@ -91,7 +91,7 @@ impl Tx<'_> {
             created_at_ms: self.now_ms,
             updated_at_ms: self.now_ms,
         };
-        self.write.insert_conversation_async(&record).await?;
+        self.write.insert_conversation(&record).await?;
         self.conversation(&id).await
     }
 
@@ -115,7 +115,7 @@ impl Tx<'_> {
             created_at_ms: self.now_ms,
             updated_at_ms: self.now_ms,
         };
-        self.write.insert_conversation_async(&record).await?;
+        self.write.insert_conversation(&record).await?;
         self.conversation(&child_id).await
     }
 
@@ -125,7 +125,7 @@ impl Tx<'_> {
         }
         let next_seq = self
             .write
-            .advance_sequence_async(conv, self.now_ms)
+            .advance_sequence(conv, self.now_ms)
             .await?
             .ok_or_else(|| Error::Missing(conv.into()))?;
         let seq = next_seq - 1;
@@ -136,7 +136,7 @@ impl Tx<'_> {
             payload: payload.clone(),
             created_at_ms: self.now_ms,
         };
-        self.write.insert_entry_async(&entry).await?;
+        self.write.insert_entry(&entry).await?;
         self.record_telemetry(TelemetryEvent::Entry {
             conversation_id: conv.into(),
             seq,
@@ -169,13 +169,13 @@ impl Tx<'_> {
                 &json!({"level":level,"baseHeadSeq":base_head,"fromSeq":from,"cutSeq":cut,"summary":summary,"tokenCount":token_count}),
             )
             .await?;
-        self.write.set_head_async(conv, cut + 1).await?;
+        self.write.set_head(conv, cut + 1).await?;
         Ok(Some(e))
     }
 
     pub async fn reset(&mut self, conv: &str, payload: &Value) -> Result<Entry> {
         let e = self.append_entry(conv, "pi.reset", payload).await?;
-        self.write.reset_head_async(conv).await?;
+        self.write.reset_head(conv).await?;
         Ok(e)
     }
 
@@ -199,7 +199,7 @@ impl Tx<'_> {
             created_at_ms: self.now_ms,
             updated_at_ms: self.now_ms,
         };
-        self.write.insert_submission_async(&sub).await?;
+        self.write.insert_submission(&sub).await?;
         let saved = self.submission(&id).await?;
         self.record_telemetry(TelemetryEvent::Submission {
             conversation_id: conv.into(),
@@ -211,7 +211,7 @@ impl Tx<'_> {
     }
 
     pub async fn set_submission_status(&mut self, id: &str, status: SubmissionStatus) -> Result<Submission> {
-        self.write.set_submission_status_async(id, status, self.now_ms).await?;
+        self.write.set_submission_status(id, status, self.now_ms).await?;
         self.submission(id).await
     }
 
@@ -223,7 +223,7 @@ impl Tx<'_> {
         if matches!(prior.status, SubmissionStatus::Done | SubmissionStatus::Unanswered) {
             return Ok(prior);
         }
-        self.write.settle_submission_async(id, status, result, self.now_ms).await?;
+        self.write.settle_submission(id, status, result, self.now_ms).await?;
         let sub = self.submission(id).await?;
         self.record_telemetry(TelemetryEvent::Submission {
             conversation_id: sub.conversation_id.clone(),

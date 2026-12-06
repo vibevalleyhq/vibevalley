@@ -169,7 +169,7 @@ impl Shell {
             let task = cx.spawn(async move |this, cx| {
                 let Ok((sub_id, mut rx)) = server_for_watch
                     .clone()
-                    .subscribe_with_async(
+                    .subscribe_with(
                         vibevalley_server::gateway::bridge::CallerContext::local(),
                         "session.watch".into(),
                         json!({ "id": watch_sid, "afterSeq": i64::MAX }),

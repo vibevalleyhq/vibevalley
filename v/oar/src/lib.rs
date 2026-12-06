@@ -8,7 +8,7 @@
 //! CONTRACT: the items in this file are the public API other crates compile
 //! against. The owner may add items; do not rename or remove existing ones.
 
-pub type BoxFuture<'a, T> = std::pin::Pin<Box<dyn std::future::Future<Output = T> + Send + 'a>>;
+pub use v_core::rt::BoxFuture;
 
 mod accounting;
 pub mod acp;

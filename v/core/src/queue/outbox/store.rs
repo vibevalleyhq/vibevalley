@@ -1,7 +1,5 @@
 //! Core traits, status models, retry policies, and conformance checks for [`OutboxStore`].
 
-use std::future::Future;
-use std::pin::Pin;
 use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
@@ -14,7 +12,7 @@ pub const OUTBOX_STATUS_DONE: &str = "done";
 pub const OUTBOX_STATUS_FAILED: &str = "failed";
 
 /// Boxed `Send` future returned by [`OutboxStore`] trait methods.
-pub type BoxFuture<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
+pub use crate::rt::BoxFuture;
 
 /// Lifecycle status of a durable outbox record.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]

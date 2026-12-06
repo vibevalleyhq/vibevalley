@@ -1,7 +1,7 @@
 //! The real server, started off the UI thread: the bridge needs a server at
 //! launch, and `vibevalley_server::create_app` boots off the UI thread (files,
 //! runtime probes). Until it is up, async slice and live subscribers await
-//! [`Server::ready_async`] on the shared Tokio runtime before entering the
+//! [`Server::ready`] on the shared Tokio runtime before entering the
 //! zero-thread `WatchStream` / `broadcast::Receiver` fast paths.
 
 use std::future::Future;
@@ -60,7 +60,7 @@ impl LateServer {
 
     /// Starts `make` asynchronously on the shared Tokio runtime; returns a server
     /// immediately while waiting callers suspend cleanly on readiness.
-    pub fn spawn_async<F>(make: F) -> LateServer
+    pub fn spawn<F>(make: F) -> LateServer
     where
         F: Future<Output = Arc<dyn Server>> + Send + 'static,
     {
@@ -77,7 +77,7 @@ impl LateServer {
 
     /// Starts `make` on a thread of its own for synchronous unit tests.
     #[cfg(test)]
-    pub fn spawn(make: impl FnOnce() -> Arc<dyn Server> + Send + 'static) -> LateServer {
+    pub fn spawn_sync(make: impl FnOnce() -> Arc<dyn Server> + Send + 'static) -> LateServer {
         let late = LateServer::new();
         let handle = late.clone();
         if let Err(err) = std::thread::Builder::new().name("vibevalley-server-start".into()).spawn(move || {
@@ -129,7 +129,7 @@ impl Server for LateServer {
         self.forward_when_ready(move |inner| inner.slice_snapshot_json_raw(slice), || Arc::<str>::from("null"))
     }
 
-    fn ready_async(&self) -> Option<Pin<Box<dyn Future<Output = ()> + Send>>> {
+    fn ready(&self) -> Option<Pin<Box<dyn Future<Output = ()> + Send>>> {
         if self.cell.get().is_some() {
             return None;
         }
@@ -363,7 +363,7 @@ pub(super) mod tests {
     #[test]
     fn regression_a_closed_workbench_does_not_wait_for_server_startup() {
         let (release, starting) = std::sync::mpsc::sync_channel::<()>(0);
-        let late = Arc::new(LateServer::spawn(move || {
+        let late = Arc::new(LateServer::spawn_sync(move || {
             starting.recv().unwrap();
             Arc::new(FakeServer::new())
         }));
@@ -375,7 +375,7 @@ pub(super) mod tests {
                 tokio::select! {
                     biased;
                     _ = stopped.cancelled() => true,
-                    _ = late_wait.subscribe_slice_async(SliceKind::Board) => false,
+                    _ = late_wait.slice_stream(SliceKind::Board) => false,
                 }
             });
             stop.cancel();
@@ -391,17 +391,17 @@ pub(super) mod tests {
         let fake = Arc::new(FakeServer::from_bundle(empty_bundle(4)));
         fake.respond("issue.list", json!([]));
         let inner = fake.clone();
-        let late = Arc::new(LateServer::spawn(move || {
+        let late = Arc::new(LateServer::spawn_sync(move || {
             let _ = go_rx.recv();
             inner
         }));
         v_core::rt::block_on(async {
             let late_sub = Arc::clone(&late);
-            let sub_task = v_core::task::spawn(async move { late_sub.subscribe_slice_async(SliceKind::Board).await });
+            let sub_task = v_core::task::spawn(async move { late_sub.slice_stream(SliceKind::Board).await });
             v_core::task::sleep(Duration::from_millis(15)).await;
             assert!(!sub_task.is_finished(), "no frame before the server is up");
             go_tx.send(()).unwrap();
-            let env = Arc::clone(&late).call_with_async(CallerContext::local(), "issue.list".into(), json!({})).await;
+            let env = Arc::clone(&late).call_with(CallerContext::local(), "issue.list".into(), json!({})).await;
             assert_eq!(env.data, Some(json!([])));
             let mut sub = v_core::task::timeout(Duration::from_secs(5), sub_task).await.unwrap().unwrap().unwrap();
             let frame = sub.borrow_and_update(true);
@@ -429,7 +429,7 @@ pub(super) mod tests {
     #[test]
     fn delivers_slices_and_live_via_async_fast_path_pre_and_post_attach() {
         let late = Arc::new(LateServer::new());
-        assert!(late.ready_async().is_some());
+        assert!(late.ready().is_some());
         assert!(late.subscribe_slice(SliceKind::Board).is_none());
         assert!(late.subscribe_live().is_none());
 
@@ -450,7 +450,7 @@ pub(super) mod tests {
         let fast = FastPathOnlyServer::new(fake.clone());
         late.attach(fast.clone());
 
-        assert!(late.ready_async().is_none());
+        assert!(late.ready().is_none());
         assert!(late.subscribe_slice(SliceKind::Board).is_some());
         assert!(late.subscribe_live().is_some());
         assert!(late.slice_snapshot_json(SliceKind::Board).contains("\"seq\":7"));
@@ -530,12 +530,12 @@ pub(super) mod tests {
             let pre_task = v_core::task::spawn(async move {
                 let mut ctx = CallerContext::local();
                 ctx.client = Some(test_identity("pre-async"));
-                pre_late.call_with_async(ctx, "issue.list".into(), json!({})).await
+                pre_late.call_with(ctx, "issue.list".into(), json!({})).await
             });
 
             // Yield briefly to confirm pre-attach call stays pending until attach().
             v_core::task::sleep(Duration::from_millis(15)).await;
-            assert!(!pre_task.is_finished(), "pre-attach call_with_async should await readiness");
+            assert!(!pre_task.is_finished(), "pre-attach call_with should await readiness");
 
             late.attach(Arc::new(AsyncCallOnlyServer(fake.clone())));
             let pre_env = pre_task.await.unwrap();
@@ -543,18 +543,18 @@ pub(super) mod tests {
             assert_eq!(pre_env.data, Some(json!([{ "id": "i1" }])));
             assert_eq!(fake.last_client().as_ref().map(|c| c.id.as_str()), Some("pre-async"));
 
-            // Post-attach call_with_async delegates immediately without hitting sync call_with.
+            // Post-attach call_with delegates immediately without hitting sync call_with.
             let mut post_ctx = CallerContext::local();
             post_ctx.client = Some(test_identity("post-async"));
-            let post_env = late.call_with_async(post_ctx, "issue.list".into(), json!({})).await;
+            let post_env = late.call_with(post_ctx, "issue.list".into(), json!({})).await;
             assert_eq!(post_env.biz_code, 0);
             assert_eq!(post_env.data, Some(json!([{ "id": "i1" }])));
             assert_eq!(fake.last_client().as_ref().map(|c| c.id.as_str()), Some("post-async"));
 
-            // If startup fails and drops ready_tx before attach, call_with_async refuses cleanly.
+            // If startup fails and drops ready_tx before attach, call_with refuses cleanly.
             let unattached = Arc::new(LateServer::new());
             unattached.ready_tx.lock().take();
-            let failed_env = unattached.call_with_async(CallerContext::local(), "issue.list".into(), json!({})).await;
+            let failed_env = unattached.call_with(CallerContext::local(), "issue.list".into(), json!({})).await;
             assert_eq!(failed_env.biz_code, BizCode::ServiceUnavailable.code());
         });
     }
@@ -651,9 +651,9 @@ pub(super) mod tests {
         assert!(cancelled_rec.named("sub:s2").is_empty());
 
         v_core::rt::block_on(async {
-            let snap = late.clone().slice_snapshot_json_async(SliceKind::Board).await;
+            let snap = late.clone().snapshot_slice_json(SliceKind::Board).await;
             assert!(snap.contains("\"seq\":11"));
-            assert!(late.clone().subscribe_slice_async(SliceKind::Board).await.is_some());
+            assert!(late.clone().slice_stream(SliceKind::Board).await.is_some());
         });
     }
 }

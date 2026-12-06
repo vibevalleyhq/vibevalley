@@ -247,23 +247,27 @@ fn roles() {
 
 #[test]
 fn a_new_farm_has_the_orchestrator_and_the_starters() {
-    let home = tempfile::tempdir().unwrap();
-    let s = v_core::rt::block_on(ProfileStore::open(home.path(), &[])).unwrap();
-    let non_default_runtime: Vec<(String, Option<String>)> = s
-        .all()
-        .into_iter()
-        .filter(|a| a.default_runtime.is_none())
-        .map(|a| (a.id, a.from.map(|f| f.template)))
-        .collect();
-    assert_eq!(non_default_runtime, vec![(DEFAULT_ORCHESTRATOR.into(), Some(DEFAULT_ORCHESTRATOR.into()))]);
-    let agy_default = s.default_profile_for_runtime("antigravity").expect("antigravity default profile seeded");
-    assert_eq!(agy_default.id, "runtime-antigravity");
-    assert_eq!(agy_default.default_runtime.as_deref(), Some("antigravity"));
-    assert_eq!(v_core::rt::block_on(s.remove(&agy_default.id)).unwrap_err().biz_code, BizCode::AgentRefused);
-    let home = tempfile::tempdir().unwrap();
-    let named = v_core::rt::block_on(ProfileStore::open(home.path(), &["docs".into(), "nobody".into(), "architect".into()])).unwrap();
-    let ids: Vec<String> = named.all().into_iter().filter(|a| a.default_runtime.is_none()).map(|a| a.id).collect();
-    assert_eq!(ids, vec![DEFAULT_ORCHESTRATOR, "docs", "architect"]);
+    v_core::testing::async_test(async {
+        let home = tempfile::tempdir().unwrap();
+        let s = (ProfileStore::open(home.path(), &[])).await.unwrap();
+        let non_default_runtime: Vec<(String, Option<String>)> = s
+            .all()
+            .into_iter()
+            .filter(|a| a.default_runtime.is_none())
+            .map(|a| (a.id, a.from.map(|f| f.template)))
+            .collect();
+        assert_eq!(non_default_runtime, vec![(DEFAULT_ORCHESTRATOR.into(), Some(DEFAULT_ORCHESTRATOR.into()))]);
+        let agy_default = s.default_profile_for_runtime("antigravity").expect("antigravity default profile seeded");
+        assert_eq!(agy_default.id, "runtime-antigravity");
+        assert_eq!(agy_default.default_runtime.as_deref(), Some("antigravity"));
+        assert_eq!(s.remove(&agy_default.id).await.unwrap_err().biz_code, BizCode::AgentRefused);
+        let home = tempfile::tempdir().unwrap();
+        let named = (ProfileStore::open(home.path(), &["docs".into(), "nobody".into(), "architect".into()]))
+            .await
+            .unwrap();
+        let ids: Vec<String> = named.all().into_iter().filter(|a| a.default_runtime.is_none()).map(|a| a.id).collect();
+        assert_eq!(ids, vec![DEFAULT_ORCHESTRATOR, "docs", "architect"]);
+    });
 }
 
 #[test]
@@ -427,93 +431,100 @@ fn built_in_skills_are_read_only_and_listed_first() {
 
 #[test]
 fn runtimes_over_the_hub() {
-    vibevalley_core::i18n::set_locale("zh");
-    let home = tempfile::tempdir().unwrap();
-    let mut registry = v_oar::Registry::new();
-    registry.register(Arc::new(v_oar::scripted::ScriptedRuntime::demo()));
-    let app = v_core::rt::block_on(vibevalley_server::app::create_app_with_overrides(
-        Config {
-            starters: starters(),
-            ..Config::for_test(home.path())
-        },
-        vibevalley_server::app::TestOverrides::new().with_registry(Arc::new(registry)),
-    ))
-    .unwrap();
-    let router = app.router();
-    let mut live = app.ctx().live.subscribe_live();
-
-    let list = router.call_as_sync(vibevalley_protocol::Caller::User, "runtime.list", json!(null));
-    let list = list.data.unwrap();
-    let ids: Vec<&str> = list.as_array().unwrap().iter().map(|r| r["id"].as_str().unwrap()).collect();
-    assert_eq!(ids.first(), Some(&"claude"));
-    assert_eq!(ids.last(), Some(&"scripted"));
-    assert!(list.as_array().unwrap().iter().all(|r| r["installation"]["status"] == "checking"));
-
-    let got = router.call_as_sync(vibevalley_protocol::Caller::User, "runtime.refresh", json!({ "id": "scripted" }));
-    let info = got.data.unwrap();
-    assert_eq!(info["installation"]["status"], "available");
-    assert_eq!(info["installation"]["via"], "bundled");
-    assert!(v_core::rt::block_on(async { v_core::task::timeout(std::time::Duration::from_secs(2), live.recv()).await }).is_ok());
-
-    // Once available and enabled, scripted sorts ahead of unprobed/unavailable runtimes.
-    let sorted = router
-        .call_as_sync(vibevalley_protocol::Caller::User, "runtime.list", json!(null))
-        .data
+    v_core::testing::async_test(async {
+        vibevalley_core::i18n::set_locale("zh");
+        let home = tempfile::tempdir().unwrap();
+        let mut registry = v_oar::Registry::new();
+        registry.register(Arc::new(v_oar::scripted::ScriptedRuntime::demo()));
+        let app = (vibevalley_server::app::create_app_with_overrides(
+            Config {
+                starters: starters(),
+                ..Config::for_test(home.path())
+            },
+            vibevalley_server::app::TestOverrides::new().with_registry(Arc::new(registry)),
+        ))
+        .await
         .unwrap();
-    assert_eq!(sorted.as_array().unwrap()[0]["id"], "scripted");
+        let router = app.router();
+        let mut live = app.ctx().live.subscribe_live();
 
-    let missing = router.call_as_sync(vibevalley_protocol::Caller::User, "runtime.refresh", json!({ "id": "nobody" }));
-    assert_eq!(missing.biz_code, BizCode::RuntimeNotFound.code());
+        let list = router.call_as_sync(vibevalley_protocol::Caller::User, "runtime.list", json!(null));
+        let list = list.data.unwrap();
+        let ids: Vec<&str> = list.as_array().unwrap().iter().map(|r| r["id"].as_str().unwrap()).collect();
+        assert_eq!(ids.first(), Some(&"claude"));
+        assert_eq!(ids.last(), Some(&"scripted"));
+        assert!(list.as_array().unwrap().iter().all(|r| r["installation"]["status"] == "checking"));
 
-    let updated = router.call_as_sync(
-        vibevalley_protocol::Caller::User,
-        "runtime.setting.update",
-        json!({ "id": "scripted", "enabled": false, "binPath": "", "defaultModel": "", "defaultEffort": "", "env": {} }),
-    );
-    assert_eq!(updated.data.unwrap()["settings"]["enabled"], false);
+        let got = router.call_as_sync(vibevalley_protocol::Caller::User, "runtime.refresh", json!({ "id": "scripted" }));
+        let info = got.data.unwrap();
+        assert_eq!(info["installation"]["status"], "available");
+        assert_eq!(info["installation"]["via"], "bundled");
+        assert!(
+            (async { v_core::task::timeout(std::time::Duration::from_secs(2), live.recv()).await })
+                .await
+                .is_ok()
+        );
 
-    // A profile on a runtime that is turned off is not usable.
-    let mut a = serde_json::to_value(Agent {
-        runtime: "scripted".into(),
-        ..draft()
-    })
-    .unwrap();
-    a["id"] = "x".into();
-    let v = router.call_as_sync(vibevalley_protocol::Caller::User, "agent.validate", json!({ "agents": [a] }));
-    let problems = &v.data.unwrap()[0]["problems"];
-    assert_eq!(problems[0]["field"], "runtime");
+        // Once available and enabled, scripted sorts ahead of unprobed/unavailable runtimes.
+        let sorted = router
+            .call_as_sync(vibevalley_protocol::Caller::User, "runtime.list", json!(null))
+            .data
+            .unwrap();
+        assert_eq!(sorted.as_array().unwrap()[0]["id"], "scripted");
 
-    let listed = router.call_as_sync(vibevalley_protocol::Caller::User, "agent.list", json!(null));
-    assert_eq!(listed.data.unwrap()[0]["id"], DEFAULT_ORCHESTRATOR);
+        let missing = router.call_as_sync(vibevalley_protocol::Caller::User, "runtime.refresh", json!({ "id": "nobody" }));
+        assert_eq!(missing.biz_code, BizCode::RuntimeNotFound.code());
 
-    // Re-enable scripted so installing a template through the router automatically picks it instead of unavailable claude.
-    router.call_as_sync(
-        vibevalley_protocol::Caller::User,
-        "runtime.setting.update",
-        json!({ "id": "scripted", "enabled": true, "binPath": "", "defaultModel": "", "defaultEffort": "", "env": {} }),
-    );
-    let installed_auto = router.call_as_sync(vibevalley_protocol::Caller::User, "agent.template.install", json!({ "id": "fullstack" }));
-    let made: Agent = serde_json::from_value(installed_auto.data.unwrap()).unwrap();
-    assert_eq!(made.runtime, "scripted");
-    assert_eq!(made.look.avatar.as_deref(), Some("avatar-fullstack"));
-    let installed_codex = router.call_as_sync(
-        vibevalley_protocol::Caller::User,
-        "agent.template.install",
-        json!({ "id": "frontend", "runtime": "codex" }),
-    );
-    let frontend: Agent = serde_json::from_value(installed_codex.data.unwrap()).unwrap();
-    assert_eq!(frontend.runtime, "codex");
-    assert_eq!(frontend.persona_mode, PersonaMode::Append);
+        let updated = router.call_as_sync(
+            vibevalley_protocol::Caller::User,
+            "runtime.setting.update",
+            json!({ "id": "scripted", "enabled": false, "binPath": "", "defaultModel": "", "defaultEffort": "", "env": {} }),
+        );
+        assert_eq!(updated.data.unwrap()["settings"]["enabled"], false);
 
-    let installed_explicit = router.call_as_sync(
-        vibevalley_protocol::Caller::User,
-        "agent.template.install",
-        json!({ "id": "designer", "runtime": "kimi" }),
-    );
-    let designed: Agent = serde_json::from_value(installed_explicit.data.unwrap()).unwrap();
-    assert_eq!(designed.runtime, "kimi");
-    assert_eq!(designed.persona_mode, PersonaMode::Prompt);
-    v_core::rt::block_on(app.close());
+        // A profile on a runtime that is turned off is not usable.
+        let mut a = serde_json::to_value(Agent {
+            runtime: "scripted".into(),
+            ..draft()
+        })
+        .unwrap();
+        a["id"] = "x".into();
+        let v = router.call_as_sync(vibevalley_protocol::Caller::User, "agent.validate", json!({ "agents": [a] }));
+        let problems = &v.data.unwrap()[0]["problems"];
+        assert_eq!(problems[0]["field"], "runtime");
+
+        let listed = router.call_as_sync(vibevalley_protocol::Caller::User, "agent.list", json!(null));
+        assert_eq!(listed.data.unwrap()[0]["id"], DEFAULT_ORCHESTRATOR);
+
+        // Re-enable scripted so installing a template through the router automatically picks it instead of unavailable claude.
+        router.call_as_sync(
+            vibevalley_protocol::Caller::User,
+            "runtime.setting.update",
+            json!({ "id": "scripted", "enabled": true, "binPath": "", "defaultModel": "", "defaultEffort": "", "env": {} }),
+        );
+        let installed_auto = router.call_as_sync(vibevalley_protocol::Caller::User, "agent.template.install", json!({ "id": "fullstack" }));
+        let made: Agent = serde_json::from_value(installed_auto.data.unwrap()).unwrap();
+        assert_eq!(made.runtime, "scripted");
+        assert_eq!(made.look.avatar.as_deref(), Some("avatar-fullstack"));
+        let installed_codex = router.call_as_sync(
+            vibevalley_protocol::Caller::User,
+            "agent.template.install",
+            json!({ "id": "frontend", "runtime": "codex" }),
+        );
+        let frontend: Agent = serde_json::from_value(installed_codex.data.unwrap()).unwrap();
+        assert_eq!(frontend.runtime, "codex");
+        assert_eq!(frontend.persona_mode, PersonaMode::Append);
+
+        let installed_explicit = router.call_as_sync(
+            vibevalley_protocol::Caller::User,
+            "agent.template.install",
+            json!({ "id": "designer", "runtime": "kimi" }),
+        );
+        let designed: Agent = serde_json::from_value(installed_explicit.data.unwrap()).unwrap();
+        assert_eq!(designed.runtime, "kimi");
+        assert_eq!(designed.persona_mode, PersonaMode::Prompt);
+        app.close().await;
+    });
 }
 
 /// The scripted runtime with an account whose usage the test sets.
@@ -689,156 +700,159 @@ fn agent_optional_voice_persists_through_config_without_migration() {
 
 #[test]
 fn teammate_codes_external_registration_and_non_dispatch() {
-    let dir = tempfile::tempdir().unwrap();
-    let app = v_core::rt::block_on(create_app(Config::for_test(dir.path()))).unwrap();
-    let rt_app = app.test_internals();
-    let router = app.router();
+    v_core::testing::async_test(async {
+        let dir = tempfile::tempdir().unwrap();
+        let app = (create_app(Config::for_test(dir.path()))).await.unwrap();
+        let rt_app = app.test_internals();
+        let router = app.router();
 
-    let agents = rt_app.agent.profile.all();
-    let orch = agents.iter().find(|a| a.id == DEFAULT_ORCHESTRATOR).expect("default orchestrator");
-    assert_eq!(orch.code, "O-01");
-    assert_eq!(orch.mode, AgentExecutionMode::Managed);
-    for worker in agents.iter().filter(|a| a.role == AgentRole::Worker) {
-        assert!(worker.code.starts_with("W-"), "expected W-XX code for {}", worker.id);
-    }
+        let agents = rt_app.agent.profile.all();
+        let orch = agents.iter().find(|a| a.id == DEFAULT_ORCHESTRATOR).expect("default orchestrator");
+        assert_eq!(orch.code, "O-01");
+        assert_eq!(orch.mode, AgentExecutionMode::Managed);
+        for worker in agents.iter().filter(|a| a.role == AgentRole::Worker) {
+            assert!(worker.code.starts_with("W-"), "expected W-XX code for {}", worker.id);
+        }
 
-    // Register an external coding agent idempotently via router.
-    let first = router.call_as_sync(
-        Caller::User,
-        "agent.register",
-        serde_json::to_value(AgentRegisterInput {
-            id: Some("antigravity-ide".into()),
-            name: "Antigravity".into(),
-            runtime: Some("antigravity".into()),
-            duty: Some("IDE teammate".into()),
-            avatar: None,
-            code: None,
-            tags: Some(vec!["ide".into()]),
+        // Register an external coding agent idempotently via router.
+        let first = router.call_as_sync(
+            Caller::User,
+            "agent.register",
+            serde_json::to_value(AgentRegisterInput {
+                id: Some("antigravity-ide".into()),
+                name: "Antigravity".into(),
+                runtime: Some("antigravity".into()),
+                duty: Some("IDE teammate".into()),
+                avatar: None,
+                code: None,
+                tags: Some(vec!["ide".into()]),
+            })
+            .unwrap(),
+        );
+        let registered: Agent = serde_json::from_value(first.data.expect("register ok")).unwrap();
+        assert_eq!(registered.id, "antigravity-ide");
+        assert!(registered.code.starts_with("W-"));
+        assert_eq!(registered.mode, AgentExecutionMode::External);
+        assert_eq!(registered.runtime, "antigravity");
+        let first_avatar = registered.look.avatar.clone().expect("deterministic avatar");
+
+        let second = router.call_as_sync(
+            Caller::User,
+            "agent.register",
+            serde_json::to_value(AgentRegisterInput {
+                id: Some("antigravity-ide".into()),
+                name: "Antigravity Updated".into(),
+                runtime: Some("antigravity".into()),
+                duty: None,
+                avatar: None,
+                code: None,
+                tags: None,
+            })
+            .unwrap(),
+        );
+        let updated: Agent = serde_json::from_value(second.data.expect("idempotent re-register ok")).unwrap();
+        assert_eq!(updated.code, registered.code);
+        assert_eq!(updated.look.avatar.as_deref(), Some(first_avatar.as_str()));
+        assert_eq!(updated.name, "Antigravity Updated");
+
+        // External workers are excluded from OAR dispatch candidates and refused if targeted for execution.
+        (async {
+            let candidates = rt_app.agent.profile.fleet.candidates_from_cache().await;
+            assert!(!candidates.iter().any(|c| c.agent.id == "antigravity-ide"));
         })
-        .unwrap(),
-    );
-    let registered: Agent = serde_json::from_value(first.data.expect("register ok")).unwrap();
-    assert_eq!(registered.id, "antigravity-ide");
-    assert!(registered.code.starts_with("W-"));
-    assert_eq!(registered.mode, AgentExecutionMode::External);
-    assert_eq!(registered.runtime, "antigravity");
-    let first_avatar = registered.look.avatar.clone().expect("deterministic avatar");
+        .await;
+        let dispatch_err = router.call_as_sync(
+            Caller::User,
+            "issue.create",
+            serde_json::to_value(IssueRequest {
+                title: "Cannot auto-dispatch external".into(),
+                agent: Some("antigravity-ide".into()),
+                ..Default::default()
+            })
+            .unwrap(),
+        );
+        assert_eq!(dispatch_err.biz_code, BizCode::IssueRefused.code());
 
-    let second = router.call_as_sync(
-        Caller::User,
-        "agent.register",
-        serde_json::to_value(AgentRegisterInput {
-            id: Some("antigravity-ide".into()),
-            name: "Antigravity Updated".into(),
-            runtime: Some("antigravity".into()),
-            duty: None,
-            avatar: None,
-            code: None,
-            tags: None,
-        })
-        .unwrap(),
-    );
-    let updated: Agent = serde_json::from_value(second.data.expect("idempotent re-register ok")).unwrap();
-    assert_eq!(updated.code, registered.code);
-    assert_eq!(updated.look.avatar.as_deref(), Some(first_avatar.as_str()));
-    assert_eq!(updated.name, "Antigravity Updated");
+        // External teammate works as issue owner and note collaborator origin.
+        let owned = router.call_as_sync(
+            Caller::User,
+            "issue.create",
+            serde_json::to_value(IssueRequest {
+                title: "External owned issue".into(),
+                owner: Some(ActorRef::Agent { id: "antigravity-ide".into() }),
+                ..Default::default()
+            })
+            .unwrap(),
+        );
+        let owned_issue: vibevalley_protocol::Issue = serde_json::from_value(owned.data.expect("owner issue ok")).unwrap();
+        assert_eq!(owned_issue.owner, Some(ActorRef::Agent { id: "antigravity-ide".into() }));
+        // regression: todo is a plain lane move for an issue an external teammate owns; nothing is dispatched.
+        let moved = router.call_as_sync(
+            Caller::User,
+            "issue.status.update",
+            serde_json::to_value(IssueStatusUpdateInput {
+                revision: None,
+                id: owned_issue.id.clone(),
+                status: IssueStatus::Todo,
+                text: None,
+                agent: None,
+                edit: None,
+                delivery_receipt: None,
+                request_key: None,
+            })
+            .unwrap(),
+        );
+        assert_eq!(moved.biz_code, 0, "{}", moved.message);
+        let moved: vibevalley_protocol::Issue = serde_json::from_value(moved.data.expect("moved issue")).unwrap();
+        assert_eq!(moved.status, vibevalley_protocol::IssueStatus::Todo);
+        assert!(!moved.was_sent(), "an external owner's issue is not dispatched");
 
-    // External workers are excluded from OAR dispatch candidates and refused if targeted for execution.
-    v_core::rt::block_on(async {
-        let candidates = rt_app.agent.profile.fleet.candidates_from_cache().await;
-        assert!(!candidates.iter().any(|c| c.agent.id == "antigravity-ide"));
+        let created_note = router.call_as_sync(
+            Caller::User,
+            "note.create",
+            serde_json::to_value(NoteRequest {
+                markdown: None,
+                title: "Collab note".into(),
+                note_type: NoteType::Doc,
+                parent_id: None,
+                sort_order: None,
+                in_tree: None,
+                content: None,
+                files: None,
+                announce: None,
+                note: None,
+                channel: None,
+                issue: None,
+            })
+            .unwrap(),
+        );
+        let note_id = created_note.data.expect("note create")["id"].as_str().unwrap().to_string();
+        let written = router.call_as_sync(
+            Caller::User,
+            "note.file.write",
+            serde_json::to_value(NoteFileWriteRequest {
+                id: note_id.clone(),
+                files: vec![NoteFileWriteItem {
+                    path: "structure/main.md".into(),
+                    content: "# Hello\n".into(),
+                    encoding: None,
+                    mime: None,
+                    expected_hash: None,
+                }],
+                origin: Some("agent:antigravity-ide".into()),
+                summary: Some("External update".into()),
+                announce: None,
+            })
+            .unwrap(),
+        );
+        assert_eq!(written.biz_code, 0);
+        let history = router.call_as_sync(
+            Caller::User,
+            "note.history.list",
+            serde_json::to_value(NoteHistoryListRequest { id: note_id, limit: Some(10) }).unwrap(),
+        );
+        let entries: Vec<vibevalley_protocol::NoteHistoryEntry> = serde_json::from_value(history.data.expect("history")).unwrap();
+        assert_eq!(entries[0].origin, "agent:antigravity-ide");
+        assert_eq!(entries[0].agent.as_deref(), Some("antigravity-ide"));
     });
-    let dispatch_err = router.call_as_sync(
-        Caller::User,
-        "issue.create",
-        serde_json::to_value(IssueRequest {
-            title: "Cannot auto-dispatch external".into(),
-            agent: Some("antigravity-ide".into()),
-            ..Default::default()
-        })
-        .unwrap(),
-    );
-    assert_eq!(dispatch_err.biz_code, BizCode::IssueRefused.code());
-
-    // External teammate works as issue owner and note collaborator origin.
-    let owned = router.call_as_sync(
-        Caller::User,
-        "issue.create",
-        serde_json::to_value(IssueRequest {
-            title: "External owned issue".into(),
-            owner: Some(ActorRef::Agent { id: "antigravity-ide".into() }),
-            ..Default::default()
-        })
-        .unwrap(),
-    );
-    let owned_issue: vibevalley_protocol::Issue = serde_json::from_value(owned.data.expect("owner issue ok")).unwrap();
-    assert_eq!(owned_issue.owner, Some(ActorRef::Agent { id: "antigravity-ide".into() }));
-    // regression: todo is a plain lane move for an issue an external teammate owns; nothing is dispatched.
-    let moved = router.call_as_sync(
-        Caller::User,
-        "issue.status.update",
-        serde_json::to_value(IssueStatusUpdateInput {
-            revision: None,
-            id: owned_issue.id.clone(),
-            status: IssueStatus::Todo,
-            text: None,
-            agent: None,
-            edit: None,
-            delivery_receipt: None,
-            request_key: None,
-        })
-        .unwrap(),
-    );
-    assert_eq!(moved.biz_code, 0, "{}", moved.message);
-    let moved: vibevalley_protocol::Issue = serde_json::from_value(moved.data.expect("moved issue")).unwrap();
-    assert_eq!(moved.status, vibevalley_protocol::IssueStatus::Todo);
-    assert!(!moved.was_sent(), "an external owner's issue is not dispatched");
-
-    let created_note = router.call_as_sync(
-        Caller::User,
-        "note.create",
-        serde_json::to_value(NoteRequest {
-            markdown: None,
-            title: "Collab note".into(),
-            note_type: NoteType::Doc,
-            parent_id: None,
-            sort_order: None,
-            in_tree: None,
-            content: None,
-            files: None,
-            announce: None,
-            note: None,
-            channel: None,
-            issue: None,
-        })
-        .unwrap(),
-    );
-    let note_id = created_note.data.expect("note create")["id"].as_str().unwrap().to_string();
-    let written = router.call_as_sync(
-        Caller::User,
-        "note.file.write",
-        serde_json::to_value(NoteFileWriteRequest {
-            id: note_id.clone(),
-            files: vec![NoteFileWriteItem {
-                path: "structure/main.md".into(),
-                content: "# Hello\n".into(),
-                encoding: None,
-                mime: None,
-                expected_hash: None,
-            }],
-            origin: Some("agent:antigravity-ide".into()),
-            summary: Some("External update".into()),
-            announce: None,
-        })
-        .unwrap(),
-    );
-    assert_eq!(written.biz_code, 0);
-    let history = router.call_as_sync(
-        Caller::User,
-        "note.history.list",
-        serde_json::to_value(NoteHistoryListRequest { id: note_id, limit: Some(10) }).unwrap(),
-    );
-    let entries: Vec<vibevalley_protocol::NoteHistoryEntry> = serde_json::from_value(history.data.expect("history")).unwrap();
-    assert_eq!(entries[0].origin, "agent:antigravity-ide");
-    assert_eq!(entries[0].agent.as_deref(), Some("antigravity-ide"));
 }

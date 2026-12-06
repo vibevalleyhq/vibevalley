@@ -256,7 +256,7 @@ impl VdpDispatcher for GpuiVdpDispatcher {
                         .as_ref()
                         .ok_or_else(|| VdpError::unavailable("embedded server bridge is unavailable"))?
                         .clone();
-                    let raw = server.slice_snapshot_json_async(kind).await;
+                    let raw = server.snapshot_slice_json(kind).await;
                     serde_json::from_str::<Value>(&raw).map_err(|e| VdpError::internal(format!("slice snapshot decode failed: {e}")))
                 }
                 VdpCommand::ServerInvoke(params) => {
@@ -266,7 +266,7 @@ impl VdpDispatcher for GpuiVdpDispatcher {
                         .ok_or_else(|| VdpError::unavailable("embedded server bridge is unavailable"))?
                         .clone();
                     let payload = params.params.unwrap_or_else(|| json!({}));
-                    let envelope = server.call_with_async(CallerContext::local(), params.method, payload).await;
+                    let envelope = server.call_with(CallerContext::local(), params.method, payload).await;
                     serde_json::to_value(envelope).map_err(|e| VdpError::internal(format!("serialize envelope: {e}")))
                 }
                 VdpCommand::UiGetTree(params) => {

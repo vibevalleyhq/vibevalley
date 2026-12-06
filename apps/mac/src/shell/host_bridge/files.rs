@@ -150,13 +150,13 @@ impl Shell {
             return;
         };
         let commit_id = req.commit_id;
-        Self::bg(
+        Self::bg_tokio(
             cx,
-            move || -> Result<Vec<HostGitFileRow>, String> {
-                let Some(repo) = v_core::git::Repo::discover_blocking(&root).map_err(|e| e.to_string())? else {
-                    return Ok(Vec::new());
+            async move {
+                let Some(repo) = v_core::git::Repo::discover(&root).await.map_err(|e| e.to_string())? else {
+                    return Ok::<Vec<HostGitFileRow>, String>(Vec::new());
                 };
-                let files = repo.commit_files_blocking(&commit_id).map_err(|e| e.to_string())?;
+                let files = repo.commit_files(&commit_id).await.map_err(|e| e.to_string())?;
                 Ok(files
                     .into_iter()
                     .map(|f| {

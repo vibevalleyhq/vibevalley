@@ -9,7 +9,7 @@ use vibevalley_protocol::MemorySearch;
 use super::rules as m;
 use super::store::{By, Memory, Note};
 
-type BoxFuture<'a, T> = std::pin::Pin<Box<dyn std::future::Future<Output = T> + Send + 'a>>;
+use v_core::rt::BoxFuture;
 
 impl Memory {
     /// An agent's notes as its prompt carries them (`forAgent`'s port).

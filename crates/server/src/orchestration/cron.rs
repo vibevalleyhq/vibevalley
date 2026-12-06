@@ -247,19 +247,19 @@ impl CronWorkflow {
                 cron_id: cron.id.clone(),
                 affects_board: true,
             }]);
-            self.board.move_to_async(&made.id, IssueStatus::Todo, None).await?;
+            self.board.move_to(&made.id, IssueStatus::Todo, None).await?;
             return Ok(());
         };
         match issue.status {
             IssueStatus::Backlog => {
-                self.board.move_to_async(&issue.id, IssueStatus::Todo, None).await?;
+                self.board.move_to(&issue.id, IssueStatus::Todo, None).await?;
             }
             IssueStatus::Todo => {}
             s if s.is_closed() => {
-                self.board.move_to_async(&issue.id, IssueStatus::Todo, Some(&words)).await?;
+                self.board.move_to(&issue.id, IssueStatus::Todo, Some(&words)).await?;
             }
             _ => {
-                self.board.tell_async(&issue.id, &words).await?;
+                self.board.tell(&issue.id, &words).await?;
             }
         }
         Ok(())
@@ -536,7 +536,7 @@ mod tests {
             })
             .await
             .unwrap();
-        board.move_to_async(&created.id, IssueStatus::Done, None).await.unwrap();
+        board.move_to(&created.id, IssueStatus::Done, None).await.unwrap();
 
         clock.advance(Duration::from_secs(10 * 60));
         crons.tick().await;

@@ -33,7 +33,7 @@ pub(super) struct DioramaFeeds {
 impl DioramaFeeds {
     /// Waits for a late-starting server, then subscribes to the five typed feeds.
     pub(super) async fn subscribe(server: &dyn Server) -> Self {
-        if let Some(ready) = server.ready_async() {
+        if let Some(ready) = server.ready() {
             ready.await;
         }
         Self {
@@ -176,7 +176,7 @@ impl DioramaView {
         let server = cx.global::<BridgeHub>().0.server().clone();
         let task = v_core::rt::current_or_global_handle().spawn(async move {
             server
-                .call_with_async(vibevalley_server::gateway::bridge::CallerContext::local(), "agent.list".into(), json!({}))
+                .call_with(vibevalley_server::gateway::bridge::CallerContext::local(), "agent.list".into(), json!({}))
                 .await
         });
         cx.spawn(async move |this, cx| {

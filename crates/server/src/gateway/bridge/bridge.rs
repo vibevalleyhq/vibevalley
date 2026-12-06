@@ -174,7 +174,7 @@ impl BridgeRpc for Bridge {
         let permits = self.permits.clone();
         v_core::rt::current_or_global_handle().spawn(async move {
             let Ok(_permit) = permits.acquire_owned().await else { return };
-            let envelope = server.call_with_async(ctx, op, payload).await;
+            let envelope = server.call_with(ctx, op, payload).await;
             reply(envelope);
         });
     }
@@ -239,7 +239,7 @@ async fn pump_mpsc<T: Send + 'static>(
     ended(stopped);
 }
 
-/// Runs `start` immediately when `server` is ready, or awaits `ready_async()`
+/// Runs `start` immediately when `server` is ready, or awaits `ready()`
 /// first on the Tokio runtime (stopping early if `cancel` fires).
 fn spawn_when_ready<F, Fut>(server: Arc<dyn Server>, cancel: CancellationToken, start: F)
 where
@@ -247,7 +247,7 @@ where
     Fut: std::future::Future<Output = ()> + Send + 'static,
 {
     let handle = v_core::rt::current_or_global_handle();
-    if let Some(ready) = server.ready_async() {
+    if let Some(ready) = server.ready() {
         handle.spawn(async move {
             tokio::select! {
                 biased;
@@ -392,7 +392,7 @@ impl Client {
             let parsed_slices = self.bridge.parsed_slices.clone();
             let event_name = format!("frame:{topic}");
             spawn_when_ready(server, cancel.clone(), move |server, task_cancel| async move {
-                if let Some(sub) = server.clone().subscribe_slice_async(slice_kind).await {
+                if let Some(sub) = server.clone().slice_stream(slice_kind).await {
                     let pump = SlicePump {
                         server,
                         kind: slice_kind,
@@ -541,9 +541,9 @@ impl ClientRpc for Client {
             if cancel.is_cancelled() {
                 return;
             }
-            // Await `subscribe_with_async` to completion rather than cancelling it via `select!`:
+            // Await `subscribe_with` to completion rather than cancelling it via `select!`:
             // dropping the future mid-call would leak the server-side subscription handle.
-            let opened = server.clone().subscribe_with_async(ctx, sub_name, payload).await;
+            let opened = server.clone().subscribe_with(ctx, sub_name, payload).await;
             match opened {
                 Ok((server_id, rx)) => {
                     let registered = if let Some(inner_arc) = inner.upgrade() {
@@ -901,7 +901,7 @@ mod tests {
 
     #[test]
     fn pump_slice_subscription_skips_malformed_json_without_emitting_null() {
-        v_core::rt::block_on(async {
+        v_core::testing::async_test(async {
             let feed = crate::context::StateFeed::new();
             feed.feed(SliceKind::Board).publish(1, "{not valid json");
             let sub = feed.subscribe(SliceKind::Board);
@@ -969,47 +969,49 @@ mod tests {
 
     #[test]
     fn bridge_client_call_assigns_non_empty_ulid_trace_id() {
-        struct TraceCaptureServer {
-            traces: v_core::sync::Mutex<Vec<String>>,
-        }
-        impl Server for TraceCaptureServer {
-            fn call_with_raw(self: Arc<Self>, ctx: CallerContext, _op: String, _payload: Value) -> crate::gateway::api::BoxFuture<'static, Envelope> {
-                self.traces.lock().push(ctx.trace_id.clone());
-                Box::pin(async move { Envelope::ok(json!({ "ok": true })).with_trace_id(ctx.trace_id) })
+        v_core::testing::async_test(async {
+            struct TraceCaptureServer {
+                traces: v_core::sync::Mutex<Vec<String>>,
             }
-            fn slice_snapshot_json(&self, _: SliceKind) -> Arc<str> {
-                Arc::from("{}")
+            impl Server for TraceCaptureServer {
+                fn call_with_raw(self: Arc<Self>, ctx: CallerContext, _op: String, _payload: Value) -> crate::gateway::api::BoxFuture<'static, Envelope> {
+                    self.traces.lock().push(ctx.trace_id.clone());
+                    Box::pin(async move { Envelope::ok(json!({ "ok": true })).with_trace_id(ctx.trace_id) })
+                }
+                fn slice_snapshot_json(&self, _: SliceKind) -> Arc<str> {
+                    Arc::from("{}")
+                }
+                fn live(&self) -> tokio::sync::mpsc::Receiver<LiveEvent> {
+                    tokio::sync::mpsc::channel(1).1
+                }
+                fn subscribe_with_raw(
+                    self: Arc<Self>,
+                    _ctx: CallerContext,
+                    _name: String,
+                    _payload: Value,
+                ) -> crate::gateway::api::BoxFuture<'static, Result<(u64, tokio::sync::mpsc::Receiver<Value>), Envelope>> {
+                    Box::pin(async { Err(refusal(BizCode::RouteNotFound, "unused")) })
+                }
+                fn unsubscribe(&self, _: u64) {}
             }
-            fn live(&self) -> tokio::sync::mpsc::Receiver<LiveEvent> {
-                tokio::sync::mpsc::channel(1).1
-            }
-            fn subscribe_with_raw(
-                self: Arc<Self>,
-                _ctx: CallerContext,
-                _name: String,
-                _payload: Value,
-            ) -> crate::gateway::api::BoxFuture<'static, Result<(u64, tokio::sync::mpsc::Receiver<Value>), Envelope>> {
-                Box::pin(async { Err(refusal(BizCode::RouteNotFound, "unused")) })
-            }
-            fn unsubscribe(&self, _: u64) {}
-        }
 
-        let server = Arc::new(TraceCaptureServer {
-            traces: v_core::sync::Mutex::new(Vec::new()),
+            let server = Arc::new(TraceCaptureServer {
+                traces: v_core::sync::Mutex::new(Vec::new()),
+            });
+            let bridge = Bridge::new(server.clone(), 2);
+            let rec = Arc::new(Recorder::default());
+            let client = bridge.attach(test_identity("trace-view"), rec.clone());
+            client.call("1", "server.health.get".into(), json!({}));
+            let deadline = std::time::Instant::now() + Duration::from_secs(2);
+            while rec.named("reply:1").is_empty() {
+                assert!(std::time::Instant::now() < deadline, "timed out waiting for bridge reply");
+                (async { v_core::task::sleep(Duration::from_millis(5)).await }).await;
+            }
+            let traces = server.traces.lock().clone();
+            assert_eq!(traces.len(), 1);
+            assert!(vibevalley_protocol::is_valid_trace_id(&traces[0]), "got {}", traces[0]);
+            let replies = rec.named("reply:1");
+            assert_eq!(replies[0]["traceId"].as_str(), Some(traces[0].as_str()));
         });
-        let bridge = Bridge::new(server.clone(), 2);
-        let rec = Arc::new(Recorder::default());
-        let client = bridge.attach(test_identity("trace-view"), rec.clone());
-        client.call("1", "server.health.get".into(), json!({}));
-        let deadline = std::time::Instant::now() + Duration::from_secs(2);
-        while rec.named("reply:1").is_empty() {
-            assert!(std::time::Instant::now() < deadline, "timed out waiting for bridge reply");
-            v_core::rt::block_on(async { v_core::task::sleep(Duration::from_millis(5)).await });
-        }
-        let traces = server.traces.lock().clone();
-        assert_eq!(traces.len(), 1);
-        assert!(vibevalley_protocol::is_valid_trace_id(&traces[0]), "got {}", traces[0]);
-        let replies = rec.named("reply:1");
-        assert_eq!(replies[0]["traceId"].as_str(), Some(traces[0].as_str()));
     }
 }

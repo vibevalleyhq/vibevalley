@@ -141,32 +141,28 @@ impl HostAdapter {
         let outcome: Result<String, ApiError> = match &action {
             IssueReplyAction::Answer { text } => self
                 .board
-                .tell_async(&issue.id, text)
+                .tell(&issue.id, text)
                 .await
                 .map_err(ApiError::from)
                 .map(|_| t("server.connector.reply.answered", &[("target", target.clone().into())])),
             IssueReplyAction::Accept => self
                 .board
-                .move_to_async(&issue.id, vibevalley_protocol::IssueStatus::Done, None)
+                .move_to(&issue.id, vibevalley_protocol::IssueStatus::Done, None)
                 .await
                 .map_err(ApiError::from)
                 .map(|_| t("server.connector.reply.accepted", &[("target", target.clone().into())])),
             IssueReplyAction::Reject { reason } => {
                 let findings = vibevalley_core::brief::findings_of(reason);
-                self.board
-                    .review_async(&issue.id, false, &findings, "", None)
-                    .await
-                    .map_err(ApiError::from)
-                    .map(|_| {
-                        t(
-                            "server.connector.reply.rejected",
-                            &[("target", target.clone().into()), ("reason", clip_plain(reason, 120).into())],
-                        )
-                    })
+                self.board.review(&issue.id, false, &findings, "", None).await.map_err(ApiError::from).map(|_| {
+                    t(
+                        "server.connector.reply.rejected",
+                        &[("target", target.clone().into()), ("reason", clip_plain(reason, 120).into())],
+                    )
+                })
             }
             IssueReplyAction::Retry { words } => self
                 .board
-                .move_to_async(&issue.id, vibevalley_protocol::IssueStatus::Todo, words.as_deref())
+                .move_to(&issue.id, vibevalley_protocol::IssueStatus::Todo, words.as_deref())
                 .await
                 .map_err(ApiError::from)
                 .map(|_| t("server.connector.reply.retried", &[("target", target.clone().into())])),

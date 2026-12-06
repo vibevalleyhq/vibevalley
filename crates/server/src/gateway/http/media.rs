@@ -71,7 +71,7 @@ pub(super) async fn upload(
         .ok_or_else(|| HttpError::new(BizCode::ServiceUnavailable, "media inputs unavailable"))?;
     let stream = Box::pin(bounded_upload_stream(body, MAX, UPLOAD_TIMEOUT));
     let reader = SyncIoBridge::new(StreamReader::new(stream));
-    let input = inputs.upload_async(id, Box::new(reader)).await?;
+    let input = inputs.upload(id, Box::new(reader)).await?;
     Ok(HttpEnvelope(Envelope::of(Ok(input))))
 }
 
@@ -82,7 +82,7 @@ pub(super) async fn content(State(state): State<HttpState>, ClientQueryAuth(_ctx
     let Some(inputs) = state.ports().media_input else {
         return StatusCode::NOT_FOUND.into_response();
     };
-    let Ok(found) = inputs.content_async(id).await else {
+    let Ok(found) = inputs.content(id).await else {
         return StatusCode::NOT_FOUND.into_response();
     };
     let spec = FileRangeSpec {

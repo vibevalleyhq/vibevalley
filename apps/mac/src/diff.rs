@@ -154,10 +154,9 @@ fn push_context_range(out: &mut Vec<Row>, mode: Mode, prep: &PreparedFile, start
     }
 }
 
-fn prepare_file_highlighting(repo: &Repo, target: &DiffTarget, f: &FileDiff) -> PreparedFile {
+fn prepare_file_highlighting(f: &FileDiff, source_bytes: Option<Vec<u8>>) -> PreparedFile {
     let rel_path = f.new_path.as_deref().or(f.old_path.as_deref());
     let lang = rel_path.and_then(Language::from_path);
-    let source_bytes = (!f.binary).then(|| rel_path.and_then(|p| read_source_bytes(repo, target, p))).flatten();
     let (source_lines, source_syntax) = match source_bytes {
         Some(bytes) if bytes.len() <= MAX_CONTEXT_FILE_BYTES => match String::from_utf8(bytes) {
             Ok(text) => {
@@ -205,12 +204,12 @@ fn prepare_file_highlighting(repo: &Repo, target: &DiffTarget, f: &FileDiff) -> 
     }
 }
 
-fn read_source_bytes(repo: &Repo, target: &DiffTarget, path: &Path) -> Option<Vec<u8>> {
+async fn read_source_bytes(repo: &Repo, target: &DiffTarget, path: &Path) -> Option<Vec<u8>> {
     match target {
-        DiffTarget::Unstaged | DiffTarget::Uncommitted => std::fs::read(repo.root().join(path)).ok(),
-        DiffTarget::Staged => repo.show_file_blocking(None, path).ok(),
-        DiffTarget::Commit(rev) => repo.show_file_blocking(Some(rev), path).ok(),
-        DiffTarget::Range { to, .. } => repo.show_file_blocking(Some(to), path).ok(),
+        DiffTarget::Unstaged | DiffTarget::Uncommitted => v_core::fs::read(&repo.root().join(path)).await.ok(),
+        DiffTarget::Staged => repo.show_file(None, path).await.ok(),
+        DiffTarget::Commit(rev) => repo.show_file(Some(rev), path).await.ok(),
+        DiffTarget::Range { to, .. } => repo.show_file(Some(to), path).await.ok(),
     }
 }
 
@@ -518,16 +517,32 @@ impl DiffView {
             .detach();
         }
         let (root, target, path, ignore_ws) = (self.repo_root.clone(), self.spec.to_target(), self.path.clone(), self.ignore_whitespace);
-        let task = cx.background_spawn(async move {
-            let repo = Repo::discover_blocking(&root).map_err(|e| e.to_string())?.ok_or("not a git repository")?;
-            let files = repo
-                .diff_blocking_with_options(&target, path.as_deref(), ignore_ws)
-                .map_err(|e| e.to_string())?;
-            let prepared: Vec<PreparedFile> = files.iter().map(|f| prepare_file_highlighting(&repo, &target, f)).collect();
-            Ok::<_, String>((files, prepared))
+        let io_task = v_core::rt::current_or_global_handle().spawn(async move {
+            let repo = Repo::discover(&root).await.map_err(|e| e.to_string())?.ok_or("not a git repository")?;
+            let files = repo.diff_with_options(&target, path.as_deref(), ignore_ws).await.map_err(|e| e.to_string())?;
+            let mut sources = Vec::with_capacity(files.len());
+            for f in &files {
+                let rel_path = f.new_path.as_deref().or(f.old_path.as_deref());
+                let bytes = match (!f.binary).then_some(rel_path).flatten() {
+                    Some(p) => read_source_bytes(&repo, &target, p).await,
+                    None => None,
+                };
+                sources.push(bytes);
+            }
+            Ok::<_, String>((files, sources))
         });
         cx.spawn(async move |this, cx| {
-            let result = task.await;
+            let result = match io_task.await {
+                Ok(Ok((files, sources))) => {
+                    cx.background_spawn(async move {
+                        let prepared: Vec<PreparedFile> = files.iter().zip(sources).map(|(f, bytes)| prepare_file_highlighting(f, bytes)).collect();
+                        Ok::<_, String>((files, prepared))
+                    })
+                    .await
+                }
+                Ok(Err(err)) => Err(err),
+                Err(err) => Err(err.to_string()),
+            };
             let _ = this.update(cx, |v, cx| {
                 if v.load_gen != generation {
                     return;
@@ -649,17 +664,17 @@ impl DiffView {
         };
         let Some(h) = f.hunks.get(hunk).cloned() else { return };
         self.busy = true;
-        let task = cx.background_spawn(async move {
-            let repo = Repo::discover_blocking(&root).map_err(|e| e.to_string())?.ok_or("not a git repository")?;
+        let task = v_core::rt::current_or_global_handle().spawn(async move {
+            let repo = Repo::discover(&root).await.map_err(|e| e.to_string())?.ok_or("not a git repository")?;
             match op {
-                HunkOp::Stage => repo.stage_hunk_blocking(&f, &h),
-                HunkOp::Unstage => repo.unstage_hunk_blocking(&f, &h),
-                HunkOp::Discard => repo.discard_hunk_blocking(&f, &h),
+                HunkOp::Stage => repo.stage_hunk(&f, &h).await,
+                HunkOp::Unstage => repo.unstage_hunk(&f, &h).await,
+                HunkOp::Discard => repo.discard_hunk(&f, &h).await,
             }
             .map_err(|e| e.to_string())
         });
         cx.spawn(async move |this, cx| {
-            let result = task.await;
+            let result = task.await.unwrap_or_else(|e| Err(e.to_string()));
             let _ = this.update(cx, |v, cx| {
                 v.busy = false;
                 v.error = result.err();

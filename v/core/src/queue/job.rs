@@ -1,7 +1,5 @@
 use std::fmt::Display;
-use std::future::Future;
 use std::num::NonZeroUsize;
-use std::pin::Pin;
 use std::sync::Arc;
 
 use tokio::sync::Semaphore;
@@ -12,7 +10,7 @@ use crate::Kit;
 use crate::core::{RetryPolicy, sleep_cancelable};
 
 /// Boxed `Send` future returned by [`Job::handle`].
-pub type BoxFuture<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
+pub use crate::rt::BoxFuture;
 
 /// Execution context passed to [`Job::handle`], carrying [`Kit`] and the zero-based attempt counter.
 #[derive(Clone)]

@@ -376,46 +376,49 @@ fn desktop_connection_host_ops_inspect_save_and_reset_without_leaking_token() {
 
 #[test]
 fn failed_server_reports_service_unavailable_with_root_cause_and_empty_slices() {
-    use vibevalley_server::gateway::bridge::{BizCode, CallerContext, Server, ServerExt, SliceKind};
+    v_core::testing::async_test(async {
+        use vibevalley_server::gateway::bridge::{BizCode, CallerContext, Server, ServerExt, SliceKind};
 
-    let root_cause = "vibevalley server: no such column: source_job_id";
-    let server = Arc::new(FailedServer::new(root_cause));
+        let root_cause = "vibevalley server: no such column: source_job_id";
+        let server = Arc::new(FailedServer::new(root_cause));
 
-    let env = v_core::rt::block_on(Arc::clone(&server).call_with_async(CallerContext::local(), "session.openWorkspace".into(), json!({})));
-    assert_eq!(env.biz_code, BizCode::ServiceUnavailable.code());
-    assert!(env.message.contains(root_cause), "unexpected message: {}", env.message);
-    assert!(
-        !env.message.to_ascii_lowercase().contains("fake server"),
-        "must never mention fake server: {}",
-        env.message
-    );
+        let env = (Arc::clone(&server).call_with(CallerContext::local(), "session.openWorkspace".into(), json!({}))).await;
+        assert_eq!(env.biz_code, BizCode::ServiceUnavailable.code());
+        assert!(env.message.contains(root_cause), "unexpected message: {}", env.message);
+        assert!(
+            !env.message.to_ascii_lowercase().contains("fake server"),
+            "must never mention fake server: {}",
+            env.message
+        );
 
-    let sub_err = v_core::rt::block_on(Arc::clone(&server).subscribe_with_async(CallerContext::local(), "channel.follow".into(), json!({})))
-        .expect_err("FailedServer must refuse subscriptions");
-    assert_eq!(sub_err.biz_code, BizCode::ServiceUnavailable.code());
-    assert!(sub_err.message.contains(root_cause));
-    assert!(!sub_err.message.to_ascii_lowercase().contains("fake server"));
+        let sub_err = (Arc::clone(&server).subscribe_with(CallerContext::local(), "channel.follow".into(), json!({})))
+            .await
+            .expect_err("FailedServer must refuse subscriptions");
+        assert_eq!(sub_err.biz_code, BizCode::ServiceUnavailable.code());
+        assert!(sub_err.message.contains(root_cause));
+        assert!(!sub_err.message.to_ascii_lowercase().contains("fake server"));
 
-    // Empty slices render cleanly without panicking and expose cached JSON + async subscriptions.
-    for kind in [
-        SliceKind::Board,
-        SliceKind::Sessions,
-        SliceKind::Collab,
-        SliceKind::Inbox,
-        SliceKind::Ops,
-        SliceKind::Farm,
-    ] {
-        let json = server.slice_snapshot_json(kind);
-        assert!(json.contains("\"seq\":0"), "slice {kind:?} json: {json}");
-        let snap: Value = serde_json::from_str(&json).unwrap();
-        assert_eq!(snap["seq"], 0);
-        assert!(server.subscribe_slice(kind).is_some());
-    }
+        // Empty slices render cleanly without panicking and expose cached JSON + async subscriptions.
+        for kind in [
+            SliceKind::Board,
+            SliceKind::Sessions,
+            SliceKind::Collab,
+            SliceKind::Inbox,
+            SliceKind::Ops,
+            SliceKind::Farm,
+        ] {
+            let json = server.slice_snapshot_json(kind);
+            assert!(json.contains("\"seq\":0"), "slice {kind:?} json: {json}");
+            let snap: Value = serde_json::from_str(&json).unwrap();
+            assert_eq!(snap["seq"], 0);
+            assert!(server.subscribe_slice(kind).is_some());
+        }
 
-    // Live streams close immediately without spawning background threads.
-    assert!(server.live().try_recv().is_err());
-    let mut live_rx = server.subscribe_live().expect("broadcast receiver");
-    assert!(matches!(live_rx.try_recv(), Err(tokio::sync::broadcast::error::TryRecvError::Closed)));
+        // Live streams close immediately without spawning background threads.
+        assert!(server.live().try_recv().is_err());
+        let mut live_rx = server.subscribe_live().expect("broadcast receiver");
+        assert!(matches!(live_rx.try_recv(), Err(tokio::sync::broadcast::error::TryRecvError::Closed)));
+    });
 }
 
 #[test]

@@ -62,7 +62,7 @@ impl NoteManager {
         let Some(before) = before.filter(|b| is_acceptance_table(b)) else {
             return Ok(());
         };
-        let dispatched = self.host.is_acceptance_note_dispatched_async(note_id).await?;
+        let dispatched = self.host.is_acceptance_note_dispatched(note_id).await?;
         settle_acceptance_edit(before, after, dispatched, &Self::verifier_name(maker), self.host.now()).map_err(|e| refused(e.message()))
     }
 
@@ -177,7 +177,7 @@ impl NoteManager {
     pub async fn issue_evidence_attach(&self, maker: &Maker, input: &IssueEvidenceInput) -> Result<Vec<ComparePair>, ApiError> {
         let (issue_number, acceptance_note_id) = self
             .host
-            .issue_acceptance_note_async(&input.id)
+            .issue_acceptance_note(&input.id)
             .await?
             .ok_or_else(|| ApiError::new(BizCode::NotFound, format!("issue {} not found", input.id)))?;
         let note_id = acceptance_note_id.ok_or_else(|| refused(t("server.acceptance.noTable", &[("number", issue_number.into())])))?;

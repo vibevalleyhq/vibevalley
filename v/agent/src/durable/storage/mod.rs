@@ -51,29 +51,29 @@ impl PruneReport {
 
 /// Read-only storage operations executed inside an async read or write transaction.
 pub trait StorageRead: Sync {
-    fn document_async<'a>(&'a self, scope: &'a str, id: &'a str, kind: &'a str) -> BoxFuture<'a, Result<Option<Document>>>;
-    fn documents_by_kind_async<'a>(&'a self, scope: &'a str, kind: &'a str) -> BoxFuture<'a, Result<Vec<Document>>>;
+    fn document<'a>(&'a self, scope: &'a str, id: &'a str, kind: &'a str) -> BoxFuture<'a, Result<Option<Document>>>;
+    fn documents_by_kind<'a>(&'a self, scope: &'a str, kind: &'a str) -> BoxFuture<'a, Result<Vec<Document>>>;
     fn documents_by_scope<'a>(&'a self, scope: &'a str, id: &'a str) -> BoxFuture<'a, Result<Vec<Document>>>;
 
-    fn conversation_async<'a>(&'a self, id: &'a str) -> BoxFuture<'a, Result<Option<Conversation>>>;
+    fn conversation<'a>(&'a self, id: &'a str) -> BoxFuture<'a, Result<Option<Conversation>>>;
     fn conversations(&self) -> BoxFuture<'_, Result<Vec<Conversation>>>;
     fn conversations_by_owner_task<'a>(&'a self, owner_task_id: &'a str) -> BoxFuture<'a, Result<Vec<Conversation>>>;
-    fn entries_from_async<'a>(&'a self, conv: &'a str, from_seq: i64) -> BoxFuture<'a, Result<Vec<Entry>>>;
-    fn entries_within_async<'a>(&'a self, conv: &'a str, first_seq: i64, last_seq: i64) -> BoxFuture<'a, Result<Vec<Entry>>>;
+    fn entries_from<'a>(&'a self, conv: &'a str, from_seq: i64) -> BoxFuture<'a, Result<Vec<Entry>>>;
+    fn entries_within<'a>(&'a self, conv: &'a str, first_seq: i64, last_seq: i64) -> BoxFuture<'a, Result<Vec<Entry>>>;
 
     fn submission<'a>(&'a self, id: &'a str) -> BoxFuture<'a, Result<Option<Submission>>>;
-    fn submission_by_request_async<'a>(&'a self, conv: &'a str, request_id: &'a str) -> BoxFuture<'a, Result<Option<Submission>>>;
-    fn submissions_async<'a>(&'a self, conv: &'a str) -> BoxFuture<'a, Result<Vec<Submission>>>;
+    fn submission_by_request<'a>(&'a self, conv: &'a str, request_id: &'a str) -> BoxFuture<'a, Result<Option<Submission>>>;
+    fn submissions<'a>(&'a self, conv: &'a str) -> BoxFuture<'a, Result<Vec<Submission>>>;
 
-    fn task_async<'a>(&'a self, id: &'a str) -> BoxFuture<'a, Result<Option<Task>>>;
+    fn task<'a>(&'a self, id: &'a str) -> BoxFuture<'a, Result<Option<Task>>>;
     fn task_by_dedup<'a>(&'a self, owner: &'a str, key: &'a str) -> BoxFuture<'a, Result<Option<Task>>>;
-    fn tasks_by_conversation_async<'a>(&'a self, conv: &'a str) -> BoxFuture<'a, Result<Vec<Task>>>;
+    fn tasks_by_conversation<'a>(&'a self, conv: &'a str) -> BoxFuture<'a, Result<Vec<Task>>>;
     fn children<'a>(&'a self, owner: &'a str) -> BoxFuture<'a, Result<Vec<Task>>>;
     fn tasks_by_status(&self, status: TaskStatus) -> BoxFuture<'_, Result<Vec<Task>>>;
     fn active_tasks(&self) -> BoxFuture<'_, Result<Vec<Task>>>;
 
     fn signals<'a>(&'a self, task_id: &'a str, include_consumed: bool) -> BoxFuture<'a, Result<Vec<Signal>>>;
-    fn signal_by_key_async<'a>(&'a self, task_id: &'a str, name: &'a str, key: &'a str) -> BoxFuture<'a, Result<Option<Signal>>>;
+    fn signal_by_key<'a>(&'a self, task_id: &'a str, name: &'a str, key: &'a str) -> BoxFuture<'a, Result<Option<Signal>>>;
 
     fn query_documents<'a>(&'a self, spec: &'a QuerySpec) -> BoxFuture<'a, Result<CursorPage<Document>>>;
     fn query_conversations<'a>(&'a self, spec: &'a QuerySpec) -> BoxFuture<'a, Result<CursorPage<Conversation>>>;
@@ -85,24 +85,24 @@ pub trait StorageRead: Sync {
 
 /// Write operations executed atomically inside an async durable transaction.
 pub trait StorageWrite: StorageRead + Sync {
-    fn put_document_async<'a>(&'a self, scope: &'a str, id: &'a str, kind: &'a str, state: &'a Value, now_ms: i64) -> BoxFuture<'a, Result<i64>>;
+    fn put_document<'a>(&'a self, scope: &'a str, id: &'a str, kind: &'a str, state: &'a Value, now_ms: i64) -> BoxFuture<'a, Result<i64>>;
     fn delete_document<'a>(&'a self, scope: &'a str, id: &'a str, kind: &'a str) -> BoxFuture<'a, Result<()>>;
 
-    fn insert_conversation_async<'a>(&'a self, conv: &'a Conversation) -> BoxFuture<'a, Result<()>>;
-    fn advance_sequence_async<'a>(&'a self, conv: &'a str, now_ms: i64) -> BoxFuture<'a, Result<Option<i64>>>;
-    fn insert_entry_async<'a>(&'a self, entry: &'a Entry) -> BoxFuture<'a, Result<()>>;
-    fn set_head_async<'a>(&'a self, conv: &'a str, head_seq: i64) -> BoxFuture<'a, Result<()>>;
-    fn reset_head_async<'a>(&'a self, conv: &'a str) -> BoxFuture<'a, Result<()>>;
+    fn insert_conversation<'a>(&'a self, conv: &'a Conversation) -> BoxFuture<'a, Result<()>>;
+    fn advance_sequence<'a>(&'a self, conv: &'a str, now_ms: i64) -> BoxFuture<'a, Result<Option<i64>>>;
+    fn insert_entry<'a>(&'a self, entry: &'a Entry) -> BoxFuture<'a, Result<()>>;
+    fn set_head<'a>(&'a self, conv: &'a str, head_seq: i64) -> BoxFuture<'a, Result<()>>;
+    fn reset_head<'a>(&'a self, conv: &'a str) -> BoxFuture<'a, Result<()>>;
 
-    fn insert_submission_async<'a>(&'a self, sub: &'a Submission) -> BoxFuture<'a, Result<()>>;
-    fn set_submission_status_async<'a>(&'a self, id: &'a str, status: SubmissionStatus, now_ms: i64) -> BoxFuture<'a, Result<()>>;
-    fn settle_submission_async<'a>(&'a self, id: &'a str, status: SubmissionStatus, result: &'a Value, now_ms: i64) -> BoxFuture<'a, Result<()>>;
+    fn insert_submission<'a>(&'a self, sub: &'a Submission) -> BoxFuture<'a, Result<()>>;
+    fn set_submission_status<'a>(&'a self, id: &'a str, status: SubmissionStatus, now_ms: i64) -> BoxFuture<'a, Result<()>>;
+    fn settle_submission<'a>(&'a self, id: &'a str, status: SubmissionStatus, result: &'a Value, now_ms: i64) -> BoxFuture<'a, Result<()>>;
 
-    fn insert_task_async<'a>(&'a self, task: &'a Task) -> BoxFuture<'a, Result<()>>;
+    fn insert_task<'a>(&'a self, task: &'a Task) -> BoxFuture<'a, Result<()>>;
     fn update_task<'a>(&'a self, task: &'a Task, now_ms: i64) -> BoxFuture<'a, Result<bool>>;
 
-    fn insert_signal_async<'a>(&'a self, signal: &'a Signal) -> BoxFuture<'a, Result<Signal>>;
-    fn consume_first_signal_async<'a>(&'a self, task_id: &'a str, name: &'a str, now_ms: i64) -> BoxFuture<'a, Result<Option<Signal>>>;
+    fn insert_signal<'a>(&'a self, signal: &'a Signal) -> BoxFuture<'a, Result<Signal>>;
+    fn consume_first_signal<'a>(&'a self, task_id: &'a str, name: &'a str, now_ms: i64) -> BoxFuture<'a, Result<Option<Signal>>>;
 }
 
 pub trait ReadAsyncOp<'env>: Send {
@@ -130,12 +130,12 @@ pub trait StorageBackend: Send + Sync {
         false
     }
     fn now_ms(&self) -> i64;
-    fn read_dyn_async<'a>(&'a self, op: &'a mut dyn ReadAsyncOp<'a>) -> BoxFuture<'a, Result<()>>;
-    fn write_dyn_async<'a>(&'a self, op: &'a mut dyn WriteAsyncOp<'a>) -> BoxFuture<'a, Result<()>>;
+    fn read_dyn<'a>(&'a self, op: &'a mut dyn ReadAsyncOp<'a>) -> BoxFuture<'a, Result<()>>;
+    fn write_dyn<'a>(&'a self, op: &'a mut dyn WriteAsyncOp<'a>) -> BoxFuture<'a, Result<()>>;
     fn stats(&self) -> CommitStats;
     fn subscribe_documents(&self) -> Result<mpsc::UnboundedReceiver<DocumentEvent>>;
     fn subscribe_tasks(&self) -> Result<mpsc::Receiver<()>>;
-    fn prune_expired_batch_async(&self, _before_ms: i64, _limit: u64) -> BoxFuture<'_, Result<PruneReport>> {
+    fn prune_expired_batch(&self, _before_ms: i64, _limit: u64) -> BoxFuture<'_, Result<PruneReport>> {
         Box::pin(async { Ok(PruneReport::default()) })
     }
     fn close(&self) -> BoxFuture<'_, Result<()>>;

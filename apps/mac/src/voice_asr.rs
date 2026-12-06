@@ -129,17 +129,17 @@ impl CaptureAudio for NativeCapture {
 }
 
 trait AsrBackend: Send + Sync {
-    fn transcribe_wav_async(&self, wav: Vec<u8>) -> BoxFuture<'static, Result<String, ApiError>>;
-    fn polish_transcript_async(&self, raw: String) -> BoxFuture<'static, Result<String, ApiError>>;
+    fn transcribe_wav(&self, wav: Vec<u8>) -> BoxFuture<'static, Result<String, ApiError>>;
+    fn polish_transcript(&self, raw: String) -> BoxFuture<'static, Result<String, ApiError>>;
 }
 
 impl AsrBackend for SharedLiveVoice {
-    fn transcribe_wav_async(&self, wav: Vec<u8>) -> BoxFuture<'static, Result<String, ApiError>> {
-        LiveVoicePort::transcribe_wav_async(self.as_ref(), wav)
+    fn transcribe_wav(&self, wav: Vec<u8>) -> BoxFuture<'static, Result<String, ApiError>> {
+        LiveVoicePort::transcribe_wav(self.as_ref(), wav)
     }
 
-    fn polish_transcript_async(&self, raw: String) -> BoxFuture<'static, Result<String, ApiError>> {
-        LiveVoicePort::polish_transcript_async(self.as_ref(), raw)
+    fn polish_transcript(&self, raw: String) -> BoxFuture<'static, Result<String, ApiError>> {
+        LiveVoicePort::polish_transcript(self.as_ref(), raw)
     }
 }
 
@@ -329,7 +329,7 @@ async fn transcribe_chunk_with_retry(backend: &dyn AsrBackend, wav: Vec<u8>, abo
         let result = tokio::select! {
             biased;
             () = abort.cancelled() => return Err("dictation aborted".into()),
-            res = backend.transcribe_wav_async(wav.clone()) => res,
+            res = backend.transcribe_wav(wav.clone()) => res,
         };
         match result {
             Ok(text) => return Ok(text),
@@ -397,7 +397,7 @@ async fn polish_with_fallback(backend: &dyn AsrBackend, raw: &str, abort: &Cance
     let polished = tokio::select! {
         biased;
         () = abort.cancelled() => return None,
-        res = backend.polish_transcript_async(trimmed.to_string()) => match res {
+        res = backend.polish_transcript(trimmed.to_string()) => match res {
             Ok(text) if !text.trim().is_empty() => text.trim().to_string(),
             _ => trimmed.to_string(),
         },
@@ -861,10 +861,10 @@ mod tests {
         fn can_transcribe(&self) -> bool {
             self.transcribe_ready
         }
-        fn transcribe_wav_async(&self, _wav: Vec<u8>) -> BoxFuture<'static, Result<String, ApiError>> {
+        fn transcribe_wav(&self, _wav: Vec<u8>) -> BoxFuture<'static, Result<String, ApiError>> {
             Box::pin(async { Ok(String::new()) })
         }
-        fn polish_transcript_async(&self, raw: String) -> BoxFuture<'static, Result<String, ApiError>> {
+        fn polish_transcript(&self, raw: String) -> BoxFuture<'static, Result<String, ApiError>> {
             Box::pin(async move { Ok(raw) })
         }
         fn start(&self, _channel: &str, _uid: &str) -> Result<vibevalley_protocol::VoiceCall, ApiError> {
@@ -1049,7 +1049,7 @@ mod tests {
     }
 
     impl AsrBackend for ScriptedAsrBackend {
-        fn transcribe_wav_async(&self, wav: Vec<u8>) -> BoxFuture<'static, Result<String, ApiError>> {
+        fn transcribe_wav(&self, wav: Vec<u8>) -> BoxFuture<'static, Result<String, ApiError>> {
             assert!(wav.starts_with(b"RIFF"));
             let call_idx = self.chunk_calls.fetch_add(1, Ordering::SeqCst);
             if call_idx < self.fail_first_attempts {
@@ -1059,7 +1059,7 @@ mod tests {
             Box::pin(async move { Ok(text) })
         }
 
-        fn polish_transcript_async(&self, raw: String) -> BoxFuture<'static, Result<String, ApiError>> {
+        fn polish_transcript(&self, raw: String) -> BoxFuture<'static, Result<String, ApiError>> {
             let reply = self.polish_reply.lock().take();
             let started = self.polish_started.clone();
             let release = self.polish_release.clone();
@@ -1201,11 +1201,11 @@ mod tests {
         // Non-retryable VoiceUnavailable does NOT retry.
         struct NonRetryableBackend(AtomicUsize);
         impl AsrBackend for NonRetryableBackend {
-            fn transcribe_wav_async(&self, _wav: Vec<u8>) -> BoxFuture<'static, Result<String, ApiError>> {
+            fn transcribe_wav(&self, _wav: Vec<u8>) -> BoxFuture<'static, Result<String, ApiError>> {
                 self.0.fetch_add(1, Ordering::SeqCst);
                 Box::pin(async { Err(ApiError::new(BizCode::VoiceUnavailable, "missing key")) })
             }
-            fn polish_transcript_async(&self, raw: String) -> BoxFuture<'static, Result<String, ApiError>> {
+            fn polish_transcript(&self, raw: String) -> BoxFuture<'static, Result<String, ApiError>> {
                 Box::pin(async move { Ok(raw) })
             }
         }

@@ -3,7 +3,6 @@
 //! own typed keys; the bridge holds them sealed, as one `Secret`.
 
 use std::future::Future;
-use std::pin::Pin;
 use std::time::Duration;
 
 use serde::Serialize;
@@ -143,7 +142,7 @@ pub struct Receiving<'a> {
 }
 
 /// Boxed `Send` future for dyn-dispatched [`App`] methods.
-pub type BoxFuture<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
+pub use v_core::rt::BoxFuture;
 
 /// One chat app, with its own keys.
 pub trait Adapter: Send + Sync + 'static {

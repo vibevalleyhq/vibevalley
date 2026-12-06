@@ -238,7 +238,7 @@ impl BridgeHub {
                 }
                 Ok(_) => {
                     cx.set_global(ActiveDesktopConnection(Arc::new(connection::Mode::Embedded)));
-                    Arc::new(late::LateServer::spawn_async(async move {
+                    Arc::new(late::LateServer::spawn(async move {
                         let home = server_home();
                         tracing::info!(home = %home.display(), "starting embedded VibeValley server");
                         let mut config: vibevalley_server::Config = crate::serving::config(&home, crate::serving::work_root());

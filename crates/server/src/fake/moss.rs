@@ -40,7 +40,7 @@ struct State {
 struct OfflineVendor(Arc<Mutex<State>>);
 
 impl Fetch for OfflineVendor {
-    fn fetch_async(self: Arc<Self>, request: Request, cancel: CancellationToken) -> BoxFuture<'static, Result<Response, FetchError>> {
+    fn fetch(self: Arc<Self>, request: Request, cancel: CancellationToken) -> BoxFuture<'static, Result<Response, FetchError>> {
         Box::pin(async move { answer(&self.0, request, cancel).await })
     }
 }
@@ -48,7 +48,7 @@ impl Fetch for OfflineVendor {
 struct OfflineDownload(Arc<Mutex<State>>);
 
 impl Fetch for OfflineDownload {
-    fn fetch_async(self: Arc<Self>, request: Request, cancel: CancellationToken) -> BoxFuture<'static, Result<Response, FetchError>> {
+    fn fetch(self: Arc<Self>, request: Request, cancel: CancellationToken) -> BoxFuture<'static, Result<Response, FetchError>> {
         Box::pin(async move {
             if cancel.is_cancelled() {
                 return Err(FetchError::Network("cancelled".into()));

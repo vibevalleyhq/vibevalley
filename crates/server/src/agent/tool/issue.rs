@@ -392,7 +392,7 @@ pub(super) async fn status(f: &ToolRegistry, who: &Who, a: StatusArgs) -> Result
         upgraded.max_bot_review_rounds = item.mandate.max_bot_review_rounds;
         let _ = f.issue.set_mandate(&item.id, upgraded).await;
     }
-    Ok(match f.issue.status_from_input_async(&req).await.tool_msg() {
+    Ok(match f.issue.status_from_input(&req).await.tool_msg() {
         Ok(done) => {
             if to == IssueStatus::Done && done.status == IssueStatus::Done {
                 format!("#{} {}", done.number, text::closed(&done))
@@ -508,7 +508,7 @@ pub(super) async fn create(f: &ToolRegistry, who: &Who, a: CreateArgs) -> Result
     }
     if let Err(why) = f
         .issue
-        .status_from_input_async(&IssueStatusUpdateInput {
+        .status_from_input(&IssueStatusUpdateInput {
             revision: None,
             id: applied.id.clone(),
             status: IssueStatus::Todo,
@@ -615,7 +615,7 @@ pub(super) async fn split(f: &ToolRegistry, who: &Who, a: SplitArgs) -> Result<S
     if let Some(title) = given(&a.title) {
         issue = f
             .issue
-            .edit_async(
+            .edit(
                 &issue.id,
                 &IssueUpdate {
                     title: Some(title.into()),

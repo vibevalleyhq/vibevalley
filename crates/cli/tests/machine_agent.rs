@@ -373,157 +373,160 @@ fn machine_agent_reconnect_replays_missed_events_and_deduplicates_retried_inputs
 
 #[test]
 fn machine_agent_local_mcp_proxy_and_permission_respond_round_trip() {
-    v_core::rt::block_on(async {
-        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let addr = listener.local_addr().unwrap();
-        let workdir = tempfile::tempdir().unwrap();
-        let ws_token = "vv_dev_mcp_proxy_token_12345678";
-        let mcp_session_token = "helper-session-token-xyz";
+    v_core::testing::async_test(async {
+        (async {
+            let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+            let addr = listener.local_addr().unwrap();
+            let workdir = tempfile::tempdir().unwrap();
+            let ws_token = "vv_dev_mcp_proxy_token_12345678";
+            let mcp_session_token = "helper-session-token-xyz";
 
-        // Computed scripted turn calls the session's ephemeral local `/mcp` HTTP proxy using the injected token,
-        // then waits on a permission request resolved by `MachineSessionRespond`.
-        let script = Script::computed(Arc::new(move |ask| {
-            let Some(McpServer::Http { url, headers, .. }) = ask.mcp_servers.first() else {
-                return Err("missing injected local McpServer::Http".into());
+            // Computed scripted turn calls the session's ephemeral local `/mcp` HTTP proxy using the injected token,
+            // then waits on a permission request resolved by `MachineSessionRespond`.
+            let script = Script::computed(Arc::new(move |ask| {
+                let Some(McpServer::Http { url, headers, .. }) = ask.mcp_servers.first() else {
+                    return Err("missing injected local McpServer::Http".into());
+                };
+                let auth_header = headers
+                    .iter()
+                    .find(|(k, _)| k.eq_ignore_ascii_case("authorization"))
+                    .map(|(_, v)| v.clone())
+                    .ok_or_else(|| "missing authorization header on local McpServer".to_string())?;
+
+                let (status, body) = v_core::rt::block_on(async {
+                    let http = v_net::http::loopback_client();
+                    let resp = http
+                        .post(url)
+                        .header("content-type", "application/json")
+                        .header("authorization", auth_header)
+                        .body_text(r#"{"jsonrpc":"2.0","id":7,"method":"tools/list","params":{}}"#)
+                        .send()
+                        .await
+                        .map_err(|e| format!("local MCP POST failed: {e}"))?;
+                    let status = resp.status();
+                    let body = resp.text().await.map_err(|e| e.to_string())?;
+                    Ok::<_, String>((status, body))
+                })?;
+                Ok(vec![
+                    Step::text(format!("mcp_status={status} body={body}")),
+                    Step::Permission {
+                        request_id: "perm-99".into(),
+                        tool: "Bash".into(),
+                        input: json!({ "command": "cargo test" }),
+                        summary: "Run cargo test".into(),
+                        denied: vec![Step::text("denied")],
+                    },
+                    Step::text(" approved!"),
+                ])
+            }));
+
+            let mut registry = Registry::new();
+            registry.register(Arc::new(ScriptedRuntime::new("scripted", script)));
+
+            let cfg = MachineAgentConfig::new(
+                format!("http://{addr}"),
+                Secret::new(ws_token),
+                "mcp-box".into(),
+                "MCP Box".into(),
+                workdir.path().to_path_buf(),
+            );
+            let cancel = CancellationToken::new();
+            let agent = Arc::new(MachineAgent::new(cfg, Arc::new(registry), cancel.clone()).await);
+            let agent_task = {
+                let agent = agent.clone();
+                v_core::task::spawn(async move { agent.run().await })
             };
-            let auth_header = headers
-                .iter()
-                .find(|(k, _)| k.eq_ignore_ascii_case("authorization"))
-                .map(|(_, v)| v.clone())
-                .ok_or_else(|| "missing authorization header on local McpServer".to_string())?;
 
-            let (status, body) = v_core::rt::block_on(async {
-                let http = v_net::http::loopback_client();
-                let resp = http
-                    .post(url)
-                    .header("content-type", "application/json")
-                    .header("authorization", auth_header)
-                    .body_text(r#"{"jsonrpc":"2.0","id":7,"method":"tools/list","params":{}}"#)
-                    .send()
-                    .await
-                    .map_err(|e| format!("local MCP POST failed: {e}"))?;
-                let status = resp.status();
-                let body = resp.text().await.map_err(|e| e.to_string())?;
-                Ok::<_, String>((status, body))
-            })?;
-            Ok(vec![
-                Step::text(format!("mcp_status={status} body={body}")),
-                Step::Permission {
-                    request_id: "perm-99".into(),
-                    tool: "Bash".into(),
-                    input: json!({ "command": "cargo test" }),
-                    summary: "Run cargo test".into(),
-                    denied: vec![Step::text("denied")],
-                },
-                Step::text(" approved!"),
-            ])
-        }));
+            let (mut ws, _) = accept_ws_with_auth(&listener, ws_token).await;
 
-        let mut registry = Registry::new();
-        registry.register(Arc::new(ScriptedRuntime::new("scripted", script)));
-
-        let cfg = MachineAgentConfig::new(
-            format!("http://{addr}"),
-            Secret::new(ws_token),
-            "mcp-box".into(),
-            "MCP Box".into(),
-            workdir.path().to_path_buf(),
-        );
-        let cancel = CancellationToken::new();
-        let agent = Arc::new(MachineAgent::new(cfg, Arc::new(registry), cancel.clone()).await);
-        let agent_task = {
-            let agent = agent.clone();
-            v_core::task::spawn(async move { agent.run().await })
-        };
-
-        let (mut ws, _) = accept_ws_with_auth(&listener, ws_token).await;
-
-        send_frame(
-            &mut ws,
-            &MachineWireFrame::MachineSessionOpen(MachineSessionOpen {
-                request_id: "open-mcp".into(),
-                session_id: "sess-mcp".into(),
-                runtime_id: "scripted".into(),
-                mcp_session_token: Some(mcp_session_token.into()),
-                ..Default::default()
-            }),
-        )
-        .await;
-        match recv_frame(&mut ws).await {
-            MachineWireFrame::MachineSessionOpened(o) => assert!(o.ok, "{:?}", o.error),
-            other => panic!("expected MachineSessionOpened, got {other:?}"),
-        }
-
-        send_frame(
-            &mut ws,
-            &MachineWireFrame::MachineSessionInput(MachineSessionInput {
-                request_id: "in-mcp".into(),
-                session_id: "sess-mcp".into(),
-                input_id: "id-mcp-1".into(),
-                kind: MachineInputKind::Prompt,
-                text: Some("call mcp".into()),
-                model: None,
-                effort: None,
-            }),
-        )
-        .await;
-
-        let mut saw_mcp_request = false;
-        let mut collected_text = String::new();
-        loop {
+            send_frame(
+                &mut ws,
+                &MachineWireFrame::MachineSessionOpen(MachineSessionOpen {
+                    request_id: "open-mcp".into(),
+                    session_id: "sess-mcp".into(),
+                    runtime_id: "scripted".into(),
+                    mcp_session_token: Some(mcp_session_token.into()),
+                    ..Default::default()
+                }),
+            )
+            .await;
             match recv_frame(&mut ws).await {
-                MachineWireFrame::MachineMcpRequest(mcp_req) => {
-                    saw_mcp_request = true;
-                    assert_eq!(mcp_req.session_id, "sess-mcp");
-                    assert_eq!(mcp_req.session_token, mcp_session_token);
-                    assert_eq!(mcp_req.method, "POST");
-                    assert_eq!(mcp_req.path, "/mcp");
-                    assert!(mcp_req.body.contains("\"tools/list\""), "body={}", mcp_req.body);
-                    send_frame(
-                        &mut ws,
-                        &MachineWireFrame::MachineMcpResponse(MachineMcpResponse {
-                            request_id: mcp_req.request_id,
-                            status: 200,
-                            content_type: "application/json; charset=utf-8".into(),
-                            body: r#"{"jsonrpc":"2.0","id":7,"result":{"tools":[{"name":"say"}]}}"#.into(),
-                        }),
-                    )
-                    .await;
-                }
-                MachineWireFrame::MachineSessionEvent(ev) => {
-                    let parsed: Event = serde_json::from_str(&ev.event_json).unwrap();
-                    match parsed.kind {
-                        EventKind::TextDelta { text } => collected_text.push_str(&text),
-                        EventKind::PermissionRequested { request_id, .. } => {
-                            assert_eq!(request_id, "perm-99");
-                            send_frame(
-                                &mut ws,
-                                &MachineWireFrame::MachineSessionRespond(MachineSessionRespond {
-                                    request_id: "resp-99".into(),
-                                    session_id: "sess-mcp".into(),
-                                    target_id: request_id,
-                                    allow: true,
-                                    answer: None,
-                                }),
-                            )
-                            .await;
-                        }
-                        EventKind::TurnFinished { .. } => break,
-                        _ => {}
-                    }
-                }
-                MachineWireFrame::MachineSessionAck(_) => {}
-                other => panic!("unexpected frame: {other:?}"),
+                MachineWireFrame::MachineSessionOpened(o) => assert!(o.ok, "{:?}", o.error),
+                other => panic!("expected MachineSessionOpened, got {other:?}"),
             }
-        }
 
-        assert!(saw_mcp_request, "expected proxied MachineMcpRequest over WS");
-        assert!(collected_text.contains("mcp_status=200"), "text={collected_text}");
-        assert!(collected_text.contains("\"say\""), "text={collected_text}");
-        assert!(collected_text.contains("approved!"), "text={collected_text}");
+            send_frame(
+                &mut ws,
+                &MachineWireFrame::MachineSessionInput(MachineSessionInput {
+                    request_id: "in-mcp".into(),
+                    session_id: "sess-mcp".into(),
+                    input_id: "id-mcp-1".into(),
+                    kind: MachineInputKind::Prompt,
+                    text: Some("call mcp".into()),
+                    model: None,
+                    effort: None,
+                }),
+            )
+            .await;
 
-        cancel.cancel();
-        agent_task.await.unwrap().unwrap();
+            let mut saw_mcp_request = false;
+            let mut collected_text = String::new();
+            loop {
+                match recv_frame(&mut ws).await {
+                    MachineWireFrame::MachineMcpRequest(mcp_req) => {
+                        saw_mcp_request = true;
+                        assert_eq!(mcp_req.session_id, "sess-mcp");
+                        assert_eq!(mcp_req.session_token, mcp_session_token);
+                        assert_eq!(mcp_req.method, "POST");
+                        assert_eq!(mcp_req.path, "/mcp");
+                        assert!(mcp_req.body.contains("\"tools/list\""), "body={}", mcp_req.body);
+                        send_frame(
+                            &mut ws,
+                            &MachineWireFrame::MachineMcpResponse(MachineMcpResponse {
+                                request_id: mcp_req.request_id,
+                                status: 200,
+                                content_type: "application/json; charset=utf-8".into(),
+                                body: r#"{"jsonrpc":"2.0","id":7,"result":{"tools":[{"name":"say"}]}}"#.into(),
+                            }),
+                        )
+                        .await;
+                    }
+                    MachineWireFrame::MachineSessionEvent(ev) => {
+                        let parsed: Event = serde_json::from_str(&ev.event_json).unwrap();
+                        match parsed.kind {
+                            EventKind::TextDelta { text } => collected_text.push_str(&text),
+                            EventKind::PermissionRequested { request_id, .. } => {
+                                assert_eq!(request_id, "perm-99");
+                                send_frame(
+                                    &mut ws,
+                                    &MachineWireFrame::MachineSessionRespond(MachineSessionRespond {
+                                        request_id: "resp-99".into(),
+                                        session_id: "sess-mcp".into(),
+                                        target_id: request_id,
+                                        allow: true,
+                                        answer: None,
+                                    }),
+                                )
+                                .await;
+                            }
+                            EventKind::TurnFinished { .. } => break,
+                            _ => {}
+                        }
+                    }
+                    MachineWireFrame::MachineSessionAck(_) => {}
+                    other => panic!("unexpected frame: {other:?}"),
+                }
+            }
+
+            assert!(saw_mcp_request, "expected proxied MachineMcpRequest over WS");
+            assert!(collected_text.contains("mcp_status=200"), "text={collected_text}");
+            assert!(collected_text.contains("\"say\""), "text={collected_text}");
+            assert!(collected_text.contains("approved!"), "text={collected_text}");
+
+            cancel.cancel();
+            agent_task.await.unwrap().unwrap();
+        })
+        .await;
     });
 }
 

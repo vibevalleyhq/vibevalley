@@ -9,6 +9,7 @@ mirror_enum_branches = 2
 raw_git_commands = 0
 raw_path_joins = 53
 redundant_async_suffix = 0
+test_fragmented_block_on = 0
 third_party_crates_mac = 707
 ts_manual_define_query = 0
 ts_manual_stale_seq_guard = 0
@@ -17,7 +18,7 @@ ts_page_zod_objects = 8
 [battlefields]
 domain_crates = { prod_loc = 96524, prod_tokens = 802783 }
 mac_native = { prod_loc = 34174, prod_tokens = 294409 }
-server_store = { prod_loc = 85346, prod_tokens = 720977 }
+server_store = { prod_loc = 85313, prod_tokens = 720977 }
 ui_ts = { prod_loc = 130478, prod_tokens = 1133025 }
 v_framework = { prod_loc = 172831, prod_tokens = 1411118 }
 
@@ -36,7 +37,7 @@ v_framework = { prod_loc = 172831, prod_tokens = 1411118 }
 "crates/note/src/base.rs" = 1709
 "crates/note/src/collab/doc.rs" = 1225
 "crates/note/src/doc.rs" = 1256
-"crates/note/src/service/collab_ops.rs" = 1148
+"crates/note/src/service/collab_ops.rs" = 1146
 "crates/note/src/storage.rs" = 1249
 "crates/protocol/src/contract/host.rs" = 1503
 "crates/protocol/src/contract/issue.rs" = 1495

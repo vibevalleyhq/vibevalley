@@ -5,7 +5,7 @@ edition.workspace = true
 license.workspace = true
 
 [dependencies]
-v-core = { workspace = true }
+v-core = { path = "../core", default-features = false }
 bytemuck = { workspace = true }
 image = { workspace = true }
 serde = { workspace = true }

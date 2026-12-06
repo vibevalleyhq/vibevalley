@@ -10,7 +10,6 @@
 
 use std::collections::{HashMap, VecDeque};
 use std::future::Future;
-use std::pin::Pin;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
@@ -26,7 +25,7 @@ use super::live::AppendStatus;
 use super::progress::{MAX_PROGRESS_BYTES, ProgressOptions, ProgressSink};
 
 /// Boxed `Send` future alias used across async runner/sender/summarizer boundaries.
-pub type BoxFuture<T> = Pin<Box<dyn Future<Output = T> + Send>>;
+pub type BoxFuture<T> = v_core::rt::BoxFuture<'static, T>;
 
 const DEFAULT_MAX_CONCURRENCY: usize = 1;
 const DEFAULT_MAX_QUEUE: usize = 8;

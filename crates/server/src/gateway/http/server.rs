@@ -308,7 +308,7 @@ async fn command(State(state): State<HttpState>, Authenticated(ctx): Authenticat
     } else {
         serde_json::from_slice(&body).map_err(|e| HttpError::new(BizCode::InvalidInput, e.to_string()))?
     };
-    Ok(HttpEnvelope(state.server.call_with_async(ctx, op, payload).await))
+    Ok(HttpEnvelope(state.server.call_with(ctx, op, payload).await))
 }
 
 /// Wraps an SSE event stream with cooperative shutdown cancellation and heartbeat pings.
@@ -338,7 +338,7 @@ async fn slice(
             .and_then(|v| v.to_str().ok())
             .is_some_and(|accept| accept.contains("application/json"));
     if wants_json {
-        let json = state.server.slice_snapshot_json_async(kind).await;
+        let json = state.server.snapshot_slice_json(kind).await;
         return Ok((StatusCode::OK, [("content-type", "application/json; charset=utf-8")], json.as_bytes().to_vec()).into_response());
     }
     let after_seq = query.get("after").and_then(|v| v.trim().parse::<i64>().ok()).or_else(|| {
@@ -351,7 +351,7 @@ async fn slice(
     let sub = state
         .server
         .clone()
-        .subscribe_slice_async(kind)
+        .slice_stream(kind)
         .await
         .ok_or_else(|| HttpError::new(BizCode::ServiceUnavailable, format!("slice stream unavailable for {name}")))?;
     let topic = sub.topic();
@@ -526,7 +526,7 @@ async fn issue_watch(State(state): State<HttpState>, Authenticated(ctx): Authent
 /// unsubscribes when the client goes away or the listener shuts down.
 #[allow(clippy::result_large_err, reason = "Server::subscribe's contract returns the refusal envelope itself")]
 async fn open(server: Shared, shutdown: CancellationToken, ctx: CallerContext, name: String, payload: Value) -> Result<Response, Envelope> {
-    let (id, rx) = server.clone().subscribe_with_async(ctx, name, payload).await?;
+    let (id, rx) = server.clone().subscribe_with(ctx, name, payload).await?;
     let guard = Subscription { server, id };
     let stream = ReceiverStream::new(rx).map(move |item| {
         let _keep = &guard;

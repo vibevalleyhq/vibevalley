@@ -34,7 +34,7 @@ impl Board {
         }
     }
 
-    pub(in crate::issue) fn change_async<'a>(
+    pub(in crate::issue) fn change<'a>(
         &'a self,
         id: &'a str,
         change: IssueChange,
@@ -226,23 +226,23 @@ impl Board {
 
     /// The user moves an issue on the board. `words` carry what to do this
     /// time for a round or a reopen.
-    pub fn move_to_async<'a>(
+    pub fn move_to<'a>(
         &'a self,
         reference: &'a str,
         to: IssueStatus,
         words: Option<&'a str>,
     ) -> std::pin::Pin<Box<dyn std::future::Future<Output = Result<Move>> + Send + 'a>> {
-        self.move_with_receipt_async(reference, to, words, None, None)
+        self.move_with_receipt(reference, to, words, None, None)
     }
 
-    pub fn move_reviewed_async<'a>(
+    pub fn move_reviewed<'a>(
         &'a self,
         reference: &'a str,
         to: IssueStatus,
         words: Option<&'a str>,
         seen: Option<&'a vibevalley_protocol::ReviewRevision>,
     ) -> std::pin::Pin<Box<dyn std::future::Future<Output = Result<Move>> + Send + 'a>> {
-        self.move_with_receipt_async(reference, to, words, seen, None)
+        self.move_with_receipt(reference, to, words, seen, None)
     }
 
     pub(crate) fn assigned_external(&self, issue: &Issue) -> bool {
@@ -252,7 +252,7 @@ impl Board {
             .is_some_and(|p| p.is_external)
     }
 
-    pub fn move_with_receipt_async<'a>(
+    pub fn move_with_receipt<'a>(
         &'a self,
         reference: &'a str,
         to: IssueStatus,
@@ -279,16 +279,16 @@ impl Board {
                             self.execution.check_agent(agent)?;
                         }
                         if issue.mandate.is_paused() {
-                            self.change_async(&issue.id, IssueChange::Resumed).await?;
+                            self.change(&issue.id, IssueChange::Resumed).await?;
                         }
                         if let Some(w) = &words {
                             self.record_pre_hire_words(&issue, w, None).await?;
                         }
-                        self.change_async(&issue.id, IssueChange::Queued).await?;
+                        self.change(&issue.id, IssueChange::Queued).await?;
                     }
                     Move::Unqueue => {
                         if issue.queued_at.is_some() {
-                            self.change_async(&issue.id, IssueChange::Unqueued).await?;
+                            self.change(&issue.id, IssueChange::Unqueued).await?;
                         }
                         if issue.status != IssueStatus::Backlog {
                             let mut unqueued = self.stored(&issue.id).await?;
@@ -307,7 +307,7 @@ impl Board {
                             return Err(BoardError::WordsRequired);
                         }
                         self.room_for_round(&issue).await?;
-                        self.change_async(&issue.id, IssueChange::Reopened).await?;
+                        self.change(&issue.id, IssueChange::Reopened).await?;
                     }
                     Move::Revive => {
                         let prev_status = issue.status;
@@ -332,11 +332,11 @@ impl Board {
 
             match mv {
                 Move::Start => {
-                    self.send_for_issue_async(&issue.id, None, RunTriggerKind::Issue).await?;
+                    self.send_for_issue(&issue.id, None, RunTriggerKind::Issue).await?;
                 }
                 Move::Round | Move::Reopen => {
                     let round_words = words.unwrap_or_else(|| default_words(&issue));
-                    self.send_for_issue_async(&issue.id, Some(round_words), RunTriggerKind::Comment).await?;
+                    self.send_for_issue(&issue.id, Some(round_words), RunTriggerKind::Comment).await?;
                 }
                 Move::Track => {
                     if let Some(s) = self.on_board(&issue).await {
@@ -358,12 +358,12 @@ impl Board {
                     }
                 }
                 Move::Complete => {
-                    self.complete_for_issue_async(&issue, delivery_receipt).await?;
+                    self.complete_for_issue(&issue, delivery_receipt).await?;
                     drop(issue_guard);
                     self.refresh_queue_unlocked().await;
                 }
                 Move::Cancel | Move::Drop => {
-                    self.close_issue_for_locked_parent_async(&issue, IssueCanceled::Dismissed).await?;
+                    self.close_issue_for_locked_parent(&issue, IssueCanceled::Dismissed).await?;
                     drop(issue_guard);
                     self.refresh_queue_unlocked().await;
                 }
@@ -407,7 +407,7 @@ impl Board {
         };
         let done = {
             let _work = self.work.lock().await;
-            self.change_async(&updated.id, change).await?
+            self.change(&updated.id, change).await?
         };
         drop(issue_guard);
         self.refresh_queue_unlocked().await;
@@ -416,7 +416,7 @@ impl Board {
 
     /// Accepted: closes the issue with its polymorphic [`DeliveryReceipt`] (caller holds
     /// `issue_lock` for `issue.id` and refreshes queue afterwards).
-    fn complete_for_issue_async<'a>(
+    fn complete_for_issue<'a>(
         &'a self,
         issue: &'a Issue,
         incoming_receipt: Option<DeliveryReceipt>,
@@ -472,11 +472,11 @@ impl Board {
             self.execution.dismiss_session(&s.id, Some(SessionClose::Completed)).await?;
         }
         let _work = self.work.lock().await;
-        self.change_async(&issue.id, IssueChange::Delivered(landing, receipt)).await?;
+        self.change(&issue.id, IssueChange::Delivered(landing, receipt)).await?;
         Ok(())
     }
 
-    fn close_issue_for_locked_parent_async<'a>(&'a self, issue: &'a Issue, why: IssueCanceled) -> v_agent::durable::BoxFuture<'a, Result<()>> {
+    fn close_issue_for_locked_parent<'a>(&'a self, issue: &'a Issue, why: IssueCanceled) -> v_agent::durable::BoxFuture<'a, Result<()>> {
         Box::pin(async move {
             let children: Vec<Issue> = self
                 .issues()
@@ -486,7 +486,7 @@ impl Board {
                 .collect();
             for child in children {
                 let _child_guard = self.issue_lock(&child.id).await;
-                self.close_issue_for_locked_parent_async(&child, why).await?;
+                self.close_issue_for_locked_parent(&child, why).await?;
             }
             if let Some(r) = &issue.refining {
                 self.execution.dismiss_session(&r.session, None).await?;
@@ -495,7 +495,7 @@ impl Board {
                 self.execution.dismiss_session(&s.id, None).await?;
             }
             let _work = self.work.lock().await;
-            self.change_async(&issue.id, IssueChange::Canceled(why)).await?;
+            self.change(&issue.id, IssueChange::Canceled(why)).await?;
             Ok(())
         })
     }

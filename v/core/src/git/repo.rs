@@ -2,7 +2,7 @@ use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 
-use crate::git::cmd::{Cmd, block_on, failure, nul_list, path_bytes, path_from_bytes, split_nul};
+use crate::git::cmd::{Cmd, failure, nul_list, path_bytes, path_from_bytes, split_nul};
 use crate::git::diff::{self, ParsedFile};
 use crate::git::read;
 use crate::git::{
@@ -213,10 +213,6 @@ impl Repo {
         status::parse(&out.stdout)
     }
 
-    pub fn status_blocking(&self) -> Result<Status> {
-        block_on(self.status())
-    }
-
     async fn untracked(&self, path: Option<&Path>) -> Result<Vec<PathBuf>> {
         let mut cmd = self.git("ls-files").args(["--others", "--exclude-standard", "-z"]).read();
         if let Some(path) = path {
@@ -294,27 +290,12 @@ impl Repo {
         Ok(diff::parse(&raw)?.into_iter().map(|f| f.diff).collect())
     }
 
-    /// `path` limits the diff to one file (relative to the root). A renamed
-    /// file limited to its new path shows up as added: git cannot see the
-    /// old name through the path filter.
-    pub fn diff_blocking(&self, target: &DiffTarget, path: Option<&Path>) -> Result<Vec<FileDiff>> {
-        block_on(self.diff(target, path))
-    }
-
-    pub fn diff_blocking_with_options(&self, target: &DiffTarget, path: Option<&Path>, ignore_whitespace: bool) -> Result<Vec<FileDiff>> {
-        block_on(self.diff_with_options(target, path, ignore_whitespace))
-    }
-
     pub async fn stage(&self, paths: &[PathBuf]) -> Result<()> {
         if paths.is_empty() {
             return Ok(());
         }
         self.git("add").arg("--all").args(PATHSPEC_STDIN).stdin(nul_list(paths)).run().await?;
         Ok(())
-    }
-
-    pub fn stage_blocking(&self, paths: &[PathBuf]) -> Result<()> {
-        block_on(self.stage(paths))
     }
 
     pub async fn unstage(&self, paths: &[PathBuf]) -> Result<()> {
@@ -331,10 +312,9 @@ impl Repo {
         Ok(())
     }
 
-    pub fn unstage_blocking(&self, paths: &[PathBuf]) -> Result<()> {
-        block_on(self.unstage(paths))
-    }
-
+    /// Throws away working-tree changes (and removes untracked files) for
+    /// these paths. Destructive. Tracked files go back to their staged
+    /// content; staged changes are kept.
     pub async fn discard(&self, paths: &[PathBuf]) -> Result<()> {
         if paths.is_empty() {
             return Ok(());
@@ -357,13 +337,6 @@ impl Repo {
             }
         }
         Ok(())
-    }
-
-    /// Throws away working-tree changes (and removes untracked files) for
-    /// these paths. Destructive. Tracked files go back to their staged
-    /// content; staged changes are kept.
-    pub fn discard_blocking(&self, paths: &[PathBuf]) -> Result<()> {
-        block_on(self.discard(paths))
     }
 
     /// Re-reads the diff the hunk came from and cuts the hunk's exact bytes
@@ -439,31 +412,19 @@ impl Repo {
         self.apply(&["--cached"], hunk, patch).await
     }
 
-    /// `file` and `hunk` must come from a `DiffTarget::Unstaged` diff.
-    pub fn stage_hunk_blocking(&self, file: &FileDiff, hunk: &Hunk) -> Result<()> {
-        block_on(self.stage_hunk(file, hunk))
-    }
-
+    /// `file` and `hunk` must come from a `DiffTarget::Staged` diff.
     pub async fn unstage_hunk(&self, file: &FileDiff, hunk: &Hunk) -> Result<()> {
         let patch = self.hunk_patch(DiffTarget::Staged, file, hunk).await?;
         self.apply(&["--cached", "--reverse"], hunk, patch).await
     }
 
-    /// `file` and `hunk` must come from a `DiffTarget::Staged` diff.
-    pub fn unstage_hunk_blocking(&self, file: &FileDiff, hunk: &Hunk) -> Result<()> {
-        block_on(self.unstage_hunk(file, hunk))
-    }
-
+    /// Reverts one unstaged hunk in the working tree. Destructive.
     pub async fn discard_hunk(&self, file: &FileDiff, hunk: &Hunk) -> Result<()> {
         let patch = self.hunk_patch(DiffTarget::Unstaged, file, hunk).await?;
         self.apply(&["--reverse"], hunk, patch).await
     }
 
-    /// Reverts one unstaged hunk in the working tree. Destructive.
-    pub fn discard_hunk_blocking(&self, file: &FileDiff, hunk: &Hunk) -> Result<()> {
-        block_on(self.discard_hunk(file, hunk))
-    }
-
+    /// Commits the index. Returns the new commit id.
     pub async fn commit(&self, message: &str) -> Result<String> {
         self.git("commit")
             .args(["--quiet", "--file=-"])
@@ -472,11 +433,6 @@ impl Repo {
             .run()
             .await?;
         self.head().await?.ok_or_else(|| GitError::Parse("no HEAD after commit".into()))
-    }
-
-    /// Commits the index. Returns the new commit id.
-    pub fn commit_blocking(&self, message: &str) -> Result<String> {
-        block_on(self.commit(message))
     }
 
     /// Stages every change in the working tree (new, modified, deleted;
@@ -537,15 +493,6 @@ impl Repo {
             sum.removed = sum.removed.saturating_add(removed.parse().unwrap_or(0));
         }
         Ok(sum)
-    }
-
-    /// Synchronous wrapper around [`Repo::line_changes`].
-    pub fn line_changes_blocking(&self) -> Result<LineChanges> {
-        block_on(self.line_changes())
-    }
-
-    pub fn log_blocking(&self, rev: Option<&str>, skip: usize, limit: usize) -> Result<Vec<Commit>> {
-        block_on(self.log(rev, skip, limit))
     }
 
     /// Commits reachable from any ref (`git log --all`), newest first.
@@ -617,10 +564,6 @@ impl Repo {
         Ok(())
     }
 
-    pub fn checkout_blocking(&self, branch: &str) -> Result<()> {
-        block_on(self.checkout(branch))
-    }
-
     pub async fn create_branch(&self, name: &str, base: Option<&str>) -> Result<()> {
         check_rev("branch", name)?;
         let mut cmd = self.git("branch").arg(name);
@@ -663,26 +606,14 @@ impl Repo {
         Ok(out.stdout)
     }
 
-    pub fn show_file_blocking(&self, rev: Option<&str>, path: &Path) -> Result<Vec<u8>> {
-        block_on(self.show_file(rev, path))
-    }
-
     pub async fn fetch(&self) -> Result<()> {
         self.git("fetch").args(["--prune"]).user_facing().run().await?;
         Ok(())
     }
 
-    pub fn fetch_blocking(&self) -> Result<()> {
-        block_on(self.fetch())
-    }
-
     pub async fn pull(&self) -> Result<()> {
         self.git("pull").args(["--ff-only"]).user_facing().run().await?;
         Ok(())
-    }
-
-    pub fn pull_blocking(&self) -> Result<()> {
-        block_on(self.pull())
     }
 
     pub async fn commit_files(&self, rev: &str) -> Result<Vec<crate::git::CommitFile>> {
@@ -719,10 +650,6 @@ impl Repo {
             files.push(crate::git::CommitFile { path, change });
         }
         Ok(files)
-    }
-
-    pub fn commit_files_blocking(&self, rev: &str) -> Result<Vec<crate::git::CommitFile>> {
-        block_on(self.commit_files(rev))
     }
 
     /// Lists the main checkout and all linked worktrees (pure Rust).
@@ -778,12 +705,6 @@ impl Repo {
         Ok(Repo { root })
     }
 
-    /// Creates a worktree at `path` on a new branch `branch` cut from `base`
-    /// (default HEAD). Returns a `Repo` rooted at the new worktree.
-    pub fn worktree_add_blocking(&self, path: &Path, branch: &str, base: Option<&str>) -> Result<Repo> {
-        block_on(self.worktree_add(path, branch, base))
-    }
-
     /// Creates a worktree at `path` on the existing `branch`.
     pub async fn worktree_add_on(&self, path: &Path, branch: &str) -> Result<Repo> {
         check_rev("worktree", branch)?;
@@ -808,10 +729,6 @@ impl Repo {
         }
         cmd.arg("--").arg(path).run().await?;
         Ok(())
-    }
-
-    pub fn worktree_remove_blocking(&self, path: &Path, force: bool) -> Result<()> {
-        block_on(self.worktree_remove(path, force))
     }
 
     pub async fn worktree_prune(&self) -> Result<()> {

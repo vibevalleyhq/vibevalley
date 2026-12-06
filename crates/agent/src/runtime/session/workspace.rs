@@ -524,11 +524,11 @@ impl SessionEngine {
         if !cwd.is_empty()
             && let Some(repos) = &self.0.config.repo
         {
-            if let Some(inferred) = repos.infer_name_for_dir_async(Path::new(cwd)).await {
+            if let Some(inferred) = repos.infer_name_for_dir(Path::new(cwd)).await {
                 return Some(inferred);
             }
             if let Some(name) = &requested
-                && repos.exists_async(name).await
+                && repos.exists(name).await
             {
                 return None;
             }
@@ -782,7 +782,7 @@ impl SessionEngine {
         }
         let mut images = Vec::new();
         for att_id in input.attachments.unwrap_or_default() {
-            if let Some(res) = self.0.host.attachment_file_async(&att_id).await {
+            if let Some(res) = self.0.host.attachment_file(&att_id).await {
                 let (file_path, media_type) = res.map_err(RuntimeError::Api)?;
                 let path = PathBuf::from(file_path);
                 if media_type.starts_with("image/") {

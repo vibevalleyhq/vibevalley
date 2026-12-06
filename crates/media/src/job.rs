@@ -156,7 +156,7 @@ impl Media {
         jobs.pick_up().await?;
         let recent = jobs.recent().await?;
         jobs.publish().await;
-        jobs.schedule_async().await;
+        jobs.schedule().await;
         for r in recent {
             jobs.post_back(&r);
         }
@@ -323,7 +323,7 @@ impl Media {
             return Ok(record);
         }
         self.publish().await;
-        self.schedule_async().await;
+        self.schedule().await;
         Ok(record)
     }
 
@@ -424,7 +424,7 @@ impl Media {
         self.admit(r, Some(Held::Speech { account, body })).await.map(|r| speech_view(&r))
     }
 
-    pub(super) fn schedule_async(&self) -> MediaBoxFuture<'_, ()> {
+    pub(super) fn schedule(&self) -> MediaBoxFuture<'_, ()> {
         Box::pin(async move {
             if self.closed.load(Ordering::SeqCst) {
                 return;
@@ -470,7 +470,7 @@ impl Media {
                             runs.remove(&id);
                         }
                     }
-                    work.schedule_async().await;
+                    work.schedule().await;
                 });
             }
         })
@@ -716,7 +716,7 @@ impl Media {
         let mut response = self
             .download
             .clone()
-            .fetch_async(
+            .fetch(
                 Request {
                     method: "GET",
                     url: spec.url.into(),
@@ -1112,7 +1112,7 @@ impl Media {
             }
             self.held.forget(id);
             self.stop_run(id);
-            self.schedule_async().await;
+            self.schedule().await;
             self.settle(id).await;
         }
         self.get(id).await
@@ -1132,7 +1132,7 @@ impl Media {
             r.problem.clear();
         })
         .await?;
-        self.schedule_async().await;
+        self.schedule().await;
         self.get(id).await
     }
 
@@ -1153,7 +1153,7 @@ impl Media {
             .await?;
             self.found(r.id()).await?
         };
-        self.schedule_async().await;
+        self.schedule().await;
         Ok(updated)
     }
 

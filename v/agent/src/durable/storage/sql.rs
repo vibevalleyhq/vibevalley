@@ -201,7 +201,7 @@ impl StorageBackend for SqlStorage {
         self.0.hub.now_ms()
     }
 
-    fn read_dyn_async<'a>(&'a self, op: &'a mut dyn ReadAsyncOp<'a>) -> BoxFuture<'a, Result<()>> {
+    fn read_dyn<'a>(&'a self, op: &'a mut dyn ReadAsyncOp<'a>) -> BoxFuture<'a, Result<()>> {
         Box::pin(async move {
             let pool = self.clone_read_pool()?;
             let txn = SharedTx::begin_read(&pool).await?;
@@ -227,7 +227,7 @@ impl StorageBackend for SqlStorage {
         })
     }
 
-    fn write_dyn_async<'a>(&'a self, op: &'a mut dyn WriteAsyncOp<'a>) -> BoxFuture<'a, Result<()>> {
+    fn write_dyn<'a>(&'a self, op: &'a mut dyn WriteAsyncOp<'a>) -> BoxFuture<'a, Result<()>> {
         Box::pin(async move {
             if self.0.read_only {
                 return Err(Error::Invalid("sql storage is open read-only".into()));
@@ -279,7 +279,7 @@ impl StorageBackend for SqlStorage {
         self.0.hub.subscribe_tasks()
     }
 
-    fn prune_expired_batch_async(&self, before_ms: i64, limit: u64) -> BoxFuture<'_, Result<PruneReport>> {
+    fn prune_expired_batch(&self, before_ms: i64, limit: u64) -> BoxFuture<'_, Result<PruneReport>> {
         Box::pin(async move {
             if self.0.read_only {
                 return Err(Error::Invalid("durable store is read-only".into()));
@@ -330,14 +330,14 @@ impl SqlTxView<'_> {
 }
 
 impl StorageRead for SqlTxView<'_> {
-    fn document_async<'a>(&'a self, scope: &'a str, id: &'a str, kind: &'a str) -> BoxFuture<'a, Result<Option<Document>>> {
+    fn document<'a>(&'a self, scope: &'a str, id: &'a str, kind: &'a str) -> BoxFuture<'a, Result<Option<Document>>> {
         Box::pin(async move {
             let mut tx = self.0.lock().await;
             ops::document(&mut tx, scope, id, kind).await
         })
     }
 
-    fn documents_by_kind_async<'a>(&'a self, scope: &'a str, kind: &'a str) -> BoxFuture<'a, Result<Vec<Document>>> {
+    fn documents_by_kind<'a>(&'a self, scope: &'a str, kind: &'a str) -> BoxFuture<'a, Result<Vec<Document>>> {
         Box::pin(async move {
             let mut tx = self.0.lock().await;
             ops::documents_by_kind(&mut tx, scope, kind).await
@@ -351,7 +351,7 @@ impl StorageRead for SqlTxView<'_> {
         })
     }
 
-    fn conversation_async<'a>(&'a self, id: &'a str) -> BoxFuture<'a, Result<Option<Conversation>>> {
+    fn conversation<'a>(&'a self, id: &'a str) -> BoxFuture<'a, Result<Option<Conversation>>> {
         Box::pin(async move {
             let mut tx = self.0.lock().await;
             ops::conversation(&mut tx, id).await
@@ -372,14 +372,14 @@ impl StorageRead for SqlTxView<'_> {
         })
     }
 
-    fn entries_from_async<'a>(&'a self, conv: &'a str, from_seq: i64) -> BoxFuture<'a, Result<Vec<Entry>>> {
+    fn entries_from<'a>(&'a self, conv: &'a str, from_seq: i64) -> BoxFuture<'a, Result<Vec<Entry>>> {
         Box::pin(async move {
             let mut tx = self.0.lock().await;
             ops::entries_from(&mut tx, conv, from_seq).await
         })
     }
 
-    fn entries_within_async<'a>(&'a self, conv: &'a str, first_seq: i64, last_seq: i64) -> BoxFuture<'a, Result<Vec<Entry>>> {
+    fn entries_within<'a>(&'a self, conv: &'a str, first_seq: i64, last_seq: i64) -> BoxFuture<'a, Result<Vec<Entry>>> {
         Box::pin(async move {
             let mut tx = self.0.lock().await;
             ops::entries_within(&mut tx, conv, first_seq, last_seq).await
@@ -393,21 +393,21 @@ impl StorageRead for SqlTxView<'_> {
         })
     }
 
-    fn submission_by_request_async<'a>(&'a self, conv: &'a str, request_id: &'a str) -> BoxFuture<'a, Result<Option<Submission>>> {
+    fn submission_by_request<'a>(&'a self, conv: &'a str, request_id: &'a str) -> BoxFuture<'a, Result<Option<Submission>>> {
         Box::pin(async move {
             let mut tx = self.0.lock().await;
             ops::submission_by_request(&mut tx, conv, request_id).await
         })
     }
 
-    fn submissions_async<'a>(&'a self, conv: &'a str) -> BoxFuture<'a, Result<Vec<Submission>>> {
+    fn submissions<'a>(&'a self, conv: &'a str) -> BoxFuture<'a, Result<Vec<Submission>>> {
         Box::pin(async move {
             let mut tx = self.0.lock().await;
             ops::submissions(&mut tx, conv).await
         })
     }
 
-    fn task_async<'a>(&'a self, id: &'a str) -> BoxFuture<'a, Result<Option<Task>>> {
+    fn task<'a>(&'a self, id: &'a str) -> BoxFuture<'a, Result<Option<Task>>> {
         Box::pin(async move {
             let mut tx = self.0.lock().await;
             ops::task(&mut tx, id).await
@@ -421,7 +421,7 @@ impl StorageRead for SqlTxView<'_> {
         })
     }
 
-    fn tasks_by_conversation_async<'a>(&'a self, conv: &'a str) -> BoxFuture<'a, Result<Vec<Task>>> {
+    fn tasks_by_conversation<'a>(&'a self, conv: &'a str) -> BoxFuture<'a, Result<Vec<Task>>> {
         Box::pin(async move {
             let mut tx = self.0.lock().await;
             ops::tasks_by_conversation(&mut tx, conv).await
@@ -456,7 +456,7 @@ impl StorageRead for SqlTxView<'_> {
         })
     }
 
-    fn signal_by_key_async<'a>(&'a self, task_id: &'a str, name: &'a str, key: &'a str) -> BoxFuture<'a, Result<Option<Signal>>> {
+    fn signal_by_key<'a>(&'a self, task_id: &'a str, name: &'a str, key: &'a str) -> BoxFuture<'a, Result<Option<Signal>>> {
         Box::pin(async move {
             let mut tx = self.0.lock().await;
             ops::signal_by_key(&mut tx, task_id, name, key).await
@@ -507,7 +507,7 @@ impl StorageRead for SqlTxView<'_> {
 }
 
 impl StorageWrite for SqlTxView<'_> {
-    fn put_document_async<'a>(&'a self, scope: &'a str, id: &'a str, kind: &'a str, state: &'a Value, now_ms: i64) -> BoxFuture<'a, Result<i64>> {
+    fn put_document<'a>(&'a self, scope: &'a str, id: &'a str, kind: &'a str, state: &'a Value, now_ms: i64) -> BoxFuture<'a, Result<i64>> {
         Box::pin(self.write_op(async move |tx| ops::put_document(tx, scope, id, kind, state, now_ms).await))
     }
 
@@ -515,39 +515,39 @@ impl StorageWrite for SqlTxView<'_> {
         Box::pin(self.write_op(async move |tx| ops::delete_document(tx, scope, id, kind).await))
     }
 
-    fn insert_conversation_async<'a>(&'a self, conv: &'a Conversation) -> BoxFuture<'a, Result<()>> {
+    fn insert_conversation<'a>(&'a self, conv: &'a Conversation) -> BoxFuture<'a, Result<()>> {
         Box::pin(self.write_op(async move |tx| ops::insert_conversation(tx, conv).await))
     }
 
-    fn advance_sequence_async<'a>(&'a self, conv: &'a str, now_ms: i64) -> BoxFuture<'a, Result<Option<i64>>> {
+    fn advance_sequence<'a>(&'a self, conv: &'a str, now_ms: i64) -> BoxFuture<'a, Result<Option<i64>>> {
         Box::pin(self.write_op(async move |tx| ops::advance_sequence(tx, conv, now_ms).await))
     }
 
-    fn insert_entry_async<'a>(&'a self, entry: &'a Entry) -> BoxFuture<'a, Result<()>> {
+    fn insert_entry<'a>(&'a self, entry: &'a Entry) -> BoxFuture<'a, Result<()>> {
         Box::pin(self.write_op(async move |tx| ops::insert_entry(tx, entry).await))
     }
 
-    fn set_head_async<'a>(&'a self, conv: &'a str, head_seq: i64) -> BoxFuture<'a, Result<()>> {
+    fn set_head<'a>(&'a self, conv: &'a str, head_seq: i64) -> BoxFuture<'a, Result<()>> {
         Box::pin(self.write_op(async move |tx| ops::set_head(tx, conv, head_seq).await))
     }
 
-    fn reset_head_async<'a>(&'a self, conv: &'a str) -> BoxFuture<'a, Result<()>> {
+    fn reset_head<'a>(&'a self, conv: &'a str) -> BoxFuture<'a, Result<()>> {
         Box::pin(self.write_op(async move |tx| ops::reset_head(tx, conv).await))
     }
 
-    fn insert_submission_async<'a>(&'a self, sub: &'a Submission) -> BoxFuture<'a, Result<()>> {
+    fn insert_submission<'a>(&'a self, sub: &'a Submission) -> BoxFuture<'a, Result<()>> {
         Box::pin(self.write_op(async move |tx| ops::insert_submission(tx, sub).await))
     }
 
-    fn set_submission_status_async<'a>(&'a self, id: &'a str, status: SubmissionStatus, now_ms: i64) -> BoxFuture<'a, Result<()>> {
+    fn set_submission_status<'a>(&'a self, id: &'a str, status: SubmissionStatus, now_ms: i64) -> BoxFuture<'a, Result<()>> {
         Box::pin(self.write_op(async move |tx| ops::set_submission_status(tx, id, status, now_ms).await))
     }
 
-    fn settle_submission_async<'a>(&'a self, id: &'a str, status: SubmissionStatus, result: &'a Value, now_ms: i64) -> BoxFuture<'a, Result<()>> {
+    fn settle_submission<'a>(&'a self, id: &'a str, status: SubmissionStatus, result: &'a Value, now_ms: i64) -> BoxFuture<'a, Result<()>> {
         Box::pin(self.write_op(async move |tx| ops::settle_submission(tx, id, status, result, now_ms).await))
     }
 
-    fn insert_task_async<'a>(&'a self, task: &'a Task) -> BoxFuture<'a, Result<()>> {
+    fn insert_task<'a>(&'a self, task: &'a Task) -> BoxFuture<'a, Result<()>> {
         Box::pin(self.write_op(async move |tx| ops::insert_task(tx, task).await))
     }
 
@@ -555,11 +555,11 @@ impl StorageWrite for SqlTxView<'_> {
         Box::pin(self.write_op(async move |tx| ops::update_task(tx, task, now_ms).await))
     }
 
-    fn insert_signal_async<'a>(&'a self, signal: &'a Signal) -> BoxFuture<'a, Result<Signal>> {
+    fn insert_signal<'a>(&'a self, signal: &'a Signal) -> BoxFuture<'a, Result<Signal>> {
         Box::pin(self.write_op(async move |tx| ops::insert_signal(tx, signal).await))
     }
 
-    fn consume_first_signal_async<'a>(&'a self, task_id: &'a str, name: &'a str, now_ms: i64) -> BoxFuture<'a, Result<Option<Signal>>> {
+    fn consume_first_signal<'a>(&'a self, task_id: &'a str, name: &'a str, now_ms: i64) -> BoxFuture<'a, Result<Option<Signal>>> {
         Box::pin(self.write_op(async move |tx| ops::consume_first_signal(tx, task_id, name, now_ms).await))
     }
 }

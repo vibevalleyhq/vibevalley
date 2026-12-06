@@ -204,7 +204,7 @@ async fn pull_refresh_poll_snapshot_and_issue_fk_preservation() {
     assert_eq!(pulls.of_issue(&issue.id).await.unwrap().as_ref().map(|p| p.number), Some(9));
 
     // Updating the issue MUST NOT null pull.issue_id (regression test for PutIssue ON CONFLICT DO UPDATE)
-    board.move_to_async(&issue.id, IssueStatus::Todo, None).await.unwrap();
+    board.move_to(&issue.id, IssueStatus::Todo, None).await.unwrap();
     let reopened = Pull::open(ctx.clone(), Arc::new(Publisher::default()), None, None, None, None).await.unwrap();
     assert_eq!(reopened.find("acme/demo", 9).await.unwrap().issue_id.as_deref(), Some(issue.id.as_str()));
 

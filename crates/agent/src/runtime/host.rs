@@ -1,6 +1,4 @@
 use std::collections::{BTreeMap, HashMap, HashSet};
-use std::future::Future;
-use std::pin::Pin;
 use std::sync::Arc;
 
 use tokio::sync::broadcast;
@@ -10,7 +8,7 @@ use vibevalley_protocol::{ApiError, Issue, LastRun, LiveEvent, Millis, Outcome, 
 
 use crate::store_types::{MailboxEntry, MailboxSource, SessionConfig, SessionExtra};
 
-pub type RuntimeBoxFuture<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
+pub use v_core::rt::BoxFuture as RuntimeBoxFuture;
 pub type SessionIssueBootstrap = (HashMap<String, String>, HashSet<String>);
 
 /// Subscription handle for watching `sessions` slice updates.
@@ -67,8 +65,8 @@ pub trait RuntimeHost: Send + Sync + 'static {
     fn subscribe_sessions_slice(&self) -> Box<dyn SessionsSliceSubscription>;
 
     // ── Storage & attachments ──
-    fn keep_tool_image_async<'a>(&'a self, bytes: Vec<u8>, filename: String, media_type: String) -> RuntimeBoxFuture<'a, Option<Result<String, String>>>;
-    fn attachment_file_async<'a>(&'a self, id: &'a str) -> RuntimeBoxFuture<'a, Option<Result<(String, String), ApiError>>>;
+    fn keep_tool_image<'a>(&'a self, bytes: Vec<u8>, filename: String, media_type: String) -> RuntimeBoxFuture<'a, Option<Result<String, String>>>;
+    fn attachment_file<'a>(&'a self, id: &'a str) -> RuntimeBoxFuture<'a, Option<Result<(String, String), ApiError>>>;
 
     // ── Sequences, durable store & issue lookup ──
     fn next_seq<'a>(&'a self, name: &'a str, min_value: i64) -> RuntimeBoxFuture<'a, Result<i64, String>>;

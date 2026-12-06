@@ -249,7 +249,7 @@ impl PublicDownload {
 }
 
 impl Fetch for PublicDownload {
-    fn fetch_async(self: Arc<Self>, request: Request, cancel: CancellationToken) -> BoxFuture<'static, Result<Response, FetchError>> {
+    fn fetch(self: Arc<Self>, request: Request, cancel: CancellationToken) -> BoxFuture<'static, Result<Response, FetchError>> {
         Box::pin(Self::fetch(request, Some(cancel)))
     }
 }

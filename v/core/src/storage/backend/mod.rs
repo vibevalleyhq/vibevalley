@@ -7,9 +7,7 @@ pub mod local;
 pub mod memory;
 
 use std::fmt;
-use std::future::Future;
 use std::path::PathBuf;
-use std::pin::Pin;
 
 use serde::{Deserialize, Serialize};
 
@@ -18,7 +16,7 @@ pub use local::LocalFsStorage;
 pub use memory::MemoryStorage;
 
 /// Boxed `Send` future returned by [`StorageBackend`] trait methods.
-pub type BoxFuture<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
+pub use crate::rt::BoxFuture;
 
 /// Concrete backend flavor selected by [`StorageConfig`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]

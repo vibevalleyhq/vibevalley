@@ -6,8 +6,6 @@
 //! forming a cycle with the top-level `debug` host server.
 
 use std::collections::{HashMap, HashSet};
-use std::future::Future;
-use std::pin::Pin;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, OnceLock};
 use std::time::Duration;
@@ -26,7 +24,7 @@ const REMOTE_CALL_DEFAULT_TIMEOUT_MS: u64 = 10_000;
 const REMOTE_CALL_MIN_TIMEOUT_MS: u64 = 500;
 const REMOTE_CALL_MAX_TIMEOUT_MS: u64 = 60_000;
 
-pub(crate) type BoxFuture<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
+pub(crate) use v_core::rt::BoxFuture;
 
 static VDP_CONFIGURED_PORT: Mutex<Option<u16>> = Mutex::new(None);
 static VDP_ENABLED: AtomicBool = AtomicBool::new(false);

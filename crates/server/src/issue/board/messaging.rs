@@ -35,7 +35,7 @@ impl Board {
     /// Words to the issue's session: an answer to its question, or a note.
     /// Steers the running turn when the runtime can; otherwise the next
     /// round starts with them. Words for an issue not sent yet wait for it.
-    pub fn tell_async<'a>(&'a self, reference: &'a str, words: &'a str) -> std::pin::Pin<Box<dyn std::future::Future<Output = Result<()>> + Send + 'a>> {
+    pub fn tell<'a>(&'a self, reference: &'a str, words: &'a str) -> std::pin::Pin<Box<dyn std::future::Future<Output = Result<()>> + Send + 'a>> {
         Box::pin(async move {
             let words = words.trim();
             if words.is_empty() {
@@ -53,7 +53,7 @@ impl Board {
                     )));
                 }
                 if issue.mandate.is_paused() {
-                    issue = self.change_async(&issue.id, IssueChange::Resumed).await?;
+                    issue = self.change(&issue.id, IssueChange::Resumed).await?;
                 }
                 let session = self.on_board(&issue).await;
                 (issue, session)
@@ -74,11 +74,11 @@ impl Board {
                         self.room_for_round(&issue).await?;
                     }
                     if matches!(
-                        self.send_for_issue_async(&issue.id, Some(words.to_string()), RunTriggerKind::Comment).await?,
+                        self.send_for_issue(&issue.id, Some(words.to_string()), RunTriggerKind::Comment).await?,
                         Sent::Queued { .. }
                     ) {
                         let _work = self.work.lock().await;
-                        self.change_async(&issue.id, IssueChange::Answered).await?;
+                        self.change(&issue.id, IssueChange::Answered).await?;
                     }
                     Ok(())
                 }
@@ -137,7 +137,7 @@ impl Board {
         }
         if issue.mandate.is_paused() && from_user {
             let _work = self.work.lock().await;
-            issue = self.change_async(&issue.id, IssueChange::Resumed).await?;
+            issue = self.change(&issue.id, IssueChange::Resumed).await?;
         }
         let board_session = self.on_board(&issue).await;
         if let Some(worker_id) = issue.latest_session_id().cloned() {
@@ -169,9 +169,9 @@ impl Board {
                 return Ok(());
             }
         }
-        if matches!(self.send_for_issue_async(&issue.id, None, RunTriggerKind::Comment).await?, Sent::Queued { .. }) {
+        if matches!(self.send_for_issue(&issue.id, None, RunTriggerKind::Comment).await?, Sent::Queued { .. }) {
             let _work = self.work.lock().await;
-            self.change_async(&issue.id, IssueChange::Answered).await?;
+            self.change(&issue.id, IssueChange::Answered).await?;
         }
         Ok(())
     }
@@ -221,7 +221,7 @@ impl Board {
         };
         let _issue_guard = self.issue_lock(issue_id).await;
         let _work = self.work.lock().await;
-        self.change_async(issue_id, IssueChange::Paused(pause)).await
+        self.change(issue_id, IssueChange::Paused(pause)).await
     }
 
     /// Stops the running turn of the issue's session (its drafter's while
@@ -248,7 +248,7 @@ impl Board {
         };
         {
             let _work = self.work.lock().await;
-            self.change_async(&issue.id, IssueChange::Paused(pause)).await?;
+            self.change(&issue.id, IssueChange::Paused(pause)).await?;
         }
         if let Some(sid) = session {
             self.execution.abort_if_working(&sid).await?;

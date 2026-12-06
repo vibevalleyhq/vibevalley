@@ -281,7 +281,7 @@ impl SessionEngine {
     /// Resolves a repository hint to a remote URL when available, otherwise keeps the hint verbatim.
     pub(super) async fn resolve_remote_repo_ref(&self, repo_ref: &str) -> String {
         if let Some(repo) = &self.0.config.repo
-            && let Some(url) = repo.origin_url_async(repo_ref).await
+            && let Some(url) = repo.origin_url(repo_ref).await
         {
             return url;
         }
@@ -290,7 +290,7 @@ impl SessionEngine {
 
     async fn house_rules(&self) -> String {
         if let Some(repo) = &self.0.config.repo {
-            return repo.house_rules_async().await;
+            return repo.house_rules().await;
         }
         if let Some(repos_dir) = &self.0.config.repos_dir
             && let Some(work_root) = repos_dir.parent()
@@ -344,7 +344,7 @@ impl SessionEngine {
                 continue;
             };
             let ext = image.media_type.rsplit('/').next().unwrap_or("png");
-            match self.0.host.keep_tool_image_async(bytes, format!("{call}-{i}.{ext}"), image.media_type).await {
+            match self.0.host.keep_tool_image(bytes, format!("{call}-{i}.{ext}"), image.media_type).await {
                 Some(Ok(att_id)) => kept.push(att_id),
                 Some(Err(e)) => tracing::warn!(session_id, error = %e, "could not keep a tool's image"),
                 None => return,

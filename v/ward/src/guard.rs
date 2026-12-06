@@ -466,9 +466,12 @@ fn check_pattern_rule(files: &[IndexedFile], rule: &PatternRule) -> Vec<Violatio
 }
 
 pub fn count_ratchet_sites(files: &[IndexedFile], rule: &RatchetRule) -> Vec<(String, usize, String)> {
+    let include_tests = rule.detector == "test_fragmented_block_on";
     let matching: Vec<&IndexedFile> = files
         .iter()
-        .filter(|f| !f.is_test_file && !f.is_generated && any_glob_matches(&rule.in_globs, &f.path) && !any_glob_matches(&rule.exclude, &f.path))
+        .filter(|f| {
+            (include_tests || !f.is_test_file) && !f.is_generated && any_glob_matches(&rule.in_globs, &f.path) && !any_glob_matches(&rule.exclude, &f.path)
+        })
         .collect();
 
     par_map(&matching, 16, |file| {
@@ -500,13 +503,17 @@ pub fn count_ratchet_sites(files: &[IndexedFile], rule: &RatchetRule) -> Vec<(St
             }
             "redundant_async_suffix" => {
                 for (i, line) in file.prod_code.lines().enumerate() {
-                    if let Some(pos) = line.find("async fn ") {
-                        let rest = line[pos + 9..].trim_start();
-                        let ident: &str = rest.split(|c: char| !(c.is_ascii_alphanumeric() || c == '_')).next().unwrap_or("");
-                        if ident.len() > 6 && ident.ends_with("_async") {
-                            sites.push((file.path.clone(), i + 1, line.trim().to_owned()));
-                        }
+                    if let Some(ident) = fn_decl_ident(line)
+                        && ident.len() > 6
+                        && ident.ends_with("_async")
+                    {
+                        sites.push((file.path.clone(), i + 1, line.trim().to_owned()));
                     }
+                }
+            }
+            "test_fragmented_block_on" => {
+                for (line, fn_name, count) in find_fragmented_test_block_on(&file.raw) {
+                    sites.push((file.path.clone(), line, format!("fn {fn_name} ({count}x block_on)")));
                 }
             }
             "raw_path_join" => {
@@ -552,6 +559,92 @@ pub fn count_ratchet_sites(files: &[IndexedFile], rule: &RatchetRule) -> Vec<(St
     .into_iter()
     .flatten()
     .collect()
+}
+
+fn fn_decl_ident(line: &str) -> Option<&str> {
+    let bytes = line.as_bytes();
+    let mut offset = 0usize;
+    while let Some(pos) = line[offset..].find("fn ") {
+        let abs = offset + pos;
+        let prev_ok = abs == 0 || !is_ident_char(bytes[abs - 1]);
+        if prev_ok {
+            let rest = line[abs + 3..].trim_start();
+            let ident = rest.split(|c: char| !(c.is_ascii_alphanumeric() || c == '_')).next().unwrap_or("");
+            if !ident.is_empty() {
+                let after = rest[ident.len()..].trim_start();
+                if after.starts_with('(') || after.starts_with('<') {
+                    return Some(ident);
+                }
+            }
+        }
+        offset = abs + 3;
+    }
+    None
+}
+
+fn count_ident_calls(code: &str, needle: &str) -> usize {
+    let bytes = code.as_bytes();
+    let mut count = 0usize;
+    let mut offset = 0usize;
+    while let Some(pos) = code[offset..].find(needle) {
+        let abs = offset + pos;
+        if abs == 0 || !is_ident_char(bytes[abs - 1]) {
+            count += 1;
+        }
+        offset = abs + needle.len();
+    }
+    count
+}
+
+fn find_fragmented_test_block_on(raw: &str) -> Vec<(usize, String, usize)> {
+    let scrubbed = crate::scan::strip_rust_comments_and_literals(raw);
+    let mut out = Vec::new();
+    let raw_lines: Vec<&str> = raw.lines().collect();
+    let code_lines: Vec<&str> = scrubbed.lines().collect();
+    let mut i = 0usize;
+    while i < raw_lines.len() {
+        let trimmed = raw_lines[i].trim();
+        if trimmed == "#[test]" || trimmed.starts_with("#[test]") {
+            let mut j = i + 1;
+            while j < raw_lines.len() && raw_lines[j].trim().starts_with("#[") {
+                j += 1;
+            }
+            if j < raw_lines.len()
+                && let Some(fn_name) = fn_decl_ident(raw_lines[j])
+            {
+                let start_line = j + 1;
+                let mut depth = 0i32;
+                let mut seen_open = false;
+                let mut block_on_count = 0usize;
+                let mut k = j;
+                while k < code_lines.len() {
+                    let code = code_lines[k];
+                    if k > j {
+                        block_on_count += count_ident_calls(code, "block_on(");
+                    }
+                    for ch in code.chars() {
+                        if ch == '{' {
+                            depth += 1;
+                            seen_open = true;
+                        } else if ch == '}' {
+                            depth -= 1;
+                        }
+                    }
+                    k += 1;
+                    if seen_open && depth <= 0 {
+                        break;
+                    }
+                }
+                if block_on_count > 1 {
+                    out.push((start_line, fn_name.to_owned(), block_on_count));
+                }
+                i = k;
+                continue;
+            }
+        }
+        i += 1;
+    }
+    out
 }
 
 fn line_has_cjk_in_rust_string(line: &str) -> bool {
@@ -1074,5 +1167,35 @@ mod tests {
         let no_c2 = strip_rust_comments_and_literals(good);
         let (prod2, _, _) = strip_cfg_test(good, &no_c2, "apps/mac/src/shell/y.rs");
         assert!(check_gpui_tokio_io_in_code("apps/mac/src/shell/y.rs", good, &prod2).is_empty());
+    }
+
+    #[test]
+    fn redundant_async_suffix_detects_both_async_fn_and_box_future_traits() {
+        assert_eq!(fn_decl_ident("    pub async fn fetch_async(&self) -> Result<()> {"), Some("fetch_async"));
+        assert_eq!(
+            fn_decl_ident("    fn get_note_async<'a>(&'a self, id: &'a str) -> BoxFuture<'a, ()>;"),
+            Some("get_note_async")
+        );
+        assert_eq!(fn_decl_ident("    let x = foo_async();"), None);
+    }
+
+    #[test]
+    fn fragmented_test_block_on_flags_only_multi_call_tests() {
+        let src = concat!(
+            "#[test]\n",
+            "fn single_ok() {\n",
+            "    v_core::testing::async_test(async { ok().await; });\n",
+            "}\n",
+            "#[test]\n",
+            "fn single_block_on() {\n",
+            "    v_core::rt::block_on(async { ok().await; });\n",
+            "}\n",
+            "#[test]\n",
+            "fn fragmented_bad() {\n",
+            "    v_core::rt::block_on(a());\n",
+            "    v_core::rt::block_on(b());\n",
+            "}\n",
+        );
+        assert_eq!(find_fragmented_test_block_on(src), vec![(10, "fragmented_bad".to_owned(), 2)]);
     }
 }

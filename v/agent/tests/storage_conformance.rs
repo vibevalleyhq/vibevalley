@@ -689,11 +689,11 @@ impl StorageBackend for CustomJsonlWrapper {
     fn now_ms(&self) -> i64 {
         self.0.now_ms()
     }
-    fn read_dyn_async<'a>(&'a self, op: &'a mut dyn ReadAsyncOp<'a>) -> BoxFuture<'a, DurableResult<()>> {
-        self.0.read_dyn_async(op)
+    fn read_dyn<'a>(&'a self, op: &'a mut dyn ReadAsyncOp<'a>) -> BoxFuture<'a, DurableResult<()>> {
+        self.0.read_dyn(op)
     }
-    fn write_dyn_async<'a>(&'a self, op: &'a mut dyn WriteAsyncOp<'a>) -> BoxFuture<'a, DurableResult<()>> {
-        self.0.write_dyn_async(op)
+    fn write_dyn<'a>(&'a self, op: &'a mut dyn WriteAsyncOp<'a>) -> BoxFuture<'a, DurableResult<()>> {
+        self.0.write_dyn(op)
     }
     fn stats(&self) -> CommitStats {
         self.0.stats()

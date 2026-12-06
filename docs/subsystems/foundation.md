@@ -34,7 +34,7 @@ flowchart TD
 
 - **四环与 L0–L4 无环 DAG**：服务端按基础设施 → 能力底座 → 深业务域（禁横向互赖）→ 助手装配 → `orchestration/` 组织；`gateway/` 禁导业务域；`create_app` 不可变装配，无运行时 handler `HashMap` 与晚绑定钩子（`v/ward/src/guard.rs` 与 `ward.toml` 强拦）。
 - **进门解码一次**：HTTP、`HostOp`、文件与厂商响应在入口 serde 解码，门内禁传 `serde_json::Value`；密钥包入 `Secret`；对外拒绝用带 `bizCode` 的 `ApiError`，内部用 `thiserror` enum。
-- **共享运行时与确定性并发**：全进程共用 `v_core::rt`（禁 `pollster` 与异步内 `block_on`）；挂钟注入 `Clock`/`ManualClock`，4 个原子内核走 `just rust-loom`。
+- **共享运行时与确定性并发**：全进程共用 `v_core::rt`（禁 `pollster`、生产路径 `block_on` 仅限入口根、`no-block-on-in-prod` 与 `redundant_async_suffix = 0` 由 `ward.toml` 强拦）；纯渲染包（`v-gfx`、`v-diorama`、`vibevalley-whiteboard`）以 `v-core` `default-features = false` 零 Tokio 编译；挂钟注入 `Clock`/`ManualClock`，4 个原子内核走 `just rust-loom`。
 
 ### 契约规则和数据库
 
@@ -43,7 +43,7 @@ flowchart TD
 
 ### 测试金字塔
 
-行为在最低可测层验证，禁硬编码睡眠（Rust 用 `start_paused`/`ManualClock`/`TurnGate`，TS 禁 `setTimeout`）；投影与笔记规则对照 golden（`just gen-goldens`）：
+行为在最低可测层验证，禁硬编码睡眠（Rust 用 `start_paused`/`ManualClock`/`TurnGate`，异步测试统一顶层一次 `v_core::testing::async_test`，`test_fragmented_block_on = 0`，TS 禁 `setTimeout`）；投影与笔记规则对照 golden（`just gen-goldens`）：
 
 | 层 | 入口 | 位置 |
 |---|---|---|

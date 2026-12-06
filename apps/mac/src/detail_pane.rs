@@ -271,7 +271,7 @@ async fn fetch_detail_markdown(server: &std::sync::Arc<dyn vibevalley_server::Se
         DetailKind::Issue => {
             let res = server
                 .clone()
-                .call_with_async(vibevalley_server::CallerContext::default(), "issue.get".to_owned(), json!({ "id": id }))
+                .call_with(vibevalley_server::CallerContext::default(), "issue.get".to_owned(), json!({ "id": id }))
                 .await;
             if res.biz_code != 0 {
                 return Err(res.message);
@@ -313,7 +313,7 @@ async fn fetch_detail_markdown(server: &std::sync::Arc<dyn vibevalley_server::Se
         DetailKind::Note => {
             let meta_res = server
                 .clone()
-                .call_with_async(vibevalley_server::CallerContext::default(), "note.get".to_owned(), json!({ "id": id }))
+                .call_with(vibevalley_server::CallerContext::default(), "note.get".to_owned(), json!({ "id": id }))
                 .await;
             if meta_res.biz_code != 0 {
                 return Err(meta_res.message);
@@ -330,7 +330,7 @@ async fn fetch_detail_markdown(server: &std::sync::Arc<dyn vibevalley_server::Se
                 NoteType::Doc => {
                     let doc_res = server
                         .clone()
-                        .call_with_async(vibevalley_server::CallerContext::default(), "note.doc.view".to_owned(), json!({ "id": id }))
+                        .call_with(vibevalley_server::CallerContext::default(), "note.doc.view".to_owned(), json!({ "id": id }))
                         .await;
                     if let Some(val) = doc_res.data
                         && let Ok(doc_view) = serde_json::from_value::<DocView>(val)
@@ -339,7 +339,7 @@ async fn fetch_detail_markdown(server: &std::sync::Arc<dyn vibevalley_server::Se
                     } else {
                         let content_res = server
                             .clone()
-                            .call_with_async(vibevalley_server::CallerContext::default(), "note.content.get".to_owned(), json!({ "id": id }))
+                            .call_with(vibevalley_server::CallerContext::default(), "note.content.get".to_owned(), json!({ "id": id }))
                             .await;
                         content_res
                             .data

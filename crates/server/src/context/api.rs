@@ -1,8 +1,6 @@
 //! Shared server door contracts, caller identities, and non-RPC stream/protocol
 //! ports used by server domains without depending on `gateway/`.
 
-use std::future::Future;
-use std::pin::Pin;
 use std::sync::Arc;
 
 use serde::{Deserialize, Serialize};
@@ -10,7 +8,7 @@ use serde_json::Value;
 pub use vibevalley_protocol::{ApiError, BizCode, Caller, Envelope, LiveEvent, SliceKind};
 
 /// Heap-allocated `Send` future returned by async trait methods across server domains.
-pub type BoxFuture<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
+pub use v_core::rt::BoxFuture;
 
 /// Persisted remote access listener settings stored under `settings.json`.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -42,8 +40,8 @@ pub mod media {
     use super::BoxFuture;
 
     pub trait MediaInputs: Send + Sync + 'static {
-        fn upload_async(self: Arc<Self>, id: String, source: Box<dyn Read + Send>) -> BoxFuture<'static, Result<MediaInput, ApiError>>;
-        fn content_async(self: Arc<Self>, id: String) -> BoxFuture<'static, Result<AttachmentFile, ApiError>>;
+        fn upload(self: Arc<Self>, id: String, source: Box<dyn Read + Send>) -> BoxFuture<'static, Result<MediaInput, ApiError>>;
+        fn content(self: Arc<Self>, id: String) -> BoxFuture<'static, Result<AttachmentFile, ApiError>>;
     }
     pub type SharedMediaInputs = Arc<dyn MediaInputs>;
 
@@ -177,16 +175,12 @@ pub type SharedHostDebug = Arc<dyn HostDebugBridge>;
 /// The helpers' MCP door (`POST /mcp`): one JSON-RPC message string from a helper
 /// with the bearer token it was given. `None` answers a notification.
 pub trait Mcp: Send + Sync + 'static {
-    fn message_json(&self, token: &str, message_json: &str) -> Option<String>;
-
-    fn message_json_async(self: Arc<Self>, token: String, message_json: String) -> BoxFuture<'static, Option<String>> {
-        Box::pin(async move { v_core::task::blocking(move || self.message_json(&token, &message_json)).await })
-    }
+    fn message_json(self: Arc<Self>, token: String, message_json: String) -> BoxFuture<'static, Option<String>>;
 }
 
 pub type SharedMcp = Arc<dyn Mcp>;
 
-/// Executes one JSON-RPC MCP message or batch asynchronously through [`Mcp::message_json_async`].
+/// Executes one JSON-RPC MCP message or batch asynchronously through [`Mcp::message_json`].
 pub async fn dispatch_mcp_message(door: SharedMcp, token: String, message_json: String) -> Result<Option<String>, String> {
     let parsed: Value = serde_json::from_str(&message_json).map_err(|e| e.to_string())?;
     match parsed {
@@ -194,7 +188,7 @@ pub async fn dispatch_mcp_message(door: SharedMcp, token: String, message_json: 
             let mut answers = Vec::with_capacity(batch.len());
             for item in batch {
                 let item_json = serde_json::to_string(&item).map_err(|e| e.to_string())?;
-                if let Some(answer_json) = door.clone().message_json_async(token.clone(), item_json).await
+                if let Some(answer_json) = door.clone().message_json(token.clone(), item_json).await
                     && let Ok(answer_val) = serde_json::from_str::<Value>(&answer_json)
                 {
                     answers.push(answer_val);
@@ -208,12 +202,12 @@ pub async fn dispatch_mcp_message(door: SharedMcp, token: String, message_json: 
         }
         one => {
             let one_json = serde_json::to_string(&one).map_err(|e| e.to_string())?;
-            Ok(door.message_json_async(token, one_json).await)
+            Ok(door.message_json(token, one_json).await)
         }
     }
 }
 
-/// Authenticated remote mobile device identity returned by [`RemoteAuth::verify_bearer_async`].
+/// Authenticated remote mobile device identity returned by [`RemoteAuth::verify_bearer`].
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RemoteDeviceIdentity {
     pub device_id: String,
@@ -225,8 +219,8 @@ pub struct RemoteDeviceIdentity {
 /// validates Bearer device tokens against paired devices.
 pub trait RemoteAuth: Send + Sync + 'static {
     fn is_enabled(&self) -> bool;
-    fn verify_bearer_async(self: Arc<Self>, token: String) -> BoxFuture<'static, Result<RemoteDeviceIdentity, ApiError>>;
-    fn verify_signed_media_url_async(
+    fn verify_bearer(self: Arc<Self>, token: String) -> BoxFuture<'static, Result<RemoteDeviceIdentity, ApiError>>;
+    fn verify_signed_media_url(
         self: Arc<Self>,
         path: String,
         device_id: String,
@@ -252,7 +246,7 @@ pub struct MachineConnection {
 pub trait MachineBus: Send + Sync + 'static {
     fn accept_connection(&self, conn: MachineConnection);
 
-    fn mcp_tunnel_async(
+    fn mcp_tunnel(
         self: Arc<Self>,
         mcp: Option<SharedMcp>,
         req: vibevalley_protocol::MachineMcpRequest,
@@ -359,8 +353,8 @@ pub trait LiveVoicePort: Send + Sync {
     fn moss_line(&self) -> Result<Box<dyn LiveVoiceLine>, ApiError>;
     fn asr_line(&self) -> Result<Box<dyn LiveVoiceLine>, ApiError>;
     fn can_transcribe(&self) -> bool;
-    fn transcribe_wav_async(&self, wav: Vec<u8>) -> BoxFuture<'static, Result<String, ApiError>>;
-    fn polish_transcript_async(&self, raw: String) -> BoxFuture<'static, Result<String, ApiError>>;
+    fn transcribe_wav(&self, wav: Vec<u8>) -> BoxFuture<'static, Result<String, ApiError>>;
+    fn polish_transcript(&self, raw: String) -> BoxFuture<'static, Result<String, ApiError>>;
     fn start(&self, channel: &str, uid: &str) -> Result<vibevalley_protocol::VoiceCall, ApiError>;
     fn heard(&self, agent_id: &str, text: &str, turn: Option<&str>) -> Result<(), ApiError>;
     fn said(&self, agent_id: &str, text: &str) -> Result<(), ApiError>;

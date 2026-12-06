@@ -81,7 +81,7 @@ pub enum Verdict {
 
 /// How MOSS Live is asked whether it takes a key; a test answers for it.
 pub trait Realtime: Send + Sync {
-    fn verify_async<'a>(&'a self, key: &'a Secret, model: &'a str) -> crate::BoxFuture<'a, Verdict>;
+    fn verify<'a>(&'a self, key: &'a Secret, model: &'a str) -> crate::BoxFuture<'a, Verdict>;
 }
 
 /// Verifies a MOSS API key via [`Moss::check_key`] (`GET /audio/voices?limit=1`)
@@ -93,7 +93,7 @@ fn redact(key: &Secret, text: &str) -> String {
 }
 
 impl Realtime for HttpProbe {
-    fn verify_async<'a>(&'a self, key: &'a Secret, model: &'a str) -> crate::BoxFuture<'a, Verdict> {
+    fn verify<'a>(&'a self, key: &'a Secret, model: &'a str) -> crate::BoxFuture<'a, Verdict> {
         Box::pin(async move {
             if model.parse::<LiveModel>().is_err() {
                 return Verdict::Refused(format!("unsupported MOSS Live model: {model}"));
@@ -117,14 +117,14 @@ impl Realtime for HttpProbe {
 
 /// One-shot speech-to-text provider used by `Voice::transcribe_wav` for batch ASR fallback.
 pub trait Transcriber: Send + Sync {
-    fn transcribe_wav_async<'a>(&'a self, key: &'a Secret, model: &'a str, wav: Vec<u8>) -> crate::BoxFuture<'a, Result<String, String>>;
+    fn transcribe_wav<'a>(&'a self, key: &'a Secret, model: &'a str, wav: Vec<u8>) -> crate::BoxFuture<'a, Result<String, String>>;
 }
 
 /// Transcribes a short WAV clip directly via [`Moss::transcribe_wav`] (`POST /audio/transcriptions`).
 pub struct HttpTranscriber(pub Arc<dyn Fetch>);
 
 impl Transcriber for HttpTranscriber {
-    fn transcribe_wav_async<'a>(&'a self, key: &'a Secret, model: &'a str, wav: Vec<u8>) -> crate::BoxFuture<'a, Result<String, String>> {
+    fn transcribe_wav<'a>(&'a self, key: &'a Secret, model: &'a str, wav: Vec<u8>) -> crate::BoxFuture<'a, Result<String, String>> {
         Box::pin(async move {
             if !TRANSCRIPTION_MODELS.contains(&model) {
                 return Err(format!("unknown MOSS transcription model: {model}"));
@@ -230,7 +230,7 @@ mod tests {
                     body: Box::new(std::io::Cursor::new(body.as_bytes().to_vec())),
                 })
             }))
-            .verify_async(&Secret::new("test-key"), "moss-live-1.0")
+            .verify(&Secret::new("test-key"), "moss-live-1.0")
             .await
         };
         assert_eq!(probe(Ok((200, r#"{"object":"list","data":[],"has_more":false}"#))).await, Verdict::Ok);
@@ -243,7 +243,7 @@ mod tests {
         assert_eq!(probe(Err(FetchError::Network("dns".into()))).await, Verdict::Unreachable("dns".into()));
         assert!(matches!(
             HttpProbe(Arc::new(|_| unreachable!()))
-                .verify_async(&Secret::new("test-key"), "not-a-live-model")
+                .verify(&Secret::new("test-key"), "not-a-live-model")
                 .await,
             Verdict::Refused(_)
         ));
@@ -258,7 +258,7 @@ mod tests {
 
         let (vendor, _) = crate::fake::moss::network();
         let text = HttpTranscriber(vendor)
-            .transcribe_wav_async(&Secret::new("test-key"), "moss-transcribe-diarize-pro", wav)
+            .transcribe_wav(&Secret::new("test-key"), "moss-transcribe-diarize-pro", wav)
             .await
             .unwrap();
         assert_eq!(text, "First synthetic speaker. Second synthetic speaker.");

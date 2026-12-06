@@ -12,7 +12,7 @@ use v_agent::OpenAiClient;
 use v_agent::ai::types::ModelClient;
 use v_agent::durable::{ExportOptions, Store, read_telemetry_jsonl};
 use v_agent::eval::{EvalRunner, EvalSuite, ReplaySpec, analyze_store, export_html, render_timeline, resolve_root_conversation, run_replay};
-use vibevalley_cli::{Done, Failure, Output, exit, no_dry_run, run_cli_async};
+use vibevalley_cli::{Done, Failure, Output, exit, no_dry_run, run_cli};
 
 /// Durable trajectory export, inspection, replay, and evaluation runner.
 #[derive(Debug, Parser)]
@@ -268,5 +268,5 @@ async fn run(cli: EvalCli) -> Done {
 }
 
 fn main() {
-    std::process::exit(run_cli_async(std::env::args_os(), run));
+    std::process::exit(run_cli(std::env::args_os(), run));
 }

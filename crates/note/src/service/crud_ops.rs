@@ -142,7 +142,7 @@ impl NoteManager {
         let parsed_links = Self::extract_note_parsed_links(&id, &title, ty, &raw_files);
         if let Err(err) = self
             .host
-            .create_note_async(NoteCreateCommit {
+            .create_note(NoteCreateCommit {
                 note: new_row,
                 version: new_ver,
                 doc_snapshot: doc_bytes,
@@ -204,7 +204,7 @@ impl NoteManager {
         let by_name = self.actor_name(&maker.by);
         let note = req.note.clone().filter(|s| !s.is_empty());
         self.host
-            .add_note_version_async(NewVersion {
+            .add_note_version(NewVersion {
                 note_id: fresh.id.clone(),
                 version: next_ver,
                 storage_id,
@@ -253,7 +253,7 @@ impl NoteManager {
         }
 
         self.host
-            .update_note_meta_async(NoteMetaUpdate {
+            .update_note_meta(NoteMetaUpdate {
                 note_id: row.id.clone(),
                 new_title: new_title.clone(),
                 in_tree: req.in_tree,
@@ -291,7 +291,7 @@ impl NoteManager {
         let at = self.host.now();
         let parent_id = req.parent_id.clone().map(|s| s.trim().to_owned()).filter(|s| !s.is_empty());
         self.host
-            .update_note_meta_async(NoteMetaUpdate {
+            .update_note_meta(NoteMetaUpdate {
                 note_id: row.id,
                 new_title: None,
                 in_tree: None,
@@ -307,7 +307,7 @@ impl NoteManager {
         self.flush_pending_writes(id).await;
         let _guard = self.note_lock(id).await;
         let _ = self.row(id).await?;
-        self.host.delete_note_async(id).await?;
+        self.host.delete_note(id).await?;
         self.storage.delete_directory(id).await?;
         self.invalidate_collab_room(id);
         self.presence_rooms.lock().remove(id);

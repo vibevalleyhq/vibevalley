@@ -64,13 +64,11 @@ impl Manager {
         });
         let inner = NoteManager::open(host, storage.note.clone());
         let flush_on_shutdown = Arc::clone(&inner);
-        ctx.kit
-            .lifecycle
-            .on_shutdown_async(ShutdownPhase::Modules, "note.collab_flush", move || async move {
-                if let Err(err) = flush_on_shutdown.close().await {
-                    tracing::warn!(error = %err.message, "note.collab_flush failed during shutdown");
-                }
-            });
+        ctx.kit.lifecycle.on_shutdown(ShutdownPhase::Modules, "note.collab_flush", move || async move {
+            if let Err(err) = flush_on_shutdown.close().await {
+                tracing::warn!(error = %err.message, "note.collab_flush failed during shutdown");
+            }
+        });
         Ok(Arc::new(Self { inner, ctx, library, media }))
     }
 

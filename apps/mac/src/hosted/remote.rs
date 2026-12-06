@@ -615,7 +615,7 @@ mod tests {
             true
         }
 
-        fn verify_bearer_async(
+        fn verify_bearer(
             self: Arc<Self>,
             token: String,
         ) -> std::pin::Pin<Box<dyn std::future::Future<Output = Result<RemoteDeviceIdentity, ApiError>> + Send + 'static>> {
@@ -791,7 +791,7 @@ mod tests {
         assert!(!debug.contains("vv_dev_header_check_token_42"));
         assert_eq!(remote.label.as_deref(), Some("Test Remote"));
 
-        let env = v_core::rt::block_on(Arc::clone(&remote).call_with_async(CallerContext::local(), "server.health.get".into(), Value::Null));
+        let env = v_core::rt::block_on(Arc::clone(&remote).call_with(CallerContext::local(), "server.health.get".into(), Value::Null));
         assert_eq!(env.biz_code, 0);
         assert_eq!(env.data.unwrap()["version"], "1.2.3");
 
@@ -841,215 +841,223 @@ mod tests {
         );
         let (addr, _guard) = spawn_mock(app);
         let remote = Arc::new(RemoteServer::new(format!("http://{addr}"), Secret::new("vv_dev_outside_tokio"), None).unwrap());
-        let env = poll_outside_tokio(Arc::clone(&remote).call_with_async(CallerContext::local(), "server.health.get".into(), Value::Null));
+        let env = poll_outside_tokio(Arc::clone(&remote).call_with(CallerContext::local(), "server.health.get".into(), Value::Null));
         assert_eq!(env.biz_code, 0, "{env:?}");
     }
 
     #[test]
     fn remote_server_call_slice_live_and_subscribe_round_trip_against_remote_http_gate() {
-        let token = "vv_dev_roundtrip_token_9999";
-        let fake = Arc::new(FakeServer::from_bundle(empty_bundle(1)));
-        // A whole `MachineInfo`: the relay decodes each answer by its op's result type.
-        fake.respond(
+        v_core::testing::async_test(async {
+            let token = "vv_dev_roundtrip_token_9999";
+            let fake = Arc::new(FakeServer::from_bundle(empty_bundle(1)));
+            // A whole `MachineInfo`: the relay decodes each answer by its op's result type.
+            fake.respond(
             "machine.list",
             json!([{ "id": "local", "name": "Studio", "platform": "macos", "status": "online", "here": true, "ephemeral": false, "joinedAt": 1, "runtimes": [] }]),
         );
-        fake.respond(
-            "remote.pair.exchange",
-            json!({
-                "device": RemoteDeviceSummary {
-                    id: "dev-1".into(),
-                    name: "Laptop".into(),
-                    platform: RemotePlatform::Other,
-                    scope: vibevalley_protocol::SCOPE_REMOTE_CLIENT.into(),
-                    created_at: 1000,
-                    last_seen_at: None,
-                    expires_at: None,
-                    revoked_at: None,
+            fake.respond(
+                "remote.pair.exchange",
+                json!({
+                    "device": RemoteDeviceSummary {
+                        id: "dev-1".into(),
+                        name: "Laptop".into(),
+                        platform: RemotePlatform::Other,
+                        scope: vibevalley_protocol::SCOPE_REMOTE_CLIENT.into(),
+                        created_at: 1000,
+                        last_seen_at: None,
+                        expires_at: None,
+                        revoked_at: None,
+                    },
+                    "token": token,
+                    "serverName": "Studio Mac",
+                    "version": "0.1.0",
+                }),
+            );
+
+            let authed = Arc::new(AuthedFake {
+                inner: fake.clone(),
+                auth: Arc::new(StaticRemoteAuth { expected_token: token.into() }),
+                on_live: Notify::new(),
+            });
+            let listener = http::serve_remote(authed.clone(), ([127, 0, 0, 1], 0).into()).unwrap();
+            let base_url = listener.url();
+
+            // 1. Pair code exchange and configure_remote persistence.
+            let tmp = tempfile::tempdir().unwrap();
+            let (exchanged, saved) = (async {
+                let exchanged = exchange_pair_code(&base_url, "123456", "Laptop").await.unwrap();
+                let saved = configure_remote(
+                    tmp.path(),
+                    ConnectionSaveRequest {
+                        url: base_url.clone(),
+                        token: None,
+                        pair_code: Some("123456".into()),
+                        device_name: Some("Laptop".into()),
+                        label: None,
+                    },
+                )
+                .await
+                .unwrap();
+                (exchanged, saved)
+            })
+            .await;
+            assert_eq!(exchanged.token, token);
+            assert_eq!(exchanged.server_name, "Studio Mac");
+            assert_eq!(saved.label(), Some("Studio Mac"));
+
+            // 2. Unauthorized token returns BizCode::Unauthorized.
+            let wrong = Arc::new(RemoteServer::new(base_url.clone(), Secret::new("vv_dev_wrong_token"), None).unwrap());
+            let wrong_res = (wrong.call_with(CallerContext::local(), "machine.list".into(), json!({}))).await;
+            assert_eq!(wrong_res.biz_code, BizCode::Unauthorized.code());
+
+            // 3. Authorized async RPC call & snapshot_slice_json round-trip.
+            let remote = Arc::new(RemoteServer::new(base_url, Secret::new(token), Some("Studio Mac".into())).unwrap());
+            let async_res = (Arc::clone(&remote).call_with(CallerContext::local(), "machine.list".into(), json!({}))).await;
+            assert_eq!(async_res.biz_code, 0);
+            assert_eq!(async_res.data.unwrap()[0]["name"], "Studio");
+
+            let snap_raw = (Arc::clone(&remote).snapshot_slice_json(SliceKind::Board)).await;
+            let snap: Value = serde_json::from_str(&snap_raw).unwrap();
+            assert_eq!(snap["seq"], 1);
+
+            // 4. subscribe_slice SSE receives initial snapshot + live update cleanly.
+            let mut sub = remote.subscribe_slice(SliceKind::Board).expect("remote slice subscription");
+            let initial = (async {
+                v_core::task::timeout(Duration::from_secs(5), async {
+                    loop {
+                        let frame = sub.borrow_and_update(true);
+                        if frame.seq >= 1 {
+                            return frame;
+                        }
+                        assert!(sub.changed().await);
+                    }
+                })
+                .await
+            })
+            .await
+            .expect("timed out waiting for initial SSE slice");
+            assert_eq!(initial.seq, 1);
+
+            let mut next = empty_bundle(2);
+            next.board.issues.push(Issue::new("i-remote", 1, "Remote Issue", 2));
+            fake.swap_bundle(next);
+
+            let updated = (async {
+                v_core::task::timeout(Duration::from_secs(5), async {
+                    loop {
+                        let frame = sub.borrow_and_update(false);
+                        if frame.seq >= 2 {
+                            return frame;
+                        }
+                        assert!(sub.changed().await);
+                    }
+                })
+                .await
+            })
+            .await
+            .expect("timed out waiting for updated SSE slice");
+            assert_eq!(updated.seq, 2);
+            let updated_val: Value = serde_json::from_str(&updated.json).unwrap();
+            assert_eq!(updated_val["issues"][0]["id"], "i-remote");
+            drop(sub);
+
+            // 4b. subscribe_typed adapts remote SSE JSON into typed Arc<BoardSlice>.
+            let mut typed_board = remote
+                .subscribe_typed::<vibevalley_protocol::BoardSlice>()
+                .expect("remote typed board subscription");
+            let typed_snap = (async {
+                v_core::task::timeout(Duration::from_secs(5), async {
+                    loop {
+                        let current = typed_board.borrow_and_update().clone();
+                        if current.seq >= 2 {
+                            return current;
+                        }
+                        assert!(typed_board.changed().await.is_ok());
+                    }
+                })
+                .await
+            })
+            .await
+            .expect("timed out waiting for typed remote board slice");
+            assert_eq!(typed_snap.issues[0].id, "i-remote");
+            drop(typed_board);
+
+            // 5. subscribe_slice + subscribe_live drive BridgeHub via zero-thread async fast paths.
+            let hub = BridgeHub::new(remote.clone(), 2);
+            let rec = Arc::new(Recorder::default());
+            let client = hub.attach(
+                ClientIdentity {
+                    id: "remote-bridge".into(),
+                    kind: ClientKind::GpuiWorkbench,
+                    label: "remote-bridge".into(),
                 },
-                "token": token,
-                "serverName": "Studio Mac",
-                "version": "0.1.0",
-            }),
-        );
+                rec.clone(),
+            );
+            client.watch("slice:board").unwrap();
+            client.watch("live").unwrap();
 
-        let authed = Arc::new(AuthedFake {
-            inner: fake.clone(),
-            auth: Arc::new(StaticRemoteAuth { expected_token: token.into() }),
-            on_live: Notify::new(),
-        });
-        let listener = http::serve_remote(authed.clone(), ([127, 0, 0, 1], 0).into()).unwrap();
-        let base_url = listener.url();
-
-        // 1. Pair code exchange and configure_remote persistence.
-        let tmp = tempfile::tempdir().unwrap();
-        let (exchanged, saved) = v_core::rt::block_on(async {
-            let exchanged = exchange_pair_code(&base_url, "123456", "Laptop").await.unwrap();
-            let saved = configure_remote(
-                tmp.path(),
-                ConnectionSaveRequest {
-                    url: base_url.clone(),
-                    token: None,
-                    pair_code: Some("123456".into()),
-                    device_name: Some("Laptop".into()),
-                    label: None,
-                },
-            )
-            .await
-            .unwrap();
-            (exchanged, saved)
-        });
-        assert_eq!(exchanged.token, token);
-        assert_eq!(exchanged.server_name, "Studio Mac");
-        assert_eq!(saved.label(), Some("Studio Mac"));
-
-        // 2. Unauthorized token returns BizCode::Unauthorized.
-        let wrong = Arc::new(RemoteServer::new(base_url.clone(), Secret::new("vv_dev_wrong_token"), None).unwrap());
-        let wrong_res = v_core::rt::block_on(wrong.call_with_async(CallerContext::local(), "machine.list".into(), json!({})));
-        assert_eq!(wrong_res.biz_code, BizCode::Unauthorized.code());
-
-        // 3. Authorized async RPC call & slice_snapshot_json_async round-trip.
-        let remote = Arc::new(RemoteServer::new(base_url, Secret::new(token), Some("Studio Mac".into())).unwrap());
-        let async_res = v_core::rt::block_on(Arc::clone(&remote).call_with_async(CallerContext::local(), "machine.list".into(), json!({})));
-        assert_eq!(async_res.biz_code, 0);
-        assert_eq!(async_res.data.unwrap()[0]["name"], "Studio");
-
-        let snap_raw = v_core::rt::block_on(Arc::clone(&remote).slice_snapshot_json_async(SliceKind::Board));
-        let snap: Value = serde_json::from_str(&snap_raw).unwrap();
-        assert_eq!(snap["seq"], 1);
-
-        // 4. subscribe_slice SSE receives initial snapshot + live update cleanly.
-        let mut sub = remote.subscribe_slice(SliceKind::Board).expect("remote slice subscription");
-        let initial = v_core::rt::block_on(async {
-            v_core::task::timeout(Duration::from_secs(5), async {
-                loop {
-                    let frame = sub.borrow_and_update(true);
-                    if frame.seq >= 1 {
-                        return frame;
+            rec.wait_for("BridgeHub remote board slice", |r| {
+                let frames = r.named("frame:slice:board");
+                if let Some(last) = frames.last() {
+                    if let Some(rev) = last["rev"].as_u64() {
+                        client.applied_slice("slice:board", rev);
                     }
-                    assert!(sub.changed().await);
-                }
-            })
-            .await
-        })
-        .expect("timed out waiting for initial SSE slice");
-        assert_eq!(initial.seq, 1);
-
-        let mut next = empty_bundle(2);
-        next.board.issues.push(Issue::new("i-remote", 1, "Remote Issue", 2));
-        fake.swap_bundle(next);
-
-        let updated = v_core::rt::block_on(async {
-            v_core::task::timeout(Duration::from_secs(5), async {
-                loop {
-                    let frame = sub.borrow_and_update(false);
-                    if frame.seq >= 2 {
-                        return frame;
+                    if last["data"]["seq"] == 2 {
+                        assert_eq!(last["data"]["issues"][0]["id"], "i-remote");
+                        return true;
                     }
-                    assert!(sub.changed().await);
                 }
-            })
-            .await
-        })
-        .expect("timed out waiting for updated SSE slice");
-        assert_eq!(updated.seq, 2);
-        let updated_val: Value = serde_json::from_str(&updated.json).unwrap();
-        assert_eq!(updated_val["issues"][0]["id"], "i-remote");
-        drop(sub);
+                false
+            });
 
-        // 4b. subscribe_typed adapts remote SSE JSON into typed Arc<BoardSlice>.
-        let mut typed_board = remote
-            .subscribe_typed::<vibevalley_protocol::BoardSlice>()
-            .expect("remote typed board subscription");
-        let typed_snap = v_core::rt::block_on(async {
-            v_core::task::timeout(Duration::from_secs(5), async {
-                loop {
-                    let current = typed_board.borrow_and_update().clone();
-                    if current.seq >= 2 {
-                        return current;
-                    }
-                    assert!(typed_board.changed().await.is_ok());
-                }
-            })
-            .await
-        })
-        .expect("timed out waiting for typed remote board slice");
-        assert_eq!(typed_snap.issues[0].id, "i-remote");
-        drop(typed_board);
+            authed.wait_live_watchers("subscribe_live SSE attach", 1);
+            let bridge_notice = LiveEvent::Notice(vibevalley_protocol::LiveEventNotice {
+                at: 43,
+                level: NoticeLevel::Info,
+                text: "hello bridge live".into(),
+            });
+            fake.push_live(bridge_notice);
+            rec.wait_for("BridgeHub remote live event", |r| !r.named("frame:live").is_empty());
+            assert_eq!(rec.named("frame:live")[0]["data"]["text"], "hello bridge live");
+            drop(client);
 
-        // 5. subscribe_slice + subscribe_live drive BridgeHub via zero-thread async fast paths.
-        let hub = BridgeHub::new(remote.clone(), 2);
-        let rec = Arc::new(Recorder::default());
-        let client = hub.attach(
-            ClientIdentity {
-                id: "remote-bridge".into(),
-                kind: ClientKind::GpuiWorkbench,
-                label: "remote-bridge".into(),
-            },
-            rec.clone(),
-        );
-        client.watch("slice:board").unwrap();
-        client.watch("live").unwrap();
+            // 6. live SSE receives LiveEvent.
+            let mut live_rx = remote.live();
+            authed.wait_live_watchers("live SSE attach", 1);
+            let expected_notice = LiveEvent::Notice(vibevalley_protocol::LiveEventNotice {
+                at: 42,
+                level: NoticeLevel::Info,
+                text: "hello remote".into(),
+            });
+            fake.push_live(expected_notice.clone());
+            let ev = (async { v_core::task::timeout(Duration::from_secs(5), live_rx.recv()).await })
+                .await
+                .unwrap()
+                .unwrap();
+            assert_eq!(ev, expected_notice);
+            drop(live_rx);
 
-        rec.wait_for("BridgeHub remote board slice", |r| {
-            let frames = r.named("frame:slice:board");
-            if let Some(last) = frames.last() {
-                if let Some(rev) = last["rev"].as_u64() {
-                    client.applied_slice("slice:board", rev);
-                }
-                if last["data"]["seq"] == 2 {
-                    assert_eq!(last["data"]["issues"][0]["id"], "i-remote");
-                    return true;
-                }
-            }
-            false
+            // 7. subscribe_with SSE streams events, handles refusal, and unsubscribes cleanly.
+            let (sub_id, mut sub_rx) =
+                (Arc::clone(&remote).subscribe_with(CallerContext::local(), "channel.follow".into(), json!({ "id": "general", "after": 0 })))
+                    .await
+                    .unwrap();
+            fake.emit("channel.follow", json!({ "seq": 10, "text": "ping" }));
+            // Not a `ChannelEvent`: the relay drops it, and the next real event is the first one through.
+            fake.emit("channel.follow", json!({ "_tag": "Reset" }));
+            let sub_ev = (async { v_core::task::timeout(Duration::from_secs(5), sub_rx.recv()).await })
+                .await
+                .unwrap()
+                .unwrap();
+            assert_eq!(sub_ev["_tag"], "Reset");
+            remote.unsubscribe(sub_id);
+
+            let refused = (Arc::clone(&remote).subscribe_with(CallerContext::local(), "fake.refuse".into(), json!({})))
+                .await
+                .unwrap_err();
+            assert_eq!(refused.biz_code, 500001);
+
+            drop(listener);
         });
-
-        authed.wait_live_watchers("subscribe_live SSE attach", 1);
-        let bridge_notice = LiveEvent::Notice(vibevalley_protocol::LiveEventNotice {
-            at: 43,
-            level: NoticeLevel::Info,
-            text: "hello bridge live".into(),
-        });
-        fake.push_live(bridge_notice);
-        rec.wait_for("BridgeHub remote live event", |r| !r.named("frame:live").is_empty());
-        assert_eq!(rec.named("frame:live")[0]["data"]["text"], "hello bridge live");
-        drop(client);
-
-        // 6. live SSE receives LiveEvent.
-        let mut live_rx = remote.live();
-        authed.wait_live_watchers("live SSE attach", 1);
-        let expected_notice = LiveEvent::Notice(vibevalley_protocol::LiveEventNotice {
-            at: 42,
-            level: NoticeLevel::Info,
-            text: "hello remote".into(),
-        });
-        fake.push_live(expected_notice.clone());
-        let ev = v_core::rt::block_on(async { v_core::task::timeout(Duration::from_secs(5), live_rx.recv()).await })
-            .unwrap()
-            .unwrap();
-        assert_eq!(ev, expected_notice);
-        drop(live_rx);
-
-        // 7. subscribe_with_async SSE streams events, handles refusal, and unsubscribes cleanly.
-        let (sub_id, mut sub_rx) = v_core::rt::block_on(Arc::clone(&remote).subscribe_with_async(
-            CallerContext::local(),
-            "channel.follow".into(),
-            json!({ "id": "general", "after": 0 }),
-        ))
-        .unwrap();
-        fake.emit("channel.follow", json!({ "seq": 10, "text": "ping" }));
-        // Not a `ChannelEvent`: the relay drops it, and the next real event is the first one through.
-        fake.emit("channel.follow", json!({ "_tag": "Reset" }));
-        let sub_ev = v_core::rt::block_on(async { v_core::task::timeout(Duration::from_secs(5), sub_rx.recv()).await })
-            .unwrap()
-            .unwrap();
-        assert_eq!(sub_ev["_tag"], "Reset");
-        remote.unsubscribe(sub_id);
-
-        let refused = v_core::rt::block_on(Arc::clone(&remote).subscribe_with_async(CallerContext::local(), "fake.refuse".into(), json!({}))).unwrap_err();
-        assert_eq!(refused.biz_code, 500001);
-
-        drop(listener);
     }
 }
