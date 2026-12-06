@@ -912,28 +912,47 @@ impl super::Service {
             for refining in rows.into_iter().flatten() {
                 needed.insert(refining.into_inner().session);
             }
-            needed.extend(self.link.helper_session_ids_for_issues(issue_ids).await?);
+            let (owned_ids, helper_ids) = tokio::try_join!(self.session.ids_for_issue_owners(issue_ids), self.link.helper_session_ids_for_issues(issue_ids),)?;
+            needed.extend(owned_ids);
+            needed.extend(helper_ids);
         }
         let needed_vec: Vec<String> = needed.into_iter().collect();
         self.session.get_many(&needed_vec).await
     }
 
-    /// Builds `(session_id -> issue_id, drafting_session_ids)` on boot so `runtime` stays decoupled from `service.issue`.
+    /// Builds `(session_id -> issue_id, drafting_session_ids)` on boot from indexed `session.(owner_type, owner_id)`
+    /// plus active `issue.refining` rows — eliminating the previous full-table `issue.all()` scan.
     pub async fn session_issue_bootstrap(&self) -> DbResult<(HashMap<String, String>, HashSet<String>)> {
-        let (all_issues, helper_links) = tokio::try_join!(self.issue.all(), self.link.list_links_by_kind(RelationKind::HelperSession))?;
-        let mut session_to_issue = HashMap::new();
-        let mut drafting_sessions = HashSet::new();
+        let refining_fut = async {
+            let mut q = RawQuery::new(self.database.backend());
+            q.sql("SELECT \"id\", \"refining\" FROM \"issue\" WHERE \"refining\" IS NOT NULL");
+            let rows = q.query_all(self.database.read_pool()).await?;
+            let mut out = Vec::with_capacity(rows.len());
+            for row in rows {
+                let issue_id: String = row.get_index(0)?;
+                let refining: Option<Json<IssueRefining>> = row.get_index(1)?;
+                if let Some(r) = refining {
+                    out.push((issue_id, r.into_inner().session));
+                }
+            }
+            DbResult::Ok(out)
+        };
+        let (owned_sessions, refining_rows, helper_links) = tokio::try_join!(
+            self.session.list_issue_owned_session_ids(),
+            refining_fut,
+            self.link.list_links_by_kind(RelationKind::HelperSession),
+        )?;
+        let mut session_to_issue = HashMap::with_capacity(owned_sessions.len() + helper_links.len() + refining_rows.len());
+        let mut drafting_sessions = HashSet::with_capacity(refining_rows.len());
         for (_, issue_id, sid) in helper_links {
             session_to_issue.insert(sid, issue_id);
         }
-        for issue in all_issues {
-            if let Some(refining) = &issue.refining {
-                drafting_sessions.insert(refining.session.clone());
-                session_to_issue.insert(refining.session.clone(), issue.id.clone());
-            }
-            for exec in issue.executions() {
-                session_to_issue.insert(exec.session().to_owned(), issue.id.clone());
-            }
+        for (sid, issue_id) in owned_sessions {
+            session_to_issue.insert(sid, issue_id);
+        }
+        for (issue_id, sid) in refining_rows {
+            drafting_sessions.insert(sid.clone());
+            session_to_issue.insert(sid, issue_id);
         }
         Ok((session_to_issue, drafting_sessions))
     }
@@ -1263,6 +1282,20 @@ mod tests {
 
         let batch = svc.session.get_many(&["s-worker".into(), "s-ws".into(), "missing".into()]).await.unwrap();
         assert_eq!(batch.len(), 2);
+
+        // 6. Indexed session_issue_bootstrap resolves issue-owned & refining sessions without scanning all issues.
+        let (boot_map, drafting) = svc.session_issue_bootstrap().await.unwrap();
+        for sid in ["s-worker", "s-refine", "s-helper"] {
+            assert_eq!(boot_map.get(sid).map(String::as_str), Some("iss-owner-1"));
+        }
+        assert!(!boot_map.contains_key("s-ws"));
+        assert!(drafting.contains("s-refine"));
+        assert!(!drafting.contains("s-worker"));
+
+        let owner_ids = svc.session.ids_for_issue_owners(&["iss-owner-1".into()]).await.unwrap();
+        assert!(owner_ids.contains(&"s-worker".to_owned()));
+        assert!(owner_ids.contains(&"s-refine".to_owned()));
+        assert!(owner_ids.contains(&"s-helper".to_owned()));
 
         svc.close().await;
     }
