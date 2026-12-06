@@ -15,15 +15,17 @@ impl Memory {
     /// An agent's notes as its prompt carries them (`forAgent`'s port).
     pub async fn port(self: &Arc<Self>, agent: &str, by: By) -> Arc<dyn v_agent::extensions::memory::MemoryPort> {
         let cached = Self::render_prompt(self, agent).await;
+        let cached_prompt = Arc::new(Snapshot::new(cached));
+        self.register_prompt_cache(agent.into(), &cached_prompt);
         Arc::new(AgentMemory {
             store: self.clone(),
             agent: agent.into(),
             by,
-            cached_prompt: Snapshot::new(cached),
+            cached_prompt,
         })
     }
 
-    async fn render_prompt(&self, agent: &str) -> String {
+    pub(super) async fn render_prompt(&self, agent: &str) -> String {
         let (profiles_res, notes_res) = tokio::join!(self.list_farm_profiles(), self.list_memories(agent));
         let profiles = profiles_res.unwrap_or_default();
         let notes = notes_res.unwrap_or_default();
@@ -52,7 +54,7 @@ struct AgentMemory {
     store: Arc<Memory>,
     agent: String,
     by: By,
-    cached_prompt: Snapshot<String>,
+    cached_prompt: Arc<Snapshot<String>>,
 }
 
 impl v_agent::extensions::memory::MemoryPort for AgentMemory {
@@ -69,7 +71,6 @@ impl v_agent::extensions::memory::MemoryPort for AgentMemory {
                 by: self.by.clone(),
             };
             self.store.write(&note).await.map(|_| ()).map_err(|e| e.message)?;
-            self.cached_prompt.set(self.store.render_prompt(&self.agent).await);
             Ok(())
         })
     }
@@ -92,7 +93,6 @@ impl v_agent::extensions::memory::MemoryPort for AgentMemory {
                 .filter(|l| !users.contains(l) && !l.strip_prefix(m::FROM_USER).is_some_and(|rest| users.contains(rest.trim())))
                 .collect();
             let lines = self.store.rewrite(&self.agent, &notes, self.by.clone()).await.map_err(|e| e.message)?;
-            self.cached_prompt.set(self.store.render_prompt(&self.agent).await);
             Ok(lines)
         })
     }

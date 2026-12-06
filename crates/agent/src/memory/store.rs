@@ -2,11 +2,11 @@
 
 use std::collections::{HashMap, HashSet};
 use std::future::Future;
-use std::sync::Arc;
+use std::sync::{Arc, Weak};
 
 use serde::{Deserialize, Serialize};
 use v_core::cache::Cache;
-use v_core::sync::FlightGroup;
+use v_core::sync::{FlightGroup, Mutex, Snapshot};
 use vibevalley_core::i18n::t;
 use vibevalley_protocol::{
     ActorKind, ApiError, BizCode, Caller, Memory as MemoryItem, MemoryCreateInput, MemoryFound, MemoryKind, MemoryList, MemoryRecallInput, MemoryScope,
@@ -175,6 +175,7 @@ pub struct Memory {
     host: Arc<dyn MemoryHost>,
     profile: Arc<Profile>,
     create_keys: RequestKeyCache<MemoryItem, ApiError>,
+    prompt_caches: Mutex<Vec<(String, Weak<Snapshot<String>>)>>,
 }
 
 pub(super) fn to_rules(x: MemoryItem) -> m::Memory {
@@ -304,7 +305,46 @@ impl Memory {
             host,
             profile,
             create_keys: RequestKeyCache::default(),
+            prompt_caches: Mutex::new(Vec::new()),
         })
+    }
+
+    pub(super) fn register_prompt_cache(&self, agent: String, slot: &Arc<Snapshot<String>>) {
+        let mut caches = self.prompt_caches.lock();
+        caches.retain(|(_, weak)| weak.strong_count() > 0);
+        caches.push((agent, Arc::downgrade(slot)));
+    }
+
+    /// Re-renders carried memory prompts for live [`AgentMemory`] ports affected by a mutation.
+    /// `affected_agent = None` refreshes every live port (e.g. when a farm-wide profile changes).
+    pub(super) async fn refresh_prompt_caches(&self, affected_agent: Option<&str>) {
+        let targets: Vec<(String, Arc<Snapshot<String>>)> = {
+            let mut caches = self.prompt_caches.lock();
+            caches.retain(|(_, weak)| weak.strong_count() > 0);
+            caches
+                .iter()
+                .filter_map(|(agent, weak)| {
+                    if affected_agent.is_some_and(|a| a != agent) {
+                        return None;
+                    }
+                    weak.upgrade().map(|slot| (agent.clone(), slot))
+                })
+                .collect()
+        };
+        if targets.is_empty() {
+            return;
+        }
+        let mut rendered_by_agent: HashMap<String, String> = HashMap::new();
+        for (agent, slot) in targets {
+            let rendered = if let Some(existing) = rendered_by_agent.get(&agent) {
+                existing.clone()
+            } else {
+                let text = self.render_prompt(&agent).await;
+                rendered_by_agent.insert(agent, text.clone());
+                text
+            };
+            slot.set(rendered);
+        }
     }
 
     pub async fn get(&self, id: &str) -> Result<Option<m::Memory>, ApiError> {
@@ -372,6 +412,11 @@ impl Memory {
             )
             .await
             .map_err(db_failed)?;
+        match w.kind {
+            MemoryKind::Profile => self.refresh_prompt_caches(None).await,
+            MemoryKind::Note => self.refresh_prompt_caches(Some(&w.agent)).await,
+            MemoryKind::Issue | MemoryKind::Episode => {}
+        }
         Ok(wire)
     }
 
@@ -505,7 +550,9 @@ impl Memory {
             )?;
             entries.push(entry);
         }
-        self.host.memory_rewrite_agent_notes(agent, &entries).await.map_err(db_failed)
+        let count = self.host.memory_rewrite_agent_notes(agent, &entries).await.map_err(db_failed)?;
+        self.refresh_prompt_caches(Some(agent)).await;
+        Ok(count)
     }
 
     async fn forgettable(&self, agent: &str, id: &str) -> Result<m::Memory, ApiError> {
@@ -522,8 +569,13 @@ impl Memory {
     }
 
     pub async fn forget(&self, agent: &str, id: &str) -> Result<(), ApiError> {
-        self.forgettable(agent, id).await?;
+        let removed = self.forgettable(agent, id).await?;
         self.host.memory_delete(agent, id).await.map_err(db_failed)?;
+        match removed.kind {
+            MemoryKind::Profile => self.refresh_prompt_caches(None).await,
+            MemoryKind::Note => self.refresh_prompt_caches(Some(agent)).await,
+            MemoryKind::Issue | MemoryKind::Episode => {}
+        }
         Ok(())
     }
 

@@ -171,14 +171,23 @@ pub fn encode_board_json(doc: &BoardDoc) -> Result<String, String> {
 
 /// Builds the canonical `board/meta` JSON value stored in Loro CRDT entries.
 pub fn encode_board_meta_value(doc: &BoardDoc) -> Value {
-    json!({
-        "grid": grid_style_str(doc.meta.grid),
-        "viewport": {
+    let mut meta = Map::new();
+    meta.insert("grid".to_owned(), json!(grid_style_str(doc.meta.grid)));
+    if let Some(ref theme) = doc.theme {
+        meta.insert("theme".to_owned(), json!(theme));
+    }
+    if let Some(ref bg) = doc.meta.background {
+        meta.insert("background".to_owned(), json!(bg));
+    }
+    meta.insert(
+        "viewport".to_owned(),
+        json!({
             "x": doc.viewport.x,
             "y": doc.viewport.y,
             "zoom": doc.viewport.zoom,
-        },
-    })
+        }),
+    );
+    Value::Object(meta)
 }
 
 fn json_entry(path: String, value: String, seq: i64) -> WhiteboardEntry {

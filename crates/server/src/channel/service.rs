@@ -81,12 +81,18 @@ impl Chat {
         let mut model = ChatModel::default();
         model.load(host.all_channels().await?, host.participants().await?, system_links);
         let snapshot = Arc::new(Snapshot::new(model));
+        let mut reach = Reach::default();
+        for (channel_id, pid, woken_at) in host.recent_agent_wakes_since_user(512).await? {
+            if pid.is_agent() {
+                reach.woke(&format!("channel:{channel_id}"), &pid, woken_at);
+            }
+        }
         let thread_keys = AsyncRequestKeys::new(host.clock());
         Ok(Arc::new_cyclic(|me| Chat {
             host,
             snapshot: snapshot.clone(),
             inner: AsyncMutex::new(Inner {
-                reach: Reach::default(),
+                reach,
                 last_read: HashMap::new(),
                 snapshot,
             }),

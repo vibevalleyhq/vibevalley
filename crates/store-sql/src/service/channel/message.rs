@@ -919,6 +919,43 @@ impl ChannelService {
             .await?)
     }
 
+    /// Loads recent Agent -> Agent waking deliveries that occurred after the last human
+    /// message in each channel, ordered oldest-first, to hydrate loop-guard [`Reach`] on startup.
+    pub async fn recent_agent_wakes_since_user(&self, limit: i64) -> DbResult<Vec<(String, ParticipantId, i64)>> {
+        if limit <= 0 {
+            return Ok(Vec::new());
+        }
+        let mut q = RawQuery::new(self.db.backend());
+        q.sql(
+            "SELECT d.\"channel_id\", d.\"recipient_kind\", d.\"recipient_id\", d.\"created_at\" \
+             FROM \"channel_delivery\" d \
+             JOIN \"channel_message\" m ON m.\"id\" = d.\"message_id\" \
+             WHERE d.\"wakes\" = 1 \
+               AND d.\"held_by\" IS NULL \
+               AND m.\"sender_kind\" = 'agent' \
+               AND d.\"recipient_kind\" IN ('agent', 'session') \
+               AND m.\"number\" > COALESCE( \
+                   (SELECT MAX(u.\"number\") FROM \"channel_message\" u \
+                    WHERE u.\"channel_id\" = d.\"channel_id\" AND u.\"sender_kind\" = 'user'), \
+                   0 \
+               ) \
+             ORDER BY d.\"id\" DESC \
+             LIMIT ",
+        )
+        .bind(SqlVal::Int(limit));
+        let rows = q.query_all(self.db.read_pool()).await?;
+        let mut out = Vec::with_capacity(rows.len());
+        for row in rows {
+            let channel_id = row.get_index::<String>(0)?;
+            let kind = row.get_index::<DbDeliveryRecipientKind>(1)?;
+            let recipient_id = row.get_index::<String>(2)?;
+            let created_at = row.get_index::<i64>(3)?;
+            out.push((channel_id, kind.into_participant(recipient_id), created_at));
+        }
+        out.reverse();
+        Ok(out)
+    }
+
     pub async fn settle_delivery(&self, id: i64, status: DeliveryStatus, at: i64) -> DbResult<()> {
         settle_delivery_impl(&self.db, id, status, at).await
     }

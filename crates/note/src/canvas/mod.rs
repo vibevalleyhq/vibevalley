@@ -27,6 +27,7 @@ pub use model::{
 };
 pub use summary::{
     CanvasFlowEdgeSummary, CanvasFrameSummary, CanvasImageSummary, CanvasMeetingSummary, CanvasStickySummary, extract_deduped_todo_items,
-    format_canvas_snapshot_for_voice, project_canvas_from_snapshot, render_meeting_minutes_markdown, summarize_canvas, sync_canvas_patches_into_doc,
+    format_canvas_snapshot_for_voice, project_canvas_from_snapshot, render_meeting_minutes_markdown, summarize_canvas, sync_canvas_full_into_doc,
+    sync_canvas_patches_into_doc,
 };
 pub use template::{AppliedTemplate, apply_meeting_template};
