@@ -2,7 +2,7 @@ use std::fmt::Write as _;
 
 use crate::engine::layout::measure_text_span;
 use crate::engine::model::{ElementKind, PresenceColor, WbFill};
-use vibevalley_rich::theme::DIAGRAM_FONT_SANS;
+use v_component::theme::DIAGRAM_FONT_SANS;
 
 use super::super::palette::{SvgColors, fill_tone_hex, presence_hex};
 use super::super::svg::esc_text;

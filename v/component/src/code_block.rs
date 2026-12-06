@@ -12,8 +12,8 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
+use crate::strings::{ComponentString, tr};
 use nsh_core::prelude::*;
-use vibevalley_core::i18n::t;
 
 use crate::highlight::{HighlightedCode, IncrementalCodeHighlighter, cached_highlight_code_arc, highlight_code_arc, run_offloaded};
 use crate::theme::{AdaptiveUi, CODE_FONT_MONO, UiPalette, shiki_rgba_to_hsla};
@@ -200,7 +200,7 @@ pub fn VvCodeBlock(props: VvCodeBlockProps, cx: Scope<VvCodeBlockEvent>) -> impl
     let header_label = move || {
         let lang = props.language.get();
         let lines = props.code.with(|c| count_code_lines(c.as_str()));
-        let lines_text = t("web.base.rich.lines", &[("n", lines.into())]);
+        let lines_text = tr(ComponentString::Lines(lines));
         if let Some(name) = lang.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
             SharedString::from(format!("{name} · {lines_text}"))
         } else {
@@ -224,9 +224,9 @@ pub fn VvCodeBlock(props: VvCodeBlockProps, cx: Scope<VvCodeBlockEvent>) -> impl
         })
         .label(move || {
             SharedString::from(if effective_wrap() {
-                t("web.base.rich.unwrap", &[])
+                tr(ComponentString::Unwrap)
             } else {
-                t("web.base.rich.wrap", &[])
+                tr(ComponentString::Wrap)
             })
         })
         .rounded_sm()
@@ -242,9 +242,9 @@ pub fn VvCodeBlock(props: VvCodeBlockProps, cx: Scope<VvCodeBlockEvent>) -> impl
         .child(
             text(move || {
                 SharedString::from(if effective_wrap() {
-                    t("web.base.rich.unwrap", &[])
+                    tr(ComponentString::Unwrap)
                 } else {
-                    t("web.base.rich.wrap", &[])
+                    tr(ComponentString::Wrap)
                 })
             })
             .text_size(px(11.0))
@@ -259,9 +259,9 @@ pub fn VvCodeBlock(props: VvCodeBlockProps, cx: Scope<VvCodeBlockEvent>) -> impl
         .role(AccessibilityRole::Button)
         .label(move || {
             SharedString::from(if copied.get() {
-                t("web.base.rich.copied", &[])
+                tr(ComponentString::Copied)
             } else {
-                t("web.base.rich.copy", &[])
+                tr(ComponentString::Copy)
             })
         })
         .rounded_sm()
@@ -287,9 +287,9 @@ pub fn VvCodeBlock(props: VvCodeBlockProps, cx: Scope<VvCodeBlockEvent>) -> impl
         .child(
             text(move || {
                 SharedString::from(if copied.get() {
-                    t("web.base.rich.copied", &[])
+                    tr(ComponentString::Copied)
                 } else {
-                    t("web.base.rich.copy", &[])
+                    tr(ComponentString::Copy)
                 })
             })
             .text_size(px(11.0))
@@ -440,15 +440,9 @@ pub fn VvCodeBlock(props: VvCodeBlockProps, cx: Scope<VvCodeBlockEvent>) -> impl
                 .active(|s| s.opacity(0.75))
                 .on_press(move |_: &PressEvent| folded.update(|f| *f = !*f))
                 .child(
-                    text(move || {
-                        SharedString::from(if folded.get() {
-                            t("web.base.rich.more", &[])
-                        } else {
-                            t("web.base.rich.less", &[])
-                        })
-                    })
-                    .text_size(px(12.0))
-                    .text_color(AdaptiveUi::MUTED),
+                    text(move || SharedString::from(if folded.get() { tr(ComponentString::More) } else { tr(ComponentString::Less) }))
+                        .text_size(px(12.0))
+                        .text_color(AdaptiveUi::MUTED),
                 ),
         )
     });

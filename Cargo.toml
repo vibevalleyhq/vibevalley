@@ -14,6 +14,7 @@ members = [
   "v/canvas",
   "v/genui",
   "v/markdown",
+  "v/component",
   "v/gfx",
   "v/diorama",
   "v/ward",
@@ -105,6 +106,7 @@ v-diorama = { path = "v/diorama" }
 vibevalley-env = { path = "crates/env" }
 v-canvas = { path = "v/canvas" }
 v-chart = { path = "v/chart" }
+v-component = { path = "v/component" }
 v-core = { path = "v/core" }
 v-db = { path = "v/db" }
 v-genui = { path = "v/genui" }
@@ -190,6 +192,10 @@ debug = false
 strip = "none"
 
 [profile.dev.package.v-markdown]
+debug = false
+strip = "none"
+
+[profile.dev.package.v-component]
 debug = false
 strip = "none"
 

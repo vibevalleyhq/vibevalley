@@ -9,18 +9,18 @@ use nsh_core::prelude::*;
 use serde_json::{Value, json};
 use vibevalley_core::i18n::t;
 
-use crate::chart::vv_chart;
-use crate::diagram::vv_diagram;
-use crate::highlight::highlight_code_arc;
-use crate::icon::vv_icon;
 use crate::markdown_base::{VvMarkdownSize, vv_base_markdown};
-use crate::theme::{AdaptiveUi, CODE_FONT_MONO, DIAGRAM_FONT_SANS, shiki_rgba_to_hsla};
 use crate::widget::sandbox::{WidgetLimits, compile_canvas2d_svg, eval_widget_render, eval_widget_with_event, format_num, slug_id};
 use crate::widget::sdk::{
     WidgetAlign, WidgetFault, WidgetFaultKind, WidgetNode, WidgetTabItem, WidgetTableColumn, WidgetTextAlign, WidgetTone, build_widget_context,
     serialize_ops_json, state_map_to_json,
 };
 use crate::widget::{VvWidgetActionEvent, VvWidgetActionPayload, VvWidgetEvent, VvWidgetProps, VvWidgetStateEvent};
+use v_component::chart::vv_chart;
+use v_component::diagram::vv_diagram;
+use v_component::highlight::highlight_code_arc;
+use v_component::icon::vv_icon;
+use v_component::theme::{AdaptiveUi, CODE_FONT_MONO, DIAGRAM_FONT_SANS, shiki_rgba_to_hsla};
 
 type EventDispatcher = Rc<dyn Fn(&str, Option<Value>)>;
 

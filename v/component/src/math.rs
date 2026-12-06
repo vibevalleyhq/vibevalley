@@ -132,7 +132,7 @@ fn typeset_display_list(tex: &str, display: bool) -> Result<DisplayList, String>
 }
 
 /// Why `tex` cannot be typeset, or `None` when [`render_math_element`] draws it instead of the source fallback.
-pub(crate) fn math_render_error(tex: &str, display: bool) -> Option<String> {
+pub fn math_render_error(tex: &str, display: bool) -> Option<String> {
     if typeset_cached(tex, display).is_some() {
         return None;
     }
@@ -295,7 +295,7 @@ fn draw_display_list(list: &DisplayList, size_pt: f32, top_pt: f32) -> Painter {
 ///
 /// Binds `.text_color(AdaptiveUi::INK)` directly onto the `canvas` node so `nsh-core` marks
 /// `dirty::CANVAS` and repaints `CurrentColor` in-place whenever Light↔Dark appearance flips.
-pub(crate) fn render_math_element(tex: &SharedString, display: bool, body_pt: f32, selectable: bool) -> AnyElement {
+pub fn render_math_element(tex: &SharedString, display: bool, body_pt: f32, selectable: bool) -> AnyElement {
     let size_pt = if display { body_pt * 1.15 } else { body_pt };
     let Some(list) = typeset_cached(tex.as_str(), display) else {
         return render_math_fallback(tex, display, selectable);

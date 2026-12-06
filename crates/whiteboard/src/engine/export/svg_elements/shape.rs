@@ -3,7 +3,7 @@ use std::fmt::Write as _;
 use crate::engine::layout::{layout_card, layout_table, measure_text_span};
 use crate::engine::model::{ElementKind, Rect2, ShapeKind, StrokeStyle, TextAlign, WbFill};
 use crate::engine::stickers::resolve_sticker_svg;
-use vibevalley_rich::theme::DIAGRAM_FONT_SANS;
+use v_component::theme::DIAGRAM_FONT_SANS;
 
 use super::super::palette::{SvgColors, fill_tone_hex, shape_tone_hex};
 use super::super::svg::{esc_text, write_nested_svg, write_svg_shape_geom};

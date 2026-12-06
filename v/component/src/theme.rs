@@ -83,7 +83,7 @@ impl AdaptiveUi {
 }
 
 /// Converts a `v_shiki::Rgba` color into an `nsh_core::Hsla` color.
-pub(crate) fn shiki_rgba_to_hsla(c: v_shiki::Rgba) -> Hsla {
+pub fn shiki_rgba_to_hsla(c: v_shiki::Rgba) -> Hsla {
     let packed = (u32::from(c.r) << 24) | (u32::from(c.g) << 16) | (u32::from(c.b) << 8) | u32::from(c.a);
     rgba(packed).to_hsla()
 }

@@ -11,10 +11,10 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Instant;
 
+use crate::strings::{ComponentString, tr};
 use nsh_core::element::ImageSrc;
 use nsh_core::prelude::*;
 use v_pele::{DiagramHitMap, DiagramType, RenderOptions, ThemeMode, repair_streaming_prefix};
-use vibevalley_core::i18n::t;
 
 use crate::code_block::{CODE_LINE_HEIGHT, vv_code_block};
 use crate::diagram_hit::{extract_node_link_parts, render_diagram_hover_overlay};
@@ -249,7 +249,7 @@ pub struct VvDiagramProps {
 /// when the Mermaid source cannot be rendered.
 #[component]
 pub fn VvDiagram(props: VvDiagramProps, cx: Scope<VvDiagramEvent>) -> impl IntoElement {
-    let label = SharedString::from(t("web.base.rich.diagram", &[]));
+    let label = SharedString::from(tr(ComponentString::Diagram));
     let image_label = label.clone();
     let placeholder_label = label.clone();
     let async_result: Signal<DiagramAsyncSlot> = signal(None);
@@ -410,7 +410,7 @@ pub fn VvDiagram(props: VvDiagramProps, cx: Scope<VvDiagramEvent>) -> impl IntoE
                         .h(relative(1.0))
                         .object_fit(ResizeMode::Contain);
 
-                    let expand_label = SharedString::from(t("web.base.rich.expand", &[]));
+                    let expand_label = SharedString::from(tr(ComponentString::Expand));
                     let preview_label = expand_label.clone();
                     let header_source = source.clone();
                     let body_source = source;
@@ -569,7 +569,7 @@ pub fn VvDiagram(props: VvDiagramProps, cx: Scope<VvDiagramEvent>) -> impl IntoE
                         .into_element()
                 }
                 Some(Err(err)) => {
-                    let error_text = t("web.base.rich.diagramFailed", &[("why", err.message.as_str().into())]);
+                    let error_text = tr(ComponentString::DiagramFailed(err.message.as_str()));
                     view()
                         .flex_col()
                         .gap(px(4.0))

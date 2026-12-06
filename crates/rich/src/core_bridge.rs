@@ -15,7 +15,7 @@ use vibevalley_protocol::{
     MediaAnnotationRect, Note, RepoSummary, Session, SessionEventType, SessionView, SwitchTarget, ToolPreview, WikiSegment,
 };
 
-use crate::wire::Wire;
+use v_component::wire::Wire;
 
 /// Ranked palette matches returned by [`VvCore::rank_palette_entities`].
 #[derive(Debug, Clone, Default, PartialEq, Eq, JsObject)]

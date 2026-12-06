@@ -87,6 +87,11 @@ forbid = ["tokio", "tokio-util", "sqlx", "sea-orm", "reqwest", "axum", "nsh-core
 fix = "Keep `v/markdown` as a pure headless sync streaming Markdown & inline parsing engine with zero UI or product dependencies."
 
 [[guard.crate_layer_bans]]
+manifest = "v/component/Cargo.toml"
+forbid = ["sqlx", "sea-orm", "reqwest", "axum", "vibevalley-"]
+fix = "Keep `v/component` domain-agnostic with zero VibeValley product, SQL, or server dependencies."
+
+[[guard.crate_layer_bans]]
 manifest = "crates/whiteboard/Cargo.toml"
 forbid = ["tokio", "tokio-util", "sqlx", "sea-orm", "reqwest", "axum"]
 fix = "Keep `crates/whiteboard` pure sync on `v-core` with `default-features = false`."
@@ -1122,7 +1127,7 @@ cmd = "cargo run -q -p vibevalley-rich --features ts-gen --example export_rich_m
 stage = "static"
 lane = "gen"
 resource = "cargo"
-inputs = ["crates/rich/", "scripts/gen/rich.ts", "apps/mac/ui/infra/rich.gen.ts", "Cargo.toml", "Cargo.lock"]
+inputs = ["crates/rich/", "v/component/", "scripts/gen/rich.ts", "apps/mac/ui/infra/rich.gen.ts", "Cargo.toml", "Cargo.lock"]
 
 [tend.tasks.gen-rich]
 cmd = "cargo run -q -p vibevalley-rich --features ts-gen --example export_rich_meta | vpx scripts/gen/rich.ts --stdin"
@@ -1165,7 +1170,7 @@ cmd = "vpx scripts/gen/icons.ts --check"
 stage = "static"
 lane = "gen"
 resource = "light"
-inputs = ["scripts/gen/icons.ts", "crates/rich/src/icon.rs", "packages/protocol/src/ui/index.ts", "apps/mac/ui/design/icons.ts", "apps/mobile/design/"]
+inputs = ["scripts/gen/icons.ts", "v/component/src/icon.rs", "packages/protocol/src/ui/index.ts", "apps/mac/ui/design/icons.ts", "apps/mobile/design/"]
 
 [tend.tasks.gen-icons]
 cmd = "vpx scripts/gen/icons.ts"
@@ -1185,6 +1190,7 @@ inputs = [
   "apps/mac/ui/design/theme.json",
   "apps/mac/ui/nsh.json",
   "apps/mac/src/theme_tokens.rs",
+  "v/component/src/theme_palette.rs",
   "apps/site/src/ui/global.css",
   "apps/mobile/nsh.json",
   "apps/mobile/design/theme.json",
@@ -1305,6 +1311,7 @@ inputs = [
   "v/canvas/",
   "v/genui/",
   "v/markdown/",
+  "v/component/",
   "Cargo.toml",
   "Cargo.lock",
 ]

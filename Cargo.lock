@@ -12857,6 +12857,34 @@ dependencies = [
 ]
 
 [[package]]
+name = "v-component"
+version = "0.1.0"
+dependencies = [
+ "base64 0.23.1",
+ "image",
+ "nsh-base",
+ "nsh-core",
+ "ratex-font",
+ "ratex-layout",
+ "ratex-parser",
+ "ratex-types",
+ "resvg 0.48.1",
+ "roxmltree 0.21.2",
+ "serde",
+ "serde_json",
+ "tokio",
+ "ttf-parser",
+ "usvg 0.48.1",
+ "v-canvas",
+ "v-chart",
+ "v-core",
+ "v-markdown",
+ "v-pele",
+ "v-shiki",
+ "zstd",
+]
+
+[[package]]
 name = "v-core"
 version = "0.1.0"
 dependencies = [
@@ -13314,8 +13342,6 @@ dependencies = [
 name = "vibevalley-rich"
 version = "0.1.0"
 dependencies = [
- "base64 0.23.1",
- "image",
  "nsh-base",
  "nsh-bundler",
  "nsh-core",
@@ -13323,31 +13349,24 @@ dependencies = [
  "nsh-js",
  "nsh-testing",
  "percent-encoding",
- "quick-xml 0.42.0",
  "quickjs-jit",
- "ratex-font",
- "ratex-layout",
- "ratex-parser",
- "ratex-types",
  "resvg 0.48.1",
  "roxmltree 0.21.2",
  "serde",
  "serde_json",
  "thiserror 2.0.21",
  "tokio",
- "ttf-parser",
  "usvg 0.48.1",
  "v-canvas",
  "v-chart",
+ "v-component",
  "v-core",
  "v-genui",
  "v-markdown",
  "v-pele",
- "v-shiki",
  "vibevalley-core",
  "vibevalley-note",
  "vibevalley-protocol",
- "zstd",
 ]
 
 [[package]]
@@ -13438,12 +13457,12 @@ dependencies = [
  "thiserror 2.0.21",
  "usvg 0.48.1",
  "v-canvas",
+ "v-component",
  "v-core",
  "v-gfx",
  "vibevalley-core",
  "vibevalley-note",
  "vibevalley-protocol",
- "vibevalley-rich",
 ]
 
 [[package]]

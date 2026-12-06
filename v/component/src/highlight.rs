@@ -68,7 +68,7 @@ fn offload_sender() -> &'static std::sync::mpsc::Sender<OffloadJob> {
 ///
 /// Uses `Handle::spawn_blocking` inside Tokio and otherwise dispatches onto the `"vv-rich-offload"`
 /// OS thread pool awaited through a runtime-agnostic oneshot channel.
-pub(crate) async fn run_offloaded<T: Send + 'static>(f: impl FnOnce() -> T + Send + 'static) -> T {
+pub async fn run_offloaded<T: Send + 'static>(f: impl FnOnce() -> T + Send + 'static) -> T {
     if let Ok(handle) = tokio::runtime::Handle::try_current() {
         return handle.spawn_blocking(f).await.expect("vibevalley-rich offloaded task panicked");
     }
@@ -394,7 +394,7 @@ pub(crate) fn insert_highlighted_code_cache(code: &str, language: Option<&str>, 
         });
 }
 
-pub(crate) fn highlight_code_arc(code: &str, language: Option<&str>, dark: bool) -> Arc<HighlightedCode> {
+pub fn highlight_code_arc(code: &str, language: Option<&str>, dark: bool) -> Arc<HighlightedCode> {
     let trimmed_lang = language.unwrap_or("").trim();
     let (code_len, code_sha256) = digest_key(code);
     let hash = code_cache_hash(code_len, &code_sha256, trimmed_lang, dark);

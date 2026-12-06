@@ -12,6 +12,7 @@ path = "tests/suite.rs"
 
 [dependencies]
 v-canvas = { workspace = true }
+v-component = { workspace = true }
 v-gfx = { workspace = true }
 vibevalley-core = { workspace = true }
 v-core = { path = "../../v/core", default-features = false }
@@ -23,7 +24,6 @@ serde_json = { workspace = true }
 thiserror = { workspace = true }
 vibevalley-note = { workspace = true }
 vibevalley-protocol = { workspace = true }
-vibevalley-rich = { workspace = true }
 
 [dev-dependencies]
 resvg = { workspace = true, features = ["text"] }

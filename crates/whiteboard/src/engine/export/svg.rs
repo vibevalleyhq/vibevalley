@@ -3,7 +3,7 @@ use std::fmt::Write as _;
 use crate::engine::geometry::{HeadShape, RouteShape, cubics_to_svg_path};
 use crate::engine::layout::{measure_text_span, resolve_arrow_label_positions};
 use crate::engine::model::{BoardDoc, ElementKind, GridStyle, Presence, PresenceKind, Rect2, ShapeKind};
-use vibevalley_rich::theme::DIAGRAM_FONT_SANS;
+use v_component::theme::DIAGRAM_FONT_SANS;
 
 use super::export_bounds;
 use super::palette::{SvgColors, presence_hex};

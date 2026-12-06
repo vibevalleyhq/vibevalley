@@ -4,7 +4,7 @@ use std::fmt::Write as _;
 use crate::engine::geometry::{CubicSegment, arrowhead_geometry, catmull_rom_cubics, cubics_to_svg_path, route_arrow, sample_polyline};
 use crate::engine::layout::measure_text_span;
 use crate::engine::model::{ElementId, ElementKind, MilestoneKind, Point2, Rect2, StrokeStyle, Vec2};
-use vibevalley_rich::theme::DIAGRAM_FONT_SANS;
+use v_component::theme::DIAGRAM_FONT_SANS;
 
 use super::super::palette::SvgColors;
 use super::super::svg::{esc_text, route_shape_svg_d, write_svg_head};

@@ -1,7 +1,7 @@
 use nsh_core::prelude::{Hsla, rgb, rgba};
 
 use crate::engine::model::{Presence, PresenceColor, ShapeKind, WbFill};
-use vibevalley_rich::theme::UiPalette;
+use v_component::theme::UiPalette;
 
 #[derive(Debug, Clone, Copy)]
 pub struct FillTone {

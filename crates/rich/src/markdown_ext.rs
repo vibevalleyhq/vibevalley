@@ -8,7 +8,7 @@ use vibevalley_core::i18n::t;
 use vibevalley_protocol::IssueStatusTone;
 
 use crate::issue_chip;
-use crate::theme::{AdaptiveUi, CODE_FONT_MONO, UiPalette};
+use v_component::theme::{AdaptiveUi, CODE_FONT_MONO, UiPalette};
 
 /// Pattern for `[[note:id]]` or `[[note:id|Label]]` wiki links outside code and links.
 pub const PATTERN_NOTE: &str = r"\[\[note:([^\]|\n]+)(?:\|([^\]\n]+))?\]\]";

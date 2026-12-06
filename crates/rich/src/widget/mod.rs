@@ -6,7 +6,7 @@ pub mod sdk;
 
 use nsh_core::prelude::*;
 
-use crate::wire::JsonObject;
+use v_component::wire::JsonObject;
 
 /// Props of [`VvWidget`].
 #[derive(Debug, Clone, Copy, PartialEq, Props)]

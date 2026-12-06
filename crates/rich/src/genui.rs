@@ -17,13 +17,13 @@ use v_genui::{
     Tone,
 };
 
-use crate::canvas::vv_canvas;
-use crate::chart::vv_chart;
-use crate::code_block::vv_code_block;
-use crate::diagram::vv_diagram;
 use crate::markdown_base::{VvMarkdownSize, vv_base_markdown};
-use crate::theme::AdaptiveUi;
-use crate::wire::JsonObject;
+use v_component::canvas::vv_canvas;
+use v_component::chart::vv_chart;
+use v_component::code_block::vv_code_block;
+use v_component::diagram::vv_diagram;
+use v_component::theme::AdaptiveUi;
+use v_component::wire::JsonObject;
 
 /// Props of [`VvGenUi`].
 #[derive(Debug, Clone, Copy, PartialEq, Props)]

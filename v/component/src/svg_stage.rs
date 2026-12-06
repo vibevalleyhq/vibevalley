@@ -5,10 +5,10 @@ use std::collections::BTreeMap;
 use std::hash::{Hash as _, Hasher as _};
 use std::sync::Arc;
 
+use crate::strings::{ComponentString, tr};
 use nsh_core::element::ImageSrc;
 use nsh_core::prelude::*;
 use serde_json::Value;
-use vibevalley_core::i18n::t;
 
 use crate::svg_stage_hit::{PreparedSvgStage, prepare_svg_stage_with_state, render_svg_stage_overlay};
 use crate::theme::{AdaptiveUi, CODE_FONT_MONO};
@@ -162,7 +162,7 @@ pub struct VvSvgStageProps {
 /// Native interactive SVG architecture stage rendered via `ImageSrc::svg_markup` + hit-test overlay.
 #[component]
 pub fn VvSvgStage(props: VvSvgStageProps, cx: Scope<VvSvgStageEvent>) -> impl IntoElement {
-    let label = SharedString::from(t("web.note.svgStage.svgLabel", &[]));
+    let label = SharedString::from(tr(ComponentString::SvgLabel));
     let hovered_node: Signal<Option<usize>> = signal(None);
     let selected_node: Signal<Option<usize>> = signal(None);
     let layout_size: Signal<Option<(f32, f32)>> = signal(None);

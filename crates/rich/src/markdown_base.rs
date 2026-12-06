@@ -23,17 +23,17 @@ use nsh_core::keymap::Modifiers;
 use nsh_core::prelude::*;
 use v_core::cache::hash_str;
 
-use crate::canvas::vv_canvas;
-use crate::chart::vv_chart;
-pub(crate) use crate::code_block::VvCodeCopyEvent;
-use crate::code_block::vv_code_block;
-pub(crate) use crate::diagram::VvDiagramPressEvent;
-use crate::diagram::vv_diagram;
 pub use crate::markdown_ext::{PATTERN_NOTE, VvMarkdownSize};
 use crate::markdown_ext::{build_vv_text_view_parts, parse_note_node_attrs, render_issue_chip, render_note_pill};
-use crate::math::render_math_element;
 use crate::stream_doc::{LIVE_FENCE_NODE_NAME, StreamDocEngine};
-use crate::theme::{AdaptiveUi, CODE_FONT_MONO};
+use v_component::canvas::vv_canvas;
+use v_component::chart::vv_chart;
+pub(crate) use v_component::code_block::VvCodeCopyEvent;
+use v_component::code_block::vv_code_block;
+pub(crate) use v_component::diagram::VvDiagramPressEvent;
+use v_component::diagram::vv_diagram;
+use v_component::math::render_math_element;
+use v_component::theme::{AdaptiveUi, CODE_FONT_MONO};
 use v_core::cache::ByteWeightedLruCache;
 use v_markdown::{AdaptiveStreamPacer, repair_partial_json};
 

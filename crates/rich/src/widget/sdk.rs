@@ -534,7 +534,12 @@ pub(crate) fn state_map_to_json(state: &BTreeMap<String, Value>) -> Value {
 }
 
 /// Parses a raw `contextJson` string into [`WidgetContextInfo`] with Papertrails theme defaults.
-pub(crate) fn build_widget_context(props: Option<&crate::wire::JsonObject>, context_json: Option<&str>, dark: bool, reduce_motion: bool) -> WidgetContextInfo {
+pub(crate) fn build_widget_context(
+    props: Option<&v_component::wire::JsonObject>,
+    context_json: Option<&str>,
+    dark: bool,
+    reduce_motion: bool,
+) -> WidgetContextInfo {
     let mut info = WidgetContextInfo {
         theme: WidgetThemeContext::for_mode(dark, reduce_motion),
         ..WidgetContextInfo::default()

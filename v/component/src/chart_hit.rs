@@ -2,9 +2,9 @@
 
 use std::collections::BTreeSet;
 
+use crate::strings::{ComponentString, tr};
 use base64::{Engine as _, engine::general_purpose::STANDARD as BASE64};
 use nsh_core::prelude::*;
-use vibevalley_core::i18n::t;
 
 use crate::theme::{AdaptiveUi, CODE_FONT_MONO, DIAGRAM_FONT_SANS, UiPalette};
 use v_chart::{ChartHitMap, ChartHoverTarget, ChartKind, ChartSeriesMeta, ChartSpec, ThemePalette as ChartThemePalette};
@@ -350,7 +350,7 @@ pub(crate) fn render_chart_legend(
 ) -> AnyElement {
     let is_dark = dark();
     let fallback_accent = UiPalette::for_mode(is_dark).accent;
-    let solo_hint = SharedString::from(t("web.note.doc.chartLegendSolo", &[]));
+    let solo_hint = SharedString::from(tr(ComponentString::ChartLegendSolo));
 
     let mut container = view()
         .test_id("chart-legend")
@@ -735,7 +735,7 @@ pub(crate) fn render_chart_all_hidden_placeholder() -> AnyElement {
         .px(px(16.0))
         .py(px(28.0))
         .child(
-            text(t("web.note.doc.chartLegendSolo", &[]))
+            text(tr(ComponentString::ChartLegendSolo))
                 .font_family(DIAGRAM_FONT_SANS)
                 .text_size(px(12.0))
                 .text_color(AdaptiveUi::MUTED),
