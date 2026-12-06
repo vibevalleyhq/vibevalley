@@ -322,4 +322,149 @@ mod tests {
         assert_eq!(name_after, "general");
         squashed.close().await;
     }
+
+    #[tokio::test]
+    async fn regression_pre_spine_alpha_db_upgrades_to_session_inbox_and_owner_spine() {
+        let dir = tempfile::tempdir().unwrap();
+        let db_path = dir.path().join("server.db");
+
+        let db = Database::open_at(&db_path).await.unwrap();
+        db.close().await;
+        drop(db);
+
+        // Downgrade the fresh DB to the exact pre-PR#412/PR#413 alpha.18 schema:
+        // only m20261203_000001_baseline applied, no issue.refining, no session.owner_*,
+        // no connector_outbox.meta/available_at, and legacy channel_delivery + session_mailbox tables.
+        let pool = SqlPool::Sqlite(connect_sqlite_pool(&SqlitePoolConfig::writer(&db_path)).await.unwrap());
+        exec_raw_sql(
+            &pool,
+            "PRAGMA foreign_keys = OFF;
+             DROP TABLE session_inbox;
+             DROP INDEX session_owner;
+             ALTER TABLE session DROP COLUMN owner_type;
+             ALTER TABLE session DROP COLUMN owner_id;
+             DROP INDEX connector_outbox_waiting;
+             ALTER TABLE connector_outbox DROP COLUMN meta;
+             ALTER TABLE connector_outbox DROP COLUMN available_at;
+             CREATE INDEX connector_outbox_waiting ON connector_outbox (connector, state, seq);
+             ALTER TABLE issue DROP COLUMN refining;
+
+             CREATE TABLE channel_delivery (
+                 id INTEGER PRIMARY KEY AUTOINCREMENT,
+                 message_id TEXT NOT NULL,
+                 channel_id TEXT NOT NULL,
+                 recipient_kind TEXT NOT NULL,
+                 recipient_id TEXT NOT NULL,
+                 reason TEXT NOT NULL,
+                 wakes BOOLEAN NOT NULL DEFAULT FALSE,
+                 held_by TEXT,
+                 status TEXT NOT NULL DEFAULT 'pending',
+                 created_at INTEGER NOT NULL,
+                 settled_at INTEGER
+             );
+             CREATE TABLE session_mailbox (
+                 id INTEGER PRIMARY KEY AUTOINCREMENT,
+                 session_id TEXT NOT NULL,
+                 idempotency_key TEXT NOT NULL UNIQUE,
+                 source TEXT NOT NULL,
+                 source_message_id TEXT,
+                 payload TEXT NOT NULL,
+                 status TEXT NOT NULL,
+                 created_at INTEGER NOT NULL,
+                 updated_at INTEGER NOT NULL,
+                 result TEXT,
+                 locked_until INTEGER
+             );
+
+             INSERT INTO channel (id, type, is_default, created_at, name)
+             VALUES ('general', 'channel', 1, 100, 'general');
+
+             INSERT INTO session (id, controller, role, name, profile, runtime, brief, cwd, policy, bindings, hired_at, runs, phase, departed)
+             VALUES
+                 ('orchestrator', 'daemon', 'orchestrator', 'Orch', 'main', 'claude', '', NULL, '{}', '[]', 100, 0, 'idle', 0),
+                 ('w1', 'user', NULL, 'W1', NULL, 'claude', '', '/tmp/ws', '{}', '[]', 100, 0, 'idle', 0),
+                 ('helper-1', 'issueBoard', 'worker', 'Helper', NULL, 'claude', '', NULL, '{}', '[]', 100, 0, 'idle', 0);
+
+             INSERT INTO entity_link (source_kind, source_id, kind, target_kind, target_id, origin, created_by, created_at)
+             VALUES ('issue', 'iss-1', 'helper_session', 'session', 'helper-1', 'explicit', 'user:self', 100);
+
+             INSERT INTO channel_delivery (message_id, channel_id, recipient_kind, recipient_id, reason, wakes, held_by, status, created_at, settled_at)
+             VALUES
+                 ('m1', 'general', 'agent', 'orchestrator', 'mention', 1, NULL, 'delivered', 1000, 1050),
+                 ('m2', 'general', 'user', 'user', 'direct', 0, NULL, 'pending', 2000, NULL);
+
+             INSERT INTO session_mailbox (session_id, idempotency_key, source, source_message_id, payload, status, created_at, updated_at, result, locked_until)
+             VALUES
+                 ('w1', 'mb-key-1', 'workspace_user', 'm3', '{\"text\":\"hi\"}', 'done', 3000, 3100, NULL, NULL),
+                 ('orchestrator', 'mb-key-2', 'channel_orchestrator', 'm4', '{\"text\":\"ping\"}', 'pending', 4000, 4000, NULL, NULL);
+
+             INSERT INTO connector_outbox (connector, message_id, body, state, created_at)
+             VALUES ('feishu', 'm1', 'hello', 'sent', 1000);
+
+             DELETE FROM seaql_server_migrations WHERE version <> 'm20261203_000001_baseline';
+             PRAGMA foreign_keys = ON;",
+        )
+        .await
+        .unwrap();
+        pool.close().await;
+
+        let upgraded = Database::open_at(&db_path)
+            .await
+            .expect("alpha.18 database must upgrade cleanly through forward migrations");
+
+        let inbox_count: i64 = query_scalar(upgraded.read_pool(), "SELECT COUNT(*) FROM session_inbox").await.unwrap().unwrap();
+        assert_eq!(inbox_count, 4, "all channel_delivery and session_mailbox rows must migrate into session_inbox");
+
+        let delivered_status: String = query_scalar(
+            upgraded.read_pool(),
+            "SELECT status FROM session_inbox WHERE idempotency_key = 'ch:m1:agent:orchestrator'",
+        )
+        .await
+        .unwrap()
+        .unwrap();
+        assert_eq!(delivered_status, "done", "legacy channel_delivery status 'delivered' maps to 'done'");
+
+        let mailbox_recipient: String = query_scalar(
+            upgraded.read_pool(),
+            "SELECT recipient_kind || ':' || recipient_id FROM session_inbox WHERE idempotency_key = 'mb-key-1'",
+        )
+        .await
+        .unwrap()
+        .unwrap();
+        assert_eq!(mailbox_recipient, "session:w1");
+
+        let orch_owner: String = query_scalar(
+            upgraded.read_pool(),
+            "SELECT owner_type || ':' || owner_id FROM session WHERE id = 'orchestrator'",
+        )
+        .await
+        .unwrap()
+        .unwrap();
+        assert_eq!(orch_owner, "orchestrator:main");
+
+        let ws_owner: String = query_scalar(upgraded.read_pool(), "SELECT owner_type || ':' || owner_id FROM session WHERE id = 'w1'")
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(ws_owner, "workspace:/tmp/ws");
+
+        let helper_owner: String = query_scalar(upgraded.read_pool(), "SELECT owner_type || ':' || owner_id FROM session WHERE id = 'helper-1'")
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(helper_owner, "issue:iss-1");
+
+        let outbox_avail: i64 = query_scalar(upgraded.read_pool(), "SELECT available_at FROM connector_outbox WHERE message_id = 'm1'")
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(outbox_avail, 0);
+
+        upgraded.close().await;
+        drop(upgraded);
+
+        // Re-opening after upgrade must be a clean idempotent no-op.
+        let reopened = Database::open_at(&db_path).await.expect("reopen after upgrade must succeed");
+        reopened.close().await;
+    }
 }
