@@ -1,7 +1,7 @@
 // Generated from crates/rich via Rust registry metadata (just gen-rich). Do not edit.
 import type { ComponentHostProps, JSX, Modifiers } from "nsh";
 import type { TextViewClasses, TextViewLinks, TextViewStyles } from "nsh/base";
-import type { ActivityFoldEntry, ActivityFoldRow, BaseCellValue, BaseColumnConstraints, BaseColumnKind, BaseDateBounds, BaseRatingRange, BaseRow, BoardTextToken, CompareMarkdownSegment, CompareSpec, DocBlock, FeedFoldEntry, FeedFoldRow, Issue, IssueCanceled, IssueRef, IssueStatus, Landing, MediaAnnotation, MediaAnnotationRect, Note, RepoSummary, Session, SessionView, SwitchTarget, ToolField, ToolPreview, WikiSegment } from "@vibevalley/protocol";
+import type { ActivityFoldEntry, ActivityFoldRow, BaseCellValue, BaseColumnConstraints, BaseColumnKind, BaseDateBounds, BaseRatingRange, BaseRow, BoardTextToken, ColumnAlign, CompareMarkdownSegment, CompareSpec, DocBlock, DocMutationOp, FeedFoldEntry, FeedFoldRow, Issue, IssueCanceled, IssueRef, IssueStatus, Landing, MediaAnnotation, MediaAnnotationRect, Note, RepoSummary, Session, SessionView, SwitchTarget, ToolField, ToolPreview, WikiSegment } from "@vibevalley/protocol";
 
 /** One pre-formatted cell display payload passed to `VvBaseGrid`. */
 export interface VvBaseGridCell {
@@ -121,6 +121,74 @@ export interface VvDiagramPreviewResult {
   error?: string | null;
 }
 
+/** Updated doc block list paired with a post-edit focus target. */
+export interface VvDocBlocksWithFocus {
+  /** Updated block tree. */
+  blocks: DocBlock[];
+  /** Target block and caret position to focus. */
+  focus: VvDocFocusTarget;
+}
+
+/** Result of removing a block by ID from a doc tree. */
+export interface VvDocFindRemoved {
+  /** Remaining block tree after removal. */
+  blocks: DocBlock[];
+  /** Removed block, or `null` when not found. */
+  removed?: DocBlock | null;
+}
+
+/** Focus target returned by block split/merge operations. */
+export interface VvDocFocusTarget {
+  /** Block ID to focus. */
+  blockId: string;
+  /** Optional caret kind: `"start"`, `"end"`, or `"offset"`. */
+  caretKind?: string | null;
+  /** Numeric UTF-16 caret offset when `caret_kind == "offset"`. */
+  caretOffset?: number | null;
+}
+
+/** Result of matching a Notion-style Markdown prefix input rule. */
+export interface VvDocMarkdownRule {
+  /** Directly constructed replacement block, when standard. */
+  block?: DocBlock | null;
+  /** Rich block default type name (`svgArtifact`, `motionScene`, `embed`) when caller builds its starter template. */
+  defaultType?: string | null;
+}
+
+/** Result of replacing a block with one or more blocks. */
+export interface VvDocReplaceMany {
+  /** Updated block tree. */
+  blocks: DocBlock[];
+  /** Block ID to focus after replacement. */
+  focusBlockId?: string | null;
+}
+
+/** Active `/query` slash trigger located before the caret. */
+export interface VvDocSlashTrigger {
+  /** Query text after `/`. */
+  query: string;
+  /** UTF-16 offset of the `/` character. */
+  triggerIndex: number;
+}
+
+/** Slide index mapping for one `pageBreak` block. */
+export interface VvDocSlideIndex {
+  /** `pageBreak` block ID. */
+  blockId: string;
+  /** 1-based slide number starting after this page break. */
+  slide: number;
+}
+
+/** Aggregate block, word, and slide counts for a Block Doc. */
+export interface VvDocStats {
+  /** Total number of blocks in the tree. */
+  blockCount: number;
+  /** Total whitespace-delimited words across text-bearing blocks. */
+  wordCount: number;
+  /** Total slide count (`pageBreak` count + 1). */
+  slideCount: number;
+}
+
 /** Payload emitted when a table cell or header cell is selected. */
 export interface VvDocTableCellEvent {
   rowIndex: number;
@@ -150,6 +218,16 @@ export interface VvDocTableColumnEvent {
   sortDir?: string | null;
 }
 
+/** Next cell coordinates produced by table keyboard navigation. */
+export interface VvDocTableNavTarget {
+  /** Target body row index (`-1` for header). */
+  row: number;
+  /** Target column index. */
+  col: number;
+  /** Whether navigating past the end should append a new row. */
+  addRow: boolean;
+}
+
 /** Payload emitted when a column width is resized. */
 export interface VvDocTableResizeEvent {
   colIndex: number;
@@ -162,6 +240,16 @@ export interface VvDocTableRow {
   /** Optional explicit row height in logical points. */
   height?: number | null;
   selected?: boolean | null;
+}
+
+/** One extracted heading entry for a Table of Contents. */
+export interface VvDocTocEntry {
+  /** Heading block ID. */
+  blockId: string;
+  /** Heading level (`1..=6`). */
+  level: number;
+  /** Trimmed heading text. */
+  text: string;
 }
 
 /** Payload emitted when an interactive control inside `VvGenUi` triggers an action or state update. */
@@ -944,6 +1032,84 @@ export interface VvCoreModule {
   disambiguateRepoPaths: (repos: VvRepoNamePath[]) => VvRepoDisambiguator[];
   /** Projects the workspace sidebar repository & worktree tree in pure Rust. */
   projectSidebarTree: (projects: VvSidebarProjectInput[], vvRepos: RepoSummary[], sessions: SessionView[], issues: Issue[], gitWorktrees: VvSidebarWorktreeInput[] | null | undefined, activePath: string) => VvSidebarRepoNode[];
+  /** Deep-clones a doc block assigning fresh unique IDs to every node (`vibevalley_note::doc_ops::clone_block_with_fresh_ids`). */
+  docCloneBlock: (block: DocBlock) => DocBlock;
+  /** Inserts a doc block before or after `anchor_id` (or at root head/tail when absent). */
+  docInsertBlock: (blocks: DocBlock[], anchorId: string | null | undefined, newBlock: DocBlock, before: boolean) => DocBlock[];
+  /** Deletes the block with `id` anywhere in the doc tree. */
+  docDeleteBlock: (blocks: DocBlock[], id: string) => DocBlock[];
+  /** Moves the block with `id` one slot up or down among its siblings. */
+  docMoveBlock: (blocks: DocBlock[], id: string, up: boolean) => DocBlock[];
+  /** Duplicates the block with `id` immediately after itself with fresh IDs. */
+  docDuplicateBlock: (blocks: DocBlock[], id: string) => DocBlock[];
+  /** Removes `target_id` from the doc tree and returns both the remaining tree and removed block. */
+  docFindAndRemoveBlock: (blocks: DocBlock[], targetId: string) => VvDocFindRemoved;
+  /** Prunes any `columns` containers whose child columns are all empty. */
+  docPruneEmptyColumns: (blocks: DocBlock[]) => DocBlock[];
+  /** Indents `id` as the last child of its preceding sibling; returns `null` when disallowed. */
+  docIndentBlock: (blocks: DocBlock[], id: string) => DocBlock[] | null;
+  /** Outdents `id` out of its parent to land immediately after it; returns `null` when disallowed. */
+  docOutdentBlock: (blocks: DocBlock[], id: string) => DocBlock[] | null;
+  /** Handles Enter inside a list item (`bulleted`, `numbered`, `todo`) via Rust edit rules. */
+  docSplitListItem: (blocks: DocBlock[], id: string, beforeText: string, afterText: string, newId?: string | null) => VvDocBlocksWithFocus | null;
+  /** Splits a text block at UTF-16 selection `[sel_start, sel_end]`. */
+  docSplitBlock: (blocks: DocBlock[], blockId: string, selStart: number, selEnd: number, newId?: string | null) => VvDocBlocksWithFocus | null;
+  /** Handles Backspace at start of `block_id` via Rust edit rules. */
+  docMergeBackward: (blocks: DocBlock[], blockId: string) => VvDocBlocksWithFocus | null;
+  /** Replaces `target_id` with `inserted` blocks, preserving optional `before_text` / `after_text`. */
+  docReplaceWithMany: (blocks: DocBlock[], targetId: string, inserted: DocBlock[], beforeText: string, afterText: string) => VvDocReplaceMany;
+  /** Extracts Table-of-Contents heading entries up to `max_level`. */
+  docTocEntries: (blocks: DocBlock[], maxLevel: number) => VvDocTocEntry[];
+  /** Computes aggregate block, word, and slide counts for a Block Doc. */
+  docStats: (blocks: DocBlock[]) => VvDocStats;
+  /** Computes 1-based slide numbers after each `pageBreak` block. */
+  docSlideIndices: (blocks: DocBlock[]) => VvDocSlideIndex[];
+  /** Finds the previous or next block ID in document traversal order. */
+  docNeighborId: (blocks: DocBlock[], currentId: string, prev: boolean) => string | null;
+  /** Extracts displayable plain text from any `DocBlock`. */
+  docExtractBlockText: (block: DocBlock) => string;
+  /** Transforms a `DocBlock` into another text/layout block type; returns `null` when a fresh default block should be created. */
+  docTurnBlockInto: (block: DocBlock, targetType: string, headingLevel?: number | null) => DocBlock | null;
+  /** Matches Notion-style Markdown prefix shortcuts in a `prose` block. */
+  docMatchMarkdownRule: (text: string, blockId: string, onEnter: boolean) => VvDocMarkdownRule | null;
+  /** Detects an active `/query` slash trigger before optional UTF-16 `caret_offset`. */
+  docDetectSlashTrigger: (text: string, caretOffset?: number | null) => VvDocSlashTrigger | null;
+  /** Strips the `/query` trigger spanning UTF-16 `[trigger_index, end_index)` from `text`. */
+  docStripSlashTrigger: (text: string, triggerIndex: number, endIndex?: number | null) => string;
+  /** Computes minimal CRDT `DocMutationOp`s turning `prev_blocks` into `next_blocks`. */
+  docComputeMutationOps: (prevBlocks: DocBlock[], nextBlocks: DocBlock[]) => DocMutationOp[];
+  /** Applies `DocMutationOp`s to `blocks` (used by local undo/redo). */
+  docApplyMutationOps: (blocks: DocBlock[], ops: DocMutationOp[]) => DocBlock[];
+  /** Filters slash command candidate field lists using Rust case-insensitive substring and pinyin matching. */
+  docFilterSlashCommands: (candidates: (string[])[], query: string) => number[];
+  /** Adjusts a `columns` block's column count (`2..=4`), preserving overflow blocks. */
+  docSetColumnsCount: (block: DocBlock, count: number) => DocBlock;
+  /** Inserts a new empty column at `index` inside a `columns` block (capped at 4). */
+  docInsertColumnAt: (block: DocBlock, index: number) => DocBlock;
+  /** Removes a column from `columns_block_id`, merging its children or dissolving a 2-column row. */
+  docRemoveColumnAt: (blocks: DocBlock[], columnsBlockId: string, colIndex: number) => DocBlock[];
+  /** Updates or resets width ratios on a `columns` block (`mode`: `"preset"`, `"reset"`, `"update"`). */
+  docColumnsRatios: (block: DocBlock, mode: string, ratios: number[]) => DocBlock;
+  /** Unstacks a `columns` block by flattening all column children into its parent list. */
+  docUnstackColumns: (blocks: DocBlock[], columnsBlockId: string) => DocBlock[];
+  /** Moves `dragged_id` onto a drag-drop target (`before`, `after`, `column-left`, `column-right`, `into-column`). */
+  docMoveToDropTarget: (blocks: DocBlock[], draggedId: string, kind: string, targetId: string) => DocBlock[];
+  /** Computes proportional table column content weights using Rust plain text and CJK width rules. */
+  docTableContentWeights: (headers: string[], rows: (string[])[]) => number[];
+  /** True when every non-empty cell in `col` parses as a formatted number. */
+  docTableIsNumericCol: (rows: (string[])[], col: number) => boolean;
+  /** Computes effective column alignment, right-aligning numeric columns unless explicitly centered/right-aligned. */
+  docTableEffectiveAlign: (align: ColumnAlign | null | undefined, numeric: boolean) => ColumnAlign;
+  /** Distributes table column widths across `container_width` respecting explicit widths, min widths, and content weights. */
+  docTableColumnWidths: (colCount: number, explicitWidths: number[] | null | undefined, containerWidth: number, minColWidth: number, defaultColWidth: number, contentWeights?: number[] | null) => number[];
+  /** Computes adjusted table column widths while dragging divider `col_idx` by `delta_x`. */
+  docTableDraggedWidths: (displayedWidths: number[], colIdx: number, deltaX: number, containerWidth: number, minColWidth: number) => number[];
+  /** Computes displayed-to-source row index mapping for a sorted table column. */
+  docTableSortOrder: (rows: (string[])[], colCount: number, sortCol: number | null | undefined, descending: boolean) => number[];
+  /** Computes next cell target for table keyboard navigation (`next`, `prev`, `down`, `up`). */
+  docTableNextCell: (rowCount: number, colCount: number, row: number, col: number, dir: string) => VvDocTableNavTarget | null;
+  /** Applies a structural table mutation (`addRow`, `insertRowAt`, `moveRow`, `removeRow`, `addColumn`, `insertColumnAt`, `moveColumn`, `removeColumn`, `updateHeader`, `updateCell`, `cycleAlignment`). */
+  docTableMutate: (block: DocBlock, op: string, a: number, b: number, text?: string | null) => DocBlock;
 }
 
 /** Synchronous i18n dictionary lookup and formatting exported on `"vibevalley/rich"`. */

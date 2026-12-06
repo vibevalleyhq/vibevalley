@@ -2,69 +2,20 @@ import type { DocBlock } from "@vibevalley/protocol";
 
 import { coreBridge, wikilinkSegments } from "../../../../infra/rich";
 import { isValidHashIssueBoundary, parseDocInlineSpans } from "../richInlineCodec";
-import { cloneBlockWithFreshIds } from "./blockTree";
-import { createDefaultBlock } from "./slashCommands";
+import { cloneBlockWithFreshIds, requireDocCore } from "./blockTree";
+import { type BlockType, createDefaultBlock } from "./slashCommands";
 
 interface MarkdownRuleResult {
   readonly block: DocBlock;
 }
 
-/** Matches Notion-style Markdown prefix shortcuts in a `prose` block. */
+/** Matches Notion-style Markdown prefix shortcuts in a `prose` block via Rust `VvCore`. */
 export function matchMarkdownInputRule(text: string, blockId: string, onEnter = false): MarkdownRuleResult | undefined {
-  if (/^###\s(.*)$/u.test(text)) {
-    const m = /^###\s(.*)$/u.exec(text);
-    return { block: { id: blockId, type: "heading", level: 3, text: m?.[1] ?? "" } };
-  }
-  if (/^##\s(.*)$/u.test(text)) {
-    const m = /^##\s(.*)$/u.exec(text);
-    return { block: { id: blockId, type: "heading", level: 2, text: m?.[1] ?? "" } };
-  }
-  if (/^#\s(.*)$/u.test(text)) {
-    const m = /^#\s(.*)$/u.exec(text);
-    return { block: { id: blockId, type: "heading", level: 1, text: m?.[1] ?? "" } };
-  }
-  if (/^-\s\[x\]\s(.*)$/iu.test(text)) {
-    const m = /^-\s\[x\]\s(.*)$/iu.exec(text);
-    return { block: { id: blockId, type: "todo", checked: true, text: m?.[1] ?? "" } };
-  }
-  if (/^(?:-\s)?\[\s?\]\s(.*)$/u.test(text)) {
-    const m = /^(?:-\s)?\[\s?\]\s(.*)$/u.exec(text);
-    return { block: { id: blockId, type: "todo", checked: false, text: m?.[1] ?? "" } };
-  }
-  if (/^[-*]\s(.*)$/u.test(text)) {
-    const m = /^[-*]\s(.*)$/u.exec(text);
-    return { block: { id: blockId, type: "bulleted", text: m?.[1] ?? "" } };
-  }
-  if (/^1\.\s(.*)$/u.test(text)) {
-    const m = /^1\.\s(.*)$/u.exec(text);
-    return { block: { id: blockId, type: "numbered", text: m?.[1] ?? "" } };
-  }
-  if (/^>\s(.*)$/u.test(text)) {
-    const m = /^>\s(.*)$/u.exec(text);
-    return { block: { id: blockId, type: "quote", text: m?.[1] ?? "" } };
-  }
-  if (text === "---" || text === "***") {
-    return { block: { id: blockId, type: "divider" } };
-  }
-  if (text === "$$" || text === "$$ ") {
-    return { block: { id: blockId, type: "math", expression: "", display: true } };
-  }
-  const fenceMatch = onEnter ? /^```([a-zA-Z0-9_-]*)$/u.exec(text.trim()) : /^```([a-zA-Z0-9_-]*)\s$/u.exec(text);
-  if (fenceMatch || text === "```") {
-    const lang = (fenceMatch?.[1] ?? "").trim();
-    if (lang.toLowerCase() === "mermaid") {
-      return { block: { id: blockId, type: "diagram", source: "flowchart LR\n  A --> B" } };
-    }
-    if (lang.toLowerCase() === "svg-artifact" || lang.toLowerCase() === "svgartifact") {
-      return { block: createDefaultBlock("svgArtifact", { id: blockId }) };
-    }
-    if (lang.toLowerCase() === "dolly") {
-      return { block: createDefaultBlock("motionScene", { id: blockId }) };
-    }
-    if (lang.toLowerCase() === "embed") {
-      return { block: createDefaultBlock("embed", { id: blockId }) };
-    }
-    return { block: { id: blockId, type: "code", language: lang || "plaintext", code: "" } };
+  const res = requireDocCore("docMatchMarkdownRule")(text, blockId, onEnter);
+  if (!res) return undefined;
+  if (res.block) return { block: res.block };
+  if (res.defaultType === "svgArtifact" || res.defaultType === "motionScene" || res.defaultType === "embed") {
+    return { block: createDefaultBlock(res.defaultType satisfies BlockType, { id: blockId }) };
   }
   return undefined;
 }
@@ -75,28 +26,11 @@ interface SlashTrigger {
 }
 
 export function detectSlashTrigger(text: string, caretOffset?: number): SlashTrigger | undefined {
-  const head = caretOffset !== undefined ? text.slice(0, Math.max(0, Math.min(text.length, caretOffset))) : text;
-  const m = /(?:^|\s)\/([^\s/]*)$/u.exec(head);
-  if (!m) return undefined;
-  const full = m[0];
-  const slashOffset = full.indexOf("/");
-  return {
-    query: m[1] ?? "",
-    triggerIndex: m.index + slashOffset,
-  };
+  return requireDocCore("docDetectSlashTrigger")(text, caretOffset ?? null) ?? undefined;
 }
 
 export function stripSlashTrigger(text: string, triggerIndex: number, endIndex?: number): string {
-  const before = text.slice(0, triggerIndex);
-  if (endIndex === undefined || endIndex >= text.length) {
-    return before.trimEnd();
-  }
-  const after = text.slice(Math.max(triggerIndex, endIndex));
-  if (after.length === 0) return before.trimEnd();
-  if (before.endsWith(" ") && after.startsWith(" ")) {
-    return `${before.slice(0, -1)}${after}`;
-  }
-  return `${before}${after}`.trim();
+  return requireDocCore("docStripSlashTrigger")(text, triggerIndex, endIndex ?? null);
 }
 
 export type InlineSegment =

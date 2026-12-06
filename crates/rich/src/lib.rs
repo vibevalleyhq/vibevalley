@@ -7,6 +7,7 @@
 //! sandbox, `VvCore` JS bridge, `VvI18n`, `VvPinyin`).
 
 pub mod core_bridge;
+pub mod doc_ops_bridge;
 pub mod engine;
 pub mod genui;
 pub mod i18n;
@@ -27,6 +28,10 @@ use nsh_core::element::Registry;
 pub use core_bridge::{
     VvCore, VvPaletteRanking, VvPreparedToolOutputCode, VvRepoDisambiguator, VvRepoNamePath, VvSidebarProjectInput, VvSidebarRepoNode, VvSidebarWorktreeGroup,
     VvSidebarWorktreeInput,
+};
+pub use doc_ops_bridge::{
+    VvDocBlocksWithFocus, VvDocFindRemoved, VvDocFocusTarget, VvDocMarkdownRule, VvDocReplaceMany, VvDocSlashTrigger, VvDocSlideIndex, VvDocStats,
+    VvDocTableNavTarget, VvDocTocEntry,
 };
 pub use genui::{VvGenUi, VvGenUiActionEvent, VvGenUiElement, VvGenUiEvent, VvGenUiProps, vv_gen_ui};
 pub use i18n::{VvI18n, install_vv_component_strings, translate_json};
