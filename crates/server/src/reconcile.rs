@@ -124,7 +124,7 @@ mod tests {
         // 3. outbox_item: enqueue -> claim -> simulate crash (no complete) -> boot reconcile -> drain once.
         let delivered = Arc::new(AtomicUsize::new(0));
         let delivered_cb = delivered.clone();
-        ctx.outbox.register(crate::context::outbox::OUTBOX_SESSION_REMEMBER, move |_| {
+        ctx.outbox.register(crate::outbox::OUTBOX_SESSION_REMEMBER, move |_| {
             delivered_cb.fetch_add(1, Ordering::SeqCst);
             async { Ok::<(), String>(()) }
         });

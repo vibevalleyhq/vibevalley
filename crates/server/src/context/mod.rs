@@ -7,7 +7,6 @@ pub mod events;
 pub mod feed;
 pub mod http;
 pub mod live;
-pub mod outbox;
 pub mod task;
 pub mod text;
 
@@ -35,7 +34,7 @@ pub use http::{
     Fetch, FetchError, Http, PublicBytes, PublicDownload, PublicDownloadError, ReadError, Request, Response, install_tls, read_max, read_max_until,
 };
 pub use live::{FarmEffect, LiveSessionSnapshot, LiveState, Sink, bridge_live_receiver};
-pub use outbox::{
+pub use crate::outbox::{
     OUTBOX_CONNECTOR_NOTIFY, OUTBOX_CRON_DUE, OUTBOX_SESSION_REPORTED, Outbox, OutboxConnectorNotify, OutboxCronDue, OutboxDeadLetter, OutboxDelivery,
     OutboxEvent, OutboxSessionReported,
 };

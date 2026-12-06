@@ -24,7 +24,7 @@ pub use vibevalley_core::events::{
 };
 use vibevalley_protocol::{ApiError, BizCode};
 
-use super::task::TaskGroup;
+use crate::context::TaskGroup;
 use crate::service::{Service, Tx, TxContext};
 
 fn from_kit_err(err: OutboxError) -> ApiError {

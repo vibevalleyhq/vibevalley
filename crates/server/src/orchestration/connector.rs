@@ -29,7 +29,7 @@ use crate::channel::{ChannelEvent, Chat, Saying, to_message};
 use crate::connector::render::short_id;
 use crate::connector::{Connector, ConnectorHost, InboundDispatch, InboundHandled, Options as ConnectorOptions, app_of};
 use crate::context::text::clip_plain;
-use crate::context::{Context, OUTBOX_CONNECTOR_NOTIFY, OutboxConnectorNotify, OutboxEvent, OutboxSessionReported};
+use crate::context::{Context, OUTBOX_CONNECTOR_NOTIFY, OutboxConnectorNotify, OutboxSessionReported};
 use crate::issue::Board;
 use crate::service::DbError;
 use crate::setting::Setting;
@@ -545,17 +545,8 @@ impl ConnectorWorkflow {
             if !self.connector.is_paired(id) {
                 continue;
             }
-            let payload = OutboxEvent::ConnectorNotify(OutboxConnectorNotify {
-                connector: Some(id),
-                dedupe_key: format!("digest:{cron_id}:{at}:{}", id.as_str()),
-                message_id: format!("digest:{cron_id}:{at}"),
-                issue_id: None,
-                channel_id: None,
-                body: text.to_string(),
-                created_at: now_ms,
-                urgent: true,
-            });
-            self.ctx.outbox.enqueue_event(&payload).await?;
+            let message_id = format!("digest:{cron_id}:{at}");
+            self.connector.offer_notification(id, &message_id, text, now_ms).await;
             delivered += 1;
         }
         Ok(delivered)

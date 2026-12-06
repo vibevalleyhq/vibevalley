@@ -3,7 +3,6 @@
 
 pub mod drive;
 pub mod machine;
-pub mod mcp;
 pub mod memory;
 pub mod orchestrator;
 pub mod profile;
@@ -27,7 +26,7 @@ use crate::setting::Setting;
 use crate::storage::Storage;
 
 pub use drive::{AgentDriver, instructions};
-pub use mcp::Mcp;
+pub use crate::mcp::Mcp;
 pub use memory::{By, FinishedRun, Memory, Note};
 pub use orchestrator::{Execution, Input, Orchestrator, Parts as OrchestratorParts, PendingExecution, Reply, RuntimeInboxObserver, Source};
 pub use profile::{Profile, ProfileStore, RuntimeFleet};
