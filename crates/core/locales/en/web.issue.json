@@ -134,7 +134,6 @@
     "emptyFilteredTitle": "No matching tickets"
   },
   "page": {
-    "pickFirst": "Almost: pick which helper and which repo, then press Start.",
     "notDrafted": "Not drafted: {why}",
     "historyUnread": "The tickets' records could not be read: ",
     "notFound": "No such ticket",
@@ -275,7 +274,6 @@
     "priority": "Priority",
     "inQueue": "Queued {ago}: it starts by itself in the board's order when a spot frees up.",
     "unqueue": "Unqueue",
-    "pickHelper": "Pick a helper first",
     "save": "Save",
     "newRepo": "New repo",
     "repoHint": "The repo's name, which is also its folder under the projects root",

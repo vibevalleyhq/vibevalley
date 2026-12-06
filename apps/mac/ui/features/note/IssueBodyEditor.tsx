@@ -151,6 +151,7 @@ function MaterializedIssueBody(props: {
         {(note) => (
           <BlockDocView
             embedded
+            readOnly={!props.editable}
             autoFocusTrigger={props.autoFocusTrigger}
             note={note()}
             docView={ready(docQuery, undefined)}

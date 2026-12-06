@@ -138,7 +138,7 @@ export function Composer(props: {
     placed.set({ start: caret });
   };
   const box = createComposer(collab, sessions, place, {
-    ...(at ? { initial: untracked(() => draftOf(at).text) } : {}),
+    ...(at ? { initial: untracked(() => draftOf(at).text), initialPicked: untracked(() => draftOf(at).picked) } : {}),
     says: useIntents(chatSay),
     target: () => {
       const files = draftFiles();
@@ -160,6 +160,9 @@ export function Composer(props: {
       problem.set(undefined);
       dictation.edited();
       if (at) drafts.text(at, value);
+    },
+    pickedChanged: (next) => {
+      if (at) drafts.picked(at, next);
     },
     sent: () => {
       dictation.edited();
@@ -274,10 +277,11 @@ export function Composer(props: {
       queueMicrotask(() => inputRef?.focus());
     }
   });
-  const stopping = createAct();
+  const stopping = createAct((reason) => toast(reason, "bad"));
   const stop = () => {
-    const agent = box.here();
-    return stopping.run(() => api.session.stop({ id: agent }));
+    const target = box.stopTarget();
+    if (!target) return;
+    return stopping.run(() => api.session.stop({ id: target }));
   };
 
   return (
@@ -641,6 +645,7 @@ export function Composer(props: {
                 iconSize={14}
                 testid="stop"
                 label={t("web.channel.composer.stopHint")}
+                disabled={stopping.busy()}
                 onPress={() => void stop()}
                 class="border border-line"
                 tone="berry"

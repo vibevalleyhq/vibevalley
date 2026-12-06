@@ -490,194 +490,186 @@ export function IssuesPage(props: { rest: string }) {
 
   return (
     <View testID="issues-page" class="min-h-0 min-w-0 flex-1">
-      <If
-        when={id()}
-        else={
-          <>
-            <IssuesToolbar
-              filter={filter()}
-              cards={all()}
-              shown={visibleCards().length}
-              onFilter={setFilter}
-              look={look()}
-              onLook={setLook}
-              refreshing={refreshing()}
-              onRefresh={refreshIssues}
-              onNew={() => startNew({})}
-              onShortcuts={() => openShortcutSheet("issues")}
-              onSearchSubmit={() => {
-                const first = orderedIds()[0];
-                if (first) peek(first);
-              }}
-            />
-            <If when={pulseItems().length > 0 || activeFilterChips().length > 0}>
-              <View testID="issues-pulse-bar" class="shrink-0 flex-row flex-wrap items-center justify-between gap-2 border-b border-line bg-side px-4 py-1.5">
-                <View class="min-w-0 flex-1 flex-row flex-wrap items-center gap-1.5">
-                  <Each of={pulseItems()} key={(item) => item.key}>
-                    {(item) => {
-                      const active = () => pulseFocus() === item().key;
-                      return (
-                        <View
-                          role="button"
-                          testID={`pulse-filter-${item().key}`}
-                          accessibilityState={{ selected: active() }}
-                          onPress={() => togglePulseFocus(item().key)}
-                          class="h-6 flex-row items-center gap-1.5 rounded-full border px-2.5 hover:bg-hover"
-                          style={{
-                            borderColor: active() ? tone(item().tone) : mix(item().tone, 0.3),
-                            backgroundColor: active() ? mix(item().tone, 0.18) : mix(item().tone, 0.07),
-                          }}
-                        >
-                          <View class="size-1.5 rounded-full" style={{ backgroundColor: tone(item().tone) }} />
-                          <Text class="text-2xs font-semibold text-ink tabular-nums">{String(item().count)}</Text>
-                          <Text class="text-2xs font-medium text-muted">{item().label}</Text>
-                        </View>
-                      );
-                    }}
-                  </Each>
-                  <If when={pulseItems().length > 0 && activeFilterChips().length > 0}>
-                    <View class="mx-1 h-3.5 w-px bg-line" />
-                  </If>
-                  <Each of={activeFilterChips()} key={(chip) => chip.key}>
-                    {(chip) => (
-                      <View testID={`active-filter-${chip().key}`} class="h-6 flex-row items-center gap-1 rounded-md border border-line bg-page px-2">
-                        <Text class="text-2xs font-medium text-ink">{chip().label}</Text>
-                        <View
-                          role="button"
-                          testID={`active-filter-remove-${chip().key}`}
-                          onPress={() => chip().remove()}
-                          class="rounded-sm p-0.5 hover:bg-hover"
-                        >
-                          <Icon name="close" size={10} tone="muted" />
-                        </View>
-                      </View>
-                    )}
-                  </Each>
-                </View>
-                <If when={filterAny(filter()) || effectiveHierarchy() !== "all" || pulseFocus() !== "all"}>
-                  <View class="shrink-0 flex-row items-center gap-2">
-                    <Text class="text-2xs text-muted tabular-nums">{t("web.issue.page.shown", { shown: visibleCards().length, of: all().length })}</Text>
-                    <View role="button" testID="pulse-bar-clear" onPress={clearAllFilters} class="rounded-sm px-1.5 py-0.5 hover:bg-hover">
-                      <Text class="text-2xs font-medium text-muted underline">{t("web.issue.page.clear")}</Text>
+      <View class={id() ? "hidden" : "min-h-0 min-w-0 flex-1"}>
+        <IssuesToolbar
+          filter={filter()}
+          cards={all()}
+          shown={visibleCards().length}
+          onFilter={setFilter}
+          look={look()}
+          onLook={setLook}
+          refreshing={refreshing()}
+          onRefresh={refreshIssues}
+          onNew={() => startNew({})}
+          onShortcuts={() => openShortcutSheet("issues")}
+          hideClear={pulseItems().length > 0 || activeFilterChips().length > 0}
+          onSearchSubmit={() => {
+            const first = orderedIds()[0];
+            if (first) peek(first);
+          }}
+        />
+        <If when={pulseItems().length > 0 || activeFilterChips().length > 0}>
+          <View testID="issues-pulse-bar" class="shrink-0 flex-row flex-wrap items-center justify-between gap-2 border-b border-line bg-side px-4 py-1.5">
+            <View class="min-w-0 flex-1 flex-row flex-wrap items-center gap-1.5">
+              <Each of={pulseItems()} key={(item) => item.key}>
+                {(item) => {
+                  const active = () => pulseFocus() === item().key;
+                  return (
+                    <View
+                      role="button"
+                      testID={`pulse-filter-${item().key}`}
+                      accessibilityState={{ selected: active() }}
+                      onPress={() => togglePulseFocus(item().key)}
+                      class="h-6 flex-row items-center gap-1.5 rounded-full border px-2.5 hover:bg-hover"
+                      style={{
+                        borderColor: active() ? tone(item().tone) : mix(item().tone, 0.3),
+                        backgroundColor: active() ? mix(item().tone, 0.18) : mix(item().tone, 0.07),
+                      }}
+                    >
+                      <View class="size-1.5 rounded-full" style={{ backgroundColor: tone(item().tone) }} />
+                      <Text class="text-2xs font-semibold text-ink tabular-nums">{String(item().count)}</Text>
+                      <Text class="text-2xs font-medium text-muted">{item().label}</Text>
+                    </View>
+                  );
+                }}
+              </Each>
+              <If when={pulseItems().length > 0 && activeFilterChips().length > 0}>
+                <View class="mx-1 h-3.5 w-px bg-line" />
+              </If>
+              <Each of={activeFilterChips()} key={(chip) => chip.key}>
+                {(chip) => (
+                  <View testID={`active-filter-${chip().key}`} class="h-6 flex-row items-center gap-1 rounded-md border border-line bg-page px-2">
+                    <Text class="text-2xs font-medium text-ink">{chip().label}</Text>
+                    <View role="button" testID={`active-filter-remove-${chip().key}`} onPress={() => chip().remove()} class="rounded-sm p-0.5 hover:bg-hover">
+                      <Icon name="close" size={10} tone="muted" />
                     </View>
                   </View>
-                </If>
-              </View>
-            </If>
-            <If when={history.error()}>
-              <View class="flex-row items-center justify-between gap-2 border-b border-line bg-bad-soft px-3.5 py-2">
-                <Text class="min-w-0 flex-1 text-xs text-berry">
-                  {t("shared.join.labeled", { label: t("web.issue.page.historyUnread"), text: reasonOf(history.error()) })}
-                </Text>
-                <View role="button" onPress={refreshIssues} class="shrink-0 rounded-md px-2 py-0.5 hover:bg-hover">
-                  <Text class="text-xs font-medium text-berry">{t("web.issue.page.refresh")}</Text>
+                )}
+              </Each>
+            </View>
+            <If when={filterAny(filter()) || effectiveHierarchy() !== "all" || pulseFocus() !== "all"}>
+              <View class="shrink-0 flex-row items-center gap-2">
+                <Text class="text-2xs text-muted tabular-nums">{t("web.issue.page.shown", { shown: visibleCards().length, of: all().length })}</Text>
+                <View role="button" testID="pulse-bar-clear" onPress={clearAllFilters} class="rounded-sm px-1.5 py-0.5 hover:bg-hover">
+                  <Text class="text-2xs font-medium text-muted underline">{t("web.issue.page.clear")}</Text>
                 </View>
               </View>
             </If>
-            <If when={filter().scope === "backlog"}>
-              <BacklogTriagePanel />
-            </If>
-            <SelectionLayer
-              active={focusedId() !== undefined && canNavigateBoard()}
-              name="issue-rows"
-              inside={() => cardsRegion}
-              onClear={() => focusedId.set(undefined)}
-            />
-            <View
-              ref={(el) => {
-                cardsRegion = el;
-              }}
-              class="min-h-0 min-w-0 flex-1"
-            >
+          </View>
+        </If>
+        <If when={history.error()}>
+          <View class="flex-row items-center justify-between gap-2 border-b border-line bg-bad-soft px-3.5 py-2">
+            <Text class="min-w-0 flex-1 text-xs text-berry">
+              {t("shared.join.labeled", { label: t("web.issue.page.historyUnread"), text: reasonOf(history.error()) })}
+            </Text>
+            <View role="button" onPress={refreshIssues} class="shrink-0 rounded-md px-2 py-0.5 hover:bg-hover">
+              <Text class="text-xs font-medium text-berry">{t("web.issue.page.refresh")}</Text>
+            </View>
+          </View>
+        </If>
+        <If when={filter().scope === "backlog"}>
+          <BacklogTriagePanel />
+        </If>
+        <SelectionLayer
+          active={focusedId() !== undefined && canNavigateBoard()}
+          name="issue-rows"
+          inside={() => cardsRegion}
+          onClear={() => focusedId.set(undefined)}
+        />
+        <View
+          ref={(el) => {
+            cardsRegion = el;
+          }}
+          class="min-h-0 min-w-0 flex-1"
+        >
+          <If
+            when={look().view === "board"}
+            else={
               <If
-                when={look().view === "board"}
+                when={look().view === "list"}
                 else={
                   <If
-                    when={look().view === "list"}
+                    when={look().view === "timeline"}
                     else={
-                      <If
-                        when={look().view === "timeline"}
-                        else={
-                          <IssueCalendar
-                            cards={visibleCards()}
-                            allIssues={allIssues()}
-                            summary={board()?.boardSummary}
-                            filtered={filterAny(filter()) || effectiveHierarchy() !== "all" || pulseFocus() !== "all"}
-                            loading={history.loading()}
-                            selected={activeFocusId()}
-                            density={look().density}
-                            fields={look().fields}
-                            onOpen={peek}
-                            onNew={startNew}
-                            onClearFilter={clearAllFilters}
-                          />
-                        }
-                      >
-                        <IssueTimeline
-                          cards={visibleCards()}
-                          allIssues={allIssues()}
-                          summary={board()?.boardSummary}
-                          filtered={filterAny(filter()) || effectiveHierarchy() !== "all" || pulseFocus() !== "all"}
-                          loading={history.loading()}
-                          selected={activeFocusId()}
-                          density={look().density}
-                          fields={look().fields}
-                          onOpen={peek}
-                          onUpdateDates={updateScheduleDates}
-                          onNew={startNew}
-                          onClearFilter={clearAllFilters}
-                        />
-                      </If>
+                      <IssueCalendar
+                        cards={visibleCards()}
+                        allIssues={allIssues()}
+                        summary={board()?.boardSummary}
+                        filtered={filterAny(filter()) || effectiveHierarchy() !== "all" || pulseFocus() !== "all"}
+                        loading={history.loading()}
+                        selected={activeFocusId()}
+                        density={look().density}
+                        fields={look().fields}
+                        onOpen={peek}
+                        onNew={startNew}
+                        onClearFilter={clearAllFilters}
+                      />
                     }
                   >
-                    <IssueList
+                    <IssueTimeline
                       cards={visibleCards()}
                       allIssues={allIssues()}
+                      summary={board()?.boardSummary}
                       filtered={filterAny(filter()) || effectiveHierarchy() !== "all" || pulseFocus() !== "all"}
                       loading={history.loading()}
                       selected={activeFocusId()}
-                      older={older()}
-                      grouping={look().grouping}
-                      groupBy={effectiveGroupBy()}
-                      hierarchy={effectiveHierarchy()}
-                      ordering={look().ordering}
                       density={look().density}
                       fields={look().fields}
-                      onOlder={() => older.set(!older())}
                       onOpen={peek}
-                      onAdd={addInList}
+                      onUpdateDates={updateScheduleDates}
+                      onNew={startNew}
                       onClearFilter={clearAllFilters}
                     />
                   </If>
                 }
               >
-                <IssueBoard
+                <IssueList
                   cards={visibleCards()}
                   allIssues={allIssues()}
-                  summary={board()?.boardSummary}
                   filtered={filterAny(filter()) || effectiveHierarchy() !== "all" || pulseFocus() !== "all"}
                   loading={history.loading()}
                   selected={activeFocusId()}
                   older={older()}
-                  ordering={look().ordering}
+                  grouping={look().grouping}
                   groupBy={effectiveGroupBy()}
                   hierarchy={effectiveHierarchy()}
+                  ordering={look().ordering}
                   density={look().density}
                   fields={look().fields}
                   onOlder={() => older.set(!older())}
                   onOpen={peek}
-                  onDrop={(c, to, before) => void drop(c, to, before)}
-                  onRetry={(c) => void retry(c)}
-                  onPutBack={(c) => c.move && moves.drop(c.move.key)}
-                  onPlace={(c, before) => void place(c, before)}
-                  onNew={(lane) => startNew(lane ? { status: lane } : {})}
+                  onAdd={addInList}
                   onClearFilter={clearAllFilters}
                 />
               </If>
-            </View>
-          </>
-        }
-      >
+            }
+          >
+            <IssueBoard
+              cards={visibleCards()}
+              allIssues={allIssues()}
+              summary={board()?.boardSummary}
+              filtered={filterAny(filter()) || effectiveHierarchy() !== "all" || pulseFocus() !== "all"}
+              loading={history.loading()}
+              selected={activeFocusId()}
+              older={older()}
+              ordering={look().ordering}
+              groupBy={effectiveGroupBy()}
+              hierarchy={effectiveHierarchy()}
+              density={look().density}
+              fields={look().fields}
+              onOlder={() => older.set(!older())}
+              onOpen={peek}
+              onDrop={(c, to, before) => void drop(c, to, before)}
+              onRetry={(c) => void retry(c)}
+              onPutBack={(c) => c.move && moves.drop(c.move.key)}
+              onPlace={(c, before) => void place(c, before)}
+              onNew={(lane) => startNew(lane ? { status: lane } : {})}
+              onClearFilter={clearAllFilters}
+            />
+          </If>
+        </View>
+      </View>
+      <If when={id()}>
         {/* Keyed by the id, a plain value; the detail keeps the card it last found (see Detail). */}
         <Each
           of={(() => {

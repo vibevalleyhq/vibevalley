@@ -1,6 +1,7 @@
 import { type Channel, type Chat, type ChatMessage, type CollabSlice, LOCAL_USER_PARTICIPANT, type Notify } from "@vibevalley/protocol";
 
 import { api } from "../../../infra/api";
+import { useActive } from "../../../infra/base/activity";
 import { type Followed, followed, useFollowed } from "../../../infra/channelFollow";
 import { useCollabSlice } from "../../../infra/frame";
 import { type Accessor, createEffect, createMemo } from "../../../infra/solid";
@@ -98,16 +99,29 @@ function markedRead(c: Channel, unreads: readonly Intent<ReadMark, void>[]): Cha
   return (c.read ?? 0) <= read ? c : { ...c, read };
 }
 
-export function useMarkRead(channel: Accessor<Channel | undefined>, say: (reason: string) => void) {
+export function useMarkRead(channel: Accessor<Channel | undefined>, say: (reason: string) => void, canMark?: Accessor<boolean>) {
   const reads = useIntents(readMark);
+  const routeActive = useActive();
   createEffect(
     () => channel()?.id,
     (id) => () => {
       if (id) release(id);
     },
   );
+  // Release `held` when the keep-alive route goes inactive so returning later clears unread normally.
+  createEffect(
+    () => routeActive(),
+    (active) => {
+      if (!active) {
+        const id = channel()?.id;
+        if (id) release(id);
+      }
+    },
+    { defer: true },
+  );
   createEffect(
     () => {
+      if (!routeActive() || (canMark !== undefined && !canMark())) return undefined;
       const c = channel();
       const number = c && !held.get().has(c.id) ? newestUnread(c) : undefined;
       // Return a primitive key so Solid skips re-running when channel and number are unchanged.
