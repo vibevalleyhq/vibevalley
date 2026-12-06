@@ -489,7 +489,7 @@ export function ToolCallCard(props: {
                       </If>
                     }
                   >
-                    {(cmd) => <TerminalBlock preview={cmd()} failed={failed()} />}
+                    {(cmd) => <TerminalBlock preview={cmd()} failed={failed()} running={running()} />}
                   </If>
                 }
               >
@@ -550,6 +550,34 @@ export function ActivityGroup(props: {
   const running = () => props.item.summary.runningCount > 0 || (props.item.trailing && props.working);
   const failed = () => props.item.summary.failedCount > 0;
   const label = computed(() => activitySummaryLabel(props.item.summary));
+  const editLineCountsByPath = computed(() => {
+    const map = new Map<string, { added: number; removed: number }>();
+    const entries = props.toolEntries;
+    if (entries === undefined) return map;
+    for (const entry of props.item.steps) {
+      const preview = entries.get(entry.step.seq)?.preview;
+      if (preview?.kind !== "edit") continue;
+      const cur = map.get(preview.path);
+      if (cur !== undefined) {
+        cur.added += preview.added;
+        cur.removed += preview.removed;
+      } else {
+        map.set(preview.path, { added: preview.added, removed: preview.removed });
+      }
+    }
+    return map;
+  });
+  const latestCommandExitCode = computed((): number | undefined => {
+    const entries = props.toolEntries;
+    if (entries === undefined) return undefined;
+    for (let i = props.item.steps.length - 1; i >= 0; i -= 1) {
+      const entry = props.item.steps[i];
+      if (entry === undefined) continue;
+      const preview = entries.get(entry.step.seq)?.preview;
+      if (preview?.kind === "command") return preview.exitCode;
+    }
+    return undefined;
+  });
   // VDP finds groups by this role (their keys come from Rust) and opens one by pressing it.
   useVdpNode({
     testId: untracked(() => `chat-activity-toggle-${props.item.key}`),
@@ -619,6 +647,9 @@ export function ActivityGroup(props: {
           <Text class={`min-w-0 flex-1 truncate font-mono text-xs ${props.item.summary.latestCommand?.failed === true ? "text-berry" : "text-muted"}`}>
             {`$ ${props.item.summary.latestCommand?.command ?? ""}`}
           </Text>
+          <If when={props.item.summary.latestCommand?.running !== true && (latestCommandExitCode() ?? 0) !== 0}>
+            <ExitChip code={latestCommandExitCode() ?? 0} />
+          </If>
           <If
             when={props.item.summary.latestCommand?.running === true}
             else={
@@ -648,6 +679,13 @@ export function ActivityGroup(props: {
                     <Icon name="edit" size={12} tone="muted" />
                   </View>
                   <Text class="min-w-0 flex-1 truncate font-mono text-xs text-muted">{hit().path}</Text>
+                  <If when={editLineCountsByPath().get(hit().path)}>
+                    {(counts) => (
+                      <If when={counts().added + counts().removed > 0}>
+                        <LineCounts added={counts().added} removed={counts().removed} />
+                      </If>
+                    )}
+                  </If>
                   <View class="shrink-0 flex-row items-center gap-0.5">
                     <ShellIconButton
                       compact

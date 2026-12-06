@@ -46,7 +46,7 @@ import { pendingNewIssue } from "../../../infra/state/issueDraft";
 import { noteHref, noteTypeLabel } from "../../note";
 import { chatSay, drafts, type Said } from "../model/composing";
 import { pinSet, reactionSet, sameMessage, sameReaction, setMark, markUnread, unreadMark } from "../model/marks";
-import { type LinkedMessage, channelLabel, linkedMessages, messagePath } from "../model/places";
+import { type LinkedMessage, HANDED_REACTION_EMOJI, channelLabel, linkedMessages, messagePath } from "../model/places";
 import { buildPromotedIssueDraft, buildPromotedNoteDraft } from "../model/promote";
 import { quickReactions, reactionOn, EmojiPopover } from "./EmojiPicker";
 
@@ -335,8 +335,6 @@ export function Embeds(props: { embeds: readonly Embed[] }) {
   );
 }
 
-const HANDED_EMOJI = "👀";
-
 /** Separates automated agent/session `👀` acks from human emoji reactions so acks render as a subtle status line. */
 function partitionReactions(reactions: readonly { readonly emoji: string; readonly by: readonly string[] }[]): {
   readonly handedBy: readonly string[];
@@ -345,7 +343,7 @@ function partitionReactions(reactions: readonly { readonly emoji: string; readon
   const handedBy: string[] = [];
   const emojis: { readonly emoji: string; readonly by: readonly string[] }[] = [];
   for (const r of reactions) {
-    if (r.emoji === HANDED_EMOJI) {
+    if (r.emoji === HANDED_REACTION_EMOJI) {
       const humans: string[] = [];
       for (const id of r.by) {
         if (isHumanParticipant(id)) {
@@ -364,42 +362,51 @@ function partitionReactions(reactions: readonly { readonly emoji: string; readon
   return { handedBy, emojis };
 }
 
-export function Reactions(props: { m: ChatMessage; names: (id: string) => string; hovered?: boolean }) {
+export function Reactions(props: {
+  m: ChatMessage;
+  names: (id: string) => string;
+  hovered?: boolean;
+  /** When supplied by the feed, limits automated `👀` receipts to the latest message each participant acked. */
+  handedBy?: readonly string[] | undefined;
+}) {
   const react = useReact();
   const split = () => partitionReactions(props.m.reactions);
+  const visibleHanded = () => props.handedBy ?? split().handedBy;
   return (
-    <View class="mt-1 mb-1 gap-1">
-      <If when={split().handedBy.length > 0}>
-        <View testID="message-handed-status" class="flex-row items-center gap-1">
-          <Icon name="check" size={11} tone="faint" />
-          <Text class="text-2xs text-faint">{t("web.channel.messages.handedTo", { names: list(split().handedBy.map(props.names)) })}</Text>
-        </View>
-      </If>
-      <If when={split().emojis.length > 0}>
-        <View class="flex-row flex-wrap gap-1">
-          <Each of={split().emojis} key={(r) => r.emoji}>
-            {(r) => {
-              const mine = () => r().by.includes(LOCAL_USER_PARTICIPANT);
-              return (
-                <View
-                  role="button"
-                  testID={`reaction-${r().emoji}`}
-                  accessibilityState={{ selected: mine() }}
-                  accessibilityLabel={`${r().emoji} ${r().by.length}`}
-                  tooltip={<Bubble text={t("web.channel.messages.reactedBy", { emoji: r().emoji, names: list(r().by.map(props.names)) })} />}
-                  onPress={() => react(props.m, r().emoji, !mine())}
-                  class={`flex-row items-center gap-1 rounded-full border px-2 py-0.5 ${mine() ? "border-accent bg-selected" : "border-line bg-page hover:bg-hover"}`}
-                >
-                  <Text class="text-xs">{r().emoji}</Text>
-                  <Text class="text-xs text-ink">{String(r().by.length)}</Text>
-                </View>
-              );
-            }}
-          </Each>
-          <AddReaction m={props.m} hovered={props.hovered === true} />
-        </View>
-      </If>
-    </View>
+    <If when={visibleHanded().length > 0 || split().emojis.length > 0}>
+      <View class="mt-1 mb-1 gap-1">
+        <If when={visibleHanded().length > 0}>
+          <View testID="message-handed-status" class="flex-row items-center gap-1">
+            <Icon name="check" size={11} tone="faint" />
+            <Text class="text-2xs text-faint">{t("web.channel.messages.handedTo", { names: list(visibleHanded().map(props.names)) })}</Text>
+          </View>
+        </If>
+        <If when={split().emojis.length > 0}>
+          <View class="flex-row flex-wrap gap-1">
+            <Each of={split().emojis} key={(r) => r.emoji}>
+              {(r) => {
+                const mine = () => r().by.includes(LOCAL_USER_PARTICIPANT);
+                return (
+                  <View
+                    role="button"
+                    testID={`reaction-${r().emoji}`}
+                    accessibilityState={{ selected: mine() }}
+                    accessibilityLabel={`${r().emoji} ${r().by.length}`}
+                    tooltip={<Bubble text={t("web.channel.messages.reactedBy", { emoji: r().emoji, names: list(r().by.map(props.names)) })} />}
+                    onPress={() => react(props.m, r().emoji, !mine())}
+                    class={`flex-row items-center gap-1 rounded-full border px-2 py-0.5 ${mine() ? "border-accent bg-selected" : "border-line bg-page hover:bg-hover"}`}
+                  >
+                    <Text class="text-xs">{r().emoji}</Text>
+                    <Text class="text-xs text-ink">{String(r().by.length)}</Text>
+                  </View>
+                );
+              }}
+            </Each>
+            <AddReaction m={props.m} hovered={props.hovered === true} />
+          </View>
+        </If>
+      </View>
+    </If>
   );
 }
 
@@ -710,7 +717,7 @@ export function EditBox(props: { m: ChatMessage; onDone: () => void }) {
         value={text()}
         onChange={(e) => text.set(e.value)}
         onSubmit={() => save()}
-        class="w-full rounded-md border border-focus bg-page px-2 py-1.5 text-base text-ink"
+        class="w-full rounded-md border border-focus bg-page px-2.5 py-1.5 text-sm text-ink"
       />
       <If when={files.length > 0}>
         <View class="mt-1 flex-row flex-wrap gap-1.5">
@@ -735,7 +742,17 @@ export function EditBox(props: { m: ChatMessage; onDone: () => void }) {
           </Each>
         </View>
       </If>
-      <Text class="mt-1 text-xs text-muted">{t("web.channel.tools.editHint")}</Text>
+      <View class="mt-1.5 flex-row items-center justify-between gap-2">
+        <Text class="min-w-0 flex-1 truncate text-xs text-muted">{t("web.channel.tools.editHint")}</Text>
+        <View class="shrink-0 flex-row items-center gap-1.5">
+          <Button size="compact" tone="quiet" testID="message-edit-cancel" onPress={done}>
+            {verb("cancel")}
+          </Button>
+          <Button size="compact" tone="primary" testID="message-edit-save" onPress={save}>
+            {verb("save")}
+          </Button>
+        </View>
+      </View>
     </View>
   );
 }

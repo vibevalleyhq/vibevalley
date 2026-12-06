@@ -38,7 +38,7 @@ export function MentionMenu(props: { readonly items: readonly MentionFileItem[];
               <View
                 role="button"
                 focusable={false}
-                testID={`chat-mention-${item().name}`}
+                testID={`chat-mention-${item().path}`}
                 accessibilityState={{ selected: i() === props.active }}
                 onPress={() => props.onPick(item())}
                 class={`h-7 flex-row items-center gap-2 rounded-md px-2 ${i() === props.active ? "bg-selected" : "hover:bg-hover"}`}

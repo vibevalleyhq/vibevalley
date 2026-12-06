@@ -347,6 +347,22 @@ export function classifyPermissionRisk(tool: string, summary?: string | null, in
   return DESTRUCTIVE_PERMISSION_RE.test(combined) ? "high" : "normal";
 }
 
+/** Partitions pending permission requests into safe-to-batch-approve items and risky/plan items that require individual review. */
+export function partitionBatchPermissions<
+  T extends { readonly tool: string; readonly summary?: string | null | undefined; readonly input?: string | null | undefined; readonly plan?: unknown },
+>(permissions: readonly T[]): { readonly safe: readonly T[]; readonly risky: readonly T[] } {
+  const safe: T[] = [];
+  const risky: T[] = [];
+  for (const perm of permissions) {
+    if (perm.plan === undefined && classifyPermissionRisk(perm.tool, perm.summary, perm.input) === "normal") {
+      safe.push(perm);
+    } else {
+      risky.push(perm);
+    }
+  }
+  return { safe, risky };
+}
+
 /** Formats a concise human-readable scope rule for `allowAlways` permission grants. */
 export function formatPermissionScope(tool: string, summary?: string | null, input?: string | null): string {
   const trimmedSummary = summary?.trim() ?? "";

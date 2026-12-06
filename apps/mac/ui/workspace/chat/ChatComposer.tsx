@@ -54,7 +54,7 @@ import { TelemetryPopover } from "./TelemetryPopover";
 /** The modes the composer offers; the others (`acceptEdits`, `readOnly`) are set elsewhere. */
 type ChatMode = "bypass" | "ask" | "plan";
 
-const CHAT_MODES: readonly ChatMode[] = ["bypass", "ask", "plan"];
+const CHAT_MODES: readonly ChatMode[] = ["ask", "bypass", "plan"];
 
 const modeWords: Record<ChatMode, { label: () => string; hint: () => string; icon: IconName }> = {
   bypass: { label: () => t("web.shell.chat.modeBypass"), hint: () => t("web.shell.chat.modeBypassHint"), icon: "bolt" },
@@ -72,6 +72,23 @@ function chatModeOf(mode: SessionPermissionMode): ChatMode {
     case "ask":
     case "acceptEdits":
       return "ask";
+  }
+}
+
+function nextChatMode(mode: SessionPermissionMode): ChatMode {
+  const cur = chatModeOf(mode);
+  const idx = CHAT_MODES.indexOf(cur);
+  return CHAT_MODES[(idx + 1) % CHAT_MODES.length] ?? "ask";
+}
+
+function permissionModeLabel(mode: SessionPermissionMode): string {
+  switch (mode) {
+    case "acceptEdits":
+      return t("web.shell.chat.modeAcceptEdits");
+    case "readOnly":
+      return t("web.shell.chat.modeReadOnly");
+    default:
+      return modeWords[chatModeOf(mode)].label();
   }
 }
 
@@ -135,6 +152,10 @@ export function ChatComposer(props: {
 }) {
   let inputRef: InputRef | undefined;
   const modelMenuOpen = signal(false);
+  const modelSearch = signal("");
+  effect(() => {
+    if (!modelMenuOpen()) modelSearch.set("");
+  });
   // The slot is fixed for the pane's life; reading it once at mount is intended.
   const dictate = untracked(() => props.dictate)?.(
     () => props.draft,
@@ -288,6 +309,13 @@ export function ChatComposer(props: {
   effect(() => {
     if (!canEscStop()) return;
     return keymap.bind("escape", () => props.onStop(), { when: "always" });
+  });
+  const canCycleMode = computed(
+    () => props.composerFocused && !slashOpen() && !mentionOpen() && !hashOpen() && !hasOpenModal() && layers.entries().length === 0,
+  );
+  effect(() => {
+    if (!canCycleMode()) return;
+    return keymap.bind("shift+tab", () => props.onSelectPermissionMode(nextChatMode(untracked(() => props.permissionMode))), { when: "always" });
   });
   effect(() => keymap.bind("cmd+l", () => inputRef?.focus(), { when: "always" }));
   const initialFocusSeq = untracked(() => props.focusSeq ?? 0);
@@ -528,7 +556,13 @@ export function ChatComposer(props: {
                     available: rt.available,
                   }));
                 });
-                const grouped = computed(() => groupRuntimeModels(props.currentModels));
+                const filteredModels = computed((): readonly RuntimeModelOption[] => {
+                  const q = modelSearch().trim().toLowerCase();
+                  if (q.length === 0) return props.currentModels;
+                  return props.currentModels.filter((m) => m.label.toLowerCase().includes(q) || m.id.toLowerCase().includes(q));
+                });
+                const grouped = computed(() => groupRuntimeModels(filteredModels()));
+                const showModelSearch = computed(() => props.currentModels.length > 4);
                 const showAgentCol = computed(() => props.sessionId.length === 0 && agentList().length > 0);
                 const pickAgent = (agent: WorkspaceAgentOption) => {
                   if (!agent.available) return;
@@ -550,9 +584,10 @@ export function ChatComposer(props: {
                                 <View
                                   role="button"
                                   testID={`chat-agent-option-${a().id}`}
+                                  accessibilityState={{ selected: active() }}
                                   disabled={!a().available}
                                   onPress={() => pickAgent(a())}
-                                  class={`flex-row items-center justify-between gap-1.5 rounded-md px-2 py-1.5 ${
+                                  class={`flex-row items-center justify-between gap-1.5 rounded-md px-2 py-1.5 focus-visible:outline-2 focus-visible:outline-focus ${
                                     !a().available ? "opacity-45" : active() ? "bg-selected" : "hover:bg-hover"
                                   }`}
                                 >
@@ -577,12 +612,36 @@ export function ChatComposer(props: {
                     </If>
 
                     <View class="w-56 shrink-0 p-1.5">
+                      <If when={showModelSearch()}>
+                        <View class="mb-1.5 flex-row items-center gap-1.5 rounded-md border border-line bg-page px-2 py-1">
+                          <Icon name="search" size={12} tone="faint" />
+                          <Input
+                            testID="chat-model-search"
+                            accessibilityLabel={t("web.shell.chat.searchModels")}
+                            placeholder={t("web.shell.chat.searchModels")}
+                            value={modelSearch()}
+                            onChange={(e) => modelSearch.set(e.value)}
+                            class="min-w-0 flex-1 text-xs text-ink placeholder:text-faint"
+                          />
+                        </View>
+                      </If>
                       <If when={grouped().direct.length === 0 && grouped().orchestrators.length === 0}>
                         <View testID="chat-models-empty" class="gap-2 px-2 py-3">
                           <Text class="text-xs text-muted">
-                            {props.modelsLoading === true ? t("web.shell.chat.loadingModels") : t("web.shell.chat.noModels")}
+                            {modelSearch().trim().length > 0
+                              ? t("web.runtime.library.noMatch")
+                              : props.modelsLoading === true
+                                ? t("web.shell.chat.loadingModels")
+                                : t("web.shell.chat.noModels")}
                           </Text>
-                          <If when={props.modelsLoading !== true && props.currentRuntime?.available === true && props.onRefreshModels !== undefined}>
+                          <If
+                            when={
+                              modelSearch().trim().length === 0 &&
+                              props.modelsLoading !== true &&
+                              props.currentRuntime?.available === true &&
+                              props.onRefreshModels !== undefined
+                            }
+                          >
                             <Button size="compact" tone="quiet" testID="chat-models-refresh" onPress={() => props.onRefreshModels?.()}>
                               {t("web.shell.chat.refreshModels")}
                             </Button>
@@ -599,11 +658,12 @@ export function ChatComposer(props: {
                                 <View
                                   role="button"
                                   testID={`chat-model-option-${m().id}`}
+                                  accessibilityState={{ selected: active() }}
                                   onPress={() => {
                                     props.onSelectModel(m().id);
                                     if (m().effortLevels.length === 0) modelMenuOpen.set(false);
                                   }}
-                                  class={`flex-row items-center justify-between gap-2 rounded-md px-2 py-1.5 ${active() ? "bg-selected" : "hover:bg-hover"}`}
+                                  class={`flex-row items-center justify-between gap-2 rounded-md px-2 py-1.5 focus-visible:outline-2 focus-visible:outline-focus ${active() ? "bg-selected" : "hover:bg-hover"}`}
                                 >
                                   <Text class="min-w-0 flex-1 truncate text-xs text-ink">{m().label}</Text>
                                   <If when={active()}>
@@ -627,11 +687,12 @@ export function ChatComposer(props: {
                                 <View
                                   role="button"
                                   testID={`chat-model-option-${item().model.id}`}
+                                  accessibilityState={{ selected: active() }}
                                   onPress={() => {
                                     props.onSelectModel(item().model.id);
                                     if (item().model.effortLevels.length === 0) modelMenuOpen.set(false);
                                   }}
-                                  class={`flex-row items-center justify-between gap-2 rounded-md px-2 py-1.5 ${active() ? "bg-selected" : "hover:bg-hover"}`}
+                                  class={`flex-row items-center justify-between gap-2 rounded-md px-2 py-1.5 focus-visible:outline-2 focus-visible:outline-focus ${active() ? "bg-selected" : "hover:bg-hover"}`}
                                 >
                                   <Text class="min-w-0 flex-1 truncate text-xs text-ink">{item().variantLabel}</Text>
                                   <If when={active()}>
@@ -655,11 +716,12 @@ export function ChatComposer(props: {
                                   <View
                                     role="button"
                                     testID={`chat-thought-level-${lvl()}`}
+                                    accessibilityState={{ selected: active() }}
                                     onPress={() => {
                                       props.onSelectEffort(lvl());
                                       modelMenuOpen.set(false);
                                     }}
-                                    class={`flex-1 items-center justify-center rounded-md px-2 py-1 ${active() ? "bg-selected" : "bg-side hover:bg-hover"}`}
+                                    class={`flex-1 items-center justify-center rounded-md px-2 py-1 focus-visible:outline-2 focus-visible:outline-focus ${active() ? "bg-selected" : "bg-side hover:bg-hover"}`}
                                   >
                                     <Text class={`text-2xs font-medium ${active() ? "text-ink" : "text-muted"}`}>{thoughtLabel(lvl())}</Text>
                                   </View>
@@ -686,11 +748,11 @@ export function ChatComposer(props: {
                 <View
                   testID="chat-permission-mode"
                   accessibilityLabel={t("web.shell.chat.permissionMode")}
-                  tooltip={<Bubble text={modeWords[chatMode()].hint()} />}
+                  tooltip={<Bubble text={`${modeWords[chatMode()].hint()} · ${t("web.shell.chat.modeCycleHint")}`} />}
                   class="h-7 shrink-0 flex-row items-center gap-1 rounded-md px-2 hover:bg-hover aria-expanded:bg-selected focus-visible:outline-2 focus-visible:outline-focus"
                 >
                   <Icon name={modeWords[chatMode()].icon} size={12} tone="faint" />
-                  <Text class="text-xs font-medium text-muted">{modeWords[chatMode()].label()}</Text>
+                  <Text class="text-xs font-medium text-muted">{permissionModeLabel(props.permissionMode)}</Text>
                   <View class="shrink-0" style={{ transform: [{ rotate: "90deg" }] }}>
                     <Icon name="expand" size={9} tone="faint" />
                   </View>

@@ -88,6 +88,13 @@ fn vv_code_block_renders_themed_spans_reacts_to_dark_and_handles_copy_and_fold()
     assert!(harness.find_test_id("code-block").is_some());
     assert!(harness.find_test_id("code-more").is_none(), "short block must not fold");
     assert!(harness.contains_text("rust"));
+    assert!(
+        harness.contains_text("rust · 3"),
+        "header should show both language and line count, got {:?}",
+        harness.all_text_strings()
+    );
+    let wrap_id = harness.find_test_id("code-wrap").expect("wrap toggle button");
+    assert!(harness.press(wrap_id), "wrap toggle must handle press");
 
     // Collect distinct span colors in light mode.
     let span_colors = |h: &TestHarness| -> HashSet<u32> {
@@ -139,6 +146,8 @@ fn regression_all_rich_ui_i18n_keys_resolve_in_zh_and_en() {
             "web.base.rich.copied",
             "web.base.rich.more",
             "web.base.rich.less",
+            "web.base.rich.wrap",
+            "web.base.rich.unwrap",
             "web.base.rich.diagram",
         ] {
             let value = vibevalley_core::i18n::t_in(lang, key, &[]);

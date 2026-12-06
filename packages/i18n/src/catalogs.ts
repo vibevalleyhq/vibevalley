@@ -614,6 +614,8 @@ export const catalogs = {
         copied: "复制了",
         more: "展开",
         less: "收起",
+        wrap: "换行",
+        unwrap: "不换行",
         lines: "{n} 行",
         diagram: "图",
         diagramFailed: "这张图画不出来：{why}",
@@ -4509,10 +4511,22 @@ export const catalogs = {
         permissionAllowOnce: "仅允许本次",
         permissionAllowSession: "本会话始终允许",
         permissionDeny: "拒绝",
+        permissionQueueCount: "待审批 {n} 项",
+        permissionAllowAllSafe: "放行安全项 ({n})",
+        permissionDenyAll: "全部拒绝",
         composerPlaceholder: "向 {runtime} 提问或下达改动任务… (Enter 发送，Shift+Enter 换行)",
         steerPlaceholder: "继续输入或补充指令…",
         queuePlaceholder: "继续输入，将在当前轮次完成后发送…",
         streamingUnread: "正在输出新内容",
+        streamingReply: "正在生成回复…",
+        copyOutput: "复制输出",
+        searchModels: "搜索模型…",
+        hashTitle: "工单与笔记",
+        branchCopied: "已复制分支名：{name}",
+        branchCopyHint: "点击复制分支名",
+        modeAcceptEdits: "自动编辑",
+        modeReadOnly: "只读",
+        modeCycleHint: "Shift+Tab 切换模式",
         send: "发送",
         steer: "插入引导",
         stop: "停止",
@@ -5355,6 +5369,8 @@ export const catalogs = {
         copied: "Copied",
         more: "Show all",
         less: "Show less",
+        wrap: "Wrap",
+        unwrap: "No wrap",
         lines: "{n} lines",
         diagram: "Diagram",
         diagramFailed: "This diagram cannot be drawn: {why}",
@@ -9401,10 +9417,22 @@ export const catalogs = {
         permissionAllowOnce: "Allow once",
         permissionAllowSession: "Allow for session",
         permissionDeny: "Deny",
+        permissionQueueCount: "{n} pending approvals",
+        permissionAllowAllSafe: "Allow {n} safe",
+        permissionDenyAll: "Deny all",
         composerPlaceholder: "Ask {runtime} or describe a change… (Enter to send, Shift+Enter for newline)",
         steerPlaceholder: "Add instructions while running…",
         queuePlaceholder: "Queue a follow-up for after this turn…",
         streamingUnread: "New output streaming",
+        streamingReply: "Generating reply…",
+        copyOutput: "Copy output",
+        searchModels: "Filter models…",
+        hashTitle: "Issues & notes",
+        branchCopied: "Copied branch: {name}",
+        branchCopyHint: "Click to copy branch name",
+        modeAcceptEdits: "Accept edits",
+        modeReadOnly: "Read-only",
+        modeCycleHint: "Shift+Tab to cycle mode",
         send: "Send",
         steer: "Steer",
         stop: "Stop",
@@ -10244,8 +10272,10 @@ export interface Messages {
   "web.base.rich.longLess": undefined;
   "web.base.rich.longMore": undefined;
   "web.base.rich.more": undefined;
+  "web.base.rich.unwrap": undefined;
   "web.base.rich.viewDiagram": undefined;
   "web.base.rich.viewSource": undefined;
+  "web.base.rich.wrap": undefined;
   "web.base.rich.zoomIn": undefined;
   "web.base.rich.zoomOut": undefined;
   "web.base.rich.zoomReset": undefined;
@@ -14038,6 +14068,8 @@ export interface Messages {
   "web.shell.chat.agent": undefined;
   "web.shell.chat.attachFile": undefined;
   "web.shell.chat.branchClean": undefined;
+  "web.shell.chat.branchCopied": { readonly name: string | number };
+  "web.shell.chat.branchCopyHint": undefined;
   "web.shell.chat.branchLastCommit": { readonly ago: string | number };
   "web.shell.chat.branchLines": { readonly added: string | number; readonly removed: string | number };
   "web.shell.chat.chooseModel": undefined;
@@ -14052,6 +14084,7 @@ export interface Messages {
   "web.shell.chat.copied": undefined;
   "web.shell.chat.copy": undefined;
   "web.shell.chat.copyMarkdown": undefined;
+  "web.shell.chat.copyOutput": undefined;
   "web.shell.chat.editMessage": undefined;
   "web.shell.chat.emptyExample1": undefined;
   "web.shell.chat.emptyExample2": undefined;
@@ -14063,6 +14096,7 @@ export interface Messages {
   "web.shell.chat.errorCategoryQuota": undefined;
   "web.shell.chat.errorCategoryRateLimit": undefined;
   "web.shell.chat.errorCategoryUnknown": undefined;
+  "web.shell.chat.hashTitle": undefined;
   "web.shell.chat.hookBlocked": { readonly hook: string | number };
   "web.shell.chat.hookFailed": { readonly hook: string | number };
   "web.shell.chat.hookNotice": undefined;
@@ -14077,13 +14111,16 @@ export interface Messages {
   "web.shell.chat.loadingModels": undefined;
   "web.shell.chat.mentionEmpty": undefined;
   "web.shell.chat.mentionTitle": undefined;
+  "web.shell.chat.modeAcceptEdits": undefined;
   "web.shell.chat.modeAsk": undefined;
   "web.shell.chat.modeAskHint": undefined;
   "web.shell.chat.modeBypass": undefined;
   "web.shell.chat.modeBypassHint": undefined;
+  "web.shell.chat.modeCycleHint": undefined;
   "web.shell.chat.modeFailed": { readonly why: string | number };
   "web.shell.chat.modePlan": undefined;
   "web.shell.chat.modePlanHint": undefined;
+  "web.shell.chat.modeReadOnly": undefined;
   "web.shell.chat.model": undefined;
   "web.shell.chat.noModels": undefined;
   "web.shell.chat.nonImageDropped": { readonly name: string | number };
@@ -14091,14 +14128,17 @@ export interface Messages {
   "web.shell.chat.orchestrator": undefined;
   "web.shell.chat.pasteFailed": { readonly why: string | number };
   "web.shell.chat.pastedImage": undefined;
+  "web.shell.chat.permissionAllowAllSafe": { readonly n: string | number };
   "web.shell.chat.permissionAllowOnce": undefined;
   "web.shell.chat.permissionAllowSession": undefined;
   "web.shell.chat.permissionAllowed": undefined;
   "web.shell.chat.permissionBadge": undefined;
   "web.shell.chat.permissionDenied": undefined;
   "web.shell.chat.permissionDeny": undefined;
+  "web.shell.chat.permissionDenyAll": undefined;
   "web.shell.chat.permissionDenyReasonPlaceholder": undefined;
   "web.shell.chat.permissionMode": undefined;
+  "web.shell.chat.permissionQueueCount": { readonly n: string | number };
   "web.shell.chat.permissionRiskHigh": undefined;
   "web.shell.chat.permissionScopeHint": { readonly scope: string | number };
   "web.shell.chat.planApprove": undefined;
@@ -14118,6 +14158,7 @@ export interface Messages {
   "web.shell.chat.runtimeReady": undefined;
   "web.shell.chat.runtimeUnavailable": undefined;
   "web.shell.chat.runtimesFailed": { readonly why: string | number };
+  "web.shell.chat.searchModels": undefined;
   "web.shell.chat.send": undefined;
   "web.shell.chat.sendDisabledEmpty": undefined;
   "web.shell.chat.sendDisabledSending": undefined;
@@ -14135,6 +14176,7 @@ export interface Messages {
   "web.shell.chat.steerTag": undefined;
   "web.shell.chat.stop": undefined;
   "web.shell.chat.stopFailed": { readonly why: string | number };
+  "web.shell.chat.streamingReply": undefined;
   "web.shell.chat.streamingUnread": undefined;
   "web.shell.chat.subagentPrompt": undefined;
   "web.shell.chat.subagentResult": undefined;

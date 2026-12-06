@@ -101,8 +101,8 @@ export function TelemetryPopover(props: {
             }
             accessibilityLabel={props.open ? t("web.shell.chat.telemetryHide") : t("web.shell.chat.telemetryDetails")}
             accessibilityState={{ expanded: props.open }}
-            class={`size-5 shrink-0 items-center justify-center rounded-full hover:bg-hover/60 focus-visible:outline-2 focus-visible:outline-focus ${
-              props.open ? "bg-selected opacity-100" : telemetryWarn() ? "opacity-90 hover:opacity-100" : "opacity-55 hover:opacity-100"
+            class={`size-7 shrink-0 items-center justify-center rounded-full hover:bg-hover/60 focus-visible:outline-2 focus-visible:outline-focus ${
+              props.open ? "bg-selected opacity-100" : telemetryWarn() ? "opacity-95 hover:opacity-100" : "opacity-75 hover:opacity-100"
             }`}
           >
             <Canvas

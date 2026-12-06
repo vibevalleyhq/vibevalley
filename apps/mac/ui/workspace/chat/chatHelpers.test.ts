@@ -21,10 +21,12 @@ import {
   mentionQuery,
   parseFileLineUrl,
   parseRetryAfterSeconds,
+  partitionBatchPermissions,
   prioritizeMentionFiles,
   removeDraftPart,
   saveChatDraft,
 } from "./chatHelpers";
+import { terminalOutputText } from "./ToolPreviews";
 
 describe("classifyChatError & parseRetryAfterSeconds", () => {
   test("classifies rate limit, quota, network, model, and other errors", () => {
@@ -198,5 +200,29 @@ describe("prioritizeMentionFiles & draft inline parts", () => {
     expect(classifyPermissionRisk("Bash", "git status")).toBe("normal");
     expect(formatPermissionScope("Bash", "git status")).toBe("Bash (git status)");
     expect(formatPermissionScope("Edit", undefined, JSON.stringify({ file_path: "apps/mac/ui/ChatPane.tsx" }))).toBe("Edit (apps/mac/ui/ChatPane.tsx)");
+  });
+
+  test("partitionBatchPermissions excludes destructive commands and plan approvals from safe batch allow", () => {
+    const { safe, risky } = partitionBatchPermissions([
+      { tool: "Read", summary: "src/lib.rs" },
+      { tool: "Bash", summary: "rm -rf /tmp/build" },
+      { tool: "ExitPlanMode", plan: "# Plan" },
+      { tool: "Bash", input: JSON.stringify({ command: "cargo test" }) },
+    ]);
+    expect(safe.map((p) => p.tool)).toEqual(["Read", "Bash"]);
+    expect(risky.map((p) => p.tool)).toEqual(["Bash", "ExitPlanMode"]);
+  });
+
+  test("terminalOutputText flattens multi-span ANSI lines into plain copyable text", () => {
+    const out = terminalOutputText([
+      {
+        spans: [
+          { text: "ok ", color: "green", bold: false, dim: false },
+          { text: "3 passed", bold: true, dim: false },
+        ],
+      },
+      { spans: [{ text: "done", dim: true, bold: false }] },
+    ]);
+    expect(out).toBe("ok 3 passed\ndone");
   });
 });

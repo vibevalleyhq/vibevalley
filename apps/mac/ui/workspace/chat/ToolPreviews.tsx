@@ -1,4 +1,4 @@
-import { effect, Scroll, Text, untracked, View } from "nsh";
+import { computed, effect, Scroll, Text, untracked, View, type ScrollRef } from "nsh";
 import { DiffView } from "nsh/base";
 
 import { t } from "@vibevalley/i18n";
@@ -114,8 +114,23 @@ export function CopyTextButton(props: { text: string; label?: string | undefined
   );
 }
 
+/** Flattens structured ANSI terminal lines back into plain copyable text. */
+export function terminalOutputText(lines: readonly TerminalLine[]): string {
+  return lines.map((line) => line.spans.map((span) => span.text).join("")).join("\n");
+}
+
 /** A shell command as a terminal: the command line, then what it printed in its colours. */
-export function TerminalBlock(props: { preview: CommandPreview; failed: boolean }) {
+export function TerminalBlock(props: { preview: CommandPreview; failed: boolean; running?: boolean | undefined }) {
+  let scrollRef: ScrollRef | undefined;
+  let pinnedToBottom = true;
+  const plainOutput = computed(() => terminalOutputText(props.preview.output));
+  const hasOutput = computed(() => props.preview.output.length > 0);
+  effect(() => {
+    const lineCount = props.preview.output.length;
+    if (props.running === true && lineCount > 0 && pinnedToBottom) {
+      queueMicrotask(() => scrollRef?.scrollTo({ y: 1_000_000, animated: false }));
+    }
+  });
   return (
     <View testID="chat-tool-terminal" class={`gap-1 rounded-md border px-2 py-1.5 ${props.failed ? "border-berry" : "border-line"} bg-code-bg`}>
       <If when={props.preview.command.length > 0}>
@@ -130,10 +145,23 @@ export function TerminalBlock(props: { preview: CommandPreview; failed: boolean 
       <If when={props.preview.hiddenLines > 0}>
         <Text class="text-2xs text-faint tabular-nums">{t("web.shell.chat.toolHiddenLines", { n: props.preview.hiddenLines })}</Text>
       </If>
-      <If when={props.preview.output.length > 0}>
-        <Scroll testID="chat-tool-terminal-output" class="max-h-60" contentClass="gap-0">
-          <TerminalLines lines={props.preview.output} />
-        </Scroll>
+      <If when={hasOutput()}>
+        <View class={`flex-row items-start gap-1.5 ${props.preview.command.length > 0 ? "border-t border-line/60 pt-1" : ""}`}>
+          <Scroll
+            ref={(el) => {
+              scrollRef = el;
+            }}
+            testID="chat-tool-terminal-output"
+            onScroll={(e) => {
+              pinnedToBottom = e.contentSize.height - e.size.height - e.offset.y <= 24;
+            }}
+            class="max-h-60 min-w-0 flex-1"
+            contentClass="gap-0"
+          >
+            <TerminalLines lines={props.preview.output} />
+          </Scroll>
+          <CopyTextButton testID="chat-tool-terminal-copy-output" text={plainOutput()} label={t("web.shell.chat.copyOutput")} />
+        </View>
       </If>
     </View>
   );

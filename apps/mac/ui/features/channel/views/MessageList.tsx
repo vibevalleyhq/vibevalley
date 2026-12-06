@@ -37,7 +37,7 @@ import { RunSteps } from "../../agent";
 import { NoteCard } from "../../note";
 import { chatSay, editingId, pendingLines, prefillComposer, setEditingId } from "../model/composing";
 import { useMarkedFollowed, useMarkRead } from "../model/marks";
-import { feedOf, firstUnreadId, orchestratorTyping, messagePath, chatPath, parentAt, unreadIn } from "../model/places";
+import { feedOf, firstUnreadId, latestHandedByMessage, orchestratorTyping, messagePath, chatPath, parentAt, unreadIn } from "../model/places";
 import { Attachments, EditBox, Embeds, handleChannelGenUiAction, LinkedMessages, MessageBody, MessageTools, Reactions, ReplyQuote } from "./MessageParts";
 import { Dot, PhaseGlyph, SenderFace, ThinkingDots, phaseDot, sessionPhaseText, dutyShort, runtimeLabel } from "./presence";
 
@@ -159,6 +159,7 @@ export function MessageList(props: {
         )
       : feedOf(collab()?.chat, said().messages),
   );
+  const handedByMessage = computed(() => (searching() ? undefined : latestHandedByMessage(items().map((it) => it.message))));
   const hitAddressById = computed(() => {
     const list = hits();
     if (!list || list.length === 0) return undefined;
@@ -218,8 +219,10 @@ export function MessageList(props: {
   };
   const toLatest = () => log?.scrollToEnd({ animated: true });
 
+  const measureClass = "mx-auto w-full max-w-3xl px-4";
+
   const header = () => (
-    <View class="w-full px-4 pt-3">
+    <View class={`${measureClass} pt-3`}>
       <If when={items().length > 0 || searching()}>
         <View class="items-center pb-2">
           <If
@@ -274,7 +277,7 @@ export function MessageList(props: {
   );
 
   const footer = () => (
-    <View class="w-full px-4 pb-4">
+    <View class={`${measureClass} pb-4`}>
       <If when={!searching()}>
         <PendingLines channel={id()} messages={said().messages} />
       </If>
@@ -312,7 +315,7 @@ export function MessageList(props: {
         footer={footer()}
       >
         {(item) => (
-          <View class="w-full px-4">
+          <View class={measureClass}>
             <FeedRow
               item={item()}
               here={id()}
@@ -321,6 +324,7 @@ export function MessageList(props: {
               inChannel={props.channel?.type === "channel"}
               surface={props.surface}
               where={addressOf(item().message)}
+              handedBy={handedByMessage()?.get(item().message.id) ?? (searching() ? undefined : [])}
               onJump={
                 searching()
                   ? () => {
@@ -364,6 +368,7 @@ function FeedRow(props: {
   inChannel: boolean;
   surface?: "page" | "side" | undefined;
   where: string | undefined;
+  handedBy?: readonly string[] | undefined;
   onJump: (() => void) | undefined;
 }) {
   const m = () => props.item.message;
@@ -383,6 +388,7 @@ function FeedRow(props: {
             inChannel={props.inChannel}
             surface={props.surface}
             where={props.where}
+            handedBy={props.handedBy}
             onJump={props.onJump}
           />
         }
@@ -609,6 +615,7 @@ function MessageRow(props: {
   replyChannel?: string | undefined;
   surface?: "page" | "side" | undefined;
   where?: string | undefined;
+  handedBy?: readonly string[] | undefined;
   onJump?: (() => void) | undefined;
 }) {
   const rowHovered = signal(false);
@@ -711,7 +718,7 @@ function MessageRow(props: {
       <If when={props.m.deleted === undefined && props.m.text !== "" ? props.m.text : undefined}>{(text) => <LinkedMessages text={text()} />}</If>
       <If when={props.m.deleted === undefined && props.m.embeds.length > 0 ? props.m.embeds : undefined}>{(embeds) => <Embeds embeds={embeds()} />}</If>
       <If when={props.m.reactions.length > 0}>
-        <Reactions m={props.m} names={nameOf} hovered={rowHovered()} />
+        <Reactions m={props.m} names={nameOf} hovered={rowHovered()} handedBy={props.handedBy} />
       </If>
       <If when={props.m.spent && props.m.kind === "report" ? props.m.spent : undefined}>
         {(spent) => (
