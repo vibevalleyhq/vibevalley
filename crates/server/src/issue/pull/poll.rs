@@ -22,7 +22,7 @@ async fn settle_pull_state(pulls: &Pull, row: &PullRecord, state: PullRequestSta
     if state == PullRequestState::Open {
         return;
     }
-    if let Err(err) = pulls.set_state(&row.id, state, pulls.ctx.now()).await {
+    if let Err(err) = pulls.set_state(&row.id, state, pulls.env.now()).await {
         tracing::warn!(pull_id = %row.id, state = ?state, error = %err, "pull.poll failed to persist settled PR state");
         return;
     }
@@ -316,7 +316,7 @@ impl KnownPollState {
 }
 
 async fn poll_one(pulls: &Pull, row: &PullRecord, remote: &str, current: GitHubPullSnapshot) {
-    let at = pulls.ctx.now();
+    let at = pulls.env.now();
     let linked_open = match (row.issue_id.as_deref(), pulls.board.as_ref()) {
         (Some(id), Some(board)) => board.issue(id).await.ok().flatten().filter(|issue| !issue.status.is_closed()),
         _ => None,
@@ -350,7 +350,7 @@ impl Pull {
         let interval = Duration::from_secs(if secs > 0 { secs } else { DEFAULT_POLL_SECONDS });
         let weak = Arc::downgrade(self);
         let span = tracing::debug_span!("pull.poll", interval_secs = interval.as_secs());
-        let scheduled = self.ctx.schedule().every("pull.poll", interval).instrument(span).spawn(move || {
+        let scheduled = self.env.schedule().every("pull.poll", interval).instrument(span).spawn(move || {
             let weak = weak.clone();
             async move {
                 let Some(p) = weak.upgrade() else { return false };

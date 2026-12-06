@@ -252,6 +252,99 @@ impl Board {
             .is_some_and(|p| p.is_external)
     }
 
+    async fn prepare_move_locked(
+        &self,
+        issue_id: &str,
+        to: IssueStatus,
+        words: Option<&str>,
+        seen: Option<&vibevalley_protocol::ReviewRevision>,
+    ) -> Result<(Issue, Move)> {
+        let _work = self.work.lock().await;
+        let issue = self.stored(issue_id).await?;
+        Self::verify_approval(&issue, to, seen)?;
+        let mv = match status_move(&issue, to).map_err(BoardError::Refused)? {
+            // An external agent runs outside VibeValley: the issue only changes lane.
+            Move::Start if self.assigned_external(&issue) => Move::Track,
+            mv => mv,
+        };
+        match mv {
+            Move::Start => {
+                if let Some(agent) = issue.assigned_agent() {
+                    self.execution.check_agent(agent)?;
+                }
+                if issue.mandate.is_paused() {
+                    self.change(&issue.id, IssueChange::Resumed).await?;
+                }
+                if let Some(w) = words {
+                    self.record_pre_hire_words(&issue, w, None).await?;
+                }
+                self.change(&issue.id, IssueChange::Queued).await?;
+            }
+            Move::Unqueue => {
+                if issue.queued_at.is_some() {
+                    self.change(&issue.id, IssueChange::Unqueued).await?;
+                }
+                if issue.status != IssueStatus::Backlog {
+                    let mut unqueued = self.stored(&issue.id).await?;
+                    let prev_status = unqueued.status;
+                    unqueued.status = IssueStatus::Backlog;
+                    unqueued.queued_at = None;
+                    unqueued.reviewed_at = None;
+                    self.state.put_issues(&[unqueued]).await?;
+                    self.record_status_activity(&issue.id, prev_status, IssueStatus::Backlog, ActorRef::self_user(), self.ctx.now())
+                        .await;
+                }
+            }
+            Move::Round | Move::Reopen => {
+                let required = mv == Move::Reopen || issue.stage.state == StageKind::Reviewing;
+                if words.is_none() && required {
+                    return Err(BoardError::WordsRequired);
+                }
+                self.room_for_round(&issue).await?;
+                self.change(&issue.id, IssueChange::Reopened).await?;
+            }
+            Move::Revive => {
+                let prev_status = issue.status;
+                let mut revived = issue.clone();
+                revived.status = IssueStatus::Backlog;
+                revived.closed_at = None;
+                revived.canceled = None;
+                revived.delivered = None;
+                revived.queued_at = None;
+                revived.reviewed_at = None;
+                self.state.put_issues(&[revived]).await?;
+                if prev_status != IssueStatus::Backlog {
+                    let at = self.ctx.now();
+                    self.record_status_activity(&issue.id, prev_status, IssueStatus::Backlog, ActorRef::self_user(), at)
+                        .await;
+                }
+            }
+            Move::Track | Move::Complete | Move::Cancel | Move::Drop => {}
+        }
+        Ok((issue, mv))
+    }
+
+    async fn track_issue_status(&self, issue: &Issue, to: IssueStatus) -> Result<()> {
+        if let Some(s) = self.on_board(issue).await {
+            self.execution.dismiss_session(&s.id, None).await?;
+        }
+        let _work = self.work.lock().await;
+        let mut tracked = self.stored(&issue.id).await?;
+        let prev_status = tracked.status;
+        tracked.status = to;
+        tracked.queued_at = None;
+        tracked.closed_at = None;
+        tracked.delivered = None;
+        tracked.canceled = None;
+        tracked.reviewed_at = (to == IssueStatus::InReview).then(|| self.ctx.now());
+        self.state.put_issues(&[tracked]).await?;
+        if prev_status != to {
+            let at = self.ctx.now();
+            self.record_status_activity(&issue.id, prev_status, to, ActorRef::self_user(), at).await;
+        }
+        Ok(())
+    }
+
     pub fn move_with_receipt<'a>(
         &'a self,
         reference: &'a str,
@@ -264,72 +357,7 @@ impl Board {
             let initial = self.stored(reference).await?;
             let issue_guard = self.issue_lock(&initial.id).await;
             let words = words.map(str::trim).filter(|w| !w.is_empty()).map(String::from);
-            let (issue, mv) = {
-                let _work = self.work.lock().await;
-                let issue = self.stored(&initial.id).await?;
-                Self::verify_approval(&issue, to, seen)?;
-                let mv = match status_move(&issue, to).map_err(BoardError::Refused)? {
-                    // An external agent runs outside VibeValley: the issue only changes lane.
-                    Move::Start if self.assigned_external(&issue) => Move::Track,
-                    mv => mv,
-                };
-                match mv {
-                    Move::Start => {
-                        if let Some(agent) = issue.assigned_agent() {
-                            self.execution.check_agent(agent)?;
-                        }
-                        if issue.mandate.is_paused() {
-                            self.change(&issue.id, IssueChange::Resumed).await?;
-                        }
-                        if let Some(w) = &words {
-                            self.record_pre_hire_words(&issue, w, None).await?;
-                        }
-                        self.change(&issue.id, IssueChange::Queued).await?;
-                    }
-                    Move::Unqueue => {
-                        if issue.queued_at.is_some() {
-                            self.change(&issue.id, IssueChange::Unqueued).await?;
-                        }
-                        if issue.status != IssueStatus::Backlog {
-                            let mut unqueued = self.stored(&issue.id).await?;
-                            let prev_status = unqueued.status;
-                            unqueued.status = IssueStatus::Backlog;
-                            unqueued.queued_at = None;
-                            unqueued.reviewed_at = None;
-                            self.state.put_issues(&[unqueued]).await?;
-                            self.record_status_activity(&issue.id, prev_status, IssueStatus::Backlog, ActorRef::self_user(), self.ctx.now())
-                                .await;
-                        }
-                    }
-                    Move::Round | Move::Reopen => {
-                        let required = mv == Move::Reopen || issue.stage.state == StageKind::Reviewing;
-                        if words.is_none() && required {
-                            return Err(BoardError::WordsRequired);
-                        }
-                        self.room_for_round(&issue).await?;
-                        self.change(&issue.id, IssueChange::Reopened).await?;
-                    }
-                    Move::Revive => {
-                        let prev_status = issue.status;
-                        let mut revived = issue.clone();
-                        revived.status = IssueStatus::Backlog;
-                        revived.closed_at = None;
-                        revived.canceled = None;
-                        revived.delivered = None;
-                        revived.queued_at = None;
-                        revived.reviewed_at = None;
-                        self.state.put_issues(&[revived]).await?;
-                        if prev_status != IssueStatus::Backlog {
-                            let at = self.ctx.now();
-                            self.record_status_activity(&issue.id, prev_status, IssueStatus::Backlog, ActorRef::self_user(), at)
-                                .await;
-                        }
-                    }
-                    Move::Track | Move::Complete | Move::Cancel | Move::Drop => {}
-                }
-                (issue, mv)
-            };
-
+            let (issue, mv) = self.prepare_move_locked(&initial.id, to, words.as_deref(), seen).await?;
             match mv {
                 Move::Start => {
                     self.send_for_issue(&issue.id, None, RunTriggerKind::Issue).await?;
@@ -339,23 +367,7 @@ impl Board {
                     self.send_for_issue(&issue.id, Some(round_words), RunTriggerKind::Comment).await?;
                 }
                 Move::Track => {
-                    if let Some(s) = self.on_board(&issue).await {
-                        self.execution.dismiss_session(&s.id, None).await?;
-                    }
-                    let _work = self.work.lock().await;
-                    let mut tracked = self.stored(&issue.id).await?;
-                    let prev_status = tracked.status;
-                    tracked.status = to;
-                    tracked.queued_at = None;
-                    tracked.closed_at = None;
-                    tracked.delivered = None;
-                    tracked.canceled = None;
-                    tracked.reviewed_at = (to == IssueStatus::InReview).then(|| self.ctx.now());
-                    self.state.put_issues(&[tracked]).await?;
-                    if prev_status != to {
-                        let at = self.ctx.now();
-                        self.record_status_activity(&issue.id, prev_status, to, ActorRef::self_user(), at).await;
-                    }
+                    self.track_issue_status(&issue, to).await?;
                 }
                 Move::Complete => {
                     self.complete_for_issue(&issue, delivery_receipt).await?;

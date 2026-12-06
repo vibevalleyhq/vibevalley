@@ -130,7 +130,12 @@ mod tests {
             Arc::new(Http),
             Arc::new(PublicDownload),
         ));
-        let storage = Storage::open(&home, ctx.clone()).await.unwrap();
+        let storage = Storage::open(
+            &home,
+            crate::storage::StorageEnv::new(ctx.service.clone(), ctx.clock.clone(), ctx.task.clone(), ctx.supervisor.clone()),
+        )
+        .await
+        .unwrap();
         let channel = crate::channel::open_chat(ctx.clone(), storage, false).await.unwrap();
         let repo = Repo::open(&work_root, 2).await.unwrap();
         let cfg = RuntimeConfig {

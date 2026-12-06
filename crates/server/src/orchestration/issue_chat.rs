@@ -518,7 +518,12 @@ mod tests {
             http.clone(),
             http,
         ));
-        let storage = Storage::open(dir, ctx.clone()).await.unwrap();
+        let storage = Storage::open(
+            dir,
+            crate::storage::StorageEnv::new(ctx.service.clone(), ctx.clock.clone(), ctx.task.clone(), ctx.supervisor.clone()),
+        )
+        .await
+        .unwrap();
         let channel = crate::channel::open_chat(ctx.clone(), storage, false).await.unwrap();
         let board = Board::open_standalone(ctx.clone(), Arc::new(v_oar::Registry::new()), BoardConfig::under(dir))
             .await

@@ -5,7 +5,7 @@ pub mod lan;
 mod service;
 pub mod tailscale;
 
-pub use service::{Remote, default_remote_port};
+pub use service::{Remote, RemoteEnv, default_remote_port};
 
 #[cfg(test)]
 mod tests;

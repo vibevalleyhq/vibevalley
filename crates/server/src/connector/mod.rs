@@ -7,6 +7,7 @@
 
 pub mod adapter;
 pub mod bridge;
+mod bridge_worker;
 mod feishu;
 mod qq;
 pub mod render;

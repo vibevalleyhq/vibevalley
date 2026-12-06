@@ -34,4 +34,4 @@ pub use pull::{
     UpsertPullInput, actions_job_of, checks_fingerprint, checks_verdict, hosted_origin,
 };
 pub use store::{IssueState, Opened, Step};
-pub use types::{BoardConfig, BoardError, IssueChange, Result};
+pub use types::{BoardConfig, BoardError, IssueChange, IssueEnv, Result};

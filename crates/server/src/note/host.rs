@@ -219,7 +219,12 @@ mod tests {
             storage_backend: None,
         })
         .await;
-        let storage = Storage::open(&home, ctx.clone()).await.unwrap();
+        let storage = Storage::open(
+            &home,
+            crate::storage::StorageEnv::new(ctx.service.clone(), ctx.clock.clone(), ctx.task.clone(), ctx.supervisor.clone()),
+        )
+        .await
+        .unwrap();
         let note = Manager::open(ctx.clone(), setting, storage).await.unwrap();
         note.set_stream_batch_window(Duration::ZERO);
 

@@ -24,8 +24,8 @@ use v_core::sync::{KeyLock, KeyLockGuard, Mutex, RwLock};
 use vibevalley_protocol::{AppliedIssue, Issue};
 
 use super::execution_port::{IssueAfterRoundHook, IssueExecutionPort};
-use super::store::{BoardConfig, IssueState};
-use crate::context::{AsyncRequestKeys, Context};
+use super::store::{BoardConfig, IssueEnv, IssueState};
+use crate::context::AsyncRequestKeys;
 use crate::repo::Repo;
 use crate::storage::Storage;
 
@@ -40,7 +40,7 @@ pub use types::{NewIssue, Sent};
 
 /// Issue board domain service.
 pub struct Board {
-    pub(super) ctx: Arc<Context>,
+    pub(super) ctx: Arc<IssueEnv>,
     pub(super) state: Arc<IssueState>,
     pub(super) config: BoardConfig,
     pub(super) execution: Arc<dyn IssueExecutionPort>,

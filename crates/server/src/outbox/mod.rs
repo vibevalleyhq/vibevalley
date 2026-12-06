@@ -15,7 +15,8 @@ pub use v_core::queue::outbox::OutboxDeadLetter;
 use v_core::queue::outbox::{DEFAULT_OUTBOX_LEASE_MS, OutboxRetryPolicy};
 use v_core::queue::outbox::{OutboxDispatcher, OutboxDispatcherConfig, OutboxStore};
 pub use vibevalley_core::events::{
-    OUTBOX_CRON_DUE, OUTBOX_ISSUE_EPISODE, OUTBOX_SESSION_REMEMBER, OUTBOX_SESSION_REPORTED, OutboxCronDue, OutboxEvent, OutboxSessionReported,
+    OUTBOX_CRON_DUE, OUTBOX_ISSUE_EPISODE, OUTBOX_ISSUE_SETTLED, OUTBOX_SESSION_REMEMBER, OUTBOX_SESSION_REPORTED, OutboxCronDue, OutboxEvent,
+    OutboxIssueSettled, OutboxSessionReported,
 };
 use vibevalley_protocol::ApiError;
 

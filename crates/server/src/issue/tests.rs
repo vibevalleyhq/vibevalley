@@ -82,7 +82,12 @@ async fn issue_attachments_create_update_closed_rejection_and_brief_paths() {
 
     let dir = tempfile::tempdir().unwrap();
     let ctx = Context::test_in(dir.path()).await;
-    let storage = crate::storage::Storage::open(dir.path(), ctx.clone()).await.unwrap();
+    let storage = crate::storage::Storage::open(
+        dir.path(),
+        crate::storage::StorageEnv::new(ctx.service.clone(), ctx.clock.clone(), ctx.task.clone(), ctx.supervisor.clone()),
+    )
+    .await
+    .unwrap();
     let cfg = BoardConfig::under(dir.path());
     let drivers = Arc::new(crate::agent::runtime::RuntimeDriver {
         registry: Arc::new(Registry::new()),
@@ -1125,9 +1130,20 @@ async fn work_item_board_runs_crud_status_and_assignment_without_runtime() {
     let ctx = Context::test_in(dir.path()).await;
 
     // Opened via `Board::open_work_item_board` with ZERO Runtime / SessionEngine.
-    let board = Board::open_work_item_board(ctx.clone(), BoardConfig::under(dir.path()), None, None)
-        .await
-        .unwrap();
+    let board = Board::open_work_item_board(
+        Arc::new(crate::issue::IssueEnv::new(
+            ctx.service.clone(),
+            ctx.live.clone(),
+            ctx.outbox.clone(),
+            ctx.feed.clone(),
+            ctx.clock.clone(),
+        )),
+        BoardConfig::under(dir.path()),
+        None,
+        None,
+    )
+    .await
+    .unwrap();
 
     // 1. Create with an assigned agent -> Backlog.
     let created = board
@@ -1189,9 +1205,20 @@ async fn issue_property_and_status_changes_persist_in_timeline() {
 
     let dir = tempfile::tempdir().unwrap();
     let ctx = Context::test_in(dir.path()).await;
-    let board = Board::open_work_item_board(ctx.clone(), BoardConfig::under(dir.path()), None, None)
-        .await
-        .unwrap();
+    let board = Board::open_work_item_board(
+        Arc::new(crate::issue::IssueEnv::new(
+            ctx.service.clone(),
+            ctx.live.clone(),
+            ctx.outbox.clone(),
+            ctx.feed.clone(),
+            ctx.clock.clone(),
+        )),
+        BoardConfig::under(dir.path()),
+        None,
+        None,
+    )
+    .await
+    .unwrap();
 
     let parent = board
         .create(NewIssue {

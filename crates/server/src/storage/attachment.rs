@@ -16,8 +16,9 @@ use v_core::storage::{StageError, StageLimits, StagingArea, is_sha256_hex};
 use vibevalley_core::i18n::t;
 use vibevalley_protocol::{ApiError, Attachment, AttachmentFile, AttachmentImportPathInput, AttachmentUpload, BizCode};
 
+use super::StorageEnv;
 use super::backend::{LocalFsBackend, StorageBackend, StorageKind};
-use crate::context::{Context, internal};
+use crate::context::internal;
 use v_core::task::{blocking, try_blocking};
 
 /// Maximum uploaded attachment size (25 MB).
@@ -30,7 +31,7 @@ pub struct AttachmentStorage {
     /// cache directory (`<home>/.cache/storage/attachments` for remote/memory backends).
     cache_root: PathBuf,
     backend: Arc<dyn StorageBackend>,
-    ctx: Arc<Context>,
+    env: StorageEnv,
 }
 
 fn attachment_key(id: &str) -> String {
@@ -168,17 +169,17 @@ async fn read_header_prefix(path: &Path, buf: &mut [u8; 16]) -> Result<usize, Ap
 }
 
 impl AttachmentStorage {
-    pub fn open(home: &Path, ctx: Arc<Context>) -> Arc<Self> {
+    pub fn open(home: &Path, env: StorageEnv) -> Arc<Self> {
         let backend: Arc<dyn StorageBackend> = Arc::new(LocalFsBackend::new(home));
-        Self::open_with_backend(home, backend, ctx)
+        Self::open_with_backend(home, backend, env)
     }
 
-    pub fn open_with_backend(home: &Path, backend: Arc<dyn StorageBackend>, ctx: Arc<Context>) -> Arc<Self> {
+    pub fn open_with_backend(home: &Path, backend: Arc<dyn StorageBackend>, env: StorageEnv) -> Arc<Self> {
         let cache_root = match backend.local_path("attachments/_probe").and_then(|p| p.parent().map(Path::to_path_buf)) {
             Some(dir) => dir,
             None => home.join(".cache").join("storage").join("attachments"),
         };
-        Arc::new(Self { cache_root, backend, ctx })
+        Arc::new(Self { cache_root, backend, env })
     }
 
     pub fn backend(&self) -> &Arc<dyn StorageBackend> {
@@ -338,10 +339,10 @@ impl AttachmentStorage {
         } else {
             given_type.trim()
         };
-        self.ctx
+        self.env
             .service
             .storage
-            .insert_attachment(id, name, kind, size, self.ctx.now())
+            .insert_attachment(id, name, kind, size, self.env.now())
             .await
             .map_err(internal)?;
         Ok(Attachment {
@@ -355,7 +356,7 @@ impl AttachmentStorage {
     }
 
     pub async fn by_id(&self, id: &str) -> Result<Option<Attachment>, ApiError> {
-        self.ctx.service.storage.find_attachment(id).await.map_err(internal)
+        self.env.service.storage.find_attachment(id).await.map_err(internal)
     }
 
     /// Resolves a deduplicated ordered list of attachment ids; fails if any id is missing.
@@ -363,7 +364,7 @@ impl AttachmentStorage {
         if ids.is_empty() {
             return Ok(Vec::new());
         }
-        let map = self.ctx.service.storage.find_attachments_map(ids).await.map_err(internal)?;
+        let map = self.env.service.storage.find_attachments_map(ids).await.map_err(internal)?;
         let mut out: Vec<Attachment> = Vec::with_capacity(ids.len());
         for id in ids {
             if out.iter().any(|a| &a.id == id) {
@@ -512,11 +513,15 @@ fn file_too_big() -> ApiError {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::context::Context;
 
     async fn test_storage() -> (tempfile::TempDir, Arc<Context>, Arc<AttachmentStorage>) {
         let dir = tempfile::tempdir().expect("tempdir");
         let ctx = Context::test_in(dir.path()).await;
-        let files = AttachmentStorage::open(dir.path(), ctx.clone());
+        let files = AttachmentStorage::open(
+            dir.path(),
+            StorageEnv::new(ctx.service.clone(), ctx.clock.clone(), ctx.task.clone(), ctx.supervisor.clone()),
+        );
         (dir, ctx, files)
     }
 

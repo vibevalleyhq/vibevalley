@@ -8,11 +8,12 @@ use v_core::sync::{KeyLock, Mutex, RwLock};
 use vibevalley_protocol::SliceBundle;
 
 use super::super::execution_port::{IssueAfterRoundHook, IssueExecutionPort, NoopIssueExecutionPort};
-use super::super::store::{BoardConfig, BoardError, IssueState, Result};
+use super::super::store::{BoardConfig, BoardError, IssueEnv, IssueState, Result};
 use super::super::types::board_io;
 use super::{Board, TriageStore};
-use crate::context::{AsyncRequestKeys, Context};
+use crate::context::AsyncRequestKeys;
 use crate::repo::Repo;
+use crate::service::Service;
 use crate::storage::Storage;
 
 impl Board {
@@ -24,32 +25,32 @@ impl Board {
 
     /// Returns issue ids that currently hold a persisted human pause so boot
     /// session recovery skips auto-resuming them.
-    pub async fn paused_issue_ids(ctx: &Context) -> Result<HashSet<String>> {
-        let issues = ctx.service.issue.all().await?;
+    pub async fn paused_issue_ids(service: &Service) -> Result<HashSet<String>> {
+        let issues = service.issue.all().await?;
         Ok(issues.into_iter().filter(|i| i.mandate.is_paused()).map(|i| i.id).collect())
     }
 
     /// Opens a pure work-item [`Board`] backed by an arbitrary [`IssueExecutionPort`]
     /// without requiring a [`crate::agent::runtime::Runtime`] or `SessionEngine`.
     pub async fn open_with_port(
-        ctx: Arc<Context>,
+        env: Arc<IssueEnv>,
         config: BoardConfig,
         execution: Arc<dyn IssueExecutionPort>,
         repos: Option<Arc<Repo>>,
         storage: Option<Arc<Storage>>,
     ) -> Result<Arc<Board>> {
-        let state = Arc::new(IssueState::new(ctx.clone()));
-        Self::open_inner(ctx, state, config, execution, None, repos, storage).await
+        let state = Arc::new(IssueState::new(env.clone()));
+        Self::open_inner(env, state, config, execution, None, repos, storage).await
     }
 
     /// Opens a pure work-item [`Board`] using [`NoopIssueExecutionPort`] (zero `Runtime`
     /// or `SessionEngine` dependency).
-    pub async fn open_work_item_board(ctx: Arc<Context>, config: BoardConfig, repos: Option<Arc<Repo>>, storage: Option<Arc<Storage>>) -> Result<Arc<Board>> {
-        Self::open_with_port(ctx, config, Arc::new(NoopIssueExecutionPort), repos, storage).await
+    pub async fn open_work_item_board(env: Arc<IssueEnv>, config: BoardConfig, repos: Option<Arc<Repo>>, storage: Option<Arc<Storage>>) -> Result<Arc<Board>> {
+        Self::open_with_port(env, config, Arc::new(NoopIssueExecutionPort), repos, storage).await
     }
 
     pub(super) async fn open_inner(
-        ctx: Arc<Context>,
+        ctx: Arc<IssueEnv>,
         state: Arc<IssueState>,
         config: BoardConfig,
         execution: Arc<dyn IssueExecutionPort>,
@@ -107,7 +108,7 @@ impl Board {
         self.lock.lock().take();
     }
 
-    pub fn ctx(&self) -> &Arc<Context> {
+    pub fn ctx(&self) -> &Arc<IssueEnv> {
         &self.ctx
     }
 

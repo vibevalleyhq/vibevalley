@@ -3,18 +3,19 @@ use std::path::Path;
 use std::sync::Arc;
 use std::time::Duration;
 
+use v_core::Kit;
 use v_core::cache::ReadThrough;
 use v_core::sync::CancellationToken;
 use v_core::sync::Mutex;
 use vibevalley_core::i18n::t;
-use vibevalley_protocol::{ApiError, BizCode, BranchPublication, Caller, GitHubRef, PublishPlatform, PullRequest, PullRequestState, SubmitBranch};
+use vibevalley_protocol::{ApiError, BizCode, BranchPublication, Caller, GitHubRef, Millis, PublishPlatform, PullRequest, PullRequestState, SubmitBranch};
 
 use super::super::board::Board;
 use super::publish::{self, HostRun, HostRunner, HostedRepo, Publisher, hosted_origin};
 use super::snapshot::{self, GitHubPullSnapshot};
-use crate::context::Context;
 use crate::context::error::refused as refuse;
 use crate::repo::Repo;
+use crate::service::Service;
 use crate::service::pull::{KnownPullEvent, PullRecord, UpsertPullInput};
 
 pub(super) const DEFAULT_POLL_SECONDS: u64 = 180;
@@ -22,9 +23,30 @@ const CARD_CAPACITY: usize = 256;
 /// Long enough that reopening an issue does not ask GitHub again, short enough that a merge shows soon.
 const CARD_TTL: Duration = Duration::from_secs(60);
 
+/// Narrow dependencies required by [`Pull`] (decoupled from fat `Context`).
+#[derive(Clone)]
+pub struct PullEnv {
+    pub service: Arc<Service>,
+    pub kit: Arc<Kit>,
+}
+
+impl PullEnv {
+    pub fn new(service: Arc<Service>, kit: Arc<Kit>) -> Self {
+        Self { service, kit }
+    }
+
+    pub fn now(&self) -> Millis {
+        self.kit.clock.now_ms()
+    }
+
+    pub fn schedule(&self) -> v_core::schedule::Schedule {
+        self.kit.schedule()
+    }
+}
+
 /// Pull request tracking, publishing, and polling service.
 pub struct Pull {
-    pub(super) ctx: Arc<Context>,
+    pub(super) env: PullEnv,
     pub(crate) publisher: Arc<Publisher>,
     pub(crate) repos: Option<Arc<Repo>>,
     pub(crate) board: Option<Arc<Board>>,
@@ -39,15 +61,16 @@ pub struct Pull {
 }
 
 impl Pull {
-    /// Constructs a pull request tracking service backed by `ctx.service.pull`.
+    /// Constructs a pull request tracking service backed by `env.service.pull`.
     pub async fn open(
-        ctx: Arc<Context>,
+        env: PullEnv,
         publisher: Arc<Publisher>,
         repos: Option<Arc<Repo>>,
         board: Option<Arc<Board>>,
         gh: Option<HostRun>,
         glab: Option<HostRun>,
     ) -> Result<Arc<Pull>, ApiError> {
+        let clock = env.kit.clock.clone();
         Ok(Arc::new(Pull {
             publisher,
             repos,
@@ -58,8 +81,8 @@ impl Pull {
             poll_lock: tokio::sync::Mutex::new(()),
             closed: Default::default(),
             poller: Mutex::new(None),
-            cards: ReadThrough::new(NonZeroUsize::new(CARD_CAPACITY).expect("non-zero"), CARD_TTL, ctx.kit.clock.clone()),
-            ctx,
+            cards: ReadThrough::new(NonZeroUsize::new(CARD_CAPACITY).expect("non-zero"), CARD_TTL, clock),
+            env,
         }))
     }
 
@@ -73,39 +96,39 @@ impl Pull {
     }
 
     pub async fn of_issue(&self, issue_id: &str) -> Result<Option<PullRequest>, ApiError> {
-        Ok(self.ctx.service.pull.for_issue(issue_id).await?)
+        Ok(self.env.service.pull.for_issue(issue_id).await?)
     }
 
     pub async fn find(&self, repo: &str, number: i64) -> Option<PullRecord> {
-        self.ctx.service.pull.find(repo, number).await.ok().flatten()
+        self.env.service.pull.find(repo, number).await.ok().flatten()
     }
 
     pub async fn list(&self) -> Result<Vec<PullRecord>, ApiError> {
-        Ok(self.ctx.service.pull.list().await?)
+        Ok(self.env.service.pull.list().await?)
     }
 
     pub async fn open_pulls(&self) -> Vec<PullRecord> {
-        self.ctx.service.pull.open().await.unwrap_or_default()
+        self.env.service.pull.open().await.unwrap_or_default()
     }
 
     pub async fn upsert(&self, input: UpsertPullInput) -> Result<PullRecord, ApiError> {
-        Ok(self.ctx.service.pull.upsert(input).await?)
+        Ok(self.env.service.pull.upsert(input).await?)
     }
 
     pub async fn set_state(&self, id: &str, state: PullRequestState, at: i64) -> Result<PullRecord, ApiError> {
-        Ok(self.ctx.service.pull.set_state(id, state, at).await?)
+        Ok(self.env.service.pull.set_state(id, state, at).await?)
     }
 
     pub async fn observe_checks(&self, id: &str, fingerprint: &str, revision: i64, at: i64) -> Result<PullRecord, ApiError> {
-        Ok(self.ctx.service.pull.observe_checks(id, fingerprint, revision, at).await?)
+        Ok(self.env.service.pull.observe_checks(id, fingerprint, revision, at).await?)
     }
 
     pub async fn known_events(&self, pull_id: &str) -> Result<Vec<KnownPullEvent>, ApiError> {
-        Ok(self.ctx.service.pull.known_events(pull_id).await?)
+        Ok(self.env.service.pull.known_events(pull_id).await?)
     }
 
     pub async fn keep_event(&self, pull_id: &str, key: &str, bot_round_key: Option<&str>, bot_round: Option<i64>) -> Result<(), ApiError> {
-        Ok(self.ctx.service.pull.keep_event(pull_id, key, bot_round_key, bot_round).await?)
+        Ok(self.env.service.pull.keep_event(pull_id, key, bot_round_key, bot_round).await?)
     }
 
     async fn infer_farm_repo(&self, cwd: &str) -> Option<String> {
@@ -161,7 +184,7 @@ impl Pull {
             None => self.find(&hosted.name, number).await,
         };
         if let Some(row) = existing {
-            if let Err(err) = self.set_state(&row.id, PullRequestState::Merged, self.ctx.now()).await {
+            if let Err(err) = self.set_state(&row.id, PullRequestState::Merged, self.env.now()).await {
                 tracing::warn!(pull_id = %row.id, error = %err, "pull.merge failed to persist merged PR state");
             }
             if let (Some(board), Some(issue_id)) = (self.board.as_ref(), row.issue_id.as_deref())
@@ -191,7 +214,7 @@ impl Pull {
                 base: out.base.clone(),
                 state: PullRequestState::Open,
                 issue_id: issue_id.map(str::to_owned),
-                at: self.ctx.now(),
+                at: self.env.now(),
             })
             .await?;
             if let (Some(board), Some(id)) = (self.board.as_ref(), issue_id) {
