@@ -4,7 +4,7 @@ version.workspace = true
 edition.workspace = true
 license.workspace = true
 autotests = false
-description = "Native Rust rich UI set and rendering engines for VibeValley on nsh 0.7.1"
+description = "Native Rust rich UI set and rendering engines for VibeValley on nsh 0.8.1"
 
 [features]
 default = []
@@ -38,11 +38,11 @@ v-core = { workspace = true }
 base64 = { workspace = true }
 image = { workspace = true }
 nsh-base = { workspace = true, features = ["editor", "rich-editor"] }
-nsh-bundler = { version = "0.7.1", features = ["bundle"], default-features = false, optional = true }
+nsh-bundler = { version = "0.8.1", features = ["bundle"], default-features = false, optional = true }
 nsh-core = { workspace = true, features = ["svg"] }
-nsh-engine = { version = "0.7.2", default-features = false, optional = true }
-nsh-js = { version = "0.7.2", features = ["zlib", "crypto"], default-features = false, optional = true }
-nsh-testing = { version = "0.7.2", features = ["js"], optional = true }
+nsh-engine = { version = "0.8.1", default-features = false, optional = true }
+nsh-js = { version = "0.8.1", features = ["zlib", "crypto"], default-features = false, optional = true }
+nsh-testing = { version = "0.8.1", features = ["js"], optional = true }
 percent-encoding = { workspace = true }
 quick-xml = { workspace = true }
 ratex-font = "0.1.16"
@@ -66,5 +66,5 @@ zstd = { version = "0.14", default-features = false }
 
 [dev-dependencies]
 nsh-core = { workspace = true, features = ["declarations"] }
-nsh-js = { version = "0.7.2", default-features = false }
+nsh-js = { version = "0.8.1", default-features = false }
 resvg = { workspace = true, features = ["text"] }

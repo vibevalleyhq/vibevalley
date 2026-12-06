@@ -31,8 +31,8 @@ jiff = { workspace = true }
 mimalloc = { workspace = true }
 nsh-base = { workspace = true, features = ["rich-editor"] }
 nsh-core = { workspace = true }
-nsh-engine = { version = "0.7.2", default-features = false }
-nsh-platform-gpui = { version = "0.7.2", default-features = false, features = ["js", "webview", "editor", "rich-editor", "math", "svg"] }
+nsh-engine = { version = "0.8.1", default-features = false }
+nsh-platform-gpui = { version = "0.8.1", default-features = false, features = ["js", "webview", "editor", "rich-editor", "math", "svg"] }
 objc2 = "0.6.5"
 objc2-app-kit = { version = "0.3.2", default-features = false, features = [
   "std",

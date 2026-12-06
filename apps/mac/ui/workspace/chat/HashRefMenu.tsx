@@ -15,6 +15,7 @@ export function HashRefMenu(props: { readonly items: readonly HashRefItem[]; rea
             {(item, i) => (
               <View
                 role="button"
+                focusable={false}
                 testID={`chat-hash-${item().key}`}
                 accessibilityState={{ selected: i() === props.active }}
                 onPress={() => props.onPick(item())}

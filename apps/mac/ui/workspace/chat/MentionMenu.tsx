@@ -37,6 +37,7 @@ export function MentionMenu(props: { readonly items: readonly MentionFileItem[];
             {(item, i) => (
               <View
                 role="button"
+                focusable={false}
                 testID={`chat-mention-${item().name}`}
                 accessibilityState={{ selected: i() === props.active }}
                 onPress={() => props.onPick(item())}

@@ -856,8 +856,8 @@ where
         .links(props.links)
         .classes(props.classes)
         .styles(props.styles)
-        .render_image(move |img: &TextViewImage| {
-            let owned = img.clone();
+        .render_image(move |img| {
+            let owned: TextViewImage = img.0.clone();
             dynamic(move || {
                 let base_dir = base_dir_prop.get();
                 render_markdown_image(&owned, base_dir.as_deref(), size_prop.get())

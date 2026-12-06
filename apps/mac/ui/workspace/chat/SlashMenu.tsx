@@ -15,6 +15,7 @@ export function SlashMenu(props: { readonly items: readonly SlashItem[]; readonl
             {(item, i) => (
               <View
                 role="button"
+                focusable={false}
                 testID={`chat-slash-${item().name}`}
                 accessibilityState={{ selected: i() === props.active }}
                 onPress={() => props.onPick(item())}

@@ -140,7 +140,12 @@ fn test_file_of(entry: &Path) -> Option<PathBuf> {
         return None;
     }
     let import = lines.next()?.strip_prefix("import ")?.strip_suffix(';')?;
-    serde_json::from_str::<String>(import).ok().map(PathBuf::from)
+    let path = PathBuf::from(serde_json::from_str::<String>(import).ok()?);
+    if path.is_absolute() {
+        Some(path)
+    } else {
+        entry.parent().map(|dir| dir.join(path))
+    }
 }
 
 fn build_entry(entry: &Path, ui_sets: &[Registry], asset_root_from: Option<PathBuf>) -> Result<(Bundle, Option<String>, PathBuf), String> {
