@@ -394,15 +394,18 @@ pub fn VvCanvas(props: VvCanvasProps) -> impl IntoElement {
 
         match result {
             Some(Ok(rendered)) => {
-                let src = ImageSrc::svg_markup(&rendered.svg).size(Size::new(px(rendered.width), px(rendered.height)));
+                let w = rendered.width.max(1.0);
+                let h = rendered.height.max(1.0);
+                let src = ImageSrc::svg_markup(&rendered.svg).size(Size::new(px(w), px(h)));
                 image(src)
                     .test_id("canvas-image")
                     .role(AccessibilityRole::Image)
                     .accessible(true)
                     .label("Canvas")
-                    .w(px(rendered.width))
-                    .max_w(relative(1.0))
-                    .aspect_ratio(rendered.width / rendered.height)
+                    .w(relative(1.0))
+                    .max_w(px(w))
+                    .aspect_ratio(w / h)
+                    .object_fit(ResizeMode::Contain)
                     .rounded_md()
                     .border_1()
                     .border_color(AdaptiveUi::LINE)

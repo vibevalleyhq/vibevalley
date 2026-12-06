@@ -741,6 +741,7 @@ pub(crate) fn render_svg_stage_overlay(
                 .left(px(bx))
                 .top(px(by))
                 .max_w(px(badge_w))
+                .overflow_hidden()
                 .rounded_sm()
                 .border_1()
                 .border_color(AdaptiveUi::LINE)
@@ -753,6 +754,7 @@ pub(crate) fn render_svg_stage_overlay(
                         .font_weight(FontWeight::MEDIUM)
                         .text_size(px(11.0))
                         .text_color(AdaptiveUi::INK)
+                        .min_w(px(0.0))
                         .truncate(),
                 ),
         );

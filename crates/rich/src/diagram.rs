@@ -163,6 +163,8 @@ pub fn render_diagram_with_max_width(source: &str, dark: bool, max_width: Option
 
 /// Maximum height in points for an interactive inline diagram preview card.
 const INTERACTIVE_PREVIEW_MAX_HEIGHT: f32 = 320.0;
+/// Approximate vertical chrome inside an interactive preview card (header ~32pt + preview padding 20pt).
+const INTERACTIVE_PREVIEW_VISIBLE_HEIGHT: f32 = INTERACTIVE_PREVIEW_MAX_HEIGHT - 52.0;
 
 /// Payload emitted when an interactive Mermaid diagram preview is pressed.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Hash, JsObject)]
@@ -236,6 +238,8 @@ pub fn VvDiagram(props: VvDiagramProps, cx: Scope<VvDiagramEvent>) -> impl IntoE
         let next_gen = generation.get_untracked().wrapping_add(1);
         generation.set(next_gen);
         effect_latest_gen.store(next_gen, Ordering::Release);
+        hovered_node.set(None);
+        layout_size.set(None);
 
         if is_streaming {
             async_result.set(None);
@@ -289,19 +293,32 @@ pub fn VvDiagram(props: VvDiagramProps, cx: Scope<VvDiagramEvent>) -> impl IntoE
 
             match result {
                 Some(Ok(rendered)) => {
-                    let src = ImageSrc::svg_markup(&rendered.svg).size(Size::new(px(rendered.width), px(rendered.height)));
+                    let w = rendered.width.max(1.0);
+                    let h = rendered.height.max(1.0);
+                    let aspect = w / h;
+                    let src = ImageSrc::svg_markup(&rendered.svg).size(Size::new(px(w), px(h)));
+
+                    if !interactive {
+                        return image(src)
+                            .test_id("diagram-image")
+                            .role(AccessibilityRole::Image)
+                            .accessible(true)
+                            .label(image_label.clone())
+                            .w(relative(1.0))
+                            .max_w(px(w))
+                            .aspect_ratio(aspect)
+                            .object_fit(ResizeMode::Contain)
+                            .into_element();
+                    }
+
                     let img_el = image(src)
                         .test_id("diagram-image")
                         .role(AccessibilityRole::Image)
                         .accessible(true)
                         .label(image_label.clone())
-                        .w(px(rendered.width))
-                        .max_w(relative(1.0))
-                        .aspect_ratio(rendered.width / rendered.height);
-
-                    if !interactive {
-                        return img_el.into_element();
-                    }
+                        .w(relative(1.0))
+                        .h(relative(1.0))
+                        .object_fit(ResizeMode::Contain);
 
                     let expand_label = SharedString::from(t("web.base.rich.expand", &[]));
                     let preview_label = expand_label.clone();
@@ -310,8 +327,6 @@ pub fn VvDiagram(props: VvDiagramProps, cx: Scope<VvDiagramEvent>) -> impl IntoE
                     let rendered_for_move = Arc::clone(&rendered);
                     let rendered_for_press = Arc::clone(&rendered);
                     let rendered_for_overlay = Arc::clone(&rendered);
-                    let w = rendered.width.max(1.0);
-                    let h = rendered.height.max(1.0);
 
                     let header = view()
                         .flex_row()
@@ -343,15 +358,13 @@ pub fn VvDiagram(props: VvDiagramProps, cx: Scope<VvDiagramEvent>) -> impl IntoE
                                 .child(text(expand_label).text_size(px(11.0)).text_color(AdaptiveUi::MUTED)),
                         );
 
-                    let current_layout = layout_size.get().unwrap_or((w, h));
-                    let overlay_el = hovered_node
-                        .get()
-                        .map(|idx| render_diagram_hover_overlay(&rendered_for_overlay.hit_map, idx, current_layout.0, current_layout.1));
-
-                    let mut canvas_wrap = view()
+                    let canvas_wrap = view()
+                        .test_id("diagram-canvas")
                         .relative()
-                        .w(px(w))
-                        .max_w(relative(1.0))
+                        .w(relative(1.0))
+                        .max_w(px(w))
+                        .aspect_ratio(aspect)
+                        .flex_shrink_0()
                         .on_layout(move |b: &Bounds<Points>| {
                             let lw = b.size.width.0;
                             let lh = b.size.height.0;
@@ -376,11 +389,18 @@ pub fn VvDiagram(props: VvDiagramProps, cx: Scope<VvDiagramEvent>) -> impl IntoE
                         .on_mouse_leave(move |_: &MouseEvent| {
                             hovered_node.set(None);
                         })
-                        .child(img_el);
-
-                    if let Some(overlay) = overlay_el {
-                        canvas_wrap = canvas_wrap.child(overlay);
-                    }
+                        .child(img_el)
+                        .child(dynamic(move || {
+                            let idx = hovered_node.get()?;
+                            let (lw, lh) = layout_size.get().unwrap_or((w, h));
+                            Some(render_diagram_hover_overlay(
+                                &rendered_for_overlay.hit_map,
+                                idx,
+                                lw,
+                                lh,
+                                Some(INTERACTIVE_PREVIEW_VISIBLE_HEIGHT),
+                            ))
+                        }));
 
                     let preview_body = view()
                         .test_id("diagram-preview")

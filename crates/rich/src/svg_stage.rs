@@ -198,24 +198,21 @@ pub fn VvSvgStage(props: VvSvgStageProps, cx: Scope<VvSvgStageEvent>) -> impl In
                         .role(AccessibilityRole::Image)
                         .accessible(true)
                         .label(label.clone())
-                        .w(px(target_w))
-                        .max_w(relative(1.0))
-                        .aspect_ratio(aspect);
-
-                    let current_layout = layout_size.get().unwrap_or((target_w, target_h));
-                    let hov = hovered_node.get();
-                    let sel = selected_node.get();
-                    let overlay_el =
-                        (hov.is_some() || sel.is_some()).then(|| render_svg_stage_overlay(&prepared.hit_map, hov, sel, current_layout.0, current_layout.1));
+                        .w(relative(1.0))
+                        .h(relative(1.0))
+                        .object_fit(ResizeMode::Contain);
 
                     let prep_move = Arc::clone(&prepared);
                     let prep_press = Arc::clone(&prepared);
+                    let prep_overlay = Arc::clone(&prepared);
 
-                    let mut stage = view()
+                    let stage = view()
                         .test_id("svg-stage-canvas")
                         .relative()
-                        .w(px(target_w))
-                        .max_w(relative(1.0))
+                        .w(relative(1.0))
+                        .max_w(px(target_w))
+                        .aspect_ratio(aspect)
+                        .flex_shrink_0()
                         .cursor_pointer()
                         .on_layout(move |b: &Bounds<Points>| {
                             let lw = b.size.width.0;
@@ -263,11 +260,16 @@ pub fn VvSvgStage(props: VvSvgStageProps, cx: Scope<VvSvgStageEvent>) -> impl In
                                 }));
                             }
                         })
-                        .child(img_el);
-
-                    if let Some(overlay) = overlay_el {
-                        stage = stage.child(overlay);
-                    }
+                        .child(img_el)
+                        .child(dynamic(move || {
+                            let hov = hovered_node.get();
+                            let sel = selected_node.get();
+                            if hov.is_none() && sel.is_none() {
+                                return None;
+                            }
+                            let (lw, lh) = layout_size.get().unwrap_or((target_w, target_h));
+                            Some(render_svg_stage_overlay(&prep_overlay.hit_map, hov, sel, lw, lh))
+                        }));
 
                     view()
                         .flex_col()

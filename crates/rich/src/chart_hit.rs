@@ -271,6 +271,7 @@ pub(crate) fn render_chart_hover_overlay(hit_map: &ChartHitMap, target: &ChartHo
         .left(px(tip_x))
         .top(px(tip_y))
         .w(px(tip_w))
+        .overflow_hidden()
         .flex_col()
         .gap(px(3.0))
         .rounded_md()
@@ -289,7 +290,7 @@ pub(crate) fn render_chart_hover_overlay(hit_map: &ChartHitMap, target: &ChartHo
 
     for entry in target.entries.iter().take(6) {
         let dot_color = parse_hex_hsla(&entry.color, fallback_accent);
-        let mut right = view().flex_row().items_center().gap(px(4.0)).child(
+        let mut right = view().flex_row().items_center().gap(px(4.0)).flex_shrink_0().child(
             text(entry.formatted_value.clone())
                 .font_family(CODE_FONT_MONO)
                 .font_weight(FontWeight::SEMIBOLD)

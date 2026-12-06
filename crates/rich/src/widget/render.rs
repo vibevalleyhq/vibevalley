@@ -567,9 +567,10 @@ fn render_svg_image(svg: &str, width: Option<f32>, height: Option<f32>) -> AnyEl
     image(ImageSrc::svg_markup(svg).size(Size::new(px(w), px(h))))
         .test_id("widget-svg")
         .role(AccessibilityRole::Image)
-        .w(px(w))
-        .max_w(relative(1.0))
+        .w(relative(1.0))
+        .max_w(px(w))
         .aspect_ratio(w / h)
+        .object_fit(ResizeMode::Contain)
         .into_element()
 }
 

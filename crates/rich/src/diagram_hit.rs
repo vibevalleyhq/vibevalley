@@ -31,7 +31,13 @@ fn format_link_badge(node: &DiagramNodeHit) -> Option<String> {
 }
 
 /// Renders non-intrusive hover highlights for the active node plus transitive upstream/downstream nodes & edges.
-pub(crate) fn render_diagram_hover_overlay(hit_map: &DiagramHitMap, hovered_idx: usize, layout_w: f32, layout_h: f32) -> AnyElement {
+pub(crate) fn render_diagram_hover_overlay(
+    hit_map: &DiagramHitMap,
+    hovered_idx: usize,
+    layout_w: f32,
+    layout_h: f32,
+    visible_max_h: Option<f32>,
+) -> AnyElement {
     let Some(active) = hit_map.nodes.get(hovered_idx) else {
         return view().into_element();
     };
@@ -84,18 +90,19 @@ pub(crate) fn render_diagram_hover_overlay(hit_map: &DiagramHitMap, hovered_idx:
     // Active hovered node outline on top.
     overlay = overlay.child(render_node_highlight(active, w, h, palette.accent, 0.18, "diagram-hover-node"));
 
-    // Floating node badge clamped within preview bounds.
-    let badge_w = 210.0_f32.min((w - 8.0).max(110.0));
+    // Floating node badge clamped within visible preview bounds.
+    let badge_w = 240.0_f32.min((w - 8.0).max(120.0));
     let has_link = active.link_target.is_some();
     let badge_h = if has_link { 46.0 } else { 28.0 };
+    let clamp_h = visible_max_h.map_or(h, |cap| h.min(cap.max(badge_h + 8.0)));
     let node_cx = ((active.x + active.w * 0.5) as f32) * w;
     let node_top = (active.y as f32) * h;
     let node_bottom = ((active.y + active.h) as f32) * h;
     let max_x = (w - badge_w - 4.0).max(4.0);
-    let max_y = (h - badge_h - 4.0).max(4.0);
+    let max_y = (clamp_h - badge_h - 4.0).max(4.0);
     let badge_x = (node_cx - badge_w * 0.5).clamp(4.0, max_x);
     let badge_y = if node_top - badge_h - 6.0 >= 4.0 {
-        node_top - badge_h - 6.0
+        (node_top - badge_h - 6.0).min(max_y)
     } else {
         (node_bottom + 6.0).clamp(4.0, max_y)
     };
@@ -107,6 +114,7 @@ pub(crate) fn render_diagram_hover_overlay(hit_map: &DiagramHitMap, hovered_idx:
         .left(px(badge_x))
         .top(px(badge_y))
         .w(px(badge_w))
+        .overflow_hidden()
         .flex_col()
         .gap(px(2.0))
         .rounded_md()
@@ -121,12 +129,15 @@ pub(crate) fn render_diagram_hover_overlay(hit_map: &DiagramHitMap, hovered_idx:
                 .items_center()
                 .justify_between()
                 .gap(px(6.0))
+                .min_w(px(0.0))
                 .child(
                     text(active.label.clone())
                         .font_family(DIAGRAM_FONT_SANS)
                         .font_weight(FontWeight::SEMIBOLD)
                         .text_size(px(11.0))
                         .text_color(AdaptiveUi::INK)
+                        .min_w(px(0.0))
+                        .flex_1()
                         .truncate(),
                 )
                 .child(
@@ -134,6 +145,7 @@ pub(crate) fn render_diagram_hover_overlay(hit_map: &DiagramHitMap, hovered_idx:
                         .font_family(CODE_FONT_MONO)
                         .text_size(px(10.0))
                         .text_color(AdaptiveUi::MUTED)
+                        .flex_shrink_0()
                         .tabular_nums(),
                 ),
         );

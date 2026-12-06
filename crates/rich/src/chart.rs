@@ -288,6 +288,7 @@ pub fn VvChart(props: VvChartProps) -> impl IntoElement {
                 } else {
                     let width = active_rendered.width.max(1.0);
                     let height = active_rendered.height.max(1.0);
+                    let aspect = width / height;
                     let label = active_rendered.label.clone().map(SharedString::from).unwrap_or(fallback_label);
                     let src = ImageSrc::svg_markup(&active_rendered.svg).size(Size::new(px(width), px(height)));
                     let img = image(src)
@@ -295,26 +296,18 @@ pub fn VvChart(props: VvChartProps) -> impl IntoElement {
                         .role(AccessibilityRole::Image)
                         .accessible(true)
                         .label(label)
-                        .w(px(width))
-                        .max_w(relative(1.0))
-                        .aspect_ratio(width / height);
+                        .w(relative(1.0))
+                        .h(relative(1.0))
+                        .object_fit(ResizeMode::Contain);
 
-                    let current_layout = layout_size.get().unwrap_or((width, height));
-                    let hover_el = hover_norm.get().and_then(|(nx, ny)| {
-                        let empty = BTreeSet::new();
-                        let target = active_rendered.hit_map.hit_test(nx, ny, &empty)?;
-                        Some(render_chart_hover_overlay(
-                            &active_rendered.hit_map,
-                            &target,
-                            current_layout.0,
-                            current_layout.1,
-                        ))
-                    });
-
-                    let mut canvas_box = view()
+                    let rendered_for_overlay = Arc::clone(&active_rendered);
+                    let canvas_box = view()
+                        .test_id("chart-canvas")
                         .relative()
-                        .w(px(width))
-                        .max_w(relative(1.0))
+                        .w(relative(1.0))
+                        .max_w(px(width))
+                        .aspect_ratio(aspect)
+                        .flex_shrink_0()
                         .on_layout(move |b: &Bounds<Points>| {
                             let lw = b.size.width.0;
                             let lh = b.size.height.0;
@@ -336,11 +329,15 @@ pub fn VvChart(props: VvChartProps) -> impl IntoElement {
                         .on_mouse_leave(move |_: &MouseEvent| {
                             hover_norm.set(None);
                         })
-                        .child(img);
+                        .child(img)
+                        .child(dynamic(move || {
+                            let (nx, ny) = hover_norm.get()?;
+                            let empty = BTreeSet::new();
+                            let target = rendered_for_overlay.hit_map.hit_test(nx, ny, &empty)?;
+                            let (lw, lh) = layout_size.get().unwrap_or((width, height));
+                            Some(render_chart_hover_overlay(&rendered_for_overlay.hit_map, &target, lw, lh))
+                        }));
 
-                    if let Some(overlay) = hover_el {
-                        canvas_box = canvas_box.child(overlay);
-                    }
                     root = root.child(canvas_box);
                 }
 
