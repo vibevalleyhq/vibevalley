@@ -1,4 +1,4 @@
-import { Clipboard, computed, signal, Text, View } from "nsh";
+import { Clipboard, computed, signal, Text, untracked, View } from "nsh";
 
 import { t } from "@vibevalley/i18n";
 import {
@@ -13,6 +13,7 @@ import {
 import { BizCode } from "@vibevalley/protocol/api";
 
 import { Button } from "../../design/Button";
+import { ConfirmDialog } from "../../design/ConfirmButton";
 import { SettingRow, SettingsGroup, SettingsPage } from "../../design/domain/settings";
 import { Field, TextInput } from "../../design/Field";
 import { Icon } from "../../design/Icon";
@@ -111,6 +112,7 @@ function ControlPlaneConnectionSection() {
   });
 
   const busy = () => form.pending() || act.pending();
+  const confirmReset = signal(false);
   const errorText = () => form.error() ?? act.error() ?? loadConnection.error();
 
   const openEditor = () => {
@@ -175,6 +177,18 @@ function ControlPlaneConnectionSection() {
         </Banner>
       </If>
 
+      <ConfirmDialog
+        open={confirmReset()}
+        onClose={() => confirmReset.set(false)}
+        question={t("web.remote.controlPlane.resetAsk")}
+        confirm={t("web.remote.controlPlane.resetAction")}
+        testid="control-plane-reset-confirm"
+        onConfirm={() => {
+          confirmReset.set(false);
+          void onReset();
+        }}
+      />
+
       <SettingsGroup title={t("web.remote.controlPlane.title")}>
         <SettingRow
           label={t("web.remote.controlPlane.modeLabel")}
@@ -200,7 +214,7 @@ function ControlPlaneConnectionSection() {
             </Button>
           </If>
           <If when={!envLocked() && (hasRemoteConfigured() || isRemote())}>
-            <Button tone="plain" icon="undo" testID="control-plane-reset" disabled={busy()} onPress={() => void onReset()}>
+            <Button tone="plain" icon="undo" testID="control-plane-reset" disabled={busy()} onPress={() => confirmReset.set(true)}>
               {t("web.remote.controlPlane.resetAction")}
             </Button>
           </If>
@@ -351,6 +365,7 @@ export function RemoteAccessPage(props: { embedded?: boolean }) {
   const pair = signal<RemotePairCode | undefined>(undefined);
   const copied = signal(false);
   const revokingId = signal<string | undefined>(undefined);
+  const pendingRevoke = signal<{ readonly id: string; readonly name: string } | undefined>(undefined);
   const preferredMode = signal<RemoteAccessMode | undefined>(undefined);
   const resetCopied = useTimeout();
   const act = createAction({ onError: () => clipboardError.set(undefined) });
@@ -648,7 +663,7 @@ export function RemoteAccessPage(props: { embedded?: boolean }) {
                           icon="delete"
                           testID={`remote-device-revoke-${device().id}`}
                           disabled={act.pending() || revokingId() === device().id}
-                          onPress={() => void onRevoke(device().id)}
+                          onPress={() => pendingRevoke.set({ id: device().id, name: device().name })}
                         >
                           {t("web.remote.devices.revoke")}
                         </Button>
@@ -661,6 +676,18 @@ export function RemoteAccessPage(props: { embedded?: boolean }) {
           );
         }}
       </If>
+      <ConfirmDialog
+        open={pendingRevoke() !== undefined}
+        onClose={() => pendingRevoke.set(undefined)}
+        question={t("web.remote.devices.revokeAsk", { name: pendingRevoke()?.name ?? "" })}
+        confirm={t("web.remote.devices.revoke")}
+        testid="remote-device-revoke-confirm"
+        onConfirm={() => {
+          const target = untracked(pendingRevoke);
+          pendingRevoke.set(undefined);
+          if (target) void onRevoke(target.id);
+        }}
+      />
     </View>
   );
 

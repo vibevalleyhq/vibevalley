@@ -1,15 +1,17 @@
-import { Clipboard, Text, View, type JSX } from "nsh";
+import { Clipboard, effect, signal, Text, untracked, View, type JSX } from "nsh";
 import { MenuItem, MenuSeparator } from "nsh/base";
 
 import { t } from "@vibevalley/i18n";
 
+import { ConfirmDialog } from "../../design/ConfirmButton";
 import { Icon } from "../../design/Icon";
 import { ContextMenu, Menu } from "../../design/Menu";
 import { menuRowClass } from "../../design/MenuRow";
 import { motionClass, popupTransition } from "../../design/motion";
 import { Bubble } from "../../design/Tip";
+import { toast } from "../../design/toasts";
 import { api, background } from "../../infra/api";
-import { act } from "../../infra/bridge";
+import { act, frame } from "../../infra/bridge";
 import { menuDangerItemClass, menuItemClass, menuPopupClass, menuSeparatorClass } from "../chrome";
 import { groupFoldKey, repoFoldKey, type RepoNode, type SidebarTreeCtx, type WorktreeGroup } from "./model";
 
@@ -61,39 +63,76 @@ export function RepoContextMenu(props: { repo: RepoNode; ctx: SidebarTreeCtx; tr
 }
 
 export function WorktreeContextMenu(props: { group: WorktreeGroup; setFold: (key: string, expanded: boolean) => void; trigger: JSX.Element }) {
+  const confirmRemove = signal(false);
+  const removing = signal(false);
+  const git = frame("git");
+
+  effect(() => {
+    if (!removing()) return;
+    const f = git();
+    if (!f) return;
+    const stillPresent = (f.worktrees ?? []).some((w) => w.path === props.group.path);
+    if (!stillPresent) {
+      removing.set(false);
+      return;
+    }
+    if (f.busy !== true && f.error) {
+      removing.set(false);
+      toast(t("web.shell.git.removeFailed", { why: f.error }));
+    }
+  });
+
+  const matchingWorktree = () => (git()?.worktrees ?? []).find((w) => w.path === props.group.path);
+  const isDirty = () => (matchingWorktree()?.changed ?? 0) > 0;
+
   return (
-    <ContextMenu trigger={props.trigger} popupClass={menuPopupClass}>
-      <MenuItem
-        onSelect={() => {
-          props.setFold(groupFoldKey(props.group), true);
-          act({ type: "new_chat_at", path: props.group.path });
-        }}
-        class={menuItemClass}
-      >
-        <Text class="text-sm text-ink">{t("web.shell.sidebar.newChatHere")}</Text>
-      </MenuItem>
-      <MenuItem
-        onSelect={() => {
-          props.setFold(groupFoldKey(props.group), true);
-          act({ type: "new_terminal_at", path: props.group.path });
-        }}
-        class={menuItemClass}
-      >
-        <Text class="text-sm text-ink">{t("web.shell.sidebar.newTerminalHere")}</Text>
-      </MenuItem>
-      <MenuItem onSelect={() => background(api.host.reveal(props.group.path))} class={menuItemClass}>
-        <Text class="text-sm text-ink">{t("web.shell.sidebar.revealInFinder")}</Text>
-      </MenuItem>
-      <MenuItem onSelect={() => void Clipboard.writeText(props.group.path)} class={menuItemClass}>
-        <Text class="text-sm text-ink">{t("web.shell.sidebar.copyPath")}</Text>
-      </MenuItem>
-      <If when={!props.group.isMain}>
-        <MenuSeparator class={menuSeparatorClass} />
-        <MenuItem onSelect={() => act({ type: "remove_worktree", path: props.group.path, force: false })} class={menuDangerItemClass}>
-          <Text class="text-sm text-berry">{t("web.shell.sidebar.removeWorktree")}</Text>
+    <>
+      <ContextMenu trigger={props.trigger} popupClass={menuPopupClass}>
+        <MenuItem
+          onSelect={() => {
+            props.setFold(groupFoldKey(props.group), true);
+            act({ type: "new_chat_at", path: props.group.path });
+          }}
+          class={menuItemClass}
+        >
+          <Text class="text-sm text-ink">{t("web.shell.sidebar.newChatHere")}</Text>
         </MenuItem>
-      </If>
-    </ContextMenu>
+        <MenuItem
+          onSelect={() => {
+            props.setFold(groupFoldKey(props.group), true);
+            act({ type: "new_terminal_at", path: props.group.path });
+          }}
+          class={menuItemClass}
+        >
+          <Text class="text-sm text-ink">{t("web.shell.sidebar.newTerminalHere")}</Text>
+        </MenuItem>
+        <MenuItem onSelect={() => background(api.host.reveal(props.group.path))} class={menuItemClass}>
+          <Text class="text-sm text-ink">{t("web.shell.sidebar.revealInFinder")}</Text>
+        </MenuItem>
+        <MenuItem onSelect={() => void Clipboard.writeText(props.group.path)} class={menuItemClass}>
+          <Text class="text-sm text-ink">{t("web.shell.sidebar.copyPath")}</Text>
+        </MenuItem>
+        <If when={!props.group.isMain}>
+          <MenuSeparator class={menuSeparatorClass} />
+          <MenuItem onSelect={() => confirmRemove.set(true)} class={menuDangerItemClass}>
+            <Text class="text-sm text-berry">{t("web.shell.sidebar.removeWorktree")}</Text>
+          </MenuItem>
+        </If>
+      </ContextMenu>
+      <ConfirmDialog
+        open={confirmRemove()}
+        onClose={() => confirmRemove.set(false)}
+        question={isDirty() ? t("web.shell.git.wtDirtyPrompt") : t("web.shell.git.wtConfirmDeletePrompt")}
+        confirm={isDirty() ? t("web.shell.git.wtForceDelete") : t("web.shell.git.wtConfirmDelete")}
+        testid={`sidebar-remove-wt-confirm-${props.group.id}`}
+        onConfirm={() => {
+          const force = untracked(isDirty);
+          confirmRemove.set(false);
+          removing.set(true);
+          act({ type: "remove_worktree", path: props.group.path, force });
+        }}
+      />
+    </>
   );
 }
 

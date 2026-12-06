@@ -48,6 +48,7 @@
     },
     "lastSeen": "最近活跃：{time}",
     "revoke": "撤销",
+    "revokeAsk": "确认吊销设备 {name} 的访问权限？之后需要重新配对。",
     "empty": "还没有配对过设备。"
   },
   "mobile": {
@@ -116,6 +117,7 @@
     "switchAction": "连接远端总控",
     "changeAction": "更换远端地址",
     "resetAction": "恢复本机内嵌",
+    "resetAsk": "确认将总控端重置回本机内嵌模式？",
     "methodLabel": "认证方式",
     "method": {
       "pair": "配对码",

@@ -215,6 +215,8 @@
     "update": "更新配置",
     "reinstall": "重新写入",
     "uninstall": "移除接入",
+    "uninstallAsk": "确认从 {label} 移除 VibeValley MCP 配置？",
+    "relatedLinks": "接入外部 MCP 服务请在「环境」配置，按角色绑定 MCP 请在「队友」配置。",
     "copySnippet": "复制配置",
     "copiedSnippet": "MCP 配置片段已复制",
     "installedToast": "已为 {label} 写入 MCP 配置",
@@ -236,8 +238,12 @@
     "cleanupLegacyGlobal": "一键清理全局残留",
     "cleanedLegacyToast": "已清理 {count} 处旧版全局 MCP 配置",
     "params": "接入参数",
-    "hostsTitle": "本机编码工具"
+    "hostsTitle": "本机编码工具",
+    "openRuntimes": "外部 MCP（环境）",
+    "openTeam": "角色绑定（队友）"
   },
+  "unsavedSwitchAsk": "当前页面有未保存的改动，确定放弃并切换吗？",
+  "shortcuts": "快捷键",
   "data": {
     "storageTitle": "存储后端",
     "backend": "当前后端",

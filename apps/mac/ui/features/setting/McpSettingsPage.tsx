@@ -1,10 +1,11 @@
-import { computed, signal, Text, View } from "nsh";
+import { computed, signal, Text, untracked, View } from "nsh";
 
 import { t } from "@vibevalley/i18n";
 import type { McpHostId, McpHostInfo, McpInstallStatus } from "@vibevalley/protocol";
 
 import { Button } from "../../design/Button";
 import { Checkbox } from "../../design/Checkbox";
+import { ConfirmDialog } from "../../design/ConfirmButton";
 import { useCopy } from "../../design/copy";
 import { RuntimeIcon } from "../../design/domain/RuntimeIcon";
 import { SettingRow, SettingsGroup, SettingsPage } from "../../design/domain/settings";
@@ -17,6 +18,7 @@ import { toast } from "../../design/toasts";
 import { createAct } from "../../infra/act";
 import { api, reasonOf } from "../../infra/api";
 import { defineEndpointQuery, mutateEndpoint, ready, resourceTag, retryRead, useQuery, useQueryClient, useRepos } from "../../infra/query";
+import { useRouter } from "../../infra/router";
 
 function normalizeRepoArg(arg: string | undefined): string {
   if (!arg || arg === "stdio" || arg === "streamableHttp") return "";
@@ -192,11 +194,13 @@ function McpHostRow(props: {
 
 export function McpSettingsPage(props: { embedded?: boolean }) {
   const client = useQueryClient();
+  const router = useRouter();
   const reposQuery = useRepos();
   const selectedRepo = signal<string>("");
   const gitExclude = signal<boolean>(true);
   const error = signal<string | undefined>(undefined);
   const busyHost = signal<McpHostId | undefined>(undefined);
+  const pendingUninstall = signal<{ readonly id: McpHostId; readonly label: string } | undefined>(undefined);
   const act = createAct((reason) => error.set(reason));
   const query = useQuery(() => mcpHostsQuery(selectedRepo() || undefined));
 
@@ -352,14 +356,39 @@ export function McpSettingsPage(props: { embedded?: boolean }) {
                     busy={busyHost() === host().id}
                     last={index() === result().hosts.length - 1}
                     onInstall={installHost}
-                    onUninstall={uninstallHost}
+                    onUninstall={(id) => pendingUninstall.set({ id, label: host().label })}
                   />
                 )}
               </Each>
             </SettingsGroup>
+            <Banner tone="info" testID="mcp-related-links">
+              <View class="gap-2">
+                <Text class="text-xs leading-relaxed text-muted">{t("web.setting.mcp.relatedLinks")}</Text>
+                <View class="flex-row flex-wrap items-center gap-2">
+                  <Button size="compact" tone="plain" icon="runtimes" testID="mcp-link-runtimes" onPress={() => router.navigate("/runtimes")}>
+                    {t("web.setting.mcp.openRuntimes")}
+                  </Button>
+                  <Button size="compact" tone="plain" icon="agents" testID="mcp-link-team" onPress={() => router.navigate("/agents")}>
+                    {t("web.setting.mcp.openTeam")}
+                  </Button>
+                </View>
+              </View>
+            </Banner>
           </View>
         )}
       </If>
+      <ConfirmDialog
+        open={pendingUninstall() !== undefined}
+        onClose={() => pendingUninstall.set(undefined)}
+        question={t("web.setting.mcp.uninstallAsk", { label: pendingUninstall()?.label ?? "" })}
+        confirm={t("web.setting.mcp.uninstall")}
+        testid="mcp-uninstall-confirm"
+        onConfirm={() => {
+          const target = untracked(pendingUninstall);
+          pendingUninstall.set(undefined);
+          if (target) uninstallHost(target.id);
+        }}
+      />
     </View>
   );
 

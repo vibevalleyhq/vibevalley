@@ -45,3 +45,16 @@ test("remembering puts an entry first once and keeps the list short", () => {
   list = rememberRecent(list, { id: "note:4", label: "n4" });
   expect(list.map((e) => e.id)).toEqual(["note:4", "note:6", "note:5", "note:3", "note:2"]);
 });
+
+test("regression: nav.code exposes diff icon and matches code/diff/git queries", () => {
+  const built = buildCommandsPaletteEntries({
+    baseItems: [{ id: "nav.code", label: "前往代码", detail: "/code", group: "导航" }],
+    query: "diff",
+    issues: [],
+    notes: [],
+    sessions: [],
+    liveSessions: [],
+  });
+  expect(built.items.map((i) => i.id)).toEqual(["nav.code"]);
+  expect(built.metaById.get("nav.code")).toEqual({ icon: "diff" });
+});

@@ -93,7 +93,7 @@ struct CodeViewportComponent {
     commit_id: String,
     mode: String,
     ignore_whitespace: bool,
-    word_wrap: bool,
+    hunk_nav_seq: String,
     dirty: bool,
     diff: Option<Entity<DiffView>>,
     _diff_sub: Option<Subscription>,
@@ -115,7 +115,7 @@ impl CodeViewportComponent {
             commit_id: String::new(),
             mode: String::new(),
             ignore_whitespace: false,
-            word_wrap: false,
+            hunk_nav_seq: String::new(),
             dirty: true,
             diff: None,
             _diff_sub: None,
@@ -165,7 +165,7 @@ impl CodeViewportComponent {
                 } else if self.staged {
                     DiffSpec::Staged
                 } else {
-                    DiffSpec::Uncommitted
+                    DiffSpec::Unstaged
                 };
                 let rel_path = (!self.path.is_empty()).then(|| PathBuf::from(&self.path));
                 let diff_mode = match self.mode.as_str() {
@@ -176,7 +176,7 @@ impl CodeViewportComponent {
                 let options = DiffViewOptions {
                     mode: diff_mode,
                     ignore_whitespace: self.ignore_whitespace,
-                    word_wrap: self.word_wrap,
+                    embedded: true,
                 };
                 if let Some(existing) = self.diff.clone() {
                     existing.update(cx, |v, cx| {
@@ -186,11 +186,9 @@ impl CodeViewportComponent {
                     self.registry.inner.borrow_mut().active_diff = Some(existing.downgrade());
                 } else {
                     let view = cx.new(|cx| DiffView::new(root.clone(), spec.clone(), rel_path.clone(), cx));
-                    if diff_mode.is_some() || self.ignore_whitespace || self.word_wrap {
-                        view.update(cx, |v, cx| {
-                            v.set_target(root, spec, rel_path, options, cx);
-                        });
-                    }
+                    view.update(cx, |v, cx| {
+                        v.set_target(root, spec, rel_path, options, cx);
+                    });
                     let shell_weak = self.shell.clone();
                     let sub = cx.subscribe(&view, move |_, _: &crate::diff::DiffChanged, cx| {
                         let _ = shell_weak.update(cx, |this, cx| {
@@ -334,12 +332,15 @@ impl NativeComponent for CodeViewportComponent {
                     self.cx.redraw();
                 }
             }
-            "wordWrap" => {
-                let next = value.and_then(Value::as_bool).unwrap_or(false);
-                if self.word_wrap != next {
-                    self.word_wrap = next;
-                    self.dirty = true;
-                    self.cx.redraw();
+            "hunkNavSeq" => {
+                let next = value.and_then(Value::as_str).unwrap_or_default();
+                if !next.is_empty() && self.hunk_nav_seq != next {
+                    self.hunk_nav_seq.clear();
+                    self.hunk_nav_seq.push_str(next);
+                    if let Some(diff) = self.diff.clone() {
+                        let delta = if next.starts_with("prev:") { -1 } else { 1 };
+                        diff.update(cx, |v, cx| v.step_hunk(delta, cx));
+                    }
                 }
             }
             _ => {}
