@@ -23,7 +23,7 @@ use crate::theme::AdaptiveUi;
 
 const CHART_CACHE_CAPACITY: usize = 64;
 /// Strict heap-byte ceiling (6 MiB) for rendered chart SVGs.
-const CHART_CACHE_MAX_BYTES: usize = 6 * 1024 * 1024;
+const CHART_CACHE_MAX_BYTES: usize = 1536 * 1024;
 /// Chart specs at or above this byte size offload parsing/SVG rendering off the UI thread.
 pub const ASYNC_CHART_BYTE_THRESHOLD: usize = 4_096;
 

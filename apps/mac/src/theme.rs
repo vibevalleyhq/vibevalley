@@ -69,7 +69,7 @@ impl Default for Settings {
             terminal_font_size: 13.0,
             ui_font_size: 13.0,
             option_as_meta: true,
-            scrollback_lines: 10_000,
+            scrollback_lines: 2_000,
             cursor_blink: true,
             island_enabled: true,
             island_trigger_mode: vibevalley_protocol::HostIslandTriggerMode::ActiveOrWaiting,

@@ -145,9 +145,9 @@ mod tests {
         let fk: i64 = sqlx::query_scalar("PRAGMA foreign_keys;").fetch_one(&pools.write_pool).await.unwrap();
         assert_eq!(fk, 1);
         let write_cache: i64 = sqlx::query_scalar("PRAGMA cache_size;").fetch_one(&pools.write_pool).await.unwrap();
-        assert_eq!(write_cache, -32000);
+        assert_eq!(write_cache, -4000);
         let read_cache: i64 = sqlx::query_scalar("PRAGMA cache_size;").fetch_one(&pools.read_pool).await.unwrap();
-        assert_eq!(read_cache, -4000);
+        assert_eq!(read_cache, -1000);
 
         pools.read_pool.close().await;
         pools.write_pool.close().await;

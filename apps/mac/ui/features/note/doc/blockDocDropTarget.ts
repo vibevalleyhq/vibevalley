@@ -11,12 +11,15 @@ export interface LayoutBox {
   readonly height: number;
 }
 
-export function updateLayoutMap<T extends LayoutBox>(
-  sig: { (): ReadonlyMap<string, T>; set(next: ReadonlyMap<string, T>): void },
+const pendingLayoutBatches = new WeakMap<object, Map<string, LayoutBox>>();
+
+export function updateLayoutMap(
+  sig: { (): ReadonlyMap<string, LayoutBox>; set(next: ReadonlyMap<string, LayoutBox>): void },
   id: string,
-  bounds: T,
+  bounds: LayoutBox,
 ): boolean {
-  const prev = untracked(sig).get(id);
+  const queued = pendingLayoutBatches.get(sig);
+  const prev = queued?.get(id) ?? untracked(sig).get(id);
   if (
     prev &&
     Math.abs(prev.x - bounds.x) <= 0.5 &&
@@ -26,9 +29,18 @@ export function updateLayoutMap<T extends LayoutBox>(
   ) {
     return false;
   }
-  const next = new Map(untracked(sig));
-  next.set(id, bounds);
-  sig.set(next);
+  if (queued) {
+    queued.set(id, bounds);
+    return true;
+  }
+  const batch = new Map<string, LayoutBox>([[id, bounds]]);
+  pendingLayoutBatches.set(sig, batch);
+  queueMicrotask(() => {
+    pendingLayoutBatches.delete(sig);
+    const next = new Map(untracked(sig));
+    for (const [k, v] of batch) next.set(k, v);
+    sig.set(next);
+  });
   return true;
 }
 

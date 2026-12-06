@@ -170,7 +170,7 @@ struct CanvasCacheKey {
 }
 
 /// Strict heap-byte ceiling (6 MiB) for rendered JSON Canvas SVGs.
-const CANVAS_CACHE_MAX_BYTES: usize = 6 * 1024 * 1024;
+const CANVAS_CACHE_MAX_BYTES: usize = 1536 * 1024;
 
 type CanvasCacheEntry = Result<Arc<RenderedCanvas>, CanvasRenderError>;
 type CanvasAsyncSlot = Option<(u64, CanvasCacheEntry)>;

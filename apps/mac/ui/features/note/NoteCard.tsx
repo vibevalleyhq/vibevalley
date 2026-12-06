@@ -12,7 +12,7 @@ import { toast } from "../../design/toasts";
 import { defineEndpointQuery, endpointQuery, retryRead, useQuery } from "../../infra/query";
 import { Link as A, useRouter } from "../../infra/router";
 
-const fresh = 5_000;
+const fresh = 30_000;
 
 const noteQuery = endpointQuery("note.get");
 const notesQuery = defineEndpointQuery("note.list", retryRead);

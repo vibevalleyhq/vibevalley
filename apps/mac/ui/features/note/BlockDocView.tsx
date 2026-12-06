@@ -781,16 +781,12 @@ export function BlockDocView(props: BlockDocViewProps) {
                   return (
                     <View
                       onLayout={(e) => {
-                        if (
-                          updateLayoutMap(blockLayouts, b().id, {
-                            x: e.bounds.origin.x,
-                            y: e.bounds.origin.y,
-                            width: e.bounds.size.width,
-                            height: e.bounds.size.height,
-                          })
-                        ) {
-                          pointer.refreshListPageOrigin();
-                        }
+                        updateLayoutMap(blockLayouts, b().id, {
+                          x: e.bounds.origin.x,
+                          y: e.bounds.origin.y,
+                          width: e.bounds.size.width,
+                          height: e.bounds.size.height,
+                        });
                       }}
                       // The focused block's slash and link menus hang over the blocks below it, so it paints above its later siblings.
                       class={`min-w-0 ${focusedBlockId() === b().id ? "z-20" : ""} ${motionClass("transition-opacity duration-200 ease-out")} ${wrapperTransform()}`}

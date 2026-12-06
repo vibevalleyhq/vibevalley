@@ -194,7 +194,7 @@ export function IssueDetail(props: {
     const check = live().deliveryEvidence?.check;
     return check?.status === "failed" ? check : undefined;
   });
-  const issueLinks = useQuery(() => issueLinksQuery(props.issue.id), { interval: () => 10_000 });
+  const issueLinks = useQuery(() => issueLinksQuery(props.issue.id), { interval: () => 30_000 });
   const extraProjects = computed(() => (live().projects ?? []).filter((p) => p !== s().repo));
   const discussesChannels = computed(() => (ready(issueLinks, undefined)?.backlinks ?? []).filter((l) => l.kind === "discusses" && l.sourceKind === "channel"));
   const hasAttachmentsSection = computed(() => s().open || (live().attachments?.length ?? 0) > 0);

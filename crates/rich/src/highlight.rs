@@ -31,7 +31,7 @@ const CHECKPOINT_INTERVAL: usize = 64;
 /// Maximum number of highlighted code blocks kept in the process-wide LRU cache.
 const CODE_CACHE_CAPACITY: usize = 128;
 /// Strict heap-byte ceiling (8 MiB) for the highlighted code-block cache.
-const CODE_CACHE_MAX_BYTES: usize = 8 * 1024 * 1024;
+const CODE_CACHE_MAX_BYTES: usize = 2 * 1024 * 1024;
 /// Number of fallback background threads used when no ambient Tokio runtime is active.
 const OFFLOAD_WORKERS: usize = 2;
 
@@ -653,8 +653,6 @@ impl EditorHighlighter for ShikiEditorHighlighter {
 /// Called automatically by [`crate::registry`]'s `.setup(...)` hook when mounted in `apps/mac`
 /// or in any `nsh_core::Core`.
 pub fn register_shiki_editor_highlighters() {
-    // Ensure the shared Shiki engine is initialized before editors request grammars.
-    let _ = engine();
     register_language(&MERMAID_LANGUAGE);
 
     for bundled in BUNDLED_GRAMMARS {

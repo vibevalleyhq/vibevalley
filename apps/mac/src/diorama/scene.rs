@@ -76,7 +76,7 @@ impl Drop for PooledFrameBuf {
             let needed = self.expected_bytes.load(Ordering::Relaxed);
             if buf.capacity() >= needed && (needed == 0 || buf.capacity() <= needed.saturating_mul(2)) {
                 let mut guard = self.pool.lock();
-                if guard.len() < 3 {
+                if guard.is_empty() {
                     guard.push(buf);
                 }
             }

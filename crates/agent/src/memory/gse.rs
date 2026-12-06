@@ -34,11 +34,27 @@ fn key_of(text: &str) -> String {
         .collect()
 }
 
+struct DictEntry {
+    offset: u32,
+    len: u16,
+    freq: f64,
+}
+
+impl DictEntry {
+    #[inline]
+    fn word<'a>(&self, blob: &'a [u8]) -> &'a str {
+        let start = self.offset as usize;
+        let end = start + self.len as usize;
+        // SAFETY: `blob` is only populated from valid `&str` bytes.
+        unsafe { std::str::from_utf8_unchecked(&blob[start..end]) }
+    }
+}
+
 struct Dictionary {
-    freq: HashMap<String, f64>,
-    /// Sorted keys: a prefix is known when the first key at or after it
-    /// starts with it.
-    sorted: Vec<String>,
+    /// Concatenated UTF-8 bytes of all dictionary words in sorted order (eliminates ~350K heap `String`s).
+    blob: Vec<u8>,
+    /// Sorted by `word(&blob)` for O(log N) exact and prefix lookup without a separate `HashMap` or `Vec<String>`.
+    entries: Vec<DictEntry>,
     total: f64,
 }
 
@@ -59,7 +75,7 @@ fn dict() -> &'static Dictionary {
     static DICT: OnceLock<Dictionary> = OnceLock::new();
     DICT.get_or_init(|| {
         let text = gunzip(include_bytes!("data/zh_s.txt.gz"));
-        let mut freq = HashMap::new();
+        let mut raw: HashMap<String, f64> = HashMap::new();
         let mut total = 0.0;
         for line in text.split('\n') {
             let Some(first) = line.find(' ') else { continue };
@@ -74,26 +90,44 @@ fn dict() -> &'static Dictionary {
                 f = 2.0;
             }
             let key = key_of(word);
-            if freq.contains_key(&key) {
+            if raw.contains_key(&key) {
                 continue;
             }
-            freq.insert(key, f);
+            raw.insert(key, f);
             total += f;
         }
-        let mut sorted: Vec<String> = freq.keys().cloned().collect();
-        sorted.sort_unstable();
-        Dictionary { freq, sorted, total }
+        let mut pairs: Vec<(String, f64)> = raw.into_iter().collect();
+        pairs.sort_unstable_by(|a, b| a.0.cmp(&b.0));
+        let total_bytes: usize = pairs.iter().map(|(k, _)| k.len()).sum();
+        let mut blob = Vec::with_capacity(total_bytes);
+        let mut entries = Vec::with_capacity(pairs.len());
+        for (k, f) in pairs {
+            if let Ok(len) = u16::try_from(k.len())
+                && let Ok(offset) = u32::try_from(blob.len())
+            {
+                blob.extend_from_slice(k.as_bytes());
+                entries.push(DictEntry { offset, len, freq: f });
+            }
+        }
+        blob.shrink_to_fit();
+        entries.shrink_to_fit();
+        Dictionary { blob, entries, total }
     })
 }
 
 /// The word's frequency; `Some(0)` when it only begins a word.
 fn find(word: &str) -> Option<f64> {
     let d = dict();
-    if let Some(f) = d.freq.get(word) {
-        return Some(*f);
+    let at = d.entries.partition_point(|e| e.word(&d.blob) < word);
+    let entry = d.entries.get(at)?;
+    let candidate = entry.word(&d.blob);
+    if candidate == word {
+        Some(entry.freq)
+    } else if candidate.starts_with(word) {
+        Some(0.0)
+    } else {
+        None
     }
-    let at = d.sorted.partition_point(|k| k.as_str() < word);
-    d.sorted.get(at).filter(|k| k.starts_with(word)).map(|_| 0.0)
 }
 
 /// For each start, the ends of the dictionary words starting there; itself
@@ -157,23 +191,40 @@ enum State {
 const STATES: [State; 4] = [State::B, State::M, State::E, State::S];
 const MIN_FLOAT: f64 = -3.14e100;
 
-fn emit() -> &'static HashMap<State, HashMap<String, f64>> {
-    static EMIT: OnceLock<HashMap<State, HashMap<String, f64>>> = OnceLock::new();
+fn state_idx(s: State) -> usize {
+    match s {
+        State::B => 0,
+        State::E => 1,
+        State::M => 2,
+        State::S => 3,
+    }
+}
+
+fn emit() -> &'static [HashMap<char, f64>; 4] {
+    static EMIT: OnceLock<[HashMap<char, f64>; 4]> = OnceLock::new();
     EMIT.get_or_init(|| {
         let text = gunzip(include_bytes!("data/hmm_emit.json.gz"));
         let raw: HashMap<String, HashMap<String, f64>> = serde_json::from_str(&text).expect("bundled HMM table");
-        raw.into_iter()
-            .filter_map(|(k, v)| {
-                let s = match k.as_str() {
-                    "B" => State::B,
-                    "E" => State::E,
-                    "M" => State::M,
-                    "S" => State::S,
-                    _ => return None,
-                };
-                Some((s, v))
-            })
-            .collect()
+        let mut tables: [HashMap<char, f64>; 4] = std::array::from_fn(|_| HashMap::new());
+        for (k, v) in raw {
+            let s = match k.as_str() {
+                "B" => State::B,
+                "E" => State::E,
+                "M" => State::M,
+                "S" => State::S,
+                _ => continue,
+            };
+            let target = &mut tables[state_idx(s)];
+            target.reserve(v.len());
+            for (ch_str, prob) in v {
+                let mut chars = ch_str.chars();
+                if let (Some(ch), None) = (chars.next(), chars.next()) {
+                    target.insert(ch, prob);
+                }
+            }
+            target.shrink_to_fit();
+        }
+        tables
     })
 }
 
@@ -215,7 +266,7 @@ fn better(a: (f64, State), b: (f64, State)) -> (f64, State) {
 
 fn viterbi(obs: &[char]) -> Vec<State> {
     let e = emit();
-    let em = |s: State, c: char| e.get(&s).and_then(|m| m.get(&c.to_string())).copied().unwrap_or(MIN_FLOAT);
+    let em = |s: State, c: char| e[state_idx(s)].get(&c).copied().unwrap_or(MIN_FLOAT);
     let mut vtb: HashMap<State, f64> = HashMap::new();
     let mut path: HashMap<State, Vec<State>> = HashMap::new();
     let first = obs[0];

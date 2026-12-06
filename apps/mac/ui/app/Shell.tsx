@@ -29,11 +29,6 @@ import { dashboardPlace, type Place, places, settingsPlace } from "./places";
 
 const linkWords = { connecting: t("web.base.link.connecting"), open: t("web.base.link.open"), lost: t("web.base.link.lost") } as const;
 
-/** Tailwind's `sm` (40rem): narrower, the rail is slimmer and its names go. */
-const small = () => windowSize().width < 640;
-/** Short windows (<820px tall): tighten rail vertical rhythm so all nav items breathe without crowding. */
-const compactTall = () => windowSize().height < 820;
-
 /** 24px icon (or the 38px farm anchor) with its short name underneath, so it reads without hovering. */
 function Slot(props: { to: string; place: string; label: string; name?: string; current?: boolean; badge?: number; hero?: boolean; icon: () => JSX.Element }) {
   const router = useRouter();
@@ -48,6 +43,8 @@ function Slot(props: { to: string; place: string; label: string; name?: string; 
     getRef: () => slotRef,
     onPress: () => router.navigate(props.to),
   });
+  const small = computed(() => windowSize().width < 640);
+  const compactTall = computed(() => windowSize().height < 820);
   const current = () => props.current === true;
   const hero = () => props.hero === true;
   const badgeText = () => {
@@ -303,11 +300,19 @@ function Rail(props: { here?: Place | undefined; farm: boolean }) {
   const atDashboard = () => props.here === dashboardPlace;
   const settings = settingsPlace;
   const atSettings = () => props.here === settings;
+  const small = computed(() => windowSize().width < 640);
+  const compactTall = computed(() => windowSize().height < 820);
   const location = useLocation();
   const globalShell = readHostParams().globalShell;
-  const width = () => (globalShell ? (small() ? 68 : 76) : props.farm ? (small() ? 56 : 72) : small() ? 68 : 76);
+  const width = computed(() => (globalShell ? (small() ? 68 : 76) : props.farm ? (small() ? 56 : 72) : small() ? 68 : 76));
   if (globalShell) {
-    effect(() => host.post("action", { type: "global_rail", rail_width: width() }));
+    let lastSentRailWidth: number | undefined;
+    effect(() => {
+      const next = width();
+      if (next === lastSentRailWidth) return;
+      lastSentRailWidth = next;
+      host.post("action", { type: "global_rail", rail_width: next });
+    });
   }
   return (
     <View

@@ -1,5 +1,7 @@
 //! Structured Block Doc view projection and block-append endpoints (#38, #39).
 
+use std::collections::BTreeMap;
+
 use vibevalley_core::error::ApiResultExt as _;
 use vibevalley_protocol::{
     ApiError, DocView, NoteDocAppendBlockRequest, NoteDocApplyOpsRequest, NoteFileEncoding, NoteFileWriteItem, NoteFileWriteRequest, NoteType,
@@ -18,7 +20,10 @@ impl NoteManager {
         if ty != NoteType::Doc {
             return Err(refused(format!("note `{}` is `{}`, expected `doc`", row.id, ty.as_str())));
         }
-        let raw_files = self.storage.read_all_raw(&row.id, None).await?;
+        let mut raw_files = BTreeMap::new();
+        if let Some(bytes) = self.storage.read_raw_entry(&row.id, "structure/doc.json").await? {
+            raw_files.insert("structure/doc.json".to_owned(), bytes);
+        }
         Ok(project_doc_view(&row.id, &row.title, &raw_files))
     }
 
@@ -31,9 +36,8 @@ impl NoteManager {
             return Err(refused(format!("note `{}` is `{}`, expected `doc`", row.id, ty.as_str())));
         }
 
-        let raw_files = self.storage.read_all_raw(&row.id, None).await?;
-        let mut doc = if let Some(bytes) = raw_files.get("structure/doc.json")
-            && let Ok(text) = std::str::from_utf8(bytes)
+        let mut doc = if let Some(bytes) = self.storage.read_raw_entry(&row.id, "structure/doc.json").await?
+            && let Ok(text) = std::str::from_utf8(&bytes)
         {
             parse_doc_document(text).map_err(refused)?
         } else {

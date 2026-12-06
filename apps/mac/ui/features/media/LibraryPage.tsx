@@ -14,6 +14,7 @@ import { createAct } from "../../infra/act";
 import { api, reasonOf } from "../../infra/api";
 import { attachmentData, decodeBase64Utf8 } from "../../infra/attachment";
 import { importLocalAttachment, localPathFromUri } from "../../infra/attachmentFile";
+import { useActive } from "../../infra/base/activity";
 import { useBoardSlice, useCollabSlice, useOpsSlice, useSessionsSlice } from "../../infra/frame";
 import { currentHost } from "../../infra/host";
 import { libraryQuery } from "../../infra/libraryQuery";
@@ -107,7 +108,7 @@ export function LibraryPage() {
   const [search, setSearch] = useSearchParams();
   const sort = signal<LibrarySort>("recent");
   const category = signal<ContentCategoryFilter>(emptyCategoryFilter);
-  const items = useQuery(() => libraryQuery({ text: "", sort: sort() }), { interval: () => 10_000, keepPrevious: true });
+  const items = useQuery(() => libraryQuery({ text: "", sort: sort() }), { interval: () => 60_000, keepPrevious: true });
   const notesQuery = useNotes(() => ({}));
   const installedApplets = useInstalledApplets();
   const selection = signal<LibrarySelection>(initialLibrarySelection);
@@ -176,10 +177,14 @@ export function LibraryPage() {
     () => categoryOptions().repos.length > 0 || categoryOptions().issues.length > 0 || categoryOptions().channels.length > 0,
   );
   const activeCategoryCount = createMemo(() => countCategoryFilters(effectiveCategory()));
+  const pageActive = useActive();
+  let lastCompactToolbar = false;
   const compactToolbar = createMemo(() => {
+    if (!pageActive()) return lastCompactToolbar;
     const measured = gridWidth();
     const w = measured !== undefined && measured > 0 ? measured : windowSize().width - (contentSidebarOpen.get() ? 232 : 0) - 76;
-    return w < 920;
+    lastCompactToolbar = w < 920;
+    return lastCompactToolbar;
   });
 
   const visibleNotes = createMemo(() => {
@@ -222,14 +227,20 @@ export function LibraryPage() {
   });
   const inspectorOpen = createMemo(() => chosen().length > 0);
 
+  let lastInner = 800;
   const inner = createMemo(() => {
+    if (!pageActive()) return lastInner;
     const measured = gridWidth();
-    if (measured !== undefined && measured > 0) return Math.max(220, measured - 32);
+    if (measured !== undefined && measured > 0) {
+      lastInner = Math.max(220, measured - 32);
+      return lastInner;
+    }
     const w = windowSize().width;
     const appRailW = w < 640 ? 68 : 76;
     const sideW = contentSidebarOpen.get() ? 232 : 0;
     const inspW = inspectorOpen() && w >= 640 ? 304 : 0;
-    return Math.max(220, w - appRailW - sideW - inspW - 36);
+    lastInner = Math.max(220, w - appRailW - sideW - inspW - 36);
+    return lastInner;
   });
 
   const rows = createMemo(() => {

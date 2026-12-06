@@ -201,14 +201,17 @@ struct SvgFontEnv {
 
 static SVG_FONT_ENV: LazyLock<SvgFontEnv> = LazyLock::new(|| {
     let mut db = usvg::fontdb::Database::new();
+    // Load only the first available CJK font plus Helvetica Neue to avoid mapping multiple 20-53 MB `.ttc` packs simultaneously.
     for path in [
         "/System/Library/Fonts/PingFang.ttc",
         "/System/Library/Fonts/Hiragino Sans GB.ttc",
-        "/System/Library/Fonts/HelveticaNeue.ttc",
         "/System/Library/Fonts/STHeiti Medium.ttc",
     ] {
-        let _ = db.load_font_file(path);
+        if db.load_font_file(path).is_ok() && !db.is_empty() {
+            break;
+        }
     }
+    let _ = db.load_font_file("/System/Library/Fonts/HelveticaNeue.ttc");
     if db.is_empty() {
         db.load_system_fonts();
     }

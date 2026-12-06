@@ -154,6 +154,8 @@ fn push_context_range(out: &mut Vec<Row>, mode: Mode, prep: &PreparedFile, start
     }
 }
 
+const MAX_EAGER_FULL_FILE_HIGHLIGHT_BYTES: usize = 64 * 1024;
+
 fn prepare_file_highlighting(f: &FileDiff, source_bytes: Option<Vec<u8>>) -> PreparedFile {
     let rel_path = f.new_path.as_deref().or(f.old_path.as_deref());
     let lang = rel_path.and_then(Language::from_path);
@@ -162,7 +164,7 @@ fn prepare_file_highlighting(f: &FileDiff, source_bytes: Option<Vec<u8>>) -> Pre
             Ok(text) => {
                 let lines: Vec<String> = text.lines().map(ToOwned::to_owned).collect();
                 let syntax = match &lang {
-                    Some(l) => {
+                    Some(l) if text.len() <= MAX_EAGER_FULL_FILE_HIGHLIGHT_BYTES => {
                         let raw = highlight_lines(&text, l);
                         lines
                             .iter()
@@ -170,7 +172,7 @@ fn prepare_file_highlighting(f: &FileDiff, source_bytes: Option<Vec<u8>>) -> Pre
                             .map(|(idx, line)| raw.get(idx).map(|s| clip_spans(line, s)).unwrap_or_default())
                             .collect()
                     }
-                    None => vec![Vec::new(); lines.len()],
+                    _ => Vec::new(),
                 };
                 (lines, syntax)
             }
