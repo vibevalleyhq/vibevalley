@@ -1,6 +1,7 @@
 import { DAY_MS, type BoardSchedule, type Issue, type IssueScheduleSpan } from "@vibevalley/protocol";
 
 import { omitUndefined } from "../../../infra/base/omit";
+import { requireCore } from "../../../infra/rich";
 import type { BoardCard } from "./cards";
 import { formatIsoDate } from "./meta";
 
@@ -30,11 +31,6 @@ export function monthDateParts(ms: number): { year: number; month: number } {
 export function shiftMonth(year: number, month: number, deltaMonths: number): { year: number; month: number } {
   const d = new Date(Date.UTC(year, month - 1 + deltaMonths, 1));
   return { year: d.getUTCFullYear(), month: d.getUTCMonth() + 1 };
-}
-
-/** Monday-first weekday index (`0` = Mon .. `6` = Sun) in UTC. */
-function monSunDayIndex(dayMs: number): number {
-  return (new Date(dayMs).getUTCDay() + 6) % 7;
 }
 
 export type ScheduledSpan = IssueScheduleSpan;
@@ -109,7 +105,6 @@ export function buildScheduleForCards(cards: readonly BoardCard[], scale: Timeli
     return { rows: [], unscheduled: [...cards], rangeStartMs: 0, rangeEndMs: 0, totalDays: 0, todayDayMs: 0, ticks: [], months: [] };
   }
   const { todayDayMs, scheduled } = boardSchedule;
-  const spec = timelineScaleSpec[scale];
 
   const cardById = new Map(cards.map((c) => [c.issue.id, c]));
   const rows: ScheduledCardRow[] = [];
@@ -129,40 +124,17 @@ export function buildScheduleForCards(cards: readonly BoardCard[], scale: Timeli
     if (row.span.endMs > maxDay) maxDay = row.span.endMs;
   }
 
-  let rangeStartMs = minDay - spec.padBeforeDays * DAY_MS;
-  // Align start to Monday on quarter/month scales for crisp week dividers.
-  if (scale !== "week") rangeStartMs -= monSunDayIndex(rangeStartMs) * DAY_MS;
-  const rangeEndMs = Math.max(maxDay + spec.padAfterDays * DAY_MS, rangeStartMs + (spec.minDays - 1) * DAY_MS);
-  const totalDays = daysFrom(rangeStartMs, rangeEndMs) + 1;
-
-  const ticks: TimelineTick[] = [];
-  const months: TimelineMonthBand[] = [];
-  for (let i = 0; i < totalDays; i++) {
-    const dayMs = rangeStartMs + i * DAY_MS;
-    const d = new Date(dayMs);
-    const year = d.getUTCFullYear();
-    const month = d.getUTCMonth() + 1;
-    const dayOfMonth = d.getUTCDate();
-    const weekdayIndex = monSunDayIndex(dayMs);
-    ticks.push({
-      dayMs,
-      dateKey: formatIsoDate(dayMs),
-      dayOfMonth,
-      weekdayIndex,
-      isMonday: weekdayIndex === 0,
-      isWeekend: weekdayIndex >= 5,
-      isToday: dayMs === todayDayMs,
-      isFirstOfMonth: dayOfMonth === 1,
-    });
-    const lastBand = months.at(-1);
-    if (lastBand && lastBand.year === year && lastBand.month === month) {
-      months[months.length - 1] = { ...lastBand, spanDays: lastBand.spanDays + 1 };
-    } else {
-      months.push({ key: `${year}-${month}`, year, month, startIndex: i, spanDays: 1 });
-    }
-  }
-
-  return { rows, unscheduled, rangeStartMs, rangeEndMs, totalDays, todayDayMs, ticks, months };
+  const axis = requireCore("issueBuildTimelineAxis")(scale, minDay, maxDay, todayDayMs);
+  return {
+    rows,
+    unscheduled,
+    rangeStartMs: axis.rangeStartMs,
+    rangeEndMs: axis.rangeEndMs,
+    totalDays: axis.totalDays,
+    todayDayMs,
+    ticks: axis.ticks,
+    months: axis.months,
+  };
 }
 
 /** Whole days from one UTC day start to another; the schedule's values all fall on day starts. */
@@ -173,51 +145,12 @@ export const daysFrom = (startDayMs: number, endDayMs: number): number => Math.r
  * the board schedule's today.
  */
 export function buildMonthGrid(year: number, month: number, todayDayMs: number): MonthGrid {
-  const normalized = new Date(Date.UTC(year, month - 1, 1));
-  const targetYear = normalized.getUTCFullYear();
-  const targetMonth = normalized.getUTCMonth() + 1;
-  const firstDayMs = normalized.getTime();
-  const daysInMonth = new Date(Date.UTC(targetYear, targetMonth, 0)).getUTCDate();
-  const leading = monSunDayIndex(firstDayMs);
-  const totalCells = Math.ceil((leading + daysInMonth) / 7) * 7;
-  const gridStartMs = firstDayMs - leading * DAY_MS;
-  const gridEndMs = gridStartMs + (totalCells - 1) * DAY_MS;
-
-  const cells: MonthCell[] = [];
-  for (let i = 0; i < totalCells; i++) {
-    const dayMs = gridStartMs + i * DAY_MS;
-    const d = new Date(dayMs);
-    const cellYear = d.getUTCFullYear();
-    const cellMonth = d.getUTCMonth() + 1;
-    const cellDay = d.getUTCDate();
-    const weekdayIndex = monSunDayIndex(dayMs);
-    cells.push({
-      dayMs,
-      dateKey: formatIsoDate(dayMs),
-      year: cellYear,
-      month: cellMonth,
-      day: cellDay,
-      weekdayIndex,
-      inMonth: cellYear === targetYear && cellMonth === targetMonth,
-      isToday: dayMs === todayDayMs,
-      isWeekend: weekdayIndex >= 5,
-    });
-  }
-
+  const grid = requireCore("issueBuildMonthGrid")(year, month, todayDayMs);
   const weeks: MonthCell[][] = [];
-  for (let i = 0; i < cells.length; i += 7) {
-    weeks.push(cells.slice(i, i + 7));
+  for (let i = 0; i < grid.cells.length; i += 7) {
+    weeks.push(grid.cells.slice(i, i + 7));
   }
-
-  return {
-    year: targetYear,
-    month: targetMonth,
-    startMs: gridStartMs,
-    endMs: gridEndMs,
-    todayDayMs,
-    cells,
-    weeks,
-  };
+  return { ...grid, weeks };
 }
 
 /** Maps each `dateKey` (`YYYY-MM-DD`) in `grid` to the scheduled rows active on that day. */
@@ -262,31 +195,15 @@ export interface TimelineDragResult {
 
 /** Computes snapped `[startMs, endMs]` and API date patch for bar drag (`move`) or edge resize (`resize-start` / `resize-end`), clamping `startAt <= dueAt`. */
 export function computeTimelineDrag(span: ScheduledSpan, mode: TimelineDragMode, deltaDays: number): TimelineDragResult {
-  const shift = deltaDays * DAY_MS;
-  const result = (startMs: number, endMs: number, dates: { startAt?: number; dueAt?: number }): TimelineDragResult => {
-    const durationDays = Math.max(1, daysFrom(startMs, endMs) + 1);
-    const hasExplicitStart = span.hasExplicitStart || dates.startAt !== undefined;
-    const hasExplicitDue = span.hasExplicitDue || dates.dueAt !== undefined;
-    return {
-      startMs,
-      endMs,
-      durationDays,
-      dates,
-      span: { ...span, startMs, endMs, durationDays, hasExplicitStart, hasExplicitDue, rolledUp: span.rolledUp && !hasExplicitStart && !hasExplicitDue },
-    };
+  const res = requireCore("issueComputeTimelineDrag")(span, mode, Math.trunc(deltaDays));
+  return {
+    startMs: res.startMs,
+    endMs: res.endMs,
+    durationDays: res.durationDays,
+    dates: omitUndefined({
+      startAt: res.startAt ?? undefined,
+      dueAt: res.dueAt ?? undefined,
+    }),
+    span: res.span,
   };
-  switch (mode) {
-    case "move":
-      return result(span.startMs + shift, span.endMs + shift, shiftIssueDates(span, deltaDays));
-    case "resize-start": {
-      const startMs = Math.min(span.endMs, span.startMs + shift);
-      const keepsDue = span.hasExplicitDue || span.endMs !== startMs;
-      return result(startMs, span.endMs, omitUndefined({ startAt: startMs, dueAt: keepsDue ? span.endMs : undefined }));
-    }
-    case "resize-end": {
-      const endMs = Math.max(span.startMs, span.endMs + shift);
-      const keepsStart = span.hasExplicitStart || endMs !== span.startMs;
-      return result(span.startMs, endMs, omitUndefined({ startAt: keepsStart ? span.startMs : undefined, dueAt: endMs }));
-    }
-  }
 }

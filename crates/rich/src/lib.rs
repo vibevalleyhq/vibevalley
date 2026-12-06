@@ -9,6 +9,7 @@
 pub mod core_bridge;
 pub mod doc_ops_bridge;
 pub mod engine;
+pub mod feature_model_bridge;
 pub mod genui;
 pub mod i18n;
 pub mod inline_spans;
@@ -32,6 +33,11 @@ pub use core_bridge::{
 pub use doc_ops_bridge::{
     VvDocBlocksWithFocus, VvDocFindRemoved, VvDocFocusTarget, VvDocMarkdownRule, VvDocReplaceMany, VvDocSlashTrigger, VvDocSlideIndex, VvDocStats,
     VvDocTableNavTarget, VvDocTocEntry,
+};
+pub use feature_model_bridge::{
+    VvComposerTrigger, VvHandedReceiptGroup, VvIssueGroupBucket, VvIssueRowSortKey, VvLinkedChatMessage, VvMessageReceipts, VvMonthCell, VvMonthGrid,
+    VvParentNumber, VvPickedMention, VvReactionReceipt, VvScheduleAxis, VvScheduleDragResult, VvScheduleMonthBand, VvScheduleTick, VvStopChannel,
+    VvStopSession,
 };
 pub use genui::{VvGenUi, VvGenUiActionEvent, VvGenUiElement, VvGenUiEvent, VvGenUiProps, vv_gen_ui};
 pub use i18n::{VvI18n, install_vv_component_strings, translate_json};

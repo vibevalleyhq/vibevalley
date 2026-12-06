@@ -242,6 +242,7 @@
 | `languageShares` | `repos.ts` | By label, aliases merged, most lines first; past `top`, the rest is one Other (one leftover keeps its name). |
 | `richNative` | `rich.ts` |  |
 | `coreBridge` | `rich.ts` | Returns the synchronous Rust `VvCore` native bridge (or test override in headless tests). |
+| `requireCore` | `rich.ts` | Resolves a required synchronous `VvCore` method, checking any test stub first and falling back to the native bridge. |
 | `plainText` | `rich.ts` | Markdown read as plain words on one line, by Rust; a host without `VvCore` (headless tests) gets the text on one line. |
 | `githubRepositoryName` | `rich.ts` | The repository name of a GitHub home URL the user typed, by Rust; none for anything else or without `VvCore`. |
 | `wikilinkSegments` | `rich.ts` | Cuts `text` at wikilinks via Rust (`VvCore.wikilinkSegments`); headless tests without `VvCore` keep text whole. |

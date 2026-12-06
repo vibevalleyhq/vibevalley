@@ -16,7 +16,7 @@ import {
 
 import { dayKeyOf, dayLabel } from "../../../infra/base/format";
 import { channelLabel, channelName, channelOf, defaultOf, topsOf } from "../../../infra/channelMeta";
-import { coreBridge } from "../../../infra/rich";
+import { coreBridge, requireCore } from "../../../infra/rich";
 
 export { channelLabel, channelName, topsOf };
 
@@ -74,18 +74,11 @@ export interface LinkedMessage {
   readonly number: number;
 }
 
-const farmLink = /(?:https?:\/\/([^/\s]+)|(?:^|[\s([「『"'`]))\/chat(?:\/([0-9a-f-]{36}))?\?m=(\d+)/gu;
-
 /** Extracts up to 3 distinct internal chat message links; accepts both absolute URLs and relative `/chat/...?m=N` links produced by "Copy link". */
 export function linkedMessages(text: string, chat: Chat | undefined, host: string): LinkedMessage[] {
-  const out: LinkedMessage[] = [];
-  for (const m of text.matchAll(farmLink)) {
-    const linkHost = m[1];
-    const channel = m[2] ? channelOf(chat, m[2])?.id : linkHost === undefined || linkHost === host ? defaultOf(chat)?.id : undefined;
-    const number = Number(m[3]);
-    if (channel && !out.some((l) => l.channel === channel && l.number === number)) out.push({ channel, number });
-  }
-  return out.slice(0, 3);
+  const validIds = (chat?.channels ?? []).map((c) => c.id);
+  const defaultId = defaultOf(chat)?.id ?? null;
+  return requireCore("channelExtractLinkedMessages")(text, validIds, defaultId, host);
 }
 
 export const unreadIn = (c: Channel) => c.unread ?? 0;
@@ -161,24 +154,13 @@ export const HANDED_REACTION_EMOJI = "👀";
  * landed on that message, preventing historical rows from repeating receipt badges.
  */
 export function latestHandedByMessage(messages: readonly ChatMessage[]): ReadonlyMap<string, readonly string[]> {
-  const latestByParticipant = new Map<string, string>();
-  for (const m of messages) {
-    for (const r of m.reactions) {
-      if (r.emoji !== HANDED_REACTION_EMOJI) continue;
-      for (const participant of r.by) {
-        if (!isHumanParticipant(participant)) {
-          latestByParticipant.set(participant, m.id);
-        }
-      }
-    }
-  }
-  const byMessage = new Map<string, string[]>();
-  for (const [participant, messageId] of latestByParticipant) {
-    const list = byMessage.get(messageId);
-    if (list !== undefined) list.push(participant);
-    else byMessage.set(messageId, [participant]);
-  }
-  return byMessage;
+  const groups = requireCore("channelLatestHandedByMessage")(
+    messages.map((m) => ({
+      id: m.id,
+      reactions: m.reactions.map((r) => ({ emoji: r.emoji, by: [...r.by] })),
+    })),
+  );
+  return new Map(groups.map((g) => [g.messageId, g.participants]));
 }
 
 /** The channel's messages as the list draws them; without `VvCore` (headless tests) each message stands alone. */

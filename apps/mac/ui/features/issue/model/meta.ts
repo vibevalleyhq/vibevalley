@@ -2,6 +2,8 @@ import { t } from "@vibevalley/i18n";
 import { type ActorRef, ISSUE_CLOSED_STATUSES, type Issue, type IssueRelation, type IssueStatus } from "@vibevalley/protocol";
 import { IssueStatus as IssueStatusSchema } from "@vibevalley/protocol/schema";
 
+import { requireCore } from "../../../infra/rich";
+
 /** The owner filter value meaning "the person at this Mac", whatever id the server stored them under. */
 export const OWNER_ME = "me";
 
@@ -86,36 +88,19 @@ export function childIssuesOf(issueId: string, allIssues: readonly Issue[]): Iss
   return allIssues.filter((item) => item.parent === issueId).toSorted((a, b) => a.number - b.number);
 }
 
-/** Set of `issueId` and all direct/transitive descendants so parent selection can never form a cycle. */
-function descendantIdsOf(issueId: string, allIssues: readonly Issue[]): Set<string> {
-  const byParent = new Map<string, string[]>();
-  for (const item of allIssues) {
-    if (!item.parent) continue;
-    const list = byParent.get(item.parent) ?? [];
-    list.push(item.id);
-    byParent.set(item.parent, list);
+function toIssueOptions(ids: readonly string[], allIssues: readonly Issue[]): { value: string; label: string }[] {
+  const byId = new Map<string, Issue>(allIssues.map((item) => [item.id, item]));
+  const out: { value: string; label: string }[] = [];
+  for (const id of ids) {
+    const item = byId.get(id);
+    if (item) out.push({ value: item.id, label: `#${item.number} ${item.title}` });
   }
-  const blocked = new Set<string>([issueId]);
-  const stack = [issueId];
-  while (stack.length > 0) {
-    const curr = stack.pop()!;
-    for (const childId of byParent.get(curr) ?? []) {
-      if (!blocked.has(childId)) {
-        blocked.add(childId);
-        stack.push(childId);
-      }
-    }
-  }
-  return blocked;
+  return out;
 }
 
 /** Eligible parent options for `issueId`: excludes self and all descendants, sorted by issue number ascending. */
 export function eligibleParentOptions(issueId: string, allIssues: readonly Issue[]): { value: string; label: string }[] {
-  const excluded = descendantIdsOf(issueId, allIssues);
-  return allIssues
-    .filter((item) => !excluded.has(item.id))
-    .toSorted((a, b) => a.number - b.number)
-    .map((item) => ({ value: item.id, label: `#${item.number} ${item.title}` }));
+  return toIssueOptions(requireCore("issueEligibleParentIds")(issueId, [...allIssues]), allIssues);
 }
 
 /** Resolves `issue.blockedBy` ids into known `Issue` records, preserving order without duplicates. */
@@ -133,39 +118,9 @@ export function blockerIssuesOf(issue: { readonly blockedBy: readonly string[] }
   return out;
 }
 
-/** Whether `targetId` is reachable from `startId` through `blockedBy` and parent->child dependency edges. */
-function reachesDependency(startId: string, targetId: string, allIssues: readonly Issue[]): boolean {
-  const edges = new Map<string, string[]>();
-  const addEdge = (from: string, to: string) => {
-    const list = edges.get(from) ?? [];
-    list.push(to);
-    edges.set(from, list);
-  };
-  for (const item of allIssues) {
-    for (const blockerId of item.blockedBy) addEdge(item.id, blockerId);
-    if (item.parent) addEdge(item.parent, item.id);
-  }
-  const visited = new Set<string>([startId]);
-  const stack = [startId];
-  while (stack.length > 0) {
-    const curr = stack.pop()!;
-    if (curr === targetId) return true;
-    for (const next of edges.get(curr) ?? []) {
-      if (!visited.has(next)) {
-        visited.add(next);
-        stack.push(next);
-      }
-    }
-  }
-  return false;
-}
-
 /** Eligible blocker options for `issueId`: excludes self and any issue that would form a dependency cycle. */
 export function eligibleBlockerOptions(issueId: string, allIssues: readonly Issue[]): { value: string; label: string }[] {
-  return allIssues
-    .filter((item) => item.id !== issueId && (issueId === "" || !reachesDependency(item.id, issueId, allIssues)))
-    .toSorted((a, b) => a.number - b.number)
-    .map((item) => ({ value: item.id, label: `#${item.number} ${item.title}` }));
+  return toIssueOptions(requireCore("issueEligibleBlockerIds")(issueId, [...allIssues]), allIssues);
 }
 
 /** Resolves `issue.relations` links into known `Issue` records, preserving order without duplicates. */
@@ -190,10 +145,7 @@ export function relationIssuesOf(
 
 /** Eligible non-blocking relation options for `issueId`: excludes only self (relations never block execution or form cycles). */
 export function eligibleRelationOptions(issueId: string, allIssues: readonly Issue[]): { value: string; label: string }[] {
-  return allIssues
-    .filter((item) => item.id !== issueId)
-    .toSorted((a, b) => a.number - b.number)
-    .map((item) => ({ value: item.id, label: `#${item.number} ${item.title}` }));
+  return toIssueOptions(requireCore("issueEligibleRelationIds")(issueId, [...allIssues]), allIssues);
 }
 
 /** Parses comma-separated status filter tokens (`"todo,in_progress"` -> `["todo", "in_progress"]`). */
@@ -219,10 +171,5 @@ export function statusMatches(statusFilter: string, issue: Pick<Issue, "status">
 /** Formats Unix milliseconds as `YYYY-MM-DD` (UTC), or `""` when unset. */
 export function formatIsoDate(ms: number | undefined): string {
   if (ms === undefined || !Number.isFinite(ms) || ms <= 0) return "";
-  const d = new Date(ms);
-  if (Number.isNaN(d.getTime())) return "";
-  const year = d.getUTCFullYear();
-  const month = String(d.getUTCMonth() + 1).padStart(2, "0");
-  const day = String(d.getUTCDate()).padStart(2, "0");
-  return `${year}-${month}-${day}`;
+  return requireCore("issueFormatIsoDate")(Math.trunc(ms));
 }

@@ -4,6 +4,7 @@
 
 pub mod brief;
 pub mod channel;
+pub mod channel_model;
 pub mod chat_blocks;
 pub mod chat_watch;
 pub mod compare;
@@ -17,6 +18,7 @@ pub mod github;
 pub mod health;
 pub mod i18n;
 mod inbox;
+pub mod issue_model;
 pub mod links;
 pub mod moves;
 pub mod palette;

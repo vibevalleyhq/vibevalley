@@ -1,7 +1,7 @@
 // Generated from crates/rich via Rust registry metadata (just gen-rich). Do not edit.
 import type { ComponentHostProps, JSX, Modifiers } from "nsh";
 import type { TextViewClasses, TextViewLinks, TextViewStyles } from "nsh/base";
-import type { ActivityFoldEntry, ActivityFoldRow, BaseCellValue, BaseColumnConstraints, BaseColumnKind, BaseDateBounds, BaseRatingRange, BaseRow, BoardTextToken, ColumnAlign, CompareMarkdownSegment, CompareSpec, DocBlock, DocMutationOp, FeedFoldEntry, FeedFoldRow, Issue, IssueCanceled, IssueRef, IssueStatus, Landing, MediaAnnotation, MediaAnnotationRect, Note, RepoSummary, Session, SessionView, SwitchTarget, ToolField, ToolPreview, WikiSegment } from "@vibevalley/protocol";
+import type { ActivityFoldEntry, ActivityFoldRow, BaseCellValue, BaseColumnConstraints, BaseColumnKind, BaseDateBounds, BaseRatingRange, BaseRow, BoardTextToken, ColumnAlign, CompareMarkdownSegment, CompareSpec, DocBlock, DocMutationOp, FeedFoldEntry, FeedFoldRow, Issue, IssueCanceled, IssueRef, IssueScheduleSpan, IssueStatus, Landing, MediaAnnotation, MediaAnnotationRect, Note, RepoSummary, Session, SessionView, SwitchTarget, ToolField, ToolPreview, WikiSegment } from "@vibevalley/protocol";
 
 /** One pre-formatted cell display payload passed to `VvBaseGrid`. */
 export interface VvBaseGridCell {
@@ -89,6 +89,14 @@ export interface VvCodeCopyEvent {
   code: string;
   /** Language of the code block, if specified. */
   language?: string | null;
+}
+
+/** Detected `@name` or `#ref` trigger before a caret offset. */
+export interface VvComposerTrigger {
+  /** UTF-16 offset of the trigger prefix (`@` or `#`). */
+  start: number;
+  /** Query substring typed after the trigger prefix. */
+  query: string;
 }
 
 /** Payload emitted when an interactive Mermaid diagram node with metadata/links is pressed. */
@@ -262,6 +270,14 @@ export interface VvGenUiActionEvent {
   stateJson: string;
 }
 
+/** Message ID paired with automated participants whose latest `👀` landed on it. */
+export interface VvHandedReceiptGroup {
+  /** Target message ID. */
+  messageId: string;
+  /** Automated non-human participant IDs. */
+  participants: string[];
+}
+
 /** The difference mask of a before/after pair, returned by `VvRichExport::image_diff_mask`. */
 export interface VvImageDiffMask {
   ok: boolean;
@@ -312,10 +328,36 @@ export interface VvInlineSpan {
   marks: VvInlineMark[];
 }
 
+/** One grouped bucket of indices into the caller's card slice. */
+export interface VvIssueGroupBucket {
+  /** Group key (`repo`, `owner`, `agent`, `priority`, `parent`, or `""`). */
+  key: string;
+  /** Indices into the input card slice belonging to this group. */
+  indices: number[];
+}
+
 /** Payload for `VvMarkdownEvent::IssuePress`. */
 export interface VvIssuePressEvent {
   /** Issue number parsed from `#12`. */
   number: number;
+}
+
+/** Lightweight row sorting/grouping key passed from the board view. */
+export interface VvIssueRowSortKey {
+  /** Optional priority string (`urgent`, `high`, `medium`, `low`). */
+  priority?: string | null;
+  /** Issue creation timestamp in Unix ms. */
+  createdAt: number;
+  /** Latest update timestamp in Unix ms. */
+  updatedAt: number;
+  /** Optional repository name. */
+  repo?: string | null;
+  /** Optional encoded owner ref (`user:self`, `agent:id`, etc.). */
+  owner?: string | null;
+  /** Optional assigned agent ID. */
+  agent?: string | null;
+  /** Optional parent issue ID. */
+  parent?: string | null;
 }
 
 /** Payload for `VvMarkdownEvent::LinkPress`. */
@@ -324,6 +366,14 @@ export interface VvLinkPressEvent {
   url: string;
   /** Modifier keys held during the press. */
   modifiers: Modifiers;
+}
+
+/** Extracted internal `/chat/...?m=N` message link. */
+export interface VvLinkedChatMessage {
+  /** Target channel ID. */
+  channel: string;
+  /** Message sequence number inside `channel`. */
+  number: number;
 }
 
 /** One extracted inline attachment image returned by `VvCore::split_attachment_images`. */
@@ -363,6 +413,52 @@ export interface VvMentionPressEvent {
   name: string;
 }
 
+/** Lightweight message receipt input passed to `VvCore::channel_latest_handed_by_message`. */
+export interface VvMessageReceipts {
+  /** Message ID. */
+  id: string;
+  /** Reactions attached to the message. */
+  reactions: VvReactionReceipt[];
+}
+
+/** One cell in a Mon–Sun UTC calendar month grid. */
+export interface VvMonthCell {
+  /** UTC midnight timestamp in Unix ms. */
+  dayMs: number;
+  /** ISO date string (`YYYY-MM-DD`). */
+  dateKey: string;
+  /** Full year. */
+  year: number;
+  /** 1-based month (`1..=12`). */
+  month: number;
+  /** Day of month (`1..=31`). */
+  day: number;
+  /** Monday-first weekday index (`0..=6`). */
+  weekdayIndex: number;
+  /** True when inside the target month. */
+  inMonth: boolean;
+  /** True when equal to `today_day_ms`. */
+  isToday: boolean;
+  /** True when Saturday or Sunday. */
+  isWeekend: boolean;
+}
+
+/** Mon–Sun calendar month grid projected in Rust. */
+export interface VvMonthGrid {
+  /** Normalized target year. */
+  year: number;
+  /** Normalized 1-based target month (`1..=12`). */
+  month: number;
+  /** First cell UTC day in Unix ms. */
+  startMs: number;
+  /** Last cell UTC day in Unix ms. */
+  endMs: number;
+  /** Reference today UTC day in Unix ms. */
+  todayDayMs: number;
+  /** Flat cells (length is always a multiple of 7). */
+  cells: VvMonthCell[];
+}
+
 /** Typed validation and inspection summary returned to TSX by `VvRichExport::inspect_dolly`. */
 export interface VvMotionInspectResult {
   /** Whether the Dolly source parsed and rendered cleanly. */
@@ -389,11 +485,35 @@ export interface VvPaletteRanking {
   runIds: string[];
 }
 
+/** One parent issue number entry for `parent` grouping order. */
+export interface VvParentNumber {
+  /** Parent issue ID. */
+  id: string;
+  /** Parent issue number. */
+  number: number;
+}
+
+/** Picked display mention mapped to its canonical wire token. */
+export interface VvPickedMention {
+  /** Display form in draft text (e.g. `@沈括`). */
+  shown: string;
+  /** Wire token sent to server (e.g. `@agent:arch`). */
+  token: string;
+}
+
 /** Prepared syntax-highlighted tool output returned by `VvCore::prepare_tool_output_code`. */
 export interface VvPreparedToolOutputCode {
   code: string;
   language?: string | null;
   meta?: string | null;
+}
+
+/** One reaction entry passed to `VvCore::channel_latest_handed_by_message`. */
+export interface VvReactionReceipt {
+  /** Reaction emoji (e.g. `👀`). */
+  emoji: string;
+  /** Participants who reacted. */
+  by: string[];
 }
 
 /** One `(path, hint)` entry returned by `VvCore::disambiguate_repo_paths`. */
@@ -422,6 +542,70 @@ export interface VvRichExportResult {
   height?: number | null;
   /** Human-readable error message when `ok` is `false`. */
   error?: string | null;
+}
+
+/** Complete schedule timeline axis range, ticks, and month bands. */
+export interface VvScheduleAxis {
+  /** Inclusive UTC start day in Unix ms. */
+  rangeStartMs: number;
+  /** Inclusive UTC end day in Unix ms. */
+  rangeEndMs: number;
+  /** Total days covered. */
+  totalDays: number;
+  /** Ordered daily ticks. */
+  ticks: VvScheduleTick[];
+  /** Ordered month header bands. */
+  months: VvScheduleMonthBand[];
+}
+
+/** Result of dragging or resizing a timeline bar. */
+export interface VvScheduleDragResult {
+  /** Updated start day in Unix ms. */
+  startMs: number;
+  /** Updated end day in Unix ms. */
+  endMs: number;
+  /** Updated inclusive duration in days. */
+  durationDays: number;
+  /** Optional `startAt` patch value. */
+  startAt?: number | null;
+  /** Optional `dueAt` patch value. */
+  dueAt?: number | null;
+  /** Updated `IssueScheduleSpan`. */
+  span: IssueScheduleSpan;
+}
+
+/** One month header band along the schedule timeline axis. */
+export interface VvScheduleMonthBand {
+  /** Stable band key (`YYYY-M`). */
+  key: string;
+  /** Full year. */
+  year: number;
+  /** 1-based month (`1..=12`). */
+  month: number;
+  /** Index of the first tick belonging to this month. */
+  startIndex: number;
+  /** Number of daily ticks spanned by this month. */
+  spanDays: number;
+}
+
+/** One daily tick along the schedule timeline horizontal axis. */
+export interface VvScheduleTick {
+  /** UTC midnight timestamp in Unix ms. */
+  dayMs: number;
+  /** ISO date string (`YYYY-MM-DD`). */
+  dateKey: string;
+  /** Day of month (`1..=31`). */
+  dayOfMonth: number;
+  /** Monday-first weekday index (`0..=6`). */
+  weekdayIndex: number;
+  /** True when Monday. */
+  isMonday: boolean;
+  /** True when Saturday or Sunday. */
+  isWeekend: boolean;
+  /** True when equal to `today_day_ms`. */
+  isToday: boolean;
+  /** True when first day of month. */
+  isFirstOfMonth: boolean;
 }
 
 /** Minimal host rail project passed into `VvCore::project_sidebar_tree`. */
@@ -465,6 +649,32 @@ export interface VvSidebarWorktreeInput {
   path: string;
   branch?: string | null;
   main: boolean;
+}
+
+/** Lightweight channel projection passed to `VvCore::channel_active_stop_target`. */
+export interface VvStopChannel {
+  /** Channel ID. */
+  id: string;
+  /** Channel kind (`channel`, `direct`, `thread`). */
+  kind: string;
+  /** Optional DM peer participant ID. */
+  peer?: string | null;
+}
+
+/** Lightweight session projection passed to `VvCore::channel_active_stop_target`. */
+export interface VvStopSession {
+  /** Session ID. */
+  id: string;
+  /** Optional agent role (`worker`, `orchestrator`). */
+  role?: string | null;
+  /** Optional profile ID. */
+  profile?: string | null;
+  /** Optional bound channel ID. */
+  channel?: string | null;
+  /** True for interactive user sessions excluded from stop routing. */
+  freeUser: boolean;
+  /** True when the session phase is actively working. */
+  working: boolean;
 }
 
 /** Payload emitted when a user clicks an annotated node inside `VvSvgStage`. */
@@ -1110,6 +1320,36 @@ export interface VvCoreModule {
   docTableNextCell: (rowCount: number, colCount: number, row: number, col: number, dir: string) => VvDocTableNavTarget | null;
   /** Applies a structural table mutation (`addRow`, `insertRowAt`, `moveRow`, `removeRow`, `addColumn`, `insertColumnAt`, `moveColumn`, `removeColumn`, `updateHeader`, `updateCell`, `cycleAlignment`). */
   docTableMutate: (block: DocBlock, op: string, a: number, b: number, text?: string | null) => DocBlock;
+  /** Eligible parent issue IDs for `issue_id`, excluding self and transitive descendants, ordered by number. */
+  issueEligibleParentIds: (issueId: string, allIssues: Issue[]) => string[];
+  /** Eligible blocker issue IDs for `issue_id`, excluding self and any issue that would form a dependency cycle. */
+  issueEligibleBlockerIds: (issueId: string, allIssues: Issue[]) => string[];
+  /** Eligible non-blocking relation issue IDs for `issue_id`, excluding self, ordered by number. */
+  issueEligibleRelationIds: (issueId: string, allIssues: Issue[]) => string[];
+  /** Groups issue board card indices by `group_by` (`none`, `repo`, `owner`, `agent`, `priority`, `parent`) in canonical display order. */
+  issueGroupCards: (entries: VvIssueRowSortKey[], groupBy: string, parentNumbers: VvParentNumber[]) => VvIssueGroupBucket[];
+  /** Returns stable ordered indices for issue rows according to `ordering` (`manual`, `priority`, `updated`, `created`). */
+  issueOrderRows: (entries: VvIssueRowSortKey[], ordering: string) => number[];
+  /** Formats UTC milliseconds as `YYYY-MM-DD`, or `""` when `ms <= 0`. */
+  issueFormatIsoDate: (ms: number) => string;
+  /** Builds the timeline horizontal axis (range bounds, daily ticks, and month bands) for `scale` (`week`, `month`, `quarter`). */
+  issueBuildTimelineAxis: (scale: string, minDayMs: number, maxDayMs: number, todayDayMs: number) => VvScheduleAxis;
+  /** Builds a Mon–Sun UTC calendar grid for `(year, month)` (`month` is 1-based and normalized across year overflow/underflow). */
+  issueBuildMonthGrid: (year: number, month: number, todayDayMs: number) => VvMonthGrid;
+  /** Computes snapped `[start_ms, end_ms]` and API date patch for timeline bar drag/resize (`move`, `resize-start`, `resize-end`). */
+  issueComputeTimelineDrag: (span: IssueScheduleSpan, mode: string, deltaDays: number) => VvScheduleDragResult;
+  /** Replaces each picked `@display` mention in `text` (at word/punctuation boundaries) with its canonical wire token. */
+  channelSpelledOut: (text: string, picked: VvPickedMention[]) => string;
+  /** Detects an active `@query` mention trigger before a UTF-16 `caret` offset. */
+  channelTypedMention: (text: string, caretUtf16: number) => VvComposerTrigger | null;
+  /** Detects an active `#query` reference trigger before a UTF-16 `caret` offset. */
+  channelTypedHashRef: (text: string, caretUtf16: number) => VvComposerTrigger | null;
+  /** Extracts up to 3 distinct internal `/chat[/<uuid>]?m=<N>` message links from `text`. */
+  channelExtractLinkedMessages: (text: string, validChannelIds: string[], defaultChannelId: string | null | undefined, host: string) => VvLinkedChatMessage[];
+  /** Groups automated non-human participants by the message ID where their latest `👀` receipt landed. */
+  channelLatestHandedByMessage: (messages: VvMessageReceipts[]) => VvHandedReceiptGroup[];
+  /** Resolves the active running session ID inside `channel` (worker or channel-scoped orchestrator), never crossing channels. */
+  channelActiveStopTarget: (sessions: VvStopSession[], channel: VvStopChannel | null | undefined, orchestrator: string) => string | null;
 }
 
 /** Synchronous i18n dictionary lookup and formatting exported on `"vibevalley/rich"`. */
