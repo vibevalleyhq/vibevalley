@@ -3151,6 +3151,9 @@ export const TrajectoryStepMeta = z.object({
   durationMs: z.number(),
   readableInput: z.exactOptional(z.string()),
   collapsedSummary: z.exactOptional(z.string()),
+  toolName: z.exactOptional(z.string()),
+  argSummary: z.exactOptional(z.string()),
+  resultSummary: z.exactOptional(z.string()),
 }) satisfies Codec<T.TrajectoryStepMeta>;
 export const TrajectoryWaterfallLane = z.enum(T.TrajectoryWaterfallLaneValues) satisfies Codec<T.TrajectoryWaterfallLane>;
 export const TrajectoryLaneSpan = z.object({

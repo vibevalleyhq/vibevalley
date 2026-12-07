@@ -93,8 +93,10 @@ describe("trajectoryAdapter", () => {
       groupTitle: null,
       kind: "tool",
       kindIcon: "cross",
+      toolName: "read_file",
       title: "read_file",
       subtitle: "a.ts",
+      resultSummary: "const x = 1;",
       tone: "bad",
       depth: 1,
       startMs: 400,
@@ -156,9 +158,60 @@ describe("trajectoryAdapter", () => {
     ];
     const payload = toVvTrajectorySteps(groups, { openSeqs: new Set(), collapsedGroups: new Set() });
     expect(payload.steps[0]).toMatchObject({
+      toolName: "read_file",
       title: "File src/main.rs",
-      subtitle: "→ fn main() {}",
+      subtitle: null,
+      resultSummary: "fn main() {}",
       durationLabel: "21ms",
+    });
+  });
+
+  test("toVvTrajectorySteps forwards Rust-projected toolName, argSummary, and resultSummary without duplicate subtitle", () => {
+    const groups: readonly RunGroup[] = [
+      {
+        key: "run-rust-meta",
+        label: "Run 1",
+        summary: "Edit file",
+        when: "1m",
+        took: "14ms",
+        stepsCount: 1,
+        toolsCount: 1,
+        tokens: undefined,
+        live: false,
+        hasError: false,
+        rows: [
+          makeRow(
+            {
+              seq: 30,
+              revision: 1,
+              time: 1_000,
+              type: "tool/call",
+              text: "",
+              tool: "Edit",
+              action: "edit_file",
+              input: '{"file_path":"ChatComposer.tsx"}',
+              output: "updated",
+              ok: true,
+            },
+            {
+              tag: "File ChatComposer.tsx",
+              durationMs: 14,
+              readableInput: '{\n  "file_path": "ChatComposer.tsx"\n}',
+              toolName: "edit",
+              argSummary: "ChatComposer.tsx",
+              resultSummary: "+58 -6",
+            },
+          ),
+        ],
+      },
+    ];
+    const payload = toVvTrajectorySteps(groups, { openSeqs: new Set(), collapsedGroups: new Set() });
+    expect(payload.steps[0]).toMatchObject({
+      toolName: "edit",
+      title: "ChatComposer.tsx",
+      subtitle: null,
+      resultSummary: "+58 -6",
+      durationLabel: "14ms",
     });
   });
 

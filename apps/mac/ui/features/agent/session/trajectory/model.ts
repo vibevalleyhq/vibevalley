@@ -60,6 +60,9 @@ export interface RowSpec {
   readonly durationMs: number | undefined;
   readonly readableInput: string | undefined;
   readonly collapsedSummary: string | undefined;
+  readonly toolName?: string | undefined;
+  readonly argSummary?: string | undefined;
+  readonly resultSummary?: string | undefined;
   readonly markable: boolean;
 }
 

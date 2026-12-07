@@ -477,6 +477,10 @@ export interface VvTrajectoryStep {
   kindIcon?: string | null;
   title: string;
   subtitle?: string | null;
+  /** Canonical short monospace tool name (e.g. `"read"`, `"edit"`, `"bash"`, `"grep"`). */
+  toolName?: string | null;
+  /** Compact 1-line parsed result summary rendered after `→` on the right side of the row. */
+  resultSummary?: string | null;
   /** Primary message/body detail when expanded. */
   detail?: string | null;
   /** Structured tool input detail when expanded. */

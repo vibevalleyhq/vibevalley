@@ -359,7 +359,7 @@ export type TrajectorySummary = { runs: number, steps: number, modelMs: number, 
 
 export type TrajectoryStepDuration = { seq: number, durationMs: number, };
 
-export type TrajectoryStepMeta = { seq: number, durationMs: number, readableInput?: string, collapsedSummary?: string, };
+export type TrajectoryStepMeta = { seq: number, durationMs: number, readableInput?: string, collapsedSummary?: string, toolName?: string, argSummary?: string, resultSummary?: string, };
 
 export type SessionTrajectoryProjection = { shown: Array<SessionEvent>, runs: Array<TrajectoryRunView>, waterfall: TrajectoryWaterfall, summary: TrajectorySummary, stepDurations: Array<TrajectoryStepDuration>, stepMeta: Array<TrajectoryStepMeta>, telemetry: SessionTelemetry, };
 

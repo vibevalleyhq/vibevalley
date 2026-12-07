@@ -55,20 +55,29 @@ function firstMeaningfulLine(raw: string): string {
   return "";
 }
 
-function stepSubtitleOf(row: RowSpec): string | null {
+function toolResultSummaryOf(row: RowSpec): string | null {
+  if (row.step.type !== "tool/call") return null;
+  const projected = row.resultSummary?.trim() ?? "";
+  if (projected.length > 0) return projected;
+  if (typeof row.step.output === "string") {
+    const outLine = firstMeaningfulLine(row.step.output);
+    if (outLine.length > 0) return outLine;
+  }
+  return null;
+}
+
+function stepSubtitleOf(row: RowSpec, title: string, hasResultSummary: boolean): string | null {
   if (row.step.type === "tool/call") {
+    if (row.argSummary !== undefined && row.argSummary.trim().length > 0) return null;
     const input = row.readableInput?.trim() ?? "";
-    if (input.length > 0 && !isOpaqueBraceNoise(input) && input !== row.tag.trim()) {
+    if (input.length > 0 && !isOpaqueBraceNoise(input) && input !== title.trim()) {
       return input;
     }
-    if ("output" in row.step && typeof row.step.output === "string") {
-      const outLine = firstMeaningfulLine(row.step.output);
-      if (outLine.length > 0) return `→ ${outLine}`;
-    }
+    if (hasResultSummary) return null;
   }
   const preview = row.collapsedSummary !== undefined ? collapsedSummaryText(row.collapsedSummary) : collapsedStepSummary(row.step, stepTextOf(row.step));
   const trimmed = preview.trim();
-  if (trimmed.length === 0 || isOpaqueBraceNoise(trimmed) || trimmed === row.tag.trim()) return null;
+  if (trimmed.length === 0 || isOpaqueBraceNoise(trimmed) || trimmed === title.trim()) return null;
   return trimmed;
 }
 
@@ -134,6 +143,8 @@ export function toVvTrajectorySteps(
           kindIcon: "log",
           title: group.label,
           subtitle: groupSummary,
+          toolName: null,
+          resultSummary: null,
           detail: null,
           detailInput: null,
           detailOutput: null,
@@ -164,10 +175,13 @@ export function toVvTrajectorySteps(
       const tokens = compactTokenBadge(row.step);
       const badge = stepKindBadge(row.step);
       const kind = stepKindOf(row.step);
-      const rawSubtitle = stepSubtitleOf(row);
+      const toolName = row.step.type === "tool/call" ? row.toolName?.trim() || row.step.tool?.trim() || null : null;
+      const resultSummary = toolResultSummaryOf(row);
+      const baseTitle = row.step.type === "tool/call" && row.argSummary?.trim() ? row.argSummary.trim() : row.tag;
+      const rawSubtitle = stepSubtitleOf(row, baseTitle, resultSummary !== null);
       // Avoid tautology like `[思考] 想了想 <preview>` where the badge already names the step kind.
       const isThought = kind === "thought";
-      const title = isThought && rawSubtitle !== null ? rawSubtitle : row.tag;
+      const title = isThought && rawSubtitle !== null ? rawSubtitle : baseTitle;
       const subtitle = isThought && rawSubtitle !== null ? null : rawSubtitle;
       const isFirstInGroup = idx === 0;
       steps.push({
@@ -184,6 +198,8 @@ export function toVvTrajectorySteps(
         kindIcon: badge.icon,
         title,
         subtitle,
+        toolName,
+        resultSummary,
         detail: structured.primary,
         detailInput: structured.input,
         detailOutput: structured.output,

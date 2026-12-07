@@ -49,7 +49,8 @@ function NativeTrajectoryHost(props: {
       testID="trajectory-native"
       steps={props.steps}
       totalDurationMs={props.totalDurationMs}
-      showWaterfall
+      rowHeight={28}
+      showWaterfall={false}
       onSelectStep={props.onSelectStep}
       onToggleExpand={props.onToggleExpand}
       onToggleGroup={props.onToggleGroup}
@@ -129,6 +130,9 @@ export function Trajectory(props: {
           durationMs: durationMap.get(step.seq),
           readableInput: meta?.readableInput,
           collapsedSummary: meta?.collapsedSummary,
+          toolName: meta?.toolName,
+          argSummary: meta?.argSummary,
+          resultSummary: meta?.resultSummary,
           markable: !!props.onMarkWrong && step.type === "user/message" && step.under === undefined,
         });
       }

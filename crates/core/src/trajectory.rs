@@ -639,11 +639,15 @@ pub fn project_trajectory(events: &[SessionEvent], end_ms: i64) -> SessionTrajec
                 SessionEventType::UserMessage | SessionEventType::AssistantMessage | SessionEventType::AssistantThinking | SessionEventType::RunError
             )
             .then(|| collapsed_step_summary_raw(s.event_type(), s.text()));
+            let (tool_name, arg_summary, result_summary) = summarize_tool_step(s);
             TrajectoryStepMeta {
                 seq: s.seq,
                 duration_ms: duration_map.get(&s.seq).copied().unwrap_or(0),
                 readable_input: (!readable.is_empty()).then_some(readable),
                 collapsed_summary: collapsed,
+                tool_name,
+                arg_summary,
+                result_summary,
             }
         })
         .collect();
@@ -1187,6 +1191,356 @@ pub fn format_tool_details(step: &SessionEvent) -> ToolDetails {
         formatted_input,
         output_lines,
     }
+}
+
+fn truncate_single_line(raw: &str, max_chars: usize) -> String {
+    let collapsed = collapse_whitespace(raw);
+    let trimmed = collapsed.trim();
+    if trimmed.chars().count() <= max_chars {
+        return trimmed.to_string();
+    }
+    let prefix: String = trimmed.chars().take(max_chars.saturating_sub(1)).collect();
+    format!("{}…", prefix.trim_end())
+}
+
+fn is_opaque_brace_noise(s: &str) -> bool {
+    let t = s.trim();
+    t.is_empty() || t == "{" || t == "}" || t == "{}" || t == "[]" || t == "{...}" || t == "{..." || t == "{…}" || t == "{…"
+}
+
+fn first_meaningful_line(raw: &str) -> Option<String> {
+    raw.lines()
+        .map(|l| collapse_whitespace(l).trim().to_string())
+        .find(|l| !l.is_empty() && !is_opaque_brace_noise(l))
+}
+
+fn canonical_tool_name(step: &SessionEvent, obj: Option<&serde_json::Map<String, serde_json::Value>>) -> String {
+    let raw = step.tool().unwrap_or("").trim();
+    let input_kind = obj
+        .and_then(|m| m.get("kind").and_then(serde_json::Value::as_str))
+        .map(str::to_ascii_lowercase);
+    if (raw.is_empty() || raw.eq_ignore_ascii_case("file"))
+        && let Some(kind) = input_kind.as_deref()
+    {
+        match kind {
+            "read" | "edit" | "write" | "delete" | "move" => return kind.to_string(),
+            "append" => return "write".to_string(),
+            _ => {}
+        }
+    }
+    match raw {
+        "Read" | "read_file" | "read" | "view_file" | "NotebookRead" => "read".to_string(),
+        "Edit"
+        | "edit_file"
+        | "edit"
+        | "MultiEdit"
+        | "str_replace_based_edit_tool"
+        | "replace_file_content"
+        | "multi_replace_file_content"
+        | "NotebookEdit" => "edit".to_string(),
+        "Write" | "write_file" | "write" | "write_to_file" | "create_file" => "write".to_string(),
+        "Bash" | "bash" | "shell" | "exec_command" | "run_terminal_cmd" | "run_command" | "RunCommand" | "execute" => "bash".to_string(),
+        "Grep" | "grep" | "grep_search" | "ripgrep" | "search_files" => "grep".to_string(),
+        "Glob" | "glob" | "find_by_name" | "find_files" => "glob".to_string(),
+        "LS" | "ls" | "list_dir" | "list_directory" => "ls".to_string(),
+        "WebSearch" | "web_search" | "webSearch" | "search_web" => "web".to_string(),
+        "WebFetch" | "web_fetch" | "fetch" | "read_url_content" => "fetch".to_string(),
+        "Task" | "Agent" => "task".to_string(),
+        "TodoWrite" | "update_steps" | "update_plan" => "plan".to_string(),
+        "BashOutput" | "KillShell" | "KillBash" => "shell".to_string(),
+        other if other.starts_with("mcp__") || other.starts_with("mcp_") => {
+            let trimmed = other.strip_prefix("mcp__").or_else(|| other.strip_prefix("mcp_")).unwrap_or(other);
+            let normalized = trimmed.replace("__", ".");
+            if normalized.chars().count() <= 24 {
+                normalized
+            } else if let Some((_, tail)) = normalized.rsplit_once('.') {
+                truncate_single_line(tail, 24)
+            } else {
+                truncate_single_line(&normalized, 24)
+            }
+        }
+        other if !other.is_empty() && !other.eq_ignore_ascii_case("tool") => other.to_string(),
+        _ => match step.action() {
+            Some(ToolAction::ReadFile) => "read".to_string(),
+            Some(ToolAction::EditFile) => "edit".to_string(),
+            Some(ToolAction::RunCommand) => "bash".to_string(),
+            Some(ToolAction::Search) => "grep".to_string(),
+            Some(ToolAction::Web) => "web".to_string(),
+            Some(ToolAction::Mcp) => "mcp".to_string(),
+            Some(ToolAction::Wait) => "wait".to_string(),
+            Some(ToolAction::Other) | None => "tool".to_string(),
+        },
+    }
+}
+
+fn compact_json_arg_hint(obj: &serde_json::Map<String, serde_json::Value>) -> Option<String> {
+    const PRIORITY_KEYS: [&str; 12] = [
+        "path",
+        "file_path",
+        "pattern",
+        "Pattern",
+        "query",
+        "Query",
+        "target",
+        "id",
+        "title",
+        "url",
+        "repo",
+        "text",
+    ];
+    let mut parts: Vec<String> = Vec::new();
+    for key in PRIORITY_KEYS {
+        if let Some(val) = obj.get(key)
+            && let Some(rendered) = compact_scalar(val)
+        {
+            parts.push(rendered);
+            if parts.len() >= 2 {
+                break;
+            }
+        }
+    }
+    if parts.is_empty() {
+        for (k, val) in obj {
+            if k == "toolSummary" || k == "kind" {
+                continue;
+            }
+            if let Some(rendered) = compact_scalar(val) {
+                parts.push(format!("{k}={rendered}"));
+                if parts.len() >= 2 {
+                    break;
+                }
+            }
+        }
+    }
+    (!parts.is_empty()).then(|| truncate_single_line(&parts.join(" · "), 120))
+}
+
+fn compact_scalar(val: &serde_json::Value) -> Option<String> {
+    match val {
+        serde_json::Value::String(s) => {
+            let trimmed = collapse_whitespace(s);
+            let t = trimmed.trim();
+            if t.is_empty() || is_opaque_brace_noise(t) {
+                None
+            } else {
+                Some(truncate_single_line(t, 64))
+            }
+        }
+        serde_json::Value::Number(n) => Some(n.to_string()),
+        serde_json::Value::Bool(b) => Some(b.to_string()),
+        _ => None,
+    }
+}
+
+fn format_byte_size(bytes: usize) -> String {
+    if bytes < 1024 {
+        format!("{bytes} B")
+    } else if bytes < 1024 * 1024 {
+        format!("{:.1} KB", bytes as f64 / 1024.0)
+    } else {
+        format!("{:.1} MB", bytes as f64 / (1024.0 * 1024.0))
+    }
+}
+
+fn parse_showing_lines_summary(first_line: &str) -> Option<String> {
+    let rest = first_line.strip_prefix("Showing lines ")?;
+    let (range, total_str) = rest.split_once(" of ")?;
+    let (start_str, end_str) = range.split_once('-')?;
+    let start: usize = start_str.parse().ok()?;
+    let end: usize = end_str.parse().ok()?;
+    let total: usize = total_str.parse().ok()?;
+    let count = end.saturating_sub(start).saturating_add(1);
+    if start == 1 && end >= total {
+        Some(format!("{total} lines"))
+    } else {
+        Some(format!("{count} lines (of {total})"))
+    }
+}
+
+fn summarize_tool_result(tool_name: &str, step: &SessionEvent) -> Option<String> {
+    let ok = step.ok()?;
+    let output = step.output().unwrap_or("").trim();
+
+    if !ok {
+        if let Some(first) = first_meaningful_line(output) {
+            return Some(truncate_single_line(&first, 96));
+        }
+        return Some("failed".to_string());
+    }
+
+    if let Some(preview) = tool_preview(step.tool(), step.input(), step.output(), step.ok()) {
+        match preview {
+            vibevalley_protocol::ToolPreview::Edit {
+                added,
+                removed,
+                rows,
+                created,
+                ..
+            } => {
+                if created && removed == 0 {
+                    return Some(format!("created · {rows} lines"));
+                }
+                if added > 0 || removed > 0 {
+                    return Some(format!("+{added} -{removed}"));
+                }
+                return Some("updated".to_string());
+            }
+            vibevalley_protocol::ToolPreview::Command {
+                exit_code,
+                output: cmd_lines,
+                hidden_lines,
+                ..
+            } => {
+                let total_lines = cmd_lines.len().saturating_add(hidden_lines.max(0) as usize);
+                let flat_lines: Vec<String> = cmd_lines
+                    .iter()
+                    .map(|l| l.spans.iter().map(|s| s.text.as_str()).collect::<String>())
+                    .map(|s| collapse_whitespace(&s).trim().to_string())
+                    .filter(|s| !s.is_empty())
+                    .collect();
+                if let Some(test_line) = flat_lines
+                    .iter()
+                    .rev()
+                    .find(|l| l.contains("passed") || l.contains("test result:") || l.contains("0 failed"))
+                {
+                    return Some(truncate_single_line(test_line, 88));
+                }
+                if total_lines == 1
+                    && let Some(only) = flat_lines.first()
+                {
+                    return Some(truncate_single_line(only, 88));
+                }
+                if let Some(code) = exit_code {
+                    return if total_lines > 0 {
+                        Some(format!("exit {code} · {total_lines} lines"))
+                    } else {
+                        Some(format!("exit {code}"))
+                    };
+                }
+                if total_lines > 0 {
+                    return Some(format!("{total_lines} lines"));
+                }
+                return Some("exit 0".to_string());
+            }
+            _ => {}
+        }
+    }
+
+    match tool_name {
+        "read" => {
+            if output.is_empty() {
+                return Some("empty".to_string());
+            }
+            if let Some(first) = output.lines().next()
+                && let Some(summary) = parse_showing_lines_summary(first.trim())
+            {
+                return Some(summary);
+            }
+            let count = output.lines().count();
+            Some(if count == 1 { "1 line".to_string() } else { format!("{count} lines") })
+        }
+        "grep" => {
+            let lines: Vec<&str> = output.lines().map(str::trim).filter(|l| !l.is_empty()).collect();
+            if lines.is_empty() {
+                return Some("0 matches".to_string());
+            }
+            let mut files = std::collections::HashSet::new();
+            for line in &lines {
+                if let Some((path, rest)) = line.split_once(':')
+                    && !path.is_empty()
+                    && (path.contains('/') || path.contains('.'))
+                    && rest.chars().next().is_some_and(|c| c.is_ascii_digit())
+                {
+                    files.insert(path);
+                }
+            }
+            if !files.is_empty() {
+                Some(format!(
+                    "{} {} · {} {}",
+                    lines.len(),
+                    if lines.len() == 1 { "match" } else { "matches" },
+                    files.len(),
+                    if files.len() == 1 { "file" } else { "files" },
+                ))
+            } else {
+                Some(format!("{} {}", lines.len(), if lines.len() == 1 { "match" } else { "matches" }))
+            }
+        }
+        "glob" | "ls" => {
+            let lines: Vec<&str> = output.lines().map(str::trim).filter(|l| !l.is_empty()).collect();
+            if lines.is_empty() {
+                Some("0 files".to_string())
+            } else if lines.len() == 1 {
+                Some(truncate_single_line(&display_tool_path(lines[0]), 80))
+            } else {
+                Some(format!("{} files", lines.len()))
+            }
+        }
+        "edit" | "write" => first_meaningful_line(output)
+            .map(|l| truncate_single_line(&l, 80))
+            .or_else(|| Some("updated".to_string())),
+        _ => {
+            if output.is_empty() {
+                return Some("ok".to_string());
+            }
+            if (output.starts_with('{') && output.ends_with('}')) || (output.starts_with('[') && output.ends_with(']')) {
+                if let Ok(val) = serde_json::from_str::<serde_json::Value>(output) {
+                    return match val {
+                        serde_json::Value::Array(arr) => Some(format!("{} items", arr.len())),
+                        serde_json::Value::Object(_) => Some(format!("ok · {}", format_byte_size(output.len()))),
+                        _ => Some("ok".to_string()),
+                    };
+                }
+            }
+            first_meaningful_line(output)
+                .map(|l| truncate_single_line(&l, 88))
+                .or_else(|| Some("ok".to_string()))
+        }
+    }
+}
+
+/// Projects high-signal `(tool_name, arg_summary, result_summary)` for a `tool/call` step.
+/// Non-tool steps return `(None, None, None)`.
+pub fn summarize_tool_step(step: &SessionEvent) -> (Option<String>, Option<String>, Option<String>) {
+    if step.event_type() != SessionEventType::ToolCall {
+        return (None, None, None);
+    }
+    let raw = step.input().map_or("", str::trim);
+    let obj = (!raw.is_empty())
+        .then(|| serde_json::from_str::<serde_json::Map<String, serde_json::Value>>(raw).ok())
+        .flatten();
+    let tool_name = canonical_tool_name(step, obj.as_ref());
+    let details = format_tool_details(step);
+
+    let mut arg = details.headline.trim().to_string();
+    if let Some(stripped) = arg.strip_prefix("$ ")
+        && tool_name == "bash"
+    {
+        arg = stripped.trim().to_string();
+    }
+    for prefix in ["File ", "file ", "Read ", "read ", "Edit ", "edit ", "Write ", "write "] {
+        if let Some(rest) = arg.strip_prefix(prefix) {
+            arg = rest.trim().to_string();
+            break;
+        }
+    }
+    if tool_name == "glob" || tool_name == "ls" {
+        if let Some(m) = obj.as_ref()
+            && let Some(pat) = first_string_field(m, &["pattern", "Pattern", "glob", "DirectoryPath", "SearchDirectory", "path", "Path"])
+        {
+            let dir = first_string_field(m, &["SearchDirectory", "path", "Path", "directory", "DirectoryPath"]);
+            arg = match dir {
+                Some(d) if d != pat => format!("{} in {}", pat, display_tool_path(&d)),
+                _ => display_tool_path(&pat),
+            };
+        }
+    }
+    if is_opaque_brace_noise(&arg) || arg.eq_ignore_ascii_case(&tool_name) || arg.eq_ignore_ascii_case(step.tool().unwrap_or("")) {
+        arg = obj.as_ref().and_then(compact_json_arg_hint).unwrap_or_default();
+    }
+    let arg_summary = (!arg.is_empty() && !is_opaque_brace_noise(&arg)).then(|| truncate_single_line(&arg, 140));
+    let result_summary = summarize_tool_result(&tool_name, step);
+    (Some(tool_name), arg_summary, result_summary)
 }
 
 /// Aggregates token usage, context fill, turns, and tool counts across session steps.
@@ -1978,5 +2332,97 @@ mod tests {
         );
         assert_eq!(entry.details.headline, "scripts/release/regression.ts:1-120");
         assert!(entry.details.formatted_input.is_empty());
+    }
+
+    #[test]
+    fn summarize_tool_step_projects_canonical_tool_arg_and_result_summaries() {
+        let mut read = tool_call_step(
+            1,
+            Some(ToolAction::ReadFile),
+            Some("File"),
+            Some(r#"{"kind":"read","Path":"/Users/me/work/repo/crates/server/src/gateway.rs","StartLine":1,"EndLine":80}"#),
+            Some(true),
+            None,
+        );
+        if let vibevalley_protocol::SessionEventKind::ToolCall { ref mut output, .. } = read.kind {
+            *output = Some("Showing lines 1-80 of 420\n1: fn main() {}".into());
+        }
+        assert_eq!(
+            summarize_tool_step(&read),
+            (
+                Some("read".into()),
+                Some("server/src/gateway.rs:1-80".into()),
+                Some("80 lines (of 420)".into()),
+            )
+        );
+
+        let edit = tool_call_step(
+            2,
+            Some(ToolAction::EditFile),
+            Some("Edit"),
+            Some(r#"{"file_path":"apps/mac/ui/ChatComposer.tsx","old_string":"a\nb","new_string":"a\nc\nd"}"#),
+            Some(true),
+            None,
+        );
+        assert_eq!(
+            summarize_tool_step(&edit),
+            (Some("edit".into()), Some("apps/mac/ui/ChatComposer.tsx".into()), Some("+2 -1".into()))
+        );
+
+        let mut grep = tool_call_step(
+            3,
+            Some(ToolAction::Search),
+            Some("Grep"),
+            Some(r#"{"pattern":"pub fn deferred","path":"apps/mac/src"}"#),
+            Some(true),
+            None,
+        );
+        if let vibevalley_protocol::SessionEventKind::ToolCall { ref mut output, .. } = grep.kind {
+            *output = Some("apps/mac/src/a.rs:12:pub fn deferred()\napps/mac/src/b.rs:44:pub fn deferred()\napps/mac/src/a.rs:90:pub fn deferred()".into());
+        }
+        assert_eq!(
+            summarize_tool_step(&grep),
+            (
+                Some("grep".into()),
+                Some("pub fn deferred in apps/mac/src".into()),
+                Some("3 matches · 2 files".into()),
+            )
+        );
+
+        let mut bash = tool_call_step(
+            4,
+            Some(ToolAction::RunCommand),
+            Some("Bash"),
+            Some(r#"{"command":"cargo test -p v-component"}"#),
+            Some(true),
+            None,
+        );
+        if let vibevalley_protocol::SessionEventKind::ToolCall { ref mut output, .. } = bash.kind {
+            *output = Some("running 35 tests\ntest result: ok. 35 passed; 0 failed".into());
+        }
+        assert_eq!(
+            summarize_tool_step(&bash),
+            (
+                Some("bash".into()),
+                Some("cargo test -p v-component".into()),
+                Some("test result: ok. 35 passed; 0 failed".into()),
+            )
+        );
+
+        let mut mcp = tool_call_step(
+            5,
+            Some(ToolAction::Mcp),
+            Some("mcp_vibevalley_issue_get"),
+            Some(r##"{"id":"#447"}"##),
+            Some(true),
+            None,
+        );
+        if let vibevalley_protocol::SessionEventKind::ToolCall { ref mut output, .. } = mcp.kind {
+            *output = Some(r#"{"id":"iss-447","number":447}"#.into());
+        }
+        assert_eq!(
+            summarize_tool_step(&mcp),
+            (Some("vibevalley_issue_get".into()), Some("#447".into()), Some("ok · 29 B".into()))
+        );
     }
 }
