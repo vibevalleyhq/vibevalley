@@ -37,10 +37,36 @@ impl Shell {
         });
     }
 
-    pub(in crate::shell) fn open_chat_at(&mut self, cwd: PathBuf, runtime: Option<String>, window: &mut Window, cx: &mut Context<Self>) {
+    pub(in crate::shell) fn open_chat_at(
+        &mut self,
+        cwd: PathBuf,
+        runtime: Option<String>,
+        session_id: Option<String>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         self.workspace.chat_menu_group = None;
+        let requested_session = session_id.unwrap_or_default().trim().to_string();
+        if !requested_session.is_empty() {
+            // Focus an already-open Chat pane for this session before opening a new tab.
+            let existing = self.workspace.ws.projects().iter().find_map(|p| {
+                p.layout.tabs().find_map(|tab| match &tab.kind {
+                    PaneKind::Chat { session_id: sid, .. } if sid == &requested_session => Some((p.id(), tab.id)),
+                    _ => None,
+                })
+            });
+            if let Some((proj_id, tab_id)) = existing {
+                self.workspace.ws.activate(proj_id);
+                if let Some(proj) = self.workspace.ws.project_mut(proj_id) {
+                    proj.layout.activate(tab_id);
+                }
+                self.show_workspace(cx);
+                self.layout_changed(window, cx);
+                return;
+            }
+        }
         if cwd.as_os_str().is_empty() {
-            return self.new_chat(runtime, window, cx);
+            return self.open_chat_tab(runtime, requested_session, window, cx);
         }
         let known_roots: Vec<PathBuf> = self.workspace.ws.projects().iter().map(|p| p.root().to_owned()).collect();
         let window_handle = window.window_handle();
@@ -58,7 +84,7 @@ impl Shell {
                             project.layout.add_tab(
                                 None,
                                 PaneKind::Chat {
-                                    session_id: String::new(),
+                                    session_id: requested_session,
                                     runtime,
                                     cwd: directory,
                                     title: None,

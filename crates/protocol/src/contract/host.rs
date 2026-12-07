@@ -38,6 +38,7 @@ crate::wire_types! {
         pub running_agent: Option<String>,
         pub running_label: Option<String>,
         pub attention: Option<bool>,
+        pub session_id: Option<String>,
     }
 
     #[derive(Default)]
@@ -303,6 +304,8 @@ crate::wire_types! {
             path: String,
             #[serde(default)]
             runtime: Option<String>,
+            #[serde(default)]
+            session_id: Option<String>,
         },
         OpenFileAdjacent {
             path: String,

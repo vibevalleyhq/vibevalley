@@ -124,4 +124,9 @@ test("regression: workspace session with stale repo basename stays under its cwd
   expect(mountedNode?.groups[0]?.tabs.map((t) => t.id)).toEqual([10]);
   expect(mountedNode?.groups[0]?.sessionRunning).toBe(true);
   expect(mountedNode?.active).toBe(true);
+  expect(mountedNode?.sessions.map((s) => ({ id: s.id, branchBadge: s.branchBadge }))).toEqual([
+    { id: "w4", branchBadge: undefined },
+    { id: "w5", branchBadge: "alpha" },
+  ]);
+  expect(regNode?.sessions).toEqual([]);
 });

@@ -15,17 +15,13 @@ import {
   buildRepoDetailTarget,
   buildRepoTree,
   disambiguatorMap,
-  groupFoldKey,
-  isGroupExpandable,
   isRepoExpandable,
   normPath,
   repoFoldKey,
   summarizeRepo,
-  tabRunningState,
   type RepoNode,
   type SidebarTreeCtx,
   type VvRepo,
-  type WorktreeGroup,
 } from "./sidebar/model";
 import { SidebarHeaderButton, SweepTicker } from "./sidebar/StatusWidgets";
 import { RepoNodeRow } from "./sidebar/TreeRows";
@@ -71,14 +67,7 @@ export function Sidebar() {
       .join("\0"),
   );
 
-  const hasWorkingTab = computed(() => {
-    for (const proj of rail()?.projects ?? []) {
-      for (const tab of proj.tabs ?? []) {
-        if ((tab.kind === "terminal" || tab.kind === "chat") && tabRunningState(tab) === "working") return true;
-      }
-    }
-    return false;
-  });
+  const hasWorkingTab = computed(() => sessions().some((s) => s.orchestrator !== true && s.phase._tag === "working"));
 
   const sweepActive = computed(() => hasWorkingTab() && !motionOff());
 
@@ -130,12 +119,6 @@ export function Sidebar() {
     return repo.active || summarizeRepo(repo).tabs > 0;
   };
 
-  const isGroupExpanded = (group: WorktreeGroup) => {
-    const ov = foldOverrides()[groupFoldKey(group)];
-    if (ov !== undefined) return ov;
-    return group.active || group.tabs.length > 0;
-  };
-
   const setFold = (key: string, expanded: boolean) => {
     foldOverrides.update((prev) => ({ ...prev, [key]: expanded }));
   };
@@ -145,32 +128,17 @@ export function Sidebar() {
   };
 
   const hasFoldableItems = computed(() => repoTree().some((r) => isRepoExpandable(r)));
-  const anyExpanded = computed(() => {
-    for (const repo of repoTree()) {
-      if (isRepoExpandable(repo) && isRepoExpanded(repo)) return true;
-      if (repo.groups.length > 1) {
-        for (const group of repo.groups) {
-          if (isGroupExpandable(group) && isGroupExpanded(group)) return true;
-        }
-      }
-    }
-    return false;
-  });
+  const anyExpanded = computed(() => repoTree().some((repo) => isRepoExpandable(repo) && isRepoExpanded(repo)));
 
   const toggleCollapseAll = () => {
     if (anyExpanded()) {
       const next: Record<string, boolean> = {};
       for (const repo of repoTree()) {
         if (isRepoExpandable(repo)) next[repoFoldKey(repo)] = false;
-        if (repo.groups.length > 1) {
-          for (const group of repo.groups) {
-            if (isGroupExpandable(group)) next[groupFoldKey(group)] = false;
-          }
-        }
       }
       foldOverrides.set(next);
     } else {
-      // Restore defaults: expand active repo and worktrees with open tabs.
+      // Restore defaults: expand active repo and projects with sessions.
       foldOverrides.set({});
     }
   };
@@ -206,7 +174,6 @@ export function Sidebar() {
     sweepPhase: () => sweepPhase(),
     engineLogoSrc,
     isRepoExpanded,
-    isGroupExpanded,
     setFold,
     toggleFold,
     openRepoDetail: (path) => detailRepoPath.set(path),

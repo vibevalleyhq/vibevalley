@@ -2560,6 +2560,7 @@ export const HostRailTab = z.object({
   runningAgent: z.exactOptional(z.string()),
   runningLabel: z.exactOptional(z.string()),
   attention: z.exactOptional(z.boolean()),
+  sessionId: z.exactOptional(z.string()),
 }) satisfies Codec<T.HostRailTab>;
 export const HostRailProject = z.object({
   id: z.number(),
@@ -2751,6 +2752,7 @@ export const HostAction = z.discriminatedUnion("type", [z.object({
   type: z.literal("new_chat_at"),
   path: z.string(),
   runtime: z.exactOptional(z.string()),
+  session_id: z.exactOptional(z.string()),
 }), z.object({
   type: z.literal("open_file_adjacent"),
   path: z.string(),

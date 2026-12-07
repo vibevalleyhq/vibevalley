@@ -1,10 +1,9 @@
-import { Clipboard, computed, Image, Text, View, type ViewRef } from "nsh";
+import { Clipboard, computed, Text, View, type ViewRef } from "nsh";
 import { Button, MenuItem, MenuSeparator } from "nsh/base";
 
 import { t } from "@vibevalley/i18n";
 
 import { Icon } from "../../design/Icon";
-import type { IconName } from "../../design/icons";
 import { ActiveBar } from "../../design/layout";
 import { Menu } from "../../design/Menu";
 import { menuRowClass } from "../../design/MenuRow";
@@ -15,71 +14,84 @@ import { api, background } from "../../infra/api";
 import { act } from "../../infra/bridge";
 import { useVdpNode } from "../../infra/vdpProbe";
 import { menuPopupClass, menuSeparatorClass, ShellIconButton } from "../chrome";
-import { NewAtMenu, RepoContextMenu, WorktreeContextMenu } from "./ContextMenus";
+import { RepoContextMenu } from "./ContextMenus";
 import {
+  formatSessionTooltip,
   formatSummaryTooltip,
-  formatTabTooltip,
-  groupFoldKey,
   INDENT_STEP,
-  isGroupExpandable,
   isRepoExpandable,
   repoFoldKey,
   ROW_BASE_PAD,
   rowClass,
-  summarizeGroup,
   summarizeRepo,
-  tabRunningState,
-  type RailTab,
   type RepoNode,
+  type RepoSessionItem,
   type SidebarTreeCtx,
-  type WorktreeGroup,
 } from "./model";
-import { CollapsedSummary, StatusDots, TabIconStatus } from "./StatusWidgets";
+import { CollapsedSummary, TabIconStatus } from "./StatusWidgets";
 
-function TabRow(props: { group: WorktreeGroup; tab: RailTab; depth: number; ctx: SidebarTreeCtx }) {
-  const rowKey = () => `tab:${props.group.path}:${props.tab.id}`;
-  const isSelected = computed(() => props.group.active && props.tab.active);
+function SessionRow(props: { session: RepoSessionItem; ctx: SidebarTreeCtx }) {
+  const rowKey = () => `sess:${props.session.id}`;
+  const isSelected = computed(() => props.session.active);
   const isHovered = () => props.ctx.hoveredKey() === rowKey();
   const isMenuOpen = () => props.ctx.openMenuKey() === rowKey();
   const showMenu = computed(() => isHovered() || isMenuOpen());
-  // Each terminal/chat tab displays strictly its own status (never polluted by group.sessionRunning).
-  const state = computed(() => (props.tab.kind === "terminal" || props.tab.kind === "chat" ? tabRunningState(props.tab) : "idle"));
-  const ownAgent = () => (props.tab.kind === "terminal" || props.tab.kind === "chat" ? props.tab.runningAgent : undefined);
-  const logoSrc = () => props.ctx.engineLogoSrc(ownAgent() ?? undefined);
-  const canClose = computed(() => props.tab.kind === "terminal" || props.tab.kind === "chat" || props.group.tabs.length > 1);
-  const tabIconTone = () => (state() === "working" ? "leaf" : isSelected() ? "ink" : "muted");
-  const fallbackIcon = (): IconName =>
-    props.tab.kind === "chat" ? "chat" : props.tab.kind === "diff" ? "diff" : props.tab.kind === "file" ? "file" : "terminal";
-  const tabMenuItemClass = menuRowClass;
+  const logoSrc = () => props.ctx.engineLogoSrc(props.session.runtime);
+  const iconTone = () => (props.session.state === "working" ? "leaf" : isSelected() ? "ink" : "muted");
   const tabMenuDangerClass = "h-7 flex-row items-center gap-2 rounded-md px-2 hover:bg-bad-soft focus:bg-bad-soft";
+
+  const openSession = () => {
+    if (props.session.tabId !== undefined) {
+      act({ type: "activate_tab", path: props.session.path, tab_id: props.session.tabId });
+      return;
+    }
+    act({
+      type: "new_chat_at",
+      path: props.session.path,
+      ...(props.session.runtime ? { runtime: props.session.runtime } : {}),
+      session_id: props.session.id,
+    });
+  };
 
   return (
     <View
+      testID={`sidebar-session-row-${props.session.id}`}
       onMouseEnter={() => props.ctx.setHoveredKey(rowKey())}
       onMouseLeave={() => {
         if (props.ctx.hoveredKey() === rowKey()) props.ctx.setHoveredKey(null);
       }}
-      tooltip={<Bubble text={formatTabTooltip(props.tab, props.group)} />}
+      tooltip={<Bubble text={formatSessionTooltip(props.session)} />}
       class={rowClass(isSelected())}
-      style={{ paddingLeft: ROW_BASE_PAD + props.depth * INDENT_STEP }}
+      style={{ paddingLeft: ROW_BASE_PAD + INDENT_STEP }}
     >
       <If when={isSelected()}>
         <ActiveBar />
       </If>
-      <Button
-        onPress={() => act({ type: "activate_tab", path: props.group.path, tab_id: props.tab.id })}
-        class="h-7 min-w-0 flex-1 flex-row items-center gap-1.5 rounded-sm focus-visible:outline-2 focus-visible:outline-focus"
-      >
+      <Button onPress={openSession} class="h-7 min-w-0 flex-1 flex-row items-center gap-1.5 rounded-sm focus-visible:outline-2 focus-visible:outline-focus">
         <TabIconStatus
-          tabId={props.tab.id}
+          tabId={props.session.tabId ?? 0}
           logoSrc={logoSrc()}
-          fallbackIcon={fallbackIcon()}
-          iconTone={tabIconTone()}
-          state={state()}
-          attention={props.tab.attention === true}
+          fallbackIcon="chat"
+          iconTone={iconTone()}
+          state={props.session.state}
+          attention={props.session.attention}
           sweepPhase={props.ctx.sweepPhase()}
         />
-        <Text class="min-w-0 flex-1 truncate text-sm font-medium text-ink">{props.tab.title}</Text>
+        <If when={props.session.issueNumber !== undefined}>
+          <Text class="shrink-0 font-mono text-2xs font-medium text-muted">{`#${props.session.issueNumber}`}</Text>
+        </If>
+        <Text class="min-w-0 flex-1 truncate text-sm font-medium text-ink">{props.session.title}</Text>
+        <If when={!showMenu() ? props.session.branchBadge : undefined}>
+          {(branch) => (
+            <View
+              testID={`sidebar-session-branch-${props.session.id}`}
+              class="max-w-20 shrink-0 flex-row items-center gap-0.5 rounded-sm bg-page/70 px-1 py-px"
+            >
+              <Icon name="branch" size={9} tone="faint" />
+              <Text class="truncate font-mono text-2xs text-muted">{branch()}</Text>
+            </View>
+          )}
+        </If>
       </Button>
       <If when={showMenu()}>
         <Menu
@@ -96,7 +108,7 @@ function TabRow(props: { group: WorktreeGroup; tab: RailTab; depth: number; ctx:
           popupEndingClass={popupTransition("opacity-0")}
           trigger={
             <View
-              testID={`sidebar-tab-more-${props.tab.id}`}
+              testID={`sidebar-session-more-${props.session.id}`}
               accessibilityLabel={t("web.shell.sidebar.tabMore")}
               tooltip={<Bubble text={t("web.shell.sidebar.tabMore")} />}
               class={`size-5 shrink-0 items-center justify-center rounded-sm ${motionClass("transition-opacity duration-120 ease-out")} hover:bg-selected aria-expanded:bg-selected focus-visible:outline-2 focus-visible:outline-focus`}
@@ -106,43 +118,43 @@ function TabRow(props: { group: WorktreeGroup; tab: RailTab; depth: number; ctx:
           }
         >
           <MenuItem
-            testID={`sidebar-tab-menu-chat-${props.tab.id}`}
-            onSelect={() => {
-              props.ctx.setFold(groupFoldKey(props.group), true);
-              act({ type: "new_chat_at", path: props.group.path });
-            }}
-            class={tabMenuItemClass}
+            testID={`sidebar-session-menu-trajectory-${props.session.id}`}
+            onSelect={() => act({ type: "open_route", path: `/runs?session=${props.session.id}` })}
+            class={menuRowClass}
           >
-            <Icon name="chat" size={13} tone="muted" />
-            <Text class="text-sm text-ink">{t("web.shell.sidebar.newChatHere")}</Text>
+            <Icon name="log" size={13} tone="muted" />
+            <Text class="text-sm text-ink">{t("web.issue.detail.openTrajectory")}</Text>
           </MenuItem>
           <MenuItem
-            testID={`sidebar-tab-menu-term-${props.tab.id}`}
-            onSelect={() => {
-              props.ctx.setFold(groupFoldKey(props.group), true);
-              act({ type: "new_terminal_at", path: props.group.path });
-            }}
-            class={tabMenuItemClass}
+            testID={`sidebar-session-menu-term-${props.session.id}`}
+            onSelect={() => act({ type: "new_terminal_at", path: props.session.path })}
+            class={menuRowClass}
           >
             <Icon name="terminal" size={13} tone="muted" />
             <Text class="text-sm text-ink">{t("web.shell.sidebar.newTerminalHere")}</Text>
           </MenuItem>
-          <MenuItem testID={`sidebar-tab-menu-reveal-${props.tab.id}`} onSelect={() => background(api.host.reveal(props.group.path))} class={tabMenuItemClass}>
+          <MenuItem
+            testID={`sidebar-session-menu-reveal-${props.session.id}`}
+            onSelect={() => background(api.host.reveal(props.session.path))}
+            class={menuRowClass}
+          >
             <Icon name="folder" size={13} tone="muted" />
             <Text class="text-sm text-ink">{t("web.shell.sidebar.revealInFinder")}</Text>
           </MenuItem>
-          <MenuItem testID={`sidebar-tab-menu-copy-${props.tab.id}`} onSelect={() => void Clipboard.writeText(props.group.path)} class={tabMenuItemClass}>
+          <MenuItem testID={`sidebar-session-menu-copy-${props.session.id}`} onSelect={() => void Clipboard.writeText(props.session.path)} class={menuRowClass}>
             <Icon name="copy" size={13} tone="muted" />
             <Text class="text-sm text-ink">{t("web.shell.sidebar.copyPath")}</Text>
           </MenuItem>
-          <If when={canClose()}>
+          <If when={props.session.tabId !== undefined}>
             <MenuSeparator class={menuSeparatorClass} />
             <MenuItem
-              testID={`sidebar-tab-menu-close-${props.tab.id}`}
+              testID={`sidebar-session-menu-close-${props.session.id}`}
               onSelect={() => {
                 if (props.ctx.hoveredKey() === rowKey()) props.ctx.setHoveredKey(null);
                 if (props.ctx.openMenuKey() === rowKey()) props.ctx.setOpenMenuKey(null);
-                act({ type: "close_tab_at", path: props.group.path, tab_id: props.tab.id });
+                if (props.session.tabId !== undefined) {
+                  act({ type: "close_tab_at", path: props.session.path, tab_id: props.session.tabId });
+                }
               }}
               class={tabMenuDangerClass}
             >
@@ -156,152 +168,13 @@ function TabRow(props: { group: WorktreeGroup; tab: RailTab; depth: number; ctx:
   );
 }
 
-function WorktreeGroupRow(props: { group: WorktreeGroup; ctx: SidebarTreeCtx }) {
-  const rowKey = () => `wt:${props.group.path}`;
-  const newMenuKey = () => `new:wt:${props.group.path}`;
-  const expandable = computed(() => isGroupExpandable(props.group));
-  const expanded = computed(() => props.ctx.isGroupExpanded(props.group));
-  const isHovered = computed(() => props.ctx.hoveredKey() === rowKey());
-  const isMenuOpen = computed(() => props.ctx.openMenuKey() === newMenuKey());
-  const showActions = computed(() => isHovered() || isMenuOpen());
-  const isSelected = computed(() => props.group.active && props.group.tabs.length === 0);
-  const summary = computed(() => summarizeGroup(props.group));
-  const sessionLogo = () => (props.group.sessionRunning ? props.ctx.engineLogoSrc(props.group.sessionAgent) : undefined);
-  const tipText = () =>
-    formatSummaryTooltip(
-      props.group.isMain
-        ? `${t("web.shell.sidebar.mainWorktree", { label: props.group.label })} · ${props.group.path}`
-        : `${props.group.label} · ${props.group.path}`,
-      summary(),
-      expandable() && !expanded(),
-    );
-  let wtRowRef: ViewRef | undefined;
-  useVdpNode({
-    testId: `sidebar-wt-row-${props.group.label}`,
-    role: "button",
-    text: () => props.group.label,
-    getRef: () => wtRowRef,
-    onPress: () => {
-      if (expandable()) props.ctx.toggleFold(groupFoldKey(props.group), expanded());
-      act({ type: "activate_path", path: props.group.path });
-    },
-  });
-
-  return (
-    <View class="gap-px">
-      <WorktreeContextMenu
-        group={props.group}
-        setFold={props.ctx.setFold}
-        trigger={
-          <View
-            ref={(el) => {
-              wtRowRef = el;
-            }}
-            onMouseEnter={() => props.ctx.setHoveredKey(rowKey())}
-            onMouseLeave={() => {
-              if (props.ctx.hoveredKey() === rowKey()) props.ctx.setHoveredKey(null);
-            }}
-            tooltip={<Bubble text={tipText()} />}
-            class={`relative h-7 flex-row items-center gap-1 rounded-md pr-1.5 ${isSelected() ? "bg-selected" : "hover:bg-hover"}`}
-            style={{ paddingLeft: ROW_BASE_PAD + INDENT_STEP }}
-          >
-            <If when={isSelected()}>
-              <ActiveBar />
-            </If>
-            <Button
-              testID={`sidebar-wt-row-${props.group.label}`}
-              onPress={() => {
-                if (expandable()) props.ctx.toggleFold(groupFoldKey(props.group), expanded());
-                act({ type: "activate_path", path: props.group.path });
-              }}
-              class="h-7 min-w-0 flex-1 flex-row items-center gap-1.5 rounded-sm focus-visible:outline-2 focus-visible:outline-focus"
-            >
-              <View class="size-4 shrink-0 items-center justify-center">
-                <Icon
-                  name="branch"
-                  size={14}
-                  tone={props.group.sessionRunning ? "leaf" : props.group.active || (expandable() && expanded()) ? "ink" : "muted"}
-                />
-              </View>
-              <View class="min-w-0 flex-1 flex-row items-center gap-1">
-                <Text class={`shrink truncate text-sm font-medium ${expandable() && !expanded() && !props.group.active ? "text-muted" : "text-ink"}`}>
-                  {props.group.label}
-                </Text>
-                <If when={props.group.isMain}>
-                  <Text class="shrink-0 text-2xs font-medium text-faint">{t("web.shell.sidebar.mainLabel")}</Text>
-                </If>
-                <If when={expanded() && props.group.tabs.length > 0}>
-                  <Text class="shrink-0 text-2xs text-faint tabular-nums">{String(props.group.tabs.length)}</Text>
-                </If>
-              </View>
-            </Button>
-            <View class="shrink-0 flex-row items-center gap-1">
-              <If
-                when={showActions()}
-                else={
-                  <If
-                    when={expandable() && !expanded()}
-                    else={
-                      <If when={props.group.sessionRunning}>
-                        <View class="shrink-0 flex-row items-center gap-1">
-                          <If when={sessionLogo()}>{(src) => <Image src={src()} class="size-3.5 object-contain" />}</If>
-                          <StatusDots state="working" />
-                        </View>
-                      </If>
-                    }
-                  >
-                    <CollapsedSummary testID={`sidebar-wt-summary-${props.group.label}`} summary={summary()} />
-                  </If>
-                }
-              >
-                <If
-                  when={expandable() && !expanded()}
-                  else={
-                    <If when={props.group.sessionRunning}>
-                      <StatusDots state="working" />
-                    </If>
-                  }
-                >
-                  <CollapsedSummary testID={`sidebar-wt-summary-${props.group.label}`} summary={summary()} />
-                </If>
-                <NewAtMenu
-                  menuKey={newMenuKey()}
-                  name={props.group.label}
-                  path={props.group.path}
-                  foldKey={groupFoldKey(props.group)}
-                  testKey={`wt-${props.group.label}`}
-                  ctx={props.ctx}
-                />
-              </If>
-            </View>
-          </View>
-        }
-      />
-      <If when={expandable() && expanded()}>
-        <View class="gap-px">
-          <Each of={props.group.tabs} key={(tab) => tab.id}>
-            {(tab) => <TabRow group={props.group} tab={tab()} depth={2} ctx={props.ctx} />}
-          </Each>
-        </View>
-      </If>
-    </View>
-  );
-}
-
 export function RepoNodeRow(props: { repo: RepoNode; parentHint?: string | undefined; ctx: SidebarTreeCtx }) {
   const rowKey = () => `repo:${props.repo.path}`;
-  const newMenuKey = () => `new:repo:${props.repo.path}`;
-  const hasMultipleWorktrees = computed(() => props.repo.groups.length > 1);
-  const mainGroup = () => props.repo.groups[0];
   const expandable = computed(() => isRepoExpandable(props.repo));
   const expanded = computed(() => props.ctx.isRepoExpanded(props.repo));
   const isHovered = computed(() => props.ctx.hoveredKey() === rowKey());
-  const isMenuOpen = computed(() => props.ctx.openMenuKey() === newMenuKey());
-  const showActions = computed(() => isHovered() || isMenuOpen());
   const summary = computed(() => summarizeRepo(props.repo));
   const isRepoSelected = computed(() => props.repo.active && (!expandable() || !expanded()));
-  const mainSessionRunning = computed(() => !hasMultipleWorktrees() && mainGroup().sessionRunning);
-  const mainSessionLogo = () => (mainSessionRunning() ? props.ctx.engineLogoSrc(mainGroup().sessionAgent) : undefined);
   const repoTip = () => formatSummaryTooltip(props.repo.path, summary(), expandable() && !expanded());
   let repoRowRef: ViewRef | undefined;
   useVdpNode({
@@ -316,7 +189,6 @@ export function RepoNodeRow(props: { repo: RepoNode; parentHint?: string | undef
   });
 
   return (
-    // Every repo draws the same row; the current one shows by its selected tint and its expanded branches and sessions, not a card.
     <View testID={`workspace-repo-${props.repo.name}`} class="gap-px py-0.5">
       <RepoContextMenu
         repo={props.repo}
@@ -367,40 +239,43 @@ export function RepoNodeRow(props: { repo: RepoNode; parentHint?: string | undef
 
             <View class="mt-0.5 shrink-0 flex-row items-center gap-0.5">
               <If
-                when={showActions()}
+                when={isHovered()}
                 else={
                   <If
                     when={expandable() && !expanded()}
                     else={
-                      <View class="shrink-0 flex-row items-center gap-1">
-                        <If when={mainSessionRunning()}>
-                          <View class="shrink-0 flex-row items-center gap-1">
-                            <If when={mainSessionLogo()}>{(src) => <Image src={src()} class="size-3.5 object-contain" />}</If>
-                            <StatusDots state="working" />
+                      <If when={props.repo.branch}>
+                        {(branch) => (
+                          <View class="max-w-21 shrink flex-row items-center gap-1">
+                            <Icon name="branch" size={11} tone="faint" />
+                            <Text class="shrink truncate font-mono text-2xs text-muted">{branch()}</Text>
                           </View>
-                        </If>
-                        <If when={!hasMultipleWorktrees() && props.repo.branch}>
-                          {(branch) => (
-                            <View class="max-w-21 shrink flex-row items-center gap-1">
-                              <Icon name="branch" size={11} tone="faint" />
-                              <Text class="shrink truncate font-mono text-2xs text-muted">{branch()}</Text>
-                            </View>
-                          )}
-                        </If>
-                      </View>
+                        )}
+                      </If>
                     }
                   >
                     <CollapsedSummary testID={`sidebar-repo-summary-${props.repo.name}`} summary={summary()} />
                   </If>
                 }
               >
-                <NewAtMenu
-                  menuKey={newMenuKey()}
-                  name={props.repo.name}
-                  path={props.repo.path}
-                  foldKey={repoFoldKey(props.repo)}
-                  testKey={`repo-${props.repo.name}`}
-                  ctx={props.ctx}
+                <ShellIconButton
+                  compact
+                  testID={`sidebar-new-chat-repo-${props.repo.name}`}
+                  icon="add"
+                  size={12}
+                  label={t("web.shell.sidebar.newChatHere")}
+                  onPress={() => {
+                    props.ctx.setFold(repoFoldKey(props.repo), true);
+                    act({ type: "new_chat_at", path: props.repo.path });
+                  }}
+                />
+                <ShellIconButton
+                  compact
+                  testID={`sidebar-new-term-repo-${props.repo.name}`}
+                  icon="terminal"
+                  size={12}
+                  label={t("web.shell.sidebar.newTerminalHere")}
+                  onPress={() => act({ type: "new_terminal_at", path: props.repo.path })}
                 />
                 <If when={props.repo.projectId !== undefined && !props.repo.vibevalley}>
                   <ShellIconButton
@@ -420,22 +295,11 @@ export function RepoNodeRow(props: { repo: RepoNode; parentHint?: string | undef
         }
       />
       <If when={expandable() && expanded()}>
-        <If
-          when={!hasMultipleWorktrees()}
-          else={
-            <View class="gap-px">
-              <Each of={props.repo.groups} key={(group) => group.id}>
-                {(group) => <WorktreeGroupRow group={group()} ctx={props.ctx} />}
-              </Each>
-            </View>
-          }
-        >
-          <View class="gap-px">
-            <Each of={mainGroup().tabs} key={(tab) => tab.id}>
-              {(tab) => <TabRow group={mainGroup()} tab={tab()} depth={1} ctx={props.ctx} />}
-            </Each>
-          </View>
-        </If>
+        <View class="gap-px">
+          <Each of={props.repo.sessions} key={(s) => s.id}>
+            {(s) => <SessionRow session={s()} ctx={props.ctx} />}
+          </Each>
+        </View>
       </If>
     </View>
   );

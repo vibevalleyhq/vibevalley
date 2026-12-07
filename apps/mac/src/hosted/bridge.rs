@@ -246,6 +246,7 @@ mod tests {
                 Action::NewChatAt {
                     path: "/tmp/repo".into(),
                     runtime: Some("antigravity".into()),
+                    session_id: None,
                 },
             ),
             (

@@ -49,7 +49,7 @@ impl Shell {
                 self.activate_path(PathBuf::from(path), window, cx, move |s, window, cx| s.close_tab(tab_id, window, cx));
             }
             Action::NewTerminalAt { path } => self.open_terminal_at(PathBuf::from(path), None, None, window, cx, |_| {}),
-            Action::NewChatAt { path, runtime } => self.open_chat_at(PathBuf::from(path), runtime, window, cx),
+            Action::NewChatAt { path, runtime, session_id } => self.open_chat_at(PathBuf::from(path), runtime, session_id, window, cx),
             Action::OpenFileAdjacent { path, line } => self.open_file_adjacent(PathBuf::from(path), line, window, cx),
             Action::OpenDiffAdjacent { path, staged } => self.open_diff_adjacent(path.map(PathBuf::from), staged, window, cx),
             Action::BindChatSession { tab_id, session_id, runtime } => self.bind_chat_session(tab_id, session_id, runtime, cx),

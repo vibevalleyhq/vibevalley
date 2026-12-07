@@ -33,6 +33,7 @@ import {
   filterRunEntries,
   parseRunsSearch,
   resolveSelectedRun,
+  runActivityAt,
   type RunEntry,
   runsHref,
   type RunsScope,
@@ -46,7 +47,16 @@ export { allSessionsQuery, type RunApprovals };
 const DEFAULT_RECENT_WORKERS = 10;
 
 type RunListItem =
-  | { readonly kind: "header"; readonly key: string; readonly label: string; readonly count: number }
+  | {
+      readonly kind: "header";
+      readonly key: string;
+      readonly label: string;
+      readonly count: number;
+      readonly project?: boolean;
+      readonly activeCount?: number;
+      readonly collapsed?: boolean;
+      readonly groupKey?: string;
+    }
   | { readonly kind: "entry"; readonly key: string; readonly entry: RunEntry }
   | { readonly kind: "toggleOlder"; readonly key: string; readonly hiddenCount: number; readonly expanded: boolean };
 
@@ -72,6 +82,7 @@ export function RunsPage(props: { approvals?: RunApprovals }) {
   const parsed = createMemo(() => parseRunsSearch(search()));
   const query = signal(untracked(() => parsed().q ?? ""));
   const showOlderRuns = signal(false);
+  const collapsedProjects = signal<ReadonlySet<string>>(new Set());
   const batchMode = signal(false);
   const batchChecked = signal<ReadonlySet<string>>(new Set());
   const batchConfirm = signal<"stop" | "close" | undefined>(undefined);
@@ -122,7 +133,8 @@ export function RunsPage(props: { approvals?: RunApprovals }) {
       query().trim().length > 0,
   );
 
-  // When unfiltered, group into Active / Assistants / Recent (capped to DEFAULT_RECENT_WORKERS until expanded).
+  // Group sessions by Project (`repo`) so multi-project activity stays clearly organized,
+  // with resident orchestrators and unassigned runs in their own compact groups.
   const listLayout = createMemo((): { readonly items: readonly RunListItem[]; readonly selectable: readonly RunEntry[] } => {
     const entries = filteredEntries();
     if (hasFilters()) {
@@ -132,34 +144,122 @@ export function RunsPage(props: { approvals?: RunApprovals }) {
       };
     }
 
-    const active = entries.filter((e) => e.active);
-    const orchestrators = entries.filter((e) => !e.active && e.kind === "orchestrator");
-    const inactiveWorkers = entries.filter((e) => !e.active && e.kind === "worker");
-    const requestedId = sessionParam();
-    const selectedBeyondCap = requestedId !== undefined && inactiveWorkers.findIndex((e) => e.id === requestedId) >= DEFAULT_RECENT_WORKERS;
-    const expanded = showOlderRuns() || selectedBeyondCap;
-    const shownWorkers = expanded ? inactiveWorkers : inactiveWorkers.slice(0, DEFAULT_RECENT_WORKERS);
-    const hiddenCount = Math.max(0, inactiveWorkers.length - shownWorkers.length);
+    const byProject: Partial<Record<string, RunEntry[]>> = {};
+    const orchestrators: RunEntry[] = [];
+    const unassigned: RunEntry[] = [];
 
-    const items: RunListItem[] = [];
-    if (active.length > 0) {
-      items.push({ kind: "header", key: "sec:active", label: t("web.session.hub.sectionActive"), count: active.length });
-      for (const entry of active) items.push({ kind: "entry", key: `${entry.kind}:${entry.id}`, entry });
-    }
-    if (orchestrators.length > 0) {
-      items.push({ kind: "header", key: "sec:orchestrators", label: t("web.session.hub.sectionOrchestrators"), count: orchestrators.length });
-      for (const entry of orchestrators) items.push({ kind: "entry", key: `${entry.kind}:${entry.id}`, entry });
-    }
-    if (shownWorkers.length > 0) {
-      items.push({ kind: "header", key: "sec:recent", label: t("web.session.hub.sectionRecent"), count: inactiveWorkers.length });
-      for (const entry of shownWorkers) items.push({ kind: "entry", key: `${entry.kind}:${entry.id}`, entry });
-      if (hiddenCount > 0 || (expanded && inactiveWorkers.length > DEFAULT_RECENT_WORKERS)) {
-        items.push({ kind: "toggleOlder", key: "sec:toggleOlder", hiddenCount, expanded });
+    for (const entry of entries) {
+      const repo = entry.kind === "worker" ? entry.repo?.trim() : undefined;
+      if (repo !== undefined && repo.length > 0) {
+        const list = byProject[repo];
+        if (list !== undefined) list.push(entry);
+        else byProject[repo] = [entry];
+      } else if (entry.kind === "orchestrator") {
+        orchestrators.push(entry);
+      } else {
+        unassigned.push(entry);
       }
     }
 
-    return { items, selectable: [...active, ...orchestrators, ...shownWorkers] };
+    const folded = collapsedProjects();
+    const requestedId = sessionParam();
+    const projectGroups = Object.entries(byProject)
+      .filter((pair): pair is [string, RunEntry[]] => pair[1] !== undefined)
+      .map(([repo, list]) => {
+        const activeCount = list.filter((e) => e.active).length;
+        const latestAt = list.reduce((max, e) => Math.max(max, runActivityAt(e)), 0);
+        return { repo, list, activeCount, latestAt };
+      })
+      .toSorted((a, b) => {
+        const activeDiff = Number(b.activeCount > 0) - Number(a.activeCount > 0);
+        if (activeDiff !== 0) return activeDiff;
+        const timeDiff = b.latestAt - a.latestAt;
+        if (timeDiff !== 0) return timeDiff;
+        return a.repo.localeCompare(b.repo);
+      });
+
+    const items: RunListItem[] = [];
+    const selectable: RunEntry[] = [];
+    let inactiveBudget = showOlderRuns() ? Infinity : DEFAULT_RECENT_WORKERS;
+    let hiddenInactive = 0;
+
+    // If the URL specifically selects an older inactive session, expand automatically.
+    if (requestedId !== undefined && !showOlderRuns()) {
+      const inactiveCountBeforeSelected = entries.filter((e) => !e.active && e.kind === "worker").findIndex((e) => e.id === requestedId);
+      if (inactiveCountBeforeSelected >= DEFAULT_RECENT_WORKERS) {
+        inactiveBudget = Infinity;
+      }
+    }
+
+    for (const group of projectGroups) {
+      const isCollapsed = folded.has(group.repo);
+      items.push({
+        kind: "header",
+        key: `proj:${group.repo}`,
+        label: group.repo,
+        count: group.list.length,
+        project: true,
+        activeCount: group.activeCount,
+        collapsed: isCollapsed,
+        groupKey: group.repo,
+      });
+      if (isCollapsed) continue;
+      for (const entry of group.list) {
+        if (!entry.active && entry.kind === "worker") {
+          if (inactiveBudget <= 0) {
+            hiddenInactive += 1;
+            continue;
+          }
+          inactiveBudget -= 1;
+        }
+        items.push({ kind: "entry", key: `${entry.kind}:${entry.id}`, entry });
+        selectable.push(entry);
+      }
+    }
+
+    if (orchestrators.length > 0) {
+      items.push({ kind: "header", key: "sec:orchestrators", label: t("web.session.hub.sectionOrchestrators"), count: orchestrators.length });
+      for (const entry of orchestrators) {
+        items.push({ kind: "entry", key: `${entry.kind}:${entry.id}`, entry });
+        selectable.push(entry);
+      }
+    }
+
+    if (unassigned.length > 0) {
+      const shownUnassigned: RunEntry[] = [];
+      for (const entry of unassigned) {
+        if (!entry.active && entry.kind === "worker") {
+          if (inactiveBudget <= 0) {
+            hiddenInactive += 1;
+            continue;
+          }
+          inactiveBudget -= 1;
+        }
+        shownUnassigned.push(entry);
+      }
+      if (shownUnassigned.length > 0) {
+        items.push({ kind: "header", key: "sec:recent", label: t("web.session.hub.sectionRecent"), count: unassigned.length });
+        for (const entry of shownUnassigned) {
+          items.push({ kind: "entry", key: `${entry.kind}:${entry.id}`, entry });
+          selectable.push(entry);
+        }
+      }
+    }
+
+    const totalInactiveWorkers = entries.filter((e) => !e.active && e.kind === "worker").length;
+    if (hiddenInactive > 0 || (showOlderRuns() && totalInactiveWorkers > DEFAULT_RECENT_WORKERS)) {
+      items.push({ kind: "toggleOlder", key: "sec:toggleOlder", hiddenCount: hiddenInactive, expanded: showOlderRuns() });
+    }
+
+    return { items, selectable };
   });
+
+  const toggleProjectGroup = (repo: string) => {
+    const next = new Set(collapsedProjects());
+    if (next.has(repo)) next.delete(repo);
+    else next.add(repo);
+    collapsedProjects.set(next);
+  };
 
   const visibleEntries = () => listLayout().selectable;
   const selected = createMemo(() => resolveSelectedRun(filteredEntries(), sessionParam()));
@@ -545,10 +645,37 @@ export function RunsPage(props: { approvals?: RunApprovals }) {
               }
             >
               {(header) => (
-                <View class="flex-row items-center justify-between px-2 pt-2 pb-1">
-                  <Text class="text-2xs font-semibold text-faint">{header().label}</Text>
-                  <Text class="text-2xs text-faint tabular-nums">{String(header().count)}</Text>
-                </View>
+                <If
+                  when={header().project === true && header().groupKey !== undefined}
+                  else={
+                    <View class="flex-row items-center justify-between px-2 pt-2 pb-1">
+                      <Text class="text-2xs font-semibold text-faint">{header().label}</Text>
+                      <Text class="text-2xs text-faint tabular-nums">{String(header().count)}</Text>
+                    </View>
+                  }
+                >
+                  <View
+                    role="button"
+                    testID={`runs-project-header-${header().groupKey ?? ""}`}
+                    onPress={() => {
+                      const key = header().groupKey;
+                      if (key) toggleProjectGroup(key);
+                    }}
+                    class="mt-1 flex-row items-center justify-between gap-1.5 rounded-md px-2 py-1 hover:bg-hover focus-visible:outline-2 focus-visible:outline-focus"
+                  >
+                    <View class="min-w-0 flex-1 flex-row items-center gap-1.5">
+                      <Icon name={header().collapsed === true ? "expand" : "choose"} size={10} tone="muted" />
+                      <Icon name="folder" size={12} tone={(header().activeCount ?? 0) > 0 ? "leaf" : "muted"} />
+                      <Text class="truncate text-xs font-semibold text-ink">{header().label}</Text>
+                    </View>
+                    <View class="shrink-0 flex-row items-center gap-1.5">
+                      <If when={(header().activeCount ?? 0) > 0}>
+                        <Dot tone="water" size={5} ring={false} />
+                      </If>
+                      <Text class="text-2xs text-faint tabular-nums">{String(header().count)}</Text>
+                    </View>
+                  </View>
+                </If>
               )}
             </If>
           );

@@ -1002,6 +1002,16 @@ export function WorkspaceChatPane(props: { readonly dictate?: DictateSlot | unde
               <Text class={`text-2xs ${viewMode() === "trajectory" ? "font-medium text-ink" : "text-muted"}`}>{t("web.devtools.tabs.trajectory")}</Text>
             </View>
             <View class="mx-0.5 h-3.5 w-px bg-line" />
+            <If when={cwd.length > 0}>
+              <ShellIconButton
+                compact
+                testID="chat-open-companion-terminal"
+                icon="terminal"
+                size={11}
+                label={t("web.shell.sidebar.newTerminalHere")}
+                onPress={() => act({ type: "new_terminal_at", path: cwd })}
+              />
+            </If>
             <ShellIconButton
               compact
               testID="chat-open-full-trajectory"

@@ -153,7 +153,7 @@ function workspaceHost(params: Record<string, unknown>, rpcResponses: Record<str
   };
 }
 
-test("workspace sidebar renders repos, tabs, collapse toggle, and posts project/tab actions", async () => {
+test("workspace sidebar renders 2-level Project -> Sessions tree without file/terminal tab clutter and posts session/project actions", async () => {
   const host = workspaceHost(
     { view: "sidebar" },
     {
@@ -163,11 +163,44 @@ test("workspace sidebar renders repos, tabs, collapse toggle, and posts project/
   const app = await open("../ShellApp.story.tsx", { width: 280, height: 760, colorScheme: "light", platform: "macos", host: host.options });
   await host.pump(app);
 
+  const sampleSessions = [
+    {
+      id: "sess-a",
+      controller: "user" as const,
+      name: "Antigravity",
+      runtime: "antigravity",
+      brief: "Fix trajectory white void",
+      cwd: "/work/vibevalley",
+      repo: "vibevalley",
+      policy: { kind: "directCwd" as const, repo: "vibevalley", permissionMode: "acceptEdits" as const },
+      bindings: [],
+      hiredAt: 1_700_000_002_000,
+      runs: 1,
+      phase: { _tag: "working" as const, since: 1_700_000_002_000, doing: { action: "thinking" as const, label: "Working", actionText: "Working" } },
+      phaseText: "Working",
+    },
+    {
+      id: "sess-b",
+      controller: "user" as const,
+      name: "Claude Code",
+      runtime: "claude",
+      brief: "Audit sidebar model",
+      cwd: "/work/vibevalley",
+      repo: "vibevalley",
+      policy: { kind: "directCwd" as const, repo: "vibevalley", permissionMode: "acceptEdits" as const },
+      bindings: [],
+      hiredAt: 1_700_000_001_000,
+      runs: 1,
+      phase: { _tag: "resting" as const },
+      phaseText: "Idle",
+    },
+  ];
+
   await host.pushFrame(app, "slice:board", sampleBoardSlice([], 1));
-  await host.pushFrame(app, "slice:sessions", { seq: 1, sessions: [], machines: [] });
+  await host.pushFrame(app, "slice:sessions", { seq: 1, sessions: sampleSessions, machines: [] });
   const repoListCallsAfterFirstState = host.calls.filter((c) => c.op === "repo.list").length;
   await host.pushFrame(app, "slice:board", sampleBoardSlice([], 2));
-  await host.pushFrame(app, "slice:sessions", { seq: 2, sessions: [], machines: [] });
+  await host.pushFrame(app, "slice:sessions", { seq: 2, sessions: sampleSessions, machines: [] });
   expect(host.calls.filter((c) => c.op === "repo.list").length).toBe(repoListCallsAfterFirstState);
   await host.pushFrame(app, "rail", {
     panel: "files",
@@ -185,8 +218,17 @@ test("workspace sidebar renders repos, tabs, collapse toggle, and posts project/
         tabs: [
           { id: 101, title: "zsh", active: true, kind: "terminal", running: true, runningState: "working", runningAgent: "codex" },
           { id: 102, title: "README.md", active: false, kind: "file" },
-          { id: 103, title: "Antigravity", active: false, kind: "chat", running: true, runningState: "working", runningAgent: "antigravity", attention: true },
-          { id: 104, title: "Claude Code", active: false, kind: "chat", running: false, runningState: "ready", runningAgent: "claude" },
+          {
+            id: 103,
+            title: "Antigravity",
+            active: false,
+            kind: "chat",
+            running: true,
+            runningState: "working",
+            runningAgent: "antigravity",
+            attention: true,
+            sessionId: "sess-a",
+          },
         ],
       },
       {
@@ -204,29 +246,34 @@ test("workspace sidebar renders repos, tabs, collapse toggle, and posts project/
 
   expect(app.count("id:workspace-sidebar")).toBe(1);
   expect(app.count("id:sidebar-repo-path-vibevalley")).toBe(1);
-  expect(app.count("id:sidebar-tabs-group-vibevalley")).toBe(0);
   expect(app.texts()).toContain("vibevalley");
   expect(app.texts()).toContain("/work/vibevalley");
-  expect(app.texts()).toContain("README.md");
-  expect(app.texts()).toContain("Antigravity");
+  expect(app.texts()).toContain("Fix trajectory white void");
+  expect(app.texts()).toContain("Audit sidebar model");
+  // Non-session window tabs (files, terminals) stay out of the Project -> Sessions tree.
+  expect(app.texts()).not.toContain("README.md");
+  expect(app.texts()).not.toContain("zsh");
   expect(app.texts()).toContain("notes");
   expect(app.texts()).toContain("/tmp/notes");
   expect(app.texts()).not.toContain("其他文件夹");
   expect(app.texts()).not.toContain("Other folders");
 
   host.clearActs();
-  await app.press("text:README.md");
-  expect(host.acts).toContainEqual({ type: "activate_tab", path: "/work/vibevalley", tab_id: 102 });
-
-  await app.press("text:Antigravity");
+  // Clicking an open session focuses its tab; clicking a non-open persisted session opens it with session_id.
+  await app.press("text:Fix trajectory white void");
   expect(host.acts).toContainEqual({ type: "activate_tab", path: "/work/vibevalley", tab_id: 103 });
+  await app.press("text:Audit sidebar model");
+  expect(host.acts).toContainEqual({ type: "new_chat_at", path: "/work/vibevalley", runtime: "claude", session_id: "sess-b" });
 
+  // Hovering a project row exposes direct + (new session) and >_ (new terminal) buttons.
+  host.clearActs();
   await app.hover("text:vibevalley");
-  await app.press("id:sidebar-new-repo-vibevalley");
   expect(app.count("id:sidebar-new-chat-repo-vibevalley")).toBe(1);
   expect(app.count("id:sidebar-new-term-repo-vibevalley")).toBe(1);
   await app.press("id:sidebar-new-chat-repo-vibevalley");
   expect(host.acts).toContainEqual({ type: "new_chat_at", path: "/work/vibevalley" });
+  await app.press("id:sidebar-new-term-repo-vibevalley");
+  expect(host.acts).toContainEqual({ type: "new_terminal_at", path: "/work/vibevalley" });
 
   await app.press("text:notes");
   expect(host.acts).toContainEqual({ type: "activate_path", path: "/tmp/notes" });
@@ -235,30 +282,27 @@ test("workspace sidebar renders repos, tabs, collapse toggle, and posts project/
   await app.press(`label:${t("web.shell.sidebar.addRepo")}`);
   expect(host.acts).toContainEqual({ type: "add_project" });
 
-  expect(app.count("id:sidebar-tab-working-101")).toBe(1);
   expect(app.count("id:sidebar-tab-working-103")).toBe(1);
   expect(app.count("id:sidebar-tab-attention-103")).toBe(1);
-  expect(app.count("id:sidebar-tab-ready-104")).toBe(1);
-  expect(app.count("id:sidebar-tab-more-102")).toBe(0);
+  expect(app.count("id:sidebar-session-more-sess-a")).toBe(0);
 
-  await app.hover("text:README.md");
-  expect(app.count(`label:${t("web.shell.sidebar.closeTab")}`)).toBe(0);
-  expect(app.count("id:sidebar-tab-more-102")).toBe(1);
+  await app.hover("text:Fix trajectory white void");
+  expect(app.count("id:sidebar-session-more-sess-a")).toBe(1);
   host.clearActs();
-  await app.press("id:sidebar-tab-more-102");
-  expect(app.count("id:sidebar-tab-menu-chat-102")).toBe(1);
-  expect(app.count("id:sidebar-tab-menu-term-102")).toBe(1);
-  expect(app.count("id:sidebar-tab-menu-close-102")).toBe(1);
-  await app.press("id:sidebar-tab-menu-close-102");
-  expect(host.acts).toContainEqual({ type: "close_tab_at", path: "/work/vibevalley", tab_id: 102 });
+  await app.press("id:sidebar-session-more-sess-a");
+  expect(app.count("id:sidebar-session-menu-trajectory-sess-a")).toBe(1);
+  expect(app.count("id:sidebar-session-menu-term-sess-a")).toBe(1);
+  expect(app.count("id:sidebar-session-menu-close-sess-a")).toBe(1);
+  await app.press("id:sidebar-session-menu-close-sess-a");
+  expect(host.acts).toContainEqual({ type: "close_tab_at", path: "/work/vibevalley", tab_id: 103 });
 
   await app.press(`label:${t("web.shell.sidebar.collapseAll")}`);
-  expect(app.texts()).not.toContain("README.md");
+  expect(app.texts()).not.toContain("Fix trajectory white void");
   await app.press(`label:${t("web.shell.sidebar.expandCurrent")}`);
-  expect(app.texts()).toContain("README.md");
+  expect(app.texts()).toContain("Fix trajectory white void");
 });
 
-test("workspace sidebar header toggles sidebar collapse and repo/worktree chevrons transition expand/collapse state", async () => {
+test("workspace sidebar header toggles collapse and demotes worktrees to inline session branch badges", async () => {
   const host = workspaceHost(
     { view: "sidebar" },
     {
@@ -269,7 +313,42 @@ test("workspace sidebar header toggles sidebar collapse and repo/worktree chevro
   await host.pump(app);
 
   await host.pushFrame(app, "slice:board", sampleBoardSlice([], 1));
-  await host.pushFrame(app, "slice:sessions", { seq: 1, sessions: [], machines: [] });
+  await host.pushFrame(app, "slice:sessions", {
+    seq: 1,
+    sessions: [
+      {
+        id: "sess-main",
+        controller: "user",
+        name: "Main agent",
+        runtime: "claude",
+        brief: "Main work",
+        cwd: "/work/vibevalley",
+        repo: "vibevalley",
+        policy: { kind: "directCwd", repo: "vibevalley", permissionMode: "acceptEdits" },
+        bindings: [],
+        hiredAt: 1_700_000_002_000,
+        runs: 1,
+        phase: { _tag: "working", since: 1_700_000_002_000, doing: { action: "thinking", label: "Working", actionText: "Working" } },
+        phaseText: "Working",
+      },
+      {
+        id: "sess-wt",
+        controller: "user",
+        name: "UI agent",
+        runtime: "codex",
+        brief: "Feature UI work",
+        cwd: "/work/vibevalley-ui",
+        repo: "vibevalley",
+        policy: { kind: "directCwd", repo: "vibevalley", permissionMode: "acceptEdits" },
+        bindings: [],
+        hiredAt: 1_700_000_001_000,
+        runs: 1,
+        phase: { _tag: "resting" },
+        phaseText: "Idle",
+      },
+    ],
+    machines: [],
+  });
   await host.pushFrame(app, "rail", {
     panel: "files",
     projects: [
@@ -286,7 +365,7 @@ test("workspace sidebar header toggles sidebar collapse and repo/worktree chevro
           { path: "/work/vibevalley", branch: "main", main: true },
           { path: "/work/vibevalley-ui", branch: "feat/ui", main: false },
         ],
-        tabs: [{ id: 201, title: "main-zsh", active: true, kind: "terminal", running: true, runningState: "working" }],
+        tabs: [],
       },
       {
         id: 3,
@@ -298,7 +377,7 @@ test("workspace sidebar header toggles sidebar collapse and repo/worktree chevro
         attention: false,
         terminals: 1,
         branch: "feat/ui",
-        tabs: [{ id: 202, title: "ui-term", active: false, kind: "terminal" }],
+        tabs: [],
       },
       {
         id: 2,
@@ -320,36 +399,26 @@ test("workspace sidebar header toggles sidebar collapse and repo/worktree chevro
   await app.press("id:sidebar-toggle");
   expect(host.acts).toContainEqual({ type: "palette_select", id: "sidebar.toggle" });
 
-  // Row fold chevrons are removed; expandable repo & worktrees start expanded and toggle by pressing the row directly.
-  expect(app.count("id:sidebar-repo-toggle-notes")).toBe(0);
-  expect(app.count("id:sidebar-repo-toggle-vibevalley")).toBe(0);
-  expect(app.count("id:sidebar-wt-toggle-feat/ui")).toBe(0);
+  // Strict 2-level tree: no intermediate worktree rows; non-main worktree session shows inline branch badge.
+  expect(app.count("id:sidebar-wt-row-feat/ui")).toBe(0);
   expect(app.count("id:sidebar-repo-summary-vibevalley")).toBe(0);
-  expect(app.texts()).toContain("main-zsh");
-  expect(app.texts()).toContain("ui-term");
+  expect(app.count("id:sidebar-session-branch-sess-wt")).toBe(1);
+  expect(app.count("id:sidebar-session-branch-sess-main")).toBe(0);
+  expect(app.texts()).toContain("Main work");
+  expect(app.texts()).toContain("Feature UI work");
+  expect(app.texts()).toContain("feat/ui");
 
-  // Pressing an expandable worktree row collapses it and displays its summary pill.
-  await app.press("id:sidebar-wt-row-feat/ui");
-  expect(app.count("id:sidebar-wt-summary-feat/ui")).toBe(1);
-  expect(app.texts()).not.toContain("ui-term");
-  expect(app.texts()).toContain("main-zsh");
-
-  // Pressing the worktree row again re-expands its child tab row.
-  await app.press("id:sidebar-wt-row-feat/ui");
-  expect(app.count("id:sidebar-wt-summary-feat/ui")).toBe(0);
-  expect(app.texts()).toContain("ui-term");
-
-  // Pressing the repo row collapses worktrees/tabs and renders the collapsed summary pill.
+  // Pressing the repo row collapses its sessions and renders the collapsed summary pill.
   await app.press("id:sidebar-repo-row-vibevalley");
   expect(app.count("id:sidebar-repo-summary-vibevalley")).toBe(1);
-  expect(app.texts()).not.toContain("main-zsh");
-  expect(app.texts()).not.toContain("ui-term");
+  expect(app.texts()).not.toContain("Main work");
+  expect(app.texts()).not.toContain("Feature UI work");
 
-  // Pressing the repo row again restores its child rows.
+  // Pressing the repo row again restores its session rows.
   await app.press("id:sidebar-repo-row-vibevalley");
   expect(app.count("id:sidebar-repo-summary-vibevalley")).toBe(0);
-  expect(app.texts()).toContain("main-zsh");
-  expect(app.texts()).toContain("ui-term");
+  expect(app.texts()).toContain("Main work");
+  expect(app.texts()).toContain("Feature UI work");
 });
 
 test("regression: sidebar and GitPanel parse detached-HEAD worktrees with omitted branch/upstream fields and display shortened home path", async () => {
@@ -393,10 +462,9 @@ test("regression: sidebar and GitPanel parse detached-HEAD worktrees with omitte
 
   expect(app.count("id:sidebar-repo-path-vibevalley")).toBe(1);
   expect(app.texts()).toContain("~/orca/vibevalley");
-  expect(app.texts()).toContain("git pull");
-  expect(app.texts()).toContain("Antigravity 1");
-  expect(app.texts()).toContain("zsh");
-  expect(app.texts()).toContain("Antigravity 2");
+  // Detached-HEAD worktree with omitted branch parses without crashing; terminal/window tabs stay out of the sidebar.
+  expect(app.texts()).not.toContain("git pull");
+  expect(app.texts()).not.toContain("zsh");
 
   const inspectorHost = workspaceHost({ view: "sidebar", role: "inspector" });
   const inspector = await open("../ShellApp.story.tsx", {
@@ -1316,6 +1384,9 @@ test("workspace ChatPane drives openWorkspace, session.watch, tool adjacent open
   expect(app.count("id:chat-trajectory-view")).toBe(1);
   expect(host.calls.some((c) => c.op === "session.event.list" && (c.payload as { id?: string }).id === "sess-ws-1")).toBe(true);
   host.clearActs();
+  await app.press("id:chat-open-companion-terminal");
+  await host.pump(app);
+  expect(host.acts).toContainEqual({ type: "new_terminal_at", path: "/work/vibevalley" });
   await app.press("id:chat-open-full-trajectory");
   await host.pump(app);
   expect(host.acts).toContainEqual({ type: "open_route", path: "/runs?session=sess-ws-1" });
@@ -2475,7 +2546,8 @@ test("regression: Sidebar renders active session worktree and issue label while 
   });
 
   expect(app.count("id:workspace-repo-detail")).toBe(0);
-  expect(app.texts()).toContain("worker-1 · #42 Keep sidebar sessions live");
+  expect(app.texts()).toContain("#42");
+  expect(app.texts()).toContain("Keep sidebar sessions live");
 });
 
 test("ChatPane drives Claude Code: permission mode switch, plan card, multi-select question, slash menu, and compaction marker", async () => {

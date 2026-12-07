@@ -134,6 +134,10 @@ impl Shell {
                                 PaneKind::Hosted { .. } => ("hosted", false, vibevalley_protocol::HostRailRunningState::Idle, None, None, false),
                                 PaneKind::Diorama { .. } => ("diorama", false, vibevalley_protocol::HostRailRunningState::Idle, None, None, false),
                             };
+                            let tab_session_id = match &t.kind {
+                                PaneKind::Chat { session_id, .. } if !session_id.is_empty() => Some(session_id.clone()),
+                                _ => None,
+                            };
                             vibevalley_protocol::HostRailTab {
                                 id: t.id,
                                 title,
@@ -144,6 +148,7 @@ impl Shell {
                                 running_agent,
                                 running_label,
                                 attention: Some(attention),
+                                session_id: tab_session_id,
                             }
                         })
                         .collect();
@@ -319,6 +324,10 @@ impl Shell {
                                                 PaneKind::Hosted { .. } => (super::super::tab_title(self, t, app), "hosted"),
                                                 PaneKind::Diorama { .. } => (super::super::tab_title(self, t, app), "diorama"),
                                             };
+                                            let tab_session_id = match &t.kind {
+                                                PaneKind::Chat { session_id, .. } if !session_id.is_empty() => Some(session_id.clone()),
+                                                _ => None,
+                                            };
                                             vibevalley_protocol::HostRailTab {
                                                 id: t.id,
                                                 title,
@@ -329,6 +338,7 @@ impl Shell {
                                                 running_agent: None,
                                                 running_label: None,
                                                 attention: None,
+                                                session_id: tab_session_id,
                                             }
                                         })
                                     })
