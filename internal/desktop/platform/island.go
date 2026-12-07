@@ -1,9 +1,17 @@
 package platform
 
 import (
+	"context"
+	"fmt"
+	"sort"
+	"strings"
+	"sync"
+	"time"
+
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/style"
 	myui "github.com/egoist/mygo/ui"
+	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/kit/ui/components"
 )
 
@@ -16,7 +24,16 @@ const (
 	IslandExpanded
 )
 
-// IslandSnapshot captures the live glance data displayed in the Dynamic Island flyout.
+// IslandBackendKind reports whether the Dynamic Island is driven by the native macOS
+// apps/island Swift companion binary or the cross-platform pure-Go MyGo flyout.
+type IslandBackendKind string
+
+const (
+	IslandBackendNativeMacHelper IslandBackendKind = "macos-swift-helper"
+	IslandBackendMyGoFlyout      IslandBackendKind = "mygo-flyout"
+)
+
+// IslandSnapshot captures lightweight glance data displayed by RenderIslandView.
 type IslandSnapshot struct {
 	Mode          IslandMode
 	ActiveAgents  int
@@ -28,7 +45,7 @@ type IslandSnapshot struct {
 	Dark          bool
 }
 
-// IslandActions handles user interactions on the Dynamic Island flyout.
+// IslandActions handles user interactions on the lightweight RenderIslandView flyout.
 type IslandActions struct {
 	OnToggleExpand func()
 	OnOpenMain     func()
@@ -36,8 +53,543 @@ type IslandActions struct {
 	OnEndVoice     func()
 }
 
+// DefaultIslandSettings returns VibeValley's canonical HostIslandSettings defaults.
+func DefaultIslandSettings() protocol.HostIslandSettings {
+	return protocol.HostIslandSettings{
+		IslandEnabled:       true,
+		IslandTriggerMode:   protocol.HostIslandTriggerModeActiveOrWaiting,
+		IslandCompactStyle:  protocol.HostIslandCompactStyleAvatarsAndAction,
+		IslandRedactDetails: false,
+		IslandAgentPolicies: map[string]protocol.HostIslandAgentPolicy{},
+	}
+}
+
+// IslandController unifies the macOS native apps/island Swift companion process and the
+// full-parity cross-platform pure-Go mygo/ui + mygo/ui/shader Dynamic Island flyout.
+type IslandController struct {
+	mu          sync.RWMutex
+	host        *Host
+	helper      *IslandHelperProcess
+	backend     IslandBackendKind
+	settings    protocol.HostIslandSettings
+	glance      protocol.HostIslandGlance
+	hover       HoverIntentState
+	lastPulse   GlancePulse
+	onOpenIssue func(issueID string)
+	onChange    func()
+}
+
+// NewIslandController constructs a Dynamic Island controller bound to host.
+func NewIslandController(host *Host, onOpenIssue func(issueID string), onChange func()) *IslandController {
+	return &IslandController{
+		host:        host,
+		backend:     IslandBackendMyGoFlyout,
+		settings:    DefaultIslandSettings(),
+		onOpenIssue: onOpenIssue,
+		onChange:    onChange,
+	}
+}
+
+// Start attempts to spawn the native macOS apps/island helper when available on darwin;
+// otherwise activates the full-parity pure-Go MyGo flyout backend (always used on Windows & Linux).
+func (c *IslandController) Start(ctx context.Context) IslandBackendKind {
+	c.mu.Lock()
+	if c.helper != nil {
+		b := c.backend
+		c.mu.Unlock()
+		return b
+	}
+	onOpen := c.handleOpenIssue
+	c.mu.Unlock()
+
+	if bin := DiscoverIslandHelperBinary(); bin != "" {
+		if proc, err := StartIslandHelperProcess(ctx, bin, onOpen); err == nil {
+			c.mu.Lock()
+			c.helper = proc
+			c.backend = IslandBackendNativeMacHelper
+			g := c.glance
+			c.mu.Unlock()
+			proc.Show(g)
+			return IslandBackendNativeMacHelper
+		}
+	}
+
+	c.mu.Lock()
+	c.backend = IslandBackendMyGoFlyout
+	c.mu.Unlock()
+	return IslandBackendMyGoFlyout
+}
+
+// Backend returns which Dynamic Island runtime backend is currently active.
+func (c *IslandController) Backend() IslandBackendKind {
+	c.mu.RLock()
+	defer c.mu.RUnlock()
+	return c.backend
+}
+
+// Settings returns the current HostIslandSettings snapshot.
+func (c *IslandController) Settings() protocol.HostIslandSettings {
+	c.mu.RLock()
+	defer c.mu.RUnlock()
+	cp := c.settings
+	if len(c.settings.IslandAgentPolicies) > 0 {
+		cp.IslandAgentPolicies = make(map[string]protocol.HostIslandAgentPolicy, len(c.settings.IslandAgentPolicies))
+		for k, v := range c.settings.IslandAgentPolicies {
+			cp.IslandAgentPolicies[k] = v
+		}
+	}
+	return cp
+}
+
+// UpdateSettings applies a partial HostIslandPayload patch and returns the new HostIslandSettings.
+func (c *IslandController) UpdateSettings(patch *protocol.HostIslandPayload) protocol.HostIslandSettings {
+	c.mu.Lock()
+	if patch != nil {
+		if patch.Enabled != nil {
+			c.settings.IslandEnabled = *patch.Enabled
+		}
+		if patch.TriggerMode != nil {
+			c.settings.IslandTriggerMode = *patch.TriggerMode
+		}
+		if patch.CompactStyle != nil {
+			c.settings.IslandCompactStyle = *patch.CompactStyle
+		}
+		if patch.RedactDetails != nil {
+			c.settings.IslandRedactDetails = *patch.RedactDetails
+		}
+		if patch.AgentPolicies != nil {
+			next := make(map[string]protocol.HostIslandAgentPolicy, len(*patch.AgentPolicies))
+			for k, v := range *patch.AgentPolicies {
+				next[k] = v
+			}
+			c.settings.IslandAgentPolicies = next
+		}
+	}
+	c.glance.CompactStyle = c.settings.IslandCompactStyle
+	c.glance.TriggerMode = c.settings.IslandTriggerMode
+	helper := c.helper
+	enabled := c.settings.IslandEnabled
+	g := c.glance
+	c.mu.Unlock()
+
+	if helper != nil {
+		if !enabled {
+			helper.Show(protocol.HostIslandGlance{
+				CompactStyle: g.CompactStyle,
+				TriggerMode:  protocol.HostIslandTriggerModeAlertsOnly,
+				Rows:         []protocol.HostIslandGlanceRow{},
+			})
+		} else {
+			helper.Show(g)
+		}
+	}
+	c.notifyChange()
+	return c.Settings()
+}
+
+// ApplyGlance pushes a new HostIslandGlance, computes its GlancePulse diff, and forwards it to
+// the active native macOS helper or MyGo flyout.
+func (c *IslandController) ApplyGlance(next protocol.HostIslandGlance) GlancePulse {
+	c.mu.Lock()
+	if next.CompactStyle == "" {
+		next.CompactStyle = c.settings.IslandCompactStyle
+	}
+	if next.TriggerMode == "" {
+		next.TriggerMode = c.settings.IslandTriggerMode
+	}
+	if next.Rows == nil {
+		next.Rows = []protocol.HostIslandGlanceRow{}
+	}
+	pulse := DiffGlance(c.glance, next)
+	c.glance = next
+	c.lastPulse = pulse
+	helper := c.helper
+	enabled := c.settings.IslandEnabled
+	c.mu.Unlock()
+
+	if helper != nil {
+		if !enabled {
+			helper.Show(protocol.HostIslandGlance{
+				CompactStyle: next.CompactStyle,
+				TriggerMode:  protocol.HostIslandTriggerModeAlertsOnly,
+				Rows:         []protocol.HostIslandGlanceRow{},
+			})
+		} else {
+			helper.Show(next)
+		}
+	}
+	c.notifyChange()
+	return pulse
+}
+
+// Glance returns the latest HostIslandGlance and last transition pulse.
+func (c *IslandController) Glance() (protocol.HostIslandGlance, GlancePulse) {
+	c.mu.RLock()
+	defer c.mu.RUnlock()
+	return c.glance, c.lastPulse
+}
+
+// UpdatePointer drives the hover-intent dwell & drag-guard state machine for the MyGo flyout.
+func (c *IslandController) UpdatePointer(inside, dragging bool, now time.Time) bool {
+	c.mu.Lock()
+	canOpen := IslandOpenLines(c.glance) > 0
+	changed := c.hover.UpdatePointer(inside, dragging, canOpen, now)
+	c.mu.Unlock()
+	if changed {
+		c.notifyChange()
+	}
+	return changed
+}
+
+// ToggleOpen toggles the expanded state of the MyGo flyout from a strip tap.
+func (c *IslandController) ToggleOpen() {
+	c.mu.Lock()
+	canOpen := IslandOpenLines(c.glance) > 0
+	c.hover.ToggleFromStripTap(canOpen)
+	c.mu.Unlock()
+	c.notifyChange()
+}
+
+// IsOpen reports whether the pure-Go Dynamic Island flyout is currently expanded.
+func (c *IslandController) IsOpen() bool {
+	c.mu.RLock()
+	defer c.mu.RUnlock()
+	return c.hover.Open
+}
+
+// RenderMyGoFlyout builds the reactive pure-Go Dynamic Island view for the MyGo flyout window.
+func (c *IslandController) RenderMyGoFlyout(nowMs int64, animTimeSec float64) myui.Element {
+	c.mu.RLock()
+	enabled := c.settings.IslandEnabled
+	g := c.glance
+	open := c.hover.Open
+	pulse := c.lastPulse
+	c.mu.RUnlock()
+
+	if !enabled || (len(g.Rows) == 0 && g.TriggerMode != protocol.HostIslandTriggerModeAlways) {
+		return myui.Element{}
+	}
+	return RenderIslandGlanceView(IslandViewModel{
+		Glance:       g,
+		Open:         open,
+		StripHeight:  28,
+		NowMs:        nowMs,
+		AnimTimeSec:  animTimeSec,
+		ReduceMotion: components.MotionDisabled(),
+		Pulse:        pulse,
+	}, IslandGlanceActions{
+		OnStripTap:  c.ToggleOpen,
+		OnOpenIssue: c.handleOpenIssue,
+	})
+}
+
+func (c *IslandController) handleOpenIssue(issueID string) {
+	c.mu.Lock()
+	c.hover.DismissFromAction()
+	cb := c.onOpenIssue
+	c.mu.Unlock()
+	c.notifyChange()
+	if cb != nil {
+		cb(issueID)
+	}
+}
+
+func (c *IslandController) notifyChange() {
+	c.mu.RLock()
+	fn := c.onChange
+	c.mu.RUnlock()
+	if fn != nil {
+		fn()
+	}
+}
+
+// Close shuts down any native apps/island helper process cleanly via EOF.
+func (c *IslandController) Close() {
+	if c == nil {
+		return
+	}
+	c.mu.Lock()
+	helper := c.helper
+	c.helper = nil
+	c.mu.Unlock()
+	if helper != nil {
+		helper.Close()
+	}
+}
+
+// BuildGlanceFromSlices projects live BoardSlice, SessionsSlice, InboxSlice, and voice state
+// into a protocol.HostIslandGlance matching apps/mac/src/platform/island_glance.rs (sorting
+// waiting/stuck rows before working rows and enforcing TriggerMode, RedactDetails, and AgentPolicies).
+func BuildGlanceFromSlices(
+	board *protocol.BoardSlice,
+	sessions *protocol.SessionsSlice,
+	inbox *protocol.InboxSlice,
+	voiceActive bool,
+	settings protocol.HostIslandSettings,
+	isEnglish bool,
+) protocol.HostIslandGlance {
+	type entry struct {
+		pinned bool
+		row    protocol.HostIslandGlanceRow
+	}
+	var entries []entry
+	seenIssues := make(map[string]bool)
+
+	if board != nil {
+		for _, iss := range board.Issues {
+			tone, kind, needsHuman, ok := classifyIssueStage(iss.Stage.State)
+			if !ok {
+				continue
+			}
+			title := iss.Title
+			doing := defaultDoingForKind(kind, isEnglish)
+			if settings.IslandRedactDetails {
+				title = fmt.Sprintf("Issue #%d", iss.Number)
+			}
+			var agentID, agentName *string
+			if iss.AssignedAgent != nil && strings.TrimSpace(*iss.AssignedAgent) != "" {
+				v := strings.TrimSpace(*iss.AssignedAgent)
+				agentID = &v
+				agentName = &v
+			}
+			row := protocol.HostIslandGlanceRow{
+				Issue:            string(iss.Id),
+				Number:           iss.Number,
+				Title:            title,
+				Doing:            doing,
+				Tone:             tone,
+				AgentId:          agentID,
+				AgentName:        agentName,
+				ActivityKind:     kind,
+				ActivityDetail:   doing,
+				SinceMs:          iss.Stage.Since,
+				NeedsHuman:       needsHuman,
+				ShowRuntimeBadge: true,
+			}
+			if keep, pinned := keepIslandRow(row, settings); keep {
+				entries = append(entries, entry{pinned: pinned, row: row})
+				seenIssues[string(iss.Id)] = true
+			}
+		}
+	}
+
+	if sessions != nil {
+		for _, sess := range sessions.Sessions {
+			if sess.Issue != nil && seenIssues[string(*sess.Issue)] {
+				continue
+			}
+			tone, kind, needsHuman, ok := classifySessionPhase(sess.Phase.Tag)
+			if !ok {
+				continue
+			}
+			title := sess.Name
+			if title == "" {
+				title = string(sess.Id)
+			}
+			doing := sess.PhaseText
+			if doing == "" {
+				doing = defaultDoingForKind(kind, isEnglish)
+			}
+			if settings.IslandRedactDetails {
+				title = "Active Session"
+				doing = defaultDoingForKind(kind, isEnglish)
+			}
+			targetID := string(sess.Id)
+			if sess.Issue != nil && *sess.Issue != "" {
+				targetID = string(*sess.Issue)
+			}
+			name := sess.Name
+			var agentID, agentName *string
+			if sess.Profile != nil && *sess.Profile != "" {
+				v := *sess.Profile
+				agentID = &v
+			}
+			if name != "" {
+				agentName = &name
+			}
+			row := protocol.HostIslandGlanceRow{
+				Issue:            targetID,
+				Title:            title,
+				Doing:            doing,
+				Tone:             tone,
+				AgentId:          agentID,
+				AgentName:        agentName,
+				ActivityKind:     kind,
+				ActivityDetail:   doing,
+				NeedsHuman:       needsHuman,
+				ShowRuntimeBadge: true,
+			}
+			if keep, pinned := keepIslandRow(row, settings); keep {
+				entries = append(entries, entry{pinned: pinned, row: row})
+			}
+		}
+	}
+
+	if voiceActive || (inbox != nil && inbox.Call != "" && inbox.Call != protocol.CallStateIdle) {
+		ring := "water"
+		label := "Live Voice Call"
+		if !isEnglish {
+			label = "语音通话中"
+		}
+		row := protocol.HostIslandGlanceRow{
+			Issue:            "voice:active",
+			Title:            label,
+			Doing:            label,
+			Tone:             "waiting",
+			ActivityKind:     protocol.HostIslandActivityKindAsking,
+			ActivityDetail:   label,
+			NeedsHuman:       true,
+			RingTone:         &ring,
+			ShowRuntimeBadge: false,
+		}
+		entries = append(entries, entry{pinned: true, row: row})
+	}
+
+	tonePriority := func(t string) int {
+		switch t {
+		case "waiting":
+			return 0
+		case "stuck":
+			return 1
+		default:
+			return 2
+		}
+	}
+	sort.SliceStable(entries, func(i, j int) bool {
+		if entries[i].pinned != entries[j].pinned {
+			return entries[i].pinned
+		}
+		return tonePriority(entries[i].row.Tone) < tonePriority(entries[j].row.Tone)
+	})
+
+	rows := make([]protocol.HostIslandGlanceRow, 0, len(entries))
+	working, waiting := 0, 0
+	for _, e := range entries {
+		rows = append(rows, e.row)
+		if e.row.Tone == "working" {
+			working++
+		} else {
+			waiting++
+		}
+	}
+
+	strip := protocol.HostIslandGlanceStrip{
+		Working: fmt.Sprintf("%d working", working),
+		Waiting: fmt.Sprintf("%d waiting", waiting),
+		Idle:    "Quiet courtyard",
+	}
+	if !isEnglish {
+		strip = protocol.HostIslandGlanceStrip{
+			Working: fmt.Sprintf("%d 在忙", working),
+			Waiting: fmt.Sprintf("%d 待定", waiting),
+			Idle:    "小院静悄悄",
+		}
+	}
+	if working == 0 {
+		strip.Working = ""
+	}
+	if waiting == 0 {
+		strip.Waiting = ""
+	}
+
+	return protocol.HostIslandGlance{
+		Working:      working,
+		Waiting:      waiting,
+		Strip:        strip,
+		Rows:         rows,
+		CompactStyle: settings.IslandCompactStyle,
+		TriggerMode:  settings.IslandTriggerMode,
+	}
+}
+
+func classifyIssueStage(stage protocol.IssueStageKind) (tone string, kind protocol.HostIslandActivityKind, needsHuman bool, include bool) {
+	switch stage {
+	case protocol.IssueStageKindWorking:
+		return "working", protocol.HostIslandActivityKindWorking, false, true
+	case protocol.IssueStageKindAsking:
+		return "waiting", protocol.HostIslandActivityKindAsking, true, true
+	case protocol.IssueStageKindStuck:
+		return "stuck", protocol.HostIslandActivityKindError, true, true
+	default:
+		return "", "", false, false
+	}
+}
+
+func classifySessionPhase(phase protocol.PhaseKind) (tone string, kind protocol.HostIslandActivityKind, needsHuman bool, include bool) {
+	switch phase {
+	case protocol.PhaseKindWorking:
+		return "working", protocol.HostIslandActivityKindWorking, false, true
+	case protocol.PhaseKindFailed:
+		return "stuck", protocol.HostIslandActivityKindError, true, true
+	default:
+		return "", "", false, false
+	}
+}
+
+func keepIslandRow(row protocol.HostIslandGlanceRow, settings protocol.HostIslandSettings) (keep bool, pinned bool) {
+	if row.AgentId != nil && settings.IslandAgentPolicies != nil {
+		if pol, ok := settings.IslandAgentPolicies[*row.AgentId]; ok {
+			if pol.Visibility != nil {
+				switch *pol.Visibility {
+				case protocol.HostIslandAgentVisibilityMuted:
+					return false, false
+				case protocol.HostIslandAgentVisibilityAlertsOnly:
+					if !row.NeedsHuman && row.Tone == "working" {
+						return false, false
+					}
+				case protocol.HostIslandAgentVisibilityPinned:
+					pinned = true
+				}
+			}
+		}
+	}
+	if settings.IslandTriggerMode == protocol.HostIslandTriggerModeAlertsOnly && !pinned {
+		if !row.NeedsHuman && row.Tone == "working" {
+			return false, false
+		}
+	}
+	return true, pinned
+}
+
+func defaultDoingForKind(kind protocol.HostIslandActivityKind, isEnglish bool) string {
+	if isEnglish {
+		switch kind {
+		case protocol.HostIslandActivityKindEditing:
+			return "Editing"
+		case protocol.HostIslandActivityKindRunningCmd:
+			return "Running command"
+		case protocol.HostIslandActivityKindThinking:
+			return "Thinking"
+		case protocol.HostIslandActivityKindSearching:
+			return "Searching"
+		case protocol.HostIslandActivityKindAsking:
+			return "Waiting on you"
+		case protocol.HostIslandActivityKindError:
+			return "Needs attention"
+		default:
+			return "Working"
+		}
+	}
+	switch kind {
+	case protocol.HostIslandActivityKindEditing:
+		return "编辑中"
+	case protocol.HostIslandActivityKindRunningCmd:
+		return "执行命令"
+	case protocol.HostIslandActivityKindThinking:
+		return "思考中"
+	case protocol.HostIslandActivityKindSearching:
+		return "检索中"
+	case protocol.HostIslandActivityKindAsking:
+		return "等你确认"
+	case protocol.HostIslandActivityKindError:
+		return "需要介入"
+	default:
+		return "进行中"
+	}
+}
+
 // OpenIslandFlyout creates a frameless, always-on-top native MyGo flyout window
-// replacing Swift apps/island on macOS and unlocking Windows + Linux support.
+// used on Windows/Linux and on macOS when VibeValleyIsland helper is not present.
 func (h *Host) OpenIslandFlyout(render func()) *mygo.Window {
 	h.mu.Lock()
 	if h.islandWin != nil && !h.islandWin.IsDestroyed() {
@@ -48,8 +600,8 @@ func (h *Host) OpenIslandFlyout(render func()) *mygo.Window {
 	h.mu.Unlock()
 
 	win := mygo.NewFlyout(mygo.FlyoutOptions{
-		Width:   320,
-		Height:  64,
+		Width:   int(IslandOpenWidth),
+		Height:  int(IslandRowHeight*3 + 64),
 		Content: myui.View(render),
 	})
 	h.mu.Lock()
@@ -58,7 +610,7 @@ func (h *Host) OpenIslandFlyout(render func()) *mygo.Window {
 	return win
 }
 
-// RenderIslandView renders the Dynamic Island pill/expanded card natively via mygo/ui.
+// RenderIslandView renders the compact/expanded Dynamic Island flyout card natively via mygo/ui.
 func RenderIslandView(snap IslandSnapshot, actions IslandActions) myui.Element {
 	p := components.PaletteForMode(snap.Dark)
 	if snap.Mode == IslandHidden {
@@ -66,8 +618,8 @@ func RenderIslandView(snap IslandSnapshot, actions IslandActions) myui.Element {
 	}
 
 	pillBg := style.RGB(18, 17, 15)
-	pillInk := style.RGB(242, 240, 236)
-	pillMuted := style.RGB(168, 162, 154)
+	pillInk := IslandCream
+	pillMuted := IslandDim
 
 	if snap.Mode == IslandCompact {
 		return myui.Row().
@@ -84,9 +636,9 @@ func RenderIslandView(snap IslandSnapshot, actions IslandActions) myui.Element {
 				style.Shadow(style.BoxShadow{X: 0, Y: 8, Blur: 24, Color: style.RGBA(0, 0, 0, 0.45)}),
 			).
 			Children(func() {
-				dotColor := p.Leaf
+				dotColor := IslandLeaf
 				if snap.VoiceActive {
-					dotColor = p.Water
+					dotColor = IslandWater
 				} else if snap.ActiveAgents == 0 {
 					dotColor = p.Idle
 				}
@@ -128,7 +680,7 @@ func RenderIslandView(snap IslandSnapshot, actions IslandActions) myui.Element {
 		Children(func() {
 			myui.Row().Style(style.Align(style.Center), style.Justify(style.SpaceBetween)).Children(func() {
 				myui.Row().Style(style.Gap(8), style.Align(style.Center)).Children(func() {
-					components.StatusDot(8, p.Leaf)
+					components.StatusDot(8, IslandLeaf)
 					myui.Text(snap.RunningTitle).Style(
 						style.Font(components.DefaultTypography.Sans),
 						style.FontSize(13),
@@ -158,6 +710,7 @@ func RenderIslandView(snap IslandSnapshot, actions IslandActions) myui.Element {
 			}
 			if snap.VoiceActive {
 				myui.Row().Style(style.Gap(8), style.Align(style.Center)).Children(func() {
+					components.Tag("Live Voice", components.TagToneInfo, p)
 					muteLabel := "Mute"
 					if snap.VoiceMuted {
 						muteLabel = "Unmute"
@@ -167,7 +720,7 @@ func RenderIslandView(snap IslandSnapshot, actions IslandActions) myui.Element {
 							actions.OnToggleMute()
 						}
 					})
-					components.ActionButton("End Call", components.ButtonDanger, p).OnClick(func() {
+					components.ActionButton("End", components.ButtonDanger, p).OnClick(func() {
 						if actions.OnEndVoice != nil {
 							actions.OnEndVoice()
 						}
@@ -177,20 +730,20 @@ func RenderIslandView(snap IslandSnapshot, actions IslandActions) myui.Element {
 		})
 }
 
-func intStr(v int) string {
-	if v == 0 {
+func intStr(n int) string {
+	if n == 0 {
 		return "0"
 	}
-	neg := v < 0
+	neg := n < 0
 	if neg {
-		v = -v
+		n = -n
 	}
 	var buf [20]byte
 	i := len(buf)
-	for v > 0 {
+	for n > 0 {
 		i--
-		buf[i] = byte('0' + v%10)
-		v /= 10
+		buf[i] = byte('0' + n%10)
+		n /= 10
 	}
 	if neg {
 		i--

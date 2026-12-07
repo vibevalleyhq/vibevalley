@@ -79,6 +79,9 @@ func (d *DesktopApp) Close(ctx context.Context) {
 		if d.VDPGate != nil {
 			_ = d.VDPGate.Close(shutCtx)
 		}
+		if d.Shell != nil && d.Shell.Island != nil {
+			d.Shell.Island.Close()
+		}
 		if d.Bridge != nil {
 			d.Bridge.Close()
 		}
@@ -133,6 +136,11 @@ func run(ctx context.Context, args []string, cliOpts cli.RunOptions) int {
 		win := app.Host.OpenMainWindow(cfg)
 		if win != nil && app.Menu != nil {
 			win.SetMenu(app.Menu)
+		}
+		if app.Shell.Island != nil && app.Shell.Island.Backend() == platform.IslandBackendMyGoFlyout {
+			app.Host.OpenIslandFlyout(func() {
+				app.Shell.Island.RenderMyGoFlyout(time.Now().UnixMilli(), float64(time.Now().UnixMilli())/1000.0)
+			})
 		}
 	})
 	mygo.App.Run()
@@ -231,6 +239,7 @@ func bootDesktopApp(ctx context.Context, opts DesktopOptions) (*DesktopApp, erro
 	var sh *shell.Shell
 	b := bridge.NewBridge(func() {
 		if sh != nil {
+			sh.SyncIsland()
 			sh.WakeFromBackground()
 		}
 	})
@@ -261,6 +270,11 @@ func bootDesktopApp(ctx context.Context, opts DesktopOptions) (*DesktopApp, erro
 			app.Close(ctx)
 			return nil, err
 		}
+	}
+
+	if sh.Island != nil {
+		sh.Island.Start(ctx)
+		sh.SyncIsland()
 	}
 
 	app.Menu = platform.BuildAppMenu(platform.MenuActions{

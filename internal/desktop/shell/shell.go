@@ -65,6 +65,7 @@ type Shell struct {
 	Updater     *platform.Updater
 	UpdateState platform.UpdateSnapshot
 	Voice       *VoiceController
+	Island      *platform.IslandController
 	Toasts      *widgets.ToastStack
 	Workspace   *workspace.Layout
 
@@ -103,7 +104,7 @@ func NewShell(b *bridge.Bridge, host *platform.Host, dark bool) *Shell {
 	if dark {
 		themeChoice = "dark"
 	}
-	return &Shell{
+	sh := &Shell{
 		Bridge:         b,
 		Host:           host,
 		Env:            kitui.NewEnvironment(dark),
@@ -124,6 +125,50 @@ func NewShell(b *bridge.Bridge, host *platform.Host, dark bool) *Shell {
 		DebugEnabled:   os.Getenv("VIBEVALLEY_DEBUG") == "1",
 		PaletteState:   widgets.NewCommandPaletteState(),
 	}
+	sh.Island = platform.NewIslandController(host, func(issueID string) {
+		sh.OpenIslandTarget(issueID)
+	}, func() {
+		sh.WakeFromBackground()
+	})
+	return sh
+}
+
+// OpenIslandTarget focuses the main window (when live) and navigates to the clicked Dynamic Island target.
+func (s *Shell) OpenIslandTarget(issueID string) {
+	if s.Host != nil {
+		if win := s.Host.MainWindow(); win != nil && platform.IsAppRunning() {
+			win.Show()
+			win.Focus()
+		}
+	}
+	if issueID == "voice:active" {
+		s.Navigate(string(RouteInbox))
+		return
+	}
+	if strings.HasPrefix(issueID, "sess") || strings.Contains(issueID, ":") {
+		s.Navigate(string(RouteSessions) + "/" + issueID)
+		return
+	}
+	s.Navigate(string(RouteBoard) + "/" + issueID)
+}
+
+// SyncIsland projects the latest StateFeed slices and Voice state into the Dynamic Island controller.
+func (s *Shell) SyncIsland() platform.GlancePulse {
+	if s == nil || s.Island == nil || s.Bridge == nil {
+		return platform.GlancePulse{Kind: platform.PulseNone}
+	}
+	s.mu.RLock()
+	isEn := s.Locale == protocol.LocaleEn
+	s.mu.RUnlock()
+	glance := platform.BuildGlanceFromSlices(
+		s.Bridge.Board(),
+		s.Bridge.Sessions(),
+		s.Bridge.Inbox(),
+		s.Voice != nil && s.Voice.Snapshot().Active,
+		s.Island.Settings(),
+		isEn,
+	)
+	return s.Island.ApplyGlance(glance)
 }
 
 // Bump triggers a reactive UI rebuild on the UI thread.

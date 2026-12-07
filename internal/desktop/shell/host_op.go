@@ -107,14 +107,19 @@ func (s *Shell) DispatchHostOp(ctx context.Context, op protocol.HostOp) (HostOpR
 		return okJSON(!components.MotionDisabled())
 
 	case protocol.HostOpIsland:
-		if op.Island != nil {
-			s.mu.Lock()
-			if s.IslandMode == platform.IslandHidden {
-				s.IslandMode = platform.IslandCompact
-			}
-			s.mu.Unlock()
+		if s.Island == nil {
+			return okJSON(platform.DefaultIslandSettings())
 		}
-		return okJSON(s.IslandMode)
+		settings := s.Island.UpdateSettings(op.Island)
+		s.mu.Lock()
+		if !settings.IslandEnabled {
+			s.IslandMode = platform.IslandHidden
+		} else if s.IslandMode == platform.IslandHidden {
+			s.IslandMode = platform.IslandCompact
+		}
+		s.mu.Unlock()
+		s.SyncIsland()
+		return okJSON(settings)
 
 	case protocol.HostOpOpenTerminal:
 		cwd := ""
