@@ -1135,4 +1135,3 @@ pub fn project_chat_session(events: &[SessionEvent], latest_tokens: Option<&Even
         tool_entries,
     }
 }
-

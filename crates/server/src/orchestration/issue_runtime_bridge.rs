@@ -537,7 +537,10 @@ async fn finish_draft(board: &Board, runtime: &Runtime, end: DraftEnd) {
         asked,
     } = end;
     let read = if reason == StopReason::Completed {
-        vibevalley_core::refine::parse_refinement(&said).map_err(|err| err.to_string())
+        match vibevalley_core::refine::parse_refinement(&said) {
+            Ok(draft) => Ok(draft),
+            Err(err) => Err(err.to_string()),
+        }
     } else {
         Err(format!("the draft did not finish ({reason:?})"))
     };

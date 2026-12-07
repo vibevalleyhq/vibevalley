@@ -36,14 +36,7 @@
     "phone": "Phone",
     "shop": "Shop",
     "coins": "{n} coins",
-    "daily": "Today {done}/{total}",
-    "weatherClear": "Clear",
-    "weatherBlossom": "Blossom",
-    "weatherRain": "Rain",
-    "timelapse": "Flow",
-    "minimap": "Map",
-    "photoMode": "Photo",
-    "photoHint": "Photo mode · Press F or Esc to exit"
+    "daily": "Today {done}/{total}"
   },
   "shop": {
     "coins": "{n} coins available",

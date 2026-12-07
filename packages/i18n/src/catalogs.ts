@@ -1287,13 +1287,6 @@ export const catalogs = {
         shop: "小摊",
         coins: "{n} 金币",
         daily: "今日 {done}/{total}",
-        weatherClear: "晴",
-        weatherBlossom: "樱",
-        weatherRain: "雨",
-        timelapse: "流光",
-        minimap: "小图",
-        photoMode: "拍照",
-        photoHint: "拍照模式 · 按 F 或 Esc 退出",
       },
       shop: {
         coins: "当前金币 {n}",
@@ -6185,13 +6178,6 @@ export const catalogs = {
         shop: "Shop",
         coins: "{n} coins",
         daily: "Today {done}/{total}",
-        weatherClear: "Clear",
-        weatherBlossom: "Blossom",
-        weatherRain: "Rain",
-        timelapse: "Flow",
-        minimap: "Map",
-        photoMode: "Photo",
-        photoHint: "Photo mode · Press F or Esc to exit",
       },
       shop: {
         coins: "{n} coins available",
@@ -11188,23 +11174,16 @@ export interface Messages {
   "web.farm.hud.daily": { readonly done: string | number; readonly total: string | number };
   "web.farm.hud.dawn": undefined;
   "web.farm.hud.dusk": undefined;
-  "web.farm.hud.minimap": undefined;
   "web.farm.hud.night": undefined;
   "web.farm.hud.noon": undefined;
   "web.farm.hud.overview": undefined;
   "web.farm.hud.phone": undefined;
-  "web.farm.hud.photoHint": undefined;
-  "web.farm.hud.photoMode": undefined;
   "web.farm.hud.rain": undefined;
   "web.farm.hud.resetCamera": undefined;
   "web.farm.hud.shop": undefined;
   "web.farm.hud.stopRain": undefined;
-  "web.farm.hud.timelapse": undefined;
   "web.farm.hud.town": undefined;
   "web.farm.hud.village": undefined;
-  "web.farm.hud.weatherBlossom": undefined;
-  "web.farm.hud.weatherClear": undefined;
-  "web.farm.hud.weatherRain": undefined;
   "web.farm.hud.workbench": undefined;
   "web.farm.menu.issues": undefined;
   "web.farm.menu.repos": undefined;

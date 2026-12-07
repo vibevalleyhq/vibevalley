@@ -66,12 +66,12 @@ pub(crate) fn register_issue_settled_outbox(outbox: &Outbox, board: Weak<Board>)
     outbox.register(OUTBOX_ISSUE_SETTLED, move |delivery| {
         let board = board.clone();
         async move {
-            let settled: OutboxIssueSettled = delivery.decode().map_err(|e| format!("invalid {OUTBOX_ISSUE_SETTLED} payload: {e}"))?;
+            let settled: OutboxIssueSettled = delivery.decode().map_err(vibevalley_core::error::internal)?;
             if let Some(board) = board.upgrade() {
                 tracing::debug!(issue_id = %settled.issue_id, status = ?settled.status, "outbox.issue_settled refreshing queue");
                 board.refresh_queue_unlocked().await;
             }
-            Ok::<(), String>(())
+            Ok::<(), vibevalley_protocol::ApiError>(())
         }
     });
 }
