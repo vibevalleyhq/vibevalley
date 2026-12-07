@@ -129,6 +129,8 @@ pub fn round_trip(name: &str, value: serde_json::Value) -> Option<Result<serde_j
         "BranchPublicationState" => rt::<vibevalley_protocol::BranchPublicationState>(value),
         "Build" => rt::<vibevalley_protocol::Build>(value),
         "CallState" => rt::<vibevalley_protocol::CallState>(value),
+        "CanvasGuidance" => rt::<vibevalley_protocol::CanvasGuidance>(value),
+        "CanvasGuidanceKind" => rt::<vibevalley_protocol::CanvasGuidanceKind>(value),
         "ChangedFile" => rt::<vibevalley_protocol::ChangedFile>(value),
         "Changes" => rt::<vibevalley_protocol::Changes>(value),
         "Channel" => rt::<vibevalley_protocol::Channel>(value),

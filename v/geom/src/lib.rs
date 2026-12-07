@@ -87,25 +87,28 @@ impl std::ops::Add<Vec2> for Point2 {
     }
 }
 
+#[repr(C)]
 #[derive(Debug, Clone, Copy, PartialEq, Default, Serialize, Deserialize)]
-pub struct Rect2 {
-    pub x: f64,
-    pub y: f64,
-    pub w: f64,
-    pub h: f64,
+pub struct Rect2<T = f64> {
+    pub x: T,
+    pub y: T,
+    pub w: T,
+    pub h: T,
 }
 
-impl Rect2 {
+impl<T: Copy> Rect2<T> {
+    pub const fn new(x: T, y: T, w: T, h: T) -> Self {
+        Self { x, y, w, h }
+    }
+}
+
+impl Rect2<f64> {
     pub const ZERO: Self = Self {
         x: 0.0,
         y: 0.0,
         w: 0.0,
         h: 0.0,
     };
-
-    pub const fn new(x: f64, y: f64, w: f64, h: f64) -> Self {
-        Self { x, y, w, h }
-    }
 
     pub fn from_corners(a: Point2, b: Point2) -> Self {
         let min_x = a.x.min(b.x);
@@ -163,6 +166,46 @@ impl Rect2 {
 
     pub fn intersects_with_margin(self, other: Self, margin: f64) -> bool {
         self.x < other.right() + margin && self.right() + margin > other.x && self.y < other.bottom() + margin && self.bottom() + margin > other.y
+    }
+}
+
+impl Rect2<f32> {
+    pub fn right(&self) -> f32 {
+        self.x + self.w
+    }
+
+    pub fn bottom(&self) -> f32 {
+        self.y + self.h
+    }
+
+    pub fn intersects(&self, other: &Self) -> bool {
+        self.x < other.right() && other.x < self.right() && self.y < other.bottom() && other.y < self.bottom()
+    }
+
+    pub fn inflate(&self, dx: f32, dy: f32) -> Self {
+        Self::new(self.x - dx, self.y - dy, self.w + dx * 2.0, self.h + dy * 2.0)
+    }
+
+    /// Pushes the parts of `self` outside `cut`: at most four disjoint rectangles.
+    pub fn minus(&self, cut: &Self, out: &mut Vec<Self>) {
+        if !self.intersects(cut) {
+            out.push(*self);
+            return;
+        }
+        let top = self.y.max(cut.y);
+        let bottom = self.bottom().min(cut.bottom());
+        if cut.y > self.y {
+            out.push(Self::new(self.x, self.y, self.w, cut.y - self.y));
+        }
+        if cut.bottom() < self.bottom() {
+            out.push(Self::new(self.x, cut.bottom(), self.w, self.bottom() - cut.bottom()));
+        }
+        if cut.x > self.x {
+            out.push(Self::new(self.x, top, cut.x - self.x, bottom - top));
+        }
+        if cut.right() < self.right() {
+            out.push(Self::new(cut.right(), top, self.right() - cut.right(), bottom - top));
+        }
     }
 }
 

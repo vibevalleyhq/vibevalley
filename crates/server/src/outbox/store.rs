@@ -3,8 +3,7 @@
 use std::sync::Arc;
 
 use serde::Deserialize;
-use serde::de::DeserializeOwned;
-use v_core::queue::outbox::{BoxFuture as KitBoxFuture, OutboxDelivery as KitOutboxDelivery, OutboxError, OutboxItem, OutboxStore};
+use v_core::queue::outbox::{BoxFuture as KitBoxFuture, OutboxDelivery, OutboxError, OutboxItem, OutboxStore};
 use vibevalley_core::events::{
     OUTBOX_CRON_DUE, OUTBOX_ISSUE_ASSIGNED, OUTBOX_ISSUE_COMMENTED, OUTBOX_ISSUE_EPISODE, OUTBOX_SESSION_REMEMBER, OUTBOX_SESSION_REPORTED, OutboxEvent,
 };
@@ -124,74 +123,45 @@ impl Default for OutboxConfig {
     }
 }
 
-/// Claimed outbox item handed to a registered topic handler.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct OutboxDelivery {
-    pub id: i64,
-    pub topic: String,
-    pub payload_json: String,
-    pub attempts: i64,
-    pub created_at: i64,
-}
-
-impl From<KitOutboxDelivery> for OutboxDelivery {
-    fn from(d: KitOutboxDelivery) -> Self {
-        Self {
-            id: d.id,
-            topic: d.topic,
-            payload_json: d.payload_json,
-            attempts: d.attempts,
-            created_at: d.created_at,
-        }
-    }
-}
-
-impl OutboxDelivery {
-    /// Decodes the delivery payload JSON into `T`.
-    pub fn decode<T: DeserializeOwned>(&self) -> Result<T, serde_json::Error> {
-        serde_json::from_str(&self.payload_json)
-    }
-
-    /// Decodes the delivery envelope as a typed [`OutboxEvent`].
-    pub fn decode_event(&self) -> Result<OutboxEvent, serde_json::Error> {
-        match self.topic.as_str() {
-            OUTBOX_SESSION_REPORTED => Ok(OutboxEvent::SessionReported(serde_json::from_str(&self.payload_json)?)),
-            OUTBOX_SESSION_REMEMBER => {
-                #[derive(Deserialize)]
-                struct OwnedRemember {
-                    agent: String,
-                    text: String,
-                    repo: Option<String>,
-                }
-                let p: OwnedRemember = serde_json::from_str(&self.payload_json)?;
-                Ok(OutboxEvent::SessionRemember {
-                    agent: p.agent,
-                    text: p.text,
-                    repo: p.repo,
-                })
+/// Decodes a claimed [`OutboxDelivery`] envelope into a typed [`OutboxEvent`].
+pub fn decode_outbox_event(delivery: &OutboxDelivery) -> Result<OutboxEvent, serde_json::Error> {
+    match delivery.topic.as_str() {
+        OUTBOX_SESSION_REPORTED => Ok(OutboxEvent::SessionReported(serde_json::from_str(&delivery.payload_json)?)),
+        OUTBOX_SESSION_REMEMBER => {
+            #[derive(Deserialize)]
+            struct OwnedRemember {
+                agent: String,
+                text: String,
+                repo: Option<String>,
             }
-            OUTBOX_ISSUE_EPISODE => {
-                #[derive(Deserialize)]
-                struct OwnedEpisode {
-                    agent: String,
-                    title: Option<String>,
-                    text: String,
-                    repo: Option<String>,
-                    session: Option<String>,
-                }
-                let p: OwnedEpisode = serde_json::from_str(&self.payload_json)?;
-                Ok(OutboxEvent::IssueEpisode {
-                    agent: p.agent,
-                    title: p.title,
-                    text: p.text,
-                    repo: p.repo,
-                    session: p.session,
-                })
-            }
-            OUTBOX_ISSUE_ASSIGNED => Ok(OutboxEvent::IssueAssigned(serde_json::from_str(&self.payload_json)?)),
-            OUTBOX_ISSUE_COMMENTED => Ok(OutboxEvent::IssueCommented(serde_json::from_str(&self.payload_json)?)),
-            OUTBOX_CRON_DUE => Ok(OutboxEvent::CronDue(serde_json::from_str(&self.payload_json)?)),
-            _ => Err(serde::de::Error::custom(format!("unknown outbox topic `{}`", self.topic))),
+            let p: OwnedRemember = serde_json::from_str(&delivery.payload_json)?;
+            Ok(OutboxEvent::SessionRemember {
+                agent: p.agent,
+                text: p.text,
+                repo: p.repo,
+            })
         }
+        OUTBOX_ISSUE_EPISODE => {
+            #[derive(Deserialize)]
+            struct OwnedEpisode {
+                agent: String,
+                title: Option<String>,
+                text: String,
+                repo: Option<String>,
+                session: Option<String>,
+            }
+            let p: OwnedEpisode = serde_json::from_str(&delivery.payload_json)?;
+            Ok(OutboxEvent::IssueEpisode {
+                agent: p.agent,
+                title: p.title,
+                text: p.text,
+                repo: p.repo,
+                session: p.session,
+            })
+        }
+        OUTBOX_ISSUE_ASSIGNED => Ok(OutboxEvent::IssueAssigned(serde_json::from_str(&delivery.payload_json)?)),
+        OUTBOX_ISSUE_COMMENTED => Ok(OutboxEvent::IssueCommented(serde_json::from_str(&delivery.payload_json)?)),
+        OUTBOX_CRON_DUE => Ok(OutboxEvent::CronDue(serde_json::from_str(&delivery.payload_json)?)),
+        _ => Err(serde::de::Error::custom(format!("unknown outbox topic `{}`", delivery.topic))),
     }
 }

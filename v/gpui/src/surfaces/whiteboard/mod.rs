@@ -14,7 +14,7 @@ pub mod surface;
 mod vdp_bridge;
 
 use std::cell::{Cell, RefCell};
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::{BTreeMap, HashMap};
 use std::future::Future;
 use std::path::PathBuf;
 use std::pin::Pin;
@@ -23,85 +23,31 @@ use std::sync::Arc;
 use std::time::Instant;
 
 use gpui::{App, Bounds, Context, EventEmitter, FocusHandle, Focusable, Pixels, RenderImage};
-use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
 use smallvec::SmallVec;
 use v_whiteboard::engine::{
-    BoardAction, BoardViewport, ControllerEffect, ElementId, MINIMAP_DEFAULT_HEIGHT, MINIMAP_DEFAULT_WIDTH, MinimapTransform, Point2, WhiteboardController,
-    WhiteboardEntryOp, WhiteboardWriteInput, decode_board_json, encode_board_json, encode_element_json,
+    BoardAction, BoardViewport, ControllerEffect, ElementId, ElementKind, MINIMAP_DEFAULT_HEIGHT, MINIMAP_DEFAULT_WIDTH, MinimapTransform, Point2, TextVariant,
+    WhiteboardController, WhiteboardEntryOp, WhiteboardWriteInput, decode_board_json, encode_board_json, encode_element_json,
 };
 
 use inline_edit::InlineEditState;
 use surface::WhiteboardMetalSurface;
 use vdp_bridge::ControlBoundsMap;
 
-/// Asynchronous asset byte loader injected by the host application for resolving board-relative
-/// image URIs (e.g. `asset/...`). Local `file://` and absolute paths are read directly.
-pub trait WhiteboardAssetLoader: Send + Sync {
-    fn load_asset(&self, note_id: String, rel_path: String) -> Pin<Box<dyn Future<Output = Option<Vec<u8>>> + Send>>;
-}
+/// Asynchronous asset byte loader closure injected by the host application for resolving
+/// board-relative image URIs (`asset/...`). Local `file://` and absolute paths are read directly.
+pub type AssetByteLoader = Arc<dyn Fn(String, String) -> Pin<Box<dyn Future<Output = Option<Vec<u8>>> + Send>> + Send + Sync>;
 
-/// Domain-agnostic whiteboard patch op emitted on incremental board mutations.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub enum WhiteboardPatchOpKind {
-    UpsertElement,
-    DeleteElement,
-    SetMeta,
-}
-
-/// Incremental whiteboard patch entry emitted in [`WhiteboardEvent::PatchBoard`].
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct WhiteboardPatchEntry {
-    pub op: WhiteboardPatchOpKind,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub element_id: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub value_json: Option<String>,
-}
-
-/// Snapshot of the active whiteboard viewport & selection for external guidance hosts.
-#[derive(Debug, Clone, Default)]
-pub struct WhiteboardViewportSnapshot {
-    pub note_id: String,
-    pub title: String,
-    pub selected_ids: Vec<String>,
-    pub selected_labels: Vec<String>,
-    pub viewport_x: Option<f64>,
-    pub viewport_y: Option<f64>,
-    pub viewport_w: Option<f64>,
-    pub viewport_h: Option<f64>,
-    pub zoom: Option<f64>,
-}
-
-/// External visual-guidance command applied to [`WhiteboardView`].
-#[derive(Debug, Clone)]
-pub enum WhiteboardGuidanceCommand {
-    Focus {
-        note_id: String,
-        element_ids: Vec<String>,
-        fit_all: bool,
-        zoom: Option<f64>,
-    },
-    Highlight {
-        note_id: String,
-        element_ids: Vec<String>,
-        dim_others: bool,
-        clear: bool,
-    },
-}
-
-/// Events emitted by [`WhiteboardView`] to the enclosing host adapter.
+/// Events emitted by [`WhiteboardView`] to the enclosing host surface.
 #[derive(Debug, Clone)]
 pub enum WhiteboardEvent {
     PersistBoard { note_id: String, board_json: String },
-    PatchBoard { note_id: String, ops: Vec<WhiteboardPatchEntry> },
-    ViewportContext(WhiteboardViewportSnapshot),
+    PatchBoard { note_id: String, writes: Vec<WhiteboardWriteInput> },
     ViewportChanged { pan_x: f64, pan_y: f64, zoom: f64 },
     SelectionChanged { selected_ids: Vec<String> },
     OpenChatWithSelection { note_id: String, selected_ids: Vec<String> },
     ImportDroppedFiles { note_id: String, paths: Vec<PathBuf> },
-    StartLiveAssistant { note_id: String },
+    StartLiveVoice { note_id: String },
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -134,12 +80,15 @@ pub struct WhiteboardView {
     space_held: bool,
     pending_initial_fit: bool,
     highlighted_ids: Vec<ElementId>,
+    pub(super) highlight_dim_others: bool,
     last_anim_tick: Option<Instant>,
     last_emitted_cam: Option<(f64, f64, f64)>,
     image_cache: HashMap<String, Option<Arc<RenderImage>>>,
-    asset_loader: Option<Arc<dyn WhiteboardAssetLoader>>,
+    asset_loader: Option<AssetByteLoader>,
     pub(super) live_phase: String,
     pub(super) live_muted: bool,
+    pub(super) live_label: String,
+    pub(super) ask_label: String,
 }
 
 impl EventEmitter<WhiteboardEvent> for WhiteboardView {}
@@ -157,7 +106,7 @@ impl WhiteboardView {
         board_json: &str,
         seq: i64,
         read_only: bool,
-        asset_loader: Option<Arc<dyn WhiteboardAssetLoader>>,
+        asset_loader: Option<AssetByteLoader>,
         cx: &mut Context<Self>,
     ) -> Self {
         let doc = decode_board_json(board_json, title, seq);
@@ -186,20 +135,27 @@ impl WhiteboardView {
             space_held: false,
             pending_initial_fit: true,
             highlighted_ids: Vec::new(),
+            highlight_dim_others: false,
             last_anim_tick: None,
             last_emitted_cam: None,
             image_cache: HashMap::new(),
             asset_loader,
             live_phase: "idle".to_owned(),
             live_muted: false,
+            live_label: String::new(),
+            ask_label: String::new(),
         }
     }
 
-    pub fn set_live_status(&mut self, phase: &str, muted: bool, cx: &mut Context<Self>) {
-        if self.live_phase != phase || self.live_muted != muted {
+    pub fn set_live_status(&mut self, phase: &str, muted: bool, live_label: &str, ask_label: &str, cx: &mut Context<Self>) {
+        if self.live_phase != phase || self.live_muted != muted || self.live_label != live_label || self.ask_label != ask_label {
             self.live_phase.clear();
             self.live_phase.push_str(phase);
             self.live_muted = muted;
+            self.live_label.clear();
+            self.live_label.push_str(live_label);
+            self.ask_label.clear();
+            self.ask_label.push_str(ask_label);
             cx.notify();
         }
     }
@@ -242,6 +198,7 @@ impl WhiteboardView {
             self.inline_edit = None;
             self.context_menu = None;
             self.highlighted_ids.clear();
+            self.highlight_dim_others = false;
             self.minimap_dragging = false;
             self.space_held = false;
             self.pending_initial_fit = true;
@@ -262,122 +219,107 @@ impl WhiteboardView {
         }
     }
 
-    /// Applies a real-time visual-guidance command (`focus` / `highlight`).
-    pub fn apply_guidance_command(&mut self, cmd: WhiteboardGuidanceCommand, cx: &mut Context<Self>) {
-        match cmd {
-            WhiteboardGuidanceCommand::Focus {
-                note_id,
-                element_ids,
-                fit_all,
-                zoom,
-            } => {
-                if !note_id.is_empty() && note_id != self.note_id {
-                    return;
-                }
-                if fit_all || element_ids.is_empty() {
-                    let _ = self.controller.run_action(BoardAction::FitToContent);
-                    self.bump_frame();
-                    cx.notify();
-                    return;
-                }
-                let mut min_x = f64::INFINITY;
-                let mut min_y = f64::INFINITY;
-                let mut max_x = f64::NEG_INFINITY;
-                let mut max_y = f64::NEG_INFINITY;
-                for raw_id in &element_ids {
-                    if let Some(rect) = self.controller.lookup.get(&ElementId(raw_id.clone())) {
-                        min_x = min_x.min(rect.x);
-                        min_y = min_y.min(rect.y);
-                        max_x = max_x.max(rect.x + rect.w);
-                        max_y = max_y.max(rect.y + rect.h);
-                    }
-                }
-                if !min_x.is_finite() || !min_y.is_finite() {
-                    return;
-                }
-                let (vp_w, vp_h) = self
-                    .stage_bounds
-                    .get()
-                    .map(|b| (f64::from(f32::from(b.size.width)).max(320.0), f64::from(f32::from(b.size.height)).max(240.0)))
-                    .unwrap_or((1100.0, 720.0));
-                let bw = (max_x - min_x).max(120.0);
-                let bh = (max_y - min_y).max(80.0);
-                let fit_zoom = ((vp_w - 180.0).max(160.0) / bw).min((vp_h - 180.0).max(120.0) / bh);
-                let target_zoom = zoom.unwrap_or(fit_zoom).clamp(0.45, 1.5);
-                let center_x = (min_x + max_x) * 0.5;
-                let center_y = (min_y + max_y) * 0.5;
-                self.controller.camera.zoom = target_zoom;
-                self.controller.camera.pan_x = vp_w * 0.5 - center_x * target_zoom;
-                self.controller.camera.pan_y = vp_h * 0.5 - center_y * target_zoom;
-                self.bump_frame();
-                cx.notify();
-            }
-            WhiteboardGuidanceCommand::Highlight {
-                note_id,
-                element_ids,
-                dim_others: _,
-                clear,
-            } => {
-                if !note_id.is_empty() && note_id != self.note_id {
-                    return;
-                }
-                if clear || element_ids.is_empty() {
-                    self.highlighted_ids.clear();
-                } else {
-                    self.highlighted_ids = element_ids.into_iter().map(ElementId).collect();
-                }
-                cx.notify();
+    /// Smoothly frames `element_ids` (or fits the full board when `fit_all` / empty).
+    pub fn focus_elements(&mut self, element_ids: &[String], fit_all: bool, zoom: Option<f64>, cx: &mut Context<Self>) {
+        if fit_all || element_ids.is_empty() {
+            let _ = self.controller.run_action(BoardAction::FitToContent);
+            self.emit_camera_if_changed(cx);
+            self.bump_frame();
+            cx.notify();
+            return;
+        }
+        let mut min_x = f64::INFINITY;
+        let mut min_y = f64::INFINITY;
+        let mut max_x = f64::NEG_INFINITY;
+        let mut max_y = f64::NEG_INFINITY;
+        for raw_id in element_ids {
+            if let Some(rect) = self.controller.lookup.get(&ElementId(raw_id.clone())) {
+                min_x = min_x.min(rect.x);
+                min_y = min_y.min(rect.y);
+                max_x = max_x.max(rect.x + rect.w);
+                max_y = max_y.max(rect.y + rect.h);
             }
         }
+        if !min_x.is_finite() || !min_y.is_finite() {
+            return;
+        }
+        let (vp_w, vp_h) = self
+            .stage_bounds
+            .get()
+            .map(|b| (f64::from(f32::from(b.size.width)).max(320.0), f64::from(f32::from(b.size.height)).max(240.0)))
+            .unwrap_or((1100.0, 720.0));
+        let bw = (max_x - min_x).max(120.0);
+        let bh = (max_y - min_y).max(80.0);
+        let fit_zoom = ((vp_w - 180.0).max(160.0) / bw).min((vp_h - 180.0).max(120.0) / bh);
+        let target_zoom = zoom.unwrap_or(fit_zoom).clamp(0.45, 1.5);
+        let center_x = (min_x + max_x) * 0.5;
+        let center_y = (min_y + max_y) * 0.5;
+        self.controller.camera.zoom = target_zoom;
+        self.controller.camera.pan_x = vp_w * 0.5 - center_x * target_zoom;
+        self.controller.camera.pan_y = vp_h * 0.5 - center_y * target_zoom;
+        self.emit_camera_if_changed(cx);
+        self.bump_frame();
+        cx.notify();
     }
 
-    pub fn viewport_snapshot(&self) -> WhiteboardViewportSnapshot {
+    /// Highlights `element_ids` on the stage (optionally dimming non-highlighted elements).
+    pub fn highlight_elements(&mut self, element_ids: &[String], dim_others: bool, clear: bool, cx: &mut Context<Self>) {
+        if clear || element_ids.is_empty() {
+            self.highlighted_ids.clear();
+            self.highlight_dim_others = false;
+        } else {
+            self.highlighted_ids = element_ids.iter().cloned().map(ElementId).collect();
+            self.highlight_dim_others = dim_others;
+        }
+        cx.notify();
+    }
+
+    /// Returns `(selected_ids, (world_x, world_y, world_w, world_h, zoom))` for collaborative presence publishing.
+    pub fn selection_and_world_viewport(&self) -> (Vec<String>, (f64, f64, f64, f64, f64)) {
         let selected_ids: Vec<String> = self.controller.selection.iter().map(|id| id.0.clone()).collect();
-        let selected_labels: Vec<String> = self
-            .controller
-            .selection
-            .iter()
-            .filter_map(|id| self.controller.doc.elements.iter().find(|el| &el.id == id))
-            .filter_map(|el| {
-                let raw = match &el.kind {
-                    v_whiteboard::engine::ElementKind::Text { label, .. } => label.as_str(),
-                    v_whiteboard::engine::ElementKind::Shape { title, body, .. } => {
-                        if title.trim().is_empty() {
-                            body.as_str()
-                        } else {
-                            title.as_str()
-                        }
-                    }
-                    v_whiteboard::engine::ElementKind::Container { title, .. } => title.as_str(),
-                    v_whiteboard::engine::ElementKind::Arrow { label, .. } => label.as_deref().unwrap_or(""),
-                    _ => "",
-                };
-                let text = raw.trim();
-                if text.is_empty() {
-                    None
-                } else {
-                    Some(text.lines().next().unwrap_or(text).chars().take(60).collect())
-                }
-            })
-            .collect();
         let cam = self.controller.camera;
         let zoom = cam.zoom.max(0.05);
         let (w, h) = self
             .stage_bounds
             .get()
-            .map(|b| (f32::from(b.size.width) as f64 / zoom, f32::from(b.size.height) as f64 / zoom))
+            .map(|b| (f64::from(f32::from(b.size.width)) / zoom, f64::from(f32::from(b.size.height)) / zoom))
             .unwrap_or((1200.0, 800.0));
-        WhiteboardViewportSnapshot {
-            note_id: self.note_id.clone(),
-            title: self.title.clone(),
-            selected_ids,
-            selected_labels,
-            viewport_x: Some(-cam.pan_x / zoom),
-            viewport_y: Some(-cam.pan_y / zoom),
-            viewport_w: Some(w),
-            viewport_h: Some(h),
-            zoom: Some(cam.zoom),
-        }
+        (selected_ids, (-cam.pan_x / zoom, -cam.pan_y / zoom, w, h, cam.zoom))
+    }
+
+    /// Projects lightweight element bounds and blank-board state from the Rust-decoded [`BoardDoc`]
+    /// so the outer UI layer never re-fetches or re-parses `structure/board.json` in TypeScript.
+    pub fn board_layout_summary(&self) -> Value {
+        let els = &self.controller.doc.elements;
+        let is_blank = els.is_empty()
+            || (els.len() == 1
+                && matches!(
+                    &els[0].kind,
+                    ElementKind::Text {
+                        variant: TextVariant::Title,
+                        ..
+                    }
+                ));
+        let items: Vec<Value> = els
+            .iter()
+            .map(|el| {
+                let b = el.bbox(&self.controller.lookup);
+                let is_container = matches!(el.kind, ElementKind::Container { .. });
+                json!({
+                    "id": el.id.0,
+                    "x": b.x,
+                    "y": b.y,
+                    "w": b.w,
+                    "h": b.h,
+                    "container": is_container,
+                })
+            })
+            .collect();
+        json!({
+            "ready": true,
+            "isBlank": is_blank,
+            "elements": items,
+        })
     }
 
     pub(super) fn bump_frame(&mut self) {
@@ -440,7 +382,7 @@ impl WhiteboardView {
             let decoded = cx
                 .background_executor()
                 .spawn(async move {
-                    let bytes = loader.load_asset(note_id, rel_path).await?;
+                    let bytes = loader(note_id, rel_path).await?;
                     decode_render_image_bytes(&bytes)
                 })
                 .await;
@@ -487,14 +429,14 @@ impl WhiteboardView {
             }
         }
         if !flushed_writes.is_empty() && !self.read_only && !self.note_id.is_empty() {
-            let patch_ops = build_canvas_patch_ops(&self.controller, &flushed_writes);
+            let resolved_writes = materialize_element_writes(&self.controller, flushed_writes);
             if let Ok(board_json) = encode_board_file_json(&self.controller) {
                 self.last_board_json = board_json;
             }
-            if !patch_ops.is_empty() {
+            if !resolved_writes.is_empty() {
                 cx.emit(WhiteboardEvent::PatchBoard {
                     note_id: self.note_id.clone(),
-                    ops: patch_ops,
+                    writes: resolved_writes,
                 });
             } else if let Ok(board_json) = encode_board_file_json(&self.controller) {
                 cx.emit(WhiteboardEvent::PersistBoard {
@@ -504,9 +446,6 @@ impl WhiteboardView {
             }
         }
         self.emit_camera_if_changed(cx);
-        if !self.note_id.is_empty() {
-            cx.emit(WhiteboardEvent::ViewportContext(self.viewport_snapshot()));
-        }
     }
 
     pub(super) fn commit_inline_edit(&mut self, cx: &mut Context<Self>) {
@@ -604,48 +543,21 @@ fn decode_render_image_bytes(bytes: &[u8]) -> Option<Arc<RenderImage>> {
     Some(Arc::new(RenderImage::new(SmallVec::from_elem(image::Frame::new(rgba), 1))))
 }
 
-fn build_canvas_patch_ops(ctrl: &WhiteboardController, writes: &[WhiteboardWriteInput]) -> Vec<WhiteboardPatchEntry> {
-    let mut ops = Vec::with_capacity(writes.len());
-    let mut seen_elements: BTreeSet<String> = BTreeSet::new();
-    for w in writes {
-        if let Some(el_id) = w.path.strip_prefix("elements/") {
-            if !seen_elements.insert(el_id.to_owned()) {
-                continue;
-            }
-            match w.op {
-                WhiteboardEntryOp::Delete => ops.push(WhiteboardPatchEntry {
-                    op: WhiteboardPatchOpKind::DeleteElement,
-                    element_id: Some(el_id.to_owned()),
-                    value_json: None,
-                }),
-                WhiteboardEntryOp::Set | WhiteboardEntryOp::Patch | WhiteboardEntryOp::Copy => {
-                    if let Some(el) = ctrl.doc.element(&ElementId(el_id.to_owned())) {
-                        let encoded = encode_element_json(el);
-                        ops.push(WhiteboardPatchEntry {
-                            op: WhiteboardPatchOpKind::UpsertElement,
-                            element_id: Some(el_id.to_owned()),
-                            value_json: Some(encoded),
-                        });
-                    } else if let Some(val) = &w.value {
-                        ops.push(WhiteboardPatchEntry {
-                            op: WhiteboardPatchOpKind::UpsertElement,
-                            element_id: Some(el_id.to_owned()),
-                            value_json: Some(val.clone()),
-                        });
-                    }
-                }
-            }
-        } else if w.path == "board/meta"
-            && let Some(val) = &w.value
+fn materialize_element_writes(ctrl: &WhiteboardController, writes: Vec<WhiteboardWriteInput>) -> Vec<WhiteboardWriteInput> {
+    let mut out = Vec::with_capacity(writes.len());
+    for mut w in writes {
+        if let Some(el_id) = w.path.strip_prefix("elements/")
+            && matches!(w.op, WhiteboardEntryOp::Set | WhiteboardEntryOp::Patch | WhiteboardEntryOp::Copy)
+            && let Some(el) = ctrl.doc.element(&ElementId(el_id.to_owned()))
         {
-            ops.push(WhiteboardPatchEntry {
-                op: WhiteboardPatchOpKind::SetMeta,
-                element_id: None,
-                value_json: Some(val.clone()),
-            });
+            w.op = WhiteboardEntryOp::Set;
+            w.value = Some(encode_element_json(el));
+        }
+        if w.path.starts_with("elements/") || (w.path == "board/meta" && w.value.is_some()) {
+            out.push(w);
         }
     }
-    ops
+    out
 }
 
 fn encode_board_file_json(ctrl: &WhiteboardController) -> Result<String, v_whiteboard::engine::BoardCodecError> {

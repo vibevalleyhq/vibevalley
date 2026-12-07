@@ -7,13 +7,13 @@ use vibevalley_protocol::{
     AcceptancePreset, AcceptanceResult, AcceptanceRowKind, AchievementCategory, ActWords, ActorKind, AgentExecutionMode, AgentProblemLevel, AgentRole,
     AgentTemplateSource, BadgeTone, BaseColumnKind, BaseFilterConjunction, BaseFilterOp, BaseGalleryAspectRatio, BaseGalleryCardSize, BaseGalleryFit,
     BaseMutateOp, BaseRowDensity, BaseSummaryOp, BaseTemplateKind, BaseViewKind, BoardTextTokenKind, BranchCheck, BranchPublicationState, Build, CallState,
-    CalloutTone, ChannelType, ChartKind, ColumnAlign, CompareAnnotationSide, CompareAnnotationTone, ConnectorID, ConnectorState, Crop, DailyTaskKind,
-    DebugTimelineLane, DebugTrajectoryKind, Deliverable, EntityKind, EvidenceSide, Feature, GitHubAuthMode, Head, HumanPauseSource, InboxKind, IssueAct,
-    IssueCanceled, IssueCardKind, IssueLane, IssuePromptKind, IssueReportMemoryScope, IssueScope, IssueStageKind, IssueStatus, IssueStatusTone, JobKind,
-    KeySource, KpiTone, Landing, LedgerEntryMomentKind, LibraryFileKind, LibraryOriginKind, LibrarySort, LinkOrigin, Locale, MachineInputKind, MachinePlatform,
-    MachineStatus, MandateStrength, McpHostId, McpServerTransportKind, McpTransportKind, MediaAnnotationKind, MediaAnnotationSeverity, MediaAnnotationSide,
-    MediaAnnotationStatus, MediaAudioFormat, MediaAudioMetadataSource, MediaCleanup, MediaImageFormat, MediaImageJobKind, MediaInputKind, MediaInputPhase,
-    MediaKind, MediaPhase, MediaSpeechJobKind, MediaUnderstandingJobKind, MediaUnderstandingPhase, MediaUnderstandingResultIncompleteReason,
+    CalloutTone, CanvasGuidanceKind, ChannelType, ChartKind, ColumnAlign, CompareAnnotationSide, CompareAnnotationTone, ConnectorID, ConnectorState, Crop,
+    DailyTaskKind, DebugTimelineLane, DebugTrajectoryKind, Deliverable, EntityKind, EvidenceSide, Feature, GitHubAuthMode, Head, HumanPauseSource, InboxKind,
+    IssueAct, IssueCanceled, IssueCardKind, IssueLane, IssuePromptKind, IssueReportMemoryScope, IssueScope, IssueStageKind, IssueStatus, IssueStatusTone,
+    JobKind, KeySource, KpiTone, Landing, LedgerEntryMomentKind, LibraryFileKind, LibraryOriginKind, LibrarySort, LinkOrigin, Locale, MachineInputKind,
+    MachinePlatform, MachineStatus, MandateStrength, McpHostId, McpServerTransportKind, McpTransportKind, MediaAnnotationKind, MediaAnnotationSeverity,
+    MediaAnnotationSide, MediaAnnotationStatus, MediaAudioFormat, MediaAudioMetadataSource, MediaCleanup, MediaImageFormat, MediaImageJobKind, MediaInputKind,
+    MediaInputPhase, MediaKind, MediaPhase, MediaSpeechJobKind, MediaUnderstandingJobKind, MediaUnderstandingPhase, MediaUnderstandingResultIncompleteReason,
     MediaUnderstandingStatus, MemoryKind, MemorySourceKind, MessageKind, MilestoneKind, Missing, ModelCapability, NoteExportPreset, NoteFileEncoding,
     NotePresenceKind, NoteType, NoticeLevel, Notify, OrchestratorLook, Outcome, Outfit, PersonaMode, PhaseKind, PhaseTone, Priority, ProviderConnectionAdapter,
     ProviderScene, ProviderVerificationStatus, PublishPlatform, PullRequestState, RelationKind, RemotePlatform, ResumeCondition, RetroWindow,
@@ -177,6 +177,7 @@ fn every_wire_enum_roundtrips_with_serde_and_from_str() {
     assert_wire_enum_roundtrip::<SuggestionStatus>();
     assert_wire_enum_roundtrip::<SuggestionEventKind>();
     assert_wire_enum_roundtrip::<NotePresenceKind>();
+    assert_wire_enum_roundtrip::<CanvasGuidanceKind>();
     assert_wire_enum_roundtrip::<EntityKind>();
     assert_wire_enum_roundtrip::<RelationKind>();
     assert_wire_enum_roundtrip::<LinkOrigin>();

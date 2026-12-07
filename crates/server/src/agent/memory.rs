@@ -148,7 +148,9 @@ pub fn register_memory_outbox(ctx: &Context, memory: &Arc<Memory>) {
             let Some(store) = store.upgrade() else {
                 return Ok::<(), vibevalley_protocol::ApiError>(());
             };
-            if let OutboxEvent::SessionRemember { agent, text, repo } = delivery.decode_event().map_err(vibevalley_core::error::internal)? {
+            if let OutboxEvent::SessionRemember { agent, text, repo } =
+                crate::outbox::decode_outbox_event(&delivery).map_err(vibevalley_core::error::internal)?
+            {
                 store
                     .write(&Note {
                         agent,
@@ -174,7 +176,7 @@ pub fn register_memory_outbox(ctx: &Context, memory: &Arc<Memory>) {
                 text,
                 repo,
                 session,
-            } = delivery.decode_event().map_err(vibevalley_core::error::internal)?
+            } = crate::outbox::decode_outbox_event(&delivery).map_err(vibevalley_core::error::internal)?
             {
                 store
                     .record_episode(&agent, title.as_deref(), &text, repo.as_deref(), session.as_deref(), ActorKind::System)

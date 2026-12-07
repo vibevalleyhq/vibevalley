@@ -3,13 +3,12 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
 use tokio::sync::mpsc;
-use v_agent::ToolSpec;
 use v_core::sync::{CancellationToken, Mutex};
 use vibevalley_core::i18n::t;
 use vibevalley_media::moss::{DelegationBridge, InboundEvent, LiveError, LiveErrorCode, LiveModel, RunnerOptions, Setup, ToolCall, sender_fn};
 use vibevalley_protocol::{ApiError, ApiErrorDetail, BizCode, Millis, NoticeLevel, TRANSCRIPTION_MODELS, Validation, VoiceCall, VoiceFix, VoiceGrant};
 
-use super::moss::{self, HttpTranscriber, Realtime, Transcriber, Verdict};
+use super::moss::{self, HttpTranscriber, Realtime, Transcriber, Verdict, VoiceToolSpec};
 use crate::context::Context;
 use crate::context::api::{LiveVoiceLine, LiveVoiceOutbound};
 use crate::setting::{Account, Secret, Setting, Use};
@@ -406,6 +405,12 @@ impl Voice {
         agent.is_some_and(|id| self.speak_on(&id, text))
     }
 
+    /// Returns `true` while a MOSS Live session handle is active or connecting.
+    pub fn has_live_session(&self) -> bool {
+        let state = self.state.lock();
+        !state.stopped && (state.live_line || state.moss.is_some())
+    }
+
     /// Pushes a hot incremental scene/selection context patch (`session.instructions.append`)
     /// into an already-live MOSS call without interrupting speech.
     pub fn push_context(&self, content: &str) -> bool {
@@ -450,7 +455,7 @@ impl Voice {
     /// MOSS tool-call requests to be answered by the caller (e.g. `orchestration::voice`).
     pub fn moss_line(
         self: &Arc<Self>,
-        tool_specs: Vec<ToolSpec>,
+        tool_specs: Vec<VoiceToolSpec>,
         whiteboard: Option<(String, String)>,
     ) -> Result<(MossLine, mpsc::Receiver<MossToolRequest>), ApiError> {
         let account = self.live_account()?;
@@ -572,7 +577,7 @@ pub struct MossLine {
     voice: Arc<Voice>,
     shared: Arc<MossShared>,
     tools: Arc<Mutex<Tools>>,
-    tool_specs: Vec<ToolSpec>,
+    tool_specs: Vec<VoiceToolSpec>,
     whiteboard: Option<(String, String)>,
     tool_tx: mpsc::Sender<MossToolRequest>,
     delegation: Option<Arc<DelegationBridge>>,

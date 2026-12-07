@@ -338,11 +338,11 @@ impl Render for WhiteboardView {
                             .shadow_md()
                     })
                     .collect();
-                div()
-                    .absolute()
-                    .inset_0()
-                    .bg(gpui::hsla(0.0, 0.0, 0.0, if dark { 0.24 } else { 0.10 }))
-                    .children(rings)
+                let mut overlay = div().absolute().inset_0();
+                if self.highlight_dim_others {
+                    overlay = overlay.bg(gpui::hsla(0.0, 0.0, 0.0, if dark { 0.24 } else { 0.10 }));
+                }
+                overlay.children(rings)
             }))
             .children(history_bar)
             .children(style_bar)

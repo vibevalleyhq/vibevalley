@@ -5,6 +5,8 @@
 //! - `clean` (保洁): structural clone radar, retired relic sweep, and ephemeral cache GC
 //! - `tend` (保姆): incremental task orchestration, `.rmeta` clippy cutoff, doc budgets, and lock tightening
 
+pub mod arch;
+pub(crate) mod arch_detectors;
 pub mod clean;
 pub mod config;
 pub mod doctor;

@@ -474,6 +474,12 @@ pub fn count_ratchet_sites(files: &[IndexedFile], rule: &RatchetRule) -> Vec<(St
         })
         .collect();
 
+    match rule.detector.as_str() {
+        "single_impl_trait_methods" => return crate::arch_detectors::count_single_impl_trait_methods(&matching),
+        "isomorphic_struct_pairs" => return crate::arch_detectors::count_isomorphic_struct_pairs(&matching),
+        _ => {}
+    }
+
     par_map(&matching, 16, |file| {
         let mut sites = Vec::new();
         let cfg_test_line = file

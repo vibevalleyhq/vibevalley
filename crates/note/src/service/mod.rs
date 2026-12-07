@@ -29,12 +29,12 @@ pub use base_ops::{ExecutedAgentCellOutcome, PreparedAgentCellTask, PreparedAgen
 pub use collab_ops::commit_meta_for_maker;
 
 use crate::collab::CollabRoomCache;
-pub use crate::collab::{CollabCacheConfig, CollabCacheStats, FlushMode};
+pub use crate::collab::{CollabCacheConfig, CollabCacheStats, FlushMode, PresenceHub};
 use crate::host::NoteHost;
 use crate::storage::NoteStorage;
 use crate::store_types::NoteRow;
 use crate::unfurl::Unfurler;
-use collab_ops::{OriginWriteBatcher, PresenceRoom, sync_manifest_title_raw};
+use collab_ops::{OriginWriteBatcher, sync_manifest_title_raw};
 
 pub const NOTE_USER_ORIGIN: &str = "user";
 
@@ -80,7 +80,7 @@ pub struct NoteManager {
     changes: Broadcaster<(String, NoteEvent)>,
     suggestion_events: Broadcaster<(String, SuggestionEvent)>,
     presence_events: Broadcaster<(String, NotePresenceEvent)>,
-    presence_rooms: Mutex<HashMap<String, Arc<PresenceRoom>>>,
+    presence_rooms: Mutex<HashMap<String, Arc<PresenceHub>>>,
     write_batcher: OriginWriteBatcher,
     collab_cache: CollabRoomCache,
     collab_flush_scheduled: AtomicBool,

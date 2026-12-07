@@ -6,35 +6,39 @@ use std::collections::HashSet;
 use serde_json::json;
 use vibevalley_note::collab::doc::block_text_key;
 use vibevalley_note::collab::{
-    CollabDoc, CommitMeta, DEFAULT_PRESENCE_TTL_MS, PresenceHub, PresenceKind, PresencePayload, PresenceViewport, SuggestionSpan, coalesce_suggestions,
-    decode_frontiers, decode_version_vector, encode_frontiers, encode_version_vector,
+    CollabDoc, CommitMeta, DEFAULT_PRESENCE_TTL_MS, PresenceHub, SuggestionSpan, coalesce_suggestions, decode_frontiers, decode_version_vector,
+    encode_frontiers, encode_version_vector,
 };
 use vibevalley_note::doc::DocDocument;
-use vibevalley_protocol::{BlockKind, DocBlock, DocMutationOp, JsNumber};
+use vibevalley_protocol::{BlockKind, DocBlock, DocMutationOp, JsNumber, NotePresence, NotePresenceKind, ViewportRect};
 
-fn sample_presence(id: &str, name: &str, updated_at: i64) -> PresencePayload {
-    PresencePayload {
+fn sample_presence(id: &str, name: &str, updated_at: i64) -> NotePresence {
+    NotePresence {
         id: id.into(),
         name: name.into(),
-        color: "#22c55e".into(),
+        color: Some("#22c55e".into()),
         avatar: None,
-        kind: PresenceKind::Highlight,
-        x: Some(120.0),
-        y: Some(240.0),
-        w: Some(320.0),
-        h: Some(180.0),
+        kind: NotePresenceKind::Highlight,
+        x: Some(JsNumber(120.0)),
+        y: Some(JsNumber(240.0)),
+        w: Some(JsNumber(320.0)),
+        h: Some(JsNumber(180.0)),
         status: Some("editing".into()),
-        block_id: Some("blk-1".into()),
+        node_id: Some("blk-1".into()),
         offset: Some(4),
         end_offset: Some(12),
         selector: Some("[data-slide='2']".into()),
-        viewport: Some(PresenceViewport {
-            x: 0.0,
-            y: 0.0,
-            w: 1280.0,
-            h: 800.0,
-            zoom: Some(1.0),
+        selected_ids: None,
+        guidance: None,
+        path: None,
+        viewport: Some(ViewportRect {
+            x: JsNumber(0.0),
+            y: JsNumber(0.0),
+            w: JsNumber(1280.0),
+            h: JsNumber(800.0),
+            zoom: Some(JsNumber(1.0)),
         }),
+        session_id: None,
         updated_at,
     }
 }
@@ -79,13 +83,13 @@ fn regression_same_millisecond_upsert_update_and_remove_propagate() {
 
     for i in 0..5 {
         let mut p1 = sample_presence("rapid:1", "Alice", 20_000 + i * 2);
-        p1.x = Some(10.0 + i as f64);
+        p1.x = Some(vibevalley_protocol::JsNumber(10.0 + i as f64));
         let d1 = hub_a.upsert(p1.clone()).unwrap();
         hub_b.apply(&d1).unwrap();
         assert_eq!(hub_b.get("rapid:1"), Some(p1));
 
         let mut p2 = sample_presence("rapid:1", "Alice", 20_001 + i * 2);
-        p2.x = Some(200.0 + i as f64);
+        p2.x = Some(vibevalley_protocol::JsNumber(200.0 + i as f64));
         let d2 = hub_a.upsert(p2.clone()).unwrap();
         hub_b.apply(&d2).unwrap();
         assert_eq!(hub_b.get("rapid:1"), Some(p2));

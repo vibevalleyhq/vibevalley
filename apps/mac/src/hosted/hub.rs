@@ -358,6 +358,27 @@ pub async fn call_server_typed<T: serde::de::DeserializeOwned>(
     serde_json::from_value(val).map_err(TypedRpcError::Decode)
 }
 
+/// Invokes a compile-time typed [`vibevalley_protocol::wire::Op`] without hand-built `json!` or string op names.
+pub async fn call_server_op<O>(
+    server: &Arc<dyn vibevalley_server::gateway::bridge::Server>,
+    ctx: vibevalley_server::gateway::bridge::CallerContext,
+    input: &O::Input,
+) -> Result<O::Result, TypedRpcError>
+where
+    O: vibevalley_protocol::wire::Op,
+    O::Input: serde::Serialize,
+    O::Result: serde::de::DeserializeOwned,
+{
+    use vibevalley_server::gateway::bridge::ServerExt as _;
+
+    let payload = serde_json::to_value(input).map_err(TypedRpcError::Decode)?;
+    let res = server.clone().call_with(ctx, O::NAME.to_owned(), payload).await;
+    if res.biz_code != 0 {
+        return Err(TypedRpcError::Rpc(res.message));
+    }
+    serde_json::from_value(res.data.unwrap_or(Value::Null)).map_err(TypedRpcError::Decode)
+}
+
 /// Canonical single entry point for native GPUI consumers subscribing to typed zero-JSON
 /// server state slices, avoiding scattered `ServerExt::subscribe_typed` wiring across `shell/`.
 pub fn watch_typed_slice<T: vibevalley_server::context::TypedSlice>(

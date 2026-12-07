@@ -4,7 +4,7 @@
 use serde_json::Value;
 use vibevalley_core::error::ApiResultExt as _;
 use vibevalley_protocol::{
-    ApiError, CanvasAgentPresence, CanvasPatchOpKind, JsNumber, Note, NoteCanvasAddStickyRequest, NoteCanvasAllocateFrameRequest,
+    ApiError, CanvasAgentPresence, CanvasGuidance, CanvasPatchOpKind, JsNumber, Note, NoteCanvasAddStickyRequest, NoteCanvasAllocateFrameRequest,
     NoteCanvasApplyTemplateRequest, NoteCanvasApplyTemplateResult, NoteCanvasDrawFlowchartRequest, NoteCanvasFrameResult, NoteCanvasMutationResult,
     NoteCanvasPatchRequest, NoteCanvasPinImageRequest, NoteFileEncoding, NoteFileWriteItem, NotePresence, NotePresenceKind, NotePresenceUpdateRequest,
     NoteType, WhiteboardTemplateMode,
@@ -102,6 +102,8 @@ impl NoteManager {
                     offset: None,
                     end_offset: None,
                     selector: Some(target_id.to_owned()),
+                    selected_ids: None,
+                    guidance: None,
                     path: Some(BOARD_FILE_PATH.to_owned()),
                     viewport: None,
                     session_id: (!maker.from.is_empty() && maker.from != maker.by).then(|| maker.from.clone()),
@@ -110,6 +112,48 @@ impl NoteManager {
                 peer_id: None,
             })
             .await;
+    }
+
+    /// Publishes an agent visual-guidance command (`focus` or `highlight`) onto the note's
+    /// shared [`PresenceHub`] so every local or remote whiteboard subscriber follows in real time.
+    pub async fn broadcast_canvas_guidance(
+        &self,
+        note_id: &str,
+        peer_id: &str,
+        peer_name: &str,
+        status: &str,
+        guidance: CanvasGuidance,
+    ) -> Result<(), ApiError> {
+        let target = guidance.element_ids.first().cloned();
+        let _ = self
+            .update_presence(&NotePresenceUpdateRequest {
+                id: note_id.to_owned(),
+                presence: Some(NotePresence {
+                    id: peer_id.to_owned(),
+                    name: peer_name.to_owned(),
+                    color: Some(deterministic_agent_tone(peer_id)),
+                    avatar: None,
+                    kind: NotePresenceKind::Highlight,
+                    x: None,
+                    y: None,
+                    w: None,
+                    h: None,
+                    status: (!status.trim().is_empty()).then(|| status.to_owned()),
+                    node_id: target.clone(),
+                    offset: None,
+                    end_offset: None,
+                    selector: target,
+                    selected_ids: (!guidance.element_ids.is_empty()).then(|| guidance.element_ids.clone()),
+                    guidance: Some(guidance),
+                    path: Some(BOARD_FILE_PATH.to_owned()),
+                    viewport: None,
+                    session_id: None,
+                    updated_at: self.host.now(),
+                }),
+                peer_id: None,
+            })
+            .await?;
+        Ok(())
     }
 
     async fn commit_canvas_mutation<T, F>(

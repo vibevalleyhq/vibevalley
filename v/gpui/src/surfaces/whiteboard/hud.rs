@@ -383,12 +383,23 @@ impl WhiteboardView {
                 ));
         }
 
-        let ask_label = tr("web.note.whiteboard.chatWithOrchestrator", "Ask");
-        let live_label = match (self.live_phase.as_str(), self.live_muted) {
-            ("live", true) => tr("web.note.whiteboard.meeting.statusMuted", "Muted"),
-            ("connecting", _) => tr("web.voice.moss.connecting", "Connecting…"),
-            ("reconnecting", _) => tr("web.voice.moss.reconnecting", "Reconnecting…"),
-            _ => tr("web.note.whiteboard.meeting.liveAssistant", "Live"),
+        let is_en = crate::kit::strings::is_en();
+        let ask_label = if !self.ask_label.is_empty() {
+            self.ask_label.clone()
+        } else if is_en {
+            "Ask".to_owned()
+        } else {
+            "提问".to_owned()
+        };
+        let live_label = if !self.live_label.is_empty() {
+            self.live_label.clone()
+        } else {
+            match (self.live_phase.as_str(), self.live_muted) {
+                ("live", true) => if is_en { "Muted" } else { "已静音" }.to_owned(),
+                ("connecting", _) => if is_en { "Connecting…" } else { "连接中…" }.to_owned(),
+                ("reconnecting", _) => if is_en { "Reconnecting…" } else { "重连中…" }.to_owned(),
+                _ => if is_en { "Live" } else { "实时" }.to_owned(),
+            }
         };
         let (live_dot, live_border, live_bg) = match (self.live_phase.as_str(), self.live_muted) {
             ("live", true) => (colors.danger, colors.danger, colors.surface),
@@ -448,7 +459,7 @@ impl WhiteboardView {
                             cx.stop_propagation();
                             this.prepare_hud_action(cx);
                             if !this.note_id.is_empty() {
-                                cx.emit(super::WhiteboardEvent::StartLiveAssistant { note_id: this.note_id.clone() });
+                                cx.emit(super::WhiteboardEvent::StartLiveVoice { note_id: this.note_id.clone() });
                             }
                         }),
                     )

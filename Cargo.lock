@@ -13072,6 +13072,7 @@ dependencies = [
  "serde",
  "serde_json",
  "usvg 0.48.1",
+ "v-geom",
 ]
 
 [[package]]

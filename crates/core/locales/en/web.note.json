@@ -622,7 +622,7 @@
     "meeting": {
       "statusListening": "Listening",
       "statusMuted": "Muted",
-      "liveAssistant": "Live assistant",
+      "liveVoice": "Live voice",
       "trajectoryEmpty": "Start MOSS Live to see live speech turns and tool trajectories here.",
       "templates": {
         "appliedToast": "Applied “{name}” template ({n} zones)",

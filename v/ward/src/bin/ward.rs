@@ -6,6 +6,7 @@ use std::process::{Command, ExitCode};
 use std::time::Instant;
 
 use clap::{Parser, Subcommand};
+use v_ward::arch::{ArchSnapshot, evaluate_arch, verify_convergence};
 use v_ward::clean::evaluate_clean;
 use v_ward::config::{WardConfig, WardLock};
 use v_ward::doctor::evaluate_doctor;
@@ -62,6 +63,29 @@ enum Cmd {
     Loom {
         #[arg(short, long)]
         package: Option<String>,
+    },
+    /// 架构师: mathematical AST + git-history CT scan (depth, pass-through, single-adapter seams, mirror DTOs, entropy, co-change) + Lyapunov convergence proof.
+    Arch {
+        /// Optional target file globs (comma-separated); defaults to workspace Rust production crates.
+        #[arg(long, value_delimiter = ',')]
+        scope: Vec<String>,
+        /// Optional domain concept keyword to compute scattering entropy H(c) and effective touch zones 2^H(c).
+        #[arg(long)]
+        concept: Option<String>,
+        /// Number of recent non-merge git commits to weight YAGNI churn and cross-zone co-change locality.
+        #[arg(long, default_value_t = 200)]
+        commits: usize,
+        /// Top N shallow/adapter suspect modules to display.
+        #[arg(long, default_value_t = 12)]
+        top: usize,
+        /// Write snapshot JSON to disk for pre-refactoring baseline capture.
+        #[arg(long)]
+        save: Option<PathBuf>,
+        /// Verify post-refactoring Lyapunov convergence (ΔE < 0, no new single-impl traits or mirror DTOs) against a saved baseline JSON.
+        #[arg(long)]
+        verify: Option<PathBuf>,
+        #[arg(long)]
+        json: bool,
     },
 }
 
@@ -316,6 +340,112 @@ fn run_cli(cli: Cli) -> Result<i32, String> {
                 }
             }
             Ok(0)
+        }
+        Cmd::Arch {
+            scope,
+            concept,
+            commits,
+            top,
+            save,
+            verify,
+            json,
+        } => {
+            let t0 = Instant::now();
+            let idx = WardIndex::load_or_build(&root, &cfg)?;
+            let snap = evaluate_arch(Some(&root), &idx, &scope, concept.as_deref(), commits, top);
+            let total_ms = t0.elapsed().as_secs_f64() * 1000.0;
+
+            if let Some(ref out_path) = save {
+                let encoded = serde_json::to_string_pretty(&snap).map_err(|e| e.to_string())?;
+                fs::write(out_path, encoded).map_err(|e| format!("ward arch: cannot write {}: {e}", out_path.display()))?;
+            }
+
+            if let Some(ref baseline_path) = verify {
+                let raw = fs::read_to_string(baseline_path).map_err(|e| format!("ward arch: cannot read {}: {e}", baseline_path.display()))?;
+                let before: ArchSnapshot = serde_json::from_str(&raw).map_err(|e| format!("ward arch: invalid baseline JSON: {e}"))?;
+                let verdict = verify_convergence(&before, &snap);
+                if json {
+                    println!(
+                        "{}",
+                        serde_json::to_string_pretty(&serde_json::json!({ "snapshot": snap, "verdict": verdict })).map_err(|e| e.to_string())?
+                    );
+                } else {
+                    print_arch_snapshot(&snap, total_ms);
+                    println!(
+                        "\n  Convergence verdict: {} (E: {:.2} -> {:.2}, ΔE={:+.2}, ΔD={:+.2}, Δτ={:+.2}, ΔU_trait={:+}, ΔK_iso={:+})",
+                        if verdict.converged { "CONVERGED" } else { "DIVERGED" },
+                        verdict.energy_before,
+                        verdict.energy_after,
+                        verdict.delta_energy,
+                        verdict.delta_depth_ratio,
+                        verdict.delta_passthrough_ratio,
+                        verdict.delta_single_impl_trait_methods,
+                        verdict.delta_isomorphic_pairs
+                    );
+                    for r in &verdict.reasons {
+                        eprintln!("    reason: {r}");
+                    }
+                }
+                return Ok(if verdict.converged { 0 } else { 1 });
+            }
+
+            if json {
+                println!("{}", serde_json::to_string_pretty(&snap).map_err(|e| e.to_string())?);
+            } else {
+                print_arch_snapshot(&snap, total_ms);
+            }
+            Ok(0)
+        }
+    }
+}
+
+fn print_arch_snapshot(snap: &ArchSnapshot, total_ms: f64) {
+    let s = &snap.summary;
+    println!(
+        "ward arch: {} files ({} LOC, {} tokens) in {:.1}ms · D={:.2} · τ={:.2} ({}/{}) · U_trait={} · K_iso={} · E={:.2}",
+        s.files_analyzed,
+        s.prod_loc,
+        s.prod_tokens,
+        total_ms,
+        s.aggregate_depth_ratio,
+        s.passthrough_ratio,
+        s.passthrough_fns,
+        s.total_fns,
+        s.single_impl_trait_methods,
+        s.isomorphic_struct_pairs,
+        s.lyapunov_energy
+    );
+    if let Some(ref ce) = snap.concept_entropy {
+        println!(
+            "  Concept `{}`: {} touched zones · H={:.3} bits · N_eff(2^H)={:.2}",
+            ce.concept, ce.touched_zones, ce.entropy_bits, ce.effective_zones
+        );
+    }
+    if !snap.cochange_hotspots.is_empty() {
+        println!("\n  Cross-zone git co-change hotspots (empirical Locality coupling):");
+        for cc in &snap.cochange_hotspots {
+            println!("    {:>3} commits (J={:.2})  {} <-> {}", cc.shared_commits, cc.jaccard, cc.zone_a, cc.zone_b);
+        }
+    }
+    if !snap.shallow_suspects.is_empty() {
+        println!("\n  Churn-weighted shallow / pass-through suspects (for LLM C1-C4 seam adjudication):");
+        for m in &snap.shallow_suspects {
+            println!(
+                "    prio={:<6.1} (shallow={:<5.1}, commits={:>2}) D={:<5.2} τ={:<4.2} ({:>2}/{:<2} fns)  {}",
+                m.priority_score, m.shallow_score, m.recent_commits, m.depth_ratio, m.passthrough_ratio, m.passthrough_fns, m.total_fns, m.file
+            );
+        }
+    }
+    if !snap.single_impl_traits.is_empty() {
+        println!("\n  Single-impl traits (m >= 4, 1 prod impl):");
+        for t in &snap.single_impl_traits {
+            println!("    {t}");
+        }
+    }
+    if !snap.isomorphic_pairs.is_empty() {
+        println!("\n  Cross-crate isomorphic DTO pairs (Jaccard >= 0.80):");
+        for p in &snap.isomorphic_pairs {
+            println!("    {p}");
         }
     }
 }

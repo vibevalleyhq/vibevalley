@@ -519,6 +519,31 @@ patterns = ["CloseIssueDialog", "closeFlowTransition", "FamilyDetail", "Conflict
 message = "retired Git close-review modal or heavy DAG family shell reintroduced into `features/issue`"
 fix = "Keep Git/worktree actions in the editor/workspace layer and future DAG orchestration in `v/workflow`; Issues only track status, live blockers, and read-only recorded facts."
 
+[[guard.rules]]
+id = "media-zero-whiteboard-domain"
+in = ["crates/media/src/**/*.rs"]
+skip_tests = false
+patterns = ["whiteboard", "Whiteboard", "VoiceViewportContext", "NotePresence", "CanvasGuidance"]
+message = "L1 `crates/media` must remain pure media/voice transport with zero whiteboard/canvas/note semantics"
+fix = "Route whiteboard collaboration state and `CanvasGuidance` through `crates/note`'s `NotePresence` bus instead of side-channels on `crates/media`."
+
+[[guard.rules]]
+id = "gpui-whiteboard-zero-product-mirror"
+in = ["v/gpui/src/surfaces/whiteboard/**/*.rs"]
+skip_tests = true
+patterns = ["web.voice.", "WhiteboardViewportSnapshot", "WhiteboardGuidanceCommand", "WhiteboardPatchEntry", "WhiteboardPatchOpKind", "WhiteboardAssetLoader"]
+message = "reusable `v/gpui` whiteboard surface reintroduced product locale keys, single-impl asset traits, or mirror DTOs"
+fix = "Pass localized HUD strings via props, load bytes via `AssetByteLoader`, and emit `v_whiteboard::engine::WhiteboardWriteInput` directly."
+
+[[guard.rules]]
+id = "mac-whiteboard-typed-ops-only"
+in = ["apps/mac/src/shell/adapters/whiteboard.rs"]
+surface = "raw"
+skip_tests = true
+patterns = ["call_server_typed(", "call_with(", "\"note.", ".voice()"]
+message = "macOS whiteboard viewport reintroduced untyped string RPC calls or `server.voice()` side-channels"
+fix = "Invoke `vibevalley_protocol::ops::*` via `call_server_op::<ops::*>()` and sync guidance over `NotePresence`."
+
 [[guard.ratchets]]
 id = "cjk_literals"
 in = ["crates/server/src/**/*.rs", "crates/core/src/**/*.rs", "v/agent/src/**/*.rs"]
@@ -533,6 +558,22 @@ exclude = ["v/core/src/core/mirror.rs", "v/ward/**", "**/*.generated.rs"]
 detector = "mirror_enum_branch"
 message = "mirror enum conversion arms (`A::X => B::X`) exceeded ceiling"
 fix = "Share a single enum in `crates/protocol` or generate conversions via `v_core::mirror_enum!`."
+
+[[guard.ratchets]]
+id = "single_impl_trait_methods"
+in = ["v/*/src/**/*.rs", "crates/*/src/**/*.rs", "apps/mac/src/**/*.rs"]
+exclude = ["v/ward/**"]
+detector = "single_impl_trait_methods"
+message = "methods on single-implementation traits (m >= 4, 1 prod impl) exceeded shrink-only ceiling"
+fix = "Prefer concrete deep modules or narrow closures over speculative single-impl `*Port` / `*Host` / `*Adapter` traits."
+
+[[guard.ratchets]]
+id = "isomorphic_struct_pairs"
+in = ["v/*/src/**/*.rs", "crates/*/src/**/*.rs", "apps/mac/src/**/*.rs"]
+exclude = ["v/ward/**", "crates/store-sql/src/db/entity/**"]
+detector = "isomorphic_struct_pairs"
+message = "cross-crate isomorphic mirror DTO struct pairs (>= 4 fields, Jaccard >= 0.80) exceeded shrink-only ceiling"
+fix = "Share a single canonical wire/domain struct across crate boundaries instead of maintaining mirror DTOs and field-copying converters."
 
 [[guard.ratchets]]
 id = "redundant_async_suffix"
@@ -935,11 +976,22 @@ relic_words = [
   "SqlRuntimeHost",
   "SqlChannelHost",
   "SqlChannelWriteTx",
+  "ChannelHost",
+  "ChannelWriteTx",
   "SqlCronHost",
   "SqlConnectorStore",
   "delegate_async_port",
+  "VoiceAgentHost",
+  "VoiceViewportContext",
+  "WhiteboardVoiceCommand",
+  "WhiteboardViewportSnapshot",
+  "WhiteboardGuidanceCommand",
+  "WhiteboardPatchEntry",
+  "WhiteboardPatchOpKind",
+  "WhiteboardAssetLoader",
+  "PresencePayload",
 ]
-relic_exclude = ["scripts/docs/stale-names.ts", "scripts/docs/stale-names.test.ts", "docs/**"]
+relic_exclude = ["scripts/docs/stale-names.ts", "scripts/docs/stale-names.test.ts", "docs/**", "v/ward/**"]
 gc_paths = ["target/flow", ".ward/runs"]
 
 # ── 4. Tend (保姆): Docs Budgets & Declarative Task Graph ─────────────────────

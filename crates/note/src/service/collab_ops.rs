@@ -12,18 +12,18 @@ use v_core::queue::Sink;
 use vibevalley_core::error::ApiResultExt as _;
 use vibevalley_core::i18n::t;
 use vibevalley_protocol::{
-    ApiError, BizCode, JsNumber, Note as Wire, NoteCollabExportRequest, NoteCollabExportResult, NoteCollabImportRequest, NoteCollabImportResult, NoteEvent,
+    ApiError, BizCode, Note as Wire, NoteCollabExportRequest, NoteCollabExportResult, NoteCollabImportRequest, NoteCollabImportResult, NoteEvent,
     NoteFileContent, NoteFileEncoding, NoteFileMeta, NoteFileWriteItem, NoteFileWriteRequest, NoteHistoryCompactRequest, NoteHistoryEntry,
     NoteHistoryForkRequest, NoteHistoryListRequest, NoteHistoryPreviewRequest, NoteHistoryPreviewResult, NoteHistoryRestoreRequest,
-    NoteHistoryUndoOriginRequest, NotePresence, NotePresenceEvent, NotePresenceKind, NotePresenceUpdateRequest, NoteSuggestionAcceptInput,
-    NoteSuggestionCreateInput, NoteType, Suggestion, SuggestionEvent, SuggestionEventKind, SuggestionStatus, ViewportRect,
+    NoteHistoryUndoOriginRequest, NotePresence, NotePresenceEvent, NotePresenceUpdateRequest, NoteSuggestionAcceptInput, NoteSuggestionCreateInput, NoteType,
+    Suggestion, SuggestionEvent, SuggestionEventKind, SuggestionStatus,
 };
 
 use super::commit_tx::{NoteTxAction, NoteTxCommit, NoteTxOutcome};
 use super::{Maker, NOTE_USER_ORIGIN, NoteManager, encode_manifest_title_if_needed, is_user_actor, new_id, refused};
 use crate::collab::{
-    CollabDoc, CommitMeta, DocSnapshot, FlushMode, HistoryEntry, PresenceHub, PresenceKind, PresencePayload, PresenceViewport, TextRangeAnchor,
-    compute_file_sync_delta, decode_frontiers, decode_version_vector, encode_frontiers, encode_version_vector,
+    CollabDoc, CommitMeta, DocSnapshot, FlushMode, HistoryEntry, PresenceHub, TextRangeAnchor, compute_file_sync_delta, decode_frontiers,
+    decode_version_vector, encode_frontiers, encode_version_vector,
 };
 use crate::store_types::{NewNote, NewVersion, NoteCreateCommit, StoredSuggestion};
 use crate::{apply_json_merge_patch, extract_note_preview, infer_mime, is_text_mime, parse_manifest, serialize_manifest, validate_note_path};
@@ -130,14 +130,6 @@ impl OriginWriteBatcher {
     }
 }
 
-type PresenceExtraMap = HashMap<String, (Option<String>, Option<String>)>;
-
-#[derive(Default)]
-pub(super) struct PresenceRoom {
-    pub(super) hub: PresenceHub,
-    pub(super) meta: v_core::sync::Mutex<PresenceExtraMap>,
-}
-
 pub(super) fn commit_meta_for_actor(actor: &str, summary: Option<String>, at: i64) -> CommitMeta {
     if is_user_actor(actor) {
         CommitMeta::user(NOTE_USER_ORIGIN, summary, at)
@@ -167,78 +159,6 @@ pub fn commit_meta_for_maker(maker: &Maker, summary: Option<String>, at: i64) ->
 fn default_color_for(id: &str) -> String {
     let hash = id.bytes().fold(0usize, |acc, b| acc.wrapping_mul(31).wrapping_add(b as usize));
     DEFAULT_PRESENCE_COLORS[hash % DEFAULT_PRESENCE_COLORS.len()].to_string()
-}
-
-v_core::mirror_enum!(
-    fn presence_kind_to_core(NotePresenceKind) -> PresenceKind {
-        Cursor, Selection, Highlight, Viewport
-    }
-);
-
-v_core::mirror_enum!(
-    fn presence_kind_from_core(PresenceKind) -> NotePresenceKind {
-        Cursor, Selection, Highlight, Viewport
-    }
-    extra {
-        PresenceKind::BlockCursor => NotePresenceKind::Cursor,
-    }
-);
-
-fn presence_to_payload(p: &NotePresence) -> PresencePayload {
-    PresencePayload {
-        id: p.id.clone(),
-        name: p.name.clone(),
-        color: p.color.clone().unwrap_or_else(|| default_color_for(&p.id)),
-        avatar: p.avatar.clone(),
-        kind: presence_kind_to_core(p.kind),
-        x: p.x.map(JsNumber::get),
-        y: p.y.map(JsNumber::get),
-        w: p.w.map(JsNumber::get),
-        h: p.h.map(JsNumber::get),
-        status: p.status.clone(),
-        block_id: p.node_id.clone(),
-        offset: p.offset,
-        end_offset: p.end_offset,
-        selector: p.selector.clone(),
-        viewport: p.viewport.as_ref().map(|v| PresenceViewport {
-            x: v.x.get(),
-            y: v.y.get(),
-            w: v.w.get(),
-            h: v.h.get(),
-            zoom: v.zoom.map(JsNumber::get),
-        }),
-        updated_at: p.updated_at,
-    }
-}
-
-fn payload_to_presence(p: &PresencePayload, extra: Option<(Option<String>, Option<String>)>) -> NotePresence {
-    let (path, session_id) = extra.unwrap_or((None, None));
-    NotePresence {
-        id: p.id.clone(),
-        name: p.name.clone(),
-        color: Some(p.color.clone()),
-        avatar: p.avatar.clone(),
-        kind: presence_kind_from_core(p.kind),
-        x: p.x.map(JsNumber),
-        y: p.y.map(JsNumber),
-        w: p.w.map(JsNumber),
-        h: p.h.map(JsNumber),
-        status: p.status.clone(),
-        node_id: p.block_id.clone(),
-        offset: p.offset,
-        end_offset: p.end_offset,
-        selector: p.selector.clone(),
-        path,
-        viewport: p.viewport.as_ref().map(|v| ViewportRect {
-            x: JsNumber(v.x),
-            y: JsNumber(v.y),
-            w: JsNumber(v.w),
-            h: JsNumber(v.h),
-            zoom: v.zoom.map(JsNumber),
-        }),
-        session_id,
-        updated_at: p.updated_at,
-    }
 }
 
 fn history_entry_to_wire(e: &HistoryEntry) -> NoteHistoryEntry {
@@ -437,12 +357,37 @@ fn snapshot_to_file_contents(note_id: &str, snap: &DocSnapshot, disk_fallback: &
 }
 
 impl NoteManager {
-    pub(super) fn presence_room(&self, note_id: &str) -> Arc<PresenceRoom> {
+    pub(super) fn presence_room(&self, note_id: &str) -> Arc<PresenceHub> {
         let mut rooms = self.presence_rooms.lock();
         if rooms.len() >= 16 {
-            rooms.retain(|id, room| id == note_id || Arc::strong_count(room) > 1 || !room.hub.is_empty());
+            rooms.retain(|id, hub| id == note_id || Arc::strong_count(hub) > 1 || !hub.is_empty());
         }
-        rooms.entry(note_id.to_string()).or_insert_with(|| Arc::new(PresenceRoom::default())).clone()
+        rooms.entry(note_id.to_string()).or_insert_with(|| Arc::new(PresenceHub::default())).clone()
+    }
+
+    /// Subscribes to live `(note_id, NotePresenceEvent)` updates across all active notes.
+    pub fn subscribe_presence(&self) -> broadcast::Receiver<(String, NotePresenceEvent)> {
+        self.presence_events.subscribe()
+    }
+
+    /// Synchronously returns the freshest non-stale human user presence currently viewing
+    /// a `canvas` whiteboard (`path == "structure/board.json"`).
+    pub fn active_user_board_presence(&self) -> Option<(String, NotePresence)> {
+        let now = self.host.now();
+        let rooms: Vec<(String, Arc<PresenceHub>)> = self.presence_rooms.lock().iter().map(|(id, hub)| (id.clone(), Arc::clone(hub))).collect();
+        let mut best: Option<(String, NotePresence)> = None;
+        for (note_id, hub) in rooms {
+            let _ = hub.evict_stale(now);
+            for peer in hub.snapshot() {
+                if is_user_actor(&peer.id)
+                    && peer.path.as_deref() == Some(crate::canvas::BOARD_FILE_PATH)
+                    && best.as_ref().is_none_or(|(_, cur)| peer.updated_at >= cur.updated_at)
+                {
+                    best = Some((note_id.clone(), peer));
+                }
+            }
+        }
+        best
     }
 
     pub(super) fn emit_change(&self, note_id: &str, event: NoteEvent) {
@@ -780,15 +725,8 @@ impl NoteManager {
 
     pub async fn update_presence(&self, req: &NotePresenceUpdateRequest) -> Result<Vec<NotePresence>, ApiError> {
         let _ = self.row(&req.id).await?;
-        let room = self.presence_room(&req.id);
-        let mut evicted_ids = room.hub.evict_stale(self.host.now());
-        if !evicted_ids.is_empty() {
-            let mut meta = room.meta.lock();
-            for id in &evicted_ids {
-                meta.remove(id);
-            }
-        }
-        for id in evicted_ids.drain(..) {
+        let hub = self.presence_room(&req.id);
+        for id in hub.evict_stale(self.host.now()) {
             self.emit_presence(&req.id, NotePresenceEvent::Remove { peer_id: id });
         }
 
@@ -799,29 +737,14 @@ impl NoteManager {
             if presence.color.is_none() {
                 presence.color = Some(default_color_for(&presence.id));
             }
-            let extra = (presence.path.clone(), presence.session_id.clone());
-            room.meta.lock().insert(presence.id.clone(), extra);
-            room.hub.upsert(presence_to_payload(&presence)).internal_ctx("presence upsert")?;
+            hub.upsert(presence.clone()).internal_ctx("presence upsert")?;
             self.emit_presence(&req.id, NotePresenceEvent::Upsert { peer: presence });
         } else if let Some(peer_id) = req.peer_id.as_deref() {
-            room.hub.remove(peer_id);
-            room.meta.lock().remove(peer_id);
+            hub.remove(peer_id);
             self.emit_presence(&req.id, NotePresenceEvent::Remove { peer_id: peer_id.to_string() });
         }
 
-        Ok(self.presence_snapshot_of(&room))
-    }
-
-    fn presence_snapshot_of(&self, room: &PresenceRoom) -> Vec<NotePresence> {
-        let meta = room.meta.lock();
-        room.hub
-            .snapshot()
-            .into_iter()
-            .map(|p| {
-                let extra = meta.get(&p.id).cloned();
-                payload_to_presence(&p, extra)
-            })
-            .collect()
+        Ok(hub.snapshot())
     }
 
     pub async fn history_list(&self, req: &NoteHistoryListRequest) -> Result<Vec<NoteHistoryEntry>, ApiError> {
@@ -1254,8 +1177,8 @@ impl NoteManager {
         let Some(this) = self.me.upgrade() else {
             return Ok(());
         };
-        let room = self.presence_room(id);
-        let initial = self.presence_snapshot_of(&room);
+        let hub = self.presence_room(id);
+        let initial = hub.snapshot();
         let _ = sink.send(&NotePresenceEvent::Snapshot { peers: initial });
         let mut rx = self.presence_events.subscribe();
         let note_id = id.to_string();
@@ -1266,13 +1189,9 @@ impl NoteManager {
                     biased;
                     _ = sink.stop.cancelled() => return,
                     _ = ticker.tick() => {
-                        let evicted = room.hub.evict_stale(this.host.now());
-                        if !evicted.is_empty() {
-                            room.meta.lock().retain(|k, _| !evicted.contains(k));
-                            for peer_id in evicted {
-                                if !sink.send(&NotePresenceEvent::Remove { peer_id }) {
-                                    return;
-                                }
+                        for peer_id in hub.evict_stale(this.host.now()) {
+                            if !sink.send(&NotePresenceEvent::Remove { peer_id }) {
+                                return;
                             }
                         }
                     }
@@ -1283,8 +1202,7 @@ impl NoteManager {
                             }
                         }
                         Err(broadcast::error::RecvError::Lagged(_)) => {
-                            let peers = this.presence_snapshot_of(&room);
-                            if !sink.send(&NotePresenceEvent::Snapshot { peers }) {
+                            if !sink.send(&NotePresenceEvent::Snapshot { peers: hub.snapshot() }) {
                                 return;
                             }
                         }

@@ -265,7 +265,7 @@ pub async fn dispatch_mcp_tunnel(mcp: Option<SharedMcp>, req: vibevalley_protoco
     reply(http_reply.status, http_reply.body.unwrap_or_default())
 }
 
-pub use vibevalley_media::voice::ports::{LiveVoiceLine, LiveVoiceOutbound, LiveVoicePort, SharedLiveVoice, VoiceViewportContext, WhiteboardVoiceCommand};
+pub use vibevalley_media::voice::ports::{LiveVoiceLine, LiveVoiceOutbound, LiveVoicePort, SharedLiveVoice};
 
 /// Non-RPC stream and protocol ports exposed outside the JSON-RPC and
 /// slice/subscription surface (`mcp`, `remote`, `machine`, `media_input`,

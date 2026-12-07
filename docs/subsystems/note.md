@@ -30,7 +30,7 @@ flowchart LR
   Lock -->|"normal write"| Apply
   Apply --> DB["note_* tables + entity_link (parsed)"]
   Apply -->|"note.follow"| Sub["SSE Subscribers"]
-  User -.->|"cursor / viewport (30s TTL)"| Pres["PresenceHub (in-memory)"]
+  User -.->|"cursor / viewport / CanvasGuidance (30s TTL)"| Pres["PresenceHub (NotePresence)"]
   Apply -->|"project_base_view"| Base["Base Views + Acceptance Progress"]
 ```
 
@@ -41,6 +41,7 @@ flowchart LR
 - **按 `origin` 微批与撤销**：`OriginWriteBatcher` 绝不跨 `origin` 合并写入，确保 `undoOrigin` 可剥离单一来源改动并保留并发编辑。
 - **纯 Rust 投影与验收表锁**：`Doc` Markdown 往返、`Base` 公式/四视图投影全在 Rust 完成；每张工单挂隐藏 `base` 验收表（`Issue.acceptanceNoteId`），派发后标准行经单门校验锁定，写入同事务同步工单进度。
 - **无环树与单向图谱**：`PageTree` 事务内拒成环，删父笔记提升直接子笔记而不级联删；`entity_link` 同事务刷新 `parsed` 边并保留 `explicit` / `agent` 边。
+- **统一 `NotePresence` 协同与画布导引**：`PresenceHub` 直接存储协议真源 `NotePresence`（30 秒 TTL，零镜像 DTO）；用户白板视口/多选集（`selected_ids`）与 Agent 镜头导引（`CanvasGuidance`：`focus` / `highlight`）共用同一协同流（`note.presence.update` / `note.presence.follow`）。
 - **预览强沙箱**：HTML `preview` 块禁 `allow-same-origin` 且 `connect-src 'none'`。
 
 ## 为什么这样

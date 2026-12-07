@@ -3079,7 +3079,7 @@ export const catalogs = {
         meeting: {
           statusListening: "语音聆听中",
           statusMuted: "已静音",
-          liveAssistant: "实时助手",
+          liveVoice: "实时语音",
           trajectoryEmpty: "开启 MOSS Live 后，双方对话与工具调用轨迹会在这里实时呈现。",
           templates: {
             appliedToast: "已铺设「{name}」模板（{n} 个分区）",
@@ -8057,7 +8057,7 @@ export const catalogs = {
         meeting: {
           statusListening: "Listening",
           statusMuted: "Muted",
-          liveAssistant: "Live assistant",
+          liveVoice: "Live voice",
           trajectoryEmpty: "Start MOSS Live to see live speech turns and tool trajectories here.",
           templates: {
             appliedToast: "Applied “{name}” template ({n} zones)",
@@ -13175,7 +13175,7 @@ export interface Messages {
   "web.note.whiteboard.exportedSvg": undefined;
   "web.note.whiteboard.fitView": undefined;
   "web.note.whiteboard.inspector": undefined;
-  "web.note.whiteboard.meeting.liveAssistant": undefined;
+  "web.note.whiteboard.meeting.liveVoice": undefined;
   "web.note.whiteboard.meeting.statusListening": undefined;
   "web.note.whiteboard.meeting.statusMuted": undefined;
   "web.note.whiteboard.meeting.templates.appliedToast": { readonly n: string | number; readonly name: string | number };

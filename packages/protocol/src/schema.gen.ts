@@ -4855,6 +4855,15 @@ export const NoteSuggestionFollowPayload = z.object({
   id: NoteId,
 }) satisfies Codec<T.NoteSuggestionFollowPayload>;
 export const NotePresenceKind = z.enum(T.NotePresenceKindValues) satisfies Codec<T.NotePresenceKind>;
+export const CanvasGuidanceKind = z.enum(T.CanvasGuidanceKindValues) satisfies Codec<T.CanvasGuidanceKind>;
+export const CanvasGuidance = z.object({
+  kind: CanvasGuidanceKind,
+  elementIds: z.array(z.string()),
+  fitAll: z.exactOptional(z.boolean()),
+  zoom: z.exactOptional(z.number()),
+  dimOthers: z.exactOptional(z.boolean()),
+  clear: z.exactOptional(z.boolean()),
+}) satisfies Codec<T.CanvasGuidance>;
 export const ViewportRect = z.object({
   x: z.number(),
   y: z.number(),
@@ -4877,6 +4886,8 @@ export const NotePresence = z.object({
   offset: z.exactOptional(z.number()),
   endOffset: z.exactOptional(z.number()),
   selector: z.exactOptional(z.string()),
+  selectedIds: z.exactOptional(z.array(z.string())),
+  guidance: z.exactOptional(CanvasGuidance),
   path: z.exactOptional(z.string()),
   viewport: z.exactOptional(ViewportRect),
   sessionId: z.exactOptional(SessionId),

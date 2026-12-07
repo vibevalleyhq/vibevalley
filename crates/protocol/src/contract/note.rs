@@ -671,6 +671,14 @@ crate::wire_enum! {
     }
 }
 
+crate::wire_enum! {
+    #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+    pub enum CanvasGuidanceKind {
+        Focus => "focus",
+        Highlight => "highlight",
+    }
+}
+
 crate::wire_types! {
     #[derive(Copy)]
     #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
@@ -680,6 +688,16 @@ crate::wire_types! {
         pub w: JsNumber,
         pub h: JsNumber,
         pub zoom: Option<JsNumber>,
+    }
+
+    #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+    pub struct CanvasGuidance {
+        pub kind: CanvasGuidanceKind,
+        pub element_ids: Vec<String>,
+        pub fit_all: Option<bool>,
+        pub zoom: Option<JsNumber>,
+        pub dim_others: Option<bool>,
+        pub clear: Option<bool>,
     }
 
     #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
@@ -700,6 +718,8 @@ crate::wire_types! {
         pub offset: Option<u32>,
         pub end_offset: Option<u32>,
         pub selector: Option<String>,
+        pub selected_ids: Option<Vec<String>>,
+        pub guidance: Option<CanvasGuidance>,
         pub path: Option<String>,
         pub viewport: Option<ViewportRect>,
         #[cfg_attr(feature = "ts-gen", ts(as = "Option<crate::typescript::SessionId>"))]
@@ -2729,6 +2749,8 @@ crate::typescript::module! {
     NoteSuggestionAcceptInput,
     NoteSuggestionFollowPayload,
     NotePresenceKind,
+    CanvasGuidanceKind,
+    CanvasGuidance,
     ViewportRect,
     NotePresence,
     NotePresenceUpdateRequest,
