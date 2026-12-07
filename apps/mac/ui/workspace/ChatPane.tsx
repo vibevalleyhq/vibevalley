@@ -98,7 +98,7 @@ export function WorkspaceChatPane(props: { readonly dictate?: DictateSlot | unde
   const steeredSeqs = signal<ReadonlySet<number>>(new Set());
   const pendingInteractions = signal<SessionInteractionRequest[]>([]);
   const pendingPermissions = signal<SessionPermissionRequest[]>([]);
-  const draft = signal(loadChatDraft(draftStorageKey(initialSessionId, tabId)));
+  const draft = signal(loadChatDraft(draftStorageKey(initialSessionId, tabId, cwd)));
   const attachedFiles = signal<readonly ComposerFile[]>([]);
   const composerFocused = signal(false);
   const focusSeq = signal(0);
@@ -154,10 +154,10 @@ export function WorkspaceChatPane(props: { readonly dictate?: DictateSlot | unde
       clearTimeout(draftTimer);
       draftTimer = undefined;
     }
-    saveChatDraft(draftStorageKey(untracked(sessionId), tabId), untracked(draft));
+    saveChatDraft(draftStorageKey(untracked(sessionId), tabId, cwd), untracked(draft));
   };
   const scheduleDraftSave = (nextText: string) => {
-    const key = draftStorageKey(untracked(sessionId), tabId);
+    const key = draftStorageKey(untracked(sessionId), tabId, cwd);
     if (draftTimer !== undefined) clearTimeout(draftTimer);
     draftTimer = setTimeout(() => {
       draftTimer = undefined;
@@ -313,7 +313,7 @@ export function WorkspaceChatPane(props: { readonly dictate?: DictateSlot | unde
   const resetSessionViewState = (clearDraftInput: boolean) => {
     const previous = untracked(sessionId);
     if (clearDraftInput) {
-      clearChatDraft(draftStorageKey(previous, tabId));
+      clearChatDraft(draftStorageKey(previous, tabId, cwd));
       draft.set("");
       flushDraft();
       attachedFiles.set([]);
@@ -592,7 +592,7 @@ export function WorkspaceChatPane(props: { readonly dictate?: DictateSlot | unde
     } else if (info !== undefined && info.effortLevels.length === 0) {
       thoughtLevel.set(undefined);
     }
-    clearChatDraft(draftStorageKey("", tabId));
+    clearChatDraft(draftStorageKey("", tabId, cwd));
     sessionId.set(ws.id);
     if (host.available() && tabId > 0) {
       act({ type: "bind_chat_session", tab_id: tabId, session_id: ws.id, runtime: ws.session.runtime });

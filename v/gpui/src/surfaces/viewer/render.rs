@@ -9,7 +9,7 @@ use crate::kit::{EditorTarget, ThemeGlobal as Ui, ThemePalette as Palette, edito
 use super::highlight::clip_spans;
 use super::toolbar::{format_bytes, html_mode_labels, split_display_path};
 use super::view::{FileViewer, ViewerEvent};
-use super::{HtmlViewMode, MAX_BYTES, State};
+use super::{MAX_BYTES, PreviewMode, State, markdown_preview_host};
 
 fn file_skeleton(line_height: f32, colors: &Palette) -> AnyElement {
     const ROWS: &[(f32, f32)] = &[
@@ -135,11 +135,11 @@ fn state_card(title: &'static str, detail: String, hint: Option<&'static str>, d
         .into_any_element()
 }
 
-fn html_mode_toggle(mode: HtmlViewMode, colors: &Palette, cx: &mut Context<FileViewer>) -> AnyElement {
+fn preview_mode_toggle(mode: PreviewMode, colors: &Palette, cx: &mut Context<FileViewer>) -> AnyElement {
     let (preview_label, source_label) = html_mode_labels();
     let hover = colors.hover;
     let text = colors.text;
-    let pill = |id: &'static str, label: String, active: bool, next: HtmlViewMode, cx: &mut Context<FileViewer>| {
+    let pill = |id: &'static str, label: String, active: bool, next: PreviewMode, cx: &mut Context<FileViewer>| {
         let base = div()
             .id(id)
             .h(px(18.0))
@@ -153,7 +153,7 @@ fn html_mode_toggle(mode: HtmlViewMode, colors: &Palette, cx: &mut Context<FileV
             .font_weight(FontWeight::MEDIUM)
             .cursor_pointer()
             .child(label)
-            .on_click(cx.listener(move |v, _, _, cx| v.set_html_mode(next, cx)));
+            .on_click(cx.listener(move |v, _, _, cx| v.set_preview_mode(next, cx)));
         if active {
             base.bg(colors.elevated).border_color(colors.border).text_color(colors.text)
         } else {
@@ -163,7 +163,7 @@ fn html_mode_toggle(mode: HtmlViewMode, colors: &Palette, cx: &mut Context<FileV
         }
     };
     div()
-        .id("viewer-html-mode")
+        .id("viewer-preview-mode")
         .flex_none()
         .h(px(24.0))
         .p(px(2.0))
@@ -177,19 +177,13 @@ fn html_mode_toggle(mode: HtmlViewMode, colors: &Palette, cx: &mut Context<FileV
         .items_center()
         .gap(px(2.0))
         .child(pill(
-            "viewer-html-mode-preview",
+            "viewer-mode-preview",
             preview_label,
-            mode == HtmlViewMode::Preview,
-            HtmlViewMode::Preview,
+            mode == PreviewMode::Preview,
+            PreviewMode::Preview,
             cx,
         ))
-        .child(pill(
-            "viewer-html-mode-source",
-            source_label,
-            mode == HtmlViewMode::Source,
-            HtmlViewMode::Source,
-            cx,
-        ))
+        .child(pill("viewer-mode-source", source_label, mode == PreviewMode::Source, PreviewMode::Source, cx))
         .into_any_element()
 }
 
@@ -215,7 +209,8 @@ impl Render for FileViewer {
             State::Loading | State::Error(_) => (None, None),
         };
         let is_html = self.is_html();
-        let html_preview_doc = if is_html && self.html_mode == HtmlViewMode::Preview {
+        let is_markdown = self.is_markdown() && markdown_preview_host().is_some();
+        let html_preview_doc = if is_html && self.preview_mode == PreviewMode::Preview {
             match &self.state {
                 State::Text {
                     lines, html_doc: Some(html), ..
@@ -228,40 +223,49 @@ impl Render for FileViewer {
         if let Some(html) = html_preview_doc {
             self.ensure_html_preview(html, window, cx);
         }
-        let show_html_toggle = is_html && !matches!(self.state, State::Binary(_) | State::TooLarge(_) | State::Error(_));
+        let markdown_preview_doc = if is_markdown && self.preview_mode == PreviewMode::Preview {
+            match &self.state {
+                State::Text {
+                    lines, markdown_doc: Some(md), ..
+                } if !lines.is_empty() => Some(md.clone()),
+                _ => None,
+            }
+        } else {
+            None
+        };
+        if let Some(md) = markdown_preview_doc {
+            self.ensure_markdown_preview(md, window, cx);
+        }
+        let show_preview_toggle = (is_html || is_markdown) && !matches!(self.state, State::Binary(_) | State::TooLarge(_) | State::Error(_));
         let is_image = matches!(self.state, State::Image);
         let menu_open = self.toolbar.editor_menu_open;
-        let toolbar_actions =
-            div()
-                .flex_none()
-                .flex()
-                .flex_row()
-                .items_center()
-                .gap(px(3.0))
-                .children(show_html_toggle.then(|| html_mode_toggle(self.html_mode, &colors, cx)))
-                .children(self.is_markdown().then(|| {
-                    icon_button("preview", "show", "Preview Markdown", false, &colors).on_click(cx.listener(|_, _, _, cx| cx.emit(ViewerEvent::Preview)))
-                }))
-                .child(
-                    icon_button(
-                        "copy-path",
-                        if self.toolbar.copied { "check" } else { "copy" },
-                        if self.toolbar.copied { "Copied" } else { "Copy path" },
-                        false,
-                        &colors,
-                    )
-                    .on_click(cx.listener(|v, _, _, cx| v.copy_path(cx))),
+        let toolbar_actions = div()
+            .flex_none()
+            .flex()
+            .flex_row()
+            .items_center()
+            .gap(px(3.0))
+            .children(show_preview_toggle.then(|| preview_mode_toggle(self.preview_mode, &colors, cx)))
+            .child(
+                icon_button(
+                    "copy-path",
+                    if self.toolbar.copied { "check" } else { "copy" },
+                    if self.toolbar.copied { "Copied" } else { "Copy path" },
+                    false,
+                    &colors,
                 )
-                .child(icon_button("reload", "refresh", "Reload", false, &colors).on_click(cx.listener(|v, _, _, cx| v.reload(cx))))
-                .child(icon_button("reveal", "folder", "Reveal in Finder", false, &colors).on_click(cx.listener(|_, _, _, cx| cx.emit(ViewerEvent::Reveal))))
-                .child(icon_caret_button("editor", "open", "Open in editor…", menu_open, &colors).on_mouse_down(
-                    MouseButton::Left,
-                    cx.listener(move |v, _, window, cx| {
-                        cx.stop_propagation();
-                        v.set_image_context_menu(None, cx);
-                        v.toggle_editor_menu(menu_open, window, cx);
-                    }),
-                ));
+                .on_click(cx.listener(|v, _, _, cx| v.copy_path(cx))),
+            )
+            .child(icon_button("reload", "refresh", "Reload", false, &colors).on_click(cx.listener(|v, _, _, cx| v.reload(cx))))
+            .child(icon_button("reveal", "folder", "Reveal in Finder", false, &colors).on_click(cx.listener(|_, _, _, cx| cx.emit(ViewerEvent::Reveal))))
+            .child(icon_caret_button("editor", "open", "Open in editor…", menu_open, &colors).on_mouse_down(
+                MouseButton::Left,
+                cx.listener(move |v, _, window, cx| {
+                    cx.stop_propagation();
+                    v.set_image_context_menu(None, cx);
+                    v.toggle_editor_menu(menu_open, window, cx);
+                }),
+            ));
         let toolbar = if is_image {
             let keep_visible = menu_open || self.toolbar.copied || (self.image_zoom - 1.0).abs() > 0.01;
             let zoom_pct = format!("{}%", (self.image_zoom * 100.0).round() as u32);
@@ -496,7 +500,7 @@ impl Render for FileViewer {
                     .into_any_element()
             }
             State::Text { lines, .. } if lines.is_empty() => state_card("Empty file", "This file has no content yet.".into(), None, false, Vec::new(), &colors),
-            State::Text { .. } if is_html && self.html_mode == HtmlViewMode::Preview => {
+            State::Text { .. } if is_html && self.preview_mode == PreviewMode::Preview => {
                 if let Some(err) = &self.html_preview_error {
                     state_card(
                         "Could not render HTML preview",
@@ -508,6 +512,13 @@ impl Render for FileViewer {
                     )
                 } else if let Some(app) = &self.html_preview {
                     app.clone().into_any_element()
+                } else {
+                    div().size_full().into_any_element()
+                }
+            }
+            State::Text { .. } if is_markdown && self.preview_mode == PreviewMode::Preview => {
+                if let Some(slot) = &self.markdown_preview {
+                    slot.app.clone().into_any_element()
                 } else {
                     div().size_full().into_any_element()
                 }

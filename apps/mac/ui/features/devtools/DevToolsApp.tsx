@@ -16,7 +16,16 @@ import { act, frame } from "../../infra/bridge";
 import { readDevToolsParams } from "../../infra/hostParams";
 import { onSettled } from "../../infra/solid";
 import { useVdpNode } from "../../infra/vdpProbe";
-import { DEVTOOLS_TABS, type DevToolsTab, formatFrameMs, isDisabledError, type TimelineJumpFocus, type TrajectoryJumpFocus } from "./format";
+import {
+  DEVTOOLS_TABS,
+  type DevToolsTab,
+  formatFrameMs,
+  isDisabledError,
+  responsivenessLabel,
+  responsivenessTone,
+  type TimelineJumpFocus,
+  type TrajectoryJumpFocus,
+} from "./format";
 import { LabOverridesTab } from "./LabOverridesTab";
 import { OverviewTab } from "./OverviewTab";
 import { type AttachedRemoteVdp, RemoteVdpPanel } from "./RemoteVdpPanel";
@@ -175,6 +184,19 @@ export function DevToolsApp() {
               <If when={snapshot()!.overview.lastFrameMs !== undefined}>
                 <Tag tone={(snapshot()!.overview.lastFrameMs ?? 0) >= 16 ? "wait" : "ok"} label={formatFrameMs(snapshot()!.overview.lastFrameMs)} />
               </If>
+              <If when={snapshot()!.responsiveness}>
+                {(resp) => (
+                  <View
+                    role="button"
+                    testID="devtools-perf-badge"
+                    accessibilityLabel={t("web.devtools.perf.title")}
+                    onPress={() => activeTab.set("overview")}
+                    class="cursor-pointer rounded-sm focus-visible:outline-2 focus-visible:outline-focus"
+                  >
+                    <Tag icon={resp().status === "healthy" ? "bolt" : "warn"} tone={responsivenessTone(resp().status)} label={responsivenessLabel(resp())} />
+                  </View>
+                )}
+              </If>
             </View>
           </If>
           <If when={remoteConn()}>
@@ -322,7 +344,7 @@ export function DevToolsApp() {
                 >
                   <View class="min-h-0 flex-1">
                     <If when={activeTab() === "overview"}>
-                      <OverviewTab overview={() => snapshot()!.overview} graph={() => snapshot()!.graph} />
+                      <OverviewTab overview={() => snapshot()!.overview} graph={() => snapshot()!.graph} responsiveness={() => snapshot()!.responsiveness} />
                     </If>
                     <If when={activeTab() === "routes"}>
                       <RoutesTab routes={() => snapshot()!.routes} />

@@ -161,6 +161,9 @@ impl Shell {
         let activation_sub = cx.observe_window_activation(window, |this, window, cx| {
             if window.is_window_active() {
                 this.restore_surface_focus(window, cx);
+                if super::should_warm_workspace_projects(this.chrome.is_workspace() || this.chrome.is_code()) {
+                    this.ensure_workspace_projects_warm(cx);
+                }
                 cx.notify();
             }
         });

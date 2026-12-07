@@ -23,6 +23,37 @@ fn author_for_caller(caller: Caller, issue: &Issue) -> ActorRef {
 }
 
 impl Board {
+    /// Parses `@<token>` handles in a comment body into deduplicated structured [`ActorRef`] mentions.
+    pub(crate) fn parse_comment_mentions(&self, body: &str) -> Vec<ActorRef> {
+        let zh_user = vibevalley_core::i18n::t_in("zh", "server.channel.mention.user", &[]);
+        let mut out: Vec<ActorRef> = Vec::new();
+        for tok in vibevalley_core::text::extract_at_tokens(body) {
+            let trimmed = tok.trim();
+            if trimmed.is_empty() || trimmed.starts_with('#') {
+                continue;
+            }
+            let actor = if matches!(trimmed, "user" | "me" | "self") || trimmed == zh_user {
+                Some(ActorRef::self_user())
+            } else if let Some(agent_id) = trimmed.strip_prefix("agent:") {
+                let resolved = self.execution.resolve_agent_key(agent_id);
+                (!resolved.is_empty()).then_some(ActorRef::Agent { id: resolved })
+            } else {
+                let resolved = self.execution.resolve_agent_key(trimmed);
+                if self.execution.profile_info(&resolved).is_some() {
+                    Some(ActorRef::Agent { id: resolved })
+                } else {
+                    None
+                }
+            };
+            if let Some(actor) = actor
+                && !out.contains(&actor)
+            {
+                out.push(actor);
+            }
+        }
+        out
+    }
+
     /// Lists standalone comments attached directly to `reference`, oldest first.
     pub async fn list_comments(&self, reference: &str, limit: Option<usize>, before: Option<i64>) -> Result<Vec<IssueComment>, ApiError> {
         let item = self.get(reference).await?;
@@ -50,26 +81,52 @@ impl Board {
             return Err(refused_t(BizCode::IssueRefused, "server.issue.wordsRequired", &[]));
         }
         let attachments = self.resolve_attachments(attachment_ids).await?;
+        let mentions = self.parse_comment_mentions(body);
         let author = author_for_caller(caller, &item);
+        let from_user = matches!(caller, Caller::User | Caller::Remote);
         let at = self.ctx.now();
-        let (comment, inserted) = self
-            .ctx
-            .service
-            .issue
-            .create_comment(NewIssueComment {
-                id: format!("ic_{}", uuid::Uuid::now_v7()),
-                issue_id: item.id.clone(),
-                author: author.clone(),
-                body: body.to_string(),
-                attachments,
-                send_key: input.send_key.clone(),
-                created_at: at,
+        let comment_id = format!("ic_{}", uuid::Uuid::now_v7());
+        let new_comment = NewIssueComment {
+            id: comment_id,
+            issue_id: item.id.clone(),
+            author: author.clone(),
+            body: body.to_string(),
+            mentions: mentions.clone(),
+            attachments,
+            send_key: input.send_key.clone(),
+            created_at: at,
+        };
+        let ctx = self.ctx.clone();
+        let (comment, inserted) = v_db::tx(self.ctx.service.as_ref())
+            .once(|tx| {
+                let ctx = ctx.clone();
+                async move {
+                    let (comment, inserted) = ctx.service.issue.create_comment_in_tx(tx.conn(), new_comment).await.map_internal()?;
+                    let should_emit = inserted && !comment.body.is_empty();
+                    if should_emit {
+                        let ev = crate::context::OutboxEvent::IssueCommented(crate::context::OutboxIssueCommented {
+                            issue_id: comment.issue_id.clone(),
+                            comment_id: comment.id.clone(),
+                            author: comment.author.clone(),
+                            body: comment.body.clone(),
+                            mentions: comment.mentions.clone(),
+                            from_user,
+                            created_at: comment.created_at,
+                        });
+                        ctx.outbox.enqueue_event_in_tx(tx.conn(), &ev).await?;
+                    }
+                    tx.on_commit(move || {
+                        if inserted {
+                            ctx.mark_dirty(SliceMask::BOARD | SliceMask::INBOX);
+                        }
+                        if should_emit {
+                            ctx.outbox.wake();
+                        }
+                    });
+                    Ok::<_, ApiError>((comment, inserted))
+                }
             })
-            .await
-            .map_internal()?;
-        if inserted {
-            self.ctx.mark_dirty(SliceMask::BOARD | SliceMask::INBOX);
-        }
+            .await?;
         Ok((comment, inserted))
     }
 
@@ -86,6 +143,7 @@ impl Board {
         if trimmed.is_empty() {
             return Ok(None);
         }
+        let mentions = self.parse_comment_mentions(trimmed);
         let at = self.ctx.now();
         let (comment, inserted) = self
             .ctx
@@ -96,6 +154,7 @@ impl Board {
                 issue_id: issue_id.to_string(),
                 author,
                 body: trimmed.to_string(),
+                mentions,
                 attachments: Vec::new(),
                 send_key,
                 created_at: at,
@@ -270,6 +329,73 @@ mod tests {
             .unwrap();
         board.remove(&removable.id).await.unwrap();
         assert_eq!(ctx.service.issue.count_comments(&removable.id).await.unwrap(), 0);
+
+        board.close().await;
+        let _ = ctx.shutdown(Duration::from_secs(1)).await;
+    }
+
+    #[tokio::test]
+    async fn comment_persists_structured_mentions_and_atomically_enqueues_issue_commented_outbox() {
+        let dir = tempfile::tempdir().unwrap();
+        let ctx = Context::test_in(dir.path()).await;
+        let board = Board::open_work_item_board(ctx.clone(), BoardConfig::under(dir.path()), None, None)
+            .await
+            .unwrap();
+        let issue = board
+            .create(NewIssue {
+                title: "Structured mentions & outbox #358".into(),
+                ..Default::default()
+            })
+            .await
+            .unwrap();
+
+        let (comment, inserted) = board
+            .create_comment_with_status(
+                Caller::User,
+                &IssueCommentCreateInput {
+                    id: issue.id.clone(),
+                    text: "请 @agent:coder-1 和 @user 看一下，忽略 `@agent:in-code` 和 foo@bar.com".into(),
+                    send_key: Some("mention-k1".into()),
+                    attachments: None,
+                },
+            )
+            .await
+            .unwrap();
+        assert!(inserted);
+        assert_eq!(comment.mentions, vec![ActorRef::Agent { id: "coder-1".into() }, ActorRef::self_user()]);
+
+        // Idempotent replay does not enqueue a duplicate outbox event.
+        let (_, inserted_again) = board
+            .create_comment_with_status(
+                Caller::User,
+                &IssueCommentCreateInput {
+                    id: issue.id.clone(),
+                    text: "请 @agent:coder-1 和 @user 看一下".into(),
+                    send_key: Some("mention-k1".into()),
+                    attachments: None,
+                },
+            )
+            .await
+            .unwrap();
+        assert!(!inserted_again);
+
+        let outbox_rows = ctx.service.outbox.list().await.unwrap();
+        let commented_rows: Vec<_> = outbox_rows.iter().filter(|r| r.topic == crate::context::OUTBOX_ISSUE_COMMENTED).collect();
+        assert_eq!(commented_rows.len(), 1, "exactly one work.issue.commented event must be enqueued");
+        let ev: crate::context::OutboxIssueCommented = serde_json::from_str(&commented_rows[0].payload_json).unwrap();
+        assert_eq!(ev.comment_id, comment.id);
+        assert_eq!(ev.mentions, comment.mentions);
+        assert!(ev.from_user);
+
+        // Agent report persisted via `record_session_comment` saves mentions but never enqueues `work.issue.commented`.
+        let report_cmt = board
+            .record_session_comment(&issue.id, ActorRef::Agent { id: "coder-1".into() }, "@user 已处理完成", None)
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(report_cmt.mentions, vec![ActorRef::self_user()]);
+        let outbox_after = ctx.service.outbox.list().await.unwrap();
+        assert_eq!(outbox_after.iter().filter(|r| r.topic == crate::context::OUTBOX_ISSUE_COMMENTED).count(), 1);
 
         board.close().await;
         let _ = ctx.shutdown(Duration::from_secs(1)).await;

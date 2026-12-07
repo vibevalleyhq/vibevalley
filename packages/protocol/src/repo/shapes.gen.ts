@@ -43,7 +43,7 @@ export type RepoTemplates = { repo: string, stack: RepoStack, recent: Array<stri
 
 export type PullRequestCapability = { available: boolean, reason: string, };
 
-export type RepoSummary = { name: string, path: string, git: boolean, external: boolean, last?: number, maxSessions: number, pullRequest: PullRequestCapability, health?: RepoHealth, };
+export type RepoSummary = { name: string, path: string, git: boolean, external: boolean, last?: number, branch?: string, maxSessions: number, pullRequest: PullRequestCapability, health?: RepoHealth, };
 
 export const RepoHealthStatusValues = ["on_track", "at_risk", "off_track"] as const;
 export type RepoHealthStatus = (typeof RepoHealthStatusValues)[number];

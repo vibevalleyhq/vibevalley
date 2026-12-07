@@ -5,7 +5,9 @@ use std::sync::Arc;
 use serde::Deserialize;
 use serde::de::DeserializeOwned;
 use v_core::queue::outbox::{BoxFuture as KitBoxFuture, OutboxDelivery as KitOutboxDelivery, OutboxError, OutboxItem, OutboxStore};
-use vibevalley_core::events::{OUTBOX_CRON_DUE, OUTBOX_ISSUE_EPISODE, OUTBOX_SESSION_REMEMBER, OUTBOX_SESSION_REPORTED, OutboxEvent};
+use vibevalley_core::events::{
+    OUTBOX_CRON_DUE, OUTBOX_ISSUE_ASSIGNED, OUTBOX_ISSUE_COMMENTED, OUTBOX_ISSUE_EPISODE, OUTBOX_SESSION_REMEMBER, OUTBOX_SESSION_REPORTED, OutboxEvent,
+};
 use vibevalley_protocol::{ApiError, BizCode};
 
 use crate::service::Service;
@@ -186,6 +188,8 @@ impl OutboxDelivery {
                     session: p.session,
                 })
             }
+            OUTBOX_ISSUE_ASSIGNED => Ok(OutboxEvent::IssueAssigned(serde_json::from_str(&self.payload_json)?)),
+            OUTBOX_ISSUE_COMMENTED => Ok(OutboxEvent::IssueCommented(serde_json::from_str(&self.payload_json)?)),
             OUTBOX_CRON_DUE => Ok(OutboxEvent::CronDue(serde_json::from_str(&self.payload_json)?)),
             _ => Err(serde::de::Error::custom(format!("unknown outbox topic `{}`", self.topic))),
         }

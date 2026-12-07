@@ -366,7 +366,7 @@ impl Shell {
         self.for_each_hosted_view(cx, |v, cx| v.set_ui_font_size(size, cx));
         for pane in self.workspace.panes.values() {
             match &pane.entity {
-                PaneEntity::Markdown(view) => view.update(cx, |v, cx| v.set_ui_font_size(size, cx)),
+                PaneEntity::File(view) => view.update(cx, |v, cx| v.set_ui_font_size(size, cx)),
                 PaneEntity::Detail(view) => view.update(cx, |v, cx| v.set_ui_font_size(size, cx)),
                 _ => {}
             }
@@ -390,7 +390,7 @@ impl Shell {
         self.for_each_hosted_view(cx, |v, cx| v.set_dark(dark, cx));
         for pane in self.workspace.panes.values() {
             match &pane.entity {
-                PaneEntity::Markdown(view) => view.update(cx, |v, cx| v.set_dark(dark, cx)),
+                PaneEntity::File(view) => view.update(cx, |v, cx| v.set_dark(dark, cx)),
                 PaneEntity::Detail(view) => view.update(cx, |v, cx| v.set_dark(dark, cx)),
                 _ => {}
             }

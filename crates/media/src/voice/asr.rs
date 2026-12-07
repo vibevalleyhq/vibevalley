@@ -763,6 +763,8 @@ where
             | Effect::Closing { .. }
             | Effect::Play { .. }
             | Effect::Flush
+            | Effect::SpeechStarted
+            | Effect::ResponseEnded { .. }
             | Effect::ToolCall(_)
             | Effect::ToolCancelled { .. }
             | Effect::DelegationEvent(_)
@@ -797,12 +799,12 @@ where
     M: FnMut(f64) + Send,
     T: FnMut(TranscriptUpdate) + Send,
 {
-    let handler = AsrMossHandler {
+    let mut handler = AsrMossHandler {
         audio: StopGuard(audio),
         hooks,
     };
-    match run_moss_session(writer, reader, setup, cancel, None, handler).await {
-        Ok(()) | Err(WireError::Cancelled) => Ok(()),
+    match run_moss_session(writer, reader, setup, cancel, None, &mut handler).await {
+        Ok(_) | Err(WireError::Cancelled) => Ok(()),
         Err(WireError::Failed(err)) => Err(VoiceSessionError::Wire(err)),
     }
 }

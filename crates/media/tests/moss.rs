@@ -83,6 +83,8 @@ async fn a_call_over_a_real_socket_sets_up_plays_and_reports_receipts() {
                 | Effect::InputTranscript { .. }
                 | Effect::OutputTranscript { .. }
                 | Effect::Warning { .. }
+                | Effect::SpeechStarted
+                | Effect::ResponseEnded { .. }
                 | Effect::Closing { .. } => {}
             }
         }

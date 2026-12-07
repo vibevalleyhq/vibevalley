@@ -702,6 +702,12 @@ crate::wire_types! {
     }
 
     #[derive(Default)]
+    pub struct HostVoiceSayPayload {
+        pub id: Option<String>,
+        pub text: String,
+    }
+
+    #[derive(Default)]
     pub struct HostPlayAudioPayload {
         pub path: String,
         pub position: Option<f64>,
@@ -1066,7 +1072,22 @@ pub enum HostLiveVoicePhase {
     Idle,
     Connecting,
     Live,
+    Reconnecting,
     Stopping,
+}
+
+/// Real-time conversational turn sub-state during an active live voice call.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-gen", derive(TS))]
+#[serde(rename_all = "camelCase")]
+pub enum HostLiveVoiceTurnPhase {
+    #[default]
+    Idle,
+    Listening,
+    UserSpeaking,
+    Thinking,
+    AssistantSpeaking,
+    Delegating,
 }
 
 /// Snapshot returned by `host.voice*` bridge operations.
@@ -1081,6 +1102,12 @@ pub struct HostLiveVoiceState {
     pub problem: Option<String>,
     pub heard: String,
     pub said: String,
+    #[serde(default)]
+    pub turn_phase: HostLiveVoiceTurnPhase,
+    #[serde(default)]
+    pub reconnect_attempt: u32,
+    #[serde(default)]
+    pub mic_silent_warning: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "ts-gen", ts(optional))]
     pub trajectory: Option<crate::SessionTrajectoryProjection>,
@@ -1489,6 +1516,8 @@ pub enum HostOp {
     VoiceStop(HostIdPayload),
     #[serde(rename = "host.voiceMute")]
     VoiceMute(HostVoiceMutePayload),
+    #[serde(rename = "host.voiceSay")]
+    VoiceSay(HostVoiceSayPayload),
     #[serde(rename = "host.playAudio")]
     PlayAudio(HostPlayAudioPayload),
     #[serde(rename = "host.playSound")]
@@ -1579,6 +1608,7 @@ impl HostOp {
             HostOp::VoiceStart(_) => "host.voiceStart",
             HostOp::VoiceStop(_) => "host.voiceStop",
             HostOp::VoiceMute(_) => "host.voiceMute",
+            HostOp::VoiceSay(_) => "host.voiceSay",
             HostOp::PlayAudio(_) => "host.playAudio",
             HostOp::PlaySound(_) => "host.playSound",
             HostOp::StopAudio => "host.stopAudio",
@@ -1658,6 +1688,7 @@ impl HostOp {
             "host.voiceStart" => decode("voiceStart", optional_object(payload), HostOp::VoiceStart),
             "host.voiceStop" => decode("voiceStop", optional_object(payload), HostOp::VoiceStop),
             "host.voiceMute" => decode_msg("voiceMute requires a boolean muted value", payload, HostOp::VoiceMute),
+            "host.voiceSay" => decode_msg("voiceSay requires a text value", payload, HostOp::VoiceSay),
             "host.playAudio" => decode_msg("playAudio requires a file path", payload, HostOp::PlayAudio),
             "host.playSound" => decode("playSound", payload, HostOp::PlaySound),
             "host.stopAudio" => expect_empty(&payload).map(|()| HostOp::StopAudio),
@@ -1753,6 +1784,7 @@ crate::typescript::module! {
     HostSaveFilePayload,
     HostIdPayload,
     HostVoiceMutePayload,
+    HostVoiceSayPayload,
     HostPlayAudioPayload,
     HostPlaySoundPayload,
     HostReadFilePayload,
@@ -1790,6 +1822,7 @@ crate::typescript::module! {
     HostVideoExportMp4Payload,
     HostVideoExportResult,
     HostLiveVoicePhase,
+    HostLiveVoiceTurnPhase,
     HostLiveVoiceState,
     HostAsrPhase,
     HostAsrState,

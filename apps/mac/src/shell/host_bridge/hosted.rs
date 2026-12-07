@@ -1,6 +1,7 @@
 use gpui::{AppContext as _, Context, Entity, Subscription, Window};
+use vibevalley_workspace::{ProjectId, TabId};
 
-use crate::hosted::{HostedEvent, HostedView};
+use crate::hosted::{Action, HostedEvent, HostedView};
 use crate::platform::theme::Ui;
 
 use super::super::projects::{CHAT_PANE_VIEW, FILES_PANE_VIEW, SidebarTopics};
@@ -8,8 +9,20 @@ use super::super::{Shell, should_start_sidebar};
 use crate::shell::overlays::inspector::{SIDEBAR_KEEP_ALIVE, SurfaceSyncDecision, surface_sync_decision};
 
 impl Shell {
-    pub(in crate::shell) fn subscribe_hosted(&mut self, view: &Entity<HostedView>, window: &mut Window, cx: &mut Context<Self>) -> Subscription {
+    /// Subscribes a workspace pane's hosted view so pane-scoped actions (such as `BindChatSession`)
+    /// always resolve against the owning `(pid, pane_tab_id)` instead of scanning across projects.
+    pub(in crate::shell) fn subscribe_pane_hosted(
+        &mut self,
+        pid: ProjectId,
+        pane_tab_id: TabId,
+        view: &Entity<HostedView>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Subscription {
         cx.subscribe_in(view, window, move |this, view, event: &HostedEvent, window, cx| match event {
+            HostedEvent::Action(Action::BindChatSession { session_id, runtime, .. }) => {
+                this.bind_chat_session_in(Some(pid), pane_tab_id, session_id.clone(), runtime.clone(), cx);
+            }
             HostedEvent::Action(a) => this.on_action(a.clone(), window, cx),
             HostedEvent::HostCall { op, reply } => this.host_call(op.clone(), reply.clone(), window, cx),
             HostedEvent::Ready => {

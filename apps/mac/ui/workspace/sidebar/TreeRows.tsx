@@ -41,10 +41,6 @@ function SessionRow(props: { session: RepoSessionItem; ctx: SidebarTreeCtx }) {
   const tabMenuDangerClass = "h-7 flex-row items-center gap-2 rounded-md px-2 hover:bg-bad-soft focus:bg-bad-soft";
 
   const openSession = () => {
-    if (props.session.tabId !== undefined) {
-      act({ type: "activate_tab", path: props.session.tabProjectPath ?? props.session.path, tab_id: props.session.tabId });
-      return;
-    }
     act({
       type: "new_chat_at",
       path: props.session.path,
@@ -146,6 +142,14 @@ function SessionRow(props: { session: RepoSessionItem; ctx: SidebarTreeCtx }) {
           <MenuItem testID={`sidebar-session-menu-copy-${props.session.id}`} onSelect={() => void Clipboard.writeText(props.session.path)} class={menuRowClass}>
             <Icon name="copy" size={13} tone="muted" />
             <Text class="text-sm text-ink">{t("web.shell.sidebar.copyPath")}</Text>
+          </MenuItem>
+          <MenuItem
+            testID={`sidebar-session-menu-copy-id-${props.session.id}`}
+            onSelect={() => void Clipboard.writeText(props.session.id)}
+            class={menuRowClass}
+          >
+            <Icon name="copy" size={13} tone="muted" />
+            <Text class="text-sm text-ink">{`ID: ${props.session.id}`}</Text>
           </MenuItem>
           <If when={props.session.tabId !== undefined}>
             <MenuSeparator class={menuSeparatorClass} />
@@ -291,26 +295,6 @@ export function RepoNodeRow(props: { repo: RepoNode; parentHint?: string | undef
                     act({ type: "new_chat_at", path: props.repo.path });
                   }}
                 />
-                <ShellIconButton
-                  compact
-                  testID={`sidebar-new-term-repo-${props.repo.name}`}
-                  icon="terminal"
-                  size={12}
-                  label={t("web.shell.sidebar.newTerminalHere")}
-                  onPress={() => act({ type: "new_terminal_at", path: props.repo.path })}
-                />
-                <If when={props.repo.projectId !== undefined && !props.repo.vibevalley}>
-                  <ShellIconButton
-                    compact
-                    icon="close"
-                    size={11}
-                    label={t("web.shell.sidebar.closeFolder", { name: props.repo.name })}
-                    onPress={() => {
-                      if (props.ctx.hoveredKey() === rowKey()) props.ctx.setHoveredKey(null);
-                      act({ type: "close_project", id: props.repo.projectId! });
-                    }}
-                  />
-                </If>
               </If>
             </View>
           </View>

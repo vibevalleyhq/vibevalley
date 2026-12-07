@@ -9,6 +9,7 @@
 pub mod m20261203_000001_baseline;
 pub mod m20261206_000001_split_issue_refining;
 pub mod m20261206_000002_platform_spine_and_session_inbox;
+pub mod m20261207_000001_issue_comment_mentions;
 
 use v_db::{DbBackendKind, SqlMigration, SqlPool, exec_raw_sql};
 
@@ -21,6 +22,7 @@ pub const MIGRATIONS: &[SqlMigration] = &[
     m20261203_000001_baseline::MIGRATION,
     m20261206_000001_split_issue_refining::MIGRATION,
     m20261206_000002_platform_spine_and_session_inbox::MIGRATION,
+    m20261207_000001_issue_comment_mentions::MIGRATION,
 ];
 
 async fn sqlite_has_column(pool: &SqlPool, table: &str, column: &str) -> DbResult<bool> {
@@ -81,6 +83,9 @@ pub async fn up(pool: &SqlPool) -> DbResult<Vec<&'static str>> {
             && !sqlite_has_table(pool, "session_mailbox").await?;
         if spine_ready {
             mark_sqlite_migration_applied(pool, m20261206_000002_platform_spine_and_session_inbox::VERSION).await?;
+        }
+        if sqlite_has_column(pool, "issue_comment", "mentions").await? {
+            mark_sqlite_migration_applied(pool, m20261207_000001_issue_comment_mentions::VERSION).await?;
         }
     }
 

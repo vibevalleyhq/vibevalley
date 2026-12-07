@@ -17,6 +17,7 @@ pub type VoiceBoxFuture<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum LiveVoiceOutbound {
     Commentary { event_id: String, content: String },
+    ContextUpdate { event_id: String, content: String },
     ToolAnswer { call_id: String, output: String, is_error: bool },
     Delegation(crate::moss::OutboundFrame),
 }

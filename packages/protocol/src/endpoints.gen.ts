@@ -631,6 +631,7 @@ export interface OpTypes {
   readonly "host.voiceStart": { readonly input: T.HostIdPayload; readonly result: T.HostLiveVoiceState };
   readonly "host.voiceStop": { readonly input: T.HostIdPayload; readonly result: T.HostLiveVoiceState };
   readonly "host.voiceMute": { readonly input: T.HostVoiceMutePayload; readonly result: T.HostLiveVoiceState };
+  readonly "host.voiceSay": { readonly input: T.HostVoiceSayPayload; readonly result: T.HostLiveVoiceState };
   readonly "host.playAudio": { readonly input: T.HostPlayAudioPayload; readonly result: undefined };
   readonly "host.playSound": { readonly input: T.HostPlaySoundPayload; readonly result: undefined };
   readonly "host.stopAudio": { readonly input: undefined; readonly result: undefined };

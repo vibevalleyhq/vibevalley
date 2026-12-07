@@ -284,7 +284,6 @@
     "hide": "藏起来",
     "peek": "看一眼"
   },
-  "big": "{n} 万",
   "file": {
     "pdf": "PDF · 在新标签页里看",
     "remove": "去掉 {name}"

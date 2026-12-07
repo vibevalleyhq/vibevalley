@@ -87,7 +87,7 @@ pub(crate) async fn open_board_stack(
     ))
     .await
     .map_err(|e| failed("the runtime")(&e))?;
-    let board = Box::pin(Board::with_storage(
+    let board = Box::pin(crate::orchestration::open_runtime_board(
         ctx.clone(),
         runtime.clone(),
         opened,

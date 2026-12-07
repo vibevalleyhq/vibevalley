@@ -280,6 +280,14 @@ inbox = "L3"
 orchestration = "L4"
 
 [[guard.rules]]
+id = "issue-domain-no-agent-runtime"
+in = ["crates/server/src/issue/**/*.rs"]
+skip_tests = false
+patterns = ["crate::agent::", "crate::runtime::", "crate::orchestration::", "v_agent::", "v_oar::"]
+message = "Issue domain (`crates/server/src/issue/`) must not import agent, runtime, session, or orchestration layers (#259)"
+fix = "Keep `crates/server/src/issue/` pure work-item logic behind `IssueExecutionPort` and `OutboxEvent`; place runtime adapters and dispatch policies in L4 `crates/server/src/orchestration/`."
+
+[[guard.rules]]
 id = "gpui-only-in-v-gpui-and-desktop"
 in = ["v/**/Cargo.toml", "crates/**/Cargo.toml"]
 exclude = ["v/gpui/Cargo.toml"]

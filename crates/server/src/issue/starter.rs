@@ -90,7 +90,6 @@ mod tests {
     use std::sync::Arc;
     use std::time::Duration;
 
-    use v_oar::Registry;
     use vibevalley_protocol::{IssueStatus, Locale};
 
     use crate::context::Context;
@@ -99,7 +98,7 @@ mod tests {
     async fn open_test_board() -> (tempfile::TempDir, Arc<Context>, Arc<Board>) {
         let dir = tempfile::tempdir().unwrap();
         let ctx = Context::test_in(dir.path()).await;
-        let board = Board::open_standalone(ctx.clone(), Arc::new(Registry::new()), BoardConfig::under(dir.path()))
+        let board = Board::open_work_item_board(ctx.clone(), BoardConfig::under(dir.path()), None, None)
             .await
             .unwrap();
         (dir, ctx, board)

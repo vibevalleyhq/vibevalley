@@ -259,21 +259,19 @@ test("workspace sidebar renders 2-level Project -> Sessions tree without file/te
   expect(app.texts()).not.toContain("Other folders");
 
   host.clearActs();
-  // Clicking an open session focuses its tab; clicking a non-open persisted session opens it with session_id.
+  // Clicking any session row (open or persisted) routes by session_id + runtime + path so colliding tab ids can never mis-route.
   await app.press("text:Fix trajectory white void");
-  expect(host.acts).toContainEqual({ type: "activate_tab", path: "/work/vibevalley", tab_id: 103 });
+  expect(host.acts).toContainEqual({ type: "new_chat_at", path: "/work/vibevalley", runtime: "antigravity", session_id: "sess-a" });
   await app.press("text:Audit sidebar model");
   expect(host.acts).toContainEqual({ type: "new_chat_at", path: "/work/vibevalley", runtime: "claude", session_id: "sess-b" });
 
-  // Hovering a project row exposes direct + (new session) and >_ (new terminal) buttons.
+  // Hovering a project row exposes a single + (new session) button.
   host.clearActs();
   await app.hover("text:vibevalley");
   expect(app.count("id:sidebar-new-chat-repo-vibevalley")).toBe(1);
-  expect(app.count("id:sidebar-new-term-repo-vibevalley")).toBe(1);
+  expect(app.count("id:sidebar-new-term-repo-vibevalley")).toBe(0);
   await app.press("id:sidebar-new-chat-repo-vibevalley");
   expect(host.acts).toContainEqual({ type: "new_chat_at", path: "/work/vibevalley" });
-  await app.press("id:sidebar-new-term-repo-vibevalley");
-  expect(host.acts).toContainEqual({ type: "new_terminal_at", path: "/work/vibevalley" });
 
   await app.press("text:notes");
   expect(host.acts).toContainEqual({ type: "activate_path", path: "/tmp/notes" });
@@ -300,6 +298,58 @@ test("workspace sidebar renders 2-level Project -> Sessions tree without file/te
   expect(app.texts()).not.toContain("Fix trajectory white void");
   await app.press(`label:${t("web.shell.sidebar.expandCurrent")}`);
   expect(app.texts()).toContain("Fix trajectory white void");
+});
+
+test("regression: Sidebar keeps project order stable when clicking an unopened repo or auto-mounting a folder", async () => {
+  let repos = [
+    { name: "alpha", path: "/work/alpha", git: true, external: false, branch: "main", maxSessions: 4, pullRequest: { available: false, reason: "" } },
+    { name: "gamma", path: "/work/gamma", git: true, external: false, branch: "feat/g", maxSessions: 4, pullRequest: { available: false, reason: "" } },
+  ];
+  const host = workspaceHost({ view: "sidebar" }, { "repo.list": () => repos });
+  const app = await open("../ShellApp.story.tsx", {
+    width: 280,
+    height: 760,
+    colorScheme: "light",
+    platform: "macos",
+    host: host.options,
+  });
+  await host.pump(app);
+  await host.pushFrame(app, "slice:board", sampleBoardSlice([], 1));
+  await host.pushFrame(app, "slice:sessions", { seq: 1, sessions: [], machines: [] });
+  await host.pushFrame(app, "rail", {
+    panel: "files",
+    projects: [{ id: 1, name: "beta", path: "/work/beta", initials: "B", active: false, attention: false, terminals: 0, branch: "dev", tabs: [] }],
+  });
+
+  const repoOrder = () => {
+    const texts = app.texts();
+    return ["alpha", "beta", "gamma"].map((name) => texts.indexOf(name));
+  };
+  const before = repoOrder();
+  expect(before[0]).toBeGreaterThanOrEqual(0);
+  expect(before[0]).toBeLessThan(before[1]);
+  expect(before[1]).toBeLessThan(before[2]);
+  // Unopened repo already displays its branch from RepoSummary without waiting for a click.
+  expect(app.texts()).toContain("feat/g");
+
+  // Simulate clicking gamma (opens into rail.projects) and auto-mounting beta (flips vibevalley false -> true).
+  repos = [
+    ...repos,
+    { name: "beta", path: "/work/beta", git: true, external: true, branch: "dev", maxSessions: 4, pullRequest: { available: false, reason: "" } },
+  ];
+  await host.pushFrame(app, "rail", {
+    panel: "files",
+    projects: [
+      { id: 1, name: "beta", path: "/work/beta", initials: "B", active: false, attention: false, terminals: 0, branch: "dev", tabs: [] },
+      { id: 2, name: "gamma", path: "/work/gamma", initials: "G", active: true, attention: false, terminals: 0, branch: "feat/g", tabs: [] },
+    ],
+  });
+  await app.host.send("repos-changed", null);
+  await host.pump(app);
+
+  const after = repoOrder();
+  expect(after[0]).toBeLessThan(after[1]);
+  expect(after[1]).toBeLessThan(after[2]);
 });
 
 test("workspace sidebar header toggles collapse and demotes worktrees to inline session branch badges", async () => {

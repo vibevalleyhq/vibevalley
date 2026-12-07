@@ -1,13 +1,37 @@
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use gpui::{Context, Focusable as _, Window};
 use serde_json::json;
-use vibevalley_workspace::{DiffSpec, PaneKind, ProjectId};
+use vibevalley_workspace::{DiffSpec, PaneKind, ProjectId, TabId, TerminalHandle, Workspace};
 
 use crate::hosted::Action;
 
-use super::super::projects::SidebarTopics;
+use super::super::projects::{SidebarTopics, paths_equal_normalized};
 use super::super::{NativeRoute, Shell};
+
+/// Resolves the project owning `(path, tab_id)` without letting per-project `TabId` collisions
+/// hijack another project's tab.
+pub(in crate::shell) fn resolve_project_for_tab<T: TerminalHandle>(ws: &Workspace<T>, path: &Path, tab_id: TabId) -> Option<ProjectId> {
+    if !path.as_os_str().is_empty() {
+        if let Some(pid) = ws
+            .projects()
+            .iter()
+            .find(|p| paths_equal_normalized(p.root(), path) && p.layout.tab(tab_id).is_some())
+            .map(|p| p.id())
+        {
+            return Some(pid);
+        }
+        return None;
+    }
+    if let Some(active_id) = ws.active_id()
+        && ws.project(active_id).is_some_and(|p| p.layout.tab(tab_id).is_some())
+    {
+        return Some(active_id);
+    }
+    let mut matches = ws.projects().iter().filter(|p| p.layout.tab(tab_id).is_some()).map(|p| p.id());
+    let first = matches.next()?;
+    matches.next().is_none().then_some(first)
+}
 
 impl Shell {
     pub fn on_action(&mut self, action: Action, window: &mut Window, cx: &mut Context<Self>) {
@@ -40,7 +64,7 @@ impl Shell {
             Action::Call { op, .. } => tracing::warn!(op = %op, "host call reached the shell without a reply handle"),
             Action::ActivatePath { path } => self.activate_path(PathBuf::from(path), window, cx, |_, _, _| {}),
             Action::ActivateTab { path, tab_id } => {
-                if let Some(owner_id) = self.workspace.ws.projects().iter().find_map(|p| p.layout.tab(tab_id).map(|_| p.id())) {
+                if let Some(owner_id) = resolve_project_for_tab(&self.workspace.ws, Path::new(&path), tab_id) {
                     self.show_workspace(cx);
                     self.activate_project(owner_id, window, cx);
                     if let Some(p) = self.workspace.ws.project_mut(owner_id) {
@@ -48,8 +72,11 @@ impl Shell {
                     }
                     self.layout_changed(window, cx);
                 } else {
-                    self.activate_path(PathBuf::from(path), window, cx, move |s, window, cx| {
-                        if let Some(p) = s.workspace.ws.active_mut() {
+                    self.with_project_at(PathBuf::from(path), window, cx, move |s, id, window, cx| {
+                        let Ok(id) = id else { return };
+                        s.show_workspace(cx);
+                        s.activate_project(id, window, cx);
+                        if let Some(p) = s.workspace.ws.project_mut(id) {
                             p.layout.activate(tab_id);
                         }
                         s.layout_changed(window, cx);
@@ -57,10 +84,14 @@ impl Shell {
                 }
             }
             Action::CloseTabAt { path, tab_id } => {
-                if let Some(owner_id) = self.workspace.ws.projects().iter().find_map(|p| p.layout.tab(tab_id).map(|_| p.id())) {
+                if let Some(owner_id) = resolve_project_for_tab(&self.workspace.ws, Path::new(&path), tab_id) {
                     self.close_tab_in(owner_id, tab_id, false, window, cx);
                 } else {
-                    self.activate_path(PathBuf::from(path), window, cx, move |s, window, cx| s.close_tab(tab_id, window, cx));
+                    self.with_project_at(PathBuf::from(path), window, cx, move |s, id, window, cx| {
+                        if let Ok(id) = id {
+                            s.close_tab_in(id, tab_id, false, window, cx);
+                        }
+                    });
                 }
             }
             Action::NewTerminalAt { path } => self.open_terminal_at(PathBuf::from(path), None, None, window, cx, |_| {}),

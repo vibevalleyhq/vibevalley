@@ -1,11 +1,98 @@
 use std::path::PathBuf;
 
 use gpui::{AppContext as _, Context, Window};
-use vibevalley_workspace::{PaneKind, ProjectId, TabId};
+use vibevalley_workspace::{PaneKind, ProjectId, TabId, TerminalHandle, Workspace};
 
 use super::super::Shell;
 use super::super::projects::SidebarTopics;
 use super::policy::resolve_project_directory;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(in crate::shell) struct BindChatOutcome {
+    pub project_id: ProjectId,
+    pub layout_dirty: bool,
+    pub sid_changed: bool,
+}
+
+/// Binds a chat tab's persisted `session_id` and `runtime` inside `ws`.
+///
+/// When `project_id` is supplied (the pane's owning project), only that project is touched so
+/// per-project `TabId` values (`1, 2, ...`) can never collide and overwrite another project's tab.
+/// When `project_id` is `None`, the active project is checked first; otherwise binding succeeds
+/// only if a single project uniquely owns a chat tab with `tab_id`.
+pub(in crate::shell) fn bind_chat_session_in_workspace<T: TerminalHandle>(
+    ws: &mut Workspace<T>,
+    project_id: Option<ProjectId>,
+    tab_id: TabId,
+    session_id: &str,
+    runtime: Option<&str>,
+) -> Option<BindChatOutcome> {
+    let target_pid = match project_id {
+        Some(pid) => ws
+            .project(pid)
+            .and_then(|p| p.layout.tab(tab_id))
+            .filter(|t| matches!(t.kind, PaneKind::Chat { .. }))
+            .map(|_| pid)?,
+        None => {
+            if let Some(active_id) = ws.active_id()
+                && ws
+                    .project(active_id)
+                    .and_then(|p| p.layout.tab(tab_id))
+                    .is_some_and(|t| matches!(t.kind, PaneKind::Chat { .. }))
+            {
+                active_id
+            } else {
+                let mut matches = ws
+                    .projects()
+                    .iter()
+                    .filter_map(|p| p.layout.tab(tab_id).filter(|t| matches!(t.kind, PaneKind::Chat { .. })).map(|_| p.id()));
+                let first = matches.next()?;
+                if matches.next().is_some() {
+                    tracing::warn!(tab_id, session_id, "refusing ambiguous cross-project bind_chat_session without project_id");
+                    return None;
+                }
+                first
+            }
+        }
+    };
+
+    let project = ws.project_mut(target_pid)?;
+    let vibevalley_workspace::Tab {
+        kind: PaneKind::Chat {
+            session_id: cur_sid,
+            runtime: cur_rt,
+            title: cur_title,
+            ..
+        },
+        ..
+    } = project.layout.tab_mut(tab_id)?
+    else {
+        return None;
+    };
+
+    let mut layout_dirty = false;
+    let mut sid_changed = false;
+    if *cur_sid != session_id {
+        *cur_sid = session_id.to_owned();
+        layout_dirty = true;
+        sid_changed = true;
+        if session_id.is_empty() {
+            *cur_title = None;
+        }
+    }
+    if let Some(rt) = runtime.map(str::trim).filter(|r| !r.is_empty())
+        && *cur_rt != rt
+    {
+        *cur_rt = rt.to_owned();
+        layout_dirty = true;
+    }
+
+    Some(BindChatOutcome {
+        project_id: target_pid,
+        layout_dirty,
+        sid_changed,
+    })
+}
 
 impl Shell {
     pub fn new_chat(&mut self, runtime: Option<String>, window: &mut Window, cx: &mut Context<Self>) {
@@ -131,67 +218,44 @@ impl Shell {
     }
 
     pub(in crate::shell) fn bind_chat_session(&mut self, tab_id: TabId, session_id: String, runtime: Option<String>, cx: &mut Context<Self>) {
+        self.bind_chat_session_in(None, tab_id, session_id, runtime, cx);
+    }
+
+    pub(in crate::shell) fn bind_chat_session_in(
+        &mut self,
+        project_id: Option<ProjectId>,
+        tab_id: TabId,
+        session_id: String,
+        runtime: Option<String>,
+        cx: &mut Context<Self>,
+    ) {
         let session_id = session_id.trim().to_string();
-        let mut target_pid = None;
-        let mut layout_dirty = false;
-        let mut sid_changed = false;
-        let ids: Vec<ProjectId> = self.workspace.ws.projects().iter().map(|p| p.id()).collect();
-        for pid in ids {
-            let Some(project) = self.workspace.ws.project_mut(pid) else { continue };
-            let Some(vibevalley_workspace::Tab {
-                kind:
-                    PaneKind::Chat {
-                        session_id: cur_sid,
-                        runtime: cur_rt,
-                        title: cur_title,
-                        ..
-                    },
-                ..
-            }) = project.layout.tab_mut(tab_id)
-            else {
-                continue;
-            };
-            target_pid = Some(pid);
-            if *cur_sid != session_id {
-                *cur_sid = session_id.clone();
-                layout_dirty = true;
-                sid_changed = true;
-                if session_id.is_empty() {
-                    *cur_title = None;
-                }
-            }
-            if let Some(rt) = runtime.filter(|r| !r.trim().is_empty())
-                && *cur_rt != rt
-            {
-                *cur_rt = rt;
-                layout_dirty = true;
-            }
-            break;
+        let Some(outcome) = bind_chat_session_in_workspace(&mut self.workspace.ws, project_id, tab_id, &session_id, runtime.as_deref()) else {
+            return;
+        };
+        let pid = outcome.project_id;
+        if session_id.is_empty() {
+            self.workspace.chat_statuses.remove(&(pid, tab_id));
         }
-        if let Some(pid) = target_pid {
-            if session_id.is_empty() {
-                self.workspace.chat_statuses.remove(&(pid, tab_id));
+        if outcome.sid_changed {
+            // Remount any open Trajectory companion tab for this session so it binds the new `session_id`.
+            let traj_tabs: Vec<TabId> = self
+                .workspace
+                .ws
+                .project(pid)
+                .and_then(|p| p.layout.owner_session_of(tab_id))
+                .map(|s| s.companions.iter().filter(|t| matches!(t.kind, PaneKind::Trajectory)).map(|t| t.id).collect())
+                .unwrap_or_default();
+            for traj_tab in traj_tabs {
+                self.workspace.panes.remove(&(pid, traj_tab));
             }
-            if sid_changed {
-                // Remount any open Trajectory companion tab for this session so it binds the new `session_id`.
-                let traj_tabs: Vec<TabId> = self
-                    .workspace
-                    .ws
-                    .project(pid)
-                    .and_then(|p| p.layout.owner_session_of(tab_id))
-                    .map(|s| s.companions.iter().filter(|t| matches!(t.kind, PaneKind::Trajectory)).map(|t| t.id).collect())
-                    .unwrap_or_default();
-                for traj_tab in traj_tabs {
-                    self.workspace.panes.remove(&(pid, traj_tab));
-                }
-                self.reconcile_chat_statuses_quiet(cx);
-            }
-            if layout_dirty {
-                self.schedule_save(cx);
-            }
-            self.push_sidebar(cx);
-            cx.notify();
+            self.reconcile_chat_statuses_quiet(cx);
         }
+        if outcome.layout_dirty {
+            self.schedule_save(cx);
+        }
+        self.push_sidebar(cx);
+        cx.notify();
     }
 
     /// Projects `chat_statuses` (working/ready, pending-approval attention, runtime, title) for every

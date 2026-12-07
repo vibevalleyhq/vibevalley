@@ -21,14 +21,14 @@ pub(crate) struct TerminalHookMenuModel {
 }
 
 impl Shell {
-    pub(crate) fn terminal_hook_status_for_tab(&self, tab: &vibevalley_workspace::Tab, cx: &gpui::App) -> v_gpui::terminal::TerminalHookStatus {
+    pub(crate) fn terminal_hook_status_for_tab(&self, pid: ProjectId, tab: &vibevalley_workspace::Tab, cx: &gpui::App) -> v_gpui::terminal::TerminalHookStatus {
         let PaneKind::Terminal { terminal_id, hooks, .. } = &tab.kind else {
             return v_gpui::terminal::TerminalHookStatus::default();
         };
         if let Some(slot) = self.workspace.terminals.get(terminal_id) {
             return slot.view.read(cx).hook_status();
         }
-        let workspace_root = self.workspace.ws.projects().iter().find(|p| p.layout.tab(tab.id).is_some()).map(|p| p.root());
+        let workspace_root = self.workspace.ws.project(pid).map(|p| p.root());
         let resolved = self.workspace.terminal_hooks.resolve_for_tab(workspace_root, hooks);
         v_gpui::terminal::TerminalHookStatus::from_resolved(&resolved, &resolved)
     }
@@ -45,7 +45,7 @@ impl Shell {
             .filter(|s| !s.is_empty())
             .unwrap_or_else(|| project.info.name.clone());
         let resolved = self.workspace.terminal_hooks.resolve_for_tab(Some(root), hooks);
-        let status = self.terminal_hook_status_for_tab(tab, cx);
+        let status = self.terminal_hook_status_for_tab(pid, tab, cx);
         let entries = self
             .workspace
             .terminal_hooks

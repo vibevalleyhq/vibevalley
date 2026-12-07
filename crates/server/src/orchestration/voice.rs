@@ -3,8 +3,11 @@
 //! [`Orchestrator`] call briefings / ASR transcript polish, implementing
 //! [`LiveVoicePort`] for [`crate::gateway::api::GatewayPorts`].
 
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Weak};
 use std::time::Duration;
+
+use v_core::sync::Mutex;
 
 use vibevalley_protocol::{ApiError, DEFAULT_ORCHESTRATOR, VoiceCall, VoiceGrant};
 
@@ -26,6 +29,8 @@ pub struct VoiceWorkflow {
     chat: Arc<Chat>,
     orchestrator: Arc<Orchestrator>,
     voice_host: Arc<VoiceAgentHost>,
+    in_whiteboard_call: AtomicBool,
+    last_pushed_viewport: Mutex<Option<(String, Vec<String>)>>,
 }
 
 impl VoiceWorkflow {
@@ -38,11 +43,47 @@ impl VoiceWorkflow {
             chat,
             orchestrator,
             voice_host,
+            in_whiteboard_call: AtomicBool::new(false),
+            last_pushed_viewport: Mutex::new(None),
         })
     }
 
     pub fn set_viewport_context(&self, ctx: Option<VoiceViewportContext>) {
+        let summary = ctx
+            .as_ref()
+            .filter(|c| !c.note_id.trim().is_empty())
+            .map(|c| (c.note_id.clone(), c.title.clone(), c.selected_ids.clone(), c.selected_labels.clone()));
         self.voice_host.set_viewport_context(ctx);
+        let Some((note_id, title, selected_ids, selected_labels)) = summary else {
+            return;
+        };
+        let key = (note_id.clone(), selected_ids.clone());
+        let changed = {
+            let mut prev = self.last_pushed_viewport.lock();
+            if prev.as_ref() == Some(&key) {
+                false
+            } else {
+                *prev = Some(key);
+                true
+            }
+        };
+        if changed {
+            let board = if title.trim().is_empty() { note_id.as_str() } else { title.trim() };
+            let selection = if selected_ids.is_empty() {
+                "none".to_owned()
+            } else if selected_labels.is_empty() {
+                selected_ids.join(", ")
+            } else {
+                selected_ids
+                    .iter()
+                    .zip(selected_labels.iter())
+                    .map(|(id, lbl)| if lbl.trim().is_empty() { id.clone() } else { format!("{id} ({lbl})") })
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            };
+            let patch = format!("[Active whiteboard context updated] board=\"{board}\" noteId={note_id} selected=[{selection}]");
+            let _ = self.voice.push_context(&patch);
+        }
     }
 
     pub fn voice(&self) -> &Arc<Voice> {
@@ -63,6 +104,8 @@ impl VoiceWorkflow {
     }
 
     pub fn stop(&self, agent: &str) -> Result<(), ApiError> {
+        self.in_whiteboard_call.store(false, Ordering::Release);
+        *self.last_pushed_viewport.lock() = None;
         self.voice.stop(agent)
     }
 
@@ -88,7 +131,16 @@ impl VoiceWorkflow {
             .viewport_context()
             .filter(|ctx| !ctx.note_id.trim().is_empty())
             .map(|ctx| (ctx.note_id, ctx.title));
-        let (mut line, mut tool_rx) = self.voice.moss_line(self.voice_host.tool_specs(), whiteboard)?;
+        let is_wb = whiteboard.is_some();
+        self.in_whiteboard_call.store(is_wb, Ordering::Release);
+        // Scope tool specs to the active scene so non-whiteboard calls are never polluted with whiteboard tools.
+        let tool_specs = self
+            .voice_host
+            .tool_specs()
+            .into_iter()
+            .filter(|spec| is_wb || !spec.name.starts_with("whiteboard_"))
+            .collect();
+        let (mut line, mut tool_rx) = self.voice.moss_line(tool_specs, whiteboard)?;
         line.attach_delegation(self.voice_host.delegation_options())?;
         let workflow = self.clone();
         self.ctx.spawn("voice.moss_tools", async move {
@@ -143,6 +195,10 @@ impl VoiceWorkflow {
 
     fn heard_background(self: &Arc<Self>, agent: &str, text: &str, send_key: Option<&str>) -> Result<(), ApiError> {
         self.voice.active_call_greeting(agent)?;
+        // Keep whiteboard brainstorming utterances inside the live trajectory instead of flooding the default chat channel.
+        if self.in_whiteboard_call.load(Ordering::Acquire) {
+            return Ok(());
+        }
         let wf = self.clone();
         let text = text.to_string();
         let send_key = send_key.unwrap_or("").to_string();
@@ -186,6 +242,9 @@ impl VoiceWorkflow {
 
     fn said_background(self: &Arc<Self>, agent: &str, text: &str) -> Result<(), ApiError> {
         self.voice.active_call_greeting(agent)?;
+        if self.in_whiteboard_call.load(Ordering::Acquire) {
+            return Ok(());
+        }
         let wf = self.clone();
         let agent = agent.to_string();
         let text = text.to_string();

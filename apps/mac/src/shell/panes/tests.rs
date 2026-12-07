@@ -222,3 +222,71 @@ fn terminal_hooks_resolution_stays_empty_by_default_and_respects_workspace_and_t
     assert!(cfg.resolve_for_tab(Some(&repo), &tab_disabled).is_empty());
     assert_eq!(cfg.resolve_for_tab(Some(&repo), &Default::default()).active_ids(), vec!["idegraph"]);
 }
+
+#[derive(Clone)]
+struct FakeTerm;
+
+impl vibevalley_workspace::TerminalHandle for FakeTerm {
+    fn cwd(&self) -> Option<std::path::PathBuf> {
+        None
+    }
+    fn scrollback_text(&self, _max_lines: usize) -> String {
+        String::new()
+    }
+    fn is_alive(&self) -> bool {
+        false
+    }
+    fn kill(&self) {}
+}
+
+fn loaded_project(id: i64, path: &str, name: &str) -> vibevalley_workspace::LoadedProject {
+    vibevalley_workspace::LoadedProject {
+        info: vibevalley_workspace::Project {
+            id,
+            path: std::path::PathBuf::from(path),
+            name: name.into(),
+            position: id,
+            last_opened_ms: 0,
+        },
+        layout: None,
+        terminals: Vec::new(),
+    }
+}
+
+#[test]
+fn regression_bind_chat_session_and_tab_resolution_do_not_collide_across_projects() {
+    use std::path::Path;
+    use vibevalley_workspace::{PaneKind, Workspace};
+
+    use super::super::host_bridge::resolve_project_for_tab;
+    use super::chat::bind_chat_session_in_workspace;
+
+    let mut ws: Workspace<FakeTerm> = Workspace::new();
+    let pid_a = ws.open(loaded_project(1, "/work/alpha", "alpha"));
+    let pid_b = ws.open(loaded_project(2, "/work/beta", "beta"));
+    let tab_a = ws.project(pid_a).unwrap().layout.active_session().unwrap().chat.id;
+    let tab_b = ws.project(pid_b).unwrap().layout.active_session().unwrap().chat.id;
+    // Both projects start with identical per-project TabId (1).
+    assert_eq!(tab_a, tab_b);
+
+    // Binding project A's tab succeeds on project A.
+    let res_a = bind_chat_session_in_workspace(&mut ws, Some(pid_a), tab_a, "sess-alpha", Some("antigravity")).expect("binds A");
+    assert_eq!(res_a.project_id, pid_a);
+
+    // Binding project B's colliding tab_id with project_id=Some(pid_b) must ONLY update B, never overwrite A.
+    let res_b = bind_chat_session_in_workspace(&mut ws, Some(pid_b), tab_b, "sess-beta", Some("claude")).expect("binds B");
+    assert_eq!(res_b.project_id, pid_b);
+
+    let sid_of = |ws: &Workspace<FakeTerm>, pid: i64, tid: u64| match &ws.project(pid).unwrap().layout.tab(tid).unwrap().kind {
+        PaneKind::Chat { session_id, runtime, .. } => (session_id.clone(), runtime.clone()),
+        _ => panic!("expected chat tab"),
+    };
+    assert_eq!(sid_of(&ws, pid_a, tab_a), ("sess-alpha".into(), "antigravity".into()));
+    assert_eq!(sid_of(&ws, pid_b, tab_b), ("sess-beta".into(), "claude".into()));
+
+    // Tab resolution with path must pick the project matching path (even with trailing slash), never the first project.
+    assert_eq!(resolve_project_for_tab(&ws, Path::new("/work/beta"), tab_b), Some(pid_b));
+    assert_eq!(resolve_project_for_tab(&ws, Path::new("/work/beta/"), tab_b), Some(pid_b));
+    assert_eq!(resolve_project_for_tab(&ws, Path::new("/work/alpha"), tab_a), Some(pid_a));
+    assert_eq!(resolve_project_for_tab(&ws, Path::new("/work/other"), tab_a), None);
+}

@@ -1,28 +1,49 @@
-//! Core issue domain types: [`BoardError`], [`BoardConfig`],
-//! [`IssueChange`] state machine transitions, and round-report evaluation helpers.
+//! Core issue domain types: [`BoardError`], [`BoardConfig`], and
+//! [`IssueChange`] state machine transitions.
 
 use std::collections::{HashMap, HashSet};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
-use v_oar::StopReason;
 use vibevalley_core::{Refusal, SliceMask, derive_issues};
 use vibevalley_protocol::{
-    ApiError, Assignment, Conflict, Deliverable, DeliveryReceipt, Execution, Finding, HumanPause, Issue, IssueAnswer, IssueCanceled, IssueMandate, Landing,
-    Millis, Outcome, PullRequest, Question, Session,
+    ApiError, Assignment, Conflict, DeliveryReceipt, Execution, Finding, HumanPause, Issue, IssueAnswer, IssueCanceled, IssueMandate, Landing, Millis,
+    PullRequest, Question, Session,
 };
 
-use crate::agent::runtime::{Report, ReportQuestion, ReportStatus, RuntimeConfig, RuntimeError};
 use crate::service::DbError;
 use crate::service::pull::PullRecord;
 
-/// Configuration for the issue board (aliased to [`RuntimeConfig`]).
-pub type BoardConfig = RuntimeConfig;
+/// Pure work-item configuration for the issue board (zero runtime/agent dependency).
+#[derive(Debug, Clone)]
+pub struct BoardConfig {
+    pub data_dir: PathBuf,
+    pub records_dir: PathBuf,
+    pub repos_dir: Option<PathBuf>,
+    pub space_limit: usize,
+    pub per_repo: usize,
+}
+
+impl BoardConfig {
+    pub fn under(dir: &Path) -> Self {
+        Self {
+            data_dir: dir.to_path_buf(),
+            records_dir: dir.join("records"),
+            repos_dir: None,
+            space_limit: vibevalley_protocol::MAX_RUNNING,
+            per_repo: 3,
+        }
+    }
+}
+
+impl Default for BoardConfig {
+    fn default() -> Self {
+        Self::under(Path::new("."))
+    }
+}
 
 /// Errors returned by [`super::Board`] and [`super::IssueState`].
 #[derive(Debug, thiserror::Error)]
 pub enum BoardError {
-    #[error("durable: {0}")]
-    Durable(#[from] v_agent::durable::Error),
     #[error("no issue {0}")]
     NoIssue(String),
     #[error("move refused: {0:?}")]
@@ -33,8 +54,6 @@ pub enum BoardError {
     NoRoom(String),
     #[error("another VibeValley process holds the board ({0})")]
     Busy(PathBuf),
-    #[error("agent: {0}")]
-    Agent(#[from] v_oar::AgentError),
     #[error("store: {0}")]
     Store(#[from] DbError),
     #[error("{0}")]
@@ -42,18 +61,6 @@ pub enum BoardError {
     /// A refusal already worded for the endpoint.
     #[error("{}", .0.message)]
     Api(ApiError),
-}
-
-impl From<RuntimeError> for BoardError {
-    fn from(err: RuntimeError) -> Self {
-        match err {
-            RuntimeError::Durable(e) => Self::Durable(e),
-            RuntimeError::Agent(e) => Self::Agent(e),
-            RuntimeError::Store(e) => Self::Store(crate::service::DbError::custom(e)),
-            RuntimeError::Other(s) => Self::Other(s),
-            RuntimeError::Api(e) => Self::Api(e),
-        }
-    }
 }
 
 pub type Result<T> = std::result::Result<T, BoardError>;
@@ -323,63 +330,5 @@ impl IssueChange {
                 t.mandate = mandate;
             }
         }
-    }
-}
-
-/// What a work round handed back, from its report or else from what the agent said.
-pub(crate) struct Round {
-    pub outcome: Outcome,
-    pub summary: String,
-    pub questions: Vec<Question>,
-    pub answer: Option<IssueAnswer>,
-    pub delivery_receipt: Option<DeliveryReceipt>,
-}
-
-pub(crate) fn read_round(issue: &Issue, reason: StopReason, report: Option<&Report>, said: &str, asked: &[Question]) -> Round {
-    let outcome = match (&reason, report) {
-        (StopReason::Aborted, _) => Outcome::Interrupted,
-        (StopReason::Error | StopReason::MaxTurns, _) => Outcome::Failed,
-        (StopReason::Completed, Some(r)) if r.status == ReportStatus::Failed => Outcome::Failed,
-        (StopReason::Completed, _) => Outcome::Completed,
-    };
-    let declared = report.map(|r| r.summary.trim().to_string()).filter(|s| !s.is_empty());
-    let summary = declared.unwrap_or_else(|| {
-        let read = vibevalley_core::text::summary_of(said);
-        if !read.is_empty() {
-            read
-        } else if outcome == Outcome::Completed {
-            "Done.".into()
-        } else {
-            "Did not finish.".into()
-        }
-    });
-    let summary = vibevalley_core::text::clip(&summary, 400);
-    let mut questions: Vec<Question> = match report {
-        Some(r) if !r.questions.is_empty() => r.questions.iter().map(ReportQuestion::to_question).collect(),
-        _ => vibevalley_core::text::questions_from_text(said),
-    };
-    questions.extend(asked.iter().cloned());
-    if outcome == Outcome::Completed && questions.is_empty() && report.is_some_and(|r| r.status == ReportStatus::Blocked) {
-        questions.push(Question {
-            question: summary.clone(),
-            options: vec![],
-        });
-    }
-    let questions = vibevalley_core::refine::open_questions(&questions);
-    let answer: Option<IssueAnswer> = report.and_then(|r| r.answer.clone()).or_else(|| {
-        (issue.deliver == Deliverable::Answer && outcome == Outcome::Completed && !said.trim().is_empty()).then(|| IssueAnswer {
-            conclusion: said.trim().to_string(),
-            evidence: vec![],
-            unsure: vec![],
-            next: vec![],
-        })
-    });
-    let delivery_receipt = report.and_then(|r| r.delivery_receipt.clone());
-    Round {
-        outcome,
-        summary,
-        questions,
-        answer,
-        delivery_receipt,
     }
 }

@@ -6,9 +6,9 @@ use serde::Deserialize;
 use serde_json::Value;
 use vibevalley_protocol::{
     ApiError, BizCode, DebugBundleResult, DebugCacheStat, DebugCollabNoteState, DebugGraph, DebugGraphClient, DebugGraphSession, DebugOverrideConfig,
-    DebugOverview, DebugRouteState, DebugRuntimeSummary, DebugSnapshot, DebugStateCache, DebugStateCounts, DebugTimelinePage, DebugTimelineQuery,
-    DebugTrajectoryDetail, DebugTrajectoryExportRequest, DebugTrajectoryExportResult, DebugTrajectoryGetRequest, DebugTrajectoryKind, DebugTrajectorySummary,
-    Issue, Session,
+    DebugOverview, DebugResponsiveness, DebugRouteState, DebugRuntimeSummary, DebugSnapshot, DebugStateCache, DebugStateCounts, DebugTimelinePage,
+    DebugTimelineQuery, DebugTrajectoryDetail, DebugTrajectoryExportRequest, DebugTrajectoryExportResult, DebugTrajectoryGetRequest, DebugTrajectoryKind,
+    DebugTrajectorySummary, Issue, Session,
 };
 
 use super::bundle::{self, BundlePayloads};
@@ -24,6 +24,12 @@ const SNAPSHOT_RECENT_TIMELINE_LIMIT: usize = 16;
 
 #[derive(Debug, Default, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
+struct HostPerfPayload {
+    responsiveness: Option<DebugResponsiveness>,
+}
+
+#[derive(Debug, Default, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
 struct HostDebugPayload {
     routes: Option<DebugRouteState>,
     clients: Vec<DebugGraphClient>,
@@ -32,6 +38,7 @@ struct HostDebugPayload {
     boot_ms: Option<i64>,
     last_frame_ms: Option<f64>,
     caches: Vec<DebugCacheStat>,
+    perf: Option<HostPerfPayload>,
 }
 
 pub struct DebugKit {
@@ -269,6 +276,7 @@ impl DebugKit {
         DebugOverrideConfig,
         DebugGraph,
         DebugStateCache,
+        Option<DebugResponsiveness>,
         super::RuntimeProbeSnapshot,
         super::DebugStateSnapshot,
     ) {
@@ -289,15 +297,16 @@ impl DebugKit {
         let state_cache = self.build_state_cache(&metrics, caches, probe.agent_count, &snap.collab, redactor, prior_redactions);
         let overview = self.build_overview(metrics.active_sessions, active_clients, &mut host, probe.runtimes.clone());
         let routes = host.routes.unwrap_or_else(Self::default_routes);
+        let responsiveness = host.perf.and_then(|p| p.responsiveness);
         let overrides = self.collector.overrides();
-        (overview, routes, overrides, graph, state_cache, probe, snap)
+        (overview, routes, overrides, graph, state_cache, responsiveness, probe, snap)
     }
 
     pub async fn snapshot(&self) -> Result<DebugSnapshot, ApiError> {
         self.ensure_enabled()?;
         let redactor = Redactor::from_setting(&self.setting);
         let mut prior_redactions = 0u32;
-        let (overview, routes, overrides, graph, state_cache, _, _) = self.collect_core_snapshot(&redactor, &mut prior_redactions).await;
+        let (overview, routes, overrides, graph, state_cache, responsiveness, _, _) = self.collect_core_snapshot(&redactor, &mut prior_redactions).await;
         let recent_timeline = self.collector.recent(SNAPSHOT_RECENT_TIMELINE_LIMIT);
         Ok(DebugSnapshot {
             overview,
@@ -306,6 +315,7 @@ impl DebugKit {
             graph,
             state_cache,
             recent_timeline,
+            responsiveness,
         })
     }
 
@@ -408,7 +418,8 @@ impl DebugKit {
         // and every entry passes through the unified Redactor + contains_leak guard.
         let redactor = Redactor::from_setting(&self.setting);
         let mut prior_redactions = 0u32;
-        let (overview, routes, overrides, graph, state_cache, probe, snap) = self.collect_core_snapshot(&redactor, &mut prior_redactions).await;
+        let (overview, routes, overrides, graph, state_cache, _responsiveness, probe, snap) =
+            self.collect_core_snapshot(&redactor, &mut prior_redactions).await;
         let index = trajectory::extract_trajectory_index(&snap.issues, &snap.sessions);
         let timeline = self.collector.all_events();
         let trajectories = trajectory::export_snapshot(

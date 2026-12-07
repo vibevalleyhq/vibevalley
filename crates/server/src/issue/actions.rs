@@ -37,7 +37,6 @@ impl v_core::core::fault::Reportable for BoardError {
             Self::Refused(_) | Self::WordsRequired | Self::NoRoom(_) | Self::Other(_) => ErrorClass::Conflict,
             Self::Busy(_) => ErrorClass::Unavailable,
             Self::Store(err) => err.error_class(),
-            Self::Durable(_) | Self::Agent(_) => ErrorClass::Internal,
             Self::Api(api) => ErrorClass::from_http_status(api.biz_code.meta().status),
         }
     }
@@ -49,8 +48,6 @@ pub(super) fn api(e: BoardError) -> ApiError {
         BoardError::Refused(r) => refused(BizCode::IssueRefused, r.text()),
         BoardError::WordsRequired => refused_t(BizCode::IssueRefused, "server.issue.roundNeedsWords", &[]),
         BoardError::Store(e) => internal(e),
-        BoardError::Durable(e) => internal(e),
-        BoardError::Agent(e) => internal(e),
         BoardError::NoRoom(msg) => refused(BizCode::IssueRefused, format!("no room: {msg}")),
         BoardError::Busy(path) => refused(
             BizCode::ServiceUnavailable,

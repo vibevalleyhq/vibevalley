@@ -1,10 +1,10 @@
-import { computed, Scroll, signal, Text, View } from "nsh";
+import { computed, effect, Scroll, signal, Text, View } from "nsh";
 
 import { t } from "@vibevalley/i18n";
 
 import { Button } from "../../design/Button";
-import { TextInput } from "../../design/Field";
 import { Icon } from "../../design/Icon";
+import { useVdpNode } from "../../infra/vdpProbe";
 import { type DollyCatalogProject, NativeDollyScrubCard } from "./dollyClient";
 import type { RecentVideoProject } from "./model";
 
@@ -14,13 +14,13 @@ export interface DollyGalleryProps {
   readonly projects: readonly DollyCatalogProject[];
   readonly recent: readonly RecentVideoProject[];
   readonly activeRoot: string | null;
+  readonly query: string;
   readonly dark: boolean;
   readonly loading: boolean;
   readonly onOpenCatalogProject: (project: DollyCatalogProject, atSecs?: number) => void;
   readonly onOpenRecentRoot: (root: string) => void;
   readonly onNewProject: () => void;
   readonly onOpenFolder: () => void;
-  readonly onRefreshCatalog: () => void;
 }
 
 function formatDuration(secs: number | null | undefined): string {
@@ -32,11 +32,15 @@ function formatDuration(secs: number | null | undefined): string {
 }
 
 export function DollyGallery(props: DollyGalleryProps) {
-  const query = signal("");
   const visibleLimit = signal(GALLERY_PAGE_SIZE);
 
+  effect(() => {
+    void props.query;
+    visibleLimit.set(GALLERY_PAGE_SIZE);
+  });
+
   const filtered = computed(() => {
-    const q = query().trim().toLowerCase();
+    const q = props.query.trim().toLowerCase();
     if (!q) return props.projects;
     return props.projects.filter((p) => p.name.toLowerCase().includes(q) || p.project.toLowerCase().includes(q) || (p.blurb ?? "").toLowerCase().includes(q));
   });
@@ -46,35 +50,6 @@ export function DollyGallery(props: DollyGalleryProps) {
 
   return (
     <View testID="video-gallery" class="min-h-0 flex-1 flex-col bg-page">
-      <View class="shrink-0 flex-row items-center justify-between gap-3 border-b border-line bg-elevated px-6 py-4">
-        <View class="min-w-0 flex-1 gap-0.5">
-          <Text class="text-base font-semibold text-ink">{t("web.video.gallery.title")}</Text>
-          <Text class="text-xs text-muted">{t("web.video.gallery.subtitle")}</Text>
-        </View>
-        <View class="flex-row items-center gap-2">
-          <View class="w-56">
-            <TextInput
-              testID="video-gallery-search"
-              value={query()}
-              placeholder={t("web.video.gallery.searchPlaceholder")}
-              onInput={(v) => {
-                query.set(v);
-                visibleLimit.set(GALLERY_PAGE_SIZE);
-              }}
-            />
-          </View>
-          <Button size="compact" tone="quiet" icon="refresh" testID="video-gallery-refresh-btn" disabled={props.loading} onPress={props.onRefreshCatalog}>
-            {t("web.video.topBar.refresh")}
-          </Button>
-          <Button size="compact" tone="quiet" icon="folder" testID="video-empty-open-btn" disabled={props.loading} onPress={props.onOpenFolder}>
-            {t("web.video.empty.openFolder")}
-          </Button>
-          <Button size="compact" tone="plain" icon="add" testID="video-empty-new-btn" disabled={props.loading} onPress={props.onNewProject}>
-            {t("web.video.empty.newProject")}
-          </Button>
-        </View>
-      </View>
-
       <If
         when={filtered().length > 0}
         else={
@@ -130,6 +105,12 @@ export function DollyGallery(props: DollyGalleryProps) {
                   const cols = () => item().thumbsColumns ?? 1;
                   const rows = () => item().thumbsRows ?? 1;
                   const hasScrubMedia = () => Boolean(item().posterPath || item().atlasPath);
+                  useVdpNode({
+                    testId: `video-card-${item().name}`,
+                    role: "button",
+                    text: () => item().name,
+                    onPress: () => props.onOpenCatalogProject(item()),
+                  });
                   return (
                     <View
                       testID={`video-gallery-card-${item().name}`}
@@ -166,23 +147,18 @@ export function DollyGallery(props: DollyGalleryProps) {
                         role="button"
                         testID={`video-empty-recent-${item().name}`}
                         onPress={() => props.onOpenCatalogProject(item())}
-                        class="cursor-pointer gap-1.5 p-3 hover:bg-hover"
+                        class="cursor-pointer gap-1 p-3 hover:bg-hover"
                       >
                         <View class="flex-row items-center justify-between gap-2">
                           <Text class="min-w-0 flex-1 truncate text-sm font-semibold text-ink">{item().name}</Text>
-                          <View class={`shrink-0 rounded px-1.5 py-0.5 ${item().engineKind === "dollyTsx" ? "bg-ok-soft" : "bg-side"}`}>
-                            <Text class={`font-mono text-2xs font-medium ${item().engineKind === "dollyTsx" ? "text-accent" : "text-muted"}`}>
-                              {item().engineKind === "dollyTsx" ? "Metal" : "DSL"}
-                            </Text>
-                          </View>
+                          <If when={!hasScrubMedia()}>
+                            <Text class="shrink-0 text-2xs text-faint tabular-nums">{formatDuration(item().duration)}</Text>
+                          </If>
                         </View>
                         <If when={Boolean(item().blurb)}>
                           <Text class="line-clamp-2 text-xs leading-snug text-muted">{item().blurb ?? ""}</Text>
                         </If>
-                        <View class="flex-row items-center justify-between pt-0.5">
-                          <Text class="font-mono text-2xs text-faint tabular-nums">{`${item().width}×${item().height} · ${item().fps}fps`}</Text>
-                          <Text class="font-mono text-2xs text-faint tabular-nums">{formatDuration(item().duration)}</Text>
-                        </View>
+                        <Text class="pt-0.5 text-2xs text-faint tabular-nums">{`${item().width}×${item().height} · ${item().fps}fps`}</Text>
                       </View>
                     </View>
                   );

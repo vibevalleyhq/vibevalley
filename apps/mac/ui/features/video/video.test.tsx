@@ -156,25 +156,15 @@ test("regression: /video creates project by name in default location, renders pu
           engineAvailable: false,
           projects: [],
         }),
-        "dolly.perfSnapshot": () => ({
-          activeFps: 60,
-          responsiveness: {
-            status: "healthy",
-            activeRoute: "/video",
-            hitchCount50ms: 0,
-            severeFreezeCount200ms: 0,
-            inputToPaint: { count: 2, meanMs: 6.2, p50Ms: 6.0, p95Ms: 8.4, p99Ms: 8.4, maxMs: 8.4 },
-            heartbeatStalls: { count: 0, meanMs: 0, p50Ms: 0, p95Ms: 0, p99Ms: 0, maxMs: 0 },
-            slowHostOps: { count: 0, meanMs: 0, p50Ms: 0, p95Ms: 0, p99Ms: 0, maxMs: 0 },
-            recentOffenders: [],
-          },
-        }),
       },
     },
   });
 
-  // Name-only creation in default location (never calls pickFolder).
+  // Single-row gallery header houses search + icon actions; hitch monitor lives in DevTools, not VideoTopBar.
   await fake.pumpUntil(app, () => app.count("id:video-empty-state") === 1);
+  expect(app.count("id:video-perf-badge")).toBe(0);
+  expect(app.count("id:video-project-trigger")).toBe(0);
+  expect(app.count("id:video-gallery-search")).toBe(1);
   await app.press("id:video-empty-new-btn");
   await fake.pumpUntil(app, () => app.count("id:video-new-dialog") === 1);
   await app.type("id:video-new-name-input", "Demo Video");
@@ -213,11 +203,13 @@ test("regression: /video creates project by name in default location, renders pu
   await app.press("id:video-export-mp4-btn");
   await fake.pumpUntil(app, () => mp4ExportCount === 1);
 
-  await app.press("id:video-export-svg-btn");
+  await app.press("id:video-more-menu");
+  await fake.pumpUntil(app, () => app.count("id:more-export-svg") === 1);
+  await app.press("id:more-export-svg");
   await fake.pumpUntil(app, () => svgExportCount === 1);
 });
 
-test("regression: /video opens Dolly Studio for P932-asset-code, inspects outline nodes, monitors UI hitches, and exports MP4", async () => {
+test("regression: /video opens Dolly Studio for P932-asset-code with decluttered single-row topbar, inspects outline nodes, and exports MP4", async () => {
   setLocale("zh");
   const p932Root = "/Users/demo/dolly/src/projects/P932-asset-code";
   const p932Proj: HostVideoProject = {
@@ -350,22 +342,6 @@ test("regression: /video opens Dolly Studio for P932-asset-code, inspects outlin
         "dolly.setLoop": () => ({ loopEnabled: true }),
         "dolly.setMuted": () => ({ muted: false }),
         "dolly.activity": () => ({ looks: [], logs: [] }),
-        "dolly.perfSnapshot": () => ({
-          activeFps: 59.8,
-          responsiveness: {
-            status: "degraded",
-            activeRoute: "/video",
-            hitchCount50ms: 2,
-            severeFreezeCount200ms: 0,
-            inputToPaint: { count: 8, meanMs: 14.5, p50Ms: 9.2, p95Ms: 64.1, p99Ms: 64.1, maxMs: 64.1 },
-            heartbeatStalls: { count: 1, meanMs: 72.0, p50Ms: 72.0, p95Ms: 72.0, p99Ms: 72.0, maxMs: 72.0 },
-            slowHostOps: { count: 1, meanMs: 24.0, p50Ms: 24.0, p95Ms: 24.0, p99Ms: 24.0, maxMs: 24.0 },
-            recentOffenders: [
-              { seq: 1, kind: "sync_host_op", label: "host.videoScan", ms: 24.0, route: "/video", atMs: 1200, severe: false },
-              { seq: 2, kind: "input_to_paint", label: "mouse_down", ms: 64.1, route: "/video", atMs: 1850, severe: false },
-            ],
-          },
-        }),
       },
     },
   });
@@ -377,13 +353,11 @@ test("regression: /video opens Dolly Studio for P932-asset-code, inspects outlin
   await fake.pumpUntil(
     app,
     () =>
-      openCalls === 1 &&
-      app.count("id:video-dolly-studio") === 1 &&
-      app.count("id:video-dolly-viewport") === 1 &&
-      app.count("id:video-dolly-timeline") === 1 &&
-      app.count("id:video-metal-badge") === 1,
+      openCalls === 1 && app.count("id:video-dolly-studio") === 1 && app.count("id:video-dolly-viewport") === 1 && app.count("id:video-dolly-timeline") === 1,
   );
-  expect(app.texts()).toContain("Metal");
+  expect(app.count("id:video-perf-badge")).toBe(0);
+  expect(app.count("id:video-project-trigger")).toBe(0);
+  expect(app.texts()).toContain("P932-asset-code");
   expect(app.texts()).toContain("1920×1080 · 60fps");
 
   // Jump to S011-mesh via scene track chip -> calls `dolly.seek` at frame 510 (8.5s * 60fps).
@@ -396,15 +370,7 @@ test("regression: /video opens Dolly Studio for P932-asset-code, inspects outlin
   await app.press("id:video-outline-node-2");
   await fake.pumpUntil(app, () => app.count("id:video-selected-node-card") === 1 && app.texts().includes("Asset Code"));
 
-  // Open UI Responsiveness / Hitch Monitor popover -> verifies detected slowHostOp + input_to_paint offenders.
-  await app.press("id:video-perf-badge");
-  await fake.pumpUntil(app, () => app.count("id:video-perf-popover") === 1);
-  expect(app.texts().some((txt) => txt.includes("host.videoScan"))).toBe(true);
-  expect(app.texts().some((txt) => txt.includes("64.1ms"))).toBe(true);
-
-  // Close popover by clicking badge again, then export MP4.
-  await app.press("id:video-perf-badge");
-  await fake.pumpUntil(app, () => app.count("id:video-perf-popover") === 0);
+  // Export MP4 directly from the topbar icon button.
   await app.press("id:video-export-mp4-btn");
   await fake.pumpUntil(app, () => mp4ExportCount === 1);
 });

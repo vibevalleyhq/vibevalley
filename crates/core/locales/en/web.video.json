@@ -2,8 +2,7 @@
   "title": "Video Workbench",
   "gallery": {
     "title": "Dolly Studio Library",
-    "subtitle": "Native Metal live preview for Dolly TSX projects and local video directories",
-    "searchPlaceholder": "Filter projects or descriptions…",
+    "searchPlaceholder": "Filter projects…",
     "loadMore": "Show more ({n} remaining)"
   },
   "empty": {
@@ -24,12 +23,11 @@
     "create": "Create project"
   },
   "topBar": {
-    "gallery": "Library",
-    "openFolder": "Open folder",
-    "newProject": "New project",
+    "backToGallery": "Back to library",
     "initManifest": "Init dolly.json",
     "refresh": "Refresh",
     "reveal": "Reveal in Finder",
+    "more": "More actions",
     "save": "Save",
     "saved": "Saved",
     "unsaved": "Unsaved",
@@ -46,8 +44,9 @@
     "copiedFrameToast": "Copied current frame to clipboard",
     "inspectorBtn": "Inspector",
     "clearLoop": "Clear range",
-    "sound": "Audio",
-    "muted": "Muted",
+    "mute": "Mute",
+    "unmute": "Unmute",
+    "tabs": "Inspector panels",
     "tabInspector": "Nodes",
     "tabCode": "Code",
     "tabActivity": "Activity",
@@ -56,22 +55,6 @@
     "clearSelection": "Clear",
     "activityHeading": "Render & diagnostic logs",
     "emptyActivity": "No render diagnostics or activity yet"
-  },
-  "perf": {
-    "title": "UI Responsiveness & Hitch Monitor",
-    "subtitle": "Live sampling of click-to-paint latency, main-thread heartbeat drift, and sync HostOps",
-    "refresh": "Refresh",
-    "healthyBadge": "Smooth",
-    "degradedBadge": "Hitches {n}",
-    "stalledBadge": "Stalls {n}",
-    "inputLatency": "Click-to-Paint P95",
-    "mainThreadStalls": "Hitches / Freezes",
-    "slowHostOps": "Slow HostOps",
-    "recentOffenders": "Recent hitch offenders",
-    "noOffenders": "No UI hitches (>50ms) or slow sync calls detected",
-    "kindInput": "Click-to-Paint",
-    "kindHeartbeat": "Main-Thread Stall",
-    "kindHostOp": "Sync HostOp"
   },
   "left": {
     "filterPlaceholder": "Filter scenes, scripts, or assets…",
@@ -90,6 +73,8 @@
     "stepBack": "Previous frame",
     "stepForward": "Next frame",
     "loop": "Loop",
+    "zoomIn": "Zoom in timeline",
+    "zoomOut": "Zoom out timeline",
     "sceneTrack": "Scenes",
     "audioTrack": "Audio",
     "noAudio": "Place .wav / .mp3 files in the project folder to list audio tracks"

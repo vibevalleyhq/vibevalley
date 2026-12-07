@@ -138,6 +138,8 @@ pub struct WhiteboardView {
     last_emitted_cam: Option<(f64, f64, f64)>,
     image_cache: HashMap<String, Option<Arc<RenderImage>>>,
     asset_loader: Option<Arc<dyn WhiteboardAssetLoader>>,
+    pub(super) live_phase: String,
+    pub(super) live_muted: bool,
 }
 
 impl EventEmitter<WhiteboardEvent> for WhiteboardView {}
@@ -188,6 +190,17 @@ impl WhiteboardView {
             last_emitted_cam: None,
             image_cache: HashMap::new(),
             asset_loader,
+            live_phase: "idle".to_owned(),
+            live_muted: false,
+        }
+    }
+
+    pub fn set_live_status(&mut self, phase: &str, muted: bool, cx: &mut Context<Self>) {
+        if self.live_phase != phase || self.live_muted != muted {
+            self.live_phase.clear();
+            self.live_phase.push_str(phase);
+            self.live_muted = muted;
+            cx.notify();
         }
     }
 

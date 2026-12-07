@@ -129,6 +129,7 @@ fn main() {
     v_gpui::kit::install_nsh_host(hosted::ensure_ui_sets, || platform::host::Storage::configured().views);
     platform::host::install_editor_provider();
     platform::audio::install_voice_audio_host();
+    hosted::adapters::markdown_pane::install_markdown_preview_host();
     let home = platform::env::server_home();
     v_telemetry::install_panic_hook(home.clone(), "vibevalley-mac", env!("CARGO_PKG_VERSION"));
     if let Some(crash) = v_telemetry::latest_crash_report(&home) {

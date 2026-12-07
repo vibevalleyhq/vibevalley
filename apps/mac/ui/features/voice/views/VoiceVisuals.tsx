@@ -13,6 +13,7 @@ const ORB_TONES: Record<HostLiveVoicePhase, ToneKey> = {
   idle: "idle",
   connecting: "water",
   live: "leaf",
+  reconnecting: "wheat",
   stopping: "wheat",
 };
 
@@ -37,7 +38,8 @@ export function VoiceOrb(props: { phase: HostLiveVoicePhase; muted: boolean; mic
   const level = () => (props.phase === "live" && !props.muted ? clampLevel(props.micLevel) : 0);
   const orbTone = (): ToneKey => (props.phase === "live" && props.muted ? "berry" : ORB_TONES[props.phase]);
   const baseSize = () => props.size ?? 88;
-  const ringScale = () => (reduced() ? 1 : props.phase === "live" ? 1 + level() * 0.24 : props.phase === "connecting" ? 1.08 : 0.96);
+  const ringScale = () =>
+    reduced() ? 1 : props.phase === "live" ? 1 + level() * 0.24 : props.phase === "connecting" || props.phase === "reconnecting" ? 1.08 : 0.96;
   const haloOpacity = () => {
     if (props.phase === "idle") return 0.14;
     if (props.phase === "live" && props.muted) return 0.2;
@@ -45,7 +47,7 @@ export function VoiceOrb(props: { phase: HostLiveVoicePhase; muted: boolean; mic
   };
   const iconName = () => {
     if (props.phase === "live") return props.muted ? "stop" : "realtime";
-    if (props.phase === "connecting") return "call";
+    if (props.phase === "connecting" || props.phase === "reconnecting") return "call";
     return "audio";
   };
   const iconTone = () => (props.phase === "idle" ? "muted" : "page");

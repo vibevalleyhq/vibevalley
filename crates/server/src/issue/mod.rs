@@ -33,5 +33,5 @@ pub use pull::{
     Answer, GitHubCheck, GitHubComment, GitHubPullSnapshot, GitHubReview, HostRun, HostedRepo, KnownPullEvent, Network, Publisher, Pull, PullRecord,
     UpsertPullInput, actions_job_of, checks_fingerprint, checks_verdict, hosted_origin,
 };
-pub use store::{IssueState, Opened, Step};
+pub use store::IssueState;
 pub use types::{BoardConfig, BoardError, IssueChange, Result};

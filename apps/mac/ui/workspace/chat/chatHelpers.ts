@@ -227,8 +227,10 @@ export function removeDraftPart(draft: string, token: string): string {
 
 const DRAFT_PREFIX = "vv.chat.draft:";
 
-export function draftStorageKey(sessionId: string, tabId: number): string {
-  return sessionId ? `${DRAFT_PREFIX}session:${sessionId}` : `${DRAFT_PREFIX}tab:${tabId}`;
+export function draftStorageKey(sessionId: string, tabId: number, scope?: string): string {
+  if (sessionId) return `${DRAFT_PREFIX}session:${sessionId}`;
+  const cleanScope = scope?.replace(/\/+$/u, "") ?? "";
+  return cleanScope ? `${DRAFT_PREFIX}tab:${cleanScope}:${tabId}` : `${DRAFT_PREFIX}tab:${tabId}`;
 }
 
 export function loadChatDraft(key: string): string {

@@ -71,6 +71,21 @@
     "subscriptions": "订阅",
     "bundleExported": "诊断包已导出至 {path}（已脱敏 {redacted} 处）"
   },
+  "perf": {
+    "title": "界面响应与卡顿监测",
+    "subtitle": "实时采样点击到首帧绘制、主线程心跳漂移与同步 HostOp 耗时",
+    "healthyBadge": "流畅",
+    "degradedBadge": "卡顿 {n}",
+    "stalledBadge": "阻塞 {n}",
+    "inputLatency": "点击响应 P95",
+    "mainThreadStalls": "主线程卡顿/阻塞",
+    "slowHostOps": "慢 HostOp",
+    "recentOffenders": "近期卡顿来源",
+    "noOffenders": "未检测到超过 50ms 的界面卡顿或慢同步调用",
+    "kindInput": "点击绘制",
+    "kindHeartbeat": "主线程阻塞",
+    "kindHostOp": "同步调用"
+  },
   "routes": {
     "searchPlaceholder": "筛选路由…",
     "empty": "暂无路由状态。"

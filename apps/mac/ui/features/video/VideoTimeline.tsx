@@ -6,7 +6,6 @@ import type { HostVideoAudioTrack, HostVideoSceneEntry } from "@vibevalley/proto
 import { Button } from "../../design/Button";
 import { Icon } from "../../design/Icon";
 import { IconButton } from "../../design/IconButton";
-import { Toggle } from "../../design/layout";
 import { Slider } from "../../design/Slider";
 import { formatTimecode, type PlaybackRate } from "./model";
 
@@ -39,12 +38,16 @@ export function VideoTimeline(props: VideoTimelineProps) {
     <View testID="video-timeline" class="shrink-0 border-t border-line bg-elevated">
       <View class="flex-row flex-wrap items-center gap-2 border-b border-line px-3 py-2">
         <View class="shrink-0 flex-row items-center gap-1">
-          <Button size="compact" tone="plain" icon={props.playing ? "stop" : "play"} testID="video-play-btn" onPress={props.onTogglePlay}>
-            {props.playing ? t("web.video.timeline.pause") : t("web.video.timeline.play")}
-          </Button>
+          <IconButton
+            testid="video-play-btn"
+            icon={props.playing ? "stop" : "play"}
+            label={props.playing ? t("web.video.timeline.pause") : t("web.video.timeline.play")}
+            size={14}
+            onClick={props.onTogglePlay}
+          />
           <IconButton testid="video-replay-btn" icon="refresh" label={t("web.video.timeline.replay")} size={14} onClick={props.onReplay} />
-          <IconButton testid="video-step-back-btn" icon="moveUp" label={t("web.video.timeline.stepBack")} size={14} onClick={() => props.onStepFrame(-1)} />
-          <IconButton testid="video-step-fwd-btn" icon="moveDown" label={t("web.video.timeline.stepForward")} size={14} onClick={() => props.onStepFrame(1)} />
+          <IconButton testid="video-step-back-btn" icon="previous" label={t("web.video.timeline.stepBack")} size={14} onClick={() => props.onStepFrame(-1)} />
+          <IconButton testid="video-step-fwd-btn" icon="next" label={t("web.video.timeline.stepForward")} size={14} onClick={() => props.onStepFrame(1)} />
         </View>
 
         <View class="min-w-40 flex-1">
@@ -60,14 +63,18 @@ export function VideoTimeline(props: VideoTimelineProps) {
           />
         </View>
 
-        <View class="shrink-0 flex-row items-center gap-2">
+        <View class="shrink-0 flex-row items-center gap-1.5">
           <Button size="compact" tone="quiet" testID="video-rate-btn" onPress={props.onCycleRate}>
             {`${props.rate}x`}
           </Button>
-          <View class="flex-row items-center gap-1.5">
-            <Toggle bare ariaLabel={t("web.video.timeline.loop")} checked={props.looping} onChange={props.onToggleLoop} testid="video-loop-toggle" />
-            <Text class="text-2xs text-muted">{t("web.video.timeline.loop")}</Text>
-          </View>
+          <IconButton
+            testid="video-loop-toggle"
+            icon="retry"
+            pressed={props.looping}
+            label={t("web.video.timeline.loop")}
+            size={14}
+            onClick={props.onToggleLoop}
+          />
           <Text testID="video-timecode" class="font-mono text-xs font-medium text-ink tabular-nums">
             {`${formatTimecode(props.currentTime, props.fps)} / ${formatTimecode(safeDuration(), props.fps)}`}
           </Text>

@@ -284,7 +284,6 @@
     "hide": "Hide",
     "peek": "Peek"
   },
-  "big": "{n}k",
   "file": {
     "pdf": "PDF · opens in a new tab",
     "remove": "Remove {name}"

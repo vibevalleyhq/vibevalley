@@ -84,6 +84,12 @@ describe("draft persistence helpers", () => {
     clearChatDraft(key);
     expect(loadChatDraft(key)).toBe("");
   });
+
+  test("regression: unbound tab draft keys are scoped by project cwd so colliding tab ids never overwrite each other", () => {
+    expect(draftStorageKey("", 1, "/work/alpha")).not.toBe(draftStorageKey("", 1, "/work/beta"));
+    expect(draftStorageKey("", 1, "/work/alpha/")).toBe(draftStorageKey("", 1, "/work/alpha"));
+    expect(draftStorageKey("sess-1", 1, "/work/alpha")).toBe(draftStorageKey("sess-1", 2, "/work/beta"));
+  });
 });
 
 describe("computeDeniedToolSeqs & computeTurnDurations", () => {

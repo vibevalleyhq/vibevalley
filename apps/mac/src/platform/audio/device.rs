@@ -238,6 +238,10 @@ impl vibevalley_media::voice::VoiceAudioHost for CoreAudioVoiceHost {
         start_pcm(format).map_err(Into::into)
     }
 
+    fn start_call_duplex(&self, format: PcmFormat) -> Result<(), AudioDeviceError> {
+        start_call_duplex(format).map_err(Into::into)
+    }
+
     fn append_bytes(&self, bytes: &[u8]) -> Result<(), AudioDeviceError> {
         append_bytes(bytes).map_err(Into::into)
     }
@@ -300,6 +304,12 @@ pub fn stop() {
 pub fn start_pcm(format: PcmFormat) -> Result<(), AudioError> {
     format.validate()?;
     audio_ffi::pcm_start(format.sample_rate, format.channels)?;
+    Ok(())
+}
+
+pub fn start_call_duplex(format: PcmFormat) -> Result<(), AudioError> {
+    format.validate()?;
+    audio_ffi::call_audio_start(format.sample_rate, format.channels)?;
     Ok(())
 }
 

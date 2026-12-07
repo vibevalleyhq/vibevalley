@@ -85,6 +85,11 @@ pub trait VoiceAudioHost: Send + Sync + 'static {
     fn output_reserved(&self) -> bool;
     fn capture_reserved(&self) -> bool;
     fn start_pcm(&self, format: PcmFormat) -> Result<(), AudioDeviceError>;
+    /// Atomically initializes full-duplex voice capture + PCM playback on a single AEC graph.
+    fn start_call_duplex(&self, format: PcmFormat) -> Result<(), AudioDeviceError> {
+        self.capture_start()?;
+        self.start_pcm(format)
+    }
     fn append_bytes(&self, bytes: &[u8]) -> Result<(), AudioDeviceError>;
     fn queued_seconds(&self) -> f64;
     fn completed_frames(&self) -> u64;

@@ -8,10 +8,8 @@ import {
   type HostEventTypes,
   type HostFrameTypes,
   type SliceKind,
-  type SliceMap,
   trustedHostEvent,
   trustedHostFrame,
-  trustedSlice,
 } from "@vibevalley/protocol";
 import { BizCode } from "@vibevalley/protocol/api";
 
@@ -218,16 +216,6 @@ export function onNativeEvent(event: string, listener: (data: unknown) => void):
 /** Invokes a native GPUI surface RPC handler registered on `HostChannel` (e.g. Dolly playback). */
 export function callNative<T>(name: string, data: unknown = {}, options?: { readonly timeout?: number }): Promise<T> {
   return host.call<T>(name, data, options);
-}
-
-/** Reactive slice reader: the bridge is trusted, so a frame is typed as it comes. */
-export function sliceFrame<K extends SliceKind>(kind: K): () => SliceMap[K] | null {
-  const { entry, release } = acquireSlice(`${SLICE_PREFIX}${kind}`);
-  cleanup(release);
-  return () => {
-    const raw = entry.store()?.data;
-    return raw === undefined || raw === null ? null : trustedSlice(kind, raw);
-  };
 }
 
 /** The frame's revision (reactive): goes up by one per frame this view received. */

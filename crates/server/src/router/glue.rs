@@ -125,10 +125,9 @@ pub(crate) async fn issue_comment_create(
     caller: Caller,
     req: &vibevalley_protocol::IssueCommentCreateInput,
 ) -> Result<vibevalley_protocol::Applied, ApiError> {
-    let (comment, inserted) = c.board.create_comment_with_status(caller, req).await?;
-    if !comment.body.is_empty() {
-        c.orchestration.issue_chat.deliver_comment(&comment, caller, inserted).await?;
-    }
+    // Pure collaboration layer write: persists to `issue_comment` and atomically enqueues
+    // `OutboxEvent::IssueCommented` for independent L4 dispatch rules (#358).
+    let _ = c.board.create_comment_with_status(caller, req).await?;
     Ok(vibevalley_protocol::Applied { seq: c.board.seq() })
 }
 

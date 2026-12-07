@@ -27,8 +27,25 @@ fn moss_tool_parameters(schema: &serde_json::Value) -> serde_json::Value {
     value
 }
 
+fn local_iana_time_zone() -> Option<String> {
+    std::env::var("TZ")
+        .ok()
+        .map(|tz| tz.trim().trim_start_matches(':').to_owned())
+        .filter(|tz| !tz.is_empty() && tz.len() <= 64 && vibevalley_core::cron::given_zone(tz).is_some())
+        .or_else(|| {
+            jiff::tz::TimeZone::system()
+                .iana_name()
+                .map(str::to_owned)
+                .filter(|tz| !tz.is_empty() && tz.len() <= 64)
+        })
+}
+
+fn is_read_only_voice_tool(name: &str) -> bool {
+    matches!(name, "get_workspace_status" | "whiteboard_snapshot")
+}
+
 /// Builds the typed [`Setup`] for a voice call over MOSS Live with native client delegation
-/// enabled and all fast [`v_agent::ToolSpec`] tools registered as `Sync`.
+/// enabled and scene-scoped [`v_agent::ToolSpec`] tools registered with read-only hints.
 pub fn call_setup(model: LiveModel, persona: &str, greeting: &str, tools: &[ToolSpec], whiteboard: Option<(&str, &str)>) -> Setup {
     let (active_persona, instructions) = match whiteboard {
         Some((note_id, title)) => (
@@ -41,11 +58,20 @@ pub fn call_setup(model: LiveModel, persona: &str, greeting: &str, tools: &[Tool
         .with_client_delegation()
         .with_persona(&prompt::prompts().call_name, &active_persona)
         .with_instructions(instructions);
+    if let Some(tz) = local_iana_time_zone() {
+        setup = setup.with_time_zone(tz);
+    }
     for spec in tools {
         let params = moss_tool_parameters(&spec.parameters);
-        setup = setup
-            .with_sync_tool(&spec.name, &spec.description, &params)
-            .expect("voice tool schema serializes");
+        setup = if is_read_only_voice_tool(&spec.name) {
+            setup
+                .with_read_only_sync_tool(&spec.name, &spec.description, &params)
+                .expect("voice tool schema serializes")
+        } else {
+            setup
+                .with_sync_tool(&spec.name, &spec.description, &params)
+                .expect("voice tool schema serializes")
+        };
     }
     setup
 }

@@ -172,7 +172,27 @@ fn redaction_scrubs_secrets_across_rpc_timeline_trajectories_and_exported_zip() 
                     "slow": true,
                     "summary": format!("Shell::render {sk_token}")
                 }],
-                "caches": [{ "name": "panes", "entries": 2, "detail": "2 open" }]
+                "caches": [{ "name": "panes", "entries": 2, "detail": "2 open" }],
+                "perf": {
+                    "responsiveness": {
+                        "status": "stalled",
+                        "activeRoute": "/video",
+                        "hitchCount50ms": 3,
+                        "severeFreezeCount200ms": 1,
+                        "inputToPaint": { "count": 4, "meanMs": 12.0, "p50Ms": 10.0, "p95Ms": 62.5, "p99Ms": 62.5, "maxMs": 62.5 },
+                        "heartbeatStalls": { "count": 1, "meanMs": 240.0, "p50Ms": 240.0, "p95Ms": 240.0, "p99Ms": 240.0, "maxMs": 240.0 },
+                        "slowHostOps": { "count": 1, "meanMs": 28.0, "p50Ms": 28.0, "p95Ms": 28.0, "p99Ms": 28.0, "maxMs": 28.0 },
+                        "recentOffenders": [{
+                            "seq": 1,
+                            "kind": "main_thread_heartbeat",
+                            "label": "heartbeat_stall",
+                            "ms": 240.0,
+                            "route": "/video",
+                            "atMs": 1000.0,
+                            "severe": true
+                        }]
+                    }
+                }
             }))),
         );
 
@@ -240,6 +260,11 @@ fn redaction_scrubs_secrets_across_rpc_timeline_trajectories_and_exported_zip() 
         assert_eq!(snap.overview.loopback_url.as_deref(), Some("http://127.0.0.1:8790"));
         assert_eq!(snap.overview.boot_ms, Some(88));
         assert_eq!(snap.overview.active_clients, 1);
+        let resp = snap.responsiveness.expect("debug.snapshot must forward host perf.responsiveness");
+        assert_eq!(resp.status, vibevalley_protocol::DebugResponsivenessStatus::Stalled);
+        assert_eq!(resp.severe_freeze_count_200ms, 1);
+        assert_eq!(resp.recent_offenders.len(), 1);
+        assert_eq!(resp.recent_offenders[0].label, "heartbeat_stall");
 
         let tl1: DebugTimelinePage = serde_json::from_value(
             started

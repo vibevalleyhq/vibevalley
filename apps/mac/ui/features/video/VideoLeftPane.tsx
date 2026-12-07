@@ -4,8 +4,8 @@ import { Input } from "nsh/base";
 import { t } from "@vibevalley/i18n";
 import type { HostVideoProjectFile } from "@vibevalley/protocol";
 
-import { Button } from "../../design/Button";
 import { Icon } from "../../design/Icon";
+import { IconButton } from "../../design/IconButton";
 import type { IconName } from "../../design/icons";
 import { formatBytes, groupProjectFiles } from "./model";
 
@@ -91,9 +91,7 @@ export function VideoLeftPane(props: VideoLeftPaneProps) {
             class="h-7 w-full rounded-md border border-line bg-page px-2 text-xs text-ink"
           />
         </View>
-        <Button size="compact" tone="quiet" icon="add" testID="video-new-scene-btn" onPress={props.onNewScene}>
-          {t("web.video.left.newScene")}
-        </Button>
+        <IconButton testid="video-new-scene-btn" icon="add" size={14} label={t("web.video.left.newScene")} onClick={props.onNewScene} />
       </View>
 
       <Scroll class="min-h-0 flex-1 py-1.5">

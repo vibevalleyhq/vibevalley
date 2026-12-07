@@ -63,6 +63,7 @@ export function VideoPage(_props: { readonly rest: string }) {
   const savedSource = signal("");
   const draftSource = signal("");
   const filterQuery = signal("");
+  const galleryQuery = signal("");
   const loading = signal(false);
   const saving = signal(false);
   const exporting = signal(false);
@@ -94,7 +95,6 @@ export function VideoPage(_props: { readonly rest: string }) {
   const showSafe = signal(false);
   const studioOpening = signal(false);
   const targetWidth = signal(1920);
-  const lastDrawMs = signal<number | null>(null);
 
   const outlineNodes = signal<readonly DollyOutlineNode[]>([]);
   const selectedNodeId = signal<number | null>(null);
@@ -179,7 +179,6 @@ export function VideoPage(_props: { readonly rest: string }) {
     studioDuration.set(res.seconds > 0 ? res.seconds : nextFrames / nextFps);
     currentFrame.set(res.frame ?? 0);
     currentTime.set(res.t ?? 0);
-    lastDrawMs.set(res.drawMs ?? null);
     outlineNodes.set(res.outline?.nodes ?? []);
     selectedNodeId.set(null);
   };
@@ -312,9 +311,6 @@ export function VideoPage(_props: { readonly rest: string }) {
       currentFrame.set(tick.frame);
       if (typeof tick.t === "number" && Number.isFinite(tick.t)) {
         currentTime.set(tick.t);
-      }
-      if (typeof tick.drawMs === "number" && Number.isFinite(tick.drawMs)) {
-        lastDrawMs.set(tick.drawMs);
       }
       if (typeof tick.playing === "boolean") {
         playing.set(tick.playing);
@@ -562,7 +558,6 @@ export function VideoPage(_props: { readonly rest: string }) {
     currentTime.set(clamped / curFps);
     void dollyClient.seek({ frame: clamped, fetchOutline }).then((res) => {
       if (!res) return;
-      if (typeof res.drawMs === "number") lastDrawMs.set(res.drawMs);
       if (res.outline?.nodes) outlineNodes.set(res.outline.nodes);
     });
   };
@@ -721,9 +716,10 @@ export function VideoPage(_props: { readonly rest: string }) {
   return (
     <View testID="video-page" class="min-h-0 min-w-0 flex-1 flex-col bg-page">
       <VideoTopBar
-        active={onVideoRoute()}
         project={project()}
-        recent={knownProjects()}
+        catalogCount={catalogProjects().length}
+        galleryQuery={galleryQuery()}
+        loading={loading()}
         activeFile={activeFile()}
         dirty={dirty()}
         saving={saving()}
@@ -732,11 +728,11 @@ export function VideoPage(_props: { readonly rest: string }) {
         zoomMode={zoomMode()}
         showBoxes={showBoxes()}
         showSafe={showSafe()}
+        onGalleryQueryChange={(q) => galleryQuery.set(q)}
         onBackToGallery={backToGallery}
         onOpenFolder={() => void pickAndOpenFolder()}
         onNewProject={openNewProjectDialog}
         onInitManifest={() => void initCurrentManifest()}
-        onSelectRecent={(root) => void openProjectRoot(root)}
         onRefresh={() => {
           const proj = untracked(project);
           if (!proj) {
@@ -771,13 +767,13 @@ export function VideoPage(_props: { readonly rest: string }) {
             projects={catalogProjects()}
             recent={knownProjects()}
             activeRoot={null}
+            query={galleryQuery()}
             dark={isDark()}
             loading={loading()}
             onOpenCatalogProject={openCatalogProject}
             onOpenRecentRoot={(root) => void openProjectRoot(root)}
             onNewProject={openNewProjectDialog}
             onOpenFolder={() => void pickAndOpenFolder()}
-            onRefreshCatalog={() => void refreshCatalogAndRoot()}
           />
         }
       >
@@ -934,17 +930,25 @@ export function VideoPage(_props: { readonly rest: string }) {
                         size={14}
                         onClick={() => handleStepFrame(1)}
                       />
-                      <Button size="compact" tone={looping() ? "plain" : "quiet"} testID="video-loop-btn" onPress={toggleLoop}>
-                        {t("web.video.timeline.loop")}
-                      </Button>
+                      <IconButton
+                        testid="video-loop-btn"
+                        icon="retry"
+                        pressed={looping()}
+                        label={t("web.video.timeline.loop")}
+                        size={14}
+                        onClick={toggleLoop}
+                      />
                       <If when={loopStart() !== null && loopEnd() !== null}>
-                        <Button size="compact" tone="quiet" testID="video-clear-loop-btn" onPress={clearLoopRange}>
-                          {t("web.video.studio.clearLoop")}
-                        </Button>
+                        <IconButton testid="video-clear-loop-btn" icon="close" label={t("web.video.studio.clearLoop")} size={12} onClick={clearLoopRange} />
                       </If>
-                      <Button size="compact" tone={muted() ? "quiet" : "plain"} icon="audio" testID="video-mute-btn" onPress={toggleMute}>
-                        {muted() ? t("web.video.studio.muted") : t("web.video.studio.sound")}
-                      </Button>
+                      <IconButton
+                        testid="video-mute-btn"
+                        icon="audio"
+                        pressed={!muted()}
+                        label={muted() ? t("web.video.studio.unmute") : t("web.video.studio.mute")}
+                        size={14}
+                        onClick={toggleMute}
+                      />
                       <If when={hasSound()}>
                         <View class="h-5 w-20 overflow-hidden rounded border border-line bg-side px-1">
                           <NativeDollyMiniWave layer="master" color={token("accent")} class="h-full w-full" />
@@ -956,36 +960,29 @@ export function VideoPage(_props: { readonly rest: string }) {
                       <Text testID="video-timecode" class="font-mono text-xs font-medium text-ink tabular-nums">
                         {`${formatTimecode(currentTime(), fps())} / ${formatTimecode(durationSecs(), fps())}`}
                       </Text>
-                      <Text class="font-mono text-2xs text-muted tabular-nums">{`F${currentFrame()}/${totalFrames()}`}</Text>
-                      <If when={lastDrawMs() !== null}>
-                        <View class="rounded bg-side px-1.5 py-0.5">
-                          <Text class="font-mono text-2xs text-faint tabular-nums">{`${(lastDrawMs() ?? 0).toFixed(1)}ms`}</Text>
-                        </View>
-                      </If>
+                      <Text class="font-mono text-2xs text-faint tabular-nums">{`F${currentFrame()}/${totalFrames()}`}</Text>
                     </View>
 
-                    <View class="flex-row items-center gap-1">
-                      <Button
-                        size="compact"
-                        tone="quiet"
-                        testID="video-tl-zoom-out"
-                        onPress={() => timelineZoom.set(Math.max(1, Number((untracked(timelineZoom) / 1.5).toFixed(2))))}
-                      >
-                        -
-                      </Button>
-                      <Text class="w-10 text-center font-mono text-2xs text-muted tabular-nums">{`${timelineZoom().toFixed(1)}x`}</Text>
-                      <Button
-                        size="compact"
-                        tone="quiet"
-                        testID="video-tl-zoom-in"
-                        onPress={() => timelineZoom.set(Math.min(64, Number((untracked(timelineZoom) * 1.5).toFixed(2))))}
-                      >
-                        +
-                      </Button>
+                    <View class="flex-row items-center gap-0.5">
+                      <IconButton
+                        testid="video-tl-zoom-out"
+                        icon="minus"
+                        label={t("web.video.timeline.zoomOut")}
+                        size={12}
+                        onClick={() => timelineZoom.set(Math.max(1, Number((untracked(timelineZoom) / 1.5).toFixed(2))))}
+                      />
+                      <Text class="w-9 text-center text-2xs text-muted tabular-nums">{`${timelineZoom().toFixed(1)}x`}</Text>
+                      <IconButton
+                        testid="video-tl-zoom-in"
+                        icon="add"
+                        label={t("web.video.timeline.zoomIn")}
+                        size={12}
+                        onClick={() => timelineZoom.set(Math.min(64, Number((untracked(timelineZoom) * 1.5).toFixed(2))))}
+                      />
                     </View>
                   </View>
 
-                  <If when={proj().scenes.length > 0}>
+                  <If when={proj().scenes.length > 1}>
                     <View class="h-7 flex-row items-center gap-2 border-b border-line bg-side px-3">
                       <Text class="shrink-0 text-2xs font-medium text-faint">{t("web.video.timeline.sceneTrack")}</Text>
                       <Scroll horizontal class="min-w-0 flex-1">

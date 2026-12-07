@@ -1,274 +1,91 @@
-//! Native GPUI Markdown preview pane backed directly by `vibevalley_rich`'s
-//! pure-Rust `VvMarkdown` root (`nsh_platform_gpui::App::Rust`, zero QuickJS VM).
-//!
-//! Renders a unified 34px native GPUI header bar (file icon, filename, truncated
-//! parent path, source/copy/reload/reveal/open-in-editor icon actions), a 150ms
-//! anti-flicker skeleton, error states, file-watch reload, and synchronized
-//! light/dark theme and UI font scale.
+//! Unified native Markdown preview host (`vibevalley_rich::VvMarkdown`) installed into
+//! `v_gpui::viewer::FileViewer` so `.md` files render inline (Preview | Source) inside a
+//! single tab without spawning a QuickJS VM or opening a duplicate companion tab.
 
 use std::path::{Component, Path, PathBuf};
-use std::time::Duration;
+use std::sync::Arc;
 
-use gpui::{
-    AnyElement, AppContext as _, ClipboardItem, Context, Entity, EventEmitter, FocusHandle, Focusable, FontWeight, InteractiveElement as _, IntoElement,
-    KeyDownEvent, MouseButton, ParentElement as _, Render, StatefulInteractiveElement as _, Styled as _, Window, div, px,
-};
-use nsh_platform_gpui::AppView;
+use gpui::{App, ClipboardItem, Window};
 use serde_json::json;
-use tokio::sync::mpsc::UnboundedSender;
-use v_gpui::kit::{doc_skeleton, error_card, pane_header, spawn_rust_app_view, sync_app_view_dark, sync_app_view_font_scale};
+use tokio::sync::mpsc::unbounded_channel;
+use v_gpui::kit::spawn_rust_app_view;
+use v_gpui::viewer::{MarkdownPreviewEvent, MarkdownPreviewHandle, MarkdownPreviewHost};
 use vibevalley_rich::{NativeMarkdownDoc, NativeMarkdownEvent, native_markdown_root};
 
-use crate::platform::host::EditorTarget;
-use crate::platform::theme::Ui;
-use v_gpui::kit::{editor_popover, gpui_icon, icon_button, icon_caret_button};
-use v_gpui::viewer::{EditorToolbarState, split_display_path};
+struct RichMarkdownPreviewHost;
 
-const MAX_BYTES: u64 = 8 * 1024 * 1024;
-
-pub enum MarkdownPaneEvent {
-    OpenSource,
-    OpenFile(PathBuf),
-    OpenUrl(String),
-    OpenRoute(String),
-    OpenInEditor(EditorTarget),
-    Reveal,
-}
-
-enum LoadState {
-    Loading,
-    Loaded,
-    Error(String),
-}
-
-pub struct MarkdownView {
-    path: PathBuf,
-    state: LoadState,
-    app: Entity<AppView>,
-    doc_tx: UnboundedSender<NativeMarkdownDoc>,
-    focus: FocusHandle,
-    reloads: u64,
-    load_gen: u64,
-    show_skeleton: bool,
-    toolbar: EditorToolbarState,
-}
-
-impl MarkdownView {
-    pub fn new(path: PathBuf, window: &mut Window, cx: &mut Context<Self>) -> Self {
+impl MarkdownPreviewHost for RichMarkdownPreviewHost {
+    fn mount(&self, path: &Path, initial_text: &str, dark: bool, ui_font_size: f32, window: &mut Window, cx: &mut App) -> MarkdownPreviewHandle {
         crate::hosted::ensure_ui_sets();
-        let ui = Ui::get(cx);
-        let dark = ui.colors.dark;
-        let ui_font_size = ui.settings.ui_font_size;
         let base_dir = path.parent().map(|p| p.to_string_lossy().into_owned());
-        let caps_json = markdown_capabilities_json(&path);
-        let native = native_markdown_root(NativeMarkdownDoc { text: String::new(), base_dir }, Some(&caps_json));
+        let caps_json = markdown_capabilities_json(path);
+        let native = native_markdown_root(
+            NativeMarkdownDoc {
+                text: initial_text.to_owned(),
+                base_dir: base_dir.clone(),
+            },
+            Some(&caps_json),
+        );
         let doc_tx = native.doc_tx;
-        let mut event_rx = native.event_rx;
-        let root = native.root;
+        let mut raw_rx = native.event_rx;
         let app = spawn_rust_app_view(
-            nsh_platform_gpui::App::Rust(root),
+            nsh_platform_gpui::App::Rust(native.root),
             Some(crate::platform::host::Storage::configured().views),
             dark,
             ui_font_size,
             window,
             cx,
         );
-
-        cx.spawn(async move |this, cx| {
-            while let Some(event) = event_rx.recv().await {
-                let alive = this.update(cx, |view, cx| view.on_native_event(event, cx));
-                if alive.is_err() {
-                    break;
+        let (tx, event_rx) = unbounded_channel();
+        let parent_dir = path.parent().map(Path::to_path_buf);
+        cx.spawn(async move |cx| {
+            while let Some(event) = raw_rx.recv().await {
+                match event {
+                    NativeMarkdownEvent::LinkPress(url) => {
+                        let trimmed = url.trim();
+                        if trimmed.is_empty() || trimmed.starts_with('#') {
+                            continue;
+                        }
+                        if is_external_url(trimmed) {
+                            let _ = tx.send(MarkdownPreviewEvent::OpenUrl(trimmed.to_owned()));
+                        } else if let Some(local) = resolve_local_link(trimmed, parent_dir.as_deref()) {
+                            let _ = tx.send(MarkdownPreviewEvent::OpenFile(local));
+                        } else {
+                            let _ = tx.send(MarkdownPreviewEvent::OpenUrl(trimmed.to_owned()));
+                        }
+                    }
+                    NativeMarkdownEvent::IssuePress(number) => {
+                        let _ = tx.send(MarkdownPreviewEvent::OpenRoute(format!("/issues/{number}")));
+                    }
+                    NativeMarkdownEvent::GenUiAction { action, payload } => {
+                        let action = action.trim();
+                        let payload = payload.trim();
+                        if action == "navigate" && payload.starts_with('/') {
+                            let _ = tx.send(MarkdownPreviewEvent::OpenRoute(payload.to_owned()));
+                        } else if action == "copy" && !payload.is_empty() {
+                            let text = payload.to_owned();
+                            cx.update(|cx| cx.write_to_clipboard(ClipboardItem::new_string(text)));
+                        }
+                    }
+                    NativeMarkdownEvent::CodeCopy(code) => {
+                        cx.update(|cx| cx.write_to_clipboard(ClipboardItem::new_string(code)));
+                    }
                 }
             }
         })
         .detach();
-
-        let mut view = Self {
-            path,
-            state: LoadState::Loading,
-            app,
-            doc_tx,
-            focus: cx.focus_handle(),
-            reloads: 0,
-            load_gen: 0,
-            show_skeleton: false,
-            toolbar: EditorToolbarState::new(),
-        };
-        EditorToolbarState::refresh_editors(cx, |v: &mut Self| &mut v.toolbar);
-        view.reload(cx);
-        view
-    }
-
-    fn copy_path(&mut self, cx: &mut Context<Self>) {
-        self.toolbar.copy_path(&self.path, cx, |v| &mut v.toolbar);
-    }
-
-    fn toggle_editor_menu(&mut self, was_open: bool, window: &mut Window, cx: &mut Context<Self>) {
-        self.toolbar.toggle_editor_menu(was_open, &self.focus, window, cx, |v| &mut v.toolbar);
-    }
-
-    pub fn path(&self) -> &Path {
-        &self.path
-    }
-
-    pub fn status(&self) -> String {
-        match &self.state {
-            LoadState::Loading => "loading".into(),
-            LoadState::Loaded => "loaded".into(),
-            LoadState::Error(e) => format!("error {e}"),
-        }
-    }
-
-    pub fn reloads(&self) -> u64 {
-        self.reloads
-    }
-
-    pub fn set_dark(&mut self, dark: bool, cx: &mut Context<Self>) {
-        sync_app_view_dark(&self.app, dark, cx);
-        cx.notify();
-    }
-
-    pub fn set_ui_font_size(&mut self, size: f32, cx: &mut Context<Self>) {
-        sync_app_view_font_scale(&self.app, size, cx);
-        cx.notify();
-    }
-
-    pub fn reload(&mut self, cx: &mut Context<Self>) {
-        self.load_gen = self.load_gen.wrapping_add(1);
-        let generation = self.load_gen;
-        if matches!(self.state, LoadState::Loading) {
-            self.show_skeleton = false;
-            cx.spawn(async move |this, cx| {
-                cx.background_executor().timer(Duration::from_millis(150)).await;
-                let _ = this.update(cx, |v, cx| {
-                    if v.load_gen == generation && matches!(v.state, LoadState::Loading) {
-                        v.show_skeleton = true;
-                        cx.notify();
-                    }
-                });
-            })
-            .detach();
-        }
-        let path = self.path.clone();
-        let task = cx.background_spawn(async move { read_markdown_file(&path) });
-        cx.spawn(async move |this, cx| {
-            let result = task.await;
-            let _ = this.update(cx, |v, cx| {
-                if v.load_gen != generation {
-                    return;
-                }
-                v.show_skeleton = false;
-                v.reloads += 1;
-                match result {
-                    Ok(markdown) => {
-                        let base_dir = v.path.parent().map(|p| p.to_string_lossy().into_owned());
-                        let _ = v.doc_tx.send(NativeMarkdownDoc { text: markdown, base_dir });
-                        v.state = LoadState::Loaded;
-                    }
-                    Err(err) => {
-                        v.state = LoadState::Error(err.to_string());
-                    }
-                }
-                cx.notify();
+        let update_text = Box::new(move |next: &str| {
+            let _ = doc_tx.send(NativeMarkdownDoc {
+                text: next.to_owned(),
+                base_dir: base_dir.clone(),
             });
-        })
-        .detach();
-    }
-
-    fn on_native_event(&mut self, event: NativeMarkdownEvent, cx: &mut Context<Self>) {
-        match event {
-            NativeMarkdownEvent::LinkPress(url) => {
-                let trimmed = url.trim();
-                if trimmed.is_empty() || trimmed.starts_with('#') {
-                    return;
-                }
-                if is_external_url(trimmed) {
-                    cx.emit(MarkdownPaneEvent::OpenUrl(trimmed.to_string()));
-                    return;
-                }
-                if let Some(local) = resolve_local_link(trimmed, self.path.parent()) {
-                    cx.emit(MarkdownPaneEvent::OpenFile(local));
-                    return;
-                }
-                cx.emit(MarkdownPaneEvent::OpenUrl(trimmed.to_string()));
-            }
-            NativeMarkdownEvent::IssuePress(number) => {
-                cx.emit(MarkdownPaneEvent::OpenRoute(format!("/issues/{number}")));
-            }
-            NativeMarkdownEvent::GenUiAction { action, payload } => {
-                let action = action.trim();
-                let payload = payload.trim();
-                if action == "navigate" && payload.starts_with('/') {
-                    cx.emit(MarkdownPaneEvent::OpenRoute(payload.to_string()));
-                } else if action == "copy" && !payload.is_empty() {
-                    cx.write_to_clipboard(ClipboardItem::new_string(payload.to_string()));
-                }
-            }
-            NativeMarkdownEvent::CodeCopy(code) => {
-                cx.write_to_clipboard(ClipboardItem::new_string(code));
-            }
-        }
+        });
+        MarkdownPreviewHandle { app, update_text, event_rx }
     }
 }
 
-impl EventEmitter<MarkdownPaneEvent> for MarkdownView {}
-
-impl Focusable for MarkdownView {
-    fn focus_handle(&self, cx: &gpui::App) -> FocusHandle {
-        match self.state {
-            LoadState::Loaded => self.app.read(cx).focus_handle(cx),
-            LoadState::Loading | LoadState::Error(_) => self.focus.clone(),
-        }
-    }
-}
-
-#[derive(Debug)]
-enum MarkdownReadError {
-    EmptyPath,
-    NotRegularFile(PathBuf),
-    TooLarge(u64),
-    Io(std::io::Error),
-}
-
-impl std::fmt::Display for MarkdownReadError {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        match self {
-            Self::EmptyPath => f.write_str("No Markdown file path provided."),
-            Self::NotRegularFile(path) => write!(f, "{} is not a regular file.", path.display()),
-            Self::TooLarge(max_mb) => write!(f, "File exceeds the {max_mb} MB Markdown preview limit."),
-            Self::Io(err) => write!(f, "{err}"),
-        }
-    }
-}
-
-impl std::error::Error for MarkdownReadError {
-    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
-        match self {
-            Self::Io(err) => Some(err),
-            _ => None,
-        }
-    }
-}
-
-impl From<std::io::Error> for MarkdownReadError {
-    fn from(err: std::io::Error) -> Self {
-        Self::Io(err)
-    }
-}
-
-fn read_markdown_file(path: &Path) -> Result<String, MarkdownReadError> {
-    if path.as_os_str().is_empty() {
-        return Err(MarkdownReadError::EmptyPath);
-    }
-    let meta = std::fs::metadata(path)?;
-    if !meta.is_file() {
-        return Err(MarkdownReadError::NotRegularFile(path.to_path_buf()));
-    }
-    if meta.len() > MAX_BYTES {
-        return Err(MarkdownReadError::TooLarge(MAX_BYTES / (1024 * 1024)));
-    }
-    Ok(std::fs::read_to_string(path)?)
+pub fn install_markdown_preview_host() {
+    v_gpui::viewer::install_markdown_preview_host(Arc::new(RichMarkdownPreviewHost));
 }
 
 fn base_markdown_capability_roots() -> &'static [PathBuf] {
@@ -379,130 +196,6 @@ pub(crate) fn resolve_local_link(raw_url: &str, base_dir: Option<&Path>) -> Opti
     }
 }
 
-impl Render for MarkdownView {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let colors = Ui::get(cx).colors.clone();
-        let (file_name, parent_dir) = split_display_path(&self.path);
-        let menu_open = self.toolbar.editor_menu_open;
-        let toolbar = pane_header(&colors)
-            .child(
-                div()
-                    .flex_1()
-                    .min_w_0()
-                    .flex()
-                    .flex_row()
-                    .items_center()
-                    .gap(px(6.0))
-                    .child(gpui_icon("file", 13.0, colors.muted))
-                    .child(
-                        div()
-                            .flex_none()
-                            .text_size(px(12.5))
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .text_color(colors.text)
-                            .child(file_name),
-                    )
-                    .children(parent_dir.map(|dir| {
-                        div()
-                            .flex_1()
-                            .min_w_0()
-                            .overflow_hidden()
-                            .text_ellipsis()
-                            .whitespace_nowrap()
-                            .text_size(px(11.5))
-                            .text_color(colors.faint)
-                            .child(dir)
-                    })),
-            )
-            .child(
-                div()
-                    .flex_none()
-                    .flex()
-                    .flex_row()
-                    .items_center()
-                    .gap(px(3.0))
-                    .child(
-                        icon_button("md-source", "show", "View source", true, &colors)
-                            .on_click(cx.listener(|_, _, _, cx| cx.emit(MarkdownPaneEvent::OpenSource))),
-                    )
-                    .child(
-                        icon_button(
-                            "md-copy-path",
-                            if self.toolbar.copied { "check" } else { "copy" },
-                            if self.toolbar.copied { "Copied" } else { "Copy path" },
-                            false,
-                            &colors,
-                        )
-                        .on_click(cx.listener(|v, _, _, cx| v.copy_path(cx))),
-                    )
-                    .child(icon_button("md-reload", "refresh", "Reload", false, &colors).on_click(cx.listener(|v, _, _, cx| v.reload(cx))))
-                    .child(
-                        icon_button("md-reveal", "folder", "Reveal in Finder", false, &colors)
-                            .on_click(cx.listener(|_, _, _, cx| cx.emit(MarkdownPaneEvent::Reveal))),
-                    )
-                    .child(icon_caret_button("md-editor", "open", "Open in editor…", menu_open, &colors).on_mouse_down(
-                        MouseButton::Left,
-                        cx.listener(move |v, _, window, cx| {
-                            cx.stop_propagation();
-                            v.toggle_editor_menu(menu_open, window, cx);
-                        }),
-                    )),
-            );
-
-        let editor_menu = menu_open.then(|| {
-            let select_entity = cx.entity();
-            let dismiss_entity = cx.entity();
-            editor_popover(
-                "md-editor-menu",
-                &self.toolbar.editor_options,
-                &colors,
-                move |target, _, cx| {
-                    select_entity.update(cx, |v, cx| {
-                        v.toolbar.editor_menu_open = false;
-                        cx.emit(MarkdownPaneEvent::OpenInEditor(target));
-                        cx.notify();
-                    });
-                },
-                move |_, cx| {
-                    dismiss_entity.update(cx, |v, cx| {
-                        if v.toolbar.editor_menu_open {
-                            v.toolbar.editor_menu_open = false;
-                            cx.notify();
-                        }
-                    });
-                },
-            )
-        });
-
-        let body: AnyElement = match &self.state {
-            LoadState::Loading if self.show_skeleton => doc_skeleton(&colors),
-            LoadState::Loading => div().size_full().into_any_element(),
-            LoadState::Error(err) => error_card("Could not open Markdown file", err.clone(), &colors),
-            LoadState::Loaded => self.app.clone().into_any_element(),
-        };
-
-        div()
-            .id("markdown-pane")
-            .relative()
-            .track_focus(&self.focus)
-            .key_context("MarkdownView")
-            .on_key_down(cx.listener(|v, event: &KeyDownEvent, _, cx| {
-                if v.toolbar.editor_menu_open && event.keystroke.key == "escape" {
-                    v.toolbar.editor_menu_open = false;
-                    cx.stop_propagation();
-                    cx.notify();
-                }
-            }))
-            .size_full()
-            .flex()
-            .flex_col()
-            .bg(colors.bg)
-            .child(toolbar)
-            .child(div().flex_1().min_h_0().child(body))
-            .children(editor_menu)
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -523,33 +216,5 @@ mod tests {
         assert_eq!(resolve_local_link("#section", Some(base)), None);
         assert_eq!(resolve_local_link("https://example.com/doc", Some(base)), None);
         assert_eq!(resolve_local_link("mailto:dev@example.com", Some(base)), None);
-    }
-
-    #[test]
-    fn read_markdown_file_loads_regular_files_and_rejects_missing_or_directory() {
-        let dir = tempfile::tempdir().expect("tempdir");
-        let md = dir.path().join("README.md");
-        std::fs::write(&md, "# Native GPUI Markdown\n\nZero QuickJS VMs.").expect("write md");
-        assert_eq!(read_markdown_file(&md).expect("read md"), "# Native GPUI Markdown\n\nZero QuickJS VMs.");
-        assert!(read_markdown_file(dir.path()).is_err());
-        assert!(read_markdown_file(&dir.path().join("missing.md")).is_err());
-    }
-
-    #[test]
-    fn split_display_path_separates_file_name_and_parent() {
-        let (name, parent) = split_display_path(Path::new("/tmp/repo/docs/guide.md"));
-        assert_eq!(name, "guide.md");
-        assert_eq!(parent.as_deref(), Some("/tmp/repo/docs"));
-    }
-
-    #[test]
-    fn markdown_capabilities_json_includes_document_parent_directory() {
-        let dir = tempfile::tempdir().expect("tempdir");
-        let md = dir.path().join("doc.md");
-        std::fs::write(&md, "# hi").expect("write");
-        let parsed: serde_json::Value = serde_json::from_str(&markdown_capabilities_json(&md)).expect("json");
-        let reads = parsed["fs"]["read"].as_array().expect("fs.read array");
-        let canon = std::fs::canonicalize(dir.path()).expect("canon");
-        assert!(reads.iter().any(|v| v.as_str() == Some(canon.to_string_lossy().as_ref())));
     }
 }

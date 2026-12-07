@@ -12,7 +12,7 @@ use vibevalley_workspace::{ProjectId, load_project};
 use crate::hosted::frames::TreeState;
 
 use super::super::{ACTIVE_KEY, ProjectView, Shell};
-use super::{SidebarTopics, first_workspace_repo, git_repo_mount_root};
+use super::{SidebarTopics, first_workspace_repo, git_repo_mount_root, paths_equal_normalized};
 
 #[derive(Debug)]
 pub(in crate::shell) enum ProjectOpenError {
@@ -86,7 +86,13 @@ impl Shell {
             .project_open
             .take()
             .and_then(|mut task| (&mut task).now_or_never().is_none().then_some(task));
-        let existing = self.workspace.ws.projects().iter().find(|p| p.root() == path).map(|p| p.id());
+        let existing = self
+            .workspace
+            .ws
+            .projects()
+            .iter()
+            .find(|p| paths_equal_normalized(p.root(), &path))
+            .map(|p| p.id());
         if running.is_none()
             && let Some(id) = existing
         {
@@ -118,7 +124,7 @@ impl Shell {
             let _ = cx.update_window(window, |_, window, cx| {
                 let _ = this.update(cx, |shell, cx| {
                     let id = loaded.map(|(path, loaded)| {
-                        if let Some(project) = shell.workspace.ws.projects().iter().find(|p| p.root() == path) {
+                        if let Some(project) = shell.workspace.ws.projects().iter().find(|p| paths_equal_normalized(p.root(), &path)) {
                             return project.id();
                         }
                         let id = shell.workspace.ws.open(loaded.unwrap_or_else(|| shell.transient_project(&path)));
@@ -228,13 +234,17 @@ impl Shell {
         cx.notify();
     }
 
-    /// Starts the active project's watcher/file-index/git state and refreshes rail git summaries once `/workspace` is shown.
+    /// Starts the active project's watcher/file-index/git state and refreshes rail git summaries
+    /// plus sidebar repo metadata whenever `/workspace` is shown.
     pub(in crate::shell) fn ensure_workspace_projects_warm(&mut self, cx: &mut Context<Self>) {
         if let Some(id) = self.workspace.ws.active_id() {
             self.ensure_project_view(id, cx);
         }
-        if self.workspace.git_summaries.is_empty() && !self.workspace.ws.projects().is_empty() {
+        if !self.workspace.ws.projects().is_empty() {
             self.refresh_summaries(cx);
+        }
+        if self.workspace.server_ready && self.chrome.sidebar.read(cx).is_started() {
+            self.chrome.sidebar.update(cx, |view, cx| view.notify_repos_changed(cx));
         }
     }
 

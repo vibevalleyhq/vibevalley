@@ -362,7 +362,9 @@ mod tests {
         let (runtime, opened) = crate::agent::runtime::open_runtime(ctx.clone(), None, driver, RuntimeConfig::under(dir.path()))
             .await
             .unwrap();
-        let board = Board::open(ctx.clone(), runtime.clone(), opened, None).await.unwrap();
+        let board = crate::orchestration::open_runtime_board(ctx.clone(), runtime.clone(), opened, None, None)
+            .await
+            .unwrap();
         let scheduler = crate::cron::open_scheduler(ctx.clone()).await.unwrap();
 
         let heard = Arc::new(AtomicUsize::new(0));
@@ -461,7 +463,9 @@ mod tests {
         let (runtime, opened) = crate::agent::runtime::open_runtime(ctx.clone(), None, driver, RuntimeConfig::under(dir.path()))
             .await
             .unwrap();
-        let board = Board::open(ctx.clone(), runtime, opened, None).await.unwrap();
+        let board = crate::orchestration::open_runtime_board(ctx.clone(), runtime, opened, None, None)
+            .await
+            .unwrap();
         let scheduler = crate::cron::open_scheduler(ctx.clone()).await.unwrap();
 
         type DigestCall = (String, i64, DigestTargets, String);

@@ -6,7 +6,6 @@ use gpui::{AnyElement, App, Entity, FocusHandle, Focusable, IntoElement};
 use crate::hosted::HostedView;
 use crate::hosted::adapters::detail_pane::DetailView;
 use crate::hosted::adapters::diorama::DioramaView;
-use crate::hosted::adapters::markdown_pane::MarkdownView;
 use crate::platform::host::types::shell_name;
 use v_gpui::diff::DiffView;
 use v_gpui::viewer::FileViewer;
@@ -25,7 +24,6 @@ pub(crate) fn exceeded_window_drag_slop(origin: (f32, f32), current: (f32, f32))
 #[derive(Clone)]
 pub enum PaneEntity {
     File(Entity<FileViewer>),
-    Markdown(Entity<MarkdownView>),
     Detail(Entity<DetailView>),
     Diff(Entity<DiffView>),
     Hosted(Entity<HostedView>),
@@ -36,7 +34,6 @@ impl PaneEntity {
     pub fn focus_handle(&self, cx: &App) -> FocusHandle {
         match self {
             PaneEntity::File(v) => v.read(cx).focus_handle(cx),
-            PaneEntity::Markdown(v) => v.read(cx).focus_handle(cx),
             PaneEntity::Detail(v) => v.read(cx).focus_handle(cx),
             PaneEntity::Diff(v) => v.read(cx).focus_handle(cx),
             PaneEntity::Hosted(view) => view.read(cx).focus_handle(cx),
@@ -47,7 +44,6 @@ impl PaneEntity {
     pub(crate) fn element(&self) -> AnyElement {
         match self {
             PaneEntity::File(v) => v.clone().into_any_element(),
-            PaneEntity::Markdown(v) => v.clone().into_any_element(),
             PaneEntity::Detail(v) => v.clone().into_any_element(),
             PaneEntity::Diff(v) => v.clone().into_any_element(),
             PaneEntity::Hosted(view) => view.clone().into_any_element(),

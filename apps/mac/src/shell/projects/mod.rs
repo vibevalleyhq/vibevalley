@@ -50,6 +50,20 @@ impl SidebarTopics {
     }
 }
 
+/// Compares two filesystem paths ignoring trailing slashes (while preserving `"/"`).
+pub(in crate::shell) fn paths_equal_normalized(a: &Path, b: &Path) -> bool {
+    let norm = |p: &Path| {
+        let s = p.to_string_lossy();
+        let trimmed = s.trim_end_matches('/');
+        if trimmed.is_empty() && !s.is_empty() {
+            "/".to_owned()
+        } else {
+            trimmed.to_owned()
+        }
+    };
+    norm(a) == norm(b)
+}
+
 /// Resolves the main git repository root to mount for a Workspace directory, or `None` when not a git repo.
 fn git_repo_mount_root(path: &Path) -> Option<PathBuf> {
     let repo = Repo::discover_blocking(path).ok()??;

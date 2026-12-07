@@ -204,7 +204,7 @@ fn workspace_coding_agent_receives_mcp_door_on_open_and_relaunch() {
 
         let opts = opened_rx.recv_timeout(Duration::from_secs(5)).expect("workspace agent opened");
         let ws_token = vibevalley_token_from(&opts, &door);
-        assert_eq!(app.test_internals().board.session_engine().who(&ws_token).as_deref(), Some(ws_id.as_str()));
+        assert_eq!(app.test_internals().runtime.session_engine().who(&ws_token).as_deref(), Some(ws_id.as_str()));
 
         let list_res = rpc(&door, &ws_token, 1, "tools/call", json!({ "name": "issue_list", "arguments": {} }));
         assert_eq!(list_res["result"]["isError"], false, "{list_res}");

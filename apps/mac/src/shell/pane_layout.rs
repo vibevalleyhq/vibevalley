@@ -187,9 +187,10 @@ fn render_session_header(shell: &Shell, pid: ProjectId, session: &SessionWorkspa
             .child(title),
     );
 
-    let traj_label = vibevalley_core::i18n::t("web.devtools.tabs.trajectory", &[]);
-    let files_label = vibevalley_core::i18n::t("web.shell.sidebar.files", &[]);
-    let term_label = vibevalley_core::i18n::t("web.shell.sidebar.terminal", &[]);
+    let traj_tip = vibevalley_core::i18n::t("desktop.companion.trajectory", &[]);
+    let diff_tip = vibevalley_core::i18n::t("desktop.companion.diff", &[]);
+    let files_tip = vibevalley_core::i18n::t("desktop.companion.files", &[]);
+    let term_tip = vibevalley_core::i18n::t("desktop.companion.newTerminal", &[]);
 
     let actions = div()
         .flex_none()
@@ -198,32 +199,30 @@ fn render_session_header(shell: &Shell, pid: ProjectId, session: &SessionWorkspa
         .items_center()
         .gap(px(4.0))
         .child(
-            header_pill_btn("header-toggle-trajectory", "log", &traj_label, None, trajectory_active, colors).on_click(cx.listener(|shell, _, window, cx| {
+            header_icon_btn("header-toggle-trajectory", "log", &traj_tip, None, trajectory_active, colors).on_click(cx.listener(|shell, _, window, cx| {
                 shell.toggle_companion_trajectory(window, cx);
             })),
         )
         .child(
-            header_pill_btn("header-toggle-diff", "diff", "Diff", None, diff_active, colors).on_click(cx.listener(|shell, _, window, cx| {
+            header_icon_btn("header-toggle-diff", "diff", &diff_tip, None, diff_active, colors).on_click(cx.listener(|shell, _, window, cx| {
                 shell.toggle_companion_diff(window, cx);
             })),
         )
         .child(
-            header_pill_btn("header-toggle-files", "folder", &files_label, None, files_active, colors).on_click(cx.listener(|shell, _, window, cx| {
+            header_icon_btn("header-toggle-files", "folder", &files_tip, None, files_active, colors).on_click(cx.listener(|shell, _, window, cx| {
                 shell.toggle_companion_files(window, cx);
             })),
         )
         .child(div().mx(px(2.0)).h(px(14.0)).w(px(1.0)).bg(colors.border))
         .child(
-            header_pill_btn(
+            header_icon_btn(
                 "header-new-terminal",
                 "terminal",
-                &term_label,
+                &term_tip,
                 (terminal_count > 0).then_some(terminal_count),
                 false,
                 colors,
             )
-            .tooltip(gpui_tooltip("New terminal tab ⌘T", colors))
-            .tooltip_show_delay(TOOLTIP_SHOW_DELAY)
             .on_click(cx.listener(|shell, _, window, cx| {
                 shell.new_terminal(None, window, cx);
             })),
@@ -245,25 +244,26 @@ fn render_session_header(shell: &Shell, pid: ProjectId, session: &SessionWorkspa
         .child(actions)
 }
 
-fn header_pill_btn(id: &'static str, icon: &str, label: &str, badge: Option<usize>, active: bool, colors: &Palette) -> Stateful<Div> {
+fn header_icon_btn(id: &'static str, icon: &str, tooltip: &str, badge: Option<usize>, active: bool, colors: &Palette) -> Stateful<Div> {
     let hover_bg = colors.hover;
-    let text_color = if active { colors.text } else { colors.muted };
     let icon_color = if active { colors.accent } else { colors.muted };
     let mut btn = div()
         .id(id)
         .h(px(26.0))
-        .px(px(8.0))
+        .min_w(px(26.0))
+        .px(px(6.0))
         .flex()
         .flex_row()
         .items_center()
-        .gap(px(5.0))
+        .justify_center()
+        .gap(px(4.0))
         .rounded(px(6.0))
         .border_1()
-        .text_size(px(12.0))
         .cursor_pointer()
+        .tooltip(gpui_tooltip(tooltip, colors))
+        .tooltip_show_delay(TOOLTIP_SHOW_DELAY)
         .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-        .child(gpui_icon(icon, 12.0, icon_color))
-        .child(div().whitespace_nowrap().text_color(text_color).child(label.to_string()));
+        .child(gpui_icon(icon, 13.0, icon_color));
     if let Some(count) = badge {
         btn = btn.child(
             div()
@@ -293,7 +293,7 @@ fn render_companion_pane(
 ) -> AnyElement {
     let active_tab = session.active_companion_tab();
     let hook_badge_slot = active_tab.and_then(|t| render_terminal_hooks_slot(shell, t, pid, colors, cx));
-    let tabs_row = render_companion_tabs_row(shell, session, focused, names, colors, cx);
+    let tabs_row = render_companion_tabs_row(shell, pid, session, focused, names, colors, cx);
 
     let bar = div()
         .h(px(34.0))
@@ -352,6 +352,7 @@ fn render_companion_pane(
 
 fn render_companion_tabs_row(
     shell: &mut Shell,
+    pid: ProjectId,
     session: &SessionWorkspace,
     focused: bool,
     names: &std::collections::HashMap<TabId, String>,
@@ -385,7 +386,7 @@ fn render_companion_tabs_row(
         let indicator = attention.then(|| div().size(px(6.0)).flex_none().rounded_full().bg(colors.warning));
         let tab_hook_icon = match &tab.kind {
             PaneKind::Terminal { .. } => {
-                let hook_status = shell.terminal_hook_status_for_tab(tab, cx);
+                let hook_status = shell.terminal_hook_status_for_tab(pid, tab, cx);
                 v_gpui::terminal::hook_badge_label(&hook_status)
                     .map(|_| gpui_icon("plug", 11.0, if hook_status.pending_restart { colors.warning } else { colors.accent }))
             }
@@ -557,8 +558,8 @@ pub fn tab_title(shell: &Shell, tab: &Tab, cx: &App) -> String {
             .filter(|s| !s.is_empty())
             .map(String::from)
             .unwrap_or_else(|| chat_runtime_label(runtime).to_string()),
-        PaneKind::Trajectory => vibevalley_core::i18n::t("web.devtools.tabs.trajectory", &[]),
-        PaneKind::Files => vibevalley_core::i18n::t("web.shell.sidebar.files", &[]),
+        PaneKind::Trajectory => vibevalley_core::i18n::t("desktop.companion.trajectory", &[]),
+        PaneKind::Files => vibevalley_core::i18n::t("desktop.companion.files", &[]),
         PaneKind::File { path } => path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default(),
         PaneKind::Diff { spec, path, .. } => {
             let what = match spec {

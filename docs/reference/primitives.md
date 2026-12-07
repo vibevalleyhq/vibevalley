@@ -155,7 +155,6 @@
 | `shortMomentText` | `base/format.ts` | A compact timestamp: HH:MM today, M/D HH:MM earlier this year, YYYY/M/D HH:MM before that. |
 | `dateClockText` | `base/format.ts` | A date + clock timestamp that always includes month/day (M/D HH:MM this year, YYYY/M/D HH:MM otherwise). |
 | `yuan` | `base/format.ts` |  |
-| `big` | `base/format.ts` | A large count: ten thousands in Chinese (10k units), thousands in English (12k). |
 | `spentText` | `base/format.ts` |  |
 | `roughSpanText` | `base/format.ts` | How long, in rough words: floored to under a minute, minutes, hours or days. Not the short span of a presence line. |
 | `formatTokens` | `base/format.ts` | Formats a token count compactly (e.g. `62.4k`, `1M`). |
@@ -203,7 +202,6 @@
 | `onHostEvent` | `bridge.ts` | Each event `name` the shell sends this view, typed by the generated `HostEventTypes`. Returns how to stop. |
 | `onNativeEvent` | `bridge.ts` | Subscribes to a native GPUI surface push event (e.g. Dolly playback or sheet frame events). |
 | `callNative` | `bridge.ts` | Invokes a native GPUI surface RPC handler registered on `HostChannel` (e.g. Dolly playback). |
-| `sliceFrame` | `bridge.ts` | Reactive slice reader: the bridge is trusted, so a frame is typed as it comes. |
 | `frameRev` | `bridge.ts` | The frame's revision (reactive): goes up by one per frame this view received. |
 | `onLive` | `bridge.ts` | Every LiveEvent from now on. Returns how to stop listening. |
 | `subscribe` | `bridge.ts` | One of api.ts's subscriptions (`channel.follow`, ...). `ended` gets `null` when the server ended it, |
@@ -283,7 +281,7 @@
 | `createWriteKey` | `issueActions.ts` | The request key of the issue a box writes: the same words written again after a failure (a lost reply) are the same issue, made once. |
 | `writeIssue` | `issueActions.ts` | The plus: an issue made at once in the backlog. With words, they are its title and its draft starts from them. |
 | `libraryQuery` | `libraryQuery.ts` | The items whose names hold text, in the order sort names; the rail filters and counts them on the page. |
-| `useLiveVoice` | `liveVoice.ts` | Shared MOSS Live voice call controller used by WhiteboardMeetingBar, NativeCall, and FarmPhone. |
+| `useLiveVoice` | `liveVoice.ts` | Shared global MOSS Live voice call controller used by WhiteboardView, ChatPage, NativeCall, and FarmPhone. |
 | `retryRead` | `query.ts` |  |
 | `refetchOnRelink` | `query.ts` |  |
 | `agentsQuery` | `query.ts` |  |
@@ -333,7 +331,6 @@
 | `defineQuery` | `query/cache.ts` | A query over a typed fetch (`api.*`): the answer is already in its type, so nothing decodes it again. |
 | `createQueryClient` | `query/cache.ts` |  |
 | `defineEndpointQuery` | `query/endpoint.ts` | Defines a typed query bound to a generated protocol op, deriving its cache key and resource tags automatically. |
-| `keyedQuery` | `query/endpoint.ts` | Appends reactive revision/version tokens to a typed endpoint query descriptor without bypassing contract tags. |
 | `endpointQuery` | `query/endpoint.ts` | Shared singleton query descriptor factory for `op`, preventing conflicting definitions across components. |
 | `useEndpointQuery` | `query/endpoint.ts` | Reactive query hook bound directly to a protocol op with automatic cache key and resource-tag wiring. |
 | `mutateEndpoint` | `query/endpoint.ts` | Executes a typed protocol write op and invalidates all affected resource tags after commit. |

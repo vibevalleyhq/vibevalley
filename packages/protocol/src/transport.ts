@@ -76,7 +76,7 @@ const refusalOf = (env: Envelope): Refusal =>
 /** A bridge slice frame typed by its kind without a check; see `trusted`. For readers that hold the bridge's frames
  * themselves (the desktop's reactive slice stores). */
 // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the server built it from the same generated contract
-export const trustedSlice = <K extends SliceKind>(_kind: K, raw: unknown): SliceMap[K] => raw as SliceMap[K];
+const trustedSlice = <K extends SliceKind>(_kind: K, raw: unknown): SliceMap[K] => raw as SliceMap[K];
 
 /** A native shell frame (`frame:<name>`) typed by its name without a check: the shell built it from the same contract. */
 // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the shell built it from the same generated contract

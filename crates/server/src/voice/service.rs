@@ -323,6 +323,9 @@ impl Voice {
             if let Some(c) = &call {
                 state.grants.remove(&c.grant);
             }
+            if state.calls.is_empty() {
+                state.live_line = false;
+            }
             call
         };
         if let Some(call) = &call {
@@ -401,6 +404,27 @@ impl Voice {
             .find(|(_, c)| !c.hung_up.load(Ordering::SeqCst))
             .map(|(id, _)| id.clone());
         agent.is_some_and(|id| self.speak_on(&id, text))
+    }
+
+    /// Pushes a hot incremental scene/selection context patch (`session.instructions.append`)
+    /// into an already-live MOSS call without interrupting speech.
+    pub fn push_context(&self, content: &str) -> bool {
+        let piece = content.trim();
+        if piece.is_empty() {
+            return false;
+        }
+        let shared = self.state.lock().moss.clone();
+        let Some(shared) = shared else {
+            return false;
+        };
+        let phase = shared.phase.lock();
+        let MossPhase::Ready { out } = &*phase else {
+            return false;
+        };
+        let clipped: String = piece.chars().take(1_200).collect();
+        let event_id = format!("ctx-{}-{}", self.ctx.now(), self.commentary.fetch_add(1, Ordering::SeqCst));
+        send_outbound_reliable(out, LiveVoiceOutbound::ContextUpdate { event_id, content: clipped });
+        true
     }
 
     /// `voice.moss.verify`: whether MOSS Live takes the bound account's key;
@@ -593,6 +617,7 @@ impl MossLine {
 
     /// Marks the session live, enables tool execution, and flushes pending commentary.
     pub fn on_ready(&self) {
+        let already_ready = matches!(*self.shared.phase.lock(), MossPhase::Ready { .. });
         self.tools.lock().enabled = true;
         let mut phase = self.shared.phase.lock();
         if let MossPhase::Waiting { pending, .. } = &mut *phase {
@@ -600,6 +625,14 @@ impl MossLine {
                 self.voice.deliver(&piece, &self.out);
             }
             *phase = MossPhase::Ready { out: self.out.clone() };
+        }
+        drop(phase);
+        if !already_ready && let Some((note_id, title)) = &self.whiteboard {
+            let board = if title.trim().is_empty() { "current whiteboard" } else { title.trim() };
+            let prompt = format!(
+                "Live session connected to whiteboard \"{board}\" (noteId={note_id}). Greet the user naturally in one short sentence and ask where to start."
+            );
+            self.voice.deliver(&prompt, &self.out);
         }
     }
 

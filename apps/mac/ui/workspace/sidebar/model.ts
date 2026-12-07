@@ -95,7 +95,7 @@ export function normPath(p: string | undefined): string {
   return trimmed || "/";
 }
 
-export function tabRunningState(tab: RailTab): RailRunningState {
+function tabRunningState(tab: RailTab): RailRunningState {
   if (tab.runningState) return tab.runningState;
   return tab.running === true ? "working" : "idle";
 }
@@ -133,10 +133,12 @@ export function formatSessionTooltip(session: RepoSessionItem): string {
     parts.push(session.runtime ? t("web.shell.sidebar.runningAgent", { agent: session.runtime }) : t("web.shell.sidebar.running"));
   } else if (session.state === "ready") {
     parts.push(session.runtime ? t("web.shell.sidebar.readyAgent", { agent: session.runtime }) : t("web.shell.sidebar.ready"));
-  } else if (session.failed) {
-    parts.push(t("web.session.hub.status.failed"));
+  } else {
+    if (session.runtime) parts.push(session.runtime);
+    if (session.failed) parts.push(t("web.session.hub.status.failed"));
   }
   if (session.attention) parts.push(t("web.shell.sidebar.chatWaiting"));
+  parts.push(`#${session.id}`);
   parts.push(session.path);
   return parts.join(" · ");
 }

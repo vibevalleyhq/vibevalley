@@ -112,6 +112,27 @@ impl Setup {
         Ok(self)
     }
 
+    pub fn with_read_only_sync_tool(
+        mut self,
+        name: impl Into<String>,
+        description: impl Into<String>,
+        parameters: &impl serde::Serialize,
+    ) -> Result<Self, Limit> {
+        let tool = Tool::function(name, description, parameters, ExecutionMode::Sync)
+            .map_err(|e| Limit::new("tool parameters", e, "valid JSON schema"))?
+            .read_only();
+        self.session.tools.get_or_insert_with(Vec::new).push(tool);
+        Ok(self)
+    }
+
+    pub fn with_time_zone(mut self, time_zone: impl Into<String>) -> Self {
+        let tz = time_zone.into();
+        if !tz.trim().is_empty() {
+            self.context = Some(ClientContext { time_zone: tz });
+        }
+        self
+    }
+
     pub fn with_voice(mut self, voice_name: impl Into<String>) -> Self {
         self.voice = Some(voice_name.into());
         self
@@ -177,6 +198,12 @@ pub enum Effect {
     },
     /// Stop the player now and drop everything queued.
     Flush,
+    /// Server VAD detected the user began speaking.
+    SpeechStarted,
+    /// Server finished generating a response turn.
+    ResponseEnded {
+        run_id: String,
+    },
     ToolCall(ToolCall),
     /// Stop that call; a result that still arrives is dropped by [`Session::tool_output`].
     ToolCancelled {
@@ -663,6 +690,21 @@ impl Session {
         Some(LiveFrame(ClientEvent::MicState { enabled }))
     }
 
+    /// Encodes a validated `session.instructions.append` frame for hot context updates during a live call.
+    pub fn append_instructions(&mut self, event_id: impl Into<String>, content: impl Into<String>) -> Result<LiveFrame, SessionError> {
+        if self.phase != Phase::Live {
+            return Err(SessionError::NotLive);
+        }
+        let frame = ClientEvent::AppendInstructions(Append {
+            content: content.into(),
+            delegation_id: None,
+            event_id: Some(event_id.into()),
+            status: None,
+        });
+        frame.check()?;
+        Ok(LiveFrame(frame))
+    }
+
     /// Encodes a validated `session.commentary.append` frame for the active session.
     pub fn append_commentary(&mut self, event_id: impl Into<String>, content: impl Into<String>) -> Result<LiveFrame, SessionError> {
         if self.phase != Phase::Live {
@@ -855,6 +897,7 @@ impl Session {
                 if matches!(data.status, EndStatus::Aborted | EndStatus::Failed) {
                     out.extend(self.playback.cut(&data.run_id, receipts));
                 }
+                out.push(Effect::ResponseEnded { run_id: data.run_id });
             }
             ServerEvent::ToolCall { data } => out.extend(self.calls.offer(data).map(Effect::ToolCall)),
             ServerEvent::ResponseDone { data } => {
@@ -907,11 +950,8 @@ impl Session {
                 message: data.error.message,
             }),
             ServerEvent::Attached { .. } => return Err(protocol("session_attached arrived twice")),
-            ServerEvent::SessionUpdated { .. }
-            | ServerEvent::VoiceChanged
-            | ServerEvent::SpeechStarted
-            | ServerEvent::Closing { .. }
-            | ServerEvent::Unknown => {}
+            ServerEvent::SpeechStarted => out.push(Effect::SpeechStarted),
+            ServerEvent::SessionUpdated { .. } | ServerEvent::VoiceChanged | ServerEvent::Closing { .. } | ServerEvent::Unknown => {}
         }
         Ok(())
     }

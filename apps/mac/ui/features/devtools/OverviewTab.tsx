@@ -1,15 +1,26 @@
-import { Scroll, Text, View } from "nsh";
+import { computed, Scroll, Text, View } from "nsh";
 
 import { t } from "@vibevalley/i18n";
-import type { DebugGraph, DebugOverview } from "@vibevalley/protocol";
+import type { DebugGraph, DebugOverview, DebugResponsiveness } from "@vibevalley/protocol";
 
 import { Tag } from "../../design/Tag";
-import { formatDurationMs, formatFrameMs, trajectoryKindLabel, trajectoryKindTone } from "./format";
+import {
+  formatDurationMs,
+  formatFrameMs,
+  formatPerfMs,
+  offenderKindLabel,
+  responsivenessLabel,
+  responsivenessTone,
+  trajectoryKindLabel,
+  trajectoryKindTone,
+} from "./format";
 import { MetricTile, SectionHeader } from "./shared";
 
-export function OverviewTab(props: { overview: () => DebugOverview; graph: () => DebugGraph }) {
+export function OverviewTab(props: { overview: () => DebugOverview; graph: () => DebugGraph; responsiveness?: () => DebugResponsiveness | undefined }) {
   const o = () => props.overview();
   const g = () => props.graph();
+  const resp = () => props.responsiveness?.();
+  const offenders = computed(() => (resp()?.recentOffenders ?? []).toReversed());
   return (
     <Scroll testID="devtools-overview" class="min-h-0 flex-1" contentClass="gap-4 p-3">
       <View class="gap-2">
@@ -33,6 +44,55 @@ export function OverviewTab(props: { overview: () => DebugOverview; graph: () =>
           <PathLine label={t("web.devtools.overview.dbPath")} value={o().dbPath} />
         </View>
       </View>
+
+      <If when={resp()}>
+        {(perf) => (
+          <View testID="devtools-perf-section" class="gap-2">
+            <SectionHeader
+              title={t("web.devtools.perf.title")}
+              count={offenders().length}
+              action={<Tag icon={perf().status === "healthy" ? "bolt" : "warn"} tone={responsivenessTone(perf().status)} label={responsivenessLabel(perf())} />}
+            />
+            <Text class="text-2xs text-faint">{t("web.devtools.perf.subtitle")}</Text>
+            <View class="flex-row flex-wrap gap-2">
+              <MetricTile
+                label={t("web.devtools.perf.inputLatency")}
+                value={`${formatPerfMs(perf().inputToPaint.p95Ms)} · max ${formatPerfMs(perf().inputToPaint.maxMs)}`}
+              />
+              <MetricTile
+                label={t("web.devtools.perf.mainThreadStalls")}
+                value={`${perf().hitchCount50ms} / ${perf().severeFreezeCount200ms} · max ${formatPerfMs(perf().heartbeatStalls.maxMs)}`}
+              />
+              <MetricTile label={t("web.devtools.perf.slowHostOps")} value={`${perf().slowHostOps.count} · max ${formatPerfMs(perf().slowHostOps.maxMs)}`} />
+            </View>
+            <View testID="devtools-perf-offenders" class="gap-1.5">
+              <Text class="text-2xs font-medium text-faint">{t("web.devtools.perf.recentOffenders")}</Text>
+              <If
+                when={offenders().length > 0}
+                else={
+                  <View class="rounded-md border border-line bg-side px-3 py-2.5">
+                    <Text class="text-xs text-muted">{t("web.devtools.perf.noOffenders")}</Text>
+                  </View>
+                }
+              >
+                <View class="gap-1">
+                  <Each of={offenders()} key={(item) => String(item.seq)}>
+                    {(item) => (
+                      <View class="flex-row items-center justify-between gap-2 rounded-md border border-line bg-page px-2.5 py-1.5">
+                        <View class="min-w-0 flex-1">
+                          <Text class="truncate text-xs font-medium text-ink">{`${offenderKindLabel(item().kind)} · ${item().label}`}</Text>
+                          <Text class="truncate font-mono text-2xs text-faint">{item().route || "/"}</Text>
+                        </View>
+                        <Tag tone={item().severe ? "bad" : "wait"} label={formatPerfMs(item().ms)} />
+                      </View>
+                    )}
+                  </Each>
+                </View>
+              </If>
+            </View>
+          </View>
+        )}
+      </If>
 
       <View class="gap-2">
         <SectionHeader title={t("web.devtools.overview.runtimes")} count={o().runtimes.length} />

@@ -152,10 +152,9 @@ export function Sidebar() {
     }
   };
 
-  const orderedRepos = computed((): RepoNode[] => {
-    const all = repoTree();
-    return [...all.filter((r) => r.vibevalley), ...all.filter((r) => !r.vibevalley)];
-  });
+  // Preserve the canonical stable order projected by Rust (`project_sidebar_tree`) without
+  // re-bucketing on `vibevalley`, so clicking or auto-mounting a folder never reorders the list.
+  const orderedRepos = computed((): RepoNode[] => repoTree());
 
   const disambiguators = computed(() => disambiguatorMap(orderedRepos()));
 

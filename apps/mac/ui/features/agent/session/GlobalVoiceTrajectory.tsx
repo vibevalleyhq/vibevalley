@@ -1,6 +1,8 @@
-import { Overlay, signal, Text, View } from "nsh";
+import { Overlay, signal, Text, untracked, View } from "nsh";
+import { Input } from "nsh/base";
 
 import { t } from "@vibevalley/i18n";
+import type { HostLiveVoiceState, HostLiveVoiceTurnPhase } from "@vibevalley/protocol";
 
 import { Icon } from "../../../design/Icon";
 import { IconButton } from "../../../design/IconButton";
@@ -16,11 +18,37 @@ import { closeVoiceHud, openVoiceHud, setVoiceHudState, voiceHudOpen, voiceHudSt
 import { reportIgnored } from "../../../infra/uiLogger";
 import { Trajectory } from "./Trajectory";
 
+function turnLabelOf(turn: HostLiveVoiceTurnPhase): string | undefined {
+  switch (turn) {
+    case "userSpeaking":
+      return t("web.voice.moss.turnUserSpeaking");
+    case "thinking":
+      return t("web.voice.moss.turnThinking");
+    case "assistantSpeaking":
+      return t("web.voice.moss.turnAssistantSpeaking");
+    case "delegating":
+      return t("web.voice.moss.turnDelegating");
+    case "listening":
+      return t("web.voice.moss.turnListening");
+    case "idle":
+      return undefined;
+  }
+}
+
+function statusDotTone(snap: HostLiveVoiceState): "leaf" | "berry" | "wheat" | "water" | "idle" {
+  if (snap.phase === "connecting" || snap.phase === "reconnecting") return "wheat";
+  if (snap.phase !== "live") return "idle";
+  if (snap.muted) return "berry";
+  if (snap.turnPhase === "delegating" || snap.turnPhase === "thinking") return "water";
+  return "leaf";
+}
+
 /** Global floating MOSS Live trajectory HUD accessible from any page. */
 export function GlobalVoiceTrajectory() {
   const now = useNow();
   const vp = useViewport();
   const busy = signal(false);
+  const sayDraft = signal("");
   const lastProblem = signal<string | undefined>(undefined);
   let polling = false;
   let wasLive = false;
@@ -54,14 +82,14 @@ export function GlobalVoiceTrajectory() {
       });
   };
 
-  // Fetch once on mount so an already-live call is picked up immediately, then poll ONLY while active or HUD is open (0 IPC/s while idle).
+  // Single global active-only poll (0 IPC/s while idle; 250ms while active or HUD is open).
   pollOnce();
 
   const snap = () => voiceHudState();
   const active = () => snap().phase !== "idle";
   const hasSteps = () => voiceHudStepCount() > 0;
 
-  useInterval(pollOnce, 400, () => voiceHudOpen() || active());
+  useInterval(pollOnce, 250, () => voiceHudOpen() || active());
 
   const toggleMute = () => {
     if (busy() || snap().phase !== "live") return;
@@ -89,6 +117,29 @@ export function GlobalVoiceTrajectory() {
       .finally(() => busy.set(false));
   };
 
+  const sendTypedNote = () => {
+    const text = untracked(sayDraft).trim();
+    if (!text || snap().phase !== "live") return;
+    sayDraft.set("");
+    void api.host
+      .voiceSay({ text })
+      .then((next) => setVoiceHudState(next))
+      .catch((err) => toast(reasonOf(err), "bad"));
+  };
+
+  const statusText = () => {
+    const s = snap();
+    if (s.phase === "connecting") return t("web.voice.moss.connecting");
+    if (s.phase === "reconnecting") {
+      return s.reconnectAttempt > 0 ? t("web.voice.moss.reconnectingAttempt", { n: s.reconnectAttempt }) : t("web.voice.moss.reconnecting");
+    }
+    if (s.phase === "live") {
+      if (s.muted) return t("web.note.whiteboard.meeting.statusMuted");
+      return turnLabelOf(s.turnPhase);
+    }
+    return undefined;
+  };
+
   return (
     <>
       <If when={voiceHudOpen()}>
@@ -97,20 +148,17 @@ export function GlobalVoiceTrajectory() {
           <View testID="global-voice-trajectory" class="h-full w-full overflow-hidden rounded-xl border border-line bg-side shadow-float">
             <View class="h-11 shrink-0 flex-row items-center justify-between gap-2 border-b border-line px-3">
               <View class="min-w-0 flex-row items-center gap-2">
-                <Dot
-                  tone={snap().phase === "live" ? (snap().muted ? "berry" : "leaf") : snap().phase === "connecting" ? "wheat" : "idle"}
-                  size={7}
-                  ring={false}
-                />
+                <Dot tone={statusDotTone(snap())} size={7} ring={false} />
                 <Text class="truncate text-xs font-semibold text-ink">{t("web.voice.moss.nativeCall")}</Text>
-                <If when={snap().phase === "connecting"}>
-                  <Text class="text-2xs font-medium text-warn-ink">{t("web.voice.moss.connecting")}</Text>
-                </If>
-                <If when={snap().phase === "live" && snap().muted}>
-                  <Text class="text-2xs font-medium text-berry">{t("web.note.whiteboard.meeting.statusMuted")}</Text>
+                <If when={statusText()}>
+                  {(label) => (
+                    <Text class={`truncate text-2xs font-medium ${snap().muted ? "text-berry" : snap().phase === "live" ? "text-muted" : "text-warn-ink"}`}>
+                      {label()}
+                    </Text>
+                  )}
                 </If>
                 <If when={snap().phase === "live" && !snap().muted}>
-                  <View class="h-2 w-10 overflow-hidden rounded-full bg-page">
+                  <View class="h-2 w-10 shrink-0 overflow-hidden rounded-full bg-page">
                     <View class="h-full rounded-full bg-ok-ink" style={{ width: `${Math.min(100, Math.round(snap().micLevel * 400))}%` }} />
                   </View>
                 </If>
@@ -140,11 +188,9 @@ export function GlobalVoiceTrajectory() {
                 </View>
               )}
             </If>
-
-            <If when={snap().heard || snap().said}>
-              <View testID="global-voice-captions" class="shrink-0 gap-0.5 border-b border-line bg-page px-3 py-2">
-                <If when={snap().heard}>{(heard) => <Text class="line-clamp-2 text-xs text-muted">{heard()}</Text>}</If>
-                <If when={snap().said}>{(said) => <Text class="line-clamp-2 text-xs font-medium text-ink">{said()}</Text>}</If>
+            <If when={snap().phase === "live" && snap().micSilentWarning && !snap().muted}>
+              <View testID="global-voice-mic-warning" class="shrink-0 border-b border-line bg-warn-soft px-3 py-1.5">
+                <Text class="text-2xs text-warn-ink">{t("web.voice.moss.micSilentHint")}</Text>
               </View>
             </If>
 
@@ -160,6 +206,27 @@ export function GlobalVoiceTrajectory() {
                 <Trajectory trajectory={snap().trajectory} now={now()} working={snap().phase === "live"} />
               </If>
             </View>
+
+            <If when={snap().phase === "live"}>
+              <View class="shrink-0 flex-row items-center gap-1.5 border-t border-line bg-page px-2.5 py-2">
+                <Input
+                  testID="global-voice-say-input"
+                  value={sayDraft()}
+                  placeholder={t("web.voice.moss.sayPlaceholder")}
+                  onChange={(e) => sayDraft.set(e.value)}
+                  onSubmit={sendTypedNote}
+                  class="min-w-0 flex-1 bg-transparent px-1.5 py-1 text-xs text-ink placeholder:text-faint"
+                />
+                <IconButton
+                  icon="send"
+                  size={14}
+                  label={t("web.channel.composer.send")}
+                  testid="global-voice-say-send"
+                  disabled={!sayDraft().trim()}
+                  onClick={sendTypedNote}
+                />
+              </View>
+            </If>
           </View>
         </Overlay>
       </If>
@@ -173,9 +240,9 @@ export function GlobalVoiceTrajectory() {
               onPress={openVoiceHud}
               class="h-6 flex-row items-center gap-1.5 rounded-full px-2 hover:bg-hover focus-visible:outline-2 focus-visible:outline-focus"
             >
-              <Dot tone={snap().phase === "connecting" ? "wheat" : snap().muted ? "berry" : "leaf"} size={7} ring={false} />
+              <Dot tone={statusDotTone(snap())} size={7} ring={false} />
               <Icon name="realtime" size={12} tone="accent" />
-              <Text class="text-xs font-semibold text-ink">{t("web.voice.moss.nativeCall")}</Text>
+              <Text class="text-xs font-semibold text-ink">{statusText() ?? t("web.voice.moss.nativeCall")}</Text>
               <If when={hasSteps()}>
                 <Text class="text-2xs text-faint tabular-nums">{voiceHudStepCount()}</Text>
               </If>

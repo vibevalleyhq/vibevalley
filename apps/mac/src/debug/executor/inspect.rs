@@ -64,7 +64,6 @@ pub fn dump(shell: &Shell, cx: &App) -> Value {
                         }
                         _ => match shell.workspace.panes.get(&(p.id(), t.id)).map(|s| &s.entity) {
                             Some(PaneEntity::File(f)) => v["viewer"] = json!({ "status": f.read(cx).status(), "reloads": f.read(cx).reloads() }),
-                            Some(PaneEntity::Markdown(m)) => v["markdown"] = json!({ "status": m.read(cx).status(), "reloads": m.read(cx).reloads() }),
                             Some(PaneEntity::Detail(d)) => {
                                 v["detail"] = json!({ "route": d.read(cx).route(), "status": d.read(cx).status(), "reloads": d.read(cx).reloads() })
                             }
@@ -215,7 +214,7 @@ pub(crate) fn collect_targets(shell: &Shell, attached_ids: &HashSet<String>, cx:
                         url: None,
                     });
                 }
-                PaneEntity::File(_) | PaneEntity::Markdown(_) | PaneEntity::Detail(_) | PaneEntity::Diff(_) => {}
+                PaneEntity::File(_) | PaneEntity::Detail(_) | PaneEntity::Diff(_) => {}
             }
         }
     }

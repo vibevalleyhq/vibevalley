@@ -11,6 +11,7 @@ pub mod cron_digest;
 pub mod issue;
 pub mod issue_chat;
 pub mod issue_execution;
+pub mod issue_runtime_bridge;
 pub mod note;
 pub mod notify;
 pub(crate) mod outbox;
@@ -47,6 +48,7 @@ pub use cron_digest::{
 pub use issue::IssueWorkflow;
 pub use issue_chat::IssueChat;
 pub use issue_execution::AutoReviewDispatcher;
+pub use issue_runtime_bridge::{RuntimeExecutionAdapter, board_config_from_runtime, open_runtime_board, open_standalone_board};
 pub use note::NoteWorkflow;
 pub use notify::{NotifyDecision, NotifyGate, NotifyOptions, NotifyRouter, QuietHours, SuppressReason};
 pub(crate) use outbox::{SessionReportedTargets, register_session_reported_outbox};
@@ -90,6 +92,7 @@ impl Orchestration {
         parts
             .board
             .register_after_round_hook(Arc::new(AutoReviewDispatcher::new(parts.runtime.clone())));
+        issue_execution::register_issue_assigned_outbox(&parts.ctx, Arc::downgrade(&parts.board));
         let issue_chat = IssueChat::start(parts.ctx.clone(), parts.board.clone(), parts.runtime.clone(), parts.channel.clone());
         let session_chat = SessionChat::start(
             parts.ctx.clone(),

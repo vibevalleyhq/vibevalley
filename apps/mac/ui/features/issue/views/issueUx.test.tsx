@@ -1874,3 +1874,57 @@ test("regression: issue inspector aligns fixed-width leading-icon fields, hides 
   expect(app.count("id:issue-inspector >> id:act-complete")).toBe(0);
   expect(app.count("id:issue-inspector >> id:act-tell")).toBe(0);
 });
+
+test("IssueActivity composer opens @mention popup, sends canonical @agent:<id>, and renders structured mention chips (#358)", async () => {
+  setLocale("zh");
+  const issue = makeIssueFixture({
+    id: "i-mentions-358",
+    number: 358,
+    title: "评论 @mention 与任务分发解耦",
+    status: "todo",
+  });
+  const agents = scenarios.typical.responses["agent.list"] as readonly { id: string; name: string }[];
+  const firstAgent = agents[0];
+  let sentBody = "";
+  const state: SliceBundle = {
+    ...scenarios.typical.state,
+    board: sampleBoardSlice([issue], 15),
+  };
+  const fake = fakeHost({ state, responses: scenarios.typical.responses }, { route: `/issues/${issue.id}`, locale: "zh" });
+  fake.respond("issue.comment.list", [
+    {
+      id: "ic-existing-1",
+      issueId: issue.id,
+      author: { kind: "user", id: "self" },
+      body: `请 @agent:${firstAgent.id} 看一下这个改动`,
+      mentions: [{ kind: "agent", id: firstAgent.id }],
+      attachments: [],
+      createdAt: SCENARIO_NOW - 60_000,
+    },
+  ]);
+  fake.respond("issue.comment.create", (payload: { text?: string }) => {
+    sentBody = payload.text ?? "";
+    return { seq: 16 };
+  });
+
+  const app = await open("../../../app/main.tsx", {
+    width: 1280,
+    height: 860,
+    colorScheme: "light",
+    platform: "macos",
+    clock: { time: SCENARIO_NOW },
+    host: fake.options,
+  });
+  await fake.pumpUntil(app, () => app.count("id:issue-comment-mentions") === 1);
+  expect(app.count(`id:issue-comment-mention-chip-${firstAgent.id}`)).toBe(1);
+  expect(app.texts().some((txt) => txt.includes(`@${firstAgent.name}`))).toBe(true);
+
+  await app.type("id:issue-comment-input", "@");
+  await fake.pumpUntil(app, () => app.count("id:issue-mention-menu") === 1);
+  await app.press(`id:issue-mention-opt-${firstAgent.id}`);
+  await fake.pumpUntil(app, () => app.count("id:issue-mention-menu") === 0);
+
+  await app.press("id:issue-comment-send");
+  await fake.pumpUntil(app, () => sentBody !== "");
+  expect(sentBody).toBe(`@agent:${firstAgent.id}`);
+});

@@ -6,6 +6,9 @@ mod system;
 mod video;
 mod voice;
 
+#[cfg(test)]
+pub(in crate::shell) use actions::resolve_project_for_tab;
+
 use gpui::{Context, Window};
 use vibevalley_protocol::HostOp;
 use vibevalley_server::gateway::bridge::{BizCode, Envelope, refusal};
@@ -70,6 +73,7 @@ impl Shell {
             HostOp::VoiceStart(req) => return self.host_voice_start(req, reply, cx),
             HostOp::VoiceStop(req) => return self.host_voice_stop(req, reply, cx),
             HostOp::VoiceMute(req) => Self::host_voice_mute(req),
+            HostOp::VoiceSay(req) => Self::host_voice_say(req),
             HostOp::PlayAudio(req) => return Self::host_play_audio(req, reply),
             HostOp::PlaySound(req) => return Self::host_play_sound(req, reply),
             HostOp::ReadFile(req) => return self.host_read_file(req, reply, cx),

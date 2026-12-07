@@ -1,18 +1,16 @@
 import { Canvas, Clipboard, colorScheme, computed, effect, signal, Text, untracked, View } from "nsh";
-import { TextView } from "nsh/base";
 
 import { t } from "@vibevalley/i18n";
 import { reportIgnored } from "@vibevalley/protocol";
 
-import { CodeBlock } from "../../design/code/CodeBlock";
-import { Diagram } from "../../design/code/Diagram";
 import { Icon } from "../../design/Icon";
+import { Markdown } from "../../design/Markdown";
 import { motionClass } from "../../design/motion";
 import { mix, tone } from "../../design/tone";
 import { api, background } from "../../infra/api";
 import { useNow } from "../../infra/base/dom";
 import { act } from "../../infra/bridge";
-import { richNative, type VvDiagramPressEvent, type VvGenUiActionEvent } from "../../infra/rich";
+import type { VvDiagramPressEvent, VvGenUiActionEvent } from "../../infra/rich";
 import { formatHumanDuration, type ThoughtLevel, type TodoStep } from "../chatSession";
 import { parseFileLineUrl } from "./chatHelpers";
 
@@ -42,7 +40,6 @@ export function ChatMarkdown(props: {
   onGenUiAction?: (event: VvGenUiActionEvent) => void;
   onDiagramPress?: (event: VvDiagramPressEvent) => void;
 }) {
-  const native = richNative();
   const openLink = (url: string) => {
     if (url.startsWith("/")) {
       act({ type: "open_route", path: url });
@@ -73,36 +70,24 @@ export function ChatMarkdown(props: {
       void Clipboard.writeText(payload).catch((err: unknown) => reportIgnored("chat.primitive.copy", err));
     }
   };
-  if (native) {
-    const VvMarkdown = native.VvMarkdown;
-    return (
-      <VvMarkdown
-        text={props.text}
-        size="sm"
-        streaming={props.streaming === true}
-        selectable
-        baseDir={props.baseDir ?? null}
-        issueRevision={props.issueRevision ?? 0}
-        onLinkPress={(e) => openLink(e.url)}
-        onIssuePress={(e) => openIssue(e.number)}
-        onGenUiAction={handleGenUiAction}
-        onDiagramPress={props.onDiagramPress}
-      />
-    );
-  }
   return (
-    <TextView
-      markdown={props.text}
+    <Markdown
+      text={props.text}
+      size="sm"
+      streaming={props.streaming === true}
       selectable
-      onLinkPress={(e) => openLink(e.url)}
-      renderCodeBlock={(block) => {
-        switch (block.language) {
-          case "mermaid":
-            return <Diagram source={block.code} interactive onPress={props.onDiagramPress} />;
-          default:
-            return <CodeBlock code={block.code} language={block.language} />;
-        }
-      }}
+      baseDir={props.baseDir ?? null}
+      issueRevision={props.issueRevision}
+      onLinkPress={openLink}
+      onIssuePress={(e) => openIssue(e.number)}
+      onGenUiAction={(e) =>
+        handleGenUiAction({
+          action: e.action,
+          payload: e.payload,
+          stateJson: e.stateJson ?? "",
+        })
+      }
+      onDiagramPress={props.onDiagramPress}
     />
   );
 }

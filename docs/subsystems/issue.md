@@ -18,7 +18,7 @@
 
 | 位置 | 职责 |
 |---|---|
-| `crates/server/src/issue/`、`crates/server/src/orchestration/` | `Board` 建单/派活/排队/收单（零 `vibevalley_git`）；`IssueChat` 与定时触发编排 |
+| `crates/server/src/issue/`、`crates/server/src/orchestration/` | `Board` 建单/评论/排队/收单（零 `agent`/`runtime`/`v_agent`/`v_oar` 依赖，由 `ward.toml` `issue-domain-no-agent-runtime` 锁死）；L4 `orchestration/{issue_runtime_bridge,issue_execution,issue_chat}.rs` 承接运行时桥接与 Outbox 派单编排 |
 | `crates/core/src/`、`crates/note/src/acceptance.rs` | 状态派生、合法挪动、DAG 依赖、提示生成与验收表纯规则 |
 | `crates/server/src/cron/`、`crates/store-sql/src/service/{issue,cron}.rs` | 定时任务调度与双后端持久化 |
 
@@ -44,7 +44,8 @@ stateDiagram-v2
 ## 模型和不变量
 
 - **写意图、派生态，拖卡零副作用**：用户只写 `backlog`/`todo`/`done`/`canceled`；`backlog -> todo` 一律返回 `Move::Track`（纯改状态，不隐式启会话）；仅用户可将工单挪到 `done`，末轮 `failed` 禁止直接完成。
-- **显式双入口归一派单**：工单评论 `@<agent>` 与 Chat UI 私聊 `@#<number>` 经同一条 `IssueChat::deliver_comment -> Board::dispatch_to_agent_async` 通道执行（Chat 侧自动以 `send_key = "chat:<message_id>"` 幂等落盘来源评论）；已删除闲置的 `issue_dispatch` 隐式规则双轨（由 `ward.toml` `no-issue-dispatch-dual-track` 零容忍门禁锁死，净减 914 行）。
+- **领域隔离与事件驱动解耦**：`issue` 领域层不直接调用 `agent`/`runtime`，仅通过同事务写入 `OutboxEvent::IssueAssigned`（`work.issue.assigned`）与 `OutboxEvent::IssueCommented`（`work.issue.commented`）通知 L4 编排层；运行时会话适配器由 `orchestration/issue_runtime_bridge.rs` 注入。
+- **评论结构化 `@mention` 与异步派发解耦**：`IssueComment` 原生持久结构化 `mentions: Vec<ActorRef>`，写评论与入队 `OutboxEvent::IssueCommented` 同事务原子提交；L4 `IssueChat` 异步消费（兼容 Chat UI `@#<number>` 幂等 `send_key = "chat:<message_id>"`），并落实**防环路规则**（仅用户评论触发自动派发，Agent 评论内 `@mention` 只记录不自动唤起），每次派发写可审计的 `MilestoneKind::MentionDispatched` 活动记录。
 - **先落单再派活**：即时派活先落库再启 `Session`，启动失败且干净时撤回；无并发空位时留 `todo`（`queued`），空位释放由 `Board::refresh_queue` 按看板顺序补派。
 - **单轮结局只认 `issue_report`**：有效交回且无待答问题才进 `in_review`；提问/失败/中断保持 `in_progress`。
 - **只读协同不抢主会话**：空闲/未开工时评论 `@<agent>` 直接派为主 worker；已有运行中主 worker 时，评论 `@<other_agent>` 以只读协作者加入（避免同工作区写冲突），进 `in_review` 时可按配额自动派 `ReadOnlyReview`（`PermissionMode::Plan`）。

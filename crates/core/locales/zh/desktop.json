@@ -75,6 +75,12 @@
   "files": {
     "missingInWorktree": "此工单的工作区中无法打开 {path}"
   },
+  "companion": {
+    "trajectory": "轨迹",
+    "diff": "改动",
+    "files": "文件",
+    "newTerminal": "新建终端标签页 ⌘T"
+  },
   "devtools": {
     "inspectingHint": "点击页面或画布元素以检视 · 按 Esc 取消"
   },

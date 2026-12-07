@@ -2,8 +2,7 @@
   "title": "视频工作台",
   "gallery": {
     "title": "Dolly 工程库",
-    "subtitle": "原生 Metal 实时渲染 · 支持 Dolly TSX 工程与本地视频目录",
-    "searchPlaceholder": "搜索工程名称或简介…",
+    "searchPlaceholder": "搜索工程…",
     "loadMore": "显示更多（还有 {n} 个工程）"
   },
   "empty": {
@@ -24,12 +23,11 @@
     "create": "创建工程"
   },
   "topBar": {
-    "gallery": "工程库",
-    "openFolder": "打开目录",
-    "newProject": "新建工程",
+    "backToGallery": "返回工程库",
     "initManifest": "初始化 dolly.json",
     "refresh": "刷新",
     "reveal": "在 Finder 中显示",
+    "more": "更多操作",
     "save": "保存",
     "saved": "已保存",
     "unsaved": "未保存",
@@ -46,8 +44,9 @@
     "copiedFrameToast": "已复制当前帧到剪贴板",
     "inspectorBtn": "检查器",
     "clearLoop": "清除区间",
-    "sound": "声音",
-    "muted": "静音",
+    "mute": "静音",
+    "unmute": "开启声音",
+    "tabs": "检查器面板",
     "tabInspector": "节点",
     "tabCode": "源码",
     "tabActivity": "日志",
@@ -56,22 +55,6 @@
     "clearSelection": "取消选中",
     "activityHeading": "渲染与诊断记录",
     "emptyActivity": "暂无渲染日志或诊断记录"
-  },
-  "perf": {
-    "title": "界面响应与卡顿监测",
-    "subtitle": "实时采样点击到首帧绘制、主线程心跳漂移与同步 HostOp 耗时",
-    "refresh": "刷新",
-    "healthyBadge": "流畅",
-    "degradedBadge": "卡顿 {n}",
-    "stalledBadge": "阻塞 {n}",
-    "inputLatency": "点击响应 P95",
-    "mainThreadStalls": "主线程卡顿/阻塞",
-    "slowHostOps": "慢 HostOp",
-    "recentOffenders": "近期卡顿来源",
-    "noOffenders": "未检测到超过 50ms 的界面卡顿或慢同步调用",
-    "kindInput": "点击绘制",
-    "kindHeartbeat": "主线程阻塞",
-    "kindHostOp": "同步调用"
   },
   "left": {
     "filterPlaceholder": "筛选场景、脚本或素材…",
@@ -90,6 +73,8 @@
     "stepBack": "上一帧",
     "stepForward": "下一帧",
     "loop": "循环",
+    "zoomIn": "放大时间轴",
+    "zoomOut": "缩小时间轴",
     "sceneTrack": "场景轨",
     "audioTrack": "音频轨",
     "noAudio": "将 .wav / .mp3 放入工程目录即可识别音轨"

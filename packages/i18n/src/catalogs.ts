@@ -563,7 +563,6 @@ export const catalogs = {
       reading: "在读……",
       write: "记下",
       secret: { hide: "藏起来", peek: "看一眼" },
-      big: "{n} 万",
       file: { pdf: "PDF · 在新标签页里看", remove: "去掉 {name}" },
       lightbox: { label: "看图", prev: "上一张", next: "下一张", original: "打开原图", close: "关上" },
       shortcuts: {
@@ -1122,6 +1121,21 @@ export const catalogs = {
         watches: "监听切片",
         subscriptions: "订阅",
         bundleExported: "诊断包已导出至 {path}（已脱敏 {redacted} 处）",
+      },
+      perf: {
+        title: "界面响应与卡顿监测",
+        subtitle: "实时采样点击到首帧绘制、主线程心跳漂移与同步 HostOp 耗时",
+        healthyBadge: "流畅",
+        degradedBadge: "卡顿 {n}",
+        stalledBadge: "阻塞 {n}",
+        inputLatency: "点击响应 P95",
+        mainThreadStalls: "主线程卡顿/阻塞",
+        slowHostOps: "慢 HostOp",
+        recentOffenders: "近期卡顿来源",
+        noOffenders: "未检测到超过 50ms 的界面卡顿或慢同步调用",
+        kindInput: "点击绘制",
+        kindHeartbeat: "主线程阻塞",
+        kindHostOp: "同步调用",
       },
       routes: { searchPlaceholder: "筛选路由…", empty: "暂无路由状态。" },
       timeline: {
@@ -4326,7 +4340,6 @@ export const catalogs = {
         attentionCount: "{n} 需要关注",
         closeTab: "关闭标签",
         tabMore: "更多操作",
-        closeFolder: "关闭文件夹：{name}",
         closeFolderMenu: "关闭文件夹",
         repoDetails: "仓库详情",
         backToRepos: "返回仓库列表",
@@ -4340,7 +4353,6 @@ export const catalogs = {
         chatWaiting: "等待确认回复",
         revealInFinder: "在 Finder 中显示",
         copyPath: "复制路径",
-        terminal: "终端",
         files: "文件",
         gitChanges: "变更",
         gitBranches: "分支",
@@ -4672,12 +4684,7 @@ export const catalogs = {
     },
     "web.video": {
       title: "视频工作台",
-      gallery: {
-        title: "Dolly 工程库",
-        subtitle: "原生 Metal 实时渲染 · 支持 Dolly TSX 工程与本地视频目录",
-        searchPlaceholder: "搜索工程名称或简介…",
-        loadMore: "显示更多（还有 {n} 个工程）",
-      },
+      gallery: { title: "Dolly 工程库", searchPlaceholder: "搜索工程…", loadMore: "显示更多（还有 {n} 个工程）" },
       empty: {
         title: "新建或打开本地 Dolly 视频工程",
         body: "默认保存在工作区 videos 目录，以独立本地目录组织（dolly.json + scenes/*.js + assets/），纯 Rust 原生渲染，支持实时编辑与导出 MP4。",
@@ -4696,12 +4703,11 @@ export const catalogs = {
         create: "创建工程",
       },
       topBar: {
-        gallery: "工程库",
-        openFolder: "打开目录",
-        newProject: "新建工程",
+        backToGallery: "返回工程库",
         initManifest: "初始化 dolly.json",
         refresh: "刷新",
         reveal: "在 Finder 中显示",
+        more: "更多操作",
         save: "保存",
         saved: "已保存",
         unsaved: "未保存",
@@ -4718,8 +4724,9 @@ export const catalogs = {
         copiedFrameToast: "已复制当前帧到剪贴板",
         inspectorBtn: "检查器",
         clearLoop: "清除区间",
-        sound: "声音",
-        muted: "静音",
+        mute: "静音",
+        unmute: "开启声音",
+        tabs: "检查器面板",
         tabInspector: "节点",
         tabCode: "源码",
         tabActivity: "日志",
@@ -4728,22 +4735,6 @@ export const catalogs = {
         clearSelection: "取消选中",
         activityHeading: "渲染与诊断记录",
         emptyActivity: "暂无渲染日志或诊断记录",
-      },
-      perf: {
-        title: "界面响应与卡顿监测",
-        subtitle: "实时采样点击到首帧绘制、主线程心跳漂移与同步 HostOp 耗时",
-        refresh: "刷新",
-        healthyBadge: "流畅",
-        degradedBadge: "卡顿 {n}",
-        stalledBadge: "阻塞 {n}",
-        inputLatency: "点击响应 P95",
-        mainThreadStalls: "主线程卡顿/阻塞",
-        slowHostOps: "慢 HostOp",
-        recentOffenders: "近期卡顿来源",
-        noOffenders: "未检测到超过 50ms 的界面卡顿或慢同步调用",
-        kindInput: "点击绘制",
-        kindHeartbeat: "主线程阻塞",
-        kindHostOp: "同步调用",
       },
       left: {
         filterPlaceholder: "筛选场景、脚本或素材…",
@@ -4762,6 +4753,8 @@ export const catalogs = {
         stepBack: "上一帧",
         stepForward: "下一帧",
         loop: "循环",
+        zoomIn: "放大时间轴",
+        zoomOut: "缩小时间轴",
         sceneTrack: "场景轨",
         audioTrack: "音频轨",
         noAudio: "将 .wav / .mp3 放入工程目录即可识别音轨",
@@ -4799,6 +4792,15 @@ export const catalogs = {
         intro: "直接和 MOSS Live 说话，或者配置语音通话、合成与听写所用的 MOSS 账号与模型；连线经本机服务端，key 不出这台电脑。",
         talk: "开始通话",
         connecting: "在接通…",
+        reconnecting: "正在重连…",
+        reconnectingAttempt: "正在重连（第 {n} 次）…",
+        turnListening: "正在聆听",
+        turnUserSpeaking: "你正在说话…",
+        turnThinking: "思考中…",
+        turnAssistantSpeaking: "助手回复中",
+        turnDelegating: "后台处理中…",
+        micSilentHint: "暂未检测到麦克风声音，请检查系统输入设备或权限",
+        sayPlaceholder: "补充文字、报错或上下文给实时助手…",
         hangUp: "挂断",
         mute: "静音",
         unmute: "取消静音",
@@ -4808,7 +4810,7 @@ export const catalogs = {
         youLabel: "你",
         orchestratorLabel: "主助手",
         nativeCall: "MOSS Live 实时通话",
-        nativeNotice: "开始后采集麦克风，音频发送到已配置的 MOSS 账号，可能产生费用；双方最终字幕记进默认频道。离开本页会挂断。",
+        nativeNotice: "开始后采集麦克风，音频发送到已配置的 MOSS 账号，可能产生费用；切换页面通话不断，静默 5 分钟自动挂断。",
         liveModel: "实时通话模型（Live）",
         liveModelHint: "用于 MOSS Live 对话与实时流式听写",
         speechModel: "语音合成模型（Speech）",
@@ -5417,7 +5419,6 @@ export const catalogs = {
       reading: "Reading…",
       write: "Remember it",
       secret: { hide: "Hide", peek: "Peek" },
-      big: "{n}k",
       file: { pdf: "PDF · opens in a new tab", remove: "Remove {name}" },
       lightbox: { label: "Pictures", prev: "Previous", next: "Next", original: "Open the original", close: "Close" },
       shortcuts: {
@@ -6007,6 +6008,21 @@ export const catalogs = {
         watches: "Watches",
         subscriptions: "Subscriptions",
         bundleExported: "Bundle saved to {path} ({redacted} redacted)",
+      },
+      perf: {
+        title: "UI Responsiveness & Hitch Monitor",
+        subtitle: "Live sampling of click-to-paint latency, main-thread heartbeat drift, and sync HostOps",
+        healthyBadge: "Smooth",
+        degradedBadge: "Hitches {n}",
+        stalledBadge: "Stalls {n}",
+        inputLatency: "Click-to-Paint P95",
+        mainThreadStalls: "Hitches / Freezes",
+        slowHostOps: "Slow HostOps",
+        recentOffenders: "Recent hitch offenders",
+        noOffenders: "No UI hitches (>50ms) or slow sync calls detected",
+        kindInput: "Click-to-Paint",
+        kindHeartbeat: "Main-Thread Stall",
+        kindHostOp: "Sync HostOp",
       },
       routes: { searchPlaceholder: "Filter routes…", empty: "No route state available." },
       timeline: {
@@ -9331,7 +9347,6 @@ export const catalogs = {
         attentionCount: "{n} attention",
         closeTab: "Close tab",
         tabMore: "More actions",
-        closeFolder: "Close folder: {name}",
         closeFolderMenu: "Close folder",
         repoDetails: "Repository details",
         backToRepos: "Back to repositories",
@@ -9345,7 +9360,6 @@ export const catalogs = {
         chatWaiting: "Waiting for confirmation",
         revealInFinder: "Reveal in Finder",
         copyPath: "Copy path",
-        terminal: "Terminal",
         files: "Files",
         gitChanges: "Changes",
         gitBranches: "Branches",
@@ -9677,12 +9691,7 @@ export const catalogs = {
     },
     "web.video": {
       title: "Video Workbench",
-      gallery: {
-        title: "Dolly Studio Library",
-        subtitle: "Native Metal live preview for Dolly TSX projects and local video directories",
-        searchPlaceholder: "Filter projects or descriptions…",
-        loadMore: "Show more ({n} remaining)",
-      },
+      gallery: { title: "Dolly Studio Library", searchPlaceholder: "Filter projects…", loadMore: "Show more ({n} remaining)" },
       empty: {
         title: "Create or open a local Dolly video project",
         body: "Saved under your workspace videos folder as a standalone directory (dolly.json + scenes/*.js + assets/), rendered natively in Rust with MP4 export.",
@@ -9701,12 +9710,11 @@ export const catalogs = {
         create: "Create project",
       },
       topBar: {
-        gallery: "Library",
-        openFolder: "Open folder",
-        newProject: "New project",
+        backToGallery: "Back to library",
         initManifest: "Init dolly.json",
         refresh: "Refresh",
         reveal: "Reveal in Finder",
+        more: "More actions",
         save: "Save",
         saved: "Saved",
         unsaved: "Unsaved",
@@ -9723,8 +9731,9 @@ export const catalogs = {
         copiedFrameToast: "Copied current frame to clipboard",
         inspectorBtn: "Inspector",
         clearLoop: "Clear range",
-        sound: "Audio",
-        muted: "Muted",
+        mute: "Mute",
+        unmute: "Unmute",
+        tabs: "Inspector panels",
         tabInspector: "Nodes",
         tabCode: "Code",
         tabActivity: "Activity",
@@ -9733,22 +9742,6 @@ export const catalogs = {
         clearSelection: "Clear",
         activityHeading: "Render & diagnostic logs",
         emptyActivity: "No render diagnostics or activity yet",
-      },
-      perf: {
-        title: "UI Responsiveness & Hitch Monitor",
-        subtitle: "Live sampling of click-to-paint latency, main-thread heartbeat drift, and sync HostOps",
-        refresh: "Refresh",
-        healthyBadge: "Smooth",
-        degradedBadge: "Hitches {n}",
-        stalledBadge: "Stalls {n}",
-        inputLatency: "Click-to-Paint P95",
-        mainThreadStalls: "Hitches / Freezes",
-        slowHostOps: "Slow HostOps",
-        recentOffenders: "Recent hitch offenders",
-        noOffenders: "No UI hitches (>50ms) or slow sync calls detected",
-        kindInput: "Click-to-Paint",
-        kindHeartbeat: "Main-Thread Stall",
-        kindHostOp: "Sync HostOp",
       },
       left: {
         filterPlaceholder: "Filter scenes, scripts, or assets…",
@@ -9767,6 +9760,8 @@ export const catalogs = {
         stepBack: "Previous frame",
         stepForward: "Next frame",
         loop: "Loop",
+        zoomIn: "Zoom in timeline",
+        zoomOut: "Zoom out timeline",
         sceneTrack: "Scenes",
         audioTrack: "Audio",
         noAudio: "Place .wav / .mp3 files in the project folder to list audio tracks",
@@ -9813,6 +9808,15 @@ export const catalogs = {
           "Talk live with MOSS Live or configure the MOSS key and models used for calls, speech, and dictation; audio runs through this machine's server and the key never leaves it.",
         talk: "Start call",
         connecting: "Connecting…",
+        reconnecting: "Reconnecting…",
+        reconnectingAttempt: "Reconnecting (attempt {n})…",
+        turnListening: "Listening",
+        turnUserSpeaking: "Listening to you…",
+        turnThinking: "Thinking…",
+        turnAssistantSpeaking: "Speaking",
+        turnDelegating: "Working in background…",
+        micSilentHint: "No microphone audio detected — check your input device or permission",
+        sayPlaceholder: "Send text, logs, or context to live assistant…",
         hangUp: "Hang up",
         mute: "Mute",
         unmute: "Unmute",
@@ -9823,7 +9827,7 @@ export const catalogs = {
         orchestratorLabel: "Assistant",
         nativeCall: "MOSS Live call",
         nativeNotice:
-          "Starting captures your microphone and sends audio to the configured MOSS account; charges may apply. Final transcripts are recorded in chat. Leaving this page hangs up.",
+          "Starting captures your microphone and sends audio to the configured MOSS account; charges may apply. Calls stay active across pages and auto-hang up after 5 minutes idle.",
         liveModel: "Live Call Model",
         liveModelHint: "Used for MOSS Live calls and streaming dictation",
         speechModel: "Speech Synthesis Model",
@@ -10247,7 +10251,6 @@ export interface Messages {
   "web.audio.voice": undefined;
   "web.audio.voiceName": undefined;
   "web.audio.voices": undefined;
-  "web.base.big": { readonly n: string | number };
   "web.base.cast.outfit.farmer": undefined;
   "web.base.cast.outfit.gardener": undefined;
   "web.base.cast.outfit.rain": undefined;
@@ -11018,6 +11021,19 @@ export interface Messages {
   "web.devtools.overview.version": undefined;
   "web.devtools.overview.watches": undefined;
   "web.devtools.overview.workRoot": undefined;
+  "web.devtools.perf.degradedBadge": { readonly n: string | number };
+  "web.devtools.perf.healthyBadge": undefined;
+  "web.devtools.perf.inputLatency": undefined;
+  "web.devtools.perf.kindHeartbeat": undefined;
+  "web.devtools.perf.kindHostOp": undefined;
+  "web.devtools.perf.kindInput": undefined;
+  "web.devtools.perf.mainThreadStalls": undefined;
+  "web.devtools.perf.noOffenders": undefined;
+  "web.devtools.perf.recentOffenders": undefined;
+  "web.devtools.perf.slowHostOps": undefined;
+  "web.devtools.perf.stalledBadge": { readonly n: string | number };
+  "web.devtools.perf.subtitle": undefined;
+  "web.devtools.perf.title": undefined;
   "web.devtools.remote.attach": undefined;
   "web.devtools.remote.attaching": undefined;
   "web.devtools.remote.captureShell": undefined;
@@ -14535,7 +14551,6 @@ export interface Messages {
   "web.shell.sidebar.attentionCount": { readonly n: string | number };
   "web.shell.sidebar.backToRepos": undefined;
   "web.shell.sidebar.chatWaiting": undefined;
-  "web.shell.sidebar.closeFolder": { readonly name: string | number };
   "web.shell.sidebar.closeFolderMenu": undefined;
   "web.shell.sidebar.closeTab": undefined;
   "web.shell.sidebar.collapseAll": undefined;
@@ -14558,7 +14573,6 @@ export interface Messages {
   "web.shell.sidebar.running": undefined;
   "web.shell.sidebar.runningAgent": { readonly agent: string | number };
   "web.shell.sidebar.tabMore": undefined;
-  "web.shell.sidebar.terminal": undefined;
   "web.shell.sidebar.terminalCount": { readonly n: string | number };
   "web.shell.sidebar.title": undefined;
   "web.shell.sidebar.toggleSidebar": undefined;
@@ -14598,7 +14612,6 @@ export interface Messages {
   "web.video.empty.title": undefined;
   "web.video.gallery.loadMore": { readonly n: string | number };
   "web.video.gallery.searchPlaceholder": undefined;
-  "web.video.gallery.subtitle": undefined;
   "web.video.gallery.title": undefined;
   "web.video.inspector.editorTitle": undefined;
   "web.video.inspector.exportedMp4Toast": { readonly frames: string | number; readonly path: string | number };
@@ -14624,20 +14637,6 @@ export interface Messages {
   "web.video.newDialog.namePlaceholder": undefined;
   "web.video.newDialog.resetFolder": undefined;
   "web.video.newDialog.title": undefined;
-  "web.video.perf.degradedBadge": { readonly n: string | number };
-  "web.video.perf.healthyBadge": undefined;
-  "web.video.perf.inputLatency": undefined;
-  "web.video.perf.kindHeartbeat": undefined;
-  "web.video.perf.kindHostOp": undefined;
-  "web.video.perf.kindInput": undefined;
-  "web.video.perf.mainThreadStalls": undefined;
-  "web.video.perf.noOffenders": undefined;
-  "web.video.perf.recentOffenders": undefined;
-  "web.video.perf.refresh": undefined;
-  "web.video.perf.slowHostOps": undefined;
-  "web.video.perf.stalledBadge": { readonly n: string | number };
-  "web.video.perf.subtitle": undefined;
-  "web.video.perf.title": undefined;
   "web.video.studio.activityHeading": undefined;
   "web.video.studio.boxes": undefined;
   "web.video.studio.clearLoop": undefined;
@@ -14647,14 +14646,15 @@ export interface Messages {
   "web.video.studio.emptyActivity": undefined;
   "web.video.studio.emptyOutline": undefined;
   "web.video.studio.inspectorBtn": undefined;
-  "web.video.studio.muted": undefined;
+  "web.video.studio.mute": undefined;
   "web.video.studio.outlinePlaceholder": undefined;
   "web.video.studio.safe": undefined;
   "web.video.studio.saveFrame": undefined;
-  "web.video.studio.sound": undefined;
   "web.video.studio.tabActivity": undefined;
   "web.video.studio.tabCode": undefined;
   "web.video.studio.tabInspector": undefined;
+  "web.video.studio.tabs": undefined;
+  "web.video.studio.unmute": undefined;
   "web.video.timeline.audioTrack": undefined;
   "web.video.timeline.loop": undefined;
   "web.video.timeline.noAudio": undefined;
@@ -14664,14 +14664,15 @@ export interface Messages {
   "web.video.timeline.sceneTrack": undefined;
   "web.video.timeline.stepBack": undefined;
   "web.video.timeline.stepForward": undefined;
+  "web.video.timeline.zoomIn": undefined;
+  "web.video.timeline.zoomOut": undefined;
   "web.video.title": undefined;
+  "web.video.topBar.backToGallery": undefined;
   "web.video.topBar.exportMp4": undefined;
   "web.video.topBar.exportSvg": undefined;
   "web.video.topBar.exporting": undefined;
-  "web.video.topBar.gallery": undefined;
   "web.video.topBar.initManifest": undefined;
-  "web.video.topBar.newProject": undefined;
-  "web.video.topBar.openFolder": undefined;
+  "web.video.topBar.more": undefined;
   "web.video.topBar.refresh": undefined;
   "web.video.topBar.reveal": undefined;
   "web.video.topBar.save": undefined;
@@ -14687,17 +14688,26 @@ export interface Messages {
   "web.voice.moss.liveModel": undefined;
   "web.voice.moss.liveModelHint": undefined;
   "web.voice.moss.manageAll": undefined;
+  "web.voice.moss.micSilentHint": undefined;
   "web.voice.moss.mute": undefined;
   "web.voice.moss.mutedLabel": undefined;
   "web.voice.moss.nativeCall": undefined;
   "web.voice.moss.nativeNotice": undefined;
   "web.voice.moss.orchestratorLabel": undefined;
   "web.voice.moss.readyPrompt": undefined;
+  "web.voice.moss.reconnecting": undefined;
+  "web.voice.moss.reconnectingAttempt": { readonly n: string | number };
+  "web.voice.moss.sayPlaceholder": undefined;
   "web.voice.moss.speechModel": undefined;
   "web.voice.moss.speechModelHint": undefined;
   "web.voice.moss.talk": undefined;
   "web.voice.moss.transcriptionModel": undefined;
   "web.voice.moss.transcriptionModelHint": undefined;
+  "web.voice.moss.turnAssistantSpeaking": undefined;
+  "web.voice.moss.turnDelegating": undefined;
+  "web.voice.moss.turnListening": undefined;
+  "web.voice.moss.turnThinking": undefined;
+  "web.voice.moss.turnUserSpeaking": undefined;
   "web.voice.moss.unbound": undefined;
   "web.voice.moss.unmute": undefined;
   "web.voice.moss.voicesCount": { readonly n: string | number };

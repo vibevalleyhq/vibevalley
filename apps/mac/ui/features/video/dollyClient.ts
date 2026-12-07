@@ -137,43 +137,6 @@ export interface DollyActivityResponse {
   readonly logs?: readonly DollyActivityLog[];
 }
 
-export interface PerfStatSummary {
-  readonly count: number;
-  readonly meanMs: number;
-  readonly p50Ms: number;
-  readonly p95Ms: number;
-  readonly p99Ms: number;
-  readonly maxMs: number;
-  readonly onePctLowFps?: number | null;
-  readonly hitchPct?: number | null;
-}
-
-export interface PerfHitchOffender {
-  readonly seq: number;
-  readonly kind: string;
-  readonly label: string;
-  readonly ms: number;
-  readonly route: string;
-  readonly atMs: number;
-  readonly severe: boolean;
-}
-
-export interface PerfResponsivenessSnapshot {
-  readonly status: "healthy" | "degraded" | "stalled";
-  readonly activeRoute: string;
-  readonly hitchCount50ms: number;
-  readonly severeFreezeCount200ms: number;
-  readonly inputToPaint: PerfStatSummary;
-  readonly heartbeatStalls: PerfStatSummary;
-  readonly slowHostOps: PerfStatSummary;
-  readonly recentOffenders: readonly PerfHitchOffender[];
-}
-
-export interface DollyPerfSnapshot {
-  readonly activeFps?: number | null;
-  readonly responsiveness?: PerfResponsivenessSnapshot;
-}
-
 export interface DollyViewportProps {
   readonly showBoxes: boolean;
   readonly showIds: boolean;
@@ -297,7 +260,6 @@ export const dollyClient = {
       return null;
     }
   },
-  perfSnapshot: () => callDolly<DollyPerfSnapshot>("dolly.perfSnapshot", {}, 5_000),
   onFrameTick: (listener: (tick: DollyFrameTick | null) => void) => onNativeEvent("frame.tick", (raw) => listener(isDollyFrameTick(raw) ? raw : null)),
   onAudioReady: (listener: (info: DollyAudioReady | null) => void) => onNativeEvent("audio.ready", (raw) => listener(isDollyAudioReady(raw) ? raw : null)),
   onProjectReloaded: (listener: (res: DollyOpenResult | null) => void) =>

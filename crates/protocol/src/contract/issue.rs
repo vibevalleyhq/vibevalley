@@ -577,6 +577,7 @@ crate::wire_enum! {
         RelationsChanged => "relations_changed",
         TitleChanged => "title_changed",
         RepoChanged => "repo_changed",
+        MentionDispatched => "mention_dispatched",
     }
 }
 
@@ -609,6 +610,8 @@ crate::wire_types! {
         TitleChanged { from: String, to: String },
         #[serde(rename_all = "camelCase")]
         RepoChanged { from: Option<String>, to: Option<String> },
+        #[serde(rename_all = "camelCase")]
+        MentionDispatched { comment_id: String, target: ActorRef, mode: String },
     }
 }
 
@@ -626,6 +629,7 @@ impl IssueActivityPayload {
             Self::RelationsChanged { .. } => MilestoneKind::RelationsChanged,
             Self::TitleChanged { .. } => MilestoneKind::TitleChanged,
             Self::RepoChanged { .. } => MilestoneKind::RepoChanged,
+            Self::MentionDispatched { .. } => MilestoneKind::MentionDispatched,
         }
     }
 }
@@ -1295,6 +1299,8 @@ crate::wire_types! {
         pub issue_id: IssueId,
         pub author: ActorRef,
         pub body: String,
+        #[serde(default)]
+        pub mentions: Vec<ActorRef>,
         #[serde(default)]
         pub attachments: Vec<Attachment>,
         pub send_key: Option<String>,

@@ -2350,6 +2350,36 @@ export const DebugRouteState = z.object({
   projects: z.exactOptional(z.array(DebugRouteProject)),
   activeDiorama: z.exactOptional(DebugRouteDiorama),
 }) satisfies Codec<T.DebugRouteState>;
+export const DebugResponsivenessStatus = z.enum(T.DebugResponsivenessStatusValues) satisfies Codec<T.DebugResponsivenessStatus>;
+export const DebugPerfStatSummary = z.object({
+  count: z.number(),
+  meanMs: z.number(),
+  p50Ms: z.number(),
+  p95Ms: z.number(),
+  p99Ms: z.number(),
+  maxMs: z.number(),
+  onePctLowFps: z.exactOptional(z.number()),
+  hitchPct: z.exactOptional(z.number()),
+}) satisfies Codec<T.DebugPerfStatSummary>;
+export const DebugHitchOffender = z.object({
+  seq: z.number(),
+  kind: z.string(),
+  label: z.string(),
+  ms: z.number(),
+  route: z.string(),
+  atMs: z.number(),
+  severe: z.boolean(),
+}) satisfies Codec<T.DebugHitchOffender>;
+export const DebugResponsiveness = z.object({
+  status: DebugResponsivenessStatus,
+  activeRoute: z.string(),
+  hitchCount50ms: z.number(),
+  severeFreezeCount200ms: z.number(),
+  inputToPaint: DebugPerfStatSummary,
+  heartbeatStalls: DebugPerfStatSummary,
+  slowHostOps: DebugPerfStatSummary,
+  recentOffenders: z.array(DebugHitchOffender),
+}) satisfies Codec<T.DebugResponsiveness>;
 export const DebugSnapshot = z.object({
   overview: DebugOverview,
   routes: DebugRouteState,
@@ -2357,6 +2387,7 @@ export const DebugSnapshot = z.object({
   graph: DebugGraph,
   stateCache: DebugStateCache,
   recentTimeline: z.array(DebugTimelineEvent),
+  responsiveness: z.exactOptional(DebugResponsiveness),
 }) satisfies Codec<T.DebugSnapshot>;
 export const Caller = z.enum(T.CallerValues) satisfies Codec<T.Caller>;
 export const ApiErrorKind = z.enum(T.ApiErrorKindValues) satisfies Codec<T.ApiErrorKind>;
@@ -2939,6 +2970,10 @@ export const HostVoiceMutePayload = z.object({
   id: z.exactOptional(z.string()),
   muted: z.boolean(),
 }) satisfies Codec<T.HostVoiceMutePayload>;
+export const HostVoiceSayPayload = z.object({
+  id: z.exactOptional(z.string()),
+  text: z.string(),
+}) satisfies Codec<T.HostVoiceSayPayload>;
 export const HostPlayAudioPayload = z.object({
   path: z.string(),
   position: z.exactOptional(z.number()),
@@ -3129,6 +3164,7 @@ export const HostVideoExportResult = z.object({
   durationSecs: z.exactOptional(z.number()),
 }) satisfies Codec<T.HostVideoExportResult>;
 export const HostLiveVoicePhase = z.enum(T.HostLiveVoicePhaseValues) satisfies Codec<T.HostLiveVoicePhase>;
+export const HostLiveVoiceTurnPhase = z.enum(T.HostLiveVoiceTurnPhaseValues) satisfies Codec<T.HostLiveVoiceTurnPhase>;
 export const TrajectorySummary = z.object({
   runs: z.number(),
   steps: z.number(),
@@ -3195,6 +3231,9 @@ export const HostLiveVoiceState = z.object({
   problem: z.string().nullable(),
   heard: z.string(),
   said: z.string(),
+  turnPhase: HostLiveVoiceTurnPhase,
+  reconnectAttempt: z.number(),
+  micSilentWarning: z.boolean(),
   trajectory: z.exactOptional(SessionTrajectoryProjection),
 }) satisfies Codec<T.HostLiveVoiceState>;
 export const HostAsrPhase = z.enum(T.HostAsrPhaseValues) satisfies Codec<T.HostAsrPhase>;
@@ -3466,6 +3505,9 @@ export const HostOp = z.discriminatedUnion("op", [z.object({
 }), z.object({
   op: z.literal("host.voiceMute"),
   payload: HostVoiceMutePayload,
+}), z.object({
+  op: z.literal("host.voiceSay"),
+  payload: HostVoiceSayPayload,
 }), z.object({
   op: z.literal("host.playAudio"),
   payload: HostPlayAudioPayload,
@@ -3853,6 +3895,7 @@ export const IssueComment = z.object({
   issueId: IssueId,
   author: ActorRef,
   body: z.string(),
+  mentions: z.array(ActorRef),
   attachments: z.array(Attachment),
   sendKey: z.exactOptional(z.string()),
   createdAt: z.number(),
@@ -6175,6 +6218,7 @@ export const RepoSummary = z.object({
   git: z.boolean(),
   external: z.boolean(),
   last: z.exactOptional(z.number()),
+  branch: z.exactOptional(z.string()),
   maxSessions: z.number(),
   pullRequest: PullRequestCapability,
   health: z.exactOptional(RepoHealth),

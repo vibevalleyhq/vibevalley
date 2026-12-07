@@ -35,13 +35,25 @@ impl Shell {
         Self::bg_tokio(
             cx,
             async move {
-                let mut out = Vec::with_capacity(roots.len());
+                const MAX_SUMMARY_CONCURRENCY: usize = 4;
+                let sem = Arc::new(tokio::sync::Semaphore::new(MAX_SUMMARY_CONCURRENCY));
+                let mut set = tokio::task::JoinSet::new();
                 for (id, root) in roots {
-                    let Ok(Some(repo)) = Repo::discover(&root).await else { continue };
-                    let (status, worktrees) = tokio::join!(repo.status(), repo.worktrees());
-                    let branch = status.ok().and_then(|s| s.branch);
-                    let worktrees = worktrees.unwrap_or_default();
-                    out.push((id, GitSummary { branch, worktrees }));
+                    let sem = Arc::clone(&sem);
+                    set.spawn(async move {
+                        let _permit = sem.acquire_owned().await.ok();
+                        let Ok(Some(repo)) = Repo::discover(&root).await else { return None };
+                        let (status, worktrees) = tokio::join!(repo.status(), repo.worktrees());
+                        let branch = status.ok().and_then(|s| s.branch);
+                        let worktrees = worktrees.unwrap_or_default();
+                        Some((id, GitSummary { branch, worktrees }))
+                    });
+                }
+                let mut out = Vec::new();
+                while let Some(joined) = set.join_next().await {
+                    if let Ok(Some(entry)) = joined {
+                        out.push(entry);
+                    }
                 }
                 out
             },
@@ -143,6 +155,13 @@ impl Shell {
                     Ok(Some((repo, status, tones, branches, worktrees, worktree_activity, log, lines))) => {
                         pv.tones = tones;
                         pv.repo_root = Some(repo.root().to_path_buf());
+                        s.workspace.git_summaries.insert(
+                            id,
+                            GitSummary {
+                                branch: status.branch.clone(),
+                                worktrees: worktrees.clone(),
+                            },
+                        );
                         pv.status = Some(status);
                         pv.branches = branches;
                         pv.worktrees = worktrees;
@@ -193,12 +212,6 @@ impl Shell {
                             let path = viewer.read(cx).path();
                             if files.contains(path) {
                                 viewer.update(cx, |v, cx| v.reload(cx));
-                            }
-                        }
-                        PaneEntity::Markdown(md) => {
-                            let path = md.read(cx).path();
-                            if files.contains(path) {
-                                md.update(cx, |v, cx| v.reload(cx));
                             }
                         }
                         PaneEntity::Detail(_) | PaneEntity::Diff(_) | PaneEntity::Hosted(_) | PaneEntity::Diorama(_) => {}

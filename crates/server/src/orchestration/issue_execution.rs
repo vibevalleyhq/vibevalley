@@ -4,13 +4,13 @@
 //! dispatch.
 
 use std::path::PathBuf;
-use std::sync::Arc;
+use std::sync::{Arc, Weak};
 
-use v_agent::durable::BoxFuture;
-use vibevalley_protocol::{ApiError, BizCode, Deliverable, Issue, IssueStageKind as StageKind, IssueStatus, Outcome, Phase, RunTriggerKind};
+use vibevalley_protocol::{ActorRef, ApiError, BizCode, Deliverable, Issue, IssueStageKind as StageKind, IssueStatus, Outcome, Phase, RunTriggerKind};
 use vibevalley_store_sql::IssueAutoReviewState;
 
 use crate::agent::runtime::{Hire, RunMode, Runtime, trigger_of};
+use crate::context::{BoxFuture, Context, OUTBOX_ISSUE_ASSIGNED, OutboxIssueAssigned};
 use crate::issue::{Board, BoardError, IssueAfterRoundHook, Result};
 
 async fn load_auto_review(board: &Board, issue_id: &str) -> IssueAutoReviewState {
@@ -194,7 +194,11 @@ pub(crate) async fn dispatch_collaborator(
             vibevalley_core::i18n::t("server.issue.closed", &[]),
         )));
     }
-    let drive = runtime.driver().drive(Some(agent_id), &fresh).await?;
+    let drive = runtime
+        .driver()
+        .drive(Some(agent_id), &fresh)
+        .await
+        .map_err(super::issue_runtime_bridge::runtime_error_to_board)?;
     let prompt = format!(
         "You were @mentioned in the discussion thread of issue #{} ({}): \"{}\"\n\n\
          Comment:\n{}\n\n\
@@ -215,7 +219,7 @@ pub(crate) async fn dispatch_collaborator(
             && engine.helper_mode(&s, Some(&fresh)).await == RunMode::ReadOnlyCollaborator
         {
             if let Some(steered) = engine.steer(&s, &prompt).await {
-                return steered.map(|()| s.id).map_err(Into::into);
+                return steered.map(|()| s.id).map_err(super::issue_runtime_bridge::runtime_error_to_board);
             }
             return engine
                 .next_readonly_round(
@@ -226,7 +230,7 @@ pub(crate) async fn dispatch_collaborator(
                     trigger_of(RunTriggerKind::Comment, Some(message_body.to_string())),
                 )
                 .await
-                .map_err(Into::into);
+                .map_err(super::issue_runtime_bridge::runtime_error_to_board);
         }
     }
     let cwd = readonly_issue_place(board, &fresh, drive.is_local).await;
@@ -247,5 +251,32 @@ pub(crate) async fn dispatch_collaborator(
             RunMode::ReadOnlyCollaborator,
         )
         .await
-        .map_err(Into::into)
+        .map_err(super::issue_runtime_bridge::runtime_error_to_board)
+}
+
+/// Registers the L4 orchestration policy handler for [`OUTBOX_ISSUE_ASSIGNED`]:
+/// whenever an agent is assigned to an open queued/todo issue without a running worker,
+/// nudges queue dispatch under the board's concurrency limits without coupling `issue/`
+/// to runtime execution.
+pub(crate) fn register_issue_assigned_outbox(ctx: &Context, board: Weak<Board>) {
+    ctx.outbox.register(OUTBOX_ISSUE_ASSIGNED, move |delivery| {
+        let board = board.clone();
+        async move {
+            let assigned: OutboxIssueAssigned = delivery.decode().map_err(vibevalley_core::error::internal)?;
+            if !matches!(assigned.assignee, ActorRef::Agent { .. }) {
+                return Ok::<(), ApiError>(());
+            }
+            let Some(board) = board.upgrade() else {
+                return Ok(());
+            };
+            if let Ok(Some(issue)) = board.issue(&assigned.issue_id).await
+                && issue.status == IssueStatus::Todo
+                && !issue.mandate.is_paused()
+                && issue.queued_at.is_some()
+            {
+                board.refresh_queue_unlocked().await;
+            }
+            Ok(())
+        }
+    });
 }

@@ -1,4 +1,4 @@
-import { currentLocale, t } from "@vibevalley/i18n";
+import { t } from "@vibevalley/i18n";
 import type { Spent } from "@vibevalley/protocol";
 
 /** Runs of white space are one space. */
@@ -109,9 +109,6 @@ export function dateClockText(at: number, now = Date.now()) {
 
 // The server says money the same way (protocol.Yuan, SpentText) in what it writes to the chat.
 export const yuan = (cny: number) => (cny > 0 && cny < 0.01 ? t("web.base.money.underCent") : `¥${cny.toFixed(2)}`);
-
-/** A large count: ten thousands in Chinese (10k units), thousands in English (12k). */
-export const big = (n: number, digits: number) => t("web.base.big", { n: currentLocale() === "zh" ? (n / 10000).toFixed(digits) : Math.round(n / 1000) });
 
 export const spentText = (spent: Spent) =>
   [...(spent.cny !== undefined ? [t("web.base.money.about", { yuan: yuan(spent.cny) })] : []), `${formatTokens(spent.tokens)} token`].join(" · ");

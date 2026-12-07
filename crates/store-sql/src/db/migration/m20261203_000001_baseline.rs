@@ -180,6 +180,7 @@ macro_rules! baseline_ddl {
                 issue_id TEXT NOT NULL,
                 author TEXT NOT NULL,
                 body TEXT NOT NULL,
+                mentions TEXT NOT NULL DEFAULT '[]',
                 attachments TEXT NOT NULL DEFAULT '[]',
                 send_key TEXT,
                 created_at ", $int, " NOT NULL,
