@@ -13,7 +13,7 @@
 | 位置 | 职责 |
 |---|---|
 | `v/pixel/`、`apps/mac/src/hosted/adapters/diorama/` | 纯 Rust Pixelcore 像素世界（480×270 艺术像素画布 + 最近邻放大）、16-bit 程序化 WAV 音效、五路切片合并与 `DioramaScene` / 农场手机 |
-| `apps/mac/src/shell/overlays/opening.rs`、`apps/mac/src/audio/` | 程序化像素开场画（`render_opening_bgra`）；32 kHz 实时程序化 WAV 音效合成器 |
+| `apps/mac/src/shell/overlays/opening.rs`、`v/audio/src/synth.rs` | 程序化像素开场画（`render_opening_bgra`）；32 kHz 实时程序化 WAV 音效合成器 |
 
 ## 渲染与交互主线
 

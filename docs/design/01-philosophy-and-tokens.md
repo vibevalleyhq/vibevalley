@@ -21,7 +21,7 @@
 | --- | --- |
 | `apps/mac/ui/design/theme.json` | 工作台与工作区外壳 `cssVars.theme` 固定色与 `cssVars.{light,dark}` 语义变量 |
 | `apps/mac/ui/nsh.json` | `tailwind.{fontSize,radius,ease,fontFamily,shadow}` 静态配置 |
-| `apps/mac/src/theme_tokens.rs` | 原生壳 `DARK_*`/`LIGHT_*`、终端 16 色与语法 16 色常量 |
+| `apps/mac/src/platform/theme/tokens.rs` | 原生壳 `DARK_*`/`LIGHT_*`、终端 16 色与语法 16 色常量 |
 | `apps/site/src/ui/global.css` | `--ease-out` 曲线（`cubic-bezier(0.2, 0, 0, 1)`） |
 
 `ward guard`（[ts_guard.rs](v/ward/src/ts_guard.rs) 与 [ward.toml](ward.toml)）扫描 `apps/mac/ui/{app,features,design}` 与 `apps/mac/ui/workspace`，拦截硬编码 hex/`rgb()` 与非语义色令牌。
@@ -45,7 +45,7 @@
 
 ### 其余四端色系
 
-- **原生 GPUI（`apps/mac/src/theme.rs`、`apps/mac/src/theme_tokens.rs`）**：含 `ansi[16]` 与 `syntax[16]`。`Palette::dark`：`bg #151413`, `surface #1b1a18`, `elevated #21201d`, `border #2d2b27`, `text #ecebe8`, `muted #a9a49e`, `faint #8b867f`, `accent #7fae4f`, `danger #e47d6d`, `warning #e5a93c`, `success #7fae4f`, `info #6aa6dc`, `added_bg 0x7fae4f@0.14`, `removed_bg 0xe47d6d@0.14`, `match_bg 0xe5a93c@0.30`, `selected 0x7fae4f@0.20`, `hover 0xecebe8@0.07`；`Palette::light`：`bg #fcfcfb`, `surface #f6f5f3`, `elevated #fcfcfb`, `border #e6e4e0`, `text #1c1917`, `muted #5e5852`, `faint #716a64`, `accent #4d7a2a`, `danger #a83a2c`, `warning #b45d0e`, `success #3f7329`, `info #2c6aa3`, `added_bg 0x4d7a2a@0.13`, `removed_bg 0xa83a2c@0.10`, `match_bg 0xe5a93c@0.34`, `selected 0x4d7a2a@0.14`, `hover 0x1c1917@0.055`。工作区外壳（`apps/mac/ui/workspace/`）共用 `theme.json` / `nsh.json` 与 `design/tone.ts` `mix()`。
+- **原生 GPUI（`apps/mac/src/platform/theme/mod.rs`、`apps/mac/src/platform/theme/tokens.rs`）**：含 `ansi[16]` 与 `syntax[16]`。`Palette::dark`：`bg #151413`, `surface #1b1a18`, `elevated #21201d`, `border #2d2b27`, `text #ecebe8`, `muted #a9a49e`, `faint #8b867f`, `accent #7fae4f`, `danger #e47d6d`, `warning #e5a93c`, `success #7fae4f`, `info #6aa6dc`, `added_bg 0x7fae4f@0.14`, `removed_bg 0xe47d6d@0.14`, `match_bg 0xe5a93c@0.30`, `selected 0x7fae4f@0.20`, `hover 0xecebe8@0.07`；`Palette::light`：`bg #fcfcfb`, `surface #f6f5f3`, `elevated #fcfcfb`, `border #e6e4e0`, `text #1c1917`, `muted #5e5852`, `faint #716a64`, `accent #4d7a2a`, `danger #a83a2c`, `warning #b45d0e`, `success #3f7329`, `info #2c6aa3`, `added_bg 0x4d7a2a@0.13`, `removed_bg 0xa83a2c@0.10`, `match_bg 0xe5a93c@0.34`, `selected 0x4d7a2a@0.14`, `hover 0x1c1917@0.055`。工作区外壳（`apps/mac/ui/workspace/`）共用 `theme.json` / `nsh.json` 与 `design/tone.ts` `mix()`。
 - **官网（`apps/site/src/ui/global.css`）**：`@theme static` 清空默认色板（`--color-*: initial`），定义棉纸（`#F7F1E2`/`#EFE4CE`/`#FAF4E6`）、暖棕墨线（`#7C6447`/`#4E3B29`）、江南色阶与时段滤镜。
 - **灵动岛（`apps/island/Sources/VibeValleyIsland/Island.swift`）**：手写同步暖棕常量，`cream` (`#eedcb2`)、`dim` (`#a89a7a`)、`working` (`#74a046`)、`waiting` (`#e5a93c`)、`stuck` (`#c84a3a`)。
 
@@ -58,7 +58,7 @@
 
 ## 1.4 字体排版、对比度与图标梯级
 
-- **字体栈**：工作台（`apps/mac/ui/nsh.json`）`sans` 为 `"PingFang SC"`、`mono` 为 `"Menlo"`；原生与终端（`apps/mac/src/theme.rs`、`apps/mac/src/terminal/element.rs`）基准 `ui_font_size = 13.0`，等宽默认 `"Maple Mono NF CN"`（回退 `SF Mono`、`JetBrains Maple Mono`、`JetBrainsMono Nerd Font`、`Menlo`、`Monaco` 及 Nerd Font / PingFang SC / Apple Color Emoji）；官网（`apps/site/src/ui/global.css`）标题用 `Songti SC`/`Georgia`，正文 `PingFang SC`/`-apple-system`，代码 `Maple Mono NF CN`/`Menlo`。
+- **字体栈**：工作台（`apps/mac/ui/nsh.json`）`sans` 为 `"PingFang SC"`、`mono` 为 `"Menlo"`；原生与终端（`apps/mac/src/platform/theme/mod.rs`、`v/gpui/src/surfaces/terminal/element.rs`）基准 `ui_font_size = 13.0`，等宽默认 `"Maple Mono NF CN"`（回退 `SF Mono`、`JetBrains Maple Mono`、`JetBrainsMono Nerd Font`、`Menlo`、`Monaco` 及 Nerd Font / PingFang SC / Apple Color Emoji）；官网（`apps/site/src/ui/global.css`）标题用 `Songti SC`/`Georgia`，正文 `PingFang SC`/`-apple-system`，代码 `Maple Mono NF CN`/`Menlo`。
 - **字号阶梯（`tailwind.fontSize`）**：`text-2xs` (`11/14px` 徽标/键帽)、`text-xs` (`12/16px` 辅列/时间戳/`hint`/标签)、`text-sm` (`13/20px` 正文/按钮)、`text-base` (`14/22px` 对话/工单标题)、`text-lg` (`16/24px` 弹窗头)、`text-xl` (`20/28px` 页主标题)、`text-2xl` (`24/32px` 详情大标题)、`text-3xl` (`30/36px` 空状态展示)。
 
 ### 色义与等宽字体

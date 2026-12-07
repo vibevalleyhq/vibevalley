@@ -11,7 +11,7 @@ description: 为 VibeValley 一类尚无现成实机验收流程的改动编写 
 
 能通过以下手段解决的，直接做，不写分册：
 1. **改类型/边界**让错误无法编译；
-2. **补自动化测试/检查**进 `just check`（服务端用 `crates/server/tests/` + scripted 运行时 + 真 git；UI 用 `nsh/test`；纸雕用 `apps/mac/src/diorama/` 单测）。
+2. **补自动化测试/检查**进 `just check`（服务端用 `crates/server/tests/` + scripted 运行时 + 真 git；UI 用 `nsh/test`；像素农场用 `apps/mac/src/hosted/adapters/diorama/` 单测）。
 
 仅在必须启动真实程序观察画面、交互或真实外部行为时才写分册；已有分册能覆盖的直接改那份。
 

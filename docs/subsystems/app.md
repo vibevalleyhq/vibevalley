@@ -57,7 +57,7 @@ Mac 在 `/settings/remote` 开关远程门并生成一次性配对码（默认 L
 ## 怎么走
 
 1. **启动**：`main.rs` 建 `Shell` 并盖 `OpeningView` → 后台读 `state.db` 与设置、起服务端 → 就绪让开；构建时 `apps/mac/build.rs` 调 `nsh` 打出双包并嵌入原生 `VvI18n`。
-2. **打包与更新**：`scripts/release/package.ts` 按通道隔离包名打出 `.app`/DMG/ZIP 与 `release.json`；纯 Rust `apps/mac/src/update` 走 HTTP `Range` 续传、SHA-512 + Developer ID 验签后经 `swap.sh` 原子替换并保留回退旧包。
+2. **打包与更新**：`scripts/release/package.ts` 按通道隔离包名打出 `.app`/DMG/ZIP 与 `release.json`；纯 Rust `apps/mac/src/platform/update` 走 HTTP `Range` 续传、SHA-512 + Developer ID 验签后经 `swap.sh` 原子替换并保留回退旧包。
 
 ## 为什么这样
 

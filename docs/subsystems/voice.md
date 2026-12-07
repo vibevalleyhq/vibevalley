@@ -10,7 +10,7 @@
 
 ## 在哪
 
-`crates/server/src/voice/`（服务端窄端口、`MossLine` 与 `verify_moss`）、`crates/server/src/orchestration/voice.rs`（`VoiceWorkflow`、7 个表驱动快工具 `VoiceFastTool`、`VoiceDelegationRunner: TaskRunner` 与 `NotePresence` 白板协同订阅）、`crates/media/src/moss/`（MOSS Live 协议栈：`Session`、`DelegationBridge`、视频帧 `0x05`/`0x06`、MLD1 低码率 Opus、服务端沙箱与同声传译 `/v1/realtime/interpret`）、`apps/mac/src/hosted/voice/`（原生通话/ASR 与 AVAudioEngine 租约）。接口见 [capabilities.md](docs/reference/capabilities.md)（`voice.*`）。
+`crates/server/src/voice/`（服务端窄端口、`MossLine` 与 `verify_moss`）、`crates/server/src/orchestration/voice.rs`（`VoiceWorkflow`、7 个表驱动快工具 `VoiceFastTool`、`VoiceDelegationRunner: TaskRunner` 与 `NotePresence` 白板协同订阅）、`crates/media/src/moss/`（MOSS Live 协议栈：`Session`、`DelegationBridge`、视频帧 `0x05`/`0x06`、MLD1 低码率 Opus、服务端沙箱与同声传译 `/v1/realtime/interpret`）、`crates/media/src/voice/`（原生通话/ASR 状态机）与 `apps/mac/src/platform/audio/`（AVAudioEngine 租约）。接口见 [capabilities.md](docs/reference/capabilities.md)（`voice.*`）。
 
 ## 实时通话链路
 

@@ -99,4 +99,4 @@ vibevalley issue review <号> --pass && vibevalley issue status <号> done --dry
 
 ## 素材、音效和官网
 
-原始品牌与图标素材在独立仓库 `vibevalley-assets`（同级目录或 `VIBEVALLEY_ASSETS_REPO`），用 `design/sync-assets.sh`（`--all` / `--with-avatars`）同步轻量成品到 `assets/` 与 `apps/mac/resources/`（流程见 [工程流程](docs/subsystems/process.md#怎么走)）；像素农场与开场画由纯 Rust `v-pixel` 实时程序化渲染，不依赖磁盘场景包。应用图标在 `assets/icons/` 与 `apps/mac/resources/icon*.icns`；音效触发在 `apps/mac/ui/infra/sound.ts`，合成器在 `apps/mac/src/audio/`（[农场的皮](docs/subsystems/farm.md#模型和不变量)）；官网见 [apps/site/README.md](apps/site/README.md)（`vp run site:deploy` 部署）。
+原始品牌与图标素材在独立仓库 `vibevalley-assets`（同级目录或 `VIBEVALLEY_ASSETS_REPO`），用 `design/sync-assets.sh`（`--all` / `--with-avatars`）同步轻量成品到 `assets/` 与 `apps/mac/resources/`（流程见 [工程流程](docs/subsystems/process.md#怎么走)）；像素农场与开场画由纯 Rust `v-pixel` 实时程序化渲染，不依赖磁盘场景包。应用图标在 `assets/icons/` 与 `apps/mac/resources/icon*.icns`；音效触发在 `apps/mac/ui/infra/sound.ts`，合成器在 `v/audio/src/synth.rs`（[农场的皮](docs/subsystems/farm.md#模型和不变量)）；官网见 [apps/site/README.md](apps/site/README.md)（`vp run site:deploy` 部署）。

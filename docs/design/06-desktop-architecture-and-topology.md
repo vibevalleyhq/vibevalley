@@ -8,8 +8,8 @@ VibeValley 在 macOS 原生进程树中集成 GPUI 窗口外壳、`nsh` 工作�
 | --- | --- | --- |
 | 主窗口外壳 `Shell` | `apps/mac/src/shell/`：根视图、菜单、热键、分屏工作区、像素农场与 `OpeningView` | GPUI 根实体，托管最多 3 个 `HostedView`（`workbench`/`sidebar`/`inspector`）与 `Palette` |
 | 进程内桥 `BridgeHub` | `apps/mac/src/hosted/`、`crates/server/src/gateway/bridge/`：`call`、`frame:state`、`live`、`subscribe` | 进程内直连 `vibevalley-server`，不经 loopback HTTP |
-| 灵动岛 `apps/island` | `Island.swift`、`Geometry.swift`、`apps/mac/src/island.rs`：刘海浮窗速览工单 | 管道推 `glance(&frame)`（最多 `12` 条）；无框 `NSPanel`（`.nonactivatingPanel`、`canJoinAllSpaces`、`mainMenuWindow + 3`，`wing: 72`、`tabWidth: 200`、`openWidth: 420`、`rowHeight: 28`、`maxRows = 6`）；`VIBEVALLEY_NO_ISLAND` 禁用；点击跳 `/issues/:id` |
-| 系统托盘 `tray.rs` | `apps/mac/src/tray.rs`：通道图标 `assets/brand/tray-{release,alpha,beta,dev}.png` 与活动摘要 | AppKit `NSStatusBar` + `flume` 唤醒主窗 |
+| 灵动岛 `apps/island` | `Island.swift`、`Geometry.swift`、`apps/mac/src/platform/island.rs`：刘海浮窗速览工单 | 管道推 `glance(&frame)`（最多 `12` 条）；无框 `NSPanel`（`.nonactivatingPanel`、`canJoinAllSpaces`、`mainMenuWindow + 3`，`wing: 72`、`tabWidth: 200`、`openWidth: 420`、`rowHeight: 28`、`maxRows = 6`）；`VIBEVALLEY_NO_ISLAND` 禁用；点击跳 `/issues/:id` |
+| 系统托盘 `tray.rs` | `apps/mac/src/shell/tray.rs`：通道图标 `assets/brand/tray-{release,alpha,beta,dev}.png` 与活动摘要 | AppKit `NSStatusBar` + `flume` 唤醒主窗 |
 
 ## 6.2 外框、角色、像素场景与全量路由
 
