@@ -143,6 +143,24 @@ struct Reader {
     i: usize,
 }
 
+/// Error raised while parsing YAML front-matter or embedded diagram YAML.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct YamlError(pub String);
+
+impl YamlError {
+    fn new(msg: impl Into<String>) -> Self {
+        Self(msg.into())
+    }
+}
+
+impl std::fmt::Display for YamlError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
+impl std::error::Error for YamlError {}
+
 impl Reader {
     fn new(src: &str) -> Self {
         let normalized = if src.contains('\r') { normalize_crlf(src) } else { src.to_string() };
@@ -160,14 +178,14 @@ impl Reader {
         }
     }
 
-    fn indent(&self) -> Result<usize, String> {
+    fn indent(&self) -> Result<usize, YamlError> {
         let line = self.lines[self.i].as_bytes();
         let mut k = 0;
         while k < line.len() && line[k] == b' ' {
             k += 1;
         }
         if k < line.len() && line[k] == b'\t' {
-            return Err("YAML: tabs are not allowed for indentation".to_string());
+            return Err(YamlError::new("YAML: tabs are not allowed for indentation"));
         }
         Ok(k)
     }
@@ -428,7 +446,7 @@ fn strip_escaped_newlines(body: &str) -> String {
     out
 }
 
-fn unquote_double(body: &str) -> Result<String, String> {
+fn unquote_double(body: &str) -> Result<String, YamlError> {
     if !body.contains('\\') {
         return Ok(fold(body));
     }
@@ -441,7 +459,7 @@ fn unquote_double(body: &str) -> Result<String, String> {
             continue;
         }
         let Some(e) = chars.next() else {
-            return Err("YAML: unknown escape sequence".to_string());
+            return Err(YamlError::new("YAML: unknown escape sequence"));
         };
         match e {
             'x' | 'u' | 'U' => {
@@ -456,8 +474,8 @@ fn unquote_double(body: &str) -> Result<String, String> {
                         hex.push(h);
                     }
                 }
-                let code = u32::from_str_radix(&hex, 16).map_err(|_| "YAML: invalid unicode escape".to_string())?;
-                let c = char::from_u32(code).ok_or_else(|| "YAML: invalid unicode scalar".to_string())?;
+                let code = u32::from_str_radix(&hex, 16).map_err(|_| YamlError::new("YAML: invalid unicode escape"))?;
+                let c = char::from_u32(code).ok_or_else(|| YamlError::new("YAML: invalid unicode scalar"))?;
                 out.push(c);
             }
             '0' => out.push('\0'),
@@ -477,7 +495,7 @@ fn unquote_double(body: &str) -> Result<String, String> {
             '_' => out.push('\u{00a0}'),
             'L' => out.push('\u{2028}'),
             'P' => out.push('\u{2029}'),
-            _ => return Err("YAML: unknown escape sequence".to_string()),
+            _ => return Err(YamlError::new("YAML: unknown escape sequence")),
         }
     }
     Ok(out)
@@ -584,7 +602,7 @@ fn flow(s: &str, mut pos: usize, stops: &str, depth: usize) -> Result<(YamlValue
                 "YAML: unexpected end of the stream within a double quoted scalar".to_string(),
             ));
         }
-        let text = unquote_double(&s[pos + 1..end]).map_err(FlowErr::Error)?;
+        let text = unquote_double(&s[pos + 1..end]).map_err(|e| FlowErr::Error(e.0))?;
         return Ok((YamlValue::String(text), end + 1));
     }
     if ch == Some(b'\'') {
@@ -734,7 +752,7 @@ fn block_scalar(r: &mut Reader, header: &str, parent_indent: isize) -> String {
     format!("{text}\n")
 }
 
-fn inline_value(r: &mut Reader, rest: &str, indent: isize) -> Result<YamlValue, String> {
+fn inline_value(r: &mut Reader, rest: &str, indent: isize) -> Result<YamlValue, YamlError> {
     let first = rest.as_bytes().first().copied();
     if matches!(first, Some(b'|' | b'>')) && is_block_scalar_header(rest) {
         return Ok(YamlValue::String(block_scalar(r, rest, indent)));
@@ -750,15 +768,15 @@ fn inline_value(r: &mut Reader, rest: &str, indent: isize) -> Result<YamlValue, 
                     let used = text[..end].bytes().filter(|&b| b == b'\n').count();
                     let line_end = text[end..].find('\n').map_or(text.len(), |rel| end + rel);
                     if !strip_comment(&text[end..line_end]).trim().is_empty() {
-                        return Err("YAML: unexpected content after a value".to_string());
+                        return Err(YamlError::new("YAML: unexpected content after a value"));
                     }
                     r.i = start + used;
                     return Ok(value);
                 }
-                Err(FlowErr::Error(msg)) => return Err(msg),
+                Err(FlowErr::Error(msg)) => return Err(YamlError::new(msg)),
                 Err(FlowErr::Incomplete(msg)) => {
                     if start + taken >= r.lines.len() {
-                        return Err(msg);
+                        return Err(YamlError::new(msg));
                     }
                     let slice_end = (start + taken + batch).min(r.lines.len());
                     for line in &r.lines[start + taken..slice_end] {
@@ -801,9 +819,9 @@ fn inline_value(r: &mut Reader, rest: &str, indent: isize) -> Result<YamlValue, 
     Ok(scalar(&text))
 }
 
-fn block(r: &mut Reader, min_indent: usize, depth: usize) -> Result<YamlValue, String> {
+fn block(r: &mut Reader, min_indent: usize, depth: usize) -> Result<YamlValue, YamlError> {
     if depth > MAX_DEPTH {
-        return Err("YAML: nesting is too deep".to_string());
+        return Err(YamlError::new("YAML: nesting is too deep"));
     }
     r.skip_blank();
     if r.i >= r.lines.len() {
@@ -859,14 +877,14 @@ fn block(r: &mut Reader, min_indent: usize, depth: usize) -> Result<YamlValue, S
             break;
         }
         if k > indent {
-            return Err("YAML: bad indentation of a mapping entry".to_string());
+            return Err(YamlError::new("YAML: bad indentation of a mapping entry"));
         }
         let cur = r.lines[r.i][indent..].to_string();
         let Some((raw_key, val_offset)) = split_key(&cur) else {
-            return Err("YAML: can not read a block mapping entry".to_string());
+            return Err(YamlError::new("YAML: can not read a block mapping entry"));
         };
         let (key_val, _) = flow(raw_key, 0, "", 0).map_err(|e| match e {
-            FlowErr::Incomplete(m) | FlowErr::Error(m) => m,
+            FlowErr::Incomplete(m) | FlowErr::Error(m) => YamlError::new(m),
         })?;
         let key = key_val.to_display_string();
         let rest = &cur[val_offset..];
@@ -894,20 +912,20 @@ fn block(r: &mut Reader, min_indent: usize, depth: usize) -> Result<YamlValue, S
     Ok(YamlValue::Map(out))
 }
 
-pub fn parse_yaml(src: &str) -> Result<YamlValue, String> {
+pub fn parse_yaml(src: &str) -> Result<YamlValue, YamlError> {
     let trimmed = src.trim();
     if trimmed.starts_with('{') || trimmed.starts_with('[') {
         match flow(trimmed, 0, "", 0) {
             Ok((value, end)) if skip_flow(trimmed, end) == trimmed.len() => return Ok(value),
             Ok(_) => {}
-            Err(FlowErr::Incomplete(m) | FlowErr::Error(m)) => return Err(m),
+            Err(FlowErr::Incomplete(m) | FlowErr::Error(m)) => return Err(YamlError::new(m)),
         }
     }
     let mut r = Reader::new(src);
     let value = block(&mut r, 0, 0)?;
     r.skip_blank();
     if r.i < r.lines.len() && r.lines[r.i].trim() != "..." {
-        return Err("YAML: end of the stream or a document separator is expected".to_string());
+        return Err(YamlError::new("YAML: end of the stream or a document separator is expected"));
     }
     Ok(value)
 }

@@ -343,13 +343,16 @@ macro_rules! define_endpoint_id_enum {
 
             /// Decodes `data` as this endpoint's result type: what a relay of another process's answers (the desktop's
             /// remote mode) checks before the trusted bridge hands it on. A void answer has no data.
-            pub fn check_result(self, data: Option<&serde_json::Value>) -> Result<(), String> {
+            pub fn check_result(self, data: Option<&serde_json::Value>) -> Result<(), $crate::relay::RelayDecodeError> {
                 use $ops_mod as __ops_mod;
                 let data = data.cloned().unwrap_or(serde_json::Value::Null);
                 match self {
                     $($enum_name::$variant => serde_json::from_value::<<__ops_mod::$variant as $crate::wire::Op>::Result>(data)
                         .map(drop)
-                        .map_err(|e| format!("{}: {e}", $op)),)*
+                        .map_err(|source| $crate::relay::RelayDecodeError::InvalidPayload {
+                            what: ($op).to_string(),
+                            source,
+                        }),)*
                 }
             }
 

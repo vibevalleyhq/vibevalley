@@ -11,6 +11,7 @@ pub mod remote_layer;
 mod tests;
 
 pub use host::{AppletHost, set_open_note_handler};
+pub use installer::AppletError;
 #[cfg(test)]
 pub(crate) use protocol::apps_dir_from;
 pub use protocol::{AppletInfo, AppletInstallRequest, AppletOpenResult, AppletRemoveResult, HostToShim, ShimToHost, apps_dir, socket_path};

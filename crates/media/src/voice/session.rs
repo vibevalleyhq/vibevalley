@@ -6,11 +6,73 @@ use std::ops::{Deref, DerefMut};
 use std::pin::Pin;
 use std::time::Duration;
 
+use super::audio_device::AudioDeviceError;
 use super::ports::LiveVoiceOutbound;
 use crate::moss::{Effect, Error as RealtimeError, Incoming, LiveFrame, LiveReader, LiveWriter, SETUP_TIMEOUT, Session, Setup, connect};
 use tokio::sync::{mpsc, watch};
+use v_core::core::fault::{ErrorClass, Reportable};
 use v_core::sync::{CancellationToken, Mutex};
 use v_core::task::{TaskGroup, Ticker};
+use vibevalley_protocol::ApiError;
+
+/// Domain error for live voice call, dictation ASR, and streamed TTS speech sessions.
+#[derive(Debug, thiserror::Error)]
+pub enum VoiceSessionError {
+    #[error("{0}")]
+    InvalidOwner(&'static str),
+    #[error("{0}")]
+    AlreadyActive(&'static str),
+    #[error(transparent)]
+    Audio(#[from] AudioDeviceError),
+    #[error("{}", .0.message)]
+    Host(#[from] ApiError),
+    #[error("{0}")]
+    TaskCancelled(&'static str),
+    #[error("dictation aborted")]
+    Aborted,
+    #[error("{0}")]
+    Wire(String),
+    #[error("speech stream ended without completion")]
+    SpeechStreamEnded,
+    #[error("invalid speech PCM format")]
+    InvalidSpeechFormat,
+    #[error("speech audio arrived before its format")]
+    AudioBeforeFormat,
+    #[error("invalid or out-of-order speech audio")]
+    InvalidSpeechAudio,
+    #[error("speech chunk contains an incomplete sample frame")]
+    IncompleteSampleFrame,
+    #[error("speech completed without a format")]
+    SpeechDoneWithoutFormat,
+    #[error("speech generation failed")]
+    SpeechGenerationFailed,
+    #[error(transparent)]
+    Json(#[from] serde_json::Error),
+    #[error(transparent)]
+    IntConversion(#[from] std::num::TryFromIntError),
+    #[error(transparent)]
+    Base64(#[from] base64::DecodeError),
+}
+
+impl Reportable for VoiceSessionError {
+    fn error_class(&self) -> ErrorClass {
+        match self {
+            Self::InvalidOwner(_)
+            | Self::InvalidSpeechFormat
+            | Self::AudioBeforeFormat
+            | Self::InvalidSpeechAudio
+            | Self::IncompleteSampleFrame
+            | Self::SpeechDoneWithoutFormat
+            | Self::Json(_)
+            | Self::IntConversion(_)
+            | Self::Base64(_) => ErrorClass::InvalidInput,
+            Self::AlreadyActive(_) => ErrorClass::Conflict,
+            Self::Audio(err) => err.error_class(),
+            Self::TaskCancelled(_) | Self::Aborted | Self::Wire(_) | Self::SpeechStreamEnded => ErrorClass::Unavailable,
+            Self::Host(_) | Self::SpeechGenerationFailed => ErrorClass::Internal,
+        }
+    }
+}
 
 /// Two-stage cancellation hierarchy for audio sessions:
 /// cancelling `stop` requests a graceful stop (finishing in-flight work);
@@ -87,23 +149,23 @@ impl<S: Clone + Default + Send + 'static> OwnerSlot<S> {
     pub(crate) fn try_start<T, Fut>(
         &'static self,
         owner: String,
-        conflict_msg: &str,
+        conflict_msg: &'static str,
         is_idle: impl FnOnce(&S) -> bool,
-        prepare: impl FnOnce() -> Result<T, String>,
+        prepare: impl FnOnce() -> Result<T, VoiceSessionError>,
         init_state: impl FnOnce() -> S,
         run: impl FnOnce(T, CancelPair) -> Fut + Send + 'static,
-        finish: impl FnOnce(&mut S, Result<(), String>) + Send + 'static,
-    ) -> Result<S, String>
+        finish: impl FnOnce(&mut S, Result<(), VoiceSessionError>) + Send + 'static,
+    ) -> Result<S, VoiceSessionError>
     where
         T: Send + 'static,
-        Fut: Future<Output = Result<(), String>> + Send + 'static,
+        Fut: Future<Output = Result<(), VoiceSessionError>> + Send + 'static,
     {
         let mut current = self.inner.lock();
         if !is_idle(&current.state) {
             if current.owner == owner {
                 return Ok(current.state.clone());
             }
-            return Err(conflict_msg.into());
+            return Err(VoiceSessionError::AlreadyActive(conflict_msg));
         }
         let prepared = prepare()?;
         let abort = self.tasks.child_token();
@@ -216,6 +278,12 @@ impl From<String> for WireError {
 impl From<&str> for WireError {
     fn from(error: &str) -> Self {
         Self::Failed(error.into())
+    }
+}
+
+impl From<AudioDeviceError> for WireError {
+    fn from(error: AudioDeviceError) -> Self {
+        Self::Failed(error.to_string())
     }
 }
 

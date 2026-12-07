@@ -3,14 +3,14 @@
 
 #![forbid(unsafe_code)]
 
-use crate::platform::remote_layer_ffi::RemoteLayerHandle;
+use crate::platform::remote_layer_ffi::{RemoteLayerError, RemoteLayerHandle};
 
 pub struct RemoteLayer(RemoteLayerHandle);
 
 impl RemoteLayer {
     /// Detaches `GPUIView` from `NSWindow.contentView` and binds its backing `CALayer`
     /// (`CAMetalLayer`) to a fresh `CAContext` for cross-process `CALayerHost` hosting.
-    pub fn attach(window: &gpui::Window, width: f64, height: f64, scale: f64) -> Result<Self, String> {
+    pub fn attach(window: &gpui::Window, width: f64, height: f64, scale: f64) -> Result<Self, RemoteLayerError> {
         RemoteLayerHandle::attach(window, width, height, scale).map(Self)
     }
 

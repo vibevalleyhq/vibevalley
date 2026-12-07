@@ -369,8 +369,7 @@ impl SliceFeed {
         if let Ok(json) = serde_json::to_string(value) {
             let json: Arc<str> = Arc::from(json);
             if let Ok(val) = serde_json::to_value(value) {
-                self.value_cache
-                    .record(Arc::new(SliceValueEntry::ready(Arc::clone(&json), Arc::new(val))));
+                self.value_cache.record(Arc::new(SliceValueEntry::ready(Arc::clone(&json), Arc::new(val))));
             }
             self.publish(seq, json);
         }
@@ -1440,10 +1439,7 @@ mod tests {
         let feed = StateFeed::new();
         let board = Arc::new(BoardSlice {
             seq: 7,
-            commits: Some(vibevalley_protocol::CommitCount {
-                total: 42,
-                repos: Vec::new(),
-            }),
+            commits: Some(vibevalley_protocol::CommitCount { total: 42, repos: Vec::new() }),
             ..BoardSlice::default()
         });
         // Intentionally associate a sentinel non-JSON Arc<str> to prove `resolve_value`

@@ -5,6 +5,7 @@ use std::fmt::Write;
 
 use crate::style::svg::{PATH_VERB_CLOSE, PATH_VERB_CUBIC, PATH_VERB_LINE, PATH_VERB_MOVE, PATH_VERB_QUAD, numbers};
 use crate::style::svg_doc::{ElementKind, GradientKind, SvgDocument, SvgElement, SvgGradient, SvgPaint, invert_affine, path_bounds, transform_ops};
+use crate::style::svg_source::SvgError;
 
 /// Callback for CoreGraphics `CGPath` boolean operations (`normalized` and `intersection`),
 /// invoked only when an element has `evenOdd` fill or a `clipPath`.
@@ -69,7 +70,7 @@ fn push_pt(out: &mut String, x: f64, y: f64) {
 
 /// Serializes `doc` into sorted-key JSON matching `SVGJSON.swift`, appending any clip/stroke
 /// warnings emitted while resolving nodes.
-pub fn to_json(doc: &mut SvgDocument, bool_ops: &mut dyn PathBooleanOps) -> Result<String, String> {
+pub fn to_json(doc: &mut SvgDocument, bool_ops: &mut dyn PathBooleanOps) -> Result<String, SvgError> {
     let mut children = Vec::with_capacity(doc.root.children.len());
     let mut warnings = doc.warnings.clone();
     for ch in &doc.root.children {
@@ -304,13 +305,13 @@ enum Json {
     Object(BTreeMap<String, Json>),
 }
 
-fn write_json(val: &Json, out: &mut String) -> Result<(), String> {
+fn write_json(val: &Json, out: &mut String) -> Result<(), SvgError> {
     match val {
         Json::Null => out.push_str("null"),
         Json::Bool(b) => out.push_str(if *b { "true" } else { "false" }),
         Json::Number(v) => {
             if !v.is_finite() {
-                return Err("svg: non-finite number in JSON".to_string());
+                return Err(SvgError::NonFiniteNumber);
             }
             if *v == 0.0 {
                 out.push('0');

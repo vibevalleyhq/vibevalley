@@ -57,7 +57,21 @@ impl OutboxDelivery {
     }
 }
 
-type OutboxHandler = Arc<dyn Fn(OutboxDelivery) -> BoxFuture<'static, Result<(), String>> + Send + Sync>;
+struct OutboxHandlerFailure(String);
+
+impl OutboxHandlerFailure {
+    fn from_display(err: impl Display) -> Self {
+        Self(err.to_string())
+    }
+}
+
+impl std::fmt::Display for OutboxHandlerFailure {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
+type OutboxHandler = Arc<dyn Fn(OutboxDelivery) -> BoxFuture<'static, Result<(), OutboxHandlerFailure>> + Send + Sync>;
 
 /// Managed transactional outbox dispatcher backed by any [`OutboxStore`].
 pub struct OutboxDispatcher {
@@ -148,7 +162,7 @@ impl OutboxDispatcher {
         let topic = topic.into();
         let wrapped: OutboxHandler = Arc::new(move |delivery| {
             let fut = handler(delivery);
-            Box::pin(async move { fut.await.map_err(|err| err.to_string()) })
+            Box::pin(async move { fut.await.map_err(OutboxHandlerFailure::from_display) })
         });
         if self.handlers.write().insert(topic.clone(), wrapped).is_some() {
             tracing::debug!(topic = %topic, "outbox.register replacing existing topic handler");
@@ -290,7 +304,7 @@ impl OutboxDispatcher {
         };
         match handler(delivery).await {
             Ok(()) => self.store.complete(row.id).await,
-            Err(err) => self.handle_failure(row.id, &topic, row.attempts, current_ms, &err).await,
+            Err(err) => self.handle_failure(row.id, &topic, row.attempts, current_ms, &err.0).await,
         }
     }
 

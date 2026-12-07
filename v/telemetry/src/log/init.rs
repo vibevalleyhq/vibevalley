@@ -202,20 +202,25 @@ where
     }
 }
 
+use crate::timeline::TimelineLayer;
+
 /// Unified subscriber initialization for standalone server and desktop app.
 pub fn init_with_layer<L>(profile: LogProfile, extra_layer: Option<L>) -> Result<(), LogInitError>
 where
     L: tracing_subscriber::Layer<
             tracing_subscriber::layer::Layered<
-                RotatingFileLayer,
+                TimelineLayer,
                 tracing_subscriber::layer::Layered<
-                    tracing_subscriber::fmt::Layer<
+                    RotatingFileLayer,
+                    tracing_subscriber::layer::Layered<
+                        tracing_subscriber::fmt::Layer<
+                            tracing_subscriber::layer::Layered<EnvFilter, tracing_subscriber::Registry>,
+                            tracing_subscriber::fmt::format::DefaultFields,
+                            tracing_subscriber::fmt::format::Format,
+                            RedactingMakeWriter,
+                        >,
                         tracing_subscriber::layer::Layered<EnvFilter, tracing_subscriber::Registry>,
-                        tracing_subscriber::fmt::format::DefaultFields,
-                        tracing_subscriber::fmt::format::Format,
-                        RedactingMakeWriter,
                     >,
-                    tracing_subscriber::layer::Layered<EnvFilter, tracing_subscriber::Registry>,
                 >,
             >,
         > + Send
@@ -234,6 +239,7 @@ where
         .with(filter)
         .with(tracing_subscriber::fmt::layer().with_target(true).with_writer(RedactingMakeWriter::stderr()))
         .with(RotatingFileLayer::new(sink))
+        .with(TimelineLayer::global())
         .with(extra_layer)
         .try_init();
     Ok(())

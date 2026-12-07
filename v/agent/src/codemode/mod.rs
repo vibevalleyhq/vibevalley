@@ -11,6 +11,8 @@ use serde_json::{Value, json};
 
 use crate::durable::{Error, Result, Scheduler, Task, TaskContext, TaskStatus, Transition, WaitMode};
 
+pub use self::vm::CodeModeError;
+
 pub const KIND: &str = "pi.codemode";
 pub const EXEC: &str = "codemode_exec";
 const TOOL: &str = "pi.codemode.tool";
@@ -147,7 +149,7 @@ async fn exec(tc: TaskContext) -> Result<Transition> {
     let outcome = v_core::task::spawn_blocking(move || vm::execute(task_id, created_at_ms, cancel, &spec_for_vm, records, sleeps))
         .await
         .map_err(|e| Error::Invalid(format!("codemode vm task failed: {e}")))?
-        .map_err(Error::Invalid)?;
+        .map_err(|e| Error::Invalid(e.to_string()))?;
     match outcome {
         Outcome::Complete(result) => Ok(Transition::Complete(serde_json::to_value(result)?)),
         Outcome::Tool(key, call) => {

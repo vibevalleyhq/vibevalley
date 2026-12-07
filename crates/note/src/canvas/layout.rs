@@ -4,10 +4,45 @@
 use std::collections::{HashMap, VecDeque};
 
 use serde_json::{Value, json};
+use v_core::core::fault::{ErrorClass, Reportable};
 use vibevalley_protocol::{
     CanvasFlowDirection, CanvasFlowEdgeInput, CanvasFlowNodeInput, CanvasFramePlacement, CanvasRect, CanvasStickyCategory, JsNumber,
     NoteCanvasAddStickyRequest, NoteCanvasAllocateFrameRequest, NoteCanvasDrawFlowchartRequest, NoteCanvasPinImageRequest,
 };
+
+/// Domain error for spatial whiteboard layout mutations (`allocate_frame`, `draw_flowchart`, `add_sticky`, `pin_image`).
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+pub enum CanvasLayoutError {
+    #[error("frame title must not be empty")]
+    EmptyFrameTitle,
+    #[error("drawFlowchart requires at least one node")]
+    EmptyFlowchartNodes,
+    #[error("flowchart node at index {index} has an empty id")]
+    EmptyFlowchartNodeId { index: usize },
+    #[error("duplicate flowchart node id '{id}'")]
+    DuplicateFlowchartNodeId { id: String },
+    #[error("flowchart edge {index} references unknown 'from' node '{from}'")]
+    UnknownFlowchartEdgeFrom { index: usize, from: String },
+    #[error("flowchart edge {index} references unknown 'to' node '{to}'")]
+    UnknownFlowchartEdgeTo { index: usize, to: String },
+    #[error("sticky title must not be empty")]
+    EmptyStickyTitle,
+    #[error("pinImage requires a non-empty 'uri' or 'attachmentId'")]
+    MissingImageSource,
+    #[error("target frame '{id}' not found on board")]
+    FrameNotFound { id: String },
+    #[error("nearElementId '{id}' not found on board")]
+    NearElementNotFound { id: String },
+}
+
+impl Reportable for CanvasLayoutError {
+    fn error_class(&self) -> ErrorClass {
+        match self {
+            Self::FrameNotFound { .. } | Self::NearElementNotFound { .. } => ErrorClass::NotFound,
+            _ => ErrorClass::InvalidInput,
+        }
+    }
+}
 
 use super::codec::encode_element_value;
 use super::codec::wire::{compact_json, parse_arrow_curve, parse_shape_kind, parse_stroke_style};
@@ -182,10 +217,10 @@ fn resolve_non_overlapping(candidate: Rect2, obstacles: &[Rect2], margin: f64, m
 }
 
 /// Allocates a guaranteed non-overlapping Frame (`container`) on `doc`.
-pub fn allocate_frame(doc: &mut BoardDoc, req: &NoteCanvasAllocateFrameRequest, generated_id: &str) -> Result<AllocatedFrame, String> {
+pub fn allocate_frame(doc: &mut BoardDoc, req: &NoteCanvasAllocateFrameRequest, generated_id: &str) -> Result<AllocatedFrame, CanvasLayoutError> {
     let title = req.title.trim();
     if title.is_empty() {
-        return Err("frame title must not be empty".to_owned());
+        return Err(CanvasLayoutError::EmptyFrameTitle);
     }
     let frame_id = trim_non_empty(req.frame_id.as_deref()).unwrap_or(generated_id).to_owned();
     if let Some(rect) = doc.element_rect(&frame_id) {
@@ -270,9 +305,9 @@ fn find_frame_rect(doc: &BoardDoc, w: f64, h: f64, placement: CanvasFramePlaceme
 }
 
 /// Layered topological auto-layout + atomic node & arrow creation inside a Frame.
-pub fn draw_flowchart(doc: &mut BoardDoc, req: &NoteCanvasDrawFlowchartRequest, fallback_frame_id: &str) -> Result<CanvasMutation, String> {
+pub fn draw_flowchart(doc: &mut BoardDoc, req: &NoteCanvasDrawFlowchartRequest, fallback_frame_id: &str) -> Result<CanvasMutation, CanvasLayoutError> {
     if req.nodes.is_empty() {
-        return Err("drawFlowchart requires at least one node".to_owned());
+        return Err(CanvasLayoutError::EmptyFlowchartNodes);
     }
     let direction = req.direction.unwrap_or_default();
 
@@ -280,10 +315,10 @@ pub fn draw_flowchart(doc: &mut BoardDoc, req: &NoteCanvasDrawFlowchartRequest, 
     for (idx, n) in req.nodes.iter().enumerate() {
         let nid = n.id.trim();
         if nid.is_empty() {
-            return Err(format!("flowchart node at index {idx} has an empty id"));
+            return Err(CanvasLayoutError::EmptyFlowchartNodeId { index: idx });
         }
         if node_index.insert(nid.to_owned(), idx).is_some() {
-            return Err(format!("duplicate flowchart node id '{nid}'"));
+            return Err(CanvasLayoutError::DuplicateFlowchartNodeId { id: nid.to_owned() });
         }
     }
 
@@ -425,10 +460,16 @@ pub fn draw_flowchart(doc: &mut BoardDoc, req: &NoteCanvasDrawFlowchartRequest, 
         let from_key = e.from.trim();
         let to_key = e.to.trim();
         let Some(&from_idx) = node_index.get(from_key) else {
-            return Err(format!("flowchart edge {eidx} references unknown 'from' node '{from_key}'"));
+            return Err(CanvasLayoutError::UnknownFlowchartEdgeFrom {
+                index: eidx,
+                from: from_key.to_owned(),
+            });
         };
         let Some(&to_idx) = node_index.get(to_key) else {
-            return Err(format!("flowchart edge {eidx} references unknown 'to' node '{to_key}'"));
+            return Err(CanvasLayoutError::UnknownFlowchartEdgeTo {
+                index: eidx,
+                to: to_key.to_owned(),
+            });
         };
         let from_id = &resolved_node_ids[from_key];
         let to_id = &resolved_node_ids[to_key];
@@ -541,10 +582,10 @@ fn assign_layers(nodes: &[CanvasFlowNodeInput], edges: &[CanvasFlowEdgeInput], n
 
 /// Adds a categorized sticky note (`topic`, `decision`, `risk`, `todo`) into a
 /// target Frame, next to a target element, or in a free non-overlapping spot.
-pub fn add_sticky(doc: &mut BoardDoc, req: &NoteCanvasAddStickyRequest, generated_id: &str) -> Result<CanvasMutation, String> {
+pub fn add_sticky(doc: &mut BoardDoc, req: &NoteCanvasAddStickyRequest, generated_id: &str) -> Result<CanvasMutation, CanvasLayoutError> {
     let title = req.title.trim();
     if title.is_empty() {
-        return Err("sticky title must not be empty".to_owned());
+        return Err(CanvasLayoutError::EmptyStickyTitle);
     }
     let sticky_id = trim_non_empty(req.sticky_id.as_deref()).unwrap_or(generated_id).to_owned();
     let w = req.w.map(JsNumber::get).unwrap_or(DEFAULT_STICKY_W).clamp(140.0, 520.0);
@@ -573,11 +614,11 @@ pub fn add_sticky(doc: &mut BoardDoc, req: &NoteCanvasAddStickyRequest, generate
 
 /// Pins an image card (`type: "image"`) into a target Frame, next to a target
 /// element, or in a free non-overlapping spot.
-pub fn pin_image(doc: &mut BoardDoc, req: &NoteCanvasPinImageRequest, generated_id: &str) -> Result<CanvasMutation, String> {
+pub fn pin_image(doc: &mut BoardDoc, req: &NoteCanvasPinImageRequest, generated_id: &str) -> Result<CanvasMutation, CanvasLayoutError> {
     let uri = req.uri.trim();
     let attachment_id = trim_non_empty(req.attachment_id.as_deref());
     if uri.is_empty() && attachment_id.is_none() {
-        return Err("pinImage requires a non-empty 'uri' or 'attachmentId'".to_owned());
+        return Err(CanvasLayoutError::MissingImageSource);
     }
     let element_id = trim_non_empty(req.element_id.as_deref()).unwrap_or(generated_id).to_owned();
     let w = req.w.map(JsNumber::get).unwrap_or(DEFAULT_IMAGE_W).clamp(140.0, 960.0);
@@ -626,7 +667,7 @@ fn place_item(
     near_element_id: Option<&str>,
     explicit_x: Option<f64>,
     explicit_y: Option<f64>,
-) -> Result<(Option<String>, Rect2, Vec<ElementPatch>), String> {
+) -> Result<(Option<String>, Rect2, Vec<ElementPatch>), CanvasLayoutError> {
     let mut changed = Vec::new();
     let frame_id_clean = trim_non_empty(frame_id);
 
@@ -636,7 +677,7 @@ fn place_item(
 
     if let Some(fid) = frame_id_clean {
         let Some(frame_rect) = doc.element_rect(fid) else {
-            return Err(format!("target frame '{fid}' not found on board"));
+            return Err(CanvasLayoutError::FrameNotFound { id: fid.to_owned() });
         };
         let children = doc.child_rects(fid);
         let inner_left = frame_rect.x + FRAME_PAD;
@@ -660,7 +701,7 @@ fn place_item(
 
     if let Some(near_id) = trim_non_empty(near_element_id) {
         let Some(anchor) = doc.element_rect(near_id) else {
-            return Err(format!("nearElementId '{near_id}' not found on board"));
+            return Err(CanvasLayoutError::NearElementNotFound { id: near_id.to_owned() });
         };
         let parent_id = doc
             .element_str(near_id)

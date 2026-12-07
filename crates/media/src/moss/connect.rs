@@ -14,7 +14,7 @@ use v_net::ws::{WsCloseFrame, WsError, WsFrame, WsReceiver, WsSender, WsStream};
 
 use super::bridge::{DelegationBridge, RunnerOptions, sender_fn};
 use super::delegation_protocol::{InboundEvent, OutboundFrame, decode_inbound};
-use super::error::{ApiError, Error, LiveError, LiveErrorCode};
+use super::error::{Error, LiveError, LiveErrorCode, MossApiError};
 use super::live::{LiveFrame, MemoryScope};
 
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(20);
@@ -84,7 +84,7 @@ v_core::mirror_enum!(
     extra {
         WsError::InvalidUrl(e) => Error::Network(format!("invalid MOSS Live address: {e}")),
         WsError::InvalidHeader(_) => Error::Network("the MOSS key is not a valid header value".into()),
-        WsError::Http { status, body } => Error::Api(ApiError::from_response(status, &body)),
+        WsError::Http { status, body } => Error::Api(MossApiError::from_response(status, &body)),
         WsError::Transport(e) => Error::Network(format!("MOSS Live connection failed: {e}")),
     }
 );

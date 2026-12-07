@@ -30,4 +30,4 @@ pub use inbox::{
     KIND_FOLLOW_UP, KIND_PROMPT, KIND_STEER, WhenBusy, submit_follow_up, submit_prompt, submit_steer, take_pending_follow_ups, take_pending_steers,
 };
 pub use pipeline::{PromptSection, Transcript, convert_to_llm, model_payload, system_delta, transform_context};
-pub use tool::{ReplayPolicy, Tool, ToolContext, ToolOutput, ToolUpdate, TypedTool, TypedToolAdapter, TypedToolOutput, typed_execute, typed_spec};
+pub use tool::{ReplayPolicy, Tool, ToolContext, ToolError, ToolOutput, ToolUpdate, TypedTool, TypedToolAdapter, TypedToolOutput, typed_execute, typed_spec};

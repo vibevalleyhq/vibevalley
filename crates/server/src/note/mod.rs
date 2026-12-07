@@ -30,8 +30,8 @@ use crate::setting::Setting;
 use crate::storage::Storage;
 use host::ServerNoteHost;
 
-pub(in crate::note) fn refused(text: impl Into<String>) -> ApiError {
-    crate::context::refused(BizCode::NoteRefused, text)
+pub(in crate::note) fn refused(text: impl std::fmt::Display) -> ApiError {
+    crate::context::refused(BizCode::NoteRefused, text.to_string())
 }
 
 pub(in crate::note) fn q(e: impl std::fmt::Display) -> ApiError {

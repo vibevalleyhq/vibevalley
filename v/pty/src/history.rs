@@ -165,7 +165,7 @@ pub fn configure_env(env: &mut Vec<(String, String)>, shim_dir: &Path, history_f
 
 /// Ensures the isolated `ZDOTDIR` shim files exist and match the current script versions.
 pub fn ensure_zdotdir(shim_dir: &Path) -> std::io::Result<()> {
-    let _guard = SHIM_WRITE_LOCK.lock().unwrap();
+    let _guard = SHIM_WRITE_LOCK.lock().unwrap_or_else(|e| e.into_inner());
     std::fs::create_dir_all(shim_dir)?;
     for &(name, contents) in SHIM_FILES {
         write_if_changed(&shim_dir.join(name), contents)?;
@@ -178,7 +178,7 @@ pub fn remove_history_file(path: &Path) {
     if let Err(err) = std::fs::remove_file(path)
         && err.kind() != std::io::ErrorKind::NotFound
     {
-        tracing::warn!(path = %path.display(), %err, "remove terminal history");
+        tracing::warn!(path = %path.display(), error = %err, "remove terminal history");
     }
 }
 
@@ -212,7 +212,7 @@ pub(crate) fn apply_pty_env(cmd: &mut CommandBuilder, env: &[(String, String)]) 
     };
     let shim_path = Path::new(shim);
     if let Err(err) = ensure_zdotdir(shim_path) {
-        tracing::warn!(path = %shim_path.display(), %err, "terminal zdotdir shim");
+        tracing::warn!(path = %shim_path.display(), error = %err, "terminal zdotdir shim");
         return false;
     }
 

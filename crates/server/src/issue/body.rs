@@ -43,8 +43,8 @@ fn build_doc_artifacts(note_id: &str, title: &str, markdown: &str, acceptance_no
         version: DOC_SCHEMA_VERSION,
         blocks: blocks.clone(),
     })
-    .map_err(BoardError::Other)?;
-    let manifest_json = serialize_manifest(&default_manifest(note_id, NoteType::Doc, title)).map_err(BoardError::Other)?;
+    .map_err(|e| BoardError::Other(e.to_string()))?;
+    let manifest_json = serialize_manifest(&default_manifest(note_id, NoteType::Doc, title)).map_err(|e| BoardError::Other(e.to_string()))?;
 
     let mut files = BTreeMap::new();
     files.insert("manifest.json".to_owned(), manifest_json.as_bytes().to_vec());

@@ -191,7 +191,7 @@ impl Outbox {
         })
         .ready(move || async move {
             if ready_outbox.started.swap(true, Ordering::AcqRel) {
-                return Err("outbox dispatcher already started".into());
+                return Err(v_core::app::AppBootError::custom("outbox dispatcher already started"));
             }
             Ok(())
         })

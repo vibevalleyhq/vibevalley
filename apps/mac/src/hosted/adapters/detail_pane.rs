@@ -174,7 +174,7 @@ impl DetailView {
                         }
                     }
                     Err(err) => {
-                        view.state = LoadState::Error(err);
+                        view.state = LoadState::Error(err.to_string());
                     }
                 }
                 cx.notify();
@@ -215,14 +215,40 @@ impl DetailView {
     }
 }
 
-async fn fetch_detail_markdown(server: &std::sync::Arc<dyn vibevalley_server::Server>, kind: DetailKind, id: &str) -> Result<LoadedDetail, String> {
+#[derive(Debug)]
+enum DetailFetchError {
+    Rpc(String),
+    NotFound(&'static str),
+    Decode { label: &'static str, source: serde_json::Error },
+}
+
+impl std::fmt::Display for DetailFetchError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Rpc(msg) => f.write_str(msg),
+            Self::NotFound(kind) => write!(f, "{kind} not found"),
+            Self::Decode { label, source } => write!(f, "Failed to decode {label}: {source}"),
+        }
+    }
+}
+
+impl std::error::Error for DetailFetchError {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            Self::Decode { source, .. } => Some(source),
+            _ => None,
+        }
+    }
+}
+
+async fn fetch_detail_markdown(server: &std::sync::Arc<dyn vibevalley_server::Server>, kind: DetailKind, id: &str) -> Result<LoadedDetail, DetailFetchError> {
     use crate::hosted::{TypedRpcError, call_server_typed};
 
     let map_err = |label: &'static str, not_found: &'static str| {
         move |err: TypedRpcError| match err {
-            TypedRpcError::Rpc(msg) => msg,
-            TypedRpcError::MissingData => format!("{not_found} not found"),
-            TypedRpcError::Decode(e) => format!("Failed to decode {label}: {e}"),
+            TypedRpcError::Rpc(msg) => DetailFetchError::Rpc(msg),
+            TypedRpcError::MissingData => DetailFetchError::NotFound(not_found),
+            TypedRpcError::Decode(source) => DetailFetchError::Decode { label, source },
         }
     };
 

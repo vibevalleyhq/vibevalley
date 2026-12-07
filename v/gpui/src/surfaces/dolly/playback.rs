@@ -13,7 +13,7 @@ use std::{
 use tokio::sync::Notify;
 use v_core::sync::Mutex;
 
-use super::PreviewAudioPlayer;
+use super::{DollySurfaceError, PreviewAudioPlayer};
 use gpui::RenderImage;
 use image::RgbaImage;
 use nsh_engine::HostChannel;
@@ -177,15 +177,22 @@ impl PlaybackEngine {
         Self { inner }
     }
 
-    pub fn open_project_with_opts(&self, project: String, width: u32, at: Option<Value>, fps: Option<u32>, params: Vec<String>) -> Result<Value, String> {
+    pub fn open_project_with_opts(
+        &self,
+        project: String,
+        width: u32,
+        at: Option<Value>,
+        fps: Option<u32>,
+        params: Vec<String>,
+    ) -> Result<Value, DollySurfaceError> {
         open_project_impl(&self.inner, project, width, at, fps, params, false)
     }
 
-    pub fn seek(&self, frame: i64, fetch_outline: bool) -> Result<Value, String> {
+    pub fn seek(&self, frame: i64, fetch_outline: bool) -> Result<Value, DollySurfaceError> {
         seek_impl(&self.inner, frame, fetch_outline)
     }
 
-    pub fn seek_seconds(&self, at: f64, fetch_outline: bool) -> Result<Value, String> {
+    pub fn seek_seconds(&self, at: f64, fetch_outline: bool) -> Result<Value, DollySurfaceError> {
         let frame = {
             let g = self.inner.state.lock();
             let max_f = (g.clock.total_frames - 1).max(0);
@@ -194,7 +201,7 @@ impl PlaybackEngine {
         seek_impl(&self.inner, frame, fetch_outline)
     }
 
-    pub fn set_width_and_seek(&self, width: u32, frame: Option<i64>, fetch_outline: bool) -> Result<Value, String> {
+    pub fn set_width_and_seek(&self, width: u32, frame: Option<i64>, fetch_outline: bool) -> Result<Value, DollySurfaceError> {
         let target_frame = {
             let mut g = self.inner.state.lock();
             let clamped_w = width.clamp(160, 3840);
@@ -208,11 +215,11 @@ impl PlaybackEngine {
         seek_impl(&self.inner, target_frame, fetch_outline)
     }
 
-    pub fn play(&self) -> Result<Value, String> {
+    pub fn play(&self) -> Result<Value, DollySurfaceError> {
         let (frame, t, has_sound, hits, misses, cached) = {
             let mut g = self.inner.state.lock();
             if g.project.is_none() {
-                return Err("no project open".to_owned());
+                return Err(DollySurfaceError::Playback("no project open".to_owned()));
             }
             g.scrubbing = false;
             g.clock.play();
@@ -248,7 +255,7 @@ impl PlaybackEngine {
         }))
     }
 
-    pub fn pause(&self) -> Result<Value, String> {
+    pub fn pause(&self) -> Result<Value, DollySurfaceError> {
         let (project, frame, t, overrides, fps, total_frames) = {
             let mut g = self.inner.state.lock();
             g.clock.pause();
@@ -298,7 +305,7 @@ impl PlaybackEngine {
         }))
     }
 
-    pub fn scrub_start(&self) -> Result<Value, String> {
+    pub fn scrub_start(&self) -> Result<Value, DollySurfaceError> {
         let (was_playing, frame) = {
             let mut g = self.inner.state.lock();
             let was = g.clock.playing;
@@ -311,7 +318,7 @@ impl PlaybackEngine {
         Ok(json!({ "scrubbing": true, "wasPlaying": was_playing, "frame": frame }))
     }
 
-    pub fn scrub_end(&self, frame: Option<i64>) -> Result<Value, String> {
+    pub fn scrub_end(&self, frame: Option<i64>) -> Result<Value, DollySurfaceError> {
         let target = {
             let mut g = self.inner.state.lock();
             g.scrubbing = false;
@@ -321,7 +328,7 @@ impl PlaybackEngine {
         seek_impl(&self.inner, target, true)
     }
 
-    pub fn set_loop(&self, enabled: bool, start: Option<i64>, end: Option<i64>, clear_range: bool) -> Result<Value, String> {
+    pub fn set_loop(&self, enabled: bool, start: Option<i64>, end: Option<i64>, clear_range: bool) -> Result<Value, DollySurfaceError> {
         let (loop_enabled, loop_start, loop_end) = {
             let mut g = self.inner.state.lock();
             let max_f = (g.clock.total_frames - 1).max(0);
@@ -356,11 +363,11 @@ impl PlaybackEngine {
         json!({ "muted": self.inner.audio.is_muted() })
     }
 
-    pub fn set_overrides(&self, overrides: Vec<String>) -> Result<Value, String> {
+    pub fn set_overrides(&self, overrides: Vec<String>) -> Result<Value, DollySurfaceError> {
         let frame = {
             let mut g = self.inner.state.lock();
             if g.project.is_none() {
-                return Err("no project open".to_owned());
+                return Err(DollySurfaceError::Playback("no project open".to_owned()));
             }
             g.overrides = overrides;
             g.prefetch.invalidate();
@@ -370,10 +377,10 @@ impl PlaybackEngine {
         seek_impl(&self.inner, frame, true)
     }
 
-    pub fn outline(&self, frame: Option<i64>) -> Result<Value, String> {
+    pub fn outline(&self, frame: Option<i64>) -> Result<Value, DollySurfaceError> {
         let (project, target_frame, overrides, cur_frame) = {
             let g = self.inner.state.lock();
-            let proj = g.project.clone().ok_or_else(|| "no project open".to_owned())?;
+            let proj = g.project.clone().ok_or_else(|| DollySurfaceError::Playback("no project open".to_owned()))?;
             let f = frame.unwrap_or(g.clock.frame);
             (proj, f, g.overrides.clone(), g.clock.frame)
         };
@@ -394,10 +401,10 @@ impl PlaybackEngine {
         Ok(out)
     }
 
-    pub fn save_frame_png(&self) -> Result<Value, String> {
+    pub fn save_frame_png(&self) -> Result<Value, DollySurfaceError> {
         let (project, frame, width, fps_override, params, overrides) = {
             let g = self.inner.state.lock();
-            let proj = g.project.clone().ok_or_else(|| "no project open".to_owned())?;
+            let proj = g.project.clone().ok_or_else(|| DollySurfaceError::Playback("no project open".to_owned()))?;
             (
                 proj,
                 g.clock.frame,
@@ -417,9 +424,10 @@ impl PlaybackEngine {
         for px in chunks {
             px.swap(0, 2);
         }
-        let img = RgbaImage::from_raw(raw.width, raw.height, rgba).ok_or_else(|| "invalid frame dimensions for PNG save".to_owned())?;
+        let img =
+            RgbaImage::from_raw(raw.width, raw.height, rgba).ok_or_else(|| DollySurfaceError::Frame("invalid frame dimensions for PNG save".to_owned()))?;
 
-        let home = std::env::var("HOME").map_err(|_| "HOME directory unavailable".to_owned())?;
+        let home = std::env::var("HOME").map_err(|_| DollySurfaceError::Playback("HOME directory unavailable".to_owned()))?;
         let downloads = PathBuf::from(home).join("Downloads");
         let _ = fs::create_dir_all(&downloads);
 
@@ -430,7 +438,8 @@ impl PlaybackEngine {
             out_path = downloads.join(format!("dolly-{slug}-f{frame}-{suffix}.png"));
             suffix += 1;
         }
-        img.save(&out_path).map_err(|e| format!("save PNG to {}: {e}", out_path.display()))?;
+        img.save(&out_path)
+            .map_err(|e| DollySurfaceError::image(format!("save PNG to {}", out_path.display()), e))?;
 
         // Copy PNG image to macOS clipboard alongside saving to Downloads
         copy_png_file_to_clipboard(&out_path);
@@ -444,11 +453,13 @@ impl PlaybackEngine {
         }))
     }
 
-    pub fn copy_frame_png(&self) -> Result<Value, String> {
+    pub fn copy_frame_png(&self) -> Result<Value, DollySurfaceError> {
         let cap = self.render_current_frame_rgba()?;
-        let img = RgbaImage::from_raw(cap.width, cap.height, cap.rgba).ok_or_else(|| "invalid frame dimensions for PNG copy".to_owned())?;
+        let img =
+            RgbaImage::from_raw(cap.width, cap.height, cap.rgba).ok_or_else(|| DollySurfaceError::Frame("invalid frame dimensions for PNG copy".to_owned()))?;
         let tmp_path = std::env::temp_dir().join(format!("dolly-studio-clip-{}-{}.png", std::process::id(), cap.frame));
-        img.save(&tmp_path).map_err(|e| format!("write temp PNG {}: {e}", tmp_path.display()))?;
+        img.save(&tmp_path)
+            .map_err(|e| DollySurfaceError::image(format!("write temp PNG {}", tmp_path.display()), e))?;
         copy_png_file_to_clipboard(&tmp_path);
         let _ = fs::remove_file(&tmp_path);
         Ok(json!({
@@ -459,20 +470,22 @@ impl PlaybackEngine {
         }))
     }
 
-    pub fn copy_ai_context(&self, text: &str) -> Result<Value, String> {
+    pub fn copy_ai_context(&self, text: &str) -> Result<Value, DollySurfaceError> {
         let project = {
             let g = self.inner.state.lock();
-            g.project.clone().ok_or_else(|| "no project open".to_owned())?
+            g.project.clone().ok_or_else(|| DollySurfaceError::Playback("no project open".to_owned()))?
         };
         let cap = self.render_current_frame_rgba()?;
-        let img = RgbaImage::from_raw(cap.width, cap.height, cap.rgba).ok_or_else(|| "invalid frame dimensions for AI context PNG".to_owned())?;
+        let img = RgbaImage::from_raw(cap.width, cap.height, cap.rgba)
+            .ok_or_else(|| DollySurfaceError::Frame("invalid frame dimensions for AI context PNG".to_owned()))?;
 
         let inspect_dir = self.inner.backend.repo_root.join("out/inspect");
         let _ = fs::create_dir_all(&inspect_dir);
         let stamp = v_core::time::now_ms();
         let slug = project_slug(&project);
         let frame_path = inspect_dir.join(format!("{slug}-f{}-{stamp}.png", cap.frame));
-        img.save(&frame_path).map_err(|e| format!("save inspect PNG {}: {e}", frame_path.display()))?;
+        img.save(&frame_path)
+            .map_err(|e| DollySurfaceError::image(format!("save inspect PNG {}", frame_path.display()), e))?;
 
         let full_text = format!("{text}\nframe_png: {}", frame_path.display());
         copy_text_and_png_to_clipboard(&full_text, &frame_path)?;
@@ -486,10 +499,10 @@ impl PlaybackEngine {
         }))
     }
 
-    fn render_current_frame_rgba(&self) -> Result<CapturedRgbaFrame, String> {
+    fn render_current_frame_rgba(&self) -> Result<CapturedRgbaFrame, DollySurfaceError> {
         let (project, frame, width, fps_override, params, overrides) = {
             let g = self.inner.state.lock();
-            let proj = g.project.clone().ok_or_else(|| "no project open".to_owned())?;
+            let proj = g.project.clone().ok_or_else(|| DollySurfaceError::Playback("no project open".to_owned()))?;
             (
                 proj,
                 g.clock.frame,
@@ -516,7 +529,7 @@ impl PlaybackEngine {
         })
     }
 
-    pub fn reload(&self) -> Result<Value, String> {
+    pub fn reload(&self) -> Result<Value, DollySurfaceError> {
         reload_inner(&self.inner)
     }
 
@@ -563,7 +576,7 @@ fn copy_png_file_to_clipboard(path: &Path) {
         .status();
 }
 
-fn copy_text_and_png_to_clipboard(text: &str, png_path: &Path) -> Result<(), String> {
+fn copy_text_and_png_to_clipboard(text: &str, png_path: &Path) -> Result<(), DollySurfaceError> {
     use std::io::Write;
     let text_json = serde_json::to_string(text).unwrap_or_else(|_| "\"\"".into());
     let path_json = serde_json::to_string(&png_path.display().to_string()).unwrap_or_else(|_| "\"\"".into());
@@ -596,7 +609,7 @@ fn copy_text_and_png_to_clipboard(text: &str, png_path: &Path) -> Result<(), Str
         .stdout(Stdio::null())
         .stderr(Stdio::null())
         .spawn()
-        .map_err(|e| format!("spawn pbcopy: {e}"))?;
+        .map_err(|e| DollySurfaceError::io("spawn pbcopy", e))?;
     if let Some(mut stdin) = child.stdin.take() {
         let _ = stdin.write_all(text.as_bytes());
     }
@@ -715,10 +728,10 @@ pub fn upcoming_window(current: i64, total_frames: i64, loop_enabled: bool, loop
     out
 }
 
-fn reload_inner(inner: &Arc<EngineInner>) -> Result<Value, String> {
+fn reload_inner(inner: &Arc<EngineInner>) -> Result<Value, DollySurfaceError> {
     let (project, width, at, fps_override, params) = {
         let g = inner.state.lock();
-        let proj = g.project.clone().ok_or_else(|| "no project open".to_owned())?;
+        let proj = g.project.clone().ok_or_else(|| DollySurfaceError::Playback("no project open".to_owned()))?;
         let at = g.clock.frame_time(g.clock.frame);
         (proj, g.width, at, g.fps_override, g.params.clone())
     };
@@ -727,22 +740,28 @@ fn reload_inner(inner: &Arc<EngineInner>) -> Result<Value, String> {
     Ok(res)
 }
 
-fn resolve_initial_seconds(at: Option<Value>, info: &ProjectInfo) -> Result<Option<f64>, String> {
+fn resolve_initial_seconds(at: Option<Value>, info: &ProjectInfo) -> Result<Option<f64>, DollySurfaceError> {
     let Some(val) = at else {
         return Ok(None);
     };
     if let Some(secs) = val.as_f64() {
         if !secs.is_finite() || secs < 0.0 || secs > info.seconds {
-            return Err(format!("--at {secs}: the project runs from 0 to {:.2} s", info.seconds));
+            return Err(DollySurfaceError::Playback(format!(
+                "--at {secs}: the project runs from 0 to {:.2} s",
+                info.seconds
+            )));
         }
         return Ok(Some(secs));
     }
     let Some(raw) = val.as_str() else {
-        return Err("at must be seconds or a time event name".to_owned());
+        return Err(DollySurfaceError::Playback("at must be seconds or a time event name".to_owned()));
     };
     if let Ok(secs) = raw.parse::<f64>() {
         if !secs.is_finite() || secs < 0.0 || secs > info.seconds {
-            return Err(format!("--at {raw}: the project runs from 0 to {:.2} s", info.seconds));
+            return Err(DollySurfaceError::Playback(format!(
+                "--at {raw}: the project runs from 0 to {:.2} s",
+                info.seconds
+            )));
         }
         return Ok(Some(secs));
     }
@@ -754,9 +773,12 @@ fn resolve_initial_seconds(at: Option<Value>, info: &ProjectInfo) -> Result<Opti
         1 => Ok(Some(matches[0].t)),
         n if n > 1 => {
             let names: Vec<&str> = matches.iter().map(|e| e.name.as_str()).collect();
-            Err(format!("--at {raw}: more than one scene has it; name one: {}", names.join(", ")))
+            Err(DollySurfaceError::Playback(format!(
+                "--at {raw}: more than one scene has it; name one: {}",
+                names.join(", ")
+            )))
         }
-        _ => Err(format!("--at {raw}: unknown time event")),
+        _ => Err(DollySurfaceError::Playback(format!("--at {raw}: unknown time event"))),
     }
 }
 
@@ -768,7 +790,7 @@ fn open_project_impl(
     fps_override: Option<u32>,
     params: Vec<String>,
     preserve_session_opts: bool,
-) -> Result<Value, String> {
+) -> Result<Value, DollySurfaceError> {
     let my_seq = inner.seek_seq.fetch_add(1, Ordering::AcqRel) + 1;
     let clamped_w = width.clamp(160, 3840);
     let (project_dir, project_stem) = resolve_project_dir_and_stem(&inner.backend.repo_root, &project);
@@ -871,7 +893,7 @@ fn open_project_impl(
     {
         let mut g = inner.state.lock();
         if g.open_seq != my_open_seq {
-            return Err("project open superseded".to_owned());
+            return Err(DollySurfaceError::Playback("project open superseded".to_owned()));
         }
         let mut clock = PlaybackClock::new(fps, total_frames);
         clock.set_loop(prev_loop_enabled, prev_loop_range);
@@ -895,7 +917,7 @@ fn open_project_impl(
     {
         let g = inner.state.lock();
         if g.open_seq != my_open_seq || inner.seek_seq.load(Ordering::Acquire) != my_seq {
-            return Err("project open superseded".to_owned());
+            return Err(DollySurfaceError::Playback("project open superseded".to_owned()));
         }
     }
 
@@ -966,7 +988,7 @@ fn spawn_audio_prepare(inner: Arc<EngineInner>, project: String, duration: f64, 
                         duration,
                         wave_count: 0,
                         wave_layers: Vec::new(),
-                        error: Some(err),
+                        error: Some(err.to_string()),
                     })
                     .emit(&inner.host);
                 }
@@ -994,7 +1016,7 @@ fn spawn_audio_prepare(inner: Arc<EngineInner>, project: String, duration: f64, 
                 if p.is_absolute() { p } else { inner.backend.repo_root.join(p) }
             };
             if let Err(err) = inner.audio.prepare(&wav_path) {
-                audio_error = Some(err);
+                audio_error = Some(err.to_string());
             }
         }
 
@@ -1033,7 +1055,7 @@ fn spawn_audio_prepare(inner: Arc<EngineInner>, project: String, duration: f64, 
     });
 }
 
-fn seek_impl(inner: &Arc<EngineInner>, frame: i64, fetch_outline: bool) -> Result<Value, String> {
+fn seek_impl(inner: &Arc<EngineInner>, frame: i64, fetch_outline: bool) -> Result<Value, DollySurfaceError> {
     let my_seq = inner.seek_seq.fetch_add(1, Ordering::AcqRel) + 1;
 
     let (
@@ -1055,7 +1077,7 @@ fn seek_impl(inner: &Arc<EngineInner>, frame: i64, fetch_outline: bool) -> Resul
         playing_with_audio,
     ) = {
         let mut g = inner.state.lock();
-        let project = g.project.clone().ok_or_else(|| "no project open".to_owned())?;
+        let project = g.project.clone().ok_or_else(|| DollySurfaceError::Playback("no project open".to_owned()))?;
         g.clock.seek(frame);
         let resolved = g.clock.frame;
         let frame_t = g.clock.frame_time(resolved);
@@ -1241,7 +1263,7 @@ async fn prefetch_worker(inner: Arc<EngineInner>) {
                 let raw =
                     backend.preview_frame_with_opts_prefetch(&project_bg, Some(target_frame), None, Some(width), fps_override, &params, &overrides, true)?;
                 let img = bgra_to_render_image(raw.bgra, raw.width, raw.height)?;
-                Ok::<(Arc<RenderImage>, u32, u32), String>((img, raw.width, raw.height))
+                Ok::<(Arc<RenderImage>, u32, u32), DollySurfaceError>((img, raw.width, raw.height))
             })
             .await;
 
@@ -1381,7 +1403,7 @@ async fn pacer_worker(inner: Arc<EngineInner>) {
                         .spawn_blocking(move || {
                             let raw = backend.preview_frame_with_opts(&project, Some(frame), None, Some(width), fps_override, &params, &overrides)?;
                             let img = bgra_to_render_image(raw.bgra, raw.width, raw.height)?;
-                            Ok::<(Arc<RenderImage>, u32, u32, f64), String>((img, raw.width, raw.height, raw.draw_ms))
+                            Ok::<(Arc<RenderImage>, u32, u32, f64), DollySurfaceError>((img, raw.width, raw.height, raw.draw_ms))
                         })
                         .await;
                     let Ok(Ok((img, w, h, dms))) = rendered else {

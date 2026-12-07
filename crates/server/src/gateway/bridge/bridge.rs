@@ -304,6 +304,11 @@ async fn pump_live_broadcast(rx: broadcast::Receiver<LiveEvent>, outlet: Arc<dyn
         .await;
 }
 
+/// Typed error returned when [`Client::watch`] receives an unknown topic name.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+#[error("no topic {0}")]
+pub struct UnknownWatchTopic(pub String);
+
 impl Client {
     pub fn identity(&self) -> &ClientIdentity {
         &self.identity
@@ -312,7 +317,7 @@ impl Client {
     /// Starts `frame:<topic>` events for `"slice:board"`, `"slice:sessions"`,
     /// `"slice:collab"`, `"slice:inbox"`, `"slice:ops"`, `"slice:farm"`, or `"live"`.
     /// A topic watched twice keeps one stream.
-    pub fn watch(&self, topic: &str) -> Result<(), String> {
+    pub fn watch(&self, topic: &str) -> Result<(), UnknownWatchTopic> {
         let mut inner = self.inner.lock();
         if inner.watches.contains_key(topic) {
             return Ok(());
@@ -367,7 +372,7 @@ impl Client {
                 }
             });
         } else {
-            return Err(format!("no topic {topic}"));
+            return Err(UnknownWatchTopic(topic.to_string()));
         }
         inner.watches.insert(
             topic.to_string(),

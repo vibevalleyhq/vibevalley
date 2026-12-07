@@ -10,6 +10,7 @@ pub mod config;
 pub mod doctor;
 pub mod guard;
 pub mod index;
+pub(crate) mod obs_detectors;
 pub mod scan;
 pub mod tend;
 pub mod toml_lite;

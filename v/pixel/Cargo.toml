@@ -1,0 +1,12 @@
+[package]
+name = "v-pixel"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+v-audio = { workspace = true }
+serde = { workspace = true }
+
+[dev-dependencies]
+image = { workspace = true }

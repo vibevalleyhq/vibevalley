@@ -10,7 +10,7 @@ use crate::codemode::{CodeModeResult, CodeModeSpec, EXEC, KIND};
 use crate::core::engine::Engine;
 use crate::core::extension::Extension;
 use crate::core::pipeline::PromptSection;
-use crate::core::tool::{ReplayPolicy, Tool, ToolContext, TypedTool, TypedToolAdapter, TypedToolOutput};
+use crate::core::tool::{ReplayPolicy, Tool, ToolContext, ToolError, TypedTool, TypedToolAdapter, TypedToolOutput};
 use crate::durable::{self, Task, TaskContext, TaskStatus, Transition, WaitMode};
 use v_oar::BoxFuture;
 
@@ -51,8 +51,8 @@ impl TypedTool for RunCode {
         ReplayPolicy::Safe
     }
 
-    fn execute<'a>(&'a self, _args: Self::Args, _ctx: &'a ToolContext) -> BoxFuture<'a, Result<TypedToolOutput<Self::Details>, String>> {
-        Box::pin(std::future::ready(Err("run_code requires the durable engine dispatcher".into())))
+    fn execute<'a>(&'a self, _args: Self::Args, _ctx: &'a ToolContext) -> BoxFuture<'a, Result<TypedToolOutput<Self::Details>, ToolError>> {
+        Box::pin(std::future::ready(Err(ToolError::execution("run_code requires the durable engine dispatcher"))))
     }
 }
 

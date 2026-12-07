@@ -1,9 +1,23 @@
+use std::fmt;
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 
 use serde_json::Value;
 
 use crate::platform::objc_app::{self, CfPrefValue};
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct RandomBytesLengthError {
+    pub max: usize,
+}
+
+impl fmt::Display for RandomBytesLengthError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "randomBytes length must be between 1 and {}", self.max)
+    }
+}
+
+impl std::error::Error for RandomBytesLengthError {}
 
 /// Maximum byte count `random_bytes_hex` yields in a single call.
 pub(super) const MAX_RANDOM_BYTES: usize = 4096;
@@ -52,10 +66,10 @@ pub fn sha256_hex(text: &str) -> String {
 
 /// Generates `length` uniformly random bytes using OS CSPRNG entropy via `uuid::Uuid::new_v4`
 /// whitened with SHA-256, returned as lowercase hex.
-pub fn random_bytes_hex(length: usize) -> Result<String, String> {
+pub fn random_bytes_hex(length: usize) -> Result<String, RandomBytesLengthError> {
     use v_core::crypt::{Digest as _, Sha256, hex_encode};
     if length == 0 || length > MAX_RANDOM_BYTES {
-        return Err(format!("randomBytes length must be between 1 and {MAX_RANDOM_BYTES}"));
+        return Err(RandomBytesLengthError { max: MAX_RANDOM_BYTES });
     }
     let mut bytes = Vec::with_capacity(length);
     while bytes.len() < length {
@@ -80,13 +94,12 @@ pub fn decode_host_op(op: &str, payload: Value) -> Result<vibevalley_protocol::H
     use vibevalley_protocol::HostOp;
     use vibevalley_server::gateway::bridge::{BizCode, refusal};
 
-    HostOp::from_wire(op, payload).map_err(|msg| {
-        let code = if HostOp::is_known_op(op) {
-            BizCode::InvalidInput
-        } else {
-            BizCode::RouteNotFound
+    HostOp::from_wire(op, payload).map_err(|err| {
+        let code = match err {
+            vibevalley_protocol::contract::host::HostOpDecodeError::UnknownOp(_) => BizCode::RouteNotFound,
+            _ => BizCode::InvalidInput,
         };
-        Box::new(refusal(code, msg))
+        Box::new(refusal(code, err.to_string()))
     })
 }
 
@@ -132,11 +145,11 @@ pub fn handle_stateless_op(op: &vibevalley_protocol::HostOp) -> Option<vibevalle
         HostOp::Sha256(req) => Some(Envelope::answer::<host_ops::Sha256>(HostHex { hex: sha256_hex(&req.text) })),
         HostOp::RandomBytes(req) => Some(match random_bytes_hex(req.length as usize) {
             Ok(hex) => Envelope::answer::<host_ops::RandomBytes>(HostHex { hex }),
-            Err(e) => refusal(BizCode::InvalidInput, e),
+            Err(e) => refusal(BizCode::InvalidInput, e.to_string()),
         }),
         HostOp::Qr(req) => Some(match vibevalley_core::qr::encode(&req.text, req.border.unwrap_or(2) as usize) {
             Ok(matrix) => Envelope::answer::<host_ops::Qr>(matrix),
-            Err(e) => refusal(BizCode::InvalidInput, e),
+            Err(e) => refusal(BizCode::InvalidInput, e.to_string()),
         }),
         _ => None,
     }

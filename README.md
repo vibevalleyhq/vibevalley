@@ -6,7 +6,7 @@
 >
 > *A shared brain and a 3-minute visual harvest bench for your local AI coding squad — other tools help you generate faster; VibeValley keeps AI from breaking your codebase at full speed.*
 
-用 `Cursor` + `Obsidian` + `Linear`，或是普通的多终端 CLI 并发器时，总会撞上同一道裂缝：要么**没有共享长期大脑**（切换 `Claude Code`、`Codex`、`Antigravity` 就得重新复制背景），要么干完活只甩给你一坨几千行的裸 Diff。**VibeValley** 把**共同大脑**、**3 分钟可视化收成台**与**渐进不改烂的秩序**收进一个原生 Rust + GPUI macOS 工作台，并在 3D Papertrails 江南农场与刘海灵动岛上以平静的环境感知呈现真实进度（[概念](docs/concepts.md)）。
+用 `Cursor` + `Obsidian` + `Linear`，或是普通的多终端 CLI 并发器时，总会撞上同一道裂缝：要么**没有共享长期大脑**（切换 `Claude Code`、`Codex`、`Antigravity` 就得重新复制背景），要么干完活只甩给你一坨几千行的裸 Diff。**VibeValley** 把**共同大脑**、**3 分钟可视化收成台**与**渐进不改烂的秩序**收进一个原生 Rust + GPUI macOS 工作台，并在纯 Rust 像素江南农场与刘海灵动岛上以平静的环境感知呈现真实进度（[概念](docs/concepts.md)）。
 
 ![纸雕农场：仓库化作江南院落，真实执行进度长成庄稼](docs/images/farm.png)
 
@@ -18,7 +18,7 @@
 | **2. 3 分钟可视化收成台（Visual Harvest）** | 每个并发分支完成时不再甩回几千行裸 Diff，而是自动回写图文并茂的**可视化收成单**（`DeliveryReceipt`）：**KPI 指标卡**、**Before/After 对比滑杆**、**SVG 架构/流程图**与**干净提交链**（分支、Diff 与冲突预检）。让你在 **3 分钟内看清改了什么、靠什么证伪**，敢拍板合入 `main` 或提 PR。 |
 | **3. 渐进不改烂（Progressive Control）** | **BYO 零抽成 · 分田隔离 · 秩序守门**：全原生 Rust + GPUI、本机 `127.0.0.1` 数据主权，零云端加价直接驱使你本机已有订阅；每个任务独占分支与 `git worktree`（最多 6 路并发，每仓默认 3 路），配合环境额度与每日预算护栏、窄切片验收标准与随时打回机制，在 AI 狂飙时不把项目改烂。 |
 
-在这三根支柱之外，配套表面保持极简克制：`apps/mac` 内建 `alacritty_terminal` 原生终端、频道话题、持久记忆与 `wgpu` 3D 纸雕农场；支持接入微信、飞书、QQ 远程派活；`vibevalley-server` 与客户端天然解耦，可按需开启受 Bearer 令牌保护的 Tailscale / 局域网远程门，配对原生移动端 `apps/mobile`（iOS / Android）与纯 HTTP 命令行 `vibevalley`（[架构总览](docs/architecture.md)）。
+在这三根支柱之外，配套表面保持极简克制：`apps/mac` 内建 `alacritty_terminal` 原生终端、频道话题、持久记忆与纯 Rust Pixelcore 像素江南农场；支持接入微信、飞书、QQ 远程派活；`vibevalley-server` 与客户端天然解耦，可按需开启受 Bearer 令牌保护的 Tailscale / 局域网远程门，配对原生移动端 `apps/mobile`（iOS / Android）与纯 HTTP 命令行 `vibevalley`（[架构总览](docs/architecture.md)）。
 
 > [!WARNING]
 > **版本稳定性与风险提示（Use at your own risk）**：
@@ -31,7 +31,7 @@
 
 ```mermaid
 flowchart LR
-  you(["你"]) --> mac["原生桌面端 apps/mac<br/>GPUI · nsh TSX · 3D Papertrails · VvWhiteboard"]
+  you(["你"]) --> mac["原生桌面端 apps/mac<br/>GPUI · nsh TSX · Pixelcore 像素农场 · VvWhiteboard"]
   mob["原生移动端 apps/mobile<br/>nsh/mobile · iOS / Android"] -- "Bearer / SSE" --> gateway
   cli["命令行 vibevalley<br/>纯 HTTP · --json / --dry-run"] -- "127.0.0.1 / 远程门" --> gateway
   mac -- "进程内桥" --> gateway

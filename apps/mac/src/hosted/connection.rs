@@ -1,6 +1,7 @@
 //! Desktop Control Plane connection mode persistence (`$VIBEVALLEY_HOME/desktop-connection.json`),
 //! redacted token handling, environment variable overrides, and pair-code exchange.
 
+use std::fmt;
 use std::fs;
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
@@ -11,6 +12,98 @@ use url::Url;
 pub use vibevalley_protocol::{ConnectionSaveRequest, DesktopConnectionMode, DesktopConnectionSnapshot, DesktopConnectionSource, Secret};
 use vibevalley_protocol::{Envelope, RemotePairExchangeRequest, RemotePairExchangeResult, RemotePlatform, SCOPE_REMOTE_CLIENT};
 
+#[derive(Debug)]
+pub enum ConnectionError {
+    HttpClientBuild(v_net::http::HttpError),
+    EmptyUrl,
+    InvalidUrl {
+        raw: String,
+        source: url::ParseError,
+    },
+    UnsupportedScheme(String),
+    MissingHost(String),
+    EmbeddedCredentials,
+    UrlQueryOrFragment(String),
+    Io {
+        action: &'static str,
+        path: PathBuf,
+        source: std::io::Error,
+    },
+    InvalidConfig {
+        path: PathBuf,
+        source: serde_json::Error,
+    },
+    EmptyToken,
+    EncodeConfig(serde_json::Error),
+    MissingEnvToken,
+    EmptyPairingCode,
+    ReachRemote {
+        url: String,
+        source: v_net::http::HttpError,
+    },
+    ReadPairingResponse(v_net::http::HttpError),
+    PairingHttp {
+        status: u16,
+        body: String,
+    },
+    PairingRejected(String),
+    PairingMissingData,
+    InvalidPairingShape(serde_json::Error),
+    MissingCredentials,
+}
+
+impl fmt::Display for ConnectionError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::HttpClientBuild(err) => write!(f, "failed to build remote HTTP client: {err}"),
+            Self::EmptyUrl => f.write_str("control plane URL must not be empty"),
+            Self::InvalidUrl { raw, source } => write!(f, "invalid control plane URL {raw:?}: {source}"),
+            Self::UnsupportedScheme(scheme) => write!(f, "unsupported control plane URL scheme {scheme:?} (expected http or https)"),
+            Self::MissingHost(raw) => write!(f, "control plane URL {raw:?} is missing a host"),
+            Self::EmbeddedCredentials => f.write_str("control plane URL must not include embedded credentials"),
+            Self::UrlQueryOrFragment(raw) => write!(f, "control plane URL {raw:?} must not include query parameters or fragments"),
+            Self::Io { action, path, source } => write!(f, "failed to {action} {}: {source}", path.display()),
+            Self::InvalidConfig { path, source } => {
+                write!(f, "invalid {} (line {}, column {}): {source}", path.display(), source.line(), source.column())
+            }
+            Self::EmptyToken => f.write_str("remote control plane token must not be empty"),
+            Self::EncodeConfig(err) => write!(f, "failed to encode desktop connection config: {err}"),
+            Self::MissingEnvToken => {
+                write!(
+                    f,
+                    "{ENV_CONTROL_PLANE_TOKEN} is required when {ENV_CONTROL_PLANE_URL} targets a non-loopback host"
+                )
+            }
+            Self::EmptyPairingCode => f.write_str("pairing code must not be empty"),
+            Self::ReachRemote { url, source } => write!(f, "failed to reach {url}: {source}"),
+            Self::ReadPairingResponse(err) => write!(f, "failed to read pairing response: {err}"),
+            Self::PairingHttp { status, body } => {
+                if body.is_empty() {
+                    write!(f, "pairing failed with HTTP {status}")
+                } else {
+                    write!(f, "pairing failed with HTTP {status}: {body}")
+                }
+            }
+            Self::PairingRejected(msg) => f.write_str(msg),
+            Self::PairingMissingData => f.write_str("pairing response missing data"),
+            Self::InvalidPairingShape(err) => write!(f, "invalid pairing response shape: {err}"),
+            Self::MissingCredentials => f.write_str("provide either a pairing code or a bearer token"),
+        }
+    }
+}
+
+impl std::error::Error for ConnectionError {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            Self::HttpClientBuild(err) | Self::ReachRemote { source: err, .. } | Self::ReadPairingResponse(err) => Some(err),
+            Self::InvalidUrl { source, .. } => Some(source),
+            Self::Io { source, .. } => Some(source),
+            Self::InvalidConfig { source, .. } | Self::EncodeConfig(source) | Self::InvalidPairingShape(source) => Some(source),
+            _ => None,
+        }
+    }
+}
+
 pub const CONNECTION_FILE: &str = "desktop-connection.json";
 pub const ENV_CONTROL_PLANE_URL: &str = "VIBEVALLEY_CONTROL_PLANE_URL";
 pub const ENV_CONTROL_PLANE_TOKEN: &str = "VIBEVALLEY_CONTROL_PLANE_TOKEN";
@@ -19,7 +112,7 @@ pub const ENV_CONTROL_PLANE_LABEL: &str = "VIBEVALLEY_CONTROL_PLANE_LABEL";
 pub(super) const REMOTE_CLIENT_HEADER: &str = "remote";
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
 
-pub(super) fn build_http_client(base_url: &str, timeout: Option<Duration>) -> Result<v_net::http::Client, String> {
+pub(super) fn build_http_client(base_url: &str, timeout: Option<Duration>) -> Result<v_net::http::Client, ConnectionError> {
     let mut builder = v_net::http::Client::builder().connect_timeout(CONNECT_TIMEOUT).redirect_none();
     if let Some(timeout) = timeout {
         builder = builder.timeout(timeout);
@@ -27,7 +120,7 @@ pub(super) fn build_http_client(base_url: &str, timeout: Option<Duration>) -> Re
     if is_loopback_url(base_url) {
         builder = builder.no_proxy();
     }
-    builder.build().map_err(|e| format!("failed to build remote HTTP client: {e}"))
+    builder.build().map_err(ConnectionError::HttpClientBuild)
 }
 
 /// Persisted or active Control Plane transport mode for the macOS desktop app.
@@ -125,28 +218,28 @@ fn has_scheme(raw: &str) -> bool {
 /// Normalizes a Control Plane base URL: trims whitespace, adds `http://` when no scheme is given,
 /// validates `http`/`https` with a non-empty host, forbids embedded credentials/query/fragment,
 /// and strips trailing slashes.
-pub fn normalize_url(raw: &str) -> Result<String, String> {
+pub fn normalize_url(raw: &str) -> Result<String, ConnectionError> {
     let trimmed = raw.trim();
     if trimmed.is_empty() {
-        return Err("control plane URL must not be empty".into());
+        return Err(ConnectionError::EmptyUrl);
     }
     let with_scheme = if has_scheme(trimmed) {
         trimmed.to_string()
     } else {
         format!("http://{trimmed}")
     };
-    let parsed = Url::parse(&with_scheme).map_err(|e| format!("invalid control plane URL {raw:?}: {e}"))?;
+    let parsed = Url::parse(&with_scheme).map_err(|source| ConnectionError::InvalidUrl { raw: raw.to_string(), source })?;
     if !matches!(parsed.scheme(), "http" | "https") {
-        return Err(format!("unsupported control plane URL scheme {:?} (expected http or https)", parsed.scheme()));
+        return Err(ConnectionError::UnsupportedScheme(parsed.scheme().to_string()));
     }
     if parsed.host_str().is_none_or(str::is_empty) {
-        return Err(format!("control plane URL {raw:?} is missing a host"));
+        return Err(ConnectionError::MissingHost(raw.to_string()));
     }
     if !parsed.username().is_empty() || parsed.password().is_some() {
-        return Err("control plane URL must not include embedded credentials".into());
+        return Err(ConnectionError::EmbeddedCredentials);
     }
     if parsed.query().is_some() || parsed.fragment().is_some() {
-        return Err(format!("control plane URL {raw:?} must not include query parameters or fragments"));
+        return Err(ConnectionError::UrlQueryOrFragment(raw.to_string()));
     }
     Ok(parsed.as_str().trim_end_matches('/').to_string())
 }
@@ -158,14 +251,14 @@ fn non_empty_trimmed(raw: Option<&str>) -> Option<String> {
 }
 
 /// Loads `$VIBEVALLEY_HOME/desktop-connection.json`, defaulting to [`Mode::Embedded`] when absent.
-pub fn load(home: &Path) -> Result<Mode, String> {
+pub fn load(home: &Path) -> Result<Mode, ConnectionError> {
     let path = connection_path(home);
     let raw = match fs::read_to_string(&path) {
         Ok(content) => content,
         Err(err) if err.kind() == ErrorKind::NotFound => return Ok(Mode::Embedded),
-        Err(err) => return Err(format!("failed to read {}: {err}", path.display())),
+        Err(source) => return Err(ConnectionError::Io { action: "read", path, source }),
     };
-    let mode: Mode = serde_json::from_str(&raw).map_err(|err| format!("invalid {} (line {}, column {}): {err}", path.display(), err.line(), err.column()))?;
+    let mode: Mode = serde_json::from_str(&raw).map_err(|source| ConnectionError::InvalidConfig { path, source })?;
     match mode {
         Mode::Embedded => Ok(Mode::Embedded),
         Mode::Remote { url, token, label } => {
@@ -177,12 +270,12 @@ pub fn load(home: &Path) -> Result<Mode, String> {
 }
 
 /// Persists `mode` atomically to `$VIBEVALLEY_HOME/desktop-connection.json` with `0o600` permissions on Unix.
-pub fn save(home: &Path, mode: &Mode) -> Result<PathBuf, String> {
+pub fn save(home: &Path, mode: &Mode) -> Result<PathBuf, ConnectionError> {
     let stored = match mode {
         Mode::Embedded => Mode::Embedded,
         Mode::Remote { url, token, label } => {
             let normalized = normalize_url(url)?;
-            let trimmed_token = token.trimmed().ok_or_else(|| "remote control plane token must not be empty".to_string())?;
+            let trimmed_token = token.trimmed().ok_or(ConnectionError::EmptyToken)?;
             Mode::Remote {
                 url: normalized,
                 token: trimmed_token,
@@ -190,29 +283,37 @@ pub fn save(home: &Path, mode: &Mode) -> Result<PathBuf, String> {
             }
         }
     };
-    let mut body = serde_json::to_string_pretty(&stored).map_err(|err| format!("failed to encode desktop connection config: {err}"))?;
+    let mut body = serde_json::to_string_pretty(&stored).map_err(ConnectionError::EncodeConfig)?;
     body.push('\n');
     let path = connection_path(home);
     v_core::fs::WriteFile::new(&path)
         .private()
         .bytes_sync(body.as_bytes())
-        .map_err(|err| format!("failed to write {}: {err}", path.display()))?;
+        .map_err(|source| ConnectionError::Io {
+            action: "write",
+            path: path.clone(),
+            source,
+        })?;
     Ok(path)
 }
 
 /// Resets persisted connection mode to Local Embedded by removing `desktop-connection.json`.
-pub fn reset(home: &Path) -> Result<bool, String> {
+pub fn reset(home: &Path) -> Result<bool, ConnectionError> {
     let path = connection_path(home);
     match fs::remove_file(&path) {
         Ok(()) => Ok(true),
         Err(err) if err.kind() == ErrorKind::NotFound => Ok(false),
-        Err(err) => Err(format!("failed to remove {}: {err}", path.display())),
+        Err(source) => Err(ConnectionError::Io {
+            action: "remove",
+            path,
+            source,
+        }),
     }
 }
 
 /// Resolves the startup connection mode with explicit precedence:
 /// `VIBEVALLEY_CONTROL_PLANE_URL` (+ `VIBEVALLEY_CONTROL_PLANE_TOKEN`) > `$VIBEVALLEY_HOME/desktop-connection.json` > `Mode::Embedded`.
-pub fn resolve_from(home: &Path, env_url: Option<&str>, env_token: Option<&str>, env_label: Option<&str>) -> Result<ResolvedConnection, String> {
+pub fn resolve_from(home: &Path, env_url: Option<&str>, env_token: Option<&str>, env_label: Option<&str>) -> Result<ResolvedConnection, ConnectionError> {
     if let Some(raw_url) = non_empty_trimmed(env_url) {
         let url = normalize_url(&raw_url)?;
         let token = match non_empty_trimmed(env_token) {
@@ -221,11 +322,7 @@ pub fn resolve_from(home: &Path, env_url: Option<&str>, env_token: Option<&str>,
                 .filter(|info| normalize_url(&info.url).ok().as_deref() == Some(url.as_str()))
                 .and_then(|info| info.token)
                 .unwrap_or_default(),
-            None => {
-                return Err(format!(
-                    "{ENV_CONTROL_PLANE_TOKEN} is required when {ENV_CONTROL_PLANE_URL} targets a non-loopback host"
-                ));
-            }
+            None => return Err(ConnectionError::MissingEnvToken),
         };
         let label = non_empty_trimmed(env_label);
         return Ok(ResolvedConnection {
@@ -243,7 +340,7 @@ pub fn resolve_from(home: &Path, env_url: Option<&str>, env_token: Option<&str>,
 }
 
 /// Resolves the startup connection mode using live process environment variables and `home`.
-pub fn resolve(home: &Path) -> Result<ResolvedConnection, String> {
+pub fn resolve(home: &Path) -> Result<ResolvedConnection, ConnectionError> {
     let env_url = vibevalley_env::env::var(ENV_CONTROL_PLANE_URL);
     let env_token = vibevalley_env::env::var(ENV_CONTROL_PLANE_TOKEN);
     let env_label = vibevalley_env::env::var(ENV_CONTROL_PLANE_LABEL);
@@ -264,7 +361,7 @@ pub fn snapshot_from(active: &Mode, configured: &ResolvedConnection) -> DesktopC
     }
 }
 
-pub fn snapshot(home: &Path, active: &Mode) -> Result<DesktopConnectionSnapshot, String> {
+pub fn snapshot(home: &Path, active: &Mode) -> Result<DesktopConnectionSnapshot, ConnectionError> {
     let configured = resolve(home)?;
     Ok(snapshot_from(active, &configured))
 }
@@ -276,11 +373,11 @@ pub fn default_device_name() -> String {
 
 /// Exchanges a one-time pairing code against `POST <base_url>/api/v1/remote/pair/exchange`
 /// for a persistent Bearer device token.
-pub async fn exchange_pair_code(base_url: &str, code: &str, device_name: &str) -> Result<RemotePairExchangeResult, String> {
+pub async fn exchange_pair_code(base_url: &str, code: &str, device_name: &str) -> Result<RemotePairExchangeResult, ConnectionError> {
     let normalized = normalize_url(base_url)?;
     let trimmed_code = code.trim();
     if trimmed_code.is_empty() {
-        return Err("pairing code must not be empty".into());
+        return Err(ConnectionError::EmptyPairingCode);
     }
     let name = non_empty_trimmed(Some(device_name)).unwrap_or_else(default_device_name);
     let endpoint = format!("{normalized}/api/v1/remote/pair/exchange");
@@ -299,26 +396,25 @@ pub async fn exchange_pair_code(base_url: &str, code: &str, device_name: &str) -
         .json(&body)
         .send()
         .await
-        .map_err(|e| format!("failed to reach {normalized}: {e}"))?;
+        .map_err(|source| ConnectionError::ReachRemote {
+            url: normalized.clone(),
+            source,
+        })?;
     let status = response.status();
-    let text = response.text().await.map_err(|e| format!("failed to read pairing response: {e}"))?;
-    let envelope: Envelope = serde_json::from_str(&text).map_err(|_| {
-        let trimmed = text.trim();
-        if trimmed.is_empty() {
-            format!("pairing failed with HTTP {status}")
-        } else {
-            format!("pairing failed with HTTP {status}: {trimmed}")
-        }
+    let text = response.text().await.map_err(ConnectionError::ReadPairingResponse)?;
+    let envelope: Envelope = serde_json::from_str(&text).map_err(|_| ConnectionError::PairingHttp {
+        status,
+        body: text.trim().to_string(),
     })?;
     if envelope.biz_code != 0 {
-        return Err(envelope.message);
+        return Err(ConnectionError::PairingRejected(envelope.message));
     }
-    let data = envelope.data.ok_or_else(|| "pairing response missing data".to_string())?;
-    serde_json::from_value(data).map_err(|e| format!("invalid pairing response shape: {e}"))
+    let data = envelope.data.ok_or(ConnectionError::PairingMissingData)?;
+    serde_json::from_value(data).map_err(ConnectionError::InvalidPairingShape)
 }
 
 /// Validates and persists a remote Control Plane target, exchanging a pairing code when no direct token is provided.
-pub async fn configure_remote(home: &Path, req: ConnectionSaveRequest) -> Result<Mode, String> {
+pub async fn configure_remote(home: &Path, req: ConnectionSaveRequest) -> Result<Mode, ConnectionError> {
     let url = normalize_url(&req.url)?;
     let custom_label = non_empty_trimmed(req.label.as_deref());
     let mode = if let Some(raw_token) = non_empty_trimmed(req.token.as_deref()) {
@@ -337,7 +433,7 @@ pub async fn configure_remote(home: &Path, req: ConnectionSaveRequest) -> Result
             label,
         }
     } else {
-        return Err("provide either a pairing code or a bearer token".into());
+        return Err(ConnectionError::MissingCredentials);
     };
     save(home, &mode)?;
     Ok(mode)

@@ -493,7 +493,7 @@ impl Board {
             )
             .await
         {
-            eprintln!("vibevalley: settling {}: {error}", end.session.id);
+            tracing::warn!(session_id = %end.session.id, error = %error, "failed to settle session round");
             return;
         }
         if let Some(r) = end.report.as_ref() {
@@ -511,7 +511,10 @@ impl Board {
             asked,
         } = end;
         let read = if reason == StopReason::Completed {
-            vibevalley_core::refine::parse_refinement(&said)
+            match vibevalley_core::refine::parse_refinement(&said) {
+                Ok(draft) => Ok(draft),
+                Err(err) => Err(err.to_string()),
+            }
         } else {
             Err(format!("the draft did not finish ({reason:?})"))
         };
@@ -568,7 +571,7 @@ impl Board {
             tracing::warn!(issue_id = %issue.id, session_id = %session.id, error = %err, "issue.refine failed to settle report");
         }
         if let Err(e) = sessions.dismiss(&session.id).await {
-            eprintln!("vibevalley: draft session {}: {e}", session.id);
+            tracing::warn!(issue_id = %issue.id, session_id = %session.id, error = %e, "failed to dismiss draft session");
         }
         self.apply_draft_outcome(&issue, drafted_standards.as_deref(), final_change).await;
     }

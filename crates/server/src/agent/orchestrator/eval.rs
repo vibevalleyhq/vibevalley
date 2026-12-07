@@ -66,7 +66,7 @@ impl Orchestrator {
                 t("server.session.host.notInConversation", &[("on", on.into()), ("label", label.into())]),
             ));
         };
-        let model = self.model_of(&id).map_err(|e| refused(BizCode::Refused, e))?;
+        let model = self.model_of(&id).map_err(|e| refused(BizCode::Refused, e.to_string()))?;
         let route = self.route_of(&id);
         let memory = self.memory.port(&id, By::Orchestrator).await;
         let case = EvalCase {

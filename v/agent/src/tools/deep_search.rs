@@ -10,7 +10,7 @@ use v_net::stream::{self, StreamExt as _};
 
 use super::fetch::{FetchedDocument, WebFetchTool};
 use super::search::{SearchResultItem, WebSearchTool};
-use super::{ReplayPolicy, ToolContext, TypedTool, TypedToolOutput};
+use super::{ReplayPolicy, ToolContext, ToolError, TypedTool, TypedToolOutput};
 use v_core::task::QuotaPool;
 use v_oar::BoxFuture;
 
@@ -74,7 +74,7 @@ impl DeepSearchTool {
         }
     }
 
-    async fn run_search_hop(&self, queries: &[String], ctx: &ToolContext) -> Result<Vec<SearchResultItem>, String> {
+    async fn run_search_hop(&self, queries: &[String], ctx: &ToolContext) -> Result<Vec<SearchResultItem>, ToolError> {
         let futs: Vec<_> = queries
             .iter()
             .cloned()
@@ -83,7 +83,7 @@ impl DeepSearchTool {
                 async move {
                     let _permit = self.quota.acquire(format!("search:{q}")).await;
                     if cancel.is_cancelled() {
-                        return Err("aborted by the user".to_string());
+                        return Err(ToolError::Cancelled);
                     }
                     self.search.search_items(&q, 5, &cancel).await.map(|(items, _, _)| items)
                 }
@@ -91,11 +91,11 @@ impl DeepSearchTool {
             .collect();
         let outcomes: Vec<_> = stream::iter(futs).buffered(MAX_CONCURRENT_REQUESTS).collect().await;
         let mut combined = Vec::new();
-        let mut first_err: Option<String> = None;
+        let mut first_err: Option<ToolError> = None;
         for outcome in outcomes {
             match outcome {
                 Ok(items) => combined.extend(items),
-                Err(err) if err == "aborted by the user" => return Err(err),
+                Err(err) if err.is_cancelled() => return Err(err),
                 Err(err) => {
                     if first_err.is_none() {
                         first_err = Some(err);
@@ -116,7 +116,7 @@ impl DeepSearchTool {
         items: &[SearchResultItem],
         max_sources: usize,
         ctx: &ToolContext,
-    ) -> Result<Vec<(SearchResultItem, Option<FetchedDocument>)>, String> {
+    ) -> Result<Vec<(SearchResultItem, Option<FetchedDocument>)>, ToolError> {
         let targets: Vec<SearchResultItem> = items.iter().take(max_sources).cloned().collect();
         let futs = targets.into_iter().map(|item| {
             let cancel = ctx.cancel.clone();
@@ -127,11 +127,11 @@ impl DeepSearchTool {
                     .unwrap_or_else(|| "fetch".to_string());
                 let _permit = self.quota.acquire(host).await;
                 if cancel.is_cancelled() {
-                    return Err("aborted by the user".to_string());
+                    return Err(ToolError::Cancelled);
                 }
                 let doc = match self.fetch.fetch_document_with_limit(&item.url, 4_000, &cancel).await {
                     Ok((d, _)) => Some(d),
-                    Err(err) if err == "aborted by the user" => return Err(err),
+                    Err(err) if err.is_cancelled() => return Err(err),
                     Err(_) => None,
                 };
                 Ok((item, doc))
@@ -265,14 +265,14 @@ impl TypedTool for DeepSearchTool {
         ReplayPolicy::Safe
     }
 
-    fn execute<'a>(&'a self, args: Self::Args, ctx: &'a ToolContext) -> BoxFuture<'a, Result<TypedToolOutput<Self::Details>, String>> {
+    fn execute<'a>(&'a self, args: Self::Args, ctx: &'a ToolContext) -> BoxFuture<'a, Result<TypedToolOutput<Self::Details>, ToolError>> {
         Box::pin(async move {
             if ctx.cancel.is_cancelled() {
-                return Err("aborted by the user".into());
+                return Err(ToolError::Cancelled);
             }
             let query = args.query.trim();
             if query.is_empty() {
-                return Err("deep_search query must not be empty".into());
+                return Err(ToolError::invalid_input("deep_search query must not be empty"));
             }
 
             let max_hops = args.max_hops.unwrap_or(DEFAULT_MAX_HOPS).clamp(1, 3);
@@ -289,7 +289,7 @@ impl TypedTool for DeepSearchTool {
 
             for hop in 1..=max_hops {
                 if ctx.cancel.is_cancelled() {
-                    return Err("aborted by the user".into());
+                    return Err(ToolError::Cancelled);
                 }
                 if hop_queries.is_empty() {
                     break;

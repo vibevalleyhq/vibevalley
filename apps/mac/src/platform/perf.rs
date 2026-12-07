@@ -15,7 +15,10 @@ use std::time::Instant;
 use serde::Serialize;
 use serde_json::{Value, json};
 use v_core::sync::Mutex;
-use v_telemetry::{SpanGuard, StatSummary, TimedSample, global_hitches, global_metrics, global_timeline, round2, summarize_ms};
+use v_telemetry::{
+    GaugeId, HistogramId, HitchRecord, MetricsSnapshot, SpanGuard, StatSummary, TimedSample, global_hitches, global_metrics, global_timeline, round2,
+    summarize_ms,
+};
 
 const MAX_SAMPLES: usize = 128;
 const MAX_ROUTE_SAMPLES: usize = 64;
@@ -186,10 +189,11 @@ pub fn record_boot_stage(name: &str, duration_ms: f64) {
         state.boot.stage_durations_ms.insert(name.to_string(), rounded);
         state.boot.stage_marks_ms.insert(name.to_string(), at_ms);
     }
-    global_timeline().record_ended_span("boot", name, (duration_ms * 1_000.0) as u64, None);
+    let duration_us = (duration_ms * 1_000.0) as u64;
+    global_timeline().record_ended_span("boot", name, duration_us, None);
     global_hitches().record_if_slow("boot", name, rounded, 150.0, || Some(json!({ "atMs": at_ms })));
     if trace_enabled() {
-        tracing::info!(target: "perf.chain", stage = name, duration_ms = rounded, at_ms, "boot stage");
+        tracing::info!(target: "perf.chain", stage = name, duration_us, at_ms, "boot stage");
     }
 }
 
@@ -205,14 +209,14 @@ pub fn live_hosted_views() -> usize {
 
 pub fn hosted_view_started() {
     let next = LIVE_HOSTED_VIEWS.fetch_add(1, Ordering::Relaxed) + 1;
-    global_metrics().set_gauge("ui.live_hosted_views", next as i64);
+    global_metrics().set_gauge(GaugeId::UiLiveHostedViews, next as i64);
     global_timeline().counter("ui", "live_hosted_views", next as f64);
 }
 
 pub fn hosted_view_stopped() {
     let _ = LIVE_HOSTED_VIEWS.try_update(Ordering::Relaxed, Ordering::Relaxed, |cur| Some(cur.saturating_sub(1)));
     let cur = live_hosted_views();
-    global_metrics().set_gauge("ui.live_hosted_views", cur as i64);
+    global_metrics().set_gauge(GaugeId::UiLiveHostedViews, cur as i64);
     global_timeline().counter("ui", "live_hosted_views", cur as f64);
 }
 
@@ -385,7 +389,7 @@ pub fn mark_workbench_commit(has_content: bool) {
                     label: Some("workbench".into()),
                 },
             );
-            global_metrics().record_latency("ui.resize_to_commit", (lag_ms * 1_000.0) as u64);
+            global_metrics().record_latency(HistogramId::UiResizeToCommit, (lag_ms * 1_000.0) as u64);
             global_timeline().record_ended_span("resize", "resize_to_wb_commit", (lag_ms * 1_000.0) as u64, None);
             if trace_enabled() {
                 tracing::info!(target: "perf.chain", stage = "resize_to_commit", ms = rounded, "resize pipeline");
@@ -460,7 +464,7 @@ pub fn record_input_to_paint(kind: &str, ms: f64) {
         }
         route
     };
-    global_metrics().record_latency("ui.input_to_paint", (ms * 1_000.0) as u64);
+    global_metrics().record_latency(HistogramId::UiInputToPaint, (ms * 1_000.0) as u64);
     global_hitches().record_if_slow("input", kind, rounded, HITCH_STALL_MS, || Some(json!({ "route": route, "atMs": at_ms })));
     if rounded >= HITCH_STALL_MS {
         tracing::warn!(target: "perf.hitch", kind, input_to_paint_ms = rounded, route = %route, "slow click/input-to-paint latency");
@@ -518,7 +522,7 @@ pub fn record_heartbeat_tick(elapsed_ms: f64, expected_ms: f64) {
         );
         (route, active_op, last_op, last_input)
     };
-    global_metrics().record_latency("ui.main_thread_heartbeat_drift", (drift * 1_000.0) as u64);
+    global_metrics().record_latency(HistogramId::UiMainThreadHeartbeatDrift, (drift * 1_000.0) as u64);
     global_hitches().record_if_slow("ui", "main_thread_heartbeat", rounded, HITCH_STALL_MS, || {
         Some(json!({ "route": route, "activeHostOp": active_op, "lastHostOp": last_op, "lastInput": last_input, "atMs": at_ms }))
     });
@@ -603,7 +607,7 @@ pub fn record_host_op_dispatch(op: &str, ms: f64) {
         );
         route
     };
-    global_metrics().record_latency("ui.host_op_sync", (ms * 1_000.0) as u64);
+    global_metrics().record_latency(HistogramId::UiHostOpSync, (ms * 1_000.0) as u64);
     global_hitches().record_if_slow("host_op", op, rounded, SLOW_HOST_OP_MS, || Some(json!({ "route": route, "atMs": at_ms })));
     tracing::warn!(target: "perf.hitch", op, sync_ms = rounded, route = %route, "HostOp blocked GPUI main thread >=16ms");
 }
@@ -643,7 +647,7 @@ pub fn record_shell_frame(viewport_w: f32, viewport_h: f32, render_ms: f64) -> b
             label: resized.then(|| format!("resize:{}x{}", vp.0, vp.1)),
         },
     );
-    global_metrics().record_latency("ui.shell_render", (render_ms * 1_000.0) as u64);
+    global_metrics().record_latency(HistogramId::UiShellRender, (render_ms * 1_000.0) as u64);
     global_hitches().record_if_slow("ui", "Shell::render", rounded_render, HITCH_STALL_MS, || {
         Some(json!({ "w": vp.0, "h": vp.1, "liveVms": live_hosted_views() }))
     });
@@ -659,7 +663,7 @@ pub fn record_shell_frame(viewport_w: f32, viewport_h: f32, render_ms: f64) -> b
                 label: None,
             },
         );
-        global_metrics().record_latency("ui.frame_gap", (gap * 1_000.0) as u64);
+        global_metrics().record_latency(HistogramId::UiFrameGap, (gap * 1_000.0) as u64);
         if state
             .last_resize_at
             .is_some_and(|at| now.duration_since(at).as_secs_f64() * 1_000.0 <= BURST_GAP_CEIL_MS)
@@ -699,7 +703,7 @@ pub fn record_global_route(route: &str, surface: &str, handler_ms: f64) {
         live_hosted_views: live_hosted_views(),
     };
     if let Some(click_ms) = click_to_route_ms {
-        global_metrics().record_latency("ui.rail_click_to_route", (click_ms * 1_000.0) as u64);
+        global_metrics().record_latency(HistogramId::UiRailClickToRoute, (click_ms * 1_000.0) as u64);
     }
     global_timeline().record_ended_span(
         "route",
@@ -724,7 +728,7 @@ pub fn record_global_route(route: &str, surface: &str, handler_ms: f64) {
 
 pub fn attach_route_commit_ms(route: &str, commit_ms: f64) {
     let rounded = round2(commit_ms);
-    global_metrics().record_latency("ui.route_commit", (commit_ms * 1_000.0) as u64);
+    global_metrics().record_latency(HistogramId::UiRouteCommit, (commit_ms * 1_000.0) as u64);
     global_hitches().record_if_slow("route", route, rounded, HITCH_STALL_MS, || Some(json!({ "liveVms": live_hosted_views() })));
     global_timeline().record_ended_span("route", "view_commit", (commit_ms * 1_000.0) as u64, Some(json!({ "route": route })));
     let mut state = registry().lock();
@@ -743,7 +747,52 @@ pub fn flush_perfetto_if_configured() {
     }
 }
 
-pub fn snapshot() -> Value {
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ResponsivenessSnapshot {
+    pub status: &'static str,
+    pub active_route: String,
+    pub hitch_count_50ms: u64,
+    pub severe_freeze_count_200ms: u64,
+    pub input_to_paint: StatSummary,
+    pub heartbeat_stalls: StatSummary,
+    pub slow_host_ops: StatSummary,
+    pub recent_offenders: Vec<HitchOffender>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RecentPerfSamples {
+    pub render_frames: Vec<TimedSample>,
+    pub resize_frame_gaps: Vec<TimedSample>,
+    pub resize_to_commit: Vec<TimedSample>,
+    pub resize_to_viewport_sync: Vec<TimedSample>,
+    pub route_switches: Vec<RouteSwitchSample>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PerfSnapshot {
+    pub seq: u64,
+    pub live_hosted_views: usize,
+    pub boot: BootMilestones,
+    pub resize_count: u64,
+    pub active_fps: Option<f64>,
+    pub resize_fps: Option<f64>,
+    pub shell_render: StatSummary,
+    pub frame_gap: StatSummary,
+    pub resize_frame_gap: StatSummary,
+    pub resize_to_commit: StatSummary,
+    pub resize_to_viewport_sync: StatSummary,
+    pub responsiveness: ResponsivenessSnapshot,
+    pub nsh_fps: Vec<String>,
+    pub hitches: Vec<HitchRecord>,
+    pub metrics: MetricsSnapshot,
+    pub timeline_events: usize,
+    pub recent: RecentPerfSamples,
+}
+
+pub fn snapshot_typed() -> PerfSnapshot {
     // Copy raw rings under lock in microseconds so `Shell::render` is never stalled behind sorting or JSON assembly.
     let (
         seq,
@@ -806,40 +855,44 @@ pub fn snapshot() -> Value {
     } else {
         "healthy"
     };
-    json!({
-        "seq": seq,
-        "liveHostedViews": live_hosted_views(),
-        "boot": boot,
-        "resizeCount": resize_count,
-        "activeFps": active_fps,
-        "resizeFps": resize_fps,
-        "shellRender": render_summary,
-        "frameGap": gap_summary,
-        "resizeFrameGap": resize_gap_summary,
-        "resizeToCommit": summarize_ring(&resize_to_commit, Some(HITCH_BUDGET_60HZ_MS)),
-        "resizeToViewportSync": summarize_ring(&VecDeque::new(), Some(HITCH_BUDGET_60HZ_MS)),
-        "responsiveness": {
-            "status": responsiveness_status,
-            "activeRoute": active_route,
-            "hitchCount50ms": hitch_count_50ms,
-            "severeFreezeCount200ms": severe_freeze_count_200ms,
-            "inputToPaint": input_summary,
-            "heartbeatStalls": heartbeat_summary,
-            "slowHostOps": host_op_summary,
-            "recentOffenders": offenders,
+    PerfSnapshot {
+        seq,
+        live_hosted_views: live_hosted_views(),
+        boot,
+        resize_count,
+        active_fps,
+        resize_fps,
+        shell_render: render_summary,
+        frame_gap: gap_summary,
+        resize_frame_gap: resize_gap_summary,
+        resize_to_commit: summarize_ring(&resize_to_commit, Some(HITCH_BUDGET_60HZ_MS)),
+        resize_to_viewport_sync: summarize_ring(&VecDeque::new(), Some(HITCH_BUDGET_60HZ_MS)),
+        responsiveness: ResponsivenessSnapshot {
+            status: responsiveness_status,
+            active_route,
+            hitch_count_50ms,
+            severe_freeze_count_200ms,
+            input_to_paint: input_summary,
+            heartbeat_stalls: heartbeat_summary,
+            slow_host_ops: host_op_summary,
+            recent_offenders: offenders,
         },
-        "nshFps": nsh_fps_lines,
-        "hitches": global_hitches().snapshot(),
-        "metrics": global_metrics().snapshot(),
-        "timelineEvents": global_timeline().event_count(),
-        "recent": {
-            "renderFrames": render_frames.into_iter().collect::<Vec<_>>(),
-            "resizeFrameGaps": resize_frame_gaps.into_iter().collect::<Vec<_>>(),
-            "resizeToCommit": resize_to_commit.into_iter().collect::<Vec<_>>(),
-            "resizeToViewportSync": Vec::<TimedSample>::new(),
-            "routeSwitches": route_switches,
+        nsh_fps: nsh_fps_lines,
+        hitches: global_hitches().snapshot(),
+        metrics: global_metrics().snapshot(),
+        timeline_events: global_timeline().event_count(),
+        recent: RecentPerfSamples {
+            render_frames: render_frames.into_iter().collect(),
+            resize_frame_gaps: resize_frame_gaps.into_iter().collect(),
+            resize_to_commit: resize_to_commit.into_iter().collect(),
+            resize_to_viewport_sync: Vec::new(),
+            route_switches,
         },
-    })
+    }
+}
+
+pub fn snapshot() -> Value {
+    serde_json::to_value(snapshot_typed()).unwrap_or(Value::Null)
 }
 
 #[cfg(test)]

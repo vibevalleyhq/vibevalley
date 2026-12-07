@@ -46,8 +46,22 @@ const EC_L: [(usize, usize); 40] = [
     (30, 25),
 ];
 
+/// Error raised when input text exceeds QR version 40 byte capacity.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct QrCapacityError {
+    pub byte_len: usize,
+}
+
+impl std::fmt::Display for QrCapacityError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "QR input ({} bytes) exceeds version 40 capacity", self.byte_len)
+    }
+}
+
+impl std::error::Error for QrCapacityError {}
+
 /// Encodes `text` as UTF-8 bytes into a QR matrix with `border` light modules around it.
-pub fn encode(text: &str, border: usize) -> Result<QrMatrix, String> {
+pub fn encode(text: &str, border: usize) -> Result<QrMatrix, QrCapacityError> {
     let bytes = text.as_bytes();
     let border = border.min(16);
     let version = select_version(bytes.len())?;
@@ -105,7 +119,7 @@ pub fn encode(text: &str, border: usize) -> Result<QrMatrix, String> {
     Ok(QrMatrix { size, rows })
 }
 
-fn select_version(byte_len: usize) -> Result<usize, String> {
+fn select_version(byte_len: usize) -> Result<usize, QrCapacityError> {
     for v in 1..=40 {
         let (ec_len, num_blocks) = EC_L[v - 1];
         let data_cw = total_codewords(v) - ec_len * num_blocks;
@@ -115,7 +129,7 @@ fn select_version(byte_len: usize) -> Result<usize, String> {
             return Ok(v);
         }
     }
-    Err("QR input exceeds version 40 capacity".into())
+    Err(QrCapacityError { byte_len })
 }
 
 fn total_codewords(version: usize) -> usize {

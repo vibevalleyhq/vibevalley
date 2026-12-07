@@ -255,7 +255,11 @@ fn profile_filled(mut raw: Value) -> Value {
     raw
 }
 
-fn read_stored(text: &str) -> Result<ReadConfig, String> {
+#[derive(Debug, thiserror::Error)]
+#[error("{0}")]
+struct ProfileLoadError(String);
+
+fn read_stored(text: &str) -> Result<ReadConfig, ProfileLoadError> {
     #[derive(Deserialize)]
     struct File {
         agents: Vec<Value>,
@@ -263,11 +267,11 @@ fn read_stored(text: &str) -> Result<ReadConfig, String> {
         skills: Vec<Skill>,
         settings: BTreeMap<String, RuntimeSettings>,
     }
-    let file: File = serde_json::from_str(text).map_err(|e| e.to_string())?;
+    let file: File = serde_json::from_str(text).map_err(|e| ProfileLoadError(e.to_string()))?;
     let agents = file
         .agents
         .into_iter()
-        .map(|a| decode_value::<Agent>(profile_filled(a)).map_err(|e| e.message))
+        .map(|a| decode_value::<Agent>(profile_filled(a)).map_err(|e| ProfileLoadError(e.message)))
         .collect::<Result<Vec<_>, _>>()?;
     Ok(ReadConfig {
         stored: Stored {
@@ -421,29 +425,36 @@ fn unreadable(path: &str, why: impl std::fmt::Display) -> String {
     t("server.agent.template.unreadable", &[("file", path.into()), ("why", why.to_string().into())])
 }
 
-fn read_json<A: serde::de::DeserializeOwned>(text_of: &dyn Fn(&str) -> Option<String>, dir: &str, file: &str) -> Result<Option<A>, String> {
+fn read_json<A: serde::de::DeserializeOwned>(text_of: &dyn Fn(&str) -> Option<String>, dir: &str, file: &str) -> Result<Option<A>, ProfileLoadError> {
     let path = format!("{dir}/{file}");
     let Some(text) = text_of(&path) else { return Ok(None) };
-    let raw: Value = serde_json::from_str(&text).map_err(|e| unreadable(&path, e))?;
-    decode_value::<A>(raw).map(Some).map_err(|e| unreadable(&path, e.message))
+    let raw: Value = serde_json::from_str(&text).map_err(|e| ProfileLoadError(unreadable(&path, e)))?;
+    decode_value::<A>(raw).map(Some).map_err(|e| ProfileLoadError(unreadable(&path, e.message)))
 }
 
 /// `templateFrom`: a template folder read in the farm's language (English
 /// falls back to the Chinese file by file). `Err` is why it is not one.
-fn template_from(text_of: &dyn Fn(&str) -> Option<String>, dir: &str, source: AgentTemplateSource) -> Result<AgentTemplate, String> {
+fn template_from(text_of: &dyn Fn(&str) -> Option<String>, dir: &str, source: AgentTemplateSource) -> Result<AgentTemplate, ProfileLoadError> {
     let agent_json = format!("{dir}/agent.json");
-    let item: TemplateFile = read_json(text_of, dir, "agent.json")?.ok_or_else(|| t("server.agent.template.noFile", &[("file", agent_json.clone().into())]))?;
+    let item: TemplateFile =
+        read_json(text_of, dir, "agent.json")?.ok_or_else(|| ProfileLoadError(t("server.agent.template.noFile", &[("file", agent_json.clone().into())])))?;
     if !good_id(&item.id) {
-        return Err(t("server.agent.template.badId", &[("file", agent_json.into()), ("id", item.id.into())]));
+        return Err(ProfileLoadError(t(
+            "server.agent.template.badId",
+            &[("file", agent_json.into()), ("id", item.id.into())],
+        )));
     }
     if item.version < 1 {
-        return Err(t("server.agent.template.badVersion", &[("file", agent_json.into())]));
+        return Err(ProfileLoadError(t("server.agent.template.badVersion", &[("file", agent_json.into())])));
     }
     if item.role == AgentRole::Orchestrator && item.runtime.as_deref().is_some_and(|r| r != ORCHESTRATOR_RUNTIME) {
-        return Err(t("server.agent.orchestratorRuntime", &[("runtime", ORCHESTRATOR_RUNTIME.into())]));
+        return Err(ProfileLoadError(t(
+            "server.agent.orchestratorRuntime",
+            &[("runtime", ORCHESTRATOR_RUNTIME.into())],
+        )));
     }
     if item.role == AgentRole::Worker && item.runtime.as_deref().unwrap_or("").is_empty() {
-        return Err(t("server.agent.template.noRuntime", &[("file", agent_json.into())]));
+        return Err(ProfileLoadError(t("server.agent.template.noRuntime", &[("file", agent_json.into())])));
     }
     let en = vibevalley_core::i18n::locale() == "en";
     let words: Option<WordsFile> = if en { read_json(text_of, dir, "agent.en.json")? } else { None };
@@ -497,7 +508,7 @@ fn template_from(text_of: &dyn Fn(&str) -> Option<String>, dir: &str, source: Ag
 
 /// A template folder on disk; a missing file is none, one that cannot be
 /// read is why it is not a template.
-async fn read_template(dir: &Path, source: AgentTemplateSource) -> Result<AgentTemplate, String> {
+async fn read_template(dir: &Path, source: AgentTemplateSource) -> Result<AgentTemplate, ProfileLoadError> {
     let mut texts = BTreeMap::new();
     let dir_text = dir.to_string_lossy().into_owned();
     for f in TEMPLATE_FILES {
@@ -507,7 +518,7 @@ async fn read_template(dir: &Path, source: AgentTemplateSource) -> Result<AgentT
                 texts.insert(format!("{dir_text}/{f}"), text);
             }
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
-            Err(e) => return Err(unreadable(&path.to_string_lossy(), e)),
+            Err(e) => return Err(ProfileLoadError(unreadable(&path.to_string_lossy(), e))),
         }
     }
     template_from(&|p| texts.get(p).cloned(), &dir_text, source)
@@ -1296,7 +1307,7 @@ impl ProfileStore {
     }
 
     pub async fn add_template(&self, path: &str) -> Result<AgentTemplate, ApiError> {
-        let item = read_template(Path::new(path), AgentTemplateSource::Added).await.map_err(refused)?;
+        let item = read_template(Path::new(path), AgentTemplateSource::Added).await.map_err(|e| refused(e.0))?;
         if self.template_of(&item.id).await.is_some() {
             return Err(refused(t("server.agent.template.taken", &[("id", item.id.into())])));
         }

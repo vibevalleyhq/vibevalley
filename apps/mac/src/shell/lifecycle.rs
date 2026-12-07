@@ -411,6 +411,30 @@ impl Shell {
     }
 
     fn load(&mut self, cx: &mut Context<Self>) {
+        #[derive(Debug)]
+        enum WorkspaceLoadError {
+            Io(std::io::Error),
+            Store(vibevalley_workspace::StoreError),
+        }
+        impl std::fmt::Display for WorkspaceLoadError {
+            fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                match self {
+                    Self::Io(err) => write!(f, "{err}"),
+                    Self::Store(err) => write!(f, "{err}"),
+                }
+            }
+        }
+        impl From<std::io::Error> for WorkspaceLoadError {
+            fn from(err: std::io::Error) -> Self {
+                Self::Io(err)
+            }
+        }
+        impl From<vibevalley_workspace::StoreError> for WorkspaceLoadError {
+            fn from(err: vibevalley_workspace::StoreError) -> Self {
+                Self::Store(err)
+            }
+        }
+
         let cwd = std::env::current_dir().ok();
         let work_root = crate::hosted::serving::work_root();
         let path = crate::platform::host::Storage::configured().database;
@@ -418,10 +442,10 @@ impl Shell {
             cx,
             async move {
                 if let Some(dir) = path.parent() {
-                    tokio::fs::create_dir_all(dir).await.map_err(|e| e.to_string())?;
+                    tokio::fs::create_dir_all(dir).await?;
                 }
-                let store = Store::open(&path).await.map_err(|e| e.to_string())?;
-                let loaded = load_all(&store).await.map_err(|e| e.to_string())?;
+                let store = Store::open(&path).await?;
+                let loaded = load_all(&store).await?;
                 let mut projects = prune_missing_projects(&store, loaded).await;
                 if projects.is_empty() {
                     let initial = v_core::task::blocking(move || {
@@ -430,13 +454,13 @@ impl Shell {
                     })
                     .await;
                     if let Some(dir) = initial {
-                        projects.push(load_project(&store, &dir).await.map_err(|e| e.to_string())?);
+                        projects.push(load_project(&store, &dir).await?);
                     }
                 }
                 let settings: Settings = vibevalley_workspace::persist::load_setting(&store, SETTINGS_KEY).await;
                 let terminal_hooks = vibevalley_workspace::load_terminal_hooks(&store).await;
                 let active: Option<ProjectId> = store.setting(ACTIVE_KEY).await.ok().flatten().and_then(|v| v.as_i64());
-                Ok::<_, String>((Arc::new(store), projects, settings, terminal_hooks, active))
+                Ok::<_, WorkspaceLoadError>((Arc::new(store), projects, settings, terminal_hooks, active))
             },
             |this, result, cx| match result {
                 Ok((store, projects, settings, terminal_hooks, active)) => {
@@ -516,14 +540,15 @@ impl Shell {
                 }
                 Err(e) => {
                     tracing::error!(error = %e, "could not load workspace store");
+                    let summary = e.to_string();
                     if this.overlays.startup.failure.is_none() {
                         this.overlays.startup.failure = Some(crate::hosted::StartupFailure::simple(
                             crate::hosted::StartupFailureKind::WorkspaceStore,
-                            e.clone(),
+                            summary.clone(),
                             crate::hosted::server_home(),
                         ));
                     }
-                    this.workspace.load_error = Some(e);
+                    this.workspace.load_error = Some(summary);
                     this.workspace.loaded = true;
                     this.finish_opening(false, cx);
                     cx.notify();

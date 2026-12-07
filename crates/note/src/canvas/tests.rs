@@ -385,7 +385,7 @@ fn all_four_meeting_templates_apply_cleanly_without_overlap_and_are_idempotent()
     ] {
         let mut doc = BoardDoc::default();
         let req = tpl_req("wb_tpl", template, WhiteboardTemplateMode::Apply);
-        let res = apply_meeting_template(&mut doc, &req).expect("apply template");
+        let res = apply_meeting_template(&mut doc, &req);
         assert_eq!(res.frame_ids.len(), 4);
         assert_eq!(res.created_ids.len(), 8);
         assert!(res.moved_ids.is_empty());
@@ -401,7 +401,7 @@ fn all_four_meeting_templates_apply_cleanly_without_overlap_and_are_idempotent()
             assert!(children[0].y >= frect.y + FRAME_HEADER_H && children[0].bottom() <= frect.bottom());
         }
 
-        let again = apply_meeting_template(&mut doc, &req).expect("idempotent re-apply");
+        let again = apply_meeting_template(&mut doc, &req);
         assert!(again.created_ids.is_empty());
         assert!(again.changed.is_empty());
     }
@@ -449,7 +449,7 @@ fn organize_mode_routes_stickies_images_and_flowcharts_into_semantic_zones_prese
         preq.y = Some(JsNumber(100.0));
         pin_image(&mut doc, &preq, "img_wire").unwrap();
 
-        let res = apply_meeting_template(&mut doc, &tpl_req("wb_org", template, WhiteboardTemplateMode::Organize)).expect("organize board");
+        let res = apply_meeting_template(&mut doc, &tpl_req("wb_org", template, WhiteboardTemplateMode::Organize));
 
         assert_eq!(res.frame_ids.len(), 4);
         assert!(!doc.contains_id("legacy_frm"), "legacy emptied frame should be cleaned up");

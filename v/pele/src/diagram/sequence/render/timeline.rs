@@ -86,7 +86,9 @@ impl TimelinePainter<'_, '_, '_> {
 
     fn end_activation(&mut self, col_idx: usize, end: f64) -> f64 {
         let col = &mut self.layout.cols[col_idx];
-        let start = col.activations.pop().unwrap();
+        let Some(start) = col.activations.pop() else {
+            return end;
+        };
         let bottom = end.max(start + ACT_MIN);
         let x = col.x - ACT_W / 2.0 + (col.activations.len() as f64) * ACT_STEP;
         if x < self.layout.min_x {
@@ -220,7 +222,9 @@ impl TimelinePainter<'_, '_, '_> {
     }
 
     fn paint_note(&mut self, i: usize, msg: &SeqMessage) {
-        let view = self.layout.views[i].as_ref().unwrap();
+        let Some(view) = self.layout.views[i].as_ref() else {
+            return;
+        };
         let a = &self.layout.cols[view.a];
         let h = view.label.height + 2.0 * 4.0f64.max(self.m.note_pad - 4.0);
         let top = self.y + 10.0;
@@ -251,7 +255,9 @@ impl TimelinePainter<'_, '_, '_> {
     fn paint_message(&mut self, i: usize, msg: &SeqMessage) {
         let messages = &self.db.messages;
         let count = messages.len();
-        let st = line_style(msg.line_type.unwrap()).unwrap();
+        let Some(st) = msg.line_type.and_then(line_style) else {
+            return;
+        };
         let bw = self.m.badge_width(self.ctx, self.numbering, i);
         let mut starting = 0usize;
         for mk in &messages[(i + 1)..count] {
@@ -280,7 +286,9 @@ impl TimelinePainter<'_, '_, '_> {
         let line_override: Option<String>;
 
         let (view_kind, view_a, view_b, label_w, label_h) = {
-            let v = self.layout.views[i].as_ref().unwrap();
+            let Some(v) = self.layout.views[i].as_ref() else {
+                return;
+            };
             (v.kind, v.a, v.b, v.label.width, v.label.height)
         };
 
@@ -359,7 +367,10 @@ impl TimelinePainter<'_, '_, '_> {
                     .inks
                     .get(uf_l.as_deref(), self.ctx.theme)
                     .map_or_else(String::new, |c| format!(r#" fill="{c}""#));
-                let label = &self.layout.views[i].as_ref().unwrap().label;
+                let Some(view) = self.layout.views[i].as_ref() else {
+                    return;
+                };
+                let label = &view.label;
                 self.labels_out.push_str(&format!(
                     r#"<g class="pele-edge-label" data-id="i{}">{}</g>"#,
                     esc_text(&msg.id),
@@ -478,7 +489,10 @@ impl TimelinePainter<'_, '_, '_> {
                         .get(uf_l.as_deref(), self.ctx.theme)
                         .map_or_else(String::new, |c| format!(r#" fill="{c}""#))
                 };
-                let label = &self.layout.views[i].as_ref().unwrap().label;
+                let Some(view) = self.layout.views[i].as_ref() else {
+                    return;
+                };
+                let label = &view.label;
                 self.labels_out.push_str(&format!(
                     r#"<g class="pele-edge-label" data-id="i{}">{back}{}</g>"#,
                     esc_text(&msg.id),

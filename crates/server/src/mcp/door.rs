@@ -12,7 +12,7 @@ use v_oar::mcp::{
 
 use super::skills;
 use crate::BoxFuture;
-use crate::agent::tool::{ResolvedCaller, ToolRegistry};
+use crate::agent::tool::{ResolvedCaller, ToolRegistry, ToolTextResult};
 use crate::context::api::Mcp as McpGateway;
 
 fn unknown_caller() -> &'static str {
@@ -52,12 +52,18 @@ impl Mcp {
         }
     }
 
-    fn wrap_tool_result(called: Result<String, String>) -> ToolCallResult {
+    fn wrap_tool_result(called: ToolTextResult) -> ToolCallResult {
         let mcp_p = &crate::agent::profile::prompts::runtime_prompts().mcp;
         match called {
             Ok(text) => ToolCallResult::text(text),
-            Err(why) if why == unknown_caller() || why.starts_with(mcp_p.failed_prefix.as_str()) => ToolCallResult::error(why),
-            Err(why) => ToolCallResult::error(mcp_p.failed_wrap.replace("{why}", &why)),
+            Err(err) => {
+                let why = err.to_string();
+                if why == unknown_caller() || why.starts_with(mcp_p.failed_prefix.as_str()) {
+                    ToolCallResult::error(why)
+                } else {
+                    ToolCallResult::error(mcp_p.failed_wrap.replace("{why}", &why))
+                }
+            }
         }
     }
 }
@@ -161,7 +167,11 @@ impl McpHandler for Mcp {
                 };
                 Some(me)
             };
-            let wire = self.dispatch.read_mcp_resource(session, uri).await.map_err(RpcError::resource_not_found)?;
+            let wire = self
+                .dispatch
+                .read_mcp_resource(session, uri)
+                .await
+                .map_err(|err| RpcError::resource_not_found(err.to_string()))?;
             let mut content = ResourceContent::text(wire.uri, wire.mime_type, wire.text);
             if !token.is_empty() {
                 scrub_resource_content(&mut content, &[token]);

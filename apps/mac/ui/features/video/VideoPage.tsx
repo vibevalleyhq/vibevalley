@@ -2,7 +2,7 @@ import { cleanup, colorScheme, computed, effect, host, keymap, Scroll, signal, T
 import { Editor } from "nsh/base";
 
 import { t } from "@vibevalley/i18n";
-import type { HostVideoProject, HostVideoProjectFile, HostVideoProjectSummary, HostVideoSceneEntry } from "@vibevalley/protocol";
+import { type HostVideoProject, type HostVideoProjectFile, type HostVideoProjectSummary, type HostVideoSceneEntry, reportIgnored } from "@vibevalley/protocol";
 
 import { Button } from "../../design/Button";
 import { Dialog } from "../../design/Dialog";
@@ -142,7 +142,13 @@ export function VideoPage(_props: { readonly rest: string }) {
 
   const refreshCatalogAndRoot = async () => {
     try {
-      const [rootRes, catRes] = await Promise.all([api.host.videoDefaultRoot().catch(() => null), dollyClient.catalog()]);
+      const [rootRes, catRes] = await Promise.all([
+        api.host.videoDefaultRoot().catch((err: unknown) => {
+          reportIgnored("video.defaultRoot", err);
+          return null;
+        }),
+        dollyClient.catalog(),
+      ]);
       if (rootRes) {
         defaultVideosRoot.set(rootRes.root);
         workspaceProjects.set(rootRes.projects);
@@ -340,11 +346,11 @@ export function VideoPage(_props: { readonly rest: string }) {
     standaloneLastMs = Date.now();
     const wav = untracked(project)?.audioWav;
     if (wav && untracked(rate) === 1) {
-      void api.host.playAudio({ path: wav, position: untracked(currentTime) }).catch(() => {});
+      void api.host.playAudio({ path: wav, position: untracked(currentTime) }).catch((err: unknown) => reportIgnored("video.playAudio", err));
     }
     cleanup(() => {
       if (wav) {
-        void api.host.stopAudio().catch(() => {});
+        void api.host.stopAudio().catch((err: unknown) => reportIgnored("video.stopAudio", err));
       }
     });
   });
@@ -360,7 +366,7 @@ export function VideoPage(_props: { readonly rest: string }) {
         if (untracked(looping)) {
           next = dur > 0 ? next % dur : 0;
           if (wav && untracked(rate) === 1) {
-            void api.host.playAudio({ path: wav, position: next }).catch(() => {});
+            void api.host.playAudio({ path: wav, position: next }).catch((err: unknown) => reportIgnored("video.loopPlayAudio", err));
           }
         } else {
           next = dur;
@@ -571,7 +577,7 @@ export function VideoPage(_props: { readonly rest: string }) {
     }
     const wav = untracked(project)?.audioWav;
     if (wav && untracked(playing) && untracked(rate) === 1) {
-      void api.host.playAudio({ path: wav, position: clamped }).catch(() => {});
+      void api.host.playAudio({ path: wav, position: clamped }).catch((err: unknown) => reportIgnored("video.seekPlayAudio", err));
     }
   };
 

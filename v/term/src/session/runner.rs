@@ -105,7 +105,7 @@ impl Session {
     fn on_osc_event(&mut self, event: OscEvent) {
         match event {
             OscEvent::Pwd(pwd) => {
-                *self.shared.cwd.lock().unwrap() = Some(pwd.clone());
+                *self.shared.cwd.lock().unwrap_or_else(|e| e.into_inner()) = Some(pwd.clone());
                 self.emit(TermEvent::CwdChanged(pwd));
             }
             OscEvent::Prompt(mark) => match mark {
@@ -166,7 +166,7 @@ impl Session {
         let alt_screen = self.engine.is_alt_screen();
         let mouse_reporting = self.engine.is_mouse_tracking();
         let alternate_scroll = alt_screen && !mouse_reporting && self.engine.term.mode().contains(TermMode::ALTERNATE_SCROLL);
-        let prev = self.shared.snapshot.lock().unwrap().clone();
+        let prev = self.shared.snapshot.lock().unwrap_or_else(|e| e.into_inner()).clone();
         let next = Snapshot {
             seq: prev.seq + 1,
             size: self.size,
@@ -195,7 +195,7 @@ impl Session {
         if unchanged {
             return;
         }
-        *self.shared.snapshot.lock().unwrap() = Arc::new(next);
+        *self.shared.snapshot.lock().unwrap_or_else(|e| e.into_inner()) = Arc::new(next);
         if !self.shared.dirty_pending.swap(true, Ordering::AcqRel) {
             self.emit(TermEvent::Dirty);
         }
@@ -279,7 +279,7 @@ impl Session {
         self.exit_deadline = None;
         self.shutdown_stage = ShutdownStage::None;
         self.shared.alive.store(false, Ordering::Release);
-        *self.shared.master_fd.lock().unwrap() = None;
+        *self.shared.master_fd.lock().unwrap_or_else(|e| e.into_inner()) = None;
         self.pty.shutdown();
         self.publish();
         self.emit(TermEvent::Exited {
@@ -453,7 +453,7 @@ impl Session {
             }
         }
         self.shared.alive.store(false, Ordering::Release);
-        *self.shared.master_fd.lock().unwrap() = None;
+        *self.shared.master_fd.lock().unwrap_or_else(|e| e.into_inner()) = None;
         self.pty.shutdown();
     }
 }

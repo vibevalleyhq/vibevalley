@@ -7,6 +7,7 @@ use std::ptr;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Condvar, Mutex, OnceLock};
 
+use crate::error::DollyError;
 use crate::video::stream::{DecoderStream, DollyVideoHostVTable, EPSILON, OwnedSource, SEEK_AHEAD, StreamHint, take_host_error};
 use crate::video::thread_tracker::{ThreadLiveness, ThreadTracker};
 
@@ -55,7 +56,7 @@ impl FileKey {
 }
 
 struct InFlightLoad {
-    outcome: Mutex<Option<Result<(), String>>>,
+    outcome: Mutex<Option<Result<(), DollyError>>>,
     cvar: Condvar,
 }
 
@@ -67,13 +68,13 @@ impl InFlightLoad {
         }
     }
 
-    fn finish(&self, result: Result<(), String>) {
+    fn finish(&self, result: Result<(), DollyError>) {
         let mut guard = self.outcome.lock().unwrap();
         *guard = Some(result);
         self.cvar.notify_all();
     }
 
-    fn wait(&self) -> Result<(), String> {
+    fn wait(&self) -> Result<(), DollyError> {
         let mut guard = self.outcome.lock().unwrap();
         while guard.is_none() {
             guard = self.cvar.wait(guard).unwrap();
@@ -122,11 +123,11 @@ impl VideoBroker {
         let _ = SHARED_BROKER.set(Self::new(host));
     }
 
-    pub fn acquire(&self, resolved_path: &str, display_path: &str) -> Result<(Arc<SharedVideoFile>, u64), String> {
+    pub fn acquire(&self, resolved_path: &str, display_path: &str) -> Result<(Arc<SharedVideoFile>, u64), DollyError> {
         let Some(key) = FileKey::from_path(resolved_path) else {
-            return Err(format!("video: no file {display_path}"));
+            return Err(DollyError::Video(format!("video: no file {display_path}")));
         };
-        let path_cstr = CString::new(resolved_path).map_err(|_| format!("video: invalid path {display_path}"))?;
+        let path_cstr = CString::new(resolved_path).map_err(|_| DollyError::Video(format!("video: invalid path {display_path}")))?;
 
         loop {
             let step = {
@@ -169,28 +170,28 @@ impl VideoBroker {
                     // SAFETY: Valid C string path and out-pointers.
                     let ok = unsafe { (self.host.load_initial)(self.host.ctx, path_cstr.as_ptr(), &mut meta, &mut source_ptr, &mut err_ptr) };
                     if !ok {
-                        let msg = unsafe { take_host_error(err_ptr, "video: load failed") };
+                        let err = DollyError::Video(unsafe { take_host_error(err_ptr, "video: load failed") });
                         {
                             let mut s = self.state.lock().unwrap();
                             if s.in_flight.get(&key).is_some_and(|cur| Arc::ptr_eq(cur, &loader)) {
                                 s.in_flight.remove(&key);
                             }
                         }
-                        loader.finish(Err(msg.clone()));
-                        return Err(msg);
+                        loader.finish(Err(err.clone()));
+                        return Err(err);
                     }
 
                     let initial_source = unsafe { OwnedSource::from_raw(source_ptr, self.host.release_source) };
                     let Some(initial_source) = initial_source else {
-                        let msg = "video: load_initial returned null source".to_string();
+                        let err = DollyError::Video("video: load_initial returned null source".to_owned());
                         {
                             let mut s = self.state.lock().unwrap();
                             if s.in_flight.get(&key).is_some_and(|cur| Arc::ptr_eq(cur, &loader)) {
                                 s.in_flight.remove(&key);
                             }
                         }
-                        loader.finish(Err(msg.clone()));
-                        return Err(msg);
+                        loader.finish(Err(err.clone()));
+                        return Err(err);
                     };
 
                     let created = Arc::new(SharedVideoFile::new(

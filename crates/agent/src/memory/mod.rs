@@ -10,4 +10,4 @@ pub mod rules;
 mod store;
 
 pub use prompt::found_text;
-pub use store::{By, FinishedRun, LOCAL, Memory, MemoryBoxFuture, MemoryHost, Note, WriteMemory};
+pub use store::{By, FinishedRun, LOCAL, Memory, MemoryBoxFuture, MemoryHost, MemoryHostResult, MemoryStoreError, Note, WriteMemory};

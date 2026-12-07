@@ -8,7 +8,37 @@ use vibevalley_protocol::{
 use vibevalley_server::gateway::bridge::{BizCode, Envelope, refusal};
 
 use crate::hosted::Replier;
-use crate::platform::host::percent_decode;
+use crate::platform::host::{HostFileError, percent_decode};
+
+#[derive(Debug)]
+enum PromptOpError {
+    Prompt(String),
+    File(HostFileError),
+}
+
+impl std::fmt::Display for PromptOpError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Prompt(msg) => f.write_str(msg),
+            Self::File(err) => write!(f, "{err}"),
+        }
+    }
+}
+
+impl std::error::Error for PromptOpError {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            Self::File(err) => Some(err),
+            Self::Prompt(_) => None,
+        }
+    }
+}
+
+impl From<HostFileError> for PromptOpError {
+    fn from(err: HostFileError) -> Self {
+        Self::File(err)
+    }
+}
 
 use super::super::Shell;
 use super::reply_result;
@@ -81,7 +111,7 @@ impl Shell {
     where
         O: vibevalley_protocol::wire::Op<Result = Option<R>>,
         R: Send + 'static,
-        F: FnOnce(PathBuf) -> Result<R, String> + Send + 'static,
+        F: FnOnce(PathBuf) -> Result<R, HostFileError> + Send + 'static,
     {
         let chosen = cx.prompt_for_paths(PathPromptOptions {
             files,
@@ -90,12 +120,12 @@ impl Shell {
             prompt: None,
         });
         cx.spawn(async move |_, cx| {
-            let result = match flatten_prompt_result(chosen.await).map(|opt| opt.and_then(|v| v.into_iter().next())) {
-                Ok(Some(path)) => cx.background_spawn(async move { inspect(path) }).await.map(Some),
+            let result: Result<Option<R>, PromptOpError> = match flatten_prompt_result(chosen.await).map(|opt| opt.and_then(|v| v.into_iter().next())) {
+                Ok(Some(path)) => cx.background_spawn(async move { inspect(path) }).await.map(Some).map_err(PromptOpError::File),
                 Ok(None) => Ok(None),
                 Err(error) => Err(error),
             };
-            reply_result::<O>(reply, BizCode::Refused, result);
+            reply_result::<O, _>(reply, BizCode::Refused, result);
         })
         .detach();
     }
@@ -118,15 +148,15 @@ impl Shell {
                 let name = requested_name.as_deref().or_else(|| source.file_name().and_then(|s| s.to_str()));
                 cx.prompt_for_new_path(&directory, name)
             });
-            let result = match flatten_prompt_result(chosen.await) {
-                Ok(Some(target)) => {
-                    cx.background_spawn(async move { crate::platform::host::copy_file(&source, &target).map(|_| true) })
-                        .await
-                }
+            let result: Result<bool, PromptOpError> = match flatten_prompt_result(chosen.await) {
+                Ok(Some(target)) => cx
+                    .background_spawn(async move { crate::platform::host::copy_file(&source, &target).map(|_| true) })
+                    .await
+                    .map_err(PromptOpError::File),
                 Ok(None) => Ok(false),
                 Err(error) => Err(error),
             };
-            reply_result::<host_ops::SaveFile>(reply, BizCode::Refused, result.map(|saved| HostSavedFile { saved }));
+            reply_result::<host_ops::SaveFile, _>(reply, BizCode::Refused, result.map(|saved| HostSavedFile { saved }));
         })
         .detach();
     }
@@ -143,7 +173,7 @@ impl Shell {
         Self::bg(
             cx,
             move || crate::platform::host::read_file(&path),
-            move |_, result, _| reply_result::<host_ops::ReadFile>(reply, BizCode::InvalidInput, result),
+            move |_, result, _| reply_result::<host_ops::ReadFile, _>(reply, BizCode::InvalidInput, result),
         );
     }
 
@@ -156,10 +186,10 @@ impl Shell {
         Self::bg_tokio(
             cx,
             async move {
-                let Some(repo) = v_core::git::Repo::discover(&root).await.map_err(|e| e.to_string())? else {
-                    return Ok::<Vec<HostGitFileRow>, String>(Vec::new());
+                let Some(repo) = v_core::git::Repo::discover(&root).await? else {
+                    return Ok::<Vec<HostGitFileRow>, v_core::git::GitError>(Vec::new());
                 };
-                let files = repo.commit_files(&commit_id).await.map_err(|e| e.to_string())?;
+                let files = repo.commit_files(&commit_id).await?;
                 Ok(files
                     .into_iter()
                     .map(|f| {
@@ -180,7 +210,7 @@ impl Shell {
                     })
                     .collect())
             },
-            move |_, result, _| reply_result::<host_ops::CodeCommitFiles>(reply, BizCode::Refused, result),
+            move |_, result, _| reply_result::<host_ops::CodeCommitFiles, _>(reply, BizCode::Refused, result),
         );
     }
 
@@ -239,17 +269,17 @@ fn apply_worktree_open(this: WeakEntity<Shell>, root: PathBuf, file: PathBuf, re
                         s.open_file(file, None, window, cx);
                         Envelope::void()
                     }
-                    Err(why) => refusal(BizCode::Refused, why),
+                    Err(why) => refusal(BizCode::Refused, why.to_string()),
                 });
             });
         });
     });
 }
 
-fn flatten_prompt_result<T, E1: ToString, E2: ToString>(outcome: Result<Result<T, E1>, E2>) -> Result<T, String> {
+fn flatten_prompt_result<T, E1: ToString, E2: ToString>(outcome: Result<Result<T, E1>, E2>) -> Result<T, PromptOpError> {
     match outcome {
         Ok(Ok(val)) => Ok(val),
-        Ok(Err(error)) => Err(error.to_string()),
-        Err(error) => Err(error.to_string()),
+        Ok(Err(error)) => Err(PromptOpError::Prompt(error.to_string())),
+        Err(error) => Err(PromptOpError::Prompt(error.to_string())),
     }
 }

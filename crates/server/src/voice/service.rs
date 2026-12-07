@@ -39,8 +39,8 @@ fn unavailable(reason: impl Into<String>, settings: Option<VoiceFix>) -> ApiErro
     }
 }
 
-pub(crate) fn failed(reason: impl Into<String>) -> ApiError {
-    ApiError::new(BizCode::VoiceCallFailed, reason)
+pub(crate) fn failed(reason: impl std::fmt::Display) -> ApiError {
+    ApiError::new(BizCode::VoiceCallFailed, reason.to_string())
 }
 
 /// Dependencies for constructing pure [`Voice`].
@@ -193,6 +193,10 @@ fn new_uid() -> String {
     (random_below(9_999_000) + 1000).to_string()
 }
 
+#[derive(Debug, Clone, Copy, thiserror::Error)]
+#[error("MOSS commentary unavailable or full")]
+struct CommentaryUnavailable;
+
 impl Voice {
     pub fn open(p: Parts) -> Arc<Voice> {
         let realtime = p.realtime.unwrap_or_else(|| Arc::new(moss::HttpProbe(p.ctx.http.clone())));
@@ -343,15 +347,14 @@ impl Voice {
     }
 
     /// Queues or sends one commentary piece to a specific MOSS Live session.
-    fn say_piece_on(&self, shared: &MossShared, piece: &str) -> Result<(), String> {
+    fn say_piece_on(&self, shared: &MossShared, piece: &str) -> Result<(), CommentaryUnavailable> {
         let mut phase = shared.phase.lock();
-        let full = || "MOSS commentary unavailable or full".to_string();
         if piece.encode_utf16().count() > MOSS_PIECE_MAX {
-            return Err(full());
+            return Err(CommentaryUnavailable);
         }
         match &mut *phase {
-            MossPhase::Closed => Err(full()),
-            MossPhase::Waiting { pending, .. } if pending.len() >= MOSS_PENDING_MAX => Err(full()),
+            MossPhase::Closed => Err(CommentaryUnavailable),
+            MossPhase::Waiting { pending, .. } if pending.len() >= MOSS_PENDING_MAX => Err(CommentaryUnavailable),
             MossPhase::Waiting { pending, .. } => {
                 pending.push(piece.to_string());
                 Ok(())
@@ -364,7 +367,7 @@ impl Voice {
     }
 
     /// Queues or sends one commentary piece to the MOSS Live session.
-    fn say_piece(&self, call: &Call, piece: &str) -> Result<(), String> {
+    fn say_piece(&self, call: &Call, piece: &str) -> Result<(), CommentaryUnavailable> {
         self.say_piece_on(&call.moss, piece)
     }
 

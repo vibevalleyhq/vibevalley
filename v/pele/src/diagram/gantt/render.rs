@@ -56,7 +56,9 @@ fn strip_br_tags(raw: &str) -> String {
                 continue;
             }
         }
-        let ch = raw[i..].chars().next().unwrap();
+        let Some(ch) = raw[i..].chars().next() else {
+            break;
+        };
         out.push(ch);
         i += ch.len_utf8();
     }
@@ -86,11 +88,12 @@ fn scheduled(task: &GanttTask) -> bool {
 
 fn pack_rows(task_indices: &[usize], tasks: &[GanttTask], offset: usize, row_of: &mut [Option<usize>]) -> usize {
     let mut sorted: Vec<usize> = task_indices.iter().copied().filter(|&i| scheduled(&tasks[i])).collect();
-    sorted.sort_by_key(|&i| (tasks[i].start_time.unwrap(), tasks[i].order));
+    sorted.sort_by_key(|&i| (tasks[i].start_time.unwrap_or(0), tasks[i].order));
     let mut free: Vec<i64> = Vec::new();
     for idx in sorted {
-        let st = tasks[idx].start_time.unwrap();
-        let et = tasks[idx].end_time.unwrap();
+        let (Some(st), Some(et)) = (tasks[idx].start_time, tasks[idx].end_time) else {
+            continue;
+        };
         let mut row = 0;
         while row < free.len() && st < free[row] {
             row += 1;
@@ -288,8 +291,9 @@ pub fn try_render_gantt(model: &GanttDb, ctx: &RenderContext<'_>) -> Result<Rend
             });
             continue;
         }
-        let st = task.start_time.unwrap();
-        let et = task.end_time.unwrap();
+        let (Some(st), Some(et)) = (task.start_time, task.end_time) else {
+            continue;
+        };
         let render_end = task.render_end_time.unwrap_or(et);
         let mut x0 = x_of(st);
         let mut x1 = x_of(render_end).max(x0 + if task.milestone { 0.0 } else { 2.0 });
@@ -364,7 +368,7 @@ pub fn try_render_gantt(model: &GanttDb, ctx: &RenderContext<'_>) -> Result<Rend
     }
 
     let mut sorted_verts = vert_indices;
-    sorted_verts.sort_by_key(|&i| sched.tasks[i].start_time.unwrap());
+    sorted_verts.sort_by_key(|&i| sched.tasks[i].start_time.unwrap_or(0));
     let mut vert_lines = String::new();
     let mut vert_labels = String::new();
     let mut vert_ends: Vec<f64> = Vec::new();
@@ -372,7 +376,10 @@ pub fn try_render_gantt(model: &GanttDb, ctx: &RenderContext<'_>) -> Result<Rend
     let vert_line = (label_size * 1.5).round();
     for idx in sorted_verts {
         let task = &sched.tasks[idx];
-        let vx = x_of(task.start_time.unwrap());
+        let Some(start) = task.start_time else {
+            continue;
+        };
+        let vx = x_of(start);
         let label = one_line(&task.task, ctx.measurer, label_size);
         let cx = (pad + label.width / 2.0).max(vx);
         let mut line = 0;

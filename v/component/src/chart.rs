@@ -6,6 +6,7 @@
 
 use std::cell::RefCell;
 use std::collections::BTreeSet;
+use std::fmt;
 use std::rc::Rc;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -28,6 +29,57 @@ use v_markdown::repair_partial_json;
 const CHART_CACHE_CAPACITY: usize = 64;
 /// Strict heap-byte ceiling (6 MiB) for rendered chart SVGs.
 const CHART_CACHE_MAX_BYTES: usize = 1536 * 1024;
+
+/// Errors returned when parsing, re-serializing, or rendering a chart specification.
+#[derive(Debug, Clone)]
+pub enum ChartRenderError {
+    /// Parsing or rendering the chart specification failed.
+    Chart(Arc<v_chart::ChartError>),
+    /// Re-serializing a parsed chart specification to JSON failed.
+    Serialize(Arc<serde_json::Error>),
+}
+
+impl PartialEq for ChartRenderError {
+    fn eq(&self, other: &Self) -> bool {
+        match (self, other) {
+            (Self::Chart(a), Self::Chart(b)) => Arc::ptr_eq(a, b) || a.to_string() == b.to_string(),
+            (Self::Serialize(a), Self::Serialize(b)) => Arc::ptr_eq(a, b) || a.to_string() == b.to_string(),
+            _ => false,
+        }
+    }
+}
+
+impl Eq for ChartRenderError {}
+
+impl fmt::Display for ChartRenderError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Chart(err) => write!(f, "{err}"),
+            Self::Serialize(err) => write!(f, "{err}"),
+        }
+    }
+}
+
+impl std::error::Error for ChartRenderError {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            Self::Chart(err) => Some(err.as_ref()),
+            Self::Serialize(err) => Some(err.as_ref()),
+        }
+    }
+}
+
+impl From<v_chart::ChartError> for ChartRenderError {
+    fn from(err: v_chart::ChartError) -> Self {
+        Self::Chart(Arc::new(err))
+    }
+}
+
+impl From<serde_json::Error> for ChartRenderError {
+    fn from(err: serde_json::Error) -> Self {
+        Self::Serialize(Arc::new(err))
+    }
+}
 /// Chart specs at or above this byte size offload parsing/SVG rendering off the UI thread.
 pub const ASYNC_CHART_BYTE_THRESHOLD: usize = 4_096;
 
@@ -116,7 +168,7 @@ pub fn cached_render_chart(spec: &str, dark: bool) -> Option<RenderedSvg> {
     cached_render_chart_arc(spec, dark).map(|arc| (*arc).clone())
 }
 
-pub(crate) fn render_chart_arc(spec: &str, dark: bool) -> Result<Arc<RenderedSvg>, String> {
+pub(crate) fn render_chart_arc(spec: &str, dark: bool) -> Result<Arc<RenderedSvg>, ChartRenderError> {
     let (spec_len, spec_sha256) = digest_key(spec);
     let hash = chart_cache_hash(spec_len, &spec_sha256, dark);
     if let Some(cached) = chart_cache()
@@ -127,10 +179,10 @@ pub(crate) fn render_chart_arc(spec: &str, dark: bool) -> Result<Arc<RenderedSvg
         return Ok(cached);
     }
 
-    let parsed = v_chart::parse_spec(spec).map_err(|err| err.to_string())?;
+    let parsed = v_chart::parse_spec(spec)?;
     let label = parsed.title.clone();
     let options = RenderOptions::default().with_theme(ChartThemeMode::resolved(vv_chart_palette(dark)));
-    let rendered = v_chart::render(&parsed, &options).map_err(|err| err.to_string())?;
+    let rendered = v_chart::render(&parsed, &options)?;
     let mut out = RenderedSvg::new(rendered.svg, rendered.width as f32, rendered.height as f32).with_hit_map(rendered.hit_map);
     if let Some(title) = label.filter(|t| !t.trim().is_empty()) {
         out = out.with_label(title);
@@ -148,11 +200,11 @@ pub(crate) fn render_chart_arc(spec: &str, dark: bool) -> Result<Arc<RenderedSvg
 }
 
 /// Renders a partial streaming chart spec without reading or polluting the global LRU cache.
-pub(crate) fn render_chart_streaming_uncached(spec: &str, dark: bool) -> Result<Arc<RenderedSvg>, String> {
-    let parsed = v_chart::parse_spec(spec).map_err(|err| err.to_string())?;
+pub(crate) fn render_chart_streaming_uncached(spec: &str, dark: bool) -> Result<Arc<RenderedSvg>, ChartRenderError> {
+    let parsed = v_chart::parse_spec(spec)?;
     let label = parsed.title.clone();
     let options = RenderOptions::default().with_theme(ChartThemeMode::resolved(vv_chart_palette(dark)));
-    let rendered = v_chart::render(&parsed, &options).map_err(|err| err.to_string())?;
+    let rendered = v_chart::render(&parsed, &options)?;
     let mut out = RenderedSvg::new(rendered.svg, rendered.width as f32, rendered.height as f32).with_hit_map(rendered.hit_map);
     if let Some(title) = label.filter(|t| !t.trim().is_empty()) {
         out = out.with_label(title);
@@ -164,12 +216,12 @@ const STREAMING_CHART_THROTTLE: Duration = Duration::from_millis(160);
 
 /// Parses, validates, and renders a JSON/JSONC chart specification via `vibevalley-chart`
 /// using resolved VibeValley warm colors (no CSS variables) and LRU caching.
-pub fn render_chart(spec: &str, dark: bool) -> Result<RenderedSvg, String> {
+pub fn render_chart(spec: &str, dark: bool) -> Result<RenderedSvg, ChartRenderError> {
     render_chart_arc(spec, dark).map(|arc| (*arc).clone())
 }
 
-fn render_parsed_chart_arc(spec: &ChartSpec, dark: bool) -> Result<Arc<RenderedSvg>, String> {
-    let json_spec = serde_json::to_string(spec).map_err(|err| err.to_string())?;
+fn render_parsed_chart_arc(spec: &ChartSpec, dark: bool) -> Result<Arc<RenderedSvg>, ChartRenderError> {
+    let json_spec = serde_json::to_string(spec)?;
     render_chart_arc(&json_spec, dark)
 }
 
@@ -199,7 +251,7 @@ fn render_chart_loading() -> AnyElement {
         .into_element()
 }
 
-type ChartAsyncSlot = Option<(u64, Result<Arc<RenderedSvg>, String>)>;
+type ChartAsyncSlot = Option<(u64, Result<Arc<RenderedSvg>, ChartRenderError>)>;
 
 /// Native chart view backed by `vibevalley-chart`.
 ///
@@ -399,7 +451,7 @@ pub fn VvChart(props: VvChartProps) -> impl IntoElement {
                 .flex_col()
                 .gap(px(4.0))
                 .child(vv_code_block().code(spec).language(Some(SharedString::from("json"))))
-                .child(text(err).test_id("chart-error").text_size(px(12.0)).text_color(AdaptiveUi::BERRY))
+                .child(text(err.to_string()).test_id("chart-error").text_size(px(12.0)).text_color(AdaptiveUi::BERRY))
                 .into_element(),
             None => render_chart_loading(),
         }

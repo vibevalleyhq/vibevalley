@@ -182,7 +182,7 @@ impl TermSession {
     /// Latest snapshot. Cheap; safe to call every frame.
     pub fn snapshot(&self) -> Arc<Snapshot> {
         self.inner.shared.dirty_pending.store(false, Ordering::Release);
-        self.inner.shared.snapshot.lock().unwrap().clone()
+        self.inner.shared.snapshot.lock().unwrap_or_else(|e| e.into_inner()).clone()
     }
 
     pub fn send_key(&self, key: KeyInput) {
@@ -249,13 +249,24 @@ impl TermSession {
     /// The directory the shell reported (OSC 7), else the working directory
     /// of the PTY's foreground process.
     pub fn cwd(&self) -> Option<PathBuf> {
-        self.inner.shared.cwd.lock().unwrap().clone().or_else(|| self.local_cwd())
+        self.inner
+            .shared
+            .cwd
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .clone()
+            .or_else(|| self.local_cwd())
     }
 
     /// Where a new local shell can start, even if the running program never sends OSC 7.
     pub fn local_cwd(&self) -> Option<PathBuf> {
         let shared = &self.inner.shared;
-        let foreground = shared.master_fd.lock().unwrap().as_ref().and_then(|fd| v_pty::foreground_pgid(fd.as_raw_fd()));
+        let foreground = shared
+            .master_fd
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .as_ref()
+            .and_then(|fd| v_pty::foreground_pgid(fd.as_raw_fd()));
         foreground
             .and_then(v_pty::process_cwd)
             .or_else(|| self.is_alive().then_some(shared.shell_pid?).and_then(v_pty::process_cwd))
@@ -278,7 +289,12 @@ impl TermSession {
         if !self.is_alive() {
             return false;
         }
-        let foreground = shared.master_fd.lock().unwrap().as_ref().and_then(|fd| v_pty::foreground_pgid(fd.as_raw_fd()));
+        let foreground = shared
+            .master_fd
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .as_ref()
+            .and_then(|fd| v_pty::foreground_pgid(fd.as_raw_fd()));
         matches!((foreground, shared.shell_pid), (Some(fg), Some(shell)) if fg != shell)
     }
 

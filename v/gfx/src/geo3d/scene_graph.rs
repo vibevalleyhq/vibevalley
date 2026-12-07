@@ -817,64 +817,60 @@ impl SceneGraph {
             if !self.nodes.contains_key(&id) {
                 continue;
             }
-            match op {
-                Op3D::Parent => {
-                    let Some(p) = safe_int(v[field::parent::PARENT]) else {
-                        continue;
-                    };
-                    if p != 0 && self.nodes.contains_key(&p) && self.would_cycle(id, p) {
-                        continue;
-                    }
-                    self.detach(id);
-                    if p != 0 && self.nodes.contains_key(&p) {
-                        self.nodes.get_mut(&p).unwrap().children.push(id);
-                        self.nodes.get_mut(&id).unwrap().parent = p;
+            if matches!(op, Op3D::Parent) {
+                let Some(p) = safe_int(v[field::parent::PARENT]) else {
+                    continue;
+                };
+                if p != 0 && self.nodes.contains_key(&p) && self.would_cycle(id, p) {
+                    continue;
+                }
+                self.detach(id);
+                if p != 0
+                    && let Some(parent) = self.nodes.get_mut(&p)
+                {
+                    parent.children.push(id);
+                    if let Some(child) = self.nodes.get_mut(&id) {
+                        child.parent = p;
                     }
                 }
+                continue;
+            }
+            let Some(n) = self.nodes.get_mut(&id) else {
+                continue;
+            };
+            match op {
+                Op3D::Parent => {}
                 Op3D::Transform => {
-                    let n = self.nodes.get_mut(&id).unwrap();
                     n.position = [v[0], v[1], v[2]];
                     n.rotation = [v[3], v[4], v[5]];
                     n.scale = [v[6], v[7], v[8]];
                 }
                 Op3D::Flags => {
-                    let n = self.nodes.get_mut(&id).unwrap();
                     n.visible = v[field::flags::VISIBLE] != 0.0;
                     n.render_order = v[field::flags::RENDER_ORDER];
                 }
                 Op3D::Mesh => {
-                    let n = self.nodes.get_mut(&id).unwrap();
                     n.geometry = safe_int(v[field::mesh::GEOMETRY]).unwrap_or(0);
                     n.material = safe_int(v[field::mesh::MATERIAL]).unwrap_or(0);
                 }
                 Op3D::InstancedMesh => {
-                    let n = self.nodes.get_mut(&id).unwrap();
                     n.geometry = safe_int(v[field::instanced_mesh::GEOMETRY]).unwrap_or(0);
                     n.material = safe_int(v[field::instanced_mesh::MATERIAL]).unwrap_or(0);
                     n.instances = safe_int(v[field::instanced_mesh::INSTANCES]).unwrap_or(0);
                 }
-                Op3D::Light => {
-                    let n = self.nodes.get_mut(&id).unwrap();
-                    Self::copy_fields(v, &mut n.fields);
-                }
-                Op3D::Camera => {
-                    let n = self.nodes.get_mut(&id).unwrap();
+                Op3D::Light | Op3D::Camera => {
                     Self::copy_fields(v, &mut n.fields);
                 }
                 Op3D::Sky => {
-                    let n = self.nodes.get_mut(&id).unwrap();
                     Self::copy_fields(v, &mut n.sky);
                 }
                 Op3D::Dust => {
-                    let n = self.nodes.get_mut(&id).unwrap();
                     Self::copy_fields(v, &mut n.dust);
                 }
                 Op3D::Settings => {
-                    let n = self.nodes.get_mut(&id).unwrap();
                     Self::copy_fields(v, &mut n.settings);
                 }
                 Op3D::Shadow => {
-                    let n = self.nodes.get_mut(&id).unwrap();
                     n.cast_shadow = v[field::shadow::CAST] != 0.0;
                     n.receive_shadow = v[field::shadow::RECEIVE] != 0.0;
                     if v[field::shadow::EXTENT] > 0.0 {

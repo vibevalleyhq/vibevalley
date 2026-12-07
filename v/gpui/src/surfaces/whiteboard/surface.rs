@@ -83,7 +83,7 @@ impl WhiteboardMetalSurface {
             match MetalRasterizer::new() {
                 Ok(r) => self.raster = Some(r),
                 Err(err) => {
-                    tracing::error!(%err, "failed to initialize MetalRasterizer for whiteboard");
+                    tracing::error!(error = %err, "failed to initialize MetalRasterizer for whiteboard");
                     self.raster_failed = true;
                 }
             }
@@ -92,7 +92,7 @@ impl WhiteboardMetalSurface {
             return false;
         };
         if let Err(err) = raster.rasterize_bgra(&self.scene, pw, ph, &mut self.bgra) {
-            tracing::error!(%err, "MetalRasterizer::rasterize_bgra failed");
+            tracing::error!(error = %err, "MetalRasterizer::rasterize_bgra failed");
             return false;
         }
 
@@ -128,7 +128,7 @@ impl WhiteboardMetalSurface {
                             fresh
                         }
                         Err(err) => {
-                            tracing::error!(%err, pw, ph, "create_dynamic_texture fallback failed for whiteboard");
+                            tracing::error!(error = %err, pw, ph, "create_dynamic_texture fallback failed for whiteboard");
                             return false;
                         }
                     }
@@ -142,7 +142,7 @@ impl WhiteboardMetalSurface {
                     texture
                 }
                 Err(err) => {
-                    tracing::error!(%err, pw, ph, "create_dynamic_texture failed for whiteboard");
+                    tracing::error!(error = %err, pw, ph, "create_dynamic_texture failed for whiteboard");
                     return false;
                 }
             }
@@ -150,7 +150,7 @@ impl WhiteboardMetalSurface {
         match window.paint_dynamic_texture(bounds, texture) {
             Ok(()) => true,
             Err(err) => {
-                tracing::error!(%err, pw, ph, "paint_dynamic_texture failed for whiteboard");
+                tracing::error!(error = %err, pw, ph, "paint_dynamic_texture failed for whiteboard");
                 false
             }
         }

@@ -212,7 +212,7 @@ impl StagingArea {
     pub fn stage_reader_blocking<R, V>(&self, mut reader: R, limits: StageLimits, prefix_len: usize, mut validate_prefix: V) -> Result<StagedFile, StageError>
     where
         R: Read,
-        V: FnMut(&[u8]) -> Result<(), String>,
+        V: FnMut(&[u8]) -> Result<(), StageError>,
     {
         std::fs::create_dir_all(&self.root)?;
         let tmp = self.next_temp_path();
@@ -256,7 +256,7 @@ impl StagingArea {
                     let take = n.min(prefix_len - prefix.len());
                     prefix.extend_from_slice(&buf[..take]);
                     if prefix.len() == prefix_len && !prefix_checked {
-                        validate_prefix(&prefix).map_err(StageError::Rejected)?;
+                        validate_prefix(&prefix)?;
                         prefix_checked = true;
                     }
                 }
@@ -273,7 +273,7 @@ impl StagingArea {
                 return Err(StageError::SizeMismatch { expected, actual: total });
             }
             if !prefix_checked {
-                validate_prefix(&prefix).map_err(StageError::Rejected)?;
+                validate_prefix(&prefix)?;
             }
             dest.sync_all()?;
             drop(dest);
@@ -387,7 +387,7 @@ mod tests {
                 if p.starts_with(b"\x89PNG\r\n\x1a\n") {
                     Ok(())
                 } else {
-                    Err("bad magic".into())
+                    Err(StageError::Rejected("bad magic".into()))
                 }
             })
             .unwrap();
@@ -400,7 +400,7 @@ mod tests {
                 if p.starts_with(b"\x89PNG\r\n\x1a\n") {
                     Ok(())
                 } else {
-                    Err("bad magic".into())
+                    Err(StageError::Rejected("bad magic".into()))
                 }
             })
             .unwrap_err();

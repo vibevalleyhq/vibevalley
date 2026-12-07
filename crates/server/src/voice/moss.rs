@@ -115,24 +115,42 @@ impl Realtime for HttpProbe {
     }
 }
 
+/// Typed error returned by [`Transcriber::transcribe_wav`].
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+pub enum TranscribeError {
+    #[error("unknown MOSS transcription model: {0}")]
+    UnknownModel(String),
+    #[error("{0}")]
+    Upstream(String),
+}
+
+impl v_core::core::fault::Reportable for TranscribeError {
+    fn error_class(&self) -> v_core::core::fault::ErrorClass {
+        match self {
+            Self::UnknownModel(_) => v_core::core::fault::ErrorClass::InvalidInput,
+            Self::Upstream(_) => v_core::core::fault::ErrorClass::Unavailable,
+        }
+    }
+}
+
 /// One-shot speech-to-text provider used by `Voice::transcribe_wav` for batch ASR fallback.
 pub trait Transcriber: Send + Sync {
-    fn transcribe_wav<'a>(&'a self, key: &'a Secret, model: &'a str, wav: Vec<u8>) -> crate::BoxFuture<'a, Result<String, String>>;
+    fn transcribe_wav<'a>(&'a self, key: &'a Secret, model: &'a str, wav: Vec<u8>) -> crate::BoxFuture<'a, Result<String, TranscribeError>>;
 }
 
 /// Transcribes a short WAV clip directly via [`Moss::transcribe_wav`] (`POST /audio/transcriptions`).
 pub struct HttpTranscriber(pub Arc<dyn Fetch>);
 
 impl Transcriber for HttpTranscriber {
-    fn transcribe_wav<'a>(&'a self, key: &'a Secret, model: &'a str, wav: Vec<u8>) -> crate::BoxFuture<'a, Result<String, String>> {
+    fn transcribe_wav<'a>(&'a self, key: &'a Secret, model: &'a str, wav: Vec<u8>) -> crate::BoxFuture<'a, Result<String, TranscribeError>> {
         Box::pin(async move {
             if !TRANSCRIPTION_MODELS.contains(&model) {
-                return Err(format!("unknown MOSS transcription model: {model}"));
+                return Err(TranscribeError::UnknownModel(model.to_string()));
             }
             let moss = Moss { fetch: self.0.clone() };
             moss.transcribe_wav(key.expose(), model, wav, &Stop::default())
                 .await
-                .map_err(|e| redact(key, &e.to_string()))
+                .map_err(|e| TranscribeError::Upstream(redact(key, &e.to_string())))
         })
     }
 }

@@ -1486,7 +1486,8 @@ fn http_gateway_assigns_unique_non_empty_ulid_trace_id_on_each_request() {
     let srv = serve(recorder.clone(), "127.0.0.1:0".parse().unwrap()).unwrap();
     let token = srv.local_token().expect("local token");
 
-    let (r1, r2): (Value, Value) = v_core::rt::block_on(async {
+    let incoming = vibevalley_protocol::new_trace_id();
+    let (r1, r2, hdr_valid, r3, hdr_invalid, r4): (Value, Value, Option<String>, Value, Option<String>, Value) = v_core::rt::block_on(async {
         let r1: Value = agent()
             .post(format!("{}/api/v1/server/health/get", srv.url()))
             .header("authorization", format!("Bearer {token}"))
@@ -1507,14 +1508,41 @@ fn http_gateway_assigns_unique_non_empty_ulid_trace_id_on_each_request() {
             .json()
             .await
             .unwrap();
-        (r1, r2)
+        let resp3 = agent()
+            .post(format!("{}/api/v1/server/health/get", srv.url()))
+            .header("authorization", format!("Bearer {token}"))
+            .header("x-trace-id", &incoming)
+            .json(&json!({}))
+            .send()
+            .await
+            .unwrap();
+        let hdr3 = resp3.header("x-trace-id").map(str::to_owned);
+        let r3: Value = resp3.json().await.unwrap();
+
+        let resp4 = agent()
+            .post(format!("{}/api/v1/server/health/get", srv.url()))
+            .header("authorization", format!("Bearer {token}"))
+            .header("x-trace-id", "not-a-valid-ulid!!")
+            .json(&json!({}))
+            .send()
+            .await
+            .unwrap();
+        let hdr4 = resp4.header("x-trace-id").map(str::to_owned);
+        let r4: Value = resp4.json().await.unwrap();
+        (r1, r2, hdr3, r3, hdr4, r4)
     });
 
     let traces = recorder.traces.lock().clone();
-    assert_eq!(traces.len(), 2);
+    assert_eq!(traces.len(), 4);
     assert!(vibevalley_protocol::is_valid_trace_id(&traces[0]), "got {}", traces[0]);
     assert!(vibevalley_protocol::is_valid_trace_id(&traces[1]), "got {}", traces[1]);
     assert_ne!(traces[0], traces[1]);
     assert_eq!(r1["traceId"].as_str(), Some(traces[0].as_str()));
     assert_eq!(r2["traceId"].as_str(), Some(traces[1].as_str()));
+    assert_eq!(traces[2], incoming);
+    assert_eq!(hdr_valid.as_deref(), Some(incoming.as_str()));
+    assert_eq!(r3["traceId"].as_str(), Some(incoming.as_str()));
+    assert!(hdr_invalid.as_deref().is_some_and(vibevalley_protocol::is_valid_trace_id));
+    assert_eq!(hdr_invalid.as_deref(), r4["traceId"].as_str());
+    assert_ne!(hdr_invalid.as_deref(), Some("not-a-valid-ulid!!"));
 }

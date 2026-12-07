@@ -7,6 +7,7 @@
 //!    such as `P932-asset-code`) rendered off-thread via `v_dolly::engine::DollyEngine` straight into
 //!    `ImageSrc::rgba` pixel buffers with a bounded 96 MiB LRU frame cache.
 
+use std::fmt;
 use std::path::Path;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -25,6 +26,35 @@ const MOTION_STAGE_CACHE_MAX_BYTES: usize = 2048 * 1024;
 
 const METAL_FRAME_CACHE_CAPACITY: usize = 48;
 const METAL_FRAME_CACHE_MAX_BYTES: usize = 96 * 1024 * 1024;
+
+/// Errors returned when evaluating or rendering a Dolly motion stage frame.
+#[derive(Debug, Clone)]
+pub enum MotionStageError {
+    /// Dolly script evaluation or Metal preview engine returned an error.
+    Engine(v_dolly::DollyError),
+}
+
+impl fmt::Display for MotionStageError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Engine(err) => fmt::Display::fmt(err, f),
+        }
+    }
+}
+
+impl std::error::Error for MotionStageError {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            Self::Engine(err) => Some(err),
+        }
+    }
+}
+
+impl From<v_dolly::DollyError> for MotionStageError {
+    fn from(err: v_dolly::DollyError) -> Self {
+        Self::Engine(err)
+    }
+}
 
 /// Rendered deterministic motion stage frame from `v-dolly`.
 #[derive(Debug, Clone, PartialEq)]
@@ -136,7 +166,7 @@ fn cached_metal_frame(root: &str, revision: u32, preview_width: u32, time_secs: 
     })
 }
 
-fn render_metal_frame_sync(root: &str, revision: u32, preview_width: u32, time_secs: f64) -> Result<Arc<RenderedMetalFrame>, String> {
+fn render_metal_frame_sync(root: &str, revision: u32, preview_width: u32, time_secs: f64) -> Result<Arc<RenderedMetalFrame>, MotionStageError> {
     if let Some(hit) = cached_metal_frame(root, revision, preview_width, time_secs) {
         return Ok(hit);
     }
@@ -189,7 +219,7 @@ pub fn cached_render_motion_stage(source: &str, time_secs: f64, dark: bool) -> O
 }
 
 /// Evaluates and caches a deterministic Dolly motion frame (JSON spec or QuickJS-JIT script).
-pub fn render_motion_stage(source: &str, time_secs: f64, dark: bool) -> Result<RenderedMotionStage, String> {
+pub fn render_motion_stage(source: &str, time_secs: f64, dark: bool) -> Result<RenderedMotionStage, MotionStageError> {
     let clamped_t = if time_secs.is_finite() { time_secs.max(0.0) } else { 0.0 };
     let time_ms = (clamped_t * 1000.0).round() as i64;
     let (src_len, src_sha256) = digest_key(source);
@@ -225,7 +255,7 @@ pub fn render_motion_stage(source: &str, time_secs: f64, dark: bool) -> Result<R
                     sha256: meta.poster_sha256,
                 }
             } else {
-                return Err(script_err);
+                return Err(MotionStageError::from(script_err));
             }
         }
     };
@@ -264,7 +294,7 @@ pub fn inspect_motion_stage(source: &str, time_secs: f64, dark: bool) -> VvMotio
             width: 640.0,
             height: 220.0,
             node_count: 0,
-            error: Some(SharedString::from(err)),
+            error: Some(SharedString::from(err.to_string())),
         },
     }
 }
@@ -346,7 +376,7 @@ pub fn VvMotionStage(props: VvMotionStageProps) -> impl IntoElement {
                     }
                     Err(err) => {
                         if generation.get_untracked() == next_gen {
-                            metal_error.set(Some(SharedString::from(err)));
+                            metal_error.set(Some(SharedString::from(err.to_string())));
                         }
                     }
                 }

@@ -1,6 +1,6 @@
 use gpui::{Bounds, DevicePixels, Pixels, Window, point, size};
 
-/// Uploads the off-thread wgpu BGRA8 framebuffer into a persistent GPUI dynamic texture.
+/// Uploads the Pixelcore BGRA8 framebuffer into a persistent GPUI dynamic texture.
 #[derive(Default)]
 pub(super) struct FrameSurface {
     texture: Option<gpui::DynamicTexture>,

@@ -34,14 +34,10 @@ impl WhiteboardAssetLoader for BridgeAssetLoader {
                 "id": note_id,
                 "path": rel_path,
             });
-            let file: vibevalley_protocol::NoteFileContent = crate::hosted::call_server_typed(
-                &server,
-                vibevalley_server::CallerContext::default(),
-                "note.file.get",
-                payload,
-            )
-            .await
-            .ok()?;
+            let file: vibevalley_protocol::NoteFileContent =
+                crate::hosted::call_server_typed(&server, vibevalley_server::CallerContext::default(), "note.file.get", payload)
+                    .await
+                    .ok()?;
             match file.encoding {
                 vibevalley_protocol::NoteFileEncoding::Base64 => base64::engine::general_purpose::STANDARD.decode(file.content.trim()).ok(),
                 vibevalley_protocol::NoteFileEncoding::Utf8 => Some(file.content.into_bytes()),

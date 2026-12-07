@@ -9,8 +9,50 @@ use std::{
     sync::Arc,
     time::{Duration, Instant},
 };
+use v_core::core::fault::{ErrorClass, Reportable};
 use v_core::sync::CancellationToken;
 use v_core::sync::Mutex;
+
+#[derive(Debug, thiserror::Error)]
+pub enum CodeModeError {
+    #[error("script syntax: {0}")]
+    Syntax(String),
+    #[error("script quota exceeded: variable limit {max_vars} exceeded ({declared} declared)")]
+    VariableQuota { max_vars: usize, declared: usize },
+    #[error("script quota exceeded: {0}")]
+    QuotaExceeded(String),
+    #[error("step quota exceeded")]
+    StepQuotaExceeded,
+    #[error("phase yielded")]
+    PhaseYielded,
+    #[error("invalid sleep duration")]
+    InvalidSleepDuration,
+    #[error("virtual clock overflow")]
+    VirtualClockOverflow,
+    #[error("unknown codemode operation")]
+    UnknownOperation,
+    #[error("execution cancelled")]
+    Cancelled,
+    #[error("script timeout")]
+    Timeout,
+    #[error(transparent)]
+    Json(#[from] serde_json::Error),
+    #[error(transparent)]
+    Runtime(#[from] rquickjs::Error),
+    #[error("{0}")]
+    Script(String),
+}
+
+impl Reportable for CodeModeError {
+    fn error_class(&self) -> ErrorClass {
+        match self {
+            Self::Syntax(_) | Self::VariableQuota { .. } | Self::InvalidSleepDuration | Self::UnknownOperation | Self::Json(_) => ErrorClass::InvalidInput,
+            Self::QuotaExceeded(_) | Self::StepQuotaExceeded => ErrorClass::RateLimited,
+            Self::Cancelled | Self::Timeout | Self::PhaseYielded => ErrorClass::Unavailable,
+            Self::VirtualClockOverflow | Self::Runtime(_) | Self::Script(_) => ErrorClass::Internal,
+        }
+    }
+}
 
 struct Replay {
     id: String,
@@ -35,12 +77,12 @@ impl Replay {
         v = (v ^ (v >> 27)).wrapping_mul(0x94d049bb133111eb);
         ((v ^ (v >> 31)) >> 11) as f64 / (1u64 << 53) as f64
     }
-    fn request(&mut self, op: &str, name: String, args: &str) -> Result<String, String> {
+    fn request(&mut self, op: &str, name: String, args: &str) -> Result<String, CodeModeError> {
         if let Some(err) = &self.fatal {
-            return Err(err.clone());
+            return Err(CodeModeError::Script(err.clone()));
         }
         if self.pending.is_some() {
-            return Err("phase yielded".into());
+            return Err(CodeModeError::PhaseYielded);
         }
         match op {
             "call" => {
@@ -55,23 +97,23 @@ impl Replay {
                     }
                     .to_string());
                 }
-                let args = serde_json::from_str(args).map_err(|e| e.to_string())?;
+                let args = serde_json::from_str(args)?;
                 self.pending = Some(Outcome::Tool(key, Tool { tool_name: name, args }));
-                Err("phase yielded".into())
+                Err(CodeModeError::PhaseYielded)
             }
             "sleep" => {
-                let ms = serde_json::from_str::<i64>(args).map_err(|_| "invalid sleep duration".to_string())?;
+                let ms = serde_json::from_str::<i64>(args).map_err(|_| CodeModeError::InvalidSleepDuration)?;
                 self.sleep_seq += 1;
                 let key = format!("__cm_sleep_{}", self.sleep_seq);
                 if self.finished_sleeps.contains(&key) {
                     self.sleeps += 1;
-                    self.now = self.now.checked_add(ms).ok_or("virtual clock overflow")?;
+                    self.now = self.now.checked_add(ms).ok_or(CodeModeError::VirtualClockOverflow)?;
                     return Ok(String::new());
                 }
                 self.pending = Some(Outcome::Sleep(key, ms));
-                Err("phase yielded".into())
+                Err(CodeModeError::PhaseYielded)
             }
-            _ => Err("unknown codemode operation".into()),
+            _ => Err(CodeModeError::UnknownOperation),
         }
     }
 }
@@ -87,7 +129,7 @@ pub(super) fn execute(
     spec: &CodeModeSpec,
     records: HashMap<String, ToolRecord>,
     finished_sleeps: HashSet<String>,
-) -> Result<Outcome, String> {
+) -> Result<Outcome, CodeModeError> {
     let max_vars = bound(spec.max_vars, 256);
     let max_steps = bound(spec.max_steps, 10_000);
     let max_memory = bound(spec.max_memory_bytes, 16 << 20);
@@ -95,7 +137,7 @@ pub(super) fn execute(
     let max_output = bound(spec.max_output_bytes, 1 << 20);
     let timeout = Duration::from_millis(bound(spec.timeout_ms, 5000) as u64);
     if spec.script.len() > max_memory {
-        return Err("script quota exceeded: source size".into());
+        return Err(CodeModeError::QuotaExceeded("source size".into()));
     }
     let seed = if spec.seed == 0 { 0x9e3779b97f4a7c15 } else { spec.seed };
     let guards = Arc::new(Guards::new(&spec.script, seed));
@@ -114,9 +156,9 @@ pub(super) fn execute(
         pending: None,
         fatal: None,
     }));
-    let rt = Runtime::new().map_err(|e| e.to_string())?;
+    let rt = Runtime::new()?;
     rt.set_max_stack_size(256 * 1024);
-    let context = Context::full(&rt).map_err(|e| e.to_string())?;
+    let context = Context::full(&rt)?;
     // QuickJS accounts for built-ins and bytecode alongside allocations by the script.
     let baseline = rt.memory_usage().malloc_size.max(0) as usize;
     rt.set_memory_limit(baseline.saturating_add(max_memory).saturating_add(64 * 1024));
@@ -133,11 +175,11 @@ pub(super) fn execute(
         s.pending.is_some() || s.fatal.is_some()
     })));
 
-    let value = context.with(|ctx| -> Result<Value, String> {
+    let value = context.with(|ctx| -> Result<Value, CodeModeError> {
         let eval = || -> rquickjs::Result<Value> {
             let s = state.clone();
             let host = Function::new(ctx.clone(), move |ctx: Ctx<'_>, op: String, name: String, args: String| {
-                s.lock().request(&op, name, &args).map_err(|e| Exception::throw_message(&ctx, &e))
+                s.lock().request(&op, name, &args).map_err(|e| Exception::throw_message(&ctx, &e.to_string()))
             })?;
             let s = state.clone();
             let clock = Function::new(ctx.clone(), move || s.lock().now as f64)?;
@@ -168,7 +210,7 @@ pub(super) fn execute(
                 if body.len() > max_memory {
                     return Err(Exception::throw_message(&ctx, "script quota exceeded: source size"));
                 }
-                compile(&body, &names, max_vars).map_err(|e| Exception::throw_syntax(&ctx, &e))
+                compile(&body, &names, max_vars).map_err(|e| Exception::throw_syntax(&ctx, &e.to_string()))
             })?;
             let init: Function = ctx.eval(include_str!("context.js"))?;
             let limits = ctx.json_parse(
@@ -187,9 +229,9 @@ pub(super) fn execute(
             let msg = e.to_string();
             let lower = msg.to_lowercase();
             if lower.contains("out of memory") || lower.contains("stack overflow") || lower.contains("maximum call stack") || lower.contains("allocation") {
-                format!("script quota exceeded: {msg}")
+                CodeModeError::QuotaExceeded(msg)
             } else {
-                msg
+                CodeModeError::Script(msg)
             }
         })
     });
@@ -199,7 +241,12 @@ pub(super) fn execute(
         return Ok(pending);
     }
     if let Some(err) = s.fatal.take() {
-        return Err(err);
+        return Err(match err.as_str() {
+            "execution cancelled" => CodeModeError::Cancelled,
+            "script timeout" => CodeModeError::Timeout,
+            "step quota exceeded" => CodeModeError::StepQuotaExceeded,
+            _ => CodeModeError::Script(err),
+        });
     }
     Ok(Outcome::Complete(CodeModeResult {
         value: value?,

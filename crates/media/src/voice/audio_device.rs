@@ -3,6 +3,36 @@
 use std::any::Any;
 use std::sync::{Arc, OnceLock};
 
+use v_core::core::fault::{ErrorClass, Reportable};
+
+/// Error returned by platform audio device operations and PCM format validation.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+pub enum AudioDeviceError {
+    #[error("PCM requires 8000–192000 Hz, mono or stereo signed 16-bit little-endian samples")]
+    InvalidPcmFormat,
+    #[error("platform audio host is not installed")]
+    HostNotInstalled,
+    #[error("the audio output device stopped")]
+    OutputStopped,
+    #[error("{0}")]
+    Device(String),
+}
+
+impl AudioDeviceError {
+    pub fn device(message: impl Into<String>) -> Self {
+        Self::Device(message.into())
+    }
+}
+
+impl Reportable for AudioDeviceError {
+    fn error_class(&self) -> ErrorClass {
+        match self {
+            Self::InvalidPcmFormat => ErrorClass::InvalidInput,
+            Self::HostNotInstalled | Self::OutputStopped | Self::Device(_) => ErrorClass::Unavailable,
+        }
+    }
+}
+
 /// Type-erased RAII lease returned by a platform audio backend (capture, output, or full-duplex call).
 pub type AudioLease = Box<dyn Any + Send + Sync>;
 
@@ -13,9 +43,9 @@ pub struct PcmFormat {
 }
 
 impl PcmFormat {
-    pub fn validate(&self) -> Result<(), String> {
+    pub fn validate(&self) -> Result<(), AudioDeviceError> {
         if !(8_000..=192_000).contains(&self.sample_rate) || !(1..=2).contains(&self.channels) {
-            return Err("PCM requires 8000–192000 Hz, mono or stereo signed 16-bit little-endian samples".into());
+            return Err(AudioDeviceError::InvalidPcmFormat);
         }
         Ok(())
     }
@@ -49,18 +79,18 @@ pub fn pcm16_rms_level(bytes: &[u8]) -> f64 {
 
 /// Platform audio I/O backend implemented by `apps/mac` (CoreAudio) and future mobile shells.
 pub trait VoiceAudioHost: Send + Sync + 'static {
-    fn reserve_output(&self) -> Result<AudioLease, String>;
-    fn reserve_capture(&self) -> Result<AudioLease, String>;
-    fn reserve_for_call(&self) -> Result<AudioLease, String>;
+    fn reserve_output(&self) -> Result<AudioLease, AudioDeviceError>;
+    fn reserve_capture(&self) -> Result<AudioLease, AudioDeviceError>;
+    fn reserve_for_call(&self) -> Result<AudioLease, AudioDeviceError>;
     fn output_reserved(&self) -> bool;
     fn capture_reserved(&self) -> bool;
-    fn start_pcm(&self, format: PcmFormat) -> Result<(), String>;
-    fn append_bytes(&self, bytes: &[u8]) -> Result<(), String>;
+    fn start_pcm(&self, format: PcmFormat) -> Result<(), AudioDeviceError>;
+    fn append_bytes(&self, bytes: &[u8]) -> Result<(), AudioDeviceError>;
     fn queued_seconds(&self) -> f64;
     fn completed_frames(&self) -> u64;
     fn stop_output(&self);
-    fn capture_start(&self) -> Result<(), String>;
-    fn capture_read(&self) -> Result<Vec<u8>, String>;
+    fn capture_start(&self) -> Result<(), AudioDeviceError>;
+    fn capture_read(&self) -> Result<Vec<u8>, AudioDeviceError>;
     fn capture_stop(&self);
 }
 
@@ -71,8 +101,8 @@ pub fn install_audio_host(host: Arc<dyn VoiceAudioHost>) {
     let _ = AUDIO_HOST.set(host);
 }
 
-pub(crate) fn audio_host() -> Result<&'static Arc<dyn VoiceAudioHost>, String> {
-    AUDIO_HOST.get().ok_or_else(|| "platform audio host is not installed".to_owned())
+pub(crate) fn audio_host() -> Result<&'static Arc<dyn VoiceAudioHost>, AudioDeviceError> {
+    AUDIO_HOST.get().ok_or(AudioDeviceError::HostNotInstalled)
 }
 
 pub(crate) fn output_reserved() -> bool {

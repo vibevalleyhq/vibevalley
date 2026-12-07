@@ -346,7 +346,7 @@ impl SceneDocument {
             return;
         }
         let enabled = {
-            let n = self.node(id).unwrap();
+            let n = self.node(id).expect("invariant: layout node id exists");
             if n.kind.has_prop(Prop::Layout) {
                 n.values[Prop::Layout as usize]
                     .as_ref()
@@ -356,10 +356,10 @@ impl SceneDocument {
                 parent_layout_enabled
             }
         };
-        let text_style = parent_text_style.applying(self.node(id).unwrap());
+        let text_style = parent_text_style.applying(self.node(id).expect("invariant: layout node id exists"));
 
         if forced.is_none() && kind == NodeKind::Txt {
-            let n = self.node(id).unwrap();
+            let n = self.node(id).expect("invariant: layout node id exists");
             if n.values[Prop::MinWidth as usize].is_none()
                 && n.values[Prop::MinHeight as usize].is_none()
                 && n.values[Prop::MaxWidth as usize].is_none()
@@ -407,7 +407,7 @@ impl SceneDocument {
 
         if forced.is_none() && kind != NodeKind::Txt && kind != NodeKind::Img && kind.has_prop(Prop::Width) {
             let can_fast = {
-                let n = self.node(id).unwrap();
+                let n = self.node(id).expect("invariant: layout node id exists");
                 n.values[Prop::MinWidth as usize].is_none()
                     && n.values[Prop::MinHeight as usize].is_none()
                     && n.values[Prop::MaxWidth as usize].is_none()
@@ -415,7 +415,7 @@ impl SceneDocument {
                     && (n.children.is_empty() || !enabled || !self.has_layout_children(&n.children))
             };
             if can_fast {
-                let n = self.node(id).unwrap();
+                let n = self.node(id).expect("invariant: layout node id exists");
                 let (pad_h, pad_v) = if let Some(pv) = &n.values[Prop::Padding as usize] {
                     let p = pv.as_edges();
                     ((p[3] as f32) + (p[1] as f32), (p[0] as f32) + (p[2] as f32))
@@ -587,7 +587,7 @@ impl SceneDocument {
         if self.node(i).is_some_and(|n| n.shape_dirty) {
             self.refresh_shape(i);
         }
-        let n = self.node(i).unwrap();
+        let n = self.node(i).expect("invariant: layout node id exists");
         let kind = n.kind;
         let text_style = parent_text_style.applying(n);
         let mut style = self.taffy_style(n, enabled);
@@ -629,9 +629,9 @@ impl SceneDocument {
         let mut text_spec: Option<TextSpec> = None;
         let t = if enabled && kind.has_prop(Prop::Layout) && kind != NodeKind::Txt && (kind != NodeKind::Img || !flow_children.is_empty()) {
             if kind == NodeKind::Img {
-                let src = self.node_value(self.node(i).unwrap(), Prop::Src);
+                let src = self.node_value(self.node(i).expect("invariant: layout node id exists"), Prop::Src);
                 if let Some((iw, ih)) = self.call_image_cb(src.as_str()) {
-                    let n = self.node(i).unwrap();
+                    let n = self.node(i).expect("invariant: layout node id exists");
                     if matches!(self.node_value(n, Prop::Width).as_length(), SceneLength::Auto)
                         && matches!(self.node_value(n, Prop::Height).as_length(), SceneLength::Auto)
                     {
@@ -649,24 +649,26 @@ impl SceneDocument {
                 .into_iter()
                 .map(|c| self.build_taffy(pass, c, None, None, true, &text_style))
                 .collect();
-            pass.tree.new_with_children(style, &child_ids).unwrap()
+            pass.tree.new_with_children(style, &child_ids).expect("invariant: taffy new_with_children")
         } else {
             match kind {
                 NodeKind::Txt => {
                     let spec = self.resolve_text_spec(i, &text_style);
                     let leaf = SceneLeaf::Text(i, spec.clone());
                     text_spec = Some(spec);
-                    pass.tree.new_leaf_with_context(style, leaf).unwrap()
+                    pass.tree.new_leaf_with_context(style, leaf).expect("invariant: taffy new_leaf_with_context")
                 }
                 NodeKind::Img => {
-                    let src = self.node_value(self.node(i).unwrap(), Prop::Src);
+                    let src = self.node_value(self.node(i).expect("invariant: layout node id exists"), Prop::Src);
                     let (w, h) = self.call_image_cb(src.as_str()).unwrap_or((0.0, 0.0));
                     if w > 0.0 && h > 0.0 {
                         style.aspect_ratio = Some((w / h) as f32);
                     }
-                    pass.tree.new_leaf_with_context(style, SceneLeaf::Natural { width: w, height: h }).unwrap()
+                    pass.tree
+                        .new_leaf_with_context(style, SceneLeaf::Natural { width: w, height: h })
+                        .expect("invariant: taffy new_leaf_with_context")
                 }
-                _ => pass.tree.new_leaf(style).unwrap(),
+                _ => pass.tree.new_leaf(style).expect("invariant: taffy new_leaf"),
             }
         };
         pass.placed.push((i, t, text_spec));
@@ -929,7 +931,7 @@ impl SceneDocument {
     }
 
     pub fn resolve_text_spec(&self, i: usize, own_style: &InheritedTextStyle) -> TextSpec {
-        let n = self.node(i).unwrap();
+        let n = self.node(i).expect("invariant: layout node id exists");
         let wraps = own_style.text_wrap == 1;
         let preserves = own_style.text_wrap == 2;
         if n.children.is_empty() {
@@ -948,7 +950,7 @@ impl SceneDocument {
             let normalized = if preserves || !needs_inline_normalization(raw) {
                 raw.to_string()
             } else {
-                normalize_inline_texts(&[raw.to_string()]).into_iter().next().unwrap()
+                normalize_inline_texts(&[raw.to_string()]).into_iter().next().unwrap_or_default()
             };
             if normalized.is_empty() {
                 return TextSpec {

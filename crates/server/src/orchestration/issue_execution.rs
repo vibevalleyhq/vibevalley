@@ -172,7 +172,7 @@ pub(crate) async fn dispatch_auto_reviews(board: &Board, runtime: &Runtime) {
         };
         if let Err(e) = runtime.session_engine().hire_readonly(hire, RunMode::ReadOnlyReview).await {
             save_auto_review(board, &fresh.id, &previous_doc).await;
-            eprintln!("vibevalley: auto-reviewer dispatch for #{}: {e}", fresh.number);
+            tracing::warn!(issue_id = %fresh.id, issue_number = fresh.number, error = %e, "auto-reviewer dispatch failed");
         }
     }
 }

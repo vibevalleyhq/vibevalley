@@ -1,12 +1,72 @@
 use std::collections::HashMap;
+use std::fmt;
 use std::path::Path;
 use std::sync::{Arc, OnceLock};
 
 use v_core::sync::Mutex;
+use vibevalley_media::voice::AudioDeviceError;
 
-use crate::platform::audio_ffi;
+use crate::platform::audio_ffi::{self, AudioFfiError};
 
 pub use vibevalley_protocol::HostSoundName as SoundName;
+
+#[derive(Debug)]
+pub enum AudioError {
+    WorkerStopped,
+    CaptureAlreadyActive,
+    OutputReservedByCall,
+    InvalidPosition,
+    InvalidFilePath,
+    CaptureOverflow,
+    Device(AudioDeviceError),
+    Ffi(AudioFfiError),
+}
+
+impl fmt::Display for AudioError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::WorkerStopped => f.write_str("audio worker stopped"),
+            Self::CaptureAlreadyActive => f.write_str("microphone capture is already active"),
+            Self::OutputReservedByCall => f.write_str("audio is already reserved by a call"),
+            Self::InvalidPosition => f.write_str("audio position must be finite and non-negative"),
+            Self::InvalidFilePath => f.write_str("audio requires an absolute path to a regular file"),
+            Self::CaptureOverflow => f.write_str("microphone audio overflowed or its format changed"),
+            Self::Device(err) => write!(f, "{err}"),
+            Self::Ffi(err) => write!(f, "{err}"),
+        }
+    }
+}
+
+impl std::error::Error for AudioError {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            Self::Device(err) => Some(err),
+            Self::Ffi(err) => Some(err),
+            _ => None,
+        }
+    }
+}
+
+impl From<AudioDeviceError> for AudioError {
+    fn from(err: AudioDeviceError) -> Self {
+        Self::Device(err)
+    }
+}
+
+impl From<AudioFfiError> for AudioError {
+    fn from(err: AudioFfiError) -> Self {
+        Self::Ffi(err)
+    }
+}
+
+impl From<AudioError> for AudioDeviceError {
+    fn from(err: AudioError) -> Self {
+        match err {
+            AudioError::Device(inner) => inner,
+            other => AudioDeviceError::device(other.to_string()),
+        }
+    }
+}
 
 v_core::mirror_enum!(
     fn to_ui_sound(SoundName) -> v_audio::synth::UiSound {
@@ -58,36 +118,36 @@ pub struct CallAudio {
     _output: OutputAudio,
 }
 
-fn flush_worker() -> Result<(), String> {
+fn flush_worker() -> Result<(), AudioError> {
     let (sent, received) = std::sync::mpsc::sync_channel(1);
     worker()
         .send(Box::new(move || {
             let _ = sent.send(());
         }))
-        .map_err(|_| "audio worker stopped")?;
-    received.recv().map_err(|_| "audio worker stopped")?;
+        .map_err(|_| AudioError::WorkerStopped)?;
+    received.recv().map_err(|_| AudioError::WorkerStopped)?;
     Ok(())
 }
 
-pub fn reserve_capture() -> Result<CaptureAudio, String> {
+pub fn reserve_capture() -> Result<CaptureAudio, AudioError> {
     use std::sync::atomic::Ordering;
     if CAPTURE_RESERVED.swap(true, Ordering::AcqRel) {
-        return Err("microphone capture is already active".into());
+        return Err(AudioError::CaptureAlreadyActive);
     }
     Ok(CaptureAudio)
 }
 
-pub fn reserve_output() -> Result<OutputAudio, String> {
+pub fn reserve_output() -> Result<OutputAudio, AudioError> {
     use std::sync::atomic::Ordering;
     if OUTPUT_RESERVED.swap(true, Ordering::AcqRel) {
-        return Err("audio is already reserved by a call".into());
+        return Err(AudioError::OutputReservedByCall);
     }
     let lease = OutputAudio;
     flush_worker()?;
     Ok(lease)
 }
 
-pub fn reserve_for_call() -> Result<CallAudio, String> {
+pub fn reserve_for_call() -> Result<CallAudio, AudioError> {
     let _output = reserve_output()?;
     let _capture = reserve_capture()?;
     Ok(CallAudio { _capture, _output })
@@ -105,7 +165,7 @@ pub use vibevalley_media::voice::PcmFormat;
 #[cfg(test)]
 pub use vibevalley_media::voice::pcm16_rms_level;
 
-pub fn dispatch<O: vibevalley_protocol::Op>(reply: crate::platform::host::types::Replier, run: impl FnOnce() -> Result<O::Result, String> + Send + 'static)
+pub fn dispatch<O: vibevalley_protocol::Op>(reply: crate::platform::host::types::Replier, run: impl FnOnce() -> Result<O::Result, AudioError> + Send + 'static)
 where
     O::Result: 'static,
 {
@@ -113,16 +173,15 @@ where
     let answer = reply.clone();
     if worker()
         .try_send(Box::new(move || {
-            answer.send(
-                match if OUTPUT_RESERVED.load(std::sync::atomic::Ordering::Acquire) {
-                    Err("audio is reserved by the voice call".into())
-                } else {
-                    run()
-                } {
+            let envelope = if OUTPUT_RESERVED.load(std::sync::atomic::Ordering::Acquire) {
+                refusal(BizCode::InvalidInput, "audio is reserved by the voice call")
+            } else {
+                match run() {
                     Ok(value) => Envelope::answer::<O>(value),
-                    Err(error) => refusal(BizCode::InvalidInput, error),
-                },
-            )
+                    Err(error) => refusal(BizCode::InvalidInput, error.to_string()),
+                }
+            };
+            answer.send(envelope);
         }))
         .is_err()
     {
@@ -151,16 +210,20 @@ pub struct Playback {
 struct CoreAudioVoiceHost;
 
 impl vibevalley_media::voice::VoiceAudioHost for CoreAudioVoiceHost {
-    fn reserve_output(&self) -> Result<vibevalley_media::voice::AudioLease, String> {
-        reserve_output().map(|l| Box::new(l) as vibevalley_media::voice::AudioLease)
+    fn reserve_output(&self) -> Result<vibevalley_media::voice::AudioLease, AudioDeviceError> {
+        reserve_output().map(|l| Box::new(l) as vibevalley_media::voice::AudioLease).map_err(Into::into)
     }
 
-    fn reserve_capture(&self) -> Result<vibevalley_media::voice::AudioLease, String> {
-        reserve_capture().map(|l| Box::new(l) as vibevalley_media::voice::AudioLease)
+    fn reserve_capture(&self) -> Result<vibevalley_media::voice::AudioLease, AudioDeviceError> {
+        reserve_capture()
+            .map(|l| Box::new(l) as vibevalley_media::voice::AudioLease)
+            .map_err(Into::into)
     }
 
-    fn reserve_for_call(&self) -> Result<vibevalley_media::voice::AudioLease, String> {
-        reserve_for_call().map(|l| Box::new(l) as vibevalley_media::voice::AudioLease)
+    fn reserve_for_call(&self) -> Result<vibevalley_media::voice::AudioLease, AudioDeviceError> {
+        reserve_for_call()
+            .map(|l| Box::new(l) as vibevalley_media::voice::AudioLease)
+            .map_err(Into::into)
     }
 
     fn output_reserved(&self) -> bool {
@@ -171,12 +234,12 @@ impl vibevalley_media::voice::VoiceAudioHost for CoreAudioVoiceHost {
         capture_reserved()
     }
 
-    fn start_pcm(&self, format: PcmFormat) -> Result<(), String> {
-        start_pcm(format)
+    fn start_pcm(&self, format: PcmFormat) -> Result<(), AudioDeviceError> {
+        start_pcm(format).map_err(Into::into)
     }
 
-    fn append_bytes(&self, bytes: &[u8]) -> Result<(), String> {
-        append_bytes(bytes)
+    fn append_bytes(&self, bytes: &[u8]) -> Result<(), AudioDeviceError> {
+        append_bytes(bytes).map_err(Into::into)
     }
 
     fn queued_seconds(&self) -> f64 {
@@ -191,12 +254,12 @@ impl vibevalley_media::voice::VoiceAudioHost for CoreAudioVoiceHost {
         stop();
     }
 
-    fn capture_start(&self) -> Result<(), String> {
-        capture_start()
+    fn capture_start(&self) -> Result<(), AudioDeviceError> {
+        capture_start().map_err(Into::into)
     }
 
-    fn capture_read(&self) -> Result<Vec<u8>, String> {
-        capture_read()
+    fn capture_read(&self) -> Result<Vec<u8>, AudioDeviceError> {
+        capture_read().map_err(Into::into)
     }
 
     fn capture_stop(&self) {
@@ -208,20 +271,21 @@ pub fn install_voice_audio_host() {
     vibevalley_media::voice::install_audio_host(Arc::new(CoreAudioVoiceHost));
 }
 
-pub(super) fn position(seconds: f64) -> Result<f64, String> {
+pub(super) fn position(seconds: f64) -> Result<f64, AudioError> {
     if seconds.is_finite() && seconds >= 0.0 {
         Ok(seconds)
     } else {
-        Err("audio position must be finite and non-negative".into())
+        Err(AudioError::InvalidPosition)
     }
 }
 
-pub fn play(path: &Path, seconds: f64) -> Result<(), String> {
+pub fn play(path: &Path, seconds: f64) -> Result<(), AudioError> {
     let seconds = position(seconds)?;
     if !path.is_absolute() || !path.is_file() {
-        return Err("audio requires an absolute path to a regular file".into());
+        return Err(AudioError::InvalidFilePath);
     }
-    audio_ffi::play_file(path, seconds)
+    audio_ffi::play_file(path, seconds)?;
+    Ok(())
 }
 
 pub fn state() -> Playback {
@@ -233,28 +297,31 @@ pub fn stop() {
     audio_ffi::stop();
 }
 
-pub fn start_pcm(format: PcmFormat) -> Result<(), String> {
+pub fn start_pcm(format: PcmFormat) -> Result<(), AudioError> {
     format.validate()?;
-    audio_ffi::pcm_start(format.sample_rate, format.channels)
+    audio_ffi::pcm_start(format.sample_rate, format.channels)?;
+    Ok(())
 }
 
-pub fn append_bytes(bytes: &[u8]) -> Result<(), String> {
-    audio_ffi::pcm_append(bytes)
+pub fn append_bytes(bytes: &[u8]) -> Result<(), AudioError> {
+    audio_ffi::pcm_append(bytes)?;
+    Ok(())
 }
 
 pub fn completed_frames() -> u64 {
     audio_ffi::pcm_completed_frames()
 }
 
-pub fn capture_start() -> Result<(), String> {
-    audio_ffi::capture_start()
+pub fn capture_start() -> Result<(), AudioError> {
+    audio_ffi::capture_start()?;
+    Ok(())
 }
 
-pub fn capture_read() -> Result<Vec<u8>, String> {
+pub fn capture_read() -> Result<Vec<u8>, AudioError> {
     let mut bytes = vec![0; 640 * 10];
     let read = audio_ffi::capture_read(&mut bytes);
     if read < 0 {
-        return Err("microphone audio overflowed or its format changed".into());
+        return Err(AudioError::CaptureOverflow);
     }
     bytes.truncate(read as usize);
     Ok(bytes)
@@ -265,9 +332,10 @@ pub fn capture_stop() {
 }
 
 /// Plays a named synthesized UI sound from the in-memory WAV cache without disk I/O.
-pub fn play_sound(name: SoundName) -> Result<(), String> {
+pub fn play_sound(name: SoundName) -> Result<(), AudioError> {
     let bytes = cached_sound_wav(name);
-    audio_ffi::play_data(&bytes)
+    audio_ffi::play_data(&bytes)?;
+    Ok(())
 }
 
 pub(super) fn cached_sound_wav(name: SoundName) -> Arc<[u8]> {

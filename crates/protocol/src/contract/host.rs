@@ -1603,15 +1603,25 @@ impl HostOp {
         }
     }
 
-    pub fn from_wire(op: &str, payload: serde_json::Value) -> Result<Self, String> {
+    pub fn from_wire(op: &str, payload: serde_json::Value) -> Result<Self, HostOpDecodeError> {
         let expect_empty = |v: &serde_json::Value| match v {
             serde_json::Value::Null => Ok(()),
             serde_json::Value::Object(map) if map.is_empty() => Ok(()),
-            _ => Err(format!("{op} takes no payload")),
+            _ => Err(HostOpDecodeError::UnexpectedPayload { op: op.to_string() }),
         };
         let optional_object = |v: serde_json::Value| {
             if v.is_null() { serde_json::Value::Object(serde_json::Map::new()) } else { v }
         };
+        fn decode<T: serde::de::DeserializeOwned>(label: &'static str, value: serde_json::Value, wrap: fn(T) -> HostOp) -> Result<HostOp, HostOpDecodeError> {
+            serde_json::from_value(value).map(wrap).map_err(|e| HostOpDecodeError::InvalidPayload {
+                message: if label.is_empty() { e.to_string() } else { format!("{label}: {e}") },
+            })
+        }
+        fn decode_msg<T: serde::de::DeserializeOwned>(msg: &'static str, value: serde_json::Value, wrap: fn(T) -> HostOp) -> Result<HostOp, HostOpDecodeError> {
+            serde_json::from_value(value)
+                .map(wrap)
+                .map_err(|_| HostOpDecodeError::InvalidPayload { message: msg.to_string() })
+        }
         match op {
             "host.info" => expect_empty(&payload).map(|()| HostOp::Info),
             "host.updateState" => expect_empty(&payload).map(|()| HostOp::UpdateState),
@@ -1621,116 +1631,78 @@ impl HostOp {
             "host.cliInstall" => expect_empty(&payload).map(|()| HostOp::CliInstall),
             "host.cliRemove" => expect_empty(&payload).map(|()| HostOp::CliRemove),
             "host.cliReplace" => expect_empty(&payload).map(|()| HostOp::CliReplace),
-            "host.font" => serde_json::from_value(optional_object(payload))
-                .map(HostOp::Font)
-                .map_err(|e| format!("font: {e}")),
-            "host.notify" => serde_json::from_value(optional_object(payload))
-                .map(HostOp::Notify)
-                .map_err(|e| format!("notify: {e}")),
-            "host.tray" => serde_json::from_value(payload).map(HostOp::Tray).map_err(|e| e.to_string()),
-            "host.locale" => serde_json::from_value(payload)
-                .map(HostOp::Locale)
-                .map_err(|_| "locale is zh or en".to_string()),
-            "host.reveal" => serde_json::from_value(payload)
-                .map(HostOp::Reveal)
-                .map_err(|_| "reveal takes an absolute path".to_string()),
-            "host.theme" => serde_json::from_value(payload)
-                .map(HostOp::Theme)
-                .map_err(|_| "theme is light, dark or system".to_string()),
-            "host.motion" => serde_json::from_value(payload)
-                .map(HostOp::Motion)
-                .map_err(|_| "motion is off, on or system".to_string()),
-            "host.island" => serde_json::from_value(payload).map(HostOp::Island).map_err(|e| format!("island: {e}")),
-            "host.openTerminal" => serde_json::from_value(payload)
-                .map(HostOp::OpenTerminal)
-                .map_err(|e| format!("openTerminal: {e}")),
-            "host.openUrl" => serde_json::from_value(payload).map(HostOp::OpenUrl).map_err(|e| format!("openUrl: {e}")),
-            "host.openFile" => serde_json::from_value(payload).map(HostOp::OpenFile).map_err(|e| format!("openFile: {e}")),
+            "host.font" => decode("font", optional_object(payload), HostOp::Font),
+            "host.notify" => decode("notify", optional_object(payload), HostOp::Notify),
+            "host.tray" => decode("", payload, HostOp::Tray),
+            "host.locale" => decode_msg("locale is zh or en", payload, HostOp::Locale),
+            "host.reveal" => decode_msg("reveal takes an absolute path", payload, HostOp::Reveal),
+            "host.theme" => decode_msg("theme is light, dark or system", payload, HostOp::Theme),
+            "host.motion" => decode_msg("motion is off, on or system", payload, HostOp::Motion),
+            "host.island" => decode("island", payload, HostOp::Island),
+            "host.openTerminal" => decode("openTerminal", payload, HostOp::OpenTerminal),
+            "host.openUrl" => decode("openUrl", payload, HostOp::OpenUrl),
+            "host.openFile" => decode("openFile", payload, HostOp::OpenFile),
             "host.pickFile" => expect_empty(&payload).map(|()| HostOp::PickFile),
             "host.pickFolder" => expect_empty(&payload).map(|()| HostOp::PickFolder),
-            "host.saveFile" => serde_json::from_value(payload).map(HostOp::SaveFile).map_err(|e| format!("saveFile: {e}")),
-            "host.speechState" => serde_json::from_value(optional_object(payload))
-                .map(HostOp::SpeechState)
-                .map_err(|e| format!("speechState: {e}")),
-            "host.speechStart" => serde_json::from_value(optional_object(payload))
-                .map(HostOp::SpeechStart)
-                .map_err(|e| format!("speechStart: {e}")),
-            "host.speechStop" => serde_json::from_value(optional_object(payload))
-                .map(HostOp::SpeechStop)
-                .map_err(|e| format!("speechStop: {e}")),
-            "host.asrState" => serde_json::from_value(optional_object(payload))
-                .map(HostOp::AsrState)
-                .map_err(|e| format!("asrState: {e}")),
-            "host.asrStart" => serde_json::from_value(optional_object(payload))
-                .map(HostOp::AsrStart)
-                .map_err(|e| format!("asrStart: {e}")),
-            "host.asrStop" => serde_json::from_value(optional_object(payload))
-                .map(HostOp::AsrStop)
-                .map_err(|e| format!("asrStop: {e}")),
-            "host.voiceState" => serde_json::from_value(optional_object(payload))
-                .map(HostOp::VoiceState)
-                .map_err(|e| format!("voiceState: {e}")),
-            "host.voiceStart" => serde_json::from_value(optional_object(payload))
-                .map(HostOp::VoiceStart)
-                .map_err(|e| format!("voiceStart: {e}")),
-            "host.voiceStop" => serde_json::from_value(optional_object(payload))
-                .map(HostOp::VoiceStop)
-                .map_err(|e| format!("voiceStop: {e}")),
-            "host.voiceMute" => serde_json::from_value(payload)
-                .map(HostOp::VoiceMute)
-                .map_err(|_| "voiceMute requires a boolean muted value".to_string()),
-            "host.playAudio" => serde_json::from_value(payload)
-                .map(HostOp::PlayAudio)
-                .map_err(|_| "playAudio requires a file path".to_string()),
-            "host.playSound" => serde_json::from_value(payload).map(HostOp::PlaySound).map_err(|e| format!("playSound: {e}")),
+            "host.saveFile" => decode("saveFile", payload, HostOp::SaveFile),
+            "host.speechState" => decode("speechState", optional_object(payload), HostOp::SpeechState),
+            "host.speechStart" => decode("speechStart", optional_object(payload), HostOp::SpeechStart),
+            "host.speechStop" => decode("speechStop", optional_object(payload), HostOp::SpeechStop),
+            "host.asrState" => decode("asrState", optional_object(payload), HostOp::AsrState),
+            "host.asrStart" => decode("asrStart", optional_object(payload), HostOp::AsrStart),
+            "host.asrStop" => decode("asrStop", optional_object(payload), HostOp::AsrStop),
+            "host.voiceState" => decode("voiceState", optional_object(payload), HostOp::VoiceState),
+            "host.voiceStart" => decode("voiceStart", optional_object(payload), HostOp::VoiceStart),
+            "host.voiceStop" => decode("voiceStop", optional_object(payload), HostOp::VoiceStop),
+            "host.voiceMute" => decode_msg("voiceMute requires a boolean muted value", payload, HostOp::VoiceMute),
+            "host.playAudio" => decode_msg("playAudio requires a file path", payload, HostOp::PlayAudio),
+            "host.playSound" => decode("playSound", payload, HostOp::PlaySound),
             "host.stopAudio" => expect_empty(&payload).map(|()| HostOp::StopAudio),
-            "host.readFile" => serde_json::from_value(payload).map(HostOp::ReadFile).map_err(|e| format!("readFile: {e}")),
+            "host.readFile" => decode("readFile", payload, HostOp::ReadFile),
             "host.assetsDir" => expect_empty(&payload).map(|()| HostOp::AssetsDir),
-            "host.sha256" => serde_json::from_value(payload).map(HostOp::Sha256).map_err(|e| format!("sha256: {e}")),
-            "host.randomBytes" => serde_json::from_value(payload)
-                .map(HostOp::RandomBytes)
-                .map_err(|e| format!("randomBytes: {e}")),
-            "host.qr" => serde_json::from_value(payload).map(HostOp::Qr).map_err(|e| format!("qr: {e}")),
+            "host.sha256" => decode("sha256", payload, HostOp::Sha256),
+            "host.randomBytes" => decode("randomBytes", payload, HostOp::RandomBytes),
+            "host.qr" => decode("qr", payload, HostOp::Qr),
             "host.appletList" => expect_empty(&payload).map(|()| HostOp::AppletList),
-            "host.appletInstall" => serde_json::from_value(payload)
-                .map(HostOp::AppletInstall)
-                .map_err(|e| format!("appletInstall: {e}")),
-            "host.appletUninstall" => serde_json::from_value(payload)
-                .map(HostOp::AppletUninstall)
-                .map_err(|e| format!("appletUninstall: {e}")),
-            "host.appletOpen" => serde_json::from_value(payload).map(HostOp::AppletOpen).map_err(|e| format!("appletOpen: {e}")),
-            "host.captureWebView" => serde_json::from_value(optional_object(payload))
-                .map(HostOp::CaptureWebView)
-                .map_err(|e| format!("captureWebView: {e}")),
-            "host.vdpDiscover" => serde_json::from_value(optional_object(payload))
-                .map(HostOp::VdpDiscover)
-                .map_err(|e| format!("vdpDiscover: {e}")),
-            "host.vdpCall" => serde_json::from_value(payload).map(HostOp::VdpCall).map_err(|e| format!("vdpCall: {e}")),
-            "host.codeCommitFiles" => serde_json::from_value(payload)
-                .map(HostOp::CodeCommitFiles)
-                .map_err(|e| format!("codeCommitFiles: {e}")),
-            "host.codeSearchFiles" => serde_json::from_value(payload)
-                .map(HostOp::CodeSearchFiles)
-                .map_err(|e| format!("codeSearchFiles: {e}")),
+            "host.appletInstall" => decode("appletInstall", payload, HostOp::AppletInstall),
+            "host.appletUninstall" => decode("appletUninstall", payload, HostOp::AppletUninstall),
+            "host.appletOpen" => decode("appletOpen", payload, HostOp::AppletOpen),
+            "host.captureWebView" => decode("captureWebView", optional_object(payload), HostOp::CaptureWebView),
+            "host.vdpDiscover" => decode("vdpDiscover", optional_object(payload), HostOp::VdpDiscover),
+            "host.vdpCall" => decode("vdpCall", payload, HostOp::VdpCall),
+            "host.codeCommitFiles" => decode("codeCommitFiles", payload, HostOp::CodeCommitFiles),
+            "host.codeSearchFiles" => decode("codeSearchFiles", payload, HostOp::CodeSearchFiles),
             "host.videoDefaultRoot" => expect_empty(&payload).map(|()| HostOp::VideoDefaultRoot),
-            "host.videoScan" => serde_json::from_value(payload).map(HostOp::VideoScan).map_err(|e| format!("videoScan: {e}")),
-            "host.videoInit" => serde_json::from_value(payload).map(HostOp::VideoInit).map_err(|e| format!("videoInit: {e}")),
-            "host.videoReadFile" => serde_json::from_value(payload)
-                .map(HostOp::VideoReadFile)
-                .map_err(|e| format!("videoReadFile: {e}")),
-            "host.videoWriteFile" => serde_json::from_value(payload)
-                .map(HostOp::VideoWriteFile)
-                .map_err(|e| format!("videoWriteFile: {e}")),
-            "host.videoExportFrame" => serde_json::from_value(payload)
-                .map(HostOp::VideoExportFrame)
-                .map_err(|e| format!("videoExportFrame: {e}")),
-            "host.videoExportMp4" => serde_json::from_value(payload)
-                .map(HostOp::VideoExportMp4)
-                .map_err(|e| format!("videoExportMp4: {e}")),
-            other => Err(format!("the host has no op {other}")),
+            "host.videoScan" => decode("videoScan", payload, HostOp::VideoScan),
+            "host.videoInit" => decode("videoInit", payload, HostOp::VideoInit),
+            "host.videoReadFile" => decode("videoReadFile", payload, HostOp::VideoReadFile),
+            "host.videoWriteFile" => decode("videoWriteFile", payload, HostOp::VideoWriteFile),
+            "host.videoExportFrame" => decode("videoExportFrame", payload, HostOp::VideoExportFrame),
+            "host.videoExportMp4" => decode("videoExportMp4", payload, HostOp::VideoExportMp4),
+            other => Err(HostOpDecodeError::UnknownOp(other.to_string())),
         }
     }
 }
+
+/// Typed decode error returned by [`HostOp::from_wire`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum HostOpDecodeError {
+    UnknownOp(String),
+    UnexpectedPayload { op: String },
+    InvalidPayload { message: String },
+}
+
+impl std::fmt::Display for HostOpDecodeError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::UnknownOp(op) => write!(f, "the host has no op {op}"),
+            Self::UnexpectedPayload { op } => write!(f, "{op} takes no payload"),
+            Self::InvalidPayload { message } => f.write_str(message),
+        }
+    }
+}
+
+impl std::error::Error for HostOpDecodeError {}
 
 #[cfg(feature = "ts-gen")]
 crate::typescript::module! {
@@ -2181,7 +2153,10 @@ mod tests {
         assert!(!HostOp::is_known_op("host.unknown"));
         assert!(!HostOp::is_known_op("host.pixelDir"));
         assert!(!HostOp::is_known_op("host.pixelManifest"));
-        assert_eq!(HostOp::from_wire("host.unknown", json!({})).unwrap_err(), "the host has no op host.unknown");
+        assert_eq!(
+            HostOp::from_wire("host.unknown", json!({})).unwrap_err().to_string(),
+            "the host has no op host.unknown"
+        );
         assert!(HostOp::from_wire("host.assetsDir", json!({ "extra": 1 })).is_err());
         assert!(HostOp::from_wire("host.info", json!({ "extra": 1 })).is_err());
         assert!(HostOp::from_wire("host.locale", json!("fr")).is_err());

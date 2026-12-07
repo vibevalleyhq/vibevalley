@@ -7,11 +7,12 @@
 use crate::config::{StartError, failed};
 use crate::context::Context;
 use crate::context::api::BoxFuture;
+use crate::service::DbResult;
 
 /// One table-level startup recovery routine.
 pub struct ReconcileEntry {
     pub table: &'static str,
-    pub run: fn(&Context) -> BoxFuture<'_, Result<u64, String>>,
+    pub run: fn(&Context) -> BoxFuture<'_, DbResult<u64>>,
 }
 
 /// Authoritative registry of table-level startup reconcilers.
@@ -21,19 +22,19 @@ pub struct ReconcileEntry {
 pub const STARTUP_RECONCILERS: &[ReconcileEntry] = &[
     ReconcileEntry {
         table: "outbox_item",
-        run: |ctx| Box::pin(async move { ctx.service.outbox.recover_processing(ctx.now()).await.map_err(|e| e.to_string()) }),
+        run: |ctx| Box::pin(async move { ctx.service.outbox.recover_processing(ctx.now()).await }),
     },
     ReconcileEntry {
         table: "session_inbox",
-        run: |ctx| Box::pin(async move { ctx.service.session.recover_claimed_mailboxes(ctx.now()).await.map_err(|e| e.to_string()) }),
+        run: |ctx| Box::pin(async move { ctx.service.session.recover_claimed_mailboxes(ctx.now()).await }),
     },
     ReconcileEntry {
         table: "connector_outbox",
-        run: |ctx| Box::pin(async move { ctx.service.connector.recover_processing_outbox().await.map_err(|e| e.to_string()) }),
+        run: |ctx| Box::pin(async move { ctx.service.connector.recover_processing_outbox().await }),
     },
     ReconcileEntry {
         table: "media_input",
-        run: |ctx| Box::pin(async move { ctx.service.storage.fail_uploading_media_inputs().await.map_err(|e| e.to_string()) }),
+        run: |ctx| Box::pin(async move { ctx.service.storage.fail_uploading_media_inputs().await }),
     },
 ];
 

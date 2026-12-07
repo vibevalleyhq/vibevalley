@@ -5,7 +5,7 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 use crate::ToolSpec;
-use crate::tools::{ReplayPolicy, Tool, ToolContext, ToolOutput, TypedTool, TypedToolOutput, typed_execute, typed_spec};
+use crate::tools::{ReplayPolicy, Tool, ToolContext, ToolError, ToolOutput, TypedTool, TypedToolOutput, typed_execute, typed_spec};
 use v_oar::BoxFuture;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -151,17 +151,17 @@ pub fn find_skill<'a>(skills: &'a [SkillInfo], key: &str) -> Option<&'a SkillInf
         })
 }
 
-pub fn read_skill(skills: &[SkillInfo], name: &str) -> Result<String, String> {
+pub fn read_skill(skills: &[SkillInfo], name: &str) -> Result<String, ToolError> {
     let p = &crate::prompts::prompts().skills;
     let Some(s) = find_skill(skills, name) else {
         let known: Vec<&str> = skills.iter().map(|s| s.name.as_str()).collect();
         let list = if known.is_empty() { p.none.clone() } else { known.join(&p.list_sep) };
-        return Err(crate::prompts::render(&p.not_found, &[("name", name), ("list", &list)]));
+        return Err(ToolError::not_found(crate::prompts::render(&p.not_found, &[("name", name), ("list", &list)])));
     };
     let path_str = s.path.display().to_string();
     let text = match &s.content {
         Some(raw) => raw.clone(),
-        None => std::fs::read_to_string(&s.path).map_err(|_| crate::prompts::render(&p.unreadable, &[("path", &path_str)]))?,
+        None => std::fs::read_to_string(&s.path).map_err(|_| ToolError::execution(crate::prompts::render(&p.unreadable, &[("path", &path_str)])))?,
     };
     let body = skill_body(&text);
     Ok(crate::prompts::render(&p.loaded, &[("name", &s.name), ("path", &path_str), ("body", &body)]))
@@ -200,10 +200,10 @@ impl TypedTool for LoadSkill {
         ReplayPolicy::Safe
     }
 
-    fn execute<'a>(&'a self, args: Self::Args, ctx: &'a ToolContext) -> BoxFuture<'a, Result<TypedToolOutput<Self::Details>, String>> {
+    fn execute<'a>(&'a self, args: Self::Args, ctx: &'a ToolContext) -> BoxFuture<'a, Result<TypedToolOutput<Self::Details>, ToolError>> {
         Box::pin(async move {
             if ctx.cancel.is_cancelled() {
-                return Err("aborted by the user".into());
+                return Err(ToolError::Cancelled);
             }
             let skills = (self.skills)();
             let text = read_skill(&skills, &args.name)?;

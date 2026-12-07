@@ -9,6 +9,7 @@ use std::collections::{BTreeMap, HashMap};
 use regex::Regex;
 use serde::{Deserialize, Serialize};
 use url::Url;
+use v_core::core::fault::{ErrorClass, Reportable};
 use vibevalley_protocol::{
     BaseCellValue, BaseColumn, BaseColumnKind, BaseDateBounds, BaseFilterConjunction, BaseFilterGroup, BaseFilterOp, BaseFilterRule, BaseGroupSnapshot,
     BaseRatingRange, BaseRow, BaseSheet, BaseSheetMeta, BaseSortRule, BaseSummaryConfig, BaseSummaryOp, BaseSummaryResult, BaseTimeline, BaseTimelineBar,
@@ -38,16 +39,43 @@ impl Default for BaseDocument {
     }
 }
 
-pub fn parse_base_document(raw: &str) -> Result<BaseDocument, String> {
-    let mut doc: BaseDocument = serde_json::from_str(raw).map_err(|e| format!("invalid base.json: {e}"))?;
+/// Domain error for parsing, serializing, projecting, or mutating a `structure/base.json` document.
+#[derive(Debug, thiserror::Error)]
+pub enum BaseError {
+    #[error("invalid base.json: {0}")]
+    InvalidJson(#[source] serde_json::Error),
+    #[error("{0}")]
+    Serialize(#[source] serde_json::Error),
+    #[error("missing structure/base.json")]
+    MissingBaseFile,
+    #[error("sheet {sheet_id} not found")]
+    SheetNotFound { sheet_id: String },
+    #[error("view {view_id} not found")]
+    ViewNotFound { view_id: String },
+    #[error("base has no sheets")]
+    NoSheets,
+}
+
+impl Reportable for BaseError {
+    fn error_class(&self) -> ErrorClass {
+        match self {
+            Self::MissingBaseFile | Self::SheetNotFound { .. } | Self::ViewNotFound { .. } => ErrorClass::NotFound,
+            Self::Serialize(_) => ErrorClass::Internal,
+            Self::InvalidJson(_) | Self::NoSheets => ErrorClass::InvalidInput,
+        }
+    }
+}
+
+pub fn parse_base_document(raw: &str) -> Result<BaseDocument, BaseError> {
+    let mut doc: BaseDocument = serde_json::from_str(raw).map_err(BaseError::InvalidJson)?;
     if doc.version == 0 {
         doc.version = BASE_SCHEMA_VERSION;
     }
     Ok(doc)
 }
 
-pub fn serialize_base_document(doc: &BaseDocument) -> Result<String, String> {
-    let mut out = serde_json::to_string_pretty(doc).map_err(|e| e.to_string())?;
+pub fn serialize_base_document(doc: &BaseDocument) -> Result<String, BaseError> {
+    let mut out = serde_json::to_string_pretty(doc).map_err(BaseError::Serialize)?;
     out.push('\n');
     Ok(out)
 }
@@ -189,24 +217,47 @@ fn date_prefix(raw: &str) -> Option<&str> {
     parse_iso_ymd(raw).map(|(day, ..)| day)
 }
 
-fn validate_date_range(start: &str, end: Option<&str>) -> Result<(Option<String>, Option<String>), String> {
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+enum DateRangeError {
+    #[error("invalid ISO date '{0}'")]
+    InvalidStart(String),
+    #[error("invalid ISO end date '{0}'")]
+    InvalidEnd(String),
+    #[error("date range end '{end}' is before start '{start}'")]
+    EndBeforeStart { start: String, end: String },
+    #[error("invalid ISO date '{0}' (expected YYYY-MM-DD)")]
+    InvalidDateExpectedYmd(String),
+    #[error("expected date text or dateRange")]
+    InvalidCellType,
+}
+
+impl Reportable for DateRangeError {
+    fn error_class(&self) -> ErrorClass {
+        ErrorClass::InvalidInput
+    }
+}
+
+fn validate_date_range(start: &str, end: Option<&str>) -> Result<(Option<String>, Option<String>), DateRangeError> {
     let s = start.trim();
     if !s.is_empty() && date_prefix(s).is_none() {
-        return Err(format!("invalid ISO date '{s}'"));
+        return Err(DateRangeError::InvalidStart(s.to_owned()));
     }
     if let Some(e) = end.map(str::trim).filter(|v| !v.is_empty()) {
         if date_prefix(e).is_none() {
-            return Err(format!("invalid ISO end date '{e}'"));
+            return Err(DateRangeError::InvalidEnd(e.to_owned()));
         }
         if !s.is_empty() && e < s {
-            return Err(format!("date range end '{e}' is before start '{s}'"));
+            return Err(DateRangeError::EndBeforeStart {
+                start: s.to_owned(),
+                end: e.to_owned(),
+            });
         }
         return Ok(((!s.is_empty()).then(|| s.to_owned()), Some(e.to_owned())));
     }
     Ok(((!s.is_empty()).then(|| s.to_owned()), None))
 }
 
-fn parse_date_bounds(cell: &BaseCellValue) -> Result<(Option<String>, Option<String>), String> {
+fn parse_date_bounds(cell: &BaseCellValue) -> Result<(Option<String>, Option<String>), DateRangeError> {
     match cell {
         BaseCellValue::DateRange { start, end } => validate_date_range(start, end.as_deref()),
         BaseCellValue::Text { value } => {
@@ -218,11 +269,11 @@ fn parse_date_bounds(cell: &BaseCellValue) -> Result<(Option<String>, Option<Str
                 return validate_date_range(a, Some(b));
             }
             if date_prefix(t).is_none() {
-                return Err(format!("invalid ISO date '{t}' (expected YYYY-MM-DD)"));
+                return Err(DateRangeError::InvalidDateExpectedYmd(t.to_owned()));
             }
             Ok((Some(t.to_owned()), None))
         }
-        _ => Err("expected date text or dateRange".to_owned()),
+        _ => Err(DateRangeError::InvalidCellType),
     }
 }
 
@@ -451,7 +502,7 @@ pub fn validate_row_cells(
                         v.err(format!("date {d} exceeds maximum {max_d}"));
                     }
                 }
-                Err(msg) => v.err(msg),
+                Err(err) => v.err(err.to_string()),
             },
             BaseColumnKind::Checkbox
             | BaseColumnKind::Media
@@ -993,17 +1044,17 @@ fn parse_view_kind(raw: &str) -> Option<BaseViewKind> {
 }
 
 /// Projects `structure/base.json` into a [`BaseViewSnapshot`] with filters, sorts, groups, and summaries.
-pub fn project_base_view(note_id: &str, files: &BTreeMap<String, Vec<u8>>, req: &BaseViewRequest) -> Result<BaseViewSnapshot, String> {
+pub fn project_base_view(note_id: &str, files: &BTreeMap<String, Vec<u8>>, req: &BaseViewRequest) -> Result<BaseViewSnapshot, BaseError> {
     let raw = files
         .get("structure/base.json")
         .and_then(|b| std::str::from_utf8(b).ok())
-        .ok_or_else(|| "missing structure/base.json".to_owned())?;
+        .ok_or(BaseError::MissingBaseFile)?;
     let doc = parse_base_document(raw)?;
     project_base_view_doc(note_id, &doc, req)
 }
 
 /// Projects an already-parsed [`BaseDocument`] into a [`BaseViewSnapshot`] without re-reading or re-parsing JSON.
-pub fn project_base_view_doc(note_id: &str, doc: &BaseDocument, req: &BaseViewRequest) -> Result<BaseViewSnapshot, String> {
+pub fn project_base_view_doc(note_id: &str, doc: &BaseDocument, req: &BaseViewRequest) -> Result<BaseViewSnapshot, BaseError> {
     let sheets: Vec<BaseSheetMeta> = doc
         .sheets
         .iter()
@@ -1015,8 +1066,12 @@ pub fn project_base_view_doc(note_id: &str, doc: &BaseDocument, req: &BaseViewRe
         .collect();
 
     let sheet = match req.sheet_id.as_deref() {
-        Some(sid) => doc.sheets.iter().find(|s| s.id == sid).ok_or_else(|| format!("sheet {sid} not found"))?,
-        None => doc.sheets.first().ok_or_else(|| "base has no sheets".to_owned())?,
+        Some(sid) => doc
+            .sheets
+            .iter()
+            .find(|s| s.id == sid)
+            .ok_or_else(|| BaseError::SheetNotFound { sheet_id: sid.to_owned() })?,
+        None => doc.sheets.first().ok_or(BaseError::NoSheets)?,
     };
 
     let fallback_view = BaseViewConfig {
@@ -1053,7 +1108,7 @@ pub fn project_base_view_doc(note_id: &str, doc: &BaseDocument, req: &BaseViewRe
                     &resolved_owned
                 }
             } else {
-                return Err(format!("view {vid} not found"));
+                return Err(BaseError::ViewNotFound { view_id: vid.to_owned() });
             }
         }
         None => sheet.views.first().unwrap_or(&fallback_view),
@@ -1281,7 +1336,7 @@ impl FormulaVal {
         }
     }
 
-    fn as_number(&self) -> Result<f64, String> {
+    fn as_number(&self) -> Result<f64, FormulaError> {
         match self {
             Self::Number(n) => Ok(*n),
             Self::Bool(b) => Ok(if *b { 1.0 } else { 0.0 }),
@@ -1291,10 +1346,10 @@ impl FormulaVal {
                 if t.is_empty() {
                     Ok(0.0)
                 } else {
-                    t.parse::<f64>().map_err(|_| format!("non-numeric text: {s}"))
+                    t.parse::<f64>().map_err(|_| FormulaError::NonNumericText(s.clone()))
                 }
             }
-            Self::List(_) => Err("list value is not numeric".to_owned()),
+            Self::List(_) => Err(FormulaError::ListNotNumeric),
         }
     }
 
@@ -1328,6 +1383,54 @@ impl FormulaVal {
     }
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+enum FormulaError {
+    #[error("non-numeric text: {0}")]
+    NonNumericText(String),
+    #[error("list value is not numeric")]
+    ListNotNumeric,
+    #[error("unclosed '{{' reference")]
+    UnclosedRef,
+    #[error("empty '{{}}' reference")]
+    EmptyRef,
+    #[error("unterminated escape in string")]
+    UnterminatedEscape,
+    #[error("unterminated string literal")]
+    UnterminatedString,
+    #[error("invalid number")]
+    InvalidNumber,
+    #[error("unexpected character '{0}'")]
+    UnexpectedChar(char),
+    #[error("formula nesting too deep")]
+    NestingTooDeep,
+    #[error("unexpected end of formula")]
+    UnexpectedEnd,
+    #[error("unexpected identifier '{0}'")]
+    UnexpectedIdent(String),
+    #[error("expected ')' after function arguments")]
+    ExpectedCloseParenAfterArgs,
+    #[error("expected ')'")]
+    ExpectedCloseParen,
+    #[error("unexpected token {0}")]
+    UnexpectedToken(String),
+    #[error("unexpected trailing tokens")]
+    TrailingTokens,
+    #[error("division by zero")]
+    DivisionByZero,
+    #[error("non-finite arithmetic result")]
+    NonFiniteResult,
+    #[error("if(cond, a, b) requires 3 arguments")]
+    IfArity,
+    #[error("unknown function '{0}'")]
+    UnknownFunction(String),
+}
+
+impl Reportable for FormulaError {
+    fn error_class(&self) -> ErrorClass {
+        ErrorClass::InvalidInput
+    }
+}
+
 #[derive(Debug, Clone, PartialEq)]
 enum Token {
     Num(f64),
@@ -1353,7 +1456,7 @@ enum Token {
     Comma,
 }
 
-fn tokenize(input: &str) -> Result<Vec<Token>, String> {
+fn tokenize(input: &str) -> Result<Vec<Token>, FormulaError> {
     let bytes = input.as_bytes();
     let mut i = 0;
     let mut out = Vec::new();
@@ -1366,11 +1469,11 @@ fn tokenize(input: &str) -> Result<Vec<Token>, String> {
         if b == b'{' {
             let start = i + 1;
             let Some(rel_end) = input[start..].find('}') else {
-                return Err("unclosed '{' reference".to_owned());
+                return Err(FormulaError::UnclosedRef);
             };
             let name = input[start..start + rel_end].trim().to_owned();
             if name.is_empty() {
-                return Err("empty '{}' reference".to_owned());
+                return Err(FormulaError::EmptyRef);
             }
             out.push(Token::Ref(name));
             i = start + rel_end + 1;
@@ -1384,7 +1487,7 @@ fn tokenize(input: &str) -> Result<Vec<Token>, String> {
             while let Some((idx, ch)) = chars.next() {
                 if ch == '\\' {
                     let Some((_, esc)) = chars.next() else {
-                        return Err("unterminated escape in string".to_owned());
+                        return Err(FormulaError::UnterminatedEscape);
                     };
                     match esc {
                         'n' => s.push('\n'),
@@ -1400,7 +1503,7 @@ fn tokenize(input: &str) -> Result<Vec<Token>, String> {
                 }
             }
             let Some(next_i) = closed_at else {
-                return Err("unterminated string literal".to_owned());
+                return Err(FormulaError::UnterminatedString);
             };
             out.push(Token::Str(s));
             i = next_i;
@@ -1419,7 +1522,7 @@ fn tokenize(input: &str) -> Result<Vec<Token>, String> {
                     break;
                 }
             }
-            let num: f64 = input[start..i].parse().map_err(|_| "invalid number".to_owned())?;
+            let num: f64 = input[start..i].parse().map_err(|_| FormulaError::InvalidNumber)?;
             out.push(Token::Num(num));
             continue;
         }
@@ -1464,7 +1567,7 @@ fn tokenize(input: &str) -> Result<Vec<Token>, String> {
             b'(' => Token::LParen,
             b')' => Token::RParen,
             b',' => Token::Comma,
-            other => return Err(format!("unexpected character '{}'", other as char)),
+            other => return Err(FormulaError::UnexpectedChar(other as char)),
         };
         out.push(tok);
         i += 1;
@@ -1517,10 +1620,10 @@ impl<'a> Parser<'a> {
         Some(tok)
     }
 
-    fn enter(&mut self) -> Result<(), String> {
+    fn enter(&mut self) -> Result<(), FormulaError> {
         self.depth += 1;
         if self.depth > 64 {
-            return Err("formula nesting too deep".to_owned());
+            return Err(FormulaError::NestingTooDeep);
         }
         Ok(())
     }
@@ -1529,14 +1632,14 @@ impl<'a> Parser<'a> {
         self.depth = self.depth.saturating_sub(1);
     }
 
-    fn parse_expr(&mut self) -> Result<Expr, String> {
+    fn parse_expr(&mut self) -> Result<Expr, FormulaError> {
         self.enter()?;
         let res = self.parse_or();
         self.leave();
         res
     }
 
-    fn parse_bin_left(&mut self, sub: fn(&mut Self) -> Result<Expr, String>, map_op: fn(&Token) -> Option<BinOp>) -> Result<Expr, String> {
+    fn parse_bin_left(&mut self, sub: fn(&mut Self) -> Result<Expr, FormulaError>, map_op: fn(&Token) -> Option<BinOp>) -> Result<Expr, FormulaError> {
         let mut lhs = sub(self)?;
         while let Some(op) = self.peek().and_then(map_op) {
             self.next();
@@ -1545,15 +1648,15 @@ impl<'a> Parser<'a> {
         Ok(lhs)
     }
 
-    fn parse_or(&mut self) -> Result<Expr, String> {
+    fn parse_or(&mut self) -> Result<Expr, FormulaError> {
         self.parse_bin_left(Self::parse_and, |t| matches!(t, Token::Or).then_some(BinOp::Or))
     }
 
-    fn parse_and(&mut self) -> Result<Expr, String> {
+    fn parse_and(&mut self) -> Result<Expr, FormulaError> {
         self.parse_bin_left(Self::parse_cmp, |t| matches!(t, Token::And).then_some(BinOp::And))
     }
 
-    fn parse_cmp(&mut self) -> Result<Expr, String> {
+    fn parse_cmp(&mut self) -> Result<Expr, FormulaError> {
         self.parse_bin_left(Self::parse_add, |t| match t {
             Token::Eq => Some(BinOp::Eq),
             Token::Neq => Some(BinOp::Neq),
@@ -1565,7 +1668,7 @@ impl<'a> Parser<'a> {
         })
     }
 
-    fn parse_add(&mut self) -> Result<Expr, String> {
+    fn parse_add(&mut self) -> Result<Expr, FormulaError> {
         self.parse_bin_left(Self::parse_mul, |t| match t {
             Token::Plus => Some(BinOp::Add),
             Token::Minus => Some(BinOp::Sub),
@@ -1573,7 +1676,7 @@ impl<'a> Parser<'a> {
         })
     }
 
-    fn parse_mul(&mut self) -> Result<Expr, String> {
+    fn parse_mul(&mut self) -> Result<Expr, FormulaError> {
         self.parse_bin_left(Self::parse_unary, |t| match t {
             Token::Star => Some(BinOp::Mul),
             Token::Slash => Some(BinOp::Div),
@@ -1581,7 +1684,7 @@ impl<'a> Parser<'a> {
         })
     }
 
-    fn parse_unary(&mut self) -> Result<Expr, String> {
+    fn parse_unary(&mut self) -> Result<Expr, FormulaError> {
         match self.peek() {
             Some(Token::Minus) => {
                 self.next();
@@ -1599,8 +1702,8 @@ impl<'a> Parser<'a> {
         }
     }
 
-    fn parse_primary(&mut self) -> Result<Expr, String> {
-        let tok = self.next().cloned().ok_or_else(|| "unexpected end of formula".to_owned())?;
+    fn parse_primary(&mut self) -> Result<Expr, FormulaError> {
+        let tok = self.next().cloned().ok_or(FormulaError::UnexpectedEnd)?;
         match tok {
             Token::Num(n) => Ok(Expr::Num(n)),
             Token::Str(s) => Ok(Expr::Str(s)),
@@ -1608,7 +1711,7 @@ impl<'a> Parser<'a> {
             Token::Ref(r) => Ok(Expr::Ref(r)),
             Token::Ident(name) => {
                 if !matches!(self.peek(), Some(Token::LParen)) {
-                    return Err(format!("unexpected identifier '{name}'"));
+                    return Err(FormulaError::UnexpectedIdent(name));
                 }
                 self.next();
                 let mut args = Vec::new();
@@ -1623,23 +1726,23 @@ impl<'a> Parser<'a> {
                     }
                 }
                 if !matches!(self.next(), Some(Token::RParen)) {
-                    return Err("expected ')' after function arguments".to_owned());
+                    return Err(FormulaError::ExpectedCloseParenAfterArgs);
                 }
                 Ok(Expr::Call(name, args))
             }
             Token::LParen => {
                 let inner = self.parse_expr()?;
                 if !matches!(self.next(), Some(Token::RParen)) {
-                    return Err("expected ')'".to_owned());
+                    return Err(FormulaError::ExpectedCloseParen);
                 }
                 Ok(inner)
             }
-            other => Err(format!("unexpected token {other:?}")),
+            other => Err(FormulaError::UnexpectedToken(format!("{other:?}"))),
         }
     }
 }
 
-fn compile_formula(formula: &str) -> Result<Option<Expr>, String> {
+fn compile_formula(formula: &str) -> Result<Option<Expr>, FormulaError> {
     let trimmed = formula.trim();
     if trimmed.is_empty() {
         return Ok(None);
@@ -1655,7 +1758,7 @@ fn compile_formula(formula: &str) -> Result<Option<Expr>, String> {
     };
     let expr = parser.parse_expr()?;
     if parser.pos != tokens.len() {
-        return Err("unexpected trailing tokens".to_owned());
+        return Err(FormulaError::TrailingTokens);
     }
     Ok(Some(expr))
 }
@@ -1692,7 +1795,7 @@ impl<'a> ColumnLookup<'a> {
 }
 
 struct CompiledSheetFormulas<'a> {
-    entries: Vec<(&'a str, Result<Option<Expr>, String>)>,
+    entries: Vec<(&'a str, Result<Option<Expr>, FormulaError>)>,
 }
 
 impl<'a> CompiledSheetFormulas<'a> {
@@ -1727,7 +1830,7 @@ fn compare_values(lhs: FormulaVal, rhs: FormulaVal) -> Ordering {
     }
 }
 
-fn eval_expr_indexed(expr: &Expr, lookup: &ColumnLookup<'_>, row: &BaseRow) -> Result<FormulaVal, String> {
+fn eval_expr_indexed(expr: &Expr, lookup: &ColumnLookup<'_>, row: &BaseRow) -> Result<FormulaVal, FormulaError> {
     match expr {
         Expr::Num(n) => Ok(FormulaVal::Number(*n)),
         Expr::Str(s) => Ok(FormulaVal::Text(s.clone())),
@@ -1767,14 +1870,14 @@ fn eval_expr_indexed(expr: &Expr, lookup: &ColumnLookup<'_>, row: &BaseRow) -> R
                     BinOp::Mul => a * b,
                     BinOp::Div => {
                         if b == 0.0 {
-                            return Err("division by zero".to_owned());
+                            return Err(FormulaError::DivisionByZero);
                         }
                         a / b
                     }
                     _ => unreachable!(),
                 };
                 if !res.is_finite() {
-                    return Err("non-finite arithmetic result".to_owned());
+                    return Err(FormulaError::NonFiniteResult);
                 }
                 Ok(FormulaVal::Number(res))
             }
@@ -1811,21 +1914,25 @@ fn eval_expr_indexed(expr: &Expr, lookup: &ColumnLookup<'_>, row: &BaseRow) -> R
             }
             "if" => {
                 if args.len() != 3 {
-                    return Err("if(cond, a, b) requires 3 arguments".to_owned());
+                    return Err(FormulaError::IfArity);
                 }
                 let cond = eval_expr_indexed(&args[0], lookup, row)?.as_bool();
                 eval_expr_indexed(if cond { &args[1] } else { &args[2] }, lookup, row)
             }
-            _ => Err(format!("unknown function '{name}'")),
+            _ => Err(FormulaError::UnknownFunction(name.clone())),
         },
     }
 }
 
 /// Inserts or updates a row in `doc` and returns `(sheet_id, row_id)`.
-pub fn upsert_row(doc: &mut BaseDocument, req: &BaseUpsertRowRequest, now: i64, generated_row_id: &str) -> Result<(String, String), String> {
+pub fn upsert_row(doc: &mut BaseDocument, req: &BaseUpsertRowRequest, now: i64, generated_row_id: &str) -> Result<(String, String), BaseError> {
     let sheet = match req.sheet_id.as_deref() {
-        Some(sid) => doc.sheets.iter_mut().find(|s| s.id == sid).ok_or_else(|| format!("sheet {sid} not found"))?,
-        None => doc.sheets.first_mut().ok_or_else(|| "base has no sheets".to_owned())?,
+        Some(sid) => doc
+            .sheets
+            .iter_mut()
+            .find(|s| s.id == sid)
+            .ok_or_else(|| BaseError::SheetNotFound { sheet_id: sid.to_owned() })?,
+        None => doc.sheets.first_mut().ok_or(BaseError::NoSheets)?,
     };
     let sheet_id = sheet.id.clone();
     let row_id = req

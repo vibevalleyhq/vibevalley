@@ -16,7 +16,7 @@ pub mod types;
 pub use crate::platform::system_observer_ffi::SystemObserver;
 pub use editors::{EditorTarget, install_editor_provider, open_with_app};
 pub(crate) use files::percent_decode;
-pub use files::{Storage, copy_file, file_info, folder_info, open, read_file, reveal, worktree_file};
+pub use files::{HostFileError, Storage, copy_file, file_info, folder_info, open, read_file, reveal, worktree_file};
 pub use ops::{
     cached_mono_fonts, decode_host_op, disable_default_font_smoothing, handle_stateless_op, host_info, island_settings, mono_fonts, random_seed_hex,
     set_app_icon,
@@ -34,7 +34,7 @@ pub fn is_app_active() -> bool {
 /// Delivers a native macOS notification via `UNUserNotificationCenter` without shelling out.
 /// When running unpackaged (no `CFBundleIdentifier`, e.g. `cargo run` / tests), logs instead
 /// of invoking `UNUserNotificationCenter` which aborts outside an `.app` bundle.
-pub fn notify(title: &str, body: &str) -> Result<(), String> {
+pub fn notify(title: &str, body: &str) -> Result<(), crate::platform::objc_app::ObjcAppError> {
     crate::platform::objc_app::deliver_notification(title, body)
 }
 

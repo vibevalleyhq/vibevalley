@@ -27,7 +27,7 @@ struct FoldIssueChangeHook {
 }
 
 impl AtomicTxHook for FoldIssueChangeHook {
-    fn apply<'a>(self: Box<Self>, tx: &'a dyn SessionTx, at: Millis) -> RuntimeBoxFuture<'a, std::result::Result<SliceMask, String>> {
+    fn apply<'a>(self: Box<Self>, tx: &'a dyn SessionTx, at: Millis) -> RuntimeBoxFuture<'a, crate::agent::runtime::Result<SliceMask>> {
         Box::pin(async move {
             let dirty = self.change.dirty_mask();
             if let Some(mut item) = tx.get_issue(&self.issue_id).await? {

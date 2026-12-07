@@ -1256,6 +1256,57 @@ test("workspace ChatPane drives openWorkspace, session.watch, tool adjacent open
   await host.pump(app);
   expect(app.count("id:chat-telemetry-drawer")).toBe(0);
 
+  // Composer shortcuts: Cmd+/ toggles model popover, Cmd+Shift+E cycles effort, Cmd+L focuses, Cmd+U attaches, Cmd+Enter sends.
+  expect(app.count("id:chat-model-popover")).toBe(0);
+  await app.keyboard.press("cmd+/");
+  await host.pump(app);
+  expect(app.count("id:chat-model-popover")).toBe(1);
+  await app.keyboard.press("cmd+/");
+  await app.waitUntil(() => app.count("id:chat-model-popover") === 0);
+  expect(app.count("id:chat-model-popover")).toBe(0);
+
+  host.clearCalls();
+  await app.keyboard.press("cmd+shift+e");
+  await host.pump(app);
+  expect(host.calls.some((c) => c.op === "session.setConfig" && typeof (c.payload as { effort?: string }).effort === "string")).toBe(true);
+
+  await app.keyboard.press("cmd+l");
+  await host.pump(app);
+  await app.keyboard.press("cmd+u");
+  await host.pump(app);
+  expect(app.count("id:chat-attachment-main.rs")).toBe(1);
+
+  host.clearCalls();
+  await app.type("id:chat-composer-input", "alpha beta gamma");
+  await host.pump(app);
+  // Ctrl+W deletes previous word ("gamma"), Ctrl+A jumps to line start, Ctrl+D deletes 'a', Ctrl+E jumps to end, Ctrl+H deletes trailing space.
+  await app.keyboard.press("ctrl+w");
+  await host.pump(app);
+  expect(app.value("id:chat-composer-input")).toBe("alpha beta ");
+  await app.keyboard.press("ctrl+a");
+  await app.keyboard.press("ctrl+d");
+  await host.pump(app);
+  expect(app.value("id:chat-composer-input")).toBe("lpha beta ");
+  await app.keyboard.press("ctrl+e");
+  await app.keyboard.press("ctrl+h");
+  await host.pump(app);
+  expect(app.value("id:chat-composer-input")).toBe("lpha beta");
+  // Ctrl+A + Ctrl+F + Ctrl+K kills from index 1 to line end, leaving "l"; Ctrl+U clears to line start.
+  await app.keyboard.press("ctrl+a");
+  await app.keyboard.press("ctrl+f");
+  await app.keyboard.press("ctrl+k");
+  await host.pump(app);
+  expect(app.value("id:chat-composer-input")).toBe("l");
+  await app.keyboard.press("ctrl+u");
+  await host.pump(app);
+  expect(app.value("id:chat-composer-input")).toBe("");
+
+  await app.type("id:chat-composer-input", "Send via mod enter");
+  await app.keyboard.press("cmd+enter");
+  await host.pump(app);
+  expect(host.calls.some((c) => c.op === "session.send" && (c.payload as { text?: string }).text === "Send via mod enter")).toBe(true);
+  expect(app.count("id:chat-composer-attachments")).toBe(0);
+
   const freshHost = workspaceHost({ view: "workspace-chat", tabId: 43, runtime: "antigravity", cwd: "/work/vibevalley" }, { "runtime.list": [] });
   const freshApp = await open("../ShellApp.story.tsx", { width: 400, height: 760, colorScheme: "light", platform: "macos", host: freshHost.options });
   await freshHost.pump(freshApp);

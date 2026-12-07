@@ -4,11 +4,14 @@
 //! `DollyMiniWave`), the async 60fps `PlaybackEngine` with host-injected `PreviewAudioPlayer`
 //! sync and lookahead `PrefetchBuffer`, and `dolly.*` RPC handlers over an `nsh` `HostChannel`.
 
+pub mod error;
 pub mod host_api;
 pub mod media;
 pub mod playback;
 pub mod timeline;
 pub mod viewport;
+
+pub use error::DollySurfaceError;
 
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
@@ -33,7 +36,7 @@ pub const DOLLY_MINI_WAVE_COMPONENT: &str = "vv.dolly-mini-wave";
 
 /// Platform-supplied preview audio player synced with [`PlaybackEngine`].
 pub trait PreviewAudioPlayer: Send + Sync {
-    fn prepare(&self, wav_path: &Path) -> Result<(), String>;
+    fn prepare(&self, wav_path: &Path) -> Result<(), DollySurfaceError>;
     fn play(&self, at_seconds: f64);
     fn pause(&self);
     fn stop(&self);
@@ -49,7 +52,7 @@ pub struct NoopPreviewAudio {
 }
 
 impl PreviewAudioPlayer for NoopPreviewAudio {
-    fn prepare(&self, _wav_path: &Path) -> Result<(), String> {
+    fn prepare(&self, _wav_path: &Path) -> Result<(), DollySurfaceError> {
         Ok(())
     }
 
@@ -120,7 +123,7 @@ impl DollyStudioRuntime {
         v_dolly::engine::find_dolly_repo_root(None)
     }
 
-    pub fn ensure_engine(&self, hint_project: Option<&Path>) -> Result<(Arc<DollyEngine>, Arc<PlaybackEngine>), String> {
+    pub fn ensure_engine(&self, hint_project: Option<&Path>) -> Result<(Arc<DollyEngine>, Arc<PlaybackEngine>), DollySurfaceError> {
         {
             let guard = self.loaded.lock();
             if let Some(loaded) = guard.as_ref() {

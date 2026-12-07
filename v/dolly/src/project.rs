@@ -10,6 +10,8 @@ use std::time::UNIX_EPOCH;
 
 use serde::{Deserialize, Serialize};
 
+use crate::error::DollyError;
+
 const MAX_TEXT_FILE_BYTES: u64 = 2 * 1024 * 1024;
 const MAX_SCAN_DEPTH: usize = 4;
 const MAX_SCAN_FILES: usize = 512;
@@ -165,11 +167,11 @@ fn should_skip_dir(name: &str) -> bool {
     name.starts_with('.') || matches!(name, "node_modules" | "target" | "dist" | "build")
 }
 
-fn walk_dir(root: &Path, current: &Path, depth: usize, out: &mut Vec<DollyProjectFile>) -> Result<(), String> {
+fn walk_dir(root: &Path, current: &Path, depth: usize, out: &mut Vec<DollyProjectFile>) -> Result<(), DollyError> {
     if depth > MAX_SCAN_DEPTH || out.len() >= MAX_SCAN_FILES {
         return Ok(());
     }
-    let rd = fs::read_dir(current).map_err(|e| format!("failed to read directory {}: {e}", current.display()))?;
+    let rd = fs::read_dir(current).map_err(|e| DollyError::io(format!("failed to read directory {}", current.display()), e))?;
     let mut entries: Vec<_> = rd.filter_map(Result::ok).collect();
     entries.sort_by_key(|e| e.file_name());
 
@@ -213,36 +215,36 @@ fn walk_dir(root: &Path, current: &Path, depth: usize, out: &mut Vec<DollyProjec
 }
 
 /// Validates and resolves `rel_path` strictly inside `root` (prevents `..` or symlink escape).
-pub fn resolve_confined_path(root: &Path, rel_path: &str, must_exist: bool) -> Result<PathBuf, String> {
+pub fn resolve_confined_path(root: &Path, rel_path: &str, must_exist: bool) -> Result<PathBuf, DollyError> {
     let trimmed = rel_path.trim().trim_start_matches("./");
     if trimmed.is_empty() {
-        return Err("project relative path must not be empty".to_owned());
+        return Err(DollyError::Project("project relative path must not be empty".to_owned()));
     }
     let rel = Path::new(trimmed);
     if rel.is_absolute() {
-        return Err("project file path must be relative to project root".to_owned());
+        return Err(DollyError::Project("project file path must be relative to project root".to_owned()));
     }
     for comp in rel.components() {
         match comp {
             Component::Normal(_) => {}
-            _ => return Err(format!("invalid path component in `{trimmed}`")),
+            _ => return Err(DollyError::Project(format!("invalid path component in `{trimmed}`"))),
         }
     }
-    let canon_root = fs::canonicalize(root).map_err(|e| format!("invalid project root {}: {e}", root.display()))?;
+    let canon_root = fs::canonicalize(root).map_err(|e| DollyError::io(format!("invalid project root {}", root.display()), e))?;
     let joined = canon_root.join(rel);
     if must_exist {
-        let canon = fs::canonicalize(&joined).map_err(|e| format!("project file `{trimmed}` not found: {e}"))?;
+        let canon = fs::canonicalize(&joined).map_err(|e| DollyError::io(format!("project file `{trimmed}` not found"), e))?;
         if !canon.starts_with(&canon_root) {
-            return Err(format!("path `{trimmed}` escapes project root"));
+            return Err(DollyError::Project(format!("path `{trimmed}` escapes project root")));
         }
         Ok(canon)
     } else {
         if let Some(parent) = joined.parent()
             && parent.exists()
         {
-            let canon_parent = fs::canonicalize(parent).map_err(|e| format!("invalid parent directory: {e}"))?;
+            let canon_parent = fs::canonicalize(parent).map_err(|e| DollyError::io("invalid parent directory", e))?;
             if !canon_parent.starts_with(&canon_root) {
-                return Err(format!("path `{trimmed}` escapes project root"));
+                return Err(DollyError::Project(format!("path `{trimmed}` escapes project root")));
             }
         }
         Ok(joined)
@@ -250,11 +252,11 @@ pub fn resolve_confined_path(root: &Path, rel_path: &str, must_exist: bool) -> R
 }
 
 /// Scans a local folder into a [`DollyProjectSnapshot`].
-pub fn scan_project_dir(root: &Path) -> Result<DollyProjectSnapshot, String> {
+pub fn scan_project_dir(root: &Path) -> Result<DollyProjectSnapshot, DollyError> {
     if !root.exists() || !root.is_dir() {
-        return Err(format!("project directory does not exist: {}", root.display()));
+        return Err(DollyError::Project(format!("project directory does not exist: {}", root.display())));
     }
-    let canon_root = fs::canonicalize(root).map_err(|e| format!("failed to canonicalize {}: {e}", root.display()))?;
+    let canon_root = fs::canonicalize(root).map_err(|e| DollyError::io(format!("failed to canonicalize {}", root.display()), e))?;
     let folder_name = canon_root
         .file_name()
         .and_then(|s| s.to_str())
@@ -280,8 +282,8 @@ pub fn scan_project_dir(root: &Path) -> Result<DollyProjectSnapshot, String> {
     }
 
     let (has_manifest, manifest) = if manifest_path.is_file() {
-        let raw = fs::read_to_string(&manifest_path).map_err(|e| format!("failed to read dolly.json: {e}"))?;
-        let parsed: DollyProjectManifest = serde_json::from_str(&raw).map_err(|e| format!("invalid dolly.json: {e}"))?;
+        let raw = fs::read_to_string(&manifest_path).map_err(|e| DollyError::io("failed to read dolly.json", e))?;
+        let parsed: DollyProjectManifest = serde_json::from_str(&raw).map_err(|e| DollyError::json("invalid dolly.json", e))?;
         (true, parsed)
     } else {
         let mut scenes = Vec::new();
@@ -369,7 +371,7 @@ fn match_scene_source_file(scene_name: &str, files: &[DollyProjectFile], fallbac
     fallback.to_owned()
 }
 
-fn scan_dolly_tsx_project(canon_root: &Path, folder_name: &str, entry_file: &str, files: Vec<DollyProjectFile>) -> Result<DollyProjectSnapshot, String> {
+fn scan_dolly_tsx_project(canon_root: &Path, folder_name: &str, entry_file: &str, files: Vec<DollyProjectFile>) -> Result<DollyProjectSnapshot, DollyError> {
     let root_str = canon_root.display().to_string();
     let audio_tracks: Vec<DollyAudioTrackEntry> = files
         .iter()
@@ -471,8 +473,8 @@ fn scan_dolly_tsx_project(canon_root: &Path, folder_name: &str, entry_file: &str
 }
 
 /// Scaffolds a ready-to-play local Dolly video project folder if `dolly.json` does not yet exist.
-pub fn init_project_dir(root: &Path, name: Option<&str>) -> Result<DollyProjectSnapshot, String> {
-    fs::create_dir_all(root).map_err(|e| format!("failed to create project directory {}: {e}", root.display()))?;
+pub fn init_project_dir(root: &Path, name: Option<&str>) -> Result<DollyProjectSnapshot, DollyError> {
+    fs::create_dir_all(root).map_err(|e| DollyError::io(format!("failed to create project directory {}", root.display()), e))?;
     let manifest_path = root.join("dolly.json");
     if manifest_path.is_file() {
         return scan_project_dir(root);
@@ -485,8 +487,8 @@ pub fn init_project_dir(root: &Path, name: Option<&str>) -> Result<DollyProjectS
         .or_else(|| root.file_name().and_then(|s| s.to_str()).map(ToOwned::to_owned))
         .unwrap_or_else(|| "Dolly Video".to_owned());
 
-    fs::create_dir_all(root.join("scenes")).map_err(|e| format!("failed to create scenes/: {e}"))?;
-    fs::create_dir_all(root.join("assets")).map_err(|e| format!("failed to create assets/: {e}"))?;
+    fs::create_dir_all(root.join("scenes")).map_err(|e| DollyError::io("failed to create scenes/", e))?;
+    fs::create_dir_all(root.join("assets")).map_err(|e| DollyError::io("failed to create assets/", e))?;
 
     let manifest = DollyProjectManifest {
         version: 1,
@@ -515,8 +517,8 @@ pub fn init_project_dir(root: &Path, name: Option<&str>) -> Result<DollyProjectS
         audio_tracks: Vec::new(),
     };
 
-    let manifest_json = serde_json::to_string_pretty(&manifest).map_err(|e| e.to_string())?;
-    fs::write(&manifest_path, manifest_json).map_err(|e| format!("failed to write dolly.json: {e}"))?;
+    let manifest_json = serde_json::to_string_pretty(&manifest)?;
+    fs::write(&manifest_path, manifest_json).map_err(|e| DollyError::io("failed to write dolly.json", e))?;
 
     let intro_js = format!(
         r##"function scene(t) {{
@@ -609,7 +611,7 @@ pub fn init_project_dir(root: &Path, name: Option<&str>) -> Result<DollyProjectS
 "##,
         title = project_name.replace('"', "")
     );
-    fs::write(root.join("scenes/intro.js"), intro_js).map_err(|e| format!("failed to write scenes/intro.js: {e}"))?;
+    fs::write(root.join("scenes/intro.js"), intro_js).map_err(|e| DollyError::io("failed to write scenes/intro.js", e))?;
 
     let spring_js = r#"scene(({ Layout, Rect, useTime, spring }) => {
   const t = useTime();
@@ -630,31 +632,31 @@ pub fn init_project_dir(root: &Path, name: Option<&str>) -> Result<DollyProjectS
   });
 });
 "#;
-    fs::write(root.join("scenes/spring.js"), spring_js).map_err(|e| format!("failed to write scenes/spring.js: {e}"))?;
+    fs::write(root.join("scenes/spring.js"), spring_js).map_err(|e| DollyError::io("failed to write scenes/spring.js", e))?;
 
     scan_project_dir(root)
 }
 
 /// Reads a UTF-8 file confined inside `root`.
-pub fn read_project_file(root: &Path, rel_path: &str) -> Result<String, String> {
+pub fn read_project_file(root: &Path, rel_path: &str) -> Result<String, DollyError> {
     let target = resolve_confined_path(root, rel_path, true)?;
-    let meta = fs::metadata(&target).map_err(|e| format!("failed to stat `{rel_path}`: {e}"))?;
+    let meta = fs::metadata(&target).map_err(|e| DollyError::io(format!("failed to stat `{rel_path}`"), e))?;
     if !meta.is_file() {
-        return Err(format!("`{rel_path}` is not a regular file"));
+        return Err(DollyError::Project(format!("`{rel_path}` is not a regular file")));
     }
     if meta.len() > MAX_TEXT_FILE_BYTES {
-        return Err(format!("`{rel_path}` exceeds {} byte limit", MAX_TEXT_FILE_BYTES));
+        return Err(DollyError::Project(format!("`{rel_path}` exceeds {} byte limit", MAX_TEXT_FILE_BYTES)));
     }
-    fs::read_to_string(&target).map_err(|e| format!("failed to read `{rel_path}` as UTF-8: {e}"))
+    fs::read_to_string(&target).map_err(|e| DollyError::io(format!("failed to read `{rel_path}` as UTF-8"), e))
 }
 
 /// Writes UTF-8 `content` to `rel_path` confined inside `root`, returning `(bytes, sha256)`.
-pub fn write_project_file(root: &Path, rel_path: &str, content: &str) -> Result<(usize, String), String> {
+pub fn write_project_file(root: &Path, rel_path: &str, content: &str) -> Result<(usize, String), DollyError> {
     let target = resolve_confined_path(root, rel_path, false)?;
     if let Some(parent) = target.parent() {
-        fs::create_dir_all(parent).map_err(|e| format!("failed to create parent directory: {e}"))?;
+        fs::create_dir_all(parent).map_err(|e| DollyError::io("failed to create parent directory", e))?;
     }
-    fs::write(&target, content.as_bytes()).map_err(|e| format!("failed to write `{rel_path}`: {e}"))?;
+    fs::write(&target, content.as_bytes()).map_err(|e| DollyError::io(format!("failed to write `{rel_path}`"), e))?;
     let sha = v_gfx::raster::image_io::sha256_hex(content.as_bytes());
     Ok((content.len(), sha))
 }
@@ -684,7 +686,7 @@ pub fn slugify_project_name(name: &str) -> String {
 }
 
 /// Picks a non-colliding directory under `videos_root` for a newly created project named `name`.
-pub fn resolve_default_project_dir(videos_root: &Path, name: &str) -> Result<PathBuf, String> {
+pub fn resolve_default_project_dir(videos_root: &Path, name: &str) -> Result<PathBuf, DollyError> {
     let slug = slugify_project_name(name);
     let candidate = videos_root.join(&slug);
     if !candidate.exists() {
@@ -696,7 +698,10 @@ pub fn resolve_default_project_dir(videos_root: &Path, name: &str) -> Result<Pat
             return Ok(next);
         }
     }
-    Err(format!("too many existing projects matching `{slug}` in {}", videos_root.display()))
+    Err(DollyError::Project(format!(
+        "too many existing projects matching `{slug}` in {}",
+        videos_root.display()
+    )))
 }
 
 /// Lists local Dolly video project folders directly under `videos_root`, newest modified first.
@@ -752,15 +757,15 @@ pub fn list_projects_in_dir(videos_root: &Path) -> Vec<DollyProjectSummary> {
 }
 
 /// Evaluates `entry` inside `root` at `time_secs` and writes a deterministic SVG frame to `out_path`.
-pub fn export_project_frame_svg(root: &Path, entry: &str, time_secs: f64, dark: bool, out_path: &Path) -> Result<(usize, String), String> {
+pub fn export_project_frame_svg(root: &Path, entry: &str, time_secs: f64, dark: bool, out_path: &Path) -> Result<(usize, String), DollyError> {
     let source = read_project_file(root, entry)?;
     let svg = crate::render_dolly_poster_svg(&source, Some(time_secs), dark)?;
     if let Some(parent) = out_path.parent()
         && !parent.as_os_str().is_empty()
     {
-        fs::create_dir_all(parent).map_err(|e| format!("failed to create export dir: {e}"))?;
+        fs::create_dir_all(parent).map_err(|e| DollyError::io("failed to create export dir", e))?;
     }
-    fs::write(out_path, svg.as_bytes()).map_err(|e| format!("failed to write {}: {e}", out_path.display()))?;
+    fs::write(out_path, svg.as_bytes()).map_err(|e| DollyError::io(format!("failed to write {}", out_path.display()), e))?;
     let sha = v_gfx::raster::image_io::sha256_hex(svg.as_bytes());
     Ok((svg.len(), sha))
 }

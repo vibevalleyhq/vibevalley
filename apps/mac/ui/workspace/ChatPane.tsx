@@ -1,7 +1,7 @@
 import { cleanup, Clipboard, computed, effect, host, signal, untracked, View } from "nsh";
 
 import { t } from "@vibevalley/i18n";
-import type { ChatFeedItem, ChatSessionProjection, ChatToolStepProjection, Issue } from "@vibevalley/protocol";
+import { type ChatFeedItem, type ChatSessionProjection, type ChatToolStepProjection, type Issue, reportIgnored } from "@vibevalley/protocol";
 import { applyChatDelta, EMPTY_CHAT } from "@vibevalley/protocol/store";
 
 import { formatGenUiAction } from "../design/code/GenUi";
@@ -765,7 +765,7 @@ export function WorkspaceChatPane(props: { readonly dictate?: DictateSlot | unde
       return;
     }
     if (action === "copy" && payload) {
-      void Clipboard.writeText(payload).catch(() => undefined);
+      void Clipboard.writeText(payload).catch((err: unknown) => reportIgnored("chat.copy", err));
       return;
     }
     // The action's words go out on their own; what the user is typing stays in the composer.

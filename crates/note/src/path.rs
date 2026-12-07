@@ -2,7 +2,52 @@
 //! for directory-backed notes (`<storage>/note/<id>/{manifest.json,structure/,asset/}`).
 
 use serde_json::Value;
+use v_core::core::fault::{ErrorClass, Reportable};
 use vibevalley_protocol::NoteFileEncoding;
+
+/// Validation error for relative note directory paths and prefixes.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+pub enum NotePathError {
+    #[error("empty path")]
+    Empty,
+    #[error("path exceeds {max} characters")]
+    TooLong { max: usize },
+    #[error("path contains control characters")]
+    ControlChars,
+    #[error("use forward slashes (/)")]
+    Backslash,
+    #[error("path must be relative without leading or trailing /")]
+    NotRelative,
+    #[error("path contains empty segment (//)")]
+    EmptySegment,
+    #[error("dot path segments (. or ..) are not allowed")]
+    DotSegment,
+    #[error("path must be manifest.json or under structure/ or asset/")]
+    InvalidZone,
+    #[error("manifest.json cannot be deleted")]
+    ManifestNotDeletable,
+    #[error("prefix must start with manifest.json, structure/, or asset/")]
+    InvalidPrefix,
+}
+
+impl Reportable for NotePathError {
+    fn error_class(&self) -> ErrorClass {
+        ErrorClass::InvalidInput
+    }
+}
+
+/// Codec error for canonical JSON and RFC 7396 merge patch operations.
+#[derive(Debug, thiserror::Error)]
+pub enum NoteJsonError {
+    #[error(transparent)]
+    Json(#[from] serde_json::Error),
+}
+
+impl Reportable for NoteJsonError {
+    fn error_class(&self) -> ErrorClass {
+        ErrorClass::InvalidInput
+    }
+}
 
 /// Canonical manifest filename at the root of a note directory.
 pub const MANIFEST_FILE: &str = "manifest.json";
@@ -57,28 +102,28 @@ fn has_windows_drive(s: &str) -> bool {
     bytes.len() >= 2 && bytes[0].is_ascii_alphabetic() && bytes[1] == b':'
 }
 
-fn validate_relative_segments(path: &str) -> Result<(), String> {
+fn validate_relative_segments(path: &str) -> Result<(), NotePathError> {
     if path.is_empty() {
-        return Err("empty path".to_owned());
+        return Err(NotePathError::Empty);
     }
     if path.encode_utf16().count() > PATH_MAX_LEN {
-        return Err(format!("path exceeds {PATH_MAX_LEN} characters"));
+        return Err(NotePathError::TooLong { max: PATH_MAX_LEN });
     }
     if has_control_char(path) {
-        return Err("path contains control characters".to_owned());
+        return Err(NotePathError::ControlChars);
     }
     if path.contains('\\') {
-        return Err("use forward slashes (/)".to_owned());
+        return Err(NotePathError::Backslash);
     }
     if has_windows_drive(path) || path.starts_with('/') || path.ends_with('/') {
-        return Err("path must be relative without leading or trailing /".to_owned());
+        return Err(NotePathError::NotRelative);
     }
     for segment in path.split('/') {
         if segment.is_empty() {
-            return Err("path contains empty segment (//)".to_owned());
+            return Err(NotePathError::EmptySegment);
         }
         if segment == "." || segment == ".." {
-            return Err("dot path segments (. or ..) are not allowed".to_owned());
+            return Err(NotePathError::DotSegment);
         }
     }
     Ok(())
@@ -87,7 +132,7 @@ fn validate_relative_segments(path: &str) -> Result<(), String> {
 /// Validates a relative file path inside `<storage>/note/<id>/`.
 ///
 /// Only `manifest.json`, `structure/<rel>`, and `asset/<rel>` are permitted.
-pub fn validate_note_path(path: &str) -> Result<NotePathZone, String> {
+pub fn validate_note_path(path: &str) -> Result<NotePathZone, NotePathError> {
     validate_relative_segments(path)?;
     if path == MANIFEST_FILE {
         return Ok(NotePathZone::Manifest);
@@ -102,20 +147,20 @@ pub fn validate_note_path(path: &str) -> Result<NotePathZone, String> {
     {
         return Ok(NotePathZone::Asset);
     }
-    Err("path must be manifest.json or under structure/ or asset/".to_owned())
+    Err(NotePathError::InvalidZone)
 }
 
 /// Validates a relative path that may be deleted (`structure/*` or `asset/*`; never `manifest.json`).
-pub fn validate_deletable_path(path: &str) -> Result<NotePathZone, String> {
+pub fn validate_deletable_path(path: &str) -> Result<NotePathZone, NotePathError> {
     let zone = validate_note_path(path)?;
     if zone == NotePathZone::Manifest {
-        return Err("manifest.json cannot be deleted".to_owned());
+        return Err(NotePathError::ManifestNotDeletable);
     }
     Ok(zone)
 }
 
 /// Validates an optional directory prefix filter passed to `note.file.list`.
-pub fn validate_prefix(prefix: &str) -> Result<(), String> {
+pub fn validate_prefix(prefix: &str) -> Result<(), NotePathError> {
     if prefix.is_empty() {
         return Ok(());
     }
@@ -125,7 +170,7 @@ pub fn validate_prefix(prefix: &str) -> Result<(), String> {
     if matches!(top, MANIFEST_FILE | STRUCTURE_DIR | ASSET_DIR) {
         Ok(())
     } else {
-        Err("prefix must start with manifest.json, structure/, or asset/".to_owned())
+        Err(NotePathError::InvalidPrefix)
     }
 }
 
@@ -198,9 +243,9 @@ pub fn infer_encoding(path: &str) -> NoteFileEncoding {
 }
 
 /// Parses and re-serializes JSON into compact canonical text.
-pub fn canonical_json(raw: &str) -> Result<String, String> {
-    let parsed: Value = serde_json::from_str(raw).map_err(|e| e.to_string())?;
-    serde_json::to_string(&parsed).map_err(|e| e.to_string())
+pub fn canonical_json(raw: &str) -> Result<String, NoteJsonError> {
+    let parsed: Value = serde_json::from_str(raw)?;
+    Ok(serde_json::to_string(&parsed)?)
 }
 
 /// RFC 7396 JSON Merge Patch.
@@ -224,14 +269,14 @@ fn json_merge_patch(target: Value, patch: Value) -> Value {
 }
 
 /// Applies an RFC 7396 JSON Merge Patch to an optional existing JSON string.
-pub fn apply_json_merge_patch(current_raw: Option<&str>, patch_raw: &str) -> Result<String, String> {
+pub fn apply_json_merge_patch(current_raw: Option<&str>, patch_raw: &str) -> Result<String, NoteJsonError> {
     let target = match current_raw {
-        Some(raw) if !raw.is_empty() => serde_json::from_str::<Value>(raw).map_err(|e| e.to_string())?,
+        Some(raw) if !raw.is_empty() => serde_json::from_str::<Value>(raw)?,
         _ => Value::Object(serde_json::Map::new()),
     };
-    let patch: Value = serde_json::from_str(patch_raw).map_err(|e| e.to_string())?;
+    let patch: Value = serde_json::from_str(patch_raw)?;
     let merged = json_merge_patch(target, patch);
-    serde_json::to_string(&merged).map_err(|e| e.to_string())
+    Ok(serde_json::to_string(&merged)?)
 }
 
 #[cfg(test)]

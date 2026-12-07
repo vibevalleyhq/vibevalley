@@ -1,6 +1,24 @@
+use std::fmt;
 use std::path::Path;
 
 use nsh_platform_gpui::Bundle;
+
+/// Errors returned while constructing viewer preview bundles.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ViewerError {
+    /// Failed to configure the sandboxed `nsh` preview bundle.
+    Bundle(String),
+}
+
+impl fmt::Display for ViewerError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Bundle(msg) => f.write_str(msg),
+        }
+    }
+}
+
+impl std::error::Error for ViewerError {}
 
 pub(super) const HTML_PREVIEW_CAPABILITIES: &str = r#"{"webview":{"hosts":[]}}"#;
 const HTML_PREVIEW_JS: &str = r#"import { host, mount, signal, WebView } from "nsh";
@@ -105,10 +123,11 @@ pub fn build_html_preview_document(raw_html: &str) -> String {
     with_html_csp_policy(raw_html)
 }
 
-pub(super) fn build_html_preview_bundle() -> Result<Bundle, String> {
+pub(super) fn build_html_preview_bundle() -> Result<Bundle, ViewerError> {
     Bundle::source(HTML_PREVIEW_JS.to_owned())
         .with_app_id(Some("dev.vibevalley.html-preview"))
         .with_capabilities_json(Some(HTML_PREVIEW_CAPABILITIES))
+        .map_err(ViewerError::Bundle)
 }
 
 pub(super) fn html_mode_labels() -> (String, String) {

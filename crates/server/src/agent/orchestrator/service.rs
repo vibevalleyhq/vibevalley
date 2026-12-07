@@ -32,6 +32,21 @@ v_core::mirror_enum!(
     }
 );
 
+/// Typed error returned by [`Orchestrator::polish_text`].
+#[derive(Debug, thiserror::Error)]
+pub enum PolishError {
+    #[error("ASR polish timed out")]
+    TimedOut,
+    #[error(transparent)]
+    Model(#[from] v_agent::BrainError),
+}
+
+impl v_core::core::fault::Reportable for PolishError {
+    fn error_class(&self) -> v_core::core::fault::ErrorClass {
+        v_core::core::fault::ErrorClass::Unavailable
+    }
+}
+
 impl Orchestrator {
     pub(super) fn record_worker_compaction_episode(&self, session_id: &str, level: &str, summary: &str) {
         if summary.trim().is_empty() {
@@ -392,7 +407,7 @@ impl Orchestrator {
         } else {
             match self.model_of(&me.id) {
                 Ok(_) => None,
-                Err(why) => Some(vibevalley_core::i18n::t("server.orchestrator.cannotStart", &[("why", why.into())])),
+                Err(why) => Some(vibevalley_core::i18n::t("server.orchestrator.cannotStart", &[("why", why.to_string().into())])),
             }
         };
         if let Some(why) = cannot_reason {
@@ -574,7 +589,7 @@ impl Orchestrator {
     }
 
     /// Polishes a raw ASR transcript using `ProviderScene::Polish` (or `ProviderScene::Orchestrator` fallback).
-    pub async fn polish_text(&self, system: &str, text: &str) -> Result<String, String> {
+    pub async fn polish_text(&self, system: &str, text: &str) -> Result<String, PolishError> {
         let trimmed = text.trim();
         if trimmed.is_empty() {
             return Ok(String::new());
@@ -620,9 +635,8 @@ impl Orchestrator {
             .await
             .map_err(|_| {
                 cancel_token.cancel();
-                "ASR polish timed out".to_string()
-            })?
-            .map_err(|e| e.to_string())?;
+                PolishError::TimedOut
+            })??;
         let polished = completion.message.content.unwrap_or_default().trim().to_string();
         Ok(if polished.is_empty() { trimmed.to_string() } else { polished })
     }

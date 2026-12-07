@@ -52,7 +52,7 @@ impl Shell {
         command: Option<String>,
         window: &mut Window,
         cx: &mut Context<Self>,
-        done: impl FnOnce(Result<String, String>) + 'static,
+        done: impl FnOnce(Result<String, super::super::projects::ProjectOpenError>) + 'static,
     ) {
         if cwd.as_os_str().is_empty() {
             self.show_workspace(cx);
@@ -80,14 +80,14 @@ impl Shell {
                                 s.terminal_in_active_project(directory, title, command, window, cx)
                             });
                             if let Err(reason) = &result {
-                                s.workspace.terminal_notice = Some(reason.clone());
+                                s.workspace.terminal_notice = Some(reason.to_string());
                                 cx.notify();
                             }
                             callback(result);
                         });
                     }
                     Err(reason) => {
-                        s.workspace.terminal_notice = Some(reason.clone());
+                        s.workspace.terminal_notice = Some(reason.to_string());
                         cx.notify();
                         if let Some(callback) = done.take() {
                             callback(Err(reason));
@@ -98,7 +98,7 @@ impl Shell {
             if updated.is_err()
                 && let Some(callback) = done.take()
             {
-                callback(Err("window closed before terminal could open".into()));
+                callback(Err(super::super::projects::ProjectOpenError::WindowClosed));
             }
         })
         .detach();
@@ -111,8 +111,7 @@ impl Shell {
         command: Option<String>,
         window: &mut Window,
         cx: &mut Context<Self>,
-    ) -> Result<String, String> {
-        let no_project = || vibevalley_core::i18n::t("desktop.terminal.noProject", &[]);
+    ) -> Result<String, super::super::projects::ProjectOpenError> {
         self.workspace.terminal_notice = None;
         let mut spec = SpawnSpec::shell(cwd);
         spec.title = title.map(|t| t.trim().to_owned()).filter(|t| !t.is_empty());
@@ -129,7 +128,7 @@ impl Shell {
                 directory: spec.cwd.clone(),
                 title: title.clone(),
             });
-        let project = self.workspace.ws.active_mut().ok_or_else(no_project)?;
+        let project = self.workspace.ws.active_mut().ok_or(super::super::projects::ProjectOpenError::NoProject)?;
         if let Some(target) = &link {
             let existing = project.layout.tabs().find_map(|tab| {
                 let PaneKind::Terminal {

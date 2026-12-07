@@ -14,6 +14,34 @@ use crate::hosted::frames::TreeState;
 use super::super::{ACTIVE_KEY, ProjectView, Shell};
 use super::{SidebarTopics, first_workspace_repo, git_repo_mount_root};
 
+#[derive(Debug)]
+pub(in crate::shell) enum ProjectOpenError {
+    MissingFolder(PathBuf),
+    NoProject,
+    TaskFailed(tokio::task::JoinError),
+    WindowClosed,
+}
+
+impl std::fmt::Display for ProjectOpenError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::MissingFolder(path) => write!(f, "{}: {}", vibevalley_core::i18n::t("desktop.terminal.missingFolder", &[]), path.display()),
+            Self::NoProject => f.write_str(&vibevalley_core::i18n::t("desktop.terminal.noProject", &[])),
+            Self::TaskFailed(err) => write!(f, "open project task failed: {err}"),
+            Self::WindowClosed => f.write_str("window closed before terminal could open"),
+        }
+    }
+}
+
+impl std::error::Error for ProjectOpenError {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            Self::TaskFailed(err) => Some(err),
+            _ => None,
+        }
+    }
+}
+
 impl Shell {
     pub fn activate_index(&mut self, index: usize, window: &mut Window, cx: &mut Context<Self>) {
         if let Some(project) = self.workspace.ws.projects().get(index) {
@@ -51,7 +79,7 @@ impl Shell {
         path: PathBuf,
         window: &mut Window,
         cx: &mut Context<Self>,
-        then: impl FnOnce(&mut Self, Result<ProjectId, String>, &mut Window, &mut Context<Self>) + 'static,
+        then: impl FnOnce(&mut Self, Result<ProjectId, ProjectOpenError>, &mut Window, &mut Context<Self>) + 'static,
     ) {
         let running = self
             .workspace
@@ -74,11 +102,7 @@ impl Shell {
             let loaded = v_core::rt::current_or_global_handle()
                 .spawn(async move {
                     if !tokio::fs::metadata(&path).await.is_ok_and(|m| m.is_dir()) {
-                        return Err(format!(
-                            "{}: {}",
-                            vibevalley_core::i18n::t("desktop.terminal.missingFolder", &[]),
-                            path.display()
-                        ));
+                        return Err(ProjectOpenError::MissingFolder(path));
                     }
                     let loaded = match store {
                         Some(db) => load_project(&*db, &path)
@@ -90,7 +114,7 @@ impl Shell {
                     Ok((path, loaded))
                 })
                 .await
-                .unwrap_or_else(|e| Err(format!("open project task failed: {e}")));
+                .unwrap_or_else(|e| Err(ProjectOpenError::TaskFailed(e)));
             let _ = cx.update_window(window, |_, window, cx| {
                 let _ = this.update(cx, |shell, cx| {
                     let id = loaded.map(|(path, loaded)| {
@@ -246,13 +270,13 @@ impl Shell {
         );
         let tx = self.workspace.fs_tx.clone();
         let watch_root = root.clone();
+        let watch_root_log = root.clone();
         Self::bg(
             cx,
             move || {
                 Watcher::new(&watch_root, move |changes| {
                     let _ = tx.send((id, changes));
                 })
-                .map_err(|e| format!("watch {}: {e}", watch_root.display()))
             },
             move |s, watcher, _| match watcher {
                 Ok(watcher) => {
@@ -260,7 +284,7 @@ impl Shell {
                         pv._watcher = Some(watcher);
                     }
                 }
-                Err(e) => tracing::warn!(error = %e, "failed to start project file watcher"),
+                Err(e) => tracing::warn!(path = %watch_root_log.display(), error = %e, "failed to start project file watcher"),
             },
         );
         self.load_dirs(id, cx);
@@ -392,13 +416,13 @@ impl Shell {
         &mut self,
         window: &mut Window,
         cx: &mut Context<Self>,
-        then: impl FnOnce(&mut Self, Result<ProjectId, String>, &mut Window, &mut Context<Self>) + 'static,
+        then: impl FnOnce(&mut Self, Result<ProjectId, ProjectOpenError>, &mut Window, &mut Context<Self>) + 'static,
     ) {
         if let Some(id) = self.workspace.ws.active_id() {
             return then(self, Ok(id), window, cx);
         }
         if !self.workspace.loaded {
-            return then(self, Err(vibevalley_core::i18n::t("desktop.terminal.noProject", &[])), window, cx);
+            return then(self, Err(ProjectOpenError::NoProject), window, cx);
         }
         let root = crate::hosted::serving::work_root();
         let window_handle = window.window_handle();
@@ -412,7 +436,7 @@ impl Shell {
                         return then(s, Ok(id), window, cx);
                     }
                     let Some(dir) = dir else {
-                        return then(s, Err(vibevalley_core::i18n::t("desktop.terminal.noProject", &[])), window, cx);
+                        return then(s, Err(ProjectOpenError::NoProject), window, cx);
                     };
                     s.with_project_at(dir, window, cx, move |s, id, w, cx| {
                         if let Ok(id) = id {

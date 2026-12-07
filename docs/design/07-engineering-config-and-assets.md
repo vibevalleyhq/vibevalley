@@ -18,8 +18,8 @@
 
 | 门类 | 源与脚本 | 产出与消费 |
 | --- | --- | --- |
-| 3D 纸雕 `diorama` | `vibevalley-assets` + `design/diorama.sh` | `assets/diorama/`（`manifest.json`/`meshes.bin`/`lights.json`/`foley.json`/`print/`/`stock/`），6 张 1024px 材质合为 `3072 × 2048 BC1` 图集，整包预算 `16 MiB` |
-| 品牌与开场画 | `render_brand.swift` + `scripts/gen/mac-branding.ts` + `design/sync-assets.sh` | `apps/mac/resources/{appicon-*.png,icon*.icns}`、`assets/icons/app-{32,64,256}.png`、`assets/brand/{opening-*.webp,tray-*.png}` |
+| 像素农场与开场画 | 纯 Rust 程序化 `v/pixel/`（无外部二进制资产） | `PixelRenderer`（480×270 艺术像素延迟光照 + Oklab 调色板）与 `render_opening_bgra` 实时绘制，零磁盘资产包 |
+| 品牌与托盘图标 | `render_brand.swift` + `scripts/gen/mac-branding.ts` + `design/sync-assets.sh` | `apps/mac/resources/{appicon-*.png,icon*.icns}`、`assets/icons/app-{32,64,256}.png`、`assets/brand/tray-*.png` |
 | DMG 背景 | 手工图 `apps/mac/resources/dmg-background.png` | 照 `scripts/release/dmg-layout.ts`：`1360×880`、`144 DPI`，图标与标签位留白，`scripts/release/package-platform.test.ts` 校验 |
 | 官网首图与切片 | `render_shots --mode publication`、`build_tile_kit.py`、`pack_all.sh` | 四时段横竖构图，见 [官网素材](apps/site/README.md) |
 | 头像与引擎徽标 | `build_avatars.py`/`build_engines.py` + `design/sync-assets.sh` | `assets/avatars/`（14 角色/8 物种/6 助手/用户）、`assets/engines/`（10 引擎 + 3 连接器）；`apps/mac/ui/design/art.ts` 经 `host.assetsDir` 拼 `file://` URL |
@@ -29,4 +29,4 @@
 ## 7.3 多密级测试场景与自动化验收管线
 
 - **6 档密级生成器（`crates/core/src/scenario.rs`）**：用真实 `Core::apply`/`reduce` 驱动 `ScenarioBuilder`（固定 `SCENARIO_NOW`）构造 `Density` 6 档（`Empty`/`Minimal`/`Typical`/`Dense`/`Extreme`/`Edge`），产出与生产同源的 `status`/`stage`/`moves`/`inbox`/`phaseText`/`view.plots`。
-- **单测、截图与报告**：`scripts/audit/mac-tests.ts` 并发跑 `.tools/bin/nsh test`（`interactions`/`components`/`scenarios`/`theme`/`workspace/workspace` `.test.tsx`）；`vp run ui:gallery`（`scripts/audit/ui-gallery.ts`）输出 Light/Dark/窄窗真实截图并校验 `dump.json` 零报错；Rust 单测验 `apps/mac/src/diorama/` 与 `vibevalley-diorama`，`apps/mac/src/debug/executor/` 转储运行态与 `diorama` 遥测；`scripts/audit/ui-report.ts` 汇总测试、6+1（含 `en`）密级覆盖与画廊至离线 HTML（默认 `/tmp/vv-ui-report`）。
+- **单测、截图与报告**：`scripts/audit/mac-tests.ts` 并发跑 `.tools/bin/nsh test`（`interactions`/`components`/`scenarios`/`theme`/`workspace/workspace` `.test.tsx`）；`vp run ui:gallery`（`scripts/audit/ui-gallery.ts`）输出 Light/Dark/窄窗真实截图并校验 `dump.json` 零报错；Rust 单测验 `apps/mac/src/hosted/adapters/diorama/` 与 `v-pixel`，`apps/mac/src/debug/executor/` 转储运行态与 `diorama` 遥测；`scripts/audit/ui-report.ts` 汇总测试、6+1（含 `en`）密级覆盖与画廊至离线 HTML（默认 `/tmp/vv-ui-report`）。

@@ -3,7 +3,7 @@ use serde_json::json;
 use vibevalley_core::i18n::t;
 
 use super::super::scene::DioramaAction;
-use super::{DioramaEvent, DioramaView, SceneState};
+use super::{DioramaEvent, DioramaView};
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(super) struct HudPalette {
@@ -26,8 +26,8 @@ pub(super) struct HudPalette {
 impl HudPalette {
     /// Selects a Papertrails warm-paper HUD surface for daytime light mode, and a
     /// deep translucent warm-charcoal surface whenever dark theme or night lighting is active.
-    pub(super) fn for_scene(ui_dark: bool, tod: v_diorama::TimeOfDay) -> Self {
-        if ui_dark || matches!(tod, v_diorama::TimeOfDay::Night) {
+    pub(super) fn for_scene(ui_dark: bool, tod: v_pixel::TimeOfDay) -> Self {
+        if ui_dark || matches!(tod, v_pixel::TimeOfDay::Night) {
             Self::dark(&crate::platform::theme::dark_palette())
         } else {
             Self::light(&crate::platform::theme::light_palette())
@@ -81,17 +81,17 @@ impl HudPalette {
     }
 }
 
-pub(super) const fn hud_tod_label_key(tod: v_diorama::TimeOfDay) -> &'static str {
+pub(super) const fn hud_tod_label_key(tod: v_pixel::TimeOfDay) -> &'static str {
     match tod {
-        v_diorama::TimeOfDay::Dawn => "web.farm.hud.dawn",
-        v_diorama::TimeOfDay::Noon => "web.farm.hud.noon",
-        v_diorama::TimeOfDay::Dusk => "web.farm.hud.dusk",
-        v_diorama::TimeOfDay::Night => "web.farm.hud.night",
+        v_pixel::TimeOfDay::Dawn => "web.farm.hud.dawn",
+        v_pixel::TimeOfDay::Noon => "web.farm.hud.noon",
+        v_pixel::TimeOfDay::Dusk => "web.farm.hud.dusk",
+        v_pixel::TimeOfDay::Night => "web.farm.hud.night",
     }
 }
 
-pub(super) const fn hud_cutaway_label_key(cutaway: bool) -> &'static str {
-    if cutaway { "web.farm.hud.closeRoof" } else { "web.farm.hud.liftRoof" }
+pub(super) const fn hud_rain_label_key(rain: bool) -> &'static str {
+    if rain { "web.farm.hud.stopRain" } else { "web.farm.hud.rain" }
 }
 
 fn hud_divider(palette: &HudPalette) -> gpui::Div {
@@ -143,47 +143,6 @@ pub(super) fn motion_enabled(cx: &App) -> bool {
         .is_none_or(|ui| ui.settings.effective_motion() != crate::platform::theme::MotionChoice::Off)
 }
 
-/// Subtle Papertrails sprout emblem + slim progress track shown only when cold
-/// diorama asset loading exceeds 150ms.
-pub(super) fn diorama_loading_overlay() -> AnyElement {
-    let leaf_hi = gpui::rgb(0x9ec867);
-    let leaf_lo = gpui::rgb(0x6e9c3c);
-    let stem = gpui::rgb(0x527a2d);
-    let soil = gpui::rgb(0x5c4430);
-    let sprout = div()
-        .w(px(28.0))
-        .h(px(24.0))
-        .relative()
-        .child(div().absolute().left(px(4.0)).top(px(4.0)).w(px(8.0)).h(px(5.0)).rounded(px(2.0)).bg(leaf_hi))
-        .child(div().absolute().left(px(16.0)).top(px(2.0)).w(px(8.0)).h(px(5.0)).rounded(px(2.0)).bg(leaf_lo))
-        .child(div().absolute().left(px(12.0)).top(px(7.0)).w(px(4.0)).h(px(11.0)).rounded(px(1.5)).bg(stem))
-        .child(div().absolute().left(px(6.0)).top(px(18.0)).w(px(16.0)).h(px(4.0)).rounded(px(2.0)).bg(soil));
-    div()
-        .size_full()
-        .flex()
-        .flex_col()
-        .items_center()
-        .justify_center()
-        .gap(px(10.0))
-        .child(sprout)
-        .child(
-            div()
-                .w(px(120.0))
-                .h(px(4.0))
-                .rounded_full()
-                .bg(gpui::rgba(0xfdf6e31f))
-                .overflow_hidden()
-                .child(div().w(px(52.0)).h_full().rounded_full().bg(leaf_hi)),
-        )
-        .child(
-            div()
-                .text_size(px(11.5))
-                .text_color(gpui::rgba(0xfdf6e399))
-                .child(t("web.farm.native.loading", &[])),
-        )
-        .into_any_element()
-}
-
 pub(super) fn phone_overlay_size(view_size: (f32, f32), phone: &super::super::phone::Phone) -> (f32, f32) {
     let (vw, vh) = view_size;
     let max_w = (vw - 28.0).max(220.0);
@@ -218,17 +177,10 @@ pub(super) fn phone_overlay_size(view_size: (f32, f32), phone: &super::super::ph
 }
 
 impl DioramaView {
-    pub(super) fn render_hud(&mut self, window: &Window, cx: &mut Context<Self>) -> Option<AnyElement> {
-        let SceneState::Ready(d) = &mut self.scene else {
-            return None;
-        };
+    pub(super) fn render_hud(&mut self, window: &Window, cx: &mut Context<Self>) -> AnyElement {
+        let d = &mut self.scene;
         let active_tod = d.world.time_of_day;
-        let cutaway = d.world.roof_cutaway_open();
-        let focused_building = d
-            .world
-            .focused_building
-            .as_ref()
-            .and_then(|fid| d.world.buildings.iter().find(|b| &b.id == fid).map(|b| (b.label.clone(), b.opens.clone())));
+        let rain_on = d.world.rain_enabled;
         let anchors = d.anchors.clone();
         let (vw, vh) = self
             .bounds
@@ -236,11 +188,11 @@ impl DioramaView {
             .map(|b| (f32::from(b.size.width), f32::from(b.size.height)))
             .unwrap_or(d.view_size);
         let hovered_text = d.hovered.as_ref().map(|h| match h {
-            v_diorama::DioramaHit::Plot { title, .. } => title.clone(),
-            v_diorama::DioramaHit::Building { label, .. } => label.clone(),
-            v_diorama::DioramaHit::Helper { name, .. } => name.clone(),
-            v_diorama::DioramaHit::Prop { label, .. } => label.clone(),
-            v_diorama::DioramaHit::Ground => String::new(),
+            v_pixel::DioramaHit::Plot { title, .. } => title.clone(),
+            v_pixel::DioramaHit::Building { label, .. } => label.clone(),
+            v_pixel::DioramaHit::Helper { name, .. } => name.clone(),
+            v_pixel::DioramaHit::Prop { label, .. } => label.clone(),
+            v_pixel::DioramaHit::Ground => String::new(),
         });
         let toast_text = d.active_toast().map(str::to_string);
         let has_missed = d.phone.ringing.is_some() || d.phone.missed(d.frame.inbox_items()).next().is_some();
@@ -254,11 +206,11 @@ impl DioramaView {
         let palette = HudPalette::for_scene(ui_dark, active_tod);
         let hover_bg = palette.hover;
 
-        let active_preset = d.world.camera.preset;
+        let active_preset = d.world.camera_preset;
         let region_buttons = [
-            (v_diorama::CameraPreset::Village, "web.farm.hud.village"),
-            (v_diorama::CameraPreset::Town, "web.farm.hud.town"),
-            (v_diorama::CameraPreset::Overview, "web.farm.hud.overview"),
+            (v_pixel::CameraPreset::Overview, "web.farm.hud.overview"),
+            (v_pixel::CameraPreset::Village, "web.farm.hud.village"),
+            (v_pixel::CameraPreset::Town, "web.farm.hud.town"),
         ]
         .into_iter()
         .map(|(preset, label_key)| {
@@ -268,20 +220,18 @@ impl DioramaView {
                     MouseButton::Left,
                     cx.listener(move |v, _, _, cx| {
                         cx.stop_propagation();
-                        if let SceneState::Ready(d) = &mut v.scene {
-                            d.set_camera_preset(preset);
-                            cx.notify();
-                        }
+                        v.scene.set_camera_preset(preset);
+                        cx.notify();
                     }),
                 )
                 .child(t(label_key, &[]))
         });
 
         let tod_buttons = [
-            v_diorama::TimeOfDay::Dawn,
-            v_diorama::TimeOfDay::Noon,
-            v_diorama::TimeOfDay::Dusk,
-            v_diorama::TimeOfDay::Night,
+            v_pixel::TimeOfDay::Dawn,
+            v_pixel::TimeOfDay::Noon,
+            v_pixel::TimeOfDay::Dusk,
+            v_pixel::TimeOfDay::Night,
         ]
         .into_iter()
         .map(|tod| {
@@ -291,29 +241,25 @@ impl DioramaView {
                     MouseButton::Left,
                     cx.listener(move |v, _, _, cx| {
                         cx.stop_propagation();
-                        if let SceneState::Ready(d) = &mut v.scene {
-                            d.set_time_of_day(tod, false);
-                            cx.notify();
-                        }
+                        v.scene.set_time_of_day(tod, false);
+                        cx.notify();
                     }),
                 )
                 .child(t(hud_tod_label_key(tod), &[]))
         });
 
-        let cutaway_button = hud_pill(&palette, cutaway)
+        let rain_button = hud_pill(&palette, rain_on)
             .on_mouse_down(
                 MouseButton::Left,
                 cx.listener(|v, _, _, cx| {
                     cx.stop_propagation();
-                    if let SceneState::Ready(d) = &mut v.scene {
-                        d.toggle_cutaway();
-                        cx.notify();
-                    }
+                    v.scene.toggle_rain();
+                    cx.notify();
                 }),
             )
-            .child(t(hud_cutaway_label_key(cutaway), &[]));
+            .child(t(hud_rain_label_key(rain_on), &[]));
 
-        let toolbar = hud_surface(&palette, 10.0)
+        let toolbar = hud_surface(&palette, 8.0)
             .flex()
             .items_center()
             .gap(px(4.0))
@@ -325,7 +271,7 @@ impl DioramaView {
             .child(hud_divider(&palette))
             .children(tod_buttons)
             .child(hud_divider(&palette))
-            .child(cutaway_button)
+            .child(rain_button)
             .child(hud_divider(&palette))
             .child(
                 hud_pill(&palette, false)
@@ -333,10 +279,8 @@ impl DioramaView {
                         MouseButton::Left,
                         cx.listener(|v, _, _, cx| {
                             cx.stop_propagation();
-                            if let SceneState::Ready(d) = &mut v.scene {
-                                d.reset_camera();
-                                cx.notify();
-                            }
+                            v.scene.reset_camera();
+                            cx.notify();
                         }),
                     )
                     .child(t("web.farm.hud.resetCamera", &[])),
@@ -362,14 +306,12 @@ impl DioramaView {
                         MouseButton::Left,
                         cx.listener(|v, _, _, cx| {
                             cx.stop_propagation();
-                            if let SceneState::Ready(d) = &mut v.scene {
-                                if d.phone.open {
-                                    d.phone.close();
-                                } else {
-                                    d.phone.open = true;
-                                }
-                                cx.notify();
+                            if v.scene.phone.open {
+                                v.scene.phone.close();
+                            } else {
+                                v.scene.phone.open = true;
                             }
+                            cx.notify();
                         }),
                     )
                     .children(has_missed.then(|| phone_notification_dot(&palette)))
@@ -396,11 +338,9 @@ impl DioramaView {
                     MouseButton::Left,
                     cx.listener(move |v, _, _, cx| {
                         cx.stop_propagation();
-                        if let SceneState::Ready(d) = &mut v.scene {
-                            let action = d.activate_anchor(&clicked);
-                            v.taps.push(format!("{action:?}"));
-                            v.dispatch_action(action, cx);
-                        }
+                        let action = v.scene.activate_anchor(&clicked);
+                        v.taps.push(format!("{action:?}"));
+                        v.dispatch_action(action, cx);
                     }),
                 )
                 .child(div().w(px(6.0)).h(px(6.0)).flex_shrink_0().rounded_full().bg(dot))
@@ -441,10 +381,7 @@ impl DioramaView {
                     MouseButton::Left,
                     cx.listener(|v, _, _, cx| {
                         cx.stop_propagation();
-                        let req = match &v.scene {
-                            SceneState::Ready(d) => json!({ "kind": "shop", "repo": d.repo }),
-                            _ => return,
-                        };
+                        let req = json!({ "kind": "shop", "repo": v.scene.repo });
                         v.dispatch_action(DioramaAction::OpenForm(req), cx);
                     }),
                 )
@@ -501,54 +438,6 @@ impl DioramaView {
             );
         }
 
-        if let Some((label, opens)) = focused_building {
-            overlay = overlay.child(
-                hud_surface(&palette, 10.0)
-                    .absolute()
-                    .bottom(px(14.0))
-                    .left(px((vw * 0.5 - 120.0).max(16.0)))
-                    .flex()
-                    .items_center()
-                    .gap(px(8.0))
-                    .px(px(10.0))
-                    .py(px(5.0))
-                    .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                    .on_mouse_up(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                    .child(div().text_size(px(12.0)).text_color(palette.ink).child(label))
-                    .child(
-                        hud_pill(&palette, true)
-                            .px(px(8.0))
-                            .on_mouse_down(
-                                MouseButton::Left,
-                                cx.listener(move |v, _, _, cx| {
-                                    cx.stop_propagation();
-                                    if let SceneState::Ready(d) = &mut v.scene {
-                                        let action = d.dispatch_building_opens(&opens);
-                                        v.dispatch_action(action, cx);
-                                    }
-                                }),
-                            )
-                            .child(t("web.farm.hud.enter", &[])),
-                    )
-                    .child(
-                        hud_pill(&palette, false)
-                            .px(px(8.0))
-                            .text_color(palette.muted)
-                            .on_mouse_down(
-                                MouseButton::Left,
-                                cx.listener(|v, _, _, cx| {
-                                    cx.stop_propagation();
-                                    if let SceneState::Ready(d) = &mut v.scene {
-                                        d.exit_focus();
-                                        cx.notify();
-                                    }
-                                }),
-                            )
-                            .child(t("web.farm.hud.backToYard", &[])),
-                    ),
-            );
-        }
-
-        Some(overlay.into_any_element())
+        overlay.into_any_element()
     }
 }

@@ -10,8 +10,8 @@ use vibevalley_protocol::HostSpeechAudioPhase as Phase;
 pub use vibevalley_protocol::HostSpeechAudioState as State;
 use vibevalley_protocol::MediaSpeechEvent;
 
-use super::audio_device::{PcmFormat, audio_host, output_reserved};
-use super::session::OwnerSlot;
+use super::audio_device::{AudioDeviceError, PcmFormat, audio_host, output_reserved};
+use super::session::{OwnerSlot, VoiceSessionError};
 
 fn playback() -> &'static OwnerSlot<State> {
     static PLAYBACK: OnceLock<OwnerSlot<State>> = OnceLock::new();
@@ -30,18 +30,22 @@ impl Drop for Claim {
     }
 }
 
-pub fn start(streams: SharedSpeechStreams, id: &str) -> Result<State, String> {
+pub fn start(streams: SharedSpeechStreams, id: &str) -> Result<State, VoiceSessionError> {
     playback().try_start(
         id.to_string(),
         "speech playback is already active",
         |s| s.phase == Phase::Idle,
-        || streams.claim(id).map(Claim).map_err(|e| e.message),
+        || streams.claim(id).map(Claim).map_err(VoiceSessionError::Host),
         || State {
             phase: Phase::Playing,
             problem: None,
         },
         |claim, cancel| async move {
-            let reserved = v_core::task::try_blocking(|| audio_host()?.reserve_output(), || "audio reserve task cancelled".into()).await;
+            let reserved = v_core::task::try_blocking(
+                || audio_host()?.reserve_output().map_err(VoiceSessionError::Audio),
+                || VoiceSessionError::TaskCancelled("audio reserve task cancelled"),
+            )
+            .await;
             match reserved {
                 Ok(lease) => {
                     let outcome = play(claim, cancel.abort, &mut Native, || {
@@ -58,7 +62,7 @@ pub fn start(streams: SharedSpeechStreams, id: &str) -> Result<State, String> {
         |s, result| {
             *s = State {
                 phase: Phase::Idle,
-                problem: result.err(),
+                problem: result.err().map(|e| e.to_string()),
             };
         },
     )
@@ -94,29 +98,25 @@ pub async fn preempt_for_call() {
 }
 
 trait Output {
-    fn format(&mut self, rate: u32, channels: u32) -> Result<(), String>;
-    fn queued_seconds(&self) -> Result<f64, String>;
-    fn append(&mut self, bytes: &[u8]) -> Result<(), String>;
+    fn format(&mut self, rate: u32, channels: u32) -> Result<(), AudioDeviceError>;
+    fn queued_seconds(&self) -> Result<f64, AudioDeviceError>;
+    fn append(&mut self, bytes: &[u8]) -> Result<(), AudioDeviceError>;
 }
 struct Native;
 impl Output for Native {
-    fn format(&mut self, rate: u32, channels: u32) -> Result<(), String> {
+    fn format(&mut self, rate: u32, channels: u32) -> Result<(), AudioDeviceError> {
         audio_host()?.start_pcm(PcmFormat { sample_rate: rate, channels })
     }
-    fn queued_seconds(&self) -> Result<f64, String> {
+    fn queued_seconds(&self) -> Result<f64, AudioDeviceError> {
         let seconds = audio_host()?.queued_seconds();
-        if seconds < 0.0 {
-            Err("the audio output device stopped".into())
-        } else {
-            Ok(seconds)
-        }
+        if seconds < 0.0 { Err(AudioDeviceError::OutputStopped) } else { Ok(seconds) }
     }
-    fn append(&mut self, bytes: &[u8]) -> Result<(), String> {
+    fn append(&mut self, bytes: &[u8]) -> Result<(), AudioDeviceError> {
         audio_host()?.append_bytes(bytes)
     }
 }
 
-async fn wait_capacity(cancel: &CancellationToken, output: &impl Output, seconds: f64) -> Result<bool, String> {
+async fn wait_capacity(cancel: &CancellationToken, output: &impl Output, seconds: f64) -> Result<bool, AudioDeviceError> {
     while output.queued_seconds()? + seconds > 5.0 {
         tokio::select! {
             biased;
@@ -126,7 +126,7 @@ async fn wait_capacity(cancel: &CancellationToken, output: &impl Output, seconds
     }
     Ok(!cancel.is_cancelled())
 }
-async fn play(mut claim: Claim, cancel: CancellationToken, output: &mut impl Output, draining: impl Fn()) -> Result<(), String> {
+async fn play(mut claim: Claim, cancel: CancellationToken, output: &mut impl Output, draining: impl Fn()) -> Result<(), VoiceSessionError> {
     let mut format = None;
     let mut sequence = 0;
     loop {
@@ -142,36 +142,36 @@ async fn play(mut claim: Claim, cancel: CancellationToken, output: &mut impl Out
                     return if cancel.is_cancelled() {
                         Ok(())
                     } else {
-                        Err("speech stream ended without completion".into())
+                        Err(VoiceSessionError::SpeechStreamEnded)
                     };
                 }
             },
         };
-        match serde_json::from_value::<MediaSpeechEvent>(event).map_err(|e| e.to_string())? {
+        match serde_json::from_value::<MediaSpeechEvent>(event)? {
             MediaSpeechEvent::Format {
                 sample_rate,
                 channels,
                 bit_depth,
             } => {
                 if format.is_some() || bit_depth != 16 {
-                    return Err("invalid speech PCM format".into());
+                    return Err(VoiceSessionError::InvalidSpeechFormat);
                 }
-                let rate = u32::try_from(sample_rate).map_err(|e| e.to_string())?;
-                let channels = u32::try_from(channels).map_err(|e| e.to_string())?;
+                let rate = u32::try_from(sample_rate)?;
+                let channels = u32::try_from(channels)?;
                 PcmFormat { sample_rate: rate, channels }.validate()?;
                 output.format(rate, channels)?;
                 format = Some((rate, channels));
             }
             MediaSpeechEvent::Audio { sequence: next, audio } => {
-                let (rate, channels) = format.ok_or("speech audio arrived before its format")?;
+                let (rate, channels) = format.ok_or(VoiceSessionError::AudioBeforeFormat)?;
                 if next != sequence || audio.len() > 2 << 20 {
-                    return Err("invalid or out-of-order speech audio".into());
+                    return Err(VoiceSessionError::InvalidSpeechAudio);
                 }
                 sequence += 1;
-                let bytes = base64::engine::general_purpose::STANDARD.decode(audio).map_err(|e| e.to_string())?;
+                let bytes = base64::engine::general_purpose::STANDARD.decode(audio)?;
                 let block = channels as usize * 2;
                 if bytes.is_empty() || bytes.len() % block != 0 {
-                    return Err("speech chunk contains an incomplete sample frame".into());
+                    return Err(VoiceSessionError::IncompleteSampleFrame);
                 }
                 // A provider chunk may exceed the playback window; feed it in 100 ms pieces.
                 let size = (rate as usize / 10) * block;
@@ -185,7 +185,7 @@ async fn play(mut claim: Claim, cancel: CancellationToken, output: &mut impl Out
             }
             MediaSpeechEvent::Done {} => {
                 if format.is_none() {
-                    return Err("speech completed without a format".into());
+                    return Err(VoiceSessionError::SpeechDoneWithoutFormat);
                 }
                 draining();
                 while output.queued_seconds()? > 0.0 {
@@ -197,7 +197,7 @@ async fn play(mut claim: Claim, cancel: CancellationToken, output: &mut impl Out
                 }
                 return Ok(());
             }
-            MediaSpeechEvent::Failed {} => return Err("speech generation failed".into()),
+            MediaSpeechEvent::Failed {} => return Err(VoiceSessionError::SpeechGenerationFailed),
         }
     }
 }
@@ -217,10 +217,10 @@ mod tests {
         full: Option<tokio::sync::mpsc::Sender<()>>,
     }
     impl Output for OutputProbe {
-        fn format(&mut self, _: u32, _: u32) -> Result<(), String> {
+        fn format(&mut self, _: u32, _: u32) -> Result<(), AudioDeviceError> {
             Ok(())
         }
-        fn queued_seconds(&self) -> Result<f64, String> {
+        fn queued_seconds(&self) -> Result<f64, AudioDeviceError> {
             let mut slot = self.queued.lock();
             let queued = *slot;
             if queued >= 4.99
@@ -233,7 +233,7 @@ mod tests {
             }
             Ok(queued)
         }
-        fn append(&mut self, bytes: &[u8]) -> Result<(), String> {
+        fn append(&mut self, bytes: &[u8]) -> Result<(), AudioDeviceError> {
             let mut slot = self.queued.lock();
             assert!(*slot + bytes.len() as f64 / 16000.0 <= 5.000001);
             *slot += bytes.len() as f64 / 16000.0;

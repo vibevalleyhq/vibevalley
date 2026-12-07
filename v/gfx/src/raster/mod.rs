@@ -44,6 +44,13 @@ pub mod ribbon;
 pub mod strip_scene;
 pub mod stroker;
 
+pub use adaptive::AdaptiveError;
+pub use image_io::ImageIoError;
+#[cfg(target_os = "macos")]
+pub use metal::MetalError;
+pub use msl_stdlib::MslStdlibError;
+pub use post::PostError;
+
 /// Device-space flattening tolerance in pixels.
 pub const FLAT_TOLERANCE: f32 = 0.2;
 

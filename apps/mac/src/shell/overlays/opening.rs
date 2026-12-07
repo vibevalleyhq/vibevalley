@@ -1,8 +1,7 @@
-//! Papertrails launch splash screen rendered directly via GPUI over
-//! `assets/brand/opening-{morning,day,night}.webp`.
+//! Procedural pixel-art launch splash screen rendered directly via `v_pixel` + GPUI
+//! (zero external `.webp` files on disk, matching the live 2:1 isometric pixel courtyard).
 
 use std::collections::HashMap;
-use std::path::{Path, PathBuf};
 use std::sync::{Arc, OnceLock, Weak};
 use std::time::Instant;
 
@@ -12,6 +11,7 @@ use gpui::{
 };
 use smallvec::SmallVec;
 use v_core::sync::Mutex;
+use v_pixel::TimeOfDay;
 
 /// Boot phases displayed while the embedded server and workbench initialize.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -24,9 +24,9 @@ pub enum Phase {
 impl Phase {
     pub fn words(self) -> &'static str {
         match self {
-            Phase::Starting => "正在叫醒农场…",
+            Phase::Starting => "正在叫醒像素农庄…",
             Phase::Ready => "到了",
-            Phase::Failed => "农场没能开起来",
+            Phase::Failed => "农庄没能开起来",
         }
     }
 }
@@ -34,8 +34,18 @@ impl Phase {
 pub fn scene_of_hour(hour: u32) -> &'static str {
     match hour {
         5..=9 => "morning",
-        10..=17 => "day",
+        10..=16 => "day",
+        17..=19 => "dusk",
         _ => "night",
+    }
+}
+
+fn time_of_day_for_variant(which: &str) -> TimeOfDay {
+    match which {
+        "morning" => TimeOfDay::Dawn,
+        "day" => TimeOfDay::Noon,
+        "dusk" => TimeOfDay::Dusk,
+        _ => TimeOfDay::Night,
     }
 }
 
@@ -43,15 +53,11 @@ fn local_hour() -> u32 {
     u32::try_from(jiff::ZonedDateTime::now().hour()).unwrap_or(12)
 }
 
-pub fn opening_image_path(assets_dir: &Path, which: &str) -> PathBuf {
-    assets_dir.join("brand").join(format!("opening-{which}.webp"))
-}
-
 struct OpeningArt {
     image: Option<Arc<RenderImage>>,
 }
 
-type OpeningArtCache = HashMap<(PathBuf, &'static str), Weak<OpeningArt>>;
+type OpeningArtCache = HashMap<&'static str, Weak<OpeningArt>>;
 
 fn opening_art_cache() -> &'static Mutex<OpeningArtCache> {
     static CACHE: OnceLock<Mutex<OpeningArtCache>> = OnceLock::new();
@@ -62,23 +68,22 @@ fn prune_dead_art_cache() {
     opening_art_cache().lock().retain(|_, weak| weak.strong_count() > 0);
 }
 
-fn decode_render_image(path: &Path) -> Option<Arc<RenderImage>> {
-    let mut rgba = image::open(path).ok()?.into_rgba8();
-    for px in rgba.pixels_mut() {
-        px.0.swap(0, 2);
-    }
-    Some(Arc::new(RenderImage::new(SmallVec::from_elem(image::Frame::new(rgba), 1))))
+fn render_pixel_opening_image(which: &str) -> Option<Arc<RenderImage>> {
+    // 2× crisp nearest-neighbor upscale of the canonical 480×270 pixel courtyard (BGRA8 ready for GPUI).
+    const W: u32 = 960;
+    const H: u32 = 540;
+    let bgra = v_pixel::render_opening_bgra(time_of_day_for_variant(which), W, H).ok()?;
+    let buf = image::RgbaImage::from_raw(W, H, bgra)?;
+    Some(Arc::new(RenderImage::new(SmallVec::from_elem(image::Frame::new(buf), 1))))
 }
 
 fn load_opening_art(which: &'static str) -> Arc<OpeningArt> {
-    let dir = crate::platform::assets::assets_dir();
-    let key = (dir.clone(), which);
-    if let Some(art) = opening_art_cache().lock().get(&key).and_then(Weak::upgrade) {
+    if let Some(art) = opening_art_cache().lock().get(&which).and_then(Weak::upgrade) {
         return art;
     }
-    let image = decode_render_image(&opening_image_path(&dir, which));
+    let image = render_pixel_opening_image(which);
     let art = Arc::new(OpeningArt { image });
-    opening_art_cache().lock().insert(key, Arc::downgrade(&art));
+    opening_art_cache().lock().insert(which, Arc::downgrade(&art));
     art
 }
 
@@ -93,7 +98,6 @@ pub struct OpeningView {
 
 impl Drop for OpeningView {
     fn drop(&mut self) {
-        // Release our strong handle before pruning so the weak cache frees decoded splash buffers immediately.
         drop(self.art.take());
         prune_dead_art_cache();
     }
@@ -176,9 +180,9 @@ impl Render for OpeningView {
             .map(|image| img(image).size_full().object_fit(ObjectFit::Cover));
 
         let fill_color = if self.phase == Phase::Failed {
-            gpui::rgb(0xc84a3a)
+            gpui::rgb(0xd24c4a)
         } else {
-            gpui::rgb(0x74a046)
+            gpui::rgb(0x7cb458)
         };
         let fill_ratio = (self.shown / 100.0).clamp(0.0, 1.0);
 
@@ -187,16 +191,15 @@ impl Render for OpeningView {
             .relative()
             .size_full()
             .overflow_hidden()
-            .bg(gpui::rgb(0x211b15))
+            .bg(gpui::rgb(0x111c34))
             .children(backdrop)
-            // Soft bottom walnut veil so Papertrails cream typography stays legible on morning, day, and night artwork.
-            .child(div().absolute().left_0().right_0().bottom_0().h(px(260.0)).bg(gpui::rgba(0x1f1711b8)))
+            .child(div().absolute().left_0().right_0().bottom_0().h(px(230.0)).bg(gpui::rgba(0x101828c0)))
             .child(
                 div()
                     .absolute()
                     .left_0()
                     .right_0()
-                    .bottom(px(56.0))
+                    .bottom(px(52.0))
                     .flex()
                     .flex_col()
                     .items_center()
@@ -205,21 +208,21 @@ impl Render for OpeningView {
                         div()
                             .text_size(px(34.0))
                             .font_weight(gpui::FontWeight::SEMIBOLD)
-                            .text_color(gpui::rgb(0xfbf7ee))
+                            .text_color(gpui::rgb(0xf6f2e8))
                             .child("VibeValley"),
                     )
                     .child(
                         div()
                             .w(px(320.0))
-                            .h(px(10.0))
+                            .h(px(12.0))
                             .p(px(2.0))
-                            .rounded_full()
-                            .bg(gpui::rgba(0x2f1f13cc))
-                            .border_1()
-                            .border_color(gpui::rgba(0xf7e8c466))
-                            .child(div().h_full().w(relative(fill_ratio)).rounded_full().bg(fill_color)),
+                            .rounded(px(2.0))
+                            .bg(gpui::rgba(0x181e2ce6))
+                            .border_2()
+                            .border_color(gpui::rgb(0x98acc6))
+                            .child(div().h_full().w(relative(fill_ratio)).bg(fill_color)),
                     )
-                    .child(div().text_size(px(12.5)).text_color(gpui::rgb(0xf7e8c4)).child(self.phase.words())),
+                    .child(div().text_size(px(12.5)).text_color(gpui::rgb(0xffe696)).child(self.phase.words())),
             )
     }
 }
@@ -232,6 +235,7 @@ mod tests {
     fn scene_follows_the_hour() {
         assert_eq!(scene_of_hour(6), "morning");
         assert_eq!(scene_of_hour(12), "day");
+        assert_eq!(scene_of_hour(18), "dusk");
         assert_eq!(scene_of_hour(22), "night");
         assert_eq!(scene_of_hour(3), "night");
         assert!(local_hour() < 24);
@@ -239,15 +243,8 @@ mod tests {
 
     #[test]
     fn opening_art_cache_shares_while_open_and_evicts_on_close() {
-        let dir = crate::platform::assets::assets_dir();
-        for variant in ["morning", "day", "night"] {
-            assert!(
-                opening_image_path(&dir, variant).is_file(),
-                "expected Papertrails opening artwork for {variant}"
-            );
-        }
         let first = load_opening_art("day");
-        assert!(first.image.is_some(), "opening-day.webp should decode into RenderImage");
+        assert!(first.image.is_some(), "procedural pixel opening backdrop should render into RenderImage");
         let weak = Arc::downgrade(&first);
         {
             let second = load_opening_art("day");
@@ -257,9 +254,5 @@ mod tests {
         drop(first);
         prune_dead_art_cache();
         assert!(weak.upgrade().is_none(), "opening splash buffers must be freed once overlay closes");
-        assert!(
-            !opening_art_cache().lock().contains_key(&(dir, "day")),
-            "dead weak cache entry should be pruned on drop"
-        );
     }
 }

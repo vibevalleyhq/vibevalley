@@ -10,5 +10,6 @@ pub mod ports;
 pub mod session;
 pub mod speech;
 
-pub use audio_device::{AudioLease, PcmFormat, VoiceAudioHost, install_audio_host, pcm16_rms_level};
+pub use audio_device::{AudioDeviceError, AudioLease, PcmFormat, VoiceAudioHost, install_audio_host, pcm16_rms_level};
 pub use ports::{LiveVoiceLine, LiveVoiceOutbound, LiveVoicePort, SharedLiveVoice, VoiceBoxFuture, VoiceViewportContext, WhiteboardVoiceCommand};
+pub use session::VoiceSessionError;

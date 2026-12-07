@@ -2,12 +2,30 @@
 //! and process-startup environment mutation boundaries.
 
 use std::ffi::{CStr, OsStr, c_char, c_void};
+use std::fmt;
 use std::io::Read as _;
 use std::os::fd::AsRawFd as _;
 use std::path::{Path, PathBuf};
 use std::process::Child;
 use std::sync::OnceLock;
 use std::time::{Duration, Instant};
+
+#[derive(Debug)]
+pub enum ObjcAppError {
+    Notification(String),
+    WorkspaceOpen(PathBuf),
+}
+
+impl fmt::Display for ObjcAppError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Notification(detail) => f.write_str(detail),
+            Self::WorkspaceOpen(path) => write!(f, "NSWorkspace failed to open {}", path.display()),
+        }
+    }
+}
+
+impl std::error::Error for ObjcAppError {}
 
 /// Sets an environment variable during single-threaded process startup before GPUI or
 /// background worker threads are spawned.
@@ -119,7 +137,7 @@ pub fn has_bundle_identifier() -> bool {
 }
 
 /// Delivers a native macOS notification via `UNUserNotificationCenter` without shelling out.
-pub fn deliver_notification(title: &str, body: &str) -> Result<(), String> {
+pub fn deliver_notification(title: &str, body: &str) -> Result<(), ObjcAppError> {
     use block2::RcBlock;
     use objc2::runtime::Bool;
     use objc2_foundation::{NSError, NSString};
@@ -147,14 +165,14 @@ pub fn deliver_notification(title: &str, body: &str) -> Result<(), String> {
     let id = NSString::from_str(&uuid::Uuid::new_v4().to_string());
     let request = UNNotificationRequest::requestWithIdentifier_content_trigger(&id, &content, None);
 
-    let (tx, rx) = std::sync::mpsc::sync_channel::<Result<(), String>>(1);
+    let (tx, rx) = std::sync::mpsc::sync_channel::<Result<(), ObjcAppError>>(1);
     let completion = RcBlock::new(move |err: *mut NSError| {
         let result = if err.is_null() {
             Ok(())
         } else {
             // SAFETY: UserNotifications passes a valid `NSError` pointer when non-null for the duration of the callback.
             let desc = unsafe { &*err }.localizedDescription().to_string();
-            Err(desc)
+            Err(ObjcAppError::Notification(desc))
         };
         let _ = tx.send(result);
     });
@@ -227,7 +245,7 @@ pub fn system_font_family_names() -> Vec<String> {
 }
 
 /// Opens `path` in its default macOS app via `NSWorkspace`.
-pub fn workspace_open_path(path: &Path) -> Result<(), String> {
+pub fn workspace_open_path(path: &Path) -> Result<(), ObjcAppError> {
     use objc2_app_kit::NSWorkspace;
     use objc2_foundation::{NSString, NSURL};
 
@@ -236,7 +254,7 @@ pub fn workspace_open_path(path: &Path) -> Result<(), String> {
     if NSWorkspace::sharedWorkspace().openURL(&url) {
         Ok(())
     } else {
-        Err(format!("NSWorkspace failed to open {}", path.display()))
+        Err(ObjcAppError::WorkspaceOpen(path.to_path_buf()))
     }
 }
 

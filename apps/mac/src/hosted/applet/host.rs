@@ -123,7 +123,7 @@ impl AppletHost {
             match UnixListener::bind(&sock_path) {
                 Ok(listener) => listener,
                 Err(err) => {
-                    tracing::warn!(target: "vibevalley::applet", path = %sock_path.display(), %err, "failed to bind applet socket");
+                    tracing::warn!(target: "vibevalley::applet", path = %sock_path.display(), error = %err, "failed to bind applet socket");
                     return;
                 }
             }
@@ -164,19 +164,19 @@ impl AppletHost {
         let _ = std::fs::remove_file(&host.inner.sock_path);
     }
 
-    pub(crate) fn list() -> Result<Vec<AppletInfo>, String> {
+    pub(crate) fn list() -> Result<Vec<AppletInfo>, installer::AppletError> {
         installer::list_installed()
     }
 
-    pub(crate) fn install_applet(req: AppletInstallRequest) -> Result<AppletInfo, String> {
+    pub(crate) fn install_applet(req: AppletInstallRequest) -> Result<AppletInfo, installer::AppletError> {
         installer::install(&req)
     }
 
-    pub(crate) fn uninstall_applet(note_id: &str) -> Result<AppletRemoveResult, String> {
+    pub(crate) fn uninstall_applet(note_id: &str) -> Result<AppletRemoveResult, installer::AppletError> {
         installer::uninstall(note_id)
     }
 
-    pub(crate) fn open_applet(note_id: &str) -> Result<AppletOpenResult, String> {
+    pub(crate) fn open_applet(note_id: &str) -> Result<AppletOpenResult, installer::AppletError> {
         installer::open_installed(note_id)
     }
 }
@@ -366,8 +366,8 @@ fn handle_shim_message(inner: &Rc<HostInner>, conn_id: u64, msg: ShimToHost, cx:
                     return;
                 }
                 match prepared {
-                    Err(message) => {
-                        let _ = out_tx.send(HostToShim::Error { message });
+                    Err(err) => {
+                        let _ = out_tx.send(HostToShim::Error { message: err.to_string() });
                     }
                     Ok(note) => {
                         cx.update(|cx| {
@@ -599,22 +599,22 @@ fn dispatch_input(inner: &Rc<HostInner>, conn_id: u64, input: PlatformInput, cx:
     }
 }
 
-async fn fetch_note(server: &Arc<dyn Server>, note_id: &str) -> Result<Note, String> {
+async fn fetch_note(server: &Arc<dyn Server>, note_id: &str) -> Result<Note, installer::AppletError> {
     let env = Arc::clone(server)
         .call_with(CallerContext::local(), "note.get".into(), json!({ "id": note_id }))
         .await;
     if env.biz_code != 0 {
-        return Err(env.message);
+        return Err(installer::AppletError::NoteRpc(env.message));
     }
-    let data = env.data.ok_or_else(|| "note.get returned empty payload".to_string())?;
-    serde_json::from_value(data).map_err(|e| format!("decode note.get: {e}"))
+    let data = env.data.ok_or(installer::AppletError::EmptyNotePayload)?;
+    Ok(serde_json::from_value(data)?)
 }
 
 /// Runs all server RPCs and SQLite-backed loads inside the Tokio runtime context.
-async fn prepare_attach(server: &Arc<dyn Server>, note_id: &str, cancel: &CancellationToken) -> Result<Note, String> {
+async fn prepare_attach(server: &Arc<dyn Server>, note_id: &str, cancel: &CancellationToken) -> Result<Note, installer::AppletError> {
     tokio::select! {
         biased;
-        _ = cancel.cancelled() => Err("attach cancelled".to_string()),
+        _ = cancel.cancelled() => Err(installer::AppletError::AttachCancelled),
         res = fetch_note(server, note_id) => res,
     }
 }
@@ -714,9 +714,9 @@ fn attach_native(
     let remote_res = any_window.update(cx, |_, window, _| RemoteLayer::attach(window, width, height, scale));
     let remote = match remote_res {
         Ok(Ok(layer)) => layer,
-        Ok(Err(message)) => {
+        Ok(Err(err)) => {
             let _ = any_window.update(cx, |_, window, _| window.remove_window());
-            let _ = out_tx.send(HostToShim::Error { message });
+            let _ = out_tx.send(HostToShim::Error { message: err.to_string() });
             return;
         }
         Err(err) => {
@@ -871,7 +871,7 @@ fn handle_standalone_host_call(op: HostOp, reply: crate::platform::host::types::
             } else {
                 match crate::platform::host::read_file(Path::new(&path)) {
                     Ok(bytes) => Envelope::answer::<host_ops::ReadFile>(bytes),
-                    Err(e) => refusal(BizCode::InvalidInput, e),
+                    Err(e) => refusal(BizCode::InvalidInput, e.to_string()),
                 }
             }
         }

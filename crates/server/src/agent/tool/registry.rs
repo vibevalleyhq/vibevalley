@@ -7,6 +7,7 @@ use vibevalley_protocol::{Issue, Session};
 
 use super::replies::replies;
 use super::resource::Resource;
+use super::shared::{ToolCallError, ToolDisplayExt, ToolOutcome};
 use crate::agent::memory::Memory;
 use crate::agent::profile::{Profile, text};
 use crate::agent::runtime::{RunMode, Runtime};
@@ -98,10 +99,10 @@ pub struct ToolRegistry {
 
 impl ToolRegistry {
     /// An issue by id, `#n`, number, or the id or name of a helper on it.
-    pub(super) async fn issue(&self, key: &str) -> Result<Issue, String> {
+    pub(super) async fn issue(&self, key: &str) -> ToolOutcome<Issue> {
         let key = key.trim();
         let k = key.trim_start_matches('#');
-        let issues = self.ctx.service.issue.all().await.map_err(|e| e.to_string())?;
+        let issues = self.ctx.service.issue.all().await.str_err()?;
         if let Some(found) = vibevalley_protocol::find_issue_by_ref(&issues, key).cloned() {
             return Ok(found);
         }
@@ -114,7 +115,7 @@ impl ToolRegistry {
                 return Ok(found);
             }
         }
-        Err(text::no_issue(key))
+        Err(ToolCallError::not_found(text::no_issue(key)))
     }
 
     pub(super) async fn worker_of(&self, issue: &Issue) -> Option<Session> {

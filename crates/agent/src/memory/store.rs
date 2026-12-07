@@ -30,32 +30,51 @@ v_core::mirror_enum!(
 pub use v_core::rt::BoxFuture as MemoryBoxFuture;
 pub type ForgetSelector = Arc<dyn Fn(&[MemoryItem]) -> Vec<String> + Send + Sync>;
 
+/// Typed storage error returned by [`MemoryHost`] implementations.
+#[derive(Debug, Clone, thiserror::Error)]
+#[error("memory storage error: {0}")]
+pub struct MemoryStoreError(pub String);
+
+impl MemoryStoreError {
+    pub fn storage(err: impl std::fmt::Display) -> Self {
+        Self(err.to_string())
+    }
+}
+
+impl v_core::core::fault::Reportable for MemoryStoreError {
+    fn error_class(&self) -> v_core::core::fault::ErrorClass {
+        v_core::core::fault::ErrorClass::Internal
+    }
+}
+
+pub type MemoryHostResult<T> = Result<T, MemoryStoreError>;
+
 pub trait MemoryHost: Send + Sync + 'static {
     fn now(&self) -> i64;
-    fn memory_get<'a>(&'a self, id: &'a str) -> MemoryBoxFuture<'a, Result<Option<MemoryItem>, String>>;
-    fn memory_list<'a>(&'a self, agent: &'a str) -> MemoryBoxFuture<'a, Result<Vec<MemoryItem>, String>>;
-    fn memory_list_all<'a>(&'a self, agent: &'a str) -> MemoryBoxFuture<'a, Result<Vec<MemoryItem>, String>>;
-    fn memory_list_all_active<'a>(&'a self) -> MemoryBoxFuture<'a, Result<Vec<MemoryItem>, String>>;
-    fn memory_list_farm_profiles<'a>(&'a self) -> MemoryBoxFuture<'a, Result<Vec<MemoryItem>, String>>;
+    fn memory_get<'a>(&'a self, id: &'a str) -> MemoryBoxFuture<'a, MemoryHostResult<Option<MemoryItem>>>;
+    fn memory_list<'a>(&'a self, agent: &'a str) -> MemoryBoxFuture<'a, MemoryHostResult<Vec<MemoryItem>>>;
+    fn memory_list_all<'a>(&'a self, agent: &'a str) -> MemoryBoxFuture<'a, MemoryHostResult<Vec<MemoryItem>>>;
+    fn memory_list_all_active<'a>(&'a self) -> MemoryBoxFuture<'a, MemoryHostResult<Vec<MemoryItem>>>;
+    fn memory_list_farm_profiles<'a>(&'a self) -> MemoryBoxFuture<'a, MemoryHostResult<Vec<MemoryItem>>>;
     /// Optional indexed FTS5/trigram candidate prefilter for `agent` and `text`; returns `None` to fall back to `memory_list`.
-    fn memory_search<'a>(&'a self, _agent: &'a str, _text: &'a str, _limit: u64) -> MemoryBoxFuture<'a, Result<Option<Vec<MemoryItem>>, String>> {
+    fn memory_search<'a>(&'a self, _agent: &'a str, _text: &'a str, _limit: u64) -> MemoryBoxFuture<'a, MemoryHostResult<Option<Vec<MemoryItem>>>> {
         Box::pin(async { Ok(None) })
     }
     fn memory_insert_superseding<'a>(
         &'a self,
         entry: &'a NewMemory,
         is_similar: Arc<dyn Fn(&MemoryItem) -> bool + Send + Sync>,
-    ) -> MemoryBoxFuture<'a, Result<(), String>>;
-    fn memory_rewrite_agent_notes<'a>(&'a self, agent: &'a str, entries: &'a [NewMemory]) -> MemoryBoxFuture<'a, Result<usize, String>>;
-    fn memory_delete<'a>(&'a self, agent: &'a str, id: &'a str) -> MemoryBoxFuture<'a, Result<(), String>>;
-    fn memory_record_recalled<'a>(&'a self, ids: &'a [String], at: i64) -> MemoryBoxFuture<'a, Result<(), String>>;
+    ) -> MemoryBoxFuture<'a, MemoryHostResult<()>>;
+    fn memory_rewrite_agent_notes<'a>(&'a self, agent: &'a str, entries: &'a [NewMemory]) -> MemoryBoxFuture<'a, MemoryHostResult<usize>>;
+    fn memory_delete<'a>(&'a self, agent: &'a str, id: &'a str) -> MemoryBoxFuture<'a, MemoryHostResult<()>>;
+    fn memory_record_recalled<'a>(&'a self, ids: &'a [String], at: i64) -> MemoryBoxFuture<'a, MemoryHostResult<()>>;
     fn memory_keep_issue_run<'a>(
         &'a self,
         agent: &'a str,
         entry: Option<&'a NewMemory>,
         next_forgotten: ForgetSelector,
-    ) -> MemoryBoxFuture<'a, Result<(), String>>;
-    fn issue_id_for_session<'a>(&'a self, session_id: &'a str) -> MemoryBoxFuture<'a, Result<Option<String>, String>>;
+    ) -> MemoryBoxFuture<'a, MemoryHostResult<()>>;
+    fn issue_id_for_session<'a>(&'a self, session_id: &'a str) -> MemoryBoxFuture<'a, MemoryHostResult<Option<String>>>;
 }
 
 const REQUEST_KEY_CACHE_CAPACITY: usize = 1024;
@@ -120,7 +139,7 @@ const SCOPE_AGENT: &str = "agent";
 const SCOPE_REPO: &str = "repo";
 const SCOPE_FARM: &str = "farm";
 
-fn db_failed(e: String) -> ApiError {
+fn db_failed(e: impl std::fmt::Display) -> ApiError {
     ApiError::new(BizCode::MemoryRefused, format!("{}: {e}", t("server.memory.dbFailed", &[])))
 }
 
@@ -671,7 +690,7 @@ impl Memory {
             )
             .await;
         if let Err(error) = res {
-            tracing::warn!(session = %run.session, error = %error, "could not keep the completed run");
+            tracing::warn!(session_id = %run.session, error = %error, "could not keep the completed run");
         }
     }
 

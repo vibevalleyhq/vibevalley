@@ -146,7 +146,7 @@ async fn read_reports_total_lines_slice_and_continuation_hint() {
             &ctx,
         )
         .await;
-    assert!(past_eof.unwrap_err().contains("25 lines total"));
+    assert!(past_eof.unwrap_err().to_string().contains("25 lines total"));
 }
 
 #[tokio::test]

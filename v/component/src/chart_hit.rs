@@ -1,6 +1,7 @@
 //! Interactive geometry overlay, series filtering, legend controls, and SVG/PNG export for `VvChart`.
 
 use std::collections::BTreeSet;
+use std::fmt;
 
 use crate::strings::{ComponentString, tr};
 use base64::{Engine as _, engine::general_purpose::STANDARD as BASE64};
@@ -434,26 +435,75 @@ pub(crate) fn toggle_series_visibility(hidden: &mut BTreeSet<usize>, idx: usize,
     }
 }
 
+/// Errors returned when rasterizing an SVG document into a PNG data URL.
+#[derive(Debug)]
+pub enum SvgRasterError {
+    /// SVG rasterization via `nsh_core::svg` failed.
+    Rasterize(nsh_core::svg::Error),
+    /// Raster width or height was zero.
+    EmptyDimensions,
+    /// Raster byte size overflowed `usize`.
+    DimensionsOverflow,
+    /// Premultiplied RGBA buffer was shorter than `width * height * 4`.
+    TruncatedBuffer,
+    /// Encoding the straight RGBA buffer to PNG failed.
+    PngEncode(image::ImageError),
+}
+
+impl fmt::Display for SvgRasterError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Rasterize(err) => write!(f, "{err}"),
+            Self::EmptyDimensions => f.write_str("empty raster dimensions"),
+            Self::DimensionsOverflow => f.write_str("raster dimensions overflow"),
+            Self::TruncatedBuffer => f.write_str("truncated RGBA buffer"),
+            Self::PngEncode(err) => write!(f, "PNG encode failed: {err}"),
+        }
+    }
+}
+
+impl std::error::Error for SvgRasterError {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            Self::Rasterize(err) => Some(err),
+            Self::PngEncode(err) => Some(err),
+            Self::EmptyDimensions | Self::DimensionsOverflow | Self::TruncatedBuffer => None,
+        }
+    }
+}
+
+impl From<nsh_core::svg::Error> for SvgRasterError {
+    fn from(err: nsh_core::svg::Error) -> Self {
+        Self::Rasterize(err)
+    }
+}
+
+impl From<image::ImageError> for SvgRasterError {
+    fn from(err: image::ImageError) -> Self {
+        Self::PngEncode(err)
+    }
+}
+
 /// Rasterizes an SVG string at `scale` (e.g. `2.0` for retina PNG) into a `data:image/png;base64,...` URI.
-pub fn rasterize_svg_to_png_data_url(svg: &str, scale: f32) -> Result<String, String> {
-    let raster = nsh_core::svg::rasterize_scaled(svg.as_bytes(), scale.clamp(0.5, 4.0)).map_err(|err| err.to_string())?;
+pub fn rasterize_svg_to_png_data_url(svg: &str, scale: f32) -> Result<String, SvgRasterError> {
+    let raster = nsh_core::svg::rasterize_scaled(svg.as_bytes(), scale.clamp(0.5, 4.0))?;
     let png = encode_premultiplied_rgba_png(raster.width, raster.height, &raster.pixels)?;
     Ok(format!("data:image/png;base64,{}", BASE64.encode(&png)))
 }
 
-fn encode_premultiplied_rgba_png(width: u32, height: u32, premul_rgba: &[u8]) -> Result<Vec<u8>, String> {
+fn encode_premultiplied_rgba_png(width: u32, height: u32, premul_rgba: &[u8]) -> Result<Vec<u8>, SvgRasterError> {
     use image::codecs::png::{CompressionType, FilterType, PngEncoder};
     use image::{ExtendedColorType, ImageEncoder};
 
     if width == 0 || height == 0 {
-        return Err("empty raster dimensions".to_owned());
+        return Err(SvgRasterError::EmptyDimensions);
     }
     let expected = (width as usize)
         .checked_mul(height as usize)
         .and_then(|px| px.checked_mul(4))
-        .ok_or_else(|| "raster dimensions overflow".to_owned())?;
+        .ok_or(SvgRasterError::DimensionsOverflow)?;
     if premul_rgba.len() < expected {
-        return Err("truncated RGBA buffer".to_owned());
+        return Err(SvgRasterError::TruncatedBuffer);
     }
 
     let mut straight = Vec::with_capacity(expected);
@@ -473,9 +523,7 @@ fn encode_premultiplied_rgba_png(width: u32, height: u32, premul_rgba: &[u8]) ->
 
     let mut png = Vec::with_capacity(expected / 8 + 256);
     let encoder = PngEncoder::new_with_quality(&mut png, CompressionType::Fast, FilterType::Adaptive);
-    encoder
-        .write_image(&straight, width, height, ExtendedColorType::Rgba8)
-        .map_err(|e| format!("PNG encode failed: {e}"))?;
+    encoder.write_image(&straight, width, height, ExtendedColorType::Rgba8)?;
     Ok(png)
 }
 
@@ -722,7 +770,7 @@ impl VvRichExport {
                 "hitMap": prepared.hit_map,
             })
             .to_string(),
-            Err(err) => serde_json::json!({ "ok": false, "error": err }).to_string(),
+            Err(err) => serde_json::json!({ "ok": false, "error": err.to_string() }).to_string(),
         }
     }
 }

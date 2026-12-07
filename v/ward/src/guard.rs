@@ -532,6 +532,27 @@ pub fn count_ratchet_sites(files: &[IndexedFile], rule: &RatchetRule) -> Vec<(St
                     }
                 }
             }
+            "result_string" => {
+                for (i, line) in file.prod_code.lines().enumerate() {
+                    if crate::obs_detectors::line_has_result_string(line) {
+                        sites.push((file.path.clone(), i + 1, line.trim().chars().take(90).collect()));
+                    }
+                }
+            }
+            "map_err_stringify" => {
+                for (i, line) in file.prod_code.lines().enumerate() {
+                    if crate::obs_detectors::line_has_map_err_stringify(line) {
+                        sites.push((file.path.clone(), i + 1, line.trim().chars().take(90).collect()));
+                    }
+                }
+            }
+            "tracing_noncanonical_field" => {
+                for (i, line) in file.prod_code.lines().enumerate() {
+                    if crate::obs_detectors::line_has_tracing_noncanonical_field(line) {
+                        sites.push((file.path.clone(), i + 1, line.trim().chars().take(90).collect()));
+                    }
+                }
+            }
             _ => {
                 let idx = LineIndex::new(&file.raw);
                 if rule.surface == "raw" {

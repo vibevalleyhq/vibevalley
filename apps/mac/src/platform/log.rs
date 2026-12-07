@@ -23,7 +23,7 @@ pub fn recent_lines() -> Vec<String> {
 
 struct VdpLineVisitor {
     message: String,
-    fields: String,
+    fields: serde_json::Map<String, serde_json::Value>,
     log_target: Option<String>,
 }
 
@@ -31,27 +31,62 @@ impl VdpLineVisitor {
     fn new() -> Self {
         Self {
             message: String::new(),
-            fields: String::new(),
+            fields: serde_json::Map::new(),
             log_target: None,
         }
+    }
+
+    fn insert_redacted(&mut self, name: &str, raw: String) {
+        let value = if is_sensitive_key(name) {
+            REDACTED.to_string()
+        } else {
+            let mut count = 0u32;
+            global_redactor().redact_owned(raw, &mut count)
+        };
+        self.fields.insert(name.to_string(), serde_json::Value::String(value));
     }
 }
 
 impl tracing::field::Visit for VdpLineVisitor {
+    fn record_i64(&mut self, field: &tracing::field::Field, value: i64) {
+        if is_sensitive_key(field.name()) {
+            self.fields.insert(field.name().to_string(), serde_json::Value::String(REDACTED.to_string()));
+        } else {
+            self.fields.insert(field.name().to_string(), serde_json::Value::from(value));
+        }
+    }
+
+    fn record_u64(&mut self, field: &tracing::field::Field, value: u64) {
+        if is_sensitive_key(field.name()) {
+            self.fields.insert(field.name().to_string(), serde_json::Value::String(REDACTED.to_string()));
+        } else {
+            self.fields.insert(field.name().to_string(), serde_json::Value::from(value));
+        }
+    }
+
+    fn record_bool(&mut self, field: &tracing::field::Field, value: bool) {
+        if is_sensitive_key(field.name()) {
+            self.fields.insert(field.name().to_string(), serde_json::Value::String(REDACTED.to_string()));
+        } else {
+            self.fields.insert(field.name().to_string(), serde_json::Value::from(value));
+        }
+    }
+
+    fn record_f64(&mut self, field: &tracing::field::Field, value: f64) {
+        if is_sensitive_key(field.name()) {
+            self.fields.insert(field.name().to_string(), serde_json::Value::String(REDACTED.to_string()));
+        } else {
+            self.fields.insert(field.name().to_string(), serde_json::Value::from(value));
+        }
+    }
+
     fn record_debug(&mut self, field: &tracing::field::Field, value: &dyn std::fmt::Debug) {
         if field.name() == "message" {
             let _ = write!(self.message, "{value:?}");
         } else if field.name() == "log.target" {
             self.log_target = Some(format!("{value:?}").trim_matches('"').to_string());
         } else {
-            if !self.fields.is_empty() {
-                self.fields.push(' ');
-            }
-            if is_sensitive_key(field.name()) {
-                let _ = write!(self.fields, "{}={REDACTED}", field.name());
-            } else {
-                let _ = write!(self.fields, "{}={value:?}", field.name());
-            }
+            self.insert_redacted(field.name(), format!("{value:?}"));
         }
     }
 
@@ -61,14 +96,7 @@ impl tracing::field::Visit for VdpLineVisitor {
         } else if field.name() == "log.target" {
             self.log_target = Some(value.to_string());
         } else {
-            if !self.fields.is_empty() {
-                self.fields.push(' ');
-            }
-            if is_sensitive_key(field.name()) {
-                let _ = write!(self.fields, "{}={REDACTED}", field.name());
-            } else {
-                let _ = write!(self.fields, "{}={value}", field.name());
-            }
+            self.insert_redacted(field.name(), value.to_string());
         }
     }
 }
@@ -95,10 +123,8 @@ impl<S: tracing::Subscriber> tracing_subscriber::Layer<S> for VdpLogLayer {
         } else if !vdp_active {
             return;
         }
-        let redactor = global_redactor();
         let mut count = 0u32;
-        visitor.message = redactor.redact_owned(visitor.message, &mut count);
-        visitor.fields = redactor.redact_owned(visitor.fields, &mut count);
+        visitor.message = global_redactor().redact_owned(visitor.message, &mut count);
         let level = match *meta.level() {
             tracing::Level::TRACE => vibevalley_protocol::VdpLogLevel::Trace,
             tracing::Level::DEBUG => vibevalley_protocol::VdpLogLevel::Debug,
@@ -106,7 +132,7 @@ impl<S: tracing::Subscriber> tracing_subscriber::Layer<S> for VdpLogLayer {
             tracing::Level::WARN => vibevalley_protocol::VdpLogLevel::Warn,
             tracing::Level::ERROR => vibevalley_protocol::VdpLogLevel::Error,
         };
-        let fields = (!visitor.fields.is_empty()).then(|| serde_json::json!({ "raw": visitor.fields }));
+        let fields = (!visitor.fields.is_empty()).then_some(serde_json::Value::Object(visitor.fields));
         crate::platform::vdp_bus::emit_log_entry(level, effective_target, visitor.message, fields);
     }
 }

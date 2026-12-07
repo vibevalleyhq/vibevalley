@@ -15,14 +15,14 @@ use crate::hosted::Replier;
 use super::Shell;
 use system::CliOp;
 
-pub(super) fn reply_result<O>(reply: Replier, code: BizCode, result: Result<O::Result, String>)
+pub(super) fn reply_result<O, E: std::fmt::Display>(reply: Replier, code: BizCode, result: Result<O::Result, E>)
 where
     O: vibevalley_protocol::wire::Op,
     O::Result: 'static,
 {
     reply.send(match result {
         Ok(value) => Envelope::answer::<O>(value),
-        Err(error) => refusal(code, error),
+        Err(error) => refusal(code, error.to_string()),
     });
 }
 

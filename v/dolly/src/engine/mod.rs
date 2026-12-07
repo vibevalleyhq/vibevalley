@@ -11,6 +11,8 @@ use std::sync::{Arc, Mutex, OnceLock};
 pub use bridge::{AudioPreview, DollyEngine, ProjectInfo, RawBgraFrame, bgra_premul_to_straight_rgba, pack_bgra_rows};
 pub use ffi::DollyEngineApi;
 
+use crate::error::DollyError;
+
 fn is_dolly_repo_root(dir: &Path) -> bool {
     dir.join(".build/libDollyEngine.dylib").is_file() || (dir.join("Package.swift").is_file() && dir.join("apps/devkit/bin.mjs").is_file())
 }
@@ -58,9 +60,10 @@ pub fn find_dolly_repo_root(hint_project: Option<&Path>) -> Option<PathBuf> {
 static SHARED_ENGINES: OnceLock<Mutex<HashMap<PathBuf, Arc<DollyEngine>>>> = OnceLock::new();
 
 /// Returns a warm process-wide [`DollyEngine`] for `hint_project` (or default Dolly checkout).
-pub fn shared_dolly_engine(hint_project: Option<&Path>) -> Result<Arc<DollyEngine>, String> {
-    let repo_root = find_dolly_repo_root(hint_project)
-        .ok_or_else(|| "Dolly native engine not found (set DOLLY_REPO_ROOT or DOLLY_ENGINE_DYLIB to a built Dolly checkout)".to_owned())?;
+pub fn shared_dolly_engine(hint_project: Option<&Path>) -> Result<Arc<DollyEngine>, DollyError> {
+    let repo_root = find_dolly_repo_root(hint_project).ok_or_else(|| {
+        DollyError::EngineNotFound("Dolly native engine not found (set DOLLY_REPO_ROOT or DOLLY_ENGINE_DYLIB to a built Dolly checkout)".to_owned())
+    })?;
     let map = SHARED_ENGINES.get_or_init(|| Mutex::new(HashMap::new()));
     let mut guard = map.lock().unwrap_or_else(|p| p.into_inner());
     if let Some(existing) = guard.get(&repo_root) {

@@ -2,6 +2,7 @@
 import { cleanup, host, signal, type Signal } from "nsh";
 
 import {
+  createLogger,
   type Envelope,
   type HostAction,
   type HostEventTypes,
@@ -130,11 +131,13 @@ function ensureEntry(name: string): TopicEntry {
   return entry;
 }
 
+const bridgeLog = createLogger("bridge");
+
 function attachTopicListener(name: string, entry: TopicEntry): () => void {
   return listenDetached(`frame:${name}`, (payload) => {
     const env = decodeFrameEnvelope(payload);
     if (env === null) {
-      console.error(`[bridge] dropped malformed frame envelope (${name})`, { payload });
+      bridgeLog.error(`dropped malformed frame envelope (${name})`, { payload });
       return;
     }
     entry.latest = env;

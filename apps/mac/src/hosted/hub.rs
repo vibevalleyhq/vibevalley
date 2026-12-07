@@ -194,10 +194,10 @@ impl BridgeHub {
                 drop(running_tx);
                 cx.set_global(ActiveDesktopConnection(Arc::new(connection::Mode::Embedded)));
                 let dir = std::path::Path::new(&dir);
-                let read_opt = |name: &str| match std::fs::read_to_string(dir.join(name)) {
+                let read_opt = |file: &'static str| match std::fs::read_to_string(dir.join(file)) {
                     Ok(text) => Ok(Some(text)),
                     Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
-                    Err(e) => Err(format!("{name}: {e}")),
+                    Err(source) => Err(vibevalley_server::gateway::bridge::fake::FixtureError::Read { file, source }),
                 };
                 let fake = read_opt("state.json")
                     .and_then(|s| read_opt("responses.json").map(|r| (s, r)))
@@ -249,10 +249,12 @@ impl BridgeHub {
                                 let preference =
                                     port_preference_from(vibevalley_env::env::var("VIBEVALLEY_PORT").as_deref(), vibevalley_env::home::default_port());
                                 // The loopback API: the CLI finds it through server.json, the helpers' MCP door is on it.
-                                let (listener, announced) = match preference.and_then(|pref| {
-                                    bind_preferred_or_ephemeral(pref, |addr| vibevalley_server::gateway::http::serve(server.clone(), addr))
-                                        .map_err(|e| format!("vibevalley http: {e}"))
-                                }) {
+                                let bound = match preference {
+                                    Ok(pref) => bind_preferred_or_ephemeral(pref, |addr| vibevalley_server::gateway::http::serve(server.clone(), addr))
+                                        .map_err(HubBindError::Bind),
+                                    Err(err) => Err(HubBindError::Port(err)),
+                                };
+                                let (listener, announced) = match bound {
                                     Ok(listener) => {
                                         let url = listener.url();
                                         tracing::info!(url = %url, boot_ms = boot_started.elapsed().as_millis() as u64, "embedded VibeValley server listening");
@@ -274,7 +276,8 @@ impl BridgeHub {
                                     }
                                     Err(e) => {
                                         tracing::error!(error = %e, "failed to bind embedded HTTP listener");
-                                        let _ = ready.send_replace(Some(Err(StartupFailure::simple(StartupFailureKind::HttpBind, e, home.clone()))));
+                                        let _ =
+                                            ready.send_replace(Some(Err(StartupFailure::simple(StartupFailureKind::HttpBind, e.to_string(), home.clone()))));
                                         (None, None)
                                     }
                                 };
@@ -384,7 +387,7 @@ pub(super) async fn handle_desktop_connection_op(
     // State, save and reset all answer with the snapshot.
     let reply_snapshot = || match connection::snapshot(home, active) {
         Ok(snap) => Envelope::answer::<vibevalley_protocol::host_ops::ConnectionState>(snap),
-        Err(err) => refusal(BizCode::InternalError, err),
+        Err(err) => refusal(BizCode::InternalError, err.to_string()),
     };
 
     match op {
@@ -396,14 +399,56 @@ pub(super) async fn handle_desktop_connection_op(
             };
             match connection::configure_remote(home, req).await {
                 Ok(_) => reply_snapshot(),
-                Err(err) => refusal(BizCode::InvalidInput, err),
+                Err(err) => refusal(BizCode::InvalidInput, err.to_string()),
             }
         }
         "host.connectionReset" => match connection::reset(home) {
             Ok(_) => reply_snapshot(),
-            Err(err) => refusal(BizCode::InternalError, err),
+            Err(err) => refusal(BizCode::InternalError, err.to_string()),
         },
         _ => refusal(BizCode::RouteNotFound, format!("unknown desktop connection op {op}")),
+    }
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub(super) struct InvalidPortError {
+    raw: String,
+    source: std::num::ParseIntError,
+}
+
+impl std::fmt::Display for InvalidPortError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "invalid VIBEVALLEY_PORT {:?}: {}", self.raw, self.source)
+    }
+}
+
+impl std::error::Error for InvalidPortError {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        Some(&self.source)
+    }
+}
+
+#[derive(Debug)]
+enum HubBindError {
+    Port(InvalidPortError),
+    Bind(std::io::Error),
+}
+
+impl std::fmt::Display for HubBindError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Port(err) => write!(f, "{err}"),
+            Self::Bind(err) => write!(f, "vibevalley http: {err}"),
+        }
+    }
+}
+
+impl std::error::Error for HubBindError {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            Self::Port(err) => Some(err),
+            Self::Bind(err) => Some(err),
+        }
     }
 }
 
@@ -413,12 +458,12 @@ pub(super) enum PortPreference {
     ChannelDefault(u16),
 }
 
-pub(super) fn port_preference_from(raw_port: Option<&str>, channel_default: u16) -> Result<PortPreference, String> {
+pub(super) fn port_preference_from(raw_port: Option<&str>, channel_default: u16) -> Result<PortPreference, InvalidPortError> {
     match raw_port.map(str::trim).filter(|s| !s.is_empty()) {
         Some(raw) => raw
             .parse::<u16>()
             .map(PortPreference::Explicit)
-            .map_err(|e| format!("invalid VIBEVALLEY_PORT {raw:?}: {e}")),
+            .map_err(|source| InvalidPortError { raw: raw.to_string(), source }),
         None => Ok(PortPreference::ChannelDefault(channel_default)),
     }
 }

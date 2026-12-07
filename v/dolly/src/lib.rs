@@ -7,12 +7,14 @@
 
 pub mod core;
 pub mod engine;
+pub mod error;
 pub mod poster;
 pub mod project;
 pub mod runtime;
 pub mod scene;
 pub mod video;
 
+pub use error::DollyError;
 pub use v_audio as audio;
 pub use v_audio::dsp as audio_dsp;
 pub use v_geom as geom;
@@ -20,8 +22,8 @@ pub use v_gfx as gfx;
 pub use v_gfx::{geo3d, marks, raster, style};
 
 pub use poster::{
-    AnimNumber, DollyError, DollyNode, DollySceneSpec, DollySourceKind, DollyTrack, EaseKind, Keyframe, SpringConfig, evaluate_dolly_frame,
-    render_dolly_poster_svg, validate_dolly_source,
+    AnimNumber, DollyNode, DollySceneSpec, DollySourceKind, DollyTrack, EaseKind, Keyframe, SpringConfig, evaluate_dolly_frame, render_dolly_poster_svg,
+    validate_dolly_source,
 };
 pub use project::{
     DollyAudioTrackEntry, DollyProjectEngineKind, DollyProjectFile, DollyProjectFileKind, DollyProjectManifest, DollyProjectSnapshot, DollyProjectSummary,

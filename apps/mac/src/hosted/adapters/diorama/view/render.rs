@@ -7,8 +7,8 @@ use gpui::{
 use serde_json::{Value, json};
 
 use super::super::scene::DioramaAction;
-use super::hud::{app_dark, diorama_loading_overlay, motion_enabled, phone_overlay_size};
-use super::{DioramaEvent, DioramaView, SceneState};
+use super::hud::{app_dark, motion_enabled, phone_overlay_size};
+use super::{DioramaEvent, DioramaView};
 use crate::hosted::{HostedEvent, HostedView};
 use vibevalley_protocol::{HostFarmCalls, HostFarmPhoneParams, host_frames};
 
@@ -20,9 +20,7 @@ impl DioramaView {
         let sub = cx.subscribe_in(&view, window, move |this, _, event: &HostedEvent, window, cx| match event {
             HostedEvent::Action(crate::hosted::Action::DismissFarmForm) => {
                 if name == "farm-phone" {
-                    if let SceneState::Ready(d) = &mut this.scene {
-                        d.phone.close();
-                    }
+                    this.scene.phone.close();
                 } else {
                     this.sheet = None;
                 }
@@ -39,25 +37,19 @@ impl DioramaView {
                 game,
                 active_call,
             }) if name == "farm-phone" => {
-                if let SceneState::Ready(d) = &mut this.scene {
-                    d.phone.unfolded = *unfolded;
-                    d.phone.large = *large;
-                    d.phone.game = *game;
-                    d.phone.active_call = *active_call;
-                }
+                this.scene.phone.unfolded = *unfolded;
+                this.scene.phone.large = *large;
+                this.scene.phone.game = *game;
+                this.scene.phone.active_call = *active_call;
                 cx.notify();
             }
             HostedEvent::Action(crate::hosted::Action::SilenceFarmPhone) => {
-                if let SceneState::Ready(d) = &mut this.scene {
-                    d.phone.silence();
-                }
+                this.scene.phone.silence();
                 cx.notify();
             }
             HostedEvent::Action(crate::hosted::Action::FarmCall { id, answered }) => {
-                if let SceneState::Ready(d) = &mut this.scene
-                    && let Some(call) = d.frame.inbox_items().iter().find(|c| &c.id == id).cloned()
-                {
-                    d.phone.settle(call, *answered);
+                if let Some(call) = this.scene.frame.inbox_items().iter().find(|c| &c.id == id).cloned() {
+                    this.scene.phone.settle(call, *answered);
                 }
                 cx.notify();
             }
@@ -84,7 +76,7 @@ impl DioramaView {
         if let Some(request) = self.sheet_request.take() {
             self.sheet = Some(self.overlay("farm-form", request, window, cx));
         }
-        let SceneState::Ready(d) = &self.scene else { return };
+        let d = &self.scene;
         let phone = &d.phone;
         if !phone.open {
             // Release the overlay QuickJS runtime and stop pushing Calls frames once closed.
@@ -136,9 +128,7 @@ impl DioramaView {
             cx.background_executor().timer(Duration::from_millis(66)).await;
             let _ = this.update(cx, |v, cx| {
                 v.pump_scheduled = false;
-                if let SceneState::Ready(d) = &v.scene
-                    && d.needs_pump(motion_enabled(cx))
-                {
+                if v.scene.needs_pump(motion_enabled(cx)) {
                     cx.notify();
                 }
             });
@@ -155,9 +145,7 @@ impl DioramaView {
             cx.background_executor().timer(super::super::scene::HIBERNATE_AFTER).await;
             let _ = this.update(cx, |v, cx| {
                 v.hibernate_scheduled = false;
-                if let SceneState::Ready(d) = &v.scene
-                    && !d.is_hibernated()
-                {
+                if !v.scene.is_hibernated() {
                     cx.notify();
                 }
             });
@@ -177,38 +165,32 @@ impl DioramaView {
                 cx.emit(DioramaEvent::Terminal { cwd, title });
             }
             DioramaAction::OpenPhone => {
-                if let SceneState::Ready(d) = &mut self.scene {
-                    d.phone.open = true;
-                    d.phone.unfolded = true;
-                }
+                self.scene.phone.open = true;
+                self.scene.phone.unfolded = true;
                 if let Some((phone, _)) = &self.phone {
                     let taps = u32::try_from(self.taps.len()).unwrap_or(u32::MAX);
                     phone.update(cx, |v, cx| v.push::<host_frames::Unfold>(&taps, cx));
                 }
             }
-            DioramaAction::FocusedBuilding | DioramaAction::None => {}
+            DioramaAction::None => {}
         }
         cx.notify();
     }
 
     pub fn set_clock(&mut self, tod: Option<f32>) {
-        if let (SceneState::Ready(d), Some(t)) = (&mut self.scene, tod) {
+        if let Some(t) = tod {
             let choice = match t.rem_euclid(1.0) {
-                x if x < 0.28 => v_diorama::TimeOfDay::Dawn,
-                x if x < 0.62 => v_diorama::TimeOfDay::Noon,
-                x if x < 0.82 => v_diorama::TimeOfDay::Dusk,
-                _ => v_diorama::TimeOfDay::Night,
+                x if x < 0.28 => v_pixel::TimeOfDay::Dawn,
+                x if x < 0.62 => v_pixel::TimeOfDay::Noon,
+                x if x < 0.82 => v_pixel::TimeOfDay::Dusk,
+                _ => v_pixel::TimeOfDay::Night,
             };
-            d.set_time_of_day(choice, true);
+            self.scene.set_time_of_day(choice, true);
         }
     }
 
     pub fn debug_state(&self) -> Value {
-        let scene = match &self.scene {
-            SceneState::Loading => json!("loading"),
-            SceneState::Failed(e) => json!({ "failed": e }),
-            SceneState::Ready(d) => d.debug_state(),
-        };
+        let scene = self.scene.debug_state();
         let placed = self.bounds.get().map(|b| {
             json!({
                 "w": f32::from(b.size.width),
@@ -227,15 +209,13 @@ impl DioramaView {
     }
 
     pub fn draw_unpainted(&mut self, cx: &App) {
-        if let SceneState::Ready(d) = &mut self.scene {
-            let (vw, vh) = self
-                .bounds
-                .get()
-                .map(|b| (f32::from(b.size.width), f32::from(b.size.height)))
-                .unwrap_or(d.view_size);
-            d.tick_and_submit(vw, vh, self.display_scale, true, motion_enabled(cx));
-            self.unpainted_draws += 1;
-        }
+        let (vw, vh) = self
+            .bounds
+            .get()
+            .map(|b| (f32::from(b.size.width), f32::from(b.size.height)))
+            .unwrap_or(self.scene.view_size);
+        self.scene.tick_and_submit(vw, vh, self.display_scale, true, motion_enabled(cx));
+        self.unpainted_draws += 1;
     }
 }
 
@@ -244,87 +224,73 @@ impl Render for DioramaView {
         self.display_scale = window.scale_factor();
         self.mount_sheet(window, cx);
         let allow_animation = motion_enabled(cx);
-        let is_ready = matches!(self.scene, SceneState::Ready(_));
-        let mut sounds = Vec::new();
-        if let SceneState::Ready(d) = &mut self.scene {
-            let (vw, vh) = self
-                .bounds
-                .get()
-                .map(|b| (f32::from(b.size.width), f32::from(b.size.height)))
-                .unwrap_or(d.view_size);
-            let active = window.is_window_active();
-            d.tick_and_submit(vw, vh, window.scale_factor(), active, allow_animation);
-            if d.is_hibernated() {
-                self.phone = None;
+        let (vw, vh) = self
+            .bounds
+            .get()
+            .map(|b| (f32::from(b.size.width), f32::from(b.size.height)))
+            .unwrap_or(self.scene.view_size);
+        let active = window.is_window_active();
+        self.scene.tick_and_submit(vw, vh, window.scale_factor(), active, allow_animation);
+        if self.scene.is_hibernated() {
+            self.phone = None;
+        }
+        let sounds: Vec<_> = self.scene.drain_sounds().collect();
+        if active || (self.scene.latest_bgra().is_none() && !self.scene.is_hibernated()) {
+            if allow_animation && self.scene.is_active_motion() {
+                window.request_animation_frame();
+            } else if self.scene.needs_pump(allow_animation) {
+                self.schedule_pump(cx);
             }
-            sounds.extend(d.drain_sounds());
-            if active || (d.latest_bgra().is_none() && !d.is_hibernated()) {
-                if allow_animation && d.is_active_motion() {
-                    window.request_animation_frame();
-                } else if d.needs_pump(allow_animation) {
-                    self.schedule_pump(cx);
-                }
-            } else if !d.is_hibernated() {
-                self.schedule_hibernate_check(cx);
-            }
+        } else if !self.scene.is_hibernated() {
+            self.schedule_hibernate_check(cx);
         }
         for cue in sounds {
             cx.emit(DioramaEvent::Sound(cue));
         }
 
-        let loading_overlay = matches!(self.scene, SceneState::Loading) && self.show_loading;
-        let failed_message = match &self.scene {
-            SceneState::Failed(e) => Some(e.clone()),
-            _ => None,
-        };
         let bounds_cell = self.bounds.clone();
         let entity = cx.entity();
-        let canvas_element: Option<AnyElement> = is_ready.then(|| {
-            canvas(
-                move |bounds, _, _| bounds,
-                move |bounds, _, window, cx| {
-                    bounds_cell.set(Some(bounds));
-                    entity.update(cx, |v, _cx| {
-                        let mut surface = std::mem::take(&mut v.surface);
-                        if let SceneState::Ready(d) = &mut v.scene {
-                            let vw = f32::from(bounds.size.width);
-                            let vh = f32::from(bounds.size.height);
-                            // Avoid a second synchronous `tick_and_submit` in the same frame; only
-                            // update `view_size` if bounds diverged noticeably (next frame renders it).
-                            if (d.view_size.0 - vw).abs() > 2.0 || (d.view_size.1 - vh).abs() > 2.0 {
-                                d.view_size = (vw, vh);
-                            }
-                            if let Some((w, h, frame_gen, bgra)) = d.latest_bgra() {
-                                surface.paint_bgra_frame(bgra, w, h, frame_gen, bounds, window);
-                            }
-                        }
-                        v.surface = surface;
-                    });
-                },
-            )
-            .size_full()
-            .into_any_element()
-        });
+        let canvas_element: AnyElement = canvas(
+            move |bounds, _, _| bounds,
+            move |bounds, _, window, cx| {
+                bounds_cell.set(Some(bounds));
+                entity.update(cx, |v, _cx| {
+                    let mut surface = std::mem::take(&mut v.surface);
+                    let d = &mut v.scene;
+                    let vw = f32::from(bounds.size.width);
+                    let vh = f32::from(bounds.size.height);
+                    if (d.view_size.0 - vw).abs() > 2.0 || (d.view_size.1 - vh).abs() > 2.0 {
+                        d.view_size = (vw, vh);
+                    }
+                    if let Some((w, h, frame_gen, bgra)) = d.latest_bgra() {
+                        surface.paint_bgra_frame(bgra, w, h, frame_gen, bounds, window);
+                    }
+                    v.surface = surface;
+                });
+            },
+        )
+        .size_full()
+        .into_any_element();
 
         let hud = self.render_hud(window, cx);
         let canvas_layer = div()
             .id("diorama")
             .track_focus(&self.focus)
             .size_full()
-            .bg(gpui::rgb(0x1e2620))
+            .bg(gpui::rgb(0x111c34))
             .on_key_down(cx.listener(|v, e: &KeyDownEvent, _, cx| {
-                let SceneState::Ready(d) = &mut v.scene else { return };
+                let d = &mut v.scene;
                 match e.keystroke.key.as_str() {
                     "escape" => {
                         if d.phone.open {
                             d.phone.close();
-                        } else if !d.exit_focus() && d.world.roof_cutaway_open() {
-                            d.world.set_roof_cutaway(false);
+                        } else {
+                            d.world.selected = None;
                             d.touch();
                         }
                     }
                     " " | "space" => {
-                        d.toggle_cutaway();
+                        d.toggle_rain();
                     }
                     "r" => d.reset_camera(),
                     "p" => {
@@ -334,17 +300,17 @@ impl Render for DioramaView {
                             d.phone.open = true;
                         }
                     }
-                    "1" => d.set_time_of_day(v_diorama::TimeOfDay::Dawn, false),
-                    "2" => d.set_time_of_day(v_diorama::TimeOfDay::Noon, false),
-                    "3" => d.set_time_of_day(v_diorama::TimeOfDay::Dusk, false),
-                    "4" => d.set_time_of_day(v_diorama::TimeOfDay::Night, false),
+                    "1" => d.set_time_of_day(v_pixel::TimeOfDay::Dawn, false),
+                    "2" => d.set_time_of_day(v_pixel::TimeOfDay::Noon, false),
+                    "3" => d.set_time_of_day(v_pixel::TimeOfDay::Dusk, false),
+                    "4" => d.set_time_of_day(v_pixel::TimeOfDay::Night, false),
                     _ => return,
                 }
                 cx.stop_propagation();
                 cx.notify();
             }))
             .on_mouse_move(cx.listener(|v, e: &MouseMoveEvent, _, cx| {
-                if v.sheet.is_some() || !matches!(v.scene, SceneState::Ready(_)) {
+                if v.sheet.is_some() {
                     return;
                 }
                 if let Some(prev) = v.drag_last {
@@ -352,17 +318,14 @@ impl Render for DioramaView {
                     let dy = f32::from(e.position.y - prev.y);
                     v.drag_moved += dx.hypot(dy);
                     v.drag_last = Some(e.position);
-                    if v.drag_moved > 4.0
-                        && let SceneState::Ready(d) = &mut v.scene
-                    {
-                        d.pan(dx, dy);
+                    if v.drag_moved > 4.0 {
+                        v.scene.pan(dx, dy);
                         cx.notify();
                     }
                     return;
                 }
                 if let Some((nx, ny)) = v.norm_point(e.position)
-                    && let SceneState::Ready(d) = &mut v.scene
-                    && d.hover_at(nx, ny)
+                    && v.scene.hover_at(nx, ny)
                 {
                     cx.notify();
                 }
@@ -370,7 +333,7 @@ impl Render for DioramaView {
             .on_mouse_down(
                 MouseButton::Left,
                 cx.listener(|v, e: &MouseDownEvent, window, cx| {
-                    if v.sheet.is_some() || !matches!(v.scene, SceneState::Ready(_)) {
+                    if v.sheet.is_some() {
                         return;
                     }
                     window.focus(&v.focus, cx);
@@ -383,9 +346,6 @@ impl Render for DioramaView {
             .on_mouse_up(
                 MouseButton::Left,
                 cx.listener(|v, e: &gpui::MouseUpEvent, _, cx| {
-                    if !matches!(v.scene, SceneState::Ready(_)) {
-                        return;
-                    }
                     let moved = v.drag_moved;
                     v.drag_start = None;
                     v.drag_last = None;
@@ -393,9 +353,8 @@ impl Render for DioramaView {
                     if moved <= 5.0
                         && v.sheet.is_none()
                         && let Some((nx, ny)) = v.norm_point(e.position)
-                        && let SceneState::Ready(d) = &mut v.scene
                     {
-                        let action = d.click_at(nx, ny, false);
+                        let action = v.scene.click_at(nx, ny, false);
                         v.taps.push(format!("{action:?}"));
                         v.dispatch_action(action, cx);
                     }
@@ -413,43 +372,36 @@ impl Render for DioramaView {
             .on_mouse_down(
                 MouseButton::Right,
                 cx.listener(|v, e: &MouseDownEvent, _, cx| {
-                    if v.sheet.is_some() || !matches!(v.scene, SceneState::Ready(_)) {
+                    if v.sheet.is_some() {
                         return;
                     }
-                    if let Some((nx, ny)) = v.norm_point(e.position)
-                        && let SceneState::Ready(d) = &mut v.scene
-                    {
-                        let action = d.click_at(nx, ny, true);
+                    if let Some((nx, ny)) = v.norm_point(e.position) {
+                        let action = v.scene.click_at(nx, ny, true);
                         v.taps.push(format!("{action:?}"));
                         v.dispatch_action(action, cx);
                     }
                 }),
             )
             .on_scroll(cx.listener(|v, e: &ScrollEvent, _, cx| {
-                if v.sheet.is_some() || !matches!(v.scene, SceneState::Ready(_)) {
+                if v.sheet.is_some() {
                     return;
                 }
                 let dy = f32::from(e.delta.pixel_delta(px(20.0)).y);
                 let delta = (dy / 32.0).clamp(-3.0, 3.0);
                 if delta.abs() > 0.001 {
                     let (nx, ny) = v.norm_point(e.position).unwrap_or((0.5, 0.5));
-                    if let SceneState::Ready(d) = &mut v.scene {
-                        d.zoom_at(delta, nx, ny);
-                    }
+                    v.scene.zoom_at(delta, nx, ny);
                     cx.notify();
                 }
             }))
-            .children(loading_overlay.then(diorama_loading_overlay))
-            .children(failed_message.map(|m| div().p_4().text_color(gpui::rgb(0xfdf6e3)).child(m)))
-            .children(canvas_element);
+            .child(canvas_element);
 
         let sheet = self.sheet.as_ref().map(|(view, _)| view.clone());
-        let phone = self.phone.as_ref().and_then(|(view, _)| match &self.scene {
-            SceneState::Ready(d) if d.phone.open => {
-                let (w, h) = phone_overlay_size(d.view_size, &d.phone);
-                Some(div().absolute().right(px(14.0)).bottom(px(14.0)).w(px(w)).h(px(h)).child(view.clone()))
-            }
-            _ => None,
+        let phone = self.phone.as_ref().and_then(|(view, _)| {
+            self.scene.phone.open.then(|| {
+                let (w, h) = phone_overlay_size(self.scene.view_size, &self.scene.phone);
+                div().absolute().right(px(14.0)).bottom(px(14.0)).w(px(w)).h(px(h)).child(view.clone())
+            })
         });
 
         let sheet_scrim = if app_dark(window, cx) {
@@ -462,7 +414,7 @@ impl Render for DioramaView {
             .relative()
             .size_full()
             .child(canvas_layer)
-            .children(hud)
+            .child(hud)
             .children(phone)
             .children(sheet.map(|view| {
                 div()

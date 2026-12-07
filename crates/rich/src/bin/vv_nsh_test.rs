@@ -19,13 +19,45 @@ const SLOW_SUITES: &[&str] = &[
     "app/theme.test.tsx",
 ];
 
+#[derive(Debug, thiserror::Error)]
+enum RunnerError {
+    #[error("{0} requires a value")]
+    MissingOptionValue(String),
+    #[error("invalid jobs count: {0}")]
+    InvalidJobsCount(String),
+    #[error("unknown option: {0}")]
+    UnknownOption(String),
+    #[error("unexpected argument: {0}")]
+    UnexpectedArgument(String),
+    #[error("{}: {source}", path.display())]
+    Io {
+        path: PathBuf,
+        #[source]
+        source: std::io::Error,
+    },
+    #[error("{}: {source}", entry.display())]
+    Bundle {
+        entry: PathBuf,
+        #[source]
+        source: nsh_bundler::BundleError,
+    },
+    #[error("{}: {source}", entry.display())]
+    Compile {
+        entry: PathBuf,
+        #[source]
+        source: nsh_js::JsError,
+    },
+    #[error("{}: {message}", entry.display())]
+    Capabilities { entry: PathBuf, message: String },
+}
+
 struct Args {
     target: PathBuf,
     jobs: usize,
     filter: Option<String>,
 }
 
-fn parse_args() -> Result<Args, String> {
+fn parse_args() -> Result<Args, RunnerError> {
     let mut args = std::env::args().skip(1).peekable();
     if args.peek().is_some_and(|a| a == "test") {
         args.next();
@@ -37,28 +69,28 @@ fn parse_args() -> Result<Args, String> {
 
     while let Some(arg) = args.next() {
         if arg == "-j" || arg == "--jobs" {
-            let val = args.next().ok_or_else(|| format!("{arg} requires a value"))?;
+            let val = args.next().ok_or_else(|| RunnerError::MissingOptionValue(arg.clone()))?;
             jobs = val
                 .parse::<usize>()
                 .ok()
                 .filter(|&n| n >= 1)
-                .ok_or_else(|| format!("invalid jobs count: {val}"))?;
+                .ok_or_else(|| RunnerError::InvalidJobsCount(val))?;
         } else if let Some(val) = arg.strip_prefix("--jobs=") {
             jobs = val
                 .parse::<usize>()
                 .ok()
                 .filter(|&n| n >= 1)
-                .ok_or_else(|| format!("invalid jobs count: {val}"))?;
+                .ok_or_else(|| RunnerError::InvalidJobsCount(val.to_string()))?;
         } else if arg == "--filter" {
-            filter = Some(args.next().ok_or("--filter requires a value")?);
+            filter = Some(args.next().ok_or_else(|| RunnerError::MissingOptionValue(arg))?);
         } else if let Some(val) = arg.strip_prefix("--filter=") {
             filter = Some(val.to_string());
         } else if arg.starts_with('-') {
-            return Err(format!("unknown option: {arg}"));
+            return Err(RunnerError::UnknownOption(arg));
         } else if target.is_none() {
             target = Some(PathBuf::from(arg));
         } else {
-            return Err(format!("unexpected argument: {arg}"));
+            return Err(RunnerError::UnexpectedArgument(arg));
         }
     }
 
@@ -69,10 +101,16 @@ fn parse_args() -> Result<Args, String> {
     })
 }
 
-fn collect_test_files(root: &Path, dir: &Path, out: &mut Vec<PathBuf>) -> Result<(), String> {
-    let entries = std::fs::read_dir(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
+fn collect_test_files(root: &Path, dir: &Path, out: &mut Vec<PathBuf>) -> Result<(), RunnerError> {
+    let entries = std::fs::read_dir(dir).map_err(|source| RunnerError::Io {
+        path: dir.to_path_buf(),
+        source,
+    })?;
     for entry in entries {
-        let entry = entry.map_err(|e| format!("{}: {e}", dir.display()))?;
+        let entry = entry.map_err(|source| RunnerError::Io {
+            path: dir.to_path_buf(),
+            source,
+        })?;
         let path = entry.path();
         let name = entry.file_name();
         let name = name.to_string_lossy();
@@ -148,7 +186,7 @@ fn test_file_of(entry: &Path) -> Option<PathBuf> {
     }
 }
 
-fn build_entry(entry: &Path, ui_sets: &[Registry], asset_root_from: Option<PathBuf>) -> Result<(Bundle, Option<String>, PathBuf), String> {
+fn build_entry(entry: &Path, ui_sets: &[Registry], asset_root_from: Option<PathBuf>) -> Result<(Bundle, Option<String>, PathBuf), RunnerError> {
     let sets: Vec<SetDescription> = ui_sets.iter().flat_map(Registry::sets).map(SetDescription::from).collect();
     let bundle = nsh_bundler::bundle(&nsh_bundler::BundleOptions {
         entry: entry.to_path_buf(),
@@ -159,42 +197,56 @@ fn build_entry(entry: &Path, ui_sets: &[Registry], asset_root_from: Option<PathB
         asset_root_from,
         ..Default::default()
     })
-    .map_err(|e| format!("{}: {e}", entry.display()))?;
-    let bytecode = nsh_js::compile_bytecode_with(&bundle.code, false, &sets).map_err(|e| format!("{}: {e}", entry.display()))?;
+    .map_err(|source| RunnerError::Bundle {
+        entry: entry.to_path_buf(),
+        source,
+    })?;
+    let bytecode = nsh_js::compile_bytecode_with(&bundle.code, false, &sets).map_err(|source| RunnerError::Compile {
+        entry: entry.to_path_buf(),
+        source,
+    })?;
     let capabilities = bundle.capabilities.map(|c| c.to_json().to_string());
     // SAFETY: compiled by this runtime just now, from the app's sources.
     let app = unsafe { Bundle::bytecode(bytecode) }
         .with_capabilities_json(capabilities.as_deref())
-        .map_err(|e| format!("{}: {e}", entry.display()))?
+        .map_err(|message| RunnerError::Capabilities {
+            entry: entry.to_path_buf(),
+            message,
+        })?
         .with_links(bundle.links)
         .with_main_window(bundle.main_window.as_deref())
         .with_application(bundle.application.as_deref());
     Ok((app, bundle.source_map, bundle.asset_root))
 }
 
+fn compile_entry(entry: &Path, kind: Entry, ui_sets: &[Registry]) -> Result<Built, RunnerError> {
+    let entry = if entry.is_dir() {
+        nsh_bundler::app_dir::config_entry(entry)
+            .ok()
+            .flatten()
+            .unwrap_or_else(|| entry.join(nsh_bundler::app_dir::ENTRY))
+    } else {
+        entry.to_owned()
+    };
+    let (bundle, source_map, asset_root) = match kind {
+        Entry::App => build_entry(&entry, ui_sets, None)?,
+        Entry::TestFile => {
+            let mut sets = ui_sets.to_vec();
+            sets.extend(test_sets());
+            build_entry(&entry, &sets, test_file_of(&entry))?
+        }
+    };
+    Ok(Built::Js {
+        bundle: Box::new(bundle),
+        source_map,
+        asset_root,
+    })
+}
+
 fn make_compiler(ui_sets: Vec<Registry>) -> Compile {
-    Arc::new(move |entry: &Path, kind: Entry| {
-        let entry = if entry.is_dir() {
-            nsh_bundler::app_dir::config_entry(entry)
-                .ok()
-                .flatten()
-                .unwrap_or_else(|| entry.join(nsh_bundler::app_dir::ENTRY))
-        } else {
-            entry.to_owned()
-        };
-        let (bundle, source_map, asset_root) = match kind {
-            Entry::App => build_entry(&entry, &ui_sets, None)?,
-            Entry::TestFile => {
-                let mut sets = ui_sets.clone();
-                sets.extend(test_sets());
-                build_entry(&entry, &sets, test_file_of(&entry))?
-            }
-        };
-        Ok(Built::Js {
-            bundle: Box::new(bundle),
-            source_map,
-            asset_root,
-        })
+    Arc::new(move |entry: &Path, kind: Entry| match compile_entry(entry, kind, &ui_sets) {
+        Ok(built) => Ok(built),
+        Err(err) => Err(err.to_string()),
     })
 }
 

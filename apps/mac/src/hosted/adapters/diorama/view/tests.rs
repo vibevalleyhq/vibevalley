@@ -1,7 +1,7 @@
-use v_diorama::TimeOfDay;
+use v_pixel::TimeOfDay;
 
 use super::bridge::{DioramaSlice, pump_diorama_slices};
-use super::hud::{HudPalette, hud_cutaway_label_key, hud_tod_label_key, phone_overlay_size, resolve_dark};
+use super::hud::{HudPalette, hud_rain_label_key, hud_tod_label_key, phone_overlay_size, resolve_dark};
 use crate::hosted::adapters::diorama::phone::Phone;
 
 #[test]
@@ -51,16 +51,14 @@ fn hud_i18n_keys_resolve_in_zh_and_en() {
         hud_tod_label_key(TimeOfDay::Noon),
         hud_tod_label_key(TimeOfDay::Dusk),
         hud_tod_label_key(TimeOfDay::Night),
-        hud_cutaway_label_key(false),
-        hud_cutaway_label_key(true),
+        hud_rain_label_key(false),
+        hud_rain_label_key(true),
         "web.farm.hud.village",
         "web.farm.hud.town",
         "web.farm.hud.overview",
         "web.farm.hud.resetCamera",
         "web.farm.menu.repos",
         "web.farm.hud.phone",
-        "web.farm.hud.enter",
-        "web.farm.hud.backToYard",
         "web.farm.panel.helper",
     ];
 
@@ -71,11 +69,6 @@ fn hud_i18n_keys_resolve_in_zh_and_en() {
         assert!(!en.is_empty() && en != key, "en missing translation for {key}: {en:?}");
         assert_ne!(zh, en, "zh and en translations should differ for {key}");
     }
-
-    assert_eq!(vibevalley_core::i18n::t_in("zh", hud_cutaway_label_key(false), &[]), "掀顶");
-    assert_eq!(vibevalley_core::i18n::t_in("zh", hud_cutaway_label_key(true), &[]), "合顶");
-    assert_eq!(vibevalley_core::i18n::t_in("en", hud_cutaway_label_key(false), &[]), "Lift roof");
-    assert_eq!(vibevalley_core::i18n::t_in("en", hud_cutaway_label_key(true), &[]), "Close roof");
 }
 
 #[test]

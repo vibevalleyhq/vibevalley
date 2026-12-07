@@ -5,16 +5,53 @@ use serde::{Deserialize, Serialize};
 
 use crate::core::extension::Extension;
 use crate::core::pipeline::PromptSection;
-use crate::core::tool::{ReplayPolicy, Tool, ToolContext, TypedTool, TypedToolAdapter, TypedToolOutput};
+use crate::core::tool::{ReplayPolicy, Tool, ToolContext, ToolError, TypedTool, TypedToolAdapter, TypedToolOutput};
+use v_core::core::fault::{ErrorClass, Reportable};
 use v_oar::BoxFuture;
+
+#[derive(Debug, thiserror::Error)]
+pub enum MemoryError {
+    #[error("{0}")]
+    InvalidInput(String),
+    #[error("{0}")]
+    Storage(String),
+}
+
+impl MemoryError {
+    pub fn invalid_input(msg: impl Into<String>) -> Self {
+        Self::InvalidInput(msg.into())
+    }
+
+    pub fn storage(msg: impl Into<String>) -> Self {
+        Self::Storage(msg.into())
+    }
+}
+
+impl Reportable for MemoryError {
+    fn error_class(&self) -> ErrorClass {
+        match self {
+            Self::InvalidInput(_) => ErrorClass::InvalidInput,
+            Self::Storage(_) => ErrorClass::Internal,
+        }
+    }
+}
+
+impl From<MemoryError> for ToolError {
+    fn from(err: MemoryError) -> Self {
+        match err {
+            MemoryError::InvalidInput(msg) => Self::InvalidInput(msg),
+            MemoryError::Storage(msg) => Self::Execution(msg),
+        }
+    }
+}
 
 /// Where an agent's notes live. `read` never fails (an unreadable memory is
 /// none); `remember` and `rewrite` report errors.
 pub trait MemoryPort: Send + Sync {
     fn prompt(&self) -> String;
-    fn remember<'a>(&'a self, note: &'a str) -> BoxFuture<'a, Result<(), String>>;
+    fn remember<'a>(&'a self, note: &'a str) -> BoxFuture<'a, Result<(), MemoryError>>;
     /// Returns the new line count.
-    fn rewrite<'a>(&'a self, content: &'a str) -> BoxFuture<'a, Result<usize, String>>;
+    fn rewrite<'a>(&'a self, content: &'a str) -> BoxFuture<'a, Result<usize, MemoryError>>;
 }
 
 #[derive(Debug, Clone, Deserialize, JsonSchema)]
@@ -52,13 +89,13 @@ impl TypedTool for Remember {
         ReplayPolicy::Unsafe
     }
 
-    fn execute<'a>(&'a self, args: Self::Args, ctx: &'a ToolContext) -> BoxFuture<'a, Result<TypedToolOutput<Self::Details>, String>> {
+    fn execute<'a>(&'a self, args: Self::Args, ctx: &'a ToolContext) -> BoxFuture<'a, Result<TypedToolOutput<Self::Details>, ToolError>> {
         Box::pin(async move {
             if ctx.cancel.is_cancelled() {
-                return Err("aborted by the user".into());
+                return Err(ToolError::Cancelled);
             }
             if args.note.trim().is_empty() {
-                return Err(crate::prompts::prompts().memory.empty_note.clone());
+                return Err(ToolError::invalid_input(crate::prompts::prompts().memory.empty_note.clone()));
             }
             self.0.remember(&args.note).await?;
             Ok(TypedToolOutput::ok_with(
@@ -85,10 +122,10 @@ impl TypedTool for RewriteMemory {
         ReplayPolicy::Unsafe
     }
 
-    fn execute<'a>(&'a self, args: Self::Args, ctx: &'a ToolContext) -> BoxFuture<'a, Result<TypedToolOutput<Self::Details>, String>> {
+    fn execute<'a>(&'a self, args: Self::Args, ctx: &'a ToolContext) -> BoxFuture<'a, Result<TypedToolOutput<Self::Details>, ToolError>> {
         Box::pin(async move {
             if ctx.cancel.is_cancelled() {
-                return Err("aborted by the user".into());
+                return Err(ToolError::Cancelled);
             }
             let n = self.0.rewrite(&args.content).await?;
             let n_str = n.to_string();

@@ -62,8 +62,8 @@ impl ProfileServers {
                     })
                     .collect();
                 let hub = McpHub::connect(&McpConfig { servers }).await;
-                for (_, why) in &hub.failures {
-                    eprintln!("vibevalley: {}: {why}", profile.id);
+                for (server_name, why) in &hub.failures {
+                    tracing::warn!(profile_id = %profile.id, mcp_server = %server_name, error = %why, "mcp server connect failed");
                 }
                 hub
             })

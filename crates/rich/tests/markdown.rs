@@ -772,3 +772,30 @@ fn diagram_does_not_stretch_small_graph_beyond_intrinsic_width() {
     );
     assert_eq!(canvas_frame.size, img_frame.size);
 }
+
+#[test]
+fn file_link_mounts_with_tooltip_overlay_and_forwards_link_press() {
+    static PRESSED: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new());
+    PRESSED.lock().unwrap_or_else(|p| p.into_inner()).clear();
+
+    #[component]
+    fn FileLinkTestRoot() -> impl IntoElement {
+        view().w(px(600.0)).child(
+            vv_markdown()
+                .text("Check [preview.png](file:///tmp/preview.png) and bare file:///tmp/notes.rs#L12-L18.")
+                .on_link_press(move |ev: &VvLinkPressEvent| {
+                    PRESSED.lock().unwrap_or_else(|p| p.into_inner()).push(ev.url.to_string());
+                }),
+        )
+    }
+
+    let mut harness = TestHarness::mount_with_size(Root::of::<FileLinkTestRoot>(), Size::new(px(640.0), px(320.0)));
+    harness.commit();
+
+    let file_link_id = harness.find_test_id("vv-file-link").expect("mounted vv-file-link element");
+    harness.press(file_link_id);
+    harness.commit();
+
+    let clicks = PRESSED.lock().unwrap_or_else(|p| p.into_inner()).clone();
+    assert_eq!(clicks, vec!["file:///tmp/preview.png".to_owned()]);
+}

@@ -15,6 +15,7 @@ use std::{
 use serde_json::{Value, json};
 
 use crate::core::clock::{SceneBand, TimeEventCue};
+use crate::error::DollyError;
 
 use super::ffi::DollyEngineApi;
 
@@ -71,28 +72,33 @@ pub struct DollyEngine {
 }
 
 struct FrameReceiver {
-    result: Result<RawBgraFrame, String>,
+    result: Result<RawBgraFrame, DollyError>,
 }
 
 /// Packs stride-padded BGRA8 rows (`bytes_per_row >= width * 4`) into a tightly packed `Vec<u8>`.
-pub fn pack_bgra_rows(src: &[u8], bytes_per_row: usize, width: usize, height: usize) -> Result<Vec<u8>, String> {
-    let row_bytes = width.checked_mul(4).ok_or_else(|| format!("frame width {width} overflows row byte count"))?;
+pub fn pack_bgra_rows(src: &[u8], bytes_per_row: usize, width: usize, height: usize) -> Result<Vec<u8>, DollyError> {
+    let row_bytes = width
+        .checked_mul(4)
+        .ok_or_else(|| DollyError::Engine(format!("frame width {width} overflows row byte count")))?;
     if bytes_per_row < row_bytes {
-        return Err(format!("invalid pixel buffer stride {bytes_per_row} for width {width}"));
+        return Err(DollyError::Engine(format!("invalid pixel buffer stride {bytes_per_row} for width {width}")));
     }
     let out_len = row_bytes
         .checked_mul(height)
-        .ok_or_else(|| format!("frame dimensions {width}x{height} overflow output buffer"))?;
+        .ok_or_else(|| DollyError::Engine(format!("frame dimensions {width}x{height} overflow output buffer")))?;
     let required_src = if height == 0 {
         0
     } else {
         (height - 1)
             .checked_mul(bytes_per_row)
             .and_then(|off| off.checked_add(row_bytes))
-            .ok_or_else(|| format!("frame stride {bytes_per_row}x{height} overflows input buffer"))?
+            .ok_or_else(|| DollyError::Engine(format!("frame stride {bytes_per_row}x{height} overflows input buffer")))?
     };
     if src.len() < required_src {
-        return Err(format!("pixel buffer too short: need {required_src} bytes, got {}", src.len()));
+        return Err(DollyError::Engine(format!(
+            "pixel buffer too short: need {required_src} bytes, got {}",
+            src.len()
+        )));
     }
     if bytes_per_row == row_bytes {
         return Ok(Vec::from(&src[..out_len]));
@@ -144,7 +150,7 @@ unsafe extern "C" fn on_frame_cb(
 ) {
     let receiver = unsafe { &mut *(user_data as *mut FrameReceiver) };
     if base_ptr.is_null() {
-        receiver.result = Err("null pixel buffer pointer from DollyEngine".to_owned());
+        receiver.result = Err(DollyError::Engine("null pixel buffer pointer from DollyEngine".to_owned()));
         return;
     }
     let w = width as usize;
@@ -156,7 +162,7 @@ unsafe extern "C" fn on_frame_cb(
         match stride.checked_mul(h) {
             Some(total) => total,
             None => {
-                receiver.result = Err(format!("pixel buffer stride {stride}x{h} overflow"));
+                receiver.result = Err(DollyError::Engine(format!("pixel buffer stride {stride}x{h} overflow")));
                 return;
             }
         }
@@ -182,15 +188,15 @@ unsafe extern "C" fn on_frame_cb(
 
 impl DollyEngine {
     /// Loads `libDollyEngine.dylib` in-process and creates a Dolly engine bound to `repo_root`.
-    pub fn start(repo_root: PathBuf) -> Result<Self, String> {
+    pub fn start(repo_root: PathBuf) -> Result<Self, DollyError> {
         let api = DollyEngineApi::load(Some(&repo_root))?;
         let workspace_cstr =
-            CString::new(repo_root.to_string_lossy().as_bytes()).map_err(|e| format!("invalid workspace path {}: {e}", repo_root.display()))?;
+            CString::new(repo_root.to_string_lossy().as_bytes()).map_err(|e| DollyError::nul(format!("invalid workspace path {}", repo_root.display()), e))?;
         let mut err_ptr: *mut c_char = ptr::null_mut();
         let ptr = unsafe { (api.create)(workspace_cstr.as_ptr(), &mut err_ptr) };
         let err_msg = unsafe { api.take_c_string(err_ptr) };
         if ptr.is_null() {
-            return Err(err_msg.unwrap_or_else(|| "dolly_engine_create failed".to_owned()));
+            return Err(DollyError::Engine(err_msg.unwrap_or_else(|| "dolly_engine_create failed".to_owned())));
         }
         Ok(Self {
             repo_root,
@@ -199,13 +205,13 @@ impl DollyEngine {
         })
     }
 
-    fn with_engine<T>(&self, op: impl FnOnce(*mut c_void) -> Result<T, String>) -> Result<T, String> {
-        let guard = self.engine.read().map_err(|_| "DollyEngine lock poisoned".to_owned())?;
-        let ptr = guard.as_ref().ok_or_else(|| "DollyEngine is shut down".to_owned())?.0;
+    fn with_engine<T>(&self, op: impl FnOnce(*mut c_void) -> Result<T, DollyError>) -> Result<T, DollyError> {
+        let guard = self.engine.read().map_err(|_| DollyError::Engine("DollyEngine lock poisoned".to_owned()))?;
+        let ptr = guard.as_ref().ok_or_else(|| DollyError::Engine("DollyEngine is shut down".to_owned()))?.0;
         op(ptr)
     }
 
-    fn call_json_endpoint(&self, label: &str, call: impl FnOnce(*mut c_void, *mut *mut c_char, *mut *mut c_char) -> bool) -> Result<Value, String> {
+    fn call_json_endpoint(&self, label: &str, call: impl FnOnce(*mut c_void, *mut *mut c_char, *mut *mut c_char) -> bool) -> Result<Value, DollyError> {
         self.with_engine(|ptr| {
             let mut out_json: *mut c_char = ptr::null_mut();
             let mut out_err: *mut c_char = ptr::null_mut();
@@ -213,15 +219,22 @@ impl DollyEngine {
             let json_str = unsafe { self.api.take_c_string(out_json) };
             let err_str = unsafe { self.api.take_c_string(out_err) };
             if !ok {
-                return Err(err_str.unwrap_or_else(|| format!("{label} failed")));
+                return Err(DollyError::Engine(err_str.unwrap_or_else(|| format!("{label} failed"))));
             }
-            let raw = json_str.ok_or_else(|| format!("{label} returned null JSON"))?;
-            serde_json::from_str(&raw).map_err(|e| format!("parse JSON from {label}: {e}"))
+            let raw = json_str.ok_or_else(|| DollyError::Engine(format!("{label} returned null JSON")))?;
+            serde_json::from_str(&raw).map_err(|e| DollyError::json(format!("parse JSON from {label}"), e))
         })
     }
 
     /// Draws one frame in-process via Metal and copies locked BGRA8 pixel rows into `RawBgraFrame`.
-    pub fn preview_frame(&self, project: &str, frame: Option<i64>, at: Option<f64>, width: Option<u32>, overrides: &[String]) -> Result<RawBgraFrame, String> {
+    pub fn preview_frame(
+        &self,
+        project: &str,
+        frame: Option<i64>,
+        at: Option<f64>,
+        width: Option<u32>,
+        overrides: &[String],
+    ) -> Result<RawBgraFrame, DollyError> {
         self.preview_frame_with_opts(project, frame, at, width, None, &[], overrides)
     }
 
@@ -236,7 +249,7 @@ impl DollyEngine {
         fps: Option<u32>,
         params: &[String],
         overrides: &[String],
-    ) -> Result<RawBgraFrame, String> {
+    ) -> Result<RawBgraFrame, DollyError> {
         self.preview_frame_with_opts_prefetch(project, frame, at, width, fps, params, overrides, false)
     }
 
@@ -252,7 +265,7 @@ impl DollyEngine {
         params: &[String],
         overrides: &[String],
         prefetch: bool,
-    ) -> Result<RawBgraFrame, String> {
+    ) -> Result<RawBgraFrame, DollyError> {
         let mut req = serde_json::Map::new();
         req.insert("project".into(), json!(project));
         if let Some(f) = frame {
@@ -276,12 +289,12 @@ impl DollyEngine {
         if prefetch {
             req.insert("prefetch".into(), json!(true));
         }
-        let req_text = serde_json::to_string(&Value::Object(req)).map_err(|e| format!("encode preview_frame request: {e}"))?;
-        let req_cstr = CString::new(req_text).map_err(|e| format!("preview_frame request contains NUL: {e}"))?;
+        let req_text = serde_json::to_string(&Value::Object(req)).map_err(|e| DollyError::json("encode preview_frame request", e))?;
+        let req_cstr = CString::new(req_text).map_err(|e| DollyError::nul("preview_frame request contains NUL", e))?;
 
         self.with_engine(|ptr| {
             let mut receiver = FrameReceiver {
-                result: Err("on_frame_cb was not invoked".to_owned()),
+                result: Err(DollyError::Engine("on_frame_cb was not invoked".to_owned())),
             };
             let mut out_err: *mut c_char = ptr::null_mut();
             let ok = unsafe {
@@ -295,19 +308,19 @@ impl DollyEngine {
             };
             let err_str = unsafe { self.api.take_c_string(out_err) };
             if !ok {
-                return Err(err_str.unwrap_or_else(|| "dolly_engine_preview_frame failed".to_owned()));
+                return Err(DollyError::Engine(err_str.unwrap_or_else(|| "dolly_engine_preview_frame failed".to_owned())));
             }
             receiver.result
         })
     }
 
     /// Returns timeline, scenes, time events, and watched files in-process.
-    pub fn preview_info(&self, project: &str, width: Option<u32>) -> Result<ProjectInfo, String> {
+    pub fn preview_info(&self, project: &str, width: Option<u32>) -> Result<ProjectInfo, DollyError> {
         self.preview_info_with_opts(project, width, None, &[])
     }
 
     /// Returns timeline, scenes, time events, and watched files with optional `fps` and `params`.
-    pub fn preview_info_with_opts(&self, project: &str, width: Option<u32>, fps: Option<u32>, params: &[String]) -> Result<ProjectInfo, String> {
+    pub fn preview_info_with_opts(&self, project: &str, width: Option<u32>, fps: Option<u32>, params: &[String]) -> Result<ProjectInfo, DollyError> {
         let mut req = serde_json::Map::new();
         req.insert("project".into(), json!(project));
         if let Some(w) = width {
@@ -319,8 +332,8 @@ impl DollyEngine {
         if !params.is_empty() {
             req.insert("params".into(), json!(params));
         }
-        let req_text = serde_json::to_string(&Value::Object(req)).map_err(|e| format!("encode preview_info request: {e}"))?;
-        let req_cstr = CString::new(req_text).map_err(|e| format!("preview_info request contains NUL: {e}"))?;
+        let req_text = serde_json::to_string(&Value::Object(req)).map_err(|e| DollyError::json("encode preview_info request", e))?;
+        let req_cstr = CString::new(req_text).map_err(|e| DollyError::nul("preview_info request contains NUL", e))?;
         let val = self.call_json_endpoint("preview_info", |ptr, out_json, out_err| unsafe {
             (self.api.preview_info)(ptr, req_cstr.as_ptr(), out_json, out_err)
         })?;
@@ -328,19 +341,19 @@ impl DollyEngine {
     }
 
     /// Retrieves Dolly Studio's recent look activity, render jobs, and diagnostics in-process.
-    pub fn preview_activity(&self) -> Result<Value, String> {
+    pub fn preview_activity(&self) -> Result<Value, DollyError> {
         self.call_json_endpoint("preview_activity", |ptr, out_json, out_err| unsafe {
             (self.api.preview_activity)(ptr, out_json, out_err)
         })
     }
 
     /// Lists all Dolly projects known to the engine.
-    pub fn list_projects(&self) -> Result<Value, String> {
+    pub fn list_projects(&self) -> Result<Value, DollyError> {
         self.call_tool("dolly_list_projects", json!({}))
     }
 
     /// Returns the interactive scene tree & properties outline for `project` at `frame` or `at`.
-    pub fn outline(&self, project: &str, frame: Option<i64>, at: Option<f64>, overrides: &[String]) -> Result<Value, String> {
+    pub fn outline(&self, project: &str, frame: Option<i64>, at: Option<f64>, overrides: &[String]) -> Result<Value, DollyError> {
         let mut args = serde_json::Map::new();
         args.insert("project".into(), json!(project));
         if let Some(f) = frame {
@@ -355,14 +368,14 @@ impl DollyEngine {
     }
 
     /// Mixes and retrieves WAV path + per-layer waveform peaks in-process.
-    pub fn preview_audio(&self, project: &str, duration: Option<f64>) -> Result<AudioPreview, String> {
+    pub fn preview_audio(&self, project: &str, duration: Option<f64>) -> Result<AudioPreview, DollyError> {
         let mut req = serde_json::Map::new();
         req.insert("project".into(), json!(project));
         if let Some(d) = duration {
             req.insert("duration".into(), json!(d));
         }
-        let req_text = serde_json::to_string(&Value::Object(req)).map_err(|e| format!("encode preview_audio request: {e}"))?;
-        let req_cstr = CString::new(req_text).map_err(|e| format!("preview_audio request contains NUL: {e}"))?;
+        let req_text = serde_json::to_string(&Value::Object(req)).map_err(|e| DollyError::json("encode preview_audio request", e))?;
+        let req_cstr = CString::new(req_text).map_err(|e| DollyError::nul("preview_audio request contains NUL", e))?;
         let val = self.call_json_endpoint("preview_audio", |ptr, out_json, out_err| unsafe {
             (self.api.preview_audio)(ptr, req_cstr.as_ptr(), out_json, out_err)
         })?;
@@ -370,10 +383,10 @@ impl DollyEngine {
     }
 
     /// Invokes a Dolly tool directly in-process via `dolly_engine_call_tool`.
-    pub fn call_tool(&self, name: &str, arguments: Value) -> Result<Value, String> {
-        let name_cstr = CString::new(name).map_err(|e| format!("tool name '{name}' contains NUL: {e}"))?;
-        let args_text = serde_json::to_string(&arguments).map_err(|e| format!("encode {name} arguments: {e}"))?;
-        let args_cstr = CString::new(args_text).map_err(|e| format!("{name} arguments contain NUL: {e}"))?;
+    pub fn call_tool(&self, name: &str, arguments: Value) -> Result<Value, DollyError> {
+        let name_cstr = CString::new(name).map_err(|e| DollyError::nul(format!("tool name '{name}' contains NUL"), e))?;
+        let args_text = serde_json::to_string(&arguments).map_err(|e| DollyError::json(format!("encode {name} arguments"), e))?;
+        let args_cstr = CString::new(args_text).map_err(|e| DollyError::nul(format!("{name} arguments contain NUL"), e))?;
         self.call_json_endpoint(name, |ptr, out_json, out_err| unsafe {
             (self.api.call_tool)(ptr, name_cstr.as_ptr(), args_cstr.as_ptr(), out_json, out_err)
         })
@@ -390,7 +403,7 @@ impl DollyEngine {
         start: Option<i64>,
         frames: Option<i64>,
         codec: Option<&str>,
-    ) -> Result<Value, String> {
+    ) -> Result<Value, DollyError> {
         let mut args = serde_json::Map::new();
         args.insert("project".into(), json!(project));
         args.insert("out".into(), json!(out));
@@ -412,11 +425,11 @@ impl DollyEngine {
         self.call_tool("dolly_render", Value::Object(args))
     }
 
-    pub fn render_status(&self, job: i64) -> Result<Value, String> {
+    pub fn render_status(&self, job: i64) -> Result<Value, DollyError> {
         self.call_tool("dolly_render_status", json!({ "job": job }))
     }
 
-    pub fn cancel_render(&self, job: i64) -> Result<Value, String> {
+    pub fn cancel_render(&self, job: i64) -> Result<Value, DollyError> {
         self.call_tool("dolly_render_cancel", json!({ "job": job }))
     }
 
@@ -435,7 +448,7 @@ impl Drop for DollyEngine {
     }
 }
 
-fn parse_project_info(val: &Value, fallback_project: &str) -> Result<ProjectInfo, String> {
+fn parse_project_info(val: &Value, fallback_project: &str) -> Result<ProjectInfo, DollyError> {
     let project = val.get("project").and_then(Value::as_str).unwrap_or(fallback_project).to_owned();
     let seconds = val.get("seconds").and_then(Value::as_f64).unwrap_or(0.0);
     let frames = val.get("frames").and_then(Value::as_i64).unwrap_or(1);
@@ -516,7 +529,7 @@ fn parse_project_info(val: &Value, fallback_project: &str) -> Result<ProjectInfo
     })
 }
 
-fn parse_audio_preview(val: &Value) -> Result<AudioPreview, String> {
+fn parse_audio_preview(val: &Value) -> Result<AudioPreview, DollyError> {
     let wav = val
         .get("wav")
         .or_else(|| val.get("master"))

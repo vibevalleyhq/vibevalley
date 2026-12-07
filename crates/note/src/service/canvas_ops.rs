@@ -14,9 +14,9 @@ use super::collab_ops::{commit_meta_for_maker, write_board_json_entry_only};
 use super::commit_tx::{NoteTxAction, NoteTxCommit, apply_origin_override};
 use super::{Maker, NoteManager, is_user_actor, new_id, refused};
 use crate::canvas::{
-    BOARD_FILE_PATH, BoardDoc, Rect2, add_sticky, allocate_frame, apply_meeting_template, decode_element_value, draw_flowchart, encode_board_json,
-    encode_element_value, extract_deduped_todo_items, grid_style_from_value, parse_board_json, pin_image, rect_to_wire, render_meeting_minutes_markdown,
-    summarize_canvas, sync_canvas_patches_into_doc, viewport_from_value,
+    BOARD_FILE_PATH, BoardDoc, CanvasLayoutError, Rect2, add_sticky, allocate_frame, apply_meeting_template, decode_element_value, draw_flowchart,
+    encode_board_json, encode_element_value, extract_deduped_todo_items, grid_style_from_value, parse_board_json, pin_image, rect_to_wire,
+    render_meeting_minutes_markdown, summarize_canvas, sync_canvas_patches_into_doc, viewport_from_value,
 };
 use crate::doc::{DocDocument, markdown_to_blocks, serialize_doc_document};
 
@@ -122,7 +122,7 @@ impl NoteManager {
         mutate: F,
     ) -> Result<(i64, T), ApiError>
     where
-        F: FnOnce(&mut BoardDoc) -> Result<(T, Vec<(String, Value)>), String>,
+        F: FnOnce(&mut BoardDoc) -> Result<(T, Vec<(String, Value)>), CanvasLayoutError>,
     {
         let outcome = self
             .commit_note_tx(note_id, |mut ctx| async move {
@@ -228,7 +228,7 @@ impl NoteManager {
         mutate: F,
     ) -> Result<NoteCanvasMutationResult, ApiError>
     where
-        F: FnOnce(&mut BoardDoc) -> Result<crate::canvas::CanvasMutation, String>,
+        F: FnOnce(&mut BoardDoc) -> Result<crate::canvas::CanvasMutation, CanvasLayoutError>,
     {
         let (seq, m) = self
             .commit_canvas_mutation(note_id, maker, origin, summary, default_summary, |board| {
@@ -326,7 +326,7 @@ impl NoteManager {
         };
         let (seq, applied) = self
             .commit_canvas_mutation(&req.id, maker, req.origin.as_deref(), req.summary.as_deref(), &default_summary, |board| {
-                let applied = apply_meeting_template(board, req)?;
+                let applied = apply_meeting_template(board, req);
                 let changed = applied.changed.clone();
                 Ok((applied, changed))
             })

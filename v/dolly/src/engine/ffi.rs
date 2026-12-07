@@ -7,6 +7,8 @@ use std::{
     sync::OnceLock,
 };
 
+use crate::error::DollyError;
+
 const RTLD_NOW: c_int = 0x2;
 const RTLD_LOCAL: c_int = 0x4;
 
@@ -76,7 +78,7 @@ pub struct DollyEngineApi {
 unsafe impl Send for DollyEngineApi {}
 unsafe impl Sync for DollyEngineApi {}
 
-static ENGINE_API: OnceLock<Result<DollyEngineApi, String>> = OnceLock::new();
+static ENGINE_API: OnceLock<Result<DollyEngineApi, DollyError>> = OnceLock::new();
 
 pub fn dylib_candidates(exe_path: Option<&Path>, repo_root: Option<&Path>) -> Vec<PathBuf> {
     let mut candidates = Vec::new();
@@ -95,7 +97,7 @@ pub fn dylib_candidates(exe_path: Option<&Path>, repo_root: Option<&Path>) -> Ve
     candidates
 }
 
-pub fn find_dylib_path(repo_root: Option<&Path>) -> Result<PathBuf, String> {
+pub fn find_dylib_path(repo_root: Option<&Path>) -> Result<PathBuf, DollyError> {
     if let Ok(env_path) = env::var("DOLLY_ENGINE_DYLIB")
         && !env_path.is_empty()
     {
@@ -103,7 +105,7 @@ pub fn find_dylib_path(repo_root: Option<&Path>) -> Result<PathBuf, String> {
         if p.is_file() {
             return Ok(p);
         }
-        return Err(format!("DOLLY_ENGINE_DYLIB points to missing file: {}", p.display()));
+        return Err(DollyError::DylibLoad(format!("DOLLY_ENGINE_DYLIB points to missing file: {}", p.display())));
     }
 
     let exe = env::current_exe().ok();
@@ -115,17 +117,20 @@ pub fn find_dylib_path(repo_root: Option<&Path>) -> Result<PathBuf, String> {
     }
 
     let searched: Vec<String> = candidates.iter().map(|p| p.display().to_string()).collect();
-    Err(format!("could not locate libDollyEngine.dylib (checked: {})", searched.join(", ")))
+    Err(DollyError::DylibLoad(format!(
+        "could not locate libDollyEngine.dylib (checked: {})",
+        searched.join(", ")
+    )))
 }
 
-unsafe fn load_symbol<T>(handle: *mut c_void, name: &str) -> Result<T, String> {
-    let cname = CString::new(name).map_err(|e| format!("invalid symbol name {name}: {e}"))?;
+unsafe fn load_symbol<T>(handle: *mut c_void, name: &str) -> Result<T, DollyError> {
+    let cname = CString::new(name).map_err(|e| DollyError::nul(format!("invalid symbol name {name}"), e))?;
     unsafe {
         let _ = dlerror();
         let sym = dlsym(handle, cname.as_ptr());
         if sym.is_null() {
             let err = last_dlerror().unwrap_or_else(|| "symbol not found".to_owned());
-            return Err(format!("dlsym({name}): {err}"));
+            return Err(DollyError::DylibLoad(format!("dlsym({name}): {err}")));
         }
         Ok(std::mem::transmute_copy(&sym))
     }
@@ -144,7 +149,7 @@ unsafe fn last_dlerror() -> Option<String> {
 
 impl DollyEngineApi {
     /// Loads `libDollyEngine.dylib` once via `dlopen(..., RTLD_NOW | RTLD_LOCAL)` and keeps it resident.
-    pub fn load(repo_root: Option<&Path>) -> Result<&'static DollyEngineApi, String> {
+    pub fn load(repo_root: Option<&Path>) -> Result<&'static DollyEngineApi, DollyError> {
         let res = ENGINE_API.get_or_init(|| Self::load_uncached(repo_root));
         match res {
             Ok(api) => Ok(api),
@@ -152,9 +157,10 @@ impl DollyEngineApi {
         }
     }
 
-    fn load_uncached(repo_root: Option<&Path>) -> Result<Self, String> {
+    fn load_uncached(repo_root: Option<&Path>) -> Result<Self, DollyError> {
         let dylib_path = find_dylib_path(repo_root)?;
-        let c_path = CString::new(dylib_path.to_string_lossy().as_bytes()).map_err(|e| format!("invalid dylib path {}: {e}", dylib_path.display()))?;
+        let c_path =
+            CString::new(dylib_path.to_string_lossy().as_bytes()).map_err(|e| DollyError::nul(format!("invalid dylib path {}", dylib_path.display()), e))?;
 
         // Keep the Swift dylib permanently loaded (no dlclose) because Swift/ObjC metadata cannot be unloaded.
         let handle = unsafe {
@@ -163,7 +169,7 @@ impl DollyEngineApi {
         };
         if handle.is_null() {
             let err = unsafe { last_dlerror() }.unwrap_or_else(|| "unknown dlopen failure".to_owned());
-            return Err(format!("dlopen({}): {err}", dylib_path.display()));
+            return Err(DollyError::DylibLoad(format!("dlopen({}): {err}", dylib_path.display())));
         }
 
         unsafe {

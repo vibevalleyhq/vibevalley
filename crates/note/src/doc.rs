@@ -7,6 +7,7 @@
 use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
+use v_core::core::fault::{ErrorClass, Reportable};
 use vibevalley_protocol::{
     BlockKind, ColumnAlign, CompareImage, CompareSpec, DocBlock, DocView, EntityKind, JsNumber, MediaKind, NoteLinkRef, RelationKind, parse_compare_spec,
 };
@@ -34,16 +35,34 @@ impl Default for DocDocument {
     }
 }
 
-pub fn parse_doc_document(raw: &str) -> Result<DocDocument, String> {
-    let mut doc: DocDocument = serde_json::from_str(raw).map_err(|e| format!("invalid doc.json: {e}"))?;
+/// Codec error for `structure/doc.json`.
+#[derive(Debug, thiserror::Error)]
+pub enum DocCodecError {
+    #[error("invalid doc.json: {0}")]
+    InvalidJson(#[source] serde_json::Error),
+    #[error("{0}")]
+    Serialize(#[source] serde_json::Error),
+}
+
+impl Reportable for DocCodecError {
+    fn error_class(&self) -> ErrorClass {
+        match self {
+            Self::InvalidJson(_) => ErrorClass::InvalidInput,
+            Self::Serialize(_) => ErrorClass::Internal,
+        }
+    }
+}
+
+pub fn parse_doc_document(raw: &str) -> Result<DocDocument, DocCodecError> {
+    let mut doc: DocDocument = serde_json::from_str(raw).map_err(DocCodecError::InvalidJson)?;
     if doc.version == 0 {
         doc.version = DOC_SCHEMA_VERSION;
     }
     Ok(doc)
 }
 
-pub fn serialize_doc_document(doc: &DocDocument) -> Result<String, String> {
-    let mut out = serde_json::to_string_pretty(doc).map_err(|e| e.to_string())?;
+pub fn serialize_doc_document(doc: &DocDocument) -> Result<String, DocCodecError> {
+    let mut out = serde_json::to_string_pretty(doc).map_err(DocCodecError::Serialize)?;
     out.push('\n');
     Ok(out)
 }

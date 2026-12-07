@@ -344,8 +344,11 @@ fn encode_char_key(s: &str, platform_text: Option<&str>, m: Mods, option_as_alt:
         return Vec::new();
     }
 
-    let typed = if m.shift && s.chars().count() == 1 && first.is_some_and(|c| c.is_ascii_lowercase()) {
-        first.unwrap().to_ascii_uppercase().to_string()
+    let typed = if m.shift
+        && s.chars().count() == 1
+        && let Some(c) = first.filter(char::is_ascii_lowercase)
+    {
+        c.to_ascii_uppercase().to_string()
     } else {
         s.to_string()
     };

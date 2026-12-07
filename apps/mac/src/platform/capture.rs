@@ -16,7 +16,7 @@ use image::codecs::png::{CompressionType, FilterType as PngFilterType, PngEncode
 use image::imageops::{self, FilterType};
 use vibevalley_protocol::HostCapturedImage;
 
-pub use crate::platform::capture_ffi::RawRgba;
+pub use crate::platform::capture_ffi::{CaptureError, RawRgba};
 
 pub const DEFAULT_COVER_WIDTH: u32 = 640;
 pub const DEFAULT_COVER_HEIGHT: u32 = 400;
@@ -66,17 +66,17 @@ pub fn unpremultiply_rgba(rgba: &mut [u8]) {
 
 /// Crops, resizes, and encodes a raw premultiplied RGBA snapshot to a compact cover payload.
 /// Uses PNG for sharp UI edges and falls back to JPEG when PNG exceeds `MAX_PNG_BYTES`.
-pub fn encode_cover(mut raw: RawRgba, dst_w: u32, dst_h: u32) -> Result<HostCapturedImage, String> {
+pub fn encode_cover(mut raw: RawRgba, dst_w: u32, dst_h: u32) -> Result<HostCapturedImage, CaptureError> {
     let expected_len = (raw.width as usize)
         .checked_mul(raw.height as usize)
         .and_then(|n| n.checked_mul(4))
-        .ok_or_else(|| "snapshot dimensions overflow".to_string())?;
+        .ok_or(CaptureError::DimensionsOverflow)?;
     if raw.width == 0 || raw.height == 0 || raw.rgba.len() != expected_len {
-        return Err("invalid raw RGBA snapshot buffer".into());
+        return Err(CaptureError::InvalidBuffer);
     }
 
     unpremultiply_rgba(&mut raw.rgba);
-    let source = image::RgbaImage::from_raw(raw.width, raw.height, raw.rgba).ok_or_else(|| "failed to construct RGBA image".to_string())?;
+    let source = image::RgbaImage::from_raw(raw.width, raw.height, raw.rgba).ok_or(CaptureError::ImageConstruct)?;
     let (x, y, crop_w, crop_h) = top_cover_crop_rect(raw.width, raw.height, dst_w, dst_h);
     let cropped = imageops::crop_imm(&source, x, y, crop_w, crop_h).to_image();
     let resized = if cropped.width() == dst_w && cropped.height() == dst_h {
@@ -88,7 +88,7 @@ pub fn encode_cover(mut raw: RawRgba, dst_w: u32, dst_h: u32) -> Result<HostCapt
     let mut png = Vec::new();
     PngEncoder::new_with_quality(&mut png, CompressionType::Fast, PngFilterType::Adaptive)
         .write_image(resized.as_raw(), dst_w, dst_h, image::ExtendedColorType::Rgba8)
-        .map_err(|e| format!("PNG encode failed: {e}"))?;
+        .map_err(CaptureError::PngEncode)?;
 
     let (mime, bytes) = if png.len() <= MAX_PNG_BYTES {
         ("image/png", png)
@@ -104,7 +104,7 @@ pub fn encode_cover(mut raw: RawRgba, dst_w: u32, dst_h: u32) -> Result<HostCapt
         let mut jpg = Vec::new();
         JpegEncoder::new_with_quality(&mut jpg, JPEG_FALLBACK_QUALITY)
             .write_image(&rgb, dst_w, dst_h, image::ExtendedColorType::Rgb8)
-            .map_err(|e| format!("JPEG encode failed: {e}"))?;
+            .map_err(CaptureError::JpegEncode)?;
         if jpg.len() < png.len() { ("image/jpeg", jpg) } else { ("image/png", png) }
     };
 
@@ -117,12 +117,12 @@ pub fn encode_cover(mut raw: RawRgba, dst_w: u32, dst_h: u32) -> Result<HostCapt
 }
 
 struct PendingCapture {
-    rx: tokio::sync::oneshot::Receiver<Result<RawRgba, String>>,
+    rx: tokio::sync::oneshot::Receiver<Result<RawRgba, CaptureError>>,
     dst_w: u32,
     dst_h: u32,
 }
 
-fn start_webview_capture(window: &gpui::Window, width: Option<u32>, height: Option<u32>) -> Result<PendingCapture, String> {
+fn start_webview_capture(window: &gpui::Window, width: Option<u32>, height: Option<u32>) -> Result<PendingCapture, CaptureError> {
     let (dst_w, dst_h) = normalize_dimensions(width, height);
     let rx = crate::platform::capture_ffi::start_webview_snapshot(window, dst_w, dst_h)?;
     Ok(PendingCapture { rx, dst_w, dst_h })
@@ -135,7 +135,7 @@ pub fn capture_webview_cover(
     width: Option<u32>,
     height: Option<u32>,
     cx: &mut gpui::App,
-) -> tokio::sync::oneshot::Receiver<Result<HostCapturedImage, String>> {
+) -> tokio::sync::oneshot::Receiver<Result<HostCapturedImage, CaptureError>> {
     let (tx, rx) = tokio::sync::oneshot::channel();
     let PendingCapture { rx: snap_rx, dst_w, dst_h } = match start_webview_capture(window, width, height) {
         Ok(started) => started,
@@ -154,11 +154,11 @@ pub fn capture_webview_cover(
                 return;
             }
             Either::Left((Err(_), _)) => {
-                let _ = tx.send(Err("webview capture channel closed".into()));
+                let _ = tx.send(Err(CaptureError::ChannelClosed));
                 return;
             }
             Either::Right((_, _)) => {
-                let _ = tx.send(Err("webview capture timed out".into()));
+                let _ = tx.send(Err(CaptureError::TimedOut));
                 return;
             }
         };
@@ -316,6 +316,6 @@ mod tests {
             64,
         )
         .expect_err("should reject mismatched buffer");
-        assert!(err.contains("invalid"));
+        assert!(err.to_string().contains("invalid"));
     }
 }

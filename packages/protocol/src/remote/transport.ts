@@ -2,6 +2,7 @@ import { z } from "zod";
 
 import { VibeValleyApiError } from "../client";
 import { ApiErrorEnvelope, apiSuccessEnvelope, BizCode, BIZ_CODE_META, type Envelope, EnvelopeSchema, pathOf } from "../endpoint";
+import { createLogger, reportIgnored } from "../logger";
 import { RemotePairExchangeResult } from "../schema";
 import { type Link, type Rejection, type Transport, validated } from "../transport";
 import type { RemotePairExchangeRequest, RemotePairExchangeResult as RemotePairExchangeResultShape } from "./shapes.gen";
@@ -177,7 +178,7 @@ async function readSseStream(body: ReadableStream<Uint8Array>, signal: AbortSign
   const decoder = new TextDecoder();
   let cancelPending: Promise<void> | undefined;
   const onAbort = () => {
-    cancelPending = reader.cancel().catch(() => undefined);
+    cancelPending = reader.cancel().catch((err: unknown) => reportIgnored("protocol.sse.abortCancel", err));
   };
   signal.addEventListener("abort", onAbort, { once: true });
 
@@ -260,7 +261,7 @@ async function readSseStream(body: ReadableStream<Uint8Array>, signal: AbortSign
   } finally {
     signal.removeEventListener("abort", onAbort);
     if (cancelPending !== undefined) await cancelPending;
-    else await reader.cancel().catch(() => undefined);
+    else await reader.cancel().catch((err: unknown) => reportIgnored("protocol.sse.cleanupCancel", err));
     reader.releaseLock();
   }
 }
@@ -343,15 +344,16 @@ function combineSignals(parent: AbortSignal, child?: AbortSignal): { readonly si
 }
 
 /** Pure Web-Fetch HTTP + SSE transport for remote mobile clients with Bearer auth and `Last-Event-ID` resync. */
-/** console.warn at most once per key every few seconds, so a flood of bad frames does not flood the log. */
+const transportLog = createLogger("protocol.remote");
+
+/** Warns at most once per key every few seconds, so a flood of bad frames does not flood the log. */
 function throttledWarn(): (key: string, message: string, detail?: unknown) => void {
   const lastWarnAt = new Map<string, number>();
   return (key, message, detail) => {
     const now = Date.now();
     if (now - (lastWarnAt.get(key) ?? 0) < 5_000) return;
     lastWarnAt.set(key, now);
-    if (detail !== undefined) console.warn(message, detail);
-    else console.warn(message);
+    transportLog.warn(message, detail);
   };
 }
 
@@ -450,7 +452,7 @@ export function createHttpRemoteLink(options: HttpRemoteTransportOptions): Link 
     master.signal.addEventListener("abort", onMasterAbort, { once: true });
 
     const task = run(controller.signal)
-      .catch(() => undefined)
+      .catch((err: unknown) => reportIgnored("protocol.remote.streamTask", err))
       .finally(() => {
         master.signal.removeEventListener("abort", onMasterAbort);
         controllers.delete(controller);
@@ -553,7 +555,7 @@ export function createHttpRemoteLink(options: HttpRemoteTransportOptions): Link 
         });
 
         if (res.status === 401 || res.status === 403) {
-          await res.body?.cancel().catch(() => undefined);
+          await res.body?.cancel().catch((err: unknown) => reportIgnored("protocol.sse.unauthCancel", err));
           markUnauthorized();
           return;
         }
@@ -566,7 +568,7 @@ export function createHttpRemoteLink(options: HttpRemoteTransportOptions): Link 
             if (!attemptLink.signal.aborted && !signal.aborted && !closed) onEvent(msg);
           });
         } else {
-          await res.body?.cancel().catch(() => undefined);
+          await res.body?.cancel().catch((err: unknown) => reportIgnored("protocol.sse.errorBodyCancel", err));
         }
       } catch {
         // Network drops and aborts fall through to the lifecycle/reconnect check below.
@@ -668,7 +670,7 @@ export function createHttpRemoteLink(options: HttpRemoteTransportOptions): Link 
             signal: attemptLink.signal,
           });
           if (res.status === 401) {
-            await res.body?.cancel().catch(() => undefined);
+            await res.body?.cancel().catch((err: unknown) => reportIgnored("protocol.subscribe.unauthCancel", err));
             markUnauthorized();
             finish({
               bizCode: BizCode.Unauthorized,
@@ -678,7 +680,7 @@ export function createHttpRemoteLink(options: HttpRemoteTransportOptions): Link 
           }
           const contentType = res.headers.get("content-type") ?? "";
           if (!res.ok && res.status >= 500 && !contentType.includes("application/json")) {
-            await res.body?.cancel().catch(() => undefined);
+            await res.body?.cancel().catch((err: unknown) => reportIgnored("protocol.subscribe.serverErrCancel", err));
           } else if (!res.ok || contentType.includes("application/json")) {
             const text = await res.text();
             const parsed = parseJsonSafe(text);

@@ -7,6 +7,8 @@ use super::model::{hunk_actions, rows};
 
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
+use std::error::Error;
+use std::fmt;
 #[cfg(test)]
 use std::ops::Range;
 use std::path::PathBuf;
@@ -18,7 +20,7 @@ use super::DiffSpec;
 use gpui::{AppContext as _, Context, EventEmitter, FocusHandle, Focusable, ScrollStrategy, UniformListScrollHandle};
 #[cfg(test)]
 use v_core::git::{Change, LineKind};
-use v_core::git::{FileDiff, Repo};
+use v_core::git::{FileDiff, GitError, Repo};
 #[cfg(test)]
 use v_vfs::HighlightKind;
 
@@ -31,6 +33,49 @@ use super::render::merge_highlight_ranges;
 /// Emitted after a hunk was staged, unstaged or discarded.
 pub struct DiffChanged;
 
+/// Errors returned while loading diffs or applying hunk operations in [`DiffView`].
+#[derive(Debug)]
+pub enum DiffError {
+    /// Target directory is not inside a git repository.
+    NotGitRepository,
+    /// Underlying `v_core::git` failure.
+    Git(GitError),
+    /// Background Tokio task failed or was cancelled.
+    TaskJoin(tokio::task::JoinError),
+}
+
+impl fmt::Display for DiffError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::NotGitRepository => f.write_str("not a git repository"),
+            Self::Git(err) => fmt::Display::fmt(err, f),
+            Self::TaskJoin(err) => fmt::Display::fmt(err, f),
+        }
+    }
+}
+
+impl Error for DiffError {
+    fn source(&self) -> Option<&(dyn Error + 'static)> {
+        match self {
+            Self::NotGitRepository => None,
+            Self::Git(err) => Some(err),
+            Self::TaskJoin(err) => Some(err),
+        }
+    }
+}
+
+impl From<GitError> for DiffError {
+    fn from(err: GitError) -> Self {
+        Self::Git(err)
+    }
+}
+
+impl From<tokio::task::JoinError> for DiffError {
+    fn from(err: tokio::task::JoinError) -> Self {
+        Self::TaskJoin(err)
+    }
+}
+
 #[derive(Clone, Copy)]
 pub(super) enum HunkOp {
     Stage,
@@ -38,19 +83,21 @@ pub(super) enum HunkOp {
     Discard,
 }
 
+pub(super) type StyledLineEntry = (gpui::SharedString, Arc<[(std::ops::Range<usize>, gpui::HighlightStyle)]>);
+
 /// Per-row cached `(clean_text, merged_highlights)` for [`DiffView`] so window resize & scroll
 /// frames reuse pre-merged syntax + word-diff highlight spans without re-allocating or re-sorting.
 #[derive(Default)]
 pub(super) struct StyledLineCache {
     pub(super) dark: bool,
-    pub(super) entries: HashMap<(usize, bool), (gpui::SharedString, Arc<[(std::ops::Range<usize>, gpui::HighlightStyle)]>)>,
+    pub(super) entries: HashMap<(usize, bool), StyledLineEntry>,
 }
 
 pub struct DiffView {
     pub(super) repo_root: PathBuf,
     pub(super) spec: DiffSpec,
     pub(super) path: Option<PathBuf>,
-    pub(super) files: Option<Result<Arc<Vec<FileDiff>>, String>>,
+    pub(super) files: Option<Result<Arc<Vec<FileDiff>>, DiffError>>,
     pub(super) prepared: Arc<Vec<PreparedFile>>,
     pub(super) rows: Arc<Vec<Row>>,
     pub(super) styled_cache: Rc<RefCell<StyledLineCache>>,
@@ -165,8 +212,8 @@ impl DiffView {
         }
         let (root, target, path, ignore_ws) = (self.repo_root.clone(), self.spec.to_target(), self.path.clone(), self.ignore_whitespace);
         let io_task = v_core::rt::current_or_global_handle().spawn(async move {
-            let repo = Repo::discover(&root).await.map_err(|e| e.to_string())?.ok_or("not a git repository")?;
-            let files = repo.diff_with_options(&target, path.as_deref(), ignore_ws).await.map_err(|e| e.to_string())?;
+            let repo = Repo::discover(&root).await?.ok_or(DiffError::NotGitRepository)?;
+            let files = repo.diff_with_options(&target, path.as_deref(), ignore_ws).await?;
             let mut sources = Vec::with_capacity(files.len());
             for f in &files {
                 let rel_path = f.new_path.as_deref().or(f.old_path.as_deref());
@@ -176,19 +223,19 @@ impl DiffView {
                 };
                 sources.push(bytes);
             }
-            Ok::<_, String>((files, sources))
+            Ok::<_, DiffError>((files, sources))
         });
         cx.spawn(async move |this, cx| {
             let result = match io_task.await {
                 Ok(Ok((files, sources))) => {
                     cx.background_spawn(async move {
                         let prepared: Vec<PreparedFile> = files.iter().zip(sources).map(|(f, bytes)| prepare_file_highlighting(f, bytes)).collect();
-                        Ok::<_, String>((files, prepared))
+                        Ok::<_, DiffError>((files, prepared))
                     })
                     .await
                 }
                 Ok(Err(err)) => Err(err),
-                Err(err) => Err(err.to_string()),
+                Err(err) => Err(DiffError::TaskJoin(err)),
             };
             let _ = this.update(cx, |v, cx| {
                 if v.load_gen != generation {
@@ -313,19 +360,22 @@ impl DiffView {
         let Some(h) = f.hunks.get(hunk).cloned() else { return };
         self.busy = true;
         let task = v_core::rt::current_or_global_handle().spawn(async move {
-            let repo = Repo::discover(&root).await.map_err(|e| e.to_string())?.ok_or("not a git repository")?;
+            let repo = Repo::discover(&root).await?.ok_or(DiffError::NotGitRepository)?;
             match op {
-                HunkOp::Stage => repo.stage_hunk(&f, &h).await,
-                HunkOp::Unstage => repo.unstage_hunk(&f, &h).await,
-                HunkOp::Discard => repo.discard_hunk(&f, &h).await,
+                HunkOp::Stage => repo.stage_hunk(&f, &h).await?,
+                HunkOp::Unstage => repo.unstage_hunk(&f, &h).await?,
+                HunkOp::Discard => repo.discard_hunk(&f, &h).await?,
             }
-            .map_err(|e| e.to_string())
+            Ok::<(), DiffError>(())
         });
         cx.spawn(async move |this, cx| {
-            let result = task.await.unwrap_or_else(|e| Err(e.to_string()));
+            let result = match task.await {
+                Ok(res) => res,
+                Err(err) => Err(DiffError::TaskJoin(err)),
+            };
             let _ = this.update(cx, |v, cx| {
                 v.busy = false;
-                v.error = result.err();
+                v.error = result.err().map(|e| e.to_string());
                 v.reload(cx);
                 cx.emit(DiffChanged);
             });

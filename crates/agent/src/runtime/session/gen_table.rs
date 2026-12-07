@@ -45,7 +45,7 @@ impl<V> SessionGenerationTable<V> {
 
     #[cfg(feature = "loom")]
     fn lock_inner(&self) -> MutexGuard<'_, TableInner<V>> {
-        self.inner.lock().unwrap()
+        self.inner.lock().unwrap_or_else(|e| e.into_inner())
     }
 
     #[cfg(not(feature = "loom"))]

@@ -635,7 +635,7 @@ fn build_canvas_patch_ops(ctrl: &WhiteboardController, writes: &[WhiteboardWrite
     ops
 }
 
-fn encode_board_file_json(ctrl: &WhiteboardController) -> Result<String, String> {
+fn encode_board_file_json(ctrl: &WhiteboardController) -> Result<String, v_whiteboard::engine::BoardCodecError> {
     let mut doc = ctrl.doc.clone();
     doc.viewport = BoardViewport {
         x: ctrl.camera.pan_x,

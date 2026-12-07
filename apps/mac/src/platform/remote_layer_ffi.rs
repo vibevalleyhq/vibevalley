@@ -5,6 +5,7 @@
 //! `_dispatch_main_q` outside GPUI's `AppCell` mutable borrow.
 
 use std::ffi::c_void;
+use std::fmt;
 use std::ptr::NonNull;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -13,7 +14,47 @@ use objc2::rc::Retained;
 use objc2::runtime::{AnyClass, AnyObject, Bool};
 use objc2::{class, msg_send};
 use objc2_foundation::{NSPoint, NSRect, NSSize};
-use raw_window_handle::{HasWindowHandle, RawWindowHandle};
+use raw_window_handle::{HandleError, HasWindowHandle, RawWindowHandle};
+
+#[derive(Debug)]
+pub enum RemoteLayerError {
+    WindowHandle(HandleError),
+    UnsupportedWindowHandle(RawWindowHandle),
+    NullGpuiView,
+    MissingBackingLayer,
+    CaContextClassUnavailable,
+    RemoteContextReturnedNil,
+    ZeroContextId,
+}
+
+impl fmt::Display for RemoteLayerError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::WindowHandle(err) => write!(f, "failed to get GPUI window handle: {err}"),
+            Self::UnsupportedWindowHandle(handle) => write!(f, "expected AppKit window handle, got {handle:?}"),
+            Self::NullGpuiView => f.write_str("null GPUIView pointer"),
+            Self::MissingBackingLayer => f.write_str("GPUIView has no backing CALayer"),
+            Self::CaContextClassUnavailable => f.write_str("QuartzCore CAContext class unavailable"),
+            Self::RemoteContextReturnedNil => f.write_str("CAContext remoteContextWithOptions returned nil"),
+            Self::ZeroContextId => f.write_str("CAContext returned contextId 0"),
+        }
+    }
+}
+
+impl std::error::Error for RemoteLayerError {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            Self::WindowHandle(err) => Some(err),
+            _ => None,
+        }
+    }
+}
+
+impl From<HandleError> for RemoteLayerError {
+    fn from(err: HandleError) -> Self {
+        Self::WindowHandle(err)
+    }
+}
 
 // SAFETY: libdispatch's main queue global symbol and `dispatch_async_f` are part of macOS libSystem.
 unsafe extern "C" {
@@ -60,29 +101,29 @@ pub struct RemoteLayerHandle {
 impl RemoteLayerHandle {
     /// Detaches `GPUIView` from `NSWindow.contentView` and binds its backing `CALayer`
     /// (`CAMetalLayer`) to a fresh `CAContext` for cross-process `CALayerHost` hosting.
-    pub fn attach(window: &gpui::Window, width: f64, height: f64, scale: f64) -> Result<Self, String> {
-        let handle = <gpui::Window as HasWindowHandle>::window_handle(window).map_err(|e| format!("failed to get GPUI window handle: {e}"))?;
+    pub fn attach(window: &gpui::Window, width: f64, height: f64, scale: f64) -> Result<Self, RemoteLayerError> {
+        let handle = <gpui::Window as HasWindowHandle>::window_handle(window)?;
         let ns_view_ptr: NonNull<AnyObject> = match handle.as_raw() {
             RawWindowHandle::AppKit(appkit) => appkit.ns_view.cast(),
-            other => return Err(format!("expected AppKit window handle, got {other:?}")),
+            other => return Err(RemoteLayerError::UnsupportedWindowHandle(other)),
         };
 
         // SAFETY: Called on the main thread while `window` is alive; `ns_view_ptr` points to
         // `GPUIView`, which we retain before removing from `NSWindow.contentView` and binding its
         // backing `CALayer` to a retained QuartzCore `CAContext`.
         unsafe {
-            let ns_view = Retained::retain(ns_view_ptr.as_ptr()).ok_or("null GPUIView pointer")?;
+            let ns_view = Retained::retain(ns_view_ptr.as_ptr()).ok_or(RemoteLayerError::NullGpuiView)?;
             let _: () = msg_send![&*ns_view, setWantsLayer: Bool::YES];
             let layer_ptr: *mut AnyObject = msg_send![&*ns_view, layer];
-            let layer = Retained::retain(layer_ptr).ok_or("GPUIView has no backing CALayer")?;
+            let layer = Retained::retain(layer_ptr).ok_or(RemoteLayerError::MissingBackingLayer)?;
 
-            let ca_ctx_cls = AnyClass::get(c"CAContext").ok_or("QuartzCore CAContext class unavailable")?;
+            let ca_ctx_cls = AnyClass::get(c"CAContext").ok_or(RemoteLayerError::CaContextClassUnavailable)?;
             let opts: Retained<AnyObject> = msg_send![class!(NSDictionary), dictionary];
             let ca_ctx: Option<Retained<AnyObject>> = msg_send![ca_ctx_cls, remoteContextWithOptions: &*opts];
-            let ca_ctx = ca_ctx.ok_or("CAContext remoteContextWithOptions returned nil")?;
+            let ca_ctx = ca_ctx.ok_or(RemoteLayerError::RemoteContextReturnedNil)?;
             let context_id: u32 = msg_send![&*ca_ctx, contextId];
             if context_id == 0 {
-                return Err("CAContext returned contextId 0".to_string());
+                return Err(RemoteLayerError::ZeroContextId);
             }
 
             // Detaching `GPUIView` from `contentView` prevents AppKit from resetting `ca_ctx.layer`

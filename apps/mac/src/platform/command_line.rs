@@ -1,6 +1,51 @@
+use std::fmt;
 use std::path::{Path, PathBuf};
 
 pub use vibevalley_protocol::HostCommandLineState as State;
+
+#[derive(Debug)]
+pub enum CommandLineError {
+    Io(std::io::Error),
+    PathIo { path: PathBuf, source: std::io::Error },
+    ExecutableHasNoDirectory,
+    HomeNotSet,
+    CliNotInstalledBesideApp(PathBuf),
+    CliUnavailable,
+    CommandHasNoDirectory,
+    LinkIsDirectory(PathBuf),
+    ForeignInstallation,
+}
+
+impl fmt::Display for CommandLineError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Io(err) => write!(f, "{err}"),
+            Self::PathIo { path, source } => write!(f, "{}: {source}", path.display()),
+            Self::ExecutableHasNoDirectory => f.write_str("the executable has no directory"),
+            Self::HomeNotSet => f.write_str("HOME is not set"),
+            Self::CliNotInstalledBesideApp(path) => write!(f, "the CLI is not installed beside the app: {}", path.display()),
+            Self::CliUnavailable => f.write_str("the CLI is not installed beside the app"),
+            Self::CommandHasNoDirectory => f.write_str("the command has no directory"),
+            Self::LinkIsDirectory(path) => write!(f, "{} is a directory", path.display()),
+            Self::ForeignInstallation => f.write_str("the command belongs to another installation"),
+        }
+    }
+}
+
+impl std::error::Error for CommandLineError {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            Self::Io(err) | Self::PathIo { source: err, .. } => Some(err),
+            _ => None,
+        }
+    }
+}
+
+impl From<std::io::Error> for CommandLineError {
+    fn from(err: std::io::Error) -> Self {
+        Self::Io(err)
+    }
+}
 
 pub struct CommandLine {
     binary: PathBuf,
@@ -9,11 +54,11 @@ pub struct CommandLine {
 }
 
 impl CommandLine {
-    pub fn current() -> Result<Self, String> {
-        let exe = std::env::current_exe().map_err(|e| e.to_string())?;
-        let parent = exe.parent().ok_or("the executable has no directory")?;
+    pub fn current() -> Result<Self, CommandLineError> {
+        let exe = std::env::current_exe()?;
+        let parent = exe.parent().ok_or(CommandLineError::ExecutableHasNoDirectory)?;
         let binary = parent.join("vibevalley");
-        let home = std::env::var_os("HOME").ok_or("HOME is not set")?;
+        let home = std::env::var_os("HOME").ok_or(CommandLineError::HomeNotSet)?;
         let path = std::env::var_os("PATH").map(|p| std::env::split_paths(&p).collect()).unwrap_or_default();
         Ok(Self {
             binary,
@@ -42,39 +87,45 @@ impl CommandLine {
         }
     }
 
-    pub fn install(&self) -> Result<State, String> {
+    pub fn install(&self) -> Result<State, CommandLineError> {
         if !self.binary.is_file() {
-            return Err(format!("the CLI is not installed beside the app: {}", self.binary.display()));
+            return Err(CommandLineError::CliNotInstalledBesideApp(self.binary.clone()));
         }
         if self.owns_link() {
             return Ok(self.state());
         }
-        let parent = self.link.parent().ok_or("the command has no directory")?;
-        std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
-        std::os::unix::fs::symlink(&self.binary, &self.link).map_err(|e| format!("{}: {e}", self.link.display()))?;
+        let parent = self.link.parent().ok_or(CommandLineError::CommandHasNoDirectory)?;
+        std::fs::create_dir_all(parent)?;
+        std::os::unix::fs::symlink(&self.binary, &self.link).map_err(|source| CommandLineError::PathIo {
+            path: self.link.clone(),
+            source,
+        })?;
         Ok(self.state())
     }
 
     /// Installs over whatever another installation left at the link: a file or a link, never a directory.
-    pub fn replace(&self) -> Result<State, String> {
+    pub fn replace(&self) -> Result<State, CommandLineError> {
         if !self.binary.is_file() {
-            return Err(format!("the CLI is not installed beside the app: {}", self.binary.display()));
+            return Err(CommandLineError::CliNotInstalledBesideApp(self.binary.clone()));
         }
         if self.state().taken {
-            let meta = std::fs::symlink_metadata(&self.link).map_err(|e| e.to_string())?;
+            let meta = std::fs::symlink_metadata(&self.link)?;
             if meta.is_dir() {
-                return Err(format!("{} is a directory", self.link.display()));
+                return Err(CommandLineError::LinkIsDirectory(self.link.clone()));
             }
-            std::fs::remove_file(&self.link).map_err(|e| format!("{}: {e}", self.link.display()))?;
+            std::fs::remove_file(&self.link).map_err(|source| CommandLineError::PathIo {
+                path: self.link.clone(),
+                source,
+            })?;
         }
         self.install()
     }
 
-    pub fn remove(&self) -> Result<State, String> {
+    pub fn remove(&self) -> Result<State, CommandLineError> {
         if self.owns_link() {
-            std::fs::remove_file(&self.link).map_err(|e| e.to_string())?;
+            std::fs::remove_file(&self.link)?;
         } else if self.state().taken {
-            return Err("the command belongs to another installation".into());
+            return Err(CommandLineError::ForeignInstallation);
         }
         Ok(self.state())
     }

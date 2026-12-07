@@ -213,14 +213,13 @@ impl SessionEngine {
         config: Arc<RuntimeConfig>,
         trajectory: Option<Arc<Trajectory>>,
     ) -> Result<SessionEngine> {
-        let durable = host.durable_store().await.map_err(RuntimeError::Store)?;
+        let durable = host.durable_store().await?;
         let (extras, configs, mode_tags, (issue_ids, _)) = tokio::try_join!(
             host.session_extras(),
             host.session_configs(),
             host.session_helper_modes(),
             host.session_issue_bootstrap(),
-        )
-        .map_err(RuntimeError::Store)?;
+        )?;
         let mut slots: HashMap<String, SessionRuntimeSlot> = HashMap::new();
         for (id, extra) in extras {
             slots.entry(id).or_default().extra = extra;
@@ -406,14 +405,13 @@ impl SessionEngine {
     }
 
     pub async fn sessions(&self) -> Result<Vec<Session>> {
-        let stored = self.0.host.session_all().await.map_err(RuntimeError::Store)?;
+        let stored = self.0.host.session_all().await?;
         let overlays = self.0.host.live_core_session_overlays();
         Ok(overlay_sessions(&stored, &overlays))
     }
 
     pub(crate) async fn sessions_with_telemetry(&self) -> Result<Vec<Session>> {
-        let (mut stored, mut telemetry_map) =
-            tokio::try_join!(self.0.host.session_all(), self.0.host.session_telemetry_by_session(),).map_err(RuntimeError::Store)?;
+        let (mut stored, mut telemetry_map) = tokio::try_join!(self.0.host.session_all(), self.0.host.session_telemetry_by_session(),)?;
         for s in &mut stored {
             if let Some(tel) = telemetry_map.remove(&s.id) {
                 s.telemetry = Some(tel);
@@ -526,7 +524,7 @@ impl SessionEngine {
             change(extra);
             extra.clone()
         };
-        self.0.host.session_put_extra(session, &extra).await.map_err(RuntimeError::Store)?;
+        self.0.host.session_put_extra(session, &extra).await?;
         Ok(())
     }
 
@@ -593,7 +591,7 @@ impl SessionEngine {
         }
         let number = {
             let _write = self.0.write_lock.lock().await;
-            self.0.host.next_seq("session", 0).await.map_err(RuntimeError::Store)?
+            self.0.host.next_seq("session", 0).await?
         };
         let id = format!("w{number}");
         let cwd_clean = h.cwd.filter(|p| !p.as_os_str().is_empty());
@@ -915,12 +913,7 @@ impl SessionEngine {
             // can never combine newly committed domain changes with a stale `Idle` phase.
             let prev_live = self.0.host.live_session(&id);
             self.sync_live_snapshot(&session, run_id.as_deref(), seeded_telemetry);
-            let write_res = self
-                .0
-                .host
-                .tx_go_live(s, e, helper_tag, link_readonly_helper, at, tx_hook)
-                .await
-                .map_err(RuntimeError::Store);
+            let write_res = self.0.host.tx_go_live(s, e, helper_tag, link_readonly_helper, at, tx_hook).await;
             let written_dirty = match write_res {
                 Ok(res) => res,
                 Err(err) => {
@@ -1063,7 +1056,7 @@ impl SessionEngine {
                             snap.last_event_at = Some(at);
                         }),
                     );
-                    let write_res = self.0.host.tx_live_turn(s_for_tx, at, on_live_turn).await.map_err(RuntimeError::Store);
+                    let write_res = self.0.host.tx_live_turn(s_for_tx, at, on_live_turn).await;
                     let written_dirty = match write_res {
                         Ok(res) => res,
                         Err(err) => {
@@ -1169,7 +1162,7 @@ impl SessionEngine {
     pub async fn persist_session_update(&self, session: &Session) -> Result<()> {
         let _write = self.0.write_lock.lock().await;
         let dirty = SliceMask::BOARD | SliceMask::SESSIONS | SliceMask::INBOX | SliceMask::FARM;
-        let written_dirty = self.0.host.tx_put_session(session.clone(), dirty).await.map_err(RuntimeError::Store)?;
+        let written_dirty = self.0.host.tx_put_session(session.clone(), dirty).await?;
         let phase = session.phase.clone();
         let channel = session.channel_id().map(str::to_string);
         let brief = (!session.brief.is_empty()).then(|| session.brief.clone());
@@ -1222,7 +1215,7 @@ impl SessionEngine {
             {
                 let _write = self.0.write_lock.lock().await;
                 let dirty = SliceMask::BOARD | SliceMask::SESSIONS | SliceMask::INBOX | SliceMask::FARM;
-                let written_dirty = self.0.host.tx_dismiss_session(s, dirty).await.map_err(RuntimeError::Store)?;
+                let written_dirty = self.0.host.tx_dismiss_session(s, dirty).await?;
                 self.0.host.live_remove_session(session_id);
                 self.0.host.mark_dirty(written_dirty);
             }
@@ -1233,7 +1226,7 @@ impl SessionEngine {
                 merged_commits: None,
             });
         } else {
-            self.0.host.session_remove_extra(session_id).await.map_err(RuntimeError::Store)?;
+            self.0.host.session_remove_extra(session_id).await?;
         }
         self.0.slots.lock().remove(session_id);
         if let Some(tr) = &self.0.trajectory {
@@ -1264,8 +1257,7 @@ impl SessionEngine {
             .0
             .host
             .tx_observe_subagents(&self.0.durable, session_id.to_string(), run.to_string(), root, summary.clone())
-            .await
-            .map_err(RuntimeError::Store)?;
+            .await?;
         if current {
             self.0.host.live_update_session(
                 session_id,
@@ -1282,16 +1274,12 @@ impl SessionEngine {
 
     async fn reconcile_subagents(&self, session: &str, before: &SessionSubagents, after: SessionSubagents) -> Result<()> {
         let _write = self.0.write_lock.lock().await;
-        let stored = self.0.host.session_run(&before.run).await.map_err(RuntimeError::Store)?;
+        let stored = self.0.host.session_run(&before.run).await?;
         if !stored.is_some_and(|r| r.session == session && r.subagents.as_ref() == Some(before)) {
             return Ok(());
         }
         let matches_live = self.session(session).await.is_some_and(|s| s.subagents.as_ref() == Some(before));
-        self.0
-            .host
-            .tx_reconcile_subagents(&self.0.durable, after.clone())
-            .await
-            .map_err(RuntimeError::Store)?;
+        self.0.host.tx_reconcile_subagents(&self.0.durable, after.clone()).await?;
         if matches_live {
             self.0.host.live_update_session(
                 session,
@@ -1314,12 +1302,7 @@ impl SessionEngine {
             let has_brief = brief.is_some();
             let has_spent = spent.is_some();
             let dirty = SliceMask::BOARD | SliceMask::SESSIONS | SliceMask::INBOX | SliceMask::FARM;
-            let (updated, written_dirty) = self
-                .0
-                .host
-                .tx_persist_phase_change(id.to_string(), phase, brief, spent, dirty)
-                .await
-                .map_err(RuntimeError::Store)?;
+            let (updated, written_dirty) = self.0.host.tx_persist_phase_change(id.to_string(), phase, brief, spent, dirty).await?;
             if let Some(session) = &updated {
                 let phase_clone = session.phase.clone();
                 let brief_clone = has_brief.then(|| session.brief.clone());
@@ -1398,7 +1381,7 @@ impl SessionEngine {
     /// Returns the active built-in vendor session/run/report snapshot for grading without
     /// querying issue tables directly.
     pub async fn active_run_snapshot(&self, vendor: &str, run_id: &str) -> Result<Option<ActiveRunSnapshot>> {
-        let Some(run) = self.0.host.session_run(run_id).await.map_err(RuntimeError::Store)? else {
+        let Some(run) = self.0.host.session_run(run_id).await? else {
             return Ok(None);
         };
         let Some(session) = self.session(&run.session).await else {
@@ -1508,8 +1491,7 @@ impl SessionEngine {
                         tx_hook,
                     },
                 )
-                .await
-                .map_err(RuntimeError::Store)?;
+                .await?;
             if let Some(updated_session) = &updated {
                 let phase = updated_session.phase.clone();
                 let spent_clone = updated_session.spent.clone();

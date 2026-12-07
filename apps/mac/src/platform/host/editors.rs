@@ -1,8 +1,38 @@
+use std::fmt;
 use std::path::{Path, PathBuf};
+use std::process::ExitStatus;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 pub use v_gpui::kit::{EditorOption, EditorTarget};
+
+#[derive(Debug)]
+pub enum EditorLaunchError {
+    AppNotFound(PathBuf),
+    PathNotFound(PathBuf),
+    Spawn { app_path: PathBuf, source: std::io::Error },
+    NonZeroExit { app_path: PathBuf, status: ExitStatus },
+}
+
+impl fmt::Display for EditorLaunchError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::AppNotFound(path) => write!(f, "editor application does not exist: {}", path.display()),
+            Self::PathNotFound(path) => write!(f, "path does not exist: {}", path.display()),
+            Self::Spawn { app_path, source } => write!(f, "failed to launch {}: {source}", app_path.display()),
+            Self::NonZeroExit { app_path, status } => write!(f, "failed to launch {}: exit status {status}", app_path.display()),
+        }
+    }
+}
+
+impl std::error::Error for EditorLaunchError {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            Self::Spawn { source, .. } => Some(source),
+            _ => None,
+        }
+    }
+}
 
 struct MacEditorProvider;
 
@@ -137,21 +167,27 @@ pub fn warm_editor_cache() {
 
 /// Launches `path` inside a specific macOS `.app` bundle via `/usr/bin/open -a <app_path> <path>`.
 /// Blocking: must be called off the GPUI UI thread.
-pub fn open_with_app(app_path: &Path, path: &Path) -> Result<(), String> {
+pub fn open_with_app(app_path: &Path, path: &Path) -> Result<(), EditorLaunchError> {
     if !app_path.exists() {
-        return Err(format!("editor application does not exist: {}", app_path.display()));
+        return Err(EditorLaunchError::AppNotFound(app_path.to_path_buf()));
     }
     if !path.exists() {
-        return Err(format!("path does not exist: {}", path.display()));
+        return Err(EditorLaunchError::PathNotFound(path.to_path_buf()));
     }
     let status = std::process::Command::new("/usr/bin/open")
         .arg("-a")
         .arg(app_path)
         .arg(path)
         .status()
-        .map_err(|e| format!("failed to launch {}: {e}", app_path.display()))?;
+        .map_err(|source| EditorLaunchError::Spawn {
+            app_path: app_path.to_path_buf(),
+            source,
+        })?;
     if !status.success() {
-        return Err(format!("failed to launch {}: exit status {status}", app_path.display()));
+        return Err(EditorLaunchError::NonZeroExit {
+            app_path: app_path.to_path_buf(),
+            status,
+        });
     }
     Ok(())
 }

@@ -1263,15 +1263,13 @@ export const catalogs = {
         noon: "昼",
         dusk: "暮",
         night: "夜",
-        liftRoof: "掀顶",
-        closeRoof: "合顶",
+        rain: "细雨",
+        stopRain: "停雨",
         resetCamera: "回正",
         village: "村落",
         town: "小镇",
         overview: "全景",
         phone: "手机",
-        enter: "进入",
-        backToYard: "返回庭院",
         shop: "小摊",
         coins: "{n} 金币",
         daily: "今日 {done}/{total}",
@@ -1281,7 +1279,7 @@ export const catalogs = {
         todayTasks: "今日轻量任务",
         settledToday: "今日已自动结算 {n} 金币，直接记入账本。",
         decorations: "庭院摆件",
-        decorationsNote: "仅装饰纸雕庭院，不加并发位也不提速。",
+        decorationsNote: "仅装饰像素庭院，不加并发位也不提速。",
         templates: "工单模板",
         templatesNote: "买下后直接进播种「常见的活」，方便派发同类任务。",
         price: "{n} 金币",
@@ -6144,15 +6142,13 @@ export const catalogs = {
         noon: "Noon",
         dusk: "Dusk",
         night: "Night",
-        liftRoof: "Lift roof",
-        closeRoof: "Close roof",
+        rain: "Rain",
+        stopRain: "Clear",
         resetCamera: "Reset",
         village: "Village",
         town: "Town",
         overview: "Overview",
         phone: "Phone",
-        enter: "Enter",
-        backToYard: "Back to yard",
         shop: "Shop",
         coins: "{n} coins",
         daily: "Today {done}/{total}",
@@ -11139,20 +11135,18 @@ export interface Messages {
   "web.farm.helper.reviewReady": undefined;
   "web.farm.helper.sowWith": undefined;
   "web.farm.helper.workingOn": undefined;
-  "web.farm.hud.backToYard": undefined;
-  "web.farm.hud.closeRoof": undefined;
   "web.farm.hud.coins": { readonly n: string | number };
   "web.farm.hud.daily": { readonly done: string | number; readonly total: string | number };
   "web.farm.hud.dawn": undefined;
   "web.farm.hud.dusk": undefined;
-  "web.farm.hud.enter": undefined;
-  "web.farm.hud.liftRoof": undefined;
   "web.farm.hud.night": undefined;
   "web.farm.hud.noon": undefined;
   "web.farm.hud.overview": undefined;
   "web.farm.hud.phone": undefined;
+  "web.farm.hud.rain": undefined;
   "web.farm.hud.resetCamera": undefined;
   "web.farm.hud.shop": undefined;
+  "web.farm.hud.stopRain": undefined;
   "web.farm.hud.town": undefined;
   "web.farm.hud.village": undefined;
   "web.farm.hud.workbench": undefined;

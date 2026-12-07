@@ -35,7 +35,7 @@ VibeValley 是 AI 版的 [Linear](https://linear.app)，穿着 Papertrails 纸�
 | [kit.md](docs/subsystems/kit.md) | 基础组件包（`vibevalley-kit`）：对照 Laravel 分层的 Ring 0 原语（`prelude`、`app`、`events`、`broadcast`、`queue`、`schedule`、`db`、`cache`、`storage`、`net`、`testing`） |
 | [foundation.md](docs/subsystems/foundation.md) | 地基：Cargo 与 pnpm 工作区、深模块、边界一次解码的类型、契约的生成、SQLite 存储、测试分层 |
 | [app.md](docs/subsystems/app.md) | 客户端：原生应用 `apps/mac`（GPUI 窗口、进程里的服务端、页面和服务端之间的桥、nsh TSX 的工作台、宿主能力） |
-| [farm.md](docs/subsystems/farm.md) | 农场的皮：Rust `wgpu` 3D 纸雕江南院落、地里长什么、偶人走位、开场与农场手机 |
+| [farm.md](docs/subsystems/farm.md) | 农场的皮：纯 Rust Pixelcore 2:1 等距像素江南院落、地里长什么、小人走位、程序化开场与农场手机 |
 | [agent.md](docs/subsystems/agent.md) | 档案和农机：档案和它的角色、种子、农机的探测和清单、技能书 |
 | [process.md](docs/subsystems/process.md) | 工程流程：双层 SSOT（Issue 与子系统文档）、`v-ward` 四角色治理引擎（`ward.toml` / `ward.lock`）、检查、skill、写作规范、素材流水线 |
 | [site.md](docs/subsystems/site.md) | 官网：Vite + Solid 2 静态生成、图从游戏来 |
@@ -57,7 +57,7 @@ VibeValley 是 AI 版的 [Linear](https://linear.app)，穿着 Papertrails 纸�
 | [01-philosophy-and-tokens.md](docs/design/01-philosophy-and-tokens.md) | 设计哲学与令牌体系：十条判断准绳、五端色阶与语义四色、圆角边框阴影、字体图标梯级与动效曲线 |
 | [02-atomic-components.md](docs/design/02-atomic-components.md) | 基础原子组件与交互控件：按钮、表单、开关、状态标签、弹窗表格分栏、领域原子与外壳组件对照 |
 | [03-conversation-and-work-streams.md](docs/design/03-conversation-and-work-streams.md) | 会话核心流、工单板与运行轨迹引擎：频道排版、Composer 斜杠与提及、`/runs` 瀑布图、看板与档案额度 |
-| [04-motion-and-pixel-rendering.md](docs/design/04-motion-and-pixel-rendering.md) | 动效物理学、3D 纸雕渲染与光影系统：`wgpu` + WGSL 纸雕管线、昼夜光影、掀顶切面、寻路与行为防抖物理 |
+| [04-motion-and-pixel-rendering.md](docs/design/04-motion-and-pixel-rendering.md) | 动效物理学、像素农场渲染与光影系统：Pixelcore 像素延迟光照、昼夜调色板、细雨与小人寻路 |
 | [05-audiovisual-and-artifacts.md](docs/design/05-audiovisual-and-artifacts.md) | 视听多媒体、Note 笔记与终端交互物理：独占音频、程序化音效、素材库灯箱、双轨分栏、Diff/文件/终端链接 |
 | [06-desktop-architecture-and-topology.md](docs/design/06-desktop-architecture-and-topology.md) | 桌面架构、全页面清单与状态机拓扑：macOS 多载体宿主、角色与全路由清单、显式 FSM、响应式、快捷键与容灾 |
 | [07-engineering-config-and-assets.md](docs/design/07-engineering-config-and-assets.md) | 工程配置、跨平台接口与 Papertrails 资产管线：`nsh` Solid 适配、桌面桥接、素材同步管线与 6 档密级测试报告 |

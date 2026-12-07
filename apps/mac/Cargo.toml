@@ -25,7 +25,7 @@ vibevalley-env = { workspace = true }
 vibevalley-rich = { workspace = true }
 v-whiteboard = { workspace = true }
 vibevalley-server = { workspace = true }
-v-diorama = { workspace = true }
+v-pixel = { workspace = true }
 vibevalley-workspace = { workspace = true }
 gpui = { workspace = true }
 gpui-platform = { package = "gpui-fast-platform", version = "0.1.20", default-features = false, features = ["font-kit"] }

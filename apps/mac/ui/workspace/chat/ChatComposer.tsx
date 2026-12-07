@@ -12,8 +12,10 @@ import { layers } from "../../design/layerStack";
 import { Menu } from "../../design/Menu";
 import { motionClass, popupTransition } from "../../design/motion";
 import { Popover } from "../../design/Popover";
+import { labelWithKeys } from "../../design/shortcuts";
 import { Dot } from "../../design/Tag";
 import { Bubble } from "../../design/Tip";
+import { bindReadlineKeys, inferCaretAfterEdit } from "../../infra/base/readline";
 import type { DictateSlot } from "../../infra/dictation";
 import {
   groupRuntimeModels,
@@ -79,6 +81,12 @@ function nextChatMode(mode: SessionPermissionMode): ChatMode {
   const cur = chatModeOf(mode);
   const idx = CHAT_MODES.indexOf(cur);
   return CHAT_MODES[(idx + 1) % CHAT_MODES.length] ?? "ask";
+}
+
+function nextThoughtLevel(options: readonly ThoughtLevel[], current: ThoughtLevel | undefined): ThoughtLevel | undefined {
+  if (options.length === 0) return undefined;
+  const idx = current !== undefined ? options.indexOf(current) : -1;
+  return options[(idx + 1) % options.length] ?? options[0];
 }
 
 function permissionModeLabel(mode: SessionPermissionMode): string {
@@ -151,10 +159,22 @@ export function ChatComposer(props: {
   readonly onSlashAction: (action: SlashAction) => void;
 }) {
   let inputRef: InputRef | undefined;
+  let modelSearchRef: InputRef | undefined;
+  const selection = signal({ start: 0, end: 0 });
+  const placed = signal<{ start: number; end?: number } | undefined>(undefined);
+  const place = (caret: number) => {
+    selection.set({ start: caret, end: caret });
+    placed.set({ start: caret });
+  };
+  const put = (next: string, caret: number) => {
+    props.onDraftChange(next);
+    place(caret);
+  };
   const modelMenuOpen = signal(false);
   const modelSearch = signal("");
   effect(() => {
     if (!modelMenuOpen()) modelSearch.set("");
+    else queueMicrotask(() => modelSearchRef?.focus());
   });
   // The slot is fixed for the pane's life; reading it once at mount is intended.
   const dictate = untracked(() => props.dictate)?.(
@@ -208,31 +228,30 @@ export function ChatComposer(props: {
 
   const pickSlash = (item: SlashItem) => {
     if (item.action === undefined) {
-      props.onDraftChange(`/${item.name} `);
+      const next = `/${item.name} `;
+      put(next, next.length);
       return;
     }
-    props.onDraftChange("");
+    put("", 0);
     if (item.action === "model") modelMenuOpen.set(true);
     else props.onSlashAction(item.action);
   };
   const draftParts = computed(() => extractDraftParts(props.draft));
   const hasComposerParts = computed(() => props.attachedFiles.length > 0 || draftParts().length > 0);
   const pickMention = (item: MentionFileItem) => {
-    props.onDraftChange(
-      applyMention(
-        untracked(() => props.draft),
-        item.path,
-      ),
+    const next = applyMention(
+      untracked(() => props.draft),
+      item.path,
     );
+    put(next, next.length);
     queueMicrotask(() => inputRef?.focus());
   };
   const pickHash = (item: HashRefItem) => {
-    props.onDraftChange(
-      applyHashReference(
-        untracked(() => props.draft),
-        item.token,
-      ),
+    const next = applyHashReference(
+      untracked(() => props.draft),
+      item.token,
     );
+    put(next, next.length);
     queueMicrotask(() => inputRef?.focus());
   };
   const moveSlash = (step: number) => {
@@ -256,13 +275,15 @@ export function ChatComposer(props: {
       {
         up: () => moveSlash(-1),
         down: () => moveSlash(1),
+        "ctrl+p": () => moveSlash(-1),
+        "ctrl+n": () => moveSlash(1),
         tab: () => {
           const item = untracked(slashOptions).at(untracked(slashActive));
           if (item !== undefined) pickSlash(item);
         },
         escape: () => slashDismissed.set(true),
       },
-      { when: "always" },
+      { when: "always", overFocused: true },
     );
   });
   effect(() => {
@@ -271,13 +292,15 @@ export function ChatComposer(props: {
       {
         up: () => moveMention(-1),
         down: () => moveMention(1),
+        "ctrl+p": () => moveMention(-1),
+        "ctrl+n": () => moveMention(1),
         tab: () => {
           const item = untracked(mentionOptions).at(untracked(mentionActive));
           if (item !== undefined) pickMention(item);
         },
         escape: () => mentionDismissed.set(true),
       },
-      { when: "always" },
+      { when: "always", overFocused: true },
     );
   });
   effect(() => {
@@ -286,13 +309,15 @@ export function ChatComposer(props: {
       {
         up: () => moveHash(-1),
         down: () => moveHash(1),
+        "ctrl+p": () => moveHash(-1),
+        "ctrl+n": () => moveHash(1),
         tab: () => {
           const item = untracked(hashOptions).at(untracked(hashActive));
           if (item !== undefined) pickHash(item);
         },
         escape: () => hashDismissed.set(true),
       },
-      { when: "always" },
+      { when: "always", overFocused: true },
     );
   });
   const isEmpty = computed(() => props.draft.length === 0);
@@ -317,7 +342,56 @@ export function ChatComposer(props: {
     if (!canCycleMode()) return;
     return keymap.bind("shift+tab", () => props.onSelectPermissionMode(nextChatMode(untracked(() => props.permissionMode))), { when: "always" });
   });
-  effect(() => keymap.bind("cmd+l", () => inputRef?.focus(), { when: "always" }));
+  const canSubmitWithMod = computed(() => props.composerFocused && !hasOpenModal() && layers.entries().length === 0);
+  effect(() => {
+    if (!canSubmitWithMod()) return;
+    return keymap.bind("mod+enter", () => submit(), { when: "always" });
+  });
+  const canToggleModelPicker = computed(() => modelMenuOpen() || (!hasOpenModal() && layers.entries().length === 0));
+  effect(() => {
+    if (!canToggleModelPicker()) return;
+    return keymap.bind(
+      "mod+/",
+      () => {
+        const next = !untracked(modelMenuOpen);
+        modelMenuOpen.set(next);
+        if (!next) queueMicrotask(() => inputRef?.focus());
+      },
+      { when: "always", overFocused: true },
+    );
+  });
+  const canCycleEffort = computed(() => props.effortOptions.length > 1 && !hasOpenModal() && layers.entries().length === 0);
+  effect(() => {
+    if (!canCycleEffort()) return;
+    return keymap.bind(
+      "mod+shift+e",
+      () => {
+        const next = nextThoughtLevel(
+          untracked(() => props.effortOptions),
+          untracked(() => props.effectiveThoughtLevel),
+        );
+        if (next !== undefined) props.onSelectEffort(next);
+      },
+      { when: "always" },
+    );
+  });
+  const canAttachWithKey = computed(() => props.composerFocused && !hasOpenModal() && layers.entries().length === 0);
+  effect(() => {
+    if (!canAttachWithKey()) return;
+    return keymap.bind("mod+u", () => props.onPickAttachment(), { when: "always" });
+  });
+  const canEditWithReadline = computed(
+    () => props.composerFocused && !slashOpen() && !mentionOpen() && !hashOpen() && !hasOpenModal() && layers.entries().length === 0,
+  );
+  bindReadlineKeys({
+    enabled: canEditWithReadline,
+    getText: () => props.draft,
+    getSelection: () => selection(),
+    setTextAndCaret: put,
+    setCaret: place,
+    onEmptyUp: props.onRecallLastMessage,
+  });
+  effect(() => keymap.bind("mod+l", () => inputRef?.focus(), { when: "always" }));
   const initialFocusSeq = untracked(() => props.focusSeq ?? 0);
   effect(() => {
     const seq = props.focusSeq ?? 0;
@@ -491,8 +565,22 @@ export function ChatComposer(props: {
               : t("web.shell.chat.composerPlaceholder", { runtime: props.currentRuntimeLabel })
           }
           value={props.draft}
-          onChange={(e) => props.onDraftChange(e.value)}
-          onSelectionChange={dictate?.select}
+          selectedRange={placed()}
+          onChange={(e) => {
+            const caret = inferCaretAfterEdit(
+              untracked(() => props.draft),
+              e.value,
+            );
+            selection.set({ start: caret, end: caret });
+            props.onDraftChange(e.value);
+          }}
+          onSelectionChange={(e) => {
+            const cur = untracked(selection);
+            if (cur.start !== e.start || cur.end !== e.end) {
+              selection.set({ start: e.start, end: e.end });
+            }
+            dictate?.select(e);
+          }}
           onSubmit={submit}
           onPaste={(e) => props.onPasteFiles(e.files ?? [])}
           onFocus={() => props.onComposerFocusChange(true)}
@@ -506,7 +594,7 @@ export function ChatComposer(props: {
               role="button"
               testID="chat-attach-file"
               accessibilityLabel={t("web.shell.chat.attachFile")}
-              tooltip={<Bubble text={t("web.shell.chat.attachFile")} />}
+              tooltip={<Bubble text={labelWithKeys(t("web.shell.chat.attachFile"), ["mod", "U"])} />}
               onPress={props.onPickAttachment}
               class={`h-7 w-7 shrink-0 items-center justify-center rounded-md hover:bg-hover ${motionClass("transition-transform duration-120 ease-out")} active:scale-95 focus-visible:outline-2 focus-visible:outline-focus`}
             >
@@ -526,12 +614,18 @@ export function ChatComposer(props: {
                   role="button"
                   testID="chat-model-select"
                   accessibilityLabel={t("web.shell.chat.chooseModel")}
-                  tooltip={<Bubble text={t("web.shell.chat.chooseModel")} />}
+                  tooltip={<Bubble text={labelWithKeys(t("web.shell.chat.chooseModel"), ["mod", "/"])} />}
                   class="h-7 min-w-0 max-w-64 shrink flex-row items-center gap-1.5 overflow-hidden rounded-md px-2 hover:bg-hover aria-expanded:bg-selected focus-visible:outline-2 focus-visible:outline-focus"
                 >
                   <Text class="min-w-0 shrink truncate text-xs font-medium text-muted">{props.modelTriggerLabel}</Text>
                   <If when={props.effortOptions.length > 0}>
-                    <View testID="chat-thought-level" class="shrink-0 flex-row items-center gap-0.5 rounded bg-hover px-1 py-0.5">
+                    <View
+                      testID="chat-thought-level"
+                      tooltip={
+                        props.effortOptions.length > 1 ? <Bubble text={labelWithKeys(t("web.shell.chat.thoughtLevel"), ["mod", "shift", "E"])} /> : undefined
+                      }
+                      class="shrink-0 flex-row items-center gap-0.5 rounded bg-hover px-1 py-0.5"
+                    >
                       <Icon name="idea" size={10} tone="faint" />
                       <Text class="text-2xs font-medium text-muted">{thoughtLabel(props.effectiveThoughtLevel ?? props.effortOptions[0] ?? "medium")}</Text>
                     </View>
@@ -617,6 +711,7 @@ export function ChatComposer(props: {
                         <View class="mb-1.5 flex-row items-center gap-1.5 rounded-md border border-line bg-page px-2 py-1">
                           <Icon name="search" size={12} tone="faint" />
                           <Input
+                            ref={(r) => (modelSearchRef = r)}
                             testID="chat-model-search"
                             accessibilityLabel={t("web.shell.chat.searchModels")}
                             placeholder={t("web.shell.chat.searchModels")}
@@ -811,7 +906,7 @@ export function ChatComposer(props: {
                   role="button"
                   testID="chat-send"
                   accessibilityLabel={sendTooltip()}
-                  tooltip={<Bubble text={sendTooltip()} />}
+                  tooltip={<Bubble text={props.canSend ? labelWithKeys(sendTooltip(), ["enter"]) : sendTooltip()} />}
                   disabled={!props.canSend}
                   onPress={props.onSend}
                   class={`h-7 w-7 shrink-0 items-center justify-center rounded-md border ${
@@ -828,7 +923,7 @@ export function ChatComposer(props: {
                 role="button"
                 testID="chat-stop"
                 accessibilityLabel={t("web.shell.chat.stop")}
-                tooltip={<Bubble text={t("web.shell.chat.stop")} />}
+                tooltip={<Bubble text={labelWithKeys(t("web.shell.chat.stop"), ["esc"])} />}
                 onPress={props.onStop}
                 class={`h-7 w-7 shrink-0 items-center justify-center rounded-md border border-berry bg-berry hover:opacity-90 ${motionClass("transition-transform duration-120 ease-out")} active:scale-95 focus-visible:outline-2 focus-visible:outline-focus`}
               >

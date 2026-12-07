@@ -3,14 +3,13 @@ import { join } from "node:path";
 
 import { describe, expect, test } from "vite-plus/test";
 
-import { VibeValleyApiError } from "@vibevalley/protocol";
+import { formatLogArg, VibeValleyApiError } from "@vibevalley/protocol";
 import { BizCode } from "@vibevalley/protocol/api";
 
 import {
   assignWorkerAvatars,
   defaultWorkerAvatar,
   engineLogoUrl,
-  formatLogArg,
   intentFaultOf,
   isThemeTone,
   mixHexColor,

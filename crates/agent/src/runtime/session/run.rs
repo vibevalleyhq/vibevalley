@@ -5,7 +5,7 @@
 use vibevalley_protocol::{Millis, Outcome, Phase, PhaseClosed, PhaseDone, PhaseFailed, PhaseResting, Run, RunTrigger, RunTriggerKind, SessionClose, Spent};
 
 use super::engine::SessionEngine;
-use crate::runtime::{Result, RuntimeError, Step};
+use crate::runtime::{Result, Step};
 
 /// Canonical session phase transition guard shared across Runtime Drivers -> SessionEngine -> Orchestration.
 /// Closed is terminal (only reopenable via explicit `Working` restart); all other states may transition
@@ -57,11 +57,7 @@ impl SessionEngine {
         let Some(id) = self.extra(session).run else {
             return Ok(());
         };
-        self.0
-            .host
-            .tx_append_run_heard(&self.0.durable, id, message_ids.to_vec())
-            .await
-            .map_err(RuntimeError::Store)?;
+        self.0.host.tx_append_run_heard(&self.0.durable, id, message_ids.to_vec()).await?;
         Ok(())
     }
 
@@ -77,7 +73,7 @@ impl SessionEngine {
         self.end_run(session, Outcome::Interrupted, "", None).await?;
         let next_num = {
             let _write = self.0.write_lock.lock().await;
-            self.0.host.next_seq("run", 0).await.map_err(RuntimeError::Store)?
+            self.0.host.next_seq("run", 0).await?
         };
         let id = format!("r{next_num}");
         let run = Run {
@@ -97,12 +93,7 @@ impl SessionEngine {
         let _extra_guard = self.0.extra_lock.lock().await;
         let mut extra = self.extra(session);
         extra.run = Some(id.clone());
-        let saved_extra = self
-            .0
-            .host
-            .tx_begin_run(&self.0.durable, session.to_string(), run, extra)
-            .await
-            .map_err(RuntimeError::Store)?;
+        let saved_extra = self.0.host.tx_begin_run(&self.0.durable, session.to_string(), run, extra).await?;
         self.0.slots.lock().entry(session.into()).or_default().extra = saved_extra;
         drop(_extra_guard);
         if let Some(pgid) = self.0.live.get(session).and_then(|agent| agent.process_group_id()) {
@@ -135,8 +126,7 @@ impl SessionEngine {
                 spent,
                 extra,
             )
-            .await
-            .map_err(RuntimeError::Store)?;
+            .await?;
         self.0.slots.lock().entry(session.into()).or_default().extra = saved_extra;
         drop(_extra_guard);
         self.record(session, Step::RunEnded { run: id, outcome }).await;

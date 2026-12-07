@@ -6,12 +6,23 @@ use std::future::Future;
 use std::sync::Arc;
 
 use tokio::sync::Notify;
-use v_core::core::fault::Reportable;
+use v_core::core::fault::{ErrorClass, Reportable};
 use v_core::sync::Mutex;
 use v_core::time::{Clock, SharedClock, system_clock};
 pub use vibevalley_core::error::{ApiResultExt, LookIn, internal, internal_ctx, missing, refused, refused_t};
 use vibevalley_core::i18n::t;
 use vibevalley_protocol::{ApiError, BizCode};
+
+v_core::mirror_enum!(
+    fn error_class_to_biz_code(ErrorClass) -> BizCode {
+        InvalidInput, Unauthorized, Forbidden, NotFound
+    }
+    extra {
+        ErrorClass::Conflict => BizCode::Refused,
+        ErrorClass::RateLimited | ErrorClass::Unavailable => BizCode::ServiceUnavailable,
+        ErrorClass::Internal => BizCode::InternalError,
+    }
+);
 
 /// Maps a [`Reportable`] error into an [`ApiError`], emitting a `tracing::warn!`
 /// when [`Reportable::should_report`] indicates a server/operational fault.
@@ -20,16 +31,7 @@ pub fn report_to_api<E: Reportable>(err: E) -> ApiError {
     if err.should_report() {
         tracing::warn!(error_class = ?class, error = %err, "reporting operational error");
     }
-    let code = match class.http_status() {
-        400 => BizCode::InvalidInput,
-        401 => BizCode::Unauthorized,
-        403 => BizCode::Forbidden,
-        404 => BizCode::NotFound,
-        409 => BizCode::Refused,
-        429 | 503 => BizCode::ServiceUnavailable,
-        _ => BizCode::InternalError,
-    };
-    ApiError::new(code, err.client_message().into_owned())
+    ApiError::new(error_class_to_biz_code(class), err.client_message().into_owned())
 }
 
 /// Extension methods turning `Result<T, E: Reportable>` into `Result<T, ApiError>`.

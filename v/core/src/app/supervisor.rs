@@ -4,7 +4,7 @@ use std::time::Duration;
 
 use parking_lot::Mutex;
 
-use super::lifecycle::BoxFuture;
+use super::lifecycle::{AppBootError, BoxFuture};
 use crate::core::time::{SharedClock, system_clock};
 use crate::sync::CancellationToken;
 use crate::task::TaskGroup;
@@ -19,7 +19,7 @@ pub trait ManagedService: Send + Sync + 'static {
     fn name(&self) -> &'static str;
 
     /// Optional readiness gate awaited before advancing to the next service during ordered startup.
-    fn ready(&self) -> BoxFuture<'_, Result<(), String>> {
+    fn ready(&self) -> BoxFuture<'_, Result<(), AppBootError>> {
         Box::pin(async { Ok(()) })
     }
 
@@ -28,7 +28,7 @@ pub trait ManagedService: Send + Sync + 'static {
 }
 
 type StartFn = Box<dyn FnOnce(CancellationToken) -> BoxFuture<'static, ()> + Send + 'static>;
-type ReadyFn = Box<dyn FnOnce() -> BoxFuture<'static, Result<(), String>> + Send + 'static>;
+type ReadyFn = Box<dyn FnOnce() -> BoxFuture<'static, Result<(), AppBootError>> + Send + 'static>;
 
 /// Closure-backed [`ManagedService`] created by [`service`].
 pub struct FnService {
@@ -56,7 +56,7 @@ impl FnService {
     pub fn ready<F, Fut>(self, f: F) -> Self
     where
         F: FnOnce() -> Fut + Send + 'static,
-        Fut: Future<Output = Result<(), String>> + Send + 'static,
+        Fut: Future<Output = Result<(), AppBootError>> + Send + 'static,
     {
         *self.ready.lock() = Some(Box::new(move || Box::pin(f())));
         self
@@ -68,7 +68,7 @@ impl ManagedService for FnService {
         self.name
     }
 
-    fn ready(&self) -> BoxFuture<'_, Result<(), String>> {
+    fn ready(&self) -> BoxFuture<'_, Result<(), AppBootError>> {
         match self.ready.lock().take() {
             Some(f) => f(),
             None => Box::pin(async { Ok(()) }),
@@ -171,9 +171,9 @@ impl ServiceSupervisor {
     /// Starts every `Registered` service in registration order, awaiting each service's [`ManagedService::ready`].
     ///
     /// If any service fails readiness, already-started services are shut down before returning `Err`.
-    pub async fn start_all(&self) -> Result<(), String> {
+    pub async fn start_all(&self) -> Result<(), AppBootError> {
         if self.inner.tasks.is_cancelled() {
-            return Err("supervisor is shut down".into());
+            return Err(AppBootError::ShutDown);
         }
 
         let pending: Vec<(usize, &'static str, Arc<dyn ManagedService>)> = {
@@ -196,10 +196,10 @@ impl ServiceSupervisor {
     }
 
     /// Registers and immediately starts a single [`ManagedService`] on the running supervisor.
-    pub async fn start_service<S: ManagedService>(&self, service: S) -> Result<(), String> {
+    pub async fn start_service<S: ManagedService>(&self, service: S) -> Result<(), AppBootError> {
         let name = service.name();
         if self.inner.tasks.is_cancelled() {
-            return Err(format!("{name}: supervisor is shut down"));
+            return Err(AppBootError::ServiceShutDown { service: name });
         }
 
         let svc: Arc<dyn ManagedService> = Arc::new(service);
@@ -219,7 +219,7 @@ impl ServiceSupervisor {
         self.launch_entry(idx, name, svc).await
     }
 
-    async fn launch_entry(&self, idx: usize, name: &'static str, service: Arc<dyn ManagedService>) -> Result<(), String> {
+    async fn launch_entry(&self, idx: usize, name: &'static str, service: Arc<dyn ManagedService>) -> Result<(), AppBootError> {
         {
             let mut entries = self.inner.entries.lock();
             entries[idx].state = ServiceState::Starting;
@@ -228,7 +228,10 @@ impl ServiceSupervisor {
         if let Err(err) = service.ready().await {
             let mut entries = self.inner.entries.lock();
             entries[idx].state = ServiceState::Failed;
-            return Err(format!("{name}: {err}"));
+            return Err(AppBootError::UnitFailed {
+                unit: name,
+                message: err.to_string(),
+            });
         }
 
         {
@@ -349,11 +352,11 @@ mod tests {
             self.name
         }
 
-        fn ready(&self) -> BoxFuture<'_, Result<(), String>> {
+        fn ready(&self) -> BoxFuture<'_, Result<(), AppBootError>> {
             Box::pin(async move {
                 self.log.lock().push(format!("ready:{}", self.name));
                 if let Some(err) = self.ready_err {
-                    return Err(err.into());
+                    return Err(AppBootError::custom(err));
                 }
                 self.clock.advance(Duration::from_millis(10));
                 Ok(())
@@ -456,7 +459,7 @@ mod tests {
         });
 
         let err = supervisor.start_all().await.unwrap_err();
-        assert_eq!(err, "broken: port in use");
+        assert_eq!(err.to_string(), "broken: port in use");
         assert!(supervisor.running_services().is_empty());
         let statuses = supervisor.statuses();
         assert_eq!(statuses[0].state, ServiceState::Stopped);

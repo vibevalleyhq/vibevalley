@@ -9,10 +9,10 @@ use serde::Deserialize;
 use serde_json::json;
 use tokio::sync::broadcast;
 use v_agent::ai::CancelToken;
-use v_agent::{ReplayPolicy, Tool, ToolContext, ToolOutput, ToolSpec, TypedTool, TypedToolAdapter, TypedToolOutput};
+use v_agent::{ReplayPolicy, Tool, ToolContext, ToolError, ToolOutput, ToolSpec, TypedTool, TypedToolAdapter, TypedToolOutput};
 use v_core::sync::{CancellationToken, Mutex};
 use v_oar::BoxFuture;
-use vibevalley_media::moss::{BoxFuture as MossBoxFuture, RunContext, RunnerOptions, Task, TaskPurpose, TaskRunner};
+use vibevalley_media::moss::{BoxFuture as MossBoxFuture, RunContext, RunnerError, RunnerOptions, Task, TaskPurpose, TaskRunner};
 use vibevalley_note::canvas::format_canvas_snapshot_for_voice;
 use vibevalley_protocol::{
     CanvasAgentPresence, CanvasStickyCategory, DEFAULT_ORCHESTRATOR, NoteCanvasAddStickyRequest, NoteCanvasApplyTemplateRequest, WhiteboardMeetingTemplateId,
@@ -174,7 +174,7 @@ impl VoiceToolEnv {
         self.viewport.lock().clone()
     }
 
-    fn resolve_whiteboard_id(&self, explicit: Option<&str>) -> Result<String, String> {
+    fn resolve_whiteboard_id(&self, explicit: Option<&str>) -> Result<String, ToolError> {
         let is_placeholder = |s: &str| {
             matches!(
                 s.to_ascii_lowercase().as_str(),
@@ -189,7 +189,7 @@ impl VoiceToolEnv {
         {
             return Ok(ctx.note_id.trim().to_owned());
         }
-        Err("no active whiteboard noteId provided or synced in viewport context".into())
+        Err(ToolError::invalid_input("no active whiteboard noteId provided or synced in viewport context"))
     }
 }
 
@@ -211,7 +211,7 @@ impl TypedTool for GetWorkspaceStatusTool {
         ReplayPolicy::Safe
     }
 
-    fn execute<'a>(&'a self, _args: Self::Args, _ctx: &'a ToolContext) -> BoxFuture<'a, Result<TypedToolOutput<Self::Details>, String>> {
+    fn execute<'a>(&'a self, _args: Self::Args, _ctx: &'a ToolContext) -> BoxFuture<'a, Result<TypedToolOutput<Self::Details>, ToolError>> {
         Box::pin(async move {
             let roster = self.0.orchestrator.tool.roster().await;
             let sessions: Vec<_> = roster
@@ -269,7 +269,7 @@ impl TypedTool for WhiteboardSnapshotTool {
         ReplayPolicy::Safe
     }
 
-    fn execute<'a>(&'a self, args: Self::Args, _ctx: &'a ToolContext) -> BoxFuture<'a, Result<TypedToolOutput<Self::Details>, String>> {
+    fn execute<'a>(&'a self, args: Self::Args, _ctx: &'a ToolContext) -> BoxFuture<'a, Result<TypedToolOutput<Self::Details>, ToolError>> {
         Box::pin(async move {
             let note_id = self.0.resolve_whiteboard_id(args.note_id.as_deref())?;
             let selected_ids = self
@@ -278,7 +278,13 @@ impl TypedTool for WhiteboardSnapshotTool {
                 .filter(|v| v.note_id == note_id)
                 .map(|v| v.selected_ids)
                 .unwrap_or_default();
-            let (note, doc) = self.0.orchestrator.note.canvas_read_document(&note_id).await.map_err(|e| e.message)?;
+            let (note, doc) = self
+                .0
+                .orchestrator
+                .note
+                .canvas_read_document(&note_id)
+                .await
+                .map_err(|e| ToolError::execution(e.message))?;
             let snap = format_canvas_snapshot_for_voice(&note.title, &note.id, &doc, &selected_ids);
             Ok(TypedToolOutput::ok(snap.to_string()))
         })
@@ -299,12 +305,12 @@ impl TypedTool for WhiteboardAddStickyTool {
         "Instantly add a categorized sticky note (topic, decision, risk, or todo) onto the whiteboard without blocking audio."
     }
 
-    fn execute<'a>(&'a self, args: Self::Args, _ctx: &'a ToolContext) -> BoxFuture<'a, Result<TypedToolOutput<Self::Details>, String>> {
+    fn execute<'a>(&'a self, args: Self::Args, _ctx: &'a ToolContext) -> BoxFuture<'a, Result<TypedToolOutput<Self::Details>, ToolError>> {
         Box::pin(async move {
             let note_id = self.0.resolve_whiteboard_id(args.note_id.as_deref())?;
             let title = args.title.trim().to_owned();
             if title.is_empty() {
-                return Err("sticky title must be non-empty".into());
+                return Err(ToolError::invalid_input("sticky title must be non-empty"));
             }
             let req = NoteCanvasAddStickyRequest {
                 id: note_id,
@@ -323,7 +329,13 @@ impl TypedTool for WhiteboardAddStickyTool {
                 summary: Some("Add whiteboard sticky from voice meeting".to_owned()),
             };
             let maker = voice_maker();
-            let res = self.0.orchestrator.note.canvas_add_sticky(&maker, &req).await.map_err(|e| e.message)?;
+            let res = self
+                .0
+                .orchestrator
+                .note
+                .canvas_add_sticky(&maker, &req)
+                .await
+                .map_err(|e| ToolError::execution(e.message))?;
             Ok(TypedToolOutput::ok(
                 json!({
                     "noteId": res.note_id,
@@ -352,7 +364,7 @@ impl TypedTool for WhiteboardApplyTemplateTool {
         "Lay out a curated 4-zone meeting template (`apply`) or organize an existing freeform whiteboard into semantic template zones (`organize`) without blocking voice audio."
     }
 
-    fn execute<'a>(&'a self, args: Self::Args, _ctx: &'a ToolContext) -> BoxFuture<'a, Result<TypedToolOutput<Self::Details>, String>> {
+    fn execute<'a>(&'a self, args: Self::Args, _ctx: &'a ToolContext) -> BoxFuture<'a, Result<TypedToolOutput<Self::Details>, ToolError>> {
         Box::pin(async move {
             let note_id = self.0.resolve_whiteboard_id(args.note_id.as_deref())?;
             let status = match args.mode {
@@ -368,7 +380,13 @@ impl TypedTool for WhiteboardApplyTemplateTool {
                 summary: Some(format!("Voice {} whiteboard template `{}`", args.mode.as_str(), args.template.as_str())),
             };
             let maker = voice_maker();
-            let res = self.0.orchestrator.note.canvas_apply_template(&maker, &req).await.map_err(|e| e.message)?;
+            let res = self
+                .0
+                .orchestrator
+                .note
+                .canvas_apply_template(&maker, &req)
+                .await
+                .map_err(|e| ToolError::execution(e.message))?;
             Ok(TypedToolOutput::ok(
                 json!({
                     "noteId": res.note_id,
@@ -400,7 +418,7 @@ impl TypedTool for WhiteboardFocusTool {
         "Smoothly pan and zoom the user's whiteboard camera onto specific elements, a frame, a keyword query match, or the whole board (`fitAll`)."
     }
 
-    fn execute<'a>(&'a self, args: Self::Args, _ctx: &'a ToolContext) -> BoxFuture<'a, Result<TypedToolOutput<Self::Details>, String>> {
+    fn execute<'a>(&'a self, args: Self::Args, _ctx: &'a ToolContext) -> BoxFuture<'a, Result<TypedToolOutput<Self::Details>, ToolError>> {
         Box::pin(async move {
             let note_id = self.0.resolve_whiteboard_id(args.note_id.as_deref())?;
             let mut target_ids = args.element_ids;
@@ -446,7 +464,7 @@ impl TypedTool for WhiteboardHighlightTool {
         "Spotlight or highlight specific cards/zones on the whiteboard while discussing them, or clear active highlights."
     }
 
-    fn execute<'a>(&'a self, args: Self::Args, _ctx: &'a ToolContext) -> BoxFuture<'a, Result<TypedToolOutput<Self::Details>, String>> {
+    fn execute<'a>(&'a self, args: Self::Args, _ctx: &'a ToolContext) -> BoxFuture<'a, Result<TypedToolOutput<Self::Details>, ToolError>> {
         Box::pin(async move {
             let note_id = self.0.resolve_whiteboard_id(args.note_id.as_deref())?;
             let mut target_ids = if args.clear { Vec::new() } else { args.element_ids };
@@ -490,12 +508,12 @@ impl TypedTool for WhiteboardAnnotateTool {
         "Pin a short callout annotation next to a specific card on the whiteboard and focus/highlight it immediately."
     }
 
-    fn execute<'a>(&'a self, args: Self::Args, _ctx: &'a ToolContext) -> BoxFuture<'a, Result<TypedToolOutput<Self::Details>, String>> {
+    fn execute<'a>(&'a self, args: Self::Args, _ctx: &'a ToolContext) -> BoxFuture<'a, Result<TypedToolOutput<Self::Details>, ToolError>> {
         Box::pin(async move {
             let note_id = self.0.resolve_whiteboard_id(args.note_id.as_deref())?;
             let label = args.label.trim().to_owned();
             if label.is_empty() {
-                return Err("annotation label must be non-empty".into());
+                return Err(ToolError::invalid_input("annotation label must be non-empty"));
             }
             let mut anchor_id = args.element_id.map(|s| s.trim().to_owned()).filter(|s| !s.is_empty());
             if anchor_id.is_none()
@@ -521,7 +539,13 @@ impl TypedTool for WhiteboardAnnotateTool {
                 summary: Some("Add whiteboard annotation from voice meeting".to_owned()),
             };
             let maker = voice_maker();
-            let res = self.0.orchestrator.note.canvas_add_sticky(&maker, &req).await.map_err(|e| e.message)?;
+            let res = self
+                .0
+                .orchestrator
+                .note
+                .canvas_add_sticky(&maker, &req)
+                .await
+                .map_err(|e| ToolError::execution(e.message))?;
             let _ = self.0.canvas_tx.send(WhiteboardVoiceCommand::Focus {
                 note_id: note_id.clone(),
                 element_ids: res.created_ids.clone(),
@@ -584,14 +608,14 @@ impl VoiceDelegationRunner {
     }
 
     /// Compacts an overlong (>2000 char) delegation result to fit MOSS Live's commentary limit.
-    pub async fn summarize_result(&self, result: String, _task: Task, cancel: CancellationToken, max_chars: usize) -> Result<String, String> {
+    pub async fn summarize_result(&self, result: String, _task: Task, cancel: CancellationToken, max_chars: usize) -> Result<String, RunnerError> {
         if cancel.is_cancelled() {
-            return Err("delegation cancelled".to_owned());
+            return Err(RunnerError::Cancelled);
         }
         let clipped_input = clip_to_chars(&result, 8_000);
         let polished = tokio::select! {
             biased;
-            _ = cancel.cancelled() => return Err("delegation cancelled".to_owned()),
+            _ = cancel.cancelled() => return Err(RunnerError::Cancelled),
             res = self.orchestrator.polish_text(SUMMARIZE_SYSTEM, &clipped_input) => res,
         };
         let candidate = match polished {
@@ -603,22 +627,22 @@ impl VoiceDelegationRunner {
 }
 
 impl TaskRunner for VoiceDelegationRunner {
-    fn run(&self, task: Task, ctx: RunContext) -> MossBoxFuture<Result<String, String>> {
+    fn run(&self, task: Task, ctx: RunContext) -> MossBoxFuture<Result<String, RunnerError>> {
         let orchestrator = self.orchestrator.clone();
         let prompt = self.format_prompt(&task);
         Box::pin(async move {
             if ctx.cancel.is_cancelled() {
-                return Err("delegation cancelled".to_owned());
+                return Err(RunnerError::Cancelled);
             }
             let milestone = format!("Working on: {}", clip_to_chars(task.objective.trim(), 120));
             let _ = ctx.report_progress(&milestone);
 
             let Some(mut reply) = (tokio::select! {
                 biased;
-                _ = ctx.cancel.cancelled() => return Err("delegation cancelled".to_owned()),
+                _ = ctx.cancel.cancelled() => return Err(RunnerError::Cancelled),
                 opened = orchestrator.brief(prompt) => opened,
             }) else {
-                return Err("orchestrator is unavailable".to_owned());
+                return Err(RunnerError::unavailable("orchestrator is unavailable"));
             };
 
             let mut chunks: Vec<String> = Vec::new();
@@ -627,7 +651,7 @@ impl TaskRunner for VoiceDelegationRunner {
                     biased;
                     _ = ctx.cancel.cancelled() => {
                         drop(reply);
-                        return Err("delegation cancelled".to_owned());
+                        return Err(RunnerError::Cancelled);
                     }
                     next = v_core::task::timeout(VOICE_DELEGATION_CHUNK_WAIT, reply.words.recv()) => {
                         match next {
@@ -641,7 +665,7 @@ impl TaskRunner for VoiceDelegationRunner {
                             Ok(None) => break,
                             Err(_) => {
                                 drop(reply);
-                                return Err("orchestrator did not return a reply in time".to_owned());
+                                return Err(RunnerError::timed_out("orchestrator did not return a reply in time"));
                             }
                         }
                     }
@@ -649,11 +673,11 @@ impl TaskRunner for VoiceDelegationRunner {
             }
 
             if ctx.cancel.is_cancelled() {
-                return Err("delegation cancelled".to_owned());
+                return Err(RunnerError::Cancelled);
             }
             let joined = chunks.join("\n").trim().to_owned();
             if joined.is_empty() {
-                return Err("orchestrator returned an empty response".to_owned());
+                return Err(RunnerError::failed("orchestrator returned an empty response"));
             }
             Ok(joined)
         })

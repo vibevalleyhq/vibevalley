@@ -68,9 +68,12 @@ impl TreeViewDb {
     }
 
     pub fn add_node(&mut self, level: i32, name: String, node_type: NodeType, css_class: Option<String>, icon: Option<String>, description: Option<String>) {
-        while self.stack.len() > 1 && level <= self.stack.last().unwrap().level {
-            let finished = self.stack.pop().unwrap();
-            self.stack.last_mut().unwrap().children.push(finished);
+        while self.stack.len() > 1 && self.stack.last().is_some_and(|top| level <= top.level) {
+            if let Some(finished) = self.stack.pop()
+                && let Some(parent) = self.stack.last_mut()
+            {
+                parent.children.push(finished);
+            }
         }
         let node = TreeNode {
             id: self.count,
@@ -88,10 +91,13 @@ impl TreeViewDb {
 
     pub fn finish(mut self) -> (TreeNode, usize) {
         while self.stack.len() > 1 {
-            let finished = self.stack.pop().unwrap();
-            self.stack.last_mut().unwrap().children.push(finished);
+            if let Some(finished) = self.stack.pop()
+                && let Some(parent) = self.stack.last_mut()
+            {
+                parent.children.push(finished);
+            }
         }
-        (self.stack.pop().unwrap(), self.count)
+        (self.stack.pop().expect("invariant: root sentinel remains on stack"), self.count)
     }
 }
 

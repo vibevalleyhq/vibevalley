@@ -10,7 +10,7 @@ use nsh_core::element::ImageSrc;
 use nsh_core::prelude::*;
 use serde_json::Value;
 
-use crate::svg_stage_hit::{PreparedSvgStage, prepare_svg_stage_with_state, render_svg_stage_overlay};
+use crate::svg_stage_hit::{PreparedSvgStage, SvgStageError, prepare_svg_stage_with_state, render_svg_stage_overlay};
 use crate::theme::{AdaptiveUi, CODE_FONT_MONO};
 use crate::wire::JsonObject;
 use v_cache::{digest_hash, digest_key};
@@ -28,13 +28,13 @@ struct SvgStageCacheKey {
     svg_sha256: [u8; 32],
 }
 
-type SvgStageCacheEntry = Result<Arc<PreparedSvgStage>, String>;
+type SvgStageCacheEntry = Result<Arc<PreparedSvgStage>, SvgStageError>;
 
 fn svg_stage_entry_bytes(entry: &SvgStageCacheEntry, state: &BTreeMap<String, Value>) -> usize {
     let state_bytes: usize = state.keys().map(|k| k.len() + 48).sum();
     match entry {
         Ok(stage) => stage.svg.len() + (stage.hit_map.nodes.len() + stage.hit_map.edges.len()) * 160 + state_bytes + 128,
-        Err(err) => err.len() + state_bytes + 64,
+        Err(err) => err.to_string().len() + state_bytes + 64,
     }
 }
 
@@ -97,7 +97,7 @@ pub fn cached_prepare_svg_stage(
     state: &BTreeMap<String, Value>,
     active_step: Option<u32>,
     dark: bool,
-) -> Result<Arc<PreparedSvgStage>, String> {
+) -> Result<Arc<PreparedSvgStage>, SvgStageError> {
     let (svg_len, svg_sha256) = digest_key(svg_markup);
     let hash = cache_hash(svg_len, &svg_sha256, state, active_step, dark);
     if let Some(hit) = svg_stage_cache().lock().unwrap_or_else(|p| p.into_inner()).get_by(hash, |k| {
@@ -299,7 +299,7 @@ pub fn VvSvgStage(props: VvSvgStageProps, cx: Scope<VvSvgStageEvent>) -> impl In
                             .text_color(AdaptiveUi::INK),
                     )
                     .child(
-                        text(err)
+                        text(err.to_string())
                             .font_family(CODE_FONT_MONO)
                             .text_size(px(11.0))
                             .line_height(px(18.0))

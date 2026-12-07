@@ -72,7 +72,7 @@ fn stage_upload_blocking(directory: &Path, r: &MediaInput, source: Box<dyn Read 
             if validate::container(&mime, prefix) {
                 Ok(())
             } else {
-                Err("invalid container signature".into())
+                Err(StageError::Rejected("invalid container signature".into()))
             }
         })
         .map_err(|err| match err {

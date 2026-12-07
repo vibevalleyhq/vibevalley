@@ -884,8 +884,8 @@ async fn handshake(cx: &ConnectionTo<Agent>, shared: &Shared, opts: &SessionOpti
 
     match shared.flavor {
         AcpFlavor::Antigravity => {
-            if let Some(wire_mode) =
-                antigravity::wire_mode_for(opts.permission_mode, &available_modes, false).map_err(|reason| unsupported("permission_mode", reason))?
+            if let Some(wire_mode) = antigravity::wire_mode_for(opts.permission_mode, &available_modes, false)
+                .map_err(|reason| unsupported("permission_mode", reason.to_string()))?
             {
                 apply_wire_mode(cx, &session_id, &modes, mode_option, &wire_mode).await?;
             }
@@ -1096,7 +1096,7 @@ async fn apply_live_config(
         match shared.flavor {
             AcpFlavor::Antigravity => {
                 if let Some(wire_mode) = antigravity::wire_mode_for(wanted_mode, &available, prev_mode == PermissionMode::Plan)
-                    .map_err(|reason| unsupported("permission_mode", reason))?
+                    .map_err(|reason| unsupported("permission_mode", reason.to_string()))?
                 {
                     apply_wire_mode(cx, session_id, &available, mode_option, &wire_mode).await?;
                 }

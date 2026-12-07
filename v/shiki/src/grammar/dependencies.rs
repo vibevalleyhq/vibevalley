@@ -84,7 +84,7 @@ impl ScopeDependencyProcessor {
         &mut self,
         lookup: &impl Fn(&str) -> Option<&'a RawGrammar>,
         injections_for: &impl Fn(&str) -> Option<&'a [String]>,
-    ) -> Result<(), String> {
+    ) -> Result<(), crate::error::ShikiError> {
         let batch = std::mem::take(&mut self.queue);
         let mut collector = ExternalReferenceCollector::default();
 
@@ -135,16 +135,16 @@ fn collect_references_of<'a>(
     lookup: &impl Fn(&str) -> Option<&'a RawGrammar>,
     injections_for: &impl Fn(&str) -> Option<&'a [String]>,
     out: &mut ExternalReferenceCollector,
-) -> Result<(), String> {
+) -> Result<(), crate::error::ShikiError> {
     let scope_name = reference.scope_name();
     let Some(self_grammar) = lookup(scope_name) else {
         if scope_name == base_scope {
-            return Err(format!("No grammar provided for <{base_scope}>"));
+            return Err(crate::error::ShikiError::MissingGrammar(base_scope.to_string()));
         }
         return Ok(());
     };
     let Some(base_grammar) = lookup(base_scope) else {
-        return Err(format!("No grammar provided for <{base_scope}>"));
+        return Err(crate::error::ShikiError::MissingGrammar(base_scope.to_string()));
     };
 
     match reference {

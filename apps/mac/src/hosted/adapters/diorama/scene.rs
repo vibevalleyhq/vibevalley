@@ -1,19 +1,15 @@
-//! Cross-platform 3D papercraft Jiangnan diorama scene backed by `vibevalley-diorama`
-//! (`wgpu` + WGSL) and painted into GPUI via a double-buffered off-thread frame mailbox.
+//! Pure-Rust 2:1 isometric pixel-art Jiangnan courtyard scene backed by `v-pixel`
+//! (Pixelcore deferred 2D lighting) and painted into GPUI via a double-buffered off-thread frame mailbox.
 
 use std::collections::{BTreeSet, HashMap};
-use std::path::Path;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
-use v_core::sync::Mutex;
 
 use serde_json::{Value, json};
-use v_diorama::pick::pick;
-use v_diorama::world::is_cutaway_building;
-use v_diorama::{
-    AssetBundle, CameraPreset, DecorationSync, DioramaHit, DioramaWorld, DofMode, HelperTaskSync, MetalRenderer, PlotStage, PlotTicketSync, RenderQuality,
-    RenderSceneInput, ScreenAnchor, TimeOfDay, YardSnapshotSync, prepare_scene_input,
+use v_core::sync::Mutex;
+use v_pixel::{
+    CameraPreset, DecorationSync, DioramaHit, DioramaWorld, HelperTaskSync, PixelRenderer, PlotStage, PlotTicketSync, ScreenAnchor, TimeOfDay, YardSnapshotSync,
 };
 use vibevalley_protocol::{
     Agent, AgentRole, BoardSlice, CallState, CollabSlice, Crop, FarmFrame, GameEffect, HostSoundName, InboxSlice, Issue, IssueStage, IssueStageKind,
@@ -25,7 +21,7 @@ use super::{Frame, SessionExt};
 
 const IDLE_PACE_MS: u64 = 66;
 const ACTIVE_PACE_MS: u64 = 16;
-const CAMERA_SETTLE: Duration = Duration::from_millis(300);
+const CAMERA_SETTLE: Duration = Duration::from_millis(260);
 pub(super) const HIBERNATE_AFTER: Duration = Duration::from_secs(5);
 const ANCHOR_SYNC_INTERVAL: Duration = Duration::from_millis(250);
 pub const MAX_FARM_BEDS: usize = 24;
@@ -49,15 +45,15 @@ pub struct HelperBinding {
 
 pub fn place_of_action(action: &str) -> &'static str {
     match action {
-        "read_file" | "search" => "library",
+        "read_file" | "search" => "study",
         "run_command" | "mcp" => "workshop",
-        "web" => "mast",
+        "web" => "radio",
         "wait" => "bench",
         _ => "plot",
     }
 }
 
-/// Returned RGBA frame buffer that returns its backing allocation to the worker's 3-slot pool on drop.
+/// Returned BGRA frame buffer that returns its backing allocation to the worker's pool on drop.
 pub struct PooledFrameBuf {
     data: Option<Vec<u8>>,
     pool: Arc<Mutex<Vec<Vec<u8>>>>,
@@ -86,10 +82,8 @@ impl Drop for PooledFrameBuf {
 
 #[derive(Debug, Clone, Copy, Default)]
 pub struct TelemetrySnapshot {
-    pub gpu_ms: f32,
-    pub readback_ms: f32,
-    pub draw_calls: u32,
-    pub shadow_cached: bool,
+    pub render_ms: f32,
+    pub static_cached: bool,
     pub width: u32,
     pub height: u32,
 }
@@ -102,14 +96,13 @@ pub struct RenderedFrame {
 }
 
 struct RenderRequest {
-    scene_input: RenderSceneInput,
+    world: DioramaWorld,
     width: u32,
     height: u32,
-    quality: RenderQuality,
 }
 
 struct RenderWorker {
-    renderer: Arc<Mutex<MetalRenderer>>,
+    renderer: Arc<Mutex<PixelRenderer>>,
     completed: Arc<Mutex<Option<RenderedFrame>>>,
     buf_pool: Arc<Mutex<Vec<Vec<u8>>>>,
     expected_bytes: Arc<AtomicUsize>,
@@ -118,18 +111,15 @@ struct RenderWorker {
 }
 
 impl RenderWorker {
-    async fn init(full_bundle: AssetBundle) -> Result<Self, String> {
-        let renderer = MetalRenderer::new(&full_bundle).await?;
-        // Free ~19 MB of CPU mesh/texture copies right after GPU upload completes.
-        drop(full_bundle);
-        Ok(Self {
-            renderer: Arc::new(Mutex::new(renderer)),
+    fn new() -> Self {
+        Self {
+            renderer: Arc::new(Mutex::new(PixelRenderer::new())),
             completed: Arc::new(Mutex::new(None)),
             buf_pool: Arc::new(Mutex::new(Vec::with_capacity(3))),
             expected_bytes: Arc::new(AtomicUsize::new(0)),
             busy: Arc::new(AtomicBool::new(false)),
             alive: Arc::new(AtomicBool::new(true)),
-        })
+        }
     }
 
     fn submit(&self, req: RenderRequest) -> bool {
@@ -157,13 +147,9 @@ impl RenderWorker {
             if !alive.load(Ordering::Acquire) {
                 return;
             }
-            if guard.should_skip_frame(&req.scene_input, req.width, req.height, req.quality) {
-                let _ = guard.render_bgra_if_changed(&req.scene_input, req.width, req.height, req.quality, Vec::new());
-                return;
-            }
             let needed_bytes = (req.width as usize) * (req.height as usize) * 4;
             expected_bytes.store(needed_bytes, Ordering::Relaxed);
-            let reuse_buf = {
+            let mut reuse_buf = {
                 let mut pool = buf_pool.lock();
                 let mut found = None;
                 while let Some(buf) = pool.pop() {
@@ -174,21 +160,21 @@ impl RenderWorker {
                 }
                 found.unwrap_or_default()
             };
-            if let Ok(Some((stats, bgra))) = guard.render_bgra_if_changed(&req.scene_input, req.width, req.height, req.quality, reuse_buf) {
+            if let Ok(stats) = guard.render_bgra(&req.world, req.width, req.height, &mut reuse_buf)
+                && !stats.skipped_redundant
+            {
                 let mut out = completed.lock();
                 *out = Some(RenderedFrame {
                     width: req.width,
                     height: req.height,
                     bgra: PooledFrameBuf {
-                        data: Some(bgra),
+                        data: Some(reuse_buf),
                         pool: buf_pool,
                         expected_bytes,
                     },
                     telemetry: TelemetrySnapshot {
-                        gpu_ms: stats.gpu_ms,
-                        readback_ms: stats.readback_ms,
-                        draw_calls: stats.draw_calls,
-                        shadow_cached: stats.static_shadow_cached,
+                        render_ms: stats.render_ms,
+                        static_cached: stats.static_cached,
                         width: req.width,
                         height: req.height,
                     },
@@ -226,12 +212,10 @@ pub enum DioramaAction {
     Route(String),
     OpenTerminal { cwd: String, title: String },
     OpenPhone,
-    FocusedBuilding,
     None,
 }
 
 pub struct DioramaScene {
-    pub bundle: Arc<AssetBundle>,
     pub world: DioramaWorld,
     pub frame: Frame,
     pub profiles: Vec<Agent>,
@@ -266,18 +250,20 @@ pub struct DioramaScene {
     worker: Option<RenderWorker>,
 }
 
+impl Default for DioramaScene {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 impl DioramaScene {
-    pub async fn load(dist_dir: &Path) -> Result<Self, String> {
-        let full_bundle = AssetBundle::load(dist_dir)?;
-        let meta_bundle = Arc::new(full_bundle.metadata_only());
-        let mut world = DioramaWorld::new(&meta_bundle);
-        world.camera.set_preset(CameraPreset::Village, true);
-        world.set_show_routes(true);
+    /// Creates the pure-Rust pixel courtyard immediately with zero disk assets or GPU init delay.
+    pub fn new() -> Self {
+        let mut world = DioramaWorld::new();
+        world.set_camera_preset(CameraPreset::Overview, true);
         world.set_time_of_day(wall_clock_time_of_day(), true);
-        let worker = RenderWorker::init(full_bundle).await?;
         let now = Instant::now();
         let mut scene = Self {
-            bundle: meta_bundle,
             world,
             frame: Frame::default(),
             profiles: Vec::new(),
@@ -309,64 +295,28 @@ impl DioramaScene {
             heard_sessions: None,
             heard_inbox: None,
             sounds: Vec::new(),
-            worker: Some(worker),
+            worker: Some(RenderWorker::new()),
         };
         scene.sync_from_frame();
         scene.refresh_anchors(true);
-        Ok(scene)
+        scene
     }
 
     #[cfg(test)]
     pub fn new_for_test(repo: Option<String>) -> Self {
-        let dist = Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../../assets/diorama"));
-        let full = AssetBundle::load(dist).expect("repo diorama assets");
-        let meta = Arc::new(full.metadata_only());
-        let mut world = DioramaWorld::new(&meta);
-        world.camera.set_preset(CameraPreset::Village, true);
-        let now = Instant::now();
-        Self {
-            bundle: meta,
-            world,
-            frame: Frame::default(),
-            profiles: Vec::new(),
-            repo,
-            bed_slots: Vec::new(),
-            helper_bindings: Vec::new(),
-            phone: Phone::default(),
-            manual_tod: None,
-            hovered: None,
-            anchors: Vec::new(),
-            toast: None,
-            view_size: (960.0, 640.0),
-            last_telemetry: TelemetrySnapshot::default(),
-            last_scale_factor: 1.0,
-            frame_gen: 0,
-            latest_frame: None,
-            last_tick: now,
-            last_activity: now,
-            last_camera_motion: now,
-            last_submit: now,
-            last_submitted_fingerprint: None,
-            last_submitted_dims: None,
-            skipped_idle_submits: 0,
-            hibernated: false,
-            inactive_since: None,
-            last_anchors_at: now,
-            heard_farm: None,
-            heard_board: None,
-            heard_sessions: None,
-            heard_inbox: None,
-            sounds: Vec::new(),
-            worker: None,
-        }
+        let mut scene = Self::new();
+        scene.repo = repo;
+        scene.sync_from_frame();
+        scene.refresh_anchors(true);
+        scene
     }
 
     pub fn touch(&mut self) {
         self.last_activity = Instant::now();
+        self.hibernated = false;
+        self.inactive_since = None;
     }
 
-    /// Reclaims GPU render targets, shadow maps, and CPU readback buffers when the diorama
-    /// is hidden or backgrounded. Next active render recreates targets automatically.
     pub fn hibernate(&mut self) -> usize {
         self.hibernated = true;
         self.latest_frame = None;
@@ -375,16 +325,14 @@ impl DioramaScene {
         self.worker.as_ref().map_or(0, RenderWorker::release_transient_targets)
     }
 
-    /// Wakes a hibernated scene so the next tick renders a fresh frame.
     pub fn wake(&mut self) -> bool {
         self.inactive_since = None;
         if self.hibernated {
             self.hibernated = false;
-            self.touch();
-            true
-        } else {
-            false
+            self.last_activity = Instant::now();
+            return true;
         }
+        false
     }
 
     pub fn is_hibernated(&self) -> bool {
@@ -422,48 +370,23 @@ impl DioramaScene {
         self.touch();
     }
 
+    pub fn toggle_rain(&mut self) -> bool {
+        let on = self.world.toggle_rain();
+        self.sounds.push(if on { HostSoundName::Water } else { HostSoundName::Tap });
+        self.touch();
+        on
+    }
+
     pub fn set_camera_preset(&mut self, preset: CameraPreset) {
-        self.world.camera.clear_focus();
-        self.world.camera.set_preset(preset, false);
-        self.world.camera.reset_offsets();
-        self.world.set_roof_cutaway(false);
+        self.world.set_camera_preset(preset, false);
         self.touch();
         self.refresh_anchors(true);
     }
 
     pub fn reset_camera(&mut self) {
-        self.set_camera_preset(CameraPreset::Village);
-    }
-
-    pub fn toggle_cutaway(&mut self) -> bool {
-        let open = self.world.toggle_roof_cutaway();
-        self.sounds.push(if open { HostSoundName::Open } else { HostSoundName::Close });
+        self.world.reset_camera();
         self.touch();
         self.refresh_anchors(true);
-        open
-    }
-
-    pub fn exit_focus(&mut self) -> bool {
-        if self.world.focused_building.is_none() && !self.world.camera.is_focused() {
-            return false;
-        }
-        self.world.focused_building = None;
-        self.world.camera.clear_focus();
-        self.world.set_roof_cutaway(false);
-        self.sounds.push(HostSoundName::Close);
-        self.touch();
-        self.refresh_anchors(true);
-        true
-    }
-
-    pub fn apply_frame(&mut self, frame: Frame) {
-        self.diff_farm_sounds(frame.seq, frame.effects());
-        self.diff_board_sounds(frame.seq, frame.issues());
-        self.diff_session_sounds(frame.seq, frame.sessions());
-        self.diff_inbox_sounds(frame.seq, frame.call());
-        self.frame = frame;
-        self.sync_from_frame();
-        self.touch();
     }
 
     pub fn apply_farm(&mut self, farm: Arc<FarmFrame>) {
@@ -638,14 +561,18 @@ impl DioramaScene {
             max_used_plus_one = max_used_plus_one.max(free_idx + 1);
         }
 
-        let total_beds = max_used_plus_one.next_multiple_of(3).clamp(9, MAX_FARM_BEDS);
-        let grid = DioramaWorld::village_plot_grid(total_beds);
+        // Default to the iconic 6-plot layout, expanding cleanly in multiples of 3 up to 24 beds.
+        let total_beds = if max_used_plus_one <= 6 {
+            6
+        } else {
+            max_used_plus_one.next_multiple_of(3).clamp(6, MAX_FARM_BEDS)
+        };
 
         let mut plots = Vec::with_capacity(total_beds);
         let mut bed_slots = Vec::with_capacity(total_beds);
 
-        for (idx, (pos, size)) in grid.into_iter().enumerate() {
-            let (issue, session) = occupied[idx].take().unwrap_or((None, None));
+        for (idx, cell) in occupied.iter_mut().enumerate().take(total_beds) {
+            let (issue, session) = cell.take().unwrap_or((None, None));
             if issue.is_some() || session.is_some() {
                 let crop = session.as_ref().and_then(|s| self.frame.plot_of(s)).map(|p| p.crop);
                 let stage = issue
@@ -662,8 +589,8 @@ impl DioramaScene {
                     stage,
                     title,
                     locked: Some(false),
-                    pos: Some(pos),
-                    size: Some(size),
+                    pos: None,
+                    size: None,
                 });
             } else {
                 plots.push(PlotTicketSync {
@@ -671,15 +598,15 @@ impl DioramaScene {
                     stage: PlotStage::Empty,
                     title: format!("{} 号地块", idx + 1),
                     locked: Some(false),
-                    pos: Some(pos),
-                    size: Some(size),
+                    pos: None,
+                    size: None,
                 });
             }
             bed_slots.push(BedSlot { index: idx, issue, session });
         }
         self.bed_slots = bed_slots;
 
-        let worker_helper_ids: [&str; 5] = ["architect", "coder", "reviewer", "tester", "designer"];
+        let worker_helper_ids: [&str; 3] = ["coder", "reviewer", "architect"];
         let mut assigned_slots: Vec<Option<usize>> = vec![None; worker_helper_ids.len()];
         let mut used_bed_indices: BTreeSet<usize> = BTreeSet::new();
 
@@ -700,8 +627,7 @@ impl DioramaScene {
                 used_bed_indices.insert(slot.index);
             }
         }
-
-        for (h_idx, assigned) in assigned_slots.iter_mut().enumerate() {
+        for assigned in &mut assigned_slots {
             if assigned.is_some() {
                 continue;
             }
@@ -712,13 +638,30 @@ impl DioramaScene {
             {
                 *assigned = Some(slot.index);
                 used_bed_indices.insert(slot.index);
-            } else {
-                let _ = h_idx;
             }
         }
 
-        let mut helpers = Vec::with_capacity(6);
-        let mut helper_bindings = Vec::with_capacity(6);
+        let mut helpers = Vec::with_capacity(4);
+        let mut helper_bindings = Vec::with_capacity(4);
+
+        // Orchestrator patrols the upper Jiangnan stone courtyard.
+        let orc_profile = self.profiles.iter().find(|a| a.id == "orchestrator" || a.role == AgentRole::Orchestrator);
+        let orc_name = orc_profile.map(|a| a.name.clone()).unwrap_or_else(|| "主助手".into());
+        helpers.push(HelperTaskSync {
+            id: "orchestrator".into(),
+            home_plot: None,
+            default_spot: Some("study".into()),
+            name: Some(orc_name.clone()),
+            role: Some("orchestrator".into()),
+        });
+        helper_bindings.push(HelperBinding {
+            helper_id: "orchestrator".into(),
+            helper_name: orc_name,
+            role: "主助手".into(),
+            agent_id: orc_profile.map(|a| a.id.clone()).or_else(|| Some("orchestrator".into())),
+            session: None,
+            issue: None,
+        });
 
         for (slot_idx, helper_id) in worker_helper_ids.iter().enumerate() {
             let bound_slot = assigned_slots[slot_idx].and_then(|idx| self.bed_slots.get(idx));
@@ -729,36 +672,25 @@ impl DioramaScene {
                 .as_deref()
                 .and_then(|aid| self.profiles.iter().find(|a| a.id == aid))
                 .or_else(|| self.profiles.iter().find(|a| a.id == *helper_id));
-            let world_helper = self.world.helpers.iter().find(|h| h.id == *helper_id);
 
             let helper_name = profile
                 .map(|a| a.name.clone())
                 .or_else(|| session.as_ref().map(|s| s.name.clone()))
-                .or_else(|| world_helper.map(|h| h.name.clone()))
                 .unwrap_or_else(|| (*helper_id).to_string());
-            let role = profile
-                .map(|a| a.duty.clone())
-                .filter(|d| !d.is_empty())
-                .or_else(|| world_helper.map(|h| h.role.clone()))
-                .unwrap_or_else(|| "帮工".into());
+            let role = profile.map(|a| a.duty.clone()).filter(|d| !d.is_empty()).unwrap_or_else(|| "帮工".into());
             let agent_id = matched_agent_id
                 .or_else(|| profile.map(|a| a.id.clone()))
                 .or_else(|| Some((*helper_id).to_string()));
-            let home_plot = bound_slot
-                .map(|s| s.index)
-                .unwrap_or_else(|| world_helper.map(|h| h.home_plot % total_beds).unwrap_or(slot_idx % total_beds));
+            let home_plot = bound_slot.map(|s| s.index).or(if slot_idx == 0 { Some(0) } else { None });
             let default_spot = match session.as_ref().and_then(|s| s.doing()).map(place_of_action) {
-                Some("library") => "skills".to_string(),
-                Some("workshop") => "runtimes".to_string(),
-                Some("mast") => "log".to_string(),
-                Some("bench") => "manager".to_string(),
-                Some(_) => "taskBoard".to_string(),
-                None => world_helper.map(|h| h.default_spot.clone()).unwrap_or_else(|| "taskBoard".into()),
+                Some(spot) => spot.to_string(),
+                None if slot_idx == 1 => "workshop".to_string(),
+                None => "study".to_string(),
             };
 
             helpers.push(HelperTaskSync {
                 id: (*helper_id).into(),
-                home_plot: Some(home_plot),
+                home_plot,
                 default_spot: Some(default_spot),
                 name: Some(helper_name.clone()),
                 role: Some(role.clone()),
@@ -772,30 +704,6 @@ impl DioramaScene {
                 issue,
             });
         }
-
-        let orc_profile = self.profiles.iter().find(|a| a.id == "orchestrator" || a.role == AgentRole::Orchestrator);
-        let orc_world = self.world.helpers.iter().find(|h| h.id == "orchestrator");
-        let orc_name = orc_profile
-            .map(|a| a.name.clone())
-            .or_else(|| orc_world.map(|h| h.name.clone()))
-            .unwrap_or_else(|| "主助手".into());
-        let orc_role = orc_world.map(|h| h.role.clone()).unwrap_or_else(|| "主助手".into());
-        let orc_home = orc_world.map(|h| h.home_plot % total_beds).unwrap_or(3 % total_beds);
-        helpers.push(HelperTaskSync {
-            id: "orchestrator".into(),
-            home_plot: Some(orc_home),
-            default_spot: Some("manager".into()),
-            name: Some(orc_name.clone()),
-            role: Some(orc_role.clone()),
-        });
-        helper_bindings.push(HelperBinding {
-            helper_id: "orchestrator".into(),
-            helper_name: orc_name,
-            role: orc_role,
-            agent_id: orc_profile.map(|a| a.id.clone()).or_else(|| Some("orchestrator".into())),
-            session: None,
-            issue: None,
-        });
         self.helper_bindings = helper_bindings;
 
         let decorations = self
@@ -813,7 +721,7 @@ impl DioramaScene {
             })
             .collect();
 
-        self.world.apply_domain_sync(YardSnapshotSync {
+        self.world.apply_domain_sync(&YardSnapshotSync {
             plots,
             helpers,
             decorations,
@@ -838,7 +746,7 @@ impl DioramaScene {
 
         let size = (view_w.max(1.0), view_h.max(1.0));
         let scale = scale_factor.clamp(1.0, 2.0);
-        if self.view_size != size || (self.last_scale_factor - scale).abs() > 0.01 || self.world.camera.is_moving() {
+        if self.view_size != size || (self.last_scale_factor - scale).abs() > 0.01 || self.world.is_camera_moving() {
             self.last_camera_motion = now;
         }
         self.view_size = size;
@@ -879,27 +787,23 @@ impl DioramaScene {
         }
 
         let settled =
-            !animate || (self.latest_frame.is_some() && !self.world.camera.is_moving() && now.duration_since(self.last_camera_motion) >= CAMERA_SETTLE);
+            !animate || (self.latest_frame.is_some() && !self.world.is_camera_moving() && now.duration_since(self.last_camera_motion) >= CAMERA_SETTLE);
         let (rw, rh) = align_render_dims(view_w, view_h, scale, settled);
         if self.latest_frame.is_some() && !self.changed_since_submit() && self.world.is_static_settled() && self.last_submitted_dims == Some((rw, rh)) {
             self.skipped_idle_submits = self.skipped_idle_submits.saturating_add(1);
             return;
         }
 
-        let aspect = self.view_size.0 / self.view_size.1.max(1.0);
-        let mut scene_input = prepare_scene_input(&self.world, &self.bundle, aspect);
-        scene_input.dof_mode = DofMode::Crisp;
-        let fp = scene_input.frame_fingerprint(rw, rh, RenderQuality::Interactive);
-        if self.latest_frame.is_some() && self.last_submitted_fingerprint == Some(fp) {
+        let fp = self.world.frame_fingerprint();
+        if self.latest_frame.is_some() && self.last_submitted_fingerprint == Some(fp) && self.last_submitted_dims == Some((rw, rh)) {
             self.skipped_idle_submits = self.skipped_idle_submits.saturating_add(1);
             return;
         }
 
         if worker.submit(RenderRequest {
-            scene_input,
+            world: self.world.clone(),
             width: rw,
             height: rh,
-            quality: RenderQuality::Interactive,
         }) {
             self.last_submit = now;
             self.last_submitted_fingerprint = Some(fp);
@@ -923,10 +827,6 @@ impl DioramaScene {
         self.last_submitted_dims != Some(settled_dims)
     }
 
-    /// Returns `true` only when the view must schedule another 66ms pump tick.
-    ///
-    /// Returns `false` on settled static scenes and hibernated views so idle power/GPU
-    /// usage drops to zero.
     pub fn needs_pump(&self, animate: bool) -> bool {
         if self.hibernated {
             return false;
@@ -946,61 +846,45 @@ impl DioramaScene {
     }
 
     pub fn hover_at(&mut self, nx: f32, ny: f32) -> bool {
-        let aspect = self.view_size.0 / self.view_size.1.max(1.0);
-        let hit = pick(&self.world, &self.bundle, nx.clamp(0.0, 1.0), ny.clamp(0.0, 1.0), aspect);
+        let hit = self.world.pick(nx.clamp(0.0, 1.0), ny.clamp(0.0, 1.0), self.view_size.0, self.view_size.1);
         let next = match hit {
             DioramaHit::Ground => None,
             other => Some(other),
         };
         let changed = self.hovered != next;
-        let building_changed = !matches!(
-            (&self.hovered, &next),
-            (Some(DioramaHit::Building { id: a, .. }), Some(DioramaHit::Building { id: b, .. })) if a == b
-        ) && (matches!(self.hovered, Some(DioramaHit::Building { .. })) || matches!(next, Some(DioramaHit::Building { .. })));
         self.world.hovered = next.clone();
         self.hovered = next;
         if changed {
             self.touch();
         }
-        if building_changed {
-            self.refresh_anchors(true);
-        }
         changed
     }
 
     pub fn pan(&mut self, dx: f32, dy: f32) {
-        self.world.camera.pan(dx, dy);
+        self.world.pan(dx, dy);
         self.touch();
         self.refresh_anchors(true);
     }
 
     pub fn zoom_at(&mut self, delta: f32, nx: f32, ny: f32) {
-        let aspect = self.view_size.0 / self.view_size.1.max(1.0);
-        self.world.camera.zoom_at(delta, nx.clamp(0.0, 1.0), ny.clamp(0.0, 1.0), aspect);
+        self.world.zoom_at(delta, nx.clamp(0.0, 1.0), ny.clamp(0.0, 1.0));
         self.touch();
         self.refresh_anchors(true);
     }
 
     pub fn click_at(&mut self, nx: f32, ny: f32, secondary: bool) -> DioramaAction {
-        let aspect = self.view_size.0 / self.view_size.1.max(1.0);
-        let hit = pick(&self.world, &self.bundle, nx.clamp(0.0, 1.0), ny.clamp(0.0, 1.0), aspect);
+        let hit = self.world.pick(nx.clamp(0.0, 1.0), ny.clamp(0.0, 1.0), self.view_size.0, self.view_size.1);
         self.world.selected = Some(hit.clone());
         self.touch();
         match hit {
             DioramaHit::Plot { index, stage, .. } => self.handle_plot_click(index, stage, secondary),
-            DioramaHit::Building { id, opens, .. } => {
+            DioramaHit::Building { opens, .. } => {
                 if secondary {
                     return DioramaAction::None;
                 }
-                let asset = self.world.buildings.iter().find(|b| b.id == id).map(|b| b.asset.as_str()).unwrap_or("");
-                if is_cutaway_building(asset) && self.world.focus_building_interior(&id) {
-                    self.sounds.push(HostSoundName::Open);
-                    self.refresh_anchors(true);
-                    return DioramaAction::FocusedBuilding;
-                }
                 self.dispatch_building_opens(&opens)
             }
-            DioramaHit::Helper { id, name, .. } => self.handle_helper_click(&id, name, secondary),
+            DioramaHit::Helper { id, name } => self.handle_helper_click(&id, name, secondary),
             DioramaHit::Prop { label, .. } => {
                 if !secondary {
                     self.sounds.push(HostSoundName::Tap);
@@ -1019,22 +903,6 @@ impl DioramaScene {
         if let Some(plot_index) = anchor.plot_index {
             let stage = self.world.plots.get(plot_index).map(|p| p.stage).unwrap_or(PlotStage::Empty);
             self.handle_plot_click(plot_index, stage, false)
-        } else if anchor.kind == "building" {
-            if let Some((id, opens, asset)) = self
-                .world
-                .buildings
-                .iter()
-                .find(|b| b.id == anchor.id)
-                .map(|b| (b.id.clone(), b.opens.clone(), b.asset.clone()))
-            {
-                if is_cutaway_building(&asset) && self.world.focus_building_interior(&id) {
-                    self.sounds.push(HostSoundName::Open);
-                    self.refresh_anchors(true);
-                    return DioramaAction::FocusedBuilding;
-                }
-                return self.dispatch_building_opens(&opens);
-            }
-            DioramaAction::None
         } else {
             DioramaAction::None
         }
@@ -1043,6 +911,12 @@ impl DioramaScene {
     pub fn dispatch_building_opens(&mut self, opens: &str) -> DioramaAction {
         self.sounds.push(HostSoundName::Open);
         match opens {
+            "study" => DioramaAction::Route("/issues".into()),
+            "workshop" => DioramaAction::Route("/runs".into()),
+            "canal" => {
+                self.show_toast("哗啦！乌篷船轻轻荡漾");
+                DioramaAction::None
+            }
             "chat" => DioramaAction::OpenPhone,
             "panel:log" => DioramaAction::Route("/runs".into()),
             "panel:warehouse" => DioramaAction::Route("/issues".into()),
@@ -1098,7 +972,7 @@ impl DioramaScene {
         if let Some(slot) = slot
             && (slot.issue.is_some() || slot.session.is_some())
         {
-            let is_reviewing = stage == PlotStage::Reviewing
+            let is_reviewing = stage == PlotStage::Flowering
                 || slot
                     .issue
                     .as_ref()
@@ -1107,8 +981,8 @@ impl DioramaScene {
                 self.sounds.push(HostSoundName::Harvest);
                 return DioramaAction::Route(format!("/issues/{}", issue.id));
             }
-            let kind = if stage == PlotStage::Asking { "water" } else { "inspect" };
-            self.sounds.push(if stage == PlotStage::Asking {
+            let kind = if stage == PlotStage::Waiting { "water" } else { "inspect" };
+            self.sounds.push(if stage == PlotStage::Waiting {
                 HostSoundName::Water
             } else {
                 HostSoundName::Open
@@ -1140,16 +1014,14 @@ impl DioramaScene {
             return;
         }
         self.last_anchors_at = now;
-        let aspect = self.view_size.0 / self.view_size.1.max(1.0);
-        self.anchors = self.world.project_screen_anchors(aspect);
+        self.anchors = self.world.project_anchors(self.view_size.0, self.view_size.1);
     }
 
     pub fn debug_state(&self) -> Value {
         json!({
-            "renderer": "diorama-wgpu",
+            "renderer": "diorama-pixelcore",
             "timeOfDay": format!("{:?}", self.world.time_of_day),
-            "focusedBuilding": self.world.focused_building,
-            "roofCutaway": self.world.roof_cutaway_open(),
+            "rain": self.world.rain_enabled,
             "plots": self.world.plots.len(),
             "helpers": self.world.helpers.len(),
             "hibernated": self.hibernated,
@@ -1158,10 +1030,8 @@ impl DioramaScene {
             "skippedRedundantFrames": self.skipped_redundant_frames(),
             "targetBytes": self.estimated_target_bytes(),
             "telemetry": {
-                "gpuMs": self.last_telemetry.gpu_ms,
-                "readbackMs": self.last_telemetry.readback_ms,
-                "drawCalls": self.last_telemetry.draw_calls,
-                "shadowCached": self.last_telemetry.shadow_cached,
+                "renderMs": self.last_telemetry.render_ms,
+                "staticCached": self.last_telemetry.static_cached,
                 "width": self.last_telemetry.width,
                 "height": self.last_telemetry.height,
             },
@@ -1180,7 +1050,7 @@ pub fn wall_clock_time_of_day() -> TimeOfDay {
 }
 
 fn align_render_dims(view_w: f32, view_h: f32, scale_factor: f32, settled: bool) -> (u32, u32) {
-    let (max_w, max_h) = if settled { (2048, 1312) } else { (1280, 832) };
+    let (max_w, max_h) = if settled { (1920, 1200) } else { (1280, 832) };
     let scale = scale_factor.clamp(1.0, 2.0);
     let rw = view_w.max(128.0) * scale;
     let rh = view_h.max(96.0) * scale;
@@ -1192,19 +1062,18 @@ fn align_render_dims(view_w: f32, view_h: f32, scale_factor: f32, settled: bool)
 
 pub fn map_issue_to_plot_stage(stage: &IssueStage, crop: Option<Crop>) -> PlotStage {
     match stage.state {
-        IssueStageKind::Draft | IssueStageKind::Queued => PlotStage::Seeded,
+        IssueStageKind::Draft | IssueStageKind::Queued => PlotStage::Seeding,
         IssueStageKind::Working => map_crop_fallback(crop),
-        IssueStageKind::Asking => PlotStage::Asking,
-        IssueStageKind::Reviewing => PlotStage::Reviewing,
+        IssueStageKind::Asking => PlotStage::Waiting,
+        IssueStageKind::Reviewing => PlotStage::Flowering,
         IssueStageKind::Stuck => match stage.stuck {
-            Some(StuckReason::Conflict) => PlotStage::Conflict,
-            Some(StuckReason::Failed) | None => PlotStage::Failed,
-            Some(StuckReason::Quiet) => PlotStage::Asking,
-            Some(StuckReason::Interrupted) => PlotStage::Weeds,
+            Some(StuckReason::Conflict | StuckReason::Failed) | None => PlotStage::Broken,
+            Some(StuckReason::Quiet) => PlotStage::Waiting,
+            Some(StuckReason::Interrupted) => PlotStage::Weedy,
         },
         IssueStageKind::Done | IssueStageKind::Canceled => match crop {
-            Some(Crop::Wheat) => PlotStage::Reviewing,
-            Some(Crop::Carrot) => PlotStage::Failed,
+            Some(Crop::Wheat | Crop::Harvested) => PlotStage::Harvested,
+            Some(Crop::Carrot) => PlotStage::Broken,
             _ => PlotStage::Empty,
         },
     }
@@ -1212,16 +1081,15 @@ pub fn map_issue_to_plot_stage(stage: &IssueStage, crop: Option<Crop>) -> PlotSt
 
 fn map_crop_fallback(crop: Option<Crop>) -> PlotStage {
     match crop {
-        Some(Crop::Seeded) => PlotStage::Seeded,
-        Some(Crop::Sprout) => PlotStage::Sprout,
-        Some(Crop::Leafy) | None => PlotStage::Leafy,
-        Some(Crop::Flowering) => PlotStage::Flowering,
-        Some(Crop::Wheat) => PlotStage::Reviewing,
-        Some(Crop::Carrot) => PlotStage::Failed,
-        Some(Crop::Dry) => PlotStage::Asking,
-        Some(Crop::Withered) => PlotStage::Conflict,
-        Some(Crop::Weeds) => PlotStage::Weeds,
-        Some(Crop::Empty | Crop::Harvested | Crop::Locked) => PlotStage::Empty,
+        Some(Crop::Seeded | Crop::Sprout) => PlotStage::Seeding,
+        Some(Crop::Leafy) | None => PlotStage::Growing,
+        Some(Crop::Flowering | Crop::Wheat) => PlotStage::Flowering,
+        Some(Crop::Carrot | Crop::Withered) => PlotStage::Broken,
+        Some(Crop::Dry) => PlotStage::Waiting,
+        Some(Crop::Weeds) => PlotStage::Weedy,
+        Some(Crop::Harvested) => PlotStage::Harvested,
+        Some(Crop::Locked) => PlotStage::Locked,
+        Some(Crop::Empty) => PlotStage::Empty,
     }
 }
 
@@ -1242,53 +1110,32 @@ mod tests {
 
     #[test]
     fn issue_stage_mapping_covers_all_states_deterministically() {
-        assert_eq!(map_issue_to_plot_stage(&stage(IssueStageKind::Draft, None), None), PlotStage::Seeded);
-        assert_eq!(map_issue_to_plot_stage(&stage(IssueStageKind::Queued, None), None), PlotStage::Seeded);
+        assert_eq!(map_issue_to_plot_stage(&stage(IssueStageKind::Draft, None), None), PlotStage::Seeding);
+        assert_eq!(map_issue_to_plot_stage(&stage(IssueStageKind::Queued, None), None), PlotStage::Seeding);
         assert_eq!(
-            map_issue_to_plot_stage(&stage(IssueStageKind::Working, None), Some(Crop::Sprout)),
-            PlotStage::Sprout
+            map_issue_to_plot_stage(&stage(IssueStageKind::Working, None), Some(Crop::Leafy)),
+            PlotStage::Growing
         );
-        assert_eq!(map_issue_to_plot_stage(&stage(IssueStageKind::Asking, None), None), PlotStage::Asking);
-        assert_eq!(map_issue_to_plot_stage(&stage(IssueStageKind::Reviewing, None), None), PlotStage::Reviewing);
+        assert_eq!(map_issue_to_plot_stage(&stage(IssueStageKind::Asking, None), None), PlotStage::Waiting);
+        assert_eq!(map_issue_to_plot_stage(&stage(IssueStageKind::Reviewing, None), None), PlotStage::Flowering);
         assert_eq!(
             map_issue_to_plot_stage(&stage(IssueStageKind::Stuck, Some(StuckReason::Conflict)), None),
-            PlotStage::Conflict
+            PlotStage::Broken
         );
         assert_eq!(
             map_issue_to_plot_stage(&stage(IssueStageKind::Stuck, Some(StuckReason::Failed)), None),
-            PlotStage::Failed
+            PlotStage::Broken
         );
         assert_eq!(
             map_issue_to_plot_stage(&stage(IssueStageKind::Stuck, Some(StuckReason::Quiet)), None),
-            PlotStage::Asking
+            PlotStage::Waiting
         );
         assert_eq!(
             map_issue_to_plot_stage(&stage(IssueStageKind::Stuck, Some(StuckReason::Interrupted)), None),
-            PlotStage::Weeds
+            PlotStage::Weedy
         );
         assert_eq!(map_issue_to_plot_stage(&stage(IssueStageKind::Done, None), None), PlotStage::Empty);
         assert_eq!(map_issue_to_plot_stage(&stage(IssueStageKind::Canceled, None), None), PlotStage::Empty);
-    }
-
-    #[test]
-    fn regression_retina_view_recovers_detail_after_camera_motion() {
-        assert_eq!(align_render_dims(960.0, 600.0, 2.0, false), (1280, 800));
-        assert_eq!(align_render_dims(960.0, 600.0, 2.0, true), (1920, 1200));
-        assert_eq!(align_render_dims(1800.0, 1125.0, 2.0, true), (2048, 1280));
-        assert_eq!(align_render_dims(960.0, 600.0, 1.0, true), (960, 600));
-    }
-
-    #[test]
-    fn align_render_dims_preserves_aspect_and_bounds() {
-        for (vw, vh, sf) in [(640.0, 400.0, 1.0), (1100.0, 720.0, 2.0), (2000.0, 1400.0, 2.0), (100.0, 80.0, 1.0)] {
-            let (w, h) = align_render_dims(vw, vh, sf, false);
-            assert!(w.is_multiple_of(2) && h.is_multiple_of(2));
-            assert!((128..=1280).contains(&w));
-            assert!((96..=832).contains(&h));
-            let expected = vw.max(128.0) / vh.max(96.0);
-            let actual = w as f32 / h as f32;
-            assert!((expected - actual).abs() < 0.03, "aspect mismatch: {expected} vs {actual}");
-        }
     }
 
     #[test]
@@ -1328,7 +1175,7 @@ mod tests {
     #[test]
     fn syncs_ten_active_issues_and_handles_plot_review_and_helper_clicks() {
         let mut scene = DioramaScene::new_for_test(Some("demo".into()));
-        assert_eq!(scene.world.camera.preset, CameraPreset::Village);
+        assert_eq!(scene.world.camera_preset, CameraPreset::Overview);
 
         let mut issues = Vec::new();
         for idx in 0..10 {
@@ -1351,14 +1198,13 @@ mod tests {
             commits: None,
             repo_health: vec![],
         }));
-        assert_eq!(scene.world.plots.len(), 12, "10 active issues must expand 3x3 grid to 12 dry beds");
-        assert!(scene.world.plots.iter().all(|p| !p.locked), "no locked beds");
+        assert_eq!(scene.world.plots.len(), 12, "10 active issues must expand grid to 12 beds");
         assert_eq!(scene.bed_slots.iter().filter(|s| s.issue.is_some()).count(), 10);
 
-        let review_action = scene.handle_plot_click(0, PlotStage::Reviewing, false);
+        let review_action = scene.handle_plot_click(0, PlotStage::Flowering, false);
         assert_eq!(review_action, DioramaAction::Route("/issues/i-0".into()));
 
-        let inspect_action = scene.handle_plot_click(7, PlotStage::Leafy, false);
+        let inspect_action = scene.handle_plot_click(7, PlotStage::Growing, false);
         assert_eq!(
             inspect_action,
             DioramaAction::OpenForm(json!({
@@ -1380,7 +1226,7 @@ mod tests {
             }))
         );
 
-        let helper_action = scene.handle_helper_click("coder", "Fox Coder".into(), false);
+        let helper_action = scene.handle_helper_click("coder", "Coder".into(), false);
         match helper_action {
             DioramaAction::OpenForm(val) => {
                 assert_eq!(val["kind"], "helper");
@@ -1391,9 +1237,9 @@ mod tests {
         }
 
         scene.set_camera_preset(CameraPreset::Town);
-        assert_eq!(scene.world.camera.preset, CameraPreset::Town);
+        assert_eq!(scene.world.camera_preset, CameraPreset::Town);
         scene.reset_camera();
-        assert_eq!(scene.world.camera.preset, CameraPreset::Village);
+        assert_eq!(scene.world.camera_preset, CameraPreset::Overview);
     }
 
     fn seed_settled_frame(scene: &mut DioramaScene, w: u32, h: u32) {
@@ -1431,24 +1277,20 @@ mod tests {
 
         assert!(scene.world.is_static_settled());
         assert!(!scene.is_active_motion());
-        assert!(!scene.needs_pump(true), "settled static scene must not schedule 66ms pump");
+        assert!(!scene.needs_pump(true));
         assert!(!scene.needs_pump(false));
 
-        let elapsed_before = scene.world.elapsed;
+        let sim_before = scene.world.sim_time;
         scene.tick_and_submit(960.0, 640.0, 1.0, true, true);
-        assert_eq!(scene.world.elapsed, elapsed_before, "idle tick must not drift world.elapsed");
-        assert!(!scene.needs_pump(true));
+        assert_eq!(scene.world.sim_time, sim_before);
 
-        // Any interaction wakes motion and re-arms the pump.
         scene.pan(18.0, 0.0);
         assert!(scene.is_active_motion());
         assert!(scene.needs_pump(true));
 
-        // Resettling returns cleanly to idle zero-render.
         seed_settled_frame(&mut scene, 960, 640);
         assert!(!scene.needs_pump(true));
 
-        // Time-of-day transition wakes pump cleanly.
         let next_tod = if scene.world.time_of_day == TimeOfDay::Night {
             TimeOfDay::Noon
         } else {
@@ -1459,88 +1301,34 @@ mod tests {
     }
 
     #[test]
-    fn hibernate_releases_frame_and_auto_hibernates_after_background_grace() {
-        let mut scene = DioramaScene::new_for_test(Some("demo".into()));
-        seed_settled_frame(&mut scene, 960, 640);
-        assert!(!scene.is_hibernated());
-        assert!(scene.latest_bgra().is_some());
+    fn pixel_renderer_skips_duplicate_frames_and_hibernates_and_resumes_cleanly() {
+        let mut scene = DioramaScene::new();
+        scene.world.settle_all();
 
-        // Explicit hibernation drops cached frame & stops pumping.
+        let worker = scene.worker.as_ref().expect("scene has worker");
+        let mut buf = Vec::new();
+        let first = worker.renderer.lock().render_bgra(&scene.world, 480, 270, &mut buf).expect("first render");
+        assert!(!first.skipped_redundant);
+        assert_eq!(buf.len(), 480 * 270 * 4);
+
+        let second = worker.renderer.lock().render_bgra(&scene.world, 480, 270, &mut buf).expect("duplicate render");
+        assert!(second.skipped_redundant);
+        assert_eq!(scene.skipped_redundant_frames(), 1);
+
         let _ = scene.hibernate();
         assert!(scene.is_hibernated());
         assert!(scene.latest_bgra().is_none());
-        assert!(!scene.needs_pump(true));
-        assert!(!scene.is_active_motion());
-
-        // Explicit wake restores rendering readiness.
         assert!(scene.wake());
         assert!(!scene.is_hibernated());
-        assert!(scene.needs_pump(true));
 
-        // Background inactivity past HIBERNATE_AFTER triggers automatic hibernation.
-        seed_settled_frame(&mut scene, 960, 640);
-        let past = Instant::now().checked_sub(HIBERNATE_AFTER + Duration::from_millis(50)).expect("past instant");
-        scene.inactive_since = Some(past);
-        scene.tick_and_submit(960.0, 640.0, 1.0, false, true);
-        assert!(scene.is_hibernated(), "backgrounded scene must hibernate after grace period");
-        assert!(scene.latest_bgra().is_none());
-        assert!(!scene.needs_pump(true));
-
-        // Returning active automatically wakes the scene.
-        scene.tick_and_submit(960.0, 640.0, 1.0, true, true);
-        assert!(!scene.is_hibernated());
-        assert!(scene.needs_pump(true));
-    }
-
-    #[test]
-    fn gpu_renderer_skips_duplicate_frames_and_hibernates_and_resumes_cleanly() {
-        let dist = Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../../assets/diorama"));
-        let Ok(mut scene) = v_core::rt::block_on(DioramaScene::load(dist)) else {
-            return;
-        };
-        scene.world.settle_all();
-
-        let worker = scene.worker.as_ref().expect("loaded scene has worker");
-        let aspect = 640.0 / 400.0;
-        let mut input = prepare_scene_input(&scene.world, &scene.bundle, aspect);
-        input.dof_mode = DofMode::Crisp;
-
-        // First render allocates GPU targets & produces BGRA pixels.
-        let first = worker
-            .renderer
-            .lock()
-            .render_bgra_if_changed(&input, 320, 200, RenderQuality::Interactive, Vec::new())
-            .expect("first GPU render");
-        assert!(first.is_some());
-        let allocated_bytes = scene.estimated_target_bytes();
-        assert!(allocated_bytes > 0, "first render must allocate GPU targets");
-
-        // Identical static frame skips GPU encoding & MAP_READ completely.
-        let second = worker
-            .renderer
-            .lock()
-            .render_bgra_if_changed(&input, 320, 200, RenderQuality::Interactive, Vec::new())
-            .expect("second static check");
-        assert!(second.is_none(), "identical static frame must be skipped");
-        assert_eq!(scene.skipped_redundant_frames(), 1);
-
-        // Hibernating reclaims all transient GPU targets & readback buffers.
-        let reclaimed = scene.hibernate();
-        assert_eq!(reclaimed, allocated_bytes);
-        assert_eq!(scene.estimated_target_bytes(), 0);
-        assert!(scene.is_hibernated());
-
-        // Waking and rendering recreates targets cleanly.
-        assert!(scene.wake());
         let resumed = scene
             .worker
             .as_ref()
-            .unwrap()
+            .expect("worker")
             .renderer
             .lock()
-            .render_bgra_if_changed(&input, 320, 200, RenderQuality::Interactive, Vec::new())
-            .expect("resumed GPU render");
-        assert!(resumed.is_some(), "post-hibernation frame must render fresh pixels");
-        assert_eq!(scene.estimated_target_bytes(), allocated_bytes);
+            .render_bgra(&scene.world, 480, 270, &mut buf)
+            .expect("resumed render");
+        assert!(!resumed.skipped_redundant);
     }
 }

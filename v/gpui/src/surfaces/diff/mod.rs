@@ -34,4 +34,4 @@ impl DiffSpec {
 }
 
 pub use model::{DiffViewOptions, Mode};
-pub use view::{DiffChanged, DiffView};
+pub use view::{DiffChanged, DiffError, DiffView};

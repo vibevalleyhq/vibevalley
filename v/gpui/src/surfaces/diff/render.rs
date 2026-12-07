@@ -98,8 +98,7 @@ pub(super) fn merge_highlight_ranges(
 
 fn styled_cached(
     cache: &Rc<RefCell<StyledLineCache>>,
-    row_idx: usize,
-    is_right: bool,
+    key: (usize, bool),
     text: &str,
     syntax: &[(Range<usize>, HighlightKind)],
     emphasis: &[Range<usize>],
@@ -111,7 +110,7 @@ fn styled_cached(
         guard.dark = c.dark;
         guard.entries.clear();
     }
-    let (clean, highlights) = guard.entries.entry((row_idx, is_right)).or_insert_with(|| {
+    let (clean, highlights) = guard.entries.entry(key).or_insert_with(|| {
         let clean = text.trim_end_matches('\n');
         let merged = merge_highlight_ranges(clean.len(), clean, syntax, emphasis, color, c);
         (SharedString::from(clean.to_owned()), Arc::from(merged))
@@ -177,7 +176,7 @@ fn side_cell(s: Option<&Side>, row_idx: usize, is_right: bool, cache: &Rc<RefCel
     let text_color = if s.is_some_and(|s| s.kind == LineKind::NoNewline) { c.faint } else { c.text };
     let content = s.map_or_else(
         || StyledText::new(""),
-        |s| styled_cached(cache, row_idx, is_right, &s.text, &s.syntax, &s.emphasis, emph, c),
+        |s| styled_cached(cache, (row_idx, is_right), &s.text, &s.syntax, &s.emphasis, emph, c),
     );
     cell.child(gutter_number(s.and_then(|s| s.no), width, bg.is_some() || s.is_none(), true, c))
         .child(sign_cell(20.0, sign, sign_color))
@@ -480,7 +479,7 @@ impl Render for DiffView {
         let body: AnyElement = match &self.files {
             None if self.show_skeleton => diff_skeleton(line_height, &colors),
             None => div().size_full().into_any_element(),
-            Some(Err(e)) => state_card("Could not read diff", e.clone(), true, &colors),
+            Some(Err(e)) => state_card("Could not read diff", e.to_string(), true, &colors),
             Some(Ok(files)) if files.is_empty() => state_card("No changes", "This diff target is clean.".into(), false, &colors),
             Some(Ok(files)) => {
                 let rows = self.rows.clone();
@@ -800,7 +799,7 @@ impl Render for DiffView {
                                         .child(code_cell(
                                             14.0,
                                             text_color,
-                                            styled_cached(&styled_cache, i, false, &side.text, &side.syntax, &side.emphasis, emph, &c),
+                                            styled_cached(&styled_cache, (i, false), &side.text, &side.syntax, &side.emphasis, emph, &c),
                                         ));
                                     if let Some(bg) = bg {
                                         row = row.bg(bg);

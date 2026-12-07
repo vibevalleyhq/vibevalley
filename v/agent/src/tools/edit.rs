@@ -2,7 +2,7 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 use super::workspace::Workspace;
-use super::{ReplayPolicy, ToolContext, TypedTool, TypedToolOutput};
+use super::{ReplayPolicy, ToolContext, ToolError, TypedTool, TypedToolOutput};
 use v_oar::BoxFuture;
 
 #[derive(Debug, Clone, Deserialize, JsonSchema)]
@@ -43,24 +43,28 @@ impl TypedTool for EditFile {
         ReplayPolicy::Unsafe
     }
 
-    fn execute<'a>(&'a self, args: Self::Args, ctx: &'a ToolContext) -> BoxFuture<'a, Result<TypedToolOutput<Self::Details>, String>> {
+    fn execute<'a>(&'a self, args: Self::Args, ctx: &'a ToolContext) -> BoxFuture<'a, Result<TypedToolOutput<Self::Details>, ToolError>> {
         Box::pin(async move {
             if ctx.cancel.is_cancelled() {
-                return Err("aborted by the user".into());
+                return Err(ToolError::Cancelled);
             }
             if args.old_text.is_empty() {
-                return Err("old_text must not be empty".into());
+                return Err(ToolError::invalid_input("old_text must not be empty"));
             }
             let path = self.0.resolve_confined(&args.path)?;
-            let text = std::fs::read_to_string(&path).map_err(|e| format!("{}: {e}", path.display()))?;
+            let text = std::fs::read_to_string(&path).map_err(|e| ToolError::path_io(&path, e))?;
             let matches = text.matches(&args.old_text).count();
             let (next, replacements) = match matches {
-                0 => return Err("old_text was not found".into()),
+                0 => return Err(ToolError::not_found("old_text was not found")),
                 1 => (text.replacen(&args.old_text, &args.new_text, 1), 1),
                 n if args.replace_all == Some(true) => (text.replace(&args.old_text, &args.new_text), n),
-                n => return Err(format!("old_text occurs {n} times; include more context or pass replace_all=true")),
+                n => {
+                    return Err(ToolError::invalid_input(format!(
+                        "old_text occurs {n} times; include more context or pass replace_all=true"
+                    )));
+                }
             };
-            std::fs::write(&path, next).map_err(|e| format!("{}: {e}", path.display()))?;
+            std::fs::write(&path, next).map_err(|e| ToolError::path_io(&path, e))?;
             Ok(TypedToolOutput::ok_with(
                 format!("edited {} ({replacements} replacement(s))", path.display()),
                 EditDetails {

@@ -27,7 +27,7 @@ pub(super) const REPORT_MAX: usize = 1500;
 pub(super) const CHAT_CLOSE_GRACE: Duration = Duration::from_secs(5);
 
 fn warn(what: &str, e: &ApiError) {
-    eprintln!("vibevalley-server: issue-chat: {what}: {}", e.message);
+    tracing::warn!(component = "issue_chat", action = what, biz_code = e.biz_code as u32, error = %e.message, "issue-chat action failed");
 }
 
 pub(super) fn view_context_of(c: &Committed) -> Option<NoteViewContext> {

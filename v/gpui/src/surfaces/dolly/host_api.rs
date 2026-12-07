@@ -12,8 +12,8 @@ use serde_json::{Value, json};
 use v_core::sync::Mutex;
 use v_dolly::engine::catalog::scan_workspace;
 
-use super::DollyStudioRuntime;
 use super::timeline::{TimelineData, TimelineLook, TimelineProblem};
+use super::{DollyStudioRuntime, DollySurfaceError};
 
 fn project_matches(a: &str, b: &str, repo_root: &Path) -> bool {
     if a == b {
@@ -196,7 +196,7 @@ impl DollyHostOp {
 type CatalogCache = Arc<Mutex<Option<(std::time::Instant, Value)>>>;
 
 fn dispatch_dolly_op(op: DollyHostOp, data: Value, rt: &DollyStudioRuntime, catalog_cache: &CatalogCache, call: HostCall) {
-    let outcome = match op {
+    let outcome: Result<Value, DollySurfaceError> = match op {
         DollyHostOp::Catalog => {
             let mut projects: Vec<Value> = Vec::new();
             let mut repo_root_str = String::new();
@@ -282,7 +282,7 @@ fn dispatch_dolly_op(op: DollyHostOp, data: Value, rt: &DollyStudioRuntime, cata
             let project = data
                 .get("project")
                 .and_then(Value::as_str)
-                .ok_or_else(|| "missing project".to_owned())?
+                .ok_or_else(|| DollySurfaceError::Host("missing project".to_owned()))?
                 .to_owned();
             let width = data.get("width").and_then(Value::as_u64).unwrap_or(1920) as u32;
             let at = data.get("at").cloned().filter(|v| !v.is_null());
@@ -317,7 +317,7 @@ fn dispatch_dolly_op(op: DollyHostOp, data: Value, rt: &DollyStudioRuntime, cata
             } else if let Some(secs) = at {
                 engine.seek_seconds(secs, fetch_outline)
             } else {
-                Err("dolly.seek requires frame, at, or width".to_owned())
+                Err(DollySurfaceError::Host("dolly.seek requires frame, at, or width".to_owned()))
             }
         })(),
         DollyHostOp::ScrubStart => rt.ensure_engine(None).and_then(|(_, engine)| engine.scrub_start()),
@@ -361,7 +361,7 @@ fn dispatch_dolly_op(op: DollyHostOp, data: Value, rt: &DollyStudioRuntime, cata
             let project = data
                 .get("project")
                 .and_then(Value::as_str)
-                .ok_or_else(|| "missing project".to_owned())?
+                .ok_or_else(|| DollySurfaceError::Host("missing project".to_owned()))?
                 .to_owned();
             let out = data.get("out").and_then(Value::as_str).unwrap_or("out/studio/dolly-export.mp4").to_owned();
             let width = data.get("width").and_then(Value::as_u64).map(|v| v as u32);
@@ -369,40 +369,52 @@ fn dispatch_dolly_op(op: DollyHostOp, data: Value, rt: &DollyStudioRuntime, cata
             let start = data.get("start").and_then(Value::as_i64);
             let frames = data.get("frames").and_then(Value::as_i64);
             let codec = data.get("codec").and_then(Value::as_str).map(str::to_owned);
-            backend.start_render(&project, &out, width, fps, start, frames, codec.as_deref())
+            Ok(backend.start_render(&project, &out, width, fps, start, frames, codec.as_deref())?)
         })(),
         DollyHostOp::RenderStatus => (|| {
             let (backend, _) = rt.ensure_engine(None)?;
-            let job = data.get("job").and_then(Value::as_i64).ok_or_else(|| "missing job id".to_owned())?;
-            backend.render_status(job)
+            let job = data
+                .get("job")
+                .and_then(Value::as_i64)
+                .ok_or_else(|| DollySurfaceError::Host("missing job id".to_owned()))?;
+            Ok(backend.render_status(job)?)
         })(),
         DollyHostOp::CancelRender => (|| {
             let (backend, _) = rt.ensure_engine(None)?;
-            let job = data.get("job").and_then(Value::as_i64).ok_or_else(|| "missing job id".to_owned())?;
-            backend.cancel_render(job)
+            let job = data
+                .get("job")
+                .and_then(Value::as_i64)
+                .ok_or_else(|| DollySurfaceError::Host("missing job id".to_owned()))?;
+            Ok(backend.cancel_render(job)?)
         })(),
         DollyHostOp::Reload => rt.ensure_engine(None).and_then(|(_, engine)| engine.reload()),
         DollyHostOp::SaveFramePng => rt.ensure_engine(None).and_then(|(_, engine)| engine.save_frame_png()),
         DollyHostOp::CopyFramePng => rt.ensure_engine(None).and_then(|(_, engine)| engine.copy_frame_png()),
         DollyHostOp::CopyText => (|| {
-            let text = data.get("text").and_then(Value::as_str).ok_or_else(|| "missing text".to_owned())?;
+            let text = data
+                .get("text")
+                .and_then(Value::as_str)
+                .ok_or_else(|| DollySurfaceError::Host("missing text".to_owned()))?;
             let mut child = Command::new("pbcopy")
                 .stdin(Stdio::piped())
                 .stdout(Stdio::null())
                 .stderr(Stdio::null())
                 .spawn()
-                .map_err(|e| format!("spawn pbcopy: {e}"))?;
+                .map_err(|e| DollySurfaceError::io("spawn pbcopy", e))?;
             if let Some(mut stdin) = child.stdin.take() {
-                stdin.write_all(text.as_bytes()).map_err(|e| format!("write pbcopy stdin: {e}"))?;
+                stdin.write_all(text.as_bytes()).map_err(|e| DollySurfaceError::io("write pbcopy stdin", e))?;
             }
-            let status = child.wait().map_err(|e| format!("wait pbcopy: {e}"))?;
+            let status = child.wait().map_err(|e| DollySurfaceError::io("wait pbcopy", e))?;
             if !status.success() {
-                return Err(format!("pbcopy exited with {status}"));
+                return Err(DollySurfaceError::Host(format!("pbcopy exited with {status}")));
             }
             Ok(json!({ "ok": true }))
         })(),
         DollyHostOp::RevealInFinder => (|| {
-            let raw = data.get("path").and_then(Value::as_str).ok_or_else(|| "missing path".to_owned())?;
+            let raw = data
+                .get("path")
+                .and_then(Value::as_str)
+                .ok_or_else(|| DollySurfaceError::Host("missing path".to_owned()))?;
             let base = rt.repo_root().unwrap_or_else(|| rt.dolly_host.videos_root());
             let abs = resolve_abs_path(&base, raw);
             Command::new("open")
@@ -412,11 +424,14 @@ fn dispatch_dolly_op(op: DollyHostOp, data: Value, rt: &DollyStudioRuntime, cata
                 .stdout(Stdio::null())
                 .stderr(Stdio::null())
                 .spawn()
-                .map_err(|e| format!("open -R {}: {e}", abs.display()))?;
+                .map_err(|e| DollySurfaceError::io(format!("open -R {}", abs.display()), e))?;
             Ok(json!({ "ok": true, "path": abs.display().to_string() }))
         })(),
         DollyHostOp::QuickLook => (|| {
-            let raw = data.get("path").and_then(Value::as_str).ok_or_else(|| "missing path".to_owned())?;
+            let raw = data
+                .get("path")
+                .and_then(Value::as_str)
+                .ok_or_else(|| DollySurfaceError::Host("missing path".to_owned()))?;
             let base = rt.repo_root().unwrap_or_else(|| rt.dolly_host.videos_root());
             let abs = resolve_abs_path(&base, raw);
             Command::new("qlmanage")
@@ -426,7 +441,7 @@ fn dispatch_dolly_op(op: DollyHostOp, data: Value, rt: &DollyStudioRuntime, cata
                 .stdout(Stdio::null())
                 .stderr(Stdio::null())
                 .spawn()
-                .map_err(|e| format!("qlmanage -p {}: {e}", abs.display()))?;
+                .map_err(|e| DollySurfaceError::io(format!("qlmanage -p {}", abs.display()), e))?;
             Ok(json!({ "ok": true, "path": abs.display().to_string() }))
         })(),
         DollyHostOp::PerfSnapshot => Ok(rt.dolly_host.perf_snapshot()),
@@ -445,14 +460,14 @@ fn dispatch_dolly_op(op: DollyHostOp, data: Value, rt: &DollyStudioRuntime, cata
             if let Some(parent) = prefs_path.parent() {
                 let _ = fs::create_dir_all(parent);
             }
-            let pretty = serde_json::to_string_pretty(&prefs).map_err(|e| format!("encode prefs: {e}"))?;
-            fs::write(&prefs_path, format!("{pretty}\n")).map_err(|e| format!("write {}: {e}", prefs_path.display()))?;
+            let pretty = serde_json::to_string_pretty(&prefs).map_err(|e| DollySurfaceError::json("encode prefs", e))?;
+            fs::write(&prefs_path, format!("{pretty}\n")).map_err(|e| DollySurfaceError::io(format!("write {}", prefs_path.display()), e))?;
             Ok(json!({ "ok": true }))
         })(),
     };
     match outcome {
         Ok(val) => call.resolve(val),
-        Err(err) => call.reject(err),
+        Err(err) => call.reject(err.to_string()),
     }
 }
 

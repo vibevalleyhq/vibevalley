@@ -9,7 +9,7 @@ use vibevalley_server::gateway::bridge::Server;
 
 use crate::hosted::{BridgeHub, call_server_typed, next_watch};
 
-use super::{DioramaView, SceneState};
+use super::DioramaView;
 
 /// One typed slice update for the diorama, shared with the server's feed (no JSON in between).
 pub(super) enum DioramaSlice {
@@ -115,82 +115,33 @@ pub(super) async fn pump_diorama_slices(server: Arc<dyn Server>, mut apply: impl
 }
 
 impl DioramaView {
-    pub(super) fn on_scene_ready(&mut self, cx: &mut Context<Self>) {
-        if let SceneState::Ready(d) = &mut self.scene {
-            if self.frames_seen > 0 {
-                d.apply_frame(std::mem::take(&mut self.frame));
-                d.phone.feed(d.frame.inbox_items(), Instant::now());
-            }
-            if let Some(repo) = self.props["repo"].as_str() {
-                d.repo = Some(repo.to_string());
-                d.sync_from_frame();
-            }
-            self.fetch_agents(cx);
-        }
-    }
-
     pub(super) fn on_slice(&mut self, slice: DioramaSlice, cx: &mut Context<Self>) {
         self.frames_seen += 1;
         match slice {
-            DioramaSlice::Farm(farm) => {
-                if let SceneState::Ready(d) = &mut self.scene {
-                    d.apply_farm(farm);
-                } else {
-                    self.frame.apply_farm(farm);
-                }
-            }
-            DioramaSlice::Board(board) => {
-                if let SceneState::Ready(d) = &mut self.scene {
-                    d.apply_board(board);
-                } else {
-                    self.frame.apply_board(board);
-                }
-            }
-            DioramaSlice::Sessions(sessions) => {
-                if let SceneState::Ready(d) = &mut self.scene {
-                    d.apply_sessions(sessions);
-                } else {
-                    self.frame.apply_sessions(sessions);
-                }
-            }
+            DioramaSlice::Farm(farm) => self.scene.apply_farm(farm),
+            DioramaSlice::Board(board) => self.scene.apply_board(board),
+            DioramaSlice::Sessions(sessions) => self.scene.apply_sessions(sessions),
             DioramaSlice::Inbox(inbox) => {
-                if let SceneState::Ready(d) = &mut self.scene {
-                    d.apply_inbox(inbox);
-                    d.phone.feed(d.frame.inbox_items(), Instant::now());
-                } else {
-                    self.frame.apply_inbox(inbox);
-                }
+                self.scene.apply_inbox(inbox);
+                self.scene.phone.feed(self.scene.frame.inbox_items(), Instant::now());
             }
-            DioramaSlice::Collab(collab) => {
-                if let SceneState::Ready(d) = &mut self.scene {
-                    d.apply_collab(collab);
-                } else {
-                    self.frame.apply_collab(collab);
-                }
-            }
+            DioramaSlice::Collab(collab) => self.scene.apply_collab(collab),
         }
         cx.notify();
     }
 
-    fn fetch_agents(&mut self, cx: &mut Context<Self>) {
+    pub(super) fn fetch_agents(&mut self, cx: &mut Context<Self>) {
         let server = cx.global::<BridgeHub>().0.server().clone();
         let task = v_core::rt::current_or_global_handle().spawn(async move {
-            call_server_typed::<Vec<vibevalley_protocol::Agent>>(
-                &server,
-                vibevalley_server::gateway::bridge::CallerContext::local(),
-                "agent.list",
-                json!({}),
-            )
-            .await
+            call_server_typed::<Vec<vibevalley_protocol::Agent>>(&server, vibevalley_server::gateway::bridge::CallerContext::local(), "agent.list", json!({}))
+                .await
         });
         cx.spawn(async move |this, cx| {
             let Ok(result) = task.await else { return };
             let _ = this.update(cx, |v, cx| {
-                if let SceneState::Ready(d) = &mut v.scene {
-                    match result {
-                        Ok(agents) => d.set_profiles(agents),
-                        Err(err) => d.show_toast(err.to_string()),
-                    }
+                match result {
+                    Ok(agents) => v.scene.set_profiles(agents),
+                    Err(err) => v.scene.show_toast(err.to_string()),
                 }
                 cx.notify();
             });

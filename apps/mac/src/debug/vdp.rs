@@ -302,7 +302,7 @@ impl VdpDispatcher for GpuiVdpDispatcher {
                                 height: cover.height,
                             })
                             .map_err(|e| VdpError::internal(e.to_string())),
-                            Ok(Ok(Err(reason))) => Err(VdpError::unavailable(reason)),
+                            Ok(Ok(Err(reason))) => Err(VdpError::unavailable(reason.to_string())),
                             Ok(Err(_)) => Err(VdpError::unavailable("webview capture channel closed")),
                             Err(_) => Err(VdpError::timeout("webview screenshot timed out")),
                         },
@@ -783,6 +783,37 @@ async fn serve_ws_connection(socket: WebSocket, hub: Arc<VdpHub>, shutdown: Canc
     let _ = writer.await;
 }
 
+#[derive(Debug)]
+pub(crate) enum VdpStartError {
+    Bind { port: u16, source: std::io::Error },
+    Nonblocking(std::io::Error),
+    LocalAddr(std::io::Error),
+    WriteEndpoint(std::io::Error),
+    AdoptListener(std::io::Error),
+}
+
+impl std::fmt::Display for VdpStartError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Bind { port, source } => write!(f, "failed to bind VDP loopback port {port}: {source}"),
+            Self::Nonblocking(err) => write!(f, "failed to set VDP listener nonblocking: {err}"),
+            Self::LocalAddr(err) => write!(f, "failed to read VDP local_addr: {err}"),
+            Self::WriteEndpoint(err) => write!(f, "failed to write debug.json: {err}"),
+            Self::AdoptListener(err) => write!(f, "failed to adopt tokio TcpListener: {err}"),
+        }
+    }
+}
+
+impl std::error::Error for VdpStartError {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            Self::Bind { source, .. } | Self::Nonblocking(source) | Self::LocalAddr(source) | Self::WriteEndpoint(source) | Self::AdoptListener(source) => {
+                Some(source)
+            }
+        }
+    }
+}
+
 /// Running loopback VDP HTTP + WebSocket server bound strictly to `127.0.0.1:<port>`.
 pub struct VdpServer {
     hub: Arc<VdpHub>,
@@ -794,12 +825,12 @@ pub struct VdpServer {
 impl VdpServer {
     /// Starts the loopback VDP server on `127.0.0.1:<port>` (pass `0` for an OS ephemeral port)
     /// and writes `<home>/debug.json` atomically with `0600` permissions.
-    pub(crate) fn start(port: u16, home: PathBuf, channel: String, app_version: String, dispatcher: Arc<dyn VdpDispatcher>) -> Result<Self, String> {
+    pub(crate) fn start(port: u16, home: PathBuf, channel: String, app_version: String, dispatcher: Arc<dyn VdpDispatcher>) -> Result<Self, VdpStartError> {
         Self::start_inner(port, home, channel, app_version, dispatcher, true)
     }
 
     #[cfg(test)]
-    pub(crate) fn start_for_test(port: u16, home: PathBuf, dispatcher: Arc<dyn VdpDispatcher>) -> Result<Self, String> {
+    pub(crate) fn start_for_test(port: u16, home: PathBuf, dispatcher: Arc<dyn VdpDispatcher>) -> Result<Self, VdpStartError> {
         Self::start_inner(port, home, "dev".into(), "0.0.0-test".into(), dispatcher, false)
     }
 
@@ -810,13 +841,10 @@ impl VdpServer {
         app_version: String,
         dispatcher: Arc<dyn VdpDispatcher>,
         sync_global_log_flag: bool,
-    ) -> Result<Self, String> {
-        let std_listener =
-            std::net::TcpListener::bind(SocketAddr::from(([127, 0, 0, 1], port))).map_err(|e| format!("failed to bind VDP loopback port {port}: {e}"))?;
-        std_listener
-            .set_nonblocking(true)
-            .map_err(|e| format!("failed to set VDP listener nonblocking: {e}"))?;
-        let bound_port = std_listener.local_addr().map_err(|e| format!("failed to read VDP local_addr: {e}"))?.port();
+    ) -> Result<Self, VdpStartError> {
+        let std_listener = std::net::TcpListener::bind(SocketAddr::from(([127, 0, 0, 1], port))).map_err(|source| VdpStartError::Bind { port, source })?;
+        std_listener.set_nonblocking(true).map_err(VdpStartError::Nonblocking)?;
+        let bound_port = std_listener.local_addr().map_err(VdpStartError::LocalAddr)?.port();
 
         let token = crate::platform::host::random_seed_hex();
         let endpoint = VdpEndpointInfo {
@@ -832,7 +860,7 @@ impl VdpServer {
             started_at: now_millis(),
         };
 
-        let endpoint_guard = write_debug_endpoint(&home, &endpoint).map_err(|e| format!("failed to write debug.json: {e}"))?;
+        let endpoint_guard = write_debug_endpoint(&home, &endpoint).map_err(VdpStartError::WriteEndpoint)?;
 
         let hub = Arc::new(VdpHub::new(endpoint, dispatcher, sync_global_log_flag));
         let cancel = CancellationToken::new();
@@ -850,7 +878,7 @@ impl VdpServer {
 
         let handle = v_core::rt::current_or_global_handle();
         let _entered = handle.enter();
-        let listener = tokio::net::TcpListener::from_std(std_listener).map_err(|e| format!("failed to adopt tokio TcpListener: {e}"))?;
+        let listener = tokio::net::TcpListener::from_std(std_listener).map_err(VdpStartError::AdoptListener)?;
         handle.spawn(async move {
             let _ = v_net::web::serve(listener, router).with_graceful_shutdown(loop_cancel.cancelled_owned()).await;
         });

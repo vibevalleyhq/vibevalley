@@ -1,7 +1,63 @@
+use std::fmt;
 use std::path::{Path, PathBuf};
+
+use crate::platform::objc_app::ObjcAppError;
 
 pub use vibevalley_protocol::HostLocalFile as LocalFile;
 pub use vibevalley_protocol::HostLocalFolder as LocalFolder;
+
+#[derive(Debug)]
+pub enum HostFileError {
+    Io(std::io::Error),
+    PathIo { path: PathBuf, source: std::io::Error },
+    NotAFile(PathBuf),
+    TooLarge(PathBuf),
+    InvalidFolder,
+    InvalidFile,
+    DestinationNotAbsolute,
+    SameSourceAndDestination,
+    PathNotFound(PathBuf),
+    Workspace(ObjcAppError),
+}
+
+impl fmt::Display for HostFileError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Io(err) => write!(f, "{err}"),
+            Self::PathIo { path, source } => write!(f, "{}: {source}", path.display()),
+            Self::NotAFile(path) => write!(f, "{} is not a file", path.display()),
+            Self::TooLarge(path) => write!(f, "{} is larger than 50 MB", path.display()),
+            Self::InvalidFolder => f.write_str("a local folder must be an absolute path to a directory"),
+            Self::InvalidFile => f.write_str("a local file must be an absolute path to a regular file"),
+            Self::DestinationNotAbsolute => f.write_str("save destination must be absolute"),
+            Self::SameSourceAndDestination => f.write_str("source and destination are the same file"),
+            Self::PathNotFound(path) => write!(f, "path does not exist: {}", path.display()),
+            Self::Workspace(err) => write!(f, "{err}"),
+        }
+    }
+}
+
+impl std::error::Error for HostFileError {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            Self::Io(err) | Self::PathIo { source: err, .. } => Some(err),
+            Self::Workspace(err) => Some(err),
+            _ => None,
+        }
+    }
+}
+
+impl From<std::io::Error> for HostFileError {
+    fn from(err: std::io::Error) -> Self {
+        Self::Io(err)
+    }
+}
+
+impl From<ObjcAppError> for HostFileError {
+    fn from(err: ObjcAppError) -> Self {
+        Self::Workspace(err)
+    }
+}
 
 /// The largest file `read_file` hands a view.
 const MAX_READ: u64 = 50 << 20;
@@ -49,16 +105,19 @@ pub(crate) fn percent_decode(raw: &str) -> String {
 
 /// A regular file's bytes as base64, with its name and a type guessed from
 /// its extension.
-pub fn read_file(path: &Path) -> Result<vibevalley_protocol::HostFileBytes, String> {
+pub fn read_file(path: &Path) -> Result<vibevalley_protocol::HostFileBytes, HostFileError> {
     use base64::Engine as _;
-    let meta = std::fs::metadata(path).map_err(|e| format!("{}: {e}", path.display()))?;
+    let meta = std::fs::metadata(path).map_err(|source| HostFileError::PathIo {
+        path: path.to_path_buf(),
+        source,
+    })?;
     if !meta.is_file() {
-        return Err(format!("{} is not a file", path.display()));
+        return Err(HostFileError::NotAFile(path.to_path_buf()));
     }
     if meta.len() > MAX_READ {
-        return Err(format!("{} is larger than 50 MB", path.display()));
+        return Err(HostFileError::TooLarge(path.to_path_buf()));
     }
-    let bytes = std::fs::read(path).map_err(|e| e.to_string())?;
+    let bytes = std::fs::read(path)?;
     let info = file_info(path)?;
     Ok(vibevalley_protocol::HostFileBytes {
         data: base64::engine::general_purpose::STANDARD.encode(&bytes),
@@ -67,10 +126,10 @@ pub fn read_file(path: &Path) -> Result<vibevalley_protocol::HostFileBytes, Stri
     })
 }
 
-pub fn folder_info(path: &Path) -> Result<LocalFolder, String> {
-    let metadata = std::fs::metadata(path).map_err(|e| e.to_string())?;
+pub fn folder_info(path: &Path) -> Result<LocalFolder, HostFileError> {
+    let metadata = std::fs::metadata(path)?;
     if !path.is_absolute() || !metadata.is_dir() {
-        return Err("a local folder must be an absolute path to a directory".into());
+        return Err(HostFileError::InvalidFolder);
     }
     let canon = std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
     let name = canon.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
@@ -82,10 +141,10 @@ pub fn folder_info(path: &Path) -> Result<LocalFolder, String> {
     })
 }
 
-pub fn file_info(path: &Path) -> Result<LocalFile, String> {
-    let metadata = std::fs::metadata(path).map_err(|e| e.to_string())?;
+pub fn file_info(path: &Path) -> Result<LocalFile, HostFileError> {
+    let metadata = std::fs::metadata(path)?;
     if !path.is_absolute() || !metadata.is_file() {
-        return Err("a local file must be an absolute path to a regular file".into());
+        return Err(HostFileError::InvalidFile);
     }
     let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
     let ext = path.extension().map(|e| e.to_string_lossy().to_lowercase()).unwrap_or_default();
@@ -122,30 +181,31 @@ pub fn file_info(path: &Path) -> Result<LocalFile, String> {
     })
 }
 
-pub fn copy_file(source: &Path, target: &Path) -> Result<(), String> {
+pub fn copy_file(source: &Path, target: &Path) -> Result<(), HostFileError> {
     file_info(source)?;
     if !target.is_absolute() {
-        return Err("save destination must be absolute".into());
+        return Err(HostFileError::DestinationNotAbsolute);
     }
     if source == target || matches!((source.canonicalize(), target.canonicalize()), (Ok(a), Ok(b)) if a == b) {
-        return Err("source and destination are the same file".into());
+        return Err(HostFileError::SameSourceAndDestination);
     }
-    std::fs::copy(source, target).map_err(|e| e.to_string())?;
+    std::fs::copy(source, target)?;
     Ok(())
 }
 
 /// Opens `path` in its default macOS app via `NSWorkspace` without spawning `/usr/bin/open`.
-pub fn open(path: &Path) -> Result<(), String> {
+pub fn open(path: &Path) -> Result<(), HostFileError> {
     if !path.exists() {
-        return Err(format!("path does not exist: {}", path.display()));
+        return Err(HostFileError::PathNotFound(path.to_path_buf()));
     }
-    crate::platform::objc_app::workspace_open_path(path)
+    crate::platform::objc_app::workspace_open_path(path)?;
+    Ok(())
 }
 
 /// Reveals `path` in Finder via `NSWorkspace` without spawning `/usr/bin/open -R`.
-pub fn reveal(path: &Path) -> Result<(), String> {
+pub fn reveal(path: &Path) -> Result<(), HostFileError> {
     if !path.exists() {
-        return Err(format!("path does not exist: {}", path.display()));
+        return Err(HostFileError::PathNotFound(path.to_path_buf()));
     }
     crate::platform::objc_app::workspace_reveal_path(path);
     Ok(())

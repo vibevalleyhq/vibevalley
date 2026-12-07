@@ -259,6 +259,23 @@ export function Markdown(props: MarkdownProps) {
       void designHost.openAttachment(attachmentId).catch((e: unknown) => designHost.toast(designHost.formatError(e), "bad"));
       return;
     }
+    if (/^file:\/\//iu.test(url)) {
+      const stripped = url
+        .replace(/^file:\/\/(?:localhost)?/iu, "")
+        .split("#")[0]
+        .split("?")[0]
+        .replace(/:\d+(?::\d+)?$/u, "");
+      let localPath = stripped;
+      try {
+        localPath = decodeURIComponent(stripped);
+      } catch {
+        // Keep raw path if percent sequences are malformed.
+      }
+      if (localPath) {
+        void designHost.openFile(localPath);
+        return;
+      }
+    }
     followDesignHref(designHost, url);
   };
   const openIssue = (number: number) => designHost.navigate(`/issues/${number}`);

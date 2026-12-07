@@ -21,13 +21,17 @@ import type {
   SuggestionCreate,
   SuggestionId,
 } from "@vibevalley/protocol";
+import { createLogger } from "@vibevalley/protocol";
 import { noteId } from "@vibevalley/protocol/schema";
+
+import { encodeJsonFile } from "../../infra/base/json";
+
+const noteLog = createLogger("note.store");
 
 import { api } from "../../infra/api";
 import { decodeBase64Utf8 } from "../../infra/attachment";
-import { encodeJsonFile } from "../../infra/base/json";
 import { followNotePresence, followSuggestions } from "../../infra/gateway";
-import { entityLinksListQuery, mutateEndpoint, noteBaseViewQuery, noteDocViewQuery, type QueryClient, resourceTag, useQueryClient } from "../../infra/query";
+import { mutateEndpoint, type QueryClient, resourceTag, useQueryClient, noteDocViewQuery, entityLinksListQuery, noteBaseViewQuery } from "../../infra/query";
 import { noteSuffixOf } from "./html";
 import { saveTextFile } from "./views/noteFiles";
 
@@ -174,7 +178,7 @@ export function useNotePresence(id: () => NoteId, opts?: { readonly enabled?: ()
     lastSentAt = Date.now();
     publishedPeerId = presence.id;
     void api.note.presence.update({ id: targetId, presence: { ...presence, updatedAt: lastSentAt } }).catch((err: unknown) => {
-      console.warn("[note] presence update failed", err);
+      noteLog.warn("presence update failed", err);
     });
   };
 
@@ -194,7 +198,7 @@ export function useNotePresence(id: () => NoteId, opts?: { readonly enabled?: ()
     if (!targetPeer) return;
     if (targetPeer === publishedPeerId) publishedPeerId = undefined;
     void api.note.presence.update({ id: activeNoteId, peerId: targetPeer }).catch((err: unknown) => {
-      console.warn("[note] presence clear failed", err);
+      noteLog.warn("presence clear failed", err);
     });
   };
 

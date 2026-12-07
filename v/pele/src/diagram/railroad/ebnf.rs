@@ -42,7 +42,9 @@ fn scan_special_sequence(src: &str, at: usize) -> Option<usize> {
     let mut solid = false;
     let mut i = at + 1;
     while i < src.len() {
-        let ch = src[i..].chars().next().unwrap();
+        let Some(ch) = src[i..].chars().next() else {
+            break;
+        };
         if ch == '?' {
             return solid.then_some(i + 1);
         }
@@ -229,7 +231,9 @@ fn definition(r: &mut TokenReader<'_, Tok>) -> Result<RailroadNode, PeleError> {
 
         loop {
             if except {
-                let prev = top.meta.term.take().unwrap();
+                let Some(prev) = top.meta.term.take() else {
+                    return Err(r.fail("a term before '-'"));
+                };
                 top.meta.term = Some(RailroadNode::Sequence(vec![prev, terminal("-".to_string()), primary]));
                 except = false;
             } else {
@@ -241,18 +245,21 @@ fn definition(r: &mut TokenReader<'_, Tok>) -> Result<RailroadNode, PeleError> {
                 match r.kind() {
                     Some(Tok::Question) => {
                         r.i += 1;
-                        let t = top.meta.term.take().unwrap();
-                        top.meta.term = Some(optional(t));
+                        if let Some(t) = top.meta.term.take() {
+                            top.meta.term = Some(optional(t));
+                        }
                     }
                     Some(Tok::Star) => {
                         r.i += 1;
-                        let t = top.meta.term.take().unwrap();
-                        top.meta.term = Some(repetition(t, 0.0, f64::INFINITY));
+                        if let Some(t) = top.meta.term.take() {
+                            top.meta.term = Some(repetition(t, 0.0, f64::INFINITY));
+                        }
                     }
                     Some(Tok::Plus) => {
                         r.i += 1;
-                        let t = top.meta.term.take().unwrap();
-                        top.meta.term = Some(repetition(t, 1.0, f64::INFINITY));
+                        if let Some(t) = top.meta.term.take() {
+                            top.meta.term = Some(repetition(t, 1.0, f64::INFINITY));
+                        }
                     }
                     _ => break,
                 }
@@ -265,7 +272,7 @@ fn definition(r: &mut TokenReader<'_, Tok>) -> Result<RailroadNode, PeleError> {
                 let was_except = top.meta.except;
                 primary = finish_frame(top);
                 except = was_except;
-                top = stack.pop().unwrap();
+                top = stack.pop().expect("invariant: bracketed frame has parent frame on stack");
                 continue;
             }
 
@@ -287,8 +294,10 @@ fn definition(r: &mut TokenReader<'_, Tok>) -> Result<RailroadNode, PeleError> {
                     if stack.is_empty() {
                         return Ok(finish_frame(top));
                     }
-                    let close_tok = top.meta.bracket.unwrap().1;
-                    return Err(r.fail(&format!("token of type '{}'", tok_name(close_tok))));
+                    if let Some((_, close_tok)) = top.meta.bracket {
+                        return Err(r.fail(&format!("token of type '{}'", tok_name(close_tok))));
+                    }
+                    return Err(r.fail("closing bracket"));
                 }
             }
             break;

@@ -19,7 +19,7 @@ impl Drop for HookRuntime {
         if let Err(err) = std::fs::remove_dir_all(&self.dir)
             && err.kind() != std::io::ErrorKind::NotFound
         {
-            tracing::warn!(dir = %self.dir.display(), %err, "remove terminal hook runtime");
+            tracing::warn!(dir = %self.dir.display(), error = %err, "remove terminal hook runtime");
         }
     }
 }

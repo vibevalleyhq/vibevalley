@@ -207,7 +207,7 @@ fn main() {
                     // Closing the server drains Tokio tasks and sqlx pools, so it must run on the shared runtime, not a GPUI executor.
                     v_core::rt::on_runtime(running.shutdown()).await;
                 }
-                tracing::info!(elapsed_ms = started.elapsed().as_millis() as u64, "on_app_quit completed");
+                tracing::info!(duration_us = started.elapsed().as_micros() as u64, "on_app_quit completed");
             }
         })
         .detach();

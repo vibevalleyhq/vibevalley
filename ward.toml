@@ -99,9 +99,9 @@ forbid = ["tokio", "tokio-util", "sqlx", "sea-orm", "reqwest", "axum", "nsh-core
 fix = "Keep `v/dolly` pure sync on `v-audio`/`v-gfx`/`v-geom` with zero `v-core`, UI, async runtime, or product dependencies."
 
 [[guard.crate_layer_bans]]
-manifest = "v/diorama/Cargo.toml"
+manifest = "v/pixel/Cargo.toml"
 forbid = ["tokio", "tokio-util", "sqlx", "sea-orm", "reqwest", "axum", "v-core", "vibevalley-"]
-fix = "Keep `v/diorama` pure sync on `v-audio` with zero `v-core` or async runtime dependencies."
+fix = "Keep `v/pixel` pure sync on `v-audio` with zero `v-core` or async runtime dependencies."
 
 [[guard.crate_layer_bans]]
 manifest = "v/chart/Cargo.toml"
@@ -318,7 +318,7 @@ fix = "Pass plain values/timestamps into pure domain functions."
 
 [[guard.rules]]
 id = "pure-render-no-async-rt"
-in = ["v/gfx/src/**/*.rs", "v/dolly/src/**/*.rs", "v/diorama/src/**/*.rs", "v/whiteboard/src/**/*.rs"]
+in = ["v/gfx/src/**/*.rs", "v/dolly/src/**/*.rs", "v/pixel/src/**/*.rs", "v/whiteboard/src/**/*.rs"]
 skip_tests = true
 patterns = ["tokio::", "v_core::rt", "v_core::task", "v_core::git", "v_core::fs", "v_core::process", "v_core::storage"]
 message = "async runtime or IO module referenced in pure sync rendering crate"
@@ -611,6 +611,105 @@ patterns = ["z.object("]
 message = "page-level hand-written `z.object(` schemas exceeded ceiling"
 fix = "Move shared DTOs to `crates/protocol` and generate TypeScript bindings via `just gen-protocol`."
 
+# ── Observability & Error Governance Ratchets (shrink-only → 0) ──────────────
+
+[[guard.ratchets]]
+id = "rust_raw_stdio"
+in = ["v/*/src/**/*.rs", "crates/*/src/**/*.rs", "apps/mac/src/**/*.rs"]
+exclude = ["v/ward/**", "crates/cli/**", "crates/server/src/main.rs", "apps/mac/src/platform/log.rs", "**/bin/**"]
+detector = "pattern"
+patterns = ["eprintln!(", "println!(", "dbg!("]
+message = "raw stdio (`eprintln!`/`println!`/`dbg!`) in library/server/app code exceeded ceiling"
+fix = "Emit structured `tracing::*!` events so redaction, rotation, and VDP capture apply uniformly."
+
+[[guard.ratchets]]
+id = "rust_shadow_api_error"
+in = ["v/*/src/**/*.rs", "crates/*/src/**/*.rs", "apps/mac/src/**/*.rs"]
+exclude = ["v/ward/**", "crates/protocol/**"]
+detector = "pattern"
+patterns = ["struct ApiError", "enum ApiError"]
+message = "shadow `ApiError` definition outside `crates/protocol` exceeded ceiling"
+fix = "Rename domain/vendor error types distinctly and implement `v_core::fault::Reportable`; reserve `ApiError` for `vibevalley_protocol::ApiError`."
+
+[[guard.ratchets]]
+id = "rust_untyped_metric_keys"
+in = ["v/*/src/**/*.rs", "crates/*/src/**/*.rs", "apps/mac/src/**/*.rs"]
+exclude = ["v/ward/**", "v/telemetry/**"]
+surface = "raw"
+detector = "pattern"
+patterns = ["record_latency(\"", "add_counter(\"", "set_gauge(\"", "inc_counter(\""]
+message = "stringly-typed metric key calls exceeded ceiling"
+fix = "Use compile-time typed `CounterId` / `GaugeId` / `HistogramId` enums in `v-telemetry`."
+
+[[guard.ratchets]]
+id = "rust_result_string"
+in = ["v/*/src/**/*.rs", "crates/*/src/**/*.rs", "apps/mac/src/**/*.rs"]
+exclude = ["v/ward/**"]
+detector = "result_string"
+message = "`Result<..., String>` stringly-typed error signatures exceeded ceiling"
+fix = "Return a typed domain error enum (implementing `v_core::core::fault::Reportable` in `v-core`-dependent crates)."
+
+[[guard.ratchets]]
+id = "rust_map_err_stringify"
+in = ["v/*/src/**/*.rs", "crates/*/src/**/*.rs", "apps/mac/src/**/*.rs"]
+exclude = ["v/ward/**"]
+detector = "map_err_stringify"
+message = "`.map_err(|e| format!/to_string)` error-erasure sites exceeded ceiling"
+fix = "Preserve typed causes via `#[from]` / `#[source]` on a `Reportable` domain error instead of stringifying."
+
+[[guard.ratchets]]
+id = "rust_tracing_noncanonical_field"
+in = ["v/*/src/**/*.rs", "crates/*/src/**/*.rs", "apps/mac/src/**/*.rs"]
+exclude = ["v/ward/**"]
+detector = "tracing_noncanonical_field"
+message = "non-canonical `tracing` field keys (`err`/`why`/`elapsed_ms`/`duration_ms`/`session`) exceeded ceiling"
+fix = "Use canonical keys from `v_telemetry`: `error = %e`, `duration_us`, `session_id`."
+
+[[guard.ratchets]]
+id = "rust_prod_unwrap"
+in = ["v/*/src/**/*.rs", "crates/*/src/**/*.rs", "apps/mac/src/**/*.rs"]
+exclude = ["v/ward/**", "**/fake/**", "**/fake.rs"]
+detector = "pattern"
+patterns = [".unwrap()"]
+message = "production `.unwrap()` calls exceeded shrink-only ceiling"
+fix = "Propagate typed errors with `?` or document true invariants with `.expect(\"invariant: ...\")`."
+
+[[guard.ratchets]]
+id = "ts_raw_console"
+in = [
+  "apps/mac/ui/**/*.ts",
+  "apps/mac/ui/**/*.tsx",
+  "apps/mobile/src/**/*.ts",
+  "apps/mobile/src/**/*.tsx",
+  "packages/ui/src/**/*.ts",
+  "packages/ui/src/**/*.tsx",
+  "packages/protocol/src/**/*.ts",
+  "packages/i18n/src/**/*.ts",
+]
+exclude = ["**/*.test.ts", "**/*.test.tsx", "**/*.story.tsx", "**/node_modules/**", "packages/protocol/src/logger.ts"]
+detector = "pattern"
+patterns = ["console.log(", "console.warn(", "console.error(", "console.debug(", "console.info("]
+message = "raw `console.*` calls in frontend/package TS exceeded ceiling"
+fix = "Use `createLogger(scope)` from `@vibevalley/protocol`."
+
+[[guard.ratchets]]
+id = "ts_silent_catch"
+in = [
+  "apps/mac/ui/**/*.ts",
+  "apps/mac/ui/**/*.tsx",
+  "apps/mobile/src/**/*.ts",
+  "apps/mobile/src/**/*.tsx",
+  "packages/ui/src/**/*.ts",
+  "packages/ui/src/**/*.tsx",
+  "packages/protocol/src/**/*.ts",
+]
+exclude = ["**/*.test.ts", "**/*.test.tsx", "**/*.story.tsx", "**/node_modules/**"]
+surface = "raw"
+detector = "pattern"
+patterns = [".catch(() => {})", ".catch(() => undefined)", ".catch(() => null)"]
+message = "silent `.catch(() => {})` error swallowing in TS exceeded ceiling"
+fix = "Report intentional fallback errors via `reportIgnored(scope, label, err)`."
+
 [guard.secret_fields]
 in = ["crates/server/src/**/*.rs", "crates/agent/src/**/*.rs", "crates/store-sql/src/**/*.rs", "apps/mac/src/**/*.rs"]
 suffixes = ["api_key", "secret_key", "private_key", "access_token", "refresh_token", "auth_token", "github_token", "api_token", "bearer_token", "bot_token"]
@@ -717,18 +816,6 @@ host_dto_allowlist = [
     "DebugCacheEntry",
   ],
   [
-    "apps/mac/src/hosted/adapters/diorama/scene.rs",
-    "DioramaSceneManifest",
-  ],
-  [
-    "apps/mac/src/hosted/adapters/diorama/scene.rs",
-    "DioramaActorSpec",
-  ],
-  [
-    "apps/mac/src/hosted/adapters/diorama/scene.rs",
-    "DioramaPropSpec",
-  ],
-  [
     "apps/mac/src/platform/memory_ffi.rs",
     "ProcessMemorySnapshot",
   ],
@@ -795,7 +882,7 @@ max_lcom4 = 2
 "v/gfx/" = 1200
 "v/shiki/" = 1200
 "v/term/" = 800
-"v/diorama/" = 800
+"v/pixel/" = 800
 "crates/rich/" = 1000
 
 [doctor.battlefields.v_framework]

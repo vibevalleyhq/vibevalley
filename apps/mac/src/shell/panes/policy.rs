@@ -4,10 +4,11 @@ use v_core::git::Repo;
 use vibevalley_workspace::PaneKind;
 
 use super::super::ChatTabStatus;
+use super::super::projects::ProjectOpenError;
 
-pub(super) fn resolve_project_directory(cwd: PathBuf, known_roots: Vec<PathBuf>) -> Result<(PathBuf, PathBuf), String> {
+pub(super) fn resolve_project_directory(cwd: PathBuf, known_roots: Vec<PathBuf>) -> Result<(PathBuf, PathBuf), ProjectOpenError> {
     let Some(directory) = cwd.canonicalize().ok().filter(|p| p.is_dir()) else {
-        return Err(format!("{} {}", vibevalley_core::i18n::t("desktop.terminal.missingFolder", &[]), cwd.display()));
+        return Err(ProjectOpenError::MissingFolder(cwd));
     };
     let repo = Repo::discover_blocking(&directory).ok().flatten();
     let root = repo.as_ref().map(|r| r.root()).unwrap_or(&directory);

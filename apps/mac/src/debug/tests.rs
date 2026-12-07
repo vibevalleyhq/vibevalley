@@ -204,7 +204,7 @@ fn resolve_loopback_ws_url_rejects_non_loopback_and_non_ws_schemes() {
             timeout_ms: None,
         })
         .unwrap_err();
-        assert!(!err.is_empty(), "expected rejection for {bad}");
+        assert!(!err.to_string().is_empty(), "expected rejection for {bad}");
     }
 }
 

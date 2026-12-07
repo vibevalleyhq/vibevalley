@@ -1,7 +1,7 @@
 import { computed, effect, List, signal, Text, untracked, View } from "nsh";
 
 import { t } from "@vibevalley/i18n";
-import { type Channel, type ChatMessage, LOCAL_USER_PARTICIPANT } from "@vibevalley/protocol";
+import { type Channel, type ChatMessage, createLogger, LOCAL_USER_PARTICIPANT, reportIgnored } from "@vibevalley/protocol";
 import { messageId } from "@vibevalley/protocol/schema";
 import { mergeChannelMessages } from "@vibevalley/protocol/store";
 
@@ -19,6 +19,8 @@ interface OptimisticChannelMessage {
   readonly sendKey: string;
   readonly message: ChatMessage;
 }
+
+const channelLog = createLogger("mobile.channels");
 
 /** A direct message goes by its title, a channel or thread by `#name`. */
 const channelLabel = (c: Channel | undefined): string => (c?.type === "direct" ? c.title : `#${c?.name ?? c?.title ?? ""}`);
@@ -127,7 +129,9 @@ export function ChannelsTab(props: {
             if (msg.number > latestNumber) latestNumber = msg.number;
           }
           if (latestNumber > 0) {
-            void props.session.api.channel.markRead({ id: channelId, number: latestNumber }).catch(() => undefined);
+            void props.session.api.channel
+              .markRead({ id: channelId, number: latestNumber })
+              .catch((err: unknown) => reportIgnored("mobile.channels.markRead", err));
           }
           return latest;
         }, controller.signal)) ?? 0;
@@ -177,7 +181,7 @@ export function ChannelsTab(props: {
                 .catch((err: unknown) => {
                   if (controller.signal.aborted) return;
                   const message = errorMessage(err);
-                  console.error("[ChannelsTab] channel reset reload error", { channelId, error: message });
+                  channelLog.error("channel reset reload error", { channelId, error: message });
                   streamError.set(message);
                 });
               break;

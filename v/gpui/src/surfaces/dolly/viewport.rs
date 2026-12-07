@@ -20,6 +20,8 @@ use nsh_platform_gpui::{
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
+use super::DollySurfaceError;
+
 const MIN_ZOOM_SCALE: f32 = 0.5;
 const MAX_ZOOM_SCALE: f32 = 4.0;
 const CLICK_DRAG_THRESHOLD_PX: f32 = 4.0;
@@ -276,19 +278,19 @@ impl ViewportState {
 }
 
 /// Converts packed 32BGRA pixels from Dolly's premultiplied canvas into straight-alpha BGRA for GPUI `RenderImage`.
-pub fn bgra_to_render_image(mut bgra: Vec<u8>, width: u32, height: u32) -> Result<Arc<RenderImage>, String> {
+pub fn bgra_to_render_image(mut bgra: Vec<u8>, width: u32, height: u32) -> Result<Arc<RenderImage>, DollySurfaceError> {
     if width == 0 || height == 0 {
-        return Err(format!("invalid frame dimensions {width}x{height}"));
+        return Err(DollySurfaceError::Frame(format!("invalid frame dimensions {width}x{height}")));
     }
     let expected_len = (width as usize)
         .checked_mul(height as usize)
         .and_then(|px| px.checked_mul(4))
-        .ok_or_else(|| format!("frame dimensions {width}x{height} overflow byte count"))?;
+        .ok_or_else(|| DollySurfaceError::Frame(format!("frame dimensions {width}x{height} overflow byte count")))?;
     if bgra.len() != expected_len {
-        return Err(format!(
+        return Err(DollySurfaceError::Frame(format!(
             "BGRA buffer length mismatch: expected {expected_len} bytes for {width}x{height}, got {}",
             bgra.len()
-        ));
+        )));
     }
     // GPUI's `polychrome_sprite` Metal pipeline blends with `SourceAlpha` rather than `One`.
     // Fast-path: 99%+ of video frames are fully opaque (a == 255); skip unpremultiply cleanly.
@@ -319,7 +321,8 @@ pub fn bgra_to_render_image(mut bgra: Vec<u8>, width: u32, height: u32) -> Resul
             px[2] = (((px[2] as u32 * recip + 0x8000) >> 16).min(255)) as u8;
         }
     }
-    let rgba = RgbaImage::from_raw(width, height, bgra).ok_or_else(|| format!("failed to construct RgbaImage for {width}x{height}"))?;
+    let rgba =
+        RgbaImage::from_raw(width, height, bgra).ok_or_else(|| DollySurfaceError::Frame(format!("failed to construct RgbaImage for {width}x{height}")))?;
     Ok(Arc::new(RenderImage::new(SmallVec::from_elem(Frame::new(rgba), 1))))
 }
 

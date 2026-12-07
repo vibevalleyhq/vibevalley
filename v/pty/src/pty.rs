@@ -78,7 +78,7 @@ impl Budget {
                 self.outstanding.fetch_add(n, Ordering::AcqRel);
                 return !self.closed.load(Ordering::Acquire);
             }
-            let mut waiter = self.waiter.lock().unwrap();
+            let mut waiter = self.waiter.lock().unwrap_or_else(|e| e.into_inner());
             if self.closed.load(Ordering::Acquire) || self.outstanding.load(Ordering::Acquire) < MAX_OUTSTANDING {
                 continue;
             }
@@ -92,14 +92,14 @@ impl Budget {
         let _ = self
             .outstanding
             .try_update(Ordering::AcqRel, Ordering::Acquire, |cur| Some(cur.saturating_sub(n)));
-        if let Some(thread) = self.waiter.lock().unwrap().take() {
+        if let Some(thread) = self.waiter.lock().unwrap_or_else(|e| e.into_inner()).take() {
             thread.unpark();
         }
     }
 
     fn close(&self) {
         self.closed.store(true, Ordering::Release);
-        if let Some(thread) = self.waiter.lock().unwrap().take() {
+        if let Some(thread) = self.waiter.lock().unwrap_or_else(|e| e.into_inner()).take() {
             thread.unpark();
         }
     }

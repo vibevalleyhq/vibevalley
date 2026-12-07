@@ -12,6 +12,7 @@ use serde_json::{Value, json};
 use v_core::sync::Mutex;
 use vibevalley_protocol::{ChannelChild, EntityKind, EntityLinkListRequest, Issue, NoteChild, PullSection, ResourceCaller, ResourceUri, Session, SessionChild};
 
+use super::shared::{ToolApiExt, ToolCallError, ToolDisplayExt, ToolOutcome, ToolTextResult};
 use crate::agent::runtime::Runtime;
 use crate::channel::Chat;
 use crate::context::Context;
@@ -82,14 +83,14 @@ const CACHE_UNITS: usize = 8 * 1024 * 1024;
 /// Sliding TTL (15 minutes) for cached `vv://` paging snapshots.
 const SNAPSHOT_TTL_MS: i64 = 15 * 60 * 1000;
 
-fn invalid_uri(uri: &str) -> String {
-    crate::agent::profile::prompts::runtime_prompts().mcp.unknown_uri.replace("{uri}", uri)
+fn invalid_uri(uri: &str) -> ToolCallError {
+    ToolCallError::invalid_input(crate::agent::profile::prompts::runtime_prompts().mcp.unknown_uri.replace("{uri}", uri))
 }
-fn forbidden(uri: &str) -> String {
-    crate::agent::profile::prompts::runtime_prompts().mcp.forbidden_uri.replace("{uri}", uri)
+fn forbidden(uri: &str) -> ToolCallError {
+    ToolCallError::denied(crate::agent::profile::prompts::runtime_prompts().mcp.forbidden_uri.replace("{uri}", uri))
 }
-fn missing(uri: &str) -> String {
-    crate::agent::profile::prompts::runtime_prompts().mcp.missing_uri.replace("{uri}", uri)
+fn missing(uri: &str) -> ToolCallError {
+    ToolCallError::not_found(crate::agent::profile::prompts::runtime_prompts().mcp.missing_uri.replace("{uri}", uri))
 }
 
 struct CacheEntry {
@@ -189,13 +190,17 @@ impl Resource {
 
     /// One page as `resource_read` answers it (JSON text), or the refusal.
     /// `reader` is a session; `None` reads as the orchestrator.
-    pub async fn read(&self, reader: Option<&Session>, args: &ResourceReadArgs) -> Result<String, String> {
+    pub async fn read(&self, reader: Option<&Session>, args: &ResourceReadArgs) -> ToolTextResult {
         let uri = args.uri.trim().to_string();
         let r = ResourceUri::parse(&uri).map_err(|_| invalid_uri(&uri))?;
         let offset = match args.offset {
             None => 0,
             Some(o) if o >= 0 => o as usize,
-            Some(_) => return Err(crate::agent::profile::prompts::runtime_prompts().mcp.negative_offset.clone()),
+            Some(_) => {
+                return Err(ToolCallError::invalid_input(
+                    crate::agent::profile::prompts::runtime_prompts().mcp.negative_offset.clone(),
+                ));
+            }
         };
         let caller = match reader {
             Some(s) if s.is_orchestrator() => ResourceReader::Orchestrator,
@@ -208,14 +213,16 @@ impl Resource {
             let loaded = self.load(r, caller, &uri, None).await?;
             let units: Vec<u16> = loaded.encode_utf16().collect();
             if !self.cache.lock().put(key, units.clone(), now) {
-                return Err(crate::agent::profile::prompts::runtime_prompts().mcp.snapshot_too_large.clone());
+                return Err(ToolCallError::failed(
+                    crate::agent::profile::prompts::runtime_prompts().mcp.snapshot_too_large.clone(),
+                ));
             }
             units
         } else {
             self.cache
                 .lock()
                 .get(&key, now)
-                .ok_or_else(|| crate::agent::profile::prompts::runtime_prompts().mcp.snapshot_missing.clone())?
+                .ok_or_else(|| ToolCallError::not_found(crate::agent::profile::prompts::runtime_prompts().mcp.snapshot_missing.clone()))?
         };
         let limit = args.limit.unwrap_or(DEFAULT_LIMIT as i64).clamp(1, MAX_LIMIT as i64) as usize;
         let start = offset.min(text.len());
@@ -229,7 +236,7 @@ impl Resource {
         if end < text.len() {
             page["nextOffset"] = json!(end);
         }
-        serde_json::to_string_pretty(&page).map_err(|e| e.to_string())
+        serde_json::to_string_pretty(&page).str_err()
     }
 
     /// Lists standard MCP resources (`vv://issues` plus each open `vv://issue/{id}`).
@@ -289,7 +296,7 @@ impl Resource {
     }
 
     /// Reads one `vv://` resource for standard MCP `resources/read`.
-    pub async fn read_mcp(&self, reader: ResourceReader<'_>, uri: &str, storage: Option<&Storage>) -> Result<McpResourceContentWire, String> {
+    pub async fn read_mcp(&self, reader: ResourceReader<'_>, uri: &str, storage: Option<&Storage>) -> ToolOutcome<McpResourceContentWire> {
         let uri = uri.trim();
         let r = ResourceUri::parse(uri).map_err(|_| invalid_uri(uri))?;
         let text = self.load(r, reader, uri, storage).await?;
@@ -326,8 +333,8 @@ impl Resource {
             .collect()
     }
 
-    fn issue_with_attachment_paths(&self, issue: &Issue, storage: Option<&Storage>) -> Result<Value, String> {
-        let mut value = serde_json::to_value(issue).map_err(|e| e.to_string())?;
+    fn issue_with_attachment_paths(&self, issue: &Issue, storage: Option<&Storage>) -> ToolOutcome<Value> {
+        let mut value = serde_json::to_value(issue).str_err()?;
         if let Some(obj) = value.as_object_mut() {
             obj.insert("attachments".to_string(), Value::Array(self.attachments_with_paths(issue, storage)));
         }
@@ -360,12 +367,12 @@ impl Resource {
         }
     }
 
-    async fn load(&self, r: ResourceUri, reader: ResourceReader<'_>, uri: &str, storage: Option<&Storage>) -> Result<String, String> {
+    async fn load(&self, r: ResourceUri, reader: ResourceReader<'_>, uri: &str, storage: Option<&Storage>) -> ToolTextResult {
         let caller = self.caller_of(reader);
         if !r.can_read(&caller) {
             return Err(forbidden(uri));
         }
-        let pretty = |v: Value| serde_json::to_string_pretty(&v).map_err(|e| e.to_string());
+        let pretty = |v: Value| serde_json::to_string_pretty(&v).str_err();
         match r {
             ResourceUri::Absent { .. } => Err(missing(uri)),
             ResourceUri::Issues => {
@@ -407,7 +414,7 @@ impl Resource {
                 }))
             }
             ResourceUri::Note { id, child: None } => {
-                let note = self.ctx.service.note.get(&id).await.map_err(|e| e.to_string())?.ok_or_else(|| missing(uri))?;
+                let note = self.ctx.service.note.get(&id).await.str_err()?.ok_or_else(|| missing(uri))?;
                 pretty(json!({
                     "id": note.id,
                     "title": note.title,
@@ -438,14 +445,14 @@ impl Resource {
                         origin: None,
                     })
                     .await
-                    .map_err(|e| e.to_string())?;
-                pretty(serde_json::to_value(&links).map_err(|e| e.to_string())?)
+                    .str_err()?;
+                pretty(serde_json::to_value(&links).str_err()?)
             }
             ResourceUri::Channel {
                 id,
                 child: Some(ChannelChild::Messages),
             } => {
-                let messages = self.chat.history(&id, None, Some(200)).await.map_err(|e| e.message)?;
+                let messages = self.chat.history(&id, None, Some(200)).await.tool_msg()?;
                 let latest_page = messages.len() == 200;
                 pretty(json!({ "messages": messages, "latestPage": latest_page }))
             }
@@ -460,9 +467,9 @@ impl Resource {
                 let Some(pull) = &self.pull else {
                     return Err(missing(uri));
                 };
-                let snap = pull.snapshot(&repo, number).await.map_err(|e| e.message)?;
+                let snap = pull.snapshot(&repo, number).await.tool_msg()?;
                 match section {
-                    None => pretty(serde_json::to_value(&snap).map_err(|e| e.to_string())?),
+                    None => pretty(serde_json::to_value(&snap).str_err()?),
                     Some(PullSection::Checks) => pretty(json!({ "repo": snap.repo, "number": snap.number, "head": snap.head, "checks": snap.checks })),
                     Some(PullSection::Reviews) => pretty(json!({ "repo": snap.repo, "number": snap.number, "reviews": snap.reviews })),
                     Some(PullSection::Comments) => pretty(json!({ "repo": snap.repo, "number": snap.number, "comments": snap.comments })),
@@ -479,7 +486,7 @@ impl Resource {
                     .into_iter()
                     .find(|c| c.id == id)
                     .ok_or_else(|| missing(uri))?;
-                pretty(serde_json::to_value(&cron).map_err(|e| e.to_string())?)
+                pretty(serde_json::to_value(&cron).str_err()?)
             }
             ResourceUri::UserMemory { .. }
             | ResourceUri::Setting { .. }

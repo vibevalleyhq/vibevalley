@@ -327,7 +327,7 @@ async fn an_app_outside_a_bundle_starts_disabled_never_asks_and_has_nothing_to_s
     assert!(!updater.begin_check());
     updater.check().await;
     assert_eq!(json_of(&updater.state())["_tag"], "disabled");
-    assert_eq!(updater.swap(true).await.unwrap_err(), "no update is ready");
+    assert_eq!(updater.swap(true).await.unwrap_err().why, "no update is ready");
     assert!(writable(dir.path()).await);
     assert!(!writable(&dir.path().join("missing")).await);
 }
@@ -462,7 +462,7 @@ async fn swap_emits_installing_and_transitions_to_failed_install_if_staging_fail
     tokio::task::yield_now().await;
 
     let swap_err = updater.swap(true).await.unwrap_err();
-    assert!(swap_err.contains("cannot stage beside"), "{swap_err}");
+    assert!(swap_err.why.contains("cannot stage beside"), "{}", swap_err.why);
     let seen = watcher.await.unwrap();
     assert!(seen.contains(&"installing".to_string()), "expected installing transition, saw {seen:?}");
     assert!(seen.contains(&"failed".to_string()), "expected failed transition, saw {seen:?}");

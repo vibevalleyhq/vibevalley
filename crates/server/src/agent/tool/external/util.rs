@@ -12,9 +12,9 @@ use vibevalley_protocol::ApiError;
 use super::{agent, issue, media, note, vdp};
 use crate::BoxFuture;
 use crate::agent::tool::ToolRegistry;
-use crate::agent::tool::shared::{ToolApiExt, ToolDisplayExt, mcp_input_schema, minimal_example_from_schema, non_empty_trimmed};
+use crate::agent::tool::shared::{ToolApiExt, ToolCallError, ToolDisplayExt, ToolOutcome, mcp_input_schema, minimal_example_from_schema, non_empty_trimmed};
 
-pub(super) type ToolResult = Result<ToolCallResult, String>;
+pub(super) type ToolResult = ToolOutcome<ToolCallResult>;
 
 /// Explicit typed invocation context passed to every external MCP tool handler
 /// (replaces implicit `tokio::task_local!` caller-hint smuggling and 4-arg boilerplate).
@@ -42,7 +42,7 @@ macro_rules! external_tool_entry {
                 .await;
                 match res {
                     Ok(ok) => ok,
-                    Err(msg) => v_oar::mcp::ToolCallResult::error(msg),
+                    Err(err) => v_oar::mcp::ToolCallResult::error(err.to_string()),
                 }
             })
         }
@@ -67,7 +67,7 @@ macro_rules! external_tool_entry {
                 .await;
                 match res {
                     Ok(ok) => ok,
-                    Err(msg) => v_oar::mcp::ToolCallResult::error(msg),
+                    Err(err) => v_oar::mcp::ToolCallResult::error(err.to_string()),
                 }
             })
         }
@@ -127,10 +127,10 @@ static EXTERNAL_TOOL_DEFS: LazyLock<Vec<ToolDef>> = LazyLock::new(|| {
         .collect()
 });
 
-pub(super) fn decode_args<T: DeserializeOwned + JsonSchema>(tool_name: &str, args: Value) -> Result<T, String> {
+pub(super) fn decode_args<T: DeserializeOwned + JsonSchema>(tool_name: &str, args: Value) -> ToolOutcome<T> {
     serde_json::from_value(args).map_err(|err| {
         let example = minimal_example_from_schema(&mcp_input_schema::<T>());
-        format!("invalid arguments for {tool_name}: {err} (example: {example})")
+        ToolCallError::invalid_input(format!("invalid arguments for {tool_name}: {err} (example: {example})"))
     })
 }
 
@@ -194,18 +194,18 @@ pub(super) fn image_dimensions(bytes: &[u8]) -> (Option<u32>, Option<u32>) {
     })
 }
 
-pub(super) async fn write_exported_file(export_root: Option<&Path>, dest: &str, bytes: &[u8]) -> Result<PathBuf, String> {
+pub(super) async fn write_exported_file(export_root: Option<&Path>, dest: &str, bytes: &[u8]) -> ToolOutcome<PathBuf> {
     let trimmed = dest.trim();
     if trimmed.is_empty() || trimmed.contains('\0') {
-        return Err("exportToPath must be a non-empty valid file path".into());
+        return Err(ToolCallError::invalid_input("exportToPath must be a non-empty valid file path"));
     }
     let root_dir = export_root
         .map(|h| h.join("exports"))
-        .ok_or_else(|| "exportToPath requires an active server export root".to_string())?;
+        .ok_or_else(|| ToolCallError::failed("exportToPath requires an active server export root"))?;
     v_core::fs::create_dir_all(&root_dir)
         .await
         .tool_ctx(format_args!("failed to prepare export root '{}'", root_dir.display()))?;
-    let rooted = v_core::fs::RootedPath::new(&root_dir).map_err(|e| format!("failed to resolve export root '{}': {e}", root_dir.display()))?;
+    let rooted = v_core::fs::RootedPath::new(&root_dir).tool_ctx(format_args!("failed to resolve export root '{}'", root_dir.display()))?;
 
     let candidate = Path::new(trimmed);
     let confined = if candidate.is_absolute() {
@@ -213,15 +213,21 @@ pub(super) async fn write_exported_file(export_root: Option<&Path>, dest: &str, 
             .strip_prefix(rooted.root())
             .or_else(|_| candidate.strip_prefix(&root_dir))
             .map_err(|_| {
-                format!(
+                ToolCallError::invalid_input(format!(
                     "invalid exportToPath '{trimmed}': path escapes allowed export root '{}'",
                     rooted.root().display()
-                )
+                ))
             })?;
-        let rel_str = rel.to_str().ok_or_else(|| format!("invalid exportToPath '{trimmed}': non-UTF-8 path"))?;
-        rooted.join_str(rel_str).map_err(|e| format!("invalid exportToPath '{trimmed}': {e}"))?
+        let rel_str = rel
+            .to_str()
+            .ok_or_else(|| ToolCallError::invalid_input(format!("invalid exportToPath '{trimmed}': non-UTF-8 path")))?;
+        rooted
+            .join_str(rel_str)
+            .map_err(|e| ToolCallError::invalid_input(format!("invalid exportToPath '{trimmed}': {e}")))?
     } else {
-        rooted.join_str(trimmed).map_err(|e| format!("invalid exportToPath '{trimmed}': {e}"))?
+        rooted
+            .join_str(trimmed)
+            .map_err(|e| ToolCallError::invalid_input(format!("invalid exportToPath '{trimmed}': {e}")))?
     };
 
     let target = confined.into_path_buf();
@@ -289,7 +295,7 @@ pub(super) struct BinaryReadSpec<'a> {
     pub image_extra_meta: Option<NoteImageExtraMeta>,
 }
 
-pub(super) async fn export_or_image_result(spec: BinaryReadSpec<'_>) -> Result<Option<ToolCallResult>, String> {
+pub(super) async fn export_or_image_result(spec: BinaryReadSpec<'_>) -> ToolOutcome<Option<ToolCallResult>> {
     let bytes = spec.raw_bytes.unwrap_or_default();
     if let Some(export_dest) = non_empty_trimmed(spec.export_to_path) {
         let written = write_exported_file(spec.export_root, &export_dest, bytes).await?;
@@ -327,7 +333,10 @@ pub(super) async fn export_or_image_result(spec: BinaryReadSpec<'_>) -> Result<O
     }
 
     if spec.mode == Some(ReadMode::Image) {
-        return Err(format!("{}: '{}' has mime '{}' which is not an image", spec.tool_name, spec.label, spec.mime));
+        return Err(ToolCallError::invalid_input(format!(
+            "{}: '{}' has mime '{}' which is not an image",
+            spec.tool_name, spec.label, spec.mime
+        )));
     }
 
     Ok(None)

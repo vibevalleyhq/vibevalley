@@ -26,6 +26,8 @@ use nsh_platform_gpui::{
 use serde::Deserialize;
 use serde_json::{Value, json};
 
+use super::DollySurfaceError;
+
 const MAX_ATLAS_CACHE_ENTRIES: usize = 4;
 const MAX_POSTER_CACHE_ENTRIES: usize = 24;
 const MAX_CARD_POSTER_WIDTH: u32 = 640;
@@ -64,23 +66,28 @@ pub fn rgba_image_to_render_image(mut rgba: RgbaImage) -> Arc<RenderImage> {
 }
 
 /// Loads a full-resolution JPEG or PNG poster image from disk for the Studio opening viewport.
-pub fn load_poster_image(path: &Path) -> Result<Arc<RenderImage>, String> {
-    let dyn_img = image::open(path).map_err(|e| format!("failed to decode poster {}: {e}", path.display()))?;
+pub fn load_poster_image(path: &Path) -> Result<Arc<RenderImage>, DollySurfaceError> {
+    let dyn_img = image::open(path).map_err(|e| DollySurfaceError::image(format!("failed to decode poster {}", path.display()), e))?;
     let rgba = dyn_img.to_rgba8();
     if rgba.width() == 0 || rgba.height() == 0 {
-        return Err(format!("poster {} has zero dimensions ({}x{})", path.display(), rgba.width(), rgba.height()));
+        return Err(DollySurfaceError::Frame(format!(
+            "poster {} has zero dimensions ({}x{})",
+            path.display(),
+            rgba.width(),
+            rgba.height()
+        )));
     }
     Ok(rgba_image_to_render_image(rgba))
 }
 
 /// Loads a JPEG or PNG poster image for a 288pt gallery card, downscaling >640px posters to
 /// keep GPU texture memory ~9x smaller while preserving 2x Retina sharpness.
-fn load_card_poster_image(path: &Path) -> Result<Arc<RenderImage>, String> {
-    let dyn_img = image::open(path).map_err(|e| format!("failed to decode poster {}: {e}", path.display()))?;
+fn load_card_poster_image(path: &Path) -> Result<Arc<RenderImage>, DollySurfaceError> {
+    let dyn_img = image::open(path).map_err(|e| DollySurfaceError::image(format!("failed to decode poster {}", path.display()), e))?;
     let w = dyn_img.width();
     let h = dyn_img.height();
     if w == 0 || h == 0 {
-        return Err(format!("poster {} has zero dimensions ({w}x{h})", path.display()));
+        return Err(DollySurfaceError::Frame(format!("poster {} has zero dimensions ({w}x{h})", path.display())));
     }
     let resized = if w > MAX_CARD_POSTER_WIDTH {
         let target_h = ((h as u64 * MAX_CARD_POSTER_WIDTH as u64) / w as u64).max(1) as u32;

@@ -203,7 +203,7 @@ impl FileViewer {
         let bundle = match build_html_preview_bundle() {
             Ok(b) => b,
             Err(err) => {
-                self.html_preview_error = Some(err);
+                self.html_preview_error = Some(err.to_string());
                 return;
             }
         };

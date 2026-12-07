@@ -8,26 +8,26 @@ use rmcp::transport::streamable_http_client::StreamableHttpClientTransportConfig
 use rmcp::transport::{StreamableHttpClientTransport, TokioChildProcess};
 use rmcp::{RoleClient, ServiceExt};
 
-use super::McpServerConfig;
+use super::{McpError, McpServerConfig};
 use crate::ai::CancelToken;
 
 const CALL_TIMEOUT: Duration = Duration::from_secs(120);
 
-async fn run_with_timeout<T>(future: impl Future<Output = Result<T, String>>, cancel: &CancelToken) -> Result<T, String> {
+async fn run_with_timeout<T>(future: impl Future<Output = Result<T, McpError>>, cancel: &CancelToken) -> Result<T, McpError> {
     if cancel.is_cancelled() {
-        return Err("aborted by the user".into());
+        return Err(McpError::Cancelled);
     }
     tokio::select! {
         biased;
-        () = cancel.cancelled() => Err("aborted by the user".into()),
-        res = v_core::task::timeout(CALL_TIMEOUT, future) => res.unwrap_or_else(|_| Err("timed out".into())),
+        () = cancel.cancelled() => Err(McpError::Cancelled),
+        res = v_core::task::timeout(CALL_TIMEOUT, future) => res.unwrap_or(Err(McpError::TimedOut)),
     }
 }
 
 pub(super) struct Client(RunningService<RoleClient, ClientConfig>);
 
 impl Client {
-    pub(super) async fn connect(config: McpServerConfig) -> Result<Self, String> {
+    pub(super) async fn connect(config: McpServerConfig) -> Result<Self, McpError> {
         run_with_timeout(
             async move {
                 let info = ClientConfig::new(Default::default(), Implementation::new("vibevalley", env!("CARGO_PKG_VERSION")))
@@ -39,21 +39,21 @@ impl Client {
                         if let Some(cwd) = cwd {
                             cmd.current_dir(cwd);
                         }
-                        let (transport, _) = TokioChildProcess::builder(cmd).stderr(Stdio::null()).spawn().map_err(|e| e.to_string())?;
+                        let (transport, _) = TokioChildProcess::builder(cmd).stderr(Stdio::null()).spawn()?;
                         info.serve(transport).await
                     }
                     McpServerConfig::Http { url, headers } => {
                         let mut cfg = StreamableHttpClientTransportConfig::with_uri(url).reinit_on_expired_session(false);
                         for (name, value) in headers {
-                            let key = name.parse().map_err(|_| format!("invalid MCP header name: {name}"))?;
-                            let value = value.parse().map_err(|_| format!("invalid MCP header value for {name}"))?;
+                            let key = name.parse().map_err(|_| McpError::InvalidHeaderName(name.clone()))?;
+                            let value = value.parse().map_err(|_| McpError::InvalidHeaderValue(name))?;
                             cfg.custom_headers.insert(key, value);
                         }
                         v_net::net::install_default_tls();
                         info.serve(StreamableHttpClientTransport::from_config(cfg)).await
                     }
                 }
-                .map_err(|e| e.to_string())?;
+                .map_err(Box::new)?;
                 Ok(Self(service))
             },
             &CancelToken::never(),
@@ -61,17 +61,14 @@ impl Client {
         .await
     }
 
-    pub(super) async fn tools(&self) -> Result<Vec<Tool>, String> {
+    pub(super) async fn tools(&self) -> Result<Vec<Tool>, McpError> {
         let peer = self.0.peer().clone();
         run_with_timeout(
             async move {
                 let mut tools = Vec::new();
                 let mut cursor = None;
                 for _ in 0..64 {
-                    let page = peer
-                        .list_tools(Some(PaginatedRequestParams::default().with_cursor(cursor)))
-                        .await
-                        .map_err(|e| e.to_string())?;
+                    let page = peer.list_tools(Some(PaginatedRequestParams::default().with_cursor(cursor))).await?;
                     tools.extend(page.tools);
                     cursor = page.next_cursor.filter(|c| !c.is_empty());
                     if cursor.is_none() {
@@ -85,13 +82,13 @@ impl Client {
         .await
     }
 
-    pub(super) async fn call(&self, name: String, arguments: JsonObject, cancel: &CancelToken) -> Result<CallToolResult, String> {
+    pub(super) async fn call(&self, name: String, arguments: JsonObject, cancel: &CancelToken) -> Result<CallToolResult, McpError> {
         let peer = self.0.peer().clone();
         run_with_timeout(
             async move {
                 peer.call_tool(CallToolRequestParams::new(name).with_arguments(arguments))
                     .await
-                    .map_err(|e| e.to_string())
+                    .map_err(McpError::Service)
             },
             cancel,
         )

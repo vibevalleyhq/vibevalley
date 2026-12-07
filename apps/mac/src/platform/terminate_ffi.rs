@@ -146,7 +146,7 @@ extern "C-unwind" fn application_should_terminate(_this: &AnyObject, _cmd: Sel, 
         v_core::rt::current_or_global_handle().spawn(async move {
             let started = std::time::Instant::now();
             match v_core::task::timeout(budget, fut).await {
-                Ok(()) => tracing::info!(elapsed_ms = started.elapsed().as_millis() as u64, "desktop server shutdown drained cleanly"),
+                Ok(()) => tracing::info!(duration_us = started.elapsed().as_micros() as u64, "desktop server shutdown drained cleanly"),
                 Err(_) => tracing::warn!(
                     budget_secs = budget.as_secs(),
                     "desktop deferred termination timed out waiting for server shutdown"

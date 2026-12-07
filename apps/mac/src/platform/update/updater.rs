@@ -489,19 +489,25 @@ impl Updater {
     }
 
     /// Hands the staged app to the swap script, which waits for this process to go.
-    pub(super) async fn swap(&self, reopen: bool) -> Result<(), String> {
+    pub(super) async fn swap(&self, reopen: bool) -> Result<(), UpdateError> {
         let Some(staged) = self.staged.lock().take() else {
-            return Err("no update is ready".into());
+            return Err(UpdateError::new(FailureKind::Install, "no update is ready"));
         };
-        let fail = |staged: Staged, kind: FailureKind, why: String| -> Result<(), String> {
-            tracing::warn!(target: "vibevalley::update", why = %why, "update swap failed");
+        let fail = |staged: Staged, kind: FailureKind, why: String| -> Result<(), UpdateError> {
+            tracing::warn!(target: "vibevalley::update", error = %why, "update swap failed");
+            let page = (!staged.page.is_empty()).then_some(staged.page.clone());
             if reopen {
-                let page = (!staged.page.is_empty()).then_some(staged.page);
-                self.set(State::Failed { kind, why: why.clone(), page });
+                self.set(State::Failed {
+                    kind,
+                    why: why.clone(),
+                    page: page.clone(),
+                });
             } else {
                 *self.staged.lock() = Some(staged);
             }
-            Err(why)
+            let mut err = UpdateError::new(kind, why);
+            err.page = page;
+            Err(err)
         };
         let Some(parent) = staged.bundle.parent().map(Path::to_path_buf) else {
             return fail(staged, FailureKind::Install, "installed bundle has no parent directory".into());
@@ -670,9 +676,9 @@ pub fn host_call(op: UpdateOp, reply: crate::platform::host::types::Replier, cx:
                     reply.send(Envelope::answer::<host_ops::UpdateInstall>(()));
                     cx.update(|cx| cx.quit());
                 }
-                Ok(Err(why)) => {
-                    tracing::warn!(error = %why, "update swap refused");
-                    reply.send(refusal(BizCode::Refused, why));
+                Ok(Err(err)) => {
+                    tracing::warn!(error = %err.why, "update swap refused");
+                    reply.send(refusal(BizCode::Refused, err.why));
                 }
                 Err(err) => {
                     tracing::error!(error = %err, "update install task panicked or cancelled");

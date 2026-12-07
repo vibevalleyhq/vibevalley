@@ -130,7 +130,9 @@ fn trim_path_wrappers(s: &str, base_offset: usize) -> (usize, usize) {
     let mut end = s.len();
 
     while start < end {
-        let ch = s[start..end].chars().next().unwrap();
+        let Some(ch) = s[start..end].chars().next() else {
+            break;
+        };
         if matches!(ch, '(' | '[' | '{' | '<' | '\'' | '"' | '`' | ',' | ';') || is_cjk_or_fullwidth_punct(ch) {
             start += ch.len_utf8();
         } else {

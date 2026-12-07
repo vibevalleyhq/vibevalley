@@ -68,7 +68,7 @@ impl Shell {
                         });
                     }
                     Err(reason) => {
-                        s.workspace.terminal_notice = Some(reason);
+                        s.workspace.terminal_notice = Some(reason.to_string());
                         cx.notify();
                     }
                 });

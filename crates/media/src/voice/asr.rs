@@ -12,9 +12,9 @@ use v_core::time::DurationExt;
 pub use vibevalley_protocol::HostAsrState as State;
 use vibevalley_protocol::{ApiError, BizCode, HostAsrPhase as Phase};
 
-use super::audio_device::{AudioLease, audio_host, capture_reserved, pcm16_rms_level};
+use super::audio_device::{AudioDeviceError, AudioLease, audio_host, capture_reserved, pcm16_rms_level};
 use super::ports::{LiveVoiceLine, LiveVoicePort, SharedLiveVoice, VoiceBoxFuture as BoxFuture};
-use super::session::{MossHandler, MossTick, OwnerSlot, StopGuard, Stoppable, WireError, connect_moss, run_moss_session};
+use super::session::{MossHandler, MossTick, OwnerSlot, StopGuard, Stoppable, VoiceSessionError, WireError, connect_moss, run_moss_session};
 
 const PCM_SAMPLE_RATE: u32 = 16_000;
 const PCM_BYTES_PER_MS: usize = 32;
@@ -39,9 +39,9 @@ pub fn state(owner: &str) -> State {
     dictation().state(owner)
 }
 
-pub fn start(voice: SharedLiveVoice, owner: String) -> Result<State, String> {
+pub fn start(voice: SharedLiveVoice, owner: String) -> Result<State, VoiceSessionError> {
     if owner.is_empty() || owner.len() > 128 {
-        return Err("dictation requires an owner ID".into());
+        return Err(VoiceSessionError::InvalidOwner("dictation requires an owner ID"));
     }
     dictation().try_start(
         owner,
@@ -60,7 +60,7 @@ pub fn start(voice: SharedLiveVoice, owner: String) -> Result<State, String> {
             }
             s.phase = Phase::Idle;
             s.mic_level = 0.0;
-            s.problem = result.err();
+            s.problem = result.err().map(|e| e.to_string());
         },
     )
 }
@@ -105,8 +105,8 @@ pub async fn preempt_for_call() {
 }
 
 trait CaptureAudio: Stoppable + Send {
-    fn start(&mut self) -> Result<(), String>;
-    fn microphone(&mut self) -> Result<Vec<u8>, String>;
+    fn start(&mut self) -> Result<(), AudioDeviceError>;
+    fn microphone(&mut self) -> Result<Vec<u8>, AudioDeviceError>;
 }
 
 struct NativeCapture {
@@ -122,11 +122,11 @@ impl Stoppable for NativeCapture {
 }
 
 impl CaptureAudio for NativeCapture {
-    fn start(&mut self) -> Result<(), String> {
+    fn start(&mut self) -> Result<(), AudioDeviceError> {
         audio_host()?.capture_start()
     }
 
-    fn microphone(&mut self) -> Result<Vec<u8>, String> {
+    fn microphone(&mut self) -> Result<Vec<u8>, AudioDeviceError> {
         audio_host()?.capture_read()
     }
 }
@@ -153,11 +153,11 @@ enum RoutePlan {
 
 /// Routes composer dictation to dedicated ASR transcription first (`Use::Transcription`),
 /// falling back to MOSS Live realtime streaming only when no transcription model is bound.
-fn choose_route(voice: &dyn LiveVoicePort) -> Result<RoutePlan, String> {
+fn choose_route(voice: &dyn LiveVoicePort) -> Result<RoutePlan, VoiceSessionError> {
     if voice.can_transcribe() {
         Ok(RoutePlan::Chunked)
     } else {
-        voice.asr_line().map(RoutePlan::Stream).map_err(|e| e.message)
+        voice.asr_line().map(RoutePlan::Stream).map_err(VoiceSessionError::Host)
     }
 }
 
@@ -272,11 +272,11 @@ struct ChunkAggregator {
     next_seq: usize,
     completed: BTreeMap<usize, Option<String>>,
     committed: String,
-    last_error: Option<String>,
+    last_error: Option<VoiceSessionError>,
 }
 
 impl ChunkAggregator {
-    fn record(&mut self, seq: usize, outcome: Result<String, String>) -> (String, String) {
+    fn record(&mut self, seq: usize, outcome: Result<String, VoiceSessionError>) -> (String, String) {
         match outcome {
             Ok(text) => {
                 let clean = text.trim().to_string();
@@ -300,7 +300,7 @@ impl ChunkAggregator {
         (self.committed.clone(), ahead)
     }
 
-    fn finish(mut self) -> Result<String, String> {
+    fn finish(mut self) -> Result<String, VoiceSessionError> {
         // Drain any out-of-order completions that could not advance `next_seq` (e.g. if an earlier chunk task panicked).
         for piece in self.completed.into_values().flatten() {
             append_segment(&mut self.committed, &piece);
@@ -318,7 +318,12 @@ fn is_retryable_asr_error(err: &ApiError) -> bool {
     !matches!(err.biz_code, BizCode::VoiceUnavailable | BizCode::InvalidInput)
 }
 
-async fn transcribe_chunk_with_retry(backend: &dyn AsrBackend, wav: Vec<u8>, abort: &CancellationToken, retry_base_ms: u64) -> Result<String, String> {
+async fn transcribe_chunk_with_retry(
+    backend: &dyn AsrBackend,
+    wav: Vec<u8>,
+    abort: &CancellationToken,
+    retry_base_ms: u64,
+) -> Result<String, VoiceSessionError> {
     let mut backoff = RetryPolicy::new(
         MAX_CHUNK_RETRIES,
         retry_base_ms.millis(),
@@ -327,29 +332,29 @@ async fn transcribe_chunk_with_retry(backend: &dyn AsrBackend, wav: Vec<u8>, abo
     .backoff();
     loop {
         if abort.is_cancelled() {
-            return Err("dictation aborted".into());
+            return Err(VoiceSessionError::Aborted);
         }
         let result = tokio::select! {
             biased;
-            () = abort.cancelled() => return Err("dictation aborted".into()),
+            () = abort.cancelled() => return Err(VoiceSessionError::Aborted),
             res = backend.transcribe_wav(wav.clone()) => res,
         };
         match result {
             Ok(text) => return Ok(text),
             Err(err) if is_retryable_asr_error(&err) => {
                 let Some(delay) = backoff.next() else {
-                    return Err(err.message);
+                    return Err(VoiceSessionError::Host(err));
                 };
                 if !sleep_cancelable(delay, abort).await {
-                    return Err("dictation aborted".into());
+                    return Err(VoiceSessionError::Aborted);
                 }
             }
-            Err(err) => return Err(err.message),
+            Err(err) => return Err(VoiceSessionError::Host(err)),
         }
     }
 }
 
-async fn run(voice: SharedLiveVoice, stop_capture: CancellationToken, abort: CancellationToken) -> Result<(), String> {
+async fn run(voice: SharedLiveVoice, stop_capture: CancellationToken, abort: CancellationToken) -> Result<(), VoiceSessionError> {
     if stop_capture.is_cancelled() || abort.is_cancelled() {
         return Ok(());
     }
@@ -362,7 +367,7 @@ async fn run(voice: SharedLiveVoice, stop_capture: CancellationToken, abort: Can
         Stream(AudioLease, Box<dyn LiveVoiceLine>),
     }
     let setup = v_core::task::try_blocking(
-        move || -> Result<Setup, String> {
+        move || -> Result<Setup, VoiceSessionError> {
             if setup_stop.is_cancelled() || setup_abort.is_cancelled() {
                 return Ok(Setup::Cancelled);
             }
@@ -375,7 +380,7 @@ async fn run(voice: SharedLiveVoice, stop_capture: CancellationToken, abort: Can
                 RoutePlan::Stream(line) => Ok(Setup::Stream(capture, line)),
             }
         },
-        || "ASR setup task cancelled".into(),
+        || VoiceSessionError::TaskCancelled("ASR setup task cancelled"),
     )
     .await?;
 
@@ -414,7 +419,7 @@ async fn run_stream(
     voice: SharedLiveVoice,
     stop_capture: CancellationToken,
     abort: CancellationToken,
-) -> Result<(), String> {
+) -> Result<(), VoiceSessionError> {
     // `stop_capture` is a child of `abort`, so cancelling either wakes connect & stream directly.
     if stop_capture.is_cancelled() {
         return Ok(());
@@ -424,7 +429,7 @@ async fn run_stream(
     let (writer, reader) = match connect_moss(&url, line.bearer_token(), &stop_capture, "MOSS ASR stream").await {
         Ok(Some(pair)) => pair,
         Ok(None) | Err(WireError::Cancelled) => return Ok(()),
-        Err(WireError::Failed(err)) => return Err(err),
+        Err(WireError::Failed(err)) => return Err(VoiceSessionError::Wire(err)),
     };
 
     let res = stream_session(
@@ -533,7 +538,7 @@ impl ChunkHooks for SharedStateHooks {
     }
 }
 
-async fn run_chunked(lease: AudioLease, voice: SharedLiveVoice, stop_capture: CancellationToken, abort: CancellationToken) -> Result<(), String> {
+async fn run_chunked(lease: AudioLease, voice: SharedLiveVoice, stop_capture: CancellationToken, abort: CancellationToken) -> Result<(), VoiceSessionError> {
     let backend: Arc<dyn AsrBackend> = Arc::new(voice);
     let mut hooks = SharedStateHooks;
     run_chunked_with(
@@ -547,7 +552,7 @@ async fn run_chunked(lease: AudioLease, voice: SharedLiveVoice, stop_capture: Ca
 }
 
 fn spawn_chunk_task(
-    in_flight: &mut tokio::task::JoinSet<(usize, Result<String, String>)>,
+    in_flight: &mut tokio::task::JoinSet<(usize, Result<String, VoiceSessionError>)>,
     seq: usize,
     pcm: Vec<u8>,
     backend: Arc<dyn AsrBackend>,
@@ -558,10 +563,10 @@ fn spawn_chunk_task(
     in_flight.spawn(async move {
         let permit = tokio::select! {
             biased;
-            () = abort.cancelled() => return (seq, Err("dictation aborted".into())),
+            () = abort.cancelled() => return (seq, Err(VoiceSessionError::Aborted)),
             res = semaphore.acquire_owned() => match res {
                 Ok(p) => p,
-                Err(_) => return (seq, Err("dictation aborted".into())),
+                Err(_) => return (seq, Err(VoiceSessionError::Aborted)),
             }
         };
         let wav = pcm16_to_wav(&pcm, PCM_SAMPLE_RATE, 1);
@@ -577,13 +582,13 @@ async fn run_chunked_with<A: CaptureAudio, H: ChunkHooks>(
     (stop_capture, abort): (CancellationToken, CancellationToken),
     options: ChunkRunOptions,
     hooks: &mut H,
-) -> Result<(), String> {
+) -> Result<(), VoiceSessionError> {
     let mut audio = StopGuard(audio);
     audio.start()?;
     hooks.on_phase(Phase::Listening);
 
     let semaphore = Arc::new(tokio::sync::Semaphore::new(MAX_CONCURRENT_CHUNKS));
-    let mut in_flight: tokio::task::JoinSet<(usize, Result<String, String>)> = tokio::task::JoinSet::new();
+    let mut in_flight: tokio::task::JoinSet<(usize, Result<String, VoiceSessionError>)> = tokio::task::JoinSet::new();
     let mut segmenter = ChunkSegmenter::default();
     let mut aggregator = ChunkAggregator::default();
     let mut next_seq = 0usize;
@@ -732,7 +737,7 @@ where
     }
 
     fn on_ready(&mut self, _session_id: &str, _output_pcm_rate: Option<u32>) -> Result<(), WireError> {
-        self.audio.start().map_err(WireError::Failed)
+        self.audio.start().map_err(WireError::from)
     }
 
     fn after_ready(&mut self) {
@@ -767,7 +772,7 @@ where
     }
 
     fn on_tick(&mut self, _session: &mut Session) -> Result<MossTick, WireError> {
-        let mic_bytes = self.audio.microphone().map_err(WireError::Failed)?;
+        let mic_bytes = self.audio.microphone()?;
         if !mic_bytes.is_empty() {
             (self.hooks.on_mic_level)(pcm16_rms_level(&mic_bytes));
         }
@@ -785,7 +790,7 @@ async fn stream_session<A, R, M, T>(
     audio: A,
     cancel: CancellationToken,
     hooks: StreamHooks<R, M, T>,
-) -> Result<(), String>
+) -> Result<(), VoiceSessionError>
 where
     A: CaptureAudio,
     R: Fn() + Send,
@@ -798,7 +803,7 @@ where
     };
     match run_moss_session(writer, reader, setup, cancel, None, handler).await {
         Ok(()) | Err(WireError::Cancelled) => Ok(()),
-        Err(WireError::Failed(err)) => Err(err),
+        Err(WireError::Failed(err)) => Err(VoiceSessionError::Wire(err)),
     }
 }
 
@@ -895,7 +900,7 @@ mod tests {
             transcribe_ready: false,
             live_ready: false,
         };
-        assert_eq!(choose_route(&neither).err().as_deref(), Some("no live key"));
+        assert_eq!(choose_route(&neither).err().map(|e| e.to_string()).as_deref(), Some("no live key"));
     }
 
     #[test]
@@ -989,21 +994,21 @@ mod tests {
         let (committed, partial) = agg.record(3, Ok("now".into()));
         assert_eq!(committed, "Check the logs");
         assert_eq!(partial, "now");
-        let (committed, partial) = agg.record(2, Err("timeout".into()));
+        let (committed, partial) = agg.record(2, Err(VoiceSessionError::Wire("timeout".into())));
         assert_eq!(committed, "Check the logs now");
         assert_eq!(partial, "");
         assert_eq!(agg.finish().unwrap(), "Check the logs now");
 
         // All chunks failing surfaces the error.
         let mut failed_all = ChunkAggregator::default();
-        failed_all.record(0, Err("network down".into()));
-        assert_eq!(failed_all.finish().unwrap_err(), "network down");
+        failed_all.record(0, Err(VoiceSessionError::Wire("network down".into())));
+        assert_eq!(failed_all.finish().unwrap_err().to_string(), "network down");
 
         // An empty silent chunk followed by a failing speech chunk still surfaces the error.
         let mut empty_then_fail = ChunkAggregator::default();
         empty_then_fail.record(0, Ok(String::new()));
-        empty_then_fail.record(1, Err("model rejected".into()));
-        assert_eq!(empty_then_fail.finish().unwrap_err(), "model rejected");
+        empty_then_fail.record(1, Err(VoiceSessionError::Wire("model rejected".into())));
+        assert_eq!(empty_then_fail.finish().unwrap_err().to_string(), "model rejected");
     }
 
     struct ScriptedCapture {
@@ -1020,11 +1025,11 @@ mod tests {
     }
 
     impl CaptureAudio for ScriptedCapture {
-        fn start(&mut self) -> Result<(), String> {
+        fn start(&mut self) -> Result<(), AudioDeviceError> {
             Ok(())
         }
 
-        fn microphone(&mut self) -> Result<Vec<u8>, String> {
+        fn microphone(&mut self) -> Result<Vec<u8>, AudioDeviceError> {
             if let Some(frame) = self.frames.pop_front() {
                 return Ok(frame);
             }
@@ -1211,7 +1216,7 @@ mod tests {
         let err = transcribe_chunk_with_retry(&non_retry, vec![0; 48], &CancellationToken::new(), 1)
             .await
             .unwrap_err();
-        assert_eq!(err, "missing key");
+        assert_eq!(err.to_string(), "missing key");
         assert_eq!(non_retry.0.load(Ordering::SeqCst), 1);
     }
 
@@ -1227,12 +1232,12 @@ mod tests {
     }
 
     impl CaptureAudio for SyntheticCapture {
-        fn start(&mut self) -> Result<(), String> {
+        fn start(&mut self) -> Result<(), AudioDeviceError> {
             self.started.store(true, Ordering::SeqCst);
             Ok(())
         }
 
-        fn microphone(&mut self) -> Result<Vec<u8>, String> {
+        fn microphone(&mut self) -> Result<Vec<u8>, AudioDeviceError> {
             if self.sent {
                 Ok(vec![])
             } else {

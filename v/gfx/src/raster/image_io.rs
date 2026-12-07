@@ -1,11 +1,59 @@
 //! Row-by-row SHA-256 pixel hashing (`sha2`), BT.709 limited-range NV12 -> RGBA conversion,
 //! PNG encoding/decoding (`png`), and `data:` URL decoding (`base64`).
 
-use std::fmt::Write as _;
+use std::fmt::{self, Write as _};
 use std::io::Cursor;
 
 use base64::Engine as _;
 use sha2::{Digest as _, Sha256};
+
+/// Errors returned when encoding or decoding PNG buffers.
+#[derive(Debug)]
+pub enum ImageIoError {
+    /// Width * height * 4 overflowed `usize`.
+    DimensionsOverflow,
+    /// Provided RGBA byte slice length does not match `width * height * 4`.
+    BufferLengthMismatch { actual: usize, width: u32, height: u32 },
+    /// Failed to write PNG header.
+    EncodeHeader(png::EncodingError),
+    /// Failed to write PNG image data.
+    EncodeWrite(png::EncodingError),
+    /// Failed to parse PNG header/metadata.
+    DecodeHeader(png::DecodingError),
+    /// PNG decoder output buffer size overflowed `usize`.
+    OutputBufferOverflow,
+    /// Failed to decode PNG frame data.
+    DecodeFrame(png::DecodingError),
+    /// Decoded PNG uses an unsupported color type.
+    UnsupportedColorType(png::ColorType),
+}
+
+impl fmt::Display for ImageIoError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::DimensionsOverflow => f.write_str("PNG dimensions overflow"),
+            Self::BufferLengthMismatch { actual, width, height } => {
+                write!(f, "PNG RGBA buffer length {actual} does not match {width}x{height}x4")
+            }
+            Self::EncodeHeader(err) => write!(f, "PNG header error: {err}"),
+            Self::EncodeWrite(err) => write!(f, "PNG write error: {err}"),
+            Self::DecodeHeader(err) => write!(f, "PNG decode error: {err}"),
+            Self::OutputBufferOverflow => f.write_str("PNG output buffer size overflow"),
+            Self::DecodeFrame(err) => write!(f, "PNG frame decode error: {err}"),
+            Self::UnsupportedColorType(color_type) => write!(f, "unsupported PNG color type: {color_type:?}"),
+        }
+    }
+}
+
+impl std::error::Error for ImageIoError {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            Self::EncodeHeader(err) | Self::EncodeWrite(err) => Some(err),
+            Self::DecodeHeader(err) | Self::DecodeFrame(err) => Some(err),
+            Self::DimensionsOverflow | Self::BufferLengthMismatch { .. } | Self::OutputBufferOverflow | Self::UnsupportedColorType(_) => None,
+        }
+    }
+}
 
 /// Formats a byte slice as lower-case hexadecimal (`shasum` style).
 pub fn hex_digest(bytes: &[u8]) -> String {
@@ -143,45 +191,49 @@ pub fn rgba_premul_to_straight_rgba(rgba: &[u8], w: usize, h: usize, row_bytes: 
 }
 
 /// Encodes premultiplied BGRA8 (with optional row padding) directly to PNG bytes.
-pub fn encode_png_bgra_premul(bgra: &[u8], w: u32, h: u32, row_bytes: usize) -> Result<Vec<u8>, String> {
+pub fn encode_png_bgra_premul(bgra: &[u8], w: u32, h: u32, row_bytes: usize) -> Result<Vec<u8>, ImageIoError> {
     let straight = bgra_premul_to_straight_rgba(bgra, w as usize, h as usize, row_bytes);
     encode_png_rgba(&straight, w, h)
 }
 
 /// Encodes premultiplied RGBA8 (with optional row padding) directly to PNG bytes.
-pub fn encode_png_rgba_premul(rgba: &[u8], w: u32, h: u32, row_bytes: usize) -> Result<Vec<u8>, String> {
+pub fn encode_png_rgba_premul(rgba: &[u8], w: u32, h: u32, row_bytes: usize) -> Result<Vec<u8>, ImageIoError> {
     let straight = rgba_premul_to_straight_rgba(rgba, w as usize, h as usize, row_bytes);
     encode_png_rgba(&straight, w, h)
 }
 
 /// Encodes tightly-packed straight RGBA8 pixels into PNG bytes in memory.
-pub fn encode_png_rgba(rgba: &[u8], w: u32, h: u32) -> Result<Vec<u8>, String> {
+pub fn encode_png_rgba(rgba: &[u8], w: u32, h: u32) -> Result<Vec<u8>, ImageIoError> {
     let expected = (w as usize)
         .checked_mul(h as usize)
         .and_then(|n| n.checked_mul(4))
-        .ok_or_else(|| "PNG dimensions overflow".to_string())?;
+        .ok_or(ImageIoError::DimensionsOverflow)?;
     if rgba.len() != expected {
-        return Err(format!("PNG RGBA buffer length {} does not match {}x{}x4", rgba.len(), w, h));
+        return Err(ImageIoError::BufferLengthMismatch {
+            actual: rgba.len(),
+            width: w,
+            height: h,
+        });
     }
     let mut buf = Vec::new();
     {
         let mut encoder = png::Encoder::new(&mut buf, w, h);
         encoder.set_color(png::ColorType::Rgba);
         encoder.set_depth(png::BitDepth::Eight);
-        let mut writer = encoder.write_header().map_err(|e| format!("PNG header error: {e}"))?;
-        writer.write_image_data(rgba).map_err(|e| format!("PNG write error: {e}"))?;
+        let mut writer = encoder.write_header().map_err(ImageIoError::EncodeHeader)?;
+        writer.write_image_data(rgba).map_err(ImageIoError::EncodeWrite)?;
     }
     Ok(buf)
 }
 
 /// Decodes a PNG buffer into 8-bit premultiplied RGBA pixels, top row first.
-pub fn decode_png_premul_rgba(bytes: &[u8]) -> Result<(u32, u32, Vec<u8>), String> {
+pub fn decode_png_premul_rgba(bytes: &[u8]) -> Result<(u32, u32, Vec<u8>), ImageIoError> {
     let mut decoder = png::Decoder::new(Cursor::new(bytes));
     decoder.set_transformations(png::Transformations::EXPAND | png::Transformations::ALPHA);
-    let mut reader = decoder.read_info().map_err(|e| format!("PNG decode error: {e}"))?;
-    let buf_size = reader.output_buffer_size().ok_or_else(|| "PNG output buffer size overflow".to_string())?;
+    let mut reader = decoder.read_info().map_err(ImageIoError::DecodeHeader)?;
+    let buf_size = reader.output_buffer_size().ok_or(ImageIoError::OutputBufferOverflow)?;
     let mut buf = vec![0u8; buf_size];
-    let info = reader.next_frame(&mut buf).map_err(|e| format!("PNG frame decode error: {e}"))?;
+    let info = reader.next_frame(&mut buf).map_err(ImageIoError::DecodeFrame)?;
     buf.truncate(info.buffer_size());
 
     let w = info.width;
@@ -224,7 +276,7 @@ pub fn decode_png_premul_rgba(bytes: &[u8]) -> Result<(u32, u32, Vec<u8>), Strin
             }
             out
         }
-        other => return Err(format!("unsupported PNG color type: {other:?}")),
+        other => return Err(ImageIoError::UnsupportedColorType(other)),
     };
     Ok((w, h, rgba))
 }

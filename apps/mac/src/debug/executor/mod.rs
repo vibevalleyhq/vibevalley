@@ -25,7 +25,7 @@ pub use inspect::{dump, step_unpainted_dioramas};
 /// captures return a pending handle so neither the GPUI thread nor Tokio blocks.
 pub(crate) enum GpuiExecResult {
     Ready(Result<Value, VdpError>),
-    PendingWebviewCapture(tokio::sync::oneshot::Receiver<Result<HostCapturedImage, String>>),
+    PendingWebviewCapture(tokio::sync::oneshot::Receiver<Result<HostCapturedImage, crate::platform::capture::CaptureError>>),
     #[cfg(feature = "shot")]
     PendingShellPng {
         image: image::RgbaImage,

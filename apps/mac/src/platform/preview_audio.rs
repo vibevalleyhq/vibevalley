@@ -1,8 +1,32 @@
 use std::{
     ffi::{c_char, c_int, c_void},
-    path::Path,
+    fmt,
+    path::{Path, PathBuf},
     sync::OnceLock,
 };
+
+#[derive(Debug)]
+pub enum PreviewAudioError {
+    FrameworkLoadFailed,
+    ClassUnavailable,
+    NonUtf8Path(PathBuf),
+    InitFailed { path: PathBuf, detail: String },
+    PrepareFailed(PathBuf),
+}
+
+impl fmt::Display for PreviewAudioError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::FrameworkLoadFailed => f.write_str("failed to load AVFoundation.framework"),
+            Self::ClassUnavailable => f.write_str("AVAudioPlayer Objective-C class unavailable"),
+            Self::NonUtf8Path(path) => write!(f, "non-UTF-8 audio path: {}", path.display()),
+            Self::InitFailed { path, detail } => write!(f, "AVAudioPlayer init failed for {}: {detail}", path.display()),
+            Self::PrepareFailed(path) => write!(f, "AVAudioPlayer could not prepare audio output for {}", path.display()),
+        }
+    }
+}
+
+impl std::error::Error for PreviewAudioError {}
 use v_core::sync::Mutex;
 
 use objc2::{
@@ -59,14 +83,14 @@ impl PreviewAudio {
     }
 
     /// Loads `wav_path` into a fresh `AVAudioPlayer` and prepares audio buffers for playback.
-    pub fn prepare(&self, wav_path: &Path) -> Result<(), String> {
+    pub fn prepare(&self, wav_path: &Path) -> Result<(), PreviewAudioError> {
         if !ensure_avfoundation_loaded() {
-            return Err("failed to load AVFoundation.framework".into());
+            return Err(PreviewAudioError::FrameworkLoadFailed);
         }
         let Some(cls) = AnyClass::get(c"AVAudioPlayer") else {
-            return Err("AVAudioPlayer Objective-C class unavailable".into());
+            return Err(PreviewAudioError::ClassUnavailable);
         };
-        let path_str = wav_path.to_str().ok_or_else(|| format!("non-UTF-8 audio path: {}", wav_path.display()))?;
+        let path_str = wav_path.to_str().ok_or_else(|| PreviewAudioError::NonUtf8Path(wav_path.to_path_buf()))?;
 
         let (muted, old_player) = {
             let mut guard = self.state.lock();
@@ -79,16 +103,16 @@ impl PreviewAudio {
             }
         }
 
-        let player = autoreleasepool(|_| -> Result<Retained<AnyObject>, String> {
+        let player = autoreleasepool(|_| -> Result<Retained<AnyObject>, PreviewAudioError> {
             let ns_path = NSString::from_str(path_str);
             let url = NSURL::fileURLWithPath(&ns_path);
 
             // SAFETY: `cls` is `AVAudioPlayer`; `alloc` returns `Allocated<AnyObject>`, consumed by `initWithContentsOfURL:error:`.
             let alloc: Allocated<AnyObject> = unsafe { msg_send![cls, alloc] };
             let init_result: Result<Retained<AnyObject>, Retained<NSError>> = unsafe { msg_send![alloc, initWithContentsOfURL: &*url, error: _] };
-            let player = init_result.map_err(|err| {
-                let desc = err.localizedDescription().to_string();
-                format!("AVAudioPlayer init failed for {}: {desc}", wav_path.display())
+            let player = init_result.map_err(|err| PreviewAudioError::InitFailed {
+                path: wav_path.to_path_buf(),
+                detail: err.localizedDescription().to_string(),
             })?;
 
             let volume: f32 = if muted { 0.0 } else { 1.0 };
@@ -98,7 +122,7 @@ impl PreviewAudio {
                 msg_send![&*player, prepareToPlay]
             };
             if !prepared {
-                return Err(format!("AVAudioPlayer could not prepare audio output for {}", wav_path.display()));
+                return Err(PreviewAudioError::PrepareFailed(wav_path.to_path_buf()));
             }
             Ok(player)
         })?;
@@ -199,8 +223,8 @@ impl PreviewAudio {
 }
 
 impl v_gpui::dolly::PreviewAudioPlayer for PreviewAudio {
-    fn prepare(&self, wav_path: &Path) -> Result<(), String> {
-        PreviewAudio::prepare(self, wav_path)
+    fn prepare(&self, wav_path: &Path) -> Result<(), v_gpui::dolly::DollySurfaceError> {
+        PreviewAudio::prepare(self, wav_path).map_err(|err| v_gpui::dolly::DollySurfaceError::Audio(err.to_string()))
     }
 
     fn play(&self, at_seconds: f64) {
@@ -295,7 +319,7 @@ mod tests {
         let err = audio
             .prepare(Path::new("/nonexistent/dolly-core-rs-missing.wav"))
             .expect_err("missing wav file must fail prepare cleanly");
-        assert!(!err.is_empty());
+        assert!(!err.to_string().is_empty());
         assert!(!audio.is_playing());
     }
 

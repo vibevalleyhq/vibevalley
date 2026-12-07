@@ -1,5 +1,38 @@
+use std::fmt;
 use std::path::PathBuf;
 use std::process::Stdio;
+
+#[derive(Debug)]
+pub enum IslandError {
+    Io(std::io::Error),
+    MissingStdinPipe,
+    MissingStdoutPipe,
+}
+
+impl fmt::Display for IslandError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Io(err) => write!(f, "{err}"),
+            Self::MissingStdinPipe => f.write_str("island stdin was not piped"),
+            Self::MissingStdoutPipe => f.write_str("island stdout was not piped"),
+        }
+    }
+}
+
+impl std::error::Error for IslandError {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            Self::Io(err) => Some(err),
+            _ => None,
+        }
+    }
+}
+
+impl From<std::io::Error> for IslandError {
+    fn from(err: std::io::Error) -> Self {
+        Self::Io(err)
+    }
+}
 
 use serde::Deserialize;
 use tokio::io::{AsyncBufReadExt, AsyncRead, AsyncWrite, AsyncWriteExt, BufReader};
@@ -86,11 +119,11 @@ fn send_glance_frame(frames: &watch::Sender<Option<String>>, glance: &Glance) {
 }
 
 impl Island {
-    pub fn start(initial_settings: IslandSettings) -> Result<Option<(Self, tokio::sync::mpsc::Receiver<String>)>, String> {
+    pub fn start(initial_settings: IslandSettings) -> Result<Option<(Self, tokio::sync::mpsc::Receiver<String>)>, IslandError> {
         if vibevalley_env::env::is_set("VIBEVALLEY_NO_ISLAND") {
             return Ok(None);
         }
-        let exe = std::env::current_exe().map_err(|e| e.to_string())?;
+        let exe = std::env::current_exe()?;
         let candidates = [
             vibevalley_env::env::var_os("VIBEVALLEY_ISLAND").map(PathBuf::from),
             exe.parent().map(|p| p.join("VibeValleyIsland")),
@@ -102,15 +135,10 @@ impl Island {
         let handle = v_core::rt::current_or_global_handle();
         let mut child = {
             let _guard = handle.enter();
-            Command::new(binary)
-                .stdin(Stdio::piped())
-                .stdout(Stdio::piped())
-                .kill_on_drop(true)
-                .spawn()
-                .map_err(|e| e.to_string())?
+            Command::new(binary).stdin(Stdio::piped()).stdout(Stdio::piped()).kill_on_drop(true).spawn()?
         };
-        let stdin = child.stdin.take().ok_or("island stdin was not piped")?;
-        let stdout = child.stdout.take().ok_or("island stdout was not piped")?;
+        let stdin = child.stdin.take().ok_or(IslandError::MissingStdinPipe)?;
+        let stdout = child.stdout.take().ok_or(IslandError::MissingStdoutPipe)?;
         let (frames, incoming) = watch::channel(None::<String>);
         let (settings, _) = watch::channel(initial_settings);
         let cancel = CancellationToken::new();

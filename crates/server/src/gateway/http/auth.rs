@@ -57,6 +57,16 @@ fn query_token(uri: &Uri) -> Option<String> {
     Query::<TokenQuery>::try_from_uri(uri).ok().and_then(|Query(q)| q.token)
 }
 
+pub(super) fn request_trace_id(headers: &HeaderMap) -> String {
+    headers
+        .get("x-trace-id")
+        .and_then(|v| v.to_str().ok())
+        .map(str::trim)
+        .filter(|v| vibevalley_protocol::is_valid_trace_id(v))
+        .map(str::to_owned)
+        .unwrap_or_else(vibevalley_protocol::new_trace_id)
+}
+
 fn http_caller_context(headers: &HeaderMap, principal: CallerPrincipal) -> CallerContext {
     let is_cli = headers
         .get("x-vibevalley-client")
@@ -75,7 +85,7 @@ fn http_caller_context(headers: &HeaderMap, principal: CallerPrincipal) -> Calle
             kind,
             label: label.into(),
         }),
-        trace_id: vibevalley_protocol::new_trace_id(),
+        trace_id: request_trace_id(headers),
     }
 }
 
@@ -121,7 +131,7 @@ async fn authenticate_parts(state: &HttpState, parts: &Parts, allow_signed_query
                 kind: ClientKind::RemoteDevice,
                 label: identity.name,
             }),
-            trace_id: vibevalley_protocol::new_trace_id(),
+            trace_id: request_trace_id(&parts.headers),
         });
     }
     if allow_signed_query {
@@ -156,7 +166,7 @@ async fn authenticate_parts(state: &HttpState, parts: &Parts, allow_signed_query
                     kind: ClientKind::RemoteDevice,
                     label: identity.name,
                 }),
-                trace_id: vibevalley_protocol::new_trace_id(),
+                trace_id: request_trace_id(&parts.headers),
             });
         }
     }
@@ -169,7 +179,7 @@ async fn authenticate_parts(state: &HttpState, parts: &Parts, allow_signed_query
                 kind: ClientKind::RemoteDevice,
                 label: "Remote pairing".into(),
             }),
-            trace_id: vibevalley_protocol::new_trace_id(),
+            trace_id: request_trace_id(&parts.headers),
         });
     }
     if !state.is_remote && from_the_farm(&parts.headers) && normalized_path == "/api/v1/server/health/get" {
@@ -178,8 +188,8 @@ async fn authenticate_parts(state: &HttpState, parts: &Parts, allow_signed_query
     Err(ApiError::new(BizCode::Forbidden, "forbidden"))
 }
 
-fn traced_error_envelope(err: ApiError) -> HttpEnvelope {
-    HttpEnvelope(Envelope::failure(&err).with_trace_id(vibevalley_protocol::new_trace_id()))
+fn traced_error_envelope(err: ApiError, headers: &HeaderMap) -> HttpEnvelope {
+    HttpEnvelope(Envelope::failure(&err).with_trace_id(request_trace_id(headers)))
 }
 
 async fn authenticate_client_parts(state: &HttpState, parts: &Parts, allow_signed_query: bool) -> Result<CallerContext, ApiError> {
@@ -196,7 +206,10 @@ impl FromRequestParts<HttpState> for Authenticated {
     type Rejection = HttpEnvelope;
 
     async fn from_request_parts(parts: &mut Parts, state: &HttpState) -> Result<Self, Self::Rejection> {
-        authenticate_parts(state, parts, false).await.map(Self).map_err(traced_error_envelope)
+        authenticate_parts(state, parts, false)
+            .await
+            .map(Self)
+            .map_err(|err| traced_error_envelope(err, &parts.headers))
     }
 }
 
@@ -208,7 +221,10 @@ impl FromRequestParts<HttpState> for AuthenticatedQuery {
     type Rejection = HttpEnvelope;
 
     async fn from_request_parts(parts: &mut Parts, state: &HttpState) -> Result<Self, Self::Rejection> {
-        authenticate_parts(state, parts, true).await.map(Self).map_err(traced_error_envelope)
+        authenticate_parts(state, parts, true)
+            .await
+            .map(Self)
+            .map_err(|err| traced_error_envelope(err, &parts.headers))
     }
 }
 
@@ -219,7 +235,10 @@ impl FromRequestParts<HttpState> for ClientAuth {
     type Rejection = HttpEnvelope;
 
     async fn from_request_parts(parts: &mut Parts, state: &HttpState) -> Result<Self, Self::Rejection> {
-        authenticate_client_parts(state, parts, false).await.map(Self).map_err(traced_error_envelope)
+        authenticate_client_parts(state, parts, false)
+            .await
+            .map(Self)
+            .map_err(|err| traced_error_envelope(err, &parts.headers))
     }
 }
 
@@ -230,7 +249,10 @@ impl FromRequestParts<HttpState> for ClientQueryAuth {
     type Rejection = HttpEnvelope;
 
     async fn from_request_parts(parts: &mut Parts, state: &HttpState) -> Result<Self, Self::Rejection> {
-        authenticate_client_parts(state, parts, true).await.map(Self).map_err(traced_error_envelope)
+        authenticate_client_parts(state, parts, true)
+            .await
+            .map(Self)
+            .map_err(|err| traced_error_envelope(err, &parts.headers))
     }
 }
 

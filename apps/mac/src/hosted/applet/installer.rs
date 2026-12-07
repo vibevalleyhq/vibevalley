@@ -1,14 +1,107 @@
 //! Pure-Rust macOS `.app` bundle and `.icns` icon generator for note applets.
 
 use std::ffi::OsStr;
+use std::fmt;
 use std::os::unix::fs::PermissionsExt as _;
 use std::path::{Path, PathBuf};
+use std::process::ExitStatus;
 
 use image::{ImageEncoder as _, Rgba, RgbaImage};
 use vibevalley_protocol::NoteType;
 
 use super::{AppletInfo, AppletInstallRequest, AppletOpenResult, AppletRemoveResult, apps_dir};
 use crate::platform::env::{PlistDict, xml_escape};
+use crate::platform::host::HostFileError;
+
+#[derive(Debug)]
+pub enum AppletError {
+    ShimNotFound,
+    ShimMissing(PathBuf),
+    EmptyNoteId,
+    IconEncode(image::ImageError),
+    IconSizeOverflow(&'static str),
+    BundleOutsideRoot {
+        root: PathBuf,
+        path: PathBuf,
+    },
+    NonAppBundle(PathBuf),
+    ForeignBundleIdentifier(String),
+    Io(std::io::Error),
+    PathIo {
+        action: &'static str,
+        path: PathBuf,
+        source: std::io::Error,
+    },
+    LabeledIo {
+        action: &'static str,
+        source: std::io::Error,
+    },
+    CodesignFailed {
+        path: PathBuf,
+        status: ExitStatus,
+    },
+    NotInstalled(String),
+    HostOpen(HostFileError),
+    NoteRpc(String),
+    EmptyNotePayload,
+    DecodeNote(serde_json::Error),
+    AttachCancelled,
+}
+
+impl fmt::Display for AppletError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::ShimNotFound => f.write_str("VibeValleyShim binary not found (checked VIBEVALLEY_SHIM_BIN, app bundle sibling, and apps/shim/.build)"),
+            Self::ShimMissing(path) => write!(f, "VibeValleyShim binary missing: {}", path.display()),
+            Self::EmptyNoteId => f.write_str("noteId cannot be empty"),
+            Self::IconEncode(err) => write!(f, "encode applet icon png: {err}"),
+            Self::IconSizeOverflow(what) => f.write_str(what),
+            Self::BundleOutsideRoot { root, path } => write!(f, "refusing to delete bundle outside {}: {}", root.display(), path.display()),
+            Self::NonAppBundle(path) => write!(f, "refusing to delete non-.app path: {}", path.display()),
+            Self::ForeignBundleIdentifier(id) => write!(f, "refusing to uninstall bundle without {BUNDLE_ID_PREFIX} identifier: {id:?}"),
+            Self::Io(err) => write!(f, "{err}"),
+            Self::PathIo { action, path, source } => write!(f, "{action} {}: {source}", path.display()),
+            Self::LabeledIo { action, source } => write!(f, "{action}: {source}"),
+            Self::CodesignFailed { path, status } => write!(f, "codesign {} failed with {status}", path.display()),
+            Self::NotInstalled(note_id) => write!(f, "applet for note {note_id} is not installed"),
+            Self::HostOpen(err) => write!(f, "{err}"),
+            Self::NoteRpc(msg) => f.write_str(msg),
+            Self::EmptyNotePayload => f.write_str("note.get returned empty payload"),
+            Self::DecodeNote(err) => write!(f, "decode note.get: {err}"),
+            Self::AttachCancelled => f.write_str("attach cancelled"),
+        }
+    }
+}
+
+impl std::error::Error for AppletError {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            Self::IconEncode(err) => Some(err),
+            Self::Io(err) | Self::PathIo { source: err, .. } | Self::LabeledIo { source: err, .. } => Some(err),
+            Self::HostOpen(err) => Some(err),
+            Self::DecodeNote(err) => Some(err),
+            _ => None,
+        }
+    }
+}
+
+impl From<std::io::Error> for AppletError {
+    fn from(err: std::io::Error) -> Self {
+        Self::Io(err)
+    }
+}
+
+impl From<serde_json::Error> for AppletError {
+    fn from(err: serde_json::Error) -> Self {
+        Self::DecodeNote(err)
+    }
+}
+
+impl From<HostFileError> for AppletError {
+    fn from(err: HostFileError) -> Self {
+        Self::HostOpen(err)
+    }
+}
 
 pub const BUNDLE_ID_PREFIX: &str = "dev.vibevalley.applet.";
 const SHIM_EXECUTABLE_NAME: &str = "VibeValleyShim";
@@ -54,7 +147,7 @@ pub fn sanitize_app_name(raw: &str) -> String {
     }
 }
 
-pub fn resolve_shim_binary() -> Result<PathBuf, String> {
+pub fn resolve_shim_binary() -> Result<PathBuf, AppletError> {
     let exe = std::env::current_exe().ok();
     resolve_shim_binary_from(
         vibevalley_env::env::var_os("VIBEVALLEY_SHIM_BIN").as_deref(),
@@ -63,7 +156,7 @@ pub fn resolve_shim_binary() -> Result<PathBuf, String> {
     )
 }
 
-pub(crate) fn resolve_shim_binary_from(env_bin: Option<&OsStr>, current_exe: Option<&Path>, manifest_dir: &Path) -> Result<PathBuf, String> {
+pub(crate) fn resolve_shim_binary_from(env_bin: Option<&OsStr>, current_exe: Option<&Path>, manifest_dir: &Path) -> Result<PathBuf, AppletError> {
     let apps_root = manifest_dir.parent();
     let candidates = [
         env_bin.filter(|v| !v.is_empty()).map(PathBuf::from),
@@ -71,11 +164,7 @@ pub(crate) fn resolve_shim_binary_from(env_bin: Option<&OsStr>, current_exe: Opt
         apps_root.map(|apps| apps.join("shim/.build/release").join(SHIM_EXECUTABLE_NAME)),
         apps_root.map(|apps| apps.join("shim/.build/debug").join(SHIM_EXECUTABLE_NAME)),
     ];
-    candidates
-        .into_iter()
-        .flatten()
-        .find(|p| p.is_file())
-        .ok_or_else(|| "VibeValleyShim binary not found (checked VIBEVALLEY_SHIM_BIN, app bundle sibling, and apps/shim/.build)".to_string())
+    candidates.into_iter().flatten().find(|p| p.is_file()).ok_or(AppletError::ShimNotFound)
 }
 
 pub fn host_app_path() -> PathBuf {
@@ -224,15 +313,15 @@ pub fn render_tile_rgba(note_type: &str) -> RgbaImage {
     img
 }
 
-pub fn encode_icns(image: &RgbaImage) -> Result<Vec<u8>, String> {
+pub fn encode_icns(image: &RgbaImage) -> Result<Vec<u8>, AppletError> {
     let mut png = Vec::new();
     let encoder = image::codecs::png::PngEncoder::new(&mut png);
     encoder
         .write_image(image.as_raw(), image.width(), image.height(), image::ExtendedColorType::Rgba8)
-        .map_err(|e| format!("encode applet icon png: {e}"))?;
+        .map_err(AppletError::IconEncode)?;
 
-    let chunk_len = u32::try_from(8 + png.len()).map_err(|_| "icon PNG exceeds u32 chunk limit")?;
-    let total_len = u32::try_from(8 + 8 + png.len()).map_err(|_| "icon ICNS exceeds u32 total limit")?;
+    let chunk_len = u32::try_from(8 + png.len()).map_err(|_| AppletError::IconSizeOverflow("icon PNG exceeds u32 chunk limit"))?;
+    let total_len = u32::try_from(8 + 8 + png.len()).map_err(|_| AppletError::IconSizeOverflow("icon ICNS exceeds u32 total limit"))?;
     let mut out = Vec::with_capacity(total_len as usize);
     out.extend_from_slice(b"icns");
     out.extend_from_slice(&total_len.to_be_bytes());
@@ -242,7 +331,7 @@ pub fn encode_icns(image: &RgbaImage) -> Result<Vec<u8>, String> {
     Ok(out)
 }
 
-pub fn build_icns(note_type: &str) -> Result<Vec<u8>, String> {
+pub fn build_icns(note_type: &str) -> Result<Vec<u8>, AppletError> {
     let img = render_tile_rgba(note_type);
     encode_icns(&img)
 }
@@ -337,33 +426,44 @@ fn read_bundle_info(bundle_path: &Path) -> Option<AppletInfo> {
     })
 }
 
-fn verify_safe_applet_bundle(apps_root: &Path, bundle_path: &Path) -> Result<(), String> {
+fn verify_safe_applet_bundle(apps_root: &Path, bundle_path: &Path) -> Result<(), AppletError> {
     if bundle_path.parent() != Some(apps_root) {
-        return Err(format!("refusing to delete bundle outside {}: {}", apps_root.display(), bundle_path.display()));
+        return Err(AppletError::BundleOutsideRoot {
+            root: apps_root.to_path_buf(),
+            path: bundle_path.to_path_buf(),
+        });
     }
     let is_app = bundle_path.extension().is_some_and(|ext| ext.eq_ignore_ascii_case("app"));
     if !is_app {
-        return Err(format!("refusing to delete non-.app path: {}", bundle_path.display()));
+        return Err(AppletError::NonAppBundle(bundle_path.to_path_buf()));
     }
     let plist_path = bundle_path.join("Contents/Info.plist");
-    let raw = std::fs::read_to_string(&plist_path).map_err(|e| format!("read {}: {e}", plist_path.display()))?;
+    let raw = std::fs::read_to_string(&plist_path).map_err(|source| AppletError::PathIo {
+        action: "read",
+        path: plist_path.clone(),
+        source,
+    })?;
     let fields = PlistDict::parse(&raw);
     let bundle_id = fields.string("CFBundleIdentifier").unwrap_or_default();
     if !bundle_id.starts_with(BUNDLE_ID_PREFIX) {
-        return Err(format!("refusing to uninstall bundle without {BUNDLE_ID_PREFIX} identifier: {bundle_id:?}"));
+        return Err(AppletError::ForeignBundleIdentifier(bundle_id.to_owned()));
     }
     Ok(())
 }
 
-pub fn list_installed() -> Result<Vec<AppletInfo>, String> {
+pub fn list_installed() -> Result<Vec<AppletInfo>, AppletError> {
     list_installed_in(&apps_dir())
 }
 
-pub(crate) fn list_installed_in(apps_root: &Path) -> Result<Vec<AppletInfo>, String> {
+pub(crate) fn list_installed_in(apps_root: &Path) -> Result<Vec<AppletInfo>, AppletError> {
     if !apps_root.exists() {
         return Ok(Vec::new());
     }
-    let entries = std::fs::read_dir(apps_root).map_err(|e| format!("read {}: {e}", apps_root.display()))?;
+    let entries = std::fs::read_dir(apps_root).map_err(|source| AppletError::PathIo {
+        action: "read",
+        path: apps_root.to_path_buf(),
+        source,
+    })?;
     let mut out = Vec::new();
     for entry in entries.flatten() {
         let path = entry.path();
@@ -378,7 +478,7 @@ pub(crate) fn list_installed_in(apps_root: &Path) -> Result<Vec<AppletInfo>, Str
     Ok(out)
 }
 
-pub fn install(req: &AppletInstallRequest) -> Result<AppletInfo, String> {
+pub fn install(req: &AppletInstallRequest) -> Result<AppletInfo, AppletError> {
     let shim_bin = resolve_shim_binary()?;
     let apps_root = apps_dir();
     let server_home = crate::hosted::server_home();
@@ -395,14 +495,18 @@ pub(crate) fn install_in(
     host_app: &Path,
     req: &AppletInstallRequest,
     register_launch_services: bool,
-) -> Result<AppletInfo, String> {
+) -> Result<AppletInfo, AppletError> {
     if req.note_id.trim().is_empty() {
-        return Err("noteId cannot be empty".to_string());
+        return Err(AppletError::EmptyNoteId);
     }
     if !shim_bin.is_file() {
-        return Err(format!("VibeValleyShim binary missing: {}", shim_bin.display()));
+        return Err(AppletError::ShimMissing(shim_bin.to_path_buf()));
     }
-    std::fs::create_dir_all(apps_root).map_err(|e| format!("create {}: {e}", apps_root.display()))?;
+    std::fs::create_dir_all(apps_root).map_err(|source| AppletError::PathIo {
+        action: "create",
+        path: apps_root.to_path_buf(),
+        source,
+    })?;
 
     let app_name = sanitize_app_name(&req.app_name);
     let bundle_id = bundle_id_for(&req.note_id);
@@ -414,7 +518,11 @@ pub(crate) fn install_in(
             let old_path = PathBuf::from(&existing.bundle_path);
             if old_path != bundle_path {
                 verify_safe_applet_bundle(apps_root, &old_path)?;
-                std::fs::remove_dir_all(&old_path).map_err(|e| format!("remove old bundle {}: {e}", old_path.display()))?;
+                std::fs::remove_dir_all(&old_path).map_err(|source| AppletError::PathIo {
+                    action: "remove old bundle",
+                    path: old_path.clone(),
+                    source,
+                })?;
             }
         }
     }
@@ -422,22 +530,42 @@ pub(crate) fn install_in(
     if bundle_path.exists() {
         // Never overwrite an unrelated .app bundle that happens to share the display name.
         verify_safe_applet_bundle(apps_root, &bundle_path)?;
-        std::fs::remove_dir_all(&bundle_path).map_err(|e| format!("replace {}: {e}", bundle_path.display()))?;
+        std::fs::remove_dir_all(&bundle_path).map_err(|source| AppletError::PathIo {
+            action: "replace",
+            path: bundle_path.clone(),
+            source,
+        })?;
     }
 
     let macos_dir = bundle_path.join("Contents/MacOS");
     let resources_dir = bundle_path.join("Contents/Resources");
-    std::fs::create_dir_all(&macos_dir).map_err(|e| format!("create {}: {e}", macos_dir.display()))?;
-    std::fs::create_dir_all(&resources_dir).map_err(|e| format!("create {}: {e}", resources_dir.display()))?;
+    std::fs::create_dir_all(&macos_dir).map_err(|source| AppletError::PathIo {
+        action: "create",
+        path: macos_dir.clone(),
+        source,
+    })?;
+    std::fs::create_dir_all(&resources_dir).map_err(|source| AppletError::PathIo {
+        action: "create",
+        path: resources_dir.clone(),
+        source,
+    })?;
 
     let dst_shim = macos_dir.join(SHIM_EXECUTABLE_NAME);
-    std::fs::copy(shim_bin, &dst_shim).map_err(|e| format!("copy shim to {}: {e}", dst_shim.display()))?;
-    let mut perms = std::fs::metadata(&dst_shim).map_err(|e| e.to_string())?.permissions();
+    std::fs::copy(shim_bin, &dst_shim).map_err(|source| AppletError::PathIo {
+        action: "copy shim to",
+        path: dst_shim.clone(),
+        source,
+    })?;
+    let mut perms = std::fs::metadata(&dst_shim)?.permissions();
     perms.set_mode(0o755);
-    std::fs::set_permissions(&dst_shim, perms).map_err(|e| format!("chmod {}: {e}", dst_shim.display()))?;
+    std::fs::set_permissions(&dst_shim, perms).map_err(|source| AppletError::PathIo {
+        action: "chmod",
+        path: dst_shim.clone(),
+        source,
+    })?;
 
     let icns = build_icns(&req.note_type)?;
-    std::fs::write(resources_dir.join(ICON_FILE_NAME), icns).map_err(|e| format!("write icon: {e}"))?;
+    std::fs::write(resources_dir.join(ICON_FILE_NAME), icns).map_err(|source| AppletError::LabeledIo { action: "write icon", source })?;
 
     let plist = build_info_plist(&InfoPlistParams {
         bundle_id: &bundle_id,
@@ -449,15 +577,22 @@ pub(crate) fn install_in(
         host_app_path: host_app,
         always_on_top: req.always_on_top,
     });
-    std::fs::write(bundle_path.join("Contents/Info.plist"), plist).map_err(|e| format!("write Info.plist: {e}"))?;
+    std::fs::write(bundle_path.join("Contents/Info.plist"), plist).map_err(|source| AppletError::LabeledIo {
+        action: "write Info.plist",
+        source,
+    })?;
 
     let status = std::process::Command::new("codesign")
         .args(["--force", "--sign", "-"])
         .arg(&bundle_path)
         .status()
-        .map_err(|e| format!("codesign {}: {e}", bundle_path.display()))?;
+        .map_err(|source| AppletError::PathIo {
+            action: "codesign",
+            path: bundle_path.clone(),
+            source,
+        })?;
     if !status.success() {
-        return Err(format!("codesign {} failed with {status}", bundle_path.display()));
+        return Err(AppletError::CodesignFailed { path: bundle_path, status });
     }
 
     if register_launch_services && Path::new(LSREGISTER_PATH).is_file() {
@@ -475,18 +610,22 @@ pub(crate) fn install_in(
     })
 }
 
-pub fn uninstall(note_id: &str) -> Result<AppletRemoveResult, String> {
+pub fn uninstall(note_id: &str) -> Result<AppletRemoveResult, AppletError> {
     uninstall_in(&apps_dir(), note_id)
 }
 
-pub(crate) fn uninstall_in(apps_root: &Path, note_id: &str) -> Result<AppletRemoveResult, String> {
+pub(crate) fn uninstall_in(apps_root: &Path, note_id: &str) -> Result<AppletRemoveResult, AppletError> {
     if !apps_root.exists() {
         return Ok(AppletRemoveResult {
             removed: false,
             bundle_path: None,
         });
     }
-    let entries = std::fs::read_dir(apps_root).map_err(|e| format!("read {}: {e}", apps_root.display()))?;
+    let entries = std::fs::read_dir(apps_root).map_err(|source| AppletError::PathIo {
+        action: "read",
+        path: apps_root.to_path_buf(),
+        source,
+    })?;
     let mut removed_path = None;
     for entry in entries.flatten() {
         let path = entry.path();
@@ -500,7 +639,11 @@ pub(crate) fn uninstall_in(apps_root: &Path, note_id: &str) -> Result<AppletRemo
         let fields = PlistDict::parse(&raw);
         if fields.string("VVNoteId") == Some(note_id) {
             verify_safe_applet_bundle(apps_root, &path)?;
-            std::fs::remove_dir_all(&path).map_err(|e| format!("remove {}: {e}", path.display()))?;
+            std::fs::remove_dir_all(&path).map_err(|source| AppletError::PathIo {
+                action: "remove",
+                path: path.clone(),
+                source,
+            })?;
             removed_path = Some(path.to_string_lossy().into_owned());
         }
     }
@@ -510,15 +653,15 @@ pub(crate) fn uninstall_in(apps_root: &Path, note_id: &str) -> Result<AppletRemo
     })
 }
 
-pub fn open_installed(note_id: &str) -> Result<AppletOpenResult, String> {
+pub fn open_installed(note_id: &str) -> Result<AppletOpenResult, AppletError> {
     open_installed_in(&apps_dir(), note_id)
 }
 
-pub(crate) fn open_installed_in(apps_root: &Path, note_id: &str) -> Result<AppletOpenResult, String> {
+pub(crate) fn open_installed_in(apps_root: &Path, note_id: &str) -> Result<AppletOpenResult, AppletError> {
     let found = list_installed_in(apps_root)?
         .into_iter()
         .find(|info| info.note_id == note_id)
-        .ok_or_else(|| format!("applet for note {note_id} is not installed"))?;
+        .ok_or_else(|| AppletError::NotInstalled(note_id.to_owned()))?;
     crate::platform::host::open(Path::new(&found.bundle_path))?;
     Ok(AppletOpenResult {
         opened: true,
@@ -694,7 +837,7 @@ mod tests {
         std::fs::write(foreign_app.join("Contents/Info.plist"), foreign_plist).unwrap();
 
         let err = uninstall_in(&apps_root, "art-foreign").unwrap_err();
-        assert!(err.contains("refusing to uninstall"), "unexpected error: {err}");
+        assert!(err.to_string().contains("refusing to uninstall"), "unexpected error: {err}");
         assert!(foreign_app.exists(), "foreign app bundle must never be deleted");
     }
 }

@@ -3,6 +3,8 @@ use std::time::Duration;
 
 use v_core::fs::RootedPath;
 
+use super::ToolError;
+
 /// Where coding tools work and what their shell sees.
 #[derive(Debug, Clone)]
 pub struct Workspace {
@@ -29,7 +31,7 @@ impl Workspace {
     }
 
     /// Resolves `path` while keeping file tools confined to `self.cwd` unless `allow_outside` is enabled.
-    pub fn resolve_confined(&self, path: &str) -> Result<PathBuf, String> {
+    pub fn resolve_confined(&self, path: &str) -> Result<PathBuf, ToolError> {
         let trimmed = path.trim();
         if trimmed.is_empty() || trimmed == "." {
             return Ok(self.cwd.clone());
@@ -37,25 +39,28 @@ impl Workspace {
         if self.allow_outside {
             return Ok(self.resolve(trimmed));
         }
-        let root = RootedPath::new(&self.cwd).map_err(|e| format!("workspace root error: {e}"))?;
+        let root = RootedPath::new(&self.cwd).map_err(ToolError::WorkspaceRoot)?;
         let candidate = Path::new(trimmed);
         if candidate.is_absolute() {
             let rel = candidate
                 .strip_prefix(root.root())
                 .or_else(|_| candidate.strip_prefix(&self.cwd))
-                .map_err(|_| format!("path '{trimmed}' is outside workspace '{}'", self.cwd.display()))?;
+                .map_err(|_| ToolError::permission_denied(format!("path '{trimmed}' is outside workspace '{}'", self.cwd.display())))?;
             if rel.as_os_str().is_empty() {
                 return Ok(root.into_path_buf());
             }
-            let rel_str = rel.to_str().ok_or_else(|| format!("invalid UTF-8 path '{trimmed}'"))?;
-            return root
-                .join_str(rel_str)
-                .map(RootedPath::into_path_buf)
-                .map_err(|e| format!("path '{trimmed}' rejected: {e}"));
+            let rel_str = rel
+                .to_str()
+                .ok_or_else(|| ToolError::invalid_input(format!("invalid UTF-8 path '{trimmed}'")))?;
+            return root.join_str(rel_str).map(RootedPath::into_path_buf).map_err(|source| ToolError::PathRejected {
+                path: trimmed.to_owned(),
+                source,
+            });
         }
-        root.join_str(trimmed)
-            .map(RootedPath::into_path_buf)
-            .map_err(|e| format!("path '{trimmed}' rejected: {e}"))
+        root.join_str(trimmed).map(RootedPath::into_path_buf).map_err(|source| ToolError::PathRejected {
+            path: trimmed.to_owned(),
+            source,
+        })
     }
 }
 

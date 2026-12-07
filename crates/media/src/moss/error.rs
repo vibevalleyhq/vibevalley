@@ -102,7 +102,7 @@ impl ErrorCode {
 
 /// A non-2xx MOSS answer.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct ApiError {
+pub struct MossApiError {
     pub status: u16,
     pub code: ErrorCode,
     pub message: String,
@@ -129,7 +129,7 @@ struct Detail {
 /// Longest vendor error message kept; the rest is noise and may echo request content.
 const MESSAGE_CHARS: usize = 500;
 
-impl ApiError {
+impl MossApiError {
     pub fn from_response(status: u16, body: &[u8]) -> Self {
         let detail = serde_json::from_slice::<Envelope>(body).ok().and_then(|e| e.error);
         let (code, message, param) = match detail {
@@ -166,7 +166,7 @@ impl ApiError {
     }
 }
 
-impl fmt::Display for ApiError {
+impl fmt::Display for MossApiError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(f, "HTTP {} {}", self.status, self.code)?;
         if !self.message.is_empty() {
@@ -239,7 +239,7 @@ impl Limit {
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
     #[error("MOSS refused the request: {0}")]
-    Api(ApiError),
+    Api(MossApiError),
     #[error("MOSS request failed: {0}")]
     Network(String),
     #[error("MOSS request timed out")]
@@ -397,21 +397,21 @@ mod tests {
 
     #[test]
     fn the_envelope_code_wins_then_its_type_then_the_status() {
-        let e = ApiError::from_response(404, br#"{"error":{"code":"voice_not_found","type":"not_found_error","message":"no"}}"#);
+        let e = MossApiError::from_response(404, br#"{"error":{"code":"voice_not_found","type":"not_found_error","message":"no"}}"#);
         assert_eq!((e.code, e.message.as_str()), (ErrorCode::VoiceNotFound, "no"));
-        let e = ApiError::from_response(402, br#"{"error":{"type":"billing_error"}}"#);
+        let e = MossApiError::from_response(402, br#"{"error":{"type":"billing_error"}}"#);
         assert_eq!(e.code, ErrorCode::InsufficientCredits);
-        let e = ApiError::from_response(503, b"<html>gateway</html>");
+        let e = MossApiError::from_response(503, b"<html>gateway</html>");
         assert_eq!(e.code, ErrorCode::Service);
         assert!(e.retryable());
-        let e = ApiError::from_response(400, br#"{"error":{"code":"brand_new_code"}}"#);
+        let e = MossApiError::from_response(400, br#"{"error":{"code":"brand_new_code"}}"#);
         assert_eq!(e.code, ErrorCode::Unknown("brand_new_code".into()));
         assert!(!e.retryable());
     }
 
     #[test]
     fn a_refused_key_is_not_retryable() {
-        let e = ApiError::from_response(401, b"{}");
+        let e = MossApiError::from_response(401, b"{}");
         assert!(e.rejects_key() && !e.retryable());
     }
 }

@@ -1,8 +1,49 @@
 //! Native GPUI startup failure overlay, live startup log viewer, and
 //! safe SQLite database backup-and-reset recovery flow.
 
+use std::fmt;
 use std::path::{Path, PathBuf};
+use std::process::ExitStatus;
 use std::time::Duration;
+
+#[derive(Debug)]
+pub enum StartupResetError {
+    HomeNotFound(PathBuf),
+    PathIo {
+        action: &'static str,
+        path: PathBuf,
+        source: std::io::Error,
+    },
+    Launch {
+        bundle: PathBuf,
+        source: v_core::process::ProcessError,
+    },
+    LaunchExit {
+        bundle: PathBuf,
+        status: ExitStatus,
+    },
+}
+
+impl fmt::Display for StartupResetError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::HomeNotFound(path) => write!(f, "home directory not found: {}", path.display()),
+            Self::PathIo { action, path, source } => write!(f, "{action} {}: {source}", path.display()),
+            Self::Launch { bundle, source } => write!(f, "launch {}: {source}", bundle.display()),
+            Self::LaunchExit { bundle, status } => write!(f, "open {} exited with {status}", bundle.display()),
+        }
+    }
+}
+
+impl std::error::Error for StartupResetError {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            Self::PathIo { source, .. } => Some(source),
+            Self::Launch { source, .. } => Some(source),
+            _ => None,
+        }
+    }
+}
 
 use gpui::{
     AnyElement, ClipboardItem, Context, InteractiveElement as _, IntoElement, MouseButton, ParentElement as _, StatefulInteractiveElement as _, Styled as _,
@@ -47,7 +88,7 @@ fn next_archive_path(target: &Path, default_name: &str, stamp: &str) -> PathBuf 
     target.with_file_name(format!("{file_name}.bak-{stamp}-{}", std::process::id()))
 }
 
-fn move_sidecar_if_present(db_path: &Path, backup_path: &Path, suffix: &str) -> Result<(), String> {
+fn move_sidecar_if_present(db_path: &Path, backup_path: &Path, suffix: &str) -> Result<(), StartupResetError> {
     let mut src_os = db_path.as_os_str().to_os_string();
     src_os.push(suffix);
     let src = PathBuf::from(src_os);
@@ -57,7 +98,11 @@ fn move_sidecar_if_present(db_path: &Path, backup_path: &Path, suffix: &str) -> 
     let mut dst_os = backup_path.as_os_str().to_os_string();
     dst_os.push(suffix);
     let dst = PathBuf::from(dst_os);
-    std::fs::rename(&src, &dst).map_err(|e| format!("rename {}: {e}", src.display()))
+    std::fs::rename(&src, &dst).map_err(|source| StartupResetError::PathIo {
+        action: "rename",
+        path: src,
+        source,
+    })
 }
 
 /// Archives the entire `home_dir` (database, note directories, attachments, and runtime data)
@@ -66,9 +111,9 @@ fn move_sidecar_if_present(db_path: &Path, backup_path: &Path, suffix: &str) -> 
 ///
 /// If `db_path` points to a custom SQLite path outside `home_dir`, that database (and its
 /// `-wal`/`-shm` sidecars) is also moved into the archive directory.
-pub fn archive_home_for_reset(db_path: &Path, home_dir: &Path) -> Result<PathBuf, String> {
+pub fn archive_home_for_reset(db_path: &Path, home_dir: &Path) -> Result<PathBuf, StartupResetError> {
     if !home_dir.exists() {
-        return Err(format!("home directory not found: {}", home_dir.display()));
+        return Err(StartupResetError::HomeNotFound(home_dir.to_path_buf()));
     }
     let server_file = home_dir.join(vibevalley_env::home::SERVER_FILE);
     if server_file.exists() && vibevalley_env::home::announced(home_dir).is_none() {
@@ -79,14 +124,26 @@ pub fn archive_home_for_reset(db_path: &Path, home_dir: &Path) -> Result<PathBuf
     let stamp = now.strftime("%Y%m%d-%H%M%S").to_string();
     let archive_path = next_archive_path(home_dir, "vibevalley-home", &stamp);
 
-    std::fs::rename(home_dir, &archive_path).map_err(|e| format!("archive {}: {e}", home_dir.display()))?;
-    std::fs::create_dir_all(home_dir).map_err(|e| format!("recreate {}: {e}", home_dir.display()))?;
+    std::fs::rename(home_dir, &archive_path).map_err(|source| StartupResetError::PathIo {
+        action: "archive",
+        path: home_dir.to_path_buf(),
+        source,
+    })?;
+    std::fs::create_dir_all(home_dir).map_err(|source| StartupResetError::PathIo {
+        action: "recreate",
+        path: home_dir.to_path_buf(),
+        source,
+    })?;
 
     // If `db_path` lived outside `home_dir` (custom `--database-url`), move it into the archive too.
     if db_path.exists() {
         let db_name = db_path.file_name().and_then(|n| n.to_str()).unwrap_or("server.db");
         let archived_db = archive_path.join(db_name);
-        std::fs::rename(db_path, &archived_db).map_err(|e| format!("rename {}: {e}", db_path.display()))?;
+        std::fs::rename(db_path, &archived_db).map_err(|source| StartupResetError::PathIo {
+            action: "rename",
+            path: db_path.to_path_buf(),
+            source,
+        })?;
         move_sidecar_if_present(db_path, &archived_db, "-wal")?;
         move_sidecar_if_present(db_path, &archived_db, "-shm")?;
     }
@@ -101,7 +158,7 @@ fn bundled_app_root_from(exe: Option<&Path>) -> Option<PathBuf> {
     Some(PathBuf::from(&text[..at + ".app".len()]))
 }
 
-async fn relaunch_bundled_app() -> Result<bool, String> {
+async fn relaunch_bundled_app() -> Result<bool, StartupResetError> {
     let exe = std::env::current_exe().ok();
     let Some(bundle) = bundled_app_root_from(exe.as_deref()) else {
         return Ok(false);
@@ -111,9 +168,12 @@ async fn relaunch_bundled_app() -> Result<bool, String> {
         .arg(&bundle)
         .status()
         .await
-        .map_err(|e| format!("launch {}: {e}", bundle.display()))?;
+        .map_err(|source| StartupResetError::Launch {
+            bundle: bundle.clone(),
+            source,
+        })?;
     if !status.success() {
-        return Err(format!("open {} exited with {status}", bundle.display()));
+        return Err(StartupResetError::LaunchExit { bundle, status });
     }
     Ok(true)
 }
@@ -199,7 +259,7 @@ impl Shell {
                     let backup_path = archive_home_for_reset(&db_path, &home_dir)?;
                     // tokio::process needs a Tokio reactor; this future runs on the GPUI background executor.
                     let relaunched = v_core::rt::on_runtime(relaunch_bundled_app()).await?;
-                    Ok::<(PathBuf, bool), String>((backup_path, relaunched))
+                    Ok::<(PathBuf, bool), StartupResetError>((backup_path, relaunched))
                 })
                 .await;
 
@@ -218,8 +278,9 @@ impl Shell {
                         cx.notify();
                     }
                     Err(err) => {
-                        tracing::error!(error = %err, "database backup failed");
-                        shell.overlays.startup.reset_notice = Some(t("desktop.startup.backupFailed", &[("error", err.as_str().into())]));
+                        let err_str = err.to_string();
+                        tracing::error!(error = %err_str, "database backup failed");
+                        shell.overlays.startup.reset_notice = Some(t("desktop.startup.backupFailed", &[("error", err_str.as_str().into())]));
                         cx.notify();
                     }
                 }

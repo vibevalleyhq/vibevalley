@@ -188,11 +188,11 @@ impl ShikiEngine {
             match parse_grammar_json(bundled.json) {
                 Ok(raw) => {
                     if let Err(err) = engine.register_raw_grammar_inner(raw, bundled.aliases) {
-                        eprintln!("vibevalley-rich: failed to compile bundled grammar {}: {err}", bundled.canonical);
+                        tracing::warn!(grammar = bundled.canonical, error = %err, "failed to compile bundled syntax grammar");
                     }
                 }
                 Err(err) => {
-                    eprintln!("vibevalley-rich: failed to parse bundled grammar {}: {err}", bundled.canonical);
+                    tracing::warn!(grammar = bundled.canonical, error = %err, "failed to parse bundled syntax grammar");
                 }
             }
         }

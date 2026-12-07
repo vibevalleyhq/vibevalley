@@ -2,6 +2,7 @@ import { computed, effect, nativeComponent, Scroll, signal, Text, untracked, Vie
 
 import { t } from "@vibevalley/i18n";
 import {
+  createLogger,
   LOCAL_USER_PARTICIPANT,
   type Note,
   type NoteId,
@@ -92,12 +93,14 @@ interface BoardElement {
   readonly h?: number | undefined;
 }
 
+const whiteboardLog = createLogger("note.whiteboard");
+
 function parseBoardElement(elKey: string, rawEl: JsonObject[string], context: string): BoardElement | undefined {
   const obj = asJsonObject(rawEl);
   const id = obj ? jsonStr(obj, "id") : undefined;
   const type = obj ? jsonStr(obj, "type") : undefined;
   if (!obj || !id || !type) {
-    console.warn(`[WhiteboardView] ignored malformed board element (${context})`, { elKey });
+    whiteboardLog.warn(`ignored malformed board element (${context})`, { elKey });
     return undefined;
   }
   return {

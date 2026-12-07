@@ -8,6 +8,7 @@
 
 pub mod core_bridge;
 pub mod engine;
+pub mod file_link;
 pub mod genui;
 pub mod i18n;
 pub mod inline_spans;
@@ -28,6 +29,7 @@ pub use core_bridge::{
     VvCore, VvPaletteRanking, VvPreparedToolOutputCode, VvRepoDisambiguator, VvRepoNamePath, VvSidebarProjectInput, VvSidebarRepoNode, VvSidebarWorktreeGroup,
     VvSidebarWorktreeInput,
 };
+pub use file_link::{FileHoverSnapshot, FilePreviewKind, PATTERN_FILE_URL, ParsedFileUrl, inspect_file_preview, parse_file_url};
 pub use genui::{VvGenUi, VvGenUiActionEvent, VvGenUiElement, VvGenUiEvent, VvGenUiProps, vv_gen_ui};
 pub use i18n::{VvI18n, install_vv_component_strings, translate_json};
 pub use markdown::{

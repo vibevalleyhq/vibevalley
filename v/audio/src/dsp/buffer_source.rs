@@ -34,19 +34,25 @@ impl SampleBuffer {
     }
 
     pub fn number_of_channels(&self) -> usize {
-        self.inner.read().unwrap().channels.len()
+        self.inner.read().unwrap_or_else(|e| e.into_inner()).channels.len()
     }
 
     pub fn length(&self) -> usize {
-        self.inner.read().unwrap().channels.first().map_or(0, Vec::len)
+        self.inner.read().unwrap_or_else(|e| e.into_inner()).channels.first().map_or(0, Vec::len)
     }
 
     pub fn sample_rate(&self) -> f64 {
-        self.inner.read().unwrap().sample_rate
+        self.inner.read().unwrap_or_else(|e| e.into_inner()).sample_rate
     }
 
     pub fn bytes(&self) -> usize {
-        self.inner.read().unwrap().channels.iter().map(|c| c.len() * std::mem::size_of::<f32>()).sum()
+        self.inner
+            .read()
+            .unwrap_or_else(|e| e.into_inner())
+            .channels
+            .iter()
+            .map(|c| c.len() * std::mem::size_of::<f32>())
+            .sum()
     }
 }
 
@@ -120,7 +126,7 @@ impl BufferSourceNode {
             self.is_exhausted = true;
             return true;
         };
-        let buf_guard = buf_arc.inner.read().unwrap();
+        let buf_guard = buf_arc.inner.read().unwrap_or_else(|e| e.into_inner());
         let buf_len = buf_guard.channels.first().map_or(0, Vec::len);
         let channels = buf_guard.channels.len();
         if buf_len == 0 || channels == 0 {

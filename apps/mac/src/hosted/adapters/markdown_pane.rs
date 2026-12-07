@@ -167,7 +167,7 @@ impl MarkdownView {
                         v.state = LoadState::Loaded;
                     }
                     Err(err) => {
-                        v.state = LoadState::Error(err);
+                        v.state = LoadState::Error(err.to_string());
                     }
                 }
                 cx.notify();
@@ -223,18 +223,52 @@ impl Focusable for MarkdownView {
     }
 }
 
-fn read_markdown_file(path: &Path) -> Result<String, String> {
-    if path.as_os_str().is_empty() {
-        return Err("No Markdown file path provided.".into());
+#[derive(Debug)]
+enum MarkdownReadError {
+    EmptyPath,
+    NotRegularFile(PathBuf),
+    TooLarge(u64),
+    Io(std::io::Error),
+}
+
+impl std::fmt::Display for MarkdownReadError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::EmptyPath => f.write_str("No Markdown file path provided."),
+            Self::NotRegularFile(path) => write!(f, "{} is not a regular file.", path.display()),
+            Self::TooLarge(max_mb) => write!(f, "File exceeds the {max_mb} MB Markdown preview limit."),
+            Self::Io(err) => write!(f, "{err}"),
+        }
     }
-    let meta = std::fs::metadata(path).map_err(|e| e.to_string())?;
+}
+
+impl std::error::Error for MarkdownReadError {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            Self::Io(err) => Some(err),
+            _ => None,
+        }
+    }
+}
+
+impl From<std::io::Error> for MarkdownReadError {
+    fn from(err: std::io::Error) -> Self {
+        Self::Io(err)
+    }
+}
+
+fn read_markdown_file(path: &Path) -> Result<String, MarkdownReadError> {
+    if path.as_os_str().is_empty() {
+        return Err(MarkdownReadError::EmptyPath);
+    }
+    let meta = std::fs::metadata(path)?;
     if !meta.is_file() {
-        return Err(format!("{} is not a regular file.", path.display()));
+        return Err(MarkdownReadError::NotRegularFile(path.to_path_buf()));
     }
     if meta.len() > MAX_BYTES {
-        return Err(format!("File exceeds the {} MB Markdown preview limit.", MAX_BYTES / (1024 * 1024)));
+        return Err(MarkdownReadError::TooLarge(MAX_BYTES / (1024 * 1024)));
     }
-    std::fs::read_to_string(path).map_err(|e| e.to_string())
+    Ok(std::fs::read_to_string(path)?)
 }
 
 fn base_markdown_capability_roots() -> &'static [PathBuf] {

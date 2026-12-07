@@ -16,35 +16,43 @@ impl MemoryHost for ServerMemoryHost {
         self.0.now()
     }
 
-    fn memory_get<'a>(&'a self, id: &'a str) -> MemoryBoxFuture<'a, Result<Option<MemoryItem>, String>> {
-        Box::pin(async move { self.0.service.memory.get(id).await.map_err(|e| e.to_string()) })
+    fn memory_get<'a>(&'a self, id: &'a str) -> MemoryBoxFuture<'a, MemoryHostResult<Option<MemoryItem>>> {
+        Box::pin(async move { self.0.service.memory.get(id).await.map_err(MemoryStoreError::storage) })
     }
 
-    fn memory_list<'a>(&'a self, agent: &'a str) -> MemoryBoxFuture<'a, Result<Vec<MemoryItem>, String>> {
-        Box::pin(async move { self.0.service.memory.list(agent).await.map_err(|e| e.to_string()) })
+    fn memory_list<'a>(&'a self, agent: &'a str) -> MemoryBoxFuture<'a, MemoryHostResult<Vec<MemoryItem>>> {
+        Box::pin(async move { self.0.service.memory.list(agent).await.map_err(MemoryStoreError::storage) })
     }
 
-    fn memory_list_all<'a>(&'a self, agent: &'a str) -> MemoryBoxFuture<'a, Result<Vec<MemoryItem>, String>> {
-        Box::pin(async move { self.0.service.memory.list_all(agent).await.map_err(|e| e.to_string()) })
+    fn memory_list_all<'a>(&'a self, agent: &'a str) -> MemoryBoxFuture<'a, MemoryHostResult<Vec<MemoryItem>>> {
+        Box::pin(async move { self.0.service.memory.list_all(agent).await.map_err(MemoryStoreError::storage) })
     }
 
-    fn memory_list_all_active<'a>(&'a self) -> MemoryBoxFuture<'a, Result<Vec<MemoryItem>, String>> {
-        Box::pin(async move { self.0.service.memory.list_all_active().await.map_err(|e| e.to_string()) })
+    fn memory_list_all_active<'a>(&'a self) -> MemoryBoxFuture<'a, MemoryHostResult<Vec<MemoryItem>>> {
+        Box::pin(async move { self.0.service.memory.list_all_active().await.map_err(MemoryStoreError::storage) })
     }
 
-    fn memory_list_farm_profiles<'a>(&'a self) -> MemoryBoxFuture<'a, Result<Vec<MemoryItem>, String>> {
-        Box::pin(async move { self.0.service.memory.list_farm_profiles().await.map_err(|e| e.to_string()) })
+    fn memory_list_farm_profiles<'a>(&'a self) -> MemoryBoxFuture<'a, MemoryHostResult<Vec<MemoryItem>>> {
+        Box::pin(async move { self.0.service.memory.list_farm_profiles().await.map_err(MemoryStoreError::storage) })
     }
 
-    fn memory_search<'a>(&'a self, agent: &'a str, text: &'a str, limit: u64) -> MemoryBoxFuture<'a, Result<Option<Vec<MemoryItem>>, String>> {
-        Box::pin(async move { self.0.service.memory.search(agent, text, limit).await.map(Some).map_err(|e| e.to_string()) })
+    fn memory_search<'a>(&'a self, agent: &'a str, text: &'a str, limit: u64) -> MemoryBoxFuture<'a, MemoryHostResult<Option<Vec<MemoryItem>>>> {
+        Box::pin(async move {
+            self.0
+                .service
+                .memory
+                .search(agent, text, limit)
+                .await
+                .map(Some)
+                .map_err(MemoryStoreError::storage)
+        })
     }
 
     fn memory_insert_superseding<'a>(
         &'a self,
         entry: &'a NewMemory,
         is_similar: Arc<dyn Fn(&MemoryItem) -> bool + Send + Sync>,
-    ) -> MemoryBoxFuture<'a, Result<(), String>> {
+    ) -> MemoryBoxFuture<'a, MemoryHostResult<()>> {
         Box::pin(async move {
             self.0
                 .service
@@ -52,20 +60,35 @@ impl MemoryHost for ServerMemoryHost {
                 .insert_superseding(entry, |existing| is_similar(existing))
                 .await
                 .map(|_| ())
-                .map_err(|e| e.to_string())
+                .map_err(MemoryStoreError::storage)
         })
     }
 
-    fn memory_rewrite_agent_notes<'a>(&'a self, agent: &'a str, entries: &'a [NewMemory]) -> MemoryBoxFuture<'a, Result<usize, String>> {
-        Box::pin(async move { self.0.service.memory.rewrite_agent_notes(agent, entries).await.map_err(|e| e.to_string()) })
+    fn memory_rewrite_agent_notes<'a>(&'a self, agent: &'a str, entries: &'a [NewMemory]) -> MemoryBoxFuture<'a, MemoryHostResult<usize>> {
+        Box::pin(async move {
+            self.0
+                .service
+                .memory
+                .rewrite_agent_notes(agent, entries)
+                .await
+                .map_err(MemoryStoreError::storage)
+        })
     }
 
-    fn memory_delete<'a>(&'a self, agent: &'a str, id: &'a str) -> MemoryBoxFuture<'a, Result<(), String>> {
-        Box::pin(async move { self.0.service.memory.delete(agent, id).await.map(|_| ()).map_err(|e| e.to_string()) })
+    fn memory_delete<'a>(&'a self, agent: &'a str, id: &'a str) -> MemoryBoxFuture<'a, MemoryHostResult<()>> {
+        Box::pin(async move { self.0.service.memory.delete(agent, id).await.map(|_| ()).map_err(MemoryStoreError::storage) })
     }
 
-    fn memory_record_recalled<'a>(&'a self, ids: &'a [String], at: i64) -> MemoryBoxFuture<'a, Result<(), String>> {
-        Box::pin(async move { self.0.service.memory.record_recalled(ids, at).await.map(|_| ()).map_err(|e| e.to_string()) })
+    fn memory_record_recalled<'a>(&'a self, ids: &'a [String], at: i64) -> MemoryBoxFuture<'a, MemoryHostResult<()>> {
+        Box::pin(async move {
+            self.0
+                .service
+                .memory
+                .record_recalled(ids, at)
+                .await
+                .map(|_| ())
+                .map_err(MemoryStoreError::storage)
+        })
     }
 
     fn memory_keep_issue_run<'a>(
@@ -73,7 +96,7 @@ impl MemoryHost for ServerMemoryHost {
         agent: &'a str,
         entry: Option<&'a NewMemory>,
         next_forgotten: Arc<dyn Fn(&[MemoryItem]) -> Vec<String> + Send + Sync>,
-    ) -> MemoryBoxFuture<'a, Result<(), String>> {
+    ) -> MemoryBoxFuture<'a, MemoryHostResult<()>> {
         let agent = agent.to_owned();
         let entry = entry.cloned();
         let service = self.0.service.clone();
@@ -96,18 +119,18 @@ impl MemoryHost for ServerMemoryHost {
                     }
                 })
                 .await
-                .map_err(|e| e.to_string())
+                .map_err(MemoryStoreError::storage)
         })
     }
 
-    fn issue_id_for_session<'a>(&'a self, session_id: &'a str) -> MemoryBoxFuture<'a, Result<Option<String>, String>> {
+    fn issue_id_for_session<'a>(&'a self, session_id: &'a str) -> MemoryBoxFuture<'a, MemoryHostResult<Option<String>>> {
         Box::pin(async move {
             self.0
                 .service
                 .issue_for_session(session_id)
                 .await
                 .map(|opt| opt.map(|i| i.id))
-                .map_err(|e| e.to_string())
+                .map_err(MemoryStoreError::storage)
         })
     }
 }
@@ -123,19 +146,17 @@ pub fn register_memory_outbox(ctx: &Context, memory: &Arc<Memory>) {
         let store = store.clone();
         async move {
             let Some(store) = store.upgrade() else {
-                return Ok::<(), String>(());
+                return Ok::<(), vibevalley_protocol::ApiError>(());
             };
-            if let OutboxEvent::SessionRemember { agent, text, repo } = delivery.decode_event().map_err(|e| format!("invalid remember outbox event: {e}"))?
-                && let Err(e) = store
+            if let OutboxEvent::SessionRemember { agent, text, repo } = delivery.decode_event().map_err(vibevalley_core::error::internal)? {
+                store
                     .write(&Note {
                         agent,
                         text,
                         repo: repo.unwrap_or_default(),
                         by: By::Session(String::new()),
                     })
-                    .await
-            {
-                return Err(e.message);
+                    .await?;
             }
             Ok(())
         }
@@ -145,7 +166,7 @@ pub fn register_memory_outbox(ctx: &Context, memory: &Arc<Memory>) {
         let store = store.clone();
         async move {
             let Some(store) = store.upgrade() else {
-                return Ok::<(), String>(());
+                return Ok::<(), vibevalley_protocol::ApiError>(());
             };
             if let OutboxEvent::IssueEpisode {
                 agent,
@@ -153,12 +174,11 @@ pub fn register_memory_outbox(ctx: &Context, memory: &Arc<Memory>) {
                 text,
                 repo,
                 session,
-            } = delivery.decode_event().map_err(|e| format!("invalid issue episode outbox event: {e}"))?
-                && let Err(e) = store
-                    .record_episode(&agent, title.as_deref(), &text, repo.as_deref(), session.as_deref(), ActorKind::System)
-                    .await
+            } = delivery.decode_event().map_err(vibevalley_core::error::internal)?
             {
-                return Err(e.message);
+                store
+                    .record_episode(&agent, title.as_deref(), &text, repo.as_deref(), session.as_deref(), ActorKind::System)
+                    .await?;
             }
             Ok(())
         }

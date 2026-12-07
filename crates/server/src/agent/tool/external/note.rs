@@ -20,11 +20,12 @@ use super::util::{
 };
 use crate::agent::tool::ToolRegistry;
 use crate::agent::tool::shared::{
-    DEFAULT_MCP_ORIGIN, EntityLinkCreateArgs, NoteListArgs, PageArgs, ToolApiExt, ToolCaller, ToolDisplayExt, WorkspaceFetchArgs, WorkspaceSearchArgs,
-    base_column_mutate, base_row_mutate, base_run_agent_column, base_upsert_row, base_view, base_view_mutate, canvas_add_sticky, canvas_allocate_frame,
-    canvas_apply_template, canvas_draw_flowchart, canvas_meeting_wrap_up, canvas_pin_image, create_base_with_links, create_note_with_card, delete_entity_link,
-    doc_append_block, doc_view, import_note_asset, issue_ref, lenient_id, list_entity_links, list_notes, non_empty_trimmed, opt_lenient_id, paginate_vec,
-    require_non_empty, set_note_cover, upsert_entity_link, workspace_fetch, workspace_search, write_note_files,
+    DEFAULT_MCP_ORIGIN, EntityLinkCreateArgs, NoteListArgs, PageArgs, ToolApiExt, ToolCallError, ToolCaller, ToolDisplayExt, ToolOutcome, ToolTextResult,
+    WorkspaceFetchArgs, WorkspaceSearchArgs, base_column_mutate, base_row_mutate, base_run_agent_column, base_upsert_row, base_view, base_view_mutate,
+    canvas_add_sticky, canvas_allocate_frame, canvas_apply_template, canvas_draw_flowchart, canvas_meeting_wrap_up, canvas_pin_image, create_base_with_links,
+    create_note_with_card, delete_entity_link, doc_append_block, doc_view, import_note_asset, issue_ref, lenient_id, list_entity_links, list_notes,
+    non_empty_trimmed, opt_lenient_id, paginate_vec, require_non_empty, set_note_cover, upsert_entity_link, workspace_fetch, workspace_search,
+    write_note_files,
 };
 
 /// Typed RFC 7396 JSON Merge Patch object (rejects stringified JSON / non-objects at the boundary).
@@ -33,8 +34,8 @@ use crate::agent::tool::shared::{
 pub(super) struct JsonMergePatch(serde_json::Map<String, Value>);
 
 impl JsonMergePatch {
-    fn to_json_string(&self) -> Result<String, String> {
-        serde_json::to_string(&self.0).map_err(|e| format!("invalid JSON merge patch: {e}"))
+    fn to_json_string(&self) -> ToolTextResult {
+        serde_json::to_string(&self.0).map_err(|e| ToolCallError::invalid_input(format!("invalid JSON merge patch: {e}")))
     }
 }
 
@@ -255,13 +256,13 @@ pub(super) fn tool_definitions() -> Vec<ToolSpec> {
     }
 }
 
-async fn resolve_entry_path(tools: &ToolRegistry, id: &str) -> Result<(vibevalley_protocol::Note, String), String> {
+async fn resolve_entry_path(tools: &ToolRegistry, id: &str) -> ToolOutcome<(vibevalley_protocol::Note, String)> {
     let note = tools.note.get(id).await.tool_api()?;
     let entry = type_spec(note.note_type).entry_path.to_owned();
     Ok((note, entry))
 }
 
-fn apply_patch_body(target_path: &str, current_content: &str, patch_str: Option<String>, args: &NotePatchArgs) -> Result<String, String> {
+fn apply_patch_body(target_path: &str, current_content: &str, patch_str: Option<String>, args: &NotePatchArgs) -> ToolTextResult {
     if let Some(patch_raw) = patch_str {
         return apply_json_merge_patch(Some(current_content), &patch_raw).tool_ctx("vv_note_patch JSON merge patch failed");
     }
@@ -269,12 +270,12 @@ fn apply_patch_body(target_path: &str, current_content: &str, patch_str: Option<
     if let (Some(find), Some(replace)) = (args.find.as_deref(), args.replace.as_deref()) {
         let matches = body.matches(find).count();
         if matches == 0 {
-            return Err(format!("vv_note_patch: 'find' text not found in '{target_path}'"));
+            return Err(ToolCallError::invalid_input(format!("vv_note_patch: 'find' text not found in '{target_path}'")));
         }
         if matches > 1 && !args.replace_all.unwrap_or(false) {
-            return Err(format!(
+            return Err(ToolCallError::invalid_input(format!(
                 "vv_note_patch: 'find' matched {matches} times in '{target_path}'; pass replaceAll=true or a more specific snippet"
-            ));
+            )));
         }
         body = if args.replace_all.unwrap_or(false) {
             body.replace(find, replace)
@@ -340,7 +341,7 @@ async fn tool_note_create(ctx: ExternalCtx<'_>, args: NoteCreateArgs) -> ToolRes
     let title = require_non_empty(ctx.name, "title", &args.title)?;
     if let Some(files) = &args.files {
         if files.is_empty() {
-            return Err("vv_note_create: files array must not be empty when provided".into());
+            return Err(ToolCallError::invalid_input("vv_note_create: files array must not be empty when provided"));
         }
         for item in files {
             validate_note_path(item.path.trim()).tool_ctx(format_args!("vv_note_create invalid path '{}'", item.path))?;
@@ -380,7 +381,7 @@ async fn tool_note_read(ctx: ExternalCtx<'_>, args: NoteReadArgs) -> ToolResult 
     let path = non_empty_trimmed(args.path);
     let prefix = non_empty_trimmed(args.prefix);
     if path.is_some() && prefix.is_some() {
-        return Err("vv_note_read: pass either 'path' or 'prefix', not both".into());
+        return Err(ToolCallError::invalid_input("vv_note_read: pass either 'path' or 'prefix', not both"));
     }
     if let Some(ref p) = path {
         validate_note_path(p).tool_ctx(format_args!("vv_note_read invalid path '{p}'"))?;
@@ -481,7 +482,9 @@ async fn tool_note_write(ctx: ExternalCtx<'_>, args: NoteWriteArgs) -> ToolResul
     let single_path = non_empty_trimmed(args.path);
     if let Some(delete_path) = non_empty_trimmed(args.delete_path) {
         if args.files.is_some() || args.content.is_some() || single_path.is_some() {
-            return Err("vv_note_write: 'deletePath' cannot be combined with 'files', 'path', or 'content'".into());
+            return Err(ToolCallError::invalid_input(
+                "vv_note_write: 'deletePath' cannot be combined with 'files', 'path', or 'content'",
+            ));
         }
         validate_deletable_path(&delete_path).tool_ctx(format_args!("vv_note_write invalid deletePath '{delete_path}'"))?;
         let req = NoteFileDeleteRequest {
@@ -494,12 +497,14 @@ async fn tool_note_write(ctx: ExternalCtx<'_>, args: NoteWriteArgs) -> ToolResul
     }
 
     if args.files.is_some() && (args.content.is_some() || single_path.is_some()) {
-        return Err("vv_note_write: pass either 'files' or single-file 'content'/'path', not both".into());
+        return Err(ToolCallError::invalid_input(
+            "vv_note_write: pass either 'files' or single-file 'content'/'path', not both",
+        ));
     }
 
     let files = if let Some(items) = args.files {
         if items.is_empty() {
-            return Err("vv_note_write requires at least one file in 'files'".into());
+            return Err(ToolCallError::invalid_input("vv_note_write requires at least one file in 'files'"));
         }
         for item in &items {
             validate_note_path(item.path.trim()).tool_ctx(format_args!("vv_note_write invalid path '{}'", item.path))?;
@@ -521,7 +526,7 @@ async fn tool_note_write(ctx: ExternalCtx<'_>, args: NoteWriteArgs) -> ToolResul
             expected_hash: args.meta.expected_hash,
         }]
     } else {
-        return Err("vv_note_write requires 'files', 'content', or 'deletePath'".into());
+        return Err(ToolCallError::invalid_input("vv_note_write requires 'files', 'content', or 'deletePath'"));
     };
 
     let req = NoteFileWriteRequest {
@@ -553,17 +558,21 @@ async fn tool_note_patch(ctx: ExternalCtx<'_>, args: NotePatchArgs) -> ToolResul
     let has_patch = args.patch.is_some();
     let has_text_edit = args.find.is_some() || args.append.is_some() || args.prepend.is_some();
     if !has_patch && !has_text_edit {
-        return Err("vv_note_patch requires 'patch' or at least one of 'find'/'replace', 'append', 'prepend'".into());
+        return Err(ToolCallError::invalid_input(
+            "vv_note_patch requires 'patch' or at least one of 'find'/'replace', 'append', 'prepend'",
+        ));
     }
     if has_patch && has_text_edit {
-        return Err("vv_note_patch: 'patch' cannot be combined with 'find', 'append', or 'prepend'".into());
+        return Err(ToolCallError::invalid_input(
+            "vv_note_patch: 'patch' cannot be combined with 'find', 'append', or 'prepend'",
+        ));
     }
     if let Some(ref find) = args.find {
         if find.is_empty() {
-            return Err("vv_note_patch: 'find' must not be empty".into());
+            return Err(ToolCallError::invalid_input("vv_note_patch: 'find' must not be empty"));
         }
         if args.replace.is_none() {
-            return Err("vv_note_patch: 'find' requires 'replace'".into());
+            return Err(ToolCallError::invalid_input("vv_note_patch: 'find' requires 'replace'"));
         }
     }
     let patch_str = args.patch.as_ref().map(|p| p.to_json_string()).transpose()?;
@@ -585,15 +594,17 @@ async fn tool_note_patch(ctx: ExternalCtx<'_>, args: NotePatchArgs) -> ToolResul
         .await
         .tool_api()?;
     if current.encoding != NoteFileEncoding::Utf8 {
-        return Err(format!("vv_note_patch only supports UTF-8 text files ('{target_path}' is base64)"));
+        return Err(ToolCallError::invalid_input(format!(
+            "vv_note_patch only supports UTF-8 text files ('{target_path}' is base64)"
+        )));
     }
     if let Some(ref expected) = args.meta.expected_hash
         && *expected != current.hash
     {
-        return Err(format!(
+        return Err(ToolCallError::failed(format!(
             "vv_note_patch: '{target_path}' changed concurrently (expected hash {expected}, current {})",
             current.hash
-        ));
+        )));
     }
     let updated_content = apply_patch_body(&target_path, &current.content, patch_str, &args)?;
     let caller = ToolCaller::external(args.meta.origin.as_deref());
@@ -630,7 +641,8 @@ async fn tool_note_suggest(ctx: ExternalCtx<'_>, args: NoteSuggestArgs) -> ToolR
             ok_json(&body)
         }
         SuggestAction::Accept | SuggestAction::Reject => {
-            let suggestion = non_empty_trimmed(args.suggestion_id).ok_or("vv_note_suggest accept/reject requires a non-empty suggestionId")?;
+            let suggestion = non_empty_trimmed(args.suggestion_id)
+                .ok_or_else(|| ToolCallError::invalid_input("vv_note_suggest accept/reject requires a non-empty suggestionId"))?;
             let res = if args.action == SuggestAction::Accept {
                 tools
                     .note
@@ -645,7 +657,9 @@ async fn tool_note_suggest(ctx: ExternalCtx<'_>, args: NoteSuggestArgs) -> ToolR
             let patch = args.patch.as_ref().map(|p| p.to_json_string()).transpose()?;
             let is_delete = args.delete == Some(true);
             if args.content.is_none() && patch.is_none() && !is_delete {
-                return Err("vv_note_suggest create requires 'content', 'patch', or 'delete: true'".into());
+                return Err(ToolCallError::invalid_input(
+                    "vv_note_suggest create requires 'content', 'patch', or 'delete: true'",
+                ));
             }
             let explicit_path = non_empty_trimmed(args.path);
             if let Some(ref p) = explicit_path {

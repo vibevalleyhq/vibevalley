@@ -90,7 +90,7 @@ pub struct Http;
 
 impl Http {
     pub async fn fetch(r: Request, cancel: Option<CancellationToken>) -> Result<Response, FetchError> {
-        let client = no_redirect_client().map_err(FetchError::Network)?.clone();
+        let client = no_redirect_client().map_err(|e| FetchError::Network(e.to_string()))?.clone();
         execute_request(client, r, cancel).await
     }
 }
@@ -214,14 +214,25 @@ pub fn read_max(body: &mut dyn Read, max: usize) -> Result<Vec<u8>, ReadError> {
     read_max_until(body, max, || false)
 }
 
+/// Error raised when initializing a shared `reqwest::Client` fails.
+#[derive(Debug, Clone, thiserror::Error)]
+#[error("HTTP client init failed: {0}")]
+pub struct ClientInitError(pub String);
+
+impl ClientInitError {
+    fn from_reqwest(err: reqwest::Error) -> Self {
+        Self(err.to_string())
+    }
+}
+
 /// Shared pooled `reqwest::Client` reused across connector calls on the shared Tokio runtime.
 #[allow(clippy::disallowed_methods, reason = "v outbound HTTP client")]
-pub fn pooled_client() -> Result<&'static reqwest::Client, String> {
-    static CLIENT: OnceLock<Result<reqwest::Client, String>> = OnceLock::new();
+pub fn pooled_client() -> Result<&'static reqwest::Client, ClientInitError> {
+    static CLIENT: OnceLock<Result<reqwest::Client, ClientInitError>> = OnceLock::new();
     CLIENT
         .get_or_init(|| {
             install_tls();
-            reqwest::Client::builder().build().map_err(|e| e.to_string())
+            reqwest::Client::builder().build().map_err(ClientInitError::from_reqwest)
         })
         .as_ref()
         .map_err(Clone::clone)
@@ -229,15 +240,15 @@ pub fn pooled_client() -> Result<&'static reqwest::Client, String> {
 
 /// Shared no-redirect `reqwest::Client` so outbound calls never leak credentials across redirects.
 #[allow(clippy::disallowed_methods, reason = "v outbound HTTP client")]
-pub fn no_redirect_client() -> Result<&'static reqwest::Client, String> {
-    static CLIENT: OnceLock<Result<reqwest::Client, String>> = OnceLock::new();
+pub fn no_redirect_client() -> Result<&'static reqwest::Client, ClientInitError> {
+    static CLIENT: OnceLock<Result<reqwest::Client, ClientInitError>> = OnceLock::new();
     CLIENT
         .get_or_init(|| {
             install_tls();
             reqwest::Client::builder()
                 .redirect(reqwest::redirect::Policy::none())
                 .build()
-                .map_err(|e| e.to_string())
+                .map_err(ClientInitError::from_reqwest)
         })
         .as_ref()
         .map_err(Clone::clone)

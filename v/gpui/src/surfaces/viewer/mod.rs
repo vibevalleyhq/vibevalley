@@ -15,7 +15,7 @@ use v_vfs::Language;
 
 pub use crate::kit::{EditorOption, EditorTarget, EditorToolbarState, split_display_path};
 pub use highlight::Line;
-pub use toolbar::{build_html_preview_document, is_html_path, with_html_csp_policy};
+pub use toolbar::{ViewerError, build_html_preview_document, is_html_path, with_html_csp_policy};
 pub use view::{FileViewer, ViewerEvent};
 
 pub(super) const MAX_BYTES: u64 = 8 * 1024 * 1024;

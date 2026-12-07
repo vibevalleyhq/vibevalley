@@ -1,11 +1,11 @@
 # AGENTS.md
 
-VibeValley 是本机原生 AI 编码 agent 工作台（Rust 服务端与 CLI + macOS GPUI/`nsh` 桌面端 + `nsh` 移动端），外层另有 Papertrails 纸雕农场皮肤（[概念](docs/concepts.md)）。契约、词典、工具说明与领域计算以 Rust 为真源，TS 由它生成。改代码前按需看 [architecture.md](docs/architecture.md)。
+VibeValley 是本机原生 AI 编码 agent 工作台（Rust 服务端与 CLI + macOS GPUI/`nsh` 桌面端 + `nsh` 移动端），外层另有纯 Rust Pixelcore 像素江南农场皮肤（[概念](docs/concepts.md)）。契约、词典、工具说明与领域计算以 Rust 为真源，TS 由它生成。改代码前按需看 [architecture.md](docs/architecture.md)。
 
 ## 目录
 
 ```
-v/geom/ · audio/ · cache/ · core/ · telemetry/ · net/ · db/ · vfs/ · pty/ · term-vt/ · term/ · oar/ · agent/ · shiki/ · pele/ · chart/ · canvas/ · genui/ · markdown/ · component/ · whiteboard/ · gfx/ · dolly/ · diorama/ · gpui/ · ward/
+v/geom/ · audio/ · cache/ · core/ · telemetry/ · net/ · db/ · vfs/ · pty/ · term-vt/ · term/ · oar/ · agent/ · shiki/ · pele/ · chart/ · canvas/ · genui/ · markdown/ · component/ · whiteboard/ · gfx/ · dolly/ · pixel/ · gpui/ · ward/
 crates/env/ · protocol/ · core/ · note/ · agent/ · media/ · store-sql/ · rich/ · workspace/ · server/ · cli/
 apps/mac/ · mobile/ · island/ · shim/ · site/
 packages/protocol/ · ui/ · i18n/ · vdp/

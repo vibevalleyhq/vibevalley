@@ -7,7 +7,7 @@ use v_net::net::gateway::range::{RangeOutcome, bounded_range_stream, encode_rfc5
 use v_net::stream::Stream;
 use v_net::web::body::{Body, Bytes};
 use v_net::web::extract::FromRef;
-use v_net::web::http::{HeaderMap, StatusCode};
+use v_net::web::http::{HeaderMap, HeaderName, HeaderValue, StatusCode};
 use v_net::web::response::{IntoResponse, Response};
 use vibevalley_protocol::{ApiError, BizCode, Envelope, Op};
 
@@ -79,8 +79,13 @@ impl IntoResponse for HttpEnvelope {
         } else {
             self.0
         };
+        let trace_header = wire.trace_id.as_deref().and_then(|tid| HeaderValue::from_str(tid).ok());
         let body = serde_json::to_vec(&wire).unwrap_or_default();
-        (status, [("content-type", "application/json; charset=utf-8")], body).into_response()
+        let mut resp = (status, [("content-type", "application/json; charset=utf-8")], body).into_response();
+        if let Some(val) = trace_header {
+            resp.headers_mut().insert(HeaderName::from_static("x-trace-id"), val);
+        }
+        resp
     }
 }
 

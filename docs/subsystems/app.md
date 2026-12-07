@@ -1,6 +1,6 @@
 # 客户端
 
-主客户端是 macOS 原生应用 `apps/mac`（GPUI 窗口 + 内置服务端 + `nsh` TSX 工作台 + Rust `wgpu` 3D 纸雕），另提供独立原生移动端 `apps/mobile`（`nsh/mobile`）经受控远程门连 Mac。不维护浏览器版或 Electron 壳。
+主客户端是 macOS 原生应用 `apps/mac`（GPUI 窗口 + 内置服务端 + `nsh` TSX 工作台 + Rust Pixelcore 像素农场），另提供独立原生移动端 `apps/mobile`（`nsh/mobile`）经受控远程门连 Mac。不维护浏览器版或 Electron 壳。
 
 ## 管什么，不管什么
 
@@ -8,7 +8,7 @@
 |---|---|
 | GPUI 窗口外壳、终端、文件/diff/Markdown 预览、命令面板、主题与原生宿主能力（`host.*`） | 核心状态投影与业务规则（[核心状态](docs/subsystems/core.md)） |
 | 进程内启动服务端或切远程控制面、`nsh` TSX 托管视图与双向强类型桥 | 协议契约真源（[地基](docs/subsystems/foundation.md#契约规则和数据库)） |
-| 工作台路由、乐观意图、本地偏好、单一可关闭层栈与 VDP 调试门 | 页面设计令牌与原子组件（[设计系统](docs/design/README.md)）、3D 场景规则（[农场的皮](docs/subsystems/farm.md)） |
+| 工作台路由、乐观意图、本地偏好、单一可关闭层栈与 VDP 调试门 | 页面设计令牌与原子组件（[设计系统](docs/design/README.md)）、像素农场场景规则（[农场的皮](docs/subsystems/farm.md)） |
 | 纯 Rust 打包更新、AppKit 轻应用 Shim 与移动端远程接入 | 命令行客户端（[开发指南](docs/development.md)） |
 
 ## 在哪
@@ -25,7 +25,7 @@
 ```mermaid
 flowchart LR
   subgraph Mac["apps/mac (GPUI)"]
-    Shell["Shell + Terminal + Diorama (wgpu)"]
+    Shell["Shell + Terminal + Diorama (Pixelcore)"]
     UI["nsh TSX (App / ShellApp)"]
     Bridge["Hosted Bridge + Outbox (dedup)"]
     LocalSrv["Embedded Server (Mode::Embedded)"]
@@ -62,7 +62,7 @@ Mac 在 `/settings/remote` 开关远程门并生成一次性配对码（默认 L
 ## 为什么这样
 
 - **进程内服务端 + 桥**：省去额外进程与网络序列化；HTTP 门只留给 CLI 与 `/mcp`。
-- **TSX 工作台 + Rust 3D 纸雕**：表单列表用 TSX 降 UI 成本，离屏 `wgpu` 留 Rust。
+- **TSX 工作台 + Rust 像素引擎**：表单列表用 TSX 降 UI 成本，实时像素农场与开场画留纯 Rust `v-pixel`。
 - **纯 Rust 更新替代 Sparkle**：避免 ObjC FFI 与多通道割裂。
 - **锚定 `Overlay` + 层栈**：解决 GPUI 根视图捕获不到浮层外点击的问题。
 

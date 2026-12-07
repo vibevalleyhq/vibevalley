@@ -157,19 +157,20 @@ impl Scanner {
                 self.i += 1;
                 return Ok(groups);
             }
-            match c {
-                ',' => {
-                    self.i += 1;
-                    groups.push(Vec::new());
-                }
+            if c == ',' {
+                self.i += 1;
+                groups.push(Vec::new());
+                continue;
+            }
+            let tok = match c {
                 '/' => {
                     self.i += 1;
-                    groups.last_mut().unwrap().push(Token::Slash);
+                    Token::Slash
                 }
                 '#' => {
                     self.i += 1;
                     let h = self.take(|ch| ch.is_alphabetic() || ch.is_numeric());
-                    groups.last_mut().unwrap().push(Token::Hash(h));
+                    Token::Hash(h)
                 }
                 '"' | '\'' => {
                     self.i += 1;
@@ -177,20 +178,17 @@ impl Scanner {
                     if self.i < self.chars.len() {
                         self.i += 1;
                     }
-                    groups.last_mut().unwrap().push(Token::String(text));
+                    Token::String(text)
                 }
-                _ if c.is_numeric() || c == '.' || ((c == '-' || c == '+') && self.next().is_some_and(|n| n.is_numeric() || n == '.')) => {
-                    let num = self.number()?;
-                    groups.last_mut().unwrap().push(num);
-                }
+                _ if c.is_numeric() || c == '.' || ((c == '-' || c == '+') && self.next().is_some_and(|n| n.is_numeric() || n == '.')) => self.number()?,
                 _ if c.is_alphabetic() || c == '-' || c == '_' => {
                     let name = self.take(|ch| ch.is_alphabetic() || ch.is_numeric() || ch == '-' || ch == '_');
                     if self.i < self.chars.len() && self.chars[self.i] == '(' {
                         self.i += 1;
                         let args = self.list(Some(')'))?;
-                        groups.last_mut().unwrap().push(Token::Function(name.to_lowercase(), args));
+                        Token::Function(name.to_lowercase(), args)
                     } else {
-                        groups.last_mut().unwrap().push(Token::Ident(name.to_lowercase()));
+                        Token::Ident(name.to_lowercase())
                     }
                 }
                 _ => {
@@ -198,6 +196,9 @@ impl Scanner {
                         reason: format!("unexpected {c}"),
                     });
                 }
+            };
+            if let Some(cur) = groups.last_mut() {
+                cur.push(tok);
             }
         }
     }

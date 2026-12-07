@@ -14,9 +14,11 @@ use vibevalley_core::trajectory::project_trajectory;
 pub use vibevalley_protocol::HostLiveVoiceState as State;
 use vibevalley_protocol::{HostLiveVoicePhase as Phase, SessionEvent, SessionEventKind, SessionTrajectoryProjection};
 
-use super::audio_device::{AudioLease, PcmFormat, audio_host, pcm16_rms_level};
+use super::audio_device::{AudioDeviceError, AudioLease, PcmFormat, audio_host, pcm16_rms_level};
 use super::ports::{LiveVoiceLine, LiveVoiceOutbound, SharedLiveVoice};
-use super::session::{LiveSink, LiveSource, MossHandler, MossTick, OwnerSlot, StopGuard, Stoppable, WireError, connect_moss, run_moss_session};
+use super::session::{
+    LiveSink, LiveSource, MossHandler, MossTick, OwnerSlot, StopGuard, Stoppable, VoiceSessionError, WireError, connect_moss, run_moss_session,
+};
 
 fn call() -> &'static OwnerSlot<State> {
     static CALL: OnceLock<OwnerSlot<State>> = OnceLock::new();
@@ -31,9 +33,9 @@ pub fn state(owner: &str) -> State {
     }
 }
 
-pub fn start(voice: SharedLiveVoice, owner: String) -> Result<State, String> {
+pub fn start(voice: SharedLiveVoice, owner: String) -> Result<State, VoiceSessionError> {
     if owner.is_empty() || owner.len() > 128 {
-        return Err("voice call requires an owner ID".into());
+        return Err(VoiceSessionError::InvalidOwner("voice call requires an owner ID"));
     }
     call().try_start(
         owner,
@@ -49,7 +51,7 @@ pub fn start(voice: SharedLiveVoice, owner: String) -> Result<State, String> {
             s.phase = Phase::Idle;
             s.muted = false;
             s.mic_level = 0.0;
-            s.problem = result.err();
+            s.problem = result.err().map(|e| e.to_string());
         },
     )
 }
@@ -78,11 +80,11 @@ pub fn mute(owner: &str, muted: bool) -> State {
 }
 
 trait Audio: Stoppable + Send {
-    fn start(&mut self, output_sample_rate: u32) -> Result<(), String>;
-    fn microphone(&mut self) -> Result<Vec<u8>, String>;
-    fn append(&mut self, bytes: &[u8]) -> Result<(), String>;
+    fn start(&mut self, output_sample_rate: u32) -> Result<(), AudioDeviceError>;
+    fn microphone(&mut self) -> Result<Vec<u8>, AudioDeviceError>;
+    fn append(&mut self, bytes: &[u8]) -> Result<(), AudioDeviceError>;
     fn completed(&self) -> u64;
-    fn cut(&mut self, output_sample_rate: u32) -> Result<(), String>;
+    fn cut(&mut self, output_sample_rate: u32) -> Result<(), AudioDeviceError>;
 }
 
 struct NativeAudio {
@@ -97,20 +99,20 @@ impl Stoppable for NativeAudio {
     }
 }
 impl Audio for NativeAudio {
-    fn start(&mut self, output_sample_rate: u32) -> Result<(), String> {
+    fn start(&mut self, output_sample_rate: u32) -> Result<(), AudioDeviceError> {
         audio_host()?.capture_start()?;
         self.cut(output_sample_rate)
     }
-    fn microphone(&mut self) -> Result<Vec<u8>, String> {
+    fn microphone(&mut self) -> Result<Vec<u8>, AudioDeviceError> {
         audio_host()?.capture_read()
     }
-    fn append(&mut self, bytes: &[u8]) -> Result<(), String> {
+    fn append(&mut self, bytes: &[u8]) -> Result<(), AudioDeviceError> {
         audio_host()?.append_bytes(bytes)
     }
     fn completed(&self) -> u64 {
         audio_host().map(|h| h.completed_frames()).unwrap_or(0)
     }
-    fn cut(&mut self, output_sample_rate: u32) -> Result<(), String> {
+    fn cut(&mut self, output_sample_rate: u32) -> Result<(), AudioDeviceError> {
         audio_host()?.start_pcm(PcmFormat {
             sample_rate: output_sample_rate,
             channels: 1,
@@ -118,7 +120,7 @@ impl Audio for NativeAudio {
     }
 }
 
-async fn run(voice: SharedLiveVoice, cancel: CancellationToken) -> Result<(), String> {
+async fn run(voice: SharedLiveVoice, cancel: CancellationToken) -> Result<(), VoiceSessionError> {
     if cancel.is_cancelled() {
         return Ok(());
     }
@@ -133,7 +135,7 @@ async fn run(voice: SharedLiveVoice, cancel: CancellationToken) -> Result<(), St
     let setup_voice = voice.clone();
     let setup_cancel = cancel.clone();
     let Some((audio, line, voice_call)) = v_core::task::try_blocking(
-        move || -> Result<_, String> {
+        move || -> Result<_, VoiceSessionError> {
             if setup_cancel.is_cancelled() {
                 return Ok(None);
             }
@@ -141,12 +143,12 @@ async fn run(voice: SharedLiveVoice, cancel: CancellationToken) -> Result<(), St
             if setup_cancel.is_cancelled() {
                 return Ok(None);
             }
-            let grant = setup_voice.grant().map_err(|e| e.message)?;
-            let line = setup_voice.moss_line().map_err(|e| e.message)?;
-            let voice_call = setup_voice.start(&grant.channel, &grant.uid).map_err(|e| e.message)?;
+            let grant = setup_voice.grant()?;
+            let line = setup_voice.moss_line()?;
+            let voice_call = setup_voice.start(&grant.channel, &grant.uid)?;
             Ok(Some((audio, line, voice_call)))
         },
-        || "MOSS voice setup task cancelled".into(),
+        || VoiceSessionError::TaskCancelled("MOSS voice setup task cancelled"),
     )
     .await?
     else {
@@ -189,7 +191,7 @@ async fn run(voice: SharedLiveVoice, cancel: CancellationToken) -> Result<(), St
         Ok(()) | Err(WireError::Cancelled) => Ok(()),
         Err(WireError::Failed(error)) => {
             tracing::warn!(error = %error, "MOSS Live call ended with error");
-            Err(error)
+            Err(VoiceSessionError::Wire(error))
         }
     }
 }
@@ -804,12 +806,12 @@ mod tests {
         }
     }
     impl Audio for SyntheticAudio {
-        fn start(&mut self, output_sample_rate: u32) -> Result<(), String> {
+        fn start(&mut self, output_sample_rate: u32) -> Result<(), AudioDeviceError> {
             self.probe.sample_rate.store(u64::from(output_sample_rate), Ordering::SeqCst);
             self.probe.started.store(true, Ordering::SeqCst);
             Ok(())
         }
-        fn microphone(&mut self) -> Result<Vec<u8>, String> {
+        fn microphone(&mut self) -> Result<Vec<u8>, AudioDeviceError> {
             Ok(if self.sent {
                 vec![]
             } else {
@@ -817,7 +819,7 @@ mod tests {
                 vec![1; 640]
             })
         }
-        fn append(&mut self, bytes: &[u8]) -> Result<(), String> {
+        fn append(&mut self, bytes: &[u8]) -> Result<(), AudioDeviceError> {
             let frames = (bytes.len() / 2) as u64;
             self.probe.played.fetch_add(frames, Ordering::SeqCst);
             self.probe.total_played.fetch_add(frames, Ordering::SeqCst);
@@ -827,7 +829,7 @@ mod tests {
             let played = self.probe.played.load(Ordering::SeqCst);
             self.cap_frames.map_or(played, |cap| played.min(cap))
         }
-        fn cut(&mut self, output_sample_rate: u32) -> Result<(), String> {
+        fn cut(&mut self, output_sample_rate: u32) -> Result<(), AudioDeviceError> {
             self.probe.sample_rate.store(u64::from(output_sample_rate), Ordering::SeqCst);
             self.probe.played.store(0, Ordering::SeqCst);
             self.cap_frames = None;

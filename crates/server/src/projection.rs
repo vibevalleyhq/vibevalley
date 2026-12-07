@@ -33,30 +33,34 @@ pub(crate) struct SliceSources {
     pub repo: Arc<Repo>,
 }
 
+#[derive(Debug, Clone, thiserror::Error)]
+#[error("{0}")]
+pub(crate) struct ProjectionError(String);
+
 fn encode_projected<T: serde::Serialize>(
     feed: &SliceFeed,
     slice: &T,
     wrap: impl FnOnce() -> ProjectedSlice,
-) -> Result<(FeedPublish, Option<ProjectedSlice>), String> {
+) -> Result<(FeedPublish, Option<ProjectedSlice>), ProjectionError> {
     match encode_slice(slice) {
         Ok(json) => {
             let projected = wrap();
             feed.record_typed_value(json.clone(), projected.clone());
             Ok((FeedPublish::Payload(json), Some(projected)))
         }
-        Err(e) => Err(e.message),
+        Err(e) => Err(ProjectionError(e.message)),
     }
 }
 
 /// Projects a batch of dirty slices sharing a single `(raw_issues, raw_sessions)` DB read,
 /// a single `derive_issues` pass across `Board`, `Sessions`, `Inbox`, and `Farm`, and a
 /// single batched `(channels, user_mentions)` lookup shared across `Board`, `Collab`, and `Inbox`.
-pub(crate) async fn project_slices_batch_typed(sources: &SliceSources, batch: &[(SliceKind, i64)], can_defer: bool) -> Vec<TypedBatchOutcome<String>> {
+pub(crate) async fn project_slices_batch_typed(sources: &SliceSources, batch: &[(SliceKind, i64)], can_defer: bool) -> Vec<TypedBatchOutcome<ProjectionError>> {
     if batch.is_empty() {
         return Vec::new();
     }
-    let err = |e: ApiError| e.message;
-    let dberr = |e: DbError| e.to_string();
+    let err = |e: ApiError| ProjectionError(e.message);
+    let dberr = |e: DbError| ProjectionError(e.to_string());
 
     let needs_farm = batch.iter().any(|(k, _)| *k == SliceKind::Farm);
     let defer_farm = needs_farm && can_defer && sources.ctx.live.has_pending_farm_effects();
@@ -92,7 +96,7 @@ pub(crate) async fn project_slices_batch_typed(sources: &SliceSources, batch: &[
                 let shared = prepare_shared_context(&raw_issues, &raw_sessions, &live);
                 Ok(Some((raw_issues, live, shared)))
             }
-            Err(e) => Err(e.to_string()),
+            Err(e) => Err(ProjectionError(e.to_string())),
         }
     };
 
@@ -102,7 +106,7 @@ pub(crate) async fn project_slices_batch_typed(sources: &SliceSources, batch: &[
         }
         match sources.channel.projection_chat_bundle(needs_channels, needs_mentions).await {
             Ok(bundle) => Ok(bundle),
-            Err(e) => Err(e.message),
+            Err(e) => Err(ProjectionError(e.message)),
         }
     };
 
@@ -232,7 +236,7 @@ pub(crate) async fn project_slices_batch_typed(sources: &SliceSources, batch: &[
                                         Ok((FeedPublish::Force(burst_json), Some(ProjectedSlice::Farm(arc_frame))))
                                     }
                                 }
-                                Err(e) => Err(e.message),
+                                Err(e) => Err(ProjectionError(e.message)),
                             }
                         }
                         Ok(None) => unreachable!("core snapshot always loaded for Farm"),

@@ -2,6 +2,7 @@ import { Canvas, Clipboard, colorScheme, computed, effect, signal, Text, untrack
 import { TextView } from "nsh/base";
 
 import { t } from "@vibevalley/i18n";
+import { reportIgnored } from "@vibevalley/protocol";
 
 import { CodeBlock } from "../../design/code/CodeBlock";
 import { Diagram } from "../../design/code/Diagram";
@@ -69,7 +70,7 @@ export function ChatMarkdown(props: {
     if (action === "navigate" && payload.startsWith("/")) {
       act({ type: "open_route", path: payload });
     } else if (action === "copy" && payload) {
-      void Clipboard.writeText(payload).catch(() => undefined);
+      void Clipboard.writeText(payload).catch((err: unknown) => reportIgnored("chat.primitive.copy", err));
     }
   };
   if (native) {

@@ -89,7 +89,7 @@ fn app_inputs(home: &Path, model: Arc<Model>, clock: SharedClock) -> (Config, vi
                 "name": "issue_report", "arguments": { "summary": format!("committed {file}"), "remember": [{ "text": "The mainline uses real git", "scope": "all" }] }
             }})).send().await.map_err(|e| e.to_string())?.json().await.map_err(|e| e.to_string())
         })?;
-        if reply.get("error").is_some() || !reply["result"].is_object() || reply["result"]["isError"] == true { return Err(reply.to_string()); }
+        if reply.get("error").is_some() || !reply["result"].is_object() || reply["result"]["isError"] == true { return Err(reply.to_string().into()); }
         Ok(vec![
             Step::text(format!("committed {file}")),
             Step::Emit(v_oar::EventKind::TurnFinished {

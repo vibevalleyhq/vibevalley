@@ -33,9 +33,9 @@ pub(crate) fn register_session_reported_outbox(ctx: &Context, targets: SessionRe
         let rt = targets.runtime.clone();
         let conn = targets.connector.clone();
         async move {
-            let report: OutboxSessionReported = delivery.decode().map_err(|e| format!("invalid {OUTBOX_SESSION_REPORTED} payload: {e}"))?;
+            let report: OutboxSessionReported = delivery.decode().map_err(vibevalley_core::error::internal)?;
             if let Some(ic) = ic.as_ref().and_then(Weak::upgrade) {
-                ic.handle_report(&report).await.map_err(|e| e.message)?;
+                ic.handle_report(&report).await?;
             }
             if let Some(sc) = sc.as_ref().and_then(Weak::upgrade) {
                 sc.handle_report(&report).await;
@@ -56,7 +56,7 @@ pub(crate) fn register_session_reported_outbox(ctx: &Context, targets: SessionRe
             if let Some(conn) = conn.as_ref().and_then(Weak::upgrade) {
                 conn.on_session_reported(&report).await;
             }
-            Ok::<(), String>(())
+            Ok::<(), vibevalley_protocol::ApiError>(())
         }
     });
 }

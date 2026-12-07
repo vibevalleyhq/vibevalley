@@ -8,13 +8,43 @@
 #[global_allocator]
 static GLOBAL: mimalloc::MiMalloc = mimalloc::MiMalloc;
 
+#[derive(Debug, thiserror::Error)]
+enum CliBootError {
+    #[error("--database-url requires a URL")]
+    MissingDatabaseUrl,
+    #[error("--database-url requires a non-empty URL")]
+    EmptyDatabaseUrl,
+    #[error("--storage-url requires a URL")]
+    MissingStorageUrl,
+    #[error("--storage-url requires a non-empty URL")]
+    EmptyStorageUrl,
+    #[error("unknown flag {0}")]
+    UnknownFlag(String),
+    #[error(transparent)]
+    Env(#[from] vibevalley_env::env::EnvError),
+    #[error("the storage: {0}")]
+    Storage(#[source] vibevalley_server::storage::StorageError),
+    #[error("{0}")]
+    AppStart(String),
+    #[error(transparent)]
+    Addr(#[from] std::net::AddrParseError),
+    #[error("listening on {addr}: {source}")]
+    Listen {
+        addr: std::net::SocketAddr,
+        #[source]
+        source: std::io::Error,
+    },
+    #[error("server.json: {0}")]
+    Announce(#[source] std::io::Error),
+}
+
 struct Flags {
     ready_json: bool,
     database_url: Option<String>,
     storage_url: Option<String>,
 }
 
-fn flags() -> Result<Flags, String> {
+fn flags() -> Result<Flags, CliBootError> {
     let mut f = Flags {
         ready_json: false,
         database_url: None,
@@ -25,29 +55,23 @@ fn flags() -> Result<Flags, String> {
         if a == "--ready-json" {
             f.ready_json = true;
         } else if a == "--database-url" {
-            let url = args
-                .next()
-                .filter(|v| !v.is_empty())
-                .ok_or_else(|| "--database-url requires a URL".to_string())?;
+            let url = args.next().filter(|v| !v.is_empty()).ok_or(CliBootError::MissingDatabaseUrl)?;
             f.database_url = Some(url);
         } else if let Some(url) = a.strip_prefix("--database-url=") {
             if url.is_empty() {
-                return Err("--database-url requires a non-empty URL".to_string());
+                return Err(CliBootError::EmptyDatabaseUrl);
             }
             f.database_url = Some(url.to_string());
         } else if a == "--storage-url" {
-            let url = args
-                .next()
-                .filter(|v| !v.is_empty())
-                .ok_or_else(|| "--storage-url requires a URL".to_string())?;
+            let url = args.next().filter(|v| !v.is_empty()).ok_or(CliBootError::MissingStorageUrl)?;
             f.storage_url = Some(url);
         } else if let Some(url) = a.strip_prefix("--storage-url=") {
             if url.is_empty() {
-                return Err("--storage-url requires a non-empty URL".to_string());
+                return Err(CliBootError::EmptyStorageUrl);
             }
             f.storage_url = Some(url.to_string());
         } else {
-            return Err(format!("unknown flag {a}"));
+            return Err(CliBootError::UnknownFlag(a));
         }
     }
     Ok(f)
@@ -76,30 +100,31 @@ fn main() {
     }
 }
 
-fn run() -> Result<(), String> {
+fn run() -> Result<(), CliBootError> {
     let flags = flags()?;
-    let env = vibevalley_env::env::Env::from_process().map_err(|e| e.to_string())?;
+    let env = vibevalley_env::env::Env::from_process()?;
     let home = vibevalley_server::home::home();
     let port: u16 = env.port.unwrap_or_else(vibevalley_server::home::default_port);
-    let mut config = vibevalley_server::Config::try_from_env(home.clone(), env!("CARGO_PKG_VERSION")).map_err(|e| e.to_string())?;
+    let mut config = vibevalley_server::Config::try_from_env(home.clone(), env!("CARGO_PKG_VERSION"))?;
     if let Some(database_url) = flags.database_url {
         config.database_url = Some(database_url);
     }
-    let storage_config =
-        vibevalley_server::storage::StorageConfig::from_url_override(flags.storage_url.as_deref(), &home).map_err(|e| format!("the storage: {e}"))?;
+    let storage_config = vibevalley_server::storage::StorageConfig::from_url_override(flags.storage_url.as_deref(), &home).map_err(CliBootError::Storage)?;
 
     v_core::rt::block_on(async {
         let app = vibevalley_server::app::create_app_with_overrides(config, vibevalley_server::app::Overrides::new().with_storage(storage_config))
             .await
-            .map_err(|e| match &e.detail {
-                Some(detail) => format!("{e}\n{detail}"),
-                None => e.to_string(),
+            .map_err(|e| {
+                CliBootError::AppStart(match &e.detail {
+                    Some(detail) => format!("{e}\n{detail}"),
+                    None => e.to_string(),
+                })
             })?;
-        let addr = format!("127.0.0.1:{port}").parse().map_err(|e| format!("{e}"))?;
-        let listener = vibevalley_server::gateway::serve(app.server(), addr).map_err(|e| format!("listening on {addr}: {e}"))?;
+        let addr: std::net::SocketAddr = format!("127.0.0.1:{port}").parse()?;
+        let listener = vibevalley_server::gateway::serve(app.server(), addr).map_err(|source| CliBootError::Listen { addr, source })?;
         let url = listener.url();
         app.set_mcp_url(format!("{url}/mcp"));
-        let announced = vibevalley_server::home::announce(&home, &url, listener.local_token().unwrap_or("")).map_err(|e| format!("server.json: {e}"))?;
+        let announced = vibevalley_server::home::announce(&home, &url, listener.local_token().unwrap_or("")).map_err(CliBootError::Announce)?;
         eprintln!("vibevalley: listening on {url}");
         if flags.ready_json {
             println!("{}", serde_json::json!({ "url": url, "pid": std::process::id() }));

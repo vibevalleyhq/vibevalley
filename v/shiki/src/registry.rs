@@ -215,9 +215,7 @@ impl<E: RegexEngine> Registry<E> {
 
             let lookup = |s: &str| self.raw_grammars.get(s);
             let injections_for = |s: &str| self.injection_scopes.get(s).map(Vec::as_slice);
-            processor
-                .process_queue(&lookup, &injections_for)
-                .map_err(|_| ShikiError::MissingGrammar(initial_scope_name.to_string()))?;
+            processor.process_queue(&lookup, &injections_for)?;
         }
         Ok(())
     }

@@ -118,7 +118,7 @@ pub fn resolve_preset_asset_subpath(preset: &str) -> Option<&'static str> {
         "preset:day" => Some("site/hero-day-960.webp"),
         "preset:evening" => Some("site/hero-evening-960.webp"),
         "preset:night" => Some("site/hero-night-960.webp"),
-        "preset:paper" => Some("diorama/stock/card_fibre.png"),
+        "preset:paper" => Some("site/postcard.png"),
         _ => None,
     }
 }
@@ -186,8 +186,8 @@ fn is_safe_cover_file(file: &str) -> bool {
     file.starts_with("asset/cover.") && validate_note_path(file) == Ok(NotePathZone::Asset)
 }
 
-fn refused(text: impl Into<String>) -> ApiError {
-    vibevalley_core::error::refused(BizCode::NoteRefused, text)
+fn refused(text: impl std::fmt::Display) -> ApiError {
+    vibevalley_core::error::refused(BizCode::NoteRefused, text.to_string())
 }
 
 fn missing_note_or_file(title: &str, path: &str) -> ApiError {

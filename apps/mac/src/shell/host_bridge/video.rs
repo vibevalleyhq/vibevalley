@@ -8,13 +8,40 @@ use vibevalley_protocol::{
     HostVideoFileContent, HostVideoFileKind, HostVideoInitPayload, HostVideoProject, HostVideoProjectFile, HostVideoProjectSummary, HostVideoReadFilePayload,
     HostVideoScanPayload, HostVideoSceneEntry, HostVideoWriteFilePayload, HostVideoWriteResult, host_ops,
 };
-use vibevalley_server::gateway::bridge::BizCode;
+use vibevalley_server::gateway::bridge::{BizCode, Envelope};
 
 use crate::hosted::Replier;
 use crate::platform::video_export::{VideoMp4ExportOptions, export_project_mp4};
 
 use super::super::Shell;
 use super::reply_result;
+
+#[derive(Debug)]
+enum VideoInitError {
+    MissingName,
+    CreateVideosRoot { path: PathBuf, source: std::io::Error },
+    Dolly(v_dolly::DollyError),
+}
+
+impl std::fmt::Display for VideoInitError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::MissingName => f.write_str("project name is required"),
+            Self::CreateVideosRoot { path, source } => write!(f, "failed to create videos root {}: {source}", path.display()),
+            Self::Dolly(err) => write!(f, "{err}"),
+        }
+    }
+}
+
+impl std::error::Error for VideoInitError {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            Self::CreateVideosRoot { source, .. } => Some(source),
+            Self::Dolly(err) => Some(err),
+            Self::MissingName => None,
+        }
+    }
+}
 
 fn map_file_kind(kind: v_dolly::DollyProjectFileKind) -> HostVideoFileKind {
     match kind {
@@ -89,7 +116,7 @@ impl Shell {
     pub(super) fn host_video_default_root(&self, reply: Replier, cx: &mut Context<Self>) {
         Self::bg(
             cx,
-            move || -> Result<HostVideoDefaultRoot, String> {
+            move || {
                 let videos_root = crate::platform::env::videos_root();
                 let mut seen = std::collections::HashSet::new();
                 let mut projects: Vec<HostVideoProjectSummary> = v_dolly::list_projects_in_dir(&videos_root)
@@ -126,12 +153,12 @@ impl Shell {
                     });
                 }
 
-                Ok(HostVideoDefaultRoot {
+                HostVideoDefaultRoot {
                     root: videos_root.display().to_string(),
                     projects,
-                })
+                }
             },
-            move |_, result, _| reply_result::<host_ops::VideoDefaultRoot>(reply, BizCode::InvalidInput, result),
+            move |_, result, _| reply.send(Envelope::answer::<host_ops::VideoDefaultRoot>(result)),
         );
     }
 
@@ -140,7 +167,7 @@ impl Shell {
         Self::bg(
             cx,
             move || v_dolly::scan_project_dir(&root).map(map_snapshot),
-            move |_, result, _| reply_result::<host_ops::VideoScan>(reply, BizCode::InvalidInput, result),
+            move |_, result, _| reply_result::<host_ops::VideoScan, _>(reply, BizCode::InvalidInput, result),
         );
     }
 
@@ -149,19 +176,24 @@ impl Shell {
         let name = req.name.map(|s| s.trim().to_owned()).filter(|s| !s.is_empty());
         Self::bg(
             cx,
-            move || {
+            move || -> Result<HostVideoProject, VideoInitError> {
                 let target_root = match explicit_root {
                     Some(dir) => PathBuf::from(dir),
                     None => {
-                        let project_name = name.as_deref().ok_or_else(|| "project name is required".to_owned())?;
+                        let project_name = name.as_deref().ok_or(VideoInitError::MissingName)?;
                         let videos_root = crate::platform::env::videos_root();
-                        std::fs::create_dir_all(&videos_root).map_err(|e| format!("failed to create videos root {}: {e}", videos_root.display()))?;
-                        v_dolly::resolve_default_project_dir(&videos_root, project_name)?
+                        std::fs::create_dir_all(&videos_root).map_err(|source| VideoInitError::CreateVideosRoot {
+                            path: videos_root.clone(),
+                            source,
+                        })?;
+                        v_dolly::resolve_default_project_dir(&videos_root, project_name).map_err(VideoInitError::Dolly)?
                     }
                 };
-                v_dolly::init_project_dir(&target_root, name.as_deref()).map(map_snapshot)
+                v_dolly::init_project_dir(&target_root, name.as_deref())
+                    .map(map_snapshot)
+                    .map_err(VideoInitError::Dolly)
             },
-            move |_, result, _| reply_result::<host_ops::VideoInit>(reply, BizCode::InvalidInput, result),
+            move |_, result, _| reply_result::<host_ops::VideoInit, _>(reply, BizCode::InvalidInput, result),
         );
     }
 
@@ -177,7 +209,7 @@ impl Shell {
                     content,
                 })
             },
-            move |_, result, _| reply_result::<host_ops::VideoReadFile>(reply, BizCode::InvalidInput, result),
+            move |_, result, _| reply_result::<host_ops::VideoReadFile, _>(reply, BizCode::InvalidInput, result),
         );
     }
 
@@ -188,7 +220,7 @@ impl Shell {
         Self::bg(
             cx,
             move || v_dolly::write_project_file(&root, &rel, &content).map(|(bytes, sha256)| HostVideoWriteResult { path: rel, bytes, sha256 }),
-            move |_, result, _| reply_result::<host_ops::VideoWriteFile>(reply, BizCode::InvalidInput, result),
+            move |_, result, _| reply_result::<host_ops::VideoWriteFile, _>(reply, BizCode::InvalidInput, result),
         );
     }
 
@@ -211,7 +243,7 @@ impl Shell {
                         duration_secs: None,
                     })
                 },
-                move |_, result, _| reply_result::<host_ops::VideoExportFrame>(reply, BizCode::InvalidInput, result),
+                move |_, result, _| reply_result::<host_ops::VideoExportFrame, _>(reply, BizCode::InvalidInput, result),
             );
             return;
         }
@@ -220,18 +252,14 @@ impl Shell {
         cx.spawn(async move |_, cx| {
             let chosen = prompt.await.ok().and_then(Result::ok).flatten();
             let Some(out_path) = chosen else {
-                reply_result::<host_ops::VideoExportFrame>(
-                    reply,
-                    BizCode::InvalidInput,
-                    Ok(HostVideoExportResult {
-                        saved: false,
-                        out_path: None,
-                        bytes: 0,
-                        sha256: None,
-                        frames: None,
-                        duration_secs: None,
-                    }),
-                );
+                reply.send(Envelope::answer::<host_ops::VideoExportFrame>(HostVideoExportResult {
+                    saved: false,
+                    out_path: None,
+                    bytes: 0,
+                    sha256: None,
+                    frames: None,
+                    duration_secs: None,
+                }));
                 return;
             };
             let result = cx
@@ -246,7 +274,7 @@ impl Shell {
                     })
                 })
                 .await;
-            reply_result::<host_ops::VideoExportFrame>(reply, BizCode::InvalidInput, result);
+            reply_result::<host_ops::VideoExportFrame, _>(reply, BizCode::InvalidInput, result);
         })
         .detach();
     }
@@ -274,7 +302,7 @@ impl Shell {
                         duration_secs: Some(r.duration_secs),
                     })
                 },
-                move |_, result, _| reply_result::<host_ops::VideoExportMp4>(reply, BizCode::InvalidInput, result),
+                move |_, result, _| reply_result::<host_ops::VideoExportMp4, _>(reply, BizCode::InvalidInput, result),
             );
             return;
         }
@@ -288,18 +316,14 @@ impl Shell {
         cx.spawn(async move |_, cx| {
             let chosen = prompt.await.ok().and_then(Result::ok).flatten();
             let Some(mut out_path) = chosen else {
-                reply_result::<host_ops::VideoExportMp4>(
-                    reply,
-                    BizCode::InvalidInput,
-                    Ok(HostVideoExportResult {
-                        saved: false,
-                        out_path: None,
-                        bytes: 0,
-                        sha256: None,
-                        frames: None,
-                        duration_secs: None,
-                    }),
-                );
+                reply.send(Envelope::answer::<host_ops::VideoExportMp4>(HostVideoExportResult {
+                    saved: false,
+                    out_path: None,
+                    bytes: 0,
+                    sha256: None,
+                    frames: None,
+                    duration_secs: None,
+                }));
                 return;
             };
             if out_path.extension().is_none() {
@@ -317,7 +341,7 @@ impl Shell {
                     })
                 })
                 .await;
-            reply_result::<host_ops::VideoExportMp4>(reply, BizCode::InvalidInput, result);
+            reply_result::<host_ops::VideoExportMp4, _>(reply, BizCode::InvalidInput, result);
         })
         .detach();
     }

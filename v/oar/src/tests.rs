@@ -406,7 +406,10 @@ fn claude_config_frames_report_mode_changes_refusals_compaction_and_commands() {
         .collect();
     assert_eq!(modes, [PermissionMode::Bypass, PermissionMode::Plan]);
     let refused = out.iter().find_map(|o| match o {
-        crate::claude::Out::ControlResponse { request_id, result: Err(e) } if request_id == "vibevalley-4" => Some(e.clone()),
+        crate::claude::Out::ControlResponse {
+            request_id,
+            result: crate::claude::ControlOutcome::Err(e),
+        } if request_id == "vibevalley-4" => Some(e.clone()),
         _ => None,
     });
     assert_eq!(refused.as_deref(), Some("Model 'no-such-model-xyz' not found"));

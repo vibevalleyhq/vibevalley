@@ -23,6 +23,7 @@ use nsh_core::keymap::Modifiers;
 use nsh_core::prelude::*;
 use v_cache::hash_str;
 
+use crate::file_link::{PATTERN_FILE_URL, render_file_link_node, rewrite_document_file_links};
 pub use crate::markdown_ext::{PATTERN_NOTE, VvMarkdownSize};
 use crate::markdown_ext::{build_vv_text_view_parts, parse_note_node_attrs, render_issue_chip, render_note_pill};
 use crate::stream_doc::{LIVE_FENCE_NODE_NAME, StreamDocEngine};
@@ -55,6 +56,7 @@ pub enum CustomNodeKind {
     Issue,
     Mention,
     Note,
+    FileLink,
     Mermaid,
     Canvas,
     Chart,
@@ -71,6 +73,7 @@ impl CustomNodeKind {
             Self::Issue => "vv_issue",
             Self::Mention => "vv_mention",
             Self::Note => "vv_note",
+            Self::FileLink => "vv_file_link",
             Self::Mermaid => "vv_mermaid",
             Self::Canvas => "vv_canvas",
             Self::Chart => "vv_chart",
@@ -87,6 +90,7 @@ impl CustomNodeKind {
             "vv_issue" => Some(Self::Issue),
             "vv_mention" => Some(Self::Mention),
             "vv_note" => Some(Self::Note),
+            "vv_file_link" => Some(Self::FileLink),
             "vv_mermaid" => Some(Self::Mermaid),
             "vv_canvas" => Some(Self::Canvas),
             "vv_chart" => Some(Self::Chart),
@@ -326,6 +330,7 @@ pub(crate) fn vv_base_markdown_extensions(mentions: bool) -> Vec<MarkdownExtensi
         exts.push(MarkdownExtension::pattern(CustomNodeKind::Mention.as_name(), PATTERN_MENTION));
     }
     exts.push(MarkdownExtension::pattern(CustomNodeKind::Note.as_name(), PATTERN_NOTE));
+    exts.push(MarkdownExtension::pattern(CustomNodeKind::FileLink.as_name(), PATTERN_FILE_URL));
     exts.push(MarkdownExtension::language(CustomNodeKind::Mermaid.as_name(), "mermaid"));
     exts.push(MarkdownExtension::language(CustomNodeKind::Canvas.as_name(), "canvas"));
     exts.push(MarkdownExtension::language(CustomNodeKind::Chart.as_name(), "chart"));
@@ -355,10 +360,12 @@ pub fn is_incremental_streaming_safe(options: &MarkdownOptions, extensions: &[Ma
 ///
 /// Useful for deterministic inspection and unit/integration testing without requiring a UI window.
 pub fn parse_vv_markdown(source: &str, mentions: bool, streaming: bool) -> Document {
-    Parser::new()
+    let mut doc = Parser::new()
         .options(vv_markdown_options(streaming))
         .extensions(vv_markdown_extensions(mentions))
-        .markdown(source)
+        .markdown(source);
+    rewrite_document_file_links(&mut doc);
+    doc
 }
 
 /// Builds VibeValley's default `TextViewParts` typography matching `Markdown.tsx` and `MarkdownPane.tsx`.
@@ -638,6 +645,9 @@ where
                 emit(BaseMarkdownEvent::LinkPress(VvLinkPressEvent { url, modifiers }));
             })
         }
+        CustomNodeKind::FileLink => render_file_link_node(node, move |url, modifiers| {
+            emit(BaseMarkdownEvent::LinkPress(VvLinkPressEvent { url, modifiers }));
+        }),
         CustomNodeKind::Mermaid => vv_diagram()
             .source(node.text.clone())
             .interactive(true)

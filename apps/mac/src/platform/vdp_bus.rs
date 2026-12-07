@@ -437,24 +437,62 @@ pub(crate) async fn inspect_hosted_views_at(
 // HostOp::VdpCall loopback client proxy (for DevToolsApp remote attachment)
 // ---------------------------------------------------------------------------
 
-pub(crate) fn resolve_loopback_ws_url(req: &HostVdpCallPayload) -> Result<String, String> {
-    let base = if let Some(ws_url) = req.ws_url.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
-        let parsed = url::Url::parse(ws_url).map_err(|e| format!("invalid wsUrl: {e}"))?;
-        if parsed.scheme() != "ws" {
-            return Err("vdpCall only permits loopback ws:// URLs".into());
+#[derive(Debug)]
+pub(crate) enum VdpUrlError {
+    InvalidWsUrl(url::ParseError),
+    UnsupportedScheme,
+    MissingHost,
+    NonLoopbackHost(String),
+    ZeroPort,
+    MissingTarget,
+}
+
+impl std::fmt::Display for VdpUrlError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::InvalidWsUrl(err) => write!(f, "invalid wsUrl: {err}"),
+            Self::UnsupportedScheme => f.write_str("vdpCall only permits loopback ws:// URLs"),
+            Self::MissingHost => f.write_str("wsUrl missing host"),
+            Self::NonLoopbackHost(host) => write!(f, "vdpCall refused non-loopback host {host:?}"),
+            Self::ZeroPort => f.write_str("vdpCall requires a non-zero port"),
+            Self::MissingTarget => f.write_str("vdpCall requires wsUrl or port"),
         }
-        let host = parsed.host_str().ok_or_else(|| "wsUrl missing host".to_string())?;
+    }
+}
+
+impl std::error::Error for VdpUrlError {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            Self::InvalidWsUrl(err) => Some(err),
+            _ => None,
+        }
+    }
+}
+
+impl From<url::ParseError> for VdpUrlError {
+    fn from(err: url::ParseError) -> Self {
+        Self::InvalidWsUrl(err)
+    }
+}
+
+pub(crate) fn resolve_loopback_ws_url(req: &HostVdpCallPayload) -> Result<String, VdpUrlError> {
+    let base = if let Some(ws_url) = req.ws_url.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+        let parsed = url::Url::parse(ws_url)?;
+        if parsed.scheme() != "ws" {
+            return Err(VdpUrlError::UnsupportedScheme);
+        }
+        let host = parsed.host_str().ok_or(VdpUrlError::MissingHost)?;
         if !v_net::net::is_loopback_host(host) {
-            return Err(format!("vdpCall refused non-loopback host {host:?}"));
+            return Err(VdpUrlError::NonLoopbackHost(host.to_string()));
         }
         parsed
     } else if let Some(port) = req.port {
         if port == 0 {
-            return Err("vdpCall requires a non-zero port".into());
+            return Err(VdpUrlError::ZeroPort);
         }
-        url::Url::parse(&format!("ws://127.0.0.1:{port}/devtools")).map_err(|e| e.to_string())?
+        url::Url::parse(&format!("ws://127.0.0.1:{port}/devtools"))?
     } else {
-        return Err("vdpCall requires wsUrl or port".into());
+        return Err(VdpUrlError::MissingTarget);
     };
 
     let mut target = base;
@@ -482,7 +520,7 @@ fn biz_code_for_vdp_error(code: i32) -> BizCode {
 pub async fn call_remote_vdp(req: HostVdpCallPayload) -> Envelope {
     let url = match resolve_loopback_ws_url(&req) {
         Ok(url) => url,
-        Err(msg) => return refusal(BizCode::InvalidInput, msg),
+        Err(err) => return refusal(BizCode::InvalidInput, err.to_string()),
     };
     let timeout = Duration::from_millis(
         req.timeout_ms

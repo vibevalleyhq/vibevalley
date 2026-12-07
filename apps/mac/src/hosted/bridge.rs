@@ -136,8 +136,26 @@ fn write_value_hash<H: Hasher>(value: &Value, state: &mut H) {
     }
 }
 
-pub fn parse_action(value: &Value) -> Result<Action, String> {
-    Action::deserialize(value).map_err(|e| format!("bad action {value}: {e}"))
+#[derive(Debug)]
+pub struct ActionParseError {
+    value: Value,
+    source: serde_json::Error,
+}
+
+impl std::fmt::Display for ActionParseError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "bad action {}: {}", self.value, self.source)
+    }
+}
+
+impl std::error::Error for ActionParseError {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        Some(&self.source)
+    }
+}
+
+pub fn parse_action(value: &Value) -> Result<Action, ActionParseError> {
+    Action::deserialize(value).map_err(|source| ActionParseError { value: value.clone(), source })
 }
 
 #[cfg(test)]

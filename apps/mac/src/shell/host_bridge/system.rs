@@ -38,7 +38,7 @@ impl Shell {
         Self::bg(
             cx,
             move || execute_cli_op(cli_op),
-            move |_, result, _| reply_result::<host_ops::CliState>(reply, BizCode::Refused, result),
+            move |_, result, _| reply_result::<host_ops::CliState, _>(reply, BizCode::Refused, result),
         );
     }
 
@@ -111,7 +111,7 @@ impl Shell {
 
     pub(super) fn host_open_terminal(&mut self, req: HostOpenTerminalPayload, reply: Replier, window: &mut Window, cx: &mut Context<Self>) {
         self.open_terminal_at(PathBuf::from(req.cwd), req.title, req.command, window, cx, move |result| {
-            reply_result::<host_ops::OpenTerminal>(reply, BizCode::Refused, result.map(|id| HostOpenedTerminal { terminal_id: id.to_string() }));
+            reply_result::<host_ops::OpenTerminal, _>(reply, BizCode::Refused, result.map(|id| HostOpenedTerminal { terminal_id: id.to_string() }));
         });
     }
 
@@ -159,14 +159,14 @@ impl Shell {
     }
 }
 
-fn execute_cli_op(cli_op: CliOp) -> Result<<host_ops::CliState as vibevalley_protocol::wire::Op>::Result, String> {
+fn execute_cli_op(cli_op: CliOp) -> Result<<host_ops::CliState as vibevalley_protocol::wire::Op>::Result, crate::platform::command_line::CommandLineError> {
     let cli = crate::platform::command_line::CommandLine::current()?;
     match cli_op {
         CliOp::Install => cli.install(),
         CliOp::Remove => cli.remove(),
         CliOp::Replace => cli.replace(),
         CliOp::State if cli.available() => Ok(cli.state()),
-        CliOp::State => Err("the CLI is not installed beside the app".into()),
+        CliOp::State => Err(crate::platform::command_line::CommandLineError::CliUnavailable),
     }
 }
 

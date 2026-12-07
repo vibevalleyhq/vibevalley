@@ -63,7 +63,7 @@ vp run build:alpha|beta|release -- --bump    # bump 并产出 .app、.dmg、.zip
 | `mac` / `mobile` | nsh 类型检查、打包（`mac-build-app`/`shell`）、虚拟时钟测试（[interactions](apps/mac/ui/app/interactions.test.tsx)、[workspace](apps/mac/ui/workspace/workspace.test.tsx)）、令牌与 lint；`vp run ui:gallery` 跑隔离截图画廊 |
 | `ts` / `docs` / `site` | `vp check --deny-warnings`、包声明与测试、`scripts-test`、`verify-server-test`；`docs-skills`/`links`/`stale-names`/`glossary`；`just site-check`/`site-build`（不进 `check`/`pr`） |
 
-- **离线测试与 CI**：测试不连真实模型（服务端用替身模型与 [fake/runtime.rs](crates/server/src/fake/runtime.rs) scripted 环境，页面用 `nsh/test` 假 `Transport`，纸雕测于 `apps/mac/src/diorama/` 与 `v/diorama/`）。工单交付前服务端跑 [仓库检查](.vibevalley/check)（清环境、锁依赖、以分叉点为基线跑 `just check`），新 worktree 跑 `.vibevalley/setup`。Linux CI（[ci.yml](.github/workflows/ci.yml)）不编 Rust 与原生页面，合并前应在本机跑 `just pr`。
+- **离线测试与 CI**：测试不连真实模型（服务端用替身模型与 [fake/runtime.rs](crates/server/src/fake/runtime.rs) scripted 环境，页面用 `nsh/test` 假 `Transport`，像素农场测于 `apps/mac/src/hosted/adapters/diorama/` 与 `v/pixel/`）。工单交付前服务端跑 [仓库检查](.vibevalley/check)（清环境、锁依赖、以分叉点为基线跑 `just check`），新 worktree 跑 `.vibevalley/setup`。Linux CI（[ci.yml](.github/workflows/ci.yml)）不编 Rust 与原生页面，合并前应在本机跑 `just pr`。
 
 ## 分支、提交和 PR
 
@@ -99,4 +99,4 @@ vibevalley issue review <号> --pass && vibevalley issue status <号> done --dry
 
 ## 素材、音效和官网
 
-原始 Papertrails 素材与 3D 纸雕源文件在独立仓库 `vibevalley-assets`（同级目录或 `VIBEVALLEY_ASSETS_REPO`），用 `design/sync-assets.sh`（`--all` / `--with-avatars`）或 `design/diorama.sh` 同步轻量成品到 `assets/` 与 `apps/mac/resources/`（流程见 [工程流程](docs/subsystems/process.md#怎么走)）。应用图标在 `assets/icons/` 与 `apps/mac/resources/icon*.icns`；音效触发在 `apps/mac/ui/infra/sound.ts`，合成器在 `apps/mac/src/audio/`（[农场的皮](docs/subsystems/farm.md#模型和不变量)）；官网见 [apps/site/README.md](apps/site/README.md)（`vp run site:deploy` 部署）。
+原始品牌与图标素材在独立仓库 `vibevalley-assets`（同级目录或 `VIBEVALLEY_ASSETS_REPO`），用 `design/sync-assets.sh`（`--all` / `--with-avatars`）同步轻量成品到 `assets/` 与 `apps/mac/resources/`（流程见 [工程流程](docs/subsystems/process.md#怎么走)）；像素农场与开场画由纯 Rust `v-pixel` 实时程序化渲染，不依赖磁盘场景包。应用图标在 `assets/icons/` 与 `apps/mac/resources/icon*.icns`；音效触发在 `apps/mac/ui/infra/sound.ts`，合成器在 `apps/mac/src/audio/`（[农场的皮](docs/subsystems/farm.md#模型和不变量)）；官网见 [apps/site/README.md](apps/site/README.md)（`vp run site:deploy` 部署）。

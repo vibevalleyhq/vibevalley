@@ -315,11 +315,11 @@ export function ToolCallCard(props: {
             <If when={running()} else={<DurationPill durationMs={props.durationMs} />}>
               <LiveDurationPill startedAt={props.step.time} />
             </If>
-            <If
-              when={running()}
-              else={<Icon name={denied() ? "lock" : failed() ? "cross" : "check"} size={12} tone={denied() ? "warn-ink" : failed() ? "berry" : "faint"} />}
-            >
+            <If when={running()}>
               <WorkingSpinner size={11} />
+            </If>
+            <If when={!running() && (denied() || failed())}>
+              <Icon name={denied() ? "lock" : "cross"} size={12} tone={denied() ? "warn-ink" : "berry"} />
             </If>
             <If when={running() || denied() || failed()}>
               <Text class={`text-2xs ${denied() ? "text-warn-ink" : failed() ? "text-berry" : "text-water"}`}>{statusText()}</Text>
@@ -667,17 +667,11 @@ export function ActivityGroup(props: {
           <If when={props.item.summary.latestCommand?.running !== true && (latestCommandExitCode() ?? 0) !== 0}>
             <ExitChip code={latestCommandExitCode() ?? 0} />
           </If>
-          <If
-            when={props.item.summary.latestCommand?.running === true}
-            else={
-              <Icon
-                name={props.item.summary.latestCommand?.failed === true ? "cross" : "check"}
-                size={11}
-                tone={props.item.summary.latestCommand?.failed === true ? "berry" : "ok-ink"}
-              />
-            }
-          >
+          <If when={props.item.summary.latestCommand?.running === true}>
             <WorkingSpinner size={10} />
+          </If>
+          <If when={props.item.summary.latestCommand?.running !== true && props.item.summary.latestCommand?.failed === true}>
+            <Icon name="cross" size={11} tone="berry" />
           </If>
         </View>
       </If>
@@ -848,8 +842,11 @@ export function SubagentGroup(props: {
           <If when={running()} else={<DurationPill durationMs={props.item.durationMs} />}>
             <LiveDurationPill startedAt={props.item.task.time} />
           </If>
-          <If when={running()} else={<Icon name={failed() ? "cross" : "check"} size={12} tone={failed() ? "berry" : "faint"} />}>
+          <If when={running()}>
             <WorkingSpinner size={11} />
+          </If>
+          <If when={!running() && failed()}>
+            <Icon name="cross" size={12} tone="berry" />
           </If>
         </View>
       </View>
