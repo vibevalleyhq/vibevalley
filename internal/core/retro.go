@@ -151,10 +151,7 @@ func retroDurationStats(samples []int64) protocol.RetroDurationStats {
 		a, b := samples[n/2-1], samples[n/2]
 		median = a/2 + b/2 + (a%2+b%2)/2
 	}
-	p90Idx := int(math.Ceil(0.9*float64(n))) - 1
-	if p90Idx < 0 {
-		p90Idx = 0
-	}
+	p90Idx := max(int(math.Ceil(0.9*float64(n)))-1, 0)
 	if p90Idx >= n {
 		p90Idx = n - 1
 	}

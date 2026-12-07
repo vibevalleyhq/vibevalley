@@ -2,6 +2,8 @@ package pele
 
 import (
 	"fmt"
+	"maps"
+	"slices"
 	"sync"
 	"unicode/utf8"
 )
@@ -88,12 +90,7 @@ func (o *RenderOptions) HasMonospace(part MonospacePart) bool {
 	if o == nil {
 		return false
 	}
-	for _, p := range o.Monospace {
-		if p == part {
-			return true
-		}
-	}
-	return false
+	return slices.Contains(o.Monospace, part)
 }
 
 type LinkInfo struct {
@@ -220,9 +217,7 @@ func NewRegistry() *Registry {
 func NewBuiltinRegistry() *Registry {
 	r := NewRegistry()
 	builtinMu.RLock()
-	for dt, spec := range builtinSpecs {
-		r.diagrams[dt] = spec
-	}
+	maps.Copy(r.diagrams, builtinSpecs)
 	builtinMu.RUnlock()
 	return r
 }

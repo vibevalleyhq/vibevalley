@@ -62,10 +62,10 @@ func NewFftPlan32(n int) *FftPlan32 {
 	}
 	log2n := bits.TrailingZeros(uint(n))
 	bitRev := make([]int, n)
-	for i := 0; i < n; i++ {
+	for i := range n {
 		x := i
 		r := 0
-		for b := 0; b < log2n; b++ {
+		for range log2n {
 			r = (r << 1) | (x & 1)
 			x >>= 1
 		}
@@ -162,10 +162,10 @@ func NewFftPlan64(n int) *FftPlan64 {
 	}
 	log2n := bits.TrailingZeros(uint(n))
 	bitRev := make([]int, n)
-	for i := 0; i < n; i++ {
+	for i := range n {
 		x := i
 		r := 0
-		for b := 0; b < log2n; b++ {
+		for range log2n {
 			r = (r << 1) | (x & 1)
 			x >>= 1
 		}
@@ -254,7 +254,7 @@ func NewRealFftPlan32(n int) *RealFftPlan32 {
 	twFwd := make([]Complex32, half)
 	twInv := make([]Complex32, half)
 	step := 2.0 * math.Pi / float64(n)
-	for k := 0; k < half; k++ {
+	for k := range half {
 		s, c := math.Sincos(float64(k) * step)
 		twFwd[k] = Complex32{Re: float32(c), Im: float32(-s)}
 		twInv[k] = Complex32{Re: float32(c), Im: float32(s)}
@@ -277,7 +277,7 @@ func (p *RealFftPlan32) HalfLen() int { return p.half }
 // Forward performs a forward real FFT: len(input)==N, len(scratch)==N/2, len(outBins)==N/2+1.
 func (p *RealFftPlan32) Forward(input []float32, scratch []Complex32, outBins []Complex32) {
 	m := p.half
-	for k := 0; k < m; k++ {
+	for k := range m {
 		scratch[k] = Complex32{Re: input[2*k], Im: input[2*k+1]}
 	}
 	p.cfft.Forward(scratch)

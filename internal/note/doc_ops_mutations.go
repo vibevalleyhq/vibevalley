@@ -277,14 +277,8 @@ func ApplyDocMutationOps(blocks []protocol.DocBlock, ops []protocol.DocMutationO
 					return deepCloneDocBlock(*b)
 				}
 				runes := []rune(curText)
-				start := int(td.Offset)
-				if start > len(runes) {
-					start = len(runes)
-				}
-				end := start + int(td.DeleteCount)
-				if end > len(runes) {
-					end = len(runes)
-				}
+				start := min(int(td.Offset), len(runes))
+				end := min(start+int(td.DeleteCount), len(runes))
 				var sb strings.Builder
 				sb.Grow(len(curText) + len(td.Insert))
 				sb.WriteString(string(runes[:start]))

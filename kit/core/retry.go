@@ -89,13 +89,7 @@ func (p RetryPolicy) DelayFor(attempt int, retryAfter time.Duration) time.Durati
 	if base <= 0 {
 		return 0
 	}
-	shift := attempt
-	if shift < 0 {
-		shift = 0
-	}
-	if shift > 30 {
-		shift = 30
-	}
+	shift := min(max(attempt, 0), 30)
 	delay := base << shift
 	if delay < 0 || (p.MaxBackoff > 0 && delay > p.MaxBackoff) {
 		delay = p.MaxBackoff

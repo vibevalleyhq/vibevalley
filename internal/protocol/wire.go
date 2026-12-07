@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"math"
+	"slices"
 	"strconv"
 )
 
@@ -110,7 +111,9 @@ func NonNilMap[K comparable, V any](m map[K]V) map[K]V {
 }
 
 // Ptr returns a pointer to a copy of v.
-func Ptr[T any](v T) *T { return &v }
+//
+//go:fix inline
+func Ptr[T any](v T) *T { return new(v) }
 
 // isNullJSON reports whether raw is empty or JSON null.
 func isNullJSON(raw []byte) bool {
@@ -167,12 +170,7 @@ type Endpoint struct {
 
 // Allows reports whether caller is permitted to invoke this endpoint.
 func (e Endpoint) Allows(caller Caller) bool {
-	for _, c := range e.Can {
-		if c == caller {
-			return true
-		}
-	}
-	return false
+	return slices.Contains(e.Can, caller)
 }
 
 // SubscriptionSpec describes one row of the subscription table.
@@ -187,10 +185,5 @@ type SubscriptionSpec struct {
 
 // Allows reports whether caller is permitted to subscribe.
 func (s SubscriptionSpec) Allows(caller Caller) bool {
-	for _, c := range s.Can {
-		if c == caller {
-			return true
-		}
-	}
-	return false
+	return slices.Contains(s.Can, caller)
 }

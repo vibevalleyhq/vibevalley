@@ -602,10 +602,7 @@ func (r *Runner) shutdown(ptyCh <-chan pty.Event, exitCh <-chan pty.Event) {
 			if !ok {
 				break
 			}
-			wait := time.Until(dl)
-			if wait < 0 {
-				wait = 0
-			}
+			wait := max(time.Until(dl), 0)
 			t := time.NewTimer(wait)
 			select {
 			case ev := <-exitCh:

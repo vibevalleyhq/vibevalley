@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/base64"
 	"fmt"
+	"maps"
 	"strings"
 	"unicode/utf8"
 
@@ -663,9 +664,7 @@ func (m *NoteManager) EvictStalePresence() int {
 	now := m.host.Now()
 	m.presenceMu.Lock()
 	rooms := make(map[protocol.NoteId]*PresenceHub, len(m.presenceRooms))
-	for id, hub := range m.presenceRooms {
-		rooms[id] = hub
-	}
+	maps.Copy(rooms, m.presenceRooms)
 	m.presenceMu.Unlock()
 
 	total := 0

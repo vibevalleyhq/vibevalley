@@ -2,6 +2,7 @@ package session
 
 import (
 	"context"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -135,9 +136,9 @@ func (j *Journal) allocEvent(evType protocol.SessionEventType, text string, nowM
 }
 
 func (j *Journal) findEvent(seq int64) *protocol.SessionEvent {
-	for i := len(j.steps) - 1; i >= 0; i-- {
-		if j.steps[i].Seq == seq {
-			cp := j.steps[i]
+	for _, cp := range slices.Backward(j.steps) {
+		if cp.Seq == seq {
+
 			return &cp
 		}
 	}
@@ -340,12 +341,7 @@ func (j *Journal) appendTextDraft(evType protocol.SessionEventType, who, delta s
 }
 
 func containsInt64(s []int64, target int64) bool {
-	for _, v := range s {
-		if v == target {
-			return true
-		}
-	}
-	return false
+	return slices.Contains(s, target)
 }
 
 // Trajectory coordinates in-memory Journals across sessions and flushes events to RuntimeHost.

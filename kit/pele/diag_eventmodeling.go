@@ -372,10 +372,7 @@ func emScanFID(src string, at int) (int, bool) {
 		return 0, false
 	}
 	p := at + 1
-	maxEnd := at + 3
-	if maxEnd > len(src) {
-		maxEnd = len(src)
-	}
+	maxEnd := min(at+3, len(src))
 	for p < maxEnd && IsDigit(rune(src[p])) {
 		p++
 	}
@@ -972,10 +969,7 @@ func emBlockText(raw string) string {
 	}
 	out := make([]string, len(lines))
 	for i, line := range lines {
-		cut := indent
-		if cut > len(line) {
-			cut = len(line)
-		}
+		cut := min(indent, len(line))
 		out[i] = strings.TrimRightFunc(line[cut:], IsSpace)
 	}
 	return strings.Join(out, "\n")
@@ -1189,17 +1183,14 @@ type emBand struct {
 
 func emHardWrap(text string, columns int) []string {
 	var out []string
-	for _, line := range strings.Split(DecodeEntities(text), "\n") {
+	for line := range strings.SplitSeq(DecodeEntities(text), "\n") {
 		chars := []rune(line)
 		if len(chars) <= columns {
 			out = append(out, line)
 			continue
 		}
 		for i := 0; i < len(chars); i += columns {
-			end := i + columns
-			if end > len(chars) {
-				end = len(chars)
-			}
+			end := min(i+columns, len(chars))
 			out = append(out, string(chars[i:end]))
 		}
 	}
@@ -1540,10 +1531,7 @@ func (m *EventModelingModel) drawVertical(ctx *RenderContext) Rendered {
 			diff = -diff
 		}
 		if diff < 2 {
-			mx := s
-			if t > mx {
-				mx = t
-			}
+			mx := max(t, s)
 			passed[mx] = true
 			continue
 		}
@@ -1591,10 +1579,7 @@ func (m *EventModelingModel) drawVertical(ctx *RenderContext) Rendered {
 		railOf[rr.target] = rail
 	}
 
-	extraRails := len(railEnds) - 1
-	if extraRails < 0 {
-		extraRails = 0
-	}
+	extraRails := max(len(railEnds)-1, 0)
 	gutter := 24.0 + emRailGap*float64(extraRails)
 	cardWidth := math.Max(emCardMin, room-gutter)
 	textRoom := cardWidth - 2.0*emBoxPadX

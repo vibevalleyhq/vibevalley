@@ -748,7 +748,7 @@ func drawPie(model *PieModel, ctx *RenderContext, radius float64, tight bool) Re
 		if narrow[idx] {
 			tw := ctx.Measurer.Width(pctText, small, TextStyleNone)
 			at := mid
-			for step := 0; step < 360; step++ {
+			for range 360 {
 				if isClear(math.Sin(at)*rim, -math.Cos(at)*rim, tw) {
 					break
 				}

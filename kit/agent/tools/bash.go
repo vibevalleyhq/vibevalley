@@ -175,8 +175,7 @@ func (b *Bash) ExecuteTyped(ctx context.Context, args BashArgs, tctx *ToolContex
 		}), nil
 	}
 
-	var exitErr *exec.ExitError
-	if errors.As(waitErr, &exitErr) {
+	if exitErr, ok := errors.AsType[*exec.ExitError](waitErr); ok {
 		code := exitErr.ExitCode()
 		return TypedToolOutput[BashDetails]{
 			Text: fmt.Sprintf("%s\n(exit status %d)", truncated.Text, code),
@@ -225,10 +224,7 @@ func readBashStream(r io.Reader, tctx *ToolContext) string {
 		if n > 0 {
 			chunk := buf[:n]
 			if len(captured) < maxBashCaptureBytes {
-				take := maxBashCaptureBytes - len(captured)
-				if take > len(chunk) {
-					take = len(chunk)
-				}
+				take := min(maxBashCaptureBytes-len(captured), len(chunk))
 				captured = append(captured, chunk[:take]...)
 			}
 			if hasCallback {

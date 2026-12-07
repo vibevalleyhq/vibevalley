@@ -48,7 +48,7 @@ func MatchMarkdownInputRule(text, blockID string, onEnter bool) (InputRuleResult
 		return makeBlock(protocol.BlockKind{Type: protocol.BlockKindTypeDivider})
 	}
 	if text == "$$" || text == "$$ " {
-		return makeBlock(protocol.BlockKind{Type: protocol.BlockKindTypeMath, Math: &protocol.BlockMath{Expression: "", Display: boolPtr(true)}})
+		return makeBlock(protocol.BlockKind{Type: protocol.BlockKindTypeMath, Math: &protocol.BlockMath{Expression: "", Display: new(true)}})
 	}
 
 	var fenceLang string
@@ -247,10 +247,7 @@ func StripSlashTrigger(text string, triggerIndex int, endIndex *int) string {
 	if endIndex == nil || *endIndex >= u16Len {
 		return strings.TrimRightFunc(before, unicode.IsSpace)
 	}
-	endU16 := *endIndex
-	if endU16 < triggerIndex {
-		endU16 = triggerIndex
-	}
+	endU16 := max(*endIndex, triggerIndex)
 	endByte := UTF16ToByte(text, endU16)
 	after := text[endByte:]
 	if after == "" {

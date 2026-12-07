@@ -675,7 +675,7 @@ func DrawShape(shape ShapeKind, w, h float64, a, line string, theme *SvgTheme) s
 		bh := h - 8.0
 		rounded := theme.Rounded(a)
 		var out strings.Builder
-		for i := 0; i < 3; i++ {
+		for i := range 3 {
 			x := -w/2.0 + float64(2-i)*4.0
 			y := -h/2.0 + float64(i)*4.0
 			out.WriteString(fmt.Sprintf(`<rect %s%s/>`, RectBox(x, y, bw, bh), rounded))
@@ -714,7 +714,7 @@ func DrawShape(shape ShapeKind, w, h float64, a, line string, theme *SvgTheme) s
 			svgRectEl(w, h, theme.Rounded(a), ""), Num(-w/2.0), Num(-h/2.0+12.0), Num(w/2.0), Num(-w/2.0+7.0), Num(-h/2.0+4.0), Num(-w/2.0+13.0), Num(-h/2.0+9.0), line)
 	case ShapeBrowser:
 		var dots strings.Builder
-		for i := 0; i < 3; i++ {
+		for i := range 3 {
 			dots.WriteString(fmt.Sprintf(`<circle cx="%s" cy="%s" r="1.5" fill="none"%s/>`,
 				Num(-w/2.0+8.0+float64(i)*7.0), Num(-h/2.0+6.0), line))
 		}
@@ -773,7 +773,7 @@ func DrawShape(shape ShapeKind, w, h float64, a, line string, theme *SvgTheme) s
 			Num(-x+k), Num(-y), Num(x-k), Num(k), Num(y), Num(x-k), Num(y), Num(-x+k), Num(-x)), a)
 	case ShapeDocs:
 		var out strings.Builder
-		for i := 0; i < 3; i++ {
+		for i := range 3 {
 			out.WriteString(fmt.Sprintf(`<g transform="translate(%d,%d)">%s</g>`, (1-i)*4, (i-1)*4, svgWave(w-8.0, h-8.0, a)))
 		}
 		return out.String()

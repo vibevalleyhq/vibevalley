@@ -143,16 +143,14 @@ func TestGoldmarkConcurrentParse(t *testing.T) {
 	p := NewParser()
 	var wg sync.WaitGroup
 	for range 16 {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
+		wg.Go(func() {
 			for range 20 {
 				doc := p.Parse("## Heading\n\n- [x] item\n\n| A | B |\n|---|---|\n| 1 | 2 |\n")
 				if len(doc.Blocks) != 3 {
 					t.Errorf("unexpected block count: %d", len(doc.Blocks))
 				}
 			}
-		}()
+		})
 	}
 	wg.Wait()
 }

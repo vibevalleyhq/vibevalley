@@ -149,7 +149,7 @@ func parseSequence(src string, ctx *ParseContext) (*SeqDb, *PeleError) {
 	pendingCreate := false
 	msgCount := 0
 
-	for li := 0; li < len(rawLines); li++ {
+	for li := range rawLines {
 		line := strings.TrimSpace(rawLines[li])
 		if line == "" || strings.HasPrefix(line, "%%") {
 			continue
@@ -366,12 +366,12 @@ func cutSeqBlockBranch(line string) (string, string, bool) {
 }
 
 func parseSeqNote(rest string, db *SeqDb) (SeqItem, bool) {
-	colon := strings.IndexByte(rest, ':')
-	if colon < 0 {
+	before, after, ok := strings.Cut(rest, ":")
+	if !ok {
 		return SeqItem{}, false
 	}
-	head := strings.TrimSpace(rest[:colon])
-	msg := strings.TrimSpace(rest[colon+1:])
+	head := strings.TrimSpace(before)
+	msg := strings.TrimSpace(after)
 	lower := strings.ToLower(head)
 	item := SeqItem{Kind: SeqItemNote, Text: msg}
 	var target string
@@ -420,12 +420,12 @@ var seqArrowTokens = []seqArrowToken{
 }
 
 func parseSeqMessage(line string, db *SeqDb, msgCount *int) (SeqItem, bool) {
-	colon := strings.IndexByte(line, ':')
+	before, after, ok := strings.Cut(line, ":")
 	head := line
 	msg := ""
-	if colon >= 0 {
-		head = line[:colon]
-		msg = strings.TrimSpace(line[colon+1:])
+	if ok {
+		head = before
+		msg = strings.TrimSpace(after)
 	}
 	for _, tok := range seqArrowTokens {
 		idx := strings.Index(head, tok.sym)
@@ -730,7 +730,7 @@ func (db *SeqDb) Render(ctx *RenderContext) (Rendered, *PeleError) {
 	}
 
 	// Close any unclosed activation bars or blocks.
-	for ai := 0; ai < nActors; ai++ {
+	for ai := range nActors {
 		for _, bar := range activeStacks[ai] {
 			bar.endY = y
 			finishedBars = append(finishedBars, bar)

@@ -334,7 +334,7 @@ func (u *Unfurler) enrichBilibili(ctx context.Context, fetcher UnfurlFetcher, me
 				meta.Description = desc
 			}
 			if pic := cleanOptStr(d.Pic); pic != nil {
-				meta.ThumbnailUrl = strPtr(normalizeHTTPS(*pic))
+				meta.ThumbnailUrl = new(normalizeHTTPS(*pic))
 			}
 			if d.Duration != nil {
 				meta.DurationSecs = d.Duration
@@ -344,7 +344,7 @@ func (u *Unfurler) enrichBilibili(ctx context.Context, fetcher UnfurlFetcher, me
 					meta.AuthorName = name
 				}
 				if face := cleanOptStr(d.Owner.Face); face != nil {
-					meta.AvatarUrl = strPtr(normalizeHTTPS(*face))
+					meta.AvatarUrl = new(normalizeHTTPS(*face))
 				}
 			}
 			if d.Stat != nil {
@@ -355,7 +355,7 @@ func (u *Unfurler) enrichBilibili(ctx context.Context, fetcher UnfurlFetcher, me
 				if d.Stat.Like != nil {
 					likes = *d.Stat.Like
 				}
-				meta.StatsLabel = strPtr(fmt.Sprintf("%d views · %d likes", views, likes))
+				meta.StatsLabel = new(fmt.Sprintf("%d views · %d likes", views, likes))
 			}
 		}
 	} else if isHTMLMediaType(payload.mediaType) {
@@ -466,7 +466,7 @@ func applyTwitterJSON(meta *protocol.EmbedMeta, body []byte) bool {
 				meta.AuthorName = name
 			}
 			if screen := cleanOptStr(syn.User.ScreenName); screen != nil {
-				meta.AuthorHandle = strPtr("@" + *screen)
+				meta.AuthorHandle = new("@" + *screen)
 			}
 			if syn.User.ProfileImageURLHTTPS != nil && strings.HasPrefix(*syn.User.ProfileImageURLHTTPS, "http") {
 				meta.AvatarUrl = syn.User.ProfileImageURLHTTPS
@@ -492,10 +492,10 @@ func applyTwitterJSON(meta *protocol.EmbedMeta, body []byte) bool {
 			if syn.ConversationCount != nil {
 				rep = *syn.ConversationCount
 			}
-			meta.StatsLabel = strPtr(fmt.Sprintf("%d likes · %d replies", fav, rep))
+			meta.StatsLabel = new(fmt.Sprintf("%d likes · %d replies", fav, rep))
 		}
 		if meta.AuthorName != nil && meta.AuthorHandle != nil {
-			meta.Title = strPtr(fmt.Sprintf("%s (%s)", *meta.AuthorName, *meta.AuthorHandle))
+			meta.Title = new(fmt.Sprintf("%s (%s)", *meta.AuthorName, *meta.AuthorHandle))
 		}
 		return true
 	}
@@ -512,7 +512,7 @@ func applyTwitterJSON(meta *protocol.EmbedMeta, body []byte) bool {
 		if oembed.AuthorURL != nil && meta.AuthorHandle == nil {
 			trimmed := strings.TrimRight(*oembed.AuthorURL, "/")
 			if idx := strings.LastIndexByte(trimmed, '/'); idx >= 0 && idx+1 < len(trimmed) {
-				meta.AuthorHandle = strPtr("@" + trimmed[idx+1:])
+				meta.AuthorHandle = new("@" + trimmed[idx+1:])
 			}
 		}
 		if oembed.HTML != nil {
@@ -522,7 +522,7 @@ func applyTwitterJSON(meta *protocol.EmbedMeta, body []byte) bool {
 			}
 		}
 		if meta.AuthorName != nil && meta.AuthorHandle != nil {
-			meta.Title = strPtr(fmt.Sprintf("%s (%s)", *meta.AuthorName, *meta.AuthorHandle))
+			meta.Title = new(fmt.Sprintf("%s (%s)", *meta.AuthorName, *meta.AuthorHandle))
 		}
 		return true
 	}

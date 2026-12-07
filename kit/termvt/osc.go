@@ -130,12 +130,12 @@ func (s *OscScanner) finishOsc() *OscEvent {
 }
 
 func parseOscPayload(payload []byte) *OscEvent {
-	semi := bytes.IndexByte(payload, ';')
-	if semi < 0 {
+	before, after, ok := bytes.Cut(payload, []byte{';'})
+	if !ok {
 		return nil
 	}
-	code := payload[:semi]
-	body := payload[semi+1:]
+	code := before
+	body := after
 	switch string(code) {
 	case "7":
 		if pwd, ok := ParsePwd(body); ok {

@@ -12,7 +12,8 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-func strPtr(s string) *string { return &s }
+//go:fix inline
+func strPtr(s string) *string { return new(s) }
 
 func TestModelJSONRoundTripAndExtensions(t *testing.T) {
 	raw := `{
@@ -212,7 +213,7 @@ func TestTextHelpers(t *testing.T) {
 
 func TestRenderSVGAndPNGAndPainter(t *testing.T) {
 	c := NewCanvas()
-	g := NewGroupNode("g1", NewNodeBounds(0, 0, 520, 300), strPtr("System"))
+	g := NewGroupNode("g1", NewNodeBounds(0, 0, 520, 300), new("System"))
 	bg := "assets/grid.png"
 	bgStyle := BackgroundRepeat
 	g.AsGroup().Background = &bg

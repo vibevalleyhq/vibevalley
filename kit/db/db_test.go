@@ -109,10 +109,8 @@ func TestSQLiteSplitPoolsWALConcurrencyAndPragmas(t *testing.T) {
 	start := time.Now()
 	var wg sync.WaitGroup
 	errs := make(chan error, 8)
-	for i := 0; i < 8; i++ {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
+	for range 8 {
+		wg.Go(func() {
 			var cnt int64
 			if err := pool.Reader().QueryRowVal(ctx, `SELECT COUNT(*) FROM items`).Scan(&cnt); err != nil {
 				errs <- err
@@ -121,7 +119,7 @@ func TestSQLiteSplitPoolsWALConcurrencyAndPragmas(t *testing.T) {
 			if cnt != 1 {
 				errs <- fmt.Errorf("expected committed snapshot count=1, got %d", cnt)
 			}
-		}()
+		})
 	}
 	wg.Wait()
 	close(errs)

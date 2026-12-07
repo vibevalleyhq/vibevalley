@@ -108,9 +108,9 @@ func ConstantTimeEqual(a, b []byte) bool {
 }
 
 var (
-	bearerRe = regexp.MustCompile(`(?i)\bBearer\s+(?:\[REDACTED\]|[A-Za-z0-9\-._~+/=]{4,})`)
-	prefixRe = regexp.MustCompile(`\b(?:sk-[A-Za-z0-9_\-]{4,}|ghp_[A-Za-z0-9_\-]{4,}|gho_[A-Za-z0-9_\-]{4,}|github_pat_[A-Za-z0-9_\-]{4,}|xoxb-[A-Za-z0-9_\-]{4,}|AIza[A-Za-z0-9_\-]{4,}|vv_(?:local|dev|remote)_[A-Za-z0-9_\-]{6,})`)
-	quotedKVRe = regexp.MustCompile(`(?i)(["']?(?:apiKey|api_key|accessToken|access_token|refreshToken|refresh_token|privateKey|private_key|secret|password|authorization|cookie)["']?\s*[:=]\s*["'])([^"'\r\n]+)(["'])`)
+	bearerRe     = regexp.MustCompile(`(?i)\bBearer\s+(?:\[REDACTED\]|[A-Za-z0-9\-._~+/=]{4,})`)
+	prefixRe     = regexp.MustCompile(`\b(?:sk-[A-Za-z0-9_\-]{4,}|ghp_[A-Za-z0-9_\-]{4,}|gho_[A-Za-z0-9_\-]{4,}|github_pat_[A-Za-z0-9_\-]{4,}|xoxb-[A-Za-z0-9_\-]{4,}|AIza[A-Za-z0-9_\-]{4,}|vv_(?:local|dev|remote)_[A-Za-z0-9_\-]{6,})`)
+	quotedKVRe   = regexp.MustCompile(`(?i)(["']?(?:apiKey|api_key|accessToken|access_token|refreshToken|refresh_token|privateKey|private_key|secret|password|authorization|cookie)["']?\s*[:=]\s*["'])([^"'\r\n]+)(["'])`)
 	unquotedKVRe = regexp.MustCompile(`(?i)\b(api_?key|access_?token|refresh_?token|private_?key|secret|password|authorization|cookie)\s*=\s*([^\s,&;}\]]+)`)
 )
 

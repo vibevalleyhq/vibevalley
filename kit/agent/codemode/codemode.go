@@ -174,10 +174,7 @@ func execPhase(ctx context.Context, tc *durable.TaskContext) (durable.Transition
 		if outcome.sleepMs > 0 && now > math.MaxInt64-outcome.sleepMs {
 			return durable.Transition{}, durable.NewError(durable.ErrInvalid, "sleep duration overflow")
 		}
-		untilMS := now + outcome.sleepMs
-		if untilMS < 1 {
-			untilMS = 1
-		}
+		untilMS := max(now+outcome.sleepMs, 1)
 		cpBytes, err := json.Marshal(sleepCheckpoint{
 			Spec:     spec,
 			SleepKey: outcome.sleepKey,

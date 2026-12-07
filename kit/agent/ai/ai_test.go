@@ -129,7 +129,7 @@ func TestRequestBodySerializesResponseFormatMaxTokensTemperatureAndEffort(t *tes
 			{
 				Role:      RoleAssistant,
 				Content:   nil,
-				Reasoning: StringPtr("plan"),
+				Reasoning: new("plan"),
 				ToolCalls: []ToolCall{
 					{
 						ID:        "c1",
@@ -602,9 +602,7 @@ func TestDeepSeekSSEPreservesMultibyteUTF8SplitAcrossChunks(t *testing.T) {
 	defer ln.Close()
 
 	var wg sync.WaitGroup
-	wg.Add(1)
-	go func() {
-		defer wg.Done()
+	wg.Go(func() {
 		conn, err := ln.Accept()
 		if err != nil {
 			return
@@ -620,7 +618,7 @@ func TestDeepSeekSSEPreservesMultibyteUTF8SplitAcrossChunks(t *testing.T) {
 		_, _ = fmt.Fprintf(conn, "%x\r\n", len(part2))
 		_, _ = conn.Write(part2)
 		_, _ = conn.Write([]byte("\r\n0\r\n\r\n"))
-	}()
+	})
 
 	client := NewOpenAiClient("http://"+ln.Addr().String(), StaticKey("sk-test")).WithRetry(NoRetryPolicy())
 	var streamed strings.Builder
@@ -730,8 +728,8 @@ func TestAnthropicClientStreamingAndRequestBody(t *testing.T) {
 			UserMessage("hello"),
 			{
 				Role:      RoleAssistant,
-				Content:   StringPtr("calling tools"),
-				Reasoning: StringPtr("let me check"),
+				Content:   new("calling tools"),
+				Reasoning: new("let me check"),
 				ToolCalls: []ToolCall{
 					{ID: "t1", Name: "read", Arguments: `{"path":"main.go"}`},
 				},
@@ -872,7 +870,7 @@ func TestGeminiClientStreamingAndRequestBody(t *testing.T) {
 			UserMessage("lookup weather"),
 			{
 				Role:      RoleAssistant,
-				Reasoning: StringPtr("need tool"),
+				Reasoning: new("need tool"),
 				ToolCalls: []ToolCall{{ID: "call_1", Name: "weather", Arguments: `{"city":"Hangzhou"}`}},
 			},
 			ToolMessage("call_1", `{"temp":22}`),

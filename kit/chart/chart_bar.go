@@ -16,10 +16,10 @@ func buildValueAxisAndScale(base *AxisSpec, mode BarMode, dataMin, dataMax float
 	axis := *base
 	if mode.effective() == BarModePercentStacked {
 		if axis.Min == nil {
-			axis.Min = FloatPtr(0.0)
+			axis.Min = new(0.0)
 		}
 		if axis.Max == nil {
-			axis.Max = FloatPtr(1.0)
+			axis.Max = new(1.0)
 		}
 	}
 	includeZero := axis.Scale.effective() == AxisScaleLinear
@@ -179,7 +179,7 @@ func populateVerticalBarHits(
 		return
 	}
 	xCenters := make([]float64, count)
-	for i := 0; i < count; i++ {
+	for i := range count {
 		xCenters[i] = plot.X + (float64(i)+0.5)*(plot.Width/float64(count))
 	}
 	bands := buildColumnBands(xCenters, plot, hitMap.Width)
@@ -294,7 +294,7 @@ func barValueExtent(series []BarSeries, catCount int, mode BarMode) (float64, fl
 	case BarModeStacked:
 		minV := 0.0
 		maxV := 0.0
-		for idx := 0; idx < catCount; idx++ {
+		for idx := range catCount {
 			pos := 0.0
 			neg := 0.0
 			for _, s := range series {
@@ -470,7 +470,7 @@ func drawBars(
 	case BarModeStacked, BarModePercentStacked:
 		barThick := clampFloat(slotSpan*0.62, 2.0, stackedMaxThick)
 		totals := make([]float64, catCount)
-		for c := 0; c < catCount; c++ {
+		for c := range catCount {
 			sum := 0.0
 			for _, s := range series {
 				if c < len(s.Data) && s.Data[c] != nil && *s.Data[c] > 0.0 {

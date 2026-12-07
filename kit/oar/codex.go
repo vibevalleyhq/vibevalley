@@ -38,7 +38,7 @@ func (r *CodexRuntime) Capabilities() Capabilities {
 
 // CodexLoginStatus interprets `codex login status` output.
 func CodexLoginStatus(ok bool, text string) LoginStatus {
-	for _, line := range strings.Split(text, "\n") {
+	for line := range strings.SplitSeq(text, "\n") {
 		if strings.EqualFold(strings.TrimSpace(line), "not logged in") {
 			return LoginSignedOut
 		}

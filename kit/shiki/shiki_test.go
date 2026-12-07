@@ -243,9 +243,7 @@ func TestUnicodeUTF8SafetyAndConcurrency(t *testing.T) {
 
 	var wg sync.WaitGroup
 	for range 12 {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
+		wg.Go(func() {
 			for i := range 15 {
 				dark := i%2 == 0
 				res := h.HighlightMode(code, "ts", dark)
@@ -257,7 +255,7 @@ func TestUnicodeUTF8SafetyAndConcurrency(t *testing.T) {
 					}
 				}
 			}
-		}()
+		})
 	}
 	wg.Wait()
 }

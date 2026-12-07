@@ -3,6 +3,7 @@ package pele
 import (
 	"fmt"
 	"math"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -1215,10 +1216,7 @@ func gnSetCalendarMonth(ms, year, month int64) (int64, bool) {
 		return 0, false
 	}
 	dim := gnDaysInMonth(targetY, targetM)
-	day := p.day
-	if day > dim {
-		day = dim
-	}
+	day := min(p.day, dim)
 	return gnMakeDate(targetY, targetM, int64(day), int64(p.hour), int64(p.minute), int64(p.second), int64(p.ms))
 }
 
@@ -1845,8 +1843,11 @@ func gnFindOffset(s string) (string, bool) {
 	return "", false
 }
 
-func gnInt64Ptr(v int64) *int64 { return &v }
-func gnBoolPtr(v bool) *bool    { return &v }
+//go:fix inline
+func gnInt64Ptr(v int64) *int64 { return new(v) }
+
+//go:fix inline
+func gnBoolPtr(v bool) *bool { return new(v) }
 
 func gnApplyReader(kind gnReaderKind, slice string, f *gnFields) (string, bool) {
 	switch kind {
@@ -1855,14 +1856,14 @@ func gnApplyReader(kind gnReaderKind, slice string, f *gnFields) (string, bool) 
 		if !ok {
 			return "", false
 		}
-		f.afternoon = gnBoolPtr(m == "PM")
+		f.afternoon = new(m == "PM")
 		return m, true
 	case gnRdAmpLower:
 		m, ok := gnFindWord(slice)
 		if !ok {
 			return "", false
 		}
-		f.afternoon = gnBoolPtr(m == "pm")
+		f.afternoon = new(m == "pm")
 		return m, true
 	case gnRdQuarter:
 		m, ok := gnFindDigits(slice, 1, 1)
@@ -1873,7 +1874,7 @@ func gnApplyReader(kind gnReaderKind, slice string, f *gnFields) (string, bool) 
 		if err != nil {
 			return "", false
 		}
-		f.month = gnInt64Ptr((n-1)*3 + 1)
+		f.month = new((n-1)*3 + 1)
 		return m, true
 	case gnRdMs1:
 		m, ok := gnFindDigits(slice, 1, 1)
@@ -1884,7 +1885,7 @@ func gnApplyReader(kind gnReaderKind, slice string, f *gnFields) (string, bool) 
 		if err != nil {
 			return "", false
 		}
-		f.milliseconds = gnInt64Ptr(n * 100)
+		f.milliseconds = new(n * 100)
 		return m, true
 	case gnRdMs2:
 		m, ok := gnFindDigits(slice, 2, 2)
@@ -1895,7 +1896,7 @@ func gnApplyReader(kind gnReaderKind, slice string, f *gnFields) (string, bool) 
 		if err != nil {
 			return "", false
 		}
-		f.milliseconds = gnInt64Ptr(n * 10)
+		f.milliseconds = new(n * 10)
 		return m, true
 	case gnRdMs3:
 		m, ok := gnFindDigits(slice, 3, 3)
@@ -1906,7 +1907,7 @@ func gnApplyReader(kind gnReaderKind, slice string, f *gnFields) (string, bool) 
 		if err != nil {
 			return "", false
 		}
-		f.milliseconds = gnInt64Ptr(n)
+		f.milliseconds = new(n)
 		return m, true
 	case gnRdSec:
 		m, ok := gnFindDigits(slice, 1, 2)
@@ -1917,7 +1918,7 @@ func gnApplyReader(kind gnReaderKind, slice string, f *gnFields) (string, bool) 
 		if err != nil {
 			return "", false
 		}
-		f.seconds = gnInt64Ptr(n)
+		f.seconds = new(n)
 		return m, true
 	case gnRdMin:
 		m, ok := gnFindDigits(slice, 1, 2)
@@ -1928,7 +1929,7 @@ func gnApplyReader(kind gnReaderKind, slice string, f *gnFields) (string, bool) 
 		if err != nil {
 			return "", false
 		}
-		f.minutes = gnInt64Ptr(n)
+		f.minutes = new(n)
 		return m, true
 	case gnRdHour:
 		m, ok := gnFindDigits(slice, 1, 2)
@@ -1939,7 +1940,7 @@ func gnApplyReader(kind gnReaderKind, slice string, f *gnFields) (string, bool) 
 		if err != nil {
 			return "", false
 		}
-		f.hours = gnInt64Ptr(n)
+		f.hours = new(n)
 		return m, true
 	case gnRdDay12:
 		m, ok := gnFindDigits(slice, 1, 2)
@@ -1950,7 +1951,7 @@ func gnApplyReader(kind gnReaderKind, slice string, f *gnFields) (string, bool) 
 		if err != nil {
 			return "", false
 		}
-		f.day = gnInt64Ptr(n)
+		f.day = new(n)
 		return m, true
 	case gnRdDay2:
 		m, ok := gnFindDigits(slice, 2, 2)
@@ -1961,7 +1962,7 @@ func gnApplyReader(kind gnReaderKind, slice string, f *gnFields) (string, bool) 
 		if err != nil {
 			return "", false
 		}
-		f.day = gnInt64Ptr(n)
+		f.day = new(n)
 		return m, true
 	case gnRdDayOrd:
 		m, ok := gnFindWord(slice)
@@ -1982,7 +1983,7 @@ func gnApplyReader(kind gnReaderKind, slice string, f *gnFields) (string, bool) 
 				break
 			}
 		}
-		f.day = gnInt64Ptr(d)
+		f.day = new(d)
 		f.dayGiven = true
 		return m, true
 	case gnRdWeek12:
@@ -1994,7 +1995,7 @@ func gnApplyReader(kind gnReaderKind, slice string, f *gnFields) (string, bool) 
 		if err != nil {
 			return "", false
 		}
-		f.week = gnInt64Ptr(n)
+		f.week = new(n)
 		return m, true
 	case gnRdWeek2:
 		m, ok := gnFindDigits(slice, 2, 2)
@@ -2005,7 +2006,7 @@ func gnApplyReader(kind gnReaderKind, slice string, f *gnFields) (string, bool) 
 		if err != nil {
 			return "", false
 		}
-		f.week = gnInt64Ptr(n)
+		f.week = new(n)
 		return m, true
 	case gnRdMonth12:
 		m, ok := gnFindDigits(slice, 1, 2)
@@ -2016,7 +2017,7 @@ func gnApplyReader(kind gnReaderKind, slice string, f *gnFields) (string, bool) 
 		if err != nil {
 			return "", false
 		}
-		f.month = gnInt64Ptr(n)
+		f.month = new(n)
 		return m, true
 	case gnRdMonth2:
 		m, ok := gnFindDigits(slice, 2, 2)
@@ -2027,7 +2028,7 @@ func gnApplyReader(kind gnReaderKind, slice string, f *gnFields) (string, bool) 
 		if err != nil {
 			return "", false
 		}
-		f.month = gnInt64Ptr(n)
+		f.month = new(n)
 		return m, true
 	case gnRdMonthShort:
 		m, ok := gnFindWord(slice)
@@ -2036,7 +2037,7 @@ func gnApplyReader(kind gnReaderKind, slice string, f *gnFields) (string, bool) 
 		}
 		for idx, name := range gnMonths {
 			if name[:3] == m {
-				f.month = gnInt64Ptr(int64(idx + 1))
+				f.month = new(int64(idx + 1))
 				return m, true
 			}
 		}
@@ -2048,7 +2049,7 @@ func gnApplyReader(kind gnReaderKind, slice string, f *gnFields) (string, bool) 
 		}
 		for idx, name := range gnMonths {
 			if name == m {
-				f.month = gnInt64Ptr(int64(idx + 1))
+				f.month = new(int64(idx + 1))
 				return m, true
 			}
 		}
@@ -2062,7 +2063,7 @@ func gnApplyReader(kind gnReaderKind, slice string, f *gnFields) (string, bool) 
 		if err != nil {
 			return "", false
 		}
-		f.year = gnInt64Ptr(n)
+		f.year = new(n)
 		return m, true
 	case gnRdYear2:
 		m, ok := gnFindDigits(slice, 2, 2)
@@ -2078,7 +2079,7 @@ func gnApplyReader(kind gnReaderKind, slice string, f *gnFields) (string, bool) 
 		} else {
 			n += 2000
 		}
-		f.year = gnInt64Ptr(n)
+		f.year = new(n)
 		return m, true
 	case gnRdYear4:
 		m, ok := gnFindDigits(slice, 4, 4)
@@ -2089,7 +2090,7 @@ func gnApplyReader(kind gnReaderKind, slice string, f *gnFields) (string, bool) 
 		if err != nil {
 			return "", false
 		}
-		f.year = gnInt64Ptr(n)
+		f.year = new(n)
 		return m, true
 	case gnRdOffset:
 		m, ok := gnFindOffset(slice)
@@ -2097,7 +2098,7 @@ func gnApplyReader(kind gnReaderKind, slice string, f *gnFields) (string, bool) 
 			return "", false
 		}
 		if m == "Z" {
-			f.offset = gnInt64Ptr(0)
+			f.offset = new(int64(0))
 			return m, true
 		}
 		sign := m[0]
@@ -2123,11 +2124,11 @@ func gnApplyReader(kind gnReaderKind, slice string, f *gnFields) (string, bool) 
 		}
 		total := hh*60 + mm
 		if total == 0 {
-			f.offset = gnInt64Ptr(0)
+			f.offset = new(int64(0))
 		} else if sign == '+' {
-			f.offset = gnInt64Ptr(-total)
+			f.offset = new(-total)
 		} else {
-			f.offset = gnInt64Ptr(total)
+			f.offset = new(total)
 		}
 		return m, true
 	default:
@@ -2414,9 +2415,9 @@ func gnParseSlashDate(s string) (int64, bool) {
 	datePart := s
 	timePart := ""
 	hasTime := false
-	if idx := strings.IndexByte(s, ' '); idx >= 0 {
-		datePart = s[:idx]
-		timePart = strings.TrimSpace(s[idx+1:])
+	if before, after, ok := strings.Cut(s, " "); ok {
+		datePart = before
+		timePart = strings.TrimSpace(after)
 		hasTime = true
 	}
 	parts := strings.Split(datePart, "/")
@@ -2764,7 +2765,7 @@ doneFlags:
 
 func (db *gnDb) setLink(ids, link string) {
 	href := SafeURL(link)
-	for _, id := range strings.Split(ids, ",") {
+	for id := range strings.SplitSeq(ids, ",") {
 		if _, ok := db.byID[id]; ok {
 			db.links[id] = href
 		}
@@ -2773,7 +2774,7 @@ func (db *gnDb) setLink(ids, link string) {
 }
 
 func (db *gnDb) setClass(ids, className string) {
-	for _, id := range strings.Split(ids, ",") {
+	for id := range strings.SplitSeq(ids, ",") {
 		if idx, ok := db.byID[id]; ok {
 			db.tasks[idx].classes = append(db.tasks[idx].classes, className)
 		}
@@ -2972,7 +2973,7 @@ func (db *gnDb) compileTask(sched *gnScheduleCtx, idx int, now, today int64) *Pe
 
 func (db *gnDb) references(list string) []int {
 	var found []int
-	for _, id := range strings.Split(list, " ") {
+	for id := range strings.SplitSeq(list, " ") {
 		if id == "" {
 			continue
 		}
@@ -3343,7 +3344,7 @@ func (c gnCalSpec) offset(ms int64, ok bool, n int64) (int64, bool) {
 		return c.baseOffset(ms, true, n*c.step)
 	default:
 		cur := ms
-		for k := int64(0); k < n; k++ {
+		for range n {
 			for {
 				var ok2 bool
 				cur, ok2 = c.baseOffset(cur, true, 1)
@@ -3967,7 +3968,7 @@ func gnTryRender(model *gnDb, ctx *RenderContext) (Rendered, *PeleError) {
 	taskCount := len(sched.tasks)
 	var rowTaskIndices []int
 	var vertIndices []int
-	for i := 0; i < taskCount; i++ {
+	for i := range taskCount {
 		if sched.tasks[i].vert {
 			if gnScheduled(&sched.tasks[i]) {
 				vertIndices = append(vertIndices, i)
@@ -4004,7 +4005,7 @@ func gnTryRender(model *gnDb, ctx *RenderContext) (Rendered, *PeleError) {
 		}
 		for _, sec := range groupOrder {
 			rows := gnPackRows(groups[sec], sched.tasks, len(rowSection), rowOf)
-			for r := 0; r < rows; r++ {
+			for range rows {
 				rowSection = append(rowSection, sec)
 			}
 		}
@@ -4118,10 +4119,7 @@ func gnTryRender(model *gnDb, ctx *RenderContext) (Rendered, *PeleError) {
 	if hasTopPad && hasGridStart {
 		gridLead = math.Max(0.0, math.Min(topPadding-gridStart, plotTop-headHeight))
 	}
-	effRows := rowCount
-	if effRows < 1 {
-		effRows = 1
-	}
+	effRows := max(rowCount, 1)
 	plotHeight := float64(effRows) * rowHeight
 	plotBottom := plotTop + plotHeight
 
@@ -4130,10 +4128,7 @@ func gnTryRender(model *gnDb, ctx *RenderContext) (Rendered, *PeleError) {
 	for _, idx := range rowTaskIndices {
 		task := &sched.tasks[idx]
 		lbl := gnOneLine(task.task, ctx.Measurer, labelSize)
-		row := rowOf[idx]
-		if row < 0 {
-			row = 0
-		}
+		row := max(rowOf[idx], 0)
 		if !gnScheduled(task) {
 			labelX := left + gnLabelGap + lbl.Width/2.0
 			if labelX+lbl.Width/2.0 > extent {
@@ -4193,13 +4188,7 @@ func gnTryRender(model *gnDb, ctx *RenderContext) (Rendered, *PeleError) {
 	} else if cfgWd, ok := gnTextCfg(ctx.Config, "weekday"); ok && cfgWd != "" {
 		weekday = cfgWd
 	}
-	count := int(math.Floor(plotWidth / (sampleWidth + 24.0)))
-	if count < 2 {
-		count = 2
-	}
-	if count > 10 {
-		count = 10
-	}
+	count := min(max(int(math.Floor(plotWidth/(sampleWidth+24.0))), 2), 10)
 	tickLimit := int(math.Max(1.0, math.Ceil(plotWidth/3.0)))
 	ticks, ok := gnIntervalTicks(interval, weekday, start, stop, tickLimit)
 	if !ok {
@@ -4366,11 +4355,8 @@ func gnTryRender(model *gnDb, ctx *RenderContext) (Rendered, *PeleError) {
 		if task.milestone {
 			classes.WriteString(" pele-milestone")
 		}
-		for _, c := range task.classes {
-			if c == "clickable" {
-				classes.WriteString(" pele-clickable")
-				break
-			}
+		if slices.Contains(task.classes, "clickable") {
+			classes.WriteString(" pele-clickable")
 		}
 
 		var shape, textFill string

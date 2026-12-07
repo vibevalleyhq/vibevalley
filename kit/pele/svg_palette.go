@@ -164,7 +164,7 @@ func BuildPaletteOverrides(dt DiagramType, vars *ThemeVariables) PaletteOverride
 			return PaletteOverrides{}
 		}
 		repeat = spec.repeat
-		for i := 0; i < paletteSlots; i++ {
+		for i := range paletteSlots {
 			v := vars.Values[fmt.Sprintf("%s%d", spec.prefix, spec.first+i)]
 			if spec.repeat {
 				if v != "" {
@@ -180,7 +180,7 @@ func BuildPaletteOverrides(dt DiagramType, vars *ThemeVariables) PaletteOverride
 	}
 	var style strings.Builder
 	var out PaletteOverrides
-	for i := 0; i < paletteSlots; i++ {
+	for i := range paletteSlots {
 		if !repeat && i >= len(list) {
 			break
 		}

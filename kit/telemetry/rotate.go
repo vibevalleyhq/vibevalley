@@ -188,10 +188,7 @@ func (s *RotatingLogSink) rotateLocked() {
 		_ = s.file.Close()
 		s.file = nil
 	}
-	maxFiles := s.config.MaxFiles
-	if maxFiles < 1 {
-		maxFiles = 1
-	}
+	maxFiles := max(s.config.MaxFiles, 1)
 	_ = os.Remove(rotatedPath(s.config.Path, maxFiles))
 	for idx := maxFiles - 1; idx >= 1; idx-- {
 		from := rotatedPath(s.config.Path, idx)

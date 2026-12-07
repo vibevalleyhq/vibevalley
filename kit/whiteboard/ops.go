@@ -3,6 +3,7 @@ package whiteboard
 import (
 	"fmt"
 	"math"
+	"slices"
 	"strings"
 )
 
@@ -327,9 +328,9 @@ func ApplyCommand(doc *BoardDoc, history *UndoHistory, cmd BoardCommand, coalesc
 				r := el.BBox(baseLookup)
 				newCenter := Point2{X: r.Center().X + delta.X, Y: r.Center().Y + delta.Y}
 				el.ParentID = nil
-				for j := len(staticContainers) - 1; j >= 0; j-- {
-					if staticContainers[j].rect.ContainsPoint(newCenter) {
-						cid := staticContainers[j].id
+				for _, staticContainer := range slices.Backward(staticContainers) {
+					if staticContainer.rect.ContainsPoint(newCenter) {
+						cid := staticContainer.id
 						el.ParentID = &cid
 						break
 					}
@@ -479,10 +480,7 @@ func ApplyCommand(doc *BoardDoc, history *UndoHistory, cmd BoardCommand, coalesc
 				union = union.Union(r)
 			}
 			union = union.Expand(36.0)
-			n := doc.NextZ()
-			if n < 1 {
-				n = 1
-			}
+			n := max(doc.NextZ(), 1)
 			var cid ElementID
 			for {
 				cand := ElementID(fmt.Sprintf("zone-%d", n))
@@ -539,10 +537,7 @@ func ApplyCommand(doc *BoardDoc, history *UndoHistory, cmd BoardCommand, coalesc
 		idMap := make(map[ElementID]ElementID, len(cmd.IDs))
 		usedNew := make(map[ElementID]struct{}, len(cmd.IDs))
 		nextZ := doc.NextZ()
-		copySeq := nextZ
-		if copySeq < 1 {
-			copySeq = 1
-		}
+		copySeq := max(nextZ, 1)
 		for _, oldID := range cmd.IDs {
 			var cand ElementID
 			for {
@@ -704,12 +699,12 @@ func ApplyRemoteEntries(doc *BoardDoc, updated []WhiteboardEntry, deletedPaths [
 	}
 	var removedIDs []ElementID
 	for _, path := range deletedPaths {
-		if strings.HasPrefix(path, "elements/") {
-			eid := ElementID(strings.TrimPrefix(path, "elements/"))
+		if after, ok := strings.CutPrefix(path, "elements/"); ok {
+			eid := ElementID(after)
 			retainElements(doc, func(e *ElementRecord) bool { return e.ID != eid })
 			removedIDs = append(removedIDs, eid)
-		} else if strings.HasPrefix(path, "presence/") {
-			pid := strings.TrimPrefix(path, "presence/")
+		} else if after, ok := strings.CutPrefix(path, "presence/"); ok {
+			pid := after
 			retainPresences(doc, func(p *Presence) bool { return p.ID != pid })
 		}
 	}

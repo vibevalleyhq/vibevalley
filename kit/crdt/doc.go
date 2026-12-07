@@ -598,20 +598,8 @@ func (d *Doc) textSpliceLocked(key string, pos, deleteLen int, insert string) er
 	d.touchTextAliveLocked(key)
 	t := d.ensureTextLocked(key)
 	total := t.LenUnicode()
-	start := pos
-	if start < 0 {
-		start = 0
-	}
-	if start > total {
-		start = total
-	}
-	del := deleteLen
-	if del < 0 {
-		del = 0
-	}
-	if del > total-start {
-		del = total - start
-	}
+	start := min(max(pos, 0), total)
+	del := min(max(deleteLen, 0), total-start)
 	if del > 0 {
 		if err := d.textDeleteLocked(key, start, del); err != nil {
 			return err
@@ -681,20 +669,8 @@ func (d *Doc) AnchorTextRange(textKey string, start, end int) (TextRangeAnchor, 
 	defer d.mu.Unlock()
 	t := d.ensureTextLocked(textKey)
 	length := t.LenUnicode()
-	cs := start
-	if cs < 0 {
-		cs = 0
-	}
-	if cs > length {
-		cs = length
-	}
-	ce := end
-	if ce < cs {
-		ce = cs
-	}
-	if ce > length {
-		ce = length
-	}
+	cs := min(max(start, 0), length)
+	ce := min(max(end, cs), length)
 
 	startSide := SideMiddle
 	if cs >= length {
@@ -749,21 +725,12 @@ func (d *Doc) resolveTextRangeLocked(anchor TextRangeAnchor) (ResolvedRange, err
 		return ResolvedRange{}, err
 	}
 	length := t.LenUnicode()
-	start := startRes.Pos
-	if start > length {
-		start = length
-	}
+	start := min(startRes.Pos, length)
 	rawEnd := endRes.Pos
 	if endCur.HasID && endCur.Side == SideRight && endRes.Update == nil {
 		rawEnd++
 	}
-	end := rawEnd
-	if end < start {
-		end = start
-	}
-	if end > length {
-		end = length
-	}
+	end := min(max(rawEnd, start), length)
 	updatedStart := anchor.StartCursor
 	if startRes.Update != nil {
 		updatedStart = startRes.Update.EncodeBase64()
@@ -849,13 +816,7 @@ func (d *Doc) treeCreateRawLocked(parent TreeParent, index *int) (OpID, error) {
 	kids := d.tree.Children(parent)
 	pos := len(kids)
 	if index != nil {
-		pos = *index
-		if pos < 0 {
-			pos = 0
-		}
-		if pos > len(kids) {
-			pos = len(kids)
-		}
+		pos = min(max(*index, 0), len(kids))
 	}
 	orderKey, err := d.tree.ComputeOrderKey(parent, pos, nil)
 	if err != nil {
@@ -1489,9 +1450,9 @@ func (d *Doc) LatestCommitMeta() *CommitMeta {
 	d.mu.RLock()
 	defer d.mu.RUnlock()
 	entries := d.historyLocked()
-	for i := len(entries) - 1; i >= 0; i-- {
-		if entries[i].Meta != nil {
-			m := entries[i].Meta.Clone()
+	for _, entrie := range slices.Backward(entries) {
+		if entrie.Meta != nil {
+			m := entrie.Meta.Clone()
 			return &m
 		}
 	}
@@ -1794,12 +1755,12 @@ func (d *Doc) revertChangesLocked(targets []*Change, meta CommitMeta) int {
 
 	// Process newest target change first so text deletions/restores and LWW checks
 	// observe the exact winning state.
-	for i := len(targets) - 1; i >= 0; i-- {
-		ch := targets[i]
+	for _, ch := range slices.Backward(targets) {
+
 		hadEffect := false
 
-		for j := len(ch.Ops) - 1; j >= 0; j-- {
-			op := ch.Ops[j]
+		for _, op := range slices.Backward(ch.Ops) {
+
 			switch op.Kind {
 			case OpTextInsert:
 				ti := op.TextInsert
@@ -1854,9 +1815,9 @@ func (d *Doc) revertChangesLocked(targets []*Change, meta CommitMeta) int {
 				compensatedMapKeys[mk] = true
 				hist := d.maps.History(mo.Path, mo.Key)
 				var prev *MapOp
-				for k := len(hist) - 1; k >= 0; k-- {
-					if _, inTarget := targetOpSet[hist[k].Stamp.ID]; !inTarget && hist[k].Stamp.Compare(winner.Stamp) < 0 {
-						p := hist[k]
+				for _, p := range slices.Backward(hist) {
+					if _, inTarget := targetOpSet[p.Stamp.ID]; !inTarget && p.Stamp.Compare(winner.Stamp) < 0 {
+
 						prev = &p
 						break
 					}
@@ -1874,9 +1835,9 @@ func (d *Doc) revertChangesLocked(targets []*Change, meta CommitMeta) int {
 				tm := op.TreeMove
 				// Find the latest applied move for tm.Target.
 				var latestApplied *TreeMoveOp
-				for k := len(d.tree.log) - 1; k >= 0; k-- {
-					if d.tree.log[k].applied && d.tree.log[k].op.Target == tm.Target {
-						o := d.tree.log[k].op
+				for _, v := range slices.Backward(d.tree.log) {
+					if v.applied && v.op.Target == tm.Target {
+						o := v.op
 						latestApplied = &o
 						break
 					}
@@ -1894,8 +1855,8 @@ func (d *Doc) revertChangesLocked(targets []*Change, meta CommitMeta) int {
 				compensatedTreeNodes[tm.Target] = true
 				// Find latest applied move for tm.Target outside targetOpSet.
 				var prevMove *TreeMoveOp
-				for k := len(d.tree.log) - 1; k >= 0; k-- {
-					entry := d.tree.log[k]
+				for _, entry := range slices.Backward(d.tree.log) {
+
 					if entry.op.Target != tm.Target || !entry.applied {
 						continue
 					}

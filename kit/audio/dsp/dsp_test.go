@@ -15,7 +15,7 @@ func TestSimdHelpersMatchScalarAcrossLengths(t *testing.T) {
 	for _, n := range lengths {
 		a := make([]float32, n)
 		b := make([]float32, n)
-		for i := 0; i < n; i++ {
+		for i := range n {
 			a[i] = float32(math.Sin(float64(i)*0.37))*2.5 - 0.1
 			b[i] = float32(math.Cos(float64(i)*0.19))*1.7 + 0.3
 		}
@@ -291,14 +291,14 @@ func TestBusAndSpeakerMixing(t *testing.T) {
 	for _, pair := range pairs {
 		sc, dc := pair[0], pair[1]
 		src := make([]float32, sc*stride)
-		for c := 0; c < sc; c++ {
-			for i := 0; i < count; i++ {
+		for c := range sc {
+			for i := range count {
 				src[c*stride+i] = float32(math.Sin(float64(i)*0.13+float64(c)*0.7)) * 0.5
 			}
 		}
 		d := make([]float32, dc*stride)
-		for c := 0; c < dc; c++ {
-			for i := 0; i < count; i++ {
+		for c := range dc {
+			for i := range count {
 				d[c*stride+i] = float32(math.Cos(float64(i)*0.09-float64(c)*0.3)) * 0.2
 			}
 		}
@@ -306,15 +306,15 @@ func TestBusAndSpeakerMixing(t *testing.T) {
 		MixSpeakersPlanar(src, stride, sc, d, stride, dc, count, true)
 		sOne := make([]float32, sc)
 		dOne := make([]float32, dc)
-		for i := 0; i < count; i++ {
-			for c := 0; c < sc; c++ {
+		for i := range count {
+			for c := range sc {
 				sOne[c] = src[c*stride+i]
 			}
-			for c := 0; c < dc; c++ {
+			for c := range dc {
 				dOne[c] = dRef[c*stride+i]
 			}
 			MixSpeakersPlanar(sOne, 1, sc, dOne, 1, dc, 1, true)
-			for c := 0; c < dc; c++ {
+			for c := range dc {
 				if absF32(d[c*stride+i]-dOne[c]) >= 1e-6 {
 					t.Fatalf("sc=%d dc=%d c=%d i=%d got %v want %v", sc, dc, c, i, d[c*stride+i], dOne[c])
 				}
@@ -418,7 +418,7 @@ func TestBiquadCookbookAll8Types(t *testing.T) {
 	// Stereo block processing parity against BiquadState
 	count := 131
 	inBuf := make([]float32, count*2)
-	for i := 0; i < count; i++ {
+	for i := range count {
 		inBuf[i] = float32(math.Sin(float64(i)*0.17)) * 0.6
 		inBuf[count+i] = float32(math.Cos(float64(i)*0.29)) * 0.5
 	}
@@ -437,7 +437,7 @@ func TestBiquadCookbookAll8Types(t *testing.T) {
 
 		coeffs := ComputeBiquadCoefficients(ftype, 1200.0, 1.5, 6.0, sr)
 		var stL, stR BiquadState
-		for i := 0; i < count; i++ {
+		for i := range count {
 			refL := float32(stL.Process(float64(inBuf[i]), coeffs))
 			refR := float32(stR.Process(float64(inBuf[count+i]), coeffs))
 			if absF32(out[i]-refL) >= 1e-6 || absF32(out[count+i]-refR) >= 1e-6 {
@@ -586,7 +586,7 @@ func TestBufferSourceInvertedStopAndLooping(t *testing.T) {
 	if loopNode.ProcessBlock(out2, 16, 16, 0, 48000.0, &rEval2, &dEval2) {
 		t.Fatal("looping buffer source unexpectedly silent")
 	}
-	for i := 0; i < 16; i++ {
+	for i := range 16 {
 		if out2[i] != ramp[i%4] {
 			t.Fatalf("loop[%d]=%v want %v", i, out2[i], ramp[i%4])
 		}
@@ -645,7 +645,7 @@ func TestConvolverUPOLSMatchesDirectConvolution(t *testing.T) {
 		for n := range input {
 			var s float32
 			limit := min(len(kernel), n+1)
-			for k := 0; k < limit; k++ {
+			for k := range limit {
 				s += input[n-k] * kernel[k]
 			}
 			out[n] = s
@@ -737,7 +737,7 @@ func TestLoudnessOversamplerLimiterAndListen(t *testing.T) {
 	nEnv := 20000
 	envL := make([]float32, nEnv)
 	envR := make([]float32, nEnv)
-	for i := 0; i < nEnv; i++ {
+	for i := range nEnv {
 		ts := float64(i) / 48000.0
 		envL[i] = float32(0.6*math.Sin(2.0*math.Pi*9500.0*ts+0.4) + 0.3*math.Sin(2.0*math.Pi*310.0*ts))
 		envR[i] = float32(0.5*math.Cos(2.0*math.Pi*11200.0*ts+0.9) - 0.25*math.Sin(2.0*math.Pi*520.0*ts))
@@ -747,10 +747,10 @@ func TestLoudnessOversamplerLimiterAndListen(t *testing.T) {
 	rp := OversamplerPhases(envR)
 	tail := nEnv - 6
 	var maxDiff float32
-	for i := 0; i < nEnv; i++ {
+	for i := range nEnv {
 		ref := maxF32(absF32(envL[i]), absF32(envR[i]))
 		if i < tail {
-			for p := 0; p < 4; p++ {
+			for p := range 4 {
 				ref = maxF32(ref, maxF32(absF32(lp[p][i+6]), absF32(rp[p][i+6])))
 			}
 		}
@@ -828,7 +828,7 @@ func TestLoudnessOversamplerLimiterAndListen(t *testing.T) {
 	}
 	col := width / 2
 	maxRow, maxSum := 0, uint32(0)
-	for r := 0; r < height; r++ {
+	for r := range height {
 		o := (r*width + col) * 4
 		sum := uint32(pixels[o]) + uint32(pixels[o+1]) + uint32(pixels[o+2])
 		if sum > maxSum {

@@ -680,7 +680,7 @@ func parseSkillDocument(id string, raw string, builtIn bool) protocol.Skill {
 		if idx := strings.Index(raw[4:], "\n---"); idx >= 0 {
 			fm := raw[4 : 4+idx]
 			body = strings.TrimLeft(raw[4+idx+4:], "\r\n")
-			for _, line := range strings.Split(fm, "\n") {
+			for line := range strings.SplitSeq(fm, "\n") {
 				k, v, ok := strings.Cut(line, ":")
 				if !ok {
 					continue
@@ -703,7 +703,7 @@ func parseSkillDocument(id string, raw string, builtIn bool) protocol.Skill {
 		Name:        name,
 		Description: desc,
 		Body:        body,
-		BuiltIn:     boolPtr(builtIn),
+		BuiltIn:     new(builtIn),
 	}
 }
 
@@ -776,7 +776,7 @@ func (a *AgentService) SkillCreate(ctx context.Context, req protocol.Skill) (pro
 		return protocol.Skill{}, protocol.NewApiError(protocol.BizCodeAgentRefused, "skill already exists")
 	}
 	req.Id = id
-	req.BuiltIn = boolPtr(false)
+	req.BuiltIn = new(false)
 	if err := os.MkdirAll(filepath.Dir(skillPath), 0o755); err != nil {
 		return protocol.Skill{}, protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
 	}
@@ -798,7 +798,7 @@ func (a *AgentService) SkillUpdate(ctx context.Context, req protocol.Skill) (pro
 	if _, err := os.Stat(skillPath); err != nil {
 		return protocol.Skill{}, protocol.NewApiError(protocol.BizCodeAgentNotFound, "custom skill not found")
 	}
-	req.BuiltIn = boolPtr(false)
+	req.BuiltIn = new(false)
 	if err := core.WriteAtomic(skillPath, []byte(formatSkillDocument(req))); err != nil {
 		return protocol.Skill{}, protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
 	}

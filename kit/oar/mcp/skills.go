@@ -2,6 +2,7 @@ package mcp
 
 import (
 	"errors"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -113,9 +114,7 @@ func (c *SkillCatalog) Register(def SkillDef, content string, fileContents map[s
 		c.skills = make(map[string]storedSkill)
 	}
 	files := make(map[string]string, len(fileContents)+1)
-	for k, v := range fileContents {
-		files[k] = v
-	}
+	maps.Copy(files, fileContents)
 	if _, ok := files["SKILL.md"]; !ok {
 		files["SKILL.md"] = content
 	}
@@ -389,8 +388,8 @@ func (c *SkillCatalog) resolveByURI(uri string) (storedSkill, string, bool) {
 	}
 	// Match longest/reverse-ordered skill URI prefix followed by `/<subfile>`.
 	uris := c.sortedURIs()
-	for i := len(uris) - 1; i >= 0; i-- {
-		baseURI := uris[i]
+	for _, baseURI := range slices.Backward(uris) {
+
 		after, ok := strings.CutPrefix(clean, baseURI)
 		if !ok {
 			continue
@@ -446,7 +445,7 @@ func normalizeRelPath(raw string) (string, bool) {
 		return "", false
 	}
 	parts := make([]string, 0, 4)
-	for _, seg := range strings.Split(trimmed, "/") {
+	for seg := range strings.SplitSeq(trimmed, "/") {
 		if seg == "" || seg == "." {
 			continue
 		}
@@ -522,8 +521,8 @@ func hasTagFold(tags []string, wanted string) bool {
 }
 
 func lastSegment(s string) string {
-	if idx := strings.LastIndexByte(s, '/'); idx >= 0 {
-		return s[idx+1:]
+	if _, after, ok := strings.CutLast(s, "/"); ok {
+		return after
 	}
 	return s
 }
@@ -545,9 +544,7 @@ func cloneSkillDef(d SkillDef) SkillDef {
 
 func cloneStoredSkill(s storedSkill) storedSkill {
 	files := make(map[string]string, len(s.files))
-	for k, v := range s.files {
-		files[k] = v
-	}
+	maps.Copy(files, s.files)
 	return storedSkill{
 		def:     cloneSkillDef(s.def),
 		content: s.content,
@@ -569,10 +566,10 @@ func parseSkillMarkdown(raw string) parsedSkillMeta {
 
 	body := normalized
 	if afterOpen, ok := strings.CutPrefix(normalized, "---\n"); ok {
-		if endIdx := strings.Index(afterOpen, "\n---\n"); endIdx >= 0 {
-			fm := afterOpen[:endIdx]
+		if before, after, ok := strings.Cut(afterOpen, "\n---\n"); ok {
+			fm := before
 			parseFrontmatter(fm, &meta)
-			body = afterOpen[endIdx+5:]
+			body = after
 		} else if fm, ok := strings.CutSuffix(afterOpen, "\n---"); ok {
 			parseFrontmatter(fm, &meta)
 			body = ""
@@ -580,7 +577,7 @@ func parseSkillMarkdown(raw string) parsedSkillMeta {
 	}
 
 	if meta.description == "" {
-		for _, line := range strings.Split(body, "\n") {
+		for line := range strings.SplitSeq(body, "\n") {
 			trimmed := strings.TrimSpace(line)
 			if trimmed == "" {
 				continue
@@ -716,7 +713,7 @@ func parseFlowList(inner string) []string {
 func parseFrontmatter(fm string, meta *parsedSkillMeta) {
 	activeListKey := ""
 
-	for _, line := range strings.Split(fm, "\n") {
+	for line := range strings.SplitSeq(fm, "\n") {
 		trimmed := strings.TrimSpace(line)
 		if trimmed == "" || strings.HasPrefix(trimmed, "#") {
 			continue

@@ -171,10 +171,7 @@ func (o *SqlOutbox) ClaimWithLease(ctx context.Context, nowMs int64, limit int, 
 	}
 	var leaseDeadline Val
 	if leaseMs != nil {
-		d := *leaseMs
-		if d < 0 {
-			d = 0
-		}
+		d := max(*leaseMs, 0)
 		leaseDeadline = IntVal(nowMs + d)
 	} else {
 		leaseDeadline = NullVal()

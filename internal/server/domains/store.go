@@ -96,8 +96,11 @@ func strPtr(s string) *string {
 	return &s
 }
 
-func int64Ptr(v int64) *int64 { return &v }
-func boolPtr(v bool) *bool    { return &v }
+//go:fix inline
+func int64Ptr(v int64) *int64 { return new(v) }
+
+//go:fix inline
+func boolPtr(v bool) *bool { return new(v) }
 
 // MaskSecretHint returns a safe redacted key hint without leaking secret material.
 func MaskSecretHint(raw string) *string {

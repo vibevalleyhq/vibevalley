@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"strings"
 )
 
@@ -250,9 +251,7 @@ func DecodeBoardJSON(raw, title string, seq int64) BoardDoc {
 // EncodeBoardJSON serializes doc to canonical pretty-printed structure/board.json with trailing newline.
 func EncodeBoardJSON(doc *BoardDoc) (string, error) {
 	root := make(map[string]json.RawMessage)
-	for k, v := range doc.Extra {
-		root[k] = v
-	}
+	maps.Copy(root, doc.Extra)
 	verB, _ := json.Marshal(doc.Version)
 	root["version"] = verB
 	gridB, _ := json.Marshal(GridStyleStr(doc.Meta.Grid))

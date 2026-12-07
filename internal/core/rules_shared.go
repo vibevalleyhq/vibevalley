@@ -72,10 +72,7 @@ func OneLine(s string) string {
 func clipRules(s string, maxUnits int) string {
 	flat := strings.TrimSpace(OneLine(s))
 	if jsLen(flat) > maxUnits {
-		m := maxUnits - 1
-		if m < 0 {
-			m = 0
-		}
+		m := max(maxUnits-1, 0)
 		return SliceUTF16(flat, 0, &m) + "…"
 	}
 	return flat
@@ -143,7 +140,7 @@ const titleMax = 120
 
 func ShortTitle(text string) string {
 	line := ""
-	for _, l := range strings.Split(text, "\n") {
+	for l := range strings.SplitSeq(text, "\n") {
 		if t := strings.TrimSpace(l); t != "" {
 			line = t
 			break
@@ -421,7 +418,7 @@ func ExtractIssueNumberFromBranch(raw string) (int64, bool) {
 	}
 	lower := strings.ToLower(raw)
 	prefixes := []string{"issue-", "issue_", "issues-", "issues_", "gh-", "vv-"}
-	for _, seg := range strings.Split(lower, "/") {
+	for seg := range strings.SplitSeq(lower, "/") {
 		if seg == "" {
 			continue
 		}

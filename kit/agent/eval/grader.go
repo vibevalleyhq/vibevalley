@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -299,10 +300,8 @@ func resolveWorkspacePath(workspace, rel string) (string, error) {
 	if cleaned == ".." || strings.HasPrefix(cleaned, ".."+string(filepath.Separator)) || strings.HasPrefix(rel, "/") || strings.HasPrefix(rel, `\`) {
 		return "", fmt.Errorf("path escapes workspace: %s", rel)
 	}
-	for _, part := range strings.FieldsFunc(rel, func(r rune) bool { return r == '/' || r == '\\' }) {
-		if part == ".." {
-			return "", fmt.Errorf("path escapes workspace: %s", rel)
-		}
+	if slices.Contains(strings.FieldsFunc(rel, func(r rune) bool { return r == '/' || r == '\\' }), "..") {
+		return "", fmt.Errorf("path escapes workspace: %s", rel)
 	}
 	return filepath.Join(workspace, cleaned), nil
 }
@@ -418,10 +417,10 @@ func runRubricGrader(ctx context.Context, gctx *GradeContext, markdown, modelOve
 func stripJSONFences(raw string) string {
 	trimmed := strings.TrimSpace(raw)
 	if strings.HasPrefix(trimmed, "```") {
-		if idx := strings.IndexByte(trimmed, '\n'); idx >= 0 {
-			rest := trimmed[idx+1:]
-			if end := strings.LastIndex(rest, "```"); end >= 0 {
-				return strings.TrimSpace(rest[:end])
+		if _, after, ok := strings.Cut(trimmed, "\n"); ok {
+			rest := after
+			if before, _, ok := strings.CutLast(rest, "```"); ok {
+				return strings.TrimSpace(before)
 			}
 		}
 	}

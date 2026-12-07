@@ -87,7 +87,7 @@ func AssignWorkerAvatar(id, name string, usedAvatars []string) string {
 	}
 	poolSize := len(WorkerRoleAvatars)
 	start := int(FNV1aHashUTF16(seed)) % poolSize
-	for step := 0; step < poolSize; step++ {
+	for step := range poolSize {
 		cand := WorkerRoleAvatars[(start+step)%poolSize]
 		if _, taken := used[cand]; !taken {
 			return cand

@@ -293,10 +293,7 @@ func RunTxRetry[T any](ctx context.Context, pool *SqlPool, opts TxOptions, fn fu
 		unlock := opts.LockFn()
 		defer unlock()
 	}
-	maxAttempts := opts.MaxAttempts
-	if maxAttempts < 1 {
-		maxAttempts = 1
-	}
+	maxAttempts := max(opts.MaxAttempts, 1)
 	isRetryable := opts.IsRetryable
 	if isRetryable == nil {
 		isRetryable = func(err error) bool {
@@ -304,7 +301,7 @@ func RunTxRetry[T any](ctx context.Context, pool *SqlPool, opts TxOptions, fn fu
 		}
 	}
 
-	for attempt := 0; attempt < maxAttempts; attempt++ {
+	for attempt := range maxAttempts {
 		tx, err := pool.BeginWrite(ctx)
 		if err != nil {
 			if attempt+1 < maxAttempts && isRetryable(err) {

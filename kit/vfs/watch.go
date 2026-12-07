@@ -50,8 +50,8 @@ func IsGitStatePath(path string) bool {
 	slashed := filepath.ToSlash(filepath.Clean(path))
 	parts := strings.Split(slashed, "/")
 	at := -1
-	for i := len(parts) - 1; i >= 0; i-- {
-		if parts[i] == ".git" {
+	for i, part := range slices.Backward(parts) {
+		if part == ".git" {
 			at = i
 			break
 		}
@@ -76,7 +76,7 @@ func linkedGitDir(root string) string {
 	if err != nil {
 		return ""
 	}
-	for _, line := range strings.Split(string(data), "\n") {
+	for line := range strings.SplitSeq(string(data), "\n") {
 		if rest, ok := strings.CutPrefix(strings.TrimSpace(line), "gitdir:"); ok {
 			target := strings.TrimSpace(rest)
 			if !filepath.IsAbs(target) {

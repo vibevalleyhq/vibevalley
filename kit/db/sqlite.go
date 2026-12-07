@@ -99,10 +99,7 @@ func openSingleSQLiteDB(ctx context.Context, cfg SQLiteConfig) (*sql.DB, error) 
 		return nil, &EngineError{Kind: EngineErrDriver, Msg: "open sqlite driver", Cause: err}
 	}
 
-	maxConns := cfg.MaxConnections
-	if maxConns < 1 {
-		maxConns = 1
-	}
+	maxConns := max(cfg.MaxConnections, 1)
 	if !cfg.ReadOnly {
 		// Enforce single-writer invariant at the Go pool layer to prevent SQLITE_BUSY lock upgrades.
 		maxConns = 1

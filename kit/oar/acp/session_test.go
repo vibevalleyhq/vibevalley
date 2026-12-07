@@ -213,7 +213,7 @@ for raw in sys.stdin:
 		t.Fatalf("read captured log: %v", err)
 	}
 	var newReq json.RawMessage
-	for _, line := range strings.Split(string(captured), "\n") {
+	for line := range strings.SplitSeq(string(captured), "\n") {
 		trimmed := strings.TrimSpace(line)
 		if trimmed == "" {
 			continue

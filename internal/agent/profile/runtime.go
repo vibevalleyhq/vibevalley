@@ -3,6 +3,8 @@ package profile
 import (
 	"context"
 	"fmt"
+	"maps"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -249,13 +251,7 @@ func (f *RuntimeFleet) Refresh(ctx context.Context, id string) *protocol.Runtime
 // Update persists updated RuntimeSettings for id and re-probes it explicitly.
 func (f *RuntimeFleet) Update(ctx context.Context, id string, settings protocol.RuntimeSettings) (*protocol.RuntimeInfo, *protocol.ApiError) {
 	if f.findRuntime(id) == nil {
-		known := false
-		for _, k := range f.knownIDs() {
-			if k == id {
-				known = true
-				break
-			}
-		}
+		known := slices.Contains(f.knownIDs(), id)
 		if !known {
 			return nil, nil
 		}
@@ -395,12 +391,8 @@ func (f *RuntimeFleet) Resolve(agent *protocol.Agent) (*Resolved, *protocol.ApiE
 		effort = strings.TrimSpace(settings.DefaultEffort)
 	}
 	env := make(map[string]string, len(settings.Env)+len(agent.Env))
-	for k, v := range settings.Env {
-		env[k] = v
-	}
-	for k, v := range agent.Env {
-		env[k] = v
-	}
+	maps.Copy(env, settings.Env)
+	maps.Copy(env, agent.Env)
 
 	return &Resolved{
 		Runtime:   rt,

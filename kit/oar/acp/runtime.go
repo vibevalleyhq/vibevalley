@@ -445,7 +445,7 @@ func (r *AcpRuntime) Installation(ctx context.Context) core.Installation {
 	}
 	var version *string
 	if out, okRun := core.RunCapture(ctx, path, []string{"--version"}, 15*time.Second); okRun {
-		for _, line := range strings.Split(out, "\n") {
+		for line := range strings.SplitSeq(out, "\n") {
 			if trimmed := strings.TrimSpace(line); trimmed != "" {
 				v := trimmed
 				version = &v

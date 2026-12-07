@@ -331,10 +331,7 @@ func ComputeCategoryXPlan(categories []string, plotWidth float64, measurer TextM
 	if measurer == nil {
 		measurer = DefaultTextMeasurer{}
 	}
-	count := len(categories)
-	if count < 1 {
-		count = 1
-	}
+	count := max(len(categories), 1)
 	slot := math.Max(plotWidth/float64(count), 1.0)
 	const maxLabelPx = 132.0
 
@@ -360,10 +357,7 @@ func ComputeCategoryXPlan(categories []string, plotWidth float64, measurer TextM
 	minRotatedPitch := tickFont * 1.55 / math.Max(math.Sin(angleRad), 0.5)
 	stride := 1
 	if slot < minRotatedPitch {
-		stride = int(math.Ceil(minRotatedPitch / slot))
-		if stride < 1 {
-			stride = 1
-		}
+		stride = max(int(math.Ceil(minRotatedPitch/slot)), 1)
 	}
 	projH := clampFloat(maxW*math.Sin(angleRad)+tickFont*math.Cos(angleRad), 24.0, 96.0)
 
@@ -593,10 +587,7 @@ func drawCategoryXAxis(sink drawSink, plot Rect, categories []string, plan *Cate
 	sink.line(plot.X, plot.Bottom(), plot.Right(), plot.Bottom(), paintStroke(ctx.tokens.axis, 1.0))
 
 	count := len(categories)
-	lastIdx := count - 1
-	if lastIdx < 0 {
-		lastIdx = 0
-	}
+	lastIdx := max(count-1, 0)
 	for idx, cat := range categories {
 		if idx%plan.Stride != 0 && idx != lastIdx {
 			continue
@@ -680,10 +671,7 @@ func drawCategoryYAxis(sink drawSink, plot Rect, contentLeft float64, categories
 	sink.openGroup("y-axis")
 	sink.line(plot.X, plot.Y, plot.X, plot.Bottom(), paintStroke(ctx.tokens.axis, 1.0))
 
-	count := len(categories)
-	if count < 1 {
-		count = 1
-	}
+	count := max(len(categories), 1)
 	slotH := plot.Height / float64(count)
 	for idx, cat := range categories {
 		cy := plot.Y + (float64(idx)+0.5)*slotH

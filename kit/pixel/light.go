@@ -60,10 +60,10 @@ func (ls *LightScratch) ShadeFrame(gbuf *GBuffer, mood *MoodConfig, lut *Palette
 	sdy := marchDY / marchLen
 
 	// Pass 1: Deferred lighting.
-	for y := 0; y < h; y++ {
+	for y := range h {
 		row := y * w
 		yf := float32(y)
-		for x := 0; x < w; x++ {
+		for x := range w {
 			idx := row + x
 			mat := gbuf.Mat[idx]
 			albedo := HexToLinear(gbuf.Albedo[idx])
@@ -171,14 +171,14 @@ func (ls *LightScratch) ShadeFrame(gbuf *GBuffer, mood *MoodConfig, lut *Palette
 
 	// Pass 2: Half-res separable emissive bloom.
 	clear(ls.bloomA)
-	for by := 0; by < bloomH; by++ {
+	for by := range bloomH {
 		y0 := by * 2
-		for bx := 0; bx < bloomW; bx++ {
+		for bx := range bloomW {
 			x0 := bx * 2
 			var acc [3]float32
-			for dy := 0; dy < 2; dy++ {
+			for dy := range 2 {
 				row := (y0 + dy) * w
-				for dx := 0; dx < 2; dx++ {
+				for dx := range 2 {
 					idx := row + x0 + dx
 					e := float32(gbuf.Emis[idx]) / 255.0
 					c := ls.hdr[idx]
@@ -199,18 +199,15 @@ func (ls *LightScratch) ShadeFrame(gbuf *GBuffer, mood *MoodConfig, lut *Palette
 		}
 	}
 
-	for pass := 0; pass < 2; pass++ {
-		for by := 0; by < bloomH; by++ {
+	for range 2 {
+		for by := range bloomH {
 			row := by * bloomW
-			for bx := 0; bx < bloomW; bx++ {
+			for bx := range bloomW {
 				c0 := ls.bloomA[row+bx]
 				sum := [3]float32{c0[0] * bloomKernel[0], c0[1] * bloomKernel[0], c0[2] * bloomKernel[0]}
 				for k := 1; k < len(bloomKernel); k++ {
 					wk := bloomKernel[k]
-					xl := bx - k
-					if xl < 0 {
-						xl = 0
-					}
+					xl := max(bx-k, 0)
 					xr := bx + k
 					if xr >= bloomW {
 						xr = bloomW - 1
@@ -224,17 +221,14 @@ func (ls *LightScratch) ShadeFrame(gbuf *GBuffer, mood *MoodConfig, lut *Palette
 				ls.bloomB[row+bx] = sum
 			}
 		}
-		for by := 0; by < bloomH; by++ {
+		for by := range bloomH {
 			row := by * bloomW
-			for bx := 0; bx < bloomW; bx++ {
+			for bx := range bloomW {
 				c0 := ls.bloomB[row+bx]
 				sum := [3]float32{c0[0] * bloomKernel[0], c0[1] * bloomKernel[0], c0[2] * bloomKernel[0]}
 				for k := 1; k < len(bloomKernel); k++ {
 					wk := bloomKernel[k]
-					yt := by - k
-					if yt < 0 {
-						yt = 0
-					}
+					yt := max(by-k, 0)
 					yb := by + k
 					if yb >= bloomH {
 						yb = bloomH - 1
@@ -252,10 +246,10 @@ func (ls *LightScratch) ShadeFrame(gbuf *GBuffer, mood *MoodConfig, lut *Palette
 
 	// Pass 3: Composite bloom + filmic shoulder + saturation + Oklab Bayer-4x4 palette snap.
 	bloomGain := mood.BloomIntensity * 0.42
-	for y := 0; y < h; y++ {
+	for y := range h {
 		row := y * w
 		brow := (y >> 1) * bloomW
-		for x := 0; x < w; x++ {
+		for x := range w {
 			idx := row + x
 			base := ls.hdr[idx]
 			bl := ls.bloomA[brow+(x>>1)]

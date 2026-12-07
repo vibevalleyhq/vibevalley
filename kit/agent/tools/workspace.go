@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -175,8 +176,8 @@ func verifySymlinkConfinement(candidate, canonRoot, rawPath, displayRoot string)
 
 func appendTail(base string, reversedTail []string) string {
 	out := base
-	for i := len(reversedTail) - 1; i >= 0; i-- {
-		out = filepath.Join(out, reversedTail[i])
+	for _, r := range slices.Backward(reversedTail) {
+		out = filepath.Join(out, r)
 	}
 	return filepath.Clean(out)
 }

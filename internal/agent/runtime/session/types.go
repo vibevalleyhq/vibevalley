@@ -82,16 +82,14 @@ func ToAPIError(err error) *protocol.ApiError {
 	if err == nil {
 		return nil
 	}
-	var re *RuntimeError
-	if errors.As(err, &re) {
+	if re, ok := errors.AsType[*RuntimeError](err); ok {
 		switch re.Kind {
 		case RuntimeErrAPI:
 			if re.API != nil {
 				return re.API
 			}
 		case RuntimeErrAgent:
-			var ae *oarcore.AgentError
-			if errors.As(re.Cause, &ae) {
+			if ae, ok := errors.AsType[*oarcore.AgentError](re.Cause); ok {
 				switch ae.Kind {
 				case oarcore.ErrUnknownRuntime, oarcore.ErrNotAvailable, oarcore.ErrUnsupported:
 					return protocol.NewApiError(protocol.BizCodeRuntimeRefused, ae.Error())

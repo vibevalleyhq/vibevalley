@@ -192,11 +192,8 @@ func renderSparkline(spec *ChartSpec, spark *SparklineSpec, ctx drawCtx, sink dr
 	hitMap.PushSeries(0, seriesName, color)
 
 	xCoords := make([]float64, n)
-	denomN := n
-	if denomN < 1 {
-		denomN = 1
-	}
-	for i := 0; i < n; i++ {
+	denomN := max(n, 1)
+	for i := range n {
 		if variant == SparklineBar {
 			xCoords[i] = plot.X + (float64(i)+0.5)*(plot.Width/float64(denomN))
 		} else {

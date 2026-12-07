@@ -914,7 +914,7 @@ func TestRemoteManagerLifecyclePairingAuthRotateRevokeAndSignedMedia(t *testing.
 
 	// 5. Pairing code format, alphabet, TTL, max 8 active eviction
 	var issuedCodes []string
-	for i := 0; i < 10; i++ {
+	for i := range 10 {
 		pc, err := rm.CreatePairCode(ctx, owner)
 		if err != nil {
 			t.Fatalf("CreatePairCode #%d failed: %v", i, err)
@@ -943,7 +943,7 @@ func TestRemoteManagerLifecyclePairingAuthRotateRevokeAndSignedMedia(t *testing.
 	}
 
 	// 6. Rate limiting: 10 failed attempts within 60s triggers BizCodeRefused (already had 1 failure above)
-	for i := 0; i < 9; i++ {
+	for i := range 9 {
 		if _, err := rm.ExchangePairCode(ctx, RemotePairingContext(), protocol.RemotePairExchangeRequest{
 			Code:       "ZZZZZZ",
 			DeviceName: "Brute",

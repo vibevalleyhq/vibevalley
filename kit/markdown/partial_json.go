@@ -2,6 +2,7 @@ package markdown
 
 import (
 	"encoding/json"
+	"slices"
 	"strings"
 )
 
@@ -147,8 +148,8 @@ func closeJSONStack(prefix []byte, stack []byte) []byte {
 	}
 	res := make([]byte, 0, len(trimmed)+len(stack))
 	res = append(res, trimmed...)
-	for i := len(stack) - 1; i >= 0; i-- {
-		res = append(res, stack[i])
+	for _, s := range slices.Backward(stack) {
+		res = append(res, s)
 	}
 	return res
 }

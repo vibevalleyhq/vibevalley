@@ -702,10 +702,7 @@ func (t *TextCRDT) PrepareDelete(key string, pos, delLen int) []TextDeleteOp {
 		if pos > seen {
 			startOff = pos - seen
 		}
-		take := n - startOff
-		if take > rem {
-			take = rem
-		}
+		take := min(n-startOff, rem)
 		target := OpID{Peer: s.id.Peer, Counter: s.id.Counter + Counter(startOff)}
 		// Coalesce contiguous OpID deletes from the same peer.
 		if len(ops) > 0 {
@@ -754,10 +751,7 @@ func (t *TextCRDT) ApplyDelete(op TextDeleteOp) {
 			continue
 		}
 		avail := uint32(len(s.runes) - off)
-		take := rem
-		if take > avail {
-			take = avail
-		}
+		take := min(rem, avail)
 		if !s.deleted {
 			targetSpan := s
 			if off > 0 {
@@ -857,10 +851,7 @@ func (t *TextCRDT) LiveOpRanges(startID OpID, length uint32) []TextDeleteOp {
 			break
 		}
 		avail := uint32(len(s.runes) - off)
-		take := rem
-		if take > avail {
-			take = avail
-		}
+		take := min(rem, avail)
 		if !s.deleted {
 			out = append(out, TextDeleteOp{Target: cur, Len: take})
 		}
@@ -886,10 +877,7 @@ func (t *TextCRDT) DeletedRunesAt(startID OpID, length uint32) (visPos int, rune
 			break
 		}
 		avail := uint32(len(s.runes) - off)
-		take := rem
-		if take > avail {
-			take = avail
-		}
+		take := min(rem, avail)
 		if s.deleted {
 			runes = append(runes, s.runes[off:off+int(take)]...)
 		}

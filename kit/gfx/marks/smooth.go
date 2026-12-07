@@ -11,7 +11,7 @@ func SmoothPts(pts []float64, n int, closed bool, step, corner float64, out [][2
 	}
 	tau := math.Pi * 2.0
 	if n < 2 {
-		for i := 0; i < n; i++ {
+		for i := range n {
 			out = append(out, [2]float64{pts[2*i], pts[2*i+1]})
 		}
 		return out
@@ -31,7 +31,7 @@ func SmoothPts(pts []float64, n int, closed bool, step, corner float64, out [][2
 		return [2]float64{pts[2*j], pts[2*j+1]}
 	}
 	sharp := make([]bool, n)
-	for i := 0; i < n; i++ {
+	for i := range n {
 		if !closed && (i == 0 || i == n-1) {
 			sharp[i] = true
 			continue
@@ -66,7 +66,7 @@ func SmoothPts(pts []float64, n int, closed bool, step, corner float64, out [][2
 			p3 = getPt(i + 2)
 		}
 		m := int(JSMax(1.0, JSRound(JSHypot(p2[0]-p1[0], p2[1]-p1[1])/step)))
-		for k := 0; k < m; k++ {
+		for k := range m {
 			t := float64(k) / float64(m)
 			t2 := t * t
 			t3 := t2 * t

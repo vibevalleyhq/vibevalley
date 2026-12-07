@@ -41,7 +41,7 @@ func TestPresetsSeedPendingStandardRowsWithShortIDs(t *testing.T) {
 		}
 	}
 
-	ui := AcceptanceBaseDocument(protocol.AcceptancePresetUiReview, nil, strPtr("vibevalley"), 5)
+	ui := AcceptanceBaseDocument(protocol.AcceptancePresetUiReview, nil, new("vibevalley"), 5)
 	colIDs := make(map[string]bool)
 	for _, col := range ui.Sheets[0].Columns {
 		colIDs[col.ID] = true
@@ -159,7 +159,7 @@ func TestChecksWriteByRowIDAndMergeComparePairsByLabel(t *testing.T) {
 	pair := func(label, after string) protocol.ComparePair {
 		return protocol.ComparePair{
 			Label:       label,
-			Before:      strPtr("asset/before.png"),
+			Before:      new("asset/before.png"),
 			After:       after,
 			Annotations: []protocol.MediaAnnotation{},
 		}
@@ -196,7 +196,7 @@ func TestChecksWriteByRowIDAndMergeComparePairsByLabel(t *testing.T) {
 		t.Fatalf("expected AcceptanceRowError(r9), got %v", err)
 	}
 
-	shots, err := AttachCompareEvidence(&doc, "r1", protocol.EvidenceSideBefore, strPtr("窄屏"), "asset/n0.png", 6)
+	shots, err := AttachCompareEvidence(&doc, "r1", protocol.EvidenceSideBefore, new("窄屏"), "asset/n0.png", 6)
 	if err != nil {
 		t.Fatalf("attach before: %v", err)
 	}

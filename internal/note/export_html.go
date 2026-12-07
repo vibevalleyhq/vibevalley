@@ -6,6 +6,7 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"vibevalley.dev/vibevalley/internal/protocol"
@@ -818,10 +819,8 @@ func sanitizeNoteAssetRel(raw string) (string, bool) {
 	if !strings.HasPrefix(rel, "asset/") {
 		return "", false
 	}
-	for _, part := range strings.Split(rel, "/") {
-		if part == ".." {
-			return "", false
-		}
+	if slices.Contains(strings.Split(rel, "/"), "..") {
+		return "", false
 	}
 	return rel, true
 }

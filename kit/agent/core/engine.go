@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"hash/fnv"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -456,9 +457,9 @@ func (e *Engine) SubmitWith(ctx context.Context, req Request, placed func(tx *du
 				return err
 			}
 			var priorSys *durable.Entry
-			for i := len(entries) - 1; i >= 0; i-- {
-				if entries[i].Kind == "pi.system" {
-					entryCopy := entries[i]
+			for _, entryCopy := range slices.Backward(entries) {
+				if entryCopy.Kind == "pi.system" {
+
 					priorSys = &entryCopy
 					break
 				}
@@ -651,9 +652,9 @@ func (e *Engine) phasePrepare(ctx context.Context, tc *durable.TaskContext, cp *
 			return err
 		}
 		estTokens = compaction.EstimateTokens(entries)
-		for i := len(entries) - 1; i >= 0; i-- {
-			if entries[i].Kind == "pi.compaction" {
-				seq := entries[i].Seq
+		for _, entrie := range slices.Backward(entries) {
+			if entrie.Kind == "pi.compaction" {
+				seq := entrie.Seq
 				prevCompactionSeq = &seq
 				break
 			}
@@ -689,10 +690,10 @@ func (e *Engine) phasePrepare(ctx context.Context, tc *durable.TaskContext, cp *
 				if err != nil {
 					return err
 				}
-				for i := len(entries) - 1; i >= 0; i-- {
-					if entries[i].Kind == "pi.compaction" {
-						if prevCompactionSeq == nil || entries[i].Seq != *prevCompactionSeq {
-							copyE := entries[i]
+				for _, copyE := range slices.Backward(entries) {
+					if copyE.Kind == "pi.compaction" {
+						if prevCompactionSeq == nil || copyE.Seq != *prevCompactionSeq {
+
 							newEntry = &copyE
 						}
 						break

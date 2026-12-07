@@ -252,10 +252,7 @@ func (c *ChunkSegmenter) Push(pcm []byte, rms float64, tickMs uint64) []byte {
 			}
 		}
 	}
-	frameMs := uint64(len(pcm) / asrPCMBytesPerMs)
-	if frameMs < tickMs {
-		frameMs = tickMs
-	}
+	frameMs := max(uint64(len(pcm)/asrPCMBytesPerMs), tickMs)
 	if rms >= asrVADSpeechRMS {
 		c.hasSpeech = true
 		c.silenceMs = 0
@@ -373,8 +370,8 @@ type nativeCaptureAudio struct {
 	lease AudioLease
 }
 
-func (n *nativeCaptureAudio) Start() error                 { return n.host.CaptureStart() }
-func (n *nativeCaptureAudio) Microphone() ([]byte, error)  { return n.host.CaptureRead() }
+func (n *nativeCaptureAudio) Start() error                { return n.host.CaptureStart() }
+func (n *nativeCaptureAudio) Microphone() ([]byte, error) { return n.host.CaptureRead() }
 func (n *nativeCaptureAudio) Stop() {
 	n.host.CaptureStop()
 	if n.lease != nil {
@@ -428,8 +425,7 @@ func (sharedASRHooks) OnPolished(raw, polished string) {
 }
 
 func isRetryableASRError(err error) bool {
-	var apiErr *media.ApiError
-	if errors.As(err, &apiErr) {
+	if apiErr, ok := errors.AsType[*media.ApiError](err); ok {
 		return apiErr.Code != media.BizCodeMediaRefused && apiErr.Code != media.BizCodeProviderRefused
 	}
 	return true
@@ -623,11 +619,11 @@ captureLoop:
 }
 
 type asrStreamHandler struct {
-	audio        captureAudio
-	onReady      func()
-	onMicLevel   func(float64)
-	onPartial    func(string)
-	onFinal      func(string)
+	audio      captureAudio
+	onReady    func()
+	onMicLevel func(float64)
+	onPartial  func(string)
+	onFinal    func(string)
 }
 
 func (h *asrStreamHandler) Label() string { return "MOSS ASR" }
@@ -675,9 +671,13 @@ func (h *asrStreamHandler) OnTick(_ *moss.Session) (MossTick, error) {
 	return MossTick{MicBytes: pcm}, nil
 }
 
-func (h *asrStreamHandler) BeforeText(_ *moss.Session) []moss.LiveFrame                      { return nil }
-func (h *asrStreamHandler) OnAudio(_ *moss.Session, _ []byte) ([]moss.LiveFrame, error)       { return nil, nil }
-func (h *asrStreamHandler) OnOutbound(_ *moss.Session, _ LiveVoiceOutbound) *moss.LiveFrame   { return nil }
+func (h *asrStreamHandler) BeforeText(_ *moss.Session) []moss.LiveFrame { return nil }
+func (h *asrStreamHandler) OnAudio(_ *moss.Session, _ []byte) ([]moss.LiveFrame, error) {
+	return nil, nil
+}
+func (h *asrStreamHandler) OnOutbound(_ *moss.Session, _ LiveVoiceOutbound) *moss.LiveFrame {
+	return nil
+}
 
 func runASR(port LiveVoicePort, stopCtx, abortCtx context.Context) error {
 	if stopCtx.Err() != nil || abortCtx.Err() != nil {

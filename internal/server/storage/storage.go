@@ -64,7 +64,7 @@ func NormalizeKey(key string) (string, error) {
 	if trimmed == "" || strings.HasPrefix(trimmed, "/") {
 		return "", fmt.Errorf("%w: %q", ErrInvalidKey, key)
 	}
-	for _, seg := range strings.Split(trimmed, "/") {
+	for seg := range strings.SplitSeq(trimmed, "/") {
 		if seg == "" || seg == "." || seg == ".." {
 			return "", fmt.Errorf("%w: %q", ErrInvalidKey, key)
 		}

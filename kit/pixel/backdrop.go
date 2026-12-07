@@ -15,10 +15,10 @@ func PaintSkyBackdrop(pb *GBuffer, tod TimeOfDay, mood *MoodConfig) {
 
 	pb.Brush = Brush{Z: 1.0, Mat: MatUnlit, ZTest: false}
 
-	for y := int32(0); y < h; y++ {
+	for y := range h {
 		yf := float32(y) / float32(h)
 		yPow := float32(math.Pow(float64(yf), 1.08))
-		for x := int32(0); x < w; x++ {
+		for x := range w {
 			warp := (ValueNoise(float32(x)*0.015, float32(y)*0.025, 19) - 0.5) * 0.045
 			t := clampF32(yPow+warp, 0.0, 0.999)
 			band := int(t * float32(bands))
@@ -110,7 +110,7 @@ func paintCloudBand(pb *GBuffer, top, bottom int32, threshold float32, tones [4]
 	for y := top; y < limitY; y++ {
 		vFrac := float32(y-top) / span
 		vEnv := float32(math.Sin(float64(vFrac) * math.Pi))
-		for x := int32(0); x < w; x++ {
+		for x := range w {
 			n1 := ValueNoise(float32(x)*0.012, float32(y)*0.075, seed)
 			n2 := ValueNoise(float32(x)*0.028, float32(y)*0.14, seed+17) * 0.40
 			density := (n1*0.74 + n2*0.46) * (0.48 + 0.52*vEnv)

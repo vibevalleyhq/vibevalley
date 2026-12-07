@@ -19,7 +19,7 @@ func TestDocOpsTreeIndentOutdentSplitMerge(t *testing.T) {
 		t.Fatalf("OutdentBlock failed: ok=%v blocks=%+v", ok, outdented)
 	}
 
-	split, ok := SplitBlockAtSelection(outdented, "b1", 2, 2, strPtr("b3"))
+	split, ok := SplitBlockAtSelection(outdented, "b1", 2, 2, new("b3"))
 	if !ok || len(split.Blocks) != 3 {
 		t.Fatalf("SplitBlockAtSelection failed: ok=%v", ok)
 	}
@@ -52,7 +52,7 @@ func TestDocOpsTreeIndentOutdentSplitMerge(t *testing.T) {
 	if !ok || leaveRes.Blocks[1].Kind.Type != protocol.BlockKindTypeProse {
 		t.Fatalf("top-level empty list enter should convert to prose: %+v", leaveRes)
 	}
-	splitListRes, ok := SplitListItem(listTree, "l1", "par", "ent", strPtr("l3"))
+	splitListRes, ok := SplitListItem(listTree, "l1", "par", "ent", new("l3"))
 	if !ok || len(splitListRes.Blocks) != 2 || ExtractBlockText(&splitListRes.Blocks[1]) != "ent" {
 		t.Fatalf("non-empty list enter should split: %+v", splitListRes)
 	}
@@ -251,7 +251,7 @@ func TestDocOpsTableSortingWidthsAndMutations(t *testing.T) {
 	})
 	tblBlk = MutateTableBlock(&tblBlk, "addRow", 0, 0, nil)
 	tblBlk = MutateTableBlock(&tblBlk, "addColumn", 0, 0, nil)
-	tblBlk = MutateTableBlock(&tblBlk, "updateCell", 2, 2, strPtr("99"))
+	tblBlk = MutateTableBlock(&tblBlk, "updateCell", 2, 2, new("99"))
 	tblBlk = MutateTableBlock(&tblBlk, "cycleAlignment", 1, 0, nil)
 	tblBlk = MutateTableBlock(&tblBlk, "moveRow", 2, 0, nil)
 	if len(tblBlk.Kind.Table.Headers) != 3 || len(tblBlk.Kind.Table.Rows) != 3 {

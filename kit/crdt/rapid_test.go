@@ -12,7 +12,7 @@ func TestRapidOrderKeyBetween(t *testing.T) {
 	rapid.Check(t, func(t *rapid.T) {
 		keys := []string{InitialOrderKey()}
 		steps := rapid.IntRange(1, 60).Draw(t, "steps")
-		for i := 0; i < steps; i++ {
+		for i := range steps {
 			pos := rapid.IntRange(0, len(keys)).Draw(t, fmt.Sprintf("pos_%d", i))
 			var left, right string
 			if pos > 0 {
@@ -48,7 +48,7 @@ func TestRapidVersionVectorAndFrontiersCodec(t *testing.T) {
 	rapid.Check(t, func(t *rapid.T) {
 		vv := NewVersionVector()
 		n := rapid.IntRange(0, 25).Draw(t, "n")
-		for i := 0; i < n; i++ {
+		for range n {
 			peer := PeerID(rapid.Uint64Range(1, 1000).Draw(t, "peer"))
 			ctr := Counter(rapid.Uint32Range(0, 500).Draw(t, "ctr"))
 			vv.Set(peer, ctr)
@@ -64,7 +64,7 @@ func TestRapidVersionVectorAndFrontiersCodec(t *testing.T) {
 
 		fCount := rapid.IntRange(0, 12).Draw(t, "fCount")
 		ids := make([]OpID, fCount)
-		for i := 0; i < fCount; i++ {
+		for i := range fCount {
 			ids[i] = OpID{
 				Peer:    PeerID(rapid.Uint64Range(1, 1000).Draw(t, "fpeer")),
 				Counter: Counter(rapid.Uint32Range(0, 500).Draw(t, "fctr")),
@@ -153,9 +153,9 @@ func (m *crdtClusterMachine) init(t *rapid.T) {
 		t.Fatal(err)
 	}
 	_, _ = base.UpsertBlock("n0", nil, nil, "heading", "Root", nil)
-	_, _ = base.UpsertBlock("n1", strPtr("n0"), nil, "paragraph", "Hello 世界", nil)
-	_, _ = base.UpsertBlock("n2", strPtr("n0"), nil, "paragraph", "Alpha", nil)
-	_, _ = base.UpsertBlock("n3", strPtr("n0"), nil, "paragraph", "Beta", nil)
+	_, _ = base.UpsertBlock("n1", new("n0"), nil, "paragraph", "Hello 世界", nil)
+	_, _ = base.UpsertBlock("n2", new("n0"), nil, "paragraph", "Alpha", nil)
+	_, _ = base.UpsertBlock("n3", new("n0"), nil, "paragraph", "Beta", nil)
 	_ = base.EntryPatchJSON("elements/e1", MapValue(map[string]Value{
 		"x":     IntValue(0),
 		"y":     IntValue(0),
@@ -291,7 +291,7 @@ func (m *crdtClusterMachine) TreeCreateNode(t *rapid.T) {
 	beforeVV := p.VersionVector()
 	m.nodeSeq++
 	newID := fmt.Sprintf("dyn_%d", m.nodeSeq)
-	if _, err := p.UpsertBlock(newID, strPtr("n0"), nil, "paragraph", "new", nil); err != nil {
+	if _, err := p.UpsertBlock(newID, new("n0"), nil, "paragraph", "new", nil); err != nil {
 		if IsKind(err, ErrNotFound) {
 			return
 		}

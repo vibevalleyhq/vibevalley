@@ -41,7 +41,7 @@ func Wob(p WobParams, m [6]float64, initLW float64) WobResult {
 		q = SmoothPts(p.Pts, np, p.Close, p.Step, p.Corner, nil)
 	} else {
 		q = make([][2]float64, np)
-		for i := 0; i < np; i++ {
+		for i := range np {
 			q[i] = [2]float64{p.Pts[2*i], p.Pts[2*i+1]}
 		}
 	}
@@ -70,7 +70,7 @@ func Wob(p WobParams, m [6]float64, initLW float64) WobResult {
 	seedTerm7 := JSSeedTerm(p.Seed + 7.0)
 
 	outPts := make([][2]float64, n)
-	for i := 0; i < n; i++ {
+	for i := range n {
 		var a, b [2]float64
 		if i > 0 {
 			a = q[i-1]

@@ -391,8 +391,8 @@ func (h *fakeNoteHost) MediaJob(_ context.Context, _ string) (*protocol.MediaJob
 
 func makeTestPNG(w, h int) []byte {
 	img := image.NewRGBA(image.Rect(0, 0, w, h))
-	for y := 0; y < h; y++ {
-		for x := 0; x < w; x++ {
+	for y := range h {
+		for x := range w {
 			img.Set(x, y, color.RGBA{R: 20, G: 120, B: 200, A: 255})
 		}
 	}
@@ -429,7 +429,7 @@ func TestNoteManagerAllFourPrimitivesAndDotPrefixIsolation(t *testing.T) {
 		_, err = mgr.SetCover(ctx, protocol.NoteCoverSetRequest{
 			ID:   created.ID,
 			Seq:  &seq,
-			Mime: strPtr("image/png"),
+			Mime: new("image/png"),
 			Data: &pngData,
 		})
 		if err != nil {
@@ -533,7 +533,7 @@ func TestHumanTouchAntiOverwriteSuggestionFlow(t *testing.T) {
 	_, err = mgr.WriteFilesWithMeta(ctx, human, protocol.NoteFileWriteRequest{
 		ID:    n.ID,
 		Files: []protocol.NoteFileWriteItem{{Path: DocFilePath, Content: humanJSON}},
-	}, CommitMetaForMaker(human, strPtr("human edit"), host.Now()))
+	}, CommitMetaForMaker(human, new("human edit"), host.Now()))
 	if err != nil {
 		t.Fatalf("human write: %v", err)
 	}
@@ -550,8 +550,8 @@ func TestHumanTouchAntiOverwriteSuggestionFlow(t *testing.T) {
 	agentRes, err := mgr.WriteFilesWithMeta(ctx, agent, protocol.NoteFileWriteRequest{
 		ID:      n.ID,
 		Files:   []protocol.NoteFileWriteItem{{Path: DocFilePath, Content: agentJSON}},
-		Summary: strPtr("polish wording"),
-	}, CommitMetaForMaker(agent, strPtr("polish wording"), host.Now()))
+		Summary: new("polish wording"),
+	}, CommitMetaForMaker(agent, new("polish wording"), host.Now()))
 	if err != nil {
 		t.Fatalf("agent write: %v", err)
 	}
@@ -603,7 +603,7 @@ func TestOriginWriteBatcherCoalescesRapidWrites(t *testing.T) {
 	var wg sync.WaitGroup
 	errs := make([]error, 3)
 	seqs := make([]int64, 3)
-	for i := 0; i < 3; i++ {
+	for i := range 3 {
 		wg.Add(1)
 		idx := i
 		go func() {
@@ -711,7 +711,7 @@ func TestColdBootSeedFromLegacyRustNoteDirectory(t *testing.T) {
 				Insert:      "[AI] ",
 			},
 		}},
-		Origin: strPtr("agent:writer"),
+		Origin: new("agent:writer"),
 	})
 	if err != nil {
 		t.Fatalf("DocApplyOps: %v", err)
@@ -796,12 +796,12 @@ func TestPresenceHubTTLAndCanvasGuidanceAndBinarySync(t *testing.T) {
 			Kind:       protocol.CanvasGuidanceKindFocus,
 			ElementIds: []string{"frame_1", "node_2"},
 			Zoom:       &zoom,
-			DimOthers:  boolPtr(true),
+			DimOthers:  new(true),
 		},
 	}
 
 	// Rapid same-ms updates + tombstone propagate monotonically.
-	for i := 0; i < 20; i++ {
+	for i := range 20 {
 		p1.UpdatedAt = 10_000 + int64(i)
 		delta, err := hubA.Upsert(p1)
 		if err != nil {
@@ -903,7 +903,7 @@ func TestCollabRoomCachePinDirtyAndShrinkAndCanvasFlowchart(t *testing.T) {
 			{ID: "a", Title: "Client"},
 			{ID: "b", Title: "Gateway"},
 		},
-		Edges: []protocol.CanvasFlowEdgeInput{{From: "a", To: "b", Label: strPtr("RPC")}},
+		Edges: []protocol.CanvasFlowEdgeInput{{From: "a", To: "b", Label: new("RPC")}},
 	}, newPrefixedID)
 	if err != nil {
 		t.Fatalf("DrawFlowchart: %v", err)

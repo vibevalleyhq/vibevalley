@@ -266,10 +266,7 @@ func MergeSteps(log []protocol.SessionEvent, incoming []protocol.SessionEvent, l
 			last := &log[len(log)-1]
 			if s.Seq > last.Seq {
 				if limit != nil && len(log) >= *limit {
-					drainN := len(log) - *limit + 1
-					if drainN > len(log) {
-						drainN = len(log)
-					}
+					drainN := min(len(log)-*limit+1, len(log))
 					log = append([]protocol.SessionEvent(nil), log[drainN:]...)
 				}
 				return append(log, s)
@@ -460,10 +457,7 @@ func StepDurationsOf(log []protocol.SessionEvent, endMs int64) []protocol.Trajec
 			if i+1 < len(all) {
 				until = all[i+1].Time
 			}
-			d := until - step.Time
-			if d < 0 {
-				d = 0
-			}
+			d := max(until-step.Time, 0)
 			durations[step.Seq] = d
 		}
 	}
@@ -488,10 +482,7 @@ func StepDurationsOf(log []protocol.SessionEvent, endMs int64) []protocol.Trajec
 		} else if callSeq, ok := eventCall(e); ok {
 			if oc, exists := openCalls[callSeq]; exists {
 				delete(openCalls, callSeq)
-				d := e.Time - oc.callTime
-				if d < 0 {
-					d = 0
-				}
+				d := max(e.Time-oc.callTime, 0)
 				durations[callSeq] = d
 			}
 		}
@@ -510,10 +501,7 @@ func StepDurationsOf(log []protocol.SessionEvent, endMs int64) []protocol.Trajec
 		if oc.runKey == lastRun && endMs > observedEnd {
 			fallbackEnd = endMs
 		}
-		d := fallbackEnd - oc.callTime
-		if d < 0 {
-			d = 0
-		}
+		d := max(fallbackEnd-oc.callTime, 0)
 		durations[seq] = d
 	}
 
@@ -631,10 +619,7 @@ func WaterfallOf(log []protocol.SessionEvent, endMs int64) protocol.TrajectoryWa
 			if !hasOpen {
 				return
 			}
-			end := at
-			if end < openStart {
-				end = openStart
-			}
+			end := max(at, openStart)
 			spans = append(spans, protocol.TrajectoryLaneSpan{
 				Lane:  protocol.TrajectoryWaterfallLaneModel,
 				Start: openStart,
@@ -821,7 +806,7 @@ func cleanEnvelopeLine(line string) string {
 }
 
 func firstPayloadLine(block string) string {
-	for _, raw := range strings.Split(block, "\n") {
+	for raw := range strings.SplitSeq(block, "\n") {
 		l := strings.TrimSpace(raw)
 		if l != "" && !strings.HasPrefix(l, "│") {
 			return cleanEnvelopeLine(l)
@@ -910,7 +895,7 @@ func CollapsedStepSummaryRaw(stepType protocol.SessionEventType, body string) st
 	sourceLabel := ""
 	var kept []string
 	skippingBlock := false
-	for _, rawLine := range strings.Split(body, "\n") {
+	for rawLine := range strings.SplitSeq(body, "\n") {
 		line := strings.TrimSpace(rawLine)
 		if line == "" {
 			if skippingBlock {

@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -216,10 +217,7 @@ func resolveIssueNumbersMap(ctx context.Context, exec db.Executor, ids []string)
 		return out, nil
 	}
 	for start := 0; start < len(nums); start += MaxSQLBindParams {
-		end := start + MaxSQLBindParams
-		if end > len(nums) {
-			end = len(nums)
-		}
+		end := min(start+MaxSQLBindParams, len(nums))
 		chunk := nums[start:end]
 		vals := make([]db.Val, len(chunk))
 		for i, n := range chunk {
@@ -766,10 +764,7 @@ func (s *EntityLinkService) ListForEntity(ctx context.Context, req protocol.Enti
 	}
 	if len(missingNums) > 0 {
 		for start := 0; start < len(missingNums); start += defaultInChunkSize {
-			end := start + defaultInChunkSize
-			if end > len(missingNums) {
-				end = len(missingNums)
-			}
+			end := min(start+defaultInChunkSize, len(missingNums))
 			r, err := db.From(tblIssue).WhereInInts("number", missingNums[start:end]).QueryRows(ctx, exec, "id", "title", "number")
 			if err != nil {
 				return protocol.EntityLinkListResult{}, wrapErr("entity_link.resolve_issue_nums", err)
@@ -924,10 +919,8 @@ func hydrateIssueLinks(ctx context.Context, exec db.Executor, issues []protocol.
 	primaryProjects := make(map[string]string)
 
 	addRel := func(ownerID string, rel protocol.IssueRelation) {
-		for _, existing := range relationsMap[ownerID] {
-			if existing == rel {
-				return
-			}
+		if slices.Contains(relationsMap[ownerID], rel) {
+			return
 		}
 		relationsMap[ownerID] = append(relationsMap[ownerID], rel)
 	}
@@ -944,10 +937,7 @@ func hydrateIssueLinks(ctx context.Context, exec db.Executor, issues []protocol.
 		string(protocol.RelationKindDuplicate),
 	}
 	for start := 0; start < len(issueIDs); start += chunkSize {
-		end := start + chunkSize
-		if end > len(issueIDs) {
-			end = len(issueIDs)
-		}
+		end := min(start+chunkSize, len(issueIDs))
 		chunk := issueIDs[start:end]
 
 		oRows, err := db.From(tblEntityLink).
@@ -1031,13 +1021,7 @@ func hydrateIssueLinks(ctx context.Context, exec db.Executor, issues []protocol.
 		if iss.Repo != nil {
 			repo := strings.TrimSpace(*iss.Repo)
 			if repo != "" {
-				found := false
-				for _, p := range projects {
-					if p == repo {
-						found = true
-						break
-					}
-				}
+				found := slices.Contains(projects, repo)
 				if !found {
 					projects = append([]string{repo}, projects...)
 				}

@@ -124,10 +124,7 @@ func ReapOrphanProcessGroup(ctx context.Context, pgid uint32, grace time.Duratio
 		if rem <= 0 {
 			break
 		}
-		step := 50 * time.Millisecond
-		if rem < step {
-			step = rem
-		}
+		step := min(rem, 50*time.Millisecond)
 		select {
 		case <-ctx.Done():
 			signalProcessGroupKill(pid)

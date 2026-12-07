@@ -235,7 +235,7 @@ func (n *BufferSourceNode) ProcessBlock(
 					}
 					return true
 				}
-				for c := 0; c < channels; c++ {
+				for c := range channels {
 					dst := outBase[c*outStride : c*outStride+count]
 					if iStart > 0 {
 						clear(dst[:iStart])
@@ -245,7 +245,7 @@ func (n *BufferSourceNode) ProcessBlock(
 						copy(dst[iStart:iStart+copyCount], src[i0Start:i0Start+copyCount])
 					} else {
 						interpEnd := min(copyCount, max(bufLen-(1+i0Start), 0))
-						for k := 0; k < interpEnd; k++ {
+						for k := range interpEnd {
 							s0 := src[i0Start+k]
 							dst[iStart+k] = s0 + (src[i0Start+k+1]-s0)*frac
 						}
@@ -272,7 +272,7 @@ func (n *BufferSourceNode) ProcessBlock(
 			if n.playhead >= bufLenD {
 				n.playhead = math.Mod(n.playhead, bufLenD)
 			}
-			for c := 0; c < channels; c++ {
+			for c := range channels {
 				dst := outBase[c*outStride : c*outStride+count]
 				if iStart > 0 {
 					clear(dst[:iStart])
@@ -330,7 +330,7 @@ func (n *BufferSourceNode) ProcessBlock(
 		}
 		rateEval.Render(t0, count, sampleRate, n.rrScratch[:count])
 		detuneEval.Render(t0, count, sampleRate, n.ddScratch[:count])
-		for i := 0; i < count; i++ {
+		for i := range count {
 			d := n.ddScratch[i]
 			if d == 0.0 {
 				n.rateScratch[i] = n.rrScratch[i]
@@ -340,12 +340,12 @@ func (n *BufferSourceNode) ProcessBlock(
 		}
 	}
 
-	for c := 0; c < channels; c++ {
+	for c := range channels {
 		clear(outBase[c*outStride : c*outStride+count])
 	}
 	wroteAny := false
 	bufLenD := float64(bufLen)
-	for i := 0; i < count; i++ {
+	for i := range count {
 		g := quantumStart + int64(i)
 		if g < startF || g >= stopF {
 			continue
@@ -374,7 +374,7 @@ func (n *BufferSourceNode) ProcessBlock(
 		} else {
 			i1 = min(i0+1, bufLen-1)
 		}
-		for c := 0; c < channels; c++ {
+		for c := range channels {
 			s0 := n.Buffer.channels[c][i0]
 			s1 := n.Buffer.channels[c][i1]
 			outBase[c*outStride+i] = s0 + (s1-s0)*frac

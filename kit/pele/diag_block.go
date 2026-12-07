@@ -3,6 +3,7 @@ package pele
 import (
 	"fmt"
 	"math"
+	"slices"
 	"strconv"
 	"strings"
 	"unicode/utf8"
@@ -213,7 +214,7 @@ func (m *BlockModel) addStyleClass(id, styleAttrs string) {
 		cls = &BlockClassDef{ID: id}
 		m.Classes[id] = cls
 	}
-	for _, attr := range strings.Split(styleAttrs, ",") {
+	for attr := range strings.SplitSeq(styleAttrs, ",") {
 		fixed := strings.TrimSpace(strings.Replace(attr, ";", "", 1))
 		if strings.Contains(attr, "color") {
 			t := strings.Replace(fixed, "fill", "bgFill", 1)
@@ -230,7 +231,7 @@ func (m *BlockModel) addStyleToNode(id, styles string) {
 }
 
 func (m *BlockModel) setCSSClass(itemIDs, clsName string) {
-	for _, id := range strings.Split(itemIDs, ",") {
+	for id := range strings.SplitSeq(itemIDs, ",") {
 		idx := m.named(strings.TrimSpace(id))
 		m.Nodes[idx].Classes = append(m.Nodes[idx].Classes, clsName)
 	}
@@ -1739,8 +1740,8 @@ func blockLayoutCells(cells []blockCell, rootIdx int, gap float64) (float64, flo
 	for i := 0; i < len(order); i++ {
 		order = append(order, cells[order[i]].children...)
 	}
-	for pos := len(order) - 1; pos >= 0; pos-- {
-		idx := order[pos]
+	for pos, idx := range slices.Backward(order) {
+
 		if len(cells[idx].children) == 0 {
 			continue
 		}
@@ -1755,13 +1756,7 @@ func blockLayoutCells(cells []blockCell, rootIdx int, gap float64) (float64, flo
 		cw, tallest := 0.0, 0.0
 		for _, childIdx := range cells[idx].children {
 			px, py := blockCalcPos(colsCfg, p)
-			span := cells[childIdx].span
-			if span < 1 {
-				span = 1
-			}
-			if span > blockMaxSpan {
-				span = blockMaxSpan
-			}
+			span := min(max(cells[childIdx].span, 1), blockMaxSpan)
 			if colsCfg > 0 {
 				rem := max(int(colsCfg)-px, 0)
 				if span > rem {
@@ -1836,7 +1831,7 @@ func blockLayoutCells(cells []blockCell, rootIdx int, gap float64) (float64, flo
 		if len(b.colGaps) > 0 {
 			offsets = make([]float64, cols)
 			sum := 0.0
-			for col := 0; col < cols; col++ {
+			for col := range cols {
 				offsets[col] = sum
 				if col < len(b.colGaps) {
 					sum += b.colGaps[col]
@@ -2633,7 +2628,7 @@ func drawBlock(model *BlockModel, ctx *RenderContext, tight bool) Rendered {
 		lo, hi := math.Inf(-1), math.Inf(1)
 		need := -blockLabelGap
 		crowded := false
-		for a := 0; a < len(stack); a++ {
+		for a := range stack {
 			leg := legs[stack[a]]
 			if (vertical && leg[0] != leg[2]) || (!vertical && leg[1] != leg[3]) {
 				return 0
@@ -2648,7 +2643,7 @@ func drawBlock(model *BlockModel, ctx *RenderContext, tight bool) Rendered {
 				need += routes[stack[a]].label.Width + 8.0 + blockLabelGap
 			}
 			p := &routes[stack[a]]
-			for b := 0; b < a; b++ {
+			for b := range a {
 				q := &routes[stack[b]]
 				if math.Abs(p.lx-q.lx) < (p.label.Width+q.label.Width)/2.0+8.0 && math.Abs(p.ly-q.ly) < (p.label.Height+q.label.Height)/2.0 {
 					crowded = true

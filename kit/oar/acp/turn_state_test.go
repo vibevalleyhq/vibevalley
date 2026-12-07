@@ -72,7 +72,7 @@ func TestTurnMachineTracksPromptsDetachedAbortReplayWithoutUnderflow(t *testing.
 
 func TestTurnMachineRacePromptOkOpenBgAbortAndUsageUpdateEmitsExactlyOnce(t *testing.T) {
 	const iterations = 500
-	for iter := 0; iter < iterations; iter++ {
+	for iter := range iterations {
 		turn := NewTurnMachine()
 		var finished atomic.Int64
 		if !turn.BeginPrompt().IsFirst {
@@ -125,7 +125,7 @@ func TestTurnMachineRacePromptOkOpenBgAbortAndUsageUpdateEmitsExactlyOnce(t *tes
 
 func TestTurnMachineRaceSteeredPromptsCompletionErrorAndAbortNeverUnderflow(t *testing.T) {
 	const iterations = 500
-	for iter := 0; iter < iterations; iter++ {
+	for iter := range iterations {
 		turn := NewTurnMachine()
 		var finished atomic.Int64
 		if !turn.BeginPrompt().IsFirst {
@@ -180,7 +180,7 @@ func TestTurnMachineRaceSteeredPromptsCompletionErrorAndAbortNeverUnderflow(t *t
 
 func TestTurnMachineRacePromptErrAbortAndCancelEmitsExactlyOnce(t *testing.T) {
 	const iterations = 500
-	for iter := 0; iter < iterations; iter++ {
+	for iter := range iterations {
 		turn := NewTurnMachine()
 		var finished atomic.Int64
 		if !turn.BeginPrompt().IsFirst {
@@ -222,7 +222,7 @@ func TestTurnMachineRacePromptErrAbortAndCancelEmitsExactlyOnce(t *testing.T) {
 
 func TestTurnMachineRaceReplayFlagNeverCorruptsTurnCompletionOrInFlight(t *testing.T) {
 	const iterations = 500
-	for iter := 0; iter < iterations; iter++ {
+	for iter := range iterations {
 		turn := NewTurnMachine()
 		var finished atomic.Int64
 		if !turn.BeginPrompt().IsFirst {

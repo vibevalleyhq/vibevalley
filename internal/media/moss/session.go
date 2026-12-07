@@ -526,10 +526,7 @@ func (p *playbackState) context(ctx audioContextData) error {
 }
 
 func (p *playbackState) enqueue(chunk chunkRef, length time.Duration) {
-	start := p.queuedEnd
-	if p.played > start {
-		start = p.played
-	}
+	start := max(p.played, p.queuedEnd)
 	p.queuedEnd = start + length
 	cp := chunk
 	p.last = &cp

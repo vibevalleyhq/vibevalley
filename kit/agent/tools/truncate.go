@@ -26,8 +26,8 @@ func SplitLines(text string) []string {
 	if text == "" {
 		return nil
 	}
-	if strings.HasSuffix(text, "\n") {
-		text = strings.TrimSuffix(text, "\n")
+	if before, ok := strings.CutSuffix(text, "\n"); ok {
+		text = before
 		text = strings.TrimSuffix(text, "\r")
 	}
 	raw := strings.Split(text, "\n")

@@ -446,8 +446,7 @@ func unixWaitLoop(cmd *exec.Cmd, onEvent func(Event) bool) {
 		zero := 0
 		code = &zero
 	} else {
-		var exitErr *exec.ExitError
-		if errors.As(err, &exitErr) {
+		if exitErr, ok := errors.AsType[*exec.ExitError](err); ok {
 			if ws, ok := exitErr.Sys().(syscall.WaitStatus); ok {
 				if !ws.Signaled() {
 					c := ws.ExitStatus()

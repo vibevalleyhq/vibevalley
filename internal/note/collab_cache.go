@@ -302,10 +302,7 @@ func (c *CollabRoomCache) DirtyRoomsDue(nowMS int64) []string {
 	defer c.mu.Unlock()
 
 	var due []string
-	maxAge := c.config.MaxDirtyAgeMS
-	if maxAge < 0 {
-		maxAge = 0
-	}
+	maxAge := max(c.config.MaxDirtyAgeMS, 0)
 	for noteID, room := range c.dirty {
 		_, inLRU := c.lru.Peek(noteID)
 		evicted := !inLRU

@@ -342,10 +342,7 @@ func latestSubagentsForSessionsImpl(ctx context.Context, exec db.Executor, ids [
 	}
 
 	for start := 0; start < len(ids); start += MaxSQLBindParams {
-		end := start + MaxSQLBindParams
-		if end > len(ids) {
-			end = len(ids)
-		}
+		end := min(start+MaxSQLBindParams, len(ids))
 		chunk := ids[start:end]
 		vals := make([]db.Val, len(chunk))
 		for i, id := range chunk {
@@ -1322,7 +1319,7 @@ func (s *SessionService) ListEventsRecentRuns(ctx context.Context, sessionID str
 	hasOlderRuns := len(spans) > runCap
 	selected := min(len(spans), runCap)
 	minSeq := int64(math.MaxInt64)
-	for i := 0; i < selected; i++ {
+	for i := range selected {
 		if spans[i].minSeq < minSeq {
 			minSeq = spans[i].minSeq
 		}
@@ -1433,10 +1430,7 @@ func (s *SessionService) TelemetryBySessionFor(ctx context.Context, sessionIDs [
 	exec := s.db.reader()
 	fetched := make(map[string]*protocol.SessionTelemetry)
 	for start := 0; start < len(missing); start += MaxSQLBindParams {
-		end := start + MaxSQLBindParams
-		if end > len(missing) {
-			end = len(missing)
-		}
+		end := min(start+MaxSQLBindParams, len(missing))
 		chunk := missing[start:end]
 		vals := make([]db.Val, len(chunk))
 		for i, id := range chunk {
@@ -1521,10 +1515,7 @@ func latestRunEndedBySession(ctx context.Context, exec db.Executor, sessionIDs [
 		return out, nil
 	}
 	for start := 0; start < len(sessionIDs); start += MaxSQLBindParams {
-		end := start + MaxSQLBindParams
-		if end > len(sessionIDs) {
-			end = len(sessionIDs)
-		}
+		end := min(start+MaxSQLBindParams, len(sessionIDs))
 		chunk := sessionIDs[start:end]
 		vals := make([]db.Val, len(chunk))
 		for i, id := range chunk {
@@ -1613,10 +1604,7 @@ func (s *SessionService) PruneDepartedEventsBatch(ctx context.Context, beforeMs,
 		bySession := make(map[string][]int64)
 		chunkSize := MaxSQLBindParams - 1
 		for start := 0; start < len(expiredIDs) && remaining > 0; start += chunkSize {
-			end := start + chunkSize
-			if end > len(expiredIDs) {
-				end = len(expiredIDs)
-			}
+			end := min(start+chunkSize, len(expiredIDs))
 			chunk := expiredIDs[start:end]
 			vals := make([]db.Val, len(chunk))
 			for i, id := range chunk {
@@ -1651,10 +1639,7 @@ func (s *SessionService) PruneDepartedEventsBatch(ctx context.Context, beforeMs,
 		for sid, seqs := range bySession {
 			var sidDel int64
 			for start := 0; start < len(seqs); start += defaultInChunkSize {
-				end := start + defaultInChunkSize
-				if end > len(seqs) {
-					end = len(seqs)
-				}
+				end := min(start+defaultInChunkSize, len(seqs))
 				n, err := db.From(tblSessionEvent).
 					WhereEq("session_id", db.TextVal(sid)).
 					WhereInInts("seq", seqs[start:end]).
@@ -1709,10 +1694,7 @@ func (s *SessionService) PruneExcessActiveEventsBatch(ctx context.Context, keepP
 		var prunedSessions []string
 		for sid, seqs := range bySession {
 			for start := 0; start < len(seqs); start += defaultInChunkSize {
-				end := start + defaultInChunkSize
-				if end > len(seqs) {
-					end = len(seqs)
-				}
+				end := min(start+defaultInChunkSize, len(seqs))
 				n, err := db.From(tblSessionEvent).
 					WhereEq("session_id", db.TextVal(sid)).
 					WhereInInts("seq", seqs[start:end]).
@@ -2038,10 +2020,7 @@ func (s *SessionService) RequeueClaimedMailboxes(ctx context.Context, ids []int6
 	}
 	chunkSize := MaxSQLBindParams - 4
 	for start := 0; start < len(ids); start += chunkSize {
-		end := start + chunkSize
-		if end > len(ids) {
-			end = len(ids)
-		}
+		end := min(start+chunkSize, len(ids))
 		setter := db.NewSetter().
 			Set("status", db.TextVal(string(MailboxStatusPending))).
 			Set("updated_at", db.IntVal(at)).
@@ -2095,10 +2074,7 @@ func (s *SessionService) PruneSettledInboxBatch(ctx context.Context, beforeMs, l
 		}
 		var total int64
 		for start := 0; start < len(ids); start += defaultInChunkSize {
-			end := start + defaultInChunkSize
-			if end > len(ids) {
-				end = len(ids)
-			}
+			end := min(start+defaultInChunkSize, len(ids))
 			n, err := db.From(tblSessionInbox).WhereInInts("id", ids[start:end]).Delete(ctx, tx)
 			if err != nil {
 				return total, wrapErr("session.prune_settled_inbox.delete", err)

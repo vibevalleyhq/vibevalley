@@ -54,8 +54,7 @@ func newDeviceErr(err error) *AudioDeviceError {
 	if err == nil {
 		return nil
 	}
-	var ade *AudioDeviceError
-	if errors.As(err, &ade) {
+	if ade, ok := errors.AsType[*AudioDeviceError](err); ok {
 		return ade
 	}
 	if errors.Is(err, voiceio.ErrInvalidPcmFormat) {

@@ -545,7 +545,7 @@ func TestResumePolicyAndSilenceGuard(t *testing.T) {
 
 	// Tick-based silence guard (15,000 ticks of 20ms = 5 min).
 	tickGuard := NewSilenceGuard(SilenceGuardTimeout)
-	for i := uint64(0); i < SilenceGuardTicks-1; i++ {
+	for i := range SilenceGuardTicks - 1 {
 		if tickGuard.Tick(false, false, false) {
 			t.Fatalf("hung up early at tick %d", i+1)
 		}

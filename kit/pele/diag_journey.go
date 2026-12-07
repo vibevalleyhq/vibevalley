@@ -53,11 +53,8 @@ func journeyActors(tasks []JourneyTask) []string {
 	sort.Slice(list, func(i, j int) bool {
 		a := utf16.Encode([]rune(list[i]))
 		b := utf16.Encode([]rune(list[j]))
-		n := len(a)
-		if len(b) < n {
-			n = len(b)
-		}
-		for k := 0; k < n; k++ {
+		n := min(len(b), len(a))
+		for k := range n {
 			if a[k] != b[k] {
 				return a[k] < b[k]
 			}
@@ -342,7 +339,7 @@ func parseJourneyModel(src string, ctx *ParseContext) (DiagramModel, *PeleError)
 			scoreStr := pieces[0]
 			var people []string
 			if len(pieces) > 1 {
-				for _, p := range strings.Split(pieces[1], ",") {
+				for p := range strings.SplitSeq(pieces[1], ",") {
 					people = append(people, strings.TrimSpace(p))
 				}
 			}
@@ -612,10 +609,7 @@ func renderJourneyHorizontal(model *JourneyModel, ctx *RenderContext) Rendered {
 					people = append(people, p)
 				}
 			}
-			denom := len(people) - 1
-			if denom < 1 {
-				denom = 1
-			}
+			denom := max(len(people)-1, 1)
 			step := math.Min(jrDotStep, (cardW-2.0*jrPadX-2.0*jrDot)/float64(denom))
 			for k, nm := range people {
 				offset := (float64(k) - float64(len(people)-1)/2.0) * step

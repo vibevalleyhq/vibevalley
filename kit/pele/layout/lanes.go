@@ -118,7 +118,7 @@ func LaneLayout(nodes []CNode, edges []CEdge, dir Dir, opt LayeredOptions, laneP
 		itemOf[i] = -1
 	}
 	var real []int
-	for i := 0; i < n; i++ {
+	for i := range n {
 		if laneSlot[i] >= 0 {
 			continue
 		}
@@ -195,7 +195,7 @@ func LaneLayout(nodes []CNode, edges []CEdge, dir Dir, opt LayeredOptions, laneP
 		// Items: the real ones, then a dummy for every rank an edge passes through.
 		dummies := 0
 		span := make([]int, m)
-		for k := 0; k < m; k++ {
+		for k := range m {
 			span[k] = absDiffInt(lnodes[ledges[k].Head].Rank, lnodes[ledges[k].Tail].Rank)
 			if !plain[k] && span[k] > 1 {
 				dummies += span[k] - 1
@@ -224,14 +224,14 @@ func LaneLayout(nodes []CNode, edges []CEdge, dir Dir, opt LayeredOptions, laneP
 
 		firstDummy := make([]int32, m)
 		labelItem := make([]int32, m)
-		for k := 0; k < m; k++ {
+		for k := range m {
 			firstDummy[k] = -1
 			labelItem[k] = -1
 		}
 		var links []int
 		{
 			next := len(real)
-			for k := 0; k < m; k++ {
+			for k := range m {
 				e := &ledges[k]
 				a, b := e.Tail, e.Head
 				if e.Reversed {
@@ -327,7 +327,7 @@ func LaneLayout(nodes []CNode, edges []CEdge, dir Dir, opt LayeredOptions, laneP
 			}
 			settleRow(rows[r])
 		}
-		for sweep := 0; sweep < laneSweeps; sweep++ {
+		for sweep := range laneSweeps {
 			if maxRank == 0 {
 				break
 			}
@@ -404,7 +404,7 @@ func LaneLayout(nodes []CNode, edges []CEdge, dir Dir, opt LayeredOptions, laneP
 			}
 		}
 		laneStart := make([]float64, laneCount+1)
-		for k := 0; k < laneCount; k++ {
+		for k := range laneCount {
 			laneStart[k+1] = laneStart[k] + breadth[k] + 2.0*pad[k]
 		}
 
@@ -430,7 +430,7 @@ func LaneLayout(nodes []CNode, edges []CEdge, dir Dir, opt LayeredOptions, laneP
 				from = to + 1
 			}
 		}
-		for pass := 0; pass < 4; pass++ {
+		for pass := range 4 {
 			if maxRank == 0 {
 				break
 			}
@@ -510,7 +510,7 @@ func LaneLayout(nodes []CNode, edges []CEdge, dir Dir, opt LayeredOptions, laneP
 			for i := range sep {
 				sep[i] = fullSep / laneClose
 			}
-			for k := 0; k < m; k++ {
+			for k := range m {
 				e := &ledges[k]
 				a, b := e.Tail, e.Head
 				if e.Reversed {
@@ -619,7 +619,7 @@ func LaneLayout(nodes []CNode, edges []CEdge, dir Dir, opt LayeredOptions, laneP
 		// Groups inside a lane are drawn around their members, deepest first.
 		depthOf := make([]int, n)
 		var inner []int
-		for i := 0; i < n; i++ {
+		for i := range n {
 			if !nodes[i].IsGroup || laneSlot[i] >= 0 || itemOf[i] >= 0 {
 				continue
 			}
@@ -684,7 +684,7 @@ func LaneLayout(nodes []CNode, edges []CEdge, dir Dir, opt LayeredOptions, laneP
 		for i := range edges {
 			edges[i].Route = edges[i].Route[:0]
 		}
-		for k := 0; k < m; k++ {
+		for k := range m {
 			e := &ledges[k]
 			out := &edges[edgeOf[k]]
 			a, b := e.Tail, e.Head
@@ -871,7 +871,7 @@ func LaneLayout(nodes []CNode, edges []CEdge, dir Dir, opt LayeredOptions, laneP
 				return false
 			}
 
-			for k := 0; k < m; k++ {
+			for k := range m {
 				e := &ledges[k]
 				ei := edgeOf[k]
 				a := e.Tail
@@ -1071,7 +1071,7 @@ func LaneLayout(nodes []CNode, edges []CEdge, dir Dir, opt LayeredOptions, laneP
 	plain := make([]bool, m)
 	margins := make([]bool, laneCount)
 	placed := place(plain, margins)
-	for round := 0; round < laneRounds; round++ {
+	for round := range laneRounds {
 		if placed.work > routeBudget/laneRelay {
 			break
 		}
@@ -1079,7 +1079,7 @@ func LaneLayout(nodes []CNode, edges []CEdge, dir Dir, opt LayeredOptions, laneP
 		if round == 0 {
 			copy(next, placed.routed)
 		} else {
-			for k := 0; k < m; k++ {
+			for k := range m {
 				next[k] = plain[k] && placed.routed[k]
 			}
 		}
@@ -1091,7 +1091,7 @@ func LaneLayout(nodes []CNode, edges []CEdge, dir Dir, opt LayeredOptions, laneP
 		placed = place(plain, margins)
 	}
 	needFallback := false
-	for k := 0; k < m; k++ {
+	for k := range m {
 		if plain[k] && !placed.routed[k] {
 			needFallback = true
 			break

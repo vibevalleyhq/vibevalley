@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/netip"
 	"net/url"
+	"slices"
 	"strings"
 	"time"
 )
@@ -124,10 +125,8 @@ func NewSafeDownloadFetcher(defaultTimeout time.Duration) Fetcher {
 				return nil, fmt.Errorf("dns returned no addresses for %s", host)
 			}
 			// Reject the entire lookup if ANY returned IP is disallowed.
-			for _, ip := range ips {
-				if IsDisallowedIP(ip) {
-					return nil, ErrDisallowedIP
-				}
+			if slices.ContainsFunc(ips, IsDisallowedIP) {
+				return nil, ErrDisallowedIP
 			}
 			// Dial the first validated IP directly so DNS rebinding cannot occur.
 			return dialer.DialContext(ctx, network, net.JoinHostPort(ips[0].String(), port))

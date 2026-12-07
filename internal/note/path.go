@@ -84,7 +84,7 @@ func validateRelativeSegments(path string) error {
 	if hasWindowsDrive(path) || strings.HasPrefix(path, "/") || strings.HasSuffix(path, "/") {
 		return invalidInputErr("path must be relative without leading or trailing /", nil)
 	}
-	for _, seg := range strings.Split(path, "/") {
+	for seg := range strings.SplitSeq(path, "/") {
 		if seg == "" {
 			return invalidInputErr("path contains empty segment (//)", nil)
 		}

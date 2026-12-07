@@ -6,8 +6,8 @@ const (
 	// DefaultMaxDelayTime is the Web Audio default maximum delay in seconds.
 	DefaultMaxDelayTime = 1.0
 	// MaxAllowedDelayTime is the maximum permitted maxDelayTime in seconds.
-	MaxAllowedDelayTime    = 180.0
-	cycleMinDelaySamples   = 128.0
+	MaxAllowedDelayTime  = 180.0
+	cycleMinDelaySamples = 128.0
 )
 
 // DelayNode implements a deterministic ring-buffer delay line with linear fractional-sample
@@ -93,7 +93,7 @@ func (d *DelayNode) ProcessBlock(
 		i0 := int(delaySamps)
 		frac := float32(delaySamps - float64(i0))
 		w := d.writeIndex
-		for c := 0; c < inChannels; c++ {
+		for c := range inChannels {
 			var inCh []float32
 			if !isSilent && inBase != nil {
 				inCh = inBase[c*inStride : c*inStride+count]
@@ -101,7 +101,7 @@ func (d *DelayNode) ProcessBlock(
 			outCh := outBase[c*outStride : c*outStride+count]
 			r := d.ring[c]
 			wc := w
-			for i := 0; i < count; i++ {
+			for i := range count {
 				if inCh != nil {
 					r[wc] = inCh[i]
 				} else {
@@ -136,7 +136,7 @@ func (d *DelayNode) ProcessBlock(
 	}
 	delayEval.Render(t0, count, sampleRate, d.delayScratch[:count])
 	w := d.writeIndex
-	for c := 0; c < inChannels; c++ {
+	for c := range inChannels {
 		var inCh []float32
 		if !isSilent && inBase != nil {
 			inCh = inBase[c*inStride : c*inStride+count]
@@ -144,7 +144,7 @@ func (d *DelayNode) ProcessBlock(
 		outCh := outBase[c*outStride : c*outStride+count]
 		r := d.ring[c]
 		wc := w
-		for i := 0; i < count; i++ {
+		for i := range count {
 			delaySamps := clampF64(float64(d.delayScratch[i])*sampleRate, 0.0, maxSamples)
 			i0 := int(delaySamps)
 			frac := float32(delaySamps - float64(i0))
@@ -201,11 +201,11 @@ func (d *DelayNode) ReadCycleBlock(
 		delaySamps := clampF64(constDelay*sampleRate, minSamples, maxSamples)
 		i0 := int(delaySamps)
 		frac := float32(delaySamps - float64(i0))
-		for c := 0; c < channels; c++ {
+		for c := range channels {
 			outCh := outBase[c*outStride : c*outStride+count]
 			r := d.ring[c]
 			wc := w
-			for i := 0; i < count; i++ {
+			for i := range count {
 				idx0 := wc - i0
 				if idx0 < 0 {
 					idx0 += bufLen
@@ -229,11 +229,11 @@ func (d *DelayNode) ReadCycleBlock(
 		d.delayScratch = make([]float32, count)
 	}
 	delayEval.Render(t0, count, sampleRate, d.delayScratch[:count])
-	for c := 0; c < channels; c++ {
+	for c := range channels {
 		outCh := outBase[c*outStride : c*outStride+count]
 		r := d.ring[c]
 		wc := w
-		for i := 0; i < count; i++ {
+		for i := range count {
 			delaySamps := clampF64(float64(d.delayScratch[i])*sampleRate, minSamples, maxSamples)
 			i0 := int(delaySamps)
 			frac := float32(delaySamps - float64(i0))
@@ -270,7 +270,7 @@ func (d *DelayNode) WriteCycleBlock(inBase []float32, inStride, inChannels int, 
 	bufLen := d.bufferLength
 	channels := d.activeChannels
 	w := d.writeIndex
-	for c := 0; c < channels; c++ {
+	for c := range channels {
 		srcCh := min(c, inChannels-1)
 		var inCh []float32
 		if !isSilent && inBase != nil {
@@ -287,7 +287,7 @@ func (d *DelayNode) WriteCycleBlock(inBase []float32, inStride, inChannels int, 
 				}
 			}
 		} else {
-			for i := 0; i < count; i++ {
+			for range count {
 				r[wc] = 0.0
 				wc++
 				if wc == bufLen {

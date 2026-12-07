@@ -156,12 +156,12 @@ const (
 
 // Task is the decoded response from GET /audio/tasks/{id}.
 type Task struct {
-	State     TaskState
-	Kind      TaskKind
-	Audio     *Generated
-	Text      string
-	Segments  []MediaAudioSegment
-	Usage     *MediaAudioUsage
+	State    TaskState
+	Kind     TaskKind
+	Audio    *Generated
+	Text     string
+	Segments []MediaAudioSegment
+	Usage    *MediaAudioUsage
 }
 
 // Uploaded indicates the vendor's processing status for an uploaded input file.
@@ -469,10 +469,8 @@ func validateImagePrompt(r MediaImageRequest) (string, *VendorError) {
 		len(layout.Items) == 0 || len(layout.Items) > 100 {
 		return "", invalidInputErr()
 	}
-	for _, m := range layout.Summary.Meta {
-		if m == "" {
-			return "", invalidInputErr()
-		}
+	if slices.Contains(layout.Summary.Meta, "") {
+		return "", invalidInputErr()
 	}
 	halfH, halfW := float64(r.Height)/2.0, float64(r.Width)/2.0
 	for _, item := range layout.Items {
@@ -505,13 +503,13 @@ func ValidateImageRequest(r MediaImageRequest) error {
 }
 
 type wireImagePayload struct {
-	Model             string  `json:"model"`
-	Prompt            string  `json:"prompt"`
-	Size              string  `json:"size"`
-	N                 int     `json:"n"`
-	ResponseFormat    string  `json:"response_format"`
-	PromptEnhance     bool    `json:"prompt_enhance"`
-	OutputWatermark   struct {
+	Model           string `json:"model"`
+	Prompt          string `json:"prompt"`
+	Size            string `json:"size"`
+	N               int    `json:"n"`
+	ResponseFormat  string `json:"response_format"`
+	PromptEnhance   bool   `json:"prompt_enhance"`
+	OutputWatermark struct {
 		Enabled bool `json:"enabled"`
 	} `json:"output_watermark"`
 	Seed              *int64   `json:"seed,omitempty"`
@@ -593,8 +591,8 @@ func PrepareSpeech(model, text, voice, format string) (MossBody, *VendorError) {
 }
 
 type wireSpeakersPayload struct {
-	Model          string `json:"model"`
-	Speakers       []struct {
+	Model    string `json:"model"`
+	Speakers []struct {
 		ID      string `json:"id"`
 		VoiceID string `json:"voice_id"`
 	} `json:"speakers"`
@@ -1037,14 +1035,14 @@ func (m Moss) Task(ctx context.Context, key, id string, stop *Stop) (Task, *Vend
 		return Task{}, invalidInputErr()
 	}
 	var resp struct {
-		Object         string `json:"object"`
-		ID             string `json:"id"`
-		Status         string `json:"status"`
-		CreatedAt      int64  `json:"created_at"`
-		UpdatedAt      int64  `json:"updated_at"`
-		URL            string `json:"url"`
-		ResponseFormat string `json:"response_format"`
-		ContentType    string `json:"content_type"`
+		Object         string  `json:"object"`
+		ID             string  `json:"id"`
+		Status         string  `json:"status"`
+		CreatedAt      int64   `json:"created_at"`
+		UpdatedAt      int64   `json:"updated_at"`
+		URL            string  `json:"url"`
+		ResponseFormat string  `json:"response_format"`
+		ContentType    string  `json:"content_type"`
 		Text           *string `json:"text"`
 		Segments       []struct {
 			Speaker string  `json:"speaker"`
@@ -1121,10 +1119,10 @@ type sseEvent struct {
 
 // sseDecoder preserves multibyte UTF-8 across arbitrary network chunk splits.
 type sseDecoder struct {
-	maxLine int
-	lineBuf []byte
-	event   string
-	data    []string
+	maxLine  int
+	lineBuf  []byte
+	event    string
+	data     []string
 	hasRetry bool
 }
 

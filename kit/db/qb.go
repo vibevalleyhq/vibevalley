@@ -1012,22 +1012,13 @@ func ExecInsertAllOnConflict[T any](
 	if useOnConflict && spec != nil {
 		extraBinds = spec.bindCount()
 	}
-	avail := MaxSQLBindParams - extraBinds
-	if avail < len(cols) {
-		avail = len(cols)
-	}
-	chunkSize := avail / len(cols)
-	if chunkSize < 1 {
-		chunkSize = 1
-	}
+	avail := max(MaxSQLBindParams-extraBinds, len(cols))
+	chunkSize := max(avail/len(cols), 1)
 
 	backend := exec.Backend()
 	var total int64
 	for start := 0; start < len(rows); start += chunkSize {
-		end := start + chunkSize
-		if end > len(rows) {
-			end = len(rows)
-		}
+		end := min(start+chunkSize, len(rows))
 		chunk := rows[start:end]
 
 		var sqlBuf strings.Builder

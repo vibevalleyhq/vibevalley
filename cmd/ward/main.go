@@ -29,7 +29,7 @@ func runCLI(args []string) int {
 
 	var patterns []string
 	if *pkgFlag != "" {
-		for _, p := range strings.Split(*pkgFlag, ",") {
+		for p := range strings.SplitSeq(*pkgFlag, ",") {
 			if trimmed := strings.TrimSpace(p); trimmed != "" {
 				patterns = append(patterns, trimmed)
 			}
@@ -83,8 +83,31 @@ func runCLI(args []string) int {
 		}
 		return 0
 
+	case "modernize":
+		report, err := RunModernize(*root, patterns)
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "ward modernize error: %v\n", err)
+			return 2
+		}
+		if *asJSON {
+			enc := json.NewEncoder(os.Stdout)
+			enc.SetIndent("", "  ")
+			_ = enc.Encode(report)
+		} else {
+			for _, f := range report.Findings {
+				fmt.Fprintln(os.Stderr, f.String())
+			}
+			fmt.Printf("ward modernize: scanned %d packages, %d files, %d analyzers, %d findings\n",
+				report.PackagesScanned, report.FilesScanned, report.AnalyzersRun, len(report.Findings),
+			)
+		}
+		if len(report.Findings) > 0 {
+			return 1
+		}
+		return 0
+
 	default:
-		fmt.Fprintf(os.Stderr, "unknown ward subcommand %q (expected guard, check, or doctor)\n", cmd)
+		fmt.Fprintf(os.Stderr, "unknown ward subcommand %q (expected guard, check, doctor, or modernize)\n", cmd)
 		return 2
 	}
 }

@@ -18,8 +18,11 @@ import (
 	"vibevalley.dev/vibevalley/internal/protocol"
 )
 
-func strPtr(s string) *string { return &s }
-func int64Ptr(n int64) *int64 { return &n }
+//go:fix inline
+func strPtr(s string) *string { return new(s) }
+
+//go:fix inline
+func int64Ptr(n int64) *int64 { return new(n) }
 
 func sampleIslandGlance() protocol.HostIslandGlance {
 	since := int64(1700000048000)
@@ -40,9 +43,9 @@ func sampleIslandGlance() protocol.HostIslandGlance {
 				Title:            "Preserve Dynamic Island polish",
 				Doing:            "Waiting on confirmation",
 				Tone:             "waiting",
-				AgentId:          strPtr("agent-1"),
-				AgentName:        strPtr("Lin"),
-				AgentCode:        strPtr("UX"),
+				AgentId:          new("agent-1"),
+				AgentName:        new("Lin"),
+				AgentCode:        new("UX"),
 				ActivityKind:     protocol.HostIslandActivityKindAsking,
 				ActivityDetail:   "Confirm notch ear radius",
 				SinceMs:          &since,
@@ -55,14 +58,14 @@ func sampleIslandGlance() protocol.HostIslandGlance {
 				Title:            "Compile obsidian aura Kage shader",
 				Doing:            "Editing island_visuals.go",
 				Tone:             "working",
-				AgentId:          strPtr("agent-2"),
-				AgentName:        strPtr("Codex"),
-				AgentCode:        strPtr("GO"),
+				AgentId:          new("agent-2"),
+				AgentName:        new("Codex"),
+				AgentCode:        new("GO"),
 				ActivityKind:     protocol.HostIslandActivityKindEditing,
 				ActivityDetail:   "Editing island_visuals.go",
-				SinceMs:          int64Ptr(1700000020000),
+				SinceMs:          new(int64(1700000020000)),
 				NeedsHuman:       false,
-				RingTone:         strPtr("leaf"),
+				RingTone:         new("leaf"),
 				ShowRuntimeBadge: true,
 			},
 			{
@@ -71,12 +74,12 @@ func sampleIslandGlance() protocol.HostIslandGlance {
 				Title:            "Verify cross-platform builds",
 				Doing:            "Running go test -race",
 				Tone:             "working",
-				AgentId:          strPtr("agent-3"),
-				AgentName:        strPtr("Verifier"),
+				AgentId:          new("agent-3"),
+				AgentName:        new("Verifier"),
 				ActivityKind:     protocol.HostIslandActivityKindRunningCmd,
 				ActivityDetail:   "go test -race",
 				NeedsHuman:       false,
-				RingTone:         strPtr("#4F8FBD"),
+				RingTone:         new("#4F8FBD"),
 				ShowRuntimeBadge: false,
 			},
 		},
@@ -130,10 +133,10 @@ func TestIslandGeometryNotchFallbackOverflowAndAvatars(t *testing.T) {
 
 	// CompactAvatars 6-tier priority & agentId dedup: working+avatar first, deduplicating agent-dup.
 	rows := []protocol.HostIslandGlanceRow{
-		{Issue: "w1", Tone: "waiting", AgentId: strPtr("a-wait"), AgentName: strPtr("Waiter"), AvatarPath: strPtr("/a.png")},
-		{Issue: "k1", Tone: "working", AgentId: strPtr("a-dup"), AgentName: strPtr("Dup"), AvatarPath: strPtr("/b.png")},
-		{Issue: "k2", Tone: "working", AgentId: strPtr("a-dup"), AgentName: strPtr("Dup"), AvatarPath: strPtr("/b.png")},
-		{Issue: "k3", Tone: "working", AgentId: strPtr("a-noimg"), AgentName: strPtr("Runner")},
+		{Issue: "w1", Tone: "waiting", AgentId: new("a-wait"), AgentName: new("Waiter"), AvatarPath: new("/a.png")},
+		{Issue: "k1", Tone: "working", AgentId: new("a-dup"), AgentName: new("Dup"), AvatarPath: new("/b.png")},
+		{Issue: "k2", Tone: "working", AgentId: new("a-dup"), AgentName: new("Dup"), AvatarPath: new("/b.png")},
+		{Issue: "k3", Tone: "working", AgentId: new("a-noimg"), AgentName: new("Runner")},
 	}
 	picked := platform.CompactAvatars(rows, 2)
 	if len(picked) != 2 || picked[0].Issue != "k1" || picked[1].Issue != "k3" {
@@ -182,7 +185,7 @@ func TestIslandTransitionsPulseElapsedAndHoverIntentDwell(t *testing.T) {
 	if got := platform.FormatElapsed(4320); got != "1h12m" {
 		t.Fatalf("FormatElapsed(4320)=%q", got)
 	}
-	if mono := platform.AgentMonogram(protocol.HostIslandGlanceRow{AgentName: strPtr("  codex ")}); mono != "C" {
+	if mono := platform.AgentMonogram(protocol.HostIslandGlanceRow{AgentName: new("  codex ")}); mono != "C" {
 		t.Fatalf("expected monogram C, got %q", mono)
 	}
 

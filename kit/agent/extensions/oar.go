@@ -9,6 +9,7 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -1298,12 +1299,7 @@ func runtimeAllowed(policy OarPolicy, runtimeID string) bool {
 	if policy.AllowedRuntimes == nil {
 		return true
 	}
-	for _, allowed := range policy.AllowedRuntimes {
-		if allowed == runtimeID {
-			return true
-		}
-	}
-	return false
+	return slices.Contains(policy.AllowedRuntimes, runtimeID)
 }
 
 func parsePermissionMode(raw string) (oar.PermissionMode, error) {
@@ -1336,7 +1332,8 @@ func permissionModeStr(mode oar.PermissionMode) string {
 	}
 }
 
-func strPtr(s string) *string { return &s }
+//go:fix inline
+func strPtr(s string) *string { return new(s) }
 
 func decideHeadlessPermission(mode oar.PermissionMode, tool string, input json.RawMessage) oar.PermissionDecision {
 	action := oar.ClassifyToolAction(tool, input)
@@ -1348,24 +1345,24 @@ func decideHeadlessPermission(mode oar.PermissionMode, tool string, input json.R
 		case oar.ToolActionReadFile, oar.ToolActionSearch, oar.ToolActionWait:
 			return oar.AllowOnce()
 		default:
-			return oar.Deny(strPtr("denied non-readonly tool in Plan mode"))
+			return oar.Deny(new("denied non-readonly tool in Plan mode"))
 		}
 	case oar.PermissionAcceptEdits:
 		switch action {
 		case oar.ToolActionReadFile, oar.ToolActionSearch, oar.ToolActionEditFile, oar.ToolActionWait:
 			return oar.AllowOnce()
 		default:
-			return oar.Deny(strPtr("denied non-edit command in AcceptEdits mode"))
+			return oar.Deny(new("denied non-edit command in AcceptEdits mode"))
 		}
 	case oar.PermissionAsk:
 		switch action {
 		case oar.ToolActionReadFile, oar.ToolActionSearch, oar.ToolActionWait:
 			return oar.AllowOnce()
 		default:
-			return oar.Deny(strPtr("permission confirmation unavailable in headless oar_run"))
+			return oar.Deny(new("permission confirmation unavailable in headless oar_run"))
 		}
 	default:
-		return oar.Deny(strPtr("permission confirmation unavailable in headless oar_run"))
+		return oar.Deny(new("permission confirmation unavailable in headless oar_run"))
 	}
 }
 
@@ -1381,7 +1378,7 @@ func computeOarDepth(ctx context.Context, store *durable.Store, startTaskID stri
 	if err := store.Read(ctx, func(r *durable.Read) error {
 		seen := make(map[string]struct{})
 		cur := startTaskID
-		for i := 0; i < 32; i++ {
+		for range 32 {
 			if cur == "" {
 				break
 			}

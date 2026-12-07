@@ -43,10 +43,7 @@ func recoverLastSeq(file *os.File, size int64) (*uint64, error) {
 	if _, err := NewVoyageReader(file); err != nil {
 		return nil, err
 	}
-	start := size - tailReadBytes
-	if start < 0 {
-		start = 0
-	}
+	start := max(size-tailReadBytes, 0)
 	if _, err := file.Seek(start, io.SeekStart); err != nil {
 		return nil, IoError(err.Error())
 	}
@@ -58,9 +55,9 @@ func recoverLastSeq(file *os.File, size int64) (*uint64, error) {
 	if len(trimmed) == 0 {
 		return nil, nil
 	}
-	idx := bytes.LastIndexByte(trimmed, '\n')
-	if idx >= 0 {
-		lastLine := trimmed[idx+1:]
+	_, after, ok := bytes.CutLast(trimmed, []byte{'\n'})
+	if ok {
+		lastLine := after
 		var rec VoyageRecord
 		if err := json.Unmarshal(lastLine, &rec); err == nil && rec.Seq <= math.MaxInt64 && len(bytes.TrimSpace([]byte(rec.SessionID))) > 0 {
 			seq := rec.Seq

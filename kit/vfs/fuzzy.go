@@ -101,13 +101,7 @@ func parseFuzzyQuery(query string) parsedQuery {
 	terms := make([]parsedTerm, 0, len(fields))
 	for _, f := range fields {
 		rs := []rune(f)
-		cs := false
-		for _, r := range rs {
-			if unicode.IsUpper(r) {
-				cs = true
-				break
-			}
-		}
+		cs := slices.ContainsFunc(rs, unicode.IsUpper)
 		if !cs {
 			for i, r := range rs {
 				rs[i] = unicode.ToLower(r)
@@ -320,15 +314,15 @@ func fuzzyScore(needle, hay, orig []rune) (uint32, bool) {
 }
 
 const (
-	scoreMatch            int32 = 16
-	bonusBoundary         int32 = 8
-	bonusBoundarySlash    int32 = 10
-	bonusCamel            int32 = 7
-	bonusConsecutive      int32 = 12
-	bonusFirstCharMult    int32 = 2
-	penaltyGapStart       int32 = -3
-	penaltyGapExtend      int32 = -1
-	negInf                int32 = -1 << 28
+	scoreMatch         int32 = 16
+	bonusBoundary      int32 = 8
+	bonusBoundarySlash int32 = 10
+	bonusCamel         int32 = 7
+	bonusConsecutive   int32 = 12
+	bonusFirstCharMult int32 = 2
+	penaltyGapStart    int32 = -3
+	penaltyGapExtend   int32 = -1
+	negInf             int32 = -1 << 28
 )
 
 func charBoundaryBonus(orig []rune, idx int) int32 {
@@ -412,7 +406,7 @@ func fuzzyMatchDP(needle, hay, orig []rune) (uint32, []uint32, bool) {
 	}
 
 	// Row 0
-	for j := 0; j < wLen; j++ {
+	for j := range wLen {
 		if hay[winStart+j] == needle[0] {
 			matchScore[j] = scoreMatch + bonuses[j]*bonusFirstCharMult
 		}
@@ -424,7 +418,7 @@ func fuzzyMatchDP(needle, hay, orig []rune) (uint32, []uint32, bool) {
 		prevOff := (i - 1) * wLen
 		bestGapScore := negInf
 		bestGapJ := int32(-1)
-		for j := 0; j < wLen; j++ {
+		for j := range wLen {
 			if bestGapScore > negInf/2 {
 				bestGapScore += penaltyGapExtend
 			}
@@ -471,7 +465,7 @@ func fuzzyMatchDP(needle, hay, orig []rune) (uint32, []uint32, bool) {
 	lastRow := (m - 1) * wLen
 	bestScore := negInf
 	bestJ := -1
-	for j := 0; j < wLen; j++ {
+	for j := range wLen {
 		if matchScore[lastRow+j] > bestScore {
 			bestScore = matchScore[lastRow+j]
 			bestJ = j

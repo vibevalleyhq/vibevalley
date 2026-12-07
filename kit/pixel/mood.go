@@ -10,27 +10,27 @@ type DiscSpec struct {
 
 // MoodConfig holds atmospheric, lighting, and tone-mapping parameters for a TimeOfDay.
 type MoodConfig struct {
-	Sky            []uint32
-	CloudTones     [4]uint32
-	SeaTones       [4]uint32
-	Haze           [3]float32
-	SunAzimuthDeg  float32
+	Sky             []uint32
+	CloudTones      [4]uint32
+	SeaTones        [4]uint32
+	Haze            [3]float32
+	SunAzimuthDeg   float32
 	SunElevationDeg float32
-	SunColor       [3]float32
-	SunIntensity   float32
-	AmbientNear    [3]float32
-	AmbientFar     [3]float32
-	GISky          [3]float32
-	LampsOn        bool
-	LampMul        float32
-	Stars          float32
-	Fireflies      float32
-	Disc           DiscSpec
-	LitClamp       float32
-	Exposure       float32
-	BloomIntensity float32
-	CloudLightDir  float32
-	CrescentMoon   bool
+	SunColor        [3]float32
+	SunIntensity    float32
+	AmbientNear     [3]float32
+	AmbientFar      [3]float32
+	GISky           [3]float32
+	LampsOn         bool
+	LampMul         float32
+	Stars           float32
+	Fireflies       float32
+	Disc            DiscSpec
+	LitClamp        float32
+	Exposure        float32
+	BloomIntensity  float32
+	CloudLightDir   float32
+	CrescentMoon    bool
 }
 
 // MoodForTime returns the curated atmospheric MoodConfig for tod.

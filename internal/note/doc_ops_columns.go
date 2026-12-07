@@ -332,10 +332,7 @@ func MoveBlockToDropTarget(blocks []protocol.DocBlock, draggedID string, target 
 					return deepCloneDocBlock(*cb)
 				}
 				nextCols := columnsOf(cb)
-				pos := insertColIdx
-				if pos > len(nextCols) {
-					pos = len(nextCols)
-				}
+				pos := min(insertColIdx, len(nextCols))
 				colID := NextBlockID("col")
 				newCol := MakeColumn(&colID, []protocol.DocBlock{deepCloneDocBlock(moved)})
 				rebuilt := make([]protocol.DocBlock, 0, len(nextCols)+1)

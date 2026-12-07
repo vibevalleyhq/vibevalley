@@ -3,6 +3,7 @@ package profile
 import (
 	"encoding/json"
 	"fmt"
+	"maps"
 	"math"
 	"sort"
 	"strings"
@@ -173,9 +174,7 @@ func SupportOf(runtimeID, locale string) protocol.RuntimeSupport {
 	}
 	if hasPreset {
 		refused := make(map[protocol.SessionOption]string, len(preset.Refused))
-		for k, v := range preset.Refused {
-			refused[k] = v
-		}
+		maps.Copy(refused, preset.Refused)
 		caps := append([]protocol.RuntimeCapability(nil), preset.Capabilities...)
 		return protocol.RuntimeSupport{
 			Steer:           preset.Steer,

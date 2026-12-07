@@ -256,7 +256,7 @@ func ParseKpiBlock(raw string) ([]ParsedKpiItem, bool) {
 	if err := json.Unmarshal([]byte(trimmed), &items); err == nil && len(items) > 0 {
 		return items, true
 	}
-	for _, line := range strings.Split(trimmed, "\n") {
+	for line := range strings.SplitSeq(trimmed, "\n") {
 		l := strings.TrimSpace(strings.TrimLeft(strings.TrimSpace(line), "-*•"))
 		if l == "" {
 			continue

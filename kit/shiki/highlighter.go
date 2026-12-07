@@ -28,7 +28,7 @@ type Token struct {
 	Color    RGBA `json:"color"`
 	HasColor bool `json:"hasColor,omitempty"`
 	// BgColor is an optional token-specific background color (valid when HasBgColor is true).
-	BgColor    RGBA `json:"bgColor,omitempty"`
+	BgColor    RGBA `json:"bgColor"`
 	HasBgColor bool `json:"hasBgColor,omitempty"`
 	// FontStyle holds Bold / Italic / Underline / Strikethrough flags.
 	FontStyle FontStyle `json:"fontStyle,omitempty"`

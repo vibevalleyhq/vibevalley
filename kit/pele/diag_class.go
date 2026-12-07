@@ -118,7 +118,7 @@ func parseClassDiagram(src string, ctx *ParseContext) (*ClassDb, *PeleError) {
 	activeNamespace := ""
 	nsSeen := make(map[string]bool)
 
-	for li := 0; li < len(lines); li++ {
+	for li := range lines {
 		line := strings.TrimSpace(lines[li])
 		if line == "" || strings.HasPrefix(line, "%%") {
 			continue
@@ -191,7 +191,7 @@ func parseClassDiagram(src string, ctx *ParseContext) (*ClassDb, *PeleError) {
 			fields := strings.Fields(rest)
 			if len(fields) >= 2 {
 				clsName := strings.Trim(fields[1], "\"")
-				for _, id := range strings.Split(strings.Trim(fields[0], "\""), ",") {
+				for id := range strings.SplitSeq(strings.Trim(fields[0], "\""), ",") {
 					if id = strings.TrimSpace(id); id != "" {
 						c := db.ensureClass(id)
 						c.Classes = append(c.Classes, clsName)

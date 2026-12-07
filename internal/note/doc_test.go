@@ -49,14 +49,14 @@ func all30VariantBlocks() []protocol.DocBlock {
 	height := uint32(280)
 	props := map[string]json.RawMessage{"count": json.RawMessage("3")}
 	steps := []protocol.SvgArtifactStep{{Step: 1, Title: "Step 1"}}
-	svgAnns := []protocol.SvgNodeAnnotation{{NodeId: "n1", Title: "Node", Detail: "Links [[note:n_svg]]", Link: strPtr("#99")}}
+	svgAnns := []protocol.SvgNodeAnnotation{{NodeId: "n1", Title: "Node", Detail: "Links [[note:n_svg]]", Link: new("#99")}}
 	mediaAnns := []protocol.MediaAnnotation{{
 		ID:       "ann1",
 		Number:   1,
 		Rect:     protocol.MediaAnnotationRect{X: 0.1, Y: 0.2, W: 0.3, H: 0.2},
 		Severity: protocol.MediaAnnotationSeverityP1,
 		Title:    "Spacing drift",
-		Body:     strPtr("Tracks [[note:n_ann]]"),
+		Body:     new("Tracks [[note:n_ann]]"),
 		Status:   protocol.MediaAnnotationStatusOpen,
 		IssueId:  func() *protocol.IssueId { id := protocol.IssueId("i42"); return &id }(),
 	}}
@@ -67,32 +67,32 @@ func all30VariantBlocks() []protocol.DocBlock {
 		testBlk("b3", protocol.BlockKind{Type: protocol.BlockKindTypeBulleted, Bulleted: &protocol.BlockText{Text: "Bullet"}}),
 		testBlk("b4", protocol.BlockKind{Type: protocol.BlockKindTypeNumbered, Numbered: &protocol.BlockText{Text: "One"}}),
 		testBlk("b5", protocol.BlockKind{Type: protocol.BlockKindTypeTodo, Todo: &protocol.BlockTodo{Checked: true, Text: "Done"}}),
-		testBlk("b6", protocol.BlockKind{Type: protocol.BlockKindTypeCallout, Callout: &protocol.BlockCallout{Tone: protocol.CalloutToneTip, Title: strPtr("Tip"), Text: "Callout body"}}),
-		testBlk("b7", protocol.BlockKind{Type: protocol.BlockKindTypeCode, Code: &protocol.BlockCode{Language: strPtr("go"), Code: "package main"}}),
-		testBlk("b8", protocol.BlockKind{Type: protocol.BlockKindTypeKpi, Kpi: &protocol.BlockKpi{Items: []protocol.DocKpiItem{{Label: "QPS", Value: "12k", Delta: strPtr("+8%"), Tone: &kpiTone}}}}),
-		testBlk("b9", protocol.BlockKind{Type: protocol.BlockKindTypeChart, Chart: &protocol.BlockChart{Title: strPtr("Traffic"), Kind: protocol.ChartKindBar, Labels: []string{"Mon", "Tue"}, Series: []protocol.DocChartSeries{{Name: "Req", Data: []protocol.JsNumber{10, 20}}}}}),
-		testBlk("b10", protocol.BlockKind{Type: protocol.BlockKindTypeDiagram, Diagram: &protocol.BlockDiagram{Title: strPtr("Flow"), Source: "flowchart LR\n  A --> B"}}),
-		testBlk("b11", protocol.BlockKind{Type: protocol.BlockKindTypeCompare, Compare: &protocol.BlockCompare{Title: strPtr("Diff"), BeforeLabel: "Old", AfterLabel: "New", BeforeAsset: "asset/a.png", AfterAsset: "asset/b.png"}}),
-		testBlk("b12", protocol.BlockKind{Type: protocol.BlockKindTypeMedia, Media: &protocol.BlockMedia{MediaKind: protocol.MediaKindImage, Src: "asset/hero.png", Caption: strPtr("Hero"), Annotations: &mediaAnns}}),
-		testBlk("b13", protocol.BlockKind{Type: protocol.BlockKindTypePreview, Preview: &protocol.BlockPreview{Entry: "structure/index.html", Height: &height, Title: strPtr("App")}}),
-		testBlk("b14", protocol.BlockKind{Type: protocol.BlockKindTypeBaseEmbed, BaseEmbed: &protocol.BlockBaseEmbed{NoteId: "base-1", SheetId: strPtr("s1")}}),
+		testBlk("b6", protocol.BlockKind{Type: protocol.BlockKindTypeCallout, Callout: &protocol.BlockCallout{Tone: protocol.CalloutToneTip, Title: new("Tip"), Text: "Callout body"}}),
+		testBlk("b7", protocol.BlockKind{Type: protocol.BlockKindTypeCode, Code: &protocol.BlockCode{Language: new("go"), Code: "package main"}}),
+		testBlk("b8", protocol.BlockKind{Type: protocol.BlockKindTypeKpi, Kpi: &protocol.BlockKpi{Items: []protocol.DocKpiItem{{Label: "QPS", Value: "12k", Delta: new("+8%"), Tone: &kpiTone}}}}),
+		testBlk("b9", protocol.BlockKind{Type: protocol.BlockKindTypeChart, Chart: &protocol.BlockChart{Title: new("Traffic"), Kind: protocol.ChartKindBar, Labels: []string{"Mon", "Tue"}, Series: []protocol.DocChartSeries{{Name: "Req", Data: []protocol.JsNumber{10, 20}}}}}),
+		testBlk("b10", protocol.BlockKind{Type: protocol.BlockKindTypeDiagram, Diagram: &protocol.BlockDiagram{Title: new("Flow"), Source: "flowchart LR\n  A --> B"}}),
+		testBlk("b11", protocol.BlockKind{Type: protocol.BlockKindTypeCompare, Compare: &protocol.BlockCompare{Title: new("Diff"), BeforeLabel: "Old", AfterLabel: "New", BeforeAsset: "asset/a.png", AfterAsset: "asset/b.png"}}),
+		testBlk("b12", protocol.BlockKind{Type: protocol.BlockKindTypeMedia, Media: &protocol.BlockMedia{MediaKind: protocol.MediaKindImage, Src: "asset/hero.png", Caption: new("Hero"), Annotations: &mediaAnns}}),
+		testBlk("b13", protocol.BlockKind{Type: protocol.BlockKindTypePreview, Preview: &protocol.BlockPreview{Entry: "structure/index.html", Height: &height, Title: new("App")}}),
+		testBlk("b14", protocol.BlockKind{Type: protocol.BlockKindTypeBaseEmbed, BaseEmbed: &protocol.BlockBaseEmbed{NoteId: "base-1", SheetId: new("s1")}}),
 		testBlk("b15", protocol.BlockKind{Type: protocol.BlockKindTypeIssueCard, IssueCard: &protocol.BlockIssueCard{IssueId: "iss-7"}}),
-		testBlk("b16", protocol.BlockKind{Type: protocol.BlockKindTypeIssueList, IssueList: &protocol.BlockIssueList{Repo: strPtr("core"), Status: &issueSt, Tag: strPtr("p1"), Limit: uint32Ptr(10)}}),
+		testBlk("b16", protocol.BlockKind{Type: protocol.BlockKindTypeIssueList, IssueList: &protocol.BlockIssueList{Repo: new("core"), Status: &issueSt, Tag: new("p1"), Limit: new(uint32(10))}}),
 		testBlk("b17", protocol.BlockKind{Type: protocol.BlockKindTypeColumns},
 			testBlk("b18", protocol.BlockKind{Type: protocol.BlockKindTypeColumn, Column: &protocol.BlockColumn{WidthRatio: &ratio}}, testProse("b18_p", "Inside col")),
 		),
-		testBlk("b19", protocol.BlockKind{Type: protocol.BlockKindTypePageBreak, PageBreak: &protocol.BlockPageBreak{Title: strPtr("Slide 2"), SpeakerNotes: strPtr("Notes")}}),
+		testBlk("b19", protocol.BlockKind{Type: protocol.BlockKindTypePageBreak, PageBreak: &protocol.BlockPageBreak{Title: new("Slide 2"), SpeakerNotes: new("Notes")}}),
 		testBlk("b20", protocol.BlockKind{Type: protocol.BlockKindTypeDivider}),
-		testBlk("b21", protocol.BlockKind{Type: protocol.BlockKindTypeQuote, Quote: &protocol.BlockQuote{Text: "Quote text", Attribution: strPtr("Author")}}),
+		testBlk("b21", protocol.BlockKind{Type: protocol.BlockKindTypeQuote, Quote: &protocol.BlockQuote{Text: "Quote text", Attribution: new("Author")}}),
 		testBlk("b22", protocol.BlockKind{Type: protocol.BlockKindTypeToggle, Toggle: &protocol.BlockToggle{Title: "More"}}, testProse("b22_p", "Hidden")),
 		testBlk("b23", protocol.BlockKind{Type: protocol.BlockKindTypeTable, Table: &protocol.BlockTable{Headers: []string{"A", "B"}, Rows: [][]string{{"1", "2"}}, Alignments: &aligns, ColumnWidths: &widths, RowHeights: &heights}}),
-		testBlk("b24", protocol.BlockKind{Type: protocol.BlockKindTypeBookmark, Bookmark: &protocol.BlockBookmark{Url: "https://vibevalley.dev", Title: strPtr("VV"), Description: strPtr("Home")}}),
+		testBlk("b24", protocol.BlockKind{Type: protocol.BlockKindTypeBookmark, Bookmark: &protocol.BlockBookmark{Url: "https://vibevalley.dev", Title: new("VV"), Description: new("Home")}}),
 		testBlk("b25", protocol.BlockKind{Type: protocol.BlockKindTypeToc, Toc: &protocol.BlockToc{MaxLevel: &maxLvl}}),
-		testBlk("b26", protocol.BlockKind{Type: protocol.BlockKindTypeMath, Math: &protocol.BlockMath{Expression: "E = mc^2", Display: boolPtr(true)}}),
-		testBlk("b27", protocol.BlockKind{Type: protocol.BlockKindTypeSvgArtifact, SvgArtifact: &protocol.BlockSvgArtifact{Title: strPtr("Stage"), SvgMarkup: `<svg viewBox="0 0 10 10"><rect width="10" height="10"/></svg>`, Steps: &steps, Annotations: &svgAnns}}),
-		testBlk("b28", protocol.BlockKind{Type: protocol.BlockKindTypeEmbed, Embed: &protocol.BlockEmbed{Url: "https://github.com/foo/bar", Mode: &mode, Caption: strPtr("Repo")}}),
-		testBlk("b29", protocol.BlockKind{Type: protocol.BlockKindTypeMotionScene, MotionScene: &protocol.BlockMotionScene{Title: strPtr("Anim"), Source: `{"version":1}`, DurationSecs: &dur, PosterTimeSecs: &poster, Height: &height, Autoplay: boolPtr(false), LoopPlayback: boolPtr(true)}}),
-		testBlk("b30", protocol.BlockKind{Type: protocol.BlockKindTypeWidget, Widget: &protocol.BlockWidget{WidgetId: "counter", Title: strPtr("Counter"), Props: &props, StateKey: strPtr("st1"), Height: &height}}),
+		testBlk("b26", protocol.BlockKind{Type: protocol.BlockKindTypeMath, Math: &protocol.BlockMath{Expression: "E = mc^2", Display: new(true)}}),
+		testBlk("b27", protocol.BlockKind{Type: protocol.BlockKindTypeSvgArtifact, SvgArtifact: &protocol.BlockSvgArtifact{Title: new("Stage"), SvgMarkup: `<svg viewBox="0 0 10 10"><rect width="10" height="10"/></svg>`, Steps: &steps, Annotations: &svgAnns}}),
+		testBlk("b28", protocol.BlockKind{Type: protocol.BlockKindTypeEmbed, Embed: &protocol.BlockEmbed{Url: "https://github.com/foo/bar", Mode: &mode, Caption: new("Repo")}}),
+		testBlk("b29", protocol.BlockKind{Type: protocol.BlockKindTypeMotionScene, MotionScene: &protocol.BlockMotionScene{Title: new("Anim"), Source: `{"version":1}`, DurationSecs: &dur, PosterTimeSecs: &poster, Height: &height, Autoplay: new(false), LoopPlayback: new(true)}}),
+		testBlk("b30", protocol.BlockKind{Type: protocol.BlockKindTypeWidget, Widget: &protocol.BlockWidget{WidgetId: "counter", Title: new("Counter"), Props: &props, StateKey: new("st1"), Height: &height}}),
 	}
 }
 
@@ -217,7 +217,7 @@ func TestMarkdownRoundtripTableNestedListsToggleColumnsMediaCompare(t *testing.T
 		testProse("p", "Body"),
 		testBlk("l", protocol.BlockKind{Type: protocol.BlockKindTypeBulleted, Bulleted: &protocol.BlockText{Text: "item"}}),
 	)
-	toggle.Collapsed = boolPtr(true)
+	toggle.Collapsed = new(true)
 	toggleMD := BlocksToMarkdown([]protocol.DocBlock{toggle})
 	wantToggle := "<details>\n<summary>More</summary>\n\nBody\n\n- item\n</details>"
 	if toggleMD != wantToggle {
@@ -235,7 +235,7 @@ func TestMarkdownRoundtripTableNestedListsToggleColumnsMediaCompare(t *testing.T
 		testBlk("c1", protocol.BlockKind{Type: protocol.BlockKindTypeColumn, Column: &protocol.BlockColumn{WidthRatio: &r1}}, testProse("p1", "Left")),
 		testBlk("c2", protocol.BlockKind{Type: protocol.BlockKindTypeColumn, Column: &protocol.BlockColumn{WidthRatio: &r2}},
 			testProse("p2", "Right"),
-			testBlk("k1", protocol.BlockKind{Type: protocol.BlockKindTypeCode, Code: &protocol.BlockCode{Language: strPtr("rust"), Code: `let x = ":::";`}}),
+			testBlk("k1", protocol.BlockKind{Type: protocol.BlockKindTypeCode, Code: &protocol.BlockCode{Language: new("rust"), Code: `let x = ":::";`}}),
 		),
 	)
 	colsMD := BlocksToMarkdown([]protocol.DocBlock{cols})
@@ -311,7 +311,7 @@ func TestNormalizeValidateSanitizeAndAppend(t *testing.T) {
 
 	// AppendDocBlock inside nested tree & dedup ID
 	doc := DocDocument{Version: 1, Blocks: []protocol.DocBlock{testProse("a", "one"), testProse("b", "two")}}
-	AppendDocBlock(&doc, testProse("a", "inserted"), strPtr("a"))
+	AppendDocBlock(&doc, testProse("a", "inserted"), new("a"))
 	if len(doc.Blocks) != 3 || doc.Blocks[1].ID != "a_2" {
 		t.Fatalf("AppendDocBlock failed: %+v", doc.Blocks)
 	}

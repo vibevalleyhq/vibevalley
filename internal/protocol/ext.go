@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"math"
 	"runtime"
+	"slices"
 	"strings"
 )
 
@@ -129,9 +130,9 @@ func (i *Issue) WasSent() bool {
 }
 
 func (i *Issue) OpenAssignedAgent() (string, bool) {
-	for idx := len(i.Assignments) - 1; idx >= 0; idx-- {
-		if i.Assignments[idx].EndedAt == nil {
-			return i.Assignments[idx].Agent, true
+	for _, v := range slices.Backward(i.Assignments) {
+		if v.EndedAt == nil {
+			return v.Agent, true
 		}
 	}
 	return "", false
@@ -256,10 +257,8 @@ func (s *Session) IsFreeUser() bool {
 }
 
 func (s *Session) AttachBinding(binding ContextRef) bool {
-	for _, b := range s.Bindings {
-		if b == binding {
-			return false
-		}
+	if slices.Contains(s.Bindings, binding) {
+		return false
 	}
 	filtered := make([]ContextRef, 0, len(s.Bindings)+1)
 	for _, existing := range s.Bindings {

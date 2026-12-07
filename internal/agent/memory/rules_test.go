@@ -127,7 +127,7 @@ func TestRedactionMatchesGolden(t *testing.T) {
 
 func TestEvictionAndSearch(t *testing.T) {
 	all := make([]MemoryRow, MemoryKeep)
-	for i := 0; i < MemoryKeep; i++ {
+	for i := range MemoryKeep {
 		var recalledAt *int64
 		if i == 0 {
 			v := int64(1000)

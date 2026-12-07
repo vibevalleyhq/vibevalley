@@ -1229,10 +1229,7 @@ func renderXyChart(model *XyChartModel, ctx *RenderContext) (Rendered, *PeleErro
 			} else if horizontal {
 				need = categoryHeight
 			}
-			every := int(math.Ceil(need / (length * slot)))
-			if every < 1 {
-				every = 1
-			}
+			every := max(int(math.Ceil(need/(length*slot))), 1)
 			for i := 0; i < len(xAxis.Categories); i += every {
 				lbl := EmptyLabel()
 				if i < len(categories) {
@@ -1422,10 +1419,7 @@ func renderXyChart(model *XyChartModel, ctx *RenderContext) (Rendered, *PeleErro
 		span = plotHeight * slot
 	}
 	group := span * 0.7
-	barsDenom := bars
-	if barsDenom < 1 {
-		barsDenom = 1
-	}
+	barsDenom := max(bars, 1)
 	thickness := group / float64(barsDenom)
 	gap := 0.0
 	if bars > 1 {

@@ -7,11 +7,21 @@ import (
 )
 
 // Pointer helper constructors for ergonomic Go ChartSpec literals.
-func FloatPtr(v float64) *float64 { return &v }
-func BoolPtr(v bool) *bool        { return &v }
-func StringPtr(s string) *string  { return &s }
-func IntPtr(v int) *int           { return &v }
-func Uint8Ptr(v uint8) *uint8     { return &v }
+//
+//go:fix inline
+func FloatPtr(v float64) *float64 { return new(v) }
+
+//go:fix inline
+func BoolPtr(v bool) *bool { return new(v) }
+
+//go:fix inline
+func StringPtr(s string) *string { return new(s) }
+
+//go:fix inline
+func IntPtr(v int) *int { return new(v) }
+
+//go:fix inline
+func Uint8Ptr(v uint8) *uint8 { return new(v) }
 
 // ChartType enumerates the closed set of supported chart families.
 type ChartType string
@@ -294,7 +304,7 @@ func (a Annotation) MarshalJSON() ([]byte, error) {
 		dashed := a.isDashed()
 		return json.Marshal(horizontalLineWire{
 			Type:   AnnotationHorizontalLine,
-			Value:  FloatPtr(a.Value),
+			Value:  new(a.Value),
 			Axis:   a.Axis.effectiveOr(ValueAxisLeft),
 			Label:  a.Label,
 			Color:  a.Color,
@@ -313,8 +323,8 @@ func (a Annotation) MarshalJSON() ([]byte, error) {
 	case AnnotationHorizontalBand:
 		return json.Marshal(horizontalBandWire{
 			Type:    AnnotationHorizontalBand,
-			From:    FloatPtr(a.From),
-			To:      FloatPtr(a.To),
+			From:    new(a.From),
+			To:      new(a.To),
 			Axis:    a.Axis.effectiveOr(ValueAxisLeft),
 			Label:   a.Label,
 			Color:   a.Color,
@@ -801,7 +811,7 @@ type HeatmapSpec struct {
 	XLabels      []string     `json:"xLabels"`
 	YLabels      []string     `json:"yLabels"`
 	Values       [][]*float64 `json:"values"`
-	ColorScale   HeatmapScale `json:"colorScale,omitempty"`
+	ColorScale   HeatmapScale `json:"colorScale"`
 	Min          *float64     `json:"min,omitempty"`
 	Max          *float64     `json:"max,omitempty"`
 	Midpoint     *float64     `json:"midpoint,omitempty"`

@@ -123,11 +123,11 @@ func parenSpaceBridge(text string, spaceIdx int) (int, int, bool) {
 		rightEnd = rightStart + off
 	}
 	right := text[rightStart:rightEnd]
-	closeIdx := strings.IndexByte(right, ')')
-	if closeIdx < 0 {
+	before, _, ok := strings.Cut(right, ")")
+	if !ok {
 		return 0, 0, false
 	}
-	colPart := right[:closeIdx]
+	colPart := before
 	if colPart == "" || !isAllASCIIDigits(colPart) {
 		return 0, 0, false
 	}
@@ -222,11 +222,11 @@ func commaInsideLocationParens(tok string, commaIdx int) bool {
 		return false
 	}
 	after := tok[commaIdx+1:]
-	closeIdx := strings.IndexByte(after, ')')
-	if closeIdx < 0 {
+	before, _, ok := strings.Cut(after, ")")
+	if !ok {
 		return false
 	}
-	colPart := strings.TrimSpace(after[:closeIdx])
+	colPart := strings.TrimSpace(before)
 	return colPart != "" && isAllASCIIDigits(colPart)
 }
 
@@ -366,9 +366,9 @@ func looksLikePathCandidate(p string) bool {
 	if slices.Contains(extensionlessFilenames, p) {
 		return true
 	}
-	if dot := strings.LastIndexByte(p, '.'); dot >= 0 {
-		stem := p[:dot]
-		ext := p[dot+1:]
+	if before, after, ok := strings.CutLast(p, "."); ok {
+		stem := before
+		ext := after
 		if (stem != "" || ext != "") && hasAlpha(p) {
 			return true
 		}

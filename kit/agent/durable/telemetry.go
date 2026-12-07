@@ -259,7 +259,7 @@ func splitInclusiveNewline(data []byte) [][]byte {
 	}
 	var out [][]byte
 	start := 0
-	for i := 0; i < len(data); i++ {
+	for i := range data {
 		if data[i] == '\n' {
 			out = append(out, data[start:i+1])
 			start = i + 1

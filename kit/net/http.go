@@ -16,6 +16,7 @@ import (
 	"log/slog"
 	"net/http"
 	"runtime/debug"
+	"slices"
 	"strings"
 	"time"
 
@@ -41,13 +42,13 @@ const (
 
 // HTTPError is a typed HTTP error implementing core.Reportable.
 type HTTPError struct {
-	Kind        HTTPErrorKind
-	Status      int
-	Message     string
-	RetryAfter  time.Duration
-	Retryable   bool
-	MaxBytes    int64
-	Cause       error
+	Kind       HTTPErrorKind
+	Status     int
+	Message    string
+	RetryAfter time.Duration
+	Retryable  bool
+	MaxBytes   int64
+	Cause      error
 }
 
 func (e *HTTPError) Error() string {
@@ -243,9 +244,9 @@ type Middleware func(http.Handler) http.Handler
 
 // Chain composes middlewares outer-to-inner around h.
 func Chain(h http.Handler, mws ...Middleware) http.Handler {
-	for i := len(mws) - 1; i >= 0; i-- {
-		if mws[i] != nil {
-			h = mws[i](h)
+	for _, mw := range slices.Backward(mws) {
+		if mw != nil {
+			h = mw(h)
 		}
 	}
 	return h

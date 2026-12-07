@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"unicode/utf8"
 )
@@ -294,10 +295,8 @@ func limitRangeUint32(what string, v, minVal, maxVal uint32) error {
 }
 
 func limitOneOfUint32(what string, v uint32, allowed []uint32) error {
-	for _, a := range allowed {
-		if v == a {
-			return nil
-		}
+	if slices.Contains(allowed, v) {
+		return nil
 	}
 	parts := make([]string, len(allowed))
 	for i, a := range allowed {
@@ -410,41 +409,41 @@ func (e *Error) Unwrap() error {
 type LiveErrorCode string
 
 const (
-	LiveErrInvalidConcurrency           LiveErrorCode = "INVALID_CONCURRENCY"
-	LiveErrInvalidQueue                 LiveErrorCode = "INVALID_QUEUE"
-	LiveErrInvalidTimeout               LiveErrorCode = "INVALID_TIMEOUT"
-	LiveErrInvalidCancelGrace           LiveErrorCode = "INVALID_CANCEL_GRACE"
-	LiveErrInvalidAckTimeout            LiveErrorCode = "INVALID_ACK_TIMEOUT"
-	LiveErrInvalidProgressLimit         LiveErrorCode = "INVALID_PROGRESS_LIMIT"
-	LiveErrInvalidPendingCapacity       LiveErrorCode = "INVALID_PENDING_CAPACITY"
-	LiveErrInvalidTaskCapacity          LiveErrorCode = "INVALID_TASK_CAPACITY"
-	LiveErrInvalidConnectTimeout        LiveErrorCode = "INVALID_CONNECT_TIMEOUT"
-	LiveErrOutputMustBe1To2000Chars     LiveErrorCode = "OUTPUT_MUST_BE_1_TO_2000_CHARACTERS"
-	LiveErrInvalidPublicProgress        LiveErrorCode = "INVALID_PUBLIC_PROGRESS"
-	LiveErrTaskCancelled                LiveErrorCode = "TASK_CANCELLED"
-	LiveErrExecutionTimeout             LiveErrorCode = "EXECUTION_TIMEOUT"
-	LiveErrCancellationUnconfirmed      LiveErrorCode = "CANCELLATION_UNCONFIRMED"
-	LiveErrDeliveryCapacity             LiveErrorCode = "DELIVERY_CAPACITY"
-	LiveErrDeliveryUnconfirmed          LiveErrorCode = "DELIVERY_UNCONFIRMED"
-	LiveErrDeliveryFailed               LiveErrorCode = "DELIVERY_FAILED"
-	LiveErrDeliveryRejected             LiveErrorCode = "DELIVERY_REJECTED"
-	LiveErrExecutorFailed               LiveErrorCode = "EXECUTOR_FAILED"
-	LiveErrInvalidEvent                 LiveErrorCode = "INVALID_EVENT"
-	LiveErrInvalidPublicEvent           LiveErrorCode = "INVALID_PUBLIC_EVENT"
-	LiveErrClientDelegationRequired     LiveErrorCode = "CLIENT_DELEGATION_REQUIRED"
-	LiveErrSessionChanged               LiveErrorCode = "SESSION_CHANGED"
-	LiveErrSessionNotAttached           LiveErrorCode = "SESSION_NOT_ATTACHED"
-	LiveErrInvalidDelegation            LiveErrorCode = "INVALID_DELEGATION"
-	LiveErrInvalidContext               LiveErrorCode = "INVALID_CONTEXT"
-	LiveErrDelegationConflict           LiveErrorCode = "DELEGATION_CONFLICT"
-	LiveErrSessionTaskCapacity          LiveErrorCode = "SESSION_TASK_CAPACITY"
-	LiveErrConnectionClosed             LiveErrorCode = "CONNECTION_CLOSED"
-	LiveErrConnectionFailed             LiveErrorCode = "CONNECTION_FAILED"
-	LiveErrSendFailed                   LiveErrorCode = "SEND_FAILED"
-	LiveErrPublicWssURLRequired         LiveErrorCode = "PUBLIC_WSS_URL_REQUIRED"
-	LiveErrAPIKeyRequired               LiveErrorCode = "API_KEY_REQUIRED"
-	LiveErrAttachTimeout                LiveErrorCode = "ATTACH_TIMEOUT"
-	LiveErrAttachRejected               LiveErrorCode = "ATTACH_REJECTED"
+	LiveErrInvalidConcurrency       LiveErrorCode = "INVALID_CONCURRENCY"
+	LiveErrInvalidQueue             LiveErrorCode = "INVALID_QUEUE"
+	LiveErrInvalidTimeout           LiveErrorCode = "INVALID_TIMEOUT"
+	LiveErrInvalidCancelGrace       LiveErrorCode = "INVALID_CANCEL_GRACE"
+	LiveErrInvalidAckTimeout        LiveErrorCode = "INVALID_ACK_TIMEOUT"
+	LiveErrInvalidProgressLimit     LiveErrorCode = "INVALID_PROGRESS_LIMIT"
+	LiveErrInvalidPendingCapacity   LiveErrorCode = "INVALID_PENDING_CAPACITY"
+	LiveErrInvalidTaskCapacity      LiveErrorCode = "INVALID_TASK_CAPACITY"
+	LiveErrInvalidConnectTimeout    LiveErrorCode = "INVALID_CONNECT_TIMEOUT"
+	LiveErrOutputMustBe1To2000Chars LiveErrorCode = "OUTPUT_MUST_BE_1_TO_2000_CHARACTERS"
+	LiveErrInvalidPublicProgress    LiveErrorCode = "INVALID_PUBLIC_PROGRESS"
+	LiveErrTaskCancelled            LiveErrorCode = "TASK_CANCELLED"
+	LiveErrExecutionTimeout         LiveErrorCode = "EXECUTION_TIMEOUT"
+	LiveErrCancellationUnconfirmed  LiveErrorCode = "CANCELLATION_UNCONFIRMED"
+	LiveErrDeliveryCapacity         LiveErrorCode = "DELIVERY_CAPACITY"
+	LiveErrDeliveryUnconfirmed      LiveErrorCode = "DELIVERY_UNCONFIRMED"
+	LiveErrDeliveryFailed           LiveErrorCode = "DELIVERY_FAILED"
+	LiveErrDeliveryRejected         LiveErrorCode = "DELIVERY_REJECTED"
+	LiveErrExecutorFailed           LiveErrorCode = "EXECUTOR_FAILED"
+	LiveErrInvalidEvent             LiveErrorCode = "INVALID_EVENT"
+	LiveErrInvalidPublicEvent       LiveErrorCode = "INVALID_PUBLIC_EVENT"
+	LiveErrClientDelegationRequired LiveErrorCode = "CLIENT_DELEGATION_REQUIRED"
+	LiveErrSessionChanged           LiveErrorCode = "SESSION_CHANGED"
+	LiveErrSessionNotAttached       LiveErrorCode = "SESSION_NOT_ATTACHED"
+	LiveErrInvalidDelegation        LiveErrorCode = "INVALID_DELEGATION"
+	LiveErrInvalidContext           LiveErrorCode = "INVALID_CONTEXT"
+	LiveErrDelegationConflict       LiveErrorCode = "DELEGATION_CONFLICT"
+	LiveErrSessionTaskCapacity      LiveErrorCode = "SESSION_TASK_CAPACITY"
+	LiveErrConnectionClosed         LiveErrorCode = "CONNECTION_CLOSED"
+	LiveErrConnectionFailed         LiveErrorCode = "CONNECTION_FAILED"
+	LiveErrSendFailed               LiveErrorCode = "SEND_FAILED"
+	LiveErrPublicWssURLRequired     LiveErrorCode = "PUBLIC_WSS_URL_REQUIRED"
+	LiveErrAPIKeyRequired           LiveErrorCode = "API_KEY_REQUIRED"
+	LiveErrAttachTimeout            LiveErrorCode = "ATTACH_TIMEOUT"
+	LiveErrAttachRejected           LiveErrorCode = "ATTACH_REJECTED"
 )
 
 // String returns the wire string of the LiveErrorCode.

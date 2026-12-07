@@ -27,8 +27,8 @@ type DetailMarkdown struct {
 func ParseDetailRoute(route string) (DetailKind, string, bool) {
 	trimmed := strings.TrimSpace(route)
 	withoutQuery := trimmed
-	if idx := strings.IndexByte(trimmed, '?'); idx >= 0 {
-		withoutQuery = trimmed[:idx]
+	if before, _, ok := strings.Cut(trimmed, "?"); ok {
+		withoutQuery = before
 	}
 	withoutQuery = strings.TrimRight(withoutQuery, "/")
 
@@ -45,8 +45,8 @@ func ParseDetailRoute(route string) (DetailKind, string, bool) {
 	}
 	if rest, ok := strings.CutPrefix(withoutQuery, "/notes/"); ok {
 		id := rest
-		if idx := strings.IndexByte(rest, '#'); idx >= 0 {
-			id = rest[:idx]
+		if before, _, ok := strings.Cut(rest, "#"); ok {
+			id = before
 		}
 		id = strings.TrimRight(strings.TrimSpace(id), "/")
 		if id != "" && !strings.Contains(id, "/") {
@@ -193,10 +193,7 @@ func FormatNoteMarkdown(note protocol.Note, fallbackID string, docBody *string) 
 					}
 					var table strings.Builder
 					fmt.Fprintf(&table, "| %s |\n| %s |\n", strings.Join(cols, " | "), strings.Join(seps, " | "))
-					limit := len(note.Preview.Base.Rows)
-					if limit > 20 {
-						limit = 20
-					}
+					limit := min(len(note.Preview.Base.Rows), 20)
 					for _, row := range note.Preview.Base.Rows[:limit] {
 						cells := make([]string, len(cols))
 						for i := range cols {

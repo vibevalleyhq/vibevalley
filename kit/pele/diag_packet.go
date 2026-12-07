@@ -461,10 +461,7 @@ func (m *PacketModel) draw(ctx *RenderContext, down bool) Rendered {
 		maxW := spOptFloat(ctx.Options.MaxWidth, 320.0)
 		count := math.Max(1.0, math.Floor((maxW-2.0*pad)/math.Min(bitWidth, 18.0)))
 		pow2 := uint64(1) << uint(math.Floor(math.Log2(count)))
-		bpr := pow2
-		if bpr < 8 {
-			bpr = 8
-		}
+		bpr := max(pow2, 8)
 		if bpr < bitsPerRow {
 			bitsPerRow = bpr
 		}
@@ -504,10 +501,7 @@ func (m *PacketModel) draw(ctx *RenderContext, down bool) Rendered {
 			start := block.Start
 			for start <= block.End {
 				rowEnd := ((start/bitsPerRow)+1)*bitsPerRow - 1
-				end := block.End
-				if rowEnd < end {
-					end = rowEnd
-				}
+				end := min(rowEnd, block.End)
 				idx := int(start / bitsPerRow)
 				for len(built) <= idx {
 					built = append(built, nil)

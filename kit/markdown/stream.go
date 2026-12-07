@@ -59,10 +59,7 @@ func (c *ActiveFenceCursor) Language() string {
 
 // Advance scans only bytes at or after c.ScanPos() in text to check whether the fence closed.
 func (c *ActiveFenceCursor) Advance(text string) FenceAdvance {
-	pos := c.scanPos
-	if pos > len(text) {
-		pos = len(text)
-	}
+	pos := min(c.scanPos, len(text))
 	for pos < len(text) {
 		relNL := strings.IndexByte(text[pos:], '\n')
 		if relNL >= 0 {
@@ -644,7 +641,7 @@ func closesHTMLBlock(line string, kind htmlBlockKind) bool {
 // ContainsDeferredRefDef reports whether slice contains a Markdown link reference
 // or footnote definition (`[id]: ...`).
 func ContainsDeferredRefDef(slice string) bool {
-	for _, rawLine := range strings.Split(slice, "\n") {
+	for rawLine := range strings.SplitSeq(slice, "\n") {
 		line := stripTrailingCR(rawLine)
 		indent, rest := leadingSpaces(line)
 		if indent <= 3 && strings.HasPrefix(rest, "[") {

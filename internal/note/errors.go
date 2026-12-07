@@ -74,12 +74,10 @@ func AsApiError(err error) *protocol.ApiError {
 	if err == nil {
 		return nil
 	}
-	var apiErr *protocol.ApiError
-	if errors.As(err, &apiErr) {
+	if apiErr, ok := errors.AsType[*protocol.ApiError](err); ok {
 		return apiErr
 	}
-	var domErr *DomainError
-	if errors.As(err, &domErr) {
+	if domErr, ok := errors.AsType[*DomainError](err); ok {
 		return domErr.ToApiError()
 	}
 	return protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
@@ -129,21 +127,29 @@ func ptrTrimmed(s string) *string {
 }
 
 // strPtr returns a pointer to s.
+//
+//go:fix inline
 func strPtr(s string) *string {
-	return &s
+	return new(s)
 }
 
 // boolPtr returns a pointer to b.
+//
+//go:fix inline
 func boolPtr(b bool) *bool {
-	return &b
+	return new(b)
 }
 
 // int64Ptr returns a pointer to v.
+//
+//go:fix inline
 func int64Ptr(v int64) *int64 {
-	return &v
+	return new(v)
 }
 
 // uint32Ptr returns a pointer to v.
+//
+//go:fix inline
 func uint32Ptr(v uint32) *uint32 {
-	return &v
+	return new(v)
 }

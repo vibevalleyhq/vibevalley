@@ -142,8 +142,8 @@ func (g *globMatcher) match(relSlash string) bool {
 	}
 	if g.matchBase && g.baseRegexp != nil {
 		base := relSlash
-		if idx := strings.LastIndexByte(relSlash, '/'); idx >= 0 {
-			base = relSlash[idx+1:]
+		if _, after, ok := strings.CutLast(relSlash, "/"); ok {
+			base = after
 		}
 		return g.baseRegexp.MatchString(base)
 	}

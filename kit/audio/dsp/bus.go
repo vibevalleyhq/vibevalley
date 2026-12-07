@@ -111,28 +111,28 @@ func addScaledSum2(dst, a, b []float32, scale float32) {
 
 func addScaledSum4(dst, a, b, c, dIn []float32, scale float32) {
 	n := min(len(dst), min(len(a), min(len(b), min(len(c), len(dIn)))))
-	for i := 0; i < n; i++ {
+	for i := range n {
 		dst[i] += scale * (a[i] + b[i] + c[i] + dIn[i])
 	}
 }
 
 func addChPlusScaledSum2(dst, ch, a, b []float32, scale float32) {
 	n := min(len(dst), min(len(ch), min(len(a), len(b))))
-	for i := 0; i < n; i++ {
+	for i := range n {
 		dst[i] += ch[i] + scale*(a[i]+b[i])
 	}
 }
 
 func addChPlusScaled(dst, ch, s []float32, scale float32) {
 	n := min(len(dst), min(len(ch), len(s)))
-	for i := 0; i < n; i++ {
+	for i := range n {
 		dst[i] += ch[i] + scale*s[i]
 	}
 }
 
 func addSurround6To1(dst, l, r, c, sl, sr []float32) {
 	n := min(len(dst), min(len(l), min(len(r), min(len(c), min(len(sl), len(sr))))))
-	for i := 0; i < n; i++ {
+	for i := range n {
 		dst[i] += frac1Sqrt2F32*(l[i]+r[i]) + c[i] + 0.5*(sl[i]+sr[i])
 	}
 }
@@ -146,13 +146,13 @@ func MixSpeakersPlanar(src []float32, srcStride, srcChannels int, dst []float32,
 	}
 
 	if !accumulate {
-		for c := 0; c < dstChannels; c++ {
+		for c := range dstChannels {
 			clear(dst[c*dstStride : c*dstStride+count])
 		}
 	}
 
 	if srcChannels == dstChannels {
-		for c := 0; c < dstChannels; c++ {
+		for c := range dstChannels {
 			s := src[c*srcStride : c*srcStride+count]
 			d := dst[c*dstStride : c*dstStride+count]
 			if accumulate {
@@ -167,14 +167,14 @@ func MixSpeakersPlanar(src []float32, srcStride, srcChannels int, dst []float32,
 	switch {
 	case srcChannels == 1 && (dstChannels == 2 || dstChannels == 4):
 		s0 := src[:count]
-		for c := 0; c < 2; c++ {
+		for c := range 2 {
 			AddIntoF32(dst[c*dstStride:c*dstStride+count], s0)
 		}
 	case srcChannels == 1 && dstChannels == 6:
 		s0 := src[:count]
 		AddIntoF32(dst[2*dstStride:2*dstStride+count], s0)
 	case srcChannels == 2 && (dstChannels == 4 || dstChannels == 6):
-		for c := 0; c < 2; c++ {
+		for c := range 2 {
 			s := src[c*srcStride : c*srcStride+count]
 			d := dst[c*dstStride : c*dstStride+count]
 			AddIntoF32(d, s)
@@ -230,7 +230,7 @@ func MixSpeakersPlanar(src []float32, srcStride, srcChannels int, dst []float32,
 		AddIntoF32(dst[3*dstStride:3*dstStride+count], sr)
 	default:
 		copyCh := min(srcChannels, dstChannels)
-		for c := 0; c < copyCh; c++ {
+		for c := range copyCh {
 			s := src[c*srcStride : c*srcStride+count]
 			d := dst[c*dstStride : c*dstStride+count]
 			AddIntoF32(d, s)

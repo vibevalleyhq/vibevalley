@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io/fs"
+	"maps"
 	"math"
 	"strconv"
 	"strings"
@@ -178,9 +179,7 @@ func CatalogKeys(locale string) map[string]string {
 	tables := loadI18nTables()
 	src := tables[locale]
 	cp := make(map[string]string, len(src))
-	for k, v := range src {
-		cp[k] = v
-	}
+	maps.Copy(cp, src)
 	return cp
 }
 
@@ -258,10 +257,7 @@ func (p *icuParser) placeholder() (icuPart, bool) {
 	}
 	p.i++
 	p.skipSpaces()
-	end := p.i + 16
-	if end > len(p.s) {
-		end = len(p.s)
-	}
+	end := min(p.i+16, len(p.s))
 	rest := string(p.s[p.i:end])
 	kind := ""
 	for _, k := range []string{"selectordinal", "plural", "select"} {

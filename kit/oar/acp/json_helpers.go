@@ -115,8 +115,8 @@ func jsonPointer(raw json.RawMessage, ptr string) (json.RawMessage, bool) {
 		return nil, false
 	}
 	cur := raw
-	parts := strings.Split(ptr[1:], "/")
-	for _, part := range parts {
+	parts := strings.SplitSeq(ptr[1:], "/")
+	for part := range parts {
 		unescaped := strings.ReplaceAll(strings.ReplaceAll(part, "~1", "/"), "~0", "~")
 		obj := decodeJSONObj(cur)
 		if obj == nil {

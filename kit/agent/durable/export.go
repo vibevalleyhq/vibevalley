@@ -3,6 +3,7 @@ package durable
 import (
 	"context"
 	"fmt"
+	"slices"
 	"sort"
 )
 
@@ -222,20 +223,14 @@ func collectBundle(r *Read, convID string, opts ExportOptions, transformDoc Docu
 		if err != nil {
 			return collectedBundle{}, err
 		}
-		cappedMax := parent.NextSeq - 1
-		if limit < cappedMax {
-			cappedMax = limit
-		}
-		if cappedMax < 0 {
-			cappedMax = 0
-		}
+		cappedMax := max(min(limit, parent.NextSeq-1), 0)
 		ancestorChain = append(ancestorChain, ancestorItem{conv: parent, maxSeq: cappedMax})
 		cur = parent
 	}
 	sliced := opts.AtSeq != nil
-	for i := len(ancestorChain) - 1; i >= 0; i-- {
-		anc := ancestorChain[i].conv
-		maxSeq := ancestorChain[i].maxSeq
+	for _, a := range slices.Backward(ancestorChain) {
+		anc := a.conv
+		maxSeq := a.maxSeq
 		var ancEntries []Entry
 		if maxSeq >= 1 {
 			ancEntries, err = r.ops.EntriesWithin(r.ctx, anc.ID, 1, maxSeq)

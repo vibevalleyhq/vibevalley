@@ -254,11 +254,11 @@ type SessionApprovalCmd struct {
 }
 
 type RepoCmd struct {
-	List    struct{}        `cmd:"" help:"List repositories."`
-	Create  RepoCreateCmd   `cmd:"" help:"Register a repository."`
-	Mount   RepoMountCmd    `cmd:"" help:"Mount a local directory as a repository."`
-	Unmount RepoUnmountCmd  `cmd:"" help:"Unmount a repository."`
-	Pr      RepoPrCmd       `cmd:"" help:"Pull request operations."`
+	List    struct{}       `cmd:"" help:"List repositories."`
+	Create  RepoCreateCmd  `cmd:"" help:"Register a repository."`
+	Mount   RepoMountCmd   `cmd:"" help:"Mount a local directory as a repository."`
+	Unmount RepoUnmountCmd `cmd:"" help:"Unmount a repository."`
+	Pr      RepoPrCmd      `cmd:"" help:"Pull request operations."`
 }
 type RepoCreateCmd struct {
 	Name string `arg:"" help:"Repository name."`
@@ -279,10 +279,10 @@ type RepoPrCmd struct {
 }
 
 type CronCmd struct {
-	List   struct{}       `cmd:"" help:"List scheduled cron jobs."`
-	Create CronCreateCmd  `cmd:"" help:"Create a scheduled cron job."`
-	Edit   CronEditCmd    `cmd:"" help:"Update a scheduled cron job."`
-	Delete CronDeleteCmd  `cmd:"" help:"Delete a scheduled cron job."`
+	List   struct{}      `cmd:"" help:"List scheduled cron jobs."`
+	Create CronCreateCmd `cmd:"" help:"Create a scheduled cron job."`
+	Edit   CronEditCmd   `cmd:"" help:"Update a scheduled cron job."`
+	Delete CronDeleteCmd `cmd:"" help:"Delete a scheduled cron job."`
 }
 type CronCreateCmd struct {
 	Name     string `name:"name" required:"" help:"Cron job name."`
@@ -302,10 +302,10 @@ type CronDeleteCmd struct {
 // ── Team commands ────────────────────────────────────────────────────────────
 
 type AgentCmd struct {
-	List   struct{}        `cmd:"" help:"List agent profiles."`
-	Create AgentCreateCmd  `cmd:"" help:"Create an agent profile."`
-	Update AgentUpdateCmd  `cmd:"" help:"Update an agent profile."`
-	Delete AgentDeleteCmd  `cmd:"" help:"Delete an agent profile."`
+	List   struct{}       `cmd:"" help:"List agent profiles."`
+	Create AgentCreateCmd `cmd:"" help:"Create an agent profile."`
+	Update AgentUpdateCmd `cmd:"" help:"Update an agent profile."`
+	Delete AgentDeleteCmd `cmd:"" help:"Delete an agent profile."`
 }
 type AgentCreateCmd struct {
 	Name    string `name:"name" required:"" help:"Agent name."`
@@ -418,10 +418,10 @@ type NoteIDArg struct {
 	ID string `arg:"" help:"Note id."`
 }
 type NoteExportCmd struct {
-	ID      string `arg:"" help:"Note id."`
-	Format  string `name:"format" enum:"html,md" default:"html" help:"Export format."`
-	Preset  string `name:"preset" enum:"doc,slides" default:"doc" help:"Page preset."`
-	Output  string `short:"o" name:"output" help:"Output file path."`
+	ID     string `arg:"" help:"Note id."`
+	Format string `name:"format" enum:"html,md" default:"html" help:"Export format."`
+	Preset string `name:"preset" enum:"doc,slides" default:"doc" help:"Page preset."`
+	Output string `short:"o" name:"output" help:"Output file path."`
 }
 type NoteCreateCmd struct {
 	Title   string `arg:"" help:"Note title."`
@@ -568,7 +568,7 @@ type MediaCmd struct {
 		} `cmd:"" help:"Cancel a media job."`
 	} `cmd:"" help:"Inspect and cancel media jobs."`
 	Input struct {
-		List struct{} `cmd:"" help:"List uploaded media inputs."`
+		List   struct{} `cmd:"" help:"List uploaded media inputs."`
 		Upload struct {
 			Path string `arg:"" help:"Local media file path."`
 		} `cmd:"" help:"Upload a binary media input."`

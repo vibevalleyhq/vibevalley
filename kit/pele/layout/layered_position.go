@@ -20,23 +20,23 @@ func position(g *layeredGraph, opt *LayeredOptions) []float64 {
 	maxRank := g.maxRank
 	segments := len(g.ef)
 	gap := make([]float64, n)
-	for i := 0; i < n; i++ {
+	for i := range n {
 		gap[i] = halfRoom(g, opt, i)
 	}
 
 	key := make([]int32, segments)
-	for e := 0; e < segments; e++ {
+	for e := range segments {
 		key[e] = g.pos[g.et[e]]
 	}
-	for v := 0; v < n; v++ {
+	for v := range n {
 		if g.succStart[v+1]-g.succStart[v] > 1 {
 			sortRangeI32(g.succE, g.succStart[v], g.succStart[v+1], key)
 		}
 	}
-	for e := 0; e < segments; e++ {
+	for e := range segments {
 		key[e] = g.pos[g.ef[e]]
 	}
-	for v := 0; v < n; v++ {
+	for v := range n {
 		if g.predStart[v+1]-g.predStart[v] > 1 {
 			sortRangeI32(g.predE, g.predStart[v], g.predStart[v+1], key)
 		}
@@ -95,7 +95,7 @@ func position(g *layeredGraph, opt *LayeredOptions) []float64 {
 	topo := make([]int, n)
 	x := make([]float64, n)
 
-	for variant := 0; variant < 4; variant++ {
+	for variant := range 4 {
 		up := variant < 2
 		right := (variant & 1) == 1
 		var startAdj, listAdj, otherAdj []int
@@ -105,7 +105,7 @@ func position(g *layeredGraph, opt *LayeredOptions) []float64 {
 		} else {
 			startAdj, listAdj, otherAdj, ownDX, otherDX = g.succStart, g.succE, g.et, g.efd, g.etd
 		}
-		for i := 0; i < n; i++ {
+		for i := range n {
 			root[i] = i
 			align[i] = i
 			shift[i] = 0.0
@@ -132,7 +132,7 @@ func position(g *layeredGraph, opt *LayeredOptions) []float64 {
 			}
 			prevIdx := int32(-1)
 			layerLen := end - s
-			for offset := 0; offset < layerLen; offset++ {
+			for offset := range layerLen {
 				i := s + offset
 				if right {
 					i = end - 1 - offset
@@ -145,7 +145,7 @@ func position(g *layeredGraph, opt *LayeredOptions) []float64 {
 				}
 				lo := from + ((d - 1) >> 1)
 				hi := from + (d >> 1)
-				for pass := 0; pass < 2; pass++ {
+				for pass := range 2 {
 					if pass == 1 && lo == hi {
 						break
 					}
@@ -192,7 +192,7 @@ func position(g *layeredGraph, opt *LayeredOptions) []float64 {
 				blockEdges++
 			}
 		}
-		for i := 0; i < n; i++ {
+		for i := range n {
 			outStart[i+1] += outStart[i]
 		}
 		copy(fill, outStart[:n])
@@ -203,7 +203,7 @@ func position(g *layeredGraph, opt *LayeredOptions) []float64 {
 		}
 
 		count := 0
-		for i := 0; i < n; i++ {
+		for i := range n {
 			if root[i] == i && indeg[i] == 0 {
 				topo[count] = i
 				count++
@@ -239,7 +239,7 @@ func position(g *layeredGraph, opt *LayeredOptions) []float64 {
 			}
 		}
 		xs := make([]float64, n)
-		for i := 0; i < n; i++ {
+		for i := range n {
 			base := x[root[i]]
 			if right {
 				base = -base
@@ -252,10 +252,10 @@ func position(g *layeredGraph, opt *LayeredOptions) []float64 {
 	narrowest := 0
 	bestWidth := math.Inf(1)
 	var mins, maxs [4]float64
-	for k := 0; k < 4; k++ {
+	for k := range 4 {
 		lo := math.Inf(1)
 		hi := math.Inf(-1)
-		for i := 0; i < n; i++ {
+		for i := range n {
 			val := results[k][i]
 			half := g.w[i] / 2.0
 			if val-half < lo {
@@ -272,7 +272,7 @@ func position(g *layeredGraph, opt *LayeredOptions) []float64 {
 			narrowest = k
 		}
 	}
-	for k := 0; k < 4; k++ {
+	for k := range 4 {
 		var delta float64
 		if (k & 1) == 0 {
 			delta = mins[narrowest] - mins[k]
@@ -287,7 +287,7 @@ func position(g *layeredGraph, opt *LayeredOptions) []float64 {
 	}
 
 	out := make([]float64, n)
-	for i := 0; i < n; i++ {
+	for i := range n {
 		a := results[0][i]
 		b := results[1][i]
 		c := results[2][i]

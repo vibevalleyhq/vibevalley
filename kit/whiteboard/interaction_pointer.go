@@ -2,6 +2,7 @@ package whiteboard
 
 import (
 	"math"
+	"slices"
 	"strings"
 )
 
@@ -874,12 +875,7 @@ func LiveAnchorPoint(ep ArrowEndpoint, lookup map[ElementID]Rect2) (Point2, bool
 }
 
 func containsElementID(list []ElementID, id ElementID) bool {
-	for _, x := range list {
-		if x == id {
-			return true
-		}
-	}
-	return false
+	return slices.Contains(list, id)
 }
 
 func elementIDSliceEqual(a, b []ElementID) bool {

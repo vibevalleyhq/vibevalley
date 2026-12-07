@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -81,9 +82,9 @@ func (p *SubagentPool) Spawn(ctx context.Context, runtimeID string, opts Session
 		var raw string
 		found := false
 		if opts.HasBaseEnv {
-			for i := len(opts.BaseEnv) - 1; i >= 0; i-- {
-				if opts.BaseEnv[i].Key == subagentDepthEnv {
-					raw = opts.BaseEnv[i].Value
+			for _, v := range slices.Backward(opts.BaseEnv) {
+				if v.Key == subagentDepthEnv {
+					raw = v.Value
 					found = true
 					break
 				}

@@ -74,18 +74,18 @@ type compactionCutPayload struct {
 
 func finalizeVisibleEntries(chain [][]Entry) ([]Entry, error) {
 	var entries []Entry
-	for i := len(chain) - 1; i >= 0; i-- {
-		entries = append(entries, chain[i]...)
+	for _, c := range slices.Backward(chain) {
+		entries = append(entries, c...)
 	}
-	for i := len(entries) - 1; i >= 0; i-- {
-		if entries[i].Kind == "pi.reset" {
+	for i, entrie := range slices.Backward(entries) {
+		if entrie.Kind == "pi.reset" {
 			entries = entries[i+1:]
 			break
 		}
 	}
 	lastCompaction := -1
-	for i := len(entries) - 1; i >= 0; i-- {
-		if entries[i].Kind == "pi.compaction" {
+	for i, entrie := range slices.Backward(entries) {
+		if entrie.Kind == "pi.compaction" {
 			lastCompaction = i
 			break
 		}

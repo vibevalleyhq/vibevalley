@@ -1,5 +1,7 @@
 package layout
 
+import "slices"
+
 import "math"
 
 func buildLevel(
@@ -180,7 +182,7 @@ func placeCompound(
 	total *CompoundResult,
 ) {
 	// Rank parents first to determine which group sides edges cross.
-	for q := 0; q < len(order); q++ {
+	for q := range order {
 		for pi := range order[q].ports {
 			p := order[q].ports[pi]
 			if nodes[p.inner].IsGroup && endpointBelow(p.inner, &edges[p.e], p.out) {
@@ -457,7 +459,7 @@ func placeCompound(
 		}
 	}
 
-	for q := 0; q < len(order); q++ {
+	for q := range order {
 		ox := order[q].x
 		oy := order[q].y
 		for _, item := range order[q].items {
@@ -483,7 +485,7 @@ func placeCompound(
 		}
 	}
 
-	for q := 0; q < len(order); q++ {
+	for q := range order {
 		levelID := order[q].id
 		levelX := order[q].x
 		levelY := order[q].y
@@ -510,8 +512,8 @@ func placeCompound(
 				inward = append(inward, levelIdx[p])
 				item = int(p)
 			}
-			for idx := len(inward) - 1; idx >= 0; idx-- {
-				lv := &order[inward[idx]]
+			for _, i := range slices.Backward(inward) {
+				lv := &order[i]
 				pIdx := lv.portOf[le.e*2+1]
 				appendPart(&route, lv.ports[pIdx].route, lv.x, lv.y)
 			}

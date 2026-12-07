@@ -1136,7 +1136,7 @@ func (s *archGridSolver) layoutContainer(c int, items []int, gCount int) {
 	partH := make([]int, count)
 	var area int64
 	widest := 0
-	for p := 0; p < count; p++ {
+	for p := range count {
 		x0, y0 := math.MaxInt, math.MaxInt
 		x1, y1 := math.MinInt, math.MinInt
 		for _, item := range s.order[starts[p]:starts[p+1]] {
@@ -1164,7 +1164,7 @@ func (s *archGridSolver) layoutContainer(c int, items []int, gCount int) {
 	}
 	limit := max(widest, int(math.Ceil(math.Sqrt(float64(area)*2.0))))
 	cx, cy, shelf, width := 0, 0, 0, 0
-	for p := 0; p < count; p++ {
+	for p := range count {
 		if cx > 0 && cx+partW[p] > limit {
 			cy += shelf
 			cx = 0
@@ -1221,7 +1221,7 @@ func archPlaceOnGrid(nodes []*ArchNode, groups []*ArchGroup, edges []ArchEdge, h
 		}
 		kids[parent[i]] = append(kids[parent[i]], i)
 	}
-	for g := 0; g < gCount; g++ {
+	for g := range gCount {
 		kids[parent[n+g]] = append(kids[parent[n+g]], n+g)
 	}
 
@@ -1317,7 +1317,7 @@ func archPlaceOnGrid(nodes []*ArchNode, groups []*ArchGroup, edges []ArchEdge, h
 		groupEmpty:  make([]bool, gCount),
 		nodeParent:  make([]int, n),
 	}
-	for gi := 0; gi < gCount; gi++ {
+	for gi := range gCount {
 		p := solver.parent[n+gi]
 		if p == root {
 			g.groupParent[gi] = -1
@@ -1330,7 +1330,7 @@ func archPlaceOnGrid(nodes []*ArchNode, groups []*ArchGroup, edges []ArchEdge, h
 		}
 		g.groupEmpty[gi] = len(kids[gi]) == 0
 	}
-	for i := 0; i < n; i++ {
+	for i := range n {
 		p := solver.parent[i]
 		if p == root {
 			g.nodeParent[i] = -1
@@ -1411,7 +1411,7 @@ func archFitLabel(label *Label, maxWidth float64, maxLines int, measurer TextMea
 	lines := make([][]Span, 0, take)
 	widths := make([]float64, 0, take)
 	widest := 0.0
-	for i := 0; i < take; i++ {
+	for i := range take {
 		line := append([]Span(nil), label.Lines[i]...)
 		width := label.Widths[i]
 		if width > maxWidth || (cut && i == maxLines-1) {
@@ -1581,7 +1581,7 @@ func archPathData(p []float64, startTrim, endTrim, ox, oy float64) string {
 	n := len(p) / 2
 	xs := make([]float64, n)
 	ys := make([]float64, n)
-	for i := 0; i < n; i++ {
+	for i := range n {
 		xs[i] = p[i*2] + ox
 		ys[i] = p[i*2+1] + oy
 	}
@@ -1678,11 +1678,11 @@ func drawArchitecture(model *ArchitectureModel, ctx *RenderContext, tight bool) 
 
 	colVals := make([]int, 0, n+gCount)
 	rowVals := make([]int, 0, n+gCount)
-	for i := 0; i < n; i++ {
+	for i := range n {
 		colVals = append(colVals, grid.col[i])
 		rowVals = append(rowVals, grid.row[i])
 	}
-	for g := 0; g < gCount; g++ {
+	for g := range gCount {
 		if grid.groupEmpty[g] {
 			colVals = append(colVals, grid.groupCol[g])
 			rowVals = append(rowVals, grid.groupRow[g])
@@ -1708,7 +1708,7 @@ func drawArchitecture(model *ArchitectureModel, ctx *RenderContext, tight bool) 
 	}
 	nodeCol := make([]int, n)
 	nodeRow := make([]int, n)
-	for i := 0; i < n; i++ {
+	for i := range n {
 		c := colOf[grid.col[i]]
 		r := rowOf[grid.row[i]]
 		nodeCol[i] = c
@@ -1716,7 +1716,7 @@ func drawArchitecture(model *ArchitectureModel, ctx *RenderContext, tight bool) 
 		colW[c] = math.Max(colW[c], boxW[i])
 		rowH[r] = math.Max(rowH[r], boxH[i])
 	}
-	for g := 0; g < gCount; g++ {
+	for g := range gCount {
 		if !grid.groupEmpty[g] {
 			continue
 		}
@@ -1770,7 +1770,7 @@ func drawArchitecture(model *ArchitectureModel, ctx *RenderContext, tight bool) 
 	if tight {
 		groupMaxW = math.Max(80.0, TitleRoom(ctx.Options)/2.0)
 	}
-	for g := 0; g < gCount; g++ {
+	for g := range gCount {
 		c0[g] = colOf[grid.groupCol[g]]
 		c1[g] = colOf[grid.groupCol[g]+grid.groupCols[g]-1]
 		r0[g] = rowOf[grid.groupRow[g]]
@@ -1835,7 +1835,7 @@ func drawArchitecture(model *ArchitectureModel, ctx *RenderContext, tight bool) 
 	xPos := make([]float64, cols)
 	yPos := make([]float64, rows)
 	innerW := 0.0
-	for c := 0; c < cols; c++ {
+	for c := range cols {
 		xPos[c] = innerW + colL[c]
 		innerW = xPos[c] + colW[c] + colR[c]
 		if c+1 < cols {
@@ -1843,7 +1843,7 @@ func drawArchitecture(model *ArchitectureModel, ctx *RenderContext, tight bool) 
 		}
 	}
 	innerH := 0.0
-	for r := 0; r < rows; r++ {
+	for r := range rows {
 		yPos[r] = innerH + rowT[r]
 		innerH = yPos[r] + rowH[r] + rowB[r]
 		if r+1 < rows {

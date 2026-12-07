@@ -15,11 +15,20 @@ import (
 	"vibevalley.dev/vibevalley/internal/protocol"
 )
 
-func strP(s string) *string                           { return &s }
-func i64P(n int64) *int64                             { return &n }
-func boolP(b bool) *bool                              { return &b }
-func intP(n int) *int                                 { return &n }
-func actP(a protocol.ToolAction) *protocol.ToolAction { return &a }
+//go:fix inline
+func strP(s string) *string { return new(s) }
+
+//go:fix inline
+func i64P(n int64) *int64 { return new(n) }
+
+//go:fix inline
+func boolP(b bool) *bool { return new(b) }
+
+//go:fix inline
+func intP(n int) *int { return new(n) }
+
+//go:fix inline
+func actP(a protocol.ToolAction) *protocol.ToolAction { return new(a) }
 
 func mkStep(seq int64, typ protocol.SessionEventType) protocol.SessionEvent {
 	return protocol.NewSessionEvent(seq, 1, 1_700_000_000_000+seq*1_000, typ, "")
@@ -118,15 +127,15 @@ func TestWaterfallShares(t *testing.T) {
 
 func TestProjectTrajectoryPerRunSummaryAndWaterfall(t *testing.T) {
 	res := mkToolResult(3, 2, nil)
-	res.Run = strP("r1")
+	res.Run = new("r1")
 	res.Time = 4_000
 	log := []protocol.SessionEvent{
-		mkStepAt(1, protocol.SessionEventTypeUserMessage, strP("r1"), 1_000),
-		mkStepAt(2, protocol.SessionEventTypeToolCall, strP("r1"), 2_000),
+		mkStepAt(1, protocol.SessionEventTypeUserMessage, new("r1"), 1_000),
+		mkStepAt(2, protocol.SessionEventTypeToolCall, new("r1"), 2_000),
 		res,
-		mkStepAt(4, protocol.SessionEventTypeAssistantMessage, strP("r1"), 5_000),
-		mkStepAt(5, protocol.SessionEventTypeUserMessage, strP("r2"), 9_000),
-		mkStepAt(6, protocol.SessionEventTypeAssistantMessage, strP("r2"), 9_500),
+		mkStepAt(4, protocol.SessionEventTypeAssistantMessage, new("r1"), 5_000),
+		mkStepAt(5, protocol.SessionEventTypeUserMessage, new("r2"), 9_000),
+		mkStepAt(6, protocol.SessionEventTypeAssistantMessage, new("r2"), 9_500),
 	}
 	p := ProjectTrajectory(log, 9_500)
 	if len(p.Runs) != 2 {
@@ -229,9 +238,9 @@ func TestSummaryModelAndToolTimes(t *testing.T) {
 	}
 
 	log2 := []protocol.SessionEvent{
-		mkStepAt(1, protocol.SessionEventTypeUserMessage, strP("r1"), 1_000),
-		mkStepAt(2, protocol.SessionEventTypeAssistantThinking, strP("r1"), 1_000+12*hour),
-		mkStepAt(3, protocol.SessionEventTypeAssistantMessage, strP("r1"), 4_000+12*hour),
+		mkStepAt(1, protocol.SessionEventTypeUserMessage, new("r1"), 1_000),
+		mkStepAt(2, protocol.SessionEventTypeAssistantThinking, new("r1"), 1_000+12*hour),
+		mkStepAt(3, protocol.SessionEventTypeAssistantMessage, new("r1"), 4_000+12*hour),
 	}
 	s2 := TrajectorySummaryOf(log2, 4_000+12*hour)
 	if s2.ModelMs != 3_000 {
@@ -239,15 +248,15 @@ func TestSummaryModelAndToolTimes(t *testing.T) {
 	}
 
 	res := mkToolResult(4, 3, nil)
-	res.Run = strP("r1")
+	res.Run = new("r1")
 	res.Time = 15_500
 	log3 := []protocol.SessionEvent{
-		mkStepAt(1, protocol.SessionEventTypeUserMessage, strP("r1"), 10_000),
-		mkStepAt(2, protocol.SessionEventTypeAssistantThinking, strP("r1"), 12_000),
-		mkStepAt(3, protocol.SessionEventTypeToolCall, strP("r1"), 13_000),
+		mkStepAt(1, protocol.SessionEventTypeUserMessage, new("r1"), 10_000),
+		mkStepAt(2, protocol.SessionEventTypeAssistantThinking, new("r1"), 12_000),
+		mkStepAt(3, protocol.SessionEventTypeToolCall, new("r1"), 13_000),
 		res,
-		mkStepAt(5, protocol.SessionEventTypeAssistantMessage, strP("r1"), 16_500),
-		mkStepAt(6, protocol.SessionEventTypeToolCall, strP("r1"), 16_500),
+		mkStepAt(5, protocol.SessionEventTypeAssistantMessage, new("r1"), 16_500),
+		mkStepAt(6, protocol.SessionEventTypeToolCall, new("r1"), 16_500),
 	}
 	s3 := TrajectorySummaryOf(log3, 16_500)
 	if s3.ModelMs != 4_000 || s3.ToolMs != 2_500 {
@@ -256,18 +265,18 @@ func TestSummaryModelAndToolTimes(t *testing.T) {
 }
 
 func TestStepDurationsPairToolCallsWithResults(t *testing.T) {
-	s1 := mkStepAt(1, protocol.SessionEventTypeUserMessage, strP("r1"), 1_000)
-	s2 := mkStepAt(2, protocol.SessionEventTypeAssistantThinking, strP("r1"), 1_500)
-	s3 := mkStepAt(3, protocol.SessionEventTypeToolCall, strP("r1"), 2_000)
-	s4 := mkStepAt(4, protocol.SessionEventTypeToolCall, strP("r1"), 2_200)
+	s1 := mkStepAt(1, protocol.SessionEventTypeUserMessage, new("r1"), 1_000)
+	s2 := mkStepAt(2, protocol.SessionEventTypeAssistantThinking, new("r1"), 1_500)
+	s3 := mkStepAt(3, protocol.SessionEventTypeToolCall, new("r1"), 2_000)
+	s4 := mkStepAt(4, protocol.SessionEventTypeToolCall, new("r1"), 2_200)
 	s5 := mkToolResult(5, 3, nil)
-	s5.Run = strP("r1")
+	s5.Run = new("r1")
 	s5.Time = 2_800
 	s6 := mkToolResult(6, 4, nil)
-	s6.Run = strP("r1")
+	s6.Run = new("r1")
 	s6.Time = 3_700
-	s7 := mkStepAt(7, protocol.SessionEventTypeAssistantMessage, strP("r1"), 4_000)
-	s8 := mkStepAt(8, protocol.SessionEventTypeToolCall, strP("r2"), 5_000)
+	s7 := mkStepAt(7, protocol.SessionEventTypeAssistantMessage, new("r1"), 4_000)
+	s8 := mkStepAt(8, protocol.SessionEventTypeToolCall, new("r2"), 5_000)
 
 	durs := StepDurationsOf([]protocol.SessionEvent{s1, s2, s3, s4, s5, s6, s7, s8}, 7_500)
 	m := make(map[int64]int64, len(durs))
@@ -283,34 +292,34 @@ func TestStepDurationsPairToolCallsWithResults(t *testing.T) {
 }
 
 func TestToolTargetsTelemetryBoardTokensAndGrouping(t *testing.T) {
-	t1 := ExtractToolTarget(actP(protocol.ToolActionReadFile), strP("read_file"), strP(`{"file_path":"crates/runtime/src/oar/acp/mod.rs","start_line":136}`), "")
+	t1 := ExtractToolTarget(new(protocol.ToolActionReadFile), new("read_file"), new(`{"file_path":"crates/runtime/src/oar/acp/mod.rs","start_line":136}`), "")
 	if t1 == nil || t1.Path != "crates/runtime/src/oar/acp/mod.rs" || t1.Line == nil || *t1.Line != 136 || t1.CanDiff {
 		t.Fatalf("t1 = %+v", t1)
 	}
-	t2 := ExtractToolTarget(actP(protocol.ToolActionEditFile), strP("replace_file_content"), strP(`{"TargetFile":"apps/mac/src/panes.rs","StartLine":42}`), "")
+	t2 := ExtractToolTarget(new(protocol.ToolActionEditFile), new("replace_file_content"), new(`{"TargetFile":"apps/mac/src/panes.rs","StartLine":42}`), "")
 	if t2 == nil || t2.Path != "apps/mac/src/panes.rs" || t2.Line == nil || *t2.Line != 42 || !t2.CanDiff {
 		t.Fatalf("t2 = %+v", t2)
 	}
-	t3 := ExtractToolTarget(actP(protocol.ToolActionReadFile), nil, nil, "apps/mac/ui/workspace/ChatPane.tsx:88")
+	t3 := ExtractToolTarget(new(protocol.ToolActionReadFile), nil, nil, "apps/mac/ui/workspace/ChatPane.tsx:88")
 	if t3 == nil || t3.Path != "apps/mac/ui/workspace/ChatPane.tsx" || t3.Line == nil || *t3.Line != 88 || t3.CanDiff {
 		t.Fatalf("t3 = %+v", t3)
 	}
-	if ExtractToolTarget(actP(protocol.ToolActionRunCommand), nil, strP(`{"command":"cargo test"}`), "") != nil {
+	if ExtractToolTarget(new(protocol.ToolActionRunCommand), nil, new(`{"command":"cargo test"}`), "") != nil {
 		t.Fatalf("expected nil target for RunCommand")
 	}
 
 	u := mkStep(1, protocol.SessionEventTypeUserMessage)
 	u.Text = "Upgrade ACP"
-	tc := mkToolCall(2, actP(protocol.ToolActionReadFile), nil, nil, nil, nil)
-	tr := mkToolResult(3, 2, boolP(true))
+	tc := mkToolCall(2, new(protocol.ToolActionReadFile), nil, nil, nil, nil)
+	tr := mkToolResult(3, 2, new(true))
 	lu := protocol.NewSessionEvent(4, 1, 1_700_000_004_000, protocol.SessionEventTypeLlmUsage, "")
 	lu.Tokens = &protocol.EventTokens{
 		Input:         76_000,
 		CacheRead:     62_400,
 		Output:        6_800,
-		Reasoning:     i64P(2_100),
-		ContextUsed:   i64P(76_000),
-		ContextWindow: i64P(200_000),
+		Reasoning:     new(int64(2_100)),
+		ContextUsed:   new(int64(76_000)),
+		ContextWindow: new(int64(200_000)),
 	}
 	tel := ComputeTelemetry([]protocol.SessionEvent{u, tc, tr, lu}, nil, 200_000)
 	if !tel.HasData || tel.Turns != 1 || tel.ToolCount != 1 || tel.CachedRead != 62_400 || tel.UncachedInput != 13_600 ||
@@ -336,11 +345,11 @@ func TestToolTargetsTelemetryBoardTokensAndGrouping(t *testing.T) {
 func TestGroupsChatStepsAndTodos(t *testing.T) {
 	s5 := mkStep(5, protocol.SessionEventTypeAssistantThinking)
 	s5.Text = "Planning edits"
-	s6 := mkToolCall(6, actP(protocol.ToolActionReadFile), nil, strP(`{"path":"src/a.rs","start_line":10}`), boolP(true), nil)
-	s7 := mkToolCall(7, actP(protocol.ToolActionSearch), nil, strP(`{"query":"Handshake","path":"src"}`), boolP(true), nil)
-	s8 := mkToolCall(8, actP(protocol.ToolActionEditFile), strP("replace_file_content"), strP(`{"path":"src/a.rs","StartLine":15}`), boolP(true), nil)
-	s9 := mkToolCall(9, actP(protocol.ToolActionEditFile), strP("replace_file_content"), strP(`{"path":"src/a.rs","StartLine":42}`), boolP(true), nil)
-	s10 := mkToolCall(10, actP(protocol.ToolActionRunCommand), nil, strP(`{"command":"cargo test"}`), boolP(false), nil)
+	s6 := mkToolCall(6, new(protocol.ToolActionReadFile), nil, new(`{"path":"src/a.rs","start_line":10}`), new(true), nil)
+	s7 := mkToolCall(7, new(protocol.ToolActionSearch), nil, new(`{"query":"Handshake","path":"src"}`), new(true), nil)
+	s8 := mkToolCall(8, new(protocol.ToolActionEditFile), new("replace_file_content"), new(`{"path":"src/a.rs","StartLine":15}`), new(true), nil)
+	s9 := mkToolCall(9, new(protocol.ToolActionEditFile), new("replace_file_content"), new(`{"path":"src/a.rs","StartLine":42}`), new(true), nil)
+	s10 := mkToolCall(10, new(protocol.ToolActionRunCommand), nil, new(`{"command":"cargo test"}`), new(false), nil)
 
 	items := GroupChatSteps([]protocol.SessionEvent{
 		mkStep(1, protocol.SessionEventTypeUserMessage),
@@ -374,8 +383,8 @@ func TestGroupsChatStepsAndTodos(t *testing.T) {
 		t.Fatalf("latestCommand = %+v", act.Summary.LatestCommand)
 	}
 
-	todoStep := mkToolCall(1, actP(protocol.ToolActionOther), strP("update_steps"),
-		strP(`{"steps":[{"status":"done","title":"Step 1"},{"status":"in_progress","title":"Step 2"},{"status":"failed","title":"Step 3"}]}`), nil, nil)
+	todoStep := mkToolCall(1, new(protocol.ToolActionOther), new("update_steps"),
+		new(`{"steps":[{"status":"done","title":"Step 1"},{"status":"in_progress","title":"Step 2"},{"status":"failed","title":"Step 3"}]}`), nil, nil)
 	checklist := ParseTodoChecklist(todoStep.Seq, todoStep.Type, todoStep.Tool, todoStep.Input)
 	if checklist == nil || checklist.DoneCount != 1 || checklist.InProgressCount != 1 || checklist.FailedCount != 1 || checklist.TotalCount != 3 {
 		t.Fatalf("checklist = %+v", checklist)
@@ -388,37 +397,37 @@ func TestGroupsChatStepsAndTodos(t *testing.T) {
 func TestMergeSteps(t *testing.T) {
 	e1 := mkStep(1, protocol.SessionEventTypeAssistantMessage)
 	e2 := mkStep(2, protocol.SessionEventTypeAssistantMessage)
-	initial := MergeSteps(nil, []protocol.SessionEvent{e1, e2}, intP(DefaultStepLimit), false)
+	initial := MergeSteps(nil, []protocol.SessionEvent{e1, e2}, new(DefaultStepLimit), false)
 	if len(initial) != 2 || initial[0].Seq != 1 || initial[1].Seq != 2 {
 		t.Fatalf("initial = %+v", initial)
 	}
 
 	e2r2 := mkStep(2, protocol.SessionEventTypeAssistantMessage)
 	e2r2.Revision = 2
-	replaced := MergeSteps(initial, []protocol.SessionEvent{e2r2}, intP(DefaultStepLimit), false)
+	replaced := MergeSteps(initial, []protocol.SessionEvent{e2r2}, new(DefaultStepLimit), false)
 	if replaced[len(replaced)-1].Revision != 2 {
 		t.Fatalf("expected rev 2")
 	}
-	sameRev := MergeSteps(slices.Clone(replaced), []protocol.SessionEvent{e2r2}, intP(DefaultStepLimit), false)
+	sameRev := MergeSteps(slices.Clone(replaced), []protocol.SessionEvent{e2r2}, new(DefaultStepLimit), false)
 	if sameRev[len(sameRev)-1].Revision != 2 {
 		t.Fatalf("sameRev mismatch")
 	}
 	e2r1 := mkStep(2, protocol.SessionEventTypeAssistantMessage)
 	e2r1.Revision = 1
-	stale := MergeSteps(slices.Clone(replaced), []protocol.SessionEvent{e2r1}, intP(DefaultStepLimit), false)
+	stale := MergeSteps(slices.Clone(replaced), []protocol.SessionEvent{e2r1}, new(DefaultStepLimit), false)
 	if stale[len(stale)-1].Revision != 2 {
 		t.Fatalf("stale overwrote rev 2")
 	}
 
-	withThree := MergeSteps(replaced, []protocol.SessionEvent{mkStep(3, protocol.SessionEventTypeAssistantMessage)}, intP(DefaultStepLimit), false)
-	withMid := MergeSteps(withThree, []protocol.SessionEvent{mkStep(0, protocol.SessionEventTypeUserMessage)}, intP(DefaultStepLimit), false)
+	withThree := MergeSteps(replaced, []protocol.SessionEvent{mkStep(3, protocol.SessionEventTypeAssistantMessage)}, new(DefaultStepLimit), false)
+	withMid := MergeSteps(withThree, []protocol.SessionEvent{mkStep(0, protocol.SessionEventTypeUserMessage)}, new(DefaultStepLimit), false)
 	if len(withMid) != 4 || withMid[0].Seq != 0 || withMid[3].Seq != 3 {
 		t.Fatalf("withMid = %+v", withMid)
 	}
 
 	var log []protocol.SessionEvent
 	for i := int64(1); i <= 260; i++ {
-		log = MergeSteps(log, []protocol.SessionEvent{mkStep(i, protocol.SessionEventTypeToolCall)}, intP(DefaultStepLimit), false)
+		log = MergeSteps(log, []protocol.SessionEvent{mkStep(i, protocol.SessionEventTypeToolCall)}, new(DefaultStepLimit), false)
 	}
 	if len(log) != DefaultStepLimit || log[0].Seq != 21 || log[len(log)-1].Seq != 260 {
 		t.Fatalf("eviction len=%d first=%d last=%d", len(log), log[0].Seq, log[len(log)-1].Seq)
@@ -426,21 +435,21 @@ func TestMergeSteps(t *testing.T) {
 }
 
 func TestSubagentGroupsAndNestedSubagents(t *testing.T) {
-	task := mkToolCall(2, nil, strP("Task"), strP(`{"description":"Find callers","prompt":"List every caller of foo()","subagent_type":"Explore"}`), boolP(true), nil)
-	task.Output = strP("Found 3 callers.")
+	task := mkToolCall(2, nil, new("Task"), new(`{"description":"Find callers","prompt":"List every caller of foo()","subagent_type":"Explore"}`), new(true), nil)
+	task.Output = new("Found 3 callers.")
 	u1 := mkStep(1, protocol.SessionEventTypeUserMessage)
 	u1.Text = "find foo"
 	t4 := mkStep(4, protocol.SessionEventTypeAssistantThinking)
 	t4.Text = "looking"
-	t4.Under = i64P(2)
+	t4.Under = new(int64(2))
 	m6 := mkStep(6, protocol.SessionEventTypeAssistantMessage)
 	m6.Text = "3 callers"
 	steps := []protocol.SessionEvent{
 		u1,
 		task,
-		mkToolCall(3, actP(protocol.ToolActionSearch), strP("Grep"), strP(`{"pattern":"foo\\(","path":"src"}`), nil, i64P(2)),
+		mkToolCall(3, new(protocol.ToolActionSearch), new("Grep"), new(`{"pattern":"foo\\(","path":"src"}`), nil, new(int64(2))),
 		t4,
-		mkToolCall(5, actP(protocol.ToolActionReadFile), strP("Read"), strP(`{"file_path":"src/a.rs"}`), nil, i64P(2)),
+		mkToolCall(5, new(protocol.ToolActionReadFile), new("Read"), new(`{"file_path":"src/a.rs"}`), nil, new(int64(2))),
 		m6,
 	}
 	items := GroupChatSteps(steps)
@@ -460,10 +469,10 @@ func TestSubagentGroupsAndNestedSubagents(t *testing.T) {
 	}
 
 	nested := []protocol.SessionEvent{
-		mkToolCall(1, nil, strP("Task"), strP(`{"description":"outer","prompt":"p"}`), nil, nil),
-		mkToolCall(2, nil, strP("Task"), strP(`{"description":"inner","prompt":"q"}`), nil, i64P(1)),
-		mkToolCall(3, nil, strP("Read"), strP(`{"file_path":"a"}`), nil, i64P(2)),
-		mkToolCall(4, nil, strP("Read"), strP(`{"file_path":"b"}`), nil, i64P(-1)),
+		mkToolCall(1, nil, new("Task"), new(`{"description":"outer","prompt":"p"}`), nil, nil),
+		mkToolCall(2, nil, new("Task"), new(`{"description":"inner","prompt":"q"}`), nil, new(int64(1))),
+		mkToolCall(3, nil, new("Read"), new(`{"file_path":"a"}`), nil, new(int64(2))),
+		mkToolCall(4, nil, new("Read"), new(`{"file_path":"b"}`), nil, new(int64(-1))),
 	}
 	nItems := GroupChatSteps(nested)
 	if len(nItems) != 2 || nItems[0].Kind != protocol.ChatFeedItemKindSubagent || len(nItems[0].Subagent.Steps) != 2 ||
@@ -473,8 +482,8 @@ func TestSubagentGroupsAndNestedSubagents(t *testing.T) {
 }
 
 func TestPascalCaseReadAndSummarizeToolStep(t *testing.T) {
-	ev := mkToolCall(9, actP(protocol.ToolActionReadFile), strP("read_file"),
-		strP(`{"EndLine":120,"Path":"/Users/lucasay/orca/projects/vibevalley/scripts/release/regression.ts","StartLine":1,"kind":"read"}`), boolP(true), nil)
+	ev := mkToolCall(9, new(protocol.ToolActionReadFile), new("read_file"),
+		new(`{"EndLine":120,"Path":"/Users/lucasay/orca/projects/vibevalley/scripts/release/regression.ts","StartLine":1,"kind":"read"}`), new(true), nil)
 	entry := chatToolEntry(&ev)
 	if entry.Target == nil || entry.Target.Path != "/Users/lucasay/orca/projects/vibevalley/scripts/release/regression.ts" ||
 		entry.Target.Line == nil || *entry.Target.Line != 1 || entry.Target.CanDiff {
@@ -502,28 +511,28 @@ func TestPascalCaseReadAndSummarizeToolStep(t *testing.T) {
 		}
 	}
 
-	read := mkToolCall(1, actP(protocol.ToolActionReadFile), strP("File"),
-		strP(`{"kind":"read","Path":"/Users/me/work/repo/crates/server/src/gateway.rs","StartLine":1,"EndLine":80}`), boolP(true), nil)
-	read.Output = strP("Showing lines 1-80 of 420\n1: fn main() {}")
+	read := mkToolCall(1, new(protocol.ToolActionReadFile), new("File"),
+		new(`{"kind":"read","Path":"/Users/me/work/repo/crates/server/src/gateway.rs","StartLine":1,"EndLine":80}`), new(true), nil)
+	read.Output = new("Showing lines 1-80 of 420\n1: fn main() {}")
 	assertSum(read, "read", "server/src/gateway.rs:1-80", "80 lines (of 420)")
 
-	edit := mkToolCall(2, actP(protocol.ToolActionEditFile), strP("Edit"),
-		strP(`{"file_path":"apps/mac/ui/ChatComposer.tsx","old_string":"a\nb","new_string":"a\nc\nd"}`), boolP(true), nil)
+	edit := mkToolCall(2, new(protocol.ToolActionEditFile), new("Edit"),
+		new(`{"file_path":"apps/mac/ui/ChatComposer.tsx","old_string":"a\nb","new_string":"a\nc\nd"}`), new(true), nil)
 	assertSum(edit, "edit", "apps/mac/ui/ChatComposer.tsx", "+2 -1")
 
-	grep := mkToolCall(3, actP(protocol.ToolActionSearch), strP("Grep"),
-		strP(`{"pattern":"pub fn deferred","path":"apps/mac/src"}`), boolP(true), nil)
-	grep.Output = strP("apps/mac/src/a.rs:12:pub fn deferred()\napps/mac/src/b.rs:44:pub fn deferred()\napps/mac/src/a.rs:90:pub fn deferred()")
+	grep := mkToolCall(3, new(protocol.ToolActionSearch), new("Grep"),
+		new(`{"pattern":"pub fn deferred","path":"apps/mac/src"}`), new(true), nil)
+	grep.Output = new("apps/mac/src/a.rs:12:pub fn deferred()\napps/mac/src/b.rs:44:pub fn deferred()\napps/mac/src/a.rs:90:pub fn deferred()")
 	assertSum(grep, "grep", "pub fn deferred in apps/mac/src", "3 matches · 2 files")
 
-	bash := mkToolCall(4, actP(protocol.ToolActionRunCommand), strP("Bash"),
-		strP(`{"command":"cargo test -p v-component"}`), boolP(true), nil)
-	bash.Output = strP("running 35 tests\ntest result: ok. 35 passed; 0 failed")
+	bash := mkToolCall(4, new(protocol.ToolActionRunCommand), new("Bash"),
+		new(`{"command":"cargo test -p v-component"}`), new(true), nil)
+	bash.Output = new("running 35 tests\ntest result: ok. 35 passed; 0 failed")
 	assertSum(bash, "bash", "cargo test -p v-component", "test result: ok. 35 passed; 0 failed")
 
-	mcp := mkToolCall(5, actP(protocol.ToolActionMcp), strP("mcp_vibevalley_issue_get"),
-		strP(`{"id":"#447"}`), boolP(true), nil)
-	mcp.Output = strP(`{"id":"iss-447","number":447}`)
+	mcp := mkToolCall(5, new(protocol.ToolActionMcp), new("mcp_vibevalley_issue_get"),
+		new(`{"id":"#447"}`), new(true), nil)
+	mcp.Output = new(`{"id":"iss-447","number":447}`)
 	assertSum(mcp, "vibevalley_issue_get", "#447", "ok · 29 B")
 }
 
@@ -541,7 +550,7 @@ func plainTermLines(lines []protocol.TerminalLine) []string {
 
 func TestToolPreviewEditsAndMultiHunkDiff(t *testing.T) {
 	input := `{"file_path":"/repo/src/lib.rs","old_string":"fn a() {\n    1\n}","new_string":"fn a() {\n    2\n}","replace_all":false}`
-	p := ToolPreview(strP("Edit"), strP(input), nil, nil)
+	p := ToolPreview(new("Edit"), new(input), nil, nil)
 	if p == nil || p.Kind != protocol.ToolPreviewKindEdit || p.Edit == nil {
 		t.Fatalf("expected edit preview, got %+v", p)
 	}
@@ -551,7 +560,7 @@ func TestToolPreviewEditsAndMultiHunkDiff(t *testing.T) {
 	}
 
 	multi := `{"file_path":"src/a.ts","edits":[{"old_string":"const a = 1;","new_string":"const a = 2;"},{"old_string":"b()","new_string":"b();\nc();","replace_all":true}]}`
-	mp := ToolPreview(strP("MultiEdit"), strP(multi), nil, nil)
+	mp := ToolPreview(new("MultiEdit"), new(multi), nil, nil)
 	if mp == nil || mp.Kind != protocol.ToolPreviewKindEdit || mp.Edit.Added != 3 || mp.Edit.Removed != 2 {
 		t.Fatalf("multi = %+v", mp)
 	}
@@ -574,7 +583,7 @@ func TestToolPreviewEditsAndMultiHunkDiff(t *testing.T) {
 	}
 
 	writeIn := `{"file_path":"notes/todo.md","content":"# Todo\n\n- one\n"}`
-	wp := ToolPreview(strP("Write"), strP(writeIn), nil, nil)
+	wp := ToolPreview(new("Write"), new(writeIn), nil, nil)
 	wantWritePatch := "--- /dev/null\n+++ b/notes/todo.md\n@@ -0,0 +1,3 @@\n+# Todo\n+\n+- one\n"
 	if wp == nil || wp.Kind != protocol.ToolPreviewKindEdit || wp.Edit.Added != 3 || wp.Edit.Removed != 0 || !wp.Edit.Created || wp.Edit.Patch != wantWritePatch {
 		t.Fatalf("write = %+v", wp)
@@ -584,7 +593,7 @@ func TestToolPreviewEditsAndMultiHunkDiff(t *testing.T) {
 func TestToolPreviewCommandsAndTerminalLines(t *testing.T) {
 	input := `{"command":"cargo test -p demo","description":"Run tests","timeout":120000}`
 	output := "\x1b[1m\x1b[32m   Compiling\x1b[0m demo v0.1.0\n\x1b[31merror\x1b[0m: test failed\nExit code 101"
-	p := ToolPreview(strP("Bash"), strP(input), strP(output), boolP(false))
+	p := ToolPreview(new("Bash"), new(input), new(output), new(false))
 	if p == nil || p.Kind != protocol.ToolPreviewKindCommand || p.Command == nil {
 		t.Fatalf("expected command preview")
 	}
@@ -604,16 +613,16 @@ func TestToolPreviewCommandsAndTerminalLines(t *testing.T) {
 		t.Fatalf("line1 spans = %+v", c.Output[1].Spans)
 	}
 
-	p2 := ToolPreview(strP("Bash"), strP(`{"command":"npm install"}`), strP("10%\r50%\r100%\ndone\n\n"), boolP(true))
+	p2 := ToolPreview(new("Bash"), new(`{"command":"npm install"}`), new("10%\r50%\r100%\ndone\n\n"), new(true))
 	if p2.Command.ExitCode == nil || *p2.Command.ExitCode != 0 || !reflect.DeepEqual(plainTermLines(p2.Command.Output), []string{"100%", "done"}) {
 		t.Fatalf("p2 = %+v", p2.Command)
 	}
 
-	bg := ToolPreview(strP("Bash"), strP(`{"command":"npm run dev","run_in_background":true}`), strP("Command running in background with ID: bash_3"), boolP(true))
+	bg := ToolPreview(new("Bash"), new(`{"command":"npm run dev","run_in_background":true}`), new("Command running in background with ID: bash_3"), new(true))
 	if !bg.Command.Background || bg.Command.Shell == nil || *bg.Command.Shell != "bash_3" || bg.Command.ExitCode != nil {
 		t.Fatalf("bg = %+v", bg.Command)
 	}
-	sh := ToolPreview(strP("BashOutput"), strP(`{"bash_id":"bash_3"}`), strP("ready on :3000"), boolP(true))
+	sh := ToolPreview(new("BashOutput"), new(`{"bash_id":"bash_3"}`), new("ready on :3000"), new(true))
 	if sh.Command.Shell == nil || *sh.Command.Shell != "bash_3" || sh.Command.Command != "" {
 		t.Fatalf("sh = %+v", sh.Command)
 	}
@@ -633,7 +642,7 @@ func TestToolPreviewCommandsAndTerminalLines(t *testing.T) {
 	}
 
 	var longBuf strings.Builder
-	for i := 0; i < 450; i++ {
+	for i := range 450 {
 		longBuf.WriteString(fmt.Sprintf("line %d\n", i))
 	}
 	lLines, hidden := TerminalLines(longBuf.String(), CommandOutputLines)
@@ -643,41 +652,41 @@ func TestToolPreviewCommandsAndTerminalLines(t *testing.T) {
 }
 
 func TestToolPreviewPlansWebMcpPermissionsAndCodePrep(t *testing.T) {
-	planIn := strP(`{"plan":"# Plan\n\n1. Write hello.txt","planFilePath":"/x.md"}`)
-	if w := ToolPreview(strP("ExitPlanMode"), planIn, nil, nil); w == nil || w.Plan.Outcome != protocol.PlanOutcomeWaiting {
+	planIn := new(`{"plan":"# Plan\n\n1. Write hello.txt","planFilePath":"/x.md"}`)
+	if w := ToolPreview(new("ExitPlanMode"), planIn, nil, nil); w == nil || w.Plan.Outcome != protocol.PlanOutcomeWaiting {
 		t.Fatalf("waiting plan = %+v", w)
 	}
-	if a := ToolPreview(strP("ExitPlanMode"), planIn, strP("User has approved your plan."), boolP(true)); a == nil || a.Plan.Outcome != protocol.PlanOutcomeApproved || a.Plan.Feedback != nil {
+	if a := ToolPreview(new("ExitPlanMode"), planIn, new("User has approved your plan."), new(true)); a == nil || a.Plan.Outcome != protocol.PlanOutcomeApproved || a.Plan.Feedback != nil {
 		t.Fatalf("approved plan = %+v", a)
 	}
-	kept := ToolPreview(strP("ExitPlanMode"), planIn, strP("Error: also add bye.txt"), boolP(false))
+	kept := ToolPreview(new("ExitPlanMode"), planIn, new("Error: also add bye.txt"), new(false))
 	if kept == nil || kept.Plan.Outcome != protocol.PlanOutcomeKeptPlanning || kept.Plan.Feedback == nil || *kept.Plan.Feedback != "also add bye.txt" {
 		t.Fatalf("kept plan = %+v", kept)
 	}
 
-	fetched := ToolPreview(strP("WebFetch"), strP(`{"url":"https://example.com","prompt":"title?"}`), strP("Example Domain\n"), boolP(true))
+	fetched := ToolPreview(new("WebFetch"), new(`{"url":"https://example.com","prompt":"title?"}`), new("Example Domain\n"), new(true))
 	if fetched == nil || fetched.Kind != protocol.ToolPreviewKindWeb || fetched.Web.Url == nil || *fetched.Web.Url != "https://example.com" ||
 		fetched.Web.Excerpt == nil || *fetched.Web.Excerpt != "Example Domain" {
 		t.Fatalf("fetched = %+v", fetched)
 	}
-	mcp := ToolPreview(strP("mcp__vibevalley__vv_issue_get"), strP(`{"id":"263"}`), nil, nil)
+	mcp := ToolPreview(new("mcp__vibevalley__vv_issue_get"), new(`{"id":"263"}`), nil, nil)
 	if mcp == nil || mcp.Kind != protocol.ToolPreviewKindMcp || mcp.Mcp.Server != "vibevalley" || mcp.Mcp.Tool != "vv_issue_get" || len(mcp.Mcp.Fields) != 1 {
 		t.Fatalf("mcp = %+v", mcp)
 	}
-	if ToolPreview(strP("Grep"), strP(`{"pattern":"x"}`), nil, nil) != nil {
+	if ToolPreview(new("Grep"), new(`{"pattern":"x"}`), nil, nil) != nil {
 		t.Fatalf("expected nil for Grep")
 	}
 
-	if perm := PermissionPreview("Read", strP(`{"file_path":"/etc/hosts","offset":10}`)); perm == nil || perm.Kind != protocol.ToolPreviewKindRead ||
+	if perm := PermissionPreview("Read", new(`{"file_path":"/etc/hosts","offset":10}`)); perm == nil || perm.Kind != protocol.ToolPreviewKindRead ||
 		perm.Read.Path != "/etc/hosts" || perm.Read.Line == nil || *perm.Read.Line != 10 {
 		t.Fatalf("read perm = %+v", perm)
 	}
-	webPerm := PermissionPreview("WebFetch", strP(`{"url":"https://example.com","prompt":"summarize"}`))
+	webPerm := PermissionPreview("WebFetch", new(`{"url":"https://example.com","prompt":"summarize"}`))
 	if webPerm == nil || webPerm.Kind != protocol.ToolPreviewKindFields || len(webPerm.Fields.Fields) != 2 ||
 		webPerm.Fields.Fields[0].Key != "prompt" || webPerm.Fields.Fields[1].Key != "url" {
 		t.Fatalf("web perm = %+v", webPerm)
 	}
-	if PermissionPreview("WebFetch", strP("not json")) != nil {
+	if PermissionPreview("WebFetch", new("not json")) != nil {
 		t.Fatalf("expected nil for non-json perm")
 	}
 
@@ -775,7 +784,7 @@ func watchArriving(rng *testLCG, nextSeq *int64, kept []protocol.SessionEvent) p
 		again.Revision++
 		again.Text = fmt.Sprintf("%d.%d", again.Seq, again.Revision)
 		if again.Type == protocol.SessionEventTypeToolCall {
-			again.Input = strP(fmt.Sprintf(`{"command":"echo %d"}`, again.Revision))
+			again.Input = new(fmt.Sprintf(`{"command":"echo %d"}`, again.Revision))
 		}
 		return again
 	}
@@ -788,15 +797,15 @@ func watchArriving(rng *testLCG, nextSeq *int64, kept []protocol.SessionEvent) p
 	typ := watchTestTypes[int(rng.below(uint64(len(watchTestTypes))))]
 	e := watchTestEvent(seq, 1, typ)
 	if e.Type == protocol.SessionEventTypeToolResult {
-		for i := len(kept) - 1; i >= 0; i-- {
-			if kept[i].Type == protocol.SessionEventTypeToolCall {
-				c := kept[i].Seq
+		for _, k := range slices.Backward(kept) {
+			if k.Type == protocol.SessionEventTypeToolCall {
+				c := k.Seq
 				e.Call = &c
 				break
 			}
 		}
-		e.Output = strP(fmt.Sprintf("out %d", seq))
-		e.Ok = boolP(rng.below(2) == 0)
+		e.Output = new(fmt.Sprintf("out %d", seq))
+		e.Ok = new(rng.below(2) == 0)
 	}
 	if rng.below(4) == 0 && e.Type == protocol.SessionEventTypeLlmUsage {
 		e.Tokens = &protocol.EventTokens{
@@ -814,7 +823,7 @@ func watchArrivingWithSubagents(rng *testLCG, nextSeq *int64, kept []protocol.Se
 		return e
 	}
 	if e.Type == protocol.SessionEventTypeToolCall && rng.below(3) == 0 {
-		e.Tool = strP("Task")
+		e.Tool = new("Task")
 	}
 	var calls []int64
 	for i := range kept {
@@ -830,19 +839,19 @@ func watchArrivingWithSubagents(rng *testLCG, nextSeq *int64, kept []protocol.Se
 }
 
 func TestChatWatchFoldMatchesFullProjection(t *testing.T) {
-	for seed := uint64(0); seed < 200; seed++ {
+	for seed := range uint64(200) {
 		rng := testLCG{state: seed}
 		limit := 8 + int(rng.below(30))
 		nextSeq := int64(1)
 		var kept []protocol.SessionEvent
 		initN := int(rng.below(12))
-		for i := 0; i < initN; i++ {
+		for range initN {
 			e := watchArriving(&rng, &nextSeq, kept)
 			kept = MergeSteps(kept, []protocol.SessionEvent{e}, &limit, true)
 		}
 		watch := NewChatWatch(kept, nil, limit, 200_000)
 		client := cloneProjection(watch.Projection())
-		for step := 0; step < 60; step++ {
+		for step := range 60 {
 			e := watchArriving(&rng, &nextSeq, kept)
 			kept = MergeSteps(kept, []protocol.SessionEvent{e}, &limit, true)
 			delta := watch.Apply(&e, nil)
@@ -867,19 +876,19 @@ func TestChatWatchFoldMatchesFullProjection(t *testing.T) {
 }
 
 func TestChatWatchFoldWithSubagentGroups(t *testing.T) {
-	for seed := uint64(0); seed < 1500; seed++ {
+	for seed := range uint64(1500) {
 		rng := testLCG{state: seed}
 		limit := 8 + int(rng.below(30))
 		nextSeq := int64(1)
 		var kept []protocol.SessionEvent
 		initN := int(rng.below(12))
-		for i := 0; i < initN; i++ {
+		for range initN {
 			e := watchArrivingWithSubagents(&rng, &nextSeq, kept)
 			kept = MergeSteps(kept, []protocol.SessionEvent{e}, &limit, true)
 		}
 		watch := NewChatWatch(kept, nil, limit, 200_000)
 		client := cloneProjection(watch.Projection())
-		for step := 0; step < 60; step++ {
+		for step := range 60 {
 			e := watchArrivingWithSubagents(&rng, &nextSeq, kept)
 			kept = MergeSteps(kept, []protocol.SessionEvent{e}, &limit, true)
 			ApplyChatDelta(&client, watch.Apply(&e, nil))
@@ -901,8 +910,8 @@ func TestChatWatchResultMovedAndAppendedTail(t *testing.T) {
 	res := func(seq, to int64) protocol.SessionEvent {
 		e := watchTestEvent(seq, 1, protocol.SessionEventTypeToolResult)
 		e.Call = &to
-		e.Output = strP("out")
-		e.Ok = boolP(true)
+		e.Output = new("out")
+		e.Ok = new(true)
 		return e
 	}
 	watch := NewChatWatch([]protocol.SessionEvent{call(1), call(2), res(3, 1)}, nil, 240, 200_000)
@@ -915,7 +924,7 @@ func TestChatWatchResultMovedAndAppendedTail(t *testing.T) {
 	}
 
 	events := make([]protocol.SessionEvent, 50)
-	for i := 0; i < 50; i++ {
+	for i := range 50 {
 		events[i] = watchTestEvent(int64(i+1), 1, protocol.SessionEventTypeAssistantMessage)
 	}
 	w2 := NewChatWatch(events, nil, 240, 200_000)
@@ -959,14 +968,14 @@ func TestGoldenChatWatchParity(t *testing.T) {
 	nextSeq := int64(1)
 	var kept []protocol.SessionEvent
 	lim := 240
-	for i := 0; i < 6; i++ {
+	for range 6 {
 		e := watchArriving(&rng, &nextSeq, kept)
 		kept = MergeSteps(kept, []protocol.SessionEvent{e}, &lim, true)
 	}
 	watch := NewChatWatch(kept, nil, 240, 200_000)
 	snapshot := cloneProjection(watch.Projection())
 	deltas := make([]protocol.ChatProjectionDelta, 0, 40)
-	for i := 0; i < 40; i++ {
+	for range 40 {
 		e := watchArriving(&rng, &nextSeq, kept)
 		kept = MergeSteps(kept, []protocol.SessionEvent{e}, &lim, true)
 		deltas = append(deltas, watch.Apply(&e, nil))
@@ -1000,7 +1009,7 @@ func TestGoldenSessionEventsParity(t *testing.T) {
 	}
 
 	// Merge through MergeSteps (the fixture includes seq 1 rev 2 at the end overriding seq 1 rev 1).
-	merged := MergeSteps(nil, events, intP(DefaultStepLimit), true)
+	merged := MergeSteps(nil, events, new(DefaultStepLimit), true)
 	if merged[0].Seq != 1 || merged[0].Revision != 2 || merged[0].Type != protocol.SessionEventTypeRunError {
 		t.Fatalf("expected seq 1 rev 2 run/error after merge, got %+v", merged[0])
 	}
@@ -1010,7 +1019,7 @@ func TestGoldenSessionEventsParity(t *testing.T) {
 	client := cloneProjection(watch.Projection())
 	var acc []protocol.SessionEvent
 	for i := range events {
-		acc = MergeSteps(acc, events[i:i+1], intP(DefaultStepLimit), true)
+		acc = MergeSteps(acc, events[i:i+1], new(DefaultStepLimit), true)
 		delta := watch.Apply(&events[i], nil)
 		ApplyChatDelta(&client, delta)
 		truth := ProjectChatSession(acc, nil, 200_000)

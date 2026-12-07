@@ -152,10 +152,7 @@ func RoutePath(route []float64, curve string, startTrim, endTrim float64, startR
 		return linear || aligned(i)
 	}
 	unit := func(i, j int, axis float64) (float64, float64) {
-		m := i
-		if j > m {
-			m = j
-		}
+		m := max(j, i)
 		if !straight(m) {
 			if axis == 0 {
 				return 0, signOrOne(ys[j] - ys[i])
@@ -438,10 +435,7 @@ func sampleTokens(tokens []float64) []float64 {
 		cmd := byte(tokens[i])
 		count := int(tokens[i+1])
 		s := i + 2
-		e := s + count
-		if e > len(tokens) {
-			e = len(tokens)
-		}
+		e := min(s+count, len(tokens))
 		i = e
 		switch cmd {
 		case 'H', 'V':

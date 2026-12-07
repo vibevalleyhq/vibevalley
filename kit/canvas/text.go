@@ -75,12 +75,12 @@ func SimplifyMarkdownInline(input string) string {
 		}
 		out.WriteString(rest[:openBracket])
 		afterOpen := rest[openBracket+1:]
-		if closeBracket := strings.Index(afterOpen, "]("); closeBracket >= 0 {
-			label := afterOpen[:closeBracket]
-			afterMid := afterOpen[closeBracket+2:]
-			if closeParen := strings.IndexByte(afterMid, ')'); closeParen >= 0 {
+		if before, after, ok := strings.Cut(afterOpen, "]("); ok {
+			label := before
+			afterMid := after
+			if _, after, ok := strings.Cut(afterMid, ")"); ok {
 				out.WriteString(label)
-				rest = afterMid[closeParen+1:]
+				rest = after
 				continue
 			}
 		}

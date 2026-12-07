@@ -65,10 +65,7 @@ func (r *CaptureRing) Write(src []byte) {
 	}
 	if r.length+n > capBytes {
 		overflow := (r.length + n) - capBytes
-		drop := ((overflow + r.frameBytes - 1) / r.frameBytes) * r.frameBytes
-		if drop > r.length {
-			drop = r.length
-		}
+		drop := min(((overflow+r.frameBytes-1)/r.frameBytes)*r.frameBytes, r.length)
 		r.head = (r.head + drop) % capBytes
 		r.length -= drop
 		r.droppedBytes += uint64(drop)
@@ -93,10 +90,7 @@ func (r *CaptureRing) ReadAligned(dst []byte) int {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 
-	n := len(dst)
-	if n > r.length {
-		n = r.length
-	}
+	n := min(len(dst), r.length)
 	n -= n % r.frameBytes
 	if n <= 0 {
 		return 0

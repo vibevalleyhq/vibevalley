@@ -730,14 +730,14 @@ func (s *acpShared) readSubagent(ctx context.Context, threadID string, _ *string
 	lastMessage := func(convID string) (*string, *core.SubagentStatus) {
 		steps := s.readChildTranscript(convID, 5)
 		var msg *string
-		for i := len(steps) - 1; i >= 0; i-- {
-			if steps[i].Error != nil {
-				v := *steps[i].Error
+		for _, step := range slices.Backward(steps) {
+			if step.Error != nil {
+				v := *step.Error
 				msg = &v
 				break
 			}
-			if steps[i].Content != nil {
-				v := *steps[i].Content
+			if step.Content != nil {
+				v := *step.Content
 				msg = &v
 				break
 			}

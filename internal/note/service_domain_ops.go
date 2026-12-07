@@ -3,6 +3,7 @@ package note
 import (
 	"context"
 	"fmt"
+	"maps"
 	"strings"
 	"unicode/utf8"
 
@@ -81,9 +82,7 @@ func (m *NoteManager) DocApplyOps(ctx context.Context, maker Maker, req protocol
 	}
 
 	freshDisk := make(map[string][]byte, len(diskFiles)+1)
-	for k, v := range diskFiles {
-		freshDisk[k] = v
-	}
+	maps.Copy(freshDisk, diskFiles)
 	freshDisk[DocFilePath] = []byte(encoded)
 
 	at := m.host.Now()
@@ -334,9 +333,7 @@ func (m *NoteManager) commitCanvasBoard(
 		return 0, err
 	}
 	freshDisk := make(map[string][]byte, len(diskFiles)+1)
-	for k, v := range diskFiles {
-		freshDisk[k] = v
-	}
+	maps.Copy(freshDisk, diskFiles)
 	freshDisk[BoardFilePath] = []byte(encoded)
 	at := m.host.Now()
 	meta := CommitMetaForMaker(maker, summary, at)
@@ -431,9 +428,7 @@ func (m *NoteManager) UpsertAnnotation(ctx context.Context, maker Maker, req pro
 		return protocol.NoteAnnotationMutationResult{}, err
 	}
 	freshDisk := make(map[string][]byte, len(diskFiles)+1)
-	for k, v := range diskFiles {
-		freshDisk[k] = v
-	}
+	maps.Copy(freshDisk, diskFiles)
 	freshDisk[targetPath] = []byte(encoded)
 
 	summary := "Upsert annotation"

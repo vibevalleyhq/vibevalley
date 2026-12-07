@@ -81,7 +81,7 @@ func palettePolicyRepo(policy protocol.ExecutionPolicy) *string {
 }
 
 func paletteSingleLineFirst(raw string) string {
-	for _, line := range strings.Split(raw, "\n") {
+	for line := range strings.SplitSeq(raw, "\n") {
 		line = strings.TrimSpace(strings.TrimSuffix(line, "\r"))
 		if line != "" {
 			return line

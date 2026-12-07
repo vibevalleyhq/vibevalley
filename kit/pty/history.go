@@ -245,12 +245,12 @@ func applyPtyHistoryEnv(cmd *CommandBuilder, env []EnvVar) bool {
 // and points ZDOTDIR and VV_SHIM_ZDOTDIR at shimDir.
 func ApplyZdotdirForwarding(target hooks.EnvTarget, env []EnvVar, shimDir string) {
 	var explicitOrig, explicitZdot string
-	for i := len(env) - 1; i >= 0; i-- {
-		if explicitOrig == "" && env[i].Key == EnvOrigZdotdir {
-			explicitOrig = env[i].Value
+	for _, e := range slices.Backward(env) {
+		if explicitOrig == "" && e.Key == EnvOrigZdotdir {
+			explicitOrig = e.Value
 		}
-		if explicitZdot == "" && env[i].Key == "ZDOTDIR" {
-			explicitZdot = env[i].Value
+		if explicitZdot == "" && e.Key == "ZDOTDIR" {
+			explicitZdot = e.Value
 		}
 	}
 

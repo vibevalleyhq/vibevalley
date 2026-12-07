@@ -83,10 +83,7 @@ func InterpolateRamp(stops []RGB, t float64) RGB {
 	}
 	clamped := clampFloat(t, 0.0, 1.0)
 	scaled := clamped * float64(len(stops)-1)
-	idx := int(math.Floor(scaled))
-	if idx > len(stops)-2 {
-		idx = len(stops) - 2
-	}
+	idx := min(int(math.Floor(scaled)), len(stops)-2)
 	localT := scaled - float64(idx)
 	return stops[idx].Lerp(stops[idx+1], localT)
 }

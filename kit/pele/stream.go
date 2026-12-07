@@ -1,5 +1,7 @@
 package pele
 
+import "slices"
+
 import "strings"
 
 // StreamingMermaidPrefix is a repaired Mermaid prefix ready for progressive streaming layout.
@@ -29,11 +31,11 @@ const (
 
 // RepairStreamingPrefix repairs a streaming Mermaid source prefix up to the last complete `\n`-terminated line.
 func RepairStreamingPrefix(source string) (StreamingMermaidPrefix, bool) {
-	lastNL := strings.LastIndexByte(source, '\n')
-	if lastNL < 0 {
+	before, _, ok0 := strings.CutLast(source, "\n")
+	if !ok0 {
 		return StreamingMermaidPrefix{}, false
 	}
-	complete := source[:lastNL]
+	complete := before
 	rawLines := strings.Split(strings.ReplaceAll(complete, "\r\n", "\n"), "\n")
 
 	for len(rawLines) > 0 && isStreamBlankOrComment(rawLines[len(rawLines)-1]) {
@@ -73,7 +75,7 @@ func RepairStreamingPrefix(source string) (StreamingMermaidPrefix, bool) {
 	}
 
 	keptEnd := len(rawLines)
-	for round := 0; round < 3; round++ {
+	for range 3 {
 		for keptEnd > bodyStart+1 && isStreamBlankOrComment(rawLines[keptEnd-1]) {
 			keptEnd--
 		}
@@ -117,9 +119,9 @@ func RepairStreamingPrefix(source string) (StreamingMermaidPrefix, bool) {
 		out.WriteString(line)
 	}
 	syntheticClosures := len(stack)
-	for i := len(stack) - 1; i >= 0; i-- {
+	for _, s := range slices.Backward(stack) {
 		out.WriteByte('\n')
-		if stack[i] == openBlockEnd {
+		if s == openBlockEnd {
 			out.WriteString("end")
 		} else {
 			out.WriteByte('}')
@@ -233,8 +235,8 @@ func lineBraceDelta(trimmed string) (int, int) {
 
 func updateStreamBlockStack(stack []openBlock, trimmed string, family headerFamily) []openBlock {
 	if strings.EqualFold(trimmed, "end") {
-		for i := len(stack) - 1; i >= 0; i-- {
-			if stack[i] == openBlockEnd {
+		for i, s := range slices.Backward(stack) {
+			if s == openBlockEnd {
 				return append(stack[:i], stack[i+1:]...)
 			}
 		}
@@ -251,8 +253,8 @@ func updateStreamBlockStack(stack []openBlock, trimmed string, family headerFami
 			}
 		} else if closes > opens {
 			for k := 0; k < closes-opens; k++ {
-				for i := len(stack) - 1; i >= 0; i-- {
-					if stack[i] == openBlockBrace {
+				for i, s := range slices.Backward(stack) {
+					if s == openBlockBrace {
 						stack = append(stack[:i], stack[i+1:]...)
 						break
 					}

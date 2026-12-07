@@ -98,18 +98,18 @@ func (n *PannerNode) ProcessBlock(
 		}
 		if stereoIn {
 			if p <= 0.0 {
-				for i := 0; i < count; i++ {
+				for i := range count {
 					outL[i] = inL[i] + inR[i]*gl
 					outR[i] = inR[i] * gr
 				}
 			} else {
-				for i := 0; i < count; i++ {
+				for i := range count {
 					outL[i] = inL[i] * gl
 					outR[i] = inR[i] + inL[i]*gr
 				}
 			}
 		} else {
-			for i := 0; i < count; i++ {
+			for i := range count {
 				outL[i] = inL[i] * gl
 				outR[i] = inL[i] * gr
 			}
@@ -122,13 +122,13 @@ func (n *PannerNode) ProcessBlock(
 	}
 	panEval.Render(t0, count, sampleRate, n.scratch[:count])
 	if stereoIn {
-		for i := 0; i < count; i++ {
+		for i := range count {
 			l, r := ApplyPannerStereo(float64(n.scratch[i]), float64(inL[i]), float64(inR[i]))
 			outL[i] = float32(l)
 			outR[i] = float32(r)
 		}
 	} else {
-		for i := 0; i < count; i++ {
+		for i := range count {
 			l, r := ApplyPannerMono(float64(n.scratch[i]), float64(inL[i]))
 			outL[i] = float32(l)
 			outR[i] = float32(r)

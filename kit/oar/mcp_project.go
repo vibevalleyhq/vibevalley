@@ -185,10 +185,10 @@ func resolveGitDir(repoRoot string) (string, bool) {
 	if err != nil {
 		return "", false
 	}
-	for _, line := range strings.Split(string(data), "\n") {
+	for line := range strings.SplitSeq(string(data), "\n") {
 		trimmed := strings.TrimSpace(line)
-		if strings.HasPrefix(trimmed, "gitdir:") {
-			target := strings.TrimSpace(strings.TrimPrefix(trimmed, "gitdir:"))
+		if after, ok := strings.CutPrefix(trimmed, "gitdir:"); ok {
+			target := strings.TrimSpace(after)
 			if !filepath.IsAbs(target) {
 				target = filepath.Join(repoRoot, target)
 			}
@@ -215,7 +215,7 @@ func EnsureGitExclude(repoRoot, relPath string) (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	for _, line := range strings.Split(existing, "\n") {
+	for line := range strings.SplitSeq(existing, "\n") {
 		trimmed := strings.TrimPrefix(strings.TrimSpace(line), "./")
 		if trimmed == normalized || strings.TrimPrefix(trimmed, "/") == normalized {
 			return false, nil

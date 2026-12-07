@@ -57,12 +57,10 @@ func wrapErr(msg string, err error) error {
 	if err == nil {
 		return nil
 	}
-	var existing *DbError
-	if errors.As(err, &existing) {
+	if _, ok := errors.AsType[*DbError](err); ok {
 		return err
 	}
-	var rc *db.RevisionConflictError
-	if errors.As(err, &rc) {
+	if rc, ok := errors.AsType[*db.RevisionConflictError](err); ok {
 		return &DbError{
 			Kind:           DbErrRevisionConflict,
 			ConflictEntity: rc.Table,
@@ -100,8 +98,7 @@ func SchemaMismatch(err error) *db.SchemaMismatchReport {
 	if errors.As(err, &de) && de.SchemaReport != nil {
 		return de.SchemaReport
 	}
-	var rep *db.SchemaMismatchReport
-	if errors.As(err, &rep) {
+	if rep, ok := errors.AsType[*db.SchemaMismatchReport](err); ok {
 		return rep
 	}
 	return nil

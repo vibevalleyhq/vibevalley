@@ -172,10 +172,7 @@ func matchFrontMatter(text string) (*frontMatter, bool) {
 		}
 	}
 	bodyStart := openingEnd + 1
-	searchFrom := bodyStart - 1
-	if searchFrom < 0 {
-		searchFrom = 0
-	}
+	searchFrom := max(bodyStart-1, 0)
 	for searchFrom <= lastFence {
 		rel := strings.Index(text[searchFrom:], needle)
 		if rel < 0 {

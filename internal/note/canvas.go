@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"math"
 	"sort"
 	"strings"
@@ -282,9 +283,7 @@ func ParseCanvasBoard(raw string) (CanvasBoard, error) {
 // EncodeCanvasBoard serializes board into canonical pretty `structure/board.json`.
 func EncodeCanvasBoard(board *CanvasBoard) (string, error) {
 	obj := make(map[string]json.RawMessage, len(board.Extra)+6)
-	for k, v := range board.Extra {
-		obj[k] = v
-	}
+	maps.Copy(obj, board.Extra)
 	ver := board.Version
 	if ver <= 0 {
 		ver = 1
@@ -495,7 +494,7 @@ func stickyStyle(cat protocol.CanvasStickyCategory) (fill string, badge string) 
 }
 
 func scanNonOverlapping(cur CanvasBounds, obstacles []CanvasBounds, margin, startX, maxRowRight float64) (CanvasBounds, bool) {
-	for i := 0; i < 256; i++ {
+	for range 256 {
 		hasBlocker := false
 		blockerRight := 0.0
 		blockerBottom := 0.0
@@ -762,7 +761,7 @@ func AddSticky(doc *CanvasBoard, req protocol.NoteCanvasAddStickyRequest, genera
 		Body:        body,
 		Fill:        fill,
 		StrokeStyle: "solid",
-		Badge:       strPtr(badge),
+		Badge:       new(badge),
 		Align:       "center",
 		Category:    string(cat),
 	}

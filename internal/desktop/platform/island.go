@@ -3,6 +3,7 @@ package platform
 import (
 	"context"
 	"fmt"
+	"maps"
 	"sort"
 	"strings"
 	"sync"
@@ -134,9 +135,7 @@ func (c *IslandController) Settings() protocol.HostIslandSettings {
 	cp := c.settings
 	if len(c.settings.IslandAgentPolicies) > 0 {
 		cp.IslandAgentPolicies = make(map[string]protocol.HostIslandAgentPolicy, len(c.settings.IslandAgentPolicies))
-		for k, v := range c.settings.IslandAgentPolicies {
-			cp.IslandAgentPolicies[k] = v
-		}
+		maps.Copy(cp.IslandAgentPolicies, c.settings.IslandAgentPolicies)
 	}
 	return cp
 }
@@ -159,9 +158,7 @@ func (c *IslandController) UpdateSettings(patch *protocol.HostIslandPayload) pro
 		}
 		if patch.AgentPolicies != nil {
 			next := make(map[string]protocol.HostIslandAgentPolicy, len(*patch.AgentPolicies))
-			for k, v := range *patch.AgentPolicies {
-				next[k] = v
-			}
+			maps.Copy(next, *patch.AgentPolicies)
 			c.settings.IslandAgentPolicies = next
 		}
 	}

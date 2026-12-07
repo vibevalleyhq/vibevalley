@@ -542,11 +542,11 @@ type MediaUnderstandingUsage struct {
 
 // MediaUnderstandingResult holds the model response from image/video understanding.
 type MediaUnderstandingResult struct {
-	Model            string                  `json:"model"`
-	Text             string                  `json:"text"`
+	Model            string                   `json:"model"`
+	Text             string                   `json:"text"`
 	Status           MediaUnderstandingStatus `json:"status"`
-	IncompleteReason *string                 `json:"incompleteReason,omitempty"`
-	Usage            MediaUnderstandingUsage `json:"usage"`
+	IncompleteReason *string                  `json:"incompleteReason,omitempty"`
+	Usage            MediaUnderstandingUsage  `json:"usage"`
 }
 
 // MediaUnderstandingAuthorization captures a 15-minute user upload approval for an orchestrator channel.
@@ -860,8 +860,8 @@ type SpeechStreams interface {
 
 // Stop is a cooperative cancellation token for vendor and download tasks.
 type Stop struct {
-	ctx    context.Context
-	cancel context.CancelFunc
+	ctx     context.Context
+	cancel  context.CancelFunc
 	aborted atomic.Bool
 }
 

@@ -16,16 +16,16 @@ type PanicHandler func(taskName string, recovered any, stack []byte)
 // TaskGroup manages structured goroutines with cooperative context cancellation,
 // panic recovery, periodic tickers, wake signals, and graceful drain on shutdown.
 type TaskGroup struct {
-	ctx        context.Context
-	cancel     context.CancelFunc
-	wg         sync.WaitGroup
-	active     atomic.Int64
-	closed     atomic.Bool
-	mu         sync.Mutex
-	onPanic    PanicHandler
-	wakeSeq    atomic.Uint64
-	wakeMu     sync.Mutex
-	wakeSubs   map[chan uint64]struct{}
+	ctx      context.Context
+	cancel   context.CancelFunc
+	wg       sync.WaitGroup
+	active   atomic.Int64
+	closed   atomic.Bool
+	mu       sync.Mutex
+	onPanic  PanicHandler
+	wakeSeq  atomic.Uint64
+	wakeMu   sync.Mutex
+	wakeSubs map[chan uint64]struct{}
 }
 
 // NewTaskGroup creates a TaskGroup rooted at parent (or context.Background() if nil).

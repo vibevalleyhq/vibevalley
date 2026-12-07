@@ -1,5 +1,7 @@
 package whiteboard
 
+import "slices"
+
 import "math"
 
 // SimplifyStrokePoints applies Ramer-Douglas-Peucker simplification to ink stroke points.
@@ -43,7 +45,7 @@ func BuildInkOutline(points []StrokePoint, baseWidth float32, mode InkMode) []Po
 		c := points[0].Point2()
 		r := size * 0.5
 		out := make([]Point2, 8)
-		for i := 0; i < 8; i++ {
+		for i := range 8 {
 			a := float64(i) * (2.0 * math.Pi) / 8.0
 			out[i] = Point2{X: c.X + math.Cos(a)*r, Y: c.Y + math.Sin(a)*r}
 		}
@@ -54,17 +56,11 @@ func BuildInkOutline(points []StrokePoint, baseWidth float32, mode InkMode) []Po
 	leftPts := make([]Point2, 0, count+2)
 	rightPts := make([]Point2, 0, count+2)
 
-	denom := count - 1
-	if denom < 1 {
-		denom = 1
-	}
+	denom := max(count-1, 1)
 
-	for i := 0; i < count; i++ {
+	for i := range count {
 		p := points[i]
-		prevIdx := i - 1
-		if prevIdx < 0 {
-			prevIdx = 0
-		}
+		prevIdx := max(i-1, 0)
 		nextIdx := i + 1
 		if nextIdx >= count {
 			nextIdx = count - 1
@@ -105,8 +101,8 @@ func BuildInkOutline(points []StrokePoint, baseWidth float32, mode InkMode) []Po
 
 	polygon := make([]Point2, 0, len(leftPts)+len(rightPts))
 	polygon = append(polygon, leftPts...)
-	for i := len(rightPts) - 1; i >= 0; i-- {
-		polygon = append(polygon, rightPts[i])
+	for _, rightPt := range slices.Backward(rightPts) {
+		polygon = append(polygon, rightPt)
 	}
 	return polygon
 }

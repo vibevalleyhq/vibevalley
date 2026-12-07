@@ -148,7 +148,7 @@ func (c *DynamicsCompressor) kAtSlope(desiredSlope float32) float32 {
 	maxK := float32(10000.0)
 	kk := float32(5.0)
 	slopeAt := float32(1.0)
-	for iter := 0; iter < 15; iter++ {
+	for range 15 {
 		if !(x < c.linearThreshold) {
 			dbY := compLinearToDecibels(c.kneeCurve(x, kk))
 			dbY2 := compLinearToDecibels(c.kneeCurve(x2, kk))
@@ -313,7 +313,7 @@ func (c *DynamicsCompressor) ProcessStereoRaw(
 				}
 				preWriteIndex = w
 				if localDetector < 1.0 {
-					for j := 0; j < loopFrames; j++ {
+					for range loopFrames {
 						localDetector += (1.0 - localDetector) * minSatRate
 						if localDetector > 1.0 {
 							localDetector = 1.0
@@ -360,14 +360,14 @@ func (c *DynamicsCompressor) ProcessStereoRaw(
 			}
 		} else {
 			w := preWriteIndex
-			for j := 0; j < loopFrames; j++ {
+			for range loopFrames {
 				c.preDelay[w] = 0.0
 				c.preDelay[compMaxPreDelayFrames+w] = 0.0
 				w = (w + 1) & compMaxPreDelayFramesMask
 			}
 			preWriteIndex = w
 			if localDetector < 1.0 {
-				for j := 0; j < loopFrames; j++ {
+				for range loopFrames {
 					localDetector += (1.0 - localDetector) * minSatRate
 					if localDetector > 1.0 {
 						localDetector = 1.0
@@ -390,12 +390,12 @@ func (c *DynamicsCompressor) ProcessStereoRaw(
 			preReadIndex = r
 		} else {
 			if envLt1 {
-				for j := 0; j < loopFrames; j++ {
+				for j := range loopFrames {
 					localGain += (scaledDesiredGain - localGain) * envelopeRate
 					c.angleScratch[j] = fracPi2F32 * localGain
 				}
 			} else {
-				for j := 0; j < loopFrames; j++ {
+				for j := range loopFrames {
 					localGain = localGain * envelopeRate
 					if localGain > 1.0 {
 						localGain = 1.0
@@ -403,11 +403,11 @@ func (c *DynamicsCompressor) ProcessStereoRaw(
 					c.angleScratch[j] = fracPi2F32 * localGain
 				}
 			}
-			for j := 0; j < loopFrames; j++ {
+			for j := range loopFrames {
 				c.warpScratch[j] = float32(math.Sin(float64(c.angleScratch[j]))) * postGain
 			}
 			r := preReadIndex
-			for j := 0; j < loopFrames; j++ {
+			for j := range loopFrames {
 				g := c.warpScratch[j]
 				outL[startFrame+j] = c.preDelay[r] * g
 				outR[startFrame+j] = c.preDelay[compMaxPreDelayFrames+r] * g

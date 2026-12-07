@@ -31,7 +31,7 @@ var (
 
 func buildWaveEntries(samples []float32) []waveEntry {
 	entries := make([]waveEntry, oscTableSize)
-	for i := 0; i < oscTableSize; i++ {
+	for i := range oscTableSize {
 		s0 := samples[i]
 		next := i + 1
 		if next >= oscTableSize {
@@ -215,7 +215,7 @@ func (s *OscillatorState) Render(oscType OscillatorType, freqHz []float32, sampl
 		tbl = s.tableFor(oscType, harmonics)
 	}
 
-	for i := 0; i < count; i++ {
+	for i := range count {
 		f := float64(freqHz[i])
 		if f >= 0.0 && f < sampleRate {
 			scaled := f * invRateScaled
@@ -375,7 +375,7 @@ func (n *OscillatorNode) ProcessBlock(
 		if okDetune {
 			if constDetune != 0.0 {
 				mult := float32(math.Pow(2.0, constDetune/1200.0))
-				for i := 0; i < count; i++ {
+				for i := range count {
 					n.freqScratch[i] *= mult
 				}
 			}
@@ -384,7 +384,7 @@ func (n *OscillatorNode) ProcessBlock(
 				n.detuneScratch = make([]float32, count)
 			}
 			detuneEval.Render(t0, count, sampleRate, n.detuneScratch[:count])
-			for i := 0; i < count; i++ {
+			for i := range count {
 				det := n.detuneScratch[i]
 				if det != 0.0 {
 					n.freqScratch[i] *= float32(math.Pow(2.0, float64(det)/1200.0))

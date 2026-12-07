@@ -60,9 +60,9 @@ func (c *evalCtx) leaveDepth() {
 }
 
 func (c *evalCtx) lookup(name string) (StateValue, *GenUiError) {
-	for i := len(c.locals) - 1; i >= 0; i-- {
-		if c.locals[i].name == name {
-			return c.locals[i].value.Clone(), nil
+	for _, v := range slices.Backward(c.locals) {
+		if v.name == name {
+			return v.value.Clone(), nil
 		}
 	}
 	if v, ok := c.state.Get(name); ok {

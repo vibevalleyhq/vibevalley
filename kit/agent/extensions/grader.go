@@ -149,8 +149,8 @@ func StripJSONFences(raw string) string {
 	}
 	afterOpen := trimmed[3:]
 	afterLang := afterOpen
-	if idx := strings.IndexByte(afterOpen, '\n'); idx >= 0 {
-		afterLang = afterOpen[idx+1:]
+	if _, after, ok := strings.Cut(afterOpen, "\n"); ok {
+		afterLang = after
 	}
 	body := afterLang
 	if end := strings.LastIndex(afterLang, "```"); end >= 0 {

@@ -94,14 +94,14 @@ func extractPathFromCall(call assistantToolCallPayload) string {
 func parseRenderedFileOps(summary string, ops *FileOps) {
 	const openTag = "<file_ops>"
 	const closeTag = "</file_ops>"
-	start := strings.Index(summary, openTag)
-	if start < 0 {
+	_, after, ok := strings.Cut(summary, openTag)
+	if !ok {
 		return
 	}
-	rest := summary[start+len(openTag):]
+	rest := after
 	body := rest
-	if end := strings.Index(rest, closeTag); end >= 0 {
-		body = rest[:end]
+	if before, _, ok := strings.Cut(rest, closeTag); ok {
+		body = before
 	}
 	const (
 		secNone = iota
@@ -109,7 +109,7 @@ func parseRenderedFileOps(summary string, ops *FileOps) {
 		secModified
 	)
 	section := secNone
-	for _, raw := range strings.Split(body, "\n") {
+	for raw := range strings.SplitSeq(body, "\n") {
 		line := strings.TrimSpace(raw)
 		switch {
 		case line == "read:":

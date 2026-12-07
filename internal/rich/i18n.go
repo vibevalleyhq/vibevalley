@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io/fs"
+	"maps"
 	"math"
 	"os"
 	"path/filepath"
@@ -177,9 +178,7 @@ func WithCatalog(locale string, entries map[string]string) I18nOption {
 		if v.extra[norm] == nil {
 			v.extra[norm] = make(map[string]string, len(entries))
 		}
-		for k, val := range entries {
-			v.extra[norm][k] = val
-		}
+		maps.Copy(v.extra[norm], entries)
 	}
 }
 

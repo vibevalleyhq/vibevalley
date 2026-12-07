@@ -339,7 +339,7 @@ func TestSlowEventSubscriberEvictedWithoutBlockingFastSubscriber(t *testing.T) {
 	slowRx := sc.SubscribeWithCapacity(4)
 	fastRx := sc.SubscribeWithCapacity(64)
 
-	for i := 0; i < 20; i++ {
+	for range 20 {
 		sc.EmitRoot(EventKind{Type: EventTextDelta, Text: "chunk"})
 	}
 

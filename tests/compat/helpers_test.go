@@ -46,16 +46,16 @@ type TableSchema struct {
 }
 
 type SchemaManifest struct {
-	TableCount          int                     `json:"table_count"`
-	BusinessTableCount  int                     `json:"business_table_count"`
-	MechanismTableCount int                     `json:"mechanism_table_count"`
-	DurableTableCount   int                     `json:"durable_table_count"`
-	TotalColumnCount    int                     `json:"total_column_count"`
-	TotalNamedIndexCnt  int                     `json:"total_named_index_count"`
-	FTSTables           []string                `json:"fts_tables"`
-	Triggers            []string                `json:"triggers"`
-	MigrationTables     map[string][]string     `json:"migration_tables"`
-	Tables              map[string]TableSchema  `json:"tables"`
+	TableCount          int                    `json:"table_count"`
+	BusinessTableCount  int                    `json:"business_table_count"`
+	MechanismTableCount int                    `json:"mechanism_table_count"`
+	DurableTableCount   int                    `json:"durable_table_count"`
+	TotalColumnCount    int                    `json:"total_column_count"`
+	TotalNamedIndexCnt  int                    `json:"total_named_index_count"`
+	FTSTables           []string               `json:"fts_tables"`
+	Triggers            []string               `json:"triggers"`
+	MigrationTables     map[string][]string    `json:"migration_tables"`
+	Tables              map[string]TableSchema `json:"tables"`
 }
 
 type EndpointEntry struct {

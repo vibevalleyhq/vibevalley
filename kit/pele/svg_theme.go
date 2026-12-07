@@ -336,7 +336,7 @@ func isValidFontFamilyList(list string) bool {
 	if trimmed == "" {
 		return false
 	}
-	for _, part := range strings.Split(trimmed, ",") {
+	for part := range strings.SplitSeq(trimmed, ",") {
 		p := strings.TrimSpace(part)
 		if p == "" {
 			return false

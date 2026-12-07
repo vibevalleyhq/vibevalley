@@ -552,7 +552,7 @@ func (r *binReader) value(depth int) (Value, error) {
 			return NullValue(), newErr(ErrEncoding, "list too large")
 		}
 		items := make([]Value, n)
-		for i := uint64(0); i < n; i++ {
+		for i := range n {
 			items[i], err = r.value(depth + 1)
 			if err != nil {
 				return NullValue(), err
@@ -568,7 +568,7 @@ func (r *binReader) value(depth int) (Value, error) {
 			return NullValue(), newErr(ErrEncoding, "map too large")
 		}
 		m := make(map[string]Value, n)
-		for i := uint64(0); i < n; i++ {
+		for range n {
 			key, err := r.str()
 			if err != nil {
 				return NullValue(), err
@@ -615,7 +615,7 @@ func (r *binReader) mapOp() (MapOp, error) {
 		return MapOp{}, newErr(ErrEncoding, "map path too deep")
 	}
 	path := make([]string, plen)
-	for i := uint64(0); i < plen; i++ {
+	for i := range plen {
 		path[i], err = r.str()
 		if err != nil {
 			return MapOp{}, err
@@ -690,7 +690,7 @@ func (r *binReader) change() (*Change, error) {
 		return nil, newErr(ErrEncoding, "change op count too large")
 	}
 	ops := make([]Op, opCount)
-	for i := uint64(0); i < opCount; i++ {
+	for i := range opCount {
 		k, err := r.u8()
 		if err != nil {
 			return nil, err
@@ -845,7 +845,7 @@ func decodePayload(data []byte) (byte, *shallowState, []*Change, error) {
 			return 0, nil, nil, err
 		}
 		texts := make(map[string][]shallowTextSpan, tCount)
-		for i := uint64(0); i < tCount; i++ {
+		for range tCount {
 			key, err := r.str()
 			if err != nil {
 				return 0, nil, nil, err
@@ -855,7 +855,7 @@ func decodePayload(data []byte) (byte, *shallowState, []*Change, error) {
 				return 0, nil, nil, err
 			}
 			spans := make([]shallowTextSpan, sCount)
-			for j := uint64(0); j < sCount; j++ {
+			for j := range sCount {
 				spID, err := r.opID()
 				if err != nil {
 					return 0, nil, nil, err
@@ -902,7 +902,7 @@ func decodePayload(data []byte) (byte, *shallowState, []*Change, error) {
 			return 0, nil, nil, err
 		}
 		treeNodes := make([]shallowTreeNode, tnCount)
-		for i := uint64(0); i < tnCount; i++ {
+		for i := range tnCount {
 			id, err := r.opID()
 			if err != nil {
 				return 0, nil, nil, err
@@ -927,7 +927,7 @@ func decodePayload(data []byte) (byte, *shallowState, []*Change, error) {
 			return 0, nil, nil, err
 		}
 		mapOps := make([]MapOp, moCount)
-		for i := uint64(0); i < moCount; i++ {
+		for i := range moCount {
 			mapOps[i], err = r.mapOp()
 			if err != nil {
 				return 0, nil, nil, err
@@ -952,7 +952,7 @@ func decodePayload(data []byte) (byte, *shallowState, []*Change, error) {
 		return 0, nil, nil, newErr(ErrEncoding, "change count too large")
 	}
 	changes := make([]*Change, chCount)
-	for i := uint64(0); i < chCount; i++ {
+	for i := range chCount {
 		changes[i], err = r.change()
 		if err != nil {
 			return 0, nil, nil, err

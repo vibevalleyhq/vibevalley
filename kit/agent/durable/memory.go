@@ -184,8 +184,8 @@ func (s *memoryState) applyOpWithUndo(op journalOp, undo *[]undoOp) error {
 }
 
 func (s *memoryState) rollback(undo []undoOp) {
-	for i := len(undo) - 1; i >= 0; i-- {
-		u := undo[i]
+	for _, u := range slices.Backward(undo) {
+
 		switch u.kind {
 		case undoRestoreDocument:
 			if u.prevDoc != nil {
@@ -969,8 +969,8 @@ type memoryTx struct {
 
 func newMemoryTx(state *memoryState, recordOps bool) *memoryTx {
 	return &memoryTx{
-		memoryRead: memoryRead{state: state},
-		recordOps:  recordOps,
+		state:     state,
+		recordOps: recordOps,
 	}
 }
 

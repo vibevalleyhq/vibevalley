@@ -144,7 +144,7 @@ func EncodeWavI16(left, right []float32, sampleRate uint32) ([]byte, error) {
 		return nil, err
 	}
 	var frame [4]byte
-	for i := 0; i < frames; i++ {
+	for i := range frames {
 		binary.LittleEndian.PutUint16(frame[0:2], uint16(F32ToI16(left[i])))
 		binary.LittleEndian.PutUint16(frame[2:4], uint16(F32ToI16(right[i])))
 		_, _ = out.Write(frame[:])
@@ -161,7 +161,7 @@ func EncodeWavF32(left, right []float32, sampleRate uint32) ([]byte, error) {
 		return nil, err
 	}
 	var frame [8]byte
-	for i := 0; i < frames; i++ {
+	for i := range frames {
 		binary.LittleEndian.PutUint32(frame[0:4], math.Float32bits(left[i]))
 		binary.LittleEndian.PutUint32(frame[4:8], math.Float32bits(right[i]))
 		_, _ = out.Write(frame[:])
@@ -385,7 +385,7 @@ func DecodeWavPCM16(raw []byte) (*DecodedPCM16, error) {
 	}
 	sampleCount := len(p.data) / 2
 	samples := make([]int16, sampleCount)
-	for i := 0; i < sampleCount; i++ {
+	for i := range sampleCount {
 		samples[i] = int16(binary.LittleEndian.Uint16(p.data[i*2 : i*2+2]))
 	}
 	return &DecodedPCM16{
@@ -410,7 +410,7 @@ func DecodeWavF32(raw []byte) (*DecodedF32, error) {
 		}
 		sampleCount := len(p.data) / 2
 		samples := make([]float32, sampleCount)
-		for i := 0; i < sampleCount; i++ {
+		for i := range sampleCount {
 			s := int16(binary.LittleEndian.Uint16(p.data[i*2 : i*2+2]))
 			samples[i] = I16ToF32(s)
 		}
@@ -428,7 +428,7 @@ func DecodeWavF32(raw []byte) (*DecodedF32, error) {
 		}
 		sampleCount := len(p.data) / 4
 		samples := make([]float32, sampleCount)
-		for i := 0; i < sampleCount; i++ {
+		for i := range sampleCount {
 			samples[i] = math.Float32frombits(binary.LittleEndian.Uint32(p.data[i*4 : i*4+4]))
 		}
 		return &DecodedF32{

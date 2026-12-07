@@ -243,10 +243,7 @@ func executeVM(
 	maxVars := boundInt(spec.MaxVars, 256)
 	maxSteps := boundInt(spec.MaxSteps, 10_000)
 	maxMemory := boundInt(spec.MaxMemoryBytes, 16<<20)
-	maxString := boundInt(spec.MaxStringBytes, 1<<20)
-	if maxString > maxMemory {
-		maxString = maxMemory
-	}
+	maxString := min(boundInt(spec.MaxStringBytes, 1<<20), maxMemory)
 	maxOutput := boundInt(spec.MaxOutputBytes, 1<<20)
 	timeout := time.Duration(boundInt(spec.TimeoutMs, 5000)) * time.Millisecond
 
@@ -496,12 +493,10 @@ func mapJSError(err error) *CodeModeError {
 	if err == nil {
 		return nil
 	}
-	var cmErr *CodeModeError
-	if errors.As(err, &cmErr) {
+	if cmErr, ok := errors.AsType[*CodeModeError](err); ok {
 		return cmErr
 	}
-	var jsErr *js.Error
-	if errors.As(err, &jsErr) {
+	if jsErr, ok := errors.AsType[*js.Error](err); ok {
 		switch jsErr.Kind {
 		case js.ErrSyntax:
 			return &CodeModeError{Kind: ErrSyntax, Message: "script syntax: " + jsErr.Message, Cause: err}

@@ -3,6 +3,7 @@ package pele
 import (
 	"fmt"
 	"math"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -231,10 +232,8 @@ func (db *FlowDb) addNodeToActiveSubgraph(id string, sgStack []*FlowSubgraph) {
 	}
 	// Only add if node is not already inside another subgraph.
 	for _, sg := range db.Subgraphs {
-		for _, member := range sg.Nodes {
-			if member == id {
-				return
-			}
+		if slices.Contains(sg.Nodes, id) {
+			return
 		}
 	}
 	top := sgStack[len(sgStack)-1]
@@ -602,7 +601,7 @@ func parseLinkStyleStmt(rest string, db *FlowDb) {
 		db.DefaultLinkStyle = append(db.DefaultLinkStyle, styles...)
 		return
 	}
-	for _, part := range strings.Split(target, ",") {
+	for part := range strings.SplitSeq(target, ",") {
 		if n, err := strconv.Atoi(strings.TrimSpace(part)); err == nil && n >= 0 {
 			db.LinkStyles[n] = append(db.LinkStyles[n], styles...)
 		}
@@ -861,7 +860,7 @@ func parseFlowNodeAtom(line string, pos int, db *FlowDb, sgStack []*FlowSubgraph
 		for cEnd < len(line) && (IsWord(rune(line[cEnd])) || line[cEnd] == '-' || line[cEnd] == ',') {
 			cEnd++
 		}
-		for _, cls := range strings.Split(line[cStart:cEnd], ",") {
+		for cls := range strings.SplitSeq(line[cStart:cEnd], ",") {
 			if cls = strings.TrimSpace(cls); cls != "" {
 				node.Classes = append(node.Classes, cls)
 			}
@@ -1077,10 +1076,7 @@ func scanFlowArrow(line string, pos int) (parsedArrow, bool) {
 			j++
 		}
 		arr.thickness = "invisible"
-		arr.minLen = int32(j - p - 2)
-		if arr.minLen < 1 {
-			arr.minLen = 1
-		}
+		arr.minLen = max(int32(j-p-2), 1)
 		arr.endIdx = j
 		return arr, true
 	}
@@ -1353,8 +1349,8 @@ func drawFlowchart(db *FlowDb, ctx *RenderContext, variant FlowVariant, turned, 
 		}
 	}
 	// List groups last-declared first (matching v/pele graph.rs + lanes.rs).
-	for i := len(db.Subgraphs) - 1; i >= 0; i-- {
-		sg := db.Subgraphs[i]
+	for _, sg := range slices.Backward(db.Subgraphs) {
+
 		compiled := compileFlowClasses(sg.Classes, db.ClassDefs)
 		gnodes = append(gnodes, flowGraphNode{
 			ID:                sg.ID,

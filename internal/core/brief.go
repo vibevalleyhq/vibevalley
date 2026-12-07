@@ -550,8 +550,8 @@ func MilestonesOf(
 	}
 
 	lastDone := -1
-	for i := len(runs) - 1; i >= 0; i-- {
-		if runs[i].EndedAt != nil {
+	for i, run := range slices.Backward(runs) {
+		if run.EndedAt != nil {
 			lastDone = i
 			break
 		}
@@ -564,7 +564,7 @@ func MilestonesOf(
 		}
 		draft := r.TriggeredBy.Kind == protocol.RunTriggerKindRefine
 		first := true
-		for j := 0; j < i; j++ {
+		for j := range i {
 			if runs[j].TriggeredBy.Kind != protocol.RunTriggerKindRefine {
 				first = false
 				break

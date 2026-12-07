@@ -1641,14 +1641,29 @@ func clampF32(v, lo, hi float32) float32 {
 	return v
 }
 
-func strPtr(s string) *string          { return &s }
-func f64Ptr(v float64) *float64        { return &v }
-func f32Ptr(v float32) *float32        { return &v }
-func boolPtr(v bool) *bool             { return &v }
-func i32Ptr(v int32) *int32            { return &v }
-func i64Ptr(v int64) *int64            { return &v }
-func fillPtr(f WbFill) *WbFill         { return &f }
-func sidePtr(s AnchorSide) *AnchorSide { return &s }
+//go:fix inline
+func strPtr(s string) *string { return new(s) }
+
+//go:fix inline
+func f64Ptr(v float64) *float64 { return new(v) }
+
+//go:fix inline
+func f32Ptr(v float32) *float32 { return new(v) }
+
+//go:fix inline
+func boolPtr(v bool) *bool { return new(v) }
+
+//go:fix inline
+func i32Ptr(v int32) *int32 { return new(v) }
+
+//go:fix inline
+func i64Ptr(v int64) *int64 { return new(v) }
+
+//go:fix inline
+func fillPtr(f WbFill) *WbFill { return new(f) }
+
+//go:fix inline
+func sidePtr(s AnchorSide) *AnchorSide { return new(s) }
 
 func cloneStrPtr(p *string) *string {
 	if p == nil {

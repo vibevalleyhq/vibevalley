@@ -2,7 +2,7 @@ package whiteboard
 
 import (
 	"math"
-	"sort"
+	"slices"
 	"strings"
 )
 
@@ -358,8 +358,8 @@ func (c *WhiteboardController) RunAction(action BoardAction) []ControllerEffect 
 		if found != nil {
 			canonical = found.ID
 		}
-		c.FollowActor = strPtr(canonical)
-		effects = append(effects, ControllerEffect{Kind: EffectFollowChanged, Follow: strPtr(canonical)})
+		c.FollowActor = new(canonical)
+		effects = append(effects, ControllerEffect{Kind: EffectFollowChanged, Follow: new(canonical)})
 		if found != nil {
 			c.userMovedCamera = true
 			target := c.ComputeFollowCamera(found)
@@ -482,13 +482,7 @@ func (c *WhiteboardController) updateSelectionOnClick(id ElementID, shift bool, 
 			Selection: append([]ElementID(nil), c.Selection...),
 		})
 	} else {
-		contains := false
-		for _, x := range c.Selection {
-			if x == id {
-				contains = true
-				break
-			}
-		}
+		contains := slices.Contains(c.Selection, id)
 		if !contains {
 			c.Selection = []ElementID{id}
 			*effects = append(*effects, ControllerEffect{
@@ -522,7 +516,7 @@ func (c *WhiteboardController) expandGroupAndSelection() []ElementID {
 	for id := range set {
 		out = append(out, id)
 	}
-	sort.Slice(out, func(i, j int) bool { return out[i] < out[j] })
+	slices.Sort(out)
 	return out
 }
 
@@ -536,7 +530,7 @@ func (c *WhiteboardController) buildNewElementInBox(tool Tool, rect Rect2) (Elem
 	case ToolCallout:
 		return NewElementRecord(c.freshID("co"), &TextElement{
 			X: rect.X, Y: rect.Y, W: math.Max(rect.W, 220.0), H: math.Max(rect.H, 48.0),
-			Variant: TextCallout, Label: "Key note or blocker", Icon: strPtr("!"), Align: TextAlignLeft,
+			Variant: TextCallout, Label: "Key note or blocker", Icon: new("!"), Align: TextAlignLeft,
 		}), true
 	case ToolContainer:
 		return NewElementRecord(c.freshID("z"), &ContainerElement{
@@ -575,9 +569,9 @@ func (c *WhiteboardController) buildNewElementInBox(tool Tool, rect Rect2) (Elem
 				{X: x1, Y: y - 22.0},
 			},
 			Milestones: []TimelineMilestone{
-				{T: f64Ptr(0.1), Label: "Day 1", Kind: MilestoneMajor},
-				{T: f64Ptr(0.5), Label: "2", Kind: MilestoneMinor, Caption: strPtr("Milestone")},
-				{T: f64Ptr(0.9), Label: "Day 7", Kind: MilestoneMajor},
+				{T: new(0.1), Label: "Day 1", Kind: MilestoneMajor},
+				{T: new(0.5), Label: "2", Kind: MilestoneMinor, Caption: new("Milestone")},
+				{T: new(0.9), Label: "Day 7", Kind: MilestoneMajor},
 			},
 		}), true
 	case ToolTable:

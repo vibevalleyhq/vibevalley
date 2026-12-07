@@ -235,7 +235,7 @@ func (r *MetricsRegistry) SetGauge(id GaugeID, value int64) {
 // Snapshot returns a serializable MetricsSnapshot.
 func (r *MetricsRegistry) Snapshot() MetricsSnapshot {
 	latencies := make(map[string]HistogramSnapshot)
-	for id := HistogramID(0); id < histogramCount; id++ {
+	for id := range histogramCount {
 		if id.isBuiltinField() {
 			continue
 		}
@@ -245,7 +245,7 @@ func (r *MetricsRegistry) Snapshot() MetricsSnapshot {
 		}
 	}
 	counters := make(map[string]uint64)
-	for id := CounterID(0); id < counterCount; id++ {
+	for id := range counterCount {
 		if id.isBuiltinField() {
 			continue
 		}
@@ -254,7 +254,7 @@ func (r *MetricsRegistry) Snapshot() MetricsSnapshot {
 		}
 	}
 	gauges := make(map[string]int64)
-	for id := GaugeID(0); id < gaugeCount; id++ {
+	for id := range gaugeCount {
 		if v := r.gauges[id].Load(); v != 0 {
 			gauges[id.String()] = v
 		}

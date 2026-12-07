@@ -167,7 +167,7 @@ func parseErDiagram(src string, ctx *ParseContext) (*ErDb, *PeleError) {
 			idx := strings.LastIndexAny(rest, " \t")
 			if idx > 0 {
 				clsName := strings.TrimSpace(rest[idx+1:])
-				for _, id := range strings.Split(rest[:idx], ",") {
+				for id := range strings.SplitSeq(rest[:idx], ",") {
 					if id = strings.TrimSpace(id); id != "" {
 						e := db.ensureEntity(id)
 						e.Classes = append(e.Classes, clsName)
@@ -177,8 +177,8 @@ func parseErDiagram(src string, ctx *ParseContext) (*ErDb, *PeleError) {
 			continue
 		}
 		// Entity block: `CUSTOMER [alias] {`
-		if strings.HasSuffix(line, "{") {
-			head := strings.TrimSpace(strings.TrimSuffix(line, "{"))
+		if before, ok := strings.CutSuffix(line, "{"); ok {
+			head := strings.TrimSpace(before)
 			id, alias := parseErEntityHeader(head)
 			if id != "" {
 				ent := db.ensureEntity(id)
@@ -234,7 +234,7 @@ func parseErAttribute(line string) (ErAttribute, bool) {
 		Comment: comment,
 	}
 	for _, tok := range fields[2:] {
-		for _, k := range strings.Split(tok, ",") {
+		for k := range strings.SplitSeq(tok, ",") {
 			if k = strings.TrimSpace(k); k != "" {
 				attr.Keys = append(attr.Keys, k)
 			}

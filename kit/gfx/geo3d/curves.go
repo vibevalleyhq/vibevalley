@@ -9,13 +9,15 @@ type Vec3 struct {
 	X, Y, Z float64
 }
 
-func NewVec3(x, y, z float64) Vec3        { return Vec3{X: x, Y: y, Z: z} }
-func (a Vec3) Add(b Vec3) Vec3            { return Vec3{a.X + b.X, a.Y + b.Y, a.Z + b.Z} }
-func (a Vec3) Sub(b Vec3) Vec3            { return Vec3{a.X - b.X, a.Y - b.Y, a.Z - b.Z} }
-func (a Vec3) Scale(s float64) Vec3       { return Vec3{a.X * s, a.Y * s, a.Z * s} }
-func (a Vec3) Div(s float64) Vec3         { return Vec3{a.X / s, a.Y / s, a.Z / s} }
-func (a Vec3) Dot(b Vec3) float64         { return a.X*b.X + a.Y*b.Y + a.Z*b.Z }
-func (a Vec3) Cross(b Vec3) Vec3          { return Vec3{a.Y*b.Z - a.Z*b.Y, a.Z*b.X - a.X*b.Z, a.X*b.Y - a.Y*b.X} }
+func NewVec3(x, y, z float64) Vec3  { return Vec3{X: x, Y: y, Z: z} }
+func (a Vec3) Add(b Vec3) Vec3      { return Vec3{a.X + b.X, a.Y + b.Y, a.Z + b.Z} }
+func (a Vec3) Sub(b Vec3) Vec3      { return Vec3{a.X - b.X, a.Y - b.Y, a.Z - b.Z} }
+func (a Vec3) Scale(s float64) Vec3 { return Vec3{a.X * s, a.Y * s, a.Z * s} }
+func (a Vec3) Div(s float64) Vec3   { return Vec3{a.X / s, a.Y / s, a.Z / s} }
+func (a Vec3) Dot(b Vec3) float64   { return a.X*b.X + a.Y*b.Y + a.Z*b.Z }
+func (a Vec3) Cross(b Vec3) Vec3 {
+	return Vec3{a.Y*b.Z - a.Z*b.Y, a.Z*b.X - a.X*b.Z, a.X*b.Y - a.Y*b.X}
+}
 func (a Vec3) Length() float64            { return math.Sqrt(a.X*a.X + a.Y*a.Y + a.Z*a.Z) }
 func (a Vec3) Distance(b Vec3) float64    { return a.Sub(b).Length() }
 func (a Vec3) SquaredDist(b Vec3) float64 { d := a.Sub(b); return d.Dot(d) }

@@ -69,7 +69,7 @@ func randomGraph(seed uint32) ([]CNode, []CEdge, Dir) {
 	var nodes []CNode
 	var groups []int
 	groupCount := rng.nextInt(5)
-	for g := 0; g < groupCount; g++ {
+	for g := range groupCount {
 		parent := int32(-1)
 		if len(groups) > 0 && rng.nextF64() < 0.4 {
 			parent = int32(groups[rng.nextInt(len(groups))])
@@ -92,7 +92,7 @@ func randomGraph(seed uint32) ([]CNode, []CEdge, Dir) {
 		nodes = append(nodes, node)
 	}
 	leaves := 3 + rng.nextInt(30)
-	for i := 0; i < leaves; i++ {
+	for i := range leaves {
 		parent := int32(-1)
 		if len(groups) > 0 && rng.nextF64() < 0.5 {
 			parent = int32(groups[rng.nextInt(len(groups))])
@@ -106,7 +106,7 @@ func randomGraph(seed uint32) ([]CNode, []CEdge, Dir) {
 	}
 	var edges []CEdge
 	count := rng.nextInt(leaves * 2)
-	for i := 0; i < count; i++ {
+	for range count {
 		labelled := rng.nextF64() < 0.3
 		src := rng.nextInt(len(nodes))
 		dst := rng.nextInt(len(nodes))
@@ -161,7 +161,7 @@ func fanIn() ([]CNode, []CEdge) {
 	nodes := []CNode{testGroup(100), testGroup(101), testGroup(102), NewCNode(80.0, 60.0, 2)}
 	var edges []CEdge
 	for _, g := range [2]int32{0, 1} {
-		for i := 0; i < 5; i++ {
+		for i := range 5 {
 			v := len(nodes)
 			n := NewCNode(40.0, 40.0, g)
 			n.Seq = v
@@ -219,12 +219,12 @@ func TestLayeredOrdersGroupsSideBySideAndCountsCrossings(t *testing.T) {
 		t.Fatalf("expected crossings=%d, got %v", crossed, res.Crossings)
 	}
 
-	for i := 0; i < len(nodes); i++ {
-		for j := 0; j < len(nodes); j++ {
+	for i := range nodes {
+		for j := range nodes {
 			if of[i] < 0 || of[j] != of[i] || nodes[i].Rank != nodes[j].Rank || nodes[i].X >= nodes[j].X {
 				continue
 			}
-			for k := 0; k < len(nodes); k++ {
+			for k := range nodes {
 				between := nodes[k].Rank == nodes[i].Rank && nodes[k].X > nodes[i].X && nodes[k].X < nodes[j].X
 				if between && of[k] != of[i] {
 					t.Fatalf("node %d between %d and %d", k, i, j)
@@ -272,7 +272,7 @@ func TestCompoundKeeps300RandomGraphsWellFormed(t *testing.T) {
 			}
 		}
 
-		for a := 0; a < len(nodes); a++ {
+		for a := range nodes {
 			for b := a + 1; b < len(nodes); b++ {
 				if nodes[a].Parent != nodes[b].Parent {
 					continue
@@ -505,14 +505,14 @@ func TestCompoundSeparatesOppositeDirectionsAndSharesWhenCrowded(t *testing.T) {
 			nodes[i].Span = 36.0
 		}
 		edges := make([]CEdge, 0, 13)
-		for i := 0; i < 12; i++ {
+		for i := range 12 {
 			edges = append(edges, plainEdge(i, 12))
 		}
 		edges = append(edges, plainEdge(12, 0))
 		CompoundLayout(nodes, edges, DirTB, baseOptions())
 		into := make([]float64, 12)
 		unique := make(map[int64]struct{})
-		for i := 0; i < 12; i++ {
+		for i := range 12 {
 			x := edges[i].Route[len(edges[i].Route)-3]
 			into[i] = x
 			unique[int64(math.Round(x*100.0))] = struct{}{}
@@ -578,7 +578,7 @@ func TestCompoundRankAlignmentGapGrowthAndLevels(t *testing.T) {
 	}
 	assertClose(t, levelOf(&edges[1])-levelOf(&edges[0]), 12.0, 1e-4, "l1-l0")
 	assertClose(t, levelOf(&edges[2])-levelOf(&edges[1]), 12.0, 1e-4, "l2-l1")
-	for i := 0; i < 3; i++ {
+	for i := range 3 {
 		assertClose(t, levelOf(&edges[6-i]), levelOf(&edges[i]), 1e-4, "sym")
 	}
 	if len(edges[3].Route) != 6 {
@@ -596,7 +596,7 @@ func TestCompoundRankAlignmentGapGrowthAndLevels(t *testing.T) {
 		k44Nodes[i].Span = 56.0
 	}
 	var k44Edges []CEdge
-	for i := 0; i < 4; i++ {
+	for i := range 4 {
 		for j := 4; j < 8; j++ {
 			k44Edges = append(k44Edges, plainEdge(i, j))
 		}
@@ -793,7 +793,7 @@ func TestCompoundTracksRouteAtRightAnglesOn120RandomGraphs(t *testing.T) {
 		rng := newLCG(seed * 7919)
 		count := 3 + rng.nextInt(14)
 		nodes := make([]CNode, count)
-		for i := 0; i < count; i++ {
+		for i := range count {
 			n := NewCNode(40.0+float64(rng.nextInt(120)), 30.0+float64(rng.nextInt(60)), -1)
 			n.Seq = i
 			n.Span = n.W - 24.0
@@ -801,7 +801,7 @@ func TestCompoundTracksRouteAtRightAnglesOn120RandomGraphs(t *testing.T) {
 		}
 		wanted := rng.nextInt(int(float64(count) * 2.5))
 		var edges []CEdge
-		for i := 0; i < wanted; i++ {
+		for range wanted {
 			src := rng.nextInt(count)
 			dst := rng.nextInt(count)
 			if src != dst {
@@ -988,7 +988,7 @@ func TestCompoundGroupPortsRowOrderingAndCyclicGroups(t *testing.T) {
 		nodes := []CNode{testGroup(100), testGroup(101), testGroup(102), NewCNode(80.0, 40.0, 2)}
 		var edges []CEdge
 		for _, g := range [2]int32{0, 1} {
-			for i := 0; i < 5; i++ {
+			for i := range 5 {
 				v := len(nodes)
 				nodes = append(nodes, NewCNode(100.0, 40.0, g))
 				if i > 0 {
@@ -1054,12 +1054,12 @@ func TestCompoundGroupPortsRowOrderingAndCyclicGroups(t *testing.T) {
 	for _, dir := range [2]Dir{DirTB, DirLR} {
 		nodes := []CNode{testGroup(100), testGroup(101)}
 		var from, to []int
-		for i := 0; i < 3; i++ {
+		for range 3 {
 			id := len(nodes)
 			nodes = append(nodes, NewCNode(60.0, 30.0, 0))
 			from = append(from, id)
 		}
-		for i := 0; i < 5; i++ {
+		for range 5 {
 			id := len(nodes)
 			nodes = append(nodes, NewCNode(60.0, 30.0, 1))
 			to = append(to, id)
@@ -1169,7 +1169,7 @@ func TestCompoundGroupPortsRowOrderingAndCyclicGroups(t *testing.T) {
 		nodes := []CNode{testGroup(100), testGroup(101), testGroup(102)}
 		stage := func(g int32) []int {
 			out := make([]int, 5)
-			for i := 0; i < 5; i++ {
+			for i := range 5 {
 				v := len(nodes)
 				n := NewCNode(80.0, 40.0, g)
 				n.Seq = v + 1

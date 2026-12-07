@@ -3,6 +3,7 @@ package pele
 import (
 	"fmt"
 	"math"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -1306,7 +1307,7 @@ func ucParseHex4(text string, at int) (uint16, *ucJSONWalkErr) {
 		return 0, &ucJSONWalkErr{offset: at, message: "Invalid Unicode escape"}
 	}
 	var val uint16
-	for k := 0; k < 4; k++ {
+	for k := range 4 {
 		b := text[at+k]
 		if !ucIsHex(b) {
 			return 0, &ucJSONWalkErr{offset: at, message: "Invalid Unicode escape"}
@@ -2483,13 +2484,7 @@ func ucResolve(src string, drafts ucDrafts, title string, origin *SourceMap) (*U
 		d := &drafts.elements[idx]
 		if d.hasParent && d.parent != "" {
 			if b, ok := boundaries[d.parent]; ok {
-				found := false
-				for _, m := range b.members {
-					if m == d.id {
-						found = true
-						break
-					}
-				}
+				found := slices.Contains(b.members, d.id)
 				if !found {
 					b.members = append(b.members, d.id)
 				}
@@ -3436,14 +3431,14 @@ func (pr *ucParser) parseTopStmt() *PeleError {
 	case ucTokAccTitleLine:
 		pr.p++
 		text := pr.image(k)
-		if colon := strings.IndexByte(text, ':'); colon >= 0 {
-			pr.drafts.accTitle = strings.TrimSpace(text[colon+1:])
+		if _, after, ok := strings.Cut(text, ":"); ok {
+			pr.drafts.accTitle = strings.TrimSpace(after)
 		}
 	case ucTokAccDescrLine:
 		pr.p++
 		text := pr.image(k)
-		if colon := strings.IndexByte(text, ':'); colon >= 0 {
-			pr.drafts.accDescr = strings.TrimSpace(text[colon+1:])
+		if _, after, ok := strings.Cut(text, ":"); ok {
+			pr.drafts.accDescr = strings.TrimSpace(after)
 		}
 	case ucTokAccDescrBlock:
 		pr.p++
@@ -3842,8 +3837,8 @@ func ucFlattenJSONRows(node *UsecaseJSONNode) []ucJSONRow {
 		default:
 			rows = append(rows, ucJSONRow{key: cur.path, value: ucFormatScalar(cur.val)})
 		}
-		for i := len(children) - 1; i >= 0; i-- {
-			stack = append(stack, children[i])
+		for _, c := range slices.Backward(children) {
+			stack = append(stack, c)
 		}
 	}
 	return rows
@@ -3878,8 +3873,8 @@ func buildUsecaseGraph(model *UsecaseModel) ucGraph {
 			for _, raw := range def.Styles {
 				st := strings.TrimSpace(raw)
 				prop := st
-				if colon := strings.IndexByte(st, ':'); colon >= 0 {
-					prop = strings.TrimSpace(st[:colon])
+				if before, _, ok := strings.Cut(st, ":"); ok {
+					prop = strings.TrimSpace(before)
 				}
 				if prop != "" {
 					if _, exists := props[prop]; !exists {

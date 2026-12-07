@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 )
 
@@ -33,8 +34,8 @@ const (
 // matching gitignore last-rule-wins semantics.
 func (s *ignoreStack) match(relSlash string, isDir bool) ignoreMatch {
 	for cur := s; cur != nil; cur = cur.parent {
-		for i := len(cur.rules) - 1; i >= 0; i-- {
-			r := cur.rules[i]
+		for _, r := range slices.Backward(cur.rules) {
+
 			if r.matches(relSlash, isDir) {
 				if r.negated {
 					return ignoreIncluded
@@ -459,7 +460,7 @@ func resolveGitDir(repoRoot string) string {
 	if err != nil {
 		return ""
 	}
-	for _, line := range strings.Split(string(data), "\n") {
+	for line := range strings.SplitSeq(string(data), "\n") {
 		if rest, ok := strings.CutPrefix(strings.TrimSpace(line), "gitdir:"); ok {
 			target := strings.TrimSpace(rest)
 			if !filepath.IsAbs(target) {

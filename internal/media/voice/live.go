@@ -228,10 +228,7 @@ func (l *VoiceTrajectoryLog) allocSeq() int64 {
 }
 
 func (l *VoiceTrajectoryLog) monotonicNow() int64 {
-	now := time.Now().UnixMilli()
-	if now < l.lastTimeMs {
-		now = l.lastTimeMs
-	}
+	now := max(time.Now().UnixMilli(), l.lastTimeMs)
 	l.lastTimeMs = now
 	return now
 }
@@ -722,10 +719,7 @@ func (h *CallMossHandler) enqueueAudio(pcm []byte) error {
 			return wireFailed("PCM playback buffer exceeded 60s limit")
 		}
 		// Slice into <=100 ms chunks so played_audio_ms stays accurate on barge-in.
-		sliceFrames := int(rate) / 10
-		if sliceFrames < 1 {
-			sliceFrames = 1
-		}
+		sliceFrames := max(int(rate)/10, 1)
 		sliceBytes := sliceFrames * 2
 		if len(pcm) <= sliceBytes {
 			cp := append([]byte(nil), pcm...)
@@ -733,10 +727,7 @@ func (h *CallMossHandler) enqueueAudio(pcm []byte) error {
 			h.pendingAudio = append(h.pendingAudio, cp)
 		} else {
 			for off := 0; off < len(pcm); off += sliceBytes {
-				end := off + sliceBytes
-				if end > len(pcm) {
-					end = len(pcm)
-				}
+				end := min(off+sliceBytes, len(pcm))
 				cp := append([]byte(nil), pcm[off:end]...)
 				h.pendingBytes += len(cp)
 				h.pendingAudio = append(h.pendingAudio, cp)

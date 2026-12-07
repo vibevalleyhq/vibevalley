@@ -246,8 +246,8 @@ func DynamicModelInfo(model string) (*int, Price, bool) {
 	if entry, ok := dynamicPrices[stripped]; ok {
 		return cloneIntPtr(entry.contextWindow), entry.price, true
 	}
-	if idx := strings.LastIndexByte(model, '/'); idx >= 0 {
-		tail := model[idx+1:]
+	if _, after, ok := strings.CutLast(model, "/"); ok {
+		tail := after
 		if entry, ok := dynamicPrices[tail]; ok {
 			return cloneIntPtr(entry.contextWindow), entry.price, true
 		}
@@ -278,8 +278,8 @@ func ModelPrice(model string) (Price, bool) {
 			return spec.Price, true
 		}
 	}
-	if idx := strings.LastIndexByte(model, '/'); idx >= 0 {
-		tail := model[idx+1:]
+	if _, after, ok := strings.CutLast(model, "/"); ok {
+		tail := after
 		if tail != "" {
 			if spec, ok := FindModel(tail); ok {
 				return spec.Price, true

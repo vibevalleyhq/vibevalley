@@ -3,6 +3,7 @@ package pele
 import (
 	"fmt"
 	"math"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -598,7 +599,7 @@ func layoutSankey(model *SankeyModel, opts sankeyLayoutOpts) (sankeyLayout, *Pel
 	depth := make([]int, n)
 	pending := make([]int, n)
 	var order []int
-	for i := 0; i < n; i++ {
+	for i := range n {
 		pending[i] = len(incoming[i])
 		if pending[i] == 0 {
 			order = append(order, i)
@@ -649,8 +650,8 @@ func layoutSankey(model *SankeyModel, opts sankeyLayoutOpts) (sankeyLayout, *Pel
 		}
 	}
 	reach := make([]int, n)
-	for idx := len(order) - 1; idx >= 0; idx-- {
-		i := order[idx]
+	for _, i := range slices.Backward(order) {
+
 		for _, k := range outgoing[i] {
 			r := reach[links[k].target] + 1
 			if reach[i] < r {
@@ -678,7 +679,7 @@ func layoutSankey(model *SankeyModel, opts sankeyLayoutOpts) (sankeyLayout, *Pel
 		step = (opts.width - opts.nodeWidth) / float64(layers-1)
 	}
 
-	for i := 0; i < n; i++ {
+	for i := range n {
 		var layer int
 		switch opts.alignment {
 		case sankeyAlignLeft:
@@ -766,7 +767,7 @@ func layoutSankey(model *SankeyModel, opts sankeyLayoutOpts) (sankeyLayout, *Pel
 	if claim > 0 && !fits(scale, claim) {
 		if fits(0, claim) {
 			low := 0.0
-			for iter := 0; iter < 40; iter++ {
+			for range 40 {
 				mid := (low + scale) / 2.0
 				if fits(mid, claim) {
 					low = mid
@@ -834,7 +835,7 @@ func layoutSankey(model *SankeyModel, opts sankeyLayoutOpts) (sankeyLayout, *Pel
 		}
 	}
 
-	for i := 0; i < n; i++ {
+	for i := range n {
 		stackOut(i)
 		stackIn(i)
 	}
@@ -857,8 +858,8 @@ func layoutSankey(model *SankeyModel, opts sankeyLayoutOpts) (sankeyLayout, *Pel
 			y = nodes[i].y + nodes[i].height + margin[i] + gap
 		}
 		y = opts.height
-		for idx := len(col) - 1; idx >= 0; idx-- {
-			i := col[idx]
+		for _, i := range slices.Backward(col) {
+
 			if nodes[i].y+nodes[i].height+margin[i] > y {
 				nodes[i].y = y - nodes[i].height - margin[i]
 			}
@@ -866,7 +867,7 @@ func layoutSankey(model *SankeyModel, opts sankeyLayoutOpts) (sankeyLayout, *Pel
 		}
 	}
 
-	for pass := 0; pass < 6; pass++ {
+	for pass := range 6 {
 		pull := math.Pow(0.99, float64(pass))
 		for l := layers - 2; l >= 0; l-- {
 			for _, i := range columns[l] {
@@ -890,7 +891,7 @@ func layoutSankey(model *SankeyModel, opts sankeyLayoutOpts) (sankeyLayout, *Pel
 			}
 			resolveColumn(columns[l])
 		}
-		for i := 0; i < n; i++ {
+		for i := range n {
 			stackOut(i)
 			stackIn(i)
 		}
@@ -916,7 +917,7 @@ func layoutSankey(model *SankeyModel, opts sankeyLayoutOpts) (sankeyLayout, *Pel
 			}
 			resolveColumn(columns[l])
 		}
-		for i := 0; i < n; i++ {
+		for i := range n {
 			stackOut(i)
 			stackIn(i)
 		}
@@ -1046,7 +1047,7 @@ func renderSankey(model *SankeyModel, ctx *RenderContext) (Rendered, *PeleError)
 	if err != nil {
 		return Rendered{}, err
 	}
-	for round := 0; round < 3; round++ {
+	for range 3 {
 		if res.Width <= avail || plot <= floor {
 			break
 		}

@@ -24,10 +24,10 @@ func getOversamplerTables() *oversamplerTables {
 		centre := float64(n-1) / 2.0
 		var filters [4][OversamplerTaps]float32
 		var maxL1 float32
-		for p := 0; p < 4; p++ {
+		for p := range 4 {
 			var h [OversamplerTaps]float64
 			sum := 0.0
-			for j := 0; j < OversamplerTaps; j++ {
+			for j := range OversamplerTaps {
 				k := float64(4*j + p)
 				t := (k - centre) / 4.0
 				sinc := 1.0
@@ -40,7 +40,7 @@ func getOversamplerTables() *oversamplerTables {
 				sum += v
 			}
 			var l1 float32
-			for j := 0; j < OversamplerTaps; j++ {
+			for j := range OversamplerTaps {
 				// Reversed to match convolution kernel order
 				v := float32(h[OversamplerTaps-1-j] / sum)
 				filters[p][j] = v
@@ -60,12 +60,12 @@ func getOversamplerTables() *oversamplerTables {
 
 func fir12Envelope(src []float32, filters *[4][OversamplerTaps]float32, eOut []float32) {
 	n := len(eOut)
-	for p := 0; p < 4; p++ {
+	for p := range 4 {
 		f := &filters[p]
 		f0, f1, f2, f3 := f[0], f[1], f[2], f[3]
 		f4, f5, f6, f7 := f[4], f[5], f[6], f[7]
 		f8, f9, f10, f11 := f[8], f[9], f[10], f[11]
-		for i := 0; i < n; i++ {
+		for i := range n {
 			s := src[i : i+OversamplerTaps : i+OversamplerTaps]
 			acc := s[0]*f0 + s[1]*f1 + s[2]*f2 + s[3]*f3 +
 				s[4]*f4 + s[5]*f5 + s[6]*f6 + s[7]*f7 +
@@ -78,12 +78,12 @@ func fir12Envelope(src []float32, filters *[4][OversamplerTaps]float32, eOut []f
 }
 
 func fir12TruePeak(src []float32, filters *[4][OversamplerTaps]float32, length int, peak float32) float32 {
-	for p := 0; p < 4; p++ {
+	for p := range 4 {
 		f := &filters[p]
 		f0, f1, f2, f3 := f[0], f[1], f[2], f[3]
 		f4, f5, f6, f7 := f[4], f[5], f[6], f[7]
 		f8, f9, f10, f11 := f[8], f[9], f[10], f[11]
-		for i := 0; i < length; i++ {
+		for i := range length {
 			s := src[i : i+OversamplerTaps : i+OversamplerTaps]
 			acc := s[0]*f0 + s[1]*f1 + s[2]*f2 + s[3]*f3 +
 				s[4]*f4 + s[5]*f5 + s[6]*f6 + s[7]*f7 +
@@ -110,7 +110,7 @@ func OversamplerPhases(x []float32) [4][]float32 {
 	padded := make([]float32, OversamplerTaps-1+len(x))
 	copy(padded[OversamplerTaps-1:], x)
 	var out [4][]float32
-	for p := 0; p < 4; p++ {
+	for p := range 4 {
 		dst := make([]float32, len(x))
 		f := &tables.filters[p]
 		for i := range dst {
@@ -395,7 +395,7 @@ func LimiterLimited(left, right []float32, ceiling float32, attack, release floa
 
 	outL := make([]float32, n)
 	outR := make([]float32, n)
-	for i := 0; i < n; i++ {
+	for i := range n {
 		gv := work[i]
 		outL[i] = left[i] * gv
 		outR[i] = right[i] * gv
@@ -420,7 +420,7 @@ func WaveformPeaks(left, right []float32, duration float64, count int) []float32
 	}
 	step := dur / float64(count)
 	chunk := max(int(math.Round(step*SampleRate)), 1)
-	for b := 0; b < count; b++ {
+	for b := range count {
 		start := b * chunk
 		if start >= total {
 			break
@@ -499,7 +499,7 @@ func MixStem(clips []ClipMixInput, frames int) (outL, outR []float32) {
 			fadeInEnd := min(fadeIn, count)
 			midStart := fadeInEnd
 			midEnd := min(max(fadeOutStart, midStart), count)
-			for k := 0; k < fadeInEnd; k++ {
+			for k := range fadeInEnd {
 				g := gain * float32(k) * invFadeIn
 				if fadeOut > 0 && k >= fadeOutStart {
 					g *= float32(length-k) * invFadeOut
@@ -526,7 +526,7 @@ func MixStem(clips []ClipMixInput, frames int) (outL, outR []float32) {
 			continue
 		}
 
-		for k := 0; k < length; k++ {
+		for k := range length {
 			j := offset + k
 			if j < 0 {
 				continue
@@ -572,7 +572,7 @@ func DetectSpeech(left, right []float32) []SpeechInterval {
 	var silences []span
 	quietFrom := -1
 
-	for i := 0; i < count; i++ {
+	for i := range count {
 		if absF32(left[i]) < threshold && absF32(right[i]) < threshold {
 			if quietFrom < 0 {
 				quietFrom = i

@@ -1,5 +1,7 @@
 package termvt
 
+import "slices"
+
 import "strings"
 
 // ColorKind classifies an unresolved terminal cell color.
@@ -118,8 +120,8 @@ func (l *GridLine) wrapped() bool {
 }
 
 func (l *GridLine) lastNonEmptyCol() int {
-	for i := len(l.Cells) - 1; i >= 0; i-- {
-		if !l.Cells[i].IsEmpty() {
+	for i, v := range slices.Backward(l.Cells) {
+		if !v.IsEmpty() {
 			return i
 		}
 	}
@@ -281,13 +283,7 @@ func (g *Grid) scrollDown(top, bottom, count int, template Cell) {
 }
 
 func (g *Grid) scrollDisplay(delta int) {
-	next := g.displayOffset + delta
-	if next < 0 {
-		next = 0
-	}
-	if next > g.historyLen {
-		next = g.historyLen
-	}
+	next := min(max(g.displayOffset+delta, 0), g.historyLen)
 	g.displayOffset = next
 }
 
@@ -547,10 +543,7 @@ func (g *Grid) resizeWithReflow(newCols, newRows int, cursor GridPoint) GridPoin
 	g.displayOffset = min(g.displayOffset, g.historyLen)
 	g.rebuildFromLines(out)
 
-	newLine := newCursorAbs - g.historyLen
-	if newLine < 0 {
-		newLine = 0
-	}
+	newLine := max(newCursorAbs-g.historyLen, 0)
 	if newLine >= newRows {
 		newLine = newRows - 1
 	}

@@ -44,15 +44,17 @@ type Message struct {
 }
 
 // StringPtr returns a pointer to s.
+//
+//go:fix inline
 func StringPtr(s string) *string {
-	return &s
+	return new(s)
 }
 
 // SystemMessage constructs a system-role message.
 func SystemMessage(text string) Message {
 	return Message{
 		Role:    RoleSystem,
-		Content: StringPtr(text),
+		Content: new(text),
 	}
 }
 
@@ -60,7 +62,7 @@ func SystemMessage(text string) Message {
 func UserMessage(text string) Message {
 	return Message{
 		Role:    RoleUser,
-		Content: StringPtr(text),
+		Content: new(text),
 	}
 }
 
@@ -68,7 +70,7 @@ func UserMessage(text string) Message {
 func AssistantMessage(text string) Message {
 	return Message{
 		Role:    RoleAssistant,
-		Content: StringPtr(text),
+		Content: new(text),
 	}
 }
 
@@ -76,8 +78,8 @@ func AssistantMessage(text string) Message {
 func ToolMessage(id, text string) Message {
 	return Message{
 		Role:       RoleTool,
-		Content:    StringPtr(text),
-		ToolCallID: StringPtr(id),
+		Content:    new(text),
+		ToolCallID: new(id),
 	}
 }
 
@@ -103,13 +105,13 @@ func (m Message) Clone() Message {
 		Role: m.Role,
 	}
 	if m.Content != nil {
-		out.Content = StringPtr(*m.Content)
+		out.Content = new(*m.Content)
 	}
 	if m.Reasoning != nil {
-		out.Reasoning = StringPtr(*m.Reasoning)
+		out.Reasoning = new(*m.Reasoning)
 	}
 	if m.ToolCallID != nil {
-		out.ToolCallID = StringPtr(*m.ToolCallID)
+		out.ToolCallID = new(*m.ToolCallID)
 	}
 	if len(m.ToolCalls) > 0 {
 		out.ToolCalls = slices.Clone(m.ToolCalls)
@@ -265,7 +267,7 @@ func (r *ChatRequest) Clone() ChatRequest {
 		}
 	}
 	if r.Effort != nil {
-		out.Effort = StringPtr(*r.Effort)
+		out.Effort = new(*r.Effort)
 	}
 	if r.ResponseFormat != nil {
 		rf := *r.ResponseFormat

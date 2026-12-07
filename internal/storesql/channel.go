@@ -492,17 +492,14 @@ func scanParticipantRows(rows *sql.Rows) ([]ParticipantRow, error) {
 
 func inferParticipantIdentity(participantID string, dir *ParticipantRow, at int64) (protocol.ActorKind, string, *string, int64) {
 	if dir != nil {
-		joined := dir.JoinedAt
-		if at > joined {
-			joined = at
-		}
+		joined := max(at, dir.JoinedAt)
 		return dir.Kind, dir.Name, dir.AgentID, joined
 	}
 	if participantID == "user:self" || participantID == "user" {
 		return protocol.ActorKindUser, "用户", nil, at
 	}
-	if strings.HasPrefix(participantID, "agent:") {
-		agent := strings.TrimPrefix(participantID, "agent:")
+	if after, ok := strings.CutPrefix(participantID, "agent:"); ok {
+		agent := after
 		return protocol.ActorKindAgent, agent, &agent, at
 	}
 	if participantID == "system" {
@@ -1194,10 +1191,7 @@ func (s *ChannelService) UserUnreadBatch(ctx context.Context, channelIDs []strin
 	exec := s.db.reader()
 	chunkSize := MaxSQLBindParams - 2
 	for start := 0; start < len(channelIDs); start += chunkSize {
-		end := start + chunkSize
-		if end > len(channelIDs) {
-			end = len(channelIDs)
-		}
+		end := min(start+chunkSize, len(channelIDs))
 		chunk := channelIDs[start:end]
 		vals := make([]db.Val, len(chunk))
 		for i, id := range chunk {
@@ -1261,10 +1255,7 @@ func (s *ChannelService) MessagesByChannelNumbers(ctx context.Context, pairs []C
 	}
 	chunkSize := db.BatchChunkRows(2)
 	for start := 0; start < len(pairs); start += chunkSize {
-		end := start + chunkSize
-		if end > len(pairs) {
-			end = len(pairs)
-		}
+		end := min(start+chunkSize, len(pairs))
 		chunk := pairs[start:end]
 		q := db.From(tblChannelMessage).WhereAny(func(sub *db.Query) {
 			for _, p := range chunk {

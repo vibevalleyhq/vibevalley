@@ -604,7 +604,7 @@ func TestAnimationsStaggerStrokeRevealPresenceGlideAndReduceMotion(t *testing.T)
 	big := NewWhiteboardController(NewBoardDoc("Big"))
 	big.SmoothAnimations = true
 	var many []WhiteboardEntry
-	for i := 0; i < 20; i++ {
+	for i := range 20 {
 		el := MakeStickyOrShape(fmt.Sprintf("n%d", i), float64(i)*20, 0, ShapeCard, "x", "", FillWater)
 		w := EncodeElementWrite(&el, false)
 		many = append(many, makeTestEntry(w.Path, 1, *w.Value))
@@ -623,7 +623,7 @@ func TestAnimationsStaggerStrokeRevealPresenceGlideAndReduceMotion(t *testing.T)
 	if maxDelay > maxStaggerSpanSecs+1e-4 || maxFinish > 1.50 {
 		t.Fatalf("large batch stagger exceeded cap: delay=%v finish=%v", maxDelay, maxFinish)
 	}
-	for i := 0; i < 30; i++ {
+	for range 30 {
 		big.StepAnimations(0.05, false)
 	}
 	if len(big.ElementAppear) != 0 || big.NeedsAnimation() {
@@ -929,11 +929,11 @@ func TestPropertyBasedControllerInvariants(t *testing.T) {
 	}
 
 	rng := rand.New(rand.NewSource(0x5742_4655_5A5A))
-	for c := 0; c < 96; c++ {
+	for c := range 96 {
 		ctrl := NewWhiteboardController(DefaultBoardDoc())
 		ctrl.SetViewportSize(1100, 720)
 		numOps := 1 + rng.Intn(72)
-		for step := 0; step < numOps; step++ {
+		for step := range numOps {
 			label := fmt.Sprintf("case-%d-step-%d", c, step)
 			roll := rng.Intn(27)
 			switch {

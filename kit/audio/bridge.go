@@ -40,7 +40,7 @@ func PCM16ToSound(sampleRate, channels int, samples []int16) (*mygoaudio.Sound, 
 	}
 	usable := (len(samples) / channels) * channels
 	f32 := make([]float32, usable)
-	for i := 0; i < usable; i++ {
+	for i := range usable {
 		f32[i] = I16ToF32(samples[i])
 	}
 	return mygoaudio.NewSound(sampleRate, channels, f32), nil
@@ -60,7 +60,7 @@ func WAVToSound(wavData []byte) (*mygoaudio.Sound, error) {
 	}
 	frames := len(decoded.Samples) / ch
 	stereo := make([]float32, frames*2)
-	for i := 0; i < frames; i++ {
+	for i := range frames {
 		stereo[i*2] = decoded.Samples[i*ch]
 		stereo[i*2+1] = decoded.Samples[i*ch+1]
 	}
@@ -127,16 +127,16 @@ func NewGraphPlayer(g *dsp.AudioGraph) (*mygoaudio.Player, error) {
 // Quanta (128 frames) are rendered incrementally on demand and cached so seeking backward
 // or looping works deterministically without re-instantiating stateful DSP nodes.
 type GraphDecoder struct {
-	mu          sync.Mutex
-	stream      *dsp.GraphStream
-	sampleRate  int
-	channels    int
-	keepCh      int
-	length      int64
-	pos         int64
-	rendered    int64
-	cache       []float32 // interleaved keepCh samples for frames [0, rendered)
-	quantumBuf  [][]float32
+	mu         sync.Mutex
+	stream     *dsp.GraphStream
+	sampleRate int
+	channels   int
+	keepCh     int
+	length     int64
+	pos        int64
+	rendered   int64
+	cache      []float32 // interleaved keepCh samples for frames [0, rendered)
+	quantumBuf [][]float32
 }
 
 // NewGraphDecoder creates a streaming mygo/audio.Decoder backed by g.NewStream().
@@ -197,7 +197,7 @@ func (d *GraphDecoder) ensureRenderedUpTo(targetFrame int64) {
 			start := len(d.cache)
 			d.cache = append(d.cache, make([]float32, n*2)...)
 			l, r := d.quantumBuf[0], d.quantumBuf[1]
-			for i := 0; i < n; i++ {
+			for i := range n {
 				d.cache[start+i*2] = l[i]
 				d.cache[start+i*2+1] = r[i]
 			}
@@ -318,7 +318,7 @@ func (d *PlanarDecoder) Read(buf []float32) (int, error) {
 		copy(buf[:n], d.channels[0][start:start+n])
 	} else {
 		l, r := d.channels[0][start:start+n], d.channels[1][start:start+n]
-		for i := 0; i < n; i++ {
+		for i := range n {
 			buf[i*2] = l[i]
 			buf[i*2+1] = r[i]
 		}

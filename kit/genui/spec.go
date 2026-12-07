@@ -526,7 +526,7 @@ type ChartSource struct {
 	XLabel     *TextExpr            `json:"x_label,omitempty"`
 	YLabel     *TextExpr            `json:"y_label,omitempty"`
 	YFormat    *FormatKind          `json:"y_format,omitempty"`
-	Categories CategoryBinding      `json:"categories,omitempty"`
+	Categories CategoryBinding      `json:"categories"`
 	Series     []ChartSeriesBinding `json:"series,omitempty"`
 }
 

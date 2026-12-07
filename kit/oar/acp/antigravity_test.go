@@ -13,23 +13,24 @@ import (
 	"vibevalley.dev/vibevalley/kit/oar/core"
 )
 
-func strPtr(s string) *string { return &s }
+//go:fix inline
+func strPtr(s string) *string { return new(s) }
 
 func TestAntigravityRejectsVersionsBelow150(t *testing.T) {
 	bin := "/usr/local/bin/agy"
-	if inst := CheckAntigravityInstallation(bin, strPtr("1.4.9")); inst.Kind != core.InstallUnusable || !strings.Contains(inst.Reason, "1.5.0") {
+	if inst := CheckAntigravityInstallation(bin, new("1.4.9")); inst.Kind != core.InstallUnusable || !strings.Contains(inst.Reason, "1.5.0") {
 		t.Fatalf("expected unusable for 1.4.9, got %+v", inst)
 	}
-	if inst := CheckAntigravityInstallation(bin, strPtr("v1.1.0-beta")); inst.Kind != core.InstallUnusable {
+	if inst := CheckAntigravityInstallation(bin, new("v1.1.0-beta")); inst.Kind != core.InstallUnusable {
 		t.Fatalf("expected unusable for v1.1.0-beta, got %+v", inst)
 	}
 	if inst := CheckAntigravityInstallation(bin, nil); inst.Kind != core.InstallUnusable {
 		t.Fatalf("expected unusable for nil version, got %+v", inst)
 	}
-	if inst := CheckAntigravityInstallation(bin, strPtr("1.5.0")); inst.Kind != core.InstallAvailable || inst.Version == nil || *inst.Version != "1.5.0" {
+	if inst := CheckAntigravityInstallation(bin, new("1.5.0")); inst.Kind != core.InstallAvailable || inst.Version == nil || *inst.Version != "1.5.0" {
 		t.Fatalf("expected available for 1.5.0, got %+v", inst)
 	}
-	if inst := CheckAntigravityInstallation(bin, strPtr("agy 1.5.14")); inst.Kind != core.InstallAvailable || inst.Version == nil || *inst.Version != "agy 1.5.14" {
+	if inst := CheckAntigravityInstallation(bin, new("agy 1.5.14")); inst.Kind != core.InstallAvailable || inst.Version == nil || *inst.Version != "agy 1.5.14" {
 		t.Fatalf("expected available for agy 1.5.14, got %+v", inst)
 	}
 }

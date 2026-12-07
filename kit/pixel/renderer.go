@@ -195,7 +195,7 @@ func (r *PixelRenderer) RenderArtRGBA(world *DioramaWorld, dst *image.RGBA) (*im
 		return dst, true
 	}
 	r.shadeArt(world)
-	for i := 0; i < ArtLen; i++ {
+	for i := range ArtLen {
 		si := i * 3
 		di := i * 4
 		dst.Pix[di] = r.artRGB[si]
@@ -399,13 +399,13 @@ func upscaleNearest(artRGB []byte, artW, artH, dstW, dstH int, panX, panY, zoom 
 	cy := ah*0.5 - panY
 
 	xMap := make([]int, dstW)
-	for dx := 0; dx < dstW; dx++ {
+	for dx := range dstW {
 		sx := int(math.Floor(float64((float32(dx)+0.5-vw*0.5)*invScale + cx)))
 		sx = clampInt(sx, 0, artW-1)
 		xMap[dx] = sx * 3
 	}
 
-	for dy := 0; dy < dstH; dy++ {
+	for dy := range dstH {
 		sy := int(math.Floor(float64((float32(dy)+0.5-vh*0.5)*invScale + cy)))
 		sy = clampInt(sy, 0, artH-1)
 		srcRow := sy * artW * 3

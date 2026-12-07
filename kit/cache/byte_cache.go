@@ -84,10 +84,7 @@ func NewByteWeightedLRU[K comparable, V any](maxEntries, maxBytes int) *ByteWeig
 	if maxBytes < 1 {
 		maxBytes = 1
 	}
-	initCap := maxEntries
-	if initCap > 256 {
-		initCap = 256
-	}
+	initCap := min(maxEntries, 256)
 	return &ByteWeightedLRU[K, V]{
 		maxEntries: maxEntries,
 		maxBytes:   maxBytes,
@@ -156,10 +153,7 @@ func (c *ByteWeightedLRU[K, V]) Get(key K) (V, bool) {
 // Insert adds or updates (key, value) with byte weight weightBytes.
 // Returns false if weightBytes > maxBytes, leaving warm entries untouched.
 func (c *ByteWeightedLRU[K, V]) Insert(key K, value V, weightBytes int) bool {
-	weight := weightBytes
-	if weight < 1 {
-		weight = 1
-	}
+	weight := max(weightBytes, 1)
 	if weight > c.maxBytes {
 		c.rejectedOversized++
 		return false

@@ -117,10 +117,7 @@ func (s CubicSegment) Tangent(t float64) Vec2 {
 
 // Sample evaluates steps+1 points along the segment (minimum 4 steps).
 func (s CubicSegment) Sample(steps int) []Point2 {
-	count := steps
-	if count < 4 {
-		count = 4
-	}
+	count := max(steps, 4)
 	out := make([]Point2, count+1)
 	for i := 0; i <= count; i++ {
 		out[i] = s.Eval(float64(i) / float64(count))
@@ -170,10 +167,7 @@ func CatmullRomCubics(points []Point2, tension float64) []CubicSegment {
 	factor := tension / 3.0
 	segs := make([]CubicSegment, 0, len(points)-1)
 	for i := 0; i < len(points)-1; i++ {
-		i0 := i - 1
-		if i0 < 0 {
-			i0 = 0
-		}
+		i0 := max(i-1, 0)
 		i3 := i + 2
 		if i3 >= len(points) {
 			i3 = len(points) - 1

@@ -184,8 +184,8 @@ func TestVvGenUiStreamingInteractiveAndFallback(t *testing.T) {
 	}, "\n")
 
 	// Stream in two chunks first: progressive first node renders immediately, then full root replaces it.
-	mid := strings.Index(jsonl, `{"op":"set_node","node":{"id":"sel1"`)
-	if !sess.Sync(jsonl[:mid], true, nil) {
+	before, _, _ := strings.Cut(jsonl, `{"op":"set_node","node":{"id":"sel1"`)
+	if !sess.Sync(before, true, nil) {
 		t.Fatalf("expected streaming chunk Sync to report change")
 	}
 	if r := sess.Resolve().Root; r == nil || r.ID != "m1" {

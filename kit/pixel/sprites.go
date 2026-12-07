@@ -25,7 +25,7 @@ func PaintIsoTree(pb *GBuffer, u, v, hBase float32, kind TreeKind, seed uint32) 
 				sign = -1.0
 			}
 			pb.Brush = Brush{Z: z - 0.001, NX: -0.4, NY: -0.4, Mat: MatFoliage, ZTest: true}
-			for j := int32(0); j < sh; j++ {
+			for j := range sh {
 				lean := roundI32(float32(j*j) * 0.0035 * sign)
 				node := j%6 == 0
 				c1, c2 := RampBamboo[2], RampBamboo[3]
@@ -126,7 +126,7 @@ func PaintIsoTree(pb *GBuffer, u, v, hBase float32, kind TreeKind, seed uint32) 
 					step++
 				}
 				pb.Brush = Brush{
-					Z: z - 0.002 - float32(pi)*0.0005,
+					Z:  z - 0.002 - float32(pi)*0.0005,
 					NX: nx * 0.7, NY: ny*0.7 - 0.35,
 					Occ: OccCast, Mat: MatFoliage, ZTest: true,
 				}
@@ -139,7 +139,7 @@ func PaintIsoTree(pb *GBuffer, u, v, hBase float32, kind TreeKind, seed uint32) 
 		pb.Brush = Brush{Z: z - 0.007, NX: 0.0, NY: -0.3, Mat: MatFoliage, ZTest: true}
 		for i := int32(-9); i <= 18; i += 3 {
 			length := int32(9) + int32(Hash2(i+20, 3, seed)*10.0)
-			for j := int32(0); j < length; j++ {
+			for j := range length {
 				xOff := int32(0)
 				if j > length-3 {
 					xOff = 1

@@ -313,7 +313,7 @@ func schemaForReflectType(t reflect.Type) jsonSchemaNode {
 	if t == nil {
 		return jsonSchemaNode{Type: "object"}
 	}
-	for t.Kind() == reflect.Ptr {
+	for t.Kind() == reflect.Pointer {
 		t = t.Elem()
 	}
 	switch t.Kind() {
@@ -335,8 +335,7 @@ func schemaForReflectType(t reflect.Type) jsonSchemaNode {
 	case reflect.Struct:
 		props := make(map[string]jsonSchemaNode)
 		var required []string
-		for i := 0; i < t.NumField(); i++ {
-			f := t.Field(i)
+		for f := range t.Fields() {
 			if !f.IsExported() {
 				continue
 			}
@@ -365,7 +364,7 @@ func schemaForReflectType(t reflect.Type) jsonSchemaNode {
 				child.Enum = strings.Split(enumTag, ",")
 			}
 			props[name] = child
-			if !omitEmpty && f.Type.Kind() != reflect.Ptr {
+			if !omitEmpty && f.Type.Kind() != reflect.Pointer {
 				required = append(required, name)
 			}
 		}

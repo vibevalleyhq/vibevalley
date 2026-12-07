@@ -217,7 +217,7 @@ func distributeProportionalWidths(weights []float64, targetTotal, minColWidth in
 		base := targetTotal / int32(count)
 		rem := targetTotal - base*int32(count)
 		out := make([]int32, count)
-		for i := 0; i < count; i++ {
+		for i := range count {
 			out[i] = base
 			if int32(i) < rem {
 				out[i]++
@@ -231,7 +231,7 @@ func distributeProportionalWidths(weights []float64, targetTotal, minColWidth in
 	unlockedSum := rawSum
 	for {
 		newlyLocked := false
-		for i := 0; i < count; i++ {
+		for i := range count {
 			if locked[i] != nil {
 				continue
 			}
@@ -257,7 +257,7 @@ func distributeProportionalWidths(weights []float64, targetTotal, minColWidth in
 	}
 	var remainders []remEntry
 	var allocated int32
-	for i := 0; i < count; i++ {
+	for i := range count {
 		if locked[i] != nil {
 			out[i] = *locked[i]
 			allocated += *locked[i]
@@ -266,10 +266,7 @@ func distributeProportionalWidths(weights []float64, targetTotal, minColWidth in
 			if unlockedSum > 0 {
 				exact = (weights[i] / unlockedSum) * remainingBudget
 			}
-			floored := int32(math.Floor(exact))
-			if floored < effectiveMin {
-				floored = effectiveMin
-			}
+			floored := max(int32(math.Floor(exact)), effectiveMin)
 			out[i] = floored
 			allocated += floored
 			remainders = append(remainders, remEntry{idx: i, frac: exact - float64(floored)})
@@ -287,10 +284,7 @@ func distributeProportionalWidths(weights []float64, targetTotal, minColWidth in
 		}
 	} else if leftover < 0 {
 		for i := count - 1; i >= 0 && leftover < 0; i-- {
-			canDrop := out[i] - effectiveMin
-			if canDrop < 0 {
-				canDrop = 0
-			}
+			canDrop := max(out[i]-effectiveMin, 0)
 			drop := min(canDrop, -leftover)
 			out[i] -= drop
 			leftover += drop
@@ -312,7 +306,7 @@ func ComputeTableColumnWidths(
 	}
 	baseWidths := make([]int32, colCount)
 	var rawTotal int32
-	for idx := 0; idx < colCount; idx++ {
+	for idx := range colCount {
 		if idx < len(explicitWidths) && !math.IsNaN(explicitWidths[idx]) && !math.IsInf(explicitWidths[idx], 0) && explicitWidths[idx] >= float64(minColWidth) {
 			baseWidths[idx] = int32(math.Round(explicitWidths[idx]))
 		} else {
@@ -348,7 +342,7 @@ func ComputeTableColumnWidths(
 			weights[i] = float64(w)
 		}
 	} else {
-		for i := 0; i < colCount; i++ {
+		for i := range colCount {
 			if i < len(contentWeights) {
 				weights[i] = contentWeights[i]
 			} else {
@@ -551,7 +545,7 @@ func normalizedRowHeights(rowsLen int, rowHeights *[]uint32) *[]uint32 {
 	}
 	out := make([]uint32, 0, rowsLen+1)
 	out = append(out, headerH)
-	for idx := 0; idx < rowsLen; idx++ {
+	for idx := range rowsLen {
 		h := DefaultTableRowHeight
 		if idx+1 < len(rh) && rh[idx+1] >= MinTableRowHeight {
 			h = rh[idx+1]
@@ -604,10 +598,7 @@ func MutateTableBlock(block *protocol.DocBlock, op string, a, b int32, text *str
 		tbl.RowHeights = heights
 
 	case "insertRowAt":
-		clamped := int(max(a, 0))
-		if clamped > len(tbl.Rows) {
-			clamped = len(tbl.Rows)
-		}
+		clamped := min(int(max(a, 0)), len(tbl.Rows))
 		heights := normalizedRowHeights(len(tbl.Rows), tbl.RowHeights)
 		rebuilt := make([][]string, 0, len(tbl.Rows)+1)
 		rebuilt = append(rebuilt, tbl.Rows[:clamped]...)
@@ -675,10 +666,7 @@ func MutateTableBlock(block *protocol.DocBlock, op string, a, b int32, text *str
 		}
 
 	case "insertColumnAt":
-		clamped := int(max(a, 0))
-		if clamped > colCount {
-			clamped = colCount
-		}
+		clamped := min(int(max(a, 0)), colCount)
 		colNum := colCount + 1
 		nh := make([]string, 0, colCount+1)
 		nh = append(nh, tbl.Headers[:clamped]...)
@@ -698,7 +686,7 @@ func MutateTableBlock(block *protocol.DocBlock, op string, a, b int32, text *str
 			}
 		}
 		aligns := make([]protocol.ColumnAlign, 0, colCount+1)
-		for i := 0; i < colCount; i++ {
+		for i := range colCount {
 			al := protocol.ColumnAlignLeft
 			if tbl.Alignments != nil && i < len(*tbl.Alignments) {
 				al = (*tbl.Alignments)[i]
@@ -728,7 +716,7 @@ func MutateTableBlock(block *protocol.DocBlock, op string, a, b int32, text *str
 				tbl.Rows[i] = reorderSlice(tbl.Rows[i], f, t)
 			}
 			baseAligns := make([]protocol.ColumnAlign, colCount)
-			for i := 0; i < colCount; i++ {
+			for i := range colCount {
 				if tbl.Alignments != nil && i < len(*tbl.Alignments) {
 					baseAligns[i] = (*tbl.Alignments)[i]
 				} else {
@@ -739,7 +727,7 @@ func MutateTableBlock(block *protocol.DocBlock, op string, a, b int32, text *str
 			tbl.Alignments = &reorderedAligns
 			if tbl.ColumnWidths != nil {
 				baseW := make([]uint32, colCount)
-				for i := 0; i < colCount; i++ {
+				for i := range colCount {
 					if i < len(*tbl.ColumnWidths) {
 						baseW[i] = (*tbl.ColumnWidths)[i]
 					} else {
@@ -784,7 +772,7 @@ func MutateTableBlock(block *protocol.DocBlock, op string, a, b int32, text *str
 		if a >= 0 && int(a) < colCount {
 			idx := int(a)
 			base := make([]protocol.ColumnAlign, colCount)
-			for i := 0; i < colCount; i++ {
+			for i := range colCount {
 				if tbl.Alignments != nil && i < len(*tbl.Alignments) {
 					base[i] = (*tbl.Alignments)[i]
 				} else {

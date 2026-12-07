@@ -1329,10 +1329,7 @@ func pruneExpiredBatchSQL(ctx context.Context, exec db.Executor, beforeMS int64,
 	for _, owner := range activeOwnerList {
 		activeOwners[owner] = struct{}{}
 	}
-	candLimit := lim + len(activeOwners)
-	if candLimit < lim {
-		candLimit = lim
-	}
+	candLimit := max(lim+len(activeOwners), lim)
 	candidateTasks, err := pluckStrings(ctx, exec, db.From(TaskTableDef).
 		WhereEq("status", db.TextVal(string(TaskTerminal))).
 		WhereLt("updated_at_ms", db.IntVal(beforeMS)).
@@ -1515,8 +1512,7 @@ func wrapSQLErr(err error) error {
 	if err == nil {
 		return nil
 	}
-	var durableErr *Error
-	if errors.As(err, &durableErr) {
+	if _, ok := errors.AsType[*Error](err); ok {
 		return err
 	}
 	return WrapError(ErrSQL, err.Error(), err)

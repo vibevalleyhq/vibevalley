@@ -2,6 +2,7 @@ package whiteboard
 
 import (
 	"math"
+	"slices"
 	"sort"
 )
 
@@ -179,8 +180,8 @@ func detectSpacingGuides(doc *BoardDoc, lookup map[ElementID]Rect2, moving map[E
 	sort.Slice(horizOthers, func(i, j int) bool { return horizOthers[i].X < horizOthers[j].X })
 
 	leftIdx := -1
-	for i := len(horizOthers) - 1; i >= 0; i-- {
-		if horizOthers[i].Right() <= snapped.X+1.0 {
+	for i, horizOther := range slices.Backward(horizOthers) {
+		if horizOther.Right() <= snapped.X+1.0 {
 			leftIdx = i
 			break
 		}

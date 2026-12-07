@@ -237,7 +237,7 @@ func DecodeVersionVector(data []byte) (VersionVector, error) {
 				return VersionVector{}, newErr(ErrEncoding, "truncated version vector RLE counter")
 			}
 			pos += n
-			for j := uint64(0); j < runLen; j++ {
+			for range runLen {
 				delta, n := binary.Uvarint(data[pos:])
 				if n <= 0 {
 					return VersionVector{}, newErr(ErrEncoding, "truncated version vector peer delta")
@@ -357,7 +357,7 @@ func DecodeFrontiers(data []byte) (Frontiers, error) {
 	}
 	ids := make([]OpID, 0, count)
 	var prevPeer uint64
-	for i := uint64(0); i < count; i++ {
+	for range count {
 		delta, n := binary.Uvarint(data[pos:])
 		if n <= 0 {
 			return Frontiers{}, newErr(ErrEncoding, "truncated frontier peer")

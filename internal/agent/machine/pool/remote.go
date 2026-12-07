@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -86,12 +87,7 @@ func resolveDispatchMeta(meta *RemoteDispatchMeta, mcpServers []oarcore.McpServe
 }
 
 func hasRuntimeCap(caps []protocol.RuntimeCapability, target protocol.RuntimeCapability) bool {
-	for _, c := range caps {
-		if c == target {
-			return true
-		}
-	}
-	return false
+	return slices.Contains(caps, target)
 }
 
 func capabilitiesFromSummary(summary *protocol.MachineRuntimeSummary) oarcore.Capabilities {
@@ -974,10 +970,7 @@ func (s *RemoteSession) Events() <-chan oarcore.Event {
 
 func (s *RemoteSession) EventsWithHistory() <-chan oarcore.Event {
 	s.inner.mu.Lock()
-	capSize := oarcore.EventSubscriberCapacity
-	if len(s.inner.history)+64 > capSize {
-		capSize = len(s.inner.history) + 64
-	}
+	capSize := max(len(s.inner.history)+64, oarcore.EventSubscriberCapacity)
 	ch := make(chan oarcore.Event, capSize)
 	for _, ev := range s.inner.history {
 		ch <- ev

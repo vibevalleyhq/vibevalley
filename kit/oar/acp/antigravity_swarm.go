@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"io"
+	"maps"
 	"os"
 	"os/exec"
 	"slices"
@@ -55,7 +56,7 @@ func readWorktreeDiffStats(workspace string) (uint64, uint64, bool) {
 		out = out2
 	}
 	var added, removed uint64
-	for _, line := range strings.Split(out.StdoutLossy(), "\n") {
+	for line := range strings.SplitSeq(out.StdoutLossy(), "\n") {
 		fields := strings.Fields(line)
 		if len(fields) < 3 {
 			continue
@@ -228,11 +229,11 @@ func ReadChildTranscript(base, conversationID string, limit int) []core.ChildTra
 	}
 	slice := buf
 	if truncatedHead {
-		nl := bytes.IndexByte(buf, '\n')
-		if nl < 0 {
+		_, after, ok := bytes.Cut(buf, []byte{'\n'})
+		if !ok {
 			return nil
 		}
-		slice = buf[nl+1:]
+		slice = after
 	}
 
 	capVal := limit
@@ -240,7 +241,7 @@ func ReadChildTranscript(base, conversationID string, limit int) []core.ChildTra
 		capVal = MaxTranscriptStep
 	}
 	ring := make([]core.ChildTranscriptStep, 0, capVal)
-	for _, line := range strings.Split(string(slice), "\n") {
+	for line := range strings.SplitSeq(string(slice), "\n") {
 		trimmed := strings.TrimSpace(line)
 		if trimmed == "" {
 			continue
@@ -597,10 +598,7 @@ func (r *SwarmReader) refreshBoard() {
 		return
 	}
 	if r.boardOffset == 0 {
-		headLen := len(buf)
-		if headLen > 64 {
-			headLen = 64
-		}
+		headLen := min(len(buf), 64)
 		r.boardHead = append([]byte(nil), buf[:headLen]...)
 	}
 	idCopy := id
@@ -746,9 +744,7 @@ func (r *SwarmReader) PollSnapshot() *core.SwarmSnapshot {
 	var planCopy *core.SwarmPlan
 	if r.plan != nil {
 		tasksCopy := make(map[string]string, len(r.plan.Tasks))
-		for k, v := range r.plan.Tasks {
-			tasksCopy[k] = v
-		}
+		maps.Copy(tasksCopy, r.plan.Tasks)
 		threadsCopy := make([]core.SwarmPlanThread, len(r.plan.Threads))
 		copy(threadsCopy, r.plan.Threads)
 		planCopy = &core.SwarmPlan{

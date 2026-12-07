@@ -224,9 +224,9 @@ func resolveFileURL(rawURL string, allowDir bool) (LinkTarget, bool) {
 	withoutFrag := pathPart
 	frag := ""
 	hasFrag := false
-	if idx := strings.IndexByte(pathPart, '#'); idx >= 0 {
-		withoutFrag = pathPart[:idx]
-		frag = pathPart[idx+1:]
+	if before, after, ok := strings.Cut(pathPart, "#"); ok {
+		withoutFrag = before
+		frag = after
 		hasFrag = true
 	}
 	withoutQuery := withoutFrag

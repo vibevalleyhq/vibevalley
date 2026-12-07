@@ -74,12 +74,9 @@ type SchemaMismatchReport struct {
 }
 
 func (r *SchemaMismatchReport) Error() string {
-	limit := 5
-	if len(r.Drifts) < limit {
-		limit = len(r.Drifts)
-	}
+	limit := min(len(r.Drifts), 5)
 	preview := make([]string, limit)
-	for i := 0; i < limit; i++ {
+	for i := range limit {
 		preview[i] = r.Drifts[i].Table
 	}
 	suffix := ""

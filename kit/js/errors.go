@@ -71,13 +71,11 @@ func classifyError(err error) *Error {
 	if err == nil {
 		return nil
 	}
-	var existing *Error
-	if errors.As(err, &existing) {
+	if existing, ok := errors.AsType[*Error](err); ok {
 		return existing
 	}
 
-	var interrupted *goja.InterruptedError
-	if errors.As(err, &interrupted) {
+	if interrupted, ok := errors.AsType[*goja.InterruptedError](err); ok {
 		if sig, ok := interrupted.Value().(interruptSignal); ok {
 			return &Error{Kind: sig.kind, Message: sig.msg, Cause: err}
 		}
@@ -95,8 +93,7 @@ func classifyError(err error) *Error {
 		return &Error{Kind: ErrTimeout, Message: msg, Cause: err}
 	}
 
-	var syntaxErr *goja.CompilerSyntaxError
-	if errors.As(err, &syntaxErr) {
+	if syntaxErr, ok := errors.AsType[*goja.CompilerSyntaxError](err); ok {
 		return &Error{
 			Kind:    ErrSyntax,
 			Message: syntaxErr.Message,
@@ -123,15 +120,13 @@ func classifyError(err error) *Error {
 		}
 	}
 
-	var jsEx *goja.Exception
-	if errors.As(err, &jsEx) {
+	if jsEx, ok := errors.AsType[*goja.Exception](err); ok {
 		msg := jsEx.Value().String()
 		line, col := extractExceptionLocation(jsEx)
 		return classifyMessage(msg, line, col, err)
 	}
 
-	var stackErr *goja.StackOverflowError
-	if errors.As(err, &stackErr) {
+	if stackErr, ok := errors.AsType[*goja.StackOverflowError](err); ok {
 		return &Error{Kind: ErrStackOverflow, Message: stackErr.Error(), Cause: err}
 	}
 

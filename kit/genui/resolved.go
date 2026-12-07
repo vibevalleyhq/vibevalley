@@ -213,7 +213,7 @@ func (rc *ResolvedChart) ToChartSpecJSON() (string, *GenUiError) {
 		if len(chart.Categories) > 0 && len(chart.Series) > 0 {
 			first := chart.Series[0]
 			n := min(len(chart.Categories), len(first.Values))
-			for i := 0; i < n; i++ {
+			for i := range n {
 				if first.Values[i] != nil && !math.IsNaN(*first.Values[i]) && !math.IsInf(*first.Values[i], 0) {
 					slices = append(slices, wireSlice{Label: chart.Categories[i], Value: *first.Values[i]})
 				}
@@ -340,7 +340,7 @@ type ResolvedNodeKind struct {
 	Text      string   `json:"text,omitempty"`
 
 	// Metric
-	RawValue StateValue  `json:"raw_value,omitempty"`
+	RawValue StateValue  `json:"raw_value"`
 	Delta    *string     `json:"delta,omitempty"`
 	Format   *FormatKind `json:"format,omitempty"`
 

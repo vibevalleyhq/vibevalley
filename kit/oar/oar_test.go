@@ -706,7 +706,7 @@ func TestCoreSessionRecordsDiskBackedAndInMemoryCap(t *testing.T) {
 
 	// Unrecorded history capped at 1024 records.
 	steps := make([]Step, 0, 1100)
-	for i := 0; i < 1100; i++ {
+	for range 1100 {
 		steps = append(steps, StepText("chunk"))
 	}
 	bigRt := NewScriptedRuntime("s", NewScript().Turn(steps))
@@ -1729,7 +1729,7 @@ func TestCodexSubagentCollaborationRegressions(t *testing.T) {
 		p := NewCodexProjector("root")
 		p.Notification("turn/started", mkTurn("child", "work", "inProgress"))
 		count := 0
-		for i := 0; i < 6; i++ {
+		for range 6 {
 			for _, e := range p.Notification("turn/completed", mkTurn("child", "work", "failed")) {
 				if !slices.Equal(e.Path, []string{"child"}) {
 					t.Fatalf("unexpected path %v", e.Path)

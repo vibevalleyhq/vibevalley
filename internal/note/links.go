@@ -18,7 +18,7 @@ func ExtractMarkdownLinks(text string) []protocol.NoteLinkRef {
 
 func trimCodeAndExtract(text string, out *[]protocol.NoteLinkRef) {
 	inFence := false
-	for _, rawLine := range strings.Split(text, "\n") {
+	for rawLine := range strings.SplitSeq(text, "\n") {
 		rawLine = strings.TrimSuffix(rawLine, "\r")
 		trimmed := strings.TrimLeft(rawLine, " \t")
 		if strings.HasPrefix(trimmed, "```") {

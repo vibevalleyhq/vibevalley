@@ -70,7 +70,7 @@ func HatchPath(x, y, w, h, spacing, length, seed, direction, tone float64, tones
 				out = append(out, PathVerbMove, m[0]*xx+m[2]*yy+m[4], m[1]*xx+m[3]*yy+m[5])
 				has = true
 			}
-			for i := 0; i < 4; i++ {
+			for range 4 {
 				xx += stepX
 				yy += stepY
 				if isFinite(xx) && isFinite(yy) {
@@ -164,7 +164,7 @@ var granuleQuarters = func() [4]granuleQuarter {
 	k := (4.0 / 3.0) * math.Tan(d/4.0)
 	var out [4]granuleQuarter
 	t := 0.0
-	for i := 0; i < 4; i++ {
+	for i := range 4 {
 		t2 := t + d
 		c1, s1 := math.Cos(t), math.Sin(t)
 		c2, s2 := math.Cos(t2), math.Sin(t2)
@@ -190,7 +190,7 @@ func GenerateGrainSpecks(seed float64, count int, x, y, w, h, size float64) []fl
 	}
 	out := make([]float64, 0, count*4)
 	r := NewMulberry32(seed)
-	for i := 0; i < count; i++ {
+	for range count {
 		rx, ry, rw, rh := GrainSpeck(&r, x, y, w, h, size)
 		out = append(out, rx, ry, rw, rh)
 	}
@@ -205,7 +205,7 @@ func GenerateGranules(seed float64, count int, x, y, w, h float64) []float64 {
 	out := make([]float64, count*GranulePathStride)
 	r := NewMulberry32(seed)
 	tau := 2.0 * math.Pi
-	for i := 0; i < count; i++ {
+	for i := range count {
 		o := out[i*GranulePathStride : (i+1)*GranulePathStride]
 		cx := x + r.Next()*w
 		cy := y + r.Next()*h

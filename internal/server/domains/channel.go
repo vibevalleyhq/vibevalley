@@ -77,10 +77,7 @@ func (c *ChannelService) rowToChannel(ctx context.Context, r storesql.ChannelRow
 		if read != nil {
 			rVal = *read
 		}
-		u := *r.LastNumber - rVal
-		if u < 0 {
-			u = 0
-		}
+		u := max(*r.LastNumber-rVal, 0)
 		unread = &u
 	}
 	return protocol.Channel{
@@ -662,10 +659,7 @@ func (c *ChannelService) MarkUnread(ctx context.Context, req protocol.ChannelMar
 	if req.From != nil {
 		who = req.From.String()
 	}
-	before := req.Number - 1
-	if before < 0 {
-		before = 0
-	}
+	before := max(req.Number-1, 0)
 	tx, err := c.store.SQL.BeginTx(ctx)
 	if err != nil {
 		return protocol.NewApiError(protocol.BizCodeInternalError, err.Error())

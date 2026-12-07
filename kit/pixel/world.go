@@ -558,7 +558,7 @@ func buildPlotGrid(count int) []PlotBed {
 	du := max((spanU-gap*float32(cols-1))/float32(cols), float32(0.7))
 	dv := max((spanV-gap*float32(rows-1))/float32(rows), float32(0.7))
 	beds := make([]PlotBed, total)
-	for idx := 0; idx < total; idx++ {
+	for idx := range total {
 		r := idx / cols
 		c := idx % cols
 		beds[idx] = PlotBed{
@@ -611,28 +611,28 @@ func defaultHelpers() []HelperActor {
 			ID: "ag-orch", Name: "主助手", Role: "orchestrator", DefaultSpot: "study",
 			U: 4.6, V: 3.7, H: 10.0,
 			Waypoints: []Waypoint{{4.4, 3.8, 10.0}, {6.0, 3.8, 10.0}, {6.0, 2.0, 10.0}, {4.4, 2.0, 10.0}},
-			WPIndex: 1, DirX: 1, Phase: 0.0, WaitTimer: 0.8, Working: false, Speed: 1.05, HasHat: false,
+			WPIndex:   1, DirX: 1, Phase: 0.0, WaitTimer: 0.8, Working: false, Speed: 1.05, HasHat: false,
 			Colors: ChibiSwatches[0],
 		},
 		{
 			ID: "ag-worker-1", Name: "W-01", Role: "worker", HomePlot: &p0, DefaultSpot: "plot",
 			U: 2.55, V: 6.2, H: 4.0,
 			Waypoints: []Waypoint{{2.6, 5.5, 4.0}, {2.6, 7.8, 4.0}, {0.4, 7.8, 4.0}, {0.4, 5.5, 4.0}},
-			WPIndex: 1, DirX: -1, Phase: 0.25, WaitTimer: 1.5, Working: true, Speed: 1.15, HasHat: true,
+			WPIndex:   1, DirX: -1, Phase: 0.25, WaitTimer: 1.5, Working: true, Speed: 1.15, HasHat: true,
 			Colors: ChibiSwatches[1],
 		},
 		{
 			ID: "ag-worker-2", Name: "W-02", Role: "worker", DefaultSpot: "workshop",
 			U: 7.4, V: 3.9, H: 10.0,
 			Waypoints: []Waypoint{{7.1, 3.9, 10.0}, {9.4, 3.9, 10.0}, {9.8, 3.5, 10.0}, {7.1, 3.9, 10.0}},
-			WPIndex: 1, DirX: 1, Phase: 0.5, WaitTimer: 1.1, Working: false, Speed: 1.0, HasHat: false,
+			WPIndex:   1, DirX: 1, Phase: 0.5, WaitTimer: 1.1, Working: false, Speed: 1.0, HasHat: false,
 			Colors: ChibiSwatches[2],
 		},
 		{
 			ID: "ag-worker-3", Name: "W-03", Role: "worker", HomePlot: &p1, DefaultSpot: "plot",
 			U: 4.8, V: 6.4, H: 4.0,
 			Waypoints: []Waypoint{{4.85, 5.5, 4.0}, {4.85, 7.8, 4.0}, {2.7, 7.8, 4.0}, {2.7, 5.5, 4.0}},
-			WPIndex: 1, DirX: -1, Phase: 0.75, WaitTimer: 1.3, Working: false, Speed: 0.92, HasHat: false,
+			WPIndex:   1, DirX: -1, Phase: 0.75, WaitTimer: 1.3, Working: false, Speed: 0.92, HasHat: false,
 			Colors: ChibiSwatches[3],
 		},
 	}
@@ -670,7 +670,7 @@ func hashInt64(w byteWriter, v int64) {
 
 func hashUint64(w byteWriter, v uint64) {
 	var b [8]byte
-	for i := 0; i < 8; i++ {
+	for i := range 8 {
 		b[i] = byte(v >> (8 * i))
 	}
 	_, _ = w.Write(b[:])

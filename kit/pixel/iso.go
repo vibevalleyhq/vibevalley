@@ -239,7 +239,7 @@ func PaintIsoBox(pb *GBuffer, spec *IsoBoxSpec) {
 		gv := spec.V + spec.DV
 		x := lx0 + i
 		yTop := roundI32(float32(ly0) + float32(ly1-ly0)*t)
-		for j := int32(0); j < h; j++ {
+		for j := range h {
 			y := yTop + j
 			curH := spec.H1 - float32(j)
 			step := sideStep(spec.SideStyle, i, j, lSpan, h, spec.Seed, false)
@@ -260,7 +260,7 @@ func PaintIsoBox(pb *GBuffer, spec *IsoBoxSpec) {
 		gv := spec.V + spec.DV*(1.0-t)
 		x := rx0 + i
 		yTop := roundI32(float32(ry0) + float32(ry1-ry0)*t)
-		for j := int32(0); j < h; j++ {
+		for j := range h {
 			y := yTop + j
 			curH := spec.H1 - float32(j)
 			step := sideStep(spec.SideStyle, i, j, rSpan, h, spec.Seed+19, true)
@@ -365,9 +365,9 @@ func PaintIsoWindow(pb *GBuffer, u, v, hBase float32, left bool, wPx, hPx int32,
 	}
 	z := IsoZ(u+duOff, v+dvOff, hBase+float32(hPx), -0.004)
 
-	for i := int32(0); i < wPx; i++ {
+	for i := range wPx {
 		dy := roundI32(float32(i) * slope)
-		for j := int32(0); j < hPx; j++ {
+		for j := range hPx {
 			border := i == 0 || i == wPx-1 || j == 0 || j == hPx-1
 			mullion := i == (wPx>>1) || j == (hPx>>1)
 			if border || mullion {
@@ -455,14 +455,11 @@ func PaintJiangnanStudy(pb *GBuffer, u, v, hBase float32, lampsOn bool) {
 				step = 2
 			}
 			pb.Brush = Brush{
-				Z: IsoZ(gu, gv, hBase+wallH+rh, -0.006),
+				Z:  IsoZ(gu, gv, hBase+wallH+rh, -0.006),
 				NX: n[0], NY: n[1], Occ: OccCast, Emis: 0, Mat: MatRoof, ZTest: true,
 			}
 			pb.Put(sx, sy, RampSlate[step])
-			sub := step - 1
-			if sub < 0 {
-				sub = 0
-			}
+			sub := max(step-1, 0)
 			pb.Put(sx, sy+1, RampSlate[sub])
 		}
 	}
@@ -472,7 +469,7 @@ func PaintJiangnanStudy(pb *GBuffer, u, v, hBase float32, lampsOn bool) {
 	if lampsOn {
 		dx, dy := Iso(u+1.8, v+dv, hBase+7.0)
 		pb.Brush = Brush{
-			Z: IsoZ(u+1.8, v+dv, hBase+16.0, -0.006),
+			Z:  IsoZ(u+1.8, v+dv, hBase+16.0, -0.006),
 			NX: NormLeft[0], NY: NormLeft[1], Occ: 0, Emis: 85, Mat: MatMatte, ZTest: false,
 		}
 		pb.Put(dx, dy, RampWarm[3])
@@ -491,7 +488,7 @@ func PaintJiangnanStudy(pb *GBuffer, u, v, hBase float32, lampsOn bool) {
 			cMid0, cMid1 = 0xffe694, 0xffc664
 		}
 		pb.Brush = Brush{
-			Z: IsoZ(lu, lv, hBase+26.0, -0.008),
+			Z:   IsoZ(lu, lv, hBase+26.0, -0.008),
 			Occ: 0, Emis: emis, Mat: MatMatte, ZTest: false,
 		}
 		pb.Put(lx, ly-2, 0x24160e)
@@ -557,14 +554,11 @@ func PaintIsoWorkshop(pb *GBuffer, u, v, hBase float32, lampsOn bool) {
 				step = 2
 			}
 			pb.Brush = Brush{
-				Z: IsoZ(gu, gv, hBase+wallH+rh, -0.006),
+				Z:  IsoZ(gu, gv, hBase+wallH+rh, -0.006),
 				NX: n[0], NY: n[1], Occ: OccCast, Emis: 0, Mat: MatRoof, ZTest: true,
 			}
 			pb.Put(sx, sy, RampSlate[step])
-			sub := step - 1
-			if sub < 0 {
-				sub = 0
-			}
+			sub := max(step-1, 0)
 			pb.Put(sx, sy+1, RampSlate[sub])
 		}
 	}
@@ -577,7 +571,7 @@ func PaintIsoWorkshop(pb *GBuffer, u, v, hBase float32, lampsOn bool) {
 	mx, my := Iso(u+du-0.45, v+0.45, hBase+wallH+12.0)
 	zMast := IsoZ(u+du-0.45, v+0.45, hBase+wallH+38.0, -0.010)
 	pb.Brush = Brush{Z: zMast, NX: 0.0, NY: -0.5, Occ: 0, Emis: 0, Mat: MatMatte, ZTest: false}
-	for j := int32(0); j < 28; j++ {
+	for j := range int32(28) {
 		spread := max(roundI32(3.5*(1.0-float32(j)/34.0)), int32(1))
 		pb.Put(mx-spread, my-j, RampIron[2])
 		pb.Put(mx+spread, my-j, RampIron[1])

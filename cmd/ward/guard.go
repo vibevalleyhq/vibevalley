@@ -489,17 +489,17 @@ func parseAllowComments(fset *token.FileSet, file *ast.File) allowSet {
 		for _, c := range cg.List {
 			text := strings.TrimSpace(strings.TrimPrefix(c.Text, "//"))
 			if after, ok := strings.CutPrefix(text, "ward:allow-file "); ok {
-				for _, tag := range strings.Fields(after) {
+				for tag := range strings.FieldsSeq(after) {
 					out.fileAll[tag] = true
 				}
 				continue
 			}
-			if idx := strings.Index(text, "ward:allow "); idx >= 0 {
+			if _, after, ok := strings.Cut(text, "ward:allow "); ok {
 				line := fset.Position(c.Pos()).Line
 				if out.byLine[line] == nil {
 					out.byLine[line] = make(map[string]bool)
 				}
-				for _, tag := range strings.Fields(text[idx+len("ward:allow "):]) {
+				for tag := range strings.FieldsSeq(after) {
 					out.byLine[line][tag] = true
 				}
 			}

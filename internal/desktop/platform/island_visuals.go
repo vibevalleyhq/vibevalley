@@ -276,7 +276,7 @@ func WaveformBarFractions(kind protocol.HostIslandActivityKind, tSec float64, ac
 		phases = [3]float64{0.2, 1.4, 2.7}
 	}
 	var out [3]float32
-	for i := 0; i < 3; i++ {
+	for i := range 3 {
 		wave := 0.5 + 0.5*math.Sin(tSec*freqs[i]+phases[i])
 		harm := 0.5 + 0.5*math.Cos(tSec*(freqs[i]*0.63)+phases[i]*1.7)
 		out[i] = float32(0.28 + 0.72*(wave*0.72+harm*0.28))
@@ -295,7 +295,7 @@ func DrawLivingWaveform(p *myui.Painter, bounds myui.Rect, kind protocol.HostIsl
 	if maxH <= 0 {
 		maxH = 10
 	}
-	for i := 0; i < 3; i++ {
+	for i := range 3 {
 		h := maxH * fracs[i]
 		if h < 2.5 {
 			h = 2.5
@@ -573,14 +573,11 @@ func renderAvatarsAndActionStrip(vm IslandViewModel, isExpanded, reduce bool) {
 
 func renderCountDotsStrip(vm IslandViewModel, reduce bool) {
 	myui.Row().Style(style.Gap(5), style.Align(style.Center)).Children(func() {
-		limit := len(vm.Glance.Rows)
-		if limit > 4 {
-			limit = 4
-		}
+		limit := min(len(vm.Glance.Rows), 4)
 		if limit == 0 {
 			myui.Box().Style(style.Width(6), style.Height(6), style.Radius(3), style.Background(IslandDim.Alpha(0.5)))
 		} else {
-			for i := 0; i < limit; i++ {
+			for i := range limit {
 				myui.Box().Style(style.Width(6), style.Height(6), style.Radius(3), style.Background(IslandRingColor(vm.Glance.Rows[i])))
 			}
 		}
@@ -672,11 +669,8 @@ func renderIslandExpandedBody(vm IslandViewModel, p components.Palette, reduce b
 				return
 			}
 
-			shown := len(vm.Glance.Rows)
-			if shown > IslandMaxRows {
-				shown = IslandMaxRows
-			}
-			for i := 0; i < shown; i++ {
+			shown := min(len(vm.Glance.Rows), IslandMaxRows)
+			for i := range shown {
 				row := vm.Glance.Rows[i]
 				renderIslandExpandedRow(row, vm, p, reduce, actions)
 			}

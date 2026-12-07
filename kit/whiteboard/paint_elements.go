@@ -235,7 +235,7 @@ func PaintBoardIntoPainterAnimated(
 
 	arrowLabelPositions := ResolveArrowLabelPositions(doc, lookup)
 
-	for pass := 0; pass < 7; pass++ {
+	for pass := range 7 {
 		for idx := range doc.Elements {
 			el := &doc.Elements[idx]
 			if !shouldDraw(idx, el) || !matchesRenderPass(el.Kind, pass) {
@@ -846,10 +846,7 @@ func paintTimelineUI(p *ui.Painter, rect Rect2, points []Point2, milestones []Ti
 	}
 	p.StrokePathGradient(ribbonPath, 11.5, grad)
 
-	total := len(milestones)
-	if total < 1 {
-		total = 1
-	}
+	total := max(len(milestones), 1)
 	for idx, m := range milestones {
 		hideThis := hideText
 		if hideMilestone != nil {

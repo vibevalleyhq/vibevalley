@@ -45,23 +45,23 @@ type fakeInputEntry struct {
 
 // FakeMediaHost is an in-memory + tempdir implementation of MediaHost for deterministic offline tests.
 type FakeMediaHost struct {
-	root          string
-	clock         *ManualClock
-	httpFetcher   Fetcher
-	dlFetcher     Fetcher
-	WriteGate     sync.Mutex // Exposed for concurrency/non-blocking drop regression tests.
+	root        string
+	clock       *ManualClock
+	httpFetcher Fetcher
+	dlFetcher   Fetcher
+	WriteGate   sync.Mutex // Exposed for concurrency/non-blocking drop regression tests.
 
-	mu            sync.Mutex
-	scenes        map[ProviderScene]SceneAccount
-	connections   map[string]SceneAccount
-	inputs        map[string]*fakeInputEntry
-	attachments   map[string]Attachment
-	attachPaths   map[string]string
-	jobs          map[string]MediaJobRow
-	library       map[string]LibraryItem
-	removedLib    map[string]bool
-	recordedJobs  map[string]bool
-	dirtyMasks    []SliceMask
+	mu           sync.Mutex
+	scenes       map[ProviderScene]SceneAccount
+	connections  map[string]SceneAccount
+	inputs       map[string]*fakeInputEntry
+	attachments  map[string]Attachment
+	attachPaths  map[string]string
+	jobs         map[string]MediaJobRow
+	library      map[string]LibraryItem
+	removedLib   map[string]bool
+	recordedJobs map[string]bool
+	dirtyMasks   []SliceMask
 }
 
 // NewFakeMediaHost constructs a FakeMediaHost rooted in dir.

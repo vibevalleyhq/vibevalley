@@ -340,10 +340,7 @@ func arcToCubics(out []float64, a, b [2]float64, rx0, ry0, phi float64, large, s
 	} else if sweep && dt < 0 {
 		dt += 2 * math.Pi
 	}
-	segs := int(math.Ceil(math.Abs(dt) / (math.Pi / 2.0)))
-	if segs < 1 {
-		segs = 1
-	}
+	segs := max(int(math.Ceil(math.Abs(dt)/(math.Pi/2.0))), 1)
 	step := dt / float64(segs)
 	kappa := 4.0 / 3.0 * math.Tan(step/4.0)
 	point := func(t float64) [2]float64 {
@@ -359,7 +356,7 @@ func arcToCubics(out []float64, a, b [2]float64, rx0, ry0, phi float64, large, s
 		}
 	}
 	t := t1
-	for s := 0; s < segs; s++ {
+	for range segs {
 		p0 := point(t)
 		p1 := point(t + step)
 		d0 := deriv(t)

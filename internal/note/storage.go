@@ -1421,7 +1421,7 @@ func (s *NoteStorage) MutateCover(
 			height = req.Height
 		}
 		if source == nil {
-			source = strPtr("asset")
+			source = new("asset")
 		}
 		return s.persistDirectoryCover(root, noteID, noteType, title, currentSeq+1, data, canonicalMIME, ext, width, height, focalY, source, prompt)
 	}
@@ -1467,7 +1467,7 @@ func (s *NoteStorage) MutateCover(
 	isCapture := req.Seq != nil && (source == nil || *source == "capture")
 	if !isCapture {
 		if source == nil {
-			source = strPtr("upload")
+			source = new("upload")
 		}
 		return s.persistDirectoryCover(root, noteID, noteType, title, currentSeq+1, data, canonicalMIME, ext, width, height, focalY, source, prompt)
 	}

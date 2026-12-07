@@ -2,6 +2,7 @@ package orchestrator
 
 import (
 	"context"
+	"slices"
 	"strings"
 	"time"
 
@@ -112,8 +113,8 @@ type EvalEntry struct {
 // followed by every message and turn prompt since.
 func ToldBefore(entries []EvalEntry) []ai.Message {
 	from := 0
-	for i := len(entries) - 1; i >= 0; i-- {
-		if entries[i].Kind == EvalCompacted {
+	for i, entrie := range slices.Backward(entries) {
+		if entrie.Kind == EvalCompacted {
 			from = i
 			break
 		}

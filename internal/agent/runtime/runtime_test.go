@@ -3,6 +3,7 @@ package runtime
 import (
 	"context"
 	"encoding/json"
+	"maps"
 	"sync"
 	"testing"
 	"time"
@@ -152,9 +153,7 @@ func (h *fakeRuntimeHost) SessionExtras(_ context.Context) (map[string]storetype
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	out := make(map[string]storetypes.SessionExtra, len(h.extras))
-	for k, v := range h.extras {
-		out[k] = v
-	}
+	maps.Copy(out, h.extras)
 	return out, nil
 }
 func (h *fakeRuntimeHost) SessionPutExtra(_ context.Context, id string, extra *storetypes.SessionExtra) error {
@@ -187,9 +186,7 @@ func (h *fakeRuntimeHost) SessionConfigs(_ context.Context) (map[string]storetyp
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	out := make(map[string]storetypes.SessionConfig, len(h.configs))
-	for k, v := range h.configs {
-		out[k] = v
-	}
+	maps.Copy(out, h.configs)
 	return out, nil
 }
 func (h *fakeRuntimeHost) SessionRun(_ context.Context, _ string) (*protocol.Run, error) {

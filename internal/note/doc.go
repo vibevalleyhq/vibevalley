@@ -519,7 +519,7 @@ func AppendDocBlock(doc *DocDocument, block protocol.DocBlock, afterBlockID *str
 
 func insertBlockRec(blocks *[]protocol.DocBlock, block protocol.DocBlock, afterID string) bool {
 	s := *blocks
-	for idx := 0; idx < len(s); idx++ {
+	for idx := range s {
 		if s[idx].ID == afterID {
 			next := make([]protocol.DocBlock, 0, len(s)+1)
 			next = append(next, s[:idx+1]...)
@@ -880,10 +880,7 @@ func truncateRunesEllipsis(raw string, maxChars int) string {
 	if maxChars <= 0 || len(runes) <= maxChars {
 		return trimmed
 	}
-	keep := maxChars - 1
-	if keep < 0 {
-		keep = 0
-	}
+	keep := max(maxChars-1, 0)
 	out := string(runes[:keep])
 	if lastSpace := strings.LastIndexByte(out, ' '); lastSpace > len(out)/2 {
 		out = out[:lastSpace]
@@ -1353,11 +1350,11 @@ func extractImageDest(inner string) (string, bool) {
 		return "", false
 	}
 	if afterOpen, ok := strings.CutPrefix(trimmed, "<"); ok {
-		closeIdx := strings.IndexByte(afterOpen, '>')
-		if closeIdx < 0 {
+		before, _, ok := strings.Cut(afterOpen, ">")
+		if !ok {
 			return "", false
 		}
-		dest := strings.TrimSpace(afterOpen[:closeIdx])
+		dest := strings.TrimSpace(before)
 		return dest, dest != ""
 	}
 	fields := strings.Fields(trimmed)
@@ -1557,7 +1554,7 @@ func parseColumnWidthRatio(header string) *protocol.JsNumber {
 		return nil
 	}
 	cleaned := strings.TrimSpace(strings.TrimRight(strings.TrimLeft(strings.TrimSpace(rest), "{"), "}"))
-	for _, token := range strings.Fields(cleaned) {
+	for token := range strings.FieldsSeq(cleaned) {
 		if rawVal, ok := strings.CutPrefix(token, "width="); ok {
 			unquoted := strings.Trim(rawVal, `"'`)
 			if parsed, err := strconv.ParseFloat(unquoted, 64); err == nil && !math.IsNaN(parsed) && !math.IsInf(parsed, 0) && parsed > 0 {
@@ -1926,7 +1923,7 @@ func parseMarkdownLines(lines []string, idx *int) []protocol.DocBlock {
 			}
 			var collapsed *bool
 			if !open {
-				collapsed = boolPtr(true)
+				collapsed = new(true)
 			}
 			blocks = append(blocks, protocol.DocBlock{
 				ID:        toggleID,
@@ -1960,7 +1957,7 @@ func parseMarkdownLines(lines []string, idx *int) []protocol.DocBlock {
 			}
 			blocks = append(blocks, leaf(protocol.BlockKind{
 				Type: protocol.BlockKindTypeMath,
-				Math: &protocol.BlockMath{Expression: expression, Display: boolPtr(true)},
+				Math: &protocol.BlockMath{Expression: expression, Display: new(true)},
 			}))
 			continue
 		}
@@ -2173,10 +2170,7 @@ func listItemMarkdown(block *protocol.DocBlock, ordinal uint32) string {
 		if block.Kind.Numbered == nil {
 			return ""
 		}
-		n := ordinal
-		if n < 1 {
-			n = 1
-		}
+		n := max(ordinal, 1)
 		marker = fmt.Sprintf("%d. ", n)
 		text = block.Kind.Numbered.Text
 	case protocol.BlockKindTypeTodo:

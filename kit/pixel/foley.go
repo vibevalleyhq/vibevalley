@@ -87,18 +87,12 @@ func SynthesizeWAV(kind SoundKind) []byte {
 }
 
 func synthNotes(notes []synthNote, totalSec float32) []float32 {
-	total := int(math.Round(float64(totalSec * foleySampleRate)))
-	if total < 1 {
-		total = 1
-	}
+	total := max(int(math.Round(float64(totalSec*foleySampleRate))), 1)
 	buf := make([]float32, total)
 	for _, n := range notes {
 		start := int(math.Round(float64(n.startS * foleySampleRate)))
 		length := int(math.Max(1.0, math.Round(float64(n.durS*foleySampleRate))))
-		end := start + length
-		if end > total {
-			end = total
-		}
+		end := min(start+length, total)
 		for i := 0; start+i < end; i++ {
 			t := float32(i) / foleySampleRate
 			u := float32(i) / float32(length)

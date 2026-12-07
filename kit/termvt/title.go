@@ -24,7 +24,7 @@ func IsDefaultTitle(title string) bool {
 	case "zsh", "bash", "sh", "fish", "nu", "pwsh", "login":
 		return true
 	}
-	for _, tok := range strings.Fields(trimmed) {
+	for tok := range strings.FieldsSeq(trimmed) {
 		tok = strings.Trim(tok, "()[]:,")
 		if strings.Contains(tok, "@") && !strings.HasPrefix(tok, "@") {
 			u, h, ok := strings.Cut(tok, "@")

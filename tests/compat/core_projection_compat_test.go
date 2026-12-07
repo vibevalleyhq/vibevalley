@@ -159,10 +159,7 @@ func TestCompatCoreSixSliceProjectionGoldens(t *testing.T) {
 			diffJSON("view", wantView, gotView, &problems)
 
 			if len(problems) > 0 {
-				limit := len(problems)
-				if limit > 20 {
-					limit = 20
-				}
+				limit := min(len(problems), 20)
 				t.Fatalf("%s: %d differences (showing first %d):\n%s", name, len(problems), limit, strings.Join(problems[:limit], "\n"))
 			}
 		})

@@ -453,10 +453,8 @@ func TestDatabaseWALConcurrencyAndDurableStore(t *testing.T) {
 	start := time.Now()
 	var wg sync.WaitGroup
 	errs := make(chan error, 6)
-	for i := 0; i < 6; i++ {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
+	for range 6 {
+		wg.Go(func() {
 			var cnt int64
 			if err := database.Pool().Reader().QueryRowVal(ctx, `SELECT COUNT(*) FROM channel`).Scan(&cnt); err != nil {
 				errs <- err
@@ -465,7 +463,7 @@ func TestDatabaseWALConcurrencyAndDurableStore(t *testing.T) {
 			if cnt != 1 {
 				errs <- fmt.Errorf("expected 1 committed channel, got %d", cnt)
 			}
-		}()
+		})
 	}
 	wg.Wait()
 	close(errs)

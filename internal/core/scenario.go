@@ -4,6 +4,7 @@ import (
 	_ "embed"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"strconv"
 	"strings"
 	"sync"
@@ -260,24 +261,18 @@ func cloneScenarioSpaceState(s *protocol.SpaceState) protocol.SpaceState {
 		p := *s.Progress
 		if s.Progress.Counts != nil {
 			p.Counts = make(map[string]int64, len(s.Progress.Counts))
-			for k, v := range s.Progress.Counts {
-				p.Counts[k] = v
-			}
+			maps.Copy(p.Counts, s.Progress.Counts)
 		}
 		if s.Progress.Agents != nil {
 			p.Agents = make(map[string]protocol.AgentTally, len(s.Progress.Agents))
-			for k, v := range s.Progress.Agents {
-				p.Agents[k] = v
-			}
+			maps.Copy(p.Agents, s.Progress.Agents)
 		}
 		p.Unlocked = append([]protocol.Unlock(nil), s.Progress.Unlocked...)
 		cp.Progress = &p
 	}
 	if s.Plays != nil {
 		pm := make(map[string]protocol.SessionPlay, len(*s.Plays))
-		for k, v := range *s.Plays {
-			pm[k] = v
-		}
+		maps.Copy(pm, *s.Plays)
 		cp.Plays = &pm
 	}
 	return cp
@@ -349,7 +344,7 @@ func Preset(density Density) protocol.SliceBundle {
 				Type: protocol.FactTypeChannelChanged,
 				ChannelChanged: &protocol.FactChannelChanged{
 					At:      b.Now(),
-					Channel: scenarioChannel("general", protocol.ChannelTypeChannel, true, protocol.Ptr("general"), "", b.Now()),
+					Channel: scenarioChannel("general", protocol.ChannelTypeChannel, true, new("general"), "", b.Now()),
 				},
 			},
 			{
@@ -363,12 +358,12 @@ func Preset(density Density) protocol.SliceBundle {
 	case DensityMinimal:
 		c := getScenarioCopy()
 		s := scenarioWorker("w1", c.Names.Laozhou, "laozhou", "claude", b.Now()-8*scenarioMinMs)
-		scenarioBindWorkerIssue(&s, "i1", protocol.Ptr("~/vibevalley"), protocol.Ptr("issue-1-init"), nil, false)
+		scenarioBindWorkerIssue(&s, "i1", new("~/vibevalley"), new("issue-1-init"), nil, false)
 		s.Phase = protocol.NewPhaseWorking(b.Now()-2*scenarioMinMs, protocol.SessionActionEditFile, "session.ts")
-		s.Spent = protocol.Ptr(scenarioSpent(42_000, 0.08))
+		s.Spent = new(scenarioSpent(42_000, 0.08))
 
 		i := scenarioIssue("i1", 1, c.Minimal.IssueTitle, protocol.PriorityHigh, b.Now()-scenarioHourMs)
-		i.Repo = protocol.Ptr("~/vibevalley")
+		i.Repo = new("~/vibevalley")
 		i.Description = c.Minimal.IssueDesc
 		scenarioAcceptance(&i, 0, 0, 1)
 		scenarioAssign(&i, "laozhou", s.Id, b.Now()-3*scenarioMinMs)
@@ -376,7 +371,7 @@ func Preset(density Density) protocol.SliceBundle {
 		msg1 := scenarioMessage(
 			"general",
 			1,
-			protocol.ActorUser(protocol.ParticipantLocalUser().String(), protocol.Ptr(c.Names.You)),
+			protocol.ActorUser(protocol.ParticipantLocalUser().String(), new(c.Names.You)),
 			protocol.MessageKindChat,
 			c.Minimal.MsgUser,
 			b.Now()-10*scenarioMinMs,
@@ -384,15 +379,15 @@ func Preset(density Density) protocol.SliceBundle {
 		msg2 := scenarioMessage(
 			"general",
 			2,
-			protocol.ActorAgent("laozhou", protocol.AgentRoleWorker, protocol.Ptr(c.Names.Laozhou), nil),
+			protocol.ActorAgent("laozhou", protocol.AgentRoleWorker, new(c.Names.Laozhou), nil),
 			protocol.MessageKindReport,
 			c.Minimal.MsgWorker,
 			b.Now()-2*scenarioMinMs,
 		)
 		msg2.From = "w1"
-		msg2.Session = protocol.Ptr("w1")
-		msg2.Run = protocol.Ptr("run-1")
-		msg2.Spent = protocol.Ptr(scenarioSpent(42_000, 0.08))
+		msg2.Session = new("w1")
+		msg2.Run = new("run-1")
+		msg2.Spent = new(scenarioSpent(42_000, 0.08))
 
 		b.Apply([]protocol.Fact{
 			scenarioCallFact(b.Now(), protocol.CallStateLive, ""),
@@ -402,7 +397,7 @@ func Preset(density Density) protocol.SliceBundle {
 				Type: protocol.FactTypeChannelChanged,
 				ChannelChanged: &protocol.FactChannelChanged{
 					At:      b.Now(),
-					Channel: scenarioChannel("general", protocol.ChannelTypeChannel, true, protocol.Ptr("general"), c.Minimal.ChannelDesc, b.Now()),
+					Channel: scenarioChannel("general", protocol.ChannelTypeChannel, true, new("general"), c.Minimal.ChannelDesc, b.Now()),
 				},
 			},
 			{Type: protocol.FactTypeMessageChanged, MessageChanged: &protocol.FactMessageChanged{At: msg1.At, Message: msg1}},
@@ -471,9 +466,9 @@ func buildScenarioTypical(b *ScenarioBuilder) {
 		now-20*scenarioMinMs,
 		protocol.NewPhaseWorking(now-3*scenarioMinMs, protocol.SessionActionEditFile, "session.ts"),
 	)
-	wWork.Cwd = protocol.Ptr("/tmp/vibevalley/.worktrees/i18")
+	wWork.Cwd = new("/tmp/vibevalley/.worktrees/i18")
 	wWork.Runs = 2
-	wWork.Spent = protocol.Ptr(scenarioSpent(182_400, 0.42))
+	wWork.Spent = new(scenarioSpent(182_400, 0.42))
 	steps := []protocol.SubagentStep{
 		{Step: t.SubStep1, Status: protocol.SubagentStepStatusCompleted},
 		{Step: t.SubStep2, Status: protocol.SubagentStepStatusInProgress},
@@ -484,21 +479,21 @@ func buildScenarioTypical(b *ScenarioBuilder) {
 		Threads: []protocol.SubagentThread{
 			{
 				ThreadId:       "sub-check",
-				AgentName:      protocol.Ptr("reviewer"),
-				ParentThreadId: protocol.Ptr("main"),
-				TurnId:         protocol.Ptr("t-1"),
+				AgentName:      new("reviewer"),
+				ParentThreadId: new("main"),
+				TurnId:         new("t-1"),
 				Steps:          &steps,
-				Task:           protocol.Ptr(t.SubTask1),
+				Task:           new(t.SubTask1),
 				Status:         protocol.Ptr(protocol.SubagentStatusRunning),
-				LastActivity:   protocol.Ptr(t.SubActivity1),
+				LastActivity:   new(t.SubActivity1),
 				LastAction:     protocol.Ptr(protocol.ToolActionRunCommand),
 				UpdatedAt:      now - scenarioMinMs,
 			},
 			{
 				ThreadId:       "sub-done",
-				AgentName:      protocol.Ptr("scout"),
-				ParentThreadId: protocol.Ptr("main"),
-				Task:           protocol.Ptr(t.SubTask2),
+				AgentName:      new("scout"),
+				ParentThreadId: new("main"),
+				Task:           new(t.SubTask2),
 				Status:         protocol.Ptr(protocol.SubagentStatusCompleted),
 				LastAction:     protocol.Ptr(protocol.ToolActionReadFile),
 				UpdatedAt:      now - 2*scenarioMinMs,
@@ -514,14 +509,14 @@ func buildScenarioTypical(b *ScenarioBuilder) {
 	wWork.ToolConnections = &conns
 
 	wAsk := scenarioWorkerWith("w2", c.Names.Xiaolin, "xiaolin", "claude", now-40*scenarioMinMs, protocol.NewPhaseResting())
-	wAsk.LastRun = protocol.Ptr(scenarioLastRun(protocol.OutcomeCompleted, t.AskSummary, now-5*scenarioMinMs, protocol.Ptr(scenarioSpent(64_000, 0.14))))
+	wAsk.LastRun = new(scenarioLastRun(protocol.OutcomeCompleted, t.AskSummary, now-5*scenarioMinMs, new(scenarioSpent(64_000, 0.14))))
 
 	wReview := scenarioWorkerWith("w3", c.Names.Laozhou, "laozhou", "claude", now-2*scenarioHourMs, protocol.NewPhaseDone())
 	wReview.Runs = 2
-	wReview.LastRun = protocol.Ptr(scenarioLastRun(protocol.OutcomeCompleted, t.ReviewSummary, now-15*scenarioMinMs, protocol.Ptr(scenarioSpent(120_000, 0.29))))
+	wReview.LastRun = new(scenarioLastRun(protocol.OutcomeCompleted, t.ReviewSummary, now-15*scenarioMinMs, new(scenarioSpent(120_000, 0.29))))
 
 	wFail := scenarioWorkerWith("w4", c.Names.Ajie, "ajie", "claude", now-90*scenarioMinMs, protocol.NewPhaseFailed())
-	wFail.LastRun = protocol.Ptr(scenarioLastRun(protocol.OutcomeFailed, t.FailSummary, now-12*scenarioMinMs, protocol.Ptr(scenarioSpent(33_000, 0.06))))
+	wFail.LastRun = new(scenarioLastRun(protocol.OutcomeFailed, t.FailSummary, now-12*scenarioMinMs, new(scenarioSpent(33_000, 0.06))))
 
 	wRefine := scenarioWorkerWith(
 		"w5",
@@ -538,7 +533,7 @@ func buildScenarioTypical(b *ScenarioBuilder) {
 	i21.Refining = &protocol.IssueRefining{Session: "w5", Name: c.Names.Drafter}
 
 	i22 := scenarioRepoIssue("i22", 22, t.I22Title, protocol.PriorityHigh, now-3*scenarioHourMs)
-	i22.QueuedAt = protocol.Ptr(now - 25*scenarioMinMs)
+	i22.QueuedAt = new(now - 25*scenarioMinMs)
 	scenarioAssignPending(&i22, "laozhou", now-25*scenarioMinMs)
 
 	i18 := scenarioAssignedIssue("i18", 18, t.I18Title, protocol.PriorityUrgent, now-5*scenarioHourMs, "laozhou", "w1", now-20*scenarioMinMs)
@@ -558,23 +553,23 @@ func buildScenarioTypical(b *ScenarioBuilder) {
 
 	i41 := scenarioChildIssue("i40", "i41", 41, t.I41Title, protocol.PriorityMedium, now-9*scenarioHourMs, nil)
 	i41.Delivered = protocol.Ptr(protocol.LandingMerged)
-	i41.ClosedAt = protocol.Ptr(now - scenarioHourMs)
+	i41.ClosedAt = new(now - scenarioHourMs)
 
 	i42 := scenarioChildIssue("i40", "i42", 42, t.I42Title, protocol.PriorityMedium, now-8*scenarioHourMs, []string{"i41"})
-	i42.QueuedAt = protocol.Ptr(now - 30*scenarioMinMs)
+	i42.QueuedAt = new(now - 30*scenarioMinMs)
 
 	i12 := scenarioClosedIssue("i12", 12, t.I12Title, protocol.PriorityMedium, now-24*scenarioHourMs, protocol.LandingMerged, now-5*scenarioHourMs)
-	i12.ReviewedAt = protocol.Ptr(now - 5*scenarioHourMs)
+	i12.ReviewedAt = new(now - 5*scenarioHourMs)
 
 	i10 := scenarioIssue("i10", 10, t.I10Title, protocol.PriorityLow, now-36*scenarioHourMs)
 	i10.Canceled = protocol.Ptr(protocol.IssueCanceledDismissed)
-	i10.ClosedAt = protocol.Ptr(now - 20*scenarioHourMs)
+	i10.ClosedAt = new(now - 20*scenarioHourMs)
 
 	scenarioPushIssues(&facts, now, []protocol.Issue{i21, i22, i18, i33, i31, i34, i40, i41, i42, i12, i10})
 
-	general := scenarioChannel("general", protocol.ChannelTypeChannel, true, protocol.Ptr("general"), t.GeneralDesc, now-2*scenarioMinMs)
-	general.LastNumber = protocol.Ptr(int64(3))
-	general.Unread = protocol.Ptr(int64(1))
+	general := scenarioChannel("general", protocol.ChannelTypeChannel, true, new("general"), t.GeneralDesc, now-2*scenarioMinMs)
+	general.LastNumber = new(int64(3))
+	general.Unread = new(int64(1))
 	general.Last = &protocol.ChannelLast{
 		From: "w1",
 		Name: c.Names.Laozhou,
@@ -582,17 +577,17 @@ func buildScenarioTypical(b *ScenarioBuilder) {
 		At:   now - 2*scenarioMinMs,
 	}
 
-	design := scenarioChannel("design", protocol.ChannelTypeChannel, false, protocol.Ptr("design"), t.DesignDesc, now-scenarioHourMs)
+	design := scenarioChannel("design", protocol.ChannelTypeChannel, false, new("design"), t.DesignDesc, now-scenarioHourMs)
 	thread := scenarioChannel("t-login", protocol.ChannelTypeThread, false, nil, "", now-5*scenarioMinMs)
-	thread.Parent = protocol.Ptr("general")
-	thread.RootNumber = protocol.Ptr(int64(1))
+	thread.Parent = new("general")
+	thread.RootNumber = new(int64(1))
 	thread.Replies = 4
 	thread.SubjectKind = protocol.Ptr(protocol.SubjectKindIssue)
-	thread.SubjectId = protocol.Ptr("i18")
+	thread.SubjectId = new("i18")
 	thread.Title = t.ThreadTitle
 
-	dm := scenarioChannel("dm-laozhou", protocol.ChannelTypeDirect, false, protocol.Ptr(c.Names.Laozhou), "", now-10*scenarioMinMs)
-	dm.Peer = protocol.Ptr("profile:laozhou")
+	dm := scenarioChannel("dm-laozhou", protocol.ChannelTypeDirect, false, new(c.Names.Laozhou), "", now-10*scenarioMinMs)
+	dm.Peer = new("profile:laozhou")
 
 	scenarioPushChannels(&facts, now, []protocol.Channel{general, design, thread, dm})
 	facts = append(facts, scenarioMentionFact(now, "m-mention", 3, "w2", "xiaolin", c.Names.Xiaolin, t.MentionText, now-3*scenarioMinMs))
@@ -605,8 +600,8 @@ func buildScenarioTypical(b *ScenarioBuilder) {
 	}
 
 	scenarioPushConnectors(&facts, now, []protocol.ConnectorStatus{
-		scenarioConnector(protocol.ConnectorIDWeixin, protocol.ConnectorStateConnected, protocol.Ptr("general"), protocol.Ptr(c.Names.FarmHelper), 0, now-scenarioHourMs),
-		scenarioConnector(protocol.ConnectorIDFeishu, protocol.ConnectorStateWaiting, protocol.Ptr("design"), nil, 2, now-10*scenarioMinMs),
+		scenarioConnector(protocol.ConnectorIDWeixin, protocol.ConnectorStateConnected, new("general"), new(c.Names.FarmHelper), 0, now-scenarioHourMs),
+		scenarioConnector(protocol.ConnectorIDFeishu, protocol.ConnectorStateWaiting, new("design"), nil, 2, now-10*scenarioMinMs),
 		scenarioConnector(protocol.ConnectorIDQq, protocol.ConnectorStatePaused, nil, nil, 0, now-20*scenarioMinMs),
 	})
 
@@ -644,16 +639,16 @@ func buildScenarioDense(b *ScenarioBuilder) {
 			agent = "laozhou"
 		}
 		s := scenarioWorker(sid, strings.ReplaceAll(d.WorkerNameTpl, "{idx}", idxStr), agent, "claude", now-idx*scenarioMinMs)
-		scenarioBindWorkerIssue(&s, issueID, protocol.Ptr("vibevalley"), nil, nil, false)
+		scenarioBindWorkerIssue(&s, issueID, new("vibevalley"), nil, nil, false)
 		if idx <= 9 {
 			s.Phase = protocol.NewPhaseWorking(now-idx*scenarioMinMs, protocol.SessionActionRunCommand, "cargo test module_"+idxStr)
 		} else {
 			s.Phase = protocol.NewPhaseDone()
-			s.LastRun = protocol.Ptr(scenarioLastRun(
+			s.LastRun = new(scenarioLastRun(
 				protocol.OutcomeCompleted,
 				strings.ReplaceAll(d.ModulePassTpl, "{idx}", idxStr),
 				now-idx*scenarioMinMs,
-				protocol.Ptr(scenarioSpent(20_000, 0.05)),
+				new(scenarioSpent(20_000, 0.05)),
 			))
 		}
 		facts = append(facts, protocol.Fact{Type: protocol.FactTypeSessionChanged, SessionChanged: &protocol.FactSessionChanged{At: now, Session: s}})
@@ -674,13 +669,13 @@ func buildScenarioDense(b *ScenarioBuilder) {
 			p = protocol.PriorityLow
 		}
 		t := scenarioIssue(iid, n, strings.ReplaceAll(d.IssueTitleTpl, "{n}", nStr), p, now-n*5*scenarioMinMs)
-		t.Repo = protocol.Ptr("vibevalley")
+		t.Repo = new("vibevalley")
 		switch n % 4 {
 		case 0:
 			t.Delivered = protocol.Ptr(protocol.LandingMerged)
-			t.ClosedAt = protocol.Ptr(now - n*scenarioMinMs)
+			t.ClosedAt = new(now - n*scenarioMinMs)
 		case 1:
-			t.QueuedAt = protocol.Ptr(now - n*scenarioMinMs)
+			t.QueuedAt = new(now - n*scenarioMinMs)
 		case 2:
 			sidx := 6 + ((n - 100) % 4)
 			sid := fmt.Sprintf("w%d", sidx)
@@ -721,12 +716,12 @@ func buildScenarioExtreme(b *ScenarioBuilder) {
 	facts = append(facts, scenarioCallFact(now, protocol.CallStateError, ex.CallError))
 
 	wConf := scenarioWorkerWith("w-ext-1", c.Names.ConflictHunter, "laozhou", "codex", now-30*scenarioMinMs, protocol.NewPhaseDone())
-	wConf.Cwd = protocol.Ptr("/tmp/vibevalley/.worktrees/i-ext-conflict")
-	wConf.LastRun = protocol.Ptr(scenarioLastRun(protocol.OutcomeCompleted, ex.ConflictSummary, now-4*scenarioMinMs, protocol.Ptr(scenarioSpent(990_000, 3.85))))
+	wConf.Cwd = new("/tmp/vibevalley/.worktrees/i-ext-conflict")
+	wConf.LastRun = new(scenarioLastRun(protocol.OutcomeCompleted, ex.ConflictSummary, now-4*scenarioMinMs, new(scenarioSpent(990_000, 3.85))))
 	facts = append(facts, protocol.Fact{Type: protocol.FactTypeSessionChanged, SessionChanged: &protocol.FactSessionChanged{At: now, Session: wConf}})
 
 	iConf := scenarioIssue("i-ext-conflict", 901, c.LongZh, protocol.PriorityUrgent, now-4*scenarioHourMs)
-	iConf.Repo = protocol.Ptr("vibevalley")
+	iConf.Repo = new("vibevalley")
 	iConf.Description = scenarioLongEn + "\n\n" + c.LongZh
 	iConf.Conflict = &protocol.Conflict{
 		Base: "main",
@@ -747,16 +742,16 @@ func buildScenarioExtreme(b *ScenarioBuilder) {
 			CandidateCommit: "def5678",
 			CandidateTree:   "tree-cand",
 			Status:          protocol.ProjectCheckStatusFailed,
-			Command:         protocol.Ptr("vp run rust:check"),
-			Output:          protocol.Ptr("error[E0599]: method not found in `BoardCard`"),
+			Command:         new("vp run rust:check"),
+			Output:          new("error[E0599]: method not found in `BoardCard`"),
 		},
 	}
 	scenarioAssign(&iConf, "laozhou", "w-ext-1", now-30*scenarioMinMs)
 	facts = append(facts, protocol.Fact{Type: protocol.FactTypeIssueChanged, IssueChanged: &protocol.FactIssueChanged{At: now, Issue: iConf}})
 
 	iLongEn := scenarioIssue("i-ext-en", 902, scenarioLongEn, protocol.PriorityHigh, now-2*scenarioHourMs)
-	iLongEn.Repo = protocol.Ptr("vibevalley")
-	iLongEn.QueuedAt = protocol.Ptr(now - 2*scenarioMinMs)
+	iLongEn.Repo = new("vibevalley")
+	iLongEn.QueuedAt = new(now - 2*scenarioMinMs)
 	facts = append(facts, protocol.Fact{Type: protocol.FactTypeIssueChanged, IssueChanged: &protocol.FactIssueChanged{At: now, Issue: iLongEn}})
 
 	b.Apply(facts)
@@ -772,14 +767,14 @@ func buildScenarioEdge(b *ScenarioBuilder) protocol.SliceBundle {
 	}
 
 	scenarioPushConnectors(&facts, now, []protocol.ConnectorStatus{
-		scenarioConnector(protocol.ConnectorIDWeixin, protocol.ConnectorStateScanned, protocol.Ptr("general"), nil, 0, now-5*scenarioMinMs),
-		scenarioConnector(protocol.ConnectorIDFeishu, protocol.ConnectorStateVerify, protocol.Ptr("general"), nil, 1, now-4*scenarioMinMs),
+		scenarioConnector(protocol.ConnectorIDWeixin, protocol.ConnectorStateScanned, new("general"), nil, 0, now-5*scenarioMinMs),
+		scenarioConnector(protocol.ConnectorIDFeishu, protocol.ConnectorStateVerify, new("general"), nil, 1, now-4*scenarioMinMs),
 		scenarioConnector(protocol.ConnectorIDQq, protocol.ConnectorStatePairing, nil, nil, 0, now-3*scenarioMinMs),
 	})
 
-	general := scenarioChannel("general", protocol.ChannelTypeChannel, true, protocol.Ptr("general"), e.GeneralDesc, now-scenarioMinMs)
-	general.LastNumber = protocol.Ptr(int64(1500))
-	general.Unread = protocol.Ptr(int64(1248))
+	general := scenarioChannel("general", protocol.ChannelTypeChannel, true, new("general"), e.GeneralDesc, now-scenarioMinMs)
+	general.LastNumber = new(int64(1500))
+	general.Unread = new(int64(1248))
 	general.Last = &protocol.ChannelLast{
 		From: "w-edge-pr",
 		Name: c.Names.Laozhou,
@@ -787,17 +782,17 @@ func buildScenarioEdge(b *ScenarioBuilder) protocol.SliceBundle {
 		At:   now - scenarioMinMs,
 	}
 	thread := scenarioChannel("t-edge-burst", protocol.ChannelTypeThread, false, nil, "", now-2*scenarioMinMs)
-	thread.Parent = protocol.Ptr("general")
-	thread.RootNumber = protocol.Ptr(int64(1400))
+	thread.Parent = new("general")
+	thread.RootNumber = new(int64(1400))
 	thread.Replies = 37
-	thread.Unread = protocol.Ptr(int64(37))
+	thread.Unread = new(int64(37))
 	thread.SubjectKind = protocol.Ptr(protocol.SubjectKindIssue)
-	thread.SubjectId = protocol.Ptr("i-edge-pr-open")
+	thread.SubjectId = new("i-edge-pr-open")
 	thread.Title = e.ThreadTitle
 
-	dm := scenarioChannel("dm-orch", protocol.ChannelTypeDirect, false, protocol.Ptr(c.Names.Orchestrator), "", now-3*scenarioMinMs)
+	dm := scenarioChannel("dm-orch", protocol.ChannelTypeDirect, false, new(c.Names.Orchestrator), "", now-3*scenarioMinMs)
 	dm.Peer = protocol.Ptr("profile:" + protocol.DefaultOrchestrator)
-	dm.Unread = protocol.Ptr(int64(2))
+	dm.Unread = new(int64(2))
 	scenarioPushChannels(&facts, now, []protocol.Channel{general, thread, dm})
 
 	facts = append(facts, scenarioMentionFact(
@@ -855,7 +850,7 @@ func buildScenarioEdge(b *ScenarioBuilder) protocol.SliceBundle {
 
 	// 1. Asking -> IssuePromptKindAsking + InboxKindAsk
 	wAsk := scenarioWorkerWith("w-edge-ask", c.Names.Xiaolin, "xiaolin", "claude", now-45*scenarioMinMs, protocol.NewPhaseResting())
-	wAsk.LastRun = protocol.Ptr(scenarioLastRun(protocol.OutcomeCompleted, e.AskSummary, now-10*scenarioMinMs, protocol.Ptr(scenarioSpent(50_000, 0.12))))
+	wAsk.LastRun = new(scenarioLastRun(protocol.OutcomeCompleted, e.AskSummary, now-10*scenarioMinMs, new(scenarioSpent(50_000, 0.12))))
 	iAsk := scenarioAssignedIssue("i-edge-ask", 811, e.AskTitle, protocol.PriorityHigh, now-50*scenarioMinMs, "xiaolin", "w-edge-ask", now-45*scenarioMinMs)
 	iAsk.Questions = []protocol.Question{
 		{Question: e.AskQuestion, Options: []string{e.AskOpt1, e.AskOpt2}},
@@ -863,14 +858,14 @@ func buildScenarioEdge(b *ScenarioBuilder) protocol.SliceBundle {
 
 	// 2. Open PR + failed check + huge spent + long unbroken SHA/URL
 	wPr := scenarioWorkerWith("w-edge-pr", c.Names.Laozhou, "laozhou", "codex", now-3*scenarioHourMs, protocol.NewPhaseDone())
-	wPr.Cwd = protocol.Ptr("/tmp/vibevalley/.worktrees/i-edge-pr-open")
+	wPr.Cwd = new("/tmp/vibevalley/.worktrees/i-edge-pr-open")
 	wPr.Runs = 7
-	wPr.Spent = protocol.Ptr(scenarioSpent(48_500_000, 1234.56))
-	wPr.LastRun = protocol.Ptr(scenarioLastRun(
+	wPr.Spent = new(scenarioSpent(48_500_000, 1234.56))
+	wPr.LastRun = new(scenarioLastRun(
 		protocol.OutcomeCompleted,
 		strings.ReplaceAll(e.PrSummaryTpl, "{sha}", scenarioLongSha),
 		now-6*scenarioMinMs,
-		protocol.Ptr(scenarioSpent(48_500_000, 1234.56)),
+		new(scenarioSpent(48_500_000, 1234.56)),
 	))
 	iPr := scenarioAssignedIssue(
 		"i-edge-pr-open",
@@ -898,17 +893,17 @@ func buildScenarioEdge(b *ScenarioBuilder) protocol.SliceBundle {
 			CandidateCommit: "fedcba9876543210fedcba9876543210fedcba98",
 			CandidateTree:   "9876543210fedcba9876543210fedcba98765432",
 			Status:          protocol.ProjectCheckStatusFailed,
-			Command:         protocol.Ptr("vp run release:verify"),
-			Output:          protocol.Ptr("FAIL pr-check: clippy warning in crates/vibevalley-core/src/scenario.rs"),
+			Command:         new("vp run release:verify"),
+			Output:          new("FAIL pr-check: clippy warning in crates/vibevalley-core/src/scenario.rs"),
 		},
 	}
 
 	// 3. Reviewed + DeliverableBranch -> IssuePromptKindReviewed
 	wRev := scenarioWorkerWith("w-edge-rev", c.Names.Laozhou, "laozhou", "claude", now-90*scenarioMinMs, protocol.NewPhaseDone())
-	wRev.LastRun = protocol.Ptr(scenarioLastRun(protocol.OutcomeCompleted, e.RevSummary, now-9*scenarioMinMs, protocol.Ptr(scenarioSpent(91_000, 0.21))))
+	wRev.LastRun = new(scenarioLastRun(protocol.OutcomeCompleted, e.RevSummary, now-9*scenarioMinMs, new(scenarioSpent(91_000, 0.21))))
 	iRev := scenarioAssignedIssue("i-edge-reviewed", 813, e.RevTitle, protocol.PriorityMedium, now-2*scenarioHourMs, "laozhou", "w-edge-rev", now-90*scenarioMinMs)
 	iRev.Deliver = protocol.DeliverableBranch
-	iRev.ReviewedAt = protocol.Ptr(now - 8*scenarioMinMs)
+	iRev.ReviewedAt = new(now - 8*scenarioMinMs)
 
 	// 4. HandedBack + DeliverableAnswer -> IssuePromptKindHandedBack
 	answer := protocol.IssueAnswer{
@@ -918,7 +913,7 @@ func buildScenarioEdge(b *ScenarioBuilder) protocol.SliceBundle {
 		Next:       []string{},
 	}
 	wHand := scenarioWorkerWith("w-edge-hand", c.Names.Xiaolin, "xiaolin", "claude", now-70*scenarioMinMs, protocol.NewPhaseDone())
-	handLR := scenarioLastRun(protocol.OutcomeCompleted, e.HandSummary, now-11*scenarioMinMs, protocol.Ptr(scenarioSpent(60_000, 0.15)))
+	handLR := scenarioLastRun(protocol.OutcomeCompleted, e.HandSummary, now-11*scenarioMinMs, new(scenarioSpent(60_000, 0.15)))
 	handLR.Answer = &answer
 	wHand.LastRun = &handLR
 	iHand := scenarioAssignedIssue("i-edge-handed", 814, e.HandTitle, protocol.PriorityLow, now-80*scenarioMinMs, "xiaolin", "w-edge-hand", now-70*scenarioMinMs)
@@ -928,7 +923,7 @@ func buildScenarioEdge(b *ScenarioBuilder) protocol.SliceBundle {
 
 	// 5. StuckConflict
 	wConf := scenarioWorkerWith("w-edge-conf", c.Names.Ajie, "ajie", "codex", now-60*scenarioMinMs, protocol.NewPhaseDone())
-	wConf.LastRun = protocol.Ptr(scenarioLastRun(protocol.OutcomeCompleted, e.ConfSummary, now-12*scenarioMinMs, protocol.Ptr(scenarioSpent(72_000, 0.18))))
+	wConf.LastRun = new(scenarioLastRun(protocol.OutcomeCompleted, e.ConfSummary, now-12*scenarioMinMs, new(scenarioSpent(72_000, 0.18))))
 	iConf := scenarioAssignedIssue("i-edge-conflict", 815, e.ConfTitle, protocol.PriorityUrgent, now-65*scenarioMinMs, "ajie", "w-edge-conf", now-60*scenarioMinMs)
 	iConf.Conflict = &protocol.Conflict{
 		Base:  "main",
@@ -937,13 +932,13 @@ func buildScenarioEdge(b *ScenarioBuilder) protocol.SliceBundle {
 
 	// 6. StuckFailed
 	wFail := scenarioWorkerWith("w-edge-fail", c.Names.Ajie, "ajie", "claude", now-55*scenarioMinMs, protocol.NewPhaseFailed())
-	wFail.LastRun = protocol.Ptr(scenarioLastRun(protocol.OutcomeFailed, e.FailSummary, now-13*scenarioMinMs, protocol.Ptr(scenarioSpent(40_000, 0.09))))
+	wFail.LastRun = new(scenarioLastRun(protocol.OutcomeFailed, e.FailSummary, now-13*scenarioMinMs, new(scenarioSpent(40_000, 0.09))))
 	iFail := scenarioAssignedIssue("i-edge-failed", 816, e.FailTitle, protocol.PriorityHigh, now-60*scenarioMinMs, "ajie", "w-edge-fail", now-55*scenarioMinMs)
 
 	// 7. StuckInterrupted + needsReconciliation
 	wInt := scenarioWorkerWith("w-edge-int", c.Names.Laozhou, "laozhou", "claude", now-50*scenarioMinMs, protocol.NewPhaseResting())
-	wInt.Cwd = protocol.Ptr("/tmp/vibevalley/.worktrees/i-edge-interrupted")
-	intLR := scenarioLastRun(protocol.OutcomeInterrupted, e.IntSummary, now-14*scenarioMinMs, protocol.Ptr(scenarioSpent(88_000, 0.19)))
+	wInt.Cwd = new("/tmp/vibevalley/.worktrees/i-edge-interrupted")
+	intLR := scenarioLastRun(protocol.OutcomeInterrupted, e.IntSummary, now-14*scenarioMinMs, new(scenarioSpent(88_000, 0.19)))
 	intLR.NeedsReconciliation = true
 	wInt.LastRun = &intLR
 	iInt := scenarioAssignedIssue("i-edge-interrupted", 817, e.IntTitle, protocol.PriorityHigh, now-55*scenarioMinMs, "laozhou", "w-edge-int", now-50*scenarioMinMs)
@@ -959,7 +954,7 @@ func buildScenarioEdge(b *ScenarioBuilder) protocol.SliceBundle {
 			Tag: protocol.PhaseKindWorking,
 			Working: &protocol.PhaseWorking{
 				Since:      now - 35*scenarioMinMs,
-				QuietSince: protocol.Ptr(now - 25*scenarioMinMs),
+				QuietSince: new(now - 25*scenarioMinMs),
 				Doing: protocol.Doing{
 					Action: protocol.SessionActionRunCommand,
 					Label:  "cargo test --workspace",
@@ -971,7 +966,7 @@ func buildScenarioEdge(b *ScenarioBuilder) protocol.SliceBundle {
 
 	// 9. Defensive StuckUnknown issue
 	wUnk := scenarioWorkerWith("w-edge-unk", c.Names.Ajie, "ajie", "claude", now-38*scenarioMinMs, protocol.NewPhaseFailed())
-	wUnk.LastRun = protocol.Ptr(scenarioLastRun(protocol.OutcomeFailed, e.UnkSummary, now-15*scenarioMinMs, nil))
+	wUnk.LastRun = new(scenarioLastRun(protocol.OutcomeFailed, e.UnkSummary, now-15*scenarioMinMs, nil))
 	iUnk := scenarioAssignedIssue("i-edge-stuck-unknown", 819, e.UnkTitle, protocol.PriorityLow, now-42*scenarioMinMs, "ajie", "w-edge-unk", now-38*scenarioMinMs)
 
 	// 10. Deep 1-parent-6-child family with chained blocked_by dependencies
@@ -979,15 +974,15 @@ func buildScenarioEdge(b *ScenarioBuilder) protocol.SliceBundle {
 
 	f1 := scenarioChildIssue("i-edge-family", "i-edge-fam-1", 801, e.Fam1Title, protocol.PriorityHigh, now-5*scenarioHourMs, nil)
 	f1.Delivered = protocol.Ptr(protocol.LandingMerged)
-	f1.ClosedAt = protocol.Ptr(now - 4*scenarioHourMs)
+	f1.ClosedAt = new(now - 4*scenarioHourMs)
 
 	f2 := scenarioChildIssue("i-edge-family", "i-edge-fam-2", 802, e.Fam2Title, protocol.PriorityHigh, now-5*scenarioHourMs+scenarioMinMs, []string{"i-edge-fam-1"})
 	f2.Delivered = protocol.Ptr(protocol.LandingMerged)
-	f2.ClosedAt = protocol.Ptr(now - 3*scenarioHourMs)
+	f2.ClosedAt = new(now - 3*scenarioHourMs)
 
 	f3 := scenarioChildIssue("i-edge-family", "i-edge-fam-3", 803, e.Fam3Title, protocol.PriorityLow, now-5*scenarioHourMs+2*scenarioMinMs, []string{"i-edge-fam-2"})
 	f3.Canceled = protocol.Ptr(protocol.IssueCanceledDismissed)
-	f3.ClosedAt = protocol.Ptr(now - 2*scenarioHourMs)
+	f3.ClosedAt = new(now - 2*scenarioHourMs)
 
 	wFam4 := scenarioWorkerWith(
 		"w-edge-fam4",
@@ -1001,7 +996,7 @@ func buildScenarioEdge(b *ScenarioBuilder) protocol.SliceBundle {
 	scenarioAssign(&f4, "laozhou", "w-edge-fam4", now-20*scenarioMinMs)
 
 	f5 := scenarioChildIssue("i-edge-family", "i-edge-fam-5", 805, e.Fam5Title, protocol.PriorityMedium, now-5*scenarioHourMs+4*scenarioMinMs, []string{"i-edge-fam-4"})
-	f5.QueuedAt = protocol.Ptr(now - 18*scenarioMinMs)
+	f5.QueuedAt = new(now - 18*scenarioMinMs)
 
 	f6 := scenarioChildIssue("i-edge-family", "i-edge-fam-6", 806, e.Fam6Title, protocol.PriorityMedium, now-5*scenarioHourMs+5*scenarioMinMs, []string{"i-edge-fam-4", "i-edge-fam-5"})
 
@@ -1024,7 +1019,7 @@ func buildScenarioEdge(b *ScenarioBuilder) protocol.SliceBundle {
 	iLandNone := scenarioIssue("i-edge-land-none", 824, e.LandNoneTitle, protocol.PriorityLow, now-14*scenarioHourMs)
 	iLandNone.Deliver = protocol.DeliverableAnswer
 	iLandNone.Delivered = protocol.Ptr(protocol.LandingNone)
-	iLandNone.ClosedAt = protocol.Ptr(now - 5*scenarioHourMs)
+	iLandNone.ClosedAt = new(now - 5*scenarioHourMs)
 
 	iCanceled := scenarioRepoIssue("i-edge-canceled", 825, e.CanceledTitle, protocol.PriorityLow, now-15*scenarioHourMs)
 	iCanceled.Deliver = protocol.DeliverablePullRequest
@@ -1034,7 +1029,7 @@ func buildScenarioEdge(b *ScenarioBuilder) protocol.SliceBundle {
 		State:  protocol.PullRequestStateClosed,
 	}
 	iCanceled.Canceled = protocol.Ptr(protocol.IssueCanceledLost)
-	iCanceled.ClosedAt = protocol.Ptr(now - 4*scenarioHourMs)
+	iCanceled.ClosedAt = new(now - 4*scenarioHourMs)
 
 	iDraft := scenarioIssue("i-edge-draft", 826, e.DraftTitle, protocol.PriorityLow, now-3*scenarioMinMs)
 
@@ -1052,7 +1047,7 @@ func buildScenarioEdge(b *ScenarioBuilder) protocol.SliceBundle {
 		Who:    "Runtime",
 		Text:   e.BudgetText,
 		At:     now - scenarioMinMs,
-		Target: protocol.NewInboxTargetRuntime("task-edge-budget", protocol.Ptr("w-edge-pr")),
+		Target: protocol.NewInboxTargetRuntime("task-edge-budget", new("w-edge-pr")),
 		Words: protocol.InboxWords{
 			Label: e.BudgetLabel,
 			Title: e.BudgetTitle,
@@ -1138,9 +1133,9 @@ func scenarioMediaSpeechJob(
 		Source:           protocol.MediaSourceOrchestrator(protocol.DefaultOrchestrator, "general"),
 		Voice:            "voice-warm",
 		Format:           protocol.MediaAudioFormatWav,
-		ContentType:      protocol.Ptr("audio/wav"),
+		ContentType:      new("audio/wav"),
 		Usage:            usage,
-		CanResume:        protocol.Ptr(false),
+		CanResume:        new(false),
 		CanRelease:       phase == protocol.MediaPhaseReady,
 		Phase:            phase,
 		PhaseText:        phaseText,
@@ -1239,7 +1234,7 @@ func scenarioEdgeMediaJobs(now protocol.Millis) []protocol.MediaJob {
 func scenarioSpent(tokens int64, cny float64) protocol.Spent {
 	return protocol.Spent{
 		Tokens: tokens,
-		Cny:    protocol.Ptr(protocol.JsNumber(cny)),
+		Cny:    new(protocol.JsNumber(cny)),
 	}
 }
 
@@ -1283,7 +1278,7 @@ func scenarioMentionFact(now protocol.Millis, msgID string, number int64, fromSe
 	msg := scenarioMessage(
 		"general",
 		number,
-		protocol.ActorAgent(agentID, protocol.AgentRoleWorker, protocol.Ptr(agentName), nil),
+		protocol.ActorAgent(agentID, protocol.AgentRoleWorker, new(agentName), nil),
 		protocol.MessageKindChat,
 		text,
 		at,
@@ -1349,7 +1344,7 @@ func scenarioIssue(id string, number int64, title string, priority protocol.Prio
 
 func scenarioRepoIssue(id string, number int64, title string, priority protocol.Priority, createdAt protocol.Millis) protocol.Issue {
 	t := scenarioIssue(id, number, title, priority, createdAt)
-	t.Repo = protocol.Ptr("vibevalley")
+	t.Repo = new("vibevalley")
 	return t
 }
 
@@ -1368,7 +1363,7 @@ func scenarioClosedIssue(id string, number int64, title string, priority protoco
 
 func scenarioChildIssue(parent, id string, number int64, title string, priority protocol.Priority, createdAt protocol.Millis, blockedBy []string) protocol.Issue {
 	t := scenarioRepoIssue(id, number, title, priority, createdAt)
-	t.Parent = protocol.Ptr(parent)
+	t.Parent = new(parent)
 	t.BlockedBy = append([]string{}, blockedBy...)
 	return t
 }
@@ -1379,11 +1374,11 @@ func scenarioWorker(id, name, agent, runtimeName string, hiredAt protocol.Millis
 		protocol.SessionControllerIssueBoard,
 		name,
 		runtimeName,
-		protocol.ExecutionPolicyDirectCwd(protocol.Ptr("vibevalley"), protocol.SessionPermissionModeBypass),
+		protocol.ExecutionPolicyDirectCwd(new("vibevalley"), protocol.SessionPermissionModeBypass),
 		hiredAt,
 	)
 	if agent != "" {
-		s.Profile = protocol.Ptr(agent)
+		s.Profile = new(agent)
 	}
 	s.Runs = 1
 	return s
@@ -1405,7 +1400,7 @@ func scenarioBindWorkerIssue(s *protocol.Session, _ string, repo, _ *string, cwd
 }
 
 func scenarioAcceptance(issue *protocol.Issue, passed, failed, pending int64) {
-	issue.AcceptanceNoteId = protocol.Ptr("note_acc_" + issue.Id)
+	issue.AcceptanceNoteId = new("note_acc_" + issue.Id)
 	issue.Acceptance = &protocol.AcceptanceProgress{
 		Passed:        passed,
 		Failed:        failed,
@@ -1425,7 +1420,7 @@ func scenarioAssign(t *protocol.Issue, agent, session string, at protocol.Millis
 			{Kind: protocol.ExecutionKindWorker, Session: session, StartedAt: at},
 		},
 	})
-	t.QueuedAt = protocol.Ptr(at)
+	t.QueuedAt = new(at)
 }
 
 func scenarioAssignPending(t *protocol.Issue, agent string, at protocol.Millis) {
@@ -1447,8 +1442,8 @@ func scenarioChannel(id string, chType protocol.ChannelType, isDefault bool, nam
 		Id:           id,
 		Type:         chType,
 		Default:      isDefault,
-		Orchestrator: protocol.Ptr("orchestrator"),
-		Position:     protocol.Ptr(int64(1)),
+		Orchestrator: new("orchestrator"),
+		Position:     new(int64(1)),
 		Notify:       protocol.NotifyAll,
 		Name:         cloneStrPtr(name),
 		Description:  description,
@@ -1488,13 +1483,13 @@ func scenarioCron(id, name string, when protocol.CronWhen, enabled bool, created
 		Name:    name,
 		Text:    strings.ReplaceAll(getScenarioCopy().Common.CronTextTpl, "{name}", name),
 		Channel: "general",
-		Agent:   protocol.Ptr("orchestrator"),
-		Repo:    protocol.Ptr("vibevalley"),
+		Agent:   new("orchestrator"),
+		Repo:    new("vibevalley"),
 		When:    when,
 		Tz:      "Asia/Shanghai",
 		Enabled: enabled,
 		Created: created,
-		LastRun: protocol.Ptr(created + scenarioHourMs),
+		LastRun: new(created + scenarioHourMs),
 		By:      protocol.ActorKindUser,
 		Pending: false,
 	}
@@ -1503,15 +1498,15 @@ func scenarioCron(id, name string, when protocol.CronWhen, enabled bool, created
 func scenarioConnector(id protocol.ConnectorID, state protocol.ConnectorState, ch, user *string, pending int64, since protocol.Millis) protocol.ConnectorStatus {
 	var pausedUntil *int64
 	if state == protocol.ConnectorStatePaused {
-		pausedUntil = protocol.Ptr(since + scenarioHourMs)
+		pausedUntil = new(since + scenarioHourMs)
 	}
 	return protocol.ConnectorStatus{
 		Id:          id,
 		State:       state,
 		Channel:     cloneStrPtr(ch),
 		User:        cloneStrPtr(user),
-		Since:       protocol.Ptr(since),
-		LastInbound: protocol.Ptr(since + scenarioMinMs),
+		Since:       new(since),
+		LastInbound: new(since + scenarioMinMs),
 		PausedUntil: pausedUntil,
 		Pending:     pending,
 	}
@@ -1542,7 +1537,7 @@ func scenarioDefaultMediaJobs(now protocol.Millis) []protocol.MediaJob {
 			cm.MediaReadyText,
 			"",
 			&protocol.MediaAudioUsage{
-				InputCharacters: protocol.Ptr(int64(12)),
+				InputCharacters: new(int64(12)),
 			},
 			&protocol.Attachment{
 				Id:   "lib-speech",
@@ -1558,17 +1553,17 @@ func scenarioDefaultMediaJobs(now protocol.Millis) []protocol.MediaJob {
 
 func scenarioSessionEvent(seq int64, at protocol.Millis, evType protocol.SessionEventType, run, text string) protocol.SessionEvent {
 	ev := protocol.NewSessionEvent(seq, 1, at, evType, text)
-	ev.Run = protocol.Ptr(run)
+	ev.Run = new(run)
 	return ev
 }
 
 func scenarioToolCall(seq int64, at protocol.Millis, run string, action protocol.ToolAction, tool, input string) protocol.SessionEvent {
 	ev := protocol.NewSessionEvent(seq, 1, at, protocol.SessionEventTypeToolCall, "")
-	ev.Run = protocol.Ptr(run)
-	ev.Action = protocol.Ptr(action)
-	ev.ActionText = protocol.Ptr(input)
-	ev.Tool = protocol.Ptr(tool)
-	ev.Input = protocol.Ptr(input)
+	ev.Run = new(run)
+	ev.Action = new(action)
+	ev.ActionText = new(input)
+	ev.Tool = new(tool)
+	ev.Input = new(input)
 	return ev
 }
 
@@ -1583,10 +1578,10 @@ func ScenarioSessionEvents(density Density) []protocol.SessionEvent {
 	t0 := now - 3*scenarioMinMs
 
 	toolRes := protocol.NewSessionEvent(5, 1, t0+5_000, protocol.SessionEventTypeToolResult, "")
-	toolRes.Run = protocol.Ptr("run-1")
-	toolRes.Call = protocol.Ptr(int64(4))
-	toolRes.Output = protocol.Ptr("export function isExpired() {}")
-	toolRes.Ok = protocol.Ptr(true)
+	toolRes.Run = new("run-1")
+	toolRes.Call = new(int64(4))
+	toolRes.Output = new("export function isExpired() {}")
+	toolRes.Ok = new(true)
 
 	events := []protocol.SessionEvent{
 		scenarioSessionEvent(1, t0, protocol.SessionEventTypeRunStart, "run-1", ""),

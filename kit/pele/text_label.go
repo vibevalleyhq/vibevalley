@@ -3,6 +3,7 @@ package pele
 import (
 	"fmt"
 	"math"
+	"slices"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -238,10 +239,7 @@ func dedentText(text string) string {
 	}
 	for i, line := range lines {
 		leading := len(line) - len(strings.TrimLeftFunc(line, unicode.IsSpace))
-		cut := minIndent
-		if leading < cut {
-			cut = leading
-		}
+		cut := min(leading, minIndent)
 		lines[i] = line[cut:]
 	}
 	return strings.Join(lines, "\n")
@@ -418,8 +416,8 @@ func parseInlineSpans(line *[]Span, source string, markdown bool, base TextStyle
 					if !closing {
 						open.shifts = append(open.shifts, bit)
 					} else {
-						for idx := len(open.shifts) - 1; idx >= 0; idx-- {
-							if open.shifts[idx] == bit {
+						for idx, v := range slices.Backward(open.shifts) {
+							if v == bit {
 								open.shifts = append(open.shifts[:idx], open.shifts[idx+1:]...)
 								break
 							}
@@ -838,7 +836,7 @@ func LiteralLabel(text string, measurer TextMeasurer, size, room float64, style 
 		return Label{Size: size, LineHeight: lh}
 	}
 	var linesText []string
-	for _, raw := range strings.Split(text, "\n") {
+	for raw := range strings.SplitSeq(text, "\n") {
 		chars := []rune(raw)
 		if len(chars) == 0 {
 			linesText = append(linesText, "")
@@ -850,10 +848,7 @@ func LiteralLabel(text string, measurer TextMeasurer, size, room float64, style 
 			}
 			hi := 1
 			for hi < len(chars)-from && fits(hi) {
-				next := hi * 2
-				if next > len(chars)-from {
-					next = len(chars) - from
-				}
+				next := min(hi*2, len(chars)-from)
 				hi = next
 			}
 			lo := 1

@@ -63,7 +63,7 @@ func WrapText(text string, maxWidth, fontSize float64, bold bool, maxLines int) 
 		return nil
 	}
 	var lines []string
-	for _, para := range strings.Split(text, "\n") {
+	for para := range strings.SplitSeq(text, "\n") {
 		trimmed := strings.TrimSpace(para)
 		if trimmed == "" {
 			continue
@@ -118,10 +118,7 @@ func WrapText(text string, maxWidth, fontSize float64, bold bool, maxLines int) 
 		}
 	}
 
-	capLines := maxLines
-	if capLines < 1 {
-		capLines = 1
-	}
+	capLines := max(maxLines, 1)
 	truncated := len(lines) > capLines
 	if truncated {
 		lines = lines[:capLines]
@@ -174,12 +171,12 @@ func LocateHighlightSpan(text, highlight string, fontSize, totalBoxW float64, al
 	if hl == "" {
 		return HighlightSpan{}, false
 	}
-	idx := strings.Index(text, hl)
-	if idx < 0 {
+	before0, after0, ok := strings.Cut(text, hl)
+	if !ok {
 		return HighlightSpan{}, false
 	}
-	before := text[:idx]
-	after := text[idx+len(hl):]
+	before := before0
+	after := after0
 	beforeW := MeasureTextSpan(before, fontSize, false)
 	hlW := math.Max(MeasureTextSpan(hl, fontSize, true), 20.0)
 	fullW := MeasureTextSpan(text, fontSize, false)
@@ -260,22 +257,13 @@ func LayoutTable(rect Rect2, headers []string, rows [][]string) TableLayout {
 			rowMax = len(r)
 		}
 	}
-	colCount := len(headers)
-	if rowMax > colCount {
-		colCount = rowMax
-	}
-	if colCount < 1 {
-		colCount = 1
-	}
+	colCount := max(max(rowMax, len(headers)), 1)
 	colWidth := math.Max(rect.W, 60.0) / float64(colCount)
 	headerHeight := 0.0
 	if len(headers) > 0 {
 		headerHeight = 30.0
 	}
-	availRows := len(rows)
-	if availRows < 1 {
-		availRows = 1
-	}
+	availRows := max(len(rows), 1)
 	rowHeight := clampF64((rect.H-headerHeight)/float64(availRows), 24.0, 38.0)
 	return TableLayout{
 		ColCount:     colCount,

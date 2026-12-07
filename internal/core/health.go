@@ -203,10 +203,7 @@ func healthTitlesLookDuplicate(a, b string) bool {
 			overlap++
 		}
 	}
-	maxLen := len(wa)
-	if len(wb) > maxLen {
-		maxLen = len(wb)
-	}
+	maxLen := max(len(wb), len(wa))
 	return overlap*2 >= maxLen
 }
 
@@ -453,10 +450,7 @@ func BuildMorningDigest(input MorningDigestInput) protocol.MorningDigest {
 		case protocol.IssueStageKindStuck:
 			var detail string
 			if issue.Stage.Stuck != nil && *issue.Stage.Stuck == protocol.StuckReasonConflict && issue.Conflict != nil {
-				limit := len(issue.Conflict.Files)
-				if limit > 3 {
-					limit = 3
-				}
+				limit := min(len(issue.Conflict.Files), 3)
 				detail = strings.Join(issue.Conflict.Files[:limit], ", ")
 			} else {
 				detail = sessionSummaryFor(issue)

@@ -3,6 +3,7 @@ package pele
 import (
 	"fmt"
 	"math"
+	"slices"
 	"strconv"
 	"strings"
 	"unicode/utf8"
@@ -133,10 +134,7 @@ func tvBeforeTabs(line string, at int) int {
 }
 
 func (c tvColumnMap) mapCol(atChars int) int {
-	sub := atChars - c.indentLen
-	if sub < 0 {
-		sub = 0
-	}
+	sub := max(atChars-c.indentLen, 0)
 	return tvBeforeTabs(c.originalLine, c.posChars+sub)
 }
 
@@ -1043,10 +1041,7 @@ func (m *TreeViewModel) draw(ctx *RenderContext, tight bool) Rendered {
 
 	step := settings.rowIndent + settings.paddingX
 	if tight {
-		denom := maxDepth
-		if denom < 1 {
-			denom = 1
-		}
+		denom := max(maxDepth, 1)
 		avail := (spOptFloat(ctx.Options.MaxWidth, 320.0) - 120.0) / float64(denom)
 		step = math.Min(step, math.Max(2.0, avail))
 	}
@@ -1077,8 +1072,8 @@ func (m *TreeViewModel) draw(ctx *RenderContext, tight bool) Rendered {
 				break
 			}
 		}
-		for i := len(list) - 1; i >= 0; i-- {
-			pending = append(pending, pendingItem{list[i], depth, slot})
+		for _, l := range slices.Backward(list) {
+			pending = append(pending, pendingItem{l, depth, slot})
 		}
 	}
 	if m.Root != nil {
@@ -1130,11 +1125,8 @@ func (m *TreeViewModel) draw(ctx *RenderContext, tight bool) Rendered {
 		}
 		highlighted := false
 		if node.CSSClass != "" {
-			for _, cls := range strings.Fields(node.CSSClass) {
-				if cls == "highlight" {
-					highlighted = true
-					break
-				}
+			if slices.Contains(strings.Fields(node.CSSClass), "highlight") {
+				highlighted = true
 			}
 		}
 		if highlighted {

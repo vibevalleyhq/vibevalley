@@ -81,7 +81,7 @@ func spread(g *layeredGraph, nodes []LNode, efk, etk []endKind) {
 		if span <= 0.0 || node.Kind != KindNode {
 			continue
 		}
-		for side := 0; side < 2; side++ {
+		for side := range 2 {
 			var ids []int
 			var room []float64
 			kinds := efk
@@ -109,7 +109,7 @@ func follow(g *layeredGraph, empty []bool, e, side int) int {
 	if empty == nil {
 		return e
 	}
-	for iter := 0; iter < 100_000; iter++ {
+	for range 100_000 {
 		u := g.et[e]
 		if side == 0 {
 			u = g.ef[e]
@@ -333,7 +333,7 @@ func settle(g *layeredGraph, nodes []LNode, xs []float64, efk, etk []endKind, fr
 		if span <= 0.0 || nodes[v].Kind != KindNode {
 			continue
 		}
-		for side := 0; side < 2; side++ {
+		for side := range 2 {
 			var other, start, list []int
 			var kinds []endKind
 			if side == 0 {
@@ -362,7 +362,7 @@ func settle(g *layeredGraph, nodes []LNode, xs []float64, efk, etk []endKind, fr
 		}
 	}
 
-	for pass := 0; pass < 6; pass++ {
+	for pass := range 6 {
 		moved := false
 		for si := range sides {
 			sg := &sides[si]

@@ -138,8 +138,8 @@ func (g *GBuffer) Put(x, y int32, color uint32) {
 
 // Rect fills a rectangle (x, y, w, h) using the active Brush.
 func (g *GBuffer) Rect(x, y, w, h int32, color uint32) {
-	for dy := int32(0); dy < h; dy++ {
-		for dx := int32(0); dx < w; dx++ {
+	for dy := range h {
+		for dx := range w {
 			g.Put(x+dx, y+dy, color)
 		}
 	}
@@ -183,13 +183,10 @@ func BakeOcclusion(g *GBuffer, reach int32, contact, crevice float32) {
 	for i := range out {
 		out[i] = 255
 	}
-	step := reach / 2
-	if step < 1 {
-		step = 1
-	}
-	for y := int32(0); y < h; y++ {
+	step := max(reach/2, 1)
+	for y := range h {
 		row := int(y) * g.W
-		for x := int32(0); x < w; x++ {
+		for x := range w {
 			idx := row + int(x)
 			z := g.Depth[idx]
 			if z >= 0.80 || g.Mat[idx] == MatUnlit {

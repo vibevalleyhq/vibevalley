@@ -1,6 +1,7 @@
 package hooks
 
 import (
+	"maps"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -162,9 +163,7 @@ func (t TerminalHookTemplate) Clone() TerminalHookTemplate {
 	out := t
 	if len(t.Env) > 0 {
 		out.Env = make(map[string]string, len(t.Env))
-		for k, v := range t.Env {
-			out.Env[k] = v
-		}
+		maps.Copy(out.Env, t.Env)
 	} else {
 		out.Env = nil
 	}

@@ -141,10 +141,7 @@ func buildLinearScale(dataMin, dataMax float64, axis *AxisSpec, includeZero bool
 	}
 
 	rng := NiceNumber(rawMax-rawMin, false)
-	denom := targetTicks - 1
-	if denom < 1 {
-		denom = 1
-	}
+	denom := max(targetTicks-1, 1)
 	step := NiceNumber(rng/float64(denom), true)
 
 	var domainMin, domainMax float64
@@ -225,10 +222,7 @@ func buildLogScale(dataMin, dataMax float64, axis *AxisSpec, format NumberFormat
 		domainMax = math.Pow10(exp)
 	}
 
-	decadeSpan := maxExp - minExp
-	if decadeSpan < 1 {
-		decadeSpan = 1
-	}
+	decadeSpan := max(maxExp-minExp, 1)
 
 	var ticks []float64
 	if decadeSpan <= 2 {
@@ -350,12 +344,12 @@ func formatPlainNumber(value float64, decimals *uint8) string {
 func formatRustSci2(value float64) string {
 	s := strconv.FormatFloat(value, 'e', 2, 64)
 	// Go outputs `e+09` or `e-05`; Rust outputs `e9` or `e-5`.
-	idx := strings.IndexByte(s, 'e')
-	if idx < 0 {
+	before, after, ok := strings.Cut(s, "e")
+	if !ok {
 		return s
 	}
-	mantissa := s[:idx]
-	expPart := s[idx+1:]
+	mantissa := before
+	expPart := after
 	expVal, err := strconv.Atoi(expPart)
 	if err != nil {
 		return s

@@ -597,10 +597,7 @@ func drawTimeline(model *TimelineModel, ctx *RenderContext, vertical bool) Rende
 	}
 	slots := 0
 	for _, g := range groups {
-		n := len(g.periods)
-		if n < 1 {
-			n = 1
-		}
+		n := max(len(g.periods), 1)
 		slots += n
 	}
 	pitch := colW + tlGap
@@ -748,10 +745,7 @@ func drawTimeline(model *TimelineModel, ctx *RenderContext, vertical bool) Rende
 			if g.section < 0 {
 				continue
 			}
-			span := len(g.periods)
-			if span < 1 {
-				span = 1
-			}
+			span := max(len(g.periods), 1)
 			lbl := sectionLabel(g, float64(span)*pitch-tlGap)
 			if ch := chipHeight(&lbl); ch > headerH {
 				headerH = ch
@@ -780,10 +774,7 @@ func drawTimeline(model *TimelineModel, ctx *RenderContext, vertical bool) Rende
 		slot := 0
 		for gi := range groups {
 			g := &groups[gi]
-			span := len(g.periods)
-			if span < 1 {
-				span = 1
-			}
+			span := max(len(g.periods), 1)
 			gx := left + float64(slot)*pitch
 			body.WriteString(openGroup(g))
 			if sectionLabels[gi] != nil {

@@ -166,17 +166,17 @@ func starterBaseCol(id, name string, kind protocol.BaseColumnKind, width uint32)
 
 func starterPrimaryCol(id, name string, width uint32) protocol.BaseColumn {
 	c := starterBaseCol(id, name, protocol.BaseColumnKindText, width)
-	c.IsPrimary = boolPtr(true)
-	c.Frozen = boolPtr(true)
-	c.Constraints = &protocol.BaseColumnConstraints{Required: boolPtr(true)}
+	c.IsPrimary = new(true)
+	c.Frozen = new(true)
+	c.Constraints = &protocol.BaseColumnConstraints{Required: new(true)}
 	return c
 }
 
 func starterOpt(value, label, color string) protocol.BaseSelectOption {
 	return protocol.BaseSelectOption{
 		Value: value,
-		Label: strPtr(label),
-		Color: strPtr(color),
+		Label: new(label),
+		Color: new(color),
 	}
 }
 
@@ -242,17 +242,17 @@ func starterBaseDoc(
 func starterDecoration(cover string, focalY float64, icon, accent, subtitle string) *protocol.BaseDecoration {
 	fy := protocol.JsNumber(focalY)
 	return &protocol.BaseDecoration{
-		CoverAsset:  strPtr(cover),
+		CoverAsset:  new(cover),
 		CoverFocalY: &fy,
-		Icon:        strPtr(icon),
-		Accent:      strPtr(accent),
-		Subtitle:    strPtr(subtitle),
+		Icon:        new(icon),
+		Accent:      new(accent),
+		Subtitle:    new(subtitle),
 	}
 }
 
 // BaseDocumentForTemplate builds a rich starter BaseDocument for one of the BaseTemplateKind presets.
 func BaseDocumentForTemplate(template protocol.BaseTemplateKind, title string) BaseDocument {
-	strict := &protocol.BaseColumnConstraints{StrictOptions: boolPtr(true)}
+	strict := &protocol.BaseColumnConstraints{StrictOptions: new(true)}
 	rating5 := uint8(5)
 	min0 := protocol.JsNumber(0)
 	f610 := 610.0
@@ -281,7 +281,7 @@ func BaseDocumentForTemplate(template protocol.BaseTemplateKind, title string) B
 		ratingCol.Constraints = &protocol.BaseColumnConstraints{RatingMax: &rating5}
 		tagsCol := starterBaseCol("c_tags", "标签", protocol.BaseColumnKindMultiSelect, 150)
 		tagsCol.Options = &tagOpts
-		tagsCol.Constraints = &protocol.BaseColumnConstraints{AllowCreateOption: boolPtr(true)}
+		tagsCol.Constraints = &protocol.BaseColumnConstraints{AllowCreateOption: new(true)}
 
 		ar := protocol.BaseGalleryAspectRatioPortrait2x3
 		fit := protocol.BaseGalleryFitCover
@@ -289,15 +289,15 @@ func BaseDocumentForTemplate(template protocol.BaseTemplateKind, title string) B
 		vis := []string{"c_author", "c_rating", "c_progress", "c_status"}
 		galView := starterView("v_gallery", "书架", protocol.BaseViewKindGallery)
 		galView.Gallery = &protocol.BaseGalleryConfig{
-			CoverColumnId:  strPtr("c_cover"),
+			CoverColumnId:  new("c_cover"),
 			AspectRatio:    &ar,
 			Fit:            &fit,
 			CardSize:       &cs,
 			VisibleColumns: &vis,
-			ShowSubtitle:   boolPtr(true),
+			ShowSubtitle:   new(true),
 		}
 		boardView := starterView("v_board", "按阅读状态", protocol.BaseViewKindBoard)
-		boardView.GroupBy = strPtr("c_status")
+		boardView.GroupBy = new("c_status")
 
 		doc = starterBaseDoc(
 			cleanStarterTitle(title, "Personal Bookshelf"),
@@ -371,15 +371,15 @@ func BaseDocumentForTemplate(template protocol.BaseTemplateKind, title string) B
 		vis := []string{"c_platform", "c_rating", "c_progress", "c_hours"}
 		galView := starterView("v_gallery", "游戏墙", protocol.BaseViewKindGallery)
 		galView.Gallery = &protocol.BaseGalleryConfig{
-			CoverColumnId:  strPtr("c_cover"),
+			CoverColumnId:  new("c_cover"),
 			AspectRatio:    &ar,
 			Fit:            &fit,
 			CardSize:       &cs,
 			VisibleColumns: &vis,
-			ShowSubtitle:   boolPtr(true),
+			ShowSubtitle:   new(true),
 		}
 		boardView := starterView("v_board", "按游玩进度", protocol.BaseViewKindBoard)
-		boardView.GroupBy = strPtr("c_status")
+		boardView.GroupBy = new("c_status")
 
 		doc = starterBaseDoc(
 			cleanStarterTitle(title, "Game Collection"),
@@ -440,11 +440,11 @@ func BaseDocumentForTemplate(template protocol.BaseTemplateKind, title string) B
 		cs := protocol.BaseGalleryCardSizeMd
 		galView := starterView("v_gallery", "海报墙", protocol.BaseViewKindGallery)
 		galView.Gallery = &protocol.BaseGalleryConfig{
-			CoverColumnId: strPtr("c_poster"),
+			CoverColumnId: new("c_poster"),
 			AspectRatio:   &ar,
 			Fit:           &fit,
 			CardSize:      &cs,
-			ShowSubtitle:  boolPtr(true),
+			ShowSubtitle:  new(true),
 		}
 		doc = starterBaseDoc(
 			cleanStarterTitle(title, "Watchlist"),
@@ -480,7 +480,7 @@ func BaseDocumentForTemplate(template protocol.BaseTemplateKind, title string) B
 	default: // Blank
 		label := cleanStarterTitle(title, "未命名多维表")
 		titleCol := starterBaseCol("c_title", "标题", protocol.BaseColumnKindText, 260)
-		titleCol.IsPrimary = boolPtr(true)
+		titleCol.IsPrimary = new(true)
 		statusOpts := []protocol.BaseSelectOption{
 			starterOpt("todo", "待办", "stone"),
 			starterOpt("doing", "进行中", "amber"),
@@ -489,7 +489,7 @@ func BaseDocumentForTemplate(template protocol.BaseTemplateKind, title string) B
 		statusCol := starterBaseCol("c_status", "状态", protocol.BaseColumnKindSelect, 140)
 		statusCol.Options = &statusOpts
 		boardView := starterView("v_board", "Board", protocol.BaseViewKindBoard)
-		boardView.GroupBy = strPtr("c_status")
+		boardView.GroupBy = new("c_status")
 		doc = starterBaseDoc(
 			label,
 			[]protocol.BaseColumn{

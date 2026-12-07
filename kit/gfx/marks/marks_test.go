@@ -12,7 +12,7 @@ func TestRoughRngDeterministicPerID(t *testing.T) {
 	b := RoughRngFromID("node-alpha-42")
 	c := RoughRngFromID("node-beta-99")
 	same := true
-	for i := 0; i < 16; i++ {
+	for i := range 16 {
 		va, vb, vc := a.NextU64(), b.NextU64(), c.NextU64()
 		if va != vb {
 			t.Fatalf("expected deterministic identical sequence at %d", i)

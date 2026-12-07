@@ -106,16 +106,16 @@ func loadDict() *dictionary {
 		text := gunzipText(zhDictGz)
 		raw := make(map[string]float64, 360000)
 		total := 0.0
-		for _, line := range strings.Split(text, "\n") {
-			first := strings.IndexByte(line, ' ')
-			if first < 0 {
+		for line := range strings.SplitSeq(text, "\n") {
+			before, after, ok0 := strings.Cut(line, " ")
+			if !ok0 {
 				continue
 			}
-			word := strings.TrimSpace(line[:first])
-			rest := line[first+1:]
+			word := strings.TrimSpace(before)
+			rest := after
 			freqText := rest
-			if sp := strings.IndexByte(rest, ' '); sp >= 0 {
-				freqText = rest[:sp]
+			if before, _, ok0 := strings.Cut(rest, " "); ok0 {
+				freqText = before
 			}
 			freqText = strings.TrimSpace(freqText)
 			f, ok := goParseFloat(freqText)
@@ -191,7 +191,7 @@ func findWord(word string) (float64, bool) {
 func dagOf(runes []rune) [][]int {
 	n := len(runes)
 	dag := make([][]int, n)
-	for k := 0; k < n; k++ {
+	for k := range n {
 		var ends []int
 		i := k
 		var frag strings.Builder
@@ -457,11 +457,7 @@ func hmmCut(input string) []string {
 		}
 		at := -1
 		if cut != nil && nonCut != nil {
-			if cut[0] < nonCut[0] {
-				at = cut[0]
-			} else {
-				at = nonCut[0]
-			}
+			at = min(cut[0], nonCut[0])
 		} else if cut != nil {
 			at = cut[0]
 		} else if nonCut != nil {

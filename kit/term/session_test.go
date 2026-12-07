@@ -413,7 +413,7 @@ func TestLivePTYScopedHooksHistoryAndGracefulShutdown(t *testing.T) {
 	sHook := hk.waitText("ZDOT_OUT:/")
 
 	var runtimeDir string
-	for _, line := range strings.Split(screenText(sHook), "\n") {
+	for line := range strings.SplitSeq(screenText(sHook), "\n") {
 		if _, after, ok := strings.Cut(line, "ZDOT_OUT:"); ok {
 			zdot := strings.TrimSpace(after)
 			if strings.HasPrefix(zdot, "/") {

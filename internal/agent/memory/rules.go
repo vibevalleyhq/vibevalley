@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"math"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -329,10 +330,7 @@ func relevance(m *MemoryRow, cue *Cue, terms map[string]struct{}) (float64, bool
 	if m.RecalledAt != nil {
 		used = *m.RecalledAt
 	}
-	diff := cue.Now - used
-	if diff < 0 {
-		diff = 0
-	}
+	diff := max(cue.Now-used, 0)
 	age := float64(diff) / dayMs
 	kindScore := 0.5
 	if m.Kind == MemoryKindNote {
@@ -352,10 +350,7 @@ func relevance(m *MemoryRow, cue *Cue, terms map[string]struct{}) (float64, bool
 		matchedRaw = recallMatchMost
 	}
 	matched := matchedRaw * recallMatchWeight
-	sharedCapped := shared
-	if sharedCapped > 8 {
-		sharedCapped = 8
-	}
+	sharedCapped := min(shared, 8)
 	score := kindScore + place + float64(sharedCapped)*recallSharedWt + matched + math.Exp(-age/30.0)
 	return score, true
 }
@@ -587,13 +582,7 @@ func Interleave[T any](groups [][]T, text func(T) string, keep func(T) bool) []T
 			one := g[rank]
 			words := text(one)
 			terms := TermsOf(words)
-			dup := false
-			for _, t := range texts {
-				if t == words {
-					dup = true
-					break
-				}
-			}
+			dup := slices.Contains(texts, words)
 			if !dup {
 				for _, s := range seen {
 					if Likeness(s, terms) >= 0.8 {

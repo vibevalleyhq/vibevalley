@@ -277,10 +277,7 @@ func RoughEllipse(cx, cy, rx, ry float64, opts RoughOptions, rng *RoughRng) [][]
 	if rx <= 0.5 || ry <= 0.5 {
 		return nil
 	}
-	steps := opts.CurveStepCount
-	if steps < 8 {
-		steps = 8
-	}
+	steps := max(opts.CurveStepCount, 8)
 	tau := 2.0 * math.Pi
 	increment := tau / float64(steps)
 	rxJitter := math.Min(rx*0.04, opts.MaxRandomnessOffset*1.1)
@@ -451,7 +448,7 @@ func RoughHachureFill(polygon []Point2, opts RoughOptions, rng *RoughRng) []Cubi
 	y := minY + gap*0.5
 	for count := 0; y < maxY && count < 160; count++ {
 		intersections = intersections[:0]
-		for i := 0; i < len(rotated); i++ {
+		for i := range rotated {
 			a := rotated[i]
 			b := rotated[(i+1)%len(rotated)]
 			if (a.Y <= y && b.Y > y) || (b.Y <= y && a.Y > y) {
@@ -476,12 +473,9 @@ func RoughHachureFill(polygon []Point2, opts RoughOptions, rng *RoughRng) []Cubi
 
 // EllipsePolygon samples a closed polygon approximating an ellipse.
 func EllipsePolygon(cx, cy, rx, ry float64, steps int) []Point2 {
-	n := steps
-	if n < 12 {
-		n = 12
-	}
+	n := max(steps, 12)
 	out := make([]Point2, n)
-	for i := 0; i < n; i++ {
+	for i := range n {
 		a := float64(i) * (2.0 * math.Pi) / float64(n)
 		out[i] = Point2{X: cx + rx*math.Cos(a), Y: cy + ry*math.Sin(a)}
 	}

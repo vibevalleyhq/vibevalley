@@ -489,7 +489,7 @@ func (f *SseFold) PushEvent(ev SseEvent, on func(Delta)) (bool, error) {
 		return f.pushChunk(&chunk, on)
 	}
 	if strings.ContainsRune(data, '\n') {
-		for _, rawPart := range strings.Split(data, "\n") {
+		for rawPart := range strings.SplitSeq(data, "\n") {
 			part := strings.TrimSpace(rawPart)
 			if part == "" {
 				continue

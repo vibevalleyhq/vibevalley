@@ -783,10 +783,7 @@ func (s *Service) SearchMemories(ctx context.Context, agent, repo, text string, 
 	} else {
 		var ftsRows []protocol.Memory
 		if trimmed != "" && !strings.ContainsAny(trimmed, " \t\n\r") && len([]rune(trimmed)) >= 3 {
-			preLimit := uint64(limit)
-			if preLimit < 64 {
-				preLimit = 64
-			}
+			preLimit := max(uint64(limit), 64)
 			if rows, err := s.host.MemorySearch(ctx, agent, trimmed, preLimit); err == nil && len(rows) > 0 {
 				ftsRows = rows
 			}

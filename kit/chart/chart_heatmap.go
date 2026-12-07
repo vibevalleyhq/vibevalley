@@ -245,7 +245,7 @@ func renderHeatmap(spec *ChartSpec, hm *HeatmapSpec, ctx drawCtx, sink drawSink)
 		stepW := cbW / float64(steps)
 
 		sink.openGroup("color-bar")
-		for i := 0; i < steps; i++ {
+		for i := range steps {
 			t := float64(i) / float64(steps-1)
 			hex := InterpolateRamp(ramp, t).ToHex()
 			sink.rect(cbX+float64(i)*stepW, cbY, stepW+0.4, cbH, 0, false, paintFill(hex))

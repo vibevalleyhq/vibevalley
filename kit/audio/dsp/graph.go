@@ -72,16 +72,16 @@ func (g *GainNode) ProcessBlock(
 			return true
 		}
 		if constant == 1.0 {
-			for c := 0; c < inChannels; c++ {
+			for c := range inChannels {
 				copy(outBase[c*outStride:c*outStride+count], inBase[c*inStride:c*inStride+count])
 			}
 			return false
 		}
 		factor := float32(constant)
-		for c := 0; c < inChannels; c++ {
+		for c := range inChannels {
 			src := inBase[c*inStride : c*inStride+count]
 			dst := outBase[c*outStride : c*outStride+count]
-			for i := 0; i < count; i++ {
+			for i := range count {
 				dst[i] = src[i] * factor
 			}
 		}
@@ -91,10 +91,10 @@ func (g *GainNode) ProcessBlock(
 		g.scratch = make([]float32, count)
 	}
 	gainEval.Render(t0, count, sampleRate, g.scratch[:count])
-	for c := 0; c < inChannels; c++ {
+	for c := range inChannels {
 		src := inBase[c*inStride : c*inStride+count]
 		dst := outBase[c*outStride : c*outStride+count]
-		for i := 0; i < count; i++ {
+		for i := range count {
 			dst[i] = src[i] * g.scratch[i]
 		}
 	}
@@ -607,8 +607,8 @@ func (g *AudioGraph) renderPlan() (order []int, cyclicList []int) {
 	var detectCycles func(n int)
 	detectCycles = func(n int) {
 		if _, ok := visiting[n]; ok {
-			for idx := len(stack) - 1; idx >= 0; idx-- {
-				if stack[idx] == n {
+			for idx, s := range slices.Backward(stack) {
+				if s == n {
 					for _, nodeID := range stack[idx:] {
 						if nd, exists := g.nodes[nodeID]; exists && nd.kind == gnDelay {
 							cyclicDelays[nodeID] = struct{}{}
@@ -889,7 +889,7 @@ func (g *AudioGraph) NewStream() *GraphStream {
 		destIndex = di
 	}
 
-	for i := 0; i < nodeCount; i++ {
+	for i := range nodeCount {
 		for _, src := range compiled[i].inputIndices {
 			compiled[src].audioConsumers = append(compiled[src].audioConsumers, i)
 		}
@@ -965,7 +965,7 @@ func (g *AudioGraph) NewStream() *GraphStream {
 		compiled[i].wakeQuantum = wakeQ
 	}
 
-	for i := 0; i < nodeCount; i++ {
+	for i := range nodeCount {
 		ch2 := 0
 		var highCh []int
 		liveCount := 0
@@ -1121,7 +1121,7 @@ func (s *GraphStream) mixInputs(indices []int, inactiveCh2Count int, inactiveHig
 				sCh := min(c, srcCh-1)
 				srcS := srcBuf[sCh*renderQuantum : sCh*renderQuantum+count]
 				dstS := s.mixScratch[c*renderQuantum : c*renderQuantum+count]
-				for i := 0; i < count; i++ {
+				for i := range count {
 					dstS[i] += srcS[i]
 				}
 			}
@@ -1546,8 +1546,8 @@ func (s *GraphStream) NextQuantum(out [][]float32) int {
 	}
 
 	if len(retiredPositions) > 0 {
-		for i := len(retiredPositions) - 1; i >= 0; i-- {
-			p := retiredPositions[i]
+		for _, p := range slices.Backward(retiredPositions) {
+
 			s.activeNodes = append(s.activeNodes[:p], s.activeNodes[p+1:]...)
 		}
 	}
@@ -1560,12 +1560,12 @@ func (s *GraphStream) NextQuantum(out [][]float32) int {
 		}
 	}
 
-	for c := 0; c < len(out); c++ {
+	for c := range out {
 		clear(out[c][:count])
 	}
 	if s.destIndex >= 0 && !s.compiled[s.destIndex].isSilent && len(s.compiled[s.destIndex].outBuf) > 0 {
 		chCount := min(len(out), min(s.g.NumberOfChannels, s.compiled[s.destIndex].outChannels))
-		for c := 0; c < chCount; c++ {
+		for c := range chCount {
 			copy(out[c][:count], s.compiled[s.destIndex].outBuf[c*renderQuantum:c*renderQuantum+count])
 		}
 	}

@@ -99,9 +99,9 @@ func LinearToOklab(rgb [3]float32) [3]float32 {
 }
 
 const (
-	lutN             = 32
-	maxDitherDistSq  = 0.24 * 0.24
-	chromaWeight     = 3.2
+	lutN            = 32
+	maxDitherDistSq = 0.24 * 0.24
+	chromaWeight    = 3.2
 )
 
 type ditherPartner struct {
@@ -164,11 +164,11 @@ func BuildPaletteLut(rawColors []uint32) *PaletteLut {
 
 	cells := make([][3]uint8, lutN*lutN*lutN)
 	stepScale := float32(255.0) / float32(lutN-1)
-	for bi := 0; bi < lutN; bi++ {
+	for bi := range lutN {
 		bLin := SRGBByteToLinear(uint8(math.Round(float64(float32(bi) * stepScale))))
-		for gi := 0; gi < lutN; gi++ {
+		for gi := range lutN {
 			gLin := SRGBByteToLinear(uint8(math.Round(float64(float32(gi) * stepScale))))
-			for ri := 0; ri < lutN; ri++ {
+			for ri := range lutN {
 				rLin := SRGBByteToLinear(uint8(math.Round(float64(float32(ri) * stepScale))))
 				target := LinearToOklab([3]float32{rLin, gLin, bLin})
 
@@ -288,7 +288,7 @@ func BuildMoodPaletteColors(mood *MoodConfig, sunColor uint32) []uint32 {
 	for _, baseSlice := range litBases {
 		for _, hex := range baseSlice {
 			b := HexToLinear(hex)
-			for step := 0; step < 3; step++ {
+			for step := range 3 {
 				f := float32(step+1) / 3.0
 				sunLit := [3]float32{
 					min(b[0]*(mood.AmbientNear[0]+sunLin[0]*mood.SunIntensity*1.15*f), mood.LitClamp),

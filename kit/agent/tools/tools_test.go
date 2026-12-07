@@ -23,10 +23,17 @@ import (
 	kitcore "vibevalley.dev/vibevalley/kit/core"
 )
 
-func intPtr(v int) *int       { return &v }
-func boolPtr(v bool) *bool    { return &v }
-func uint8Ptr(v uint8) *uint8 { return &v }
-func strPtr(v string) *string { return &v }
+//go:fix inline
+func intPtr(v int) *int { return new(v) }
+
+//go:fix inline
+func boolPtr(v bool) *bool { return new(v) }
+
+//go:fix inline
+func uint8Ptr(v uint8) *uint8 { return new(v) }
+
+//go:fix inline
+func strPtr(v string) *string { return new(v) }
 
 func TestCodingReadOnlyAndWebToolsets(t *testing.T) {
 	dir := t.TempDir()
@@ -234,7 +241,7 @@ func TestReadFile(t *testing.T) {
 	ctx := context.Background()
 	tctx := BackgroundToolContext()
 
-	first, err := tool.ExecuteTyped(ctx, ReadArgs{Path: "many.txt", Offset: intPtr(1), Limit: intPtr(5)}, tctx)
+	first, err := tool.ExecuteTyped(ctx, ReadArgs{Path: "many.txt", Offset: new(1), Limit: new(5)}, tctx)
 	if err != nil {
 		t.Fatalf("first read: %v", err)
 	}
@@ -248,7 +255,7 @@ func TestReadFile(t *testing.T) {
 		t.Fatalf("unexpected details: %+v", first.Details)
 	}
 
-	tail, err := tool.ExecuteTyped(ctx, ReadArgs{Path: "many.txt", Offset: intPtr(21), Limit: intPtr(10)}, tctx)
+	tail, err := tool.ExecuteTyped(ctx, ReadArgs{Path: "many.txt", Offset: new(21), Limit: new(10)}, tctx)
 	if err != nil {
 		t.Fatalf("tail read: %v", err)
 	}
@@ -266,10 +273,10 @@ func TestReadFile(t *testing.T) {
 		t.Fatalf("expected 30KB cap on big.txt, got %+v, %v", big, err)
 	}
 
-	if _, err := tool.ExecuteTyped(ctx, ReadArgs{Path: "many.txt", Offset: intPtr(26)}, tctx); err == nil || !strings.Contains(err.Error(), "25 lines total") {
+	if _, err := tool.ExecuteTyped(ctx, ReadArgs{Path: "many.txt", Offset: new(26)}, tctx); err == nil || !strings.Contains(err.Error(), "25 lines total") {
 		t.Fatalf("expected past-EOF error, got %v", err)
 	}
-	if _, err := tool.ExecuteTyped(ctx, ReadArgs{Path: "many.txt", Limit: intPtr(0)}, tctx); err == nil {
+	if _, err := tool.ExecuteTyped(ctx, ReadArgs{Path: "many.txt", Limit: new(0)}, tctx); err == nil {
 		t.Fatalf("expected limit=0 error")
 	}
 }
@@ -857,7 +864,7 @@ func TestWebSearchProvidersAndDuckDuckGo(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			settings := tc.settings
 			tool := NewWebSearchTool(func() SearchSettings { return settings }).WithHTTPClient(srv.Client())
-			out, err := tool.ExecuteTyped(context.Background(), WebSearchArgs{Query: "golang", MaxResults: intPtr(5)}, BackgroundToolContext())
+			out, err := tool.ExecuteTyped(context.Background(), WebSearchArgs{Query: "golang", MaxResults: new(5)}, BackgroundToolContext())
 			if err != nil {
 				t.Fatalf("search %s failed: %v", tc.name, err)
 			}
@@ -866,7 +873,7 @@ func TestWebSearchProvidersAndDuckDuckGo(t *testing.T) {
 			}
 			if tc.name == "searxng" {
 				// Second identical query must hit TTL cache.
-				out2, err2 := tool.ExecuteTyped(context.Background(), WebSearchArgs{Query: "golang", MaxResults: intPtr(5)}, BackgroundToolContext())
+				out2, err2 := tool.ExecuteTyped(context.Background(), WebSearchArgs{Query: "golang", MaxResults: new(5)}, BackgroundToolContext())
 				if err2 != nil || !out2.Details.Cached || searxHits.Load() != 1 {
 					t.Fatalf("expected cache hit for searxng: cached=%v hits=%d err=%v", out2.Details.Cached, searxHits.Load(), err2)
 				}
@@ -940,8 +947,8 @@ func TestDeepSearchMultiHop(t *testing.T) {
 
 	out, err := deep.ExecuteTyped(context.Background(), DeepSearchArgs{
 		Query:      "Go structured concurrency",
-		MaxHops:    uint8Ptr(2),
-		MaxSources: intPtr(4),
+		MaxHops:    new(uint8(2)),
+		MaxSources: new(4),
 	}, tctx)
 	if err != nil {
 		t.Fatalf("deep_search failed: %v", err)

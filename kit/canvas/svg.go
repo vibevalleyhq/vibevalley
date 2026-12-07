@@ -519,8 +519,8 @@ func renderEdgeSVG(canvas *Canvas, edge *Edge, palette *ThemePalette, opts *SvgR
 }
 
 func baseFileName(path string) string {
-	if idx := strings.LastIndexByte(path, '/'); idx >= 0 {
-		return path[idx+1:]
+	if _, after, ok := strings.CutLast(path, "/"); ok {
+		return after
 	}
 	return path
 }

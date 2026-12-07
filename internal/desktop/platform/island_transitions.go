@@ -126,19 +126,13 @@ func AgentMonogram(row protocol.HostIslandGlanceRow) string {
 
 // NeedsFastTimer returns true when any visible expanded row is under 60 seconds old.
 func NeedsFastTimer(g protocol.HostIslandGlance, nowMs int64) bool {
-	limit := len(g.Rows)
-	if limit > IslandMaxRows {
-		limit = IslandMaxRows
-	}
-	for i := 0; i < limit; i++ {
+	limit := min(len(g.Rows), IslandMaxRows)
+	for i := range limit {
 		since := g.Rows[i].SinceMs
 		if since == nil || *since <= 0 {
 			continue
 		}
-		elapsed := (nowMs - *since) / 1000
-		if elapsed < 0 {
-			elapsed = 0
-		}
+		elapsed := max((nowMs-*since)/1000, 0)
 		if elapsed < 60 {
 			return true
 		}

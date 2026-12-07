@@ -3,6 +3,7 @@ package pele
 import (
 	"fmt"
 	"math"
+	"slices"
 	"strings"
 	"unicode/utf8"
 )
@@ -170,10 +171,7 @@ func (db *ishiDb) addNode(rawLevel int, text string) {
 		db.baseLevel = rawLevel
 		db.hasBase = true
 	}
-	level := rawLevel - db.baseLevel + 1
-	if level < 1 {
-		level = 1
-	}
+	level := max(rawLevel-db.baseLevel+1, 1)
 	for len(db.stack) > 1 && db.stack[len(db.stack)-1].level >= level {
 		finished := db.stack[len(db.stack)-1].node
 		db.stack = db.stack[:len(db.stack)-1]
@@ -459,7 +457,7 @@ func (m *IshikawaModel) drawFishbone(ctx *RenderContext) Rendered {
 		for i := 0; i < len(categories); i += 2 {
 			if i > 0 {
 				room := 0.0
-				for side := 0; side < 2; side++ {
+				for side := range 2 {
 					if i-2+side < len(categories) {
 						before := &categories[i-2+side]
 						nextHalf := 0.0
@@ -607,15 +605,12 @@ func (m *IshikawaModel) drawVertical(ctx *RenderContext) Rendered {
 		if cur.depth > maxDepth {
 			maxDepth = cur.depth
 		}
-		for i := len(cur.node.Children) - 1; i >= 0; i-- {
-			stack = append(stack, pending{cur.node.Children[i], cur.depth + 1, idx})
+		for _, v := range slices.Backward(cur.node.Children) {
+			stack = append(stack, pending{v, cur.depth + 1, idx})
 		}
 	}
 
-	denom := maxDepth
-	if denom < 1 {
-		denom = 1
-	}
+	denom := max(maxDepth, 1)
 	indent := math.Min(20.0, math.Max(2.0, (room-120.0)/float64(denom)))
 	y := pad
 	if title.Height > 0 {

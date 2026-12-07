@@ -2,6 +2,7 @@ package pele
 
 import (
 	"math"
+	"slices"
 	"strconv"
 	"strings"
 )
@@ -179,10 +180,10 @@ func ParseLinkTarget(raw string) *DiagramLinkTarget {
 	if trimmed == "" {
 		return nil
 	}
-	if start := strings.Index(trimmed, "[[note:"); start >= 0 {
-		after := trimmed[start+len("[[note:"):]
-		if end := strings.Index(after, "]]"); end >= 0 {
-			inner := after[:end]
+	if _, after, ok := strings.Cut(trimmed, "[[note:"); ok {
+		after := after
+		if before, _, ok := strings.Cut(after, "]]"); ok {
+			inner := before
 			rawID, rawAlias, hasPipe := strings.Cut(inner, "|")
 			rawID = strings.TrimSpace(rawID)
 			alias := ""
@@ -455,12 +456,7 @@ func findMatchingGEnd(svg string, start int) (int, bool) {
 }
 
 func hasClassToken(classes, target string) bool {
-	for _, c := range strings.Fields(classes) {
-		if c == target {
-			return true
-		}
-	}
-	return false
+	return slices.Contains(strings.Fields(classes), target)
 }
 
 func xmlAttrValue(tag, name string) string {
@@ -486,16 +482,16 @@ func xmlUnescape(s string) string {
 }
 
 func parseSVGTranslate(transform string) (float64, float64) {
-	idx := strings.Index(transform, "translate(")
-	if idx < 0 {
+	_, after, ok := strings.Cut(transform, "translate(")
+	if !ok {
 		return 0, 0
 	}
-	rest := transform[idx+len("translate("):]
-	end := strings.IndexByte(rest, ')')
-	if end < 0 {
+	rest := after
+	before0, _, ok0 := strings.Cut(rest, ")")
+	if !ok0 {
 		return 0, 0
 	}
-	nums := parseNumberList(rest[:end])
+	nums := parseNumberList(before0)
 	if len(nums) >= 2 {
 		return nums[0], nums[1]
 	}

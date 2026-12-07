@@ -227,7 +227,7 @@ func (e *StreamDocEngine) matchesLastSource(source string, streaming bool) bool 
 	if take != e.lastSourceTailLen {
 		return false
 	}
-	for i := 0; i < take; i++ {
+	for i := range take {
 		if source[len(source)-take+i] != e.lastSourceTail[i] {
 			return false
 		}

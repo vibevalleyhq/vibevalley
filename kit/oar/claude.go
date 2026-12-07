@@ -88,10 +88,7 @@ func claudePermissionModeOf(flag string) (PermissionMode, bool) {
 
 // ClaudeLoginStatus interprets `claude auth status` output.
 func ClaudeLoginStatus(ok bool, text string) LoginStatus {
-	start := strings.IndexByte(text, '{')
-	if start < 0 {
-		start = 0
-	}
+	start := max(strings.IndexByte(text, '{'), 0)
 	var status struct {
 		LoggedIn *bool `json:"loggedIn"`
 	}
@@ -294,15 +291,15 @@ func claudeAskPartID(requestID string, index int) string {
 }
 
 func claudeAskPartOf(id string) (string, int, bool) {
-	idx := strings.LastIndexByte(id, '#')
-	if idx < 0 {
+	before, after, ok := strings.CutLast(id, "#")
+	if !ok {
 		return "", 0, false
 	}
-	n, err := strconv.Atoi(id[idx+1:])
+	n, err := strconv.Atoi(after)
 	if err != nil || n < 0 {
 		return "", 0, false
 	}
-	return id[:idx], n, true
+	return before, n, true
 }
 
 func claudeAskQuestions(input json.RawMessage) []AskQuestion {

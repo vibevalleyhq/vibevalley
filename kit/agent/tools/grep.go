@@ -156,10 +156,7 @@ func grepSearchFile(
 	if err != nil {
 		return false
 	}
-	probeLen := len(raw)
-	if probeLen > binaryProbeBytes {
-		probeLen = binaryProbeBytes
-	}
+	probeLen := min(len(raw), binaryProbeBytes)
 	if bytes.IndexByte(raw[:probeLen], 0) >= 0 {
 		return false
 	}

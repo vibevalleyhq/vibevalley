@@ -3,6 +3,7 @@ package pele
 import (
 	"fmt"
 	"math"
+	"slices"
 	"strconv"
 	"strings"
 	"unicode/utf8"
@@ -2299,8 +2300,8 @@ func (m *RailroadModel) draw(ctx *RenderContext, tight bool) Rendered {
 			switch b.kind {
 			case rrBoxSequence:
 				kx := right
-				for i := len(b.kids) - 1; i >= 0; i-- {
-					kidID := b.kids[i]
+				for i, kidID := range slices.Backward(b.kids) {
+
 					kx -= arena[kidID].width
 					work = append(work, workItem{kidID, kx, y})
 					if i > 0 {

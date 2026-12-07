@@ -96,7 +96,7 @@ func (r Readings) Slice() []string {
 		return nil
 	}
 	out := make([]string, n)
-	for i := 0; i < n; i++ {
+	for i := range n {
 		out[i], _ = r.Get(i)
 	}
 	return out
@@ -317,7 +317,7 @@ func matchPinyinDP(text string, qRaw []rune, qPy []uint8, pre, cur []bool) bool 
 		charReadings := LookupReadings(ch)
 		numReadings := charReadings.Len()
 
-		for k := 0; k < m; k++ {
+		for k := range m {
 			if !pre[k] {
 				continue
 			}
@@ -333,7 +333,7 @@ func matchPinyinDP(text string, qRaw []rune, qPy []uint8, pre, cur []bool) bool 
 			if numReadings > 0 && firstB != 0 {
 				rem := qPy[k:m]
 				remLen := len(rem)
-				for ri := 0; ri < numReadings; ri++ {
+				for ri := range numReadings {
 					py, _ := charReadings.Get(ri)
 					if py[0] != firstB {
 						continue
@@ -345,7 +345,7 @@ func matchPinyinDP(text string, qRaw []rune, qPy []uint8, pre, cur []bool) bool 
 
 					if remLen <= len(py) {
 						matched := true
-						for i := 0; i < remLen; i++ {
+						for i := range remLen {
 							if rem[i] != py[i] {
 								matched = false
 								break

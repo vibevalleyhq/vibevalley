@@ -137,9 +137,9 @@ func CodexReadSubagentSnapshot(reply json.RawMessage, id string, turnID *string)
 				m := turn.Error.Message
 				message = &m
 			} else {
-				for j := len(turn.Items) - 1; j >= 0; j-- {
-					if turn.Items[j].Type == "agentMessage" && turn.Items[j].Text != "" {
-						m := turn.Items[j].Text
+				for _, v := range slices.Backward(turn.Items) {
+					if v.Type == "agentMessage" && v.Text != "" {
+						m := v.Text
 						message = &m
 						break
 					}

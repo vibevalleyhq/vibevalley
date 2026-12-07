@@ -95,7 +95,7 @@ func previewForMarkdown(description string) protocol.NotePreview {
 	trimmed := strings.TrimSpace(description)
 	var heading *string
 	var lines []string
-	for _, rawLine := range strings.Split(trimmed, "\n") {
+	for rawLine := range strings.SplitSeq(trimmed, "\n") {
 		line := strings.TrimSpace(rawLine)
 		if line == "" {
 			continue
@@ -372,10 +372,7 @@ func ensureIssueBodyNotesImpl(ctx context.Context, exec db.Executor, issues []*p
 	}
 	existingSeq := make(map[string]int64, len(noteIDs))
 	for start := 0; start < len(noteIDs); start += MaxSQLBindParams {
-		end := start + MaxSQLBindParams
-		if end > len(noteIDs) {
-			end = len(noteIDs)
-		}
+		end := min(start+MaxSQLBindParams, len(noteIDs))
 		chunk := noteIDs[start:end]
 		vals := make([]db.Val, len(chunk))
 		for i, id := range chunk {
@@ -667,10 +664,7 @@ func listBoardWindowImpl(ctx context.Context, exec db.Executor, keepClosed int, 
 	for len(frontier) > 0 {
 		var next []string
 		for start := 0; start < len(frontier); start += MaxSQLBindParams {
-			end := start + MaxSQLBindParams
-			if end > len(frontier) {
-				end = len(frontier)
-			}
+			end := min(start+MaxSQLBindParams, len(frontier))
 			chunk := frontier[start:end]
 			vals := make([]db.Val, len(chunk))
 			for i, id := range chunk {
@@ -707,10 +701,7 @@ func listBoardWindowImpl(ctx context.Context, exec db.Executor, keepClosed int, 
 		}
 	}
 	for start := 0; start < len(missing); start += MaxSQLBindParams {
-		end := start + MaxSQLBindParams
-		if end > len(missing) {
-			end = len(missing)
-		}
+		end := min(start+MaxSQLBindParams, len(missing))
 		chunk := missing[start:end]
 		vals := make([]db.Val, len(chunk))
 		for i, id := range chunk {
@@ -825,10 +816,7 @@ func (s *IssueService) ListDescendants(ctx context.Context, rootID string) ([]pr
 	for len(frontier) > 0 {
 		var next []string
 		for start := 0; start < len(frontier); start += MaxSQLBindParams {
-			end := start + MaxSQLBindParams
-			if end > len(frontier) {
-				end = len(frontier)
-			}
+			end := min(start+MaxSQLBindParams, len(frontier))
 			chunk := frontier[start:end]
 			vals := make([]db.Val, len(chunk))
 			for i, id := range chunk {

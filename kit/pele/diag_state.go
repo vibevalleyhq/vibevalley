@@ -247,9 +247,9 @@ func parseStateDiagram(src string, ctx *ParseContext) (*StateModel, *PeleError) 
 		}
 
 		// Transition: `A --> B : label`
-		if arrowIdx := strings.Index(line, "-->"); arrowIdx >= 0 {
-			left := strings.TrimSpace(line[:arrowIdx])
-			rightFull := strings.TrimSpace(line[arrowIdx+3:])
+		if before, after, ok := strings.Cut(line, "-->"); ok {
+			left := strings.TrimSpace(before)
+			rightFull := strings.TrimSpace(after)
 			right, lbl, _ := strings.Cut(rightFull, ":")
 			right = strings.TrimSpace(right)
 			lbl = strings.TrimSpace(lbl)

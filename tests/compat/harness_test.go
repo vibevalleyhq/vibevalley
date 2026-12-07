@@ -240,7 +240,7 @@ func TestM0ZeroCGOAcrossCompat(t *testing.T) {
 	if err != nil {
 		t.Fatalf("go list failed: %v\n%s", err, out)
 	}
-	for _, line := range strings.Split(strings.TrimSpace(string(out)), "\n") {
+	for line := range strings.SplitSeq(strings.TrimSpace(string(out)), "\n") {
 		if line == "" {
 			continue
 		}

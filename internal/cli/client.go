@@ -278,10 +278,10 @@ func (c *Client) ForTarget(server string, token *core.Secret[string]) *Client {
 	}
 }
 
-func (c *Client) HasToken() bool               { return c.hasToken }
-func (c *Client) Token() core.Secret[string]   { return c.token }
-func (c *Client) ExplicitServer() string       { return c.explicitServer }
-func (c *Client) StoredAuth() *AuthConfig      { return c.storedAuth }
+func (c *Client) HasToken() bool             { return c.hasToken }
+func (c *Client) Token() core.Secret[string] { return c.token }
+func (c *Client) ExplicitServer() string     { return c.explicitServer }
+func (c *Client) StoredAuth() *AuthConfig    { return c.storedAuth }
 
 func (c *Client) url(path string) string {
 	return strings.TrimRight(c.Server, "/") + path

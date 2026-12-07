@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -67,10 +68,8 @@ func BaseDataDir(geminiDir, appDataDir string) (string, bool) {
 	if appDataDir == "" || strings.ContainsRune(appDataDir, 0) {
 		return "", false
 	}
-	for _, part := range strings.Split(filepath.ToSlash(appDataDir), "/") {
-		if part == ".." {
-			return "", false
-		}
+	if slices.Contains(strings.Split(filepath.ToSlash(appDataDir), "/"), "..") {
+		return "", false
 	}
 	if filepath.IsAbs(appDataDir) {
 		return filepath.Clean(appDataDir), true
@@ -344,7 +343,7 @@ type silentStepRow struct {
 // if that step is `step_type = 17` (`CORTEX_STEP_TYPE_ERROR_MESSAGE`).
 func DetectSilentError(ctx context.Context, path string, afterIdx int64) *SilentError {
 	var row silentStepRow
-	for attempt := 0; attempt < 3; attempt++ {
+	for attempt := range 3 {
 		queried, ok := withReadonlyConn(ctx, path, func(db *sql.DB) (silentStepRow, error) {
 			var r silentStepRow
 			err := db.QueryRowContext(
@@ -388,10 +387,7 @@ func DetectSilentError(ctx context.Context, path string, afterIdx int64) *Silent
 		}
 		if field.valid && len(field.data) > 0 {
 			rem := payloadScanLimit - len(combined)
-			take := len(field.data)
-			if take > rem {
-				take = rem
-			}
+			take := min(len(field.data), rem)
 			if len(combined) > 0 && take > 0 {
 				combined = append(combined, '\n')
 			}
@@ -482,7 +478,7 @@ func ParseErrorPayload(data []byte) SilentError {
 		case quotaExhausted:
 			message = "QUOTA_EXHAUSTED: model quota exhausted"
 		default:
-			for _, line := range strings.Split(text, "\n") {
+			for line := range strings.SplitSeq(text, "\n") {
 				trimmed := strings.TrimSpace(line)
 				if len(trimmed) >= 8 {
 					runes := []rune(trimmed)
@@ -650,7 +646,7 @@ func looksLikeUUID(s string) bool {
 	if len(s) != 36 {
 		return false
 	}
-	for i := 0; i < 36; i++ {
+	for i := range 36 {
 		b := s[i]
 		if i == 8 || i == 13 || i == 18 || i == 23 {
 			if b != '-' {

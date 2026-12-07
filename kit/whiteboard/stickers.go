@@ -258,10 +258,7 @@ func CachedSVGDrawing(svgMarkup string) *ui.SVG {
 	}
 	weight := 64
 	if parsed != nil {
-		weight = len(svgMarkup) * 4
-		if weight < 256 {
-			weight = 256
-		}
+		weight = max(len(svgMarkup)*4, 256)
 	}
 
 	globalSVGCache.mu.Lock()

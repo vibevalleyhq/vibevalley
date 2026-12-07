@@ -17,7 +17,7 @@ import (
 func TestRoughStrokeDeterminismAndProgressiveReveal(t *testing.T) {
 	r1 := RoughRngFromID("card-42")
 	r2 := RoughRngFromID("card-42")
-	for i := 0; i < 8; i++ {
+	for range 8 {
 		if r1.NextF64() != r2.NextF64() {
 			t.Fatal("RoughRng must be deterministic for identical seeds")
 		}

@@ -131,7 +131,7 @@ func TestScaleAndFormatting(t *testing.T) {
 		{12345, FormatNumber, nil, nil, "12,345"},
 		{1500000, FormatCompact, nil, nil, "1.5M"},
 		{0.425, FormatPercent, nil, nil, "42.5%"},
-		{2500, FormatCurrency, StringPtr("€"), nil, "€2.5K"},
+		{2500, FormatCurrency, new("€"), nil, "€2.5K"},
 		{0.0005, FormatDuration, nil, nil, "500us"},
 		{0.25, FormatDuration, nil, nil, "250ms"},
 		{125, FormatDuration, nil, nil, "2m 5s"},
@@ -158,7 +158,7 @@ func TestStatsHelpers(t *testing.T) {
 	}
 
 	vals := []float64{1, 2, 2, 3, 4, 5, 5, 6, 7, 8, 9, 10}
-	bins := ComputeHistogramBins(vals, IntPtr(5), nil, HistogramPercent)
+	bins := ComputeHistogramBins(vals, new(5), nil, HistogramPercent)
 	if len(bins) != 5 {
 		t.Fatalf("expected 5 bins, got %d", len(bins))
 	}

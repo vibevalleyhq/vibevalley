@@ -559,21 +559,19 @@ func (m *MediaService) DialogueCreate(ctx context.Context, req protocol.MediaSpe
 	fmtCopy := req.Format
 	reqCopy := req
 	job := protocol.MediaAudioJob{
-		Kind: protocol.MediaAudioJobKindSpeakers,
-		MediaAudioJobBase: protocol.MediaAudioJobBase{
-			Id:         req.Id,
-			Prompt:     req.Segments[0].Text,
-			Model:      "moss-tts",
-			Connection: req.Connection,
-			Revision:   req.Revision,
-			Source:     protocol.MediaSourceUser(),
-			Phase:      protocol.MediaPhaseQueued,
-			PhaseText:  "queued",
-			Format:     &fmtCopy,
-			CanCancel:  true,
-			CreatedAt:  now,
-			UpdatedAt:  now,
-		},
+		Kind:            protocol.MediaAudioJobKindSpeakers,
+		Id:              req.Id,
+		Prompt:          req.Segments[0].Text,
+		Model:           "moss-tts",
+		Connection:      req.Connection,
+		Revision:        req.Revision,
+		Source:          protocol.MediaSourceUser(),
+		Phase:           protocol.MediaPhaseQueued,
+		PhaseText:       "queued",
+		Format:          &fmtCopy,
+		CanCancel:       true,
+		CreatedAt:       now,
+		UpdatedAt:       now,
 		SpeakersRequest: &reqCopy,
 	}
 	if err := m.saveJob(ctx, protocol.NewMediaJobAudio(job)); err != nil {
@@ -594,21 +592,19 @@ func (m *MediaService) VoiceDesignCreate(ctx context.Context, req protocol.Media
 	fmtCopy := req.Format
 	reqCopy := req
 	job := protocol.MediaAudioJob{
-		Kind: protocol.MediaAudioJobKindVoiceDesign,
-		MediaAudioJobBase: protocol.MediaAudioJobBase{
-			Id:         req.Id,
-			Prompt:     req.Text,
-			Model:      "moss-voice-design",
-			Connection: req.Connection,
-			Revision:   req.Revision,
-			Source:     protocol.MediaSourceUser(),
-			Phase:      protocol.MediaPhaseQueued,
-			PhaseText:  "queued",
-			Format:     &fmtCopy,
-			CanCancel:  true,
-			CreatedAt:  now,
-			UpdatedAt:  now,
-		},
+		Kind:               protocol.MediaAudioJobKindVoiceDesign,
+		Id:                 req.Id,
+		Prompt:             req.Text,
+		Model:              "moss-voice-design",
+		Connection:         req.Connection,
+		Revision:           req.Revision,
+		Source:             protocol.MediaSourceUser(),
+		Phase:              protocol.MediaPhaseQueued,
+		PhaseText:          "queued",
+		Format:             &fmtCopy,
+		CanCancel:          true,
+		CreatedAt:          now,
+		UpdatedAt:          now,
 		VoiceDesignRequest: &reqCopy,
 	}
 	if err := m.saveJob(ctx, protocol.NewMediaJobAudio(job)); err != nil {
@@ -633,21 +629,19 @@ func (m *MediaService) CloneCreate(ctx context.Context, req protocol.MediaCloneR
 	}
 	reqCopy := req
 	job := protocol.MediaAudioJob{
-		Kind: protocol.MediaAudioJobKindClone,
-		MediaAudioJobBase: protocol.MediaAudioJobBase{
-			Id:         req.Id,
-			Prompt:     prompt,
-			Model:      "moss-clone",
-			Connection: req.Connection,
-			Revision:   req.Revision,
-			Source:     protocol.MediaSourceUser(),
-			Phase:      protocol.MediaPhaseQueued,
-			PhaseText:  "queued",
-			Input:      ref,
-			CanCancel:  true,
-			CreatedAt:  now,
-			UpdatedAt:  now,
-		},
+		Kind:         protocol.MediaAudioJobKindClone,
+		Id:           req.Id,
+		Prompt:       prompt,
+		Model:        "moss-clone",
+		Connection:   req.Connection,
+		Revision:     req.Revision,
+		Source:       protocol.MediaSourceUser(),
+		Phase:        protocol.MediaPhaseQueued,
+		PhaseText:    "queued",
+		Input:        ref,
+		CanCancel:    true,
+		CreatedAt:    now,
+		UpdatedAt:    now,
 		CloneRequest: &reqCopy,
 	}
 	if err := m.saveJob(ctx, protocol.NewMediaJobAudio(job)); err != nil {
@@ -668,21 +662,19 @@ func (m *MediaService) TranscriptionCreate(ctx context.Context, req protocol.Med
 	now := m.store.NowMS()
 	reqCopy := req
 	job := protocol.MediaAudioJob{
-		Kind: protocol.MediaAudioJobKindTranscription,
-		MediaAudioJobBase: protocol.MediaAudioJobBase{
-			Id:         req.Id,
-			Prompt:     ref.Name,
-			Model:      "moss-asr",
-			Connection: req.Connection,
-			Revision:   req.Revision,
-			Source:     protocol.MediaSourceUser(),
-			Phase:      protocol.MediaPhaseQueued,
-			PhaseText:  "queued",
-			Input:      ref,
-			CanCancel:  true,
-			CreatedAt:  now,
-			UpdatedAt:  now,
-		},
+		Kind:                 protocol.MediaAudioJobKindTranscription,
+		Id:                   req.Id,
+		Prompt:               ref.Name,
+		Model:                "moss-asr",
+		Connection:           req.Connection,
+		Revision:             req.Revision,
+		Source:               protocol.MediaSourceUser(),
+		Phase:                protocol.MediaPhaseQueued,
+		PhaseText:            "queued",
+		Input:                ref,
+		CanCancel:            true,
+		CreatedAt:            now,
+		UpdatedAt:            now,
 		TranscriptionRequest: &reqCopy,
 	}
 	if err := m.saveJob(ctx, protocol.NewMediaJobAudio(job)); err != nil {

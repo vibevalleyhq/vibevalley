@@ -89,10 +89,10 @@ func renderCombo(spec *ChartSpec, combo *ComboSpec, ctx drawCtx, sink drawSink) 
 	yAxis := spec.YAxis
 	if barMode == BarModePercentStacked && len(combo.Bars) > 0 {
 		if yAxis.Min == nil {
-			yAxis.Min = FloatPtr(0.0)
+			yAxis.Min = new(0.0)
 		}
 		if yAxis.Max == nil {
-			yAxis.Max = FloatPtr(1.0)
+			yAxis.Max = new(1.0)
 		}
 	}
 	yScale := BuildNumericScale(leftMin, leftMax, &yAxis, len(combo.Bars) > 0 && yAxis.Scale.effective() == AxisScaleLinear, defaultLeftFmt)
@@ -146,7 +146,7 @@ func renderCombo(spec *ChartSpec, combo *ComboSpec, ctx drawCtx, sink drawSink) 
 	if len(combo.Lines) > 0 {
 		count := len(combo.Categories)
 		xCoords := make([]float64, count)
-		for idx := 0; idx < count; idx++ {
+		for idx := range count {
 			xCoords[idx] = categoryXCenter(plot, idx, count, true)
 		}
 
@@ -233,7 +233,7 @@ func renderCombo(spec *ChartSpec, combo *ComboSpec, ctx drawCtx, sink drawSink) 
 
 	count := len(combo.Categories)
 	xCenters := make([]float64, count)
-	for idx := 0; idx < count; idx++ {
+	for idx := range count {
 		xCenters[idx] = categoryXCenter(plot, idx, count, true)
 	}
 	bands := buildColumnBands(xCenters, plot, ctx.width)

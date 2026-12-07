@@ -203,7 +203,7 @@ func PaintDynamicLayer(pb *GBuffer, world *DioramaWorld, mood *MoodConfig, light
 	// 1. Rooftop Workshop waving crimson pennant flag.
 	pxFlag, pyFlag := Iso(9.35, 1.15, 70.0)
 	pb.Brush = Brush{Z: 0.26, NX: 0.0, NY: -0.4, Mat: MatMatte, ZTest: true}
-	for col := int32(0); col < 12; col++ {
+	for col := range int32(12) {
 		phase := t*5.0 - float32(col)*0.45
 		s := float32(math.Sin(float64(phase)))
 		wy := roundI32(s * float32(col) * 0.14)
@@ -307,7 +307,7 @@ func paintCanalLife(pb *GBuffer, t float32, lampsOn bool) {
 	zW := IsoZ(9.2, 9.2, 2.8, -0.004)
 	pb.Brush = Brush{Z: zW, NX: 0.0, NY: -0.8, Mat: MatWater, ZTest: true}
 
-	for k := 0; k < 6; k++ {
+	for k := range 6 {
 		shift := float32(math.Sin(float64(t)*1.4+float64(k)*1.3)) * 0.22
 		wx, wy := Iso(7.8+float32(k%3)+shift, 7.8+float32(k/3)*1.2+float32(k%2)*0.4, 2.5)
 		pb.Rect(wx, wy, 8, 1, RampWater[4])
@@ -353,7 +353,7 @@ func drawDiamondOutline(pb *GBuffer, u, v, du, dv, h float32, col uint32) {
 	x3, y3 := Iso(u, v+dv, h)
 	pts := [4][2]int32{{x0, y0}, {x1, y1}, {x2, y2}, {x3, y3}}
 	pb.Brush = Brush{Z: 0.21, Emis: 105, Mat: MatUnlit, ZTest: false}
-	for e := 0; e < 4; e++ {
+	for e := range 4 {
 		ax, ay := pts[e][0], pts[e][1]
 		bx, by := pts[(e+1)%4][0], pts[(e+1)%4][1]
 		dx := bx - ax
@@ -512,7 +512,7 @@ func paintParticles(pb *GBuffer, world *DioramaWorld, mood *MoodConfig) {
 	pb.Brush = Brush{Z: 0.20, Mat: MatUnlit, ZTest: false}
 
 	// Drifting peach-blossom petals.
-	for i := 0; i < 8; i++ {
+	for i := range 8 {
 		phase := fractF32(t*0.18 + float32(i)*0.137)
 		u, v := float32(10.4), float32(6.2)
 		col := RampBlossom[3]
@@ -528,7 +528,7 @@ func paintParticles(pb *GBuffer, world *DioramaWorld, mood *MoodConfig) {
 
 	// Rising chimney smoke puffs above Workshop.
 	sx0, sy0 := Iso(8.4, 1.4, 42.0)
-	for i := 0; i < 5; i++ {
+	for i := range 5 {
 		phase := fractF32(t*0.35 + float32(i)*0.2)
 		px := sx0 + roundI32(phase*10.0+float32(math.Sin(float64(phase)*5.0))*2.0)
 		py := sy0 - roundI32(phase*18.0)
@@ -543,7 +543,7 @@ func paintParticles(pb *GBuffer, world *DioramaWorld, mood *MoodConfig) {
 	if mood.Fireflies > 0.0 {
 		pb.Brush.Emis = 165
 		count := roundI32(10.0 * mood.Fireflies)
-		for i := int32(0); i < count; i++ {
+		for i := range count {
 			fu := 1.0 + Hash2(i, 3, 99)*9.8
 			fv := 4.2 + Hash2(i, 7, 99)*6.0
 			fx, fy := Iso(fu, fv, 10.0)
@@ -564,7 +564,7 @@ func paintParticles(pb *GBuffer, world *DioramaWorld, mood *MoodConfig) {
 	if world.RainEnabled {
 		w := int32(pb.W)
 		h := int32(pb.H)
-		for i := int32(0); i < 64; i++ {
+		for i := range int32(64) {
 			phase := fractF32(t*2.4 + Hash2(i, 11, 777))
 			rx := (int32(Hash2(i, 23, 777)*float32(w)) + int32(phase*28.0)) % w
 			ry := (int32(Hash2(i, 31, 777)*float32(h)) + int32(phase*140.0)) % h

@@ -193,8 +193,7 @@ func (f *WebFetchTool) doFetch(ctx context.Context, client *http.Client, targetU
 		if errors.Is(err, context.Canceled) || ctx.Err() == context.Canceled {
 			return "", "", nil, NewToolCancelledError()
 		}
-		var te *ToolError
-		if errors.As(err, &te) {
+		if te, ok := errors.AsType[*ToolError](err); ok {
 			return "", "", nil, te
 		}
 		return "", "", nil, WrapToolError(ToolErrHTTP, "fetch failed", err)

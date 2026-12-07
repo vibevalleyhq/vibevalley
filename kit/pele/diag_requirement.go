@@ -3,6 +3,7 @@ package pele
 import (
 	"fmt"
 	"math"
+	"slices"
 	"strings"
 	"unicode/utf8"
 
@@ -676,7 +677,7 @@ func tokenizeRequirement(src string) reqTokens {
 				if !lineEndKnown || lineEnd < p {
 					lineEnd = FindLineEnd(src, p)
 					lineEndKnown = true
-					for k := 0; k < 4; k++ {
+					for k := range 4 {
 						list := dirStarts[k]
 						j := dirSeen[k]
 						for j < len(list) && list[j] <= lineEnd {
@@ -685,7 +686,7 @@ func tokenizeRequirement(src string) reqTokens {
 						dirSeen[k] = j
 					}
 				}
-				for k := 0; k < 4; k++ {
+				for k := range 4 {
 					if dirSeen[k] > 0 {
 						j := dirSeen[k] - 1
 						if dirStarts[k][j] >= p {
@@ -1162,8 +1163,8 @@ func (p *reqParser) body(requirement bool, db *RequirementModel) *PeleError {
 			return err
 		}
 	}
-	for k := len(entries) - 1; k >= 0; k-- {
-		e := entries[k]
+	for _, e := range slices.Backward(entries) {
+
 		switch e.kind {
 		case rtID:
 			db.newID = e.value

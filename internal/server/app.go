@@ -222,7 +222,7 @@ func CreateAppWithOverrides(ctx context.Context, cfg Config, overrides TestOverr
 	debugSvc := domains.NewDebugService(store, cfg.DebugEnabled, cfg.Channel, dbPath, bootMS)
 	debugSvc.SetSources(domains.DebugSources{
 		Counts: func(c context.Context) protocol.DebugStateCounts {
-			issues := issueSvc.List(c, protocol.IssueFilter{Closed: boolPtr(true)})
+			issues := issueSvc.List(c, protocol.IssueFilter{Closed: new(true)})
 			sessions := agentSvc.SessionList(c, protocol.SessionListInput{})
 			channels := channelSvc.List(c)
 			agents := agentSvc.List(c)
@@ -324,4 +324,5 @@ func CreateAppWithOverrides(ctx context.Context, cfg Config, overrides TestOverr
 	}, nil
 }
 
-func boolPtr(v bool) *bool { return &v }
+//go:fix inline
+func boolPtr(v bool) *bool { return new(v) }

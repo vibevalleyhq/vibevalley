@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"slices"
 	"sync"
 
 	"vibevalley.dev/vibevalley/internal/env"
@@ -122,10 +123,8 @@ func (g *GameService) ShopBuy(ctx context.Context, req protocol.ShopPurchaseRequ
 	if item == nil {
 		return protocol.FarmShopView{}, protocol.NewApiError(protocol.BizCodeNotFound, "shop item not found")
 	}
-	for _, owned := range g.ledger.Purchased {
-		if owned == item.Id {
-			return protocol.FarmShopView{}, protocol.NewApiError(protocol.BizCodeGameRefused, "item already owned")
-		}
+	if slices.Contains(g.ledger.Purchased, item.Id) {
+		return protocol.FarmShopView{}, protocol.NewApiError(protocol.BizCodeGameRefused, "item already owned")
 	}
 	if g.ledger.Coins < item.Price {
 		return protocol.FarmShopView{}, protocol.NewApiError(protocol.BizCodeGameRefused, "insufficient coins")

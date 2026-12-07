@@ -204,10 +204,7 @@ func (p *Pacer) Pace(source string, streaming bool, nowMS uint64) PaceDecision {
 		}
 	}
 
-	backlog := totalLen - p.visibleEnd
-	if backlog < 0 {
-		backlog = 0
-	}
+	backlog := max(totalLen-p.visibleEnd, 0)
 	phase, intervalMS := p.PhaseAndInterval(totalLen, true)
 
 	if backlog == 0 {
@@ -268,10 +265,7 @@ func (p *Pacer) Pace(source string, streaming bool, nowMS uint64) PaceDecision {
 	p.lastEmitMS = nowMS
 	p.totalEmits++
 
-	remaining := totalLen - finalEnd
-	if remaining < 0 {
-		remaining = 0
-	}
+	remaining := max(totalLen-finalEnd, 0)
 	_, nextInterval := p.PhaseAndInterval(totalLen, true)
 	return PaceDecision{
 		ShouldEmit:   true,

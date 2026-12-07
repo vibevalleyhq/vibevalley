@@ -1659,8 +1659,8 @@ func (id EndpointId) InvalidatesURI(uri ResourceUri) bool {
 
 func isReadOp(op string) bool {
 	tail := op
-	if i := strings.LastIndexByte(op, '.'); i >= 0 {
-		tail = op[i+1:]
+	if _, after, ok := strings.CutLast(op, "."); ok {
+		tail = after
 	}
 	switch tail {
 	case "list", "get", "view", "search", "history", "preview", "previewDelete", "check", "status",

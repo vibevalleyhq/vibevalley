@@ -23,8 +23,8 @@ func Mat4Identity() Mat4 {
 // Mul multiplies a * b in column-major order.
 func (a Mat4) Mul(b Mat4) Mat4 {
 	var out Mat4
-	for c := 0; c < 4; c++ {
-		for r := 0; r < 4; r++ {
+	for c := range 4 {
+		for r := range 4 {
 			out[c][r] = a[0][r]*b[c][0] + a[1][r]*b[c][1] + a[2][r]*b[c][2] + a[3][r]*b[c][3]
 		}
 	}

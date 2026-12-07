@@ -3,6 +3,7 @@ package pele
 import (
 	"fmt"
 	"math"
+	"slices"
 	"strconv"
 	"strings"
 	"unicode/utf8"
@@ -1877,7 +1878,7 @@ func c4Across(lo, hi float64) []float64 {
 	var out []float64
 	mid := (lo + hi) / 2.0
 	step := math.Max(c4LaneStep, (hi-lo)/4.0)
-	for k := 0; k < 9; k++ {
+	for k := range 9 {
 		dir := -1.0
 		if k&1 != 0 {
 			dir = 1.0
@@ -2243,7 +2244,7 @@ func c4FormOf(sh *C4Shape) c4Form {
 		}
 	}
 	if sh.El.Tags != "" {
-		for _, tag := range strings.Split(sh.El.Tags, ",") {
+		for tag := range strings.SplitSeq(sh.El.Tags, ",") {
 			if f, ok := c4ParseForm(strings.ToLower(strings.TrimSpace(tag))); ok {
 				return f
 			}
@@ -2436,8 +2437,8 @@ func layoutC4(db *C4Model, measurer TextMeasurer, size, small float64, room *flo
 	groupsPerRow := max(db.BoundaryInRow, 1)
 	kidsTop := make(map[int]float64, len(order))
 
-	for oi := len(order) - 1; oi >= 0; oi-- {
-		gIdx := order[oi]
+	for _, gIdx := range slices.Backward(order) {
+
 		gapX := c4GapX
 		if room != nil {
 			gapX = gap

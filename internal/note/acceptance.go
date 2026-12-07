@@ -205,7 +205,7 @@ func accCol(id, key string, kind protocol.BaseColumnKind, width uint32) protocol
 		ID:    id,
 		Name:  acceptanceT("zh", "col."+key),
 		Kind:  kind,
-		Width: uint32Ptr(width),
+		Width: new(width),
 	}
 }
 
@@ -223,16 +223,16 @@ func accSelect(id, key string, width uint32, options []protocol.BaseSelectOption
 func accOption(group, value, color string) protocol.BaseSelectOption {
 	return protocol.BaseSelectOption{
 		Value: value,
-		Label: strPtr(acceptanceT("zh", group+"."+value)),
-		Color: strPtr(color),
+		Label: new(acceptanceT("zh", group+"."+value)),
+		Color: new(color),
 	}
 }
 
 func accPlainOption(value, label, color string) protocol.BaseSelectOption {
 	return protocol.BaseSelectOption{
 		Value: value,
-		Label: strPtr(label),
-		Color: strPtr(color),
+		Label: new(label),
+		Color: new(color),
 	}
 }
 
@@ -243,7 +243,7 @@ func accResultOption(result protocol.AcceptanceResult, color string) protocol.Ba
 func acceptanceColumns(preset protocol.AcceptancePreset, spawnIssueRepo *string) []protocol.BaseColumn {
 	ui := preset == protocol.AcceptancePresetUiReview
 	stdCol := accCol(AccColStandard, "standard", protocol.BaseColumnKindText, 280)
-	stdCol.IsPrimary = boolPtr(true)
+	stdCol.IsPrimary = new(true)
 
 	kindDefault := string(protocol.AcceptanceRowKindStandard)
 	resultDefault := string(protocol.AcceptanceResultPending)
@@ -348,7 +348,7 @@ func acceptanceViews(preset protocol.AcceptancePreset) []protocol.BaseViewConfig
 		ID:      "v_board",
 		Name:    acceptanceT("zh", "view.board"),
 		Kind:    protocol.BaseViewKindBoard,
-		GroupBy: strPtr(AccColResult),
+		GroupBy: new(AccColResult),
 	}
 	if preset == protocol.AcceptancePresetUiReview {
 		gallery := protocol.BaseViewConfig{
@@ -356,7 +356,7 @@ func acceptanceViews(preset protocol.AcceptancePreset) []protocol.BaseViewConfig
 			Name: acceptanceT("zh", "view.gallery"),
 			Kind: protocol.BaseViewKindGallery,
 			Gallery: &protocol.BaseGalleryConfig{
-				CoverColumnId: strPtr(AccColCompare),
+				CoverColumnId: new(AccColCompare),
 			},
 		}
 		return []protocol.BaseViewConfig{gallery, table, board}
@@ -859,7 +859,7 @@ func AttachCompareEvidence(
 
 	switch side {
 	case protocol.EvidenceSideBefore:
-		shots[idx].Before = strPtr(asset)
+		shots[idx].Before = new(asset)
 	case protocol.EvidenceSideAfter:
 		shots[idx].After = asset
 	}

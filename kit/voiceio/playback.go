@@ -17,16 +17,16 @@ type PCMOutputSink interface {
 //   - run tombstones so late audio chunks or done signals for interrupted runs are dropped
 //   - played_audio_ms tracking derived from actual completed hardware frames
 type PlaybackScheduler struct {
-	mu              sync.Mutex
-	format          PcmFormat
-	activeRunID     string
-	pending         [][]byte
-	pendingBytes    int
-	enqueuedFrames  uint64
-	baseCompleted   uint64
-	tombstones      map[string]struct{}
-	tombstoneOrder  []string
-	maxTombstones   int
+	mu             sync.Mutex
+	format         PcmFormat
+	activeRunID    string
+	pending        [][]byte
+	pendingBytes   int
+	enqueuedFrames uint64
+	baseCompleted  uint64
+	tombstones     map[string]struct{}
+	tombstoneOrder []string
+	maxTombstones  int
 }
 
 // NewPlaybackScheduler creates a PlaybackScheduler configured for format.
@@ -147,10 +147,7 @@ func (s *PlaybackScheduler) Enqueue(runID string, pcm []byte, completedFrames ui
 		return true, nil
 	}
 	for off := 0; off < len(pcm); off += sliceBytes {
-		end := off + sliceBytes
-		if end > len(pcm) {
-			end = len(pcm)
-		}
+		end := min(off+sliceBytes, len(pcm))
 		chunk := make([]byte, end-off)
 		copy(chunk, pcm[off:end])
 		s.pending = append(s.pending, chunk)
@@ -194,10 +191,7 @@ func (s *PlaybackScheduler) Drain(sink PCMOutputSink) error {
 func (s *PlaybackScheduler) PlayedAudioMs(completedFrames uint64) uint64 {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	played := s.completedSinceBaseLocked(completedFrames)
-	if played > s.enqueuedFrames {
-		played = s.enqueuedFrames
-	}
+	played := min(s.completedSinceBaseLocked(completedFrames), s.enqueuedFrames)
 	return s.format.MillisFromFrames(played)
 }
 
@@ -238,10 +232,7 @@ func (s *PlaybackScheduler) Interrupt(runID string, sink PCMOutputSink) uint64 {
 	s.mu.Lock()
 	var playedFrames uint64
 	if runID == "" || s.activeRunID == runID {
-		playedFrames = s.completedSinceBaseLocked(completedFrames)
-		if playedFrames > s.enqueuedFrames {
-			playedFrames = s.enqueuedFrames
-		}
+		playedFrames = min(s.completedSinceBaseLocked(completedFrames), s.enqueuedFrames)
 	}
 	playedMs := s.format.MillisFromFrames(playedFrames)
 
@@ -273,10 +264,7 @@ func (s *PlaybackScheduler) FinishRun(runID string, completedFrames uint64) (boo
 			return false, 0
 		}
 	}
-	played := s.completedSinceBaseLocked(completedFrames)
-	if played > s.enqueuedFrames {
-		played = s.enqueuedFrames
-	}
+	played := min(s.completedSinceBaseLocked(completedFrames), s.enqueuedFrames)
 	playedMs := s.format.MillisFromFrames(played)
 	if runID == "" || s.activeRunID == runID {
 		s.activeRunID = ""

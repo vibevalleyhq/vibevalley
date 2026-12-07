@@ -21,7 +21,7 @@ func TestExportHTMLDocPresetEscapingAndToc(t *testing.T) {
 	html := RenderDocHTML(DocHTMLInput{
 		Title:               "Gateway <Notes>",
 		Blocks:              blocks,
-		CoverDataURI:        strPtr("data:image/png;base64,AA=="),
+		CoverDataURI:        new("data:image/png;base64,AA=="),
 		CoverFocalY:         &focal,
 		Preset:              protocol.NoteExportPresetDoc,
 		IncludeSpeakerNotes: true,
@@ -59,8 +59,8 @@ func TestExportHTMLSlidesPresetAndSpeakerNotes(t *testing.T) {
 		testBlk("b", protocol.BlockKind{
 			Type: protocol.BlockKindTypePageBreak,
 			PageBreak: &protocol.BlockPageBreak{
-				Title:        strPtr("Two"),
-				SpeakerNotes: strPtr("say **this**"),
+				Title:        new("Two"),
+				SpeakerNotes: new("say **this**"),
 			},
 		}),
 		testProse("c", "two"),
@@ -101,16 +101,16 @@ func TestExportHTMLChartsShikiMathListsAndAllBlocks(t *testing.T) {
 	blocks := []protocol.DocBlock{
 		testBlk("m", protocol.BlockKind{
 			Type: protocol.BlockKindTypeMath,
-			Math: &protocol.BlockMath{Expression: `\sum_{k=1}^n k = \frac{n(n+1)}{2}`, Display: boolPtr(true)},
+			Math: &protocol.BlockMath{Expression: `\sum_{k=1}^n k = \frac{n(n+1)}{2}`, Display: new(true)},
 		}),
 		testBlk("bad", protocol.BlockKind{
 			Type: protocol.BlockKindTypeMath,
-			Math: &protocol.BlockMath{Expression: `\frac{1}{`, Display: boolPtr(true)},
+			Math: &protocol.BlockMath{Expression: `\frac{1}{`, Display: new(true)},
 		}),
 		testBlk("c_bar", protocol.BlockKind{
 			Type: protocol.BlockKindTypeChart,
 			Chart: &protocol.BlockChart{
-				Title:  strPtr("Load"),
+				Title:  new("Load"),
 				Kind:   protocol.ChartKindBar,
 				Labels: []string{"a", "b"},
 				Series: []protocol.DocChartSeries{{Name: "s1", Data: []protocol.JsNumber{1, 2}}, {Name: "s2", Data: []protocol.JsNumber{3, 4}}},
@@ -126,22 +126,22 @@ func TestExportHTMLChartsShikiMathListsAndAllBlocks(t *testing.T) {
 		}),
 		testBlk("k", protocol.BlockKind{
 			Type: protocol.BlockKindTypeCode,
-			Code: &protocol.BlockCode{Language: strPtr("rust"), Code: "fn main() {}"},
+			Code: &protocol.BlockCode{Language: new("rust"), Code: "fn main() {}"},
 		}),
 		testBlk("svg", protocol.BlockKind{
 			Type: protocol.BlockKindTypeSvgArtifact,
 			SvgArtifact: &protocol.BlockSvgArtifact{
-				Title:     strPtr("Diagram"),
+				Title:     new("Diagram"),
 				SvgMarkup: `<svg viewBox="0 0 10 10"><script>bad()</script><rect width="10" height="10"/></svg>`,
 			},
 		}),
 		testBlk("d", protocol.BlockKind{
 			Type:    protocol.BlockKindTypeDiagram,
-			Diagram: &protocol.BlockDiagram{Title: strPtr("Flow"), Source: "flowchart LR\n  A --> B"},
+			Diagram: &protocol.BlockDiagram{Title: new("Flow"), Source: "flowchart LR\n  A --> B"},
 		}),
 		testBlk("ms", protocol.BlockKind{
 			Type:        protocol.BlockKindTypeMotionScene,
-			MotionScene: &protocol.BlockMotionScene{Title: strPtr("Intro"), Source: `{}`},
+			MotionScene: &protocol.BlockMotionScene{Title: new("Intro"), Source: `{}`},
 		}),
 	}
 

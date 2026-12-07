@@ -298,7 +298,7 @@ func ParseHexRGBA(input string) (RGBA8, bool) {
 		return RGBA8{}, false
 	}
 	nibbles := make([]uint8, n)
-	for i := 0; i < n; i++ {
+	for i := range n {
 		b := hexStr[i]
 		switch {
 		case b >= '0' && b <= '9':

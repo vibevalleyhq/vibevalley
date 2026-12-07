@@ -38,10 +38,7 @@ func SplitInstructionChunks(text string) []string {
 	}
 	out := make([]string, 0, (len(runes)+AppendChars-1)/AppendChars)
 	for i := 0; i < len(runes); i += AppendChars {
-		end := i + AppendChars
-		if end > len(runes) {
-			end = len(runes)
-		}
+		end := min(i+AppendChars, len(runes))
 		out = append(out, string(runes[i:end]))
 	}
 	return out

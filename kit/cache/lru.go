@@ -52,10 +52,7 @@ func NewLRU[K comparable, V any](capacity int) *LRU[K, V] {
 	if capacity < 1 {
 		capacity = 1
 	}
-	initCap := capacity
-	if initCap > 256 {
-		initCap = 256
-	}
+	initCap := min(capacity, 256)
 	return &LRU[K, V]{
 		capacity: capacity,
 		index:    make(map[K]*lruNode[K, V], initCap),

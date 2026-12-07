@@ -3,6 +3,7 @@ package chart
 import (
 	"fmt"
 	"math"
+	"slices"
 	"sort"
 )
 
@@ -23,7 +24,7 @@ func ComputeBoxStats(samples []float64) BoxStats {
 	}
 	sort.Float64s(sorted)
 	if len(sorted) == 0 {
-		return BoxStats{Mean: FloatPtr(0.0)}
+		return BoxStats{Mean: new(0.0)}
 	}
 
 	q1 := percentileSorted(sorted, 0.25)
@@ -41,9 +42,9 @@ func ComputeBoxStats(samples []float64) BoxStats {
 		}
 	}
 	whiskerHigh := sorted[len(sorted)-1]
-	for i := len(sorted) - 1; i >= 0; i-- {
-		if sorted[i] <= upperFence {
-			whiskerHigh = sorted[i]
+	for _, s := range slices.Backward(sorted) {
+		if s <= upperFence {
+			whiskerHigh = s
 			break
 		}
 	}
@@ -151,10 +152,7 @@ func renderBoxplot(spec *ChartSpec, bp *BoxplotSpec, ctx drawCtx, sink drawSink)
 		drawAnnotationsBack(sink, plot, spec.Annotations, &annScales, ctx.tokens)
 
 		count := len(resolved)
-		denomCount := count
-		if denomCount < 1 {
-			denomCount = 1
-		}
+		denomCount := max(count, 1)
 		slotW := plot.Width / float64(denomCount)
 		boxW := clampFloat(slotW*0.46, 10.0, 56.0)
 		capW := boxW * 0.55
@@ -238,10 +236,7 @@ func renderBoxplot(spec *ChartSpec, bp *BoxplotSpec, ctx drawCtx, sink drawSink)
 		drawAnnotationsBack(sink, plot, spec.Annotations, &annScales, ctx.tokens)
 
 		count := len(resolved)
-		denomCount := count
-		if denomCount < 1 {
-			denomCount = 1
-		}
+		denomCount := max(count, 1)
 		slotH := plot.Height / float64(denomCount)
 		boxH := clampFloat(slotH*0.46, 10.0, 42.0)
 		capH := boxH * 0.55
@@ -339,13 +334,7 @@ func ComputeHistogramBins(values []float64, explicitBins *int, explicitEdges []f
 
 		var binCount int
 		if explicitBins != nil {
-			binCount = *explicitBins
-			if binCount < 1 {
-				binCount = 1
-			}
-			if binCount > 200 {
-				binCount = 200
-			}
+			binCount = min(max(*explicitBins, 1), 200)
 			step := (hi - lo) / float64(binCount)
 			edges = make([]float64, binCount+1)
 			for i := 0; i <= binCount; i++ {
@@ -357,13 +346,7 @@ func ComputeHistogramBins(values []float64, explicitBins *int, explicitEdges []f
 			step := NiceNumber((hi-lo)/float64(binCount), true)
 			start := math.Floor(lo/step) * step
 			end := math.Ceil(hi/step) * step
-			count := int(math.Round((end - start) / step))
-			if count < 1 {
-				count = 1
-			}
-			if count > 200 {
-				count = 200
-			}
+			count := min(max(int(math.Round((end-start)/step)), 1), 200)
 			edges = make([]float64, count+1)
 			for i := 0; i <= count; i++ {
 				edges[i] = start + float64(i)*step
@@ -390,10 +373,7 @@ func ComputeHistogramBins(values []float64, explicitBins *int, explicitEdges []f
 		}
 		// Partition point where edges[pos] > v.
 		pos := sort.Search(len(edges), func(i int) bool { return edges[i] > v })
-		bin := pos - 1
-		if bin < 0 {
-			bin = 0
-		}
+		bin := max(pos-1, 0)
 		if bin >= nBins {
 			bin = nBins - 1
 		}
@@ -403,7 +383,7 @@ func ComputeHistogramBins(values []float64, explicitBins *int, explicitEdges []f
 	total := float64(len(sorted))
 	effMode := mode.effective()
 	bins := make([]HistogramBin, nBins)
-	for i := 0; i < nBins; i++ {
+	for i := range nBins {
 		x0 := edges[i]
 		x1 := edges[i+1]
 		width := math.Max(x1-x0, 1e-12)
@@ -430,13 +410,7 @@ func autoBinCount(sorted []float64) int {
 		}
 		return n
 	}
-	sturges := int(math.Ceil(math.Log2(float64(n)))) + 1
-	if sturges < 3 {
-		sturges = 3
-	}
-	if sturges > 30 {
-		sturges = 30
-	}
+	sturges := min(max(int(math.Ceil(math.Log2(float64(n))))+1, 3), 30)
 
 	q1 := percentileSorted(sorted, 0.25)
 	q3 := percentileSorted(sorted, 0.75)
@@ -445,13 +419,7 @@ func autoBinCount(sorted []float64) int {
 	if iqr > 1e-12 && span > 1e-12 {
 		fdWidth := 2.0 * iqr / math.Cbrt(float64(n))
 		if fdWidth > 0.0 {
-			fdBins := int(math.Ceil(span / fdWidth))
-			if fdBins < 4 {
-				fdBins = 4
-			}
-			if fdBins > 30 {
-				fdBins = 30
-			}
+			fdBins := min(max(int(math.Ceil(span/fdWidth)), 4), 30)
 			return fdBins
 		}
 	}
@@ -481,10 +449,10 @@ func renderHistogram(spec *ChartSpec, hist *HistogramSpec, ctx drawCtx, sink dra
 
 	xAxis := spec.XAxis
 	if xAxis.Min == nil {
-		xAxis.Min = FloatPtr(xMin)
+		xAxis.Min = new(xMin)
 	}
 	if xAxis.Max == nil {
-		xAxis.Max = FloatPtr(xMax)
+		xAxis.Max = new(xMax)
 	}
 	xScale := BuildNumericScale(xMin, xMax, &xAxis, false, FormatNumber)
 	yScale := BuildNumericScale(0.0, yMax, &spec.YAxis, spec.YAxis.Scale.effective() == AxisScaleLinear, defaultYFmt)

@@ -919,11 +919,11 @@ func (e *TermEngine) onCsi(cmd ansi.Cmd, params ansi.Params) {
 	if prefix == '?' {
 		switch {
 		case inter == 0 && final == 'h':
-			for i := 0; i < len(params); i++ {
+			for i := range params {
 				e.setPrivateMode(paramRaw(params, i, 0))
 			}
 		case inter == 0 && final == 'l':
-			for i := 0; i < len(params); i++ {
+			for i := range params {
 				e.unsetPrivateMode(paramRaw(params, i, 0))
 			}
 		case inter == '$' && final == 'p':
@@ -1110,7 +1110,7 @@ func (e *TermEngine) onCsi(cmd ansi.Cmd, params ansi.Params) {
 			clear(e.tabStops)
 		}
 	case 'h': // SM
-		for i := 0; i < len(params); i++ {
+		for i := range params {
 			switch paramRaw(params, i, 0) {
 			case 4:
 				e.mode |= ModeInsert
@@ -1119,7 +1119,7 @@ func (e *TermEngine) onCsi(cmd ansi.Cmd, params ansi.Params) {
 			}
 		}
 	case 'l': // RM
-		for i := 0; i < len(params); i++ {
+		for i := range params {
 			switch paramRaw(params, i, 0) {
 			case 4:
 				e.mode &^= ModeInsert
@@ -1232,7 +1232,7 @@ func (e *TermEngine) eraseLine(mode int) {
 		}
 	case 1: // start of line to cursor
 		end := min(e.cursorCol+1, len(row.Cells))
-		for x := 0; x < end; x++ {
+		for x := range end {
 			row.Cells[x] = tmpl
 		}
 	case 2: // whole line
@@ -1608,8 +1608,8 @@ func parseExtendedColor(params ansi.Params, idx int) (CellColor, int) {
 func (e *TermEngine) onOsc(cmd int, data []byte) {
 	// charmbracelet/x/ansi puts the full OSC string including "<cmd>;" in data.
 	body := data
-	if semi := bytes.IndexByte(data, ';'); semi >= 0 {
-		body = data[semi+1:]
+	if _, after, ok := bytes.Cut(data, []byte{';'}); ok {
+		body = after
 	} else {
 		body = nil
 	}
@@ -1672,7 +1672,7 @@ func (e *TermEngine) onOsc(cmd int, data []byte) {
 			}
 			e.damage.MarkFull()
 		} else {
-			for _, part := range strings.Split(string(body), ";") {
+			for part := range strings.SplitSeq(string(body), ";") {
 				if idx, err := strconv.Atoi(part); err == nil && idx >= 0 && idx < 256 {
 					e.colorOverrides[idx] = nil
 					e.damage.MarkFull()

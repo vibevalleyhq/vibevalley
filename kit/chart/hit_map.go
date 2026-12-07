@@ -322,7 +322,7 @@ func buildColumnBands(xCoords []float64, plot Rect, width float64) []columnBand 
 		return nil
 	}
 	bands := make([]columnBand, count)
-	for i := 0; i < count; i++ {
+	for i := range count {
 		x := xCoords[i]
 		left := plot.X
 		if i > 0 {

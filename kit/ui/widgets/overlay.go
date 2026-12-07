@@ -428,7 +428,7 @@ func CommandPalette(p components.Palette, stack *components.LayerStack, state *C
 			} else {
 				myui.Column().Style(style.Padding(6), style.Gap(2), style.MaxHeight(340)).Children(func() {
 					limit := min(len(filtered), 12)
-					for i := 0; i < limit; i++ {
+					for i := range limit {
 						it := filtered[i]
 						row := components.MenuRow(it.Icon, it.Title, it.Shortcut, false, p).OnClick(func() {
 							trigger(it)

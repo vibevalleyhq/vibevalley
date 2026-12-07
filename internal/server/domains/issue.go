@@ -3,6 +3,7 @@ package domains
 import (
 	"context"
 	"fmt"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -59,8 +60,8 @@ func (s *IssueService) List(ctx context.Context, filter protocol.IssueFilter) []
 		query = strings.ToLower(strings.TrimSpace(*filter.Text))
 	}
 	out := make([]protocol.Issue, 0, len(all))
-	for i := len(all) - 1; i >= 0; i-- {
-		iss := all[i]
+	for _, iss := range slices.Backward(all) {
+
 		if !includeClosed && filter.Status == nil && (iss.Status == protocol.IssueStatusDone || iss.Status == protocol.IssueStatusCanceled) {
 			continue
 		}
@@ -611,10 +612,5 @@ func derefStr(p *string) string {
 }
 
 func containsString(list []string, target string) bool {
-	for _, s := range list {
-		if s == target {
-			return true
-		}
-	}
-	return false
+	return slices.Contains(list, target)
 }

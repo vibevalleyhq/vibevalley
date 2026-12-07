@@ -23,7 +23,7 @@ func FitWidth(options *RenderOptions, natural, least float64, draw func(plot flo
 	floor := math.Min(least, natural)
 	plot := natural
 	result = draw(plot, true)
-	for round := 0; round < 3; round++ {
+	for range 3 {
 		if result.Width <= available || plot <= floor {
 			break
 		}
@@ -121,10 +121,7 @@ func FitText(text string, maxW, size, minSize float64, measurer TextMeasurer, st
 	}
 	chars := []rune(text)
 	lo := 0
-	hi := len(chars) - 1
-	if hi < 0 {
-		hi = 0
-	}
+	hi := max(len(chars)-1, 0)
 	for lo < hi {
 		mid := (lo + hi + 1) >> 1
 		cand := strings.TrimRightFunc(string(chars[:mid]), unicode.IsSpace) + "…"
@@ -379,28 +376,28 @@ func collapseSingleSpace(text string) string {
 }
 
 func TitleValue(text string) string {
-	if idx := strings.Index(text, "title"); idx >= 0 {
-		return collapseSingleSpace(text[idx+5:])
+	if _, after, ok := strings.Cut(text, "title"); ok {
+		return collapseSingleSpace(after)
 	}
 	return ""
 }
 
 func AccTitleValue(text string) string {
-	if idx := strings.Index(text, "accTitle"); idx >= 0 {
-		rest := text[idx+8:]
-		if colon := strings.IndexByte(rest, ':'); colon >= 0 {
-			return collapseSingleSpace(rest[colon+1:])
+	if _, after, ok := strings.Cut(text, "accTitle"); ok {
+		rest := after
+		if _, after, ok := strings.Cut(rest, ":"); ok {
+			return collapseSingleSpace(after)
 		}
 	}
 	return ""
 }
 
 func AccDescrValue(text string) string {
-	idx := strings.Index(text, "accDescr")
-	if idx < 0 {
+	_, after, ok := strings.Cut(text, "accDescr")
+	if !ok {
 		return ""
 	}
-	rest := text[idx+8:]
+	rest := after
 	p := 0
 	for p < len(rest) && (rest[p] == ' ' || rest[p] == '\t') {
 		p++

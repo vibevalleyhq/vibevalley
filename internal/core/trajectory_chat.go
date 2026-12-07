@@ -492,10 +492,7 @@ func groupChatStepsFromWithRoots(steps []protocol.SessionEvent, start int, roots
 		step := &steps[i]
 		var durationMs *int64
 		if i+1 < len(steps) {
-			d := steps[i+1].Time - step.Time
-			if d < 0 {
-				d = 0
-			}
+			d := max(steps[i+1].Time-step.Time, 0)
 			durationMs = &d
 		}
 		if IsSubagentCall(step) {
@@ -551,10 +548,7 @@ func subagentItem(steps []protocol.SessionEvent, roots []int, at int) protocol.C
 	for idx, j := range members {
 		var dur *int64
 		if j+1 < len(steps) {
-			d := steps[j+1].Time - steps[j].Time
-			if d < 0 {
-				d = 0
-			}
+			d := max(steps[j+1].Time-steps[j].Time, 0)
 			dur = &d
 		}
 		children[idx] = protocol.ActivityStep{
@@ -565,10 +559,7 @@ func subagentItem(steps []protocol.SessionEvent, roots []int, at int) protocol.C
 	summary := summarizeActivity(children, endTime)
 	var taskDur *int64
 	if after != nil {
-		d := *after - task.Time
-		if d < 0 {
-			d = 0
-		}
+		d := max(*after-task.Time, 0)
 		taskDur = &d
 	}
 	return protocol.ChatFeedItem{
@@ -702,10 +693,7 @@ func FormatToolDetails(step *protocol.SessionEvent) protocol.ToolDetails {
 				if startLine != nil {
 					start = *startLine
 				}
-				limMinus := limitVal - 1
-				if limMinus < 0 {
-					limMinus = 0
-				}
+				limMinus := max(limitVal-1, 0)
 				if start > math.MaxInt64-limMinus {
 					e := int64(math.MaxInt64)
 					endLine = &e
@@ -761,10 +749,7 @@ func truncateSingleLine(raw string, maxChars int) string {
 	if utf8.RuneCountInString(trimmed) <= maxChars {
 		return trimmed
 	}
-	keep := maxChars - 1
-	if keep < 0 {
-		keep = 0
-	}
+	keep := max(maxChars-1, 0)
 	return strings.TrimRightFunc(takeRunes(trimmed, keep), unicode.IsSpace) + "…"
 }
 
@@ -897,8 +882,8 @@ func canonicalToolName(step *protocol.SessionEvent, obj jsonObject, hasObj bool)
 		if utf8.RuneCountInString(normalized) <= 24 {
 			return normalized
 		}
-		if idx := strings.LastIndexByte(normalized, '.'); idx >= 0 {
-			return truncateSingleLine(normalized[idx+1:], 24)
+		if _, after, ok := strings.CutLast(normalized, "."); ok {
+			return truncateSingleLine(after, 24)
 		}
 		return truncateSingleLine(normalized, 24)
 	}
@@ -1071,10 +1056,7 @@ func summarizeToolResult(toolName string, step *protocol.SessionEvent) *string {
 			return strPtr("updated")
 		case protocol.ToolPreviewKindCommand:
 			c := preview.Command
-			hidden := c.HiddenLines
-			if hidden < 0 {
-				hidden = 0
-			}
+			hidden := max(c.HiddenLines, 0)
 			totalLines := len(c.Output) + int(hidden)
 			flatLines := make([]string, 0, len(c.Output))
 			for _, l := range c.Output {
@@ -1083,8 +1065,8 @@ func summarizeToolResult(toolName string, step *protocol.SessionEvent) *string {
 					flatLines = append(flatLines, flat)
 				}
 			}
-			for i := len(flatLines) - 1; i >= 0; i-- {
-				l := flatLines[i]
+			for _, l := range slices.Backward(flatLines) {
+
 				if strings.Contains(l, "test result:") ||
 					strings.HasPrefix(l, "PASS ") ||
 					strings.Contains(l, " passed, ") ||
@@ -1313,10 +1295,7 @@ func ComputeTelemetry(steps []protocol.SessionEvent, latestTokens *protocol.Even
 		if tok.CacheRead > 0 {
 			cachedRead += tok.CacheRead
 		}
-		stepTotalIn := tok.Input
-		if tok.CacheRead > stepTotalIn {
-			stepTotalIn = tok.CacheRead
-		}
+		stepTotalIn := max(tok.CacheRead, tok.Input)
 		totalInput += stepTotalIn
 		if tok.Output > 0 {
 			output += tok.Output
@@ -1368,24 +1347,12 @@ func ComputeTelemetry(steps []protocol.SessionEvent, latestTokens *protocol.Even
 		}
 	}
 
-	uncachedInput := totalInput - cachedRead
-	if uncachedInput < 0 {
-		uncachedInput = 0
-	}
-	effectiveWindow := contextWindow
-	if effectiveWindow < 1 {
-		effectiveWindow = 1
-	}
-	contextPct := int64(math.Round((float64(contextUsed) / float64(effectiveWindow)) * 100.0))
-	if contextPct > 100 {
-		contextPct = 100
-	}
+	uncachedInput := max(totalInput-cachedRead, 0)
+	effectiveWindow := max(contextWindow, 1)
+	contextPct := min(int64(math.Round((float64(contextUsed)/float64(effectiveWindow))*100.0)), 100)
 	var cacheHitPct int64
 	if totalInput > 0 {
-		cacheHitPct = int64(math.Round((float64(cachedRead) / float64(totalInput)) * 100.0))
-		if cacheHitPct > 100 {
-			cacheHitPct = 100
-		}
+		cacheHitPct = min(int64(math.Round((float64(cachedRead)/float64(totalInput))*100.0)), 100)
 	}
 
 	return protocol.ChatTelemetry{

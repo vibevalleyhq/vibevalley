@@ -30,7 +30,7 @@ func TestExecuteVMDeterminismAndQuotas(t *testing.T) {
 	sleeps := map[string]struct{}{}
 
 	var out vmOutcome
-	for iter := 0; iter < 10; iter++ {
+	for iter := range 10 {
 		o, err := executeVM(ctx, "t1", 1700000000000, spec, records, sleeps)
 		if err != nil {
 			t.Fatalf("iter %d unexpected error: %v", iter, err)

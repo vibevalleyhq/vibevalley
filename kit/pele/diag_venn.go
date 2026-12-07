@@ -3,6 +3,7 @@ package pele
 import (
 	"fmt"
 	"math"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -271,7 +272,7 @@ func (l *vennLexer) keyword(at int, word string) bool {
 func (l *vennLexer) color(at, parts int) (int, bool) {
 	i := at + 1
 	n := len(l.src)
-	for part := 0; part < parts; part++ {
+	for part := range parts {
 		i = SkipSpaces(l.src, i)
 		from := i
 		for i < n && (IsDigit(rune(l.src[i])) || l.src[i] == '.') {
@@ -821,7 +822,7 @@ func vennDistanceForOverlap(r1, r2, area float64) float64 {
 	if area >= math.Pi*small*small {
 		return low
 	}
-	for k := 0; k < 48; k++ {
+	for range 48 {
 		mid := (low + high) / 2.0
 		if vennLensArea(r1, r2, mid) > area {
 			low = mid
@@ -903,12 +904,12 @@ func vennFindSpot(circles []vennCircle, inside, outside []int) vennSpot {
 	}
 
 	step := r / float64(grid)
-	for round := 0; round < 40; round++ {
+	for range 40 {
 		if step <= r*1e-6 {
 			break
 		}
 		moved := false
-		for k := 0; k < 8; k++ {
+		for k := range 8 {
 			angle := (float64(k) * 2.0 * math.Pi) / 8.0
 			if tryPoint(x+math.Cos(angle)*step, y+math.Sin(angle)*step) {
 				moved = true
@@ -1015,7 +1016,7 @@ func vennLayoutCircles(subsets []VennSubset) []vennCircle {
 				break
 			}
 		}
-		for attempt := 0; attempt < 40; attempt++ {
+		for range 40 {
 			x := 0.0
 			if ab > 0 {
 				x = (ab*ab + ac*ac - bc*bc) / (2.0 * ab)
@@ -1037,10 +1038,7 @@ func vennLayoutCircles(subsets []VennSubset) []vennCircle {
 	for _, c := range circles {
 		total += 2.0*c.r + gap
 	}
-	rounds := int(math.Floor(3_000_000.0 / float64(n*n)))
-	if rounds > 300 {
-		rounds = 300
-	}
+	rounds := min(int(math.Floor(3_000_000.0/float64(n*n))), 300)
 	if n <= 64 {
 		ring := total / (2.0 * math.Pi)
 		for i := range circles {
@@ -1060,13 +1058,13 @@ func vennLayoutCircles(subsets []VennSubset) []vennCircle {
 	dx := make([]float64, n)
 	dy := make([]float64, n)
 	pulls := make([]int, n)
-	for round := 0; round < rounds; round++ {
+	for range rounds {
 		for i := range dx {
 			dx[i] = 0
 			dy[i] = 0
 			pulls[i] = 0
 		}
-		for a := 0; a < n; a++ {
+		for a := range n {
 			for b := a + 1; b < n; b++ {
 				overlap, hasOverlap := wanted[pairKey{a, b}]
 				apart := circles[a].r + circles[b].r + gap
@@ -1097,7 +1095,7 @@ func vennLayoutCircles(subsets []VennSubset) []vennCircle {
 				pulls[b]++
 			}
 		}
-		for i := 0; i < n; i++ {
+		for i := range n {
 			if pulls[i] == 0 {
 				continue
 			}
@@ -1137,7 +1135,7 @@ func vennRegionPath(circles []vennCircle) string {
 	}
 
 	var corners []vennCorner
-	for i := 0; i < len(circles); i++ {
+	for i := range circles {
 		for j := i + 1; j < len(circles); j++ {
 			a := circles[i]
 			b := circles[j]
@@ -1301,7 +1299,7 @@ func (m *VennModel) Render(ctx *RenderContext) (Rendered, *PeleError) {
 	}
 
 	neighbors := make([][]int, len(circles))
-	for a := 0; a < len(circles); a++ {
+	for a := range circles {
 		for b := a + 1; b < len(circles); b++ {
 			if math.Hypot(circles[a].x-circles[b].x, circles[a].y-circles[b].y) < circles[a].r+circles[b].r {
 				neighbors[a] = append(neighbors[a], b)
@@ -1518,13 +1516,7 @@ func (m *VennModel) Render(ctx *RenderContext) (Rendered, *PeleError) {
 
 	containsAll := func(haystack, needles []string) bool {
 		for _, n := range needles {
-			found := false
-			for _, h := range haystack {
-				if h == n {
-					found = true
-					break
-				}
-			}
+			found := slices.Contains(haystack, n)
 			if !found {
 				return false
 			}

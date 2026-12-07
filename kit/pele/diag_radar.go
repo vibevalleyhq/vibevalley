@@ -862,7 +862,7 @@ func rdClosedRoundCurve(points []rdPoint, tension float64) string {
 	}
 	var d strings.Builder
 	d.WriteString(fmt.Sprintf("M%s,%s", Num(points[0].x), Num(points[0].y)))
-	for i := 0; i < n; i++ {
+	for i := range n {
 		p0 := points[(i+n-1)%n]
 		p1 := points[i]
 		p2 := points[(i+1)%n]
@@ -931,7 +931,7 @@ func drawRadar(model *RadarModel, sec *YamlMap, ctx *RenderContext, width, heigh
 	count := len(axes)
 
 	unit := make([]rdPoint, count)
-	for i := 0; i < count; i++ {
+	for i := range count {
 		angle := (2.0*math.Pi*float64(i))/float64(count) - math.Pi/2.0
 		unit[i] = rdPoint{x: math.Cos(angle), y: math.Sin(angle)}
 	}

@@ -11,6 +11,7 @@ import (
 	"html"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 
@@ -577,8 +578,8 @@ func collectFullEntries(ctx context.Context, store *durable.Store, convID string
 				return err
 			}
 		}
-		for i := len(segments) - 1; i >= 0; i-- {
-			out = append(out, segments[i]...)
+		for _, segment := range slices.Backward(segments) {
+			out = append(out, segment...)
 		}
 		return nil
 	})

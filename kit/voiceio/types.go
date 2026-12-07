@@ -158,10 +158,7 @@ func (f PcmFormat) MillisFromFrames(frames uint64) uint64 {
 
 // SliceBytes returns the byte size of one InterruptSliceMillis (100 ms) chunk.
 func (f PcmFormat) SliceBytes() int {
-	sliceFrames := int(f.SampleRate) / (1000 / InterruptSliceMillis)
-	if sliceFrames < 1 {
-		sliceFrames = 1
-	}
+	sliceFrames := max(int(f.SampleRate)/(1000/InterruptSliceMillis), 1)
 	return sliceFrames * f.BytesPerFrame()
 }
 

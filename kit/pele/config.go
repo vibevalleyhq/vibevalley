@@ -1,5 +1,7 @@
 package pele
 
+import "maps"
+
 import "math"
 
 type FlowchartConfig struct {
@@ -144,15 +146,11 @@ func (c *DiagramConfig) Clone() DiagramConfig {
 	}
 	if len(c.ThemeVariables.Values) > 0 {
 		out.ThemeVariables.Values = make(map[string]string, len(c.ThemeVariables.Values))
-		for k, v := range c.ThemeVariables.Values {
-			out.ThemeVariables.Values[k] = v
-		}
+		maps.Copy(out.ThemeVariables.Values, c.ThemeVariables.Values)
 	}
 	if len(c.UseMaxWidthBySection) > 0 {
 		out.UseMaxWidthBySection = make(map[string]bool, len(c.UseMaxWidthBySection))
-		for k, v := range c.UseMaxWidthBySection {
-			out.UseMaxWidthBySection[k] = v
-		}
+		maps.Copy(out.UseMaxWidthBySection, c.UseMaxWidthBySection)
 	}
 	if len(c.Sections) > 0 {
 		out.Sections = make(map[string]*YamlMap, len(c.Sections))
@@ -253,9 +251,7 @@ func (c *DiagramConfig) MergeOver(ov *DiagramConfig) {
 		if c.ThemeVariables.Values == nil {
 			c.ThemeVariables.Values = make(map[string]string, len(ov.ThemeVariables.Values))
 		}
-		for k, v := range ov.ThemeVariables.Values {
-			c.ThemeVariables.Values[k] = v
-		}
+		maps.Copy(c.ThemeVariables.Values, ov.ThemeVariables.Values)
 	}
 	if ov.ThemeVariables.XYPlotColorPalette != nil {
 		c.ThemeVariables.XYPlotColorPalette = cloneOptStr(ov.ThemeVariables.XYPlotColorPalette)
@@ -265,9 +261,7 @@ func (c *DiagramConfig) MergeOver(ov *DiagramConfig) {
 		if c.UseMaxWidthBySection == nil {
 			c.UseMaxWidthBySection = make(map[string]bool, len(ov.UseMaxWidthBySection))
 		}
-		for k, v := range ov.UseMaxWidthBySection {
-			c.UseMaxWidthBySection[k] = v
-		}
+		maps.Copy(c.UseMaxWidthBySection, ov.UseMaxWidthBySection)
 	}
 	if len(ov.Sections) > 0 {
 		if c.Sections == nil {

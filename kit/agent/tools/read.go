@@ -101,10 +101,7 @@ func (r *ReadFile) ExecuteTyped(ctx context.Context, args ReadArgs, tctx *ToolCo
 	endLine := offset - 1
 	byteTruncated := false
 
-	maxIdx := offset - 1 + limit
-	if maxIdx > totalLines {
-		maxIdx = totalLines
-	}
+	maxIdx := min(offset-1+limit, totalLines)
 
 	for idx := offset - 1; idx < maxIdx; idx++ {
 		lineNo := idx + 1

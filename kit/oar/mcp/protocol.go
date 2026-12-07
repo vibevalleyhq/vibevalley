@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"slices"
 	"strconv"
 	"strings"
@@ -503,9 +504,7 @@ func (c ServerCapabilities) WithResources() ServerCapabilities {
 // WithSkillsExtension returns a copy of c advertising the SEP-2640 skills extension.
 func (c ServerCapabilities) WithSkillsExtension(directoryRead bool) ServerCapabilities {
 	exts := make(map[string]json.RawMessage, len(c.Extensions)+1)
-	for k, v := range c.Extensions {
-		exts[k] = v
-	}
+	maps.Copy(exts, c.Extensions)
 	raw, _ := json.Marshal(skillsExtensionCapability{DirectoryRead: directoryRead})
 	exts[ExtSkills] = raw
 	c.Extensions = exts

@@ -269,13 +269,13 @@ func probeWAV(rs io.ReadSeeker) (AudioFacts, error) {
 	}
 
 	var (
-		offset      int64 = 12
-		block       int64
-		sampleRate  uint32
-		channels    uint16
-		bits        uint16
-		dataBytes   int64
-		sawData     bool
+		offset     int64 = 12
+		block      int64
+		sampleRate uint32
+		channels   uint16
+		bits       uint16
+		dataBytes  int64
+		sawData    bool
 	)
 	extSubFormatTail := []byte{0, 0, 0, 0, 16, 0, 128, 0, 0, 170, 0, 56, 155, 113}
 

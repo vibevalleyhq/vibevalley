@@ -3,6 +3,7 @@ package pele
 import (
 	"fmt"
 	"math"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -513,7 +514,7 @@ func parseTreemapModel(src string, ctx *ParseContext) (DiagramModel, *PeleError)
 				cn, st := tmParseClassDefText(take())
 				rows = append(rows, tmParsedRow{isClassDef: true, indent: indent, className: cn, styleText: st})
 				normalized := strings.ReplaceAll(strings.ReplaceAll(strings.ReplaceAll(st, `\,`, "§§§"), ",", ";"), "§§§", ",")
-				for _, decl := range strings.Split(normalized, ";") {
+				for decl := range strings.SplitSeq(normalized, ";") {
 					classes[cn] = append(classes[cn], decl)
 				}
 				continue
@@ -669,7 +670,7 @@ func tmGroupDigits(digits string) string {
 	var out strings.Builder
 	out.Grow(len(digits) + len(digits)/3)
 	n := len(digits)
-	for i := 0; i < n; i++ {
+	for i := range n {
 		if i > 0 && (n-i)%3 == 0 {
 			out.WriteByte(',')
 		}
@@ -923,9 +924,9 @@ func layoutTreemap(roots []TreemapNode, width, height float64, insets tmInsets) 
 		boxes[i].children = childIDs
 	}
 
-	for idx := len(boxes) - 1; idx >= 0; idx-- {
-		if p := boxes[idx].parent; p >= 0 {
-			boxes[p].value += boxes[idx].value
+	for _, boxe := range slices.Backward(boxes) {
+		if p := boxe.parent; p >= 0 {
+			boxes[p].value += boxe.value
 		}
 	}
 

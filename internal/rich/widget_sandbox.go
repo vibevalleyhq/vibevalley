@@ -448,8 +448,7 @@ func runWidgetSandbox(
 		return finishFn(goja.Undefined(), treeVal)
 	})
 	if err != nil {
-		var inv *widgetInvalidOutputErr
-		if errors.As(err, &inv) {
+		if inv, ok := errors.AsType[*widgetInvalidOutputErr](err); ok {
 			return nil, NewWidgetFault(FaultInvalidOutput, inv.msg)
 		}
 		return nil, mapJSErrorToFault(err)
@@ -505,8 +504,7 @@ func marshalStateMap(state map[string]json.RawMessage) []byte {
 }
 
 func mapJSErrorToFault(err error) *WidgetFault {
-	var je *js.Error
-	if errors.As(err, &je) {
+	if je, ok := errors.AsType[*js.Error](err); ok {
 		var kind WidgetFaultKind
 		switch je.Kind {
 		case js.ErrSyntax:

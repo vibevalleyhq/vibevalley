@@ -390,7 +390,7 @@ func BuildTimelineAxis(scale string, minDayMs, maxDayMs, todayDayMs int64) Timel
 
 	ticks := make([]TimelineTickData, 0, totalDays)
 	var months []TimelineMonthBandData
-	for i := uint32(0); i < totalDays; i++ {
+	for i := range totalDays {
 		dMs := rangeStartMs + int64(i)*dayMs
 		date := time.UnixMilli(dMs).UTC()
 		year := int32(date.Year())
@@ -452,7 +452,7 @@ func BuildMonthGrid(year, month int32, todayDayMs int64) MonthGridData {
 	gridEndMs := gridStartMs + int64(totalCells-1)*dayMs
 
 	cells := make([]MonthCellData, 0, totalCells)
-	for i := 0; i < totalCells; i++ {
+	for i := range totalCells {
 		dMs := gridStartMs + int64(i)*dayMs
 		date := time.UnixMilli(dMs).UTC()
 		cellYear := int32(date.Year())

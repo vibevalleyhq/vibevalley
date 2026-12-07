@@ -94,10 +94,7 @@ func CatmullRomCubics(points []geom.Point2, tension float64) []CubicSegment {
 	factor := tension / 3.0
 	segs := make([]CubicSegment, 0, len(points)-1)
 	for i := 0; i < len(points)-1; i++ {
-		i0 := i - 1
-		if i0 < 0 {
-			i0 = 0
-		}
+		i0 := max(i-1, 0)
 		i3 := i + 2
 		if i3 >= len(points) {
 			i3 = len(points) - 1
@@ -395,10 +392,7 @@ func RoughEllipse(cx, cy, rx, ry float64, opts RoughOptions, rng *RoughRng) [][]
 	if rx <= 0.5 || ry <= 0.5 {
 		return nil
 	}
-	steps := opts.CurveStepCount
-	if steps < 8 {
-		steps = 8
-	}
+	steps := max(opts.CurveStepCount, 8)
 	tau := 2.0 * math.Pi
 	increment := tau / float64(steps)
 	rxJitter := math.Min(rx*0.04, opts.MaxRandomnessOffset*1.1)
@@ -576,7 +570,7 @@ func RoughHachureFill(polygon []geom.Point2, opts RoughOptions, rng *RoughRng) [
 	const maxLines = 160
 	for count := 0; y < maxY && count < maxLines; count++ {
 		intersections = intersections[:0]
-		for i := 0; i < len(rotated); i++ {
+		for i := range rotated {
 			a := rotated[i]
 			b := rotated[(i+1)%len(rotated)]
 			if (a.Y <= y && b.Y > y) || (b.Y <= y && a.Y > y) {

@@ -194,7 +194,7 @@ func EnsurePrimaryColumn(sheet *protocol.BaseSheet) {
 	}
 	for i := range sheet.Columns {
 		if i == primaryIdx {
-			sheet.Columns[i].IsPrimary = boolPtr(true)
+			sheet.Columns[i].IsPrimary = new(true)
 		} else {
 			sheet.Columns[i].IsPrimary = nil
 		}
@@ -332,14 +332,14 @@ func validateDateRange(start string, end *string) (*string, *string, error) {
 			}
 			var sPtr *string
 			if s != "" {
-				sPtr = strPtr(s)
+				sPtr = new(s)
 			}
-			return sPtr, strPtr(e), nil
+			return sPtr, new(e), nil
 		}
 	}
 	var sPtr *string
 	if s != "" {
-		sPtr = strPtr(s)
+		sPtr = new(s)
 	}
 	return sPtr, nil, nil
 }
@@ -357,12 +357,12 @@ func parseDateBounds(cell protocol.BaseCellValue) (*string, *string, error) {
 			return nil, nil, nil
 		}
 		if a, b, ok := splitDateRange(t); ok {
-			return validateDateRange(a, strPtr(b))
+			return validateDateRange(a, new(b))
 		}
 		if _, ok := datePrefix(t); !ok {
 			return nil, nil, invalidInputErr(fmt.Sprintf("invalid ISO date '%s' (expected YYYY-MM-DD)", t), nil)
 		}
-		return strPtr(t), nil, nil
+		return new(t), nil, nil
 	default:
 		return nil, nil, invalidInputErr("expected date text or dateRange", nil)
 	}
@@ -555,10 +555,7 @@ func ValidateRowCells(
 					}
 					if constraints.Precision != nil {
 						prec := *constraints.Precision
-						exp := prec
-						if exp > 10 {
-							exp = 10
-						}
+						exp := min(prec, 10)
 						scaled := n * math.Pow10(int(exp))
 						if math.Abs(scaled-math.Round(scaled)) > 1e-6 {
 							v.err(fmt.Sprintf("value %v exceeds %d decimal places", n, prec))
@@ -879,7 +876,7 @@ func DateBounds(text string) protocol.BaseDateBounds {
 	}
 	day := func(raw string) *string {
 		if d, ok := datePrefix(raw); ok {
-			return strPtr(d)
+			return new(d)
 		}
 		return nil
 	}
@@ -1517,7 +1514,7 @@ func ProjectBaseTimeline(
 	}
 	var dateColID *string
 	if dateCol != nil {
-		dateColID = strPtr(dateCol.ID)
+		dateColID = new(dateCol.ID)
 	}
 
 	if len(rows) == 0 {
@@ -1570,10 +1567,7 @@ func ProjectBaseTimeline(
 		if hasEnd {
 			eBase = endMs
 		}
-		e := s + BaseTimelineDayMs
-		if eBase+BaseTimelineDayMs > e {
-			e = eBase + BaseTimelineDayMs
-		}
+		e := max(eBase+BaseTimelineDayMs, s+BaseTimelineDayMs)
 		rawSpans = append(rawSpans, rawSpan{rowID: row.ID, startMs: s, endMs: e})
 	}
 
@@ -1593,10 +1587,7 @@ func ProjectBaseTimeline(
 		minWindow = BaseTimelineDayMs * 28
 		tickCount = 4
 	}
-	spanMs := rawMax - minMs
-	if minWindow > spanMs {
-		spanMs = minWindow
-	}
+	spanMs := max(minWindow, rawMax-minMs)
 	maxMs := minMs + spanMs
 
 	ticks := make([]protocol.BaseTimelineTick, 0, tickCount)
@@ -1634,12 +1625,12 @@ func ProjectBaseTimeline(
 func defaultBoardGroupColumn(columns []protocol.BaseColumn) *string {
 	for i := range columns {
 		if columns[i].Kind == protocol.BaseColumnKindSelect {
-			return strPtr(columns[i].ID)
+			return new(columns[i].ID)
 		}
 	}
 	for i := range columns {
 		if columns[i].Kind == protocol.BaseColumnKindAgentRef {
-			return strPtr(columns[i].ID)
+			return new(columns[i].ID)
 		}
 	}
 	return nil
@@ -1895,7 +1886,7 @@ func ProjectBaseViewDoc(
 	if view.GroupBy != nil {
 		for i := range sheet.Columns {
 			if sheet.Columns[i].ID == *view.GroupBy {
-				groupColID = strPtr(*view.GroupBy)
+				groupColID = new(*view.GroupBy)
 				break
 			}
 		}
@@ -1924,7 +1915,7 @@ func ProjectBaseViewDoc(
 
 	var primaryColID *string
 	if pcol := PrimaryColumn(sheet); pcol != nil {
-		primaryColID = strPtr(pcol.ID)
+		primaryColID = new(pcol.ID)
 	}
 
 	decoration := view.Decoration
@@ -2335,7 +2326,7 @@ func ApplyBaseViewMutation(
 				return "", nil, noteRefusedErr(fmt.Sprintf("view '%s' already exists", view.ID))
 			}
 		}
-		targetViewID = strPtr(view.ID)
+		targetViewID = new(view.ID)
 		sheet.Views = append(sheet.Views, view)
 
 	case protocol.BaseMutateOpUpdate, protocol.BaseMutateOpUpsert:
@@ -2364,7 +2355,7 @@ func ApplyBaseViewMutation(
 					return "", nil, noteRefusedErr(fmt.Sprintf("view '%s' not found", vid))
 				}
 			}
-			targetViewID = strPtr(vid)
+			targetViewID = new(vid)
 		} else if req.SheetDecoration == nil {
 			return "", nil, noteRefusedErr("view or sheetDecoration is required for update")
 		}
@@ -2394,7 +2385,7 @@ func ApplyBaseViewMutation(
 		}
 		sheet.Views = kept
 		if len(sheet.Views) > 0 {
-			targetViewID = strPtr(sheet.Views[0].ID)
+			targetViewID = new(sheet.Views[0].ID)
 		}
 
 	case protocol.BaseMutateOpReorder:
@@ -2404,7 +2395,7 @@ func ApplyBaseViewMutation(
 					item := sheet.Views[idx]
 					sheet.Views = append(sheet.Views[:idx], sheet.Views[idx+1:]...)
 					sheet.Views = append([]protocol.BaseViewConfig{item}, sheet.Views...)
-					targetViewID = strPtr(req.View.ID)
+					targetViewID = new(req.View.ID)
 					break
 				}
 			}
@@ -2508,7 +2499,7 @@ func ApplyBaseRowMutation(
 
 			var checkRowID *string
 			if existingIdx >= 0 {
-				checkRowID = strPtr(effRowID)
+				checkRowID = new(effRowID)
 			}
 			if errs := ValidateRowCells(sheet, checkRowID, merged, sheet.Rows); len(errs) > 0 {
 				return "", nil, nil, noteRefusedErr(fmt.Sprintf("Base schema validation failed: %s", FormatValidationErrors(errs)))

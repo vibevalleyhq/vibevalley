@@ -198,10 +198,10 @@ func renderArea(spec *ChartSpec, area *AreaSpec, ctx drawCtx, sink drawSink) Cha
 		minY, maxY = 0.0, maxSum
 	case AreaModePercentStacked:
 		if yAxis.Min == nil {
-			yAxis.Min = FloatPtr(0.0)
+			yAxis.Min = new(0.0)
 		}
 		if yAxis.Max == nil {
-			yAxis.Max = FloatPtr(1.0)
+			yAxis.Max = new(1.0)
 		}
 		minY, maxY = 0.0, 1.0
 	}
@@ -497,7 +497,7 @@ func computeXCoords(plot Rect, categories []string, xValues []float64, xScale *N
 	}
 	count := len(categories)
 	coords := make([]float64, count)
-	for idx := 0; idx < count; idx++ {
+	for idx := range count {
 		coords[idx] = categoryXCenter(plot, idx, count, false)
 	}
 	return coords

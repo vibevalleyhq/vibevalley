@@ -360,7 +360,7 @@ func (r ValueReader) Color(t Token) (Color, error) {
 			}
 			if strings.HasPrefix(t.Text, "rgb") {
 				var ch [3]float64
-				for idx := 0; idx < 3; idx++ {
+				for idx := range 3 {
 					switch parts[idx].Kind {
 					case TokNumber:
 						if parts[idx].Unit != "" {

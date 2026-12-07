@@ -3,6 +3,7 @@ package memory
 import (
 	"context"
 	"fmt"
+	"slices"
 	"strings"
 	"sync/atomic"
 
@@ -15,8 +16,8 @@ func (s *Service) RenderPrompt(ctx context.Context, agent string) string {
 	notes, _ := s.ListMemories(ctx, agent)
 
 	noteLines := make([]string, 0, len(notes))
-	for i := len(notes) - 1; i >= 0; i-- {
-		n := notes[i]
+	for _, n := range slices.Backward(notes) {
+
 		if n.Kind != MemoryKindNote {
 			continue
 		}
@@ -110,7 +111,7 @@ func (p *CarriedPort) Rewrite(ctx context.Context, content string) (int, error) 
 		}
 	}
 	var notes []string
-	for _, line := range strings.Split(content, "\n") {
+	for line := range strings.SplitSeq(content, "\n") {
 		l := strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(line), "- "))
 		if l == "" {
 			continue

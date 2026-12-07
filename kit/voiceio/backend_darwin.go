@@ -19,10 +19,10 @@ const (
 	kAudioUnitSubTypeVoiceProcessingIO uint32 = 0x7670696F // 'vpio'
 	kAudioUnitManufacturerApple        uint32 = 0x6170706C // 'appl'
 
-	kAudioFormatLinearPCM          uint32 = 0x6C70636D // 'lpcm'
-	kAudioFormatFlagIsSignedInt    uint32 = 1 << 2
-	kAudioFormatFlagIsPacked       uint32 = 1 << 3
-	kAudioFormatFlagsLinearPCMInt  uint32 = kAudioFormatFlagIsSignedInt | kAudioFormatFlagIsPacked
+	kAudioFormatLinearPCM         uint32 = 0x6C70636D // 'lpcm'
+	kAudioFormatFlagIsSignedInt   uint32 = 1 << 2
+	kAudioFormatFlagIsPacked      uint32 = 1 << 3
+	kAudioFormatFlagsLinearPCMInt uint32 = kAudioFormatFlagIsSignedInt | kAudioFormatFlagIsPacked
 
 	kAudioUnitScopeGlobal uint32 = 0
 	kAudioUnitScopeInput  uint32 = 1
@@ -145,10 +145,7 @@ func darwinRenderCallback(inRefCon uintptr, _ unsafe.Pointer, _ unsafe.Pointer, 
 	if ioData.numberBuffers == 0 || ioData.buffer.data == nil {
 		return 0
 	}
-	byteLen := int(inNumberFrames) * int(ioData.buffer.numberChannels) * 2
-	if byteLen > int(ioData.buffer.dataByteSize) {
-		byteLen = int(ioData.buffer.dataByteSize)
-	}
+	byteLen := min(int(inNumberFrames)*int(ioData.buffer.numberChannels)*2, int(ioData.buffer.dataByteSize))
 	if byteLen <= 0 {
 		return 0
 	}
@@ -187,10 +184,7 @@ func darwinInputCallback(inRefCon uintptr, ioActionFlags *uint32, inTimeStamp un
 	}
 	status := auUnitRender(unit, &flags, inTimeStamp, inBusNumber, inNumberFrames, &abl)
 	if status == 0 && abl.buffer.dataByteSize > 0 {
-		n := int(abl.buffer.dataByteSize)
-		if n > len(buf) {
-			n = len(buf)
-		}
+		n := min(int(abl.buffer.dataByteSize), len(buf))
 		if inst.captureRate == DefaultCaptureSampleRate {
 			inst.captureRing.Write(buf[:n])
 		} else {
@@ -216,7 +210,7 @@ func resampleMonoPCM16(src []byte, inRate, outRate uint32) []byte {
 		return nil
 	}
 	out := make([]byte, outSamples*2)
-	for i := 0; i < outSamples; i++ {
+	for i := range outSamples {
 		pos := float64(i) * ratio
 		idx := int(pos)
 		frac := pos - float64(idx)

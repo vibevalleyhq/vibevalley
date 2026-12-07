@@ -346,10 +346,7 @@ func (d *DeepSearchTool) fetchSources(
 	maxSources int,
 	tctx *ToolContext,
 ) ([]fetchedPair, error) {
-	count := len(items)
-	if count > maxSources {
-		count = maxSources
-	}
+	count := min(len(items), maxSources)
 	targets := items[:count]
 	results := make([]fetchedPair, count)
 	if count == 0 {
@@ -426,7 +423,7 @@ func decomposeQueries(query string, explicit []string) []string {
 
 	candidates := []string{base}
 	for _, chunk := range strings.FieldsFunc(base, func(r rune) bool { return r == ',' || r == ';' }) {
-		for _, part := range strings.Split(chunk, " and ") {
+		for part := range strings.SplitSeq(chunk, " and ") {
 			trimmed := strings.TrimSpace(part)
 			if len(strings.Fields(trimmed)) >= 2 {
 				candidates = append(candidates, trimmed)
@@ -445,13 +442,10 @@ func decomposeQueries(query string, explicit []string) []string {
 func generateRelatedSearches(query string, results []SearchResultItem) []string {
 	base := strings.TrimSpace(query)
 	var pills []string
-	limit := len(results)
-	if limit > 2 {
-		limit = 2
-	}
+	limit := min(len(results), 2)
 	for _, item := range results[:limit] {
 		var titleWords []string
-		for _, w := range strings.Fields(item.Title) {
+		for w := range strings.FieldsSeq(item.Title) {
 			if len([]rune(w)) > 2 {
 				titleWords = append(titleWords, w)
 				if len(titleWords) == 4 {

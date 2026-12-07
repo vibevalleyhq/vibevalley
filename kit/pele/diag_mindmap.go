@@ -824,7 +824,7 @@ func drawMindmap(model *MindmapModel, ctx *RenderContext, down bool) Rendered {
 
 	if down {
 		row := 0.0
-		for i := 0; i < n; i++ {
+		for i := range n {
 			if i > 0 && parent[i] == 0 {
 				row += mmRowGap
 			}
@@ -865,7 +865,7 @@ func drawMindmap(model *MindmapModel, ctx *RenderContext, down bool) Rendered {
 			}
 		}
 		y[0] = -h[0] / 2.0
-		for i := 0; i < n; i++ {
+		for i := range n {
 			if i > 0 {
 				y[i] = band[i] + own[i]
 			}

@@ -133,8 +133,7 @@ func normalizeKongCommand(sig string) string {
 func classifyParseError(err error) *Failure {
 	msg := strings.TrimSpace(err.Error())
 	tag := "InvalidValue"
-	var parseErr *kong.ParseError
-	if errors.As(err, &parseErr) {
+	if parseErr, ok := errors.AsType[*kong.ParseError](err); ok {
 		msg = strings.TrimSpace(parseErr.Error())
 	}
 	lower := strings.ToLower(msg)

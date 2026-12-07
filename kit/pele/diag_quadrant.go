@@ -107,14 +107,14 @@ func qInvalidStyle(style, value, kind string) *PeleError {
 
 func qKeyValue(style string) (string, string) {
 	s := strings.TrimSpace(style)
-	colon := strings.IndexByte(s, ':')
-	if colon < 0 {
+	before, after, ok := strings.Cut(s, ":")
+	if !ok {
 		return s, "undefined"
 	}
-	key := strings.TrimRight(s[:colon], " \t\r\n")
-	rest := strings.TrimLeft(s[colon+1:], " \t\r\n")
-	if next := strings.IndexByte(rest, ':'); next >= 0 {
-		return key, strings.TrimRight(rest[:next], " \t\r\n")
+	key := strings.TrimRight(before, " \t\r\n")
+	rest := strings.TrimLeft(after, " \t\r\n")
+	if before, _, ok := strings.Cut(rest, ":"); ok {
+		return key, strings.TrimRight(before, " \t\r\n")
 	}
 	return key, rest
 }

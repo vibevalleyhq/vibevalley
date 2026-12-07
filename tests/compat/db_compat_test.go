@@ -99,10 +99,8 @@ func TestCompatKitDBAgainstReferenceServerDB(t *testing.T) {
 
 	var wg sync.WaitGroup
 	errCh := make(chan error, 8)
-	for i := 0; i < 6; i++ {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
+	for range 6 {
+		wg.Go(func() {
 			rtx, err := pool.BeginRead(ctx)
 			if err != nil {
 				errCh <- err
@@ -117,7 +115,7 @@ func TestCompatKitDBAgainstReferenceServerDB(t *testing.T) {
 			if cnt != 0 {
 				errCh <- errors.New("reader saw uncommitted write tx row")
 			}
-		}()
+		})
 	}
 	wg.Wait()
 	close(errCh)

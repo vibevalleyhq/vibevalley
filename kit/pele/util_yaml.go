@@ -959,10 +959,7 @@ func parseYAMLInlineValue(r *yamlReader, rest string, indent int) (YamlValue, er
 			if start+taken >= len(r.lines) {
 				return YamlNullVal(), errors.New(ferr.msg)
 			}
-			sliceEnd := start + taken + batch
-			if sliceEnd > len(r.lines) {
-				sliceEnd = len(r.lines)
-			}
+			sliceEnd := min(start+taken+batch, len(r.lines))
 			for _, line := range r.lines[start+taken : sliceEnd] {
 				text += "\n" + line
 			}

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"regexp"
+	"slices"
 	"strings"
 	"sync"
 	"unicode"
@@ -44,7 +45,7 @@ func stripEmphasis(s string) string {
 // QuestionsFromText extracts questions from agent prose (`Ask the user:` / `要问用户：`).
 func QuestionsFromText(said string) []protocol.Question {
 	var out []protocol.Question
-	for _, line := range strings.Split(said, "\n") {
+	for line := range strings.SplitSeq(said, "\n") {
 		line = strings.TrimSuffix(line, "\r")
 		if q, ok := questionOf(line); ok {
 			out = append(out, q)
@@ -73,8 +74,8 @@ func questionOf(line string) (protocol.Question, bool) {
 	rest := stripEmphasis(line[len(marker):])
 	if strings.HasPrefix(rest, ":") {
 		rest = rest[1:]
-	} else if strings.HasPrefix(rest, "：") {
-		rest = strings.TrimPrefix(rest, "：")
+	} else if after, ok := strings.CutPrefix(rest, "："); ok {
+		rest = after
 	} else {
 		return protocol.Question{}, false
 	}
@@ -128,8 +129,8 @@ func optionsTail(raw string) (int, []string, bool) {
 	body = strings.TrimLeftFunc(body, unicode.IsSpace)
 	if strings.HasPrefix(body, ":") {
 		body = body[1:]
-	} else if strings.HasPrefix(body, "：") {
-		body = strings.TrimPrefix(body, "：")
+	} else if after, ok := strings.CutPrefix(body, "："); ok {
+		body = after
 	} else {
 		return 0, nil, false
 	}
@@ -153,14 +154,14 @@ func conclusionOf(text string, minRunes int) string {
 		}
 	}
 	tail := ""
-	for i := len(blocks) - 1; i >= 0; i-- {
+	for _, block := range slices.Backward(blocks) {
 		if utf8.RuneCountInString(tail) >= minRunes {
 			break
 		}
 		if tail == "" {
-			tail = blocks[i]
+			tail = block
 		} else {
-			tail = blocks[i] + "\n\n" + tail
+			tail = block + "\n\n" + tail
 		}
 	}
 	return tail
@@ -191,20 +192,20 @@ func fencedBlocks(text string) []string {
 			break
 		}
 		after := rest[start+3:]
-		nl := strings.IndexByte(after, '\n')
-		if nl < 0 {
+		before0, after00, ok0 := strings.Cut(after, "\n")
+		if !ok0 {
 			break
 		}
-		lang := strings.TrimSpace(after[:nl])
-		body := after[nl+1:]
-		end := strings.Index(body, "```")
-		if end < 0 {
+		lang := strings.TrimSpace(before0)
+		body := after00
+		before, after, ok := strings.Cut(body, "```")
+		if !ok {
 			break
 		}
 		if lang == "" || strings.EqualFold(lang, "json") || strings.HasPrefix(lang, "json") {
-			out = append(out, body[:end])
+			out = append(out, before)
 		}
-		rest = body[end+3:]
+		rest = after
 	}
 	return out
 }
@@ -226,9 +227,9 @@ func lastJSONBlock[T any](text string, refuse func(*T) (string, bool)) (T, *bloc
 	var zero T
 	blocks := fencedBlocks(text)
 	prob := blockProblem{kind: blockProblemNone}
-	for i := len(blocks) - 1; i >= 0; i-- {
+	for _, block := range slices.Backward(blocks) {
 		var val T
-		if err := json.Unmarshal([]byte(blocks[i]), &val); err != nil {
+		if err := json.Unmarshal([]byte(block), &val); err != nil {
 			prob = blockProblem{kind: blockProblemUnreadable, reason: err.Error()}
 			continue
 		}
@@ -343,7 +344,7 @@ func ExtractAtTokens(text string) []string {
 	var prose strings.Builder
 	prose.Grow(len(text))
 	inFence := false
-	for _, line := range strings.Split(text, "\n") {
+	for line := range strings.SplitSeq(text, "\n") {
 		if strings.HasPrefix(strings.TrimLeftFunc(line, unicode.IsSpace), "```") {
 			inFence = !inFence
 			prose.WriteByte(' ')

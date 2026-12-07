@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"slices"
 	"strings"
 
 	"vibevalley.dev/vibevalley/kit/agent/ai"
@@ -42,10 +43,7 @@ func summarizerCharBudget(model string) int {
 	if spec, ok := ai.FindModel(model); ok && spec.ContextWindow > 0 {
 		window = spec.ContextWindow
 	}
-	budget := (window * 3) / 2
-	if budget < minSummarizerCharBudget {
-		budget = minSummarizerCharBudget
-	}
+	budget := max((window*3)/2, minSummarizerCharBudget)
 	return budget
 }
 
@@ -55,31 +53,22 @@ func formatBoundedEntry(entry durable.Entry, maxChars int) string {
 	if len(runes) <= maxChars {
 		return raw
 	}
-	keep := maxChars - 32
-	if keep < 0 {
-		keep = 0
-	}
+	keep := max(maxChars-32, 0)
 	return string(runes[:keep]) + "...[truncated]\n"
 }
 
 func buildBoundedTranscript(level Level, entries []durable.Entry, charBudget int) string {
 	header := fmt.Sprintf("Compaction level: %s\n\n", level.Name())
-	remaining := charBudget - len([]rune(header))
-	if remaining < 0 {
-		remaining = 0
-	}
+	remaining := max(charBudget-len([]rune(header)), 0)
 	var keptTail []string
 	omitted := 0
-	for i := len(entries) - 1; i >= 0; i-- {
+	for _, entrie := range slices.Backward(entries) {
 		capChars := maxSingleEntryChars
-		remFloor := remaining
-		if remFloor < 256 {
-			remFloor = 256
-		}
+		remFloor := max(remaining, 256)
 		if remFloor < capChars {
 			capChars = remFloor
 		}
-		line := formatBoundedEntry(entries[i], capChars)
+		line := formatBoundedEntry(entrie, capChars)
 		lineLen := len([]rune(line))
 		if lineLen <= remaining {
 			remaining -= lineLen
@@ -93,8 +82,8 @@ func buildBoundedTranscript(level Level, entries []durable.Entry, charBudget int
 	if omitted > 0 {
 		fmt.Fprintf(&b, "[... %d earlier entries omitted to stay within context budget ...]\n\n", omitted)
 	}
-	for i := len(keptTail) - 1; i >= 0; i-- {
-		b.WriteString(keptTail[i])
+	for _, k := range slices.Backward(keptTail) {
+		b.WriteString(k)
 	}
 	return b.String()
 }
@@ -120,7 +109,7 @@ func fallbackSummary(level Level, entries []durable.Entry, fileOps *FileOps) str
 func (s *LlmSummarizer) Summarize(ctx context.Context, level Level, entries []durable.Entry, fileOps *FileOps) (string, error) {
 	budget := summarizerCharBudget(s.Model)
 	var lastErr error
-	for attempt := 0; attempt < 2; attempt++ {
+	for attempt := range 2 {
 		transcript := buildBoundedTranscript(level, entries, budget)
 		req := &ai.ChatRequest{
 			Model: s.Model,
@@ -142,10 +131,7 @@ func (s *LlmSummarizer) Summarize(ctx context.Context, level Level, entries []du
 		}
 		if ai.IsKind(err, ai.ErrContextOverflow) {
 			if attempt == 0 {
-				budget = budget / 2
-				if budget < minSummarizerCharBudget {
-					budget = minSummarizerCharBudget
-				}
+				budget = max(budget/2, minSummarizerCharBudget)
 				continue
 			}
 			return fallbackSummary(level, entries, fileOps), nil

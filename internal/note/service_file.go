@@ -3,6 +3,7 @@ package note
 import (
 	"context"
 	"fmt"
+	"maps"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -318,9 +319,7 @@ func (m *NoteManager) executeWriteFilesNow(
 	}
 
 	freshDisk := make(map[string][]byte, len(diskFiles)+len(writtenMetas))
-	for k, v := range diskFiles {
-		freshDisk[k] = v
-	}
+	maps.Copy(freshDisk, diskFiles)
 	sawManifest := false
 	for _, fm := range writtenMetas {
 		if fm.Path == ManifestFile {

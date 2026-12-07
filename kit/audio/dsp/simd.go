@@ -60,7 +60,7 @@ func PeakAbsF32(xs []float32) float32 {
 func peakAbsStereoF32Scalar(left, right []float32) float32 {
 	n := min(len(left), len(right))
 	var peak float32
-	for i := 0; i < n; i++ {
+	for i := range n {
 		if a := absF32(left[i]); a > peak {
 			peak = a
 		}
@@ -107,7 +107,7 @@ func PeakAbsStereoF32(left, right []float32) float32 {
 
 func addIntoF32Scalar(dst, src []float32) {
 	n := min(len(dst), len(src))
-	for i := 0; i < n; i++ {
+	for i := range n {
 		dst[i] += src[i]
 	}
 }
@@ -132,7 +132,7 @@ func AddIntoF32(dst, src []float32) {
 
 func mulAddIntoF32Scalar(dst, src []float32, gain float32) {
 	n := min(len(dst), len(src))
-	for i := 0; i < n; i++ {
+	for i := range n {
 		dst[i] += src[i] * gain
 	}
 }
@@ -157,7 +157,7 @@ func MulAddIntoF32(dst, src []float32, gain float32) {
 
 func addArraysIntoF32Scalar(dst, a, b []float32) {
 	n := min(len(dst), min(len(a), len(b)))
-	for i := 0; i < n; i++ {
+	for i := range n {
 		dst[i] = a[i] + b[i]
 	}
 }

@@ -168,10 +168,7 @@ type playbackFIFO struct {
 func (f *playbackFIFO) start(format PcmFormat) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	capBytes := format.BytesPerSecond() * MaxDeviceQueueSeconds
-	if capBytes < 4096 {
-		capBytes = 4096
-	}
+	capBytes := max(format.BytesPerSecond()*MaxDeviceQueueSeconds, 4096)
 	f.format = format
 	f.started = true
 	f.generation++
@@ -238,10 +235,7 @@ func (f *playbackFIFO) pullPCM(dst []byte) int {
 		return 0
 	}
 	bpf := f.format.BytesPerFrame()
-	n := len(dst)
-	if n > f.length {
-		n = f.length
-	}
+	n := min(len(dst), f.length)
 	n -= n % bpf
 	if n > 0 {
 		capBytes := len(f.buf)

@@ -5,6 +5,7 @@ import (
 	"math"
 	"net/url"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"unicode/utf16"
@@ -54,7 +55,7 @@ func hostMatches(host string, domains ...string) bool {
 
 func pathSegs(parsed *url.URL) []string {
 	var segs []string
-	for _, p := range strings.Split(parsed.Path, "/") {
+	for p := range strings.SplitSeq(parsed.Path, "/") {
 		if p != "" {
 			segs = append(segs, p)
 		}
@@ -170,12 +171,12 @@ func parseYouTube(parsed *url.URL, host string) protocol.EmbedMeta {
 	if videoID != "" {
 		if startSecs != nil && *startSecs > 0 {
 			canonicalURL = fmt.Sprintf("https://www.youtube.com/watch?v=%s&t=%ds", videoID, *startSecs)
-			embedURL = strPtr(fmt.Sprintf("https://www.youtube-nocookie.com/embed/%s?start=%d", videoID, *startSecs))
+			embedURL = new(fmt.Sprintf("https://www.youtube-nocookie.com/embed/%s?start=%d", videoID, *startSecs))
 		} else {
 			canonicalURL = fmt.Sprintf("https://www.youtube.com/watch?v=%s", videoID)
-			embedURL = strPtr(fmt.Sprintf("https://www.youtube-nocookie.com/embed/%s", videoID))
+			embedURL = new(fmt.Sprintf("https://www.youtube-nocookie.com/embed/%s", videoID))
 		}
-		thumbURL = strPtr(fmt.Sprintf("https://i.ytimg.com/vi/%s/hqdefault.jpg", videoID))
+		thumbURL = new(fmt.Sprintf("https://i.ytimg.com/vi/%s/hqdefault.jpg", videoID))
 	}
 
 	meta := baseEmbedMeta(protocol.EmbedKindYoutube, canonicalURL, "YouTube", "https://www.youtube.com/favicon.ico")
@@ -194,28 +195,28 @@ func parseBilibili(parsed *url.URL) protocol.EmbedMeta {
 		if seg == "video" && idx+1 < len(segs) {
 			id := segs[idx+1]
 			if m := reBvid.FindStringSubmatch(id); len(m) > 1 {
-				bvid = strPtr(m[1])
+				bvid = new(m[1])
 			} else if rest, ok := strings.CutPrefix(id, "av"); ok && isAllDigits(rest) {
-				aid = strPtr(rest)
+				aid = new(rest)
 			} else if rest, ok := strings.CutPrefix(id, "AV"); ok && isAllDigits(rest) {
-				aid = strPtr(rest)
+				aid = new(rest)
 			}
 		} else if bvid == nil {
 			if m := reBvid.FindStringSubmatch(seg); len(m) > 1 {
-				bvid = strPtr(m[1])
+				bvid = new(m[1])
 			}
 		}
 	}
 	if bvid == nil {
 		if qBvid, ok := queryParam(parsed, "bvid"); ok {
 			if m := reBvid.FindStringSubmatch(qBvid); len(m) > 1 {
-				bvid = strPtr(m[1])
+				bvid = new(m[1])
 			}
 		}
 	}
 	if aid == nil {
 		if qAid, ok := queryParam(parsed, "aid"); ok && isAllDigits(qAid) {
-			aid = strPtr(qAid)
+			aid = new(qAid)
 		}
 	}
 
@@ -255,13 +256,13 @@ func parseBilibili(parsed *url.URL) protocol.EmbedMeta {
 		if pageNum != nil && *pageNum > 1 {
 			canonicalURL = fmt.Sprintf("%s?p=%d", canonicalURL, page)
 		}
-		embedURL = strPtr(fmt.Sprintf(
+		embedURL = new(fmt.Sprintf(
 			"https://player.bilibili.com/player.html?bvid=%s&page=%d&t=%d&high_quality=1&autoplay=0",
 			*bvid, page, start,
 		))
 	} else if aid != nil {
 		canonicalURL = fmt.Sprintf("https://www.bilibili.com/video/av%s", *aid)
-		embedURL = strPtr(fmt.Sprintf(
+		embedURL = new(fmt.Sprintf(
 			"https://player.bilibili.com/player.html?aid=%s&page=%d&t=%d&high_quality=1&autoplay=0",
 			*aid, page, start,
 		))
@@ -282,7 +283,7 @@ func parseTwitter(parsed *url.URL) protocol.EmbedMeta {
 	if len(segs) >= 3 && segs[1] == "status" && isAllDigits(segs[2]) {
 		user, id := segs[0], segs[2]
 		if user != "i" {
-			handle = strPtr("@" + user)
+			handle = new("@" + user)
 		}
 		canonicalURL = fmt.Sprintf("https://x.com/%s/status/%s", user, id)
 	} else if len(segs) >= 4 && segs[0] == "i" && segs[1] == "web" && segs[2] == "status" && isAllDigits(segs[3]) {
@@ -299,7 +300,7 @@ func parseGitHub(parsed *url.URL) protocol.EmbedMeta {
 	if len(segs) >= 2 {
 		if _, reserved := githubReserved[strings.ToLower(segs[0])]; !reserved {
 			repo := strings.TrimSuffix(segs[1], ".git")
-			title = strPtr(fmt.Sprintf("%s/%s", segs[0], repo))
+			title = new(fmt.Sprintf("%s/%s", segs[0], repo))
 		}
 	}
 	meta := baseEmbedMeta(protocol.EmbedKindGithub, parsed.String(), "GitHub", "https://github.com/favicon.ico")
@@ -427,25 +428,25 @@ func EnrichEmbedFromHTML(meta *protocol.EmbedMeta, baseURL, html string) {
 	}
 
 	if title, ok := findMeta("og:title", "twitter:title"); ok {
-		meta.Title = strPtr(truncateClean(title, 240))
+		meta.Title = new(truncateClean(title, 240))
 	} else if htmlTitle != "" {
-		meta.Title = strPtr(truncateClean(htmlTitle, 240))
+		meta.Title = new(truncateClean(htmlTitle, 240))
 	}
 	if desc, ok := findMeta("og:description", "twitter:description", "description"); ok {
-		meta.Description = strPtr(truncateClean(desc, 500))
+		meta.Description = new(truncateClean(desc, 500))
 	}
 	if site, ok := findMeta("og:site_name"); ok {
-		meta.SiteName = strPtr(truncateClean(site, 80))
+		meta.SiteName = new(truncateClean(site, 80))
 	}
 	if author, ok := findMeta("author", "article:author", "twitter:creator"); ok {
 		if strings.HasPrefix(author, "@") && meta.AuthorHandle == nil {
-			meta.AuthorHandle = strPtr(truncateClean(author, 80))
+			meta.AuthorHandle = new(truncateClean(author, 80))
 		} else if meta.AuthorName == nil {
-			meta.AuthorName = strPtr(truncateClean(author, 120))
+			meta.AuthorName = new(truncateClean(author, 120))
 		}
 	}
 	if pub, ok := findMeta("article:published_time", "og:updated_time", "pubdate", "date"); ok && meta.PublishedAt == nil {
-		meta.PublishedAt = strPtr(truncateClean(pub, 64))
+		meta.PublishedAt = new(truncateClean(pub, 64))
 	}
 	if rawImg, ok := findMeta("og:image", "og:image:secure_url", "twitter:image", "twitter:image:src"); ok {
 		if resolved, ok := resolveHTTPURL(base, rawImg); ok {
@@ -477,12 +478,7 @@ func EnrichEmbedFromHTML(meta *protocol.EmbedMeta, baseURL, html string) {
 		}
 		tokens := strings.Fields(rel)
 		hasToken := func(t string) bool {
-			for _, tok := range tokens {
-				if tok == t {
-					return true
-				}
-			}
-			return false
+			return slices.Contains(tokens, t)
 		}
 		if hasToken("icon") || rel == "shortcut icon" || hasToken("apple-touch-icon") {
 			if favicon == nil || hasToken("icon") {
@@ -518,7 +514,7 @@ func EnrichEmbedFromHTML(meta *protocol.EmbedMeta, baseURL, html string) {
 				if meta.StartSecs != nil {
 					start = *meta.StartSecs
 				}
-				meta.EmbedUrl = strPtr(fmt.Sprintf(
+				meta.EmbedUrl = new(fmt.Sprintf(
 					"https://player.bilibili.com/player.html?bvid=%s&page=%d&t=%d&high_quality=1&autoplay=0",
 					bvid, page, start,
 				))

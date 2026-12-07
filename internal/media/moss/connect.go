@@ -68,8 +68,7 @@ func (c Closed) IntoError(isLive bool) (string, bool) {
 }
 
 func closedFromWSError(err error) (Closed, bool) {
-	var ce websocket.CloseError
-	if errors.As(err, &ce) {
+	if ce, ok := errors.AsType[websocket.CloseError](err); ok {
 		switch uint16(ce.Code) {
 		case 1008:
 			return Closed{Kind: ClosedRefused, Code: 1008, Reason: ce.Reason}, true

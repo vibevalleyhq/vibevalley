@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -38,9 +39,7 @@ type HostMcpTransport struct {
 
 func HostMcpTransportFromSpec(spec mcp.McpTransportSpec) HostMcpTransport {
 	hdrs := make(map[string]string, len(spec.Headers))
-	for k, v := range spec.Headers {
-		hdrs[k] = v
-	}
+	maps.Copy(hdrs, spec.Headers)
 	return HostMcpTransport{
 		Type:      HostTransportStreamableHTTP,
 		URL:       spec.URL,
@@ -1312,12 +1311,8 @@ func decodeCodexServer(path, name string, srv codexTomlServer) (HostMcpTransport
 	}
 	if srv.URL != nil {
 		hdrs := map[string]string{}
-		for k, v := range srv.Headers {
-			hdrs[k] = v
-		}
-		for k, v := range srv.HTTPHeaders {
-			hdrs[k] = v
-		}
+		maps.Copy(hdrs, srv.Headers)
+		maps.Copy(hdrs, srv.HTTPHeaders)
 		return HostMcpTransport{
 			Type:      HostTransportStreamableHTTP,
 			URL:       *srv.URL,

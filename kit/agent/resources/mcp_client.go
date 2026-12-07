@@ -177,7 +177,7 @@ func (c *mcpClient) listTools(ctx context.Context) ([]mcpRemoteTool, error) {
 
 	var all []mcpRemoteTool
 	cursor := ""
-	for page := 0; page < mcpMaxListPages; page++ {
+	for range mcpMaxListPages {
 		id := c.nextID.Add(1)
 		var params any
 		if cursor != "" {

@@ -34,17 +34,14 @@ func newFakeTerm(cwd, scrollback string) fakeTerm {
 	}
 }
 
-func (f fakeTerm) CWD() string                 { return f.cwd }
-func (f fakeTerm) ScrollbackText(int) string   { return f.scrollback }
-func (f fakeTerm) IsAlive() bool               { return !f.killed.Load() }
-func (f fakeTerm) Kill()                       { f.killed.Store(true) }
-func (f fakeTerm) BeginShutdown()              { f.begun.Add(1) }
+func (f fakeTerm) CWD() string               { return f.cwd }
+func (f fakeTerm) ScrollbackText(int) string { return f.scrollback }
+func (f fakeTerm) IsAlive() bool             { return !f.killed.Load() }
+func (f fakeTerm) Kill()                     { f.killed.Store(true) }
+func (f fakeTerm) BeginShutdown()            { f.begun.Add(1) }
 func (f fakeTerm) ShutdownAndWait(t time.Duration) {
 	if f.waitDelay > 0 {
-		d := f.waitDelay
-		if d > t {
-			d = t
-		}
+		d := min(f.waitDelay, t)
 		time.Sleep(d)
 	}
 	f.finished.Add(1)

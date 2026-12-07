@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"slices"
 	"strconv"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -710,7 +711,7 @@ func (m *Media) recordGenerated(ctx context.Context, id string, g Generated) boo
 }
 
 func (m *Media) poll(ctx context.Context, id string, stop *Stop) {
-	for i := 0; i < maxPolls; i++ {
+	for range maxPolls {
 		if stop.Aborted() {
 			return
 		}
@@ -1059,10 +1060,7 @@ func (m *Media) receiveSpeech(ctx context.Context, id string, account Account, b
 			avail := len(pending) - (len(pending) % block)
 			step := (32768 / block) * block
 			for off := 0; off < avail; off += step {
-				end := off + step
-				if end > avail {
-					end = avail
-				}
+				end := min(off+step, avail)
 				m.emitSpeechEvent(id, SpeechStreamEventPayload{
 					Type:     "audio",
 					Sequence: sequence,
@@ -1502,9 +1500,10 @@ func joinStrings(xs []string, sep string) string {
 	if len(xs) == 0 {
 		return ""
 	}
-	out := xs[0]
+	var out strings.Builder
+	out.WriteString(xs[0])
 	for _, s := range xs[1:] {
-		out += sep + s
+		out.WriteString(sep + s)
 	}
-	return out
+	return out.String()
 }

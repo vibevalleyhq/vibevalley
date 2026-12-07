@@ -28,7 +28,7 @@ func assignTracks(pcs *pieces, trackCount []int32, curved bool, room []float64, 
 	total := len(pcs.from)
 	byRankMap := make(map[int][]int)
 	var byRankOrder []int
-	for k := 0; k < total; k++ {
+	for k := range total {
 		pcs.track = append(pcs.track, -1)
 		pcs.levels = append(pcs.levels, 0)
 		if math.Abs(pcs.from[k]-pcs.to[k]) < inLine {
@@ -46,7 +46,7 @@ func assignTracks(pcs *pieces, trackCount []int32, curved bool, room []float64, 
 
 	lo := make([]float64, total)
 	hi := make([]float64, total)
-	for k := 0; k < total; k++ {
+	for k := range total {
 		lo[k] = min(pcs.from[k], pcs.to[k])
 		hi[k] = max(pcs.from[k], pcs.to[k])
 	}
@@ -85,7 +85,7 @@ func assignTracks(pcs *pieces, trackCount []int32, curved bool, room []float64, 
 			return totalCmp(lo[list[a]], lo[list[b]])
 		})
 		var pairs [][2]int
-		for x := 0; x < len(byLo); x++ {
+		for x := range byLo {
 			i := byLo[x]
 			reach := hi[list[i]] + 4.0*inLine
 			y := x + 1
@@ -169,9 +169,9 @@ func assignTracks(pcs *pieces, trackCount []int32, curved bool, room []float64, 
 			}
 			placed := make([]bool, count)
 			sequence = sequence[:0]
-			for step := 0; step < count; step++ {
+			for range count {
 				pick := -1
-				for i := 0; i < count; i++ {
+				for i := range count {
 					if placed[i] {
 						continue
 					}
@@ -240,11 +240,11 @@ func assignTracks(pcs *pieces, trackCount []int32, curved bool, room []float64, 
 		}
 		first := make([]int32, count)
 		last := make([]int32, count)
-		for i := 0; i < count; i++ {
+		for i := range count {
 			first[i] = rows
 			last[i] = -1
 		}
-		for i := 0; i < count; i++ {
+		for i := range count {
 			root := find(i)
 			if track[list[i]] < first[root] {
 				first[root] = track[list[i]]
@@ -253,7 +253,7 @@ func assignTracks(pcs *pieces, trackCount []int32, curved bool, room []float64, 
 				last[root] = track[list[i]]
 			}
 		}
-		for i := 0; i < count; i++ {
+		for i := range count {
 			root := find(i)
 			levels[list[i]] = last[root] - first[root] + 1
 			if curved {
@@ -277,7 +277,7 @@ func assignTracks(pcs *pieces, trackCount []int32, curved bool, room []float64, 
 		for i := 0; i <= curveSamples; i++ {
 			px := points[2*i]
 			py := points[2*i+1]
-			for j := 0; j < curveSamples; j++ {
+			for j := range curveSamples {
 				dx := line[2*j+2] - line[2*j]
 				dy := line[2*j+3] - line[2*j+1]
 				denom := dx*dx + dy*dy
@@ -400,7 +400,7 @@ func straighten(g *layeredGraph, xs []float64, empty []bool, firstDummy []int32,
 	want := make([]float64, len(xs))
 	from := make([]float64, len(xs))
 	to := make([]float64, len(xs))
-	for ei := 0; ei < len(firstDummy); ei++ {
+	for ei := range firstDummy {
 		d0Signed := firstDummy[ei]
 		if d0Signed < 0 {
 			continue
@@ -496,7 +496,7 @@ func pastLabels(g *layeredGraph, xs []float64, firstDummy []int32, span []int, c
 	if !anyLabelled {
 		return
 	}
-	for ei := 0; ei < len(firstDummy); ei++ {
+	for ei := range firstDummy {
 		d0Signed := firstDummy[ei]
 		if d0Signed < 0 {
 			continue

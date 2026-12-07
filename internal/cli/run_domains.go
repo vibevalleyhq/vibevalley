@@ -363,9 +363,13 @@ func dispatchCommand(ctx context.Context, client *Client, cmdPath string, root *
 	case "note list":
 		return callRawPrint(ctx, client, "note.list", nil)
 	case "note show":
-		return callRawPrint(ctx, client, "note.get", struct{ ID string `json:"id"` }{ID: root.Note.Show.ID})
+		return callRawPrint(ctx, client, "note.get", struct {
+			ID string `json:"id"`
+		}{ID: root.Note.Show.ID})
 	case "note read":
-		return callRawPrint(ctx, client, "note.content.get", struct{ ID string `json:"id"` }{ID: root.Note.Read.ID})
+		return callRawPrint(ctx, client, "note.content.get", struct {
+			ID string `json:"id"`
+		}{ID: root.Note.Read.ID})
 	case "note export":
 		op := "note.export.html"
 		if root.Note.Export.Format == "md" {
@@ -402,7 +406,9 @@ func dispatchCommand(ctx context.Context, client *Client, cmdPath string, root *
 			Title *string `json:"title,omitempty"`
 		}{ID: root.Note.Update.ID, Title: root.Note.Update.Title})
 	case "note delete":
-		return mutateRawPrint(ctx, client, "note delete", "note.delete", "", struct{ ID string `json:"id"` }{ID: root.Note.Delete.ID})
+		return mutateRawPrint(ctx, client, "note delete", "note.delete", "", struct {
+			ID string `json:"id"`
+		}{ID: root.Note.Delete.ID})
 	case "note move":
 		return mutateRawPrint(ctx, client, "note move", "note.move", "", struct {
 			ID       string  `json:"id"`
@@ -415,14 +421,18 @@ func dispatchCommand(ctx context.Context, client *Client, cmdPath string, root *
 			ID   string `json:"id"`
 		}{Kind: root.Note.Links.Kind, ID: root.Note.Links.ID})
 	case "note doc-view":
-		return callRawPrint(ctx, client, "note.doc.view", struct{ ID string `json:"id"` }{ID: root.Note.DocView.ID})
+		return callRawPrint(ctx, client, "note.doc.view", struct {
+			ID string `json:"id"`
+		}{ID: root.Note.DocView.ID})
 	case "note doc-append":
 		return mutateRawPrint(ctx, client, "note doc-append", "note.doc.append_block", "", struct {
 			ID      string `json:"id"`
 			Content string `json:"content"`
 		}{ID: root.Note.DocAppend.ID, Content: root.Note.DocAppend.Content})
 	case "note base-view":
-		return callRawPrint(ctx, client, "note.base.view", struct{ ID string `json:"id"` }{ID: root.Note.BaseView.ID})
+		return callRawPrint(ctx, client, "note.base.view", struct {
+			ID string `json:"id"`
+		}{ID: root.Note.BaseView.ID})
 	case "note base-upsert":
 		return mutateRawPrint(ctx, client, "note base-upsert", "note.base.upsert_row", "", json.RawMessage(root.Note.BaseUpsert.JSON))
 	case "note base-run":
@@ -438,9 +448,13 @@ func dispatchCommand(ctx context.Context, client *Client, cmdPath string, root *
 	case "note type list":
 		return callRawPrint(ctx, client, "note.type.list", nil)
 	case "note type read":
-		return callRawPrint(ctx, client, "note.type.get", struct{ Type string `json:"type"` }{Type: root.Note.Type.Read.Type})
+		return callRawPrint(ctx, client, "note.type.get", struct {
+			Type string `json:"type"`
+		}{Type: root.Note.Type.Read.Type})
 	case "note file list":
-		return callRawPrint(ctx, client, "note.file.list", struct{ ID string `json:"id"` }{ID: root.Note.File.List.ID})
+		return callRawPrint(ctx, client, "note.file.list", struct {
+			ID string `json:"id"`
+		}{ID: root.Note.File.List.ID})
 	case "note file get":
 		return callRawPrint(ctx, client, "note.file.get", struct {
 			ID   string `json:"id"`
@@ -464,7 +478,9 @@ func dispatchCommand(ctx context.Context, client *Client, cmdPath string, root *
 			Path string `json:"path"`
 		}{ID: root.Note.File.Delete.ID, Path: root.Note.File.Delete.Path})
 	case "note suggestion list":
-		return callRawPrint(ctx, client, "note.suggestion.list", struct{ ID string `json:"id"` }{ID: root.Note.Suggestion.List.ID})
+		return callRawPrint(ctx, client, "note.suggestion.list", struct {
+			ID string `json:"id"`
+		}{ID: root.Note.Suggestion.List.ID})
 	case "note suggestion create":
 		return mutateRawPrint(ctx, client, "note suggestion create", "note.suggestion.create", "", json.RawMessage(root.Note.Suggestion.Create.JSON))
 	case "note suggestion accept":
@@ -478,7 +494,9 @@ func dispatchCommand(ctx context.Context, client *Client, cmdPath string, root *
 			SuggestionID string `json:"suggestionId"`
 		}{ID: root.Note.Suggestion.Reject.ID, SuggestionID: root.Note.Suggestion.Reject.SuggestionID})
 	case "note history list":
-		return callRawPrint(ctx, client, "note.history.list", struct{ ID string `json:"id"` }{ID: root.Note.History.List.ID})
+		return callRawPrint(ctx, client, "note.history.list", struct {
+			ID string `json:"id"`
+		}{ID: root.Note.History.List.ID})
 	case "note history preview":
 		return callRawPrint(ctx, client, "note.history.preview", struct {
 			ID      string `json:"id"`
@@ -500,7 +518,9 @@ func dispatchCommand(ctx context.Context, client *Client, cmdPath string, root *
 			Origin string `json:"origin"`
 		}{ID: root.Note.History.UndoOrigin.ID, Origin: root.Note.History.UndoOrigin.Origin})
 	case "note history compact":
-		return mutateRawPrint(ctx, client, "note history compact", "note.history.compact", "", struct{ ID string `json:"id"` }{ID: root.Note.History.Compact.ID})
+		return mutateRawPrint(ctx, client, "note history compact", "note.history.compact", "", struct {
+			ID string `json:"id"`
+		}{ID: root.Note.History.Compact.ID})
 
 	case "library list":
 		return callRawPrint(ctx, client, "library.item.list", nil)
@@ -510,14 +530,20 @@ func dispatchCommand(ctx context.Context, client *Client, cmdPath string, root *
 			URL   string `json:"url,omitempty"`
 		}{Title: root.Library.Add.Title, URL: root.Library.Add.URL})
 	case "library delete":
-		return mutateRawPrint(ctx, client, "library delete", "library.item.delete", "", struct{ ID string `json:"id"` }{ID: root.Library.Delete.ID})
+		return mutateRawPrint(ctx, client, "library delete", "library.item.delete", "", struct {
+			ID string `json:"id"`
+		}{ID: root.Library.Delete.ID})
 
 	case "media job list":
 		return callRawPrint(ctx, client, "media.job.list", nil)
 	case "media job show":
-		return callRawPrint(ctx, client, "media.job.get", struct{ ID string `json:"id"` }{ID: root.Media.Job.Show.ID})
+		return callRawPrint(ctx, client, "media.job.get", struct {
+			ID string `json:"id"`
+		}{ID: root.Media.Job.Show.ID})
 	case "media job cancel":
-		return mutateRawPrint(ctx, client, "media job cancel", "media.job.cancel", "", struct{ ID string `json:"id"` }{ID: root.Media.Job.Cancel.ID})
+		return mutateRawPrint(ctx, client, "media job cancel", "media.job.cancel", "", struct {
+			ID string `json:"id"`
+		}{ID: root.Media.Job.Cancel.ID})
 	case "media input list":
 		return callRawPrint(ctx, client, "media.input.list", nil)
 	case "media input upload":
@@ -532,7 +558,9 @@ func dispatchCommand(ctx context.Context, client *Client, cmdPath string, root *
 		client.Output.Show(resp, nil)
 		return nil
 	case "media input delete":
-		return mutateRawPrint(ctx, client, "media input delete", "media.input.delete", "", struct{ ID string `json:"id"` }{ID: root.Media.Input.Delete.ID})
+		return mutateRawPrint(ctx, client, "media input delete", "media.input.delete", "", struct {
+			ID string `json:"id"`
+		}{ID: root.Media.Input.Delete.ID})
 
 	case "attachment upload":
 		data, err := os.ReadFile(root.Attachment.Upload.Path)

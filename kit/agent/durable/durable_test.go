@@ -225,7 +225,7 @@ func TestMigrationFreshAndExistingSeaqlHistoryIsNoop(t *testing.T) {
 func TestDurableIDGenerationAndTypedErrors(t *testing.T) {
 	before := NowMS()
 	prev := NewID()
-	for i := 0; i < 64; i++ {
+	for range 64 {
 		next := NewID()
 		if !(prev < next) {
 			t.Fatalf("expected strictly monotonic UUID v7: %s < %s", prev, next)
@@ -751,12 +751,12 @@ func TestMemoryJSONLAndSQLiteUndoRollbackPreservesStateAndFIFO(t *testing.T) {
 
 		// 200 FIFO signals after rollbacks
 		if err := store.Write(ctx, func(tx *Tx) error {
-			for i := 0; i < 200; i++ {
+			for i := range 200 {
 				if _, _, err := tx.SendSignal("task-seed", "fifo", "", json.RawMessage(fmt.Sprintf(`{"i":%d}`, i))); err != nil {
 					return err
 				}
 			}
-			for i := 0; i < 200; i++ {
+			for i := range 200 {
 				sig, err := tx.ConsumeFirstSignal("task-seed", "fifo")
 				if err != nil || sig == nil {
 					t.Fatalf("%s fifo %d missing: %v", label, i, err)
@@ -1246,7 +1246,7 @@ func TestParityAdvancingClockWakesSleepersAndLeavesPoolFree(t *testing.T) {
 	})
 
 	var ids []string
-	for i := 0; i < 30; i++ {
+	for i := range 30 {
 		tsk, _, err := sched.Start(ctx, NewTask("park", "wait"))
 		if err != nil {
 			t.Fatalf("start sleeper %d: %v", i, err)

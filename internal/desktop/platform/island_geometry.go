@@ -101,10 +101,7 @@ func IslandOverflowCount(g protocol.HostIslandGlance) int {
 	if sum := g.Working + g.Waiting; sum > total {
 		total = sum
 	}
-	visible := len(g.Rows)
-	if visible > IslandMaxRows {
-		visible = IslandMaxRows
-	}
+	visible := min(len(g.Rows), IslandMaxRows)
 	if total <= visible {
 		return 0
 	}
@@ -221,13 +218,7 @@ func IslandFrame(s ScreenShape, open bool, rows int, compactStyle protocol.HostI
 		closedWidth = s.Notch.W + 2*activeWing
 	}
 
-	shown := rows
-	if shown < 0 {
-		shown = 0
-	}
-	if shown > IslandMaxRows {
-		shown = IslandMaxRows
-	}
+	shown := min(max(rows, 0), IslandMaxRows)
 	isExpanded := open && shown > 0
 	width := closedWidth
 	if isExpanded && IslandOpenWidth > width {

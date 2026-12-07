@@ -16,7 +16,7 @@ func init() {
 	for i := range base62Index {
 		base62Index[i] = -1
 	}
-	for i := 0; i < len(base62Digits); i++ {
+	for i := range len(base62Digits) {
 		base62Index[base62Digits[i]] = int8(i)
 	}
 }

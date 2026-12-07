@@ -439,8 +439,8 @@ func TestWatcherCreateModifyRemoveFilterGitStateAndClose(t *testing.T) {
 		mu.Lock()
 		defer mu.Unlock()
 		for {
-			for i := len(changes) - 1; i >= 0; i-- {
-				if changes[i].Path == wantPath && accept(changes[i].Kind) {
+			for _, change := range slices.Backward(changes) {
+				if change.Path == wantPath && accept(change.Kind) {
 					return
 				}
 			}

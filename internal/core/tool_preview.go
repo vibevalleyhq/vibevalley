@@ -530,11 +530,8 @@ func PrepareToolOutputCode(raw, headline string, targetPath *string) *PreparedTo
 		}
 	}
 	numbered := len(bodyLines) > 0
-	checkCount := len(bodyLines)
-	if checkCount > 5 {
-		checkCount = 5
-	}
-	for i := 0; i < checkCount; i++ {
+	checkCount := min(len(bodyLines), 5)
+	for i := range checkCount {
 		if _, ok := stripLineNumberPrefix(bodyLines[i]); !ok {
 			numbered = false
 			break
@@ -988,10 +985,7 @@ func renderPatch(path string, hunks []diffHunk, created bool) (patch string, add
 				removed++
 			}
 		}
-		maxLen := oldLen
-		if newLen > maxLen {
-			maxLen = newLen
-		}
+		maxLen := max(newLen, oldLen)
 		rows += int64(maxLen) + 1
 	}
 	return out.String(), added, removed, rows
@@ -1099,12 +1093,9 @@ func multiEditPreview(obj jsonObject) *protocol.ToolPreview {
 func addedFilePreview(path, content string, created bool) *protocol.ToolPreview {
 	lines := textLines(content)
 	total := int64(len(lines))
-	shownCount := len(lines)
-	if shownCount > writePreviewLines {
-		shownCount = writePreviewLines
-	}
+	shownCount := min(len(lines), writePreviewLines)
 	shown := make([]patchLine, shownCount)
-	for i := 0; i < shownCount; i++ {
+	for i := range shownCount {
 		shown[i] = patchLine{mark: '+', text: lines[i]}
 	}
 	hunk := diffHunk{

@@ -114,10 +114,7 @@ func truncatePreviewChars(raw string, maxChars int) string {
 	if len(runes) <= maxChars {
 		return trimmed
 	}
-	keep := maxChars - 1
-	if keep < 0 {
-		keep = 0
-	}
+	keep := max(maxChars-1, 0)
 	out := string(runes[:keep])
 	if lastSpace := strings.LastIndexByte(out, ' '); lastSpace > keep/2 {
 		out = out[:lastSpace]
@@ -345,7 +342,7 @@ func collectDocPreviewSummary(
 					cleanTitle = collapseWS(*block.Kind.Diagram.Title)
 				}
 				firstLine := ""
-				for _, line := range strings.Split(block.Kind.Diagram.Source, "\n") {
+				for line := range strings.SplitSeq(block.Kind.Diagram.Source, "\n") {
 					t := strings.TrimSpace(line)
 					if t != "" && !strings.HasPrefix(t, "flowchart") && !strings.HasPrefix(t, "graph") && !strings.HasPrefix(t, "sequenceDiagram") {
 						firstLine = collapseWS(t)
@@ -408,7 +405,7 @@ func collectDocPreviewSummary(
 					lang = collapseWS(*block.Kind.Code.Language)
 				}
 				first := ""
-				for _, line := range strings.Split(block.Kind.Code.Code, "\n") {
+				for line := range strings.SplitSeq(block.Kind.Code.Code, "\n") {
 					if t := strings.TrimSpace(line); t != "" {
 						first = t
 						break
@@ -565,22 +562,16 @@ func extractBasePreview(files map[string][]byte) protocol.NotePreview {
 		return empty
 	}
 	sheet := &doc.Sheets[0]
-	colCount := len(sheet.Columns)
-	if colCount > baseMaxCols {
-		colCount = baseMaxCols
-	}
+	colCount := min(len(sheet.Columns), baseMaxCols)
 	previewCols := sheet.Columns[:colCount]
 	columns := make([]string, colCount)
 	for i := range previewCols {
 		columns[i] = previewCols[i].Name
 	}
 
-	rowLimit := len(sheet.Rows)
-	if rowLimit > baseMaxRows {
-		rowLimit = baseMaxRows
-	}
+	rowLimit := min(len(sheet.Rows), baseMaxRows)
 	rows := make([][]string, 0, rowLimit)
-	for i := 0; i < rowLimit; i++ {
+	for i := range rowLimit {
 		evaluated := EvaluateRowFormulas(sheet.Columns, sheet.Rows[i])
 		vals := make([]string, colCount)
 		for ci := range previewCols {

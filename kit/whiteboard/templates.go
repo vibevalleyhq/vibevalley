@@ -1,5 +1,7 @@
 package whiteboard
 
+import "slices"
+
 // TemplateKind selects one of the 6 starter whiteboard templates.
 type TemplateKind string
 
@@ -134,9 +136,9 @@ func BuildTemplateDoc(kind TemplateKind, copy *TemplateCopy) BoardDoc {
 		}
 		if r, ok := lookup[el.ID]; ok {
 			center := r.Center()
-			for j := len(containers) - 1; j >= 0; j-- {
-				if containers[j].rect.ContainsPoint(center) {
-					cid := containers[j].id
+			for _, container := range slices.Backward(containers) {
+				if container.rect.ContainsPoint(center) {
+					cid := container.id
 					el.ParentID = &cid
 					break
 				}
@@ -198,7 +200,7 @@ func tplSubtitleEl(id string, x, y float64, text, highlight string) ElementRecor
 		H:         28.0,
 		Variant:   TextSubtitle,
 		Label:     text,
-		Highlight: strPtr(highlight),
+		Highlight: new(highlight),
 		Align:     TextAlignLeft,
 	})
 }
@@ -211,7 +213,7 @@ func tplStemArrow(id, fromID string, side AnchorSide, to Point2) ElementRecord {
 		Style:       StrokeSolid,
 		StartHead:   ArrowHeadNone,
 		EndHead:     ArrowHeadNone,
-		Stroke:      strPtr("#c96e52"),
+		Stroke:      new("#c96e52"),
 		StrokeWidth: 1.6,
 	})
 }
@@ -256,7 +258,7 @@ func tplConnectorArrow(id, fromID string, fromSide AnchorSide, toID string, toSi
 		Style:       StrokeSolid,
 		StartHead:   ArrowHeadNone,
 		EndHead:     head,
-		Stroke:      strPtr("#4a4540"),
+		Stroke:      new("#4a4540"),
 		StrokeWidth: 1.5,
 	})
 }

@@ -836,7 +836,7 @@ func (m *CynefinModel) Render(ctx *RenderContext) (Rendered, *PeleError) {
 			return u*u*from.cx + 2.0*u*t*px + t*t*to.cx, u*u*from.cy + 2.0*u*t*py + t*t*to.cy
 		}
 		crossing := func(b *cynBlock, lo, hi float64, leaving bool) float64 {
-			for k := 0; k < 16; k++ {
+			for range 16 {
 				mid := (lo + hi) / 2.0
 				ptx, pty := point(mid)
 				if inside(b, ptx, pty) == leaving {

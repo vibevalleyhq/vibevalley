@@ -26,32 +26,32 @@ func TestValidate_DimensionsAndPaletteAndAxes(t *testing.T) {
 			Type: ChartTypeBar,
 			Bar: &BarSpec{
 				Categories: []string{"A"},
-				Series:     []BarSeries{{Name: "S", Data: []*float64{FloatPtr(10)}}},
+				Series:     []BarSeries{{Name: "S", Data: []*float64{new(float64(10))}}},
 			},
 		})
 	}
 
 	// Width too small for standard chart
 	s := baseBar()
-	s.Width = FloatPtr(50)
+	s.Width = new(float64(50))
 	assertErrKind(t, ValidateSpec(&s), ErrInvalidDimension)
 
 	// Width NaN
 	s = baseBar()
-	s.Width = FloatPtr(math.NaN())
+	s.Width = new(math.NaN())
 	assertErrKind(t, ValidateSpec(&s), ErrNonFiniteValue)
 
 	// Sparkline allows small dimensions >= 24x12
 	sp := NewChartSpec(ChartKind{
 		Type:      ChartTypeSparkline,
-		Sparkline: &SparklineSpec{Data: []*float64{FloatPtr(1), FloatPtr(2)}},
+		Sparkline: &SparklineSpec{Data: []*float64{new(float64(1)), new(float64(2))}},
 	})
-	sp.Width = FloatPtr(32)
-	sp.Height = FloatPtr(16)
+	sp.Width = new(float64(32))
+	sp.Height = new(float64(16))
 	if err := ValidateSpec(&sp); err != nil {
 		t.Fatalf("expected valid small sparkline, got %v", err)
 	}
-	sp.Height = FloatPtr(8)
+	sp.Height = new(float64(8))
 	assertErrKind(t, ValidateSpec(&sp), ErrInvalidDimension)
 
 	// Empty non-nil palette
@@ -66,27 +66,27 @@ func TestValidate_DimensionsAndPaletteAndAxes(t *testing.T) {
 
 	// Axis min >= max
 	s = baseBar()
-	s.YAxis = AxisSpec{Min: FloatPtr(10), Max: FloatPtr(10)}
+	s.YAxis = AxisSpec{Min: new(float64(10)), Max: new(float64(10))}
 	assertErrKind(t, ValidateSpec(&s), ErrInvalidAxis)
 
 	// Log axis min <= 0
 	s = baseBar()
-	s.YAxis = AxisSpec{Scale: AxisScaleLog, Min: FloatPtr(0)}
+	s.YAxis = AxisSpec{Scale: AxisScaleLog, Min: new(float64(0))}
 	assertErrKind(t, ValidateSpec(&s), ErrInvalidAxis)
 
 	// TickCount out of bounds
 	s = baseBar()
-	s.YAxis = AxisSpec{TickCount: IntPtr(1)}
+	s.YAxis = AxisSpec{TickCount: new(1)}
 	assertErrKind(t, ValidateSpec(&s), ErrInvalidAxis)
 
 	// Decimals > 8
 	s = baseBar()
-	s.YAxis = AxisSpec{Decimals: Uint8Ptr(9)}
+	s.YAxis = AxisSpec{Decimals: new(uint8(9))}
 	assertErrKind(t, ValidateSpec(&s), ErrInvalidAxis)
 
 	// Annotation opacity out of range
 	s = baseBar()
-	s.Annotations = []Annotation{{Type: AnnotationHorizontalBand, From: 0, To: 5, Opacity: FloatPtr(1.5)}}
+	s.Annotations = []Annotation{{Type: AnnotationHorizontalBand, From: 0, To: 5, Opacity: new(1.5)}}
 	assertErrKind(t, ValidateSpec(&s), ErrOutOfRange)
 }
 

@@ -201,10 +201,7 @@ func (w *boundedBuffer) Write(p []byte) (int, error) {
 	}
 	rem := w.limit - w.buf.Len()
 	if rem > 0 {
-		n := len(p)
-		if n > rem {
-			n = rem
-		}
+		n := min(len(p), rem)
 		_, _ = w.buf.Write(p[:n])
 	}
 	if len(p) > rem {
@@ -318,8 +315,7 @@ func (b *CommandBuilder) Output(ctx context.Context) (ProcessOutput, error) {
 
 	exitCode := 0
 	if waitErr != nil {
-		var exitErr *exec.ExitError
-		if errors.As(waitErr, &exitErr) {
+		if exitErr, ok := errors.AsType[*exec.ExitError](waitErr); ok {
 			exitCode = exitErr.ExitCode()
 		} else {
 			return ProcessOutput{}, &ProcessError{Kind: ProcessErrIO, Program: b.program, Cause: waitErr}

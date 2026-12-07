@@ -45,14 +45,12 @@ func TestStateFeedAtomicZeroCopyAndCoalescing(t *testing.T) {
 	// Concurrent reader/writer race test.
 	var wg sync.WaitGroup
 	for range 4 {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
+		wg.Go(func() {
 			for range 100 {
 				_ = f.Board().Load()
 				_ = f.Bundle()
 			}
-		}()
+		})
 	}
 	for i := range 50 {
 		f.PublishBoard(protocol.BoardSlice{Seq: int64(10 + i)})

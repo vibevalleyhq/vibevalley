@@ -22,7 +22,7 @@ func CompoundLayout(nodes []CNode, edges []CEdge, rootDir Dir, opt LayeredOption
 
 	children := make([][]int, n)
 	var rootItems []int
-	for i := 0; i < n; i++ {
+	for i := range n {
 		p := nodes[i].Parent
 		if p >= 0 && int(p) < n && int(p) != i && nodes[p].IsGroup {
 			children[p] = append(children[p], i)
@@ -71,7 +71,7 @@ func CompoundLayout(nodes []CNode, edges []CEdge, rootDir Dir, opt LayeredOption
 	descend(0)
 
 	// Groups that contain each other are unreachable from the root; lift them out.
-	for i := 0; i < n; i++ {
+	for i := range n {
 		if placed[i] {
 			continue
 		}
@@ -229,21 +229,21 @@ func CompoundLayout(nodes []CNode, edges []CEdge, rootDir Dir, opt LayeredOption
 		vertical := rootDir.IsVertical()
 		leaf := make([]int32, n)
 		group := make([]int32, n)
-		for i := 0; i < n; i++ {
+		for i := range n {
 			leaf[i] = -1
 			group[i] = -1
 		}
 		var lnodes []LNode
 		var of []int32
 		var parent []int32
-		for i := 0; i < n; i++ {
+		for i := range n {
 			if !nodes[i].IsGroup {
 				continue
 			}
 			group[i] = int32(len(parent))
 			parent = append(parent, -1)
 		}
-		for i := 0; i < n; i++ {
+		for i := range n {
 			p := nodes[i].Parent
 			if nodes[i].IsGroup {
 				if p >= 0 {
@@ -300,7 +300,7 @@ func CompoundLayout(nodes []CNode, edges []CEdge, rootDir Dir, opt LayeredOption
 		for i := range last {
 			last[i] = -1
 		}
-		for i := 0; i < n; i++ {
+		for i := range n {
 			if leaf[i] < 0 {
 				continue
 			}
@@ -316,7 +316,7 @@ func CompoundLayout(nodes []CNode, edges []CEdge, rootDir Dir, opt LayeredOption
 				p = nodes[p].Parent
 			}
 		}
-		for i := 0; i < n; i++ {
+		for i := range n {
 			if count[i] > 0 {
 				key[i] = sum[i] / float64(count[i])
 			}

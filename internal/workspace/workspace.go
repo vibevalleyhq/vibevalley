@@ -379,10 +379,7 @@ func (w *Workspace[T]) Close(id ProjectID) (SaveJob[T], bool) {
 			w.active = 0
 			w.hasAct = false
 		} else {
-			nextIdx := idx - 1
-			if nextIdx < 0 {
-				nextIdx = 0
-			}
+			nextIdx := max(idx-1, 0)
 			w.active = w.projects[nextIdx].Info.ID
 		}
 	}

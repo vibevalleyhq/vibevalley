@@ -236,10 +236,7 @@ func refinementBrief(
 	}
 	if discussion != "" {
 		n := jsLen(discussion)
-		start := n - 24_000
-		if start < 0 {
-			start = 0
-		}
+		start := max(n-24_000, 0)
 		lines = append(lines, "", rc.DiscussionHead, SliceUTF16(discussion, start, nil))
 	}
 	if redraft {

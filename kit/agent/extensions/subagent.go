@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"slices"
 	"strings"
 
 	"vibevalley.dev/vibevalley/kit/agent/ai"
@@ -113,9 +114,9 @@ func lastAssistantAnswer(r *durable.Read, conv string) (string, error) {
 		Entries:        entries,
 	}
 	msgs := tr.AgentMessages()
-	for i := len(msgs) - 1; i >= 0; i-- {
-		if msgs[i].Kind == "pi.assistant" {
-			return msgs[i].Message.ContentText(), nil
+	for _, msg := range slices.Backward(msgs) {
+		if msg.Kind == "pi.assistant" {
+			return msg.Message.ContentText(), nil
 		}
 	}
 	return "", nil

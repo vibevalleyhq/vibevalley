@@ -273,12 +273,9 @@ func (w *ChatWatch) itemHolding(roots []int, idx int) int {
 
 func (w *ChatWatch) retool(dirty int) int {
 	steps := w.projection.VisibleSteps
-	limit := dirty
-	if limit > len(steps) {
-		limit = len(steps)
-	}
+	limit := min(dirty, len(steps))
 	from := 0
-	for i := 0; i < limit; i++ {
+	for i := range limit {
 		if steps[i].Type == protocol.SessionEventTypeToolCall {
 			from++
 		}
@@ -300,22 +297,13 @@ func itemStartsOf(projection *protocol.ChatSessionProjection) []int {
 
 // ApplyChatDelta applies a ChatProjectionDelta onto a client's ChatSessionProjection.
 func ApplyChatDelta(projection *protocol.ChatSessionProjection, delta protocol.ChatProjectionDelta) {
-	vFrom := int(delta.Visible.From)
-	if vFrom > len(projection.VisibleSteps) {
-		vFrom = len(projection.VisibleSteps)
-	}
+	vFrom := min(int(delta.Visible.From), len(projection.VisibleSteps))
 	projection.VisibleSteps = append(projection.VisibleSteps[:vFrom], delta.Visible.Steps...)
 
-	fFrom := int(delta.Feed.From)
-	if fFrom > len(projection.FeedItems) {
-		fFrom = len(projection.FeedItems)
-	}
+	fFrom := min(int(delta.Feed.From), len(projection.FeedItems))
 	projection.FeedItems = append(projection.FeedItems[:fFrom], delta.Feed.Items...)
 
-	tFrom := int(delta.Tools.From)
-	if tFrom > len(projection.ToolEntries) {
-		tFrom = len(projection.ToolEntries)
-	}
+	tFrom := min(int(delta.Tools.From), len(projection.ToolEntries))
 	projection.ToolEntries = append(projection.ToolEntries[:tFrom], delta.Tools.Entries...)
 
 	projection.LatestTodos = delta.LatestTodos

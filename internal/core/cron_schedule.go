@@ -393,16 +393,16 @@ func parseCronField(field string, bounds cronFieldBounds) (map[int64]struct{}, *
 		}
 	}
 	bits := make(map[int64]struct{})
-	for _, item := range strings.Split(field, ",") {
+	for item := range strings.SplitSeq(field, ",") {
 		span := item
 		hasStep := false
 		var step int64 = 1
-		if at := strings.IndexByte(item, '/'); at >= 0 {
-			n, ok := cronAtoi(item[at+1:])
+		if before, after, ok := strings.Cut(item, "/"); ok {
+			n, ok := cronAtoi(after)
 			if !ok || n < 1 {
 				return nil, bad()
 			}
-			span = item[:at]
+			span = before
 			step = n
 			hasStep = true
 		}
@@ -583,7 +583,7 @@ func cronExprText(expr string) string {
 		}
 		seen := make(map[int64]struct{})
 		days := make([]int64, 0)
-		for _, d := range strings.Split(f4, ",") {
+		for d := range strings.SplitSeq(f4, ",") {
 			n, ok := cronAtoi(d)
 			if !ok {
 				return plain()

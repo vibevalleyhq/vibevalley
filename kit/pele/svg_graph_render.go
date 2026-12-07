@@ -3,6 +3,7 @@ package pele
 import (
 	"fmt"
 	"math"
+	"slices"
 	"strings"
 
 	"vibevalley.dev/vibevalley/kit/pele/layout"
@@ -147,7 +148,7 @@ func StripDefaultClasses(cssClasses string) string {
 
 func FilterFlowEdgeClasses(classes string) string {
 	var kept []string
-	for _, c := range strings.Fields(classes) {
+	for c := range strings.FieldsSeq(classes) {
 		if c != "edge-thickness-normal" && c != "edge-pattern-solid" && c != "flowchart-link" {
 			kept = append(kept, c)
 		}
@@ -176,13 +177,7 @@ type NodeInteraction struct {
 }
 
 func WrapNodeInteractive(inner, text string, info NodeInteraction, links *[]LinkInfo, options *RenderOptions) string {
-	isInternal := false
-	for _, c := range strings.Fields(info.Classes) {
-		if c == "internal-link" {
-			isInternal = true
-			break
-		}
-	}
+	isInternal := slices.Contains(strings.Fields(info.Classes), "internal-link")
 	if isInternal && info.Label != "" && options.LinksEnabled() {
 		name := DecodeEntities(info.Label)
 		text = LinkedInternal(text, name, info.ID, links, options)

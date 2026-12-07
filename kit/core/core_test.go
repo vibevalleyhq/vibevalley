@@ -193,9 +193,7 @@ func TestEventBusAndKeyLockAndSingleFlight(t *testing.T) {
 	var active, maxActive atomic.Int32
 	var wg sync.WaitGroup
 	for range 8 {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
+		wg.Go(func() {
 			unlock, err := kl.Lock(context.Background(), "doc-1")
 			if err != nil {
 				t.Errorf("lock failed: %v", err)
@@ -211,7 +209,7 @@ func TestEventBusAndKeyLockAndSingleFlight(t *testing.T) {
 			time.Sleep(2 * time.Millisecond)
 			active.Add(-1)
 			unlock()
-		}()
+		})
 	}
 	wg.Wait()
 	if maxActive.Load() != 1 {
@@ -242,9 +240,7 @@ func TestEventBusAndKeyLockAndSingleFlight(t *testing.T) {
 	gate := make(chan struct{})
 	var sfWG sync.WaitGroup
 	for range 4 {
-		sfWG.Add(1)
-		go func() {
-			defer sfWG.Done()
+		sfWG.Go(func() {
 			val, err, _ := sf.Do("k", func() (int, error) {
 				runs.Add(1)
 				<-gate
@@ -253,7 +249,7 @@ func TestEventBusAndKeyLockAndSingleFlight(t *testing.T) {
 			if err != nil || val != 99 {
 				t.Errorf("unexpected sf result: %d, %v", val, err)
 			}
-		}()
+		})
 	}
 	time.Sleep(10 * time.Millisecond)
 	close(gate)

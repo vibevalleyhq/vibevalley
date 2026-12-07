@@ -220,9 +220,9 @@ func ApplyHooks(
 	if len(prependDirs) > 0 {
 		basePath := ""
 		hasBase := false
-		for i := len(env) - 1; i >= 0; i-- {
-			if env[i].Key == "PATH" {
-				basePath = env[i].Value
+		for _, e := range slices.Backward(env) {
+			if e.Key == "PATH" {
+				basePath = e.Value
 				hasBase = true
 				break
 			}

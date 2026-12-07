@@ -783,14 +783,12 @@ func TestServiceReadsFrozenRustSeededDatabase(t *testing.T) {
 	}
 	var wg sync.WaitGroup
 	errCh := make(chan error, 8)
-	for i := 0; i < 8; i++ {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
+	for range 8 {
+		wg.Go(func() {
 			if _, err := svc.Issue.All(ctx); err != nil {
 				errCh <- err
 			}
-		}()
+		})
 	}
 	wg.Wait()
 	close(errCh)

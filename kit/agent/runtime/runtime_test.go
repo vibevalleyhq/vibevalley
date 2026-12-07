@@ -107,7 +107,8 @@ func makeMsg(content *string, calls ...ai.ToolCall) ai.Completion {
 	}
 }
 
-func strPtr(s string) *string { return &s }
+//go:fix inline
+func strPtr(s string) *string { return new(s) }
 
 func TestDefaultRegistryIncludesVibeValleyAndExternalRuntimes(t *testing.T) {
 	reg := runtime.DefaultRegistry()
@@ -162,7 +163,7 @@ func TestDisallowedToolIsRemovedAndReplacingPromptUsed(t *testing.T) {
 	}
 	rt := runtime.NewVibeValleyRuntime(nil, t.TempDir()).WithClient(newAnswers(
 		makeMsg(nil, writeCall),
-		makeMsg(strPtr("ok")),
+		makeMsg(new("ok")),
 	))
 	defer rt.Close(ctx)
 
@@ -170,8 +171,8 @@ func TestDisallowedToolIsRemovedAndReplacingPromptUsed(t *testing.T) {
 		Cwd:             work,
 		PermissionMode:  oar.PermissionBypass,
 		DisallowedTools: []string{"write"},
-		SystemPrompt:    strPtr("你是测试员。"),
-		Effort:          strPtr("high"),
+		SystemPrompt:    new("你是测试员。"),
+		Effort:          new("high"),
 	})
 	if err != nil {
 		t.Fatalf("open: %v", err)
@@ -198,7 +199,7 @@ func TestWritesFileAndReportsCost(t *testing.T) {
 	}
 	rt := runtime.NewVibeValleyRuntime(nil, t.TempDir()).WithClient(newAnswers(
 		makeMsg(nil, writeCall),
-		makeMsg(strPtr("Wrote it.")),
+		makeMsg(new("Wrote it.")),
 	))
 	defer rt.Close(ctx)
 
@@ -254,14 +255,14 @@ func TestWithoutKeyUnusableAndResumeNeedsKnownSession(t *testing.T) {
 	}
 	_, err := rt.Open(ctx, oar.SessionOptions{
 		Cwd:    t.TempDir(),
-		Resume: strPtr("vv-nope"),
+		Resume: new("vv-nope"),
 	})
 	if code, ok := oar.RejectionCodeOf(err); !ok || code != "session_not_found" {
 		t.Fatalf("err = %v (code=%q), want session_not_found", err, code)
 	}
 	_, err = rt.Open(ctx, oar.SessionOptions{
 		Cwd:   t.TempDir(),
-		Model: strPtr("openrouter/"),
+		Model: new("openrouter/"),
 	})
 	ae, ok := err.(*oar.AgentError)
 	if !ok || ae.Kind != oar.ErrUnsupported {
@@ -315,12 +316,12 @@ func TestTurnCutOffByCrashFinishesWhenSessionResumed(t *testing.T) {
 	}
 	_ = store.Close(ctx)
 
-	rt := runtime.NewVibeValleyRuntime(nil, dir).WithClient(newAnswers(makeMsg(strPtr("finished"))))
+	rt := runtime.NewVibeValleyRuntime(nil, dir).WithClient(newAnswers(makeMsg(new("finished"))))
 	defer rt.Close(ctx)
 
 	sess, err := rt.Open(ctx, oar.SessionOptions{
 		Cwd:    t.TempDir(),
-		Resume: strPtr("vv-crashed"),
+		Resume: new("vv-crashed"),
 	})
 	if err != nil {
 		t.Fatalf("resume open: %v", err)
@@ -358,7 +359,7 @@ func (s *spyToolsClient) Complete(_ context.Context, req *ai.ChatRequest, on fun
 	if on != nil {
 		on(ai.TextDelta("planned"))
 	}
-	c := makeMsg(strPtr("planned"))
+	c := makeMsg(new("planned"))
 	return &c, nil
 }
 
@@ -409,9 +410,9 @@ func TestPermissionModeAskForwardsAndHonorsAllowAndDeny(t *testing.T) {
 
 	rt := runtime.NewVibeValleyRuntime(nil, t.TempDir()).WithClient(newAnswers(
 		makeMsg(nil, allowCall),
-		makeMsg(strPtr("wrote ok")),
+		makeMsg(new("wrote ok")),
 		makeMsg(nil, denyCall),
-		makeMsg(strPtr("skipped no")),
+		makeMsg(new("skipped no")),
 	))
 	defer rt.Close(ctx)
 
@@ -455,7 +456,7 @@ func TestPermissionModeAskForwardsAndHonorsAllowAndDeny(t *testing.T) {
 	if req2.RequestID != "perm-2" {
 		t.Fatalf("unexpected perm 2: %+v", req2)
 	}
-	if err := sess.RespondPermission(ctx, "perm-2", oar.Deny(strPtr("user declined"))); err != nil {
+	if err := sess.RespondPermission(ctx, "perm-2", oar.Deny(new("user declined"))); err != nil {
 		t.Fatalf("deny perm-2: %v", err)
 	}
 	rest2 := collectUntil(t, rx, isTurnFinished)
@@ -487,7 +488,7 @@ func TestSteerInterruptsRemainingQueuedToolCalls(t *testing.T) {
 			ai.ToolCall{ID: "c1", Name: "bash", Arguments: string(bashArgs)},
 			ai.ToolCall{ID: "c2", Name: "write", Arguments: `{"path":"skipped.txt","content":"should not run"}`},
 		),
-		makeMsg(strPtr("steered ok")),
+		makeMsg(new("steered ok")),
 	)
 
 	rt := runtime.NewVibeValleyRuntime(nil, t.TempDir()).WithClient(client)
@@ -557,8 +558,8 @@ func TestSubagentEventsForwardThroughOarSession(t *testing.T) {
 	}
 	rt := runtime.NewVibeValleyRuntime(nil, t.TempDir()).WithClient(newAnswers(
 		makeMsg(nil, spawnCall),
-		makeMsg(strPtr("child checked")),
-		makeMsg(strPtr("parent complete")),
+		makeMsg(new("child checked")),
+		makeMsg(new("parent complete")),
 	))
 	defer rt.Close(ctx)
 
@@ -606,11 +607,11 @@ func TestVibeValleyRuntimeSupportsManualCompact(t *testing.T) {
 	ctx := context.Background()
 	work := t.TempDir()
 	rt := runtime.NewVibeValleyRuntime(nil, t.TempDir()).WithClient(newAnswers(
-		makeMsg(strPtr("turn one")),
-		makeMsg(strPtr("turn two")),
-		makeMsg(strPtr("turn three")),
-		makeMsg(strPtr("## Goal\ncompacted summary")),
-		makeMsg(strPtr("turn four")),
+		makeMsg(new("turn one")),
+		makeMsg(new("turn two")),
+		makeMsg(new("turn three")),
+		makeMsg(new("## Goal\ncompacted summary")),
+		makeMsg(new("turn four")),
 	))
 	defer rt.Close(ctx)
 

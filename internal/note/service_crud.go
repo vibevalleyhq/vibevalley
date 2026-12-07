@@ -82,7 +82,7 @@ func (m *NoteManager) Create(ctx context.Context, maker Maker, req protocol.Note
 		return protocol.Note{}, err
 	}
 	if !inTree {
-		if err := m.Storage.SetManifestInTree(string(id), ty, title, boolPtr(false)); err != nil {
+		if err := m.Storage.SetManifestInTree(string(id), ty, title, new(false)); err != nil {
 			_ = m.Storage.DeleteDirectory(string(id))
 			return protocol.Note{}, err
 		}
@@ -193,7 +193,7 @@ func (m *NoteManager) VersionWithMeta(ctx context.Context, maker Maker, req prot
 			}},
 			Origin:   &origin,
 			Summary:  req.Note,
-			Announce: boolPtr(false),
+			Announce: new(false),
 		}, meta); err != nil {
 			return protocol.Note{}, err
 		}

@@ -133,8 +133,8 @@ func (p ParsedFileURL) ShortDir() string {
 	shortened := parent
 	if home := os.Getenv("HOME"); home != "" {
 		homeNorm := strings.ReplaceAll(home, "\\", "/")
-		if strings.HasPrefix(parent, homeNorm) {
-			rest := strings.TrimPrefix(parent, homeNorm)
+		if after, ok := strings.CutPrefix(parent, homeNorm); ok {
+			rest := after
 			if rest == "" {
 				shortened = "~"
 			} else if strings.HasPrefix(rest, "/") {

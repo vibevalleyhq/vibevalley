@@ -63,7 +63,7 @@ func FreeStation(plays *map[string]protocol.SessionPlay, sessions []*protocol.Se
 	if prefer != nil && *prefer >= 0 && *prefer < maxSt && !taken[*prefer] {
 		return *prefer
 	}
-	for i := int64(0); i < maxSt; i++ {
+	for i := range maxSt {
 		if !taken[i] {
 			return i
 		}

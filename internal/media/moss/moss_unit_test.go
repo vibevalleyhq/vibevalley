@@ -41,12 +41,12 @@ func assertJSONEqual(t *testing.T, gotRaw, wantRaw string) {
 }
 
 type jsonNode struct {
-	kind   byte // 'n', 'b', 's', 'd', 'a', 'o'
-	boolV  bool
-	strV   string
-	numV   string
-	arrV   []jsonNode
-	objV   map[string]jsonNode
+	kind  byte // 'n', 'b', 's', 'd', 'a', 'o'
+	boolV bool
+	strV  string
+	numV  string
+	arrV  []jsonNode
+	objV  map[string]jsonNode
 }
 
 func parseJSONNode(data []byte) (jsonNode, error) {
@@ -368,7 +368,7 @@ func buildTestOpusWasm() []byte {
 		0x6a,       // i32.add
 		0x24, 0x00, // global.set 0
 		0x20, 0x01, // local.get 1
-		0x0b,       // end
+		0x0b, // end
 	}
 	// Func 1 (free): no-op
 	func1 := []byte{0, 0x0b}
@@ -387,7 +387,7 @@ func buildTestOpusWasm() []byte {
 		0x6a,       // i32.add
 		0x20, 0x00, // local.get $inPtr
 		0x20, 0x04, // local.get $i
-		0x6a,       // i32.add
+		0x6a,             // i32.add
 		0x2d, 0x00, 0x00, // i32.load8_u
 		0x41, 0xda, 0x00, // i32.const 0x5A (signed LEB128: 90 = 0x5a -> 0xda 0x00)
 		0x73,             // i32.xor
@@ -400,7 +400,7 @@ func buildTestOpusWasm() []byte {
 		0x0b,       // end loop
 		0x0b,       // end block
 		0x20, 0x01, // local.get $inLen
-		0x0b,       // end func
+		0x0b, // end func
 	}
 
 	var code []byte

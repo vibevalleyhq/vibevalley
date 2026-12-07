@@ -112,7 +112,7 @@ func NewConvolutionEngine(impulse []float32, blockSize int) *ConvolutionEngine {
 	}
 
 	padded := make([]float32, fftSize)
-	for p := 0; p < partitions; p++ {
+	for p := range partitions {
 		clear(padded)
 		start := p * blockSize
 		end := min(len(impulse), start+blockSize)
@@ -129,10 +129,10 @@ func NewConvolutionEngine(impulse []float32, blockSize int) *ConvolutionEngine {
 
 func packBinsIntoTiled(bins []Complex32, blockSize, tileCount, tilePartStride int, tiledOut [][4]float32, partition int) {
 	pOff := partition * 2
-	for t := 0; t < tileCount; t++ {
+	for t := range tileCount {
 		kBase := t * 4
 		var re, im [4]float32
-		for lane := 0; lane < 4; lane++ {
+		for lane := range 4 {
 			k := kBase + lane
 			if k > 0 && k < blockSize {
 				re[lane] = bins[k].Re
@@ -162,7 +162,7 @@ func (e *ConvolutionEngine) ProcessRaw(srcBase []float32, isSilent bool, count i
 		total := e.accumCount + count
 		if total >= e.blockSize {
 			blocks := total / e.blockSize
-			for b := 0; b < blocks; b++ {
+			for range blocks {
 				e.histNonZero[e.newestSlot] = false
 				e.newestSlot++
 				if e.newestSlot == e.partitions {
@@ -323,7 +323,7 @@ func (e *ConvolutionEngine) runBlockMAC(activeCount int) {
 	for t := 0; t < e.tileCount; t++ {
 		tileOff := t * e.tilePartStride
 		var accRP, accRN, accI [4]float32
-		for a := 0; a < activeCount; a++ {
+		for a := range activeCount {
 			hIdx := tileOff + e.activeHPart[a]
 			xIdx := tileOff + e.activeXPart[a]
 			hr := e.hTiled[hIdx]

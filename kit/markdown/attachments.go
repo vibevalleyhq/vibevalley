@@ -256,11 +256,11 @@ func extractImageDest(inner string) (string, bool) {
 		return "", false
 	}
 	if rest, ok := strings.CutPrefix(trimmed, "<"); ok {
-		closeIdx := strings.IndexByte(rest, '>')
-		if closeIdx < 0 {
+		before, _, ok := strings.Cut(rest, ">")
+		if !ok {
 			return "", false
 		}
-		dest := strings.TrimSpace(rest[:closeIdx])
+		dest := strings.TrimSpace(before)
 		if dest == "" {
 			return "", false
 		}
@@ -617,7 +617,7 @@ func SplitPrefixImages(text, prefix string) []ImageSegment {
 		out = append(out, ImageSegment{Kind: SegmentImages, Images: []ImageRef{img}})
 	}
 
-	for _, rawLine := range strings.Split(text, "\n") {
+	for rawLine := range strings.SplitSeq(text, "\n") {
 		line := strings.TrimSuffix(rawLine, "\r")
 		if inFence {
 			mdLines = append(mdLines, line)

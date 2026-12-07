@@ -33,7 +33,7 @@ func ExportSVG(doc *BoardDoc, dark bool) string {
 	writeSVGGrid(&out, doc.Meta.Grid, bounds, colors)
 
 	arrowLabelPositions := ResolveArrowLabelPositions(doc, lookup)
-	for pass := 0; pass < 7; pass++ {
+	for pass := range 7 {
 		for i := range doc.Elements {
 			el := &doc.Elements[i]
 			if !matchesRenderPass(el.Kind, pass) {
@@ -271,10 +271,7 @@ func writeSVGTimeline(out *strings.Builder, k *TimelineElement, colors *svgColor
 		d, colors.page)
 	fmt.Fprintf(out, `<path d="%s" fill="none" stroke="url(#wb-tl-grad)" stroke-width="11.5" stroke-linecap="round" stroke-linejoin="round"/>`+"\n", d)
 
-	total := len(k.Milestones)
-	if total < 1 {
-		total = 1
-	}
+	total := max(len(k.Milestones), 1)
 	for idx, m := range k.Milestones {
 		var pt Point2
 		if m.Pos != nil {
@@ -715,17 +712,17 @@ func writeNestedSVG(out *strings.Builder, x, y, w, h float64, raw string) {
 
 func extractAttr(tag, name string) string {
 	needleDQ := name + `="`
-	if idx := strings.Index(tag, needleDQ); idx >= 0 {
-		rest := tag[idx+len(needleDQ):]
-		if end := strings.IndexByte(rest, '"'); end >= 0 {
-			return rest[:end]
+	if _, after, ok := strings.Cut(tag, needleDQ); ok {
+		rest := after
+		if before, _, ok := strings.Cut(rest, "\""); ok {
+			return before
 		}
 	}
 	needleSQ := name + `='`
-	if idx := strings.Index(tag, needleSQ); idx >= 0 {
-		rest := tag[idx+len(needleSQ):]
-		if end := strings.IndexByte(rest, '\''); end >= 0 {
-			return rest[:end]
+	if _, after, ok := strings.Cut(tag, needleSQ); ok {
+		rest := after
+		if before, _, ok := strings.Cut(rest, "'"); ok {
+			return before
 		}
 	}
 	return ""

@@ -91,7 +91,7 @@ func EncodeQR(text string, border int) (protocol.QrMatrix, error) {
 
 	bestPenalty := ^uint32(0)
 	var bestModules []bool
-	for mask := uint8(0); mask < 8; mask++ {
+	for mask := range uint8(8) {
 		trial := make([]bool, len(base))
 		copy(trial, base)
 		qrApplyMask(dim, mask, trial, isFunc)
@@ -110,13 +110,13 @@ func EncodeQR(text string, border int) (protocol.QrMatrix, error) {
 		rows = append(rows, blank)
 	}
 	var row strings.Builder
-	for y := 0; y < dim; y++ {
+	for y := range dim {
 		row.Reset()
 		row.Grow(size)
 		for i := 0; i < border; i++ {
 			row.WriteByte('0')
 		}
-		for x := 0; x < dim; x++ {
+		for x := range dim {
 			if bestModules[y*dim+x] {
 				row.WriteByte('1')
 			} else {
@@ -207,7 +207,7 @@ func qrEncodeByteStream(bytes []byte, version, dataCW int) []byte {
 	out := make([]byte, 0, dataCW)
 	for i := 0; i+8 <= len(bits); i += 8 {
 		var b byte
-		for j := 0; j < 8; j++ {
+		for j := range 8 {
 			b = (b << 1) | bits[i+j]
 		}
 		out = append(out, b)
@@ -221,7 +221,7 @@ func qrEncodeByteStream(bytes []byte, version, dataCW int) []byte {
 
 func qrGFMul(a, b byte) byte {
 	var res byte
-	for i := 0; i < 8; i++ {
+	for range 8 {
 		if (b & 1) != 0 {
 			res ^= a
 		}
@@ -239,8 +239,8 @@ func qrRSDivisor(degree int) []byte {
 	poly := make([]byte, degree)
 	poly[degree-1] = 1
 	root := byte(1)
-	for i := 0; i < degree; i++ {
-		for j := 0; j < degree; j++ {
+	for range degree {
+		for j := range degree {
 			poly[j] = qrGFMul(poly[j], root)
 			if j+1 < degree {
 				poly[j] ^= poly[j+1]
@@ -272,7 +272,7 @@ func qrInterleaveWithEC(data []byte, totalCW, ecLen, numBlocks int) []byte {
 	dataBlocks := make([][]byte, 0, numBlocks)
 	ecBlocks := make([][]byte, 0, numBlocks)
 	offset := 0
-	for i := 0; i < numBlocks; i++ {
+	for i := range numBlocks {
 		length := shortDataLen
 		if i >= numShort {
 			length++
@@ -291,7 +291,7 @@ func qrInterleaveWithEC(data []byte, totalCW, ecLen, numBlocks int) []byte {
 			}
 		}
 	}
-	for col := 0; col < ecLen; col++ {
+	for col := range ecLen {
 		for _, ec := range ecBlocks {
 			out = append(out, ec[col])
 		}
@@ -336,7 +336,7 @@ func qrDrawAlignment(dim, cx, cy int, modules, isFunc []bool) {
 }
 
 func qrDrawFunctionPatterns(version, dim int, modules, isFunc []bool) {
-	for i := 0; i < dim; i++ {
+	for i := range dim {
 		qrSetFunc(dim, 6, i, i%2 == 0, modules, isFunc)
 		qrSetFunc(dim, i, 6, i%2 == 0, modules, isFunc)
 	}
@@ -370,7 +370,7 @@ func qrDrawFormatBitsReserved(dim int, modules, isFunc []bool) {
 	for i := 9; i < 15; i++ {
 		qrSetFunc(dim, 14-i, 8, false, modules, isFunc)
 	}
-	for i := 0; i < 8; i++ {
+	for i := range 8 {
 		qrSetFunc(dim, dim-1-i, 8, false, modules, isFunc)
 	}
 	for i := 8; i < 15; i++ {
@@ -383,7 +383,7 @@ func qrDrawFormatBits(dim int, mask uint8, modules []bool) {
 	// Error correction level L = 0b01.
 	data := (uint32(0b01) << 3) | uint32(mask)
 	rem := data
-	for i := 0; i < 10; i++ {
+	for range 10 {
 		rem = (rem << 1) ^ ((rem >> 9) * 0x537)
 	}
 	bits := ((data << 10) | rem) ^ 0x5412
@@ -398,7 +398,7 @@ func qrDrawFormatBits(dim int, mask uint8, modules []bool) {
 	for i := 9; i < 15; i++ {
 		modules[8*dim+(14-i)] = bit(uint(i))
 	}
-	for i := 0; i < 8; i++ {
+	for i := range 8 {
 		modules[8*dim+(dim-1-i)] = bit(uint(i))
 	}
 	for i := 8; i < 15; i++ {
@@ -409,11 +409,11 @@ func qrDrawFormatBits(dim int, mask uint8, modules []bool) {
 
 func qrDrawVersionBits(version, dim int, modules, isFunc []bool) {
 	rem := uint32(version)
-	for i := 0; i < 12; i++ {
+	for range 12 {
 		rem = (rem << 1) ^ ((rem >> 11) * 0x1F25)
 	}
 	bits := (uint32(version) << 12) | rem
-	for i := 0; i < 18; i++ {
+	for i := range 18 {
 		dark := ((bits >> uint(i)) & 1) != 0
 		a := dim - 11 + (i % 3)
 		b := i / 3
@@ -431,12 +431,12 @@ func qrDrawCodewords(dim int, codewords []byte, modules, isFunc []bool) {
 		if right == 6 {
 			right--
 		}
-		for step := 0; step < dim; step++ {
+		for step := range dim {
 			y := step
 			if upward {
 				y = dim - 1 - step
 			}
-			for dx := 0; dx < 2; dx++ {
+			for dx := range 2 {
 				x := right - dx
 				idx := y*dim + x
 				if !isFunc[idx] && bitIdx < totalBits {
@@ -452,8 +452,8 @@ func qrDrawCodewords(dim int, codewords []byte, modules, isFunc []bool) {
 }
 
 func qrApplyMask(dim int, mask uint8, modules, isFunc []bool) {
-	for y := 0; y < dim; y++ {
-		for x := 0; x < dim; x++ {
+	for y := range dim {
+		for x := range dim {
 			idx := y*dim + x
 			if isFunc[idx] {
 				continue
@@ -488,12 +488,12 @@ func qrPenaltyScore(dim int, modules []bool) uint32 {
 	var score uint32
 	dimU := uint32(dim)
 	// Rule 1 & Rule 3 along rows and columns.
-	for dir := 0; dir < 2; dir++ {
-		for a := 0; a < dim; a++ {
+	for dir := range 2 {
+		for a := range dim {
 			runColor := false
 			var runLen uint32
 			var hist [7]uint32
-			for b := 0; b < dim; b++ {
+			for b := range dim {
 				var c bool
 				if dir == 0 {
 					c = modules[a*dim+b]

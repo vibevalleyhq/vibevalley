@@ -98,10 +98,10 @@ func (m *Media) upload(ctx context.Context, id string, input MediaInputReference
 
 	remoteID, uploaded, verr := m.moss.Upload(ctx, account.Key, f, input.Size, filename, string(input.Kind), stop)
 	var (
-		state     RemoteState
-		storedID  *string
-		retFile   string
-		retOut    Outcome
+		state    RemoteState
+		storedID *string
+		retFile  string
+		retOut   Outcome
 	)
 	if verr != nil {
 		if verr.Unknown() {

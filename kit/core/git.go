@@ -105,7 +105,7 @@ func ParsePorcelainV2Z(output []byte) (GitStatus, error) {
 			case "branch.upstream":
 				st.Upstream = val
 			case "branch.ab":
-				for _, p := range strings.Split(val, " ") {
+				for p := range strings.SplitSeq(val, " ") {
 					if after, ok := strings.CutPrefix(p, "+"); ok {
 						if n, err := strconv.Atoi(after); err == nil {
 							st.Ahead = n

@@ -53,7 +53,7 @@ func (m MonoMeasurer) Width(text string, size float64, style TextStyle) float64 
 
 func unpackMetrics(packed string) [95]uint16 {
 	var out [95]uint16
-	for i := 0; i < 95; i++ {
+	for i := range 95 {
 		if i*2+2 <= len(packed) {
 			v, _ := strconv.ParseUint(packed[i*2:i*2+2], 36, 16)
 			out[i] = uint16(v)

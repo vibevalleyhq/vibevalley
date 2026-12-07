@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"strings"
 
@@ -89,8 +90,7 @@ func mapMcpInstallError(err error) *protocol.ApiError {
 	if err == nil {
 		return nil
 	}
-	var mie *oar.McpInstallError
-	if errors.As(err, &mie) {
+	if mie, ok := errors.AsType[*oar.McpInstallError](err); ok {
 		switch mie.Kind {
 		case oar.McpErrInvalidServerName, oar.McpErrUnsupportedTransport:
 			return protocol.NewApiError(protocol.BizCodeInvalidInput, mie.Error())
@@ -123,18 +123,14 @@ func mapHostMcpServer(server oar.HostMcpServer) protocol.McpServerEntry {
 		}
 		if len(server.Transport.Env) > 0 {
 			entry.Env = make(map[string]string, len(server.Transport.Env))
-			for k, v := range server.Transport.Env {
-				entry.Env[k] = v
-			}
+			maps.Copy(entry.Env, server.Transport.Env)
 		}
 	default:
 		url := server.Transport.URL
 		entry.Url = &url
 		if len(server.Transport.Headers) > 0 {
 			entry.Headers = make(map[string]string, len(server.Transport.Headers))
-			for k, v := range server.Transport.Headers {
-				entry.Headers[k] = v
-			}
+			maps.Copy(entry.Headers, server.Transport.Headers)
 		}
 	}
 	return entry
@@ -156,9 +152,7 @@ func buildHostMcpConfig(input protocol.McpServerSaveInput) (oar.HostMcpConfig, *
 			return oar.HostMcpConfig{}, protocol.NewApiError(protocol.BizCodeInvalidInput, "stdio command must not be empty")
 		}
 		env := make(map[string]string, len(input.Env))
-		for k, v := range input.Env {
-			env[k] = v
-		}
+		maps.Copy(env, input.Env)
 		transport = oar.HostMcpTransport{
 			Type:    oar.HostTransportStdio,
 			Command: cmd,
@@ -174,9 +168,7 @@ func buildHostMcpConfig(input protocol.McpServerSaveInput) (oar.HostMcpConfig, *
 			return oar.HostMcpConfig{}, protocol.NewApiError(protocol.BizCodeInvalidInput, "streamableHttp url must not be empty")
 		}
 		headers := make(map[string]string, len(input.Headers))
-		for k, v := range input.Headers {
-			headers[k] = v
-		}
+		maps.Copy(headers, input.Headers)
 		transport = oar.HostMcpTransport{
 			Type:      oar.HostTransportStreamableHTTP,
 			URL:       url,

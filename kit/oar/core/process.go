@@ -290,10 +290,7 @@ func readPipeBounded(r io.Reader, maxBytes int) pipeResult {
 			if maxBytes >= 0 {
 				rem := maxBytes - buf.Len()
 				if rem > 0 {
-					take := n
-					if take > rem {
-						take = rem
-					}
+					take := min(n, rem)
 					buf.Write(chunk[:take])
 				}
 				if n > rem {
@@ -458,7 +455,7 @@ func ProbeInstallationWith(ctx context.Context, name string, login *LoginCheck) 
 		}
 	}
 	var version *string
-	for _, line := range strings.Split(out, "\n") {
+	for line := range strings.SplitSeq(out, "\n") {
 		if trimmed := strings.TrimSpace(line); trimmed != "" {
 			v := trimmed
 			version = &v

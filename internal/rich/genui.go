@@ -303,7 +303,7 @@ func VvGenUi(p components.Palette, props VvGenUiProps) myui.Element {
 				if len(resolved.Diagnostics) > 0 {
 					limit := min(len(resolved.Diagnostics), 3)
 					parts := make([]string, limit)
-					for i := 0; i < limit; i++ {
+					for i := range limit {
 						d := resolved.Diagnostics[i]
 						parts[i] = fmt.Sprintf("%s.%s: %s", d.NodeID, d.Field, d.Error.Error())
 					}

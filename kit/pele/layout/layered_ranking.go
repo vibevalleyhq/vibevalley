@@ -11,7 +11,7 @@ func Orient(nodes []LNode, edges []LEdge) {
 			start[e.Tail+1]++
 		}
 	}
-	for i := 0; i < n; i++ {
+	for i := range n {
 		start[i+1] += start[i]
 	}
 	out := make([]int, start[n])
@@ -29,7 +29,7 @@ func Orient(nodes []LNode, edges []LEdge) {
 	cursor := make([]int, n)
 	copy(cursor, start[:n])
 	stack := make([]int, 0)
-	for root := 0; root < n; root++ {
+	for root := range n {
 		if state[root] != 0 {
 			continue
 		}
@@ -72,15 +72,12 @@ func Rank(nodes []LNode, edges []LEdge, step int32) {
 		}
 		from[i] = a
 		to[i] = b
-		ml := e.MinLen
-		if ml < 1 {
-			ml = 1
-		}
+		ml := max(e.MinLen, 1)
 		length[i] = ml * step
 		outStart[a+1]++
 		inStart[b+1]++
 	}
-	for i := 0; i < n; i++ {
+	for i := range n {
 		outStart[i+1] += outStart[i]
 		inStart[i+1] += inStart[i]
 	}
@@ -90,7 +87,7 @@ func Rank(nodes []LNode, edges []LEdge, step int32) {
 	inf := make([]int, n)
 	copy(of, outStart[:n])
 	copy(inf, inStart[:n])
-	for i := 0; i < m; i++ {
+	for i := range m {
 		outE[of[from[i]]] = i
 		of[from[i]]++
 		inE[inf[to[i]]] = i
@@ -104,7 +101,7 @@ func Rank(nodes []LNode, edges []LEdge, step int32) {
 		}
 	}
 	indeg := make([]int, n)
-	for i := 0; i < n; i++ {
+	for i := range n {
 		indeg[i] = inStart[i+1] - inStart[i]
 	}
 	topo := make([]int, n)
@@ -133,7 +130,7 @@ func Rank(nodes []LNode, edges []LEdge, step int32) {
 	}
 
 	// Tighten loosely attached nodes toward the side with more incident edges.
-	for pass := 0; pass < 8; pass++ {
+	for range 8 {
 		changed := false
 		for qi := count - 1; qi >= 0; qi-- {
 			v := topo[qi]

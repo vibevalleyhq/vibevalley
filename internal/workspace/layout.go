@@ -555,7 +555,7 @@ func (l *Layout) CompanionCycle(step int) {
 		return
 	}
 	n := len(s.Companions)
-	next := ((s.ActiveCompanion + step) % n + n) % n
+	next := ((s.ActiveCompanion+step)%n + n) % n
 	s.ActiveCompanion = next
 	l.Focus = FocusCompanion
 }

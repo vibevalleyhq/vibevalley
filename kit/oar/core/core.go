@@ -1555,10 +1555,7 @@ func (s *CoreSession) SubscribeRecords(after *uint64) <-chan VoyageRecord {
 			}
 		}
 	}
-	capSize := RecordSubscriberCapacity
-	if len(history)+RecordSubscriberCapacity > capSize {
-		capSize = len(history) + RecordSubscriberCapacity
-	}
+	capSize := max(len(history)+RecordSubscriberCapacity, RecordSubscriberCapacity)
 	ch := make(chan VoyageRecord, capSize)
 	for _, rec := range history {
 		ch <- rec
@@ -1748,10 +1745,7 @@ func FileAsText(cwd, path string, lines *LineRange) (string, error) {
 	}
 	var excerpt []string
 	if skip < len(allLines) {
-		end := skip + take
-		if end > len(allLines) {
-			end = len(allLines)
-		}
+		end := min(skip+take, len(allLines))
 		excerpt = allLines[skip:end]
 	}
 	return fmt.Sprintf("File: %s (lines %d-%d)\n```\n%s\n```", full, lines.From, lines.To, strings.Join(excerpt, "\n")), nil

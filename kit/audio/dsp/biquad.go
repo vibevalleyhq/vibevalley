@@ -393,7 +393,7 @@ func (n *BiquadNode) ProcessBlock(
 		b0, b1, b2 := coeffs.B0, coeffs.B1, coeffs.B2
 		na1, na2 := -coeffs.A1, -coeffs.A2
 
-		for c := 0; c < inChannels; c++ {
+		for c := range inChannels {
 			var st BiquadState
 			switch c {
 			case 0:
@@ -407,7 +407,7 @@ func (n *BiquadNode) ProcessBlock(
 			dst := outBase[c*outStride : c*outStride+count]
 			if !isSilent && inBase != nil {
 				src := inBase[c*inStride : c*inStride+count]
-				for i := 0; i < count; i++ {
+				for i := range count {
 					x0 := float64(src[i])
 					ff := math.FMA(b0, x0, math.FMA(b1, x1, b2*x2))
 					y0 := math.FMA(na1, y1, math.FMA(na2, y2, ff))
@@ -418,7 +418,7 @@ func (n *BiquadNode) ProcessBlock(
 					dst[i] = float32(y0)
 				}
 			} else {
-				for i := 0; i < count; i++ {
+				for i := range count {
 					ff := math.FMA(b1, x1, b2*x2)
 					y0 := math.FMA(na1, y1, math.FMA(na2, y2, ff))
 					x2 = x1
@@ -479,7 +479,7 @@ func (n *BiquadNode) ProcessBlock(
 		const minFreq = 1e-6
 		maxFreq := (sampleRate * 0.5) * 0.9999
 		twoPiOverSR := 2.0 * math.Pi / sampleRate
-		for i := 0; i < count; i++ {
+		for i := range count {
 			baseF := cf
 			if !okF {
 				baseF = float64(n.frScratch[i])
@@ -515,7 +515,7 @@ func (n *BiquadNode) ProcessBlock(
 			x1, x2, y1, y2 := n.s0.X1, n.s0.X2, n.s0.Y1, n.s0.Y2
 			switch ftype {
 			case BiquadLowpass:
-				for i := 0; i < count; i++ {
+				for i := range count {
 					cosw0 := n.cosBuf[i]
 					alpha := n.sinBuf[i] * inv2Q
 					invA0 := 1.0 / (1.0 + alpha)
@@ -530,7 +530,7 @@ func (n *BiquadNode) ProcessBlock(
 					outBase[i] = float32(y0)
 				}
 			case BiquadBandpass:
-				for i := 0; i < count; i++ {
+				for i := range count {
 					cosw0 := n.cosBuf[i]
 					alpha := n.sinBuf[i] * inv2Q
 					invA0 := 1.0 / (1.0 + alpha)
@@ -544,7 +544,7 @@ func (n *BiquadNode) ProcessBlock(
 					outBase[i] = float32(y0)
 				}
 			default:
-				for i := 0; i < count; i++ {
+				for i := range count {
 					c := ComputeBiquadPrecomputed(ftype, n.cosBuf[i], n.sinBuf[i], inv2Q, amp, sqrtA2)
 					x0 := float64(inBase[i])
 					ff := math.FMA(c.B0, x0, math.FMA(c.B1, x1, c.B2*x2))
@@ -556,14 +556,14 @@ func (n *BiquadNode) ProcessBlock(
 			n.s0 = BiquadState{X1: x1, X2: x2, Y1: y1, Y2: y2}
 		} else if inChannels == 1 {
 			st0 := n.s0
-			for i := 0; i < count; i++ {
+			for i := range count {
 				c := ComputeBiquadPrecomputed(ftype, n.cosBuf[i], n.sinBuf[i], inv2Q, amp, sqrtA2)
 				outBase[i] = float32(st0.Process(0.0, c))
 			}
 			n.s0 = st0
 		} else if inChannels == 2 {
 			st0, st1 := n.s0, n.s1
-			for i := 0; i < count; i++ {
+			for i := range count {
 				c := ComputeBiquadPrecomputed(ftype, n.cosBuf[i], n.sinBuf[i], inv2Q, amp, sqrtA2)
 				var x0, x1 float64
 				if !isSilent && inBase != nil {
@@ -575,7 +575,7 @@ func (n *BiquadNode) ProcessBlock(
 			}
 			n.s0, n.s1 = st0, st1
 		} else {
-			for i := 0; i < count; i++ {
+			for i := range count {
 				c := ComputeBiquadPrecomputed(ftype, n.cosBuf[i], n.sinBuf[i], inv2Q, amp, sqrtA2)
 				var x0, x1 float64
 				if !isSilent && inBase != nil {
@@ -597,7 +597,7 @@ func (n *BiquadNode) ProcessBlock(
 	}
 
 	// General path: frequency/Q/gain/detune changing per sample
-	for i := 0; i < count; i++ {
+	for i := range count {
 		baseF := cf
 		if !okF {
 			baseF = float64(n.frScratch[i])

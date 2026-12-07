@@ -2,6 +2,7 @@ package protocol
 
 import (
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 	"unicode/utf8"
@@ -334,10 +335,8 @@ func ParseResourceUri(uri string) (ResourceUri, error) {
 		return ResourceUri{}, mkErr("query strings and userinfo are not allowed")
 	}
 	rawSegments := strings.Split(rest, "/")
-	for _, s := range rawSegments {
-		if s == "" {
-			return ResourceUri{}, mkErr("empty path segment")
-		}
+	if slices.Contains(rawSegments, "") {
+		return ResourceUri{}, mkErr("empty path segment")
 	}
 	head := rawSegments[0]
 	if strings.ContainsRune(head, '#') {
@@ -800,12 +799,7 @@ func (r ResourceUri) CanRead(caller ResourceCaller) bool {
 		case ResourceUriKindSession:
 			return r.ID == caller.SessionID
 		case ResourceUriKindChannel:
-			for _, c := range caller.AllowedChannels {
-				if c == r.ID {
-					return true
-				}
-			}
-			return false
+			return slices.Contains(caller.AllowedChannels, r.ID)
 		case ResourceUriKindAgent:
 			if r.AgentChild != nil && r.AgentChild.Kind == AgentChildKindMemory {
 				return caller.AgentID != nil && *caller.AgentID == r.ID
@@ -993,10 +987,8 @@ func ParseResourcePattern(pattern string) (ResourcePattern, error) {
 		return ResourcePattern{}, mkErr("empty pattern")
 	}
 	raw := strings.Split(rest, "/")
-	for _, s := range raw {
-		if s == "" {
-			return ResourcePattern{}, mkErr("empty pattern segment")
-		}
+	if slices.Contains(raw, "") {
+		return ResourcePattern{}, mkErr("empty pattern segment")
 	}
 	segments := make([]patternSeg, 0, len(raw))
 	for idx, seg := range raw {

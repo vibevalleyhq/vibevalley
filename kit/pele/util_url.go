@@ -191,8 +191,8 @@ func unwrapURL(url string, percent bool) (string, bool) {
 
 func extractSchemePrefix(s string) (string, bool) {
 	firstLine := s
-	if idx := strings.IndexByte(s, '\n'); idx >= 0 {
-		firstLine = s[:idx]
+	if before, _, ok := strings.Cut(s, "\n"); ok {
+		firstLine = before
 	}
 	best := -1
 	for i := 1; i < len(firstLine); i++ {
@@ -219,7 +219,7 @@ func extractSchemePrefix(s string) (string, bool) {
 }
 
 func isInvalidProtocol(protocol string) bool {
-	for _, line := range strings.Split(protocol, "\n") {
+	for line := range strings.SplitSeq(protocol, "\n") {
 		rest := strings.TrimLeftFunc(line, func(c rune) bool {
 			return !IsWord(c)
 		})
@@ -258,8 +258,8 @@ func normalizeHTTPURL(raw string) (string, bool) {
 	tail := afterSlashes[authEnd:]
 	hostPart := authority
 	portPart := ""
-	if idx := strings.LastIndexByte(authority, ':'); idx >= 0 {
-		p := authority[idx+1:]
+	if before, after, ok := strings.CutLast(authority, ":"); ok {
+		p := after
 		allDigits := len(p) > 0
 		for i := 0; i < len(p); i++ {
 			if p[i] < '0' || p[i] > '9' {
@@ -268,10 +268,10 @@ func normalizeHTTPURL(raw string) (string, bool) {
 			}
 		}
 		if allDigits {
-			hostPart = authority[:idx]
+			hostPart = before
 			portPart = p
 		} else if p == "" {
-			hostPart = authority[:idx]
+			hostPart = before
 		}
 	}
 	if hostPart == "" {

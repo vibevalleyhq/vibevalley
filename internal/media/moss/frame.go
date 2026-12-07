@@ -161,7 +161,7 @@ func DecodeMLD1Packet(data []byte) ([][]byte, error) {
 	}
 	lengths := make([]int, count)
 	expectedPayload := 0
-	for i := 0; i < count; i++ {
+	for i := range count {
 		off := 6 + i*2
 		n := int(binary.LittleEndian.Uint16(data[off : off+2]))
 		if n == 0 {

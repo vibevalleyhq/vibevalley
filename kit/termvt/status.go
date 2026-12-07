@@ -182,12 +182,12 @@ func CoalesceTermEvents(events []TermEvent) []TermEvent {
 
 // FirstCommandToken returns the first non-wrapper executable basename of cmd.
 func FirstCommandToken(cmd string) string {
-	for _, tok := range strings.Fields(cmd) {
+	for tok := range strings.FieldsSeq(cmd) {
 		if strings.Contains(tok, "=") || tok == "sudo" || tok == "env" || tok == "npx" {
 			continue
 		}
-		if idx := strings.LastIndexByte(tok, '/'); idx >= 0 {
-			return tok[idx+1:]
+		if _, after, ok := strings.CutLast(tok, "/"); ok {
+			return after
 		}
 		return tok
 	}
@@ -242,8 +242,8 @@ func matchesInlineCLI(line, cli string) bool {
 		return true
 	}
 	for _, prefix := range []string{"% ", "$ ", "❯ ", "➜ "} {
-		if pos := strings.Index(line, prefix); pos >= 0 {
-			rest := line[pos+len(prefix):]
+		if _, after, ok := strings.Cut(line, prefix); ok {
+			rest := after
 			if rest == cli || (strings.HasPrefix(rest, cli) && len(rest) > len(cli) && isASCIIWhitespace(rest[len(cli)])) {
 				return true
 			}

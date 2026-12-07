@@ -164,3 +164,48 @@ func DecodeBoundary() map[string]any { //ward:allow map-any
 		t.Fatalf("unexpected empty doctor report: %+v", doc)
 	}
 }
+
+func TestWardModernizeCatchesLegacyAndDeprecatedAPIs(t *testing.T) {
+	dir := t.TempDir()
+	writeTestFile(t, dir, "go.mod", "module example.com/modtest\n\ngo 1.27\n")
+	writeTestFile(t, dir, "kit/legacy/legacy.go", `package legacy
+
+// OldHelper is obsolete.
+//
+// Deprecated: Use NewHelper instead.
+func OldHelper() int { return 1 }
+
+func NewHelper() int { return 2 }
+`)
+	writeTestFile(t, dir, "kit/caller/caller.go", `package caller
+
+import "example.com/modtest/kit/legacy"
+
+func Use(x interface{}) int {
+	total := 0
+	for i := 0; i < 3; i++ {
+		total += legacy.OldHelper()
+	}
+	_ = x
+	return total
+}
+`)
+
+	report, err := RunModernize(dir, []string{"./kit/..."})
+	if err != nil {
+		t.Fatalf("RunModernize failed: %v", err)
+	}
+	rules := map[string]int{}
+	for _, f := range report.Findings {
+		rules[f.Rule]++
+	}
+	if rules["modernize/any"] == 0 {
+		t.Fatalf("expected modernize/any finding, got %+v", report.Findings)
+	}
+	if rules["modernize/rangeint"] == 0 {
+		t.Fatalf("expected modernize/rangeint finding, got %+v", report.Findings)
+	}
+	if rules["modernize/deprecated"] == 0 {
+		t.Fatalf("expected modernize/deprecated finding, got %+v", report.Findings)
+	}
+}

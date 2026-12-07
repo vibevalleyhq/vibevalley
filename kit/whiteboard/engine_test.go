@@ -315,7 +315,7 @@ func TestOpsCascadeDeleteBoundArrowsAndHistoryCap(t *testing.T) {
 		Kind:     CmdCreateElements,
 		Elements: []ElementRecord{MakeStickyOrShape("item", 0, 0, ShapeRect, "Box", "", FillDefault)},
 	}, nil, false)
-	for i := 0; i < DefaultHistoryLimit+15; i++ {
+	for range DefaultHistoryLimit + 15 {
 		ApplyCommand(&doc2, &hist2, BoardCommand{
 			Kind:   CmdMoveElements,
 			Deltas: []MoveDelta{{ID: "item", Delta: NewVec2(2, 0)}},

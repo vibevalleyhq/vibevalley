@@ -91,11 +91,11 @@ func buildWorkshopDoc(copy *TemplateCopy) BoardDoc {
 	elements := []ElementRecord{
 		NewElementRecord("ws-title", &TextElement{
 			X: 56.0, Y: 26.0, W: 720.0, H: 44.0,
-			Variant: TextTitle, Label: boardTitle, Align: TextAlignLeft, FontSize: f32Ptr(26.0),
+			Variant: TextTitle, Label: boardTitle, Align: TextAlignLeft, FontSize: new(float32(26.0)),
 		}),
 		NewElementRecord("ws-sub", &TextElement{
 			X: 56.0, Y: 68.0, W: 360.0, H: 24.0,
-			Variant: TextSubtitle, Label: boardSub, Align: TextAlignLeft, FontSize: f32Ptr(14.0),
+			Variant: TextSubtitle, Label: boardSub, Align: TextAlignLeft, FontSize: new(float32(14.0)),
 		}),
 		NewElementRecord("ws-c-who", &ContainerElement{X: 56.0, Y: 136.0, W: 300.0, H: 244.0, Title: c1T, Fill: FillSide}),
 		NewElementRecord("ws-c-promise", &ContainerElement{X: 386.0, Y: 136.0, W: 300.0, H: 244.0, Title: c2T, Fill: FillSide}),
@@ -125,7 +125,7 @@ func buildWorkshopDoc(copy *TemplateCopy) BoardDoc {
 		elements = append(elements, tplStickyEl(fmt.Sprintf("ws-risk-%d", i+1), Rect2{X: 70.0 + col*140.0, Y: 442.0 + row*102.0, W: 128.0, H: 90.0}, label, FillBerry))
 	}
 
-	for i := 0; i < 3; i++ {
+	for i := range 3 {
 		rowY := 450.0 + float64(i)*70.0
 		tone := FillSide
 		if i == 2 {
@@ -152,7 +152,7 @@ func buildWorkshopDoc(copy *TemplateCopy) BoardDoc {
 	p2 := DefaultPresence()
 	p2.ID, p2.Name, p2.Color, p2.X, p2.Y, p2.Rev = "rosa", rosaName, PresenceBlue, 906.0, 388.0, 1
 	p3 := DefaultPresence()
-	p3.ID, p3.Name, p3.Color, p3.X, p3.Y, p3.Status, p3.Rev = "orchestrator", copy.OrchestratorLabel, PresenceCoral, 212.0, 658.0, strPtr(proposalNote), 1
+	p3.ID, p3.Name, p3.Color, p3.X, p3.Y, p3.Status, p3.Rev = "orchestrator", copy.OrchestratorLabel, PresenceCoral, 212.0, 658.0, new(proposalNote), 1
 
 	doc := DefaultBoardDoc()
 	doc.Meta = BoardMeta{Title: boardTitle, Grid: GridArchitectural}

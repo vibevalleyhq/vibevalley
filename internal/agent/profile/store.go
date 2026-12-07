@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"sort"
@@ -38,9 +39,7 @@ func (s *storedConfig) clone() storedConfig {
 		cp.Tags = append([]string(nil), a.Tags...)
 		if a.Env != nil {
 			cp.Env = make(map[string]string, len(a.Env))
-			for k, v := range a.Env {
-				cp.Env[k] = v
-			}
+			maps.Copy(cp.Env, a.Env)
 		}
 		agents[i] = cp
 	}
@@ -49,9 +48,7 @@ func (s *storedConfig) clone() storedConfig {
 		cp := v
 		if v.Env != nil {
 			cp.Env = make(map[string]string, len(v.Env))
-			for ek, ev := range v.Env {
-				cp.Env[ek] = ev
-			}
+			maps.Copy(cp.Env, v.Env)
 		}
 		settings[k] = cp
 	}
@@ -792,9 +789,7 @@ func (p *ProfileStore) Settings(runtimeID string) protocol.RuntimeSettings {
 	if cfg, ok := s.Settings[runtimeID]; ok {
 		cp := cfg
 		cp.Env = make(map[string]string, len(cfg.Env))
-		for k, v := range cfg.Env {
-			cp.Env[k] = v
-		}
+		maps.Copy(cp.Env, cfg.Env)
 		return cp
 	}
 	return DefaultSettings()

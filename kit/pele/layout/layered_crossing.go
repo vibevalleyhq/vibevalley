@@ -116,7 +116,7 @@ func reduceCrossings(g *layeredGraph, nodes []LNode) (int, int) {
 			}
 			return false
 		}
-		for v := 0; v < n; v++ {
+		for v := range n {
 			places[v] = 1
 			if byOffset(arriving, g.predStart[v], g.predStart[v+1], g.etd) {
 				for k := g.predStart[v] + 1; k < g.predStart[v+1]; k++ {
@@ -145,7 +145,7 @@ func reduceCrossings(g *layeredGraph, nodes []LNode) (int, int) {
 
 	countCrossings := func(order []int, pos []int32) int {
 		total := 0
-		for r := 0; r < maxRank; r++ {
+		for r := range maxRank {
 			var southLen int
 			if place != nil {
 				next := 0
@@ -239,7 +239,7 @@ func reduceCrossings(g *layeredGraph, nodes []LNode) (int, int) {
 	groupsLen := len(groupParent)
 	depth := make([]int, groupsLen)
 	if groupParent != nil {
-		for gr := 0; gr < groupsLen; gr++ {
+		for gr := range groupsLen {
 			p := int32(gr)
 			for p >= 0 {
 				depth[gr]++
@@ -436,7 +436,7 @@ func reduceCrossings(g *layeredGraph, nodes []LNode) (int, int) {
 		foundOrder := make([]int, len(initial))
 		copy(foundOrder, initial)
 		stale := 0
-		for i := 0; i < maxSweeps; i++ {
+		for i := range maxSweeps {
 			if stale >= 4 {
 				break
 			}
@@ -530,7 +530,7 @@ func reduceCrossings(g *layeredGraph, nodes []LNode) (int, int) {
 		copy(g.order, foundOrder)
 		if small && found > 0 {
 			settlePositions(g.pos, g.order)
-			for pass := 0; pass < 8; pass++ {
+			for range 8 {
 				improved := false
 				for r := 0; r <= maxRank; r++ {
 					if g.fixed[r] {

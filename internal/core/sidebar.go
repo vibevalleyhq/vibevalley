@@ -76,7 +76,7 @@ func isASCIIHexDigit(b byte) bool {
 // worktreeShortHash extracts an up-to-8-char hex short hash from a `worktree-agent-<hex6+>` branch or path segment.
 func worktreeShortHash(branchOrPath string) *string {
 	const prefix = "worktree-agent-"
-	for _, seg := range strings.Split(branchOrPath, "/") {
+	for seg := range strings.SplitSeq(branchOrPath, "/") {
 		if len(seg) >= len(prefix)+6 && strings.EqualFold(seg[:len(prefix)], prefix) {
 			rest := seg[len(prefix):]
 			hexLen := 0

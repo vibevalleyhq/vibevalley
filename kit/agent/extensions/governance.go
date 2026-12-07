@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"strings"
 
 	"vibevalley.dev/vibevalley/kit/agent/core"
@@ -50,9 +51,7 @@ func DefaultPermissions() Permissions {
 
 func (p Permissions) clone() Permissions {
 	overrides := make(map[string]Policy, len(p.Overrides))
-	for k, v := range p.Overrides {
-		overrides[k] = v
-	}
+	maps.Copy(overrides, p.Overrides)
 	return Permissions{
 		BuiltinDefault: p.BuiltinDefault,
 		MCPDefault:     p.MCPDefault,
@@ -426,7 +425,7 @@ func PermissionsForMode(mode string, base Permissions) Permissions {
 func sessionPermissionMode(r *durable.Read, conv string) (string, error) {
 	cur := conv
 	seen := make(map[string]struct{})
-	for i := 0; i < 8; i++ {
+	for range 8 {
 		if _, dup := seen[cur]; dup {
 			break
 		}

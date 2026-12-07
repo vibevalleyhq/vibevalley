@@ -368,7 +368,7 @@ func ApplyBaseRowPatchToAnnotation(ann *protocol.MediaAnnotation, patch BaseRowA
 		changed = true
 	}
 	if changed {
-		ann.UpdatedAt = int64Ptr(now)
+		ann.UpdatedAt = new(now)
 	}
 	return changed
 }
@@ -431,7 +431,7 @@ func ReconcileReviewChecklist(
 			changed := MutateDocAnnotationByID(blocks, entry.BlockID, entry.Annotation.ID, func(ann *protocol.MediaAnnotation) bool {
 				c := ApplyBaseRowPatchToAnnotation(ann, patch, now)
 				if ann.BaseRowId == nil || *ann.BaseRowId != rowID {
-					ann.BaseRowId = strPtr(rowID)
+					ann.BaseRowId = new(rowID)
 					c = true
 				}
 				return c
@@ -473,8 +473,8 @@ func ReconcileReviewChecklist(
 			}
 			if entry.Annotation.BaseRowId == nil || *entry.Annotation.BaseRowId != rowID {
 				updated := MutateDocAnnotationByID(blocks, entry.BlockID, entry.Annotation.ID, func(ann *protocol.MediaAnnotation) bool {
-					ann.BaseRowId = strPtr(rowID)
-					ann.UpdatedAt = int64Ptr(now)
+					ann.BaseRowId = new(rowID)
+					ann.UpdatedAt = new(now)
 					return true
 				})
 				if updated {

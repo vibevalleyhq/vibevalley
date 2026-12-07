@@ -151,10 +151,7 @@ func markReplacedByImpl(ctx context.Context, exec db.Executor, ids []string, rep
 	var affected int64
 	chunkSize := MaxSQLBindParams - 4
 	for start := 0; start < len(ids); start += chunkSize {
-		end := start + chunkSize
-		if end > len(ids) {
-			end = len(ids)
-		}
+		end := min(start+chunkSize, len(ids))
 		setter := db.NewSetter().
 			Set("replaced_by", db.TextVal(replacedBy)).
 			Set("updated_at", db.IntVal(at))
@@ -276,10 +273,7 @@ func (s *MemoryService) RecordRecalled(ctx context.Context, ids []string, at int
 	var affected int64
 	chunkSize := MaxSQLBindParams - 4
 	for start := 0; start < len(ids); start += chunkSize {
-		end := start + chunkSize
-		if end > len(ids) {
-			end = len(ids)
-		}
+		end := min(start+chunkSize, len(ids))
 		setter := db.NewSetter().Increment("recalled", 1).Set("recalled_at", db.IntVal(at))
 		n, err := db.ExecUpdate(ctx, s.db.writer(), db.From(tblMemory).WhereInStrings("id", ids[start:end]), setter)
 		if err != nil {

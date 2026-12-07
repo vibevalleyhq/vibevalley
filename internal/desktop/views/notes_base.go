@@ -28,9 +28,9 @@ func defaultBaseDocuments() map[string]*note.BaseDocument {
 	// General Delivery Tracker Base with formula column & dates for all 4 views.
 	scoreFormula := `IF({status} == "Done", {points} * 2, {points})`
 	statusOpts := []protocol.BaseSelectOption{
-		{Value: "Todo", Label: strPtr("Todo"), Color: strPtr("slate")},
-		{Value: "Doing", Label: strPtr("Doing"), Color: strPtr("amber")},
-		{Value: "Done", Label: strPtr("Done"), Color: strPtr("green")},
+		{Value: "Todo", Label: new("Todo"), Color: new("slate")},
+		{Value: "Doing", Label: new("Doing"), Color: new("amber")},
+		{Value: "Done", Label: new("Done"), Color: new("green")},
 	}
 	trackerDoc := note.BaseDocument{
 		Version: note.BaseSchemaVersion,
@@ -90,9 +90,9 @@ func defaultBaseDocuments() map[string]*note.BaseDocument {
 				},
 				Views: []protocol.BaseViewConfig{
 					{ID: "v-table", Name: "Table", Kind: protocol.BaseViewKindTable},
-					{ID: "v-board", Name: "Board", Kind: protocol.BaseViewKindBoard, GroupBy: strPtr("status")},
+					{ID: "v-board", Name: "Board", Kind: protocol.BaseViewKindBoard, GroupBy: new("status")},
 					{ID: "v-gallery", Name: "Gallery", Kind: protocol.BaseViewKindGallery},
-					{ID: "v-timeline", Name: "Calendar", Kind: protocol.BaseViewKindTimeline, GroupBy: strPtr("due")},
+					{ID: "v-timeline", Name: "Calendar", Kind: protocol.BaseViewKindTimeline, GroupBy: new("due")},
 				},
 			},
 		},
@@ -117,7 +117,8 @@ func defaultBaseDocuments() map[string]*note.BaseDocument {
 	return docs
 }
 
-func strPtr(s string) *string { return &s }
+//go:fix inline
+func strPtr(s string) *string { return new(s) }
 
 func (st *notesViewState) activeBaseDocLocked(noteID string) *note.BaseDocument {
 	if doc, ok := st.BaseDocs[noteID]; ok && doc != nil {

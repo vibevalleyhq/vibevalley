@@ -1,6 +1,7 @@
 package components
 
 import (
+	"slices"
 	"sync"
 
 	myui "github.com/egoist/mygo/ui"
@@ -177,9 +178,9 @@ func (s *LayerStack) DismissAll() {
 	s.entries = nil
 	s.mu.Unlock()
 
-	for i := len(old) - 1; i >= 0; i-- {
-		if old[i].OnDismiss != nil {
-			old[i].OnDismiss()
+	for _, o := range slices.Backward(old) {
+		if o.OnDismiss != nil {
+			o.OnDismiss()
 		}
 	}
 }

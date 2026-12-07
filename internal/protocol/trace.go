@@ -37,7 +37,7 @@ func IsValidTraceID(traceID string) bool {
 	if len(traceID) != 26 {
 		return false
 	}
-	for i := 0; i < 26; i++ {
+	for i := range 26 {
 		if strings.IndexByte(crockfordAlphabet, traceID[i]) < 0 {
 			return false
 		}

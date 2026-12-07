@@ -128,7 +128,7 @@ func TestSpeechStopInterruptsFullPlaybackWindow(t *testing.T) {
 func makeSpeechPCM(sample int16, ms int) []byte {
 	samples := 16 * ms
 	out := make([]byte, samples*2)
-	for i := 0; i < samples; i++ {
+	for i := range samples {
 		binary.LittleEndian.PutUint16(out[i*2:i*2+2], uint16(sample))
 	}
 	return out
@@ -146,12 +146,12 @@ func TestASRSegmenterAggregatorAndSpacing(t *testing.T) {
 	loud := makeSpeechPCM(1500, 100) // speech RMS well above 0.15
 	silent := makeSpeechPCM(0, 100)
 	var chunk []byte
-	for i := 0; i < 12; i++ {
+	for i := range 12 {
 		if c := seg.Push(loud, PCM16RMSLevel(loud), 100); c != nil {
 			t.Fatalf("cut too early at %d", i)
 		}
 	}
-	for i := 0; i < 5; i++ {
+	for range 5 {
 		if c := seg.Push(silent, 0, 100); c != nil {
 			chunk = c
 			break
@@ -240,8 +240,7 @@ func (h *recordASRHooks) OnPolished(raw, pol string) {
 
 func TestChunkedASRRetriesAndPolishes(t *testing.T) {
 	stopCtx, cancelStop := context.WithCancel(context.Background())
-	abortCtx, cancelAbort := context.WithCancel(context.Background())
-	defer cancelAbort()
+	abortCtx := t.Context()
 
 	capAudio := &fakeCapture{
 		frames: [][]byte{makeSpeechPCM(2000, 300)},
@@ -382,13 +381,13 @@ func (h *noopCallHooks) OnToolCall(c moss.ToolCall) {
 	h.tools = append(h.tools, c)
 	h.mu.Unlock()
 }
-func (h *noopCallHooks) OnToolCancelled(string)            {}
-func (h *noopCallHooks) OnToolResult(string, string, bool) {}
-func (h *noopCallHooks) OnDelegationEvent(moss.InboundEvent) {}
+func (h *noopCallHooks) OnToolCancelled(string)                  {}
+func (h *noopCallHooks) OnToolResult(string, string, bool)       {}
+func (h *noopCallHooks) OnDelegationEvent(moss.InboundEvent)     {}
 func (h *noopCallHooks) OnDelegationOutbound(moss.OutboundFrame) {}
-func (h *noopCallHooks) OnTurnPhase(LiveVoiceTurnPhase)    {}
-func (h *noopCallHooks) OnMicSilentWarning(bool)           {}
-func (h *noopCallHooks) Muted() bool                       { return false }
+func (h *noopCallHooks) OnTurnPhase(LiveVoiceTurnPhase)          {}
+func (h *noopCallHooks) OnMicSilentWarning(bool)                 {}
+func (h *noopCallHooks) Muted() bool                             { return false }
 func (h *noopCallHooks) OnReady() {
 	select {
 	case h.readyCh <- struct{}{}:
@@ -405,8 +404,7 @@ func TestLiveCallInterruptReportsPlayedAudioMsAndIgnores1008Reconnect(t *testing
 	hooks := &noopCallHooks{readyCh: make(chan struct{}, 1)}
 	handler := NewCallMossHandler(audio, hooks, nil, false)
 
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
+	ctx := t.Context()
 
 	type res struct {
 		end SessionEnd
@@ -433,7 +431,7 @@ func TestLiveCallInterruptReportsPlayedAudioMsAndIgnores1008Reconnect(t *testing
 	// Send 200ms of 48kHz mono PCM (19200 bytes) for run r1; wait until audio is queued, then simulate 100ms (4800 frames) rendered.
 	src.ch <- moss.Incoming{Kind: moss.IncomingText, Text: `{"action":"response.audio.context","data":{"chunk_id":"c1","run_id":"r1","turn_id":"t"}}`}
 	src.ch <- moss.Incoming{Kind: moss.IncomingAudio, Audio: make([]byte, 19_200)}
-	for i := 0; i < 2; i++ {
+	for range 2 {
 		select {
 		case <-audio.appendedCh:
 		case <-time.After(3 * time.Second):

@@ -2,6 +2,7 @@ package js
 
 import (
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 
@@ -164,13 +165,7 @@ func (in *instrumenter) loopStart(body ast.Statement) (closePos int, wrapped boo
 		return 0, false
 	}
 	if block, ok := body.(*ast.BlockStatement); ok {
-		hasMetered := false
-		for _, s := range block.List {
-			if meteredStatement(s) {
-				hasMetered = true
-				break
-			}
-		}
+		hasMetered := slices.ContainsFunc(block.List, meteredStatement)
 		if !hasMetered {
 			in.tick(in.offset(block.RightBrace))
 		}
@@ -203,13 +198,7 @@ func (in *instrumenter) visitBlockBody(block *ast.BlockStatement, isFuncBody boo
 		return
 	}
 	if isFuncBody {
-		hasMetered := false
-		for _, s := range block.List {
-			if meteredStatement(s) {
-				hasMetered = true
-				break
-			}
-		}
+		hasMetered := slices.ContainsFunc(block.List, meteredStatement)
 		if !hasMetered {
 			in.tick(in.offset(block.RightBrace))
 		}

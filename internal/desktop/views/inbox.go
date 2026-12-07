@@ -3,6 +3,7 @@ package views
 import (
 	"context"
 	"fmt"
+	"maps"
 	"sync"
 
 	"github.com/egoist/mygo/style"
@@ -49,9 +50,7 @@ func (w *Workbench) MarkAllInboxRead(s *shell.Shell) {
 	}
 	w.mu.RLock()
 	archived := make(map[string]bool, len(w.InboxArchived))
-	for k, v := range w.InboxArchived {
-		archived[k] = v
-	}
+	maps.Copy(archived, w.InboxArchived)
 	w.mu.RUnlock()
 
 	var ids []string
@@ -165,9 +164,7 @@ func (w *Workbench) renderInboxView(s *shell.Shell) {
 	w.mu.RLock()
 	filter := w.InboxFilter
 	archived := make(map[string]bool, len(w.InboxArchived))
-	for k, v := range w.InboxArchived {
-		archived[k] = v
-	}
+	maps.Copy(archived, w.InboxArchived)
 	w.mu.RUnlock()
 	if filter == "" {
 		filter = "all"

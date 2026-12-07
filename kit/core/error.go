@@ -226,8 +226,7 @@ func ClassifyError(err error) ErrorClass {
 	if err == nil {
 		return ErrorInternal
 	}
-	var rep Reportable
-	if errors.As(err, &rep) {
+	if rep, ok := errors.AsType[Reportable](err); ok {
 		return rep.ErrorClass()
 	}
 	return ErrorClassFromOS(err)

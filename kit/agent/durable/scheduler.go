@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"slices"
 	"sync"
 	"time"
 
@@ -814,10 +815,7 @@ func (s *Scheduler) dispatchOnce(ctx context.Context) (int, *time.Duration, erro
 	for id := range s.active {
 		activeIDs[id] = struct{}{}
 	}
-	capacity := s.maxWorkers - len(activeIDs)
-	if capacity < 0 {
-		capacity = 0
-	}
+	capacity := max(s.maxWorkers-len(activeIDs), 0)
 	s.rtMu.Unlock()
 
 	var claimed []claimedTask
@@ -913,10 +911,7 @@ func (s *Scheduler) dispatchOnce(ctx context.Context) (int, *time.Duration, erro
 
 	var waitDur *time.Duration
 	if nearest != nil {
-		deltaMS := *nearest - s.store.NowMS()
-		if deltaMS < 0 {
-			deltaMS = 0
-		}
+		deltaMS := max(*nearest-s.store.NowMS(), 0)
 		d := time.Duration(deltaMS) * time.Millisecond
 		waitDur = &d
 	}
@@ -1014,10 +1009,7 @@ func (s *Scheduler) runTaskWorker(tc *TaskContext, handler Handler, taskCancel c
 	s.Wake()
 
 	atMS := s.store.NowMS()
-	durMS := atMS - startedMS
-	if durMS < 0 {
-		durMS = 0
-	}
+	durMS := max(atMS-startedMS, 0)
 	s.store.emitTelemetry(NewPhaseTelemetry(
 		taskID,
 		convID,
@@ -1173,8 +1165,8 @@ func abortTree(tx *Tx, rootID, reason string) ([]string, error) {
 				return nil, err
 			}
 			stack = append(stack, frame{id: top.id, post: true})
-			for i := len(children) - 1; i >= 0; i-- {
-				stack = append(stack, frame{id: children[i].ID, post: false})
+			for _, c := range slices.Backward(children) {
+				stack = append(stack, frame{id: c.ID, post: false})
 			}
 		} else {
 			task, err := tx.Task(top.id)

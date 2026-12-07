@@ -5,8 +5,11 @@ import (
 	"testing"
 )
 
-func strPtr(s string) *string { return &s }
-func intPtr(i int) *int       { return &i }
+//go:fix inline
+func strPtr(s string) *string { return new(s) }
+
+//go:fix inline
+func intPtr(i int) *int { return new(i) }
 
 func mustJSON(t *testing.T, raw string) Value {
 	t.Helper()
@@ -25,16 +28,16 @@ func TestConcurrentTwoSessionsAndHumanConvergeAcrossTextMapAndTree(t *testing.T)
 	if _, err := base.UpsertBlock("root-a", nil, nil, "heading", "Title", nil); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := base.UpsertBlock("blk-1", strPtr("root-a"), nil, "paragraph", "Hello world", nil); err != nil {
+	if _, err := base.UpsertBlock("blk-1", new("root-a"), nil, "paragraph", "Hello world", nil); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := base.UpsertBlock("blk-2", strPtr("root-a"), nil, "paragraph", "Second item", nil); err != nil {
+	if _, err := base.UpsertBlock("blk-2", new("root-a"), nil, "paragraph", "Second item", nil); err != nil {
 		t.Fatal(err)
 	}
 	if err := base.EntryPatchJSON("elements/card-1", mustJSON(t, `{"id":"card-1","type":"shape","x":100,"y":200,"style":{"fill":"#ffffff","stroke":"#111111"}}`)); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := base.Commit(UserCommitMeta("human", strPtr("seed"), 1000)); err != nil {
+	if _, err := base.Commit(UserCommitMeta("human", new("seed"), 1000)); err != nil {
 		t.Fatal(err)
 	}
 
@@ -62,10 +65,10 @@ func TestConcurrentTwoSessionsAndHumanConvergeAcrossTextMapAndTree(t *testing.T)
 	if err := human.EntryPatchJSON("elements/card-1", mustJSON(t, `{"x":250}`)); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := human.UpsertBlock("blk-human", strPtr("root-a"), intPtr(0), "paragraph", "Human note", nil); err != nil {
+	if _, err := human.UpsertBlock("blk-human", new("root-a"), new(0), "paragraph", "Human note", nil); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := human.Commit(UserCommitMeta("human", strPtr("human edit"), 2000)); err != nil {
+	if _, err := human.Commit(UserCommitMeta("human", new("human edit"), 2000)); err != nil {
 		t.Fatal(err)
 	}
 
@@ -76,10 +79,10 @@ func TestConcurrentTwoSessionsAndHumanConvergeAcrossTextMapAndTree(t *testing.T)
 	if err := sessionA.EntryPatchJSON("elements/card-1", mustJSON(t, `{"style":{"fill":"#22c55e"}}`)); err != nil {
 		t.Fatal(err)
 	}
-	if err := sessionA.TreeMove("blk-2", strPtr("blk-1"), nil); err != nil {
+	if err := sessionA.TreeMove("blk-2", new("blk-1"), nil); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := sessionA.Commit(SessionCommitMeta("agent-a", "codex", "sess-a", 1, strPtr("session A"), 2100)); err != nil {
+	if _, err := sessionA.Commit(SessionCommitMeta("agent-a", "codex", "sess-a", 1, new("session A"), 2100)); err != nil {
 		t.Fatal(err)
 	}
 
@@ -90,10 +93,10 @@ func TestConcurrentTwoSessionsAndHumanConvergeAcrossTextMapAndTree(t *testing.T)
 	if err := sessionB.EntryPatchJSON("elements/card-1", mustJSON(t, `{"y":350,"style":{"stroke":"#3b82f6"}}`)); err != nil {
 		t.Fatal(err)
 	}
-	if err := sessionB.TreeMove("blk-1", strPtr("blk-2"), nil); err != nil {
+	if err := sessionB.TreeMove("blk-1", new("blk-2"), nil); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := sessionB.Commit(SessionCommitMeta("agent-b", "antigravity", "sess-b", 1, strPtr("session B"), 2200)); err != nil {
+	if _, err := sessionB.Commit(SessionCommitMeta("agent-b", "antigravity", "sess-b", 1, new("session B"), 2200)); err != nil {
 		t.Fatal(err)
 	}
 
@@ -167,7 +170,7 @@ func TestPersistentCursorAndCoalesceSuggestions(t *testing.T) {
 	if err := doc.TextInsert("p1", 0, "The quick brown fox jumps over the lazy dog."); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := doc.Commit(UserCommitMeta("human", strPtr("draft"), 1000)); err != nil {
+	if _, err := doc.Commit(UserCommitMeta("human", new("draft"), 1000)); err != nil {
 		t.Fatal(err)
 	}
 
@@ -191,7 +194,7 @@ func TestPersistentCursorAndCoalesceSuggestions(t *testing.T) {
 	if err := doc.TextInsert("p1", len([]rune(curText)), " Always!"); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := doc.Commit(UserCommitMeta("human", strPtr("revise"), 2000)); err != nil {
+	if _, err := doc.Commit(UserCommitMeta("human", new("revise"), 2000)); err != nil {
 		t.Fatal(err)
 	}
 
@@ -217,7 +220,7 @@ func TestPersistentCursorAndCoalesceSuggestions(t *testing.T) {
 	if _, err := doc.ApplyAnchoredReplacement(anchorMid, "golden wolf"); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := doc.Commit(SessionCommitMeta("agent", "claude", "s1", 1, strPtr("accept"), 3000)); err != nil {
+	if _, err := doc.Commit(SessionCommitMeta("agent", "claude", "s1", 1, new("accept"), 3000)); err != nil {
 		t.Fatal(err)
 	}
 	got, _ := doc.TextGet("p1")
@@ -227,10 +230,10 @@ func TestPersistentCursorAndCoalesceSuggestions(t *testing.T) {
 	}
 
 	collapsed := CoalesceSuggestions([]SuggestionSpan{
-		{ID: "sug-1", Origin: "session:s1:turn:1", TextKey: "p1", Start: 0, End: 5, Replacement: "Hello", CursorStart: strPtr("c0"), CursorEnd: strPtr("c5")},
-		{ID: "sug-other", Origin: "session:s2:turn:1", TextKey: "p1", Start: 0, End: 5, Replacement: "Other", CursorStart: strPtr("o0"), CursorEnd: strPtr("o5")},
-		{ID: "sug-2", Origin: "session:s1:turn:1", TextKey: "p1", Start: 5, End: 11, Replacement: " world", CursorStart: strPtr("c5"), CursorEnd: strPtr("c11")},
-		{ID: "sug-disjoint", Origin: "session:s1:turn:1", TextKey: "p1", Start: 20, End: 25, Replacement: "end", CursorStart: strPtr("c20"), CursorEnd: strPtr("c25")},
+		{ID: "sug-1", Origin: "session:s1:turn:1", TextKey: "p1", Start: 0, End: 5, Replacement: "Hello", CursorStart: new("c0"), CursorEnd: new("c5")},
+		{ID: "sug-other", Origin: "session:s2:turn:1", TextKey: "p1", Start: 0, End: 5, Replacement: "Other", CursorStart: new("o0"), CursorEnd: new("o5")},
+		{ID: "sug-2", Origin: "session:s1:turn:1", TextKey: "p1", Start: 5, End: 11, Replacement: " world", CursorStart: new("c5"), CursorEnd: new("c11")},
+		{ID: "sug-disjoint", Origin: "session:s1:turn:1", TextKey: "p1", Start: 20, End: 25, Replacement: "end", CursorStart: new("c20"), CursorEnd: new("c25")},
 	})
 	if len(collapsed) != 3 {
 		t.Fatalf("collapsed len = %d, want 3", len(collapsed))
@@ -251,7 +254,7 @@ func TestTimeTravelCheckoutForkRestoreAndShallowCompaction(t *testing.T) {
 	if err := doc.TextUpdateDiff("body", "<h1>v1</h1>"); err != nil {
 		t.Fatal(err)
 	}
-	f1, err := doc.Commit(UserCommitMeta("alice", strPtr("initial"), 1000))
+	f1, err := doc.Commit(UserCommitMeta("alice", new("initial"), 1000))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -259,7 +262,7 @@ func TestTimeTravelCheckoutForkRestoreAndShallowCompaction(t *testing.T) {
 	if err := doc.TextUpdateDiff("body", "<h1>v2</h1><p>draft</p>"); err != nil {
 		t.Fatal(err)
 	}
-	f2, err := doc.Commit(SessionCommitMeta("coder", "antigravity", "s1", 1, strPtr("add draft"), 2000))
+	f2, err := doc.Commit(SessionCommitMeta("coder", "antigravity", "s1", 1, new("add draft"), 2000))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -267,7 +270,7 @@ func TestTimeTravelCheckoutForkRestoreAndShallowCompaction(t *testing.T) {
 	if err := doc.TextUpdateDiff("body", "<h1>v3</h1><p>final</p>"); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := doc.Commit(UserCommitMeta("alice", strPtr("finalize"), 3000)); err != nil {
+	if _, err := doc.Commit(UserCommitMeta("alice", new("finalize"), 3000)); err != nil {
 		t.Fatal(err)
 	}
 
@@ -334,7 +337,7 @@ func TestTimeTravelCheckoutForkRestoreAndShallowCompaction(t *testing.T) {
 		t.Fatalf("shallow snapshot mismatch:\ngot=%+v\nwant=%+v", compacted.ProjectSnapshot(), fullBefore)
 	}
 
-	if _, err := doc.RestoreTo(f1, UserCommitMeta("alice", strPtr("restore v1"), 4000)); err != nil {
+	if _, err := doc.RestoreTo(f1, UserCommitMeta("alice", new("restore v1"), 4000)); err != nil {
 		t.Fatal(err)
 	}
 	if cur, _ := doc.TextGet("body"); cur != "<h1>v1</h1>" {
@@ -351,30 +354,30 @@ func TestSelectiveUndoOriginAcrossInterleavedHistory(t *testing.T) {
 
 	_ = doc.TextInsert("doc", 0, "Hello world")
 	_ = doc.EntryPatchJSON("elements/n1", mustJSON(t, `{"x":10,"y":20,"color":"gray"}`))
-	_, _ = doc.Commit(UserCommitMeta("human", strPtr("base"), 1000))
+	_, _ = doc.Commit(UserCommitMeta("human", new("base"), 1000))
 
 	_ = doc.TextInsert("doc", 5, " brave")
 	_ = doc.EntryPatchJSON("elements/n1", mustJSON(t, `{"color":"red"}`))
-	_, _ = doc.Commit(SessionCommitMeta("agent-a", "codex", "A", 1, strPtr("turn 1a"), 2000))
+	_, _ = doc.Commit(SessionCommitMeta("agent-a", "codex", "A", 1, new("turn 1a"), 2000))
 
 	_ = doc.TextInsert("doc", 0, "Hi, ")
 	_ = doc.EntryPatchJSON("elements/n1", mustJSON(t, `{"x":100}`))
-	_, _ = doc.Commit(UserCommitMeta("human", strPtr("human prefix"), 3000))
+	_, _ = doc.Commit(UserCommitMeta("human", new("human prefix"), 3000))
 
 	_ = doc.TextInsert("doc", 15, " new")
 	_ = doc.EntryPatchJSON("elements/n1", mustJSON(t, `{"color":"crimson"}`))
-	_, _ = doc.Commit(SessionCommitMeta("agent-a", "codex", "A", 1, strPtr("turn 1b"), 4000))
+	_, _ = doc.Commit(SessionCommitMeta("agent-a", "codex", "A", 1, new("turn 1b"), 4000))
 
 	curText, _ := doc.TextGet("doc")
 	_ = doc.TextInsert("doc", len([]rune(curText)), "!")
 	_ = doc.EntryPatchJSON("elements/n1", mustJSON(t, `{"y":200}`))
-	_, _ = doc.Commit(SessionCommitMeta("agent-b", "antigravity", "B", 1, strPtr("session B"), 5000))
+	_, _ = doc.Commit(SessionCommitMeta("agent-b", "antigravity", "B", 1, new("session B"), 5000))
 
 	if txt, _ := doc.TextGet("doc"); txt != "Hi, Hello brave new world!" {
 		t.Fatalf("pre-undo text = %q", txt)
 	}
 
-	reverted, err := doc.UndoOrigin("session:A:turn:1", UndoCommitMeta("human", "session:A:turn:1", strPtr("undo A turn 1"), 6000))
+	reverted, err := doc.UndoOrigin("session:A:turn:1", UndoCommitMeta("human", "session:A:turn:1", new("undo A turn 1"), 6000))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -394,7 +397,7 @@ func TestSelectiveUndoOriginAcrossInterleavedHistory(t *testing.T) {
 	}
 
 	// Second undo is idempotent no-op.
-	revertedAgain, err := doc.UndoOrigin("session:A:turn:1", UndoCommitMeta("human", "session:A:turn:1", strPtr("undo again"), 7000))
+	revertedAgain, err := doc.UndoOrigin("session:A:turn:1", UndoCommitMeta("human", "session:A:turn:1", new("undo again"), 7000))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -407,7 +410,7 @@ func TestVersionVectorIncrementalSyncAndShallowFallback(t *testing.T) {
 	server, _ := NewDocWithPeer(1)
 	_ = server.EntryPutText("structure/index.md", "text/markdown", "Line 1\nLine 2\n")
 	_ = server.EntryPatchJSON("elements/n1", mustJSON(t, `{"id":"n1","x":10,"y":20}`))
-	_, _ = server.Commit(UserCommitMeta("user", strPtr("seed"), 1000))
+	_, _ = server.Commit(UserCommitMeta("user", new("seed"), 1000))
 
 	cold, err := server.ExportSyncSince(nil)
 	if err != nil || !cold.IsSnapshot {
@@ -424,11 +427,11 @@ func TestVersionVectorIncrementalSyncAndShallowFallback(t *testing.T) {
 
 	_ = server.TextInsert("structure/index.md", 0, "[Server] ")
 	_ = server.EntryPatchJSON("elements/n1", mustJSON(t, `{"x":42}`))
-	_, _ = server.Commit(SessionCommitMeta("agent", "codex", "s1", 1, strPtr("server"), 2000))
+	_, _ = server.Commit(SessionCommitMeta("agent", "codex", "s1", 1, new("server"), 2000))
 
 	_ = client.TextInsert("structure/index.md", 14, " [Client]")
 	_ = client.EntryPatchJSON("elements/n1", mustJSON(t, `{"y":99}`))
-	_, _ = client.Commit(UserCommitMeta("user", strPtr("client"), 2100))
+	_, _ = client.Commit(UserCommitMeta("user", new("client"), 2100))
 
 	sDelta, err := server.ExportSyncSince(&baseVV)
 	if err != nil || sDelta.IsSnapshot {
@@ -465,7 +468,7 @@ func TestVersionVectorIncrementalSyncAndShallowFallback(t *testing.T) {
 
 	// Shallow compaction fallback.
 	_ = server.TextInsert("structure/index.md", 0, "v3 ")
-	_, _ = server.Commit(UserCommitMeta("user", strPtr("extra"), 3000))
+	_, _ = server.Commit(UserCommitMeta("user", new("extra"), 3000))
 	shallowBytes, err := server.CompactShallowSnapshot()
 	if err != nil {
 		t.Fatal(err)

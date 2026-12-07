@@ -61,7 +61,7 @@ func integrateQuad(x0, y0, cx, cy, x1, y1, t0, t1 float64) float64 {
 	half := 0.5 * (t1 - t0)
 	mid := 0.5 * (t0 + t1)
 	sum := 0.0
-	for i := 0; i < 8; i++ {
+	for i := range 8 {
 		sum += glW[i] * quadSpeed(x0, y0, cx, cy, x1, y1, mid+half*glT[i])
 	}
 	return half * sum
@@ -71,7 +71,7 @@ func integrateCubic(x0, y0, ax, ay, bx, by, x1, y1, t0, t1 float64) float64 {
 	half := 0.5 * (t1 - t0)
 	mid := 0.5 * (t0 + t1)
 	sum := 0.0
-	for i := 0; i < 8; i++ {
+	for i := range 8 {
 		sum += glW[i] * cubicSpeed(x0, y0, ax, ay, bx, by, x1, y1, mid+half*glT[i])
 	}
 	return half * sum
@@ -242,7 +242,7 @@ func invertSegParam(seg *pathSeg, dist float64) float64 {
 	if sHi > sLo {
 		t = tStart + ((dist-sLo)/(sHi-sLo))*(tEnd-tStart)
 	}
-	for iter := 0; iter < 8; iter++ {
+	for range 8 {
 		var subArc, d float64
 		if seg.kind == segQuad {
 			subArc = sLo + integrateQuad(seg.x0, seg.y0, seg.cx, seg.cy, seg.x1, seg.y1, tStart, t)
@@ -471,7 +471,7 @@ func sampleContours(segs []pathSeg, contours []contourSpan, n int) ([][2]float64
 			denom = n
 		}
 		cSegs := segs[c.start:c.end]
-		for k := 0; k < n; k++ {
+		for k := range n {
 			target := 0.0
 			if denom > 0 {
 				target = (float64(k) / float64(denom)) * c.length
@@ -497,7 +497,7 @@ func sampleContours(segs []pathSeg, contours []contourSpan, n int) ([][2]float64
 func signedArea(pts [][2]float64) float64 {
 	area := 0.0
 	n := len(pts)
-	for i := 0; i < n; i++ {
+	for i := range n {
 		a := pts[i]
 		b := pts[(i+1)%n]
 		area += a[0]*b[1] - b[0]*a[1]
@@ -531,7 +531,7 @@ func alignContourB(ptsA, ptsB [][2]float64, closed bool) [][2]float64 {
 		}
 		bestShift := 0
 		bestCost := math.Inf(1)
-		for shift := 0; shift < n; shift++ {
+		for shift := range n {
 			cost := 0.0
 			for k, a := range ptsA {
 				b := getB((k + shift) % n)
@@ -543,14 +543,14 @@ func alignContourB(ptsA, ptsB [][2]float64, closed bool) [][2]float64 {
 				bestShift = shift
 			}
 		}
-		for k := 0; k < n; k++ {
+		for k := range n {
 			out = append(out, getB((k+bestShift)%n))
 		}
 		return out
 	}
 
 	fwd, rev := 0.0, 0.0
-	for k := 0; k < n; k++ {
+	for k := range n {
 		a := ptsA[k]
 		bf := ptsB[k]
 		br := ptsB[n-1-k]
@@ -560,7 +560,7 @@ func alignContourB(ptsA, ptsB [][2]float64, closed bool) [][2]float64 {
 		rev += dxr*dxr + dyr*dyr
 	}
 	if rev < fwd {
-		for k := 0; k < n; k++ {
+		for k := range n {
 			out = append(out, ptsB[n-1-k])
 		}
 		return out
@@ -589,16 +589,13 @@ func LerpPath(aCmds, bCmds []float64, t float64, samples int) []float64 {
 	segsB, contB, _, _, _ := extractContours(bCmds)
 	ptsB, closedB := sampleContours(segsB, contB, samples)
 
-	count := len(closedA)
-	if len(closedB) > count {
-		count = len(closedB)
-	}
+	count := max(len(closedB), len(closedA))
 	if count == 0 {
 		return nil
 	}
 
 	var out []float64
-	for idx := 0; idx < count; idx++ {
+	for idx := range count {
 		hasA := idx < len(closedA)
 		hasB := idx < len(closedB)
 		var closed bool

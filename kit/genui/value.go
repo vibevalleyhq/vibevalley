@@ -183,9 +183,9 @@ func (v StateValue) GetField(key string) (StateValue, bool) {
 	if v.Kind != ValueRecord {
 		return StateValue{}, false
 	}
-	for i := len(v.Record) - 1; i >= 0; i-- {
-		if v.Record[i].Key == key {
-			return v.Record[i].Value, true
+	for _, v0 := range slices.Backward(v.Record) {
+		if v0.Key == key {
+			return v0.Value, true
 		}
 	}
 	return StateValue{}, false
@@ -714,7 +714,7 @@ func insertThousandsSep(digits string) string {
 	}
 	var out strings.Builder
 	out.Grow(n + n/3)
-	for i := 0; i < n; i++ {
+	for i := range n {
 		if i > 0 && (n-i)%3 == 0 {
 			out.WriteByte(',')
 		}

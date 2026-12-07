@@ -621,7 +621,7 @@ func (w *Workbench) renderIssueDetailDrawer(
 						)
 						myui.Row().Style(style.Gap(6)).Children(func() {
 							limit := min(len(moves), 4)
-							for i := 0; i < limit; i++ {
+							for i := range limit {
 								mv := moves[i]
 								target := mv.To
 								issID := iss.Id

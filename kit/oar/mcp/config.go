@@ -7,6 +7,7 @@ package mcp
 import (
 	"encoding/json"
 	"fmt"
+	"maps"
 )
 
 // TransportStreamableHTTP is the wire discriminator for Streamable HTTP MCP servers.
@@ -90,9 +91,7 @@ func NewStreamableHTTPConfig(name, url string, stateless bool) McpServerConfig {
 // WithHeader returns a copy of c with the given HTTP header set on its transport.
 func (c McpServerConfig) WithHeader(key, value string) McpServerConfig {
 	headers := make(map[string]string, len(c.Transport.Headers)+1)
-	for k, v := range c.Transport.Headers {
-		headers[k] = v
-	}
+	maps.Copy(headers, c.Transport.Headers)
 	headers[key] = value
 	c.Transport.Headers = headers
 	return c

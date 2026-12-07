@@ -251,7 +251,7 @@ func RunQuerySpecConformance(t testing.TB, store *Store) {
 			taskIDs = append(taskIDs, saved.ID)
 		}
 
-		for i := 0; i < 3; i++ {
+		for i := range 3 {
 			sub, dup, err := tx.Submit(convIDs[0], fmt.Sprintf("req-%d", i), "prompt", json.RawMessage(fmt.Sprintf(`{"i":%d}`, i)), "")
 			if err != nil {
 				return err
@@ -267,7 +267,7 @@ func RunQuerySpecConformance(t testing.TB, store *Store) {
 			subIDs = append(subIDs, sub.ID)
 		}
 
-		for i := 0; i < 3; i++ {
+		for i := range 3 {
 			sig, dup, err := tx.SendSignal(taskIDs[0], "wake", fmt.Sprintf("k-%d", i), json.RawMessage(fmt.Sprintf(`{"i":%d}`, i)))
 			if err != nil {
 				return err
@@ -806,7 +806,7 @@ func testAtomicRollbackAndConcurrency(t testing.TB, store *Store) {
 	tg := core.NewTaskGroup(ctx)
 	readyWG.Add(16)
 	doneWG.Add(16)
-	for i := 0; i < 16; i++ {
+	for i := range 16 {
 		idx := i
 		tg.Go(fmt.Sprintf("conformance.writer.%d", idx), func(wCtx context.Context) {
 			defer doneWG.Done()

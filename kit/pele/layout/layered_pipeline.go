@@ -72,7 +72,7 @@ func Layered(nodes []LNode, edges []LEdge, opt LayeredOptions) LayeredResult {
 	direct := make([]bool, m)
 	if dummies > maxDummies {
 		var longest []int
-		for ei := 0; ei < m; ei++ {
+		for ei := range m {
 			if span[ei] > 1 {
 				longest = append(longest, ei)
 			}
@@ -112,7 +112,7 @@ func Layered(nodes []LNode, edges []LEdge, opt LayeredOptions) LayeredResult {
 	}
 
 	segments := 0
-	for ei := 0; ei < m; ei++ {
+	for ei := range m {
 		if !direct[ei] {
 			segments += span[ei]
 		}
@@ -123,7 +123,7 @@ func Layered(nodes []LNode, edges []LEdge, opt LayeredOptions) LayeredResult {
 	etd := make([]float64, segments)
 	firstDummy := make([]int32, m)
 	labelNode := make([]int32, m)
-	for i := 0; i < m; i++ {
+	for i := range m {
 		firstDummy[i] = -1
 		labelNode[i] = -1
 	}
@@ -143,10 +143,10 @@ func Layered(nodes []LNode, edges []LEdge, opt LayeredOptions) LayeredResult {
 	firstSeg := make([]int, m)
 	lastSeg := make([]int, m)
 	keyArr := make([]float64, n)
-	for i := 0; i < n; i++ {
+	for i := range n {
 		keyArr[i] = math.NaN()
 	}
-	for i := 0; i < realCount; i++ {
+	for i := range realCount {
 		keyArr[i] = nodes[i].Key
 	}
 	offsets := false
@@ -316,7 +316,7 @@ func Layered(nodes []LNode, edges []LEdge, opt LayeredOptions) LayeredResult {
 		succStart[ef[e]+1]++
 		predStart[et[e]+1]++
 	}
-	for i := 0; i < n; i++ {
+	for i := range n {
 		succStart[i+1] += succStart[i]
 		predStart[i+1] += predStart[i]
 	}
@@ -474,7 +474,7 @@ func Layered(nodes []LNode, edges []LEdge, opt LayeredOptions) LayeredResult {
 
 	if opt.OrderOnly {
 		at := position(&g, &opt)
-		for i := 0; i < realCount; i++ {
+		for i := range realCount {
 			nodes[i].X = at[i]
 		}
 		for ei := range edges {
@@ -551,7 +551,7 @@ func Layered(nodes []LNode, edges []LEdge, opt LayeredOptions) LayeredResult {
 	}
 	trackCount := make([]int32, maxRank+1)
 	if pcs != nil {
-		for ei := 0; ei < m; ei++ {
+		for ei := range m {
 			pieceStart[ei] = len(pcs.from)
 			if direct[ei] {
 				continue
@@ -645,7 +645,7 @@ func Layered(nodes []LNode, edges []LEdge, opt LayeredOptions) LayeredResult {
 	for i := range between {
 		between[i] = true
 	}
-	for i := 0; i < realCount; i++ {
+	for i := range realCount {
 		between[g.rank[i]] = false
 	}
 	for r := 1; r < maxRank; r++ {
@@ -747,7 +747,7 @@ func Layered(nodes []LNode, edges []LEdge, opt LayeredOptions) LayeredResult {
 
 	minX := math.Inf(1)
 	maxX := math.Inf(-1)
-	for i := 0; i < n; i++ {
+	for i := range n {
 		half := g.w[i] / 2.0
 		if xs[i]-half < minX {
 			minX = xs[i] - half
@@ -760,7 +760,7 @@ func Layered(nodes []LNode, edges []LEdge, opt LayeredOptions) LayeredResult {
 	arrives := make([]bool, maxRank+1)
 	leaves := make([]bool, maxRank+1)
 	if efk != nil {
-		for i := 0; i < realCount; i++ {
+		for i := range realCount {
 			if g.kind[i] != KindNode {
 				continue
 			}

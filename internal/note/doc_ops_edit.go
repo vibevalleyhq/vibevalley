@@ -686,7 +686,7 @@ func TurnBlockInto(block *protocol.DocBlock, targetType string, headingLevel *ui
 		}
 		kind = protocol.BlockKind{Type: protocol.BlockKindTypeCode, Code: &protocol.BlockCode{Language: &lang, Code: text}}
 	case "math":
-		kind = protocol.BlockKind{Type: protocol.BlockKindTypeMath, Math: &protocol.BlockMath{Expression: text, Display: boolPtr(true)}}
+		kind = protocol.BlockKind{Type: protocol.BlockKindTypeMath, Math: &protocol.BlockMath{Expression: text, Display: new(true)}}
 	case "diagram":
 		src := text
 		if src == "" {

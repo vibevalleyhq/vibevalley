@@ -468,12 +468,12 @@ func defaultNotesChartSpec() chart.ChartSpec {
 				Series: []chart.BarSeries{
 					{
 						Name:  "P50",
-						Data:  []*float64{chart.FloatPtr(1.8), chart.FloatPtr(2.4), chart.FloatPtr(3.1), chart.FloatPtr(2.0), chart.FloatPtr(1.5)},
+						Data:  []*float64{new(1.8), new(2.4), new(3.1), new(2.0), new(1.5)},
 						Color: &c1,
 					},
 					{
 						Name:  "P99",
-						Data:  []*float64{chart.FloatPtr(4.2), chart.FloatPtr(5.6), chart.FloatPtr(7.2), chart.FloatPtr(4.8), chart.FloatPtr(3.4)},
+						Data:  []*float64{new(4.2), new(5.6), new(7.2), new(4.8), new(3.4)},
 						Color: &c2,
 					},
 				},

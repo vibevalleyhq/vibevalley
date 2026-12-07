@@ -1,6 +1,7 @@
 package pool
 
 import (
+	"maps"
 	"sort"
 	"sync"
 	"sync/atomic"
@@ -94,9 +95,7 @@ func (r *MachineRegistry) Register(machine Machine) {
 
 	cur := r.table.Load()
 	next := make(map[string]Machine, len(cur.machines)+1)
-	for k, v := range cur.machines {
-		next[k] = v
-	}
+	maps.Copy(next, cur.machines)
 	_, replaced := next[id]
 	next[id] = machine
 	r.table.Store(&machineTable{machines: next})

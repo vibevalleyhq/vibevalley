@@ -90,7 +90,7 @@ func TestConvertToLLMPairingAndChronologicalSystemDeltas(t *testing.T) {
 		UserAgentMessage("hi"),
 		AssistantAgentMessage(ai.Message{
 			Role:      ai.RoleAssistant,
-			Content:   ai.StringPtr(""),
+			Content:   new(""),
 			Reasoning: &reasoning,
 			ToolCalls: []ai.ToolCall{
 				{ID: "c1", Name: "read", Arguments: `{"path":"a.go"}`},

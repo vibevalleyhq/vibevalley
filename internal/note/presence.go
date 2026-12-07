@@ -314,7 +314,7 @@ func decodePresenceRecords(data []byte) ([]namedPresenceRecord, error) {
 		return nil, fmt.Errorf("presence record count %d exceeds limit", count)
 	}
 	items := make([]namedPresenceRecord, 0, count)
-	for i := uint64(0); i < count; i++ {
+	for range count {
 		keyLen, err := binary.ReadUvarint(r)
 		if err != nil || keyLen > uint64(r.Len()) {
 			return nil, fmt.Errorf("read key len: %w", err)

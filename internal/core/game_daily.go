@@ -2,6 +2,7 @@ package core
 
 import (
 	"fmt"
+	"maps"
 	"time"
 
 	"vibevalley.dev/vibevalley/internal/protocol"
@@ -93,9 +94,7 @@ func (a *DayActivity) Clone() *DayActivity {
 	for k := range a.MilestoneDone {
 		cp.MilestoneDone[k] = struct{}{}
 	}
-	for k, v := range a.Settled {
-		cp.Settled[k] = v
-	}
+	maps.Copy(cp.Settled, a.Settled)
 	cp.SettledCoins = a.SettledCoins
 	return cp
 }

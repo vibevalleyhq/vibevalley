@@ -175,7 +175,7 @@ func antigravitySpawnEnv(opts *core.SessionOptions) []core.EnvVar {
 }
 
 func flagValue(args []string, names []string) (string, bool) {
-	for i := 0; i < len(args); i++ {
+	for i := range args {
 		arg := args[i]
 		for _, name := range names {
 			if arg == name {
@@ -191,19 +191,19 @@ func flagValue(args []string, names []string) (string, bool) {
 }
 
 func lookupEnv(key string, env []core.EnvVar, baseEnv []core.EnvVar, hasBaseEnv bool) (string, bool) {
-	for i := len(env) - 1; i >= 0; i-- {
-		if env[i].Key == key {
-			if env[i].Value != "" {
-				return env[i].Value, true
+	for _, e := range slices.Backward(env) {
+		if e.Key == key {
+			if e.Value != "" {
+				return e.Value, true
 			}
 			return "", false
 		}
 	}
 	if hasBaseEnv {
-		for i := len(baseEnv) - 1; i >= 0; i-- {
-			if baseEnv[i].Key == key {
-				if baseEnv[i].Value != "" {
-					return baseEnv[i].Value, true
+		for _, b := range slices.Backward(baseEnv) {
+			if b.Key == key {
+				if b.Value != "" {
+					return b.Value, true
 				}
 				return "", false
 			}
@@ -660,10 +660,7 @@ func truncateUTF8Tail(text string, maxBytes int) string {
 	}
 	const prefix = "...[truncated]\n"
 	if maxBytes <= len(prefix) {
-		start := len(text) - maxBytes
-		if start < 0 {
-			start = 0
-		}
+		start := max(len(text)-maxBytes, 0)
 		for start < len(text) && !utf8.RuneStart(text[start]) {
 			start++
 		}
@@ -747,10 +744,7 @@ func normalizeValue(raw json.RawMessage, key string, budget *payloadBudget) json
 			return json.RawMessage("null")
 		}
 		cleaned := stripInlineDataImages(s)
-		limit := FieldTextLimit
-		if budget.bytes < limit {
-			limit = budget.bytes
-		}
+		limit := min(budget.bytes, FieldTextLimit)
 		var capped string
 		if preferTailKey(key) {
 			capped = truncateUTF8Tail(cleaned, limit)
@@ -765,10 +759,7 @@ func normalizeValue(raw json.RawMessage, key string, budget *payloadBudget) json
 		return mustMarshalJSON(capped)
 	case '[':
 		items := decodeJSONArray(trimmed)
-		capHint := len(items)
-		if budget.nodes < capHint {
-			capHint = budget.nodes
-		}
+		capHint := min(budget.nodes, len(items))
 		out := make([]json.RawMessage, 0, capHint)
 		for _, item := range items {
 			if budget.nodes == 0 || budget.bytes == 0 {
@@ -917,8 +908,8 @@ func isAsyncChildTool(title string) bool {
 		return false
 	}
 	afterColon := trimmed
-	if idx := strings.LastIndexByte(trimmed, ':'); idx >= 0 {
-		afterColon = trimmed[idx+1:]
+	if _, after, ok := strings.CutLast(trimmed, ":"); ok {
+		afterColon = after
 	}
 	bare := afterColon
 	if idx := strings.LastIndexByte(afterColon, '.'); idx >= 0 {
@@ -991,8 +982,8 @@ func classifyChildTool(title string) (childToolKind, bool) {
 		return 0, false
 	}
 	afterColon := trimmed
-	if idx := strings.LastIndexByte(trimmed, ':'); idx >= 0 {
-		afterColon = trimmed[idx+1:]
+	if _, after, ok := strings.CutLast(trimmed, ":"); ok {
+		afterColon = after
 	}
 	bare := afterColon
 	if idx := strings.LastIndexByte(afterColon, '.'); idx >= 0 {
@@ -1150,10 +1141,7 @@ func (t *ChildActivityTracker) OnToolUpdate(parentSessionID string, update json.
 						spawned = append(spawned, spawnedWorker{name: worker, task: task})
 					}
 				} else if count > 1 {
-					limit := count
-					if limit > 16 {
-						limit = 16
-					}
+					limit := min(count, 16)
 					for i := uint64(1); i <= limit; i++ {
 						var task *string
 						if brief != nil {

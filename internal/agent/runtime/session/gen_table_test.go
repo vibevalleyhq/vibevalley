@@ -1,7 +1,7 @@
 package session
 
 import (
-	"sort"
+	"slices"
 	"sync"
 	"testing"
 )
@@ -49,7 +49,7 @@ func TestGenerationTableMonotonicAndGuarded(t *testing.T) {
 }
 
 func TestGenerationTableConcurrentAccounting(t *testing.T) {
-	for iter := 0; iter < 50; iter++ {
+	for iter := range 50 {
 		tbl := NewGenerationTable[uint32]()
 		g0, _, _ := tbl.Install("s1", 10)
 
@@ -88,7 +88,7 @@ func TestGenerationTableConcurrentAccounting(t *testing.T) {
 		for _, v := range tbl.DrainAll() {
 			collect(v, true)
 		}
-		sort.Slice(collected, func(i, j int) bool { return collected[i] < collected[j] })
+		slices.Sort(collected)
 		if len(collected) != 3 || collected[0] != 10 || collected[1] != 20 || collected[2] != 30 {
 			t.Fatalf("iter %d: handle leak or double-dispose: %v", iter, collected)
 		}

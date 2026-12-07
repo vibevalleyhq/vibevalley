@@ -35,7 +35,7 @@ var (
 func lookupNamedEntity(name string) (rune, bool) {
 	namedEntitiesOnce.Do(func() {
 		m := make(map[string]rune, 160)
-		for _, pair := range strings.Split(namedEntitiesList, ",") {
+		for pair := range strings.SplitSeq(namedEntitiesList, ",") {
 			if k, v, ok := strings.Cut(pair, ":"); ok {
 				if code, err := strconv.ParseUint(v, 10, 32); err == nil {
 					m[k] = rune(code)

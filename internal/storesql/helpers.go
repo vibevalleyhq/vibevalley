@@ -128,10 +128,7 @@ func deleteByIDsChunked(ctx context.Context, exec db.Executor, def db.TableDef, 
 	}
 	var total int64
 	for start := 0; start < len(ids); start += defaultInChunkSize {
-		end := start + defaultInChunkSize
-		if end > len(ids) {
-			end = len(ids)
-		}
+		end := min(start+defaultInChunkSize, len(ids))
 		n, err := db.From(def).WhereInStrings(pkCol, ids[start:end]).Delete(ctx, exec)
 		if err != nil {
 			return total, wrapErr("delete chunked "+def.Name, err)
@@ -147,10 +144,7 @@ func deleteByParentAndIDsChunked(ctx context.Context, exec db.Executor, def db.T
 	}
 	var total int64
 	for start := 0; start < len(ids); start += defaultInChunkSize {
-		end := start + defaultInChunkSize
-		if end > len(ids) {
-			end = len(ids)
-		}
+		end := min(start+defaultInChunkSize, len(ids))
 		n, err := db.From(def).
 			WhereEq(parentCol, db.TextVal(parentID)).
 			WhereInStrings(pkCol, ids[start:end]).
@@ -210,10 +204,7 @@ func queryChunked[T any](ids []string, fn func(chunk []string) ([]T, error)) ([]
 	}
 	var out []T
 	for start := 0; start < len(ids); start += defaultInChunkSize {
-		end := start + defaultInChunkSize
-		if end > len(ids) {
-			end = len(ids)
-		}
+		end := min(start+defaultInChunkSize, len(ids))
 		part, err := fn(ids[start:end])
 		if err != nil {
 			return nil, err

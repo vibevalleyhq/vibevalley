@@ -78,7 +78,7 @@ func ParseSkillFrontMatter(text string) (meta map[string]string, body string) {
 	}
 	header := rest[:end]
 	body = strings.TrimSpace(rest[end+endLen:])
-	for _, line := range strings.Split(header, "\n") {
+	for line := range strings.SplitSeq(header, "\n") {
 		line = strings.TrimSpace(line)
 		if line == "" || strings.HasPrefix(line, "#") {
 			continue

@@ -101,13 +101,7 @@ func (p RetryPolicy) DelayFor(attempt int, retryAfter *time.Duration) time.Durat
 	if base <= 0 {
 		return 0
 	}
-	shift := attempt
-	if shift < 0 {
-		shift = 0
-	}
-	if shift > 30 {
-		shift = 30
-	}
+	shift := min(max(attempt, 0), 30)
 	delay := base << shift
 	if delay < 0 || (p.MaxDelay > 0 && delay > p.MaxDelay) {
 		delay = p.MaxDelay
@@ -175,15 +169,13 @@ func IsRetryableError(err error) bool {
 	if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
 		return false
 	}
-	var be *BrainError
-	if errors.As(err, &be) {
+	if be, ok := errors.AsType[*BrainError](err); ok {
 		return be.Kind == ErrNetwork
 	}
 	if errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) {
 		return true
 	}
-	var netErr net.Error
-	if errors.As(err, &netErr) {
+	if _, ok := errors.AsType[net.Error](err); ok {
 		return true
 	}
 	var opErr *net.OpError

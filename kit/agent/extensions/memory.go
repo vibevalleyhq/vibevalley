@@ -56,8 +56,7 @@ func mapMemoryError(err error) error {
 	if err == nil {
 		return nil
 	}
-	var me *MemoryError
-	if errors.As(err, &me) {
+	if me, ok := errors.AsType[*MemoryError](err); ok {
 		return me.ToToolError()
 	}
 	return core.NewToolExecutionError(err.Error())

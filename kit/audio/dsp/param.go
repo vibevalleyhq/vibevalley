@@ -356,20 +356,20 @@ func (e *ParamEvaluator) AddModulationPlanar(base []float32, stride, channels, c
 	d := e.ModulationBuffer[:count]
 	if channels == 1 {
 		s := base[:count]
-		for i := 0; i < count; i++ {
+		for i := range count {
 			d[i] += s[i]
 		}
 	} else if channels == 2 {
 		s0 := base[:count]
 		s1 := base[stride : stride+count]
-		for i := 0; i < count; i++ {
+		for i := range count {
 			d[i] += 0.5 * (s0[i] + s1[i])
 		}
 	} else {
 		scale := 1.0 / float32(channels)
-		for c := 0; c < channels; c++ {
+		for c := range channels {
 			s := base[c*stride : c*stride+count]
-			for i := 0; i < count; i++ {
+			for i := range count {
 				d[i] += s[i] * scale
 			}
 		}
@@ -646,7 +646,7 @@ func (e *ParamEvaluator) Render(t0 float64, count int, sampleRate float64, dst [
 		}
 	}
 	if e.HasModulators && e.ModulationCount >= count {
-		for i := 0; i < count; i++ {
+		for i := range count {
 			out[i] += e.ModulationBuffer[i]
 		}
 	}

@@ -2,6 +2,7 @@ package pele
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 	"sync"
 	"unicode/utf8"
@@ -107,14 +108,8 @@ func stepInput(edits []Edit, at int) int {
 			break
 		}
 		if at < start+edit.Length {
-			maxDelta := edit.To - edit.From - 1
-			if maxDelta < 0 {
-				maxDelta = 0
-			}
-			delta := at - start
-			if delta > maxDelta {
-				delta = maxDelta
-			}
+			maxDelta := max(edit.To-edit.From-1, 0)
+			delta := min(at-start, maxDelta)
 			return edit.From + delta
 		}
 		shift += (edit.To - edit.From) - edit.Length
@@ -127,8 +122,8 @@ func stepInput(edits []Edit, at int) int {
 }
 
 func InputOffset(steps [][]Edit, at int) int {
-	for i := len(steps) - 1; i >= 0; i-- {
-		at = stepInput(steps[i], at)
+	for _, step := range slices.Backward(steps) {
+		at = stepInput(step, at)
 	}
 	return at
 }
@@ -165,10 +160,7 @@ func (m *SourceMap) Resolve(src string, offset int) (string, int) {
 			m.original = NormalizeLineBreaks(m.rawInput) + "\n"
 			m.steps = steps
 		})
-		mapped := InputOffset(m.steps, offset)
-		if mapped > len(m.original) {
-			mapped = len(m.original)
-		}
+		mapped := min(InputOffset(m.steps, offset), len(m.original))
 		return m.original, mapped
 	}
 	if offset > len(src) {
@@ -194,17 +186,14 @@ func Locate(src string, offset int, origin *SourceMap) SourceLocation {
 			resolvedSrc, resolvedOffset = origin.Resolve(src, offset)
 		} else {
 			resolvedSrc = src
-			resolvedOffset = offset
-			if resolvedOffset > len(src) {
-				resolvedOffset = len(src)
-			}
+			resolvedOffset = min(offset, len(src))
 		}
 	}
 
 	off := floorCharBoundary(resolvedSrc, resolvedOffset)
 	line := 1
 	lineStart := 0
-	for i := 0; i < off; i++ {
+	for i := range off {
 		if resolvedSrc[i] == '\n' {
 			line++
 			lineStart = i + 1

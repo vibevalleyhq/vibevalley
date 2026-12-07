@@ -2,6 +2,7 @@ package whiteboard
 
 import (
 	"math"
+	"slices"
 	"strings"
 
 	"vibevalley.dev/vibevalley/kit/canvas"
@@ -91,8 +92,8 @@ func ImportJSONCanvas(c *canvas.Canvas, title string) BoardDoc {
 				Body:        body,
 				Fill:        fill,
 				StrokeStyle: StrokeSolid,
-				Sticker:     strPtr("chart-board"),
-				Badge:       strPtr("FILE"),
+				Sticker:     new("chart-board"),
+				Badge:       new("FILE"),
 				Align:       TextAlignCenter,
 			})
 		case canvas.NodeTypeLink:
@@ -113,7 +114,7 @@ func ImportJSONCanvas(c *canvas.Canvas, title string) BoardDoc {
 				Title:       l.URL,
 				Fill:        fill,
 				StrokeStyle: StrokeSolid,
-				Badge:       strPtr("LINK"),
+				Badge:       new("LINK"),
 				Align:       TextAlignCenter,
 			})
 		default:
@@ -140,20 +141,20 @@ func ImportJSONCanvas(c *canvas.Canvas, title string) BoardDoc {
 			if edge.Color.IsPreset {
 				switch edge.Color.Preset {
 				case canvas.PresetRed:
-					stroke = strPtr("#a83a2c")
+					stroke = new("#a83a2c")
 				case canvas.PresetOrange:
-					stroke = strPtr("#c96e52")
+					stroke = new("#c96e52")
 				case canvas.PresetYellow:
-					stroke = strPtr("#c77c1e")
+					stroke = new("#c77c1e")
 				case canvas.PresetGreen:
-					stroke = strPtr("#4d7a2a")
+					stroke = new("#4d7a2a")
 				case canvas.PresetCyan:
-					stroke = strPtr("#2f6fa8")
+					stroke = new("#2f6fa8")
 				case canvas.PresetPurple:
-					stroke = strPtr("#7c5cdb")
+					stroke = new("#7c5cdb")
 				}
 			} else if edge.Color.Hex != "" {
-				stroke = strPtr(edge.Color.Hex)
+				stroke = new(edge.Color.Hex)
 			}
 		}
 		el := NewElementRecord(ElementID(edge.ID), &ArrowElement{
@@ -193,9 +194,9 @@ func ImportJSONCanvas(c *canvas.Canvas, title string) BoardDoc {
 		}
 		if r, ok := lookup[el.ID]; ok {
 			center := r.Center()
-			for j := len(containers) - 1; j >= 0; j-- {
-				if containers[j].rect.ContainsPoint(center) {
-					cid := containers[j].id
+			for _, container := range slices.Backward(containers) {
+				if container.rect.ContainsPoint(center) {
+					cid := container.id
 					el.ParentID = &cid
 					break
 				}
@@ -223,7 +224,7 @@ func ExportJSONCanvas(doc *BoardDoc) (string, error) {
 			)
 			var lbl *string
 			if k.Title != "" {
-				lbl = strPtr(k.Title)
+				lbl = new(k.Title)
 			}
 			node := canvas.NewGroupNode(canvas.NodeID(el.ID), bounds, lbl)
 			if col, ok := wbFillToCanvas(k.Fill); ok {

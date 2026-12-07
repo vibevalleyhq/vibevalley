@@ -364,7 +364,7 @@ func ExtrudePolygon(contour [][2]float64, depth float64) GeometryData {
 		uv = append(uv, a.X, a.Y, b.X, b.Y, c.X, c.Y)
 	}
 
-	for i := 0; i < n; i++ {
+	for i := range n {
 		a := contour[i]
 		b := contour[(i+1)%n]
 		// Front face (z = depth)
@@ -390,7 +390,7 @@ func FaceNormals(p []float64) []float64 {
 		b := Vec3{p[t+3], p[t+4], p[t+5]}
 		c := Vec3{p[t+6], p[t+7], p[t+8]}
 		f := c.Sub(b).Cross(a.Sub(b)).Normalized()
-		for k := 0; k < 3; k++ {
+		for k := range 3 {
 			n[t+3*k] = f.X
 			n[t+3*k+1] = f.Y
 			n[t+3*k+2] = f.Z

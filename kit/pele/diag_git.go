@@ -3,6 +3,7 @@ package pele
 import (
 	"fmt"
 	"math"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -1135,13 +1136,7 @@ func parseGitModel(src string, ctx *ParseContext) (DiagramModel, *PeleError) {
 				return nil, gitSemErr(`Incorrect usage of "cherryPick". Source commit id should exist and provided`)
 			}
 			if st.parent != "" {
-				found := false
-				for _, p := range source.Parents {
-					if p == st.parent {
-						found = true
-						break
-					}
-				}
+				found := slices.Contains(source.Parents, st.parent)
 				if !found {
 					return nil, gitSemErr("Invalid operation: The specified parent commit is not an immediate parent of the cherry-picked commit.")
 				}
@@ -1464,7 +1459,7 @@ func drawGit(model *GitModel, ctx *RenderContext, dir GitDirection) Rendered {
 	}
 
 	cross := make([]float64, laneCount)
-	for i := 0; i < laneCount; i++ {
+	for i := range laneCount {
 		name := &names[i]
 		reach := 0.0
 		if len(name.Lines) > 0 {
@@ -1520,7 +1515,7 @@ func drawGit(model *GitModel, ctx *RenderContext, dir GitDirection) Rendered {
 	var branchesSVG strings.Builder
 	if showBranches {
 		defaultOnColor := fmt.Sprintf(` fill="%s"`, ctx.Theme.Bg())
-		for i := 0; i < laneCount; i++ {
+		for i := range laneCount {
 			name := &names[i]
 			color := ctx.Theme.SeriesColor(i, ctx.Palette)
 			c := cross[i]

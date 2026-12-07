@@ -8,7 +8,7 @@ import (
 )
 
 func TestTemplateAndBidirectionalReconcileSyncDocAndBase(t *testing.T) {
-	baseDoc := DefaultReviewBaseDocument(strPtr("vibevalley"), 1)
+	baseDoc := DefaultReviewBaseDocument(new("vibevalley"), 1)
 	rectKind := protocol.MediaAnnotationKindRect
 	anns := []protocol.MediaAnnotation{
 		{
@@ -19,9 +19,9 @@ func TestTemplateAndBidirectionalReconcileSyncDocAndBase(t *testing.T) {
 			Severity:  protocol.MediaAnnotationSeverityP0,
 			Title:     "Broken header alignment",
 			Status:    protocol.MediaAnnotationStatusOpen,
-			Author:    strPtr("user"),
-			CreatedAt: int64Ptr(10),
-			UpdatedAt: int64Ptr(10),
+			Author:    new("user"),
+			CreatedAt: new(int64(10)),
+			UpdatedAt: new(int64(10)),
 		},
 	}
 	blocks := []protocol.DocBlock{
@@ -32,7 +32,7 @@ func TestTemplateAndBidirectionalReconcileSyncDocAndBase(t *testing.T) {
 				Media: &protocol.BlockMedia{
 					MediaKind:   protocol.MediaKindImage,
 					Src:         "asset/light.png",
-					Caption:     strPtr("Light mode"),
+					Caption:     new("Light mode"),
 					Annotations: &anns,
 				},
 			},
@@ -122,7 +122,7 @@ func TestReviewReconcileErrorsAndAliasColumns(t *testing.T) {
 	}
 
 	doc := DefaultReviewBaseDocument(nil, 1)
-	if _, err := ReconcileReviewChecklist("n_doc", nil, &doc, strPtr("missing"), protocol.ReviewSyncDirectionDocToBase, 1, nil); err == nil {
+	if _, err := ReconcileReviewChecklist("n_doc", nil, &doc, new("missing"), protocol.ReviewSyncDirectionDocToBase, 1, nil); err == nil {
 		t.Fatal("expected error for missing sheet")
 	}
 

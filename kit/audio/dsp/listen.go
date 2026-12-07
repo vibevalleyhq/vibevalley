@@ -30,7 +30,7 @@ func HannWindow(n int) []float32 {
 	}
 	step := 2.0 * math.Pi / float64(n)
 	w := make([]float32, n)
-	for k := 0; k < n; k++ {
+	for k := range n {
 		w[k] = float32(0.5 * (1.0 - math.Cos(float64(k)*step)))
 	}
 	return w
@@ -58,7 +58,7 @@ func DetectOnsets(mono []float32, sampleRate float64) []float64 {
 
 	for i := 0; i+n <= len(mono); i += hop {
 		var energy float32
-		for j := 0; j < n; j++ {
+		for j := range n {
 			v := mono[i+j] * window[j]
 			frame[j] = v
 			energy += v * v
@@ -198,7 +198,7 @@ func SpectrogramRGBA(left, right []float32, sampleRate, from, to float64, width,
 
 	denom := float64(max(height-1, 1))
 	rows := make([]float64, height)
-	for r := 0; r < height; r++ {
+	for r := range height {
 		f := 20.0 * math.Pow(1000.0, float64(height-1-r)/denom)
 		rows[r] = f / sampleRate * float64(n)
 	}
@@ -209,9 +209,9 @@ func SpectrogramRGBA(left, right []float32, sampleRate, from, to float64, width,
 	mags := make([]float32, half)
 	pixels := make([]uint8, width*height*4)
 
-	for col := 0; col < width; col++ {
+	for col := range width {
 		centre := len(mono)*col/width + len(mono)/(2*width)
-		for i := 0; i < n; i++ {
+		for i := range n {
 			j := centre - half + i
 			if j >= 0 && j < len(mono) {
 				frame[i] = mono[j] * window[i]
@@ -220,7 +220,7 @@ func SpectrogramRGBA(left, right []float32, sampleRate, from, to float64, width,
 			}
 		}
 		fftPlan.Forward(frame, scratch, bins)
-		for k := 0; k < half; k++ {
+		for k := range half {
 			mags[k] = float32(math.Hypot(float64(bins[k].Re), float64(bins[k].Im)))
 		}
 		for r, bin := range rows {

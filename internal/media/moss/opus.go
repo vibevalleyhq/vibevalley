@@ -268,10 +268,7 @@ func (c *WasmOpusCodec) callTransform(ctx context.Context, fn api.Function, op s
 
 	mem := c.mod.Memory()
 	inLen := uint32(len(input))
-	outCap := c.maxOutputBytes
-	if outCap < inLen {
-		outCap = inLen
-	}
+	outCap := max(c.maxOutputBytes, inLen)
 
 	inRes, err := c.allocFn.Call(ctx, uint64(inLen))
 	if err != nil || len(inRes) == 0 {

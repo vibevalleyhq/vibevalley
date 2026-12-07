@@ -22,11 +22,11 @@ var (
 func initColorSets() {
 	colorSetsOnce.Do(func() {
 		darkSetMap = make(map[string]struct{}, 48)
-		for _, n := range strings.Split(darkColorNames, " ") {
+		for n := range strings.SplitSeq(darkColorNames, " ") {
 			darkSetMap[n] = struct{}{}
 		}
 		lightSetMap = make(map[string]struct{}, 110)
-		for _, n := range strings.Split(lightColorNames, " ") {
+		for n := range strings.SplitSeq(lightColorNames, " ") {
 			lightSetMap[n] = struct{}{}
 		}
 	})
@@ -181,7 +181,7 @@ func parseCSSFuncArgs(body string, hsl bool) ([]string, bool) {
 	}
 	var list []string
 	if legacy {
-		for _, p := range strings.Split(strings.TrimSpace(main), ",") {
+		for p := range strings.SplitSeq(strings.TrimSpace(main), ",") {
 			list = append(list, strings.TrimSpace(p))
 		}
 		if len(list) < 3 || len(list) > 4 {
@@ -231,7 +231,7 @@ func IsHexColor(value string) bool {
 	if n != 3 && n != 4 && n != 6 && n != 8 {
 		return false
 	}
-	for i := 0; i < n; i++ {
+	for i := range n {
 		if !IsHex(rune(digits[i])) {
 			return false
 		}

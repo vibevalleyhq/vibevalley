@@ -163,7 +163,7 @@ func WrapText(text string, maxWidth, fontSize float64, bold bool, measurer TextM
 	}
 
 	var lines []string
-	for _, rawLine := range strings.Split(trimmed, "\n") {
+	for rawLine := range strings.SplitSeq(trimmed, "\n") {
 		line := strings.TrimSpace(rawLine)
 		if line == "" {
 			continue

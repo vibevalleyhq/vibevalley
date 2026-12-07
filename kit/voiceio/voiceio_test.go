@@ -217,7 +217,7 @@ func TestPlaybackSchedulerSlicingTombstonesAndPlayedMs(t *testing.T) {
 		t.Fatalf("PlayedChunks = %d, want 4", len(chunks))
 	}
 	wantSliceBytes := format.SliceBytes() // 9600 bytes = 100 ms @ 48 kHz mono
-	for i := 0; i < 3; i++ {
+	for i := range 3 {
 		if len(chunks[i]) != wantSliceBytes {
 			t.Fatalf("chunk[%d] len = %d, want %d", i, len(chunks[i]), wantSliceBytes)
 		}
@@ -327,7 +327,7 @@ func TestEngineFullDuplexAndConcurrentRing(t *testing.T) {
 	go func() {
 		defer wg.Done()
 		frame := make([]byte, CaptureFrameBytes)
-		for i := 0; i < 50; i++ {
+		for i := range 50 {
 			frame[0] = byte(i)
 			lb.InjectCapture(frame)
 		}
@@ -335,7 +335,7 @@ func TestEngineFullDuplexAndConcurrentRing(t *testing.T) {
 	var totalRead atomic.Int64
 	go func() {
 		defer wg.Done()
-		for i := 0; i < 100; i++ {
+		for range 100 {
 			b, rerr := eng.CaptureRead()
 			if rerr != nil {
 				t.Errorf("CaptureRead: %v", rerr)

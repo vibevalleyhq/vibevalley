@@ -57,13 +57,13 @@ func (r RemoteDeviceRecord) toSummary() protocol.RemoteDeviceSummary {
 		CreatedAt: r.CreatedAtMS,
 	}
 	if r.LastUsedAtMS > 0 {
-		s.LastSeenAt = protocol.Ptr(r.LastUsedAtMS)
+		s.LastSeenAt = new(r.LastUsedAtMS)
 	}
 	if r.ExpiresAtMS > 0 {
-		s.ExpiresAt = protocol.Ptr(r.ExpiresAtMS)
+		s.ExpiresAt = new(r.ExpiresAtMS)
 	}
 	if r.RevokedAtMS > 0 {
-		s.RevokedAt = protocol.Ptr(r.RevokedAtMS)
+		s.RevokedAt = new(r.RevokedAtMS)
 	}
 	return s
 }
@@ -866,7 +866,7 @@ func generatePairCode() string {
 	var raw [pairCodeLen]byte
 	_, _ = rand.Read(raw[:])
 	var out [pairCodeLen]byte
-	for i := 0; i < pairCodeLen; i++ {
+	for i := range pairCodeLen {
 		out[i] = pairCodeAlphabet[raw[i]&0x1f]
 	}
 	return string(out[:])

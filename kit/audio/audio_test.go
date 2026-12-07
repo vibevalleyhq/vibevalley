@@ -192,7 +192,7 @@ func TestMyGoAudioBridgeAndDecoders(t *testing.T) {
 	if len(collected) != 1000*2 {
 		t.Fatalf("collected %d samples, want 2000", len(collected))
 	}
-	for i := 0; i < 1000; i++ {
+	for i := range 1000 {
 		if collected[i*2] != refPlanar[0][i] || collected[i*2+1] != refPlanar[1][i] {
 			t.Fatalf("frame %d mismatch: got (%v,%v) want (%v,%v)", i, collected[i*2], collected[i*2+1], refPlanar[0][i], refPlanar[1][i])
 		}
@@ -207,7 +207,7 @@ func TestMyGoAudioBridgeAndDecoders(t *testing.T) {
 	if err != nil || n != 20 {
 		t.Fatalf("post-seek Read got (%d, %v)", n, err)
 	}
-	for i := 0; i < 10; i++ {
+	for i := range 10 {
 		if small[i*2] != refPlanar[0][100+i] || small[i*2+1] != refPlanar[1][100+i] {
 			t.Fatalf("post-seek frame %d mismatch", 100+i)
 		}

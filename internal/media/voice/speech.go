@@ -234,15 +234,9 @@ func playSpeechStream(ctx context.Context, claim *media.SpeechClaim, out speechO
 				return &VoiceSessionError{Kind: ErrKindIncompleteSampleFrame}
 			}
 			// Feed in <=100 ms pieces so backpressure respects the 5-second hardware window.
-			pieceSize := (int(rate) / 10) * block
-			if pieceSize < block {
-				pieceSize = block
-			}
+			pieceSize := max((int(rate)/10)*block, block)
 			for off := 0; off < len(pcm); off += pieceSize {
-				end := off + pieceSize
-				if end > len(pcm) {
-					end = len(pcm)
-				}
+				end := min(off+pieceSize, len(pcm))
 				piece := pcm[off:end]
 				sec := float64(len(piece)) / (float64(rate) * float64(block))
 				ok, err := waitSpeechCapacity(ctx, out, sec)

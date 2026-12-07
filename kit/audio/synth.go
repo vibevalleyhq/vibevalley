@@ -432,7 +432,7 @@ func composeSynth(name UiSound, pen *synthPen) {
 	case SoundWater:
 		pen.noise(newSynthShape(0.0, 0.75, 0.53).withAttack(0.12), filterBandpass, 900.0, 1500.0, true, 1.1)
 		pen.noise(newSynthShape(0.0, 0.6, 0.1).withAttack(0.1), filterHighpass, 5000.0, 0, false, 1.0)
-		for i := 0; i < 6; i++ {
+		for range 6 {
 			at := 0.15 + pen.rng.unit()*0.6
 			freq := 1100.0 + pen.rng.unit()*900.0
 			pen.tone(newSynthShape(at, 0.06, 0.23), freq, freq*0.55, true, waveSine, 0, false)
@@ -508,7 +508,7 @@ func composeSynth(name UiSound, pen *synthPen) {
 	case SoundMew:
 		pen.tone(newSynthShape(0.0, 0.1, 0.5).withAttack(0.01), 1100.0, 1400.0, true, waveTriangle, 3000.0, true)
 	case SoundPurr:
-		for i := 0; i < 12; i++ {
+		for i := range 12 {
 			pen.noise(newSynthShape(float64(i)*0.045, 0.035, 1.6), filterLowpass, 260.0, 0, false, 1.0)
 		}
 	case SoundVoiceOn:
@@ -516,7 +516,7 @@ func composeSynth(name UiSound, pen *synthPen) {
 		pen.bell(0.12, 988.0, 0.5, 0.19)
 	case SoundRing:
 		for _, at := range [2]float64{0.0, 0.42} {
-			for i := 0; i < 8; i++ {
+			for i := range 8 {
 				freq := 1480.0
 				if i%2 == 1 {
 					freq = 1320.0

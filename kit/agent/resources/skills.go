@@ -57,11 +57,11 @@ func FrontMatter(text string) map[string]string {
 	if !ok {
 		return out
 	}
-	end := strings.Index(rest, "\n---")
-	if end < 0 {
+	before, _, ok := strings.Cut(rest, "\n---")
+	if !ok {
 		return out
 	}
-	lines := splitLinesCompat(rest[:end])
+	lines := splitLinesCompat(before)
 	i := 0
 	for i < len(lines) {
 		line := lines[i]
@@ -104,11 +104,11 @@ func SkillBody(text string) string {
 	if !ok {
 		return strings.TrimSpace(text)
 	}
-	end := strings.Index(rest, "\n---")
-	if end < 0 {
+	_, after0, ok := strings.Cut(rest, "\n---")
+	if !ok {
 		return strings.TrimSpace(text)
 	}
-	after := rest[end+4:]
+	after := after0
 	after = strings.TrimLeft(after, "\r\n")
 	return strings.TrimSpace(after)
 }

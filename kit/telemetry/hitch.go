@@ -154,10 +154,7 @@ func SummarizeMS(samples []float64, hitchThresholdMS float64) StatSummary {
 		}
 	}
 	pct := func(p float64) float64 {
-		idx := int(math.Ceil(p*float64(len(sorted)))) - 1
-		if idx < 0 {
-			idx = 0
-		}
+		idx := max(int(math.Ceil(p*float64(len(sorted))))-1, 0)
 		if idx >= len(sorted) {
 			idx = len(sorted) - 1
 		}

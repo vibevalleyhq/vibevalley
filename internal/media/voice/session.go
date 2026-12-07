@@ -82,9 +82,9 @@ func (e *VoiceSessionError) Unwrap() error {
 //   - Stop requests graceful stop (draining in-flight work);
 //   - Abort cancels both Abort and its child Stop immediately.
 type CancelPair struct {
-	StopCtx    context.Context
-	CancelStop context.CancelFunc
-	AbortCtx   context.Context
+	StopCtx     context.Context
+	CancelStop  context.CancelFunc
+	AbortCtx    context.Context
 	CancelAbort context.CancelFunc
 }
 
@@ -279,7 +279,7 @@ func (e *WireError) Error() string {
 	return e.Message
 }
 
-func wireCancelled() *WireError { return &WireError{Cancelled: true} }
+func wireCancelled() *WireError        { return &WireError{Cancelled: true} }
 func wireFailed(msg string) *WireError { return &WireError{Message: msg} }
 
 // LiveSink is the narrow WebSocket writer interface used by RunMossSession.
