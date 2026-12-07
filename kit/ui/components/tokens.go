@@ -1,0 +1,527 @@
+// Package components provides VibeValley's Tier 1 zero-business-dependency native GPU UI primitives
+// built on github.com/egoist/mygo/ui and github.com/egoist/mygo/style (v1.0.0-beta.4):
+// design tokens, typography, 114 vector icons, LayerStack, FrameArena, retained text layout cache,
+// and foundational interactive controls.
+package components
+
+import (
+	"os"
+	"sync/atomic"
+	"time"
+
+	"github.com/egoist/mygo/style"
+	myui "github.com/egoist/mygo/ui"
+)
+
+// SemanticTone names a semantic color token aligned with design/tokens.json.
+type SemanticTone string
+
+const (
+	TonePage        SemanticTone = "page"
+	ToneSide        SemanticTone = "side"
+	ToneElevated    SemanticTone = "elevated"
+	ToneInk         SemanticTone = "ink"
+	ToneMuted       SemanticTone = "muted"
+	ToneFaint       SemanticTone = "faint"
+	ToneLine        SemanticTone = "line"
+	ToneLineStrong  SemanticTone = "line-strong"
+	ToneHover       SemanticTone = "hover"
+	ToneSelected    SemanticTone = "selected"
+	ToneFocus       SemanticTone = "focus"
+	ToneAccent      SemanticTone = "accent"
+	ToneAccentHover SemanticTone = "accent-hover"
+	ToneLeaf        SemanticTone = "leaf"
+	ToneWheat       SemanticTone = "wheat"
+	ToneBerry       SemanticTone = "berry"
+	ToneWater       SemanticTone = "water"
+	ToneLink        SemanticTone = "link"
+	ToneBark        SemanticTone = "bark"
+	ToneOkSoft      SemanticTone = "ok-soft"
+	ToneOkInk       SemanticTone = "ok-ink"
+	ToneBadSoft     SemanticTone = "bad-soft"
+	ToneWarnSoft    SemanticTone = "warn-soft"
+	ToneWarnInk     SemanticTone = "warn-ink"
+	ToneScrim       SemanticTone = "scrim"
+	ToneRail        SemanticTone = "rail"
+	ToneOnRail      SemanticTone = "on-rail"
+	ToneIdle        SemanticTone = "idle"
+	ToneCodeBg      SemanticTone = "code-bg"
+	ToneCodeInk     SemanticTone = "code-ink"
+	ToneFloat       SemanticTone = "float"
+	ToneRaise       SemanticTone = "raise"
+)
+
+// TagTone names a semantic status badge / pill tone.
+type TagTone string
+
+const (
+	TagToneOk      TagTone = "ok"
+	TagToneBad     TagTone = "bad"
+	TagToneWait    TagTone = "wait"
+	TagToneInfo    TagTone = "info"
+	TagToneNeutral TagTone = "neutral"
+)
+
+// MotionTier represents VibeValley's 3-tier motion cadence.
+type MotionTier uint8
+
+const (
+	MotionFast MotionTier = iota
+	MotionNormal
+	MotionSlow
+)
+
+// MotionCurve defines a cubic-bezier easing control quadruple (x1, y1, x2, y2).
+type MotionCurve [4]float32
+
+// MotionTokens stores durations and easing curves aligned with design/tokens.json.
+type MotionTokens struct {
+	Fast   time.Duration
+	Normal time.Duration
+	Slow   time.Duration
+	Out    MotionCurve
+	In     MotionCurve
+	InOut  MotionCurve
+	Spring MotionCurve
+}
+
+// DefaultMotion holds VibeValley's canonical motion tokens.
+var DefaultMotion = MotionTokens{
+	Fast:   120 * time.Millisecond,
+	Normal: 180 * time.Millisecond,
+	Slow:   280 * time.Millisecond,
+	Out:    MotionCurve{0.2, 0.0, 0.0, 1.0},
+	In:     MotionCurve{0.4, 0.0, 1.0, 1.0},
+	InOut:  MotionCurve{0.4, 0.0, 0.2, 1.0},
+	Spring: MotionCurve{0.34, 1.4, 0.64, 1.0},
+}
+
+var motionOverride atomic.Int32 // 0 = follow env, 1 = force disabled, 2 = force enabled
+
+// MotionDisabled reports whether animations are suppressed (via VIBEVALLEY_NO_ANIMATION=1 or override).
+func MotionDisabled() bool {
+	switch motionOverride.Load() {
+	case 1:
+		return true
+	case 2:
+		return false
+	default:
+		v := os.Getenv("VIBEVALLEY_NO_ANIMATION")
+		return v == "1" || v == "true"
+	}
+}
+
+// SetMotionDisabled overrides animation suppression for tests or user settings.
+func SetMotionDisabled(disabled bool) {
+	if disabled {
+		motionOverride.Store(1)
+	} else {
+		motionOverride.Store(2)
+	}
+}
+
+// ResetMotionOverride restores VIBEVALLEY_NO_ANIMATION environment-driven behavior.
+func ResetMotionOverride() {
+	motionOverride.Store(0)
+}
+
+// Duration returns the effective animation duration for a tier (0 when motion is disabled).
+func (m MotionTokens) Duration(tier MotionTier) time.Duration {
+	if MotionDisabled() {
+		return 0
+	}
+	switch tier {
+	case MotionFast:
+		return m.Fast
+	case MotionSlow:
+		return m.Slow
+	default:
+		return m.Normal
+	}
+}
+
+// RadiusTokens holds corner radii in DIPs aligned with design/tokens.json.
+type RadiusTokens struct {
+	XS float32
+	SM float32
+	MD float32
+	LG float32
+	XL float32
+}
+
+// ControlHeightTokens holds standard interactive control heights in DIPs.
+type ControlHeightTokens struct {
+	Compact float32
+	Control float32
+	Input   float32
+}
+
+// TextScale represents one typography step (font size in DIPs and line height multiplier).
+type TextScale struct {
+	Size       float32
+	LineHeight float32
+}
+
+// TypographyTokens holds VibeValley's cross-platform font stacks and scale.
+type TypographyTokens struct {
+	Sans         string
+	Mono         string
+	TerminalMono string
+	Size2XS      TextScale
+	SizeXS       TextScale
+	SizeSM       TextScale
+	SizeBase     TextScale
+	SizeLG       TextScale
+	SizeXL       TextScale
+	Size2XL      TextScale
+	Size3XL      TextScale
+}
+
+// DefaultRadii matches design/tokens.json geometry.radius.
+var DefaultRadii = RadiusTokens{
+	XS: 3,
+	SM: 4,
+	MD: 6,
+	LG: 8,
+	XL: 12,
+}
+
+// DefaultControlHeights matches design/tokens.json geometry.controlHeight.
+var DefaultControlHeights = ControlHeightTokens{
+	Compact: 24,
+	Control: 28,
+	Input:   32,
+}
+
+// DefaultTypography provides cross-platform CJK-safe font fallback stacks and scales.
+var DefaultTypography = TypographyTokens{
+	Sans:         "PingFang SC, Microsoft YaHei, Noto Sans CJK SC, -apple-system, BlinkMacSystemFont, Helvetica Neue, sans-serif",
+	Mono:         "Menlo, Consolas, JetBrains Mono, ui-monospace, SFMono-Regular, monospace",
+	TerminalMono: "Maple Mono NF CN, Menlo, Consolas, ui-monospace, monospace",
+	Size2XS:      TextScale{Size: 11, LineHeight: 1.2727},
+	SizeXS:       TextScale{Size: 12, LineHeight: 1.3333},
+	SizeSM:       TextScale{Size: 13, LineHeight: 1.5385},
+	SizeBase:     TextScale{Size: 14, LineHeight: 1.5714},
+	SizeLG:       TextScale{Size: 16, LineHeight: 1.5},
+	SizeXL:       TextScale{Size: 20, LineHeight: 1.4},
+	Size2XL:      TextScale{Size: 24, LineHeight: 1.3333},
+	Size3XL:      TextScale{Size: 30, LineHeight: 1.2},
+}
+
+// TerminalPalette holds foreground, background, cursor, selection, and 16 ANSI colors.
+type TerminalPalette struct {
+	Foreground style.Color
+	Background style.Color
+	Cursor     style.Color
+	Selection  style.Color
+	ANSI       [16]style.Color
+}
+
+// Palette holds all resolved semantic colors for a single appearance mode (light or dark).
+type Palette struct {
+	Dark        bool
+	Epoch       uint64
+	Rail        style.Color
+	OnRail      style.Color
+	Side        style.Color
+	Page        style.Color
+	Elevated    style.Color
+	Hover       style.Color
+	Selected    style.Color
+	Scrim       style.Color
+	CodeBg      style.Color
+	CodeInk     style.Color
+	InlineCode  style.Color
+	Line        style.Color
+	LineStrong  style.Color
+	Focus       style.Color
+	Ink         style.Color
+	Muted       style.Color
+	Faint       style.Color
+	Bark        style.Color
+	Accent      style.Color
+	AccentHover style.Color
+	OnAccent    style.Color
+	Leaf        style.Color
+	Wheat       style.Color
+	Berry       style.Color
+	Water       style.Color
+	Link        style.Color
+	Idle        style.Color
+	OkSoft      style.Color
+	OkInk       style.Color
+	BadSoft     style.Color
+	WarnSoft    style.Color
+	WarnInk     style.Color
+	Float       style.Color
+	Raise       style.Color
+	ShellBorder style.Color
+	AddedBg     style.Color
+	RemovedBg   style.Color
+	MatchBg     style.Color
+	Syntax      [16]style.Color
+	Terminal    TerminalPalette
+}
+
+func hexRGBA(hex uint32, alpha uint8) style.Color {
+	r := uint8((hex >> 16) & 0xff)
+	g := uint8((hex >> 8) & 0xff)
+	b := uint8(hex & 0xff)
+	return style.RGBA(r, g, b, float32(alpha)/255.0)
+}
+
+func hexRGB(hex uint32) style.Color {
+	return style.RGB(uint8((hex>>16)&0xff), uint8((hex>>8)&0xff), uint8(hex&0xff))
+}
+
+// LightPalette is VibeValley's warm paper light palette synchronized with design/tokens.json.
+var LightPalette = Palette{
+	Dark:        false,
+	Epoch:       1,
+	Rail:        hexRGB(0xefeeeb),
+	OnRail:      hexRGB(0x1c1917),
+	Side:        hexRGB(0xf6f5f3),
+	Page:        hexRGB(0xfcfcfb),
+	Elevated:    hexRGB(0xfcfcfb),
+	Hover:       hexRGBA(0x1c1917, 0x0a),
+	Selected:    hexRGBA(0x1c1917, 0x11),
+	Scrim:       hexRGBA(0x1c1917, 0x40),
+	CodeBg:      hexRGB(0xf3f1ee),
+	CodeInk:     hexRGB(0x1c1917),
+	InlineCode:  hexRGB(0xf6f5f3),
+	Line:        hexRGBA(0x1c1917, 0x14),
+	LineStrong:  hexRGBA(0x1c1917, 0x24),
+	Focus:       hexRGB(0x74a046),
+	Ink:         hexRGB(0x1c1917),
+	Muted:       hexRGB(0x5e5852),
+	Faint:       hexRGB(0x716a64),
+	Bark:        hexRGB(0x5e5852),
+	Accent:      hexRGB(0x4d7a2a),
+	AccentHover: hexRGB(0x426a22),
+	OnAccent:    hexRGB(0xfffaf0),
+	Leaf:        hexRGB(0x74a046),
+	Wheat:       hexRGB(0xe5a93c),
+	Berry:       hexRGB(0xa83a2c),
+	Water:       hexRGB(0x2c6aa3),
+	Link:        hexRGB(0x2c6aa3),
+	Idle:        hexRGB(0xaca59e),
+	OkSoft:      hexRGB(0xe8f0de),
+	OkInk:       hexRGB(0x3b6125),
+	BadSoft:     hexRGB(0xf8e4e0),
+	WarnSoft:    hexRGB(0xfbf0d9),
+	WarnInk:     hexRGB(0x94531f),
+	Float:       hexRGBA(0x1c1917, 0x24),
+	Raise:       hexRGBA(0x1c1917, 0x14),
+	ShellBorder: hexRGB(0xe6e4e0),
+	AddedBg:     hexRGB(0xe8f0de),
+	RemovedBg:   hexRGB(0xf8e4e0),
+	MatchBg:     hexRGB(0xfbf0d9),
+	Syntax: [16]style.Color{
+		hexRGB(0xa83a2c), hexRGB(0x7e42b8), hexRGB(0x94531f), hexRGB(0x1c1917),
+		hexRGB(0x2c6aa3), hexRGB(0x2c6aa3), hexRGB(0x3f7329), hexRGB(0x2c6aa3),
+		hexRGB(0x716a64), hexRGB(0x1c1917), hexRGB(0x5e5852), hexRGB(0x94531f),
+		hexRGB(0x3f7329), hexRGB(0x2c6aa3), hexRGB(0x7e42b8), hexRGB(0x1f7a72),
+	},
+	Terminal: TerminalPalette{
+		Foreground: hexRGB(0x1c1917),
+		Background: hexRGB(0xfcfcfb),
+		Cursor:     hexRGB(0x1c1917),
+		Selection:  hexRGB(0xd6e4f2),
+		ANSI: [16]style.Color{
+			hexRGB(0x1c1917), hexRGB(0xa83a2c), hexRGB(0x3f7329), hexRGB(0xb45d0e),
+			hexRGB(0x2c6aa3), hexRGB(0x7e42b8), hexRGB(0x1f7a72), hexRGB(0x5e5852),
+			hexRGB(0x716a64), hexRGB(0xc74d3d), hexRGB(0x538c38), hexRGB(0xcf741c),
+			hexRGB(0x3b80bf), hexRGB(0x9658d1), hexRGB(0x28948a), hexRGB(0xa9a49e),
+		},
+	},
+}
+
+// DarkPalette is VibeValley's warm charcoal dark palette synchronized with design/tokens.json.
+var DarkPalette = Palette{
+	Dark:        true,
+	Epoch:       2,
+	Rail:        hexRGB(0x11100f),
+	OnRail:      hexRGB(0xecebe8),
+	Side:        hexRGB(0x151412),
+	Page:        hexRGB(0x191816),
+	Elevated:    hexRGB(0x22201d),
+	Hover:       hexRGBA(0xecebe8, 0x14),
+	Selected:    hexRGBA(0xecebe8, 0x20),
+	Scrim:       hexRGBA(0x000000, 0x80),
+	CodeBg:      hexRGB(0x0e0d0c),
+	CodeInk:     hexRGB(0xe7e5e2),
+	InlineCode:  hexRGB(0x151412),
+	Line:        hexRGBA(0xecebe8, 0x1f),
+	LineStrong:  hexRGBA(0xecebe8, 0x33),
+	Focus:       hexRGB(0x8dbb5c),
+	Ink:         hexRGB(0xecebe8),
+	Muted:       hexRGB(0xb0aba4),
+	Faint:       hexRGB(0x928c85),
+	Bark:        hexRGB(0xb0aba4),
+	Accent:      hexRGB(0x7fae4f),
+	AccentHover: hexRGB(0x8dbb5c),
+	OnAccent:    hexRGB(0x151412),
+	Leaf:        hexRGB(0x8dbb5c),
+	Wheat:       hexRGB(0xe5a93c),
+	Berry:       hexRGB(0xe88272),
+	Water:       hexRGB(0x6aa6dc),
+	Link:        hexRGB(0x6aa6dc),
+	Idle:        hexRGB(0x75706a),
+	OkSoft:      hexRGB(0x253819),
+	OkInk:       hexRGB(0xb4d98c),
+	BadSoft:     hexRGB(0x3d211c),
+	WarnSoft:    hexRGB(0x382b16),
+	WarnInk:     hexRGB(0xe6ac67),
+	Float:       hexRGBA(0x000000, 0x66),
+	Raise:       hexRGBA(0x000000, 0x59),
+	ShellBorder: hexRGB(0x34312d),
+	AddedBg:     hexRGB(0x253819),
+	RemovedBg:   hexRGB(0x3d211c),
+	MatchBg:     hexRGB(0x382b16),
+	Syntax: [16]style.Color{
+		hexRGB(0xc9a7eb), hexRGB(0x6aa6dc), hexRGB(0xf0be63), hexRGB(0xecebe8),
+		hexRGB(0x8bc0ed), hexRGB(0xe5a93c), hexRGB(0x7fae4f), hexRGB(0xf0be63),
+		hexRGB(0x8b867f), hexRGB(0x5bbfb2), hexRGB(0xa9a49e), hexRGB(0xf0be63),
+		hexRGB(0xe47d6d), hexRGB(0x6aa6dc), hexRGB(0xc9a7eb), hexRGB(0x5bbfb2),
+	},
+	Terminal: TerminalPalette{
+		Foreground: hexRGB(0xecebe8),
+		Background: hexRGB(0x191816),
+		Cursor:     hexRGB(0xecebe8),
+		Selection:  hexRGB(0x2d3746),
+		ANSI: [16]style.Color{
+			hexRGB(0x282623), hexRGB(0xe47d6d), hexRGB(0x7fae4f), hexRGB(0xe5a93c),
+			hexRGB(0x6aa6dc), hexRGB(0xc9a7eb), hexRGB(0x5bbfb2), hexRGB(0xd6d3ce),
+			hexRGB(0x7d7871), hexRGB(0xf09a8c), hexRGB(0x9ac56d), hexRGB(0xf0be63),
+			hexRGB(0x8bc0ed), hexRGB(0xdcc2f5), hexRGB(0x7fd4c9), hexRGB(0xf6f5f3),
+		},
+	},
+}
+
+// PaletteForMode returns LightPalette or DarkPalette.
+func PaletteForMode(dark bool) Palette {
+	if dark {
+		return DarkPalette
+	}
+	return LightPalette
+}
+
+// Tone resolves a SemanticTone to its concrete color in p.
+func (p Palette) Tone(t SemanticTone) (style.Color, bool) {
+	switch t {
+	case TonePage:
+		return p.Page, true
+	case ToneSide:
+		return p.Side, true
+	case ToneElevated:
+		return p.Elevated, true
+	case ToneInk:
+		return p.Ink, true
+	case ToneMuted:
+		return p.Muted, true
+	case ToneFaint:
+		return p.Faint, true
+	case ToneLine:
+		return p.Line, true
+	case ToneLineStrong:
+		return p.LineStrong, true
+	case ToneHover:
+		return p.Hover, true
+	case ToneSelected:
+		return p.Selected, true
+	case ToneFocus:
+		return p.Focus, true
+	case ToneAccent:
+		return p.Accent, true
+	case ToneAccentHover:
+		return p.AccentHover, true
+	case ToneLeaf:
+		return p.Leaf, true
+	case ToneWheat:
+		return p.Wheat, true
+	case ToneBerry:
+		return p.Berry, true
+	case ToneWater:
+		return p.Water, true
+	case ToneLink:
+		return p.Link, true
+	case ToneBark:
+		return p.Bark, true
+	case ToneOkSoft:
+		return p.OkSoft, true
+	case ToneOkInk:
+		return p.OkInk, true
+	case ToneBadSoft:
+		return p.BadSoft, true
+	case ToneWarnSoft:
+		return p.WarnSoft, true
+	case ToneWarnInk:
+		return p.WarnInk, true
+	case ToneScrim:
+		return p.Scrim, true
+	case ToneRail:
+		return p.Rail, true
+	case ToneOnRail:
+		return p.OnRail, true
+	case ToneIdle:
+		return p.Idle, true
+	case ToneCodeBg:
+		return p.CodeBg, true
+	case ToneCodeInk:
+		return p.CodeInk, true
+	case ToneFloat:
+		return p.Float, true
+	case ToneRaise:
+		return p.Raise, true
+	default:
+		return style.Color{}, false
+	}
+}
+
+// TagColors returns (background, foreground) colors for a TagTone badge.
+func (p Palette) TagColors(tone TagTone) (bg, fg style.Color) {
+	switch tone {
+	case TagToneOk:
+		return p.OkSoft, p.OkInk
+	case TagToneBad:
+		return p.BadSoft, p.Berry
+	case TagToneWait:
+		return p.WarnSoft, p.WarnInk
+	case TagToneInfo:
+		return p.Water.Alpha(0.16), p.Water
+	default:
+		return p.Hover, p.Muted
+	}
+}
+
+// ToMyGoTheme builds a *myui.Theme synchronized with VibeValley's palette.
+func (p Palette) ToMyGoTheme() *myui.Theme {
+	return &myui.Theme{
+		Dark:           p.Dark,
+		Background:     p.Page,
+		Surface:        p.Side,
+		SurfaceHover:   p.Hover,
+		SurfacePressed: p.Selected,
+		Border:         p.LineStrong,
+		Text:           p.Ink,
+		TextMuted:      p.Muted,
+		Accent:         p.Accent,
+		AccentHover:    p.AccentHover,
+		AccentPressed:  p.AccentHover,
+		AccentText:     p.OnAccent,
+		InactiveAccent: p.Muted,
+		Danger:         p.Berry,
+		Warning:        p.Wheat,
+		Success:        p.Leaf,
+		Selection:      p.Terminal.Selection,
+	}
+}
+
+// ApplyTheme applies VibeValley's palette and animation policy to the current mygo/ui window Context.
+func ApplyTheme(p Palette) {
+	c := myui.Current()
+	c.SetTheme(p.ToMyGoTheme())
+	if MotionDisabled() {
+		c.DisableAnimations()
+	}
+}

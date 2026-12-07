@@ -1,0 +1,175 @@
+package chart
+
+import (
+	"errors"
+	"math"
+	"testing"
+)
+
+func assertErrKind(t *testing.T, err error, want ErrorKind) {
+	t.Helper()
+	if err == nil {
+		t.Fatalf("expected error kind %d, got nil", want)
+	}
+	var ce *ChartError
+	if !errors.As(err, &ce) {
+		t.Fatalf("expected *ChartError, got %T (%v)", err, err)
+	}
+	if ce.Kind != want {
+		t.Fatalf("got error kind %d (%s), want %d", ce.Kind, ce.Error(), want)
+	}
+}
+
+func TestValidate_DimensionsAndPaletteAndAxes(t *testing.T) {
+	baseBar := func() ChartSpec {
+		return NewChartSpec(ChartKind{
+			Type: ChartTypeBar,
+			Bar: &BarSpec{
+				Categories: []string{"A"},
+				Series:     []BarSeries{{Name: "S", Data: []*float64{FloatPtr(10)}}},
+			},
+		})
+	}
+
+	// Width too small for standard chart
+	s := baseBar()
+	s.Width = FloatPtr(50)
+	assertErrKind(t, ValidateSpec(&s), ErrInvalidDimension)
+
+	// Width NaN
+	s = baseBar()
+	s.Width = FloatPtr(math.NaN())
+	assertErrKind(t, ValidateSpec(&s), ErrNonFiniteValue)
+
+	// Sparkline allows small dimensions >= 24x12
+	sp := NewChartSpec(ChartKind{
+		Type:      ChartTypeSparkline,
+		Sparkline: &SparklineSpec{Data: []*float64{FloatPtr(1), FloatPtr(2)}},
+	})
+	sp.Width = FloatPtr(32)
+	sp.Height = FloatPtr(16)
+	if err := ValidateSpec(&sp); err != nil {
+		t.Fatalf("expected valid small sparkline, got %v", err)
+	}
+	sp.Height = FloatPtr(8)
+	assertErrKind(t, ValidateSpec(&sp), ErrInvalidDimension)
+
+	// Empty non-nil palette
+	s = baseBar()
+	s.Palette = []string{}
+	assertErrKind(t, ValidateSpec(&s), ErrEmptyData)
+
+	// Unsafe color in palette
+	s = baseBar()
+	s.Palette = []string{"var(--evil)"}
+	assertErrKind(t, ValidateSpec(&s), ErrInvalidColor)
+
+	// Axis min >= max
+	s = baseBar()
+	s.YAxis = AxisSpec{Min: FloatPtr(10), Max: FloatPtr(10)}
+	assertErrKind(t, ValidateSpec(&s), ErrInvalidAxis)
+
+	// Log axis min <= 0
+	s = baseBar()
+	s.YAxis = AxisSpec{Scale: AxisScaleLog, Min: FloatPtr(0)}
+	assertErrKind(t, ValidateSpec(&s), ErrInvalidAxis)
+
+	// TickCount out of bounds
+	s = baseBar()
+	s.YAxis = AxisSpec{TickCount: IntPtr(1)}
+	assertErrKind(t, ValidateSpec(&s), ErrInvalidAxis)
+
+	// Decimals > 8
+	s = baseBar()
+	s.YAxis = AxisSpec{Decimals: Uint8Ptr(9)}
+	assertErrKind(t, ValidateSpec(&s), ErrInvalidAxis)
+
+	// Annotation opacity out of range
+	s = baseBar()
+	s.Annotations = []Annotation{{Type: AnnotationHorizontalBand, From: 0, To: 5, Opacity: FloatPtr(1.5)}}
+	assertErrKind(t, ValidateSpec(&s), ErrOutOfRange)
+}
+
+func TestValidate_SeriesVariants(t *testing.T) {
+	// Bar length mismatch
+	_, err := ParseSpec(`{"type":"bar","categories":["A","B"],"series":[{"name":"S","data":[1]}]}`)
+	assertErrKind(t, err, ErrLengthMismatch)
+
+	// Bar percentStacked negative
+	_, err = ParseSpec(`{"type":"bar","mode":"percentStacked","categories":["A"],"series":[{"name":"S","data":[-1]}]}`)
+	assertErrKind(t, err, ErrOutOfRange)
+
+	// Bar log + percentStacked
+	_, err = ParseSpec(`{"type":"bar","mode":"percentStacked","yAxis":{"scale":"log"},"categories":["A"],"series":[{"name":"S","data":[5]}]}`)
+	assertErrKind(t, err, ErrInvalidAxis)
+
+	// Line both categories and xValues
+	_, err = ParseSpec(`{"type":"line","categories":["A"],"xValues":[1],"series":[{"name":"S","data":[5]}]}`)
+	assertErrKind(t, err, ErrInvalidAxis)
+
+	// Line unsorted xValues
+	_, err = ParseSpec(`{"type":"line","xValues":[3,1],"series":[{"name":"S","data":[5,6]}]}`)
+	assertErrKind(t, err, ErrOutOfRange)
+
+	// Line all-null
+	_, err = ParseSpec(`{"type":"line","categories":["A"],"series":[{"name":"S","data":[null]}]}`)
+	assertErrKind(t, err, ErrEmptyData)
+
+	// Area stacked negative
+	_, err = ParseSpec(`{"type":"area","mode":"stacked","categories":["A"],"series":[{"name":"S","data":[-2]}]}`)
+	assertErrKind(t, err, ErrOutOfRange)
+
+	// Bubble missing size
+	_, err = ParseSpec(`{"type":"bubble","series":[{"name":"B","points":[{"x":1,"y":2}]}]}`)
+	assertErrKind(t, err, ErrOutOfRange)
+
+	// Scatter minRadius > maxRadius
+	_, err = ParseSpec(`{"type":"scatter","minRadius":20,"maxRadius":10,"series":[{"name":"S","points":[{"x":1,"y":2}]}]}`)
+	assertErrKind(t, err, ErrOutOfRange)
+
+	// Combo empty bars & lines
+	_, err = ParseSpec(`{"type":"combo","categories":["Q1"]}`)
+	assertErrKind(t, err, ErrEmptyData)
+
+	// Sparkline empty data
+	_, err = ParseSpec(`{"type":"sparkline","data":[]}`)
+	assertErrKind(t, err, ErrEmptyData)
+}
+
+func TestValidate_PieAndDistribution(t *testing.T) {
+	// Pie negative slice
+	_, err := ParseSpec(`{"type":"pie","slices":[{"label":"A","value":-1}]}`)
+	assertErrKind(t, err, ErrOutOfRange)
+
+	// Pie zero sum
+	_, err = ParseSpec(`{"type":"pie","slices":[{"label":"A","value":0}]}`)
+	assertErrKind(t, err, ErrEmptyData)
+
+	// Donut innerRadiusRatio too small
+	_, err = ParseSpec(`{"type":"donut","innerRadiusRatio":0.01,"slices":[{"label":"A","value":10}]}`)
+	assertErrKind(t, err, ErrOutOfRange)
+
+	// Heatmap row length mismatch
+	_, err = ParseSpec(`{"type":"heatmap","xLabels":["A","B"],"yLabels":["R1"],"values":[[1]]}`)
+	assertErrKind(t, err, ErrLengthMismatch)
+
+	// Heatmap min >= max
+	_, err = ParseSpec(`{"type":"heatmap","xLabels":["A"],"yLabels":["R"],"values":[[1]],"min":5,"max":5}`)
+	assertErrKind(t, err, ErrOutOfRange)
+
+	// Boxplot both samples and stats
+	_, err = ParseSpec(`{"type":"boxplot","groups":[{"label":"G","samples":[1,2],"stats":{"min":1,"q1":1,"median":1.5,"q3":2,"max":2}}]}`)
+	assertErrKind(t, err, ErrOutOfRange)
+
+	// Boxplot invalid quantile ordering
+	_, err = ParseSpec(`{"type":"boxplot","groups":[{"label":"G","stats":{"min":5,"q1":2,"median":3,"q3":4,"max":6}}]}`)
+	assertErrKind(t, err, ErrOutOfRange)
+
+	// Histogram non-increasing binEdges
+	_, err = ParseSpec(`{"type":"histogram","values":[1,2,3],"binEdges":[0,5,5,10]}`)
+	assertErrKind(t, err, ErrOutOfRange)
+
+	// Histogram log xAxis with non-positive value
+	_, err = ParseSpec(`{"type":"histogram","xAxis":{"scale":"log"},"values":[0,1,2]}`)
+	assertErrKind(t, err, ErrOutOfRange)
+}

@@ -1,0 +1,90 @@
+package main
+
+import (
+	"encoding/json"
+	"flag"
+	"fmt"
+	"os"
+	"strings"
+)
+
+func main() {
+	os.Exit(runCLI(os.Args[1:]))
+}
+
+func runCLI(args []string) int {
+	cmd := "guard"
+	if len(args) > 0 && !strings.HasPrefix(args[0], "-") {
+		cmd = args[0]
+		args = args[1:]
+	}
+
+	fs := flag.NewFlagSet("ward "+cmd, flag.ContinueOnError)
+	root := fs.String("root", ".", "repository root directory")
+	asJSON := fs.Bool("json", false, "output JSON report")
+	pkgFlag := fs.String("pkg", "", "comma-separated Go package patterns (default: ./kit/...,./internal/...,./cmd/...)")
+	if err := fs.Parse(args); err != nil {
+		return 2
+	}
+
+	var patterns []string
+	if *pkgFlag != "" {
+		for _, p := range strings.Split(*pkgFlag, ",") {
+			if trimmed := strings.TrimSpace(p); trimmed != "" {
+				patterns = append(patterns, trimmed)
+			}
+		}
+	}
+	patterns = append(patterns, fs.Args()...)
+
+	cfg := LoadGuardConfig(*root)
+
+	switch cmd {
+	case "guard", "check":
+		report, err := RunGuard(*root, patterns, cfg)
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "ward %s error: %v\n", cmd, err)
+			return 2
+		}
+		if *asJSON {
+			enc := json.NewEncoder(os.Stdout)
+			enc.SetIndent("", "  ")
+			_ = enc.Encode(report)
+		} else {
+			for _, v := range report.Violations {
+				fmt.Fprintln(os.Stderr, v.String())
+			}
+			fmt.Printf("ward %s: scanned %d packages, %d files, %d violations\n",
+				cmd, report.PackagesScanned, report.FilesScanned, len(report.Violations),
+			)
+		}
+		if len(report.Violations) > 0 {
+			return 1
+		}
+		return 0
+
+	case "doctor":
+		report, err := RunDoctor(*root, patterns, cfg)
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "ward doctor error: %v\n", err)
+			return 2
+		}
+		if *asJSON {
+			enc := json.NewEncoder(os.Stdout)
+			enc.SetIndent("", "  ")
+			_ = enc.Encode(report)
+		} else {
+			fmt.Printf("ward doctor: %d Go files, %d total lines, %d hotspots (>%d lines)\n",
+				report.TotalFiles, report.TotalLines, len(report.Hotspots), cfg.MaxFileLines,
+			)
+			for _, h := range report.Hotspots {
+				fmt.Printf("  hotspot: %s (%d lines)\n", h.Path, h.Lines)
+			}
+		}
+		return 0
+
+	default:
+		fmt.Fprintf(os.Stderr, "unknown ward subcommand %q (expected guard, check, or doctor)\n", cmd)
+		return 2
+	}
+}
