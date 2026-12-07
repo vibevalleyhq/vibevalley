@@ -15,12 +15,13 @@ use v_oar::{Capabilities, ContentBlock, Event, Installation, ModelInfo, Permissi
 use vibevalley_core::empty_slice_bundle;
 use vibevalley_core::projection::{BoardInput, InboxInput, SessionInput, derive_issues, project_board, project_inbox, project_sessions};
 use vibevalley_protocol::{Issue, IssueStageKind as StageKind, Session as ProtocolSession, SliceBundle, SliceKind};
+use vibevalley_server::agent::runtime::RuntimeConfig;
 use vibevalley_server::agent::runtime::{Runtime as ServerRuntime, RuntimeDriver};
 use vibevalley_server::channel::Chat;
 use vibevalley_server::context::{Context, Http, LiveState, Outbox, PublicDownload, StateFeed, TaskGroup};
 use vibevalley_server::db::DatabaseConfig;
 use vibevalley_server::gateway::api::ServerExt as _;
-use vibevalley_server::issue::{Board, BoardConfig, BoardError};
+use vibevalley_server::issue::{Board, BoardError};
 use vibevalley_server::service::Service;
 
 /// Opens a separate connection for assertions or SQLite failure injection.
@@ -341,8 +342,8 @@ pub struct World {
     pub registry: Arc<Registry>,
 }
 
-pub fn config(dir: &Path) -> BoardConfig {
-    let mut config = BoardConfig::under(&dir.join("vibevalley"));
+pub fn config(dir: &Path) -> RuntimeConfig {
+    let mut config = RuntimeConfig::under(&dir.join("vibevalley"));
     config.quiet_after = Duration::from_secs(600);
     config
 }
@@ -351,7 +352,11 @@ pub fn block_on<F: std::future::Future>(fut: F) -> F::Output {
     v_core::rt::block_on(fut)
 }
 
-pub fn open_board(store: &Path, registry: Arc<Registry>, config: BoardConfig) -> Result<(Arc<Board>, Arc<Context>), BoardError> {
+pub fn open_board(
+    store: &Path,
+    registry: Arc<Registry>,
+    config: RuntimeConfig,
+) -> Result<(Arc<Board>, Arc<vibevalley_server::agent::runtime::Runtime>, Arc<Context>), BoardError> {
     block_on(async move {
         let service = Service::open_config(&DatabaseConfig::Sqlite { path: store.to_path_buf() }).await?;
         let ctx = Arc::new(Context::new(
@@ -364,14 +369,15 @@ pub fn open_board(store: &Path, registry: Arc<Registry>, config: BoardConfig) ->
             Arc::new(Http),
             Arc::new(PublicDownload),
         ));
-        let (runtime, opened) =
-            vibevalley_server::agent::runtime::open_runtime(ctx.clone(), None, Arc::new(RuntimeDriver { registry, model: None }), config).await?;
-        let board = Board::open(ctx.clone(), runtime, opened, None).await?;
-        Ok((board, ctx))
+        let (runtime, opened) = vibevalley_server::agent::runtime::open_runtime(ctx.clone(), None, Arc::new(RuntimeDriver { registry, model: None }), config)
+            .await
+            .map_err(vibevalley_server::orchestration::issue_runtime_bridge::runtime_error_to_board)?;
+        let board = vibevalley_server::orchestration::open_runtime_board(ctx.clone(), runtime.clone(), opened, None, None).await?;
+        Ok((board, runtime, ctx))
     })
 }
 
-pub fn world(runtimes: Vec<Arc<dyn Runtime>>, tune: impl FnOnce(&mut BoardConfig)) -> World {
+pub fn world(runtimes: Vec<Arc<dyn Runtime>>, tune: impl FnOnce(&mut RuntimeConfig)) -> World {
     let dir = tempfile::tempdir().unwrap();
     let mut registry = Registry::new();
     for r in runtimes {
@@ -381,8 +387,7 @@ pub fn world(runtimes: Vec<Arc<dyn Runtime>>, tune: impl FnOnce(&mut BoardConfig
     let store = dir.path().join("server.db");
     let mut config = config(dir.path());
     tune(&mut config);
-    let (board, ctx) = open_board(&store, registry.clone(), config).unwrap();
-    let runtime = board.runtime().clone();
+    let (board, runtime, ctx) = open_board(&store, registry.clone(), config).unwrap();
     World {
         dir,
         ctx,
@@ -566,17 +571,17 @@ pub async fn await_transition<T>(ctx: &Context, timeout: Duration, what: &str, m
     .unwrap_or_else(|| panic!("timed out after {timeout:?} waiting for {what}"))
 }
 
-/// Sync event-driven waiter waking immediately on `ctx.feed` / `ctx.live`.
-pub fn try_wait_until_transition<T>(ctx: &Context, timeout: Duration, mut pred: impl FnMut() -> Option<T>) -> Option<T> {
-    let mut dirty = ctx.feed.subscribe_dirty();
-    let mut cycles = ctx.feed.subscribe_cycles();
-    let mut live = ctx.live.subscribe_live();
+/// Sync event-driven waiter waking immediately on `feed` / `live`.
+pub fn try_wait_until_transition_on<T>(feed: &StateFeed, live_state: &LiveState, timeout: Duration, mut pred: impl FnMut() -> Option<T>) -> Option<T> {
+    let mut dirty = feed.subscribe_dirty();
+    let mut cycles = feed.subscribe_cycles();
+    let mut live = live_state.subscribe_live();
     let _ = *dirty.borrow_and_update();
     let _ = *cycles.borrow_and_update();
     let deadline = Instant::now() + timeout;
     loop {
-        if ctx.feed.has_unprojected_dirty() {
-            block_on(ctx.feed.flush());
+        if feed.has_unprojected_dirty() {
+            block_on(feed.flush());
         }
         if let Some(val) = pred() {
             return Some(val);
@@ -595,13 +600,18 @@ pub fn try_wait_until_transition<T>(ctx: &Context, timeout: Duration, mut pred: 
         match res {
             Ok(true) => {}
             Ok(false) | Err(_) => {
-                if ctx.feed.has_unprojected_dirty() {
-                    block_on(ctx.feed.flush());
+                if feed.has_unprojected_dirty() {
+                    block_on(feed.flush());
                 }
                 return pred();
             }
         }
     }
+}
+
+/// Sync event-driven waiter waking immediately on `ctx.feed` / `ctx.live`.
+pub fn try_wait_until_transition<T>(ctx: &Context, timeout: Duration, pred: impl FnMut() -> Option<T>) -> Option<T> {
+    try_wait_until_transition_on(&ctx.feed, &ctx.live, timeout, pred)
 }
 
 /// Sync event-driven waiter waking immediately on `ctx.feed` / `ctx.live`.
@@ -698,8 +708,10 @@ pub fn wait_until_settled<T>(ctx: Option<&Context>, timeout: Duration, what: &st
 /// Waits until `pred` holds of the issue, or panics after 15 s.
 pub fn wait_issue(board: &Board, id: &str, what: &str, pred: impl Fn(&Issue) -> bool) -> Issue {
     let timeout = Duration::from_secs(15);
-    try_wait_until_transition(board.ctx(), timeout, || board_issue(board, id).filter(|issue| pred(issue)))
-        .unwrap_or_else(|| panic!("timed out waiting for {what}: {:#?}", board_issue(board, id)))
+    try_wait_until_transition_on(&board.ctx().feed, &board.ctx().live, timeout, || {
+        board_issue(board, id).filter(|issue| pred(issue))
+    })
+    .unwrap_or_else(|| panic!("timed out waiting for {what}: {:#?}", board_issue(board, id)))
 }
 
 pub fn wait_stage(board: &Board, id: &str, state: StageKind) -> Issue {

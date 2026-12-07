@@ -11,32 +11,11 @@ use vibevalley_core::{
     BOARD_KEEP_CLOSED_ISSUES, BoardInput, LiveSnapshot, SessionInput, SliceMask, derive_issues, derive_single_issue, overlay_sessions, project_board,
     project_sessions,
 };
-use vibevalley_protocol::{Issue, Millis, Session, SliceBundle};
+use vibevalley_protocol::{Issue, Session, SliceBundle};
 
 pub use super::types::{BoardConfig, BoardError, IssueChange, IssueEnv, Result};
 pub(crate) use super::types::{best_pulls_by_issue, derive_all_issues, find_issue};
-use crate::agent::runtime::{AtomicTxHook, SessionTx};
-pub use crate::agent::runtime::{Opened, RuntimeBoxFuture, Step};
 use crate::service::{DatabaseConfig, Service};
-
-/// Atomic transaction hook folding an [`IssueChange`] inside a [`crate::agent::runtime::SessionEngine`] transaction.
-struct FoldIssueChangeHook {
-    issue_id: String,
-    change: IssueChange,
-}
-
-impl AtomicTxHook for FoldIssueChangeHook {
-    fn apply<'a>(self: Box<Self>, tx: &'a dyn SessionTx, at: Millis) -> RuntimeBoxFuture<'a, std::result::Result<SliceMask, String>> {
-        Box::pin(async move {
-            let dirty = self.change.dirty_mask();
-            if let Some(mut item) = tx.get_issue(&self.issue_id).await? {
-                self.change.fold(&mut item, at);
-                tx.put_issue(&item).await?;
-            }
-            Ok(dirty)
-        })
-    }
-}
 
 /// Lightweight issue/session state coordinator backed by narrow [`IssueEnv`] and [`Service`].
 ///
@@ -53,10 +32,6 @@ impl IssueState {
             ctx,
             issue_locks: KeyLock::new(),
         }
-    }
-
-    pub(crate) fn issue_change_hook(&self, issue_id: String, change: IssueChange) -> Box<dyn AtomicTxHook> {
-        Box::new(FoldIssueChangeHook { issue_id, change })
     }
 
     async fn lock_issue(&self, id: &str) -> KeyLockGuard<'_, String> {
@@ -258,6 +233,17 @@ impl IssueState {
                         };
                         let was_closed = issue.status.is_closed();
                         let at = ctx.now();
+                        let assigned_event = match &change {
+                            IssueChange::Assigned(agent) if !agent.trim().is_empty() => {
+                                Some(crate::context::OutboxEvent::IssueAssigned(crate::context::OutboxIssueAssigned {
+                                    issue_id: issue.id.clone(),
+                                    issue_number: issue.number,
+                                    assignee: vibevalley_protocol::ActorRef::Agent { id: agent.clone() },
+                                    at,
+                                }))
+                            }
+                            _ => None,
+                        };
                         change.fold(&mut issue, at);
                         let settled = (!was_closed && issue.status.is_closed()).then(|| {
                             crate::context::OutboxEvent::IssueSettled(crate::context::OutboxIssueSettled {
@@ -294,11 +280,14 @@ impl IssueState {
                             }
                         });
                         ctx.service.issue.put_checked_in_tx(tx.conn(), &issue, expected_rev).await?;
-                        let has_outbox = episode.is_some() || settled.is_some();
+                        let has_outbox = episode.is_some() || settled.is_some() || assigned_event.is_some();
                         if let Some(ev) = episode {
                             ctx.outbox.enqueue_event_in_tx(tx.conn(), &ev).await.map_err(BoardError::Api)?;
                         }
                         if let Some(ev) = settled {
+                            ctx.outbox.enqueue_event_in_tx(tx.conn(), &ev).await.map_err(BoardError::Api)?;
+                        }
+                        if let Some(ev) = assigned_event {
                             ctx.outbox.enqueue_event_in_tx(tx.conn(), &ev).await.map_err(BoardError::Api)?;
                         }
                         tx.on_commit(move || {

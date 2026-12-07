@@ -414,13 +414,13 @@ fn a_restart_marks_a_working_session_interrupted_and_it_goes_on() {
         assert!(matches!(busy, Err(BoardError::Busy(_))));
         w.board.close().await;
 
-        let (board, _ctx) = open_board(&w.store, w.registry.clone(), config(w.dir.path())).unwrap();
+        let (board, runtime, _ctx) = open_board(&w.store, w.registry.clone(), config(w.dir.path())).unwrap();
         let issue = board_issue(&board, "1").unwrap();
         assert_eq!(issue.stage.stuck, Some(StuckReason::Interrupted));
         let session = board_session(&board, &session_id).unwrap();
         assert_eq!(session.phase, Phase::resting());
         assert_eq!(session.last_run.unwrap().outcome, Outcome::Interrupted);
-        assert!(!board.session_engine().is_live(&session_id));
+        assert!(!runtime.session_engine().is_live(&session_id));
         board.move_to("1", IssueStatus::Todo, None).await.unwrap();
         let done = wait_stage(&board, "1", StageKind::Reviewing);
         assert_eq!(done.latest_session_id(), Some(&session_id), "the same session, reopened");

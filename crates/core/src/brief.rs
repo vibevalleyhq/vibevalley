@@ -183,6 +183,15 @@ fn format_activity_payload(payload: &IssueActivityPayload, agent_name: &impl Fn(
             Some(r) => t("server.issue.timeline.repoSet", &[("to", r.clone().into())]),
             None => t("server.issue.timeline.repoCleared", &[]),
         },
+        IssueActivityPayload::MentionDispatched { target, mode, .. } => {
+            let label = actor_display(target, agent_name).unwrap_or_default();
+            let key = match mode.as_str() {
+                "primary" => "server.issue.timeline.mentionDispatchedPrimary",
+                "collaborator" => "server.issue.timeline.mentionDispatchedCollaborator",
+                _ => "server.issue.timeline.mentionDispatchedWake",
+            };
+            t(key, &[("target", label.into())])
+        }
     }
 }
 
@@ -456,7 +465,8 @@ pub fn is_quiet_milestone_kind(kind: MilestoneKind) -> bool {
         | MilestoneKind::DependenciesChanged
         | MilestoneKind::RelationsChanged
         | MilestoneKind::TitleChanged
-        | MilestoneKind::RepoChanged => true,
+        | MilestoneKind::RepoChanged
+        | MilestoneKind::MentionDispatched => true,
         MilestoneKind::Reported | MilestoneKind::Asked | MilestoneKind::Failed | MilestoneKind::Rejected => false,
     }
 }
@@ -785,6 +795,7 @@ mod tests {
             MilestoneKind::RelationsChanged,
             MilestoneKind::TitleChanged,
             MilestoneKind::RepoChanged,
+            MilestoneKind::MentionDispatched,
         ] {
             assert!(is_quiet_milestone_kind(kind), "{kind:?} should be quiet");
         }

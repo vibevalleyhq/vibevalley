@@ -12,14 +12,12 @@ use std::time::Duration;
 use v_core::broadcast::subscribe;
 use v_core::schedule::ScheduledHandle;
 use v_core::sync::{CancellationToken, Mutex};
-use vibevalley_protocol::{
-    ActorRef, ApiError, Caller, ChannelType, IssueComment, IssueCommentCreateInput, NoteViewContext, NoticeLevel, Outcome, ParticipantId, Session,
-};
+use vibevalley_protocol::{ActorRef, ApiError, Caller, ChannelType, IssueCommentCreateInput, NoteViewContext, NoticeLevel, Outcome, ParticipantId, Session};
 
 use crate::agent::runtime::{OutboxSessionReported, Runtime, SessionLifecycleEvent};
 use crate::channel::{Chat, Committed, Noticing, QueuedDelivery, Seat, meta_of};
-use crate::context::Context;
 use crate::context::text::{format_note_view_context, head};
+use crate::context::{Context, OUTBOX_ISSUE_COMMENTED, OutboxIssueCommented};
 use crate::issue::Board;
 
 const HANDED_EMOJI: &str = "👀";
@@ -143,6 +141,18 @@ impl IssueChat {
             });
         *ic.coordinator.lock() = Some(coordinator);
 
+        let w_commented = Arc::downgrade(&ic);
+        ctx.outbox.register(OUTBOX_ISSUE_COMMENTED, move |delivery| {
+            let ic = w_commented.clone();
+            async move {
+                let ev: OutboxIssueCommented = delivery.decode().map_err(vibevalley_core::error::internal)?;
+                if let Some(ic) = ic.upgrade() {
+                    ic.handle_commented(&ev).await?;
+                }
+                Ok::<(), ApiError>(())
+            }
+        });
+
         ic
     }
 
@@ -154,13 +164,18 @@ impl IssueChat {
         }
     }
 
-    /// Routes a persisted standalone `issue_comment` to `@<agent>` primary dispatch /
-    /// readonly collaborators and/or the issue's primary worker session without creating
-    /// any hidden channel.
-    pub(crate) async fn deliver_comment(&self, comment: &IssueComment, caller: Caller, inserted: bool) -> Result<(), ApiError> {
-        let primary = self.on_issue(&comment.issue_id).await;
+    /// Independent L4 dispatch rule consuming durable [`OutboxIssueCommented`] events (#358).
+    ///
+    /// Anti-loop policy: comments authored by an Agent (`!ev.from_user`) persist structured
+    /// `mentions` on `issue_comment` but do NOT auto-dispatch another Agent, preventing
+    /// Agent-to-Agent `@mention` infinite loops.
+    pub(crate) async fn handle_commented(&self, ev: &OutboxIssueCommented) -> Result<(), ApiError> {
+        if !ev.from_user {
+            return Ok(());
+        }
+        let primary = self.on_issue(&ev.issue_id).await;
         if let Some(suppressed) = self
-            .route_comment_mentions(&comment.issue_id, &comment.id, &comment.body, primary.as_ref(), inserted)
+            .route_comment_mentions(&ev.issue_id, &ev.comment_id, &ev.body, &ev.mentions, &ev.author, primary.as_ref(), true)
             .await
             && suppressed
         {
@@ -168,22 +183,22 @@ impl IssueChat {
         }
         if self.cancel.is_cancelled() {
             self.board
-                .queue_comment_mailbox(&comment.issue_id, &comment.body, &comment.id)
+                .queue_comment_mailbox(&ev.issue_id, &ev.body, &ev.comment_id)
                 .await
                 .map_err(ApiError::from)?;
             return Ok(());
         }
-        let from_user = matches!(caller, Caller::User | Caller::Remote);
         self.board
-            .tell_comment(&comment.issue_id, &comment.body, &comment.id, from_user)
+            .tell_comment(&ev.issue_id, &ev.body, &ev.comment_id, ev.from_user)
             .await
             .map_err(ApiError::from)
     }
 
     /// Unified Chat UI `@#<number>` dispatch entry point: when a direct chat message
     /// addressed to `profile` mentions `@#<number>` for one or more open issues, records
-    /// an idempotent cross-reference comment on each issue and routes it through the exact
-    /// same [`Self::deliver_comment`] pipeline as issue comments.
+    /// an idempotent cross-reference comment on each issue; the atomic
+    /// `OutboxEvent::IssueCommented` event then drives the exact same [`Self::handle_commented`]
+    /// pipeline as issue comments.
     ///
     /// Returns `Some(issue_numbers)` when at least one open issue was dispatched, or `None`
     /// when the message should continue as normal direct chat.
@@ -208,11 +223,9 @@ impl IssueChat {
                 attachments: None,
             };
             match self.board.create_comment_with_status(Caller::User, &input).await {
-                Ok((comment, inserted)) => {
-                    if let Err(err) = self.deliver_comment(&comment, Caller::User, inserted).await {
-                        warn(&format!("chat dispatch #{}: deliver_comment", issue.number), &err);
-                        self.ctx.live.publish_notice(self.ctx.now(), NoticeLevel::Warn, err.to_string());
-                    }
+                Ok((_, _)) => {
+                    // `create_comment_with_status` atomically enqueues `OutboxEvent::IssueCommented`
+                    // when inserted; L4 outbox consumer routes dispatch idempotently.
                     dispatched.push(issue.number);
                 }
                 Err(err) => {
@@ -301,9 +314,19 @@ impl IssueChat {
     /// Returns `None` if no explicit `@<agent>` dispatch/collaboration occurred (caller falls
     /// through to normal primary delivery), `Some(true)` if handled without an extra `tell_comment`,
     /// or `Some(false)` if collaborators were dispatched alongside primary delivery.
-    async fn route_comment_mentions(&self, issue_id: &str, source_id: &str, body: &str, primary_session: Option<&Session>, dispatch_now: bool) -> Option<bool> {
-        let tokens = crate::channel::words::extract_at_tokens(body);
-        if tokens.is_empty() {
+    #[allow(clippy::too_many_arguments)]
+    async fn route_comment_mentions(
+        &self,
+        issue_id: &str,
+        source_id: &str,
+        body: &str,
+        structured_mentions: &[ActorRef],
+        actor: &ActorRef,
+        primary_session: Option<&Session>,
+        dispatch_now: bool,
+    ) -> Option<bool> {
+        let tokens = vibevalley_core::text::extract_at_tokens(body);
+        if tokens.is_empty() && structured_mentions.is_empty() {
             return None;
         }
         let issue = self.board.issue(issue_id).await.ok().flatten();
@@ -312,8 +335,16 @@ impl IssueChat {
         let primary_agent = issue.as_ref().and_then(|i| i.assigned_agent()).map(str::to_string);
         let driver = self.runtime.driver();
         let mut primary_dispatch_agent: Option<String> = None;
-        let mut collaborators = Vec::new();
+        let mut collaborators: Vec<String> = Vec::new();
         let mut explicit_primary_wake = false;
+        let mut resolved_agent_ids: Vec<String> = Vec::new();
+        for mention in structured_mentions {
+            if let ActorRef::Agent { id } = mention
+                && !resolved_agent_ids.iter().any(|existing| existing == id)
+            {
+                resolved_agent_ids.push(id.clone());
+            }
+        }
         for tok in &tokens {
             if let Some(primary_id) = primary_session_id
                 && tok == primary_id
@@ -325,20 +356,24 @@ impl IssueChat {
                 explicit_primary_wake = true;
                 continue;
             }
-            if let Some(agent) = driver.resolve_mention_agent(tok) {
-                if !primary_working {
-                    if primary_dispatch_agent.is_none() {
-                        primary_dispatch_agent = Some(agent.id);
-                    } else if primary_dispatch_agent.as_deref() != Some(agent.id.as_str())
-                        && !collaborators.iter().any(|existing: &String| existing == &agent.id)
-                    {
-                        collaborators.push(agent.id);
-                    }
-                } else if primary_agent.as_deref() == Some(agent.id.as_str()) {
-                    explicit_primary_wake = true;
-                } else if !collaborators.iter().any(|existing: &String| existing == &agent.id) {
-                    collaborators.push(agent.id);
+            let lookup = tok.strip_prefix("agent:").unwrap_or(tok);
+            if let Some(agent) = driver.resolve_mention_agent(lookup)
+                && !resolved_agent_ids.iter().any(|existing| existing == &agent.id)
+            {
+                resolved_agent_ids.push(agent.id);
+            }
+        }
+        for agent_id in resolved_agent_ids {
+            if !primary_working {
+                if primary_dispatch_agent.is_none() {
+                    primary_dispatch_agent = Some(agent_id);
+                } else if primary_dispatch_agent.as_deref() != Some(agent_id.as_str()) && !collaborators.iter().any(|existing| existing == &agent_id) {
+                    collaborators.push(agent_id);
                 }
+            } else if primary_agent.as_deref() == Some(agent_id.as_str()) {
+                explicit_primary_wake = true;
+            } else if !collaborators.iter().any(|existing| existing == &agent_id) {
+                collaborators.push(agent_id);
             }
         }
         if primary_dispatch_agent.is_none() && collaborators.is_empty() {
@@ -347,10 +382,25 @@ impl IssueChat {
         if !dispatch_now {
             return Some(primary_dispatch_agent.is_some() || !explicit_primary_wake);
         }
+        let mut activities: Vec<vibevalley_protocol::IssueActivityRecord> = Vec::new();
+        let at = self.ctx.now();
         let mut primary_dispatched = false;
         if let Some(agent_id) = primary_dispatch_agent {
             match self.board.dispatch_to_agent(issue_id, &agent_id, body).await {
-                Ok(_) => primary_dispatched = true,
+                Ok(_) => {
+                    primary_dispatched = true;
+                    activities.push(vibevalley_protocol::IssueActivityRecord {
+                        id: format!("ia_{}", uuid::Uuid::now_v7()),
+                        issue_id: issue_id.to_string(),
+                        actor: actor.clone(),
+                        payload: vibevalley_protocol::IssueActivityPayload::MentionDispatched {
+                            comment_id: source_id.to_string(),
+                            target: ActorRef::Agent { id: agent_id },
+                            mode: "primary".into(),
+                        },
+                        created_at: at,
+                    });
+                }
                 Err(e) => {
                     self.ctx.live.publish_notice(self.ctx.now(), NoticeLevel::Warn, e.to_string());
                 }
@@ -358,9 +408,44 @@ impl IssueChat {
         }
         let mut all_ok = true;
         for agent_id in &collaborators {
-            if let Err(e) = super::issue_execution::dispatch_collaborator(&self.board, &self.runtime, issue_id, agent_id, body, source_id).await {
-                all_ok = false;
-                self.ctx.live.publish_notice(self.ctx.now(), NoticeLevel::Warn, e.to_string());
+            match super::issue_execution::dispatch_collaborator(&self.board, &self.runtime, issue_id, agent_id, body, source_id).await {
+                Ok(_) => {
+                    activities.push(vibevalley_protocol::IssueActivityRecord {
+                        id: format!("ia_{}", uuid::Uuid::now_v7()),
+                        issue_id: issue_id.to_string(),
+                        actor: actor.clone(),
+                        payload: vibevalley_protocol::IssueActivityPayload::MentionDispatched {
+                            comment_id: source_id.to_string(),
+                            target: ActorRef::Agent { id: agent_id.clone() },
+                            mode: "collaborator".into(),
+                        },
+                        created_at: at,
+                    });
+                }
+                Err(e) => {
+                    all_ok = false;
+                    self.ctx.live.publish_notice(self.ctx.now(), NoticeLevel::Warn, e.to_string());
+                }
+            }
+        }
+        if explicit_primary_wake && let Some(agent_id) = primary_agent {
+            activities.push(vibevalley_protocol::IssueActivityRecord {
+                id: format!("ia_{}", uuid::Uuid::now_v7()),
+                issue_id: issue_id.to_string(),
+                actor: actor.clone(),
+                payload: vibevalley_protocol::IssueActivityPayload::MentionDispatched {
+                    comment_id: source_id.to_string(),
+                    target: ActorRef::Agent { id: agent_id },
+                    mode: "wake".into(),
+                },
+                created_at: at,
+            });
+        }
+        if !activities.is_empty() {
+            if let Err(err) = self.ctx.service.issue.append_activities(&activities).await {
+                tracing::warn!(issue_id, error = %err, "issue_chat failed to persist MentionDispatched activity");
+            } else {
+                self.ctx.mark_dirty(vibevalley_core::SliceMask::BOARD);
             }
         }
         Some(primary_dispatched || (all_ok && !explicit_primary_wake))
@@ -446,7 +531,7 @@ impl IssueChat {
                     );
                     if !skip_collaborator_check
                         && let Some(suppressed) = self
-                            .route_comment_mentions(issue_id, &ec.row.id, &ec.row.body, primary_session.as_ref(), true)
+                            .route_comment_mentions(issue_id, &ec.row.id, &ec.row.body, &[], &ActorRef::self_user(), primary_session.as_ref(), true)
                             .await
                         && suppressed
                     {
@@ -500,7 +585,6 @@ mod tests {
 
     use super::*;
     use crate::context::{Http, LiveState, Outbox, StateFeed, TaskGroup};
-    use crate::issue::BoardConfig;
     use crate::service::Service;
     use crate::storage::Storage;
 
@@ -525,13 +609,14 @@ mod tests {
         .await
         .unwrap();
         let channel = crate::channel::open_chat(ctx.clone(), storage, false).await.unwrap();
-        let board = Board::open_standalone(ctx.clone(), Arc::new(v_oar::Registry::new()), BoardConfig::under(dir))
-            .await
-            .unwrap();
+        let (board, runtime) =
+            crate::orchestration::open_standalone_board(ctx.clone(), Arc::new(v_oar::Registry::new()), crate::agent::runtime::RuntimeConfig::under(dir))
+                .await
+                .unwrap();
         let cancel = ctx.task.child_token();
         let ic = Arc::new(IssueChat {
             ctx: ctx.clone(),
-            runtime: board.runtime().clone(),
+            runtime,
             board: board.clone(),
             channel: channel.clone(),
             cancel,
@@ -565,7 +650,17 @@ mod tests {
             .await
             .unwrap();
         assert!(inserted);
-        ic.deliver_comment(&comment, Caller::User, inserted).await.unwrap();
+        ic.handle_commented(&OutboxIssueCommented {
+            issue_id: comment.issue_id.clone(),
+            comment_id: comment.id.clone(),
+            author: comment.author.clone(),
+            body: comment.body.clone(),
+            mentions: comment.mentions.clone(),
+            from_user: true,
+            created_at: comment.created_at,
+        })
+        .await
+        .unwrap();
 
         let comments = board.list_comments(&issue.id, None, None).await.unwrap();
         assert_eq!(comments.len(), 1);
@@ -587,7 +682,6 @@ mod tests {
             .unwrap();
         assert!(!inserted_again);
         assert_eq!(replayed.id, comment.id);
-        ic.deliver_comment(&replayed, Caller::User, inserted_again).await.unwrap();
         assert_eq!(board.list_comments(&issue.id, None, None).await.unwrap().len(), 1);
         assert!(channel.issue_thread_id(&issue.id).is_none());
 
@@ -684,6 +778,39 @@ mod tests {
         assert_eq!(mv, vibevalley_core::Move::Track);
         assert_eq!(board.get(&issue.id).await.unwrap().status, vibevalley_protocol::IssueStatus::Todo);
         assert!(board.get(&issue.id).await.unwrap().latest_session_id().is_none());
+
+        ic.close().await;
+        board.close().await;
+        let _ = ctx.shutdown(Duration::from_secs(1)).await;
+    }
+
+    #[tokio::test]
+    async fn agent_authored_comment_mention_does_not_trigger_auto_dispatch_loop() {
+        let dir = tempfile::tempdir().unwrap();
+        let (ctx, board, _channel, ic) = test_issue_chat(dir.path()).await;
+        let issue = board
+            .create(crate::issue::NewIssue {
+                title: "Anti-loop guard #358".into(),
+                ..Default::default()
+            })
+            .await
+            .unwrap();
+
+        let ev = OutboxIssueCommented {
+            issue_id: issue.id.clone(),
+            comment_id: "ic_agent_loop".into(),
+            author: ActorRef::Agent { id: "agent-a".into() },
+            body: "@agent:agent-b 请接手".into(),
+            mentions: vec![ActorRef::Agent { id: "agent-b".into() }],
+            from_user: false,
+            created_at: ctx.now(),
+        };
+        ic.handle_commented(&ev).await.unwrap();
+
+        let fresh = board.get(&issue.id).await.unwrap();
+        assert!(fresh.assigned_agent().is_none(), "agent-authored @mention must never auto-dispatch");
+        assert!(fresh.latest_session_id().is_none());
+        assert!(ctx.service.issue.list_activities(&issue.id).await.unwrap().is_empty());
 
         ic.close().await;
         board.close().await;

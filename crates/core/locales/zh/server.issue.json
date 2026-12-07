@@ -104,7 +104,10 @@
     "relationsChanged": "添加关联工单 {added}，移除 {removed}",
     "titleChanged": "将标题修改为「{to}」",
     "repoSet": "将所属仓库设为 {to}",
-    "repoCleared": "清除所属仓库"
+    "repoCleared": "清除所属仓库",
+    "mentionDispatchedPrimary": "通过评论 @提及派发给 {target} 处理",
+    "mentionDispatchedCollaborator": "通过评论 @提及邀请 {target} 协作",
+    "mentionDispatchedWake": "通过评论 @提及唤醒 {target}"
   },
   "refinement": {
     "noDrafter": "没有能派的执行会话来起草",

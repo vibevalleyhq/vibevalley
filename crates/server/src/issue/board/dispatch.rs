@@ -91,6 +91,11 @@ impl Board {
     /// Room left for one more session on `issue`: in the space, and in its repository.
     /// Direct workspace chat sessions do not count toward issue board concurrency limits.
     pub(in crate::issue) async fn room(&self, issue: &Issue, except: &str) -> (usize, usize) {
+        // Snapshot in-flight reservations *before* querying persisted sessions/issues:
+        // a concurrent dispatcher drops its `InFlightGuard` only after `dispatch_via_port`
+        // has committed the new session to SQLite. Snapshotting first guarantees every
+        // concurrent dispatch is observed either in `in_flight` or in `sessions()`.
+        let in_flight: Vec<(String, Option<String>)> = self.in_flight.lock().iter().map(|(k, v)| (k.clone(), v.clone())).collect();
         let sessions = self.sessions().await.unwrap_or_default();
         let all_issues = self.issues().await.unwrap_or_default();
         let board_sessions: Vec<Session> = sessions.into_iter().filter(|h| h.is_board_worker()).collect();
@@ -99,8 +104,7 @@ impl Board {
         let room = vibevalley_core::rules::room_left(&board_sessions, repo_str, space_limit, per_repo, except);
         let mut farm = room.farm;
         let mut repo_room = room.repo.unwrap_or(usize::MAX);
-        let in_flight = self.in_flight.lock();
-        for (inflight_id, inflight_repo) in in_flight.iter() {
+        for (inflight_id, inflight_repo) in &in_flight {
             if inflight_id == &issue.id {
                 continue;
             }

@@ -26,6 +26,7 @@ pub struct NewIssueComment {
     pub issue_id: String,
     pub author: ActorRef,
     pub body: String,
+    pub mentions: Vec<ActorRef>,
     pub attachments: Vec<Attachment>,
     pub send_key: Option<String>,
     pub created_at: i64,
@@ -37,6 +38,7 @@ fn read_issue_comment(r: issue_comment::Row) -> IssueComment {
         issue_id: r.issue_id,
         author: r.author.into_inner(),
         body: r.body,
+        mentions: r.mentions.into_inner(),
         attachments: r.attachments.into_inner(),
         send_key: r.send_key,
         created_at: r.created_at,
@@ -724,48 +726,53 @@ impl IssueService {
             .map(read_issue_comment))
     }
 
+    /// Persists a standalone comment inside an existing transaction `tx`, deduplicating on `(issue_id, send_key)`.
+    pub async fn create_comment_in_tx(&self, tx: &Tx, input: NewIssueComment) -> DbResult<(IssueComment, bool)> {
+        use issue_comment::cols as c;
+        let send_key = input.send_key.as_deref().map(str::trim).filter(|k| !k.is_empty()).map(str::to_owned);
+        let mut guard = tx.lock().await;
+        if let Some(ref key) = send_key
+            && let Some(existing) = table(issue_comment::TABLE)
+                .where_eq(c::issue_id, input.issue_id.as_str())
+                .where_eq(c::send_key, Some(key.as_str()))
+                .first(&mut *guard)
+                .await?
+        {
+            return Ok((read_issue_comment(existing), false));
+        }
+        let model = issue_comment::Row {
+            id: input.id,
+            issue_id: input.issue_id,
+            author: Json(input.author),
+            body: input.body,
+            mentions: Json(input.mentions),
+            attachments: Json(input.attachments),
+            send_key,
+            created_at: input.created_at,
+            updated_at: None,
+        };
+        table(issue_comment::TABLE)
+            .insert(|s| {
+                s.set(c::id, model.id.as_str())
+                    .set(c::issue_id, model.issue_id.as_str())
+                    .set(c::author, model.author.clone())
+                    .set(c::body, model.body.as_str())
+                    .set(c::mentions, model.mentions.clone())
+                    .set(c::attachments, model.attachments.clone())
+                    .set(c::send_key, model.send_key.as_deref())
+                    .set(c::created_at, model.created_at)
+                    .set(c::updated_at, model.updated_at)
+            })
+            .exec(&mut *guard)
+            .await?;
+        Ok((read_issue_comment(model), true))
+    }
+
     /// Persists a standalone comment on `input.issue_id`, deduplicating on `(issue_id, send_key)`.
     /// Returns `(comment, true)` when inserted or `(existing, false)` on idempotent replay.
     pub async fn create_comment(&self, input: NewIssueComment) -> DbResult<(IssueComment, bool)> {
-        let send_key = input.send_key.as_deref().map(str::trim).filter(|k| !k.is_empty()).map(str::to_owned);
         v_db::tx(self.db.as_ref())
-            .once(|tx| async move {
-                use issue_comment::cols as c;
-                let mut guard = tx.conn().lock().await;
-                if let Some(ref key) = send_key
-                    && let Some(existing) = table(issue_comment::TABLE)
-                        .where_eq(c::issue_id, input.issue_id.as_str())
-                        .where_eq(c::send_key, Some(key.as_str()))
-                        .first(&mut *guard)
-                        .await?
-                {
-                    return Ok((read_issue_comment(existing), false));
-                }
-                let model = issue_comment::Row {
-                    id: input.id,
-                    issue_id: input.issue_id,
-                    author: Json(input.author),
-                    body: input.body,
-                    attachments: Json(input.attachments),
-                    send_key,
-                    created_at: input.created_at,
-                    updated_at: None,
-                };
-                table(issue_comment::TABLE)
-                    .insert(|s| {
-                        s.set(c::id, model.id.as_str())
-                            .set(c::issue_id, model.issue_id.as_str())
-                            .set(c::author, model.author.clone())
-                            .set(c::body, model.body.as_str())
-                            .set(c::attachments, model.attachments.clone())
-                            .set(c::send_key, model.send_key.as_deref())
-                            .set(c::created_at, model.created_at)
-                            .set(c::updated_at, model.updated_at)
-                    })
-                    .exec(&mut *guard)
-                    .await?;
-                Ok((read_issue_comment(model), true))
-            })
+            .once(|tx| async move { self.create_comment_in_tx(tx.conn(), input).await })
             .await
     }
 
@@ -961,6 +968,7 @@ mod tests {
                 issue_id: "i1".into(),
                 author: ActorRef::self_user(),
                 body: "first comment".into(),
+                mentions: vec![ActorRef::Agent { id: "coder".into() }],
                 attachments: vec![],
                 send_key: Some("k1".into()),
                 created_at: 100,
@@ -979,6 +987,7 @@ mod tests {
                 issue_id: "i1".into(),
                 author: ActorRef::self_user(),
                 body: "ignored duplicate".into(),
+                mentions: vec![],
                 attachments: vec![],
                 send_key: Some("k1".into()),
                 created_at: 150,
@@ -997,6 +1006,7 @@ mod tests {
                 issue_id: "i1".into(),
                 author: ActorRef::Agent { id: "coder".into() },
                 body: "second comment".into(),
+                mentions: vec![],
                 attachments: vec![Attachment {
                     id: "att_1".into(),
                     name: "log.txt".into(),
@@ -1019,6 +1029,7 @@ mod tests {
                 issue_id: "i1".into(),
                 author: ActorRef::self_user(),
                 body: "third comment".into(),
+                mentions: vec![],
                 attachments: vec![],
                 send_key: None,
                 created_at: 300,
@@ -1034,6 +1045,7 @@ mod tests {
                 issue_id: "i2".into(),
                 author: ActorRef::self_user(),
                 body: "other issue".into(),
+                mentions: vec![],
                 attachments: vec![],
                 send_key: Some("k1".into()),
                 created_at: 250,
@@ -1046,6 +1058,7 @@ mod tests {
         let all = svc.issue.list_comments("i1", None, None).await.unwrap();
         let ids: Vec<&str> = all.iter().map(|c| c.id.as_str()).collect();
         assert_eq!(ids, vec!["ic_1", "ic_2", "ic_3"]);
+        assert_eq!(all[0].mentions, vec![ActorRef::Agent { id: "coder".into() }]);
         assert_eq!(all[1].attachments.len(), 1);
         assert_eq!(all[1].attachments[0].id, "att_1");
 

@@ -7,7 +7,6 @@ use vibevalley_workspace::{PaneKind, ProjectId, TabId};
 use crate::detail_pane::{DetailPaneEvent, DetailView};
 use crate::diff::DiffView;
 use crate::hosted::HostedView;
-use crate::markdown_pane::{MarkdownPaneEvent, MarkdownView};
 use crate::panes::PaneEntity;
 use crate::terminal::SpawnSpec;
 use crate::theme::Ui;
@@ -15,7 +14,7 @@ use crate::viewer::FileViewer;
 
 use super::super::{PaneSlot, Shell};
 
-/// Maximum number of inactive document panes (`File`/`Markdown`/`Diff`) retained in memory (#250).
+/// Maximum number of inactive document panes (`File`/`Detail`/`Diff`) retained in memory (#250).
 const MAX_CACHED_DOCUMENT_PANES: usize = 12;
 
 impl Shell {
@@ -74,12 +73,7 @@ impl Shell {
             .workspace
             .panes
             .values()
-            .filter(|slot| {
-                matches!(
-                    slot.entity,
-                    PaneEntity::File(_) | PaneEntity::Markdown(_) | PaneEntity::Detail(_) | PaneEntity::Diff(_)
-                )
-            })
+            .filter(|slot| matches!(slot.entity, PaneEntity::File(_) | PaneEntity::Detail(_) | PaneEntity::Diff(_)))
             .count();
         if doc_pane_count > MAX_CACHED_DOCUMENT_PANES {
             let mut to_evict = doc_pane_count - MAX_CACHED_DOCUMENT_PANES;
@@ -87,13 +81,7 @@ impl Shell {
                 .workspace
                 .panes
                 .iter()
-                .filter(|(key, slot)| {
-                    !visible_keys.contains(key)
-                        && matches!(
-                            slot.entity,
-                            PaneEntity::File(_) | PaneEntity::Markdown(_) | PaneEntity::Detail(_) | PaneEntity::Diff(_)
-                        )
-                })
+                .filter(|(key, slot)| !visible_keys.contains(key) && matches!(slot.entity, PaneEntity::File(_) | PaneEntity::Detail(_) | PaneEntity::Diff(_)))
                 .map(|(key, _)| *key)
                 .collect();
             for key in candidates {
@@ -130,34 +118,7 @@ impl Shell {
                     _sub: sub,
                 }
             }
-            PaneKind::File { path } => {
-                let view = cx.new(|cx| FileViewer::new(path, cx));
-                let sub = cx.subscribe_in(&view, window, |this, view, event: &crate::viewer::ViewerEvent, window, cx| match event {
-                    crate::viewer::ViewerEvent::OpenInEditor(target) => {
-                        let path = view.read(cx).path().to_path_buf();
-                        this.open_in_editor_target(&path, target.clone(), window, cx);
-                    }
-                    crate::viewer::ViewerEvent::Preview => {
-                        let path = view.read(cx).path().to_path_buf();
-                        this.open_pane(
-                            PaneKind::Hosted {
-                                module: "markdown".into(),
-                                props: json!({ "path": path }),
-                            },
-                            window,
-                            cx,
-                        );
-                    }
-                    crate::viewer::ViewerEvent::Reveal => {
-                        let path = view.read(cx).path().to_path_buf();
-                        Self::bg(cx, move || crate::host::reveal(&path), |_, _, _| {});
-                    }
-                });
-                PaneSlot {
-                    entity: PaneEntity::File(view),
-                    _sub: sub,
-                }
-            }
+            PaneKind::File { path } => self.create_file_viewer_pane(path, window, cx),
             PaneKind::Diff { spec, path, repo } => {
                 let repo = repo.unwrap_or_else(|| root.to_path_buf());
                 let view = cx.new(|cx| DiffView::new(repo, spec, path, cx));
@@ -171,36 +132,7 @@ impl Shell {
             }
             PaneKind::Hosted { module, props } if module == "markdown" => {
                 let path = props.get("path").and_then(|p| p.as_str()).map(PathBuf::from).unwrap_or_default();
-                let view = cx.new(|cx| MarkdownView::new(path, window, cx));
-                let sub = cx.subscribe_in(&view, window, |this, view, event: &MarkdownPaneEvent, window, cx| match event {
-                    MarkdownPaneEvent::OpenSource => {
-                        let path = view.read(cx).path().to_path_buf();
-                        this.open_file(path, None, window, cx);
-                    }
-                    MarkdownPaneEvent::OpenFile(path) => {
-                        this.open_file(path.clone(), None, window, cx);
-                    }
-                    MarkdownPaneEvent::OpenUrl(url) => {
-                        if url.starts_with("https://") || url.starts_with("http://") || url.starts_with("mailto:") {
-                            cx.open_url(url);
-                        }
-                    }
-                    MarkdownPaneEvent::OpenRoute(route) => {
-                        this.navigate_workbench(route, cx);
-                    }
-                    MarkdownPaneEvent::OpenInEditor(target) => {
-                        let path = view.read(cx).path().to_path_buf();
-                        this.open_in_editor_target(&path, target.clone(), window, cx);
-                    }
-                    MarkdownPaneEvent::Reveal => {
-                        let path = view.read(cx).path().to_path_buf();
-                        Self::bg(cx, move || crate::host::reveal(&path), |_, _, _| {});
-                    }
-                });
-                PaneSlot {
-                    entity: PaneEntity::Markdown(view),
-                    _sub: sub,
-                }
+                self.create_file_viewer_pane(path, window, cx)
             }
             PaneKind::Hosted { module, props } if module == "detail" => {
                 let route = props.get("route").and_then(|r| r.as_str()).unwrap_or("/issues").to_owned();
@@ -253,6 +185,35 @@ impl Shell {
                 }
             }
             PaneKind::Terminal { .. } => unreachable!("terminals are kept in Shell::workspace.terminals"),
+        }
+    }
+
+    fn create_file_viewer_pane(&mut self, path: PathBuf, window: &mut Window, cx: &mut Context<Self>) -> PaneSlot {
+        let view = cx.new(|cx| FileViewer::new(path, cx));
+        let sub = cx.subscribe_in(&view, window, |this, view, event: &crate::viewer::ViewerEvent, window, cx| match event {
+            crate::viewer::ViewerEvent::OpenInEditor(target) => {
+                let path = view.read(cx).path().to_path_buf();
+                this.open_in_editor_target(&path, target.clone(), window, cx);
+            }
+            crate::viewer::ViewerEvent::OpenFile(path) => {
+                this.open_file(path.clone(), None, window, cx);
+            }
+            crate::viewer::ViewerEvent::OpenUrl(url) => {
+                if url.starts_with("https://") || url.starts_with("http://") || url.starts_with("mailto:") {
+                    cx.open_url(url);
+                }
+            }
+            crate::viewer::ViewerEvent::OpenRoute(route) => {
+                this.navigate_workbench(route, cx);
+            }
+            crate::viewer::ViewerEvent::Reveal => {
+                let path = view.read(cx).path().to_path_buf();
+                Self::bg(cx, move || crate::host::reveal(&path), |_, _, _| {});
+            }
+        });
+        PaneSlot {
+            entity: PaneEntity::File(view),
+            _sub: sub,
         }
     }
 }

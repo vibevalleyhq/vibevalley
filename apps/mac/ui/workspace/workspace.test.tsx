@@ -222,9 +222,8 @@ test("workspace sidebar renders repos, tabs, collapse toggle, and posts project/
   expect(host.acts).toContainEqual({ type: "activate_tab", path: "/work/vibevalley", tab_id: 103 });
 
   await app.hover("text:vibevalley");
-  await app.press("id:sidebar-new-repo-vibevalley");
   expect(app.count("id:sidebar-new-chat-repo-vibevalley")).toBe(1);
-  expect(app.count("id:sidebar-new-term-repo-vibevalley")).toBe(1);
+  expect(app.count("id:sidebar-new-term-repo-vibevalley")).toBe(0);
   await app.press("id:sidebar-new-chat-repo-vibevalley");
   expect(host.acts).toContainEqual({ type: "new_chat_at", path: "/work/vibevalley" });
 

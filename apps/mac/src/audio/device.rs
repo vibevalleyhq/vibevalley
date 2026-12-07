@@ -208,6 +208,11 @@ pub fn start_pcm(format: PcmFormat) -> Result<(), String> {
     audio_ffi::pcm_start(format.sample_rate, format.channels)
 }
 
+pub fn start_call_duplex(format: PcmFormat) -> Result<(), String> {
+    format.validate()?;
+    audio_ffi::call_audio_start(format.sample_rate, format.channels)
+}
+
 pub fn append_bytes(bytes: &[u8]) -> Result<(), String> {
     audio_ffi::pcm_append(bytes)
 }

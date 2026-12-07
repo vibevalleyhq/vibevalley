@@ -27,6 +27,8 @@ const phaseMeta = (phase: HostLiveVoicePhase, elapsed: string) => {
       return undefined;
     case "connecting":
       return { dot: "wheat" as const, bgClass: "bg-warn-soft", textClass: "text-warn-ink", label: t("web.voice.moss.connecting"), mono: false };
+    case "reconnecting":
+      return { dot: "wheat" as const, bgClass: "bg-warn-soft", textClass: "text-warn-ink", label: t("web.voice.moss.reconnecting"), mono: false };
     case "live":
       return { dot: "leaf" as const, bgClass: "bg-ok-soft", textClass: "text-ok-ink", label: elapsed, mono: true };
     case "stopping":
@@ -100,6 +102,8 @@ export function NativeCall() {
     switch (state().phase) {
       case "connecting":
         return t("web.voice.moss.connecting");
+      case "reconnecting":
+        return state().reconnectAttempt > 0 ? t("web.voice.moss.reconnectingAttempt", { n: state().reconnectAttempt }) : t("web.voice.moss.reconnecting");
       case "live":
         return state().muted ? t("web.voice.moss.mutedLabel") : t("web.voice.moss.listeningPrompt");
       case "stopping":

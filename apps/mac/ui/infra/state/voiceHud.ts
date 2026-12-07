@@ -9,6 +9,9 @@ const IDLE_VOICE_STATE: HostLiveVoiceState = {
   problem: null,
   heard: "",
   said: "",
+  turnPhase: "idle",
+  reconnectAttempt: 0,
+  micSilentWarning: false,
 };
 
 /** Global floating voice trajectory HUD open state. */
@@ -30,7 +33,17 @@ export function voiceHudStepCount(): number {
 }
 
 function sameVoiceSnapshot(a: HostLiveVoiceState, b: HostLiveVoiceState): boolean {
-  if (a.phase !== b.phase || a.muted !== b.muted || a.micLevel !== b.micLevel || a.problem !== b.problem || a.heard !== b.heard || a.said !== b.said) {
+  if (
+    a.phase !== b.phase ||
+    a.muted !== b.muted ||
+    a.micLevel !== b.micLevel ||
+    a.problem !== b.problem ||
+    a.heard !== b.heard ||
+    a.said !== b.said ||
+    a.turnPhase !== b.turnPhase ||
+    a.reconnectAttempt !== b.reconnectAttempt ||
+    a.micSilentWarning !== b.micSilentWarning
+  ) {
     return false;
   }
   const aSteps = a.trajectory?.shown;

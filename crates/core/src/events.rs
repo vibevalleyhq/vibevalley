@@ -1,7 +1,7 @@
 //! Shared cross-domain live telemetry snapshots and durable outbox event envelopes.
 
 use serde::{Deserialize, Serialize};
-use vibevalley_protocol::{ApiError, Cron, IssueStatus, Millis, Outcome, Phase, SessionSubagents, SessionTelemetry, Spent, ToolConnection};
+use vibevalley_protocol::{ActorRef, ApiError, Cron, IssueStatus, Millis, Outcome, Phase, SessionSubagents, SessionTelemetry, Spent, ToolConnection};
 
 use crate::error::ApiResultExt as _;
 
@@ -9,6 +9,8 @@ pub const OUTBOX_SESSION_REPORTED: &str = "work.session.reported";
 pub const OUTBOX_SESSION_REMEMBER: &str = "memory.session_remember";
 pub const OUTBOX_ISSUE_EPISODE: &str = "memory.issue_episode";
 pub const OUTBOX_ISSUE_SETTLED: &str = "issue.settled";
+pub const OUTBOX_ISSUE_ASSIGNED: &str = "work.issue.assigned";
+pub const OUTBOX_ISSUE_COMMENTED: &str = "work.issue.commented";
 pub const OUTBOX_CRON_DUE: &str = "cron.due";
 
 /// Ephemeral telemetry snapshot for an active session while it is running in memory.
@@ -53,6 +55,28 @@ pub struct OutboxCronDue {
     pub at: Millis,
 }
 
+/// Durable assignment event persisted atomically with an issue assignment via `Outbox`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct OutboxIssueAssigned {
+    pub issue_id: String,
+    pub issue_number: i64,
+    pub assignee: ActorRef,
+    pub at: Millis,
+}
+
+/// Durable comment event persisted atomically with `issue_comment` via `Outbox` (#358).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct OutboxIssueCommented {
+    pub issue_id: String,
+    pub comment_id: String,
+    pub author: ActorRef,
+    pub body: String,
+    #[serde(default)]
+    pub mentions: Vec<ActorRef>,
+    pub from_user: bool,
+    pub created_at: Millis,
+}
+
 /// Closed typed event catalog carried by the durable outbox.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "topic", content = "payload")]
@@ -71,6 +95,10 @@ pub enum OutboxEvent {
     },
     #[serde(rename = "issue.settled")]
     IssueSettled(OutboxIssueSettled),
+    #[serde(rename = "work.issue.assigned")]
+    IssueAssigned(OutboxIssueAssigned),
+    #[serde(rename = "work.issue.commented")]
+    IssueCommented(OutboxIssueCommented),
     #[serde(rename = "cron.due")]
     CronDue(OutboxCronDue),
 }
@@ -98,6 +126,8 @@ impl OutboxEvent {
             Self::SessionRemember { .. } => OUTBOX_SESSION_REMEMBER,
             Self::IssueEpisode { .. } => OUTBOX_ISSUE_EPISODE,
             Self::IssueSettled(_) => OUTBOX_ISSUE_SETTLED,
+            Self::IssueAssigned(_) => OUTBOX_ISSUE_ASSIGNED,
+            Self::IssueCommented(_) => OUTBOX_ISSUE_COMMENTED,
             Self::CronDue(_) => OUTBOX_CRON_DUE,
         }
     }
@@ -120,6 +150,8 @@ impl OutboxEvent {
                 session,
             }),
             Self::IssueSettled(settled) => serde_json::to_string(settled),
+            Self::IssueAssigned(assigned) => serde_json::to_string(assigned),
+            Self::IssueCommented(commented) => serde_json::to_string(commented),
             Self::CronDue(due) => serde_json::to_string(due),
         };
         res.internal_ctx("outbox payload serialize failed")

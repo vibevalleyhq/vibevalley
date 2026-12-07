@@ -12,6 +12,7 @@ unsafe extern "C" {
     fn vv_audio_state(playing: *mut bool, queued: *mut f64);
     fn vv_audio_stop();
     fn vv_pcm_start(rate: f64, channels: u32, error: *mut c_char, capacity: usize) -> bool;
+    fn vv_call_audio_start(rate: f64, channels: u32, error: *mut c_char, capacity: usize) -> bool;
     fn vv_pcm_append(bytes: *const u8, length: usize, error: *mut c_char, capacity: usize) -> bool;
     fn vv_pcm_completed() -> u64;
     fn vv_capture_start(error: *mut c_char, capacity: usize) -> bool;
@@ -60,6 +61,13 @@ pub fn pcm_start(sample_rate: u32, channels: u32) -> Result<(), String> {
     call_with_error_buf(|error, capacity| {
         // SAFETY: `error` points to `capacity` writable bytes for the duration of the call.
         unsafe { vv_pcm_start(f64::from(sample_rate), channels, error, capacity) }
+    })
+}
+
+pub fn call_audio_start(sample_rate: u32, channels: u32) -> Result<(), String> {
+    call_with_error_buf(|error, capacity| {
+        // SAFETY: `error` points to `capacity` writable bytes for the duration of the call.
+        unsafe { vv_call_audio_start(f64::from(sample_rate), channels, error, capacity) }
     })
 }
 

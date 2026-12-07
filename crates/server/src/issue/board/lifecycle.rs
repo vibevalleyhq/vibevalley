@@ -31,7 +31,7 @@ impl Board {
     }
 
     /// Opens a pure work-item [`Board`] backed by an arbitrary [`IssueExecutionPort`]
-    /// without requiring a [`crate::agent::runtime::Runtime`] or `SessionEngine`.
+    /// without requiring any runtime or session engine.
     pub async fn open_with_port(
         env: Arc<IssueEnv>,
         config: BoardConfig,
@@ -40,21 +40,20 @@ impl Board {
         storage: Option<Arc<Storage>>,
     ) -> Result<Arc<Board>> {
         let state = Arc::new(IssueState::new(env.clone()));
-        Self::open_inner(env, state, config, execution, None, repos, storage).await
+        Self::open_with_state_and_port(env, state, config, execution, repos, storage).await
     }
 
-    /// Opens a pure work-item [`Board`] using [`NoopIssueExecutionPort`] (zero `Runtime`
-    /// or `SessionEngine` dependency).
+    /// Opens a pure work-item [`Board`] using [`NoopIssueExecutionPort`] (zero runtime
+    /// or session engine dependency).
     pub async fn open_work_item_board(env: Arc<IssueEnv>, config: BoardConfig, repos: Option<Arc<Repo>>, storage: Option<Arc<Storage>>) -> Result<Arc<Board>> {
         Self::open_with_port(env, config, Arc::new(NoopIssueExecutionPort), repos, storage).await
     }
 
-    pub(super) async fn open_inner(
+    pub(crate) async fn open_with_state_and_port(
         ctx: Arc<IssueEnv>,
         state: Arc<IssueState>,
         config: BoardConfig,
         execution: Arc<dyn IssueExecutionPort>,
-        runtime: Option<Arc<crate::agent::runtime::Runtime>>,
         repos: Option<Arc<Repo>>,
         storage: Option<Arc<Storage>>,
     ) -> Result<Arc<Board>> {
@@ -85,7 +84,6 @@ impl Board {
             state,
             config,
             execution,
-            runtime,
             repos,
             storage,
             after_round_hooks: RwLock::new(Vec::new()),
@@ -143,7 +141,7 @@ impl Board {
     }
 
     /// After every round: send what waits, retry replies, and run L4 after-round hooks.
-    pub(super) async fn after_round(&self, board: Arc<Board>) {
+    pub(crate) async fn after_round(&self, board: Arc<Board>) {
         self.refresh_queue_unlocked().await;
         self.retry_replies_unlocked().await;
         let hooks = self.after_round_hooks.read().clone();

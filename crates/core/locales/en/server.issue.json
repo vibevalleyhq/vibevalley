@@ -104,7 +104,10 @@
     "relationsChanged": "added relations {added}, removed {removed}",
     "titleChanged": "renamed to \"{to}\"",
     "repoSet": "set repository to {to}",
-    "repoCleared": "cleared repository"
+    "repoCleared": "cleared repository",
+    "mentionDispatchedPrimary": "dispatched {target} from comment @mention",
+    "mentionDispatchedCollaborator": "invited {target} to collaborate from comment @mention",
+    "mentionDispatchedWake": "notified {target} from comment @mention"
   },
   "refinement": {
     "noDrafter": "No helper can be sent to draft it",

@@ -21,6 +21,7 @@ impl Board {
                 issue_id: issue.id.clone(),
                 author: ActorRef::self_user(),
                 body: trimmed.to_string(),
+                mentions: self.parse_comment_mentions(trimmed),
                 attachments: Vec::new(),
                 send_key: send_key.map(str::to_owned),
                 created_at: self.ctx.now(),

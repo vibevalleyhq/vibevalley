@@ -145,6 +145,7 @@ host_endpoints! {
     VoiceStart "host.voiceStart" (HostIdPayload) -> (HostLiveVoiceState);
     VoiceStop "host.voiceStop" (HostIdPayload) -> (HostLiveVoiceState);
     VoiceMute "host.voiceMute" (HostVoiceMutePayload) -> (HostLiveVoiceState);
+    VoiceSay "host.voiceSay" (HostVoiceSayPayload) -> (HostLiveVoiceState);
     PlayAudio "host.playAudio" (HostPlayAudioPayload) -> ();
     /// A named UI sound synthesized and cached in Rust.
     PlaySound "host.playSound" (HostPlaySoundPayload) -> ();

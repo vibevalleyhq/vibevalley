@@ -173,7 +173,6 @@ impl Tool {
         })
     }
 
-    #[cfg(test)]
     pub fn read_only(mut self) -> Self {
         self.read_only = true;
         self

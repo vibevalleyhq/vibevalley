@@ -68,6 +68,7 @@ impl Shell {
             HostOp::VoiceStart(req) => return self.host_voice_start(req, reply, cx),
             HostOp::VoiceStop(req) => Self::host_voice_stop(req),
             HostOp::VoiceMute(req) => Self::host_voice_mute(req),
+            HostOp::VoiceSay(req) => Self::host_voice_say(req),
             HostOp::PlayAudio(req) => return Self::host_play_audio(req, reply),
             HostOp::PlaySound(req) => return Self::host_play_sound(req, reply),
             HostOp::ReadFile(req) => return self.host_read_file(req, reply, cx),

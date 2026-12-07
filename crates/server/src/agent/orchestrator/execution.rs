@@ -134,13 +134,32 @@ impl ReviewProvider for Bound {
                 return Ok(request.explicit());
             };
             let o = self.orchestrator.get().and_then(Weak::upgrade).ok_or(Error::Closed)?;
-            let Some((issue, report)) = o
-                .issue
-                .review_work(vendor, run, request.candidate)
-                .await
-                .map_err(|e| Error::Invalid(e.to_string()))?
-            else {
+            let Some(snap) = o.runtime.active_run_snapshot(vendor, run).await.map_err(|e| Error::Invalid(e.to_string()))? else {
                 return Ok(None);
+            };
+            let issue_id = match snap.session.issue_id() {
+                Some(id) => id.to_owned(),
+                None => {
+                    let Some(id) = o.runtime.session_engine().session_issue_id(&snap.session.id).await else {
+                        return Ok(None);
+                    };
+                    id
+                }
+            };
+            let Some(issue) = o.issue.issue(&issue_id).await.map_err(|e| Error::Invalid(e.to_string()))? else {
+                return Ok(None);
+            };
+            if issue.acceptance.is_none_or(|p| p.total == 0) {
+                return Ok(None);
+            }
+            let round = crate::agent::runtime::read_round(&issue, v_oar::StopReason::Completed, snap.report.as_ref(), request.candidate, &[]);
+            if round.outcome != vibevalley_protocol::Outcome::Completed || !round.questions.is_empty() {
+                return Ok(None);
+            }
+            let report = crate::agent::runtime::Report {
+                summary: round.summary,
+                answer: round.answer,
+                ..crate::agent::runtime::Report::default()
             };
             let changes = if issue.repo.is_some() {
                 let diff = o.issue.diff(&issue.id, None).await.map_err(|e| Error::Invalid(e.message))?;

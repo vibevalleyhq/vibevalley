@@ -105,9 +105,11 @@ export interface MarkdownProps {
   class?: string | undefined;
   size?: "base" | "sm" | "doc";
   baseDir?: string | null;
+  issueRevision?: number | undefined;
   mentions?: boolean;
   streaming?: boolean;
   selectable?: boolean;
+  onLinkPress?: ((url: string) => void) | undefined;
   onIssuePress?: (event: DesignIssuePressEvent) => void;
   onMentionPress?: (event: DesignMentionPressEvent) => void;
   onTaskPress?: (event: DesignTaskPressEvent) => void;
@@ -121,6 +123,7 @@ interface MarkdownChunkProps {
   readonly class?: string | undefined;
   readonly size: "base" | "sm" | "doc";
   readonly baseDir?: string | undefined;
+  readonly issueRevision?: number | undefined;
   readonly mentions?: boolean | undefined;
   readonly streaming?: boolean | undefined;
   readonly selectable?: boolean | undefined;
@@ -228,7 +231,7 @@ function MarkdownChunk(props: MarkdownChunkProps) {
       size={props.size}
       baseDir={props.baseDir ?? null}
       mentions={props.mentions === true}
-      issueRevision={issueChipRevision()}
+      issueRevision={props.issueRevision ?? issueChipRevision()}
       streaming={props.streaming === true}
       selectable={props.selectable ?? true}
       class={props.class}
@@ -254,6 +257,10 @@ export function Markdown(props: MarkdownProps) {
   const lightboxAt = signal<number | undefined>(undefined);
   const size = () => props.size ?? "base";
   const openLink = (url: string) => {
+    if (props.onLinkPress) {
+      props.onLinkPress(url);
+      return;
+    }
     const attachmentId = extractAttachmentId(url);
     if (attachmentId !== undefined) {
       void designHost.openAttachment(attachmentId).catch((e: unknown) => designHost.toast(designHost.formatError(e), "bad"));
@@ -341,6 +348,7 @@ export function Markdown(props: MarkdownProps) {
       class={p.class}
       size={size()}
       baseDir={props.baseDir ?? undefined}
+      issueRevision={props.issueRevision}
       mentions={props.mentions}
       streaming={props.streaming}
       selectable={props.selectable}

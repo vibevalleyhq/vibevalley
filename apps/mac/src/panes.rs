@@ -8,7 +8,6 @@ use crate::diff::DiffView;
 use crate::diorama::DioramaView;
 use crate::host_types::{is_default_title, shell_name};
 use crate::hosted::HostedView;
-use crate::markdown_pane::MarkdownView;
 use crate::viewer::FileViewer;
 
 pub(crate) const TITLEBAR_HEIGHT: f32 = 36.0;
@@ -25,7 +24,6 @@ pub(crate) fn exceeded_window_drag_slop(origin: (f32, f32), current: (f32, f32))
 #[derive(Clone)]
 pub enum PaneEntity {
     File(Entity<FileViewer>),
-    Markdown(Entity<MarkdownView>),
     Detail(Entity<DetailView>),
     Diff(Entity<DiffView>),
     Hosted(Entity<HostedView>),
@@ -36,7 +34,6 @@ impl PaneEntity {
     pub fn focus_handle(&self, cx: &App) -> FocusHandle {
         match self {
             PaneEntity::File(v) => v.read(cx).focus_handle(cx),
-            PaneEntity::Markdown(v) => v.read(cx).focus_handle(cx),
             PaneEntity::Detail(v) => v.read(cx).focus_handle(cx),
             PaneEntity::Diff(v) => v.read(cx).focus_handle(cx),
             PaneEntity::Hosted(view) => view.read(cx).focus_handle(cx),
@@ -47,7 +44,6 @@ impl PaneEntity {
     pub(crate) fn element(&self) -> AnyElement {
         match self {
             PaneEntity::File(v) => v.clone().into_any_element(),
-            PaneEntity::Markdown(v) => v.clone().into_any_element(),
             PaneEntity::Detail(v) => v.clone().into_any_element(),
             PaneEntity::Diff(v) => v.clone().into_any_element(),
             PaneEntity::Hosted(view) => view.clone().into_any_element(),

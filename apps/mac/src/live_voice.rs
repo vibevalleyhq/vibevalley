@@ -1,4 +1,4 @@
-use std::collections::{HashMap, VecDeque};
+use std::collections::{HashMap, HashSet, VecDeque};
 #[cfg(test)]
 use std::future::Future;
 #[cfg(test)]
@@ -6,20 +6,43 @@ use std::pin::Pin;
 use std::sync::OnceLock;
 use std::time::Duration;
 
-use v_core::sync::CancellationToken;
+use tokio::sync::mpsc;
+use v_core::sync::{CancellationToken, Mutex};
 use vibevalley_core::trajectory::project_trajectory;
-use vibevalley_media::moss::{Effect, LiveFrame, Session, Setup, ToolCall, pcm16_frames_duration};
+use vibevalley_media::moss::{AppendStatus, Effect, InboundEvent, LiveFrame, OutboundFrame, Session, ToolCall, pcm16_frames_duration};
 #[cfg(test)]
-use vibevalley_media::moss::{Incoming, connect};
+use vibevalley_media::moss::{Incoming, Setup, connect};
 pub use vibevalley_protocol::HostLiveVoiceState as State;
-use vibevalley_protocol::{HostLiveVoicePhase as Phase, SessionEvent, SessionEventKind, SessionTrajectoryProjection};
+use vibevalley_protocol::{HostLiveVoicePhase as Phase, HostLiveVoiceTurnPhase as TurnPhase, SessionEvent, SessionEventKind, SessionTrajectoryProjection};
 use vibevalley_server::gateway::api::{LiveVoiceOutbound, SharedLiveVoice};
 
-use crate::audio_session::{LiveSink, LiveSource, MossHandler, MossTick, OwnerSlot, StopGuard, Stoppable, WireError, connect_moss, run_moss_session};
+#[cfg(test)]
+use crate::audio_session::{LiveSink, LiveSource};
+use crate::audio_session::{MossHandler, MossTick, OwnerSlot, SessionEnd, StopGuard, Stoppable, WireError, connect_moss, run_moss_session};
+
+/// Bounded automatic resume attempts after a live call drops or the server requests reconnect.
+const MAX_RECONNECT_ATTEMPTS: u32 = 3;
+const RECONNECT_BACKOFF_MS: [u64; 3] = [800, 2_000, 4_000];
+/// Consecutive silent unmuted 20ms ticks before surfacing a gentle microphone-check hint (8s).
+const SILENT_MIC_WARNING_TICKS: u64 = 400;
+/// Idle auto-hangup threshold when neither human speech, AI audio, nor delegations are active (5 min).
+const IDLE_HANGUP_TICKS: u64 = 15_000;
 
 fn call() -> &'static OwnerSlot<State> {
     static CALL: OnceLock<OwnerSlot<State>> = OnceLock::new();
     CALL.get_or_init(OwnerSlot::new)
+}
+
+fn user_say_slot() -> &'static Mutex<Option<mpsc::Sender<String>>> {
+    static TX: OnceLock<Mutex<Option<mpsc::Sender<String>>>> = OnceLock::new();
+    TX.get_or_init(|| Mutex::new(None))
+}
+
+struct UserSayGuard;
+impl Drop for UserSayGuard {
+    fn drop(&mut self) {
+        *user_say_slot().lock() = None;
+    }
 }
 
 pub fn state(owner: &str) -> State {
@@ -41,20 +64,28 @@ pub fn start(voice: SharedLiveVoice, owner: String) -> Result<State, String> {
         || Ok(voice),
         || State {
             phase: Phase::Connecting,
+            turn_phase: TurnPhase::Idle,
             ..State::default()
         },
         |voice, cancel| run(voice, cancel.abort),
         |s, result| {
             s.phase = Phase::Idle;
+            s.turn_phase = TurnPhase::Idle;
             s.muted = false;
             s.mic_level = 0.0;
+            s.reconnect_attempt = 0;
+            s.mic_silent_warning = false;
             s.problem = result.err();
         },
     )
 }
 
 pub fn stop(owner: Option<&str>) -> State {
-    call().stop(owner, |s| s.phase = Phase::Stopping)
+    let owner = owner.filter(|id| !id.is_empty());
+    call().stop(owner, |s| {
+        s.phase = Phase::Stopping;
+        s.turn_phase = TurnPhase::Idle;
+    })
 }
 
 pub fn mute(owner: &str, muted: bool) -> State {
@@ -63,6 +94,7 @@ pub fn mute(owner: &str, muted: bool) -> State {
             s.muted = muted;
             if muted {
                 s.mic_level = 0.0;
+                s.mic_silent_warning = false;
             }
             s.clone()
         })
@@ -71,9 +103,21 @@ pub fn mute(owner: &str, muted: bool) -> State {
             s.muted = muted;
             if muted {
                 s.mic_level = 0.0;
+                s.mic_silent_warning = false;
             }
         })
     }
+}
+
+/// Injects typed user text / snippet context into the currently active MOSS Live call.
+pub fn say(owner: &str, text: &str) -> Result<State, String> {
+    let trimmed = text.trim();
+    if trimmed.is_empty() {
+        return Ok(state(owner));
+    }
+    let tx = user_say_slot().lock().clone().ok_or_else(|| "no active MOSS Live call".to_owned())?;
+    tx.try_send(trimmed.to_owned()).map_err(|_| "MOSS Live message queue is full".to_owned())?;
+    Ok(state(owner))
 }
 
 trait Audio: Stoppable + Send {
@@ -95,8 +139,10 @@ impl Stoppable for NativeAudio {
 }
 impl Audio for NativeAudio {
     fn start(&mut self, output_sample_rate: u32) -> Result<(), String> {
-        crate::audio::capture_start()?;
-        self.cut(output_sample_rate)
+        crate::audio::start_call_duplex(crate::audio::PcmFormat {
+            sample_rate: output_sample_rate,
+            channels: 1,
+        })
     }
     fn microphone(&mut self) -> Result<Vec<u8>, String> {
         crate::audio::capture_read()
@@ -149,26 +195,19 @@ async fn run(voice: SharedLiveVoice, cancel: CancellationToken) -> Result<(), St
     else {
         return Ok(());
     };
+    let (user_tx, user_rx) = mpsc::channel(32);
+    *user_say_slot().lock() = Some(user_tx);
+    let _user_say_guard = UserSayGuard;
+
     let result: Result<(), WireError> = async {
         if cancel.is_cancelled() {
             return Ok(());
         }
-        let setup = line.setup();
-        let url = setup.url();
-        let outgoing = line.take_outgoing().ok_or("MOSS outgoing channel already taken")?;
-        let Some((writer, reader)) = connect_moss(&url, line.bearer_token(), &cancel, "MOSS Live").await? else {
-            return Ok(());
-        };
+        let mut setup = line.setup();
+        let mut outgoing = line.take_outgoing().ok_or("MOSS outgoing channel already taken")?;
         let voice_events = voice.clone();
         let agent_id = voice_call.agent_id.clone();
-        session_loop(
-            writer,
-            reader,
-            SessionDriver {
-                setup,
-                outgoing,
-                cancel: cancel.clone(),
-            },
+        let mut handler = CallMossHandler::new(
             NativeAudio { _lease: audio },
             LiveCallHooks {
                 voice: &voice_events,
@@ -176,8 +215,69 @@ async fn run(voice: SharedLiveVoice, cancel: CancellationToken) -> Result<(), St
                 line: line.as_ref(),
                 log: VoiceTrajectoryLog::default(),
             },
-        )
-        .await
+            Some(user_rx),
+            true,
+        );
+        let mut attempt: u32 = 0;
+
+        loop {
+            if cancel.is_cancelled() {
+                return Ok(());
+            }
+            let url = setup.url();
+            let pair = match connect_moss(&url, line.bearer_token(), &cancel, "MOSS Live").await {
+                Ok(Some(pair)) => pair,
+                Ok(None) => return Ok(()),
+                Err(err) => {
+                    if attempt == 0 || attempt >= MAX_RECONNECT_ATTEMPTS {
+                        return Err(err);
+                    }
+                    let wait = Duration::from_millis(RECONNECT_BACKOFF_MS[(attempt as usize - 1).min(RECONNECT_BACKOFF_MS.len() - 1)]);
+                    tracing::warn!(attempt, wait_ms = wait.as_millis() as u64, "MOSS Live reconnect failed; retrying");
+                    attempt += 1;
+                    call().with_state(|s| {
+                        s.phase = Phase::Reconnecting;
+                        s.turn_phase = TurnPhase::Idle;
+                        s.reconnect_attempt = attempt;
+                    });
+                    tokio::select! {
+                        biased;
+                        () = cancel.cancelled() => return Ok(()),
+                        () = v_core::task::sleep(wait) => {}
+                    }
+                    continue;
+                }
+            };
+            let (writer, reader) = pair;
+            match run_moss_session(writer, reader, setup.clone(), cancel.clone(), Some(&mut outgoing), &mut handler).await {
+                Ok(SessionEnd::Clean) => return Ok(()),
+                Ok(SessionEnd::Reconnect { resume_setup, reason }) => {
+                    if cancel.is_cancelled() {
+                        return Ok(());
+                    }
+                    attempt += 1;
+                    if attempt > MAX_RECONNECT_ATTEMPTS {
+                        return Err(WireError::Failed(format!(
+                            "MOSS Live disconnected after {MAX_RECONNECT_ATTEMPTS} reconnect attempts: {reason}"
+                        )));
+                    }
+                    let wait = Duration::from_millis(RECONNECT_BACKOFF_MS[(attempt as usize - 1).min(RECONNECT_BACKOFF_MS.len() - 1)]);
+                    tracing::warn!(attempt, wait_ms = wait.as_millis() as u64, reason = %reason, "MOSS Live resuming session");
+                    call().with_state(|s| {
+                        s.phase = Phase::Reconnecting;
+                        s.turn_phase = TurnPhase::Idle;
+                        s.reconnect_attempt = attempt;
+                    });
+                    setup = *resume_setup;
+                    tokio::select! {
+                        biased;
+                        () = cancel.cancelled() => return Ok(()),
+                        () = v_core::task::sleep(wait) => {}
+                    }
+                }
+                Err(err) => return Err(err),
+            }
+        }
     }
     .await;
     let agent_id = voice_call.agent_id;
@@ -196,6 +296,7 @@ enum Heard {
     Output { text: String, is_final: bool },
 }
 
+#[cfg(test)]
 struct SessionDriver {
     setup: Setup,
     outgoing: tokio::sync::mpsc::Receiver<LiveVoiceOutbound>,
@@ -206,10 +307,14 @@ trait CallHooks: Send {
     fn on_heard(&mut self, _heard: Heard) -> Result<(), WireError> {
         Ok(())
     }
+    fn on_user_typed(&mut self, _text: &str) {}
     fn on_tool_call(&mut self, _call: ToolCall) {}
     fn on_tool_cancelled(&mut self, _call_id: &str) {}
     fn on_tool_result(&mut self, _call_id: &str, _output: &str, _is_error: bool) {}
-    fn on_delegation_event(&mut self, _event: vibevalley_media::moss::InboundEvent) {}
+    fn on_delegation_event(&mut self, _event: InboundEvent) {}
+    fn on_delegation_outbound(&mut self, _frame: &OutboundFrame) {}
+    fn on_turn_phase(&mut self, _phase: TurnPhase) {}
+    fn on_mic_silent_warning(&mut self, _silent: bool) {}
     fn muted(&self) -> bool {
         false
     }
@@ -457,7 +562,9 @@ impl CallHooks for LiveCallHooks<'_> {
             }
             Heard::Input { text, turn, is_final: true } => {
                 let turn_ref = turn.as_deref().filter(|t| !t.is_empty());
-                self.voice.heard(self.agent_id, &text, turn_ref).map_err(|e| e.message)?;
+                if let Err(err) = self.voice.heard(self.agent_id, &text, turn_ref) {
+                    tracing::warn!(error = %err.message, "MOSS Live failed to persist user transcript; keeping call alive");
+                }
                 let proj = self.log.upsert_user(&text, true);
                 call().with_state(|s| {
                     s.heard.clone_from(&text);
@@ -476,7 +583,9 @@ impl CallHooks for LiveCallHooks<'_> {
                 });
             }
             Heard::Output { text, is_final: true } => {
-                self.voice.said(self.agent_id, &text).map_err(|e| e.message)?;
+                if let Err(err) = self.voice.said(self.agent_id, &text) {
+                    tracing::warn!(error = %err.message, "MOSS Live failed to persist assistant transcript; keeping call alive");
+                }
                 let proj = self.log.upsert_assistant(&text, true);
                 call().with_state(|s| {
                     s.said.clone_from(&text);
@@ -487,6 +596,16 @@ impl CallHooks for LiveCallHooks<'_> {
             }
         }
         Ok(())
+    }
+
+    fn on_user_typed(&mut self, text: &str) {
+        let proj = self.log.upsert_user(text, true);
+        call().with_state(|s| {
+            s.heard = text.to_owned();
+            if let Some(proj) = proj {
+                s.trajectory = Some(proj);
+            }
+        });
     }
 
     fn on_tool_call(&mut self, call_req: ToolCall) {
@@ -508,8 +627,54 @@ impl CallHooks for LiveCallHooks<'_> {
         });
     }
 
-    fn on_delegation_event(&mut self, event: vibevalley_media::moss::InboundEvent) {
+    fn on_delegation_event(&mut self, event: InboundEvent) {
+        match &event {
+            InboundEvent::DelegationCreated(created) => {
+                let req = ToolCall::new(created.delegation_id.clone(), "delegation", created.objective.clone());
+                let proj = self.log.record_tool_call(&req);
+                call().with_state(|s| {
+                    s.trajectory = Some(proj);
+                });
+            }
+            InboundEvent::DelegationCancelled { delegation_id, reason, .. } => {
+                let proj = self.log.record_tool_result(delegation_id, reason.as_deref().unwrap_or("cancelled"), true);
+                call().with_state(|s| {
+                    s.trajectory = Some(proj);
+                });
+            }
+            _ => {}
+        }
         self.line.on_delegation_event(event);
+    }
+
+    fn on_delegation_outbound(&mut self, frame: &OutboundFrame) {
+        if let OutboundFrame::CommentaryAppend {
+            delegation_id,
+            content,
+            status,
+            ..
+        } = frame
+        {
+            let is_error = matches!(status, AppendStatus::Failed);
+            let proj = self.log.record_tool_result(delegation_id, content, is_error);
+            call().with_state(|s| {
+                s.trajectory = Some(proj);
+            });
+        }
+    }
+
+    fn on_turn_phase(&mut self, phase: TurnPhase) {
+        call().with_state(|s| {
+            if s.phase == Phase::Live {
+                s.turn_phase = phase;
+            }
+        });
+    }
+
+    fn on_mic_silent_warning(&mut self, silent: bool) {
+        call().with_state(|s| {
+            s.mic_silent_warning = silent;
+        });
     }
 
     fn muted(&self) -> bool {
@@ -519,8 +684,11 @@ impl CallHooks for LiveCallHooks<'_> {
     fn ready(&self) {
         self.line.on_ready();
         call().with_state(|s| {
-            if s.phase == Phase::Connecting {
+            if matches!(s.phase, Phase::Connecting | Phase::Reconnecting) {
                 s.phase = Phase::Live;
+                s.turn_phase = TurnPhase::Listening;
+                s.reconnect_attempt = 0;
+                s.problem = None;
             }
         });
     }
@@ -541,6 +709,7 @@ impl CallHooks for LiveCallHooks<'_> {
 struct CallMossHandler<A: Audio, C: CallHooks> {
     audio: StopGuard<A>,
     hooks: C,
+    audio_started: bool,
     output_rate: u32,
     played_base: Duration,
     cur_played: Duration,
@@ -549,13 +718,56 @@ struct CallMossHandler<A: Audio, C: CallHooks> {
     pending_bytes: usize,
     tick_idx: u64,
     max_rms_window: f64,
+    user_say_rx: Option<mpsc::Receiver<String>>,
+    user_say_seq: u64,
+    active_delegations: HashSet<String>,
+    turn_phase: TurnPhase,
+    silent_mic_ticks: u64,
+    mic_ever_active: bool,
+    idle_ticks: u64,
+    enforce_idle_timeout: bool,
 }
 
 impl<A: Audio, C: CallHooks> CallMossHandler<A, C> {
-    /// Feeds pending PCM chunks into CoreAudio while keeping hardware lookahead within 4s
-    /// (respecting `audio.m`'s 5s playback queue cap even during fast-than-realtime TTS bursts).
+    fn new(audio: A, hooks: C, user_say_rx: Option<mpsc::Receiver<String>>, enforce_idle_timeout: bool) -> Self {
+        Self {
+            audio: StopGuard(audio),
+            hooks,
+            audio_started: false,
+            output_rate: 48_000,
+            played_base: Duration::ZERO,
+            cur_played: Duration::ZERO,
+            enqueued_frames: 0,
+            pending_audio: VecDeque::new(),
+            pending_bytes: 0,
+            tick_idx: 0,
+            max_rms_window: 0.0,
+            user_say_rx,
+            user_say_seq: 0,
+            active_delegations: HashSet::new(),
+            turn_phase: TurnPhase::Idle,
+            silent_mic_ticks: 0,
+            mic_ever_active: false,
+            idle_ticks: 0,
+            enforce_idle_timeout,
+        }
+    }
+
+    fn set_turn_phase(&mut self, next: TurnPhase) {
+        if self.turn_phase != next {
+            self.turn_phase = next;
+            self.hooks.on_turn_phase(next);
+        }
+    }
+
+    fn mark_activity(&mut self) {
+        self.idle_ticks = 0;
+    }
+
+    /// Feeds pending PCM chunks into CoreAudio while keeping hardware lookahead within 2s
+    /// using <=100ms sub-chunks so `completedFrames` / `played_audio_ms` stays accurate on barge-in.
     fn drain_pending_audio(&mut self) -> Result<(), WireError> {
-        let max_lookahead = u64::from(self.output_rate.max(1)) * 4;
+        let max_lookahead = u64::from(self.output_rate.max(1)) * 2;
         while let Some(front) = self.pending_audio.front() {
             let chunk_frames = (front.len() / 2) as u64;
             let in_flight = self.enqueued_frames.saturating_sub(self.audio.completed());
@@ -574,12 +786,15 @@ impl<A: Audio, C: CallHooks> CallMossHandler<A, C> {
 
     fn enqueue_audio(&mut self, bytes: Vec<u8>) -> Result<(), WireError> {
         if !bytes.is_empty() {
+            self.mark_activity();
+            self.set_turn_phase(TurnPhase::Speaking);
             let max_pending_bytes = self.output_rate.max(1) as usize * 2 * 60;
             if self.pending_bytes.saturating_add(bytes.len()) > max_pending_bytes {
                 return Err(WireError::Failed("PCM playback buffer exceeded 60s limit".into()));
             }
-            // Slice oversized frames into <=1s sub-chunks so a single chunk never exceeds CoreAudio's 5s cap.
-            let slice_bytes = (self.output_rate.max(1) as usize * 2).max(2);
+            // Slice chunks into <=100ms sub-buffers so CoreAudio completion receipts stay <100ms accurate on barge-in.
+            let slice_frames = (self.output_rate.max(1) as usize / 10).max(1);
+            let slice_bytes = slice_frames * 2;
             if bytes.len() <= slice_bytes {
                 self.pending_bytes += bytes.len();
                 self.pending_audio.push_back(bytes);
@@ -599,6 +814,13 @@ impl<A: Audio, C: CallHooks> CallMossHandler<A, C> {
         self.pending_bytes = 0;
         self.enqueued_frames = 0;
         self.audio.cut(self.output_rate)?;
+        if self.turn_phase == TurnPhase::Speaking {
+            self.set_turn_phase(if self.active_delegations.is_empty() {
+                TurnPhase::Listening
+            } else {
+                TurnPhase::Delegating
+            });
+        }
         Ok(())
     }
 }
@@ -608,6 +830,7 @@ impl<A: Audio, C: CallHooks> MossHandler for CallMossHandler<A, C> {
 
     fn stop_audio(&mut self) {
         self.audio.stop();
+        self.audio_started = false;
     }
 
     fn before_text(&mut self, session: &mut Session) -> Vec<LiveFrame> {
@@ -626,7 +849,20 @@ impl<A: Audio, C: CallHooks> MossHandler for CallMossHandler<A, C> {
     fn on_ready(&mut self, session_id: &str, output_pcm_rate: Option<u32>) -> Result<(), WireError> {
         let rate = output_pcm_rate.ok_or_else(|| WireError::Failed("MOSS negotiated unsupported non-PCM output audio".into()))?;
         self.output_rate = rate;
-        self.audio.start(rate)?;
+        if self.audio_started {
+            // Reconnected leg: keep the active VPIO graph alive and just reset playback counters.
+            self.played_base = Duration::ZERO;
+            self.cur_played = Duration::ZERO;
+            self.pending_audio.clear();
+            self.pending_bytes = 0;
+            self.enqueued_frames = 0;
+            self.audio.cut(rate)?;
+        } else {
+            self.audio.start(rate)?;
+            self.audio_started = true;
+        }
+        self.turn_phase = TurnPhase::Listening;
+        self.mark_activity();
         tracing::info!(session_id = %session_id, output_rate = rate, "MOSS Live call live");
         Ok(())
     }
@@ -639,7 +875,23 @@ impl<A: Audio, C: CallHooks> MossHandler for CallMossHandler<A, C> {
         match effect {
             Effect::Play { audio: bytes, .. } => self.enqueue_audio(bytes)?,
             Effect::Flush => self.flush_audio(self.cur_played)?,
+            Effect::SpeechStarted => {
+                self.mark_activity();
+                self.set_turn_phase(TurnPhase::UserSpeaking);
+            }
+            Effect::ResponseEnded { .. } => {
+                let in_flight = self.enqueued_frames.saturating_sub(self.audio.completed());
+                if in_flight == 0 && self.pending_audio.is_empty() && self.turn_phase == TurnPhase::Speaking {
+                    self.set_turn_phase(if self.active_delegations.is_empty() {
+                        TurnPhase::Listening
+                    } else {
+                        TurnPhase::Delegating
+                    });
+                }
+            }
             Effect::ToolCall(tc) => {
+                self.mark_activity();
+                self.set_turn_phase(TurnPhase::Thinking);
                 tracing::info!(call_id = %tc.call_id, name = %tc.name, "MOSS Live tool call");
                 self.hooks.on_tool_call(tc);
             }
@@ -648,15 +900,38 @@ impl<A: Audio, C: CallHooks> MossHandler for CallMossHandler<A, C> {
                 self.hooks.on_tool_cancelled(&call_id);
             }
             Effect::DelegationEvent(event) => {
+                self.mark_activity();
+                match &event {
+                    InboundEvent::DelegationCreated(d) => {
+                        self.active_delegations.insert(d.delegation_id.clone());
+                        if self.turn_phase != TurnPhase::Speaking {
+                            self.set_turn_phase(TurnPhase::Delegating);
+                        }
+                    }
+                    InboundEvent::DelegationCancelled { delegation_id, .. } => {
+                        self.active_delegations.remove(delegation_id);
+                        if self.active_delegations.is_empty() && self.turn_phase == TurnPhase::Delegating {
+                            self.set_turn_phase(TurnPhase::Listening);
+                        }
+                    }
+                    _ => {}
+                }
                 self.hooks.on_delegation_event(event);
             }
             Effect::InputTranscript { text, turn, is_final } => {
+                self.mark_activity();
                 if is_final && !text.trim().is_empty() {
                     tracing::info!(text = %text, "MOSS Live heard");
+                    if self.turn_phase != TurnPhase::Speaking {
+                        self.set_turn_phase(TurnPhase::Thinking);
+                    }
+                } else if !text.trim().is_empty() {
+                    self.set_turn_phase(TurnPhase::UserSpeaking);
                 }
                 self.hooks.on_heard(Heard::Input { text, turn, is_final })?;
             }
             Effect::OutputTranscript { text, is_final } => {
+                self.mark_activity();
                 if is_final && !text.trim().is_empty() {
                     tracing::info!(text = %text, "MOSS Live said");
                 }
@@ -674,6 +949,8 @@ impl<A: Audio, C: CallHooks> MossHandler for CallMossHandler<A, C> {
                 Effect::Play { audio: pcm, .. } => self.enqueue_audio(pcm)?,
                 Effect::Send(ev) => to_send.push(ev),
                 Effect::Flush
+                | Effect::SpeechStarted
+                | Effect::ResponseEnded { .. }
                 | Effect::Ready { .. }
                 | Effect::ToolCall(_)
                 | Effect::ToolCancelled { .. }
@@ -696,6 +973,13 @@ impl<A: Audio, C: CallHooks> MossHandler for CallMossHandler<A, C> {
                     None
                 }
             },
+            LiveVoiceOutbound::ContextUpdate { event_id, content } => match session.append_instructions(event_id, content) {
+                Ok(checked) => Some(checked),
+                Err(err) => {
+                    tracing::warn!(error = %err, "dropped MOSS context update frame");
+                    None
+                }
+            },
             LiveVoiceOutbound::ToolAnswer { call_id, output, is_error } => {
                 self.hooks.on_tool_result(&call_id, &output, is_error);
                 match session.tool_output(&call_id, output) {
@@ -706,13 +990,22 @@ impl<A: Audio, C: CallHooks> MossHandler for CallMossHandler<A, C> {
                     }
                 }
             }
-            LiveVoiceOutbound::Delegation(frame) => match session.send_delegation_frame(frame) {
-                Ok(checked) => Some(checked),
-                Err(err) => {
-                    tracing::warn!(error = %err, "dropped MOSS delegation frame");
-                    None
+            LiveVoiceOutbound::Delegation(frame) => {
+                if let OutboundFrame::CommentaryAppend { ref delegation_id, .. } = frame {
+                    self.active_delegations.remove(delegation_id);
+                    if self.active_delegations.is_empty() && self.turn_phase == TurnPhase::Delegating {
+                        self.set_turn_phase(TurnPhase::Listening);
+                    }
                 }
-            },
+                self.hooks.on_delegation_outbound(&frame);
+                match session.send_delegation_frame(frame) {
+                    Ok(checked) => Some(checked),
+                    Err(err) => {
+                        tracing::warn!(error = %err, "dropped MOSS delegation frame");
+                        None
+                    }
+                }
+            }
         }
     }
 
@@ -727,9 +1020,28 @@ impl<A: Audio, C: CallHooks> MossHandler for CallMossHandler<A, C> {
             if rms > self.max_rms_window {
                 self.max_rms_window = rms;
             }
+            if rms > 0.01 {
+                self.mic_ever_active = true;
+                self.silent_mic_ticks = 0;
+                self.mark_activity();
+                self.hooks.on_mic_silent_warning(false);
+            } else if !is_muted && !self.mic_ever_active && self.turn_phase == TurnPhase::Listening {
+                self.silent_mic_ticks += 1;
+                if self.silent_mic_ticks == SILENT_MIC_WARNING_TICKS {
+                    self.hooks.on_mic_silent_warning(true);
+                }
+            }
             self.hooks.on_mic_level(rms);
         }
         let played_frames = self.audio.completed();
+        let in_flight = self.enqueued_frames.saturating_sub(played_frames);
+        if in_flight == 0 && self.pending_audio.is_empty() && self.turn_phase == TurnPhase::Speaking {
+            self.set_turn_phase(if self.active_delegations.is_empty() {
+                TurnPhase::Listening
+            } else {
+                TurnPhase::Delegating
+            });
+        }
         if self.tick_idx.is_multiple_of(50) {
             tracing::debug!(
                 muted = is_muted,
@@ -740,7 +1052,37 @@ impl<A: Audio, C: CallHooks> MossHandler for CallMossHandler<A, C> {
             self.max_rms_window = 0.0;
         }
         let pos = self.played_base + pcm16_frames_duration(played_frames, self.output_rate);
-        let post_events = session.on_played(pos);
+        let mut post_events = session.on_played(pos);
+
+        // Drain user typed context snippets injected via `host.voiceSay`.
+        let mut typed_msgs = Vec::new();
+        if let Some(rx) = self.user_say_rx.as_mut() {
+            while let Ok(text) = rx.try_recv() {
+                typed_msgs.push(text);
+            }
+        }
+        for text in typed_msgs {
+            self.mark_activity();
+            self.hooks.on_user_typed(&text);
+            self.user_say_seq += 1;
+            let event_id = format!("user-say-{}-{}", now_epoch_ms(), self.user_say_seq);
+            let content = format!("[User typed note]: {text}");
+            match session.append_commentary(event_id, content) {
+                Ok(frame) => post_events.push(frame),
+                Err(err) => tracing::warn!(error = %err, "dropped user typed voice note"),
+            }
+        }
+
+        // Idle timeout guardrail: auto-hangup after 5 minutes of total silence with no active delegations.
+        if self.enforce_idle_timeout && in_flight == 0 && self.pending_audio.is_empty() && self.active_delegations.is_empty() {
+            self.idle_ticks += 1;
+            if self.idle_ticks >= IDLE_HANGUP_TICKS {
+                return Err(WireError::Failed(vibevalley_core::i18n::t("server.voice.moss.idleHangup", &[])));
+            }
+        } else {
+            self.idle_ticks = 0;
+        }
+
         Ok(MossTick {
             pre_event,
             mic_bytes,
@@ -749,26 +1091,17 @@ impl<A: Audio, C: CallHooks> MossHandler for CallMossHandler<A, C> {
     }
 }
 
+#[cfg(test)]
 async fn session_loop<W: LiveSink, R: LiveSource, A: Audio, C: CallHooks>(
     writer: W,
     reader: R,
-    driver: SessionDriver,
+    mut driver: SessionDriver,
     audio: A,
     hooks: C,
 ) -> Result<(), WireError> {
-    let handler = CallMossHandler {
-        audio: StopGuard(audio),
-        hooks,
-        output_rate: 48_000,
-        played_base: Duration::ZERO,
-        cur_played: Duration::ZERO,
-        enqueued_frames: 0,
-        pending_audio: VecDeque::new(),
-        pending_bytes: 0,
-        tick_idx: 0,
-        max_rms_window: 0.0,
-    };
-    run_moss_session(writer, reader, driver.setup, driver.cancel, Some(driver.outgoing), handler).await
+    let mut handler = CallMossHandler::new(audio, hooks, None, false);
+    let _ = run_moss_session(writer, reader, driver.setup, driver.cancel, Some(&mut driver.outgoing), &mut handler).await?;
+    Ok(())
 }
 
 #[cfg(test)]

@@ -488,7 +488,7 @@ impl Board {
         Ok(())
     }
 
-    fn close_issue_for_locked_parent<'a>(&'a self, issue: &'a Issue, why: IssueCanceled) -> v_agent::durable::BoxFuture<'a, Result<()>> {
+    fn close_issue_for_locked_parent<'a>(&'a self, issue: &'a Issue, why: IssueCanceled) -> crate::context::BoxFuture<'a, Result<()>> {
         Box::pin(async move {
             let children: Vec<Issue> = self
                 .issues()

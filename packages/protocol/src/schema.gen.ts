@@ -2952,6 +2952,10 @@ export const HostVoiceMutePayload = z.object({
   id: z.exactOptional(z.string()),
   muted: z.boolean(),
 }) satisfies Codec<T.HostVoiceMutePayload>;
+export const HostVoiceSayPayload = z.object({
+  id: z.exactOptional(z.string()),
+  text: z.string(),
+}) satisfies Codec<T.HostVoiceSayPayload>;
 export const HostPlayAudioPayload = z.object({
   path: z.string(),
   position: z.exactOptional(z.number()),
@@ -3043,6 +3047,7 @@ export const HostLocalFolder = z.object({
   git: z.boolean(),
 }) satisfies Codec<T.HostLocalFolder>;
 export const HostLiveVoicePhase = z.enum(T.HostLiveVoicePhaseValues) satisfies Codec<T.HostLiveVoicePhase>;
+export const HostLiveVoiceTurnPhase = z.enum(T.HostLiveVoiceTurnPhaseValues) satisfies Codec<T.HostLiveVoiceTurnPhase>;
 export const TrajectorySummary = z.object({
   runs: z.number(),
   steps: z.number(),
@@ -3100,6 +3105,9 @@ export const HostLiveVoiceState = z.object({
   problem: z.string().nullable(),
   heard: z.string(),
   said: z.string(),
+  turnPhase: HostLiveVoiceTurnPhase,
+  reconnectAttempt: z.number(),
+  micSilentWarning: z.boolean(),
   trajectory: z.exactOptional(SessionTrajectoryProjection),
 }) satisfies Codec<T.HostLiveVoiceState>;
 export const HostAsrPhase = z.enum(T.HostAsrPhaseValues) satisfies Codec<T.HostAsrPhase>;
@@ -3371,6 +3379,9 @@ export const HostOp = z.discriminatedUnion("op", [z.object({
 }), z.object({
   op: z.literal("host.voiceMute"),
   payload: HostVoiceMutePayload,
+}), z.object({
+  op: z.literal("host.voiceSay"),
+  payload: HostVoiceSayPayload,
 }), z.object({
   op: z.literal("host.playAudio"),
   payload: HostPlayAudioPayload,
@@ -3738,6 +3749,7 @@ export const IssueComment = z.object({
   issueId: IssueId,
   author: ActorRef,
   body: z.string(),
+  mentions: z.array(ActorRef),
   attachments: z.array(Attachment),
   sendKey: z.exactOptional(z.string()),
   createdAt: z.number(),

@@ -193,12 +193,6 @@ impl Shell {
                                 viewer.update(cx, |v, cx| v.reload(cx));
                             }
                         }
-                        PaneEntity::Markdown(md) => {
-                            let path = md.read(cx).path();
-                            if files.contains(path) {
-                                md.update(cx, |v, cx| v.reload(cx));
-                            }
-                        }
                         PaneEntity::Detail(_) | PaneEntity::Diff(_) | PaneEntity::Hosted(_) | PaneEntity::Diorama(_) => {}
                     }
                 }

@@ -139,6 +139,8 @@ export type HostIdPayload = { id?: string, };
 
 export type HostVoiceMutePayload = { id?: string, muted: boolean, };
 
+export type HostVoiceSayPayload = { id?: string, text: string, };
+
 export type HostPlayAudioPayload = { path: string, position?: number, };
 
 export type HostPlaySoundPayload = { name: HostSoundName, };
@@ -219,16 +221,25 @@ export type HostLocalFolder = { path: string, name: string, git: boolean, };
 /**
  * Native live-voice playback/call phase (`host.voice*`).
  */
-export const HostLiveVoicePhaseValues = ["idle", "connecting", "live", "stopping"] as const;
+export const HostLiveVoicePhaseValues = ["idle", "connecting", "live", "reconnecting", "stopping"] as const;
 /**
  * Native live-voice playback/call phase (`host.voice*`).
  */
 export type HostLiveVoicePhase = (typeof HostLiveVoicePhaseValues)[number];
 
 /**
+ * Real-time conversational turn sub-state during an active live voice call.
+ */
+export const HostLiveVoiceTurnPhaseValues = ["idle", "listening", "userSpeaking", "thinking", "speaking", "delegating"] as const;
+/**
+ * Real-time conversational turn sub-state during an active live voice call.
+ */
+export type HostLiveVoiceTurnPhase = (typeof HostLiveVoiceTurnPhaseValues)[number];
+
+/**
  * Snapshot returned by `host.voice*` bridge operations.
  */
-export type HostLiveVoiceState = { phase: HostLiveVoicePhase, muted: boolean, micLevel: number, problem: string | null, heard: string, said: string, trajectory?: SessionTrajectoryProjection, };
+export type HostLiveVoiceState = { phase: HostLiveVoicePhase, muted: boolean, micLevel: number, problem: string | null, heard: string, said: string, turnPhase: HostLiveVoiceTurnPhase, reconnectAttempt: number, micSilentWarning: boolean, trajectory?: SessionTrajectoryProjection, };
 
 /**
  * Native ASR dictation phase (`host.asr*`).
@@ -397,4 +408,4 @@ export type HostFarmKey = (typeof HostFarmKeyValues)[number];
 /**
  * Every `host.*` bridge call answered by the native shell, decoded once at the boundary.
  */
-export type HostOp = { "op": "host.info" } | { "op": "host.updateState" } | { "op": "host.updateCheck" } | { "op": "host.updateInstall" } | { "op": "host.cliState" } | { "op": "host.cliInstall" } | { "op": "host.cliRemove" } | { "op": "host.cliReplace" } | { "op": "host.font", "payload": HostFontPayload } | { "op": "host.notify", "payload": HostNotifyPayload } | { "op": "host.tray", "payload": HostTrayPayload } | { "op": "host.locale", "payload": Locale } | { "op": "host.reveal", "payload": string } | { "op": "host.theme", "payload": HostThemeChoice } | { "op": "host.motion", "payload": HostMotionChoice } | { "op": "host.island", "payload": HostIslandPayload } | { "op": "host.openTerminal", "payload": HostOpenTerminalPayload } | { "op": "host.openUrl", "payload": HostOpenUrlPayload } | { "op": "host.openFile", "payload": HostOpenFilePayload } | { "op": "host.pickFile" } | { "op": "host.pickFolder" } | { "op": "host.saveFile", "payload": HostSaveFilePayload } | { "op": "host.speechState", "payload": HostIdPayload } | { "op": "host.speechStart", "payload": HostIdPayload } | { "op": "host.speechStop", "payload": HostIdPayload } | { "op": "host.asrState", "payload": HostIdPayload } | { "op": "host.asrStart", "payload": HostIdPayload } | { "op": "host.asrStop", "payload": HostIdPayload } | { "op": "host.voiceState", "payload": HostIdPayload } | { "op": "host.voiceStart", "payload": HostIdPayload } | { "op": "host.voiceStop", "payload": HostIdPayload } | { "op": "host.voiceMute", "payload": HostVoiceMutePayload } | { "op": "host.playAudio", "payload": HostPlayAudioPayload } | { "op": "host.playSound", "payload": HostPlaySoundPayload } | { "op": "host.stopAudio" } | { "op": "host.readFile", "payload": HostReadFilePayload } | { "op": "host.assetsDir" } | { "op": "host.sha256", "payload": HostSha256Payload } | { "op": "host.randomBytes", "payload": HostRandomBytesPayload } | { "op": "host.qr", "payload": HostQrPayload } | { "op": "host.appletList" } | { "op": "host.appletInstall", "payload": HostAppletInstallPayload } | { "op": "host.appletUninstall", "payload": HostAppletIdPayload } | { "op": "host.appletOpen", "payload": HostAppletIdPayload } | { "op": "host.captureWebView", "payload": HostCaptureWebViewPayload } | { "op": "host.vdpDiscover", "payload": HostVdpDiscoverPayload } | { "op": "host.vdpCall", "payload": HostVdpCallPayload } | { "op": "host.codeCommitFiles", "payload": HostCodeCommitFilesPayload } | { "op": "host.codeSearchFiles", "payload": HostCodeSearchFilesPayload };
+export type HostOp = { "op": "host.info" } | { "op": "host.updateState" } | { "op": "host.updateCheck" } | { "op": "host.updateInstall" } | { "op": "host.cliState" } | { "op": "host.cliInstall" } | { "op": "host.cliRemove" } | { "op": "host.cliReplace" } | { "op": "host.font", "payload": HostFontPayload } | { "op": "host.notify", "payload": HostNotifyPayload } | { "op": "host.tray", "payload": HostTrayPayload } | { "op": "host.locale", "payload": Locale } | { "op": "host.reveal", "payload": string } | { "op": "host.theme", "payload": HostThemeChoice } | { "op": "host.motion", "payload": HostMotionChoice } | { "op": "host.island", "payload": HostIslandPayload } | { "op": "host.openTerminal", "payload": HostOpenTerminalPayload } | { "op": "host.openUrl", "payload": HostOpenUrlPayload } | { "op": "host.openFile", "payload": HostOpenFilePayload } | { "op": "host.pickFile" } | { "op": "host.pickFolder" } | { "op": "host.saveFile", "payload": HostSaveFilePayload } | { "op": "host.speechState", "payload": HostIdPayload } | { "op": "host.speechStart", "payload": HostIdPayload } | { "op": "host.speechStop", "payload": HostIdPayload } | { "op": "host.asrState", "payload": HostIdPayload } | { "op": "host.asrStart", "payload": HostIdPayload } | { "op": "host.asrStop", "payload": HostIdPayload } | { "op": "host.voiceState", "payload": HostIdPayload } | { "op": "host.voiceStart", "payload": HostIdPayload } | { "op": "host.voiceStop", "payload": HostIdPayload } | { "op": "host.voiceMute", "payload": HostVoiceMutePayload } | { "op": "host.voiceSay", "payload": HostVoiceSayPayload } | { "op": "host.playAudio", "payload": HostPlayAudioPayload } | { "op": "host.playSound", "payload": HostPlaySoundPayload } | { "op": "host.stopAudio" } | { "op": "host.readFile", "payload": HostReadFilePayload } | { "op": "host.assetsDir" } | { "op": "host.sha256", "payload": HostSha256Payload } | { "op": "host.randomBytes", "payload": HostRandomBytesPayload } | { "op": "host.qr", "payload": HostQrPayload } | { "op": "host.appletList" } | { "op": "host.appletInstall", "payload": HostAppletInstallPayload } | { "op": "host.appletUninstall", "payload": HostAppletIdPayload } | { "op": "host.appletOpen", "payload": HostAppletIdPayload } | { "op": "host.captureWebView", "payload": HostCaptureWebViewPayload } | { "op": "host.vdpDiscover", "payload": HostVdpDiscoverPayload } | { "op": "host.vdpCall", "payload": HostVdpCallPayload } | { "op": "host.codeCommitFiles", "payload": HostCodeCommitFilesPayload } | { "op": "host.codeSearchFiles", "payload": HostCodeSearchFilesPayload };

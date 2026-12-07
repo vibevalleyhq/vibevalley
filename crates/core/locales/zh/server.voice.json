@@ -10,7 +10,8 @@
     "refused": "MOSS Live 不认这个 Key：{why}",
     "unreachable": "连不上 MOSS Live：{why}",
     "failed": "MOSS Live 没接通：{why}",
-    "silent": "MOSS Live 8 秒内没回应"
+    "silent": "MOSS Live 8 秒内没回应",
+    "idleHangup": "通话已静默闲置 5 分钟，已自动挂断"
   },
   "asr": {
     "badAudio": "无效的 WAV 音频输入"
