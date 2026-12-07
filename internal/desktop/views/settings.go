@@ -51,8 +51,11 @@ func (w *Workbench) renderSettingsView(s *shell.Shell) {
 	w.mu.RUnlock()
 
 	pageTitle := nfTr(s, "通用", "General")
-	pageDesc := nfTr(s, "界面语言、外观主题、启动行为与灵动岛。", "Language, appearance, startup page, and Dynamic Island.")
+	pageDesc := nfTr(s, "界面语言、启动时打开的页面与灵动岛。", "Language, startup page, and Dynamic Island.")
 	switch tab {
+	case "appearance":
+		pageTitle = nfTr(s, "外观", "Appearance")
+		pageDesc = nfTr(s, "Papertrails 纸感浅色与暖炭深色主题、动效与排版比例。", "Papertrails Warm Light / Dark theme, motion, and typography scale.")
 	case "providers":
 		pageTitle = nfTr(s, "模型商", "Providers")
 		pageDesc = nfTr(s, "各模型商的连接与 API 密钥；验证后即可在模型分配里选用。", "Configure API keys across 13 vendors and 3 protocol families.")
@@ -69,53 +72,57 @@ func (w *Workbench) renderSettingsView(s *shell.Shell) {
 		Label("settings-view").
 		Style(style.Grow(1), style.Height(style.Percent(100)), style.Background(c.canvasBg)).
 		Children(func() {
-			// Left 216px warm grouped navigation sidebar (#F7F5EF)
+			// Left 224px warm grouped navigation sidebar (TSX SettingsPage.tsx:508)
 			w.renderSettingsSidebar(s, p, c, tab)
 
-			// Right clean white page with 48px title bar + centered 700px cards
+			// Right clean paper page with 44px PageHeader + centered 720px cards
 			myui.Column().
 				Style(style.Grow(1), style.Height(style.Percent(100)), style.Background(c.canvasBg)).
 				Children(func() {
-					// Single clean 48px top header bar
+					// Single clean 44px PageHeader with windowDrag (TSX layout.tsx:49)
 					myui.Row().
+						DragWindow().
 						Style(
-							style.Height(48),
-							style.PaddingX(36),
+							style.Height(44),
+							style.PaddingX(32),
 							style.Align(style.Center),
-							style.Justify(style.SpaceBetween),
+							style.Justify(style.Center),
 							style.Background(c.canvasBg),
 							style.BorderWidth(0, 0, 1, 0),
 							style.BorderColor(c.border),
 							style.NoShrink(true),
 						).
 						Children(func() {
-							myui.Text(pageTitle).Style(
-								style.Font(components.DefaultTypography.Sans),
-								style.FontSize(14),
-								style.FontWeight(600),
-								style.TextColor(c.ink),
-							)
-							components.PillBadge(string(s.Bridge.Mode()), p)
+							myui.Row().Style(style.Width(style.Percent(100)), style.MaxWidth(720), style.Align(style.Center), style.Justify(style.SpaceBetween)).Children(func() {
+								myui.Text(pageTitle).Style(
+									style.Font(components.DefaultTypography.Sans),
+									style.FontSize(13),
+									style.FontWeight(600),
+									style.TextColor(c.ink),
+								)
+							})
 						})
 
 					myui.Column().
 						Style(
 							style.Grow(1),
-							style.PaddingX(36),
-							style.PaddingY(22),
+							style.Padding(24, 32, 40, 32),
 							style.Align(style.Center),
 							style.Overflow(style.Scroll),
 						).
 						Children(func() {
 							myui.Column().
-								Style(style.Width(style.Percent(100)), style.MaxWidth(700), style.Gap(18)).
+								Style(style.Width(style.Percent(100)), style.MaxWidth(720), style.Gap(24)).
 								Children(func() {
 									myui.Text(pageDesc).Style(
 										style.Font(components.DefaultTypography.Sans),
-										style.FontSize(12.5),
+										style.FontSize(13),
+										style.FontWeight(400),
 										style.TextColor(c.muted),
 									)
 									switch tab {
+									case "appearance":
+										w.renderAppearanceSettingsPanel(s, p, c)
 									case "providers":
 										w.renderProvidersPanel(s, p, c, providers, selProvID)
 									case "remote":
@@ -142,6 +149,7 @@ func (w *Workbench) renderSettingsSidebar(s *shell.Shell, p components.Palette, 
 		title string
 		items []navEntry
 	}
+	// Exact 13 sections matching apps/mac/ui/features/setting/SettingsPage.tsx & settings-general-light.png.
 	groups := []navGroup{
 		{
 			title: "",
@@ -153,7 +161,7 @@ func (w *Workbench) renderSettingsSidebar(s *shell.Shell, p components.Palette, 
 			title: nfTr(s, "偏好", "Preferences"),
 			items: []navEntry{
 				{tab: "general", label: "General", icon: "settings", text: nfTr(s, "通用", "General")},
-				{tab: "general", label: "settings-appearance", icon: "appearance", text: nfTr(s, "外观", "Appearance")},
+				{tab: "appearance", label: "settings-appearance", icon: "appearance", text: nfTr(s, "外观", "Appearance")},
 			},
 		},
 		{
@@ -165,14 +173,23 @@ func (w *Workbench) renderSettingsSidebar(s *shell.Shell, p components.Palette, 
 			},
 		},
 		{
-			title: nfTr(s, "连接", "Connect"),
+			title: nfTr(s, "能力", "Capabilities"),
 			items: []navEntry{
-				{tab: "remote", label: "Remote Pairing", icon: "devices", text: nfTr(s, "远程访问", "Remote Access")},
-				{tab: "remote", label: "settings-mcp", icon: "plug", text: nfTr(s, "MCP 接入", "MCP")},
+				{tab: "general", label: "settings-memory", icon: "memory", text: nfTr(s, "记忆", "Memory")},
+				{tab: "general", label: "settings-skills", icon: "skill", text: nfTr(s, "技能", "Skills")},
 			},
 		},
 		{
-			title: nfTr(s, "系统", "System"),
+			title: nfTr(s, "连接", "Connect"),
+			items: []navEntry{
+				{tab: "remote", label: "settings-mcp", icon: "plug", text: nfTr(s, "MCP 接入", "MCP")},
+				{tab: "remote", label: "settings-github", icon: "branch", text: "GitHub"},
+				{tab: "remote", label: "settings-chat", icon: "chat", text: nfTr(s, "聊天通道", "Chat Channels")},
+				{tab: "remote", label: "Remote Pairing", icon: "devices", text: nfTr(s, "远程访问", "Remote Access")},
+			},
+		},
+		{
+			title: "",
 			items: []navEntry{
 				{tab: "updates", label: "Updates", icon: "info", text: nfTr(s, "数据与关于", "Data & About")},
 			},
@@ -182,7 +199,7 @@ func (w *Workbench) renderSettingsSidebar(s *shell.Shell, p components.Palette, 
 	myui.Column().
 		Label("settings-sidebar").
 		Style(
-			style.Width(216),
+			style.Width(224),
 			style.NoShrink(true),
 			style.Height(style.Percent(100)),
 			style.Background(c.sidebarBg),
@@ -190,72 +207,82 @@ func (w *Workbench) renderSettingsSidebar(s *shell.Shell, p components.Palette, 
 			style.BorderColor(c.border),
 		).
 		Children(func() {
-			// Top search bar matching settings-general-light.png
-			myui.Box().Style(style.Padding(10), style.NoShrink(true)).Children(func() {
-				myui.Row().
-					Style(
-						style.Height(30),
-						style.PaddingX(9),
-						style.Gap(6),
-						style.Align(style.Center),
-						style.Radius(7),
-						style.Background(c.canvasBg),
-						style.BorderWidth(1),
-						style.BorderColor(c.border),
-					).
-					Children(func() {
-						components.Icon("search", 13, c.faint)
-						myui.Text(nfTr(s, "搜索设置...", "Search settings...")).Style(
-							style.Font(components.DefaultTypography.Sans),
-							style.FontSize(12),
-							style.TextColor(c.faint),
-							style.NoWrap(true),
-						)
-					})
-			})
+			// Top 44px search header matching SettingsPage.tsx:526 (h-11 border-b border-line px-2.5)
+			myui.Row().
+				DragWindow().
+				Style(
+					style.Height(44),
+					style.PaddingX(10),
+					style.Align(style.Center),
+					style.BorderWidth(0, 0, 1, 0),
+					style.BorderColor(c.border),
+					style.NoShrink(true),
+				).
+				Children(func() {
+					myui.Row().
+						Style(
+							style.Width(style.Percent(100)),
+							style.Height(28),
+							style.PaddingX(8),
+							style.Gap(6),
+							style.Align(style.Center),
+							style.Radius(components.DefaultRadii.MD),
+							style.Background(c.canvasBg),
+							style.BorderWidth(1),
+							style.BorderColor(c.border),
+						).
+						Children(func() {
+							components.Icon("search", 13.5, c.faint)
+							myui.Text(nfTr(s, "搜索设置...", "Search settings...")).Style(
+								style.Font(components.DefaultTypography.Sans),
+								style.FontSize(12),
+								style.FontWeight(400),
+								style.TextColor(c.faint),
+								style.NoWrap(true),
+							)
+						})
+				})
 
 			// Grouped nav list
 			myui.Column().
-				Style(style.Grow(1), style.Overflow(style.Scroll), style.PaddingX(8), style.Gap(10)).
+				Style(style.Grow(1), style.Overflow(style.Scroll), style.Padding(8, 8, 8, 8), style.Gap(10)).
 				Children(func() {
 					for _, g := range groups {
 						myui.Column().Style(style.Gap(2)).Children(func() {
 							if g.title != "" {
-								myui.Box().Style(style.PaddingX(8), style.PaddingTop(4), style.PaddingBottom(2)).Children(func() {
+								myui.Box().Style(style.PaddingX(10), style.PaddingTop(4), style.PaddingBottom(2)).Children(func() {
 									myui.Text(g.title).Style(
 										style.Font(components.DefaultTypography.Sans),
 										style.FontSize(11),
-										style.FontWeight(500),
+										style.FontWeight(600),
 										style.TextColor(c.faint),
 									)
 								})
 							}
 							for _, it := range g.items {
 								cur := it
-								// Highlight primary entry for each active tab
 								isActive := (cur.label == "General" && activeTab == "general") ||
+									(cur.label == "settings-appearance" && activeTab == "appearance") ||
 									(cur.label == "Providers (13)" && activeTab == "providers") ||
 									(cur.label == "Remote Pairing" && activeTab == "remote") ||
 									(cur.label == "Updates" && activeTab == "updates")
 								bg := style.Transparent
 								fg := c.muted
-								weight := 400
 								if isActive {
 									bg = c.activeRow
 									fg = c.ink
-									weight = 600
 								}
 								myui.ButtonBase().
 									Label(cur.label).
 									Style(
 										style.Direction(style.Horizontal),
 										style.Width(style.Percent(100)),
-										style.Height(31),
-										style.PaddingX(8),
-										style.Gap(8),
+										style.Height(32),
+										style.PaddingX(10),
+										style.Gap(10),
 										style.Align(style.Center),
 										style.Justify(style.Start),
-										style.Radius(6),
+										style.Radius(components.DefaultRadii.MD),
 										style.Background(bg),
 										style.Hover(style.Background(c.hoverRow)),
 										style.Cursor(style.CursorPointer),
@@ -269,13 +296,13 @@ func (w *Workbench) renderSettingsSidebar(s *shell.Shell, p components.Palette, 
 									}).
 									Children(func() {
 										if isActive {
-											myui.Box().Style(style.Width(2.5), style.Height(14), style.Radius(1.5), style.Background(c.accent), style.NoShrink(true))
+											myui.Box().Style(style.Width(2), style.Height(14), style.Radius(999), style.Background(c.accent), style.NoShrink(true))
 										}
 										components.Icon(cur.icon, 14, fg)
 										myui.Text(cur.text).Style(
 											style.Font(components.DefaultTypography.Sans),
-											style.FontSize(12.5),
-											style.FontWeight(weight),
+											style.FontSize(13),
+											style.FontWeight(500),
 											style.TextColor(fg),
 											style.NoWrap(true),
 										)
@@ -311,30 +338,48 @@ func (w *Workbench) renderSettingsSidebar(s *shell.Shell, p components.Palette, 
 }
 
 func settingsCard(c nfPalette, fn func()) {
+	// TSX SettingsGroup card: rounded-xl (12), border-line, bg-elevated, rows handle px-4 py-3
 	myui.Column().
 		Style(
-			style.Padding(16),
-			style.Gap(12),
-			style.Radius(10),
+			style.Width(style.Percent(100)),
+			style.Radius(components.DefaultRadii.XL),
 			style.Background(c.canvasBg),
 			style.BorderWidth(1),
 			style.BorderColor(c.border),
+			style.Overflow(style.Clip),
 		).
 		Children(fn)
 }
 
+func settingsCardRow(c nfPalette, last bool, fn func()) {
+	attrs := []style.Attr{
+		style.Width(style.Percent(100)),
+		style.MinHeight(52),
+		style.Padding(12, 16, 12, 16),
+		style.Gap(16),
+		style.Align(style.Center),
+		style.Justify(style.SpaceBetween),
+	}
+	if !last {
+		attrs = append(attrs, style.BorderWidth(0, 0, 1, 0), style.BorderColor(c.border))
+	}
+	myui.Row().Style(attrs...).Children(fn)
+}
+
 func settingsGroupHeader(c nfPalette, left, right string) {
+	// TSX SettingsGroup: heading 12px 600 text-muted, note 11px 400 text-faint
 	myui.Row().Style(style.Align(style.Center), style.Justify(style.SpaceBetween), style.PaddingX(2)).Children(func() {
 		myui.Text(left).Style(
 			style.Font(components.DefaultTypography.Sans),
 			style.FontSize(12),
 			style.FontWeight(600),
-			style.TextColor(c.ink),
+			style.TextColor(c.muted),
 		)
 		if right != "" {
 			myui.Text(right).Style(
 				style.Font(components.DefaultTypography.Sans),
 				style.FontSize(11),
+				style.FontWeight(400),
 				style.TextColor(c.faint),
 			)
 		}
@@ -342,7 +387,8 @@ func settingsGroupHeader(c nfPalette, left, right string) {
 }
 
 func settingsSectionTitle(c nfPalette, title, hint string) {
-	myui.Column().Style(style.Gap(2)).Children(func() {
+	// TSX SettingRow: label 13px 500 text-ink, hint 12px 400 text-muted
+	myui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(2)).Children(func() {
 		myui.Text(title).Style(
 			style.Font(components.DefaultTypography.Sans),
 			style.FontSize(13),
@@ -352,7 +398,8 @@ func settingsSectionTitle(c nfPalette, title, hint string) {
 		if hint != "" {
 			myui.Text(hint).Style(
 				style.Font(components.DefaultTypography.Sans),
-				style.FontSize(11.5),
+				style.FontSize(12),
+				style.FontWeight(400),
 				style.TextColor(c.muted),
 			)
 		}
@@ -360,44 +407,71 @@ func settingsSectionTitle(c nfPalette, title, hint string) {
 }
 
 func settingsTogglePill(c nfPalette, on bool) {
-	bg := c.trackBg
+	// TSX layout.tsx:479-480: track 28x16, p-0.5 (2), thumb 10x10
+	bg := c.faint.Alpha(0.55)
+	border := c.borderStrong
 	justify := style.Start
 	if on {
 		bg = c.accent
+		border = c.accent
 		justify = style.End
 	}
 	myui.Row().
 		Style(
-			style.Width(36),
-			style.Height(20),
-			style.Padding(2.5),
+			style.Width(28),
+			style.Height(16),
+			style.Padding(2),
 			style.Align(style.Center),
 			style.Justify(justify),
 			style.Radius(99),
 			style.Background(bg),
+			style.BorderWidth(1),
+			style.BorderColor(border),
 			style.NoShrink(true),
 		).
 		Children(func() {
 			myui.Box().Style(
-				style.Width(15),
-				style.Height(15),
+				style.Width(10),
+				style.Height(10),
 				style.Radius(99),
-				style.Background(style.RGB(0xFF, 0xFF, 0xFF)),
+				style.Background(style.RGB(0xFF, 0xFA, 0xF0)),
 			)
 		})
 }
 
+func (w *Workbench) renderAppearanceSettingsPanel(s *shell.Shell, _ components.Palette, c nfPalette) {
+	myui.Column().
+		Label("settings-appearance-panel").
+		Style(style.Gap(20)).
+		Children(func() {
+			myui.Column().Style(style.Gap(8)).Children(func() {
+				settingsGroupHeader(c, nfTr(s, "外观", "Appearance"), nfTr(s, "只对这台设备", "This device only"))
+				settingsCard(c, func() {
+					settingsCardRow(c, true, func() {
+						settingsSectionTitle(c, nfTr(s, "界面主题", "Theme"), nfTr(s, "Papertrails 纸感浅色为默认工作台风格，支持随时切换暖炭深色", "Switch between Papertrails Warm Light and Warm Dark"))
+						nfSegmentedControl(c, s.ThemeChoice, []nfSegOption{
+							{ID: "light", Label: "Light", Text: nfTr(s, "浅色", "Light")},
+							{ID: "dark", Label: "Dark", Text: nfTr(s, "深色", "Dark")},
+							{ID: "system", Label: "System", Text: nfTr(s, "跟随系统", "System")},
+						}, func(id string) {
+							s.SetTheme(id)
+						})
+					})
+				})
+			})
+		})
+}
+
 func (w *Workbench) renderGeneralSettingsPanel(s *shell.Shell, p components.Palette, c nfPalette) {
-	caps := platform.DetectCapabilities()
 	myui.Column().
 		Label("settings-general").
-		Style(style.Gap(16)).
+		Style(style.Gap(20)).
 		Children(func() {
-			// 语言
-			myui.Column().Style(style.Gap(7)).Children(func() {
+			// 语言 (matches settings-general-light.png 1:1)
+			myui.Column().Style(style.Gap(8)).Children(func() {
 				settingsGroupHeader(c, nfTr(s, "语言", "Language"), nfTr(s, "对整个 VibeValley", "Workspace-wide"))
 				settingsCard(c, func() {
-					myui.Row().Style(style.Align(style.Center), style.Justify(style.SpaceBetween), style.Gap(12)).Children(func() {
+					settingsCardRow(c, true, func() {
 						settingsSectionTitle(c, nfTr(s, "界面语言", "Interface Language"), nfTr(s, "界面、主助手和执行会话说的话都用它", "Applied across UI, orchestrator, and sessions"))
 						activeLang := "zh"
 						if s.Locale == protocol.LocaleEn {
@@ -418,33 +492,29 @@ func (w *Workbench) renderGeneralSettingsPanel(s *shell.Shell, p components.Pale
 				})
 			})
 
-			// 外观与主题
-			myui.Column().Style(style.Gap(7)).Children(func() {
-				settingsGroupHeader(c, nfTr(s, "外观", "Appearance"), nfTr(s, "只对这台设备", "This device only"))
+			// 启动 (matches settings-general-light.png 1:1)
+			myui.Column().Style(style.Gap(8)).Children(func() {
+				settingsGroupHeader(c, nfTr(s, "启动", "Startup"), nfTr(s, "只对这台设备", "This device only"))
 				settingsCard(c, func() {
-					myui.Row().Style(style.Align(style.Center), style.Justify(style.SpaceBetween), style.Gap(12)).Children(func() {
-						settingsSectionTitle(c, nfTr(s, "界面主题", "Theme"), nfTr(s, "Papertrails 纸感浅色为默认工作台风格，支持随时切换暖炭深色", "Switch between Papertrails Warm Light and Warm Dark"))
-						nfSegmentedControl(c, s.ThemeChoice, []nfSegOption{
-							{ID: "light", Label: "Light", Text: nfTr(s, "浅色", "Light")},
-							{ID: "dark", Label: "Dark", Text: nfTr(s, "深色", "Dark")},
-							{ID: "system", Label: "System", Text: nfTr(s, "跟随系统", "System")},
-						}, func(id string) {
-							s.SetTheme(id)
-						})
+					settingsCardRow(c, true, func() {
+						settingsSectionTitle(c, nfTr(s, "启动时打开", "Open on Launch"), nfTr(s, "打开应用、或者打开首页时先进哪里", "Where to land when opening the app"))
+						nfSegmentedControl(c, "workbench", []nfSegOption{
+							{ID: "workbench", Text: nfTr(s, "工作台", "Workbench")},
+							{ID: "farm", Text: nfTr(s, "农场", "Farm")},
+						}, nil)
 					})
 				})
 			})
 
-			// 灵动岛 (matching settings-general-light.png!)
-			myui.Column().Style(style.Gap(7)).Children(func() {
+			// 灵动岛 (matches settings-general-light.png 1:1)
+			myui.Column().Style(style.Gap(8)).Children(func() {
 				settingsGroupHeader(c, nfTr(s, "灵动岛", "Dynamic Island"), nfTr(s, "只对这台设备", "This device only"))
 				settingsCard(c, func() {
-					myui.Row().Style(style.Align(style.Center), style.Justify(style.SpaceBetween), style.Gap(12)).Children(func() {
-						settingsSectionTitle(c, nfTr(s, "刘海灵动岛", "Notch Dynamic Island"), nfTr(s, "在顶部刘海区域显示进行中与待验收工单；若与其他刘海工具抢占可关闭", "Display active and waiting issues around the top notch"))
+					settingsCardRow(c, false, func() {
+						settingsSectionTitle(c, nfTr(s, "刘海灵动岛", "Notch Dynamic Island"), nfTr(s, "在 Mac 刘海区域显示进行中与待验收工单；若与其他刘海工具抢占可关闭", "Display active and waiting issues around the Mac notch"))
 						settingsTogglePill(c, true)
 					})
-					components.Divider(p)
-					myui.Row().Style(style.Align(style.Center), style.Justify(style.SpaceBetween), style.Gap(12)).Children(func() {
+					settingsCardRow(c, false, func() {
 						settingsSectionTitle(c, nfTr(s, "自动显现时机", "Trigger Mode"), "")
 						nfSegmentedControl(c, "active", []nfSegOption{
 							{ID: "always", Text: nfTr(s, "始终显示", "Always")},
@@ -452,92 +522,118 @@ func (w *Workbench) renderGeneralSettingsPanel(s *shell.Shell, p components.Pale
 							{ID: "alerts", Text: nfTr(s, "仅提问与异常", "Alerts Only")},
 						}, nil)
 					})
-					components.Divider(p)
-					myui.Row().Style(style.Align(style.Center), style.Justify(style.SpaceBetween), style.Gap(12)).Children(func() {
+					settingsCardRow(c, false, func() {
+						settingsSectionTitle(c, nfTr(s, "收起态样式", "Compact Style"), "")
+						nfSegmentedControl(c, "full", []nfSegOption{
+							{ID: "full", Text: nfTr(s, "头像 + 实时动作", "Avatars + Live Action")},
+							{ID: "compact", Text: nfTr(s, "紧凑徽点", "Compact Badges")},
+							{ID: "minimal", Text: nfTr(s, "极简色条", "Minimal Strip")},
+						}, nil)
+					})
+					settingsCardRow(c, false, func() {
+						settingsSectionTitle(c, nfTr(s, "隐藏敏感路径与命令细节", "Hide Sensitive Paths"), nfTr(s, "在刘海条里只展示工作状态类别，不显示具体文件名或命令内容", "Show only activity categories without file paths or commands"))
+						settingsTogglePill(c, false)
+					})
+					settingsCardRow(c, false, func() {
 						settingsSectionTitle(c, nfTr(s, "收起态实时预览", "Compact Preview"), "")
-						// Live miniature obsidian Dynamic Island preview pill
+						// Live miniature obsidian Dynamic Island preview bar matching settings-general-light.png
 						myui.Row().
 							Style(
 								style.Height(26),
 								style.PaddingX(10),
-								style.Gap(14),
+								style.Gap(24),
 								style.Align(style.Center),
-								style.Radius(99),
+								style.Radius(8),
 								style.Background(style.RGB(0x11, 0x10, 0x0E)),
 							).
 							Children(func() {
-								myui.Row().Style(style.Gap(3), style.Align(style.Center)).Children(func() {
+								myui.Row().Style(style.Gap(2), style.Align(style.Center)).Children(func() {
 									components.AgentAvatar("沈括", "backend", 18, p)
 									components.AgentAvatar("林徽", "frontend", 18, p)
 								})
-								myui.Text("改文件 · refresh_lock.rs").Style(
+								myui.Text("改文件 · island.rs").Style(
 									style.Font(components.DefaultTypography.Mono),
-									style.FontSize(10.5),
+									style.FontSize(11),
+									style.FontWeight(400),
 									style.TextColor(style.RGB(0xEE, 0xDC, 0xB2)),
 									style.NoWrap(true),
 								)
 							})
 					})
-					components.Divider(p)
-					myui.Column().Style(style.Gap(8)).Children(func() {
-						settingsSectionTitle(c, nfTr(s, "队友展示策略", "Agent Display Policies"), nfTr(s, "为每个队友单独设置灵动岛跟随级别、状态环强调色与环境角标", "Configure per-agent island visibility, ring color, and runtime badge"))
+					// 队友展示策略 section inside the same card
+					myui.Column().Style(style.Width(style.Percent(100))).Children(func() {
+						myui.Box().Style(style.Padding(12, 16, 10, 16)).Children(func() {
+							settingsSectionTitle(c, nfTr(s, "队友展示策略", "Agent Display Policies"), nfTr(s, "为每个队友单独设置灵动岛跟随级别、状态环强调色与环境角标", "Configure per-agent island visibility, ring color, and runtime badge"))
+						})
+						// Subtle table column header
+						myui.Row().
+							Style(
+								style.Width(style.Percent(100)),
+								style.Padding(6, 16, 6, 16),
+								style.Background(c.sidebarBg),
+								style.BorderWidth(1, 0, 1, 0),
+								style.BorderColor(c.border),
+								style.Align(style.Center),
+								style.Justify(style.SpaceBetween),
+							).
+							Children(func() {
+								myui.Text(nfTr(s, "队友", "Agent")).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(11), style.FontWeight(400), style.TextColor(c.faint))
+								myui.Row().Style(style.Gap(28), style.Align(style.Center)).Children(func() {
+									myui.Text(nfTr(s, "显示级别", "Visibility")).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(11), style.FontWeight(400), style.TextColor(c.faint))
+									myui.Text(nfTr(s, "状态环颜色", "Ring")).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(11), style.FontWeight(400), style.TextColor(c.faint))
+									myui.Text(nfTr(s, "环境角标", "Badge")).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(11), style.FontWeight(400), style.TextColor(c.faint))
+								})
+							})
 						agentPolicies := []struct {
 							name string
 							role string
 							code string
-							mode string
 						}{
-							{"全能主助手", "orchestrator", "O-01", "标准跟随"},
-							{"沈括 · 后端架构", "backend", "W-01", "标准跟随"},
-							{"林徽 · 前端研发", "frontend", "W-02", "标准跟随"},
+							{"全能主助手", "orchestrator", "O-01"},
+							{"Claude Code", "claude", "W-01"},
+							{"Codex", "codex", "W-02"},
 						}
-						for _, ap := range agentPolicies {
-							myui.Row().
-								Style(
-									style.PaddingY(5),
-									style.Gap(10),
-									style.Align(style.Center),
-									style.Justify(style.SpaceBetween),
-								).
-								Children(func() {
-									myui.Row().Style(style.Gap(8), style.Align(style.Center)).Children(func() {
-										components.AgentAvatar(ap.name, ap.role, 24, p)
-										myui.Text(ap.name).Style(
-											style.Font(components.DefaultTypography.Sans),
-											style.FontSize(12),
-											style.FontWeight(500),
-											style.TextColor(c.ink),
-											style.NoWrap(true),
-										)
-										components.PillBadge(ap.code, p)
-									})
-									myui.Row().Style(style.Gap(10), style.Align(style.Center)).Children(func() {
-										components.Tag(ap.mode, components.TagToneNeutral, p)
-										myui.Row().Style(style.Gap(4), style.Align(style.Center)).Children(func() {
-											components.StatusDot(8, style.RGB(0x4D, 0x7A, 0x2A))
-											components.StatusDot(8, style.RGB(0xE5, 0xA9, 0x3C))
-											components.StatusDot(8, style.RGB(0xC8, 0x4A, 0x3A))
-											components.StatusDot(8, style.RGB(0x4F, 0x8F, 0xBD))
-										})
-										settingsTogglePill(c, true)
-									})
+						for i, ap := range agentPolicies {
+							rowAttrs := []style.Attr{
+								style.Width(style.Percent(100)),
+								style.Padding(10, 16, 10, 16),
+								style.Gap(10),
+								style.Align(style.Center),
+								style.Justify(style.SpaceBetween),
+							}
+							if i < len(agentPolicies)-1 {
+								rowAttrs = append(rowAttrs, style.BorderWidth(0, 0, 1, 0), style.BorderColor(c.border))
+							}
+							myui.Row().Style(rowAttrs...).Children(func() {
+								myui.Row().Style(style.Gap(8), style.Align(style.Center)).Children(func() {
+									components.AgentAvatar(ap.name, ap.role, 24, p)
+									myui.Text(ap.name).Style(
+										style.Font(components.DefaultTypography.Sans),
+										style.FontSize(13),
+										style.FontWeight(500),
+										style.TextColor(c.ink),
+										style.NoWrap(true),
+									)
+									components.PillBadge(ap.code, p)
 								})
+								myui.Row().Style(style.Gap(12), style.Align(style.Center)).Children(func() {
+									nfSegmentedControl(c, "standard", []nfSegOption{
+										{ID: "pin", Text: nfTr(s, "置顶常显", "Pin")},
+										{ID: "standard", Text: nfTr(s, "标准跟随", "Standard")},
+										{ID: "alerts", Text: nfTr(s, "仅提问与异常", "Alerts")},
+										{ID: "mute", Text: nfTr(s, "静默隐藏", "Hide")},
+									}, nil)
+									myui.Row().Style(style.Gap(4), style.Align(style.Center)).Children(func() {
+										components.StatusDot(10, p.Accent)
+										components.StatusDot(10, p.Leaf)
+										components.StatusDot(10, p.Wheat)
+										components.StatusDot(10, p.Berry)
+										components.StatusDot(10, p.Water)
+									})
+									settingsTogglePill(c, true)
+								})
+							})
 						}
-					})
-				})
-			})
-
-			// 宿主运行环境
-			myui.Column().Style(style.Gap(7)).Children(func() {
-				settingsGroupHeader(c, nfTr(s, "运行环境", "Host Environment"), "CGO_ENABLED=0")
-				settingsCard(c, func() {
-					myui.Column().Style(style.Gap(5)).Children(func() {
-						myui.Text(fmt.Sprintf("Platform:  %s/%s (native MyGo GPU)", caps.GOOS, caps.GOARCH)).Style(
-							style.Font(components.DefaultTypography.Mono), style.FontSize(11.5), style.TextColor(c.ink))
-						myui.Text("State DB:  "+caps.StateDBPath).Style(
-							style.Font(components.DefaultTypography.Mono), style.FontSize(11.5), style.TextColor(c.muted))
-						myui.Text("Home Dir:  "+caps.HomeDir).Style(
-							style.Font(components.DefaultTypography.Mono), style.FontSize(11.5), style.TextColor(c.muted))
 					})
 				})
 			})
@@ -641,115 +737,122 @@ func (w *Workbench) renderRemotePairingPanel(s *shell.Shell, p components.Palett
 		Style(style.Gap(14)).
 		Children(func() {
 			settingsCard(c, func() {
-				myui.Row().Style(style.Align(style.Center), style.Justify(style.SpaceBetween)).Children(func() {
-					settingsSectionTitle(c,
-						nfTr(s, "远程服务端与局域网 / Tailscale 配对", "Remote Server & LAN / Tailscale Pairing"),
-						nfTr(s, "默认仅监听 127.0.0.1，启用配对后可通过一次性配对码签发远程令牌", "Loopback by default; pair with one-time code for LAN/Tailscale"),
-					)
-					components.Tag(string(s.Bridge.Mode())+" · "+string(status), components.TagToneInfo, p)
-				})
+				myui.Column().Style(style.Padding(16), style.Gap(12)).Children(func() {
+					myui.Row().Style(style.Align(style.Center), style.Justify(style.SpaceBetween)).Children(func() {
+						settingsSectionTitle(c,
+							nfTr(s, "远程服务端与局域网 / Tailscale 配对", "Remote Server & LAN / Tailscale Pairing"),
+							nfTr(s, "默认仅监听 127.0.0.1，启用配对后可通过一次性配对码签发远程令牌", "Loopback by default; pair with one-time code for LAN/Tailscale"),
+						)
+						components.Tag(string(s.Bridge.Mode())+" · "+string(status), components.TagToneInfo, p)
+					})
 
-				if errMsg != "" {
-					myui.Text(nfTr(s, "最近错误：", "Last error: ")+errMsg).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(12), style.TextColor(p.Berry))
-				}
+					if errMsg != "" {
+						myui.Text(nfTr(s, "最近错误：", "Last error: ")+errMsg).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(12), style.TextColor(p.Berry))
+					}
 
-				myui.Row().
-					Style(
-						style.Padding(12),
-						style.Radius(8),
-						style.Background(c.tocBg),
-						style.BorderWidth(1),
-						style.BorderColor(c.border),
-						style.Align(style.Center),
-						style.Justify(style.SpaceBetween),
-					).
-					Children(func() {
-						myui.Text(nfTr(s, "配对码：", "Pairing Code: ")+pairCode).Style(
-							style.Font(components.DefaultTypography.Mono), style.FontSize(13), style.FontWeight(600), style.TextColor(c.accent))
-						tsText := nfTr(s, "启用 Tailscale", "Enable Tailscale")
-						if tailscale {
-							tsText = nfTr(s, "Tailscale 已启用", "Tailscale Active")
-						}
-						if tailscale {
-							nfOliveButton(c, tsText, "Enable Tailscale", "", func() {
-								w.mu.Lock()
-								w.TailscaleEnabled = false
-								w.PairingCode = "VV-7429-LAN"
-								w.mu.Unlock()
-								s.Bump()
-							})
-						} else {
-							components.ActionButton(tsText, components.ButtonSecondary, p).
-								Label("Enable Tailscale").
-								OnClick(func() {
+					myui.Row().
+						Style(
+							style.Padding(12),
+							style.Radius(8),
+							style.Background(c.tocBg),
+							style.BorderWidth(1),
+							style.BorderColor(c.border),
+							style.Align(style.Center),
+							style.Justify(style.SpaceBetween),
+						).
+						Children(func() {
+							myui.Text(nfTr(s, "配对码：", "Pairing Code: ")+pairCode).Style(
+								style.Font(components.DefaultTypography.Mono), style.FontSize(13), style.FontWeight(500), style.TextColor(c.accent))
+							tsText := nfTr(s, "启用 Tailscale", "Enable Tailscale")
+							if tailscale {
+								tsText = nfTr(s, "Tailscale 已启用", "Tailscale Active")
+							}
+							if tailscale {
+								nfOliveButton(c, tsText, "Enable Tailscale", "", func() {
 									w.mu.Lock()
-									w.TailscaleEnabled = true
-									w.PairingCode = "VV-7429-TS"
+									w.TailscaleEnabled = false
+									w.PairingCode = "VV-7429-LAN"
 									w.mu.Unlock()
 									s.Bump()
 								})
-						}
+							} else {
+								components.ActionButton(tsText, components.ButtonSecondary, p).
+									Label("Enable Tailscale").
+									OnClick(func() {
+										w.mu.Lock()
+										w.TailscaleEnabled = true
+										w.PairingCode = "VV-7429-TS"
+										w.mu.Unlock()
+										s.Bump()
+									})
+							}
+						})
+
+					myui.Column().Style(style.Gap(5)).Children(func() {
+						myui.Text(nfTr(s, "远程网关地址", "Remote Gateway URL")).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(12), style.TextColor(c.muted))
+						components.TextField(w.RemoteURLInput, "http://127.0.0.1:4193", p)
 					})
 
-				myui.Column().Style(style.Gap(5)).Children(func() {
-					myui.Text(nfTr(s, "远程网关地址", "Remote Gateway URL")).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(12), style.TextColor(c.muted))
-					components.TextField(w.RemoteURLInput, "http://127.0.0.1:4193", p)
-				})
+					myui.Column().Style(style.Gap(5)).Children(func() {
+						myui.Text(nfTr(s, "访问令牌 (Bearer Token)", "Bearer Token")).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(12), style.TextColor(c.muted))
+						components.TextField(w.RemoteTokenInput, "vv_...", p)
+					})
 
-				myui.Column().Style(style.Gap(5)).Children(func() {
-					myui.Text(nfTr(s, "访问令牌 (Bearer Token)", "Bearer Token")).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(12), style.TextColor(c.muted))
-					components.TextField(w.RemoteTokenInput, "vv_...", p)
-				})
-
-				myui.Row().Style(style.Gap(8)).Children(func() {
-					nfOliveButton(c, nfTr(s, "连接远程服务端", "Connect Remote"), "Connect Remote", "", func() {
-						url := strings.TrimSpace(w.RemoteURLInput.Get())
-						tok := strings.TrimSpace(w.RemoteTokenInput.Get())
-						if url != "" {
-							_ = s.Bridge.AttachRemote(context.Background(), url, tok)
+					myui.Row().Style(style.Gap(8)).Children(func() {
+						nfOliveButton(c, nfTr(s, "连接远程服务端", "Connect Remote"), "Connect Remote", "", func() {
+							url := strings.TrimSpace(w.RemoteURLInput.Get())
+							tok := strings.TrimSpace(w.RemoteTokenInput.Get())
+							if url != "" {
+								_ = s.Bridge.AttachRemote(context.Background(), url, tok)
+								s.Bump()
+							}
+						})
+						components.ActionButton(nfTr(s, "切回本机内嵌模式", "Switch to Embedded"), components.ButtonSecondary, p).OnClick(func() {
+							s.Bridge.Close()
+							s.Bridge.SetStatus(bridge.ConnReady, "")
 							s.Bump()
-						}
-					})
-					components.ActionButton(nfTr(s, "切回本机内嵌模式", "Switch to Embedded"), components.ButtonSecondary, p).OnClick(func() {
-						s.Bridge.Close()
-						s.Bridge.SetStatus(bridge.ConnReady, "")
-						s.Bump()
+						})
 					})
 				})
 			})
 		})
 }
 
-func (w *Workbench) renderUpdatesPanel(s *shell.Shell, p components.Palette, c nfPalette) {
+func (w *Workbench) renderUpdatesPanel(s *shell.Shell, _ components.Palette, c nfPalette) {
 	st := s.UpdateState
+	caps := platform.DetectCapabilities()
 	myui.Column().
 		Label("settings-updates").
 		Style(style.Gap(14)).
 		Children(func() {
 			settingsCard(c, func() {
-				settingsSectionTitle(c,
-					nfTr(s, "纯 Go 原子自更新器", "Pure-Go Atomic Self-Updater"),
-					nfTr(s, "支持 HTTP Range 断点续传 + SHA-512 完整性校验 + Ed25519 签名验证", "HTTP Range + SHA-512 + Ed25519 signature verification"),
-				)
-				myui.Column().
-					Style(
-						style.Padding(12),
-						style.Gap(6),
-						style.Radius(8),
-						style.Background(c.tocBg),
-						style.BorderWidth(1),
-						style.BorderColor(c.border),
-					).
-					Children(func() {
-						myui.Text(nfTr(s, "当前版本：", "Current Version: ")+st.CurrentVersion).Style(style.Font(components.DefaultTypography.Mono), style.FontSize(12), style.TextColor(c.ink))
-						myui.Text(nfTr(s, "更新状态：", "Phase: ")+string(st.Phase)).Style(style.Font(components.DefaultTypography.Mono), style.FontSize(12), style.TextColor(c.muted))
-						if st.Available != nil && st.Available.Version != "" {
-							myui.Text(nfTr(s, "可用新版本：", "Available: ")+st.Available.Version).Style(style.Font(components.DefaultTypography.Mono), style.FontSize(12), style.TextColor(c.accent))
-						}
+				myui.Column().Style(style.Padding(16), style.Gap(12)).Children(func() {
+					settingsSectionTitle(c,
+						nfTr(s, "纯 Go 原子自更新器", "Pure-Go Atomic Self-Updater"),
+						nfTr(s, "支持 HTTP Range 断点续传 + SHA-512 完整性校验 + Ed25519 签名验证", "HTTP Range + SHA-512 + Ed25519 signature verification"),
+					)
+					myui.Column().
+						Style(
+							style.Padding(12),
+							style.Gap(6),
+							style.Radius(8),
+							style.Background(c.tocBg),
+							style.BorderWidth(1),
+							style.BorderColor(c.border),
+						).
+						Children(func() {
+							myui.Text(nfTr(s, "当前版本：", "Current Version: ")+st.CurrentVersion).Style(style.Font(components.DefaultTypography.Mono), style.FontSize(12), style.TextColor(c.ink))
+							myui.Text(nfTr(s, "更新状态：", "Phase: ")+string(st.Phase)).Style(style.Font(components.DefaultTypography.Mono), style.FontSize(12), style.TextColor(c.muted))
+							myui.Text(fmt.Sprintf("Platform: %s/%s (CGO_ENABLED=0)", caps.GOOS, caps.GOARCH)).Style(style.Font(components.DefaultTypography.Mono), style.FontSize(11.5), style.TextColor(c.muted))
+							myui.Text("Home Dir: "+caps.HomeDir).Style(style.Font(components.DefaultTypography.Mono), style.FontSize(11.5), style.TextColor(c.muted))
+							if st.Available != nil && st.Available.Version != "" {
+								myui.Text(nfTr(s, "可用新版本：", "Available: ")+st.Available.Version).Style(style.Font(components.DefaultTypography.Mono), style.FontSize(12), style.TextColor(c.accent))
+							}
+						})
+					nfOliveButton(c, nfTr(s, "立即检查更新", "Check for Updates"), "Check for Updates", "refresh", func() {
+						s.UpdateState.Phase = platform.UpdateChecking
+						s.Bump()
 					})
-				nfOliveButton(c, nfTr(s, "立即检查更新", "Check for Updates"), "Check for Updates", "refresh", func() {
-					s.UpdateState.Phase = platform.UpdateChecking
-					s.Bump()
 				})
 			})
 		})

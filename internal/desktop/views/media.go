@@ -341,13 +341,14 @@ func renderMediaView(w *Workbench, s *shell.Shell) {
 		Label("media-library-view").
 		Style(style.Grow(1), style.Height(style.Percent(100)), style.Background(c.warmPageBg)).
 		Children(func() {
-			// Single clean 52px Papertrails toolbar
+			// Single clean 44px Papertrails toolbar with windowDrag
 			myui.Row().
 				Label("media-filter-bar").
+				DragWindow().
 				Style(
-					style.Height(52),
+					style.Height(44),
 					style.PaddingX(16),
-					style.Gap(10),
+					style.Gap(8),
 					style.Align(style.Center),
 					style.Justify(style.SpaceBetween),
 					style.Background(c.canvasBg),
@@ -357,11 +358,11 @@ func renderMediaView(w *Workbench, s *shell.Shell) {
 				).
 				Children(func() {
 					// Left: title + segmented filter + search
-					myui.Row().Style(style.Gap(10), style.Align(style.Center)).Children(func() {
-						components.Icon("media", 15, c.accent)
+					myui.Row().Style(style.Gap(8), style.Align(style.Center)).Children(func() {
+						components.Icon("media", 14, c.accent)
 						myui.Text(nfTr(s, "素材库", "Media Library")).Style(
 							style.Font(components.DefaultTypography.Sans),
-							style.FontSize(14),
+							style.FontSize(13),
 							style.FontWeight(600),
 							style.TextColor(c.ink),
 							style.NoWrap(true),

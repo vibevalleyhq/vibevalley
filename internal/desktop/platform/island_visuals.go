@@ -418,18 +418,51 @@ func RenderIslandGlanceView(vm IslandViewModel, actions IslandGlanceActions) myu
 	auraShader, _ := CompileObsidianAuraShader()
 	p := components.DarkPalette
 
+	padL := earR + 2
+	padR := earR + 2
+	padB := float32(6)
+	insetX := float32(0)
+	insetB := float32(0)
+	if vm.SnapshotMode {
+		// Match Swift VibeValleyIsland --snapshot exact solid pill geometry inside 443x42 / 490x190:
+		// closed solid shell: x=8..435 (insetX=1 + earR=7), y=0..32 (insetB=10)
+		// open solid shell:   x=16..474 (insetX=5 + earR=11), y=0..168 (insetB=22)
+		if isExpanded {
+			insetX = 5
+			insetB = 22
+			padL = insetX + earR
+			padR = insetX + earR
+			padB = insetB
+		} else {
+			insetX = 1
+			insetB = 10
+			padL = insetX + earR
+			padR = insetX + earR
+			padB = insetB
+		}
+	}
+
 	return myui.Box().
 		Label("dynamic-island-shell").
 		Style(
 			style.Grow(1),
 			style.Width(style.Percent(100)),
 			style.Height(style.Percent(100)),
-			style.PaddingX(earR+2),
-			style.PaddingBottom(6),
+			style.Padding(0, padR, padB, padL),
 			style.Overflow(style.Clip),
 		).
 		Draw(func(painter *myui.Painter, bounds myui.Rect) {
-			pillPath := NotchIslandPath(bounds, bottomR, earR)
+			pillBounds := myui.Rect{
+				X: bounds.X + insetX,
+				Y: bounds.Y,
+				W: bounds.W - insetX*2,
+				H: bounds.H - insetB,
+			}
+			if vm.SnapshotMode {
+				// Clear canvas to pure obsidian black matching transparent-black RGBA PNG backdrop.
+				painter.Fill(bounds, IslandPitchBlack, 0)
+			}
+			pillPath := NotchIslandPath(pillBounds, bottomR, earR)
 			painter.FillPath(pillPath, IslandPitchBlack)
 
 			if auraShader != nil && auraShader.Shader != nil {
@@ -501,16 +534,25 @@ func renderIslandTopStrip(vm IslandViewModel, stripH float32, isExpanded, reduce
 }
 
 func renderAvatarsAndActionStrip(vm IslandViewModel, isExpanded, reduce bool) {
-	// Left wing: up to 2 deduplicated Papertrails avatars + optional "+N" overflow badge
+	// Left wing: up to 2 deduplicated overlapping Papertrails avatars + optional "+N" overflow badge
 	avatars := CompactAvatars(vm.Glance.Rows, 2)
-	myui.Row().Style(style.Gap(4), style.Align(style.Center)).Children(func() {
+	totalItems := max(len(vm.Glance.Rows), vm.Glance.Working+vm.Glance.Waiting)
+	myui.Row().Style(style.Gap(5), style.Align(style.Center)).Children(func() {
 		if len(avatars) == 0 {
 			myui.Box().Style(style.Width(6), style.Height(6), style.Radius(3), style.Background(IslandDim.Alpha(0.5)))
 		} else {
-			for idx, row := range avatars {
-				renderIslandAvatar(row, 20, false, idx > 0)
-			}
-			if extra := len(vm.Glance.Rows) - len(avatars); extra > 0 {
+			myui.Row().Style(style.Align(style.Center)).Children(func() {
+				for idx, row := range avatars {
+					if idx > 0 {
+						myui.Box().Style(style.MarginLeft(-5)).Children(func() {
+							renderIslandAvatar(row, 21, false, true)
+						})
+					} else {
+						renderIslandAvatar(row, 21, false, false)
+					}
+				}
+			})
+			if extra := totalItems - len(avatars); extra > 0 {
 				myui.Box().
 					Style(
 						style.Height(18),
@@ -518,9 +560,9 @@ func renderAvatarsAndActionStrip(vm IslandViewModel, isExpanded, reduce bool) {
 						style.Align(style.Center),
 						style.Justify(style.Center),
 						style.Radius(9),
-						style.Background(style.RGBA(255, 255, 255, 0.12)),
+						style.Background(style.RGBA(255, 255, 255, 0.14)),
 						style.BorderWidth(1),
-						style.BorderColor(style.RGBA(255, 255, 255, 0.14)),
+						style.BorderColor(style.RGBA(255, 255, 255, 0.16)),
 					).
 					Children(func() {
 						myui.Text(fmt.Sprintf("+%d", extra)).Style(
@@ -1004,9 +1046,9 @@ func SnapshotIsland(glance protocol.HostIslandGlance, outDir string) error {
 	openRect := IslandFrame(screen, true, openLines, glance.CompactStyle, hasOverflow)
 	canvasRect := IslandCanvasFrame(screen)
 
-	renderAndSave := func(name string, rect IslandRect, open bool) error {
-		w := int(math.Ceil(rect.W))
-		h := int(math.Ceil(rect.H))
+	renderAndSave := func(name string, canvasW, canvasH int, open bool) error {
+		w := canvasW
+		h := canvasH
 		if w < 120 {
 			w = 120
 		}
@@ -1018,7 +1060,7 @@ func SnapshotIsland(glance protocol.HostIslandGlance, outDir string) error {
 			Open:         open,
 			HasNotch:     screen.Notch != nil,
 			NotchWidth:   float32(screen.Notch.W),
-			StripHeight:  float32(IslandStripHeight(screen)),
+			StripHeight:  32,
 			NowMs:        1700000060000,
 			AnimTimeSec:  1.2,
 			ReduceMotion: true,
@@ -1041,10 +1083,15 @@ func SnapshotIsland(glance protocol.HostIslandGlance, outDir string) error {
 		return closeErr
 	}
 
-	if err := renderAndSave("closed.png", closedRect, false); err != nil {
+	// Match Swift VibeValleyIsland --snapshot logical canvas sizes (443x42 closed, 490x190 open).
+	closedW := 443
+	closedH := 42
+	openW := 490
+	openH := 190
+	if err := renderAndSave("closed.png", closedW, closedH, false); err != nil {
 		return err
 	}
-	if err := renderAndSave("open.png", openRect, true); err != nil {
+	if err := renderAndSave("open.png", openW, openH, true); err != nil {
 		return err
 	}
 

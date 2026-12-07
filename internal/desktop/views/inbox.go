@@ -198,11 +198,11 @@ func (w *Workbench) renderInboxView(s *shell.Shell) {
 		Label("inbox-view").
 		Style(style.Grow(1), style.Height(style.Percent(100)), style.Background(p.Page)).
 		Children(func() {
-			// Single clean 52px Papertrails toolbar matching dashboard/inbox baseline.
+			// Single clean 44px Papertrails toolbar matching dashboard/inbox baseline.
 			components.Toolbar(p, func() {
 				myui.Text(s.L("收件箱", "Inbox")).Style(
 					style.Font(components.DefaultTypography.Sans),
-					style.FontSize(14),
+					style.FontSize(13),
 					style.FontWeight(600),
 					style.TextColor(p.Ink),
 					style.NoWrap(true),
@@ -224,26 +224,26 @@ func (w *Workbench) renderInboxView(s *shell.Shell) {
 					Label("Mark All Read").
 					Style(
 						style.Direction(style.Horizontal),
-						style.Height(30),
+						style.Height(28),
 						style.PaddingX(10),
-						style.Gap(5),
+						style.Gap(6),
 						style.NoShrink(true),
 						style.Align(style.Center),
 						style.Justify(style.Center),
 						style.Radius(components.DefaultRadii.MD),
-						style.Background(p.Elevated),
+						style.Background(p.Page),
 						style.BorderWidth(1),
-						style.BorderColor(p.ShellBorder),
+						style.BorderColor(p.Line),
 						style.Hover(style.Background(p.Hover)),
 						style.Cursor(style.CursorPointer),
 					).
 					OnClick(func() { w.MarkAllInboxRead(s) }).
 					Children(func() {
-						components.Icon("check", 13, p.Muted)
+						components.Icon("check", 14, p.Muted)
 						myui.Text(s.L("全部已读", "Mark All Read")).Style(
 							style.Font(components.DefaultTypography.Sans),
-							style.FontSize(12.5),
-							style.FontWeight(500),
+							style.FontSize(13),
+							style.FontWeight(400),
 							style.TextColor(p.Ink),
 							style.NoWrap(true),
 						)
@@ -253,9 +253,9 @@ func (w *Workbench) renderInboxView(s *shell.Shell) {
 					Label("Archive All").
 					Style(
 						style.Direction(style.Horizontal),
-						style.Height(30),
+						style.Height(28),
 						style.PaddingX(10),
-						style.Gap(5),
+						style.Gap(6),
 						style.NoShrink(true),
 						style.Align(style.Center),
 						style.Justify(style.Center),
@@ -266,11 +266,11 @@ func (w *Workbench) renderInboxView(s *shell.Shell) {
 					).
 					OnClick(func() { w.ArchiveAllInbox(s) }).
 					Children(func() {
-						components.Icon("archive", 13, p.Muted)
+						components.Icon("archive", 14, p.Muted)
 						myui.Text(s.L("全部归档", "Archive All")).Style(
 							style.Font(components.DefaultTypography.Sans),
-							style.FontSize(12.5),
-							style.FontWeight(500),
+							style.FontSize(13),
+							style.FontWeight(400),
 							style.TextColor(p.Muted),
 							style.NoWrap(true),
 						)

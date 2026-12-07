@@ -105,7 +105,7 @@ func (ts *ToastStack) Render(p components.Palette) myui.Element {
 						myui.Text(it.Title).Style(
 							style.Font(components.DefaultTypography.Sans),
 							style.FontSize(components.DefaultTypography.SizeSM.Size),
-							style.FontWeight(600),
+							style.FontWeight(500),
 							style.TextColor(p.Ink),
 						)
 						if it.Body != "" {

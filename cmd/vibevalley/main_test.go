@@ -59,12 +59,20 @@ func TestCLIRoutingHelpAndVersion(t *testing.T) {
 	if shouldRouteToCLI([]string{"--desktop", "--vdp-port=0"}) {
 		t.Fatalf("expected desktop flags to launch desktop workbench, not CLI")
 	}
+	if shouldRouteToCLI([]string{"--channel=alpha", "--port=0"}) {
+		t.Fatalf("expected --channel flag to route to desktop workbench, not CLI")
+	}
 	opts, err := parseDesktopFlags(nil)
 	if err != nil {
 		t.Fatalf("parseDesktopFlags(nil) failed: %v", err)
 	}
 	if opts.Dark {
 		t.Fatalf("expected --dark to default to false (Papertrails Warm Light)")
+	}
+	t.Setenv("VIBEVALLEY_CHANNEL", "")
+	alphaOpts, err := parseDesktopFlags([]string{"--channel", "alpha"})
+	if err != nil || alphaOpts.Channel != "alpha" {
+		t.Fatalf("expected --channel alpha, got %+v err=%v", alphaOpts, err)
 	}
 }
 
@@ -249,8 +257,8 @@ func TestEmbeddedServerEndToEndRPCStateFeedWorkbenchAndVDPShot(t *testing.T) {
 		t.Fatalf("expected CollabSlice channel delivered via zero-copy StateFeed")
 	}
 
-	// 4. Render Workbench across routes via headless myui.NewTester.
-	tester = myui.NewTester(app.Shell.View, 1280, 760)
+	// 4. Render Workbench across routes via headless myui.NewTester at exact 1440x900 baseline size.
+	tester = myui.NewTester(app.Shell.View, 1440, 900)
 	for _, route := range []shell.RouteID{
 		shell.RouteBoard,
 		shell.RouteChannels,
@@ -299,8 +307,8 @@ func TestEmbeddedServerEndToEndRPCStateFeedWorkbenchAndVDPShot(t *testing.T) {
 	if err != nil {
 		t.Fatalf("decode PNG image: %v", err)
 	}
-	if img.Bounds().Dx() != 1280 || img.Bounds().Dy() != 760 {
-		t.Fatalf("expected 1280x760 VDP screenshot, got %dx%d", img.Bounds().Dx(), img.Bounds().Dy())
+	if img.Bounds().Dx() != 1440 || img.Bounds().Dy() != 900 {
+		t.Fatalf("expected 1440x900 VDP screenshot, got %dx%d", img.Bounds().Dx(), img.Bounds().Dy())
 	}
 
 	// 6. Ordered graceful shutdown must remove both server.json and debug.json cleanly.

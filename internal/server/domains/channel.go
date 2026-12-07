@@ -274,6 +274,10 @@ func (c *ChannelService) Send(ctx context.Context, req protocol.SayRequest) (pro
 	_ = c.store.SQL.Channel.UpsertParticipantInTx(ctx, tx, storesql.ParticipantRow{
 		ID: sender, Kind: senderKind, Name: senderName, JoinedAt: now,
 	})
+	rev, err := c.store.SQL.Channel.BumpRevisionInTx(ctx, tx, req.Id)
+	if err != nil {
+		return protocol.ChatMessage{}, protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
+	}
 	num, err := c.store.SQL.Channel.InsertMessageInTx(ctx, tx, storesql.NewMessage{
 		ID:          msgID,
 		ChannelID:   req.Id,
@@ -285,7 +289,7 @@ func (c *ChannelService) Send(ctx context.Context, req protocol.SayRequest) (pro
 		Body:        text,
 		SendKey:     req.SendKey,
 		At:          now,
-		Revision:    1,
+		Revision:    rev,
 		ReplyNumber: req.ReplyTo,
 	})
 	if err != nil {

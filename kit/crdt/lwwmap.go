@@ -294,6 +294,19 @@ func (s *LWWMapStore) exportShallowOps() []MapOp {
 		}
 		for _, k := range keys {
 			reg := m[k]
+			// Preserve active parentClear markers when winning op is MapOpEnsureMap,
+			// which does not itself set parentClear on replay.
+			if reg.kind == MapOpEnsureMap {
+				subPath := childMapPath(segs, k)
+				if pcStamp, hasClear := s.parentClear[subPath]; hasClear && pcStamp != reg.stamp {
+					out = append(out, MapOp{
+						Stamp: pcStamp,
+						Path:  segs,
+						Key:   k,
+						Kind:  MapOpDelete,
+					})
+				}
+			}
 			out = append(out, MapOp{
 				Stamp: reg.stamp,
 				Path:  segs,

@@ -444,7 +444,7 @@ func (m *crdtClusterMachine) VerifyFullConvergence(t *rapid.T) {
 			t.Fatalf("DocFromSnapshot(shallow): %v", err)
 		}
 		if !compacted.ProjectSnapshot().Equal(*canonical) {
-			t.Fatalf("shallow snapshot diverged from canonical")
+			t.Fatalf("shallow snapshot diverged from canonical\ngot=%+v\nwant=%+v", compacted.ProjectSnapshot(), *canonical)
 		}
 	}
 }

@@ -70,7 +70,7 @@ func TestPapertrailsDefaultLightShellAndRailNavigation(t *testing.T) {
 		t.Fatalf("expected embedded backend Papertrails avatar PNG bytes")
 	}
 
-	tester := myui.NewTester(sh.View, 1280, 760)
+	tester := myui.NewTester(sh.View, 1440, 900)
 	tester.Frame()
 
 	for _, tc := range []struct {
@@ -80,14 +80,14 @@ func TestPapertrailsDefaultLightShellAndRailNavigation(t *testing.T) {
 	}{
 		{click: "Channels", wantRoute: shell.RouteChannels},
 		{click: "Board", wantRoute: shell.RouteBoard},
-		{click: "Sessions", wantRoute: shell.RouteSessions},
-		{click: "Media", wantRoute: shell.RouteMedia},
+		{click: "Projects", wantRoute: shell.RouteProjects},
+		{click: "Video", wantRoute: shell.RouteVideo},
 		{click: "Notes", wantRoute: shell.RouteNotes},
 		{click: "Farm", wantRoute: shell.RouteFarm},
-		{click: "Runtimes", wantRoute: shell.RouteSettings, wantSub: "/runtimes"},
-		{click: "Teammates", wantRoute: shell.RouteSettings, wantSub: "/agents"},
-		{click: "Settings", wantRoute: shell.RouteSettings, wantSub: ""},
-		{click: "Inbox", wantRoute: shell.RouteInbox},
+		{click: "Runtimes", wantRoute: shell.RouteRuntimes},
+		{click: "Teammates", wantRoute: shell.RouteAgents},
+		{click: "Settings", wantRoute: shell.RouteSettings},
+		{click: "Dashboard", wantRoute: shell.RouteDashboard},
 	} {
 		if err := tester.Click(tc.click); err != nil {
 			t.Fatalf("click %q rail button: %v", tc.click, err)
@@ -95,6 +95,22 @@ func TestPapertrailsDefaultLightShellAndRailNavigation(t *testing.T) {
 		if sh.Route != tc.wantRoute || sh.SubRoute != tc.wantSub {
 			t.Fatalf("after clicking %q: got route=%s sub=%q, want route=%s sub=%q",
 				tc.click, sh.Route, sh.SubRoute, tc.wantRoute, tc.wantSub)
+		}
+	}
+
+	// Verify legacy route aliases (/inbox, /sessions, /media, /devtools) stay valid.
+	for _, alias := range []struct {
+		path      string
+		wantRoute shell.RouteID
+	}{
+		{"/inbox", shell.RouteInbox},
+		{"/sessions", shell.RouteSessions},
+		{"/media", shell.RouteMedia},
+		{"/devtools", shell.RouteDevTools},
+	} {
+		sh.Navigate(alias.path)
+		if sh.Route != alias.wantRoute {
+			t.Fatalf("Navigate(%q): got route=%s, want %s", alias.path, sh.Route, alias.wantRoute)
 		}
 	}
 
@@ -140,15 +156,15 @@ func TestPapertrailsDefaultLightShellAndRailNavigation(t *testing.T) {
 				components.ColumnWell(p, func() {
 					myui.Row().Style(style.Gap(6), style.Align(style.Center)).Children(func() {
 						components.Icon("clock", 14, p.Water)
-						myui.Text("进行中").Style(style.FontSize(13), style.FontWeight(600), style.TextColor(p.Ink))
+						myui.Text("进行中").Style(style.FontSize(12), style.FontWeight(600), style.TextColor(p.Ink))
 						components.CountPill("6", false, p)
 					})
 					components.Card(p, func() {
 						myui.Row().Style(style.Justify(style.SpaceBetween), style.Align(style.Center)).Children(func() {
-							myui.Text("#4 · core-gateway").Style(style.FontSize(11.5), style.TextColor(p.Muted))
+							myui.Text("#4 · core-gateway").Style(style.FontSize(11), style.TextColor(p.Faint))
 							components.PriorityBars("high", p)
 						})
-						myui.Text("网关 OAuth2 PKCE 令牌轮换与多租户限流改造").Style(style.FontSize(13.5), style.FontWeight(600), style.TextColor(p.Ink))
+						myui.Text("网关 OAuth2 PKCE 令牌轮换与多租户限流改造").Style(style.FontSize(13), style.FontWeight(500), style.TextColor(p.Ink))
 						myui.Row().Style(style.Gap(6), style.Align(style.Center)).Children(func() {
 							components.Tag("执行中", components.TagToneInfo, p)
 							components.ProgressRing(1, 3, p)
@@ -161,29 +177,29 @@ func TestPapertrailsDefaultLightShellAndRailNavigation(t *testing.T) {
 								components.PillBadge("Security", p)
 							})
 							myui.Row().Style(style.Gap(4)).Children(func() {
-								components.AgentAvatar("沈括", "backend", 20, p)
-								components.AgentAvatar("林徽", "frontend", 20, p)
+								components.AgentAvatar("沈括", "backend", 18, p)
+								components.AgentAvatar("林徽", "frontend", 18, p)
 							})
 						})
 					})
 					components.Card(p, func() {
 						myui.Row().Style(style.Justify(style.SpaceBetween), style.Align(style.Center)).Children(func() {
-							myui.Text("#7 · core-gateway").Style(style.FontSize(11.5), style.TextColor(p.Muted))
+							myui.Text("#7 · core-gateway").Style(style.FontSize(11), style.TextColor(p.Faint))
 							components.PriorityBars("urgent", p)
 						})
-						myui.Text("排查晚高峰 Webhook 投递队列偶发积压与死信重放死锁").Style(style.FontSize(13.5), style.FontWeight(600), style.TextColor(p.Ink))
+						myui.Text("排查晚高峰 Webhook 投递队列偶发积压与死信重放死锁").Style(style.FontSize(13), style.FontWeight(500), style.TextColor(p.Ink))
 						myui.Row().Style(style.Justify(style.SpaceBetween), style.Align(style.Center)).Children(func() {
 							myui.Row().Style(style.Gap(4)).Children(func() {
 								components.TagWithIcon("lock", "被 #5 阻塞", components.TagToneWait, p)
 								components.PillBadge("Outbox", p)
 							})
-							components.AgentAvatar("周密", "tester", 20, p)
+							components.AgentAvatar("周密", "tester", 18, p)
 						})
 					})
 				}).Style(style.Width(320))
 				components.ColumnWell(p, func() {
 					myui.Row().Style(style.Gap(6), style.Align(style.Center)).Children(func() {
-						myui.Text("待办").Style(style.FontSize(13), style.FontWeight(600), style.TextColor(p.Ink))
+						myui.Text("待办").Style(style.FontSize(12), style.FontWeight(600), style.TextColor(p.Ink))
 						components.CountPill("0", false, p)
 					})
 					components.EmptyCard("待办还是空的", "选好仓库和角色就能派发，或由外部 Agent 认领推进。", "新工单", "C", nil, p)

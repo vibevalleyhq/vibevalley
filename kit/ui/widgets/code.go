@@ -69,7 +69,7 @@ func CodeBlock(p components.Palette, opts CodeBlockOptions) myui.Element {
 	return myui.Column().Style(
 		style.Background(p.CodeBg),
 		style.BorderWidth(1),
-		style.BorderColor(p.ShellBorder),
+		style.BorderColor(p.Line),
 		style.Radius(components.DefaultRadii.LG),
 		style.Overflow(style.Clip),
 	).Children(func() {
@@ -83,7 +83,7 @@ func CodeBlock(p components.Palette, opts CodeBlockOptions) myui.Element {
 			myui.Text(langLabel).Style(
 				style.Font(components.DefaultTypography.Mono),
 				style.FontSize(11.5),
-				style.FontWeight(500),
+				style.FontWeight(400),
 				style.TextColor(p.Faint),
 				style.NoWrap(true),
 			)

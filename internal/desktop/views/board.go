@@ -187,13 +187,13 @@ func (w *Workbench) renderBoardView(s *shell.Shell) {
 		Label("board-view").
 		Style(style.Grow(1), style.Height(style.Percent(100)), style.Background(p.Page)).
 		Children(func() {
-			// Single clean 52px Papertrails toolbar matching live VDP issues-board-light.png.
+			// Single clean 44px Papertrails toolbar matching live VDP issues-board-light.png.
 			components.Toolbar(p, func() {
 				myui.Box().Style(style.Width(216), style.NoShrink(true)).Children(func() {
 					components.SearchField(w.BoardFilter, s.L("搜索工单", "Filter issues..."), p)
 				})
 
-				filterBg := p.Elevated
+				filterBg := p.Page
 				filterIconCol := p.Muted
 				if filterOpen || activeFilterCount > 0 {
 					filterBg = p.Selected
@@ -203,16 +203,16 @@ func (w *Workbench) renderBoardView(s *shell.Shell) {
 					Label("Filter").
 					Style(
 						style.Direction(style.Horizontal),
-						style.Height(30),
+						style.Height(28),
 						style.PaddingX(10),
-						style.Gap(5),
+						style.Gap(6),
 						style.NoShrink(true),
 						style.Align(style.Center),
 						style.Justify(style.Center),
 						style.Radius(components.DefaultRadii.MD),
 						style.Background(filterBg),
 						style.BorderWidth(1),
-						style.BorderColor(p.ShellBorder),
+						style.BorderColor(p.Line),
 						style.Hover(style.Background(p.Hover)),
 						style.Cursor(style.CursorPointer),
 					).
@@ -223,11 +223,11 @@ func (w *Workbench) renderBoardView(s *shell.Shell) {
 						s.Bump()
 					}).
 					Children(func() {
-						components.Icon("filter", 13.5, filterIconCol)
+						components.Icon("filter", 14, filterIconCol)
 						myui.Text(s.L("筛选", "Filter")).Style(
 							style.Font(components.DefaultTypography.Sans),
-							style.FontSize(12.5),
-							style.FontWeight(500),
+							style.FontSize(13),
+							style.FontWeight(400),
 							style.TextColor(p.Ink),
 							style.NoWrap(true),
 						)
@@ -248,7 +248,7 @@ func (w *Workbench) renderBoardView(s *shell.Shell) {
 					s.Bump()
 				}, p)
 
-				dispBg := p.Elevated
+				dispBg := p.Page
 				if showClosed {
 					dispBg = p.Selected
 				}
@@ -256,16 +256,16 @@ func (w *Workbench) renderBoardView(s *shell.Shell) {
 					Label("Display").
 					Style(
 						style.Direction(style.Horizontal),
-						style.Height(30),
+						style.Height(28),
 						style.PaddingX(10),
-						style.Gap(5),
+						style.Gap(6),
 						style.NoShrink(true),
 						style.Align(style.Center),
 						style.Justify(style.Center),
 						style.Radius(components.DefaultRadii.MD),
 						style.Background(dispBg),
 						style.BorderWidth(1),
-						style.BorderColor(p.ShellBorder),
+						style.BorderColor(p.Line),
 						style.Hover(style.Background(p.Hover)),
 						style.Cursor(style.CursorPointer),
 					).
@@ -276,11 +276,11 @@ func (w *Workbench) renderBoardView(s *shell.Shell) {
 						s.Bump()
 					}).
 					Children(func() {
-						components.Icon("settings", 13.5, p.Muted)
+						components.Icon("settings", 14, p.Muted)
 						myui.Text(s.L("显示", "Display")).Style(
 							style.Font(components.DefaultTypography.Sans),
-							style.FontSize(12.5),
-							style.FontWeight(500),
+							style.FontSize(13),
+							style.FontWeight(400),
 							style.TextColor(p.Ink),
 							style.NoWrap(true),
 						)
@@ -474,7 +474,7 @@ func (w *Workbench) renderBoardKanban(
 
 	myui.Box().
 		Label("board-kanban").
-		Style(style.Grow(1), style.Height(style.Percent(100)), style.MinWidth(0), style.Padding(12, 14, 14, 14)).
+		Style(style.Grow(1), style.Height(style.Percent(100)), style.MinWidth(0), style.Padding(16, 12, 16, 12)).
 		Children(func() {
 			myui.Row().
 				Style(style.Grow(1), style.Height(style.Percent(100)), style.Gap(10), style.Align(style.Stretch)).
@@ -483,18 +483,14 @@ func (w *Workbench) renderBoardKanban(
 						colStatus := col.Status
 						colIssues := grouped[colStatus]
 						isDropHover := drag.Phase == DragDropTarget && drag.HoverStatus == colStatus
-						wellBg := p.Well
-						if wellBg.A == 0 {
-							wellBg = p.Side
-						}
 						colAttrs := []style.Attr{
 							style.Grow(1),
 							style.MinWidth(180),
 							style.Height(style.Percent(100)),
 							style.Radius(components.DefaultRadii.XL),
-							style.Background(wellBg),
+							style.Background(p.Side),
 							style.Padding(10),
-							style.Gap(8),
+							style.Gap(6),
 						}
 						if isDropHover {
 							colAttrs = append(colAttrs,
@@ -508,9 +504,9 @@ func (w *Workbench) renderBoardKanban(
 							Label("board-col-" + string(colStatus)).
 							Style(colAttrs...).
 							Children(func() {
-								// Column header: status ring + title + muted count pill
+								// Column header: status ring + title + muted count pill (TSX LaneHeader: h-[22px] gap-1.5 px-1)
 								myui.Row().Style(
-									style.Height(24),
+									style.Height(22),
 									style.PaddingX(4),
 									style.Align(style.Center),
 									style.Justify(style.SpaceBetween),
@@ -520,7 +516,7 @@ func (w *Workbench) renderBoardKanban(
 										statusMark(colStatus, 14, p)
 										myui.Text(boardColumnTitle(s, col)).Style(
 											style.Font(components.DefaultTypography.Sans),
-											style.FontSize(12.5),
+											style.FontSize(12),
 											style.FontWeight(600),
 											style.TextColor(p.Ink),
 											style.NoWrap(true),
@@ -536,10 +532,6 @@ func (w *Workbench) renderBoardKanban(
 												w.HoverIssueDrag(s, colStatus)
 												w.DropIssueDrag(s, colStatus)
 											})
-										})
-									} else if colStatus == protocol.IssueStatusBacklog {
-										components.IconButton("add", s.L("新建需求", "New backlog issue"), false, p).OnClick(func() {
-											w.triggerNewIssue(s)
 										})
 									}
 								})
@@ -557,12 +549,9 @@ func (w *Workbench) renderBoardKanban(
 													p,
 												)
 											} else {
-												myui.Text(s.L("暂无工单", "No issues")).Style(
-													style.Font(components.DefaultTypography.Sans),
-													style.FontSize(11.5),
-													style.TextColor(p.Faint),
-													style.Padding(8),
-												)
+												myui.Row().Style(style.Width(style.Percent(100)), style.PaddingY(32), style.Justify(style.Center), style.Align(style.Center)).Children(func() {
+													myui.Box().Style(style.Width(32), style.Height(1), style.Radius(999), style.Background(p.Line))
+												})
 											}
 										}
 										for i := range colIssues {
@@ -590,12 +579,10 @@ func (w *Workbench) renderBoardIssueCard(
 	selected bool,
 	isDragging bool,
 ) {
-	cardBg := p.Card
-	if cardBg.A == 0 {
-		cardBg = p.Elevated
-	}
-	border := p.ShellBorder
+	cardBg := p.Elevated
+	border := p.Line
 	if selected {
+		cardBg = p.Selected
 		border = p.Accent
 	} else if isDragging {
 		border = p.Wheat
@@ -606,17 +593,14 @@ func (w *Workbench) renderBoardIssueCard(
 		style.Direction(style.Vertical),
 		style.Align(style.Start),
 		style.Width(style.Percent(100)),
-		style.Radius(10),
+		style.Radius(components.DefaultRadii.LG),
 		style.Background(cardBg),
 		style.BorderWidth(1),
 		style.BorderColor(border),
 		style.Padding(10, 12, 10, 12),
 		style.Gap(6),
 		style.Cursor(style.CursorPointer),
-		style.Hover(style.BorderColor(p.LineStrong)),
-	}
-	if !p.Dark {
-		attrs = append(attrs, style.Shadow(style.BoxShadow{X: 0, Y: 1, Blur: 2, Color: p.Raise}))
+		style.Hover(style.BorderColor(p.LineStrong), style.Shadow(style.BoxShadow{X: 0, Y: 1, Blur: 2, Color: p.Raise})),
 	}
 
 	dateLabel := issueCompactDate(iss, board)
@@ -645,10 +629,8 @@ func (w *Workbench) renderBoardIssueCard(
 	hasOwner := iss.Owner != nil && iss.Owner.Id != "" && (!hasAgent || iss.Owner.Id != *iss.AssignedAgent)
 	hasBottomRow := parentNum != "" || blockerNum != "" || len(iss.Tags) > 0 || hasAgent || hasOwner
 
-	showPriority := iss.Priority == protocol.PriorityUrgent ||
-		iss.Priority == protocol.PriorityHigh ||
-		iss.Priority == protocol.PriorityMedium ||
-		iss.Priority == protocol.PriorityLow
+	// TSX CardView.tsx:134-135: only show loud PriorityMark for urgent/high.
+	showPriority := iss.Priority == protocol.PriorityUrgent || iss.Priority == protocol.PriorityHigh
 
 	myui.ButtonBase().
 		Label(fmt.Sprintf("#%d %s", iss.Number, iss.Title)).
@@ -660,8 +642,8 @@ func (w *Workbench) renderBoardIssueCard(
 			s.Bump()
 		}).
 		Children(func() {
-			// Row 1: #N · repo on left | PriorityBars on right (matches live VDP issues-board-light.png)
-			myui.Row().Style(style.Width(style.Percent(100)), style.Align(style.Center), style.Justify(style.SpaceBetween), style.Gap(6)).Children(func() {
+			// Row 1: #N · repo on left | PriorityBars on right (TSX CardView.tsx:254-265)
+			myui.Row().Style(style.Width(style.Percent(100)), style.Align(style.Center), style.Justify(style.SpaceBetween), style.Gap(8)).Children(func() {
 				myui.Row().Style(style.Grow(1), style.MinWidth(0), style.Align(style.Center), style.Gap(4)).Children(func() {
 					myui.Text(fmt.Sprintf("#%d", iss.Number)).Style(
 						style.Font(components.DefaultTypography.Sans),
@@ -674,12 +656,14 @@ func (w *Workbench) renderBoardIssueCard(
 						myui.Text("·").Style(
 							style.Font(components.DefaultTypography.Sans),
 							style.FontSize(11),
+							style.FontWeight(400),
 							style.TextColor(p.Faint),
 							style.NoWrap(true),
 						)
 						myui.Text(*iss.Repo).Style(
 							style.Font(components.DefaultTypography.Sans),
 							style.FontSize(11),
+							style.FontWeight(400),
 							style.TextColor(p.Faint),
 							style.NoWrap(true),
 						)
@@ -690,32 +674,51 @@ func (w *Workbench) renderBoardIssueCard(
 				}
 			})
 
-			// Row 2: Crisp 13.5px issue title
+			// Row 2: Crisp 13px issue title (TSX CardView.tsx:268: text-sm leading-[19px] font-medium text-ink)
 			myui.Text(iss.Title).Style(
 				style.Width(style.Percent(100)),
 				style.Font(components.DefaultTypography.Sans),
-				style.FontSize(13.5),
+				style.FontSize(13),
 				style.FontWeight(500),
-				style.LineHeight(1.42),
+				style.LineHeight(1.46),
 				style.TextColor(p.Ink),
 			)
 
 			// Row 3: Live status chip + ProgressRing + Calendar date
 			if hasMetaRow {
-				myui.Row().Style(style.Width(style.Percent(100)), style.Align(style.Center), style.Gap(7)).Children(func() {
+				myui.Row().Style(style.Width(style.Percent(100)), style.Align(style.Center), style.Gap(6)).Children(func() {
 					if liveLabel != "" {
-						softChip(liveLabel, liveBg, liveBorder, liveFg, "", liveFg)
+						liveChip := myui.Row().Style(
+							style.NoShrink(true),
+							style.Align(style.Center),
+							style.Radius(components.DefaultRadii.SM),
+							style.Background(liveBg),
+							style.BorderWidth(1),
+							style.BorderColor(liveBorder),
+							style.PaddingX(6),
+							style.PaddingY(1),
+						).Children(func() {
+							myui.Text(liveLabel).Style(
+								style.Font(components.DefaultTypography.Sans),
+								style.FontSize(11),
+								style.FontWeight(500),
+								style.TextColor(liveFg),
+								style.NoWrap(true),
+							)
+						})
+						_ = liveChip
 					}
 					if hasProgress {
 						done := int(iss.Acceptance.Passed + iss.Acceptance.NotApplicable)
 						components.ProgressRing(done, int(iss.Acceptance.Total), p)
 					}
 					if dateLabel != "" {
-						myui.Row().Style(style.NoShrink(true), style.Align(style.Center), style.Gap(3)).Children(func() {
-							components.Icon("calendar", 11, p.Faint)
+						myui.Row().Style(style.NoShrink(true), style.Align(style.Center), style.Gap(4)).Children(func() {
+							components.Icon("calendar", 10, p.Muted)
 							myui.Text(dateLabel).Style(
 								style.Font(components.DefaultTypography.Sans),
 								style.FontSize(11),
+								style.FontWeight(400),
 								style.TextColor(p.Faint),
 								style.NoWrap(true),
 							)
@@ -724,12 +727,12 @@ func (w *Workbench) renderBoardIssueCard(
 				})
 			}
 
-			// Row 4: Parent / Blocker / Tags on left | Real AgentAvatar(s) on bottom-right
+			// Row 4: Parent / Blocker / Tags on left | Real AgentAvatar(s) on bottom-right (TSX CardView.tsx:385-419)
 			if hasBottomRow {
-				myui.Row().Style(style.Width(style.Percent(100)), style.Align(style.Center), style.Justify(style.SpaceBetween), style.Gap(6)).Children(func() {
+				myui.Row().Style(style.Width(style.Percent(100)), style.Align(style.End), style.Justify(style.SpaceBetween), style.Gap(8)).Children(func() {
 					myui.Row().Style(style.Grow(1), style.MinWidth(0), style.Align(style.Center), style.Gap(4), style.Overflow(style.Clip)).Children(func() {
 						if parentNum != "" {
-							softChip("> "+parentNum, p.TagNeutralBg, p.TagNeutralBorder, p.Muted, "", p.Muted)
+							softChip("> "+parentNum, p.Side, p.Line, p.Muted, "", p.Muted)
 						}
 						if blockerNum != "" {
 							softChip(blockerNum, p.WarnSoft, p.Wheat.Alpha(0.45), p.WarnInk, "lock", p.WarnInk)
@@ -740,19 +743,19 @@ func (w *Workbench) renderBoardIssueCard(
 						}
 						shownTags := min(len(iss.Tags), maxTags)
 						for i := range shownTags {
-							softChip(iss.Tags[i], p.TagNeutralBg, p.TagNeutralBorder, p.Muted, "", p.Muted)
+							softChip(iss.Tags[i], p.Side, p.Line, p.Muted, "", p.Muted)
 						}
 						if len(iss.Tags) > shownTags {
-							softChip(fmt.Sprintf("+%d", len(iss.Tags)-shownTags), p.TagNeutralBg, p.TagNeutralBorder, p.Faint, "", p.Faint)
+							softChip(fmt.Sprintf("+%d", len(iss.Tags)-shownTags), p.Side, p.Line, p.Faint, "", p.Faint)
 						}
 					})
 					if hasAgent || hasOwner {
-						myui.Row().Style(style.NoShrink(true), style.Align(style.Center), style.Gap(3)).Children(func() {
-							if hasAgent {
-								components.AgentAvatar(*iss.AssignedAgent, "worker", 20, p)
-							}
+						myui.Row().Style(style.NoShrink(true), style.Align(style.Center), style.Gap(4)).Children(func() {
 							if hasOwner {
-								components.AgentAvatar(iss.Owner.Id, string(iss.Owner.Kind), 20, p)
+								components.AgentAvatar(iss.Owner.Id, string(iss.Owner.Kind), 16, p)
+							}
+							if hasAgent {
+								components.AgentAvatar(*iss.AssignedAgent, "worker", 18, p)
 							}
 						})
 					}

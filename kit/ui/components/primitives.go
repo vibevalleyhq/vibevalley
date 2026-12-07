@@ -28,17 +28,18 @@ const (
 // IconButton renders a fixed 28x28 zero-layout-shift toolbar icon button with tooltip.
 func IconButton(iconName, tooltip string, active bool, p Palette) myui.Element {
 	attrs := []style.Attr{
-		style.Width(28),
-		style.Height(28),
+		style.Width(DefaultControlHeights.Control),
+		style.Height(DefaultControlHeights.Control),
 		style.NoShrink(true),
 		style.Align(style.Center),
 		style.Justify(style.Center),
 		style.Radius(DefaultRadii.MD),
 		style.Cursor(style.CursorPointer),
-		style.Hover(style.Background(p.Hover)),
 	}
 	if active {
-		attrs = append(attrs, style.Background(p.Selected), style.BorderWidth(1), style.BorderColor(p.ShellBorder))
+		attrs = append(attrs, style.Background(p.Selected))
+	} else {
+		attrs = append(attrs, style.Hover(style.Background(p.Hover)))
 	}
 	el := myui.ButtonBase().Style(attrs...)
 	if tooltip != "" {
@@ -49,27 +50,27 @@ func IconButton(iconName, tooltip string, active bool, p Palette) myui.Element {
 		iconColor = p.Ink
 	}
 	return el.Children(func() {
-		Icon(iconName, 14.5, iconColor)
+		Icon(iconName, 16, iconColor)
 	})
 }
 
 // IconButtonDanger renders a fixed 28x28 destructive toolbar icon button.
 func IconButtonDanger(iconName, tooltip string, p Palette) myui.Element {
 	el := myui.ButtonBase().Style(
-		style.Width(28),
-		style.Height(28),
+		style.Width(DefaultControlHeights.Control),
+		style.Height(DefaultControlHeights.Control),
 		style.NoShrink(true),
 		style.Align(style.Center),
 		style.Justify(style.Center),
 		style.Radius(DefaultRadii.MD),
 		style.Cursor(style.CursorPointer),
-		style.Hover(style.Background(p.RemovedBg), style.BorderWidth(1), style.BorderColor(p.Berry.Alpha(0.35))),
+		style.Hover(style.Background(p.BadSoft)),
 	)
 	if tooltip != "" {
 		el = el.Tooltip(tooltip).Label(tooltip)
 	}
 	return el.Children(func() {
-		Icon(iconName, 14.5, p.Berry)
+		Icon(iconName, 16, p.Berry)
 	})
 }
 
@@ -180,47 +181,47 @@ func ActionButton(label string, variant ButtonVariant, p Palette) myui.Element {
 }
 
 // ActionButtonWithIcon renders a Papertrails button with an optional leading icon.
+// Matches apps/mac/ui/design/Button.tsx: h-7 (28px), px-2.5 (10px), gap-1.5 (6px),
+// rounded-md (6px), 14px icon, 400 regular for plain/quiet and 500 medium for primary/destructive, zero shadow.
 func ActionButtonWithIcon(iconName, label string, variant ButtonVariant, p Palette) myui.Element {
-	var bg, border, fg, hoverBg style.Color
-	var raise bool
+	var bg, border, fg, hoverBg, hoverBorder style.Color
 	switch variant {
 	case ButtonPrimary:
-		bg, border, fg, hoverBg = p.Accent, p.Accent, p.OnAccent, p.AccentHover
-		raise = true
+		bg, border, fg, hoverBg, hoverBorder = p.Accent, p.Accent, p.OnAccent, p.AccentHover, p.AccentHover
 	case ButtonDanger:
-		bg, border, fg, hoverBg = p.Berry, p.Berry, p.OnAccent, p.Berry.Alpha(0.9)
+		bg, border, fg, hoverBg, hoverBorder = p.Berry, p.Berry, p.OnAccent, p.Berry.Alpha(0.9), p.Berry.Alpha(0.9)
 	case ButtonGhost:
-		bg, border, fg, hoverBg = style.Transparent, style.Transparent, p.Muted, p.Hover
+		bg, border, fg, hoverBg, hoverBorder = style.Transparent, style.Transparent, p.Ink, p.Hover, style.Transparent
 	default:
-		bg, border, fg, hoverBg = p.Elevated, p.ShellBorder, p.Ink, p.Hover
-		raise = !p.Dark
+		bg, border, fg, hoverBg, hoverBorder = p.Page, p.Line, p.Ink, p.Hover, p.Faint
+	}
+	hoverAttrs := []style.Attr{style.Background(hoverBg)}
+	if hoverBorder.A > 0 {
+		hoverAttrs = append(hoverAttrs, style.BorderColor(hoverBorder))
 	}
 	attrs := []style.Attr{
 		style.Direction(style.Horizontal),
-		style.Height(30),
-		style.PaddingX(11),
-		style.Gap(5),
+		style.Height(DefaultControlHeights.Control),
+		style.PaddingX(10),
+		style.Gap(6),
 		style.NoShrink(true),
 		style.Align(style.Center),
 		style.Justify(style.Center),
 		style.Radius(DefaultRadii.MD),
 		style.Cursor(style.CursorPointer),
 		style.Background(bg),
-		style.Hover(style.Background(hoverBg)),
+		style.Hover(hoverAttrs...),
 	}
 	if border.A > 0 {
 		attrs = append(attrs, style.BorderWidth(1), style.BorderColor(border))
 	}
-	if raise {
-		attrs = append(attrs, style.Shadow(style.BoxShadow{X: 0, Y: 1, Blur: 2, Color: p.Raise}))
-	}
-	weight := style.Weight(500)
-	if variant == ButtonPrimary {
-		weight = style.Weight(600)
+	weight := style.Weight(400)
+	if variant == ButtonPrimary || variant == ButtonDanger {
+		weight = style.Weight(500)
 	}
 	return myui.ButtonBase().Label(label).Style(attrs...).Children(func() {
 		if iconName != "" {
-			Icon(iconName, 13.5, fg)
+			Icon(iconName, 14, fg)
 		}
 		if label != "" {
 			myui.Text(label).Style(
@@ -241,16 +242,17 @@ func TextField(value *myui.Signal[string], placeholder string, p Palette) *myui.
 	el.Style(
 		style.Height(DefaultControlHeights.Input),
 		style.PaddingX(10),
-		style.PaddingY(5),
+		style.PaddingY(6),
 		style.Radius(DefaultRadii.MD),
-		style.Background(p.Elevated),
+		style.Background(p.Page),
 		style.BorderWidth(1),
-		style.BorderColor(p.ShellBorder),
-		style.Hover(style.BorderColor(p.LineStrong)),
+		style.BorderColor(p.Line),
+		style.Hover(style.BorderColor(p.Faint)),
 		style.Focused(style.BorderColor(p.Focus)),
 		style.TextColor(p.Ink),
 		style.Font(DefaultTypography.Sans),
 		style.FontSize(DefaultTypography.SizeSM.Size),
+		style.FontWeight(400),
 		style.Overflow(style.Clip),
 	)
 	if placeholder != "" {
@@ -267,22 +269,23 @@ func SearchField(value *myui.Signal[string], placeholder string, p Palette) myui
 
 // SearchFieldWithHint renders a single-border Papertrails search input with an optional
 // trailing keyboard shortcut KeyCap (e.g. "⌘J") when empty.
+// Matches apps/mac/ui/design/Field.tsx: h-7 (28px), px-2 (8px), gap-1.5 (6px), icon 14px.
 func SearchFieldWithHint(value *myui.Signal[string], placeholder, shortcut string, p Palette) myui.Element {
 	return myui.Row().Style(
-		style.Height(30),
+		style.Height(DefaultControlHeights.Control),
 		style.MinWidth(140),
-		style.PaddingX(9),
+		style.PaddingX(8),
 		style.Gap(6),
 		style.Align(style.Center),
 		style.Radius(DefaultRadii.MD),
-		style.Background(p.Elevated),
+		style.Background(p.Page),
 		style.BorderWidth(1),
-		style.BorderColor(p.ShellBorder),
-		style.Hover(style.BorderColor(p.LineStrong)),
+		style.BorderColor(p.Line),
+		style.Hover(style.BorderColor(p.Faint)),
 		style.FocusWithin(style.BorderColor(p.Focus)),
 		style.Overflow(style.Clip),
 	).Children(func() {
-		Icon("search", 13.5, p.Faint)
+		Icon("search", 14, p.Faint)
 		inp := myui.TextInputBase(value).Search()
 		inp.Style(
 			style.Grow(1),
@@ -294,6 +297,7 @@ func SearchFieldWithHint(value *myui.Signal[string], placeholder, shortcut strin
 			style.TextColor(p.Ink),
 			style.Font(DefaultTypography.Sans),
 			style.FontSize(DefaultTypography.SizeSM.Size),
+			style.FontWeight(400),
 			style.Overflow(style.Clip),
 		)
 		if placeholder != "" {
@@ -302,10 +306,10 @@ func SearchFieldWithHint(value *myui.Signal[string], placeholder, shortcut strin
 		hasValue := value != nil && value.Get() != ""
 		if hasValue {
 			myui.ButtonBase().Label("Clear search").Style(
-				style.Width(16),
-				style.Height(16),
+				style.Width(18),
+				style.Height(18),
 				style.NoShrink(true),
-				style.Radius(8),
+				style.Radius(DefaultRadii.SM),
 				style.Align(style.Center),
 				style.Justify(style.Center),
 				style.Cursor(style.CursorPointer),
@@ -313,7 +317,7 @@ func SearchFieldWithHint(value *myui.Signal[string], placeholder, shortcut strin
 			).OnClick(func() {
 				value.Set("")
 			}).Children(func() {
-				Icon("close", 10, p.Faint)
+				Icon("close", 10, p.Muted)
 			})
 		} else if shortcut != "" {
 			KeyCap(shortcut, p)
@@ -321,27 +325,22 @@ func SearchFieldWithHint(value *myui.Signal[string], placeholder, shortcut strin
 	})
 }
 
-// PillBadge renders a compact neutral rounded badge (e.g. language tag, metadata pill).
+// PillBadge renders a compact neutral rounded badge (e.g. issue tag pill, language tag, metadata pill).
+// Matches TSX TagPills: rounded-sm (4px), border-line, bg-side, px-1.5 py-px, 11px 400 regular text-muted.
 func PillBadge(label string, p Palette) myui.Element {
-	bg := p.TagNeutralBg
-	if bg.A == 0 {
-		bg = p.Hover
-	}
-	attrs := []style.Attr{
+	return myui.Box().Style(
 		style.NoShrink(true),
 		style.Radius(DefaultRadii.SM),
-		style.Background(bg),
+		style.Background(p.Side),
+		style.BorderWidth(1),
+		style.BorderColor(p.Line),
 		style.PaddingX(6),
-		style.PaddingY(2),
-	}
-	if p.TagNeutralBorder.A > 0 {
-		attrs = append(attrs, style.BorderWidth(1), style.BorderColor(p.TagNeutralBorder))
-	}
-	return myui.Box().Style(attrs...).Children(func() {
+		style.PaddingY(1),
+	).Children(func() {
 		myui.Text(label).Style(
 			style.Font(DefaultTypography.Sans),
-			style.FontSize(11),
-			style.FontWeight(500),
+			style.FontSize(DefaultTypography.Size2XS.Size),
+			style.FontWeight(400),
 			style.TextColor(p.Muted),
 			style.NoWrap(true),
 		)
@@ -353,29 +352,27 @@ func Tag(label string, tone TagTone, p Palette) myui.Element {
 	return TagWithIcon("", label, tone, p)
 }
 
-// TagWithIcon renders a semantic status badge with an optional leading 11px icon.
+// TagWithIcon renders a semantic status badge with an optional leading 12px icon.
+// Matches apps/mac/ui/design/Tag.tsx: h-5 (20px), px-1.5 (6px), gap-1 (4px), rounded-sm (4px),
+// 12px text-xs font-medium (500), no border on neutral.
 func TagWithIcon(iconName, label string, tone TagTone, p Palette) myui.Element {
 	bg, fg := p.TagColors(tone)
-	attrs := []style.Attr{
+	return myui.Box().Style(
 		style.Direction(style.Horizontal),
+		style.Height(20),
 		style.NoShrink(true),
 		style.Align(style.Center),
 		style.Gap(4),
 		style.Radius(DefaultRadii.SM),
 		style.Background(bg),
 		style.PaddingX(6),
-		style.PaddingY(2),
-	}
-	if tone == TagToneNeutral && p.TagNeutralBorder.A > 0 {
-		attrs = append(attrs, style.BorderWidth(1), style.BorderColor(p.TagNeutralBorder))
-	}
-	return myui.Box().Style(attrs...).Children(func() {
+	).Children(func() {
 		if iconName != "" {
-			Icon(iconName, 11, fg)
+			Icon(iconName, 12, fg)
 		}
 		myui.Text(label).Style(
 			style.Font(DefaultTypography.Sans),
-			style.FontSize(DefaultTypography.Size2XS.Size),
+			style.FontSize(DefaultTypography.SizeXS.Size),
 			style.FontWeight(500),
 			style.TextColor(fg),
 			style.NoWrap(true),
@@ -384,11 +381,12 @@ func TagWithIcon(iconName, label string, tone TagTone, p Palette) myui.Element {
 }
 
 // CountPill renders a subtle tabular-nums count badge (column counts, sidebar totals).
+// Matches apps/mac/ui/design/Tag.tsx CountPill: rounded-full px-1.5 py-px bg-hover/bg-page, 11px 500.
 func CountPill(count string, active bool, p Palette) myui.Element {
-	bg := p.TagNeutralBg
+	bg := p.Hover
 	fg := p.Muted
 	if active {
-		bg = p.Elevated
+		bg = p.Page
 		fg = p.Ink
 	}
 	return myui.Box().Style(
@@ -400,7 +398,7 @@ func CountPill(count string, active bool, p Palette) myui.Element {
 	).Children(func() {
 		myui.Text(count).Style(
 			style.Font(DefaultTypography.Sans),
-			style.FontSize(11),
+			style.FontSize(DefaultTypography.Size2XS.Size),
 			style.FontWeight(500),
 			style.TextColor(fg),
 			style.NoWrap(true),
@@ -443,7 +441,7 @@ func AvatarChip(initials string, size float32, bg, fg style.Color) myui.Element 
 		myui.Text(initials).Style(
 			style.Font(DefaultTypography.Sans),
 			style.FontSize(fontSize),
-			style.FontWeight(600),
+			style.FontWeight(500),
 			style.TextColor(fg),
 			style.NoWrap(true),
 		)
@@ -496,7 +494,8 @@ func MenuRow(iconName, label, shortcut string, danger bool, p Palette) myui.Elem
 		myui.Text(label).Style(
 			style.Grow(1),
 			style.Font(DefaultTypography.Sans),
-			style.FontSize(12.5),
+			style.FontSize(DefaultTypography.SizeSM.Size),
+			style.FontWeight(400),
 			style.TextColor(fg),
 			style.NoWrap(true),
 		)

@@ -124,10 +124,14 @@ func renderMarkdownBlock(p components.Palette, b MarkdownBlock, width float32, o
 	switch b.Kind {
 	case MDHeading:
 		scale := headingScale(b.Level)
+		weight := 600
+		if b.Level <= 1 {
+			weight = 700
+		}
 		font := components.TextFont{
 			Family:     components.DefaultTypography.Sans,
 			Size:       scale.Size,
-			Weight:     700,
+			Weight:     weight,
 			LineHeight: scale.LineHeight,
 		}
 		renderRetainedInlines(p, b.ID, b.Revision, b.Inlines, font, width, opts.Cache)
@@ -282,7 +286,7 @@ func inlinesToSpans(inlines []MarkdownInline, baseFont components.TextFont, p co
 		}
 		switch in.Kind {
 		case MDStrong:
-			attrs = append(attrs, style.FontWeight(700))
+			attrs = append(attrs, style.FontWeight(600))
 		case MDEmphasis:
 			attrs = append(attrs, style.Italic(true))
 		case MDCode:

@@ -36,28 +36,33 @@ func IsAppRunning() bool {
 
 // WindowConfig configures VibeValley's main native GPU window.
 type WindowConfig struct {
-	Title          string
-	Width          int
-	Height         int
-	MinWidth       int
-	MinHeight      int
-	Hidden         bool
-	Frameless      bool
-	TitleBarHeight int
-	View           func()
-	OnClose        func()
+	Title                string
+	Width                int
+	Height               int
+	MinWidth             int
+	MinHeight            int
+	Hidden               bool
+	Frameless            bool
+	TitleBarStyle        mygo.TitleBarStyle
+	TrafficLightPosition *mygo.Point
+	TitleBarHeight       int
+	View                 func()
+	OnClose              func()
 }
 
-// DefaultWindowConfig returns standard VibeValley main window dimensions.
+// DefaultWindowConfig returns standard VibeValley main window dimensions (1440x900)
+// and unified hidden titlebar with macOS traffic lights centered in the 76px left rail.
 func DefaultWindowConfig(view func()) WindowConfig {
 	return WindowConfig{
-		Title:          "VibeValley",
-		Width:          1360,
-		Height:         860,
-		MinWidth:       860,
-		MinHeight:      580,
-		TitleBarHeight: 38,
-		View:           view,
+		Title:                "VibeValley",
+		Width:                1440,
+		Height:               900,
+		MinWidth:             860,
+		MinHeight:            580,
+		TitleBarStyle:        mygo.TitleBarHidden,
+		TrafficLightPosition: &mygo.Point{X: 12, Y: 11},
+		TitleBarHeight:       44,
+		View:                 view,
 	}
 }
 
@@ -210,21 +215,36 @@ func NewHost() *Host {
 // OpenMainWindow creates and stores the primary native GPU window.
 func (h *Host) OpenMainWindow(cfg WindowConfig) *mygo.Window {
 	if cfg.Width <= 0 {
-		cfg.Width = 1360
+		cfg.Width = 1440
 	}
 	if cfg.Height <= 0 {
-		cfg.Height = 860
+		cfg.Height = 900
+	}
+	titleBarStyle := cfg.TitleBarStyle
+	if titleBarStyle == "" && !cfg.Frameless {
+		titleBarStyle = mygo.TitleBarHidden
+	}
+	trafficLights := cfg.TrafficLightPosition
+	if trafficLights == nil && !cfg.Frameless && titleBarStyle == mygo.TitleBarHidden {
+		trafficLights = &mygo.Point{X: 12, Y: 11}
+	}
+	titleBarHeight := cfg.TitleBarHeight
+	if titleBarHeight <= 0 {
+		titleBarHeight = 44
 	}
 	opts := mygo.WindowOptions{
-		Title:          cfg.Title,
-		Width:          cfg.Width,
-		Height:         cfg.Height,
-		MinWidth:       cfg.MinWidth,
-		MinHeight:      cfg.MinHeight,
-		Hidden:         cfg.Hidden,
-		Frameless:      cfg.Frameless,
-		TitleBarHeight: cfg.TitleBarHeight,
-		Content:        myui.View(cfg.View),
+		Title:                cfg.Title,
+		Width:                cfg.Width,
+		Height:               cfg.Height,
+		MinWidth:             cfg.MinWidth,
+		MinHeight:            cfg.MinHeight,
+		Hidden:               cfg.Hidden,
+		Frameless:            cfg.Frameless,
+		TitleBarStyle:        titleBarStyle,
+		TrafficLightPosition: trafficLights,
+		TitleBarHeight:       titleBarHeight,
+		BackgroundColor:      "light-dark(#fcfcfb, #191816)",
+		Content:              myui.View(cfg.View),
 	}
 	win := mygo.NewWindow(opts)
 	if cfg.OnClose != nil {

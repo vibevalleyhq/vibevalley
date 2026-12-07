@@ -10,9 +10,10 @@ import (
 	"errors"
 	"fmt"
 	"image"
+	"image/color"
 	_ "image/gif"
 	_ "image/jpeg"
-	_ "image/png"
+	"image/png"
 	"io/fs"
 	"math"
 	"os"
@@ -1397,6 +1398,16 @@ func (s *NoteStorage) MutateCover(
 	var width, height *uint32
 	if req.AssetPath != nil && strings.TrimSpace(*req.AssetPath) != "" {
 		rawAP := strings.TrimSpace(*req.AssetPath)
+		if presetName, isPreset := strings.CutPrefix(rawAP, "preset:"); isPreset {
+			presetData, w, h, ok := renderPresetCoverPNG(presetName)
+			if !ok {
+				return CoverMutation{}, noteRefusedErr(fmt.Sprintf("unknown cover preset %q", rawAP))
+			}
+			if source == nil {
+				source = new("preset")
+			}
+			return s.persistDirectoryCover(root, noteID, noteType, title, currentSeq+1, presetData, "image/png", "png", &w, &h, focalY, source, prompt)
+		}
 		zone, err := ValidateNotePath(rawAP)
 		if err != nil || zone != NotePathZoneAsset {
 			return CoverMutation{}, noteRefusedErr("cover assetPath must reside under asset/")
@@ -1589,4 +1600,46 @@ func (s *NoteStorage) persistDirectoryCover(
 		DeletedFiles:     deleted,
 		TouchedDirectory: true,
 	}, nil
+}
+
+func renderPresetCoverPNG(name string) ([]byte, uint32, uint32, bool) {
+	var top, bot color.RGBA
+	switch strings.ToLower(strings.TrimSpace(name)) {
+	case "morning":
+		top = color.RGBA{R: 0xF5, G: 0xE7, B: 0xCE, A: 0xFF}
+		bot = color.RGBA{R: 0xD8, G: 0xE6, B: 0xC8, A: 0xFF}
+	case "day":
+		top = color.RGBA{R: 0xDF, G: 0xEC, B: 0xF5, A: 0xFF}
+		bot = color.RGBA{R: 0xE9, G: 0xF0, B: 0xDC, A: 0xFF}
+	case "evening", "dusk":
+		top = color.RGBA{R: 0xE8, G: 0xC2, B: 0xA2, A: 0xFF}
+		bot = color.RGBA{R: 0x7A, G: 0x86, B: 0x9E, A: 0xFF}
+	case "night":
+		top = color.RGBA{R: 0x22, G: 0x28, B: 0x38, A: 0xFF}
+		bot = color.RGBA{R: 0x35, G: 0x45, B: 0x54, A: 0xFF}
+	case "paper":
+		top = color.RGBA{R: 0xF6, G: 0xF4, B: 0xEE, A: 0xFF}
+		bot = color.RGBA{R: 0xEB, G: 0xE6, B: 0xDA, A: 0xFF}
+	default:
+		return nil, 0, 0, false
+	}
+	const w, h = 640, 200
+	img := image.NewRGBA(image.Rect(0, 0, w, h))
+	for y := range h {
+		t := float64(y) / float64(h-1)
+		c := color.RGBA{
+			R: uint8(float64(top.R)*(1-t) + float64(bot.R)*t),
+			G: uint8(float64(top.G)*(1-t) + float64(bot.G)*t),
+			B: uint8(float64(top.B)*(1-t) + float64(bot.B)*t),
+			A: 0xFF,
+		}
+		for x := range w {
+			img.SetRGBA(x, y, c)
+		}
+	}
+	var buf bytes.Buffer
+	if err := png.Encode(&buf, img); err != nil {
+		return nil, 0, 0, false
+	}
+	return buf.Bytes(), w, h, true
 }

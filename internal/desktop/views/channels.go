@@ -242,7 +242,7 @@ func (w *Workbench) renderChannelSidebar(
 	myui.Column().
 		Label("channel-sidebar").
 		Style(
-			style.Width(252),
+			style.Width(288),
 			style.NoShrink(true),
 			style.Height(style.Percent(100)),
 			style.Background(p.Side),
@@ -250,9 +250,9 @@ func (w *Workbench) renderChannelSidebar(
 			style.BorderColor(p.Line),
 		).
 		Children(func() {
-			// Sidebar 52px header: "频道" | green unread pill + clock + "+"
-			myui.Row().Style(
-				style.Height(52),
+			// Sidebar 44px header (TSX ChannelSidebar.tsx:182: h-11 px-3.5 windowDrag)
+			myui.Row().DragWindow().Style(
+				style.Height(44),
 				style.Width(style.Percent(100)),
 				style.NoShrink(true),
 				style.PaddingX(14),
@@ -264,7 +264,7 @@ func (w *Workbench) renderChannelSidebar(
 			).Children(func() {
 				myui.Text(s.L("频道", "Channels")).Style(
 					style.Font(components.DefaultTypography.Sans),
-					style.FontSize(14),
+					style.FontSize(13),
 					style.FontWeight(600),
 					style.TextColor(p.Ink),
 					style.NoWrap(true),
@@ -285,28 +285,28 @@ func (w *Workbench) renderChannelSidebar(
 				})
 			})
 
-			// Jump-to search input + Segmented tabs (全部 / 频道 / 私聊)
-			myui.Column().Style(style.Padding(10, 10, 8, 10), style.Gap(8), style.NoShrink(true)).Children(func() {
+			// Jump-to search input + Segmented tabs (TSX ChannelSidebar.tsx:252-287)
+			myui.Column().Style(style.Padding(10, 12, 8, 12), style.Gap(8), style.NoShrink(true)).Children(func() {
 				myui.Row().Style(style.Width(style.Percent(100)), style.Gap(6), style.Align(style.Center)).Children(func() {
 					myui.Box().Style(style.Grow(1), style.MinWidth(0)).Children(func() {
 						components.SearchFieldWithHint(w.ChannelSearch, s.L("跳到...", "Jump to..."), "⌘J", p)
 					})
 					myui.ButtonBase().Label("Search messages").Style(
-						style.Width(30),
-						style.Height(30),
+						style.Width(28),
+						style.Height(28),
 						style.NoShrink(true),
 						style.Align(style.Center),
 						style.Justify(style.Center),
 						style.Radius(components.DefaultRadii.MD),
-						style.Background(p.Elevated),
+						style.Background(p.Page),
 						style.BorderWidth(1),
-						style.BorderColor(p.ShellBorder),
+						style.BorderColor(p.Line),
 						style.Hover(style.Background(p.Hover)),
 						style.Cursor(style.CursorPointer),
 					).OnClick(func() {
 						s.ToggleCommandPalette()
 					}).Children(func() {
-						components.Icon("search", 13.5, p.Muted)
+						components.Icon("search", 14, p.Muted)
 					})
 				})
 
@@ -443,7 +443,6 @@ func (w *Workbench) renderChannelListItem(
 	nameWeight := style.Weight(500)
 	if selected {
 		bg = p.Selected
-		nameWeight = style.Weight(600)
 	} else if unread > 0 {
 		nameWeight = style.Weight(600)
 	}
@@ -453,11 +452,10 @@ func (w *Workbench) renderChannelListItem(
 		Style(
 			style.Direction(style.Horizontal),
 			style.Width(style.Percent(100)),
-			style.Height(52),
 			style.Padding(6, 8, 6, 6),
-			style.Gap(9),
+			style.Gap(10),
 			style.Align(style.Center),
-			style.Radius(components.DefaultRadii.LG),
+			style.Radius(components.DefaultRadii.MD),
 			style.Background(bg),
 			style.Hover(style.Background(p.Hover)),
 			style.Cursor(style.CursorPointer),
@@ -469,17 +467,17 @@ func (w *Workbench) renderChannelListItem(
 			s.Bump()
 		}).
 		Children(func() {
-			// Active 2px olive left accent bar (matches live VDP chat-channel-light.png).
+			// Active 2x14px olive left accent bar (TSX ActiveBar)
 			barCol := style.Transparent
 			if selected {
 				barCol = p.Accent
 			}
-			myui.Box().Style(style.Width(2.5), style.Height(22), style.NoShrink(true), style.Radius(2), style.Background(barCol))
+			myui.Box().Style(style.Width(2), style.Height(14), style.NoShrink(true), style.Radius(999), style.Background(barCol))
 
 			if ch.Type == protocol.ChannelTypeDirect {
-				components.AgentAvatar(display, "orchestrator", 34, p)
+				components.AgentAvatar(display, "orchestrator", 36, p)
 			} else {
-				components.ChannelTile(display, 34, p)
+				channelAvatarTile(ch.Id, display, 36, p)
 			}
 
 			myui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(2)).Children(func() {
@@ -495,23 +493,25 @@ func (w *Workbench) renderChannelListItem(
 					)
 					if timeLabel != "" {
 						myui.Text(timeLabel).Style(
-							style.Font(components.DefaultTypography.Mono),
-							style.FontSize(10.5),
+							style.Font(components.DefaultTypography.Sans),
+							style.FontSize(11),
+							style.FontWeight(400),
 							style.TextColor(p.Faint),
 							style.NoWrap(true),
 						)
 					}
 				})
 				myui.Row().Style(style.Width(style.Percent(100)), style.Align(style.Center), style.Justify(style.SpaceBetween), style.Gap(6), style.Overflow(style.Clip)).Children(func() {
-					maxCols := 22
+					maxCols := 26
 					if unread > 0 {
-						maxCols = 17
+						maxCols = 20
 					}
 					myui.Text(truncateDisplayCols(preview, maxCols)).Style(
 						style.Grow(1),
 						style.MinWidth(0),
 						style.Font(components.DefaultTypography.Sans),
-						style.FontSize(11.5),
+						style.FontSize(12),
+						style.FontWeight(400),
 						style.TextColor(p.Muted),
 						style.NoWrap(true),
 					)
@@ -558,15 +558,33 @@ func (w *Workbench) renderOrchestratorSidebarRow(s *shell.Shell, p components.Pa
 					style.TextColor(p.Ink),
 					style.NoWrap(true),
 				)
-				myui.Row().Style(style.Align(style.Center), style.Gap(5)).Children(func() {
-					components.StatusDot(6, p.Leaf)
-					myui.Text(s.L("在线监听", "Listening")).Style(
+				hasProvider := false
+				w.mu.RLock()
+				for _, cfg := range w.ProviderConfigs {
+					if cfg.Configured {
+						hasProvider = true
+						break
+					}
+				}
+				w.mu.RUnlock()
+				if hasProvider {
+					myui.Row().Style(style.Align(style.Center), style.Gap(5)).Children(func() {
+						components.StatusDot(6, p.Leaf)
+						myui.Text(s.L("在线监听", "Listening")).Style(
+							style.Font(components.DefaultTypography.Sans),
+							style.FontSize(11),
+							style.TextColor(p.Muted),
+							style.NoWrap(true),
+						)
+					})
+				} else {
+					myui.Text(s.L("不可用", "Unavailable")).Style(
 						style.Font(components.DefaultTypography.Sans),
 						style.FontSize(11),
-						style.TextColor(p.Muted),
+						style.TextColor(p.Faint),
 						style.NoWrap(true),
 					)
-				})
+				}
 			})
 		})
 }
@@ -709,22 +727,43 @@ func (w *Workbench) renderChannelTimelinePane(
 		Label("channel-timeline-pane").
 		Style(style.Grow(1), style.Height(style.Percent(100)), style.MinWidth(0), style.Background(p.Page)).
 		Children(func() {
-			// Single clean 52px channel top header matching live VDP chat-channel-light.png.
+			// Single clean 44px channel top header matching live VDP chat-channel-light.png.
 			components.Toolbar(p, func() {
-				components.ChannelTile(displayName, 22, p)
+				if activeCh != nil && activeCh.Type == protocol.ChannelTypeDirect {
+					components.AgentAvatar(displayName, "orchestrator", 22, p)
+				} else {
+					myui.Box().Style(
+						style.Width(22),
+						style.Height(22),
+						style.NoShrink(true),
+						style.Radius(components.DefaultRadii.MD),
+						style.Background(p.Wheat.Alpha(0.16)),
+						style.Align(style.Center),
+						style.Justify(style.Center),
+					).Children(func() {
+						myui.Text("#").Style(
+							style.Font(components.DefaultTypography.Sans),
+							style.FontSize(12),
+							style.FontWeight(600),
+							style.TextColor(p.WarnInk),
+							style.NoWrap(true),
+						)
+					})
+				}
 				myui.Text(displayName).Style(
 					style.Font(components.DefaultTypography.Sans),
-					style.FontSize(14),
+					style.FontSize(13),
 					style.FontWeight(600),
 					style.TextColor(p.Ink),
 					style.NoWrap(true),
 				)
 				if aboutLine != "" {
-					myui.Text(truncateDisplayCols(aboutLine, 58)).Style(
+					myui.Text(truncateDisplayCols(aboutLine, 64)).Style(
 						style.Grow(1),
 						style.MinWidth(0),
 						style.Font(components.DefaultTypography.Sans),
 						style.FontSize(12),
+						style.FontWeight(400),
 						style.TextColor(p.Muted),
 						style.NoWrap(true),
 					)
@@ -757,9 +796,9 @@ func (w *Workbench) renderChannelTimelinePane(
 					if active {
 						fg = p.Ink
 						attrs = append(attrs,
-							style.Background(p.Side),
+							style.Background(p.Selected),
 							style.BorderWidth(1),
-							style.BorderColor(p.ShellBorder),
+							style.BorderColor(p.Line),
 						)
 					} else {
 						attrs = append(attrs, style.Hover(style.Background(p.Hover)))
@@ -807,131 +846,128 @@ func (w *Workbench) renderChannelTimelinePane(
 				return
 			}
 
-			// Bubble-free Papertrails message timeline on pure warm paper canvas.
+			// Bubble-free Papertrails message timeline centered to max-w-3xl (768px) per MessageList.tsx:223.
 			myui.Box().Style(style.Grow(1), style.Width(style.Percent(100)), style.MinHeight(0)).Children(func() {
 				components.ScrollContainer(p, func() {
 					myui.Column().
-						Label("channel-messages").
-						Style(style.Padding(18, 24, 18, 24), style.Gap(18), style.Width(style.Percent(100))).
+						Style(style.Width(style.Percent(100)), style.Align(style.Center), style.Padding(16, 16, 16, 16)).
 						Children(func() {
-							for _, msg := range chanMsgs {
-								w.renderChannelMessageRow(s, p, channelMsgView{
-									Author:    msg.Name,
-									Role:      messageRoleHint(msg),
-									Text:      msg.Text,
-									At:        msg.At,
-									Pinned:    msg.Pinned != nil && *msg.Pinned > 0,
-									Reactions: msg.Reactions,
-									Note:      msg.Note,
-								})
-							}
-							if len(chanMsgs) == 0 && activeCh != nil && activeCh.Last != nil {
-								last := activeCh.Last
-								w.renderChannelMessageRow(s, p, channelMsgView{
-									Author: last.Name,
-									Role:   "orchestrator",
-									Text:   last.Text,
-									At:     last.At,
-								})
-							}
-							for _, lm := range localMsgs {
-								var nc *protocol.NoteCard
-								if lm.NoteCardID != "" {
-									nc = &protocol.NoteCard{
-										ID:       lm.NoteCardID,
-										Title:    lm.NoteCardID,
-										NoteType: protocol.NoteTypeDoc,
-										Version:  1,
+							myui.Column().
+								Label("channel-messages").
+								Style(style.Width(style.Percent(100)), style.MaxWidth(768), style.Gap(16)).
+								Children(func() {
+									for _, msg := range chanMsgs {
+										w.renderChannelMessageRow(s, p, channelMsgView{
+											Author:    msg.Name,
+											Role:      messageRoleHint(msg),
+											Text:      msg.Text,
+											At:        msg.At,
+											Pinned:    msg.Pinned != nil && *msg.Pinned > 0,
+											Reactions: msg.Reactions,
+											Note:      msg.Note,
+										})
 									}
-								}
-								w.renderChannelMessageRow(s, p, channelMsgView{
-									Author:     lm.Author,
-									Role:       "owner",
-									Text:       lm.Body,
-									Note:       nc,
-									Optimistic: lm.Optimistic,
+									if len(chanMsgs) == 0 && activeCh != nil && activeCh.Last != nil {
+										last := activeCh.Last
+										w.renderChannelMessageRow(s, p, channelMsgView{
+											Author: last.Name,
+											Role:   "orchestrator",
+											Text:   last.Text,
+											At:     last.At,
+										})
+									}
+									for _, lm := range localMsgs {
+										var nc *protocol.NoteCard
+										if lm.NoteCardID != "" {
+											nc = &protocol.NoteCard{
+												ID:       lm.NoteCardID,
+												Title:    lm.NoteCardID,
+												NoteType: protocol.NoteTypeDoc,
+												Version:  1,
+											}
+										}
+										w.renderChannelMessageRow(s, p, channelMsgView{
+											Author:     lm.Author,
+											Role:       "owner",
+											Text:       lm.Body,
+											Note:       nc,
+											Optimistic: lm.Optimistic,
+										})
+									}
+									if len(chanMsgs) == 0 && (activeCh == nil || activeCh.Last == nil) && len(localMsgs) == 0 {
+										components.EmptyCard(
+											s.L("还没有消息", "No messages yet"),
+											s.L("发一句话，或用 @ 叫队友和全能主助手一起推进任务。", "Say something or @mention a teammate or orchestrator to get started."),
+											"", "", nil, p,
+										)
+									}
 								})
-							}
-							if len(chanMsgs) == 0 && (activeCh == nil || activeCh.Last == nil) && len(localMsgs) == 0 {
-								components.EmptyCard(
-									s.L("还没有消息", "No messages yet"),
-									s.L("发一句话，或用 @ 叫队友和全能主助手一起推进任务。", "Say something or @mention a teammate or orchestrator to get started."),
-									"", "", nil, p,
-								)
-							}
 						})
 				})
 			})
 
-			// Bottom Composer Area matching live VDP chat-channel-light.png
+			// Bottom Composer Area matching Composer.tsx (max-w-3xl, rounded-lg border-line bg-page, no resting shadow)
 			myui.Column().
 				Label("channel-composer").
 				Style(
 					style.Width(style.Percent(100)),
 					style.NoShrink(true),
-					style.Padding(10, 20, 14, 20),
-					style.Gap(8),
+					style.Padding(10, 16, 14, 16),
+					style.Align(style.Center),
 					style.Background(p.Page),
 					style.BorderWidth(1, 0, 0, 0),
 					style.BorderColor(p.Line),
 				).
 				Children(func() {
-					// Rounded white Papertrails composer card
-					cardAttrs := []style.Attr{
+					myui.Column().Style(
 						style.Width(style.Percent(100)),
-						style.Radius(10),
-						style.Background(p.Card),
+						style.MaxWidth(768),
+						style.Radius(components.DefaultRadii.LG),
+						style.Background(p.Page),
 						style.BorderWidth(1),
-						style.BorderColor(p.ShellBorder),
-						style.Padding(10, 12, 8, 12),
-						style.Gap(8),
-					}
-					if !p.Dark {
-						cardAttrs = append(cardAttrs, style.Shadow(style.BoxShadow{X: 0, Y: 1, Blur: 3, Color: p.Raise}))
-					}
-
-					myui.Column().Style(cardAttrs...).Children(func() {
-						// Subtle soft-rose readiness strip when no chat model API key is configured.
+						style.BorderColor(p.Line),
+						style.Overflow(style.Clip),
+					).Children(func() {
+						// Flush soft-rose readiness strip when no chat model API key is configured.
 						if !hasConfiguredProvider && activeCh != nil && activeCh.Orchestrator != nil && *activeCh.Orchestrator != "" {
 							myui.Row().Style(
 								style.Width(style.Percent(100)),
-								style.Padding(7, 10, 7, 10),
+								style.Padding(4, 4, 4, 12),
 								style.Gap(8),
 								style.Align(style.Center),
 								style.Justify(style.SpaceBetween),
-								style.Radius(7),
 								style.Background(p.BadSoft),
-								style.BorderWidth(1),
-								style.BorderColor(p.Berry.Alpha(0.22)),
+								style.BorderWidth(0, 0, 1, 0),
+								style.BorderColor(p.Line),
 							).Children(func() {
 								myui.Row().Style(style.Grow(1), style.MinWidth(0), style.Gap(6), style.Align(style.Center)).Children(func() {
 									components.Icon("warn", 13, p.Berry)
 									myui.Text(s.L("回不了话：还没填对话模型的 API 密钥", "Can't reply yet: configure a chat model API key")).Style(
 										style.Font(components.DefaultTypography.Sans),
 										style.FontSize(12),
-										style.FontWeight(500),
+										style.FontWeight(400),
 										style.TextColor(p.Berry),
 										style.NoWrap(true),
 									)
 								})
 								myui.ButtonBase().Label(s.L("去设置", "Settings")).Style(
 									style.Height(24),
-									style.PaddingX(9),
+									style.PaddingX(8),
 									style.NoShrink(true),
 									style.Align(style.Center),
 									style.Justify(style.Center),
-									style.Radius(5),
-									style.Background(p.Elevated),
+									style.Radius(components.DefaultRadii.MD),
+									style.Background(p.Page),
 									style.BorderWidth(1),
-									style.BorderColor(p.Berry.Alpha(0.28)),
+									style.BorderColor(p.Line),
 									style.Cursor(style.CursorPointer),
 								).OnClick(func() {
 									s.Navigate("/settings/providers")
 								}).Children(func() {
 									myui.Text(s.L("去设置", "Settings")).Style(
 										style.Font(components.DefaultTypography.Sans),
-										style.FontSize(11.5),
-										style.FontWeight(600),
+										style.FontSize(12),
+										style.FontWeight(400),
 										style.TextColor(p.Berry),
 										style.NoWrap(true),
 									)
@@ -941,7 +977,7 @@ func (w *Workbench) renderChannelTimelinePane(
 
 						// Pending NoteCard / Attachment strip
 						if pendingNote != "" || pendingAttach != "" {
-							myui.Row().Style(style.Gap(6), style.Align(style.Center)).Children(func() {
+							myui.Row().Style(style.Padding(8, 12, 0, 12), style.Gap(6), style.Align(style.Center)).Children(func() {
 								if pendingNote != "" {
 									softChip("NoteCard: "+pendingNote, p.InfoSoft, p.Water.Alpha(0.25), p.InfoInk, "notes", p.InfoInk)
 									components.IconButton("close", s.L("移除笔记卡片", "Remove NoteCard"), false, p).OnClick(func() {
@@ -949,27 +985,29 @@ func (w *Workbench) renderChannelTimelinePane(
 									})
 								}
 								if pendingAttach != "" {
-									softChip(pendingAttach, p.TagNeutralBg, p.TagNeutralBorder, p.Muted, "attach", p.Muted)
+									softChip(pendingAttach, p.Side, p.Line, p.Muted, "attach", p.Muted)
 								}
 							})
 						}
 
-						// Borderless input line
-						inp := myui.TextInputBase(w.ChannelDraft)
-						inp.Style(
-							style.Width(style.Percent(100)),
-							style.Height(28),
-							style.Padding(0),
-							style.Background(style.Transparent),
-							style.BorderWidth(0),
-							style.TextColor(p.Ink),
-							style.Font(components.DefaultTypography.Sans),
-							style.FontSize(13),
-						)
-						inp.Placeholder(fmt.Sprintf("%s #%s", s.L("发送消息至", "Message"), displayName))
+						// Borderless input line (Composer.tsx:580: min-h-12 px-3 pt-2.5 pb-1.5 text-sm)
+						myui.Box().Style(style.Width(style.Percent(100)), style.Padding(10, 12, 6, 12)).Children(func() {
+							inp := myui.TextInputBase(w.ChannelDraft)
+							inp.Style(
+								style.Width(style.Percent(100)),
+								style.Height(30),
+								style.Padding(0),
+								style.Background(style.Transparent),
+								style.BorderWidth(0),
+								style.TextColor(p.Ink),
+								style.Font(components.DefaultTypography.Sans),
+								style.FontSize(13),
+							)
+							inp.Placeholder(fmt.Sprintf("%s #%s", s.L("发送消息至", "Message"), displayName))
+						})
 
-						// Bottom composer icon bar: @ / on left | mic, attach, note, emoji, send on right
-						myui.Row().Style(style.Width(style.Percent(100)), style.Align(style.Center), style.Justify(style.SpaceBetween)).Children(func() {
+						// Bottom composer icon bar (Composer.tsx:645: h-9 px-2 pb-1.5 gap-1)
+						myui.Row().Style(style.Height(36), style.Width(style.Percent(100)), style.Padding(0, 8, 6, 8), style.Align(style.Center), style.Justify(style.SpaceBetween)).Children(func() {
 							myui.Row().Style(style.Gap(4), style.Align(style.Center)).Children(func() {
 								components.IconButton("mention", s.L("提及队友 (@)", "Mention (@)"), false, p).OnClick(func() {
 									if w.ChannelDraft != nil {
@@ -1074,11 +1112,11 @@ func (w *Workbench) renderChannelMessageRow(s *shell.Shell, p components.Palette
 	myui.Row().
 		Style(style.Width(style.Percent(100)), style.Gap(12), style.Align(style.Start)).
 		Children(func() {
-			components.AgentAvatar(author, msg.Role, 34, p)
+			components.AgentAvatar(author, msg.Role, 36, p)
 
-			myui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(5)).Children(func() {
-				// Header row: Author + Time + Pinned + Optimistic
-				myui.Row().Style(style.Gap(7), style.Align(style.Center)).Children(func() {
+			myui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(4)).Children(func() {
+				// Header row: Author (13px 600) + Time (12px 400 muted) + Pinned + Optimistic
+				myui.Row().Style(style.Gap(8), style.Align(style.Center)).Children(func() {
 					myui.Text(author).Style(
 						style.Font(components.DefaultTypography.Sans),
 						style.FontSize(13),
@@ -1089,8 +1127,9 @@ func (w *Workbench) renderChannelMessageRow(s *shell.Shell, p components.Palette
 					if timeText != "" {
 						myui.Text(timeText).Style(
 							style.Font(components.DefaultTypography.Sans),
-							style.FontSize(11.5),
-							style.TextColor(p.Faint),
+							style.FontSize(12),
+							style.FontWeight(400),
+							style.TextColor(p.Muted),
 							style.NoWrap(true),
 						)
 					}
@@ -1098,6 +1137,7 @@ func (w *Workbench) renderChannelMessageRow(s *shell.Shell, p components.Palette
 						myui.Text(s.L("已置顶", "Pinned")).Style(
 							style.Font(components.DefaultTypography.Sans),
 							style.FontSize(11),
+							style.FontWeight(400),
 							style.TextColor(p.Faint),
 							style.NoWrap(true),
 						)
@@ -1117,7 +1157,7 @@ func (w *Workbench) renderChannelMessageRow(s *shell.Shell, p components.Palette
 					w.renderChannelNoteCard(s, p, msg.Note)
 				}
 
-				// Emoji reaction pills (e.g. "🚀 1", "📌 1", "👀 1")
+				// Emoji reaction pills (TSX MessageParts.tsx:421-425: rounded-full border-line bg-page px-2 py-0.5 text-xs 400 text-ink)
 				if len(msg.Reactions) > 0 {
 					myui.Row().Style(style.Gap(6), style.Align(style.Center), style.PaddingTop(2)).Children(func() {
 						for _, rx := range msg.Reactions {
@@ -1127,20 +1167,20 @@ func (w *Workbench) renderChannelMessageRow(s *shell.Shell, p components.Palette
 							}
 							myui.Row().Style(
 								style.NoShrink(true),
-								style.Height(24),
 								style.PaddingX(8),
+								style.PaddingY(2),
 								style.Gap(4),
 								style.Align(style.Center),
 								style.Radius(999),
-								style.Background(p.Elevated),
+								style.Background(p.Page),
 								style.BorderWidth(1),
-								style.BorderColor(p.ShellBorder),
+								style.BorderColor(p.Line),
 							).Children(func() {
 								myui.Text(fmt.Sprintf("%s %d", rx.Emoji, count)).Style(
 									style.Font(components.DefaultTypography.Sans),
-									style.FontSize(11.5),
-									style.FontWeight(500),
-									style.TextColor(p.Muted),
+									style.FontSize(12),
+									style.FontWeight(400),
+									style.TextColor(p.Ink),
 									style.NoWrap(true),
 								)
 							})
@@ -1171,18 +1211,19 @@ func (w *Workbench) renderChannelNoteCard(s *shell.Shell, p components.Palette, 
 		typeLabel = s.L("媒体", "Media")
 	}
 
+	// TSX NoteCard.tsx:79-93: max-w-md (448), rounded-lg (8), px-3 py-2.5 gap-3, border-line bg-page
 	myui.ButtonBase().
 		Label("NoteCard "+nid).
 		Style(
 			style.Direction(style.Horizontal),
-			style.Width(420),
+			style.Width(448),
 			style.Padding(10, 12, 10, 12),
-			style.Gap(10),
+			style.Gap(12),
 			style.Align(style.Center),
-			style.Radius(10),
-			style.Background(p.Card),
+			style.Radius(components.DefaultRadii.LG),
+			style.Background(p.Page),
 			style.BorderWidth(1),
-			style.BorderColor(p.ShellBorder),
+			style.BorderColor(p.Line),
 			style.Hover(style.Background(p.Hover)),
 			style.Cursor(style.CursorPointer),
 		).
@@ -1191,34 +1232,51 @@ func (w *Workbench) renderChannelNoteCard(s *shell.Shell, p components.Palette, 
 		}).
 		Children(func() {
 			myui.Box().Style(
-				style.Width(34),
-				style.Height(34),
+				style.Width(36),
+				style.Height(36),
 				style.NoShrink(true),
-				style.Radius(7),
+				style.Radius(components.DefaultRadii.MD),
 				style.Background(p.Side),
-				style.BorderWidth(1),
-				style.BorderColor(p.Line),
 				style.Align(style.Center),
 				style.Justify(style.Center),
 			).Children(func() {
-				components.Icon("notes", 16, p.Muted)
+				components.Icon("notes", 18, p.Muted)
 			})
 			myui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(2)).Children(func() {
-				myui.Text(title).Style(
-					style.Font(components.DefaultTypography.Sans),
-					style.FontSize(13),
-					style.FontWeight(600),
-					style.TextColor(p.Ink),
-					style.NoWrap(true),
-				)
+				myui.Row().Style(style.Align(style.Center), style.Gap(6)).Children(func() {
+					myui.Text(title).Style(
+						style.Grow(1),
+						style.MinWidth(0),
+						style.Font(components.DefaultTypography.Sans),
+						style.FontSize(13),
+						style.FontWeight(600),
+						style.TextColor(p.Ink),
+						style.NoWrap(true),
+					)
+					myui.Box().Style(
+						style.NoShrink(true),
+						style.Radius(components.DefaultRadii.XS),
+						style.Background(p.Hover),
+						style.PaddingX(6),
+						style.PaddingY(1),
+					).Children(func() {
+						myui.Text(typeLabel).Style(
+							style.Font(components.DefaultTypography.Sans),
+							style.FontSize(11),
+							style.FontWeight(500),
+							style.TextColor(p.Muted),
+							style.NoWrap(true),
+						)
+					})
+				})
 				myui.Text(fmt.Sprintf("%s %d %s", s.L("第", "v"), ver, s.L("稿", ""))).Style(
 					style.Font(components.DefaultTypography.Sans),
-					style.FontSize(11.5),
+					style.FontSize(12),
+					style.FontWeight(400),
 					style.TextColor(p.Muted),
 					style.NoWrap(true),
 				)
 			})
-			softChip(typeLabel, p.Side, p.Line, p.Muted, "", p.Muted)
 			components.Icon("next", 12, p.Faint)
 		})
 }
@@ -1280,7 +1338,7 @@ func renderChannelCodeBlock(s *shell.Shell, p components.Palette, lang, code str
 		style.Width(style.Percent(100)),
 		style.Background(p.CodeBg),
 		style.BorderWidth(1),
-		style.BorderColor(p.ShellBorder),
+		style.BorderColor(p.Line),
 		style.Radius(components.DefaultRadii.LG),
 		style.Overflow(style.Clip),
 	).Children(func() {
@@ -1296,7 +1354,7 @@ func renderChannelCodeBlock(s *shell.Shell, p components.Palette, lang, code str
 			myui.Text(headerMeta).Style(
 				style.Font(components.DefaultTypography.Mono),
 				style.FontSize(11),
-				style.FontWeight(500),
+				style.FontWeight(400),
 				style.TextColor(p.Muted),
 				style.NoWrap(true),
 			)
@@ -1345,12 +1403,13 @@ func renderChannelCodeBlock(s *shell.Shell, p components.Palette, lang, code str
 }
 
 func renderInlineMarkdownLine(p components.Palette, line string) {
-	// Parse inline `code` pills and **bold** spans cleanly on warm Papertrails typography.
+	// Parse inline `code` pills and **bold** spans cleanly on warm Papertrails typography (text-base = 14px, 1.57).
 	if !strings.Contains(line, "`") && !strings.Contains(line, "**") {
 		myui.Text(line).Style(
 			style.Font(components.DefaultTypography.Sans),
-			style.FontSize(13.5),
-			style.LineHeight(1.52),
+			style.FontSize(14),
+			style.FontWeight(400),
+			style.LineHeight(1.57),
 			style.TextColor(p.Ink),
 		)
 		return
@@ -1370,16 +1429,15 @@ func renderInlineMarkdownLine(p components.Palette, line string) {
 			if idx%2 == 1 {
 				myui.Box().Style(
 					style.NoShrink(true),
-					style.Radius(4),
-					style.Background(p.InlineCode),
-					style.BorderWidth(1),
-					style.BorderColor(p.Line),
+					style.Radius(components.DefaultRadii.SM),
+					style.Background(p.CodeBg),
 					style.PaddingX(5),
 					style.PaddingY(1),
 				).Children(func() {
 					myui.Text(seg).Style(
 						style.Font(components.DefaultTypography.Mono),
-						style.FontSize(12),
+						style.FontSize(12.5),
+						style.FontWeight(400),
 						style.TextColor(p.Ink),
 						style.NoWrap(true),
 					)
@@ -1395,8 +1453,9 @@ func renderBoldSpans(p components.Palette, text string) {
 	if !strings.Contains(text, "**") {
 		myui.Text(text).Style(
 			style.Font(components.DefaultTypography.Sans),
-			style.FontSize(13.5),
-			style.LineHeight(1.52),
+			style.FontSize(14),
+			style.FontWeight(400),
+			style.LineHeight(1.57),
 			style.TextColor(p.Ink),
 		)
 		return
@@ -1415,7 +1474,7 @@ func renderBoldSpans(p components.Palette, text string) {
 			Text: seg,
 			Style: style.Of(
 				style.Font(components.DefaultTypography.Sans),
-				style.FontSize(13.5),
+				style.FontSize(14),
 				style.FontWeight(weight),
 				style.TextColor(p.Ink),
 			),
@@ -1490,6 +1549,57 @@ func (w *Workbench) renderChannelCronsTab(s *shell.Shell, p components.Palette, 
 				s.Bump()
 			},
 			p,
+		)
+	})
+}
+
+func channelAvatarTile(seed, display string, size float32, p components.Palette) myui.Element {
+	// Exact TSX ChannelSidebar.tsx:42-59 deterministic tone hash.
+	key := seed
+	if key == "" {
+		key = display
+	}
+	var h uint32
+	for _, r := range key {
+		h = h*31 + uint32(r)
+	}
+	type tonePair struct {
+		base style.Color
+		ink  style.Color
+	}
+	tones := []tonePair{
+		{p.Accent, p.Accent},
+		{p.Water, p.Water},
+		{p.Leaf, p.OkInk},
+		{p.Wheat, p.WarnInk},
+		{p.Berry, p.Berry},
+	}
+	tp := tones[h%uint32(len(tones))]
+	glyph := "#"
+	trimmed := strings.TrimSpace(strings.TrimPrefix(display, "#"))
+	if size >= 32 && trimmed != "" {
+		rs := []rune(trimmed)
+		glyph = "#" + strings.ToUpper(string(rs[0]))
+	}
+	fontSize := float32(12)
+	if size < 32 {
+		fontSize = 13
+	}
+	return myui.Box().Style(
+		style.Width(size),
+		style.Height(size),
+		style.NoShrink(true),
+		style.Radius(components.DefaultRadii.MD),
+		style.Background(tp.base.Alpha(0.16)),
+		style.Align(style.Center),
+		style.Justify(style.Center),
+	).Children(func() {
+		myui.Text(glyph).Style(
+			style.Font(components.DefaultTypography.Sans),
+			style.FontSize(fontSize),
+			style.FontWeight(600),
+			style.TextColor(tp.ink),
+			style.NoWrap(true),
 		)
 	})
 }

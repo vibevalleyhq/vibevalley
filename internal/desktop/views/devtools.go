@@ -24,12 +24,13 @@ func (w *Workbench) renderDevToolsView(s *shell.Shell) {
 		Label("devtools-view").
 		Style(style.Grow(1), style.Height(style.Percent(100)), style.Background(c.warmPageBg)).
 		Children(func() {
-			// Single 52px Papertrails toolbar
+			// Single 44px Papertrails toolbar with windowDrag
 			myui.Row().
+				DragWindow().
 				Style(
-					style.Height(52),
-					style.PaddingX(20),
-					style.Gap(12),
+					style.Height(44),
+					style.PaddingX(16),
+					style.Gap(8),
 					style.Align(style.Center),
 					style.Justify(style.SpaceBetween),
 					style.Background(c.canvasBg),
@@ -39,10 +40,10 @@ func (w *Workbench) renderDevToolsView(s *shell.Shell) {
 				).
 				Children(func() {
 					myui.Row().Style(style.Gap(8), style.Align(style.Center)).Children(func() {
-						components.Icon("bug", 15, c.accent)
+						components.Icon("bug", 14, c.accent)
 						myui.Text(nfTr(s, "诊断与开发者工具", "DevTools Inspector")).Style(
 							style.Font(components.DefaultTypography.Sans),
-							style.FontSize(14),
+							style.FontSize(13),
 							style.FontWeight(600),
 							style.TextColor(c.ink),
 							style.NoWrap(true),
@@ -79,36 +80,42 @@ func (w *Workbench) renderDevToolsView(s *shell.Shell) {
 							switch tab {
 							case "layers":
 								settingsCard(c, func() {
-									settingsSectionTitle(c, "LayerStack 弹层治理栈", "单一 Esc 关闭栈，确保右键菜单/抽屉/命令面板零残留")
-									myui.Text(fmt.Sprintf("Active dismissible layers: %d", s.Env.Layers.Len())).Style(
-										style.Font(components.DefaultTypography.Mono), style.FontSize(12.5), style.TextColor(c.ink))
-									components.ActionButton("Dismiss Top Layer (Esc)", components.ButtonSecondary, p).OnClick(func() {
-										s.Env.Layers.HandleEscape()
-										s.Bump()
+									myui.Column().Style(style.Padding(16), style.Gap(10)).Children(func() {
+										settingsSectionTitle(c, "LayerStack 弹层治理栈", "单一 Esc 关闭栈，确保右键菜单/抽屉/命令面板零残留")
+										myui.Text(fmt.Sprintf("Active dismissible layers: %d", s.Env.Layers.Len())).Style(
+											style.Font(components.DefaultTypography.Mono), style.FontSize(12.5), style.TextColor(c.ink))
+										components.ActionButton("Dismiss Top Layer (Esc)", components.ButtonSecondary, p).OnClick(func() {
+											s.Env.Layers.HandleEscape()
+											s.Bump()
+										})
 									})
 								})
 							case "cache":
 								stats := s.Env.LayoutCache.Stats()
 								settingsCard(c, func() {
-									settingsSectionTitle(c, "LayoutCache 文本排版缓存", "LRU 宽度量化缓存命中率监控")
-									myui.Text(fmt.Sprintf("Entries: %d · Hits: %d · Misses: %d · Evictions: %d",
-										stats.Entries, stats.Hits, stats.Misses, stats.Evictions)).Style(
-										style.Font(components.DefaultTypography.Mono), style.FontSize(12.5), style.TextColor(c.ink))
-									components.ActionButton("Clear LayoutCache", components.ButtonSecondary, p).OnClick(func() {
-										s.Env.LayoutCache.Clear()
-										s.Bump()
+									myui.Column().Style(style.Padding(16), style.Gap(10)).Children(func() {
+										settingsSectionTitle(c, "LayoutCache 文本排版缓存", "LRU 宽度量化缓存命中率监控")
+										myui.Text(fmt.Sprintf("Entries: %d · Hits: %d · Misses: %d · Evictions: %d",
+											stats.Entries, stats.Hits, stats.Misses, stats.Evictions)).Style(
+											style.Font(components.DefaultTypography.Mono), style.FontSize(12.5), style.TextColor(c.ink))
+										components.ActionButton("Clear LayoutCache", components.ButtonSecondary, p).OnClick(func() {
+											s.Env.LayoutCache.Clear()
+											s.Bump()
+										})
 									})
 								})
 							case "vdp":
 								eps := env.DiscoverLocalDebugEndpoints(nil)
 								settingsCard(c, func() {
-									settingsSectionTitle(c, "VDP 实机探针端点", "本机隔离调试协议通道发现")
-									myui.Text(fmt.Sprintf("Discovered local VDP endpoints: %d", len(eps))).Style(
-										style.Font(components.DefaultTypography.Mono), style.FontSize(12.5), style.TextColor(c.ink))
-									for _, ep := range eps {
-										myui.Text(fmt.Sprintf("PID %d · %s · channel=%s", ep.Pid, ep.HttpUrl, ep.Channel)).Style(
-											style.Font(components.DefaultTypography.Mono), style.FontSize(11.5), style.TextColor(c.muted))
-									}
+									myui.Column().Style(style.Padding(16), style.Gap(10)).Children(func() {
+										settingsSectionTitle(c, "VDP 实机探针端点", "本机隔离调试协议通道发现")
+										myui.Text(fmt.Sprintf("Discovered local VDP endpoints: %d", len(eps))).Style(
+											style.Font(components.DefaultTypography.Mono), style.FontSize(12.5), style.TextColor(c.ink))
+										for _, ep := range eps {
+											myui.Text(fmt.Sprintf("PID %d · %s · channel=%s", ep.Pid, ep.HttpUrl, ep.Channel)).Style(
+												style.Font(components.DefaultTypography.Mono), style.FontSize(11.5), style.TextColor(c.muted))
+										}
+									})
 								})
 							case "optimistic":
 								var pending []bridge.OptimisticIntent
@@ -123,14 +130,16 @@ func (w *Workbench) renderDevToolsView(s *shell.Shell) {
 									pending = append(pending, s.Bridge.Optimistic().PendingForSlice(kind)...)
 								}
 								settingsCard(c, func() {
-									settingsSectionTitle(c, "Optimistic Queue 乐观更新队列", "等待服务端 Slice Seq 确认的待提交意图")
-									myui.Text(fmt.Sprintf("Pending optimistic intents: %d", len(pending))).Style(
-										style.Font(components.DefaultTypography.Mono), style.FontSize(12.5), style.TextColor(c.ink))
-									for _, intent := range pending {
-										myui.Text(fmt.Sprintf("[%s] %s — %s (reply seq=%d)",
-											intent.Slice, intent.RequestKey, intent.Label, intent.ReplySeq)).Style(
-											style.Font(components.DefaultTypography.Mono), style.FontSize(11.5), style.TextColor(c.accent))
-									}
+									myui.Column().Style(style.Padding(16), style.Gap(10)).Children(func() {
+										settingsSectionTitle(c, "Optimistic Queue 乐观更新队列", "等待服务端 Slice Seq 确认的待提交意图")
+										myui.Text(fmt.Sprintf("Pending optimistic intents: %d", len(pending))).Style(
+											style.Font(components.DefaultTypography.Mono), style.FontSize(12.5), style.TextColor(c.ink))
+										for _, intent := range pending {
+											myui.Text(fmt.Sprintf("[%s] %s — %s (reply seq=%d)",
+												intent.Slice, intent.RequestKey, intent.Label, intent.ReplySeq)).Style(
+												style.Font(components.DefaultTypography.Mono), style.FontSize(11.5), style.TextColor(c.accent))
+										}
+									})
 								})
 							default:
 								board := s.Bridge.Board()

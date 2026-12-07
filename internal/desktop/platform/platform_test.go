@@ -16,10 +16,27 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/style"
 	myui "github.com/egoist/mygo/ui"
 	"vibevalley.dev/vibevalley/internal/desktop/platform"
 )
+
+func TestDefaultWindowConfigMatchesNativeTitlebarAndSize(t *testing.T) {
+	cfg := platform.DefaultWindowConfig(func() {})
+	if cfg.Width != 1440 || cfg.Height != 900 {
+		t.Fatalf("expected 1440x900 default window size, got %dx%d", cfg.Width, cfg.Height)
+	}
+	if cfg.TitleBarStyle != mygo.TitleBarHidden {
+		t.Fatalf("expected TitleBarHidden, got %q", cfg.TitleBarStyle)
+	}
+	if cfg.TrafficLightPosition == nil || cfg.TrafficLightPosition.X != 12 || cfg.TrafficLightPosition.Y != 11 {
+		t.Fatalf("expected TrafficLightPosition (12, 11), got %+v", cfg.TrafficLightPosition)
+	}
+	if cfg.TitleBarHeight != 44 {
+		t.Fatalf("expected TitleBarHeight 44, got %d", cfg.TitleBarHeight)
+	}
+}
 
 func TestStateDBPathsAndMenu(t *testing.T) {
 	macPath := platform.StateDBPathForOS("darwin", "/Users/dev", "", "")

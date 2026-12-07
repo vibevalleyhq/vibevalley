@@ -30,19 +30,16 @@ func SegmentedControlBlock(options []SegmentedOption, activeID string, onChange 
 }
 
 func renderSegmented(options []SegmentedOption, activeID string, onChange func(id string), block bool, p Palette) myui.Element {
-	trackBg := p.Track
-	if trackBg.A == 0 {
-		trackBg = p.Side
-	}
+	trackBg := p.Side
 	outerAttrs := []style.Attr{
 		style.Height(30),
 		style.Padding(2),
 		style.Gap(2),
 		style.Align(style.Center),
-		style.Radius(DefaultRadii.LG),
+		style.Radius(DefaultRadii.MD),
 		style.Background(trackBg),
 		style.BorderWidth(1),
-		style.BorderColor(p.ShellBorder.Alpha(0.8)),
+		style.BorderColor(p.Line),
 	}
 	if block {
 		outerAttrs = append(outerAttrs, style.Width(style.Percent(100)))
@@ -55,12 +52,13 @@ func renderSegmented(options []SegmentedOption, activeID string, onChange func(i
 			active := o.ID == activeID
 			itemAttrs := []style.Attr{
 				style.Direction(style.Horizontal),
-				style.Height(24),
+				style.Height(DefaultControlHeights.Compact),
 				style.PaddingX(10),
-				style.Gap(4),
+				style.Gap(6),
 				style.Align(style.Center),
 				style.Justify(style.Center),
-				style.Radius(DefaultRadii.MD),
+				style.Radius(DefaultRadii.SM),
+				style.BorderWidth(1),
 				style.Cursor(style.CursorPointer),
 			}
 			if block {
@@ -69,19 +67,17 @@ func renderSegmented(options []SegmentedOption, activeID string, onChange func(i
 				itemAttrs = append(itemAttrs, style.NoShrink(true))
 			}
 			fg := p.Muted
-			weight := style.Weight(500)
 			if active {
 				fg = p.Ink
-				weight = style.Weight(600)
 				itemAttrs = append(itemAttrs,
 					style.Background(p.Elevated),
-					style.BorderWidth(1),
-					style.BorderColor(p.ShellBorder),
+					style.BorderColor(p.Line),
 					style.Shadow(style.BoxShadow{X: 0, Y: 1, Blur: 2, Color: p.Raise}),
 				)
 			} else {
 				itemAttrs = append(itemAttrs,
 					style.Background(style.Transparent),
+					style.BorderColor(style.Transparent),
 					style.Hover(style.Background(p.Hover)),
 				)
 			}
@@ -92,21 +88,25 @@ func renderSegmented(options []SegmentedOption, activeID string, onChange func(i
 			}
 			btn.Children(func() {
 				if o.Icon != "" {
-					Icon(o.Icon, 12.5, fg)
+					Icon(o.Icon, 14, fg)
 				}
 				myui.Text(o.Label).Style(
 					style.Font(DefaultTypography.Sans),
-					style.FontSize(DefaultTypography.SizeXS.Size),
-					style.FontWeight(weight),
+					style.FontSize(DefaultTypography.SizeSM.Size),
+					style.FontWeight(500),
 					style.TextColor(fg),
 					style.NoWrap(true),
 				)
 				if o.Count > 0 {
+					countColor := p.Faint
+					if active {
+						countColor = p.Muted
+					}
 					myui.Text(fmt.Sprintf("%d", o.Count)).Style(
 						style.Font(DefaultTypography.Sans),
-						style.FontSize(10.5),
-						style.FontWeight(500),
-						style.TextColor(p.Faint),
+						style.FontSize(DefaultTypography.Size2XS.Size),
+						style.FontWeight(400),
+						style.TextColor(countColor),
 						style.NoWrap(true),
 					)
 				}
@@ -116,25 +116,27 @@ func renderSegmented(options []SegmentedOption, activeID string, onChange func(i
 }
 
 // KeyCap renders a crisp tactile Papertrails keyboard shortcut cap (e.g. "C", "⌘J", "⌘K").
+// Matches apps/mac/ui/design/layout.tsx Kbd: rounded-xs (3px), border-line, bg-side, shadow-raise, 11px mono 500.
 func KeyCap(keys string, p Palette) myui.Element {
 	return myui.Box().Style(
 		style.Height(20),
-		style.MinWidth(20),
-		style.PaddingX(5),
+		style.MinWidth(24),
+		style.PaddingX(6),
+		style.PaddingY(1),
 		style.NoShrink(true),
 		style.Align(style.Center),
 		style.Justify(style.Center),
-		style.Radius(DefaultRadii.SM),
-		style.Background(p.Page),
+		style.Radius(DefaultRadii.XS),
+		style.Background(p.Side),
 		style.BorderWidth(1),
-		style.BorderColor(p.LineStrong),
-		style.Shadow(style.BoxShadow{X: 0, Y: 1, Blur: 0, Color: p.LineStrong.Alpha(0.6)}),
+		style.BorderColor(p.Line),
+		style.Shadow(style.BoxShadow{X: 0, Y: 1, Blur: 2, Color: p.Raise}),
 	).Children(func() {
 		myui.Text(keys).Style(
 			style.Font(DefaultTypography.Mono),
-			style.FontSize(10.5),
+			style.FontSize(DefaultTypography.Size2XS.Size),
 			style.FontWeight(500),
-			style.TextColor(p.Muted),
+			style.TextColor(p.Ink),
 			style.NoWrap(true),
 		)
 	})
@@ -265,8 +267,8 @@ func ProgressRing(done, total int, p Palette) myui.Element {
 		})
 		myui.Text(label).Style(
 			style.Font(DefaultTypography.Sans),
-			style.FontSize(11),
-			style.FontWeight(500),
+			style.FontSize(DefaultTypography.Size2XS.Size),
+			style.FontWeight(400),
 			style.TextColor(p.Muted),
 			style.NoWrap(true),
 		)
@@ -278,24 +280,25 @@ func ProgressRing(done, total int, p Palette) myui.Element {
 func EmptyCard(title, subtitle, actionLabel, shortcut string, onAction func(), p Palette) myui.Element {
 	return myui.Column().Style(
 		style.Width(style.Percent(100)),
-		style.Padding(24),
+		style.PaddingX(16),
+		style.PaddingY(24),
 		style.Gap(10),
 		style.Align(style.Center),
 		style.Justify(style.Center),
-		style.Radius(10),
-		style.Background(p.Elevated),
+		style.Radius(DefaultRadii.XL),
+		style.Background(p.Page),
 		style.BorderWidth(1),
-		style.BorderColor(p.ShellBorder),
+		style.BorderColor(p.Line),
 	).Children(func() {
-		// Minimal Papertrails mini-card illustration (matching native-workbench.png).
+		// Minimal Papertrails mini-card illustration (matching EmptyArt.tsx).
 		myui.Box().Style(
 			style.Width(76),
 			style.Height(46),
 			style.NoShrink(true),
 		).Draw(func(pt *myui.Painter, r myui.Rect) {
 			// Outer card sheet.
-			pt.Fill(r, p.Page, 6)
-			pt.Border(r, p.ShellBorder, 1.1, 6)
+			pt.Fill(r, p.Side, 6)
+			pt.Border(r, p.Line, 1.1, 6)
 			// Dashed inner tray frame.
 			inner := myui.Rect{X: r.X + 4, Y: r.Y + 4, W: r.W - 8, H: r.H - 8}
 			pt.StrokeDashed(inner, p.LineStrong.Alpha(0.7), 4, 1)
@@ -306,14 +309,14 @@ func EmptyCard(title, subtitle, actionLabel, shortcut string, onAction func(), p
 			pt.Fill(myui.Rect{X: r.X + 23, Y: r.Y + 14.5, W: 36, H: 3}, p.Muted.Alpha(0.55), 1.5)
 			// Secondary skeleton bars.
 			pt.Fill(myui.Rect{X: r.X + 12, Y: r.Y + 25, W: 44, H: 2.5}, p.LineStrong.Alpha(0.85), 1.2)
-			pt.Fill(myui.Rect{X: r.X + 12, Y: r.Y + 31.5, W: 20, H: 4}, p.TagNeutralBg, 2)
-			pt.Fill(myui.Rect{X: r.X + 35, Y: r.Y + 31.5, W: 16, H: 4}, p.TagNeutralBg, 2)
+			pt.Fill(myui.Rect{X: r.X + 12, Y: r.Y + 31.5, W: 20, H: 4}, p.Hover, 2)
+			pt.Fill(myui.Rect{X: r.X + 35, Y: r.Y + 31.5, W: 16, H: 4}, p.Hover, 2)
 		})
 
 		myui.Text(title).Style(
 			style.Font(DefaultTypography.Sans),
-			style.FontSize(13.5),
-			style.FontWeight(600),
+			style.FontSize(DefaultTypography.SizeSM.Size),
+			style.FontWeight(500),
 			style.TextColor(p.Ink),
 			style.TextAlign(style.Center),
 		)
@@ -321,6 +324,7 @@ func EmptyCard(title, subtitle, actionLabel, shortcut string, onAction func(), p
 			myui.Text(subtitle).Style(
 				style.Font(DefaultTypography.Sans),
 				style.FontSize(DefaultTypography.SizeXS.Size),
+				style.FontWeight(400),
 				style.TextColor(p.Muted),
 				style.TextAlign(style.Center),
 			)
@@ -344,14 +348,19 @@ func EmptyCard(title, subtitle, actionLabel, shortcut string, onAction func(), p
 	})
 }
 
-// Toolbar renders VibeValley's canonical single 52px page top toolbar right beside the left rail.
+// Toolbar renders VibeValley's canonical single 44px draggable page header right beside the left rail
+// (matching apps/mac/ui/design/layout.tsx PageHeader: h-11, px-4, gap-2, border-b border-line, windowDrag).
 func Toolbar(p Palette, left func(), right func()) myui.Element {
-	return myui.Row().Style(
-		style.Height(52),
+	padRight := float32(16)
+	if bar := myui.Current().TitleBar().Get(); bar.Right > 0 {
+		padRight += bar.Right
+	}
+	return myui.Row().DragWindow().Style(
+		style.Height(44),
 		style.Width(style.Percent(100)),
 		style.NoShrink(true),
-		style.PaddingX(16),
-		style.Gap(12),
+		style.Padding(0, padRight, 0, 16),
+		style.Gap(8),
 		style.Align(style.Center),
 		style.Justify(style.SpaceBetween),
 		style.Background(p.Page),
@@ -364,25 +373,26 @@ func Toolbar(p Palette, left func(), right func()) myui.Element {
 			}
 		})
 		if right != nil {
-			myui.Row().Style(style.NoShrink(true), style.Gap(8), style.Align(style.Center)).Children(right)
+			myui.Row().Style(style.NoShrink(true), style.Gap(6), style.Align(style.Center)).Children(right)
 		}
 	})
 }
 
-// Card renders a Papertrails elevated white card with delicate 1px border and subtle warm shadow.
+// Card renders a Papertrails elevated card with delicate 1px hairline border and hover-only raise shadow
+// (matching CardView.tsx: rounded-lg 8px, px-3 py-2.5, border-line bg-elevated).
 func Card(p Palette, fn func()) myui.Element {
-	attrs := []style.Attr{
-		style.Padding(12),
-		style.Gap(8),
-		style.Radius(10),
-		style.Background(p.Card),
+	return myui.Column().Style(
+		style.Padding(10, 12),
+		style.Gap(6),
+		style.Radius(DefaultRadii.LG),
+		style.Background(p.Elevated),
 		style.BorderWidth(1),
-		style.BorderColor(p.ShellBorder),
-	}
-	if !p.Dark {
-		attrs = append(attrs, style.Shadow(style.BoxShadow{X: 0, Y: 1, Blur: 2, Color: p.Raise}))
-	}
-	return myui.Column().Style(attrs...).Children(fn)
+		style.BorderColor(p.Line),
+		style.Hover(
+			style.BorderColor(p.LineStrong),
+			style.Shadow(style.BoxShadow{X: 0, Y: 1, Blur: 2, Color: p.Raise}),
+		),
+	).Children(fn)
 }
 
 // ColumnWell renders a soft warm Papertrails column surface (e.g. Kanban status columns).
@@ -403,22 +413,21 @@ func ColumnWell(p Palette, fn func()) myui.Element {
 // with an optional right-aligned action button.
 func NoticeStrip(iconName, message, actionLabel string, tone TagTone, onAction func(), p Palette) myui.Element {
 	bg, fg := p.TagColors(tone)
-	border := fg.Alpha(0.22)
 	return myui.Row().Style(
 		style.Width(style.Percent(100)),
 		style.NoShrink(true),
-		style.PaddingX(14),
+		style.PaddingX(12),
 		style.PaddingY(8),
 		style.Gap(8),
 		style.Align(style.Center),
 		style.Justify(style.SpaceBetween),
 		style.Background(bg),
 		style.BorderWidth(0, 0, 1, 0),
-		style.BorderColor(border),
+		style.BorderColor(p.Line),
 	).Children(func() {
 		myui.Row().Style(style.Grow(1), style.MinWidth(0), style.Gap(7), style.Align(style.Center)).Children(func() {
 			if iconName != "" {
-				Icon(iconName, 13.5, fg)
+				Icon(iconName, 12, fg)
 			}
 			myui.Text(message).Style(
 				style.Font(DefaultTypography.Sans),
@@ -429,19 +438,19 @@ func NoticeStrip(iconName, message, actionLabel string, tone TagTone, onAction f
 		})
 		if actionLabel != "" {
 			btn := myui.ButtonBase().Label(actionLabel).Style(
-				style.Height(24),
+				style.Height(DefaultControlHeights.Compact),
 				style.PaddingX(8),
 				style.NoShrink(true),
 				style.Align(style.Center),
 				style.Justify(style.Center),
-				style.Radius(DefaultRadii.SM),
+				style.Radius(DefaultRadii.MD),
 				style.Cursor(style.CursorPointer),
 				style.Hover(style.Background(fg.Alpha(0.12))),
 			).Children(func() {
 				myui.Text(actionLabel).Style(
 					style.Font(DefaultTypography.Sans),
 					style.FontSize(DefaultTypography.SizeXS.Size),
-					style.FontWeight(600),
+					style.FontWeight(400),
 					style.TextColor(fg),
 					style.NoWrap(true),
 				)
@@ -453,24 +462,29 @@ func NoticeStrip(iconName, message, actionLabel string, tone TagTone, onAction f
 	})
 }
 
-// ToggleSwitch renders VibeValley's Papertrails pill switch (28x16px, olive-green when on).
+// ToggleSwitch renders VibeValley's Papertrails pill switch (28x16px, olive-green when on, 10px bg-paper thumb).
+// Matches apps/mac/ui/design/layout.tsx ToggleSwitch: w-7 h-4 border p-0.5, thumb size-2.5 bg-paper.
 func ToggleSwitch(on bool, label string, onToggle func(), p Palette) myui.Element {
-	trackBg := p.LineStrong
+	trackBg := p.Idle
+	trackBorder := p.LineStrong
 	thumbLeft := float32(2)
 	if on {
 		trackBg = p.Accent
+		trackBorder = p.Accent
 		thumbLeft = 14
 	}
-	thumbBg := p.Card
-	if p.Dark && !on {
-		thumbBg = p.Ink
+	thumbBg := p.PaperCream
+	if thumbBg.A == 0 {
+		thumbBg = p.Page
 	}
 	btn := myui.ButtonBase().Label(label).Style(
-		style.Width(30),
-		style.Height(18),
+		style.Width(28),
+		style.Height(16),
 		style.NoShrink(true),
-		style.Radius(9),
+		style.Radius(8),
 		style.Background(trackBg),
+		style.BorderWidth(1),
+		style.BorderColor(trackBorder),
 		style.Cursor(style.CursorPointer),
 	)
 	if onToggle != nil {
@@ -481,9 +495,9 @@ func ToggleSwitch(on bool, label string, onToggle func(), p Palette) myui.Elemen
 			style.Position(style.Absolute),
 			style.Left(thumbLeft),
 			style.Top(2),
-			style.Width(14),
-			style.Height(14),
-			style.Radius(7),
+			style.Width(10),
+			style.Height(10),
+			style.Radius(5),
 			style.Background(thumbBg),
 			style.Shadow(style.BoxShadow{X: 0, Y: 1, Blur: 2, Color: p.Raise}),
 		)

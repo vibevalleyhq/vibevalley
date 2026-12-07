@@ -545,3 +545,81 @@ func TestUndoManagerOriginIsolation(t *testing.T) {
 		t.Fatalf("after redo = %q", txt)
 	}
 }
+
+func TestShallowSnapshotPreservesDeepRightOriginOrderAndParentClear(t *testing.T) {
+	// Regression test for FugueMax shallow snapshot divergence when two right-children
+	// of the same parent have rightOrigins deeper in the tree (BFS order previously
+	// inserted them before their rightOrigins existed, swapping sibling order).
+	base, err := NewDocWithPeer(1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = base.TextInsert("t", 0, "123")
+	_, _ = base.Commit(UserCommitMeta("seed", nil, 100))
+	seed, err := base.ExportSnapshot()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	p0, _ := DocFromSnapshotWithPeer(seed, 100)
+	p1, _ := DocFromSnapshotWithPeer(seed, 101)
+
+	// p1 inserts "a" at 0 and replicates to p0.
+	_ = p1.TextInsert("t", 0, "a")
+	_, _ = p1.Commit(UserCommitMeta("p1", nil, 200))
+	u1, _ := p1.ExportSnapshot()
+	_ = p0.ImportBytes(u1)
+
+	// p1 inserts "你好" after "a" (child of "1", left side -> deeper in tree),
+	// then inserts " " between "a" and "你好" (parent="a", rightOrigin="你好").
+	_ = p1.TextInsert("t", 1, "你好")
+	_, _ = p1.Commit(UserCommitMeta("p1", nil, 300))
+	_ = p1.TextInsert("t", 1, " ")
+	_, _ = p1.Commit(UserCommitMeta("p1", nil, 400))
+
+	// Concurrently, p0 (which has NOT seen "你好") inserts "🚀" after "a"
+	// (parent="a", rightOrigin="1").
+	_ = p0.TextInsert("t", 1, "🚀")
+	_, _ = p0.Commit(UserCommitMeta("p0", nil, 450))
+
+	// Also exercise LWWMap parentClear preserved across EnsureMap after Delete.
+	_ = p0.EntryPatchJSON("e1", MapValue(map[string]Value{
+		"style": MapValue(map[string]Value{"fill": StringValue("#111")}),
+	}))
+	_, _ = p0.Commit(UserCommitMeta("p0", nil, 500))
+	p0.maps.Apply(MapOp{
+		Stamp: LamportStamp{Lamport: 900, ID: OpID{Peer: 100, Counter: 900}},
+		Path:  []string{"entries", "e1"},
+		Key:   "style",
+		Kind:  MapOpDelete,
+	})
+	p0.maps.Apply(MapOp{
+		Stamp: LamportStamp{Lamport: 901, ID: OpID{Peer: 100, Counter: 901}},
+		Path:  []string{"entries", "e1"},
+		Key:   "style",
+		Kind:  MapOpEnsureMap,
+	})
+
+	snap0, _ := p0.ExportSnapshot()
+	snap1, _ := p1.ExportSnapshot()
+	merged, _ := NewDocWithPeer(200)
+	if err := merged.ImportBytes(snap0); err != nil {
+		t.Fatal(err)
+	}
+	if err := merged.ImportBytes(snap1); err != nil {
+		t.Fatal(err)
+	}
+	canonical := merged.ProjectSnapshot()
+
+	shallowBytes, err := merged.CompactShallowSnapshot()
+	if err != nil {
+		t.Fatalf("CompactShallowSnapshot: %v", err)
+	}
+	compacted, err := DocFromSnapshotWithPeer(shallowBytes, 201)
+	if err != nil {
+		t.Fatalf("DocFromSnapshot(shallow): %v", err)
+	}
+	if !compacted.ProjectSnapshot().Equal(canonical) {
+		t.Fatalf("shallow snapshot diverged:\ngot =%+v\nwant=%+v", compacted.ProjectSnapshot(), canonical)
+	}
+}

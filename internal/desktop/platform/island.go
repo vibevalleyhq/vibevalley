@@ -594,13 +594,24 @@ func (h *Host) OpenIslandFlyout(render func()) *mygo.Window {
 		h.mu.Unlock()
 		return win
 	}
+	tray := h.tray
+	parent := h.mainWin
 	h.mu.Unlock()
 
-	win := mygo.NewFlyout(mygo.FlyoutOptions{
+	if tray == nil && (parent == nil || parent.IsDestroyed()) {
+		return nil
+	}
+	opts := mygo.FlyoutOptions{
 		Width:   int(IslandOpenWidth),
 		Height:  int(IslandRowHeight*3 + 64),
 		Content: myui.View(render),
-	})
+	}
+	if tray != nil {
+		opts.Tray = tray
+	} else {
+		opts.Parent = parent
+	}
+	win := mygo.NewFlyout(opts)
 	h.mu.Lock()
 	h.islandWin = win
 	h.mu.Unlock()

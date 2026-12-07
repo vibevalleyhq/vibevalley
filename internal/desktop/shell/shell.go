@@ -26,15 +26,20 @@ import (
 type RouteID string
 
 const (
-	RouteBoard    RouteID = "/board"
-	RouteSessions RouteID = "/sessions"
-	RouteChannels RouteID = "/channels"
-	RouteInbox    RouteID = "/inbox"
-	RouteNotes    RouteID = "/notes"
-	RouteMedia    RouteID = "/media"
-	RouteFarm     RouteID = "/farm"
-	RouteSettings RouteID = "/settings"
-	RouteDevTools RouteID = "/devtools"
+	RouteDashboard RouteID = "/dashboard"
+	RouteBoard     RouteID = "/board"
+	RouteProjects  RouteID = "/projects"
+	RouteSessions  RouteID = "/sessions"
+	RouteChannels  RouteID = "/channels"
+	RouteInbox     RouteID = "/inbox"
+	RouteNotes     RouteID = "/notes"
+	RouteVideo     RouteID = "/video"
+	RouteMedia     RouteID = "/media"
+	RouteFarm      RouteID = "/farm"
+	RouteRuntimes  RouteID = "/runtimes"
+	RouteAgents    RouteID = "/agents"
+	RouteSettings  RouteID = "/settings"
+	RouteDevTools  RouteID = "/devtools"
 )
 
 // NavItem describes one entry in the Papertrails left navigation rail.
@@ -47,16 +52,16 @@ type NavItem struct {
 	Group   string // "work" | "setup" | "bottom"
 }
 
-// DefaultNavItems lists VibeValley's primary workbench destinations matching the live Papertrails rail.
+// DefaultNavItems lists VibeValley's primary workbench destinations matching apps/mac/ui/app/places.ts.
 var DefaultNavItems = []NavItem{
 	{Route: RouteChannels, Path: "/channels", Icon: "chat", Label: "Channels", I18nKey: "web.base.place.chat.label", Group: "work"},
 	{Route: RouteBoard, Path: "/board", Icon: "issues", Label: "Board", I18nKey: "web.base.place.issues.label", Group: "work"},
-	{Route: RouteSessions, Path: "/sessions", Icon: "terminal", Label: "Sessions", I18nKey: "web.base.place.workspace.name", Group: "work"},
-	{Route: RouteMedia, Path: "/media", Icon: "video", Label: "Media", I18nKey: "web.base.place.video.label", Group: "work"},
-	{Route: RouteNotes, Path: "/notes", Icon: "notes", Label: "Notes", I18nKey: "web.base.place.content.label", Group: "work"},
+	{Route: RouteProjects, Path: "/projects", Icon: "terminal", Label: "Projects", I18nKey: "web.base.place.workspace.name", Group: "work"},
+	{Route: RouteVideo, Path: "/video", Icon: "video", Label: "Video", I18nKey: "web.base.place.video.label", Group: "work"},
+	{Route: RouteNotes, Path: "/notes", Icon: "media", Label: "Notes", I18nKey: "web.base.place.content.label", Group: "work"},
 	{Route: RouteFarm, Path: "/farm", Icon: "farm", Label: "Farm", I18nKey: "web.base.place.farm.label", Group: "work"},
-	{Route: RouteSettings, Path: "/settings/runtimes", Icon: "runtimes", Label: "Runtimes", I18nKey: "web.base.place.runtimes.label", Group: "setup"},
-	{Route: RouteSettings, Path: "/settings/agents", Icon: "agents", Label: "Teammates", I18nKey: "web.base.place.team.label", Group: "setup"},
+	{Route: RouteRuntimes, Path: "/runtimes", Icon: "runtimes", Label: "Runtimes", I18nKey: "web.base.place.runtimes.label", Group: "setup"},
+	{Route: RouteAgents, Path: "/agents", Icon: "agents", Label: "Teammates", I18nKey: "web.base.place.team.label", Group: "setup"},
 	{Route: RouteSettings, Path: "/settings", Icon: "settings", Label: "Settings", I18nKey: "web.base.place.settings.label", Group: "bottom"},
 }
 
@@ -256,33 +261,42 @@ func (s *Shell) Navigate(path string) {
 	}
 	s.mu.Lock()
 	switch {
+	case strings.HasPrefix(p, "/dashboard"):
+		s.Route = RouteDashboard
+		s.SubRoute = strings.TrimPrefix(p, "/dashboard")
 	case strings.HasPrefix(p, "/board"), strings.HasPrefix(p, "/issues"):
 		s.Route = RouteBoard
-		s.SubRoute = strings.TrimPrefix(p, "/board")
+		s.SubRoute = strings.TrimPrefix(strings.TrimPrefix(p, "/board"), "/issues")
+	case strings.HasPrefix(p, "/projects"), strings.HasPrefix(p, "/repos"), strings.HasPrefix(p, "/workspace"):
+		s.Route = RouteProjects
+		s.SubRoute = strings.TrimPrefix(strings.TrimPrefix(strings.TrimPrefix(p, "/projects"), "/repos"), "/workspace")
 	case strings.HasPrefix(p, "/sessions"), strings.HasPrefix(p, "/terminal"):
 		s.Route = RouteSessions
-		s.SubRoute = strings.TrimPrefix(p, "/sessions")
+		s.SubRoute = strings.TrimPrefix(strings.TrimPrefix(p, "/sessions"), "/terminal")
 	case strings.HasPrefix(p, "/channels"), strings.HasPrefix(p, "/chat"):
 		s.Route = RouteChannels
-		s.SubRoute = strings.TrimPrefix(p, "/channels")
-	case strings.HasPrefix(p, "/inbox"), strings.HasPrefix(p, "/dashboard"):
+		s.SubRoute = strings.TrimPrefix(strings.TrimPrefix(p, "/channels"), "/chat")
+	case strings.HasPrefix(p, "/inbox"):
 		s.Route = RouteInbox
-		s.SubRoute = strings.TrimPrefix(strings.TrimPrefix(p, "/inbox"), "/dashboard")
+		s.SubRoute = strings.TrimPrefix(p, "/inbox")
 	case strings.HasPrefix(p, "/notes"):
 		s.Route = RouteNotes
 		s.SubRoute = strings.TrimPrefix(p, "/notes")
+	case strings.HasPrefix(p, "/video"):
+		s.Route = RouteVideo
+		s.SubRoute = strings.TrimPrefix(p, "/video")
 	case strings.HasPrefix(p, "/media"), strings.HasPrefix(p, "/library"):
 		s.Route = RouteMedia
-		s.SubRoute = strings.TrimPrefix(p, "/media")
+		s.SubRoute = strings.TrimPrefix(strings.TrimPrefix(p, "/media"), "/library")
 	case strings.HasPrefix(p, "/farm"):
 		s.Route = RouteFarm
 		s.SubRoute = strings.TrimPrefix(p, "/farm")
 	case strings.HasPrefix(p, "/runtimes"):
-		s.Route = RouteSettings
-		s.SubRoute = "/runtimes"
+		s.Route = RouteRuntimes
+		s.SubRoute = strings.TrimPrefix(p, "/runtimes")
 	case strings.HasPrefix(p, "/agents"), strings.HasPrefix(p, "/team"):
-		s.Route = RouteSettings
-		s.SubRoute = "/agents"
+		s.Route = RouteAgents
+		s.SubRoute = strings.TrimPrefix(strings.TrimPrefix(p, "/agents"), "/team")
 	case strings.HasPrefix(p, "/settings"):
 		s.Route = RouteSettings
 		s.SubRoute = strings.TrimPrefix(p, "/settings")
@@ -333,13 +347,16 @@ func (s *Shell) ToggleCommandPalette() {
 // Commands builds the current command palette action catalog.
 func (s *Shell) Commands() []widgets.CommandItem {
 	items := []widgets.CommandItem{
+		{ID: "nav-dashboard", Title: "Go to Overview Dashboard", Category: "Navigate", Icon: "log", Shortcut: "Cmd+0", Action: func() { s.Navigate(string(RouteDashboard)) }},
 		{ID: "nav-board", Title: "Go to Board & Issues", Category: "Navigate", Icon: "issues", Shortcut: "Cmd+1", Action: func() { s.Navigate(string(RouteBoard)) }},
-		{ID: "nav-sessions", Title: "Go to Sessions & Terminal", Category: "Navigate", Icon: "terminal", Shortcut: "Cmd+2", Action: func() { s.Navigate(string(RouteSessions)) }},
+		{ID: "nav-projects", Title: "Go to Projects & Terminal", Category: "Navigate", Icon: "terminal", Shortcut: "Cmd+2", Action: func() { s.Navigate(string(RouteProjects)) }},
 		{ID: "nav-channels", Title: "Go to Channels & Chat", Category: "Navigate", Icon: "chat", Shortcut: "Cmd+3", Action: func() { s.Navigate(string(RouteChannels)) }},
 		{ID: "nav-inbox", Title: "Go to Inbox", Category: "Navigate", Icon: "inbox", Shortcut: "Cmd+4", Action: func() { s.Navigate(string(RouteInbox)) }},
-		{ID: "nav-notes", Title: "Go to Notes & Base", Category: "Navigate", Icon: "notes", Shortcut: "Cmd+5", Action: func() { s.Navigate(string(RouteNotes)) }},
-		{ID: "nav-media", Title: "Go to Media Library", Category: "Navigate", Icon: "media", Shortcut: "Cmd+6", Action: func() { s.Navigate(string(RouteMedia)) }},
+		{ID: "nav-notes", Title: "Go to Notes & Base", Category: "Navigate", Icon: "media", Shortcut: "Cmd+5", Action: func() { s.Navigate(string(RouteNotes)) }},
+		{ID: "nav-video", Title: "Go to Video & Dolly", Category: "Navigate", Icon: "video", Shortcut: "Cmd+6", Action: func() { s.Navigate(string(RouteVideo)) }},
 		{ID: "nav-farm", Title: "Go to Pixelcore Farm", Category: "Navigate", Icon: "farm", Shortcut: "Cmd+7", Action: func() { s.Navigate(string(RouteFarm)) }},
+		{ID: "nav-runtimes", Title: "Go to Runtimes", Category: "Navigate", Icon: "runtimes", Action: func() { s.Navigate(string(RouteRuntimes)) }},
+		{ID: "nav-agents", Title: "Go to Teammates", Category: "Navigate", Icon: "agents", Action: func() { s.Navigate(string(RouteAgents)) }},
 		{ID: "nav-settings", Title: "Open Settings", Category: "App", Icon: "settings", Shortcut: "Cmd+,", Action: func() { s.Navigate(string(RouteSettings)) }},
 		{ID: "toggle-theme", Title: "Toggle Light / Dark Theme", Category: "Appearance", Icon: "appearance", Action: func() { s.ToggleTheme() }},
 		{ID: "toggle-sidebar", Title: "Toggle Sidebar", Category: "View", Icon: "sidebar", Shortcut: "Cmd+B", Action: func() { s.SidebarOpen = !s.SidebarOpen; s.Bump() }},
@@ -387,8 +404,8 @@ func (s *Shell) View() {
 					s.renderRail(p, connStatus)
 				}
 
-				// Main content area sits directly beside the 68px Papertrails rail with NO
-				// redundant shell top bar — each view owns its own single clean 52px toolbar.
+				// Main content area sits directly beside the 76px Papertrails rail with NO
+				// redundant shell top bar — each view owns its own single clean 44px draggable header.
 				myui.Column().Style(
 					style.Grow(1),
 					style.MinWidth(0),
@@ -479,16 +496,20 @@ func (s *Shell) navItemActive(it NavItem) bool {
 	sub := s.SubRoute
 	s.mu.RUnlock()
 
-	if it.Path == "/settings/runtimes" {
-		return route == RouteSettings && strings.HasPrefix(sub, "/runtimes")
-	}
-	if it.Path == "/settings/agents" {
-		return route == RouteSettings && strings.HasPrefix(sub, "/agents")
-	}
-	if it.Route == RouteSettings {
+	switch it.Route {
+	case RouteProjects:
+		return route == RouteProjects || route == RouteSessions
+	case RouteVideo:
+		return route == RouteVideo || route == RouteMedia
+	case RouteRuntimes:
+		return route == RouteRuntimes || (route == RouteSettings && strings.HasPrefix(sub, "/runtimes"))
+	case RouteAgents:
+		return route == RouteAgents || (route == RouteSettings && strings.HasPrefix(sub, "/agents"))
+	case RouteSettings:
 		return route == RouteSettings && !strings.HasPrefix(sub, "/runtimes") && !strings.HasPrefix(sub, "/agents")
+	default:
+		return route == it.Route
 	}
-	return route == it.Route
 }
 
 func (s *Shell) navItemTitle(it NavItem) string {
@@ -507,25 +528,53 @@ func (s *Shell) renderRail(p components.Palette, connStatus bridge.ConnectionSta
 		unreadChat = int(summary.UnreadTotal)
 	}
 
+	topSpacer := float32(28)
+	if bar := myui.Current().TitleBar().Get(); bar.Bottom+4 > topSpacer {
+		topSpacer = bar.Bottom + 4
+	}
+
 	myui.Column().
 		Label("nav-rail").
 		Style(
-			style.Width(68),
+			style.Width(76),
 			style.NoShrink(true),
 			style.Height(style.Percent(100)),
-			style.PaddingY(10),
+			style.PaddingLeft(1),
 			style.Align(style.Center),
-			style.Justify(style.SpaceBetween),
 			style.Background(p.Rail),
 			style.BorderWidth(0, 1, 0, 0),
-			style.BorderColor(p.ShellBorder),
+			style.BorderColor(p.Line),
 		).
 		Children(func() {
-			// Top section: Hero owner avatar ("总览") + primary work & setup nav groups.
-			myui.Column().Style(style.Width(style.Percent(100)), style.Align(style.Center), style.Gap(2)).Children(func() {
-				s.renderRailHeroSlot(p, connStatus)
-				s.renderRailDivider(p)
+			// Top 28px (h-7) draggable window titlebar strip aligning with macOS traffic lights at (12, 11).
+			myui.Box().DragWindow().Style(
+				style.Height(topSpacer),
+				style.Width(style.Percent(100)),
+				style.NoShrink(true),
+			)
 
+			// Hero owner avatar slot ("总览") with pt-1 pb-2 matching apps/mac/ui/app/Shell.tsx:317.
+			myui.Column().Style(
+				style.Width(style.Percent(100)),
+				style.NoShrink(true),
+				style.PaddingTop(4),
+				style.PaddingBottom(8),
+				style.Align(style.Center),
+			).Children(func() {
+				s.renderRailHeroSlot(p, connStatus)
+			})
+
+			s.renderRailDivider(p, 0, 0)
+
+			// Primary work & setup navigation groups (py-2, gap-1 = 4px).
+			myui.Column().Style(
+				style.Grow(1),
+				style.MinHeight(0),
+				style.Width(style.Percent(100)),
+				style.PaddingY(8),
+				style.Gap(4),
+				style.Align(style.Center),
+			).Children(func() {
 				for _, item := range DefaultNavItems {
 					if item.Group != "work" {
 						continue
@@ -540,7 +589,7 @@ func (s *Shell) renderRail(p components.Palette, connStatus bridge.ConnectionSta
 					s.renderRailNavSlot(it, badge, p)
 				}
 
-				s.renderRailDivider(p)
+				s.renderRailDivider(p, 4, 4)
 
 				for _, item := range DefaultNavItems {
 					if item.Group != "setup" {
@@ -559,48 +608,43 @@ func (s *Shell) renderRail(p components.Palette, connStatus bridge.ConnectionSta
 				}
 			})
 
-			// Bottom pinned section: Settings + compact Voice & Theme controls.
-			myui.Column().Style(style.Width(style.Percent(100)), style.Align(style.Center), style.Gap(4)).Children(func() {
-				s.renderRailDivider(p)
+			// Bottom pinned section: divider + Settings slot (pt-2 pb-3, gap-1 matching Shell.tsx:379).
+			myui.Column().Style(
+				style.Width(style.Percent(100)),
+				style.NoShrink(true),
+				style.PaddingTop(8),
+				style.PaddingBottom(12),
+				style.Gap(4),
+				style.Align(style.Center),
+			).Children(func() {
+				s.renderRailDivider(p, 0, 4)
 				for _, item := range DefaultNavItems {
 					if item.Group == "bottom" {
 						s.renderRailNavSlot(item, 0, p)
 					}
 				}
-				myui.Row().Style(style.Gap(4), style.PaddingTop(2), style.Align(style.Center), style.Justify(style.Center)).Children(func() {
-					voiceActive := s.Voice.Snapshot().Active
-					s.renderRailMiniButton("call", "Voice Call", voiceActive, p, func() {
-						if voiceActive {
-							s.Voice.StopCall()
-						} else {
-							s.Voice.StartCall("live")
-						}
-						s.Bump()
-					})
-					themeIcon := "themeDark"
-					if p.Dark {
-						themeIcon = "themeLight"
-					}
-					s.renderRailMiniButton(themeIcon, "Toggle theme", false, p, func() {
-						s.ToggleTheme()
-					})
-				})
 			})
 		})
 }
 
-func (s *Shell) renderRailDivider(p components.Palette) {
-	myui.Box().Style(
+func (s *Shell) renderRailDivider(p components.Palette, marginTop, marginBottom float32) {
+	attrs := []style.Attr{
 		style.Height(1),
 		style.Width(32),
-		style.MarginY(4),
 		style.NoShrink(true),
-		style.Background(p.Line),
-	)
+		style.Background(p.OnRail.Alpha(0.10)),
+	}
+	if marginTop > 0 {
+		attrs = append(attrs, style.MarginTop(marginTop))
+	}
+	if marginBottom > 0 {
+		attrs = append(attrs, style.MarginBottom(marginBottom))
+	}
+	myui.Box().Style(attrs...)
 }
 
 func (s *Shell) renderRailHeroSlot(p components.Palette, connStatus bridge.ConnectionStatus) {
-	active := s.Route == RouteInbox
+	active := s.Route == RouteDashboard || s.Route == RouteInbox
 	title := s.Tr("web.base.place.dashboard.label")
 	if title == "" || title == "web.base.place.dashboard.label" {
 		title = s.L("总览", "Overview")
@@ -608,21 +652,20 @@ func (s *Shell) renderRailHeroSlot(p components.Palette, connStatus bridge.Conne
 
 	attrs := []style.Attr{
 		style.Direction(style.Vertical),
-		style.Width(56),
-		style.Height(56),
+		style.Width(64),
+		style.Height(64),
+		style.PaddingX(2),
 		style.NoShrink(true),
 		style.Align(style.Center),
 		style.Justify(style.Center),
-		style.Gap(3),
+		style.Gap(2),
 		style.Radius(components.DefaultRadii.LG),
 		style.Cursor(style.CursorPointer),
 	}
-	textColor := p.OnRail.Alpha(0.72)
-	textWeight := style.Weight(500)
+	textColor := p.OnRail.Alpha(0.65)
 	if active {
 		attrs = append(attrs, style.Background(p.RailActive))
 		textColor = p.OnRail
-		textWeight = style.Weight(600)
 	} else {
 		attrs = append(attrs, style.Hover(style.Background(p.Hover)))
 	}
@@ -631,35 +674,35 @@ func (s *Shell) renderRailHeroSlot(p components.Palette, connStatus bridge.Conne
 	if connStatus == bridge.ConnFailed {
 		dotColor = p.Berry
 	} else if connStatus == bridge.ConnReconnecting || connStatus == bridge.ConnBooting {
-		dotColor = p.Idle
+		dotColor = p.Faint
 	}
 
 	myui.ButtonBase().
-		Label("Inbox").
+		Label("Dashboard").
 		Tooltip(title).
 		Style(attrs...).
-		OnClick(func() { s.Navigate(string(RouteInbox)) }).
+		OnClick(func() { s.Navigate(string(RouteDashboard)) }).
 		Children(func() {
 			if active {
 				myui.Box().Style(
 					style.Position(style.Absolute),
 					style.Left(0),
-					style.Top(18),
-					style.Width(2.5),
-					style.Height(20),
-					style.Radius(2),
+					style.Top(24),
+					style.Width(2),
+					style.Height(16),
+					style.Radius(1),
 					style.Background(p.Accent),
 				)
 			}
-			myui.Box().Style(style.Width(34), style.Height(34), style.NoShrink(true)).Children(func() {
-				components.AgentAvatar("owner", "owner", 34, p)
+			myui.Box().Style(style.Width(40), style.Height(40), style.NoShrink(true)).Children(func() {
+				components.AgentAvatar("owner", "owner", 40, p)
 				myui.Box().Style(
 					style.Position(style.Absolute),
-					style.Right(-1),
-					style.Bottom(-1),
-					style.Width(10),
-					style.Height(10),
-					style.Radius(5),
+					style.Right(-2),
+					style.Bottom(-2),
+					style.Width(12),
+					style.Height(12),
+					style.Radius(6),
 					style.Background(dotColor),
 					style.BorderWidth(2),
 					style.BorderColor(p.Rail),
@@ -667,8 +710,8 @@ func (s *Shell) renderRailHeroSlot(p components.Palette, connStatus bridge.Conne
 			})
 			myui.Text(title).Style(
 				style.Font(components.DefaultTypography.Sans),
-				style.FontSize(10.5),
-				style.FontWeight(textWeight),
+				style.FontSize(components.DefaultTypography.Size2XS.Size),
+				style.FontWeight(500),
 				style.TextColor(textColor),
 				style.NoWrap(true),
 			)
@@ -685,23 +728,22 @@ func (s *Shell) renderRailNavSlot(it NavItem, badge int, p components.Palette) {
 
 	attrs := []style.Attr{
 		style.Direction(style.Vertical),
-		style.Width(56),
-		style.Height(46),
+		style.Width(64),
+		style.Height(50),
+		style.PaddingX(2),
 		style.NoShrink(true),
 		style.Align(style.Center),
 		style.Justify(style.Center),
-		style.Gap(3),
+		style.Gap(2),
 		style.Radius(components.DefaultRadii.LG),
 		style.Cursor(style.CursorPointer),
 	}
-	iconColor := p.OnRail.Alpha(0.62)
-	textColor := p.OnRail.Alpha(0.68)
-	textWeight := style.Weight(500)
+	iconColor := p.OnRail.Alpha(0.65)
+	textColor := p.OnRail.Alpha(0.65)
 	if active {
 		attrs = append(attrs, style.Background(p.RailActive))
 		iconColor = p.OnRail
 		textColor = p.OnRail
-		textWeight = style.Weight(600)
 	} else {
 		attrs = append(attrs, style.Hover(style.Background(p.Hover)))
 	}
@@ -716,18 +758,18 @@ func (s *Shell) renderRailNavSlot(it NavItem, badge int, p components.Palette) {
 				myui.Box().Style(
 					style.Position(style.Absolute),
 					style.Left(0),
-					style.Top(14),
-					style.Width(2.5),
-					style.Height(18),
-					style.Radius(2),
+					style.Top(17),
+					style.Width(2),
+					style.Height(16),
+					style.Radius(1),
 					style.Background(p.Accent),
 				)
 			}
-			components.Icon(it.Icon, 20, iconColor)
+			components.Icon(it.Icon, 24, iconColor)
 			myui.Text(title).Style(
 				style.Font(components.DefaultTypography.Sans),
-				style.FontSize(10.5),
-				style.FontWeight(textWeight),
+				style.FontSize(components.DefaultTypography.Size2XS.Size),
+				style.FontWeight(500),
 				style.TextColor(textColor),
 				style.NoWrap(true),
 			)
@@ -738,10 +780,10 @@ func (s *Shell) renderRailNavSlot(it NavItem, badge int, p components.Palette) {
 				}
 				myui.Box().Style(
 					style.Position(style.Absolute),
-					style.Top(3),
+					style.Top(2),
 					style.Right(4),
-					style.Height(15),
-					style.MinWidth(15),
+					style.Height(16),
+					style.MinWidth(16),
 					style.PaddingX(4),
 					style.Radius(8),
 					style.Align(style.Center),
@@ -752,39 +794,13 @@ func (s *Shell) renderRailNavSlot(it NavItem, badge int, p components.Palette) {
 				).Children(func() {
 					myui.Text(badgeText).Style(
 						style.Font(components.DefaultTypography.Sans),
-						style.FontSize(9.5),
-						style.FontWeight(700),
+						style.FontSize(components.DefaultTypography.Size2XS.Size),
+						style.FontWeight(600),
 						style.TextColor(p.BarkDark),
 						style.NoWrap(true),
 					)
 				})
 			}
-		})
-}
-
-func (s *Shell) renderRailMiniButton(iconName, label string, active bool, p components.Palette, onClick func()) {
-	attrs := []style.Attr{
-		style.Width(24),
-		style.Height(24),
-		style.NoShrink(true),
-		style.Align(style.Center),
-		style.Justify(style.Center),
-		style.Radius(components.DefaultRadii.MD),
-		style.Cursor(style.CursorPointer),
-		style.Hover(style.Background(p.Hover)),
-	}
-	fg := p.OnRail.Alpha(0.55)
-	if active {
-		attrs = append(attrs, style.Background(p.RailActive))
-		fg = p.Accent
-	}
-	myui.ButtonBase().
-		Label(label).
-		Tooltip(label).
-		Style(attrs...).
-		OnClick(onClick).
-		Children(func() {
-			components.Icon(iconName, 13.5, fg)
 		})
 }
 
@@ -801,20 +817,24 @@ func (s *Shell) renderDefaultPlaceholder(p components.Palette) {
 
 func routeDisplayName(r RouteID) string {
 	switch r {
+	case RouteDashboard, RouteInbox:
+		return "总览"
 	case RouteBoard:
 		return "工单"
-	case RouteSessions:
+	case RouteProjects, RouteSessions:
 		return "项目"
 	case RouteChannels:
 		return "频道"
-	case RouteInbox:
-		return "总览"
 	case RouteNotes:
 		return "笔记"
-	case RouteMedia:
-		return "媒体"
+	case RouteVideo, RouteMedia:
+		return "视频"
 	case RouteFarm:
 		return "农场"
+	case RouteRuntimes:
+		return "环境"
+	case RouteAgents:
+		return "队友"
 	case RouteSettings:
 		return "设置"
 	case RouteDevTools:

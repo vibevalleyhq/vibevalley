@@ -239,22 +239,16 @@ func AvatarFromBitmap(bmp *myui.Bitmap, size float32, p Palette) myui.Element {
 	if size <= 0 {
 		size = 24
 	}
-	borderCol := p.ShellBorder
-	if p.Dark {
-		borderCol = p.LineStrong
-	}
-	bg := p.PaperCream
-	if bg.A == 0 {
-		bg = p.Side
-	}
+	borderCol := p.Line
+	bg := p.Side
 	return myui.Box().Style(
 		style.Width(size),
 		style.Height(size),
 		style.NoShrink(true),
 	).Draw(func(pt *myui.Painter, r myui.Rect) {
-		rad := min(r.W, r.H) * 0.24
-		if rad < 3 {
-			rad = 3
+		rad := DefaultRadii.SM
+		if min(r.W, r.H) >= 32 {
+			rad = DefaultRadii.MD
 		}
 		pt.Clip(r, rad, func() {
 			pt.Fill(r, bg, rad)
@@ -290,10 +284,7 @@ func AgentAvatar(name, role string, size float32, p Palette) myui.Element {
 	}
 	kind := resolveArchetype(name, role)
 	c := archetypePalettes[kind]
-	borderCol := p.ShellBorder
-	if p.Dark {
-		borderCol = p.LineStrong
-	}
+	borderCol := p.Line
 
 	return myui.Box().Style(
 		style.Width(size),
@@ -301,9 +292,9 @@ func AgentAvatar(name, role string, size float32, p Palette) myui.Element {
 		style.NoShrink(true),
 	).Draw(func(pt *myui.Painter, r myui.Rect) {
 		// Soft cardstock rounded square matching Papertrails Face.tsx (rounded-sm/md).
-		rad := min(r.W, r.H) * 0.24
-		if rad < 3 {
-			rad = 3
+		rad := DefaultRadii.SM
+		if min(r.W, r.H) >= 32 {
+			rad = DefaultRadii.MD
 		}
 		pt.Clip(r, rad, func() {
 			// Warm cardstock backdrop.
@@ -459,7 +450,7 @@ func AgentPill(code, name, role string, p Palette) myui.Element {
 				myui.Text(code).Style(
 					style.Font(DefaultTypography.Mono),
 					style.FontSize(10),
-					style.FontWeight(600),
+					style.FontWeight(500),
 					style.TextColor(p.InfoInk),
 					style.NoWrap(true),
 				)
@@ -469,7 +460,7 @@ func AgentPill(code, name, role string, p Palette) myui.Element {
 			myui.Text(name).Style(
 				style.Font(DefaultTypography.Sans),
 				style.FontSize(11.5),
-				style.FontWeight(500),
+				style.FontWeight(400),
 				style.TextColor(p.Muted),
 				style.NoWrap(true),
 			)

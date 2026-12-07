@@ -22,9 +22,14 @@ import (
 type RouteRenderer func(w *Workbench, s *shell.Shell)
 
 var (
-	extRendererMu sync.RWMutex
-	notesRenderer RouteRenderer
-	mediaRenderer RouteRenderer
+	extRendererMu     sync.RWMutex
+	notesRenderer     RouteRenderer
+	mediaRenderer     RouteRenderer
+	dashboardRenderer RouteRenderer
+	projectsRenderer  RouteRenderer
+	videoRenderer     RouteRenderer
+	runtimesRenderer  RouteRenderer
+	agentsRenderer    RouteRenderer
 )
 
 // RegisterNotesView registers the Notes / PageTree / CRDT BlockEditor / Base / Whiteboard route renderer.
@@ -38,6 +43,41 @@ func RegisterNotesView(fn RouteRenderer) {
 func RegisterMediaView(fn RouteRenderer) {
 	extRendererMu.Lock()
 	mediaRenderer = fn
+	extRendererMu.Unlock()
+}
+
+// RegisterDashboardView registers the Dashboard (/dashboard) route renderer.
+func RegisterDashboardView(fn RouteRenderer) {
+	extRendererMu.Lock()
+	dashboardRenderer = fn
+	extRendererMu.Unlock()
+}
+
+// RegisterProjectsView registers the Projects 2-pane workspace (/projects) route renderer.
+func RegisterProjectsView(fn RouteRenderer) {
+	extRendererMu.Lock()
+	projectsRenderer = fn
+	extRendererMu.Unlock()
+}
+
+// RegisterVideoView registers the Dolly Video Workbench (/video) route renderer.
+func RegisterVideoView(fn RouteRenderer) {
+	extRendererMu.Lock()
+	videoRenderer = fn
+	extRendererMu.Unlock()
+}
+
+// RegisterRuntimesView registers the Runtimes (/runtimes) route renderer.
+func RegisterRuntimesView(fn RouteRenderer) {
+	extRendererMu.Lock()
+	runtimesRenderer = fn
+	extRendererMu.Unlock()
+}
+
+// RegisterAgentsView registers the Agents / Teammates (/agents) route renderer.
+func RegisterAgentsView(fn RouteRenderer) {
+	extRendererMu.Lock()
+	agentsRenderer = fn
 	extRendererMu.Unlock()
 }
 
@@ -221,8 +261,12 @@ func (w *Workbench) Bind(s *shell.Shell) {
 // RenderRoute dispatches the active shell.RouteID to its pure-Go mygo/ui view.
 func (w *Workbench) RenderRoute(s *shell.Shell) {
 	switch s.Route {
+	case shell.RouteDashboard:
+		w.dispatchDashboard(s)
 	case shell.RouteBoard:
 		w.renderBoardView(s)
+	case shell.RouteProjects:
+		w.dispatchProjects(s)
 	case shell.RouteSessions:
 		w.renderSessionsView(s)
 	case shell.RouteChannels:
@@ -231,10 +275,16 @@ func (w *Workbench) RenderRoute(s *shell.Shell) {
 		w.renderInboxView(s)
 	case shell.RouteNotes:
 		w.dispatchNotes(s)
+	case shell.RouteVideo:
+		w.dispatchVideo(s)
 	case shell.RouteMedia:
 		w.dispatchMedia(s)
 	case shell.RouteFarm:
 		w.renderFarmView(s)
+	case shell.RouteRuntimes:
+		w.dispatchRuntimes(s)
+	case shell.RouteAgents:
+		w.dispatchAgents(s)
 	case shell.RouteSettings:
 		w.renderSettingsView(s)
 	case shell.RouteDevTools:
@@ -242,6 +292,61 @@ func (w *Workbench) RenderRoute(s *shell.Shell) {
 	default:
 		w.renderBoardView(s)
 	}
+}
+
+func (w *Workbench) dispatchDashboard(s *shell.Shell) {
+	extRendererMu.RLock()
+	fn := dashboardRenderer
+	extRendererMu.RUnlock()
+	if fn != nil {
+		fn(w, s)
+		return
+	}
+	w.renderInboxView(s)
+}
+
+func (w *Workbench) dispatchProjects(s *shell.Shell) {
+	extRendererMu.RLock()
+	fn := projectsRenderer
+	extRendererMu.RUnlock()
+	if fn != nil {
+		fn(w, s)
+		return
+	}
+	w.renderSessionsView(s)
+}
+
+func (w *Workbench) dispatchVideo(s *shell.Shell) {
+	extRendererMu.RLock()
+	fn := videoRenderer
+	extRendererMu.RUnlock()
+	if fn != nil {
+		fn(w, s)
+		return
+	}
+	w.dispatchMedia(s)
+}
+
+func (w *Workbench) dispatchRuntimes(s *shell.Shell) {
+	extRendererMu.RLock()
+	fn := runtimesRenderer
+	extRendererMu.RUnlock()
+	if fn != nil {
+		fn(w, s)
+		return
+	}
+	w.renderSettingsView(s)
+}
+
+func (w *Workbench) dispatchAgents(s *shell.Shell) {
+	extRendererMu.RLock()
+	fn := agentsRenderer
+	extRendererMu.RUnlock()
+	if fn != nil {
+		fn(w, s)
+		return
+	}
+	w.renderSettingsView(s)
 }
 
 func (w *Workbench) dispatchNotes(s *shell.Shell) {
@@ -336,15 +441,15 @@ func renderPlaceholderRoute(s *shell.Shell, title, icon, subtitle string) {
 		})
 }
 
-// viewHeader renders a single Papertrails 52px toolbar shared across auxiliary workbench routes.
+// viewHeader renders a single Papertrails 44px toolbar shared across auxiliary workbench routes.
 func viewHeader(p components.Palette, icon, title, subtitle string, right func()) {
 	components.Toolbar(p, func() {
 		if icon != "" {
-			components.Icon(icon, 15, p.Muted)
+			components.Icon(icon, 14, p.Muted)
 		}
 		myui.Text(title).Style(
 			style.Font(components.DefaultTypography.Sans),
-			style.FontSize(14),
+			style.FontSize(13),
 			style.FontWeight(600),
 			style.TextColor(p.Ink),
 			style.NoWrap(true),
@@ -370,19 +475,15 @@ type labeledSegment struct {
 }
 
 func segmentedTabs(options []labeledSegment, activeID string, block bool, onChange func(id string), p components.Palette) myui.Element {
-	trackBg := p.Track
-	if trackBg.A == 0 {
-		trackBg = p.Side
-	}
 	outerAttrs := []style.Attr{
-		style.Height(30),
+		style.Height(28),
 		style.Padding(2),
 		style.Gap(2),
 		style.Align(style.Center),
-		style.Radius(components.DefaultRadii.LG),
-		style.Background(trackBg),
+		style.Radius(components.DefaultRadii.MD),
+		style.Background(p.Side),
 		style.BorderWidth(1),
-		style.BorderColor(p.ShellBorder.Alpha(0.85)),
+		style.BorderColor(p.Line),
 	}
 	if block {
 		outerAttrs = append(outerAttrs, style.Width(style.Percent(100)))
@@ -395,12 +496,12 @@ func segmentedTabs(options []labeledSegment, activeID string, block bool, onChan
 			active := o.ID == activeID
 			itemAttrs := []style.Attr{
 				style.Direction(style.Horizontal),
-				style.Height(24),
+				style.Height(22),
 				style.PaddingX(10),
-				style.Gap(4),
+				style.Gap(6),
 				style.Align(style.Center),
 				style.Justify(style.Center),
-				style.Radius(components.DefaultRadii.MD),
+				style.Radius(components.DefaultRadii.SM),
 				style.Cursor(style.CursorPointer),
 			}
 			if block {
@@ -409,14 +510,12 @@ func segmentedTabs(options []labeledSegment, activeID string, block bool, onChan
 				itemAttrs = append(itemAttrs, style.NoShrink(true))
 			}
 			fg := p.Muted
-			weight := style.Weight(500)
 			if active {
 				fg = p.Ink
-				weight = style.Weight(600)
 				itemAttrs = append(itemAttrs,
 					style.Background(p.Elevated),
 					style.BorderWidth(1),
-					style.BorderColor(p.ShellBorder),
+					style.BorderColor(p.Line),
 					style.Shadow(style.BoxShadow{X: 0, Y: 1, Blur: 2, Color: p.Raise}),
 				)
 			} else {
@@ -436,20 +535,20 @@ func segmentedTabs(options []labeledSegment, activeID string, block bool, onChan
 			}
 			btn.Children(func() {
 				if o.Icon != "" {
-					components.Icon(o.Icon, 12.5, fg)
+					components.Icon(o.Icon, 12, fg)
 				}
 				myui.Text(o.Display).Style(
 					style.Font(components.DefaultTypography.Sans),
-					style.FontSize(components.DefaultTypography.SizeXS.Size),
-					style.FontWeight(weight),
+					style.FontSize(12),
+					style.FontWeight(500),
 					style.TextColor(fg),
 					style.NoWrap(true),
 				)
 				if o.Count > 0 {
 					myui.Text(fmt.Sprintf("%d", o.Count)).Style(
 						style.Font(components.DefaultTypography.Sans),
-						style.FontSize(10.5),
-						style.FontWeight(500),
+						style.FontSize(11),
+						style.FontWeight(400),
 						style.TextColor(p.Faint),
 						style.NoWrap(true),
 					)
@@ -552,19 +651,19 @@ func softChip(text string, bg, border, fg style.Color, iconName string, iconColo
 		style.Radius(components.DefaultRadii.SM),
 		style.Background(bg),
 		style.PaddingX(6),
-		style.PaddingY(2),
+		style.PaddingY(1),
 	}
 	if border.A > 0 {
 		attrs = append(attrs, style.BorderWidth(1), style.BorderColor(border))
 	}
 	return myui.Row().Style(attrs...).Children(func() {
 		if iconName != "" {
-			components.Icon(iconName, 10.5, iconColor)
+			components.Icon(iconName, 10, iconColor)
 		}
 		myui.Text(text).Style(
 			style.Font(components.DefaultTypography.Sans),
-			style.FontSize(10.5),
-			style.FontWeight(500),
+			style.FontSize(11),
+			style.FontWeight(400),
 			style.TextColor(fg),
 			style.NoWrap(true),
 		)
@@ -577,13 +676,13 @@ func countPill(n int, p components.Palette) myui.Element {
 		style.Radius(999),
 		style.Background(p.Hover),
 		style.PaddingX(6),
-		style.PaddingY(1),
+		style.PaddingY(1.5),
 		style.Align(style.Center),
 		style.Justify(style.Center),
 	).Children(func() {
 		myui.Text(fmt.Sprintf("%d", n)).Style(
 			style.Font(components.DefaultTypography.Sans),
-			style.FontSize(10.5),
+			style.FontSize(11),
 			style.FontWeight(500),
 			style.TextColor(p.Muted),
 			style.NoWrap(true),

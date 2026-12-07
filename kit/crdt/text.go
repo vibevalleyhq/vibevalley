@@ -916,8 +916,9 @@ type shallowTextSpan struct {
 	hasRightOrg bool
 }
 
-// exportShallowSpans exports spans in parent-before-child BFS order so they can
-// be re-integrated directly into a fresh TextCRDT with exact structure & IDs.
+// exportShallowSpans exports spans in topological (parent & rightOrigin before
+// dependent) order so they can be re-integrated directly into a fresh TextCRDT
+// with exact FugueMax sibling order & IDs.
 func (t *TextCRDT) exportShallowSpans() []shallowTextSpan {
 	var out []shallowTextSpan
 	queue := make([]*textSpan, 0, len(t.root.leftChildren)+len(t.root.rightChildren))
@@ -939,11 +940,120 @@ func (t *TextCRDT) exportShallowSpans() []shallowTextSpan {
 		queue = append(queue, s.leftChildren...)
 		queue = append(queue, s.rightChildren...)
 	}
-	return out
+	return topoSortShallowSpans(out)
+}
+
+// topoSortShallowSpans orders spans so that every span's parent AND rightOrigin
+// (when present in spans) appear before it. In FugueMax both parent and
+// rightOrigin strictly predate span creation, so the dependency graph is a DAG.
+func topoSortShallowSpans(spans []shallowTextSpan) []shallowTextSpan {
+	n := len(spans)
+	if n <= 1 {
+		return spans
+	}
+
+	type peerEntry struct {
+		start Counter
+		end   Counter
+		idx   int
+	}
+	byPeer := make(map[PeerID][]peerEntry)
+	for i, sp := range spans {
+		byPeer[sp.id.Peer] = append(byPeer[sp.id.Peer], peerEntry{
+			start: sp.id.Counter,
+			end:   sp.id.Counter + Counter(len(sp.runes)),
+			idx:   i,
+		})
+	}
+	for p := range byPeer {
+		slices.SortFunc(byPeer[p], func(a, b peerEntry) int {
+			if a.start < b.start {
+				return -1
+			}
+			if a.start > b.start {
+				return 1
+			}
+			return 0
+		})
+	}
+
+	findSpan := func(id OpID) int {
+		entries := byPeer[id.Peer]
+		if len(entries) == 0 {
+			return -1
+		}
+		lo, hi := 0, len(entries)
+		for lo < hi {
+			mid := int(uint(lo+hi) >> 1)
+			if entries[mid].start <= id.Counter {
+				lo = mid + 1
+			} else {
+				hi = mid
+			}
+		}
+		k := lo - 1
+		if k < 0 {
+			return -1
+		}
+		if id.Counter < entries[k].end {
+			return entries[k].idx
+		}
+		return -1
+	}
+
+	inDeg := make([]int, n)
+	dependents := make([][]int, n)
+	for i, sp := range spans {
+		pIdx := -1
+		if sp.hasParent {
+			pIdx = findSpan(sp.parent)
+			if pIdx >= 0 && pIdx != i {
+				inDeg[i]++
+				dependents[pIdx] = append(dependents[pIdx], i)
+			}
+		}
+		if sp.hasRightOrg {
+			rIdx := findSpan(sp.rightOrigin)
+			if rIdx >= 0 && rIdx != i && rIdx != pIdx {
+				inDeg[i]++
+				dependents[rIdx] = append(dependents[rIdx], i)
+			}
+		}
+	}
+
+	ready := make([]int, 0, n)
+	for i := range n {
+		if inDeg[i] == 0 {
+			ready = append(ready, i)
+		}
+	}
+
+	ordered := make([]shallowTextSpan, 0, n)
+	emitted := make([]bool, n)
+	for head := 0; head < len(ready); head++ {
+		u := ready[head]
+		emitted[u] = true
+		ordered = append(ordered, spans[u])
+		for _, v := range dependents[u] {
+			inDeg[v]--
+			if inDeg[v] == 0 {
+				ready = append(ready, v)
+			}
+		}
+	}
+	if len(ordered) < n {
+		for i := range n {
+			if !emitted[i] {
+				ordered = append(ordered, spans[i])
+			}
+		}
+	}
+	return ordered
 }
 
 func (t *TextCRDT) importShallowSpans(spans []shallowTextSpan) {
-	for _, sp := range spans {
+	ordered := topoSortShallowSpans(spans)
+	for _, sp := range ordered {
 		t.ApplyInsert(TextInsertOp{
 			ID:          sp.id,
 			Runes:       sp.runes,

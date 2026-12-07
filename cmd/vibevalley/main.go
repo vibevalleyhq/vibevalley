@@ -5,19 +5,25 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"flag"
 	"fmt"
 	"image"
+	"image/draw"
+	"image/png"
 	"log/slog"
 	"os"
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/egoist/mygo"
+	myui "github.com/egoist/mygo/ui"
+	"vibevalley.dev/vibevalley/assets"
 	"vibevalley.dev/vibevalley/internal/cli"
 	"vibevalley.dev/vibevalley/internal/desktop/bridge"
 	"vibevalley.dev/vibevalley/internal/desktop/platform"
@@ -32,6 +38,7 @@ import (
 // DesktopOptions configures a desktop workbench session.
 type DesktopOptions struct {
 	HomeDir        string
+	Channel        string
 	RemoteURL      string
 	RemoteToken    string
 	InitialRoute   string
@@ -48,17 +55,18 @@ type DesktopOptions struct {
 
 // DesktopApp holds the wired native desktop workbench and embedded server lifecycle components.
 type DesktopApp struct {
-	Host      *platform.Host
-	Bridge    *bridge.Bridge
-	Shell     *shell.Shell
-	Workbench *views.Workbench
-	ServerApp *server.App
-	Listener  *gateway.Listener
-	Announced *env.Announced
-	ServerURL string
-	VDPGate   *vdp.Gate
-	VDPAddr   string
-	Menu      *mygo.Menu
+	Host       *platform.Host
+	Bridge     *bridge.Bridge
+	Shell      *shell.Shell
+	Workbench  *views.Workbench
+	ServerApp  *server.App
+	Listener   *gateway.Listener
+	Announced  *env.Announced
+	ServerURL  string
+	VDPGate    *vdp.Gate
+	VDPAddr    string
+	Menu       *mygo.Menu
+	MainWindow atomic.Pointer[mygo.Window]
 
 	closeOnce sync.Once
 }
@@ -112,10 +120,20 @@ func run(ctx context.Context, args []string, cliOpts cli.RunOptions) int {
 		return cli.Run(ctx, args, cliOpts)
 	}
 
+	bootStart := time.Now()
 	opts, parseErr := parseDesktopFlags(args)
 	if parseErr != nil {
 		slog.Error("invalid desktop flags", "err", parseErr)
 		return cli.ExitUsage
+	}
+
+	// Disable CoreGraphics font-smoothing stroke dilation (10–22% heavier ink)
+	// before MyGo/CoreText initializes, preserving any explicit user preference.
+	platform.DisableDefaultFontSmoothing()
+
+	ch := opts.Channel
+	if ch == "" {
+		ch = env.CurrentChannel().AsStr()
 	}
 
 	app, err := bootDesktopApp(ctx, opts)
@@ -125,23 +143,75 @@ func run(ctx context.Context, args []string, cliOpts cli.RunOptions) int {
 	}
 	defer app.Close(ctx)
 
+	slog.Info("vibevalley.desktop.boot",
+		"channel", ch,
+		"desktop_boot_ms", time.Since(bootStart).Milliseconds(),
+		"server_url", app.ServerURL,
+		"vdp_addr", app.VDPAddr,
+	)
+
 	mygo.App.OnReady(func() {
 		platform.SetAppRunning(true)
+		if iconErr := platform.SetAppIcon(assets.BrandAppIconPNG(ch)); iconErr != nil {
+			slog.Warn("set dock app icon failed", "channel", ch, "err", iconErr)
+		}
+
+		winTitle := platform.ChannelWindowTitle(ch)
 		cfg := platform.DefaultWindowConfig(app.Shell.View)
+		cfg.Title = winTitle
 		cfg.OnClose = func() {
+			app.MainWindow.Store(nil)
 			platform.SetAppRunning(false)
 			app.Close(ctx)
 			mygo.App.Quit()
 		}
 		win := app.Host.OpenMainWindow(cfg)
+		app.MainWindow.Store(win)
 		if win != nil && app.Menu != nil {
 			win.SetMenu(app.Menu)
 		}
-		if app.Shell.Island != nil && app.Shell.Island.Backend() == platform.IslandBackendMyGoFlyout {
+
+		trayMenu := platform.BuildTrayMenu(
+			ch,
+			func() {
+				if w := app.MainWindow.Load(); w != nil && !w.IsDestroyed() {
+					w.Show()
+					w.Focus()
+				}
+				mygo.App.Focus()
+			},
+			func() {
+				app.Shell.Navigate(string(shell.RouteFarm))
+				if w := app.MainWindow.Load(); w != nil && !w.IsDestroyed() {
+					w.Show()
+					w.Focus()
+				}
+				mygo.App.Focus()
+			},
+			func() {
+				app.MainWindow.Store(nil)
+				platform.SetAppRunning(false)
+				app.Close(ctx)
+				mygo.App.Quit()
+			},
+		)
+		if trayErr := app.Host.SetupBrandTray(ch, "", winTitle, assets.BrandTrayPNG(ch), trayMenu); trayErr != nil {
+			slog.Warn("setup brand tray failed", "channel", ch, "err", trayErr)
+		}
+
+		if os.Getenv("VIBEVALLEY_NO_ISLAND") != "1" &&
+			app.Shell.Island != nil &&
+			app.Shell.Island.Backend() == platform.IslandBackendMyGoFlyout {
 			app.Host.OpenIslandFlyout(func() {
 				app.Shell.Island.RenderMyGoFlyout(time.Now().UnixMilli(), float64(time.Now().UnixMilli())/1000.0)
 			})
 		}
+
+		slog.Info("vibevalley.desktop.ready",
+			"channel", ch,
+			"title", winTitle,
+			"window_ready_ms", time.Since(bootStart).Milliseconds(),
+		)
 	})
 	mygo.App.Run()
 	return cli.ExitOK
@@ -155,6 +225,7 @@ func shouldRouteToCLI(args []string) bool {
 	first := args[0]
 	desktopFlags := map[string]bool{
 		"--desktop":      true,
+		"--channel":      true,
 		"--remote-url":   true,
 		"--remote-token": true,
 		"--route":        true,
@@ -183,6 +254,7 @@ func parseDesktopFlags(args []string) (DesktopOptions, error) {
 	var serverPortStr string
 
 	fs.BoolVar(&desktopDummy, "desktop", false, "Launch the native desktop workbench")
+	fs.StringVar(&opts.Channel, "channel", "", "Override release channel (dev, alpha, beta, release)")
 	fs.StringVar(&opts.HomeDir, "home", "", "Override VibeValley home directory")
 	fs.StringVar(&opts.RemoteURL, "remote-url", "", "Connect to a remote VibeValley HTTP/SSE server")
 	fs.StringVar(&opts.RemoteToken, "remote-token", "", "Bearer token for remote server authentication")
@@ -194,6 +266,16 @@ func parseDesktopFlags(args []string) (DesktopOptions, error) {
 
 	if err := fs.Parse(args); err != nil {
 		return DesktopOptions{}, err
+	}
+	if strings.TrimSpace(opts.Channel) != "" {
+		parsed, ok := env.ParseReleaseChannel(opts.Channel)
+		if !ok {
+			return DesktopOptions{}, fmt.Errorf("invalid --channel %q (expected dev, alpha, beta, or release)", opts.Channel)
+		}
+		opts.Channel = parsed.AsStr()
+		_ = os.Setenv("VIBEVALLEY_CHANNEL", opts.Channel)
+	} else {
+		opts.Channel = env.CurrentChannel().AsStr()
 	}
 	if opts.HomeDir == "" {
 		opts.HomeDir = env.Home()
@@ -304,8 +386,24 @@ func bootDesktopApp(ctx context.Context, opts DesktopOptions) (*DesktopApp, erro
 	if opts.VDPSet {
 		capture := opts.CaptureFrame
 		if capture == nil {
+			var fallbackMu sync.Mutex
+			var fallbackTester *myui.Tester
 			capture = func() (*image.RGBA, error) {
-				return image.NewRGBA(image.Rect(0, 0, 1, 1)), nil
+				if win := app.MainWindow.Load(); win != nil && !win.IsDestroyed() {
+					if raw, err := win.CapturePage(); err == nil && len(raw) > 0 {
+						if img, derr := png.Decode(bytes.NewReader(raw)); derr == nil {
+							return toRGBAImage(img), nil
+						}
+					}
+				}
+				fallbackMu.Lock()
+				defer fallbackMu.Unlock()
+				if fallbackTester == nil {
+					fallbackTester = myui.NewTester(sh.View, 1440, 900)
+				} else {
+					fallbackTester.Frame()
+				}
+				return fallbackTester.Image(), nil
 			}
 		}
 		gate := vdp.NewGate(sh, opts.HomeDir, capture)
@@ -378,4 +476,14 @@ func bootEmbeddedServer(ctx context.Context, app *DesktopApp, opts DesktopOption
 
 	inproc := gateway.NewInProcBridge(srvApp.Router())
 	return app.Bridge.AttachEmbedded(NewGatewayAdapter(inproc))
+}
+
+func toRGBAImage(src image.Image) *image.RGBA {
+	if rgba, ok := src.(*image.RGBA); ok {
+		return rgba
+	}
+	b := src.Bounds()
+	dst := image.NewRGBA(image.Rect(0, 0, b.Dx(), b.Dy()))
+	draw.Draw(dst, dst.Bounds(), src, b.Min, draw.Src)
+	return dst
 }

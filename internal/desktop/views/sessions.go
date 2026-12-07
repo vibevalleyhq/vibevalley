@@ -73,11 +73,11 @@ func (w *Workbench) renderSessionsView(s *shell.Shell) {
 		Label("sessions-view").
 		Style(style.Grow(1), style.Height(style.Percent(100)), style.Background(p.Page)).
 		Children(func() {
-			// Single clean 52px Papertrails toolbar matching workspace/runs baseline.
+			// Single clean 44px Papertrails toolbar matching workspace/runs baseline.
 			components.Toolbar(p, func() {
 				myui.Text(s.L("运行与会话", "Sessions")).Style(
 					style.Font(components.DefaultTypography.Sans),
-					style.FontSize(14),
+					style.FontSize(13),
 					style.FontWeight(600),
 					style.TextColor(p.Ink),
 					style.NoWrap(true),
@@ -150,8 +150,8 @@ func (w *Workbench) renderSessionsView(s *shell.Shell) {
 									for i := range sessions {
 										sess := sessions[i]
 										isSel := string(sess.Id) == selID
-										bg := p.Card
-										border := p.ShellBorder
+										bg := p.Elevated
+										border := p.Line
 										if isSel {
 											bg = p.Selected
 											border = p.Accent
@@ -164,7 +164,7 @@ func (w *Workbench) renderSessionsView(s *shell.Shell) {
 												style.Width(style.Percent(100)),
 												style.Padding(9, 10, 9, 10),
 												style.Gap(5),
-												style.Radius(9),
+												style.Radius(components.DefaultRadii.LG),
 												style.Background(bg),
 												style.BorderWidth(1),
 												style.BorderColor(border),
