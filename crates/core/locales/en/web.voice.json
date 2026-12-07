@@ -38,7 +38,7 @@
     "turnListening": "Listening",
     "turnUserSpeaking": "Listening to you…",
     "turnThinking": "Thinking…",
-    "turnAssistantSpeaking": "Speaking",
+    "turnSpeaking": "Speaking",
     "turnDelegating": "Working in background…",
     "micSilentHint": "No microphone audio detected — check your input device or permission",
     "sayPlaceholder": "Send text, logs, or context to live assistant…",

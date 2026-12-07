@@ -902,7 +902,7 @@ pub enum HostLiveVoiceTurnPhase {
     Listening,
     UserSpeaking,
     Thinking,
-    AssistantSpeaking,
+    Speaking,
     Delegating,
 }
 

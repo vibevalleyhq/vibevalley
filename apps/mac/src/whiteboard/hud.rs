@@ -442,7 +442,7 @@ impl WhiteboardView {
                             cx.stop_propagation();
                             this.prepare_hud_action(cx);
                             if !this.note_id.is_empty() {
-                                cx.emit(super::WhiteboardEvent::StartLiveAssistant { note_id: this.note_id.clone() });
+                                cx.emit(super::WhiteboardEvent::StartLiveVoice { note_id: this.note_id.clone() });
                             }
                         }),
                     )

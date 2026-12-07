@@ -574,14 +574,14 @@ impl WhiteboardViewportComponent {
                 })
                 .detach();
             }
-            WhiteboardEvent::StartLiveAssistant { note_id } => {
+            WhiteboardEvent::StartLiveVoice { note_id } => {
                 if let Some(hub) = cx.try_global::<crate::hosted::BridgeHub>()
                     && let Some(voice) = hub.0.server().voice()
                 {
                     voice.set_viewport_context(Some(view_ent.read(cx).voice_viewport_context()));
                 }
                 if *active_flag.borrow() {
-                    emit_cx.emit("startLiveAssistant", json!({ "noteId": note_id }));
+                    emit_cx.emit("startLiveVoice", json!({ "noteId": note_id }));
                 }
             }
         });

@@ -4692,7 +4692,7 @@ export const catalogs = {
         turnListening: "正在聆听",
         turnUserSpeaking: "你正在说话…",
         turnThinking: "思考中…",
-        turnAssistantSpeaking: "助手回复中",
+        turnSpeaking: "助手回复中",
         turnDelegating: "后台处理中…",
         micSilentHint: "暂未检测到麦克风声音，请检查系统输入设备或权限",
         sayPlaceholder: "补充文字、报错或上下文给实时助手…",
@@ -9603,7 +9603,7 @@ export const catalogs = {
         turnListening: "Listening",
         turnUserSpeaking: "Listening to you…",
         turnThinking: "Thinking…",
-        turnAssistantSpeaking: "Speaking",
+        turnSpeaking: "Speaking",
         turnDelegating: "Working in background…",
         micSilentHint: "No microphone audio detected — check your input device or permission",
         sayPlaceholder: "Send text, logs, or context to live assistant…",
@@ -14404,9 +14404,9 @@ export interface Messages {
   "web.voice.moss.talk": undefined;
   "web.voice.moss.transcriptionModel": undefined;
   "web.voice.moss.transcriptionModelHint": undefined;
-  "web.voice.moss.turnAssistantSpeaking": undefined;
   "web.voice.moss.turnDelegating": undefined;
   "web.voice.moss.turnListening": undefined;
+  "web.voice.moss.turnSpeaking": undefined;
   "web.voice.moss.turnThinking": undefined;
   "web.voice.moss.turnUserSpeaking": undefined;
   "web.voice.moss.unbound": undefined;

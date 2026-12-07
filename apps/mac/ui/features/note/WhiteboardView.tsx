@@ -44,14 +44,14 @@ interface WhiteboardViewportProps {
 
 interface WhiteboardViewportEvents {
   readonly openChat: { readonly noteId: string; readonly selectedIds: readonly string[] };
-  readonly startLiveAssistant: { readonly noteId: string };
+  readonly startLiveVoice: { readonly noteId: string };
   readonly boardSelection: { readonly selectedIds: readonly string[] };
   readonly viewportChange: { readonly panX: number; readonly panY: number; readonly zoom: number };
 }
 
 const NativeWhiteboardViewport = nativeComponent<WhiteboardViewportProps, WhiteboardViewportEvents>("vv.whiteboard-viewport", {
   props: ["active", "noteId", "title", "seq", "version", "readOnly", "livePhase", "liveMuted"],
-  events: ["openChat", "startLiveAssistant", "boardSelection", "viewportChange"],
+  events: ["openChat", "startLiveVoice", "boardSelection", "viewportChange"],
 });
 
 const STARTER_TEMPLATES: readonly { readonly id: WhiteboardMeetingTemplateId; readonly dot: "water" | "leaf" | "wheat" | "berry" }[] = [
@@ -440,7 +440,7 @@ export function WhiteboardView(props: WhiteboardViewerProps) {
                     }
                     props.onOpenChat?.();
                   }}
-                  onStartLiveAssistant={() => {
+                  onStartLiveVoice={() => {
                     if (liveVoice.active()) {
                       if (!voiceHudOpen()) {
                         openVoiceHud();

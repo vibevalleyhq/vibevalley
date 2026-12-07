@@ -787,7 +787,7 @@ impl<A: Audio, C: CallHooks> CallMossHandler<A, C> {
     fn enqueue_audio(&mut self, bytes: Vec<u8>) -> Result<(), WireError> {
         if !bytes.is_empty() {
             self.mark_activity();
-            self.set_turn_phase(TurnPhase::AssistantSpeaking);
+            self.set_turn_phase(TurnPhase::Speaking);
             let max_pending_bytes = self.output_rate.max(1) as usize * 2 * 60;
             if self.pending_bytes.saturating_add(bytes.len()) > max_pending_bytes {
                 return Err(WireError::Failed("PCM playback buffer exceeded 60s limit".into()));
@@ -814,7 +814,7 @@ impl<A: Audio, C: CallHooks> CallMossHandler<A, C> {
         self.pending_bytes = 0;
         self.enqueued_frames = 0;
         self.audio.cut(self.output_rate)?;
-        if self.turn_phase == TurnPhase::AssistantSpeaking {
+        if self.turn_phase == TurnPhase::Speaking {
             self.set_turn_phase(if self.active_delegations.is_empty() {
                 TurnPhase::Listening
             } else {
@@ -881,7 +881,7 @@ impl<A: Audio, C: CallHooks> MossHandler for CallMossHandler<A, C> {
             }
             Effect::ResponseEnded { .. } => {
                 let in_flight = self.enqueued_frames.saturating_sub(self.audio.completed());
-                if in_flight == 0 && self.pending_audio.is_empty() && self.turn_phase == TurnPhase::AssistantSpeaking {
+                if in_flight == 0 && self.pending_audio.is_empty() && self.turn_phase == TurnPhase::Speaking {
                     self.set_turn_phase(if self.active_delegations.is_empty() {
                         TurnPhase::Listening
                     } else {
@@ -904,7 +904,7 @@ impl<A: Audio, C: CallHooks> MossHandler for CallMossHandler<A, C> {
                 match &event {
                     InboundEvent::DelegationCreated(d) => {
                         self.active_delegations.insert(d.delegation_id.clone());
-                        if self.turn_phase != TurnPhase::AssistantSpeaking {
+                        if self.turn_phase != TurnPhase::Speaking {
                             self.set_turn_phase(TurnPhase::Delegating);
                         }
                     }
@@ -922,7 +922,7 @@ impl<A: Audio, C: CallHooks> MossHandler for CallMossHandler<A, C> {
                 self.mark_activity();
                 if is_final && !text.trim().is_empty() {
                     tracing::info!(text = %text, "MOSS Live heard");
-                    if self.turn_phase != TurnPhase::AssistantSpeaking {
+                    if self.turn_phase != TurnPhase::Speaking {
                         self.set_turn_phase(TurnPhase::Thinking);
                     }
                 } else if !text.trim().is_empty() {
@@ -1035,7 +1035,7 @@ impl<A: Audio, C: CallHooks> MossHandler for CallMossHandler<A, C> {
         }
         let played_frames = self.audio.completed();
         let in_flight = self.enqueued_frames.saturating_sub(played_frames);
-        if in_flight == 0 && self.pending_audio.is_empty() && self.turn_phase == TurnPhase::AssistantSpeaking {
+        if in_flight == 0 && self.pending_audio.is_empty() && self.turn_phase == TurnPhase::Speaking {
             self.set_turn_phase(if self.active_delegations.is_empty() {
                 TurnPhase::Listening
             } else {

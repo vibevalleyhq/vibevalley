@@ -44,7 +44,7 @@ pub enum WhiteboardEvent {
     SelectionChanged { selected_ids: Vec<String> },
     OpenChatWithSelection { note_id: String, selected_ids: Vec<String> },
     ImportDroppedFiles { note_id: String, paths: Vec<PathBuf> },
-    StartLiveAssistant { note_id: String },
+    StartLiveVoice { note_id: String },
 }
 
 #[derive(Debug, Clone, Copy)]

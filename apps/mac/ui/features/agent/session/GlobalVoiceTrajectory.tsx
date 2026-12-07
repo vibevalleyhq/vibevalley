@@ -22,8 +22,8 @@ function turnLabelOf(turn: HostLiveVoiceTurnPhase): string | undefined {
       return t("web.voice.moss.turnUserSpeaking");
     case "thinking":
       return t("web.voice.moss.turnThinking");
-    case "assistantSpeaking":
-      return t("web.voice.moss.turnAssistantSpeaking");
+    case "speaking":
+      return t("web.voice.moss.turnSpeaking");
     case "delegating":
       return t("web.voice.moss.turnDelegating");
     case "listening":
