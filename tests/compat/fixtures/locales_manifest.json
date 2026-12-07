@@ -1,0 +1,414 @@
+{
+  "namespace_count": 51,
+  "total_zh_keys": 5707,
+  "namespaces": {
+    "desktop": {
+      "file": "desktop.json",
+      "zh_key_count": 91,
+      "en_key_count": 91,
+      "keys_match": true,
+      "zh_only": [],
+      "en_only": []
+    },
+    "server.acceptance": {
+      "file": "server.acceptance.json",
+      "zh_key_count": 36,
+      "en_key_count": 36,
+      "keys_match": true,
+      "zh_only": [],
+      "en_only": []
+    },
+    "server.agent": {
+      "file": "server.agent.json",
+      "zh_key_count": 32,
+      "en_key_count": 32,
+      "keys_match": true,
+      "zh_only": [],
+      "en_only": []
+    },
+    "server.attachment": {
+      "file": "server.attachment.json",
+      "zh_key_count": 3,
+      "en_key_count": 3,
+      "keys_match": true,
+      "zh_only": [],
+      "en_only": []
+    },
+    "server.base": {
+      "file": "server.base.json",
+      "zh_key_count": 11,
+      "en_key_count": 11,
+      "keys_match": true,
+      "zh_only": [],
+      "en_only": []
+    },
+    "server.channel": {
+      "file": "server.channel.json",
+      "zh_key_count": 36,
+      "en_key_count": 36,
+      "keys_match": true,
+      "zh_only": [],
+      "en_only": []
+    },
+    "server.connector": {
+      "file": "server.connector.json",
+      "zh_key_count": 109,
+      "en_key_count": 109,
+      "keys_match": true,
+      "zh_only": [],
+      "en_only": []
+    },
+    "server.cron": {
+      "file": "server.cron.json",
+      "zh_key_count": 42,
+      "en_key_count": 42,
+      "keys_match": true,
+      "zh_only": [],
+      "en_only": []
+    },
+    "server.debug": {
+      "file": "server.debug.json",
+      "zh_key_count": 1,
+      "en_key_count": 1,
+      "keys_match": true,
+      "zh_only": [],
+      "en_only": []
+    },
+    "server.game": {
+      "file": "server.game.json",
+      "zh_key_count": 51,
+      "en_key_count": 51,
+      "keys_match": true,
+      "zh_only": [],
+      "en_only": []
+    },
+    "server.inbox": {
+      "file": "server.inbox.json",
+      "zh_key_count": 24,
+      "en_key_count": 24,
+      "keys_match": true,
+      "zh_only": [],
+      "en_only": []
+    },
+    "server.issue": {
+      "file": "server.issue.json",
+      "zh_key_count": 112,
+      "en_key_count": 112,
+      "keys_match": true,
+      "zh_only": [],
+      "en_only": []
+    },
+    "server": {
+      "file": "server.json",
+      "zh_key_count": 15,
+      "en_key_count": 15,
+      "keys_match": true,
+      "zh_only": [],
+      "en_only": []
+    },
+    "server.library": {
+      "file": "server.library.json",
+      "zh_key_count": 13,
+      "en_key_count": 13,
+      "keys_match": true,
+      "zh_only": [],
+      "en_only": []
+    },
+    "server.media": {
+      "file": "server.media.json",
+      "zh_key_count": 75,
+      "en_key_count": 75,
+      "keys_match": true,
+      "zh_only": [],
+      "en_only": []
+    },
+    "server.memory": {
+      "file": "server.memory.json",
+      "zh_key_count": 8,
+      "en_key_count": 8,
+      "keys_match": true,
+      "zh_only": [],
+      "en_only": []
+    },
+    "server.note": {
+      "file": "server.note.json",
+      "zh_key_count": 24,
+      "en_key_count": 24,
+      "keys_match": true,
+      "zh_only": [],
+      "en_only": []
+    },
+    "server.orchestrator": {
+      "file": "server.orchestrator.json",
+      "zh_key_count": 3,
+      "en_key_count": 3,
+      "keys_match": true,
+      "zh_only": [],
+      "en_only": []
+    },
+    "server.provider": {
+      "file": "server.provider.json",
+      "zh_key_count": 36,
+      "en_key_count": 36,
+      "keys_match": true,
+      "zh_only": [],
+      "en_only": []
+    },
+    "server.remote": {
+      "file": "server.remote.json",
+      "zh_key_count": 8,
+      "en_key_count": 8,
+      "keys_match": true,
+      "zh_only": [],
+      "en_only": []
+    },
+    "server.repo": {
+      "file": "server.repo.json",
+      "zh_key_count": 33,
+      "en_key_count": 33,
+      "keys_match": true,
+      "zh_only": [],
+      "en_only": []
+    },
+    "server.runtime": {
+      "file": "server.runtime.json",
+      "zh_key_count": 35,
+      "en_key_count": 35,
+      "keys_match": true,
+      "zh_only": [],
+      "en_only": []
+    },
+    "server.session": {
+      "file": "server.session.json",
+      "zh_key_count": 26,
+      "en_key_count": 26,
+      "keys_match": true,
+      "zh_only": [],
+      "en_only": []
+    },
+    "server.setting": {
+      "file": "server.setting.json",
+      "zh_key_count": 10,
+      "en_key_count": 10,
+      "keys_match": true,
+      "zh_only": [],
+      "en_only": []
+    },
+    "server.voice": {
+      "file": "server.voice.json",
+      "zh_key_count": 13,
+      "en_key_count": 13,
+      "keys_match": true,
+      "zh_only": [],
+      "en_only": []
+    },
+    "shared": {
+      "file": "shared.json",
+      "zh_key_count": 95,
+      "en_key_count": 95,
+      "keys_match": true,
+      "zh_only": [],
+      "en_only": []
+    },
+    "web.agent": {
+      "file": "web.agent.json",
+      "zh_key_count": 221,
+      "en_key_count": 221,
+      "keys_match": true,
+      "zh_only": [],
+      "en_only": []
+    },
+    "web.audio": {
+      "file": "web.audio.json",
+      "zh_key_count": 86,
+      "en_key_count": 86,
+      "keys_match": true,
+      "zh_only": [],
+      "en_only": []
+    },
+    "web.base": {
+      "file": "web.base.json",
+      "zh_key_count": 313,
+      "en_key_count": 313,
+      "keys_match": true,
+      "zh_only": [],
+      "en_only": []
+    },
+    "web.channel": {
+      "file": "web.channel.json",
+      "zh_key_count": 270,
+      "en_key_count": 270,
+      "keys_match": true,
+      "zh_only": [],
+      "en_only": []
+    },
+    "web.code": {
+      "file": "web.code.json",
+      "zh_key_count": 54,
+      "en_key_count": 54,
+      "keys_match": true,
+      "zh_only": [],
+      "en_only": []
+    },
+    "web.connector": {
+      "file": "web.connector.json",
+      "zh_key_count": 55,
+      "en_key_count": 55,
+      "keys_match": true,
+      "zh_only": [],
+      "en_only": []
+    },
+    "web.devtools": {
+      "file": "web.devtools.json",
+      "zh_key_count": 192,
+      "en_key_count": 192,
+      "keys_match": true,
+      "zh_only": [],
+      "en_only": []
+    },
+    "web.farm": {
+      "file": "web.farm.json",
+      "zh_key_count": 84,
+      "en_key_count": 84,
+      "keys_match": true,
+      "zh_only": [],
+      "en_only": []
+    },
+    "web.farm.phone": {
+      "file": "web.farm.phone.json",
+      "zh_key_count": 95,
+      "en_key_count": 95,
+      "keys_match": true,
+      "zh_only": [],
+      "en_only": []
+    },
+    "web.inbox": {
+      "file": "web.inbox.json",
+      "zh_key_count": 4,
+      "en_key_count": 4,
+      "keys_match": true,
+      "zh_only": [],
+      "en_only": []
+    },
+    "web.issue": {
+      "file": "web.issue.json",
+      "zh_key_count": 448,
+      "en_key_count": 448,
+      "keys_match": true,
+      "zh_only": [],
+      "en_only": []
+    },
+    "web.library": {
+      "file": "web.library.json",
+      "zh_key_count": 632,
+      "en_key_count": 632,
+      "keys_match": true,
+      "zh_only": [],
+      "en_only": []
+    },
+    "web.media": {
+      "file": "web.media.json",
+      "zh_key_count": 88,
+      "en_key_count": 88,
+      "keys_match": true,
+      "zh_only": [],
+      "en_only": []
+    },
+    "web.memory": {
+      "file": "web.memory.json",
+      "zh_key_count": 51,
+      "en_key_count": 51,
+      "keys_match": true,
+      "zh_only": [],
+      "en_only": []
+    },
+    "web.note": {
+      "file": "web.note.json",
+      "zh_key_count": 639,
+      "en_key_count": 639,
+      "keys_match": true,
+      "zh_only": [],
+      "en_only": []
+    },
+    "web.orchestrator": {
+      "file": "web.orchestrator.json",
+      "zh_key_count": 27,
+      "en_key_count": 27,
+      "keys_match": true,
+      "zh_only": [],
+      "en_only": []
+    },
+    "web.provider": {
+      "file": "web.provider.json",
+      "zh_key_count": 119,
+      "en_key_count": 119,
+      "keys_match": true,
+      "zh_only": [],
+      "en_only": []
+    },
+    "web.remote": {
+      "file": "web.remote.json",
+      "zh_key_count": 105,
+      "en_key_count": 105,
+      "keys_match": true,
+      "zh_only": [],
+      "en_only": []
+    },
+    "web.repo": {
+      "file": "web.repo.json",
+      "zh_key_count": 108,
+      "en_key_count": 108,
+      "keys_match": true,
+      "zh_only": [],
+      "en_only": []
+    },
+    "web.runtime": {
+      "file": "web.runtime.json",
+      "zh_key_count": 189,
+      "en_key_count": 189,
+      "keys_match": true,
+      "zh_only": [],
+      "en_only": []
+    },
+    "web.session": {
+      "file": "web.session.json",
+      "zh_key_count": 195,
+      "en_key_count": 195,
+      "keys_match": true,
+      "zh_only": [],
+      "en_only": []
+    },
+    "web.setting": {
+      "file": "web.setting.json",
+      "zh_key_count": 300,
+      "en_key_count": 300,
+      "keys_match": true,
+      "zh_only": [],
+      "en_only": []
+    },
+    "web.shell": {
+      "file": "web.shell.json",
+      "zh_key_count": 360,
+      "en_key_count": 360,
+      "keys_match": true,
+      "zh_only": [],
+      "en_only": []
+    },
+    "web.video": {
+      "file": "web.video.json",
+      "zh_key_count": 74,
+      "en_key_count": 74,
+      "keys_match": true,
+      "zh_only": [],
+      "en_only": []
+    },
+    "web.voice": {
+      "file": "web.voice.json",
+      "zh_key_count": 56,
+      "en_key_count": 56,
+      "keys_match": true,
+      "zh_only": [],
+      "en_only": []
+    }
+  }
+}

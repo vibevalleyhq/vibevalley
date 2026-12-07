@@ -1,0 +1,43 @@
+{
+  "badName": "A repo name starts with a letter or a digit and has only letters, digits, -, _ and ., up to 64 characters",
+  "badGithub": "Give a GitHub repository address, such as https://github.com/botiverse/raft-source",
+  "noName": "unnamed",
+  "notRepoName": "\"{name}\" cannot be a repo name: use a simple English folder name, such as clock-in",
+  "outside": "A repo must be inside the work folder, not linked to somewhere outside it",
+  "commit": {
+    "initial": "Initial commit (a repo VibeValley made)",
+    "initialShort": "Initial commit"
+  },
+  "notChecked": "The repo has not been checked: refresh GitHub's state",
+  "check": {
+    "timedOut": "The repo's check .vibevalley/check timed out ({seconds}s)",
+    "failed": "The repo's check .vibevalley/check failed: {why}",
+    "exited": "The repo's check .vibevalley/check failed: exit status {code}"
+  },
+  "exists": "\"{name}\" already exists: pick another repo name",
+  "cloneFailedGh": "The download failed: check the GitHub sign-in, the repository's permissions and the network, then retry",
+  "cloneFailed": "The download failed: check that the repository is public, the address is right and the network works; it stops after 3 minutes, and can be retried",
+  "github": {
+    "unchecked": "GitHub has not been checked",
+    "notGithub": "Not a GitHub repository",
+    "noPermission": "The repository's permissions could not be checked",
+    "readOnly": "No write permission",
+    "noneConfigured": "Not configured: set a GitHub Token in Settings (or GITHUB_TOKEN), or install and sign in with gh",
+    "tokenInvalid": "GitHub Token is invalid or lacks permission",
+    "tokenNetwork": "Could not reach GitHub API: {why}"
+  },
+  "conflict": "merging into {base} conflicts",
+  "publish.refused": "Branch publication refused: {detail}",
+  "publish.missingCredentials": "No GitHub credentials configured: set a GitHub Token in Settings (or GITHUB_TOKEN), or sign in with gh CLI",
+  "publish.platformFailed": "Hosting platform failed: {stage}. Check your GitHub Token or CLI login.",
+  "publish.pushedWithoutLink": "SHA {sha} was pushed, but no PR/MR link was confirmed: {why}. Retry to recover an open request.",
+  "publish.userOnly": "Only the user on this computer can publish an existing branch",
+  "publish.pushUnconfirmed": "Push of SHA {sha} was not confirmed. No PR/MR creation was attempted; inspect the remote before retrying.",
+  "mount": {
+    "emptyPath": "Provide a local repository folder path",
+    "notFound": "Folder does not exist: {path}",
+    "notDir": "Path is not a folder: {path}",
+    "notGit": "\"{path}\" is not a Git repository yet (enable Git initialization to mount it)",
+    "unmountManaged": "\"{name}\" is a managed project repository and cannot be unmounted"
+  }
+}

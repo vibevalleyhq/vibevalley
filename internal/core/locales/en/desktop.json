@@ -1,0 +1,115 @@
+{
+  "open": "Open VibeValley",
+  "quit": "Quit",
+  "waiting": "{n} for you",
+  "working": "{n} working",
+  "islandIdle": "Nothing in flight",
+  "palette": {
+    "context": {
+      "group": "This page",
+      "newIssue": "New issue",
+      "listView": "Switch to list view",
+      "boardView": "Switch to board view",
+      "review": "Show only issues to review",
+      "mine": "Only mine"
+    }
+  },
+  "menu": {
+    "about": "About {app}",
+    "settings": "Settings…",
+    "hide": "Hide {app}",
+    "hideOthers": "Hide Others",
+    "unhide": "Show All",
+    "quit": "Quit {app}",
+    "edit": "Edit",
+    "undo": "Undo",
+    "redo": "Redo",
+    "cut": "Cut",
+    "copy": "Copy",
+    "paste": "Paste",
+    "selectAll": "Select All",
+    "view": "View",
+    "toggleSidebar": "Toggle Sidebar",
+    "toggleTheme": "Toggle Theme",
+    "toggleDevtools": "Toggle DevTools",
+    "resetZoom": "Actual Size",
+    "zoomIn": "Zoom In",
+    "zoomOut": "Zoom Out",
+    "fullScreen": "Toggle Full Screen",
+    "window": "Window",
+    "newChat": "New Chat",
+    "close": "Close Window",
+    "closeTab": "Close Tab"
+  },
+  "tab": {
+    "closeBusy": {
+      "title": "Close \"{title}\"?",
+      "detail": "{process} is still running in this tab. Closing it will stop the active process.",
+      "cancel": "Cancel",
+      "confirm": "Close Tab"
+    }
+  },
+  "terminal": {
+    "noProject": "Open a project to start a terminal.",
+    "missingFolder": "This working directory no longer exists. The terminal could not open here.",
+    "dismiss": "OK",
+    "agentTurnDone": "{agent} finished its turn",
+    "hooks": {
+      "title": "Terminal Hooks",
+      "subtitle": "Scoped to this tab/project · global dotfiles untouched",
+      "tooltipOff": "Terminal hooks: Off (click to configure)",
+      "tooltipActive": "Active hooks: {hooks}",
+      "tooltipPending": "Hooks updated ({hooks}) · restart shell to apply",
+      "tabSection": "This tab",
+      "workspaceSection": "Project default",
+      "workspaceToggle": "Enable {hook} for new tabs in {repo}",
+      "sourceWorkspace": "Project",
+      "sourceTab": "Tab",
+      "sourceOff": "Off",
+      "pendingRestart": "Restart shell to apply updated hooks",
+      "restartAction": "Restart Shell",
+      "activeSummary": "Active: {hooks} (isolated env / PATH / ZDOTDIR)",
+      "disabledSummary": "Disabled · zero env vars or PATH shims injected"
+    }
+  },
+  "files": {
+    "missingInWorktree": "This file is unavailable in the issue worktree: {path}"
+  },
+  "companion": {
+    "trajectory": "Trajectory",
+    "diff": "Diff",
+    "files": "Files",
+    "newTerminal": "New terminal tab ⌘T"
+  },
+  "devtools": {
+    "inspectingHint": "Click an element to inspect · Esc to cancel"
+  },
+  "startup": {
+    "titleAlreadyRunning": "Already Running",
+    "titleSchema": "Database Schema Mismatch",
+    "titleFailed": "VibeValley Failed to Start",
+    "titleLogs": "Startup Logs",
+    "subtitle": "{channel} · v{version}",
+    "alreadyRunningSummary": "Another VibeValley instance is already running for {home}. Close it first or use a different VIBEVALLEY_HOME.",
+    "schemaSummary": "The database at {path} does not match this build's schema, or comes from an older build without migration tracking.",
+    "schemaSummaryNoPath": "The database does not match this build's schema, or comes from an older build without migration tracking.",
+    "genericSummary": "Startup failed: {summary}",
+    "slowHint": "Still starting the local server…",
+    "viewLogs": "View Startup Logs",
+    "detailHeading": "Diagnostic Details",
+    "logsHeading": "Recent Logs",
+    "emptyLogs": "No log lines captured yet.",
+    "logFileLabel": "Log file: {path}",
+    "copyReport": "Copy Diagnostics",
+    "copied": "Copied",
+    "openFolder": "Open Data Folder",
+    "backupReset": "Backup & Reset Database",
+    "backupConfirm": "Confirm Backup & Restart",
+    "backupBusy": "Backing up…",
+    "backupDoneManual": "Backed up the old database to {path}. Please relaunch the app to recreate a clean database.",
+    "backupFailed": "Backup failed: {error}",
+    "refreshLogs": "Refresh",
+    "closeLogs": "Close",
+    "quit": "Quit"
+  }
+}

@@ -1,0 +1,70 @@
+{
+  "voice": {
+    "section": {
+      "label": "声音"
+    },
+    "noSettings": "问不到服务端的设置（{why}）。",
+    "saved": "存好了，下一通电话就用上。",
+    "persona": {
+      "intro": "打电话时主助手怎么开口。MOSS Live 连接与测试在",
+      "page": "页。",
+      "open": "开口",
+      "openParts": "人设 · 开场白",
+      "persona": "人设",
+      "personaHint": "电话里先答话的模型是谁、怎么说话。它看不到现状，派活由本机的主助手做；写明别编进度。",
+      "greeting": "开场白",
+      "greetingHint": "接通时先说的一句。"
+    },
+    "moss": {
+      "verify": "测一下能不能接通",
+      "checking": "在接…",
+      "ok": "接通了"
+    },
+    "dictate": {
+      "start": "语音输入",
+      "stop": "停止语音输入",
+      "connecting": "正在连接…",
+      "listening": "正在听写…",
+      "finishing": "识别中…",
+      "polishing": "润色中…"
+    }
+  },
+  "moss": {
+    "intro": "直接和 MOSS Live 说话，或者配置语音通话、合成与听写所用的 MOSS 账号与模型；连线经本机服务端，key 不出这台电脑。",
+    "talk": "开始通话",
+    "connecting": "在接通…",
+    "reconnecting": "正在重连…",
+    "reconnectingAttempt": "正在重连（第 {n} 次）…",
+    "turnListening": "正在聆听",
+    "turnUserSpeaking": "你正在说话…",
+    "turnThinking": "思考中…",
+    "turnSpeaking": "助手回复中",
+    "turnDelegating": "后台处理中…",
+    "micSilentHint": "暂未检测到麦克风声音，请检查系统输入设备或权限",
+    "sayPlaceholder": "补充文字、报错或上下文给实时助手…",
+    "hangUp": "挂断",
+    "mute": "静音",
+    "unmute": "取消静音",
+    "mutedLabel": "麦克风已静音",
+    "readyPrompt": "点击「开始通话」开启与主助手的实时语音",
+    "listeningPrompt": "正在聆听，直接开口即可对话",
+    "youLabel": "你",
+    "orchestratorLabel": "主助手",
+    "nativeCall": "MOSS Live 实时通话",
+    "nativeNotice": "开始后采集麦克风，音频发送到已配置的 MOSS 账号，可能产生费用；切换页面通话不断，静默 5 分钟自动挂断。",
+    "liveModel": "实时通话模型（Live）",
+    "liveModelHint": "用于 MOSS Live 对话与实时流式听写",
+    "speechModel": "语音合成模型（Speech）",
+    "speechModelHint": "用于角色音色与「听汇报」语音播报",
+    "transcriptionModel": "语音转写模型（ASR）",
+    "transcriptionModelHint": "无 Live 连接时作为输入框语音听写后备",
+    "unbound": "不使用",
+    "voicesTitle": "可用音色预览",
+    "voicesHint": "保存语音合成连接后自动拉取可用音色",
+    "voicesCount": "{n} 个可用音色",
+    "voicesEmpty": "当前连接下暂无可用音色",
+    "manageAll": "在「模型商」中调整模型",
+    "bindingSummaryTitle": "语音模型绑定概览",
+    "bindingSummaryNote": "模型与 API 密钥统一由「模型商」维护"
+  }
+}

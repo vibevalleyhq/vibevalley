@@ -1,0 +1,141 @@
+{
+  "title": "远程访问",
+  "subtitle": "在同一 Wi-Fi 局域网直连，或通过可选的 Tailscale 跨网从手机查看与操作这台 Mac 上的 VibeValley。",
+  "toggle": {
+    "enable": "开启远程访问",
+    "disable": "关闭远程访问",
+    "enabled": "已开启",
+    "disabled": "未开启"
+  },
+  "mode": {
+    "label": "连接方式",
+    "lan": "局域网直连",
+    "tailscale": "Tailscale 跨网",
+    "lanHint": "同一 Wi-Fi 下手机直连这台 Mac，无需安装 Tailscale",
+    "tailscaleHint": "通过 Tailscale 加密组网从外网或移动网络连接到这台 Mac"
+  },
+  "lan": {
+    "label": "局域网直连（同一 Wi-Fi）",
+    "hint": "无需 Tailscale，自动检测本机非回环局域网 IPv4",
+    "ready": "局域网就绪",
+    "active": "当前使用",
+    "unavailable": "未检测到局域网"
+  },
+  "tailscale": {
+    "online": "Tailscale 在线",
+    "offline": "Tailscale 未连接",
+    "ip": "Tailscale 跨网（可选）",
+    "optionalHint": "可选的跨网增强，未安装或未连接时仍可用局域网直连",
+    "url": "访问地址"
+  },
+  "pair": {
+    "action": "配对新设备",
+    "qrHint": "在手机上扫描二维码，或手动输入地址与配对码",
+    "code": "配对码",
+    "expires": "有效期至 {time}",
+    "copy": "复制配对链接",
+    "copied": "已复制"
+  },
+  "devices": {
+    "title": "已配对设备",
+    "platform": {
+      "ios": "iOS",
+      "android": "Android",
+      "cli": "命令行",
+      "machine": "执行机",
+      "sandbox": "沙箱",
+      "other": "其他设备"
+    },
+    "lastSeen": "最近活跃：{time}",
+    "revoke": "撤销",
+    "revokeAsk": "确认吊销设备 {name} 的访问权限？之后需要重新配对。",
+    "empty": "还没有配对过设备。"
+  },
+  "mobile": {
+    "pairTitle": "连接到 Mac",
+    "pairSubtitle": "扫描 Mac 远程访问面板的二维码，或输入局域网 / Tailscale 地址与一次性配对码。",
+    "urlLabel": "Mac 地址",
+    "codeLabel": "配对码",
+    "deviceNameLabel": "设备名称",
+    "pairAction": "配对并连接",
+    "pairing": "正在配对…",
+    "invalidInput": "请填写有效的地址、配对码和设备名称。"
+  },
+  "state": {
+    "connecting": "正在连接…",
+    "connected": "已连接",
+    "reconnecting": "连接中断，正在重连…",
+    "unauthorized": "访问权限已失效，请重新配对",
+    "offline": "已断开",
+    "disconnect": "断开连接"
+  },
+  "tabs": {
+    "inbox": "收件箱",
+    "channels": "频道",
+    "sessions": "会话",
+    "issues": "工单"
+  },
+  "inbox": {
+    "approve": "同意",
+    "allowAlways": "始终允许",
+    "deny": "拒绝",
+    "answer": "回复",
+    "accept": "通过验收",
+    "reject": "打回",
+    "rejectReasonPlaceholder": "输入打回原因…",
+    "retry": "重试",
+    "resume": "继续",
+    "empty": "收件箱为空，暂时没有待处理项。"
+  },
+  "channel": {
+    "replyPlaceholder": "输入消息回复…",
+    "send": "发送",
+    "empty": "这个频道还没有消息。"
+  },
+  "session": {
+    "promptPlaceholder": "给执行会话发一条指令…",
+    "send": "发送",
+    "stop": "停止",
+    "events": "轨迹",
+    "empty": "当前没有运行中的执行会话。"
+  },
+  "issue": {
+    "comment": "评论",
+    "approve": "通过验收",
+    "changes": "打回修改",
+    "status": "状态",
+    "empty": "没有符合条件的工单。"
+  },
+  "controlPlane": {
+    "title": "总控端连接",
+    "subtitle": "选择这台 Mac 运行本机内嵌服务端，还是连接到远端总控端。",
+    "modeLabel": "连接模式",
+    "mode": {
+      "embedded": "本机内嵌",
+      "remote": "远端总控端"
+    },
+    "envOverride": "环境变量覆盖",
+    "switchAction": "连接远端总控",
+    "changeAction": "更换远端地址",
+    "resetAction": "恢复本机内嵌",
+    "resetAsk": "确认将总控端重置回本机内嵌模式？",
+    "methodLabel": "认证方式",
+    "method": {
+      "pair": "配对码",
+      "token": "令牌"
+    },
+    "urlLabel": "总控端地址",
+    "urlPlaceholder": "https://hub.tailnet.ts.net:8791",
+    "codeLabel": "配对码",
+    "codePlaceholder": "6 位配对码",
+    "tokenLabel": "访问令牌",
+    "tokenPlaceholder": "vv_dev_…",
+    "labelField": "名称（可选）",
+    "labelPlaceholder": "例如：工作室主机",
+    "save": "保存连接",
+    "cancel": "取消",
+    "restartToRemote": "已保存远端总控端 {url}，重启 VibeValley 后生效。",
+    "restartToEmbedded": "已切回本机内嵌模式，重启 VibeValley 后生效。",
+    "tokenHint": "令牌 {hint}"
+  }
+}

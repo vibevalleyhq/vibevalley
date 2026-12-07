@@ -1,0 +1,49 @@
+{
+  "looks": {
+    "farmer": {
+      "name": "Young farmer",
+      "blurb": "Straw hat and overalls, always smiling."
+    },
+    "foreman": {
+      "name": "Foreman",
+      "blurb": "Hard hat and safety vest, walkie-talkie always on, there at a call."
+    },
+    "auntie": {
+      "name": "Farm auntie",
+      "blurb": "Headscarf and apron, every plot's work in her notebook."
+    },
+    "grandpa": {
+      "name": "Old hand",
+      "blurb": "White beard, a lifetime of farming, never in a hurry."
+    },
+    "gardener": {
+      "name": "Gardener",
+      "blurb": "A flower in a wide straw hat, shears in the apron pocket."
+    },
+    "robot": {
+      "name": "Robot butler",
+      "blurb": "A round farm robot whose face screen smiles."
+    }
+  },
+  "orchestrator": {
+    "tab": {
+      "memory": "Memory",
+      "voice": "Voice"
+    },
+    "all": "All profiles",
+    "title": "Assistant",
+    "intro": "The assistant is not a helper: it hears what you want done, sends helpers to do it, watches progress and passes on results.",
+    "profile": "Edit its profile",
+    "runsLink": "View runs",
+    "tabs": "The assistant's",
+    "heard": "Heard",
+    "quiet": "The assistant has not spoken yet."
+  },
+  "approval": {
+    "title": "Tool calls awaiting approval",
+    "allow": "Allow this call",
+    "deny": "Deny this call",
+    "unavailable": "Could not load pending tool calls: {why}",
+    "retry": "Retry"
+  }
+}

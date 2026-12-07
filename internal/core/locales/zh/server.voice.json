@@ -1,0 +1,19 @@
+{
+  "hungUp": "这通电话已经挂了",
+  "stopped": "语音服务已经停下",
+  "grantGone": "这通电话的语音凭据已经失效，请重新接通",
+  "connecting": "这通电话已经在接通",
+  "moss": {
+    "toolFailed": "后台请求未能完成。",
+    "noKey": "请先在 AI 服务中为 MOSS Live 绑定已启用的连接",
+    "noTranscribeKey": "请先在 AI 服务中为语音转写绑定已启用的连接",
+    "refused": "MOSS Live 不认这个 Key：{why}",
+    "unreachable": "连不上 MOSS Live：{why}",
+    "failed": "MOSS Live 没接通：{why}",
+    "silent": "MOSS Live 8 秒内没回应",
+    "idleHangup": "通话已静默闲置 5 分钟，已自动挂断"
+  },
+  "asr": {
+    "badAudio": "无效的 WAV 音频输入"
+  }
+}

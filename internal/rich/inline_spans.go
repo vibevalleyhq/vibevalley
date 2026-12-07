@@ -1,0 +1,266 @@
+package rich
+
+import (
+	"regexp"
+	"strconv"
+	"strings"
+
+	"vibevalley.dev/vibevalley/kit/markdown"
+)
+
+// Pattern constants aligned with crates/rich/src/markdown_base.rs and markdown_ext.rs.
+const (
+	// PatternIssue matches `#12` issue references outside code and links.
+	PatternIssue = `(^|[\s(（，。,])#(\d+)\b`
+	// PatternMention matches `@mention` tokens (including canonical agent:/user:/session: prefixes).
+	PatternMention = `(^|[\s(（，。,])@((?:agent:|user:|session:)?[\p{L}\p{N}_-]+)`
+	// PatternNote matches `[[note:id]]` or `[[note:id|Label]]` wikilinks.
+	PatternNote = `\[\[note:([^\]|\n]+)(?:\|([^\]\n]+))?\]\]`
+	// PatternFileURL matches bare `file://...` URLs.
+	PatternFileURL = `file://[^\s<>"'\x60]+`
+)
+
+var (
+	reIssue   = regexp.MustCompile(PatternIssue)
+	reMention = regexp.MustCompile(PatternMention)
+	reNote    = regexp.MustCompile(PatternNote)
+	reFileURL = regexp.MustCompile(PatternFileURL)
+)
+
+// VvInlineMark is a formatting or link mark on a VvInlineSpan.
+type VvInlineMark struct {
+	Kind string `json:"kind"`
+	Href string `json:"href,omitempty"`
+}
+
+// VvInlineRef is an entity reference payload carried by a VvInlineSpan when Kind == "ref".
+type VvInlineRef struct {
+	Kind  string `json:"kind"`
+	ID    string `json:"id"`
+	Label string `json:"label"`
+	Embed bool   `json:"embed"`
+	Raw   string `json:"raw"`
+}
+
+// VvInlineSpan is one structured inline Markdown span matching crates/rich/src/inline_spans.rs.
+type VvInlineSpan struct {
+	Kind   string         `json:"kind"`
+	Text   string         `json:"text,omitempty"`
+	Target *VvInlineRef   `json:"target,omitempty"`
+	Marks  []VvInlineMark `json:"marks"`
+}
+
+// ParseInlineSpans parses inline Markdown into structured VvInlineSpan runs via kit/markdown.
+func ParseInlineSpans(input string) []VvInlineSpan {
+	raw := markdown.ParseInlineSpans(input)
+	out := make([]VvInlineSpan, 0, len(raw))
+	for _, sp := range raw {
+		marks := make([]VvInlineMark, len(sp.Marks))
+		for i, m := range sp.Marks {
+			marks[i] = VvInlineMark{
+				Kind: m.Kind.String(),
+				Href: m.Href,
+			}
+		}
+		switch sp.Kind {
+		case markdown.SpanText:
+			out = append(out, VvInlineSpan{
+				Kind:  "text",
+				Text:  sp.Text,
+				Marks: marks,
+			})
+		case markdown.SpanRef:
+			var ref *VvInlineRef
+			if sp.Target != nil {
+				ref = &VvInlineRef{
+					Kind:  sp.Target.Kind.String(),
+					ID:    sp.Target.ID,
+					Label: sp.Target.Label,
+					Embed: sp.Target.Embed,
+					Raw:   sp.Target.Raw,
+				}
+			}
+			out = append(out, VvInlineSpan{
+				Kind:   "ref",
+				Target: ref,
+				Marks:  marks,
+			})
+		case markdown.SpanHardBreak:
+			out = append(out, VvInlineSpan{
+				Kind:  "hardBreak",
+				Marks: []VvInlineMark{},
+			})
+		}
+	}
+	return out
+}
+
+// InlineEntityKind classifies VibeValley entity tokens discovered inside plain Markdown text runs.
+type InlineEntityKind uint8
+
+const (
+	InlineEntityText InlineEntityKind = iota
+	InlineEntityIssue
+	InlineEntityMention
+	InlineEntityNote
+	InlineEntityFileLink
+)
+
+// InlineEntityToken is one plain-text or entity token emitted by ScanInlineEntities.
+type InlineEntityToken struct {
+	Kind        InlineEntityKind
+	Text        string
+	IssueNumber uint32
+	MentionName string
+	NoteID      string
+	NoteLabel   string
+	FileURL     *ParsedFileURL
+}
+
+// ParseNoteAttrs normalizes (noteID, displayLabel) from a `[[note:id|alias]]` match.
+func ParseNoteAttrs(idRaw, aliasRaw string) (string, string, bool) {
+	id := strings.TrimSpace(idRaw)
+	if id == "" {
+		return "", "", false
+	}
+	label := strings.TrimSpace(aliasRaw)
+	if label == "" {
+		label = id
+	}
+	return id, label, true
+}
+
+// ScanInlineEntities tokenizes plain text (outside code/links) into text segments and
+// VibeValley inline entities: `#123` issue chips, `@mention` handles (when mentions=true),
+// `[[note:id|Label]]` wikilinks, and bare `file://...` URLs.
+func ScanInlineEntities(text string, mentions bool) []InlineEntityToken {
+	if text == "" {
+		return nil
+	}
+
+	type candidate struct {
+		start int
+		end   int
+		tok   InlineEntityToken
+	}
+
+	var out []InlineEntityToken
+	pos := 0
+
+	for pos < len(text) {
+		rem := text[pos:]
+		var best *candidate
+
+		pick := func(c candidate) {
+			if best == nil || c.start < best.start || (c.start == best.start && c.end > best.end) {
+				cp := c
+				best = &cp
+			}
+		}
+
+		// 1. Issue `#123`
+		if loc := reIssue.FindStringSubmatchIndex(rem); loc != nil {
+			prefixEnd := loc[3] // end of group 1 (leading boundary)
+			numStr := rem[loc[4]:loc[5]]
+			if num64, err := strconv.ParseUint(numStr, 10, 32); err == nil {
+				// Enforce boundary only at start of whole string if group 1 is empty.
+				if prefixEnd > 0 || pos == 0 || isEntityBoundaryBefore(text[:pos]) {
+					pick(candidate{
+						start: pos + prefixEnd,
+						end:   pos + loc[1],
+						tok: InlineEntityToken{
+							Kind:        InlineEntityIssue,
+							Text:        "#" + numStr,
+							IssueNumber: uint32(num64),
+						},
+					})
+				}
+			}
+		}
+
+		// 2. Mention `@handle`
+		if mentions {
+			if loc := reMention.FindStringSubmatchIndex(rem); loc != nil {
+				prefixEnd := loc[3]
+				name := rem[loc[4]:loc[5]]
+				if name != "" && (prefixEnd > 0 || pos == 0 || isEntityBoundaryBefore(text[:pos])) {
+					pick(candidate{
+						start: pos + prefixEnd,
+						end:   pos + loc[1],
+						tok: InlineEntityToken{
+							Kind:        InlineEntityMention,
+							Text:        "@" + name,
+							MentionName: name,
+						},
+					})
+				}
+			}
+		}
+
+		// 3. Note wikilink `[[note:id|Label]]`
+		if loc := reNote.FindStringSubmatchIndex(rem); loc != nil {
+			idRaw := rem[loc[2]:loc[3]]
+			aliasRaw := ""
+			if loc[4] >= 0 && loc[5] >= 0 {
+				aliasRaw = rem[loc[4]:loc[5]]
+			}
+			if noteID, noteLabel, ok := ParseNoteAttrs(idRaw, aliasRaw); ok {
+				pick(candidate{
+					start: pos + loc[0],
+					end:   pos + loc[1],
+					tok: InlineEntityToken{
+						Kind:      InlineEntityNote,
+						Text:      rem[loc[0]:loc[1]],
+						NoteID:    noteID,
+						NoteLabel: noteLabel,
+					},
+				})
+			}
+		}
+
+		// 4. Bare `file://...` URL
+		if loc := reFileURL.FindStringIndex(rem); loc != nil {
+			rawMatch := rem[loc[0]:loc[1]]
+			cleanURL, _ := SplitTrailingURLPunct(rawMatch)
+			if parsed, ok := ParseFileURL(cleanURL); ok {
+				p := parsed
+				pick(candidate{
+					start: pos + loc[0],
+					end:   pos + loc[0] + len(cleanURL),
+					tok: InlineEntityToken{
+						Kind:    InlineEntityFileLink,
+						Text:    cleanURL,
+						FileURL: &p,
+					},
+				})
+			}
+		}
+
+		if best == nil {
+			out = append(out, InlineEntityToken{Kind: InlineEntityText, Text: rem})
+			break
+		}
+
+		if best.start > pos {
+			out = append(out, InlineEntityToken{Kind: InlineEntityText, Text: text[pos:best.start]})
+		}
+		out = append(out, best.tok)
+		pos = best.end
+	}
+
+	return out
+}
+
+func isEntityBoundaryBefore(prefix string) bool {
+	if prefix == "" {
+		return true
+	}
+	r := []rune(prefix)
+	last := r[len(r)-1]
+	switch last {
+	case ' ', '\t', '\n', '\r', '(', '（', '，', '。', ',':
+		return true
+	default:
+		return false
+	}
+}

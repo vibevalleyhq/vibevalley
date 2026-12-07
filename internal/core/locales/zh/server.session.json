@@ -1,0 +1,42 @@
+{
+  "noRoom": {
+    "farm": "已经有 {max} 个执行会话在干活了",
+    "repo": "仓库 {repo} 里已经有 {on} 个执行会话在干活，最多同时 {max} 个：人多了容易改到同一个文件"
+  },
+  "log": {
+    "clipped": "… 省略 {n} 个字 …"
+  },
+  "host": {
+    "failed": "{label}出错了：{why}",
+    "markNeedsWords": "写一句它应该怎样",
+    "noStep": "{label}轨迹里没有第 {on} 步",
+    "notAsked": "第 {on} 步不是{label}收到的话",
+    "notInConversation": "第 {on} 步收到的话没进{label}的对话（那时{label}没起来？）"
+  },
+  "workspace": {
+    "badCwd": "工作区不存在：{cwd}",
+    "runtimeRequired": "需要指定环境",
+    "notWorkspace": "该执行会话不是项目对话",
+    "emptyMessage": "消息内容不能为空",
+    "notLive": "执行会话当前未运行",
+    "interactionDecisionRequired": "需要选择选项、填写回复或取消",
+    "planProposed": "提出了计划，等你批准",
+    "configRefused": "环境没能切换：{why}",
+    "configBusy": "这个环境要重启才能换配置，等这一轮做完再换"
+  },
+  "compact": {
+    "empty": "该会话还没有可压缩的持久化对话记录",
+    "notEnoughEntries": "当前未压缩条目还不够多，暂不需要手动压缩",
+    "closed": "已结束的会话不能触发压缩或运行 CodeMode"
+  },
+  "codemode": {
+    "emptyScript": "脚本内容不能为空",
+    "unsupportedRuntime": "环境 `{runtime}` 不支持持久化 CodeMode 脚本执行"
+  },
+  "disconnect": {
+    "unexpected": "会话连接在未结束前意外断开",
+    "maxTurns": "达到最大轮次",
+    "abnormal": "会话连接异常断开",
+    "withError": "{summary}（连接异常：{error}）"
+  }
+}

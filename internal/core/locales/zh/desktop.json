@@ -1,0 +1,115 @@
+{
+  "open": "打开 VibeValley",
+  "quit": "退出",
+  "waiting": "{n} 等你",
+  "working": "{n} 在干",
+  "islandIdle": "现在没有在跑的工单",
+  "palette": {
+    "context": {
+      "group": "此页",
+      "newIssue": "新建工单",
+      "listView": "切到列表视图",
+      "boardView": "切到看板视图",
+      "review": "只看待验收",
+      "mine": "只看我负责的"
+    }
+  },
+  "menu": {
+    "about": "关于 {app}",
+    "settings": "设置…",
+    "hide": "隐藏 {app}",
+    "hideOthers": "隐藏其他",
+    "unhide": "全部显示",
+    "quit": "退出 {app}",
+    "edit": "编辑",
+    "undo": "撤销",
+    "redo": "重做",
+    "cut": "剪切",
+    "copy": "拷贝",
+    "paste": "粘贴",
+    "selectAll": "全选",
+    "view": "显示",
+    "toggleSidebar": "切换侧边栏",
+    "toggleTheme": "切换主题",
+    "toggleDevtools": "切换开发者工具",
+    "resetZoom": "实际大小",
+    "zoomIn": "放大",
+    "zoomOut": "缩小",
+    "fullScreen": "进入全屏幕",
+    "window": "窗口",
+    "newChat": "新建对话",
+    "close": "关闭窗口",
+    "closeTab": "关闭标签页"
+  },
+  "tab": {
+    "closeBusy": {
+      "title": "关闭“{title}”？",
+      "detail": "此标签页中仍有“{process}”正在运行，关闭将中止当前运行。",
+      "cancel": "取消",
+      "confirm": "关闭标签页"
+    }
+  },
+  "terminal": {
+    "noProject": "请先打开项目，再启动终端。",
+    "missingFolder": "工作区已不存在，无法在此打开终端。",
+    "dismiss": "知道了",
+    "agentTurnDone": "{agent} 本轮已完成",
+    "hooks": {
+      "title": "终端 Hook",
+      "subtitle": "仅作用于当前终端，不修改全局配置文件与 PATH",
+      "tooltipOff": "终端 Hook：未启用（点击配置）",
+      "tooltipActive": "已启用 Hook：{hooks}",
+      "tooltipPending": "Hook 已变更（{hooks}），重启终端后生效",
+      "tabSection": "当前标签页",
+      "workspaceSection": "项目默认",
+      "workspaceToggle": "在 {repo} 新建终端时默认启用 {hook}",
+      "sourceWorkspace": "项目",
+      "sourceTab": "标签页",
+      "sourceOff": "关闭",
+      "pendingRestart": "Hook 配置已变更，需要重启当前终端以生效",
+      "restartAction": "重启终端",
+      "activeSummary": "已注入：{hooks}（隔离环境变量 / PATH / ZDOTDIR）",
+      "disabledSummary": "未启用 · 零额外环境变量与 PATH 注入"
+    }
+  },
+  "files": {
+    "missingInWorktree": "此工单的工作区中无法打开 {path}"
+  },
+  "companion": {
+    "trajectory": "轨迹",
+    "diff": "改动",
+    "files": "文件",
+    "newTerminal": "新建终端标签页 ⌘T"
+  },
+  "devtools": {
+    "inspectingHint": "点击页面或画布元素以检视 · 按 Esc 取消"
+  },
+  "startup": {
+    "titleAlreadyRunning": "已有实例在运行",
+    "titleSchema": "数据库结构不匹配",
+    "titleFailed": "VibeValley 无法启动",
+    "titleLogs": "启动日志",
+    "subtitle": "通道 {channel} · v{version}",
+    "alreadyRunningSummary": "已有实例正在使用数据目录 {home}。请先关闭已有实例，或改用其他 VIBEVALLEY_HOME。",
+    "schemaSummary": "检测到数据库 {path} 的表结构与当前版本不匹配，或来自尚未接入迁移跟踪的旧版本。",
+    "schemaSummaryNoPath": "检测到当前数据库的表结构与当前版本不匹配，或来自尚未接入迁移跟踪的旧版本。",
+    "genericSummary": "服务启动失败：{summary}",
+    "slowHint": "正在启动本地服务，等待时间较长…",
+    "viewLogs": "查看启动日志",
+    "detailHeading": "诊断详情",
+    "logsHeading": "最近日志",
+    "emptyLogs": "暂无日志输出。",
+    "logFileLabel": "日志文件：{path}",
+    "copyReport": "复制诊断信息",
+    "copied": "已复制",
+    "openFolder": "打开数据目录",
+    "backupReset": "备份并重置数据库",
+    "backupConfirm": "确认备份并重启",
+    "backupBusy": "正在备份…",
+    "backupDoneManual": "已将旧数据库备份至 {path}，请手动重启应用以重建新库。",
+    "backupFailed": "备份失败：{error}",
+    "refreshLogs": "刷新",
+    "closeLogs": "关闭",
+    "quit": "退出"
+  }
+}

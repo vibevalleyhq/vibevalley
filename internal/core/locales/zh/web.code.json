@@ -1,0 +1,66 @@
+{
+  "title": "代码",
+  "slot": {
+    "repo": "当前仓库",
+    "worktree": "当前工作树",
+    "branch": "当前分支",
+    "sync": "远端同步",
+    "mainWorktree": "主仓",
+    "detachedHead": "游离指针",
+    "noRepo": "未选择仓库",
+    "noWorktrees": "暂无工作树",
+    "noBranches": "没有匹配的分支",
+    "filterRepos": "过滤仓库…",
+    "filterBranches": "过滤分支…",
+    "fetch": "拉取远端",
+    "fetching": "正在拉取…",
+    "pull": "合并更新",
+    "pulling": "正在合并…",
+    "neverFetched": "尚未拉取",
+    "justNow": "刚刚",
+    "fetchedAgo": "{time}拉取"
+  },
+  "tab": {
+    "changes": "变更",
+    "history": "历史"
+  },
+  "filter": {
+    "changesPlaceholder": "过滤改动文件…",
+    "historyPlaceholder": "过滤提交记录…",
+    "all": "全部",
+    "modified": "修改",
+    "added": "新增",
+    "deleted": "删除",
+    "staged": "已暂存"
+  },
+  "list": {
+    "changedFiles": "{n} 个改动文件",
+    "changedFileSingle": "1 个改动文件",
+    "noChanges": "工作区很干净",
+    "noChangesHint": "当前工作树没有未提交的改动。",
+    "noFilterMatches": "没有匹配的文件",
+    "noCommits": "暂无提交记录",
+    "noCommitMatches": "没有匹配的提交",
+    "loadingCommitFiles": "正在加载提交文件…"
+  },
+  "viewer": {
+    "unified": "统一视图",
+    "split": "并排对比",
+    "ignoreWhitespace": "忽略空白改动",
+    "prevHunk": "上一处变更",
+    "nextHunk": "下一处变更",
+    "discard": "丢弃",
+    "discardAsk": "确认丢弃 {path} 中的未提交改动？此操作无法撤销。",
+    "viewSource": "查看完整源码",
+    "viewDiff": "查看改动",
+    "copiedPath": "已复制路径",
+    "viewOptions": "改动视图选项",
+    "emptyTitle": "选择一个文件开始审阅",
+    "emptyHint": "从左侧面板选择改动文件或历史提交。",
+    "noRepoTitle": "尚未加载仓库",
+    "noRepoHint": "请先在项目页挂载仓库，或从顶部选择仓库。",
+    "nativeDiffHint": "正在使用原生改动视图展示 {path}",
+    "nativeCommitHint": "正在展示提交 {sha} 的改动",
+    "nativeFileHint": "正在使用原生源码阅读器展示 {path}"
+  }
+}

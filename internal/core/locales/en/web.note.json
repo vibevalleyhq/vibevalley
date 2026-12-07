@@ -1,0 +1,807 @@
+{
+  "card": {
+    "version": "Version {version}",
+    "open": "Open \"{title}\""
+  },
+  "preview": {
+    "blocks": "{n} blocks",
+    "slides": "{n} slides"
+  },
+  "page": {
+    "delete": "Delete",
+    "deleteAsk": "Delete “{title}”?",
+    "deleteDetail": "Its versions and files go with it; its cards stay in the conversation.",
+    "deleted": "Deleted \"{title}\"",
+    "gone": "This note was deleted, or there is no such note.",
+    "new": "New note",
+    "none": "No notes yet: give one a title to start writing, or have a helper hand one in.",
+    "all": "All notes",
+    "title": "Title",
+    "more": "More",
+    "rail": "Beside this note",
+    "railShow": "Show the side panel",
+    "railHide": "Hide the side panel",
+    "backToLibrary": "Back to notes",
+    "previewTab": "Preview",
+    "filesTab": "Files",
+    "viewMode": "View mode",
+    "liveVersion": "Live",
+    "suggestMode": "Suggesting",
+    "suggestModeHint": "Your edits are recorded as suggestions and reach the doc once accepted",
+    "directory": "Directory",
+    "newFileLabel": "New file path",
+    "discard": "Discard",
+    "syncing": "Syncing…",
+    "syncPending": "Waiting to sync",
+    "unsaved": "Unsaved",
+    "deleteFileTitle": "Delete file?",
+    "deleteFileAsk": "Delete file “{path}”?",
+    "unsavedSwitchAsk": "Unsaved changes in “{path}” will be lost if you switch files.",
+    "snapshotNote": "Snapshot"
+  },
+  "tree": {
+    "title": "Pages",
+    "newRoot": "New page",
+    "newChild": "Add subpage",
+    "moveToRoot": "Move to top level",
+    "moveUnder": "Move under",
+    "rename": "Rename",
+    "moveUp": "Move up",
+    "moveDown": "Move down",
+    "empty": "No pages in tree yet"
+  },
+  "links": {
+    "outgoing": "Outgoing links ({n})",
+    "backlinks": "Backlinks ({n})",
+    "agentDiscovered": "Agent discovered · {reason}",
+    "missingNote": "Deleted note",
+    "missingIssue": "Deleted issue",
+    "missingEntity": "Deleted item",
+    "relation": {
+      "link": "link",
+      "embed": "embed",
+      "mentions": "mention",
+      "primary_thread": "primary thread",
+      "discusses": "discusses",
+      "primary_project": "primary project",
+      "in_project": "project",
+      "related": "related",
+      "duplicate": "duplicate"
+    }
+  },
+  "doc": {
+    "addBlock": "Add block",
+    "slidesCount": "{n} slides",
+    "emptyHint": "Click to start writing, or type / to insert a block",
+    "empty": "Empty document — add a block to start",
+    "presenter": "Presenter",
+    "outline": "Outline",
+    "bold": "Bold",
+    "italic": "Italic",
+    "inlineCode": "Inline code",
+    "strike": "Strikethrough",
+    "link": "Link note or issue",
+    "embedMenuTitle": "Embed Base or Issue",
+    "referenceIssueTitle": "Reference Issue",
+    "moveUp": "Move up",
+    "moveDown": "Move down",
+    "duplicate": "Duplicate",
+    "convertToIssue": "Convert to Issue",
+    "turnInto": "Turn into",
+    "add": "Add",
+    "groupInsert": "Insert block",
+    "insertBefore": "Insert above",
+    "insertAfter": "Insert below",
+    "groupBlockOptions": "Block options",
+    "groupActions": "Actions",
+    "tocTitle": "Table of Contents",
+    "tocEmpty": "Add headings to populate outline",
+    "listItemPlaceholder": "List item…",
+    "todoPlaceholder": "To-do…",
+    "quotePlaceholder": "Quote…",
+    "attributionPlaceholder": "Attribution (optional)",
+    "headingPlaceholder": "Heading {level}",
+    "toggleTitlePlaceholder": "Toggle heading…",
+    "toggleBodyPlaceholder": "Toggle notes…",
+    "collapseChildren": "Collapse nested blocks",
+    "expandChildren": "Expand nested blocks",
+    "hiddenChildren": "{n} nested blocks hidden",
+    "calloutPlaceholder": "Callout content…",
+    "addCol": "Add column",
+    "addRow": "Add row",
+    "tableAlign": "Cycle alignment",
+    "tableMoveColLeft": "Move column left",
+    "tableMoveColRight": "Move column right",
+    "tableInsertColAfter": "Insert column after",
+    "tableDeleteCol": "Delete column",
+    "tableInsertRowBelow": "Insert row below",
+    "tableDeleteRow": "Delete row",
+    "bookmarkOpen": "Open URL",
+    "bookmarkEdit": "Edit bookmark",
+    "titleOptional": "Title (optional)",
+    "mediaKind": {
+      "image": "Image",
+      "video": "Video",
+      "audio": "Audio"
+    },
+    "descOptional": "Description (optional)",
+    "columnsCount": "{n} Columns",
+    "slideLabel": "Slide {n}",
+    "slideTitlePlaceholder": "Slide title…",
+    "speakerNotesPlaceholder": "Speaker notes…",
+    "noBeforeAsset": "No before asset",
+    "noAfterAsset": "No after asset",
+    "previewTitle": "Sandbox Preview",
+    "previewEmpty": "Nothing at {entry} yet. Ask an agent to write it, or point the entry elsewhere from the top right.",
+    "selectBase": "Select a Base note",
+    "selectIssue": "Select an issue",
+    "issuesTitle": "Issues ({n})",
+    "repoFilter": "Repo filter",
+    "statusFilter": "Status (e.g. todo)",
+    "tagFilter": "Tag",
+    "chartTabChart": "Chart",
+    "chartTabTable": "Data Table",
+    "chartExportSvg": "Export SVG",
+    "chartExportPng": "Export PNG",
+    "chartExportCsv": "Export CSV",
+    "chartKindBar": "Bar",
+    "chartKindLine": "Line",
+    "chartKindArea": "Area",
+    "chartLabels": "Labels (comma-separated)",
+    "chartSeriesName": "Series",
+    "chartAddSeries": "Add series",
+    "chartPasteCsv": "Paste CSV / TSV",
+    "chartBindBase": "Bind Base source",
+    "chartNoBase": "Inline static data",
+    "chartLegendSolo": "Click to toggle, Alt+Click to isolate",
+    "mathEmpty": "Click to add a formula",
+    "mathRenderError": "Formula could not render: {error}",
+    "mathDisplay": "Display",
+    "mathInline": "Inline",
+    "diagramFitView": "Fit view",
+    "diagramCopySource": "Copy source",
+    "diagramEditSplit": "Edit diagram",
+    "diagramPreviewError": "Syntax error; showing last valid render",
+    "diagramEmpty": "No diagram source yet. Edit it from the top right.",
+    "kpiDelta": "Change",
+    "kpiTones": {
+      "info": "Neutral",
+      "ok": "Better",
+      "warn": "Watch",
+      "bad": "Worse"
+    },
+    "baseRowsAll": "All rows",
+    "baseRowsLimit": "{n} rows",
+    "reviewTemplateTitle": "Visual Review Matrix",
+    "reviewDefaultColSolution": "Proposed Fix",
+    "reviewDefaultColBefore": "Before",
+    "reviewDefaultColProposed": "Proposed",
+    "reviewDefaultColAfter": "After",
+    "reviewModeSideBySide": "3-Stage Side by Side",
+    "reviewModeSlider": "Before / After Slider",
+    "reviewPrevRow": "Previous",
+    "reviewNextRow": "Next",
+    "reviewEmptyStage": "No screenshot",
+    "batchSelected": "{n} selected",
+    "batchMoveUp": "Move up",
+    "batchMoveDown": "Move down",
+    "batchDuplicate": "Duplicate",
+    "batchDeleted": "Deleted {n} blocks",
+    "batchDelete": "Delete",
+    "batchCopyMd": "Copy as Markdown",
+    "columnsUnstack": "Unstack Columns",
+    "columnsInsertLeft": "Insert column left",
+    "columnsInsertRight": "Insert column right",
+    "columnsRemoveCol": "Remove column",
+    "columnsResetRatio": "Equalize columns",
+    "columnsDropHere": "Drop to split column",
+    "suggestionSameText": "Formatting or whitespace only",
+    "suggestionAccept": "Accept ⌥↵",
+    "suggestionReject": "Dismiss ⌥⌫",
+    "suggestionDiffLabel": "Suggested Edit",
+    "suggestionYours": "Your suggestion",
+    "suggestionWithdraw": "Withdraw",
+    "calloutTones": {
+      "info": "Info",
+      "tip": "Tip",
+      "warn": "Warn",
+      "danger": "Danger",
+      "note": "Note"
+    },
+    "slashFamily": {
+      "text": "Text",
+      "layout": "Layout",
+      "link": "Links",
+      "render": "Visual & Render",
+      "media": "Media",
+      "entity": "Data & Issues"
+    },
+    "slashMore": "More blocks ({n})",
+    "slashLess": "Fewer blocks",
+    "slash": {
+      "prose": {
+        "label": "Text",
+        "desc": "Plain paragraph with wikilinks and #issue refs"
+      },
+      "heading1": {
+        "label": "Heading 1",
+        "desc": "Large section heading"
+      },
+      "heading2": {
+        "label": "Heading 2",
+        "desc": "Medium section heading"
+      },
+      "heading3": {
+        "label": "Heading 3",
+        "desc": "Small subsection heading"
+      },
+      "listBullet": {
+        "label": "Bulleted List",
+        "desc": "Unordered list of items"
+      },
+      "listOrdered": {
+        "label": "Numbered List",
+        "desc": "Ordered list with numbers"
+      },
+      "todo": {
+        "label": "To-do",
+        "desc": "Checkable task item"
+      },
+      "quote": {
+        "label": "Quote",
+        "desc": "Blockquote with optional attribution"
+      },
+      "divider": {
+        "label": "Divider",
+        "desc": "Visual horizontal separator"
+      },
+      "toggle": {
+        "label": "Toggle",
+        "desc": "Collapsible section with nested blocks"
+      },
+      "callout": {
+        "label": "Callout",
+        "desc": "Highlighted notice box with tone"
+      },
+      "code": {
+        "label": "Code",
+        "desc": "Syntax-highlighted code block"
+      },
+      "table": {
+        "label": "Table",
+        "desc": "Editable grid with column alignment"
+      },
+      "bookmark": {
+        "label": "Bookmark",
+        "desc": "Rich web link card"
+      },
+      "embed": {
+        "label": "Rich Embed",
+        "desc": "YouTube, Bilibili, X/Twitter, and Web privacy facade card"
+      },
+      "toc": {
+        "label": "Table of Contents",
+        "desc": "Live outline from document headings"
+      },
+      "math": {
+        "label": "Math Formula",
+        "desc": "LaTeX equation block"
+      },
+      "svgArtifact": {
+        "label": "Interactive SVG Stage",
+        "desc": "Walkthrough SVG architecture diagram with linked widgets"
+      },
+      "motionScene": {
+        "label": "Dolly 2D Motion",
+        "desc": "Deterministic 2D scene tree & SVG animation in WebView"
+      },
+      "columns": {
+        "label": "Columns",
+        "desc": "Side-by-side 2-4 column layout"
+      },
+      "columns3": {
+        "label": "3 Columns",
+        "desc": "Create a 3-column split layout"
+      },
+      "columns4": {
+        "label": "4 Columns",
+        "desc": "Create a 4-column split layout"
+      },
+      "widget": {
+        "label": "QuickJS Widget",
+        "desc": "Sandboxed native interactive calculator, dashboard, or mini-app"
+      },
+      "pageBreak": {
+        "label": "Slide Page Break",
+        "desc": "Split document into presentation slides"
+      },
+      "kpi": {
+        "label": "KPI Metrics",
+        "desc": "Numeric metric summary cards"
+      },
+      "chart": {
+        "label": "Chart",
+        "desc": "Bar or line chart visualization"
+      },
+      "diagram": {
+        "label": "Diagram",
+        "desc": "Mermaid flowchart or architecture diagram"
+      },
+      "compare": {
+        "label": "Before / After Compare",
+        "desc": "Visual side-by-side or slider diff"
+      },
+      "media": {
+        "label": "Media",
+        "desc": "Image, audio, or video embed"
+      },
+      "aiImage": {
+        "label": "AI Image",
+        "desc": "Generate artwork asynchronously without interrupting typing, then import"
+      },
+      "preview": {
+        "label": "Sandbox Preview",
+        "desc": "Isolated HTML prototype preview"
+      },
+      "baseEmbed": {
+        "label": "Base Embed",
+        "desc": "Embed a VibeValley Base table"
+      },
+      "issueCard": {
+        "label": "Issue Card",
+        "desc": "Embed a live Issue card"
+      },
+      "issueList": {
+        "label": "Issue List",
+        "desc": "Filtered live Issue query list"
+      },
+      "reviewTable": {
+        "label": "Visual Review Table",
+        "desc": "Issue, solution, and Before / Proposed / After visual diff table"
+      }
+    },
+    "blockEdit": "Edit",
+    "issueListFilter": "Filter issues"
+  },
+  "base": {
+    "table": "Table",
+    "board": "Board",
+    "gallery": "Gallery",
+    "timeline": "Timeline",
+    "addRowInline": "New",
+    "addRow": "Add row",
+    "runAgentColumn": "Run Agent",
+    "runningAgentColumn": "Running…",
+    "agentRanToast": "Ran agent column on {n} row(s)",
+    "filterPlaceholder": "Filter rows…",
+    "empty": "No rows yet",
+    "rowsCount": "{n} rows",
+    "uncategorized": "Uncategorized",
+    "addSummary": "Add summary",
+    "summaryNone": "No summary",
+    "summary": {
+      "count": "Count",
+      "countEmpty": "Empty",
+      "countFilled": "Filled",
+      "percentFilled": "% Filled",
+      "unique": "Unique",
+      "sum": "Sum",
+      "avg": "Avg",
+      "min": "Min",
+      "max": "Max"
+    },
+    "drawerLayout": "Switch to {mode}",
+    "deleteRowAsk": "Delete row “{title}”?",
+    "deleteRowPlain": "All its cells are deleted with it.",
+    "deleteRowConfirm": "Its page is deleted with it.",
+    "createOption": "Create option “{value}”",
+    "clearValue": "Clear",
+    "drawerSide": "Side Drawer",
+    "drawerModal": "Center Modal",
+    "drawerFull": "Full Page",
+    "promoteToTree": "Show in page tree",
+    "hideFromTree": "Hide from page tree",
+    "addColumn": "Add column",
+    "addOption": "Add option",
+    "addOptionPlaceholder": "New option, press Enter",
+    "columnName": "Column name",
+    "columnKind": "Column type",
+    "columnDesc": "Description",
+    "requiredField": "Required",
+    "uniqueField": "Unique",
+    "allowCreateOption": "Allow creating options",
+    "deleteColumnAsk": "Delete column “{name}”?",
+    "deleteColumnDetail": "Its value in every row is deleted with it.",
+    "deleteColumn": "Delete column",
+    "deleteRow": "Delete row",
+    "requiredHint": "Every row must fill this field",
+    "uniqueHint": "No two rows may share a value",
+    "allowCreateHint": "Typing a new value adds an option; unchecked limits cells to existing options",
+    "kindChangeWarning": "Changing from {from} to {to} converts existing values; values that cannot convert are cleared.",
+    "confirmKindChange": "Confirm type change",
+    "colMenu": {
+      "sortAsc": "Sort ascending",
+      "sortDesc": "Sort descending",
+      "group": "Group by this field",
+      "hide": "Hide field",
+      "freeze": "Freeze column",
+      "unfreeze": "Unfreeze",
+      "edit": "Edit field…"
+    },
+    "constraintsTitle": "Constraints",
+    "minValue": "Min value",
+    "maxValue": "Max value",
+    "pattern": "Regex pattern",
+    "formulaPlaceholder": "e.g. {Price} * {Qty}",
+    "agentPrompt": "Agent prompt template",
+    "optionsList": "Options",
+    "toolbarFilter": "Filter",
+    "filterSummary": "Filter · {n}",
+    "sortSummary": "Sort · {field} {dir}",
+    "sortCount": "Sort · {n}",
+    "sortAsc": "ascending",
+    "sortDesc": "descending",
+    "groupSummary": "Group · {field}",
+    "toolbarSort": "Sort",
+    "toolbarGroup": "Group",
+    "toolbarFields": "Fields",
+    "rowHeight": "Row height",
+    "rowHeightCompact": "Compact",
+    "rowHeightDefault": "Default",
+    "rowHeightComfortable": "Comfortable",
+    "toolbarSearch": "Search",
+    "addView": "New view",
+    "addFilterRule": "Add condition",
+    "addSortRule": "Add sort",
+    "conjunctionAnd": "And",
+    "conjunctionOr": "Or",
+    "hideEmptyGroups": "Hide empty groups",
+    "showEmptyFields": "Show empty fields",
+    "ascending": "Ascending",
+    "descending": "Descending",
+    "noSorts": "No sort rules yet",
+    "noFilters": "No filters active",
+    "gallerySettings": "Gallery Shelf",
+    "coverColumn": "Cover column",
+    "aspectRatio": "Aspect ratio",
+    "aspect2x3": "2:3 Book Spine",
+    "aspect16x9": "16:9 Wide Poster",
+    "aspect1x1": "1:1 Square",
+    "aspectAuto": "Auto",
+    "cardFit": "Image fit",
+    "fitCover": "Cover",
+    "fitContain": "Contain",
+    "agentStatus": {
+      "idle": "Idle",
+      "queued": "Queued",
+      "running": "Running",
+      "working": "Working",
+      "done": "Done",
+      "completed": "Completed",
+      "spawned": "Dispatched",
+      "failed": "Failed",
+      "error": "Error"
+    },
+    "kinds": {
+      "text": "Text",
+      "number": "Number",
+      "select": "Select",
+      "multiSelect": "Multi-select",
+      "date": "Date",
+      "checkbox": "Checkbox",
+      "media": "Media",
+      "issueRef": "Issue",
+      "agentRef": "Agent",
+      "agentAction": "Agent Action",
+      "noteRef": "Note",
+      "formula": "Formula",
+      "rating": "Rating",
+      "progress": "Progress",
+      "url": "URL",
+      "compare": "Compare"
+    },
+    "ratingStar": "{n} stars",
+    "editValue": "Edit"
+  },
+  "media": {
+    "storyboard": "Storyboard",
+    "motion": "Motion",
+    "grid": "Grid",
+    "animatic": "Animatic",
+    "loop": "Loop",
+    "shot": "Shot",
+    "transcriptPreview": "Transcript",
+    "videoPreview": "Preview"
+  },
+  "annotation": {
+    "show": "Show pins",
+    "hide": "Hide pins",
+    "unresolvedOnly": "Open only",
+    "addMode": "Annotate",
+    "addModeHint": "Click or drag on image to place an annotation",
+    "openCount": "{open}/{total} open",
+    "defaultTitle": "Finding #{n}",
+    "titlePlaceholder": "Annotation title…",
+    "bodyPlaceholder": "Review note or expected fix…",
+    "resolve": "Resolve",
+    "reopen": "Reopen",
+    "edit": "Edit annotation",
+    "save": "Done",
+    "delete": "Delete annotation",
+    "createIssue": "Create Issue",
+    "openIssue": "Open Issue",
+    "jumpToRow": "Review row",
+    "jumpToPin": "Pin #{n}",
+    "zoom": "Inspect in Lightbox",
+    "severity": {
+      "p0": "P0",
+      "p1": "P1",
+      "p2": "P2",
+      "ux": "UX"
+    },
+    "status": {
+      "open": "Open",
+      "resolved": "Resolved"
+    }
+  },
+  "files": {
+    "codeMode": "Code",
+    "htmlPreviewMode": "Preview"
+  },
+  "issue": {
+    "linkPlaceholder": "Search notes…",
+    "new": "New note"
+  },
+  "blocks": {
+    "saved": "All saved",
+    "user": "You",
+    "start": "Start writing here…"
+  },
+  "canvas": {
+    "label": "Open note",
+    "close": "Close",
+    "openPage": "Open note page"
+  },
+  "suggestions": {
+    "title": "Suggestions ({n})",
+    "you": "You",
+    "agentSession": "An agent session",
+    "by": "From {name}",
+    "accept": "Accept",
+    "delete": "Delete this block"
+  },
+  "types": {
+    "doc": "Block Doc",
+    "base": "Base",
+    "canvas": "Canvas",
+    "media": "Media"
+  },
+  "timeline": {
+    "title": "Version history",
+    "savedVersions": "Saved versions",
+    "commits": "Changes",
+    "loading": "Loading history…",
+    "empty": "No history commits yet",
+    "backToLive": "Back to live",
+    "previewBanner": "Read-only history preview · {summary}",
+    "versionBanner": "Viewing version {version} (read-only){note}",
+    "turn": "Turn {n}",
+    "restore": "Restore",
+    "restored": "Restored to selected commit",
+    "fork": "Fork",
+    "forkTitle": "{title} (Fork)",
+    "forked": "Forked as “{title}”",
+    "undoTurn": "Undo this turn",
+    "undoneOrigin": "Undid edits from this origin",
+    "compact": "Compact",
+    "compacted": "Compacted history snapshot"
+  },
+  "edit": {
+    "save": "Save as a new version",
+    "saved": "Saved as version {version}"
+  },
+  "whiteboard": {
+    "sticky": "Sticky note",
+    "card": "Card",
+    "undo": "Undo",
+    "duplicate": "Duplicate",
+    "chatWithOrchestrator": "Ask Assistant",
+    "inspector": "Inspector",
+    "save": "Save",
+    "exportedSvg": "Exported SVG",
+    "deleteSelected": "Delete selected",
+    "fitView": "Fit view",
+    "elements": "{n} elements",
+    "emptyHint": "Place cards, timelines, connectors, and stickers from the bottom bar, or start from a template",
+    "curveSmooth": "Smooth",
+    "curveOrthogonal": "Orthogonal",
+    "curveStraight": "Straight",
+    "styleSolid": "Solid",
+    "styleDashed": "Dashed",
+    "meeting": {
+      "statusListening": "Listening",
+      "statusMuted": "Muted",
+      "liveVoice": "Live voice",
+      "trajectoryEmpty": "Start MOSS Live to see live speech turns and tool trajectories here.",
+      "templates": {
+        "appliedToast": "Applied “{name}” template ({n} zones)",
+        "emptyStarterTitle": "Start with a meeting template",
+        "emptyStarterHint": "Lay out four structured zones right away, or organize scattered notes anytime",
+        "architecture": {
+          "name": "Architecture War Room"
+        },
+        "kickoff": {
+          "name": "Product Kickoff"
+        },
+        "brainstorm": {
+          "name": "Brainstorm & Cluster"
+        },
+        "retro": {
+          "name": "Sailboat Retro"
+        }
+      }
+    }
+  },
+  "standalone": {
+    "missing": "This note was deleted, or there is no such note.",
+    "version": "v{version}",
+    "live": "Live"
+  },
+  "applet": {
+    "button": "Install as App",
+    "modalTitle": "Local Desktop App",
+    "subtitle": "Install this note as a standalone Mac app you can launch from Spotlight or the Dock.",
+    "appNameLabel": "App Name",
+    "appNamePlaceholder": "Enter app display name",
+    "alwaysOnTopLabel": "Always on Top",
+    "alwaysOnTopHint": "Keep the standalone applet window floating above other windows.",
+    "statusInstalled": "Installed",
+    "statusNotInstalled": "Not installed",
+    "bundlePathLabel": "Bundle Path",
+    "bundleIdLabel": "Bundle ID",
+    "install": "Install App",
+    "reinstall": "Update & Reinstall",
+    "installing": "Installing…",
+    "open": "Open App",
+    "openApp": "Open Standalone App",
+    "manageApp": "Manage App",
+    "uninstall": "Uninstall",
+    "installedToast": "Installed “{name}.app”",
+    "uninstalledToast": "Uninstalled “{name}.app”",
+    "openedToast": "Opening “{name}.app”",
+    "nameRequired": "Enter an app name first",
+    "unavailable": "Local desktop app installation is unavailable in this host"
+  },
+  "cover": {
+    "add": "Add Cover",
+    "change": "Change Cover",
+    "reposition": "Reposition",
+    "repositionDone": "Save Focus",
+    "remove": "Remove",
+    "presets": "Papertrails Presets",
+    "presetMorning": "Valley Morning",
+    "presetDay": "Sunny Farm",
+    "presetEvening": "Evening Glow",
+    "presetNight": "Night Valley",
+    "presetPaper": "Paper Fibre",
+    "upload": "Upload Image",
+    "fromLibrary": "Media Library",
+    "fromAi": "AI Generate",
+    "saved": "Cover updated",
+    "removed": "Cover removed"
+  },
+  "aiImage": {
+    "title": "AI Image Studio",
+    "promptPlaceholder": "Describe composition, palette, and details…",
+    "generate": "Generate",
+    "generating": "Generating in background — keep writing…",
+    "queued": "Queued for image generation…",
+    "failed": "Generation failed",
+    "cancel": "Cancel",
+    "retry": "Retry",
+    "importBlock": "Import to Note",
+    "setAsCover": "Set as Cover",
+    "autoImport": "Auto-import",
+    "dismiss": "Dismiss",
+    "imported": "Imported into note assets"
+  },
+  "export": {
+    "pdfDoc": "Export PDF (Document)",
+    "pdfSlides": "Export PDF (Slides)",
+    "html": "Export HTML",
+    "markdown": "Export Markdown",
+    "longPng": "Export Long PNG",
+    "printReady": "Opened in your browser: choose “Save as PDF” in the print dialog",
+    "pngReady": "Exported PNG snapshot",
+    "htmlReady": "Exported HTML"
+  },
+  "svgStage": {
+    "titlePlaceholder": "Stage title (optional)",
+    "allSteps": "Overview",
+    "stepLabel": "Step {step}",
+    "stepPrefix": "Step {step}: {title}",
+    "selectNodeHint": "Click a node or pick a walkthrough step to inspect details",
+    "editSource": "Edit Source",
+    "done": "Done",
+    "svgLabel": "SVG Markup",
+    "widgetLabel": "Linked Widget Spec",
+    "linkedControl": "Linked State"
+  },
+  "embed": {
+    "facadeNotice": "Press to load the player; nothing loads until then",
+    "loadPlayer": "Load Player",
+    "unloadPlayer": "Unload Player",
+    "openExternal": "Open Link",
+    "refreshMeta": "Refresh Metadata",
+    "loadingMeta": "Fetching link metadata…",
+    "upgradeCard": "Rich Card",
+    "upgradePlayer": "Embed Player",
+    "keepLink": "Keep Link",
+    "pasteHint": "External URL detected — convert to a rich embed?"
+  },
+  "dolly": {
+    "titlePlaceholder": "Motion scene title (optional)",
+    "play": "Play",
+    "pause": "Pause",
+    "replay": "Replay",
+    "loop": "Loop",
+    "timeReadout": "{current}s / {total}s",
+    "editScene": "Edit Scene",
+    "done": "Done",
+    "templateFlow": "Flow Pulse",
+    "templateSpring": "Spring Cards",
+    "templateSvgDraw": "SVG Stroke Draw",
+    "invalidScene": "Only 2D + SVG subset is supported; 3D and Metal constructs are blocked"
+  },
+  "widget": {
+    "modePreview": "Preview",
+    "modeSource": "Source",
+    "modeState": "State",
+    "resetState": "Reset State",
+    "askAgentFix": "Ask Agent to Fix",
+    "faultTitle": "Widget Isolated Safely",
+    "timeoutError": "Execution timed out (exceeded 25ms CPU budget)",
+    "oomError": "Memory limit exceeded (16MiB sandbox cap)",
+    "emptySource": "Export a render(state, ctx) function returning vv.ui nodes",
+    "stateEmpty": "No collaborative state keys yet",
+    "saveSource": "Apply Source"
+  },
+  "fallback": {
+    "title": "Section isolated after a render error",
+    "retry": "Retry"
+  },
+  "compareReview": {
+    "title": "Review",
+    "modes": {
+      "side": "Side by side",
+      "slider": "Slider",
+      "toggle": "Hold to toggle",
+      "diff": "Difference"
+    },
+    "before": "Before",
+    "after": "After",
+    "noBefore": "No before shot yet",
+    "noShots": "This row has no compare shots yet",
+    "holdHint": "Hold the image or Space to see before",
+    "changed": "{pct}% changed",
+    "sizes": "Before {bw}×{bh} · After {aw}×{ah}",
+    "diffUnavailable": "Cannot compute the difference: {reason}",
+    "pass": "Pass",
+    "fail": "Fail",
+    "note": "Write evidence",
+    "notePlaceholder": "Evidence: what you saw and how you checked",
+    "finding": "Log a finding",
+    "findingPlaceholder": "Finding: what is wrong",
+    "save": "Save",
+    "prev": "Previous row",
+    "next": "Next row",
+    "close": "Close",
+    "zoomIn": "Zoom in",
+    "zoomOut": "Zoom out",
+    "counter": "{n} / {total}",
+    "keys": "J/K or arrow keys for rows · 1–4 modes · P pass · F fail · N evidence · A finding · Esc close",
+    "drawHint": "Draw a box on the after shot",
+    "start": "Start review",
+    "shots": "{n} compare groups"
+  }
+}

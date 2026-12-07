@@ -1,0 +1,3169 @@
+{
+  "deltas": [
+    {
+      "feed": {
+        "from": 2,
+        "items": []
+      },
+      "telemetry": {
+        "cacheHitPct": 0,
+        "cachedRead": 0,
+        "contextPct": 0,
+        "contextUsed": 0,
+        "contextWindow": 200000,
+        "costMicros": 0,
+        "hasData": false,
+        "output": 0,
+        "reasoning": 0,
+        "toolCount": 0,
+        "totalInput": 0,
+        "turns": 1,
+        "uncachedInput": 0
+      },
+      "tools": {
+        "entries": [],
+        "from": 0
+      },
+      "visible": {
+        "from": 2,
+        "steps": []
+      }
+    },
+    {
+      "feed": {
+        "from": 1,
+        "items": [
+          {
+            "durationMs": 2000,
+            "key": "s:3",
+            "kind": "step",
+            "step": {
+              "revision": 1,
+              "seq": 3,
+              "text": "3.1",
+              "time": 1700000003000,
+              "type": "user/message"
+            },
+            "trailing": false
+          },
+          {
+            "key": "s:5",
+            "kind": "step",
+            "step": {
+              "revision": 1,
+              "seq": 5,
+              "text": "5.1",
+              "time": 1700000005000,
+              "type": "memory/recalled"
+            },
+            "trailing": true
+          }
+        ]
+      },
+      "telemetry": {
+        "cacheHitPct": 0,
+        "cachedRead": 0,
+        "contextPct": 0,
+        "contextUsed": 0,
+        "contextWindow": 200000,
+        "costMicros": 0,
+        "hasData": false,
+        "output": 0,
+        "reasoning": 0,
+        "toolCount": 0,
+        "totalInput": 0,
+        "turns": 1,
+        "uncachedInput": 0
+      },
+      "tools": {
+        "entries": [],
+        "from": 0
+      },
+      "visible": {
+        "from": 2,
+        "steps": [
+          {
+            "revision": 1,
+            "seq": 5,
+            "text": "5.1",
+            "time": 1700000005000,
+            "type": "memory/recalled"
+          }
+        ]
+      }
+    },
+    {
+      "feed": {
+        "from": 2,
+        "items": [
+          {
+            "key": "g:5",
+            "kind": "activity",
+            "steps": [
+              {
+                "durationMs": 1000,
+                "step": {
+                  "revision": 1,
+                  "seq": 5,
+                  "text": "5.1",
+                  "time": 1700000005000,
+                  "type": "memory/recalled"
+                }
+              },
+              {
+                "step": {
+                  "revision": 1,
+                  "seq": 6,
+                  "text": "6.1",
+                  "time": 1700000006000,
+                  "type": "tool/call"
+                }
+              }
+            ],
+            "summary": {
+              "commandCount": 0,
+              "durationMs": 1000,
+              "editCount": 0,
+              "editedFiles": [],
+              "failedCount": 0,
+              "otherToolCount": 1,
+              "readCount": 0,
+              "runningCount": 1,
+              "searchCount": 0,
+              "startedAt": 1700000005000,
+              "thinkingCount": 0,
+              "totalSteps": 2,
+              "totalTools": 1
+            },
+            "trailing": true
+          }
+        ]
+      },
+      "telemetry": {
+        "cacheHitPct": 0,
+        "cachedRead": 0,
+        "contextPct": 0,
+        "contextUsed": 0,
+        "contextWindow": 200000,
+        "costMicros": 0,
+        "hasData": false,
+        "output": 0,
+        "reasoning": 0,
+        "toolCount": 1,
+        "totalInput": 0,
+        "turns": 1,
+        "uncachedInput": 0
+      },
+      "tools": {
+        "entries": [
+          {
+            "details": {
+              "formattedInput": "",
+              "headline": "6.1",
+              "outputLines": 0
+            },
+            "seq": 6
+          }
+        ],
+        "from": 0
+      },
+      "visible": {
+        "from": 3,
+        "steps": [
+          {
+            "revision": 1,
+            "seq": 6,
+            "text": "6.1",
+            "time": 1700000006000,
+            "type": "tool/call"
+          }
+        ]
+      }
+    },
+    {
+      "feed": {
+        "from": 3,
+        "items": []
+      },
+      "telemetry": {
+        "cacheHitPct": 0,
+        "cachedRead": 0,
+        "contextPct": 0,
+        "contextUsed": 0,
+        "contextWindow": 200000,
+        "costMicros": 0,
+        "hasData": false,
+        "output": 0,
+        "reasoning": 0,
+        "toolCount": 1,
+        "totalInput": 0,
+        "turns": 1,
+        "uncachedInput": 0
+      },
+      "tools": {
+        "entries": [],
+        "from": 1
+      },
+      "visible": {
+        "from": 4,
+        "steps": []
+      }
+    },
+    {
+      "feed": {
+        "from": 0,
+        "items": [
+          {
+            "durationMs": 1000,
+            "key": "s:2",
+            "kind": "step",
+            "step": {
+              "revision": 2,
+              "seq": 2,
+              "text": "2.2",
+              "time": 1700000002000,
+              "type": "assistant/message"
+            },
+            "trailing": false
+          },
+          {
+            "durationMs": 3000,
+            "key": "s:3",
+            "kind": "step",
+            "step": {
+              "revision": 1,
+              "seq": 3,
+              "text": "3.1",
+              "time": 1700000003000,
+              "type": "user/message"
+            },
+            "trailing": false
+          },
+          {
+            "key": "g:6",
+            "kind": "activity",
+            "steps": [
+              {
+                "step": {
+                  "revision": 1,
+                  "seq": 6,
+                  "text": "6.1",
+                  "time": 1700000006000,
+                  "type": "tool/call"
+                }
+              }
+            ],
+            "summary": {
+              "commandCount": 0,
+              "durationMs": 0,
+              "editCount": 0,
+              "editedFiles": [],
+              "failedCount": 0,
+              "otherToolCount": 1,
+              "readCount": 0,
+              "runningCount": 1,
+              "searchCount": 0,
+              "startedAt": 1700000006000,
+              "thinkingCount": 0,
+              "totalSteps": 1,
+              "totalTools": 1
+            },
+            "trailing": true
+          }
+        ]
+      },
+      "telemetry": {
+        "cacheHitPct": 0,
+        "cachedRead": 0,
+        "contextPct": 0,
+        "contextUsed": 0,
+        "contextWindow": 200000,
+        "costMicros": 0,
+        "hasData": false,
+        "output": 0,
+        "reasoning": 0,
+        "toolCount": 1,
+        "totalInput": 0,
+        "turns": 1,
+        "uncachedInput": 0
+      },
+      "tools": {
+        "entries": [
+          {
+            "details": {
+              "formattedInput": "",
+              "headline": "6.1",
+              "outputLines": 0
+            },
+            "seq": 6
+          }
+        ],
+        "from": 0
+      },
+      "visible": {
+        "from": 0,
+        "steps": [
+          {
+            "revision": 2,
+            "seq": 2,
+            "text": "2.2",
+            "time": 1700000002000,
+            "type": "assistant/message"
+          },
+          {
+            "revision": 1,
+            "seq": 3,
+            "text": "3.1",
+            "time": 1700000003000,
+            "type": "user/message"
+          },
+          {
+            "revision": 1,
+            "seq": 6,
+            "text": "6.1",
+            "time": 1700000006000,
+            "type": "tool/call"
+          }
+        ]
+      }
+    },
+    {
+      "feed": {
+        "from": 3,
+        "items": []
+      },
+      "telemetry": {
+        "cacheHitPct": 0,
+        "cachedRead": 0,
+        "contextPct": 0,
+        "contextUsed": 0,
+        "contextWindow": 200000,
+        "costMicros": 0,
+        "hasData": false,
+        "output": 0,
+        "reasoning": 0,
+        "toolCount": 1,
+        "totalInput": 0,
+        "turns": 1,
+        "uncachedInput": 0
+      },
+      "tools": {
+        "entries": [],
+        "from": 1
+      },
+      "visible": {
+        "from": 3,
+        "steps": []
+      }
+    },
+    {
+      "feed": {
+        "from": 2,
+        "items": [
+          {
+            "key": "g:6",
+            "kind": "activity",
+            "steps": [
+              {
+                "durationMs": 3000,
+                "step": {
+                  "revision": 1,
+                  "seq": 6,
+                  "text": "6.1",
+                  "time": 1700000006000,
+                  "type": "tool/call"
+                }
+              }
+            ],
+            "summary": {
+              "commandCount": 0,
+              "durationMs": 3000,
+              "editCount": 0,
+              "editedFiles": [],
+              "failedCount": 0,
+              "otherToolCount": 1,
+              "readCount": 0,
+              "runningCount": 1,
+              "searchCount": 0,
+              "startedAt": 1700000006000,
+              "thinkingCount": 0,
+              "totalSteps": 1,
+              "totalTools": 1
+            },
+            "trailing": false
+          },
+          {
+            "key": "s:9",
+            "kind": "step",
+            "step": {
+              "revision": 1,
+              "seq": 9,
+              "text": "9.1",
+              "time": 1700000009000,
+              "type": "assistant/message"
+            },
+            "trailing": true
+          }
+        ]
+      },
+      "telemetry": {
+        "cacheHitPct": 0,
+        "cachedRead": 0,
+        "contextPct": 0,
+        "contextUsed": 0,
+        "contextWindow": 200000,
+        "costMicros": 0,
+        "hasData": false,
+        "output": 0,
+        "reasoning": 0,
+        "toolCount": 1,
+        "totalInput": 0,
+        "turns": 1,
+        "uncachedInput": 0
+      },
+      "tools": {
+        "entries": [],
+        "from": 1
+      },
+      "visible": {
+        "from": 3,
+        "steps": [
+          {
+            "revision": 1,
+            "seq": 9,
+            "text": "9.1",
+            "time": 1700000009000,
+            "type": "assistant/message"
+          }
+        ]
+      }
+    },
+    {
+      "feed": {
+        "from": 4,
+        "items": []
+      },
+      "telemetry": {
+        "cacheHitPct": 0,
+        "cachedRead": 0,
+        "contextPct": 0,
+        "contextUsed": 0,
+        "contextWindow": 200000,
+        "costMicros": 0,
+        "hasData": false,
+        "output": 0,
+        "reasoning": 0,
+        "toolCount": 1,
+        "totalInput": 0,
+        "turns": 1,
+        "uncachedInput": 0
+      },
+      "tools": {
+        "entries": [],
+        "from": 1
+      },
+      "visible": {
+        "from": 4,
+        "steps": []
+      }
+    },
+    {
+      "feed": {
+        "from": 4,
+        "items": []
+      },
+      "telemetry": {
+        "cacheHitPct": 0,
+        "cachedRead": 0,
+        "contextPct": 0,
+        "contextUsed": 0,
+        "contextWindow": 200000,
+        "costMicros": 0,
+        "hasData": false,
+        "output": 0,
+        "reasoning": 0,
+        "toolCount": 1,
+        "totalInput": 0,
+        "turns": 1,
+        "uncachedInput": 0
+      },
+      "tools": {
+        "entries": [],
+        "from": 1
+      },
+      "visible": {
+        "from": 4,
+        "steps": []
+      }
+    },
+    {
+      "feed": {
+        "from": 4,
+        "items": []
+      },
+      "telemetry": {
+        "cacheHitPct": 0,
+        "cachedRead": 0,
+        "contextPct": 0,
+        "contextUsed": 0,
+        "contextWindow": 200000,
+        "costMicros": 0,
+        "hasData": false,
+        "output": 0,
+        "reasoning": 0,
+        "toolCount": 1,
+        "totalInput": 0,
+        "turns": 1,
+        "uncachedInput": 0
+      },
+      "tools": {
+        "entries": [],
+        "from": 1
+      },
+      "visible": {
+        "from": 4,
+        "steps": []
+      }
+    },
+    {
+      "feed": {
+        "from": 4,
+        "items": []
+      },
+      "telemetry": {
+        "cacheHitPct": 0,
+        "cachedRead": 0,
+        "contextPct": 0,
+        "contextUsed": 0,
+        "contextWindow": 200000,
+        "costMicros": 0,
+        "hasData": false,
+        "output": 0,
+        "reasoning": 0,
+        "toolCount": 1,
+        "totalInput": 0,
+        "turns": 1,
+        "uncachedInput": 0
+      },
+      "tools": {
+        "entries": [],
+        "from": 1
+      },
+      "visible": {
+        "from": 4,
+        "steps": []
+      }
+    },
+    {
+      "feed": {
+        "from": 4,
+        "items": []
+      },
+      "telemetry": {
+        "cacheHitPct": 0,
+        "cachedRead": 0,
+        "contextPct": 0,
+        "contextUsed": 0,
+        "contextWindow": 200000,
+        "costMicros": 0,
+        "hasData": false,
+        "output": 0,
+        "reasoning": 0,
+        "toolCount": 1,
+        "totalInput": 0,
+        "turns": 1,
+        "uncachedInput": 0
+      },
+      "tools": {
+        "entries": [],
+        "from": 1
+      },
+      "visible": {
+        "from": 4,
+        "steps": []
+      }
+    },
+    {
+      "feed": {
+        "from": 3,
+        "items": [
+          {
+            "durationMs": 5000,
+            "key": "s:9",
+            "kind": "step",
+            "step": {
+              "revision": 1,
+              "seq": 9,
+              "text": "9.1",
+              "time": 1700000009000,
+              "type": "assistant/message"
+            },
+            "trailing": false
+          },
+          {
+            "key": "s:14",
+            "kind": "step",
+            "step": {
+              "revision": 1,
+              "seq": 14,
+              "text": "14.1",
+              "time": 1700000014000,
+              "type": "memory/recalled"
+            },
+            "trailing": true
+          }
+        ]
+      },
+      "telemetry": {
+        "cacheHitPct": 0,
+        "cachedRead": 0,
+        "contextPct": 0,
+        "contextUsed": 0,
+        "contextWindow": 200000,
+        "costMicros": 0,
+        "hasData": false,
+        "output": 0,
+        "reasoning": 0,
+        "toolCount": 1,
+        "totalInput": 0,
+        "turns": 1,
+        "uncachedInput": 0
+      },
+      "tools": {
+        "entries": [],
+        "from": 1
+      },
+      "visible": {
+        "from": 4,
+        "steps": [
+          {
+            "revision": 1,
+            "seq": 14,
+            "text": "14.1",
+            "time": 1700000014000,
+            "type": "memory/recalled"
+          }
+        ]
+      }
+    },
+    {
+      "feed": {
+        "from": 4,
+        "items": [
+          {
+            "key": "g:14",
+            "kind": "activity",
+            "steps": [
+              {
+                "durationMs": 1000,
+                "step": {
+                  "revision": 1,
+                  "seq": 14,
+                  "text": "14.1",
+                  "time": 1700000014000,
+                  "type": "memory/recalled"
+                }
+              },
+              {
+                "step": {
+                  "revision": 1,
+                  "seq": 15,
+                  "text": "15.1",
+                  "time": 1700000015000,
+                  "type": "tool/call"
+                }
+              }
+            ],
+            "summary": {
+              "commandCount": 0,
+              "durationMs": 1000,
+              "editCount": 0,
+              "editedFiles": [],
+              "failedCount": 0,
+              "otherToolCount": 1,
+              "readCount": 0,
+              "runningCount": 1,
+              "searchCount": 0,
+              "startedAt": 1700000014000,
+              "thinkingCount": 0,
+              "totalSteps": 2,
+              "totalTools": 1
+            },
+            "trailing": true
+          }
+        ]
+      },
+      "telemetry": {
+        "cacheHitPct": 0,
+        "cachedRead": 0,
+        "contextPct": 0,
+        "contextUsed": 0,
+        "contextWindow": 200000,
+        "costMicros": 0,
+        "hasData": false,
+        "output": 0,
+        "reasoning": 0,
+        "toolCount": 2,
+        "totalInput": 0,
+        "turns": 1,
+        "uncachedInput": 0
+      },
+      "tools": {
+        "entries": [
+          {
+            "details": {
+              "formattedInput": "",
+              "headline": "15.1",
+              "outputLines": 0
+            },
+            "seq": 15
+          }
+        ],
+        "from": 1
+      },
+      "visible": {
+        "from": 5,
+        "steps": [
+          {
+            "revision": 1,
+            "seq": 15,
+            "text": "15.1",
+            "time": 1700000015000,
+            "type": "tool/call"
+          }
+        ]
+      }
+    },
+    {
+      "feed": {
+        "from": 4,
+        "items": [
+          {
+            "key": "g:14",
+            "kind": "activity",
+            "steps": [
+              {
+                "durationMs": 1000,
+                "step": {
+                  "revision": 1,
+                  "seq": 14,
+                  "text": "14.1",
+                  "time": 1700000014000,
+                  "type": "memory/recalled"
+                }
+              },
+              {
+                "step": {
+                  "ok": false,
+                  "output": "out 16",
+                  "revision": 1,
+                  "seq": 15,
+                  "text": "15.1",
+                  "time": 1700000015000,
+                  "type": "tool/call"
+                }
+              }
+            ],
+            "summary": {
+              "commandCount": 0,
+              "durationMs": 1000,
+              "editCount": 0,
+              "editedFiles": [],
+              "failedCount": 1,
+              "otherToolCount": 1,
+              "readCount": 0,
+              "runningCount": 0,
+              "searchCount": 0,
+              "startedAt": 1700000014000,
+              "thinkingCount": 0,
+              "totalSteps": 2,
+              "totalTools": 1
+            },
+            "trailing": true
+          }
+        ]
+      },
+      "telemetry": {
+        "cacheHitPct": 0,
+        "cachedRead": 0,
+        "contextPct": 0,
+        "contextUsed": 0,
+        "contextWindow": 200000,
+        "costMicros": 0,
+        "hasData": false,
+        "output": 0,
+        "reasoning": 0,
+        "toolCount": 2,
+        "totalInput": 0,
+        "turns": 1,
+        "uncachedInput": 0
+      },
+      "tools": {
+        "entries": [
+          {
+            "details": {
+              "formattedInput": "",
+              "headline": "15.1",
+              "outputLines": 1
+            },
+            "seq": 15
+          }
+        ],
+        "from": 1
+      },
+      "visible": {
+        "from": 5,
+        "steps": [
+          {
+            "ok": false,
+            "output": "out 16",
+            "revision": 1,
+            "seq": 15,
+            "text": "15.1",
+            "time": 1700000015000,
+            "type": "tool/call"
+          }
+        ]
+      }
+    },
+    {
+      "feed": {
+        "from": 5,
+        "items": []
+      },
+      "telemetry": {
+        "cacheHitPct": 0,
+        "cachedRead": 0,
+        "contextPct": 0,
+        "contextUsed": 0,
+        "contextWindow": 200000,
+        "costMicros": 0,
+        "hasData": false,
+        "output": 0,
+        "reasoning": 0,
+        "toolCount": 2,
+        "totalInput": 0,
+        "turns": 1,
+        "uncachedInput": 0
+      },
+      "tools": {
+        "entries": [],
+        "from": 2
+      },
+      "visible": {
+        "from": 6,
+        "steps": []
+      }
+    },
+    {
+      "feed": {
+        "from": 5,
+        "items": []
+      },
+      "telemetry": {
+        "cacheHitPct": 0,
+        "cachedRead": 0,
+        "contextPct": 0,
+        "contextUsed": 0,
+        "contextWindow": 200000,
+        "costMicros": 0,
+        "hasData": false,
+        "output": 0,
+        "reasoning": 0,
+        "toolCount": 2,
+        "totalInput": 0,
+        "turns": 1,
+        "uncachedInput": 0
+      },
+      "tools": {
+        "entries": [],
+        "from": 2
+      },
+      "visible": {
+        "from": 6,
+        "steps": []
+      }
+    },
+    {
+      "feed": {
+        "from": 0,
+        "items": [
+          {
+            "durationMs": 1000,
+            "key": "s:2",
+            "kind": "step",
+            "step": {
+              "revision": 2,
+              "seq": 2,
+              "text": "2.2",
+              "time": 1700000002000,
+              "type": "assistant/message"
+            },
+            "trailing": false
+          },
+          {
+            "durationMs": 3000,
+            "key": "s:3",
+            "kind": "step",
+            "step": {
+              "revision": 2,
+              "seq": 3,
+              "text": "3.2",
+              "time": 1700000003000,
+              "type": "user/message"
+            },
+            "trailing": false
+          },
+          {
+            "key": "g:6",
+            "kind": "activity",
+            "steps": [
+              {
+                "durationMs": 3000,
+                "step": {
+                  "revision": 1,
+                  "seq": 6,
+                  "text": "6.1",
+                  "time": 1700000006000,
+                  "type": "tool/call"
+                }
+              }
+            ],
+            "summary": {
+              "commandCount": 0,
+              "durationMs": 3000,
+              "editCount": 0,
+              "editedFiles": [],
+              "failedCount": 0,
+              "otherToolCount": 1,
+              "readCount": 0,
+              "runningCount": 1,
+              "searchCount": 0,
+              "startedAt": 1700000006000,
+              "thinkingCount": 0,
+              "totalSteps": 1,
+              "totalTools": 1
+            },
+            "trailing": false
+          },
+          {
+            "durationMs": 5000,
+            "key": "s:9",
+            "kind": "step",
+            "step": {
+              "revision": 1,
+              "seq": 9,
+              "text": "9.1",
+              "time": 1700000009000,
+              "type": "assistant/message"
+            },
+            "trailing": false
+          },
+          {
+            "key": "g:14",
+            "kind": "activity",
+            "steps": [
+              {
+                "durationMs": 1000,
+                "step": {
+                  "revision": 1,
+                  "seq": 14,
+                  "text": "14.1",
+                  "time": 1700000014000,
+                  "type": "memory/recalled"
+                }
+              },
+              {
+                "step": {
+                  "ok": false,
+                  "output": "out 16",
+                  "revision": 1,
+                  "seq": 15,
+                  "text": "15.1",
+                  "time": 1700000015000,
+                  "type": "tool/call"
+                }
+              }
+            ],
+            "summary": {
+              "commandCount": 0,
+              "durationMs": 1000,
+              "editCount": 0,
+              "editedFiles": [],
+              "failedCount": 1,
+              "otherToolCount": 1,
+              "readCount": 0,
+              "runningCount": 0,
+              "searchCount": 0,
+              "startedAt": 1700000014000,
+              "thinkingCount": 0,
+              "totalSteps": 2,
+              "totalTools": 1
+            },
+            "trailing": true
+          }
+        ]
+      },
+      "telemetry": {
+        "cacheHitPct": 0,
+        "cachedRead": 0,
+        "contextPct": 0,
+        "contextUsed": 0,
+        "contextWindow": 200000,
+        "costMicros": 0,
+        "hasData": false,
+        "output": 0,
+        "reasoning": 0,
+        "toolCount": 2,
+        "totalInput": 0,
+        "turns": 1,
+        "uncachedInput": 0
+      },
+      "tools": {
+        "entries": [
+          {
+            "details": {
+              "formattedInput": "",
+              "headline": "6.1",
+              "outputLines": 0
+            },
+            "seq": 6
+          },
+          {
+            "details": {
+              "formattedInput": "",
+              "headline": "15.1",
+              "outputLines": 1
+            },
+            "seq": 15
+          }
+        ],
+        "from": 0
+      },
+      "visible": {
+        "from": 1,
+        "steps": [
+          {
+            "revision": 2,
+            "seq": 3,
+            "text": "3.2",
+            "time": 1700000003000,
+            "type": "user/message"
+          },
+          {
+            "revision": 1,
+            "seq": 6,
+            "text": "6.1",
+            "time": 1700000006000,
+            "type": "tool/call"
+          },
+          {
+            "revision": 1,
+            "seq": 9,
+            "text": "9.1",
+            "time": 1700000009000,
+            "type": "assistant/message"
+          },
+          {
+            "revision": 1,
+            "seq": 14,
+            "text": "14.1",
+            "time": 1700000014000,
+            "type": "memory/recalled"
+          },
+          {
+            "ok": false,
+            "output": "out 16",
+            "revision": 1,
+            "seq": 15,
+            "text": "15.1",
+            "time": 1700000015000,
+            "type": "tool/call"
+          }
+        ]
+      }
+    },
+    {
+      "feed": {
+        "from": 0,
+        "items": [
+          {
+            "durationMs": 1000,
+            "key": "s:2",
+            "kind": "step",
+            "step": {
+              "revision": 3,
+              "seq": 2,
+              "text": "2.3",
+              "time": 1700000002000,
+              "type": "assistant/message"
+            },
+            "trailing": false
+          },
+          {
+            "durationMs": 3000,
+            "key": "s:3",
+            "kind": "step",
+            "step": {
+              "revision": 2,
+              "seq": 3,
+              "text": "3.2",
+              "time": 1700000003000,
+              "type": "user/message"
+            },
+            "trailing": false
+          },
+          {
+            "key": "g:6",
+            "kind": "activity",
+            "steps": [
+              {
+                "durationMs": 3000,
+                "step": {
+                  "revision": 1,
+                  "seq": 6,
+                  "text": "6.1",
+                  "time": 1700000006000,
+                  "type": "tool/call"
+                }
+              }
+            ],
+            "summary": {
+              "commandCount": 0,
+              "durationMs": 3000,
+              "editCount": 0,
+              "editedFiles": [],
+              "failedCount": 0,
+              "otherToolCount": 1,
+              "readCount": 0,
+              "runningCount": 1,
+              "searchCount": 0,
+              "startedAt": 1700000006000,
+              "thinkingCount": 0,
+              "totalSteps": 1,
+              "totalTools": 1
+            },
+            "trailing": false
+          },
+          {
+            "durationMs": 5000,
+            "key": "s:9",
+            "kind": "step",
+            "step": {
+              "revision": 1,
+              "seq": 9,
+              "text": "9.1",
+              "time": 1700000009000,
+              "type": "assistant/message"
+            },
+            "trailing": false
+          },
+          {
+            "key": "g:14",
+            "kind": "activity",
+            "steps": [
+              {
+                "durationMs": 1000,
+                "step": {
+                  "revision": 1,
+                  "seq": 14,
+                  "text": "14.1",
+                  "time": 1700000014000,
+                  "type": "memory/recalled"
+                }
+              },
+              {
+                "step": {
+                  "ok": false,
+                  "output": "out 16",
+                  "revision": 1,
+                  "seq": 15,
+                  "text": "15.1",
+                  "time": 1700000015000,
+                  "type": "tool/call"
+                }
+              }
+            ],
+            "summary": {
+              "commandCount": 0,
+              "durationMs": 1000,
+              "editCount": 0,
+              "editedFiles": [],
+              "failedCount": 1,
+              "otherToolCount": 1,
+              "readCount": 0,
+              "runningCount": 0,
+              "searchCount": 0,
+              "startedAt": 1700000014000,
+              "thinkingCount": 0,
+              "totalSteps": 2,
+              "totalTools": 1
+            },
+            "trailing": true
+          }
+        ]
+      },
+      "telemetry": {
+        "cacheHitPct": 0,
+        "cachedRead": 0,
+        "contextPct": 0,
+        "contextUsed": 0,
+        "contextWindow": 200000,
+        "costMicros": 0,
+        "hasData": false,
+        "output": 0,
+        "reasoning": 0,
+        "toolCount": 2,
+        "totalInput": 0,
+        "turns": 1,
+        "uncachedInput": 0
+      },
+      "tools": {
+        "entries": [
+          {
+            "details": {
+              "formattedInput": "",
+              "headline": "6.1",
+              "outputLines": 0
+            },
+            "seq": 6
+          },
+          {
+            "details": {
+              "formattedInput": "",
+              "headline": "15.1",
+              "outputLines": 1
+            },
+            "seq": 15
+          }
+        ],
+        "from": 0
+      },
+      "visible": {
+        "from": 0,
+        "steps": [
+          {
+            "revision": 3,
+            "seq": 2,
+            "text": "2.3",
+            "time": 1700000002000,
+            "type": "assistant/message"
+          },
+          {
+            "revision": 2,
+            "seq": 3,
+            "text": "3.2",
+            "time": 1700000003000,
+            "type": "user/message"
+          },
+          {
+            "revision": 1,
+            "seq": 6,
+            "text": "6.1",
+            "time": 1700000006000,
+            "type": "tool/call"
+          },
+          {
+            "revision": 1,
+            "seq": 9,
+            "text": "9.1",
+            "time": 1700000009000,
+            "type": "assistant/message"
+          },
+          {
+            "revision": 1,
+            "seq": 14,
+            "text": "14.1",
+            "time": 1700000014000,
+            "type": "memory/recalled"
+          },
+          {
+            "ok": false,
+            "output": "out 16",
+            "revision": 1,
+            "seq": 15,
+            "text": "15.1",
+            "time": 1700000015000,
+            "type": "tool/call"
+          }
+        ]
+      }
+    },
+    {
+      "feed": {
+        "from": 5,
+        "items": []
+      },
+      "telemetry": {
+        "cacheHitPct": 0,
+        "cachedRead": 0,
+        "contextPct": 0,
+        "contextUsed": 0,
+        "contextWindow": 200000,
+        "costMicros": 0,
+        "hasData": false,
+        "output": 0,
+        "reasoning": 0,
+        "toolCount": 2,
+        "totalInput": 0,
+        "turns": 1,
+        "uncachedInput": 0
+      },
+      "tools": {
+        "entries": [],
+        "from": 2
+      },
+      "visible": {
+        "from": 6,
+        "steps": []
+      }
+    },
+    {
+      "feed": {
+        "from": 0,
+        "items": [
+          {
+            "durationMs": 1000,
+            "key": "s:2",
+            "kind": "step",
+            "step": {
+              "revision": 3,
+              "seq": 2,
+              "text": "2.3",
+              "time": 1700000002000,
+              "type": "assistant/message"
+            },
+            "trailing": false
+          },
+          {
+            "durationMs": 3000,
+            "key": "s:3",
+            "kind": "step",
+            "step": {
+              "revision": 3,
+              "seq": 3,
+              "text": "3.3",
+              "time": 1700000003000,
+              "type": "user/message"
+            },
+            "trailing": false
+          },
+          {
+            "key": "g:6",
+            "kind": "activity",
+            "steps": [
+              {
+                "durationMs": 3000,
+                "step": {
+                  "revision": 1,
+                  "seq": 6,
+                  "text": "6.1",
+                  "time": 1700000006000,
+                  "type": "tool/call"
+                }
+              }
+            ],
+            "summary": {
+              "commandCount": 0,
+              "durationMs": 3000,
+              "editCount": 0,
+              "editedFiles": [],
+              "failedCount": 0,
+              "otherToolCount": 1,
+              "readCount": 0,
+              "runningCount": 1,
+              "searchCount": 0,
+              "startedAt": 1700000006000,
+              "thinkingCount": 0,
+              "totalSteps": 1,
+              "totalTools": 1
+            },
+            "trailing": false
+          },
+          {
+            "durationMs": 5000,
+            "key": "s:9",
+            "kind": "step",
+            "step": {
+              "revision": 1,
+              "seq": 9,
+              "text": "9.1",
+              "time": 1700000009000,
+              "type": "assistant/message"
+            },
+            "trailing": false
+          },
+          {
+            "key": "g:14",
+            "kind": "activity",
+            "steps": [
+              {
+                "durationMs": 1000,
+                "step": {
+                  "revision": 1,
+                  "seq": 14,
+                  "text": "14.1",
+                  "time": 1700000014000,
+                  "type": "memory/recalled"
+                }
+              },
+              {
+                "step": {
+                  "ok": false,
+                  "output": "out 16",
+                  "revision": 1,
+                  "seq": 15,
+                  "text": "15.1",
+                  "time": 1700000015000,
+                  "type": "tool/call"
+                }
+              }
+            ],
+            "summary": {
+              "commandCount": 0,
+              "durationMs": 1000,
+              "editCount": 0,
+              "editedFiles": [],
+              "failedCount": 1,
+              "otherToolCount": 1,
+              "readCount": 0,
+              "runningCount": 0,
+              "searchCount": 0,
+              "startedAt": 1700000014000,
+              "thinkingCount": 0,
+              "totalSteps": 2,
+              "totalTools": 1
+            },
+            "trailing": true
+          }
+        ]
+      },
+      "telemetry": {
+        "cacheHitPct": 0,
+        "cachedRead": 0,
+        "contextPct": 0,
+        "contextUsed": 0,
+        "contextWindow": 200000,
+        "costMicros": 0,
+        "hasData": false,
+        "output": 0,
+        "reasoning": 0,
+        "toolCount": 2,
+        "totalInput": 0,
+        "turns": 1,
+        "uncachedInput": 0
+      },
+      "tools": {
+        "entries": [
+          {
+            "details": {
+              "formattedInput": "",
+              "headline": "6.1",
+              "outputLines": 0
+            },
+            "seq": 6
+          },
+          {
+            "details": {
+              "formattedInput": "",
+              "headline": "15.1",
+              "outputLines": 1
+            },
+            "seq": 15
+          }
+        ],
+        "from": 0
+      },
+      "visible": {
+        "from": 1,
+        "steps": [
+          {
+            "revision": 3,
+            "seq": 3,
+            "text": "3.3",
+            "time": 1700000003000,
+            "type": "user/message"
+          },
+          {
+            "revision": 1,
+            "seq": 6,
+            "text": "6.1",
+            "time": 1700000006000,
+            "type": "tool/call"
+          },
+          {
+            "revision": 1,
+            "seq": 9,
+            "text": "9.1",
+            "time": 1700000009000,
+            "type": "assistant/message"
+          },
+          {
+            "revision": 1,
+            "seq": 14,
+            "text": "14.1",
+            "time": 1700000014000,
+            "type": "memory/recalled"
+          },
+          {
+            "ok": false,
+            "output": "out 16",
+            "revision": 1,
+            "seq": 15,
+            "text": "15.1",
+            "time": 1700000015000,
+            "type": "tool/call"
+          }
+        ]
+      }
+    },
+    {
+      "feed": {
+        "from": 4,
+        "items": [
+          {
+            "key": "g:14",
+            "kind": "activity",
+            "steps": [
+              {
+                "durationMs": 1000,
+                "step": {
+                  "revision": 1,
+                  "seq": 14,
+                  "text": "14.1",
+                  "time": 1700000014000,
+                  "type": "memory/recalled"
+                }
+              },
+              {
+                "durationMs": 5000,
+                "step": {
+                  "ok": false,
+                  "output": "out 16",
+                  "revision": 1,
+                  "seq": 15,
+                  "text": "15.1",
+                  "time": 1700000015000,
+                  "type": "tool/call"
+                }
+              },
+              {
+                "step": {
+                  "revision": 1,
+                  "seq": 20,
+                  "text": "20.1",
+                  "time": 1700000020000,
+                  "type": "tool/call"
+                }
+              }
+            ],
+            "summary": {
+              "commandCount": 0,
+              "durationMs": 6000,
+              "editCount": 0,
+              "editedFiles": [],
+              "failedCount": 1,
+              "otherToolCount": 2,
+              "readCount": 0,
+              "runningCount": 1,
+              "searchCount": 0,
+              "startedAt": 1700000014000,
+              "thinkingCount": 0,
+              "totalSteps": 3,
+              "totalTools": 2
+            },
+            "trailing": true
+          }
+        ]
+      },
+      "telemetry": {
+        "cacheHitPct": 0,
+        "cachedRead": 0,
+        "contextPct": 0,
+        "contextUsed": 0,
+        "contextWindow": 200000,
+        "costMicros": 0,
+        "hasData": false,
+        "output": 0,
+        "reasoning": 0,
+        "toolCount": 3,
+        "totalInput": 0,
+        "turns": 1,
+        "uncachedInput": 0
+      },
+      "tools": {
+        "entries": [
+          {
+            "details": {
+              "formattedInput": "",
+              "headline": "20.1",
+              "outputLines": 0
+            },
+            "seq": 20
+          }
+        ],
+        "from": 2
+      },
+      "visible": {
+        "from": 6,
+        "steps": [
+          {
+            "revision": 1,
+            "seq": 20,
+            "text": "20.1",
+            "time": 1700000020000,
+            "type": "tool/call"
+          }
+        ]
+      }
+    },
+    {
+      "feed": {
+        "from": 4,
+        "items": [
+          {
+            "key": "g:14",
+            "kind": "activity",
+            "steps": [
+              {
+                "durationMs": 1000,
+                "step": {
+                  "revision": 1,
+                  "seq": 14,
+                  "text": "14.1",
+                  "time": 1700000014000,
+                  "type": "memory/recalled"
+                }
+              },
+              {
+                "durationMs": 5000,
+                "step": {
+                  "ok": false,
+                  "output": "out 16",
+                  "revision": 1,
+                  "seq": 15,
+                  "text": "15.1",
+                  "time": 1700000015000,
+                  "type": "tool/call"
+                }
+              },
+              {
+                "durationMs": 1000,
+                "step": {
+                  "revision": 1,
+                  "seq": 20,
+                  "text": "20.1",
+                  "time": 1700000020000,
+                  "type": "tool/call"
+                }
+              }
+            ],
+            "summary": {
+              "commandCount": 0,
+              "durationMs": 7000,
+              "editCount": 0,
+              "editedFiles": [],
+              "failedCount": 1,
+              "otherToolCount": 2,
+              "readCount": 0,
+              "runningCount": 1,
+              "searchCount": 0,
+              "startedAt": 1700000014000,
+              "thinkingCount": 0,
+              "totalSteps": 3,
+              "totalTools": 2
+            },
+            "trailing": false
+          },
+          {
+            "key": "s:21",
+            "kind": "step",
+            "step": {
+              "revision": 1,
+              "seq": 21,
+              "text": "21.1",
+              "time": 1700000021000,
+              "type": "user/message"
+            },
+            "trailing": true
+          }
+        ]
+      },
+      "telemetry": {
+        "cacheHitPct": 0,
+        "cachedRead": 0,
+        "contextPct": 0,
+        "contextUsed": 0,
+        "contextWindow": 200000,
+        "costMicros": 0,
+        "hasData": false,
+        "output": 0,
+        "reasoning": 0,
+        "toolCount": 3,
+        "totalInput": 0,
+        "turns": 2,
+        "uncachedInput": 0
+      },
+      "tools": {
+        "entries": [],
+        "from": 3
+      },
+      "visible": {
+        "from": 7,
+        "steps": [
+          {
+            "revision": 1,
+            "seq": 21,
+            "text": "21.1",
+            "time": 1700000021000,
+            "type": "user/message"
+          }
+        ]
+      }
+    },
+    {
+      "feed": {
+        "from": 5,
+        "items": [
+          {
+            "durationMs": 1000,
+            "key": "s:21",
+            "kind": "step",
+            "step": {
+              "revision": 1,
+              "seq": 21,
+              "text": "21.1",
+              "time": 1700000021000,
+              "type": "user/message"
+            },
+            "trailing": false
+          },
+          {
+            "key": "s:22",
+            "kind": "step",
+            "step": {
+              "revision": 1,
+              "seq": 22,
+              "text": "22.1",
+              "time": 1700000022000,
+              "type": "assistant/thinking"
+            },
+            "trailing": true
+          }
+        ]
+      },
+      "telemetry": {
+        "cacheHitPct": 0,
+        "cachedRead": 0,
+        "contextPct": 0,
+        "contextUsed": 0,
+        "contextWindow": 200000,
+        "costMicros": 0,
+        "hasData": false,
+        "output": 0,
+        "reasoning": 0,
+        "toolCount": 3,
+        "totalInput": 0,
+        "turns": 2,
+        "uncachedInput": 0
+      },
+      "tools": {
+        "entries": [],
+        "from": 3
+      },
+      "visible": {
+        "from": 8,
+        "steps": [
+          {
+            "revision": 1,
+            "seq": 22,
+            "text": "22.1",
+            "time": 1700000022000,
+            "type": "assistant/thinking"
+          }
+        ]
+      }
+    },
+    {
+      "feed": {
+        "from": 4,
+        "items": [
+          {
+            "key": "g:14",
+            "kind": "activity",
+            "steps": [
+              {
+                "durationMs": 1000,
+                "step": {
+                  "revision": 1,
+                  "seq": 14,
+                  "text": "14.1",
+                  "time": 1700000014000,
+                  "type": "memory/recalled"
+                }
+              },
+              {
+                "durationMs": 5000,
+                "step": {
+                  "ok": false,
+                  "output": "out 16",
+                  "revision": 1,
+                  "seq": 15,
+                  "text": "15.1",
+                  "time": 1700000015000,
+                  "type": "tool/call"
+                }
+              },
+              {
+                "durationMs": 1000,
+                "step": {
+                  "ok": false,
+                  "output": "out 23",
+                  "revision": 1,
+                  "seq": 20,
+                  "text": "20.1",
+                  "time": 1700000020000,
+                  "type": "tool/call"
+                }
+              }
+            ],
+            "summary": {
+              "commandCount": 0,
+              "durationMs": 7000,
+              "editCount": 0,
+              "editedFiles": [],
+              "failedCount": 2,
+              "otherToolCount": 2,
+              "readCount": 0,
+              "runningCount": 0,
+              "searchCount": 0,
+              "startedAt": 1700000014000,
+              "thinkingCount": 0,
+              "totalSteps": 3,
+              "totalTools": 2
+            },
+            "trailing": false
+          },
+          {
+            "durationMs": 1000,
+            "key": "s:21",
+            "kind": "step",
+            "step": {
+              "revision": 1,
+              "seq": 21,
+              "text": "21.1",
+              "time": 1700000021000,
+              "type": "user/message"
+            },
+            "trailing": false
+          },
+          {
+            "key": "s:22",
+            "kind": "step",
+            "step": {
+              "revision": 1,
+              "seq": 22,
+              "text": "22.1",
+              "time": 1700000022000,
+              "type": "assistant/thinking"
+            },
+            "trailing": true
+          }
+        ]
+      },
+      "telemetry": {
+        "cacheHitPct": 0,
+        "cachedRead": 0,
+        "contextPct": 0,
+        "contextUsed": 0,
+        "contextWindow": 200000,
+        "costMicros": 0,
+        "hasData": false,
+        "output": 0,
+        "reasoning": 0,
+        "toolCount": 3,
+        "totalInput": 0,
+        "turns": 2,
+        "uncachedInput": 0
+      },
+      "tools": {
+        "entries": [
+          {
+            "details": {
+              "formattedInput": "",
+              "headline": "20.1",
+              "outputLines": 1
+            },
+            "seq": 20
+          }
+        ],
+        "from": 2
+      },
+      "visible": {
+        "from": 6,
+        "steps": [
+          {
+            "ok": false,
+            "output": "out 23",
+            "revision": 1,
+            "seq": 20,
+            "text": "20.1",
+            "time": 1700000020000,
+            "type": "tool/call"
+          },
+          {
+            "revision": 1,
+            "seq": 21,
+            "text": "21.1",
+            "time": 1700000021000,
+            "type": "user/message"
+          },
+          {
+            "revision": 1,
+            "seq": 22,
+            "text": "22.1",
+            "time": 1700000022000,
+            "type": "assistant/thinking"
+          }
+        ]
+      }
+    },
+    {
+      "feed": {
+        "from": 6,
+        "items": [
+          {
+            "durationMs": 2000,
+            "key": "s:22",
+            "kind": "step",
+            "step": {
+              "revision": 1,
+              "seq": 22,
+              "text": "22.1",
+              "time": 1700000022000,
+              "type": "assistant/thinking"
+            },
+            "trailing": false
+          },
+          {
+            "key": "s:24",
+            "kind": "step",
+            "step": {
+              "revision": 1,
+              "seq": 24,
+              "text": "24.1",
+              "time": 1700000024000,
+              "type": "assistant/message"
+            },
+            "trailing": true
+          }
+        ]
+      },
+      "telemetry": {
+        "cacheHitPct": 0,
+        "cachedRead": 0,
+        "contextPct": 0,
+        "contextUsed": 0,
+        "contextWindow": 200000,
+        "costMicros": 0,
+        "hasData": false,
+        "output": 0,
+        "reasoning": 0,
+        "toolCount": 3,
+        "totalInput": 0,
+        "turns": 2,
+        "uncachedInput": 0
+      },
+      "tools": {
+        "entries": [],
+        "from": 3
+      },
+      "visible": {
+        "from": 9,
+        "steps": [
+          {
+            "revision": 1,
+            "seq": 24,
+            "text": "24.1",
+            "time": 1700000024000,
+            "type": "assistant/message"
+          }
+        ]
+      }
+    },
+    {
+      "feed": {
+        "from": 8,
+        "items": []
+      },
+      "telemetry": {
+        "cacheHitPct": 0,
+        "cachedRead": 0,
+        "contextPct": 0,
+        "contextUsed": 0,
+        "contextWindow": 200000,
+        "costMicros": 0,
+        "hasData": false,
+        "output": 0,
+        "reasoning": 0,
+        "toolCount": 3,
+        "totalInput": 0,
+        "turns": 2,
+        "uncachedInput": 0
+      },
+      "tools": {
+        "entries": [],
+        "from": 3
+      },
+      "visible": {
+        "from": 10,
+        "steps": []
+      }
+    },
+    {
+      "feed": {
+        "from": 8,
+        "items": []
+      },
+      "telemetry": {
+        "cacheHitPct": 0,
+        "cachedRead": 0,
+        "contextPct": 0,
+        "contextUsed": 0,
+        "contextWindow": 200000,
+        "costMicros": 0,
+        "hasData": false,
+        "output": 0,
+        "reasoning": 0,
+        "toolCount": 3,
+        "totalInput": 0,
+        "turns": 2,
+        "uncachedInput": 0
+      },
+      "tools": {
+        "entries": [],
+        "from": 3
+      },
+      "visible": {
+        "from": 10,
+        "steps": []
+      }
+    },
+    {
+      "feed": {
+        "from": 8,
+        "items": []
+      },
+      "telemetry": {
+        "cacheHitPct": 0,
+        "cachedRead": 0,
+        "contextPct": 0,
+        "contextUsed": 0,
+        "contextWindow": 200000,
+        "costMicros": 0,
+        "hasData": false,
+        "output": 0,
+        "reasoning": 0,
+        "toolCount": 3,
+        "totalInput": 0,
+        "turns": 2,
+        "uncachedInput": 0
+      },
+      "tools": {
+        "entries": [],
+        "from": 3
+      },
+      "visible": {
+        "from": 10,
+        "steps": []
+      }
+    },
+    {
+      "feed": {
+        "from": 8,
+        "items": []
+      },
+      "telemetry": {
+        "cacheHitPct": 0,
+        "cachedRead": 0,
+        "contextPct": 0,
+        "contextUsed": 0,
+        "contextWindow": 200000,
+        "costMicros": 0,
+        "hasData": false,
+        "output": 0,
+        "reasoning": 0,
+        "toolCount": 3,
+        "totalInput": 0,
+        "turns": 2,
+        "uncachedInput": 0
+      },
+      "tools": {
+        "entries": [],
+        "from": 3
+      },
+      "visible": {
+        "from": 10,
+        "steps": []
+      }
+    },
+    {
+      "feed": {
+        "from": 8,
+        "items": []
+      },
+      "telemetry": {
+        "cacheHitPct": 0,
+        "cachedRead": 0,
+        "contextPct": 0,
+        "contextUsed": 0,
+        "contextWindow": 200000,
+        "costMicros": 0,
+        "hasData": false,
+        "output": 0,
+        "reasoning": 0,
+        "toolCount": 3,
+        "totalInput": 0,
+        "turns": 2,
+        "uncachedInput": 0
+      },
+      "tools": {
+        "entries": [],
+        "from": 3
+      },
+      "visible": {
+        "from": 10,
+        "steps": []
+      }
+    },
+    {
+      "feed": {
+        "from": 8,
+        "items": []
+      },
+      "telemetry": {
+        "cacheHitPct": 0,
+        "cachedRead": 0,
+        "contextPct": 0,
+        "contextUsed": 0,
+        "contextWindow": 200000,
+        "costMicros": 0,
+        "hasData": false,
+        "output": 0,
+        "reasoning": 0,
+        "toolCount": 3,
+        "totalInput": 0,
+        "turns": 2,
+        "uncachedInput": 0
+      },
+      "tools": {
+        "entries": [],
+        "from": 3
+      },
+      "visible": {
+        "from": 10,
+        "steps": []
+      }
+    },
+    {
+      "feed": {
+        "from": 7,
+        "items": [
+          {
+            "durationMs": 5000,
+            "key": "s:24",
+            "kind": "step",
+            "step": {
+              "revision": 1,
+              "seq": 24,
+              "text": "24.1",
+              "time": 1700000024000,
+              "type": "assistant/message"
+            },
+            "trailing": false
+          },
+          {
+            "key": "g:29",
+            "kind": "activity",
+            "steps": [
+              {
+                "step": {
+                  "revision": 1,
+                  "seq": 29,
+                  "text": "29.1",
+                  "time": 1700000029000,
+                  "type": "tool/call"
+                }
+              }
+            ],
+            "summary": {
+              "commandCount": 0,
+              "durationMs": 0,
+              "editCount": 0,
+              "editedFiles": [],
+              "failedCount": 0,
+              "otherToolCount": 1,
+              "readCount": 0,
+              "runningCount": 1,
+              "searchCount": 0,
+              "startedAt": 1700000029000,
+              "thinkingCount": 0,
+              "totalSteps": 1,
+              "totalTools": 1
+            },
+            "trailing": true
+          }
+        ]
+      },
+      "telemetry": {
+        "cacheHitPct": 0,
+        "cachedRead": 0,
+        "contextPct": 0,
+        "contextUsed": 0,
+        "contextWindow": 200000,
+        "costMicros": 0,
+        "hasData": false,
+        "output": 0,
+        "reasoning": 0,
+        "toolCount": 4,
+        "totalInput": 0,
+        "turns": 2,
+        "uncachedInput": 0
+      },
+      "tools": {
+        "entries": [
+          {
+            "details": {
+              "formattedInput": "",
+              "headline": "29.1",
+              "outputLines": 0
+            },
+            "seq": 29
+          }
+        ],
+        "from": 3
+      },
+      "visible": {
+        "from": 10,
+        "steps": [
+          {
+            "revision": 1,
+            "seq": 29,
+            "text": "29.1",
+            "time": 1700000029000,
+            "type": "tool/call"
+          }
+        ]
+      }
+    },
+    {
+      "feed": {
+        "from": 8,
+        "items": [
+          {
+            "key": "g:29",
+            "kind": "activity",
+            "steps": [
+              {
+                "durationMs": 1000,
+                "step": {
+                  "revision": 1,
+                  "seq": 29,
+                  "text": "29.1",
+                  "time": 1700000029000,
+                  "type": "tool/call"
+                }
+              }
+            ],
+            "summary": {
+              "commandCount": 0,
+              "durationMs": 1000,
+              "editCount": 0,
+              "editedFiles": [],
+              "failedCount": 0,
+              "otherToolCount": 1,
+              "readCount": 0,
+              "runningCount": 1,
+              "searchCount": 0,
+              "startedAt": 1700000029000,
+              "thinkingCount": 0,
+              "totalSteps": 1,
+              "totalTools": 1
+            },
+            "trailing": false
+          },
+          {
+            "key": "s:30",
+            "kind": "step",
+            "step": {
+              "revision": 1,
+              "seq": 30,
+              "text": "30.1",
+              "time": 1700000030000,
+              "type": "user/message"
+            },
+            "trailing": true
+          }
+        ]
+      },
+      "telemetry": {
+        "cacheHitPct": 0,
+        "cachedRead": 0,
+        "contextPct": 0,
+        "contextUsed": 0,
+        "contextWindow": 200000,
+        "costMicros": 0,
+        "hasData": false,
+        "output": 0,
+        "reasoning": 0,
+        "toolCount": 4,
+        "totalInput": 0,
+        "turns": 3,
+        "uncachedInput": 0
+      },
+      "tools": {
+        "entries": [],
+        "from": 4
+      },
+      "visible": {
+        "from": 11,
+        "steps": [
+          {
+            "revision": 1,
+            "seq": 30,
+            "text": "30.1",
+            "time": 1700000030000,
+            "type": "user/message"
+          }
+        ]
+      }
+    },
+    {
+      "feed": {
+        "from": 4,
+        "items": [
+          {
+            "key": "g:14",
+            "kind": "activity",
+            "steps": [
+              {
+                "durationMs": 1000,
+                "step": {
+                  "revision": 1,
+                  "seq": 14,
+                  "text": "14.1",
+                  "time": 1700000014000,
+                  "type": "memory/recalled"
+                }
+              },
+              {
+                "durationMs": 5000,
+                "step": {
+                  "ok": false,
+                  "output": "out 16",
+                  "revision": 1,
+                  "seq": 15,
+                  "text": "15.1",
+                  "time": 1700000015000,
+                  "type": "tool/call"
+                }
+              },
+              {
+                "durationMs": 1000,
+                "step": {
+                  "ok": false,
+                  "output": "out 23",
+                  "revision": 1,
+                  "seq": 20,
+                  "text": "20.1",
+                  "time": 1700000020000,
+                  "type": "tool/call"
+                }
+              }
+            ],
+            "summary": {
+              "commandCount": 0,
+              "durationMs": 7000,
+              "editCount": 0,
+              "editedFiles": [],
+              "failedCount": 2,
+              "otherToolCount": 2,
+              "readCount": 0,
+              "runningCount": 0,
+              "searchCount": 0,
+              "startedAt": 1700000014000,
+              "thinkingCount": 0,
+              "totalSteps": 3,
+              "totalTools": 2
+            },
+            "trailing": false
+          },
+          {
+            "durationMs": 1000,
+            "key": "s:21",
+            "kind": "step",
+            "step": {
+              "revision": 2,
+              "seq": 21,
+              "text": "21.2",
+              "time": 1700000021000,
+              "type": "user/message"
+            },
+            "trailing": false
+          },
+          {
+            "durationMs": 2000,
+            "key": "s:22",
+            "kind": "step",
+            "step": {
+              "revision": 1,
+              "seq": 22,
+              "text": "22.1",
+              "time": 1700000022000,
+              "type": "assistant/thinking"
+            },
+            "trailing": false
+          },
+          {
+            "durationMs": 5000,
+            "key": "s:24",
+            "kind": "step",
+            "step": {
+              "revision": 1,
+              "seq": 24,
+              "text": "24.1",
+              "time": 1700000024000,
+              "type": "assistant/message"
+            },
+            "trailing": false
+          },
+          {
+            "key": "g:29",
+            "kind": "activity",
+            "steps": [
+              {
+                "durationMs": 1000,
+                "step": {
+                  "revision": 1,
+                  "seq": 29,
+                  "text": "29.1",
+                  "time": 1700000029000,
+                  "type": "tool/call"
+                }
+              }
+            ],
+            "summary": {
+              "commandCount": 0,
+              "durationMs": 1000,
+              "editCount": 0,
+              "editedFiles": [],
+              "failedCount": 0,
+              "otherToolCount": 1,
+              "readCount": 0,
+              "runningCount": 1,
+              "searchCount": 0,
+              "startedAt": 1700000029000,
+              "thinkingCount": 0,
+              "totalSteps": 1,
+              "totalTools": 1
+            },
+            "trailing": false
+          },
+          {
+            "key": "s:30",
+            "kind": "step",
+            "step": {
+              "revision": 1,
+              "seq": 30,
+              "text": "30.1",
+              "time": 1700000030000,
+              "type": "user/message"
+            },
+            "trailing": true
+          }
+        ]
+      },
+      "telemetry": {
+        "cacheHitPct": 0,
+        "cachedRead": 0,
+        "contextPct": 0,
+        "contextUsed": 0,
+        "contextWindow": 200000,
+        "costMicros": 0,
+        "hasData": false,
+        "output": 0,
+        "reasoning": 0,
+        "toolCount": 4,
+        "totalInput": 0,
+        "turns": 3,
+        "uncachedInput": 0
+      },
+      "tools": {
+        "entries": [
+          {
+            "details": {
+              "formattedInput": "",
+              "headline": "29.1",
+              "outputLines": 0
+            },
+            "seq": 29
+          }
+        ],
+        "from": 3
+      },
+      "visible": {
+        "from": 7,
+        "steps": [
+          {
+            "revision": 2,
+            "seq": 21,
+            "text": "21.2",
+            "time": 1700000021000,
+            "type": "user/message"
+          },
+          {
+            "revision": 1,
+            "seq": 22,
+            "text": "22.1",
+            "time": 1700000022000,
+            "type": "assistant/thinking"
+          },
+          {
+            "revision": 1,
+            "seq": 24,
+            "text": "24.1",
+            "time": 1700000024000,
+            "type": "assistant/message"
+          },
+          {
+            "revision": 1,
+            "seq": 29,
+            "text": "29.1",
+            "time": 1700000029000,
+            "type": "tool/call"
+          },
+          {
+            "revision": 1,
+            "seq": 30,
+            "text": "30.1",
+            "time": 1700000030000,
+            "type": "user/message"
+          }
+        ]
+      }
+    },
+    {
+      "feed": {
+        "from": 10,
+        "items": []
+      },
+      "telemetry": {
+        "cacheHitPct": 0,
+        "cachedRead": 0,
+        "contextPct": 0,
+        "contextUsed": 0,
+        "contextWindow": 200000,
+        "costMicros": 0,
+        "hasData": false,
+        "output": 0,
+        "reasoning": 0,
+        "toolCount": 4,
+        "totalInput": 0,
+        "turns": 3,
+        "uncachedInput": 0
+      },
+      "tools": {
+        "entries": [],
+        "from": 4
+      },
+      "visible": {
+        "from": 12,
+        "steps": []
+      }
+    },
+    {
+      "feed": {
+        "from": 10,
+        "items": []
+      },
+      "telemetry": {
+        "cacheHitPct": 0,
+        "cachedRead": 0,
+        "contextPct": 0,
+        "contextUsed": 0,
+        "contextWindow": 200000,
+        "costMicros": 0,
+        "hasData": false,
+        "output": 0,
+        "reasoning": 0,
+        "toolCount": 4,
+        "totalInput": 0,
+        "turns": 3,
+        "uncachedInput": 0
+      },
+      "tools": {
+        "entries": [],
+        "from": 4
+      },
+      "visible": {
+        "from": 12,
+        "steps": []
+      }
+    },
+    {
+      "feed": {
+        "from": 10,
+        "items": []
+      },
+      "telemetry": {
+        "cacheHitPct": 0,
+        "cachedRead": 0,
+        "contextPct": 0,
+        "contextUsed": 0,
+        "contextWindow": 200000,
+        "costMicros": 0,
+        "hasData": false,
+        "output": 0,
+        "reasoning": 0,
+        "toolCount": 4,
+        "totalInput": 0,
+        "turns": 3,
+        "uncachedInput": 0
+      },
+      "tools": {
+        "entries": [],
+        "from": 4
+      },
+      "visible": {
+        "from": 12,
+        "steps": []
+      }
+    },
+    {
+      "feed": {
+        "from": 10,
+        "items": []
+      },
+      "telemetry": {
+        "cacheHitPct": 0,
+        "cachedRead": 0,
+        "contextPct": 0,
+        "contextUsed": 0,
+        "contextWindow": 200000,
+        "costMicros": 0,
+        "hasData": false,
+        "output": 0,
+        "reasoning": 0,
+        "toolCount": 4,
+        "totalInput": 0,
+        "turns": 3,
+        "uncachedInput": 0
+      },
+      "tools": {
+        "entries": [],
+        "from": 4
+      },
+      "visible": {
+        "from": 12,
+        "steps": []
+      }
+    },
+    {
+      "feed": {
+        "from": 9,
+        "items": [
+          {
+            "durationMs": 5000,
+            "key": "s:30",
+            "kind": "step",
+            "step": {
+              "revision": 1,
+              "seq": 30,
+              "text": "30.1",
+              "time": 1700000030000,
+              "type": "user/message"
+            },
+            "trailing": false
+          },
+          {
+            "key": "s:35",
+            "kind": "step",
+            "step": {
+              "revision": 1,
+              "seq": 35,
+              "text": "35.1",
+              "time": 1700000035000,
+              "type": "assistant/message"
+            },
+            "trailing": true
+          }
+        ]
+      },
+      "telemetry": {
+        "cacheHitPct": 0,
+        "cachedRead": 0,
+        "contextPct": 0,
+        "contextUsed": 0,
+        "contextWindow": 200000,
+        "costMicros": 0,
+        "hasData": false,
+        "output": 0,
+        "reasoning": 0,
+        "toolCount": 4,
+        "totalInput": 0,
+        "turns": 3,
+        "uncachedInput": 0
+      },
+      "tools": {
+        "entries": [],
+        "from": 4
+      },
+      "visible": {
+        "from": 12,
+        "steps": [
+          {
+            "revision": 1,
+            "seq": 35,
+            "text": "35.1",
+            "time": 1700000035000,
+            "type": "assistant/message"
+          }
+        ]
+      }
+    }
+  ],
+  "final": {
+    "feedItems": [
+      {
+        "durationMs": 1000,
+        "key": "s:2",
+        "kind": "step",
+        "step": {
+          "revision": 3,
+          "seq": 2,
+          "text": "2.3",
+          "time": 1700000002000,
+          "type": "assistant/message"
+        },
+        "trailing": false
+      },
+      {
+        "durationMs": 3000,
+        "key": "s:3",
+        "kind": "step",
+        "step": {
+          "revision": 3,
+          "seq": 3,
+          "text": "3.3",
+          "time": 1700000003000,
+          "type": "user/message"
+        },
+        "trailing": false
+      },
+      {
+        "key": "g:6",
+        "kind": "activity",
+        "steps": [
+          {
+            "durationMs": 3000,
+            "step": {
+              "revision": 1,
+              "seq": 6,
+              "text": "6.1",
+              "time": 1700000006000,
+              "type": "tool/call"
+            }
+          }
+        ],
+        "summary": {
+          "commandCount": 0,
+          "durationMs": 3000,
+          "editCount": 0,
+          "editedFiles": [],
+          "failedCount": 0,
+          "otherToolCount": 1,
+          "readCount": 0,
+          "runningCount": 1,
+          "searchCount": 0,
+          "startedAt": 1700000006000,
+          "thinkingCount": 0,
+          "totalSteps": 1,
+          "totalTools": 1
+        },
+        "trailing": false
+      },
+      {
+        "durationMs": 5000,
+        "key": "s:9",
+        "kind": "step",
+        "step": {
+          "revision": 1,
+          "seq": 9,
+          "text": "9.1",
+          "time": 1700000009000,
+          "type": "assistant/message"
+        },
+        "trailing": false
+      },
+      {
+        "key": "g:14",
+        "kind": "activity",
+        "steps": [
+          {
+            "durationMs": 1000,
+            "step": {
+              "revision": 1,
+              "seq": 14,
+              "text": "14.1",
+              "time": 1700000014000,
+              "type": "memory/recalled"
+            }
+          },
+          {
+            "durationMs": 5000,
+            "step": {
+              "ok": false,
+              "output": "out 16",
+              "revision": 1,
+              "seq": 15,
+              "text": "15.1",
+              "time": 1700000015000,
+              "type": "tool/call"
+            }
+          },
+          {
+            "durationMs": 1000,
+            "step": {
+              "ok": false,
+              "output": "out 23",
+              "revision": 1,
+              "seq": 20,
+              "text": "20.1",
+              "time": 1700000020000,
+              "type": "tool/call"
+            }
+          }
+        ],
+        "summary": {
+          "commandCount": 0,
+          "durationMs": 7000,
+          "editCount": 0,
+          "editedFiles": [],
+          "failedCount": 2,
+          "otherToolCount": 2,
+          "readCount": 0,
+          "runningCount": 0,
+          "searchCount": 0,
+          "startedAt": 1700000014000,
+          "thinkingCount": 0,
+          "totalSteps": 3,
+          "totalTools": 2
+        },
+        "trailing": false
+      },
+      {
+        "durationMs": 1000,
+        "key": "s:21",
+        "kind": "step",
+        "step": {
+          "revision": 2,
+          "seq": 21,
+          "text": "21.2",
+          "time": 1700000021000,
+          "type": "user/message"
+        },
+        "trailing": false
+      },
+      {
+        "durationMs": 2000,
+        "key": "s:22",
+        "kind": "step",
+        "step": {
+          "revision": 1,
+          "seq": 22,
+          "text": "22.1",
+          "time": 1700000022000,
+          "type": "assistant/thinking"
+        },
+        "trailing": false
+      },
+      {
+        "durationMs": 5000,
+        "key": "s:24",
+        "kind": "step",
+        "step": {
+          "revision": 1,
+          "seq": 24,
+          "text": "24.1",
+          "time": 1700000024000,
+          "type": "assistant/message"
+        },
+        "trailing": false
+      },
+      {
+        "key": "g:29",
+        "kind": "activity",
+        "steps": [
+          {
+            "durationMs": 1000,
+            "step": {
+              "revision": 1,
+              "seq": 29,
+              "text": "29.1",
+              "time": 1700000029000,
+              "type": "tool/call"
+            }
+          }
+        ],
+        "summary": {
+          "commandCount": 0,
+          "durationMs": 1000,
+          "editCount": 0,
+          "editedFiles": [],
+          "failedCount": 0,
+          "otherToolCount": 1,
+          "readCount": 0,
+          "runningCount": 1,
+          "searchCount": 0,
+          "startedAt": 1700000029000,
+          "thinkingCount": 0,
+          "totalSteps": 1,
+          "totalTools": 1
+        },
+        "trailing": false
+      },
+      {
+        "durationMs": 5000,
+        "key": "s:30",
+        "kind": "step",
+        "step": {
+          "revision": 1,
+          "seq": 30,
+          "text": "30.1",
+          "time": 1700000030000,
+          "type": "user/message"
+        },
+        "trailing": false
+      },
+      {
+        "key": "s:35",
+        "kind": "step",
+        "step": {
+          "revision": 1,
+          "seq": 35,
+          "text": "35.1",
+          "time": 1700000035000,
+          "type": "assistant/message"
+        },
+        "trailing": true
+      }
+    ],
+    "telemetry": {
+      "cacheHitPct": 0,
+      "cachedRead": 0,
+      "contextPct": 0,
+      "contextUsed": 0,
+      "contextWindow": 200000,
+      "costMicros": 0,
+      "hasData": false,
+      "output": 0,
+      "reasoning": 0,
+      "toolCount": 4,
+      "totalInput": 0,
+      "turns": 3,
+      "uncachedInput": 0
+    },
+    "toolEntries": [
+      {
+        "details": {
+          "formattedInput": "",
+          "headline": "6.1",
+          "outputLines": 0
+        },
+        "seq": 6
+      },
+      {
+        "details": {
+          "formattedInput": "",
+          "headline": "15.1",
+          "outputLines": 1
+        },
+        "seq": 15
+      },
+      {
+        "details": {
+          "formattedInput": "",
+          "headline": "20.1",
+          "outputLines": 1
+        },
+        "seq": 20
+      },
+      {
+        "details": {
+          "formattedInput": "",
+          "headline": "29.1",
+          "outputLines": 0
+        },
+        "seq": 29
+      }
+    ],
+    "visibleSteps": [
+      {
+        "revision": 3,
+        "seq": 2,
+        "text": "2.3",
+        "time": 1700000002000,
+        "type": "assistant/message"
+      },
+      {
+        "revision": 3,
+        "seq": 3,
+        "text": "3.3",
+        "time": 1700000003000,
+        "type": "user/message"
+      },
+      {
+        "revision": 1,
+        "seq": 6,
+        "text": "6.1",
+        "time": 1700000006000,
+        "type": "tool/call"
+      },
+      {
+        "revision": 1,
+        "seq": 9,
+        "text": "9.1",
+        "time": 1700000009000,
+        "type": "assistant/message"
+      },
+      {
+        "revision": 1,
+        "seq": 14,
+        "text": "14.1",
+        "time": 1700000014000,
+        "type": "memory/recalled"
+      },
+      {
+        "ok": false,
+        "output": "out 16",
+        "revision": 1,
+        "seq": 15,
+        "text": "15.1",
+        "time": 1700000015000,
+        "type": "tool/call"
+      },
+      {
+        "ok": false,
+        "output": "out 23",
+        "revision": 1,
+        "seq": 20,
+        "text": "20.1",
+        "time": 1700000020000,
+        "type": "tool/call"
+      },
+      {
+        "revision": 2,
+        "seq": 21,
+        "text": "21.2",
+        "time": 1700000021000,
+        "type": "user/message"
+      },
+      {
+        "revision": 1,
+        "seq": 22,
+        "text": "22.1",
+        "time": 1700000022000,
+        "type": "assistant/thinking"
+      },
+      {
+        "revision": 1,
+        "seq": 24,
+        "text": "24.1",
+        "time": 1700000024000,
+        "type": "assistant/message"
+      },
+      {
+        "revision": 1,
+        "seq": 29,
+        "text": "29.1",
+        "time": 1700000029000,
+        "type": "tool/call"
+      },
+      {
+        "revision": 1,
+        "seq": 30,
+        "text": "30.1",
+        "time": 1700000030000,
+        "type": "user/message"
+      },
+      {
+        "revision": 1,
+        "seq": 35,
+        "text": "35.1",
+        "time": 1700000035000,
+        "type": "assistant/message"
+      }
+    ]
+  },
+  "snapshot": {
+    "feedItems": [
+      {
+        "durationMs": 1000,
+        "key": "s:2",
+        "kind": "step",
+        "step": {
+          "revision": 2,
+          "seq": 2,
+          "text": "2.2",
+          "time": 1700000002000,
+          "type": "assistant/message"
+        },
+        "trailing": false
+      },
+      {
+        "key": "s:3",
+        "kind": "step",
+        "step": {
+          "revision": 1,
+          "seq": 3,
+          "text": "3.1",
+          "time": 1700000003000,
+          "type": "user/message"
+        },
+        "trailing": true
+      }
+    ],
+    "telemetry": {
+      "cacheHitPct": 0,
+      "cachedRead": 0,
+      "contextPct": 0,
+      "contextUsed": 0,
+      "contextWindow": 200000,
+      "costMicros": 0,
+      "hasData": false,
+      "output": 0,
+      "reasoning": 0,
+      "toolCount": 0,
+      "totalInput": 0,
+      "turns": 1,
+      "uncachedInput": 0
+    },
+    "toolEntries": [],
+    "visibleSteps": [
+      {
+        "revision": 2,
+        "seq": 2,
+        "text": "2.2",
+        "time": 1700000002000,
+        "type": "assistant/message"
+      },
+      {
+        "revision": 1,
+        "seq": 3,
+        "text": "3.1",
+        "time": 1700000003000,
+        "type": "user/message"
+      }
+    ]
+  }
+}

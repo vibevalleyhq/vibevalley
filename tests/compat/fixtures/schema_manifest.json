@@ -1,0 +1,3820 @@
+{
+  "table_count": 37,
+  "business_table_count": 29,
+  "mechanism_table_count": 2,
+  "durable_table_count": 6,
+  "total_column_count": 407,
+  "total_named_index_count": 79,
+  "fts_tables": ["attachment_fts", "channel_message_fts", "memory_fts"],
+  "triggers": [
+    "attachment_fts_ad",
+    "attachment_fts_ai",
+    "attachment_fts_au",
+    "channel_message_fts_ad",
+    "channel_message_fts_ai",
+    "channel_message_fts_au",
+    "memory_fts_ad",
+    "memory_fts_ai",
+    "memory_fts_au"
+  ],
+  "migration_tables": {
+    "seaql_server_migrations": [
+      "m20261203_000001_baseline",
+      "m20261206_000001_split_issue_refining",
+      "m20261206_000002_platform_spine_and_session_inbox",
+      "m20261206_000003_session_spine_cleanup",
+      "m20261207_000001_issue_comment_mentions"
+    ],
+    "seaql_migrations": ["m20261124_000001_create_durable_tables"]
+  },
+  "tables": {
+    "attachment": {
+      "category": "business",
+      "columns": [
+        {
+          "name": "id",
+          "type": "TEXT",
+          "not_null": true,
+          "default": null,
+          "pk": 1
+        },
+        {
+          "name": "name",
+          "type": "TEXT",
+          "not_null": true,
+          "default": null,
+          "pk": 0
+        },
+        {
+          "name": "type",
+          "type": "TEXT",
+          "not_null": true,
+          "default": null,
+          "pk": 0
+        },
+        {
+          "name": "size",
+          "type": "INTEGER",
+          "not_null": true,
+          "default": null,
+          "pk": 0
+        },
+        {
+          "name": "created_at",
+          "type": "INTEGER",
+          "not_null": true,
+          "default": null,
+          "pk": 0
+        }
+      ],
+      "indexes": [
+        {
+          "name": "attachment_created_at",
+          "unique": false,
+          "partial": false,
+          "columns": ["created_at", "id"],
+          "sql": "CREATE INDEX attachment_created_at ON attachment (created_at, id)"
+        }
+      ],
+      "foreign_keys": []
+    },
+    "channel": {
+      "category": "business",
+      "columns": [
+        {
+          "name": "id",
+          "type": "TEXT",
+          "not_null": true,
+          "default": null,
+          "pk": 1
+        },
+        {
+          "name": "type",
+          "type": "TEXT",
+          "not_null": true,
+          "default": null,
+          "pk": 0
+        },
+        {
+          "name": "is_default",
+          "type": "BOOLEAN",
+          "not_null": true,
+          "default": "FALSE",
+          "pk": 0
+        },
+        {
+          "name": "root_id",
+          "type": "TEXT",
+          "not_null": false,
+          "default": null,
+          "pk": 0
+        },
+        {
+          "name": "root_number",
+          "type": "INTEGER",
+          "not_null": false,
+          "default": null,
+          "pk": 0
+        },
+        {
+          "name": "last_number",
+          "type": "INTEGER",
+          "not_null": false,
+          "default": null,
+          "pk": 0
+        },
+        {
+          "name": "reply_count",
+          "type": "INTEGER",
+          "not_null": true,
+          "default": "0",
+          "pk": 0
+        },
+        {
+          "name": "created_at",
+          "type": "INTEGER",
+          "not_null": true,
+          "default": null,
+          "pk": 0
+        },
+        {
+          "name": "name",
+          "type": "TEXT",
+          "not_null": false,
+          "default": null,
+          "pk": 0
+        },
+        {
+          "name": "description",
+          "type": "TEXT",
+          "not_null": false,
+          "default": null,
+          "pk": 0
+        },
+        {
+          "name": "repo",
+          "type": "TEXT",
+          "not_null": false,
+          "default": null,
+          "pk": 0
+        },
+        {
+          "name": "parent_id",
+          "type": "TEXT",
+          "not_null": false,
+          "default": null,
+          "pk": 0
+        },
+        {
+          "name": "revision",
+          "type": "INTEGER",
+          "not_null": true,
+          "default": "0",
+          "pk": 0
+        },
+        {
+          "name": "category",
+          "type": "TEXT",
+          "not_null": false,
+          "default": null,
+          "pk": 0
+        },
+        {
+          "name": "position",
+          "type": "INTEGER",
+          "not_null": false,
+          "default": null,
+          "pk": 0
+        },
+        {
+          "name": "archived_at",
+          "type": "INTEGER",
+          "not_null": false,
+          "default": null,
+          "pk": 0
+        },
+        {
+          "name": "notify",
+          "type": "TEXT",
+          "not_null": true,
+          "default": "'all'",
+          "pk": 0
+        }
+      ],
+      "indexes": [
+        {
+          "name": "channel_by_name",
+          "unique": true,
+          "partial": true,
+          "columns": ["name"],
+          "sql": "CREATE UNIQUE INDEX channel_by_name ON channel (name) WHERE name IS NOT NULL AND \"type\" <> 'thread'"
+        },
+        {
+          "name": "channel_by_parent",
+          "unique": false,
+          "partial": true,
+          "columns": ["parent_id"],
+          "sql": "CREATE INDEX channel_by_parent ON channel (parent_id) WHERE parent_id IS NOT NULL"
+        },
+        {
+          "name": "channel_one_default",
+          "unique": true,
+          "partial": true,
+          "columns": ["is_default"],
+          "sql": "CREATE UNIQUE INDEX channel_one_default ON channel (is_default) WHERE is_default = TRUE"
+        }
+      ],
+      "foreign_keys": [
+        {
+          "table": "channel",
+          "from": "parent_id",
+          "to": "id",
+          "on_delete": "NO ACTION"
+        }
+      ]
+    },
+    "channel_mention": {
+      "category": "business",
+      "columns": [
+        {
+          "name": "message_id",
+          "type": "TEXT",
+          "not_null": true,
+          "default": null,
+          "pk": 1
+        },
+        {
+          "name": "target_id",
+          "type": "TEXT",
+          "not_null": true,
+          "default": null,
+          "pk": 2
+        }
+      ],
+      "indexes": [
+        {
+          "name": "channel_mention_by_target",
+          "unique": false,
+          "partial": false,
+          "columns": ["target_id", "message_id"],
+          "sql": "CREATE INDEX channel_mention_by_target ON channel_mention (target_id, message_id)"
+        }
+      ],
+      "foreign_keys": [
+        {
+          "table": "channel_message",
+          "from": "message_id",
+          "to": "id",
+          "on_delete": "CASCADE"
+        }
+      ]
+    },
+    "channel_message": {
+      "category": "business",
+      "columns": [
+        {
+          "name": "id",
+          "type": "TEXT",
+          "not_null": true,
+          "default": null,
+          "pk": 1
+        },
+        {
+          "name": "channel_id",
+          "type": "TEXT",
+          "not_null": true,
+          "default": null,
+          "pk": 0
+        },
+        {
+          "name": "number",
+          "type": "INTEGER",
+          "not_null": true,
+          "default": null,
+          "pk": 0
+        },
+        {
+          "name": "sender_id",
+          "type": "TEXT",
+          "not_null": true,
+          "default": null,
+          "pk": 0
+        },
+        {
+          "name": "sender_kind",
+          "type": "TEXT",
+          "not_null": true,
+          "default": null,
+          "pk": 0
+        },
+        {
+          "name": "sender_name",
+          "type": "TEXT",
+          "not_null": true,
+          "default": null,
+          "pk": 0
+        },
+        {
+          "name": "sender_agent",
+          "type": "TEXT",
+          "not_null": false,
+          "default": null,
+          "pk": 0
+        },
+        {
+          "name": "kind",
+          "type": "TEXT",
+          "not_null": true,
+          "default": null,
+          "pk": 0
+        },
+        {
+          "name": "body",
+          "type": "TEXT",
+          "not_null": true,
+          "default": null,
+          "pk": 0
+        },
+        {
+          "name": "meta",
+          "type": "TEXT",
+          "not_null": false,
+          "default": null,
+          "pk": 0
+        },
+        {
+          "name": "system_code",
+          "type": "TEXT",
+          "not_null": false,
+          "default": null,
+          "pk": 0
+        },
+        {
+          "name": "send_key",
+          "type": "TEXT",
+          "not_null": false,
+          "default": null,
+          "pk": 0
+        },
+        {
+          "name": "created_at",
+          "type": "INTEGER",
+          "not_null": true,
+          "default": null,
+          "pk": 0
+        },
+        {
+          "name": "revision",
+          "type": "INTEGER",
+          "not_null": true,
+          "default": null,
+          "pk": 0
+        },
+        {
+          "name": "reply_number",
+          "type": "INTEGER",
+          "not_null": false,
+          "default": null,
+          "pk": 0
+        },
+        {
+          "name": "edited_at",
+          "type": "INTEGER",
+          "not_null": false,
+          "default": null,
+          "pk": 0
+        },
+        {
+          "name": "deleted_at",
+          "type": "INTEGER",
+          "not_null": false,
+          "default": null,
+          "pk": 0
+        },
+        {
+          "name": "pinned_at",
+          "type": "INTEGER",
+          "not_null": false,
+          "default": null,
+          "pk": 0
+        },
+        {
+          "name": "reactions",
+          "type": "TEXT",
+          "not_null": false,
+          "default": null,
+          "pk": 0
+        },
+        {
+          "name": "has_file",
+          "type": "BOOLEAN",
+          "not_null": true,
+          "default": "FALSE",
+          "pk": 0
+        },
+        {
+          "name": "has_image",
+          "type": "BOOLEAN",
+          "not_null": true,
+          "default": "FALSE",
+          "pk": 0
+        },
+        {
+          "name": "has_link",
+          "type": "BOOLEAN",
+          "not_null": true,
+          "default": "FALSE",
+          "pk": 0
+        }
+      ],
+      "indexes": [
+        {
+          "name": "channel_message_by_sender",
+          "unique": false,
+          "partial": false,
+          "columns": ["sender_id", "id"],
+          "sql": "CREATE INDEX channel_message_by_sender ON channel_message (sender_id, id)"
+        },
+        {
+          "name": "channel_message_channel_kind",
+          "unique": false,
+          "partial": false,
+          "columns": ["channel_id", "kind"],
+          "sql": "CREATE INDEX channel_message_channel_kind ON channel_message (channel_id, kind)"
+        },
+        {
+          "name": "channel_message_channel_number_uidx",
+          "unique": true,
+          "partial": false,
+          "columns": ["channel_id", "number"],
+          "sql": "CREATE UNIQUE INDEX channel_message_channel_number_uidx ON channel_message (channel_id, number)"
+        },
+        {
+          "name": "channel_message_channel_revision_uidx",
+          "unique": true,
+          "partial": false,
+          "columns": ["channel_id", "revision"],
+          "sql": "CREATE UNIQUE INDEX channel_message_channel_revision_uidx ON channel_message (channel_id, revision)"
+        },
+        {
+          "name": "channel_message_channel_sender_id",
+          "unique": false,
+          "partial": false,
+          "columns": ["channel_id", "sender_id", "id"],
+          "sql": "CREATE INDEX channel_message_channel_sender_id ON channel_message (channel_id, sender_id, id DESC)"
+        },
+        {
+          "name": "channel_message_has_file",
+          "unique": false,
+          "partial": true,
+          "columns": ["id", "created_at"],
+          "sql": "CREATE INDEX channel_message_has_file ON channel_message (id DESC, created_at) WHERE has_file = TRUE AND deleted_at IS NULL"
+        },
+        {
+          "name": "channel_message_has_image",
+          "unique": false,
+          "partial": true,
+          "columns": ["id", "created_at"],
+          "sql": "CREATE INDEX channel_message_has_image ON channel_message (id DESC, created_at) WHERE has_image = TRUE AND deleted_at IS NULL"
+        },
+        {
+          "name": "channel_message_has_link",
+          "unique": false,
+          "partial": true,
+          "columns": ["id", "created_at"],
+          "sql": "CREATE INDEX channel_message_has_link ON channel_message (id DESC, created_at) WHERE has_link = TRUE AND deleted_at IS NULL"
+        },
+        {
+          "name": "channel_message_kind_id",
+          "unique": false,
+          "partial": false,
+          "columns": ["kind", "id"],
+          "sql": "CREATE INDEX channel_message_kind_id ON channel_message (kind, id DESC)"
+        },
+        {
+          "name": "channel_message_pinned",
+          "unique": false,
+          "partial": true,
+          "columns": ["channel_id", "pinned_at"],
+          "sql": "CREATE INDEX channel_message_pinned ON channel_message (channel_id, pinned_at DESC) WHERE pinned_at IS NOT NULL"
+        },
+        {
+          "name": "channel_message_search_active",
+          "unique": false,
+          "partial": true,
+          "columns": ["id", "created_at"],
+          "sql": "CREATE INDEX channel_message_search_active ON channel_message (id DESC, created_at) WHERE deleted_at IS NULL AND kind <> 'notice'"
+        },
+        {
+          "name": "channel_message_send_key",
+          "unique": true,
+          "partial": true,
+          "columns": ["sender_id", "send_key"],
+          "sql": "CREATE UNIQUE INDEX channel_message_send_key ON channel_message (sender_id, send_key) WHERE send_key IS NOT NULL"
+        },
+        {
+          "name": "channel_message_system_code",
+          "unique": false,
+          "partial": false,
+          "columns": ["channel_id", "system_code"],
+          "sql": "CREATE INDEX channel_message_system_code ON channel_message (channel_id, system_code)"
+        }
+      ],
+      "foreign_keys": [
+        {
+          "table": "channel",
+          "from": "channel_id",
+          "to": "id",
+          "on_delete": "NO ACTION"
+        }
+      ]
+    },
+    "channel_participant": {
+      "category": "business",
+      "columns": [
+        {
+          "name": "channel_id",
+          "type": "TEXT",
+          "not_null": true,
+          "default": null,
+          "pk": 1
+        },
+        {
+          "name": "participant_id",
+          "type": "TEXT",
+          "not_null": true,
+          "default": null,
+          "pk": 2
+        },
+        {
+          "name": "kind",
+          "type": "TEXT",
+          "not_null": true,
+          "default": null,
+          "pk": 0
+        },
+        {
+          "name": "name",
+          "type": "TEXT",
+          "not_null": true,
+          "default": null,
+          "pk": 0
+        },
+        {
+          "name": "agent_id",
+          "type": "TEXT",
+          "not_null": false,
+          "default": null,
+          "pk": 0
+        },
+        {
+          "name": "is_home",
+          "type": "BOOLEAN",
+          "not_null": true,
+          "default": "FALSE",
+          "pk": 0
+        },
+        {
+          "name": "from_number",
+          "type": "INTEGER",
+          "not_null": false,
+          "default": null,
+          "pk": 0
+        },
+        {
+          "name": "read_number",
+          "type": "INTEGER",
+          "not_null": true,
+          "default": "0",
+          "pk": 0
+        },
+        {
+          "name": "read_at",
+          "type": "INTEGER",
+          "not_null": false,
+          "default": null,
+          "pk": 0
+        },
+        {
+          "name": "joined_at",
+          "type": "INTEGER",
+          "not_null": true,
+          "default": null,
+          "pk": 0
+        },
+        {
+          "name": "left_at",
+          "type": "INTEGER",
+          "not_null": false,
+          "default": null,
+          "pk": 0
+        }
+      ],
+      "indexes": [
+        {
+          "name": "channel_participant_by_participant",
+          "unique": false,
+          "partial": false,
+          "columns": ["participant_id", "channel_id"],
+          "sql": "CREATE INDEX channel_participant_by_participant ON channel_participant (participant_id, channel_id)"
+        }
+      ],
+      "foreign_keys": []
+    },
+    "connector_account": {
+      "category": "business",
+      "columns": [
+        {
+          "name": "connector",
+          "type": "TEXT",
+          "not_null": true,
+          "default": null,
+          "pk": 1
+        },
+        {
+          "name": "secrets",
+          "type": "TEXT",
+          "not_null": true,
+          "default": null,
+          "pk": 0
+        },
+        {
+          "name": "user_id",
+          "type": "TEXT",
+          "not_null": false,
+          "default": null,
+          "pk": 0
+        },
+        {
+          "name": "pair_code",
+          "type": "TEXT",
+          "not_null": false,
+          "default": null,
+          "pk": 0
+        },
+        {
+          "name": "cursor",
+          "type": "TEXT",
+          "not_null": true,
+          "default": "''",
+          "pk": 0
+        },
+        {
+          "name": "reply_context",
+          "type": "TEXT",
+          "not_null": false,
+          "default": null,
+          "pk": 0
+        },
+        {
+          "name": "last_inbound",
+          "type": "INTEGER",
+          "not_null": false,
+          "default": null,
+          "pk": 0
+        },
+        {
+          "name": "paused_until",
+          "type": "INTEGER",
+          "not_null": false,
+          "default": null,
+          "pk": 0
+        },
+        {
+          "name": "connected_at",
+          "type": "INTEGER",
+          "not_null": true,
+          "default": null,
+          "pk": 0
+        },
+        {
+          "name": "channel_id",
+          "type": "TEXT",
+          "not_null": false,
+          "default": null,
+          "pk": 0
+        }
+      ],
+      "indexes": [],
+      "foreign_keys": []
+    },
+    "connector_inbound": {
+      "category": "business",
+      "columns": [
+        {
+          "name": "seq",
+          "type": "INTEGER",
+          "not_null": false,
+          "default": null,
+          "pk": 1
+        },
+        {
+          "name": "connector",
+          "type": "TEXT",
+          "not_null": true,
+          "default": null,
+          "pk": 0
+        },
+        {
+          "name": "ext_id",
+          "type": "TEXT",
+          "not_null": true,
+          "default": null,
+          "pk": 0
+        },
+        {
+          "name": "from_id",
+          "type": "TEXT",
+          "not_null": true,
+          "default": null,
+          "pk": 0
+        },
+        {
+          "name": "body",
+          "type": "TEXT",
+          "not_null": true,
+          "default": null,
+          "pk": 0
+        },
+        {
+          "name": "reply",
+          "type": "TEXT",
+          "not_null": true,
+          "default": null,
+          "pk": 0
+        },
+        {
+          "name": "quoted",
+          "type": "TEXT",
+          "not_null": true,
+          "default": null,
+          "pk": 0
+        },
+        {
+          "name": "message_id",
+          "type": "TEXT",
+          "not_null": false,
+          "default": null,
+          "pk": 0
+        },
+        {
+          "name": "created_at",
+          "type": "INTEGER",
+          "not_null": true,
+          "default": null,
+          "pk": 0
+        },
+        {
+          "name": "delivered",
+          "type": "BOOLEAN",
+          "not_null": true,
+          "default": "FALSE",
+          "pk": 0
+        }
+      ],
+      "indexes": [
+        {
+          "name": "connector_inbound_ext_uidx",
+          "unique": true,
+          "partial": false,
+          "columns": ["connector", "ext_id"],
+          "sql": "CREATE UNIQUE INDEX connector_inbound_ext_uidx ON connector_inbound (connector, ext_id)"
+        },
+        {
+          "name": "connector_inbound_pending",
+          "unique": false,
+          "partial": true,
+          "columns": ["connector", "seq"],
+          "sql": "CREATE INDEX connector_inbound_pending ON connector_inbound (connector, seq) WHERE delivered = FALSE"
+        }
+      ],
+      "foreign_keys": []
+    },
+    "connector_outbox": {
+      "category": "business",
+      "columns": [
+        {
+          "name": "seq",
+          "type": "INTEGER",
+          "not_null": false,
+          "default": null,
+          "pk": 1
+        },
+        {
+          "name": "connector",
+          "type": "TEXT",
+          "not_null": true,
+          "default": null,
+          "pk": 0
+        },
+        {
+          "name": "message_id",
+          "type": "TEXT",
+          "not_null": true,
+          "default": null,
+          "pk": 0
+        },
+        {
+          "name": "body",
+          "type": "TEXT",
+          "not_null": true,
+          "default": null,
+          "pk": 0
+        },
+        {
+          "name": "meta",
+          "type": "TEXT",
+          "not_null": false,
+          "default": null,
+          "pk": 0
+        },
+        {
+          "name": "state",
+          "type": "TEXT",
+          "not_null": true,
+          "default": "'pending'",
+          "pk": 0
+        },
+        {
+          "name": "ext_id",
+          "type": "TEXT",
+          "not_null": false,
+          "default": null,
+          "pk": 0
+        },
+        {
+          "name": "error",
+          "type": "TEXT",
+          "not_null": false,
+          "default": null,
+          "pk": 0
+        },
+        {
+          "name": "created_at",
+          "type": "INTEGER",
+          "not_null": true,
+          "default": null,
+          "pk": 0
+        },
+        {
+          "name": "available_at",
+          "type": "INTEGER",
+          "not_null": true,
+          "default": "0",
+          "pk": 0
+        },
+        {
+          "name": "sent_at",
+          "type": "INTEGER",
+          "not_null": false,
+          "default": null,
+          "pk": 0
+        },
+        {
+          "name": "locked_until",
+          "type": "INTEGER",
+          "not_null": false,
+          "default": null,
+          "pk": 0
+        }
+      ],
+      "indexes": [
+        {
+          "name": "connector_outbox_ext",
+          "unique": false,
+          "partial": false,
+          "columns": ["connector", "ext_id"],
+          "sql": "CREATE INDEX connector_outbox_ext ON connector_outbox (connector, ext_id)"
+        },
+        {
+          "name": "connector_outbox_message",
+          "unique": false,
+          "partial": false,
+          "columns": ["connector", "message_id", "state"],
+          "sql": "CREATE INDEX connector_outbox_message ON connector_outbox (connector, message_id, state)"
+        },
+        {
+          "name": "connector_outbox_waiting",
+          "unique": false,
+          "partial": false,
+          "columns": ["connector", "state", "available_at", "seq"],
+          "sql": "CREATE INDEX connector_outbox_waiting ON connector_outbox (connector, state, available_at, seq)"
+        }
+      ],
+      "foreign_keys": []
+    },
+    "cron": {
+      "category": "business",
+      "columns": [
+        {
+          "name": "id",
+          "type": "TEXT",
+          "not_null": true,
+          "default": null,
+          "pk": 1
+        },
+        {
+          "name": "name",
+          "type": "TEXT",
+          "not_null": true,
+          "default": null,
+          "pk": 0
+        },
+        {
+          "name": "body",
+          "type": "TEXT",
+          "not_null": true,
+          "default": null,
+          "pk": 0
+        },
+        {
+          "name": "channel_id",
+          "type": "TEXT",
+          "not_null": true,
+          "default": null,
+          "pk": 0
+        },
+        {
+          "name": "agent",
+          "type": "TEXT",
+          "not_null": false,
+          "default": null,
+          "pk": 0
+        },
+        {
+          "name": "repo",
+          "type": "TEXT",
+          "not_null": false,
+          "default": null,
+          "pk": 0
+        },
+        {
+          "name": "issue_id",
+          "type": "TEXT",
+          "not_null": false,
+          "default": null,
+          "pk": 0
+        },
+        {
+          "name": "spec",
+          "type": "TEXT",
+          "not_null": true,
+          "default": null,
+          "pk": 0
+        },
+        {
+          "name": "tz",
+          "type": "TEXT",
+          "not_null": true,
+          "default": null,
+          "pk": 0
+        },
+        {
+          "name": "enabled",
+          "type": "BOOLEAN",
+          "not_null": true,
+          "default": "TRUE",
+          "pk": 0
+        },
+        {
+          "name": "created_at",
+          "type": "INTEGER",
+          "not_null": true,
+          "default": null,
+          "pk": 0
+        },
+        {
+          "name": "last_run",
+          "type": "INTEGER",
+          "not_null": false,
+          "default": null,
+          "pk": 0
+        },
+        {
+          "name": "set_by",
+          "type": "TEXT",
+          "not_null": true,
+          "default": "'user'",
+          "pk": 0
+        },
+        {
+          "name": "pending",
+          "type": "BOOLEAN",
+          "not_null": true,
+          "default": "FALSE",
+          "pk": 0
+        },
+        {
+          "name": "revision",
+          "type": "INTEGER",
+          "not_null": true,
+          "default": "1",
+          "pk": 0
+        }
+      ],
+      "indexes": [
+        {
+          "name": "cron_by_channel",
+          "unique": false,
+          "partial": false,
+          "columns": ["channel_id"],
+          "sql": "CREATE INDEX cron_by_channel ON cron (channel_id)"
+        },
+        {
+          "name": "cron_by_issue",
+          "unique": false,
+          "partial": false,
+          "columns": ["issue_id"],
+          "sql": "CREATE INDEX cron_by_issue ON cron (issue_id)"
+        }
+      ],
+      "foreign_keys": [
+        {
+          "table": "issue",
+          "from": "issue_id",
+          "to": "id",
+          "on_delete": "SET NULL"
+        }
+      ]
+    },
+    "durable_conversation": {
+      "category": "durable",
+      "columns": [
+        {
+          "name": "id",
+          "type": "TEXT",
+          "not_null": true,
+          "default": null,
+          "pk": 1
+        },
+        {
+          "name": "owner_task_id",
+          "type": "TEXT",
+          "not_null": true,
+          "default": "''",
+          "pk": 0
+        },
+        {
+          "name": "parent_id",
+          "type": "TEXT",
+          "not_null": true,
+          "default": "''",
+          "pk": 0
+        },
+        {
+          "name": "fork_entry_seq",
+          "type": "BIGINT",
+          "not_null": true,
+          "default": "0",
+          "pk": 0
+        },
+        {
+          "name": "head_seq",
+          "type": "BIGINT",
+          "not_null": true,
+          "default": "1",
+          "pk": 0
+        },
+        {
+          "name": "next_seq",
+          "type": "BIGINT",
+          "not_null": true,
+          "default": "1",
+          "pk": 0
+        },
+        {
+          "name": "provider_affinity",
+          "type": "TEXT",
+          "not_null": true,
+          "default": "''",
+          "pk": 0
+        },
+        {
+          "name": "metadata_json",
+          "type": "TEXT",
+          "not_null": true,
+          "default": "'{}'",
+          "pk": 0
+        },
+        {
+          "name": "created_at_ms",
+          "type": "BIGINT",
+          "not_null": true,
+          "default": null,
+          "pk": 0
+        },
+        {
+          "name": "updated_at_ms",
+          "type": "BIGINT",
+          "not_null": true,
+          "default": null,
+          "pk": 0
+        }
+      ],
+      "indexes": [
+        {
+          "name": "durable_conversation_owner_idx",
+          "unique": false,
+          "partial": false,
+          "columns": ["owner_task_id"],
+          "sql": "CREATE INDEX \"durable_conversation_owner_idx\"\n    ON \"durable_conversation\" (\"owner_task_id\")"
+        }
+      ],
+      "foreign_keys": []
+    },
+    "durable_document": {
+      "category": "durable",
+      "columns": [
+        {
+          "name": "scope_kind",
+          "type": "TEXT",
+          "not_null": true,
+          "default": null,
+          "pk": 1
+        },
+        {
+          "name": "scope_id",
+          "type": "TEXT",
+          "not_null": true,
+          "default": null,
+          "pk": 2
+        },
+        {
+          "name": "doc_kind",
+          "type": "TEXT",
+          "not_null": true,
+          "default": null,
+          "pk": 3
+        },
+        {
+          "name": "rev",
+          "type": "BIGINT",
+          "not_null": true,
+          "default": null,
+          "pk": 0
+        },
+        {
+          "name": "state_json",
+          "type": "TEXT",
+          "not_null": true,
+          "default": null,
+          "pk": 0
+        },
+        {
+          "name": "updated_at_ms",
+          "type": "BIGINT",
+          "not_null": true,
+          "default": null,
+          "pk": 0
+        }
+      ],
+      "indexes": [],
+      "foreign_keys": []
+    },
+    "durable_entry": {
+      "category": "durable",
+      "columns": [
+        {
+          "name": "conversation_id",
+          "type": "TEXT",
+          "not_null": true,
+          "default": null,
+          "pk": 1
+        },
+        {
+          "name": "seq",
+          "type": "BIGINT",
+          "not_null": true,
+          "default": null,
+          "pk": 2
+        },
+        {
+          "name": "kind",
+          "type": "TEXT",
+          "not_null": true,
+          "default": null,
+          "pk": 0
+        },
+        {
+          "name": "payload_json",
+          "type": "TEXT",
+          "not_null": true,
+          "default": null,
+          "pk": 0
+        },
+        {
+          "name": "created_at_ms",
+          "type": "BIGINT",
+          "not_null": true,
+          "default": null,
+          "pk": 0
+        }
+      ],
+      "indexes": [],
+      "foreign_keys": []
+    },
+    "durable_signal": {
+      "category": "durable",
+      "columns": [
+        {
+          "name": "id",
+          "type": "TEXT",
+          "not_null": true,
+          "default": null,
+          "pk": 1
+        },
+        {
+          "name": "insert_seq",
+          "type": "BIGINT",
+          "not_null": true,
+          "default": null,
+          "pk": 0
+        },
+        {
+          "name": "task_id",
+          "type": "TEXT",
+          "not_null": true,
+          "default": null,
+          "pk": 0
+        },
+        {
+          "name": "signal_name",
+          "type": "TEXT",
+          "not_null": true,
+          "default": null,
+          "pk": 0
+        },
+        {
+          "name": "signal_key",
+          "type": "TEXT",
+          "not_null": true,
+          "default": "''",
+          "pk": 0
+        },
+        {
+          "name": "payload_json",
+          "type": "TEXT",
+          "not_null": true,
+          "default": "'{}'",
+          "pk": 0
+        },
+        {
+          "name": "consumed",
+          "type": "BOOLEAN",
+          "not_null": true,
+          "default": "FALSE",
+          "pk": 0
+        },
+        {
+          "name": "consumed_at_ms",
+          "type": "BIGINT",
+          "not_null": true,
+          "default": "0",
+          "pk": 0
+        },
+        {
+          "name": "created_at_ms",
+          "type": "BIGINT",
+          "not_null": true,
+          "default": null,
+          "pk": 0
+        }
+      ],
+      "indexes": [
+        {
+          "name": "durable_signal_order",
+          "unique": true,
+          "partial": false,
+          "columns": ["insert_seq"],
+          "sql": "CREATE UNIQUE INDEX \"durable_signal_order\"\n    ON \"durable_signal\" (\"insert_seq\")"
+        },
+        {
+          "name": "durable_signal_task_key",
+          "unique": true,
+          "partial": true,
+          "columns": ["task_id", "signal_name", "signal_key"],
+          "sql": "CREATE UNIQUE INDEX \"durable_signal_task_key\"\n    ON \"durable_signal\" (\"task_id\", \"signal_name\", \"signal_key\")\n    WHERE \"signal_key\" <> ''"
+        },
+        {
+          "name": "durable_signal_task_pending_idx",
+          "unique": false,
+          "partial": false,
+          "columns": ["task_id", "signal_name", "consumed"],
+          "sql": "CREATE INDEX \"durable_signal_task_pending_idx\"\n    ON \"durable_signal\" (\"task_id\", \"signal_name\", \"consumed\")"
+        }
+      ],
+      "foreign_keys": []
+    },
+    "durable_submission": {
+      "category": "durable",
+      "columns": [
+        {
+          "name": "id",
+          "type": "TEXT",
+          "not_null": true,
+          "default": null,
+          "pk": 1
+        },
+        {
+          "name": "conversation_id",
+          "type": "TEXT",
+          "not_null": true,
+          "default": null,
+          "pk": 0
+        },
+        {
+          "name": "request_id",
+          "type": "TEXT",
+          "not_null": true,
+          "default": null,
+          "pk": 0
+        },
+        {
+          "name": "kind",
+          "type": "TEXT",
+          "not_null": true,
+          "default": null,
+          "pk": 0
+        },
+        {
+          "name": "status",
+          "type": "TEXT",
+          "not_null": true,
+          "default": null,
+          "pk": 0
+        },
+        {
+          "name": "payload_json",
+          "type": "TEXT",
+          "not_null": true,
+          "default": null,
+          "pk": 0
+        },
+        {
+          "name": "notify_task_id",
+          "type": "TEXT",
+          "not_null": true,
+          "default": "''",
+          "pk": 0
+        },
+        {
+          "name": "result_json",
+          "type": "TEXT",
+          "not_null": true,
+          "default": "'{}'",
+          "pk": 0
+        },
+        {
+          "name": "created_at_ms",
+          "type": "BIGINT",
+          "not_null": true,
+          "default": null,
+          "pk": 0
+        },
+        {
+          "name": "updated_at_ms",
+          "type": "BIGINT",
+          "not_null": true,
+          "default": null,
+          "pk": 0
+        }
+      ],
+      "indexes": [
+        {
+          "name": "durable_submission_conv_req_uidx",
+          "unique": true,
+          "partial": false,
+          "columns": ["conversation_id", "request_id"],
+          "sql": "CREATE UNIQUE INDEX \"durable_submission_conv_req_uidx\"\n    ON \"durable_submission\" (\"conversation_id\", \"request_id\")"
+        }
+      ],
+      "foreign_keys": []
+    },
+    "durable_task": {
+      "category": "durable",
+      "columns": [
+        {
+          "name": "id",
+          "type": "TEXT",
+          "not_null": true,
+          "default": null,
+          "pk": 1
+        },
+        {
+          "name": "conversation_id",
+          "type": "TEXT",
+          "not_null": true,
+          "default": "''",
+          "pk": 0
+        },
+        {
+          "name": "owner_task_id",
+          "type": "TEXT",
+          "not_null": true,
+          "default": "''",
+          "pk": 0
+        },
+        {
+          "name": "dedup_key",
+          "type": "TEXT",
+          "not_null": true,
+          "default": "''",
+          "pk": 0
+        },
+        {
+          "name": "kind",
+          "type": "TEXT",
+          "not_null": true,
+          "default": null,
+          "pk": 0
+        },
+        {
+          "name": "is_model_task",
+          "type": "BOOLEAN",
+          "not_null": true,
+          "default": "FALSE",
+          "pk": 0
+        },
+        {
+          "name": "status",
+          "type": "TEXT",
+          "not_null": true,
+          "default": null,
+          "pk": 0
+        },
+        {
+          "name": "terminal_reason",
+          "type": "TEXT",
+          "not_null": true,
+          "default": "''",
+          "pk": 0
+        },
+        {
+          "name": "restart_count",
+          "type": "INTEGER",
+          "not_null": true,
+          "default": "0",
+          "pk": 0
+        },
+        {
+          "name": "restart_limit",
+          "type": "INTEGER",
+          "not_null": true,
+          "default": "5",
+          "pk": 0
+        },
+        {
+          "name": "phase_name",
+          "type": "TEXT",
+          "not_null": true,
+          "default": "''",
+          "pk": 0
+        },
+        {
+          "name": "checkpoint_json",
+          "type": "TEXT",
+          "not_null": true,
+          "default": "'{}'",
+          "pk": 0
+        },
+        {
+          "name": "wake_until_ms",
+          "type": "BIGINT",
+          "not_null": true,
+          "default": "0",
+          "pk": 0
+        },
+        {
+          "name": "wait_mode",
+          "type": "TEXT",
+          "not_null": true,
+          "default": "''",
+          "pk": 0
+        },
+        {
+          "name": "wait_task_ids_json",
+          "type": "TEXT",
+          "not_null": true,
+          "default": "'[]'",
+          "pk": 0
+        },
+        {
+          "name": "wait_signal_name",
+          "type": "TEXT",
+          "not_null": true,
+          "default": "''",
+          "pk": 0
+        },
+        {
+          "name": "memo_json",
+          "type": "TEXT",
+          "not_null": true,
+          "default": "'{}'",
+          "pk": 0
+        },
+        {
+          "name": "result_json",
+          "type": "TEXT",
+          "not_null": true,
+          "default": "'{}'",
+          "pk": 0
+        },
+        {
+          "name": "error_text",
+          "type": "TEXT",
+          "not_null": true,
+          "default": "''",
+          "pk": 0
+        },
+        {
+          "name": "created_at_ms",
+          "type": "BIGINT",
+          "not_null": true,
+          "default": null,
+          "pk": 0
+        },
+        {
+          "name": "updated_at_ms",
+          "type": "BIGINT",
+          "not_null": true,
+          "default": null,
+          "pk": 0
+        }
+      ],
+      "indexes": [
+        {
+          "name": "durable_task_conv_idx",
+          "unique": false,
+          "partial": false,
+          "columns": ["conversation_id"],
+          "sql": "CREATE INDEX \"durable_task_conv_idx\"\n    ON \"durable_task\" (\"conversation_id\")"
+        },
+        {
+          "name": "durable_task_owner_dedup",
+          "unique": true,
+          "partial": true,
+          "columns": ["owner_task_id", "dedup_key"],
+          "sql": "CREATE UNIQUE INDEX \"durable_task_owner_dedup\"\n    ON \"durable_task\" (\"owner_task_id\", \"dedup_key\")\n    WHERE \"dedup_key\" <> ''"
+        },
+        {
+          "name": "durable_task_owner_idx",
+          "unique": false,
+          "partial": false,
+          "columns": ["owner_task_id"],
+          "sql": "CREATE INDEX \"durable_task_owner_idx\"\n    ON \"durable_task\" (\"owner_task_id\")"
+        },
+        {
+          "name": "durable_task_status_idx",
+          "unique": false,
+          "partial": false,
+          "columns": ["status"],
+          "sql": "CREATE INDEX \"durable_task_status_idx\"\n    ON \"durable_task\" (\"status\")"
+        }
+      ],
+      "foreign_keys": []
+    },
+    "entity_link": {
+      "category": "business",
+      "columns": [
+        {
+          "name": "source_kind",
+          "type": "TEXT",
+          "not_null": true,
+          "default": null,
+          "pk": 1
+        },
+        {
+          "name": "source_id",
+          "type": "TEXT",
+          "not_null": true,
+          "default": null,
+          "pk": 2
+        },
+        {
+          "name": "kind",
+          "type": "TEXT",
+          "not_null": true,
+          "default": null,
+          "pk": 3
+        },
+        {
+          "name": "target_kind",
+          "type": "TEXT",
+          "not_null": true,
+          "default": null,
+          "pk": 4
+        },
+        {
+          "name": "target_id",
+          "type": "TEXT",
+          "not_null": true,
+          "default": null,
+          "pk": 5
+        },
+        {
+          "name": "origin",
+          "type": "TEXT",
+          "not_null": true,
+          "default": "'explicit'",
+          "pk": 0
+        },
+        {
+          "name": "reason",
+          "type": "TEXT",
+          "not_null": false,
+          "default": null,
+          "pk": 0
+        },
+        {
+          "name": "created_by",
+          "type": "TEXT",
+          "not_null": true,
+          "default": "'user:self'",
+          "pk": 0
+        },
+        {
+          "name": "created_at",
+          "type": "INTEGER",
+          "not_null": true,
+          "default": null,
+          "pk": 0
+        }
+      ],
+      "indexes": [
+        {
+          "name": "idx_entity_link_primary_slot",
+          "unique": true,
+          "partial": true,
+          "columns": ["source_kind", "source_id", "kind"],
+          "sql": "CREATE UNIQUE INDEX idx_entity_link_primary_slot ON entity_link (source_kind, source_id, kind) WHERE kind IN ('primary_thread', 'primary_project')"
+        },
+        {
+          "name": "idx_entity_link_source_created",
+          "unique": false,
+          "partial": false,
+          "columns": ["source_kind", "source_id", "created_at"],
+          "sql": "CREATE INDEX idx_entity_link_source_created ON entity_link (source_kind, source_id, created_at)"
+        },
+        {
+          "name": "idx_entity_link_source_origin",
+          "unique": false,
+          "partial": false,
+          "columns": ["source_kind", "source_id", "origin", "created_at"],
+          "sql": "CREATE INDEX idx_entity_link_source_origin ON entity_link (source_kind, source_id, origin, created_at)"
+        },
+        {
+          "name": "idx_entity_link_target",
+          "unique": false,
+          "partial": false,
+          "columns": ["target_kind", "target_id", "kind"],
+          "sql": "CREATE INDEX idx_entity_link_target ON entity_link (target_kind, target_id, kind)"
+        },
+        {
+          "name": "idx_entity_link_target_created",
+          "unique": false,
+          "partial": false,
+          "columns": ["target_kind", "target_id", "created_at"],
+          "sql": "CREATE INDEX idx_entity_link_target_created ON entity_link (target_kind, target_id, created_at)"
+        }
+      ],
+      "foreign_keys": []
+    },
+    "issue": {
+      "category": "business",
+      "columns": [
+        {
+          "name": "id",
+          "type": "TEXT",
+          "not_null": true,
+          "default": null,
+          "pk": 1
+        },
+        {
+          "name": "number",
+          "type": "INTEGER",
+          "not_null": true,
+          "default": null,
+          "pk": 0
+        },
+        {
+          "name": "title",
+          "type": "TEXT",
+          "not_null": true,
+          "default": null,
+          "pk": 0
+        },
+        {
+          "name": "repo",
+          "type": "TEXT",
+          "not_null": false,
+          "default": null,
+          "pk": 0
+        },
+        {
+          "name": "machine_id",
+          "type": "TEXT",
+          "not_null": false,
+          "default": null,
+          "pk": 0
+        },
+        {
+          "name": "priority",
+          "type": "TEXT",
+          "not_null": true,
+          "default": null,
+          "pk": 0
+        },
+        {
+          "name": "status",
+          "type": "TEXT",
+          "not_null": true,
+          "default": "'backlog'",
+          "pk": 0
+        },
+        {
+          "name": "rank",
+          "type": "INTEGER",
+          "not_null": false,
+          "default": null,
+          "pk": 0
+        },
+        {
+          "name": "deliver",
+          "type": "TEXT",
+          "not_null": true,
+          "default": null,
+          "pk": 0
+        },
+        {
+          "name": "parent",
+          "type": "TEXT",
+          "not_null": false,
+          "default": null,
+          "pk": 0
+        },
+        {
+          "name": "created_at",
+          "type": "INTEGER",
+          "not_null": true,
+          "default": null,
+          "pk": 0
+        },
+        {
+          "name": "queued_at",
+          "type": "INTEGER",
+          "not_null": false,
+          "default": null,
+          "pk": 0
+        },
+        {
+          "name": "closed_at",
+          "type": "INTEGER",
+          "not_null": false,
+          "default": null,
+          "pk": 0
+        },
+        {
+          "name": "reviewed_at",
+          "type": "INTEGER",
+          "not_null": false,
+          "default": null,
+          "pk": 0
+        },
+        {
+          "name": "canceled",
+          "type": "TEXT",
+          "not_null": false,
+          "default": null,
+          "pk": 0
+        },
+        {
+          "name": "delivered",
+          "type": "TEXT",
+          "not_null": false,
+          "default": null,
+          "pk": 0
+        },
+        {
+          "name": "mandate",
+          "type": "TEXT",
+          "not_null": true,
+          "default": null,
+          "pk": 0
+        },
+        {
+          "name": "constraints",
+          "type": "TEXT",
+          "not_null": false,
+          "default": null,
+          "pk": 0
+        },
+        {
+          "name": "conflict",
+          "type": "TEXT",
+          "not_null": false,
+          "default": null,
+          "pk": 0
+        },
+        {
+          "name": "last_run",
+          "type": "TEXT",
+          "not_null": false,
+          "default": null,
+          "pk": 0
+        },
+        {
+          "name": "answer",
+          "type": "TEXT",
+          "not_null": false,
+          "default": null,
+          "pk": 0
+        },
+        {
+          "name": "delivery_evidence",
+          "type": "TEXT",
+          "not_null": false,
+          "default": null,
+          "pk": 0
+        },
+        {
+          "name": "blocked_by",
+          "type": "TEXT",
+          "not_null": true,
+          "default": null,
+          "pk": 0
+        },
+        {
+          "name": "findings",
+          "type": "TEXT",
+          "not_null": true,
+          "default": null,
+          "pk": 0
+        },
+        {
+          "name": "questions",
+          "type": "TEXT",
+          "not_null": true,
+          "default": null,
+          "pk": 0
+        },
+        {
+          "name": "assignments",
+          "type": "TEXT",
+          "not_null": true,
+          "default": null,
+          "pk": 0
+        },
+        {
+          "name": "attachments",
+          "type": "TEXT",
+          "not_null": true,
+          "default": "'[]'",
+          "pk": 0
+        },
+        {
+          "name": "tags_json",
+          "type": "TEXT",
+          "not_null": true,
+          "default": "'[]'",
+          "pk": 0
+        },
+        {
+          "name": "start_at",
+          "type": "INTEGER",
+          "not_null": false,
+          "default": null,
+          "pk": 0
+        },
+        {
+          "name": "due_at",
+          "type": "INTEGER",
+          "not_null": false,
+          "default": null,
+          "pk": 0
+        },
+        {
+          "name": "owner",
+          "type": "TEXT",
+          "not_null": false,
+          "default": null,
+          "pk": 0
+        },
+        {
+          "name": "body_note_id",
+          "type": "TEXT",
+          "not_null": true,
+          "default": null,
+          "pk": 0
+        },
+        {
+          "name": "auto_review",
+          "type": "TEXT",
+          "not_null": false,
+          "default": null,
+          "pk": 0
+        },
+        {
+          "name": "acceptance_note_id",
+          "type": "TEXT",
+          "not_null": false,
+          "default": null,
+          "pk": 0
+        },
+        {
+          "name": "acceptance",
+          "type": "TEXT",
+          "not_null": false,
+          "default": null,
+          "pk": 0
+        },
+        {
+          "name": "revision",
+          "type": "INTEGER",
+          "not_null": true,
+          "default": "1",
+          "pk": 0
+        },
+        {
+          "name": "refining",
+          "type": "TEXT",
+          "not_null": false,
+          "default": null,
+          "pk": 0
+        }
+      ],
+      "indexes": [
+        {
+          "name": "issue_by_body_note",
+          "unique": false,
+          "partial": false,
+          "columns": ["body_note_id"],
+          "sql": "CREATE INDEX issue_by_body_note ON issue (body_note_id)"
+        },
+        {
+          "name": "issue_parent",
+          "unique": false,
+          "partial": false,
+          "columns": ["parent"],
+          "sql": "CREATE INDEX issue_parent ON issue (parent)"
+        },
+        {
+          "name": "issue_status_rank",
+          "unique": false,
+          "partial": false,
+          "columns": ["status", "rank", "number"],
+          "sql": "CREATE INDEX issue_status_rank ON issue (status, rank, number)"
+        }
+      ],
+      "foreign_keys": [
+        {
+          "table": "note",
+          "from": "body_note_id",
+          "to": "id",
+          "on_delete": "RESTRICT"
+        }
+      ]
+    },
+    "issue_activity": {
+      "category": "business",
+      "columns": [
+        {
+          "name": "id",
+          "type": "TEXT",
+          "not_null": true,
+          "default": null,
+          "pk": 1
+        },
+        {
+          "name": "issue_id",
+          "type": "TEXT",
+          "not_null": true,
+          "default": null,
+          "pk": 0
+        },
+        {
+          "name": "kind",
+          "type": "TEXT",
+          "not_null": true,
+          "default": null,
+          "pk": 0
+        },
+        {
+          "name": "actor",
+          "type": "TEXT",
+          "not_null": true,
+          "default": null,
+          "pk": 0
+        },
+        {
+          "name": "payload",
+          "type": "TEXT",
+          "not_null": true,
+          "default": null,
+          "pk": 0
+        },
+        {
+          "name": "created_at",
+          "type": "INTEGER",
+          "not_null": true,
+          "default": null,
+          "pk": 0
+        }
+      ],
+      "indexes": [
+        {
+          "name": "idx_issue_activity_issue_created",
+          "unique": false,
+          "partial": false,
+          "columns": ["issue_id", "created_at", "id"],
+          "sql": "CREATE INDEX idx_issue_activity_issue_created ON issue_activity (issue_id, created_at, id)"
+        }
+      ],
+      "foreign_keys": [
+        {
+          "table": "issue",
+          "from": "issue_id",
+          "to": "id",
+          "on_delete": "CASCADE"
+        }
+      ]
+    },
+    "issue_comment": {
+      "category": "business",
+      "columns": [
+        {
+          "name": "id",
+          "type": "TEXT",
+          "not_null": true,
+          "default": null,
+          "pk": 1
+        },
+        {
+          "name": "issue_id",
+          "type": "TEXT",
+          "not_null": true,
+          "default": null,
+          "pk": 0
+        },
+        {
+          "name": "author",
+          "type": "TEXT",
+          "not_null": true,
+          "default": null,
+          "pk": 0
+        },
+        {
+          "name": "body",
+          "type": "TEXT",
+          "not_null": true,
+          "default": null,
+          "pk": 0
+        },
+        {
+          "name": "mentions",
+          "type": "TEXT",
+          "not_null": true,
+          "default": "'[]'",
+          "pk": 0
+        },
+        {
+          "name": "attachments",
+          "type": "TEXT",
+          "not_null": true,
+          "default": "'[]'",
+          "pk": 0
+        },
+        {
+          "name": "send_key",
+          "type": "TEXT",
+          "not_null": false,
+          "default": null,
+          "pk": 0
+        },
+        {
+          "name": "created_at",
+          "type": "INTEGER",
+          "not_null": true,
+          "default": null,
+          "pk": 0
+        },
+        {
+          "name": "updated_at",
+          "type": "INTEGER",
+          "not_null": false,
+          "default": null,
+          "pk": 0
+        }
+      ],
+      "indexes": [
+        {
+          "name": "idx_issue_comment_issue_created",
+          "unique": false,
+          "partial": false,
+          "columns": ["issue_id", "created_at", "id"],
+          "sql": "CREATE INDEX idx_issue_comment_issue_created ON issue_comment (issue_id, created_at, id)"
+        },
+        {
+          "name": "idx_issue_comment_issue_send_key",
+          "unique": true,
+          "partial": false,
+          "columns": ["issue_id", "send_key"],
+          "sql": "CREATE UNIQUE INDEX idx_issue_comment_issue_send_key ON issue_comment (issue_id, send_key)"
+        }
+      ],
+      "foreign_keys": [
+        {
+          "table": "issue",
+          "from": "issue_id",
+          "to": "id",
+          "on_delete": "CASCADE"
+        }
+      ]
+    },
+    "media_input": {
+      "category": "business",
+      "columns": [
+        {
+          "name": "id",
+          "type": "TEXT",
+          "not_null": true,
+          "default": null,
+          "pk": 1
+        },
+        {
+          "name": "metadata",
+          "type": "TEXT",
+          "not_null": true,
+          "default": null,
+          "pk": 0
+        },
+        {
+          "name": "size",
+          "type": "INTEGER",
+          "not_null": true,
+          "default": null,
+          "pk": 0
+        },
+        {
+          "name": "phase",
+          "type": "TEXT",
+          "not_null": true,
+          "default": null,
+          "pk": 0
+        },
+        {
+          "name": "hash",
+          "type": "TEXT",
+          "not_null": false,
+          "default": null,
+          "pk": 0
+        },
+        {
+          "name": "created_at",
+          "type": "INTEGER",
+          "not_null": true,
+          "default": null,
+          "pk": 0
+        },
+        {
+          "name": "expires_at",
+          "type": "INTEGER",
+          "not_null": true,
+          "default": null,
+          "pk": 0
+        }
+      ],
+      "indexes": [],
+      "foreign_keys": []
+    },
+    "media_input_pin": {
+      "category": "business",
+      "columns": [
+        {
+          "name": "input_id",
+          "type": "TEXT",
+          "not_null": true,
+          "default": null,
+          "pk": 1
+        },
+        {
+          "name": "holder",
+          "type": "TEXT",
+          "not_null": true,
+          "default": null,
+          "pk": 2
+        }
+      ],
+      "indexes": [],
+      "foreign_keys": [
+        {
+          "table": "media_input",
+          "from": "input_id",
+          "to": "id",
+          "on_delete": "CASCADE"
+        }
+      ]
+    },
+    "media_job": {
+      "category": "business",
+      "columns": [
+        {
+          "name": "id",
+          "type": "TEXT",
+          "not_null": true,
+          "default": null,
+          "pk": 1
+        },
+        {
+          "name": "kind",
+          "type": "TEXT",
+          "not_null": true,
+          "default": null,
+          "pk": 0
+        },
+        {
+          "name": "phase",
+          "type": "TEXT",
+          "not_null": true,
+          "default": null,
+          "pk": 0
+        },
+        {
+          "name": "data",
+          "type": "TEXT",
+          "not_null": true,
+          "default": null,
+          "pk": 0
+        },
+        {
+          "name": "created_at",
+          "type": "INTEGER",
+          "not_null": true,
+          "default": null,
+          "pk": 0
+        },
+        {
+          "name": "updated_at",
+          "type": "INTEGER",
+          "not_null": true,
+          "default": null,
+          "pk": 0
+        }
+      ],
+      "indexes": [
+        {
+          "name": "media_job_phase",
+          "unique": false,
+          "partial": false,
+          "columns": ["phase"],
+          "sql": "CREATE INDEX media_job_phase ON media_job (phase)"
+        },
+        {
+          "name": "media_job_recent",
+          "unique": false,
+          "partial": false,
+          "columns": ["created_at", "id"],
+          "sql": "CREATE INDEX media_job_recent ON media_job (created_at DESC, id)"
+        }
+      ],
+      "foreign_keys": []
+    },
+    "media_library_item": {
+      "category": "business",
+      "columns": [
+        {
+          "name": "attachment_id",
+          "type": "TEXT",
+          "not_null": true,
+          "default": null,
+          "pk": 1
+        },
+        {
+          "name": "kind",
+          "type": "TEXT",
+          "not_null": true,
+          "default": null,
+          "pk": 0
+        },
+        {
+          "name": "origin",
+          "type": "TEXT",
+          "not_null": true,
+          "default": null,
+          "pk": 0
+        },
+        {
+          "name": "added_at",
+          "type": "INTEGER",
+          "not_null": true,
+          "default": null,
+          "pk": 0
+        },
+        {
+          "name": "last_at",
+          "type": "INTEGER",
+          "not_null": true,
+          "default": null,
+          "pk": 0
+        },
+        {
+          "name": "source_job_id",
+          "type": "TEXT",
+          "not_null": false,
+          "default": null,
+          "pk": 0
+        },
+        {
+          "name": "removed_at",
+          "type": "INTEGER",
+          "not_null": false,
+          "default": null,
+          "pk": 0
+        }
+      ],
+      "indexes": [
+        {
+          "name": "media_library_item_by_job",
+          "unique": true,
+          "partial": true,
+          "columns": ["source_job_id"],
+          "sql": "CREATE UNIQUE INDEX media_library_item_by_job ON media_library_item (source_job_id) WHERE source_job_id IS NOT NULL"
+        },
+        {
+          "name": "media_library_item_kind_recent",
+          "unique": false,
+          "partial": true,
+          "columns": ["kind", "last_at", "attachment_id"],
+          "sql": "CREATE INDEX media_library_item_kind_recent ON media_library_item (kind, last_at DESC, attachment_id) WHERE removed_at IS NULL"
+        },
+        {
+          "name": "media_library_item_recent",
+          "unique": false,
+          "partial": true,
+          "columns": ["last_at", "attachment_id"],
+          "sql": "CREATE INDEX media_library_item_recent ON media_library_item (last_at DESC, attachment_id) WHERE removed_at IS NULL"
+        }
+      ],
+      "foreign_keys": []
+    },
+    "memory": {
+      "category": "business",
+      "columns": [
+        {
+          "name": "id",
+          "type": "TEXT",
+          "not_null": true,
+          "default": null,
+          "pk": 1
+        },
+        {
+          "name": "agent",
+          "type": "TEXT",
+          "not_null": true,
+          "default": null,
+          "pk": 0
+        },
+        {
+          "name": "kind",
+          "type": "TEXT",
+          "not_null": true,
+          "default": null,
+          "pk": 0
+        },
+        {
+          "name": "scope",
+          "type": "TEXT",
+          "not_null": true,
+          "default": "'agent'",
+          "pk": 0
+        },
+        {
+          "name": "title",
+          "type": "TEXT",
+          "not_null": false,
+          "default": null,
+          "pk": 0
+        },
+        {
+          "name": "body",
+          "type": "TEXT",
+          "not_null": true,
+          "default": null,
+          "pk": 0
+        },
+        {
+          "name": "repo",
+          "type": "TEXT",
+          "not_null": false,
+          "default": null,
+          "pk": 0
+        },
+        {
+          "name": "session",
+          "type": "TEXT",
+          "not_null": false,
+          "default": null,
+          "pk": 0
+        },
+        {
+          "name": "author",
+          "type": "TEXT",
+          "not_null": true,
+          "default": null,
+          "pk": 0
+        },
+        {
+          "name": "importance",
+          "type": "INTEGER",
+          "not_null": true,
+          "default": "0",
+          "pk": 0
+        },
+        {
+          "name": "replaced_by",
+          "type": "TEXT",
+          "not_null": false,
+          "default": null,
+          "pk": 0
+        },
+        {
+          "name": "created_at",
+          "type": "INTEGER",
+          "not_null": true,
+          "default": null,
+          "pk": 0
+        },
+        {
+          "name": "updated_at",
+          "type": "INTEGER",
+          "not_null": true,
+          "default": null,
+          "pk": 0
+        },
+        {
+          "name": "recalled",
+          "type": "INTEGER",
+          "not_null": true,
+          "default": "0",
+          "pk": 0
+        },
+        {
+          "name": "recalled_at",
+          "type": "INTEGER",
+          "not_null": false,
+          "default": null,
+          "pk": 0
+        }
+      ],
+      "indexes": [
+        {
+          "name": "memory_active_created",
+          "unique": false,
+          "partial": true,
+          "columns": ["created_at", "id"],
+          "sql": "CREATE INDEX memory_active_created ON memory (created_at DESC, id DESC) WHERE replaced_by IS NULL"
+        },
+        {
+          "name": "memory_agent",
+          "unique": false,
+          "partial": false,
+          "columns": ["agent", "created_at"],
+          "sql": "CREATE INDEX memory_agent ON memory (agent, created_at)"
+        },
+        {
+          "name": "memory_agent_active",
+          "unique": false,
+          "partial": true,
+          "columns": ["agent", "created_at", "id"],
+          "sql": "CREATE INDEX memory_agent_active ON memory (agent, created_at DESC, id DESC) WHERE replaced_by IS NULL"
+        },
+        {
+          "name": "memory_farm_profiles",
+          "unique": false,
+          "partial": true,
+          "columns": ["scope", "kind", "importance", "updated_at", "id"],
+          "sql": "CREATE INDEX memory_farm_profiles ON memory (scope, kind, importance DESC, updated_at DESC, id DESC) WHERE replaced_by IS NULL"
+        },
+        {
+          "name": "memory_issue_session",
+          "unique": true,
+          "partial": true,
+          "columns": ["agent", "session"],
+          "sql": "CREATE UNIQUE INDEX memory_issue_session ON memory (agent, session) WHERE kind = 'issue'"
+        },
+        {
+          "name": "memory_scope_kind",
+          "unique": false,
+          "partial": false,
+          "columns": ["scope", "kind"],
+          "sql": "CREATE INDEX memory_scope_kind ON memory (scope, kind)"
+        }
+      ],
+      "foreign_keys": []
+    },
+    "note": {
+      "category": "business",
+      "columns": [
+        {
+          "name": "id",
+          "type": "TEXT",
+          "not_null": true,
+          "default": null,
+          "pk": 1
+        },
+        {
+          "name": "title",
+          "type": "TEXT",
+          "not_null": true,
+          "default": null,
+          "pk": 0
+        },
+        {
+          "name": "note_type",
+          "type": "TEXT",
+          "not_null": true,
+          "default": null,
+          "pk": 0
+        },
+        {
+          "name": "parent_id",
+          "type": "TEXT",
+          "not_null": false,
+          "default": null,
+          "pk": 0
+        },
+        {
+          "name": "sort_order",
+          "type": "INTEGER",
+          "not_null": true,
+          "default": "0",
+          "pk": 0
+        },
+        {
+          "name": "in_tree",
+          "type": "BOOLEAN",
+          "not_null": true,
+          "default": "TRUE",
+          "pk": 0
+        },
+        {
+          "name": "preview_json",
+          "type": "TEXT",
+          "not_null": false,
+          "default": null,
+          "pk": 0
+        },
+        {
+          "name": "by_id",
+          "type": "TEXT",
+          "not_null": true,
+          "default": null,
+          "pk": 0
+        },
+        {
+          "name": "by_name",
+          "type": "TEXT",
+          "not_null": true,
+          "default": null,
+          "pk": 0
+        },
+        {
+          "name": "version",
+          "type": "INTEGER",
+          "not_null": true,
+          "default": null,
+          "pk": 0
+        },
+        {
+          "name": "seq",
+          "type": "INTEGER",
+          "not_null": true,
+          "default": "0",
+          "pk": 0
+        },
+        {
+          "name": "human_touched_paths",
+          "type": "TEXT",
+          "not_null": true,
+          "default": "'[]'",
+          "pk": 0
+        },
+        {
+          "name": "created_at",
+          "type": "INTEGER",
+          "not_null": true,
+          "default": null,
+          "pk": 0
+        },
+        {
+          "name": "updated_at",
+          "type": "INTEGER",
+          "not_null": true,
+          "default": null,
+          "pk": 0
+        }
+      ],
+      "indexes": [
+        {
+          "name": "note_by_parent",
+          "unique": false,
+          "partial": false,
+          "columns": ["parent_id", "sort_order", "updated_at"],
+          "sql": "CREATE INDEX note_by_parent ON note (parent_id, sort_order, updated_at)"
+        },
+        {
+          "name": "note_by_tree_parent",
+          "unique": false,
+          "partial": false,
+          "columns": ["in_tree", "parent_id", "sort_order", "updated_at"],
+          "sql": "CREATE INDEX note_by_tree_parent ON note (in_tree, parent_id, sort_order, updated_at)"
+        },
+        {
+          "name": "note_by_type",
+          "unique": false,
+          "partial": false,
+          "columns": ["note_type", "updated_at"],
+          "sql": "CREATE INDEX note_by_type ON note (note_type, updated_at)"
+        }
+      ],
+      "foreign_keys": []
+    },
+    "note_change": {
+      "category": "business",
+      "columns": [
+        {
+          "name": "note_id",
+          "type": "TEXT",
+          "not_null": true,
+          "default": null,
+          "pk": 1
+        },
+        {
+          "name": "seq",
+          "type": "INTEGER",
+          "not_null": true,
+          "default": null,
+          "pk": 2
+        },
+        {
+          "name": "kind",
+          "type": "TEXT",
+          "not_null": true,
+          "default": null,
+          "pk": 0
+        },
+        {
+          "name": "batch_id",
+          "type": "TEXT",
+          "not_null": false,
+          "default": null,
+          "pk": 0
+        },
+        {
+          "name": "actor",
+          "type": "TEXT",
+          "not_null": true,
+          "default": null,
+          "pk": 0
+        },
+        {
+          "name": "targets",
+          "type": "TEXT",
+          "not_null": true,
+          "default": null,
+          "pk": 0
+        },
+        {
+          "name": "payload",
+          "type": "TEXT",
+          "not_null": true,
+          "default": null,
+          "pk": 0
+        },
+        {
+          "name": "created_at",
+          "type": "INTEGER",
+          "not_null": true,
+          "default": null,
+          "pk": 0
+        }
+      ],
+      "indexes": [
+        {
+          "name": "note_change_by_created",
+          "unique": false,
+          "partial": false,
+          "columns": ["created_at"],
+          "sql": "CREATE INDEX note_change_by_created ON note_change (created_at)"
+        }
+      ],
+      "foreign_keys": [
+        {
+          "table": "note",
+          "from": "note_id",
+          "to": "id",
+          "on_delete": "CASCADE"
+        }
+      ]
+    },
+    "note_collab": {
+      "category": "business",
+      "columns": [
+        {
+          "name": "note_id",
+          "type": "TEXT",
+          "not_null": true,
+          "default": null,
+          "pk": 1
+        },
+        {
+          "name": "snapshot",
+          "type": "BLOB",
+          "not_null": true,
+          "default": null,
+          "pk": 0
+        },
+        {
+          "name": "updated_at",
+          "type": "INTEGER",
+          "not_null": true,
+          "default": null,
+          "pk": 0
+        }
+      ],
+      "indexes": [
+        {
+          "name": "note_collab_updated",
+          "unique": false,
+          "partial": false,
+          "columns": ["updated_at", "note_id"],
+          "sql": "CREATE INDEX note_collab_updated ON note_collab (updated_at DESC, note_id)"
+        }
+      ],
+      "foreign_keys": [
+        {
+          "table": "note",
+          "from": "note_id",
+          "to": "id",
+          "on_delete": "CASCADE"
+        }
+      ]
+    },
+    "note_suggestion": {
+      "category": "business",
+      "columns": [
+        {
+          "name": "id",
+          "type": "TEXT",
+          "not_null": true,
+          "default": null,
+          "pk": 1
+        },
+        {
+          "name": "note_id",
+          "type": "TEXT",
+          "not_null": true,
+          "default": null,
+          "pk": 0
+        },
+        {
+          "name": "path",
+          "type": "TEXT",
+          "not_null": true,
+          "default": null,
+          "pk": 0
+        },
+        {
+          "name": "author",
+          "type": "TEXT",
+          "not_null": true,
+          "default": null,
+          "pk": 0
+        },
+        {
+          "name": "origin",
+          "type": "TEXT",
+          "not_null": false,
+          "default": null,
+          "pk": 0
+        },
+        {
+          "name": "at_rev",
+          "type": "INTEGER",
+          "not_null": true,
+          "default": null,
+          "pk": 0
+        },
+        {
+          "name": "base_hash",
+          "type": "TEXT",
+          "not_null": false,
+          "default": null,
+          "pk": 0
+        },
+        {
+          "name": "change",
+          "type": "TEXT",
+          "not_null": true,
+          "default": null,
+          "pk": 0
+        },
+        {
+          "name": "cursor_start",
+          "type": "TEXT",
+          "not_null": false,
+          "default": null,
+          "pk": 0
+        },
+        {
+          "name": "cursor_end",
+          "type": "TEXT",
+          "not_null": false,
+          "default": null,
+          "pk": 0
+        },
+        {
+          "name": "start_offset",
+          "type": "INTEGER",
+          "not_null": false,
+          "default": null,
+          "pk": 0
+        },
+        {
+          "name": "end_offset",
+          "type": "INTEGER",
+          "not_null": false,
+          "default": null,
+          "pk": 0
+        },
+        {
+          "name": "status",
+          "type": "TEXT",
+          "not_null": true,
+          "default": "'open'",
+          "pk": 0
+        },
+        {
+          "name": "created_at",
+          "type": "INTEGER",
+          "not_null": true,
+          "default": null,
+          "pk": 0
+        },
+        {
+          "name": "resolved_at",
+          "type": "INTEGER",
+          "not_null": false,
+          "default": null,
+          "pk": 0
+        },
+        {
+          "name": "resolved_by",
+          "type": "TEXT",
+          "not_null": false,
+          "default": null,
+          "pk": 0
+        }
+      ],
+      "indexes": [
+        {
+          "name": "note_suggestion_by_note",
+          "unique": false,
+          "partial": false,
+          "columns": ["note_id", "created_at"],
+          "sql": "CREATE INDEX note_suggestion_by_note ON note_suggestion (note_id, created_at)"
+        },
+        {
+          "name": "note_suggestion_by_note_created_id",
+          "unique": false,
+          "partial": false,
+          "columns": ["note_id", "created_at", "id"],
+          "sql": "CREATE INDEX note_suggestion_by_note_created_id ON note_suggestion (note_id, created_at, id)"
+        }
+      ],
+      "foreign_keys": [
+        {
+          "table": "note",
+          "from": "note_id",
+          "to": "id",
+          "on_delete": "CASCADE"
+        }
+      ]
+    },
+    "note_version": {
+      "category": "business",
+      "columns": [
+        {
+          "name": "note_id",
+          "type": "TEXT",
+          "not_null": true,
+          "default": null,
+          "pk": 1
+        },
+        {
+          "name": "version",
+          "type": "INTEGER",
+          "not_null": true,
+          "default": null,
+          "pk": 2
+        },
+        {
+          "name": "storage_id",
+          "type": "TEXT",
+          "not_null": true,
+          "default": null,
+          "pk": 0
+        },
+        {
+          "name": "size",
+          "type": "INTEGER",
+          "not_null": true,
+          "default": null,
+          "pk": 0
+        },
+        {
+          "name": "note",
+          "type": "TEXT",
+          "not_null": false,
+          "default": null,
+          "pk": 0
+        },
+        {
+          "name": "by_id",
+          "type": "TEXT",
+          "not_null": true,
+          "default": null,
+          "pk": 0
+        },
+        {
+          "name": "by_name",
+          "type": "TEXT",
+          "not_null": true,
+          "default": null,
+          "pk": 0
+        },
+        {
+          "name": "created_at",
+          "type": "INTEGER",
+          "not_null": true,
+          "default": null,
+          "pk": 0
+        }
+      ],
+      "indexes": [],
+      "foreign_keys": [
+        {
+          "table": "note",
+          "from": "note_id",
+          "to": "id",
+          "on_delete": "CASCADE"
+        }
+      ]
+    },
+    "outbox_item": {
+      "category": "mechanism",
+      "columns": [
+        {
+          "name": "id",
+          "type": "INTEGER",
+          "not_null": false,
+          "default": null,
+          "pk": 1
+        },
+        {
+          "name": "topic",
+          "type": "TEXT",
+          "not_null": true,
+          "default": null,
+          "pk": 0
+        },
+        {
+          "name": "payload_json",
+          "type": "TEXT",
+          "not_null": true,
+          "default": null,
+          "pk": 0
+        },
+        {
+          "name": "status",
+          "type": "TEXT",
+          "not_null": true,
+          "default": "'pending'",
+          "pk": 0
+        },
+        {
+          "name": "attempts",
+          "type": "INTEGER",
+          "not_null": true,
+          "default": "0",
+          "pk": 0
+        },
+        {
+          "name": "available_at",
+          "type": "INTEGER",
+          "not_null": true,
+          "default": null,
+          "pk": 0
+        },
+        {
+          "name": "created_at",
+          "type": "INTEGER",
+          "not_null": true,
+          "default": null,
+          "pk": 0
+        },
+        {
+          "name": "last_error",
+          "type": "TEXT",
+          "not_null": false,
+          "default": null,
+          "pk": 0
+        },
+        {
+          "name": "locked_until",
+          "type": "INTEGER",
+          "not_null": false,
+          "default": null,
+          "pk": 0
+        }
+      ],
+      "indexes": [
+        {
+          "name": "outbox_item_claim",
+          "unique": false,
+          "partial": false,
+          "columns": ["status", "available_at", "id"],
+          "sql": "CREATE INDEX outbox_item_claim ON outbox_item (status, available_at, id)"
+        },
+        {
+          "name": "outbox_item_done_prune",
+          "unique": false,
+          "partial": true,
+          "columns": ["status", "created_at", "id"],
+          "sql": "CREATE INDEX outbox_item_done_prune ON outbox_item (status, created_at, id) WHERE status = 'done'"
+        }
+      ],
+      "foreign_keys": []
+    },
+    "pull": {
+      "category": "business",
+      "columns": [
+        {
+          "name": "id",
+          "type": "TEXT",
+          "not_null": true,
+          "default": null,
+          "pk": 1
+        },
+        {
+          "name": "platform",
+          "type": "TEXT",
+          "not_null": true,
+          "default": null,
+          "pk": 0
+        },
+        {
+          "name": "repo",
+          "type": "TEXT",
+          "not_null": true,
+          "default": null,
+          "pk": 0
+        },
+        {
+          "name": "number",
+          "type": "INTEGER",
+          "not_null": true,
+          "default": null,
+          "pk": 0
+        },
+        {
+          "name": "url",
+          "type": "TEXT",
+          "not_null": true,
+          "default": null,
+          "pk": 0
+        },
+        {
+          "name": "branch",
+          "type": "TEXT",
+          "not_null": true,
+          "default": "''",
+          "pk": 0
+        },
+        {
+          "name": "base",
+          "type": "TEXT",
+          "not_null": true,
+          "default": "''",
+          "pk": 0
+        },
+        {
+          "name": "state",
+          "type": "TEXT",
+          "not_null": true,
+          "default": null,
+          "pk": 0
+        },
+        {
+          "name": "issue_id",
+          "type": "TEXT",
+          "not_null": false,
+          "default": null,
+          "pk": 0
+        },
+        {
+          "name": "check_fingerprint",
+          "type": "TEXT",
+          "not_null": true,
+          "default": "''",
+          "pk": 0
+        },
+        {
+          "name": "check_revision",
+          "type": "INTEGER",
+          "not_null": true,
+          "default": "0",
+          "pk": 0
+        },
+        {
+          "name": "known_events",
+          "type": "TEXT",
+          "not_null": true,
+          "default": "'[]'",
+          "pk": 0
+        },
+        {
+          "name": "created_at",
+          "type": "INTEGER",
+          "not_null": true,
+          "default": null,
+          "pk": 0
+        },
+        {
+          "name": "updated_at",
+          "type": "INTEGER",
+          "not_null": true,
+          "default": null,
+          "pk": 0
+        }
+      ],
+      "indexes": [
+        {
+          "name": "pull_by_issue",
+          "unique": false,
+          "partial": false,
+          "columns": ["issue_id"],
+          "sql": "CREATE INDEX pull_by_issue ON pull (issue_id)"
+        },
+        {
+          "name": "pull_by_state",
+          "unique": false,
+          "partial": true,
+          "columns": ["state"],
+          "sql": "CREATE INDEX pull_by_state ON pull (state) WHERE state = 'open'"
+        },
+        {
+          "name": "pull_repo_number_uidx",
+          "unique": true,
+          "partial": false,
+          "columns": ["repo", "number"],
+          "sql": "CREATE UNIQUE INDEX pull_repo_number_uidx ON pull (repo, number)"
+        }
+      ],
+      "foreign_keys": [
+        {
+          "table": "issue",
+          "from": "issue_id",
+          "to": "id",
+          "on_delete": "SET NULL"
+        }
+      ]
+    },
+    "remote_device": {
+      "category": "business",
+      "columns": [
+        {
+          "name": "id",
+          "type": "TEXT",
+          "not_null": true,
+          "default": null,
+          "pk": 1
+        },
+        {
+          "name": "name",
+          "type": "TEXT",
+          "not_null": true,
+          "default": null,
+          "pk": 0
+        },
+        {
+          "name": "platform",
+          "type": "TEXT",
+          "not_null": true,
+          "default": null,
+          "pk": 0
+        },
+        {
+          "name": "token_hash",
+          "type": "TEXT",
+          "not_null": true,
+          "default": null,
+          "pk": 0
+        },
+        {
+          "name": "scope",
+          "type": "TEXT",
+          "not_null": true,
+          "default": null,
+          "pk": 0
+        },
+        {
+          "name": "created_at",
+          "type": "INTEGER",
+          "not_null": true,
+          "default": null,
+          "pk": 0
+        },
+        {
+          "name": "last_seen_at",
+          "type": "INTEGER",
+          "not_null": false,
+          "default": null,
+          "pk": 0
+        },
+        {
+          "name": "expires_at",
+          "type": "INTEGER",
+          "not_null": false,
+          "default": null,
+          "pk": 0
+        },
+        {
+          "name": "revoked_at",
+          "type": "INTEGER",
+          "not_null": false,
+          "default": null,
+          "pk": 0
+        }
+      ],
+      "indexes": [],
+      "foreign_keys": []
+    },
+    "seq_counter": {
+      "category": "mechanism",
+      "columns": [
+        {
+          "name": "name",
+          "type": "TEXT",
+          "not_null": true,
+          "default": null,
+          "pk": 1
+        },
+        {
+          "name": "last_number",
+          "type": "INTEGER",
+          "not_null": true,
+          "default": null,
+          "pk": 0
+        }
+      ],
+      "indexes": [],
+      "foreign_keys": []
+    },
+    "session": {
+      "category": "business",
+      "columns": [
+        {
+          "name": "id",
+          "type": "TEXT",
+          "not_null": true,
+          "default": null,
+          "pk": 1
+        },
+        {
+          "name": "controller",
+          "type": "TEXT",
+          "not_null": true,
+          "default": null,
+          "pk": 0
+        },
+        {
+          "name": "role",
+          "type": "TEXT",
+          "not_null": false,
+          "default": null,
+          "pk": 0
+        },
+        {
+          "name": "name",
+          "type": "TEXT",
+          "not_null": true,
+          "default": null,
+          "pk": 0
+        },
+        {
+          "name": "profile",
+          "type": "TEXT",
+          "not_null": false,
+          "default": null,
+          "pk": 0
+        },
+        {
+          "name": "runtime",
+          "type": "TEXT",
+          "not_null": true,
+          "default": null,
+          "pk": 0
+        },
+        {
+          "name": "brief",
+          "type": "TEXT",
+          "not_null": true,
+          "default": null,
+          "pk": 0
+        },
+        {
+          "name": "cwd",
+          "type": "TEXT",
+          "not_null": false,
+          "default": null,
+          "pk": 0
+        },
+        {
+          "name": "policy",
+          "type": "TEXT",
+          "not_null": true,
+          "default": null,
+          "pk": 0
+        },
+        {
+          "name": "bindings",
+          "type": "TEXT",
+          "not_null": true,
+          "default": null,
+          "pk": 0
+        },
+        {
+          "name": "hired_at",
+          "type": "INTEGER",
+          "not_null": true,
+          "default": null,
+          "pk": 0
+        },
+        {
+          "name": "runs",
+          "type": "INTEGER",
+          "not_null": true,
+          "default": null,
+          "pk": 0
+        },
+        {
+          "name": "last_run",
+          "type": "TEXT",
+          "not_null": false,
+          "default": null,
+          "pk": 0
+        },
+        {
+          "name": "spent",
+          "type": "TEXT",
+          "not_null": false,
+          "default": null,
+          "pk": 0
+        },
+        {
+          "name": "tool_connections",
+          "type": "TEXT",
+          "not_null": false,
+          "default": null,
+          "pk": 0
+        },
+        {
+          "name": "machine",
+          "type": "TEXT",
+          "not_null": false,
+          "default": null,
+          "pk": 0
+        },
+        {
+          "name": "phase",
+          "type": "TEXT",
+          "not_null": true,
+          "default": null,
+          "pk": 0
+        },
+        {
+          "name": "departed",
+          "type": "BOOLEAN",
+          "not_null": true,
+          "default": "FALSE",
+          "pk": 0
+        },
+        {
+          "name": "title",
+          "type": "TEXT",
+          "not_null": false,
+          "default": null,
+          "pk": 0
+        },
+        {
+          "name": "model",
+          "type": "TEXT",
+          "not_null": false,
+          "default": null,
+          "pk": 0
+        },
+        {
+          "name": "effort",
+          "type": "TEXT",
+          "not_null": false,
+          "default": null,
+          "pk": 0
+        },
+        {
+          "name": "permission_mode",
+          "type": "TEXT",
+          "not_null": false,
+          "default": null,
+          "pk": 0
+        },
+        {
+          "name": "agent_session",
+          "type": "TEXT",
+          "not_null": false,
+          "default": null,
+          "pk": 0
+        },
+        {
+          "name": "run",
+          "type": "TEXT",
+          "not_null": false,
+          "default": null,
+          "pk": 0
+        },
+        {
+          "name": "mode",
+          "type": "TEXT",
+          "not_null": false,
+          "default": null,
+          "pk": 0
+        },
+        {
+          "name": "owner_type",
+          "type": "TEXT",
+          "not_null": false,
+          "default": null,
+          "pk": 0
+        },
+        {
+          "name": "owner_id",
+          "type": "TEXT",
+          "not_null": false,
+          "default": null,
+          "pk": 0
+        }
+      ],
+      "indexes": [
+        {
+          "name": "session_departed_hired_id",
+          "unique": false,
+          "partial": false,
+          "columns": ["departed", "hired_at", "id"],
+          "sql": "CREATE INDEX session_departed_hired_id ON session (departed, hired_at, id)"
+        },
+        {
+          "name": "session_owner",
+          "unique": false,
+          "partial": false,
+          "columns": ["owner_type", "owner_id", "departed", "hired_at"],
+          "sql": "CREATE INDEX session_owner ON session (owner_type, owner_id, departed, hired_at DESC)"
+        }
+      ],
+      "foreign_keys": []
+    },
+    "session_event": {
+      "category": "business",
+      "columns": [
+        {
+          "name": "session_id",
+          "type": "TEXT",
+          "not_null": true,
+          "default": null,
+          "pk": 1
+        },
+        {
+          "name": "seq",
+          "type": "INTEGER",
+          "not_null": true,
+          "default": null,
+          "pk": 2
+        },
+        {
+          "name": "run_id",
+          "type": "TEXT",
+          "not_null": false,
+          "default": null,
+          "pk": 0
+        },
+        {
+          "name": "event_type",
+          "type": "TEXT",
+          "not_null": false,
+          "default": null,
+          "pk": 0
+        },
+        {
+          "name": "payload",
+          "type": "TEXT",
+          "not_null": true,
+          "default": null,
+          "pk": 0
+        }
+      ],
+      "indexes": [
+        {
+          "name": "session_event_run",
+          "unique": false,
+          "partial": false,
+          "columns": ["session_id", "run_id", "seq"],
+          "sql": "CREATE INDEX session_event_run ON session_event (session_id, run_id, seq)"
+        },
+        {
+          "name": "session_event_telemetry",
+          "unique": false,
+          "partial": true,
+          "columns": ["session_id", "seq"],
+          "sql": "CREATE INDEX session_event_telemetry ON session_event (session_id, seq) WHERE event_type IN ('llm/usage', 'llm/retry', 'run/error')"
+        }
+      ],
+      "foreign_keys": []
+    },
+    "session_inbox": {
+      "category": "business",
+      "columns": [
+        {
+          "name": "id",
+          "type": "INTEGER",
+          "not_null": false,
+          "default": null,
+          "pk": 1
+        },
+        {
+          "name": "recipient_kind",
+          "type": "TEXT",
+          "not_null": true,
+          "default": null,
+          "pk": 0
+        },
+        {
+          "name": "recipient_id",
+          "type": "TEXT",
+          "not_null": true,
+          "default": null,
+          "pk": 0
+        },
+        {
+          "name": "idempotency_key",
+          "type": "TEXT",
+          "not_null": true,
+          "default": null,
+          "pk": 0
+        },
+        {
+          "name": "source",
+          "type": "TEXT",
+          "not_null": true,
+          "default": null,
+          "pk": 0
+        },
+        {
+          "name": "channel_id",
+          "type": "TEXT",
+          "not_null": false,
+          "default": null,
+          "pk": 0
+        },
+        {
+          "name": "source_message_id",
+          "type": "TEXT",
+          "not_null": false,
+          "default": null,
+          "pk": 0
+        },
+        {
+          "name": "reason",
+          "type": "TEXT",
+          "not_null": false,
+          "default": null,
+          "pk": 0
+        },
+        {
+          "name": "wakes",
+          "type": "BOOLEAN",
+          "not_null": true,
+          "default": "TRUE",
+          "pk": 0
+        },
+        {
+          "name": "held_by",
+          "type": "TEXT",
+          "not_null": false,
+          "default": null,
+          "pk": 0
+        },
+        {
+          "name": "payload",
+          "type": "TEXT",
+          "not_null": true,
+          "default": "''",
+          "pk": 0
+        },
+        {
+          "name": "status",
+          "type": "TEXT",
+          "not_null": true,
+          "default": "'pending'",
+          "pk": 0
+        },
+        {
+          "name": "result",
+          "type": "TEXT",
+          "not_null": false,
+          "default": null,
+          "pk": 0
+        },
+        {
+          "name": "created_at",
+          "type": "INTEGER",
+          "not_null": true,
+          "default": null,
+          "pk": 0
+        },
+        {
+          "name": "updated_at",
+          "type": "INTEGER",
+          "not_null": true,
+          "default": null,
+          "pk": 0
+        },
+        {
+          "name": "locked_until",
+          "type": "INTEGER",
+          "not_null": false,
+          "default": null,
+          "pk": 0
+        }
+      ],
+      "indexes": [
+        {
+          "name": "session_inbox_channel_msg_recipient_uidx",
+          "unique": true,
+          "partial": true,
+          "columns": ["source_message_id", "recipient_kind", "recipient_id"],
+          "sql": "CREATE UNIQUE INDEX session_inbox_channel_msg_recipient_uidx ON session_inbox (source_message_id, recipient_kind, recipient_id) WHERE source = 'channel' AND source_message_id IS NOT NULL"
+        },
+        {
+          "name": "session_inbox_channel_pending",
+          "unique": false,
+          "partial": true,
+          "columns": ["recipient_kind", "id"],
+          "sql": "CREATE INDEX session_inbox_channel_pending ON session_inbox (recipient_kind, id) WHERE source = 'channel' AND status = 'pending'"
+        },
+        {
+          "name": "session_inbox_pending",
+          "unique": false,
+          "partial": false,
+          "columns": ["recipient_kind", "recipient_id", "status", "id"],
+          "sql": "CREATE INDEX session_inbox_pending ON session_inbox (recipient_kind, recipient_id, status, id)"
+        },
+        {
+          "name": "session_inbox_settled_prune",
+          "unique": false,
+          "partial": true,
+          "columns": ["updated_at", "id"],
+          "sql": "CREATE INDEX session_inbox_settled_prune ON session_inbox (updated_at, id) WHERE status NOT IN ('pending', 'claimed')"
+        },
+        {
+          "name": "session_inbox_source_message",
+          "unique": false,
+          "partial": true,
+          "columns": ["source_message_id", "status"],
+          "sql": "CREATE INDEX session_inbox_source_message ON session_inbox (source_message_id, status) WHERE source_message_id IS NOT NULL"
+        }
+      ],
+      "foreign_keys": [
+        {
+          "table": "channel",
+          "from": "channel_id",
+          "to": "id",
+          "on_delete": "CASCADE"
+        }
+      ]
+    },
+    "session_run": {
+      "category": "business",
+      "columns": [
+        {
+          "name": "id",
+          "type": "TEXT",
+          "not_null": true,
+          "default": null,
+          "pk": 1
+        },
+        {
+          "name": "session",
+          "type": "TEXT",
+          "not_null": true,
+          "default": null,
+          "pk": 0
+        },
+        {
+          "name": "triggered_by",
+          "type": "TEXT",
+          "not_null": true,
+          "default": null,
+          "pk": 0
+        },
+        {
+          "name": "heard",
+          "type": "TEXT",
+          "not_null": true,
+          "default": null,
+          "pk": 0
+        },
+        {
+          "name": "started_at",
+          "type": "INTEGER",
+          "not_null": true,
+          "default": null,
+          "pk": 0
+        },
+        {
+          "name": "ended_at",
+          "type": "INTEGER",
+          "not_null": false,
+          "default": null,
+          "pk": 0
+        },
+        {
+          "name": "outcome",
+          "type": "TEXT",
+          "not_null": false,
+          "default": null,
+          "pk": 0
+        },
+        {
+          "name": "summary",
+          "type": "TEXT",
+          "not_null": true,
+          "default": null,
+          "pk": 0
+        },
+        {
+          "name": "spent",
+          "type": "TEXT",
+          "not_null": false,
+          "default": null,
+          "pk": 0
+        },
+        {
+          "name": "subagent_summary",
+          "type": "TEXT",
+          "not_null": false,
+          "default": null,
+          "pk": 0
+        },
+        {
+          "name": "needs_reconciliation",
+          "type": "BOOLEAN",
+          "not_null": true,
+          "default": "FALSE",
+          "pk": 0
+        },
+        {
+          "name": "fix",
+          "type": "TEXT",
+          "not_null": false,
+          "default": null,
+          "pk": 0
+        },
+        {
+          "name": "pgid",
+          "type": "INTEGER",
+          "not_null": false,
+          "default": null,
+          "pk": 0
+        }
+      ],
+      "indexes": [
+        {
+          "name": "session_run_session_started_id",
+          "unique": false,
+          "partial": false,
+          "columns": ["session", "started_at", "id"],
+          "sql": "CREATE INDEX session_run_session_started_id ON session_run (session, started_at DESC, id DESC)"
+        }
+      ],
+      "foreign_keys": []
+    }
+  }
+}

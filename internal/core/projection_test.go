@@ -1,0 +1,800 @@
+package core
+
+import (
+	"bytes"
+	"encoding/json"
+	"fmt"
+	"os"
+	"path/filepath"
+	"reflect"
+	"slices"
+	"strings"
+	"testing"
+
+	"vibevalley.dev/vibevalley/internal/protocol"
+)
+
+func projCanonicalJSON(t *testing.T, raw []byte) string {
+	t.Helper()
+	var v any
+	dec := json.NewDecoder(bytes.NewReader(raw))
+	dec.UseNumber()
+	if err := dec.Decode(&v); err != nil {
+		t.Fatalf("decode canonical json: %v\nraw=%s", err, string(raw))
+	}
+	out, err := json.Marshal(v)
+	if err != nil {
+		t.Fatalf("marshal canonical json: %v", err)
+	}
+	return string(out)
+}
+
+func mustMarshalJSON(t *testing.T, v any) []byte {
+	t.Helper()
+	b, err := json.Marshal(v)
+	if err != nil {
+		t.Fatalf("marshal %T: %v", v, err)
+	}
+	return b
+}
+
+func jsonDiff(path string, wantRaw, gotRaw []byte, out *[]string) {
+	if len(wantRaw) == 0 {
+		wantRaw = []byte("null")
+	}
+	if len(gotRaw) == 0 {
+		gotRaw = []byte("null")
+	}
+	var wantObj, gotObj map[string]json.RawMessage
+	if json.Unmarshal(wantRaw, &wantObj) == nil && json.Unmarshal(gotRaw, &gotObj) == nil && wantObj != nil && gotObj != nil {
+		keys := make([]string, 0, len(wantObj)+len(gotObj))
+		seen := make(map[string]bool, len(wantObj)+len(gotObj))
+		for k := range wantObj {
+			seen[k] = true
+			keys = append(keys, k)
+		}
+		for k := range gotObj {
+			if !seen[k] {
+				keys = append(keys, k)
+			}
+		}
+		slices.Sort(keys)
+		for _, k := range keys {
+			jsonDiff(path+"."+k, wantObj[k], gotObj[k], out)
+		}
+		return
+	}
+	var wantArr, gotArr []json.RawMessage
+	if json.Unmarshal(wantRaw, &wantArr) == nil && json.Unmarshal(gotRaw, &gotArr) == nil && wantArr != nil && gotArr != nil && len(wantArr) == len(gotArr) {
+		for i := range wantArr {
+			jsonDiff(fmt.Sprintf("%s[%d]", path, i), wantArr[i], gotArr[i], out)
+		}
+		return
+	}
+	var wv, gv any
+	wdec := json.NewDecoder(bytes.NewReader(wantRaw))
+	wdec.UseNumber()
+	_ = wdec.Decode(&wv)
+	gdec := json.NewDecoder(bytes.NewReader(gotRaw))
+	gdec.UseNumber()
+	_ = gdec.Decode(&gv)
+	wb, _ := json.Marshal(wv)
+	gb, _ := json.Marshal(gv)
+	if !bytes.Equal(wb, gb) {
+		*out = append(*out, fmt.Sprintf("%s: want %s, got %s", path, string(wb), string(gb)))
+	}
+}
+
+func jsonPointer(raw []byte, ptr string) ([]byte, bool) {
+	if ptr == "" || ptr == "/" {
+		return raw, true
+	}
+	parts := strings.Split(strings.TrimPrefix(ptr, "/"), "/")
+	cur := raw
+	for _, p := range parts {
+		var obj map[string]json.RawMessage
+		if err := json.Unmarshal(cur, &obj); err != nil || obj == nil {
+			return nil, false
+		}
+		next, ok := obj[p]
+		if !ok {
+			return nil, false
+		}
+		cur = next
+	}
+	return cur, true
+}
+
+type goldenFold struct {
+	Fact    json.RawMessage `json:"fact"`
+	Changed bool            `json:"changed"`
+	Effects json.RawMessage `json:"effects"`
+	State   json.RawMessage `json:"state"`
+}
+
+type goldenScenario struct {
+	Folds []goldenFold    `json:"folds"`
+	Frame json.RawMessage `json:"frame"`
+}
+
+type framePart struct {
+	want     string
+	got      string
+	optional bool
+}
+
+var goldenFrameParts = []framePart{
+	{"/seq", "/seq", false},
+	{"/state/issues", "/board/issues", false},
+	{"/state/commits", "/board/commits", true},
+	{"/state/sessions", "/sessions/sessions", false},
+	{"/state/machines", "/sessions/machines", false},
+	{"/state/chat", "/collab/chat", true},
+	{"/state/connectors", "/collab/connectors", false},
+	{"/inbox", "/inbox/items", false},
+	{"/state/call", "/inbox/call", false},
+	{"/state/callReason", "/inbox/callReason", false},
+	{"/state/crons", "/ops/crons", false},
+	{"/state/media", "/ops/media", true},
+	{"/state/progress", "/farm/progress", true},
+	{"/effects", "/farm/effects", false},
+}
+
+func assertStateParity(t *testing.T, state *protocol.SpaceState, effects []protocol.GameEffect, seq int64) {
+	t.Helper()
+	plays := map[protocol.SessionId]protocol.SessionPlay{}
+	if state.Plays != nil {
+		for k, v := range *state.Plays {
+			plays[k] = cloneSessionPlay(v)
+		}
+	}
+	live := &LiveSnapshot{
+		Sessions: map[protocol.SessionId]LiveSessionOverlay{},
+		Plays:    plays,
+		Effects:  append([]protocol.GameEffect{}, effects...),
+	}
+	var channels []protocol.Channel
+	var mentions []protocol.UserMention
+	if state.Chat != nil {
+		channels = state.Chat.Channels
+		mentions = state.Chat.UserMentions
+	}
+	boardIn := &BoardInput{
+		Issues:   state.Issues,
+		Sessions: state.Sessions,
+		Channels: channels,
+		Commits:  state.Commits,
+	}
+	sessionIn := &SessionInput{
+		Sessions: state.Sessions,
+		Issues:   state.Issues,
+		Machines: state.Machines,
+	}
+	collabIn := &CollabInput{
+		Chat:       state.Chat,
+		Connectors: state.Connectors,
+	}
+	inboxIn := &InboxInput{
+		Issues:            state.Issues,
+		Sessions:          state.Sessions,
+		Crons:             state.Crons,
+		UserMentions:      mentions,
+		RuntimeInboxItems: state.RuntimeInboxItems,
+		Call:              state.Call,
+		CallReason:        state.CallReason,
+	}
+	opsIn := &OpsInput{
+		Crons: state.Crons,
+		Media: state.Media,
+	}
+	farmIn := &FarmInput{
+		Issues:   state.Issues,
+		Sessions: state.Sessions,
+		Progress: state.Progress,
+		Commits:  state.Commits,
+	}
+
+	checks := []struct {
+		name string
+		got  any
+		want any
+	}{
+		{"board", ProjectBoard(boardIn, live, seq), BoardSliceOf(state, seq)},
+		{"sessions", ProjectSessions(sessionIn, live, seq), SessionsSliceOf(state, seq)},
+		{"collab", ProjectCollab(collabIn, seq), CollabSliceOf(state, seq)},
+		{"inbox", ProjectInbox(inboxIn, live, seq), InboxSliceOf(state, seq)},
+		{"ops", ProjectOps(opsIn, seq), OpsSliceOf(state, seq)},
+		{"farm", ProjectFarm(farmIn, live, seq), FarmFrameOf(state, effects, seq)},
+	}
+	for _, c := range checks {
+		wantJSON := projCanonicalJSON(t, mustMarshalJSON(t, c.want))
+		gotJSON := projCanonicalJSON(t, mustMarshalJSON(t, c.got))
+		if wantJSON != gotJSON {
+			var diffs []string
+			jsonDiff(c.name, []byte(wantJSON), []byte(gotJSON), &diffs)
+			t.Fatalf("parity mismatch in %s (seq=%d):\n%s", c.name, seq, strings.Join(diffs, "\n"))
+		}
+	}
+}
+
+func runProjectionGolden(t *testing.T, name string) {
+	t.Helper()
+	SetLocale("zh")
+	path := filepath.Join("..", "..", "crates", "protocol", "golden", "projection", name+".json")
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatalf("read projection golden %s: %v", path, err)
+	}
+	var golden goldenScenario
+	if err := json.Unmarshal(raw, &golden); err != nil {
+		t.Fatalf("unmarshal golden %s: %v", name, err)
+	}
+
+	state := EmptySpaceState()
+	var seq int64
+	var allEffects []protocol.GameEffect
+	var problems []string
+
+	assertStateParity(t, &state, nil, seq)
+
+	for i, fold := range golden.Folds {
+		var fact protocol.Fact
+		if err := json.Unmarshal(fold.Fact, &fact); err != nil {
+			t.Fatalf("%s fold %d: unmarshal fact: %v", name, i, err)
+		}
+		before := cloneSpaceState(&state)
+		dirty := Reduce(&state, &fact)
+		changed := !dirty.IsEmpty()
+		var effects []protocol.GameEffect
+		if changed {
+			effects = GameEffectsOf(&before, &fact)
+		}
+		if effects == nil {
+			effects = []protocol.GameEffect{}
+		}
+		if changed != fold.Changed {
+			problems = append(problems, fmt.Sprintf("fact %d (%s) changed: want %v, got %v", i, fact.Type, fold.Changed, changed))
+		}
+		jsonDiff(fmt.Sprintf("fact %d (%s) effects", i, fact.Type), fold.Effects, mustMarshalJSON(t, effects), &problems)
+		jsonDiff(fmt.Sprintf("fact %d (%s) state", i, fact.Type), fold.State, mustMarshalJSON(t, state), &problems)
+		if changed {
+			seq++
+			allEffects = append(allEffects, effects...)
+			assertStateParity(t, &state, allEffects, seq)
+		}
+	}
+
+	bundle := SliceBundleOf(&state, allEffects, seq)
+	bundleRaw := mustMarshalJSON(t, bundle)
+
+	for _, part := range goldenFrameParts {
+		wantVal, _ := jsonPointer(golden.Frame, part.want)
+		gotVal, gotOK := jsonPointer(bundleRaw, part.got)
+		if part.optional && (!gotOK || string(bytes.TrimSpace(gotVal)) == "null") {
+			gotVal = nil
+		}
+		jsonDiff(part.want, wantVal, gotVal, &problems)
+	}
+
+	// Compare frame.view (farm.view + achievements standings).
+	wantView, _ := jsonPointer(golden.Frame, "/view")
+	gotFarmView, _ := jsonPointer(bundleRaw, "/farm/view")
+	var viewMap map[string]json.RawMessage
+	if err := json.Unmarshal(gotFarmView, &viewMap); err != nil {
+		t.Fatalf("%s: unmarshal farm view: %v", name, err)
+	}
+	viewMap["achievements"] = mustMarshalJSON(t, StandingsOf(state.Progress))
+	gotView := mustMarshalJSON(t, viewMap)
+	jsonDiff("view", wantView, gotView, &problems)
+
+	if len(problems) > 0 {
+		maxShow := min(len(problems), 30)
+		t.Fatalf("%s: %d differences:\n%s", name, len(problems), strings.Join(problems[:maxShow], "\n"))
+	}
+}
+
+func TestProjectionGoldenBoard(t *testing.T) {
+	runProjectionGolden(t, "board")
+}
+
+func TestProjectionGoldenSessionsAndFarm(t *testing.T) {
+	runProjectionGolden(t, "sessions_and_farm")
+}
+
+func TestProjectionGoldenChatCronsAndRest(t *testing.T) {
+	runProjectionGolden(t, "chat_crons_and_rest")
+}
+
+func TestProjectionGoldenFamilies(t *testing.T) {
+	runProjectionGolden(t, "families")
+}
+
+func TestProjectionGoldenReviewedAndAnswers(t *testing.T) {
+	runProjectionGolden(t, "reviewed_and_answers")
+}
+
+func TestCoreEmptyStateAndSliceMask(t *testing.T) {
+	SetLocale("zh")
+	bundle := DefaultCore().SliceBundle(nil)
+	if bundle.Board.BoardSummary.LaneCounts != (protocol.BoardLaneCounts{}) {
+		t.Fatalf("expected zeroed lane counts, got %+v", bundle.Board.BoardSummary.LaneCounts)
+	}
+	if bundle.Board.BoardSummary.RunningSlots != 0 || bundle.Board.BoardSummary.MaxRunning != int64(protocol.MaxRunning) {
+		t.Fatalf("unexpected running slots: %+v", bundle.Board.BoardSummary)
+	}
+	if len(bundle.Board.BoardSummary.ByIssue) != 0 {
+		t.Fatalf("expected empty byIssue")
+	}
+	if bundle.Ops.MediaSummary.ActiveCount != 0 || len(bundle.Ops.MediaSummary.ActiveIds) != 0 {
+		t.Fatalf("expected empty mediaSummary")
+	}
+	if bundle.Collab.ChannelSummary.UnreadTotal != 0 || len(bundle.Collab.ChannelSummary.UnreadUnder) != 0 {
+		t.Fatalf("expected empty channelSummary")
+	}
+
+	// Empty inputs match EmptySpaceState.
+	empty := EmptySpaceState()
+	assertStateParity(t, &empty, nil, 0)
+	eb := EmptySliceBundle(0)
+	if projCanonicalJSON(t, mustMarshalJSON(t, eb)) != projCanonicalJSON(t, mustMarshalJSON(t, bundle)) {
+		t.Fatalf("EmptySliceBundle mismatch with DefaultCore().SliceBundle")
+	}
+
+	// SliceMask round-trip.
+	if !protocol.SliceMaskEmpty.IsEmpty() || protocol.SliceMaskAll.IsEmpty() {
+		t.Fatalf("invalid empty/all SliceMask")
+	}
+	var mask protocol.SliceMask
+	for _, kind := range protocol.AllSliceKinds {
+		bit := protocol.SliceMaskFor(kind)
+		if bit.IsEmpty() || !protocol.SliceMaskAll.Contains(kind) {
+			t.Fatalf("bad SliceMask for %s", kind)
+		}
+		mask |= bit
+	}
+	if mask != protocol.SliceMaskAll {
+		t.Fatalf("mask union %d != all %d", mask, protocol.SliceMaskAll)
+	}
+	if !reflect.DeepEqual(SliceMaskKinds(mask), protocol.AllSliceKinds) {
+		t.Fatalf("SliceMaskKinds mismatch: %v", SliceMaskKinds(mask))
+	}
+}
+
+func TestCoreDensePresetReconcilesSlots(t *testing.T) {
+	SetLocale("zh")
+	dense := Preset(DensityDense)
+	var working int64
+	for _, iss := range dense.Board.Issues {
+		if iss.Status == protocol.IssueStatusInProgress {
+			working++
+		}
+	}
+	if dense.Board.BoardSummary.LaneCounts.InProgress != working {
+		t.Fatalf("inProgress mismatch: %d != %d", dense.Board.BoardSummary.LaneCounts.InProgress, working)
+	}
+	if dense.Board.BoardSummary.RunningSlots != 6 {
+		t.Fatalf("expected 6 running slots, got %d", dense.Board.BoardSummary.RunningSlots)
+	}
+	if dense.Board.BoardSummary.MaxRunning != int64(protocol.MaxRunning) {
+		t.Fatalf("expected maxRunning=%d, got %d", protocol.MaxRunning, dense.Board.BoardSummary.MaxRunning)
+	}
+}
+
+func TestCoreReduceDirtyMasksAndFacts(t *testing.T) {
+	SetLocale("zh")
+	c := DefaultCore()
+
+	// CallChanged -> INBOX
+	a := c.Apply([]protocol.Fact{{
+		Type:        protocol.FactTypeCallChanged,
+		CallChanged: &protocol.FactCallChanged{At: 1, State: protocol.CallStateLive, Reason: "on"},
+	}})
+	if a.Dirty != protocol.SliceMaskInbox {
+		t.Fatalf("CallChanged dirty: got %d, want %d", a.Dirty, protocol.SliceMaskInbox)
+	}
+	// No-op CallChanged -> Empty
+	if d := c.Apply([]protocol.Fact{{
+		Type:        protocol.FactTypeCallChanged,
+		CallChanged: &protocol.FactCallChanged{At: 2, State: protocol.CallStateLive, Reason: "on"},
+	}}).Dirty; d != protocol.SliceMaskEmpty {
+		t.Fatalf("no-op CallChanged dirty: got %d", d)
+	}
+
+	// IssueChanged -> BOARD | INBOX | FARM
+	iss := protocol.NewIssue("i1", 1, "Task", 4)
+	if d := c.Apply([]protocol.Fact{{
+		Type:         protocol.FactTypeIssueChanged,
+		IssueChanged: &protocol.FactIssueChanged{At: 4, Issue: iss},
+	}}).Dirty; d != protocol.SliceMaskBoard|protocol.SliceMaskInbox|protocol.SliceMaskFarm {
+		t.Fatalf("IssueChanged dirty: got %d", d)
+	}
+
+	// SessionChanged -> BOARD | SESSIONS | INBOX | FARM
+	repo := "demo"
+	s := protocol.NewSession("w1", protocol.SessionControllerIssueBoard, "Helper", "claude",
+		protocol.ExecutionPolicyDirectCwd(&repo, protocol.SessionPermissionModeBypass), 5)
+	s.Phase = protocol.NewPhaseWorking(5, protocol.SessionActionThinking, "")
+	if d := c.Apply([]protocol.Fact{{
+		Type:           protocol.FactTypeSessionChanged,
+		SessionChanged: &protocol.FactSessionChanged{At: 5, Session: s},
+	}}).Dirty; d != protocol.SliceMaskBoard|protocol.SliceMaskSessions|protocol.SliceMaskInbox|protocol.SliceMaskFarm {
+		t.Fatalf("SessionChanged dirty: got %d", d)
+	}
+
+	// SessionPhaseChanged (doing only) -> SESSIONS | INBOX | FARM (no BOARD)
+	if d := c.Apply([]protocol.Fact{{
+		Type: protocol.FactTypeSessionPhaseChanged,
+		SessionPhaseChanged: &protocol.FactSessionPhaseChanged{
+			At: 6, Id: "w1", Phase: protocol.NewPhaseWorking(5, protocol.SessionActionReadFile, "lib.rs"),
+		},
+	}}).Dirty; d != protocol.SliceMaskSessions|protocol.SliceMaskInbox|protocol.SliceMaskFarm {
+		t.Fatalf("doing-only SessionPhaseChanged dirty: got %d", d)
+	}
+
+	// SessionPhaseChanged (phase kind changed) -> BOARD | SESSIONS | INBOX | FARM
+	if d := c.Apply([]protocol.Fact{{
+		Type: protocol.FactTypeSessionPhaseChanged,
+		SessionPhaseChanged: &protocol.FactSessionPhaseChanged{
+			At: 7, Id: "w1", Phase: protocol.NewPhaseDone(),
+		},
+	}}).Dirty; d != protocol.SliceMaskBoard|protocol.SliceMaskSessions|protocol.SliceMaskInbox|protocol.SliceMaskFarm {
+		t.Fatalf("kind-change SessionPhaseChanged dirty: got %d", d)
+	}
+
+	// RuntimeInboxChanged deduplicates no-ops and folds into inbox.
+	seqBefore := c.Seq()
+	if d := c.Apply([]protocol.Fact{{
+		Type:                protocol.FactTypeRuntimeInboxChanged,
+		RuntimeInboxChanged: &protocol.FactRuntimeInboxChanged{At: 8, Items: []protocol.InboxItem{}},
+	}}).Dirty; d != protocol.SliceMaskEmpty || c.Seq() != seqBefore {
+		t.Fatalf("empty RuntimeInboxChanged should be no-op")
+	}
+	w1 := "w1"
+	rtItem := protocol.InboxItem{
+		Id:   "durable:budget_reached:t1:300:0",
+		Kind: protocol.InboxKindBudgetReached,
+		From: protocol.InboxFrom{Kind: protocol.InboxFromKindRuntime},
+		Who:  "Runtime",
+		Text: "Budget limit reached",
+		At:   300,
+		Target: protocol.InboxTarget{
+			Kind:    protocol.InboxTargetKindRuntime,
+			Runtime: &protocol.InboxTargetRuntime{TaskId: "t1", SessionId: &w1},
+		},
+		Words: protocol.InboxWords{
+			Label: "Budget", Title: "Budget reached", Body: "Budget limit reached", Tray: "Budget limit reached",
+		},
+	}
+	if d := c.Apply([]protocol.Fact{{
+		Type:                protocol.FactTypeRuntimeInboxChanged,
+		RuntimeInboxChanged: &protocol.FactRuntimeInboxChanged{At: 9, Items: []protocol.InboxItem{rtItem}},
+	}}).Dirty; d != protocol.SliceMaskInbox {
+		t.Fatalf("RuntimeInboxChanged dirty: got %d", d)
+	}
+	if len(c.InboxSlice().Items) == 0 || c.InboxSlice().Items[0].Id != rtItem.Id {
+		t.Fatalf("expected runtime item first in inbox: %+v", c.InboxSlice().Items)
+	}
+}
+
+func TestProjectionLiveOverlayAndSharedContext(t *testing.T) {
+	SetLocale("zh")
+	parent := protocol.NewIssue("iss-parent", 1, "Parent", 100)
+	child := protocol.NewIssue("iss-child", 2, "Child", 101)
+	pid := "iss-parent"
+	child.Parent = &pid
+	q := int64(150)
+	child.QueuedAt = &q
+	archived := protocol.NewIssue("iss-old", 3, "Old", 50)
+	merged := protocol.LandingMerged
+	archived.Delivered = &merged
+	cl := int64(60)
+	archived.ClosedAt = &cl
+
+	allIssues := []protocol.Issue{parent, child, archived}
+	full := DeriveIssues(allIssues, nil)
+	var fullParent, fullChild protocol.Issue
+	for _, iss := range full {
+		if iss.Id == "iss-parent" {
+			fullParent = iss
+		}
+		if iss.Id == "iss-child" {
+			fullChild = iss
+		}
+	}
+	singleParent := DeriveSingleIssue(parent, []protocol.Issue{child}, nil)
+	if projCanonicalJSON(t, mustMarshalJSON(t, singleParent)) != projCanonicalJSON(t, mustMarshalJSON(t, fullParent)) {
+		t.Fatalf("DeriveSingleIssue parent mismatch")
+	}
+	singleChild := DeriveSingleIssue(child, nil, nil)
+	if projCanonicalJSON(t, mustMarshalJSON(t, singleChild)) != projCanonicalJSON(t, mustMarshalJSON(t, fullChild)) {
+		t.Fatalf("DeriveSingleIssue child mismatch")
+	}
+
+	// Live overlay drives Working/Stuck without mutating DB session.
+	dbIssue := protocol.NewIssue("i1", 1, "Fix login", 100)
+	q100 := int64(100)
+	dbIssue.QueuedAt = &q100
+	dbIssue.Assignments = []protocol.Assignment{{
+		Id: "a1", Issue: "i1", Agent: "laozhou", AssignedAt: 110,
+		Executions: []protocol.Execution{{Kind: protocol.ExecutionKindWorker, Session: "w1", StartedAt: 110}},
+	}}
+	repo := "demo"
+	dbSess := protocol.NewSession("w1", protocol.SessionControllerIssueBoard, "Laozhou", "claude",
+		protocol.ExecutionPolicyDirectCwd(&repo, protocol.SessionPermissionModeBypass), 110)
+	prof := "laozhou"
+	dbSess.Profile = &prof
+
+	quiet := int64(300)
+	livePhase := protocol.Phase{
+		Tag: protocol.PhaseKindWorking,
+		Working: &protocol.PhaseWorking{
+			Since: 200, QuietSince: &quiet,
+			Doing: protocol.Doing{Action: protocol.SessionActionEditFile, Label: "auth.rs"},
+		},
+	}
+	chName := "general"
+	chPtr := &chName
+	brief := "updated brief"
+	live := &LiveSnapshot{
+		Sessions: map[protocol.SessionId]LiveSessionOverlay{
+			"w1": {
+				Phase:   &livePhase,
+				Channel: &chPtr,
+				Brief:   &brief,
+			},
+		},
+		Plays: map[protocol.SessionId]protocol.SessionPlay{},
+	}
+	board := ProjectBoard(&BoardInput{Issues: []protocol.Issue{dbIssue}, Sessions: []protocol.Session{dbSess}}, live, 42)
+	if board.Issues[0].Status != protocol.IssueStatusInProgress {
+		t.Fatalf("expected InProgress, got %s", board.Issues[0].Status)
+	}
+	if board.Issues[0].Stage.State != protocol.IssueStageKindStuck || board.Issues[0].Stage.Stuck == nil || *board.Issues[0].Stage.Stuck != protocol.StuckReasonQuiet {
+		t.Fatalf("expected Stuck/Quiet, got %+v", board.Issues[0].Stage)
+	}
+	if dbSess.Phase.IsWorking() {
+		t.Fatalf("live overlay must not mutate DB session")
+	}
+
+	// SharedProjectionContext parity with individual Project* calls.
+	shared := PrepareSharedContext([]protocol.Issue{dbIssue}, []protocol.Session{dbSess}, live)
+	sharedBoard := ProjectBoardShared(&shared, nil, nil, nil, nil, 42)
+	if projCanonicalJSON(t, mustMarshalJSON(t, sharedBoard)) != projCanonicalJSON(t, mustMarshalJSON(t, board)) {
+		t.Fatalf("ProjectBoardShared mismatch with ProjectBoard")
+	}
+}
+
+func TestFreeUserSessionExcludedFromSlotsInboxFarmAndProgress(t *testing.T) {
+	SetLocale("zh")
+	c := DefaultCore()
+	repo := "demo"
+	cwd := "/tmp/demo"
+	freeUser := protocol.NewSession("u-free", protocol.SessionControllerUser, "Workspace", "antigravity",
+		protocol.ExecutionPolicyDirectCwd(&repo, protocol.SessionPermissionModeAcceptEdits), 1)
+	freeUser.Cwd = &cwd
+	freeUser.Phase = protocol.NewPhaseWorking(1, protocol.SessionActionThinking, "")
+
+	addFact := protocol.Fact{
+		Type:           protocol.FactTypeSessionChanged,
+		SessionChanged: &protocol.FactSessionChanged{At: 1, Session: freeUser},
+	}
+	failFact := protocol.Fact{
+		Type: protocol.FactTypeSessionReported,
+		SessionReported: &protocol.FactSessionReported{
+			At: 2, Id: "u-free", Outcome: protocol.OutcomeFailed, Summary: "failed free chat", Runs: 1,
+		},
+	}
+
+	before := cloneSpaceState(c.State())
+	c.Apply([]protocol.Fact{addFact})
+	working := c.SliceBundle(nil)
+	if working.Board.BoardSummary.RunningSlots != 0 {
+		t.Fatalf("free user session must not count as running slot")
+	}
+	if len(working.Inbox.Items) != 0 || len(working.Farm.View.Plots) != 0 || len(working.Farm.View.Plays) != 0 {
+		t.Fatalf("free user session must not enter inbox or farm")
+	}
+	if entries := EntriesFor(&before, &addFact, c.State()); len(entries) != 0 {
+		t.Fatalf("free user session must not emit progress entries")
+	}
+
+	beforeFail := cloneSpaceState(c.State())
+	applied := c.Apply([]protocol.Fact{failFact})
+	if len(applied.Effects) != 0 || len(c.InboxSlice().Items) != 0 {
+		t.Fatalf("failed free user session must not emit effects or inbox items")
+	}
+	if entries := EntriesFor(&beforeFail, &failFact, c.State()); len(entries) != 0 {
+		t.Fatalf("failed free user session must not emit progress entries")
+	}
+}
+
+func TestI18nLocalesAndRulesOrderKeys(t *testing.T) {
+	SetLocale("zh")
+	if got := T("shared.action.thinking"); got == "" || got == "shared.action.thinking" {
+		t.Fatalf("missing zh key shared.action.thinking: %q", got)
+	}
+	if got := TIn("en", "shared.action.thinking"); got == "" || got == "shared.action.thinking" {
+		t.Fatalf("missing en key shared.action.thinking: %q", got)
+	}
+
+	// Order keys monotonicity.
+	k1, err := KeyBetween("", "")
+	if err != nil || k1 != "V" {
+		t.Fatalf("KeyBetween empty: got %q, %v", k1, err)
+	}
+	k2, err := KeyBetween(k1, "")
+	if err != nil || !(k1 < k2) {
+		t.Fatalf("KeyBetween after: %q vs %q, err=%v", k1, k2, err)
+	}
+	mid, err := KeyBetween(k1, k2)
+	if err != nil || !(k1 < mid && mid < k2) {
+		t.Fatalf("KeyBetween mid: %q < %q < %q, err=%v", k1, mid, k2, err)
+	}
+
+	// Canonical link invariant checks.
+	if err := RejectHardBlockerRelationName("blocked_by"); err == nil {
+		t.Fatalf("expected blocked_by rejection")
+	}
+	link, err := CanonicalLinkPrimaryThread("iss-1", "ch-1", "user", 100)
+	if err != nil || link.Source.ID != "iss-1" || link.Target.ID != "ch-1" {
+		t.Fatalf("CanonicalLinkPrimaryThread failed: %+v, %v", link, err)
+	}
+}
+
+func TestIssueMovesGolden(t *testing.T) {
+	path := filepath.Join("..", "..", "apps", "mac", "ui", "fixtures", "issueMoves.golden.json")
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		t.Skipf("issueMoves.golden.json not present at %s", path)
+	}
+	table := make(map[string]map[string]map[string]*Move)
+	for _, entry := range []struct {
+		sent bool
+		key  string
+	}{{false, "unsent"}, {true, "sent"}} {
+		byFrom := make(map[string]map[string]*Move)
+		for _, from := range protocol.AllIssueStatuses {
+			iss := protocol.NewIssue("i1", 1, "golden", 100)
+			iss.Status = from
+			if entry.sent {
+				ended := int64(200)
+				iss.LastRun = &protocol.IssueLastRun{StartedAt: 100, EndedAt: &ended}
+			}
+			row := make(map[string]*Move)
+			for _, to := range protocol.AllIssueStatuses {
+				if to == from {
+					continue
+				}
+				if mv, refusal := StatusMove(&iss, to); refusal == nil {
+					m := mv
+					row[string(to)] = &m
+				} else {
+					row[string(to)] = nil
+				}
+			}
+			byFrom[string(from)] = row
+		}
+		table[entry.key] = byFrom
+	}
+	wantCanon := projCanonicalJSON(t, raw)
+	gotCanon := projCanonicalJSON(t, mustMarshalJSON(t, table))
+	if wantCanon != gotCanon {
+		t.Fatalf("issueMoves.golden.json mismatch:\nwant: %s\ngot:  %s", wantCanon, gotCanon)
+	}
+}
+
+func TestAllScenarioPresetsAndFarmSliceFrame(t *testing.T) {
+	SetLocale("zh")
+	for _, d := range AllDensities {
+		bundle := Preset(d)
+		frame := FarmSliceFrameFromBundle(bundle)
+		if len(frame.Issues()) != len(bundle.Board.Issues) {
+			t.Fatalf("density %s: issues len mismatch", d)
+		}
+		if len(frame.SessionViews()) != len(bundle.Sessions.Sessions) {
+			t.Fatalf("density %s: sessions len mismatch", d)
+		}
+		fixtures := ScenarioFixtureFiles(d)
+		if fixtures[0].Path == "" || len(fixtures[0].Content) == 0 {
+			t.Fatalf("density %s: empty scenario fixture", d)
+		}
+	}
+}
+
+func TestGameProgressDailyShopAndAchievements(t *testing.T) {
+	SetLocale("zh")
+	if len(Achievements()) == 0 {
+		t.Fatalf("expected non-empty achievements catalog")
+	}
+	if got := HarvestCoins(3, 1); got <= 0 {
+		t.Fatalf("expected positive harvest coins, got %d", got)
+	}
+	folded := NewFolded()
+	var news protocol.ProgressNews
+	folded, news = ProgressStep(folded, protocol.LedgerEntry{
+		Kind: protocol.LedgerEntryKindHarvested,
+		Harvested: &protocol.LedgerEntryHarvested{
+			At:      1_700_000_000_000,
+			Session: "w1",
+			Commits: 2,
+		},
+	})
+	_ = news
+	if folded.Progress.Coins <= 0 {
+		t.Fatalf("expected positive coins after harvest, got %d", folded.Progress.Coins)
+	}
+	standings := StandingsOf(&folded.Progress)
+	if len(standings) != len(Achievements()) {
+		t.Fatalf("standings len %d != achievements len %d", len(standings), len(Achievements()))
+	}
+	day := LocalDay(1_700_000_000_000)
+	board := DailyBoardFor(folded.Seen.Daily, day)
+	if len(board.Tasks) == 0 {
+		t.Fatalf("expected daily tasks for day %s", day)
+	}
+	shop := ShopItemsView(nil, nil)
+	if len(shop) == 0 {
+		t.Fatalf("expected non-empty shop catalog")
+	}
+	decos := YardDecorationsFor([]string{shop[0].Id})
+	_ = decos
+}
+
+func TestTelemetryBriefHealthRetroPromptsRefine(t *testing.T) {
+	SetLocale("zh")
+	// Telemetry
+	ctxWin := int64(200_000)
+	ctxUsed := int64(42_000)
+	tel := FoldSessionTelemetry([]protocol.SessionEvent{
+		{Seq: 1, Time: 100, Type: protocol.SessionEventTypeLlmRetry},
+		{Seq: 2, Time: 200, Type: protocol.SessionEventTypeLlmUsage, Tokens: &protocol.EventTokens{
+			Input: 1000, CacheRead: 500, Output: 300, ContextUsed: &ctxUsed, ContextWindow: &ctxWin,
+		}},
+	})
+	if tel == nil || tel.LlmRetries != 1 || tel.InputTokens != 1000 || tel.OutputTokens != 300 {
+		t.Fatalf("unexpected telemetry: %+v", tel)
+	}
+
+	// Brief / Findings
+	title, desc, ok := IssueWords("Fix login", "Handle expired tokens")
+	if !ok || title == "" || desc == "" {
+		t.Fatalf("IssueWords unexpected: %q %q %v", title, desc, ok)
+	}
+	findings := FindingsOf("- Missing null check\n- Timeout too short")
+	if len(findings) != 2 {
+		t.Fatalf("expected 2 findings, got %v", findings)
+	}
+
+	// Health & Retro
+	repo := "demo"
+	iss := protocol.NewIssue("i1", 1, "Task", 1_000_000)
+	iss.Repo = &repo
+	health := AssessReposHealth([]RepoHealthInput{{Name: "demo"}}, []protocol.Issue{iss}, nil, 2_000_000)
+	if len(health) != 1 || health[0].Repo != "demo" {
+		t.Fatalf("unexpected repo health: %+v", health)
+	}
+	retro := IssueRetro([]protocol.Issue{iss}, protocol.RetroWindowDays7, 2_000_000)
+	if retro.Window != protocol.RetroWindowDays7 {
+		t.Fatalf("unexpected retro window: %+v", retro)
+	}
+
+	// Prompts & Detail routes
+	if AcceptanceHead == "" {
+		t.Fatalf("expected non-empty AcceptanceHead")
+	}
+	if kind, id, ok := ParseDetailRoute("/issues/i1"); !ok || kind != DetailKindIssue || id != "i1" {
+		t.Fatalf("ParseDetailRoute unexpected: %q %q %v", kind, id, ok)
+	}
+	if doc := FormatIssueMarkdown(iss); !strings.Contains(doc.Markdown, "Task") {
+		t.Fatalf("FormatIssueMarkdown missing title: %q", doc.Markdown)
+	}
+
+	// Sidebar disambiguation
+	disamb := DisambiguateRepoPaths([]SidebarRepoPair{
+		{Name: "app", Path: "/a/app"},
+		{Name: "app", Path: "/b/app"},
+	})
+	if len(disamb) != 2 || disamb["/a/app"] == disamb["/b/app"] {
+		t.Fatalf("expected disambiguated repo paths: %+v", disamb)
+	}
+}

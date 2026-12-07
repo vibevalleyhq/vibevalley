@@ -1,0 +1,590 @@
+{
+  "ContextRef": [
+    {
+      "id": "c1",
+      "kind": "channel"
+    }
+  ],
+  "Doing": [
+    {
+      "action": "run_command",
+      "label": "s697"
+    },
+    {
+      "action": "run_command",
+      "label": "s698"
+    }
+  ],
+  "DoingView": [
+    {
+      "action": "run_command",
+      "actionText": "s700",
+      "label": "s699"
+    },
+    {
+      "action": "run_command",
+      "actionText": "s702",
+      "label": "s701"
+    }
+  ],
+  "EventTokens": [
+    {
+      "cacheRead": 831,
+      "input": 830,
+      "output": 832
+    },
+    {
+      "cacheRead": 834,
+      "input": 833,
+      "output": 835
+    }
+  ],
+  "ExecutionPolicy": [
+    {
+      "kind": "directCwd",
+      "permissionMode": "acceptEdits",
+      "repo": "demo"
+    },
+    {
+      "kind": "directCwd",
+      "permissionMode": "bypass",
+      "repo": "demo"
+    },
+    {
+      "kind": "sandboxDir"
+    }
+  ],
+  "IssueAnswer": [
+    {
+      "conclusion": "s723",
+      "evidence": ["s724"],
+      "next": ["s726"],
+      "unsure": ["s725"]
+    },
+    {
+      "conclusion": "s727",
+      "evidence": ["s728"],
+      "next": ["s730"],
+      "unsure": ["s729"]
+    }
+  ],
+  "LastRun": [
+    {
+      "answer": {
+        "conclusion": "s735",
+        "evidence": ["s736"],
+        "next": ["s738"],
+        "unsure": ["s737"]
+      },
+      "at": 732,
+      "outcome": "completed",
+      "spent": {
+        "cny": 734,
+        "tokens": 733
+      },
+      "summary": "s731"
+    },
+    {
+      "at": 740,
+      "outcome": "completed",
+      "summary": "s739"
+    }
+  ],
+  "Machine": [
+    {
+      "here": false,
+      "id": "s879",
+      "joinedAt": 883,
+      "name": "s880",
+      "online": true
+    },
+    {
+      "here": true,
+      "id": "s884",
+      "joinedAt": 888,
+      "name": "s885",
+      "online": false
+    }
+  ],
+  "Phase": [
+    {
+      "_tag": "working",
+      "doing": {
+        "action": "run_command",
+        "label": "s707"
+      },
+      "quietSince": 704,
+      "retry": {
+        "attempt": 705,
+        "of": 706
+      },
+      "since": 703
+    },
+    {
+      "_tag": "working",
+      "doing": {
+        "action": "run_command",
+        "label": "s709"
+      },
+      "since": 708
+    },
+    {
+      "_tag": "done"
+    },
+    {
+      "_tag": "failed"
+    },
+    {
+      "_tag": "resting"
+    },
+    {
+      "_tag": "closed",
+      "at": 710,
+      "closed": "merged"
+    },
+    {
+      "_tag": "closed",
+      "at": 711,
+      "closed": "merged"
+    }
+  ],
+  "PhaseRestingOnly": [
+    {
+      "_tag": "resting"
+    }
+  ],
+  "PhaseView": [
+    {
+      "_tag": "working",
+      "doing": {
+        "action": "run_command",
+        "actionText": "s717",
+        "label": "s716"
+      },
+      "quietSince": 713,
+      "retry": {
+        "attempt": 714,
+        "of": 715
+      },
+      "since": 712
+    },
+    {
+      "_tag": "working",
+      "doing": {
+        "action": "run_command",
+        "actionText": "s720",
+        "label": "s719"
+      },
+      "since": 718
+    },
+    {
+      "_tag": "done"
+    },
+    {
+      "_tag": "failed"
+    },
+    {
+      "_tag": "resting"
+    },
+    {
+      "_tag": "closed",
+      "at": 721,
+      "closed": "merged"
+    },
+    {
+      "_tag": "closed",
+      "at": 722,
+      "closed": "merged"
+    }
+  ],
+  "Run": [
+    {
+      "endedAt": 870,
+      "heard": ["s868"],
+      "id": "s861",
+      "outcome": "completed",
+      "session": "s862",
+      "spent": {
+        "cny": 873,
+        "tokens": 872
+      },
+      "startedAt": 869,
+      "summary": "s871",
+      "triggeredBy": {
+        "channel": "s865",
+        "cron": "s866",
+        "kind": "issue",
+        "message": "s864",
+        "missed": false
+      }
+    },
+    {
+      "heard": ["s876"],
+      "id": "s874",
+      "session": "s875",
+      "startedAt": 877,
+      "summary": "s878",
+      "triggeredBy": {
+        "kind": "issue"
+      }
+    }
+  ],
+  "RunTrigger": [
+    {
+      "channel": "s858",
+      "cron": "s859",
+      "kind": "issue",
+      "message": "s857",
+      "missed": true
+    },
+    {
+      "kind": "issue"
+    }
+  ],
+  "RunTriggerKind": ["issue", "comment", "cron", "refine", "runtime"],
+  "Session": [
+    {
+      "bindings": [
+        {
+          "id": "s764",
+          "kind": "channel"
+        }
+      ],
+      "brief": "s748",
+      "controller": "daemon",
+      "cwd": "s751",
+      "hiredAt": 752,
+      "id": "s744",
+      "lastRun": {
+        "answer": {
+          "conclusion": "s758",
+          "evidence": ["s759"],
+          "next": ["s761"],
+          "unsure": ["s760"]
+        },
+        "at": 755,
+        "outcome": "completed",
+        "spent": {
+          "cny": 757,
+          "tokens": 756
+        },
+        "summary": "s754"
+      },
+      "machine": "s769",
+      "name": "s745",
+      "phase": {
+        "_tag": "working",
+        "doing": {
+          "action": "run_command",
+          "label": "s774"
+        },
+        "quietSince": 771,
+        "retry": {
+          "attempt": 772,
+          "of": 773
+        },
+        "since": 770
+      },
+      "policy": {
+        "kind": "directCwd",
+        "permissionMode": "bypass",
+        "repo": "s749"
+      },
+      "profile": "s746",
+      "role": "orchestrator",
+      "runs": 753,
+      "runtime": "s747",
+      "spent": {
+        "cny": 763,
+        "tokens": 762
+      },
+      "toolConnections": [
+        {
+          "reason": "s768",
+          "server": "s767",
+          "status": "unknown"
+        }
+      ]
+    },
+    {
+      "bindings": [],
+      "brief": "s779",
+      "controller": "daemon",
+      "hiredAt": 780,
+      "id": "s775",
+      "name": "s776",
+      "phase": {
+        "_tag": "working",
+        "doing": {
+          "action": "run_command",
+          "label": "s784"
+        },
+        "since": 783
+      },
+      "policy": {
+        "kind": "sandboxDir"
+      },
+      "profile": "s777",
+      "role": "orchestrator",
+      "runs": 781,
+      "runtime": "s778"
+    }
+  ],
+  "SessionAction": ["run_command", "read_file", "edit_file", "search", "web", "mcp", "wait", "other", "thinking", "speaking_text", "none"],
+  "SessionClose": ["merged", "completed", "dismissed", "lost"],
+  "SessionController": ["user", "issueBoard", "channel", "daemon"],
+  "SessionMode": ["interactive", "execute", "draft", "review", "collaborate", "daemon"],
+  "SessionSubject": [
+    {
+      "id": "i1",
+      "kind": "issue"
+    },
+    {
+      "id": "general",
+      "kind": "channel"
+    },
+    {
+      "kind": "workspace",
+      "repo": "vibevalley"
+    },
+    {
+      "agentId": "orchestrator",
+      "kind": "orchestrator"
+    }
+  ],
+  "SessionEvent": [
+    {
+      "revision": 837,
+      "run": "s839",
+      "seq": 836,
+      "text": "s842",
+      "time": 838,
+      "type": "run/start",
+      "under": 841
+    },
+    {
+      "revision": 854,
+      "seq": 853,
+      "text": "s856",
+      "time": 855,
+      "type": "run/start"
+    }
+  ],
+  "SessionEventListInput": [
+    {
+      "afterSeq": 1,
+      "beforeSeq": 10,
+      "id": "s6978",
+      "limit": 50,
+      "run": "s6979"
+    },
+    {
+      "id": "s6980"
+    }
+  ],
+  "SessionEventPage": [
+    {
+      "events": [],
+      "hasMore": false,
+      "trajectory": {
+        "shown": [],
+        "runs": [],
+        "waterfall": {
+          "runs": [],
+          "spans": []
+        },
+        "summary": {
+          "runs": 0,
+          "steps": 0,
+          "modelMs": 0,
+          "toolMs": 0,
+          "input": 0,
+          "cacheRead": 0,
+          "output": 0
+        },
+        "stepDurations": [],
+        "stepMeta": [],
+        "telemetry": {
+          "inputTokens": 0,
+          "cacheReadTokens": 0,
+          "outputTokens": 0,
+          "llmRetries": 0,
+          "runErrors": 0
+        }
+      }
+    },
+    {
+      "events": [],
+      "hasMore": true,
+      "newestSeq": 20,
+      "oldestSeq": 1,
+      "trajectory": {
+        "shown": [],
+        "runs": [],
+        "waterfall": {
+          "runs": [],
+          "spans": []
+        },
+        "summary": {
+          "runs": 0,
+          "steps": 0,
+          "modelMs": 0,
+          "toolMs": 0,
+          "input": 0,
+          "cacheRead": 0,
+          "output": 0
+        },
+        "stepDurations": [],
+        "stepMeta": [],
+        "telemetry": {
+          "inputTokens": 0,
+          "cacheReadTokens": 0,
+          "outputTokens": 0,
+          "llmRetries": 0,
+          "runErrors": 0
+        }
+      }
+    }
+  ],
+  "SessionEventType": [
+    "run/start",
+    "user/message",
+    "memory/recalled",
+    "assistant/thinking",
+    "assistant/message",
+    "tool/call",
+    "tool/result",
+    "llm/retry",
+    "llm/usage",
+    "run/error",
+    "run/end"
+  ],
+  "SessionGetInput": [
+    {
+      "id": "s6976"
+    },
+    {
+      "id": "s6977"
+    }
+  ],
+  "SessionListInput": [
+    {
+      "controller": "user",
+      "profile": "s6975"
+    },
+    {}
+  ],
+  "SessionStopInput": [
+    {
+      "id": "s6973"
+    },
+    {
+      "id": "s6974"
+    }
+  ],
+  "SessionView": [
+    {
+      "bindings": [
+        {
+          "id": "s805",
+          "kind": "channel"
+        }
+      ],
+      "brief": "s789",
+      "controller": "daemon",
+      "cwd": "s792",
+      "hiredAt": 793,
+      "id": "s785",
+      "lastRun": {
+        "answer": {
+          "conclusion": "s799",
+          "evidence": ["s800"],
+          "next": ["s802"],
+          "unsure": ["s801"]
+        },
+        "at": 796,
+        "outcome": "completed",
+        "spent": {
+          "cny": 798,
+          "tokens": 797
+        },
+        "summary": "s795"
+      },
+      "machine": "s810",
+      "name": "s786",
+      "phase": {
+        "_tag": "working",
+        "doing": {
+          "action": "run_command",
+          "actionText": "s816",
+          "label": "s815"
+        },
+        "quietSince": 812,
+        "retry": {
+          "attempt": 813,
+          "of": 814
+        },
+        "since": 811
+      },
+      "phaseText": "s817",
+      "policy": {
+        "kind": "directCwd",
+        "permissionMode": "bypass",
+        "repo": "s790"
+      },
+      "profile": "s787",
+      "role": "orchestrator",
+      "runs": 794,
+      "runtime": "s788",
+      "spent": {
+        "cny": 804,
+        "tokens": 803
+      },
+      "toolConnections": [
+        {
+          "reason": "s809",
+          "server": "s808",
+          "status": "unknown"
+        }
+      ]
+    },
+    {
+      "bindings": [],
+      "brief": "s822",
+      "controller": "daemon",
+      "hiredAt": 823,
+      "id": "s818",
+      "name": "s819",
+      "phase": {
+        "_tag": "working",
+        "doing": {
+          "action": "run_command",
+          "actionText": "s828",
+          "label": "s827"
+        },
+        "since": 826
+      },
+      "phaseText": "s829",
+      "policy": {
+        "kind": "sandboxDir"
+      },
+      "profile": "s820",
+      "role": "orchestrator",
+      "runs": 824,
+      "runtime": "s821"
+    }
+  ],
+  "ToolAction": ["run_command", "read_file", "edit_file", "search", "web", "mcp", "wait", "other"],
+  "ToolConnection": [
+    {
+      "reason": "s742",
+      "server": "s741",
+      "status": "unknown"
+    },
+    {
+      "server": "s743",
+      "status": "unknown"
+    }
+  ],
+  "ToolConnectionStatus": ["unknown", "starting", "ready", "failed", "cancelled"]
+}

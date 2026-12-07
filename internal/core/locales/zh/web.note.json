@@ -1,0 +1,807 @@
+{
+  "card": {
+    "version": "第 {version} 稿",
+    "open": "打开「{title}」"
+  },
+  "preview": {
+    "blocks": "{n} 个块",
+    "slides": "{n} 页"
+  },
+  "page": {
+    "delete": "删除",
+    "deleteAsk": "删除「{title}」？",
+    "deleteDetail": "它的历史版本和文件一并删除；频道里的卡片还在。",
+    "deleted": "已删除「{title}」",
+    "gone": "这篇笔记已经删掉了，或者没有这篇笔记。",
+    "new": "新建笔记",
+    "none": "还没有笔记：写个标题新建一篇，或者让执行会话交一份上来。",
+    "all": "全部笔记",
+    "title": "标题",
+    "more": "更多",
+    "rail": "这篇的旁注",
+    "railShow": "打开旁注",
+    "railHide": "收起旁注",
+    "backToLibrary": "返回笔记列表",
+    "previewTab": "预览",
+    "filesTab": "文件",
+    "viewMode": "视图模式",
+    "liveVersion": "实时",
+    "suggestMode": "建议模式",
+    "suggestModeHint": "你的修改正以建议形式记录，接受后才写入正文",
+    "directory": "目录",
+    "newFileLabel": "新文件路径",
+    "discard": "放弃更改",
+    "syncing": "同步中…",
+    "syncPending": "待同步",
+    "unsaved": "未保存",
+    "deleteFileTitle": "删除文件？",
+    "deleteFileAsk": "删除文件「{path}」？",
+    "unsavedSwitchAsk": "「{path}」有未保存的改动，切换文件后将丢失。",
+    "snapshotNote": "手动快照"
+  },
+  "tree": {
+    "title": "页面树",
+    "newRoot": "新建页面",
+    "newChild": "添加子页面",
+    "moveToRoot": "移到顶层",
+    "moveUnder": "移到某页下",
+    "rename": "重命名",
+    "moveUp": "上移",
+    "moveDown": "下移",
+    "empty": "页面树里还没有笔记"
+  },
+  "links": {
+    "outgoing": "引用去向 ({n})",
+    "backlinks": "反向链接 ({n})",
+    "agentDiscovered": "Agent 发现 · {reason}",
+    "missingNote": "已删除的笔记",
+    "missingIssue": "已删除的工单",
+    "missingEntity": "已删除的条目",
+    "relation": {
+      "link": "引用",
+      "embed": "嵌入",
+      "mentions": "提及",
+      "primary_thread": "主讨论串",
+      "discusses": "关联讨论",
+      "primary_project": "主项目",
+      "in_project": "所属项目",
+      "related": "相关",
+      "duplicate": "重复"
+    }
+  },
+  "doc": {
+    "addBlock": "添加内容块",
+    "slidesCount": "{n} 页",
+    "emptyHint": "点击开始写，或输入 / 插入内容块",
+    "empty": "空白文档——添加一个内容块开始",
+    "presenter": "演示模式",
+    "outline": "大纲",
+    "bold": "加粗",
+    "italic": "斜体",
+    "inlineCode": "行内代码",
+    "strike": "删除线",
+    "link": "关联笔记或工单",
+    "embedMenuTitle": "嵌入多维表或工单",
+    "referenceIssueTitle": "引用工单",
+    "moveUp": "上移",
+    "moveDown": "下移",
+    "duplicate": "复制",
+    "convertToIssue": "转为工单",
+    "turnInto": "转换为",
+    "add": "添加",
+    "groupInsert": "插入块",
+    "insertBefore": "在上方插入块",
+    "insertAfter": "在下方插入块",
+    "groupBlockOptions": "当前块设置",
+    "groupActions": "块操作",
+    "tocTitle": "目录",
+    "tocEmpty": "添加标题后自动生成目录",
+    "listItemPlaceholder": "列表项…",
+    "todoPlaceholder": "待办事项…",
+    "quotePlaceholder": "引用内容…",
+    "attributionPlaceholder": "出处（可选）",
+    "headingPlaceholder": "{level} 级标题",
+    "toggleTitlePlaceholder": "折叠标题…",
+    "toggleBodyPlaceholder": "折叠内容…",
+    "collapseChildren": "收起子块",
+    "expandChildren": "展开子块",
+    "hiddenChildren": "{n} 个子块已收起",
+    "calloutPlaceholder": "提示正文…",
+    "addCol": "新增列",
+    "addRow": "新增行",
+    "tableAlign": "切换列对齐",
+    "tableMoveColLeft": "列左移",
+    "tableMoveColRight": "列右移",
+    "tableInsertColAfter": "右侧插入列",
+    "tableDeleteCol": "删除列",
+    "tableInsertRowBelow": "下方插入行",
+    "tableDeleteRow": "删除行",
+    "bookmarkOpen": "打开链接",
+    "bookmarkEdit": "编辑书签",
+    "titleOptional": "标题（可选）",
+    "mediaKind": {
+      "image": "图片",
+      "video": "视频",
+      "audio": "音频"
+    },
+    "descOptional": "描述（可选）",
+    "columnsCount": "{n} 栏",
+    "slideLabel": "第 {n} 页",
+    "slideTitlePlaceholder": "幻灯片标题…",
+    "speakerNotesPlaceholder": "演讲者备注…",
+    "noBeforeAsset": "暂无对比前素材",
+    "noAfterAsset": "暂无对比后素材",
+    "previewTitle": "沙箱预览",
+    "previewEmpty": "{entry} 还没有内容。让 Agent 写入这个文件，或在右上角改成别的入口。",
+    "selectBase": "选择多维库",
+    "selectIssue": "选择工单",
+    "issuesTitle": "工单 ({n})",
+    "repoFilter": "仓库筛选",
+    "statusFilter": "状态（如 todo）",
+    "tagFilter": "标签",
+    "chartTabChart": "图表",
+    "chartTabTable": "数据表",
+    "chartExportSvg": "导出 SVG",
+    "chartExportPng": "导出 PNG",
+    "chartExportCsv": "导出 CSV",
+    "chartKindBar": "柱状图",
+    "chartKindLine": "折线图",
+    "chartKindArea": "面积图",
+    "chartLabels": "横轴标签（逗号分隔）",
+    "chartSeriesName": "序列名",
+    "chartAddSeries": "添加序列",
+    "chartPasteCsv": "粘贴 CSV / TSV 覆盖数据",
+    "chartBindBase": "绑定多维库数据源",
+    "chartNoBase": "静态内联数据",
+    "chartLegendSolo": "点击显隐，Alt+点击单选",
+    "mathEmpty": "点击输入公式",
+    "mathRenderError": "公式无法渲染：{error}",
+    "mathDisplay": "独行",
+    "mathInline": "行内",
+    "diagramFitView": "适应窗口",
+    "diagramCopySource": "复制源码",
+    "diagramEditSplit": "编辑图谱",
+    "diagramPreviewError": "语法有误，保留上次有效渲染",
+    "diagramEmpty": "还没有图谱源码，点右上角编辑。",
+    "kpiDelta": "变化量",
+    "kpiTones": {
+      "info": "中性",
+      "ok": "向好",
+      "warn": "留意",
+      "bad": "变差"
+    },
+    "baseRowsAll": "全部行",
+    "baseRowsLimit": "显示 {n} 行",
+    "reviewTemplateTitle": "问题—解法—三态视觉走查表",
+    "reviewDefaultColSolution": "建议解法",
+    "reviewDefaultColBefore": "现状 Before 图",
+    "reviewDefaultColProposed": "建议改法图",
+    "reviewDefaultColAfter": "改后 After 验收图",
+    "reviewModeSideBySide": "三态并排对照",
+    "reviewModeSlider": "Before / After 滑杆",
+    "reviewPrevRow": "上一条",
+    "reviewNextRow": "下一条",
+    "reviewEmptyStage": "暂无截图",
+    "batchSelected": "已选 {n} 块",
+    "batchMoveUp": "上移所选",
+    "batchMoveDown": "下移所选",
+    "batchDuplicate": "复制所选",
+    "batchDeleted": "已删除 {n} 块",
+    "batchDelete": "删除所选",
+    "batchCopyMd": "复制为 Markdown",
+    "columnsUnstack": "拆散为普通块",
+    "columnsInsertLeft": "左侧插入栏",
+    "columnsInsertRight": "右侧插入栏",
+    "columnsRemoveCol": "删除此栏",
+    "columnsResetRatio": "均分栏宽",
+    "columnsDropHere": "拖入此处分栏",
+    "suggestionSameText": "仅格式或空白变化",
+    "suggestionAccept": "接受 ⌥↵",
+    "suggestionReject": "忽略 ⌥⌫",
+    "suggestionDiffLabel": "协同建议",
+    "suggestionYours": "你的建议",
+    "suggestionWithdraw": "撤回",
+    "calloutTones": {
+      "info": "信息",
+      "tip": "提示",
+      "warn": "注意",
+      "danger": "危险",
+      "note": "备注"
+    },
+    "slashFamily": {
+      "text": "文本",
+      "layout": "布局与结构",
+      "link": "链接",
+      "render": "图表与渲染",
+      "media": "媒体",
+      "entity": "数据与工单"
+    },
+    "slashMore": "更多块（{n}）",
+    "slashLess": "收起更多",
+    "slash": {
+      "prose": {
+        "label": "正文",
+        "desc": "普通段落，支持双链与 #工单引用"
+      },
+      "heading1": {
+        "label": "一级标题",
+        "desc": "大章节标题"
+      },
+      "heading2": {
+        "label": "二级标题",
+        "desc": "中章节标题"
+      },
+      "heading3": {
+        "label": "三级标题",
+        "desc": "小节标题"
+      },
+      "listBullet": {
+        "label": "无序列表",
+        "desc": "项目符号列表"
+      },
+      "listOrdered": {
+        "label": "有序列表",
+        "desc": "数字编号列表"
+      },
+      "todo": {
+        "label": "待办事项",
+        "desc": "可勾选的任务项"
+      },
+      "quote": {
+        "label": "引用",
+        "desc": "带出处的引述块"
+      },
+      "divider": {
+        "label": "分割线",
+        "desc": "水平分隔线"
+      },
+      "toggle": {
+        "label": "折叠块",
+        "desc": "可展开收起的嵌套内容区"
+      },
+      "callout": {
+        "label": "提示框",
+        "desc": "带语义色调的高亮提示"
+      },
+      "code": {
+        "label": "代码块",
+        "desc": "支持语法高亮的代码段"
+      },
+      "table": {
+        "label": "表格",
+        "desc": "支持列对齐的可编辑表格"
+      },
+      "bookmark": {
+        "label": "网页书签",
+        "desc": "富链接卡片"
+      },
+      "embed": {
+        "label": "外部富嵌入",
+        "desc": "YouTube、B站、X 与网页隐私门面卡片"
+      },
+      "toc": {
+        "label": "目录",
+        "desc": "根据标题实时生成大纲"
+      },
+      "math": {
+        "label": "数学公式",
+        "desc": "LaTeX 公式块"
+      },
+      "svgArtifact": {
+        "label": "交互式架构画布",
+        "desc": "可点击分步导览的 SVG 架构图并联动控件"
+      },
+      "motionScene": {
+        "label": "Dolly 2D 动效",
+        "desc": "WebView 矢量场景树与单帧时间轴动效"
+      },
+      "columns": {
+        "label": "分栏布局",
+        "desc": "并排 2–4 栏排版"
+      },
+      "columns3": {
+        "label": "三栏布局",
+        "desc": "创建三栏并排排版"
+      },
+      "columns4": {
+        "label": "四栏布局",
+        "desc": "创建四栏并排排版"
+      },
+      "widget": {
+        "label": "QuickJS 小程序块",
+        "desc": "在隔离沙箱内原生运行自定义计算器、看板与交互微应用"
+      },
+      "pageBreak": {
+        "label": "幻灯片分页",
+        "desc": "将文档拆分为演示分页"
+      },
+      "kpi": {
+        "label": "指标卡片",
+        "desc": "核心指标与变化趋势卡"
+      },
+      "chart": {
+        "label": "图表",
+        "desc": "柱状图、折线图与面积图"
+      },
+      "diagram": {
+        "label": "架构图",
+        "desc": "Mermaid 流程图与架构图"
+      },
+      "compare": {
+        "label": "前后对比",
+        "desc": "并排或聚焦图片对比"
+      },
+      "media": {
+        "label": "媒体",
+        "desc": "嵌入图片、音频或视频"
+      },
+      "aiImage": {
+        "label": "AI 异步生图",
+        "desc": "后台非阻塞出图，满意后再一键导入正文或封面"
+      },
+      "preview": {
+        "label": "原型预览",
+        "desc": "隔离沙箱 HTML 预览"
+      },
+      "baseEmbed": {
+        "label": "嵌入多维库",
+        "desc": "内嵌多维数据表"
+      },
+      "issueCard": {
+        "label": "工单卡片",
+        "desc": "内嵌实时工单状态卡"
+      },
+      "issueList": {
+        "label": "工单列表",
+        "desc": "按条件筛选的实时工单列表"
+      },
+      "reviewTable": {
+        "label": "走查对比表",
+        "desc": "问题描述、建议解法与 Before / 建议改法 / After 截图对照表"
+      }
+    },
+    "blockEdit": "编辑",
+    "issueListFilter": "筛选工单"
+  },
+  "base": {
+    "table": "表格",
+    "board": "看板",
+    "gallery": "画廊",
+    "timeline": "时间线",
+    "addRowInline": "新增",
+    "addRow": "新增一行",
+    "runAgentColumn": "运行 Agent",
+    "runningAgentColumn": "运行中…",
+    "agentRanToast": "已对 {n} 行执行 Agent 列",
+    "filterPlaceholder": "筛选行…",
+    "empty": "暂无数据行",
+    "rowsCount": "{n} 行",
+    "uncategorized": "未分类",
+    "addSummary": "添加汇总",
+    "summaryNone": "无汇总",
+    "summary": {
+      "count": "计数",
+      "countEmpty": "空值数",
+      "countFilled": "已填数",
+      "percentFilled": "填充率",
+      "unique": "唯一值数",
+      "sum": "求和",
+      "avg": "平均",
+      "min": "最小",
+      "max": "最大"
+    },
+    "drawerLayout": "切换为{mode}",
+    "deleteRowAsk": "删除「{title}」这一行？",
+    "deleteRowPlain": "这一行的所有单元格一并删除。",
+    "deleteRowConfirm": "这一行的页面也会一并删除。",
+    "createOption": "新建选项「{value}」",
+    "clearValue": "清空",
+    "drawerSide": "右侧抽屉",
+    "drawerModal": "居中宽窗",
+    "drawerFull": "全屏页面",
+    "promoteToTree": "显示到页面树",
+    "hideFromTree": "不在页面树中显示",
+    "addColumn": "新增列",
+    "addOption": "添加选项",
+    "addOptionPlaceholder": "新选项名称，回车添加",
+    "columnName": "列名",
+    "columnKind": "类型",
+    "columnDesc": "字段说明",
+    "requiredField": "必填",
+    "uniqueField": "唯一值",
+    "allowCreateOption": "允许新建选项",
+    "deleteColumnAsk": "删除「{name}」这一列？",
+    "deleteColumnDetail": "这一列在每一行里的值一并删除。",
+    "deleteColumn": "删除列",
+    "deleteRow": "删除行",
+    "requiredHint": "这一列不能留空",
+    "uniqueHint": "每一行的值都不能重复",
+    "allowCreateHint": "填写时可以输入新的选项；不勾选则只能从已有选项里选",
+    "kindChangeWarning": "从「{from}」改为「{to}」后，这一列已有的值会按新类型转换，转换不了的会清空。",
+    "confirmKindChange": "确认改类型",
+    "colMenu": {
+      "sortAsc": "升序排列",
+      "sortDesc": "降序排列",
+      "group": "按此字段分组",
+      "hide": "隐藏字段",
+      "freeze": "冻结此列",
+      "unfreeze": "取消冻结",
+      "edit": "编辑字段…"
+    },
+    "constraintsTitle": "值域约束",
+    "minValue": "最小值",
+    "maxValue": "最大值",
+    "pattern": "正则格式",
+    "formulaPlaceholder": "如 {单价} * {数量}",
+    "agentPrompt": "Agent 提示词模板",
+    "optionsList": "候选项",
+    "toolbarFilter": "筛选",
+    "filterSummary": "筛选 · {n}",
+    "sortSummary": "排序 · {field} {dir}",
+    "sortCount": "排序 · {n}",
+    "sortAsc": "升序",
+    "sortDesc": "降序",
+    "groupSummary": "分组 · {field}",
+    "toolbarSort": "排序",
+    "toolbarGroup": "分组",
+    "toolbarFields": "字段",
+    "rowHeight": "行高",
+    "rowHeightCompact": "紧凑",
+    "rowHeightDefault": "默认",
+    "rowHeightComfortable": "宽松",
+    "toolbarSearch": "搜索",
+    "addView": "新建视图",
+    "addFilterRule": "添加条件",
+    "addSortRule": "添加排序",
+    "conjunctionAnd": "且",
+    "conjunctionOr": "或",
+    "hideEmptyGroups": "隐藏空分组",
+    "showEmptyFields": "显示空字段",
+    "ascending": "升序",
+    "descending": "降序",
+    "noSorts": "暂未设置排序规则",
+    "noFilters": "暂未设置筛选条件",
+    "gallerySettings": "画廊陈列",
+    "coverColumn": "封面列",
+    "aspectRatio": "画幅比例",
+    "aspect2x3": "2:3 竖版书封",
+    "aspect16x9": "16:9 横版海报",
+    "aspect1x1": "1:1 方卡",
+    "aspectAuto": "自动",
+    "cardFit": "填充方式",
+    "fitCover": "裁切铺满",
+    "fitContain": "完整显示",
+    "agentStatus": {
+      "idle": "待执行",
+      "queued": "排队中",
+      "running": "执行中",
+      "working": "处理中",
+      "done": "已完成",
+      "completed": "已完成",
+      "spawned": "已派单",
+      "failed": "失败",
+      "error": "出错"
+    },
+    "kinds": {
+      "text": "文本",
+      "number": "数字",
+      "select": "单选",
+      "multiSelect": "多选",
+      "date": "日期",
+      "checkbox": "复选",
+      "media": "媒体",
+      "issueRef": "工单",
+      "agentRef": "角色",
+      "agentAction": "Agent 动作",
+      "noteRef": "笔记",
+      "formula": "公式",
+      "rating": "评分",
+      "progress": "进度",
+      "url": "网址",
+      "compare": "对比"
+    },
+    "ratingStar": "{n} 星",
+    "editValue": "编辑"
+  },
+  "media": {
+    "storyboard": "分镜板",
+    "motion": "动效",
+    "grid": "网格",
+    "animatic": "动态预览",
+    "loop": "循环",
+    "shot": "镜头",
+    "transcriptPreview": "转写预览",
+    "videoPreview": "播放预览"
+  },
+  "annotation": {
+    "show": "显示标注",
+    "hide": "隐藏标注",
+    "unresolvedOnly": "仅看未解决",
+    "addMode": "框选标注",
+    "addModeHint": "在图片上点击或拖拽框选新增标注",
+    "openCount": "未解决 {open}/{total}",
+    "defaultTitle": "走查项 #{n}",
+    "titlePlaceholder": "标注标题…",
+    "bodyPlaceholder": "评审说明或期望修改…",
+    "resolve": "标为已解决",
+    "reopen": "重新打开",
+    "edit": "编辑标注",
+    "save": "完成",
+    "delete": "删除标注",
+    "createIssue": "转为工单",
+    "openIssue": "查看工单",
+    "jumpToRow": "对应清单行",
+    "jumpToPin": "标注 #{n}",
+    "zoom": "灯箱放大查看",
+    "severity": {
+      "p0": "P0 阻塞",
+      "p1": "P1 体验",
+      "p2": "P2 润色",
+      "ux": "UX 建议"
+    },
+    "status": {
+      "open": "未解决",
+      "resolved": "已解决"
+    }
+  },
+  "files": {
+    "codeMode": "源码",
+    "htmlPreviewMode": "网页预览"
+  },
+  "issue": {
+    "linkPlaceholder": "搜索笔记…",
+    "new": "新建笔记"
+  },
+  "blocks": {
+    "saved": "都存好了",
+    "user": "你",
+    "start": "从这里开始写……"
+  },
+  "canvas": {
+    "label": "打开的笔记",
+    "close": "关掉",
+    "openPage": "在笔记页打开"
+  },
+  "suggestions": {
+    "title": "建议（{n}）",
+    "you": "你",
+    "agentSession": "执行会话",
+    "by": "{name}建议：",
+    "accept": "接受",
+    "delete": "删除这一块"
+  },
+  "types": {
+    "doc": "块文档",
+    "base": "多维库",
+    "canvas": "自由画布",
+    "media": "媒体记录"
+  },
+  "timeline": {
+    "title": "历史记录",
+    "savedVersions": "已保存版本",
+    "commits": "变更记录",
+    "loading": "正在载入历史…",
+    "empty": "还没有可回放的提交",
+    "backToLive": "回到最新",
+    "previewBanner": "历史只读预览 · {summary}",
+    "versionBanner": "正在查看第 {version} 稿（只读）{note}",
+    "turn": "第 {n} 轮",
+    "restore": "恢复到此版本",
+    "restored": "已恢复到所选版本",
+    "fork": "分叉为新笔记",
+    "forkTitle": "{title}（分支）",
+    "forked": "已分叉为「{title}」",
+    "undoTurn": "撤销此轮改动",
+    "undoneOrigin": "已撤销该来源的改动",
+    "compact": "压缩历史",
+    "compacted": "已压缩历史快照"
+  },
+  "edit": {
+    "save": "存成新的一稿",
+    "saved": "存成了第 {version} 稿"
+  },
+  "whiteboard": {
+    "sticky": "便签",
+    "card": "卡片",
+    "undo": "撤销",
+    "duplicate": "复制",
+    "chatWithOrchestrator": "问助手",
+    "inspector": "属性检查器",
+    "save": "保存",
+    "exportedSvg": "已导出 SVG",
+    "deleteSelected": "删除选中",
+    "fitView": "适应画布",
+    "elements": "{n} 个元素",
+    "emptyHint": "从底部工具栏放置卡片、时间线、连线与贴纸，或一键载入模板开始协作",
+    "curveSmooth": "平滑曲线",
+    "curveOrthogonal": "直角折线",
+    "curveStraight": "直线",
+    "styleSolid": "实线",
+    "styleDashed": "虚线",
+    "meeting": {
+      "statusListening": "语音聆听中",
+      "statusMuted": "已静音",
+      "liveVoice": "实时语音",
+      "trajectoryEmpty": "开启 MOSS Live 后，双方对话与工具调用轨迹会在这里实时呈现。",
+      "templates": {
+        "appliedToast": "已铺设「{name}」模板（{n} 个分区）",
+        "emptyStarterTitle": "从会议模板开始",
+        "emptyStarterHint": "选一个结构化模板铺设分区，或在自由讨论后一键按模板整理",
+        "architecture": {
+          "name": "技术架构作战室"
+        },
+        "kickoff": {
+          "name": "产品方案对齐"
+        },
+        "brainstorm": {
+          "name": "脑暴与聚类"
+        },
+        "retro": {
+          "name": "迭代复盘·帆船"
+        }
+      }
+    }
+  },
+  "standalone": {
+    "missing": "这篇笔记已经删掉了，或者没有这篇笔记。",
+    "version": "第 {version} 稿",
+    "live": "最新"
+  },
+  "applet": {
+    "button": "安装为桌面应用",
+    "modalTitle": "本地桌面应用",
+    "subtitle": "将这篇笔记安装为独立 Mac 应用，可从聚焦搜索或程序坞直接打开。",
+    "appNameLabel": "应用名称",
+    "appNamePlaceholder": "输入应用显示名称",
+    "alwaysOnTopLabel": "窗口置顶",
+    "alwaysOnTopHint": "独立应用窗口保持在其它窗口之上。",
+    "statusInstalled": "已安装",
+    "statusNotInstalled": "尚未安装",
+    "bundlePathLabel": "应用位置",
+    "bundleIdLabel": "应用标识",
+    "install": "安装应用",
+    "reinstall": "更新并重装",
+    "installing": "正在安装…",
+    "open": "打开应用",
+    "openApp": "打开独立应用",
+    "manageApp": "管理应用",
+    "uninstall": "卸载",
+    "installedToast": "已安装「{name}.app」",
+    "uninstalledToast": "已卸载「{name}.app」",
+    "openedToast": "正在打开「{name}.app」",
+    "nameRequired": "请先输入应用名称",
+    "unavailable": "当前宿主不支持安装本地桌面应用"
+  },
+  "cover": {
+    "add": "添加封面",
+    "change": "更换封面",
+    "reposition": "调整位置",
+    "repositionDone": "完成调焦",
+    "remove": "移除封面",
+    "presets": "纸雕横幅",
+    "presetMorning": "晨曦山谷",
+    "presetDay": "晴昼农庄",
+    "presetEvening": "日落暮色",
+    "presetNight": "星夜农场",
+    "presetPaper": "棉纸纹理",
+    "upload": "本地图片",
+    "fromLibrary": "媒体库",
+    "fromAi": "AI 生成",
+    "saved": "封面已更新",
+    "removed": "封面已移除"
+  },
+  "aiImage": {
+    "title": "AI 配图生成",
+    "promptPlaceholder": "描述画面构图、风格与细节，回车开始生成…",
+    "generate": "开始生成",
+    "generating": "正在后台绘制，可继续编辑正文…",
+    "queued": "排队等待生图中…",
+    "failed": "生成未能完成",
+    "cancel": "取消生成",
+    "retry": "换一张",
+    "importBlock": "导入进正文",
+    "setAsCover": "设为封面",
+    "autoImport": "自动导入",
+    "dismiss": "收起",
+    "imported": "已导入笔记资源目录"
+  },
+  "export": {
+    "pdfDoc": "导出 PDF 文档",
+    "pdfSlides": "导出 PDF 演示讲义",
+    "html": "导出 HTML",
+    "markdown": "导出 Markdown",
+    "longPng": "导出长图",
+    "printReady": "已在浏览器中打开：在打印对话框里选「存储为 PDF」",
+    "pngReady": "长图已导出",
+    "htmlReady": "HTML 已导出"
+  },
+  "svgStage": {
+    "titlePlaceholder": "架构画布标题（可选）",
+    "allSteps": "全览",
+    "stepLabel": "第 {step} 步",
+    "stepPrefix": "第 {step} 步：{title}",
+    "selectNodeHint": "点击架构节点或切换步骤以查看详细说明",
+    "editSource": "编辑画布源码",
+    "done": "完成编辑",
+    "svgLabel": "SVG 源码",
+    "widgetLabel": "联动控件配置",
+    "linkedControl": "联动状态"
+  },
+  "embed": {
+    "facadeNotice": "点按加载播放器，不点不联网",
+    "loadPlayer": "加载播放器",
+    "unloadPlayer": "收起播放器",
+    "openExternal": "在浏览器打开",
+    "refreshMeta": "刷新元数据",
+    "loadingMeta": "正在解析页面信息…",
+    "upgradeCard": "转为富卡片",
+    "upgradePlayer": "内嵌播放器",
+    "keepLink": "保留链接",
+    "pasteHint": "检测到外部链接，是否转换为富嵌入组件？"
+  },
+  "dolly": {
+    "titlePlaceholder": "动效场景标题（可选）",
+    "play": "播放",
+    "pause": "暂停",
+    "replay": "重播",
+    "loop": "循环",
+    "timeReadout": "{current} / {total} 秒",
+    "editScene": "编辑场景脚本",
+    "done": "完成编辑",
+    "templateFlow": "架构流动画",
+    "templateSpring": "弹簧卡片",
+    "templateSvgDraw": "SVG 描边生长",
+    "invalidScene": "仅支持 2D 与 SVG 子集，已拒绝 3D 或 Metal 指令"
+  },
+  "widget": {
+    "modePreview": "效果视图",
+    "modeSource": "源码",
+    "modeState": "状态检查器",
+    "resetState": "重置状态",
+    "askAgentFix": "让 Agent 修复源码",
+    "faultTitle": "小程序已安全隔离",
+    "timeoutError": "执行超时（已超过 25ms 时间片限制）",
+    "oomError": "内存超限（已触发 16MiB 沙箱上限）",
+    "emptySource": "编写 vv.ui 导出函数以启动 QuickJS 小程序",
+    "stateEmpty": "暂无协同状态键值",
+    "saveSource": "应用源码"
+  },
+  "fallback": {
+    "title": "内容渲染异常，已安全隔离",
+    "retry": "重试"
+  },
+  "compareReview": {
+    "title": "走查",
+    "modes": {
+      "side": "并排",
+      "slider": "滑动",
+      "toggle": "按住切换",
+      "diff": "变化"
+    },
+    "before": "改前",
+    "after": "改后",
+    "noBefore": "还没有改前截图",
+    "noShots": "这一行还没有对比截图",
+    "holdHint": "按住图片或空格看改前",
+    "changed": "{pct}% 有变化",
+    "sizes": "改前 {bw}×{bh} · 改后 {aw}×{ah}",
+    "diffUnavailable": "算不出变化：{reason}",
+    "pass": "通过",
+    "fail": "不通过",
+    "note": "写证据",
+    "notePlaceholder": "证据：看到了什么、怎么验的",
+    "finding": "记走查发现",
+    "findingPlaceholder": "走查发现：哪里不对",
+    "save": "保存",
+    "prev": "上一行",
+    "next": "下一行",
+    "close": "关闭",
+    "zoomIn": "放大",
+    "zoomOut": "缩小",
+    "counter": "{n} / {total}",
+    "keys": "J/K 或方向键换行 · 1–4 换模式 · P 通过 · F 不通过 · N 证据 · A 走查发现 · Esc 关闭",
+    "drawHint": "在改后图上框出问题",
+    "start": "开始走查",
+    "shots": "{n} 组对比"
+  }
+}
