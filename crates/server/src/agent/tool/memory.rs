@@ -5,7 +5,7 @@ use serde::Deserialize;
 
 use super::registry::{ToolRegistry, Who};
 use super::replies::{render, replies};
-use super::shared::given;
+use super::shared::{ToolCallError, ToolOutcome, ToolTextResult, given};
 use crate::agent::memory::{By, Note};
 use crate::agent::profile::text;
 
@@ -18,7 +18,7 @@ pub(super) struct Args {
     text: String,
 }
 
-fn scope(f: &ToolRegistry, who: &Who, a: &Args, needed: bool) -> Result<(String, String), String> {
+fn scope(f: &ToolRegistry, who: &Who, a: &Args, needed: bool) -> ToolOutcome<(String, String)> {
     match who {
         Who::Helper { session: me, .. } => {
             let repo = match &a.repo {
@@ -31,20 +31,20 @@ fn scope(f: &ToolRegistry, who: &Who, a: &Args, needed: bool) -> Result<(String,
             let repo = a.repo.as_deref().unwrap_or("").trim().to_string();
             match given(&a.agent) {
                 Some(k) => Ok((profile(f, k)?, repo)),
-                None if needed => Err(profile(f, "").unwrap_err()),
+                None if needed => Ok((profile(f, "")?, repo)),
                 None => Ok((String::new(), repo)),
             }
         }
-        Who::LocalReadOnly => Err(replies().dispatch.unknown_caller.clone()),
+        Who::LocalReadOnly => Err(ToolCallError::denied(replies().dispatch.unknown_caller.clone())),
     }
 }
 
-fn profile(f: &ToolRegistry, key: &str) -> Result<String, String> {
+fn profile(f: &ToolRegistry, key: &str) -> ToolOutcome<String> {
     let all = replies();
     let own = &all.memory.own_memory;
     let k = key.trim();
     if k == all.registry.orchestrator_name {
-        return Err(own.clone());
+        return Err(ToolCallError::denied(own.clone()));
     }
     let store = &f.profile.store;
     let a = store
@@ -52,30 +52,30 @@ fn profile(f: &ToolRegistry, key: &str) -> Result<String, String> {
         .or_else(|| store.agent(k))
         .or_else(|| store.orchestrators().into_iter().find(|o| o.name == k));
     match a {
-        Some(a) if store.is_orchestrator(&a.id) => Err(own.clone()),
+        Some(a) if store.is_orchestrator(&a.id) => Err(ToolCallError::denied(own.clone())),
         Some(a) => Ok(a.id),
-        None => Err(text::no_profile_named(k)),
+        None => Err(ToolCallError::not_found(text::no_profile_named(k))),
     }
 }
 
-pub(super) async fn search(f: &ToolRegistry, who: &Who, a: Args) -> Result<String, String> {
+pub(super) async fn search(f: &ToolRegistry, who: &Who, a: Args) -> ToolTextResult {
     let (agent, repo) = match scope(f, who, &a, false) {
         Ok(s) => s,
-        Err(why) => return Ok(text::failed(&why)),
+        Err(why) => return Ok(text::failed(why.as_str())),
     };
     let found = f.memory.search_memories(&agent, &repo, &a.text, 0).await;
     Ok(text::memory_found_text(&found, &agent, &repo, &a.text))
 }
 
-pub(super) async fn create(f: &ToolRegistry, who: &Who, a: Args) -> Result<String, String> {
+pub(super) async fn create(f: &ToolRegistry, who: &Who, a: Args) -> ToolTextResult {
     let (agent, repo) = match scope(f, who, &a, true) {
         Ok(s) => s,
-        Err(why) => return Ok(text::failed(&why)),
+        Err(why) => return Ok(text::failed(why.as_str())),
     };
     let by = match who {
         Who::Helper { session: me, .. } => By::Session(me.id.clone()),
         Who::Orchestrator(_) => By::Orchestrator,
-        Who::LocalReadOnly => return Err(replies().dispatch.unknown_caller.clone()),
+        Who::LocalReadOnly => return Err(ToolCallError::denied(replies().dispatch.unknown_caller.clone())),
     };
     let m = match f
         .memory
@@ -88,7 +88,7 @@ pub(super) async fn create(f: &ToolRegistry, who: &Who, a: Args) -> Result<Strin
         .await
     {
         Ok(m) => m,
-        Err(e) if matches!(who, Who::Helper { .. }) => return Err(e.message),
+        Err(e) if matches!(who, Who::Helper { .. }) => return Err(ToolCallError::from_api_message(e)),
         Err(e) => return Ok(text::failed(&e.message)),
     };
     let r = &replies().memory;

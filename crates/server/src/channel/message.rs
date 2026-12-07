@@ -2,7 +2,7 @@ use vibevalley_core::SliceMask;
 use vibevalley_core::error::{LookIn, missing};
 use vibevalley_core::i18n::{list, t};
 use vibevalley_protocol::{
-    ApiError, Attachment, BizCode, ChannelType, ChatMessage, MessageHit, MessageKind, NoteCard, NoticeLevel, ParticipantId, Preview, SubjectKind,
+    ApiError, Attachment, BizCode, CallState, ChannelType, ChatMessage, MessageHit, MessageKind, NoteCard, NoticeLevel, ParticipantId, Preview, SubjectKind,
 };
 
 use super::model::{WriteTx, message_of};
@@ -22,7 +22,9 @@ impl Chat {
                 continue;
             }
             let found = self
-                .host
+                .ctx
+                .service
+                .storage
                 .find_attachment(id)
                 .await?
                 .ok_or_else(|| ApiError::new(BizCode::NotFound, t("server.attachment.noAttachment", &[("id", id.as_str().into())])))?;
@@ -33,8 +35,8 @@ impl Chat {
 
     /// `say`: the user's words in a place; the farm goes live.
     pub async fn say(&self, s: Saying) -> Result<(ChatMessage, bool), ApiError> {
-        if self.host.activate_live_call() {
-            self.host.mark_dirty(SliceMask::INBOX);
+        if self.ctx.live.set_call(CallState::Live, String::new()) {
+            self.ctx.mark_dirty(SliceMask::INBOX);
         }
         let command = s.command.filter(|c| !c.name.trim().is_empty()).map(|c| vibevalley_protocol::ChannelCommand {
             name: c.name.trim().to_string(),
@@ -55,7 +57,7 @@ impl Chat {
         let written = {
             let mut inner = self.locked().await;
             if inner.model().participant(&sender_id).is_none() {
-                let mut wtx = WriteTx::begin(&mut inner, self.host.as_ref()).await?;
+                let mut wtx = WriteTx::begin(&mut inner, &self.ctx).await?;
                 wtx.ensure_human(&sender, s.from_name.as_deref()).await?;
                 wtx.commit().await?;
             }
@@ -133,8 +135,8 @@ impl Chat {
                 .await?;
             if !written.again && !written.absent.is_empty() {
                 let who: Vec<String> = written.absent.iter().map(|m| words::mention_of(m).unwrap_or_else(|| format!("@{m}"))).collect();
-                self.host.publish_notice(
-                    self.host.now(),
+                self.ctx.live.publish_notice(
+                    self.ctx.now(),
                     NoticeLevel::Warn,
                     t("server.channel.absent", &[("who", list(&who).into()), ("n", written.absent.len().into())]),
                 );
@@ -165,8 +167,8 @@ impl Chat {
             (row, target)
         };
         {
-            if let Some(again) = self.host.recent_duplicate(&s.from, &channel, text, self.host.now() - RETRY_WINDOW_MS).await?
-                && let Some(m) = self.host.message_by_id(&again).await?
+            if let Some(again) = self.db().recent_duplicate(&s.from, &channel, text, self.ctx.now() - RETRY_WINDOW_MS).await?
+                && let Some(m) = self.db().message_by_id(&again).await?
             {
                 return Ok(Spoken::Sent {
                     message: Box::new(to_message(&m)),
@@ -179,19 +181,19 @@ impl Chat {
         if row.r#type != ChannelType::Thread && !s.confirm && !last.is_empty() && last != target {
             return Ok(Spoken::Confirm { target, last_read: last });
         }
-        let unseen = self.host.unseen_in(&channel, &s.from).await?;
+        let unseen = self.db().unseen_in(&channel, &s.from).await?;
         if !unseen.is_empty() && !s.anyway {
             let model = inner.model();
             let mut shown = vec![];
             for id in unseen.iter().take(HELD_SHOWN) {
-                if let Some(m) = self.host.message_by_id(id).await? {
-                    shown.push(model.addressed_of(&m, self.host.as_ref()));
+                if let Some(m) = self.db().message_by_id(id).await? {
+                    shown.push(model.addressed_of(&m, &self.storage));
                 }
             }
             if let Some(newest) = shown.last() {
                 let n = newest.number;
-                let mut wtx = WriteTx::begin(&mut inner, self.host.as_ref()).await?;
-                wtx.set_read(&s.from, &channel, n, self.host.now()).await?;
+                let mut wtx = WriteTx::begin(&mut inner, &self.ctx).await?;
+                wtx.set_read(&s.from, &channel, n, self.ctx.now()).await?;
                 wtx.commit().await?;
             }
             let more = unseen.len() - shown.len();
@@ -313,7 +315,7 @@ impl Chat {
     }
 
     pub(super) async fn notice_locked(&self, inner: &mut super::model::Inner, n: Noticing) {
-        if n.until_user_speaks && self.host.notice_since_user(&n.channel, &n.code).await.unwrap_or(0) > 0 {
+        if n.until_user_speaks && self.db().notice_since_user(&n.channel, &n.code).await.unwrap_or(0) > 0 {
             return;
         }
         let w = Write {
@@ -334,7 +336,7 @@ impl Chat {
     pub async fn note_once(&self, n: Note, key: Option<String>) -> Result<String, ApiError> {
         let mut inner = self.locked().await;
         if let Some(seat) = &n.seat {
-            let mut wtx = WriteTx::begin(&mut inner, self.host.as_ref()).await?;
+            let mut wtx = WriteTx::begin(&mut inner, &self.ctx).await?;
             wtx.seat(seat).await?;
             wtx.commit().await?;
         }
@@ -354,8 +356,8 @@ impl Chat {
             if seat.home.is_none() && !written.thread.is_empty() {
                 seat.home = Some(written.thread.clone());
             }
-            let at = self.host.now();
-            let mut wtx = WriteTx::begin(&mut inner, self.host.as_ref()).await?;
+            let at = self.ctx.now();
+            let mut wtx = WriteTx::begin(&mut inner, &self.ctx).await?;
             wtx.seat(&seat).await?;
             wtx.set_read(&seat.id, &n.channel, written.row.number, at).await?;
             wtx.commit().await?;
@@ -370,7 +372,7 @@ impl Chat {
 
     pub async fn edit_as(&self, who: &ParticipantId, id: &str, text: &str, keep: Option<&[String]>) -> Result<ChatMessage, ApiError> {
         let mut inner = self.locked().await;
-        let row = message_of(self.host.as_ref(), id).await?;
+        let row = message_of(self.db(), id).await?;
         if row.sender_id != who.to_string() || row.kind != MessageKind::Chat || row.deleted_at.is_some() {
             return Err(refused(t("server.channel.notYours", &[])));
         }
@@ -390,17 +392,18 @@ impl Chat {
         let files_changed = files.len() != had.len();
         meta.attachments = Some(files);
         let text_meta = meta_text(Some(&meta));
-        let at = self.host.now();
+        let at = self.ctx.now();
         {
-            let mut wtx = WriteTx::begin(&mut inner, self.host.as_ref()).await?;
-            let revision = wtx.tx.bump_revision(&row.channel_id).await?;
-            wtx.tx.edit_message(id, &words, at, revision).await?;
+            let wtx = WriteTx::begin(&mut inner, &self.ctx).await?;
+            let revision = wtx.ch().bump_revision_in_tx(wtx.conn(), &row.channel_id).await?;
+            wtx.ch().edit_message_in_tx(wtx.conn(), id, &words, at, revision).await?;
             if files_changed {
-                wtx.tx.set_meta(id, text_meta.as_deref(), revision).await?;
+                wtx.ch().set_meta_in_tx(wtx.conn(), id, text_meta.as_deref(), revision).await?;
             }
             let parsed_links = vibevalley_core::links::extract_markdown_links(&words);
-            wtx.tx
-                .replace_parsed_links(
+            wtx.link()
+                .replace_parsed_links_in_tx(
+                    wtx.conn(),
                     &vibevalley_protocol::EntityRef::Message { id: id.to_owned() },
                     &parsed_links,
                     &who.to_string(),
@@ -420,18 +423,20 @@ impl Chat {
     /// `remove`: its words go, its number stays, pending deliveries are withdrawn immediately.
     pub async fn remove(&self, id: &str) -> Result<(), ApiError> {
         let mut inner = self.locked().await;
-        let row = message_of(self.host.as_ref(), id).await?;
+        let row = message_of(self.db(), id).await?;
         if row.deleted_at.is_some() {
             return Err(refused(t("server.channel.messageGone", &[])));
         }
-        let at = self.host.now();
+        let at = self.ctx.now();
         {
-            let mut wtx = WriteTx::begin(&mut inner, self.host.as_ref()).await?;
-            let revision = wtx.tx.bump_revision(&row.channel_id).await?;
-            wtx.tx.delete_message(id, at, revision).await?;
-            wtx.tx.delete_mentions_for_message(id).await?;
-            wtx.tx.withdraw_deliveries_for_message(id, at).await?;
-            wtx.tx.delete_links_for_entity(vibevalley_protocol::EntityKind::Message, id).await?;
+            let wtx = WriteTx::begin(&mut inner, &self.ctx).await?;
+            let revision = wtx.ch().bump_revision_in_tx(wtx.conn(), &row.channel_id).await?;
+            wtx.ch().delete_message_in_tx(wtx.conn(), id, at, revision).await?;
+            wtx.ch().delete_mentions_for_message_in_tx(wtx.conn(), id).await?;
+            wtx.ch().withdraw_deliveries_for_message_in_tx(wtx.conn(), id, at).await?;
+            wtx.link()
+                .delete_for_entity_in_tx(wtx.conn(), vibevalley_protocol::EntityKind::Message, id)
+                .await?;
             wtx.commit().await?;
         }
         let message = self.finish_message_change(&row).await?;
@@ -441,7 +446,7 @@ impl Chat {
     }
 
     pub async fn preview_remove(&self, id: &str) -> Result<Preview, ApiError> {
-        let row = message_of(self.host.as_ref(), id).await?;
+        let row = message_of(self.db(), id).await?;
         if row.deleted_at.is_some() {
             return Err(refused(t("server.channel.messageGone", &[])));
         }
@@ -458,7 +463,7 @@ impl Chat {
                 ("text", line_of(&row.body, LAST_MAX).into()),
             ],
         )];
-        let pending = self.host.pending_deliveries_for_message(id).await?;
+        let pending = self.db().pending_deliveries_for_message(id).await?;
         if pending > 0 {
             does.push(t("server.channel.deletesDeliveries", &[("n", pending.into())]));
         }
@@ -473,7 +478,7 @@ impl Chat {
         if !fits {
             return Err(refused(t("server.channel.badEmoji", &[])));
         }
-        let row = message_of(self.host.as_ref(), id).await?;
+        let row = message_of(self.db(), id).await?;
         if row.deleted_at.is_some() {
             return Err(refused(t("server.channel.messageGone", &[])));
         }
@@ -494,9 +499,9 @@ impl Chat {
         }
         let text = reactions_text(&r);
         {
-            let mut wtx = WriteTx::begin(&mut inner, self.host.as_ref()).await?;
-            let revision = wtx.tx.bump_revision(&row.channel_id).await?;
-            wtx.tx.set_reactions(id, text.as_deref(), revision).await?;
+            let wtx = WriteTx::begin(&mut inner, &self.ctx).await?;
+            let revision = wtx.ch().bump_revision_in_tx(wtx.conn(), &row.channel_id).await?;
+            wtx.ch().set_reactions_in_tx(wtx.conn(), id, text.as_deref(), revision).await?;
             wtx.commit().await?;
         }
         let message = self.finish_message_change(&row).await?;
@@ -506,18 +511,18 @@ impl Chat {
 
     pub async fn pin(&self, id: &str, on: bool) -> Result<ChatMessage, ApiError> {
         let mut inner = self.locked().await;
-        let row = message_of(self.host.as_ref(), id).await?;
+        let row = message_of(self.db(), id).await?;
         if row.deleted_at.is_some() {
             return Err(refused(t("server.channel.messageGone", &[])));
         }
         if row.pinned_at.is_some() == on {
             return Ok(to_message(&row));
         }
-        let at = self.host.now();
+        let at = self.ctx.now();
         {
-            let mut wtx = WriteTx::begin(&mut inner, self.host.as_ref()).await?;
-            let revision = wtx.tx.bump_revision(&row.channel_id).await?;
-            wtx.tx.set_pinned(id, on.then_some(at), revision).await?;
+            let wtx = WriteTx::begin(&mut inner, &self.ctx).await?;
+            let revision = wtx.ch().bump_revision_in_tx(wtx.conn(), &row.channel_id).await?;
+            wtx.ch().set_pinned_in_tx(wtx.conn(), id, on.then_some(at), revision).await?;
             wtx.commit().await?;
         }
         let message = self.finish_message_change(&row).await?;
@@ -529,7 +534,7 @@ impl Chat {
         if self.model().channel(channel).is_none() {
             return Err(no_channel(channel));
         }
-        Ok(self.host.pinned_in(channel).await?.iter().map(to_message).collect())
+        Ok(self.db().pinned_in(channel).await?.iter().map(to_message).collect())
     }
 
     /// `create_thread`: idempotent wrapper over [`Self::thread_under`] using
@@ -542,7 +547,7 @@ impl Chat {
     /// there is none.
     pub async fn thread_under(&self, id: &str) -> Result<String, ApiError> {
         let mut inner = self.locked().await;
-        let row = message_of(self.host.as_ref(), id).await?;
+        let row = message_of(self.db(), id).await?;
         if inner.model().channel(&row.channel_id).is_none_or(|c| c.r#type != ChannelType::Channel) {
             return Err(refused(t("server.channel.threadOnlyInChannel", &[])));
         }
@@ -552,7 +557,7 @@ impl Chat {
             owner: String::new(),
         };
         let thread = {
-            let mut wtx = WriteTx::begin(&mut inner, self.host.as_ref()).await?;
+            let mut wtx = WriteTx::begin(&mut inner, &self.ctx).await?;
             let thread = wtx.thread_for(&row.id, row.number, &row.channel_id, &talk).await?;
             wtx.commit().await?;
             thread
@@ -605,7 +610,7 @@ impl Chat {
         let viewer = local_user_id();
         let mut inner = self.locked().await;
         if inner.model().participant(&viewer).is_none() {
-            let mut wtx = WriteTx::begin(&mut inner, self.host.as_ref()).await?;
+            let mut wtx = WriteTx::begin(&mut inner, &self.ctx).await?;
             wtx.ensure_human(&ParticipantId::local_user(), None).await?;
             wtx.commit().await?;
         }
@@ -637,9 +642,9 @@ impl Chat {
         if model.channel(channel).is_none() {
             return Ok(vec![]);
         }
-        let mut rows = self.host.messages_before(channel, NO_NUMBER, n).await?;
+        let mut rows = self.db().messages_before(channel, NO_NUMBER, n).await?;
         rows.reverse();
-        Ok(rows.iter().map(|r| model.addressed_of(r, self.host.as_ref())).collect())
+        Ok(rows.iter().map(|r| model.addressed_of(r, &self.storage)).collect())
     }
 
     pub async fn search(&self, text: &str, channel: Option<&str>) -> Result<Vec<MessageHit>, ApiError> {
@@ -662,7 +667,7 @@ impl Chat {
             scope = named.id.clone();
         }
         let rows = self
-            .host
+            .db()
             .search_messages(&SearchParams {
                 text: &q.words,
                 channel: &scope,

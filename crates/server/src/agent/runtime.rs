@@ -63,12 +63,12 @@ struct ServerSessionTx<'a> {
 }
 
 impl SessionTx for ServerSessionTx<'_> {
-    fn get_issue<'a>(&'a self, id: &'a str) -> RuntimeBoxFuture<'a, std::result::Result<Option<Issue>, String>> {
-        Box::pin(async move { self.service.issue.get_in_tx(self.tx, id).await.map_err(|e| e.to_string()) })
+    fn get_issue<'a>(&'a self, id: &'a str) -> RuntimeBoxFuture<'a, Result<Option<Issue>>> {
+        Box::pin(async move { self.service.issue.get_in_tx(self.tx, id).await.map_err(RuntimeError::store) })
     }
 
-    fn put_issue<'a>(&'a self, issue: &'a Issue) -> RuntimeBoxFuture<'a, std::result::Result<(), String>> {
-        Box::pin(async move { self.service.issue.put_in_tx(self.tx, issue).await.map_err(|e| e.to_string()) })
+    fn put_issue<'a>(&'a self, issue: &'a Issue) -> RuntimeBoxFuture<'a, Result<()>> {
+        Box::pin(async move { self.service.issue.put_in_tx(self.tx, issue).await.map_err(RuntimeError::store) })
     }
 }
 
@@ -112,8 +112,8 @@ async fn interrupt_on_reopen(
 macro_rules! delegate_session {
     ($(fn $method:ident($($arg:ident : $ty:ty),* $(,)?) -> $ret:ty => $target:ident;)*) => {
         $(
-            fn $method<'a>(&'a self, $($arg: $ty),*) -> RuntimeBoxFuture<'a, std::result::Result<$ret, String>> {
-                Box::pin(async move { self.ctx.service.session.$target($($arg),*).await.map_err(|e| e.to_string()) })
+            fn $method<'a>(&'a self, $($arg: $ty),*) -> RuntimeBoxFuture<'a, Result<$ret>> {
+                Box::pin(async move { self.ctx.service.session.$target($($arg),*).await.map_err(RuntimeError::store) })
             }
         )*
     };
@@ -181,15 +181,10 @@ impl RuntimeHost for ServerRuntimeHost {
         Box::new(ServerSessionsSliceSubscription(self.ctx.feed.subscribe(SliceKind::Sessions)))
     }
 
-    fn keep_tool_image<'a>(
-        &'a self,
-        bytes: Vec<u8>,
-        filename: String,
-        media_type: String,
-    ) -> RuntimeBoxFuture<'a, Option<std::result::Result<String, String>>> {
+    fn keep_tool_image<'a>(&'a self, bytes: Vec<u8>, filename: String, media_type: String) -> RuntimeBoxFuture<'a, Option<Result<String>>> {
         Box::pin(async move {
             let storage = self.storage.as_ref()?;
-            Some(storage.keep(bytes, filename, media_type).await.map(|att| att.id).map_err(|e| e.message))
+            Some(storage.keep(bytes, filename, media_type).await.map(|att| att.id).map_err(RuntimeError::Api))
         })
     }
 
@@ -200,23 +195,23 @@ impl RuntimeHost for ServerRuntimeHost {
         })
     }
 
-    fn next_seq<'a>(&'a self, name: &'a str, min_value: i64) -> RuntimeBoxFuture<'a, std::result::Result<i64, String>> {
-        Box::pin(async move { self.ctx.service.next_seq(name, min_value).await.map_err(|e| e.to_string()) })
+    fn next_seq<'a>(&'a self, name: &'a str, min_value: i64) -> RuntimeBoxFuture<'a, Result<i64>> {
+        Box::pin(async move { self.ctx.service.next_seq(name, min_value).await.map_err(RuntimeError::store) })
     }
 
-    fn durable_store<'a>(&'a self) -> RuntimeBoxFuture<'a, std::result::Result<Arc<v_agent::durable::Store>, String>> {
+    fn durable_store<'a>(&'a self) -> RuntimeBoxFuture<'a, Result<Arc<v_agent::durable::Store>>> {
         Box::pin(async move { Ok(Arc::new(self.ctx.service.durable().clone())) })
     }
 
-    fn outbox_enqueue_session_remember<'a>(
-        &'a self,
-        agent: String,
-        text: String,
-        repo: Option<String>,
-    ) -> RuntimeBoxFuture<'a, std::result::Result<(), String>> {
+    fn outbox_enqueue_session_remember<'a>(&'a self, agent: String, text: String, repo: Option<String>) -> RuntimeBoxFuture<'a, Result<()>> {
         Box::pin(async move {
             let event = OutboxEvent::SessionRemember { agent, text, repo };
-            self.ctx.service.outbox.enqueue_event(&event, self.ctx.now()).await.map_err(|e| e.to_string())?;
+            self.ctx
+                .service
+                .outbox
+                .enqueue_event(&event, self.ctx.now())
+                .await
+                .map_err(RuntimeError::store)?;
             self.ctx.outbox.wake();
             Ok(())
         })
@@ -226,14 +221,14 @@ impl RuntimeHost for ServerRuntimeHost {
         self.ctx.outbox.wake();
     }
 
-    fn issue_id_for_session<'a>(&'a self, session_id: &'a str) -> RuntimeBoxFuture<'a, std::result::Result<Option<String>, String>> {
+    fn issue_id_for_session<'a>(&'a self, session_id: &'a str) -> RuntimeBoxFuture<'a, Result<Option<String>>> {
         Box::pin(async move {
             self.ctx
                 .service
                 .issue_for_session(session_id)
                 .await
                 .map(|opt| opt.map(|i| i.id))
-                .map_err(|e| e.to_string())
+                .map_err(RuntimeError::store)
         })
     }
 
@@ -270,11 +265,11 @@ impl RuntimeHost for ServerRuntimeHost {
         fn session_requeue_claimed_mailboxes(ids: &'a [i64], now: i64) -> () => requeue_claimed_mailboxes;
     }
 
-    fn session_max_event_seq<'a>(&'a self, id: &'a str) -> RuntimeBoxFuture<'a, std::result::Result<Option<i64>, String>> {
-        Box::pin(async move { self.ctx.service.session.max_event_seq(id).await.map(Some).map_err(|e| e.to_string()) })
+    fn session_max_event_seq<'a>(&'a self, id: &'a str) -> RuntimeBoxFuture<'a, Result<Option<i64>>> {
+        Box::pin(async move { self.ctx.service.session.max_event_seq(id).await.map(Some).map_err(RuntimeError::store) })
     }
 
-    fn session_upsert_events_batch<'a>(&'a self, writes: &'a [(String, SessionEvent)]) -> RuntimeBoxFuture<'a, std::result::Result<(), String>> {
+    fn session_upsert_events_batch<'a>(&'a self, writes: &'a [(String, SessionEvent)]) -> RuntimeBoxFuture<'a, Result<()>> {
         let mut grouped: Vec<(String, Vec<SessionEvent>)> = Vec::new();
         for (id, ev) in writes {
             if let Some(last) = grouped.last_mut().filter(|(gid, _)| gid == id) {
@@ -283,7 +278,7 @@ impl RuntimeHost for ServerRuntimeHost {
                 grouped.push((id.clone(), vec![ev.clone()]));
             }
         }
-        Box::pin(async move { self.ctx.service.session.upsert_events_batch(&grouped).await.map_err(|e| e.to_string()) })
+        Box::pin(async move { self.ctx.service.session.upsert_events_batch(&grouped).await.map_err(RuntimeError::store) })
     }
 
     fn reopen_interrupt_session<'a>(
@@ -293,7 +288,7 @@ impl RuntimeHost for ServerRuntimeHost {
         drafting: bool,
         at: Millis,
         summary: &'a str,
-    ) -> RuntimeBoxFuture<'a, std::result::Result<Option<String>, String>> {
+    ) -> RuntimeBoxFuture<'a, Result<Option<String>>> {
         let service = self.ctx.service.clone();
         Box::pin(async move {
             if let Some(children) = &mut session.subagents {
@@ -332,8 +327,7 @@ impl RuntimeHost for ServerRuntimeHost {
                         Ok((session, recovery.map(|(run_id, _)| run_id)))
                     })
                 })
-                .await
-                .map_err(|e| e.to_string())?;
+                .await?;
             Ok(run)
         })
     }
@@ -344,7 +338,7 @@ impl RuntimeHost for ServerRuntimeHost {
         extra: SessionExtra,
         at: Millis,
         tx_hook: Option<Box<dyn AtomicTxHook>>,
-    ) -> RuntimeBoxFuture<'a, std::result::Result<SliceMask, String>> {
+    ) -> RuntimeBoxFuture<'a, Result<SliceMask>> {
         let service = self.ctx.service.clone();
         Box::pin(async move {
             let sid = session.id.clone();
@@ -359,22 +353,17 @@ impl RuntimeHost for ServerRuntimeHost {
                         let mut dirty = SliceMask::BOARD | SliceMask::SESSIONS | SliceMask::INBOX | SliceMask::FARM;
                         if let Some(hook) = tx_hook {
                             let session_tx = ServerSessionTx { service, tx };
-                            dirty |= hook.apply(&session_tx, at).await.map_err(DbError::custom)?;
+                            dirty |= hook.apply(&session_tx, at).await.map_err(|e| DbError::custom(e.to_string()))?;
                         }
                         Ok::<_, DbError>(dirty)
                     }
                 })
                 .await
-                .map_err(|e| e.to_string())
+                .map_err(RuntimeError::store)
         })
     }
 
-    fn tx_live_turn<'a>(
-        &'a self,
-        session: Session,
-        at: Millis,
-        on_live_turn: Option<Box<dyn AtomicTxHook>>,
-    ) -> RuntimeBoxFuture<'a, std::result::Result<SliceMask, String>> {
+    fn tx_live_turn<'a>(&'a self, session: Session, at: Millis, on_live_turn: Option<Box<dyn AtomicTxHook>>) -> RuntimeBoxFuture<'a, Result<SliceMask>> {
         let service = self.ctx.service.clone();
         Box::pin(async move {
             service
@@ -387,17 +376,17 @@ impl RuntimeHost for ServerRuntimeHost {
                         let mut dirty = SliceMask::SESSIONS;
                         if let Some(hook) = on_live_turn {
                             let session_tx = ServerSessionTx { service, tx };
-                            dirty |= hook.apply(&session_tx, at).await.map_err(DbError::custom)?;
+                            dirty |= hook.apply(&session_tx, at).await.map_err(|e| DbError::custom(e.to_string()))?;
                         }
                         Ok::<_, DbError>(dirty)
                     }
                 })
                 .await
-                .map_err(|e| e.to_string())
+                .map_err(RuntimeError::store)
         })
     }
 
-    fn tx_put_session<'a>(&'a self, session: Session, dirty: SliceMask) -> RuntimeBoxFuture<'a, std::result::Result<SliceMask, String>> {
+    fn tx_put_session<'a>(&'a self, session: Session, dirty: SliceMask) -> RuntimeBoxFuture<'a, Result<SliceMask>> {
         let service = self.ctx.service.clone();
         Box::pin(async move {
             service
@@ -410,11 +399,11 @@ impl RuntimeHost for ServerRuntimeHost {
                     }
                 })
                 .await
-                .map_err(|e| e.to_string())
+                .map_err(RuntimeError::store)
         })
     }
 
-    fn tx_dismiss_session<'a>(&'a self, session: Session, dirty: SliceMask) -> RuntimeBoxFuture<'a, std::result::Result<SliceMask, String>> {
+    fn tx_dismiss_session<'a>(&'a self, session: Session, dirty: SliceMask) -> RuntimeBoxFuture<'a, Result<SliceMask>> {
         let service = self.ctx.service.clone();
         Box::pin(async move {
             service
@@ -429,7 +418,7 @@ impl RuntimeHost for ServerRuntimeHost {
                     }
                 })
                 .await
-                .map_err(|e| e.to_string())
+                .map_err(RuntimeError::store)
         })
     }
 
@@ -440,7 +429,7 @@ impl RuntimeHost for ServerRuntimeHost {
         brief: Option<String>,
         spent: Option<Spent>,
         dirty: SliceMask,
-    ) -> RuntimeBoxFuture<'a, std::result::Result<(Option<Session>, SliceMask), String>> {
+    ) -> RuntimeBoxFuture<'a, Result<(Option<Session>, SliceMask)>> {
         let service = self.ctx.service.clone();
         Box::pin(async move {
             service
@@ -464,7 +453,7 @@ impl RuntimeHost for ServerRuntimeHost {
                     }
                 })
                 .await
-                .map_err(|e| e.to_string())
+                .map_err(RuntimeError::store)
         })
     }
 
@@ -475,7 +464,7 @@ impl RuntimeHost for ServerRuntimeHost {
         run: String,
         root: String,
         summary: SessionSubagents,
-    ) -> RuntimeBoxFuture<'a, std::result::Result<bool, String>> {
+    ) -> RuntimeBoxFuture<'a, Result<bool>> {
         let service = self.ctx.service.clone();
         Box::pin(async move {
             durable
@@ -503,15 +492,11 @@ impl RuntimeHost for ServerRuntimeHost {
                     })
                 })
                 .await
-                .map_err(|e| e.to_string())
+                .map_err(RuntimeError::from)
         })
     }
 
-    fn tx_reconcile_subagents<'a>(
-        &'a self,
-        durable: &'a v_agent::durable::Store,
-        summary: SessionSubagents,
-    ) -> RuntimeBoxFuture<'a, std::result::Result<(), String>> {
+    fn tx_reconcile_subagents<'a>(&'a self, durable: &'a v_agent::durable::Store, summary: SessionSubagents) -> RuntimeBoxFuture<'a, Result<()>> {
         let service = self.ctx.service.clone();
         Box::pin(async move {
             durable
@@ -524,16 +509,11 @@ impl RuntimeHost for ServerRuntimeHost {
                     })
                 })
                 .await
-                .map_err(|e| e.to_string())
+                .map_err(RuntimeError::from)
         })
     }
 
-    fn tx_append_run_heard<'a>(
-        &'a self,
-        durable: &'a v_agent::durable::Store,
-        run_id: String,
-        message_ids: Vec<String>,
-    ) -> RuntimeBoxFuture<'a, std::result::Result<(), String>> {
+    fn tx_append_run_heard<'a>(&'a self, durable: &'a v_agent::durable::Store, run_id: String, message_ids: Vec<String>) -> RuntimeBoxFuture<'a, Result<()>> {
         let service = self.ctx.service.clone();
         Box::pin(async move {
             durable
@@ -559,7 +539,7 @@ impl RuntimeHost for ServerRuntimeHost {
                     })
                 })
                 .await
-                .map_err(|e| e.to_string())
+                .map_err(RuntimeError::from)
         })
     }
 
@@ -569,7 +549,7 @@ impl RuntimeHost for ServerRuntimeHost {
         session_id: String,
         run: Run,
         extra: SessionExtra,
-    ) -> RuntimeBoxFuture<'a, std::result::Result<SessionExtra, String>> {
+    ) -> RuntimeBoxFuture<'a, Result<SessionExtra>> {
         let service = self.ctx.service.clone();
         Box::pin(async move {
             durable
@@ -590,7 +570,7 @@ impl RuntimeHost for ServerRuntimeHost {
                     })
                 })
                 .await
-                .map_err(|e| e.to_string())
+                .map_err(RuntimeError::from)
         })
     }
 
@@ -605,7 +585,7 @@ impl RuntimeHost for ServerRuntimeHost {
         summary: String,
         spent: Option<Spent>,
         extra: SessionExtra,
-    ) -> RuntimeBoxFuture<'a, std::result::Result<SessionExtra, String>> {
+    ) -> RuntimeBoxFuture<'a, Result<SessionExtra>> {
         let service = self.ctx.service.clone();
         Box::pin(async move {
             durable
@@ -635,15 +615,11 @@ impl RuntimeHost for ServerRuntimeHost {
                     })
                 })
                 .await
-                .map_err(|e| e.to_string())
+                .map_err(RuntimeError::from)
         })
     }
 
-    fn tx_finish_turn<'a>(
-        &'a self,
-        durable: &'a v_agent::durable::Store,
-        commit: FinishTurnCommit,
-    ) -> RuntimeBoxFuture<'a, std::result::Result<Option<Session>, String>> {
+    fn tx_finish_turn<'a>(&'a self, durable: &'a v_agent::durable::Store, commit: FinishTurnCommit) -> RuntimeBoxFuture<'a, Result<Option<Session>>> {
         let service = self.ctx.service.clone();
         let now_ms = self.ctx.now();
         Box::pin(async move {
@@ -702,7 +678,7 @@ impl RuntimeHost for ServerRuntimeHost {
                             }
                             if let Some(hook) = hook {
                                 let session_tx = ServerSessionTx { service: &service, tx: db_tx };
-                                let _ = hook.apply(&session_tx, at).await.map_err(v_agent::durable::Error::Invalid)?;
+                                let _ = hook.apply(&session_tx, at).await.map_err(|e| v_agent::durable::Error::Invalid(e.to_string()))?;
                             }
                             let Some(mut stored) = service.session.get_in_tx(db_tx, &session_id).await.map_err(DbError::into_durable_error)? else {
                                 return Ok((None, false));
@@ -724,8 +700,7 @@ impl RuntimeHost for ServerRuntimeHost {
                         })
                     },
                 )
-                .await
-                .map_err(|e| e.to_string())?;
+                .await?;
             Ok(updated)
         })
     }

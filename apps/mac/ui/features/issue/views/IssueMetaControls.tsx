@@ -24,7 +24,7 @@ import { CountPill } from "../../../design/Tag";
 import { Bubble } from "../../../design/Tip";
 import { mix } from "../../../design/tone";
 import { useBoardSlice } from "../../../infra/frame";
-import { ready, useAgents, useRuntimes, useSettings } from "../../../infra/query";
+import { ready, useAgents, useAgentsMap, useRuntimes, useSettings } from "../../../infra/query";
 import { decodeActorRef, encodeActorRef, type GroupBy } from "../model/display";
 import { childIssuesOf, eligibleBlockerOptions, eligibleParentOptions, eligibleRelationOptions, isSelfOwner, normalizeTagList } from "../model/meta";
 import { AgentFaceOf, NoFaceMark, PriorityMark, StatusMark } from "./Marks";
@@ -341,13 +341,12 @@ export function BlockedByPicker(props: {
       });
     return [...eligible, ...extra];
   });
-  const selectedIssues = computed(() => {
-    const byId = new Map<string, Issue>(props.allIssues.map((item) => [item.id, item]));
-    return props.blockedBy.flatMap((id) => {
-      const found = byId.get(id);
+  const selectedIssues = computed(() =>
+    props.blockedBy.flatMap((id) => {
+      const found = props.allIssues.find((item) => item.id === id);
       return found ? [found] : [];
-    });
-  });
+    }),
+  );
   return (
     <If
       when={props.disabled === true}
@@ -440,13 +439,12 @@ export function RelationsPicker(props: {
   const kindOptions = computed(() => IssueRelationKindValues.map((k) => ({ value: k, label: t(`web.issue.relations.${k}`) })));
   const options = computed(() => eligibleRelationOptions(props.issueId, props.allIssues));
   const selectedForKind = computed(() => props.relations.filter((r) => r.kind === activeKind()).map((r) => r.issue));
-  const resolvedAll = computed(() => {
-    const byId = new Map<string, Issue>(props.allIssues.map((item) => [item.id, item]));
-    return props.relations.flatMap((relation) => {
-      const found = byId.get(relation.issue);
+  const resolvedAll = computed(() =>
+    props.relations.flatMap((relation) => {
+      const found = props.allIssues.find((item) => item.id === relation.issue);
       return found ? [{ relation, issue: found }] : [];
-    });
-  });
+    }),
+  );
   const setForKind = (ids: string[]) => {
     const kind = activeKind();
     const otherKinds = props.relations.filter((r) => r.kind !== kind);
@@ -725,12 +723,11 @@ export function OwnerPicker(props: {
   onChange: (owner: ActorRef | undefined) => void;
 }) {
   const ownerLabel = useOwnerLabel();
-  const agents = useAgents();
+  const agentById = useAgentsMap();
   const runtimes = useRuntimes();
   const testid = () => props.testid ?? "issue-owner-picker";
   const showLeadingMark = () => props.showLeadingMark ?? props.quiet === false;
   const encodedValue = computed(() => (isSelfOwner(props.owner) ? "user:self" : encodeActorRef(props.owner)));
-  const agentById = computed(() => new Map(ready(agents, []).map((a) => [a.id, a])));
   const selectedAgent = computed(() => (props.owner?.kind === "agent" ? agentById().get(props.owner.id) : undefined));
   const runtimeOf = (id: string) => runtimeName(ready(runtimes, []), id);
 

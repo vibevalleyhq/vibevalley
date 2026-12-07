@@ -5,12 +5,12 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use gpui::{AppContext as _, Context, Window};
-use v_core::git::{Branch, Commit, LineChanges, Repo, Status, Worktree};
+use v_core::git::{Branch, Commit, GitError, LineChanges, Repo, Status, Worktree};
 use v_vfs::{FsChange, Watcher};
 use vibevalley_workspace::ProjectId;
 
 use crate::hosted::frames;
-use crate::panes::PaneEntity;
+use crate::shell::pane_entity::PaneEntity;
 
 use super::super::{GitSummary, Shell};
 use super::SidebarTopics;
@@ -18,6 +18,7 @@ use super::SidebarTopics;
 type GitSnapshot = (
     Repo,
     Status,
+    HashMap<PathBuf, &'static str>,
     Vec<Branch>,
     Vec<Worktree>,
     HashMap<PathBuf, frames::WorktreeActivity>,
@@ -34,13 +35,25 @@ impl Shell {
         Self::bg_tokio(
             cx,
             async move {
-                let mut out = Vec::with_capacity(roots.len());
+                const MAX_SUMMARY_CONCURRENCY: usize = 4;
+                let sem = Arc::new(tokio::sync::Semaphore::new(MAX_SUMMARY_CONCURRENCY));
+                let mut set = tokio::task::JoinSet::new();
                 for (id, root) in roots {
-                    let Ok(Some(repo)) = Repo::discover(&root).await else { continue };
-                    let (status, worktrees) = tokio::join!(repo.status(), repo.worktrees());
-                    let branch = status.ok().and_then(|s| s.branch);
-                    let worktrees = worktrees.unwrap_or_default();
-                    out.push((id, GitSummary { branch, worktrees }));
+                    let sem = Arc::clone(&sem);
+                    set.spawn(async move {
+                        let _permit = sem.acquire_owned().await.ok();
+                        let Ok(Some(repo)) = Repo::discover(&root).await else { return None };
+                        let (status, worktrees) = tokio::join!(repo.status(), repo.worktrees());
+                        let branch = status.ok().and_then(|s| s.branch);
+                        let worktrees = worktrees.unwrap_or_default();
+                        Some((id, GitSummary { branch, worktrees }))
+                    });
+                }
+                let mut out = Vec::new();
+                while let Some(joined) = set.join_next().await {
+                    if let Ok(Some(entry)) = joined {
+                        out.push(entry);
+                    }
                 }
                 out
             },
@@ -66,12 +79,12 @@ impl Shell {
         Self::bg_tokio(
             cx,
             async move {
-                let Some(repo) = Repo::discover(&root).await.map_err(|e| e.to_string())? else {
-                    return Ok::<Option<GitSnapshot>, String>(None);
+                let Some(repo) = Repo::discover(&root).await? else {
+                    return Ok::<Option<GitSnapshot>, GitError>(None);
                 };
                 let (status_res, branches_res, worktrees_res, log_res, lines_res) =
                     tokio::join!(repo.status(), repo.branches(), repo.worktrees(), repo.log(None, 0, 50), repo.line_changes());
-                let status = status_res.map_err(|e| e.to_string())?;
+                let status = status_res?;
                 let branches = branches_res.unwrap_or_default();
                 let worktrees = worktrees_res.unwrap_or_default();
                 let log = log_res.unwrap_or_default();
@@ -129,7 +142,8 @@ impl Shell {
                         }
                     }
                 }
-                Ok(Some((repo, status, branches, worktrees, worktree_activity, log, lines)))
+                let tones = frames::path_tones(repo.root(), &status);
+                Ok(Some((repo, status, tones, branches, worktrees, worktree_activity, log, lines)))
             },
             move |s, result, cx| {
                 let Some(pv) = s.workspace.projects.get_mut(&id) else { return };
@@ -138,9 +152,16 @@ impl Shell {
                 }
                 pv.git_busy = false;
                 match result {
-                    Ok(Some((repo, status, branches, worktrees, worktree_activity, log, lines))) => {
-                        pv.tones = frames::path_tones(repo.root(), &status);
+                    Ok(Some((repo, status, tones, branches, worktrees, worktree_activity, log, lines))) => {
+                        pv.tones = tones;
                         pv.repo_root = Some(repo.root().to_path_buf());
+                        s.workspace.git_summaries.insert(
+                            id,
+                            GitSummary {
+                                branch: status.branch.clone(),
+                                worktrees: worktrees.clone(),
+                            },
+                        );
                         pv.status = Some(status);
                         pv.branches = branches;
                         pv.worktrees = worktrees;
@@ -153,7 +174,7 @@ impl Shell {
                         pv.status = None;
                         pv.git_error = Some("This project is not a git repository.".into());
                     }
-                    Err(e) => pv.git_error = Some(e),
+                    Err(e) => pv.git_error = Some(e.to_string()),
                 }
                 s.push_sidebar(cx);
                 s.reload_diffs(id, cx);
@@ -244,13 +265,13 @@ impl Shell {
         Self::bg_tokio(
             cx,
             async move {
-                let Some(repo) = Repo::discover(&root).await.map_err(|e| e.to_string())? else {
-                    return Err::<i64, String>("not a git repository".into());
+                let Some(repo) = Repo::discover(&root).await? else {
+                    return Err::<i64, GitError>(GitError::NotARepo(root));
                 };
                 if pull {
-                    repo.pull().await.map_err(|e| e.to_string())?;
+                    repo.pull().await?;
                 } else {
-                    repo.fetch().await.map_err(|e| e.to_string())?;
+                    repo.fetch().await?;
                 }
                 let now_ms = v_core::time::now_ms();
                 Ok(now_ms)
@@ -264,7 +285,7 @@ impl Shell {
                             pv.git_error = None;
                         }
                         Err(err) => {
-                            pv.git_error = Some(err);
+                            pv.git_error = Some(err.to_string());
                         }
                     }
                 }
@@ -307,16 +328,16 @@ impl Shell {
             let result = v_core::rt::current_or_global_handle()
                 .spawn(async move {
                     if let Some(parent) = target_dir.parent() {
-                        v_core::fs::create_dir_all(parent).await.map_err(|e| e.to_string())?;
+                        v_core::fs::create_dir_all(parent).await.map_err(|e| GitError::Io(e.to_string()))?;
                     }
-                    let Some(repo) = Repo::discover(&main_root).await.map_err(|e| e.to_string())? else {
-                        return Err("not a git repository".into());
+                    let Some(repo) = Repo::discover(&main_root).await? else {
+                        return Err(GitError::NotARepo(main_root));
                     };
-                    let created = repo.worktree_add(&target_dir, &branch, None).await.map_err(|e| e.to_string())?;
-                    Ok::<PathBuf, String>(created.root().to_path_buf())
+                    let created = repo.worktree_add(&target_dir, &branch, None).await?;
+                    Ok::<PathBuf, GitError>(created.root().to_path_buf())
                 })
                 .await
-                .unwrap_or_else(|e| Err(e.to_string()));
+                .unwrap_or_else(|e| Err(GitError::Io(e.to_string())));
             let _ = cx.update_window(window_handle, |_, window, cx| {
                 let _ = this.update(cx, |s, cx| match result {
                     Ok(new_path) => {
@@ -329,7 +350,7 @@ impl Shell {
                     Err(e) => {
                         if let Some(pv) = s.workspace.projects.get_mut(&active_id) {
                             pv.git_busy = false;
-                            pv.git_error = Some(e);
+                            pv.git_error = Some(e.to_string());
                         }
                         s.push_sidebar(cx);
                     }
@@ -370,16 +391,16 @@ impl Shell {
         Self::bg_tokio(
             cx,
             async move {
-                let Some(repo) = Repo::discover(&main_root).await.map_err(|e| e.to_string())? else {
-                    return Err::<(), String>("not a git repository".into());
+                let Some(repo) = Repo::discover(&main_root).await? else {
+                    return Err::<(), GitError>(GitError::NotARepo(main_root));
                 };
-                repo.worktree_remove(&path, force).await.map_err(|e| e.to_string())
+                repo.worktree_remove(&path, force).await
             },
             move |s, result, cx| {
                 if let Err(e) = result {
                     if let Some(pv) = s.workspace.projects.get_mut(&target_id) {
                         pv.git_busy = false;
-                        pv.git_error = Some(e);
+                        pv.git_error = Some(e.to_string());
                     }
                     s.push_sidebar(cx);
                     return;
@@ -404,14 +425,14 @@ impl Shell {
         Self::bg_tokio(
             cx,
             async move {
-                let repo = Repo::discover(&root).await.map_err(|e| e.to_string())?.ok_or("not a repository")?;
-                op(repo).await.map_err(|e| e.to_string())
+                let repo = Repo::discover(&root).await?.ok_or(GitError::NotARepo(root))?;
+                op(repo).await
             },
             move |s, result, cx| {
                 if let Err(e) = result
                     && let Some(pv) = s.workspace.projects.get_mut(&id)
                 {
-                    pv.git_error = Some(e);
+                    pv.git_error = Some(e.to_string());
                 }
                 s.refresh_git(id, cx);
             },

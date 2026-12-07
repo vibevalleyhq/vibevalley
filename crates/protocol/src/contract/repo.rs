@@ -174,6 +174,9 @@ crate::wire_types! {
         #[serde(default)]
         pub external: bool,
         pub last: Option<i64>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(feature = "ts-gen", ts(optional))]
+        pub branch: Option<String>,
         pub max_sessions: i64,
         pub pull_request: PullRequestCapability,
         #[serde(default)]

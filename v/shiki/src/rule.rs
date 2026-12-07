@@ -151,7 +151,9 @@ pub fn replace_name_captures(template: &str, capture_source: &str, captures: &[O
                 continue;
             }
         }
-        let ch = template[i..].chars().next().unwrap();
+        let Some(ch) = template[i..].chars().next() else {
+            break;
+        };
         out.push(ch);
         i += ch.len_utf8();
     }
@@ -258,7 +260,9 @@ impl RegExpSource {
                     continue;
                 }
             }
-            let ch = self.source[i..].chars().next().unwrap();
+            let Some(ch) = self.source[i..].chars().next() else {
+                break;
+            };
             out.push(ch);
             i += ch.len_utf8();
         }
@@ -306,13 +310,17 @@ fn rewrite_z_and_detect_anchors(raw: &str) -> (String, bool) {
                     continue;
                 }
                 _ => {
-                    let ch = raw[pos + 1..].chars().next().unwrap();
+                    let Some(ch) = raw[pos + 1..].chars().next() else {
+                        break;
+                    };
                     pos += 1 + ch.len_utf8();
                     continue;
                 }
             }
         }
-        let ch = raw[pos..].chars().next().unwrap();
+        let Some(ch) = raw[pos..].chars().next() else {
+            break;
+        };
         pos += ch.len_utf8();
     }
 
@@ -332,11 +340,15 @@ fn detect_anchors(source: &str) -> bool {
             if matches!(bytes[pos + 1], b'A' | b'G') {
                 return true;
             }
-            let ch = source[pos + 1..].chars().next().unwrap();
+            let Some(ch) = source[pos + 1..].chars().next() else {
+                break;
+            };
             pos += 1 + ch.len_utf8();
             continue;
         }
-        let ch = source[pos..].chars().next().unwrap();
+        let Some(ch) = source[pos..].chars().next() else {
+            break;
+        };
         pos += ch.len_utf8();
     }
     false
@@ -387,7 +399,9 @@ fn build_anchor_cache(source: &str) -> AnchorCache {
                     continue;
                 }
                 _ => {
-                    let ch = source[pos + 1..].chars().next().unwrap();
+                    let Some(ch) = source[pos + 1..].chars().next() else {
+                        break;
+                    };
                     for buf in [&mut a0_g0, &mut a0_g1, &mut a1_g0, &mut a1_g1] {
                         buf.push('\\');
                         buf.push(ch);
@@ -397,7 +411,9 @@ fn build_anchor_cache(source: &str) -> AnchorCache {
                 }
             }
         }
-        let ch = source[pos..].chars().next().unwrap();
+        let Some(ch) = source[pos..].chars().next() else {
+            break;
+        };
         for buf in [&mut a0_g0, &mut a0_g1, &mut a1_g0, &mut a1_g1] {
             buf.push(ch);
         }

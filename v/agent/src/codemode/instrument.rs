@@ -5,6 +5,8 @@ use oxc_parser::Parser;
 use oxc_span::{GetSpan, SourceType};
 use std::collections::BTreeMap;
 
+use super::CodeModeError;
+
 pub struct Guards {
     pub tick: String,
     pub string: String,
@@ -117,7 +119,7 @@ impl<'a> Visit<'a> for Instrument<'_> {
     }
 }
 
-pub fn compile(source: &str, guards: &Guards, max_vars: usize) -> Result<String, String> {
+pub fn compile(source: &str, guards: &Guards, max_vars: usize) -> Result<String, CodeModeError> {
     let allocator = Allocator::default();
     let wrapped;
     let result = Parser::new(&allocator, source, SourceType::script()).parse();
@@ -127,7 +129,7 @@ pub fn compile(source: &str, guards: &Guards, max_vars: usize) -> Result<String,
         wrapped = format!("(function(){{\n{source}\n}})()");
         let body = Parser::new(&allocator, &wrapped, SourceType::script()).parse();
         if !body.diagnostics.is_empty() {
-            return Err(format!("script syntax: {}", body.diagnostics[0]));
+            return Err(CodeModeError::Syntax(body.diagnostics[0].to_string()));
         }
         (wrapped.as_str(), body.program)
     };
@@ -138,7 +140,10 @@ pub fn compile(source: &str, guards: &Guards, max_vars: usize) -> Result<String,
     };
     visitor.visit_program(&ast);
     if visitor.vars > max_vars {
-        return Err(format!("script quota exceeded: variable limit {max_vars} exceeded ({} declared)", visitor.vars));
+        return Err(CodeModeError::VariableQuota {
+            max_vars,
+            declared: visitor.vars,
+        });
     }
     let mut out = String::with_capacity(source.len());
     let mut last = 0;

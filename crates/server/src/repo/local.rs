@@ -954,10 +954,19 @@ async fn list_folders(root: &Path, pending: &HashSet<String>) -> Vec<RepoFolder>
 }
 
 async fn summary_of(p: RepoFolder, max_sessions: i64, pull_request: PullRequestCapability) -> RepoSummary {
-    let last = if p.git {
-        seconds_of(&git_quiet(&p.path, &["log", "--all", "-1", "--format=%at"]).await)
+    let (last, branch) = if p.git {
+        let (log_out, head_out) = tokio::join!(
+            git_quiet(&p.path, &["log", "--all", "-1", "--format=%at"]),
+            git_quiet(&p.path, &["symbolic-ref", "--short", "HEAD"]),
+        );
+        let mut branch = Some(head_out.trim().to_owned()).filter(|s| !s.is_empty());
+        if branch.is_none() {
+            let short_rev = git_quiet(&p.path, &["rev-parse", "--short", "HEAD"]).await;
+            branch = Some(short_rev.trim().to_owned()).filter(|s| !s.is_empty());
+        }
+        (seconds_of(&log_out), branch)
     } else {
-        0
+        (0, None)
     };
     RepoSummary {
         name: p.name,
@@ -965,6 +974,7 @@ async fn summary_of(p: RepoFolder, max_sessions: i64, pull_request: PullRequestC
         git: p.git,
         external: p.external,
         last: (last > 0).then_some(last),
+        branch,
         max_sessions,
         pull_request,
         health: None,

@@ -4,14 +4,15 @@ import { z } from "zod";
 
 import { t } from "@vibevalley/i18n";
 import type { HostPaletteFrame, HostPaletteItem, Note as NoteData, Session as SessionData } from "@vibevalley/protocol";
-import { isIconName } from "@vibevalley/protocol/ui";
+import { isIconName } from "@vibevalley/ui";
 
 import { Icon } from "../design/Icon";
 import type { IconName } from "../design/icons";
 import { SkeletonLines, useDelayedBusy } from "../design/Skeleton";
 import { mix, tone } from "../design/tone";
-import { act, frame, sliceFrame } from "../infra/bridge";
-import { endpointQuery, ready, useQuery } from "../infra/query";
+import { act } from "../infra/bridge";
+import { useBoardSlice, usePaletteFrame, useSessionsSlice } from "../infra/frame";
+import { notesListQuery, ready, sessionsListQuery, useQuery } from "../infra/query";
 import { defineStored } from "../infra/state/stored";
 import { startEllipsis } from "./chrome";
 import {
@@ -74,9 +75,9 @@ function KeyCap(props: { label: string; surface?: "tile" | "surface"; active?: b
 }
 
 export function Palette() {
-  const f = frame("palette");
-  const board = sliceFrame("board");
-  const sessionsSlice = sliceFrame("sessions");
+  const f = usePaletteFrame();
+  const board = useBoardSlice();
+  const sessionsSlice = useSessionsSlice();
   const mode = (): PaletteMode => f()?.mode ?? "commands";
 
   const localQuery = signal("");
@@ -92,8 +93,8 @@ export function Palette() {
     prevMode = curMode;
   });
   const entitiesEnabled = () => mode() === "commands" && host.available();
-  const notesQuery = useQuery(() => endpointQuery("note.list")({}), { enabled: entitiesEnabled });
-  const sessionsQuery = useQuery(() => endpointQuery("session.list")({}), { enabled: entitiesEnabled });
+  const notesQuery = useQuery(() => notesListQuery({}), { enabled: entitiesEnabled });
+  const sessionsQuery = useQuery(() => sessionsListQuery({}), { enabled: entitiesEnabled });
   const emptyNotes: readonly NoteData[] = [];
   const emptySessions: readonly SessionData[] = [];
   const notes = () => ready(notesQuery, emptyNotes);

@@ -1,0 +1,31 @@
+[package]
+name = "v-gpui"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Domain-agnostic GPUI UI kit and encapsulated desktop components (terminal, diff, file viewer, Metal whiteboard, Dolly studio)"
+
+[dependencies]
+base64 = { workspace = true }
+gpui = { workspace = true }
+image = { workspace = true }
+nsh-core = { workspace = true }
+nsh-engine = { workspace = true }
+nsh-platform-gpui = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+smallvec = { workspace = true }
+tokio = { workspace = true }
+tracing = { workspace = true }
+unicode-segmentation = { workspace = true }
+unicode-width = { workspace = true }
+v-component = { workspace = true }
+v-core = { workspace = true }
+v-dolly = { workspace = true }
+v-gfx = { workspace = true }
+v-term = { workspace = true }
+v-vfs = { workspace = true }
+v-whiteboard = { workspace = true }
+
+[dev-dependencies]
+tempfile = { workspace = true }

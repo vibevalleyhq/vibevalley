@@ -281,13 +281,11 @@ impl<R: FromSqlRow> TableQuery<R> {
         if self.deferred_err.is_none() && sub.deferred_err.is_some() {
             self.deferred_err = sub.deferred_err;
         }
-        if !sub.wheres.is_empty() {
-            let inner = if sub.wheres.len() == 1 {
-                sub.wheres.into_iter().next().unwrap()
-            } else {
-                WhereClause::And(sub.wheres)
-            };
-            self.wheres.push(WhereClause::Not(Box::new(inner)));
+        let mut wheres = sub.wheres;
+        if let Some(first) = (wheres.len() == 1).then(|| wheres.pop()).flatten() {
+            self.wheres.push(WhereClause::Not(Box::new(first)));
+        } else if !wheres.is_empty() {
+            self.wheres.push(WhereClause::Not(Box::new(WhereClause::And(wheres))));
         }
         self
     }

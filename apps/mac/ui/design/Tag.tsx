@@ -1,14 +1,16 @@
 import { Text, View } from "nsh";
 
+import { type TagTone, type ThemeTone } from "@vibevalley/ui/components";
+
 import { Icon } from "./Icon";
 import type { IconName } from "./icons";
 import { mix } from "./tone";
 
 /** What a tag says by its colour: done/new (ok), failed (bad), sent/stopped (wait), in-flight/active (info), or quiet (neutral). */
-export type TagTone = "ok" | "bad" | "wait" | "info" | "neutral";
+export type { TagTone };
 
 // Whole class names, so nsh's Tailwind reads every surface and text token cleanly in both themes.
-const tagTones: Record<TagTone, { bgClass: string; bgStyle?: () => string; textClass: string; iconTone: string }> = {
+const tagTones: Record<TagTone, { bgClass: string; bgStyle?: () => string; textClass: string; iconTone: ThemeTone }> = {
   ok: { bgClass: "bg-ok-soft", textClass: "text-ok-ink", iconTone: "ok-ink" },
   bad: { bgClass: "bg-bad-soft", textClass: "text-berry", iconTone: "berry" },
   wait: { bgClass: "bg-warn-soft", textClass: "text-warn-ink", iconTone: "warn-ink" },

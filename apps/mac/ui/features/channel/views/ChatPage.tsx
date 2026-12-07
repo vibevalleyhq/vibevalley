@@ -1,4 +1,4 @@
-import { Clipboard, computed, effect, keymap, signal, Text, untracked, View, windowSize } from "nsh";
+import { Clipboard, computed, effect, keymap, signal, Text, untracked, View } from "nsh";
 
 import { t } from "@vibevalley/i18n";
 import { type Channel, isHumanParticipant } from "@vibevalley/protocol";
@@ -16,6 +16,7 @@ import { toast } from "../../../design/toasts";
 import { useActive } from "../../../infra/base/activity";
 import { Keyed } from "../../../infra/base/dom";
 import { workbenchClock } from "../../../infra/base/format";
+import { useMinWidth, useViewport } from "../../../infra/base/viewport";
 import { followed } from "../../../infra/channelFollow";
 import { channelOf } from "../../../infra/channelMeta";
 import { useLiveVoice } from "../../../infra/liveVoice";
@@ -36,11 +37,6 @@ import { ChannelSettingsDialog, NewChannelDialog } from "./Dialogs";
 import { MessageList } from "./MessageList";
 import { ChannelIssues, Crons } from "./Tabs";
 
-/** Tailwind's md (48rem), lg (64rem), and 3-pane comfort threshold (1520px). */
-const md = () => windowSize().width >= 768;
-const lg = () => windowSize().width >= 1024;
-const wide3 = () => windowSize().width >= 1520;
-
 /** /chat is the general; /chat/<id> a channel, or a thread shown beside its channel. */
 export function ChatPage() {
   return <Chat />;
@@ -48,6 +44,9 @@ export function ChatPage() {
 
 function Chat() {
   useVdpNode({ testId: "chat-page", role: "region" });
+  const md = useMinWidth(768);
+  const lg = useMinWidth(1024);
+  const wide3 = useMinWidth(1520);
   const router = useRouter();
   const id = () => decodeURIComponent((router.path().split("?")[0] ?? "").replace(/^\/chat\/?/u, "")) || undefined;
   const chat = useMarkedChat();
@@ -217,8 +216,10 @@ function ChannelMain(props: { channel: Channel | undefined; point: number | unde
       handle.close();
     };
   });
+  const md = useMinWidth(768);
+  const vp = useViewport();
   const mainWidth = signal(0);
-  const wideHead = computed(() => isWideChannelHead(windowSize().width, mainWidth(), search() !== undefined));
+  const wideHead = computed(() => isWideChannelHead(vp().width, mainWidth(), search() !== undefined));
   const tabItems = createMemo(() =>
     (props.channel?.type === "direct" ? tabs.filter((entry) => entry.tab === "chat") : tabs).map((e) => ({
       value: e.tab,

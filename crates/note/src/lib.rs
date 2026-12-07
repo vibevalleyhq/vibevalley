@@ -30,22 +30,23 @@ pub mod store_types;
 pub mod unfurl;
 
 pub use annotation::{
-    DocAnnotationEntry, collect_doc_annotations, delete_annotation_in_list, delete_doc_block_annotation, delete_media_doc_annotation, doc_annotation_summary,
-    extract_annotation_links, extract_media_doc_annotations, find_first_base_embed, mutate_doc_annotation_by_id, normalize_annotation, normalize_point,
-    normalize_rect, summarize_annotations, upsert_annotation_in_list, upsert_doc_block_annotation, upsert_media_doc_annotation,
+    AnnotationError, DocAnnotationEntry, collect_doc_annotations, delete_annotation_in_list, delete_doc_block_annotation, delete_media_doc_annotation,
+    doc_annotation_summary, extract_annotation_links, extract_media_doc_annotations, find_first_base_embed, mutate_doc_annotation_by_id, normalize_annotation,
+    normalize_point, normalize_rect, summarize_annotations, upsert_annotation_in_list, upsert_doc_block_annotation, upsert_media_doc_annotation,
 };
 pub use links::{dedup_links, extract_markdown_links, wikilink_segments};
 pub use manifest::{
-    MANIFEST_SCHEMA_VERSION, NoteManifest, NoteTypeSpec, TITLE_MAX_LEN, all_type_specs, default_manifest, format_directory_summary, parse_manifest,
-    serialize_manifest, title_problem, type_spec, validate_manifest,
+    MANIFEST_SCHEMA_VERSION, ManifestError, NoteManifest, NoteTypeSpec, TITLE_MAX_LEN, all_type_specs, default_manifest, format_directory_summary,
+    parse_manifest, serialize_manifest, title_problem, type_spec, validate_manifest,
 };
 pub use media::{
-    MEDIA_FILE_PATH, MEDIA_SCHEMA_VERSION, MediaDocument, MediaDocumentItem, collect_media_annotations, extract_media_links, parse_media_document,
-    serialize_media_document,
+    MEDIA_FILE_PATH, MEDIA_SCHEMA_VERSION, MediaDocError, MediaDocument, MediaDocumentItem, collect_media_annotations, extract_media_links,
+    parse_media_document, serialize_media_document,
 };
 pub use path::{
-    ASSET_DIR, ASSET_FILE_MAX_BYTES, FILE_MAX_COUNT, MANIFEST_FILE, NotePathZone, PATH_MAX_LEN, STRUCTURE_DIR, STRUCTURE_FILE_MAX_BYTES,
-    apply_json_merge_patch, canonical_json, infer_encoding, infer_mime, is_text_mime, validate_deletable_path, validate_note_path, validate_prefix,
+    ASSET_DIR, ASSET_FILE_MAX_BYTES, FILE_MAX_COUNT, MANIFEST_FILE, NoteJsonError, NotePathError, NotePathZone, PATH_MAX_LEN, STRUCTURE_DIR,
+    STRUCTURE_FILE_MAX_BYTES, apply_json_merge_patch, canonical_json, infer_encoding, infer_mime, is_text_mime, validate_deletable_path, validate_note_path,
+    validate_prefix,
 };
 pub use preview::{extract_note_preview, preview_frame_asset, set_preview_frame_path, summary_from_note_preview};
 pub use starter::{StarterDirectory, StarterFile, starter_directory, starter_files_for_type};

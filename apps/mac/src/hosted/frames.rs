@@ -533,6 +533,7 @@ mod tests {
                     running_agent: None,
                     running_label: None,
                     attention: Some(false),
+                    session_id: None,
                 }]),
             })
             .collect();

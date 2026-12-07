@@ -20,8 +20,9 @@ import { useSaveSettings } from "../../infra/settings";
 
 function presetImageUrl(dir: string | undefined, preset: string): string | undefined {
   if (!dir) return undefined;
-  if (preset === "user") return ownerPortraitUrl(dir);
-  return roleAvatarUrl(dir, preset);
+  // Use pre-scaled 2x rail avatars (~4-12KB each) instead of 15x full 256x256 PNGs (~1.65MB total).
+  if (preset === "user") return ownerPortraitUrl(dir, 2);
+  return roleAvatarUrl(dir, preset, 2);
 }
 
 // Points: a tile's smallest and largest side and the gap between tiles; tiles grow to fill the row.
@@ -59,7 +60,9 @@ function ProfileForm(props: { status: SettingsStatus }) {
   const tagline = signal(untracked(saved).tagline);
   const avatarAttachmentId = signal(untracked(saved).avatarAttachmentId);
   const avatarPreset = signal(untracked(saved).avatarPreset);
-  const gridWidth = signal(0);
+  // Start with a realistic container width so initial `imageSide` lands in the final decode bucket
+  // and `onLayout` does not re-decode and re-upload all 15 preset PNGs on mount.
+  const gridWidth = signal(640);
   const error = signal<string | undefined>(undefined);
   const act = createAct((reason) => error.set(reason));
   const uploading = act.busy;

@@ -28,4 +28,5 @@ pub use dispatch::{
 pub use registry::{Route, RouteSource, ToolRegistry, Who, Words};
 pub use resource::{McpResourceContentWire, McpResourceTemplateWire, McpResourceWire, Resource, ResourceReadArgs, ResourceReader};
 pub(crate) use shared::execute_base_agent_column;
+pub use shared::{ToolCallError, ToolOutcome, ToolTextResult};
 pub use toolset::{Role, ToolAccess, access_of, allows, can_role, denied_message, toolset_of};

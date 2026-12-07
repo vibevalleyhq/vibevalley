@@ -5,7 +5,7 @@ use serde::{Deserialize, Serialize};
 
 use super::truncate::{DEFAULT_MAX_BYTES, truncate_bytes};
 use super::workspace::Workspace;
-use super::{ReplayPolicy, ToolContext, TypedTool, TypedToolOutput};
+use super::{ReplayPolicy, ToolContext, ToolError, TypedTool, TypedToolOutput};
 use v_oar::BoxFuture;
 
 const DEFAULT_MAX_RESULTS: usize = 500;
@@ -47,30 +47,35 @@ impl TypedTool for Find {
         ReplayPolicy::Safe
     }
 
-    fn execute<'a>(&'a self, args: Self::Args, ctx: &'a ToolContext) -> BoxFuture<'a, Result<TypedToolOutput<Self::Details>, String>> {
+    fn execute<'a>(&'a self, args: Self::Args, ctx: &'a ToolContext) -> BoxFuture<'a, Result<TypedToolOutput<Self::Details>, ToolError>> {
         Box::pin(async move {
             if ctx.cancel.is_cancelled() {
-                return Err("aborted by the user".into());
+                return Err(ToolError::Cancelled);
             }
             if args.pattern.trim().is_empty() {
-                return Err("pattern must not be empty".into());
+                return Err(ToolError::invalid_input("pattern must not be empty"));
             }
             let max_results = match args.max_results {
-                Some(0) => return Err("max_results must be at least 1".into()),
+                Some(0) => return Err(ToolError::invalid_input("max_results must be at least 1")),
                 Some(n) => n,
                 None => DEFAULT_MAX_RESULTS,
             };
-            let matcher = Glob::new(&args.pattern).map_err(|e| format!("invalid glob pattern: {e}"))?.compile_matcher();
+            let matcher = Glob::new(&args.pattern)
+                .map_err(|source| ToolError::Glob {
+                    context: "invalid glob pattern",
+                    source,
+                })?
+                .compile_matcher();
 
             let root = match args.path.as_deref() {
                 Some(p) => self.0.resolve_confined(p)?,
                 None => self.0.cwd.clone(),
             };
             if !root.exists() {
-                return Err(format!("{}: not found", root.display()));
+                return Err(ToolError::not_found(format!("{}: not found", root.display())));
             }
             if !root.is_dir() {
-                return Err(format!("{}: not a directory", root.display()));
+                return Err(ToolError::invalid_input(format!("{}: not a directory", root.display())));
             }
 
             let mut builder = WalkBuilder::new(&root);
@@ -92,7 +97,7 @@ impl TypedTool for Find {
 
             for entry in builder.build() {
                 if ctx.cancel.is_cancelled() {
-                    return Err("aborted by the user".into());
+                    return Err(ToolError::Cancelled);
                 }
                 let Ok(entry) = entry else { continue };
                 if !entry.file_type().is_some_and(|t| t.is_file()) {

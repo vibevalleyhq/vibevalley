@@ -1,21 +1,34 @@
-use gpui::{AppContext as _, Context, Entity, EntityId, Subscription, Window};
-use serde_json::json;
+use gpui::{AppContext as _, Context, Entity, Subscription, Window};
+use vibevalley_workspace::{ProjectId, TabId};
 
-use crate::hosted::{HostedEvent, HostedView};
-use crate::theme::Ui;
+use crate::hosted::{Action, HostedEvent, HostedView};
+use crate::platform::theme::Ui;
 
-use super::super::inspector::{INSPECTOR_REVEAL_TIMEOUT, SURFACE_KEEP_ALIVE, SurfaceSyncDecision, surface_sync_decision};
-use super::super::projects::{CHAT_PANE_VIEW, SidebarTopics};
-use super::super::{InspectorSlot, Shell, should_mount_inspector, should_start_sidebar};
+use super::super::projects::{CHAT_PANE_VIEW, FILES_PANE_VIEW, SidebarTopics};
+use super::super::{Shell, should_start_sidebar};
+use crate::shell::overlays::inspector::{SIDEBAR_KEEP_ALIVE, SurfaceSyncDecision, surface_sync_decision};
 
 impl Shell {
-    pub(in crate::shell) fn subscribe_hosted(&mut self, view: &Entity<HostedView>, window: &mut Window, cx: &mut Context<Self>) -> Subscription {
+    /// Subscribes a workspace pane's hosted view so pane-scoped actions (such as `BindChatSession`)
+    /// always resolve against the owning `(pid, pane_tab_id)` instead of scanning across projects.
+    pub(in crate::shell) fn subscribe_pane_hosted(
+        &mut self,
+        pid: ProjectId,
+        pane_tab_id: TabId,
+        view: &Entity<HostedView>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Subscription {
         cx.subscribe_in(view, window, move |this, view, event: &HostedEvent, window, cx| match event {
+            HostedEvent::Action(Action::BindChatSession { session_id, runtime, .. }) => {
+                this.bind_chat_session_in(Some(pid), pane_tab_id, session_id.clone(), runtime.clone(), cx);
+            }
             HostedEvent::Action(a) => this.on_action(a.clone(), window, cx),
             HostedEvent::HostCall { op, reply } => this.host_call(op.clone(), reply.clone(), window, cx),
             HostedEvent::Ready => {
-                view.read(cx).push_update_state(&crate::update::state(), cx);
-                if view.read(cx).view_name() == CHAT_PANE_VIEW {
+                view.read(cx).push_update_state(&crate::platform::update::state(), cx);
+                let name = view.read(cx).view_name();
+                if name == CHAT_PANE_VIEW || name == FILES_PANE_VIEW {
                     this.push_git_to_chat_panes(cx);
                 }
             }
@@ -64,7 +77,7 @@ impl Shell {
         };
         let window_handle = self.chrome.main_window;
         cx.spawn(async move |this, cx| {
-            cx.background_executor().timer(SURFACE_KEEP_ALIVE).await;
+            cx.background_executor().timer(SIDEBAR_KEEP_ALIVE).await;
             let _ = cx.update_window(window_handle, |_, window, cx| {
                 let _ = this.update(cx, |s, cx| {
                     if s.chrome.sidebar_retention.expire(ticket) {
@@ -87,85 +100,19 @@ impl Shell {
 
     fn reset_sidebar_deferred(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let dark = Ui::get(cx).colors.dark;
-        let sidebar = cx.new(|cx| HostedView::deferred("sidebar", serde_json::from_value(json!({"contextual":true})).unwrap(), dark, window, cx));
+        let sidebar = cx.new(|cx| {
+            HostedView::deferred(
+                "sidebar",
+                serde_json::Map::from_iter([("contextual".to_owned(), serde_json::Value::Bool(true))]),
+                dark,
+                window,
+                cx,
+            )
+        });
         let sub = self.subscribe_sidebar_view(&sidebar, window, cx);
         self.chrome.sidebar = sidebar;
         self.chrome.sidebar_sub = Some(sub);
         self.chrome.sidebar_start_scheduled = false;
         cx.notify();
-    }
-
-    /// Makes the inspector QuickJS view lazily (deferred to `on_next_frame` so `Shell::render` stays non-blocking)
-    /// the first time the workspace inspector is visible at a wide enough viewport.
-    /// Any hidden inspector drops its VM after [`SURFACE_KEEP_ALIVE`].
-    pub(in crate::shell) fn sync_inspector(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let should_mount = should_mount_inspector(self.chrome.is_workspace(), self.chrome.inspector_open, f32::from(window.viewport_size().width));
-        match surface_sync_decision(should_mount, self.chrome.inspector.is_some()) {
-            SurfaceSyncDecision::Idle => {}
-            SurfaceSyncDecision::ScheduleRelease => self.schedule_inspector_close(cx),
-            SurfaceSyncDecision::Keep => {
-                if self.chrome.inspector_retention.opened() {
-                    self.push_sidebar(cx);
-                }
-            }
-            SurfaceSyncDecision::Mount => {
-                self.chrome.inspector_retention.opened();
-                let dark = Ui::get(cx).colors.dark;
-                let view = cx.new(|cx| HostedView::deferred("sidebar", serde_json::from_value(json!({"role":"inspector"})).unwrap(), dark, window, cx));
-                let sub = self.subscribe_sidebar_view(&view, window, cx);
-                // The view notifies once it has drawn pushed content; the panel then swaps its placeholder for it.
-                let observe = cx.observe(&view, |_, _, cx| cx.notify());
-                self.schedule_inspector_reveal(view.entity_id(), cx);
-                let view_id = view.entity_id();
-                let view_weak = view.downgrade();
-                cx.spawn(async move |this, cx| {
-                    cx.background_executor().timer(std::time::Duration::from_millis(16)).await;
-                    let still_mounted = this
-                        .read_with(cx, |s, _| s.chrome.inspector.as_ref().is_some_and(|slot| slot.view.entity_id() == view_id))
-                        .unwrap_or(false);
-                    if still_mounted {
-                        let _ = view_weak.update(cx, |v, cx| v.start(cx));
-                    }
-                })
-                .detach();
-                self.chrome.inspector = Some(InspectorSlot {
-                    view,
-                    reveal_anyway: false,
-                    _sub: sub,
-                    _observe: observe,
-                });
-            }
-        }
-    }
-
-    fn schedule_inspector_close(&mut self, cx: &mut Context<Self>) {
-        if self.chrome.inspector.is_none() {
-            return;
-        }
-        let Some(ticket) = self.chrome.inspector_retention.closed() else {
-            return;
-        };
-        cx.spawn(async move |this, cx| {
-            cx.background_executor().timer(SURFACE_KEEP_ALIVE).await;
-            let _ = this.update(cx, |s, _| {
-                if s.chrome.inspector_retention.expire(ticket) {
-                    s.chrome.inspector = None;
-                }
-            });
-        })
-        .detach();
-    }
-
-    fn schedule_inspector_reveal(&mut self, id: EntityId, cx: &mut Context<Self>) {
-        cx.spawn(async move |this, cx| {
-            cx.background_executor().timer(INSPECTOR_REVEAL_TIMEOUT).await;
-            let _ = this.update(cx, |s, cx| {
-                if let Some(slot) = s.chrome.inspector.as_mut().filter(|slot| slot.view.entity_id() == id && !slot.reveal_anyway) {
-                    slot.reveal_anyway = true;
-                    cx.notify();
-                }
-            });
-        })
-        .detach();
     }
 }

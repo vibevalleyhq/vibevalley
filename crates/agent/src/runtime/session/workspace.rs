@@ -584,7 +584,7 @@ impl SessionEngine {
         }
         let number = {
             let _write = self.0.write_lock.lock().await;
-            self.0.host.next_seq("session", 0).await.map_err(RuntimeError::Store)?
+            self.0.host.next_seq("session", 0).await?
         };
         let id = format!("w{number}");
         let permission_mode = input.permission_mode.unwrap_or(SessionPermissionMode::Bypass);

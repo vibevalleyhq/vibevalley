@@ -7,6 +7,7 @@ use rquickjs::{CatchResultExt, Context, Function, Runtime};
 use serde::{Deserialize, Serialize};
 
 use crate::core::easing::{Easing, ease};
+use crate::error::DollyError;
 use crate::poster::{
     DollyNode, DollySceneSpec, DollySourceKind, Keyframe, SpringConfig, eval_keyframes, eval_spring, evaluate_dolly_frame, validate_dolly_source,
 };
@@ -69,8 +70,8 @@ fn count_nodes(node: &DollyNode) -> usize {
     }
 }
 
-fn eval_spec(spec: &DollySceneSpec, t_secs: f64, dark: bool) -> Result<DollyScriptEval, String> {
-    let svg = evaluate_dolly_frame(spec, t_secs, dark).map_err(|e| e.to_string())?;
+fn eval_spec(spec: &DollySceneSpec, t_secs: f64, dark: bool) -> Result<DollyScriptEval, DollyError> {
+    let svg = evaluate_dolly_frame(spec, t_secs, dark)?;
     let sha256 = sha256_hex(svg.as_bytes());
     Ok(DollyScriptEval {
         width: spec.width.unwrap_or(DEFAULT_WIDTH),
@@ -89,31 +90,31 @@ fn eval_spec(spec: &DollySceneSpec, t_secs: f64, dark: bool) -> Result<DollyScri
 /// 1. Direct JSON `DollySceneSpec` (fast path without JS VM spin-up).
 /// 2. `function scene(t) { return { width, height, duration, root: ... }; }` or `render(t)`.
 /// 3. Declarative `@dolly/2d` DSL `scene(({ Layout, Rect, Circle, Line, Path, CubicBezier, Txt, Img, Svg, Node, useTime, spring, keyframes, ease }) => ...)`.
-pub fn evaluate_dolly_script(source: &str, t_secs: f64, dark: bool, limits: DollyRuntimeLimits) -> Result<DollyScriptEval, String> {
+pub fn evaluate_dolly_script(source: &str, t_secs: f64, dark: bool, limits: DollyRuntimeLimits) -> Result<DollyScriptEval, DollyError> {
     let trimmed = source.trim();
     if trimmed.is_empty() {
-        return Err("dolly scene source is empty".to_owned());
+        return Err(DollyError::EmptySource);
     }
     if let Some(tok) = crate::poster::detect_unsupported_3d_or_metal(trimmed) {
-        return Err(crate::poster::DollyError::Unsupported3dOrMetal(tok).to_string());
+        return Err(DollyError::Unsupported3dOrMetal(tok));
     }
 
     // Fast path: direct JSON `DollySceneSpec` needs no JS VM spin-up.
     if trimmed.starts_with('{') {
-        let spec: DollySceneSpec = serde_json::from_str(trimmed).map_err(|e| format!("invalid dolly JSON spec: {e}"))?;
+        let spec: DollySceneSpec = serde_json::from_str(trimmed).map_err(|e| DollyError::json("invalid dolly JSON spec", e))?;
         return eval_spec(&spec, t_secs, dark);
     }
 
-    let rt = Runtime::new().map_err(|e| format!("failed to initialize QuickJS-JIT runtime: {e}"))?;
+    let rt = Runtime::new().map_err(|e| DollyError::quickjs("failed to initialize QuickJS-JIT runtime", e))?;
     rt.set_memory_limit(limits.memory_limit_bytes);
     rt.set_max_stack_size(limits.max_stack_size_bytes);
     let deadline = Instant::now() + Duration::from_millis(limits.timeout_ms.max(50));
     rt.set_interrupt_handler(Some(Box::new(move || Instant::now() >= deadline)));
 
-    let ctx = Context::full(&rt).map_err(|e| format!("failed to create QuickJS-JIT context: {e}"))?;
-    let spec_json: String = ctx.with(|ctx| -> Result<String, String> {
+    let ctx = Context::full(&rt).map_err(|e| DollyError::quickjs("failed to create QuickJS-JIT context", e))?;
+    let spec_json: String = ctx.with(|ctx| -> Result<String, DollyError> {
         let globals = ctx.globals();
-        let dolly_obj = rquickjs::Object::new(ctx.clone()).map_err(|e| e.to_string())?;
+        let dolly_obj = rquickjs::Object::new(ctx.clone())?;
         let ease_fn = Function::new(ctx.clone(), |name: String, x: f64| -> f64 {
             let kind = match name.as_str() {
                 "linear" => Easing::Linear,
@@ -131,25 +132,22 @@ pub fn evaluate_dolly_script(source: &str, t_secs: f64, dark: bool, limits: Doll
                 _ => Easing::InOutCubic,
             };
             ease(kind, x)
-        })
-        .map_err(|e| e.to_string())?;
+        })?;
         let spring_fn = Function::new(ctx.clone(), |cfg_json: String, t: f64| -> f64 {
             serde_json::from_str::<SpringConfig>(&cfg_json).map(|cfg| eval_spring(&cfg, t)).unwrap_or(0.0)
-        })
-        .map_err(|e| e.to_string())?;
+        })?;
         let keyframes_fn = Function::new(ctx.clone(), |kf_json: String, t: f64| -> f64 {
             serde_json::from_str::<Vec<Keyframe>>(&kf_json)
                 .map(|kfs| eval_keyframes(&kfs, t))
                 .unwrap_or(0.0)
-        })
-        .map_err(|e| e.to_string())?;
-        dolly_obj.set("ease", ease_fn).map_err(|e| e.to_string())?;
-        dolly_obj.set("__spring", spring_fn).map_err(|e| e.to_string())?;
-        dolly_obj.set("__keyframes", keyframes_fn).map_err(|e| e.to_string())?;
-        dolly_obj.set("time", t_secs).map_err(|e| e.to_string())?;
-        dolly_obj.set("dark", dark).map_err(|e| e.to_string())?;
-        globals.set("dolly", dolly_obj).map_err(|e| e.to_string())?;
-        globals.set("__t", t_secs).map_err(|e| e.to_string())?;
+        })?;
+        dolly_obj.set("ease", ease_fn)?;
+        dolly_obj.set("__spring", spring_fn)?;
+        dolly_obj.set("__keyframes", keyframes_fn)?;
+        dolly_obj.set("time", t_secs)?;
+        dolly_obj.set("dark", dark)?;
+        globals.set("dolly", dolly_obj)?;
+        globals.set("__t", t_secs)?;
 
         let wrapped = format!(
             r#"(function(t) {{
@@ -198,19 +196,22 @@ pub fn evaluate_dolly_script(source: &str, t_secs: f64, dark: bool, limits: Doll
             }})(__t)"#
         );
 
-        let result: rquickjs::Value<'_> = ctx.eval(wrapped).catch(&ctx).map_err(|e| format!("dolly script error: {e}"))?;
+        let result: rquickjs::Value<'_> = ctx
+            .eval(wrapped)
+            .catch(&ctx)
+            .map_err(|e| DollyError::Script(format!("dolly script error: {e}")))?;
         result
             .as_string()
             .and_then(|s| s.to_string().ok())
-            .ok_or_else(|| "dolly script must return a DollySceneSpec JSON object".to_owned())
+            .ok_or_else(|| DollyError::Script("dolly script must return a DollySceneSpec JSON object".to_owned()))
     })?;
 
-    let spec: DollySceneSpec = serde_json::from_str(&spec_json).map_err(|e| format!("dolly script returned invalid spec: {e}"))?;
+    let spec: DollySceneSpec = serde_json::from_str(&spec_json).map_err(|e| DollyError::json("dolly script returned invalid spec", e))?;
     eval_spec(&spec, t_secs, dark)
 }
 
 /// Inspects any Dolly source (JSON spec or JS script) and renders a deterministic poster digest.
-pub fn inspect_dolly_source(source: &str, t_secs: Option<f64>, dark: bool) -> Result<DollySourceInspection, String> {
+pub fn inspect_dolly_source(source: &str, t_secs: Option<f64>, dark: bool) -> Result<DollySourceInspection, DollyError> {
     let t = t_secs.unwrap_or(0.0);
     if let Ok(eval) = evaluate_dolly_script(source, t, dark, DollyRuntimeLimits::default()) {
         let kind = if source.trim().starts_with('{') { "json" } else { "script" };
@@ -224,7 +225,7 @@ pub fn inspect_dolly_source(source: &str, t_secs: Option<f64>, dark: bool) -> Re
             poster_sha256: eval.sha256,
         });
     }
-    let kind = validate_dolly_source(source).map_err(|e| e.to_string())?;
+    let kind = validate_dolly_source(source)?;
     match kind {
         DollySourceKind::Json(spec) => {
             let eval = eval_spec(&spec, t, dark)?;
@@ -331,7 +332,7 @@ mod tests {
             },
         )
         .expect_err("infinite loop must be interrupted");
-        assert!(err.contains("dolly script error"), "unexpected error: {err}");
+        assert!(err.to_string().contains("dolly script error"), "unexpected error: {err}");
     }
 
     #[test]

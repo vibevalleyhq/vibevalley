@@ -40,13 +40,17 @@ fn local_iana_time_zone() -> Option<String> {
         })
 }
 
-fn is_read_only_voice_tool(name: &str) -> bool {
-    matches!(name, "get_workspace_status" | "whiteboard_snapshot")
+/// Typed fast-tool registration passed from orchestration into MOSS Live setup,
+/// carrying its read-only hint explicitly instead of matching hardcoded tool names.
+#[derive(Debug, Clone)]
+pub struct VoiceToolSpec {
+    pub spec: ToolSpec,
+    pub read_only: bool,
 }
 
 /// Builds the typed [`Setup`] for a voice call over MOSS Live with native client delegation
-/// enabled and scene-scoped [`v_agent::ToolSpec`] tools registered with read-only hints.
-pub fn call_setup(model: LiveModel, persona: &str, greeting: &str, tools: &[ToolSpec], whiteboard: Option<(&str, &str)>) -> Setup {
+/// enabled and scene-scoped [`VoiceToolSpec`] tools registered with read-only hints.
+pub fn call_setup(model: LiveModel, persona: &str, greeting: &str, tools: &[VoiceToolSpec], whiteboard: Option<(&str, &str)>) -> Setup {
     let (active_persona, instructions) = match whiteboard {
         Some((note_id, title)) => (
             prompt::whiteboard_meeting_persona(title),
@@ -61,15 +65,15 @@ pub fn call_setup(model: LiveModel, persona: &str, greeting: &str, tools: &[Tool
     if let Some(tz) = local_iana_time_zone() {
         setup = setup.with_time_zone(tz);
     }
-    for spec in tools {
-        let params = moss_tool_parameters(&spec.parameters);
-        setup = if is_read_only_voice_tool(&spec.name) {
+    for entry in tools {
+        let params = moss_tool_parameters(&entry.spec.parameters);
+        setup = if entry.read_only {
             setup
-                .with_read_only_sync_tool(&spec.name, &spec.description, &params)
+                .with_read_only_sync_tool(&entry.spec.name, &entry.spec.description, &params)
                 .expect("voice tool schema serializes")
         } else {
             setup
-                .with_sync_tool(&spec.name, &spec.description, &params)
+                .with_sync_tool(&entry.spec.name, &entry.spec.description, &params)
                 .expect("voice tool schema serializes")
         };
     }
@@ -83,7 +87,7 @@ pub fn asr_setup(model: LiveModel) -> Setup {
         .with_instructions(prompt::ASR_INSTRUCTIONS)
 }
 
-/// Validates basic bounds on an inbound MOSS Live [`ToolCall`] before dispatching to `VoiceAgentHost`.
+/// Validates basic bounds on an inbound MOSS Live [`ToolCall`] before dispatching to `VoiceWorkflow`.
 pub fn validate_tool_call(call: &ToolCall) -> bool {
     !call.name.trim().is_empty()
         && !call.call_id.is_empty()
@@ -141,24 +145,42 @@ impl Realtime for HttpProbe {
     }
 }
 
+/// Typed error returned by [`Transcriber::transcribe_wav`].
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+pub enum TranscribeError {
+    #[error("unknown MOSS transcription model: {0}")]
+    UnknownModel(String),
+    #[error("{0}")]
+    Upstream(String),
+}
+
+impl v_core::core::fault::Reportable for TranscribeError {
+    fn error_class(&self) -> v_core::core::fault::ErrorClass {
+        match self {
+            Self::UnknownModel(_) => v_core::core::fault::ErrorClass::InvalidInput,
+            Self::Upstream(_) => v_core::core::fault::ErrorClass::Unavailable,
+        }
+    }
+}
+
 /// One-shot speech-to-text provider used by `Voice::transcribe_wav` for batch ASR fallback.
 pub trait Transcriber: Send + Sync {
-    fn transcribe_wav<'a>(&'a self, key: &'a Secret, model: &'a str, wav: Vec<u8>) -> crate::BoxFuture<'a, Result<String, String>>;
+    fn transcribe_wav<'a>(&'a self, key: &'a Secret, model: &'a str, wav: Vec<u8>) -> crate::BoxFuture<'a, Result<String, TranscribeError>>;
 }
 
 /// Transcribes a short WAV clip directly via [`Moss::transcribe_wav`] (`POST /audio/transcriptions`).
 pub struct HttpTranscriber(pub Arc<dyn Fetch>);
 
 impl Transcriber for HttpTranscriber {
-    fn transcribe_wav<'a>(&'a self, key: &'a Secret, model: &'a str, wav: Vec<u8>) -> crate::BoxFuture<'a, Result<String, String>> {
+    fn transcribe_wav<'a>(&'a self, key: &'a Secret, model: &'a str, wav: Vec<u8>) -> crate::BoxFuture<'a, Result<String, TranscribeError>> {
         Box::pin(async move {
             if !TRANSCRIPTION_MODELS.contains(&model) {
-                return Err(format!("unknown MOSS transcription model: {model}"));
+                return Err(TranscribeError::UnknownModel(model.to_string()));
             }
             let moss = Moss { fetch: self.0.clone() };
             moss.transcribe_wav(key.expose(), model, wav, &Stop::default())
                 .await
-                .map_err(|e| redact(key, &e.to_string()))
+                .map_err(|e| TranscribeError::Upstream(redact(key, &e.to_string())))
         })
     }
 }
@@ -209,15 +231,21 @@ mod tests {
     #[test]
     fn setups_pass_session_limits_and_commentary_chunks_at_append_limit() {
         let specs = vec![
-            ToolSpec {
-                name: "get_workspace_status".into(),
-                description: "Read workspace status".into(),
-                parameters: json!({ "$schema": "https://json-schema.org/draft/2020-12/schema", "title": "Empty", "type": "object", "properties": {} }),
+            VoiceToolSpec {
+                spec: ToolSpec {
+                    name: "get_workspace_status".into(),
+                    description: "Read workspace status".into(),
+                    parameters: json!({ "$schema": "https://json-schema.org/draft/2020-12/schema", "title": "Empty", "type": "object", "properties": {} }),
+                },
+                read_only: true,
             },
-            ToolSpec {
-                name: "whiteboard_snapshot".into(),
-                description: "Read whiteboard snapshot".into(),
-                parameters: json!({ "type": "object", "properties": {} }),
+            VoiceToolSpec {
+                spec: ToolSpec {
+                    name: "whiteboard_snapshot".into(),
+                    description: "Read whiteboard snapshot".into(),
+                    parameters: json!({ "type": "object", "properties": {} }),
+                },
+                read_only: true,
             },
         ];
         let call = call_setup(LiveModel::Live, "你是助手。", "来啦", &specs, None);

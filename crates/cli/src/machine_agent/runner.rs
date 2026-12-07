@@ -14,52 +14,68 @@ use vibevalley_protocol::{
 };
 
 use super::auth::{MachineAgentConfig, detect_platform, machine_ws_url};
+use super::error::MachineAgentError;
 use super::mcp_proxy::{LocalMcpProxy, PendingMcpMap, resolve_mcp_response};
 use super::runtime_probe::probe_runtime_summaries;
 use super::session::ManagedSession;
 use super::transport::TransportSlot;
 use crate::{Failure, exit};
 
-fn sanitize_segment(raw: &str) -> Result<String, String> {
+fn sanitize_segment(raw: &str) -> Result<String, MachineAgentError> {
     let trimmed = raw.trim();
     if trimmed.is_empty() {
-        return Err("identifier must not be empty".into());
+        return Err(MachineAgentError::EmptyIdentifier);
     }
     let clean: String = trimmed
         .chars()
         .map(|c| if c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.') { c } else { '-' })
         .collect();
     if clean == "." || clean == ".." || clean.chars().all(|c| c == '.') {
-        return Err(format!("invalid path identifier `{raw}`"));
+        return Err(MachineAgentError::InvalidPathIdentifier(raw.to_string()));
     }
     Ok(clean)
 }
 
-fn canonicalize_within(base: &Path, target: &Path) -> Result<PathBuf, String> {
-    let base_canon = fs::canonicalize(base).map_err(|e| format!("failed to resolve base {}: {e}", base.display()))?;
-    let target_canon = fs::canonicalize(target).map_err(|e| format!("failed to resolve path {}: {e}", target.display()))?;
+fn canonicalize_within(base: &Path, target: &Path) -> Result<PathBuf, MachineAgentError> {
+    let base_canon = fs::canonicalize(base).map_err(|source| MachineAgentError::IoContext {
+        action: "failed to resolve base",
+        path: base.to_path_buf(),
+        source,
+    })?;
+    let target_canon = fs::canonicalize(target).map_err(|source| MachineAgentError::IoContext {
+        action: "failed to resolve path",
+        path: target.to_path_buf(),
+        source,
+    })?;
     if target_canon == base_canon || !target_canon.starts_with(&base_canon) {
-        return Err(format!(
-            "refusing to operate on `{}`: path must be strictly inside `{}`",
-            target.display(),
-            base_canon.display()
-        ));
+        return Err(MachineAgentError::PathOutsideBase {
+            target: target.to_path_buf(),
+            base: base_canon,
+        });
     }
     Ok(target_canon)
 }
 
-fn prepare_session_dir(root: &Path, session_id: &str) -> Result<PathBuf, String> {
+fn prepare_session_dir(root: &Path, session_id: &str) -> Result<PathBuf, MachineAgentError> {
     let slug = sanitize_segment(session_id)?;
     let base = root.join("sessions");
-    fs::create_dir_all(&base).map_err(|e| format!("failed to create sessions dir {}: {e}", base.display()))?;
+    fs::create_dir_all(&base).map_err(|source| MachineAgentError::IoContext {
+        action: "failed to create sessions dir",
+        path: base.clone(),
+        source,
+    })?;
     let target = base.join(slug);
-    fs::create_dir_all(&target).map_err(|e| format!("failed to create session dir {}: {e}", target.display()))?;
+    fs::create_dir_all(&target).map_err(|source| MachineAgentError::IoContext {
+        action: "failed to create session dir",
+        path: target.clone(),
+        source,
+    })?;
     canonicalize_within(&base, &target)
 }
 
 /// Resolves the session working directory: starts in `explicit` when provided and valid on this host,
 /// otherwise creates a neutral isolated directory under `<root>/sessions/<session_id>` (returns `(path, created_neutral)`).
-fn resolve_session_workdir(root: &Path, session_id: &str, explicit: Option<&str>) -> Result<(PathBuf, bool), String> {
+fn resolve_session_workdir(root: &Path, session_id: &str, explicit: Option<&str>) -> Result<(PathBuf, bool), MachineAgentError> {
     if let Some(dir) = explicit.trimmed_non_empty() {
         let candidate = PathBuf::from(dir);
         if candidate.is_absolute() {
@@ -73,10 +89,14 @@ fn resolve_session_workdir(root: &Path, session_id: &str, explicit: Option<&str>
                 .components()
                 .any(|c| matches!(c, Component::ParentDir | Component::RootDir | Component::Prefix(_)))
             {
-                return Err(format!("relative workdir `{dir}` must not traverse outside --workdir"));
+                return Err(MachineAgentError::WorkdirTraversal(dir.to_string()));
             }
             let joined = root.join(candidate);
-            fs::create_dir_all(&joined).map_err(|e| format!("failed to create workdir {}: {e}", joined.display()))?;
+            fs::create_dir_all(&joined).map_err(|source| MachineAgentError::IoContext {
+                action: "failed to create workdir",
+                path: joined.clone(),
+                source,
+            })?;
             return Ok((canonicalize_within(root, &joined)?, false));
         }
     }
@@ -342,7 +362,7 @@ impl MachineAgent {
             let (workdir, created_neutral) = match prepared {
                 Ok(Ok(pair)) => pair,
                 Ok(Err(err)) => {
-                    transport.send(session_opened_err(req.request_id, req.session_id, err));
+                    transport.send(session_opened_err(req.request_id, req.session_id, err.to_string()));
                     return;
                 }
                 Err(join_err) => {
@@ -367,7 +387,7 @@ impl MachineAgent {
             {
                 Ok(proxy) => proxy,
                 Err(err) => {
-                    transport.send(session_opened_err(req.request_id, req.session_id, err));
+                    transport.send(session_opened_err(req.request_id, req.session_id, err.to_string()));
                     return;
                 }
             };

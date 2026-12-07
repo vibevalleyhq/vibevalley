@@ -1,11 +1,13 @@
-import { cleanup, computed, effect, signal, Text, untracked, View, windowSize, type JSX, type ViewRef } from "nsh";
+import { cleanup, computed, effect, signal, Text, untracked, View, type JSX, type ViewRef } from "nsh";
 import { MenuItem } from "nsh/base";
 
 import type { DocBlock, Issue, IssueId, Note, NoteId } from "@vibevalley/protocol";
+import type { ThemeTone } from "@vibevalley/ui/components";
 
 import { Icon } from "../../../design/Icon";
 import type { IconName } from "../../../design/icons";
 import { menuRowClass } from "../../../design/MenuRow";
+import { readViewport } from "../../../infra/base/viewport";
 import type { BlockEditorTelemetryPatch, FocusRequest } from "./blockEditorShared";
 import { createDefaultBlock, detectSlashTrigger, filterSlashCommands, makeBlockId, type SlashCommandItem, stripSlashTrigger } from "./docOps";
 import { RichInlineField, type RichInlineCaretContext, type RichInlineFieldRef } from "./RichInlineField";
@@ -28,7 +30,7 @@ export function DocMenuItem(props: {
   readonly testID?: string | undefined;
   readonly icon: IconName;
   readonly iconSize?: 12 | 13 | undefined;
-  readonly iconTone?: string | undefined;
+  readonly iconTone?: ThemeTone | undefined;
   readonly label: string;
   readonly danger?: boolean | undefined;
   readonly checked?: boolean | undefined;
@@ -124,7 +126,7 @@ export function useInlineSlash(opts: InlineSlashOptions) {
     void anchorRef?.measure().then((measured) => {
       if (!measured) return;
       const bottom = measured.pagePosition.y + measured.bounds.size.height;
-      const spaceBelow = windowSize().height - bottom;
+      const spaceBelow = readViewport().height - bottom;
       const spaceAbove = measured.pagePosition.y;
       placement.set(spaceBelow < 320 && spaceAbove > spaceBelow ? "top" : "bottom");
     });

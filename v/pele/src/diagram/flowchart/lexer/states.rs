@@ -35,7 +35,7 @@ impl Lexer<'_> {
             true
         } else {
             let n = self.bytes.len();
-            let mut q = p + next_char(self.src, p).unwrap().1;
+            let mut q = p + next_char(self.src, p).map_or(1, |(_, len)| len);
             while q < n {
                 let ch = self.bytes[q];
                 if ch == b'`' || ch == b'"' {
@@ -44,7 +44,7 @@ impl Lexer<'_> {
                 if ch < 128 {
                     q += 1;
                 } else {
-                    q += next_char(self.src, q).unwrap().1;
+                    q += next_char(self.src, q).map_or(1, |(_, len)| len);
                 }
             }
             self.emit(FlowToken::MdStr, q);
@@ -142,7 +142,7 @@ impl Lexer<'_> {
                 if !agent && (c == b'~' || is_space_at(self.src, p)) && self.try_invis() {
                 } else {
                     let n = self.bytes.len();
-                    let mut q = p + next_char(self.src, p).unwrap().1;
+                    let mut q = p + next_char(self.src, p).map_or(1, |(_, len)| len);
                     while q < n {
                         let ch = self.bytes[q];
                         if matches!(ch, b'[' | b']' | b'(' | b')' | b'{' | b'}' | b'|' | b'"') || (agent && ch == b'%') {
@@ -151,7 +151,7 @@ impl Lexer<'_> {
                         if ch < 128 {
                             q += 1;
                         } else {
-                            q += next_char(self.src, q).unwrap().1;
+                            q += next_char(self.src, q).map_or(1, |(_, len)| len);
                         }
                     }
                     self.emit(FlowToken::Text, q);
@@ -186,7 +186,7 @@ impl Lexer<'_> {
             false
         } else {
             let n = self.bytes.len();
-            let mut q = p + next_char(self.src, p).unwrap().1;
+            let mut q = p + next_char(self.src, p).map_or(1, |(_, len)| len);
             while q < n {
                 let ch = self.bytes[q];
                 if matches!(ch, b'"' | b'(' | b')' | b'[' | b']' | b'{' | b'}') {
@@ -205,7 +205,7 @@ impl Lexer<'_> {
                 if ch < 128 {
                     q += 1;
                 } else {
-                    q += next_char(self.src, q).unwrap().1;
+                    q += next_char(self.src, q).map_or(1, |(_, len)| len);
                 }
             }
             self.emit_chars(FlowToken::Text, q);
@@ -281,7 +281,7 @@ impl Lexer<'_> {
                     self.emit_flat(FlowToken::TrapEnd, p + 2);
                 } else {
                     let n = self.bytes.len();
-                    let mut q = p + next_char(self.src, p).unwrap().1;
+                    let mut q = p + next_char(self.src, p).map_or(1, |(_, len)| len);
                     while q < n {
                         let ch = self.bytes[q];
                         if matches!(ch, b'\\' | b'[' | b']' | b'(' | b')' | b'{' | b'}' | b'/') || (agent && ch == b'%') {
@@ -290,7 +290,7 @@ impl Lexer<'_> {
                         if ch < 128 {
                             q += 1;
                         } else {
-                            q += next_char(self.src, q).unwrap().1;
+                            q += next_char(self.src, q).map_or(1, |(_, len)| len);
                         }
                     }
                     self.emit(FlowToken::Text, q);
@@ -316,7 +316,7 @@ impl Lexer<'_> {
                 return false;
             }
             let n = self.bytes.len();
-            let mut q = p + next_char(self.src, p).unwrap().1;
+            let mut q = p + next_char(self.src, p).map_or(1, |(_, len)| len);
             while q < n {
                 let ch = self.bytes[q];
                 if ch == b'"' {
@@ -331,9 +331,9 @@ impl Lexer<'_> {
                     if self.arrow_end(q).is_some() {
                         break;
                     }
-                    q += if ch < 128 { 1 } else { next_char(self.src, q).unwrap().1 };
+                    q += if ch < 128 { 1 } else { next_char(self.src, q).map_or(1, |(_, len)| len) };
                 } else {
-                    q += if ch < 128 { 1 } else { next_char(self.src, q).unwrap().1 };
+                    q += if ch < 128 { 1 } else { next_char(self.src, q).map_or(1, |(_, len)| len) };
                 }
             }
             self.emit_chars(FlowToken::EdgeText, q);
@@ -359,7 +359,7 @@ impl Lexer<'_> {
             return false;
         }
         let n = self.bytes.len();
-        let mut q = p + next_char(self.src, p).unwrap().1;
+        let mut q = p + next_char(self.src, p).map_or(1, |(_, len)| len);
         while q < n {
             let ch = self.bytes[q];
             if ch == b'"' {
@@ -378,7 +378,7 @@ impl Lexer<'_> {
             if ch < 128 {
                 q += 1;
             } else {
-                q += next_char(self.src, q).unwrap().1;
+                q += next_char(self.src, q).map_or(1, |(_, len)| len);
             }
         }
         self.emit(FlowToken::EdgeText, q);
@@ -391,16 +391,16 @@ impl Lexer<'_> {
             self.push_quote(d);
         } else if is_space_at(self.src, p) {
             self.pop_state();
-            let next = p + next_char(self.src, p).unwrap().1;
+            let next = p + next_char(self.src, p).map_or(1, |(_, len)| len);
             self.advance(next);
         } else {
             let n = self.bytes.len();
-            let mut q = p + next_char(self.src, p).unwrap().1;
+            let mut q = p + next_char(self.src, p).map_or(1, |(_, len)| len);
             while q < n && !is_space_at(self.src, q) {
                 if self.bytes[q] < 128 {
                     q += 1;
                 } else {
-                    q += next_char(self.src, q).unwrap().1;
+                    q += next_char(self.src, q).map_or(1, |(_, len)| len);
                 }
             }
             self.emit_flat(FlowToken::Click, q);
@@ -452,7 +452,7 @@ impl Lexer<'_> {
             false
         } else {
             let n = self.bytes.len();
-            let mut q = p + next_char(self.src, p).unwrap().1;
+            let mut q = p + next_char(self.src, p).map_or(1, |(_, len)| len);
             while q < n {
                 let ch = self.bytes[q];
                 if matches!(ch, b'}' | b'^' | b'"') {
@@ -461,7 +461,7 @@ impl Lexer<'_> {
                 if ch < 128 {
                     q += 1;
                 } else {
-                    q += next_char(self.src, q).unwrap().1;
+                    q += next_char(self.src, q).map_or(1, |(_, len)| len);
                 }
             }
             self.emit(FlowToken::ShapeData, q);

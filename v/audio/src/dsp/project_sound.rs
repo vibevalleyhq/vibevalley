@@ -7,6 +7,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::slice;
 
+use crate::AudioError;
 use crate::dsp::mix::{ClipMixInput, Limiter, Loudness, Waveform, detect_speech, duck_envelope, mix_stem};
 use crate::dsp::sound_generated::{LAYER_NAMES, ProjectSoundSpec, SAMPLE_RATE, SoundClipSpec, SoundMasterSpec};
 use crate::dsp::wav::{write_wav_f32, write_wav_i16};
@@ -45,23 +46,23 @@ fn resolve_clip_source<'a>(
     file_sources: &[(&str, StereoSource<'a>)],
     drawn_clips: &[(i64, StereoSource<'a>)],
     drawn_events: Option<StereoSource<'a>>,
-) -> Result<StereoSource<'a>, String> {
+) -> Result<StereoSource<'a>, AudioError> {
     if let Some(k) = clip.draw {
         if k < 0 {
-            return drawn_events.ok_or_else(|| "sound: missing drawn events buffer".to_owned());
+            return drawn_events.ok_or(AudioError::MissingDrawnEvents);
         }
         return drawn_clips
             .iter()
             .find(|(idx, _)| *idx == k)
             .map(|(_, s)| *s)
-            .ok_or_else(|| format!("sound: missing drawn clip buffer {k}"));
+            .ok_or(AudioError::MissingDrawnClip(k));
     }
     let src = clip.src.as_deref().unwrap_or("");
     file_sources
         .iter()
         .find(|(key, _)| *key == src)
         .map(|(_, s)| *s)
-        .ok_or_else(|| format!("sound: no file {src}"))
+        .ok_or_else(|| AudioError::MissingSourceFile(src.to_owned()))
 }
 
 fn build_stem(clips: &[(&SoundClipSpec, StereoSource<'_>, Option<&[f32]>)], frames: usize) -> (Vec<f32>, Vec<f32>) {
@@ -125,11 +126,14 @@ pub fn render_project_sound(
     file_sources: &[(&str, StereoSource<'_>)],
     drawn_clips: &[(i64, StereoSource<'_>)],
     drawn_events: Option<StereoSource<'_>>,
-) -> Result<ProjectSoundRenderOutput, String> {
+) -> Result<ProjectSoundRenderOutput, AudioError> {
     if let Some(parent) = base_path.parent()
         && !parent.as_os_str().is_empty()
     {
-        fs::create_dir_all(parent).map_err(|e| format!("sound: cannot create {}: {e}", parent.display()))?;
+        fs::create_dir_all(parent).map_err(|source| AudioError::CreateDir {
+            path: parent.to_path_buf(),
+            source,
+        })?;
     }
     let frames = ((duration * SAMPLE_RATE).round() as isize).max(0) as usize;
 
@@ -191,7 +195,7 @@ pub fn render_project_sound(
     }
 
     if stems.is_empty() {
-        return Err("sound: the project declares a sound with nothing in it".to_owned());
+        return Err(AudioError::EmptyProjectSound);
     }
 
     let mut stem_paths = BTreeMap::new();
@@ -202,8 +206,8 @@ pub fn render_project_sound(
     }
     let master_path = sibling_wav_path(base_path, "sound");
 
-    let mut master_result: Result<BTreeMap<String, Vec<f32>>, String> = Ok(BTreeMap::new());
-    let mut stem_write_errors: Vec<String> = Vec::new();
+    let mut master_result: Result<BTreeMap<String, Vec<f32>>, AudioError> = Ok(BTreeMap::new());
+    let mut stem_write_errors: Vec<AudioError> = Vec::new();
 
     std::thread::scope(|scope| {
         let mut handles = Vec::new();
@@ -216,7 +220,7 @@ pub fn render_project_sound(
             }
         }
 
-        master_result = (|| -> Result<BTreeMap<String, Vec<f32>>, String> {
+        master_result = (|| -> Result<BTreeMap<String, Vec<f32>>, AudioError> {
             let mut sum: Option<(Vec<f32>, Vec<f32>)> = None;
             for &layer in LAYER_NAMES {
                 let Some((sl, sr)) = stems.get(layer) else {
@@ -258,7 +262,7 @@ pub fn render_project_sound(
             match handle.join() {
                 Ok(Ok(())) => {}
                 Ok(Err(e)) => stem_write_errors.push(e),
-                Err(_) => stem_write_errors.push("sound: stem writer thread panicked".to_owned()),
+                Err(_) => stem_write_errors.push(AudioError::StemWriterPanicked),
             }
         }
     });
@@ -367,10 +371,10 @@ impl<'a> JsonParser<'a> {
         Some(b)
     }
 
-    fn parse_value(&mut self) -> Result<JsonVal, String> {
+    fn parse_value(&mut self) -> Result<JsonVal, AudioError> {
         self.skip_ws();
         let Some(b) = self.peek() else {
-            return Err("unexpected end of JSON".to_owned());
+            return Err(AudioError::JsonSyntax("unexpected end of JSON".to_owned()));
         };
         match b {
             b'{' => self.parse_obj(),
@@ -380,20 +384,20 @@ impl<'a> JsonParser<'a> {
             b'f' => self.expect_lit(b"false", JsonVal::Bool(false)),
             b'n' => self.expect_lit(b"null", JsonVal::Null),
             b'-' | b'0'..=b'9' => self.parse_number(),
-            other => Err(format!("unexpected JSON byte '{}'", other as char)),
+            other => Err(AudioError::JsonSyntax(format!("unexpected JSON byte '{}'", other as char))),
         }
     }
 
-    fn expect_lit(&mut self, lit: &[u8], val: JsonVal) -> Result<JsonVal, String> {
+    fn expect_lit(&mut self, lit: &[u8], val: JsonVal) -> Result<JsonVal, AudioError> {
         if self.bytes[self.pos..].starts_with(lit) {
             self.pos += lit.len();
             Ok(val)
         } else {
-            Err("invalid JSON literal".to_owned())
+            Err(AudioError::JsonSyntax("invalid JSON literal".to_owned()))
         }
     }
 
-    fn parse_obj(&mut self) -> Result<JsonVal, String> {
+    fn parse_obj(&mut self) -> Result<JsonVal, AudioError> {
         self.pos += 1;
         let mut entries = Vec::new();
         self.skip_ws();
@@ -404,12 +408,12 @@ impl<'a> JsonParser<'a> {
         loop {
             self.skip_ws();
             if self.peek() != Some(b'"') {
-                return Err("expected object key string".to_owned());
+                return Err(AudioError::JsonSyntax("expected object key string".to_owned()));
             }
             let key = self.parse_string()?;
             self.skip_ws();
             if self.next() != Some(b':') {
-                return Err("expected ':' after object key".to_owned());
+                return Err(AudioError::JsonSyntax("expected ':' after object key".to_owned()));
             }
             let val = self.parse_value()?;
             entries.push((key, val));
@@ -417,12 +421,12 @@ impl<'a> JsonParser<'a> {
             match self.next() {
                 Some(b',') => continue,
                 Some(b'}') => return Ok(JsonVal::Obj(entries)),
-                _ => return Err("expected ',' or '}' in JSON object".to_owned()),
+                _ => return Err(AudioError::JsonSyntax("expected ',' or '}' in JSON object".to_owned())),
             }
         }
     }
 
-    fn parse_arr(&mut self) -> Result<JsonVal, String> {
+    fn parse_arr(&mut self) -> Result<JsonVal, AudioError> {
         self.pos += 1;
         let mut items = Vec::new();
         self.skip_ws();
@@ -436,22 +440,25 @@ impl<'a> JsonParser<'a> {
             match self.next() {
                 Some(b',') => continue,
                 Some(b']') => return Ok(JsonVal::Arr(items)),
-                _ => return Err("expected ',' or ']' in JSON array".to_owned()),
+                _ => return Err(AudioError::JsonSyntax("expected ',' or ']' in JSON array".to_owned())),
             }
         }
     }
 
-    fn parse_hex4(&mut self) -> Result<u16, String> {
+    fn parse_hex4(&mut self) -> Result<u16, AudioError> {
         if self.pos + 4 > self.bytes.len() {
-            return Err("incomplete \\uXXXX escape".to_owned());
+            return Err(AudioError::JsonSyntax("incomplete \\uXXXX escape".to_owned()));
         }
-        let s = std::str::from_utf8(&self.bytes[self.pos..self.pos + 4]).map_err(|_| "invalid UTF-8 in \\uXXXX escape".to_owned())?;
-        let val = u16::from_str_radix(s, 16).map_err(|_| format!("invalid hex in \\u{s}"))?;
+        let s = std::str::from_utf8(&self.bytes[self.pos..self.pos + 4]).map_err(|source| AudioError::InvalidUtf8 {
+            context: "\\uXXXX escape",
+            source,
+        })?;
+        let val = u16::from_str_radix(s, 16).map_err(|source| AudioError::InvalidHex { text: s.to_owned(), source })?;
         self.pos += 4;
         Ok(val)
     }
 
-    fn parse_string(&mut self) -> Result<String, String> {
+    fn parse_string(&mut self) -> Result<String, AudioError> {
         self.pos += 1;
         let mut out = String::new();
         while self.pos < self.bytes.len() {
@@ -463,7 +470,7 @@ impl<'a> JsonParser<'a> {
             if b == b'\\' {
                 self.pos += 1;
                 let Some(esc) = self.next() else {
-                    return Err("unterminated escape in JSON string".to_owned());
+                    return Err(AudioError::JsonSyntax("unterminated escape in JSON string".to_owned()));
                 };
                 match esc {
                     b'"' => out.push('"'),
@@ -478,34 +485,37 @@ impl<'a> JsonParser<'a> {
                         let code = self.parse_hex4()?;
                         if (0xD800..=0xDBFF).contains(&code) {
                             if !self.bytes[self.pos..].starts_with(b"\\u") {
-                                return Err("unpaired high surrogate in JSON string".to_owned());
+                                return Err(AudioError::JsonSyntax("unpaired high surrogate in JSON string".to_owned()));
                             }
                             self.pos += 2;
                             let low = self.parse_hex4()?;
                             if !(0xDC00..=0xDFFF).contains(&low) {
-                                return Err("invalid low surrogate in JSON string".to_owned());
+                                return Err(AudioError::JsonSyntax("invalid low surrogate in JSON string".to_owned()));
                             }
                             let cp = 0x10000 + (((u32::from(code) - 0xD800) << 10) | (u32::from(low) - 0xDC00));
-                            let ch = char::from_u32(cp).ok_or_else(|| "invalid Unicode scalar value".to_owned())?;
+                            let ch = char::from_u32(cp).ok_or_else(|| AudioError::JsonSyntax("invalid Unicode scalar value".to_owned()))?;
                             out.push(ch);
                         } else {
-                            let ch = char::from_u32(u32::from(code)).ok_or_else(|| "invalid Unicode scalar value".to_owned())?;
+                            let ch = char::from_u32(u32::from(code)).ok_or_else(|| AudioError::JsonSyntax("invalid Unicode scalar value".to_owned()))?;
                             out.push(ch);
                         }
                     }
-                    other => return Err(format!("invalid escape '\\{}'", other as char)),
+                    other => return Err(AudioError::JsonSyntax(format!("invalid escape '\\{}'", other as char))),
                 }
                 continue;
             }
-            let rest = std::str::from_utf8(&self.bytes[self.pos..]).map_err(|_| "invalid UTF-8 in JSON string".to_owned())?;
+            let rest = std::str::from_utf8(&self.bytes[self.pos..]).map_err(|source| AudioError::InvalidUtf8 {
+                context: "JSON string",
+                source,
+            })?;
             let ch = rest.chars().next().unwrap();
             out.push(ch);
             self.pos += ch.len_utf8();
         }
-        Err("unterminated JSON string".to_owned())
+        Err(AudioError::JsonSyntax("unterminated JSON string".to_owned()))
     }
 
-    fn parse_number(&mut self) -> Result<JsonVal, String> {
+    fn parse_number(&mut self) -> Result<JsonVal, AudioError> {
         let start = self.pos;
         if self.peek() == Some(b'-') {
             self.pos += 1;
@@ -517,54 +527,63 @@ impl<'a> JsonParser<'a> {
                 break;
             }
         }
-        let s = std::str::from_utf8(&self.bytes[start..self.pos]).map_err(|_| "invalid UTF-8 in JSON number".to_owned())?;
-        let n: f64 = s.parse().map_err(|_| format!("invalid JSON number '{s}'"))?;
+        let s = std::str::from_utf8(&self.bytes[start..self.pos]).map_err(|source| AudioError::InvalidUtf8 {
+            context: "JSON number",
+            source,
+        })?;
+        let n: f64 = s.parse().map_err(|source| AudioError::InvalidNumber { text: s.to_owned(), source })?;
         Ok(JsonVal::Num(n))
     }
 }
 
-fn opt_str(obj: &JsonVal, key: &str) -> Result<Option<String>, String> {
+fn opt_str(obj: &JsonVal, key: &str) -> Result<Option<String>, AudioError> {
     match obj.get(key) {
         None => Ok(None),
         Some(v) if v.is_null() => Ok(None),
         Some(v) => v
             .as_str()
             .map(|s| Some(s.to_owned()))
-            .ok_or_else(|| format!("sound spec: {key} must be a string")),
+            .ok_or_else(|| AudioError::InvalidSpec(format!("sound spec: {key} must be a string"))),
     }
 }
 
-fn opt_i64(obj: &JsonVal, key: &str) -> Result<Option<i64>, String> {
+fn opt_i64(obj: &JsonVal, key: &str) -> Result<Option<i64>, AudioError> {
     match obj.get(key) {
         None => Ok(None),
         Some(v) if v.is_null() => Ok(None),
-        Some(v) => v.as_i64().map(Some).ok_or_else(|| format!("sound spec: {key} must be an integer")),
+        Some(v) => v
+            .as_i64()
+            .map(Some)
+            .ok_or_else(|| AudioError::InvalidSpec(format!("sound spec: {key} must be an integer"))),
     }
 }
 
-fn opt_f64(obj: &JsonVal, key: &str) -> Result<Option<f64>, String> {
+fn opt_f64(obj: &JsonVal, key: &str) -> Result<Option<f64>, AudioError> {
     match obj.get(key) {
         None => Ok(None),
         Some(v) if v.is_null() => Ok(None),
-        Some(v) => v.as_f64().map(Some).ok_or_else(|| format!("sound spec: {key} must be a number")),
+        Some(v) => v
+            .as_f64()
+            .map(Some)
+            .ok_or_else(|| AudioError::InvalidSpec(format!("sound spec: {key} must be a number"))),
     }
 }
 
-fn req_f64(obj: &JsonVal, key: &str) -> Result<f64, String> {
+fn req_f64(obj: &JsonVal, key: &str) -> Result<f64, AudioError> {
     obj.get(key)
         .and_then(JsonVal::as_f64)
-        .ok_or_else(|| format!("sound spec: missing or invalid {key}"))
+        .ok_or_else(|| AudioError::InvalidSpec(format!("sound spec: missing or invalid {key}")))
 }
 
-fn req_bool(obj: &JsonVal, key: &str) -> Result<bool, String> {
+fn req_bool(obj: &JsonVal, key: &str) -> Result<bool, AudioError> {
     obj.get(key)
         .and_then(JsonVal::as_bool)
-        .ok_or_else(|| format!("sound spec: missing or invalid {key}"))
+        .ok_or_else(|| AudioError::InvalidSpec(format!("sound spec: missing or invalid {key}")))
 }
 
-fn parse_clip(v: &JsonVal) -> Result<SoundClipSpec, String> {
+fn parse_clip(v: &JsonVal) -> Result<SoundClipSpec, AudioError> {
     if v.as_obj().is_none() {
-        return Err("sound spec: clip must be an object".to_owned());
+        return Err(AudioError::InvalidSpec("sound spec: clip must be an object".to_owned()));
     }
     Ok(SoundClipSpec {
         src: opt_str(v, "src")?,
@@ -580,19 +599,19 @@ fn parse_clip(v: &JsonVal) -> Result<SoundClipSpec, String> {
     })
 }
 
-fn parse_layer(root: &JsonVal, key: &str) -> Result<Vec<SoundClipSpec>, String> {
+fn parse_layer(root: &JsonVal, key: &str) -> Result<Vec<SoundClipSpec>, AudioError> {
     let arr = root
         .get(key)
         .and_then(JsonVal::as_arr)
-        .ok_or_else(|| format!("sound spec: missing or invalid {key} array"))?;
+        .ok_or_else(|| AudioError::InvalidSpec(format!("sound spec: missing or invalid {key} array")))?;
     arr.iter().map(parse_clip).collect()
 }
 
-pub fn parse_project_sound_json(json: &str) -> Result<ProjectSoundSpec, String> {
+pub fn parse_project_sound_json(json: &str) -> Result<ProjectSoundSpec, AudioError> {
     let mut parser = JsonParser::new(json);
     let root = parser.parse_value()?;
     if root.as_obj().is_none() {
-        return Err("sound spec: expected JSON object".to_owned());
+        return Err(AudioError::InvalidSpec("sound spec: expected JSON object".to_owned()));
     }
     let voice = parse_layer(&root, "voice")?;
     let music = parse_layer(&root, "music")?;
@@ -600,10 +619,12 @@ pub fn parse_project_sound_json(json: &str) -> Result<ProjectSoundSpec, String> 
     let events = root
         .get("events")
         .and_then(JsonVal::as_i64)
-        .ok_or_else(|| "sound spec: missing or invalid events".to_owned())?;
-    let master_obj = root.get("master").ok_or_else(|| "sound spec: missing master".to_owned())?;
+        .ok_or_else(|| AudioError::InvalidSpec("sound spec: missing or invalid events".to_owned()))?;
+    let master_obj = root
+        .get("master")
+        .ok_or_else(|| AudioError::InvalidSpec("sound spec: missing master".to_owned()))?;
     if master_obj.as_obj().is_none() {
-        return Err("sound spec: master must be an object".to_owned());
+        return Err(AudioError::InvalidSpec("sound spec: master must be an object".to_owned()));
     }
     let master = SoundMasterSpec {
         loudness: opt_f64(master_obj, "loudness")?,
@@ -711,7 +732,7 @@ pub mod ffi {
 
         let spec = match parse_project_sound_json(spec_json) {
             Ok(s) => s,
-            Err(e) => return fail_result(e),
+            Err(e) => return fail_result(e.to_string()),
         };
 
         let raw_sources = if sources_ptr.is_null() || sources_len == 0 {
@@ -753,7 +774,7 @@ pub mod ffi {
             drawn_events,
         ) {
             Ok(o) => o,
-            Err(e) => return fail_result(e),
+            Err(e) => return fail_result(e.to_string()),
         };
 
         let master_c = CString::new(output.master_path.to_string_lossy().as_ref()).unwrap_or_else(|_| CString::new("").unwrap());
@@ -929,7 +950,7 @@ mod tests {
         let spec = parse_project_sound_json(spec_json).unwrap();
         let dir = temp_dir("empty");
         let err = render_project_sound(&spec, 1.0, &dir.join("x.mp4"), false, true, &[], &[], None).expect_err("empty sound must fail");
-        assert!(err.contains("nothing in it"));
+        assert!(err.to_string().contains("nothing in it"));
         let _ = fs::remove_dir_all(&dir);
     }
 }

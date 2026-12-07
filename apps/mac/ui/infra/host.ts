@@ -117,50 +117,65 @@ const desktop: Host = (() => {
     reveal: (path) => background(api.host.reveal(path)),
     theme: (theme) => background(api.host.theme(theme)),
     motion: (choice) => background(api.host.motion(choice)),
-    update: {
-      watch: (listener) => {
-        let stopped = false;
-        let inFlight: Promise<void> | undefined;
-        let pushSeq = 0;
-        const poll = async () => {
-          if (stopped) return;
-          if (inFlight) return inFlight;
-          const seenPush = pushSeq;
-          inFlight = (async () => {
-            try {
-              const state = await api.host
-                .updateState({ signal: deadline(5_000) })
-                .catch((e: unknown): UpdateState => ({ _tag: "failed", version: "", why: e instanceof Error ? e.message : String(e), kind: "unknown" }));
-              if (!stopped && pushSeq === seenPush) listener(state);
-            } finally {
-              inFlight = undefined;
+    update: (() => {
+      // Single shared subscription + cached state across all callers (`Shell` + `AboutPage`)
+      // so mounting `/settings/about` never fires a duplicate `host.updateState` RPC.
+      const listeners = new Set<(state: UpdateState) => void>();
+      let latestState: UpdateState | undefined;
+      let pushOff: (() => void) | undefined;
+      let inFlight: Promise<void> | undefined;
+      let pushSeq = 0;
+      const broadcast = (state: UpdateState) => {
+        latestState = state;
+        for (const fn of [...listeners]) fn(state);
+      };
+      const poll = async () => {
+        if (listeners.size === 0) return;
+        if (inFlight) return inFlight;
+        const seenPush = pushSeq;
+        inFlight = (async () => {
+          try {
+            const state = await api.host
+              .updateState({ signal: deadline(5_000) })
+              .catch((e: unknown): UpdateState => ({ _tag: "failed", version: "", why: e instanceof Error ? e.message : String(e), kind: "unknown" }));
+            if (listeners.size > 0 && pushSeq === seenPush) broadcast(state);
+          } finally {
+            inFlight = undefined;
+          }
+        })();
+        return inFlight;
+      };
+      updateRefreshers.add(poll);
+      return {
+        watch: (listener: (state: UpdateState) => void) => {
+          listeners.add(listener);
+          pushOff ??= onHostEvent("update_state", (state) => {
+            pushSeq += 1;
+            broadcast(state);
+          });
+          if (latestState !== undefined) {
+            listener(latestState);
+          } else {
+            void poll();
+          }
+          return () => {
+            listeners.delete(listener);
+            if (listeners.size === 0) {
+              pushOff?.();
+              pushOff = undefined;
             }
-          })();
-          return inFlight;
-        };
-        // The shell pushes every state transition via `update_state`; we only read once on mount and on explicit `check()`.
-        const pushOff = onHostEvent("update_state", (state) => {
-          if (stopped) return;
-          pushSeq += 1;
-          listener(state);
-        });
-        updateRefreshers.add(poll);
-        void poll();
-        return () => {
-          stopped = true;
-          updateRefreshers.delete(poll);
-          pushOff();
-        };
-      },
-      check: async () => {
-        try {
-          await api.host.updateCheck();
-        } finally {
-          await Promise.all([...updateRefreshers].map((refresh) => refresh()));
-        }
-      },
-      install: () => api.host.updateInstall(),
-    },
+          };
+        },
+        check: async () => {
+          try {
+            await api.host.updateCheck();
+          } finally {
+            await Promise.all([...updateRefreshers].map((refresh) => refresh()));
+          }
+        },
+        install: () => api.host.updateInstall(),
+      };
+    })(),
   };
 })();
 

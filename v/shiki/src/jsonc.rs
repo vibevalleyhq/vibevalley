@@ -17,7 +17,9 @@ pub(crate) fn strip_jsonc(input: &str) -> String {
                 let c = bytes[i];
                 if c == b'\\' && i + 1 < len {
                     out.push('\\');
-                    let ch = input[i + 1..].chars().next().unwrap();
+                    let Some(ch) = input[i + 1..].chars().next() else {
+                        break;
+                    };
                     out.push(ch);
                     i += 1 + ch.len_utf8();
                 } else if c == b'"' {
@@ -25,7 +27,9 @@ pub(crate) fn strip_jsonc(input: &str) -> String {
                     i += 1;
                     break;
                 } else {
-                    let ch = input[i..].chars().next().unwrap();
+                    let Some(ch) = input[i..].chars().next() else {
+                        break;
+                    };
                     out.push(ch);
                     i += ch.len_utf8();
                 }
@@ -53,7 +57,9 @@ pub(crate) fn strip_jsonc(input: &str) -> String {
             continue;
         }
 
-        let ch = input[i..].chars().next().unwrap();
+        let Some(ch) = input[i..].chars().next() else {
+            break;
+        };
         out.push(ch);
         i += ch.len_utf8();
     }
@@ -76,7 +82,9 @@ fn strip_trailing_commas(input: &str) -> String {
                 let c = bytes[i];
                 if c == b'\\' && i + 1 < len {
                     out.push('\\');
-                    let ch = input[i + 1..].chars().next().unwrap();
+                    let Some(ch) = input[i + 1..].chars().next() else {
+                        break;
+                    };
                     out.push(ch);
                     i += 1 + ch.len_utf8();
                 } else if c == b'"' {
@@ -84,7 +92,9 @@ fn strip_trailing_commas(input: &str) -> String {
                     i += 1;
                     break;
                 } else {
-                    let ch = input[i..].chars().next().unwrap();
+                    let Some(ch) = input[i..].chars().next() else {
+                        break;
+                    };
                     out.push(ch);
                     i += ch.len_utf8();
                 }
@@ -103,7 +113,9 @@ fn strip_trailing_commas(input: &str) -> String {
             }
         }
 
-        let ch = input[i..].chars().next().unwrap();
+        let Some(ch) = input[i..].chars().next() else {
+            break;
+        };
         out.push(ch);
         i += ch.len_utf8();
     }

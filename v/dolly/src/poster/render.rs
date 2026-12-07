@@ -447,11 +447,11 @@ pub(super) fn parse_svg_viewbox_or_size(el: roxmltree::Node<'_, '_>) -> Option<(
 }
 
 /// Renders a single deterministic SVG poster frame for a Dolly 2D scene spec or `@dolly/2d` script.
-pub fn render_dolly_poster_svg(source: &str, poster_time_secs: Option<f64>, dark: bool) -> Result<String, String> {
-    let kind = validate_dolly_source(source).map_err(|e| e.to_string())?;
+pub fn render_dolly_poster_svg(source: &str, poster_time_secs: Option<f64>, dark: bool) -> Result<String, DollyError> {
+    let kind = validate_dolly_source(source)?;
     let t = poster_time_secs.unwrap_or(0.0);
     match kind {
-        DollySourceKind::Json(spec) => evaluate_dolly_frame(&spec, t, dark).map_err(|e| e.to_string()),
+        DollySourceKind::Json(spec) => evaluate_dolly_frame(&spec, t, dark),
         DollySourceKind::Script2d { source: script } => {
             if let Ok(eval) = crate::runtime::evaluate_dolly_script(&script, t, dark, crate::runtime::DollyRuntimeLimits::default()) {
                 return Ok(eval.svg);

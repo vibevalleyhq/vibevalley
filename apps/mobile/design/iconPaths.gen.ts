@@ -393,6 +393,81 @@ export const ICON_PATHS: Record<IconName, readonly VectorIconShape[]> = {
     { d: "M8.5 21H15.5C20 21 22 19 22 14.5V9.5C22 5 20 3 15.5 3H8.5C4 3 2 5 2 9.5V14.5C2 19 4 21 8.5 21Z", fill: false, stroke: 1.5, cap: "round", join: "round" },
     { d: "M15.5 3V21", fill: false, stroke: 1.5, cap: "round", join: "round" },
   ],
+  wbCursor: [
+    { d: "M5 4L18 11L12 13L9 19Z", fill: false, stroke: 1.5, cap: "round", join: "round" },
+  ],
+  wbHand: [
+    { d: "M8 12V6", fill: false, stroke: 1.5, cap: "round", join: "round" },
+    { d: "M11 11V4.5", fill: false, stroke: 1.5, cap: "round", join: "round" },
+    { d: "M14 11V5.5", fill: false, stroke: 1.5, cap: "round", join: "round" },
+    { d: "M17 12V7.5", fill: false, stroke: 1.5, cap: "round", join: "round" },
+    { d: "M6 13L8 19.5H16L18 12", fill: false, stroke: 1.5, cap: "round", join: "round" },
+  ],
+  wbText: [
+    { d: "M5 6H19", fill: false, stroke: 1.5, cap: "round", join: "round" },
+    { d: "M12 6V19", fill: false, stroke: 1.5, cap: "round", join: "round" },
+    { d: "M9 19H15", fill: false, stroke: 1.5, cap: "round", join: "round" },
+  ],
+  wbFrame: [
+    { d: "M4 9H20", fill: false, stroke: 1.5, cap: "round", join: "round" },
+    { d: "M4 15H20", fill: false, stroke: 1.5, cap: "round", join: "round" },
+    { d: "M9 4V20", fill: false, stroke: 1.5, cap: "round", join: "round" },
+    { d: "M15 4V20", fill: false, stroke: 1.5, cap: "round", join: "round" },
+  ],
+  wbCard: [
+    { d: "M4 4H20V20H4Z", fill: false, stroke: 1.5, cap: "round", join: "round" },
+    { d: "M14 20V15H20", fill: false, stroke: 1.5, cap: "round", join: "round" },
+  ],
+  wbSticky: [
+    { d: "M4 4H20V20H4Z", fill: false, stroke: 1.5, cap: "round", join: "round" },
+    { d: "M8 10H16", fill: false, stroke: 1.5, cap: "round", join: "round" },
+    { d: "M8 14H13", fill: false, stroke: 1.5, cap: "round", join: "round" },
+  ],
+  wbRect: [
+    { d: "M4 5H20V19H4Z", fill: false, stroke: 1.5, cap: "round", join: "round" },
+  ],
+  wbArrow: [
+    { d: "M5 19L19 5", fill: false, stroke: 1.5, cap: "round", join: "round" },
+    { d: "M11 5H19V13", fill: false, stroke: 1.5, cap: "round", join: "round" },
+  ],
+  wbTimeline: [
+    { d: "M3 16C7 10 17 18 21 8", fill: false, stroke: 1.5, cap: "round", join: "round" },
+    { d: "M8 14C8 15.105 7.105 16 6 16C4.895 16 4 15.105 4 14C4 12.895 4.895 12 6 12C7.105 12 8 12.895 8 14Z", fill: false, stroke: 1.5, cap: "round", join: "round" },
+    { d: "M20 10C20 11.105 19.105 12 18 12C16.895 12 16 11.105 16 10C16 8.895 16.895 8 18 8C19.105 8 20 8.895 20 10Z", fill: false, stroke: 1.5, cap: "round", join: "round" },
+  ],
+  wbTable: [
+    { d: "M3 5H21V19H3Z", fill: false, stroke: 1.5, cap: "round", join: "round" },
+    { d: "M3 10H21", fill: false, stroke: 1.5, cap: "round", join: "round" },
+    { d: "M9 5V19", fill: false, stroke: 1.5, cap: "round", join: "round" },
+    { d: "M15 5V19", fill: false, stroke: 1.5, cap: "round", join: "round" },
+  ],
+  wbPen: [
+    { d: "M14 4L20 10L10 20H4V14Z", fill: false, stroke: 1.5, cap: "round", join: "round" },
+  ],
+  wbHighlighter: [
+    { d: "M9 11L4 16V20H8L13 15", fill: false, stroke: 1.5, cap: "round", join: "round" },
+    { d: "M15 5L19 9L13 15L9 11Z", fill: false, stroke: 1.5, cap: "round", join: "round" },
+  ],
+  wbEraser: [
+    { d: "M7 20H18", fill: false, stroke: 1.5, cap: "round", join: "round" },
+    { d: "M5.5 14.5L14 6L19.5 11.5L13 18H7.5Z", fill: false, stroke: 1.5, cap: "round", join: "round" },
+  ],
+  wbSticker: [
+    { d: "M21 12C21 16.971 16.971 21 12 21C7.029 21 3 16.971 3 12C3 7.029 7.029 3 12 3C16.971 3 21 7.029 21 12Z", fill: false, stroke: 1.5, cap: "round", join: "round" },
+    { d: "M9.8 10C9.8 10.442 9.442 10.8 9 10.8C8.558 10.8 8.2 10.442 8.2 10C8.2 9.558 8.558 9.2 9 9.2C9.442 9.2 9.8 9.558 9.8 10Z", fill: false, stroke: 1.5, cap: "round", join: "round" },
+    { d: "M15.8 10C15.8 10.442 15.442 10.8 15 10.8C14.558 10.8 14.2 10.442 14.2 10C14.2 9.558 14.558 9.2 15 9.2C15.442 9.2 15.8 9.558 15.8 10Z", fill: false, stroke: 1.5, cap: "round", join: "round" },
+    { d: "M8.5 14.5Q12 17.5 15.5 14.5", fill: false, stroke: 1.5, cap: "round", join: "round" },
+  ],
+  wbFit: [
+    { d: "M4 9V5H8", fill: false, stroke: 1.5, cap: "round", join: "round" },
+    { d: "M20 9V5H16", fill: false, stroke: 1.5, cap: "round", join: "round" },
+    { d: "M4 15V19H8", fill: false, stroke: 1.5, cap: "round", join: "round" },
+    { d: "M20 15V19H16", fill: false, stroke: 1.5, cap: "round", join: "round" },
+  ],
+  wbMinimap: [
+    { d: "M3 4H21V20H3Z", fill: false, stroke: 1.5, cap: "round", join: "round" },
+    { d: "M11 10H18V16H11Z", fill: false, stroke: 1.5, cap: "round", join: "round" },
+  ],
 };
 
 export interface VectorIconCanvas<P> {

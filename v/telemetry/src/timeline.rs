@@ -236,9 +236,119 @@ pub fn global_timeline() -> &'static Timeline {
     GLOBAL_TIMELINE.get_or_init(|| Timeline::new(DEFAULT_TIMELINE_CAPACITY, false))
 }
 
+struct TimelineSpanTiming {
+    start_us: u64,
+    args: serde_json::Map<String, Value>,
+}
+
+struct JsonFieldVisitor<'a>(&'a mut serde_json::Map<String, Value>);
+
+impl tracing::field::Visit for JsonFieldVisitor<'_> {
+    fn record_i64(&mut self, field: &tracing::field::Field, value: i64) {
+        if !v_core::core::secret::is_sensitive_key(field.name()) {
+            self.0.insert(field.name().to_string(), Value::from(value));
+        }
+    }
+
+    fn record_u64(&mut self, field: &tracing::field::Field, value: u64) {
+        if !v_core::core::secret::is_sensitive_key(field.name()) {
+            self.0.insert(field.name().to_string(), Value::from(value));
+        }
+    }
+
+    fn record_bool(&mut self, field: &tracing::field::Field, value: bool) {
+        if !v_core::core::secret::is_sensitive_key(field.name()) {
+            self.0.insert(field.name().to_string(), Value::from(value));
+        }
+    }
+
+    fn record_str(&mut self, field: &tracing::field::Field, value: &str) {
+        let val = if v_core::core::secret::is_sensitive_key(field.name()) {
+            v_core::core::secret::REDACTED.to_string()
+        } else {
+            let mut count = 0u32;
+            v_core::core::secret::global_redactor().redact_cow(value, &mut count).into_owned()
+        };
+        self.0.insert(field.name().to_string(), Value::String(val));
+    }
+
+    fn record_debug(&mut self, field: &tracing::field::Field, value: &dyn std::fmt::Debug) {
+        let val = if v_core::core::secret::is_sensitive_key(field.name()) {
+            v_core::core::secret::REDACTED.to_string()
+        } else {
+            let mut count = 0u32;
+            v_core::core::secret::global_redactor().redact_owned(format!("{value:?}"), &mut count)
+        };
+        self.0.insert(field.name().to_string(), Value::String(val));
+    }
+}
+
+/// Lightweight `tracing_subscriber::Layer` bridging `tracing::span!` into [`Timeline`] Perfetto events.
+///
+/// Pays a single relaxed atomic load and performs zero allocations when the target timeline is disabled.
+#[derive(Clone, Copy)]
+pub struct TimelineLayer {
+    timeline: &'static Timeline,
+}
+
+impl TimelineLayer {
+    pub fn global() -> Self {
+        Self { timeline: global_timeline() }
+    }
+
+    pub const fn new(timeline: &'static Timeline) -> Self {
+        Self { timeline }
+    }
+}
+
+impl<S> tracing_subscriber::Layer<S> for TimelineLayer
+where
+    S: tracing::Subscriber + for<'a> tracing_subscriber::registry::LookupSpan<'a>,
+{
+    fn on_new_span(&self, attrs: &tracing::span::Attributes<'_>, id: &tracing::span::Id, ctx: tracing_subscriber::layer::Context<'_, S>) {
+        if !self.timeline.is_enabled() {
+            return;
+        }
+        if let Some(span) = ctx.span(id) {
+            let mut args = serde_json::Map::new();
+            attrs.record(&mut JsonFieldVisitor(&mut args));
+            span.extensions_mut().insert(TimelineSpanTiming {
+                start_us: self.timeline.now_us(),
+                args,
+            });
+        }
+    }
+
+    fn on_record(&self, id: &tracing::span::Id, values: &tracing::span::Record<'_>, ctx: tracing_subscriber::layer::Context<'_, S>) {
+        if !self.timeline.is_enabled() {
+            return;
+        }
+        if let Some(span) = ctx.span(id)
+            && let Some(timing) = span.extensions_mut().get_mut::<TimelineSpanTiming>()
+        {
+            values.record(&mut JsonFieldVisitor(&mut timing.args));
+        }
+    }
+
+    fn on_close(&self, id: tracing::span::Id, ctx: tracing_subscriber::layer::Context<'_, S>) {
+        if !self.timeline.is_enabled() {
+            return;
+        }
+        if let Some(span) = ctx.span(&id)
+            && let Some(timing) = span.extensions_mut().remove::<TimelineSpanTiming>()
+        {
+            let dur_us = self.timeline.now_us().saturating_sub(timing.start_us);
+            let meta = span.metadata();
+            let args = (!timing.args.is_empty()).then_some(Value::Object(timing.args));
+            self.timeline.record_span(meta.target(), meta.name(), timing.start_us, dur_us, args);
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    use tracing_subscriber::layer::SubscriberExt as _;
 
     #[test]
     fn disabled_timeline_records_nothing_and_enabled_exports_perfetto_json() {
@@ -263,5 +373,28 @@ mod tests {
         assert!(events.iter().any(|e| e["ph"] == "X" && e["name"] == "shell_new"));
         assert!(events.iter().any(|e| e["ph"] == "i" && e["name"] == "window_open"));
         assert!(events.iter().any(|e| e["ph"] == "C" && e["name"] == "live_vms"));
+    }
+
+    #[test]
+    fn timeline_layer_mirrors_tracing_spans_only_when_enabled() {
+        let tl: &'static Timeline = Box::leak(Box::new(Timeline::new(16, false)));
+        let subscriber = tracing_subscriber::registry().with(TimelineLayer::new(tl));
+        tracing::subscriber::with_default(subscriber, || {
+            {
+                let _s = tracing::info_span!("server.op", op = "issue.list", api_key = "secret").entered();
+            }
+            assert_eq!(tl.event_count(), 0);
+
+            tl.set_enabled(true);
+            {
+                let _s = tracing::info_span!("server.op", op = "issue.list", api_key = "secret").entered();
+            }
+            assert_eq!(tl.event_count(), 1);
+            let parsed: Value = serde_json::from_str(&tl.to_perfetto_json()).unwrap();
+            let ev = parsed["traceEvents"].as_array().unwrap().iter().find(|e| e["ph"] == "X").unwrap();
+            assert_eq!(ev["name"], "server.op");
+            assert_eq!(ev["args"]["op"], "issue.list");
+            assert_eq!(ev["args"]["api_key"], v_core::core::secret::REDACTED);
+        });
     }
 }

@@ -6,7 +6,7 @@ use vibevalley_protocol::{Actor, AgentRole, ChannelUpdate};
 
 use super::registry::{ToolRegistry, Who};
 use super::replies::{render, replies};
-use super::shared::{EmptyArgs, ToolApiExt, given};
+use super::shared::{EmptyArgs, ToolApiExt, ToolCallError, ToolTextResult, given};
 use crate::agent::profile::text;
 use crate::channel::{AddressedMessage, ReadOptions, Speaking, Spoken};
 use crate::context::text::{Untrusted, format_note_view_context};
@@ -64,14 +64,14 @@ pub(super) struct ReadArgs {
     limit: Option<i64>,
 }
 
-pub(super) async fn read(f: &ToolRegistry, who: &Who, a: ReadArgs) -> Result<String, String> {
+pub(super) async fn read(f: &ToolRegistry, who: &Who, a: ReadArgs) -> ToolTextResult {
     let (me, target) = match who {
         Who::Orchestrator(r) => {
             let target = given(&a.id).map(String::from).unwrap_or_else(|| f.chat.address_of(&r.channel).1);
             (f.chat.orchestrator_in(&r.channel), Some(target))
         }
         Who::Helper { session: h, .. } => (h.id.clone(), given(&a.id).map(String::from)),
-        Who::LocalReadOnly => return Err(replies().dispatch.unknown_caller.clone()),
+        Who::LocalReadOnly => return Err(ToolCallError::denied(replies().dispatch.unknown_caller.clone())),
     };
     let opt = ReadOptions {
         target,
@@ -114,9 +114,9 @@ pub(super) struct SendArgs {
     reply_to: Option<i64>,
 }
 
-pub(super) async fn send(f: &ToolRegistry, who: &Who, a: SendArgs) -> Result<String, String> {
+pub(super) async fn send(f: &ToolRegistry, who: &Who, a: SendArgs) -> ToolTextResult {
     let Who::Helper { session: me, .. } = who else {
-        return Err(replies().chat.orchestrator_no_send.clone());
+        return Err(ToolCallError::denied(replies().chat.orchestrator_no_send.clone()));
     };
     let spoken = f
         .chat
@@ -134,11 +134,11 @@ pub(super) async fn send(f: &ToolRegistry, who: &Who, a: SendArgs) -> Result<Str
     Ok(spoken_text(&spoken))
 }
 
-pub(super) async fn unread(f: &ToolRegistry, who: &Who, _: EmptyArgs) -> Result<String, String> {
+pub(super) async fn unread(f: &ToolRegistry, who: &Who, _: EmptyArgs) -> ToolTextResult {
     let me = match who {
         Who::Orchestrator(r) => f.chat.orchestrator_in(&r.channel),
         Who::Helper { session: h, .. } => h.id.clone(),
-        Who::LocalReadOnly => return Err(replies().dispatch.unknown_caller.clone()),
+        Who::LocalReadOnly => return Err(ToolCallError::denied(replies().dispatch.unknown_caller.clone())),
     };
     let rep = &replies().chat;
     let rows = f.chat.unread(&me, None).await;
@@ -163,7 +163,7 @@ pub(super) async fn unread(f: &ToolRegistry, who: &Who, _: EmptyArgs) -> Result<
     Ok(lines.join("\n"))
 }
 
-pub(super) async fn channels(f: &ToolRegistry, _who: &Who, _: EmptyArgs) -> Result<String, String> {
+pub(super) async fn channels(f: &ToolRegistry, _who: &Who, _: EmptyArgs) -> ToolTextResult {
     let list = f.chat.list().await.tool_msg()?;
     Ok(list
         .iter()
@@ -189,7 +189,7 @@ pub(super) struct OpenArgs {
     repo: String,
 }
 
-pub(super) async fn open(f: &ToolRegistry, _who: &Who, a: OpenArgs) -> Result<String, String> {
+pub(super) async fn open(f: &ToolRegistry, _who: &Who, a: OpenArgs) -> ToolTextResult {
     let rep = &replies().chat;
     let info = f.chat.open_channel(a.name.trim(), a.description.trim(), a.repo.trim()).await.tool_msg()?;
     let repo = if info.repo.is_empty() {
@@ -210,14 +210,14 @@ pub(super) struct UpdateArgs {
     repo: Option<String>,
 }
 
-pub(super) async fn update(f: &ToolRegistry, _who: &Who, a: UpdateArgs) -> Result<String, String> {
+pub(super) async fn update(f: &ToolRegistry, _who: &Who, a: UpdateArgs) -> ToolTextResult {
     let rep = &replies().chat;
     let id = a.id.trim();
     let c = f
         .chat
         .channel_by_name(id)
         .or_else(|| f.chat.channels().into_iter().find(|c| c.id == id))
-        .ok_or_else(|| render(&rep.channel_not_found, &[("id", id)]))?;
+        .ok_or_else(|| ToolCallError::not_found(render(&rep.channel_not_found, &[("id", id)])))?;
     f.chat
         .update_channel(
             &c.id,

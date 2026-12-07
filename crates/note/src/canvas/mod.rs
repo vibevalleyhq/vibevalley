@@ -19,7 +19,7 @@ pub use codec::{
     encode_board_meta_value, encode_element_delete, encode_element_json, encode_element_patch, encode_element_value, encode_element_write, encode_meta_write,
     encode_presence_write, grid_style_from_value, merge_live_presences, parse_board_json, viewport_from_value,
 };
-pub use layout::{AllocatedFrame, CanvasMutation, ElementPatch, add_sticky, allocate_frame, draw_flowchart, pin_image, rect_to_wire};
+pub use layout::{AllocatedFrame, CanvasLayoutError, CanvasMutation, ElementPatch, add_sticky, allocate_frame, draw_flowchart, pin_image, rect_to_wire};
 pub use model::{
     AnchorSide, ArrowCurve, ArrowEndpoint, ArrowHead, BoardDoc, BoardMeta, BoardViewport, ElementId, ElementKind, ElementRecord, ExtraFields, GridStyle,
     InkMode, MilestoneKind, Point2, Presence, PresenceColor, PresenceKind, PresenceViewport, Rect2, ShapeKind, StrokePoint, StrokeStyle, TextAlign,

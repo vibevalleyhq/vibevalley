@@ -340,7 +340,7 @@ enum OrganizeBlock {
 
 /// Applies a curated 4-zone meeting template (`apply`) or reorganizes an existing
 /// freeform whiteboard into the template's 4 semantic zones (`organize`).
-pub fn apply_meeting_template(doc: &mut BoardDoc, req: &NoteCanvasApplyTemplateRequest) -> Result<AppliedTemplate, String> {
+pub fn apply_meeting_template(doc: &mut BoardDoc, req: &NoteCanvasApplyTemplateRequest) -> AppliedTemplate {
     let template = req.template;
     let mode = req.mode.unwrap_or_default();
     let zones = &meeting_template_spec(template).zones;
@@ -352,16 +352,11 @@ pub fn apply_meeting_template(doc: &mut BoardDoc, req: &NoteCanvasApplyTemplateR
     }
 }
 
-fn apply_template_fresh(
-    doc: &mut BoardDoc,
-    template: WhiteboardMeetingTemplateId,
-    zones: &[TemplateZoneSpec; 4],
-    frame_ids: &[String],
-) -> Result<AppliedTemplate, String> {
+fn apply_template_fresh(doc: &mut BoardDoc, template: WhiteboardMeetingTemplateId, zones: &[TemplateZoneSpec; 4], frame_ids: &[String]) -> AppliedTemplate {
     let frame_id_set: HashSet<&str> = frame_ids.iter().map(String::as_str).collect();
     let existing_template_rects: Vec<Rect2> = frame_ids.iter().filter_map(|id| doc.element_rect(id)).collect();
     if existing_template_rects.len() == 4 {
-        return Ok(AppliedTemplate {
+        return AppliedTemplate {
             template,
             mode: WhiteboardTemplateMode::Apply,
             frame_ids: frame_ids.to_vec(),
@@ -369,7 +364,7 @@ fn apply_template_fresh(
             moved_ids: Vec::new(),
             bounds: union_rects(&existing_template_rects),
             changed: Vec::new(),
-        });
+        };
     }
 
     let other_rects: Vec<Rect2> = doc
@@ -428,7 +423,7 @@ fn apply_template_fresh(
         }
     }
 
-    Ok(AppliedTemplate {
+    AppliedTemplate {
         template,
         mode: WhiteboardTemplateMode::Apply,
         frame_ids: frame_ids.to_vec(),
@@ -436,7 +431,7 @@ fn apply_template_fresh(
         moved_ids: Vec::new(),
         bounds: union_rects(&rects),
         changed,
-    })
+    }
 }
 
 fn organize_board_into_template(
@@ -444,7 +439,7 @@ fn organize_board_into_template(
     template: WhiteboardMeetingTemplateId,
     zones: &[TemplateZoneSpec; 4],
     frame_ids: &[String],
-) -> Result<AppliedTemplate, String> {
+) -> AppliedTemplate {
     let frame_id_set: HashSet<&str> = frame_ids.iter().map(String::as_str).collect();
 
     let mut arrows: Vec<(String, String, String)> = Vec::new();
@@ -674,7 +669,7 @@ fn organize_board_into_template(
         }
     }
 
-    Ok(AppliedTemplate {
+    AppliedTemplate {
         template,
         mode: WhiteboardTemplateMode::Organize,
         frame_ids: frame_ids.to_vec(),
@@ -682,5 +677,5 @@ fn organize_board_into_template(
         moved_ids,
         bounds: union_rects(&frame_rects),
         changed,
-    })
+    }
 }

@@ -69,6 +69,25 @@ impl From<AcceptanceEditError> for vibevalley_protocol::ApiError {
     }
 }
 
+/// Error returned when an acceptance row mutation targets a missing row.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+pub enum AcceptanceRowError {
+    #[error("{}", t("server.acceptance.noRow", &[("row", row.clone().into())]))]
+    RowNotFound { row: String },
+}
+
+impl v_core::core::fault::Reportable for AcceptanceRowError {
+    fn error_class(&self) -> v_core::core::fault::ErrorClass {
+        v_core::core::fault::ErrorClass::NotFound
+    }
+}
+
+impl From<AcceptanceRowError> for vibevalley_protocol::ApiError {
+    fn from(err: AcceptanceRowError) -> Self {
+        Self::new(vibevalley_protocol::BizCode::Refused, err.to_string())
+    }
+}
+
 fn col(id: &str, key: &str, kind: BaseColumnKind, width: u32) -> BaseColumn {
     BaseColumn {
         id: id.to_owned(),
@@ -454,14 +473,14 @@ pub fn merge_compare_pair(shots: &mut Vec<ComparePair>, pair: ComparePair) {
     }
 }
 
-fn row_mut<'a>(doc: &'a mut BaseDocument, row_id: &str) -> Result<&'a mut BaseRow, String> {
+fn row_mut<'a>(doc: &'a mut BaseDocument, row_id: &str) -> Result<&'a mut BaseRow, AcceptanceRowError> {
     sheet_of_mut(doc)
         .and_then(|s| s.rows.iter_mut().find(|r| r.id == row_id.trim()))
-        .ok_or_else(|| t("server.acceptance.noRow", &[("row", row_id.trim().to_owned().into())]))
+        .ok_or_else(|| AcceptanceRowError::RowNotFound { row: row_id.trim().to_owned() })
 }
 
 /// Writes a worker's verdict into its row: 结果, 证据, and the compare pairs it brings.
-pub fn apply_acceptance_check(doc: &mut BaseDocument, check: &AcceptanceCheck, now: i64) -> Result<(), String> {
+pub fn apply_acceptance_check(doc: &mut BaseDocument, check: &AcceptanceCheck, now: i64) -> Result<(), AcceptanceRowError> {
     let row = row_mut(doc, &check.row)?;
     row.cells.insert(ACC_COL_RESULT.to_owned(), text_cell(check.result.as_str()));
     if !check.proof.trim().is_empty() {
@@ -488,7 +507,7 @@ pub fn attach_compare_evidence(
     label: Option<&str>,
     asset: &str,
     now: i64,
-) -> Result<Vec<ComparePair>, String> {
+) -> Result<Vec<ComparePair>, AcceptanceRowError> {
     let row = row_mut(doc, row_id)?;
     let mut shots = compare_of(row);
     let label = label
@@ -531,7 +550,7 @@ pub fn ensure_compare_column(doc: &mut BaseDocument) {
 }
 
 /// Sets one row's verdict as a person reviewing it, keeping everything else.
-pub fn set_row_result(doc: &mut BaseDocument, row_id: &str, result: AcceptanceResult, now: i64) -> Result<(), String> {
+pub fn set_row_result(doc: &mut BaseDocument, row_id: &str, result: AcceptanceResult, now: i64) -> Result<(), AcceptanceRowError> {
     let row = row_mut(doc, row_id)?;
     row.cells.insert(ACC_COL_RESULT.to_owned(), text_cell(result.as_str()));
     row.updated_at = now;

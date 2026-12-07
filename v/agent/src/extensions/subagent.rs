@@ -7,7 +7,7 @@ use crate::core::events::AgentEvent;
 use crate::core::extension::{Extension, HookOutcome, ToolCallHookCtx};
 use crate::core::inbox::WhenBusy;
 use crate::core::pipeline::Transcript;
-use crate::core::tool::{ReplayPolicy, Tool, ToolContext, TypedTool, TypedToolAdapter, TypedToolOutput};
+use crate::core::tool::{ReplayPolicy, Tool, ToolContext, ToolError, TypedTool, TypedToolAdapter, TypedToolOutput};
 use crate::durable::{self, Read, SubmissionStatus, TaskContext, Transition};
 use v_oar::BoxFuture;
 
@@ -49,8 +49,10 @@ impl TypedTool for SpawnAgent {
         ReplayPolicy::Safe
     }
 
-    fn execute<'a>(&'a self, _args: Self::Args, _ctx: &'a ToolContext) -> BoxFuture<'a, Result<TypedToolOutput<Self::Details>, String>> {
-        Box::pin(std::future::ready(Err("spawn_agent requires the durable engine dispatcher".into())))
+    fn execute<'a>(&'a self, _args: Self::Args, _ctx: &'a ToolContext) -> BoxFuture<'a, Result<TypedToolOutput<Self::Details>, ToolError>> {
+        Box::pin(std::future::ready(Err(ToolError::execution(
+            "spawn_agent requires the durable engine dispatcher",
+        ))))
     }
 }
 

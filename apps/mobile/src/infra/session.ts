@@ -16,7 +16,9 @@ import type {
   SessionWatchEvent,
   Transport,
 } from "@vibevalley/protocol";
-import { reasonOfError, VibeValleyApi } from "@vibevalley/protocol";
+import { createLogger, reasonOfError, VibeValleyApi } from "@vibevalley/protocol";
+
+const sessionLog = createLogger("mobile.session");
 import { BizCode } from "@vibevalley/protocol/api";
 import {
   createHttpRemoteTransport,
@@ -28,7 +30,7 @@ import {
 } from "@vibevalley/protocol/remote";
 import { applySessionWatchEvent, EMPTY_SESSION_WATCH_STATE, type SessionWatchState } from "@vibevalley/protocol/store";
 
-import { installMobileLogger, logMobile } from "./logger";
+import { installMobileLogger } from "./logger";
 import {
   clearAllNotifications,
   encodeInboxNotificationId,
@@ -429,7 +431,7 @@ export function createRemoteSession(options?: RemoteSessionOptions): RemoteSessi
           credentials.set(updated);
           connectWith(updated);
         } catch (err: unknown) {
-          console.warn("[mobile/session] silent token rotation skipped", err);
+          sessionLog.warn("silent token rotation skipped", err);
         } finally {
           rotationInFlight = false;
         }
@@ -474,8 +476,7 @@ export function createRemoteSession(options?: RemoteSessionOptions): RemoteSessi
         }
       },
       onDecodeError: (error) => {
-        logMobile("warn", "mobile/session", `remote decode error (${error.stream}:${error.topic}): ${error.reason}`);
-        console.warn(`[mobile/session] remote decode error (${error.stream}:${error.topic}): ${error.reason}`);
+        sessionLog.warn(`remote decode error (${error.stream}:${error.topic}): ${error.reason}`);
       },
     });
     if (lifecycle() === "background") {
@@ -726,7 +727,7 @@ export function createRemoteSession(options?: RemoteSessionOptions): RemoteSessi
         ready.set(true);
       })
       .catch((err: unknown) => {
-        console.warn("[mobile/session] failed to load stored credentials", err);
+        sessionLog.warn("failed to load stored credentials", err);
         if (!disposed) ready.set(true);
       }),
   );

@@ -58,6 +58,17 @@ const BaselineReportSchema = z.object({
     })
     .optional(),
   resizeSweeps: z.record(z.string(), ResizeSweepSchema).optional(),
+  responsiveness: z
+    .object({
+      status: z.string().optional(),
+      hitchCount50ms: z.number().optional(),
+      severeFreezeCount200ms: z.number().optional(),
+      inputToPaint: StatSummarySchema,
+      heartbeatStalls: StatSummarySchema,
+      slowHostOps: StatSummarySchema,
+    })
+    .nullable()
+    .optional(),
   nshFps: z.array(z.string()).optional(),
   hitches: z.array(z.unknown()).optional(),
   finalLiveHostedViews: z.number().optional(),
@@ -147,6 +158,12 @@ const rows: readonly [string, string, string, string][] = [
     delta(before.resizeSweeps?.["tsx-issues"]?.estFps, after.resizeSweeps?.["tsx-issues"]?.estFps, false),
   ],
   [
+    "`/video` Resize FPS",
+    fmtNum(before.resizeSweeps?.["tsx-video"]?.estFps, " fps"),
+    fmtNum(after.resizeSweeps?.["tsx-video"]?.estFps, " fps"),
+    delta(before.resizeSweeps?.["tsx-video"]?.estFps, after.resizeSweeps?.["tsx-video"]?.estFps, false),
+  ],
+  [
     "`/code` Resize FPS",
     fmtNum(before.resizeSweeps?.["hybrid-code"]?.estFps, " fps"),
     fmtNum(after.resizeSweeps?.["hybrid-code"]?.estFps, " fps"),
@@ -177,6 +194,30 @@ const rows: readonly [string, string, string, string][] = [
     delta(before.finalLiveHostedViews, after.finalLiveHostedViews, true),
   ],
   ["`hitches` (>50ms/>150ms)", fmtNum(before.hitches?.length), fmtNum(after.hitches?.length), delta(before.hitches?.length, after.hitches?.length, true)],
+  [
+    "`responsiveness.hitchCount50ms`",
+    fmtNum(before.responsiveness?.hitchCount50ms),
+    fmtNum(after.responsiveness?.hitchCount50ms),
+    delta(before.responsiveness?.hitchCount50ms, after.responsiveness?.hitchCount50ms, true),
+  ],
+  [
+    "`responsiveness.severeFreezeCount200ms`",
+    fmtNum(before.responsiveness?.severeFreezeCount200ms),
+    fmtNum(after.responsiveness?.severeFreezeCount200ms),
+    delta(before.responsiveness?.severeFreezeCount200ms, after.responsiveness?.severeFreezeCount200ms, true),
+  ],
+  [
+    "`inputToPaint` P95",
+    fmtMs(before.responsiveness?.inputToPaint?.p95Ms),
+    fmtMs(after.responsiveness?.inputToPaint?.p95Ms),
+    delta(before.responsiveness?.inputToPaint?.p95Ms, after.responsiveness?.inputToPaint?.p95Ms, true),
+  ],
+  [
+    "`heartbeatStalls` Max",
+    fmtMs(before.responsiveness?.heartbeatStalls?.maxMs),
+    fmtMs(after.responsiveness?.heartbeatStalls?.maxMs),
+    delta(before.responsiveness?.heartbeatStalls?.maxMs, after.responsiveness?.heartbeatStalls?.maxMs, true),
+  ],
   ["`nshFps` captured samples", fmtNum(before.nshFps?.length), fmtNum(after.nshFps?.length), delta(before.nshFps?.length, after.nshFps?.length, false)],
 ];
 

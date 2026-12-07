@@ -6,10 +6,10 @@ use vibevalley_protocol::{ActorKind, CronRequest, CronWhen, CronWhenDaily, CronW
 
 use super::registry::{ToolRegistry, Who};
 use super::replies::{render, replies};
-use super::shared::{EmptyArgs, LooseIdArgs, given, repo_health_str};
+use super::shared::{EmptyArgs, LooseIdArgs, ToolApiExt, ToolCallError, ToolTextResult, given, repo_health_str};
 use crate::agent::profile::text;
 
-pub(super) async fn repos(f: &ToolRegistry, _who: &Who, _: EmptyArgs) -> Result<String, String> {
+pub(super) async fn repos(f: &ToolRegistry, _who: &Who, _: EmptyArgs) -> ToolTextResult {
     let p = &replies().plan;
     let all = f.repo.list().await;
     if all.is_empty() {
@@ -36,8 +36,8 @@ pub(super) async fn repos(f: &ToolRegistry, _who: &Who, _: EmptyArgs) -> Result<
         .join("\n"))
 }
 
-pub(super) async fn cron_list(f: &ToolRegistry, _who: &Who, _: EmptyArgs) -> Result<String, String> {
-    let all = f.cron.list().await.map_err(|e| e.message)?;
+pub(super) async fn cron_list(f: &ToolRegistry, _who: &Who, _: EmptyArgs) -> ToolTextResult {
+    let all = f.cron.list().await.tool_msg()?;
     if all.is_empty() {
         return Ok(replies().plan.no_crons.clone());
     }
@@ -49,7 +49,7 @@ pub(super) async fn cron_list(f: &ToolRegistry, _who: &Who, _: EmptyArgs) -> Res
         .join("\n"))
 }
 
-pub(super) async fn cron_delete(f: &ToolRegistry, _who: &Who, a: LooseIdArgs) -> Result<String, String> {
+pub(super) async fn cron_delete(f: &ToolRegistry, _who: &Who, a: LooseIdArgs) -> ToolTextResult {
     let id = a.id.trim().to_string();
     let name = f.cron.find(&id).await.ok().map(|c| c.name);
     Ok(match f.cron.remove(&id).await {
@@ -101,24 +101,27 @@ pub(super) struct CronArgs {
     tz: Option<String>,
 }
 
-pub(super) async fn cron_create(f: &ToolRegistry, who: &Who, a: CronArgs) -> Result<String, String> {
-    create(f, who, a).await.or_else(|why| Ok(text::failed(&why)))
+pub(super) async fn cron_create(f: &ToolRegistry, who: &Who, a: CronArgs) -> ToolTextResult {
+    create(f, who, a).await.or_else(|why| Ok(text::failed(why.as_str())))
 }
 
-async fn create(f: &ToolRegistry, who: &Who, a: CronArgs) -> Result<String, String> {
+async fn create(f: &ToolRegistry, who: &Who, a: CronArgs) -> ToolTextResult {
     let p = &replies().plan;
     let Who::Orchestrator(here) = who else {
-        return Err(p.cron_orchestrator_only.clone());
+        return Err(ToolCallError::denied(p.cron_orchestrator_only.clone()));
     };
     let mut channel = f.chat.top_of(&here.channel);
     if let Some(name) = given(&a.channel) {
-        channel = f.chat.channel_by_name(name).ok_or_else(|| render(&p.channel_not_found, &[("name", name)]))?;
+        channel = f
+            .chat
+            .channel_by_name(name)
+            .ok_or_else(|| ToolCallError::not_found(render(&p.channel_not_found, &[("name", name)])))?;
     }
     let when = match a.when {
         When::Once { at } => {
             let ms = parse_time(&at).ok_or_else(|| {
                 let shown = if at.is_empty() { p.empty_placeholder.as_str() } else { &at };
-                render(&p.invalid_at, &[("at", shown)])
+                ToolCallError::invalid_input(render(&p.invalid_at, &[("at", shown)]))
             })?;
             CronWhen::Once(CronWhenOnce { at: ms })
         }
@@ -147,7 +150,7 @@ async fn create(f: &ToolRegistry, who: &Who, a: CronArgs) -> Result<String, Stri
         .cron
         .add_resolved(req, actor, channel.id.clone(), channel.name.clone(), channel.repo.clone(), resolved_agent)
         .await
-        .map_err(|e| e.message)?;
+        .tool_msg()?;
     let line = text::cron_line(&made, &channel.name);
     Ok(if made.pending {
         render(&p.cron_created_pending, &[("line", &line)])

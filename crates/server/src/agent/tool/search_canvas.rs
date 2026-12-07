@@ -21,7 +21,7 @@ use crate::issue::NewIssue;
 
 macro_rules! note_mut_tool {
     ($fn_name:ident, $method:ident, $req:ty, $res:ty, req_fields: [$($rf:ident => $rn:literal),*], trim: [$($tf:ident),*]) => {
-        pub(super) async fn $fn_name(tools: &ToolRegistry, caller: &ToolCaller<'_>, tool_name: &str, mut req: $req) -> Result<$res, String> {
+        pub(super) async fn $fn_name(tools: &ToolRegistry, caller: &ToolCaller<'_>, tool_name: &str, mut req: $req) -> ToolOutcome<$res> {
             req.id = require_non_empty(tool_name, "id", &req.id)?;
             $(req.$rf = require_non_empty(tool_name, $rn, &req.$rf)?;)*
             let maker = caller.prepare_origin(&mut req.origin);
@@ -31,7 +31,7 @@ macro_rules! note_mut_tool {
     };
 }
 
-pub(super) async fn doc_view(tools: &ToolRegistry, caller: &ToolCaller<'_>, tool_name: &str, id: &str) -> Result<DocView, String> {
+pub(super) async fn doc_view(tools: &ToolRegistry, caller: &ToolCaller<'_>, tool_name: &str, id: &str) -> ToolOutcome<DocView> {
     let id = require_non_empty(tool_name, "id", id)?;
     tools.note.doc_view(&id).await.for_caller(caller)
 }
@@ -48,7 +48,7 @@ pub(super) async fn canvas_meeting_wrap_up(
     caller: &ToolCaller<'_>,
     tool_name: &str,
     mut req: NoteCanvasMeetingWrapUpRequest,
-) -> Result<NoteCanvasMeetingWrapUpResult, String> {
+) -> ToolOutcome<NoteCanvasMeetingWrapUpResult> {
     req.id = require_non_empty(tool_name, "id", &req.id)?;
     req.doc_title = non_empty_trimmed(req.doc_title);
     req.repo = non_empty_trimmed(req.repo);
@@ -140,7 +140,7 @@ note_mut_tool!(base_view_mutate, base_view_mutate, BaseViewMutateRequest, BaseVi
 note_mut_tool!(base_row_mutate, base_row_mutate, BaseRowMutateRequest, BaseViewSnapshot, req_fields: [], trim: [sheet_id]);
 note_mut_tool!(base_upsert_row, base_upsert_row, BaseUpsertRowRequest, BaseViewSnapshot, req_fields: [], trim: [sheet_id, row_id]);
 
-pub(super) async fn base_view(tools: &ToolRegistry, caller: &ToolCaller<'_>, tool_name: &str, mut req: BaseViewRequest) -> Result<BaseViewSnapshot, String> {
+pub(super) async fn base_view(tools: &ToolRegistry, caller: &ToolCaller<'_>, tool_name: &str, mut req: BaseViewRequest) -> ToolOutcome<BaseViewSnapshot> {
     req.id = require_non_empty(tool_name, "id", &req.id)?;
     req.sheet_id = non_empty_trimmed(req.sheet_id);
     req.view_id = non_empty_trimmed(req.view_id);
@@ -152,7 +152,7 @@ pub(super) async fn base_run_agent_column(
     caller: &ToolCaller<'_>,
     tool_name: &str,
     mut req: BaseRunAgentColumnRequest,
-) -> Result<BaseRunAgentColumnResult, String> {
+) -> ToolOutcome<BaseRunAgentColumnResult> {
     req.id = require_non_empty(tool_name, "id", &req.id)?;
     req.column_id = require_non_empty(tool_name, "columnId", &req.column_id)?;
     let maker = caller.prepare_origin(&mut req.origin);
@@ -160,7 +160,7 @@ pub(super) async fn base_run_agent_column(
     run_base_agent_column(tools, &maker, &req).await.for_caller(caller)
 }
 
-pub(super) async fn set_note_cover(tools: &ToolRegistry, caller: &ToolCaller<'_>, tool_name: &str, mut req: NoteCoverSetRequest) -> Result<Value, String> {
+pub(super) async fn set_note_cover(tools: &ToolRegistry, caller: &ToolCaller<'_>, tool_name: &str, mut req: NoteCoverSetRequest) -> ToolOutcome<Value> {
     req.id = require_non_empty(tool_name, "id", &req.id)?;
     Ok(match tools.note.set_cover(&req).await.for_caller(caller)? {
         Some(cover) => json!(cover),
@@ -173,7 +173,7 @@ pub(super) async fn import_note_asset(
     caller: &ToolCaller<'_>,
     tool_name: &str,
     mut req: NoteAssetImportRequest,
-) -> Result<NoteAssetImportResult, String> {
+) -> ToolOutcome<NoteAssetImportResult> {
     req.id = require_non_empty(tool_name, "id", &req.id)?;
     req.origin = Some(non_empty_trimmed(req.origin.take()).unwrap_or_else(|| caller.resolved_origin()));
     tools.note.import_asset(&req).await.for_caller(caller)
@@ -277,7 +277,7 @@ pub(super) async fn workspace_search(
     caller: &ToolCaller<'_>,
     _tool_name: &str,
     args: WorkspaceSearchArgs,
-) -> Result<WorkspaceSearchResult, String> {
+) -> ToolOutcome<WorkspaceSearchResult> {
     let needle = args.query.trim().to_ascii_lowercase();
     let repo_filter = args.repo.as_deref().map(str::trim).filter(|s| !s.is_empty()).map(str::to_ascii_lowercase);
     let limit = args.limit.unwrap_or(20).clamp(1, 50);
@@ -388,7 +388,7 @@ pub(super) async fn workspace_fetch(
     caller: &ToolCaller<'_>,
     tool_name: &str,
     args: WorkspaceFetchArgs,
-) -> Result<WorkspaceFetchResult, String> {
+) -> ToolOutcome<WorkspaceFetchResult> {
     let target = require_non_empty(tool_name, "target", &args.target)?;
     if target.starts_with("vv://") {
         let reader = match caller {

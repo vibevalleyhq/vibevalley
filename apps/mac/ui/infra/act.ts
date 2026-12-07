@@ -1,5 +1,5 @@
 import { t } from "@vibevalley/i18n";
-import { type Act, createActCore } from "@vibevalley/protocol/ui";
+import { type Act, createActCore } from "@vibevalley/ui";
 
 import { createSignal } from "./solid";
 import { linkIn, useRegistry } from "./state/atom";

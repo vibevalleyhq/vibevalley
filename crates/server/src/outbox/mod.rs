@@ -10,9 +10,9 @@ use std::time::Duration;
 
 use v_core::app::{FnService, service as managed_service};
 use v_core::core::time::SharedClock;
-pub use v_core::queue::outbox::OutboxDeadLetter;
 #[cfg(test)]
 use v_core::queue::outbox::{DEFAULT_OUTBOX_LEASE_MS, OutboxRetryPolicy};
+pub use v_core::queue::outbox::{OutboxDeadLetter, OutboxDelivery};
 use v_core::queue::outbox::{OutboxDispatcher, OutboxDispatcherConfig, OutboxStore};
 pub use vibevalley_core::events::{
     OUTBOX_CRON_DUE, OUTBOX_ISSUE_ASSIGNED, OUTBOX_ISSUE_COMMENTED, OUTBOX_ISSUE_EPISODE, OUTBOX_ISSUE_SETTLED, OUTBOX_SESSION_REMEMBER,
@@ -27,7 +27,7 @@ mod store;
 
 #[cfg(test)]
 use store::OutboxConfig;
-pub use store::OutboxDelivery;
+pub use store::decode_outbox_event;
 use store::{ServiceOutboxStore, from_kit_err};
 
 /// Transactional outbox adapter backed by [`Service::outbox`] and [`OutboxDispatcher`].
@@ -160,7 +160,7 @@ impl Outbox {
         Fut: Future<Output = Result<(), E>> + Send + 'static,
         E: Display + 'static,
     {
-        self.dispatcher.register(topic, move |d| handler(OutboxDelivery::from(d)));
+        self.dispatcher.register(topic, handler);
     }
 
     /// Wakes the background outbox dispatcher (call after committing a transaction that enqueued items).
@@ -192,7 +192,7 @@ impl Outbox {
         })
         .ready(move || async move {
             if ready_outbox.started.swap(true, Ordering::AcqRel) {
-                return Err("outbox dispatcher already started".into());
+                return Err(v_core::app::AppBootError::custom("outbox dispatcher already started"));
             }
             Ok(())
         })

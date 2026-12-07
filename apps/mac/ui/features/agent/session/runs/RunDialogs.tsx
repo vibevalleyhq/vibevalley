@@ -7,6 +7,7 @@ import { Button } from "../../../../design/Button";
 import { useCopy } from "../../../../design/copy";
 import { Dialog } from "../../../../design/Dialog";
 import { Field, Select, TextArea, TextInput } from "../../../../design/Field";
+import { IconButton } from "../../../../design/IconButton";
 import { toast } from "../../../../design/toasts";
 import { createAct } from "../../../../infra/act";
 import { useWorkAgents } from "../../../../infra/agents";
@@ -27,7 +28,7 @@ export function RerunDialog(props: {
   const runtimes = useRuntimes();
   const target = signal("");
   const note = signal("");
-  const submitting = createAct((msg) => toast(msg));
+  const submitting = createAct((msg) => toast(msg, "bad"));
 
   const issueId = () => props.entry.issue?.id;
   const currentProfile = () => props.entry.session.profile;
@@ -60,15 +61,23 @@ export function RerunDialog(props: {
   });
 
   createEffect(
-    () => props.open,
-    (open) => {
+    () => [props.open, props.entry.id] as const,
+    ([open]) => {
+      if (open) {
+        note.set("");
+        target.set("");
+      }
+    },
+  );
+  createEffect(
+    () => [props.open, props.entry.id, targetOptions()] as const,
+    ([open, , opts]) => {
       if (!open || submitting.busy()) return;
-      note.set("");
-      const opts = targetOptions();
+      if (target() !== "" && opts.some((o) => o.value === target())) return;
       const currentAgentValue = currentProfile() ? `agent:${currentProfile()}` : undefined;
       const currentRuntimeValue = `runtime:${currentRuntime()}`;
       const preferred = opts.find((o) => o.value !== currentAgentValue && o.value !== currentRuntimeValue) ?? opts[0];
-      target.set(preferred?.value ?? "");
+      if (preferred !== undefined) target.set(preferred.value);
     },
   );
 
@@ -167,16 +176,23 @@ export function RerunDialog(props: {
 
 export function CodeModeDialog(props: { open: boolean; sessionId: string; onClose: () => void }) {
   const client = useQueryClient();
-  const { copy } = useCopy({ toast: true });
+  const { copied, copy } = useCopy({ toast: true });
   const script = signal("");
   const result = signal<SessionRunCodeResult | undefined>(undefined);
-  const running = createAct((msg) => toast(msg));
+  const running = createAct((msg) => toast(msg, "bad"));
 
   createEffect(
-    () => [props.open, props.sessionId] as const,
-    ([open]) => {
-      if (!open) return;
+    () => props.sessionId,
+    () => {
+      script.set("");
       result.set(undefined);
+    },
+    { defer: true },
+  );
+  createEffect(
+    () => props.open,
+    (open) => {
+      if (open) result.set(undefined);
     },
   );
 
@@ -215,6 +231,7 @@ export function CodeModeDialog(props: { open: boolean; sessionId: string; onClos
             accessibilityLabel={t("web.session.hub.codemode.scriptLabel")}
             placeholder={t("web.session.hub.codemode.scriptPlaceholder")}
             rows={5}
+            class="font-mono text-xs"
             value={script()}
             onInput={(v) => script.set(v)}
           />
@@ -232,9 +249,13 @@ export function CodeModeDialog(props: { open: boolean; sessionId: string; onClos
                       sleeps: res().replayedSleeps,
                     })}
                   </Text>
-                  <Button size="compact" tone="quiet" icon="copy" testID="run-codemode-copy" onPress={() => copy(res().outputJson)}>
-                    {t("web.base.rich.copy")}
-                  </Button>
+                  <IconButton
+                    testid="run-codemode-copy"
+                    icon={copied() ? "check" : "copy"}
+                    size={14}
+                    label={copied() ? t("web.base.rich.copied") : t("web.base.rich.copy")}
+                    onClick={() => copy(res().outputJson)}
+                  />
                 </View>
               </View>
               <Scroll class="max-h-56">

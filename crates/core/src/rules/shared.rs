@@ -61,11 +61,11 @@ pub fn compare_text(a: &str, b: &str) -> Ordering {
 pub fn plain_text(markdown: &str) -> String {
     use regex::Regex;
     use std::sync::LazyLock;
-    static FENCE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"```[\s\S]*?```").unwrap());
-    static CODE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"`([^`]*)`").unwrap());
-    static LINK: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"!?\[([^\]]*)\]\([^)]*\)").unwrap());
-    static LEAD: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?m)^\s{0,3}(#{1,6}|>|[-*+]|\d+[.)])\s+").unwrap());
-    static SPACE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\s+").unwrap());
+    static FENCE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"```[\s\S]*?```").expect("invariant: valid static fence regex"));
+    static CODE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"`([^`]*)`").expect("invariant: valid static code regex"));
+    static LINK: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"!?\[([^\]]*)\]\([^)]*\)").expect("invariant: valid static link regex"));
+    static LEAD: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?m)^\s{0,3}(#{1,6}|>|[-*+]|\d+[.)])\s+").expect("invariant: valid static lead regex"));
+    static SPACE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\s+").expect("invariant: valid static space regex"));
     let s = FENCE.replace_all(markdown, " ");
     let s = CODE.replace_all(&s, "$1");
     let s = LINK.replace_all(&s, "$1");
@@ -95,7 +95,9 @@ fn strip_emphasis(s: &str) -> String {
                 }
             }
         }
-        let c = rest.chars().next().unwrap();
+        let Some(c) = rest.chars().next() else {
+            break;
+        };
         out.push(c);
         rest = &rest[c.len_utf8()..];
     }
@@ -408,13 +410,34 @@ pub(crate) fn valid_key(k: &str) -> bool {
     !k.is_empty() && k.len() <= MAX_KEY_LEN && !k.ends_with('0') && k.chars().all(|c| KEY_DIGITS.contains(c))
 }
 
+/// Typed failure returned when fractional-index order keys are malformed or out of order.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum OrderKeyError {
+    Invalid,
+    Unordered { a: String, b: String },
+}
+
+impl std::fmt::Display for OrderKeyError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Invalid => write!(f, "{}", t("shared.order.invalid", &[])),
+            Self::Unordered { a, b } => write!(f, "{}", t("shared.order.unordered", &[("a", a.as_str().into()), ("b", b.as_str().into())])),
+        }
+    }
+}
+
+impl std::error::Error for OrderKeyError {}
+
 /// `keyBetween`: a key after `a` and before `b`; "" is the start or the end.
-pub fn key_between(a: &str, b: &str) -> Result<String, String> {
+pub fn key_between(a: &str, b: &str) -> Result<String, OrderKeyError> {
     if (!a.is_empty() && !valid_key(a)) || (!b.is_empty() && !valid_key(b)) {
-        return Err(t("shared.order.invalid", &[]));
+        return Err(OrderKeyError::Invalid);
     }
     if !a.is_empty() && !b.is_empty() && a >= b {
-        return Err(t("shared.order.unordered", &[("a", a.into()), ("b", b.into())]));
+        return Err(OrderKeyError::Unordered {
+            a: a.to_string(),
+            b: b.to_string(),
+        });
     }
     Ok(if b.is_empty() {
         if a.is_empty() { "V".into() } else { step_up(a) }

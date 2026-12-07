@@ -218,8 +218,15 @@ impl Orchestrator {
         me.pending.store(false, Ordering::SeqCst);
         let _ = self.execution.stop(&id).await;
     }
+}
 
-    pub(super) fn model_of(&self, id: &str) -> Result<String, String> {
+/// Typed error returned when an agent's configured `provider/model` string cannot be resolved.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+#[error("{}", t("server.orchestrator.unknownProvider", &[("configured", self.0.as_str().into())]))]
+pub(super) struct UnknownProviderError(pub String);
+
+impl Orchestrator {
+    pub(super) fn model_of(&self, id: &str) -> Result<String, UnknownProviderError> {
         let configured = self.profile.agent(id).map(|a| a.model.trim().to_string()).unwrap_or_default();
         if configured.is_empty() {
             if let Some(binding) = self.setting.providers().binding(Use::Orchestrator) {
@@ -236,7 +243,7 @@ impl Orchestrator {
                     || providers.connections.iter().any(|c| c.id == prefix || c.adapter.as_str() == prefix)
                     || ProviderConnectionAdapter::ALL.iter().any(|a| a.as_str() == prefix);
                 if !known || model.trim().is_empty() {
-                    return Err(t("server.orchestrator.unknownProvider", &[("configured", configured.clone().into())]));
+                    return Err(UnknownProviderError(configured));
                 }
                 Ok(configured)
             }

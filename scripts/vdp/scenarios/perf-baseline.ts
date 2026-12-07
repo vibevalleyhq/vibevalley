@@ -56,6 +56,38 @@ const BootMilestonesSchema = z.object({
   stageMarksMs: z.record(z.string(), z.number()).optional(),
 });
 
+const StatSummarySchema = z.object({
+  count: z.number(),
+  meanMs: z.number(),
+  p50Ms: z.number(),
+  p95Ms: z.number(),
+  p99Ms: z.number(),
+  maxMs: z.number(),
+  onePctLowFps: z.number().nullable().optional(),
+  hitchPct: z.number().nullable().optional(),
+});
+
+const HitchOffenderSchema = z.object({
+  seq: z.number(),
+  kind: z.string(),
+  label: z.string(),
+  ms: z.number(),
+  route: z.string(),
+  atMs: z.number(),
+  severe: z.boolean(),
+});
+
+const ResponsivenessSchema = z.object({
+  status: z.string(),
+  activeRoute: z.string(),
+  hitchCount50ms: z.number(),
+  severeFreezeCount200ms: z.number(),
+  inputToPaint: StatSummarySchema,
+  heartbeatStalls: StatSummarySchema,
+  slowHostOps: StatSummarySchema,
+  recentOffenders: z.array(HitchOffenderSchema),
+});
+
 const ShellPerfSnapshotSchema = z.object({
   seq: z.number(),
   liveHostedViews: z.number(),
@@ -63,6 +95,7 @@ const ShellPerfSnapshotSchema = z.object({
   resizeCount: z.number(),
   activeFps: z.number().nullable().optional(),
   resizeFps: z.number().nullable().optional(),
+  responsiveness: ResponsivenessSchema.optional(),
   nshFps: z.array(z.string()).optional(),
   hitches: z.array(HitchRecordSchema).optional(),
   timelineEvents: z.number().optional(),
@@ -136,6 +169,7 @@ const TSX_ROUTES: readonly { readonly route: string; readonly placeTestId: strin
   { route: "/dashboard", placeTestId: "place-dashboard" },
   { route: "/issues", placeTestId: "place-issues" },
   { route: "/chat", placeTestId: "place-chat" },
+  { route: "/video", placeTestId: "place-video" },
   { route: "/library", placeTestId: "place-content" },
   { route: "/settings", placeTestId: "place-settings" },
 ];
@@ -292,6 +326,7 @@ export const perfBaselineScenario: VdpScenario = defineScenario({
     const resizeResults: Record<string, unknown> = {};
     for (const target of [
       { id: "tsx-issues", route: "/issues" },
+      { id: "tsx-video", route: "/video" },
       { id: "hybrid-code", route: "/code" },
       { id: "native-workspace", route: "/workspace" },
     ] as const) {
@@ -351,6 +386,19 @@ export const perfBaselineScenario: VdpScenario = defineScenario({
     v.check("baseline-vm-reclaim", finalPerf.liveHostedViews <= 1, `finalLiveVMs=${finalPerf.liveHostedViews} (peak=${peakVms})`);
     const hitches = finalPerf.hitches ?? [];
     const nshFps = finalPerf.nshFps ?? [];
+    const resp = finalPerf.responsiveness;
+    const topOffenders = (resp?.recentOffenders ?? [])
+      .toSorted((a, b) => b.ms - a.ms)
+      .slice(0, 5)
+      .map((o) => `${o.kind}:${o.label}@${o.route}=${o.ms}ms`)
+      .join(", ");
+    v.check(
+      "baseline-responsiveness",
+      true,
+      resp
+        ? `status=${resp.status} hitches50=${resp.hitchCount50ms} freezes200=${resp.severeFreezeCount200ms} inputP95=${resp.inputToPaint.p95Ms}ms/max=${resp.inputToPaint.maxMs}ms(n=${resp.inputToPaint.count}) heartbeatMax=${resp.heartbeatStalls.maxMs}ms(n=${resp.heartbeatStalls.count}) slowOps=${resp.slowHostOps.count}${topOffenders ? ` top=[${topOffenders}]` : ""}`
+        : "responsiveness=n/a",
+    );
     v.check(
       "baseline-hitches-and-nsh",
       true,
@@ -360,6 +408,7 @@ export const perfBaselineScenario: VdpScenario = defineScenario({
     const report = {
       capturedAt: new Date().toISOString(),
       boot,
+      responsiveness: resp ?? null,
       tsxRoutes: {
         uiPerf: tsxUiSummary,
         onGlobalRoute: tsxHandlerStats,

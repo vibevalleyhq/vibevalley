@@ -2,7 +2,7 @@ import { effect, signal, untracked } from "nsh";
 
 import { t } from "@vibevalley/i18n";
 import type { AppliedIssue, IssueStatus } from "@vibevalley/protocol";
-import { bySeq, createIntentRunner, type Intent, intentFaultOf, type IntentLink, type Intents, normalizeIntentKind } from "@vibevalley/protocol/ui";
+import { bySeq, createIntentRunner, type Intent, intentFaultOf, type IntentLink, type Intents, normalizeIntentKind } from "@vibevalley/ui";
 
 import type { RemoteSession } from "./session";
 

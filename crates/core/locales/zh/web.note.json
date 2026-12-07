@@ -621,7 +621,7 @@
     "meeting": {
       "statusListening": "语音聆听中",
       "statusMuted": "已静音",
-      "liveAssistant": "实时助手",
+      "liveVoice": "实时语音",
       "trajectoryEmpty": "开启 MOSS Live 后，双方对话与工具调用轨迹会在这里实时呈现。",
       "templates": {
         "appliedToast": "已铺设「{name}」模板（{n} 个分区）",

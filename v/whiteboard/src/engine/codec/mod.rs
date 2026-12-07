@@ -6,8 +6,8 @@ mod json_canvas;
 pub mod wire;
 
 pub use board_file::{
-    board_file_entries, decode_board_json, encode_board_json, encode_board_meta_value, grid_style_from_value, grid_style_str, parse_board_json,
-    viewport_from_value,
+    BoardCodecError, board_file_entries, decode_board_json, encode_board_json, encode_board_meta_value, grid_style_from_value, grid_style_str,
+    parse_board_json, viewport_from_value,
 };
 pub use decode::{
     decode_board_entries, decode_element, decode_element_value, decode_meta, decode_presence, decode_presences_json, decode_presences_wire,

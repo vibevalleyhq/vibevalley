@@ -1,15 +1,14 @@
 import { subscribeLive } from "../../../infra/frame";
-import { defineEndpointQuery, retryRead, useQueryClient, type QueryClient } from "../../../infra/query";
+import { useQueryClient, type QueryClient, sessionEventsQuery } from "../../../infra/query";
 import { type Accessor, createEffect, createSignal } from "../../../infra/solid";
 import { DEFAULT_RECENT_RUNS, emptyProjectionState, SessionLogs, type SessionProjectionState } from "./runs";
 
-const eventQuery = defineEndpointQuery("session.event.list", { staleTime: 0, gcTime: 30_000, ...retryRead });
 const logScopes = new WeakMap<QueryClient, SessionLogs>();
 function logsFor(client: QueryClient) {
   const existing = logScopes.get(client);
   if (existing) return existing;
   const logs = new SessionLogs(
-    ({ id, recentRuns }) => client.fetch(eventQuery({ id, ...(recentRuns !== undefined ? { recentRuns } : {}) }), true),
+    ({ id, recentRuns }) => client.fetch(sessionEventsQuery({ id, ...(recentRuns !== undefined ? { recentRuns } : {}) }), true),
     subscribeLive,
   );
   logScopes.set(client, logs);

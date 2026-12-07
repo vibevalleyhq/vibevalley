@@ -71,6 +71,21 @@
     "subscriptions": "Subscriptions",
     "bundleExported": "Bundle saved to {path} ({redacted} redacted)"
   },
+  "perf": {
+    "title": "UI Responsiveness & Hitch Monitor",
+    "subtitle": "Live sampling of click-to-paint latency, main-thread heartbeat drift, and sync HostOps",
+    "healthyBadge": "Smooth",
+    "degradedBadge": "Hitches {n}",
+    "stalledBadge": "Stalls {n}",
+    "inputLatency": "Click-to-Paint P95",
+    "mainThreadStalls": "Hitches / Freezes",
+    "slowHostOps": "Slow HostOps",
+    "recentOffenders": "Recent hitch offenders",
+    "noOffenders": "No UI hitches (>50ms) or slow sync calls detected",
+    "kindInput": "Click-to-Paint",
+    "kindHeartbeat": "Main-Thread Stall",
+    "kindHostOp": "Sync HostOp"
+  },
   "routes": {
     "searchPlaceholder": "Filter routes…",
     "empty": "No route state available."

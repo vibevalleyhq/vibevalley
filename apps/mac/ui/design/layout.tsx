@@ -2,6 +2,7 @@ import { computed, effect, signal, Scroll as BaseScroll, Text, untracked, View, 
 import { Switch } from "nsh/base";
 
 import { t } from "@vibevalley/i18n";
+import { type ThemeTone } from "@vibevalley/ui/components";
 
 import { TextInput, type TextInputProps } from "./Field";
 import { followDesignHref, useDesignHost, useDesignProbe } from "./host";
@@ -87,7 +88,7 @@ export function Kbd(props: { size?: KbdSize | undefined; children: JSX.Element }
 
 export type BannerTone = "bad" | "warn" | "ok" | "info";
 
-const bannerToneStyle: Record<BannerTone, { bg: string; text: string; mixColor: string; icon: IconName }> = {
+const bannerToneStyle: Record<BannerTone, { bg: string; text: string; mixColor: ThemeTone; icon: IconName }> = {
   bad: { bg: "bg-bad-soft", text: "text-berry", mixColor: "berry", icon: "cross" },
   warn: { bg: "bg-warn-soft", text: "text-warn-ink", mixColor: "wheat", icon: "warn" },
   ok: { bg: "bg-ok-soft", text: "text-ok-ink", mixColor: "leaf", icon: "check" },
@@ -313,7 +314,7 @@ export function Quiet(props: { children: JSX.Element }) {
 
 type EmptyVariant = "firstRun" | "filtered" | "unselected" | "zero" | "error";
 
-const emptyMedallion: Record<EmptyVariant, { box: string; iconTone: string; iconSize: 16 | 20 | 24 }> = {
+const emptyMedallion: Record<EmptyVariant, { box: string; iconTone: ThemeTone; iconSize: 16 | 20 | 24 }> = {
   firstRun: { box: "size-12 rounded-xl border border-line bg-page shadow-raise", iconTone: "accent", iconSize: 24 },
   filtered: { box: "size-9 rounded-lg border border-line bg-page", iconTone: "muted", iconSize: 16 },
   unselected: { box: "size-9 rounded-lg bg-hover", iconTone: "faint", iconSize: 16 },
@@ -384,12 +385,12 @@ export function Empty(props: {
       ? `items-center justify-center rounded-lg border border-line bg-side px-6 py-8 ${enter}`
       : `min-h-48 flex-1 items-center justify-center p-6 ${enter}`;
   };
-  const medallion = () => {
+  const medallion = (): { box: string; iconTone: ThemeTone; iconSize: 16 | 20 | 24 } => {
     const v = variant();
     if (v !== undefined) return emptyMedallion[v];
     return compact()
-      ? { box: "size-9 rounded-lg border border-line bg-page", iconTone: "faint", iconSize: 16 as const }
-      : { box: "size-12 rounded-xl border border-line bg-side shadow-raise", iconTone: "faint", iconSize: 24 as const };
+      ? { box: "size-9 rounded-lg border border-line bg-page", iconTone: "faint", iconSize: 16 }
+      : { box: "size-12 rounded-xl border border-line bg-side shadow-raise", iconTone: "faint", iconSize: 24 };
   };
   const titleClass = () => {
     const v = variant();

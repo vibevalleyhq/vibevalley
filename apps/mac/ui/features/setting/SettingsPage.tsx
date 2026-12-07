@@ -1,4 +1,4 @@
-import { computed, effect, keymap, Scroll, signal, Text, untracked, View, windowSize, type JSX, type ViewRef } from "nsh";
+import { computed, effect, keymap, Scroll, signal, Text, untracked, View, type JSX, type ViewRef } from "nsh";
 
 import { t } from "@vibevalley/i18n";
 import { FeatureValues } from "@vibevalley/protocol";
@@ -9,10 +9,11 @@ import { SearchField } from "../../design/Field";
 import { Icon } from "../../design/Icon";
 import type { IconName } from "../../design/icons";
 import { hasDirtySaveBar } from "../../design/KeyField";
-import { ActiveBar, PageHeader } from "../../design/layout";
+import { ActiveBar, Kbd, PageHeader } from "../../design/layout";
 import { openShortcutSheet } from "../../design/ShortcutSheet";
 import { Splitter, usePaneWidth } from "../../design/Splitter";
 import { matches } from "../../infra/base/search";
+import { useMinWidth } from "../../infra/base/viewport";
 import { Navigate, useRouter } from "../../infra/router";
 import { useVdpNode } from "../../infra/vdpProbe";
 import { SkillsPage } from "../agent";
@@ -423,7 +424,7 @@ export function SettingsPage(props: { rest: string }) {
   useVdpNode({ testId: "settings-nav", role: "navigation" });
   const router = useRouter();
   /** Tailwind's md (48rem): narrower, the list sits over the section. */
-  const md = computed(() => windowSize().width >= 768);
+  const md = useMinWidth(768);
   const query = signal("");
   const q = computed(() => query().trim().toLowerCase());
   const parts = computed(() => props.rest.split("/"));
@@ -602,7 +603,7 @@ export function SettingsPage(props: { rest: string }) {
                       <Icon name="info" size={14} tone="muted" />
                     </View>
                     <Text class="min-w-0 flex-1 truncate text-sm font-medium text-muted">{t("web.setting.shortcuts")}</Text>
-                    <Text class="font-mono text-2xs text-faint">?</Text>
+                    <Kbd>?</Kbd>
                   </View>
                 </View>
               </View>

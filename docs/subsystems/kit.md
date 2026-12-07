@@ -1,6 +1,6 @@
 # 通用应用框架（`v`）
 
-`v`（`v/{geom,audio,cache,core,net,db,vfs,term,oar,agent,shiki,pele,chart,canvas,genui,markdown,component,whiteboard,gfx,dolly,diorama,ward}`）是零业务依赖的全栈原生与 AI 应用框架层，对照 Laravel 分层收拢底层零依赖几何/音频 DSP/缓存原语、运行时基础设施、数据库与网关、外部/自研 Agent 引擎、终端、虚拟文件系统、流式 Markdown/图表/画布/GenUI/通用 GPUI 组件库/无限白板引擎/统一 2D+3D 图形与 Dolly 动效引擎/3D 纸雕渲染与代码库治理引擎。
+`v`（`v/{geom,audio,cache,core,telemetry,net,db,vfs,term,oar,agent,shiki,pele,chart,canvas,genui,markdown,component,whiteboard,gfx,dolly,diorama,ward}`）是零业务依赖的全栈原生与 AI 应用框架层，对照 Laravel 分层收拢底层零依赖几何/音频 DSP/缓存原语、运行时与可观测性底座、数据库与网关、外部/自研 Agent 引擎、终端、虚拟文件系统、流式 Markdown/图表/画布/GenUI/通用 GPUI 组件库/无限白板引擎/统一 2D+3D 图形与 Dolly 动效引擎/3D 纸雕渲染与代码库治理引擎。
 
 ## 管什么，不管什么
 
@@ -10,7 +10,7 @@
 
 ## 在哪
 
-入口位于顶层 `v/` 下 22 个独立包：`v-geom`（纯 2D 几何原语，仅 `serde`）、`v-audio`（零依赖 PCM16 WAV 编码与纯 Rust WebAudio 级 DSP/混音引擎）、`v-cache`（纯同步有界 LRU / 分片 LRU / 字节权重缓存）、`v-core`（应用内核/并发/事件/队列/文件/Git/存储）、`v-net`（HTTP/WS/网关/S3）、`v-db`（双后端 SQL/CAS/Outbox）、`v-vfs`（文件索引/搜索/监听/LOC）、`v-term`（PTY + VT）、`v-oar`（外部 Agent 驱动 + MCP）、`v-agent`（Durable Agent 构建块）、`v-shiki`（语法高亮）、`v-pele`（Mermaid 布局与流式渲染）、`v-chart`（纯 Rust 类 ECharts 交互图表引擎）、`v-canvas`（JSON Canvas 1.0 布局与 SVG 渲染）、`v-genui`（声明式 JSONL 增量 UI 运行时）、`v-markdown`（纯 Rust `O(n)` 流式 Markdown 边界扫描、自适应节拍器、半成品 JSON 补全与行内 span/图片分段解析）、`v-component`（零业务依赖的通用 GPUI/`nsh` 富媒体与虚拟化数据组件库，含 `VvMotionStage`）、`v-whiteboard`（零业务依赖无限白板 IR/编解码/交互/导出与渲染引擎，`default-features = false` 零 UI 供服务端复用）、`v-gfx`（统一 2D Metal 栅格化、手绘 `marks`、CSS/SVG `style` 与 3D `geo3d` 图形核）、`v-dolly`（纯 Rust Dolly 动效引擎：时间轴/缓动 `core`、Taffy 2D 场景树 `scene`、视频帧路由 `video`、QuickJS-JIT 沙箱 `runtime` 与确定性海报渲染 `poster`）、`v-diorama`（3D 纸雕渲染）与 `v-ward`（声明式四角色治理引擎）。
+入口位于顶层 `v/` 下独立包：`v-geom`（纯 2D 几何原语，仅 `serde`）、`v-audio`（零依赖 PCM16 WAV 编码与纯 Rust WebAudio 级 DSP/混音引擎）、`v-cache`（纯同步有界 LRU / 分片 LRU / 字节权重缓存）、`v-core`（应用内核/错误分类 `ErrorClass`/`Reportable`/并发/事件/队列/文件/Git/存储）、`v-telemetry`（统一 `tracing` 初始化、脱敏轮转日志、`TimelineLayer` Perfetto 桥、卡顿黑盒与无锁枚举 `CounterId`/`GaugeId`/`HistogramId` 指标表）、`v-net`（HTTP/WS/网关/S3）、`v-db`（双后端 SQL/CAS/Outbox）、`v-vfs`（文件索引/搜索/监听/LOC）、`v-term`（PTY + VT）、`v-oar`（外部 Agent 驱动 + MCP）、`v-agent`（Durable Agent 构建块）、`v-shiki`（语法高亮）、`v-pele`（Mermaid 布局与流式渲染）、`v-chart`（纯 Rust 类 ECharts 交互图表引擎）、`v-canvas`（JSON Canvas 1.0 布局与 SVG 渲染）、`v-genui`（声明式 JSONL 增量 UI 运行时）、`v-markdown`（纯 Rust `O(n)` 流式 Markdown 边界扫描、自适应节拍器、半成品 JSON 补全与行内 span/图片分段解析）、`v-component`（零业务依赖的通用 GPUI/`nsh` 富媒体与虚拟化数据组件库，含 `VvMotionStage`）、`v-whiteboard`（零业务依赖无限白板 IR/编解码/交互/导出与渲染引擎，`default-features = false` 零 UI 供服务端复用）、`v-gfx`（统一 2D Metal 栅格化、手绘 `marks`、CSS/SVG `style` 与 3D `geo3d` 图形核）、`v-dolly`（纯 Rust Dolly 动效引擎：时间轴/缓动 `core`、Taffy 2D 场景树 `scene`、视频帧路由 `video`、QuickJS-JIT 沙箱 `runtime` 与确定性海报渲染 `poster`）、`v-pixel`（纯 Rust Pixelcore 像素渲染与拟音）与 `v-ward`（声明式四角色治理引擎）。
 
 ## 分层与停机顺序
 

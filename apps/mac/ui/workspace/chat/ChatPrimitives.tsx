@@ -1,6 +1,7 @@
 import { Canvas, Clipboard, colorScheme, computed, effect, signal, Text, untracked, View } from "nsh";
 
 import { t } from "@vibevalley/i18n";
+import { reportIgnored } from "@vibevalley/protocol";
 
 import { Icon } from "../../design/Icon";
 import { Markdown } from "../../design/Markdown";
@@ -66,7 +67,7 @@ export function ChatMarkdown(props: {
     if (action === "navigate" && payload.startsWith("/")) {
       act({ type: "open_route", path: payload });
     } else if (action === "copy" && payload) {
-      void Clipboard.writeText(payload).catch(() => undefined);
+      void Clipboard.writeText(payload).catch((err: unknown) => reportIgnored("chat.primitive.copy", err));
     }
   };
   return (

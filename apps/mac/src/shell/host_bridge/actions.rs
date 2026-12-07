@@ -1,13 +1,37 @@
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use gpui::{Context, Focusable as _, Window};
 use serde_json::json;
-use vibevalley_workspace::{DiffSpec, PaneKind, ProjectId};
+use vibevalley_workspace::{DiffSpec, PaneKind, ProjectId, TabId, TerminalHandle, Workspace};
 
 use crate::hosted::Action;
 
-use super::super::projects::SidebarTopics;
+use super::super::projects::{SidebarTopics, paths_equal_normalized};
 use super::super::{NativeRoute, Shell};
+
+/// Resolves the project owning `(path, tab_id)` without letting per-project `TabId` collisions
+/// hijack another project's tab.
+pub(in crate::shell) fn resolve_project_for_tab<T: TerminalHandle>(ws: &Workspace<T>, path: &Path, tab_id: TabId) -> Option<ProjectId> {
+    if !path.as_os_str().is_empty() {
+        if let Some(pid) = ws
+            .projects()
+            .iter()
+            .find(|p| paths_equal_normalized(p.root(), path) && p.layout.tab(tab_id).is_some())
+            .map(|p| p.id())
+        {
+            return Some(pid);
+        }
+        return None;
+    }
+    if let Some(active_id) = ws.active_id()
+        && ws.project(active_id).is_some_and(|p| p.layout.tab(tab_id).is_some())
+    {
+        return Some(active_id);
+    }
+    let mut matches = ws.projects().iter().filter(|p| p.layout.tab(tab_id).is_some()).map(|p| p.id());
+    let first = matches.next()?;
+    matches.next().is_none().then_some(first)
+}
 
 impl Shell {
     pub fn on_action(&mut self, action: Action, window: &mut Window, cx: &mut Context<Self>) {
@@ -16,7 +40,7 @@ impl Shell {
             Action::GlobalModal { active } => self.on_global_modal(active, window, cx),
             Action::GlobalRoute { path } => self.on_global_route(path, window, cx),
             Action::OpenRoute { path } => {
-                if self.chrome.is_workspace() && crate::detail_pane::canonical_detail_route(&path).is_some() {
+                if self.chrome.is_workspace() && crate::hosted::adapters::detail_pane::canonical_detail_route(&path).is_some() {
                     self.open_detail_tab(&path, window, cx);
                 } else {
                     self.navigate_workbench(&path, cx);
@@ -39,17 +63,39 @@ impl Shell {
             }
             Action::Call { op, .. } => tracing::warn!(op = %op, "host call reached the shell without a reply handle"),
             Action::ActivatePath { path } => self.activate_path(PathBuf::from(path), window, cx, |_, _, _| {}),
-            Action::ActivateTab { path, tab_id } => self.activate_path(PathBuf::from(path), window, cx, move |s, window, cx| {
-                if let Some(p) = s.workspace.ws.active_mut() {
-                    p.layout.activate(tab_id);
+            Action::ActivateTab { path, tab_id } => {
+                if let Some(owner_id) = resolve_project_for_tab(&self.workspace.ws, Path::new(&path), tab_id) {
+                    self.show_workspace(cx);
+                    self.activate_project(owner_id, window, cx);
+                    if let Some(p) = self.workspace.ws.project_mut(owner_id) {
+                        p.layout.activate(tab_id);
+                    }
+                    self.layout_changed(window, cx);
+                } else {
+                    self.with_project_at(PathBuf::from(path), window, cx, move |s, id, window, cx| {
+                        let Ok(id) = id else { return };
+                        s.show_workspace(cx);
+                        s.activate_project(id, window, cx);
+                        if let Some(p) = s.workspace.ws.project_mut(id) {
+                            p.layout.activate(tab_id);
+                        }
+                        s.layout_changed(window, cx);
+                    });
                 }
-                s.layout_changed(window, cx);
-            }),
+            }
             Action::CloseTabAt { path, tab_id } => {
-                self.activate_path(PathBuf::from(path), window, cx, move |s, window, cx| s.close_tab(tab_id, window, cx));
+                if let Some(owner_id) = resolve_project_for_tab(&self.workspace.ws, Path::new(&path), tab_id) {
+                    self.close_tab_in(owner_id, tab_id, false, window, cx);
+                } else {
+                    self.with_project_at(PathBuf::from(path), window, cx, move |s, id, window, cx| {
+                        if let Ok(id) = id {
+                            s.close_tab_in(id, tab_id, false, window, cx);
+                        }
+                    });
+                }
             }
             Action::NewTerminalAt { path } => self.open_terminal_at(PathBuf::from(path), None, None, window, cx, |_| {}),
-            Action::NewChatAt { path, runtime } => self.open_chat_at(PathBuf::from(path), runtime, window, cx),
+            Action::NewChatAt { path, runtime, session_id } => self.open_chat_at(PathBuf::from(path), runtime, session_id, window, cx),
             Action::OpenFileAdjacent { path, line } => self.open_file_adjacent(PathBuf::from(path), line, window, cx),
             Action::OpenDiffAdjacent { path, staged } => self.open_diff_adjacent(path.map(PathBuf::from), staged, window, cx),
             Action::BindChatSession { tab_id, session_id, runtime } => self.bind_chat_session(tab_id, session_id, runtime, cx),
@@ -125,13 +171,13 @@ impl Shell {
         }
     }
 
-    /// Handles events emitted by a [`crate::diorama::DioramaView`] (sound cues,
+    /// Handles events emitted by a [`crate::hosted::adapters::diorama::DioramaView`] (sound cues,
     /// bridge host calls, workbench routes, and worktree terminals).
-    pub fn on_diorama_event(&mut self, event: crate::diorama::DioramaEvent, window: &mut Window, cx: &mut Context<Self>) {
+    pub fn on_diorama_event(&mut self, event: crate::hosted::adapters::diorama::DioramaEvent, window: &mut Window, cx: &mut Context<Self>) {
         match event {
-            crate::diorama::DioramaEvent::Sound(name) => self.chrome.workbench.read(cx).play_farm_sound(name, cx),
-            crate::diorama::DioramaEvent::HostCall { op, reply } => self.host_call(op, reply, window, cx),
-            crate::diorama::DioramaEvent::Route(route) => self.open_pane(
+            crate::hosted::adapters::diorama::DioramaEvent::Sound(name) => self.chrome.workbench.read(cx).play_farm_sound(name, cx),
+            crate::hosted::adapters::diorama::DioramaEvent::HostCall { op, reply } => self.host_call(op, reply, window, cx),
+            crate::hosted::adapters::diorama::DioramaEvent::Route(route) => self.open_pane(
                 PaneKind::Hosted {
                     module: "vv".into(),
                     props: json!({ "route": route }),
@@ -139,7 +185,7 @@ impl Shell {
                 window,
                 cx,
             ),
-            crate::diorama::DioramaEvent::Terminal { cwd, title } => {
+            crate::hosted::adapters::diorama::DioramaEvent::Terminal { cwd, title } => {
                 self.open_terminal_at(PathBuf::from(cwd), Some(title), None, window, cx, |_| {});
             }
         }
@@ -151,7 +197,7 @@ impl Shell {
         }
         self.chrome.modal_overlay = active;
         if active {
-            crate::host::restore_window_first_responder();
+            crate::platform::host::restore_window_first_responder();
             window.focus(&self.chrome.workbench.read(cx).focus_handle(cx), cx);
         } else {
             self.restore_surface_focus(window, cx);
@@ -199,28 +245,25 @@ impl Shell {
             NativeRoute::Farm => "farm",
             NativeRoute::Code => "code",
         };
-        crate::hosted::perf::record_global_route(&path, surface, started.elapsed().as_secs_f64() * 1_000.0);
+        crate::platform::perf::record_global_route(&path, surface, started.elapsed().as_secs_f64() * 1_000.0);
     }
 
     fn code_select_path(&mut self, path: PathBuf, window: &mut Window, cx: &mut Context<Self>) {
         self.with_project_at(path, window, cx, move |s, result, window, cx| match result {
             Ok(id) => {
+                // `activate_project` already calls `after_activate` -> `push_sidebar(ALL)` + `cx.notify()`.
                 s.activate_project(id, window, cx);
-                s.push_sidebar(cx);
             }
             Err(error) => tracing::warn!(error = %error, "failed to select repository/worktree for /code"),
         });
     }
 
     fn on_show_panel(&mut self, panel: crate::hosted::Panel, window: &mut Window, cx: &mut Context<Self>) {
-        if self.chrome.panel == panel && self.chrome.inspector_open {
-            return;
-        }
         self.chrome.panel = panel;
-        self.chrome.inspector_open = true;
-        self.sync_inspector(window, cx);
-        self.push_sidebar(cx);
-        cx.notify();
+        match panel {
+            crate::hosted::Panel::Files => self.open_companion_files(window, cx),
+            crate::hosted::Panel::Git => self.open_companion_diff(window, cx),
+        }
     }
 
     fn on_expand_dir(&mut self, active: Option<ProjectId>, path: String, cx: &mut Context<Self>) {

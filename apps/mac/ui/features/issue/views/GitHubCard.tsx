@@ -2,13 +2,14 @@ import { computed, Text, View } from "nsh";
 
 import { t } from "@vibevalley/i18n";
 import type { GitHubRef, GitHubRefState } from "@vibevalley/protocol";
+import type { ThemeTone } from "@vibevalley/ui/components";
 
 import { Icon } from "../../../design/Icon";
 import { Bubble } from "../../../design/Tip";
 import { api, background } from "../../../infra/api";
 
 // Water (blue) means work in progress, so an open ref reads as the leaf green GitHub itself uses for open.
-const stateTone: Record<GitHubRefState, string> = {
+const stateTone: Record<GitHubRefState, ThemeTone> = {
   draft: "faint",
   open: "leaf",
   merged: "accent",

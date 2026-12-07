@@ -4,13 +4,12 @@
 //! All backend work runs on background threads (`Shell::bg`); results come
 //! back to the UI thread and are pushed to the views as frames.
 
-mod devtools;
+pub mod adapters;
 mod host_bridge;
-mod inspector;
 mod lifecycle;
 mod menus;
-mod native_components;
-mod palette;
+pub mod overlays;
+pub mod pane_entity;
 mod pane_layout;
 mod pane_menus;
 mod panes;
@@ -18,16 +17,16 @@ mod projects;
 mod render;
 mod settings;
 mod slots;
-mod startup_error;
 #[cfg(test)]
 mod tests;
+pub mod tray;
 
-pub use devtools::devtools_enabled;
 pub use menus::{Hide, HideOthers, Quit, ShowAll, bind_keys, update_menus};
+pub use overlays::devtools_enabled;
 pub use pane_layout::{numbered_titles, tab_title};
 #[cfg(test)]
 use slots::visible_pane_tabs;
-pub use slots::{ActiveNativeSurface, ChatTabStatus, DioramaSlot, GitSummary, InspectorSlot, NativeRoute, Palette, PaneSlot, ProjectView, TerminalSlot};
+pub use slots::{ActiveNativeSurface, ChatTabStatus, DioramaSlot, GitSummary, NativeRoute, Palette, PaneSlot, ProjectView, TerminalSlot};
 
 use std::collections::{BTreeSet, HashMap};
 use std::sync::Arc;
@@ -38,14 +37,13 @@ use v_term::TermSession;
 use v_vfs::FsChange;
 use vibevalley_workspace::{ProjectId, Store, TabId, Workspace};
 
-use crate::host_types::SplitBounds;
 use crate::hosted::{HostedView, Panel};
+use crate::platform::host::types::SplitBounds;
 
-pub(super) const SETTINGS_KEY: &str = crate::theme::SETTINGS_KEY;
+pub(super) const SETTINGS_KEY: &str = crate::platform::theme::SETTINGS_KEY;
 pub(super) const ACTIVE_KEY: &str = "app.active_project";
 pub(super) const SIDEBAR_MIN: f32 = 180.0;
 pub(super) const SIDEBAR_MAX: f32 = 560.0;
-pub(super) const INSPECTOR_MIN_VIEWPORT_WIDTH: f32 = 1040.0;
 
 /// Project store, workspace layout, live terminal/pane slots, file watches, and git state.
 pub struct WorkspaceProjects {
@@ -69,17 +67,17 @@ pub struct WorkspaceProjects {
     pub(super) latest_board: Option<Arc<vibevalley_protocol::BoardSlice>>,
     pub(super) latest_sessions: Option<Arc<vibevalley_protocol::SessionsSlice>>,
     pub(super) latest_inbox: Option<Arc<vibevalley_protocol::InboxSlice>>,
-    pub chat_menu_group: Option<vibevalley_workspace::GroupId>,
-    pub tab_list_menu_group: Option<vibevalley_workspace::GroupId>,
-    pub tab_context_menu: Option<(vibevalley_workspace::GroupId, TabId, gpui::Point<gpui::Pixels>)>,
-    pub tab_bar_scrolls: HashMap<vibevalley_workspace::GroupId, gpui::ScrollHandle>,
+    pub tab_context_menu: Option<(TabId, gpui::Point<gpui::Pixels>)>,
+    pub companion_tab_scroll: gpui::ScrollHandle,
     pub terminal_hooks: v_term::TerminalHooksConfig,
-    pub terminal_hooks_menu_group: Option<vibevalley_workspace::GroupId>,
+    pub terminal_hooks_menu_open: bool,
     pub(super) save_pending: bool,
     pub(super) fs_tx: tokio::sync::mpsc::UnboundedSender<(ProjectId, Vec<FsChange>)>,
     pub(super) dir_refresh_pending: BTreeSet<ProjectId>,
     pub(super) git_refresh_pending: BTreeSet<ProjectId>,
     pub(super) summaries_gen: u64,
+    pub(in crate::shell) pending_sidebar_topics: projects::SidebarTopics,
+    pub(in crate::shell) sidebar_flush_scheduled: bool,
 }
 
 /// Hosted chrome surfaces, layout visibility/widths, active route, and drag/resize tracking.
@@ -88,37 +86,32 @@ pub struct HostChrome {
     pub sidebar: Entity<HostedView>,
     pub(super) sidebar_sub: Option<Subscription>,
     pub(super) sidebar_start_scheduled: bool,
-    pub(super) sidebar_retention: inspector::SurfaceRetention,
-    pub inspector: Option<InspectorSlot>,
-    pub(super) inspector_retention: inspector::SurfaceRetention,
+    pub(super) sidebar_retention: overlays::inspector::SurfaceRetention,
     pub workbench: Entity<HostedView>,
     pub native_route: NativeRoute,
-    pub code_viewport_registry: native_components::CodeViewportRegistry,
+    pub code_viewport_registry: adapters::ViewportRegistry,
     pub native_diorama: Option<DioramaSlot>,
     pub modal_overlay: bool,
     pub global_rail_width: f32,
     pub panel: Panel,
-    pub inspector_open: bool,
-    pub inspector_width: f32,
     pub last_route: Option<String>,
     pub(super) explicit_route: bool,
     pub sidebar_width: f32,
     pub sidebar_visible: bool,
     pub(super) resizing_sidebar: bool,
-    pub(super) resizing_inspector: bool,
     pub split_bounds: SplitBounds,
-    pub dragging_split: Option<(u64, usize)>,
+    pub dragging_split: bool,
     pub window_drag_origin: Option<(f32, f32)>,
 }
 
 /// Transient overlays, companion processes (island/tray), and host-reported diagnostics.
 pub struct NativeOverlays {
-    pub(super) island: Option<crate::island::Island>,
+    pub(super) island: Option<crate::platform::island::Island>,
     /// VibeValley's opening over the window until the projects are in (`VIBEVALLEY_NO_OPENING=1` skips it).
-    pub launch: Option<Entity<crate::diorama::OpeningView>>,
-    pub(super) startup: startup_error::StartupUiState,
+    pub launch: Option<Entity<crate::shell::overlays::OpeningView>>,
+    pub(super) startup: overlays::startup_error::StartupUiState,
     pub palette: Option<Palette>,
-    pub devtools: devtools::DevtoolsSlot,
+    pub devtools: overlays::devtools::DevtoolsSlot,
     /// Last `host.tray` summary and `host.locale` from the views.
     pub tray: Option<Value>,
     pub locale: Option<String>,
@@ -131,10 +124,6 @@ pub struct Shell {
     pub overlays: NativeOverlays,
     pub(super) focus: FocusHandle,
     pub(super) _subs: Vec<Subscription>,
-}
-
-pub(super) fn should_mount_inspector(native_workspace: bool, inspector_open: bool, viewport_width: f32) -> bool {
-    native_workspace && inspector_open && viewport_width >= INSPECTOR_MIN_VIEWPORT_WIDTH
 }
 
 /// The workspace sidebar is created lazily when shown in `/workspace` and released after staying hidden.

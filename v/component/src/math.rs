@@ -8,6 +8,7 @@
 //! exact intrinsic dimensions and zero remounting of sibling components.
 
 use std::collections::HashMap;
+use std::fmt;
 use std::num::NonZeroUsize;
 use std::sync::{Arc, Mutex, OnceLock};
 
@@ -114,20 +115,56 @@ fn typeset_cached(tex: &str, display: bool) -> Option<Arc<DisplayList>> {
     computed
 }
 
-fn typeset_display_list(tex: &str, display: bool) -> Result<DisplayList, String> {
-    let nodes = ratex_parser::parse(tex).map_err(|err| err.to_string())?;
+/// Errors returned when parsing or laying out a LaTeX math formula.
+#[derive(Debug, Clone)]
+pub enum MathRenderError {
+    /// LaTeX parser rejected the formula.
+    Parse(ratex_parser::ParseError),
+    /// Layout validation rejected the formula (e.g. resource limit exceeded).
+    Layout(String),
+    /// Computed display list dimensions were non-finite.
+    NonFiniteSize,
+}
+
+impl fmt::Display for MathRenderError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Parse(err) => write!(f, "{err}"),
+            Self::Layout(msg) => f.write_str(msg),
+            Self::NonFiniteSize => f.write_str("formula layout has no finite size"),
+        }
+    }
+}
+
+impl std::error::Error for MathRenderError {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            Self::Parse(err) => Some(err),
+            Self::Layout(_) | Self::NonFiniteSize => None,
+        }
+    }
+}
+
+impl From<ratex_parser::ParseError> for MathRenderError {
+    fn from(err: ratex_parser::ParseError) -> Self {
+        Self::Parse(err)
+    }
+}
+
+fn typeset_display_list(tex: &str, display: bool) -> Result<DisplayList, MathRenderError> {
+    let nodes = ratex_parser::parse(tex)?;
     let options = LayoutOptions {
         style: if display { MathStyle::Display } else { MathStyle::Text },
         color: TexColor::BLACK,
         ..LayoutOptions::default()
     };
     let root = layout(&nodes, &options);
-    validate_layout(&root)?;
+    validate_layout(&root).map_err(MathRenderError::Layout)?;
     let list = to_display_list(&root);
     if list.width.is_finite() && list.height.is_finite() && list.depth.is_finite() {
         Ok(list)
     } else {
-        Err("formula layout has no finite size".to_owned())
+        Err(MathRenderError::NonFiniteSize)
     }
 }
 
@@ -136,7 +173,7 @@ pub fn math_render_error(tex: &str, display: bool) -> Option<String> {
     if typeset_cached(tex, display).is_some() {
         return None;
     }
-    typeset_display_list(tex, display).err()
+    typeset_display_list(tex, display).err().map(|err| err.to_string())
 }
 
 fn katex_face(font: &str) -> Option<&'static ttf_parser::Face<'static>> {

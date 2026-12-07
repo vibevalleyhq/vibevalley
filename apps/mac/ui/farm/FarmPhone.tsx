@@ -1,5 +1,5 @@
 import "../infra/polyfill";
-import { cleanup, computed, effect, ErrorBoundary, host, keymap, Scroll, signal, Text, untracked, View, type JSX } from "nsh";
+import { cleanup, computed, effect, ErrorBoundary, keymap, Scroll, signal, Text, untracked, View, type JSX } from "nsh";
 
 import { setLocale, t } from "@vibevalley/i18n";
 import type { InboxItem } from "@vibevalley/protocol";
@@ -13,7 +13,7 @@ import { Bubble } from "../design/Tip";
 import { createAct } from "../infra/act";
 import { api, newSendKey } from "../infra/api";
 import { useInterval } from "../infra/base/timer";
-import { frame } from "../infra/bridge";
+import { act, frame, onNativeEvent } from "../infra/bridge";
 import { useFollowed } from "../infra/channelFollow";
 import { useCollabSlice } from "../infra/frame";
 import { readFarmPhoneParams, readHostLocale, type FarmCalls } from "../infra/hostParams";
@@ -25,8 +25,8 @@ type Screen = "home" | "missed" | "log" | "orchestrator" | "games" | GameId;
 type Calls = FarmCalls;
 const games = ["blocks", "sokoban", "dino", "bugs", "merge"] as const;
 const isGame = (screen: Screen): screen is GameId => games.some((g) => g === screen);
-const close = () => host.post("action", { type: "dismiss_farm_form" });
-const route = (path: string) => host.post("action", { type: "global_route", path });
+const close = () => act({ type: "dismiss_farm_form" });
+const route = (path: string) => act({ type: "global_route", path });
 
 const labelTone = {
   ink: "text-ink",
@@ -261,7 +261,7 @@ function Handset(props: { calls: () => Calls }) {
   const activeCall = voice.state;
   const clock = signal(new Date());
   useInterval(() => clock.set(new Date()), 15000);
-  cleanup(host.on("frame:unfold", () => unfolded.set(true)));
+  cleanup(onNativeEvent("frame:unfold", () => unfolded.set(true)));
   const ringing = () => props.calls().ringing;
   const game = () => {
     const s = app();
@@ -276,7 +276,7 @@ function Handset(props: { calls: () => Calls }) {
   };
   const back = () => {
     if (ringing()) {
-      host.post("action", { type: "silence_farm_phone" });
+      act({ type: "silence_farm_phone" });
       app.set("home");
       return;
     }
@@ -291,11 +291,9 @@ function Handset(props: { calls: () => Calls }) {
     close();
   };
   keymap.bind("escape", () => (unfolded() ? unfolded.set(false) : close()), { when: "always" });
-  effect(() =>
-    host.post("action", { type: "farm_handset", unfolded: unfolded(), large: large(), game: game() !== undefined && !chatOnly(), active_call: active() }),
-  );
+  effect(() => act({ type: "farm_handset", unfolded: unfolded(), large: large(), game: game() !== undefined && !chatOnly(), active_call: active() }));
   const settle = (item: InboxItem, answered: boolean) => {
-    host.post("action", { type: "farm_call", id: item.id, answered });
+    act({ type: "farm_call", id: item.id, answered });
     if (!answered) return;
     void dial();
     switch (item.target.kind) {

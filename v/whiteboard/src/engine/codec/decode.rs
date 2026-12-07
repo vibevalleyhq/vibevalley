@@ -158,7 +158,7 @@ pub fn decode_presences_wire(items: Vec<WirePresence>) -> Vec<Presence> {
     out
 }
 
-/// Decodes a JSON array of live collaborator presences (`ArtifactPresence`, `PresencePayload`,
+/// Decodes a JSON array of live collaborator presences (`NotePresence`
 /// or simplified `{id, name, color, x, y, status}` records), deduplicating by `id`.
 pub fn decode_presences_json(raw: &str) -> Vec<Presence> {
     if raw.trim().is_empty() {

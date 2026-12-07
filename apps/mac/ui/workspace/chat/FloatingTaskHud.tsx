@@ -1,4 +1,4 @@
-import { computed, Scroll, signal, Text, untracked, View, type ViewRef } from "nsh";
+import { computed, effect, Scroll, signal, Text, untracked, View, type ViewRef } from "nsh";
 
 import { t } from "@vibevalley/i18n";
 import type { ChatTelemetry, IssueStatus, SessionSwarmState, TodoChecklist } from "@vibevalley/protocol";
@@ -70,6 +70,8 @@ function CompactDiffCounts(props: { readonly added: number; readonly removed: nu
 }
 
 export interface FloatingTaskHudProps {
+  readonly sessionId?: string | undefined;
+  readonly layerActive?: boolean | undefined;
   readonly summary: TaskHudSummary;
   readonly todos: TodoChecklist | undefined;
   readonly subagents: readonly HudSubagentItem[];
@@ -95,6 +97,16 @@ export interface FloatingTaskHudProps {
 export function FloatingTaskHud(props: FloatingTaskHudProps) {
   const userOpen = signal<boolean | undefined>(undefined);
   const pinned = signal(false);
+
+  let lastSessionId = untracked(() => props.sessionId);
+  effect(() => {
+    const sid = props.sessionId;
+    if (sid !== lastSessionId) {
+      lastSessionId = sid;
+      userOpen.set(undefined);
+      pinned.set(false);
+    }
+  });
 
   const expanded = computed(() => {
     if (!props.summary.hasContent) return false;
@@ -134,7 +146,7 @@ export function FloatingTaskHud(props: FloatingTaskHudProps) {
 
   return (
     <If when={props.summary.hasContent}>
-      <PaneLayer active={expanded() && !pinned()} name="task-hud" onClose={collapse} />
+      <PaneLayer active={props.layerActive !== false && expanded() && !pinned()} name="task-hud" onClose={collapse} />
       <View testID="chat-task-hud" style={{ pointerEvents: "box-none" }} class="absolute inset-y-0 right-3 z-20 justify-center">
         <If
           when={expanded()}
@@ -226,7 +238,7 @@ export function FloatingTaskHud(props: FloatingTaskHudProps) {
           >
             <HudVdpProbe testId="chat-task-hud-card" role="region" getRef={() => cardRef} />
             {/* Header */}
-            <View class="h-9 flex-row items-center justify-between gap-1.5 border-b border-line bg-side/70 px-2.5">
+            <View class="h-9 shrink-0 flex-row items-center justify-between gap-1.5 border-b border-line bg-side/70 px-2.5">
               <View class="min-w-0 flex-1 flex-row items-center gap-1.5">
                 <If
                   when={props.summary.hasActiveWork && props.working}
@@ -276,7 +288,7 @@ export function FloatingTaskHud(props: FloatingTaskHudProps) {
                 role="button"
                 testID="chat-task-hud-pending"
                 onPress={props.onJumpToPending}
-                class="flex-row items-center gap-1.5 border-b border-line bg-warn-soft px-2.5 py-1.5 hover:opacity-90 focus-visible:outline-2 focus-visible:outline-focus"
+                class="shrink-0 flex-row items-center gap-1.5 border-b border-line bg-warn-soft px-2.5 py-1.5 hover:opacity-90 focus-visible:outline-2 focus-visible:outline-focus"
               >
                 <Icon name="warn" size={12} tone="warn-ink" />
                 <Text class="min-w-0 flex-1 truncate text-2xs font-medium text-warn-ink">
@@ -287,7 +299,7 @@ export function FloatingTaskHud(props: FloatingTaskHudProps) {
             </If>
 
             {/* Scrollable sections */}
-            <Scroll class="max-h-96" contentClass="gap-2.5 p-2.5">
+            <Scroll class="min-h-0 max-h-96 shrink" contentClass="gap-2.5 p-2.5">
               {/* Related / Bound Issues */}
               <If when={props.issues.length > 0}>
                 <View testID="chat-task-hud-issues" class="gap-1">
@@ -326,13 +338,15 @@ export function FloatingTaskHud(props: FloatingTaskHudProps) {
                               </View>
                             </If>
                             <If when={issue().openQuestions > 0}>
-                              <View class="rounded-xs bg-warn-soft px-1 py-px">
-                                <Text class="text-2xs font-medium text-warn-ink tabular-nums">{`? ${issue().openQuestions}`}</Text>
+                              <View class="flex-row items-center gap-0.5 rounded-xs bg-warn-soft px-1 py-px">
+                                <Icon name="info" size={10} tone="warn-ink" />
+                                <Text class="text-2xs font-medium text-warn-ink tabular-nums">{String(issue().openQuestions)}</Text>
                               </View>
                             </If>
                             <If when={issue().openFindings > 0}>
-                              <View class="rounded-xs bg-bad-soft px-1 py-px">
-                                <Text class="text-2xs font-medium text-berry tabular-nums">{`! ${issue().openFindings}`}</Text>
+                              <View class="flex-row items-center gap-0.5 rounded-xs bg-bad-soft px-1 py-px">
+                                <Icon name="warn" size={10} tone="berry" />
+                                <Text class="text-2xs font-medium text-berry tabular-nums">{String(issue().openFindings)}</Text>
                               </View>
                             </If>
                           </View>
@@ -461,10 +475,10 @@ export function FloatingTaskHud(props: FloatingTaskHudProps) {
 
             {/* Compact Context Footer */}
             <If when={contextPct() !== undefined}>
-              <View class="flex-row items-center gap-2 border-t border-line bg-side/50 px-2.5 py-1.5">
+              <View class="shrink-0 flex-row items-center gap-2 border-t border-line bg-side/50 px-2.5 py-1.5">
                 <View class="h-1 flex-1 overflow-hidden rounded-full bg-selected">
                   <View
-                    class={`h-full ${(contextPct() ?? 0) >= 85 ? "bg-berry" : (contextPct() ?? 0) >= 65 ? "bg-wheat" : "bg-accent"}`}
+                    class={`h-full ${(contextPct() ?? 0) >= 90 ? "bg-berry" : (contextPct() ?? 0) >= 75 ? "bg-wheat" : "bg-accent"}`}
                     style={{ width: `${contextPct() ?? 0}%` }}
                   />
                 </View>

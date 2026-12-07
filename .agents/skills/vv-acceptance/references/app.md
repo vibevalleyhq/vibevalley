@@ -1,6 +1,6 @@
 # 验收应用
 
-[验收](.agents/skills/vv-acceptance/SKILL.md)分册：在隔离原生应用（`apps/mac`）上经 VDP 驱动页面与 3D 纸雕场景，输出浅/深双主题 PNG、`manifest.json` 与 `index.html`（支持锁屏无头运行）。底层命令以 `crates/protocol/src/vdp.rs` 与 `apps/mac/src/debug/executor/` 为准。
+[验收](.agents/skills/vv-acceptance/SKILL.md)分册：在隔离原生应用（`apps/mac`）上经 VDP 驱动页面与像素农场场景，输出浅/深双主题 PNG、`manifest.json` 与 `index.html`（支持锁屏无头运行）。底层命令以 `crates/protocol/src/vdp.rs` 与 `apps/mac/src/debug/executor/` 为准。
 
 ## 什么时候用
 
@@ -37,7 +37,7 @@ vp run vdp note --skip-build --memory-trace           # 逐 DSL 步骤采内存�
 
 ```bash
 mkdir -p /tmp/vv-app/home /tmp/vv-app/work
-VIBEVALLEY_ASSETS="$PWD/assets" VIBEVALLEY_DIORAMA_DIST="$PWD/assets/diorama" \
+VIBEVALLEY_ASSETS="$PWD/assets" \
 VIBEVALLEY_HOME=/tmp/vv-app/home VIBEVALLEY_WORK_ROOT=/tmp/vv-app/work \
 VIBEVALLEY_STORE=/tmp/vv-app/state.db VIBEVALLEY_NO_OPENING=1 VIBEVALLEY_DEBUG_PORT=0 \
   target/debug/vibevalley-mac 2> /tmp/vv-app/app.log

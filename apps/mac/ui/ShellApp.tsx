@@ -13,13 +13,16 @@ import { DevToolsApp } from "./features/devtools/DevToolsApp";
 import { dictateSlot } from "./features/voice";
 import { act, viewName } from "./infra/bridge";
 import { useBridge } from "./infra/bridged";
+import { createSlices, SlicesContext } from "./infra/frame";
 import { readHostMotion } from "./infra/hostParams";
 import { installUiErrorLogging } from "./infra/uiLogger";
 import { installVdpProbe } from "./infra/vdpProbe";
 import { BridgeProbe } from "./workspace/BridgeProbe";
 import { WorkspaceChatPane } from "./workspace/ChatPane";
+import { WorkspaceFilesPane } from "./workspace/FilesCompanionPane";
 import { Palette } from "./workspace/Palette";
 import { Sidebar } from "./workspace/Sidebar";
+import { WorkspaceTrajectoryPane } from "./workspace/TrajectoryPane";
 
 const shellDesignHost = createAppDesignHost((path) => act({ type: "open_route", path }));
 
@@ -38,6 +41,8 @@ const views: Record<string, Component> = {
   sidebar: Sidebar,
   palette: Palette,
   "workspace-chat": () => <WorkspaceChatPane dictate={dictateSlot} />,
+  "workspace-trajectory": WorkspaceTrajectoryPane,
+  "workspace-files": WorkspaceFilesPane,
   probe: BridgeProbe,
 };
 
@@ -54,9 +59,14 @@ if (host.available()) {
 }
 
 const Surface = views[viewName()] ?? Unknown;
-mount(() => (
-  <DesignHostProvider host={shellDesignHost}>
-    <Surface />
-  </DesignHostProvider>
-));
+mount(() => {
+  const shellSlices = createSlices();
+  return (
+    <SlicesContext.Provider value={shellSlices}>
+      <DesignHostProvider host={shellDesignHost}>
+        <Surface />
+      </DesignHostProvider>
+    </SlicesContext.Provider>
+  );
+});
 if (host.available()) host.post("action", { type: "ready" });

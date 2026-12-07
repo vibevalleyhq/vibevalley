@@ -1,7 +1,47 @@
 use std::f64::consts::PI;
+use std::fmt;
 
 use crate::style::css::trim_swift_whitespaces;
 use crate::style::svg::numbers;
+
+/// Errors returned when parsing SVG XML/documents or serializing SVG JSON.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum SvgError {
+    /// Raw input bytes were not valid UTF-8.
+    InvalidUtf8(std::str::Utf8Error),
+    /// Malformed XML syntax at 1-based `line`.
+    Xml { line: usize, reason: String },
+    /// Root XML element was not `<svg>`.
+    UnexpectedRoot { tag: String },
+    /// Encountered a NaN or infinite coordinate when serializing SVG JSON.
+    NonFiniteNumber,
+}
+
+impl fmt::Display for SvgError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::InvalidUtf8(_) => f.write_str("svg: not an SVG document (line 1): invalid UTF-8"),
+            Self::Xml { line, reason } => write!(f, "svg: not an SVG document (line {line}): {reason}"),
+            Self::UnexpectedRoot { tag } => write!(f, "svg: the document's root is <{tag}>, not <svg>"),
+            Self::NonFiniteNumber => f.write_str("svg: non-finite number in JSON"),
+        }
+    }
+}
+
+impl std::error::Error for SvgError {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            Self::InvalidUtf8(err) => Some(err),
+            Self::Xml { .. } | Self::UnexpectedRoot { .. } | Self::NonFiniteNumber => None,
+        }
+    }
+}
+
+impl From<std::str::Utf8Error> for SvgError {
+    fn from(err: std::str::Utf8Error) -> Self {
+        Self::InvalidUtf8(err)
+    }
+}
 
 /// SVG presentation properties read by Dolly's SVG document parser.
 pub const SVG_PRESENTATION_PROPERTIES: &[&str] = &[
@@ -118,8 +158,15 @@ impl<'a> XmlReader<'a> {
         }
     }
 
-    fn err(&self, reason: &str) -> String {
-        format!("svg: not an SVG document (line {}): {reason}", self.line)
+    fn err(&self, reason: impl Into<String>) -> SvgError {
+        SvgError::Xml {
+            line: self.line,
+            reason: reason.into(),
+        }
+    }
+
+    fn err_at(&self, line: usize, reason: impl Into<String>) -> SvgError {
+        SvgError::Xml { line, reason: reason.into() }
     }
 
     fn eof(&self) -> bool {
@@ -180,7 +227,7 @@ impl<'a> XmlReader<'a> {
         }
     }
 
-    fn read_name(&mut self) -> Result<String, String> {
+    fn read_name(&mut self) -> Result<String, SvgError> {
         let start = self.pos;
         while let Some(c) = self.peek_char() {
             if c.is_ascii_whitespace() || matches!(c, '>' | '/' | '=' | '<') {
@@ -194,7 +241,7 @@ impl<'a> XmlReader<'a> {
         Ok(self.src[start..self.pos].to_string())
     }
 
-    fn decode_entities(&self, raw: &str) -> Result<String, String> {
+    fn decode_entities(&self, raw: &str) -> Result<String, SvgError> {
         if !raw.contains('&') {
             return Ok(normalize_newlines(raw));
         }
@@ -229,7 +276,7 @@ impl<'a> XmlReader<'a> {
                     let ch = char::from_u32(code).ok_or_else(|| self.err("invalid Unicode character reference"))?;
                     out.push(ch);
                 }
-                _ => return Err(self.err(&format!("unknown entity &{entity};"))),
+                _ => return Err(self.err(format!("unknown entity &{entity};"))),
             }
             rest = &after[semi + 1..];
         }
@@ -237,27 +284,27 @@ impl<'a> XmlReader<'a> {
         Ok(out)
     }
 
-    fn skip_comment(&mut self) -> Result<(), String> {
+    fn skip_comment(&mut self) -> Result<(), SvgError> {
         let start_line = self.line;
         self.advance_bytes(4); // <!--
         let Some(end) = self.src[self.pos..].find("-->") else {
-            return Err(format!("svg: not an SVG document (line {start_line}): unclosed comment"));
+            return Err(self.err_at(start_line, "unclosed comment"));
         };
         self.advance_bytes(end + 3);
         Ok(())
     }
 
-    fn skip_pi(&mut self) -> Result<(), String> {
+    fn skip_pi(&mut self) -> Result<(), SvgError> {
         let start_line = self.line;
         self.advance_bytes(2); // <?
         let Some(end) = self.src[self.pos..].find("?>") else {
-            return Err(format!("svg: not an SVG document (line {start_line}): unclosed processing instruction"));
+            return Err(self.err_at(start_line, "unclosed processing instruction"));
         };
         self.advance_bytes(end + 2);
         Ok(())
     }
 
-    fn skip_doctype(&mut self) -> Result<(), String> {
+    fn skip_doctype(&mut self) -> Result<(), SvgError> {
         let start_line = self.line;
         self.advance_bytes(9); // <!DOCTYPE
         let mut bracket_depth = 0usize;
@@ -276,7 +323,7 @@ impl<'a> XmlReader<'a> {
                         }
                     }
                     if !closed {
-                        return Err(format!("svg: not an SVG document (line {start_line}): unclosed DOCTYPE string"));
+                        return Err(self.err_at(start_line, "unclosed DOCTYPE string"));
                     }
                 }
                 '[' => bracket_depth += 1,
@@ -285,10 +332,10 @@ impl<'a> XmlReader<'a> {
                 _ => {}
             }
         }
-        Err(format!("svg: not an SVG document (line {start_line}): unclosed DOCTYPE"))
+        Err(self.err_at(start_line, "unclosed DOCTYPE"))
     }
 
-    fn parse(&mut self) -> Result<RawSvgNode, String> {
+    fn parse(&mut self) -> Result<RawSvgNode, SvgError> {
         let mut stack: Vec<OpenElement> = Vec::new();
         let mut top: Option<RawSvgNode> = None;
 
@@ -305,7 +352,7 @@ impl<'a> XmlReader<'a> {
                     let start_line = self.line;
                     self.advance_bytes(9);
                     let Some(end) = self.src[self.pos..].find("]]>") else {
-                        return Err(format!("svg: not an SVG document (line {start_line}): unclosed CDATA section"));
+                        return Err(self.err_at(start_line, "unclosed CDATA section"));
                     };
                     let text = normalize_newlines(&self.src[self.pos..self.pos + end]);
                     self.advance_bytes(end + 3);
@@ -320,10 +367,10 @@ impl<'a> XmlReader<'a> {
                         return Err(self.err("expected '>' in closing tag"));
                     }
                     let Some(open) = stack.pop() else {
-                        return Err(self.err(&format!("unexpected closing tag </{end_name}>")));
+                        return Err(self.err(format!("unexpected closing tag </{end_name}>")));
                     };
                     if open.raw_name != end_name {
-                        return Err(self.err(&format!("mismatched closing tag </{end_name}> for <{}>", open.raw_name)));
+                        return Err(self.err(format!("mismatched closing tag </{end_name}> for <{}>", open.raw_name)));
                     }
                     if let Some(parent) = stack.last_mut() {
                         parent.node.children.push(open.node);
@@ -418,7 +465,7 @@ impl<'a> XmlReader<'a> {
             }
         }
         if let Some(unclosed) = stack.last() {
-            return Err(self.err(&format!("unclosed element <{}>", unclosed.raw_name)));
+            return Err(self.err(format!("unclosed element <{}>", unclosed.raw_name)));
         }
         top.ok_or_else(|| self.err("no <svg> element"))
     }
@@ -444,8 +491,8 @@ fn normalize_newlines(s: &str) -> String {
 }
 
 /// Reads raw XML bytes into a `RawSvgNode` tree, stripping `svg:` prefixes from element names.
-pub fn parse_svg_xml(data: &[u8]) -> Result<RawSvgNode, String> {
-    let text = std::str::from_utf8(data).map_err(|_| "svg: not an SVG document (line 1): invalid UTF-8".to_string())?;
+pub fn parse_svg_xml(data: &[u8]) -> Result<RawSvgNode, SvgError> {
+    let text = std::str::from_utf8(data)?;
     let mut reader = XmlReader::new(text);
     reader.parse()
 }

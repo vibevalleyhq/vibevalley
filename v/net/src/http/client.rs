@@ -257,8 +257,8 @@ impl Client {
                 max_body_bytes: DEFAULT_MAX_BODY_BYTES,
                 max_err_body_bytes: DEFAULT_MAX_ERR_BODY_BYTES,
             })
-            .map_err(|message| HttpError::Transport {
-                message: scrub(message),
+            .map_err(|err| HttpError::Transport {
+                message: scrub(err.to_string()),
                 retryable: false,
             })
     }
@@ -306,7 +306,8 @@ impl Client {
 
 enum RequestPayload {
     Bytes(Vec<u8>),
-    Json(Result<Vec<u8>, String>),
+    Json(Vec<u8>),
+    InvalidJson(String),
 }
 
 #[derive(Clone, Copy)]
@@ -359,7 +360,10 @@ impl RequestBuilder {
     }
 
     pub fn json<T: Serialize + ?Sized>(mut self, value: &T) -> Self {
-        self.body = Some(RequestPayload::Json(serde_json::to_vec(value).map_err(|e| scrub(e.to_string()))));
+        self.body = Some(match serde_json::to_vec(value) {
+            Ok(bytes) => RequestPayload::Json(bytes),
+            Err(e) => RequestPayload::InvalidJson(scrub(e.to_string())),
+        });
         self
     }
 
@@ -469,8 +473,8 @@ impl RequestBuilder {
 
         let final_url = self.resolve_url()?;
         let (body_bytes, is_json) = match &self.body {
-            Some(RequestPayload::Json(Ok(bytes))) => (Some(bytes.as_slice()), true),
-            Some(RequestPayload::Json(Err(msg))) => return Err(HttpError::Decode(msg.clone())),
+            Some(RequestPayload::Json(bytes)) => (Some(bytes.as_slice()), true),
+            Some(RequestPayload::InvalidJson(msg)) => return Err(HttpError::Decode(msg.clone())),
             Some(RequestPayload::Bytes(bytes)) => (Some(bytes.as_slice()), false),
             None => (None, false),
         };

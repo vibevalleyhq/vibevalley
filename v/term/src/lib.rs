@@ -1,6 +1,7 @@
-//! Terminal core: one OS thread per session owning an `alacritty_terminal::Term`
-//! and its PTY. The UI only ever sees [`TermSession`] (a cheap, cloneable,
-//! `Send + Sync` handle) and immutable [`Snapshot`]s.
+//! Terminal session orchestrator (`v-term`): composes [`v_pty`] (OS PTY,
+//! process reaping, shell history & scoped hooks) with [`v_term_vt`] (pure VT
+//! state machine, snapshots, ANSI input encoding, OSC marks, links, and status/title
+//! heuristics) into the [`TermSession`] façade.
 //!
 //! CONTRACT: the items in this file are the public API other crates compile
 //! against. The owner may add items; do not rename or remove existing ones.
@@ -10,20 +11,30 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
 
-mod command;
-pub mod history;
-pub mod hooks;
-mod input;
-mod links;
-mod pty;
-mod screen;
+#[cfg(test)]
+mod history_tests;
+#[cfg(test)]
+mod hooks_tests;
 mod session;
 
-pub use hooks::{
+pub use v_pty::history;
+pub use v_pty::hooks;
+pub use v_term_vt::links;
+pub use v_term_vt::title;
+
+pub mod status {
+    pub use v_pty::hooks::{HookBadgeItem, HookToggleAction, TerminalHookStatus, classify_hook_toggle_action, hook_badge_label, hook_names_csv};
+    pub use v_term_vt::status::*;
+}
+
+pub use v_pty::{
     ActiveHookInfo, BuiltinHookPreset, HookSource, PathShimSpec, ResolvedTerminalHooks, TabHookOverrides, TerminalHookTemplate, TerminalHooksConfig,
     WorkspaceHookConfig,
 };
-pub use links::{LinkMatch, LinkResolveContext, LinkSpan, LinkTarget, link_at, link_at_rows, link_at_rows_with, link_at_with};
+pub use v_term_vt::{
+    CellStyle, CommandBlock, Cursor, CursorShape, Key, KeyInput, LinkMatch, LinkResolveContext, LinkSpan, LinkTarget, Mods, MouseButton, MouseInput, MouseKind,
+    Point, Rgb, Row, Run, SelectionMode, Snapshot, TermEvent, TermSize, Theme, link_at, link_at_rows, link_at_rows_with, link_at_with,
+};
 
 use session::{Msg, Shared};
 
@@ -37,15 +48,15 @@ pub enum TermError {
     Exited,
 }
 
-pub type Result<T> = std::result::Result<T, TermError>;
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct TermSize {
-    pub cols: u16,
-    pub rows: u16,
-    pub cell_width_px: u16,
-    pub cell_height_px: u16,
+impl From<v_pty::PtyError> for TermError {
+    fn from(err: v_pty::PtyError) -> Self {
+        match err {
+            v_pty::PtyError::Spawn(msg) => Self::Spawn(msg),
+        }
+    }
 }
+
+pub type Result<T> = std::result::Result<T, TermError>;
 
 #[derive(Debug, Clone)]
 pub struct SpawnOptions {
@@ -59,187 +70,13 @@ pub struct SpawnOptions {
     pub theme: Theme,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
-pub struct Rgb(pub u8, pub u8, pub u8);
-
-/// Colors the backend resolves palette indices and defaults against.
-#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-pub struct Theme {
-    pub foreground: Rgb,
-    pub background: Rgb,
-    pub cursor: Rgb,
-    pub selection: Rgb,
-    /// The 16 ANSI colors.
-    pub ansi: [Rgb; 16],
-}
-
-/// All colors are already resolved to RGB; `inverse` is already applied.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct CellStyle {
-    pub fg: Rgb,
-    /// `None` = theme background (lets the view skip painting it).
-    pub bg: Option<Rgb>,
-    pub bold: bool,
-    pub italic: bool,
-    pub dim: bool,
-    pub underline: bool,
-    pub strikethrough: bool,
-}
-
-/// A run of consecutive cells sharing one style. `text` holds the graphemes;
-/// `cols` is the number of grid columns the run covers (wide chars count 2).
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Run {
-    pub start_col: u16,
-    pub cols: u16,
-    pub text: String,
-    pub style: CellStyle,
-    pub hyperlink: Option<Arc<str>>,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Row {
-    pub runs: Vec<Run>,
-    /// True when this row soft-wraps into the next one.
-    pub wrapped: bool,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum CursorShape {
-    Block,
-    Bar,
-    Underline,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct Cursor {
-    pub col: u16,
-    pub row: u16,
-    pub visible: bool,
-    pub shape: CursorShape,
-    pub blinking: bool,
-}
-
-/// A point in the visible viewport.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
-pub struct Point {
-    pub row: u16,
-    pub col: u16,
-}
-
-/// Immutable picture of the visible viewport. Rows are `Arc`ed so unchanged
-/// rows are shared between consecutive snapshots.
-#[derive(Debug, Clone)]
-pub struct Snapshot {
-    /// Increases every time the visible content changes.
-    pub seq: u64,
-    pub size: TermSize,
-    pub rows: Vec<Arc<Row>>,
-    pub cursor: Cursor,
-    pub title: Option<String>,
-    /// Lines scrolled up from the bottom (0 = following output).
-    pub scroll_offset: usize,
-    pub scrollback_len: usize,
-    /// Normalized so `start <= end`, in viewport coordinates.
-    pub selection: Option<(Point, Point)>,
-    pub alt_screen: bool,
-    /// The running program asked for mouse events.
-    pub mouse_reporting: bool,
-    /// On the alternate screen with alternate scroll on (DEC 1007) and no
-    /// mouse reporting: the wheel should send cursor Up/Down keys.
-    pub alternate_scroll: bool,
-}
-
-/// One shell command delimited by OSC 133 shell-integration marks.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct CommandBlock {
-    pub id: u64,
-    pub command: String,
-    pub exit_code: Option<i32>,
-    pub duration_ms: Option<u64>,
-}
-
-#[derive(Debug, Clone)]
-pub enum TermEvent {
-    /// A newer snapshot is available. Coalesced: at most one pending.
-    Dirty,
-    TitleChanged(String),
-    CwdChanged(PathBuf),
-    Bell,
-    CommandStarted(CommandBlock),
-    CommandFinished(CommandBlock),
-    Exited {
-        code: Option<i32>,
-    },
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub struct Mods {
-    pub shift: bool,
-    pub ctrl: bool,
-    pub alt: bool,
-    pub cmd: bool,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum Key {
-    /// A printable key; the string is the unmodified character.
-    Char(String),
-    Enter,
-    Tab,
-    Backspace,
-    Escape,
-    Delete,
-    Insert,
-    Up,
-    Down,
-    Left,
-    Right,
-    Home,
-    End,
-    PageUp,
-    PageDown,
-    F(u8),
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct KeyInput {
-    pub key: Key,
-    pub mods: Mods,
-    /// Text the platform produced for this key press, if any.
-    pub text: Option<String>,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum MouseButton {
-    Left,
-    Middle,
-    Right,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum MouseKind {
-    Press(MouseButton),
-    Release(MouseButton),
-    Move,
-    /// Positive = up.
-    Wheel {
-        lines: i32,
-    },
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct MouseInput {
-    pub kind: MouseKind,
-    pub at: Point,
-    pub mods: Mods,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum SelectionMode {
-    Cell,
-    Word,
-    Line,
+pub(crate) fn to_pty_size(size: TermSize) -> v_pty::PtySize {
+    v_pty::PtySize {
+        cols: size.cols,
+        rows: size.rows,
+        cell_width_px: size.cell_width_px,
+        cell_height_px: size.cell_height_px,
+    }
 }
 
 /// Handle to a running terminal session. All methods are non-blocking: they
@@ -291,7 +128,22 @@ impl TermSession {
     ) -> Result<TermSession> {
         let (tx, rx) = std::sync::mpsc::channel();
         let (done_tx, done) = std::sync::mpsc::sync_channel(1);
-        let (pty, master_fd) = pty::spawn(&opts, &hooks, tx.clone())?;
+        let pty_opts = v_pty::PtySpawnOptions {
+            cwd: opts.cwd.clone(),
+            program: opts.program.clone(),
+            args: opts.args.clone(),
+            env: opts.env.clone(),
+            size: to_pty_size(opts.size),
+        };
+        let pty_tx = tx.clone();
+        let (pty, master_fd) = v_pty::spawn(&pty_opts, &hooks, move |ev| {
+            let msg = match ev {
+                v_pty::PtyEvent::Data(bytes) => Msg::Pty(bytes),
+                v_pty::PtyEvent::Eof => Msg::PtyEof,
+                v_pty::PtyEvent::ChildExited(code) => Msg::ChildExited(code),
+            };
+            pty_tx.send(msg).is_ok()
+        })?;
         let shared = Arc::new(Shared::new(opts.size, master_fd, pty.pid));
         let (ready_tx, ready_rx) = std::sync::mpsc::sync_channel(1);
         let thread_shared = shared.clone();
@@ -329,10 +181,8 @@ impl TermSession {
 
     /// Latest snapshot. Cheap; safe to call every frame.
     pub fn snapshot(&self) -> Arc<Snapshot> {
-        // Cleared before reading so a snapshot published in between raises a
-        // fresh `Dirty` instead of being missed.
         self.inner.shared.dirty_pending.store(false, Ordering::Release);
-        self.inner.shared.snapshot.lock().unwrap().clone()
+        self.inner.shared.snapshot.lock().unwrap_or_else(|e| e.into_inner()).clone()
     }
 
     pub fn send_key(&self, key: KeyInput) {
@@ -399,16 +249,27 @@ impl TermSession {
     /// The directory the shell reported (OSC 7), else the working directory
     /// of the PTY's foreground process.
     pub fn cwd(&self) -> Option<PathBuf> {
-        self.inner.shared.cwd.lock().unwrap().clone().or_else(|| self.local_cwd())
+        self.inner
+            .shared
+            .cwd
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .clone()
+            .or_else(|| self.local_cwd())
     }
 
     /// Where a new local shell can start, even if the running program never sends OSC 7.
     pub fn local_cwd(&self) -> Option<PathBuf> {
         let shared = &self.inner.shared;
-        let foreground = shared.master_fd.lock().unwrap().as_ref().and_then(|fd| pty::foreground_pgid(fd.as_raw_fd()));
+        let foreground = shared
+            .master_fd
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .as_ref()
+            .and_then(|fd| v_pty::foreground_pgid(fd.as_raw_fd()));
         foreground
-            .and_then(pty::process_cwd)
-            .or_else(|| self.is_alive().then_some(shared.shell_pid?).and_then(pty::process_cwd))
+            .and_then(v_pty::process_cwd)
+            .or_else(|| self.is_alive().then_some(shared.shell_pid?).and_then(v_pty::process_cwd))
     }
 
     /// Plain text of the last `max_lines` lines of scrollback plus screen,
@@ -428,7 +289,12 @@ impl TermSession {
         if !self.is_alive() {
             return false;
         }
-        let foreground = shared.master_fd.lock().unwrap().as_ref().and_then(|fd| pty::foreground_pgid(fd.as_raw_fd()));
+        let foreground = shared
+            .master_fd
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .as_ref()
+            .and_then(|fd| v_pty::foreground_pgid(fd.as_raw_fd()));
         matches!((foreground, shared.shell_pid), (Some(fg), Some(shell)) if fg != shell)
     }
 

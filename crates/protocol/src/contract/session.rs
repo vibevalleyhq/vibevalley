@@ -1314,6 +1314,10 @@ crate::wire_types! {
         pub duration_ms: i64,
         pub readable_input: Option<String>,
         pub collapsed_summary: Option<String>,
+        pub tool_name: Option<String>,
+        pub arg_summary: Option<String>,
+        pub result_summary: Option<String>,
+        pub target: Option<ToolTarget>,
     }
 
     #[derive(Default)]

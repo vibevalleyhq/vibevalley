@@ -124,7 +124,7 @@ impl Unfurler {
         let parsed = url::Url::parse(raw_url.trim()).map_err(|e| ApiError::new(BizCode::NoteRefused, format!("invalid embed url: {e}")))?;
         validate_unfurl_url(&parsed)?;
 
-        let mut meta = parse_embed_url(raw_url).map_err(|msg| ApiError::new(BizCode::NoteRefused, msg))?;
+        let mut meta = parse_embed_url(raw_url).map_err(|err| ApiError::new(BizCode::NoteRefused, err.to_string()))?;
         if let Ok(canon) = url::Url::parse(&meta.canonical_url) {
             validate_unfurl_url(&canon)?;
         }

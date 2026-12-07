@@ -8,5 +8,6 @@ pub mod moss;
 pub mod prompt;
 mod service;
 
+pub use moss::VoiceToolSpec;
 pub(crate) use service::failed;
 pub use service::{MossAsrLine, MossLine, MossToolRequest, Parts, Voice};

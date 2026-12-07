@@ -11,6 +11,8 @@ use vibevalley_protocol::{
     TrajectoryStepMeta, TrajectorySummary, TrajectoryWaterfall, TrajectoryWaterfallLane, TrajectoryWaterfallRun,
 };
 
+use super::chat::{extract_tool_target, first_string_field, summarize_tool_step};
+
 pub const DEFAULT_STEP_LIMIT: usize = 240;
 const WATERFALL_RATIO_THRESHOLD: f64 = 8.0;
 const WATERFALL_MIN_RUN_SHARE: f64 = 0.08;
@@ -448,7 +450,7 @@ pub fn summary_of(log: &[SessionEvent], end_ms: i64) -> TrajectorySummary {
     }
 }
 
-/// Formats a `tool/call`'s input: `$ <command>` when it has a JSON `command` field,
+/// Formats a `tool/call`'s input: `$ <command>` when it has a JSON `command`/`CommandLine`/`cmd` field,
 /// pretty-printed JSON for objects, otherwise raw trimmed text.
 pub fn readable_input(step: &SessionEvent) -> String {
     let raw = step.input().map_or("", str::trim);
@@ -456,8 +458,14 @@ pub fn readable_input(step: &SessionEvent) -> String {
         return String::new();
     }
     if let Ok(obj) = serde_json::from_str::<serde_json::Map<String, serde_json::Value>>(raw) {
-        if let Some(cmd) = obj.get("command").and_then(|v| v.as_str()) {
+        if let Some(cmd) = first_string_field(&obj, &["command", "CommandLine", "cmd"]) {
             return format!("$ {cmd}");
+        }
+        if let Some(arr) = obj.get("command").and_then(serde_json::Value::as_array) {
+            let parts: Vec<&str> = arr.iter().filter_map(serde_json::Value::as_str).collect();
+            if !parts.is_empty() {
+                return format!("$ {}", parts.join(" "));
+            }
         }
         if let Ok(pretty) = serde_json::to_string_pretty(&obj) {
             return pretty;
@@ -636,11 +644,19 @@ pub fn project_trajectory(events: &[SessionEvent], end_ms: i64) -> SessionTrajec
                 SessionEventType::UserMessage | SessionEventType::AssistantMessage | SessionEventType::AssistantThinking | SessionEventType::RunError
             )
             .then(|| collapsed_step_summary_raw(s.event_type(), s.text()));
+            let (tool_name, arg_summary, result_summary) = summarize_tool_step(s);
+            let target = (s.event_type() == SessionEventType::ToolCall)
+                .then(|| extract_tool_target(s.action(), s.tool(), s.input(), s.text()))
+                .flatten();
             TrajectoryStepMeta {
                 seq: s.seq,
                 duration_ms: duration_map.get(&s.seq).copied().unwrap_or(0),
                 readable_input: (!readable.is_empty()).then_some(readable),
                 collapsed_summary: collapsed,
+                tool_name,
+                arg_summary,
+                result_summary,
+                target,
             }
         })
         .collect();
@@ -1288,5 +1304,93 @@ mod tests {
         );
         assert_eq!(entry.details.headline, "scripts/release/regression.ts:1-120");
         assert!(entry.details.formatted_input.is_empty());
+    }
+
+    #[test]
+    fn summarize_tool_step_projects_canonical_tool_arg_and_result_summaries() {
+        let mut read = tool_call_step(
+            1,
+            Some(ToolAction::ReadFile),
+            Some("File"),
+            Some(r#"{"kind":"read","Path":"/Users/me/work/repo/crates/server/src/gateway.rs","StartLine":1,"EndLine":80}"#),
+            Some(true),
+            None,
+        );
+        if let vibevalley_protocol::SessionEventKind::ToolCall { ref mut output, .. } = read.kind {
+            *output = Some("Showing lines 1-80 of 420\n1: fn main() {}".into());
+        }
+        assert_eq!(
+            summarize_tool_step(&read),
+            (Some("read".into()), Some("server/src/gateway.rs:1-80".into()), Some("80 lines (of 420)".into()),)
+        );
+
+        let edit = tool_call_step(
+            2,
+            Some(ToolAction::EditFile),
+            Some("Edit"),
+            Some(r#"{"file_path":"apps/mac/ui/ChatComposer.tsx","old_string":"a\nb","new_string":"a\nc\nd"}"#),
+            Some(true),
+            None,
+        );
+        assert_eq!(
+            summarize_tool_step(&edit),
+            (Some("edit".into()), Some("apps/mac/ui/ChatComposer.tsx".into()), Some("+2 -1".into()))
+        );
+
+        let mut grep = tool_call_step(
+            3,
+            Some(ToolAction::Search),
+            Some("Grep"),
+            Some(r#"{"pattern":"pub fn deferred","path":"apps/mac/src"}"#),
+            Some(true),
+            None,
+        );
+        if let vibevalley_protocol::SessionEventKind::ToolCall { ref mut output, .. } = grep.kind {
+            *output = Some("apps/mac/src/a.rs:12:pub fn deferred()\napps/mac/src/b.rs:44:pub fn deferred()\napps/mac/src/a.rs:90:pub fn deferred()".into());
+        }
+        assert_eq!(
+            summarize_tool_step(&grep),
+            (
+                Some("grep".into()),
+                Some("pub fn deferred in apps/mac/src".into()),
+                Some("3 matches · 2 files".into()),
+            )
+        );
+
+        let mut bash = tool_call_step(
+            4,
+            Some(ToolAction::RunCommand),
+            Some("Bash"),
+            Some(r#"{"command":"cargo test -p v-component"}"#),
+            Some(true),
+            None,
+        );
+        if let vibevalley_protocol::SessionEventKind::ToolCall { ref mut output, .. } = bash.kind {
+            *output = Some("running 35 tests\ntest result: ok. 35 passed; 0 failed".into());
+        }
+        assert_eq!(
+            summarize_tool_step(&bash),
+            (
+                Some("bash".into()),
+                Some("cargo test -p v-component".into()),
+                Some("test result: ok. 35 passed; 0 failed".into()),
+            )
+        );
+
+        let mut mcp = tool_call_step(
+            5,
+            Some(ToolAction::Mcp),
+            Some("mcp_vibevalley_issue_get"),
+            Some(r##"{"id":"#447"}"##),
+            Some(true),
+            None,
+        );
+        if let vibevalley_protocol::SessionEventKind::ToolCall { ref mut output, .. } = mcp.kind {
+            *output = Some(r#"{"id":"iss-447","number":447}"#.into());
+        }
+        assert_eq!(
+            summarize_tool_step(&mcp),
+            (Some("vibevalley_issue_get".into()), Some("#447".into()), Some("ok · 29 B".into()))
+        );
     }
 }

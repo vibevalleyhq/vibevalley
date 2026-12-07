@@ -18,7 +18,7 @@ import { Keyed, useNow } from "../../infra/base/dom";
 import { act as hostAct } from "../../infra/bridge";
 import { useBoardSlice } from "../../infra/frame";
 import { readHostParams } from "../../infra/hostParams";
-import { defineEndpointQuery, ready, retryRead, useEndpointMutation, useQuery, useRepos } from "../../infra/query";
+import { ready, repoActivityQuery, repoLanguagesQuery, useEndpointMutation, useQuery, useRepos } from "../../infra/query";
 import { languageShares, number, sortRepos } from "../../infra/repos";
 import { Link as A, useRouter } from "../../infra/router";
 import { createMemo, untrack } from "../../infra/solid";
@@ -26,11 +26,9 @@ import { useVdpNode } from "../../infra/vdpProbe";
 import { dateText, type Recency, recencyOf, recencyText, since } from "./calendar";
 import { type Asked, CommitCalendar, Hands, Languages, NewRepoForm, Stat } from "./RepoPanels";
 
-const languagesQuery = defineEndpointQuery("repo.language.list", { ...retryRead, staleTime: 30_000 });
-const activityQuery = defineEndpointQuery("repo.activity.get", { ...retryRead, staleTime: 30_000 });
 const useSurvey = (repo: () => string) => ({
-  languages: useQuery(() => languagesQuery({ id: repo() })),
-  activity: useQuery(() => activityQuery({ id: repo() })),
+  languages: useQuery(() => repoLanguagesQuery({ id: repo() })),
+  activity: useQuery(() => repoActivityQuery({ id: repo() })),
 });
 
 /** Recency tint for a repository card, from freshly worked (leaf) to quiet (bark). */
@@ -86,7 +84,8 @@ export function ReposPage(props: { rest: string }) {
   const list = useRepos();
   const board = useBoardSlice();
   const sorted = createMemo(() => sortRepos(ready(list, [])));
-  const healthFor = (repo: RepoSummary): RepoHealth | undefined => repo.health ?? board()?.repoHealth?.find((h) => h.repo === repo.name);
+  const healthByRepo = createMemo(() => new Map((board()?.repoHealth ?? []).map((h) => [h.repo, h])));
+  const healthFor = (repo: RepoSummary): RepoHealth | undefined => repo.health ?? healthByRepo().get(repo.name);
   const selected = createMemo(() => sorted().find((p) => p.name === (props.rest && decodeURIComponent(props.rest))));
   const creating = signal(false);
   const createMode = signal<"local" | "new" | "github">("github");

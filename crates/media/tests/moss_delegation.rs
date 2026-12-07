@@ -9,10 +9,12 @@ use v_core::core::Secret;
 use v_core::sync::Mutex;
 use v_core::task::{spawn, timeout};
 use v_net::ws::WsFrame;
-use vibevalley_media::moss::testing::{AdapterContractOptions, AdapterFixture, ProgressFixture, verify_adapter_contract, verify_progress_contract};
+use vibevalley_media::moss::testing::{
+    AdapterContractOptions, AdapterFixture, ContractError, ProgressFixture, verify_adapter_contract, verify_progress_contract,
+};
 use vibevalley_media::moss::{
     AppendStatus, BoxFuture, ConnectOptions, ContextLine, DelegationBridge, LiveErrorCode, MemoryScope, OutboundFrame, PassthroughFrame, ProgressOptions,
-    RunnerOptions, Task, TaskPurpose, TaskRunner, connect_live, runner_fn, sender_fn,
+    RunnerError, RunnerOptions, Task, TaskPurpose, TaskRunner, connect_live, runner_fn, sender_fn,
 };
 
 fn created_event(id: &str, objective: &str, purpose: &str) -> String {
@@ -271,7 +273,7 @@ async fn execution_timeout_preserves_failure_delivery_and_ack_timeout_closes_bri
 
     let runner = runner_fn(|_task, ctx| async move {
         ctx.cancel.cancelled().await;
-        Err("timed out".to_owned())
+        Err(RunnerError::timed_out("timed out"))
     });
 
     let bridge = DelegationBridge::new(
@@ -323,7 +325,7 @@ async fn unconfirmed_cancellation_and_rejected_delivery_fail_fast() {
             let started = started_clone.clone();
             async move {
                 started.notify_waiters();
-                std::future::pending::<Result<String, String>>().await
+                std::future::pending::<Result<String, RunnerError>>().await
             }
         }))
         .with_cancel_grace(Duration::from_secs(3))
@@ -485,7 +487,7 @@ impl AdapterFixture for SampleAdapterFixture {
                     started.notify_waiters();
                     ctx.cancel.cancelled().await;
                     stopped.store(true, Ordering::SeqCst);
-                    return Err("cancelled".to_owned());
+                    return Err(RunnerError::Cancelled);
                 }
                 ctx.report_progress("working").unwrap();
                 Ok(format!("ok-{id}"))
@@ -521,24 +523,30 @@ impl AdapterFixture for SampleAdapterFixture {
         Box::pin(async move { started.notified().await })
     }
 
-    fn assert_completed(&self, result: &str) -> BoxFuture<Result<(), String>> {
+    fn assert_completed(&self, result: &str) -> BoxFuture<Result<(), ContractError>> {
         let expected = format!("ok-{}", self.id);
         let got = result.to_owned();
         Box::pin(async move {
             if got == expected {
                 Ok(())
             } else {
-                Err(format!("expected {expected}, got {got}"))
+                Err(ContractError::assertion(format!("expected {expected}, got {got}")))
             }
         })
     }
 
-    fn assert_stopped(&self) -> BoxFuture<Result<(), String>> {
+    fn assert_stopped(&self) -> BoxFuture<Result<(), ContractError>> {
         let stopped = self.stopped.load(Ordering::SeqCst);
-        Box::pin(async move { if stopped { Ok(()) } else { Err("long task did not mark stopped".into()) } })
+        Box::pin(async move {
+            if stopped {
+                Ok(())
+            } else {
+                Err(ContractError::assertion("long task did not mark stopped"))
+            }
+        })
     }
 
-    fn assert_isolated_from(&self, other: &Self) -> BoxFuture<Result<(), String>> {
+    fn assert_isolated_from(&self, other: &Self) -> BoxFuture<Result<(), ContractError>> {
         let mine = self.touches.lock().clone();
         let theirs = other.touches.lock().clone();
         let my_prefix = format!("fixture-{}:", self.id);
@@ -547,7 +555,7 @@ impl AdapterFixture for SampleAdapterFixture {
             if mine.iter().all(|s| s.starts_with(&my_prefix)) && theirs.iter().all(|s| s.starts_with(&their_prefix)) {
                 Ok(())
             } else {
-                Err(format!("shared state leaked: mine={mine:?} theirs={theirs:?}"))
+                Err(ContractError::assertion(format!("shared state leaked: mine={mine:?} theirs={theirs:?}")))
             }
         })
     }
@@ -589,14 +597,14 @@ impl ProgressFixture for SampleProgressFixture {
         Box::pin(async move { gate.notify_waiters() })
     }
 
-    fn assert_progress(&self, progress: &[String], result: &str) -> BoxFuture<Result<(), String>> {
+    fn assert_progress(&self, progress: &[String], result: &str) -> BoxFuture<Result<(), ContractError>> {
         let progress = progress.to_vec();
         let result = result.to_owned();
         Box::pin(async move {
             if progress == ["step 1 complete"] && result == "final result" {
                 Ok(())
             } else {
-                Err(format!("unexpected progress={progress:?} result={result}"))
+                Err(ContractError::assertion(format!("unexpected progress={progress:?} result={result}")))
             }
         })
     }

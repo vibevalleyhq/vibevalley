@@ -33,9 +33,9 @@ pub(crate) fn register_session_reported_outbox(outbox: &Outbox, targets: Session
         let rt = targets.runtime.clone();
         let conn = targets.connector.clone();
         async move {
-            let report: OutboxSessionReported = delivery.decode().map_err(|e| format!("invalid {OUTBOX_SESSION_REPORTED} payload: {e}"))?;
+            let report: OutboxSessionReported = delivery.decode().map_err(vibevalley_core::error::internal)?;
             if let Some(ic) = ic.as_ref().and_then(Weak::upgrade) {
-                ic.handle_report(&report).await.map_err(|e| e.message)?;
+                ic.handle_report(&report).await?;
             }
             if let Some(sc) = sc.as_ref().and_then(Weak::upgrade) {
                 sc.handle_report(&report).await;
@@ -56,7 +56,7 @@ pub(crate) fn register_session_reported_outbox(outbox: &Outbox, targets: Session
             if let Some(conn) = conn.as_ref().and_then(Weak::upgrade) {
                 conn.on_session_reported(&report).await;
             }
-            Ok::<(), String>(())
+            Ok::<(), vibevalley_protocol::ApiError>(())
         }
     });
 }
@@ -66,12 +66,12 @@ pub(crate) fn register_issue_settled_outbox(outbox: &Outbox, board: Weak<Board>)
     outbox.register(OUTBOX_ISSUE_SETTLED, move |delivery| {
         let board = board.clone();
         async move {
-            let settled: OutboxIssueSettled = delivery.decode().map_err(|e| format!("invalid {OUTBOX_ISSUE_SETTLED} payload: {e}"))?;
+            let settled: OutboxIssueSettled = delivery.decode().map_err(vibevalley_core::error::internal)?;
             if let Some(board) = board.upgrade() {
                 tracing::debug!(issue_id = %settled.issue_id, status = ?settled.status, "outbox.issue_settled refreshing queue");
                 board.refresh_queue_unlocked().await;
             }
-            Ok::<(), String>(())
+            Ok::<(), vibevalley_protocol::ApiError>(())
         }
     });
 }

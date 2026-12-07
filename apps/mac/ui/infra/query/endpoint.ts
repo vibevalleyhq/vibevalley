@@ -2,7 +2,7 @@ import { signal, type Accessor } from "nsh";
 
 import type { Op, OpInput, OpResult } from "@vibevalley/protocol";
 import { endpointQueryKey, endpointReadTags, endpointWriteTags, type ResourceTag } from "@vibevalley/protocol/store";
-import type { SharedActionOptions } from "@vibevalley/protocol/ui";
+import type { SharedActionOptions } from "@vibevalley/ui";
 
 import { createAction } from "../action";
 import { callEndpoint } from "../api";
@@ -84,11 +84,6 @@ export function defineEndpointQuery<O extends Op>(op: O, options?: EndpointQuery
 }
 
 const defaultEndpointQueries = new Map<Op, (input: never) => QueryDescriptor<unknown>>();
-
-/** Appends reactive revision/version tokens to a typed endpoint query descriptor without bypassing contract tags. */
-export function keyedQuery<T>(descriptor: QueryDescriptor<T>, ...extraKey: QueryKey): QueryDescriptor<T> {
-  return extraKey.length === 0 ? descriptor : { ...descriptor, key: [...descriptor.key, ...extraKey] };
-}
 
 /** Shared singleton query descriptor factory for `op`, preventing conflicting definitions across components. */
 export function endpointQuery<O extends Op>(op: O): EndpointQueryFactory<O> {

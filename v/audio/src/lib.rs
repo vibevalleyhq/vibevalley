@@ -2,6 +2,10 @@
 //! graph, EBU R128 loudness, lookahead limiter, FFT, waveform peaks, and stem mixing (`dsp`).
 
 pub mod dsp;
+pub mod error;
+pub mod synth;
+
+pub use error::AudioError;
 
 /// Builds the 44-byte RIFF/WAVE header for uncompressed 16-bit signed PCM audio.
 pub fn wav_header_pcm16(sample_rate: u32, channels: u16, data_bytes: u32) -> [u8; 44] {

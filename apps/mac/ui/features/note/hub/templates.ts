@@ -2,6 +2,7 @@ import { type Messages, t } from "@vibevalley/i18n";
 import { NOTE_TYPE_SPECS, type NoteType } from "@vibevalley/protocol";
 
 import type { IconName } from "../../../design/icons";
+import { encodeJsonFile } from "../../../infra/base/json";
 import { spelled } from "../../../infra/base/search";
 import { mutateEndpoint, type QueryClient } from "../../../infra/query";
 import type { RouterController } from "../../../infra/router/context";
@@ -134,7 +135,7 @@ export async function createFromTemplate(
   switch (tpl.kind) {
     case "note": {
       const title = uniqueNoteTitle(baseTitle, deps.existingNoteTitles);
-      const docJson = `${JSON.stringify(buildDocFromMarkdown(title, noteStarterMarkdown(tpl.variant)), null, 2)}\n`;
+      const docJson = encodeJsonFile(buildDocFromMarkdown(title, noteStarterMarkdown(tpl.variant)));
       const made = await mutateEndpoint(deps.queries, "note.create", {
         title,
         noteType: "doc",
@@ -148,7 +149,7 @@ export async function createFromTemplate(
       const made = await mutateEndpoint(deps.queries, "note.create", {
         title: baseTitle,
         noteType: "canvas",
-        files: [{ path: NOTE_TYPE_SPECS.canvas.entryPath, content: `${JSON.stringify(boardDoc, null, 2)}\n`, mime: "application/json" }],
+        files: [{ path: NOTE_TYPE_SPECS.canvas.entryPath, content: encodeJsonFile(boardDoc), mime: "application/json" }],
       });
       deps.router.navigate(noteHref(made.id));
       return;

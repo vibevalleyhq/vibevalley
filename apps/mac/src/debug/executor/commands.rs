@@ -12,8 +12,8 @@ use vibevalley_workspace::{DiffSpec, PaneKind, TabId};
 
 use crate::hosted::Action;
 use crate::hosted::frames::PaletteMode;
+use crate::platform::theme::{ThemeChoice, Ui};
 use crate::shell::{Shell, tab_title};
-use crate::theme::{ThemeChoice, Ui};
 
 use super::input::{dispatch_keys, dispatch_mouse, dispatch_text};
 use super::inspect::{active_diorama, grid_text, step_unpainted_dioramas};
@@ -116,6 +116,19 @@ pub(crate) fn exec_close_pane(shell: &mut Shell, params: &VdpShellClosePaneParam
     json!(VdpAckResult { ok: true })
 }
 
+fn pane_kind_tag(kind: &PaneKind) -> &'static str {
+    match kind {
+        PaneKind::Terminal { .. } => "terminal",
+        PaneKind::Chat { .. } => "chat",
+        PaneKind::Trajectory => "trajectory",
+        PaneKind::Files => "files",
+        PaneKind::File { .. } => "file",
+        PaneKind::Diff { .. } => "diff",
+        PaneKind::Hosted { .. } => "hosted",
+        PaneKind::Diorama { .. } => "diorama",
+    }
+}
+
 fn close_tabs_by_kind(shell: &mut Shell, kind: &str, title: &str, window: &mut Window, cx: &mut Context<Shell>) {
     let tabs: Vec<TabId> = shell
         .workspace
@@ -124,7 +137,7 @@ fn close_tabs_by_kind(shell: &mut Shell, kind: &str, title: &str, window: &mut W
         .map(|p| {
             p.layout
                 .tabs()
-                .filter(|t| serde_json::to_value(&t.kind).ok().and_then(|v| v["kind"].as_str().map(|k| k == kind)) == Some(true))
+                .filter(|t| pane_kind_tag(&t.kind) == kind)
                 .filter(|t| title.is_empty() || tab_title(shell, t, cx).contains(title))
                 .map(|t| t.id)
                 .collect()
@@ -296,7 +309,7 @@ fn run_shell_command(shell: &mut Shell, cmd: &str, window: &mut Window, cx: &mut
         "query" => shell.on_action(Action::PaletteQuery { query: arg.into() }, window, cx),
         "toggle_theme" => shell.toggle_theme(cx),
         "toggle_sidebar" => shell.toggle_sidebar(cx),
-        "toggle_inspector" => shell.toggle_inspector(cx),
+        "toggle_inspector" => shell.toggle_inspector(window, cx),
         "save" => shell.save_now(cx),
         "send" => {
             let _ = exec_send_terminal_input(
@@ -369,8 +382,8 @@ pub(crate) fn exec_save(shell: &mut Shell, cx: &mut Context<Shell>) -> Value {
 /// Executes `Shell.getUpdateState`.
 pub(crate) fn exec_get_update_state() -> Value {
     json!({
-        "ready": crate::update::ready(),
-        "state": crate::update::state(),
+        "ready": crate::platform::update::ready(),
+        "state": crate::platform::update::state(),
     })
 }
 

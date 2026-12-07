@@ -89,9 +89,11 @@ impl NoteManager {
         else {
             return Ok(None);
         };
-        let mut new = match after.map(|b| std::str::from_utf8(b).map_err(|e| e.to_string()).and_then(parse_base_document)) {
-            Some(Ok(doc)) => doc,
-            Some(Err(e)) => return Err(refused(format!("{BASE_FILE}: {e}"))),
+        let mut new = match after {
+            Some(bytes) => {
+                let raw = std::str::from_utf8(bytes).map_err(|e| refused(format!("{BASE_FILE}: {e}")))?;
+                parse_base_document(raw).map_err(|e| refused(format!("{BASE_FILE}: {e}")))?
+            }
             None => BaseDocument {
                 version: old.version,
                 sheets: Vec::new(),

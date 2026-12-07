@@ -17,7 +17,6 @@ import {
   parseBoardTokens,
   preferredModelFor,
   setWorkspaceConfig,
-  thinkingPreview,
   toWorkspaceRuntime,
   watchWorkspaceSession,
 } from "./chatSession";
@@ -44,8 +43,6 @@ test("thin chatSession bindings forward to Rust VvCore bridge cleanly", () => {
   expect(formatHumanDuration(60_000)).toBe("1m");
   expect(formatHumanDuration(72_000)).toBe("1m 12s");
   expect(formatHumanDuration(undefined)).toBeUndefined();
-  expect(thinkingPreview("  Line one\n\n  Line two  ")).toBe("Line one Line two");
-  expect(thinkingPreview("a".repeat(20), 10)).toBe("aaaaaaaaa…");
 
   const restore = setCoreBridgeForTest({
     parseBoardTokens: () => [{ kind: "mention", value: "@verifier" }],

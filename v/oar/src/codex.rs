@@ -570,7 +570,10 @@ pub(crate) fn decision_reply(method: &str, params: &Value, decision: &Permission
     }
 }
 
-type RpcResult = std::result::Result<Value, String>;
+enum RpcOutcome {
+    Ok(Value),
+    Err(String),
+}
 
 struct PendingApproval {
     native_id: Value,
@@ -580,7 +583,7 @@ struct PendingApproval {
 
 struct Shared {
     proc: ChildProcess,
-    calls: PendingRpcCalls<u64, RpcResult>,
+    calls: PendingRpcCalls<u64, RpcOutcome>,
     timeout: Duration,
     /// Set once the thread exists; lines before that are only RPC replies.
     session: OnceLock<SessionState>,
@@ -606,7 +609,7 @@ impl Shared {
         self.proc.require(ID)
     }
 
-    async fn send_request(&self, method: &str, params: Value) -> Result<PendingRpcGuard<u64, RpcResult>> {
+    async fn send_request(&self, method: &str, params: Value) -> Result<PendingRpcGuard<u64, RpcOutcome>> {
         let id = self.calls.next_seq();
         let guard = self.calls.register(id);
         self.child()?.write_json(&json!({ "id": id, "method": method, "params": params })).await?;
@@ -616,8 +619,8 @@ impl Shared {
     async fn call(&self, method: &str, params: Value) -> Result<Value> {
         let guard = self.send_request(method, params).await?;
         match guard.wait((), Some(self.timeout)).await {
-            Ok(Ok(value)) => Ok(value),
-            Ok(Err(message)) => Err(AgentError::Protocol(format!("codex {method}: {message}"))),
+            Ok(RpcOutcome::Ok(value)) => Ok(value),
+            Ok(RpcOutcome::Err(message)) => Err(AgentError::Protocol(format!("codex {method}: {message}"))),
             Err(_) => Err(AgentError::Protocol(format!("codex did not answer {method} in time"))),
         }
     }
@@ -670,8 +673,8 @@ impl Shared {
                     return;
                 };
                 let result = match message.get("error") {
-                    Some(error) if !error.is_null() => Err(str_of(error, "message").map(str::to_string).unwrap_or_else(|| error.to_string())),
-                    _ => Ok(message.get("result").cloned().unwrap_or(Value::Null)),
+                    Some(error) if !error.is_null() => RpcOutcome::Err(str_of(error, "message").map(str::to_string).unwrap_or_else(|| error.to_string())),
+                    _ => RpcOutcome::Ok(message.get("result").cloned().unwrap_or(Value::Null)),
                 };
                 self.calls.resolve(&id, result);
             }
@@ -816,7 +819,7 @@ impl Shared {
 
     fn on_exit(&self, code: Option<i32>, stderr: String) {
         let message = format_exit_message("codex app-server", code, &stderr);
-        self.calls.resolve_all_with(|_| Err(message.clone()));
+        self.calls.resolve_all_with(|_| RpcOutcome::Err(message.clone()));
         self.proc.record_exit(message.clone());
         let core = self.session.get().map(|s| s.core.as_ref());
         self.proc.finish_exit(core, message);
@@ -889,12 +892,12 @@ impl Driver for CodexDriver {
                 let Ok(result) = guard.wait((), None).await else { return };
                 let Some(session) = shared.session.get() else { return };
                 match result {
-                    Ok(reply) => {
+                    RpcOutcome::Ok(reply) => {
                         if let Some(turn_id) = reply.pointer("/turn/id").and_then(Value::as_str) {
                             session.turn_id.lock().get_or_insert_with(|| turn_id.to_string());
                         }
                     }
-                    Err(message) => {
+                    RpcOutcome::Err(message) => {
                         session.core.emit_root(EventKind::Error {
                             message: format!("codex refused the turn: {message}"),
                             code: None,
@@ -927,7 +930,7 @@ impl Driver for CodexDriver {
             let shared = self.shared.clone();
             session.core.tasks().spawn_named("oar.codex_turn_steer", async move {
                 // Acceptance was already answered; a late refusal can only be reported as a fact.
-                if let (Ok(Err(message)), Some(session)) = (guard.wait((), None).await, shared.session.get()) {
+                if let (Ok(RpcOutcome::Err(message)), Some(session)) = (guard.wait((), None).await, shared.session.get()) {
                     session.core.emit_root(EventKind::Error {
                         message: format!("codex refused the steer: {message}"),
                         code: None,

@@ -1,31 +1,8 @@
 //! Dolly 2D scene specification types and source validation.
 
-use std::fmt;
-
 use serde::{Deserialize, Serialize};
 
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum DollyError {
-    EmptySource,
-    Unsupported3dOrMetal(String),
-    InvalidSpec(String),
-    InvalidSvg(String),
-}
-
-impl fmt::Display for DollyError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::EmptySource => f.write_str("dolly scene source is empty"),
-            Self::Unsupported3dOrMetal(tok) => {
-                write!(f, "only 2D + SVG subset is supported; 3D/Metal construct `{tok}` is blocked")
-            }
-            Self::InvalidSpec(msg) => write!(f, "invalid dolly 2D scene spec: {msg}"),
-            Self::InvalidSvg(msg) => write!(f, "invalid embedded SVG in dolly scene: {msg}"),
-        }
-    }
-}
-
-impl std::error::Error for DollyError {}
+pub use crate::error::DollyError;
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum DollySourceKind {

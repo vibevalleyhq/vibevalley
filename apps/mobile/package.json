@@ -6,6 +6,7 @@
   "dependencies": {
     "@vibevalley/i18n": "workspace:*",
     "@vibevalley/protocol": "workspace:*",
+    "@vibevalley/ui": "workspace:*",
     "zod": "catalog:"
   }
 }

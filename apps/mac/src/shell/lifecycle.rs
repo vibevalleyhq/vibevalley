@@ -3,15 +3,18 @@ use std::path::Path;
 use std::sync::Arc;
 
 use gpui::{AppContext as _, Context, FocusHandle, Focusable, Window};
-use serde_json::json;
 use v_vfs::FsChange;
 use vibevalley_workspace::{PaneKind, ProjectId, Store, Workspace, load_all, load_project, prune_missing_projects};
 
-use crate::host_types::SplitBounds;
 use crate::hosted::{HostedEvent, HostedView, Panel};
-use crate::theme::{MotionChoice, Settings, ThemeChoice, Ui};
+use crate::platform::host::types::SplitBounds;
+use crate::platform::theme::{MotionChoice, Settings, ThemeChoice, Ui};
 
-use super::{ACTIVE_KEY, HostChrome, NativeOverlays, SETTINGS_KEY, Shell, WorkspaceProjects, devtools, devtools_enabled, projects, startup_error};
+use super::{
+    ACTIVE_KEY, HostChrome, NativeOverlays, SETTINGS_KEY, Shell, WorkspaceProjects, devtools_enabled,
+    overlays::{self, devtools},
+    projects,
+};
 
 impl Shell {
     pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
@@ -22,8 +25,16 @@ impl Shell {
         let initial_native_route = super::NativeRoute::from_path(&initial_route);
         let t_sidebar = std::time::Instant::now();
         // Starts its QuickJS engine lazily on first `/workspace` display (`sync_sidebar`) and resets back to deferred after staying hidden.
-        let sidebar = cx.new(|cx| HostedView::deferred("sidebar", serde_json::from_value(json!({"contextual":true})).unwrap(), dark, window, cx));
-        crate::hosted::perf::record_boot_stage("shell_sidebar_deferred", t_sidebar.elapsed().as_secs_f64() * 1_000.0);
+        let sidebar = cx.new(|cx| {
+            HostedView::deferred(
+                "sidebar",
+                serde_json::Map::from_iter([("contextual".to_owned(), serde_json::Value::Bool(true))]),
+                dark,
+                window,
+                cx,
+            )
+        });
+        crate::platform::perf::record_boot_stage("shell_sidebar_deferred", t_sidebar.elapsed().as_secs_f64() * 1_000.0);
         let sidebar_sub = cx.subscribe_in(&sidebar, window, |this, _, event: &HostedEvent, window, cx| match event {
             HostedEvent::Action(action) => this.on_action(action.clone(), window, cx),
             HostedEvent::HostCall { op, reply } => this.host_call(op.clone(), reply.clone(), window, cx),
@@ -36,19 +47,22 @@ impl Shell {
         let workbench = cx.new(|cx| {
             HostedView::deferred(
                 "vv",
-                serde_json::from_value(json!({"globalShell":true,"route":initial_route})).unwrap(),
+                serde_json::Map::from_iter([
+                    ("globalShell".to_owned(), serde_json::Value::Bool(true)),
+                    ("route".to_owned(), serde_json::Value::String(initial_route.clone())),
+                ]),
                 dark,
                 window,
                 cx,
             )
         });
-        crate::hosted::perf::record_boot_stage("shell_workbench_deferred", t_wb.elapsed().as_secs_f64() * 1_000.0);
+        crate::platform::perf::record_boot_stage("shell_workbench_deferred", t_wb.elapsed().as_secs_f64() * 1_000.0);
         let workbench_sub = cx.subscribe_in(&workbench, window, |this, _, event: &HostedEvent, window, cx| match event {
             HostedEvent::Action(action) => this.on_action(action.clone(), window, cx),
             HostedEvent::HostCall { op, reply } => this.host_call(op.clone(), reply.clone(), window, cx),
             HostedEvent::Ready => {
                 this.workspace.workbench_ready = true;
-                this.chrome.workbench.read(cx).push_update_state(&crate::update::state(), cx);
+                this.chrome.workbench.read(cx).push_update_state(&crate::platform::update::state(), cx);
                 this.push_sidebar_topics(super::projects::SidebarTopics::RAIL, cx);
                 this.arm_opening_content_fallback(cx);
                 this.finish_opening(true, cx);
@@ -59,9 +73,23 @@ impl Shell {
                 cx.notify();
             }
         });
-        let code_viewport_registry = super::native_components::CodeViewportRegistry::default();
-        super::native_components::register_workbench_components(&workbench, cx.entity().downgrade(), code_viewport_registry.clone(), cx);
-        let mut update_rx = crate::update::subscribe();
+        let code_viewport_registry = super::adapters::ViewportRegistry::default();
+        super::adapters::register_workbench_components(&workbench, cx.entity().downgrade(), code_viewport_registry.clone(), cx);
+        // Always-on lightweight GPUI main-thread heartbeat watchdog (100ms period) to detect UI freezes (>50ms drift).
+        cx.spawn(async move |this, cx| {
+            const PERIOD_MS: u64 = 100;
+            loop {
+                let tick_start = std::time::Instant::now();
+                cx.background_executor().timer(std::time::Duration::from_millis(PERIOD_MS)).await;
+                if this.upgrade().is_none() {
+                    break;
+                }
+                let elapsed_ms = tick_start.elapsed().as_secs_f64() * 1_000.0;
+                crate::platform::perf::record_heartbeat_tick(elapsed_ms, PERIOD_MS as f64);
+            }
+        })
+        .detach();
+        let mut update_rx = crate::platform::update::subscribe();
         cx.spawn(async move |this, cx| {
             while update_rx.changed().await.is_ok() {
                 let state = update_rx.borrow_and_update().clone();
@@ -88,20 +116,19 @@ impl Shell {
             this.close_devtools(cx);
             this.overlays.devtools.overlay = None;
             this.chrome.sidebar_sub = None;
-            this.chrome.inspector = None;
             this.overlays.palette = None;
             this.overlays.island = None;
-            crate::live_voice::stop(None);
-            crate::voice_asr::stop(None);
-            crate::speech_audio::stop(None);
-            crate::audio::stop_queued();
+            vibevalley_media::voice::live::stop(None);
+            vibevalley_media::voice::asr::stop(None);
+            vibevalley_media::voice::speech::stop(None);
+            crate::platform::audio::stop_queued();
             let jobs = this.workspace.ws.save_jobs();
             let mut ws = std::mem::take(&mut this.workspace.ws);
             this.workspace.projects.clear();
             this.workspace.terminals.clear();
             this.workspace.panes.clear();
             this.workspace.chat_statuses.clear();
-            let running = crate::serving::RunningServer::take_for_shutdown(cx);
+            let running = crate::hosted::serving::RunningServer::take_for_shutdown(cx);
             let store = this.workspace.store.take();
             async move {
                 let _ = v_core::rt::current_or_global_handle()
@@ -134,13 +161,16 @@ impl Shell {
         let activation_sub = cx.observe_window_activation(window, |this, window, cx| {
             if window.is_window_active() {
                 this.restore_surface_focus(window, cx);
+                if super::should_warm_workspace_projects(this.chrome.is_workspace() || this.chrome.is_code()) {
+                    this.ensure_workspace_projects_warm(cx);
+                }
                 cx.notify();
             }
         });
         let startup_rx = cx.try_global::<crate::hosted::ServerStartup>().map(|s| s.0.clone());
         let already_settled = startup_rx.as_ref().and_then(|rx| rx.borrow().clone());
         if matches!(already_settled, Some(Ok(()))) {
-            crate::hosted::perf::mark_server_ready();
+            crate::platform::perf::mark_server_ready();
         }
         let initial_failure = match &already_settled {
             Some(Err(failure)) => Some(failure.clone()),
@@ -166,17 +196,17 @@ impl Shell {
                 latest_board: None,
                 latest_sessions: None,
                 latest_inbox: None,
-                chat_menu_group: None,
-                tab_list_menu_group: None,
                 tab_context_menu: None,
-                tab_bar_scrolls: HashMap::new(),
+                companion_tab_scroll: gpui::ScrollHandle::new(),
                 terminal_hooks: Default::default(),
-                terminal_hooks_menu_group: None,
+                terminal_hooks_menu_open: false,
                 save_pending: false,
                 fs_tx,
                 dir_refresh_pending: BTreeSet::new(),
                 git_refresh_pending: BTreeSet::new(),
                 summaries_gen: 0,
+                pending_sidebar_topics: super::projects::SidebarTopics::EMPTY,
+                sidebar_flush_scheduled: false,
             },
             chrome: HostChrome {
                 main_window,
@@ -184,8 +214,6 @@ impl Shell {
                 sidebar_sub: Some(sidebar_sub),
                 sidebar_start_scheduled: false,
                 sidebar_retention: Default::default(),
-                inspector: None,
-                inspector_retention: Default::default(),
                 workbench,
                 native_route: initial_native_route,
                 code_viewport_registry,
@@ -193,16 +221,13 @@ impl Shell {
                 modal_overlay: false,
                 global_rail_width: 76.0,
                 panel: Panel::Files,
-                inspector_open: ui_settings.inspector_open,
-                inspector_width: ui_settings.inspector_width,
                 last_route: Some(initial_route),
                 explicit_route: false,
                 sidebar_width: ui_settings.sidebar_width,
                 sidebar_visible: ui_settings.sidebar_visible,
                 resizing_sidebar: false,
-                resizing_inspector: false,
                 split_bounds: SplitBounds::default(),
-                dragging_split: None,
+                dragging_split: false,
                 window_drag_origin: None,
             },
             overlays: NativeOverlays {
@@ -210,8 +235,8 @@ impl Shell {
                 launch: (!vibevalley_env::env::is_set("VIBEVALLEY_NO_OPENING")
                     && ui_settings.effective_motion() != MotionChoice::Off
                     && !matches!(already_settled, Some(Err(_))))
-                .then(|| cx.new(crate::diorama::OpeningView::new)),
-                startup: startup_error::StartupUiState::new(initial_failure),
+                .then(|| cx.new(crate::shell::overlays::OpeningView::new)),
+                startup: overlays::startup_error::StartupUiState::new(initial_failure),
                 palette: None,
                 devtools: devtools::DevtoolsSlot::new(devtools_enabled()),
                 tray: None,
@@ -241,7 +266,7 @@ impl Shell {
                     match result {
                         Ok(()) => {
                             shell.workspace.server_ready = true;
-                            crate::hosted::perf::mark_server_ready();
+                            crate::platform::perf::mark_server_ready();
                             shell.overlays.startup.slow = false;
                             shell.reconcile_chat_statuses_from_feed(cx);
                             if shell.workspace.loaded {
@@ -275,6 +300,7 @@ impl Shell {
         shell.publish_host_debug(cx);
         shell.start_devtools_refresh(cx);
         shell.start_state_feed_observer(cx);
+        v_gpui::terminal::prewarm_installed_fonts(cx.text_system().clone());
         shell.load(cx);
         shell
     }
@@ -283,7 +309,6 @@ impl Shell {
     /// projects worktree session metadata and chat tab statuses directly in Rust.
     fn start_state_feed_observer(&self, cx: &mut Context<Self>) {
         use vibevalley_protocol::{BoardSlice, InboxSlice, SessionsSlice};
-        use vibevalley_server::ServerExt as _;
 
         let Some(bridge) = cx.try_global::<crate::hosted::BridgeHub>() else {
             return;
@@ -299,9 +324,9 @@ impl Shell {
             if let Some(ready) = server.ready() {
                 ready.await;
             }
-            let mut board_rx = server.subscribe_typed::<BoardSlice>();
-            let mut sessions_rx = server.subscribe_typed::<SessionsSlice>();
-            let mut inbox_rx = server.subscribe_typed::<InboxSlice>();
+            let mut board_rx = crate::hosted::watch_typed_slice::<BoardSlice>(&*server);
+            let mut sessions_rx = crate::hosted::watch_typed_slice::<SessionsSlice>(&*server);
+            let mut inbox_rx = crate::hosted::watch_typed_slice::<InboxSlice>(&*server);
             if let Some(v) = board_rx.as_mut().map(|r| r.borrow_and_update().clone()) {
                 let _ = tx.send(FeedMsg::Board(v));
             }
@@ -328,26 +353,37 @@ impl Shell {
             }
         });
         cx.spawn(async move |this, cx| {
-            while let Some(msg) = rx.recv().await {
+            while let Some(first) = rx.recv().await {
+                // Coalesce a single server flush burst (Board + Sessions + Inbox) into ONE GPUI main-thread update.
+                let mut latest_board = None;
+                let mut latest_sessions = None;
+                let mut latest_inbox = None;
+                let mut apply = |msg: FeedMsg| match msg {
+                    FeedMsg::Board(b) => latest_board = Some(b),
+                    FeedMsg::Sessions(s) => latest_sessions = Some(s),
+                    FeedMsg::Inbox(i) => latest_inbox = Some(i),
+                };
+                apply(first);
+                while let Ok(more) = rx.try_recv() {
+                    apply(more);
+                }
                 let ok = this.update(cx, |shell, cx| {
                     let mut git_changed = false;
                     let mut chat_changed = false;
-                    match msg {
-                        FeedMsg::Board(board) => {
-                            shell.workspace.latest_board = Some(board);
-                            git_changed = true;
-                        }
-                        FeedMsg::Sessions(sessions) => {
-                            shell.workspace.latest_sessions = Some(sessions);
-                            git_changed = true;
-                            chat_changed = true;
-                        }
-                        FeedMsg::Inbox(inbox) => {
-                            shell.workspace.latest_inbox = Some(inbox);
-                            chat_changed = true;
-                        }
+                    if let Some(board) = latest_board {
+                        shell.workspace.latest_board = Some(board);
+                        git_changed = true;
                     }
-                    if git_changed && (shell.chrome.is_code() || shell.chrome.inspector_open) {
+                    if let Some(sessions) = latest_sessions {
+                        shell.workspace.latest_sessions = Some(sessions);
+                        git_changed = true;
+                        chat_changed = true;
+                    }
+                    if let Some(inbox) = latest_inbox {
+                        shell.workspace.latest_inbox = Some(inbox);
+                        chat_changed = true;
+                    }
+                    if git_changed && (shell.chrome.is_code() || shell.chrome.is_workspace()) {
                         shell.push_sidebar_topics(
                             super::projects::SidebarTopics {
                                 rail: false,
@@ -370,17 +406,41 @@ impl Shell {
     }
 
     fn load(&mut self, cx: &mut Context<Self>) {
+        #[derive(Debug)]
+        enum WorkspaceLoadError {
+            Io(std::io::Error),
+            Store(vibevalley_workspace::StoreError),
+        }
+        impl std::fmt::Display for WorkspaceLoadError {
+            fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                match self {
+                    Self::Io(err) => write!(f, "{err}"),
+                    Self::Store(err) => write!(f, "{err}"),
+                }
+            }
+        }
+        impl From<std::io::Error> for WorkspaceLoadError {
+            fn from(err: std::io::Error) -> Self {
+                Self::Io(err)
+            }
+        }
+        impl From<vibevalley_workspace::StoreError> for WorkspaceLoadError {
+            fn from(err: vibevalley_workspace::StoreError) -> Self {
+                Self::Store(err)
+            }
+        }
+
         let cwd = std::env::current_dir().ok();
-        let work_root = crate::serving::work_root();
-        let path = crate::host::Storage::configured().database;
+        let work_root = crate::hosted::serving::work_root();
+        let path = crate::platform::host::Storage::configured().database;
         Self::bg_tokio(
             cx,
             async move {
                 if let Some(dir) = path.parent() {
-                    tokio::fs::create_dir_all(dir).await.map_err(|e| e.to_string())?;
+                    tokio::fs::create_dir_all(dir).await?;
                 }
-                let store = Store::open(&path).await.map_err(|e| e.to_string())?;
-                let loaded = load_all(&store).await.map_err(|e| e.to_string())?;
+                let store = Store::open(&path).await?;
+                let loaded = load_all(&store).await?;
                 let mut projects = prune_missing_projects(&store, loaded).await;
                 if projects.is_empty() {
                     let initial = v_core::task::blocking(move || {
@@ -389,13 +449,13 @@ impl Shell {
                     })
                     .await;
                     if let Some(dir) = initial {
-                        projects.push(load_project(&store, &dir).await.map_err(|e| e.to_string())?);
+                        projects.push(load_project(&store, &dir).await?);
                     }
                 }
                 let settings: Settings = vibevalley_workspace::persist::load_setting(&store, SETTINGS_KEY).await;
                 let terminal_hooks = vibevalley_workspace::load_terminal_hooks(&store).await;
                 let active: Option<ProjectId> = store.setting(ACTIVE_KEY).await.ok().flatten().and_then(|v| v.as_i64());
-                Ok::<_, String>((Arc::new(store), projects, settings, terminal_hooks, active))
+                Ok::<_, WorkspaceLoadError>((Arc::new(store), projects, settings, terminal_hooks, active))
             },
             |this, result, cx| match result {
                 Ok((store, projects, settings, terminal_hooks, active)) => {
@@ -405,14 +465,12 @@ impl Shell {
                     let was_motion = Ui::get(cx).settings.effective_motion();
                     this.chrome.sidebar_width = settings.sidebar_width;
                     this.chrome.sidebar_visible = settings.sidebar_visible;
-                    this.chrome.inspector_open = settings.inspector_open;
-                    this.chrome.inspector_width = settings.inspector_width;
                     let saved_route = settings.last_route.clone();
                     let ui_size = settings.ui_font_size;
                     let settings_for_cache = settings.clone();
-                    let db_path = crate::host::Storage::configured().database;
+                    let db_path = crate::platform::host::Storage::configured().database;
                     v_core::rt::current_or_global_handle().spawn(async move {
-                        let _ = v_core::task::blocking(move || crate::theme::save_boot_settings(&db_path, &settings_for_cache)).await;
+                        let _ = v_core::task::blocking(move || crate::platform::theme::save_boot_settings(&db_path, &settings_for_cache)).await;
                     });
                     Ui::apply(settings, cx);
                     let effective_motion = Ui::get(cx).settings.effective_motion();
@@ -435,7 +493,7 @@ impl Shell {
                         this.chrome.workbench.update(cx, |v, cx| v.navigate(&route, cx));
                     }
                     let theme_flipped = Ui::get(cx).colors.dark != was_dark;
-                    crate::hosted::perf::mark_settings_loaded(theme_flipped, route_redirected, saved_route);
+                    crate::platform::perf::mark_settings_loaded(theme_flipped, route_redirected, saved_route);
                     if theme_flipped {
                         this.theme_changed(cx);
                     }
@@ -475,14 +533,15 @@ impl Shell {
                 }
                 Err(e) => {
                     tracing::error!(error = %e, "could not load workspace store");
+                    let summary = e.to_string();
                     if this.overlays.startup.failure.is_none() {
                         this.overlays.startup.failure = Some(crate::hosted::StartupFailure::simple(
                             crate::hosted::StartupFailureKind::WorkspaceStore,
-                            e.clone(),
+                            summary.clone(),
                             crate::hosted::server_home(),
                         ));
                     }
-                    this.workspace.load_error = Some(e);
+                    this.workspace.load_error = Some(summary);
                     this.workspace.loaded = true;
                     this.finish_opening(false, cx);
                     cx.notify();

@@ -275,14 +275,6 @@ const done = (pending: Promise<unknown>): Promise<Outcome> => outcome(pending.th
 
 export { formatDurationMs, formatHumanDuration } from "../infra/base/format";
 
-/** Single-line collapsed preview for thinking traces. */
-export function thinkingPreview(text: string, maxChars = 96): string {
-  const collapsed = text.replaceAll(/\s+/gu, " ").trim();
-  if (collapsed.length === 0) return "";
-  if (collapsed.length <= maxChars) return collapsed;
-  return `${collapsed.slice(0, Math.max(1, maxChars - 1)).trimEnd()}…`;
-}
-
 /** Extracts a scannable headline, formatted input, and output line count for a tool step (matching `vibevalley_core::trajectory::format_tool_details`). */
 export interface OpenWorkspaceParams {
   readonly sessionId?: string | undefined;

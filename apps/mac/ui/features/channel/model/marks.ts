@@ -229,7 +229,7 @@ export function useMarkedChat() {
   const archives = useIntents(archiveSet);
   const notifies = useIntents(notifySet);
   const unreads = useIntents(unreadMark);
-  return () => markedChat(collab()?.chat, { archives: archives.list(), notifies: notifies.list(), unreads: unreads.list() });
+  return createMemo(() => markedChat(collab()?.chat, { archives: archives.list(), notifies: notifies.list(), unreads: unreads.list() }));
 }
 
 export const markState = <I>(intents: readonly Intent<I, unknown>[], is: (input: I) => boolean): "pending" | undefined =>

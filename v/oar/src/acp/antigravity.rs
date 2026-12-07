@@ -323,10 +323,23 @@ pub(crate) fn client_auto_allow(mode: PermissionMode, tool_kind: Option<&str>) -
     }
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct MissingPlanModeError {
+    pub available: Vec<String>,
+}
+
+impl std::fmt::Display for MissingPlanModeError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "antigravity has no plan mode (available modes: {:?})", self.available)
+    }
+}
+
+impl std::error::Error for MissingPlanModeError {}
+
 /// Maps `PermissionMode` to a wire mode id for `agy`. Never returns `yolo` or
 /// `auto_edit`; emits `plan` (if advertised), `accept-edits` (if advertised for
 /// `AcceptEdits`), or `default` (when leaving `plan`).
-pub(crate) fn wire_mode_for(mode: PermissionMode, available: &[String], leaving_plan: bool) -> std::result::Result<Option<String>, String> {
+pub(crate) fn wire_mode_for(mode: PermissionMode, available: &[String], leaving_plan: bool) -> std::result::Result<Option<String>, MissingPlanModeError> {
     let find_normalized = |targets: &[&str]| -> Option<String> {
         available
             .iter()
@@ -339,7 +352,7 @@ pub(crate) fn wire_mode_for(mode: PermissionMode, available: &[String], leaving_
     match mode {
         PermissionMode::Plan => find_normalized(&["plan", "planmode", "readonly"])
             .map(Some)
-            .ok_or_else(|| format!("antigravity has no plan mode (available modes: {available:?})")),
+            .ok_or_else(|| MissingPlanModeError { available: available.to_vec() }),
         PermissionMode::AcceptEdits => Ok(find_normalized(&["acceptedits"]).or_else(|| if leaving_plan { find_normalized(&["default", "ask"]) } else { None })),
         PermissionMode::Ask | PermissionMode::Bypass => {
             if leaving_plan {

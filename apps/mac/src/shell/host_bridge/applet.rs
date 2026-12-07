@@ -2,8 +2,8 @@ use gpui::Context;
 use vibevalley_protocol::{HostAppletIdPayload, HostAppletInstallPayload, host_ops};
 use vibevalley_server::gateway::bridge::BizCode;
 
-use crate::applet::AppletHost;
 use crate::hosted::Replier;
+use crate::hosted::applet::AppletHost;
 
 use super::super::Shell;
 use super::reply_result;
@@ -29,10 +29,10 @@ impl Shell {
     where
         O: vibevalley_protocol::wire::Op,
         O::Result: Send + 'static,
-        F: FnOnce() -> Result<O::Result, String> + Send + 'static,
+        F: FnOnce() -> Result<O::Result, crate::hosted::applet::AppletError> + Send + 'static,
     {
         Self::bg(cx, work, move |_, result, _| {
-            reply_result::<O>(reply, BizCode::Refused, result);
+            reply_result::<O, _>(reply, BizCode::Refused, result);
         });
     }
 }

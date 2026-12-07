@@ -62,7 +62,7 @@ impl v_agent::extensions::memory::MemoryPort for AgentMemory {
         self.cached_prompt.load().as_ref().clone()
     }
 
-    fn remember<'a>(&'a self, note: &'a str) -> BoxFuture<'a, Result<(), String>> {
+    fn remember<'a>(&'a self, note: &'a str) -> BoxFuture<'a, Result<(), v_agent::extensions::memory::MemoryError>> {
         Box::pin(async move {
             let note = Note {
                 agent: self.agent.clone(),
@@ -70,18 +70,22 @@ impl v_agent::extensions::memory::MemoryPort for AgentMemory {
                 repo: String::new(),
                 by: self.by.clone(),
             };
-            self.store.write(&note).await.map(|_| ()).map_err(|e| e.message)?;
+            self.store
+                .write(&note)
+                .await
+                .map(|_| ())
+                .map_err(|e| v_agent::extensions::memory::MemoryError::storage(e.message))?;
             Ok(())
         })
     }
 
-    fn rewrite<'a>(&'a self, content: &'a str) -> BoxFuture<'a, Result<usize, String>> {
+    fn rewrite<'a>(&'a self, content: &'a str) -> BoxFuture<'a, Result<usize, v_agent::extensions::memory::MemoryError>> {
         Box::pin(async move {
             let users: HashSet<String> = self
                 .store
                 .list_memories(&self.agent)
                 .await
-                .map_err(|e| e.message)?
+                .map_err(|e| v_agent::extensions::memory::MemoryError::storage(e.message))?
                 .into_iter()
                 .filter(|n| n.author == m::ActorKind::User)
                 .map(|n| n.text)
@@ -92,7 +96,11 @@ impl v_agent::extensions::memory::MemoryPort for AgentMemory {
                 .filter(|l| !l.is_empty())
                 .filter(|l| !users.contains(l) && !l.strip_prefix(m::FROM_USER).is_some_and(|rest| users.contains(rest.trim())))
                 .collect();
-            let lines = self.store.rewrite(&self.agent, &notes, self.by.clone()).await.map_err(|e| e.message)?;
+            let lines = self
+                .store
+                .rewrite(&self.agent, &notes, self.by.clone())
+                .await
+                .map_err(|e| v_agent::extensions::memory::MemoryError::storage(e.message))?;
             Ok(lines)
         })
     }

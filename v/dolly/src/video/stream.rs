@@ -6,6 +6,7 @@ use std::ptr::{self, NonNull};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Condvar, Mutex, Weak};
 
+use crate::error::DollyError;
 use crate::video::broker::{SharedVideoFile, VideoMetadata};
 
 /// Tolerance on presentation times, well under any frame's length.
@@ -463,7 +464,7 @@ impl DecoderStream {
 
     /// Fast path for a client already attached to this stream: returns the frame if cached or forward-reachable, or
     /// `None` if the caller should consult `SharedVideoFile::route` first.
-    pub fn try_frame(&self, t: f64, seconds: f64, client_id: u64) -> Result<Option<FrameResult>, String> {
+    pub fn try_frame(&self, t: f64, seconds: f64, client_id: u64) -> Result<Option<FrameResult>, DollyError> {
         loop {
             let step = {
                 let mut s = self.cache.lock().unwrap();
@@ -526,7 +527,7 @@ impl DecoderStream {
     }
 
     /// Fetches the frame at file time `t`, hitting the cache, advancing forward, or seeking the reader as needed.
-    pub fn frame(&self, t: f64, seconds: f64, client_id: u64) -> Result<FrameResult, String> {
+    pub fn frame(&self, t: f64, seconds: f64, client_id: u64) -> Result<FrameResult, DollyError> {
         loop {
             let step = {
                 let mut s = self.cache.lock().unwrap();
@@ -546,7 +547,7 @@ impl DecoderStream {
             };
 
             match step {
-                FrameAcquire::Closed => return Err("video: decoder stream closed".to_string()),
+                FrameAcquire::Closed => return Err(DollyError::Video("video: decoder stream closed".to_owned())),
                 FrameAcquire::Hit(frame) => {
                     return Ok(FrameResult {
                         frame,
@@ -697,7 +698,7 @@ impl DecoderStream {
         (3.0 / self.metadata.frame_rate.max(1.0)).clamp(0.05, 0.25)
     }
 
-    fn materialize(&self, raw: &mut RawFrame) -> Result<OwnedDecodedFrame, String> {
+    fn materialize(&self, raw: &mut RawFrame) -> Result<OwnedDecodedFrame, DollyError> {
         if let Some(existing) = &raw.decoded {
             return Ok(existing.clone());
         }
@@ -706,7 +707,7 @@ impl DecoderStream {
         // SAFETY: Host callback reads `raw.buffer` and returns a retained `DecodedVideoFrame` or error string.
         let ok = unsafe { (self.host.materialize)(self.host.ctx, raw.buffer.as_ptr(), raw.time, &mut decoded_ptr, &mut err_ptr) };
         if !ok {
-            return Err(unsafe { take_host_error(err_ptr, "video: materialize failed") });
+            return Err(DollyError::Video(unsafe { take_host_error(err_ptr, "video: materialize failed") }));
         }
         let made = unsafe {
             OwnedDecodedFrame::from_raw(
@@ -717,7 +718,7 @@ impl DecoderStream {
                 self.host.release_decoded_frame,
             )
         }
-        .ok_or_else(|| "video: materialize returned null frame".to_string())?;
+        .ok_or_else(|| DollyError::Video("video: materialize returned null frame".to_owned()))?;
         raw.decoded = Some(made.clone());
         Ok(made)
     }
@@ -733,7 +734,7 @@ impl DecoderStream {
         initial_decoded: i64,
         initial_seeks: i64,
         force_hint: bool,
-    ) -> Result<(FrameResult, Option<StreamHint>), String> {
+    ) -> Result<(FrameResult, Option<StreamHint>), DollyError> {
         let mut decoded = initial_decoded;
         while rs.next.as_ref().is_some_and(|n| n.time <= t + EPSILON) {
             let next_time = rs.next.as_ref().unwrap().time;
@@ -747,10 +748,10 @@ impl DecoderStream {
                 let next_raw = rs.next.as_ref().map(|n| (n.buffer.id, n.buffer.bytes));
                 rs.current = Some(c);
                 if !self.publish_intermediate(c_time_from(&rs.current), next_time, is_first, frame, Some(cur_raw), next_raw) {
-                    return Err("video: decoder stream closed".to_string());
+                    return Err(DollyError::Video("video: decoder stream closed".to_owned()));
                 }
             } else if self.cache.lock().unwrap().closed {
-                return Err("video: decoder stream closed".to_string());
+                return Err(DollyError::Video("video: decoder stream closed".to_owned()));
             }
 
             let popped_next = rs.next.take();
@@ -773,7 +774,7 @@ impl DecoderStream {
         }
 
         let Some(mut current) = rs.current.take() else {
-            return Err(format!("video: no frame at {seconds} s"));
+            return Err(DollyError::Video(format!("video: no frame at {seconds} s")));
         };
         let cur_time = current.time;
         let current_frame = self.materialize(&mut current)?;
@@ -805,7 +806,7 @@ impl DecoderStream {
         drop(dropped);
 
         if closed {
-            return Err("video: decoder stream closed".to_string());
+            return Err(DollyError::Video("video: decoder stream closed".to_owned()));
         }
 
         Ok((
@@ -1005,7 +1006,7 @@ impl DecoderStream {
         }
     }
 
-    fn open_with_reader(&self, rs: &mut ReaderState, t: f64, custom_from: Option<f64>) -> Result<i64, String> {
+    fn open_with_reader(&self, rs: &mut ReaderState, t: f64, custom_from: Option<f64>) -> Result<i64, DollyError> {
         let preroll = self.base_preroll();
         let from = custom_from.unwrap_or_else(|| self.metadata.start.max(t - preroll));
         let mut decoded = self.open_reader(rs, from)?;
@@ -1028,7 +1029,7 @@ impl DecoderStream {
         self.sync_stats(None, None, &s);
     }
 
-    fn open_reader(&self, rs: &mut ReaderState, from: f64) -> Result<i64, String> {
+    fn open_reader(&self, rs: &mut ReaderState, from: f64) -> Result<i64, DollyError> {
         // Clear reader pointers immediately after cancelling so any subsequent failure never leaves a cancelled
         // reader attached to `current`/`next`.
         self.clear_reader_state(rs);
@@ -1042,13 +1043,17 @@ impl DecoderStream {
                 // SAFETY: Valid C string path and out-pointers.
                 let ok = unsafe { (self.host.load_source)(self.host.ctx, self.path_cstr.as_ptr(), self.metadata.track_id, &mut src_ptr, &mut err_ptr) };
                 if !ok {
-                    return Err(unsafe { take_host_error(err_ptr, "video: load source failed") });
+                    return Err(DollyError::Video(unsafe { take_host_error(err_ptr, "video: load source failed") }));
                 }
                 rs.source = unsafe { OwnedSource::from_raw(src_ptr, self.host.release_source) };
             }
         }
 
-        let source_ptr = rs.source.as_ref().ok_or_else(|| "video: missing source".to_string())?.as_ptr();
+        let source_ptr = rs
+            .source
+            .as_ref()
+            .ok_or_else(|| DollyError::Video("video: missing source".to_owned()))?
+            .as_ptr();
         let mut reader_ptr: *mut c_void = ptr::null_mut();
         let mut first_raw = DollyVideoRawFrame {
             has_frame: false,
@@ -1062,14 +1067,14 @@ impl DecoderStream {
         // SAFETY: `source_ptr` is owned and valid while holding `reader_state`.
         let ok = unsafe { (self.host.open_reader)(self.host.ctx, source_ptr, from, &mut reader_ptr, &mut first_raw, &mut reached_end, &mut err_ptr) };
         if !ok {
-            return Err(unsafe { take_host_error(err_ptr, "video: open reader failed") });
+            return Err(DollyError::Video(unsafe { take_host_error(err_ptr, "video: open reader failed") }));
         }
 
         let reader = unsafe { OwnedReader::from_raw(reader_ptr, self.host.cancel_and_release_reader) }
-            .ok_or_else(|| "video: open_reader returned null reader".to_string())?;
+            .ok_or_else(|| DollyError::Video("video: open_reader returned null reader".to_owned()))?;
         let first = if first_raw.has_frame {
             let buffer = unsafe { OwnedRawBuffer::from_raw(first_raw.raw_ptr, first_raw.raw_id, first_raw.buffer_bytes, self.host.release_raw_frame) }
-                .ok_or_else(|| "video: open_reader returned null raw frame".to_string())?;
+                .ok_or_else(|| DollyError::Video("video: open_reader returned null raw frame".to_owned()))?;
             Some(RawFrame {
                 time: first_raw.time,
                 buffer,
@@ -1095,7 +1100,7 @@ impl DecoderStream {
         Ok(i64::from(had_first))
     }
 
-    fn read_next_with_reader(&self, rs: &mut ReaderState) -> Result<Option<RawFrame>, String> {
+    fn read_next_with_reader(&self, rs: &mut ReaderState) -> Result<Option<RawFrame>, DollyError> {
         if rs.ended {
             return Ok(None);
         }
@@ -1115,7 +1120,7 @@ impl DecoderStream {
         let ok = unsafe { (self.host.read_next)(self.host.ctx, reader.as_ptr(), &mut next_raw, &mut reached_end, &mut err_ptr) };
         if !ok {
             self.clear_reader_state(rs);
-            return Err(unsafe { take_host_error(err_ptr, "video: decoding failed") });
+            return Err(DollyError::Video(unsafe { take_host_error(err_ptr, "video: decoding failed") }));
         }
         if reached_end {
             rs.ended = true;
@@ -1124,7 +1129,7 @@ impl DecoderStream {
             return Ok(None);
         }
         let buffer = unsafe { OwnedRawBuffer::from_raw(next_raw.raw_ptr, next_raw.raw_id, next_raw.buffer_bytes, self.host.release_raw_frame) }
-            .ok_or_else(|| "video: read_next returned null raw frame".to_string())?;
+            .ok_or_else(|| DollyError::Video("video: read_next returned null raw frame".to_owned()))?;
         Ok(Some(RawFrame {
             time: next_raw.time,
             buffer,

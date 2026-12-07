@@ -20,6 +20,7 @@ pub(crate) mod test_host;
 mod understanding;
 pub mod validate;
 pub mod vendor;
+pub mod voice;
 
 use std::future::Future;
 use std::pin::Pin;

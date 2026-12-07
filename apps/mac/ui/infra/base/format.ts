@@ -1,4 +1,4 @@
-import { currentLocale, t } from "@vibevalley/i18n";
+import { t } from "@vibevalley/i18n";
 import type { Spent } from "@vibevalley/protocol";
 
 /** Runs of white space are one space. */
@@ -110,13 +110,8 @@ export function dateClockText(at: number, now = Date.now()) {
 // The server says money the same way (protocol.Yuan, SpentText) in what it writes to the chat.
 export const yuan = (cny: number) => (cny > 0 && cny < 0.01 ? t("web.base.money.underCent") : `¥${cny.toFixed(2)}`);
 
-const wan = (n: number) => (n >= 10000 ? big(n, n >= 100000 ? 0 : 1) : `${Math.round(n)}`);
-
-/** A large count: ten thousands in Chinese (10k units), thousands in English (12k). */
-export const big = (n: number, digits: number) => t("web.base.big", { n: currentLocale() === "zh" ? (n / 10000).toFixed(digits) : Math.round(n / 1000) });
-
 export const spentText = (spent: Spent) =>
-  [...(spent.cny !== undefined ? [t("web.base.money.about", { yuan: yuan(spent.cny) })] : []), `${wan(spent.tokens)} token`].join(" · ");
+  [...(spent.cny !== undefined ? [t("web.base.money.about", { yuan: yuan(spent.cny) })] : []), `${formatTokens(spent.tokens)} token`].join(" · ");
 
 /** How long, in rough words: floored to under a minute, minutes, hours or days. Not the short span of a presence line. */
 export function roughSpanText(ms: number) {

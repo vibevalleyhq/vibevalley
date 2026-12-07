@@ -1,4 +1,4 @@
-import { Canvas, colorScheme, computed, Scroll, Text, View, windowSize } from "nsh";
+import { Canvas, colorScheme, computed, Scroll, Text, View } from "nsh";
 
 import { t } from "@vibevalley/i18n";
 import type { ChatTelemetry } from "@vibevalley/protocol";
@@ -7,6 +7,7 @@ import { motionClass, popupTransition } from "../../design/motion";
 import { Popover } from "../../design/Popover";
 import { Bubble } from "../../design/Tip";
 import { tone } from "../../design/tone";
+import { useViewport } from "../../infra/base/viewport";
 import { formatHumanDuration, formatTokens, formatUsd, type WorkspaceRuntimeOption } from "../chatSession";
 
 interface QuotaRow {
@@ -50,6 +51,7 @@ export function TelemetryPopover(props: {
   readonly open: boolean;
   readonly onOpenChange: (open: boolean) => void;
 }) {
+  const vp = useViewport();
   const hasSessionTelemetry = computed(() => props.telemetry.turns > 0 || props.telemetry.contextUsed > 0);
   const hasTelemetry = computed(() => hasSessionTelemetry() || props.currentRuntime?.quotaPct !== undefined);
   const quotaPct = computed(() => {
@@ -88,7 +90,7 @@ export function TelemetryPopover(props: {
         align="end"
         offset={8}
         popupClass={`w-80 flex-col overflow-hidden rounded-xl border border-line bg-elevated shadow-float ${motionClass("transition-opacity duration-120 ease-out")}`}
-        popupStyle={{ maxHeight: Math.min(440, Math.max(200, Math.round(windowSize().height * 0.7))) }}
+        popupStyle={{ maxHeight: Math.min(440, Math.max(200, Math.round(vp().height * 0.7))) }}
         popupStartingClass={popupTransition("opacity-0")}
         trigger={
           <View

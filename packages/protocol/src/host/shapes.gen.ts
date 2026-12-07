@@ -13,7 +13,7 @@ export type HostRailRunningState = (typeof HostRailRunningStateValues)[number];
 
 export type HostRailWorktree = { path: string, branch?: string, main: boolean, };
 
-export type HostRailTab = { id: number, title: string, active: boolean, kind: string, running?: boolean, runningState?: HostRailRunningState, runningAgent?: string, runningLabel?: string, attention?: boolean, };
+export type HostRailTab = { id: number, title: string, active: boolean, kind: string, running?: boolean, runningState?: HostRailRunningState, runningAgent?: string, runningLabel?: string, attention?: boolean, sessionId?: string, };
 
 export type HostRailProject = { id: number, name: string, path: string, initials: string, active: boolean, attention: boolean, terminals: number, shortcut?: string, branch?: string, mainRoot?: string, worktrees?: Array<HostRailWorktree>, tabs?: Array<HostRailTab>, };
 
@@ -69,7 +69,7 @@ export type HostPaletteFrame = { mode: HostPaletteMode, query: string, items: Ar
 /**
  * Told apart by `type`.
  */
-export type HostAction = { "type": "dismiss_farm_form" } | { "type": "farm_handset", unfolded: boolean, large: boolean, game: boolean, active_call: boolean, } | { "type": "farm_call", id: string, answered: boolean, } | { "type": "silence_farm_phone" } | { "type": "global_route", path: string, } | { "type": "open_route", path: string, } | { "type": "global_modal", active: boolean, } | { "type": "applied", topic: string, rev: number, } | { "type": "ready" } | { "type": "call", id: string, op: string, payload?: unknown, } | { "type": "probe", results: unknown, } | { "type": "openFarm", repo?: string, } | { "type": "openRepoMap" } | { "type": "openTree" } | { "type": "open_terminal", cwd: string, title?: string, command?: string, } | { "type": "activate_project", id: number, } | { "type": "activate_path", path: string, } | { "type": "activate_tab", path: string, tab_id: number, } | { "type": "close_tab_at", path: string, tab_id: number, } | { "type": "new_terminal_at", path: string, } | { "type": "new_chat_at", path: string, runtime?: string, } | { "type": "open_file_adjacent", path: string, line?: number, } | { "type": "open_diff_adjacent", path?: string, staged?: boolean, } | { "type": "bind_chat_session", tab_id: number, session_id: string, runtime?: string, } | { "type": "add_project" } | { "type": "close_project", id: number, } | { "type": "show_panel", panel: HostPanel, } | { "type": "expand_dir", path: string, } | { "type": "collapse_dir", path: string, } | { "type": "open_file", path: string, } | { "type": "reveal_in_terminal", path: string, } | { "type": "open_diff", path?: string, staged: boolean, } | { "type": "stage", paths: Array<string>, } | { "type": "unstage", paths: Array<string>, } | { "type": "discard", paths: Array<string>, } | { "type": "commit", message: string, } | { "type": "checkout", branch: string, } | { "type": "add_worktree", branch: string, } | { "type": "remove_worktree", path: string, force?: boolean, } | { "type": "open_commit", id: string, } | { "type": "refresh_git" } | { "type": "fetch_git" } | { "type": "pull_git" } | { "type": "code_select_path", path: string, } | { "type": "palette_query", query: string, } | { "type": "palette_select", id: string, } | { "type": "palette_close" } | { "type": "search", query: string, regex?: boolean, case_sensitive?: boolean, } | { "type": "open_hit", path: string, line: number, } | { "type": "toggle_devtools" } | { "type": "detach_devtools" } | { "type": "close_devtools" } | { "type": "devtools_inspector_mode", enabled: boolean, } | { "type": "devtools_highlight", test_id?: string, x?: number, y?: number, width?: number, height?: number, label?: string, source?: string, surface?: string, } | { "type": "devtools_jump_source", path: string, line?: number, };
+export type HostAction = { "type": "dismiss_farm_form" } | { "type": "farm_handset", unfolded: boolean, large: boolean, game: boolean, active_call: boolean, } | { "type": "farm_call", id: string, answered: boolean, } | { "type": "silence_farm_phone" } | { "type": "global_route", path: string, } | { "type": "open_route", path: string, } | { "type": "global_modal", active: boolean, } | { "type": "applied", topic: string, rev: number, } | { "type": "ready" } | { "type": "call", id: string, op: string, payload?: unknown, } | { "type": "probe", results: unknown, } | { "type": "openFarm", repo?: string, } | { "type": "openRepoMap" } | { "type": "openTree" } | { "type": "open_terminal", cwd: string, title?: string, command?: string, } | { "type": "activate_project", id: number, } | { "type": "activate_path", path: string, } | { "type": "activate_tab", path: string, tab_id: number, } | { "type": "close_tab_at", path: string, tab_id: number, } | { "type": "new_terminal_at", path: string, } | { "type": "new_chat_at", path: string, runtime?: string, session_id?: string, } | { "type": "open_file_adjacent", path: string, line?: number, } | { "type": "open_diff_adjacent", path?: string, staged?: boolean, } | { "type": "bind_chat_session", tab_id: number, session_id: string, runtime?: string, } | { "type": "add_project" } | { "type": "close_project", id: number, } | { "type": "show_panel", panel: HostPanel, } | { "type": "expand_dir", path: string, } | { "type": "collapse_dir", path: string, } | { "type": "open_file", path: string, } | { "type": "reveal_in_terminal", path: string, } | { "type": "open_diff", path?: string, staged: boolean, } | { "type": "stage", paths: Array<string>, } | { "type": "unstage", paths: Array<string>, } | { "type": "discard", paths: Array<string>, } | { "type": "commit", message: string, } | { "type": "checkout", branch: string, } | { "type": "add_worktree", branch: string, } | { "type": "remove_worktree", path: string, force?: boolean, } | { "type": "open_commit", id: string, } | { "type": "refresh_git" } | { "type": "fetch_git" } | { "type": "pull_git" } | { "type": "code_select_path", path: string, } | { "type": "palette_query", query: string, } | { "type": "palette_select", id: string, } | { "type": "palette_close" } | { "type": "search", query: string, regex?: boolean, case_sensitive?: boolean, } | { "type": "open_hit", path: string, line: number, } | { "type": "toggle_devtools" } | { "type": "detach_devtools" } | { "type": "close_devtools" } | { "type": "devtools_inspector_mode", enabled: boolean, } | { "type": "devtools_highlight", test_id?: string, x?: number, y?: number, width?: number, height?: number, label?: string, source?: string, surface?: string, } | { "type": "devtools_jump_source", path: string, line?: number, };
 
 export const HostThemeChoiceValues = ["light", "dark", "system"] as const;
 export type HostThemeChoice = (typeof HostThemeChoiceValues)[number];
@@ -217,6 +217,103 @@ export type HostLocalFile = { path: string, name: string, type: string, size: nu
  * Local directory metadata returned by `host.pickFolder`.
  */
 export type HostLocalFolder = { path: string, name: string, git: boolean, };
+
+/**
+ * Runtime backend used to evaluate and render a local Dolly video project.
+ */
+export const HostVideoEngineKindValues = ["standalone", "dollyTsx"] as const;
+/**
+ * Runtime backend used to evaluate and render a local Dolly video project.
+ */
+export type HostVideoEngineKind = (typeof HostVideoEngineKindValues)[number];
+
+/**
+ * Classification of a file inside a local Dolly video project folder.
+ */
+export const HostVideoFileKindValues = ["Manifest", "Script", "Spec", "Audio", "Asset", "Other"] as const;
+/**
+ * Classification of a file inside a local Dolly video project folder.
+ */
+export type HostVideoFileKind = (typeof HostVideoFileKindValues)[number];
+
+/**
+ * One scene segment in a local Dolly video project manifest (`dolly.json`).
+ */
+export type HostVideoSceneEntry = { id: string, label: string, file: string, startSecs: number, durationSecs: number, };
+
+/**
+ * One audio track entry in a local Dolly video project manifest (`dolly.json`).
+ */
+export type HostVideoAudioTrack = { id: string, label: string, file: string, startSecs: number, gain: number, };
+
+/**
+ * One discovered file inside a local Dolly video project folder.
+ */
+export type HostVideoProjectFile = { path: string, name: string, kind: HostVideoFileKind, bytes: number, modifiedMs: number, };
+
+/**
+ * Scanned snapshot of a local directory-based Dolly video project (`host.videoScan` / `host.videoInit`).
+ */
+export type HostVideoProject = { root: string, name: string, hasManifest: boolean, engineKind: HostVideoEngineKind, width: number, height: number, fps: number, durationSecs: number, entry: string, activeEntry?: string, audioWav?: string, scenes: Array<HostVideoSceneEntry>, audioTracks: Array<HostVideoAudioTrack>, files: Array<HostVideoProjectFile>, };
+
+/**
+ * Summary of one local Dolly video project folder inside the default videos directory.
+ */
+export type HostVideoProjectSummary = { root: string, name: string, hasManifest: boolean, modifiedMs: number, };
+
+/**
+ * Default workspace videos root (`<work_root>/videos`) and any discovered local projects (`host.videoDefaultRoot`).
+ */
+export type HostVideoDefaultRoot = { root: string, projects: Array<HostVideoProjectSummary>, };
+
+/**
+ * Request payload for `host.videoScan`.
+ */
+export type HostVideoScanPayload = { root: string, };
+
+/**
+ * Request payload for `host.videoInit`. When `root` is omitted, creates `<work_root>/videos/<slug(name)>`.
+ */
+export type HostVideoInitPayload = { root?: string, name?: string, };
+
+/**
+ * Request payload for `host.videoReadFile`.
+ */
+export type HostVideoReadFilePayload = { root: string, path: string, };
+
+/**
+ * UTF-8 file contents returned by `host.videoReadFile`.
+ */
+export type HostVideoFileContent = { path: string, content: string, bytes: number, };
+
+/**
+ * Request payload for `host.videoWriteFile`.
+ */
+export type HostVideoWriteFilePayload = { root: string, path: string, content: string, };
+
+/**
+ * Write receipt returned by `host.videoWriteFile`.
+ */
+export type HostVideoWriteResult = { path: string, bytes: number, sha256: string, };
+
+/**
+ * Request payload for `host.videoExportFrame`.
+ */
+export type HostVideoExportFramePayload = { root: string, entry: string, timeSecs: number, dark: boolean, outPath?: string, };
+
+/**
+ * Request payload for `host.videoExportMp4` (native H.264 MP4 via Apple `AVAssetWriter`).
+ */
+export type HostVideoExportMp4Payload = { root: string,
+/**
+ * Optional single scene entry path; when omitted, exports all manifest scenes in order.
+ */
+entry?: string, fps?: number, width?: number, height?: number, dark: boolean, outPath?: string, };
+
+/**
+ * Export receipt returned by `host.videoExportFrame` and `host.videoExportMp4`.
+ */
+export type HostVideoExportResult = { saved: boolean, outPath?: string, bytes: number, sha256?: string, frames?: number, durationSecs?: number, };
 
 /**
  * Native live-voice playback/call phase (`host.voice*`).
@@ -408,4 +505,4 @@ export type HostFarmKey = (typeof HostFarmKeyValues)[number];
 /**
  * Every `host.*` bridge call answered by the native shell, decoded once at the boundary.
  */
-export type HostOp = { "op": "host.info" } | { "op": "host.updateState" } | { "op": "host.updateCheck" } | { "op": "host.updateInstall" } | { "op": "host.cliState" } | { "op": "host.cliInstall" } | { "op": "host.cliRemove" } | { "op": "host.cliReplace" } | { "op": "host.font", "payload": HostFontPayload } | { "op": "host.notify", "payload": HostNotifyPayload } | { "op": "host.tray", "payload": HostTrayPayload } | { "op": "host.locale", "payload": Locale } | { "op": "host.reveal", "payload": string } | { "op": "host.theme", "payload": HostThemeChoice } | { "op": "host.motion", "payload": HostMotionChoice } | { "op": "host.island", "payload": HostIslandPayload } | { "op": "host.openTerminal", "payload": HostOpenTerminalPayload } | { "op": "host.openUrl", "payload": HostOpenUrlPayload } | { "op": "host.openFile", "payload": HostOpenFilePayload } | { "op": "host.pickFile" } | { "op": "host.pickFolder" } | { "op": "host.saveFile", "payload": HostSaveFilePayload } | { "op": "host.speechState", "payload": HostIdPayload } | { "op": "host.speechStart", "payload": HostIdPayload } | { "op": "host.speechStop", "payload": HostIdPayload } | { "op": "host.asrState", "payload": HostIdPayload } | { "op": "host.asrStart", "payload": HostIdPayload } | { "op": "host.asrStop", "payload": HostIdPayload } | { "op": "host.voiceState", "payload": HostIdPayload } | { "op": "host.voiceStart", "payload": HostIdPayload } | { "op": "host.voiceStop", "payload": HostIdPayload } | { "op": "host.voiceMute", "payload": HostVoiceMutePayload } | { "op": "host.voiceSay", "payload": HostVoiceSayPayload } | { "op": "host.playAudio", "payload": HostPlayAudioPayload } | { "op": "host.playSound", "payload": HostPlaySoundPayload } | { "op": "host.stopAudio" } | { "op": "host.readFile", "payload": HostReadFilePayload } | { "op": "host.assetsDir" } | { "op": "host.sha256", "payload": HostSha256Payload } | { "op": "host.randomBytes", "payload": HostRandomBytesPayload } | { "op": "host.qr", "payload": HostQrPayload } | { "op": "host.appletList" } | { "op": "host.appletInstall", "payload": HostAppletInstallPayload } | { "op": "host.appletUninstall", "payload": HostAppletIdPayload } | { "op": "host.appletOpen", "payload": HostAppletIdPayload } | { "op": "host.captureWebView", "payload": HostCaptureWebViewPayload } | { "op": "host.vdpDiscover", "payload": HostVdpDiscoverPayload } | { "op": "host.vdpCall", "payload": HostVdpCallPayload } | { "op": "host.codeCommitFiles", "payload": HostCodeCommitFilesPayload } | { "op": "host.codeSearchFiles", "payload": HostCodeSearchFilesPayload };
+export type HostOp = { "op": "host.info" } | { "op": "host.updateState" } | { "op": "host.updateCheck" } | { "op": "host.updateInstall" } | { "op": "host.cliState" } | { "op": "host.cliInstall" } | { "op": "host.cliRemove" } | { "op": "host.cliReplace" } | { "op": "host.font", "payload": HostFontPayload } | { "op": "host.notify", "payload": HostNotifyPayload } | { "op": "host.tray", "payload": HostTrayPayload } | { "op": "host.locale", "payload": Locale } | { "op": "host.reveal", "payload": string } | { "op": "host.theme", "payload": HostThemeChoice } | { "op": "host.motion", "payload": HostMotionChoice } | { "op": "host.island", "payload": HostIslandPayload } | { "op": "host.openTerminal", "payload": HostOpenTerminalPayload } | { "op": "host.openUrl", "payload": HostOpenUrlPayload } | { "op": "host.openFile", "payload": HostOpenFilePayload } | { "op": "host.pickFile" } | { "op": "host.pickFolder" } | { "op": "host.saveFile", "payload": HostSaveFilePayload } | { "op": "host.speechState", "payload": HostIdPayload } | { "op": "host.speechStart", "payload": HostIdPayload } | { "op": "host.speechStop", "payload": HostIdPayload } | { "op": "host.asrState", "payload": HostIdPayload } | { "op": "host.asrStart", "payload": HostIdPayload } | { "op": "host.asrStop", "payload": HostIdPayload } | { "op": "host.voiceState", "payload": HostIdPayload } | { "op": "host.voiceStart", "payload": HostIdPayload } | { "op": "host.voiceStop", "payload": HostIdPayload } | { "op": "host.voiceMute", "payload": HostVoiceMutePayload } | { "op": "host.voiceSay", "payload": HostVoiceSayPayload } | { "op": "host.playAudio", "payload": HostPlayAudioPayload } | { "op": "host.playSound", "payload": HostPlaySoundPayload } | { "op": "host.stopAudio" } | { "op": "host.readFile", "payload": HostReadFilePayload } | { "op": "host.assetsDir" } | { "op": "host.sha256", "payload": HostSha256Payload } | { "op": "host.randomBytes", "payload": HostRandomBytesPayload } | { "op": "host.qr", "payload": HostQrPayload } | { "op": "host.appletList" } | { "op": "host.appletInstall", "payload": HostAppletInstallPayload } | { "op": "host.appletUninstall", "payload": HostAppletIdPayload } | { "op": "host.appletOpen", "payload": HostAppletIdPayload } | { "op": "host.captureWebView", "payload": HostCaptureWebViewPayload } | { "op": "host.vdpDiscover", "payload": HostVdpDiscoverPayload } | { "op": "host.vdpCall", "payload": HostVdpCallPayload } | { "op": "host.codeCommitFiles", "payload": HostCodeCommitFilesPayload } | { "op": "host.codeSearchFiles", "payload": HostCodeSearchFilesPayload } | { "op": "host.videoDefaultRoot" } | { "op": "host.videoScan", "payload": HostVideoScanPayload } | { "op": "host.videoInit", "payload": HostVideoInitPayload } | { "op": "host.videoReadFile", "payload": HostVideoReadFilePayload } | { "op": "host.videoWriteFile", "payload": HostVideoWriteFilePayload } | { "op": "host.videoExportFrame", "payload": HostVideoExportFramePayload } | { "op": "host.videoExportMp4", "payload": HostVideoExportMp4Payload };

@@ -1,6 +1,27 @@
 //! Adaptive HDR motion blur sampling schedule: `AdaptiveRegistration.cap`, ternary shutter
 //! offsets, `SS_TAP`, nearest-`+0.125` post capture selection, and step state machine.
 
+use std::fmt;
+
+/// Errors returned when constructing an [`AdaptiveSession`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum AdaptiveError {
+    /// Fixed subframe sampling requested fewer than 1 sample.
+    InvalidFixedSampleCount { count: usize },
+}
+
+impl fmt::Display for AdaptiveError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::InvalidFixedSampleCount { count } => {
+                write!(f, "adaptive blur: {count} samples; expected a whole number above 0")
+            }
+        }
+    }
+}
+
+impl std::error::Error for AdaptiveError {}
+
 #[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct AdaptiveCap {
@@ -121,10 +142,10 @@ pub struct AdaptiveSession {
 }
 
 impl AdaptiveSession {
-    pub fn new(reg: &AdaptiveRegistration, t: f64, dt: f64, shutter: f64, has_fixed: bool, fixed_count: usize) -> Result<Self, String> {
+    pub fn new(reg: &AdaptiveRegistration, t: f64, dt: f64, shutter: f64, has_fixed: bool, fixed_count: usize) -> Result<Self, AdaptiveError> {
         if has_fixed {
             if fixed_count < 1 {
-                return Err(format!("adaptive blur: {fixed_count} samples; expected a whole number above 0"));
+                return Err(AdaptiveError::InvalidFixedSampleCount { count: fixed_count });
             }
             let mut s = Self {
                 t,

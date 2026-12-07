@@ -60,9 +60,29 @@ pub fn open_questions(questions: &[Question]) -> Vec<Question> {
     questions.iter().filter(|q| !q.question.trim().is_empty()).cloned().collect()
 }
 
+/// Typed failure returned when no valid refinement draft block can be parsed.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum RefinementParseError {
+    MissingBlock,
+    Unreadable(String),
+    MissingTitle,
+}
+
+impl std::fmt::Display for RefinementParseError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::MissingBlock => write!(f, "no ```json block with the draft"),
+            Self::Unreadable(why) => write!(f, "the draft block cannot be read: {why}"),
+            Self::MissingTitle => write!(f, "the draft has no title"),
+        }
+    }
+}
+
+impl std::error::Error for RefinementParseError {}
+
 /// The last block that reads as a draft with a title; the error says why
 /// none did.
-pub fn parse_refinement(text: &str) -> Result<Draft, String> {
+pub fn parse_refinement(text: &str) -> Result<Draft, RefinementParseError> {
     let read = last_json_block::<Block>(text, |b| {
         clip(b.title.as_deref().unwrap_or(""), 80)
             .is_empty()
@@ -77,9 +97,9 @@ pub fn parse_refinement(text: &str) -> Result<Draft, String> {
             not_doing: b.not_doing,
             files: b.files,
         }),
-        Err(BlockProblem::None) => Err("no ```json block with the draft".into()),
-        Err(BlockProblem::Unreadable(why)) => Err(format!("the draft block cannot be read: {why}")),
-        Err(BlockProblem::Refused(why)) => Err(why),
+        Err(BlockProblem::None) => Err(RefinementParseError::MissingBlock),
+        Err(BlockProblem::Unreadable(why)) => Err(RefinementParseError::Unreadable(why)),
+        Err(BlockProblem::Refused(_)) => Err(RefinementParseError::MissingTitle),
     }
 }
 

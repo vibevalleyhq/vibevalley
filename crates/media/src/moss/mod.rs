@@ -18,8 +18,8 @@ mod session;
 pub mod testing;
 
 pub use bridge::{
-    BoxFuture, BridgeStats, DelegationBridge, ErrorObserver, EventSender, FnRunner, ResultSummarizer, RunContext, RunLimits, RunnerOptions, TaskRunner,
-    runner_fn, sender_fn,
+    BoxFuture, BridgeStats, DelegationBridge, ErrorObserver, EventSender, FnRunner, ResultSummarizer, RunContext, RunLimits, RunnerError, RunnerOptions,
+    TaskRunner, runner_fn, sender_fn,
 };
 pub use connect::{
     AttachedDelegation, Closed, ConnectOptions, Incoming, LiveConnection, LiveReader, LiveWriter, PassthroughFrame, SocketSender, attach_delegation,
@@ -29,7 +29,7 @@ pub use delegation_protocol::{
     ContextLine, DelegationCreated, InboundEvent, MAX_CONTENT_CHARS, MAX_CONTEXT_CONTENT_CHARS, MAX_CONTEXT_LINES, MAX_CONTEXT_ROLE_BYTES,
     MAX_DELEGATION_ID_BYTES, OutboundFrame, Task, TaskPurpose, decode_inbound,
 };
-pub use error::{ApiError, Error, ErrorCode, Limit, LiveError, LiveErrorCode};
+pub use error::{Error, ErrorCode, Limit, LiveError, LiveErrorCode, MossApiError};
 pub use frame::{
     CAMERA_VIDEO_TAG, SCREEN_VIDEO_TAG, VIDEO_FLAG_FRAGMENT_END, VIDEO_FLAG_FRAGMENT_START, VIDEO_FLAG_KEYFRAME, VIDEO_HEADER_BYTES, VideoFrame, VideoSource,
     decode_mld1_packet, decode_video_frame, encode_mld1_packet, encode_video_frame, pcm16_duration, pcm16_frames_duration, pcm16_to_wav,

@@ -135,15 +135,8 @@ impl<T: TerminalHandle> OpenProject<T> {
         let mut restorable: BTreeMap<String, SavedTerminal> = loaded.terminals.into_iter().map(|t| (t.id.clone(), t)).collect();
         let referenced = layout.terminal_ids();
         restorable.retain(|id, _| referenced.contains(id));
-        if layout.tabs().next().is_none() {
-            layout.add_tab(
-                None,
-                PaneKind::Terminal {
-                    terminal_id: new_id(),
-                    link: None,
-                    hooks: Default::default(),
-                },
-            );
+        if layout.sessions.is_empty() {
+            layout.open_chat_session(String::new(), "antigravity".to_string(), loaded.info.path.clone(), None);
         }
         OpenProject {
             info: loaded.info,
@@ -161,17 +154,18 @@ impl<T: TerminalHandle> OpenProject<T> {
         &self.info.path
     }
 
-    /// Adds a terminal tab; the session itself is attached once spawned.
+    /// Adds an independent terminal tab in the active session's right-hand companion pane.
     pub fn new_terminal_tab(&mut self) -> (String, crate::layout::TabId) {
+        self.layout.ensure_session(self.info.path.clone());
         let id = new_id();
-        let tab = self.layout.add_tab(
-            None,
-            PaneKind::Terminal {
+        let tab = self
+            .layout
+            .open_companion(PaneKind::Terminal {
                 terminal_id: id.clone(),
                 link: None,
                 hooks: Default::default(),
-            },
-        );
+            })
+            .expect("active session ensured");
         (id, tab)
     }
 
@@ -220,13 +214,15 @@ impl<T: TerminalHandle> OpenProject<T> {
         }
     }
 
-    /// Closes a tab and releases whatever session it owned.
-    pub fn close_tab(&mut self, tab: crate::layout::TabId) -> Option<PaneKind> {
-        let kind = self.layout.close_tab(tab)?;
-        if let PaneKind::Terminal { terminal_id, .. } = &kind {
-            self.drop_terminal(terminal_id);
+    /// Closes a tab (or an entire session if `tab` is a chat tab) and kills every terminal it owned.
+    pub fn close_tab(&mut self, tab: crate::layout::TabId) -> Vec<(crate::layout::TabId, PaneKind)> {
+        let closed = self.layout.close_tab(tab);
+        for (_, kind) in &closed {
+            if let PaneKind::Terminal { terminal_id, .. } = kind {
+                self.drop_terminal(terminal_id);
+            }
         }
-        Some(kind)
+        closed
     }
 
     pub fn needs_attention(&self) -> bool {
@@ -471,17 +467,14 @@ mod tests {
         ws.open(load_project(store, Path::new(path)).await.unwrap())
     }
 
-    fn first_terminal<T: TerminalHandle>(ws: &Workspace<T>, id: ProjectId) -> String {
-        ws.project(id).unwrap().layout.terminal_ids()[0].clone()
-    }
-
     #[tokio::test]
-    async fn a_new_project_starts_with_one_terminal_tab_and_becomes_active() {
+    async fn a_new_project_starts_with_one_chat_session_and_becomes_active() {
         let store = MemStore::default();
         let mut ws = Workspace::new();
         let a = open(&store, &mut ws, "/code/alpha").await;
         assert_eq!(ws.active_id(), Some(a));
-        assert_eq!(ws.active().unwrap().layout.terminal_ids().len(), 1);
+        assert_eq!(ws.active().unwrap().layout.sessions.len(), 1);
+        assert!(ws.active().unwrap().layout.terminal_ids().is_empty());
         assert_eq!(open(&store, &mut ws, "/code/alpha").await, a, "opening twice does not duplicate");
         assert_eq!(ws.projects().len(), 1);
     }
@@ -494,7 +487,8 @@ mod tests {
         let b = open(&store, &mut ws, "/code/beta").await;
         let term_a = FakeTerm::new("/code/alpha", "");
         let term_b = FakeTerm::new("/code/beta", "");
-        let (ta, tb) = (first_terminal(&ws, a), first_terminal(&ws, b));
+        let (ta, _) = ws.project_mut(a).unwrap().new_terminal_tab();
+        let (tb, _) = ws.project_mut(b).unwrap().new_terminal_tab();
         ws.project_mut(a).unwrap().attach_terminal(&ta, term_a.clone(), "/code/alpha".into(), None);
         ws.project_mut(b).unwrap().attach_terminal(&tb, term_b.clone(), "/code/beta".into(), None);
 
@@ -514,7 +508,7 @@ mod tests {
         let mut ws = Workspace::new();
         let a = open(&store, &mut ws, "/code/alpha").await;
         let project = ws.project_mut(a).unwrap();
-        let first = project.layout.terminal_ids()[0].clone();
+        let (first, _) = project.new_terminal_tab();
         let (second, tab) = project.new_terminal_tab();
         let (t1, t2) = (FakeTerm::default(), FakeTerm::default());
         project.attach_terminal(&first, t1.clone(), "/".into(), None);
@@ -531,7 +525,7 @@ mod tests {
         let a = open(&store, &mut ws, "/code/alpha").await;
         let b = open(&store, &mut ws, "/code/beta").await;
         let term_b = FakeTerm::new("/code/beta/src", "$ ls\n");
-        let tb = first_terminal(&ws, b);
+        let (tb, _) = ws.project_mut(b).unwrap().new_terminal_tab();
         ws.project_mut(b).unwrap().attach_terminal(&tb, term_b.clone(), "/code/beta".into(), None);
         ws.activate(b);
         let job = ws.close(b).unwrap();
@@ -549,18 +543,15 @@ mod tests {
         let mut ws = Workspace::new();
         let a = open(&store, &mut ws, "/code/alpha").await;
         let project = ws.project_mut(a).unwrap();
-        let live = project.layout.terminal_ids()[0].clone();
+        let (live, _) = project.new_terminal_tab();
         project.attach_terminal(
             &live,
             FakeTerm::new("/code/alpha/sub", "$ make\nok\n"),
             "/code/alpha".into(),
             Some("make".into()),
         );
-        project.layout.open(PaneKind::File { path: "README.md".into() });
-        let group = project.layout.focused;
-        project
-            .layout
-            .split(group, crate::layout::Axis::Horizontal, PaneKind::File { path: "Cargo.toml".into() });
+        project.layout.open_companion(PaneKind::File { path: "README.md".into() });
+        project.layout.open_companion(PaneKind::File { path: "Cargo.toml".into() });
         let layout_before = project.layout.clone();
         for job in ws.save_jobs() {
             job.run(&store).await.unwrap();
@@ -585,7 +576,7 @@ mod tests {
         let store = MemStore::default();
         let mut ws = Workspace::new();
         let a = open(&store, &mut ws, "/code/alpha").await;
-        let id = first_terminal(&ws, a);
+        let (id, _) = ws.project_mut(a).unwrap().new_terminal_tab();
         ws.project_mut(a)
             .unwrap()
             .attach_terminal(&id, FakeTerm::new("/x", "history\n"), "/x".into(), None);
@@ -744,12 +735,8 @@ mod tests {
         // A sequential shutdown_all_and_wait would deadlock on this 5-party barrier.
         let barrier = Arc::new(Barrier::new(5));
 
-        for i in 0..5 {
-            let id = if i == 0 {
-                first_terminal(&ws, project_id)
-            } else {
-                ws.project_mut(project_id).unwrap().new_terminal_tab().0
-            };
+        for _ in 0..5 {
+            let (id, _) = ws.project_mut(project_id).unwrap().new_terminal_tab();
             ws.project_mut(project_id).unwrap().attach_terminal(
                 &id,
                 BarrierFakeTerm {
@@ -790,7 +777,7 @@ mod tests {
         let finished = Arc::new(AtomicUsize::new(0));
         let fast_gate = Arc::new((Mutex::new(true), Condvar::new()));
         let stuck_gate = Arc::new((Mutex::new(false), Condvar::new()));
-        let first = first_terminal(&ws, project_id);
+        let (first, _) = ws.project_mut(project_id).unwrap().new_terminal_tab();
         let (second, _) = ws.project_mut(project_id).unwrap().new_terminal_tab();
 
         ws.project_mut(project_id).unwrap().attach_terminal(

@@ -197,6 +197,23 @@ pub fn project_sidebar_tree(
         }
     }
 
+    let mut vv_paths: HashSet<String> = HashSet::with_capacity(vv_repos.len());
+    let mut repo_path_by_name: HashMap<&str, String> = HashMap::with_capacity(vv_repos.len());
+    let mut vv_name_by_path: HashMap<String, String> = HashMap::with_capacity(vv_repos.len());
+    let mut vv_branch_by_path: HashMap<String, String> = HashMap::with_capacity(vv_repos.len());
+    for r in vv_repos {
+        let rp = norm_path(&r.path);
+        if rp.is_empty() {
+            continue;
+        }
+        vv_paths.insert(rp.clone());
+        repo_path_by_name.insert(r.name.as_str(), rp.clone());
+        vv_name_by_path.insert(rp.clone(), r.name.clone());
+        if let Some(branch) = r.branch.as_deref().map(str::trim).filter(|b| !b.is_empty()) {
+            vv_branch_by_path.insert(rp, branch.to_owned());
+        }
+    }
+
     let mut roots: Vec<(String, String)> = Vec::new();
     let mut seen_roots: HashSet<String> = HashSet::new();
 
@@ -213,22 +230,29 @@ pub fn project_sidebar_tree(
         if !has_main_root && worktree_paths.contains(&main_path) {
             continue;
         }
-        let name = main_path.rsplit('/').next().filter(|s| !s.is_empty()).unwrap_or(&proj.name).to_owned();
+        let name = vv_name_by_path
+            .get(&main_path)
+            .cloned()
+            .unwrap_or_else(|| main_path.rsplit('/').next().filter(|s| !s.is_empty()).unwrap_or(&proj.name).to_owned());
         seen_roots.insert(main_path.clone());
         roots.push((name, main_path));
     }
 
-    let mut vv_paths: HashSet<String> = HashSet::with_capacity(vv_repos.len());
-    let mut repo_path_by_name: HashMap<&str, String> = HashMap::with_capacity(vv_repos.len());
     for r in vv_repos {
         let rp = norm_path(&r.path);
-        vv_paths.insert(rp.clone());
-        repo_path_by_name.insert(r.name.as_str(), rp.clone());
         if !rp.is_empty() && !seen_roots.contains(&rp) {
             seen_roots.insert(rp.clone());
             roots.push((r.name.clone(), rp));
         }
     }
+
+    // Keep project order strictly stable regardless of whether a repo has been clicked/opened or auto-mounted.
+    roots.sort_by(|a, b| {
+        a.0.to_ascii_lowercase()
+            .cmp(&b.0.to_ascii_lowercase())
+            .then_with(|| a.0.cmp(&b.0))
+            .then_with(|| a.1.cmp(&b.1))
+    });
 
     let issue_map: HashMap<&str, &Issue> = issues.iter().map(|i| (i.id.as_str(), i)).collect();
 
@@ -254,14 +278,17 @@ pub fn project_sidebar_tree(
                 cwd.is_empty() || cwd == root_path
             });
 
+            let resolved_branch = main_proj
+                .and_then(|p| p.branch.as_deref())
+                .map(str::trim)
+                .filter(|b| !b.is_empty())
+                .map(str::to_owned)
+                .or_else(|| vv_branch_by_path.get(&root_path).cloned());
+
             let default_group = SidebarWorktreeGroup {
                 id: format!("main:{root_path}"),
-                label: main_proj
-                    .and_then(|p| p.branch.as_deref())
-                    .filter(|b| !b.is_empty())
-                    .unwrap_or("main")
-                    .to_owned(),
-                branch: main_proj.and_then(|p| p.branch.clone()),
+                label: resolved_branch.clone().unwrap_or_else(|| "main".to_owned()),
+                branch: resolved_branch.clone(),
                 path: root_path.clone(),
                 is_main: true,
                 active: active_path == root_path,
@@ -414,7 +441,7 @@ pub fn project_sidebar_tree(
                 project_id: main_proj.map(|p| p.id),
                 name: root_name,
                 path: root_path.clone(),
-                branch: main_proj.and_then(|p| p.branch.clone()),
+                branch: resolved_branch,
                 active,
                 groups,
                 vibevalley: vv_paths.contains(&root_path),
@@ -483,5 +510,52 @@ mod tests {
         assert!(!nodes[0].groups[0].active);
         assert!(nodes[0].groups[1].active);
         assert_eq!(nodes[0].groups[1].short_hash.as_deref(), Some("abcdef12"));
+    }
+
+    #[test]
+    fn regression_project_sidebar_tree_order_stays_stable_when_opening_repo_and_uses_summary_branch() {
+        let mk_repo = |name: &str, path: &str, branch: Option<&str>| RepoSummary {
+            name: name.into(),
+            path: path.into(),
+            git: true,
+            external: false,
+            last: None,
+            branch: branch.map(str::to_owned),
+            max_sessions: 4,
+            pull_request: vibevalley_protocol::PullRequestCapability {
+                available: false,
+                reason: String::new(),
+            },
+            health: None,
+        };
+        let vv_repos = vec![
+            mk_repo("gamma", "/work/gamma", Some("feat/gamma")),
+            mk_repo("Alpha", "/work/alpha", Some("main")),
+            mk_repo("beta", "/work/beta", Some("dev")),
+        ];
+
+        // Before clicking/opening any repo, order is canonical alphabetical and branches are already present.
+        let before = project_sidebar_tree(&[], &vv_repos, &[], &[], None, "");
+        let before_paths: Vec<&str> = before.iter().map(|n| n.path.as_str()).collect();
+        assert_eq!(before_paths, vec!["/work/alpha", "/work/beta", "/work/gamma"]);
+        assert_eq!(before[0].branch.as_deref(), Some("main"));
+        assert_eq!(before[1].branch.as_deref(), Some("dev"));
+        assert_eq!(before[2].branch.as_deref(), Some("feat/gamma"));
+        assert_eq!(before[2].groups[0].label, "feat/gamma");
+
+        // Opening the last repo ("gamma") into host projects must NOT jump it to the top.
+        let opened = vec![SidebarProjectInput {
+            id: 7,
+            name: "gamma".into(),
+            path: "/work/gamma".into(),
+            main_root: None,
+            branch: Some("feat/gamma".into()),
+            worktrees: None,
+        }];
+        let after = project_sidebar_tree(&opened, &vv_repos, &[], &[], None, "/work/gamma");
+        let after_paths: Vec<&str> = after.iter().map(|n| n.path.as_str()).collect();
+        assert_eq!(after_paths, before_paths);
+        assert!(after[2].active);
+        assert_eq!(after[2].project_id, Some(7));
     }
 }

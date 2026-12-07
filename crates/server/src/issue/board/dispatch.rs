@@ -44,7 +44,7 @@ impl Board {
                     .map(|t| t.id)
                     .collect::<Vec<_>>(),
                 Err(e) => {
-                    eprintln!("vibevalley: reading queued issues: {e}");
+                    tracing::warn!(error = %e, "failed to list queued issues");
                     return;
                 }
             }

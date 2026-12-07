@@ -2,6 +2,7 @@ export type JsonPrimitive = string | number | boolean | null;
 export type JsonValue = JsonPrimitive | readonly JsonValue[] | { readonly [key: string]: JsonValue };
 export type JsonValueObject = Readonly<Record<string, JsonValue>>;
 export type JsonObject = Record<string, unknown>;
+export type JsonParseResult = { readonly ok: true; readonly value: unknown } | { readonly ok: false; readonly error: unknown };
 
 function toJsonValue(value: unknown): JsonValue | undefined {
   if (value === null || typeof value === "string" || typeof value === "boolean") return value;
@@ -71,4 +72,33 @@ export function jsonBool(obj: JsonObject, key: string): boolean | undefined {
 export function jsonArr(obj: JsonObject, key: string): readonly unknown[] | undefined {
   const v = obj[key];
   return Array.isArray(v) ? v : undefined;
+}
+
+/** Formats a structured document or state file as pretty-printed JSON with a trailing newline. */
+export function encodeJsonFile(value: unknown): string {
+  return `${JSON.stringify(value, null, 2)}\n`;
+}
+
+/** Formats a value as indented JSON for human display or clipboard copy. */
+export function encodePrettyJson(value: unknown): string {
+  return JSON.stringify(value, null, 2);
+}
+
+/** Encodes a value as compact single-line JSON (hashes, telemetry probes, embedded widget state). */
+export function encodeCompactJson(value: unknown): string {
+  return JSON.stringify(value);
+}
+
+/** Escapes a raw string for interpolation inside a JSON string literal without surrounding quotes. */
+export function escapeJsonString(raw: string): string {
+  return JSON.stringify(raw).slice(1, -1);
+}
+
+/** Parses a JSON string without throwing. */
+export function parseJsonSafe(raw: string): JsonParseResult {
+  try {
+    return { ok: true, value: JSON.parse(raw) };
+  } catch (error) {
+    return { ok: false, error };
+  }
 }

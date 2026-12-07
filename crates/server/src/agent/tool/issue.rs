@@ -13,8 +13,8 @@ use super::registry::{Route, RouteSource, ToolRegistry, Who};
 use super::replies::{render, replies};
 use super::schema::ReportQuestionSchema;
 use super::shared::{
-    EmptyArgs, IssueFields, LooseIdArgs, OneOrMany, ToolApiExt, ToolDisplayExt, given, issue_update_input, lenient_id, parse_priority_opt, parse_status,
-    parse_status_opt, repo_health_str,
+    EmptyArgs, IssueFields, LooseIdArgs, OneOrMany, ToolApiExt, ToolCallError, ToolDisplayExt, ToolOutcome, ToolTextResult, given, issue_update_input,
+    lenient_id, parse_priority_opt, parse_status, parse_status_opt, repo_health_str,
 };
 use super::toolset::is_user_execution_session;
 use crate::agent::profile::text;
@@ -43,28 +43,28 @@ async fn is_approved_cron(f: &ToolRegistry, route: &Route) -> bool {
     })
 }
 
-async fn authorize_orchestrator(f: &ToolRegistry, route: &Route, tier: AuthTier) -> Result<(), String> {
+async fn authorize_orchestrator(f: &ToolRegistry, route: &Route, tier: AuthTier) -> ToolOutcome<()> {
     if route.user {
         return Ok(());
     }
     let rep = &replies().issue;
     match tier {
-        AuthTier::Done => Err(rep.auth_done_denied.clone()),
+        AuthTier::Done => Err(ToolCallError::denied(rep.auth_done_denied.clone())),
         AuthTier::CreateAndStart | AuthTier::Split | AuthTier::Update => {
             if is_approved_cron(f, route).await {
                 Ok(())
             } else {
-                Err(rep.auth_background_denied.clone())
+                Err(ToolCallError::denied(rep.auth_background_denied.clone()))
             }
         }
     }
 }
 
-async fn authorize_who(f: &ToolRegistry, who: &Who, tier: AuthTier) -> Result<(), String> {
+async fn authorize_who(f: &ToolRegistry, who: &Who, tier: AuthTier) -> ToolOutcome<()> {
     match who {
         Who::Orchestrator(route) => authorize_orchestrator(f, route, tier).await,
         Who::Helper { session, mode } if is_user_execution_session(session, *mode) => Ok(()),
-        Who::Helper { .. } | Who::LocalReadOnly => Err(replies().issue.auth_helper_denied.clone()),
+        Who::Helper { .. } | Who::LocalReadOnly => Err(ToolCallError::denied(replies().issue.auth_helper_denied.clone())),
     }
 }
 
@@ -98,7 +98,7 @@ pub(super) struct ListArgs {
     limit: Option<i64>,
 }
 
-pub(super) async fn list(f: &ToolRegistry, _who: &Who, a: ListArgs) -> Result<String, String> {
+pub(super) async fn list(f: &ToolRegistry, _who: &Who, a: ListArgs) -> ToolTextResult {
     let filter = IssueFilter {
         tag: None,
         status: parse_status_opt(&a.status)?,
@@ -131,10 +131,10 @@ pub(super) async fn list(f: &ToolRegistry, _who: &Who, a: ListArgs) -> Result<St
     Ok(out)
 }
 
-pub(super) async fn get(f: &ToolRegistry, _: &Who, a: LooseIdArgs) -> Result<String, String> {
+pub(super) async fn get(f: &ToolRegistry, _: &Who, a: LooseIdArgs) -> ToolTextResult {
     let item = match f.issue(&a.id).await {
         Ok(i) => i,
-        Err(why) => return Ok(why),
+        Err(why) => return Ok(why.to_string()),
     };
     let timeline: Option<IssueTimeline> = f.issue.issue_timeline(&item.id).await.ok();
     let at = f.ctx.now();
@@ -161,10 +161,10 @@ pub(super) async fn get(f: &ToolRegistry, _: &Who, a: LooseIdArgs) -> Result<Str
     Ok(lines.join("\n"))
 }
 
-pub(super) async fn diff(f: &ToolRegistry, _who: &Who, a: LooseIdArgs) -> Result<String, String> {
+pub(super) async fn diff(f: &ToolRegistry, _who: &Who, a: LooseIdArgs) -> ToolTextResult {
     let item = match f.issue(&a.id).await {
         Ok(i) => i,
-        Err(why) => return Ok(why),
+        Err(why) => return Ok(why.to_string()),
     };
     Ok(match f.issue.diff(&item.id, None).await {
         Ok(changes) => text::changes_text(&changes),
@@ -185,10 +185,10 @@ pub(super) struct ReviewArgs {
     text: Option<String>,
 }
 
-pub(super) async fn review(f: &ToolRegistry, who: &Who, a: ReviewArgs) -> Result<String, String> {
+pub(super) async fn review(f: &ToolRegistry, who: &Who, a: ReviewArgs) -> ToolTextResult {
     let item = match f.issue(&a.id).await {
         Ok(i) => i,
-        Err(why) => return Ok(why),
+        Err(why) => return Ok(why.to_string()),
     };
     let rep = &replies().issue;
     match who {
@@ -196,10 +196,10 @@ pub(super) async fn review(f: &ToolRegistry, who: &Who, a: ReviewArgs) -> Result
         Who::Helper { session: h, mode } => {
             let helper_issue = f.ctx.service.issue_for_session(&h.id).await.ok().flatten();
             if *mode != crate::agent::runtime::RunMode::ReadOnlyReview || helper_issue.as_ref().map(|i| i.id.as_str()) != Some(item.id.as_str()) {
-                return Err(rep.review_only_reviewer.clone());
+                return Err(ToolCallError::denied(rep.review_only_reviewer.clone()));
             }
         }
-        Who::LocalReadOnly => return Err(rep.review_only_reviewer.clone()),
+        Who::LocalReadOnly => return Err(ToolCallError::denied(rep.review_only_reviewer.clone())),
     }
     let input = IssueReviewInput {
         revision: None,
@@ -218,7 +218,7 @@ pub(super) async fn review(f: &ToolRegistry, who: &Who, a: ReviewArgs) -> Result
             let count = done.findings.iter().filter(|x| !x.resolved).count().to_string();
             render(&rep.review_rejected, &[("number", &number), ("count", &count)])
         }
-        Err(why) => why,
+        Err(why) => why.to_string(),
     })
 }
 
@@ -233,15 +233,15 @@ pub(super) struct CommentArgs {
     text: String,
 }
 
-pub(super) async fn comment(f: &ToolRegistry, who: &Who, a: CommentArgs) -> Result<String, String> {
+pub(super) async fn comment(f: &ToolRegistry, who: &Who, a: CommentArgs) -> ToolTextResult {
     match who {
         Who::Orchestrator(_) => {}
         Who::Helper { session, mode } if is_user_execution_session(session, *mode) => {}
-        Who::Helper { .. } | Who::LocalReadOnly => return Err(replies().issue.auth_helper_denied.clone()),
+        Who::Helper { .. } | Who::LocalReadOnly => return Err(ToolCallError::denied(replies().issue.auth_helper_denied.clone())),
     }
     let item = match f.issue(&a.id).await {
         Ok(i) => i,
-        Err(why) => return Ok(why),
+        Err(why) => return Ok(why.to_string()),
     };
     let rep = &replies().issue;
     Ok(match f.issue.comment(&item.id, &a.text).await {
@@ -256,14 +256,14 @@ pub(super) async fn comment(f: &ToolRegistry, who: &Who, a: CommentArgs) -> Resu
     })
 }
 
-pub(super) async fn stop(f: &ToolRegistry, who: &Who, a: LooseIdArgs) -> Result<String, String> {
+pub(super) async fn stop(f: &ToolRegistry, who: &Who, a: LooseIdArgs) -> ToolTextResult {
     let rep = &replies().issue;
     let Who::Orchestrator(route) = who else {
-        return Err(rep.stop_helper_denied.clone());
+        return Err(ToolCallError::denied(rep.stop_helper_denied.clone()));
     };
     let item = match f.issue(&a.id).await {
         Ok(i) => i,
-        Err(why) => return Ok(why),
+        Err(why) => return Ok(why.to_string()),
     };
     let number = item.number.to_string();
     let Some(w) = f.worker_of(&item).await else {
@@ -282,11 +282,11 @@ pub(super) async fn stop(f: &ToolRegistry, who: &Who, a: LooseIdArgs) -> Result<
     };
     Ok(match res {
         Ok(()) => render(&rep.stopped, &[("number", &number)]),
-        Err(why) => why,
+        Err(why) => why.to_string(),
     })
 }
 
-pub(super) async fn sessions(f: &ToolRegistry, _: &Who, _: EmptyArgs) -> Result<String, String> {
+pub(super) async fn sessions(f: &ToolRegistry, _: &Who, _: EmptyArgs) -> ToolTextResult {
     let all = f.roster().await;
     if all.is_empty() {
         return Ok(replies().issue.no_sessions.clone());
@@ -298,7 +298,7 @@ pub(super) async fn sessions(f: &ToolRegistry, _: &Who, _: EmptyArgs) -> Result<
     Ok(lines.join("\n"))
 }
 
-async fn chosen(f: &ToolRegistry, who: &Who, named: Option<&str>, brief: &str, needed: bool) -> Result<Option<String>, String> {
+async fn chosen(f: &ToolRegistry, who: &Who, named: Option<&str>, brief: &str, needed: bool) -> ToolOutcome<Option<String>> {
     let named = named.unwrap_or("");
     if named.is_empty() && !needed {
         return Ok(None);
@@ -309,8 +309,8 @@ async fn chosen(f: &ToolRegistry, who: &Who, named: Option<&str>, brief: &str, n
     };
     match f.profile.fleet.choose(brief, named, picked).await {
         Some(a) => Ok(Some(a.id)),
-        None if named.is_empty() => Err(text::NO_AGENT_TO_DISPATCH.into()),
-        None => Err(render(&replies().issue.no_agent_or_runtime, &[("named", named)])),
+        None if named.is_empty() => Err(ToolCallError::not_found(text::NO_AGENT_TO_DISPATCH)),
+        None => Err(ToolCallError::not_found(render(&replies().issue.no_agent_or_runtime, &[("named", named)]))),
     }
 }
 
@@ -329,10 +329,10 @@ pub(super) struct UpdateArgs {
     fields: IssueFields,
 }
 
-pub(super) async fn update(f: &ToolRegistry, who: &Who, a: UpdateArgs) -> Result<String, String> {
+pub(super) async fn update(f: &ToolRegistry, who: &Who, a: UpdateArgs) -> ToolTextResult {
     let item = match f.issue(&a.id).await {
         Ok(i) => i,
-        Err(why) => return Ok(why),
+        Err(why) => return Ok(why.to_string()),
     };
     let helper_owns_issue = match who {
         Who::Helper { session: h, .. } => f.ctx.service.issue_for_session(&h.id).await.ok().flatten().is_some_and(|i| i.id == item.id),
@@ -365,7 +365,7 @@ pub(super) async fn update(f: &ToolRegistry, who: &Who, a: UpdateArgs) -> Result
             let line = text::issue_line(&done, &f.who_of(&done).await, f.ctx.now());
             render(&rep.updated, &[("line", &text::slice_from(&line, 2))])
         }
-        Err(why) => render(&rep.update_failed, &[("why", &why)]),
+        Err(why) => render(&rep.update_failed, &[("why", why.as_str())]),
     })
 }
 
@@ -383,13 +383,13 @@ pub(super) struct StatusArgs {
     delivery_receipt: Option<DeliveryReceipt>,
 }
 
-pub(super) async fn status(f: &ToolRegistry, who: &Who, a: StatusArgs) -> Result<String, String> {
+pub(super) async fn status(f: &ToolRegistry, who: &Who, a: StatusArgs) -> ToolTextResult {
     let to = parse_status(&a.status)?;
     let tier = if to == IssueStatus::Done { AuthTier::Done } else { AuthTier::Update };
     authorize_who(f, who, tier).await?;
     let item = match f.issue(&a.id).await {
         Ok(i) => i,
-        Err(why) => return Ok(why),
+        Err(why) => return Ok(why.to_string()),
     };
     let mut req = IssueStatusUpdateInput {
         revision: None,
@@ -406,7 +406,7 @@ pub(super) async fn status(f: &ToolRegistry, who: &Who, a: StatusArgs) -> Result
     match chosen(f, who, given(&a.agent), &format!("{}\n{}", item.title, item.description), needed).await {
         Ok(Some(agent)) => req.agent = Some(agent),
         Ok(None) => {}
-        Err(why) => return Ok(render(&rep.status_failed, &[("why", &why)])),
+        Err(why) => return Ok(render(&rep.status_failed, &[("why", why.as_str())])),
     }
     if to == IssueStatus::Todo && item.mandate.strength == MandateStrength::Inferred {
         let upgrade_envelope = match who {
@@ -429,7 +429,7 @@ pub(super) async fn status(f: &ToolRegistry, who: &Who, a: StatusArgs) -> Result
                 render(&rep.status_updated, &[("line", &text::slice_from(&line, 2))])
             }
         }
-        Err(why) => render(&rep.status_failed, &[("why", &why)]),
+        Err(why) => render(&rep.status_failed, &[("why", why.as_str())]),
     })
 }
 
@@ -453,7 +453,7 @@ pub(super) struct CreateArgs {
     fields: IssueFields,
 }
 
-pub(super) async fn create(f: &ToolRegistry, who: &Who, a: CreateArgs) -> Result<String, String> {
+pub(super) async fn create(f: &ToolRegistry, who: &Who, a: CreateArgs) -> ToolTextResult {
     let rep = &replies().issue;
     if a.start && a.draft {
         return Ok(rep.create_start_and_draft_conflict.clone());
@@ -464,7 +464,7 @@ pub(super) async fn create(f: &ToolRegistry, who: &Who, a: CreateArgs) -> Result
                 authorize_orchestrator(f, route, AuthTier::CreateAndStart).await?;
             }
             if a.auto_submit_pr == Some(true) && !route.user {
-                return Err(rep.create_auto_pr_denied.clone());
+                return Err(ToolCallError::denied(rep.create_auto_pr_denied.clone()));
             }
             let mandate = if route.user {
                 IssueMandate::explicit(&route.envelope, a.auto_submit_pr == Some(true))
@@ -480,7 +480,7 @@ pub(super) async fn create(f: &ToolRegistry, who: &Who, a: CreateArgs) -> Result
             let repo = infer_session_repo(f, session).await;
             (mandate, f.chat.default_channel(), repo)
         }
-        Who::Helper { .. } | Who::LocalReadOnly => return Err(rep.create_helper_denied.clone()),
+        Who::Helper { .. } | Who::LocalReadOnly => return Err(ToolCallError::denied(rep.create_helper_denied.clone())),
     };
     let mut channel = f.chat.top_of(&default_channel_id);
     if let Some(name) = given(&a.channel) {
@@ -491,7 +491,7 @@ pub(super) async fn create(f: &ToolRegistry, who: &Who, a: CreateArgs) -> Result
     }
     let priority = match parse_priority_opt(&a.priority) {
         Ok(pr) => pr,
-        Err(msg) => return Ok(msg),
+        Err(msg) => return Ok(msg.to_string()),
     };
     let brief = format!("{}\n{}", a.title, a.fields.description.as_deref().unwrap_or_default());
     let named_agent = given(&a.fields.agent).map(str::to_owned);
@@ -510,11 +510,11 @@ pub(super) async fn create(f: &ToolRegistry, who: &Who, a: CreateArgs) -> Result
     match chosen(f, who, named_agent.as_deref(), &brief, a.start).await {
         Ok(Some(agent)) => req.agent = Some(agent),
         Ok(None) => {}
-        Err(why) => return Ok(render(&rep.create_failed, &[("why", &why)])),
+        Err(why) => return Ok(render(&rep.create_failed, &[("why", why.as_str())])),
     }
     let applied = match f.issue.create_from_request_with_mandate(&req, Some(mandate)).await.tool_msg() {
         Ok(i) => i,
-        Err(why) => return Ok(render(&rep.create_save_failed, &[("why", &why)])),
+        Err(why) => return Ok(render(&rep.create_save_failed, &[("why", why.as_str())])),
     };
     let answer = if applied.deliver == Deliverable::Answer {
         rep.deliver_answer_tag.as_str()
@@ -536,7 +536,7 @@ pub(super) async fn create(f: &ToolRegistry, who: &Who, a: CreateArgs) -> Result
                 .tool_msg()
             {
                 Ok(_) => render(&rep.created_drafting, &[("noted", &noted)]),
-                Err(why) => render(&rep.created_draft_failed, &[("noted", &noted), ("why", &why)]),
+                Err(why) => render(&rep.created_draft_failed, &[("noted", &noted), ("why", why.as_str())]),
             },
         );
     }
@@ -558,7 +558,7 @@ pub(super) async fn create(f: &ToolRegistry, who: &Who, a: CreateArgs) -> Result
         .await
         .tool_msg()
     {
-        return Ok(render(&rep.created_start_failed, &[("noted", &noted), ("why", &why)]));
+        return Ok(render(&rep.created_start_failed, &[("noted", &noted), ("why", why.as_str())]));
     }
     let Ok(now_item) = f.issue(&applied.id).await else {
         return Ok(render(&rep.created_queued, &[("noted", &noted), ("channel", &channel.name)]));
@@ -586,10 +586,10 @@ pub(super) async fn create(f: &ToolRegistry, who: &Who, a: CreateArgs) -> Result
     })
 }
 
-async fn helper_issue(f: &ToolRegistry, who: &Who) -> Result<(vibevalley_protocol::Session, RunMode, Issue), String> {
+async fn helper_issue(f: &ToolRegistry, who: &Who) -> ToolOutcome<(vibevalley_protocol::Session, RunMode, Issue)> {
     let rep = &replies().issue;
     let Who::Helper { session: me, mode } = who else {
-        return Err(rep.helper_only.clone());
+        return Err(ToolCallError::denied(rep.helper_only.clone()));
     };
     let issue = f
         .ctx
@@ -598,7 +598,7 @@ async fn helper_issue(f: &ToolRegistry, who: &Who) -> Result<(vibevalley_protoco
         .await
         .ok()
         .flatten()
-        .ok_or_else(|| rep.not_issue_helper.clone())?;
+        .ok_or_else(|| ToolCallError::denied(rep.not_issue_helper.clone()))?;
     Ok(((**me).clone(), *mode, issue))
 }
 
@@ -633,20 +633,20 @@ pub(super) struct SplitArgs {
     tasks: Vec<Task>,
 }
 
-pub(super) async fn split(f: &ToolRegistry, who: &Who, a: SplitArgs) -> Result<String, String> {
+pub(super) async fn split(f: &ToolRegistry, who: &Who, a: SplitArgs) -> ToolTextResult {
     if let Who::Orchestrator(route) = who {
         authorize_orchestrator(f, route, AuthTier::Split).await?;
     }
     let (_me, mode, mut issue) = helper_issue(f, who).await?;
     let rep = &replies().issue;
     if mode != RunMode::Execution {
-        return Err(render(&rep.split_read_only, &[("mode", mode.label_zh())]));
+        return Err(ToolCallError::denied(render(&rep.split_read_only, &[("mode", mode.label_zh())])));
     }
     if issue.mandate.strength != MandateStrength::Explicit {
-        return Err(rep.split_inferred_mandate.clone());
+        return Err(ToolCallError::denied(rep.split_inferred_mandate.clone()));
     }
     if issue.mandate.is_paused() {
-        return Err(rep.split_paused.clone());
+        return Err(ToolCallError::denied(rep.split_paused.clone()));
     }
     if let Some(title) = given(&a.title) {
         issue = f
@@ -701,20 +701,20 @@ pub(super) struct ReportArgs {
     delivery_receipt: Option<DeliveryReceipt>,
 }
 
-pub(super) async fn report(f: &ToolRegistry, who: &Who, a: ReportArgs) -> Result<String, String> {
+pub(super) async fn report(f: &ToolRegistry, who: &Who, a: ReportArgs) -> ToolTextResult {
     let rep = &replies().issue;
     let Ok((me, mode, issue)) = helper_issue(f, who).await else {
         return Ok(rep.report_not_issue_helper.clone());
     };
     if mode == RunMode::Drafting {
-        return Err(rep.report_drafting_denied.clone());
+        return Err(ToolCallError::denied(rep.report_drafting_denied.clone()));
     }
     if !a.checks.is_empty() && matches!(mode, RunMode::ReadOnlyReview | RunMode::ReadOnlyCollaborator) {
-        return Err(rep.report_readonly_checks_denied.clone());
+        return Err(ToolCallError::denied(rep.report_readonly_checks_denied.clone()));
     }
     if !a.checks.is_empty() {
         let Some(note_id) = issue.acceptance_note_id.as_deref() else {
-            return Err(t("server.acceptance.noTable", &[("number", issue.number.into())]));
+            return Err(ToolCallError::not_found(t("server.acceptance.noTable", &[("number", issue.number.into())])));
         };
         let maker = crate::note::Maker {
             from: me.id.clone(),
@@ -724,12 +724,12 @@ pub(super) async fn report(f: &ToolRegistry, who: &Who, a: ReportArgs) -> Result
         f.note
             .acceptance_apply_checks(&maker, note_id, &a.checks)
             .await
-            .map_err(|e| render(&rep.failed, &[("msg", &e.message)]))?;
+            .map_err(|e| ToolCallError::failed(render(&rep.failed, &[("msg", &e.message)])))?;
     }
     let mut delivery_receipt = a.delivery_receipt;
     if a.pr_submit {
         if mode == RunMode::ReadOnlyAnswer {
-            return Err(rep.report_readonly_pr_denied.clone());
+            return Err(ToolCallError::denied(rep.report_readonly_pr_denied.clone()));
         }
         let submitted_receipt = submit(f, who, Some(&a.summary)).await?;
         if delivery_receipt.is_none() {
@@ -754,7 +754,7 @@ pub(super) struct PrArgs {
     summary: Option<String>,
 }
 
-pub(super) async fn pr_submit(f: &ToolRegistry, who: &Who, a: PrArgs) -> Result<String, String> {
+pub(super) async fn pr_submit(f: &ToolRegistry, who: &Who, a: PrArgs) -> ToolTextResult {
     let receipt = submit(f, who, a.summary.as_deref()).await?;
     let label = match receipt.as_ref() {
         Some(DeliveryReceipt::PullRequest { url, .. }) => url.clone(),
@@ -763,19 +763,25 @@ pub(super) async fn pr_submit(f: &ToolRegistry, who: &Who, a: PrArgs) -> Result<
     Ok(render(&replies().issue.pr_submitted, &[("label", &label)]))
 }
 
-async fn submit(f: &ToolRegistry, who: &Who, summary: Option<&str>) -> Result<Option<DeliveryReceipt>, String> {
-    let (me, _mode, issue) = helper_issue(f, who).await.map_err(|_| t("server.issue.prSubmitNotCurrent", &[]))?;
+async fn submit(f: &ToolRegistry, who: &Who, summary: Option<&str>) -> ToolOutcome<Option<DeliveryReceipt>> {
+    let (me, _mode, issue) = helper_issue(f, who)
+        .await
+        .map_err(|_| ToolCallError::denied(t("server.issue.prSubmitNotCurrent", &[])))?;
     if issue.mandate.strength != MandateStrength::Explicit || !issue.mandate.auto_submit_pr {
-        return Err(t("server.issue.prSubmitNotAllowed", &[]));
+        return Err(ToolCallError::denied(t("server.issue.prSubmitNotAllowed", &[])));
     }
     let (Deliverable::PullRequest, Some(cwd)) = (issue.deliver, me.cwd.clone()) else {
-        return Err(t("server.issue.prSubmitUnavailable", &[]));
+        return Err(ToolCallError::invalid_input(t("server.issue.prSubmitUnavailable", &[])));
     };
     let repo = v_core::git::Repo::discover(std::path::Path::new(&cwd))
         .await
         .str_err()?
-        .ok_or_else(|| "not a git repository".to_string())?;
-    let branch = repo.head().await.str_err()?.ok_or_else(|| t("server.issue.prSubmitUnavailable", &[]))?;
+        .ok_or_else(|| ToolCallError::failed("not a git repository"))?;
+    let branch = repo
+        .head()
+        .await
+        .str_err()?
+        .ok_or_else(|| ToolCallError::failed(t("server.issue.prSubmitUnavailable", &[])))?;
     let sha = repo.commit_id("HEAD").await.str_err()?;
     let written = match v_core::git::read::git_path(repo.root(), std::path::Path::new("vibevalley-pr.md")) {
         Ok(p) => tokio::fs::read_to_string(&p).await.ok().and_then(|text| pull_request_text(&text)),
@@ -818,7 +824,7 @@ pub(super) struct DigestArgs {
     window_hours: Option<i64>,
 }
 
-pub(super) async fn digest_get(f: &ToolRegistry, _who: &Who, a: DigestArgs) -> Result<String, String> {
+pub(super) async fn digest_get(f: &ToolRegistry, _who: &Who, a: DigestArgs) -> ToolTextResult {
     let digest = f
         .issue
         .issue_digest_get_endpoint(&IssueDigestGetInput { window_hours: a.window_hours }, f.ctx.clock.as_ref())
@@ -922,10 +928,10 @@ pub(super) struct TriageSuggestArgs {
     relations: Option<Vec<IssueRelation>>,
 }
 
-pub(super) async fn triage_suggest(f: &ToolRegistry, who: &Who, a: TriageSuggestArgs) -> Result<String, String> {
+pub(super) async fn triage_suggest(f: &ToolRegistry, who: &Who, a: TriageSuggestArgs) -> ToolTextResult {
     let rep = &replies().issue;
     let Who::Orchestrator(_) = who else {
-        return Err(rep.triage_orchestrator_only.clone());
+        return Err(ToolCallError::denied(rep.triage_orchestrator_only.clone()));
     };
     let created = f
         .issue

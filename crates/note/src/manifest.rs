@@ -4,10 +4,41 @@ use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
+use v_core::core::fault::{ErrorClass, Reportable};
 use vibevalley_protocol::{NoteFileMeta, NoteType};
 pub use vibevalley_protocol::{NoteTypeSpec, all_type_specs, type_spec};
 
-use crate::path::{NotePathZone, validate_note_path};
+use crate::path::{NotePathError, NotePathZone, validate_note_path};
+
+/// Validation and codec error for `manifest.json`.
+#[derive(Debug, thiserror::Error)]
+pub enum ManifestError {
+    #[error("unsupported manifest schemaVersion {0}")]
+    UnsupportedSchemaVersion(u32),
+    #[error("manifest.id cannot be empty")]
+    EmptyId,
+    #[error("{0}")]
+    InvalidTitle(String),
+    #[error("manifest.entry must reside under structure/")]
+    EntryNotInStructure,
+    #[error("manifest.files cannot list manifest.json")]
+    FilesListsManifest,
+    #[error(transparent)]
+    Path(#[from] NotePathError),
+    #[error("invalid manifest.json: {0}")]
+    InvalidJson(#[source] serde_json::Error),
+    #[error("{0}")]
+    Serialize(#[source] serde_json::Error),
+}
+
+impl Reportable for ManifestError {
+    fn error_class(&self) -> ErrorClass {
+        match self {
+            Self::Serialize(_) => ErrorClass::Internal,
+            _ => ErrorClass::InvalidInput,
+        }
+    }
+}
 
 /// Current manifest schema version for directory-backed notes.
 pub const MANIFEST_SCHEMA_VERSION: u32 = 1;
@@ -67,40 +98,40 @@ pub fn title_problem(title: &str) -> Option<String> {
 }
 
 /// Validates structural invariants of a decoded `manifest.json`.
-pub fn validate_manifest(manifest: &NoteManifest) -> Result<(), String> {
+pub fn validate_manifest(manifest: &NoteManifest) -> Result<(), ManifestError> {
     if manifest.schema_version != MANIFEST_SCHEMA_VERSION {
-        return Err(format!("unsupported manifest schemaVersion {}", manifest.schema_version));
+        return Err(ManifestError::UnsupportedSchemaVersion(manifest.schema_version));
     }
     if manifest.id.trim().is_empty() {
-        return Err("manifest.id cannot be empty".to_owned());
+        return Err(ManifestError::EmptyId);
     }
     if let Some(problem) = title_problem(&manifest.title) {
-        return Err(problem);
+        return Err(ManifestError::InvalidTitle(problem));
     }
     let entry_zone = validate_note_path(&manifest.entry)?;
     if entry_zone != NotePathZone::Structure {
-        return Err("manifest.entry must reside under structure/".to_owned());
+        return Err(ManifestError::EntryNotInStructure);
     }
     for file in &manifest.files {
         let zone = validate_note_path(file)?;
         if zone == NotePathZone::Manifest {
-            return Err("manifest.files cannot list manifest.json".to_owned());
+            return Err(ManifestError::FilesListsManifest);
         }
     }
     Ok(())
 }
 
 /// Parses and validates `manifest.json` UTF-8 text.
-pub fn parse_manifest(raw: &str) -> Result<NoteManifest, String> {
-    let manifest: NoteManifest = serde_json::from_str(raw).map_err(|e| format!("invalid manifest.json: {e}"))?;
+pub fn parse_manifest(raw: &str) -> Result<NoteManifest, ManifestError> {
+    let manifest: NoteManifest = serde_json::from_str(raw).map_err(ManifestError::InvalidJson)?;
     validate_manifest(&manifest)?;
     Ok(manifest)
 }
 
 /// Serializes and validates a `NoteManifest` as pretty JSON.
-pub fn serialize_manifest(manifest: &NoteManifest) -> Result<String, String> {
+pub fn serialize_manifest(manifest: &NoteManifest) -> Result<String, ManifestError> {
     validate_manifest(manifest)?;
-    let mut out = serde_json::to_string_pretty(manifest).map_err(|e| e.to_string())?;
+    let mut out = serde_json::to_string_pretty(manifest).map_err(ManifestError::Serialize)?;
     out.push('\n');
     Ok(out)
 }

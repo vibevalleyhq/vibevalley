@@ -8,7 +8,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::core::doc::{CONVERSATION_SCOPE, TodoDoc, read_doc, write_doc};
 use crate::core::extension::Extension;
-use crate::core::tool::{ReplayPolicy, Tool, ToolContext, TypedTool, TypedToolAdapter, TypedToolOutput};
+use crate::core::tool::{ReplayPolicy, Tool, ToolContext, ToolError, TypedTool, TypedToolAdapter, TypedToolOutput};
 use v_oar::BoxFuture;
 
 pub use crate::core::doc::{TodoItem as Todo, TodoState};
@@ -157,20 +157,23 @@ pub struct TodoChange {
     pub after: Option<Vec<String>>,
 }
 
-pub fn todo_update(g: &[Todo], id: &str, c: &TodoChange) -> Result<Vec<Todo>, String> {
+pub fn todo_update(g: &[Todo], id: &str, c: &TodoChange) -> Result<Vec<Todo>, ToolError> {
     let p = &crate::prompts::prompts().todo;
     let i = g
         .iter()
         .position(|t| t.id == id)
-        .ok_or_else(|| crate::prompts::render(&p.missing_task, &[("id", id)]))?;
+        .ok_or_else(|| ToolError::not_found(crate::prompts::render(&p.missing_task, &[("id", id)])))?;
     let mut t = g[i].clone();
     let open = matches!(t.state, TodoState::Waiting | TodoState::Failed);
     if (c.brief.is_some() || c.after.is_some()) && !open {
-        return Err(crate::prompts::render(&p.cannot_edit_closed, &[("id", id), ("state", t.state.word())]));
+        return Err(ToolError::invalid_input(crate::prompts::render(
+            &p.cannot_edit_closed,
+            &[("id", id), ("state", t.state.word())],
+        )));
     }
     if let Some(brief) = &c.brief {
         if brief.trim().is_empty() {
-            return Err(p.empty_brief.clone());
+            return Err(ToolError::invalid_input(p.empty_brief.clone()));
         }
         t.brief = brief.trim().to_string();
     }
@@ -190,10 +193,10 @@ pub fn todo_update(g: &[Todo], id: &str, c: &TodoChange) -> Result<Vec<Todo>, St
             }
             (TodoState::Waiting | TodoState::Working, TodoState::Done | TodoState::Failed | TodoState::Skipped) => t.state = to,
             (from, to) => {
-                return Err(crate::prompts::render(
+                return Err(ToolError::invalid_input(crate::prompts::render(
                     &p.bad_transition,
                     &[("id", id), ("from", from.word()), ("to", to.word())],
-                ));
+                )));
             }
         }
     }
@@ -202,7 +205,7 @@ pub fn todo_update(g: &[Todo], id: &str, c: &TodoChange) -> Result<Vec<Todo>, St
     if c.after.is_some() {
         let problems = edge_problems(&next);
         if !problems.is_empty() {
-            return Err(problems.join("；"));
+            return Err(ToolError::invalid_input(problems.join("；")));
         }
     }
     Ok(next)
@@ -253,16 +256,15 @@ pub struct TodoDetails {
     pub count: usize,
 }
 
-async fn read_todos(fallback: &Mutex<Vec<Todo>>, ctx: &ToolContext) -> Result<Vec<Todo>, String> {
+async fn read_todos(fallback: &Mutex<Vec<Todo>>, ctx: &ToolContext) -> Result<Vec<Todo>, ToolError> {
     if let Some(store) = &ctx.store
         && !ctx.conversation_id.is_empty()
     {
         let conv = ctx.conversation_id.clone();
-        return store
+        let doc = store
             .read(move |tx| Box::pin(async move { read_doc::<TodoDoc>(tx, CONVERSATION_SCOPE, &conv).await }))
-            .await
-            .map(|doc| doc.items)
-            .map_err(|e| e.to_string());
+            .await?;
+        return Ok(doc.items);
     }
     Ok(fallback.lock().clone())
 }
@@ -270,23 +272,23 @@ async fn read_todos(fallback: &Mutex<Vec<Todo>>, ctx: &ToolContext) -> Result<Ve
 async fn mutate_todos<R: Send + 'static>(
     fallback: &Mutex<Vec<Todo>>,
     ctx: &ToolContext,
-    f: impl FnOnce(&mut Vec<Todo>) -> Result<R, String> + Send + 'static,
-) -> Result<R, String> {
+    f: impl FnOnce(&mut Vec<Todo>) -> Result<R, ToolError> + Send + 'static,
+) -> Result<R, ToolError> {
     if let Some(store) = &ctx.store
         && !ctx.conversation_id.is_empty()
     {
         let conv = ctx.conversation_id.clone();
-        return store
+        let res = store
             .write(move |tx| {
                 Box::pin(async move {
                     let mut doc = read_doc::<TodoDoc>(tx, CONVERSATION_SCOPE, &conv).await?;
-                    let res = f(&mut doc.items).map_err(crate::durable::Error::Invalid)?;
+                    let res = f(&mut doc.items).map_err(|e| crate::durable::Error::Invalid(e.to_string()))?;
                     write_doc::<TodoDoc>(tx, CONVERSATION_SCOPE, &conv, &doc).await?;
                     Ok(res)
                 })
             })
-            .await
-            .map_err(|e| e.to_string());
+            .await?;
+        return Ok(res);
     }
     let mut g = fallback.lock();
     f(&mut g)
@@ -312,7 +314,7 @@ impl TypedTool for TodoAdd {
         ReplayPolicy::Unsafe
     }
 
-    fn execute<'a>(&'a self, args: Self::Args, ctx: &'a ToolContext) -> BoxFuture<'a, Result<TypedToolOutput<Self::Details>, String>> {
+    fn execute<'a>(&'a self, args: Self::Args, ctx: &'a ToolContext) -> BoxFuture<'a, Result<TypedToolOutput<Self::Details>, ToolError>> {
         Box::pin(async move {
             mutate_todos(&self.0, ctx, move |g| {
                 let (next, problems) = todo_add(g, &args.tasks);
@@ -322,10 +324,10 @@ impl TypedTool for TodoAdd {
                 } else {
                     let joined = problems.join("；");
                     let board = todo_text(g);
-                    Err(crate::prompts::render(
+                    Err(ToolError::invalid_input(crate::prompts::render(
                         &crate::prompts::prompts().todo.rejected,
                         &[("problems", &joined), ("board", &board)],
-                    ))
+                    )))
                 }
             })
             .await
@@ -349,7 +351,7 @@ impl TypedTool for TodoUpdate {
         ReplayPolicy::Unsafe
     }
 
-    fn execute<'a>(&'a self, args: Self::Args, ctx: &'a ToolContext) -> BoxFuture<'a, Result<TypedToolOutput<Self::Details>, String>> {
+    fn execute<'a>(&'a self, args: Self::Args, ctx: &'a ToolContext) -> BoxFuture<'a, Result<TypedToolOutput<Self::Details>, ToolError>> {
         Box::pin(async move {
             let change = TodoChange {
                 state: args.state.map(Into::into),
@@ -390,7 +392,7 @@ impl TypedTool for TodoList {
         ReplayPolicy::Safe
     }
 
-    fn execute<'a>(&'a self, _args: Self::Args, ctx: &'a ToolContext) -> BoxFuture<'a, Result<TypedToolOutput<Self::Details>, String>> {
+    fn execute<'a>(&'a self, _args: Self::Args, ctx: &'a ToolContext) -> BoxFuture<'a, Result<TypedToolOutput<Self::Details>, ToolError>> {
         Box::pin(async move {
             let g = read_todos(&self.0, ctx).await?;
             Ok(TypedToolOutput::ok_with(todo_text(&g), TodoDetails { count: g.len() }))

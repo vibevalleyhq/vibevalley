@@ -1,13 +1,21 @@
-//! Serializable layout tree: nested splits whose leaves are tab groups.
+//! Serializable session-first 2-pane layout: each open Session owns one primary
+//! Chat pane on the left and an isolated right-hand companion tab group
+//! (Trajectory, Diff, Files, File viewer, multiple independent Terminals).
 
 use std::path::PathBuf;
 
 use serde::{Deserialize, Serialize};
 pub use v_term::TabHookOverrides;
 
-pub type GroupId = u64;
 pub type TabId = u64;
-pub type SplitId = u64;
+
+pub const DEFAULT_SPLIT_RATIO: f32 = 0.52;
+pub const MIN_SPLIT_RATIO: f32 = 0.25;
+pub const MAX_SPLIT_RATIO: f32 = 0.75;
+
+fn default_split_ratio() -> f32 {
+    DEFAULT_SPLIT_RATIO
+}
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
@@ -53,7 +61,7 @@ pub enum PaneKind {
         #[serde(default, skip_serializing_if = "TabHookOverrides::is_empty")]
         hooks: TabHookOverrides,
     },
-    /// Direct OAR/ACP coding chat session bound to a project or worktree directory.
+    /// Primary coding chat session bound to a project or worktree directory.
     Chat {
         session_id: String,
         runtime: String,
@@ -61,6 +69,10 @@ pub enum PaneKind {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         title: Option<String>,
     },
+    /// Right-companion execution trajectory bound to the owning session.
+    Trajectory,
+    /// Right-companion project file tree & git browser focused on the owning session's worktree.
+    Files,
     File {
         path: PathBuf,
     },
@@ -71,14 +83,13 @@ pub enum PaneKind {
         /// Repository root when it is not the project's own (a task worktree).
         repo: Option<PathBuf>,
     },
-    /// A view supplied by an embedded view runtime rather than drawn by the
-    /// app itself. `module` names it; `props` is passed through untouched.
+    /// A view supplied by an embedded view runtime (`markdown`, `detail`, etc.).
     Hosted {
         module: String,
         #[serde(default)]
         props: serde_json::Value,
     },
-    /// A GPU-painted Papertrails diorama scene drawn by the app (`farm`); `props` is passed through untouched.
+    /// A GPU-painted Papertrails diorama scene (`farm`).
     Diorama {
         scene: String,
         #[serde(default)]
@@ -93,48 +104,65 @@ pub struct Tab {
     pub kind: PaneKind,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
-pub enum Axis {
-    /// Children sit side by side.
-    Horizontal,
-    /// Children are stacked top to bottom.
-    Vertical,
+pub enum PaneFocus {
+    #[default]
+    Chat,
+    Companion,
 }
 
+/// One Session's isolated 2-pane workspace: left primary Chat + right companion tab group.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct Group {
-    pub id: GroupId,
-    pub tabs: Vec<Tab>,
-    pub active: usize,
+pub struct SessionWorkspace {
+    pub chat: Tab,
+    #[serde(default)]
+    pub companions: Vec<Tab>,
+    #[serde(default)]
+    pub active_companion: usize,
+    #[serde(default)]
+    pub companion_open: bool,
+    #[serde(default = "default_split_ratio")]
+    pub split_ratio: f32,
 }
 
-impl Group {
-    pub fn active_tab(&self) -> Option<&Tab> {
-        self.tabs.get(self.active)
+impl SessionWorkspace {
+    pub fn active_companion_tab(&self) -> Option<&Tab> {
+        self.companions.get(self.active_companion)
+    }
+
+    pub fn is_companion_visible(&self) -> bool {
+        self.companion_open && !self.companions.is_empty()
+    }
+
+    pub fn session_id(&self) -> &str {
+        match &self.chat.kind {
+            PaneKind::Chat { session_id, .. } => session_id.as_str(),
+            _ => "",
+        }
+    }
+
+    pub fn cwd(&self) -> Option<&std::path::Path> {
+        match &self.chat.kind {
+            PaneKind::Chat { cwd, .. } => Some(cwd.as_path()),
+            _ => None,
+        }
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct Split {
-    pub id: SplitId,
-    pub axis: Axis,
-    pub children: Vec<Node>,
-    /// One fraction per child; they sum to 1.
-    pub ratios: Vec<f32>,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(tag = "node", rename_all = "snake_case")]
-pub enum Node {
-    Group(Group),
-    Split(Split),
+/// Location of a tab inside a [`Layout`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TabLocation {
+    Chat { session_index: usize },
+    Companion { session_index: usize, companion_index: usize },
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Layout {
-    pub root: Node,
-    pub focused: GroupId,
+    pub sessions: Vec<SessionWorkspace>,
+    pub active_session: usize,
+    #[serde(default)]
+    pub focus: PaneFocus,
     next_id: u64,
 }
 
@@ -144,23 +172,17 @@ impl Default for Layout {
     }
 }
 
-const MIN_RATIO: f32 = 0.05;
-
 impl Layout {
     pub fn new() -> Self {
         Layout {
-            root: Node::Group(Group {
-                id: 1,
-                tabs: Vec::new(),
-                active: 0,
-            }),
-            focused: 1,
-            next_id: 2,
+            sessions: Vec::new(),
+            active_session: 0,
+            focus: PaneFocus::Chat,
+            next_id: 1,
         }
     }
 
-    /// Parses stored JSON and repairs anything inconsistent, so a layout
-    /// written by an older build can never make the app unusable.
+    /// Parses stored JSON and repairs indices/ratios. Returns `None` for incompatible legacy shapes.
     pub fn from_json(value: &serde_json::Value) -> Option<Layout> {
         let mut layout: Layout = serde_json::from_value(value.clone()).ok()?;
         layout.normalize();
@@ -177,62 +199,311 @@ impl Layout {
         id
     }
 
-    pub fn groups(&self) -> Vec<&Group> {
-        fn walk<'a>(node: &'a Node, out: &mut Vec<&'a Group>) {
-            match node {
-                Node::Group(g) => out.push(g),
-                Node::Split(s) => s.children.iter().for_each(|c| walk(c, out)),
-            }
+    pub fn active_session(&self) -> Option<&SessionWorkspace> {
+        self.sessions.get(self.active_session)
+    }
+
+    pub fn active_session_mut(&mut self) -> Option<&mut SessionWorkspace> {
+        self.sessions.get_mut(self.active_session)
+    }
+
+    /// All tabs across every session (each session's primary chat followed by its companions).
+    pub fn tabs(&self) -> impl Iterator<Item = &Tab> {
+        self.sessions.iter().flat_map(|s| std::iter::once(&s.chat).chain(s.companions.iter()))
+    }
+
+    /// Every session's primary chat tab paired with whether that session is currently active.
+    pub fn chat_tabs(&self) -> impl Iterator<Item = (&Tab, bool)> {
+        self.sessions.iter().enumerate().map(|(i, s)| (&s.chat, i == self.active_session))
+    }
+
+    /// Tabs currently visible on screen (the active session's chat + its active companion if open).
+    pub fn visible_tabs(&self) -> Vec<&Tab> {
+        let Some(session) = self.active_session() else {
+            return Vec::new();
+        };
+        let mut out = vec![&session.chat];
+        if session.is_companion_visible()
+            && let Some(comp) = session.active_companion_tab()
+        {
+            out.push(comp);
         }
-        let mut out = Vec::new();
-        walk(&self.root, &mut out);
         out
     }
 
-    pub fn tabs(&self) -> impl Iterator<Item = &Tab> {
-        self.groups().into_iter().flat_map(|g| g.tabs.iter())
+    /// The focused tab on screen: the active companion tab when right pane is open and focused,
+    /// otherwise the active session's primary chat tab.
+    pub fn active_tab(&self) -> Option<&Tab> {
+        let session = self.active_session()?;
+        if self.focus == PaneFocus::Companion
+            && session.is_companion_visible()
+            && let Some(comp) = session.active_companion_tab()
+        {
+            return Some(comp);
+        }
+        Some(&session.chat)
     }
 
-    pub fn group(&self, id: GroupId) -> Option<&Group> {
-        self.groups().into_iter().find(|g| g.id == id)
-    }
-
-    fn group_mut(&mut self, id: GroupId) -> Option<&mut Group> {
-        fn walk(node: &mut Node, id: GroupId) -> Option<&mut Group> {
-            match node {
-                Node::Group(g) => (g.id == id).then_some(g),
-                Node::Split(s) => s.children.iter_mut().find_map(|c| walk(c, id)),
+    pub fn locate(&self, tab: TabId) -> Option<TabLocation> {
+        for (si, s) in self.sessions.iter().enumerate() {
+            if s.chat.id == tab {
+                return Some(TabLocation::Chat { session_index: si });
+            }
+            if let Some(ci) = s.companions.iter().position(|t| t.id == tab) {
+                return Some(TabLocation::Companion {
+                    session_index: si,
+                    companion_index: ci,
+                });
             }
         }
-        walk(&mut self.root, id)
-    }
-
-    pub fn focused_group(&self) -> &Group {
-        self.group(self.focused).unwrap_or_else(|| self.groups()[0])
-    }
-
-    pub fn active_tab(&self) -> Option<&Tab> {
-        self.focused_group().active_tab()
-    }
-
-    /// The group holding `tab` and the tab's index in it.
-    pub fn locate(&self, tab: TabId) -> Option<(GroupId, usize)> {
-        self.groups()
-            .into_iter()
-            .find_map(|g| g.tabs.iter().position(|t| t.id == tab).map(|i| (g.id, i)))
+        None
     }
 
     pub fn tab(&self, tab: TabId) -> Option<&Tab> {
-        self.tabs().find(|t| t.id == tab)
+        match self.locate(tab)? {
+            TabLocation::Chat { session_index } => Some(&self.sessions[session_index].chat),
+            TabLocation::Companion {
+                session_index,
+                companion_index,
+            } => self.sessions[session_index].companions.get(companion_index),
+        }
     }
 
     pub fn tab_mut(&mut self, tab: TabId) -> Option<&mut Tab> {
-        let (group, index) = self.locate(tab)?;
-        self.group_mut(group)?.tabs.get_mut(index)
+        match self.locate(tab)? {
+            TabLocation::Chat { session_index } => Some(&mut self.sessions[session_index].chat),
+            TabLocation::Companion {
+                session_index,
+                companion_index,
+            } => self.sessions[session_index].companions.get_mut(companion_index),
+        }
     }
 
-    pub fn find(&self, kind: &PaneKind) -> Option<TabId> {
-        self.tabs().find(|t| &t.kind == kind).map(|t| t.id)
+    /// Returns the owning session workspace for any tab (either chat or companion).
+    pub fn owner_session_of(&self, tab: TabId) -> Option<&SessionWorkspace> {
+        match self.locate(tab)? {
+            TabLocation::Chat { session_index } | TabLocation::Companion { session_index, .. } => self.sessions.get(session_index),
+        }
+    }
+
+    pub fn find_chat_by_session_id(&self, target_sid: &str) -> Option<TabId> {
+        if target_sid.is_empty() {
+            return None;
+        }
+        self.sessions.iter().find_map(|s| match &s.chat.kind {
+            PaneKind::Chat { session_id, .. } if session_id == target_sid => Some(s.chat.id),
+            _ => None,
+        })
+    }
+
+    /// Activates an existing chat session matching `session_id` (when non-empty),
+    /// or creates a new [`SessionWorkspace`] with a fresh Chat on the left.
+    pub fn open_chat_session(&mut self, session_id: String, runtime: String, cwd: PathBuf, title: Option<String>) -> TabId {
+        if let Some(existing) = self.find_chat_by_session_id(&session_id) {
+            self.activate(existing);
+            return existing;
+        }
+        let id = self.fresh_id();
+        self.sessions.push(SessionWorkspace {
+            chat: Tab {
+                id,
+                kind: PaneKind::Chat {
+                    session_id,
+                    runtime,
+                    cwd,
+                    title,
+                },
+            },
+            companions: Vec::new(),
+            active_companion: 0,
+            companion_open: false,
+            split_ratio: DEFAULT_SPLIT_RATIO,
+        });
+        self.active_session = self.sessions.len() - 1;
+        self.focus = PaneFocus::Chat;
+        id
+    }
+
+    /// Ensures at least one [`SessionWorkspace`] exists and returns its chat [`TabId`].
+    pub fn ensure_session(&mut self, default_cwd: PathBuf) -> TabId {
+        if let Some(s) = self.active_session() {
+            return s.chat.id;
+        }
+        self.open_chat_session(String::new(), "antigravity".to_string(), default_cwd, None)
+    }
+
+    /// Activates `tab`: switches to its owning session, focuses Chat if it is a chat tab,
+    /// or reveals & focuses it in the right companion pane if it is a companion tab.
+    pub fn activate(&mut self, tab: TabId) -> bool {
+        let Some(loc) = self.locate(tab) else { return false };
+        match loc {
+            TabLocation::Chat { session_index } => {
+                self.active_session = session_index;
+                self.focus = PaneFocus::Chat;
+            }
+            TabLocation::Companion {
+                session_index,
+                companion_index,
+            } => {
+                self.active_session = session_index;
+                let s = &mut self.sessions[session_index];
+                s.active_companion = companion_index;
+                s.companion_open = true;
+                self.focus = PaneFocus::Companion;
+            }
+        }
+        true
+    }
+
+    /// Opens `kind` in the active session's right-hand companion pane.
+    /// Non-terminal kinds deduplicate against existing companion tabs in the active session;
+    /// `PaneKind::Terminal` always opens a new independent tab.
+    pub fn open_companion(&mut self, kind: PaneKind) -> Option<TabId> {
+        let is_terminal = matches!(kind, PaneKind::Terminal { .. });
+        if !is_terminal && let Some(existing_idx) = self.active_session()?.companions.iter().position(|t| t.kind == kind) {
+            let s = self.active_session_mut()?;
+            s.active_companion = existing_idx;
+            s.companion_open = true;
+            let id = s.companions[existing_idx].id;
+            self.focus = PaneFocus::Companion;
+            return Some(id);
+        }
+        self.active_session()?;
+        let id = self.fresh_id();
+        let s = self.active_session_mut()?;
+        s.companions.push(Tab { id, kind });
+        s.active_companion = s.companions.len() - 1;
+        s.companion_open = true;
+        self.focus = PaneFocus::Companion;
+        Some(id)
+    }
+
+    /// Toggles a singleton companion tab (`Trajectory`, `Files`, or project `Diff`) from the header bar:
+    /// if the right pane is open and currently showing a matching tab, collapses the right pane;
+    /// otherwise opens or focuses that tab in the right pane.
+    pub fn toggle_companion(&mut self, kind: PaneKind) -> Option<TabId> {
+        let already_showing = self
+            .active_session()
+            .filter(|s| s.is_companion_visible())
+            .and_then(|s| s.active_companion_tab())
+            .is_some_and(|t| companion_header_matches(&t.kind, &kind));
+        if already_showing {
+            self.collapse_companion();
+            return None;
+        }
+        if let Some(existing_idx) = self.active_session()?.companions.iter().position(|t| companion_header_matches(&t.kind, &kind)) {
+            let s = self.active_session_mut()?;
+            s.active_companion = existing_idx;
+            s.companion_open = true;
+            let id = s.companions[existing_idx].id;
+            self.focus = PaneFocus::Companion;
+            return Some(id);
+        }
+        self.open_companion(kind)
+    }
+
+    /// Collapses the active session's right companion pane without closing its tabs or killing live terminals.
+    pub fn collapse_companion(&mut self) {
+        if let Some(s) = self.active_session_mut() {
+            s.companion_open = false;
+        }
+        self.focus = PaneFocus::Chat;
+    }
+
+    /// Sets the left Chat fraction of the active session's 2-pane split.
+    pub fn set_split_ratio(&mut self, ratio: f32) -> bool {
+        let Some(s) = self.active_session_mut() else {
+            return false;
+        };
+        if !ratio.is_finite() {
+            return false;
+        }
+        s.split_ratio = ratio.clamp(MIN_SPLIT_RATIO, MAX_SPLIT_RATIO);
+        true
+    }
+
+    /// Toggles focus between left Chat and right Companion when the right pane is visible.
+    pub fn toggle_focus(&mut self) {
+        if self.active_session().is_some_and(|s| s.is_companion_visible()) {
+            self.focus = match self.focus {
+                PaneFocus::Chat => PaneFocus::Companion,
+                PaneFocus::Companion => PaneFocus::Chat,
+            };
+        } else {
+            self.focus = PaneFocus::Chat;
+        }
+    }
+
+    /// Cycles the active tab inside the active session's right companion pane (when visible).
+    pub fn companion_cycle(&mut self, step: isize) {
+        if let Some(s) = self.active_session_mut()
+            && s.is_companion_visible()
+            && !s.companions.is_empty()
+        {
+            s.active_companion = (s.active_companion as isize + step).rem_euclid(s.companions.len() as isize) as usize;
+            self.focus = PaneFocus::Companion;
+        }
+    }
+
+    /// Reorders a companion tab within its owning session's right tab strip.
+    pub fn move_companion_tab(&mut self, tab: TabId, to_index: usize) -> bool {
+        let Some(TabLocation::Companion {
+            session_index,
+            companion_index,
+        }) = self.locate(tab)
+        else {
+            return false;
+        };
+        let s = &mut self.sessions[session_index];
+        let moved = s.companions.remove(companion_index);
+        let target = to_index.min(s.companions.len());
+        s.companions.insert(target, moved);
+        s.active_companion = target;
+        self.active_session = session_index;
+        s.companion_open = true;
+        self.focus = PaneFocus::Companion;
+        true
+    }
+
+    /// Removes `tab`. Closing a companion tab removes only that tab (collapsing the right pane if empty);
+    /// closing a session's chat tab closes that session and all of its companion tabs.
+    /// Returns every removed `(TabId, PaneKind)` so callers can tear down terminals & hosted surfaces.
+    pub fn close_tab(&mut self, tab: TabId) -> Vec<(TabId, PaneKind)> {
+        let Some(loc) = self.locate(tab) else {
+            return Vec::new();
+        };
+        match loc {
+            TabLocation::Companion {
+                session_index,
+                companion_index,
+            } => {
+                let s = &mut self.sessions[session_index];
+                let removed = s.companions.remove(companion_index);
+                if s.active_companion > companion_index || s.active_companion >= s.companions.len() {
+                    s.active_companion = s.active_companion.saturating_sub(1);
+                }
+                if s.companions.is_empty() {
+                    s.companion_open = false;
+                    if self.active_session == session_index {
+                        self.focus = PaneFocus::Chat;
+                    }
+                }
+                vec![(removed.id, removed.kind)]
+            }
+            TabLocation::Chat { session_index } => {
+                let removed = self.sessions.remove(session_index);
+                if self.active_session > session_index || self.active_session >= self.sessions.len() {
+                    self.active_session = self.active_session.saturating_sub(1);
+                }
+                self.focus = PaneFocus::Chat;
+                let mut out = Vec::with_capacity(1 + removed.companions.len());
+                out.push((removed.chat.id, removed.chat.kind));
+                for comp in removed.companions {
+                    out.push((comp.id, comp.kind));
+                }
+                out
+            }
+        }
     }
 
     pub fn terminal_ids(&self) -> Vec<String> {
@@ -273,288 +544,46 @@ impl Layout {
         true
     }
 
-    /// Opens `kind` in an adjacent group (or splits horizontally to the right when only one group
-    /// exists) so the currently active tab stays visible side-by-side.
-    pub fn open_adjacent(&mut self, kind: PaneKind) -> TabId {
-        if let Some(existing) = self.find(&kind)
-            && self.locate(existing).is_some_and(|(g, _)| g != self.focused)
-        {
-            self.activate(existing);
-            return existing;
-        }
-        let groups: Vec<GroupId> = self.groups().iter().map(|g| g.id).collect();
-        let focused = self.focused_group().id;
-        let adjacent = groups
-            .iter()
-            .position(|&g| g == focused)
-            .and_then(|at| groups.get(at + 1).copied())
-            .or_else(|| groups.iter().copied().find(|&g| g != focused));
-        if let Some(target) = adjacent {
-            return self.add_tab(Some(target), kind);
-        }
-        self.split(focused, Axis::Horizontal, kind).expect("focused group exists").1
-    }
-
-    /// Appends a tab to `group` (default: the focused group) and activates it.
-    pub fn add_tab(&mut self, group: Option<GroupId>, kind: PaneKind) -> TabId {
-        let id = self.fresh_id();
-        let target = group.filter(|g| self.group(*g).is_some()).unwrap_or(self.focused_group().id);
-        let g = self.group_mut(target).expect("target group exists");
-        g.tabs.push(Tab { id, kind });
-        g.active = g.tabs.len() - 1;
-        self.focused = target;
-        id
-    }
-
-    /// Activates the existing tab showing `kind`, or adds one. Terminals are
-    /// identified by their id, so this never duplicates a session.
-    pub fn open(&mut self, kind: PaneKind) -> TabId {
-        match self.find(&kind) {
-            Some(tab) => {
-                self.activate(tab);
-                tab
-            }
-            None => self.add_tab(None, kind),
-        }
-    }
-
-    pub fn activate(&mut self, tab: TabId) -> bool {
-        let Some((group, index)) = self.locate(tab) else { return false };
-        self.group_mut(group).expect("located group").active = index;
-        self.focused = group;
-        true
-    }
-
-    pub fn focus_group(&mut self, group: GroupId) -> bool {
-        let found = self.group(group).is_some();
-        if found {
-            self.focused = group;
-        }
-        found
-    }
-
-    /// Moves focus to the next (`+1`) or previous (`-1`) group in reading order.
-    pub fn focus_cycle(&mut self, step: isize) {
-        let ids: Vec<GroupId> = self.groups().iter().map(|g| g.id).collect();
-        let at = ids.iter().position(|id| *id == self.focused).unwrap_or(0) as isize;
-        self.focused = ids[(at + step).rem_euclid(ids.len() as isize) as usize];
-    }
-
-    /// Cycles the active tab inside the focused group.
-    pub fn tab_cycle(&mut self, step: isize) {
-        let focused = self.focused_group().id;
-        let g = self.group_mut(focused).expect("focused group");
-        if !g.tabs.is_empty() {
-            g.active = (g.active as isize + step).rem_euclid(g.tabs.len() as isize) as usize;
-        }
-    }
-
-    /// Removes a tab. A group left empty is removed too, unless it is the last one.
-    pub fn close_tab(&mut self, tab: TabId) -> Option<PaneKind> {
-        let (group, index) = self.locate(tab)?;
-        let g = self.group_mut(group).expect("located group");
-        let removed = g.tabs.remove(index);
-        if g.active > index || g.active >= g.tabs.len() {
-            g.active = g.active.saturating_sub(1);
-        }
-        if g.tabs.is_empty() {
-            self.remove_group(group);
-        }
-        Some(removed.kind)
-    }
-
-    fn remove_group(&mut self, group: GroupId) {
-        if matches!(&self.root, Node::Group(_)) {
-            return;
-        }
-        let order: Vec<GroupId> = self.groups().iter().map(|g| g.id).collect();
-        let at = order.iter().position(|g| *g == group).unwrap_or(0);
-        fn prune(node: &mut Node, group: GroupId) {
-            if let Node::Split(s) = node {
-                if let Some(i) = s.children.iter().position(|c| matches!(c, Node::Group(g) if g.id == group)) {
-                    s.children.remove(i);
-                    s.ratios.remove(i);
-                } else {
-                    s.children.iter_mut().for_each(|c| prune(c, group));
-                }
-            }
-        }
-        prune(&mut self.root, group);
-        collapse(&mut self.root);
-        if self.focused == group {
-            let remaining: Vec<GroupId> = self.groups().iter().map(|g| g.id).collect();
-            self.focused = remaining[at.saturating_sub(1).min(remaining.len() - 1)];
-        }
-    }
-
-    /// Splits `group` along `axis`, placing a new group with one tab after it.
-    pub fn split(&mut self, group: GroupId, axis: Axis, kind: PaneKind) -> Option<(GroupId, TabId)> {
-        self.group(group)?;
-        let (new_group, tab, split_id) = (self.fresh_id(), self.fresh_id(), self.fresh_id());
-        let new_node = Node::Group(Group {
-            id: new_group,
-            tabs: vec![Tab { id: tab, kind }],
-            active: 0,
-        });
-
-        fn insert(node: &mut Node, group: GroupId, axis: Axis, split_id: SplitId, new_node: &mut Option<Node>) -> bool {
-            match node {
-                Node::Group(g) if g.id == group => {
-                    let old = std::mem::replace(
-                        node,
-                        Node::Group(Group {
-                            id: 0,
-                            tabs: Vec::new(),
-                            active: 0,
-                        }),
-                    );
-                    *node = Node::Split(Split {
-                        id: split_id,
-                        axis,
-                        children: vec![old, new_node.take().expect("inserted once")],
-                        ratios: vec![0.5, 0.5],
-                    });
-                    true
-                }
-                Node::Group(_) => false,
-                Node::Split(s) => {
-                    let direct = s.children.iter().position(|c| matches!(c, Node::Group(g) if g.id == group));
-                    match direct {
-                        Some(i) if s.axis == axis => {
-                            let half = s.ratios[i] / 2.0;
-                            s.ratios[i] = half;
-                            s.ratios.insert(i + 1, half);
-                            s.children.insert(i + 1, new_node.take().expect("inserted once"));
-                            true
-                        }
-                        _ => s.children.iter_mut().any(|c| insert(c, group, axis, split_id, new_node)),
-                    }
-                }
-            }
-        }
-        let mut slot = Some(new_node);
-        insert(&mut self.root, group, axis, split_id, &mut slot);
-        self.focused = new_group;
-        Some((new_group, tab))
-    }
-
-    /// Moves a tab to another group at `index` (clamped) and activates it.
-    pub fn move_tab(&mut self, tab: TabId, to: GroupId, index: usize) -> bool {
-        let Some((from, at)) = self.locate(tab) else { return false };
-        if self.group(to).is_none() {
-            return false;
-        }
-        let source = self.group_mut(from).expect("source group");
-        let moved = source.tabs.remove(at);
-        if source.active > at || source.active >= source.tabs.len() {
-            source.active = source.active.saturating_sub(1);
-        }
-        let source_empty = source.tabs.is_empty();
-        let target = self.group_mut(to).expect("target group");
-        let index = index.min(target.tabs.len());
-        target.tabs.insert(index, moved);
-        target.active = index;
-        self.focused = to;
-        if source_empty && from != to {
-            self.remove_group(from);
-        }
-        true
-    }
-
-    /// Moves the divider after child `index` of a split so that child takes
-    /// `fraction` of the space it shares with the next child.
-    pub fn resize(&mut self, split: SplitId, index: usize, fraction: f32) -> bool {
-        fn walk(node: &mut Node, split: SplitId) -> Option<&mut Split> {
-            let Node::Split(s) = node else { return None };
-            if s.id == split {
-                return Some(s);
-            }
-            s.children.iter_mut().find_map(|c| walk(c, split))
-        }
-        let Some(s) = walk(&mut self.root, split) else { return false };
-        if index + 1 >= s.ratios.len() {
-            return false;
-        }
-        let pair = s.ratios[index] + s.ratios[index + 1];
-        let first = (pair * fraction).clamp(MIN_RATIO.min(pair / 2.0), pair - MIN_RATIO.min(pair / 2.0));
-        s.ratios[index] = first;
-        s.ratios[index + 1] = pair - first;
-        true
-    }
-
     fn normalize(&mut self) {
-        fn fix(node: &mut Node, max_id: &mut u64) {
-            match node {
-                Node::Group(g) => {
-                    *max_id = (*max_id).max(g.id).max(g.tabs.iter().map(|t| t.id).max().unwrap_or(0));
-                    g.active = g.active.min(g.tabs.len().saturating_sub(1));
-                }
-                Node::Split(s) => {
-                    *max_id = (*max_id).max(s.id);
-                    s.children.iter_mut().for_each(|c| fix(c, max_id));
-                    let n = s.children.len();
-                    let sum: f32 = s.ratios.iter().sum();
-                    if s.ratios.len() != n || s.ratios.iter().any(|r| !r.is_finite() || *r <= 0.0) || sum <= 0.0 {
-                        s.ratios = vec![1.0 / n.max(1) as f32; n];
-                    } else {
-                        s.ratios.iter_mut().for_each(|r| *r /= sum);
-                    }
-                }
+        let mut max_id = 0u64;
+        for s in &mut self.sessions {
+            max_id = max_id.max(s.chat.id);
+            for t in &s.companions {
+                max_id = max_id.max(t.id);
+            }
+            if s.companions.is_empty() {
+                s.active_companion = 0;
+                s.companion_open = false;
+            } else {
+                s.active_companion = s.active_companion.min(s.companions.len() - 1);
+            }
+            if !s.split_ratio.is_finite() || s.split_ratio <= 0.0 {
+                s.split_ratio = DEFAULT_SPLIT_RATIO;
+            } else {
+                s.split_ratio = s.split_ratio.clamp(MIN_SPLIT_RATIO, MAX_SPLIT_RATIO);
             }
         }
-        let mut max_id = 0;
-        fix(&mut self.root, &mut max_id);
-        collapse(&mut self.root);
-        if let Node::Split(s) = &self.root
-            && s.children.is_empty()
-        {
-            self.root = Node::Group(Group {
-                id: max_id + 1,
-                tabs: Vec::new(),
-                active: 0,
-            });
-            max_id += 1;
+        if self.sessions.is_empty() {
+            self.active_session = 0;
+            self.focus = PaneFocus::Chat;
+        } else {
+            self.active_session = self.active_session.min(self.sessions.len() - 1);
+            if self.focus == PaneFocus::Companion && !self.sessions[self.active_session].is_companion_visible() {
+                self.focus = PaneFocus::Chat;
+            }
         }
         self.next_id = self.next_id.max(max_id + 1);
-        if self.group(self.focused).is_none() {
-            self.focused = self.groups()[0].id;
-        }
     }
 }
 
-/// Replaces single-child splits by their child and inlines nested splits of
-/// the same axis.
-fn collapse(node: &mut Node) {
-    let Node::Split(s) = node else { return };
-    s.children.iter_mut().for_each(collapse);
-    let mut i = 0;
-    while i < s.children.len() {
-        match &mut s.children[i] {
-            Node::Split(inner) if inner.children.is_empty() => {
-                s.children.remove(i);
-                s.ratios.remove(i);
-                continue;
-            }
-            Node::Split(inner) if inner.axis == s.axis => {
-                let share = s.ratios[i];
-                let children = std::mem::take(&mut inner.children);
-                let ratios: Vec<f32> = inner.ratios.iter().map(|r| r * share).collect();
-                let n = children.len();
-                s.children.splice(i..=i, children);
-                s.ratios.splice(i..=i, ratios);
-                i += n;
-                continue;
-            }
-            _ => {}
-        }
-        i += 1;
-    }
-    let sum: f32 = s.ratios.iter().sum();
-    if sum > 0.0 {
-        s.ratios.iter_mut().for_each(|r| *r /= sum);
-    }
-    if s.children.len() == 1 {
-        *node = s.children.remove(0);
+/// Matches header toggle targets so clicking `Diff` focuses/toggles the session's main Diff tab,
+/// `Trajectory` matches `Trajectory`, and `Files` matches `Files`.
+fn companion_header_matches(existing: &PaneKind, target: &PaneKind) -> bool {
+    match (existing, target) {
+        (PaneKind::Trajectory, PaneKind::Trajectory) => true,
+        (PaneKind::Files, PaneKind::Files) => true,
+        (PaneKind::Diff { path: None, .. }, PaneKind::Diff { path: None, .. }) => true,
+        _ => existing == target,
     }
 }
 
@@ -562,10 +591,101 @@ fn collapse(node: &mut Node) {
 mod tests {
     use super::*;
 
+    fn term(id: &str) -> PaneKind {
+        PaneKind::Terminal {
+            terminal_id: id.into(),
+            link: None,
+            hooks: TabHookOverrides::default(),
+        }
+    }
+
+    fn file(p: &str) -> PaneKind {
+        PaneKind::File { path: p.into() }
+    }
+
+    #[test]
+    fn sessions_isolate_their_own_companion_tabs_and_terminals() {
+        let mut layout = Layout::new();
+        let s1 = layout.open_chat_session("sess-1".into(), "claude".into(), "/repo".into(), Some("First".into()));
+        let t1 = layout.open_companion(term("term-a1")).unwrap();
+        let t2 = layout.open_companion(term("term-a2")).unwrap();
+        assert_ne!(t1, t2, "each terminal opens an independent companion tab");
+        assert_eq!(layout.active_session().unwrap().companions.len(), 2);
+        assert!(layout.active_session().unwrap().is_companion_visible());
+
+        let s2 = layout.open_chat_session("sess-2".into(), "claude".into(), "/repo".into(), Some("Second".into()));
+        assert_eq!(layout.active_session().unwrap().chat.id, s2);
+        assert!(layout.active_session().unwrap().companions.is_empty());
+        assert!(!layout.active_session().unwrap().is_companion_visible());
+        let traj2 = layout.open_companion(PaneKind::Trajectory).unwrap();
+        assert_eq!(layout.visible_tabs().iter().map(|t| t.id).collect::<Vec<_>>(), vec![s2, traj2]);
+
+        // Switching back to Session 1 restores its exact 2 terminals and active companion tab.
+        assert!(layout.activate(s1));
+        assert_eq!(layout.active_session().unwrap().companions.len(), 2);
+        assert_eq!(layout.active_session().unwrap().active_companion_tab().unwrap().id, t2);
+        assert_eq!(layout.focus, PaneFocus::Chat);
+    }
+
+    #[test]
+    fn toggle_companion_opens_switches_and_collapses_cleanly() {
+        let mut layout = Layout::new();
+        layout.open_chat_session("s1".into(), "antigravity".into(), "/repo".into(), None);
+
+        let traj = layout.toggle_companion(PaneKind::Trajectory).unwrap();
+        assert!(layout.active_session().unwrap().is_companion_visible());
+        assert_eq!(layout.active_tab().unwrap().id, traj);
+
+        // Clicking Trajectory again while it is active collapses the right pane without deleting the tab.
+        assert!(layout.toggle_companion(PaneKind::Trajectory).is_none());
+        assert!(!layout.active_session().unwrap().is_companion_visible());
+        assert_eq!(layout.active_session().unwrap().companions.len(), 1);
+        assert_eq!(layout.focus, PaneFocus::Chat);
+
+        // Clicking Files opens Files and re-expands right pane.
+        let files = layout.toggle_companion(PaneKind::Files).unwrap();
+        assert_eq!(layout.active_session().unwrap().companions.len(), 2);
+        assert_eq!(layout.active_tab().unwrap().id, files);
+
+        // Clicking Trajectory switches back to the existing Trajectory tab (no duplicate).
+        assert_eq!(layout.toggle_companion(PaneKind::Trajectory), Some(traj));
+        assert_eq!(layout.active_session().unwrap().companions.len(), 2);
+    }
+
+    #[test]
+    fn closing_chat_tab_returns_chat_and_all_its_companion_tabs() {
+        let mut layout = Layout::new();
+        let s1 = layout.open_chat_session("s1".into(), "claude".into(), "/repo".into(), None);
+        let t1 = layout.open_companion(term("t1")).unwrap();
+        let f1 = layout.open_companion(file("a.rs")).unwrap();
+        let s2 = layout.open_chat_session("s2".into(), "claude".into(), "/repo".into(), None);
+
+        let closed = layout.close_tab(s1);
+        let closed_ids: Vec<TabId> = closed.into_iter().map(|(id, _)| id).collect();
+        assert_eq!(closed_ids, vec![s1, t1, f1]);
+        assert_eq!(layout.sessions.len(), 1);
+        assert_eq!(layout.active_session().unwrap().chat.id, s2);
+    }
+
+    #[test]
+    fn closing_last_companion_collapses_right_pane_and_restores_chat_focus() {
+        let mut layout = Layout::new();
+        let s1 = layout.open_chat_session("s1".into(), "claude".into(), "/repo".into(), None);
+        let f1 = layout.open_companion(file("a.rs")).unwrap();
+        assert_eq!(layout.focus, PaneFocus::Companion);
+
+        let closed = layout.close_tab(f1);
+        assert_eq!(closed.len(), 1);
+        assert!(!layout.active_session().unwrap().is_companion_visible());
+        assert_eq!(layout.focus, PaneFocus::Chat);
+        assert_eq!(layout.active_tab().unwrap().id, s1);
+    }
+
     #[test]
     fn regression_named_terminal_origin_survives_layout_save_and_restore() {
-        let mut layout = Layout::default();
-        let tab = layout.add_tab(None, term("worker"));
+        let mut layout = Layout::new();
+        layout.open_chat_session("s1".into(), "claude".into(), "/repo".into(), None);
+        let tab = layout.open_companion(term("worker")).unwrap();
         let target = TerminalLink {
             directory: "/work/issue-23".into(),
             title: "#23".into(),
@@ -591,10 +711,11 @@ mod tests {
 
     #[test]
     fn terminal_hook_overrides_round_trip_and_omit_when_empty() {
-        let mut layout = Layout::default();
-        let t_default = layout.add_tab(None, term("default-tab"));
+        let mut layout = Layout::new();
+        layout.open_chat_session("s1".into(), "claude".into(), "/repo".into(), None);
+        let t_default = layout.open_companion(term("default-tab")).unwrap();
         let json = layout.to_json();
-        let tab_json = &json["root"]["tabs"][0];
+        let tab_json = &json["sessions"][0]["companions"][0];
         assert!(tab_json.get("hooks").is_none(), "empty hooks must not bloat layout JSON");
 
         let mut overrides = TabHookOverrides::default();
@@ -607,275 +728,17 @@ mod tests {
         assert!(restored.tab(t_default).is_some());
     }
 
-    fn term(id: &str) -> PaneKind {
-        PaneKind::Terminal {
-            terminal_id: id.into(),
-            link: None,
-            hooks: TabHookOverrides::default(),
-        }
-    }
-
-    fn file(p: &str) -> PaneKind {
-        PaneKind::File { path: p.into() }
-    }
-
     #[test]
-    fn add_open_and_activate() {
-        let mut l = Layout::new();
-        let a = l.add_tab(None, term("a"));
-        let b = l.add_tab(None, file("src/main.rs"));
-        assert_eq!(l.active_tab().unwrap().id, b);
-        assert_eq!(l.open(file("src/main.rs")), b, "open reuses an existing tab");
-        assert_eq!(l.open(term("a")), a);
-        assert_eq!(l.active_tab().unwrap().id, a);
-        assert_eq!(l.tabs().count(), 2);
-        assert_eq!(l.terminal_ids(), vec!["a".to_string()]);
-    }
+    fn move_companion_tab_reorders_within_session() {
+        let mut layout = Layout::new();
+        layout.open_chat_session("s1".into(), "claude".into(), "/repo".into(), None);
+        let a = layout.open_companion(file("a.rs")).unwrap();
+        let b = layout.open_companion(file("b.rs")).unwrap();
+        let c = layout.open_companion(file("c.rs")).unwrap();
 
-    #[test]
-    fn split_same_axis_stays_flat_and_ratios_sum_to_one() {
-        let mut l = Layout::new();
-        l.add_tab(None, term("a"));
-        let g1 = l.focused;
-        let (g2, _) = l.split(g1, Axis::Horizontal, term("b")).unwrap();
-        let (g3, _) = l.split(g2, Axis::Horizontal, term("c")).unwrap();
-        let Node::Split(s) = &l.root else { panic!("root is a split") };
-        assert_eq!(s.children.len(), 3);
-        assert!((s.ratios.iter().sum::<f32>() - 1.0).abs() < 1e-5);
-        assert_eq!(l.focused, g3);
-        assert_eq!(l.groups().iter().map(|g| g.id).collect::<Vec<_>>(), vec![g1, g2, g3]);
-    }
-
-    #[test]
-    fn split_other_axis_nests() {
-        let mut l = Layout::new();
-        l.add_tab(None, term("a"));
-        let g1 = l.focused;
-        let (g2, _) = l.split(g1, Axis::Horizontal, term("b")).unwrap();
-        l.split(g2, Axis::Vertical, term("c")).unwrap();
-        let Node::Split(s) = &l.root else { panic!() };
-        assert_eq!(s.axis, Axis::Horizontal);
-        assert!(matches!(&s.children[1], Node::Split(inner) if inner.axis == Axis::Vertical && inner.children.len() == 2));
-    }
-
-    #[test]
-    fn closing_last_tab_of_a_group_collapses_the_split() {
-        let mut l = Layout::new();
-        l.add_tab(None, term("a"));
-        let g1 = l.focused;
-        let (g2, t2) = l.split(g1, Axis::Horizontal, term("b")).unwrap();
-        let (_, t3) = l.split(g2, Axis::Vertical, term("c")).unwrap();
-        assert_eq!(l.close_tab(t3), Some(term("c")));
-        assert_eq!(l.focused, g2);
-        assert_eq!(l.close_tab(t2), Some(term("b")));
-        assert!(matches!(&l.root, Node::Group(g) if g.id == g1));
-        assert_eq!(l.focused, g1);
-    }
-
-    #[test]
-    fn closing_the_only_tab_keeps_an_empty_root_group() {
-        let mut l = Layout::new();
-        let t = l.add_tab(None, term("a"));
-        l.close_tab(t);
-        assert_eq!(l.groups().len(), 1);
-        assert!(l.active_tab().is_none());
-        assert!(l.close_tab(t).is_none());
-    }
-
-    #[test]
-    fn close_adjusts_active_index() {
-        let mut l = Layout::new();
-        let a = l.add_tab(None, term("a"));
-        let b = l.add_tab(None, term("b"));
-        let c = l.add_tab(None, term("c"));
-        l.activate(b);
-        l.close_tab(a);
-        assert_eq!(l.active_tab().unwrap().id, b);
-        l.activate(c);
-        l.close_tab(c);
-        assert_eq!(l.active_tab().unwrap().id, b);
-    }
-
-    #[test]
-    fn move_tab_between_groups_removes_emptied_group() {
-        let mut l = Layout::new();
-        let a = l.add_tab(None, term("a"));
-        let g1 = l.focused;
-        let (g2, b) = l.split(g1, Axis::Horizontal, term("b")).unwrap();
-        assert!(l.move_tab(b, g1, 0));
-        assert_eq!(l.groups().len(), 1);
-        assert!(l.group(g2).is_none());
-        assert_eq!(l.group(g1).unwrap().tabs.iter().map(|t| t.id).collect::<Vec<_>>(), vec![b, a]);
-        assert_eq!(l.active_tab().unwrap().id, b);
-    }
-
-    #[test]
-    fn resize_clamps_and_preserves_sum() {
-        let mut l = Layout::new();
-        l.add_tab(None, term("a"));
-        let g1 = l.focused;
-        l.split(g1, Axis::Horizontal, term("b")).unwrap();
-        let Node::Split(s) = &l.root else { panic!() };
-        let id = s.id;
-        assert!(l.resize(id, 0, 0.999));
-        let Node::Split(s) = &l.root else { panic!() };
-        assert!((s.ratios[0] - 0.95).abs() < 1e-5);
-        assert!((s.ratios.iter().sum::<f32>() - 1.0).abs() < 1e-5);
-        assert!(!l.resize(id, 1, 0.5));
-        assert!(!l.resize(9999, 0, 0.5));
-    }
-
-    #[test]
-    fn focus_and_tab_cycling_wrap() {
-        let mut l = Layout::new();
-        l.add_tab(None, term("a"));
-        let g1 = l.focused;
-        let (g2, _) = l.split(g1, Axis::Horizontal, term("b")).unwrap();
-        l.focus_cycle(1);
-        assert_eq!(l.focused, g1);
-        l.focus_cycle(-1);
-        assert_eq!(l.focused, g2);
-        let c = l.add_tab(None, term("c"));
-        l.tab_cycle(1);
-        assert_ne!(l.active_tab().unwrap().id, c);
-        l.tab_cycle(-1);
-        assert_eq!(l.active_tab().unwrap().id, c);
-    }
-
-    #[test]
-    fn json_round_trip() {
-        let mut l = Layout::new();
-        l.add_tab(None, term("a"));
-        let g1 = l.focused;
-        let (g2, _) = l.split(g1, Axis::Horizontal, file("README.md")).unwrap();
-        l.split(
-            g2,
-            Axis::Vertical,
-            PaneKind::Diorama {
-                scene: "farm".into(),
-                props: serde_json::json!({}),
-            },
-        )
-        .unwrap();
-        l.add_tab(
-            None,
-            PaneKind::Diff {
-                spec: DiffSpec::Range {
-                    from: "a".into(),
-                    to: "b".into(),
-                },
-                path: None,
-                repo: Some("/w".into()),
-            },
-        );
-        l.add_tab(
-            None,
-            PaneKind::Hosted {
-                module: "agents/board".into(),
-                props: serde_json::json!({"project": 3}),
-            },
-        );
-        let restored = Layout::from_json(&l.to_json()).unwrap();
-        assert_eq!(restored, l);
-        let mut restored = restored;
-        let fresh = restored.add_tab(None, term("z"));
-        assert!(l.tab(fresh).is_none(), "ids continue after the restored ones");
-    }
-
-    #[test]
-    fn from_json_repairs_broken_state() {
-        let json = serde_json::json!({
-            "root": {"node": "split", "id": 7, "axis": "horizontal", "ratios": [3.0],
-                "children": [
-                    {"node": "group", "id": 3, "active": 9, "tabs": [{"id": 4, "kind": "terminal", "terminal_id": "a"}]},
-                    {"node": "split", "id": 8, "axis": "vertical", "ratios": [], "children": []}
-                ]},
-            "focused": 99,
-            "next_id": 1
-        });
-        let mut l = Layout::from_json(&json).unwrap();
-        assert!(matches!(&l.root, Node::Group(g) if g.id == 3 && g.active == 0));
-        assert_eq!(l.focused, 3);
-        assert!(l.add_tab(None, term("b")) > 8);
-        assert!(Layout::from_json(&serde_json::json!({"nope": 1})).is_none());
-    }
-
-    #[test]
-    fn chat_pane_json_round_trip() {
-        let mut l = Layout::new();
-        let t1 = l.add_tab(None, term("a"));
-        let t2 = l.add_tab(
-            None,
-            PaneKind::Chat {
-                session_id: "sess-123".into(),
-                runtime: "antigravity".into(),
-                cwd: "/work/repo".into(),
-                title: Some("ACP refactor".into()),
-            },
-        );
-        let t3 = l.add_tab(
-            None,
-            PaneKind::Chat {
-                session_id: String::new(),
-                runtime: "claude".into(),
-                cwd: "/work/repo".into(),
-                title: None,
-            },
-        );
-        let restored = Layout::from_json(&l.to_json()).unwrap();
-        assert_eq!(restored, l);
-        assert!(matches!(restored.tab(t1).unwrap().kind, PaneKind::Terminal { .. }));
-        assert_eq!(
-            restored.tab(t2).unwrap().kind,
-            PaneKind::Chat {
-                session_id: "sess-123".into(),
-                runtime: "antigravity".into(),
-                cwd: "/work/repo".into(),
-                title: Some("ACP refactor".into()),
-            }
-        );
-        assert_eq!(
-            restored.tab(t3).unwrap().kind,
-            PaneKind::Chat {
-                session_id: String::new(),
-                runtime: "claude".into(),
-                cwd: "/work/repo".into(),
-                title: None,
-            }
-        );
-    }
-
-    #[test]
-    fn open_adjacent_splits_when_single_group_and_reuses_adjacent_group() {
-        let mut l = Layout::new();
-        let chat_tab = l.add_tab(
-            None,
-            PaneKind::Chat {
-                session_id: "sess-1".into(),
-                runtime: "antigravity".into(),
-                cwd: "/work/repo".into(),
-                title: None,
-            },
-        );
-        let left_group = l.focused;
-
-        // Single group: opening a file adjacent creates a horizontal right split, keeping Chat active on the left.
-        let file1 = l.open_adjacent(file("src/a.rs"));
-        assert_eq!(l.groups().len(), 2);
-        assert_eq!(l.group(left_group).unwrap().active_tab().unwrap().id, chat_tab);
-        let right_group = l.locate(file1).unwrap().0;
-        assert_ne!(right_group, left_group);
-
-        // Refocus left group and open a second file adjacent: reuses existing right group rather than splitting a 3rd time.
-        l.focus_group(left_group);
-        let file2 = l.open_adjacent(file("src/b.rs"));
-        assert_eq!(l.groups().len(), 2);
-        assert_eq!(l.locate(file2).unwrap().0, right_group);
-
-        // Re-opening file1 from the left group activates the existing right-group tab without duplicating it.
-        l.focus_group(left_group);
-        let file1_again = l.open_adjacent(file("src/a.rs"));
-        assert_eq!(file1_again, file1);
-        assert_eq!(l.group(right_group).unwrap().tabs.len(), 2);
+        assert!(layout.move_companion_tab(c, 0));
+        let ids: Vec<TabId> = layout.active_session().unwrap().companions.iter().map(|t| t.id).collect();
+        assert_eq!(ids, vec![c, a, b]);
+        assert_eq!(layout.active_tab().unwrap().id, c);
     }
 }

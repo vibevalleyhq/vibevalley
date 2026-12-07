@@ -119,7 +119,7 @@ async fn evaluate_one(spec: &GraderSpec, ctx: &GradeContext<'_>) -> GraderResult
             Err(err) => GraderResult {
                 kind: "fileExists".into(),
                 passed: false,
-                summary: err,
+                summary: err.to_string(),
                 details: json!({ "path": path }),
             },
         },
@@ -219,7 +219,7 @@ fn check_file_needle(workspace: &Path, rel: &str, needle: &str, expect_present: 
             return GraderResult {
                 kind: kind.into(),
                 passed: false,
-                summary: err,
+                summary: err.to_string(),
                 details: json!({ "path": rel }),
             };
         }
@@ -249,14 +249,28 @@ fn check_file_needle(workspace: &Path, rel: &str, needle: &str, expect_present: 
     }
 }
 
-fn resolve_workspace_path(workspace: &Path, rel: &str) -> Result<PathBuf, String> {
+#[derive(Debug, thiserror::Error)]
+enum WorkspacePathError {
+    #[error("absolute path is not allowed in workspace check: {0}")]
+    Absolute(String),
+    #[error("path escapes workspace: {0}")]
+    EscapesWorkspace(String),
+}
+
+impl v_core::core::fault::Reportable for WorkspacePathError {
+    fn error_class(&self) -> v_core::core::fault::ErrorClass {
+        v_core::core::fault::ErrorClass::InvalidInput
+    }
+}
+
+fn resolve_workspace_path(workspace: &Path, rel: &str) -> Result<PathBuf, WorkspacePathError> {
     let p = Path::new(rel);
     if p.is_absolute() {
-        return Err(format!("absolute path is not allowed in workspace check: {rel}"));
+        return Err(WorkspacePathError::Absolute(rel.to_owned()));
     }
     for comp in p.components() {
         if matches!(comp, Component::ParentDir | Component::Prefix(_) | Component::RootDir) {
-            return Err(format!("path escapes workspace: {rel}"));
+            return Err(WorkspacePathError::EscapesWorkspace(rel.to_owned()));
         }
     }
     Ok(workspace.join(p))

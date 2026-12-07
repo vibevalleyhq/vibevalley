@@ -1,4 +1,6 @@
-pub use crate::core::tool::{ReplayPolicy, Tool, ToolContext, ToolOutput, ToolUpdate, TypedTool, TypedToolAdapter, TypedToolOutput, typed_execute, typed_spec};
+pub use crate::core::tool::{
+    ReplayPolicy, Tool, ToolContext, ToolError, ToolOutput, ToolUpdate, TypedTool, TypedToolAdapter, TypedToolOutput, typed_execute, typed_spec,
+};
 
 pub mod bash;
 pub mod deep_search;

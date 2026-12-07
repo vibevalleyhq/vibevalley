@@ -38,11 +38,12 @@ pub use canvas::{
     render_canvas, should_offload_canvas, vv_canvas, vv_canvas_palette,
 };
 pub use chart::{
-    ASYNC_CHART_BYTE_THRESHOLD, RenderedSvg, VvChart, VvChartElement, VvChartProps, cached_render_chart, chart_cache_stats, clear_chart_cache, render_chart,
-    should_offload_chart, vv_chart, vv_chart_palette,
+    ASYNC_CHART_BYTE_THRESHOLD, ChartRenderError, RenderedSvg, VvChart, VvChartElement, VvChartProps, cached_render_chart, chart_cache_stats,
+    clear_chart_cache, render_chart, should_offload_chart, vv_chart, vv_chart_palette,
 };
 pub use chart_hit::{
-    VvChartTableData, VvChartTableSeries, VvDiagramPreviewResult, VvMathCheckResult, VvRichExport, VvRichExportResult, rasterize_svg_to_png_data_url,
+    SvgRasterError, VvChartTableData, VvChartTableSeries, VvDiagramPreviewResult, VvMathCheckResult, VvRichExport, VvRichExportResult,
+    rasterize_svg_to_png_data_url,
 };
 pub use code_block::{
     ASYNC_HIGHLIGHT_BYTE_THRESHOLD, ASYNC_HIGHLIGHT_LINE_THRESHOLD, CODE_LINE_HEIGHT, DEFAULT_FOLD_LINES, VvCodeBlock, VvCodeBlockElement, VvCodeBlockEvent,
@@ -66,16 +67,16 @@ pub use highlight::{
 };
 pub use icon::{DEFAULT_ICON_SIZE, ICON_NAMES, IconShape, VvIcon, VvIconElement, VvIconProps, icon_shapes, paint_icon, resolve_icon_color, vv_icon};
 pub use image_diff::{VvImageDiffMask, clear_image_diff_cache, image_diff_mask};
-pub use math::{clear_math_cache, math_render_error, render_math_element};
+pub use math::{MathRenderError, clear_math_cache, math_render_error, render_math_element};
 pub use motion_stage::{
-    RenderedMotionStage, VvMotionInspectResult, VvMotionStage, VvMotionStageElement, VvMotionStageProps, cached_render_motion_stage, clear_motion_stage_cache,
-    inspect_motion_stage, motion_stage_cache_stats, render_motion_stage, vv_motion_stage,
+    MotionStageError, RenderedMotionStage, VvMotionInspectResult, VvMotionStage, VvMotionStageElement, VvMotionStageProps, cached_render_motion_stage,
+    clear_motion_stage_cache, inspect_motion_stage, motion_stage_cache_stats, render_motion_stage, vv_motion_stage,
 };
 pub use strings::{ComponentString, StringResolver, set_string_resolver};
 pub use svg_stage::{
     VvSvgNodeSelectEvent, VvSvgStage, VvSvgStageElement, VvSvgStageEvent, VvSvgStageProps, clear_svg_stage_cache, svg_stage_cache_stats, vv_svg_stage,
 };
-pub use svg_stage_hit::{PreparedSvgStage, SvgEdgeHit, SvgHitMap, SvgNodeHit, SvgNormRect, prepare_svg_stage};
+pub use svg_stage_hit::{PreparedSvgStage, SvgEdgeHit, SvgHitMap, SvgNodeHit, SvgNormRect, SvgStageError, prepare_svg_stage};
 pub use theme::{
     AdaptiveUi, CODE_FONT_MONO, DIAGRAM_FONT_SANS, SHIKI_DARK_THEME, SHIKI_LIGHT_THEME, UiPalette, shiki_rgba_to_hsla, vv_pele_palette, vv_shiki_dark_theme,
     vv_shiki_light_theme,

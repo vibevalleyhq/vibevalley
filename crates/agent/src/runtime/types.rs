@@ -31,6 +31,18 @@ pub enum RuntimeError {
     Api(ApiError),
 }
 
+impl RuntimeError {
+    pub fn store(err: impl std::fmt::Display) -> Self {
+        Self::Store(err.to_string())
+    }
+}
+
+impl From<ApiError> for RuntimeError {
+    fn from(err: ApiError) -> Self {
+        Self::Api(err)
+    }
+}
+
 impl v_core::core::fault::Reportable for RuntimeError {
     fn error_class(&self) -> v_core::core::fault::ErrorClass {
         use v_core::core::fault::ErrorClass;

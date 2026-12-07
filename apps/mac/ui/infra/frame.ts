@@ -6,6 +6,7 @@ import {
   type Channel,
   type CollabSlice,
   type FarmFrame,
+  type HostFrameTypes,
   type InboxSlice,
   type Issue,
   type LiveEvent,
@@ -16,6 +17,8 @@ import {
 } from "@vibevalley/protocol";
 import { createSliceStore, type LinkState } from "@vibevalley/protocol/store";
 
+import { isAlwaysActive, useActive } from "./base/activity";
+import { frame } from "./bridge";
 import { createContext, useContext } from "./solid";
 import { onTransportChange, transport, type SliceMap } from "./transport";
 
@@ -200,15 +203,15 @@ export function createSlices(source: SlicesSource = slices): Slices {
   let prevSessionsByIssue: ReadonlyMap<string, SessionView> = emptySessions;
   const sessionsByIssueMemo = computed<ReadonlyMap<string, SessionView>>(() => {
     const byId = sessionsByIdMemo();
-    const issuesList = slots.board.sig()?.issues;
-    if (byId.size === 0 || !issuesList || issuesList.length === 0) {
+    // Read deduplicated `issuesByIdMemo()` instead of raw `slots.board.sig()` so unchanged board ticks skip the join.
+    const issuesMap = issuesByIdMemo();
+    if (byId.size === 0 || issuesMap.size === 0) {
       prevSessionsByIssue = emptySessions;
       return emptySessions;
     }
     // Single O(I) pass over issues/assignments/executions with zero `.flatMap()` allocations.
     const issueIdBySession = new Map<string, string>();
-    for (let i = 0; i < issuesList.length; i++) {
-      const issue = issuesList[i];
+    for (const issue of issuesMap.values()) {
       const assignments = issue.assignments;
       for (let a = 0; a < assignments.length; a++) {
         const executions = assignments[a].executions;
@@ -258,10 +261,41 @@ export function createSlices(source: SlicesSource = slices): Slices {
 }
 
 let shared: Slices | undefined;
-const useSlices = (): Slices => useContext(SlicesContext) ?? (shared ??= createSlices());
+const useSlices = (): Slices => {
+  const ctx = useContext(SlicesContext);
+  if (ctx !== undefined) return ctx;
+  if (shared === undefined) {
+    const created = createSlices();
+    shared = created;
+    cleanup(() => {
+      if (shared === created) shared = undefined;
+    });
+  }
+  return shared;
+};
+
+/**
+ * Freezes a reactive slice accessor whenever the enclosing `keepAlive` route is hidden (`!useActive()`),
+ * so background routes perform 0 downstream memo/render work on live slice ticks and snap immediately
+ * to the newest snapshot upon returning to screen. Zero overhead outside `keepAlive` boundaries.
+ */
+function gateByActivity<T>(read: Accessor<T>): Accessor<T> {
+  const active = useActive();
+  if (isAlwaysActive(active)) return read;
+  let frozen: { readonly value: T } | undefined;
+  return computed(() => {
+    if (!active()) {
+      frozen ??= { value: untracked(read) };
+      return frozen.value;
+    }
+    const next = read();
+    frozen = { value: next };
+    return next;
+  });
+}
 
 function useSlice<K extends SliceKind>(kind: K): Accessor<SliceMap[K] | undefined> {
-  return useSlices().slice(kind);
+  return gateByActivity(useSlices().slice(kind));
 }
 
 export const useBoardSlice = (): Accessor<BoardSlice | undefined> => useSlice("board");
@@ -272,17 +306,23 @@ export const useOpsSlice = (): Accessor<OpsSlice | undefined> => useSlice("ops")
 export const useFarmSlice = (): Accessor<FarmFrame | undefined> => useSlice("farm");
 export const useLink = (): Accessor<Link> => useSlices().link;
 
+/** Activity-gated typed host shell frames (`rail`, `files`, `git`, `palette`). */
+export const useRailFrame = (): Accessor<HostFrameTypes["rail"] | null> => gateByActivity(frame("rail"));
+export const useFilesFrame = (): Accessor<HostFrameTypes["files"] | null> => gateByActivity(frame("files"));
+export const useGitFrame = (): Accessor<HostFrameTypes["git"] | null> => gateByActivity(frame("git"));
+export const usePaletteFrame = (): Accessor<HostFrameTypes["palette"] | null> => gateByActivity(frame("palette"));
+
 export function useRefreshSlice(kind: SliceKind): () => void {
   const s = useSlices();
   return () => s.refresh(kind);
 }
 
 export function useIssuesMap(): Accessor<ReadonlyMap<string, Issue>> {
-  return useSlices().issuesById;
+  return gateByActivity(useSlices().issuesById);
 }
 
 export function useSessionsMap(): Accessor<ReadonlyMap<string, SessionView>> {
-  return useSlices().sessionsById;
+  return gateByActivity(useSlices().sessionsById);
 }
 
 export function useSession(id: Accessor<string | undefined>): Accessor<SessionView | undefined> {
@@ -294,7 +334,7 @@ export function useSession(id: Accessor<string | undefined>): Accessor<SessionVi
 }
 
 export function useIssue(id: Accessor<string | undefined>): Accessor<Issue | undefined> {
-  const byId = useSlices().issuesById;
+  const byId = useIssuesMap();
   return computed(() => {
     const key = id();
     return key !== undefined ? byId().get(key) : undefined;
@@ -302,12 +342,13 @@ export function useIssue(id: Accessor<string | undefined>): Accessor<Issue | und
 }
 
 export function useThreadOwner(thread: Accessor<Channel>): Accessor<SessionView | undefined> {
-  const s = useSlices();
+  const byId = useSessionsMap();
+  const byIssue = gateByActivity(useSlices().sessionsByIssue);
   return computed(() => {
     const c = thread();
     if (c.subjectId === undefined) return undefined;
-    if (c.subjectKind === "talk") return s.sessionsById().get(c.subjectId);
-    if (c.subjectKind === "issue") return s.sessionsByIssue().get(c.subjectId);
+    if (c.subjectKind === "talk") return byId().get(c.subjectId);
+    if (c.subjectKind === "issue") return byIssue().get(c.subjectId);
     return undefined;
   });
 }

@@ -116,7 +116,7 @@ fn answer(ask: &TurnAsk, input: &str) -> Vec<Step> {
     steps
 }
 
-fn turn(ask: &TurnAsk) -> Result<Vec<Step>, String> {
+fn turn(ask: &TurnAsk) -> Result<Vec<Step>, v_oar::scripted::ScriptedTurnError> {
     let input = ask.prompt.rsplit(BRIEF_BREAK).next().unwrap_or("").to_string();
     let persona = ask.append_system_prompt.clone().unwrap_or_default();
     if input.contains("只起草工单") {

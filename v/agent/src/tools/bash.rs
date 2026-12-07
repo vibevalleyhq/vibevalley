@@ -11,7 +11,7 @@ use tokio::process::Command;
 
 use super::truncate::{DEFAULT_MAX_BYTES, truncate_bytes};
 use super::workspace::Workspace;
-use super::{ReplayPolicy, ToolContext, ToolUpdate, TypedTool, TypedToolOutput};
+use super::{ReplayPolicy, ToolContext, ToolError, ToolUpdate, TypedTool, TypedToolOutput};
 use v_oar::BoxFuture;
 
 const MAX_CAPTURE_BYTES: usize = 4 * 1024 * 1024;
@@ -89,10 +89,10 @@ impl TypedTool for Bash {
         ReplayPolicy::Unsafe
     }
 
-    fn execute<'a>(&'a self, args: Self::Args, ctx: &'a ToolContext) -> BoxFuture<'a, Result<TypedToolOutput<Self::Details>, String>> {
+    fn execute<'a>(&'a self, args: Self::Args, ctx: &'a ToolContext) -> BoxFuture<'a, Result<TypedToolOutput<Self::Details>, ToolError>> {
         Box::pin(async move {
             if ctx.cancel.is_cancelled() {
-                return Err("aborted by the user".into());
+                return Err(ToolError::Cancelled);
             }
             let timeout = args.timeout_secs.map(Duration::from_secs).unwrap_or(self.0.bash_timeout);
             let cwd = self.0.cwd.clone();
@@ -110,7 +110,7 @@ impl TypedTool for Bash {
                 .stdin(Stdio::null())
                 .stdout(Stdio::piped())
                 .stderr(Stdio::null());
-            let mut child = v_oar::spawn_in_process_group(&mut cmd).map_err(|e| e.to_string())?;
+            let mut child = v_oar::spawn_in_process_group(&mut cmd)?;
 
             let pid = child.id();
             let mut guard = ProcessGroupGuard::new(pid);
@@ -131,7 +131,7 @@ impl TypedTool for Bash {
                         Err(e) => {
                             v_oar::reap_process_group(&mut child, pid.unwrap_or(0), KILL_GRACE).await;
                             let _ = reader.await;
-                            return Err(e.to_string());
+                            return Err(ToolError::Io(e));
                         }
                     }
                 }
@@ -145,7 +145,7 @@ impl TypedTool for Bash {
             let captured = reader.await.unwrap_or_default();
 
             if matches!(outcome, WaitOutcome::Cancelled) {
-                return Err("aborted by the user".into());
+                return Err(ToolError::Cancelled);
             }
 
             let truncated = truncate_bytes(&captured, DEFAULT_MAX_BYTES);

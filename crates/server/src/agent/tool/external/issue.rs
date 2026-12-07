@@ -16,8 +16,8 @@ use super::util::{
     BinaryReadMeta, BinaryReadSpec, ExternalCtx, ReadMode, ToolResult, ToolSpec, api_json, export_or_image_result, is_multimodal_image_mime, ok_json,
 };
 use crate::agent::tool::shared::{
-    IssueFields, PageArgs, RequiredIdArgs, ToolApiExt, ToolDisplayExt, divert_issue_body_suggestion, format_api_error, issue_ref, issue_update_input,
-    lenient_id, non_empty_trimmed, paginate_vec, require_non_empty,
+    IssueFields, PageArgs, RequiredIdArgs, ToolApiExt, ToolCallError, ToolDisplayExt, divert_issue_body_suggestion, format_api_error, issue_ref,
+    issue_update_input, lenient_id, non_empty_trimmed, paginate_vec, require_non_empty,
 };
 use crate::channel::Saying;
 
@@ -146,7 +146,7 @@ fn guess_mime(path: &Path) -> &'static str {
 async fn tool_issue_evidence(ctx: ExternalCtx<'_>, args: IssueEvidenceArgs) -> ToolResult {
     let id = issue_ref(&args.id);
     if id.is_empty() || args.row.trim().is_empty() {
-        return Err(format!("{} requires an issue id and a row id", ctx.name));
+        return Err(ToolCallError::invalid_input(format!("{} requires an issue id and a row id", ctx.name)));
     }
     let maker = crate::note::Maker {
         from: ctx.name.to_owned(),
@@ -207,13 +207,13 @@ async fn tool_issue_create(ctx: ExternalCtx<'_>, args: IssueCreateArgs) -> ToolR
             request_key: None,
         };
         let updated = tools.issue.issue_status_update_endpoint(&status_req).await.map_err(|err| {
-            format!(
+            ToolCallError::failed(format!(
                 "created issue #{} ({}), but failed to set status to {}: {}",
                 created.number,
                 created.id,
                 target_status.as_str(),
                 format_api_error(&err)
-            )
+            ))
         })?;
         ok_json(&updated)
     } else {
@@ -227,10 +227,9 @@ async fn tool_issue_update(ctx: ExternalCtx<'_>, args: IssueUpdateArgs) -> ToolR
     let comment = non_empty_trimmed(args.comment);
     let mut edit = args.fields.into_update(args.title, args.priority, true);
     if args.status.is_none() && edit == IssueUpdate::default() {
-        return Err(
-            "vv_issue_update requires at least one field to update (title, description, status, priority, repo, agent, owner, parent, blockedBy, tags, startAt, dueAt, acceptance, or attachments)"
-                .into(),
-        );
+        return Err(ToolCallError::invalid_input(
+            "vv_issue_update requires at least one field to update (title, description, status, priority, repo, agent, owner, parent, blockedBy, tags, startAt, dueAt, acceptance, or attachments)",
+        ));
     }
     if let Some(ref desc) = edit.description
         && divert_issue_body_suggestion(tools, &id, "agent:mcp", desc).await?
@@ -276,12 +275,12 @@ async fn tool_issue_comment(ctx: ExternalCtx<'_>, args: IssueCommentArgs) -> Too
     let id = issue_ref(&args.issue_id);
     let text = args.text.trim().to_string();
     if id.is_empty() || text.is_empty() {
-        return Err(format!("{} requires non-empty issueId and text", ctx.name));
+        return Err(ToolCallError::invalid_input(format!("{} requires non-empty issueId and text", ctx.name)));
     }
     let attachments: Vec<String> = args.attachments.into_iter().map(|a| a.trim().to_string()).filter(|a| !a.is_empty()).collect();
     let item = tools.issue.get(&id).await.tool_api()?;
     if item.status.is_closed() {
-        return Err("issue is closed; reopen before commenting".into());
+        return Err(ToolCallError::invalid_input("issue is closed; reopen before commenting"));
     }
     let existing_channel = tools.chat.issue_thread_id(&item.id);
     let session_channel = match item.latest_session_id() {
@@ -357,7 +356,7 @@ async fn tool_attachment_read(ctx: ExternalCtx<'_>, args: AttachmentReadArgs) ->
         .by_id(&id)
         .await
         .tool_api()?
-        .ok_or_else(|| format!("attachment not found: {id}"))?;
+        .ok_or_else(|| ToolCallError::not_found(format!("attachment not found: {id}")))?;
     let (mime, bytes) = ctx.tools.storage.read_attachment_bytes(&id).await.tool_api()?;
     let is_image = is_multimodal_image_mime(&mime);
     let b64 =

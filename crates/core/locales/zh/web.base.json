@@ -22,8 +22,11 @@
       "name": "项目"
     },
     "code": {
-      "label": "代码",
-      "hint": "审阅 Diff、翻看提交历史与阅读源码"
+      "label": "代码"
+    },
+    "video": {
+      "label": "视频",
+      "hint": "本地目录式 Dolly 动效与视频工程工作台"
     },
     "content": {
       "label": "笔记",
@@ -281,7 +284,6 @@
     "hide": "藏起来",
     "peek": "看一眼"
   },
-  "big": "{n} 万",
   "file": {
     "pdf": "PDF · 在新标签页里看",
     "remove": "去掉 {name}"

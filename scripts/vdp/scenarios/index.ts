@@ -19,6 +19,7 @@ import { noteScenario } from "./note.ts";
 import { perfBaselineScenario } from "./perf-baseline.ts";
 import { routeSwitchScenario } from "./route-switch.ts";
 import { settingsScenario } from "./settings.ts";
+import { videoScenario } from "./video.ts";
 import { whiteboardCollabScenario } from "./whiteboard-collab.ts";
 import { whiteboardInteractionScenario } from "./whiteboard-interaction.ts";
 import { whiteboardMeetingScenario } from "./whiteboard-meeting.ts";
@@ -39,6 +40,7 @@ export const SCENARIOS: Readonly<Record<string, VdpScenario>> = {
   [libraryScenario.id]: libraryScenario,
   [dashboardScenario.id]: dashboardScenario,
   [settingsScenario.id]: settingsScenario,
+  [videoScenario.id]: videoScenario,
   [agentPlayScenario.id]: agentPlayScenario,
   [leaksScenario.id]: leaksScenario,
   [perfBaselineScenario.id]: perfBaselineScenario,

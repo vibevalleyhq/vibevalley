@@ -13,27 +13,35 @@ use crate::marks::wob::{DollyWobMark, wob};
 
 use crate::raster::protocol::{BlendMode, FillRule, LineCap, LineJoin, PaintKind, PathVerb, slot};
 
-/// CoreGraphics-compatible rectangle (`NULL` uses `+inf` origin, `(0, 0)` size).
-#[repr(C)]
+/// CoreGraphics-compatible rectangle (`NULL` uses `+inf` origin, `(0, 0)` size),
+/// wrapping [`v_geom::Rect2`] transparently for C FFI ABI parity while preserving
+/// CoreGraphics `NULL`-aware `union` / `intersection` / `standardized` semantics.
+#[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub struct CgRect {
-    pub x: f64,
-    pub y: f64,
-    pub w: f64,
-    pub h: f64,
+pub struct CgRect(pub v_geom::Rect2);
+
+impl std::ops::Deref for CgRect {
+    type Target = v_geom::Rect2;
+
+    #[inline(always)]
+    fn deref(&self) -> &Self::Target {
+        &self.0
+    }
+}
+
+impl std::ops::DerefMut for CgRect {
+    #[inline(always)]
+    fn deref_mut(&mut self) -> &mut Self::Target {
+        &mut self.0
+    }
 }
 
 impl CgRect {
-    pub const NULL: Self = Self {
-        x: f64::INFINITY,
-        y: f64::INFINITY,
-        w: 0.0,
-        h: 0.0,
-    };
+    pub const NULL: Self = Self::new(f64::INFINITY, f64::INFINITY, 0.0, 0.0);
 
     #[inline(always)]
     pub const fn new(x: f64, y: f64, w: f64, h: f64) -> Self {
-        Self { x, y, w, h }
+        Self(v_geom::Rect2::new(x, y, w, h))
     }
 
     #[inline(always)]
@@ -53,7 +61,7 @@ impl CgRect {
         }
         let (x, w) = if self.w < 0.0 { (self.x + self.w, -self.w) } else { (self.x, self.w) };
         let (y, h) = if self.h < 0.0 { (self.y + self.h, -self.h) } else { (self.y, self.h) };
-        Self { x, y, w, h }
+        Self::new(x, y, w, h)
     }
 
     #[inline(always)]
@@ -89,12 +97,7 @@ impl CgRect {
         if nw < 0.0 || nh < 0.0 {
             Self::NULL
         } else {
-            Self {
-                x: s.x + dx,
-                y: s.y + dy,
-                w: nw,
-                h: nh,
-            }
+            Self::new(s.x + dx, s.y + dy, nw, nh)
         }
     }
 
@@ -103,12 +106,7 @@ impl CgRect {
         if self.is_null() {
             Self::NULL
         } else {
-            Self {
-                x: self.x + dx,
-                y: self.y + dy,
-                w: self.w,
-                h: self.h,
-            }
+            Self::new(self.x + dx, self.y + dy, self.w, self.h)
         }
     }
 
@@ -126,12 +124,7 @@ impl CgRect {
         let y0 = a.y.min(b.y);
         let x1 = (a.x + a.w).max(b.x + b.w);
         let y1 = (a.y + a.h).max(b.y + b.h);
-        Self {
-            x: x0,
-            y: y0,
-            w: x1 - x0,
-            h: y1 - y0,
-        }
+        Self::new(x0, y0, x1 - x0, y1 - y0)
     }
 
     #[inline(always)]
@@ -148,12 +141,7 @@ impl CgRect {
         if x1 < x0 || y1 < y0 {
             Self::NULL
         } else {
-            Self {
-                x: x0,
-                y: y0,
-                w: x1 - x0,
-                h: y1 - y0,
-            }
+            Self::new(x0, y0, x1 - x0, y1 - y0)
         }
     }
 
@@ -167,12 +155,7 @@ impl CgRect {
         let y0 = s.y.floor();
         let x1 = (s.x + s.w).ceil();
         let y1 = (s.y + s.h).ceil();
-        Self {
-            x: x0,
-            y: y0,
-            w: x1 - x0,
-            h: y1 - y0,
-        }
+        Self::new(x0, y0, x1 - x0, y1 - y0)
     }
 
     #[inline(always)]
@@ -194,12 +177,7 @@ impl CgRect {
         let ry0 = p0.1.min(p1.1).min(p2.1).min(p3.1);
         let rx1 = p0.0.max(p1.0).max(p2.0).max(p3.0);
         let ry1 = p0.1.max(p1.1).max(p2.1).max(p3.1);
-        Self {
-            x: rx0,
-            y: ry0,
-            w: rx1 - rx0,
-            h: ry1 - ry0,
-        }
+        Self::new(rx0, ry0, rx1 - rx0, ry1 - ry0)
     }
 }
 

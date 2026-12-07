@@ -1,12 +1,11 @@
 use std::time::Duration;
 
-use gpui::{Context, MouseButton, MouseMoveEvent, Window};
+use gpui::{AppContext as _, Context, MouseButton, MouseMoveEvent, Window};
 use vibevalley_protocol::{BoardSlice, OpsSlice, SessionsSlice};
-use vibevalley_server::gateway::bridge::ServerExt as _;
 
 use crate::hosted::{HostedView, next_broadcast, next_watch};
-use crate::panes::PaneEntity;
-use crate::theme::{MotionChoice, ThemeChoice, Ui};
+use crate::platform::theme::{MotionChoice, ThemeChoice, Ui};
+use crate::shell::pane_entity::PaneEntity;
 
 use super::{SETTINGS_KEY, SIDEBAR_MAX, SIDEBAR_MIN, Shell};
 
@@ -47,15 +46,13 @@ impl Shell {
         let mut settings = Ui::get(cx).settings.clone();
         settings.sidebar_width = self.chrome.sidebar_width;
         settings.sidebar_visible = self.chrome.sidebar_visible;
-        settings.inspector_open = self.chrome.inspector_open;
-        settings.inspector_width = self.chrome.inspector_width;
         settings.last_route = self.chrome.last_route.clone();
-        let db_path = crate::host::Storage::configured().database;
+        let db_path = crate::platform::host::Storage::configured().database;
         Self::bg_tokio(
             cx,
             async move {
                 let res = vibevalley_workspace::persist::save_setting(&*store, SETTINGS_KEY, &settings).await;
-                let _ = v_core::task::blocking(move || crate::theme::save_boot_settings(&db_path, &settings)).await;
+                let _ = v_core::task::blocking(move || crate::platform::theme::save_boot_settings(&db_path, &settings)).await;
                 res
             },
             |_, r, _| {
@@ -73,11 +70,8 @@ impl Shell {
         cx.notify();
     }
 
-    pub fn toggle_inspector(&mut self, cx: &mut Context<Self>) {
-        self.chrome.inspector_open = !self.chrome.inspector_open;
-        self.save_settings(cx);
-        self.push_sidebar(cx);
-        cx.notify();
+    pub fn toggle_inspector(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.toggle_companion_files(window, cx);
     }
 
     pub fn adjust_font_size(&mut self, delta: f32, cx: &mut Context<Self>) {
@@ -132,12 +126,7 @@ impl Shell {
         if effective == MotionChoice::Off {
             self.overlays.launch = None;
             for t in self.workspace.terminals.values() {
-                t.view.update(cx, |t, cx| {
-                    if !t.blink_on {
-                        t.blink_on = true;
-                        cx.notify();
-                    }
-                });
+                t.view.update(cx, |t, cx| t.show_steady_cursor(cx));
             }
         }
         self.notify_motion(effective, cx);
@@ -149,153 +138,169 @@ impl Shell {
         if self.overlays.island.is_some() {
             return;
         }
-        let initial_settings = crate::island::IslandSettings::from_ui(&Ui::get(cx).settings);
-        match crate::island::Island::start(initial_settings.clone()) {
-            Ok(Some((island, mut opened))) => {
-                let mut settings_rx = island.subscribe_settings();
-                let frame_sink = island.frame_sink();
-                self.overlays.island = Some(island);
-                let server = cx.global::<crate::hosted::BridgeHub>().0.server().clone();
+        let initial_settings = crate::platform::island::IslandSettings::from_ui(&Ui::get(cx).settings);
+        let settings_for_bg = initial_settings.clone();
+        // Run binary lookup + `posix_spawn` off the GPUI main thread.
+        Self::bg(
+            cx,
+            move || crate::platform::island::Island::start(settings_for_bg),
+            move |shell, started, cx| {
+                if shell.overlays.island.is_some() || !Ui::get(cx).settings.island_enabled {
+                    return;
+                }
+                match started {
+                    Ok(Some((island, mut opened))) => {
+                        let mut settings_rx = island.subscribe_settings();
+                        let frame_sink = island.frame_sink();
+                        shell.overlays.island = Some(island);
+                        let server = cx.global::<crate::hosted::BridgeHub>().0.server().clone();
 
-                let routes = std::sync::Arc::new(v_core::sync::RwLock::new(std::collections::HashMap::<String, String>::new()));
-                let routes_for_click = routes.clone();
+                        let targets = std::sync::Arc::new(v_core::sync::RwLock::new(std::collections::HashMap::<
+                            String,
+                            crate::platform::island::IslandClickTarget,
+                        >::new()));
+                        let targets_for_click = targets.clone();
+                        let main_window = shell.chrome.main_window;
 
-                // Ends when the island drops (its settings sender closes) in `stop_island` or on quit.
-                v_core::rt::current_or_global_handle().spawn(async move {
-                    if let Some(ready) = server.ready() {
-                        ready.await;
-                    }
-                    let mut board_rx = server.subscribe_typed::<BoardSlice>();
-                    let mut sessions_rx = server.subscribe_typed::<SessionsSlice>();
-                    let mut ops_rx = server.subscribe_typed::<OpsSlice>();
-                    let mut live_rx = server.subscribe_live();
-
-                    let (agents_tx, mut agents_rx) = tokio::sync::mpsc::unbounded_channel::<Vec<vibevalley_protocol::Agent>>();
-                    let spawn_agent_fetch =
-                        |srv: std::sync::Arc<dyn vibevalley_server::gateway::bridge::Server>,
-                         tx: tokio::sync::mpsc::UnboundedSender<Vec<vibevalley_protocol::Agent>>| {
-                            v_core::rt::current_or_global_handle().spawn(async move {
-                                let env = srv
-                                    .call_with(
-                                        vibevalley_server::gateway::bridge::CallerContext::local(),
-                                        "agent.list".into(),
-                                        serde_json::json!({}),
-                                    )
-                                    .await;
-                                if env.error().is_none()
-                                    && let Some(data) = env.data
-                                    && let Ok(agents) = serde_json::from_value::<Vec<vibevalley_protocol::Agent>>(data)
-                                {
-                                    let _ = tx.send(agents);
-                                }
-                            });
-                        };
-                    spawn_agent_fetch(server.clone(), agents_tx.clone());
-
-                    let mut state = crate::island::IslandState::default();
-                    if let Some(rx) = board_rx.as_mut() {
-                        state.apply_board(rx.borrow_and_update().clone());
-                    }
-                    if let Some(rx) = sessions_rx.as_mut() {
-                        state.apply_sessions(rx.borrow_and_update().clone());
-                    }
-                    if let Some(rx) = ops_rx.as_mut() {
-                        state.apply_ops(rx.borrow_and_update().clone());
-                    }
-                    let mut current_settings = initial_settings;
-                    let mut last_agent_fetch = std::time::Instant::now();
-
-                    let emit = |state: &mut crate::island::IslandState,
-                                settings: &crate::island::IslandSettings,
-                                routes: &v_core::sync::RwLock<std::collections::HashMap<String, String>>,
-                                sink: &crate::island::IslandFrameSink| {
-                        let glance = state.build_glance(settings);
-                        *routes.write() = state.routes.clone();
-                        sink.show(&glance);
-                    };
-
-                    if current_settings.trigger_mode == vibevalley_protocol::HostIslandTriggerMode::Always {
-                        emit(&mut state, &current_settings, &routes, &frame_sink);
-                    }
-
-                    loop {
-                        let updated = tokio::select! {
-                            biased;
-                            changed = settings_rx.changed() => {
-                                if changed.is_err() {
-                                    break;
-                                }
-                                current_settings = settings_rx.borrow_and_update().clone();
-                                emit(&mut state, &current_settings, &routes, &frame_sink);
-                                continue;
+                        // Ends when the island drops (its settings sender closes) in `stop_island` or on quit.
+                        v_core::rt::current_or_global_handle().spawn(async move {
+                            if let Some(ready) = server.ready() {
+                                ready.await;
                             }
-                            maybe_agents = agents_rx.recv() => {
-                                let Some(agents) = maybe_agents else {
-                                    break;
+                            let mut board_rx = crate::hosted::watch_typed_slice::<BoardSlice>(&*server);
+                            let mut sessions_rx = crate::hosted::watch_typed_slice::<SessionsSlice>(&*server);
+                            let mut ops_rx = crate::hosted::watch_typed_slice::<OpsSlice>(&*server);
+                            let mut live_rx = server.subscribe_live();
+
+                            let (agents_tx, mut agents_rx) = tokio::sync::mpsc::unbounded_channel::<Vec<vibevalley_protocol::Agent>>();
+                            let spawn_agent_fetch =
+                                |srv: std::sync::Arc<dyn vibevalley_server::gateway::bridge::Server>,
+                                 tx: tokio::sync::mpsc::UnboundedSender<Vec<vibevalley_protocol::Agent>>| {
+                                    v_core::rt::current_or_global_handle().spawn(async move {
+                                        if let Ok(agents) = crate::hosted::call_server_typed::<Vec<vibevalley_protocol::Agent>>(
+                                            &srv,
+                                            vibevalley_server::gateway::bridge::CallerContext::local(),
+                                            "agent.list",
+                                            serde_json::json!({}),
+                                        )
+                                        .await
+                                        {
+                                            let _ = tx.send(agents);
+                                        }
+                                    });
                                 };
-                                state.set_agents(agents);
-                                emit(&mut state, &current_settings, &routes, &frame_sink);
-                                continue;
-                            }
-                            board = next_watch(&mut board_rx) => match board {
-                                Some(board) => {
-                                    state.apply_board(board);
-                                    true
-                                }
-                                None => false,
-                            },
-                            sessions = next_watch(&mut sessions_rx) => match sessions {
-                                Some(sessions) => {
-                                    state.apply_sessions(sessions);
-                                    true
-                                }
-                                None => false,
-                            },
-                            ops = next_watch(&mut ops_rx) => match ops {
-                                Some(ops) => {
-                                    state.apply_ops(ops);
-                                    true
-                                }
-                                None => false,
-                            },
-                            live = next_broadcast(&mut live_rx, "island.live") => match live {
-                                Some(live) => {
-                                    state.apply_live(&live);
-                                    true
-                                }
-                                None => false,
-                            },
-                        };
-                        if !updated {
-                            continue;
-                        }
-                        if state.has_unknown_profiles() && last_agent_fetch.elapsed() >= Duration::from_secs(3) {
-                            last_agent_fetch = std::time::Instant::now();
                             spawn_agent_fetch(server.clone(), agents_tx.clone());
-                        }
-                        emit(&mut state, &current_settings, &routes, &frame_sink);
-                    }
-                });
 
-                cx.spawn(async move |this, cx| {
-                    while let Some(id) = opened.recv().await {
-                        let route = routes_for_click.read().get(&id).cloned().unwrap_or_else(|| format!("/issues/{id}"));
-                        if this
-                            .update(cx, |shell, cx| {
-                                shell.navigate_workbench(&route, cx);
-                                cx.activate(true);
-                            })
-                            .is_err()
-                        {
-                            break;
-                        }
+                            let mut state = crate::platform::island::IslandState::default();
+                            if let Some(rx) = board_rx.as_mut() {
+                                state.apply_board(rx.borrow_and_update().clone());
+                            }
+                            if let Some(rx) = sessions_rx.as_mut() {
+                                state.apply_sessions(rx.borrow_and_update().clone());
+                            }
+                            if let Some(rx) = ops_rx.as_mut() {
+                                state.apply_ops(rx.borrow_and_update().clone());
+                            }
+                            let mut current_settings = initial_settings;
+                            let mut last_agent_fetch = std::time::Instant::now();
+
+                            let emit = |state: &mut crate::platform::island::IslandState,
+                                        settings: &crate::platform::island::IslandSettings,
+                                        targets: &v_core::sync::RwLock<std::collections::HashMap<String, crate::platform::island::IslandClickTarget>>,
+                                        sink: &crate::platform::island::IslandFrameSink| {
+                                let glance = state.build_glance(settings);
+                                *targets.write() = state.targets.clone();
+                                sink.show(&glance);
+                            };
+
+                            if current_settings.trigger_mode == vibevalley_protocol::HostIslandTriggerMode::Always {
+                                emit(&mut state, &current_settings, &targets, &frame_sink);
+                            }
+
+                            loop {
+                                let updated = tokio::select! {
+                                    biased;
+                                    changed = settings_rx.changed() => {
+                                        if changed.is_err() {
+                                            break;
+                                        }
+                                        current_settings = settings_rx.borrow_and_update().clone();
+                                        emit(&mut state, &current_settings, &targets, &frame_sink);
+                                        continue;
+                                    }
+                                    maybe_agents = agents_rx.recv() => {
+                                        let Some(agents) = maybe_agents else {
+                                            break;
+                                        };
+                                        state.set_agents(agents);
+                                        emit(&mut state, &current_settings, &targets, &frame_sink);
+                                        continue;
+                                    }
+                                    board = next_watch(&mut board_rx) => match board {
+                                        Some(board) => {
+                                            state.apply_board(board);
+                                            true
+                                        }
+                                        None => false,
+                                    },
+                                    sessions = next_watch(&mut sessions_rx) => match sessions {
+                                        Some(sessions) => {
+                                            state.apply_sessions(sessions);
+                                            true
+                                        }
+                                        None => false,
+                                    },
+                                    ops = next_watch(&mut ops_rx) => match ops {
+                                        Some(ops) => {
+                                            state.apply_ops(ops);
+                                            true
+                                        }
+                                        None => false,
+                                    },
+                                    live = next_broadcast(&mut live_rx, "island.live") => match live {
+                                        Some(live) => {
+                                            state.apply_live(&live);
+                                            true
+                                        }
+                                        None => false,
+                                    },
+                                };
+                                if !updated {
+                                    continue;
+                                }
+                                if state.has_unknown_profiles() && last_agent_fetch.elapsed() >= Duration::from_secs(3) {
+                                    last_agent_fetch = std::time::Instant::now();
+                                    spawn_agent_fetch(server.clone(), agents_tx.clone());
+                                }
+                                emit(&mut state, &current_settings, &targets, &frame_sink);
+                            }
+                        });
+
+                        cx.spawn(async move |this, cx| {
+                            while let Some(id) = opened.recv().await {
+                                let target = targets_for_click.read().get(&id).cloned();
+                                let updated = cx.update_window(main_window, |_, window, cx| {
+                                    let ok = this
+                                        .update(cx, |shell, cx| {
+                                            shell.open_island_target(&id, target, window, cx);
+                                        })
+                                        .is_ok();
+                                    window.activate_window();
+                                    cx.activate(true);
+                                    ok
+                                });
+                                if !matches!(updated, Ok(true)) {
+                                    break;
+                                }
+                            }
+                        })
+                        .detach();
                     }
-                })
-                .detach();
-            }
-            Ok(None) => {}
-            Err(error) => tracing::warn!(error = %error, "failed to start island"),
-        }
+                    Ok(None) => {}
+                    Err(error) => tracing::warn!(error = %error, "failed to start island"),
+                }
+            },
+        );
     }
 
     pub(super) fn stop_island(&mut self) {
@@ -304,11 +309,11 @@ impl Shell {
 
     pub(super) fn refresh_island(&self, cx: &Context<Self>) {
         if let Some(island) = &self.overlays.island {
-            island.set_settings(crate::island::IslandSettings::from_ui(&Ui::get(cx).settings));
+            island.set_settings(crate::platform::island::IslandSettings::from_ui(&Ui::get(cx).settings));
         }
     }
 
-    pub fn update_island_settings(&mut self, req: vibevalley_protocol::HostIslandPayload, cx: &mut Context<Self>) -> crate::theme::Settings {
+    pub fn update_island_settings(&mut self, req: vibevalley_protocol::HostIslandPayload, cx: &mut Context<Self>) -> crate::platform::theme::Settings {
         let mut settings = Ui::get(cx).settings.clone();
         if let Some(enabled) = req.enabled {
             settings.island_enabled = enabled;
@@ -340,9 +345,6 @@ impl Shell {
 
     pub(crate) fn for_each_hosted_view(&self, cx: &mut Context<Self>, mut f: impl FnMut(&mut HostedView, &mut Context<HostedView>)) {
         self.chrome.sidebar.update(cx, &mut f);
-        if let Some(slot) = &self.chrome.inspector {
-            slot.view.update(cx, &mut f);
-        }
         self.chrome.workbench.update(cx, &mut f);
         if let Some(p) = &self.overlays.palette {
             p.view.update(cx, &mut f);
@@ -403,23 +405,16 @@ impl Shell {
                 self.chrome.sidebar_width = next;
                 cx.notify();
             }
-        } else if self.chrome.resizing_inspector {
-            let win_w = f32::from(window.viewport_size().width);
-            let next = (win_w - f32::from(e.position.x)).clamp(SIDEBAR_MIN, SIDEBAR_MAX);
-            if (self.chrome.inspector_width - next).abs() > 0.01 {
-                self.chrome.inspector_width = next;
-                cx.notify();
-            }
-        } else if let Some((split, index)) = self.chrome.dragging_split
+        } else if self.chrome.dragging_split
             && let Some(project) = self.workspace.ws.active_mut()
-            && let Some(fraction) = self.chrome.split_bounds.fraction(&project.layout, split, index, e.position)
+            && let Some(fraction) = self.chrome.split_bounds.fraction(e.position)
         {
-            project.layout.resize(split, index, fraction);
+            project.layout.set_split_ratio(fraction);
             cx.notify();
         } else if let Some(origin) = self.chrome.window_drag_origin {
             if e.pressed_button != Some(MouseButton::Left) {
                 self.chrome.window_drag_origin = None;
-            } else if crate::panes::exceeded_window_drag_slop(origin, (f32::from(e.position.x), f32::from(e.position.y))) {
+            } else if crate::shell::pane_entity::exceeded_window_drag_slop(origin, (f32::from(e.position.x), f32::from(e.position.y))) {
                 self.chrome.window_drag_origin = None;
                 if !window.is_fullscreen() {
                     window.start_window_move();
@@ -429,7 +424,7 @@ impl Shell {
     }
 
     pub(super) fn has_active_chrome_drag(&self) -> bool {
-        self.chrome.resizing_sidebar || self.chrome.resizing_inspector || self.chrome.dragging_split.is_some() || self.chrome.window_drag_origin.is_some()
+        self.chrome.resizing_sidebar || self.chrome.dragging_split || self.chrome.window_drag_origin.is_some()
     }
 
     pub(super) fn on_mouse_up(&mut self, cx: &mut Context<Self>) {
@@ -438,11 +433,8 @@ impl Shell {
             self.chrome.resizing_sidebar = false;
             self.save_settings(cx);
         }
-        if self.chrome.resizing_inspector {
-            self.chrome.resizing_inspector = false;
-            self.save_settings(cx);
-        }
-        if self.chrome.dragging_split.take().is_some() {
+        if self.chrome.dragging_split {
+            self.chrome.dragging_split = false;
             self.schedule_save(cx);
         }
     }

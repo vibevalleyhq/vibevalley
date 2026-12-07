@@ -16,21 +16,21 @@ pub(crate) struct TerminalHookMenuEntry {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct TerminalHookMenuModel {
     pub repo_name: String,
-    pub status: crate::terminal::TerminalHookStatus,
+    pub status: v_gpui::terminal::TerminalHookStatus,
     pub entries: Vec<TerminalHookMenuEntry>,
 }
 
 impl Shell {
-    pub(crate) fn terminal_hook_status_for_tab(&self, tab: &vibevalley_workspace::Tab, cx: &gpui::App) -> crate::terminal::TerminalHookStatus {
+    pub(crate) fn terminal_hook_status_for_tab(&self, pid: ProjectId, tab: &vibevalley_workspace::Tab, cx: &gpui::App) -> v_gpui::terminal::TerminalHookStatus {
         let PaneKind::Terminal { terminal_id, hooks, .. } = &tab.kind else {
-            return crate::terminal::TerminalHookStatus::default();
+            return v_gpui::terminal::TerminalHookStatus::default();
         };
         if let Some(slot) = self.workspace.terminals.get(terminal_id) {
             return slot.view.read(cx).hook_status();
         }
-        let workspace_root = self.workspace.ws.projects().iter().find(|p| p.layout.tab(tab.id).is_some()).map(|p| p.root());
+        let workspace_root = self.workspace.ws.project(pid).map(|p| p.root());
         let resolved = self.workspace.terminal_hooks.resolve_for_tab(workspace_root, hooks);
-        crate::terminal::TerminalHookStatus::from_resolved(&resolved, &resolved)
+        v_gpui::terminal::TerminalHookStatus::from_resolved(&resolved, &resolved)
     }
 
     pub(crate) fn terminal_hook_menu_model(&self, pid: ProjectId, tab: &vibevalley_workspace::Tab, cx: &gpui::App) -> Option<TerminalHookMenuModel> {
@@ -45,7 +45,7 @@ impl Shell {
             .filter(|s| !s.is_empty())
             .unwrap_or_else(|| project.info.name.clone());
         let resolved = self.workspace.terminal_hooks.resolve_for_tab(Some(root), hooks);
-        let status = self.terminal_hook_status_for_tab(tab, cx);
+        let status = self.terminal_hook_status_for_tab(pid, tab, cx);
         let entries = self
             .workspace
             .terminal_hooks
@@ -119,7 +119,7 @@ impl Shell {
         if let Some(slot) = self.workspace.terminals.get(&tid) {
             slot.view.update(cx, |view, cx| view.respawn_with_hooks(resolved, cx));
         }
-        self.workspace.terminal_hooks_menu_group = None;
+        self.workspace.terminal_hooks_menu_open = false;
         cx.notify();
     }
 
@@ -134,17 +134,17 @@ impl Shell {
         let (unchanged, action) = {
             let view = slot.view.read(cx);
             let unchanged = *view.desired_hooks() == resolved;
-            let action = crate::terminal::classify_hook_toggle_action(view.is_alive(), view.has_foreground_process());
+            let action = v_gpui::terminal::classify_hook_toggle_action(view.is_alive(), view.has_foreground_process());
             (unchanged, action)
         };
         if unchanged {
             return;
         }
         match action {
-            crate::terminal::HookToggleAction::RespawnNow => {
+            v_gpui::terminal::HookToggleAction::RespawnNow => {
                 slot.view.update(cx, |view, cx| view.respawn_with_hooks(resolved, cx));
             }
-            crate::terminal::HookToggleAction::PendingRestart => {
+            v_gpui::terminal::HookToggleAction::PendingRestart => {
                 slot.view.update(cx, |view, cx| view.set_desired_hooks(resolved, cx));
             }
         }

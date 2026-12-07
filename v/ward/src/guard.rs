@@ -472,6 +472,12 @@ pub fn count_ratchet_sites(files: &[IndexedFile], rule: &RatchetRule) -> Vec<(St
         })
         .collect();
 
+    match rule.detector.as_str() {
+        "single_impl_trait_methods" => return crate::arch_detectors::count_single_impl_trait_methods(&matching),
+        "isomorphic_struct_pairs" => return crate::arch_detectors::count_isomorphic_struct_pairs(&matching),
+        _ => {}
+    }
+
     par_map(&matching, 16, |file| {
         let mut sites = Vec::new();
         let cfg_test_line = file
@@ -527,6 +533,27 @@ pub fn count_ratchet_sites(files: &[IndexedFile], rule: &RatchetRule) -> Vec<(St
                         if !is_str_join {
                             sites.push((file.path.clone(), ln, line.trim().chars().take(90).collect()));
                         }
+                    }
+                }
+            }
+            "result_string" => {
+                for (i, line) in file.prod_code.lines().enumerate() {
+                    if crate::obs_detectors::line_has_result_string(line) {
+                        sites.push((file.path.clone(), i + 1, line.trim().chars().take(90).collect()));
+                    }
+                }
+            }
+            "map_err_stringify" => {
+                for (i, line) in file.prod_code.lines().enumerate() {
+                    if crate::obs_detectors::line_has_map_err_stringify(line) {
+                        sites.push((file.path.clone(), i + 1, line.trim().chars().take(90).collect()));
+                    }
+                }
+            }
+            "tracing_noncanonical_field" => {
+                for (i, line) in file.prod_code.lines().enumerate() {
+                    if crate::obs_detectors::line_has_tracing_noncanonical_field(line) {
+                        sites.push((file.path.clone(), i + 1, line.trim().chars().take(90).collect()));
                     }
                 }
             }

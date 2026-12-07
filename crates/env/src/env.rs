@@ -185,14 +185,6 @@ pub const ENV_REGISTRY: &[EnvSpec] = &[
         description: "Explicit loopback port for the VDP devtools WebSocket server.",
     },
     EnvSpec {
-        name: "VIBEVALLEY_DIORAMA_DIST",
-        kind: EnvType::Path,
-        default: None,
-        secret: false,
-        scopes: &[EnvScope::Mac],
-        description: "Override path to diorama static assets.",
-    },
-    EnvSpec {
         name: "VIBEVALLEY_EMBED_UI",
         kind: EnvType::Bool,
         default: Some("0"),

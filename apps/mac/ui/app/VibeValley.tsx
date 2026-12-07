@@ -2,8 +2,9 @@
 // ui/App.tsx): the ported apps/web App on the bridge to the Rust server.
 // Params: `route` (where it opens, default "/"), `locale` ("zh" default, "en").
 import "../infra/polyfill";
-import { cleanup, host } from "nsh";
+import { cleanup } from "nsh";
 
+import { act, onHostEvent } from "../infra/bridge";
 import { readHostParams } from "../infra/hostParams";
 import { appHistory } from "../infra/router";
 import { SOUNDS, playSound, type SoundName } from "../infra/sound";
@@ -17,7 +18,7 @@ export function VibeValley() {
   if (route !== undefined && route !== "/") appHistory.navigate(route, { replace: true });
   let applyingHostRoute = false;
   cleanup(
-    host.on("route", (to) => {
+    onHostEvent("route", (to) => {
       if (typeof to !== "string") return;
       applyingHostRoute = true;
       try {
@@ -29,13 +30,13 @@ export function VibeValley() {
   );
   if (params.globalShell) {
     cleanup(
-      host.on("farm-sound", (name) => {
+      onHostEvent("farm-sound", (name) => {
         if (typeof name === "string" && isSoundName(name)) playSound(name);
       }),
     );
     const changed = () => {
       if (applyingHostRoute) return;
-      host.post("action", { type: "global_route", path: appHistory.read().pathname });
+      act({ type: "global_route", path: appHistory.read().pathname });
     };
     cleanup(appHistory.subscribe(changed));
     changed();

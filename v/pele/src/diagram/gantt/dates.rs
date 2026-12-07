@@ -357,7 +357,9 @@ pub fn format_date(ms: Option<i64>, template: &str) -> Option<String> {
         } else if bytes[i] == b'w' || bytes[i] == b'z' {
             return None;
         } else {
-            let ch = rest.chars().next().unwrap();
+            let Some(ch) = rest.chars().next() else {
+                break;
+            };
             adv.push(ch);
             i += ch.len_utf8();
         }
@@ -457,7 +459,9 @@ pub fn format_date(ms: Option<i64>, template: &str) -> Option<String> {
             out.push_str("+00:00");
             j += 1;
         } else {
-            let ch = rest.chars().next().unwrap();
+            let Some(ch) = rest.chars().next() else {
+                break;
+            };
             out.push(ch);
             j += ch.len_utf8();
         }
@@ -547,7 +551,9 @@ fn compile_template(template: &str) -> Option<Vec<Step>> {
         let mut sep_end = p;
         let mut sep_chars = 0;
         while sep_end < template.len() {
-            let ch = template[sep_end..].chars().next().unwrap();
+            let Some(ch) = template[sep_end..].chars().next() else {
+                break;
+            };
             if matches!(ch, '-' | '_' | ':' | '/' | '.' | ',' | '(' | ')') || is_space_char(ch) {
                 sep_end += ch.len_utf8();
                 sep_chars += 1;
@@ -615,7 +621,9 @@ fn compile_template(template: &str) -> Option<Vec<Step>> {
         } else if bytes[p] == b'z' {
             (1, Step::Literal(1))
         } else {
-            let ch = rest.chars().next().unwrap();
+            let Some(ch) = rest.chars().next() else {
+                break;
+            };
             p += ch.len_utf8();
             continue;
         };
@@ -678,7 +686,9 @@ fn find_word(s: &str) -> Option<&str> {
         }
         let body_start = i;
         while i < s.len() {
-            let ch = s[i..].chars().next().unwrap();
+            let Some(ch) = s[i..].chars().next() else {
+                break;
+            };
             if is_word_body_char(ch) {
                 i += ch.len_utf8();
             } else {
@@ -689,7 +699,9 @@ fn find_word(s: &str) -> Option<&str> {
             return Some(&s[start..i]);
         }
         if i == start {
-            let ch = s[i..].chars().next().unwrap();
+            let Some(ch) = s[i..].chars().next() else {
+                break;
+            };
             i += ch.len_utf8();
         }
     }
@@ -924,11 +936,11 @@ fn loose_parse(input: &str, template: &str, now_ms: i64) -> Option<i64> {
     } else {
         1
     };
-    let year = if has_year { f.year.unwrap() } else { now.year };
+    let year = if has_year { f.year.unwrap_or(now.year) } else { now.year };
     let month = if has_year && !has_month {
         1
-    } else if f.month.is_some_and(|m| m > 0) {
-        f.month.unwrap()
+    } else if let Some(m) = f.month.filter(|&m| m > 0) {
+        m
     } else {
         now.month as i64
     };

@@ -5,6 +5,7 @@ use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
+use v_core::core::fault::{ErrorClass, Reportable};
 use vibevalley_protocol::{MediaAnnotation, NoteLinkRef};
 
 use crate::links::{dedup_links, extract_markdown_links};
@@ -84,9 +85,27 @@ impl Default for MediaDocument {
     }
 }
 
+/// Codec error for `structure/media.json`.
+#[derive(Debug, thiserror::Error)]
+pub enum MediaDocError {
+    #[error("invalid media.json: {0}")]
+    InvalidJson(#[source] serde_json::Error),
+    #[error("serialize media.json failed: {0}")]
+    Serialize(#[source] serde_json::Error),
+}
+
+impl Reportable for MediaDocError {
+    fn error_class(&self) -> ErrorClass {
+        match self {
+            Self::InvalidJson(_) => ErrorClass::InvalidInput,
+            Self::Serialize(_) => ErrorClass::Internal,
+        }
+    }
+}
+
 /// Parses `structure/media.json` into a strongly-typed [`MediaDocument`].
-pub fn parse_media_document(raw: &str) -> Result<MediaDocument, String> {
-    let mut doc: MediaDocument = serde_json::from_str(raw).map_err(|e| format!("invalid media.json: {e}"))?;
+pub fn parse_media_document(raw: &str) -> Result<MediaDocument, MediaDocError> {
+    let mut doc: MediaDocument = serde_json::from_str(raw).map_err(MediaDocError::InvalidJson)?;
     if doc.media_kind.trim().is_empty() {
         doc.media_kind = default_media_kind();
     }
@@ -94,8 +113,8 @@ pub fn parse_media_document(raw: &str) -> Result<MediaDocument, String> {
 }
 
 /// Serializes a [`MediaDocument`] to canonical pretty-printed JSON with trailing newline.
-pub fn serialize_media_document(doc: &MediaDocument) -> Result<String, String> {
-    let mut encoded = serde_json::to_string_pretty(doc).map_err(|e| format!("serialize media.json failed: {e}"))?;
+pub fn serialize_media_document(doc: &MediaDocument) -> Result<String, MediaDocError> {
+    let mut encoded = serde_json::to_string_pretty(doc).map_err(MediaDocError::Serialize)?;
     encoded.push('\n');
     Ok(encoded)
 }

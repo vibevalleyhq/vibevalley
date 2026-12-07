@@ -16,7 +16,9 @@ import { Bubble } from "../../../../design/Tip";
 import { toast } from "../../../../design/toasts";
 import { createAct } from "../../../../infra/act";
 import { api, background } from "../../../../infra/api";
+import { Keyed } from "../../../../infra/base/dom";
 import { spentText, formatTokens } from "../../../../infra/base/format";
+import { encodePrettyJson } from "../../../../infra/base/json";
 import { useLink } from "../../../../infra/frame";
 import { mutateEndpoint, ready, resourceTag, useQueryClient, useRuntimes } from "../../../../infra/query";
 import { createEffect, createMemo } from "../../../../infra/solid";
@@ -44,10 +46,10 @@ export function RunDetail(props: {
   const codeModeOpen = signal(false);
   const errorJumpNonce = signal(0);
   const steerText = signal("");
-  const resumeAct = createAct((msg) => toast(msg));
-  const compactAct = createAct((msg) => toast(msg));
-  const stopAct = createAct((msg) => toast(msg));
-  const steerAct = createAct((msg) => toast(msg));
+  const resumeAct = createAct((msg) => toast(msg, "bad"));
+  const compactAct = createAct((msg) => toast(msg, "bad"));
+  const stopAct = createAct((msg) => toast(msg, "bad"));
+  const steerAct = createAct((msg) => toast(msg, "bad"));
   const stopRun = () => {
     if (stopAct.busy()) return;
     return stopAct.run(async () => {
@@ -65,6 +67,8 @@ export function RunDetail(props: {
     () => {
       rerunOpen.set(false);
       codeModeOpen.set(false);
+      steerText.set("");
+      errorJumpNonce.set(0);
     },
     { defer: true },
   );
@@ -94,7 +98,7 @@ export function RunDetail(props: {
     });
   };
   const copyTraceJson = () => {
-    copy(JSON.stringify({ id: props.entry.id, steps: steps(), telemetry: rollup() }, null, 2));
+    copy(encodePrettyJson({ id: props.entry.id, steps: steps(), telemetry: rollup() }));
   };
   const copyTraceMarkdown = () => {
     const lines = [`# ${entryName(props.entry)} (\`${props.entry.id}\`)`, ""];
@@ -223,7 +227,7 @@ export function RunDetail(props: {
             </If>
           </View>
           <View class="min-w-0 flex-1 flex-row items-center gap-2">
-            <Text role="header" class="shrink-0 truncate text-sm font-semibold text-ink">
+            <Text role="header" class="min-w-0 shrink truncate text-sm font-semibold text-ink">
               {entryName(props.entry)}
             </Text>
             <View class={`h-5 shrink-0 flex-row items-center gap-1 rounded-sm px-1.5 ${status().pillClass}`} style={pillStyle()}>
@@ -231,7 +235,9 @@ export function RunDetail(props: {
               <Text class={`whitespace-nowrap text-2xs font-medium ${status().textClass}`}>{status().label}</Text>
             </View>
             <If when={subLine()}>
-              <Text class="min-w-0 flex-1 truncate text-xs text-muted">{subLine()}</Text>
+              <Text tooltip={<Bubble text={subLine()} />} class="min-w-0 flex-1 truncate text-xs text-muted">
+                {subLine()}
+              </Text>
             </If>
           </View>
           <View class="shrink-0 flex-row items-center gap-1.5">
@@ -275,7 +281,7 @@ export function RunDetail(props: {
               <If when={cacheHitPct()}>
                 {(pct) => (
                   <View testID="run-detail-cache-hit" class="h-5 flex-row items-center rounded-sm border border-line bg-page px-1.5">
-                    <Text class="whitespace-nowrap text-2xs font-medium text-muted tabular-nums">{`cache ${pct()}%`}</Text>
+                    <Text class="whitespace-nowrap text-2xs font-medium text-muted tabular-nums">{t("web.session.trajectory.cacheHit", { pct: pct() })}</Text>
                   </View>
                 )}
               </If>
@@ -290,12 +296,7 @@ export function RunDetail(props: {
                 </View>
               </If>
               <If when={rollup().llmRetries > 0}>
-                <View
-                  role="button"
-                  testID="run-detail-retry-badge"
-                  onPress={() => errorJumpNonce.set(errorJumpNonce() + 1)}
-                  class="h-5 flex-row items-center gap-1 rounded-sm bg-warn-soft px-1.5 hover:opacity-90 focus-visible:outline-2 focus-visible:outline-focus"
-                >
+                <View testID="run-detail-retry-badge" class="h-5 flex-row items-center gap-1 rounded-sm bg-warn-soft px-1.5">
                   <Icon name="retry" size={11} tone="warn-ink" />
                   <Text class="whitespace-nowrap text-2xs font-medium text-warn-ink tabular-nums">
                     {t("web.session.hub.telemetry.retries", { n: rollup().llmRetries })}
@@ -306,6 +307,8 @@ export function RunDetail(props: {
                 <View
                   role="button"
                   testID="run-detail-error-badge"
+                  accessibilityLabel={t("web.session.trajectory.jumpError")}
+                  tooltip={<Bubble text={t("web.session.trajectory.jumpError")} />}
                   onPress={() => errorJumpNonce.set(errorJumpNonce() + 1)}
                   class="h-5 flex-row items-center gap-1 rounded-sm bg-bad-soft px-1.5 hover:opacity-90 focus-visible:outline-2 focus-visible:outline-focus"
                 >
@@ -390,17 +393,22 @@ export function RunDetail(props: {
                 </View>
               }
             >
-              <Trajectory
-                trajectory={proj().trajectory}
-                hasMore={proj().hasMore}
-                loadingMore={proj().loadingMore}
-                onLoadOlder={() => loadOlder(DEFAULT_RECENT_RUNS)}
-                now={props.now}
-                asked={props.entry.kind === "orchestrator" ? t("web.orchestrator.orchestrator.heard") : undefined}
-                working={props.entry.active}
-                errorJumpNonce={errorJumpNonce()}
-                onMarkWrong={props.entry.kind === "orchestrator" ? markWrongOf(props.entry.id) : undefined}
-              />
+              <Keyed key={props.entry.id}>
+                {() => (
+                  <Trajectory
+                    trajectory={proj().trajectory}
+                    hasMore={proj().hasMore}
+                    loadingMore={proj().loadingMore}
+                    onLoadOlder={() => loadOlder(DEFAULT_RECENT_RUNS)}
+                    now={props.now}
+                    asked={props.entry.kind === "orchestrator" ? t("web.orchestrator.orchestrator.heard") : undefined}
+                    working={props.entry.active}
+                    sessionCwd={terminalCwd()}
+                    errorJumpNonce={errorJumpNonce()}
+                    onMarkWrong={props.entry.kind === "orchestrator" ? markWrongOf(props.entry.id) : undefined}
+                  />
+                )}
+              </Keyed>
             </If>
           </View>
           <If when={runStatus() === "working"}>

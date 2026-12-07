@@ -32,7 +32,7 @@ fn serialize_markdown_doc(markdown: &str) -> Result<String, ApiError> {
         version: 1,
         blocks: markdown_to_blocks(markdown),
     };
-    serialize_doc_document(&doc).map_err(|e| ApiError::new(BizCode::NoteRefused, e))
+    serialize_doc_document(&doc).map_err(|e| ApiError::new(BizCode::NoteRefused, e.to_string()))
 }
 
 /// Application-layer workflow coordinating `note`, `media`, `library`, `channel`, and `issue`.

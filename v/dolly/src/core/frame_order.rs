@@ -6,6 +6,8 @@ use std::{
     sync::{Condvar, Mutex},
 };
 
+use crate::error::DollyError;
+
 #[derive(Debug)]
 struct OpaqueToken(*mut c_void);
 
@@ -141,13 +143,13 @@ impl FrameOrder {
         accepted
     }
 
-    pub fn take(&self, unit: usize) -> Result<*mut c_void, String> {
+    pub fn take(&self, unit: usize) -> Result<*mut c_void, DollyError> {
         let mut state = self.state.lock().unwrap_or_else(|e| e.into_inner());
         while !state.ready.contains_key(&unit) && !state.stopped {
             state = self.cvar.wait(state).unwrap_or_else(|e| e.into_inner());
         }
         if state.stopped {
-            return Err(state.failure.clone().unwrap_or_else(|| "render stopped".to_owned()));
+            return Err(DollyError::FrameOrder(state.failure.clone().unwrap_or_else(|| "render stopped".to_owned())));
         }
         Ok(state.ready.remove(&unit).expect("ready slot present after wait").0)
     }
@@ -322,7 +324,7 @@ pub mod ffi {
             }
             Err(err) => {
                 if !out_error.is_null() {
-                    unsafe { *out_error = to_cstring_ptr(&err) };
+                    unsafe { *out_error = to_cstring_ptr(&err.to_string()) };
                 }
                 false
             }
@@ -478,7 +480,7 @@ mod tests {
         order.fail("first");
         order.fail("second");
         assert_eq!(order.next(0), None);
-        assert_eq!(order.take(0).unwrap_err(), "first");
+        assert_eq!(order.take(0).unwrap_err().to_string(), "first");
         let drained = order.drain_ready();
         assert_eq!(drained.len(), 1);
     }

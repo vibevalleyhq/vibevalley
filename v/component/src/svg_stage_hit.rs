@@ -2,7 +2,7 @@
 //! step dimming, `usvg` bounding-box extraction, and interactive hover overlay for `VvSvgStage`.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
-use std::fmt::Write as _;
+use std::fmt::{self, Write as _};
 use std::sync::{Arc, LazyLock};
 
 use nsh_core::prelude::*;
@@ -265,9 +265,55 @@ impl RewriteCtx {
     }
 }
 
+/// Errors returned when parsing or preparing an interactive SVG stage.
+#[derive(Debug, Clone)]
+pub enum SvgStageError {
+    /// Input SVG markup was empty or whitespace-only.
+    EmptyMarkup,
+    /// Input SVG XML failed to parse with `roxmltree`.
+    InvalidXml(Arc<roxmltree::Error>),
+    /// Root XML element was not `<svg>`.
+    InvalidRootElement,
+    /// Rewritten SVG failed to parse with `usvg`.
+    UsvgParse(Arc<usvg::Error>),
+}
+
+impl fmt::Display for SvgStageError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::EmptyMarkup => f.write_str("SVG markup is empty"),
+            Self::InvalidXml(err) => write!(f, "invalid SVG XML: {err}"),
+            Self::InvalidRootElement => f.write_str("root element must be <svg>"),
+            Self::UsvgParse(err) => write!(f, "usvg parse error: {err}"),
+        }
+    }
+}
+
+impl std::error::Error for SvgStageError {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            Self::InvalidXml(err) => Some(err.as_ref()),
+            Self::UsvgParse(err) => Some(err.as_ref()),
+            Self::EmptyMarkup | Self::InvalidRootElement => None,
+        }
+    }
+}
+
+impl From<roxmltree::Error> for SvgStageError {
+    fn from(err: roxmltree::Error) -> Self {
+        Self::InvalidXml(Arc::new(err))
+    }
+}
+
+impl From<usvg::Error> for SvgStageError {
+    fn from(err: usvg::Error) -> Self {
+        Self::UsvgParse(Arc::new(err))
+    }
+}
+
 /// Instruments an SVG document with Papertrails Light/Dark theme tokens, dynamic `state_json`
 /// bindings, step dimming (`opacity="0.24"`), and `usvg`-derived normalized hit boxes.
-pub fn prepare_svg_stage(svg_markup: &str, state_json: Option<&str>, active_step: Option<u32>, dark: bool) -> Result<PreparedSvgStage, String> {
+pub fn prepare_svg_stage(svg_markup: &str, state_json: Option<&str>, active_step: Option<u32>, dark: bool) -> Result<PreparedSvgStage, SvgStageError> {
     let state = parse_state_map(state_json);
     prepare_svg_stage_with_state(svg_markup, &state, active_step, dark)
 }
@@ -279,16 +325,16 @@ pub fn prepare_svg_stage_with_state(
     state: &BTreeMap<String, serde_json::Value>,
     active_step: Option<u32>,
     dark: bool,
-) -> Result<PreparedSvgStage, String> {
+) -> Result<PreparedSvgStage, SvgStageError> {
     let trimmed = svg_markup.trim();
     if trimmed.is_empty() {
-        return Err("SVG markup is empty".to_owned());
+        return Err(SvgStageError::EmptyMarkup);
     }
 
-    let doc = roxmltree::Document::parse(trimmed).map_err(|e| format!("invalid SVG XML: {e}"))?;
+    let doc = roxmltree::Document::parse(trimmed)?;
     let root = doc.root_element();
     if !root.tag_name().name().eq_ignore_ascii_case("svg") {
-        return Err("root element must be <svg>".to_owned());
+        return Err(SvgStageError::InvalidRootElement);
     }
 
     let mut ctx = RewriteCtx {
@@ -310,7 +356,7 @@ pub fn prepare_svg_stage_with_state(
         ..usvg::Options::default()
     };
     opts.font_family = SVG_FONT_ENV.default_family.clone();
-    let tree = usvg::Tree::from_str(&out, &opts).map_err(|e| format!("usvg parse error: {e}"))?;
+    let tree = usvg::Tree::from_str(&out, &opts)?;
     let sz = tree.size();
     let width = sz.width().max(1.0);
     let height = sz.height().max(1.0);

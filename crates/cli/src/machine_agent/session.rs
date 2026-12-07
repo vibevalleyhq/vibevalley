@@ -200,25 +200,21 @@ impl ManagedSession {
             };
         }
 
-        let result: Result<(), String> = match req.kind {
+        let result: oar::Result<()> = match req.kind {
             MachineInputKind::Prompt => {
                 let text = req.text.clone().unwrap_or_default();
-                self.oar_session.prompt(vec![ContentBlock::Text(text)]).await.map_err(|e| e.to_string())
+                self.oar_session.prompt(vec![ContentBlock::Text(text)]).await
             }
             MachineInputKind::Steer => {
                 let text = req.text.clone().unwrap_or_default();
-                self.oar_session.steer(vec![ContentBlock::Text(text)]).await.map_err(|e| e.to_string())
+                self.oar_session.steer(vec![ContentBlock::Text(text)]).await
             }
             MachineInputKind::Queue => {
                 let text = req.text.clone().unwrap_or_default();
-                self.oar_session.queue(vec![ContentBlock::Text(text)]).await.map_err(|e| e.to_string())
+                self.oar_session.queue(vec![ContentBlock::Text(text)]).await
             }
-            MachineInputKind::Abort => self.oar_session.abort().await.map_err(|e| e.to_string()),
-            MachineInputKind::SetConfig => self
-                .oar_session
-                .set_config(req.model.as_deref(), req.effort.as_deref(), None)
-                .await
-                .map_err(|e| e.to_string()),
+            MachineInputKind::Abort => self.oar_session.abort().await,
+            MachineInputKind::SetConfig => self.oar_session.set_config(req.model.as_deref(), req.effort.as_deref(), None).await,
             MachineInputKind::Dispose => {
                 self.dispose().await;
                 Ok(())
@@ -227,7 +223,10 @@ impl ManagedSession {
 
         let outcome = match result {
             Ok(()) => InputOutcome { ok: true, error: None },
-            Err(err) => InputOutcome { ok: false, error: Some(err) },
+            Err(err) => InputOutcome {
+                ok: false,
+                error: Some(err.to_string()),
+            },
         };
         self.state.lock().dedup.record(req.input_id.clone(), outcome.clone());
 
@@ -242,47 +241,35 @@ impl ManagedSession {
 
     /// Forwards a lossless permission or interaction response to the live OAR `Session`.
     pub async fn handle_respond(&self, req: &MachineSessionRespond) -> MachineSessionAck {
-        let result = match &req.decision {
-            MachineRespondPayload::PermissionAllowOnce => self
-                .oar_session
-                .respond_permission(&req.target_id, PermissionDecision::AllowOnce)
-                .await
-                .map_err(|e| e.to_string()),
-            MachineRespondPayload::PermissionAllowAlways => self
-                .oar_session
-                .respond_permission(&req.target_id, PermissionDecision::AllowAlways)
-                .await
-                .map_err(|e| e.to_string()),
-            MachineRespondPayload::PermissionDeny { message } => self
-                .oar_session
-                .respond_permission(&req.target_id, PermissionDecision::Deny { message: message.clone() })
-                .await
-                .map_err(|e| e.to_string()),
-            MachineRespondPayload::InteractionSelect { option_id } => self
-                .oar_session
-                .respond_interaction(&req.target_id, InteractionDecision::Select { option_id: option_id.clone() })
-                .await
-                .map_err(|e| e.to_string()),
-            MachineRespondPayload::InteractionSelectMany { option_ids } => self
-                .oar_session
-                .respond_interaction(
-                    &req.target_id,
-                    InteractionDecision::SelectMany {
-                        option_ids: option_ids.clone(),
-                    },
-                )
-                .await
-                .map_err(|e| e.to_string()),
-            MachineRespondPayload::InteractionCustom { text } => self
-                .oar_session
-                .respond_interaction(&req.target_id, InteractionDecision::Custom { text: text.clone() })
-                .await
-                .map_err(|e| e.to_string()),
-            MachineRespondPayload::InteractionCancel => self
-                .oar_session
-                .respond_interaction(&req.target_id, InteractionDecision::Cancel)
-                .await
-                .map_err(|e| e.to_string()),
+        let result: oar::Result<()> = match &req.decision {
+            MachineRespondPayload::PermissionAllowOnce => self.oar_session.respond_permission(&req.target_id, PermissionDecision::AllowOnce).await,
+            MachineRespondPayload::PermissionAllowAlways => self.oar_session.respond_permission(&req.target_id, PermissionDecision::AllowAlways).await,
+            MachineRespondPayload::PermissionDeny { message } => {
+                self.oar_session
+                    .respond_permission(&req.target_id, PermissionDecision::Deny { message: message.clone() })
+                    .await
+            }
+            MachineRespondPayload::InteractionSelect { option_id } => {
+                self.oar_session
+                    .respond_interaction(&req.target_id, InteractionDecision::Select { option_id: option_id.clone() })
+                    .await
+            }
+            MachineRespondPayload::InteractionSelectMany { option_ids } => {
+                self.oar_session
+                    .respond_interaction(
+                        &req.target_id,
+                        InteractionDecision::SelectMany {
+                            option_ids: option_ids.clone(),
+                        },
+                    )
+                    .await
+            }
+            MachineRespondPayload::InteractionCustom { text } => {
+                self.oar_session
+                    .respond_interaction(&req.target_id, InteractionDecision::Custom { text: text.clone() })
+                    .await
+            }
+            MachineRespondPayload::InteractionCancel => self.oar_session.respond_interaction(&req.target_id, InteractionDecision::Cancel).await,
         };
 
         match result {
@@ -298,7 +285,7 @@ impl ManagedSession {
                 session_id: req.session_id.clone(),
                 input_id: req.target_id.clone(),
                 ok: false,
-                error: Some(err),
+                error: Some(err.to_string()),
             },
         }
     }

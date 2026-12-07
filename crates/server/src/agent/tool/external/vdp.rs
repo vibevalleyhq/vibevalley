@@ -20,7 +20,7 @@ use vibevalley_protocol::{
 
 use super::util::{ExternalCtx, ToolResult, ToolSpec};
 use crate::agent::tool::ToolRegistry;
-use crate::agent::tool::shared::{format_api_error, non_empty_trimmed, require_non_empty};
+use crate::agent::tool::shared::{ToolApiExt, ToolCallError, ToolOutcome, non_empty_trimmed, require_non_empty};
 
 const DEFAULT_RPC_TIMEOUT: Duration = Duration::from_secs(10);
 
@@ -150,7 +150,7 @@ fn effective_home(tools: &ToolRegistry, server_home: Option<&Path>) -> PathBuf {
         .unwrap_or_else(home::home)
 }
 
-fn resolve_vdp_endpoint(default_home: &Path, target: &VdpOverrideArgs) -> Result<ResolvedVdpEndpoint, String> {
+fn resolve_vdp_endpoint(default_home: &Path, target: &VdpOverrideArgs) -> ToolOutcome<ResolvedVdpEndpoint> {
     let override_home = non_empty_trimmed(target.home.clone()).map(PathBuf::from);
     if let Some(port) = target.port {
         let mut extra = Vec::new();
@@ -171,10 +171,10 @@ fn resolve_vdp_endpoint(default_home: &Path, target: &VdpOverrideArgs) -> Result
     }
     if let Some(home_dir) = override_home {
         let info = home::read_debug_endpoint(&home_dir).ok_or_else(|| {
-            format!(
+            ToolCallError::not_found(format!(
                 "Unreachable: no live VDP debug endpoint in {} (missing or stale debug.json)",
                 home_dir.display()
-            )
+            ))
         })?;
         return Ok(ResolvedVdpEndpoint {
             ws_url: info.ws_url,
@@ -189,7 +189,7 @@ fn resolve_vdp_endpoint(default_home: &Path, target: &VdpOverrideArgs) -> Result
     }
     let mut discovered = home::discover_local_debug_endpoints(&[]);
     match discovered.len() {
-        0 => Err("Unreachable: no live VDP debug endpoints found".into()),
+        0 => Err(ToolCallError::not_found("Unreachable: no live VDP debug endpoints found")),
         1 => {
             let info: VdpEndpointInfo = discovered.remove(0);
             Ok(ResolvedVdpEndpoint {
@@ -203,7 +203,9 @@ fn resolve_vdp_endpoint(default_home: &Path, target: &VdpOverrideArgs) -> Result
                 .map(|ep| format!("{} port={} home={}", ep.channel, ep.port, ep.home))
                 .collect::<Vec<_>>()
                 .join("; ");
-            Err(format!("AmbiguousTarget: multiple live VDP instances found ({listing}); pass `home` or `port`"))
+            Err(ToolCallError::invalid_input(format!(
+                "AmbiguousTarget: multiple live VDP instances found ({listing}); pass `home` or `port`"
+            )))
         }
     }
 }
@@ -214,7 +216,7 @@ struct VdpWsClient {
 }
 
 impl VdpWsClient {
-    async fn connect(endpoint: &ResolvedVdpEndpoint) -> Result<Self, String> {
+    async fn connect(endpoint: &ResolvedVdpEndpoint) -> ToolOutcome<Self> {
         use v_core::time::DurationExt as _;
 
         let ws = v_net::ws::connect(endpoint.ws_url.as_str())
@@ -224,53 +226,59 @@ impl VdpWsClient {
             .connect()
             .await
             .map_err(|err| match err {
-                WsError::InvalidUrl(e) => format!("InvalidValue: invalid VDP WebSocket URL {:?}: {e}", endpoint.ws_url),
-                WsError::InvalidHeader(_) => "InvalidValue: VDP token contains invalid HTTP header characters".to_owned(),
-                WsError::Timeout => format!("Unreachable: timed out connecting to {}", endpoint.ws_url),
-                WsError::Http { status, body } => format!("VDP HTTP {status}: {}", String::from_utf8_lossy(&body).trim()),
-                WsError::Cancelled | WsError::Transport(_) => format!("Unreachable: cannot connect to VDP at {}: {err}", endpoint.ws_url),
+                WsError::InvalidUrl(e) => ToolCallError::invalid_input(format!("InvalidValue: invalid VDP WebSocket URL {:?}: {e}", endpoint.ws_url)),
+                WsError::InvalidHeader(_) => ToolCallError::invalid_input("InvalidValue: VDP token contains invalid HTTP header characters"),
+                WsError::Timeout => ToolCallError::failed(format!("Unreachable: timed out connecting to {}", endpoint.ws_url)),
+                WsError::Http { status, body } => ToolCallError::failed(format!("VDP HTTP {status}: {}", String::from_utf8_lossy(&body).trim())),
+                WsError::Cancelled | WsError::Transport(_) => {
+                    ToolCallError::failed(format!("Unreachable: cannot connect to VDP at {}: {err}", endpoint.ws_url))
+                }
             })?;
         Ok(Self { ws, next_id: 1 })
     }
 
-    async fn call_raw(&mut self, method: &str, params: Value, session_id: Option<String>, timeout: Duration) -> Result<Value, String> {
+    async fn call_raw(&mut self, method: &str, params: Value, session_id: Option<String>, timeout: Duration) -> ToolOutcome<Value> {
         let id = self.next_id;
         self.next_id = self.next_id.saturating_add(1);
         self.ws
             .send_json(&VdpRequest::new(id, method, params, session_id))
             .await
-            .map_err(|e| format!("Disconnected: failed to send VDP request {method}: {e}"))?;
+            .map_err(|e| ToolCallError::failed(format!("Disconnected: failed to send VDP request {method}: {e}")))?;
 
         v_core::task::timeout(timeout, async {
             loop {
                 match self.ws.recv().await {
-                    Some(Ok(WsFrame::Text(text))) => match serde_json::from_str::<VdpWireMessage>(&text).map_err(|e| format!("Decode: {e}"))? {
-                        VdpWireMessage::Response(res) if res.id == id => {
-                            return res.into_result().map_err(|err| format!("{} (code {})", err.message, err.code));
+                    Some(Ok(WsFrame::Text(text))) => {
+                        match serde_json::from_str::<VdpWireMessage>(&text).map_err(|e| ToolCallError::failed(format!("Decode: {e}")))? {
+                            VdpWireMessage::Response(res) if res.id == id => {
+                                return res
+                                    .into_result()
+                                    .map_err(|err| ToolCallError::failed(format!("{} (code {})", err.message, err.code)));
+                            }
+                            VdpWireMessage::Response(_) | VdpWireMessage::Event(_) => continue,
                         }
-                        VdpWireMessage::Response(_) | VdpWireMessage::Event(_) => continue,
-                    },
+                    }
                     Some(Ok(WsFrame::Ping(payload))) => {
                         let _ = self.ws.send_pong(payload).await;
                     }
                     Some(Ok(WsFrame::Pong(_) | WsFrame::Binary(_))) => continue,
                     Some(Ok(WsFrame::Close(_))) | None => {
-                        return Err(format!("Disconnected: VDP connection closed while waiting for {method}"));
+                        return Err(ToolCallError::failed(format!("Disconnected: VDP connection closed while waiting for {method}")));
                     }
-                    Some(Err(err)) => return Err(format!("Disconnected: VDP WebSocket error: {err}")),
+                    Some(Err(err)) => return Err(ToolCallError::failed(format!("Disconnected: VDP WebSocket error: {err}"))),
                 }
             }
         })
         .await
-        .map_err(|_| format!("Timeout: VDP call {method} timed out after {}ms", timeout.as_millis()))?
+        .map_err(|_| ToolCallError::failed(format!("Timeout: VDP call {method} timed out after {}ms", timeout.as_millis())))?
     }
 
-    async fn call_command(&mut self, cmd: &VdpCommand, timeout: Duration) -> Result<Value, String> {
+    async fn call_command(&mut self, cmd: &VdpCommand, timeout: Duration) -> ToolOutcome<Value> {
         self.call_raw(cmd.method(), cmd.to_params(), None, timeout).await
     }
 
-    async fn call_typed<T: DeserializeOwned>(&mut self, cmd: &VdpCommand, timeout: Duration) -> Result<T, String> {
-        serde_json::from_value(self.call_command(cmd, timeout).await?).map_err(|e| format!("Decode: {e}"))
+    async fn call_typed<T: DeserializeOwned>(&mut self, cmd: &VdpCommand, timeout: Duration) -> ToolOutcome<T> {
+        serde_json::from_value(self.call_command(cmd, timeout).await?).map_err(|e| ToolCallError::failed(format!("Decode: {e}")))
     }
 
     async fn close(mut self) {
@@ -293,11 +301,11 @@ where
     let secrets: Vec<&Secret> = endpoint.token.iter().collect();
     let mut ws = match VdpWsClient::connect(&endpoint).await {
         Ok(ws) => ws,
-        Err(msg) => return Ok(redact_vdp_result(ToolCallResult::error(msg), &secrets)),
+        Err(err) => return Ok(redact_vdp_result(ToolCallResult::error(err.to_string()), &secrets)),
     };
     let out = f(&mut ws).await;
     ws.close().await;
-    let res = out.unwrap_or_else(ToolCallResult::error);
+    let res = out.unwrap_or_else(|err| ToolCallResult::error(err.to_string()));
     Ok(redact_vdp_result(res, &secrets))
 }
 
@@ -348,7 +356,7 @@ async fn tool_vdp_navigate(ctx: ExternalCtx<'_>, args: VdpTargetArgs<VdpShellNav
 async fn tool_vdp_resize(ctx: ExternalCtx<'_>, args: VdpTargetArgs<VdpShellResizeParams>) -> ToolResult {
     let (width, height) = (args.params.width, args.params.height);
     if !width.is_finite() || !height.is_finite() || width <= 0.0 || height <= 0.0 {
-        return Err(format!("{} requires positive finite width and height", ctx.name));
+        return Err(ToolCallError::invalid_input(format!("{} requires positive finite width and height", ctx.name)));
     }
     run_vdp_command(ctx, &args.target, VdpCommand::ShellResize(VdpShellResizeParams { width, height })).await
 }
@@ -398,16 +406,16 @@ async fn tool_vdp_screenshot(ctx: ExternalCtx<'_>, args: VdpScreenshotArgs) -> T
             let raw_b64 = shot.data.trim().to_string();
             let bytes = base64::engine::general_purpose::STANDARD
                 .decode(&raw_b64)
-                .map_err(|err| format!("Decode: invalid screenshot base64 payload: {err}"))?;
+                .map_err(|err| ToolCallError::failed(format!("Decode: invalid screenshot base64 payload: {err}")))?;
             if let Some(ref path) = out_path {
                 if let Some(parent) = path.parent().filter(|p| !p.as_os_str().is_empty()) {
                     tokio::fs::create_dir_all(parent)
                         .await
-                        .map_err(|err| format!("File: failed to create directory {}: {err}", parent.display()))?;
+                        .map_err(|err| ToolCallError::failed(format!("File: failed to create directory {}: {err}", parent.display())))?;
                 }
                 tokio::fs::write(path, &bytes)
                     .await
-                    .map_err(|err| format!("File: failed to write {}: {err}", path.display()))?;
+                    .map_err(|err| ToolCallError::failed(format!("File: failed to write {}: {err}", path.display())))?;
             }
             let mime = if shot.mime.trim().is_empty() { "image/png".to_string() } else { shot.mime };
             let uploaded = if upload_attachment {
@@ -416,7 +424,7 @@ async fn tool_vdp_screenshot(ctx: ExternalCtx<'_>, args: VdpScreenshotArgs) -> T
                     r#type: mime.clone(),
                     data: raw_b64.clone(),
                 };
-                Some(storage.attach(req).await.map_err(|err| format_api_error(&err))?)
+                Some(storage.attach(req).await.tool_api()?)
             } else {
                 None
             };
@@ -445,19 +453,22 @@ async fn tool_vdp_screenshot(ctx: ExternalCtx<'_>, args: VdpScreenshotArgs) -> T
 async fn tool_vdp_input(ctx: ExternalCtx<'_>, args: VdpInputArgs) -> ToolResult {
     let cmd = match args.kind {
         InputKind::Key => {
-            let keys = non_empty_trimmed(args.keys).ok_or_else(|| format!("{} with kind='key' requires non-empty 'keys'", ctx.name))?;
+            let keys =
+                non_empty_trimmed(args.keys).ok_or_else(|| ToolCallError::invalid_input(format!("{} with kind='key' requires non-empty 'keys'", ctx.name)))?;
             VdpCommand::InputDispatchKey(VdpDispatchKeyParams { keys })
         }
         InputKind::Type => {
-            let text = args.text.ok_or("vv_vdp_input with kind='type' requires 'text'")?;
+            let text = args
+                .text
+                .ok_or_else(|| ToolCallError::invalid_input("vv_vdp_input with kind='type' requires 'text'"))?;
             VdpCommand::InputTypeText(VdpTypeTextParams { text })
         }
         InputKind::Click => {
             let (Some(x), Some(y)) = (args.x, args.y) else {
-                return Err("vv_vdp_input with kind='click' requires numeric 'x' and 'y'".into());
+                return Err(ToolCallError::invalid_input("vv_vdp_input with kind='click' requires numeric 'x' and 'y'"));
             };
             if !x.is_finite() || !y.is_finite() {
-                return Err("vv_vdp_input click coordinates must be finite numbers".into());
+                return Err(ToolCallError::invalid_input("vv_vdp_input click coordinates must be finite numbers"));
             }
             VdpCommand::InputDispatchMouse(VdpDispatchMouseParams {
                 kind: VdpMouseEventKind::Click,

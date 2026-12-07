@@ -4,21 +4,36 @@ use v_core::git::Repo;
 use vibevalley_workspace::PaneKind;
 
 use super::super::ChatTabStatus;
+use super::super::projects::ProjectOpenError;
 
-pub(super) fn resolve_project_directory(cwd: PathBuf, known_roots: Vec<PathBuf>) -> Result<(PathBuf, PathBuf), String> {
+pub(super) fn resolve_project_directory(cwd: PathBuf, known_roots: Vec<PathBuf>) -> Result<(PathBuf, PathBuf), ProjectOpenError> {
     let Some(directory) = cwd.canonicalize().ok().filter(|p| p.is_dir()) else {
-        return Err(format!("{} {}", vibevalley_core::i18n::t("desktop.terminal.missingFolder", &[]), cwd.display()));
+        return Err(ProjectOpenError::MissingFolder(cwd));
     };
     let repo = Repo::discover_blocking(&directory).ok().flatten();
-    let root = repo.as_ref().map(|r| r.root()).unwrap_or(&directory);
+    let repo_root = repo.as_ref().map(|r| r.root().canonicalize().unwrap_or_else(|_| r.root().to_path_buf()));
+    let main_root = repo
+        .as_ref()
+        .and_then(|r| {
+            r.worktrees_blocking()
+                .ok()?
+                .into_iter()
+                .find(|w| w.is_main && !(w.branch.is_none() && w.head.is_empty()))
+                .and_then(|w| w.path.canonicalize().ok().or(Some(w.path)))
+        })
+        .or_else(|| repo_root.clone());
+    let root = main_root.as_deref().unwrap_or(&directory);
     let target = known_roots
         .into_iter()
         .filter_map(|known| {
             let path = known.canonicalize().ok()?;
-            (path == root || (repo.is_none() && directory.starts_with(&path))).then(|| (path.components().count(), known))
+            let exact_main = path == root;
+            let exact_repo = repo_root.as_deref().is_some_and(|rr| path == rr);
+            let ancestor = repo.is_none() && directory.starts_with(&path);
+            (exact_main || exact_repo || ancestor).then(|| (usize::from(exact_main) * 2 + usize::from(exact_repo), path.components().count(), known))
         })
-        .max_by_key(|(depth, _)| *depth)
-        .map(|(_, path)| path)
+        .max_by_key(|(priority, depth, _)| (*priority, *depth))
+        .map(|(_, _, path)| path)
         .unwrap_or_else(|| root.to_owned());
     Ok((directory, target))
 }
@@ -146,15 +161,21 @@ pub(crate) fn non_terminal_tab_busy_label(kind: &PaneKind, chat_status: Option<&
                 .as_deref()
                 .map(str::trim)
                 .filter(|s| !s.is_empty())
-                .unwrap_or_else(|| crate::host_types::chat_runtime_label(runtime));
+                .unwrap_or_else(|| crate::platform::host::types::chat_runtime_label(runtime));
             Some(label.to_string())
         }
-        PaneKind::Terminal { .. } | PaneKind::File { .. } | PaneKind::Diff { .. } | PaneKind::Hosted { .. } | PaneKind::Diorama { .. } => None,
+        PaneKind::Terminal { .. }
+        | PaneKind::Trajectory
+        | PaneKind::Files
+        | PaneKind::File { .. }
+        | PaneKind::Diff { .. }
+        | PaneKind::Hosted { .. }
+        | PaneKind::Diorama { .. } => None,
     }
 }
 
 pub(super) fn terminal_history_dir() -> PathBuf {
-    let db = crate::host::Storage::configured().database;
+    let db = crate::platform::host::Storage::configured().database;
     let data_dir = db.parent().unwrap_or_else(|| Path::new("."));
     v_term::history::history_dir_for(data_dir)
 }

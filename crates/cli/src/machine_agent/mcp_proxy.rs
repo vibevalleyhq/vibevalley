@@ -14,6 +14,7 @@ use v_net::web::response::{IntoResponse, Response};
 use v_net::web::routing::post;
 use vibevalley_protocol::{MachineMcpRequest, MachineMcpResponse, MachineWireFrame};
 
+use super::error::MachineAgentError;
 use super::transport::TransportSlot;
 
 const MAX_BODY_BYTES: usize = 16 * 1024 * 1024;
@@ -43,11 +44,9 @@ impl LocalMcpProxy {
         transport: Arc<TransportSlot>,
         pending: Arc<PendingMcpMap>,
         parent_cancel: CancellationToken,
-    ) -> Result<Self, String> {
-        let listener = TcpListener::bind("127.0.0.1:0")
-            .await
-            .map_err(|e| format!("failed to bind local MCP proxy: {e}"))?;
-        let addr = listener.local_addr().map_err(|e| format!("failed to read local MCP proxy address: {e}"))?;
+    ) -> Result<Self, MachineAgentError> {
+        let listener = TcpListener::bind("127.0.0.1:0").await.map_err(MachineAgentError::McpProxyBind)?;
+        let addr = listener.local_addr().map_err(MachineAgentError::McpProxyLocalAddr)?;
         let url = format!("http://{addr}/mcp");
         let cancel = parent_cancel.child_token();
         let _cancel_guard = cancel.clone().drop_guard();

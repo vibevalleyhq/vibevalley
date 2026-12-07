@@ -4,7 +4,7 @@
 use serde_json::Value;
 use vibevalley_core::error::ApiResultExt as _;
 use vibevalley_protocol::{
-    ApiError, CanvasAgentPresence, CanvasPatchOpKind, JsNumber, Note, NoteCanvasAddStickyRequest, NoteCanvasAllocateFrameRequest,
+    ApiError, CanvasAgentPresence, CanvasGuidance, CanvasPatchOpKind, JsNumber, Note, NoteCanvasAddStickyRequest, NoteCanvasAllocateFrameRequest,
     NoteCanvasApplyTemplateRequest, NoteCanvasApplyTemplateResult, NoteCanvasDrawFlowchartRequest, NoteCanvasFrameResult, NoteCanvasMutationResult,
     NoteCanvasPatchRequest, NoteCanvasPinImageRequest, NoteFileEncoding, NoteFileWriteItem, NotePresence, NotePresenceKind, NotePresenceUpdateRequest,
     NoteType, WhiteboardTemplateMode,
@@ -14,9 +14,9 @@ use super::collab_ops::{commit_meta_for_maker, write_board_json_entry_only};
 use super::commit_tx::{NoteTxAction, NoteTxCommit, apply_origin_override};
 use super::{Maker, NoteManager, is_user_actor, new_id, refused};
 use crate::canvas::{
-    BOARD_FILE_PATH, BoardDoc, Rect2, add_sticky, allocate_frame, apply_meeting_template, decode_element_value, draw_flowchart, encode_board_json,
-    encode_element_value, extract_deduped_todo_items, grid_style_from_value, parse_board_json, pin_image, rect_to_wire, render_meeting_minutes_markdown,
-    summarize_canvas, sync_canvas_patches_into_doc, viewport_from_value,
+    BOARD_FILE_PATH, BoardDoc, CanvasLayoutError, Rect2, add_sticky, allocate_frame, apply_meeting_template, decode_element_value, draw_flowchart,
+    encode_board_json, encode_element_value, extract_deduped_todo_items, grid_style_from_value, parse_board_json, pin_image, rect_to_wire,
+    render_meeting_minutes_markdown, summarize_canvas, sync_canvas_patches_into_doc, viewport_from_value,
 };
 use crate::doc::{DocDocument, markdown_to_blocks, serialize_doc_document};
 
@@ -102,6 +102,8 @@ impl NoteManager {
                     offset: None,
                     end_offset: None,
                     selector: Some(target_id.to_owned()),
+                    selected_ids: None,
+                    guidance: None,
                     path: Some(BOARD_FILE_PATH.to_owned()),
                     viewport: None,
                     session_id: (!maker.from.is_empty() && maker.from != maker.by).then(|| maker.from.clone()),
@@ -110,6 +112,48 @@ impl NoteManager {
                 peer_id: None,
             })
             .await;
+    }
+
+    /// Publishes an agent visual-guidance command (`focus` or `highlight`) onto the note's
+    /// shared [`PresenceHub`] so every local or remote whiteboard subscriber follows in real time.
+    pub async fn broadcast_canvas_guidance(
+        &self,
+        note_id: &str,
+        peer_id: &str,
+        peer_name: &str,
+        status: &str,
+        guidance: CanvasGuidance,
+    ) -> Result<(), ApiError> {
+        let target = guidance.element_ids.first().cloned();
+        let _ = self
+            .update_presence(&NotePresenceUpdateRequest {
+                id: note_id.to_owned(),
+                presence: Some(NotePresence {
+                    id: peer_id.to_owned(),
+                    name: peer_name.to_owned(),
+                    color: Some(deterministic_agent_tone(peer_id)),
+                    avatar: None,
+                    kind: NotePresenceKind::Highlight,
+                    x: None,
+                    y: None,
+                    w: None,
+                    h: None,
+                    status: (!status.trim().is_empty()).then(|| status.to_owned()),
+                    node_id: target.clone(),
+                    offset: None,
+                    end_offset: None,
+                    selector: target,
+                    selected_ids: (!guidance.element_ids.is_empty()).then(|| guidance.element_ids.clone()),
+                    guidance: Some(guidance),
+                    path: Some(BOARD_FILE_PATH.to_owned()),
+                    viewport: None,
+                    session_id: None,
+                    updated_at: self.host.now(),
+                }),
+                peer_id: None,
+            })
+            .await?;
+        Ok(())
     }
 
     async fn commit_canvas_mutation<T, F>(
@@ -122,7 +166,7 @@ impl NoteManager {
         mutate: F,
     ) -> Result<(i64, T), ApiError>
     where
-        F: FnOnce(&mut BoardDoc) -> Result<(T, Vec<(String, Value)>), String>,
+        F: FnOnce(&mut BoardDoc) -> Result<(T, Vec<(String, Value)>), CanvasLayoutError>,
     {
         let outcome = self
             .commit_note_tx(note_id, |mut ctx| async move {
@@ -228,7 +272,7 @@ impl NoteManager {
         mutate: F,
     ) -> Result<NoteCanvasMutationResult, ApiError>
     where
-        F: FnOnce(&mut BoardDoc) -> Result<crate::canvas::CanvasMutation, String>,
+        F: FnOnce(&mut BoardDoc) -> Result<crate::canvas::CanvasMutation, CanvasLayoutError>,
     {
         let (seq, m) = self
             .commit_canvas_mutation(note_id, maker, origin, summary, default_summary, |board| {
@@ -326,7 +370,7 @@ impl NoteManager {
         };
         let (seq, applied) = self
             .commit_canvas_mutation(&req.id, maker, req.origin.as_deref(), req.summary.as_deref(), &default_summary, |board| {
-                let applied = apply_meeting_template(board, req)?;
+                let applied = apply_meeting_template(board, req);
                 let changed = applied.changed.clone();
                 Ok((applied, changed))
             })

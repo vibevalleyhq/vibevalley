@@ -1,4 +1,4 @@
-import { computed, effect, List, signal, Text, untracked, View, type ListRef } from "nsh";
+import { cleanup, computed, effect, List, signal, Text, untracked, View, type ListRef } from "nsh";
 
 import { t } from "@vibevalley/i18n";
 import type { ChatFeedItem, ChatToolStepProjection } from "@vibevalley/protocol";
@@ -10,6 +10,7 @@ import { toast } from "../../design/toasts";
 import { mix } from "../../design/tone";
 import { api, reasonOf } from "../../infra/api";
 import { variant } from "../../infra/base/dom";
+import { useInterval } from "../../infra/base/timer";
 import { act } from "../../infra/bridge";
 import { defaultOf } from "../../infra/channelMeta";
 import { useCollabSlice } from "../../infra/frame";
@@ -109,7 +110,7 @@ function CompactedMarker(props: { step: Extract<SessionEvent, { type: "context/c
   );
 }
 
-/** Unified hover/focus action bar for user and assistant messages: timestamp, copy, retry, edit. */
+/** Unified footer action bar below user and assistant messages: persistent icon copy + hover-revealed secondary actions. */
 function MessageActionBar(props: {
   readonly step: SessionEvent;
   readonly editable: boolean;
@@ -119,44 +120,45 @@ function MessageActionBar(props: {
 }) {
   const timeLabel = computed(() => formatMessageTime(props.step.time));
   return (
-    <View
-      testID={`chat-msg-actions-${props.step.seq}`}
-      class="pointer-events-none absolute -top-3 right-2 z-10 flex-row items-center gap-0.5 rounded-md border border-line bg-elevated px-1 py-0.5 opacity-0 shadow-raise group-hover:pointer-events-auto group-hover:opacity-100 group-focus-within:pointer-events-auto group-focus-within:opacity-100"
-    >
-      <If when={timeLabel().length > 0}>
-        <Text class="px-1 text-2xs text-faint tabular-nums">{timeLabel()}</Text>
-      </If>
-      <CopyTextButton testID={`chat-msg-copy-${props.step.seq}`} text={props.step.text} label={t("web.shell.chat.copyMarkdown")} />
-      <If when={props.onForward !== undefined && props.step.text.trim().length > 0}>
-        <ShellIconButton
-          compact
-          testID={`chat-msg-forward-${props.step.seq}`}
-          icon="chat"
-          size={11}
-          label={t("web.channel.sendTo", { label: "#general" })}
-          onPress={() => props.onForward?.(props.step)}
-        />
-      </If>
-      <If when={props.onRetry !== undefined}>
-        <ShellIconButton
-          compact
-          testID={`chat-msg-retry-${props.step.seq}`}
-          icon="retry"
-          size={11}
-          label={t("web.shell.chat.retryMessage")}
-          onPress={() => props.onRetry?.(props.step)}
-        />
-      </If>
-      <If when={props.editable && props.onEdit !== undefined}>
-        <ShellIconButton
-          compact
-          testID={`chat-msg-edit-${props.step.seq}`}
-          icon="edit"
-          size={11}
-          label={t("web.shell.chat.editMessage")}
-          onPress={() => props.onEdit?.(props.step)}
-        />
-      </If>
+    <View testID={`chat-msg-actions-${props.step.seq}`} class="flex-row items-center gap-0.5 pl-0.5">
+      <View class="opacity-65 hover:opacity-100 group-hover:opacity-100 group-focus-within:opacity-100">
+        <CopyTextButton testID={`chat-msg-copy-${props.step.seq}`} text={props.step.text} label={t("web.shell.chat.copyMarkdown")} />
+      </View>
+      <View class="pointer-events-none flex-row items-center gap-0.5 opacity-0 group-hover:pointer-events-auto group-hover:opacity-100 group-focus-within:pointer-events-auto group-focus-within:opacity-100">
+        <If when={props.onForward !== undefined && props.step.text.trim().length > 0}>
+          <ShellIconButton
+            compact
+            testID={`chat-msg-forward-${props.step.seq}`}
+            icon="chat"
+            size={11}
+            label={t("web.channel.sendTo", { label: "#general" })}
+            onPress={() => props.onForward?.(props.step)}
+          />
+        </If>
+        <If when={props.onRetry !== undefined}>
+          <ShellIconButton
+            compact
+            testID={`chat-msg-retry-${props.step.seq}`}
+            icon="retry"
+            size={11}
+            label={t("web.shell.chat.retryMessage")}
+            onPress={() => props.onRetry?.(props.step)}
+          />
+        </If>
+        <If when={props.editable && props.onEdit !== undefined}>
+          <ShellIconButton
+            compact
+            testID={`chat-msg-edit-${props.step.seq}`}
+            icon="edit"
+            size={11}
+            label={t("web.shell.chat.editMessage")}
+            onPress={() => props.onEdit?.(props.step)}
+          />
+        </If>
+        <If when={timeLabel().length > 0}>
+          <Text class="px-1 text-2xs text-faint tabular-nums">{timeLabel()}</Text>
+        </If>
+      </View>
     </View>
   );
 }
@@ -170,18 +172,16 @@ function RetryNoticeRow(props: { readonly step: SessionEvent }) {
   };
   const remainingSeconds = signal<number | undefined>(untracked(() => computeRemaining(totalSeconds(), props.step.time)));
   effect(() => {
-    const total = totalSeconds();
-    const startTime = props.step.time;
-    const initial = computeRemaining(total, startTime);
+    const initial = computeRemaining(totalSeconds(), props.step.time);
     remainingSeconds.set(initial);
-    if (initial === undefined || initial <= 0) return;
-    const timer = setInterval(() => {
-      const next = computeRemaining(total, startTime);
-      remainingSeconds.set(next);
-      if (next === undefined || next <= 0) clearInterval(timer);
-    }, 1_000);
-    return () => clearInterval(timer);
   });
+  useInterval(
+    () => {
+      remainingSeconds.set(computeRemaining(totalSeconds(), props.step.time));
+    },
+    1_000,
+    () => (remainingSeconds() ?? 0) > 0,
+  );
   return (
     <View testID={`chat-retry-${props.step.seq}`} class="flex-row items-center gap-2 rounded-md bg-warn-soft px-3 py-1.5">
       <Icon name="retry" size={12} tone="warn-ink" />
@@ -307,11 +307,28 @@ export function ChatFeed(props: {
     listRef?.scrollToEnd({ animated: true });
   };
 
+  let scrollIndexTimer: ReturnType<typeof setTimeout> | undefined;
+  let scrollBottomTimer: ReturnType<typeof setTimeout> | undefined;
+  let lastHandledNonce = -1;
+  cleanup(() => {
+    clearTimeout(jumpUnlockTimer);
+    clearTimeout(scrollIndexTimer);
+    clearTimeout(scrollBottomTimer);
+  });
+
+  effect(() => {
+    if (props.feedItems.length === 0 && untracked(awayAnchor) !== undefined) {
+      awayAnchor.set(undefined);
+    }
+  });
+
   effect(() => {
     const req = props.scrollRequest;
-    if (!req) return;
+    if (!req || req.nonce === lastHandledNonce) return;
+    lastHandledNonce = req.nonce;
     if (req.kind === "bottom") {
-      jumpToLatest();
+      clearTimeout(scrollBottomTimer);
+      scrollBottomTimer = setTimeout(() => jumpToLatest(), 0);
       return;
     }
     const items = untracked(() => props.feedItems);
@@ -321,7 +338,8 @@ export function ChatFeed(props: {
       return it.steps.some((entry) => entry.step.seq === req.seq);
     });
     if (index >= 0) {
-      setTimeout(() => listRef?.scrollToIndex({ index, viewPosition: 0.35 }), 0);
+      clearTimeout(scrollIndexTimer);
+      scrollIndexTimer = setTimeout(() => listRef?.scrollToIndex({ index, viewPosition: 0.35 }), 0);
     }
   });
 
@@ -347,10 +365,21 @@ export function ChatFeed(props: {
     return last !== undefined && last.kind === "step" && last.step.type === "assistant/message";
   });
 
+  const workingFallbackStart = signal<number>(Date.now());
+  effect(() => {
+    if (waitingForFirstToken()) {
+      workingFallbackStart.set(Date.now());
+    }
+  });
+
   const workingStartedAt = computed(() => {
     const last = props.feedItems.at(-1);
-    if (last !== undefined && last.kind === "step") return last.step.time;
-    return Date.now();
+    if (last !== undefined) {
+      if (last.kind === "step") return last.step.time;
+      if (last.kind === "subagent") return last.steps.at(-1)?.step.time ?? last.task.time;
+      return last.steps.at(-1)?.step.time ?? workingFallbackStart();
+    }
+    return workingFallbackStart();
   });
 
   const examplePrompts = computed(() => [t("web.shell.chat.emptyExample1"), t("web.shell.chat.emptyExample2"), t("web.shell.chat.emptyExample3")]);
@@ -550,20 +579,22 @@ export function ChatFeed(props: {
                   <View testID={`chat-step-${single().step.seq}`} class="gap-1.5">
                     <If when={variant(single().step, "type", "user/message")}>
                       {(step) => (
-                        <View
-                          class="group relative gap-1 rounded-lg border border-line bg-side px-3 py-2"
-                          style={props.steeredSeqs.has(step().seq) ? { borderColor: mix("water", 0.35), backgroundColor: mix("water", 0.08) } : undefined}
-                        >
-                          <If when={props.steeredSeqs.has(step().seq)}>
-                            <View class="flex-row items-center gap-1.5">
-                              <View class="rounded-sm px-1.5 py-px" style={{ backgroundColor: mix("water", 0.14) }}>
-                                <Text class="text-2xs font-medium text-water">{t("web.shell.chat.steerTag")}</Text>
+                        <View class="group items-end gap-1">
+                          <View
+                            class="max-w-[86%] self-end gap-1 rounded-xl border border-line bg-side px-3 py-2"
+                            style={props.steeredSeqs.has(step().seq) ? { borderColor: mix("water", 0.35), backgroundColor: mix("water", 0.08) } : undefined}
+                          >
+                            <If when={props.steeredSeqs.has(step().seq)}>
+                              <View class="flex-row items-center gap-1.5">
+                                <View class="rounded-sm px-1.5 py-px" style={{ backgroundColor: mix("water", 0.14) }}>
+                                  <Text class="text-2xs font-medium text-water">{t("web.shell.chat.steerTag")}</Text>
+                                </View>
                               </View>
-                            </View>
-                          </If>
-                          <UserMessageParts text={step().text} cwd={props.cwd} />
-                          <Text class="text-sm text-ink select-text">{step().text}</Text>
-                          <If when={step().attachments}>{(ids) => <AttachmentThumbs ids={ids()} />}</If>
+                            </If>
+                            <UserMessageParts text={step().text} cwd={props.cwd} />
+                            <Text class="text-sm text-ink select-text">{step().text}</Text>
+                            <If when={step().attachments}>{(ids) => <AttachmentThumbs ids={ids()} />}</If>
+                          </View>
                           <MessageActionBar
                             step={step()}
                             editable={step().seq > 0}
@@ -575,13 +606,7 @@ export function ChatFeed(props: {
                     </If>
 
                     <If when={single().step.type === "assistant/thinking"}>
-                      <ThinkingBlock
-                        step={single().step}
-                        durationMs={single().durationMs}
-                        running={single().trailing && props.effectivePhase === "working"}
-                        expandedKeys={props.expandedKeys}
-                        onToggleExpand={props.onToggleExpand}
-                      />
+                      <ThinkingBlock step={single().step} durationMs={single().durationMs} running={single().trailing && props.effectivePhase === "working"} />
                     </If>
 
                     <If when={variant(single().step, "type", "tool/call")}>
@@ -611,20 +636,24 @@ export function ChatFeed(props: {
                           onDiagramPress={props.onDiagramPress}
                           onGenUiAction={props.onGenUiAction}
                         />
-                        <MessageActionBar
-                          step={single().step}
-                          editable={false}
-                          onRetry={props.onRetryMessage}
-                          onForward={(step) => {
-                            const text = step.text.trim();
-                            if (!text) return;
-                            const targetId = defaultOf(collab()?.chat)?.id ?? "general";
-                            void api.channel.message
-                              .send({ id: targetId, text })
-                              .then(() => toast(t("web.channel.sendTo", { label: "#general" }), "info"))
-                              .catch((err: unknown) => toast(reasonOf(err), "bad"));
-                          }}
-                        />
+                        <If when={!(single().trailing && props.effectivePhase === "working")}>
+                          <MessageActionBar
+                            step={single().step}
+                            editable={false}
+                            onRetry={props.onRetryMessage}
+                            onForward={(step) => {
+                              const text = step.text.trim();
+                              if (!text) return;
+                              const target = defaultOf(collab()?.chat);
+                              const targetId = target?.id ?? "general";
+                              const targetLabel = `#${target?.name ?? targetId}`;
+                              void api.channel.message
+                                .send({ id: targetId, text })
+                                .then(() => toast(t("web.channel.sendTo", { label: targetLabel }), "info"))
+                                .catch((err: unknown) => toast(reasonOf(err), "bad"));
+                            }}
+                          />
+                        </If>
                       </View>
                     </If>
 

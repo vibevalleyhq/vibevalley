@@ -1,7 +1,49 @@
 //! Post-stage grade specification parsing, 65,536-entry natural cubic spline `curveLUT`,
 //! dark-interval bloom/vignette schedule, uniform packing, and `dolly post` frame/stream prep.
 
+use std::fmt;
+
 use serde::Deserialize;
+
+/// Errors returned when parsing post-stage grading specs or validating stdin JPEG frames.
+#[derive(Debug)]
+pub enum PostError {
+    /// Frame dimensions must be positive and even for 4:2:0 output.
+    InvalidFrameSize { width: usize, height: usize },
+    /// Grade specification JSON failed to deserialize.
+    InvalidGradeJson(serde_json::Error),
+    /// A length-prefixed JPEG payload exceeded bounds or was empty.
+    InvalidJpegLength { frame_idx: usize, raw_len: u32, max_bytes: usize },
+}
+
+impl fmt::Display for PostError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::InvalidFrameSize { width, height } => {
+                write!(f, "post frame size must be positive and even, got {width}x{height}")
+            }
+            Self::InvalidGradeJson(err) => write!(f, "invalid grade JSON: {err}"),
+            Self::InvalidJpegLength { frame_idx, raw_len, max_bytes } => {
+                write!(f, "frame {frame_idx}: invalid JPEG length {raw_len} bytes (limit {max_bytes})")
+            }
+        }
+    }
+}
+
+impl std::error::Error for PostError {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            Self::InvalidGradeJson(err) => Some(err),
+            Self::InvalidFrameSize { .. } | Self::InvalidJpegLength { .. } => None,
+        }
+    }
+}
+
+impl From<serde_json::Error> for PostError {
+    fn from(err: serde_json::Error) -> Self {
+        Self::InvalidGradeJson(err)
+    }
+}
 
 /// Upper bound on a single length-prefixed stdin JPEG payload (`dolly post`).
 pub const POST_MAX_JPEG_BYTES: usize = 128 * 1024 * 1024;
@@ -167,11 +209,11 @@ pub struct PostPlan {
 }
 
 impl PostPlan {
-    pub fn from_json(width: usize, height: usize, spec_json: &str) -> Result<Self, String> {
+    pub fn from_json(width: usize, height: usize, spec_json: &str) -> Result<Self, PostError> {
         if width == 0 || height == 0 || !width.is_multiple_of(2) || !height.is_multiple_of(2) {
-            return Err(format!("post frame size must be positive and even, got {width}x{height}"));
+            return Err(PostError::InvalidFrameSize { width, height });
         }
-        let spec: GradeSpec = serde_json::from_str(spec_json).map_err(|e| format!("invalid grade JSON: {e}"))?;
+        let spec: GradeSpec = serde_json::from_str(spec_json)?;
 
         let has_bloom = spec.bloom.is_some();
         let has_lut = spec.curve.as_ref().is_some_and(|c| !c.is_empty());
@@ -291,9 +333,9 @@ impl PostPlan {
 }
 
 /// Validates a 4-byte little-endian JPEG payload length from `dolly post` stdin.
-pub fn validate_jpeg_length(raw_len: u32, frame_idx: usize, max_bytes: usize) -> Result<usize, String> {
+pub fn validate_jpeg_length(raw_len: u32, frame_idx: usize, max_bytes: usize) -> Result<usize, PostError> {
     if raw_len == 0 || (raw_len as u64) > (max_bytes as u64) {
-        return Err(format!("frame {frame_idx}: invalid JPEG length {raw_len} bytes (limit {max_bytes})"));
+        return Err(PostError::InvalidJpegLength { frame_idx, raw_len, max_bytes });
     }
     Ok(raw_len as usize)
 }

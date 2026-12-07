@@ -1,0 +1,63 @@
+//! Process-wide asset directory resolution for branding, avatars, and runtime emblems.
+
+use std::ffi::OsStr;
+use std::path::{Path, PathBuf};
+
+fn canonicalize_or_raw(path: PathBuf) -> PathBuf {
+    std::fs::canonicalize(&path).unwrap_or(path)
+}
+
+fn resolve_assets_dir(override_path: Option<&OsStr>, manifest_dir: &Path) -> PathBuf {
+    let raw = override_path
+        .filter(|v| !v.is_empty())
+        .map(PathBuf::from)
+        .unwrap_or_else(|| manifest_dir.join("../../assets"));
+    canonicalize_or_raw(raw)
+}
+
+/// Root directory of processed assets: `VIBEVALLEY_ASSETS`, else the repo's `assets/`.
+/// Canonicalized so `nsh`'s `file://` media loader accepts paths under `fs.read` without `..`.
+pub fn assets_dir() -> PathBuf {
+    resolve_assets_dir(
+        vibevalley_env::env::var_os("VIBEVALLEY_ASSETS").as_deref(),
+        Path::new(env!("CARGO_MANIFEST_DIR")),
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use std::path::{Component, Path};
+
+    use super::{assets_dir, resolve_assets_dir};
+
+    #[test]
+    fn assets_dir_is_canonical_without_parent_dir_components() {
+        let dir = assets_dir();
+        assert!(dir.is_dir(), "expected assets directory to exist at {}", dir.display());
+        assert!(dir.is_absolute(), "expected absolute assets dir, got {}", dir.display());
+        assert!(
+            !dir.components().any(|c| matches!(c, Component::ParentDir)),
+            "assets_dir must not contain `..` components (rejected by nsh file:// loader): {}",
+            dir.display()
+        );
+        assert_eq!(dir, std::fs::canonicalize(&dir).expect("canonicalize assets dir"));
+    }
+
+    #[test]
+    fn resolve_assets_dir_strips_parent_dir_for_default_and_override() {
+        let manifest = Path::new(env!("CARGO_MANIFEST_DIR"));
+        let expected = std::fs::canonicalize(manifest.join("../../assets")).expect("repo assets dir");
+
+        let from_default = resolve_assets_dir(None, manifest);
+        assert_eq!(from_default, expected);
+        assert!(!from_default.components().any(|c| matches!(c, Component::ParentDir)));
+
+        let from_empty = resolve_assets_dir(Some(std::ffi::OsStr::new("")), manifest);
+        assert_eq!(from_empty, expected);
+
+        let with_dotdot = manifest.join("../mac/../../assets");
+        let from_override = resolve_assets_dir(Some(with_dotdot.as_os_str()), manifest);
+        assert_eq!(from_override, expected);
+        assert!(!from_override.components().any(|c| matches!(c, Component::ParentDir)));
+    }
+}

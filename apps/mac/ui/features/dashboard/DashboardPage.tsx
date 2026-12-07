@@ -12,8 +12,8 @@ import { useOrchestrators } from "../../infra/agents";
 import { useActive } from "../../infra/base/activity";
 import { useNow } from "../../infra/base/dom";
 import { ago, spentText } from "../../infra/base/format";
-import { useBoardSlice, useInboxSlice, useSessionsSlice } from "../../infra/frame";
-import { ready, useAgents, useQuery, useRuntimes } from "../../infra/query";
+import { useBoardSlice, useInboxSlice, useIssuesMap, useSessionsSlice } from "../../infra/frame";
+import { ready, useAgentsMap, useQuery, useRuntimes } from "../../infra/query";
 import { Link as A, useRouter } from "../../infra/router";
 import { useVdpNode } from "../../infra/vdpProbe";
 import { allSessionsQuery, buildRunEntries, runActivityAt, type RunApprovals, type RunEntry, RunsPage, runStatusOf, statusMeta } from "../agent";
@@ -64,10 +64,11 @@ function DashboardOverview() {
   const board = useBoardSlice();
   const inbox = useInboxSlice();
   const orchestrators = useOrchestrators();
-  const agents = useAgents();
+  const agentById = useAgentsMap();
   const runtimes = useRuntimes();
   const sessions = useQuery(allSessionsQuery);
   const now = useNow();
+  const pageActive = useActive();
 
   const workingSessions = computed(() => (sessionsSlice()?.sessions ?? []).filter((s) => s.freeUser !== true && s.phase._tag === "working"));
   const waitingCount = computed(() => waitingOnUser(inbox()?.items ?? []));
@@ -77,16 +78,18 @@ function DashboardOverview() {
   const reviewIssueCount = computed(() => laneCounts()?.inReview ?? 0);
   const slicesReady = computed(() => board() !== undefined && sessionsSlice() !== undefined && inbox() !== undefined);
 
-  const agentById = computed(() => new Map(ready(agents, []).map((a) => [a.id, a])));
-  const issueById = computed(() => new Map((board()?.issues ?? []).map((i) => [i.id, i])));
-  const allEntries = computed(() =>
-    buildRunEntries({
+  const issueById = useIssuesMap();
+  let cachedEntries: readonly RunEntry[] = [];
+  const allEntries = computed(() => {
+    if (!pageActive()) return cachedEntries;
+    cachedEntries = buildRunEntries({
       orchestrators: orchestrators(),
       sessions: ready(sessions, []),
       liveSessions: sessionsSlice()?.sessions ?? [],
       issues: board()?.issues ?? [],
-    }),
-  );
+    });
+    return cachedEntries;
+  });
   const recentRuns = computed(() => allEntries().slice(0, 5));
 
   const recentSpendSummary = computed(() => {
@@ -262,9 +265,10 @@ function DashboardOverview() {
                 <A
                   href="/dashboard/runs?scope=active"
                   testID="dashboard-pulse-more"
-                  class="flex-row items-center justify-center border-t border-line px-4 py-2 text-xs font-medium text-muted hover:bg-hover hover:text-ink"
+                  class="flex-row items-center justify-center gap-1 border-t border-line px-4 py-2 text-xs font-medium text-muted hover:bg-hover hover:text-ink"
                 >
-                  <Text class="text-xs font-medium text-muted tabular-nums">{`+${workingSessions().length - 6} →`}</Text>
+                  <Text class="text-xs font-medium text-muted tabular-nums">{`+${workingSessions().length - 6}`}</Text>
+                  <Icon name="next" size={12} tone="muted" />
                 </A>
               </If>
             </View>

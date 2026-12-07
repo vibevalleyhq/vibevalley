@@ -5,6 +5,7 @@ import { z } from "zod";
 import { t } from "@vibevalley/i18n";
 import { type NoteId, NOTE_TYPES, type NoteType } from "@vibevalley/protocol";
 import { noteId } from "@vibevalley/protocol/schema";
+import type { ThemeTone } from "@vibevalley/ui/components";
 
 import { Icon } from "../../../design/Icon";
 import { IconButton } from "../../../design/IconButton";
@@ -267,7 +268,15 @@ export function ContentSidebar() {
   );
 }
 
-function NavRow(props: { testID: string; icon: IconName; iconTone?: string | undefined; label: string; count?: number; active: boolean; onPress: () => void }) {
+function NavRow(props: {
+  testID: string;
+  icon: IconName;
+  iconTone?: ThemeTone | undefined;
+  label: string;
+  count?: number;
+  active: boolean;
+  onPress: () => void;
+}) {
   let rowRef: ViewRef | undefined;
   const vdpTestId = untracked(() => props.testID);
   useVdpNode({

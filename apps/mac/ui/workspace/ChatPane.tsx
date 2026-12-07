@@ -1,7 +1,7 @@
 import { cleanup, Clipboard, computed, effect, host, signal, untracked, View } from "nsh";
 
 import { t } from "@vibevalley/i18n";
-import type { ChatFeedItem, ChatSessionProjection, ChatToolStepProjection, Issue } from "@vibevalley/protocol";
+import { type ChatFeedItem, type ChatSessionProjection, type ChatToolStepProjection, type Issue, reportIgnored } from "@vibevalley/protocol";
 import { EMPTY_CHAT } from "@vibevalley/protocol/store";
 
 import { formatGenUiAction } from "../design/code/GenUi";
@@ -9,8 +9,9 @@ import { ConfirmDialog } from "../design/ConfirmButton";
 import { PaneLayer } from "../design/Layer";
 import { RichPreviewModal, type RichPreviewPayload } from "../design/RichPreviewModal";
 import { api, newSendKey } from "../infra/api";
-import { act, frame } from "../infra/bridge";
+import { act } from "../infra/bridge";
 import type { DictateSlot } from "../infra/dictation";
+import { useFilesFrame, useGitFrame, useRailFrame } from "../infra/frame";
 import { readChatPaneParams } from "../infra/hostParams";
 import { coreBridge } from "../infra/rich";
 import { useVdpNode } from "../infra/vdpProbe";
@@ -66,9 +67,9 @@ import { SwarmPanel } from "./SwarmPanel";
 
 export function WorkspaceChatPane(props: { readonly dictate?: DictateSlot | undefined }) {
   const { tabId, cwd, repo, sessionId: initialSessionId, runtime: initialRuntime } = readChatPaneParams();
-  const filesFrame = frame("files");
-  const gitFrame = frame("git");
-  const railFrame = frame("rail");
+  const filesFrame = useFilesFrame();
+  const gitFrame = useGitFrame();
+  const railFrame = useRailFrame();
 
   const runtimes = signal<readonly WorkspaceRuntimeOption[]>([]);
   const agents = signal<readonly WorkspaceAgentOption[]>([]);
@@ -88,7 +89,7 @@ export function WorkspaceChatPane(props: { readonly dictate?: DictateSlot | unde
   const steeredSeqs = signal<ReadonlySet<number>>(new Set());
   const pendingInteractions = signal<SessionInteractionRequest[]>([]);
   const pendingPermissions = signal<SessionPermissionRequest[]>([]);
-  const draft = signal(loadChatDraft(draftStorageKey(initialSessionId, tabId)));
+  const draft = signal(loadChatDraft(draftStorageKey(initialSessionId, tabId, cwd)));
   const attachedFiles = signal<readonly ComposerFile[]>([]);
   const composerFocused = signal(false);
   const focusSeq = signal(0);
@@ -120,10 +121,9 @@ export function WorkspaceChatPane(props: { readonly dictate?: DictateSlot | unde
         const fetchedIssues = issuesRes.status === "fulfilled" ? issuesRes.value : [];
         if (issuesRes.status === "fulfilled") {
           repoIssues.set(fetchedIssues);
-          const bridge = coreBridge();
-          if (bridge?.setIssueDirectory !== undefined) {
-            bridge.setIssueDirectory(fetchedIssues);
-            issueDirectoryRevision.set(untracked(issueDirectoryRevision) + 1);
+          const rev = coreBridge()?.issueDirectoryRevision?.();
+          if (rev !== undefined) {
+            issueDirectoryRevision.set(rev);
           }
         }
         hashRefs.set(buildHashRefItems(fetchedIssues, notesRes.status === "fulfilled" ? notesRes.value : []));
@@ -144,10 +144,10 @@ export function WorkspaceChatPane(props: { readonly dictate?: DictateSlot | unde
       clearTimeout(draftTimer);
       draftTimer = undefined;
     }
-    saveChatDraft(draftStorageKey(untracked(sessionId), tabId), untracked(draft));
+    saveChatDraft(draftStorageKey(untracked(sessionId), tabId, cwd), untracked(draft));
   };
   const scheduleDraftSave = (nextText: string) => {
-    const key = draftStorageKey(untracked(sessionId), tabId);
+    const key = draftStorageKey(untracked(sessionId), tabId, cwd);
     if (draftTimer !== undefined) clearTimeout(draftTimer);
     draftTimer = setTimeout(() => {
       draftTimer = undefined;
@@ -194,6 +194,8 @@ export function WorkspaceChatPane(props: { readonly dictate?: DictateSlot | unde
     return last;
   });
   const mentionFiles = computed(() => {
+    // Only flatten & prioritize the repo file tree when the user actually types `@` in the composer.
+    if (!draft().includes("@")) return [];
     const projects = railFrame()?.projects ?? [];
     const currentProject = projects.find((p) => (cwd ? p.path === cwd : p.active)) ?? projects.find((p) => p.active);
     const git = gitFrame();
@@ -245,7 +247,19 @@ export function WorkspaceChatPane(props: { readonly dictate?: DictateSlot | unde
   const rawToolEntries = computed(() => activeProjection()?.toolEntries ?? []);
   const toolEntriesBySeq = computed((): ReadonlyMap<number, ChatToolStepProjection> => new Map(rawToolEntries().map((e) => [e.seq, e])));
 
-  const mentionedIssueNumbers = computed(() => extractMentionedIssueNumbers(shownSteps(), draft()));
+  // Separate historical step mentions from composer draft mentions so typing 1 character
+  // never re-scans hundreds of historical chat steps.
+  const stepMentionedIssueNumbers = computed(() => extractMentionedIssueNumbers(shownSteps(), ""));
+  const draftMentionedIssueNumbers = computed(() => extractMentionedIssueNumbers([], draft()));
+  const mentionedIssueNumbers = computed(() => {
+    const fromSteps = stepMentionedIssueNumbers();
+    const fromDraft = draftMentionedIssueNumbers();
+    if (fromDraft.length === 0) return fromSteps;
+    if (fromSteps.length === 0) return fromDraft;
+    const merged = new Set(fromSteps);
+    for (const n of fromDraft) merged.add(n);
+    return [...merged];
+  });
   effect(() => {
     if (!host.available()) return;
     const sid = sessionId();
@@ -289,7 +303,7 @@ export function WorkspaceChatPane(props: { readonly dictate?: DictateSlot | unde
   const resetSessionViewState = (clearDraftInput: boolean) => {
     const previous = untracked(sessionId);
     if (clearDraftInput) {
-      clearChatDraft(draftStorageKey(previous, tabId));
+      clearChatDraft(draftStorageKey(previous, tabId, cwd));
       draft.set("");
       flushDraft();
       attachedFiles.set([]);
@@ -380,7 +394,7 @@ export function WorkspaceChatPane(props: { readonly dictate?: DictateSlot | unde
     } else if (info !== undefined && info.effortLevels.length === 0) {
       thoughtLevel.set(undefined);
     }
-    clearChatDraft(draftStorageKey("", tabId));
+    clearChatDraft(draftStorageKey("", tabId, cwd));
     sessionId.set(ws.id);
     if (host.available() && tabId > 0) {
       act({ type: "bind_chat_session", tab_id: tabId, session_id: ws.id, runtime: ws.session.runtime });
@@ -561,7 +575,7 @@ export function WorkspaceChatPane(props: { readonly dictate?: DictateSlot | unde
       return;
     }
     if (action === "copy" && payload) {
-      void Clipboard.writeText(payload).catch(() => undefined);
+      void Clipboard.writeText(payload).catch((err: unknown) => reportIgnored("chat.copy", err));
       return;
     }
     // The action's words go out on their own; what the user is typing stays in the composer.
@@ -770,6 +784,8 @@ export function WorkspaceChatPane(props: { readonly dictate?: DictateSlot | unde
           onRespondInteraction={(requestId, decision) => void answerInteraction(requestId, decision)}
         />
         <FloatingTaskHud
+          sessionId={sessionId()}
+          layerActive={!swarmOpen()}
           summary={hudSummary()}
           todos={latestTodos()}
           subagents={hudSubagents()}

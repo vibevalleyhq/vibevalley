@@ -1,4 +1,4 @@
-import { colorScheme, computed, effect, keymap, Scroll, signal, Text, untracked, View, windowSize, type JSX, type ViewRef } from "nsh";
+import { colorScheme, computed, effect, keymap, Scroll, signal, Text, untracked, View, type JSX, type ViewRef } from "nsh";
 
 import { t } from "@vibevalley/i18n";
 
@@ -16,6 +16,7 @@ import { waitingOnUser } from "../features/inbox";
 import { UpdateDialog } from "../features/setting";
 import { api, background, reasonOf } from "../infra/api";
 import { variant } from "../infra/base/dom";
+import { useHeightBelow, useWidthBelow } from "../infra/base/viewport";
 import { useCollabSlice, useInboxSlice, useLink, useSessionsSlice } from "../infra/frame";
 import { clampUpdatePercent, currentHost, formatUpdateTransfer } from "../infra/host";
 import { readHostParams } from "../infra/hostParams";
@@ -41,8 +42,8 @@ function Slot(props: { to: string; place: string; label: string; name?: string; 
     getRef: () => slotRef,
     onPress: () => router.navigate(props.to),
   });
-  const small = computed(() => windowSize().width < 640);
-  const compactTall = computed(() => windowSize().height < 820);
+  const small = useWidthBelow(640);
+  const compactTall = useHeightBelow(820);
   const current = () => props.current === true;
   const hero = () => props.hero === true;
   const badgeText = () => {
@@ -292,14 +293,14 @@ function Rail(props: { here?: Place | undefined; farm: boolean }) {
   const inbox = useInboxSlice();
   const collab = useCollabSlice();
   const link = useLink();
-  const waiting = () => waitingOnUser(inbox()?.items ?? []);
-  const unreadChat = () => collab()?.channelSummary?.unreadTotal ?? 0;
-  const working = () => sessions()?.sessions.filter((s) => s.freeUser !== true && s.phase._tag === "working").length ?? 0;
+  const waiting = computed(() => waitingOnUser(inbox()?.items ?? []));
+  const unreadChat = computed(() => collab()?.channelSummary?.unreadTotal ?? 0);
+  const working = computed(() => sessions()?.sessions.filter((s) => s.freeUser !== true && s.phase._tag === "working").length ?? 0);
   const atDashboard = () => props.here === dashboardPlace;
   const settings = settingsPlace;
   const atSettings = () => props.here === settings;
-  const small = computed(() => windowSize().width < 640);
-  const compactTall = computed(() => windowSize().height < 820);
+  const small = useWidthBelow(640);
+  const compactTall = useHeightBelow(820);
   const location = useLocation();
   const globalShell = readHostParams().globalShell;
   const width = computed(() => (globalShell ? (small() ? 68 : 76) : props.farm ? (small() ? 56 : 72) : small() ? 68 : 76));

@@ -12864,6 +12864,7 @@ dependencies = [
  "serde",
  "serde_json",
  "tokio",
+ "tracing",
  "ttf-parser",
  "usvg 0.48.1",
  "v-cache",
@@ -12922,16 +12923,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "v-diorama"
-version = "0.1.0"
-dependencies = [
- "serde",
- "serde_json",
- "v-audio",
- "v-pixel",
-]
-
-[[package]]
 name = "v-dolly"
 version = "0.1.0"
 dependencies = [
@@ -12975,6 +12966,33 @@ dependencies = [
  "serde_json",
  "sha2 0.11.3",
  "v-geom",
+]
+
+[[package]]
+name = "v-gpui"
+version = "0.1.0"
+dependencies = [
+ "base64 0.23.1",
+ "gpui-fast",
+ "image",
+ "nsh-core",
+ "nsh-engine",
+ "nsh-platform-gpui",
+ "serde",
+ "serde_json",
+ "smallvec",
+ "tempfile",
+ "tokio",
+ "tracing",
+ "unicode-segmentation",
+ "unicode-width",
+ "v-component",
+ "v-core",
+ "v-dolly",
+ "v-gfx",
+ "v-term",
+ "v-vfs",
+ "v-whiteboard",
 ]
 
 [[package]]
@@ -13054,11 +13072,29 @@ dependencies = [
  "serde",
  "serde_json",
  "usvg 0.48.1",
+ "v-geom",
 ]
 
 [[package]]
 name = "v-pixel"
 version = "0.1.0"
+dependencies = [
+ "image",
+ "serde",
+ "v-audio",
+]
+
+[[package]]
+name = "v-pty"
+version = "0.1.0"
+dependencies = [
+ "libc",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "thiserror 2.0.21",
+ "tracing",
+]
 
 [[package]]
 name = "v-shiki"
@@ -13093,12 +13129,22 @@ version = "0.1.0"
 dependencies = [
  "alacritty_terminal",
  "libc",
- "percent-encoding",
- "serde",
  "serde_json",
  "tempfile",
  "thiserror 2.0.21",
  "tracing",
+ "v-pty",
+ "v-term-vt",
+]
+
+[[package]]
+name = "v-term-vt"
+version = "0.1.0"
+dependencies = [
+ "alacritty_terminal",
+ "percent-encoding",
+ "serde",
+ "tempfile",
  "unicode-segmentation",
  "unicode-width",
 ]
@@ -13309,6 +13355,7 @@ dependencies = [
  "percent-encoding",
  "quick-xml 0.42.0",
  "raw-window-handle",
+ "resvg 0.48.1",
  "semver",
  "serde",
  "serde_json",
@@ -13320,12 +13367,15 @@ dependencies = [
  "unicode-segmentation",
  "unicode-width",
  "url",
+ "usvg 0.48.1",
  "uuid",
  "v-audio",
  "v-core",
- "v-diorama",
+ "v-dolly",
  "v-gfx",
+ "v-gpui",
  "v-net",
+ "v-pixel",
  "v-telemetry",
  "v-term",
  "v-vfs",

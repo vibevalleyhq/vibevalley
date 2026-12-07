@@ -16,6 +16,7 @@ import { verb } from "../../../design/verbs";
 import { createAct } from "../../../infra/act";
 import { api, sha256Hex } from "../../../infra/api";
 import { playInput } from "../../../infra/attachmentFile";
+import { encodeCompactJson } from "../../../infra/base/json";
 import { useTimeout } from "../../../infra/base/timer";
 import { useOpsSlice } from "../../../infra/frame";
 import { noteHref } from "../../note";
@@ -63,7 +64,7 @@ export function AudioJobCard(props: { job: MediaAudioJob }) {
     const voiceName = name().trim();
     return act.run(async () => {
       if (previous) return api.media.clone.create(previous);
-      const id = await sha256Hex(JSON.stringify(["audio-voice", job.id]));
+      const id = await sha256Hex(encodeCompactJson(["audio-voice", job.id]));
       const request: MediaCloneRequest = {
         id,
         connection: job.connection,

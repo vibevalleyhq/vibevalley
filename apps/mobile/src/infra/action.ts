@@ -9,7 +9,7 @@ import {
   type RunnerAction,
   type SharedActionOptions,
   type SharedFormOptions,
-} from "@vibevalley/protocol/ui";
+} from "@vibevalley/ui";
 
 const nshReactive = { signal, computed, untracked, cleanup };
 

@@ -129,7 +129,7 @@ fn drafts_are_read_from_the_last_block() {
         ("```json\n{\"why\": \"x\"}\n```", "the draft has no title"),
         ("```json\n{\"title\": \"x\", \"todo\": [1]}\n```", "the draft block cannot be read"),
     ] {
-        assert!(parse_refinement(said).unwrap_err().starts_with(problem), "{said}");
+        assert!(parse_refinement(said).unwrap_err().to_string().starts_with(problem), "{said}");
     }
     let later = parse_refinement("```json\n{\"title\": \"x\"}\n```\n```\nnot json\n```").unwrap();
     assert_eq!(later.title, "x");

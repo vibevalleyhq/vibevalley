@@ -1,4 +1,4 @@
-import { computed, effect, Scroll, signal, Text, untracked, View, windowSize, type ScrollRef } from "nsh";
+import { computed, effect, Scroll, signal, Text, untracked, View, type ScrollRef } from "nsh";
 
 import { t } from "@vibevalley/i18n";
 import { ISSUE_STATUS_SPECS, type BoardSummary, type Issue, type IssueStatusTone, type Priority } from "@vibevalley/protocol";
@@ -11,6 +11,7 @@ import { Dot, type DotTone } from "../../../design/Tag";
 import { Bubble } from "../../../design/Tip";
 import { mix } from "../../../design/tone";
 import { useNow } from "../../../infra/base/dom";
+import { useHeightBelow } from "../../../infra/base/viewport";
 import { useVdpNode } from "../../../infra/vdpProbe";
 import type { BoardCard } from "../model/cards";
 import { type BoardDensity, defaultFields, type IssueFieldVisibility } from "../model/display";
@@ -67,7 +68,7 @@ export function IssueCalendar(props: {
 }) {
   useVdpNode({ testId: "issue-calendar", role: "region" });
   const now = useNow(60_000);
-  const compactHeight = () => windowSize().height < 780;
+  const compactHeight = useHeightBelow(780);
   const compact = computed(() => props.density === "compact");
   const fields = computed(() => props.fields ?? defaultFields);
   const initial = untracked(() => monthDateParts(now()));

@@ -1,4 +1,4 @@
-import { Clipboard, computed, keymap, Scroll, signal, Text, View, windowSize } from "nsh";
+import { Clipboard, computed, keymap, Scroll, signal, Text, View } from "nsh";
 import { MenuItem } from "nsh/base";
 
 import { t } from "@vibevalley/i18n";
@@ -20,6 +20,7 @@ import { useAgent, useOrchestrators } from "../../../infra/agents";
 import { api } from "../../../infra/api";
 import { useNow } from "../../../infra/base/dom";
 import { channelTime } from "../../../infra/base/format";
+import { useViewport } from "../../../infra/base/viewport";
 import { orchestratorMood, type OrchestratorMood, useCollabSlice, useSessionsSlice } from "../../../infra/frame";
 import { ready, settingsQuery, useAgents, useQuery, useRuntimes } from "../../../infra/query";
 import { fixOf } from "../../../infra/readiness";
@@ -171,6 +172,7 @@ export function Sidebar(props: { channel: Channel | undefined; thread: Channel |
     const readiness = ready(settings, undefined)?.readiness.orchestrator;
     return readiness?.ready === false ? fixOf(readiness.missing) : undefined;
   });
+  const vp = useViewport();
   const go = (c: Channel) => {
     router.navigate(chatPath(c));
     props.onPick();
@@ -204,7 +206,7 @@ export function Sidebar(props: { channel: Channel | undefined; thread: Channel |
           align="end"
           offset={4}
           popupClass="w-56 flex-col overflow-hidden rounded-lg border border-line bg-elevated p-1 shadow-float"
-          popupStyle={{ maxHeight: Math.min(352, Math.max(180, Math.round(windowSize().height * 0.7))) }}
+          popupStyle={{ maxHeight: Math.min(352, Math.max(180, Math.round(vp().height * 0.7))) }}
           trigger={
             <View
               testID="chat-new"
@@ -463,6 +465,25 @@ function DirectPicker(props: { onPicked: (channel: string) => void }) {
 
 type PreviewLine = { readonly text: string; readonly tone: "muted" | "accent" | "berry" };
 
+const workerSessionMapCache = new WeakMap<readonly SessionView[], ReadonlyMap<string, SessionView>>();
+
+function workerSessionByProfile(sessions: readonly SessionView[] | undefined): ReadonlyMap<string, SessionView> | undefined {
+  if (!sessions || sessions.length === 0) return undefined;
+  const cached = workerSessionMapCache.get(sessions);
+  if (cached) return cached;
+  const map = new Map<string, SessionView>();
+  for (const h of sessions) {
+    if (h.freeUser === true || h.role !== "worker" || !h.profile) continue;
+    if (h.phase._tag === "working") {
+      map.set(h.profile, h);
+    } else if (h.phase._tag === "failed" && !map.has(h.profile)) {
+      map.set(h.profile, h);
+    }
+  }
+  workerSessionMapCache.set(sessions, map);
+  return map;
+}
+
 function ChannelRow(props: {
   channel: Channel;
   here: boolean;
@@ -487,8 +508,7 @@ function ChannelRow(props: {
     if (props.channel.type !== "direct" || isOrc()) return undefined;
     const id = peerId();
     if (!id) return undefined;
-    const matching = (sessionsSlice()?.sessions ?? []).filter((h) => h.freeUser !== true && h.role === "worker" && h.profile === id);
-    return matching.find((h) => h.phase._tag === "working") ?? matching.find((h) => h.phase._tag === "failed");
+    return workerSessionByProfile(sessionsSlice()?.sessions)?.get(id);
   });
   const dotTone = computed((): DotTone | undefined => {
     if (props.channel.type !== "direct") return undefined;

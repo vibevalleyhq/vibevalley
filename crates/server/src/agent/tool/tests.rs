@@ -77,7 +77,7 @@ fn a_models_loose_arguments_read() {
     let a: A = parse_args(&schema, &json!({ "n": "3", "on": "true", "text": null, "extra": 1 })).unwrap();
     assert_eq!((a.n, a.on, a.text), (3, true, None));
     let refused = parse_args::<A>(&schema, &json!({ "n": "three", "on": true }));
-    assert!(refused.unwrap_err().starts_with("参数不对"));
+    assert!(refused.unwrap_err().as_str().starts_with("参数不对"));
 }
 
 #[test]
@@ -201,7 +201,7 @@ async fn four_tier_issue_authorization_hard_gates_enforce_user_patrol_and_cron_r
     )
     .await
     .unwrap_err();
-    assert!(err.contains("缺少授权"), "{err}");
+    assert!(err.as_str().contains("缺少授权"), "{err}");
 
     // Patrol CAN create a backlog note (start=false), recorded with Inferred mandate.
     let noted = run_orch("issue_create", patrol_route.clone(), json!({ "title": "Patrol backlog note", "repo": "demo" }))
@@ -259,7 +259,7 @@ async fn four_tier_issue_authorization_hard_gates_enforce_user_patrol_and_cron_r
         )
         .await
         .unwrap_err();
-    assert!(split_err.contains("Inferred Mandate"), "{split_err}");
+    assert!(split_err.as_str().contains("Inferred Mandate"), "{split_err}");
 
     // Unapproved agent-created Once lookback cron MUST be denied for start/update/done.
     let lookback_cron = crons
@@ -352,7 +352,7 @@ async fn four_tier_issue_authorization_hard_gates_enforce_user_patrol_and_cron_r
     let done_err = run_orch("issue_status_update", pending_route, json!({ "id": inferred_issue.id, "status": "done" }))
         .await
         .unwrap_err();
-    assert!(done_err.contains("定时回合一律拦截"), "{done_err}");
+    assert!(done_err.as_str().contains("定时回合一律拦截"), "{done_err}");
 
     // User route succeeds on Tier 4 (`done`) too (for an answer/unstarted issue).
     let ans_res = run_orch("issue_create", user_route.clone(), json!({ "title": "User answer", "deliver": "answer" }))
@@ -445,7 +445,7 @@ async fn entity_link_governance_and_parsed_preservation() {
         )
         .await
         .unwrap_err();
-    assert!(empty_err.contains("reason"), "{empty_err}");
+    assert!(empty_err.as_str().contains("reason"), "{empty_err}");
 
     // Rejects hard blocker names
     let blocker_err = create_tool
@@ -463,7 +463,7 @@ async fn entity_link_governance_and_parsed_preservation() {
         )
         .await
         .unwrap_err();
-    assert!(blocker_err.contains("blocked_by"), "{blocker_err}");
+    assert!(blocker_err.as_str().contains("blocked_by"), "{blocker_err}");
 
     // Rejects system primary slot
     let slot_err = create_tool
@@ -481,7 +481,7 @@ async fn entity_link_governance_and_parsed_preservation() {
         )
         .await
         .unwrap_err();
-    assert!(slot_err.contains("PrimaryThread") || slot_err.contains("slot"), "{slot_err}");
+    assert!(slot_err.as_str().contains("PrimaryThread") || slot_err.as_str().contains("slot"), "{slot_err}");
 
     // Accepts valid agent discovery with non-empty reason (trimmed & origin = agent)
     let created = create_tool
@@ -861,9 +861,9 @@ fn mcp_schemas_omit_redundant_titles_and_parse_errors_include_minimal_example() 
         }
     });
     let err = parse_args::<StrictArgs>(&schema, &json!({ "id": "ok", "count": "not-an-int" })).unwrap_err();
-    assert!(err.contains("example:"), "expected actionable example in error: {err}");
-    assert!(err.contains("\"id\""), "{err}");
-    assert!(err.contains("\"count\""), "{err}");
+    assert!(err.as_str().contains("example:"), "expected actionable example in error: {err}");
+    assert!(err.as_str().contains("\"id\""), "{err}");
+    assert!(err.as_str().contains("\"count\""), "{err}");
 }
 
 #[tokio::test]

@@ -1,21 +1,21 @@
 # 第六篇：系统级桌面架构、全页面清单与状态机拓扑
 
-VibeValley 在 macOS 原生进程树中集成 GPUI 窗口外壳、`nsh` 工作台、`wgpu` 3D 纸雕场景、托盘与刘海灵动岛。
+VibeValley 在 macOS 原生进程树中集成 GPUI 窗口外壳、`nsh` 工作台、Pixelcore 像素农场场景、托盘与刘海灵动岛。
 
 ## 6.1 macOS 多载体宿主拓扑
 
 | 宿主模块 | 位置与职责 | 通信 / 渲染 |
 | --- | --- | --- |
-| 主窗口外壳 `Shell` | `apps/mac/src/shell/`：根视图、菜单、热键、分屏工作区、纸雕与 `OpeningView` | GPUI 根实体，托管最多 3 个 `HostedView`（`workbench`/`sidebar`/`inspector`）与 `Palette` |
+| 主窗口外壳 `Shell` | `apps/mac/src/shell/`：根视图、菜单、热键、分屏工作区、像素农场与 `OpeningView` | GPUI 根实体，托管最多 3 个 `HostedView`（`workbench`/`sidebar`/`inspector`）与 `Palette` |
 | 进程内桥 `BridgeHub` | `apps/mac/src/hosted/`、`crates/server/src/gateway/bridge/`：`call`、`frame:state`、`live`、`subscribe` | 进程内直连 `vibevalley-server`，不经 loopback HTTP |
-| 灵动岛 `apps/island` | `Island.swift`、`Geometry.swift`、`apps/mac/src/island.rs`：刘海浮窗速览工单 | 管道推 `glance(&frame)`（最多 `12` 条）；无框 `NSPanel`（`.nonactivatingPanel`、`canJoinAllSpaces`、`mainMenuWindow + 3`，`wing: 72`、`tabWidth: 200`、`openWidth: 420`、`rowHeight: 28`、`maxRows = 6`）；`VIBEVALLEY_NO_ISLAND` 禁用；点击跳 `/issues/:id` |
-| 系统托盘 `tray.rs` | `apps/mac/src/tray.rs`：通道图标 `assets/brand/tray-{release,alpha,beta,dev}.png` 与活动摘要 | AppKit `NSStatusBar` + `flume` 唤醒主窗 |
+| 灵动岛 `apps/island` | `Island.swift`、`Geometry.swift`、`apps/mac/src/platform/island.rs`：刘海浮窗速览工单 | 管道推 `glance(&frame)`（最多 `12` 条）；无框 `NSPanel`（`.nonactivatingPanel`、`canJoinAllSpaces`、`mainMenuWindow + 3`，`wing: 72`、`tabWidth: 200`、`openWidth: 420`、`rowHeight: 28`、`maxRows = 6`）；`VIBEVALLEY_NO_ISLAND` 禁用；点击跳 `/issues/:id` |
+| 系统托盘 `tray.rs` | `apps/mac/src/shell/tray.rs`：通道图标 `assets/brand/tray-{release,alpha,beta,dev}.png` 与活动摘要 | AppKit `NSStatusBar` + `flume` 唤醒主窗 |
 
-## 6.2 外框、角色、纸雕场景与全量路由
+## 6.2 外框、角色、像素场景与全量路由
 
 - **全局 Rail（`Shell.tsx`）**：宽窗 `76px`（农场 `72px`），窄窗 `< 640px` 缩至 `68px`/`56px` 且隐藏文字；顶部锚定 `/farm` 头像槽（带 `frames.link` 状态灯），`globalShell` 挂载工作区与 6 项一级导航及底部设置/运行态；未读角标以 `text-bark-900` 压 `bg-wheat`（双主题对比度 `> 7:1`）。
-- **三类角色**：用户（`Owner`）在工作台发需求/审批、在农场切视角与操控手机；助手（`Orchestrator`）置顶于 `/agents`/`/orchestrator`/频道、在农场为 6 套江南造型纸雕偶人；帮工（`Worker`）在工作台执行工单并输出 `/runs` 轨迹、在农场为 8 种动物偶人穿梭于地块/书屋/工坊/信号塔。
-- **原生场景（`apps/mac/src/diorama/`）**：`DioramaView`（`view/`，`/farm`、`/farm/:repo`）渲染 9 地块、掀顶建筑、4 档时光（`1..4`）与手机小游戏；`OpeningView`（`opening.rs`）在未就绪时叠盖 `assets/brand/opening-{morning,day,night}.webp` 与进度条（`VIBEVALLEY_NO_OPENING=1` 可跳过）。
+- **三类角色**：用户（`Owner`）在工作台发需求/审批、在农场切视角与操控手机；助手（`Orchestrator`）置顶于 `/agents`/`/orchestrator`/频道、在农场以江南像素小人现身；帮工（`Worker`）在工作台执行工单并输出 `/runs` 轨迹、在农场化作像素小人穿梭于地块/书屋/工坊/信号塔。
+- **原生场景（`apps/mac/src/hosted/adapters/diorama/`）**：`DioramaView`（`view/`，`/farm`、`/farm/:repo`）同步渲染动态 6..24 地块、4 档时光（`1..4`）、细雨（`Space`）与手机小游戏；`OpeningView`（`shell/overlays/opening.rs`）在未就绪时由 `v_pixel::render_opening_bgra` 生成像素开场画并叠盖进度条（`VIBEVALLEY_NO_OPENING=1` 可跳过）。
 
 ### 工作台全量路由（`App.tsx`、`places.ts`；未匹配走 `MissingPage`）
 

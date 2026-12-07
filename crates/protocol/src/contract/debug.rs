@@ -350,6 +350,56 @@ crate::wire_types! {
     }
 
     #[derive(Default)]
+    pub struct DebugPerfStatSummary {
+        #[serde(default)]
+        pub count: u64,
+        #[serde(default)]
+        pub mean_ms: f64,
+        #[serde(default)]
+        pub p50_ms: f64,
+        #[serde(default)]
+        pub p95_ms: f64,
+        #[serde(default)]
+        pub p99_ms: f64,
+        #[serde(default)]
+        pub max_ms: f64,
+        #[serde(default)]
+        pub one_pct_low_fps: Option<f64>,
+        #[serde(default)]
+        pub hitch_pct: Option<f64>,
+    }
+
+    #[derive(Default)]
+    pub struct DebugHitchOffender {
+        pub seq: u64,
+        pub kind: String,
+        pub label: String,
+        pub ms: f64,
+        pub route: String,
+        pub at_ms: f64,
+        pub severe: bool,
+    }
+
+    #[derive(Default)]
+    pub struct DebugResponsiveness {
+        pub status: DebugResponsivenessStatus,
+        #[serde(default)]
+        pub active_route: String,
+        #[serde(default)]
+        pub hitch_count_50ms: u64,
+        #[serde(default)]
+        pub severe_freeze_count_200ms: u64,
+        #[serde(default)]
+        pub input_to_paint: DebugPerfStatSummary,
+        #[serde(default)]
+        pub heartbeat_stalls: DebugPerfStatSummary,
+        #[serde(default)]
+        pub slow_host_ops: DebugPerfStatSummary,
+        #[serde(default)]
+        pub recent_offenders: Vec<DebugHitchOffender>,
+    }
+
+    #[derive(Default)]
     pub struct DebugSnapshot {
         pub overview: DebugOverview,
         pub routes: DebugRouteState,
@@ -357,6 +407,18 @@ crate::wire_types! {
         pub graph: DebugGraph,
         pub state_cache: DebugStateCache,
         pub recent_timeline: Vec<DebugTimelineEvent>,
+        #[serde(default)]
+        pub responsiveness: Option<DebugResponsiveness>,
+    }
+}
+
+crate::wire_enum! {
+    #[derive(Default)]
+    pub enum DebugResponsivenessStatus {
+        #[default]
+        Healthy => "healthy",
+        Degraded => "degraded",
+        Stalled => "stalled",
     }
 }
 
@@ -393,6 +455,10 @@ crate::typescript::module! {
     DebugRouteProject,
     DebugRouteDiorama,
     DebugRouteState,
+    DebugResponsivenessStatus,
+    DebugPerfStatSummary,
+    DebugHitchOffender,
+    DebugResponsiveness,
     DebugSnapshot];
     aliases: [];
 }

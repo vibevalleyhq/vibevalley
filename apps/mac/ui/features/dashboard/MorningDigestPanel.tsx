@@ -14,13 +14,10 @@ import { api, reasonOf } from "../../infra/api";
 import { useNow } from "../../infra/base/dom";
 import { ago, formatTokens } from "../../infra/base/format";
 import { useRefreshSlice } from "../../infra/frame";
-import { defineEndpointQuery, mutateEndpoint, ready, resourceTag, retryRead, useQuery, useQueryClient } from "../../infra/query";
+import { mutateEndpoint, ready, resourceTag, useQuery, useQueryClient, issueDigestQuery, issueTriageQuery } from "../../infra/query";
 import { Link as A } from "../../infra/router";
 
-const morningDigestEndpoint = defineEndpointQuery("issue.digest.get", retryRead);
-const morningDigestQuery = () => morningDigestEndpoint({});
-
-const backlogTriageQuery = defineEndpointQuery("issue.triage.list", retryRead);
+const morningDigestQuery = () => issueDigestQuery({});
 
 function healthToneClasses(status: RepoHealthStatus): {
   readonly box: string;
@@ -344,7 +341,7 @@ export function MorningDigestPanel() {
 
 /** Inline confirmable backlog triage strip shown on the Backlog scope of IssuesPage. */
 export function BacklogTriagePanel() {
-  const query = useQuery(() => backlogTriageQuery());
+  const query = useQuery(() => issueTriageQuery());
   const items = computed(() => ready(query, []));
   return (
     <If when={items().length > 0}>

@@ -3,7 +3,9 @@
 
 use vibevalley_core::error::{LookIn, missing};
 use vibevalley_core::i18n::t;
-use vibevalley_protocol::{Agent, ApiError, BizCode, Channel, ChannelUnread, ChannelUpdate, ChatMessage, MessageHit, Op, ParticipantId, Preview, ops};
+use vibevalley_protocol::{
+    Agent, ApiError, BizCode, CallState, Channel, ChannelUnread, ChannelUpdate, ChatMessage, MessageHit, Op, ParticipantId, Preview, ops,
+};
 
 use super::service::Chat;
 use super::types::{Picked, Saying, Seat, agent_seat_id, local_user_id};
@@ -54,7 +56,7 @@ impl Chat {
         if let (Some(station), Some(on_station)) = (body.station, on_station) {
             on_station(station);
         }
-        let was_idle = !self.host.call_is_live();
+        let was_idle = self.ctx.live.call_snapshot().0 != CallState::Live;
         self.say(Saying {
             text: body.text,
             from: body.from,
@@ -73,7 +75,7 @@ impl Chat {
             ..Saying::default()
         })
         .await?;
-        Ok(was_idle && self.host.call_is_live())
+        Ok(was_idle && self.ctx.live.call_snapshot().0 == CallState::Live)
     }
 
     pub async fn handle_create(&self, req: <ops::ChannelCreate as Op>::Input) -> Result<String, ApiError> {

@@ -14,7 +14,48 @@ use self::client::Client;
 use crate::ToolSpec;
 use crate::ai::CancelToken;
 use crate::tools::{Tool, ToolContext, ToolOutput};
+use v_core::core::fault::{ErrorClass, Reportable};
 use v_oar::BoxFuture;
+
+#[derive(Debug, thiserror::Error)]
+pub enum McpError {
+    #[error("aborted by the user")]
+    Cancelled,
+    #[error("timed out")]
+    TimedOut,
+    #[error("{path}: {source}")]
+    ReadConfig {
+        path: String,
+        #[source]
+        source: std::io::Error,
+    },
+    #[error("{message}")]
+    InvalidConfig {
+        message: String,
+        #[source]
+        source: serde_json::Error,
+    },
+    #[error("invalid MCP header name: {0}")]
+    InvalidHeaderName(String),
+    #[error("invalid MCP header value for {0}")]
+    InvalidHeaderValue(String),
+    #[error(transparent)]
+    Spawn(#[from] std::io::Error),
+    #[error(transparent)]
+    Initialize(#[from] Box<rmcp::service::ClientInitializeError>),
+    #[error(transparent)]
+    Service(#[from] rmcp::ServiceError),
+}
+
+impl Reportable for McpError {
+    fn error_class(&self) -> ErrorClass {
+        match self {
+            Self::Cancelled | Self::TimedOut | Self::Initialize(_) | Self::Service(_) => ErrorClass::Unavailable,
+            Self::InvalidConfig { .. } | Self::InvalidHeaderName(_) | Self::InvalidHeaderValue(_) => ErrorClass::InvalidInput,
+            Self::ReadConfig { source, .. } | Self::Spawn(source) => ErrorClass::from_io_kind(source.kind()),
+        }
+    }
+}
 
 /// `mcp.json` as VibeValley and Claude Code write it.
 #[derive(Debug, Clone, Default, Deserialize)]
@@ -43,12 +84,16 @@ pub enum McpServerConfig {
 }
 
 impl McpConfig {
-    pub fn read(path: &std::path::Path) -> Result<McpConfig, String> {
-        let text = std::fs::read_to_string(path).map_err(|e| format!("{}: {e}", path.display()))?;
-        serde_json::from_str(&text).map_err(|e| {
+    pub fn read(path: &std::path::Path) -> Result<McpConfig, McpError> {
+        let text = std::fs::read_to_string(path).map_err(|source| McpError::ReadConfig {
+            path: path.display().to_string(),
+            source,
+        })?;
+        serde_json::from_str(&text).map_err(|source| {
             let path_str = path.display().to_string();
-            let err_str = e.to_string();
-            crate::prompts::render(&crate::prompts::prompts().mcp.invalid_config, &[("path", &path_str), ("err", &err_str)])
+            let err_str = source.to_string();
+            let message = crate::prompts::render(&crate::prompts::prompts().mcp.invalid_config, &[("path", &path_str), ("err", &err_str)]);
+            McpError::InvalidConfig { message, source }
         })
     }
 }
@@ -128,13 +173,13 @@ impl McpHub {
                             client: client.clone(),
                         });
                     }
-                    Ok::<_, String>(tools)
+                    Ok::<_, McpError>(tools)
                 }
                 .await;
                 (idx, name, outcome)
             });
         }
-        let mut results: Vec<(usize, String, Result<Vec<McpTool>, String>)> = Vec::new();
+        let mut results: Vec<(usize, String, Result<Vec<McpTool>, McpError>)> = Vec::new();
         while let Some(joined) = set.join_next().await {
             if let Ok(item) = joined {
                 results.push(item);
@@ -148,10 +193,13 @@ impl McpHub {
         for (_, name, outcome) in results {
             match outcome {
                 Ok(tools) => hub.tools.extend(tools),
-                Err(why) => hub.failures.push((
-                    name.clone(),
-                    crate::prompts::render(&crate::prompts::prompts().mcp.connect_failed, &[("name", &name), ("why", &why)]),
-                )),
+                Err(why) => {
+                    let why_str = why.to_string();
+                    hub.failures.push((
+                        name.clone(),
+                        crate::prompts::render(&crate::prompts::prompts().mcp.connect_failed, &[("name", &name), ("why", &why_str)]),
+                    ));
+                }
             }
         }
         hub
@@ -200,10 +248,13 @@ impl McpTool {
     async fn call(&self, args: &Value, cancel: &CancelToken) -> ToolOutput {
         let arguments = args.as_object().cloned().unwrap_or_default();
         match self.client.call(self.remote.clone(), arguments, cancel).await {
-            Err(e) => ToolOutput::error(crate::prompts::render(
-                &crate::prompts::prompts().mcp.call_failed,
-                &[("server", &self.server), ("remote", &self.remote), ("err", &e)],
-            )),
+            Err(e) => {
+                let err_str = e.to_string();
+                ToolOutput::error(crate::prompts::render(
+                    &crate::prompts::prompts().mcp.call_failed,
+                    &[("server", &self.server), ("remote", &self.remote), ("err", &err_str)],
+                ))
+            }
             Ok(result) => {
                 let content: Vec<_> = match result.content.iter().map(serde_json::to_value).collect::<Result<_, _>>() {
                     Ok(blocks) => blocks,

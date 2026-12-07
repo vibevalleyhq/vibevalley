@@ -74,7 +74,20 @@ impl HostRunner {
     }
 }
 
-pub type NetFuture<'a, T> = Pin<Box<dyn Future<Output = Result<T, String>> + Send + 'a>>;
+/// Typed error returned by [`Network`] git transport operations during publish.
+#[derive(Debug, thiserror::Error)]
+pub enum PublishNetError {
+    #[error(transparent)]
+    Git(#[from] v_core::git::GitError),
+    #[error("not a git repository")]
+    NotARepo,
+    #[error("Invalid remote ref")]
+    InvalidRemoteRef,
+    #[error("{0}")]
+    CommandFailed(String),
+}
+
+pub type NetFuture<'a, T> = Pin<Box<dyn Future<Output = Result<T, PublishNetError>> + Send + 'a>>;
 
 /// git's network, apart so tests can stand in for a hosted remote.
 pub trait Network: Send + Sync {
@@ -97,7 +110,7 @@ impl Network for Git {
             let line = out.trim();
             let (sha, r) = line.split_once('\t').unwrap_or((line, ""));
             if !sha_like(sha) || r != head {
-                return Err("Invalid remote ref".into());
+                return Err(PublishNetError::InvalidRemoteRef);
             }
             Ok(sha.to_string())
         })
@@ -125,16 +138,15 @@ impl Network for Git {
     }
 }
 
-async fn git(cwd: &Path, args: &[&str]) -> Result<String, String> {
-    let repo = Repo::discover(cwd)
-        .await
-        .map_err(|e| e.to_string())?
-        .ok_or_else(|| "not a git repository".to_string())?;
-    let out = repo.run(args).await.map_err(|e| e.to_string())?;
+async fn git(cwd: &Path, args: &[&str]) -> Result<String, PublishNetError> {
+    let repo = Repo::discover(cwd).await?.ok_or(PublishNetError::NotARepo)?;
+    let out = repo.run(args).await?;
     if out.ok() {
         Ok(String::from_utf8_lossy(&out.stdout).into_owned())
     } else {
-        Err(out.stderr.trim().lines().last().unwrap_or("git failed").to_string())
+        Err(PublishNetError::CommandFailed(
+            out.stderr.trim().lines().last().unwrap_or("git failed").to_string(),
+        ))
     }
 }
 
@@ -809,7 +821,7 @@ impl Publisher {
         if req.dry_run == Some(true) {
             return Ok(result);
         }
-        let net = |_: String| refused("git failed; checkout retained");
+        let net = |_: PublishNetError| refused("git failed; checkout retained");
         let base_sha = self.network.tip(cwd, &remote.read, &req.base).await.map_err(net)?;
         self.network.fetch(cwd, &remote.read, &req.base).await.map_err(net)?;
         match repo.merge_check_between(&base_sha, &req.sha).await {

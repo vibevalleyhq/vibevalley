@@ -2,9 +2,30 @@
 
 由 `scripts/gen/primitives.ts` 从各地基文件夹的导出和它们文档注释的第一行写出，不手改；`vp run docs:verify` 查它是不是最新。写一个帮手之前先在这里找一找：已经有的就用，不再写一份。类型不列。
 
-## `packages/protocol/src/ui`
+## `packages/ui/src/components`
 
-桌面与移动端共用的纯界面辅助（媒体源解析、动效与色彩）
+桌面与移动端共用的 Tier 1 原子设计令牌、图标、色彩与动效
+
+| 名字 | 文件 | 说的是 |
+|---|---|---|
+| `mixHexColor` | `color.ts` | Tints a `#RRGGBB` or `#RRGGBBAA` hex color at `part` (0..1) over transparent (`rgba(...)`). |
+| `towardWhite` | `color.ts` | Moves a `#RRGGBB` color `part` (0..1) of the way toward pure white (`#ffffff`). |
+| `hexColor` | `color.ts` | Validates a `#RRGGBB` swatch, falling back to warm parchment (`#f1e8d8`). |
+| `initialOf` | `color.ts` | First uppercase character of a display name for avatar fallback badges. |
+| `ICON_NAMES` | `icons.ts` | Canonical vector icon names shared across desktop (`apps/mac/ui`) and mobile (`apps/mobile`); geometry lives in `v/component/src/icon.rs`. |
+| `isIconName` | `icons.ts` |  |
+| `resolveIconTone` | `icons.ts` | The theme color an icon without an explicit `color` paints with: explicit `tone`, semantic fallback (`DEFAULT_ICON_TONES`), or `"ink"`. |
+| `resolveIconColorHex` | `icons.ts` | Resolves an icon's hex color: explicit `color`, else the theme color of `resolveIconTone`. |
+| `MOTION_DURATIONS` | `motion.ts` |  |
+| `MOTION_ENTER_CLASSES` | `motion.ts` |  |
+| `TACTILE_PRESS_CLASS` | `motion.ts` | Shared tactile press transition class (always gated through `motionClass`). |
+| `SEMANTIC_TONES` | `tokens.ts` | Semantic design-system color tokens (light/dark adaptive, aligned with `design/tokens.json`). |
+| `PAPER_TONES` | `tokens.ts` | Fixed Papertrails palette tokens defined in `theme.json#cssVars.theme`. |
+| `isThemeTone` | `tokens.ts` |  |
+
+## `packages/ui/src/widgets`
+
+桌面与移动端共用的 Tier 2 交互原语（动作、意图与媒体源解析）
 
 | 名字 | 文件 | 说的是 |
 |---|---|---|
@@ -15,15 +36,6 @@
 | `createReactiveAction` | `action.ts` |  |
 | `createReactiveAction` | `action.ts` |  |
 | `createReactiveForm` | `action.ts` | Reactive form primitive combining `data()`, `dirty()`, `setField()`, `pending()`, `error()`, `run()`, and `reset()`. |
-| `formatLogArg` | `index.ts` | Formats an arbitrary console or error argument for structured UI logging across desktop and mobile. |
-| `MOTION_DURATIONS` | `index.ts` |  |
-| `MOTION_ENTER_CLASSES` | `index.ts` |  |
-| `TACTILE_PRESS_CLASS` | `index.ts` | Shared tactile press transition class (always gated through `motionClass`). |
-| `ICON_NAMES` | `index.ts` | Canonical vector icon names shared across desktop (`apps/mac/ui`) and mobile (`apps/mobile`); geometry lives in `v/component/src/icon.rs`. |
-| `isIconName` | `index.ts` |  |
-| `mixHexColor` | `index.ts` | Tints a `#RRGGBB` or `#RRGGBBAA` hex color at `part` (0..1) over transparent (`rgba(...)`). |
-| `resolveIconTone` | `index.ts` | The theme color an icon without an explicit `color` paints with: explicit `tone`, semantic fallback (`DEFAULT_ICON_TONES`), or `"ink"`. |
-| `resolveIconColorHex` | `index.ts` | Resolves an icon's hex color: explicit `color`, else the theme color of `resolveIconTone`. |
 | `intentFaultOf` | `intent.ts` | Extracts a structured `IntentFault` from an API refusal or unexpected client error. |
 | `bySeq` | `intent.ts` | A reply that carries the seq of the fold with its change (an issue moved): shown once the slice has caught up. |
 | `sendReplacing` | `intent.ts` | A setting the user changes again before the first change showed (a reaction off and on, a level picked twice). |
@@ -35,6 +47,48 @@
 | `normalizeNoteAssetPath` | `media.ts` | Normalizes a note-relative asset/structure path (e.g. `./asset/shot.png` or `vv://note/<id>/asset/shot.png` -> `asset/shot.png`). |
 | `noteFileContentToDataUri` | `media.ts` | Converts a `NoteFileContent` payload into a renderable `data:` URI when it contains image bytes or SVG markup. |
 | `resolveResourceUri` | `media.ts` | Resolves canonical `vv://attachment/<id>` and `vv://note/<id>/asset[s]/<path>` URIs alongside |
+
+## `packages/ui/src/agent`
+
+桌面与移动端共用的 Tier 3 Agent 头像、形象与轨迹语义模型
+
+| 名字 | 文件 | 说的是 |
+|---|---|---|
+| `ROLE_AVATARS` | `art.ts` |  |
+| `roleAvatarUrl` | `art.ts` |  |
+| `speciesPortraitUrl` | `art.ts` |  |
+| `orchestratorPortraitUrl` | `art.ts` |  |
+| `ownerPortraitUrl` | `art.ts` |  |
+| `engineLogoUrl` | `art.ts` |  |
+| `providerLogoUrl` | `art.ts` |  |
+| `connectorEmblemUrl` | `art.ts` |  |
+| `portraitRailDpr` | `avatar.ts` | Selects 1x/2x rail thumbnails for small avatars so lists skip decoding full-resolution masters. |
+| `defaultWorkerAvatar` | `avatar.ts` | Deterministic Papertrails role avatar for a worker that has not chosen one explicitly. |
+| `assignWorkerAvatars` | `avatar.ts` | Assigns distinct Papertrails avatars across a worker list by hashing each worker and probing round-robin on collisions. |
+| `withDefaultWorkerAvatar` | `avatar.ts` | Preserves an explicit avatar choice, otherwise fills a deterministic Papertrails role avatar. |
+| `speciesLabel` | `cast.ts` |  |
+| `outfitLabel` | `cast.ts` |  |
+| `swatches` | `cast.ts` |  |
+| `randomLook` | `cast.ts` |  |
+| `castOf` | `cast.ts` |  |
+| `stagePoses` | `cast.ts` |  |
+| `orchestratorLooks` | `cast.ts` |  |
+| `runtimeName` | `cast.ts` | The runtime list's display label for `runtime`, falling back to its id when unlisted. |
+| `stepFilters` | `trajectory.ts` |  |
+| `phaseTagTone` | `trajectory.ts` | Maps a live agent session phase to a strongly-typed semantic status tag tone. |
+| `trajectoryLaneNames` | `trajectory.ts` |  |
+| `stepFilterLabel` | `trajectory.ts` |  |
+| `isErrorStep` | `trajectory.ts` |  |
+| `isToolStep` | `trajectory.ts` |  |
+| `isMarkdownEvent` | `trajectory.ts` |  |
+| `matchesStepFilter` | `trajectory.ts` |  |
+| `stepKindOf` | `trajectory.ts` | Exhaustive strongly-typed semantic classification of one session trajectory event. |
+| `stepEventIcon` | `trajectory.ts` | Exhaustive strongly-typed icon for any session trajectory event (shared by desktop & mobile). |
+| `stepKindBadge` | `trajectory.ts` | Localized semantic badge label + strongly-typed `IconName` for one trajectory step. |
+| `stepToneOf` | `trajectory.ts` | Strongly-typed semantic color tone for one trajectory step. |
+| `stepTextOf` | `trajectory.ts` | Primary display text for one trajectory step, including formatted token usage summaries. |
+| `compactTokenBadge` | `trajectory.ts` | Compact `in/out` token count badge when a step carries non-zero token usage. |
+| `trajectoryStepHaystack` | `trajectory.ts` | Searchable lowercase haystack combining step label, body text, tool name, input, and output. |
 
 ## `apps/mac/ui/infra`
 
@@ -81,6 +135,7 @@
 | `importLocalAttachment` | `attachmentFile.ts` | Imports a dropped or picked local file into CAS. |
 | `ActivityContext` | `base/activity.ts` | Whether the subtree is on screen. A route the router keeps alive while another one shows provides `false`, so the |
 | `useActive` | `base/activity.ts` |  |
+| `isAlwaysActive` | `base/activity.ts` | True when the current reactive scope is not inside a `keepAlive` activity boundary (e.g. root `Shell`, modals, unit tests). |
 | `useNow` | `base/dom.tsx` | The time, a new reading every `ms`: pooled per interval across active subscribers; a hidden kept-alive route stops subscribing. |
 | `Keyed` | `base/dom.tsx` | Rebuilds its children whenever `key` changes, as a React key does: their state starts over. |
 | `createSettled` | `base/dom.tsx` | The value once it has stopped changing for `ms`: what is asked of the server while someone types. |
@@ -100,7 +155,6 @@
 | `shortMomentText` | `base/format.ts` | A compact timestamp: HH:MM today, M/D HH:MM earlier this year, YYYY/M/D HH:MM before that. |
 | `dateClockText` | `base/format.ts` | A date + clock timestamp that always includes month/day (M/D HH:MM this year, YYYY/M/D HH:MM otherwise). |
 | `yuan` | `base/format.ts` |  |
-| `big` | `base/format.ts` | A large count: ten thousands in Chinese (10k units), thousands in English (12k). |
 | `spentText` | `base/format.ts` |  |
 | `roughSpanText` | `base/format.ts` | How long, in rough words: floored to under a minute, minutes, hours or days. Not the short span of a presence line. |
 | `formatTokens` | `base/format.ts` | Formats a token count compactly (e.g. `62.4k`, `1M`). |
@@ -117,8 +171,16 @@
 | `jsonNum` | `base/json.ts` |  |
 | `jsonBool` | `base/json.ts` |  |
 | `jsonArr` | `base/json.ts` |  |
+| `encodeJsonFile` | `base/json.ts` | Formats a structured document or state file as pretty-printed JSON with a trailing newline. |
+| `encodePrettyJson` | `base/json.ts` | Formats a value as indented JSON for human display or clipboard copy. |
+| `encodeCompactJson` | `base/json.ts` | Encodes a value as compact single-line JSON (hashes, telemetry probes, embedded widget state). |
+| `escapeJsonString` | `base/json.ts` | Escapes a raw string for interpolation inside a JSON string literal without surrounding quotes. |
+| `parseJsonSafe` | `base/json.ts` | Parses a JSON string without throwing. |
 | `omitUndefined` | `base/omit.ts` |  |
 | `isOneOf` | `base/oneOf.ts` |  |
+| `applyReadline` | `base/readline.ts` | Pure Cocoa / Emacs / Readline text-editing transition over UTF-16 selection indices. |
+| `inferCaretAfterEdit` | `base/readline.ts` | Computes the caret offset after a single text edit (insert/delete) by prefix/suffix diff. |
+| `bindReadlineKeys` | `base/readline.ts` | Binds macOS Cocoa / Emacs readline keys (`Ctrl+A/E/B/F/P/N/K/U/W/H/D`) onto a focused multiline composer. |
 | `same` | `base/same.ts` |  |
 | `spelled` | `base/search.ts` | The text holds the query, ignoring case, or spells it in pinyin; query is lower case. |
 | `matches` | `base/search.ts` | Every word of the query is somewhere in the texts (spelled), ignoring case; an empty query matches everything. |
@@ -128,12 +190,18 @@
 | `useInterval` | `base/timer.ts` | fn every ms for as long as the reactive owner lives, paused while a kept-alive route around it is hidden or `when` says no. |
 | `useTimeout` | `base/timer.ts` | A timeout to set from a handler: setting it again replaces the one waiting, and the reactive owner's end clears it. |
 | `typedMarks` | `base/typedMarks.ts` | The text with the marks just typed before the caret as the syntax they stand for. undefined when there are none. |
+| `readViewport` | `base/viewport.ts` | Non-reactive point-in-time viewport read (for imperative event handlers / popup open positioning). |
+| `useViewport` | `base/viewport.ts` | Activity-gated reactive viewport size. |
+| `useMinWidth` | `base/viewport.ts` | Threshold-memoized width check (`width >= minPx`), frozen while hidden in `keepAlive`. |
+| `useWidthBelow` | `base/viewport.ts` | Threshold-memoized width check (`width < maxPx`), frozen while hidden in `keepAlive`. |
+| `useHeightBelow` | `base/viewport.ts` | Threshold-memoized height check (`height < maxPx`), frozen while hidden in `keepAlive`. |
 | `call` | `bridge.ts` | One op by name, answered by the server or the shell. Never rejects for a refusal: that is an envelope with a non-zero |
 | `deadline` | `bridge.ts` | A signal that aborts after `ms`: for an op that must answer in time (the shell's update check, a capture). |
 | `watchSlice` | `bridge.ts` | A listener joining an active topic gets the newest cached frame at once. |
 | `frame` | `bridge.ts` | The shell's frame `name` (reactive), typed by the generated `HostFrameTypes`; `null` until the first one comes. |
 | `onHostEvent` | `bridge.ts` | Each event `name` the shell sends this view, typed by the generated `HostEventTypes`. Returns how to stop. |
-| `sliceFrame` | `bridge.ts` | Reactive slice reader: the bridge is trusted, so a frame is typed as it comes. |
+| `onNativeEvent` | `bridge.ts` | Subscribes to a native GPUI surface push event (e.g. Dolly playback or sheet frame events). |
+| `callNative` | `bridge.ts` | Invokes a native GPUI surface RPC handler registered on `HostChannel` (e.g. Dolly playback). |
 | `frameRev` | `bridge.ts` | The frame's revision (reactive): goes up by one per frame this view received. |
 | `onLive` | `bridge.ts` | Every LiveEvent from now on. Returns how to stop listening. |
 | `subscribe` | `bridge.ts` | One of api.ts's subscriptions (`channel.follow`, ...). `ended` gets `null` when the server ended it, |
@@ -175,6 +243,10 @@
 | `useOpsSlice` | `frame.ts` |  |
 | `useFarmSlice` | `frame.ts` |  |
 | `useLink` | `frame.ts` |  |
+| `useRailFrame` | `frame.ts` | Activity-gated typed host shell frames (`rail`, `files`, `git`, `palette`). |
+| `useFilesFrame` | `frame.ts` |  |
+| `useGitFrame` | `frame.ts` |  |
+| `usePaletteFrame` | `frame.ts` |  |
 | `useRefreshSlice` | `frame.ts` |  |
 | `useIssuesMap` | `frame.ts` |  |
 | `useSessionsMap` | `frame.ts` |  |
@@ -217,15 +289,48 @@
 | `providerQuery` | `query.ts` |  |
 | `settingsQuery` | `query.ts` |  |
 | `runtimesQuery` | `query.ts` |  |
+| `repoLanguagesQuery` | `query.ts` |  |
+| `repoActivityQuery` | `query.ts` |  |
+| `notesListQuery` | `query.ts` |  |
+| `sessionsListQuery` | `query.ts` |  |
+| `hostAssetsDirQuery` | `query.ts` |  |
+| `hostCodeCommitFilesQuery` | `query.ts` |  |
+| `hostAppletsQuery` | `query.ts` |  |
+| `sessionEventsQuery` | `query.ts` |  |
+| `sessionApprovalsQuery` | `query.ts` |  |
+| `settingValidateQuery` | `query.ts` |  |
+| `issueRetroQuery` | `query.ts` |  |
+| `issueDigestQuery` | `query.ts` |  |
+| `issueTriageQuery` | `query.ts` |  |
+| `issueCommentsQuery` | `query.ts` |  |
+| `issueGithubListQuery` | `query.ts` |  |
+| `issueHistoryListQuery` | `query.ts` |  |
+| `issueTimelineQuery` | `query.ts` |  |
+| `issueRunsQuery` | `query.ts` |  |
+| `debugTimelineListQuery` | `query.ts` |  |
+| `runtimeMcpListQuery` | `query.ts` |  |
+| `runtimeMcpServerListQuery` | `query.ts` |  |
+| `githubGetQuery` | `query.ts` |  |
+| `memoryListQuery` | `query.ts` |  |
+| `memoryRecallQuery` | `query.ts` |  |
+| `skillsListQuery` | `query.ts` |  |
+| `machinesListQuery` | `query.ts` |  |
+| `noteGetQuery` | `query.ts` |  |
+| `noteDocViewQuery` | `query.ts` |  |
+| `entityLinksListQuery` | `query.ts` |  |
+| `noteBaseViewQuery` | `query.ts` |  |
+| `noteMediaFileQuery` | `query.ts` |  |
 | `useAgents` | `query.ts` |  |
 | `useAgentTemplates` | `query.ts` |  |
 | `useRepos` | `query.ts` |  |
 | `useSettings` | `query.ts` |  |
 | `useRuntimes` | `query.ts` |  |
+| `useAgentsMap` | `query.ts` | Shared WeakMap-cached `id -> Agent` index across all callers for the same query array reference. |
+| `useRuntimesMap` | `query.ts` | Shared WeakMap-cached `id -> RuntimeInfo` index across all callers for the same query array reference. |
+| `deepEqual` | `query/cache.ts` | Fast structural equality with early exit and zero JSON string allocation on query settlement. |
 | `defineQuery` | `query/cache.ts` | A query over a typed fetch (`api.*`): the answer is already in its type, so nothing decodes it again. |
 | `createQueryClient` | `query/cache.ts` |  |
 | `defineEndpointQuery` | `query/endpoint.ts` | Defines a typed query bound to a generated protocol op, deriving its cache key and resource tags automatically. |
-| `keyedQuery` | `query/endpoint.ts` | Appends reactive revision/version tokens to a typed endpoint query descriptor without bypassing contract tags. |
 | `endpointQuery` | `query/endpoint.ts` | Shared singleton query descriptor factory for `op`, preventing conflicting definitions across components. |
 | `useEndpointQuery` | `query/endpoint.ts` | Reactive query hook bound directly to a protocol op with automatic cache key and resource-tag wiring. |
 | `mutateEndpoint` | `query/endpoint.ts` | Executes a typed protocol write op and invalidates all affected resource tags after commit. |
@@ -370,7 +475,6 @@
 | `link` | `transport.ts` | The raw link under the transport: only for host ops, which the contract does not type yet (#255 1c). |
 | `setLink` | `transport.ts` | Swaps the link (at start-up: the bridge, or a story's fixtures). |
 | `onTransportChange` | `transport.ts` |  |
-| `reportIgnored` | `uiLogger.ts` | Explicit replacement for silent `.catch(() => undefined)` / `.catch(() => {})` handlers: |
 | `installUiErrorLogging` | `uiLogger.ts` | Always-on UI error & console.warn/error forwarder: captures uncaught errors, |
 | `createVdpPerfTracker` | `vdpProbe.ts` | Records route-switch view-commit latency and main-thread long tasks into bounded ring buffers; `createVdpPerfTracker` starts its heartbeat at once. |
 | `isVdpEnabled` | `vdpProbe.ts` | Returns whether VDP probing is active in the current hosted view. |

@@ -1,7 +1,38 @@
 //! Safe wrappers around VibeValley's native macOS CoreAudio/AVAudioEngine C shim.
 
-use std::ffi::{CStr, CString, c_char};
+use std::ffi::{CStr, CString, NulError, c_char};
+use std::fmt;
 use std::path::Path;
+
+#[derive(Debug)]
+pub enum AudioFfiError {
+    InvalidPath(NulError),
+    Native(String),
+}
+
+impl fmt::Display for AudioFfiError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::InvalidPath(err) => write!(f, "{err}"),
+            Self::Native(msg) => f.write_str(msg),
+        }
+    }
+}
+
+impl std::error::Error for AudioFfiError {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            Self::InvalidPath(err) => Some(err),
+            Self::Native(_) => None,
+        }
+    }
+}
+
+impl From<NulError> for AudioFfiError {
+    fn from(err: NulError) -> Self {
+        Self::InvalidPath(err)
+    }
+}
 
 // SAFETY: Symbols are compiled and statically linked from `apps/mac/src/audio.m` via `build.rs`.
 // Every error-returning entry writes a NUL-terminated UTF-8 message into `error[..capacity]`
@@ -20,24 +51,24 @@ unsafe extern "C" {
     fn vv_capture_stop();
 }
 
-fn call_with_error_buf(run: impl FnOnce(*mut c_char, usize) -> bool) -> Result<(), String> {
+fn call_with_error_buf(run: impl FnOnce(*mut c_char, usize) -> bool) -> Result<(), AudioFfiError> {
     let mut error = [0 as c_char; 1024];
     if run(error.as_mut_ptr(), error.len()) {
         return Ok(());
     }
     // SAFETY: The native audio shim always NUL-terminates this caller-owned `error` buffer on failure.
-    Err(unsafe { CStr::from_ptr(error.as_ptr()) }.to_string_lossy().into_owned())
+    Err(AudioFfiError::Native(unsafe { CStr::from_ptr(error.as_ptr()) }.to_string_lossy().into_owned()))
 }
 
-pub fn play_file(path: &Path, seconds: f64) -> Result<(), String> {
-    let c_path = CString::new(path.as_os_str().as_encoded_bytes()).map_err(|e| e.to_string())?;
+pub fn play_file(path: &Path, seconds: f64) -> Result<(), AudioFfiError> {
+    let c_path = CString::new(path.as_os_str().as_encoded_bytes())?;
     call_with_error_buf(|error, capacity| {
         // SAFETY: `c_path` is NUL-terminated and lives for the call; `error` points to `capacity` writable bytes.
         unsafe { vv_audio_play(c_path.as_ptr(), seconds, error, capacity) }
     })
 }
 
-pub fn play_data(bytes: &[u8]) -> Result<(), String> {
+pub fn play_data(bytes: &[u8]) -> Result<(), AudioFfiError> {
     call_with_error_buf(|error, capacity| {
         // SAFETY: `bytes` is a valid readable slice of length `bytes.len()`; `error` has `capacity` writable bytes.
         unsafe { vv_audio_play_data(bytes.as_ptr(), bytes.len(), error, capacity) }
@@ -57,21 +88,21 @@ pub fn stop() {
     unsafe { vv_audio_stop() };
 }
 
-pub fn pcm_start(sample_rate: u32, channels: u32) -> Result<(), String> {
+pub fn pcm_start(sample_rate: u32, channels: u32) -> Result<(), AudioFfiError> {
     call_with_error_buf(|error, capacity| {
         // SAFETY: `error` points to `capacity` writable bytes for the duration of the call.
         unsafe { vv_pcm_start(f64::from(sample_rate), channels, error, capacity) }
     })
 }
 
-pub fn call_audio_start(sample_rate: u32, channels: u32) -> Result<(), String> {
+pub fn call_audio_start(sample_rate: u32, channels: u32) -> Result<(), AudioFfiError> {
     call_with_error_buf(|error, capacity| {
         // SAFETY: `error` points to `capacity` writable bytes for the duration of the call.
         unsafe { vv_call_audio_start(f64::from(sample_rate), channels, error, capacity) }
     })
 }
 
-pub fn pcm_append(bytes: &[u8]) -> Result<(), String> {
+pub fn pcm_append(bytes: &[u8]) -> Result<(), AudioFfiError> {
     call_with_error_buf(|error, capacity| {
         // SAFETY: `bytes` is a valid readable slice of length `bytes.len()`; `error` has `capacity` writable bytes.
         unsafe { vv_pcm_append(bytes.as_ptr(), bytes.len(), error, capacity) }
@@ -83,7 +114,7 @@ pub fn pcm_completed_frames() -> u64 {
     unsafe { vv_pcm_completed() }
 }
 
-pub fn capture_start() -> Result<(), String> {
+pub fn capture_start() -> Result<(), AudioFfiError> {
     call_with_error_buf(|error, capacity| {
         // SAFETY: `error` points to `capacity` writable bytes for the duration of the call.
         unsafe { vv_capture_start(error, capacity) }

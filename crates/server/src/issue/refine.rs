@@ -69,7 +69,7 @@ impl Board {
             tracing::warn!(issue_id = %issue.id, error = %e, "issue.refine failed to write drafted acceptance standards");
         }
         if let Err(e) = self.change(&issue.id, final_change).await {
-            eprintln!("vibevalley: draft of issue {}: {e}", issue.id);
+            tracing::warn!(issue_id = %issue.id, error = %e, "issue.refine failed to apply draft outcome");
         }
     }
 }

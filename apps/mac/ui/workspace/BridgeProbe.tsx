@@ -4,7 +4,8 @@ import { Text, View } from "nsh";
 
 import type { SliceBundle } from "@vibevalley/protocol";
 
-import { act, call, frameRev, onLive, sliceFrame, subscribe, type Envelope } from "../infra/bridge";
+import { act, call, frameRev, onLive, subscribe, type Envelope } from "../infra/bridge";
+import { useBoardSlice } from "../infra/frame";
 
 const probeBundle: SliceBundle = {
   seq: 2,
@@ -28,7 +29,7 @@ const probeBundle: SliceBundle = {
 };
 
 export function BridgeProbe() {
-  const board = sliceFrame("board");
+  const board = useBoardSlice();
   const rev = frameRev("slice:board");
   const results: Record<string, unknown> = {};
   const live: unknown[] = [];

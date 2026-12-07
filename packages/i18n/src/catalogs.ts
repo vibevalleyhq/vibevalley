@@ -401,7 +401,8 @@ export const catalogs = {
         chat: { label: "频道", hint: "频道与话题" },
         issues: { label: "工单", hint: "每张工单从记下到完成" },
         workspace: { hint: "管理仓库与项目", name: "项目" },
-        code: { label: "代码", hint: "审阅 Diff、翻看提交历史与阅读源码" },
+        code: { label: "代码" },
+        video: { label: "视频", hint: "本地目录式 Dolly 动效与视频工程工作台" },
         content: { label: "笔记", hint: "块文档、自由画布、多维库与媒体记录" },
         farm: { label: "农场", hint: "3D 纸雕农场与院落现场" },
         runtimes: { label: "环境", hint: "本机与远端已安装的编码环境" },
@@ -562,7 +563,6 @@ export const catalogs = {
       reading: "在读……",
       write: "记下",
       secret: { hide: "藏起来", peek: "看一眼" },
-      big: "{n} 万",
       file: { pdf: "PDF · 在新标签页里看", remove: "去掉 {name}" },
       lightbox: { label: "看图", prev: "上一张", next: "下一张", original: "打开原图", close: "关上" },
       shortcuts: {
@@ -1122,6 +1122,21 @@ export const catalogs = {
         subscriptions: "订阅",
         bundleExported: "诊断包已导出至 {path}（已脱敏 {redacted} 处）",
       },
+      perf: {
+        title: "界面响应与卡顿监测",
+        subtitle: "实时采样点击到首帧绘制、主线程心跳漂移与同步 HostOp 耗时",
+        healthyBadge: "流畅",
+        degradedBadge: "卡顿 {n}",
+        stalledBadge: "阻塞 {n}",
+        inputLatency: "点击响应 P95",
+        mainThreadStalls: "主线程卡顿/阻塞",
+        slowHostOps: "慢 HostOp",
+        recentOffenders: "近期卡顿来源",
+        noOffenders: "未检测到超过 50ms 的界面卡顿或慢同步调用",
+        kindInput: "点击绘制",
+        kindHeartbeat: "主线程阻塞",
+        kindHostOp: "同步调用",
+      },
       routes: { searchPlaceholder: "筛选路由…", empty: "暂无路由状态。" },
       timeline: {
         searchPlaceholder: "搜索事件…",
@@ -1262,32 +1277,23 @@ export const catalogs = {
         noon: "昼",
         dusk: "暮",
         night: "夜",
-        liftRoof: "掀顶",
-        closeRoof: "合顶",
+        rain: "细雨",
+        stopRain: "停雨",
         resetCamera: "回正",
         village: "村落",
         town: "小镇",
         overview: "全景",
         phone: "手机",
-        enter: "进入",
-        backToYard: "返回庭院",
         shop: "小摊",
         coins: "{n} 金币",
         daily: "今日 {done}/{total}",
-        weatherClear: "晴",
-        weatherBlossom: "樱",
-        weatherRain: "雨",
-        timelapse: "流光",
-        minimap: "小图",
-        photoMode: "拍照",
-        photoHint: "拍照模式 · 按 F 或 Esc 退出",
       },
       shop: {
         coins: "当前金币 {n}",
         todayTasks: "今日轻量任务",
         settledToday: "今日已自动结算 {n} 金币，直接记入账本。",
         decorations: "庭院摆件",
-        decorationsNote: "仅装饰纸雕庭院，不加并发位也不提速。",
+        decorationsNote: "仅装饰像素庭院，不加并发位也不提速。",
         templates: "工单模板",
         templatesNote: "买下后直接进播种「常见的活」，方便派发同类任务。",
         price: "{n} 金币",
@@ -3072,7 +3078,7 @@ export const catalogs = {
         meeting: {
           statusListening: "语音聆听中",
           statusMuted: "已静音",
-          liveAssistant: "实时助手",
+          liveVoice: "实时语音",
           trajectoryEmpty: "开启 MOSS Live 后，双方对话与工具调用轨迹会在这里实时呈现。",
           templates: {
             appliedToast: "已铺设「{name}」模板（{n} 个分区）",
@@ -3881,6 +3887,21 @@ export const catalogs = {
         markWrongSaved: "已记入评测样例",
         toolsCount: "{n} 工具",
         kind: { asked: "提问", reply: "回复", thought: "思考", tool: "工具", error: "出错", status: "状态", turn: "轮次" },
+        scale: { duration: "耗时", turns: "轮次", calls: "步序" },
+        inspector: {
+          summary: "摘要",
+          payload: "入参",
+          result: "结果",
+          status: "状态",
+          timing: "耗时",
+          tool: "工具",
+          tokens: "用量",
+          step: "第 {seq} 步",
+          close: "收起详情",
+          empty: "无内容",
+          prev: "上一步",
+          next: "下一步",
+        },
       },
       hub: {
         more: "更多操作",
@@ -3901,7 +3922,6 @@ export const catalogs = {
         openIssue: "看工单",
         openProfile: "看角色",
         orchestratorRole: "主助手",
-        sectionActive: "进行中",
         sectionOrchestrators: "常驻主助手",
         sectionRecent: "最近运行",
         showOlder: "展开更早 {n} 条",
@@ -4309,12 +4329,10 @@ export const catalogs = {
         toggleSidebarTooltip: "收起侧边栏 (⌘B)",
         addRepo: "添加仓库",
         addRepoTooltip: "添加本地仓库或文件夹",
-        newMenu: "新建：{name}",
         running: "正在运行",
         runningAgent: "{agent} 正在运行",
         ready: "待命",
         readyAgent: "{agent} 待命",
-        needsAttention: "需要关注",
         terminalCount: "{n} 个终端",
         workingCount: "{n} 运行中",
         readyCount: "{n} 待命",
@@ -4324,7 +4342,6 @@ export const catalogs = {
         closeFolderMenu: "关闭文件夹",
         repoDetails: "仓库详情",
         backToRepos: "返回仓库列表",
-        mainWorktree: "{label} · 主目录",
         mainLabel: "主目录",
         collapseAll: "折叠全部",
         collapseAllTooltip: "折叠全部仓库与工作树",
@@ -4335,7 +4352,6 @@ export const catalogs = {
         chatWaiting: "等待确认回复",
         revealInFinder: "在 Finder 中显示",
         copyPath: "复制路径",
-        removeWorktree: "删除工作树",
         files: "文件",
         gitChanges: "变更",
         gitBranches: "分支",
@@ -4663,6 +4679,94 @@ export const catalogs = {
         worktrees: "工作树",
         tabsCount: "{n} 标签",
         closeFolder: "从项目中关闭目录",
+      },
+    },
+    "web.video": {
+      title: "视频工作台",
+      gallery: { title: "Dolly 工程库", searchPlaceholder: "搜索工程…", loadMore: "显示更多（还有 {n} 个工程）" },
+      empty: {
+        title: "新建或打开本地 Dolly 视频工程",
+        body: "默认保存在工作区 videos 目录，以独立本地目录组织（dolly.json + scenes/*.js + assets/），纯 Rust 原生渲染，支持实时编辑与导出 MP4。",
+        openFolder: "打开已有目录",
+        newProject: "新建视频工程",
+        recent: "本地视频工程",
+      },
+      newDialog: {
+        title: "新建视频工程",
+        nameLabel: "工程名称",
+        namePlaceholder: "例如：产品发布宣传片",
+        locationLabel: "保存位置",
+        changeFolder: "更改位置",
+        resetFolder: "恢复默认",
+        cancel: "取消",
+        create: "创建工程",
+      },
+      topBar: {
+        backToGallery: "返回工程库",
+        initManifest: "初始化 dolly.json",
+        refresh: "刷新",
+        reveal: "在 Finder 中显示",
+        more: "更多操作",
+        save: "保存",
+        saved: "已保存",
+        unsaved: "未保存",
+        exportMp4: "导出 MP4",
+        exporting: "导出中…",
+        exportSvg: "导出当前帧 SVG",
+        toggleEditor: "代码面板",
+      },
+      studio: {
+        boxes: "边框",
+        safe: "安全区",
+        copyFrame: "复制当前帧 PNG",
+        saveFrame: "保存当前帧 PNG",
+        copiedFrameToast: "已复制当前帧到剪贴板",
+        inspectorBtn: "检查器",
+        clearLoop: "清除区间",
+        mute: "静音",
+        unmute: "开启声音",
+        tabs: "检查器面板",
+        tabInspector: "节点",
+        tabCode: "源码",
+        tabActivity: "日志",
+        outlinePlaceholder: "筛选场景节点或 ID…",
+        emptyOutline: "当前帧暂无可检查的节点树",
+        clearSelection: "取消选中",
+        activityHeading: "渲染与诊断记录",
+        emptyActivity: "暂无渲染日志或诊断记录",
+      },
+      left: {
+        filterPlaceholder: "筛选场景、脚本或素材…",
+        scenes: "场景与脚本",
+        manifest: "工程配置",
+        audio: "音频轨",
+        assets: "素材文件",
+        newScene: "新建场景",
+        emptyFiles: "当前目录还没有 .js / .json 场景文件",
+        noMatches: "没有匹配的文件",
+      },
+      timeline: {
+        play: "播放",
+        pause: "暂停",
+        replay: "重播",
+        stepBack: "上一帧",
+        stepForward: "下一帧",
+        loop: "循环",
+        zoomIn: "放大时间轴",
+        zoomOut: "缩小时间轴",
+        sceneTrack: "场景轨",
+        audioTrack: "音频轨",
+        noAudio: "将 .wav / .mp3 放入工程目录即可识别音轨",
+      },
+      inspector: {
+        editorTitle: "场景源码",
+        nodes: "{n} 节点",
+        invalid: "语法或场景错误",
+        saveHint: "⌘S 保存到磁盘并刷新",
+        savedToast: "已写入 {path}",
+        exportedToast: "已导出帧到 {path}",
+        exportedMp4Toast: "已导出 MP4（{frames} 帧）到 {path}",
+        initedToast: "已创建工程 {name}",
       },
     },
     "web.voice": {
@@ -5139,7 +5243,8 @@ export const catalogs = {
         chat: { label: "Channels", hint: "Channels and threads" },
         issues: { label: "Issues", hint: "Every issue from creation to completion" },
         workspace: { hint: "Manage repositories and projects", name: "Projects" },
-        code: { label: "Code", hint: "Review diffs, browse commit history, and read source code" },
+        code: { label: "Code" },
+        video: { label: "Video", hint: "Directory-based Dolly motion and video project workbench" },
         content: { label: "Notes", hint: "Notes, canvases, databases, and media" },
         farm: { label: "Farm", hint: "3D papercraft farm courtyard" },
         runtimes: { label: "Environments", hint: "Installed coding environments across machines" },
@@ -5313,7 +5418,6 @@ export const catalogs = {
       reading: "Reading…",
       write: "Remember it",
       secret: { hide: "Hide", peek: "Peek" },
-      big: "{n}k",
       file: { pdf: "PDF · opens in a new tab", remove: "Remove {name}" },
       lightbox: { label: "Pictures", prev: "Previous", next: "Next", original: "Open the original", close: "Close" },
       shortcuts: {
@@ -5904,6 +6008,21 @@ export const catalogs = {
         subscriptions: "Subscriptions",
         bundleExported: "Bundle saved to {path} ({redacted} redacted)",
       },
+      perf: {
+        title: "UI Responsiveness & Hitch Monitor",
+        subtitle: "Live sampling of click-to-paint latency, main-thread heartbeat drift, and sync HostOps",
+        healthyBadge: "Smooth",
+        degradedBadge: "Hitches {n}",
+        stalledBadge: "Stalls {n}",
+        inputLatency: "Click-to-Paint P95",
+        mainThreadStalls: "Hitches / Freezes",
+        slowHostOps: "Slow HostOps",
+        recentOffenders: "Recent hitch offenders",
+        noOffenders: "No UI hitches (>50ms) or slow sync calls detected",
+        kindInput: "Click-to-Paint",
+        kindHeartbeat: "Main-Thread Stall",
+        kindHostOp: "Sync HostOp",
+      },
       routes: { searchPlaceholder: "Filter routes…", empty: "No route state available." },
       timeline: {
         searchPlaceholder: "Search events…",
@@ -6049,25 +6168,16 @@ export const catalogs = {
         noon: "Noon",
         dusk: "Dusk",
         night: "Night",
-        liftRoof: "Lift roof",
-        closeRoof: "Close roof",
+        rain: "Rain",
+        stopRain: "Clear",
         resetCamera: "Reset",
         village: "Village",
         town: "Town",
         overview: "Overview",
         phone: "Phone",
-        enter: "Enter",
-        backToYard: "Back to yard",
         shop: "Shop",
         coins: "{n} coins",
         daily: "Today {done}/{total}",
-        weatherClear: "Clear",
-        weatherBlossom: "Blossom",
-        weatherRain: "Rain",
-        timelapse: "Flow",
-        minimap: "Map",
-        photoMode: "Photo",
-        photoHint: "Photo mode · Press F or Esc to exit",
       },
       shop: {
         coins: "{n} coins available",
@@ -7945,7 +8055,7 @@ export const catalogs = {
         meeting: {
           statusListening: "Listening",
           statusMuted: "Muted",
-          liveAssistant: "Live assistant",
+          liveVoice: "Live voice",
           trajectoryEmpty: "Start MOSS Live to see live speech turns and tool trajectories here.",
           templates: {
             appliedToast: "Applied “{name}” template ({n} zones)",
@@ -8780,6 +8890,21 @@ export const catalogs = {
         markWrongSaved: "Saved to eval cases",
         toolsCount: "{n, plural, one {# tool} other {# tools}}",
         kind: { asked: "Prompt", reply: "Reply", thought: "Thought", tool: "Tool", error: "Error", status: "Status", turn: "Round" },
+        scale: { duration: "Duration", turns: "Turns", calls: "Calls" },
+        inspector: {
+          summary: "Summary",
+          payload: "Payload",
+          result: "Result",
+          status: "Status",
+          timing: "Timing",
+          tool: "Tool",
+          tokens: "Tokens",
+          step: "Step {seq}",
+          close: "Close inspector",
+          empty: "No content",
+          prev: "Previous step",
+          next: "Next step",
+        },
       },
       hub: {
         more: "More actions",
@@ -8800,7 +8925,6 @@ export const catalogs = {
         openIssue: "Open ticket",
         openProfile: "Open profile",
         orchestratorRole: "Assistant",
-        sectionActive: "Active",
         sectionOrchestrators: "Assistants",
         sectionRecent: "Recent",
         showOlder: "Show {n} older runs",
@@ -9211,12 +9335,10 @@ export const catalogs = {
         toggleSidebarTooltip: "Hide sidebar (⌘B)",
         addRepo: "Add repository",
         addRepoTooltip: "Add a local repository or folder",
-        newMenu: "New in {name}",
         running: "Running",
         runningAgent: "{agent} running",
         ready: "Ready",
         readyAgent: "{agent} ready",
-        needsAttention: "Needs attention",
         terminalCount: "{n} terminals",
         workingCount: "{n} running",
         readyCount: "{n} ready",
@@ -9226,7 +9348,6 @@ export const catalogs = {
         closeFolderMenu: "Close folder",
         repoDetails: "Repository details",
         backToRepos: "Back to repositories",
-        mainWorktree: "{label} · main",
         mainLabel: "main",
         collapseAll: "Collapse all",
         collapseAllTooltip: "Collapse all repositories and worktrees",
@@ -9237,7 +9358,6 @@ export const catalogs = {
         chatWaiting: "Waiting for confirmation",
         revealInFinder: "Reveal in Finder",
         copyPath: "Copy path",
-        removeWorktree: "Delete worktree",
         files: "Files",
         gitChanges: "Changes",
         gitBranches: "Branches",
@@ -9565,6 +9685,94 @@ export const catalogs = {
         worktrees: "Worktrees",
         tabsCount: "{n} tabs",
         closeFolder: "Close folder from project",
+      },
+    },
+    "web.video": {
+      title: "Video Workbench",
+      gallery: { title: "Dolly Studio Library", searchPlaceholder: "Filter projects…", loadMore: "Show more ({n} remaining)" },
+      empty: {
+        title: "Create or open a local Dolly video project",
+        body: "Saved under your workspace videos folder as a standalone directory (dolly.json + scenes/*.js + assets/), rendered natively in Rust with MP4 export.",
+        openFolder: "Open folder",
+        newProject: "New video project",
+        recent: "Local video projects",
+      },
+      newDialog: {
+        title: "New video project",
+        nameLabel: "Project name",
+        namePlaceholder: "e.g. Product Launch Reel",
+        locationLabel: "Location",
+        changeFolder: "Change folder",
+        resetFolder: "Use default",
+        cancel: "Cancel",
+        create: "Create project",
+      },
+      topBar: {
+        backToGallery: "Back to library",
+        initManifest: "Init dolly.json",
+        refresh: "Refresh",
+        reveal: "Reveal in Finder",
+        more: "More actions",
+        save: "Save",
+        saved: "Saved",
+        unsaved: "Unsaved",
+        exportMp4: "Export MP4",
+        exporting: "Exporting…",
+        exportSvg: "Export frame SVG",
+        toggleEditor: "Code pane",
+      },
+      studio: {
+        boxes: "Boxes",
+        safe: "Safe",
+        copyFrame: "Copy frame PNG",
+        saveFrame: "Save frame PNG",
+        copiedFrameToast: "Copied current frame to clipboard",
+        inspectorBtn: "Inspector",
+        clearLoop: "Clear range",
+        mute: "Mute",
+        unmute: "Unmute",
+        tabs: "Inspector panels",
+        tabInspector: "Nodes",
+        tabCode: "Code",
+        tabActivity: "Activity",
+        outlinePlaceholder: "Filter scene nodes or ID…",
+        emptyOutline: "No inspectable outline nodes on this frame",
+        clearSelection: "Clear",
+        activityHeading: "Render & diagnostic logs",
+        emptyActivity: "No render diagnostics or activity yet",
+      },
+      left: {
+        filterPlaceholder: "Filter scenes, scripts, or assets…",
+        scenes: "Scenes & scripts",
+        manifest: "Manifest",
+        audio: "Audio tracks",
+        assets: "Assets",
+        newScene: "New scene",
+        emptyFiles: "No .js or .json scene files in this folder yet",
+        noMatches: "No matching files",
+      },
+      timeline: {
+        play: "Play",
+        pause: "Pause",
+        replay: "Replay",
+        stepBack: "Previous frame",
+        stepForward: "Next frame",
+        loop: "Loop",
+        zoomIn: "Zoom in timeline",
+        zoomOut: "Zoom out timeline",
+        sceneTrack: "Scenes",
+        audioTrack: "Audio",
+        noAudio: "Place .wav / .mp3 files in the project folder to list audio tracks",
+      },
+      inspector: {
+        editorTitle: "Scene source",
+        nodes: "{n} nodes",
+        invalid: "Scene error",
+        saveHint: "⌘S to save to disk",
+        savedToast: "Saved {path}",
+        exportedToast: "Exported frame to {path}",
+        exportedMp4Toast: "Exported MP4 ({frames} frames) to {path}",
+        initedToast: "Created project {name}",
       },
     },
     "web.voice": {
@@ -10041,7 +10249,6 @@ export interface Messages {
   "web.audio.voice": undefined;
   "web.audio.voiceName": undefined;
   "web.audio.voices": undefined;
-  "web.base.big": { readonly n: string | number };
   "web.base.cast.outfit.farmer": undefined;
   "web.base.cast.outfit.gardener": undefined;
   "web.base.cast.outfit.rain": undefined;
@@ -10231,7 +10438,6 @@ export interface Messages {
   "web.base.pickTooLarge": { readonly name: string | number };
   "web.base.place.chat.hint": undefined;
   "web.base.place.chat.label": undefined;
-  "web.base.place.code.hint": undefined;
   "web.base.place.code.label": undefined;
   "web.base.place.content.hint": undefined;
   "web.base.place.content.label": undefined;
@@ -10247,6 +10453,8 @@ export interface Messages {
   "web.base.place.settings.label": undefined;
   "web.base.place.team.hint": undefined;
   "web.base.place.team.label": undefined;
+  "web.base.place.video.hint": undefined;
+  "web.base.place.video.label": undefined;
   "web.base.place.workspace.hint": undefined;
   "web.base.place.workspace.name": undefined;
   "web.base.play": undefined;
@@ -10811,6 +11019,19 @@ export interface Messages {
   "web.devtools.overview.version": undefined;
   "web.devtools.overview.watches": undefined;
   "web.devtools.overview.workRoot": undefined;
+  "web.devtools.perf.degradedBadge": { readonly n: string | number };
+  "web.devtools.perf.healthyBadge": undefined;
+  "web.devtools.perf.inputLatency": undefined;
+  "web.devtools.perf.kindHeartbeat": undefined;
+  "web.devtools.perf.kindHostOp": undefined;
+  "web.devtools.perf.kindInput": undefined;
+  "web.devtools.perf.mainThreadStalls": undefined;
+  "web.devtools.perf.noOffenders": undefined;
+  "web.devtools.perf.recentOffenders": undefined;
+  "web.devtools.perf.slowHostOps": undefined;
+  "web.devtools.perf.stalledBadge": { readonly n: string | number };
+  "web.devtools.perf.subtitle": undefined;
+  "web.devtools.perf.title": undefined;
   "web.devtools.remote.attach": undefined;
   "web.devtools.remote.attaching": undefined;
   "web.devtools.remote.captureShell": undefined;
@@ -10949,29 +11170,20 @@ export interface Messages {
   "web.farm.helper.reviewReady": undefined;
   "web.farm.helper.sowWith": undefined;
   "web.farm.helper.workingOn": undefined;
-  "web.farm.hud.backToYard": undefined;
-  "web.farm.hud.closeRoof": undefined;
   "web.farm.hud.coins": { readonly n: string | number };
   "web.farm.hud.daily": { readonly done: string | number; readonly total: string | number };
   "web.farm.hud.dawn": undefined;
   "web.farm.hud.dusk": undefined;
-  "web.farm.hud.enter": undefined;
-  "web.farm.hud.liftRoof": undefined;
-  "web.farm.hud.minimap": undefined;
   "web.farm.hud.night": undefined;
   "web.farm.hud.noon": undefined;
   "web.farm.hud.overview": undefined;
   "web.farm.hud.phone": undefined;
-  "web.farm.hud.photoHint": undefined;
-  "web.farm.hud.photoMode": undefined;
+  "web.farm.hud.rain": undefined;
   "web.farm.hud.resetCamera": undefined;
   "web.farm.hud.shop": undefined;
-  "web.farm.hud.timelapse": undefined;
+  "web.farm.hud.stopRain": undefined;
   "web.farm.hud.town": undefined;
   "web.farm.hud.village": undefined;
-  "web.farm.hud.weatherBlossom": undefined;
-  "web.farm.hud.weatherClear": undefined;
-  "web.farm.hud.weatherRain": undefined;
   "web.farm.hud.workbench": undefined;
   "web.farm.menu.issues": undefined;
   "web.farm.menu.repos": undefined;
@@ -12960,7 +13172,7 @@ export interface Messages {
   "web.note.whiteboard.exportedSvg": undefined;
   "web.note.whiteboard.fitView": undefined;
   "web.note.whiteboard.inspector": undefined;
-  "web.note.whiteboard.meeting.liveAssistant": undefined;
+  "web.note.whiteboard.meeting.liveVoice": undefined;
   "web.note.whiteboard.meeting.statusListening": undefined;
   "web.note.whiteboard.meeting.statusMuted": undefined;
   "web.note.whiteboard.meeting.templates.appliedToast": { readonly n: string | number; readonly name: string | number };
@@ -13584,7 +13796,6 @@ export interface Messages {
   "web.session.hub.scopeLabel": undefined;
   "web.session.hub.search": undefined;
   "web.session.hub.searchHint": undefined;
-  "web.session.hub.sectionActive": undefined;
   "web.session.hub.sectionOrchestrators": undefined;
   "web.session.hub.sectionRecent": undefined;
   "web.session.hub.showOlder": { readonly n: string | number };
@@ -13683,6 +13894,18 @@ export interface Messages {
   "web.session.trajectory.hired": { readonly ago: string | number };
   "web.session.trajectory.hiredAndLeft": { readonly hired: string | number; readonly left: string | number };
   "web.session.trajectory.input": undefined;
+  "web.session.trajectory.inspector.close": undefined;
+  "web.session.trajectory.inspector.empty": undefined;
+  "web.session.trajectory.inspector.next": undefined;
+  "web.session.trajectory.inspector.payload": undefined;
+  "web.session.trajectory.inspector.prev": undefined;
+  "web.session.trajectory.inspector.result": undefined;
+  "web.session.trajectory.inspector.status": undefined;
+  "web.session.trajectory.inspector.step": { readonly seq: string | number };
+  "web.session.trajectory.inspector.summary": undefined;
+  "web.session.trajectory.inspector.timing": undefined;
+  "web.session.trajectory.inspector.tokens": undefined;
+  "web.session.trajectory.inspector.tool": undefined;
   "web.session.trajectory.jumpError": undefined;
   "web.session.trajectory.kind.asked": undefined;
   "web.session.trajectory.kind.error": undefined;
@@ -13709,6 +13932,9 @@ export interface Messages {
   "web.session.trajectory.recentHint": { readonly n: number };
   "web.session.trajectory.run": { readonly n: string | number };
   "web.session.trajectory.runs": { readonly n: number };
+  "web.session.trajectory.scale.calls": undefined;
+  "web.session.trajectory.scale.duration": undefined;
+  "web.session.trajectory.scale.turns": undefined;
   "web.session.trajectory.search": undefined;
   "web.session.trajectory.searchHint": undefined;
   "web.session.trajectory.steps": { readonly n: number };
@@ -14334,15 +14560,11 @@ export interface Messages {
   "web.shell.sidebar.gitChanges": undefined;
   "web.shell.sidebar.gitCommits": undefined;
   "web.shell.sidebar.mainLabel": undefined;
-  "web.shell.sidebar.mainWorktree": { readonly label: string | number };
-  "web.shell.sidebar.needsAttention": undefined;
   "web.shell.sidebar.newChatHere": undefined;
-  "web.shell.sidebar.newMenu": { readonly name: string | number };
   "web.shell.sidebar.newTerminalHere": undefined;
   "web.shell.sidebar.ready": undefined;
   "web.shell.sidebar.readyAgent": { readonly agent: string | number };
   "web.shell.sidebar.readyCount": { readonly n: string | number };
-  "web.shell.sidebar.removeWorktree": undefined;
   "web.shell.sidebar.repoDetails": undefined;
   "web.shell.sidebar.revealInFinder": undefined;
   "web.shell.sidebar.running": undefined;
@@ -14380,6 +14602,80 @@ export interface Messages {
   "web.shell.swarm.transcriptRefresh": undefined;
   "web.shell.swarm.transcriptThinking": undefined;
   "web.shell.swarm.transcriptTitle": undefined;
+  "web.video.empty.body": undefined;
+  "web.video.empty.newProject": undefined;
+  "web.video.empty.openFolder": undefined;
+  "web.video.empty.recent": undefined;
+  "web.video.empty.title": undefined;
+  "web.video.gallery.loadMore": { readonly n: string | number };
+  "web.video.gallery.searchPlaceholder": undefined;
+  "web.video.gallery.title": undefined;
+  "web.video.inspector.editorTitle": undefined;
+  "web.video.inspector.exportedMp4Toast": { readonly frames: string | number; readonly path: string | number };
+  "web.video.inspector.exportedToast": { readonly path: string | number };
+  "web.video.inspector.initedToast": { readonly name: string | number };
+  "web.video.inspector.invalid": undefined;
+  "web.video.inspector.nodes": { readonly n: string | number };
+  "web.video.inspector.saveHint": undefined;
+  "web.video.inspector.savedToast": { readonly path: string | number };
+  "web.video.left.assets": undefined;
+  "web.video.left.audio": undefined;
+  "web.video.left.emptyFiles": undefined;
+  "web.video.left.filterPlaceholder": undefined;
+  "web.video.left.manifest": undefined;
+  "web.video.left.newScene": undefined;
+  "web.video.left.noMatches": undefined;
+  "web.video.left.scenes": undefined;
+  "web.video.newDialog.cancel": undefined;
+  "web.video.newDialog.changeFolder": undefined;
+  "web.video.newDialog.create": undefined;
+  "web.video.newDialog.locationLabel": undefined;
+  "web.video.newDialog.nameLabel": undefined;
+  "web.video.newDialog.namePlaceholder": undefined;
+  "web.video.newDialog.resetFolder": undefined;
+  "web.video.newDialog.title": undefined;
+  "web.video.studio.activityHeading": undefined;
+  "web.video.studio.boxes": undefined;
+  "web.video.studio.clearLoop": undefined;
+  "web.video.studio.clearSelection": undefined;
+  "web.video.studio.copiedFrameToast": undefined;
+  "web.video.studio.copyFrame": undefined;
+  "web.video.studio.emptyActivity": undefined;
+  "web.video.studio.emptyOutline": undefined;
+  "web.video.studio.inspectorBtn": undefined;
+  "web.video.studio.mute": undefined;
+  "web.video.studio.outlinePlaceholder": undefined;
+  "web.video.studio.safe": undefined;
+  "web.video.studio.saveFrame": undefined;
+  "web.video.studio.tabActivity": undefined;
+  "web.video.studio.tabCode": undefined;
+  "web.video.studio.tabInspector": undefined;
+  "web.video.studio.tabs": undefined;
+  "web.video.studio.unmute": undefined;
+  "web.video.timeline.audioTrack": undefined;
+  "web.video.timeline.loop": undefined;
+  "web.video.timeline.noAudio": undefined;
+  "web.video.timeline.pause": undefined;
+  "web.video.timeline.play": undefined;
+  "web.video.timeline.replay": undefined;
+  "web.video.timeline.sceneTrack": undefined;
+  "web.video.timeline.stepBack": undefined;
+  "web.video.timeline.stepForward": undefined;
+  "web.video.timeline.zoomIn": undefined;
+  "web.video.timeline.zoomOut": undefined;
+  "web.video.title": undefined;
+  "web.video.topBar.backToGallery": undefined;
+  "web.video.topBar.exportMp4": undefined;
+  "web.video.topBar.exportSvg": undefined;
+  "web.video.topBar.exporting": undefined;
+  "web.video.topBar.initManifest": undefined;
+  "web.video.topBar.more": undefined;
+  "web.video.topBar.refresh": undefined;
+  "web.video.topBar.reveal": undefined;
+  "web.video.topBar.save": undefined;
+  "web.video.topBar.saved": undefined;
+  "web.video.topBar.toggleEditor": undefined;
+  "web.video.topBar.unsaved": undefined;
   "web.voice.moss.bindingSummaryNote": undefined;
   "web.voice.moss.bindingSummaryTitle": undefined;
   "web.voice.moss.connecting": undefined;

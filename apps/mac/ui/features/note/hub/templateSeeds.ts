@@ -1,6 +1,7 @@
 import { type Messages, t } from "@vibevalley/i18n";
 import type { NoteFileWriteItem } from "@vibevalley/protocol";
 
+import { encodeJsonFile, escapeJsonString } from "../../../infra/base/json";
 import { buildDocFromMarkdown } from "../html";
 import rawAppSeeds from "./seeds/appSeeds.json";
 import rawDeliverableSeeds from "./seeds/deliverableSeeds.json";
@@ -67,7 +68,7 @@ function escapeHtml(raw: string): string {
 }
 
 function escapeJsString(raw: string): string {
-  return JSON.stringify(raw).slice(1, -1);
+  return escapeJsonString(raw);
 }
 
 type SeedMessageSuffix = {
@@ -125,7 +126,7 @@ function materializeSeedItems(items: readonly SeedAssetItem[], title: string): N
     if ("json" in item) {
       return {
         path: item.path,
-        content: `${JSON.stringify(resolveJsonValue(item.json, title), null, 2)}\n`,
+        content: encodeJsonFile(resolveJsonValue(item.json, title)),
         mime: "application/json",
       };
     }
@@ -180,7 +181,7 @@ function buildDocFiles(seed: DocDeliverableSeed, title: string): NoteFileWriteIt
     docMigration: t("web.library.content.templates.seed.docMigrationBody", { title }),
     docPerf: t("web.library.content.templates.seed.docPerfBody", { title }),
   };
-  return [{ path: "structure/doc.json", content: `${JSON.stringify(buildDocFromMarkdown(title, bodies[seed]), null, 2)}\n`, mime: "application/json" }];
+  return [{ path: "structure/doc.json", content: encodeJsonFile(buildDocFromMarkdown(title, bodies[seed])), mime: "application/json" }];
 }
 
 export function buildDeliverableSeedFiles(seed: DeliverableTemplateSeed, title: string): NoteFileWriteItem[] {

@@ -15,14 +15,15 @@ use vibevalley_protocol::{
 };
 
 use super::dispatch;
-use super::host::ChannelHost;
 use super::model::{ChatModel, Inner, WriteTx};
 use super::types::{
     CHANNEL_EVENT_CAPACITY, ChannelDispatched, ChannelEvent, ChannelMessageEvent, FIRST_CHANNEL, HeldBy, KEEP_CHANNELS, Noticing, QueuedDelivery, Reach,
     ThreadSubject, Write, Written, local_user_id, meta_of, meta_text, new_id, refused, to_message,
 };
 use super::words::{self, ChatTarget};
-use crate::context::AsyncRequestKeys;
+use crate::context::{AsyncRequestKeys, Context};
+use crate::service::channel::ChannelService;
+use crate::storage::Storage;
 use vibevalley_store_sql::store_types::{MsgRow, NewDelivery, NewMessage, ParticipantRow};
 
 type Seater = Arc<dyn Fn(&str) + Send + Sync>;
@@ -36,9 +37,10 @@ pub struct ChatProjectionBundle {
 
 /// The chat domain service.
 pub struct Chat {
-    pub(super) host: Arc<ChannelHost>,
+    pub(super) ctx: Arc<Context>,
+    pub(super) storage: Arc<Storage>,
     /// Lock-free atomic snapshot of the committed in-memory [`ChatModel`],
-    /// used by read-only queries alongside [`ChannelHost`]
+    /// used by read-only queries alongside [`ChannelService`]
     /// without contending on `inner`.
     pub(super) snapshot: Arc<Snapshot<ChatModel>>,
     /// Write-side async lock serializing transactions and protecting `reach` and `last_read`.
@@ -59,37 +61,44 @@ pub struct Chat {
 }
 
 impl Chat {
-    /// Opens the chat service on [`ChannelHost`]: ensures `user:self`, `system`,
+    #[inline]
+    pub(super) fn db(&self) -> &ChannelService {
+        &self.ctx.service.channel
+    }
+
+    /// Opens the chat service on [`Context`] and [`Storage`]: ensures `user:self`, `system`,
     /// the default orchestrator, and `#general` exist, then loads [`ChatModel`].
-    pub async fn open(host: Arc<ChannelHost>, embeds: bool) -> Result<Arc<Chat>, ApiError> {
-        let at = host.now();
+    pub async fn open(ctx: Arc<Context>, storage: Arc<Storage>, embeds: bool) -> Result<Arc<Chat>, ApiError> {
+        let at = ctx.now();
+        let db = &ctx.service.channel;
         let local_user = local_user_id();
         for (id, kind, name) in [
             (local_user.as_str(), ActorKind::User, t("server.channel.name.user", &[])),
             ("system", ActorKind::System, "VibeValley".to_string()),
         ] {
-            host.upsert_participant(&ParticipantRow::directory(id, kind, name, None, at)).await?;
+            db.upsert_participant(&ParticipantRow::directory(id, kind, name, None, at)).await?;
         }
-        host.add_participant(DEFAULT_ORCHESTRATOR, ActorKind::Agent, &t("server.channel.name.orchestrator", &[]), at)
+        db.add_participant(DEFAULT_ORCHESTRATOR, ActorKind::Agent, &t("server.channel.name.orchestrator", &[]), at)
             .await?;
-        if host.default_channel_id().await?.is_none() {
+        if db.default_id().await?.is_none() {
             let id = new_id();
-            host.create_channel(&id, true, FIRST_CHANNEL, None, None, at).await?;
-            host.add_member(&id, DEFAULT_ORCHESTRATOR, 0).await?;
+            db.create_channel(&id, true, FIRST_CHANNEL, None, None, at).await?;
+            db.add_member(&id, DEFAULT_ORCHESTRATOR, 0).await?;
         }
-        let system_links = host.list_primary_thread_links().await?;
+        let system_links = ctx.service.link.list_links_by_kind(RelationKind::PrimaryThread).await?;
         let mut model = ChatModel::default();
-        model.load(host.all_channels().await?, host.participants().await?, system_links);
+        model.load(db.all_channels().await?, db.participants().await?, system_links);
         let snapshot = Arc::new(Snapshot::new(model));
         let mut reach = Reach::default();
-        for (channel_id, pid, woken_at) in host.recent_agent_wakes_since_user(512).await? {
+        for (channel_id, pid, woken_at) in db.recent_agent_wakes_since_user(512).await? {
             if pid.is_agent() {
                 reach.woke(&format!("channel:{channel_id}"), &pid, woken_at);
             }
         }
-        let thread_keys = AsyncRequestKeys::new(host.clock());
+        let thread_keys = AsyncRequestKeys::new(ctx.clock.clone());
         Ok(Arc::new_cyclic(|me| Chat {
-            host,
+            ctx,
+            storage,
             snapshot: snapshot.clone(),
             inner: AsyncMutex::new(Inner {
                 reach,
@@ -119,11 +128,11 @@ impl Chat {
             return Ok(ChatProjectionBundle::default());
         }
         let model = self.model();
-        let host = self.host.as_ref();
+        let db = self.db();
         let viewer = local_user_id();
 
         let recent = if need_channels {
-            let mut rows = host.recent_channels(KEEP_CHANNELS).await?;
+            let mut rows = db.recent_channels(KEEP_CHANNELS).await?;
             rows.reverse();
             rows
         } else {
@@ -131,10 +140,10 @@ impl Chat {
         };
 
         let fetch_mentions = need_mentions || recent.iter().any(|c| c.notify == Notify::Mentions);
-        let raw_mentions = if fetch_mentions { Some(host.user_mentions(&viewer).await?) } else { None };
+        let raw_mentions = if fetch_mentions { Some(db.user_mentions(&viewer).await?) } else { None };
 
         let channels = if need_channels {
-            let mut list = model.counted_batch(host, &recent, raw_mentions.as_deref()).await?;
+            let mut list = model.counted_batch(db, &recent, raw_mentions.as_deref()).await?;
             let published_last = self.published_last.read();
             for ch in &mut list {
                 if let Some(&published) = published_last.get(&ch.id)
@@ -179,7 +188,7 @@ impl Chat {
     /// Projects active `@mention` inbox items for a specific human participant.
     pub async fn user_mentions_for(&self, viewer: &ParticipantId) -> Result<Vec<UserMention>, ApiError> {
         let model = self.model();
-        let rows = self.host.user_mentions(&viewer.to_string()).await?;
+        let rows = self.db().user_mentions(&viewer.to_string()).await?;
         Ok(model.user_mentions_from_rows(rows))
     }
 
@@ -207,12 +216,12 @@ impl Chat {
 
     /// Marks `SliceMask::COLLAB` dirty after a channel mutation commits.
     pub(super) fn publish_channel(&self) {
-        self.host.mark_dirty(SliceMask::COLLAB);
+        self.ctx.mark_dirty(SliceMask::COLLAB);
     }
 
     /// Marks `SliceMask::COLLAB | SliceMask::INBOX` dirty after user mention / read-cursor changes.
     pub(super) fn publish_user_mentions(&self) {
-        self.host.mark_dirty(SliceMask::COLLAB | SliceMask::INBOX);
+        self.ctx.mark_dirty(SliceMask::COLLAB | SliceMask::INBOX);
     }
 
     pub(super) fn note_published(&self, channel: &str, number: i64) {
@@ -246,15 +255,15 @@ impl Chat {
         } else {
             SliceMask::COLLAB
         };
-        self.host.mark_dirty(mask);
+        self.ctx.mark_dirty(mask);
     }
 
     /// `readThrough`: a read that moves the cursor; a human's is broadcast.
     pub(super) async fn read_through(&self, inner: &mut Inner, who: &str, channel: &str, upto: i64) -> Result<(), ApiError> {
-        let at = self.host.now();
+        let at = self.ctx.now();
         let is_human = ParticipantId::parse(who).is_some_and(|p| p.is_human());
         {
-            let mut wtx = WriteTx::begin(inner, self.host.as_ref()).await?;
+            let mut wtx = WriteTx::begin(inner, &self.ctx).await?;
             wtx.set_read(who, channel, upto, at).await?;
             if is_human {
                 let events = self.events.clone();
@@ -273,7 +282,7 @@ impl Chat {
 
     /// Reads back the committed row after a message mutation and publishes its updated channel summary.
     pub(super) async fn finish_message_change(&self, row: &MsgRow) -> Result<ChatMessage, ApiError> {
-        let updated = self.host.message_by_id(&row.id).await?;
+        let updated = self.db().message_by_id(&row.id).await?;
         let message = to_message(updated.as_ref().unwrap_or(row));
         self.publish_channel();
         Ok(message)
@@ -281,7 +290,7 @@ impl Chat {
 
     pub(super) async fn answered(&self, channel: &str, number: Option<i64>) -> Result<(), ApiError> {
         if let Some(n) = number
-            && self.host.message_by_number(channel, n).await?.is_none()
+            && self.db().message_by_number(channel, n).await?.is_none()
         {
             return Err(refused(t("server.channel.noMessage", &[("n", n.into())])));
         }
@@ -320,7 +329,7 @@ impl Chat {
         }
         let Some(root) = root else { return Ok((channel, None)) };
         let row = self
-            .host
+            .db()
             .message_by_number(&channel, root)
             .await?
             .ok_or_else(|| refused(t("server.channel.noMessage", &[("n", root.into())])))?;
@@ -330,7 +339,7 @@ impl Chat {
             owner: String::new(),
         };
         let thread = {
-            let mut wtx = WriteTx::begin(inner, self.host.as_ref()).await?;
+            let mut wtx = WriteTx::begin(inner, &self.ctx).await?;
             let id = wtx.thread_for(&row.id, row.number, &row.channel_id, &talk).await?;
             wtx.commit().await?;
             id
@@ -342,9 +351,9 @@ impl Chat {
     /// follows, the state told; the readers are told after the commit.
     pub(super) async fn write(&self, inner: &mut Inner, w: Write) -> Result<Written, ApiError> {
         let written = {
-            let mut wtx = WriteTx::begin(inner, self.host.as_ref()).await?;
+            let mut wtx = WriteTx::begin(inner, &self.ctx).await?;
             if let Some(key) = w.send_key.as_deref().filter(|k| !k.is_empty())
-                && let Some(seen) = wtx.tx.message_by_send_key(&w.from, key).await?
+                && let Some(seen) = wtx.ch().message_by_send_key_in_tx(wtx.conn(), &w.from, key).await?
             {
                 wtx.commit().await?;
                 Written {
@@ -369,27 +378,30 @@ impl Chat {
                 }
                 let system_code = msg_meta.code.as_deref().filter(|c| !c.is_empty()).map(str::to_owned);
                 let meta = meta_text(Some(&msg_meta));
-                let at = self.host.now();
+                let at = self.ctx.now();
                 let send_key = w.send_key.clone().filter(|k| !k.is_empty());
-                let revision = wtx.tx.bump_revision(&w.channel).await?;
+                let revision = wtx.ch().bump_revision_in_tx(wtx.conn(), &w.channel).await?;
                 let number = wtx
-                    .tx
-                    .insert_message(&NewMessage {
-                        id: &id,
-                        channel_id: &w.channel,
-                        sender: &w.from,
-                        sender_kind: sender.kind,
-                        sender_name: &sender.name,
-                        sender_agent: sender.agent_id.as_deref(),
-                        kind: w.kind,
-                        body: &w.text,
-                        meta: meta.as_deref(),
-                        system_code: system_code.as_deref(),
-                        send_key: send_key.as_deref(),
-                        at,
-                        revision,
-                        reply_number: w.reply_to,
-                    })
+                    .ch()
+                    .insert_message_in_tx(
+                        wtx.conn(),
+                        &NewMessage {
+                            id: &id,
+                            channel_id: &w.channel,
+                            sender: &w.from,
+                            sender_kind: sender.kind,
+                            sender_name: &sender.name,
+                            sender_agent: sender.agent_id.as_deref(),
+                            kind: w.kind,
+                            body: &w.text,
+                            meta: meta.as_deref(),
+                            system_code: system_code.as_deref(),
+                            send_key: send_key.as_deref(),
+                            at,
+                            revision,
+                            reply_number: w.reply_to,
+                        },
+                    )
                     .await?;
                 wtx.touch_channel(&w.channel, number).await?;
                 let mut parsed_links = extract_markdown_links(&w.text);
@@ -402,8 +414,8 @@ impl Chat {
                     });
                 }
                 if !parsed_links.is_empty() {
-                    wtx.tx
-                        .replace_parsed_links(&EntityRef::Message { id: id.clone() }, &parsed_links, &w.from, at)
+                    wtx.link()
+                        .replace_parsed_links_in_tx(wtx.conn(), &EntityRef::Message { id: id.clone() }, &parsed_links, &w.from, at)
                         .await?;
                 }
                 let row = MsgRow {
@@ -428,7 +440,7 @@ impl Chat {
                 };
                 let absent = wtx.settle_after_insert(&row, &named).await?;
                 if let Some(by) = &w.read_by {
-                    wtx.set_read(by, &w.channel, number, self.host.now()).await?;
+                    wtx.set_read(by, &w.channel, number, self.ctx.now()).await?;
                 }
                 if let Some(member) = &w.member {
                     wtx.add_member(&w.channel, member, "user", number).await?;
@@ -445,16 +457,19 @@ impl Chat {
                     let mut queued = Vec::with_capacity(plan.deliveries.len());
                     for d in plan.deliveries {
                         let did = wtx
-                            .tx
-                            .insert_delivery(&NewDelivery {
-                                message_id: &row.id,
-                                channel_id: &row.channel_id,
-                                recipient: &d.recipient,
-                                reason: d.reason.as_str(),
-                                wakes: d.wakes,
-                                held_by: d.held_by.map(HeldBy::as_str),
-                                at,
-                            })
+                            .ch()
+                            .insert_delivery_in_tx(
+                                wtx.conn(),
+                                &NewDelivery {
+                                    message_id: &row.id,
+                                    channel_id: &row.channel_id,
+                                    recipient: &d.recipient,
+                                    reason: d.reason.as_str(),
+                                    wakes: d.wakes,
+                                    held_by: d.held_by.map(HeldBy::as_str),
+                                    at,
+                                },
+                            )
                             .await?;
                         queued.push(QueuedDelivery {
                             id: did,
@@ -495,7 +510,7 @@ impl Chat {
             return Ok(written);
         }
         let model = inner.model();
-        let answers = model.answers_of(self.host.as_ref(), &written.row).await?;
+        let answers = model.answers_of(self.db(), &written.row).await?;
         let written = Written { answers, ..written };
         self.publish_message(inner, &written.row, written.answers.clone());
         self.embed_later(&written.row);
@@ -542,7 +557,7 @@ impl Chat {
         }
         let me = self.me.clone();
         let row = row.clone();
-        let cancel = self.host.task().child_token();
+        let cancel = self.ctx.task.child_token();
         let fut = async move {
             let mut found: Vec<Embed> = Vec::new();
             for link in &links {
@@ -563,7 +578,7 @@ impl Chat {
             }
             let Some(chat) = me.upgrade() else { return };
             let mut inner = chat.locked().await;
-            let Ok(Some(current)) = chat.host.message_by_id(&row.id).await else {
+            let Ok(Some(current)) = chat.db().message_by_id(&row.id).await else {
                 return;
             };
             // Changed meanwhile: its words are not the ones read.
@@ -577,13 +592,13 @@ impl Chat {
             meta.embeds = Some(found);
             let text = meta_text(Some(&meta));
             let committed = {
-                let Ok(mut wtx) = WriteTx::begin(&mut inner, chat.host.as_ref()).await else {
+                let Ok(wtx) = WriteTx::begin(&mut inner, &chat.ctx).await else {
                     return;
                 };
-                let Ok(revision) = wtx.tx.bump_revision(&current.channel_id).await else {
+                let Ok(revision) = wtx.ch().bump_revision_in_tx(wtx.conn(), &current.channel_id).await else {
                     return;
                 };
-                if wtx.tx.set_meta(&current.id, text.as_deref(), revision).await.is_err() {
+                if wtx.ch().set_meta_in_tx(wtx.conn(), &current.id, text.as_deref(), revision).await.is_err() {
                     return;
                 }
                 wtx.commit().await.is_ok()
@@ -592,7 +607,7 @@ impl Chat {
                 chat.emit_event(ChannelEvent::Edited(message));
             }
         };
-        self.host.task().spawn_named("channel.embed", fut);
+        self.ctx.task.spawn_named("channel.embed", fut);
     }
 
     /// Subscribes to removed message IDs without receiving other channel events.

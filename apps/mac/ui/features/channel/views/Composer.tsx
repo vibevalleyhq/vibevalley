@@ -3,16 +3,20 @@ import { Input, Progress } from "nsh/base";
 
 import { t } from "@vibevalley/i18n";
 import { type Channel, ISSUE_STATUS_TONES, isHumanParticipant, type NoteViewContext } from "@vibevalley/protocol";
+import type { ThemeTone } from "@vibevalley/ui/components";
 
 import { ButtonLink } from "../../../design/Button";
 import { CompareUploadDialog, type CompareUploadResult } from "../../../design/Compare";
+import { hasOpenModal } from "../../../design/Dialog";
 import { AttachmentTile } from "../../../design/domain/AttachmentTile";
 import { OrchestratorFace } from "../../../design/domain/Face";
 import { Icon } from "../../../design/Icon";
 import type { IconName } from "../../../design/icons";
 import { FloatingPanel } from "../../../design/Layer";
+import { layers } from "../../../design/layerStack";
 import { motionClass } from "../../../design/motion";
 import { readFiles } from "../../../design/picked";
+import { labelWithKeys } from "../../../design/shortcuts";
 import { Dot } from "../../../design/Tag";
 import { Bubble } from "../../../design/Tip";
 import { toast } from "../../../design/toasts";
@@ -20,6 +24,7 @@ import { mix } from "../../../design/tone";
 import { createAct } from "../../../infra/act";
 import { api, reasonOf } from "../../../infra/api";
 import { importLocalAttachment } from "../../../infra/attachmentFile";
+import { bindReadlineKeys, inferCaretAfterEdit } from "../../../infra/base/readline";
 import { typedMarks } from "../../../infra/base/typedMarks";
 import { followed } from "../../../infra/channelFollow";
 import { createDictation } from "../../../infra/dictation";
@@ -80,7 +85,7 @@ function BoxButton(props: {
   onPress: () => void;
   disabled?: boolean;
   class?: string;
-  tone?: string;
+  tone?: ThemeTone;
   iconSize?: 12 | 14 | 16;
 }) {
   return (
@@ -275,17 +280,63 @@ export function Composer(props: {
   effect(() => {
     if (!menuOpen()) return;
     return keymap.bind(
-      { up: () => onKey("ArrowUp"), down: () => onKey("ArrowDown"), tab: () => onKey("Tab"), escape: () => onKey("Escape") },
-      { when: "always" },
+      {
+        up: () => onKey("ArrowUp"),
+        down: () => onKey("ArrowDown"),
+        "ctrl+p": () => onKey("ArrowUp"),
+        "ctrl+n": () => onKey("ArrowDown"),
+        tab: () => onKey("Tab"),
+        escape: () => onKey("Escape"),
+      },
+      { when: "always", overFocused: true },
     );
   });
   const isEmpty = computed(() => box.text() === "");
+  const canEditWithReadline = computed(() => focused() && !menuOpen() && !hasOpenModal() && layers.entries().length === 0);
+  bindReadlineKeys({
+    enabled: canEditWithReadline,
+    getText: box.text,
+    getSelection: () => selection(),
+    setTextAndCaret: put,
+    setCaret: (caret) => {
+      place(caret);
+      box.caret(caret);
+    },
+    onEmptyUp: () => {
+      void onKey("ArrowUp");
+    },
+  });
   effect(() => {
     if (!focused() || menuOpen()) return;
     const offs: (() => void)[] = [];
     if (isEmpty()) offs.push(keymap.bind("up", () => onKey("ArrowUp"), { when: "always" }));
     if (replying()) offs.push(keymap.bind("escape", () => onKey("Escape"), { when: "always" }));
+    if (!hasOpenModal() && layers.entries().length === 0) {
+      offs.push(
+        keymap.bind(
+          "mod+enter",
+          () => {
+            if (untracked(box.canSend)) void box.send();
+          },
+          { when: "always" },
+        ),
+      );
+      if (props.channel !== undefined) {
+        offs.push(keymap.bind("mod+u", () => void pick(), { when: "always" }));
+      }
+    }
     return () => offs.forEach((off) => off());
+  });
+  effect(() => {
+    if (hasOpenModal()) return;
+    return keymap.bind("mod+l", () => inputRef?.focus(), { when: "always" });
+  });
+  const canEscStop = computed(
+    () => !menuOpen() && !replying() && box.stoppable() && props.unavailable === undefined && !hasOpenModal() && layers.entries().length === 0,
+  );
+  effect(() => {
+    if (!canEscStop()) return;
+    return keymap.bind("escape", () => void stop(), { when: "always" });
   });
   let inputRef: InputRef | undefined;
   let composerRef: ViewRef | undefined;
@@ -504,12 +555,7 @@ export function Composer(props: {
             selectedRange={placed()}
             onChange={(e) => {
               const was = untracked(box.text);
-              const minLen = Math.min(was.length, e.value.length);
-              let prefix = 0;
-              while (prefix < minLen && was.charCodeAt(prefix) === e.value.charCodeAt(prefix)) prefix++;
-              let suffix = 0;
-              while (suffix < minLen - prefix && was.charCodeAt(was.length - 1 - suffix) === e.value.charCodeAt(e.value.length - 1 - suffix)) suffix++;
-              const caret = e.value.length - suffix;
+              const caret = inferCaretAfterEdit(was, e.value);
               const mark = typedMarks(e.value, caret, chatMarks);
               if (mark) return put(e.value.slice(0, mark.from) + mark.text + e.value.slice(mark.to), mark.from + mark.text.length);
               box.edit(e.value, caret);
@@ -644,7 +690,13 @@ export function Composer(props: {
                 disabled={!props.channel}
               />
             </If>
-            <BoxButton icon="attach" testid="attach" label={t("web.channel.composer.attach")} onPress={() => void pick()} disabled={!props.channel} />
+            <BoxButton
+              icon="attach"
+              testid="attach"
+              label={labelWithKeys(t("web.channel.composer.attach"), ["mod", "U"])}
+              onPress={() => void pick()}
+              disabled={!props.channel}
+            />
             <BoxButton
               icon="diff"
               testid="composer-compare-btn"

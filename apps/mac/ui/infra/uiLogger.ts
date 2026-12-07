@@ -1,10 +1,10 @@
 import { host } from "nsh";
 
-import { formatLogArg, type UiLogLevel } from "@vibevalley/protocol/ui";
+import { formatLogArg, reportIgnored, setLogSink, type LogRecord, type UiLogLevel } from "@vibevalley/protocol";
 
 import { appHistory } from "./router";
 
-export type { UiLogLevel };
+export { reportIgnored, type UiLogLevel };
 
 export interface UiLogPayload {
   readonly type: "ui_log";
@@ -74,14 +74,14 @@ function postUiLog(level: UiLogLevel, message: string, source: UiLogPayload["sou
   }
 }
 
-/**
- * Explicit replacement for silent `.catch(() => undefined)` / `.catch(() => {})` handlers:
- * records a debug-level diagnostic entry instead of dropping the failure silently.
- */
-export function reportIgnored(reason: string, err: LogArg): undefined {
-  postUiLog("debug", `[ignored:${reason}] ${formatLogArg(err)}`, "ignored");
-  return undefined;
+function formatScopedRecord(entry: LogRecord): string {
+  const detail = entry.detail !== undefined ? ` ${formatLogArg(entry.detail)}` : "";
+  return `[${entry.scope}] ${entry.message}${detail}`;
 }
+
+setLogSink((entry) => {
+  postUiLog(entry.level, formatScopedRecord(entry), entry.source === "ignored" ? "ignored" : "console");
+});
 
 /**
  * Always-on UI error & console.warn/error forwarder: captures uncaught errors,
@@ -95,6 +95,12 @@ export function installUiErrorLogging(view?: string): () => void {
 
   const origWarn = console.warn;
   const origError = console.error;
+  const restoreSink = setLogSink((entry) => {
+    const formatted = formatScopedRecord(entry);
+    if (entry.level === "warn") origWarn.call(console, formatted);
+    else if (entry.level === "error") origError.call(console, formatted);
+    postUiLog(entry.level, formatted, entry.source === "ignored" ? "ignored" : "console");
+  });
 
   console.warn = (...args: LogArg[]) => {
     origWarn.apply(console, args);
@@ -127,6 +133,7 @@ export function installUiErrorLogging(view?: string): () => void {
   }
 
   return () => {
+    restoreSink();
     console.warn = origWarn;
     console.error = origError;
     if (hasWindowEvents) {

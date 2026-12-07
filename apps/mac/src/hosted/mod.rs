@@ -1,11 +1,13 @@
 //! Hosted views: nsh `AppView`s running the TSX bundle from `ui/`, one
 //! engine per view. Rust pushes frames, the view posts actions back.
 
+pub mod adapters;
+pub mod applet;
 pub mod bridge;
 pub mod connection;
 pub mod frames;
-pub mod perf;
 pub mod remote;
+pub mod serving;
 
 mod bundle;
 mod debug;
@@ -24,7 +26,9 @@ pub use debug::{DebugCacheEntry, LONG_TASK_US, SEVERE_STALL_MS, SLOW_FRAME_US, S
 pub use debug::{MAX_DEBUG_FRAMES, MAX_DEBUG_VIEW_COMMITS};
 #[cfg(test)]
 pub use hub::ClientsProvider;
-pub use hub::{BridgeHub, Replier, ServerStartup, StartupFailure, StartupFailureKind, server_home};
+pub use hub::{
+    BridgeHub, Replier, ServerStartup, StartupFailure, StartupFailureKind, TypedRpcError, call_server_op, call_server_typed, server_home, watch_typed_slice,
+};
 pub use view::{HostedEvent, HostedView, ensure_ui_sets};
 
 /// Awaits the next value on an optional watch feed; drops the feed and yields `None` when closed,

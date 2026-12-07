@@ -16,6 +16,7 @@ use std::time::Duration;
 
 use tokio::sync::{mpsc, oneshot, watch};
 use tokio::task::JoinHandle;
+use v_core::core::fault::{ErrorClass, Reportable};
 use v_core::sync::{CancellationToken, Mutex};
 use v_core::task::{sleep, spawn, timeout};
 
@@ -75,9 +76,45 @@ impl RunContext {
     }
 }
 
+/// Typed error returned by a [`TaskRunner`] or [`ResultSummarizer`].
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+pub enum RunnerError {
+    #[error("cancelled")]
+    Cancelled,
+    #[error("{0}")]
+    Unavailable(String),
+    #[error("{0}")]
+    TimedOut(String),
+    #[error("{0}")]
+    Failed(String),
+}
+
+impl RunnerError {
+    pub fn failed(message: impl Into<String>) -> Self {
+        Self::Failed(message.into())
+    }
+
+    pub fn unavailable(message: impl Into<String>) -> Self {
+        Self::Unavailable(message.into())
+    }
+
+    pub fn timed_out(message: impl Into<String>) -> Self {
+        Self::TimedOut(message.into())
+    }
+}
+
+impl Reportable for RunnerError {
+    fn error_class(&self) -> ErrorClass {
+        match self {
+            Self::Cancelled | Self::Unavailable(_) | Self::TimedOut(_) => ErrorClass::Unavailable,
+            Self::Failed(_) => ErrorClass::Internal,
+        }
+    }
+}
+
 /// Unified client-side delegation executor contract (Rust counterpart to `TaskRunner`).
 pub trait TaskRunner: Send + Sync + 'static {
-    fn run(&self, task: Task, ctx: RunContext) -> BoxFuture<Result<String, String>>;
+    fn run(&self, task: Task, ctx: RunContext) -> BoxFuture<Result<String, RunnerError>>;
 }
 
 /// Wraps an async closure as a [`TaskRunner`].
@@ -86,9 +123,9 @@ pub struct FnRunner<F>(F);
 impl<F, Fut> TaskRunner for FnRunner<F>
 where
     F: Fn(Task, RunContext) -> Fut + Send + Sync + 'static,
-    Fut: Future<Output = Result<String, String>> + Send + 'static,
+    Fut: Future<Output = Result<String, RunnerError>> + Send + 'static,
 {
-    fn run(&self, task: Task, ctx: RunContext) -> BoxFuture<Result<String, String>> {
+    fn run(&self, task: Task, ctx: RunContext) -> BoxFuture<Result<String, RunnerError>> {
         Box::pin((self.0)(task, ctx))
     }
 }
@@ -97,13 +134,13 @@ where
 pub fn runner_fn<F, Fut>(f: F) -> Arc<dyn TaskRunner>
 where
     F: Fn(Task, RunContext) -> Fut + Send + Sync + 'static,
-    Fut: Future<Output = Result<String, String>> + Send + 'static,
+    Fut: Future<Output = Result<String, RunnerError>> + Send + 'static,
 {
     Arc::new(FnRunner(f))
 }
 
 /// Optional callback invoked when a runner's final answer exceeds [`MAX_CONTENT_CHARS`].
-pub type ResultSummarizer = Arc<dyn Fn(String, Task, CancellationToken, usize) -> BoxFuture<Result<String, String>> + Send + Sync>;
+pub type ResultSummarizer = Arc<dyn Fn(String, Task, CancellationToken, usize) -> BoxFuture<Result<String, RunnerError>> + Send + Sync>;
 
 /// Observer notified on fatal or executor-level [`LiveError`]s.
 pub type ErrorObserver = Arc<dyn Fn(LiveError) + Send + Sync>;
@@ -200,7 +237,7 @@ impl RunnerOptions {
     pub fn with_summarizer<F, Fut>(mut self, f: F) -> Self
     where
         F: Fn(String, Task, CancellationToken, usize) -> Fut + Send + Sync + 'static,
-        Fut: Future<Output = Result<String, String>> + Send + 'static,
+        Fut: Future<Output = Result<String, RunnerError>> + Send + 'static,
     {
         self.summarize_result = Some(Arc::new(move |result, task, cancel, max_chars| Box::pin(f(result, task, cancel, max_chars))));
         self
@@ -548,7 +585,7 @@ impl BridgeInner {
             };
 
             let outcome = if entry.cancel.is_cancelled() {
-                Err("cancelled".to_owned())
+                Err(RunnerError::Cancelled)
             } else {
                 inner.opts.runner.run(entry.task.clone(), ctx).await
             };

@@ -46,6 +46,7 @@ const MAX_ENTITY_RESULTS = 12;
 const COMMAND_KEYWORDS: Readonly<Record<string, readonly string[]>> = {
   "nav.workspace": ["projects", "workspace", "/workspace"],
   "nav.code": ["code", "diff", "git", "review", "/code"],
+  "nav.video": ["video", "dolly", "motion", "studio", "timeline", "/video"],
   "nav.chat": ["channels", "chat", "channel", "/chat"],
   "nav.issues": ["issues", "board", "/issues"],
   "nav.dashboard": ["dashboard", "overview", "/dashboard"],
@@ -65,6 +66,7 @@ const COMMAND_KEYWORDS: Readonly<Record<string, readonly string[]>> = {
 const COMMAND_ICONS: Readonly<Record<string, IconName>> = {
   "nav.workspace": "terminal",
   "nav.code": "diff",
+  "nav.video": "video",
   "nav.chat": "chat",
   "nav.issues": "issues",
   "nav.dashboard": "log",
@@ -119,6 +121,8 @@ function extraKeywordsForCommand(id: string): readonly string[] {
   switch (id) {
     case "nav.code":
       return [...base, t("web.base.place.code.label"), t("web.code.title")];
+    case "nav.video":
+      return [...base, t("web.base.place.video.label"), t("web.video.title")];
     case "nav.dashboard":
       return [...base, t("web.base.place.dashboard.label"), t("web.base.dashboard.title")];
     case "nav.dashboard.runs":

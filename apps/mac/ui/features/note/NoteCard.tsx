@@ -9,15 +9,11 @@ import { Icon } from "../../design/Icon";
 import type { IconName } from "../../design/icons";
 import { ContextMenu } from "../../design/Menu";
 import { toast } from "../../design/toasts";
-import { defineEndpointQuery, endpointQuery, retryRead, useQuery } from "../../infra/query";
+import { notesListQuery, useQuery, noteGetQuery } from "../../infra/query";
 import { Link as A, useRouter } from "../../infra/router";
 
-const fresh = 30_000;
-
-const noteQuery = endpointQuery("note.get");
-const notesQuery = defineEndpointQuery("note.list", retryRead);
-export const useNote = (id: () => string) => useQuery(() => noteQuery({ id: noteId(id()) }), { interval: () => fresh });
-export const useNotes = (q: () => NoteListRequest) => useQuery(() => notesQuery(q()), { interval: () => fresh });
+export const useNote = (id: () => string) => useQuery(() => noteGetQuery({ id: noteId(id()) }));
+export const useNotes = (q: () => NoteListRequest) => useQuery(() => notesListQuery(q()));
 
 import { noteTypeLabel } from "../../infra/state/contentNav";
 

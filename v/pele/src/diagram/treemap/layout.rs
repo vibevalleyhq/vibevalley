@@ -1,5 +1,7 @@
 use std::cmp::Ordering;
 
+use v_geom::Rect2;
+
 use super::model::TreemapNode;
 
 pub struct BoxNode<'a> {
@@ -33,15 +35,7 @@ fn clamp(v: f64, low: f64, high: f64) -> f64 {
     if v >= low { v.min(high) } else { low }
 }
 
-#[derive(Debug, Clone, Copy)]
-struct Rect {
-    x: f64,
-    y: f64,
-    w: f64,
-    h: f64,
-}
-
-fn squarify(boxes: &mut [BoxNode<'_>], indices: &[usize], total: f64, mut rect: Rect, gap: f64) {
+fn squarify(boxes: &mut [BoxNode<'_>], indices: &[usize], total: f64, mut rect: Rect2, gap: f64) {
     let mut rest = total;
     let mut from = 0usize;
     while from < indices.len() {
@@ -167,12 +161,7 @@ pub fn layout_treemap<'a>(roots: &'a [TreemapNode], width: f64, height: f64, ins
                 boxes,
                 &shown,
                 total,
-                Rect {
-                    x: x - insets.gap / 2.0,
-                    y: y - insets.gap / 2.0,
-                    w: w + insets.gap,
-                    h: h + insets.gap,
-                },
+                Rect2::new(x - insets.gap / 2.0, y - insets.gap / 2.0, w + insets.gap, h + insets.gap),
                 insets.gap,
             );
         }

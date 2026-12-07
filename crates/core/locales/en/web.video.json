@@ -1,0 +1,92 @@
+{
+  "title": "Video Workbench",
+  "gallery": {
+    "title": "Dolly Studio Library",
+    "searchPlaceholder": "Filter projects…",
+    "loadMore": "Show more ({n} remaining)"
+  },
+  "empty": {
+    "title": "Create or open a local Dolly video project",
+    "body": "Saved under your workspace videos folder as a standalone directory (dolly.json + scenes/*.js + assets/), rendered natively in Rust with MP4 export.",
+    "openFolder": "Open folder",
+    "newProject": "New video project",
+    "recent": "Local video projects"
+  },
+  "newDialog": {
+    "title": "New video project",
+    "nameLabel": "Project name",
+    "namePlaceholder": "e.g. Product Launch Reel",
+    "locationLabel": "Location",
+    "changeFolder": "Change folder",
+    "resetFolder": "Use default",
+    "cancel": "Cancel",
+    "create": "Create project"
+  },
+  "topBar": {
+    "backToGallery": "Back to library",
+    "initManifest": "Init dolly.json",
+    "refresh": "Refresh",
+    "reveal": "Reveal in Finder",
+    "more": "More actions",
+    "save": "Save",
+    "saved": "Saved",
+    "unsaved": "Unsaved",
+    "exportMp4": "Export MP4",
+    "exporting": "Exporting…",
+    "exportSvg": "Export frame SVG",
+    "toggleEditor": "Code pane"
+  },
+  "studio": {
+    "boxes": "Boxes",
+    "safe": "Safe",
+    "copyFrame": "Copy frame PNG",
+    "saveFrame": "Save frame PNG",
+    "copiedFrameToast": "Copied current frame to clipboard",
+    "inspectorBtn": "Inspector",
+    "clearLoop": "Clear range",
+    "mute": "Mute",
+    "unmute": "Unmute",
+    "tabs": "Inspector panels",
+    "tabInspector": "Nodes",
+    "tabCode": "Code",
+    "tabActivity": "Activity",
+    "outlinePlaceholder": "Filter scene nodes or ID…",
+    "emptyOutline": "No inspectable outline nodes on this frame",
+    "clearSelection": "Clear",
+    "activityHeading": "Render & diagnostic logs",
+    "emptyActivity": "No render diagnostics or activity yet"
+  },
+  "left": {
+    "filterPlaceholder": "Filter scenes, scripts, or assets…",
+    "scenes": "Scenes & scripts",
+    "manifest": "Manifest",
+    "audio": "Audio tracks",
+    "assets": "Assets",
+    "newScene": "New scene",
+    "emptyFiles": "No .js or .json scene files in this folder yet",
+    "noMatches": "No matching files"
+  },
+  "timeline": {
+    "play": "Play",
+    "pause": "Pause",
+    "replay": "Replay",
+    "stepBack": "Previous frame",
+    "stepForward": "Next frame",
+    "loop": "Loop",
+    "zoomIn": "Zoom in timeline",
+    "zoomOut": "Zoom out timeline",
+    "sceneTrack": "Scenes",
+    "audioTrack": "Audio",
+    "noAudio": "Place .wav / .mp3 files in the project folder to list audio tracks"
+  },
+  "inspector": {
+    "editorTitle": "Scene source",
+    "nodes": "{n} nodes",
+    "invalid": "Scene error",
+    "saveHint": "⌘S to save to disk",
+    "savedToast": "Saved {path}",
+    "exportedToast": "Exported frame to {path}",
+    "exportedMp4Toast": "Exported MP4 ({frames} frames) to {path}",
+    "initedToast": "Created project {name}"
+  }
+}

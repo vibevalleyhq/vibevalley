@@ -10,13 +10,12 @@ import { Banner, Empty, Toggle } from "../../design/layout";
 import { Tag } from "../../design/Tag";
 import { reasonOf } from "../../infra/api";
 import { wallClockText } from "../../infra/base/format";
-import { defineEndpointQuery, ready, useEndpointMutation, useQuery } from "../../infra/query";
+import { ready, useEndpointMutation, useQuery, debugTimelineListQuery } from "../../infra/query";
 import { formatJson, isSlowEvent, laneLabel, laneTone, slowBadgeTone, TIMELINE_LANES, type TimelineJumpFocus, type TimelineLaneFilter } from "./format";
 import { JsonPreview } from "./shared";
 
 const TIMELINE_LIMIT = 60;
 const TIMELINE_JUMP_LIMIT = 200;
-const timelineListQuery = defineEndpointQuery("debug.timeline.list", { gcTime: 0 });
 
 export function TimelineTab(props: {
   fallbackEvents: () => readonly DebugTimelineEvent[];
@@ -60,7 +59,7 @@ export function TimelineTab(props: {
   const timelineQuery = useQuery(
     () => {
       const current = lane();
-      return timelineListQuery({
+      return debugTimelineListQuery({
         ...(current !== "all" ? { lane: current } : {}),
         limit: limit(),
       });

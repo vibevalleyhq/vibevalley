@@ -72,44 +72,54 @@ pub fn public_https(url: &url::Url) -> bool {
         && host_ok
 }
 
+/// Errors raised by SSRF URL/DNS validation and pinned outbound client construction.
+#[derive(Debug, thiserror::Error)]
+pub enum SsrfError {
+    #[error("invalid redirect location: {0}")]
+    InvalidRedirect(#[source] url::ParseError),
+    #[error("redirect target rejected by SSRF guard: {0}")]
+    RejectedTarget(url::Url),
+    #[error("Public IPv4 resolution required")]
+    PublicIpv4Required,
+    #[error("pinned client build failed: {0}")]
+    ClientInit(#[source] reqwest::Error),
+}
+
 /// Resolves a redirect `location` against `current` and validates that the target
 /// still satisfies [`public_https`] (blocking scheme downgrades, private IPs, and credentials).
-pub fn validate_public_redirect(current: &url::Url, location: &str) -> Result<url::Url, String> {
-    let target = current.join(location.trim()).map_err(|e| format!("invalid redirect location: {e}"))?;
+pub fn validate_public_redirect(current: &url::Url, location: &str) -> Result<url::Url, SsrfError> {
+    let target = current.join(location.trim()).map_err(SsrfError::InvalidRedirect)?;
     if !public_https(&target) {
-        return Err(format!("redirect target rejected by SSRF guard: {target}"));
+        return Err(SsrfError::RejectedTarget(target));
     }
     Ok(target)
 }
 
 /// Validates that a DNS resolution set is non-empty and contains only globally routable IPv4 addresses.
-pub fn validate_resolved_addrs(addrs: &[SocketAddr]) -> Result<(), String> {
+pub fn validate_resolved_addrs(addrs: &[SocketAddr]) -> Result<(), SsrfError> {
     if addrs.is_empty() || addrs.iter().any(|a| !matches!(a.ip(), IpAddr::V4(ip) if !is_forbidden_ip(IpAddr::V4(ip)))) {
-        return Err("Public IPv4 resolution required".to_string());
+        return Err(SsrfError::PublicIpv4Required);
     }
     Ok(())
 }
 
 /// Resolves `host:443` and rejects any response that is empty or includes a non-public IP address.
-pub async fn resolve_public_v4(host: &str) -> Result<Vec<SocketAddr>, String> {
-    let addrs: Vec<SocketAddr> = tokio::net::lookup_host((host, 443))
-        .await
-        .map_err(|_| "Public IPv4 resolution required".to_string())?
-        .collect();
+pub async fn resolve_public_v4(host: &str) -> Result<Vec<SocketAddr>, SsrfError> {
+    let addrs: Vec<SocketAddr> = tokio::net::lookup_host((host, 443)).await.map_err(|_| SsrfError::PublicIpv4Required)?.collect();
     validate_resolved_addrs(&addrs)?;
     Ok(addrs)
 }
 
 /// Builds a `reqwest::Client` pinned to `addrs` with proxies and automatic redirects disabled.
 #[allow(clippy::disallowed_methods, reason = "v DNS-pinned outbound client")]
-pub fn pinned_public_client(host: &str, addrs: &[SocketAddr]) -> Result<reqwest::Client, String> {
+pub fn pinned_public_client(host: &str, addrs: &[SocketAddr]) -> Result<reqwest::Client, SsrfError> {
     install_tls();
     reqwest::Client::builder()
         .no_proxy()
         .redirect(reqwest::redirect::Policy::none())
         .resolve_to_addrs(host, addrs)
         .build()
-        .map_err(|e| e.to_string())
+        .map_err(SsrfError::ClientInit)
 }
 
 /// Bound-DNS public HTTPS fetcher: resolves the host to public IPv4 addresses
@@ -173,8 +183,8 @@ impl PublicDownload {
             let addrs = tokio::time::timeout(timeout, resolve_public_v4(&host))
                 .await
                 .map_err(|_| PublicDownloadError::Timeout)?
-                .map_err(PublicDownloadError::Dns)?;
-            let client = pinned_public_client(&host, &addrs).map_err(PublicDownloadError::Network)?;
+                .map_err(|e| PublicDownloadError::Dns(e.to_string()))?;
+            let client = pinned_public_client(&host, &addrs).map_err(|e| PublicDownloadError::Network(e.to_string()))?;
             let mut response = client.get(url.clone()).timeout(timeout).send().await.map_err(|e| {
                 if e.is_timeout() {
                     PublicDownloadError::Timeout
@@ -233,7 +243,7 @@ impl PublicDownload {
             tokio::time::timeout(timeout, resolve_public_v4(&host))
                 .await
                 .map_err(|_| FetchError::Timeout)?
-                .map_err(FetchError::Network)
+                .map_err(|e| FetchError::Network(e.to_string()))
         };
         let addrs = match &cancel {
             Some(token) => tokio::select! {
@@ -243,7 +253,7 @@ impl PublicDownload {
             },
             None => resolve.await?,
         };
-        let client = pinned_public_client(&host, &addrs).map_err(FetchError::Network)?;
+        let client = pinned_public_client(&host, &addrs).map_err(|e| FetchError::Network(e.to_string()))?;
         execute_request(client, r, cancel).await
     }
 }

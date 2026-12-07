@@ -115,17 +115,28 @@ fn board_file_to_doc(file: BoardFile, title: &str, seq: i64, normalize_z: bool) 
     doc
 }
 
+/// Errors raised while strictly parsing or encoding `structure/board.json`.
+#[derive(Debug, thiserror::Error)]
+pub enum BoardCodecError {
+    #[error("invalid board JSON: {0}")]
+    InvalidJson(#[source] serde_json::Error),
+    #[error("board JSON root must be an object")]
+    RootNotObject,
+    #[error("serialize board JSON: {0}")]
+    Serialize(#[source] serde_json::Error),
+}
+
 /// Strictly parses `structure/board.json` into a typed [`BoardDoc`].
-pub fn parse_board_json(raw: &str) -> Result<BoardDoc, String> {
+pub fn parse_board_json(raw: &str) -> Result<BoardDoc, BoardCodecError> {
     let trimmed = raw.trim();
     if trimmed.is_empty() {
         return Ok(BoardDoc::default());
     }
-    let val: Value = serde_json::from_str(trimmed).map_err(|e| format!("invalid board JSON: {e}"))?;
+    let val: Value = serde_json::from_str(trimmed).map_err(BoardCodecError::InvalidJson)?;
     if !val.is_object() {
-        return Err("board JSON root must be an object".to_owned());
+        return Err(BoardCodecError::RootNotObject);
     }
-    let file: BoardFile = serde_json::from_value(val).map_err(|e| format!("invalid board JSON: {e}"))?;
+    let file: BoardFile = serde_json::from_value(val).map_err(BoardCodecError::InvalidJson)?;
     Ok(board_file_to_doc(file, "", 0, false))
 }
 
@@ -141,7 +152,7 @@ pub fn decode_board_json(raw: &str, title: &str, seq: i64) -> BoardDoc {
 }
 
 /// Serializes a typed [`BoardDoc`] to canonical `structure/board.json` (with trailing newline).
-pub fn encode_board_json(doc: &BoardDoc) -> Result<String, String> {
+pub fn encode_board_json(doc: &BoardDoc) -> Result<String, BoardCodecError> {
     let mut root: Map<String, Value> = doc.extra.0.iter().map(|(k, v)| (k.clone(), v.clone())).collect();
     root.insert("version".to_owned(), json!(doc.version));
     root.insert("grid".to_owned(), json!(grid_style_str(doc.meta.grid)));
@@ -164,7 +175,7 @@ pub fn encode_board_json(doc: &BoardDoc) -> Result<String, String> {
         elements_map.insert(el.id.0.clone(), compact_json(encode_element_value(el)));
     }
     root.insert("elements".to_owned(), Value::Object(elements_map));
-    let mut out = serde_json::to_string_pretty(&Value::Object(root)).map_err(|e| format!("serialize board JSON: {e}"))?;
+    let mut out = serde_json::to_string_pretty(&Value::Object(root)).map_err(BoardCodecError::Serialize)?;
     out.push('\n');
     Ok(out)
 }

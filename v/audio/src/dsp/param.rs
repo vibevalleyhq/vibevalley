@@ -215,48 +215,52 @@ impl AudioParam {
         }
     }
 
+    fn lock(&self) -> std::sync::MutexGuard<'_, AudioParamInner> {
+        self.inner.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
     pub fn default_value(&self) -> f64 {
-        self.inner.lock().unwrap().default_value
+        self.lock().default_value
     }
 
     pub fn set_value(&self, v: f64) {
-        self.inner.lock().unwrap().set_value(v);
+        self.lock().set_value(v);
     }
 
     pub fn set_value_at_time(&self, value: f64, time: f64) {
-        self.inner.lock().unwrap().set_value_at_time(value, time);
+        self.lock().set_value_at_time(value, time);
     }
 
     pub fn linear_ramp_to_value_at_time(&self, value: f64, end_time: f64) {
-        self.inner.lock().unwrap().linear_ramp_to_value_at_time(value, end_time);
+        self.lock().linear_ramp_to_value_at_time(value, end_time);
     }
 
     pub fn exponential_ramp_to_value_at_time(&self, value: f64, end_time: f64) {
-        self.inner.lock().unwrap().exponential_ramp_to_value_at_time(value, end_time);
+        self.lock().exponential_ramp_to_value_at_time(value, end_time);
     }
 
     pub fn set_target_at_time(&self, target: f64, start_time: f64, time_constant: f64) {
-        self.inner.lock().unwrap().set_target_at_time(target, start_time, time_constant);
+        self.lock().set_target_at_time(target, start_time, time_constant);
     }
 
     pub fn computed_value(&self, at: f64) -> f64 {
-        self.inner.lock().unwrap().computed_value(at)
+        self.lock().computed_value(at)
     }
 
     pub fn is_constant(&self) -> bool {
-        self.inner.lock().unwrap().is_constant()
+        self.lock().is_constant()
     }
 
     pub fn set_has_modulators(&self, has: bool) {
-        self.inner.lock().unwrap().has_modulators = has;
+        self.lock().has_modulators = has;
     }
 
     pub fn render(&self, t0: f64, sample_rate: f64, out: &mut [f32]) {
-        self.inner.lock().unwrap().render(t0, sample_rate, out);
+        self.lock().render(t0, sample_rate, out);
     }
 
     pub fn make_evaluator(&self, max_quantum: usize) -> ParamEvaluator {
-        let g = self.inner.lock().unwrap();
+        let g = self.lock();
         let mod_buf = if g.has_modulators { vec![0.0f32; max_quantum] } else { Vec::new() };
         ParamEvaluator::from_inner(&g, mod_buf)
     }

@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
-# Syncs lean Papertrails outputs from vibevalley-assets/dist/{brand,icons,engines,site,avatars,diorama}
+# Syncs lean brand/icon/engine/site/avatar outputs from vibevalley-assets/dist/
 # into vibevalley/assets/ and regenerates macOS app branding in apps/mac/resources/.
+# Pixel diorama & launch splash art are rendered procedurally by v-pixel (no binary bundles).
 # Raw art, generators, and scratch renders stay strictly in vibevalley-assets.
 set -euo pipefail
 
@@ -17,13 +18,11 @@ assets_repo="$(cd "$assets_repo" && pwd)"
 
 build=0
 with_avatars=0
-with_diorama=0
 for arg in "$@"; do
   case "$arg" in
     --build) build=1 ;;
     --with-avatars) with_avatars=1 ;;
-    --with-diorama) with_diorama=1 ;;
-    --all) build=1; with_avatars=1; with_diorama=1 ;;
+    --all) build=1; with_avatars=1 ;;
     *)
       echo "Unknown argument: $arg" >&2
       exit 1
@@ -33,11 +32,7 @@ done
 
 if [ "$build" -eq 1 ]; then
   echo "==> Running pack_all.sh in $assets_repo..."
-  if [ "$with_diorama" -eq 1 ]; then
-    bash "$assets_repo/scripts/pack_all.sh" --all
-  else
-    bash "$assets_repo/scripts/pack_all.sh"
-  fi
+  bash "$assets_repo/scripts/pack_all.sh"
 fi
 
 sync_clean_dir() {
@@ -57,10 +52,10 @@ sync_clean_dir() {
   echo "Synced $count files ($size) into $label"
 }
 
-# Sync brand outputs (excluding 1024px raw master app-icon.png which goes into apps/mac/resources via mac-branding.ts)
+# Sync tray brand outputs (opening splash is procedural pixel art; app-icon goes via mac-branding.ts)
 if [ -d "$assets_repo/dist/brand" ]; then
   mkdir -p "$root/assets/brand"
-  for f in "$assets_repo/dist/brand"/opening-*.webp "$assets_repo/dist/brand"/tray-*.png; do
+  for f in "$assets_repo/dist/brand"/tray-*.png; do
     [ -f "$f" ] || continue
     cp "$f" "$root/assets/brand/$(basename "$f")"
   done
@@ -76,10 +71,6 @@ sync_clean_dir "$assets_repo/dist/site" "$root/assets/site" "assets/site/"
 
 if [ "$with_avatars" -eq 1 ] && [ -d "$assets_repo/dist/avatars" ]; then
   sync_clean_dir "$assets_repo/dist/avatars" "$root/assets/avatars" "assets/avatars/"
-fi
-
-if [ "$with_diorama" -eq 1 ] && [ -x "$here/diorama.sh" ]; then
-  VIBEVALLEY_ASSETS_REPO="$assets_repo" bash "$here/diorama.sh"
 fi
 
 # Regenerate macOS 4-channel app icons, .icns bundles and favicons (the DMG background is a hand-made static file)

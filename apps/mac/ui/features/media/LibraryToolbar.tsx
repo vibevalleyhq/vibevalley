@@ -1,7 +1,8 @@
-import { Text, View, windowSize } from "nsh";
+import { Text, View } from "nsh";
 
 import { t } from "@vibevalley/i18n";
 import { type LibraryFileKind, LibraryFileKindValues, type LibrarySort, NOTE_TYPES } from "@vibevalley/protocol";
+import type { ThemeTone } from "@vibevalley/ui/components";
 
 import { Button } from "../../design/Button";
 import { Select } from "../../design/Field";
@@ -11,6 +12,7 @@ import type { IconName } from "../../design/icons";
 import { Popover } from "../../design/Popover";
 import { Segmented } from "../../design/Segmented";
 import { CountPill } from "../../design/Tag";
+import { useViewport } from "../../infra/base/viewport";
 import { type ContentBucket, type ContentHubCounts, contentSidebarOpen, countForBucket, openContentSearch } from "../../infra/state/contentNav";
 import { setLibraryTile } from "../../infra/state/prefs";
 import { noteIcon, noteTypeLabel } from "../note";
@@ -25,7 +27,7 @@ interface FilterOption {
 function FilterChip(props: {
   readonly testID: string;
   readonly icon?: IconName | undefined;
-  readonly iconTone?: string | undefined;
+  readonly iconTone?: ThemeTone | undefined;
   readonly label: string;
   readonly count: number;
   readonly active: boolean;
@@ -70,6 +72,7 @@ export function LibraryToolbar(props: {
   readonly onCategory: (next: ContentCategoryFilter) => void;
   readonly onSort: (next: LibrarySort) => void;
 }) {
+  const vp = useViewport();
   return (
     <View class="shrink-0 bg-page">
       <View
@@ -102,7 +105,7 @@ export function LibraryToolbar(props: {
                 align="start"
                 offset={6}
                 popupClass="w-72 gap-2.5 rounded-lg border border-line bg-elevated p-3 shadow-float"
-                popupStyle={{ maxWidth: Math.max(240, windowSize().width - 24) }}
+                popupStyle={{ maxWidth: Math.max(240, vp().width - 24) }}
                 trigger={
                   <View
                     testID="library-filter-popover"

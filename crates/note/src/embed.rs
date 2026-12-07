@@ -3,7 +3,25 @@
 use std::sync::LazyLock;
 
 use regex::Regex;
+use v_core::core::fault::{ErrorClass, Reportable};
 use vibevalley_protocol::{EmbedKind, EmbedMeta};
+
+/// Error returned when parsing or validating an embed URL.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+pub enum EmbedUrlError {
+    #[error("invalid embed url: {0}")]
+    InvalidUrl(#[from] url::ParseError),
+    #[error("embed url must use http or https")]
+    UnsupportedScheme,
+    #[error("embed url must include a host")]
+    MissingHost,
+}
+
+impl Reportable for EmbedUrlError {
+    fn error_class(&self) -> ErrorClass {
+        ErrorClass::InvalidInput
+    }
+}
 
 static META_TAG: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?is)<meta\s+[^>]*>").expect("meta tag regex"));
 static LINK_TAG: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?is)<link\s+[^>]*>").expect("link tag regex"));
@@ -71,16 +89,16 @@ fn path_segs(parsed: &url::Url) -> Vec<&str> {
 }
 
 /// Parses a URL string and returns normalized offline metadata (`YouTube`, `Bilibili`, `Twitter`, `GitHub`, `Figma`, or `Web`).
-pub fn parse_embed_url(raw_url: &str) -> Result<EmbedMeta, String> {
-    let parsed = url::Url::parse(raw_url.trim()).map_err(|e| format!("invalid embed url: {e}"))?;
+pub fn parse_embed_url(raw_url: &str) -> Result<EmbedMeta, EmbedUrlError> {
+    let parsed = url::Url::parse(raw_url.trim())?;
     if !matches!(parsed.scheme(), "http" | "https") {
-        return Err("embed url must use http or https".to_owned());
+        return Err(EmbedUrlError::UnsupportedScheme);
     }
     let host = parsed
         .host_str()
         .map(str::to_ascii_lowercase)
         .filter(|h| !h.is_empty())
-        .ok_or_else(|| "embed url must include a host".to_owned())?;
+        .ok_or(EmbedUrlError::MissingHost)?;
 
     if host_matches(&host, &["youtu.be", "youtube.com", "youtube-nocookie.com"]) {
         return Ok(parse_youtube(&parsed, &host));

@@ -30,57 +30,7 @@ const OPAQUE_ALPHA: f32 = 0.98;
 const CORNER_INSET: f32 = 0.3;
 
 /// An axis-aligned rectangle in canvas view points.
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub struct ScreenRect {
-    pub x: f32,
-    pub y: f32,
-    pub w: f32,
-    pub h: f32,
-}
-
-impl ScreenRect {
-    pub const fn new(x: f32, y: f32, w: f32, h: f32) -> Self {
-        Self { x, y, w, h }
-    }
-
-    pub fn right(&self) -> f32 {
-        self.x + self.w
-    }
-
-    pub fn bottom(&self) -> f32 {
-        self.y + self.h
-    }
-
-    pub fn intersects(&self, other: &ScreenRect) -> bool {
-        self.x < other.right() && other.x < self.right() && self.y < other.bottom() && other.y < self.bottom()
-    }
-
-    pub fn inflate(&self, dx: f32, dy: f32) -> ScreenRect {
-        ScreenRect::new(self.x - dx, self.y - dy, self.w + dx * 2.0, self.h + dy * 2.0)
-    }
-
-    /// Pushes the parts of `self` outside `cut`: at most four disjoint rectangles.
-    fn minus(&self, cut: &ScreenRect, out: &mut Vec<ScreenRect>) {
-        if !self.intersects(cut) {
-            out.push(*self);
-            return;
-        }
-        let top = self.y.max(cut.y);
-        let bottom = self.bottom().min(cut.bottom());
-        if cut.y > self.y {
-            out.push(ScreenRect::new(self.x, self.y, self.w, cut.y - self.y));
-        }
-        if cut.bottom() < self.bottom() {
-            out.push(ScreenRect::new(self.x, cut.bottom(), self.w, self.bottom() - cut.bottom()));
-        }
-        if cut.x > self.x {
-            out.push(ScreenRect::new(self.x, top, cut.x - self.x, bottom - top));
-        }
-        if cut.right() < self.right() {
-            out.push(ScreenRect::new(cut.right(), top, self.right() - cut.right(), bottom - top));
-        }
-    }
-}
+pub type ScreenRect = v_geom::Rect2<f32>;
 
 /// The parts of `bounds` no rectangle of `covers` hides, as disjoint rectangles.
 pub fn visible_pieces(bounds: ScreenRect, covers: &[ScreenRect]) -> Vec<ScreenRect> {

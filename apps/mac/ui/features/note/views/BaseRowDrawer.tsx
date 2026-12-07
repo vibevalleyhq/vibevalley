@@ -11,6 +11,7 @@ import { Icon } from "../../../design/Icon";
 import { IconButton } from "../../../design/IconButton";
 import { MoreMenu, type MoreItem } from "../../../design/MoreMenu";
 import { verb } from "../../../design/verbs";
+import { encodeJsonFile } from "../../../infra/base/json";
 import { mutateEndpoint, ready, resourceTag, useQuery, useQueryClient } from "../../../infra/query";
 import { VdpAnchor } from "../../../infra/vdpProbe";
 import { BlockDocView } from "../BlockDocView";
@@ -106,7 +107,7 @@ export function BaseRowDrawer(props: BaseRowDrawerProps) {
       "note.file.write",
       {
         id: pageId,
-        files: [{ path: "structure/doc.json", content: `${JSON.stringify(doc, null, 2)}\n`, mime: "application/json" }],
+        files: [{ path: "structure/doc.json", content: encodeJsonFile(doc), mime: "application/json" }],
         summary: `Update ${pageId}`,
       },
       { awaitInvalidation: false },

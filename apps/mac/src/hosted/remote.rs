@@ -24,7 +24,7 @@ use vibevalley_protocol::{BizCode, Envelope, LiveEvent, SliceKind};
 use vibevalley_server::gateway::api::{BoxFuture, CallerContext, Server, refusal};
 use vibevalley_server::{SliceFeed, SliceSubscription};
 
-use crate::hosted::connection::{REMOTE_CLIENT_HEADER, Secret, build_http_client, normalize_url};
+use crate::hosted::connection::{ConnectionError, REMOTE_CLIENT_HEADER, Secret, build_http_client, normalize_url};
 use crate::hosted::hub::{SliceMap, empty_slice_feeds};
 
 const SSE_MIN_BACKOFF: Duration = Duration::from_millis(500);
@@ -332,18 +332,23 @@ impl RemoteSlice {
                     if !feed.has_watchers() {
                         return SseStep::Stop;
                     }
-                    // The pages trust the bridge, so another Mac's frame is decoded by its slice type before it is published.
-                    match serde_json::from_str::<Value>(&msg.data)
-                        .map_err(|e| e.to_string())
-                        .and_then(|val| vibevalley_protocol::relay::check_slice(kind, &val).map(|()| val))
-                    {
-                        Ok(val) => {
-                            let seq = parse_sse_seq(&msg, val.get("seq").and_then(Value::as_i64).unwrap_or(0));
+                    // Single-pass direct typed validation without building an intermediate `serde_json::Value`.
+                    let validated_seq: Result<i64, serde_json::Error> = match kind {
+                        SliceKind::Board => serde_json::from_str::<vibevalley_protocol::BoardSlice>(&msg.data).map(|s| s.seq),
+                        SliceKind::Sessions => serde_json::from_str::<vibevalley_protocol::SessionsSlice>(&msg.data).map(|s| s.seq),
+                        SliceKind::Collab => serde_json::from_str::<vibevalley_protocol::CollabSlice>(&msg.data).map(|s| s.seq),
+                        SliceKind::Inbox => serde_json::from_str::<vibevalley_protocol::InboxSlice>(&msg.data).map(|s| s.seq),
+                        SliceKind::Ops => serde_json::from_str::<vibevalley_protocol::OpsSlice>(&msg.data).map(|s| s.seq),
+                        SliceKind::Farm => serde_json::from_str::<vibevalley_protocol::FarmFrame>(&msg.data).map(|s| s.seq),
+                    };
+                    match validated_seq {
+                        Ok(body_seq) => {
+                            let seq = parse_sse_seq(&msg, body_seq);
                             feed.publish(seq, msg.data);
                             if feed.has_watchers() { SseStep::ContinueWithSeq(seq) } else { SseStep::Stop }
                         }
                         Err(err) => {
-                            tracing::warn!("remote slice {} decode failed: {err}", kind.as_str());
+                            tracing::warn!(slice = kind.as_str(), error = %err, "remote slice decode failed");
                             if feed.has_watchers() { SseStep::Continue } else { SseStep::Stop }
                         }
                     }
@@ -379,7 +384,7 @@ impl fmt::Debug for RemoteServer {
 }
 
 impl RemoteServer {
-    pub fn new(base_url: String, token: Secret, label: Option<String>) -> Result<Self, String> {
+    pub fn new(base_url: String, token: Secret, label: Option<String>) -> Result<Self, ConnectionError> {
         let base_url = normalize_url(&base_url)?;
         let client = build_http_client(&base_url, None)?;
         let (live_tx, _) = broadcast::channel(LIVE_BROADCAST_CAP);
@@ -397,10 +402,13 @@ impl RemoteServer {
         })
     }
 
-    async fn call_http(&self, op: &str, payload: Value) -> Envelope {
+    async fn call_http(&self, op: &str, payload: Value, trace_id: &str) -> Envelope {
         let url = op_url(&self.base_url, op);
         let body = if payload.is_null() { Value::Object(Default::default()) } else { payload };
-        let req = attach_headers(self.client.post(&url).timeout(CALL_TIMEOUT).json(&body), &self.token);
+        let mut req = attach_headers(self.client.post(&url).timeout(CALL_TIMEOUT).json(&body), &self.token);
+        if vibevalley_protocol::is_valid_trace_id(trace_id) {
+            req = req.header("x-trace-id", trace_id);
+        }
         let response = match req.send().await {
             Ok(res) => res,
             Err(err) => return refusal(BizCode::ServiceUnavailable, format!("remote control plane unreachable: {err}")),
@@ -440,7 +448,7 @@ impl RemoteServer {
     }
 
     #[allow(clippy::result_large_err, reason = "Server::subscribe's contract returns the refusal envelope itself")]
-    async fn subscribe_http(&self, name: &str, payload: Value) -> Result<(u64, tokio::sync::mpsc::Receiver<Value>), Envelope> {
+    async fn subscribe_http(&self, name: &str, payload: Value, trace_id: &str) -> Result<(u64, tokio::sync::mpsc::Receiver<Value>), Envelope> {
         let sub_id = self.next_sub_id.fetch_add(1, Ordering::Relaxed);
         let payload_json = serde_json::to_string(&if payload.is_null() { Value::Object(Default::default()) } else { payload }).unwrap_or_else(|_| "{}".into());
 
@@ -448,7 +456,10 @@ impl RemoteServer {
             .map_err(|e| refusal(BizCode::InvalidInput, format!("invalid subscription URL: {e}")))?;
         url.query_pairs_mut().append_pair("payload", &payload_json);
 
-        let req = attach_headers(self.client.get(url.as_str()).header("accept", "text/event-stream"), &self.token);
+        let mut req = attach_headers(self.client.get(url.as_str()).header("accept", "text/event-stream"), &self.token);
+        if vibevalley_protocol::is_valid_trace_id(trace_id) {
+            req = req.header("x-trace-id", trace_id);
+        }
         let response = req
             .send()
             .await
@@ -493,8 +504,8 @@ impl RemoteServer {
 
 // kit::http needs a Tokio reactor and the GPUI executors poll these futures, so every HTTP-bound entry runs on the shared runtime.
 impl Server for RemoteServer {
-    fn call_with_raw(self: Arc<Self>, _ctx: CallerContext, op: String, payload: Value) -> BoxFuture<'static, Envelope> {
-        Box::pin(v_core::rt::on_runtime(async move { self.call_http(&op, payload).await }))
+    fn call_with_raw(self: Arc<Self>, ctx: CallerContext, op: String, payload: Value) -> BoxFuture<'static, Envelope> {
+        Box::pin(v_core::rt::on_runtime(async move { self.call_http(&op, payload, &ctx.trace_id).await }))
     }
 
     fn slice_snapshot_json(&self, slice: SliceKind) -> Arc<str> {
@@ -550,11 +561,11 @@ impl Server for RemoteServer {
 
     fn subscribe_with_raw(
         self: Arc<Self>,
-        _ctx: CallerContext,
+        ctx: CallerContext,
         name: String,
         payload: Value,
     ) -> BoxFuture<'static, Result<(u64, tokio::sync::mpsc::Receiver<Value>), Envelope>> {
-        Box::pin(v_core::rt::on_runtime(async move { self.subscribe_http(&name, payload).await }))
+        Box::pin(v_core::rt::on_runtime(async move { self.subscribe_http(&name, payload, &ctx.trace_id).await }))
     }
 
     fn unsubscribe(&self, id: u64) {

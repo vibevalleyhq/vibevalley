@@ -158,6 +158,20 @@ export function decodeActorRef(raw: string): ActorRef | undefined {
   return undefined;
 }
 
+const parentIdsCache = new WeakMap<readonly Issue[], ReadonlySet<string>>();
+
+function parentIdSet(allIssues: readonly Issue[]): ReadonlySet<string> {
+  const cached = parentIdsCache.get(allIssues);
+  if (cached) return cached;
+  const set = new Set<string>();
+  for (let i = 0; i < allIssues.length; i += 1) {
+    const p = allIssues[i]?.parent;
+    if (p) set.add(p);
+  }
+  parentIdsCache.set(allIssues, set);
+  return set;
+}
+
 export function hierarchyShows(mode: HierarchyMode, card: BoardCard, allIssues: readonly Issue[]): boolean {
   switch (mode) {
     case "all":
@@ -165,7 +179,7 @@ export function hierarchyShows(mode: HierarchyMode, card: BoardCard, allIssues: 
     case "top_level":
       return !card.issue.parent;
     case "parents_only":
-      return !card.issue.parent && (card.kind === "family" || allIssues.some((item) => item.parent === card.issue.id));
+      return !card.issue.parent && (card.kind === "family" || parentIdSet(allIssues).has(card.issue.id));
   }
 }
 

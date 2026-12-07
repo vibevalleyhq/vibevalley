@@ -93,6 +93,32 @@ pub fn empty_bundle(seq: i64) -> SliceBundle {
     vibevalley_core::empty_slice_bundle(seq)
 }
 
+/// Typed error returned when loading fake server fixture files (`state.json` / `responses.json`).
+#[derive(Debug, thiserror::Error)]
+pub enum FixtureError {
+    #[error("{file}: {source}")]
+    Read {
+        file: &'static str,
+        #[source]
+        source: std::io::Error,
+    },
+    #[error("{file}: {source}")]
+    Parse {
+        file: &'static str,
+        #[source]
+        source: serde_json::Error,
+    },
+}
+
+impl v_core::core::fault::Reportable for FixtureError {
+    fn error_class(&self) -> v_core::core::fault::ErrorClass {
+        match self {
+            Self::Read { .. } => v_core::core::fault::ErrorClass::Internal,
+            Self::Parse { .. } => v_core::core::fault::ErrorClass::InvalidInput,
+        }
+    }
+}
+
 impl FakeServer {
     pub fn new() -> FakeServer {
         Self::from_bundle(empty_bundle(0))
@@ -110,14 +136,17 @@ impl FakeServer {
     }
 
     /// Builds a fake server from optional `state.json` and `responses.json` contents.
-    pub fn from_fixture_strs(state_json: Option<&str>, responses_json: Option<&str>) -> Result<FakeServer, String> {
+    pub fn from_fixture_strs(state_json: Option<&str>, responses_json: Option<&str>) -> Result<FakeServer, FixtureError> {
         let bundle = match state_json {
-            Some(text) => serde_json::from_str::<SliceBundle>(text).map_err(|e| format!("state.json: {e}"))?,
+            Some(text) => serde_json::from_str::<SliceBundle>(text).map_err(|source| FixtureError::Parse { file: "state.json", source })?,
             None => empty_bundle(0),
         };
         let fake = FakeServer::from_bundle(bundle);
         if let Some(text) = responses_json {
-            let value: Value = serde_json::from_str(text).map_err(|e| format!("responses.json: {e}"))?;
+            let value: Value = serde_json::from_str(text).map_err(|source| FixtureError::Parse {
+                file: "responses.json",
+                source,
+            })?;
             if let Value::Object(map) = value {
                 fake.inner.lock().responses.extend(map);
             }
@@ -126,16 +155,21 @@ impl FakeServer {
     }
 
     /// Reads `state.json` (a [`SliceBundle`]) and `responses.json` from `dir` when present.
-    pub async fn from_dir(dir: &Path) -> Result<FakeServer, String> {
+    pub async fn from_dir(dir: &Path) -> Result<FakeServer, FixtureError> {
         let state = match tokio::fs::read_to_string(dir.join("state.json")).await {
             Ok(text) => Some(text),
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
-            Err(e) => return Err(format!("state.json: {e}")),
+            Err(source) => return Err(FixtureError::Read { file: "state.json", source }),
         };
         let responses = match tokio::fs::read_to_string(dir.join("responses.json")).await {
             Ok(text) => Some(text),
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
-            Err(e) => return Err(format!("responses.json: {e}")),
+            Err(source) => {
+                return Err(FixtureError::Read {
+                    file: "responses.json",
+                    source,
+                });
+            }
         };
         Self::from_fixture_strs(state.as_deref(), responses.as_deref())
     }

@@ -149,12 +149,12 @@ pub fn bind_keys(cx: &mut gpui::App) {
         KeyBinding::new("cmd-`", FocusNextGroup, Some("Workspace")),
         KeyBinding::new("escape", ClosePalette, Some("Palette")),
         // Terminal-only keys: outside a terminal Cmd+C/V belong to the focused view.
-        KeyBinding::new("cmd-c", crate::terminal::Copy, Some("Terminal")),
-        KeyBinding::new("cmd-v", crate::terminal::Paste, Some("Terminal")),
-        KeyBinding::new("cmd-k", crate::terminal::Clear, Some("Terminal")),
-        KeyBinding::new("shift-pageup", crate::terminal::ScrollPageUp, Some("Terminal")),
-        KeyBinding::new("shift-pagedown", crate::terminal::ScrollPageDown, Some("Terminal")),
-        KeyBinding::new("shift-end", crate::terminal::ScrollToBottom, Some("Terminal")),
+        KeyBinding::new("cmd-c", v_gpui::terminal::Copy, Some("Terminal")),
+        KeyBinding::new("cmd-v", v_gpui::terminal::Paste, Some("Terminal")),
+        KeyBinding::new("cmd-k", v_gpui::terminal::Clear, Some("Terminal")),
+        KeyBinding::new("shift-pageup", v_gpui::terminal::ScrollPageUp, Some("Terminal")),
+        KeyBinding::new("shift-pagedown", v_gpui::terminal::ScrollPageDown, Some("Terminal")),
+        KeyBinding::new("shift-end", v_gpui::terminal::ScrollToBottom, Some("Terminal")),
     ]);
     update_menus(cx);
 }

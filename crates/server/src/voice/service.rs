@@ -3,13 +3,12 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
 use tokio::sync::mpsc;
-use v_agent::ToolSpec;
 use v_core::sync::{CancellationToken, Mutex};
 use vibevalley_core::i18n::t;
 use vibevalley_media::moss::{DelegationBridge, InboundEvent, LiveError, LiveErrorCode, LiveModel, RunnerOptions, Setup, ToolCall, sender_fn};
 use vibevalley_protocol::{ApiError, ApiErrorDetail, BizCode, Millis, NoticeLevel, TRANSCRIPTION_MODELS, Validation, VoiceCall, VoiceFix, VoiceGrant};
 
-use super::moss::{self, HttpTranscriber, Realtime, Transcriber, Verdict};
+use super::moss::{self, HttpTranscriber, Realtime, Transcriber, Verdict, VoiceToolSpec};
 use crate::context::Context;
 use crate::context::api::{LiveVoiceLine, LiveVoiceOutbound};
 use crate::setting::{Account, Secret, Setting, Use};
@@ -39,8 +38,8 @@ fn unavailable(reason: impl Into<String>, settings: Option<VoiceFix>) -> ApiErro
     }
 }
 
-pub(crate) fn failed(reason: impl Into<String>) -> ApiError {
-    ApiError::new(BizCode::VoiceCallFailed, reason)
+pub(crate) fn failed(reason: impl std::fmt::Display) -> ApiError {
+    ApiError::new(BizCode::VoiceCallFailed, reason.to_string())
 }
 
 /// Dependencies for constructing pure [`Voice`].
@@ -192,6 +191,10 @@ fn new_channel(at: Millis) -> String {
 fn new_uid() -> String {
     (random_below(9_999_000) + 1000).to_string()
 }
+
+#[derive(Debug, Clone, Copy, thiserror::Error)]
+#[error("MOSS commentary unavailable or full")]
+struct CommentaryUnavailable;
 
 impl Voice {
     pub fn open(p: Parts) -> Arc<Voice> {
@@ -346,15 +349,14 @@ impl Voice {
     }
 
     /// Queues or sends one commentary piece to a specific MOSS Live session.
-    fn say_piece_on(&self, shared: &MossShared, piece: &str) -> Result<(), String> {
+    fn say_piece_on(&self, shared: &MossShared, piece: &str) -> Result<(), CommentaryUnavailable> {
         let mut phase = shared.phase.lock();
-        let full = || "MOSS commentary unavailable or full".to_string();
         if piece.encode_utf16().count() > MOSS_PIECE_MAX {
-            return Err(full());
+            return Err(CommentaryUnavailable);
         }
         match &mut *phase {
-            MossPhase::Closed => Err(full()),
-            MossPhase::Waiting { pending, .. } if pending.len() >= MOSS_PENDING_MAX => Err(full()),
+            MossPhase::Closed => Err(CommentaryUnavailable),
+            MossPhase::Waiting { pending, .. } if pending.len() >= MOSS_PENDING_MAX => Err(CommentaryUnavailable),
             MossPhase::Waiting { pending, .. } => {
                 pending.push(piece.to_string());
                 Ok(())
@@ -367,7 +369,7 @@ impl Voice {
     }
 
     /// Queues or sends one commentary piece to the MOSS Live session.
-    fn say_piece(&self, call: &Call, piece: &str) -> Result<(), String> {
+    fn say_piece(&self, call: &Call, piece: &str) -> Result<(), CommentaryUnavailable> {
         self.say_piece_on(&call.moss, piece)
     }
 
@@ -401,6 +403,12 @@ impl Voice {
             .find(|(_, c)| !c.hung_up.load(Ordering::SeqCst))
             .map(|(id, _)| id.clone());
         agent.is_some_and(|id| self.speak_on(&id, text))
+    }
+
+    /// Returns `true` while a MOSS Live session handle is active or connecting.
+    pub fn has_live_session(&self) -> bool {
+        let state = self.state.lock();
+        !state.stopped && (state.live_line || state.moss.is_some())
     }
 
     /// Pushes a hot incremental scene/selection context patch (`session.instructions.append`)
@@ -447,7 +455,7 @@ impl Voice {
     /// MOSS tool-call requests to be answered by the caller (e.g. `orchestration::voice`).
     pub fn moss_line(
         self: &Arc<Self>,
-        tool_specs: Vec<ToolSpec>,
+        tool_specs: Vec<VoiceToolSpec>,
         whiteboard: Option<(String, String)>,
     ) -> Result<(MossLine, mpsc::Receiver<MossToolRequest>), ApiError> {
         let account = self.live_account()?;
@@ -569,7 +577,7 @@ pub struct MossLine {
     voice: Arc<Voice>,
     shared: Arc<MossShared>,
     tools: Arc<Mutex<Tools>>,
-    tool_specs: Vec<ToolSpec>,
+    tool_specs: Vec<VoiceToolSpec>,
     whiteboard: Option<(String, String)>,
     tool_tx: mpsc::Sender<MossToolRequest>,
     delegation: Option<Arc<DelegationBridge>>,

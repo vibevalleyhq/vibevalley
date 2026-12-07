@@ -1,9 +1,10 @@
 //! The difference mask between a before and an after screenshot for the acceptance reviewer: both scaled to one width
 //! (the width they align on), changed pixels painted over transparency, and the share that changed.
 
+use std::fmt;
 use std::io::Cursor;
 use std::num::NonZeroUsize;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::{Mutex, OnceLock};
 
 use base64::Engine as _;
@@ -71,6 +72,44 @@ enum Source<'a> {
     Inline(&'a str),
 }
 
+#[derive(Debug)]
+enum ImageDiffError {
+    FileOpen { path: PathBuf, source: image::ImageError },
+    InvalidDataUri,
+    Base64Decode(base64::DecodeError),
+    ImageDecode(image::ImageError),
+    PngEncode(image::ImageError),
+}
+
+impl fmt::Display for ImageDiffError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::FileOpen { path, source } => write!(f, "{}: {source}", path.display()),
+            Self::InvalidDataUri => f.write_str("not a base64 data URI"),
+            Self::Base64Decode(err) => write!(f, "{err}"),
+            Self::ImageDecode(err) => write!(f, "{err}"),
+            Self::PngEncode(err) => write!(f, "{err}"),
+        }
+    }
+}
+
+impl std::error::Error for ImageDiffError {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            Self::FileOpen { source, .. } => Some(source),
+            Self::InvalidDataUri => None,
+            Self::Base64Decode(err) => Some(err),
+            Self::ImageDecode(err) | Self::PngEncode(err) => Some(err),
+        }
+    }
+}
+
+impl From<base64::DecodeError> for ImageDiffError {
+    fn from(err: base64::DecodeError) -> Self {
+        Self::Base64Decode(err)
+    }
+}
+
 impl<'a> Source<'a> {
     fn of(src: &'a str) -> Self {
         let src = src.trim();
@@ -96,13 +135,16 @@ impl<'a> Source<'a> {
         }
     }
 
-    fn decode(&self) -> Result<RgbaImage, String> {
+    fn decode(&self) -> Result<RgbaImage, ImageDiffError> {
         match self {
-            Source::File(path) => image::open(path).map(|img| img.to_rgba8()).map_err(|e| format!("{}: {e}", path.display())),
+            Source::File(path) => image::open(path).map(|img| img.to_rgba8()).map_err(|source| ImageDiffError::FileOpen {
+                path: path.to_path_buf(),
+                source,
+            }),
             Source::Inline(raw) => {
-                let payload = raw.split_once(";base64,").map(|(_, b)| b).ok_or_else(|| "not a base64 data URI".to_owned())?;
-                let bytes = BASE64.decode(payload.trim()).map_err(|e| e.to_string())?;
-                image::load_from_memory(&bytes).map(|img| img.to_rgba8()).map_err(|e| e.to_string())
+                let payload = raw.split_once(";base64,").map(|(_, b)| b).ok_or(ImageDiffError::InvalidDataUri)?;
+                let bytes = BASE64.decode(payload.trim())?;
+                image::load_from_memory(&bytes).map(|img| img.to_rgba8()).map_err(ImageDiffError::ImageDecode)
             }
         }
     }
@@ -118,18 +160,18 @@ pub fn clear_image_diff_cache() {
     cache().lock().unwrap_or_else(|p| p.into_inner()).clear();
 }
 
-fn failed(error: String) -> VvImageDiffMask {
+fn failed(error: ImageDiffError) -> VvImageDiffMask {
     VvImageDiffMask {
         ok: false,
-        error: Some(SharedString::from(error)),
+        error: Some(SharedString::from(error.to_string())),
         ..Default::default()
     }
 }
 
 /// Encodes a raster RGBA pixel-difference mask as a PNG data URL for `VvRichExport::image_diff_mask`.
-fn export_mask_png_data_url(mask: &RgbaImage) -> Result<SharedString, String> {
+fn export_mask_png_data_url(mask: &RgbaImage) -> Result<SharedString, ImageDiffError> {
     let mut png = Vec::new();
-    mask.write_to(&mut Cursor::new(&mut png), ImageFormat::Png).map_err(|e| e.to_string())?;
+    mask.write_to(&mut Cursor::new(&mut png), ImageFormat::Png).map_err(ImageDiffError::PngEncode)?;
     Ok(SharedString::from(format!("data:image/png;base64,{}", BASE64.encode(&png))))
 }
 

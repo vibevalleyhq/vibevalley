@@ -2,7 +2,7 @@ import { cleanup, computed, effect, Image, Picker, signal, Text, untracked, View
 
 import { t } from "@vibevalley/i18n";
 import type { Attachment } from "@vibevalley/protocol";
-import { createActionCore } from "@vibevalley/protocol/ui";
+import { createActionCore } from "@vibevalley/ui";
 
 import { Button } from "../Button";
 import { formatCompareBlock, type CompareAnnotation, type CompareAnnotationSide, type CompareAnnotationTone, type CompareSpec } from "../compareModel";

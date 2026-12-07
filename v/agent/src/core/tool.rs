@@ -1,11 +1,135 @@
+use std::path::Path;
 use std::sync::Arc;
 
 use serde_json::Value;
+use v_core::core::fault::{ErrorClass, Reportable};
 
 use crate::ai::CancelToken;
 use crate::ai::types::ToolSpec;
 use crate::durable::{Scheduler, Store};
 use v_oar::BoxFuture;
+
+#[derive(Debug, thiserror::Error)]
+pub enum ToolError {
+    #[error("aborted by the user")]
+    Cancelled,
+    #[error("{0}")]
+    InvalidInput(String),
+    #[error("{0}")]
+    NotFound(String),
+    #[error("{0}")]
+    PermissionDenied(String),
+    #[error("{0}")]
+    Execution(String),
+    #[error(transparent)]
+    Io(#[from] std::io::Error),
+    #[error("{path}: {source}")]
+    PathIo {
+        path: String,
+        #[source]
+        source: std::io::Error,
+    },
+    #[error("workspace root error: {0}")]
+    WorkspaceRoot(#[source] v_core::fs::RootedPathError),
+    #[error("path '{path}' rejected: {source}")]
+    PathRejected {
+        path: String,
+        #[source]
+        source: v_core::fs::RootedPathError,
+    },
+    #[error(transparent)]
+    Json(#[from] serde_json::Error),
+    #[error("{context}: {source}")]
+    JsonContext {
+        context: &'static str,
+        #[source]
+        source: serde_json::Error,
+    },
+    #[error(transparent)]
+    Http(#[from] v_net::http::HttpError),
+    #[error("{context}: {source}")]
+    HttpContext {
+        context: &'static str,
+        #[source]
+        source: v_net::http::HttpError,
+    },
+    #[error("fetch failed: {0}")]
+    Download(#[from] v_net::net::outbound::PublicDownloadError),
+    #[error("invalid regex: {0}")]
+    Regex(#[from] regex::Error),
+    #[error("{context}: {source}")]
+    Glob {
+        context: &'static str,
+        #[source]
+        source: globset::Error,
+    },
+    #[error("invalid URL: {0}")]
+    Url(#[from] url::ParseError),
+    #[error(transparent)]
+    Durable(#[from] crate::durable::Error),
+    #[error(transparent)]
+    Oar(#[from] v_oar::AgentError),
+    #[error("failed to steer OAR session: {0}")]
+    OarSteer(#[source] v_oar::AgentError),
+}
+
+impl ToolError {
+    pub fn invalid_input(msg: impl Into<String>) -> Self {
+        Self::InvalidInput(msg.into())
+    }
+
+    pub fn not_found(msg: impl Into<String>) -> Self {
+        Self::NotFound(msg.into())
+    }
+
+    pub fn permission_denied(msg: impl Into<String>) -> Self {
+        Self::PermissionDenied(msg.into())
+    }
+
+    pub fn execution(msg: impl Into<String>) -> Self {
+        Self::Execution(msg.into())
+    }
+
+    pub fn path_io(path: impl AsRef<Path>, source: std::io::Error) -> Self {
+        Self::PathIo {
+            path: path.as_ref().display().to_string(),
+            source,
+        }
+    }
+
+    pub fn is_cancelled(&self) -> bool {
+        matches!(self, Self::Cancelled | Self::Http(v_net::http::HttpError::Cancelled))
+    }
+
+    pub(crate) fn from_http(context: &'static str, err: v_net::http::HttpError) -> Self {
+        if matches!(err, v_net::http::HttpError::Cancelled) {
+            Self::Cancelled
+        } else {
+            Self::HttpContext { context, source: err }
+        }
+    }
+}
+
+impl Reportable for ToolError {
+    fn error_class(&self) -> ErrorClass {
+        match self {
+            Self::Cancelled => ErrorClass::Unavailable,
+            Self::InvalidInput(_)
+            | Self::Json(_)
+            | Self::JsonContext { .. }
+            | Self::Regex(_)
+            | Self::Glob { .. }
+            | Self::Url(_)
+            | Self::PathRejected { .. } => ErrorClass::InvalidInput,
+            Self::NotFound(_) => ErrorClass::NotFound,
+            Self::PermissionDenied(_) => ErrorClass::Forbidden,
+            Self::Http(err) | Self::HttpContext { source: err, .. } => err.error_class(),
+            Self::Download(err) => err.error_class(),
+            Self::Io(err) | Self::PathIo { source: err, .. } => ErrorClass::from_io_kind(err.kind()),
+            Self::WorkspaceRoot(_) | Self::Durable(_) | Self::Oar(_) | Self::OarSteer(_) | Self::Execution(_) => ErrorClass::Internal,
+        }
+    }
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ReplayPolicy {
@@ -134,7 +258,7 @@ pub trait TypedTool: Send + Sync {
     fn replay(&self) -> ReplayPolicy {
         ReplayPolicy::Unsafe
     }
-    fn execute<'a>(&'a self, args: Self::Args, ctx: &'a ToolContext) -> BoxFuture<'a, Result<TypedToolOutput<Self::Details>, String>>;
+    fn execute<'a>(&'a self, args: Self::Args, ctx: &'a ToolContext) -> BoxFuture<'a, Result<TypedToolOutput<Self::Details>, ToolError>>;
 }
 
 pub trait Tool: Send + Sync {
@@ -182,7 +306,7 @@ pub async fn typed_execute<T: TypedTool>(tool: &T, args: &Value, ctx: &ToolConte
             text: out.text,
             is_error: out.is_error,
         },
-        Err(err) => ToolOutput::error(err),
+        Err(err) => ToolOutput::error(err.to_string()),
     }
 }
 

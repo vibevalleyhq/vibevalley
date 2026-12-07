@@ -1,19 +1,17 @@
 import { View } from "nsh";
 
-import { resolveIconTone } from "@vibevalley/protocol/ui";
+import { type IconName, type IconSize, resolveIconTone, type ThemeTone } from "@vibevalley/ui/components";
 
 import { useDesignHost } from "./host";
-import type { IconName } from "./icons";
 
-// The size ladder (docs/design/01-philosophy-and-tokens.md).
-export type IconSize = 10 | 12 | 14 | 16 | 20 | 24 | 48;
+export type { IconSize };
 
 /**
  * A workbench icon rendered natively via Rust `VvIcon` (`v/component/src/icon.rs`).
  * `tone` names a theme color and `alpha` (0..1) fades it; prefer them over a `color` derived from
  * the theme so light/dark switches repaint natively without JS round-trips.
  */
-export function Icon(props: { name: IconName; size?: number; label?: string; color?: string; tone?: string; alpha?: number; testID?: string }) {
+export function Icon(props: { name: IconName; size?: number; label?: string; color?: string; tone?: ThemeTone; alpha?: number; testID?: string }) {
   const host = useDesignHost();
   const size = () => props.size ?? 16;
   const alpha = () => props.alpha ?? 1;

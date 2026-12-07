@@ -364,6 +364,11 @@ impl LiveState {
         self.live_tx.receiver_count()
     }
 
+    /// Returns whether any farm effects are buffered without draining or cloning live session overlays.
+    pub fn has_pending_farm_effects(&self) -> bool {
+        !self.effects.lock().items.is_empty()
+    }
+
     /// Appends one `FarmEffect` to the bounded burst buffer, returning its monotonic sequence.
     pub fn push_farm_effect(&self, effect: FarmEffect) -> u64 {
         self.effects.lock().push(effect)

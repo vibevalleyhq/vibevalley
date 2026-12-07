@@ -255,6 +255,25 @@ impl Envelope {
         }
     }
 
+    /// Moves the envelope directly into a JSON object without deep-cloning `self.data`.
+    pub fn into_value(self) -> Value {
+        let mut map = serde_json::Map::with_capacity(5);
+        map.insert("bizCode".into(), Value::from(self.biz_code));
+        map.insert("message".into(), Value::String(self.message));
+        if let Some(data) = self.data {
+            map.insert("data".into(), data);
+        }
+        if let Some(error) = self.error
+            && let Ok(v) = serde_json::to_value(error)
+        {
+            map.insert("error".into(), v);
+        }
+        if let Some(trace_id) = self.trace_id {
+            map.insert("traceId".into(), Value::String(trace_id));
+        }
+        Value::Object(map)
+    }
+
     pub fn with_trace_id(mut self, trace_id: impl Into<String>) -> Self {
         self.trace_id = crate::trace::normalize_trace_id(Some(trace_id.into()));
         self

@@ -3,7 +3,7 @@ use serde::{Deserialize, Serialize};
 
 use super::truncate::{DEFAULT_MAX_BYTES, truncate_bytes};
 use super::workspace::Workspace;
-use super::{ReplayPolicy, ToolContext, TypedTool, TypedToolOutput};
+use super::{ReplayPolicy, ToolContext, ToolError, TypedTool, TypedToolOutput};
 use v_oar::BoxFuture;
 
 const DEFAULT_MAX_ENTRIES: usize = 500;
@@ -57,13 +57,13 @@ impl TypedTool for Ls {
         ReplayPolicy::Safe
     }
 
-    fn execute<'a>(&'a self, args: Self::Args, ctx: &'a ToolContext) -> BoxFuture<'a, Result<TypedToolOutput<Self::Details>, String>> {
+    fn execute<'a>(&'a self, args: Self::Args, ctx: &'a ToolContext) -> BoxFuture<'a, Result<TypedToolOutput<Self::Details>, ToolError>> {
         Box::pin(async move {
             if ctx.cancel.is_cancelled() {
-                return Err("aborted by the user".into());
+                return Err(ToolError::Cancelled);
             }
             let max_entries = match args.max_entries {
-                Some(0) => return Err("max_entries must be at least 1".into()),
+                Some(0) => return Err(ToolError::invalid_input("max_entries must be at least 1")),
                 Some(n) => n,
                 None => DEFAULT_MAX_ENTRIES,
             };
@@ -71,11 +71,11 @@ impl TypedTool for Ls {
                 Some(p) => self.0.resolve_confined(p)?,
                 None => self.0.cwd.clone(),
             };
-            let reader = std::fs::read_dir(&dir).map_err(|e| format!("{}: {e}", dir.display()))?;
+            let reader = std::fs::read_dir(&dir).map_err(|e| ToolError::path_io(&dir, e))?;
 
             let mut items = Vec::new();
             for entry in reader {
-                let entry = entry.map_err(|e| format!("{}: {e}", dir.display()))?;
+                let entry = entry.map_err(|e| ToolError::path_io(&dir, e))?;
                 let Ok(ft) = entry.file_type() else { continue };
                 let kind = if ft.is_dir() {
                     EntryKind::Dir

@@ -1,4 +1,4 @@
-import { computed, Scroll, signal, Text, View, windowSize } from "nsh";
+import { computed, Scroll, signal, Text, View } from "nsh";
 
 import { t } from "@vibevalley/i18n";
 import { LOCAL_USER_PARTICIPANT, type Note, type NotePresence, type Suggestion, type SuggestionId } from "@vibevalley/protocol";
@@ -11,6 +11,7 @@ import { Popover } from "../../design/Popover";
 import { CountPill } from "../../design/Tag";
 import { Bubble } from "../../design/Tip";
 import { verb } from "../../design/verbs";
+import { useViewport } from "../../infra/base/viewport";
 import { ready, useAgents } from "../../infra/query";
 import { suggestionAuthorName } from "./suggestionAuthor";
 
@@ -39,6 +40,7 @@ function peerInitial(name: string): string {
 
 /** Compact collaboration toolbar showing live peer presence, pending AI/human review suggestions, History, and Files toggles. */
 export function CollabToolbar(props: CollabToolbarProps) {
+  const vp = useViewport();
   const agentsQuery = useAgents();
   const drawerOpen = signal(false);
   const busyId = signal<SuggestionId | undefined>(undefined);
@@ -94,8 +96,8 @@ export function CollabToolbar(props: CollabToolbarProps) {
           popupStartingClass={popupTransition("opacity-0")}
           popupEndingClass={popupTransition("opacity-0")}
           popupStyle={{
-            width: Math.min(384, Math.max(260, windowSize().width - 24)),
-            maxHeight: Math.min(360, Math.max(180, Math.round(windowSize().height * 0.6))),
+            width: Math.min(384, Math.max(260, vp().width - 24)),
+            maxHeight: Math.min(360, Math.max(180, Math.round(vp().height * 0.6))),
           }}
           trigger={
             <View

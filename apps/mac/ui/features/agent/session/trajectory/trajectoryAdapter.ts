@@ -1,64 +1,12 @@
 import { t } from "@vibevalley/i18n";
-import type { SessionEvent } from "@vibevalley/protocol";
 
 import type { VvTrajectoryStep } from "../../../../infra/rich";
-import { collapsedStepSummary, collapsedSummaryText, secondsText, spanTone } from "../runs";
-import { compactTokenBadge, isErrorStep, type RowSpec, type RunGroup, stepKindBadge, stepTextOf } from "./model";
+import { collapsedStepSummary, collapsedSummaryText, secondsText } from "../runs";
+import { compactTokenBadge, isErrorStep, type RowSpec, type RunGroup, stepKindBadge, stepKindOf, stepTextOf, stepToneOf } from "./model";
 
 export interface NativeTrajectoryPayload {
   readonly steps: VvTrajectoryStep[];
   readonly totalDurationMs: number | null;
-}
-
-function stepKindOf(step: SessionEvent): string {
-  switch (step.type) {
-    case "user/message":
-    case "assistant/message":
-      return "message";
-    case "assistant/thinking":
-      return "thought";
-    case "tool/call":
-    case "tool/result":
-      return "tool";
-    case "run/error":
-      return "error";
-    case "run/start":
-    case "run/end":
-      return "turn";
-    case "memory/recalled":
-    case "llm/retry":
-    case "llm/usage":
-    case "permission/request":
-    case "permission/resolved":
-    case "interaction/request":
-    case "interaction/resolved":
-    case "context/compacted":
-    case "hook/notice":
-      return "status";
-  }
-}
-
-function stepToneOf(step: SessionEvent): string {
-  if (isErrorStep(step)) return "bad";
-  if (step.type === "tool/call") {
-    switch (step.action ?? "other") {
-      case "edit_file":
-        return "leaf";
-      case "run_command":
-        return "wheat";
-      case "wait":
-        return "muted";
-      default:
-        return "water";
-    }
-  }
-  const raw = spanTone(step);
-  if (raw === "leaf" || raw === "wheat" || raw === "berry" || raw === "water") return raw;
-  if (raw.startsWith("leaf")) return "leaf";
-  if (raw.startsWith("water")) return "water";
-  if (raw.startsWith("wheat")) return "wheat";
-  if (raw.startsWith("berry")) return "berry";
-  return "muted";
 }
 
 interface StructuredStepDetail {
@@ -94,13 +42,43 @@ export function copyTextOfStep(row: RowSpec): string {
   return parts.join("\n\n") || row.tag;
 }
 
-function stepSubtitleOf(row: RowSpec): string | null {
-  if (row.step.type === "tool/call" && row.readableInput && row.readableInput.trim().length > 0) {
-    return row.readableInput.trim();
+function isOpaqueBraceNoise(text: string): boolean {
+  const s = text.trim();
+  return s === "" || s === "{}" || s === "[]" || /^\{(?:\s*\.{2,3}|\s*…)\s*\}?$/u.test(s) || s === "{";
+}
+
+function firstMeaningfulLine(raw: string): string {
+  for (const line of raw.split(/\r?\n/u)) {
+    const trimmed = line.replace(/\s+/gu, " ").trim();
+    if (trimmed.length > 0 && !isOpaqueBraceNoise(trimmed)) return trimmed;
+  }
+  return "";
+}
+
+function toolResultSummaryOf(row: RowSpec): string | null {
+  if (row.step.type !== "tool/call") return null;
+  const projected = row.resultSummary?.trim() ?? "";
+  if (projected.length > 0) return projected;
+  if (typeof row.step.output === "string") {
+    const outLine = firstMeaningfulLine(row.step.output);
+    if (outLine.length > 0) return outLine;
+  }
+  return null;
+}
+
+function stepSubtitleOf(row: RowSpec, title: string, hasResultSummary: boolean): string | null {
+  if (row.step.type === "tool/call") {
+    if (row.argSummary !== undefined && row.argSummary.trim().length > 0) return null;
+    const input = firstMeaningfulLine(row.readableInput ?? "");
+    if (input.length > 0 && !isOpaqueBraceNoise(input) && input !== title.trim()) {
+      return input;
+    }
+    if (hasResultSummary) return null;
   }
   const preview = row.collapsedSummary !== undefined ? collapsedSummaryText(row.collapsedSummary) : collapsedStepSummary(row.step, stepTextOf(row.step));
   const trimmed = preview.trim();
-  return trimmed.length > 0 ? trimmed : null;
+  if (trimmed.length === 0 || isOpaqueBraceNoise(trimmed) || trimmed === title.trim()) return null;
+  return trimmed;
 }
 
 function groupMetaOf(group: RunGroup): string | null {
@@ -165,6 +143,8 @@ export function toVvTrajectorySteps(
           kindIcon: "log",
           title: group.label,
           subtitle: groupSummary,
+          toolName: null,
+          resultSummary: null,
           detail: null,
           detailInput: null,
           detailOutput: null,
@@ -191,9 +171,18 @@ export function toVvTrajectorySteps(
       const expandable = stepHasExpandableDetail(row);
       const structured = expanded ? structuredDetailOf(row) : { primary: null, input: null, output: null };
       const isLastInLiveGroup = group.live && idx === group.rows.length - 1;
-      const isRunning = isLastInLiveGroup || (row.step.type === "tool/call" && row.step.ok === undefined);
+      const isRunning = group.live && (isLastInLiveGroup || (row.step.type === "tool/call" && row.step.ok === undefined));
       const tokens = compactTokenBadge(row.step);
       const badge = stepKindBadge(row.step);
+      const kind = stepKindOf(row.step);
+      const toolName = row.step.type === "tool/call" ? row.toolName?.trim() || row.step.tool?.trim() || null : null;
+      const resultSummary = toolResultSummaryOf(row);
+      const baseTitle = row.step.type === "tool/call" && row.argSummary?.trim() ? row.argSummary.trim() : row.tag;
+      const rawSubtitle = stepSubtitleOf(row, baseTitle, resultSummary !== null);
+      // Avoid tautology like `[思考] 想了想 <preview>` or `[回复] 说了 <preview>` where the badge already names the step kind.
+      const promotePreview = (kind === "thought" || kind === "message") && rawSubtitle !== null;
+      const title = promotePreview ? rawSubtitle : baseTitle;
+      const subtitle = promotePreview ? null : rawSubtitle;
       const isFirstInGroup = idx === 0;
       steps.push({
         seq: row.step.seq,
@@ -204,11 +193,13 @@ export function toVvTrajectorySteps(
         groupCollapsed: isFirstInGroup ? false : null,
         groupError: isFirstInGroup && group.hasError ? true : null,
         groupRunning: isFirstInGroup && group.live ? true : null,
-        kind: stepKindOf(row.step),
+        kind,
         kindLabel: badge.label,
         kindIcon: badge.icon,
-        title: row.tag,
-        subtitle: stepSubtitleOf(row),
+        title,
+        subtitle,
+        toolName,
+        resultSummary,
         detail: structured.primary,
         detailInput: structured.input,
         detailOutput: structured.output,

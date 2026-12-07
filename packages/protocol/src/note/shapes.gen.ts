@@ -326,6 +326,11 @@ export type NoteSuggestionFollowPayload = { id: NoteId, };
 export const NotePresenceKindValues = ["cursor", "selection", "highlight", "viewport"] as const;
 export type NotePresenceKind = (typeof NotePresenceKindValues)[number];
 
+export const CanvasGuidanceKindValues = ["focus", "highlight"] as const;
+export type CanvasGuidanceKind = (typeof CanvasGuidanceKindValues)[number];
+
+export type CanvasGuidance = { kind: CanvasGuidanceKind, elementIds: Array<string>, fitAll?: boolean, zoom?: number, dimOthers?: boolean, clear?: boolean, };
+
 export type ViewportRect = { x: number, y: number, w: number, h: number, zoom?: number, };
 
 export type NotePresence = {
@@ -336,7 +341,7 @@ id: string, name: string, color?: string, avatar?: string, kind: NotePresenceKin
 /**
  * Focused block, canvas node, or cell identifier inside `path`.
  */
-nodeId?: string, offset?: number, endOffset?: number, selector?: string, path?: string, viewport?: ViewportRect, sessionId?: SessionId, updatedAt: number, };
+nodeId?: string, offset?: number, endOffset?: number, selector?: string, selectedIds?: Array<string>, guidance?: CanvasGuidance, path?: string, viewport?: ViewportRect, sessionId?: SessionId, updatedAt: number, };
 
 /**
  * Omit `presence` to remove the caller's live presence entry immediately.

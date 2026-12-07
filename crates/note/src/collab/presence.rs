@@ -9,67 +9,15 @@ use v_core::sync::Mutex;
 
 use loro::LoroValue;
 use loro::awareness::EphemeralStore;
-use serde::{Deserialize, Serialize};
+use vibevalley_protocol::NotePresence;
 
 use crate::collab::CollabError;
 
 /// Default presence inactivity TTL in milliseconds (30 seconds).
 pub const DEFAULT_PRESENCE_TTL_MS: i64 = 30_000;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum PresenceKind {
-    Cursor,
-    BlockCursor,
-    Selection,
-    Highlight,
-    Viewport,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct PresenceViewport {
-    pub x: f64,
-    pub y: f64,
-    pub w: f64,
-    pub h: f64,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub zoom: Option<f64>,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct PresencePayload {
-    pub id: String,
-    pub name: String,
-    pub color: String,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub avatar: Option<String>,
-    pub kind: PresenceKind,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub x: Option<f64>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub y: Option<f64>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub w: Option<f64>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub h: Option<f64>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub status: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub block_id: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub offset: Option<u32>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub end_offset: Option<u32>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub selector: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub viewport: Option<PresenceViewport>,
-    pub updated_at: i64,
-}
-
-/// Pure in-memory presence store wrapping `loro::awareness::EphemeralStore`.
+/// Pure in-memory presence store wrapping `loro::awareness::EphemeralStore`
+/// directly over canonical [`NotePresence`] wire payloads (zero mirror DTOs).
 #[derive(Clone)]
 pub struct PresenceHub {
     store: EphemeralStore,
@@ -97,7 +45,7 @@ impl PresenceHub {
 
     /// Inserts or updates a participant's presence and returns the incremental
     /// binary payload to broadcast to peers.
-    pub fn upsert(&self, payload: PresencePayload) -> Result<Vec<u8>, CollabError> {
+    pub fn upsert(&self, payload: NotePresence) -> Result<Vec<u8>, CollabError> {
         let key = payload.id.clone();
         let encoded = serde_json::to_string(&payload)?;
         self.mutate_with_monotonic_clock(&key, || {
@@ -199,15 +147,15 @@ impl PresenceHub {
         evicted
     }
 
-    pub fn get(&self, id: &str) -> Option<PresencePayload> {
+    pub fn get(&self, id: &str) -> Option<NotePresence> {
         self.store.remove_outdated();
         self.store.get(id).and_then(|v| decode_payload(&v))
     }
 
     /// Returns all active non-expired presence payloads sorted deterministically by `id`.
-    pub fn snapshot(&self) -> Vec<PresencePayload> {
+    pub fn snapshot(&self) -> Vec<NotePresence> {
         self.store.remove_outdated();
-        let mut out: Vec<PresencePayload> = self.store.get_all_states().into_values().filter_map(|v| decode_payload(&v)).collect();
+        let mut out: Vec<NotePresence> = self.store.get_all_states().into_values().filter_map(|v| decode_payload(&v)).collect();
         out.sort_by(|a, b| a.id.cmp(&b.id));
         out
     }
@@ -228,9 +176,9 @@ impl Default for PresenceHub {
     }
 }
 
-fn decode_payload(value: &LoroValue) -> Option<PresencePayload> {
+fn decode_payload(value: &LoroValue) -> Option<NotePresence> {
     let LoroValue::String(raw) = value else { return None };
-    serde_json::from_str::<PresencePayload>(raw.as_str()).ok()
+    serde_json::from_str::<NotePresence>(raw.as_str()).ok()
 }
 
 fn unix_now_ms() -> i64 {
@@ -253,25 +201,31 @@ fn encode_zigzag_varint_i64(value: i64) -> Vec<u8> {
 
 #[cfg(test)]
 mod tests {
+    use vibevalley_protocol::{JsNumber, NotePresenceKind};
+
     use super::*;
 
-    fn cursor(id: &str, x: f64, updated_at: i64) -> PresencePayload {
-        PresencePayload {
+    fn cursor(id: &str, x: f64, updated_at: i64) -> NotePresence {
+        NotePresence {
             id: id.into(),
             name: "Alice".into(),
-            color: "#22c55e".into(),
+            color: Some("#22c55e".into()),
             avatar: None,
-            kind: PresenceKind::Cursor,
-            x: Some(x),
-            y: Some(0.0),
+            kind: NotePresenceKind::Cursor,
+            x: Some(JsNumber(x)),
+            y: Some(JsNumber(0.0)),
             w: None,
             h: None,
             status: None,
-            block_id: None,
+            node_id: None,
             offset: None,
             end_offset: None,
             selector: None,
+            selected_ids: None,
+            guidance: None,
+            path: None,
             viewport: None,
+            session_id: None,
             updated_at,
         }
     }

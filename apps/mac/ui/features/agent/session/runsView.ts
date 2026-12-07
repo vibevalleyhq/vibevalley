@@ -227,7 +227,7 @@ export function buildRunEntries(input: BuildRunsInput): RunEntry[] {
   for (const session of workerMap.values()) {
     const live = liveById.get(session.id);
     const issue = issueBySession.get(session.id);
-    const repo = session.policy.kind === "directCwd" ? session.policy.repo : undefined;
+    const repo = (session.policy.kind === "directCwd" ? session.policy.repo : undefined) ?? live?.repo ?? issue?.repo;
     const phase = live?.phase ?? session.phase;
     entries.push({
       kind: "worker",

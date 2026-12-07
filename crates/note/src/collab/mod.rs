@@ -68,4 +68,4 @@ pub use doc::{
     TreeNode, coalesce_suggestions, decode_frontiers, decode_version_vector, encode_frontiers, encode_version_vector,
 };
 pub use loro::VersionVector;
-pub use presence::{DEFAULT_PRESENCE_TTL_MS, PresenceHub, PresenceKind, PresencePayload, PresenceViewport};
+pub use presence::{DEFAULT_PRESENCE_TTL_MS, PresenceHub};

@@ -1,4 +1,4 @@
-import { computed, effect, Scroll, signal, Text, untracked, View, windowSize, type ScrollRef } from "nsh";
+import { computed, effect, Scroll, signal, Text, untracked, View, type ScrollRef } from "nsh";
 
 import { t } from "@vibevalley/i18n";
 
@@ -10,6 +10,7 @@ import { SkeletonLines } from "../../../design/Skeleton";
 import { mix } from "../../../design/tone";
 import { useActive } from "../../../infra/base/activity";
 import { createSelector } from "../../../infra/base/selector";
+import { readViewport, useViewport, useWidthBelow } from "../../../infra/base/viewport";
 import { type BoardCard, type Lane, laneCountOf, laneLabel, lanes } from "../model/cards";
 import { type GroupBy, groupCards } from "../model/display";
 import { useIssues } from "../model/history";
@@ -57,12 +58,8 @@ export function IssueBoard(props: BoardProps) {
     }),
   );
   const pageActive = useActive();
-  let lastNarrow = untracked(() => windowSize().width < 700);
-  const narrow = computed(() => {
-    if (!pageActive()) return lastNarrow;
-    lastNarrow = windowSize().width < 700;
-    return lastNarrow;
-  });
+  const vp = useViewport();
+  const narrow = useWidthBelow(700);
   const scrollWidth = signal<number | undefined>(undefined);
   const folded = signal<ReadonlySet<string>>(new Set());
   const issues = useIssues();
@@ -85,7 +82,7 @@ export function IssueBoard(props: BoardProps) {
       lastAvailableWidth = measured;
       return measured;
     }
-    const w = windowSize().width;
+    const w = vp().width;
     const railW = w < 640 ? 68 : 76;
     lastAvailableWidth = Math.max(240, w - railW - BOARD_PAD_X * 2);
     return lastAvailableWidth;
@@ -99,7 +96,7 @@ export function IssueBoard(props: BoardProps) {
     drag.setScroll(
       el,
       () => untracked(scrollOffsetX),
-      () => untracked(scrollWidth) ?? windowSize().width,
+      () => untracked(scrollWidth) ?? readViewport().width,
     );
   };
   const cardsByLane = computed<Record<Lane, BoardCard[]>>(() => {
@@ -180,7 +177,8 @@ export function IssueBoard(props: BoardProps) {
                   onScroll={(e) => scrollOffsetX.set(e.offset.x)}
                   onLayout={(e) => {
                     const w = Math.floor(e.bounds.size.width);
-                    if (w > 0 && w !== untracked(scrollWidth)) scrollWidth.set(w);
+                    const prev = untracked(scrollWidth);
+                    if (w > 0 && (prev === undefined || Math.abs(w - prev) >= 8)) scrollWidth.set(w);
                   }}
                   class="min-h-0 min-w-0 w-full flex-1"
                   // The extra left point lines the first lane up with the toolbar without narrowing the measured width the lanes are sized by.

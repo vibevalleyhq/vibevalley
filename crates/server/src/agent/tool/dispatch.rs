@@ -10,6 +10,7 @@ use vibevalley_protocol::{Agent, Session};
 use super::registry::{Route, ToolRegistry, Who, Words};
 use super::replies::{render, replies};
 use super::resource::{McpResourceContentWire, McpResourceTemplateWire, McpResourceWire, ResourceReader};
+use super::shared::{ToolCallError, ToolOutcome, ToolTextResult};
 use super::{catalog, external, shared, toolset};
 use crate::BoxFuture;
 use crate::agent::runtime::RunMode;
@@ -154,12 +155,12 @@ impl ToolRegistry {
         self.runtime.session_engine().helper_mode(session, item.as_ref())
     }
 
-    pub async fn call_helper(&self, session: Session, name: &str, args: &Value) -> Result<String, String> {
+    pub async fn call_helper(&self, session: Session, name: &str, args: &Value) -> ToolTextResult {
         let mode = self.session_mode(&session).await;
         self.call_helper_with_mode(session, mode, name, args).await
     }
 
-    pub async fn call_helper_with_mode(&self, session: Session, mode: RunMode, name: &str, args: &Value) -> Result<String, String> {
+    pub async fn call_helper_with_mode(&self, session: Session, mode: RunMode, name: &str, args: &Value) -> ToolTextResult {
         let r = &replies().dispatch;
         if !tool_allowed_for_session(&session, name, mode) {
             let label = if is_readonly_workspace_session(&session) {
@@ -167,22 +168,22 @@ impl ToolRegistry {
             } else {
                 run_mode_label_zh(mode)
             };
-            return Err(render(&r.read_only_mode, &[("mode", label), ("name", name)]));
+            return Err(ToolCallError::denied(render(&r.read_only_mode, &[("mode", label), ("name", name)])));
         }
         match catalog::helper_tool_by_name(name) {
             Some(t) => t.run(self, &Who::helper(session, mode), args).await,
-            None => Err(render(&r.unknown_tool, &[("name", name)])),
+            None => Err(ToolCallError::not_found(render(&r.unknown_tool, &[("name", name)]))),
         }
     }
 
-    pub async fn call_readonly_issue_tool(&self, name: &str, args: &Value) -> Result<String, String> {
+    pub async fn call_readonly_issue_tool(&self, name: &str, args: &Value) -> ToolTextResult {
         let r = &replies().dispatch;
         if !matches!(name, "issue_list" | "issue_get") {
-            return Err(r.unknown_caller.clone());
+            return Err(ToolCallError::denied(r.unknown_caller.clone()));
         }
         match catalog::helper_tool_by_name(name) {
             Some(t) => t.run(self, &Who::LocalReadOnly, args).await,
-            None => Err(render(&r.unknown_tool, &[("name", name)])),
+            None => Err(ToolCallError::not_found(render(&r.unknown_tool, &[("name", name)]))),
         }
     }
 
@@ -194,7 +195,7 @@ impl ToolRegistry {
         self.resource.list_mcp_resource_templates()
     }
 
-    pub async fn read_mcp_resource(&self, session: Option<Session>, uri: &str) -> Result<McpResourceContentWire, String> {
+    pub async fn read_mcp_resource(&self, session: Option<Session>, uri: &str) -> ToolOutcome<McpResourceContentWire> {
         let reader = match session.as_ref() {
             Some(s) if s.is_orchestrator() => ResourceReader::Orchestrator,
             Some(s) => ResourceReader::Helper(s),
@@ -204,12 +205,12 @@ impl ToolRegistry {
     }
 }
 
-pub(super) fn parse_args<T: DeserializeOwned>(schema: &Value, raw: &Value) -> Result<T, String> {
+pub(super) fn parse_args<T: DeserializeOwned>(schema: &Value, raw: &Value) -> ToolOutcome<T> {
     let lenient = coerce(schema, schema, raw);
     serde_json::from_value(lenient).map_err(|e| {
         let base = render(&replies().dispatch.invalid_args, &[("err", &e.to_string())]);
         let example = shared::minimal_example_from_schema(schema);
-        format!("{base} (example: {example})")
+        ToolCallError::invalid_input(format!("{base} (example: {example})"))
     })
 }
 
@@ -285,7 +286,7 @@ fn coerce(root: &Value, schema: &Value, v: &Value) -> Value {
     }
 }
 
-pub(super) type Run = for<'a> fn(&'a ToolRegistry, &'a Who, &'a Words, &'a Value) -> BoxFuture<'a, Result<String, String>>;
+pub(super) type Run = for<'a> fn(&'a ToolRegistry, &'a Who, &'a Words, &'a Value) -> BoxFuture<'a, ToolTextResult>;
 
 #[derive(Clone)]
 pub struct Tool {
@@ -298,7 +299,7 @@ impl Tool {
         Self { words, run }
     }
 
-    pub(super) async fn run(&self, tools: &ToolRegistry, who: &Who, args: &Value) -> Result<String, String> {
+    pub(super) async fn run(&self, tools: &ToolRegistry, who: &Who, args: &Value) -> ToolTextResult {
         let profile = match who {
             Who::Orchestrator(route) if !route.agent.is_empty() => tools.profile.agent(&route.agent),
             Who::Orchestrator(_) | Who::LocalReadOnly => None,
@@ -306,7 +307,12 @@ impl Tool {
         };
         let role = toolset::Role::from_who(who);
         if !toolset::allows(profile.as_ref(), &self.words.op, &self.words.name, role) {
-            return Err(toolset::denied_message(profile.as_ref(), &self.words.op, &self.words.name, role));
+            return Err(ToolCallError::denied(toolset::denied_message(
+                profile.as_ref(),
+                &self.words.op,
+                &self.words.name,
+                role,
+            )));
         }
         (self.run)(tools, who, &self.words, args).await
     }
@@ -355,7 +361,7 @@ impl v_agent::Tool for Held {
         Box::pin(async move {
             match tool.run(&tools, &Who::Orchestrator(route), args).await {
                 Ok(text) => v_agent::ToolOutput::ok(text),
-                Err(why) => v_agent::ToolOutput::error(why),
+                Err(why) => v_agent::ToolOutput::error(why.to_string()),
             }
         })
     }

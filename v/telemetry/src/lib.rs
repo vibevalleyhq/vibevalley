@@ -31,7 +31,7 @@ pub use log::{
     PERF_TRACE_DIRECTIVES, RedactingMakeWriter, RedactingWriter, RotatingFileLayer, RotatingLogConfig, RotatingLogSink, init, init_with_layer,
     installed_target, log_file_path, recent_lines, resolve_filter,
 };
-pub use metrics::{HistogramSnapshot, LATENCY_BOUNDS_US, LatencyHistogram, MetricsRegistry, MetricsSnapshot, global_metrics};
+pub use metrics::{CounterId, GaugeId, HistogramId, HistogramSnapshot, LATENCY_BOUNDS_US, LatencyHistogram, MetricsRegistry, MetricsSnapshot, global_metrics};
 pub use panic::{crash_dir, install_panic_hook, latest_crash_report, list_crash_reports, panic_hook_installed, write_crash_report};
 pub use span::{current_trace_id, spawn_blocking_traced, spawn_traced, with_trace_id};
-pub use timeline::{SpanGuard, Timeline, global_timeline};
+pub use timeline::{SpanGuard, Timeline, TimelineLayer, global_timeline};

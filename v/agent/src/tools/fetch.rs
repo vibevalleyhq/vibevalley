@@ -7,7 +7,7 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use url::Url;
 
-use super::{ReplayPolicy, ToolContext, TypedTool, TypedToolOutput};
+use super::{ReplayPolicy, ToolContext, ToolError, TypedTool, TypedToolOutput};
 use crate::ai::CancelToken;
 use v_core::cache::Cache;
 use v_net::http::{Client, HttpError};
@@ -98,18 +98,18 @@ impl WebFetchTool {
         }
     }
 
-    pub async fn fetch_document(&self, url: &str) -> Result<FetchedDocument, String> {
+    pub async fn fetch_document(&self, url: &str) -> Result<FetchedDocument, ToolError> {
         let (doc, _) = self.fetch_document_with_options(url, DEFAULT_MAX_CHARS, &CancelToken::never()).await?;
         Ok(doc)
     }
 
-    pub async fn fetch_document_with_limit(&self, url: &str, max_chars: usize, cancel: &CancelToken) -> Result<(FetchedDocument, bool), String> {
+    pub async fn fetch_document_with_limit(&self, url: &str, max_chars: usize, cancel: &CancelToken) -> Result<(FetchedDocument, bool), ToolError> {
         self.fetch_document_with_options(url, max_chars, cancel).await
     }
 
-    async fn fetch_document_with_options(&self, url: &str, max_chars: usize, cancel: &CancelToken) -> Result<(FetchedDocument, bool), String> {
+    async fn fetch_document_with_options(&self, url: &str, max_chars: usize, cancel: &CancelToken) -> Result<(FetchedDocument, bool), ToolError> {
         if cancel.is_cancelled() {
-            return Err("aborted by the user".into());
+            return Err(ToolError::Cancelled);
         }
         let limit = max_chars.clamp(MIN_MAX_CHARS, MAX_MAX_CHARS);
         let cache_key = url.trim().to_string();
@@ -119,15 +119,17 @@ impl WebFetchTool {
 
         let (final_url, media_type, bytes) = match &self.custom_client {
             None => {
-                let parsed = Url::parse(cache_key.as_str()).map_err(|_| "URL rejected by SSRF guard: invalid URL".to_string())?;
+                let parsed = Url::parse(cache_key.as_str()).map_err(|_| ToolError::permission_denied("URL rejected by SSRF guard: invalid URL"))?;
                 if !public_https(&parsed) {
-                    return Err("URL rejected by SSRF guard: only public HTTPS URLs on port 443 are allowed".to_string());
+                    return Err(ToolError::permission_denied(
+                        "URL rejected by SSRF guard: only public HTTPS URLs on port 443 are allowed",
+                    ));
                 }
                 let download = tokio::select! {
                     biased;
-                    () = cancel.cancelled() => return Err("aborted by the user".into()),
+                    () = cancel.cancelled() => return Err(ToolError::Cancelled),
                     res = PublicDownload::get_bytes_with_redirects(&cache_key, FETCH_TIMEOUT, MAX_FETCH_BYTES, MAX_REDIRECTS) => {
-                        res.map_err(|e| format!("fetch failed: {e}"))?
+                        res?
                     }
                 };
                 (download.url.to_string(), download.media_type, download.bytes)
@@ -141,26 +143,23 @@ impl WebFetchTool {
                     .cancel(cancel.token())
                     .send()
                     .await
-                    .map_err(|e| match e {
-                        HttpError::Cancelled => "aborted by the user".to_string(),
-                        other => format!("fetch failed: {other}"),
-                    })?
+                    .map_err(|e| ToolError::from_http("fetch failed", e))?
                     .ok()
                     .await
                     .map_err(|e| match e {
-                        HttpError::Cancelled => "aborted by the user".to_string(),
-                        HttpError::Status { status, .. } => format!("fetch failed: unexpected http status {status}"),
-                        other => format!("fetch failed: {other}"),
+                        HttpError::Status { status, .. } => ToolError::execution(format!("fetch failed: unexpected http status {status}")),
+                        other => ToolError::from_http("fetch failed", other),
                     })?;
                 let media_type = resp
                     .header("content-type")
                     .and_then(|v| v.split(';').next())
                     .map(|s| s.trim().to_ascii_lowercase())
                     .unwrap_or_default();
-                let bytes = resp.max_body(MAX_FETCH_BYTES).bytes().await.map_err(|e| match e {
-                    HttpError::Cancelled => "aborted by the user".to_string(),
-                    other => format!("fetch read failed: {other}"),
-                })?;
+                let bytes = resp
+                    .max_body(MAX_FETCH_BYTES)
+                    .bytes()
+                    .await
+                    .map_err(|e| ToolError::from_http("fetch read failed", e))?;
                 (cache_key.clone(), media_type, bytes)
             }
         };
@@ -182,22 +181,22 @@ impl WebFetchTool {
     }
 }
 
-fn validate_custom_url(raw: &str) -> Result<(), String> {
-    let parsed = Url::parse(raw).map_err(|e| format!("invalid URL: {e}"))?;
+fn validate_custom_url(raw: &str) -> Result<(), ToolError> {
+    let parsed = Url::parse(raw)?;
     if !matches!(parsed.scheme(), "http" | "https") {
-        return Err("URL rejected: unsupported scheme".into());
+        return Err(ToolError::invalid_input("URL rejected: unsupported scheme"));
     }
     if !parsed.username().is_empty() || parsed.password().is_some() {
-        return Err("URL rejected: credentials are not allowed".into());
+        return Err(ToolError::invalid_input("URL rejected: credentials are not allowed"));
     }
     match parsed.host() {
         Some(url::Host::Ipv4(ip)) if !ip.is_loopback() && is_forbidden_ip(IpAddr::V4(ip)) => {
-            return Err(format!("URL rejected by SSRF guard: forbidden IP {ip}"));
+            return Err(ToolError::permission_denied(format!("URL rejected by SSRF guard: forbidden IP {ip}")));
         }
         Some(url::Host::Ipv6(ip)) if !ip.is_loopback() && is_forbidden_ip(IpAddr::V6(ip)) => {
-            return Err(format!("URL rejected by SSRF guard: forbidden IP {ip}"));
+            return Err(ToolError::permission_denied(format!("URL rejected by SSRF guard: forbidden IP {ip}")));
         }
-        None => return Err("URL rejected: missing host".into()),
+        None => return Err(ToolError::invalid_input("URL rejected: missing host")),
         _ => {}
     }
     Ok(())
@@ -389,7 +388,7 @@ impl TypedTool for WebFetchTool {
         ReplayPolicy::Safe
     }
 
-    fn execute<'a>(&'a self, args: Self::Args, ctx: &'a ToolContext) -> BoxFuture<'a, Result<TypedToolOutput<Self::Details>, String>> {
+    fn execute<'a>(&'a self, args: Self::Args, ctx: &'a ToolContext) -> BoxFuture<'a, Result<TypedToolOutput<Self::Details>, ToolError>> {
         Box::pin(async move {
             let limit = args.max_chars.unwrap_or(DEFAULT_MAX_CHARS);
             let (doc, cached) = self.fetch_document_with_options(&args.url, limit, &ctx.cancel).await?;

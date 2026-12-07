@@ -143,7 +143,7 @@ impl Context {
     }
 
     /// Registers and immediately starts a [`ManagedService`] on [`Self::supervisor`].
-    pub async fn start_service<S: ManagedService>(&self, service: S) -> Result<(), String> {
+    pub async fn start_service<S: ManagedService>(&self, service: S) -> Result<(), v_core::app::AppBootError> {
         self.supervisor.start_service(service).await
     }
 

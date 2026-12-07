@@ -166,8 +166,15 @@ impl Orchestration {
             parts.pull,
             parts.orchestrator.clone(),
         );
-        let note = NoteWorkflow::start(parts.ctx.clone(), parts.note, parts.channel.clone(), parts.board.clone());
-        let voice = VoiceWorkflow::new(parts.ctx.clone(), parts.voice, parts.channel.clone(), parts.orchestrator.clone());
+        let note = NoteWorkflow::start(parts.ctx.clone(), parts.note.clone(), parts.channel.clone(), parts.board.clone());
+        let voice = VoiceWorkflow::start(
+            parts.ctx.clone(),
+            parts.voice,
+            parts.channel.clone(),
+            parts.note,
+            parts.board.clone(),
+            parts.orchestrator.clone(),
+        );
         let connector_wf = Box::pin(ConnectorWorkflow::open(
             parts.ctx.clone(),
             parts.setting,

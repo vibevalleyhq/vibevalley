@@ -2267,7 +2267,9 @@
       {
         "seq": 4,
         "durationMs": 1000,
-        "readableInput": "session.ts"
+        "readableInput": "session.ts",
+        "toolName": "read",
+        "resultSummary": "1 line"
       },
       {
         "seq": 6,
@@ -2277,7 +2279,8 @@
       {
         "seq": 7,
         "durationMs": 102000,
-        "readableInput": "step-7"
+        "readableInput": "step-7",
+        "toolName": "bash"
       },
       {
         "seq": 8,
@@ -2287,7 +2290,8 @@
       {
         "seq": 9,
         "durationMs": 98000,
-        "readableInput": "step-9"
+        "readableInput": "step-9",
+        "toolName": "bash"
       },
       {
         "seq": 10,
@@ -2297,7 +2301,8 @@
       {
         "seq": 11,
         "durationMs": 94000,
-        "readableInput": "step-11"
+        "readableInput": "step-11",
+        "toolName": "bash"
       },
       {
         "seq": 12,
@@ -2307,7 +2312,8 @@
       {
         "seq": 13,
         "durationMs": 90000,
-        "readableInput": "step-13"
+        "readableInput": "step-13",
+        "toolName": "bash"
       },
       {
         "seq": 14,
@@ -2317,7 +2323,8 @@
       {
         "seq": 15,
         "durationMs": 86000,
-        "readableInput": "step-15"
+        "readableInput": "step-15",
+        "toolName": "bash"
       },
       {
         "seq": 16,
@@ -2327,7 +2334,8 @@
       {
         "seq": 17,
         "durationMs": 82000,
-        "readableInput": "step-17"
+        "readableInput": "step-17",
+        "toolName": "bash"
       },
       {
         "seq": 18,
@@ -2337,7 +2345,8 @@
       {
         "seq": 19,
         "durationMs": 78000,
-        "readableInput": "step-19"
+        "readableInput": "step-19",
+        "toolName": "bash"
       },
       {
         "seq": 20,
@@ -2347,7 +2356,8 @@
       {
         "seq": 21,
         "durationMs": 74000,
-        "readableInput": "step-21"
+        "readableInput": "step-21",
+        "toolName": "bash"
       },
       {
         "seq": 22,
@@ -2357,7 +2367,8 @@
       {
         "seq": 23,
         "durationMs": 70000,
-        "readableInput": "step-23"
+        "readableInput": "step-23",
+        "toolName": "bash"
       },
       {
         "seq": 24,
@@ -2367,7 +2378,8 @@
       {
         "seq": 25,
         "durationMs": 66000,
-        "readableInput": "step-25"
+        "readableInput": "step-25",
+        "toolName": "bash"
       },
       {
         "seq": 26,
@@ -2377,7 +2389,8 @@
       {
         "seq": 27,
         "durationMs": 62000,
-        "readableInput": "step-27"
+        "readableInput": "step-27",
+        "toolName": "bash"
       },
       {
         "seq": 28,
@@ -2387,7 +2400,8 @@
       {
         "seq": 29,
         "durationMs": 58000,
-        "readableInput": "step-29"
+        "readableInput": "step-29",
+        "toolName": "bash"
       },
       {
         "seq": 30,
@@ -2397,7 +2411,8 @@
       {
         "seq": 31,
         "durationMs": 54000,
-        "readableInput": "step-31"
+        "readableInput": "step-31",
+        "toolName": "bash"
       },
       {
         "seq": 32,
@@ -2407,7 +2422,8 @@
       {
         "seq": 33,
         "durationMs": 50000,
-        "readableInput": "step-33"
+        "readableInput": "step-33",
+        "toolName": "bash"
       },
       {
         "seq": 34,
@@ -2417,7 +2433,8 @@
       {
         "seq": 35,
         "durationMs": 46000,
-        "readableInput": "step-35"
+        "readableInput": "step-35",
+        "toolName": "bash"
       },
       {
         "seq": 36,
@@ -2427,7 +2444,8 @@
       {
         "seq": 37,
         "durationMs": 42000,
-        "readableInput": "step-37"
+        "readableInput": "step-37",
+        "toolName": "bash"
       },
       {
         "seq": 38,
@@ -2437,7 +2455,8 @@
       {
         "seq": 39,
         "durationMs": 38000,
-        "readableInput": "step-39"
+        "readableInput": "step-39",
+        "toolName": "bash"
       },
       {
         "seq": 40,
@@ -2447,7 +2466,8 @@
       {
         "seq": 41,
         "durationMs": 34000,
-        "readableInput": "step-41"
+        "readableInput": "step-41",
+        "toolName": "bash"
       },
       {
         "seq": 42,
@@ -2457,7 +2477,8 @@
       {
         "seq": 43,
         "durationMs": 30000,
-        "readableInput": "step-43"
+        "readableInput": "step-43",
+        "toolName": "bash"
       },
       {
         "seq": 44,
@@ -2467,7 +2488,8 @@
       {
         "seq": 45,
         "durationMs": 26000,
-        "readableInput": "step-45"
+        "readableInput": "step-45",
+        "toolName": "bash"
       },
       {
         "seq": 46,
@@ -2477,7 +2499,8 @@
       {
         "seq": 47,
         "durationMs": 22000,
-        "readableInput": "step-47"
+        "readableInput": "step-47",
+        "toolName": "bash"
       },
       {
         "seq": 48,
@@ -2487,7 +2510,8 @@
       {
         "seq": 49,
         "durationMs": 18000,
-        "readableInput": "step-49"
+        "readableInput": "step-49",
+        "toolName": "bash"
       },
       {
         "seq": 50,
@@ -2497,7 +2521,8 @@
       {
         "seq": 51,
         "durationMs": 14000,
-        "readableInput": "step-51"
+        "readableInput": "step-51",
+        "toolName": "bash"
       },
       {
         "seq": 52,
@@ -2507,7 +2532,8 @@
       {
         "seq": 53,
         "durationMs": 10000,
-        "readableInput": "step-53"
+        "readableInput": "step-53",
+        "toolName": "bash"
       },
       {
         "seq": 54,
@@ -2517,7 +2543,8 @@
       {
         "seq": 55,
         "durationMs": 6000,
-        "readableInput": "step-55"
+        "readableInput": "step-55",
+        "toolName": "bash"
       },
       {
         "seq": 56,
@@ -2527,7 +2554,8 @@
       {
         "seq": 57,
         "durationMs": 2000,
-        "readableInput": "step-57"
+        "readableInput": "step-57",
+        "toolName": "bash"
       },
       {
         "seq": 58,
@@ -2542,7 +2570,8 @@
       {
         "seq": 61,
         "durationMs": 0,
-        "readableInput": "vp test run"
+        "readableInput": "vp test run",
+        "toolName": "bash"
       }
     ],
     "telemetry": {

@@ -3,18 +3,16 @@ name = "v-term"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
-description = "v framework terminal engine: PTY process management, VT grid state machine, shell hooks, and link detection"
+description = "v framework terminal session orchestrator composing v-pty and v-term-vt"
 
 [dependencies]
 alacritty_terminal = { workspace = true }
-libc = { workspace = true }
-percent-encoding = { workspace = true }
-serde = { workspace = true }
 thiserror = { workspace = true }
 tracing = { workspace = true }
-unicode-segmentation = { workspace = true }
-unicode-width = { workspace = true }
+v-pty = { workspace = true }
+v-term-vt = { workspace = true }
 
 [dev-dependencies]
+libc = { workspace = true }
 serde_json = { workspace = true }
 tempfile = { workspace = true }

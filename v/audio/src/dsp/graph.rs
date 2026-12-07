@@ -430,7 +430,7 @@ impl AudioGraph {
             .buffers
             .get(&buffer_id)
             .ok_or_else(|| AudioGraphError::new(format!("a buffer's channel: no channel {channel} of buffer {buffer_id}")))?;
-        let mut guard = buf.inner.write().unwrap();
+        let mut guard = buf.inner.write().unwrap_or_else(|e| e.into_inner());
         if channel < 0 || (channel as usize) >= guard.channels.len() {
             return Err(AudioGraphError::new(format!("a buffer's channel: no channel {channel} of buffer {buffer_id}")));
         }
@@ -783,7 +783,7 @@ impl AudioGraph {
             }
             let (init_ch, wake_q) = match compiled[i].payload {
                 NodePayload::Oscillator { node_id, .. } => {
-                    let GraphNode::Oscillator(osc) = self.nodes.get(&node_id).unwrap() else {
+                    let Some(GraphNode::Oscillator(osc)) = self.nodes.get(&node_id) else {
                         unreachable!()
                     };
                     let wq = if let Some(start_f) = osc.start_frame {
@@ -795,7 +795,7 @@ impl AudioGraph {
                     (1, wq)
                 }
                 NodePayload::BufferSource { node_id, .. } => {
-                    let GraphNode::BufferSource(bs) = self.nodes.get(&node_id).unwrap() else {
+                    let Some(GraphNode::BufferSource(bs)) = self.nodes.get(&node_id) else {
                         unreachable!()
                     };
                     if let (Some(buf), Some(start_f)) = (&bs.buffer, bs.start_frame) {
@@ -1085,7 +1085,7 @@ impl AudioGraph {
 
                 match compiled[idx].payload {
                     NodePayload::Oscillator { node_id, eval_offset } => {
-                        let GraphNode::Oscillator(osc) = self.nodes.get_mut(&node_id).unwrap() else {
+                        let Some(GraphNode::Oscillator(osc)) = self.nodes.get_mut(&node_id) else {
                             unreachable!()
                         };
                         if let Some(stop_f) = osc.stop_frame
@@ -1110,7 +1110,7 @@ impl AudioGraph {
                     }
 
                     NodePayload::BufferSource { node_id, eval_offset } => {
-                        let GraphNode::BufferSource(bs) = self.nodes.get_mut(&node_id).unwrap() else {
+                        let Some(GraphNode::BufferSource(bs)) = self.nodes.get_mut(&node_id) else {
                             unreachable!()
                         };
                         let ch = bs.buffer.as_ref().map_or(1, |b| b.number_of_channels());
@@ -1172,7 +1172,7 @@ impl AudioGraph {
                         if node_out_scratch.len() < need_len {
                             node_out_scratch.resize(need_len, 0.0);
                         }
-                        let GraphNode::Gain(g_node) = self.nodes.get_mut(&node_id).unwrap() else {
+                        let Some(GraphNode::Gain(g_node)) = self.nodes.get_mut(&node_id) else {
                             unreachable!()
                         };
                         let silent = g_node.process_block(
@@ -1209,7 +1209,7 @@ impl AudioGraph {
                             &mut mix_scratch,
                         );
                         let (in_base, in_ch, in_silent) = resolve_input(mixed, &compiled, &mix_scratch);
-                        let GraphNode::Biquad(bq) = self.nodes.get_mut(&node_id).unwrap() else {
+                        let Some(GraphNode::Biquad(bq)) = self.nodes.get_mut(&node_id) else {
                             unreachable!()
                         };
                         if in_silent && bq.is_settled() {
@@ -1281,7 +1281,7 @@ impl AudioGraph {
                         if node_out_scratch.len() < need_len {
                             node_out_scratch.resize(need_len, 0.0);
                         }
-                        let GraphNode::Panner(panner) = self.nodes.get_mut(&node_id).unwrap() else {
+                        let Some(GraphNode::Panner(panner)) = self.nodes.get_mut(&node_id) else {
                             unreachable!()
                         };
                         let silent = panner.process_block(
@@ -1322,7 +1322,7 @@ impl AudioGraph {
                         if node_out_scratch.len() < need_len {
                             node_out_scratch.resize(need_len, 0.0);
                         }
-                        let GraphNode::Compressor(comp) = self.nodes.get_mut(&node_id).unwrap() else {
+                        let Some(GraphNode::Compressor(comp)) = self.nodes.get_mut(&node_id) else {
                             unreachable!()
                         };
                         let (_, rest) = param_evals.split_at_mut(eval_offset);
@@ -1368,7 +1368,7 @@ impl AudioGraph {
                             &mut mix_scratch,
                         );
                         let (in_base, in_ch, in_silent) = resolve_input(mixed, &compiled, &mix_scratch);
-                        let GraphNode::Convolver(conv_node) = self.nodes.get_mut(&node_id).unwrap() else {
+                        let Some(GraphNode::Convolver(conv_node)) = self.nodes.get_mut(&node_id) else {
                             unreachable!()
                         };
                         let Some(conv) = conv_node.prepare(in_ch, self.sample_rate) else {
@@ -1394,7 +1394,7 @@ impl AudioGraph {
 
                     NodePayload::Delay { node_id, eval_offset, cyclic } => {
                         if cyclic {
-                            let GraphNode::Delay(delay) = self.nodes.get_mut(&node_id).unwrap() else {
+                            let Some(GraphNode::Delay(delay)) = self.nodes.get_mut(&node_id) else {
                                 unreachable!()
                             };
                             let out_ch = delay.output_channel_count();
@@ -1424,7 +1424,7 @@ impl AudioGraph {
                                 &mut mix_scratch,
                             );
                             let (in_base, in_ch, in_silent) = resolve_input(mixed, &compiled, &mix_scratch);
-                            let GraphNode::Delay(delay) = self.nodes.get_mut(&node_id).unwrap() else {
+                            let Some(GraphNode::Delay(delay)) = self.nodes.get_mut(&node_id) else {
                                 unreachable!()
                             };
                             if in_silent && delay.is_drained() {
@@ -1480,7 +1480,9 @@ impl AudioGraph {
                             compiled[idx].is_silent = true;
                             continue;
                         }
-                        let src = in_base.unwrap();
+                        let Some(src) = in_base else {
+                            continue;
+                        };
                         let need_len = 2 * quantum;
                         if node_out_scratch.len() < need_len {
                             node_out_scratch.resize(need_len, 0.0);
@@ -1507,7 +1509,7 @@ impl AudioGraph {
             for cw in &cyclic_writes {
                 let mixed = mix_inputs(&compiled, &cw.input_indices, 0, &[], cw.clamp_channels, count, quantum, &mut mix_scratch);
                 let (in_base, in_ch, in_silent) = resolve_input(mixed, &compiled, &mix_scratch);
-                let GraphNode::Delay(delay) = self.nodes.get_mut(&cw.node_id).unwrap() else {
+                let Some(GraphNode::Delay(delay)) = self.nodes.get_mut(&cw.node_id) else {
                     continue;
                 };
                 delay.write_cycle_block(in_base, quantum, in_ch, in_silent, count);

@@ -17,9 +17,52 @@ use crate::core::doc::{OarSessionDoc, OarSessionState, TASK_SCOPE, UsageTotals, 
 use crate::core::engine::{Engine, git_status_summary};
 use crate::core::events::AgentEvent;
 use crate::core::extension::Extension;
-use crate::core::tool::{ReplayPolicy, Tool, ToolContext, TypedTool, TypedToolAdapter, TypedToolOutput};
+use crate::core::tool::{ReplayPolicy, Tool, ToolContext, ToolError, TypedTool, TypedToolAdapter, TypedToolOutput};
 use crate::durable::{self, Error, Scheduler, Store, Task, TaskContext, TaskStatus, Transition, WaitMode};
+use v_core::core::fault::{ErrorClass, Reportable};
 use v_oar::BoxFuture;
+
+#[derive(Debug, thiserror::Error)]
+enum OarValidationError {
+    #[error("runtime `{0}` is not allowed by OAR policy")]
+    RuntimeNotAllowed(String),
+    #[error(transparent)]
+    Runtime(#[from] v_oar::AgentError),
+    #[error("invalid permission_mode `{0}`: expected plan, ask, accept_edits, or bypass")]
+    InvalidPermissionMode(String),
+    #[error("cwd must not be empty")]
+    EmptyCwd,
+    #[error("invalid cwd `{cwd}`: {source}")]
+    InvalidCwd {
+        cwd: String,
+        #[source]
+        source: std::io::Error,
+    },
+    #[error("cwd `{0}` is not a directory")]
+    CwdNotDirectory(String),
+    #[error("cwd `{0}` is outside allowed_workdirs")]
+    CwdOutsideAllowed(String),
+    #[error(transparent)]
+    Store(#[from] Error),
+    #[error("OAR recursion depth {depth} reached max_depth {max_depth}")]
+    MaxDepth { depth: u32, max_depth: u32 },
+    #[error("max concurrent OAR sessions ({0}) reached")]
+    MaxConcurrent(usize),
+    #[error("concurrent mutating OAR session already active on `{0}`")]
+    ConcurrentMutating(String),
+}
+
+impl Reportable for OarValidationError {
+    fn error_class(&self) -> ErrorClass {
+        match self {
+            Self::RuntimeNotAllowed(_) | Self::CwdOutsideAllowed(_) => ErrorClass::Forbidden,
+            Self::InvalidPermissionMode(_) | Self::EmptyCwd | Self::InvalidCwd { .. } | Self::CwdNotDirectory(_) => ErrorClass::InvalidInput,
+            Self::MaxDepth { .. } | Self::MaxConcurrent(_) => ErrorClass::RateLimited,
+            Self::ConcurrentMutating(_) => ErrorClass::Conflict,
+            Self::Runtime(_) | Self::Store(_) => ErrorClass::Internal,
+        }
+    }
+}
 
 pub const OAR_TASK_KIND: &str = "pi.oar.run";
 pub const OAR_PHASE_OPEN: &str = "open";
@@ -189,7 +232,7 @@ impl TypedTool for OarList {
         ReplayPolicy::Safe
     }
 
-    fn execute<'a>(&'a self, _args: Self::Args, _ctx: &'a ToolContext) -> BoxFuture<'a, Result<TypedToolOutput<Self::Details>, String>> {
+    fn execute<'a>(&'a self, _args: Self::Args, _ctx: &'a ToolContext) -> BoxFuture<'a, Result<TypedToolOutput<Self::Details>, ToolError>> {
         Box::pin(async move {
             let mut runtimes = Vec::new();
             for rt in self.inner.registry.list() {
@@ -221,7 +264,7 @@ impl TypedTool for OarList {
                 })
                 .collect();
             let details = OarListDetails { runtimes, active_sessions };
-            let text = serde_json::to_string(&details).map_err(|e| e.to_string())?;
+            let text = serde_json::to_string(&details)?;
             Ok(TypedToolOutput::ok_with(text, details))
         })
     }
@@ -269,8 +312,8 @@ impl TypedTool for OarRun {
         ReplayPolicy::Unsafe
     }
 
-    fn execute<'a>(&'a self, _args: Self::Args, _ctx: &'a ToolContext) -> BoxFuture<'a, Result<TypedToolOutput<Self::Details>, String>> {
-        Box::pin(std::future::ready(Err("oar_run requires the durable engine dispatcher".into())))
+    fn execute<'a>(&'a self, _args: Self::Args, _ctx: &'a ToolContext) -> BoxFuture<'a, Result<TypedToolOutput<Self::Details>, ToolError>> {
+        Box::pin(std::future::ready(Err(ToolError::execution("oar_run requires the durable engine dispatcher"))))
     }
 }
 
@@ -307,19 +350,20 @@ impl TypedTool for OarSteer {
         ReplayPolicy::Unsafe
     }
 
-    fn execute<'a>(&'a self, args: Self::Args, _ctx: &'a ToolContext) -> BoxFuture<'a, Result<TypedToolOutput<Self::Details>, String>> {
+    fn execute<'a>(&'a self, args: Self::Args, _ctx: &'a ToolContext) -> BoxFuture<'a, Result<TypedToolOutput<Self::Details>, ToolError>> {
         Box::pin(async move {
-            let active = find_active_session(&self.inner.active, &args.target).ok_or_else(|| format!("no active OAR session matching `{}`", args.target))?;
+            let active = find_active_session(&self.inner.active, &args.target)
+                .ok_or_else(|| ToolError::not_found(format!("no active OAR session matching `{}`", args.target)))?;
             active
                 .session
                 .steer(vec![ContentBlock::Text(args.message)])
                 .await
-                .map_err(|e| format!("failed to steer OAR session: {e}"))?;
+                .map_err(ToolError::OarSteer)?;
             let details = OarSteerDetails {
                 task_id: active.task_id,
                 vendor_session_id: active.vendor_session_id,
             };
-            let text = serde_json::to_string(&details).map_err(|e| e.to_string())?;
+            let text = serde_json::to_string(&details)?;
             Ok(TypedToolOutput::ok_with(text, details))
         })
     }
@@ -358,9 +402,10 @@ impl TypedTool for OarStop {
         ReplayPolicy::Unsafe
     }
 
-    fn execute<'a>(&'a self, args: Self::Args, ctx: &'a ToolContext) -> BoxFuture<'a, Result<TypedToolOutput<Self::Details>, String>> {
+    fn execute<'a>(&'a self, args: Self::Args, ctx: &'a ToolContext) -> BoxFuture<'a, Result<TypedToolOutput<Self::Details>, ToolError>> {
         Box::pin(async move {
-            let removed = remove_active_session(&self.inner.active, &args.target).ok_or_else(|| format!("no active OAR session matching `{}`", args.target))?;
+            let removed = remove_active_session(&self.inner.active, &args.target)
+                .ok_or_else(|| ToolError::not_found(format!("no active OAR session matching `{}`", args.target)))?;
             abort_and_dispose(&removed.session, &removed.task_id, "oar_stop").await;
             if let Some(scheduler) = &ctx.scheduler
                 && let Err(err) = scheduler.abort(&removed.task_id).await
@@ -372,7 +417,7 @@ impl TypedTool for OarStop {
                 vendor_session_id: removed.vendor_session_id,
                 stopped: true,
             };
-            let text = serde_json::to_string(&details).map_err(|e| e.to_string())?;
+            let text = serde_json::to_string(&details)?;
             Ok(TypedToolOutput::ok_with(text, details))
         })
     }
@@ -518,7 +563,7 @@ impl OarExtension {
 
         let cp = match self.validate_and_build_checkpoint(&args, call, tc, engine).await {
             Ok(cp) => cp,
-            Err(err) => return engine.complete_dispatched_tool(tc, call, err, true).await,
+            Err(err) => return engine.complete_dispatched_tool(tc, call, err.to_string(), true).await,
         };
 
         let mut child = Task::new(OAR_TASK_KIND, OAR_PHASE_OPEN);
@@ -540,11 +585,11 @@ impl OarExtension {
         call: &ToolCall,
         tc: &TaskContext,
         engine: &Engine,
-    ) -> std::result::Result<OarRunCheckpoint, String> {
+    ) -> std::result::Result<OarRunCheckpoint, OarValidationError> {
         if !runtime_allowed(&self.inner.policy, &args.runtime) {
-            return Err(format!("runtime `{}` is not allowed by OAR policy", args.runtime));
+            return Err(OarValidationError::RuntimeNotAllowed(args.runtime.clone()));
         }
-        self.inner.registry.require(&args.runtime).map_err(|e| e.to_string())?;
+        self.inner.registry.require(&args.runtime)?;
 
         let permission_mode = match args.permission_mode.as_deref() {
             Some(raw) => parse_permission_mode(raw)?,
@@ -553,11 +598,11 @@ impl OarExtension {
 
         let raw_cwd = PathBuf::from(args.cwd.trim());
         if raw_cwd.as_os_str().is_empty() {
-            return Err("cwd must not be empty".into());
+            return Err(OarValidationError::EmptyCwd);
         }
-        let canonical_cwd = std::fs::canonicalize(&raw_cwd).map_err(|e| format!("invalid cwd `{}`: {e}", args.cwd))?;
+        let canonical_cwd = std::fs::canonicalize(&raw_cwd).map_err(|source| OarValidationError::InvalidCwd { cwd: args.cwd.clone(), source })?;
         if !canonical_cwd.is_dir() {
-            return Err(format!("cwd `{}` is not a directory", canonical_cwd.display()));
+            return Err(OarValidationError::CwdNotDirectory(canonical_cwd.display().to_string()));
         }
         if !self.inner.policy.allowed_workdirs.is_empty() {
             let mut matched = false;
@@ -569,27 +614,30 @@ impl OarExtension {
                 }
             }
             if !matched {
-                return Err(format!("cwd `{}` is outside allowed_workdirs", canonical_cwd.display()));
+                return Err(OarValidationError::CwdOutsideAllowed(canonical_cwd.display().to_string()));
             }
         }
 
-        let depth = compute_oar_depth(engine.store(), &tc.task.id).await.map_err(|e| e.to_string())?;
+        let depth = compute_oar_depth(engine.store(), &tc.task.id).await?;
         if depth >= self.inner.policy.max_depth {
-            return Err(format!("OAR recursion depth {depth} reached max_depth {}", self.inner.policy.max_depth));
+            return Err(OarValidationError::MaxDepth {
+                depth,
+                max_depth: self.inner.policy.max_depth,
+            });
         }
 
         self.inner.prune_terminal_active().await;
         {
             let active = self.inner.active.lock();
             if active.len() >= self.inner.policy.max_concurrent {
-                return Err(format!("max concurrent OAR sessions ({}) reached", self.inner.policy.max_concurrent));
+                return Err(OarValidationError::MaxConcurrent(self.inner.policy.max_concurrent));
             }
             if permission_mode != PermissionMode::Plan
                 && active
                     .values()
                     .any(|r| r.entry.canonical_cwd == canonical_cwd && r.entry.permission_mode != PermissionMode::Plan)
             {
-                return Err(format!("concurrent mutating OAR session already active on `{}`", canonical_cwd.display()));
+                return Err(OarValidationError::ConcurrentMutating(canonical_cwd.display().to_string()));
             }
         }
 
@@ -1128,13 +1176,13 @@ fn runtime_allowed(policy: &OarPolicy, runtime_id: &str) -> bool {
     }
 }
 
-fn parse_permission_mode(raw: &str) -> std::result::Result<PermissionMode, String> {
+fn parse_permission_mode(raw: &str) -> std::result::Result<PermissionMode, OarValidationError> {
     match raw.trim().to_ascii_lowercase().as_str() {
         "plan" => Ok(PermissionMode::Plan),
         "ask" => Ok(PermissionMode::Ask),
         "accept_edits" | "acceptedits" => Ok(PermissionMode::AcceptEdits),
         "bypass" => Ok(PermissionMode::Bypass),
-        other => Err(format!("invalid permission_mode `{other}`: expected plan, ask, accept_edits, or bypass")),
+        other => Err(OarValidationError::InvalidPermissionMode(other.to_owned())),
     }
 }
 

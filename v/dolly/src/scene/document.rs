@@ -482,7 +482,9 @@ impl SceneDocument {
 
     pub fn set(&mut self, p: Prop, v: SceneValue, id: usize) -> Result<(), SceneError> {
         self.check(p, &v, id)?;
-        let n = self.node_mut(id).unwrap();
+        let Some(n) = self.node_mut(id) else {
+            return Err(SceneError(format!("unknown node {id}")));
+        };
         if n.values[p as usize].as_ref() == Some(&v) {
             return Ok(());
         }
@@ -527,7 +529,10 @@ impl SceneDocument {
         let i = self
             .slot(n, code)
             .ok_or_else(|| SceneError(format!("a {} has no property {code}", self.kind_name(id))))?;
-        let prop_idx = self.classes[n.klass.unwrap()].props[i] - Self::CUSTOM_BASE;
+        let Some(klass_idx) = n.klass else {
+            return Err(SceneError(format!("a {} has no property {code}", self.kind_name(id))));
+        };
+        let prop_idx = self.classes[klass_idx].props[i] - Self::CUSTOM_BASE;
         let c = &self.custom_props[prop_idx];
         if !c.kind.accepts(v) {
             return Err(SceneError(format!("{}.{} cannot be {v:?}", self.kind_name(id), c.name)));
@@ -540,9 +545,15 @@ impl SceneDocument {
             return self.set(p, v, id);
         }
         self.check_code(code, &v, id)?;
-        let n = self.node(id).unwrap();
-        let i = self.slot(n, code).unwrap();
-        self.node_mut(id).unwrap().custom[i] = Some(v);
+        let Some(n) = self.node(id) else {
+            return Err(SceneError(format!("unknown node {id}")));
+        };
+        let Some(i) = self.slot(n, code) else {
+            return Err(SceneError(format!("a {} has no property {code}", self.kind_name(id))));
+        };
+        if let Some(node) = self.node_mut(id) {
+            node.custom[i] = Some(v);
+        }
         Ok(())
     }
 
@@ -557,7 +568,9 @@ impl SceneDocument {
         let Some(i) = self.slot(n, code) else {
             return;
         };
-        self.node_mut(id).unwrap().custom[i] = None;
+        if let Some(node) = self.node_mut(id) {
+            node.custom[i] = None;
+        }
     }
 
     pub fn is_set(&self, code: usize, id: usize) -> bool {

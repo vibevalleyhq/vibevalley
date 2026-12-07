@@ -10,7 +10,7 @@ mod inspect;
 use serde_json::Value;
 use vibevalley_protocol::{HostCapturedImage, VdpError};
 
-pub(crate) use crate::vdp_bus::{hit_from_hosted_node, select_deepest_hit};
+pub(crate) use crate::platform::vdp_bus::{hit_from_hosted_node, select_deepest_hit};
 pub(crate) use commands::{
     exec_close_pane, exec_dispatch_action, exec_get_terminal_grid, exec_get_update_state, exec_navigate, exec_open_pane, exec_page_draw, exec_resize,
     exec_run_command, exec_save, exec_send_terminal_input, exec_set_diorama_clock, exec_set_theme, exec_ui_highlight, exec_ui_set_inspector_mode,
@@ -25,7 +25,7 @@ pub use inspect::{dump, step_unpainted_dioramas};
 /// captures return a pending handle so neither the GPUI thread nor Tokio blocks.
 pub(crate) enum GpuiExecResult {
     Ready(Result<Value, VdpError>),
-    PendingWebviewCapture(tokio::sync::oneshot::Receiver<Result<HostCapturedImage, String>>),
+    PendingWebviewCapture(tokio::sync::oneshot::Receiver<Result<HostCapturedImage, crate::platform::capture::CaptureError>>),
     #[cfg(feature = "shot")]
     PendingShellPng {
         image: image::RgbaImage,

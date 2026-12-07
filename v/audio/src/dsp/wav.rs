@@ -4,6 +4,8 @@ use std::fs::{self, File};
 use std::io::{BufWriter, Write};
 use std::path::Path;
 
+use crate::AudioError;
+
 const WRITE_CHUNK_FRAMES: usize = 16_384;
 
 /// Converts a normalized `f32` sample to signed 16-bit PCM with symmetric rounding and clamping.
@@ -17,15 +19,22 @@ pub fn f32_to_i16(sample: f32) -> i16 {
 }
 
 /// Writes a 44-byte RIFF WAVE header for interleaved stereo PCM or IEEE float audio.
-pub fn write_wav_header<W: Write>(writer: &mut W, channels: u16, sample_rate: u32, bits_per_sample: u16, is_float: bool, frames: usize) -> Result<(), String> {
+pub fn write_wav_header<W: Write>(
+    writer: &mut W,
+    channels: u16,
+    sample_rate: u32,
+    bits_per_sample: u16,
+    is_float: bool,
+    frames: usize,
+) -> Result<(), AudioError> {
     let bytes_per_sample = u32::from(bits_per_sample / 8);
     let block_align = u32::from(channels) * bytes_per_sample;
-    let byte_rate = sample_rate.checked_mul(block_align).ok_or_else(|| "WAV byte rate overflow".to_owned())?;
+    let byte_rate = sample_rate.checked_mul(block_align).ok_or(AudioError::WavLimit("WAV byte rate overflow"))?;
     let data_bytes_u64 = (frames as u64) * u64::from(block_align);
-    let data_bytes = u32::try_from(data_bytes_u64).map_err(|_| "WAV data size exceeds 4 GiB RIFF limit".to_owned())?;
-    let riff_size = 36u32.checked_add(data_bytes).ok_or_else(|| "WAV RIFF size exceeds 4 GiB limit".to_owned())?;
+    let data_bytes = u32::try_from(data_bytes_u64).map_err(|_| AudioError::WavLimit("WAV data size exceeds 4 GiB RIFF limit"))?;
+    let riff_size = 36u32.checked_add(data_bytes).ok_or(AudioError::WavLimit("WAV RIFF size exceeds 4 GiB limit"))?;
     let format_tag: u16 = if is_float { 3 } else { 1 };
-    let block_align_u16 = u16::try_from(block_align).map_err(|_| "WAV block align overflow".to_owned())?;
+    let block_align_u16 = u16::try_from(block_align).map_err(|_| AudioError::WavLimit("WAV block align overflow"))?;
 
     let mut hdr = [0u8; 44];
     hdr[0..4].copy_from_slice(b"RIFF");
@@ -42,11 +51,11 @@ pub fn write_wav_header<W: Write>(writer: &mut W, channels: u16, sample_rate: u3
     hdr[36..40].copy_from_slice(b"data");
     hdr[40..44].copy_from_slice(&data_bytes.to_le_bytes());
 
-    writer.write_all(&hdr).map_err(|e| format!("failed to write WAV header: {e}"))
+    writer.write_all(&hdr).map_err(AudioError::WavHeaderWrite)
 }
 
 /// Encodes stereo `f32` channels as an in-memory 16-bit PCM RIFF WAV byte buffer.
-pub fn encode_wav_i16(left: &[f32], right: &[f32], sample_rate: u32) -> Result<Vec<u8>, String> {
+pub fn encode_wav_i16(left: &[f32], right: &[f32], sample_rate: u32) -> Result<Vec<u8>, AudioError> {
     let frames = left.len().min(right.len());
     let mut out = Vec::with_capacity(44 + frames * 4);
     write_wav_header(&mut out, 2, sample_rate, 16, false, frames)?;
@@ -58,7 +67,7 @@ pub fn encode_wav_i16(left: &[f32], right: &[f32], sample_rate: u32) -> Result<V
 }
 
 /// Encodes stereo `f32` channels as an in-memory 32-bit IEEE float RIFF WAV byte buffer.
-pub fn encode_wav_f32(left: &[f32], right: &[f32], sample_rate: u32) -> Result<Vec<u8>, String> {
+pub fn encode_wav_f32(left: &[f32], right: &[f32], sample_rate: u32) -> Result<Vec<u8>, AudioError> {
     let frames = left.len().min(right.len());
     let mut out = Vec::with_capacity(44 + frames * 8);
     write_wav_header(&mut out, 2, sample_rate, 32, true, frames)?;
@@ -70,12 +79,18 @@ pub fn encode_wav_f32(left: &[f32], right: &[f32], sample_rate: u32) -> Result<V
 }
 
 /// Writes stereo `f32` channels to `path` as a 16-bit PCM RIFF WAV file.
-pub fn write_wav_i16(path: &Path, left: &[f32], right: &[f32], sample_rate: u32) -> Result<(), String> {
+pub fn write_wav_i16(path: &Path, left: &[f32], right: &[f32], sample_rate: u32) -> Result<(), AudioError> {
     let frames = left.len().min(right.len());
     let _ = fs::remove_file(path);
-    let file = File::create(path).map_err(|e| format!("sound: cannot write {}: {e}", path.display()))?;
+    let file = File::create(path).map_err(|source| AudioError::WriteFile {
+        path: path.to_path_buf(),
+        source,
+    })?;
     let mut writer = BufWriter::with_capacity(256 * 1024, file);
-    write_wav_header(&mut writer, 2, sample_rate, 16, false, frames).map_err(|e| format!("sound: {}: {e}", path.display()))?;
+    write_wav_header(&mut writer, 2, sample_rate, 16, false, frames).map_err(|source| AudioError::WriteFileHeader {
+        path: path.to_path_buf(),
+        source: Box::new(source),
+    })?;
 
     let mut scratch = vec![0u8; WRITE_CHUNK_FRAMES * 4];
     let mut at = 0usize;
@@ -91,21 +106,31 @@ pub fn write_wav_i16(path: &Path, left: &[f32], right: &[f32], sample_rate: u32)
             scratch[off + 3] = r[1];
             off += 4;
         }
-        writer
-            .write_all(&scratch[..off])
-            .map_err(|e| format!("sound: cannot write {}: {e}", path.display()))?;
+        writer.write_all(&scratch[..off]).map_err(|source| AudioError::WriteFile {
+            path: path.to_path_buf(),
+            source,
+        })?;
         at += n;
     }
-    writer.flush().map_err(|e| format!("sound: cannot flush {}: {e}", path.display()))
+    writer.flush().map_err(|source| AudioError::FlushFile {
+        path: path.to_path_buf(),
+        source,
+    })
 }
 
 /// Writes stereo `f32` channels to `path` as a 32-bit IEEE float RIFF WAV file.
-pub fn write_wav_f32(path: &Path, left: &[f32], right: &[f32], sample_rate: u32) -> Result<(), String> {
+pub fn write_wav_f32(path: &Path, left: &[f32], right: &[f32], sample_rate: u32) -> Result<(), AudioError> {
     let frames = left.len().min(right.len());
     let _ = fs::remove_file(path);
-    let file = File::create(path).map_err(|e| format!("sound: cannot write {}: {e}", path.display()))?;
+    let file = File::create(path).map_err(|source| AudioError::WriteFile {
+        path: path.to_path_buf(),
+        source,
+    })?;
     let mut writer = BufWriter::with_capacity(256 * 1024, file);
-    write_wav_header(&mut writer, 2, sample_rate, 32, true, frames).map_err(|e| format!("sound: {}: {e}", path.display()))?;
+    write_wav_header(&mut writer, 2, sample_rate, 32, true, frames).map_err(|source| AudioError::WriteFileHeader {
+        path: path.to_path_buf(),
+        source: Box::new(source),
+    })?;
 
     let mut scratch = vec![0u8; WRITE_CHUNK_FRAMES * 8];
     let mut at = 0usize;
@@ -119,12 +144,16 @@ pub fn write_wav_f32(path: &Path, left: &[f32], right: &[f32], sample_rate: u32)
             scratch[off + 4..off + 8].copy_from_slice(&r);
             off += 8;
         }
-        writer
-            .write_all(&scratch[..off])
-            .map_err(|e| format!("sound: cannot write {}: {e}", path.display()))?;
+        writer.write_all(&scratch[..off]).map_err(|source| AudioError::WriteFile {
+            path: path.to_path_buf(),
+            source,
+        })?;
         at += n;
     }
-    writer.flush().map_err(|e| format!("sound: cannot flush {}: {e}", path.display()))
+    writer.flush().map_err(|source| AudioError::FlushFile {
+        path: path.to_path_buf(),
+        source,
+    })
 }
 
 #[cfg(test)]

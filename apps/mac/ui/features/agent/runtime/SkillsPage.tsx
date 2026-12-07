@@ -1,4 +1,4 @@
-import { computed, Scroll, signal, Text, View, windowSize } from "nsh";
+import { computed, Scroll, signal, Text, View } from "nsh";
 
 import { list as listed, t } from "@vibevalley/i18n";
 import type { Agent, RuntimeInfo, Skill } from "@vibevalley/protocol";
@@ -17,8 +17,9 @@ import { createAct } from "../../../infra/act";
 import { reasonOf } from "../../../infra/api";
 import { Keyed } from "../../../infra/base/dom";
 import { matches } from "../../../infra/base/search";
+import { useMinWidth } from "../../../infra/base/viewport";
 import { type Submission, useForm } from "../../../infra/form";
-import { defineEndpointQuery, mutateEndpoint, ready, retryRead, useAgents, useQuery, useQueryClient, useRuntimes } from "../../../infra/query";
+import { mutateEndpoint, ready, useAgents, useQuery, useQueryClient, useRuntimes, skillsListQuery } from "../../../infra/query";
 import { Link as A, useRouter } from "../../../infra/router";
 import { untrack } from "../../../infra/solid";
 import { type InstalledSkill, installedSkills } from "./quota";
@@ -64,8 +65,7 @@ function builtInSkillDisplay(skill: Skill): { readonly name: string; readonly de
   }
 }
 
-const skillsQuery = defineEndpointQuery("skill.list", retryRead);
-export const useSkills = () => useQuery(skillsQuery);
+export const useSkills = () => useQuery(skillsListQuery);
 
 export function SkillsPage(props: { id?: string | undefined }) {
   const router = useRouter();
@@ -107,7 +107,7 @@ export function SkillsPage(props: { id?: string | undefined }) {
   });
   const count = (shown: number, total: number) => (q() ? `${shown} / ${total}` : `${total}`);
   const open = computed(() => shownInstalled() ?? first());
-  const lg = () => windowSize().width >= 1024;
+  const lg = useMinWidth(1024);
 
   const bookBody = () => (
     <>

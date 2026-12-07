@@ -22,3 +22,5 @@ pub mod svg;
 pub mod svg_doc;
 pub mod svg_json;
 pub mod svg_source;
+
+pub use svg_source::SvgError;

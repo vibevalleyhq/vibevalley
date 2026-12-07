@@ -1,7 +1,8 @@
 mod git;
 mod lifecycle;
 mod sidebar;
-pub(in crate::shell) use sidebar::CHAT_PANE_VIEW;
+pub(in crate::shell) use lifecycle::ProjectOpenError;
+pub(in crate::shell) use sidebar::{CHAT_PANE_VIEW, FILES_PANE_VIEW, TRAJECTORY_PANE_VIEW};
 #[cfg(test)]
 mod tests;
 
@@ -9,7 +10,7 @@ use std::path::{Path, PathBuf};
 
 use v_core::git::Repo;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
 pub(super) struct SidebarTopics {
     pub rail: bool,
     pub files: bool,
@@ -17,6 +18,11 @@ pub(super) struct SidebarTopics {
 }
 
 impl SidebarTopics {
+    pub const EMPTY: Self = Self {
+        rail: false,
+        files: false,
+        git: false,
+    };
     pub const ALL: Self = Self {
         rail: true,
         files: true,
@@ -32,6 +38,30 @@ impl SidebarTopics {
         files: true,
         git: false,
     };
+
+    pub const fn is_empty(&self) -> bool {
+        !self.rail && !self.files && !self.git
+    }
+
+    pub fn merge(&mut self, other: Self) {
+        self.rail |= other.rail;
+        self.files |= other.files;
+        self.git |= other.git;
+    }
+}
+
+/// Compares two filesystem paths ignoring trailing slashes (while preserving `"/"`).
+pub(in crate::shell) fn paths_equal_normalized(a: &Path, b: &Path) -> bool {
+    let norm = |p: &Path| {
+        let s = p.to_string_lossy();
+        let trimmed = s.trim_end_matches('/');
+        if trimmed.is_empty() && !s.is_empty() {
+            "/".to_owned()
+        } else {
+            trimmed.to_owned()
+        }
+    };
+    norm(a) == norm(b)
 }
 
 /// Resolves the main git repository root to mount for a Workspace directory, or `None` when not a git repo.

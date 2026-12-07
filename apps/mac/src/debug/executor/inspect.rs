@@ -6,9 +6,9 @@ use vibevalley_protocol::{VdpCaptureScreenshotParams, VdpLayoutNode, VdpPageMetr
 use vibevalley_workspace::{PaneKind, TabId};
 
 use crate::hosted::{HostedView, ShellDebugHandle};
-use crate::panes::PaneEntity;
+use crate::platform::theme::Ui;
+use crate::shell::pane_entity::PaneEntity;
 use crate::shell::{Shell, tab_title};
-use crate::theme::Ui;
 
 use super::GpuiExecResult;
 
@@ -83,7 +83,7 @@ pub fn dump(shell: &Shell, cx: &App) -> Value {
                 "root": p.root(),
                 "active": shell.workspace.ws.active_id() == Some(p.id()),
                 "layout": p.layout.to_json(),
-                "focused_group": p.layout.focused,
+                "active_session": p.layout.active_session,
                 "tabs": tabs,
                 "tree_dirs_loaded": view.map(|v| v.tree.children.len()),
                 "git": view.map(|v| json!({
@@ -108,12 +108,10 @@ pub fn dump(shell: &Shell, cx: &App) -> Value {
         "panel": format!("{:?}", shell.chrome.panel),
         "native_workspace": shell.chrome.is_workspace(),
         "sidebar_visible": shell.chrome.sidebar_visible,
-        "inspector_open": shell.chrome.inspector_open,
-        "inspector_mounted": shell.chrome.inspector.is_some(),
+        "companion_open": shell.workspace.ws.active().and_then(|p| p.layout.active_session()).is_some_and(|s| s.is_companion_visible()),
         "theme_dark": Ui::get(cx).colors.dark,
         "projects": projects,
         "sidebar": shell.chrome.sidebar.read(cx).debug_state(),
-        "inspector": shell.chrome.inspector.as_ref().map(|s| s.view.read(cx).debug_state()),
         "workbench": shell.chrome.workbench.read(cx).debug_state(),
         "diorama": shell.chrome.native_diorama.as_ref().map(|s| s.view.read(cx).debug_state()),
         "whiteboard": shell.chrome.code_viewport_registry.whiteboard_debug_state(cx),
@@ -129,7 +127,7 @@ pub fn dump(shell: &Shell, cx: &App) -> Value {
         "tray": shell.overlays.tray,
         "pane_entities": shell.workspace.panes.len(),
         "memory": crate::platform::memory_ffi::current_process_memory(),
-        "perf": crate::hosted::perf::snapshot(),
+        "perf": crate::platform::perf::snapshot(),
     })
 }
 
@@ -159,16 +157,6 @@ pub(crate) fn collect_targets(shell: &Shell, attached_ids: &HashSet<String>, cx:
             attached: attached_ids.contains("view:sidebar"),
         },
     ];
-
-    if shell.chrome.inspector.is_some() {
-        targets.push(VdpTarget {
-            id: "view:inspector".into(),
-            kind: VdpTargetKind::View,
-            title: "Inspector".into(),
-            url: None,
-            attached: attached_ids.contains("view:inspector"),
-        });
-    }
 
     if shell.overlays.palette.as_ref().is_some_and(|p| p.open) {
         targets.push(VdpTarget {
@@ -260,7 +248,6 @@ pub(crate) fn resolve_hosted_view(shell: &Shell, selector: Option<&str>, cx: &Ap
     match normalized {
         "workbench" | "vv" | "vibevalley" | "shell" => Some(("workbench".into(), shell.chrome.workbench.clone())),
         "sidebar" => Some(("sidebar".into(), shell.chrome.sidebar.clone())),
-        "inspector" => shell.chrome.inspector.as_ref().map(|s| ("inspector".into(), s.view.clone())),
         "palette" => shell.overlays.palette.as_ref().map(|p| ("palette".into(), p.view.clone())),
         "devtools" => shell
             .overlays
@@ -309,7 +296,7 @@ pub fn step_unpainted_dioramas(shell: &Shell, cx: &mut App) {
     }
 }
 
-pub(super) fn active_diorama(s: &Shell) -> Option<Entity<crate::diorama::DioramaView>> {
+pub(super) fn active_diorama(s: &Shell) -> Option<Entity<crate::hosted::adapters::diorama::DioramaView>> {
     if let Some(slot) = &s.chrome.native_diorama {
         return Some(slot.view.clone());
     }
@@ -325,7 +312,7 @@ pub(super) fn active_diorama(s: &Shell) -> Option<Entity<crate::diorama::Diorama
 pub(crate) fn capture_screenshot(params: &VdpCaptureScreenshotParams, window: &mut Window, cx: &mut App) -> GpuiExecResult {
     match params.target.unwrap_or_default() {
         VdpScreenshotTarget::Webview => {
-            let rx = crate::capture::capture_webview_cover(window, params.width, params.height, cx);
+            let rx = crate::platform::capture::capture_webview_cover(window, params.width, params.height, cx);
             GpuiExecResult::PendingWebviewCapture(rx)
         }
         VdpScreenshotTarget::Shell => {

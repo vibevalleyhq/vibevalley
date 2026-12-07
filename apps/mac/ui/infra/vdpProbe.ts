@@ -3,10 +3,12 @@
 // the host explicitly enables VDP via `host.params.vdpEnabled === true`.
 import { cleanup, host, untracked, windowSize, type ViewRef } from "nsh";
 
-import { type HostEventTypes, trustedHostEvent, type VdpUiBounds, type VdpUiNode, type VdpUiRequest } from "@vibevalley/protocol";
+import { createLogger, type HostEventTypes, trustedHostEvent, type VdpUiBounds, type VdpUiNode, type VdpUiRequest } from "@vibevalley/protocol";
 
 import { readHostViewName } from "./hostParams";
 import { appHistory } from "./router";
+
+const perfLongTaskLog = createLogger("perf.long_task");
 
 export interface VdpLayoutNode {
   readonly id: string;
@@ -204,7 +206,7 @@ export function createVdpPerfTracker(options: {
       const durationMs = round2(lateMs);
       push(longTasks, { seq, route, at: clock.wallNow(), durationMs });
       if (durationMs >= 300) {
-        console.warn(`[perf.long_task] route=${route} durationMs=${String(durationMs)}`);
+        perfLongTaskLog.warn(`route=${route} durationMs=${String(durationMs)}`);
       }
     }
     lastBeat = now;

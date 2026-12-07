@@ -324,7 +324,7 @@ fn block_html(out: &mut String, block: &DocBlock, ctx: &mut Ctx<'_>) {
                     );
                 }
                 Err(err) => {
-                    let _ = write!(out, r#"<div class="box"><strong>{}</strong><br>{}</div>"#, esc(label), esc(&err));
+                    let _ = write!(out, r#"<div class="box"><strong>{}</strong><br>{}</div>"#, esc(label), esc(&err.to_string()));
                 }
             }
         }

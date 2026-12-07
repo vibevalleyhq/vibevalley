@@ -105,6 +105,25 @@
       "error": "Error",
       "status": "Status",
       "turn": "Round"
+    },
+    "scale": {
+      "duration": "Duration",
+      "turns": "Turns",
+      "calls": "Calls"
+    },
+    "inspector": {
+      "summary": "Summary",
+      "payload": "Payload",
+      "result": "Result",
+      "status": "Status",
+      "timing": "Timing",
+      "tool": "Tool",
+      "tokens": "Tokens",
+      "step": "Step {seq}",
+      "close": "Close inspector",
+      "empty": "No content",
+      "prev": "Previous step",
+      "next": "Next step"
     }
   },
   "hub": {
@@ -131,7 +150,6 @@
     "openIssue": "Open ticket",
     "openProfile": "Open profile",
     "orchestratorRole": "Assistant",
-    "sectionActive": "Active",
     "sectionOrchestrators": "Assistants",
     "sectionRecent": "Recent",
     "showOlder": "Show {n} older runs",

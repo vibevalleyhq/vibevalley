@@ -23,6 +23,35 @@ pub enum ShutdownPhase {
     Persistence = 2,
 }
 
+/// Typed error returned by [`ServiceProvider::boot`], [`super::ManagedService::ready`],
+/// and [`super::ServiceSupervisor`] startup operations.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+pub enum AppBootError {
+    #[error("supervisor is shut down")]
+    ShutDown,
+    #[error("{service}: supervisor is shut down")]
+    ServiceShutDown { service: &'static str },
+    #[error("{unit}: {message}")]
+    UnitFailed { unit: &'static str, message: String },
+    #[error("{0}")]
+    Custom(String),
+}
+
+impl AppBootError {
+    pub fn custom(msg: impl Into<String>) -> Self {
+        Self::Custom(msg.into())
+    }
+}
+
+impl crate::core::fault::Reportable for AppBootError {
+    fn error_class(&self) -> crate::core::fault::ErrorClass {
+        match self {
+            Self::ShutDown | Self::ServiceShutDown { .. } => crate::core::fault::ErrorClass::Unavailable,
+            Self::UnitFailed { .. } | Self::Custom(_) => crate::core::fault::ErrorClass::Internal,
+        }
+    }
+}
+
 /// Pluggable unit of boot and teardown registered with [`super::ApplicationBuilder`].
 pub trait ServiceProvider: Send + Sync + 'static {
     fn name(&self) -> &'static str;
@@ -31,7 +60,7 @@ pub trait ServiceProvider: Send + Sync + 'static {
         ShutdownPhase::Modules
     }
 
-    fn boot<'a>(&'a self, _kit: &'a Kit) -> BoxFuture<'a, Result<(), String>> {
+    fn boot<'a>(&'a self, _kit: &'a Kit) -> BoxFuture<'a, Result<(), AppBootError>> {
         Box::pin(async { Ok(()) })
     }
 

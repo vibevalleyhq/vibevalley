@@ -12,7 +12,8 @@ Types, Schemas, the endpoint table and the client's methods are generated here f
 | `@vibevalley/protocol/schema` | a Schema for every contract type, generated from Rust into `src/schema.gen.ts`, each `satisfies Codec<T.X>` (`z.ZodType<T.X, Wire<T.X>>` in `src/codec.ts`, the wire side without the ids' brands): it fails to compile when the two differ; `src/schemaHelpers.ts` holds the few pieces that are not a shape |
 | `@vibevalley/protocol/api` | `endpoints` (method, path, parameters, request and answer Schemas, who may call), `Handlers`, `subscriptions` and `SubscriptionName` (SSE channels, reports, notes, sessions), generated from the served table into `src/endpoints.gen.ts`; `BizCode`, `BIZ_CODE_META`, `ApiError`, `ApiErrorEnvelope`, `ApiVoidEnvelope`, `apiSuccessEnvelope`, `Endpoint` and `input` from `src/endpoint.ts` |
 | `@vibevalley/protocol/host` | `Host`: what the page may ask of the native macOS shell around it (below), with the Schemas of what crosses (`UpdateState`, `CommandLineState`, `ThemeChoice`) |
-| `@vibevalley/protocol/ui` | shared client UI helpers used by both desktop and mobile (`media.ts` URI resolution, motion durations, color tinting, icon color lookup). Values that must agree across desktop, phone, CLI and agents are not written here: they arrive as contract fields (`Issue.assignedAgent`, `Issue.sessions`, `SessionView.issue`/`channel`/`repo`/`orchestrator`/`freeUser`), generated helpers (`isClosedIssueStatus`, `ISSUE_STAGE_WANTS_USER`) or `vibevalley/rich` bindings |
+
+Shared client UI primitives, widgets, and Agent presentation models live in `@vibevalley/ui` (`packages/ui`).
 
 
 ## The host

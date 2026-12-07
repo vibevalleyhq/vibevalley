@@ -10,12 +10,12 @@ use super::host::RuntimeHost;
 use super::session::{
     ActiveRunSnapshot, MailboxEntry, MailboxSource, PermissionEvent, Report, SessionDriver, SessionEngine, SessionLifecycleEvent, Trajectory,
 };
-use super::types::{Opened, Result, RuntimeConfig, RuntimeError, io};
+use super::types::{Opened, Result, RuntimeConfig, io};
 
 /// Reaps any surviving oar child process groups persisted in `session_run.pgid`
 /// from a previous crashed server instance, then clears their `pgid` column.
 async fn reap_orphan_runs_on_boot(host: &Arc<dyn RuntimeHost>) -> Result<()> {
-    let active = host.session_run_active_pgids().await.map_err(RuntimeError::Store)?;
+    let active = host.session_run_active_pgids().await?;
     if active.is_empty() {
         return Ok(());
     }
@@ -39,8 +39,8 @@ async fn reap_orphan_runs_on_boot(host: &Arc<dyn RuntimeHost>) -> Result<()> {
 /// interrupts active non-recoverable runs, and records drafts for recovery.
 pub async fn reopen_sessions(host: &Arc<dyn RuntimeHost>, paused_issues: &HashSet<String>) -> Result<Opened> {
     reap_orphan_runs_on_boot(host).await?;
-    let durable = host.durable_store().await.map_err(RuntimeError::Store)?;
-    let (stored, all_extras) = tokio::try_join!(host.session_all(), host.session_extras()).map_err(RuntimeError::Store)?;
+    let durable = host.durable_store().await?;
+    let (stored, all_extras) = tokio::try_join!(host.session_all(), host.session_extras())?;
     let is_drafting_session = |s: &Session| s.mode == Some(vibevalley_protocol::SessionMode::Draft);
     let mut recoverable_ids = HashSet::new();
     for s in &stored {
@@ -76,11 +76,7 @@ pub async fn reopen_sessions(host: &Arc<dyn RuntimeHost>, paused_issues: &HashSe
             let at = host.now();
             let summary = "Interrupted: VibeValley was closed while it worked";
             let session_id = session.id.clone();
-            if let Some(run) = host
-                .reopen_interrupt_session(&durable, session, drafting, at, summary)
-                .await
-                .map_err(RuntimeError::Store)?
-            {
+            if let Some(run) = host.reopen_interrupt_session(&durable, session, drafting, at, summary).await? {
                 opened.interrupted.push((session_id, run));
             }
         }

@@ -18,7 +18,7 @@
 | `utils`、`helpers`、`common`、`misc`、`lib`、`text.ts` | 归属概念名，或下沉到共同依赖层；文本按用途命名（`digest.ts`、`mentions.ts`） |
 | `XManager`、`XHandler`、`XUtil`、自造黑话 | 数据服务放 `crates/store-sql/src/service/`（`Service` / `<Domain>Service`）；深业务域用 `<domain>::Service`；基础模块用朴素单数名（`Storage`、`Setting`、`Provider`、`Repo`、`Game`）；组合根 `App`、路由门 `Router`、上下文 `Context`、工作树 `worktree` |
 
-代码技术性质不进名字，由静态检查守住：`ward guard`（`ts-ui-layer-boundaries` 与 `ts-subpackage-layers`）。仅有检查守住的约定位置例外：`prompts.ts`、`index.ts`、`packages/protocol/src/ui`（[契约](docs/subsystems/foundation.md#契约规则和数据库)）、`testing/` 与 `testing.ts`。
+代码技术性质不进名字，由静态检查守住：`ward guard`（`ts-ui-layer-boundaries` 与 `ts-subpackage-layers`）。仅有检查守住的约定位置例外：`prompts.ts`、`index.ts`、`packages/ui/src`（[契约](docs/subsystems/foundation.md#契约规则和数据库)）、`testing/` 与 `testing.ts`。
 
 ## 单数和复数
 

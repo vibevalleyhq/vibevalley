@@ -4,9 +4,9 @@
 
 ## 5.1 原生音频管线与程序化音效
 
-- **独占租约与串行队列（`apps/mac/src/audio/`）**：AVFoundation C 桥接（`vv_audio_*`/`vv_pcm_*`/`vv_capture_*`）由容量 `64` 的 `audio-commands` 线程串行执行，经 `CALL_RESERVED` 与 `CallAudio` RAII 租约保证独占：`SpeechAudio` 或 `LiveVoice` 持有 `reserve_for_call()` 时，常规播放直接拒绝；`CallAudio` 析构时执行 `capture_stop()` 与 `stop()` 释放锁。
-- **PCM 参数与语音状态机**：`PcmFormat` 限定采样率 `8,000–192,000 Hz`、`1–2` 声道 16-bit LE，Base64 分片上限 `2 MB`（`2 << 20`），麦克风采集缓冲 `640 * 10` 字节。朗读（`apps/mac/src/speech_audio.rs`）维护四态 `Phase`（`Idle` → `Playing` → `Draining` → `Stopping`）并以 `Claim` 绑定 `SharedSpeechStreams`；双工通话（`apps/mac/src/live_voice.rs`）由 `moss-live` 线程维护 WebSocket 语音、`Phase`（`Idle`/`Connecting`/`Live`/`Stopping`）、`muted` 与双轨字幕 `heard`/`said`。
-- **程序化音效（`apps/mac/src/audio/synth.rs`、`apps/mac/ui/infra/sound.ts`）**：`Pen` 与 `compose()` 按 `32 kHz` 实时合成并缓存 WAV 字节，`play_sound()` 零磁盘 I/O 播放；`sound.ts` 经 `hostApi.playSound` 触发。
+- **独占租约与串行队列（`apps/mac/src/platform/audio/`）**：AVFoundation C 桥接（`vv_audio_*`/`vv_pcm_*`/`vv_capture_*`）由容量 `64` 的 `audio-commands` 线程串行执行，经 `CALL_RESERVED` 与 `CallAudio` RAII 租约保证独占：`SpeechAudio` 或 `LiveVoice` 持有 `reserve_for_call()` 时，常规播放直接拒绝；`CallAudio` 析构时执行 `capture_stop()` 与 `stop()` 释放锁。
+- **PCM 参数与语音状态机**：`PcmFormat` 限定采样率 `8,000–192,000 Hz`、`1–2` 声道 16-bit LE，Base64 分片上限 `2 MB`（`2 << 20`），麦克风采集缓冲 `640 * 10` 字节。朗读（`crates/media/src/voice/speech.rs`）维护四态 `Phase`（`Idle` → `Playing` → `Draining` → `Stopping`）并以 `Claim` 绑定 `SharedSpeechStreams`；双工通话（`crates/media/src/voice/live.rs`）由 `moss-live` 线程维护 WebSocket 语音、`Phase`（`Idle`/`Connecting`/`Live`/`Stopping`）、`muted` 与双轨字幕 `heard`/`said`。
+- **程序化音效（`v/audio/src/synth.rs`、`apps/mac/ui/infra/sound.ts`）**：`Pen` 与 `compose()` 按 `32 kHz` 实时合成并缓存 WAV 字节，`play_sound()` 零磁盘 I/O 播放；`sound.ts` 经 `hostApi.playSound` 触发。
 
 ## 5.2 多模态媒体查看与素材库
 
@@ -25,7 +25,7 @@
 
 ## 5.4 原生 Diff、文件查看、GPU 终端与内嵌代码图表
 
-- **原生 Diff（`apps/mac/src/diff/`）**：支持 `Mode::Unified` 与 `Mode::Split`（`Row::Pair`），以 `vibevalley_git::DiffLine::emphasis` 高亮字符改动，`Row::File` 折叠与二进制提示；原生逐 hunk 执行 `stage`/`unstage`/`discard` 后发 `DiffChanged`。
-- **文件查看器（`apps/mac/src/viewer/`）**：`MAX_BYTES = 8 * 1024 * 1024`（8MB）硬阈值，超限或二进制仅提示；后台线程执行 `prepare()` 语法高亮与 `clip_spans` 安全裁剪，支持 `scroll_to_line`、图片/Markdown 预览与 `$EDITOR` 打开。
-- **GPU 终端与链接引擎（`apps/mac/src/terminal/`、`v/term/src/links/`）**：`terminal/element.rs` 窄字符批量步进 1 列、CJK/Emoji 独立定位于 `col * cell_width`；`RowCache` 按 `Arc<Row>` 增量缓存，`scroll_remainder` 按 `line_height` 折算整行滚动，`PADDING = 6.0`。`links.rs` 跨最多 `MAX_WRAP_ROWS = 32` 行拼接 URL 与引号路径（`MAX_QUOTED_PATH_BYTES = 512`），输出 `LinkTarget::Url` 与 `LinkTarget::File { path, line, col }`，结合 `cwd`/`project_root`/`HOME`（`LinkResolveContext`）点击直达查看器或浏览器。
+- **原生 Diff（`v/gpui/src/surfaces/diff/`）**：支持 `Mode::Unified` 与 `Mode::Split`（`Row::Pair`），以 `vibevalley_git::DiffLine::emphasis` 高亮字符改动，`Row::File` 折叠与二进制提示；原生逐 hunk 执行 `stage`/`unstage`/`discard` 后发 `DiffChanged`。
+- **文件查看器（`v/gpui/src/surfaces/viewer/`）**：`MAX_BYTES = 8 * 1024 * 1024`（8MB）硬阈值，超限或二进制仅提示；后台线程执行 `prepare()` 语法高亮与 `clip_spans` 安全裁剪，支持 `scroll_to_line`、图片/Markdown 预览与 `$EDITOR` 打开。
+- **GPU 终端与链接引擎（`v/gpui/src/surfaces/terminal/`、`v/term-vt/src/links/`）**：`terminal/element.rs` 窄字符批量步进 1 列、CJK/Emoji 独立定位于 `col * cell_width`；`RowCache` 按 `Arc<Row>` 增量缓存，`scroll_remainder` 按 `line_height` 折算整行滚动，`PADDING = 6.0`。`links.rs` 跨最多 `MAX_WRAP_ROWS = 32` 行拼接 URL 与引号路径（`MAX_QUOTED_PATH_BYTES = 512`），输出 `LinkTarget::Url` 与 `LinkTarget::File { path, line, col }`，结合 `cwd`/`project_root`/`HOME`（`LinkResolveContext`）点击直达查看器或浏览器。
 - **内嵌块**：`apps/mac/ui/design/code/CodeBlock.tsx` 语法着色并超 16 行折叠；`apps/mac/ui/design/code/Diagram.tsx` 渲染 Mermaid 矢量图。

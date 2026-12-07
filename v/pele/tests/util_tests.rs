@@ -387,7 +387,7 @@ fn yaml_reader_parses_all_upstream_cases() {
 fn yaml_reader_rejects_absurd_nesting_and_unterminated_collections() {
     let deep = format!("{{ a: {} }}", "[".repeat(20_000));
     let err = parse_yaml(&deep).unwrap_err();
-    assert!(err.contains("too deep"), "unexpected error: {err}");
+    assert!(err.0.contains("too deep"), "unexpected error: {err}");
 
     let started = Instant::now();
     let long = format!("a: {{\n{}", " b: 1,\n".repeat(20_000));

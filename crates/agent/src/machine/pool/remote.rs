@@ -28,6 +28,25 @@ pub use v_oar::RemoteDispatchMeta;
 
 const DEFAULT_RPC_TIMEOUT: Duration = Duration::from_secs(30);
 
+/// Typed error returned when sending a wire frame or RPC over a remote machine link fails.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+pub enum MachineLinkError {
+    #[error("machine `{machine_id}` is offline")]
+    Offline { machine_id: String },
+    #[error("machine `{machine_id}` link closed")]
+    LinkClosed { machine_id: String },
+    #[error("machine `{machine_id}` request `{request_id}` timed out")]
+    RpcTimeout { machine_id: String, request_id: String },
+    #[error("machine `{machine_id}` disconnected")]
+    Disconnected { machine_id: String },
+}
+
+impl v_core::core::fault::Reportable for MachineLinkError {
+    fn error_class(&self) -> v_core::core::fault::ErrorClass {
+        v_core::core::fault::ErrorClass::Unavailable
+    }
+}
+
 fn non_empty(value: Option<String>) -> Option<String> {
     value.filter(|s| !s.is_empty())
 }
@@ -264,36 +283,41 @@ impl RemoteMachineInner {
         }
     }
 
-    pub(crate) fn try_send_frame(&self, frame: MachineWireFrame) -> Result<(), String> {
-        let sender = self
-            .link
-            .lock()
-            .as_ref()
-            .map(|l| l.outgoing.clone())
-            .ok_or_else(|| format!("machine `{}` is offline", self.machine_id))?;
-        sender.try_send(frame).map_err(|_| format!("machine `{}` link closed", self.machine_id))
+    pub(crate) fn try_send_frame(&self, frame: MachineWireFrame) -> Result<(), MachineLinkError> {
+        let sender = self.link.lock().as_ref().map(|l| l.outgoing.clone()).ok_or_else(|| MachineLinkError::Offline {
+            machine_id: self.machine_id.clone(),
+        })?;
+        sender.try_send(frame).map_err(|_| MachineLinkError::LinkClosed {
+            machine_id: self.machine_id.clone(),
+        })
     }
 
-    pub(crate) async fn send_frame(&self, frame: MachineWireFrame) -> Result<(), String> {
-        let sender = self
-            .link
-            .lock()
-            .as_ref()
-            .map(|l| l.outgoing.clone())
-            .ok_or_else(|| format!("machine `{}` is offline", self.machine_id))?;
+    pub(crate) async fn send_frame(&self, frame: MachineWireFrame) -> Result<(), MachineLinkError> {
+        let sender = self.link.lock().as_ref().map(|l| l.outgoing.clone()).ok_or_else(|| MachineLinkError::Offline {
+            machine_id: self.machine_id.clone(),
+        })?;
         v_core::task::timeout(Duration::from_secs(5), sender.send(frame))
             .await
-            .map_err(|_| format!("machine `{}` link closed", self.machine_id))?
-            .map_err(|_| format!("machine `{}` link closed", self.machine_id))
+            .map_err(|_| MachineLinkError::LinkClosed {
+                machine_id: self.machine_id.clone(),
+            })?
+            .map_err(|_| MachineLinkError::LinkClosed {
+                machine_id: self.machine_id.clone(),
+            })
     }
 
-    async fn send_rpc(&self, request_id: String, frame: MachineWireFrame, timeout: Duration) -> Result<PendingReply, String> {
+    async fn send_rpc(&self, request_id: String, frame: MachineWireFrame, timeout: Duration) -> Result<PendingReply, MachineLinkError> {
         let guard = self.pending.register(request_id.clone());
         self.send_frame(frame).await?;
         match guard.wait((), Some(timeout)).await {
             Ok(reply) => Ok(reply),
-            Err(RpcWaitError::Timeout(_)) => Err(format!("machine `{}` request `{request_id}` timed out", self.machine_id)),
-            Err(RpcWaitError::Closed | RpcWaitError::Cancelled) => Err(format!("machine `{}` disconnected", self.machine_id)),
+            Err(RpcWaitError::Timeout(_)) => Err(MachineLinkError::RpcTimeout {
+                machine_id: self.machine_id.clone(),
+                request_id,
+            }),
+            Err(RpcWaitError::Closed | RpcWaitError::Cancelled) => Err(MachineLinkError::Disconnected {
+                machine_id: self.machine_id.clone(),
+            }),
         }
     }
 
@@ -414,7 +438,7 @@ impl RemoteMachine {
         self.inner.status()
     }
 
-    pub fn try_send_frame(&self, frame: MachineWireFrame) -> Result<(), String> {
+    pub fn try_send_frame(&self, frame: MachineWireFrame) -> Result<(), MachineLinkError> {
         self.inner.try_send_frame(frame)
     }
 
@@ -568,7 +592,7 @@ impl Runtime for RemoteRuntime {
                 Ok(reply) => reply,
                 Err(err) => {
                     self.machine.sessions.lock().remove(&session_id);
-                    return Err(AgentError::Io(err));
+                    return Err(AgentError::Io(err.to_string()));
                 }
             };
 
@@ -796,7 +820,11 @@ impl RemoteSessionInner {
             model,
             effort,
         });
-        let reply = self.machine.send_rpc(request_id, frame, DEFAULT_RPC_TIMEOUT).await.map_err(AgentError::Io)?;
+        let reply = self
+            .machine
+            .send_rpc(request_id, frame, DEFAULT_RPC_TIMEOUT)
+            .await
+            .map_err(|e| AgentError::Io(e.to_string()))?;
         match reply {
             PendingReply::SessionAck(ack) if ack.ok => Ok(input_id),
             PendingReply::SessionAck(ack) => Err(AgentError::Rejected(ack.error.unwrap_or_else(|| "remote rejected input".into()))),
@@ -813,7 +841,7 @@ impl RemoteSessionInner {
             target_id: target_id.to_string(),
             decision,
         });
-        self.machine.send_frame(frame).await.map_err(AgentError::Io)
+        self.machine.send_frame(frame).await.map_err(|e| AgentError::Io(e.to_string()))
     }
 }
 

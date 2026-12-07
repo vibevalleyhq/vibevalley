@@ -1,5 +1,7 @@
 import { t } from "@vibevalley/i18n";
 import {
+  type DebugResponsiveness,
+  type DebugResponsivenessStatus,
   type DebugRouteState,
   type DebugTimelineEvent,
   type DebugTimelineLane,
@@ -13,6 +15,7 @@ import { BizCode } from "@vibevalley/protocol/api";
 
 import type { TagTone } from "../../design/Tag";
 import { formatDurationMs as formatDuration } from "../../infra/base/format";
+import { encodePrettyJson } from "../../infra/base/json";
 
 export type DevToolsTab = "overview" | "routes" | "timeline" | "trajectory" | "state" | "lab" | "remote";
 
@@ -158,8 +161,51 @@ export function formatDurationMs(ms: number | undefined): string {
 export function formatJson(value: unknown): string {
   if (typeof value === "string") return value;
   try {
-    return JSON.stringify(value, null, 2);
+    return encodePrettyJson(value);
   } catch {
     return String(value);
+  }
+}
+
+export function formatPerfMs(ms: number | undefined): string {
+  if (ms === undefined || !Number.isFinite(ms)) return "0ms";
+  return ms >= 100 ? `${Math.round(ms)}ms` : `${ms.toFixed(1)}ms`;
+}
+
+export function responsivenessTone(status: DebugResponsivenessStatus): TagTone {
+  switch (status) {
+    case "stalled":
+      return "bad";
+    case "degraded":
+      return "wait";
+    case "healthy":
+      return "ok";
+  }
+}
+
+export function responsivenessLabel(r: DebugResponsiveness): string {
+  if (r.status === "stalled") {
+    return t("web.devtools.perf.stalledBadge", { n: r.severeFreezeCount200ms });
+  }
+  if (r.status === "degraded") {
+    return t("web.devtools.perf.degradedBadge", { n: r.hitchCount50ms });
+  }
+  const p95 = r.inputToPaint.p95Ms;
+  if (Number.isFinite(p95) && p95 > 0) {
+    return `${t("web.devtools.perf.healthyBadge")} · ${formatPerfMs(p95)}`;
+  }
+  return t("web.devtools.perf.healthyBadge");
+}
+
+export function offenderKindLabel(kind: string): string {
+  switch (kind) {
+    case "input_to_paint":
+      return t("web.devtools.perf.kindInput");
+    case "main_thread_heartbeat":
+      return t("web.devtools.perf.kindHeartbeat");
+    case "sync_host_op":
+      return t("web.devtools.perf.kindHostOp");
+    default:
+      return kind;
   }
 }

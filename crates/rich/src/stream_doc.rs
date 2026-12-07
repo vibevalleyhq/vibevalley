@@ -134,10 +134,12 @@ impl StreamDocEngine {
             return Document::default();
         }
         self.total_bytes_parsed += slice.len();
-        Parser::new()
+        let mut doc = Parser::new()
             .options(vv_markdown_options(streaming))
             .extensions(self.extensions.clone())
-            .markdown(slice)
+            .markdown(slice);
+        crate::file_link::rewrite_document_file_links(&mut doc);
+        doc
     }
 
     /// Updates the incremental document with the latest accumulated Markdown `source`.

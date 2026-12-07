@@ -93,9 +93,32 @@ pub struct TurnAsk {
     pub mcp_servers: Vec<McpServer>,
 }
 
+/// Typed error returned by a [`ComputedTurn`] callback in scripted test runs.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+#[error("{0}")]
+pub struct ScriptedTurnError(pub String);
+
+impl From<String> for ScriptedTurnError {
+    fn from(message: String) -> Self {
+        Self(message)
+    }
+}
+
+impl From<&str> for ScriptedTurnError {
+    fn from(message: &str) -> Self {
+        Self(message.to_owned())
+    }
+}
+
+impl From<std::io::Error> for ScriptedTurnError {
+    fn from(err: std::io::Error) -> Self {
+        Self(err.to_string())
+    }
+}
+
 /// A turn computed when it is asked (tests' stand-in agents): its steps, or
 /// the error that fails it. It runs on the turn's own thread.
-pub type ComputedTurn = Arc<dyn Fn(&TurnAsk) -> std::result::Result<Vec<Step>, String> + Send + Sync>;
+pub type ComputedTurn = Arc<dyn Fn(&TurnAsk) -> std::result::Result<Vec<Step>, ScriptedTurnError> + Send + Sync>;
 
 /// One step list per turn; the last list repeats for further prompts. A turn
 /// whose steps do not end it is ended with `StopReason::Completed`.
@@ -414,8 +437,8 @@ impl Driver for ScriptedDriver {
                         };
                         match v_core::task::spawn_blocking(move || turn(&ask)).await {
                             Ok(Ok(steps)) => steps,
-                            Ok(Err(message)) => {
-                                core.emit_root(EventKind::Error { message, code: None });
+                            Ok(Err(err)) => {
+                                core.emit_root(EventKind::Error { message: err.0, code: None });
                                 core.emit_root(EventKind::TurnFinished {
                                     reason: StopReason::Error,
                                     usage: Usage::default(),

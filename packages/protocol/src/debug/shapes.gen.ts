@@ -64,4 +64,13 @@ export type DebugRouteDiorama = { kind: string, framesSeen: number, };
 
 export type DebugRouteState = { current?: string, loaded?: boolean, nativeWorkspace?: boolean, panel?: string, sidebarVisible?: boolean, inspectorOpen?: boolean, activeProjectId?: number, projects?: Array<DebugRouteProject>, activeDiorama?: DebugRouteDiorama, };
 
-export type DebugSnapshot = { overview: DebugOverview, routes: DebugRouteState, overrides: DebugOverrideConfig, graph: DebugGraph, stateCache: DebugStateCache, recentTimeline: Array<DebugTimelineEvent>, };
+export const DebugResponsivenessStatusValues = ["healthy", "degraded", "stalled"] as const;
+export type DebugResponsivenessStatus = (typeof DebugResponsivenessStatusValues)[number];
+
+export type DebugPerfStatSummary = { count: number, meanMs: number, p50Ms: number, p95Ms: number, p99Ms: number, maxMs: number, onePctLowFps?: number, hitchPct?: number, };
+
+export type DebugHitchOffender = { seq: number, kind: string, label: string, ms: number, route: string, atMs: number, severe: boolean, };
+
+export type DebugResponsiveness = { status: DebugResponsivenessStatus, activeRoute: string, hitchCount50ms: number, severeFreezeCount200ms: number, inputToPaint: DebugPerfStatSummary, heartbeatStalls: DebugPerfStatSummary, slowHostOps: DebugPerfStatSummary, recentOffenders: Array<DebugHitchOffender>, };
+
+export type DebugSnapshot = { overview: DebugOverview, routes: DebugRouteState, overrides: DebugOverrideConfig, graph: DebugGraph, stateCache: DebugStateCache, recentTimeline: Array<DebugTimelineEvent>, responsiveness?: DebugResponsiveness, };

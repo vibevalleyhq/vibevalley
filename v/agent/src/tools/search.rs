@@ -8,7 +8,7 @@ use serde_json::{Value, json};
 use url::Url;
 
 use super::fetch::decode_html_entities;
-use super::{ReplayPolicy, ToolContext, TypedTool, TypedToolOutput};
+use super::{ReplayPolicy, ToolContext, ToolError, TypedTool, TypedToolOutput};
 use crate::ai::CancelToken;
 use v_core::cache::Cache;
 use v_net::http::{Client, HttpError, RequestBuilder};
@@ -130,13 +130,13 @@ impl WebSearchTool {
         query: &str,
         max_results: usize,
         cancel: &CancelToken,
-    ) -> Result<(Vec<SearchResultItem>, SearchProviderKind, bool), String> {
+    ) -> Result<(Vec<SearchResultItem>, SearchProviderKind, bool), ToolError> {
         if cancel.is_cancelled() {
-            return Err("aborted by the user".into());
+            return Err(ToolError::Cancelled);
         }
         let trimmed = query.trim();
         if trimmed.is_empty() {
-            return Err("search query must not be empty".into());
+            return Err(ToolError::invalid_input("search query must not be empty"));
         }
         let limit = max_results.clamp(1, 20);
         let settings = (self.resolver)();
@@ -157,30 +157,30 @@ impl WebSearchTool {
         query: &str,
         limit: usize,
         cancel: &CancelToken,
-    ) -> Result<(SearchProviderKind, Vec<SearchResultItem>), String> {
+    ) -> Result<(SearchProviderKind, Vec<SearchResultItem>), ToolError> {
         let base = settings.base_url.as_deref().map(|u| u.trim_end_matches('/'));
         let key = settings.api_key.as_deref().map(str::trim).filter(|k| !k.is_empty());
 
         match settings.engine {
             SearchProviderKind::Tavily => {
-                let key = key.ok_or_else(|| "Tavily search selected but no API key is configured".to_string())?;
+                let key = key.ok_or_else(|| ToolError::invalid_input("Tavily search selected but no API key is configured"))?;
                 let items = self.search_tavily(base.unwrap_or("https://api.tavily.com"), key, query, limit, cancel).await?;
                 Ok((SearchProviderKind::Tavily, items))
             }
             SearchProviderKind::Exa => {
-                let key = key.ok_or_else(|| "Exa search selected but no API key is configured".to_string())?;
+                let key = key.ok_or_else(|| ToolError::invalid_input("Exa search selected but no API key is configured"))?;
                 let items = self.search_exa(base.unwrap_or("https://api.exa.ai"), key, query, limit, cancel).await?;
                 Ok((SearchProviderKind::Exa, items))
             }
             SearchProviderKind::Brave => {
-                let key = key.ok_or_else(|| "Brave search selected but no API key is configured".to_string())?;
+                let key = key.ok_or_else(|| ToolError::invalid_input("Brave search selected but no API key is configured"))?;
                 let items = self
                     .search_brave(base.unwrap_or("https://api.search.brave.com"), key, query, limit, cancel)
                     .await?;
                 Ok((SearchProviderKind::Brave, items))
             }
             SearchProviderKind::Bocha => {
-                let key = key.ok_or_else(|| "Bocha search selected but no API key is configured".to_string())?;
+                let key = key.ok_or_else(|| ToolError::invalid_input("Bocha search selected but no API key is configured"))?;
                 let items = self.search_bocha(base.unwrap_or("https://api.bochaai.com"), key, query, limit, cancel).await?;
                 Ok((SearchProviderKind::Bocha, items))
             }
@@ -219,15 +219,14 @@ impl WebSearchTool {
         }
     }
 
-    async fn send_cancellable(&self, req: RequestBuilder, cancel: &CancelToken) -> Result<String, String> {
+    async fn send_cancellable(&self, req: RequestBuilder, cancel: &CancelToken) -> Result<String, ToolError> {
         req.cancel(cancel.token()).send_text().await.map_err(|err| match err {
-            HttpError::Cancelled => "aborted by the user".into(),
-            HttpError::Status { status, body, .. } => format!("search HTTP {status}: {body}"),
-            other => format!("search request failed: {other}"),
+            HttpError::Status { status, body, .. } => ToolError::execution(format!("search HTTP {status}: {body}")),
+            other => ToolError::from_http("search request failed", other),
         })
     }
 
-    async fn search_tavily(&self, base_url: &str, key: &str, query: &str, limit: usize, cancel: &CancelToken) -> Result<Vec<SearchResultItem>, String> {
+    async fn search_tavily(&self, base_url: &str, key: &str, query: &str, limit: usize, cancel: &CancelToken) -> Result<Vec<SearchResultItem>, ToolError> {
         let url = format!("{base_url}/search");
         let body = json!({
             "api_key": key,
@@ -236,11 +235,14 @@ impl WebSearchTool {
             "search_depth": "basic"
         });
         let text = self.send_cancellable(self.client.post(&url).json(&body), cancel).await?;
-        let val: Value = serde_json::from_str(&text).map_err(|e| format!("invalid Tavily JSON: {e}"))?;
+        let val: Value = serde_json::from_str(&text).map_err(|source| ToolError::JsonContext {
+            context: "invalid Tavily JSON",
+            source,
+        })?;
         Ok(parse_json_results(val.get("results"), &["title"], &["url"], &["content", "snippet"], limit))
     }
 
-    async fn search_exa(&self, base_url: &str, key: &str, query: &str, limit: usize, cancel: &CancelToken) -> Result<Vec<SearchResultItem>, String> {
+    async fn search_exa(&self, base_url: &str, key: &str, query: &str, limit: usize, cancel: &CancelToken) -> Result<Vec<SearchResultItem>, ToolError> {
         let url = format!("{base_url}/search");
         let body = json!({
             "query": query,
@@ -250,11 +252,14 @@ impl WebSearchTool {
         let text = self
             .send_cancellable(self.client.post(&url).header("x-api-key", key).json(&body), cancel)
             .await?;
-        let val: Value = serde_json::from_str(&text).map_err(|e| format!("invalid Exa JSON: {e}"))?;
+        let val: Value = serde_json::from_str(&text).map_err(|source| ToolError::JsonContext {
+            context: "invalid Exa JSON",
+            source,
+        })?;
         Ok(parse_json_results(val.get("results"), &["title"], &["url"], &["text", "snippet"], limit))
     }
 
-    async fn search_brave(&self, base_url: &str, key: &str, query: &str, limit: usize, cancel: &CancelToken) -> Result<Vec<SearchResultItem>, String> {
+    async fn search_brave(&self, base_url: &str, key: &str, query: &str, limit: usize, cancel: &CancelToken) -> Result<Vec<SearchResultItem>, ToolError> {
         let count_str = limit.to_string();
         let text = self
             .send_cancellable(
@@ -266,7 +271,10 @@ impl WebSearchTool {
                 cancel,
             )
             .await?;
-        let val: Value = serde_json::from_str(&text).map_err(|e| format!("invalid Brave JSON: {e}"))?;
+        let val: Value = serde_json::from_str(&text).map_err(|source| ToolError::JsonContext {
+            context: "invalid Brave JSON",
+            source,
+        })?;
         Ok(parse_json_results(
             val.pointer("/web/results"),
             &["title"],
@@ -276,7 +284,7 @@ impl WebSearchTool {
         ))
     }
 
-    async fn search_bocha(&self, base_url: &str, key: &str, query: &str, limit: usize, cancel: &CancelToken) -> Result<Vec<SearchResultItem>, String> {
+    async fn search_bocha(&self, base_url: &str, key: &str, query: &str, limit: usize, cancel: &CancelToken) -> Result<Vec<SearchResultItem>, ToolError> {
         let url = format!("{base_url}/v1/web-search");
         let body = json!({
             "query": query,
@@ -284,7 +292,10 @@ impl WebSearchTool {
             "summary": true
         });
         let text = self.send_cancellable(self.client.post(&url).bearer(key).json(&body), cancel).await?;
-        let val: Value = serde_json::from_str(&text).map_err(|e| format!("invalid Bocha JSON: {e}"))?;
+        let val: Value = serde_json::from_str(&text).map_err(|source| ToolError::JsonContext {
+            context: "invalid Bocha JSON",
+            source,
+        })?;
         let array = val.pointer("/data/webPages/value").or_else(|| val.get("results"));
         Ok(parse_json_results(
             array,
@@ -295,7 +306,7 @@ impl WebSearchTool {
         ))
     }
 
-    async fn search_searxng(&self, base_url: &str, query: &str, limit: usize, cancel: &CancelToken) -> Result<Vec<SearchResultItem>, String> {
+    async fn search_searxng(&self, base_url: &str, query: &str, limit: usize, cancel: &CancelToken) -> Result<Vec<SearchResultItem>, ToolError> {
         let text = self
             .send_cancellable(
                 self.client
@@ -305,11 +316,14 @@ impl WebSearchTool {
                 cancel,
             )
             .await?;
-        let val: Value = serde_json::from_str(&text).map_err(|e| format!("invalid SearXNG JSON: {e}"))?;
+        let val: Value = serde_json::from_str(&text).map_err(|source| ToolError::JsonContext {
+            context: "invalid SearXNG JSON",
+            source,
+        })?;
         Ok(parse_json_results(val.get("results"), &["title"], &["url"], &["content", "snippet"], limit))
     }
 
-    async fn search_duckduckgo(&self, base_url: &str, query: &str, limit: usize, cancel: &CancelToken) -> Result<Vec<SearchResultItem>, String> {
+    async fn search_duckduckgo(&self, base_url: &str, query: &str, limit: usize, cancel: &CancelToken) -> Result<Vec<SearchResultItem>, ToolError> {
         let html = self
             .send_cancellable(
                 self.client
@@ -410,7 +424,7 @@ impl TypedTool for WebSearchTool {
         ReplayPolicy::Safe
     }
 
-    fn execute<'a>(&'a self, args: Self::Args, ctx: &'a ToolContext) -> BoxFuture<'a, Result<TypedToolOutput<Self::Details>, String>> {
+    fn execute<'a>(&'a self, args: Self::Args, ctx: &'a ToolContext) -> BoxFuture<'a, Result<TypedToolOutput<Self::Details>, ToolError>> {
         Box::pin(async move {
             let limit = args.max_results.unwrap_or(DEFAULT_MAX_RESULTS);
             let (results, engine, cached) = self.search_items(&args.query, limit, &ctx.cancel).await?;

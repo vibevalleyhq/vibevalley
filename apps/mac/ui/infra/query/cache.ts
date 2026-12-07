@@ -366,6 +366,30 @@ class Entry<T> implements EntryBase {
   };
 }
 
+function isRecord(v: unknown): v is Record<string, unknown> {
+  return typeof v === "object" && v !== null && !Array.isArray(v);
+}
+
+/** Fast structural equality with early exit and zero JSON string allocation on query settlement. */
+export function deepEqual(a: unknown, b: unknown): boolean {
+  if (Object.is(a, b)) return true;
+  if (Array.isArray(a) && Array.isArray(b)) {
+    if (a.length !== b.length) return false;
+    for (let i = 0; i < a.length; i += 1) {
+      if (!deepEqual(a[i], b[i])) return false;
+    }
+    return true;
+  }
+  if (!isRecord(a) || !isRecord(b)) return false;
+  const keysA = Object.keys(a);
+  const keysB = Object.keys(b);
+  if (keysA.length !== keysB.length) return false;
+  for (const k of keysA) {
+    if (!Object.prototype.hasOwnProperty.call(b, k) || !deepEqual(a[k], b[k])) return false;
+  }
+  return true;
+}
+
 /** A query over a typed fetch (`api.*`): the answer is already in its type, so nothing decodes it again. */
 export const defineQuery = <A = void, T = never>(
   options: Policy & {
@@ -378,7 +402,7 @@ export const defineQuery = <A = void, T = never>(
   if (!Number.isInteger(options.retry ?? 0) || (options.retry ?? 0) < 0) throw new Error("Query retry must be a nonnegative integer");
   const directFetch = options.fetch;
   const readFor = (input: A) => (signal: AbortSignal) => directFetch(input, { signal });
-  const same = (left: T, right: T) => JSON.stringify(left) === JSON.stringify(right);
+  const same = (left: T, right: T) => deepEqual(left, right);
   const stores = new WeakMap<Scope, Map<string, Entry<T>>>();
   return (input) => {
     const key = Object.freeze([...options.key(input)]);

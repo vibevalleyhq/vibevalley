@@ -20,8 +20,8 @@ pub struct BridgeHub(
 
 impl gpui::Global for BridgeHub {}
 
-pub use crate::env::{StartupFailure, StartupFailureKind, server_home};
-pub use crate::host_types::Replier;
+pub use crate::platform::env::{StartupFailure, StartupFailureKind, server_home};
+pub use crate::platform::host::types::Replier;
 
 pub struct ServerStartup(pub tokio::sync::watch::Receiver<Option<Result<(), StartupFailure>>>);
 impl gpui::Global for ServerStartup {}
@@ -175,14 +175,14 @@ impl BridgeHub {
         let boot_started = Instant::now();
         let (ready, startup) = tokio::sync::watch::channel(None);
         cx.set_global(ServerStartup(startup));
-        cx.set_global(crate::serving::RunningServer::new());
+        cx.set_global(crate::hosted::serving::RunningServer::new());
         let host_debug = ShellDebugHandle::new();
         cx.set_global(host_debug.clone());
         let host_debug_for_boot = host_debug.clone();
-        let (running_tx, running_rx) = tokio::sync::oneshot::channel::<crate::serving::Running>();
+        let (running_tx, running_rx) = tokio::sync::oneshot::channel::<crate::hosted::serving::Running>();
         cx.spawn(async move |cx| {
             if let Ok(running) = running_rx.await {
-                let close_now = cx.update(|cx| cx.global_mut::<crate::serving::RunningServer>().install(running));
+                let close_now = cx.update(|cx| cx.global_mut::<crate::hosted::serving::RunningServer>().install(running));
                 if let Some(running) = close_now {
                     v_core::rt::current_or_global_handle().spawn(async move { running.shutdown().await });
                 }
@@ -194,10 +194,10 @@ impl BridgeHub {
                 drop(running_tx);
                 cx.set_global(ActiveDesktopConnection(Arc::new(connection::Mode::Embedded)));
                 let dir = std::path::Path::new(&dir);
-                let read_opt = |name: &str| match std::fs::read_to_string(dir.join(name)) {
+                let read_opt = |file: &'static str| match std::fs::read_to_string(dir.join(file)) {
                     Ok(text) => Ok(Some(text)),
                     Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
-                    Err(e) => Err(format!("{name}: {e}")),
+                    Err(source) => Err(vibevalley_server::gateway::bridge::fake::FixtureError::Read { file, source }),
                 };
                 let fake = read_opt("state.json")
                     .and_then(|s| read_opt("responses.json").map(|r| (s, r)))
@@ -241,7 +241,7 @@ impl BridgeHub {
                     Arc::new(late::LateServer::spawn(async move {
                         let home = server_home();
                         tracing::info!(home = %home.display(), "starting embedded VibeValley server");
-                        let mut config: vibevalley_server::Config = crate::serving::config(&home, crate::serving::work_root());
+                        let mut config: vibevalley_server::Config = crate::hosted::serving::config(&home, crate::hosted::serving::work_root());
                         config.host_debug = Some(Arc::new(host_debug_for_boot.clone()));
                         match vibevalley_server::create_app(config).await {
                             Ok(app) => {
@@ -249,10 +249,12 @@ impl BridgeHub {
                                 let preference =
                                     port_preference_from(vibevalley_env::env::var("VIBEVALLEY_PORT").as_deref(), vibevalley_env::home::default_port());
                                 // The loopback API: the CLI finds it through server.json, the helpers' MCP door is on it.
-                                let (listener, announced) = match preference.and_then(|pref| {
-                                    bind_preferred_or_ephemeral(pref, |addr| vibevalley_server::gateway::http::serve(server.clone(), addr))
-                                        .map_err(|e| format!("vibevalley http: {e}"))
-                                }) {
+                                let bound = match preference {
+                                    Ok(pref) => bind_preferred_or_ephemeral(pref, |addr| vibevalley_server::gateway::http::serve(server.clone(), addr))
+                                        .map_err(HubBindError::Bind),
+                                    Err(err) => Err(HubBindError::Port(err)),
+                                };
+                                let (listener, announced) = match bound {
                                     Ok(listener) => {
                                         let url = listener.url();
                                         tracing::info!(url = %url, boot_ms = boot_started.elapsed().as_millis() as u64, "embedded VibeValley server listening");
@@ -274,15 +276,16 @@ impl BridgeHub {
                                     }
                                     Err(e) => {
                                         tracing::error!(error = %e, "failed to bind embedded HTTP listener");
-                                        let _ = ready.send_replace(Some(Err(StartupFailure::simple(StartupFailureKind::HttpBind, e, home.clone()))));
+                                        let _ =
+                                            ready.send_replace(Some(Err(StartupFailure::simple(StartupFailureKind::HttpBind, e.to_string(), home.clone()))));
                                         (None, None)
                                     }
                                 };
                                 let wake_task = app.ctx().task.clone();
-                                let wake_observer = crate::host::observe_system_wake(move || {
+                                let wake_observer = crate::platform::host::observe_system_wake(move || {
                                     wake_task.notify_wake();
                                 });
-                                let running = crate::serving::Running::new(app, listener, announced, Some(wake_observer));
+                                let running = crate::hosted::serving::Running::new(app, listener, announced, Some(wake_observer));
                                 if let Err(running) = running_tx.send(running) {
                                     running.shutdown().await;
                                 }
@@ -320,6 +323,71 @@ impl BridgeHub {
     }
 }
 
+/// Failure returned by [`call_server_typed`] when an in-process server op refuses or fails to decode.
+#[derive(Debug)]
+pub enum TypedRpcError {
+    Rpc(String),
+    MissingData,
+    Decode(serde_json::Error),
+}
+
+impl std::fmt::Display for TypedRpcError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Rpc(msg) => f.write_str(msg),
+            Self::MissingData => f.write_str("empty response payload"),
+            Self::Decode(err) => write!(f, "{err}"),
+        }
+    }
+}
+
+/// Invokes an in-process server op and decodes the response envelope's `data` once at the boundary.
+pub async fn call_server_typed<T: serde::de::DeserializeOwned>(
+    server: &Arc<dyn vibevalley_server::gateway::bridge::Server>,
+    ctx: vibevalley_server::gateway::bridge::CallerContext,
+    op: &str,
+    payload: Value,
+) -> Result<T, TypedRpcError> {
+    use vibevalley_server::gateway::bridge::ServerExt as _;
+
+    let res = server.clone().call_with(ctx, op.to_owned(), payload).await;
+    if res.biz_code != 0 {
+        return Err(TypedRpcError::Rpc(res.message));
+    }
+    let val = res.data.ok_or(TypedRpcError::MissingData)?;
+    serde_json::from_value(val).map_err(TypedRpcError::Decode)
+}
+
+/// Invokes a compile-time typed [`vibevalley_protocol::wire::Op`] without hand-built `json!` or string op names.
+pub async fn call_server_op<O>(
+    server: &Arc<dyn vibevalley_server::gateway::bridge::Server>,
+    ctx: vibevalley_server::gateway::bridge::CallerContext,
+    input: &O::Input,
+) -> Result<O::Result, TypedRpcError>
+where
+    O: vibevalley_protocol::wire::Op,
+    O::Input: serde::Serialize,
+    O::Result: serde::de::DeserializeOwned,
+{
+    use vibevalley_server::gateway::bridge::ServerExt as _;
+
+    let payload = serde_json::to_value(input).map_err(TypedRpcError::Decode)?;
+    let res = server.clone().call_with(ctx, O::NAME.to_owned(), payload).await;
+    if res.biz_code != 0 {
+        return Err(TypedRpcError::Rpc(res.message));
+    }
+    serde_json::from_value(res.data.unwrap_or(Value::Null)).map_err(TypedRpcError::Decode)
+}
+
+/// Canonical single entry point for native GPUI consumers subscribing to typed zero-JSON
+/// server state slices, avoiding scattered `ServerExt::subscribe_typed` wiring across `shell/`.
+pub fn watch_typed_slice<T: vibevalley_server::context::TypedSlice>(
+    server: &dyn vibevalley_server::gateway::bridge::Server,
+) -> Option<tokio::sync::watch::Receiver<Arc<T>>> {
+    use vibevalley_server::gateway::bridge::ServerExt as _;
+    server.subscribe_typed::<T>()
+}
+
 pub(super) struct ChannelOutlet(pub(super) nsh_engine::HostChannel);
 
 impl vibevalley_server::gateway::bridge::Outlet for ChannelOutlet {
@@ -340,7 +408,7 @@ pub(super) async fn handle_desktop_connection_op(
     // State, save and reset all answer with the snapshot.
     let reply_snapshot = || match connection::snapshot(home, active) {
         Ok(snap) => Envelope::answer::<vibevalley_protocol::host_ops::ConnectionState>(snap),
-        Err(err) => refusal(BizCode::InternalError, err),
+        Err(err) => refusal(BizCode::InternalError, err.to_string()),
     };
 
     match op {
@@ -352,14 +420,56 @@ pub(super) async fn handle_desktop_connection_op(
             };
             match connection::configure_remote(home, req).await {
                 Ok(_) => reply_snapshot(),
-                Err(err) => refusal(BizCode::InvalidInput, err),
+                Err(err) => refusal(BizCode::InvalidInput, err.to_string()),
             }
         }
         "host.connectionReset" => match connection::reset(home) {
             Ok(_) => reply_snapshot(),
-            Err(err) => refusal(BizCode::InternalError, err),
+            Err(err) => refusal(BizCode::InternalError, err.to_string()),
         },
         _ => refusal(BizCode::RouteNotFound, format!("unknown desktop connection op {op}")),
+    }
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub(super) struct InvalidPortError {
+    raw: String,
+    source: std::num::ParseIntError,
+}
+
+impl std::fmt::Display for InvalidPortError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "invalid VIBEVALLEY_PORT {:?}: {}", self.raw, self.source)
+    }
+}
+
+impl std::error::Error for InvalidPortError {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        Some(&self.source)
+    }
+}
+
+#[derive(Debug)]
+enum HubBindError {
+    Port(InvalidPortError),
+    Bind(std::io::Error),
+}
+
+impl std::fmt::Display for HubBindError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Port(err) => write!(f, "{err}"),
+            Self::Bind(err) => write!(f, "vibevalley http: {err}"),
+        }
+    }
+}
+
+impl std::error::Error for HubBindError {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            Self::Port(err) => Some(err),
+            Self::Bind(err) => Some(err),
+        }
     }
 }
 
@@ -369,12 +479,12 @@ pub(super) enum PortPreference {
     ChannelDefault(u16),
 }
 
-pub(super) fn port_preference_from(raw_port: Option<&str>, channel_default: u16) -> Result<PortPreference, String> {
+pub(super) fn port_preference_from(raw_port: Option<&str>, channel_default: u16) -> Result<PortPreference, InvalidPortError> {
     match raw_port.map(str::trim).filter(|s| !s.is_empty()) {
         Some(raw) => raw
             .parse::<u16>()
             .map(PortPreference::Explicit)
-            .map_err(|e| format!("invalid VIBEVALLEY_PORT {raw:?}: {e}")),
+            .map_err(|source| InvalidPortError { raw: raw.to_string(), source }),
         None => Ok(PortPreference::ChannelDefault(channel_default)),
     }
 }

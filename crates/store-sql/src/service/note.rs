@@ -520,20 +520,30 @@ struct SyncNoteLinks<'a> {
     at: i64,
 }
 
-async fn set_parent_order_conn(mut db: impl ReborrowExec, id: &str, parent_id: Option<&str>, sort_order: i64, at: i64) -> DbResult<Result<(), String>> {
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+enum NoteMoveError {
+    #[error("note cannot be its own parent")]
+    SelfParent,
+    #[error("parent note {0} not found")]
+    ParentNotFound(String),
+    #[error("cannot move note under one of its descendants")]
+    Cycle,
+}
+
+async fn set_parent_order_conn(mut db: impl ReborrowExec, id: &str, parent_id: Option<&str>, sort_order: i64, at: i64) -> DbResult<Result<(), NoteMoveError>> {
     use note::cols as c;
     if let Some(pid) = parent_id {
         if pid == id {
-            return Ok(Err("note cannot be its own parent".to_owned()));
+            return Ok(Err(NoteMoveError::SelfParent));
         }
         let Some(parent_row) = get_impl(db.as_exec(), pid).await? else {
-            return Ok(Err(format!("parent note {pid} not found")));
+            return Ok(Err(NoteMoveError::ParentNotFound(pid.to_owned())));
         };
         let mut cursor = parent_row.parent_id;
         let mut visited: HashSet<String> = HashSet::from([pid.to_owned()]);
         while let Some(anc) = cursor {
             if anc == id {
-                return Ok(Err("cannot move note under one of its descendants".to_owned()));
+                return Ok(Err(NoteMoveError::Cycle));
             }
             if !visited.insert(anc.clone()) {
                 break;
@@ -753,11 +763,11 @@ impl super::Service {
                             update_note_field_impl(&mut *guard, &update.note_id, note::cols::in_tree, in_tree, update.at).await?;
                         }
                         if let Some((ref next_parent, next_sort)) = update.tree_order
-                            && let Err(msg) = set_parent_order_conn(&mut *guard, &update.note_id, next_parent.as_deref(), next_sort, update.at).await?
+                            && let Err(err) = set_parent_order_conn(&mut *guard, &update.note_id, next_parent.as_deref(), next_sort, update.at).await?
                         {
                             return Err(MetaUpdateErr::Refused(vibevalley_core::error::refused(
                                 vibevalley_protocol::BizCode::NoteRefused,
-                                msg,
+                                err.to_string(),
                             )));
                         }
                     }

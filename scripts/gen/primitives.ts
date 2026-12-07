@@ -8,7 +8,9 @@ const out = join(root, "docs/reference/primitives.md");
 
 /** The folders, in the order the page shows them, with what each is for. */
 export const folders: readonly { readonly dir: string; readonly what: string }[] = [
-  { dir: "packages/protocol/src/ui", what: "桌面与移动端共用的纯界面辅助（媒体源解析、动效与色彩）" },
+  { dir: "packages/ui/src/components", what: "桌面与移动端共用的 Tier 1 原子设计令牌、图标、色彩与动效" },
+  { dir: "packages/ui/src/widgets", what: "桌面与移动端共用的 Tier 2 交互原语（动作、意图与媒体源解析）" },
+  { dir: "packages/ui/src/agent", what: "桌面与移动端共用的 Tier 3 Agent 头像、形象与轨迹语义模型" },
   { dir: "apps/mac/ui/infra", what: "页面的纯地基、状态中间层与宿主适配" },
 ];
 

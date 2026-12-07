@@ -1,7 +1,8 @@
-import { Scroll, signal, Text, View, windowSize, type JSX } from "nsh";
+import { Scroll, signal, Text, View, type JSX } from "nsh";
 
 import { t } from "@vibevalley/i18n";
 import { type Agent, DEFAULT_ORCHESTRATOR, type RuntimeInfo, TemplateCategoryValues } from "@vibevalley/protocol";
+import { type RoleAvatarId } from "@vibevalley/ui/agent";
 
 import { Button, ButtonLink } from "../../design/Button";
 import { AgentCodeBadge, AgentFace, AgentModeBadge, OrchestratorFace } from "../../design/domain/Face";
@@ -18,7 +19,8 @@ import { toast } from "../../design/toasts";
 import { createAct } from "../../infra/act";
 import { sortRuntimes, useAgentProblems, useOrchestrators, useWorkAgents } from "../../infra/agents";
 import { api } from "../../infra/api";
-import { mutateEndpoint, ready, resourceTag, useAgentTemplates, useQueryClient, useRuntimes } from "../../infra/query";
+import { useMinWidth, useWidthBelow } from "../../infra/base/viewport";
+import { mutateEndpoint, ready, resourceTag, useAgentTemplates, useQueryClient, useRuntimes, useRuntimesMap } from "../../infra/query";
 import { Link as A, useRouter } from "../../infra/router";
 import { createMemo } from "../../infra/solid";
 import { useVdpNode } from "../../infra/vdpProbe";
@@ -97,11 +99,14 @@ function AgentsPage() {
   const templatesOpen = signal(false);
   const width = signal(0);
   const wide = createMemo(() => width() === 0 || width() >= 720);
-  const compactToolbar = createMemo(() => (width() > 0 ? width() < 980 : windowSize().width < 1060));
+  const narrowViewport = useWidthBelow(1060);
+  const atLeastSm = useMinWidth(640);
+  const atLeastLg = useMinWidth(1024);
+  const compactToolbar = createMemo(() => (width() > 0 ? width() < 980 : narrowViewport()));
 
   const runtimeList = createMemo(() => ready(runtimes, []));
   const sortedRuntimes = createMemo(() => sortRuntimes(runtimeList()));
-  const runtimeById = createMemo(() => new Map(runtimeList().map((r) => [r.id, r])));
+  const runtimeById = useRuntimesMap();
   const skillMap = createMemo(() => new Map(ready(library, []).map((s) => [s.id, s])));
   const needle = createMemo(() => query().trim().toLowerCase());
   const totalCount = createMemo(() => orchestrators().length + agents().length);
@@ -160,7 +165,7 @@ function AgentsPage() {
   );
   const showTemplatesBody = createMemo(() => templatesOpen() || !hasProfileSection() || needle().length > 0);
   // A short roster leaves room under it: preview one row of templates so the first screen also shows what to do next.
-  const templateColumns = createMemo(() => (windowSize().width >= 1024 ? 3 : windowSize().width >= 640 ? 2 : 1));
+  const templateColumns = createMemo(() => (atLeastLg() ? 3 : atLeastSm() ? 2 : 1));
   const templatePreview = createMemo(() =>
     !showTemplatesBody() && visibleOrchestrators().length + visibleWorkers().length <= FEW_PROFILES ? visibleTemplates().slice(0, templateColumns()) : [],
   );
@@ -538,7 +543,7 @@ function OrchestratorRow(props: { agent: Agent; first: boolean; wide: boolean })
 
 function WorkerRow(props: {
   agent: Agent;
-  defaultAvatar?: string | undefined;
+  defaultAvatar?: RoleAvatarId | undefined;
   runtime?: RuntimeInfo | undefined;
   errors: readonly LocalizedAgentProblem[];
   first: boolean;

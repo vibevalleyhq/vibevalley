@@ -184,7 +184,7 @@ impl Board {
         let issues = match self.issues().await {
             Ok(issues) => issues,
             Err(e) => {
-                eprintln!("vibevalley: reading reply issues: {e}");
+                tracing::warn!(error = %e, "failed to list issues for reply retry");
                 return;
             }
         };
@@ -206,7 +206,7 @@ impl Board {
                 && self.execution.has_pending_issue_comments(worker_id).await
                 && let Err(e) = self.dispatch_replies_for_issue(&fresh).await
             {
-                eprintln!("vibevalley: queued replies for {}: {e}", fresh.id);
+                tracing::warn!(issue_id = %fresh.id, error = %e, "failed to dispatch queued replies for issue");
             }
         }
     }

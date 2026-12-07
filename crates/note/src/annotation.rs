@@ -5,12 +5,40 @@
 //!   and `structure/media.json` without ever touching image asset bytes.
 
 use serde_json::Value;
+use v_core::core::fault::{ErrorClass, Reportable};
 use vibevalley_protocol::{
     BlockKind, DocBlock, EntityKind, JsNumber, MediaAnnotation, MediaAnnotationKind, MediaAnnotationPoint, MediaAnnotationRect, MediaAnnotationSeverity,
     MediaAnnotationStatus, MediaAnnotationSummary, NoteLinkRef, RelationKind,
 };
 
 use crate::links::{dedup_links, extract_markdown_links};
+
+/// Domain error for validating and mutating [`MediaAnnotation`]s on Doc or Media notes.
+#[derive(Debug, thiserror::Error)]
+pub enum AnnotationError {
+    #[error("annotation title cannot be empty")]
+    EmptyTitle,
+    #[error("media or compare block `{block_id}` not found")]
+    BlockNotFound { block_id: String },
+    #[error("media.json root must be a JSON object")]
+    InvalidMediaRoot,
+    #[error("media item `{item_id}` not found")]
+    MediaItemNotFound { item_id: String },
+    #[error("invalid media.json: {0}")]
+    InvalidMediaJson(#[source] serde_json::Error),
+    #[error("{0}")]
+    Serialize(#[source] serde_json::Error),
+}
+
+impl Reportable for AnnotationError {
+    fn error_class(&self) -> ErrorClass {
+        match self {
+            Self::BlockNotFound { .. } | Self::MediaItemNotFound { .. } => ErrorClass::NotFound,
+            Self::Serialize(_) => ErrorClass::Internal,
+            Self::EmptyTitle | Self::InvalidMediaRoot | Self::InvalidMediaJson(_) => ErrorClass::InvalidInput,
+        }
+    }
+}
 
 /// Flattened reference to a [`MediaAnnotation`] inside a `DocDocument`.
 #[derive(Debug, Clone, PartialEq)]
@@ -60,10 +88,10 @@ pub fn next_annotation_number(existing: &[MediaAnnotation]) -> u32 {
 }
 
 /// Validates, normalizes coordinates, and assigns stable `id` / `number` / timestamps.
-pub fn normalize_annotation(input: &MediaAnnotation, existing: &[MediaAnnotation], generated_id: &str, now: i64) -> Result<MediaAnnotation, String> {
+pub fn normalize_annotation(input: &MediaAnnotation, existing: &[MediaAnnotation], generated_id: &str, now: i64) -> Result<MediaAnnotation, AnnotationError> {
     let title = input.title.trim();
     if title.is_empty() {
-        return Err("annotation title cannot be empty".to_owned());
+        return Err(AnnotationError::EmptyTitle);
     }
 
     let id = clean_opt(Some(&input.id)).unwrap_or_else(|| generated_id.to_owned());
@@ -154,7 +182,12 @@ pub fn extract_annotation_links(anns: &[MediaAnnotation]) -> Vec<NoteLinkRef> {
 }
 
 /// Upserts one normalized annotation into a list, sorting stably by `(number, id)`.
-pub fn upsert_annotation_in_list(list: &mut Vec<MediaAnnotation>, input: &MediaAnnotation, generated_id: &str, now: i64) -> Result<MediaAnnotation, String> {
+pub fn upsert_annotation_in_list(
+    list: &mut Vec<MediaAnnotation>,
+    input: &MediaAnnotation,
+    generated_id: &str,
+    now: i64,
+) -> Result<MediaAnnotation, AnnotationError> {
     let normalized = normalize_annotation(input, list, generated_id, now)?;
     if let Some(slot) = list.iter_mut().find(|a| a.id == normalized.id) {
         *slot = normalized.clone();
@@ -270,8 +303,8 @@ pub fn upsert_doc_block_annotation(
     input: &MediaAnnotation,
     generated_id: &str,
     now: i64,
-) -> Result<(MediaAnnotation, Vec<MediaAnnotation>), String> {
-    let slot = find_block_annotations_mut(blocks, block_id).ok_or_else(|| format!("media or compare block `{block_id}` not found"))?;
+) -> Result<(MediaAnnotation, Vec<MediaAnnotation>), AnnotationError> {
+    let slot = find_block_annotations_mut(blocks, block_id).ok_or_else(|| AnnotationError::BlockNotFound { block_id: block_id.to_owned() })?;
     let list = slot.get_or_insert_with(Vec::new);
     let saved = upsert_annotation_in_list(list, input, generated_id, now)?;
     Ok((saved, list.clone()))
@@ -282,8 +315,8 @@ pub fn delete_doc_block_annotation(
     blocks: &mut [DocBlock],
     block_id: &str,
     annotation_id: &str,
-) -> Result<(Option<MediaAnnotation>, Vec<MediaAnnotation>), String> {
-    let slot = find_block_annotations_mut(blocks, block_id).ok_or_else(|| format!("media or compare block `{block_id}` not found"))?;
+) -> Result<(Option<MediaAnnotation>, Vec<MediaAnnotation>), AnnotationError> {
+    let slot = find_block_annotations_mut(blocks, block_id).ok_or_else(|| AnnotationError::BlockNotFound { block_id: block_id.to_owned() })?;
     let removed = slot.as_mut().and_then(|list| delete_annotation_in_list(list, annotation_id));
     let remaining = slot.clone().unwrap_or_default();
     if remaining.is_empty() {
@@ -313,9 +346,9 @@ pub fn extract_media_doc_annotations(raw: &str) -> Vec<MediaAnnotation> {
         .unwrap_or_default()
 }
 
-fn target_media_annotations_mut<'a>(root: &'a mut Value, item_id: Option<&str>) -> Result<&'a mut serde_json::Map<String, Value>, String> {
+fn target_media_annotations_mut<'a>(root: &'a mut Value, item_id: Option<&str>) -> Result<&'a mut serde_json::Map<String, Value>, AnnotationError> {
     let Some(obj) = root.as_object_mut() else {
-        return Err("media.json root must be a JSON object".to_owned());
+        return Err(AnnotationError::InvalidMediaRoot);
     };
     let Some(target_id) = item_id.map(str::trim).filter(|s| !s.is_empty()) else {
         return Ok(obj);
@@ -323,7 +356,7 @@ fn target_media_annotations_mut<'a>(root: &'a mut Value, item_id: Option<&str>) 
     let items = obj
         .get_mut("items")
         .and_then(Value::as_array_mut)
-        .ok_or_else(|| format!("media item `{target_id}` not found"))?;
+        .ok_or_else(|| AnnotationError::MediaItemNotFound { item_id: target_id.to_owned() })?;
     for item in items {
         if item.get("id").and_then(Value::as_str) == Some(target_id)
             && let Some(map) = item.as_object_mut()
@@ -331,15 +364,15 @@ fn target_media_annotations_mut<'a>(root: &'a mut Value, item_id: Option<&str>) 
             return Ok(map);
         }
     }
-    Err(format!("media item `{target_id}` not found"))
+    Err(AnnotationError::MediaItemNotFound { item_id: target_id.to_owned() })
 }
 
 fn mutate_media_doc_annotations<T>(
     raw: &str,
     item_id: Option<&str>,
-    mutate: impl FnOnce(&mut Vec<MediaAnnotation>) -> Result<T, String>,
-) -> Result<(String, T, Vec<MediaAnnotation>), String> {
-    let mut root: Value = serde_json::from_str(raw).map_err(|e| format!("invalid media.json: {e}"))?;
+    mutate: impl FnOnce(&mut Vec<MediaAnnotation>) -> Result<T, AnnotationError>,
+) -> Result<(String, T, Vec<MediaAnnotation>), AnnotationError> {
+    let mut root: Value = serde_json::from_str(raw).map_err(AnnotationError::InvalidMediaJson)?;
     let target = target_media_annotations_mut(&mut root, item_id)?;
     let mut list: Vec<MediaAnnotation> = target
         .get("annotations")
@@ -349,9 +382,9 @@ fn mutate_media_doc_annotations<T>(
     if list.is_empty() {
         target.remove("annotations");
     } else {
-        target.insert("annotations".to_owned(), serde_json::to_value(&list).map_err(|e| e.to_string())?);
+        target.insert("annotations".to_owned(), serde_json::to_value(&list).map_err(AnnotationError::Serialize)?);
     }
-    let mut encoded = serde_json::to_string_pretty(&root).map_err(|e| e.to_string())?;
+    let mut encoded = serde_json::to_string_pretty(&root).map_err(AnnotationError::Serialize)?;
     encoded.push('\n');
     Ok((encoded, result, list))
 }
@@ -363,7 +396,7 @@ pub fn upsert_media_doc_annotation(
     input: &MediaAnnotation,
     generated_id: &str,
     now: i64,
-) -> Result<(String, MediaAnnotation, Vec<MediaAnnotation>), String> {
+) -> Result<(String, MediaAnnotation, Vec<MediaAnnotation>), AnnotationError> {
     mutate_media_doc_annotations(raw, item_id, |list| upsert_annotation_in_list(list, input, generated_id, now))
 }
 
@@ -372,7 +405,7 @@ pub fn delete_media_doc_annotation(
     raw: &str,
     item_id: Option<&str>,
     annotation_id: &str,
-) -> Result<(String, Option<MediaAnnotation>, Vec<MediaAnnotation>), String> {
+) -> Result<(String, Option<MediaAnnotation>, Vec<MediaAnnotation>), AnnotationError> {
     mutate_media_doc_annotations(raw, item_id, |list| Ok(delete_annotation_in_list(list, annotation_id)))
 }
 

@@ -2,7 +2,7 @@ use std::future::Future;
 use std::sync::Arc;
 use std::time::Duration;
 
-use super::lifecycle::{Lifecycle, ServiceProvider, ShutdownPhase};
+use super::lifecycle::{AppBootError, Lifecycle, ServiceProvider, ShutdownPhase};
 use super::supervisor::{ManagedService, ServiceSupervisor};
 use crate::Kit;
 
@@ -59,7 +59,7 @@ impl ApplicationBuilder {
     /// and returns the running [`Application`].
     ///
     /// If any provider or service fails startup, already-started units are drained before returning `Err`.
-    pub async fn boot(self) -> Result<Application, String> {
+    pub async fn boot(self) -> Result<Application, AppBootError> {
         for provider in self.providers {
             if let Err(err) = provider.boot(&self.kit).await {
                 let name = provider.name();
@@ -68,7 +68,10 @@ impl ApplicationBuilder {
                     .lifecycle
                     .shutdown_all(&self.kit.task, Duration::from_secs(5), Duration::from_secs(2))
                     .await;
-                return Err(format!("{name}: {err}"));
+                return Err(AppBootError::UnitFailed {
+                    unit: name,
+                    message: err.to_string(),
+                });
             }
             self.kit.lifecycle.register_provider(provider);
         }
@@ -114,7 +117,7 @@ impl Application {
     }
 
     /// Registers and starts a [`ManagedService`] on this running [`Application`].
-    pub async fn add_service<S: ManagedService>(&self, service: S) -> Result<(), String> {
+    pub async fn add_service<S: ManagedService>(&self, service: S) -> Result<(), AppBootError> {
         self.supervisor.start_service(service).await
     }
 
@@ -154,10 +157,10 @@ mod tests {
             self.phase
         }
 
-        fn boot<'a>(&'a self, _kit: &'a Kit) -> BoxFuture<'a, Result<(), String>> {
+        fn boot<'a>(&'a self, _kit: &'a Kit) -> BoxFuture<'a, Result<(), AppBootError>> {
             Box::pin(async move {
                 if self.fail_boot {
-                    return Err("boom".into());
+                    return Err(AppBootError::custom("boom"));
                 }
                 self.log.lock().push(format!("boot:{}", self.name));
                 Ok(())
@@ -213,7 +216,7 @@ mod tests {
             .await
             .err()
             .unwrap();
-        assert_eq!(err, "broken: boom");
+        assert_eq!(err.to_string(), "broken: boom");
         assert_eq!(*rollback_log.lock(), vec!["boot:first", "close:first"]);
     }
 

@@ -28,7 +28,7 @@ async fn skills_scan_index_and_load_skill_typed_tool() {
     assert_eq!(skills[0].description, "from a");
     assert_eq!(skill_index(&skills, 160), "- deploy：from a\n- Lint：checks");
     assert!(read_skill(&skills, "deploy").unwrap().ends_with("\n\nA"));
-    assert!(read_skill(&skills, "nope").unwrap_err().contains("有：deploy、Lint"));
+    assert!(read_skill(&skills, "nope").unwrap_err().to_string().contains("有：deploy、Lint"));
 
     let dir_a = a.path().to_path_buf();
     let dir_b = b.path().to_path_buf();

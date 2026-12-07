@@ -15,6 +15,7 @@ import {
   type SessionView,
 } from "@vibevalley/protocol";
 
+import { encodeJsonFile } from "../../infra/base/json";
 import { mediaKindOf, type NoteFacet, noteFacetOf } from "../../infra/state/contentNav";
 
 export type NoteTypeFilter = NoteFacet;
@@ -52,11 +53,13 @@ export interface ContentCategoryOptions {
 
 export const emptyCategoryFilter: ContentCategoryFilter = {};
 
+const EMPTY_MAP: ReadonlyMap<string, never> = new Map<string, never>();
+
 const emptyLookup: ContentContextLookup = {
-  issuesById: new Map(),
-  channelsById: new Map(),
-  sessionsById: new Map(),
-  jobsById: new Map(),
+  issuesById: EMPTY_MAP,
+  channelsById: EMPTY_MAP,
+  sessionsById: EMPTY_MAP,
+  jobsById: EMPTY_MAP,
 };
 
 export const kindOf = (mime: string): LibraryFileKind => mediaKindOf(mime);
@@ -70,7 +73,7 @@ export function textToDocJson(text: string): string {
     .map((chunk) => chunk.trim())
     .filter(Boolean)
     .map((chunk, i) => ({ id: `b${i + 1}`, type: "prose", text: chunk }));
-  return `${JSON.stringify({ version: 1, blocks }, null, 2)}\n`;
+  return encodeJsonFile({ version: 1, blocks });
 }
 
 function resolveIssueAndRepo(

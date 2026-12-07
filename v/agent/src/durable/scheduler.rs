@@ -502,7 +502,7 @@ async fn run_scheduler(e: Arc<Engine>, mut changes: mpsc::Receiver<()>) {
                 Ok(t) => DispatchStep::Wait(t),
                 Err(Error::Closed) => DispatchStep::Stop,
                 Err(err) => {
-                    tracing::warn!(%err, "durable dispatch failed");
+                    tracing::warn!(error = %err, "durable dispatch failed");
                     DispatchStep::Wait(Some(Duration::from_millis(100)))
                 }
             }
@@ -664,7 +664,7 @@ async fn dispatch(e: &Arc<Engine>) -> Result<Option<Duration>> {
                     Err(err) => {
                         final_outcome = "fail".into();
                         error_kind = Some("advance_failed".into());
-                        tracing::warn!(%task_id, %err, "durable phase advance failed");
+                        tracing::warn!(%task_id, error = %err, "durable phase advance failed");
                         vec![]
                     }
                 }

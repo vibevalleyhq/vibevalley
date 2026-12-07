@@ -41,12 +41,6 @@
     "close": "关闭窗口",
     "closeTab": "关闭标签页"
   },
-  "workspace": {
-    "newChat": "新对话",
-    "newTerminal": "新终端",
-    "newChatWith": "新建 {runtime} 对话",
-    "chooseRuntime": "选择对话环境"
-  },
   "tab": {
     "closeBusy": {
       "title": "关闭“{title}”？",
@@ -80,6 +74,12 @@
   },
   "files": {
     "missingInWorktree": "此工单的工作区中无法打开 {path}"
+  },
+  "companion": {
+    "trajectory": "轨迹",
+    "diff": "改动",
+    "files": "文件",
+    "newTerminal": "新建终端标签页 ⌘T"
   },
   "devtools": {
     "inspectingHint": "点击页面或画布元素以检视 · 按 Esc 取消"

@@ -1194,3 +1194,50 @@ test("DevTools StateCacheTab renders live Loro frontiers, version vectors, and E
   await app.press("id:state-collab-copy-frontiers");
   expect(app.clipboard()).toBe("1@1234");
 });
+
+test("DevTools displays UI responsiveness / hitch monitor in topbar and OverviewTab", async () => {
+  setLocale("en");
+  const host = createDevToolsHost(
+    { detached: false },
+    {
+      "debug.snapshot": (): DebugSnapshot => ({
+        ...sampleSnapshot,
+        responsiveness: {
+          status: "stalled",
+          activeRoute: "/video",
+          hitchCount50ms: 4,
+          severeFreezeCount200ms: 3,
+          inputToPaint: { count: 8, meanMs: 14.5, p50Ms: 9.2, p95Ms: 64.1, p99Ms: 64.1, maxMs: 64.1 },
+          heartbeatStalls: { count: 3, meanMs: 245.0, p50Ms: 220.0, p95Ms: 310.0, p99Ms: 310.0, maxMs: 310.0 },
+          slowHostOps: { count: 1, meanMs: 24.0, p50Ms: 24.0, p95Ms: 24.0, p99Ms: 24.0, maxMs: 24.0 },
+          recentOffenders: [
+            { seq: 1, kind: "sync_host_op", label: "host.videoScan", ms: 24.0, route: "/video", atMs: 1200, severe: false },
+            { seq: 2, kind: "main_thread_heartbeat", label: "heartbeat_stall", ms: 310.0, route: "/video", atMs: 1850, severe: true },
+          ],
+        },
+      }),
+    },
+  );
+
+  const app = await open("../../ShellApp.story.tsx", {
+    width: 1100,
+    height: 760,
+    colorScheme: "light",
+    platform: "macos",
+    clock: { time: NOW },
+    host: host.options,
+  });
+  await host.pumpUntil(app, () => app.count("id:devtools-overview") === 1);
+
+  expect(app.count("id:devtools-perf-badge")).toBe(1);
+  expect(app.count("id:devtools-perf-section")).toBe(1);
+  expect(app.texts()).toContain("Stalls 3");
+  expect(app.texts().some((s) => s.includes("host.videoScan"))).toBe(true);
+  expect(app.texts().some((s) => s.includes("310ms"))).toBe(true);
+
+  // Switch away to routes tab, then click the topbar responsiveness badge to jump back to Overview.
+  await app.press("id:devtools-tab-routes");
+  await host.pumpUntil(app, () => app.count("id:devtools-routes") === 1);
+  await app.press("id:devtools-perf-badge");
+  await host.pumpUntil(app, () => app.count("id:devtools-overview") === 1);
+});

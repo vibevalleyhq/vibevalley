@@ -1,5 +1,5 @@
 //! The chat kept in memory beside its tables: changed only after the write it
-//! mirrors is committed via [`super::host::ChannelHost`].
+//! mirrors is committed via [`crate::service::Service`].
 
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::sync::Arc;
@@ -12,12 +12,14 @@ use vibevalley_protocol::{
     ActorKind, ApiError, Channel, ChannelLast, ChannelType, ChannelUnread, DEFAULT_ORCHESTRATOR, EVERYONE, MessageKind, Notify, ParticipantId, UserMention,
 };
 
-use super::host::{ChannelHost, ChannelWriteTx, PostCommitHooks};
 use super::types::{
     AddressedMessage, CALLERS_MAX, Committed, FileAt, LAST_MAX, NoteRef, Place, Reach, Seat, THREAD_TITLE_MAX, ThreadSubject, actor_of, line_of, local_user_id,
     meta_of, new_id, subject_kind, to_message,
 };
 use super::words::{self, Nameable};
+use crate::context::Context;
+use crate::service::{ChannelService, EntityLinkService, PostCommitHooks, Tx};
+use crate::storage::Storage;
 use vibevalley_store_sql::store_types::{ChannelRow, MsgRow, NewThread, ParticipantRow, PlacedRow};
 
 fn subject_key(kind: &str, id: &str) -> String {
@@ -90,7 +92,7 @@ pub struct ChatModel {
 /// the atomic [`Snapshot`] of the single committed [`ChatModel`] (no duplicate
 /// write-side copy; [`WriteTx::commit`] moves the staged model straight into the
 /// snapshot without a second deep clone). Read-only queries bypass this lock and
-/// read `Chat::snapshot` + `ChannelHost` directly.
+/// read `Chat::snapshot` + `ChannelService` directly.
 pub struct Inner {
     pub(super) reach: Reach,
     /// The target each participant last read, for `speak`'s confirmation.
@@ -111,28 +113,44 @@ impl Inner {
 /// with a single clone on begin and zero clone on commit.
 pub(super) struct WriteTx<'a> {
     inner: &'a mut Inner,
-    host: &'a ChannelHost,
+    pub(super) ctx: &'a Context,
     pub(super) model: ChatModel,
     pub(super) reach: Reach,
-    pub(super) tx: ChannelWriteTx,
+    tx: Option<Tx>,
     pub(super) hooks: PostCommitHooks,
 }
 
 impl<'a> WriteTx<'a> {
-    pub(super) async fn begin(inner: &'a mut Inner, host: &'a ChannelHost) -> Result<Self, ApiError> {
-        let tx = host.begin_write().await?;
+    pub(super) async fn begin(inner: &'a mut Inner, ctx: &'a Context) -> Result<Self, ApiError> {
+        let tx = ctx.service.begin_tx().await?;
         Ok(Self {
             model: (*inner.snapshot.get()).clone(),
             reach: inner.reach.clone(),
             inner,
-            host,
-            tx,
+            ctx,
+            tx: Some(tx),
             hooks: PostCommitHooks::new(),
         })
     }
 
-    pub(super) async fn commit(self) -> Result<(), ApiError> {
-        self.tx.commit().await?;
+    #[inline]
+    pub(super) fn conn(&self) -> &Tx {
+        self.tx.as_ref().expect("channel tx active")
+    }
+
+    #[inline]
+    pub(super) fn ch(&self) -> &ChannelService {
+        &self.ctx.service.channel
+    }
+
+    #[inline]
+    pub(super) fn link(&self) -> &EntityLinkService {
+        &self.ctx.service.link
+    }
+
+    pub(super) async fn commit(mut self) -> Result<(), ApiError> {
+        let tx = self.tx.take().expect("channel tx active");
+        self.ctx.service.commit_tx(tx).await?;
         self.inner.reach = self.reach;
         self.inner.snapshot.set(self.model);
         self.hooks.fire();
@@ -151,18 +169,18 @@ impl<'a> WriteTx<'a> {
                 participant.raw_id().to_string()
             }
         });
-        let at = self.host.now();
+        let at = self.ctx.now();
         self.upsert_participant(ParticipantRow::directory(id, ActorKind::User, display, None, at)).await
     }
 
     pub(super) async fn add_member(&mut self, channel: &str, participant: &str, _reason: &str, from: i64) -> Result<(), ApiError> {
-        self.tx.add_member(channel, participant, from, false).await?;
+        self.ch().add_member_in_tx(self.conn(), channel, participant, from, false).await?;
         self.model.member_added(channel, participant);
         Ok(())
     }
 
     async fn upsert_participant(&mut self, p: ParticipantRow) -> Result<(), ApiError> {
-        self.tx.upsert_participant(&p).await?;
+        self.ch().upsert_participant_in_tx(self.conn(), &p).await?;
         self.model.joined(p);
         Ok(())
     }
@@ -172,11 +190,11 @@ impl<'a> WriteTx<'a> {
         if self.model.seat_matches(p) {
             return Ok(());
         }
-        let at = self.host.now();
+        let at = self.ctx.now();
         let row = ParticipantRow::directory(&p.id, ActorKind::Agent, &p.name, p.agent.clone(), at);
         self.upsert_participant(row).await?;
         if let Some(home) = &p.home {
-            self.tx.add_member(home, &p.id, 0, true).await?;
+            self.ch().add_member_in_tx(self.conn(), home, &p.id, 0, true).await?;
             self.model.set_home(&p.id, home);
             self.model.member_added(home, &p.id);
         }
@@ -184,13 +202,13 @@ impl<'a> WriteTx<'a> {
     }
 
     pub(super) async fn set_read(&mut self, who: &str, channel: &str, upto: i64, at: i64) -> Result<(), ApiError> {
-        self.tx.set_read_cursor(who, channel, upto, at).await?;
+        self.ch().set_read_cursor_in_tx(self.conn(), who, channel, upto, at).await?;
         self.model.read_to(who, channel, upto);
         Ok(())
     }
 
     pub(super) async fn touch_channel(&mut self, id: &str, number: i64) -> Result<(), ApiError> {
-        self.tx.touch_channel(id, number).await?;
+        self.ch().touch_channel_in_tx(self.conn(), id, number).await?;
         self.model.touched(id, number);
         Ok(())
     }
@@ -201,15 +219,18 @@ impl<'a> WriteTx<'a> {
             return Ok(existing.to_string());
         }
         let id = new_id();
-        let at = self.host.now();
-        self.tx
-            .create_thread(&NewThread {
-                id: &id,
-                root_id,
-                root_number,
-                parent_id: channel,
-                at,
-            })
+        let at = self.ctx.now();
+        self.ch()
+            .create_thread_in_tx(
+                self.conn(),
+                &NewThread {
+                    id: &id,
+                    root_id,
+                    root_number,
+                    parent_id: channel,
+                    at,
+                },
+            )
             .await?;
         self.model.created(ChannelRow {
             root_id: Some(root_id.into()),
@@ -218,7 +239,7 @@ impl<'a> WriteTx<'a> {
             ..ChannelRow::empty(&id, ChannelType::Thread, at)
         });
         if subject.kind == vibevalley_protocol::SubjectKind::Issue && !subject.id.is_empty() {
-            self.tx.set_primary_thread(&subject.id, &id, at).await?;
+            self.link().set_primary_thread_in_tx(self.conn(), &subject.id, &id, at).await?;
             self.model.set_thread_subject(&id, "issue", &subject.id);
         }
         if !subject.owner.is_empty() {
@@ -282,7 +303,7 @@ impl<'a> WriteTx<'a> {
         let helper = |p: &ParticipantRow| p.kind == ActorKind::Agent && p.agent_id.is_some() && p.left_at.is_none();
         let present: Vec<String> = self.model.participants().iter().filter(|p| helper(p)).map(|p| p.id.clone()).collect();
         for (m, _) in named {
-            self.tx.insert_mention(&row.id, m).await?;
+            self.ch().insert_mention_in_tx(self.conn(), &row.id, m).await?;
         }
         if ch.r#type == ChannelType::Thread {
             // A dispatch handing the issue on makes no one a member: the orchestrator would be woken by every word in it.
@@ -304,8 +325,8 @@ impl<'a> WriteTx<'a> {
     }
 }
 
-pub(super) async fn message_of(host: &ChannelHost, id: &str) -> Result<MsgRow, ApiError> {
-    host.message_by_id(id)
+pub(super) async fn message_of(db: &ChannelService, id: &str) -> Result<MsgRow, ApiError> {
+    db.message_by_id(id)
         .await?
         .ok_or_else(|| missing(t("server.channel.noMessageId", &[("id", id.into())]), LookIn::Channel))
 }
@@ -709,7 +730,7 @@ impl ChatModel {
     /// in constant O(1) SQL queries instead of 3N sequential queries.
     pub(super) async fn counted_batch(
         &self,
-        host: &ChannelHost,
+        db: &ChannelService,
         rows: &[ChannelRow],
         prefetched_mentions: Option<&[PlacedRow]>,
     ) -> Result<Vec<Channel>, ApiError> {
@@ -719,7 +740,7 @@ impl ChatModel {
         let viewer = local_user_id();
         let needs_mentions = rows.iter().any(|r| r.notify == Notify::Mentions);
         let owned_mentions = if needs_mentions && prefetched_mentions.is_none() {
-            Some(host.user_mentions(&viewer).await?)
+            Some(db.user_mentions(&viewer).await?)
         } else {
             None
         };
@@ -757,9 +778,9 @@ impl ChatModel {
         }
 
         let (unread_counts, root_bodies, last_msgs) = tokio::try_join!(
-            host.user_unread_batch(&unread_ids, &viewer),
-            host.message_bodies_by_ids(&root_ids),
-            host.messages_by_channel_numbers(&last_pairs),
+            db.user_unread_batch(&unread_ids, &viewer),
+            db.message_bodies_by_ids(&root_ids),
+            db.messages_by_channel_numbers(&last_pairs),
         )?;
 
         let mut out = Vec::with_capacity(rows.len());
@@ -800,7 +821,7 @@ impl ChatModel {
         }
     }
 
-    pub(super) fn addressed_of(&self, row: &MsgRow, host: &ChannelHost) -> AddressedMessage {
+    pub(super) fn addressed_of(&self, row: &MsgRow, storage: &Storage) -> AddressedMessage {
         let meta = meta_of(row.meta.as_deref());
         let gone = row.deleted_at.is_some_and(|d| d != 0);
         let attached = meta.attachments.unwrap_or_default();
@@ -820,7 +841,7 @@ impl ChatModel {
                     .iter()
                     .map(|f| FileAt {
                         name: f.name.clone(),
-                        path: host.attachment_path_of(&f.id).to_string_lossy().into_owned(),
+                        path: storage.path_of(&f.id).to_string_lossy().into_owned(),
                     })
                     .collect()
             }),
@@ -838,12 +859,12 @@ impl ChatModel {
 
     /// A participant's unread: the channel given, or the one its home is
     /// in (else the default), and the threads it follows.
-    pub(super) async fn unread_of(&self, host: &ChannelHost, who: &str, in_channel: Option<&str>) -> Result<Vec<ChannelUnread>, ApiError> {
+    pub(super) async fn unread_of(&self, db: &ChannelService, who: &str, in_channel: Option<&str>) -> Result<Vec<ChannelUnread>, ApiError> {
         let channel = in_channel
             .map(str::to_string)
             .or_else(|| self.home_of(who).and_then(|h| self.top_of_row(self.channel(&h)).map(|t| t.id.clone())))
             .unwrap_or_else(|| self.default_id());
-        Ok(host
+        Ok(db
             .unread_of(who, &channel)
             .await?
             .into_iter()
@@ -886,11 +907,11 @@ impl ChatModel {
 
     /// `answersOf`: a helper's words answer the session that last named it
     /// there since it last spoke.
-    pub(super) async fn answers_of(&self, host: &ChannelHost, row: &MsgRow) -> Result<Option<String>, ApiError> {
+    pub(super) async fn answers_of(&self, db: &ChannelService, row: &MsgRow) -> Result<Option<String>, ApiError> {
         if row.kind != MessageKind::Chat || row.sender_kind != ActorKind::Agent || self.is_orchestrator_seat(&row.sender_id) {
             return Ok(None);
         }
-        let callers = host.callers_of(&row.sender_id, &row.channel_id, &row.id, CALLERS_MAX).await?;
+        let callers = db.callers_of(&row.sender_id, &row.channel_id, &row.id, CALLERS_MAX).await?;
         Ok(callers
             .into_iter()
             .find(|c| self.participant(c).is_some_and(|p| p.kind == ActorKind::Agent && p.agent_id.is_some())))

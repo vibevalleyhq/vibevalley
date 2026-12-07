@@ -9,6 +9,7 @@ import { Banner } from "../../design/layout";
 import { Tag } from "../../design/Tag";
 import { createAct } from "../../infra/act";
 import { api } from "../../infra/api";
+import { parseJsonSafe } from "../../infra/base/json";
 import { useInterval } from "../../infra/base/timer";
 import { onSettled } from "../../infra/solid";
 import { formatJson } from "./format";
@@ -307,12 +308,12 @@ export function RemoteVdpPanel(props: { visible: () => boolean; onConnectionChan
     let parsedParams: unknown = {};
     const rawParams = rpcParams().trim();
     if (rawParams.length > 0) {
-      try {
-        parsedParams = JSON.parse(rawParams);
-      } catch {
+      const parsed = parseJsonSafe(rawParams);
+      if (!parsed.ok) {
         error.set(t("web.devtools.remote.invalidJson"));
         return;
       }
+      parsedParams = parsed.value;
     }
     rpcBusy.set(true);
     error.set(undefined);

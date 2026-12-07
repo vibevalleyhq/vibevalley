@@ -162,6 +162,22 @@ pub(crate) fn launch_args(session_id: &str, opts: &SessionOptions) -> Vec<String
     args
 }
 
+/// Outcome of a Claude CLI `control_response` wire reply.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) enum ControlOutcome {
+    Ok(Value),
+    Err(String),
+}
+
+impl ControlOutcome {
+    fn ok(self) -> Option<Value> {
+        match self {
+            Self::Ok(v) => Some(v),
+            Self::Err(_) => None,
+        }
+    }
+}
+
 /// What one stdout line means, before any session state is touched.
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) enum Out {
@@ -170,7 +186,7 @@ pub(crate) enum Out {
     RootActivity,
     ControlResponse {
         request_id: String,
-        result: std::result::Result<Value, String>,
+        result: ControlOutcome,
     },
     Permission {
         request_id: String,
@@ -870,13 +886,13 @@ impl Projector {
                     Some(resp) => {
                         let request_id = resp.request_id.unwrap_or_default();
                         let res = if resp.subtype.as_deref() == Some("success") {
-                            Ok(resp.response.unwrap_or(Value::Null))
+                            ControlOutcome::Ok(resp.response.unwrap_or(Value::Null))
                         } else {
-                            Err(resp.error.unwrap_or_else(|| "control request failed".into()))
+                            ControlOutcome::Err(resp.error.unwrap_or_else(|| "control request failed".into()))
                         };
                         (request_id, res)
                     }
-                    None => (String::new(), Err("control request failed".into())),
+                    None => (String::new(), ControlOutcome::Err("control request failed".into())),
                 };
                 out.push(Out::ControlResponse { request_id, result });
             }
@@ -1026,7 +1042,7 @@ struct Shared {
     pending: PendingTable<PendingPermission>,
     asks: Mutex<HashMap<String, PendingAsk>>,
     modes: Mutex<Modes>,
-    control: PendingRpcCalls<String, std::result::Result<Value, String>>,
+    control: PendingRpcCalls<String, ControlOutcome>,
     /// Steers written during the turn that just ended; one of them is the
     /// likely cause when claude starts another turn by itself.
     steers: Mutex<VecDeque<String>>,
@@ -1041,7 +1057,7 @@ impl Shared {
         self.proc.require(ID)
     }
 
-    async fn control_request(&self, request: Value) -> Result<PendingRpcGuard<String, std::result::Result<Value, String>>> {
+    async fn control_request(&self, request: Value) -> Result<PendingRpcGuard<String, ControlOutcome>> {
         let id = format!("vibevalley-{}", self.control.next_seq());
         let guard = self.control.register(id.clone());
         self.child()?
@@ -1054,8 +1070,8 @@ impl Shared {
     async fn call(&self, code: &'static str, request: Value) -> Result<Value> {
         let guard = self.control_request(request).await?;
         match guard.wait((), Some(self.timeout)).await {
-            Ok(Ok(value)) => Ok(value),
-            Ok(Err(message)) => Err(rejected(code, message)),
+            Ok(ControlOutcome::Ok(value)) => Ok(value),
+            Ok(ControlOutcome::Err(message)) => Err(rejected(code, message)),
             Err(_) => Err(rejected(code, "claude did not answer in time")),
         }
     }
@@ -1219,7 +1235,7 @@ impl Shared {
         self.core.observe_exit(self.proc.status());
         self.secrets.lock().take();
         let message = format_exit_message(self.core.runtime_id(), code, &stderr);
-        self.control.resolve_all_with(|_| Err(message.clone()));
+        self.control.resolve_all_with(|_| ControlOutcome::Err(message.clone()));
         self.proc.record_exit(message.clone());
         let core = self.opened.load(Ordering::SeqCst).then_some(self.core.as_ref());
         self.proc.finish_exit(core, message);
@@ -1448,12 +1464,14 @@ impl Driver for ClaudeDriver {
     fn stop_task<'a>(&'a self, id: &'a str) -> BoxFuture<'a, Result<()>> {
         Box::pin(async move {
             let guard = self.shared.control_request(json!({"subtype":"stop_task","task_id":id})).await?;
-            guard
+            match guard
                 .wait((), Some(self.shared.timeout))
                 .await
                 .map_err(|_| AgentError::Protocol("timed out stopping task".into()))?
-                .map(|_| ())
-                .map_err(|e| rejected("stop_task_failed", e))
+            {
+                ControlOutcome::Ok(_) => Ok(()),
+                ControlOutcome::Err(e) => Err(rejected("stop_task_failed", e)),
+            }
         })
     }
     fn dispose(&self) -> BoxFuture<'_, ()> {
@@ -1550,8 +1568,8 @@ async fn start_stream(binary: &Path, opts: &SessionOptions, core: Arc<SessionCor
     };
     let init_res = match shared.control_request(initialize).await {
         Ok(guard) => match guard.wait((), Some(shared.timeout)).await {
-            Ok(Ok(init)) => Ok(init),
-            Ok(Err(message)) => Err(open_failure(opts, message)),
+            Ok(ControlOutcome::Ok(init)) => Ok(init),
+            Ok(ControlOutcome::Err(message)) => Err(open_failure(opts, message)),
             Err(_) => Err(AgentError::Protocol(format!("{} did not answer `initialize` in time", launch.runtime))),
         },
         Err(error) => Err(error),

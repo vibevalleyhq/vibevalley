@@ -2,7 +2,7 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 use super::workspace::Workspace;
-use super::{ReplayPolicy, ToolContext, TypedTool, TypedToolOutput};
+use super::{ReplayPolicy, ToolContext, ToolError, TypedTool, TypedToolOutput};
 use v_oar::BoxFuture;
 
 #[derive(Debug, Clone, Deserialize, JsonSchema)]
@@ -38,18 +38,18 @@ impl TypedTool for WriteFile {
         ReplayPolicy::Unsafe
     }
 
-    fn execute<'a>(&'a self, args: Self::Args, ctx: &'a ToolContext) -> BoxFuture<'a, Result<TypedToolOutput<Self::Details>, String>> {
+    fn execute<'a>(&'a self, args: Self::Args, ctx: &'a ToolContext) -> BoxFuture<'a, Result<TypedToolOutput<Self::Details>, ToolError>> {
         Box::pin(async move {
             if ctx.cancel.is_cancelled() {
-                return Err("aborted by the user".into());
+                return Err(ToolError::Cancelled);
             }
             let path = self.0.resolve_confined(&args.path)?;
             if let Some(parent) = path.parent()
                 && !parent.as_os_str().is_empty()
             {
-                std::fs::create_dir_all(parent).map_err(|e| format!("{}: {e}", parent.display()))?;
+                std::fs::create_dir_all(parent).map_err(|e| ToolError::path_io(parent, e))?;
             }
-            std::fs::write(&path, &args.content).map_err(|e| format!("{}: {e}", path.display()))?;
+            std::fs::write(&path, &args.content).map_err(|e| ToolError::path_io(&path, e))?;
             let bytes_written = args.content.len();
             Ok(TypedToolOutput::ok_with(
                 format!("wrote {bytes_written} bytes to {}", path.display()),

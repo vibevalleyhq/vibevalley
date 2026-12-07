@@ -6,6 +6,7 @@ use std::path::PathBuf;
 use schemars::JsonSchema;
 use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::{Value, json};
+use v_core::core::fault::{ErrorClass, Reportable};
 use vibevalley_core::{CanonicalLink, SliceMask, reject_hard_blocker_relation_name};
 use vibevalley_note::collab::CommitMeta;
 use vibevalley_note::doc::{DocDocument, markdown_to_blocks, serialize_doc_document};
@@ -220,10 +221,10 @@ impl<'a> ToolCaller<'a> {
         }
     }
 
-    pub(super) fn format_err(&self, err: ApiError) -> String {
+    pub(super) fn format_err(&self, err: &ApiError) -> String {
         match self {
-            Self::ExternalMcp { .. } => format_api_error(&err),
-            Self::Orchestrator(_) | Self::Helper(_) => err.message,
+            Self::ExternalMcp { .. } => format_api_error(err),
+            Self::Orchestrator(_) | Self::Helper(_) => err.message.clone(),
         }
     }
 
@@ -535,10 +536,10 @@ pub(super) fn non_empty_trimmed(raw: Option<String>) -> Option<String> {
     })
 }
 
-pub(super) fn require_non_empty(tool_name: &str, field: &str, raw: &str) -> Result<String, String> {
+pub(super) fn require_non_empty(tool_name: &str, field: &str, raw: &str) -> ToolOutcome<String> {
     let trimmed = raw.trim();
     if trimmed.is_empty() {
-        Err(format!("{tool_name} requires a non-empty {field}"))
+        Err(ToolCallError::invalid_input(format!("{tool_name} requires a non-empty {field}")))
     } else {
         Ok(trimmed.to_owned())
     }
@@ -555,16 +556,18 @@ pub(super) fn issue_ref(raw: &str) -> String {
     trimmed.to_owned()
 }
 
-pub(super) fn parse_status(raw: &str) -> Result<IssueStatus, String> {
-    text::status_named(raw).ok_or_else(|| format!("Expected one of: {}", text::STATUS_WORDS))
+pub(super) fn parse_status(raw: &str) -> ToolOutcome<IssueStatus> {
+    text::status_named(raw).ok_or_else(|| ToolCallError::invalid_input(format!("Expected one of: {}", text::STATUS_WORDS)))
 }
 
-pub(super) fn parse_status_opt(raw: &Option<String>) -> Result<Option<IssueStatus>, String> {
+pub(super) fn parse_status_opt(raw: &Option<String>) -> ToolOutcome<Option<IssueStatus>> {
     given(raw).map(parse_status).transpose()
 }
 
-pub(super) fn parse_priority_opt(raw: &Option<String>) -> Result<Option<Priority>, String> {
-    given(raw).map(|p| text::priority_named(p).ok_or_else(|| PRIORITIES.to_owned())).transpose()
+pub(super) fn parse_priority_opt(raw: &Option<String>) -> ToolOutcome<Option<Priority>> {
+    given(raw)
+        .map(|p| text::priority_named(p).ok_or_else(|| ToolCallError::invalid_input(PRIORITIES)))
+        .transpose()
 }
 
 pub(super) fn repo_health_str(status: RepoHealthStatus) -> &'static str {
@@ -579,57 +582,145 @@ pub(super) fn format_api_error(err: &ApiError) -> String {
     format!("{}: {} (bizCode {})", err.biz_code.name(), err.message, err.biz_code.code())
 }
 
-/// Result helpers turning [`ApiError`] into tool-facing error strings without repeating `.map_err(...)`.
+/// Structured error returned by built-in agent tools, external MCP handlers, and `vv://` resource readers.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+pub enum ToolCallError {
+    #[error("{0}")]
+    InvalidInput(String),
+    #[error("{0}")]
+    Denied(String),
+    #[error("{0}")]
+    NotFound(String),
+    #[error("{rendered}")]
+    Api {
+        #[source]
+        err: ApiError,
+        rendered: String,
+    },
+    #[error("{0}")]
+    Failed(String),
+}
+
+impl ToolCallError {
+    pub fn invalid_input(msg: impl Into<String>) -> Self {
+        Self::InvalidInput(msg.into())
+    }
+
+    pub fn denied(msg: impl Into<String>) -> Self {
+        Self::Denied(msg.into())
+    }
+
+    pub fn not_found(msg: impl Into<String>) -> Self {
+        Self::NotFound(msg.into())
+    }
+
+    pub fn failed(msg: impl Into<String>) -> Self {
+        Self::Failed(msg.into())
+    }
+
+    pub fn msg(msg: impl Into<String>) -> Self {
+        Self::Failed(msg.into())
+    }
+
+    pub fn from_display(err: impl std::fmt::Display) -> Self {
+        Self::Failed(err.to_string())
+    }
+
+    pub fn from_api_message(err: ApiError) -> Self {
+        let rendered = err.message.clone();
+        Self::Api { err, rendered }
+    }
+
+    pub fn from_api(err: ApiError) -> Self {
+        let rendered = format_api_error(&err);
+        Self::Api { err, rendered }
+    }
+
+    pub(super) fn for_caller(err: ApiError, caller: &ToolCaller<'_>) -> Self {
+        let rendered = caller.format_err(&err);
+        Self::Api { err, rendered }
+    }
+
+    pub fn as_str(&self) -> &str {
+        match self {
+            Self::InvalidInput(s) | Self::Denied(s) | Self::NotFound(s) | Self::Failed(s) => s,
+            Self::Api { rendered, .. } => rendered,
+        }
+    }
+}
+
+impl From<ApiError> for ToolCallError {
+    fn from(err: ApiError) -> Self {
+        Self::from_api(err)
+    }
+}
+
+impl Reportable for ToolCallError {
+    fn error_class(&self) -> ErrorClass {
+        match self {
+            Self::InvalidInput(_) => ErrorClass::InvalidInput,
+            Self::Denied(_) => ErrorClass::Forbidden,
+            Self::NotFound(_) => ErrorClass::NotFound,
+            Self::Api { err, .. } => ErrorClass::from_http_status(err.biz_code.meta().status),
+            Self::Failed(_) => ErrorClass::Internal,
+        }
+    }
+}
+
+pub type ToolOutcome<T> = Result<T, ToolCallError>;
+pub type ToolTextResult = ToolOutcome<String>;
+
+/// Result helpers turning [`ApiError`] into [`ToolCallError`] without repeating `.map_err(...)`.
 pub(super) trait ToolApiExt<T> {
-    fn tool_msg(self) -> Result<T, String>;
-    fn tool_api(self) -> Result<T, String>;
-    fn for_caller(self, caller: &ToolCaller<'_>) -> Result<T, String>;
+    fn tool_msg(self) -> ToolOutcome<T>;
+    fn tool_api(self) -> ToolOutcome<T>;
+    fn for_caller(self, caller: &ToolCaller<'_>) -> ToolOutcome<T>;
 }
 
 impl<T> ToolApiExt<T> for Result<T, ApiError> {
-    fn tool_msg(self) -> Result<T, String> {
-        self.map_err(|e| e.message)
+    fn tool_msg(self) -> ToolOutcome<T> {
+        self.map_err(ToolCallError::from_api_message)
     }
 
-    fn tool_api(self) -> Result<T, String> {
-        self.map_err(|e| format_api_error(&e))
+    fn tool_api(self) -> ToolOutcome<T> {
+        self.map_err(ToolCallError::from_api)
     }
 
-    fn for_caller(self, caller: &ToolCaller<'_>) -> Result<T, String> {
-        self.map_err(|e| caller.format_err(e))
+    fn for_caller(self, caller: &ToolCaller<'_>) -> ToolOutcome<T> {
+        self.map_err(|e| ToolCallError::for_caller(e, caller))
     }
 }
 
-/// Result helpers turning `Display` errors into tool-facing error strings.
+/// Result helpers turning `Display` errors into [`ToolCallError`].
 pub(super) trait ToolDisplayExt<T> {
-    fn str_err(self) -> Result<T, String>;
-    fn tool_ctx(self, prefix: impl std::fmt::Display) -> Result<T, String>;
+    fn str_err(self) -> ToolOutcome<T>;
+    fn tool_ctx(self, prefix: impl std::fmt::Display) -> ToolOutcome<T>;
 }
 
 impl<T, E: std::fmt::Display> ToolDisplayExt<T> for Result<T, E> {
-    fn str_err(self) -> Result<T, String> {
-        self.map_err(|e| e.to_string())
+    fn str_err(self) -> ToolOutcome<T> {
+        self.map_err(ToolCallError::from_display)
     }
 
-    fn tool_ctx(self, prefix: impl std::fmt::Display) -> Result<T, String> {
-        self.map_err(|e| format!("{prefix}: {e}"))
+    fn tool_ctx(self, prefix: impl std::fmt::Display) -> ToolOutcome<T> {
+        self.map_err(|e| ToolCallError::failed(format!("{prefix}: {e}")))
     }
 }
 
-pub(super) fn json_string<T: Serialize>(v: &T) -> Result<String, String> {
+pub(super) fn json_string<T: Serialize>(v: &T) -> ToolTextResult {
     serde_json::to_string(v).str_err()
 }
 
-pub(super) fn serialize_markdown_doc(markdown: &str) -> Result<String, String> {
+pub(super) fn serialize_markdown_doc(markdown: &str) -> ToolTextResult {
     let doc = DocDocument {
         version: 1,
         blocks: markdown_to_blocks(markdown),
     };
-    serialize_doc_document(&doc)
+    serialize_doc_document(&doc).str_err()
 }
 
 /// Diverts an external agent's issue description edit into a reviewable `note_suggestion` on `body_note_id`.
-pub(super) async fn divert_issue_body_suggestion(tools: &ToolRegistry, issue_id: &str, author: &str, markdown: &str) -> Result<bool, String> {
+pub(super) async fn divert_issue_body_suggestion(tools: &ToolRegistry, issue_id: &str, author: &str, markdown: &str) -> ToolOutcome<bool> {
     let Ok(current) = tools.issue.get(issue_id).await else {
         return Ok(false);
     };
@@ -662,10 +753,10 @@ pub(super) async fn divert_issue_body_suggestion(tools: &ToolRegistry, issue_id:
     Ok(true)
 }
 
-pub(super) async fn resolve_entity_ref(tools: &ToolRegistry, kind: EntityKind, raw_id: &str) -> Result<EntityRef, String> {
+pub(super) async fn resolve_entity_ref(tools: &ToolRegistry, kind: EntityKind, raw_id: &str) -> ToolOutcome<EntityRef> {
     let trimmed = raw_id.trim();
     if trimmed.is_empty() {
-        return Err("entityId must not be empty".to_owned());
+        return Err(ToolCallError::invalid_input("entityId must not be empty"));
     }
     let resolved = if kind == EntityKind::Issue {
         match tools.issue(trimmed).await {
@@ -678,19 +769,20 @@ pub(super) async fn resolve_entity_ref(tools: &ToolRegistry, kind: EntityKind, r
     Ok(EntityRef::from_parts(kind, resolved))
 }
 
-pub(super) fn parse_relation_kind(raw: &str) -> Result<RelationKind, String> {
+pub(super) fn parse_relation_kind(raw: &str) -> ToolOutcome<RelationKind> {
     let clean = raw.trim().to_ascii_lowercase().replace('-', "_");
     reject_hard_blocker_relation_name(&clean).str_err()?;
-    serde_json::from_value::<RelationKind>(serde_json::Value::String(clean)).map_err(|_| format!("unsupported relation kind `{}`", raw.trim()))
+    serde_json::from_value::<RelationKind>(serde_json::Value::String(clean))
+        .map_err(|_| ToolCallError::invalid_input(format!("unsupported relation kind `{}`", raw.trim())))
 }
 
-pub(super) async fn list_entity_links(tools: &ToolRegistry, mut req: EntityLinkListRequest) -> Result<EntityLinkListResult, String> {
+pub(super) async fn list_entity_links(tools: &ToolRegistry, mut req: EntityLinkListRequest) -> ToolOutcome<EntityLinkListResult> {
     let resolved = resolve_entity_ref(tools, req.entity_kind, &req.entity_id).await?;
     req.entity_id = resolved.id().to_owned();
     tools.ctx.service.link.list_for_entity(&req).await.str_err()
 }
 
-pub(super) async fn upsert_entity_link(tools: &ToolRegistry, args: EntityLinkCreateArgs, created_by: &str) -> Result<EntityLink, String> {
+pub(super) async fn upsert_entity_link(tools: &ToolRegistry, args: EntityLinkCreateArgs, created_by: &str) -> ToolOutcome<EntityLink> {
     let rel = parse_relation_kind(&args.kind)?;
     let source = resolve_entity_ref(tools, args.source_kind, &args.source_id).await?;
     let target = resolve_entity_ref(tools, args.target_kind, &args.target_id).await?;
@@ -707,7 +799,7 @@ pub(super) async fn delete_entity_link(
     kind: RelationKind,
     target_kind: EntityKind,
     target_id: &str,
-) -> Result<(), String> {
+) -> ToolOutcome<()> {
     let source = resolve_entity_ref(tools, source_kind, source_id).await?;
     let target = resolve_entity_ref(tools, target_kind, target_id).await?;
     tools.ctx.service.link.delete(&source, kind, &target).await.str_err()?;

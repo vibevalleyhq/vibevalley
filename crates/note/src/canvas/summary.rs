@@ -361,7 +361,7 @@ pub fn render_meeting_minutes_markdown(board_title: &str, board_note_id: &str, s
     md
 }
 
-/// Builds a concise structured JSON snapshot of a whiteboard for `VoiceAgentHost`'s fast `whiteboard_snapshot` tool.
+/// Builds a concise structured JSON snapshot of a whiteboard for the live voice `whiteboard_snapshot` fast tool.
 pub fn format_canvas_snapshot_for_voice(board_title: &str, note_id: &str, doc: &BoardDoc, selected_ids: &[String]) -> Value {
     let summary = summarize_canvas(doc);
     let selected: Vec<Value> = selected_ids

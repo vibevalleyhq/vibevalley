@@ -75,7 +75,7 @@ impl IconShape {
     }
 }
 
-/// All 98 registered workbench icon names.
+/// All 114 registered workbench icon names.
 pub const ICON_NAMES: &[&str] = &[
     "chat",
     "issues",
@@ -175,9 +175,25 @@ pub const ICON_NAMES: &[&str] = &[
     "lock",
     "sidebar",
     "sidebarRight",
+    "wbCursor",
+    "wbHand",
+    "wbText",
+    "wbFrame",
+    "wbCard",
+    "wbSticky",
+    "wbRect",
+    "wbArrow",
+    "wbTimeline",
+    "wbTable",
+    "wbPen",
+    "wbHighlighter",
+    "wbEraser",
+    "wbSticker",
+    "wbFit",
+    "wbMinimap",
 ];
 
-const ICON_COUNT: usize = 98;
+const ICON_COUNT: usize = 114;
 
 const ICON_SHAPES: [&[IconShape]; ICON_COUNT] = [
     &[IconShape::filled_evenodd(
@@ -719,6 +735,100 @@ const ICON_SHAPES: [&[IconShape]; ICON_COUNT] = [
         ),
         IconShape::stroked_round("M15.5 3V21", 1.5),
     ],
+    // wbCursor (98)
+    &[IconShape::stroked_round("M5 4L18 11L12 13L9 19Z", 1.5)],
+    // wbHand (99)
+    &[
+        IconShape::stroked_round("M8 12V6", 1.5),
+        IconShape::stroked_round("M11 11V4.5", 1.5),
+        IconShape::stroked_round("M14 11V5.5", 1.5),
+        IconShape::stroked_round("M17 12V7.5", 1.5),
+        IconShape::stroked_round("M6 13L8 19.5H16L18 12", 1.5),
+    ],
+    // wbText (100)
+    &[
+        IconShape::stroked_round("M5 6H19", 1.5),
+        IconShape::stroked_round("M12 6V19", 1.5),
+        IconShape::stroked_round("M9 19H15", 1.5),
+    ],
+    // wbFrame (101)
+    &[
+        IconShape::stroked_round("M4 9H20", 1.5),
+        IconShape::stroked_round("M4 15H20", 1.5),
+        IconShape::stroked_round("M9 4V20", 1.5),
+        IconShape::stroked_round("M15 4V20", 1.5),
+    ],
+    // wbCard (102)
+    &[IconShape::stroked_round("M4 4H20V20H4Z", 1.5), IconShape::stroked_round("M14 20V15H20", 1.5)],
+    // wbSticky (103)
+    &[
+        IconShape::stroked_round("M4 4H20V20H4Z", 1.5),
+        IconShape::stroked_round("M8 10H16", 1.5),
+        IconShape::stroked_round("M8 14H13", 1.5),
+    ],
+    // wbRect (104)
+    &[IconShape::stroked_round("M4 5H20V19H4Z", 1.5)],
+    // wbArrow (105)
+    &[IconShape::stroked_round("M5 19L19 5", 1.5), IconShape::stroked_round("M11 5H19V13", 1.5)],
+    // wbTimeline (106)
+    &[
+        IconShape::stroked_round("M3 16C7 10 17 18 21 8", 1.5),
+        IconShape::stroked_round(
+            "M8 14C8 15.105 7.105 16 6 16C4.895 16 4 15.105 4 14C4 12.895 4.895 12 6 12C7.105 12 8 12.895 8 14Z",
+            1.5,
+        ),
+        IconShape::stroked_round(
+            "M20 10C20 11.105 19.105 12 18 12C16.895 12 16 11.105 16 10C16 8.895 16.895 8 18 8C19.105 8 20 8.895 20 10Z",
+            1.5,
+        ),
+    ],
+    // wbTable (107)
+    &[
+        IconShape::stroked_round("M3 5H21V19H3Z", 1.5),
+        IconShape::stroked_round("M3 10H21", 1.5),
+        IconShape::stroked_round("M9 5V19", 1.5),
+        IconShape::stroked_round("M15 5V19", 1.5),
+    ],
+    // wbPen (108)
+    &[IconShape::stroked_round("M14 4L20 10L10 20H4V14Z", 1.5)],
+    // wbHighlighter (109)
+    &[
+        IconShape::stroked_round("M9 11L4 16V20H8L13 15", 1.5),
+        IconShape::stroked_round("M15 5L19 9L13 15L9 11Z", 1.5),
+    ],
+    // wbEraser (110)
+    &[
+        IconShape::stroked_round("M7 20H18", 1.5),
+        IconShape::stroked_round("M5.5 14.5L14 6L19.5 11.5L13 18H7.5Z", 1.5),
+    ],
+    // wbSticker (111)
+    &[
+        IconShape::stroked_round(
+            "M21 12C21 16.971 16.971 21 12 21C7.029 21 3 16.971 3 12C3 7.029 7.029 3 12 3C16.971 3 21 7.029 21 12Z",
+            1.5,
+        ),
+        IconShape::stroked_round(
+            "M9.8 10C9.8 10.442 9.442 10.8 9 10.8C8.558 10.8 8.2 10.442 8.2 10C8.2 9.558 8.558 9.2 9 9.2C9.442 9.2 9.8 9.558 9.8 10Z",
+            1.5,
+        ),
+        IconShape::stroked_round(
+            "M15.8 10C15.8 10.442 15.442 10.8 15 10.8C14.558 10.8 14.2 10.442 14.2 10C14.2 9.558 14.558 9.2 15 9.2C15.442 9.2 15.8 9.558 15.8 10Z",
+            1.5,
+        ),
+        IconShape::stroked_round("M8.5 14.5Q12 17.5 15.5 14.5", 1.5),
+    ],
+    // wbFit (112)
+    &[
+        IconShape::stroked_round("M4 9V5H8", 1.5),
+        IconShape::stroked_round("M20 9V5H16", 1.5),
+        IconShape::stroked_round("M4 15V19H8", 1.5),
+        IconShape::stroked_round("M20 15V19H16", 1.5),
+    ],
+    // wbMinimap (113)
+    &[
+        IconShape::stroked_round("M3 4H21V20H3Z", 1.5),
+        IconShape::stroked_round("M11 10H18V16H11Z", 1.5),
+    ],
 ];
 
 fn icon_index(name: &str) -> Option<usize> {
@@ -821,6 +931,22 @@ fn icon_index(name: &str) -> Option<usize> {
         "lock" => Some(95),
         "sidebar" => Some(96),
         "sidebarRight" => Some(97),
+        "wbCursor" => Some(98),
+        "wbHand" => Some(99),
+        "wbText" => Some(100),
+        "wbFrame" => Some(101),
+        "wbCard" => Some(102),
+        "wbSticky" => Some(103),
+        "wbRect" => Some(104),
+        "wbArrow" => Some(105),
+        "wbTimeline" => Some(106),
+        "wbTable" => Some(107),
+        "wbPen" => Some(108),
+        "wbHighlighter" => Some(109),
+        "wbEraser" => Some(110),
+        "wbSticker" => Some(111),
+        "wbFit" => Some(112),
+        "wbMinimap" => Some(113),
         _ => None,
     }
 }
@@ -982,8 +1108,8 @@ mod tests {
     use super::*;
 
     #[test]
-    fn all_98_icons_are_registered_unique_and_parseable() {
-        assert_eq!(ICON_NAMES.len(), 98);
+    fn all_icons_are_registered_unique_and_parseable() {
+        assert_eq!(ICON_NAMES.len(), ICON_COUNT);
         assert_eq!(ICON_SHAPES.len(), ICON_NAMES.len());
 
         let mut seen = HashSet::with_capacity(ICON_NAMES.len());

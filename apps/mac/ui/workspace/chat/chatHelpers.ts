@@ -1,6 +1,7 @@
 import { t } from "@vibevalley/i18n";
 import type { HostTreeItem, Issue, Note, PhaseView, SessionEvent } from "@vibevalley/protocol";
 
+import { parseJsonSafe } from "../../infra/base/json";
 import type { ChatPhase } from "../chatSession";
 
 export type ChatErrorKind = "network" | "model" | "rate_limit" | "quota" | "other";
@@ -220,14 +221,16 @@ export function removeDraftPart(draft: string, token: string): string {
   const escaped = token.replace(/[.*+?^${}()|[\]\\]/gu, "\\$&");
   return draft
     .replace(new RegExp(`(^|\\s)${escaped}(?=\\s|$)`, "u"), "$1")
-    .replace(/\s{2,}/gu, " ")
+    .replace(/[ \t]{2,}/gu, " ")
     .trimStart();
 }
 
 const DRAFT_PREFIX = "vv.chat.draft:";
 
-export function draftStorageKey(sessionId: string, tabId: number): string {
-  return sessionId ? `${DRAFT_PREFIX}session:${sessionId}` : `${DRAFT_PREFIX}tab:${tabId}`;
+export function draftStorageKey(sessionId: string, tabId: number, scope?: string): string {
+  if (sessionId) return `${DRAFT_PREFIX}session:${sessionId}`;
+  const cleanScope = scope?.replace(/\/+$/u, "") ?? "";
+  return cleanScope ? `${DRAFT_PREFIX}tab:${cleanScope}:${tabId}` : `${DRAFT_PREFIX}tab:${tabId}`;
 }
 
 export function loadChatDraft(key: string): string {
@@ -372,19 +375,16 @@ export function formatPermissionScope(tool: string, summary?: string | null, inp
     return `${tool} (${clipped})`;
   }
   if (input !== undefined && input !== null && input.length > 0) {
-    try {
-      const parsed: unknown = JSON.parse(input);
-      if (parsed !== null && typeof parsed === "object" && !Array.isArray(parsed)) {
-        const entries = new Map<string, unknown>(Object.entries(parsed));
-        const target: unknown = entries.get("command") ?? entries.get("CommandLine") ?? entries.get("path") ?? entries.get("file_path") ?? entries.get("Path");
-        if (typeof target === "string" && target.trim().length > 0) {
-          const text = target.trim();
-          const clipped = text.length > 48 ? `${text.slice(0, 47)}…` : text;
-          return `${tool} (${clipped})`;
-        }
+    const res = parseJsonSafe(input);
+    const parsed = res.ok ? res.value : null;
+    if (parsed !== null && typeof parsed === "object" && !Array.isArray(parsed)) {
+      const entries = new Map<string, unknown>(Object.entries(parsed));
+      const target: unknown = entries.get("command") ?? entries.get("CommandLine") ?? entries.get("path") ?? entries.get("file_path") ?? entries.get("Path");
+      if (typeof target === "string" && target.trim().length > 0) {
+        const text = target.trim();
+        const clipped = text.length > 48 ? `${text.slice(0, 47)}…` : text;
+        return `${tool} (${clipped})`;
       }
-    } catch {
-      // Ignore malformed JSON payloads.
     }
   }
   return tool;

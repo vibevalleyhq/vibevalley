@@ -697,20 +697,13 @@ impl BiquadNode {
             } else {
                 for i in 0..count {
                     let c = BiquadCoefficients::compute_precomputed(ftype, self.cos_buf[i], self.sin_buf[i], inv_2q, amp, sqrt_a2);
-                    let x0 = if is_silent || in_base.is_none() { 0.0 } else { in_base.unwrap()[i] as f64 };
+                    let src = in_base.filter(|_| !is_silent);
+                    let x0 = src.map_or(0.0, |b| b[i] as f64);
                     out_base[i] = self.s0.process(x0, &c) as f32;
-                    let x1 = if is_silent || in_base.is_none() {
-                        0.0
-                    } else {
-                        in_base.unwrap()[in_stride + i] as f64
-                    };
+                    let x1 = src.map_or(0.0, |b| b[in_stride + i] as f64);
                     out_base[out_stride + i] = self.s1.process(x1, &c) as f32;
                     for ch in 2..in_channels {
-                        let xc = if is_silent || in_base.is_none() {
-                            0.0
-                        } else {
-                            in_base.unwrap()[ch * in_stride + i] as f64
-                        };
+                        let xc = src.map_or(0.0, |b| b[ch * in_stride + i] as f64);
                         out_base[ch * out_stride + i] = self.extra_states[ch - 2].process(xc, &c) as f32;
                     }
                 }
@@ -729,22 +722,15 @@ impl BiquadNode {
             let q_val = const_q.unwrap_or_else(|| self.q_scratch[i] as f64);
             let g_val = const_g.unwrap_or_else(|| self.g_scratch[i] as f64);
             let coeffs = BiquadCoefficients::compute(self.filter_type, f, q_val, g_val, sample_rate);
-            let x0 = if is_silent || in_base.is_none() { 0.0 } else { in_base.unwrap()[i] as f64 };
+            let src = in_base.filter(|_| !is_silent);
+            let x0 = src.map_or(0.0, |b| b[i] as f64);
             out_base[i] = self.s0.process(x0, &coeffs) as f32;
             if in_channels >= 2 {
-                let x1 = if is_silent || in_base.is_none() {
-                    0.0
-                } else {
-                    in_base.unwrap()[in_stride + i] as f64
-                };
+                let x1 = src.map_or(0.0, |b| b[in_stride + i] as f64);
                 out_base[out_stride + i] = self.s1.process(x1, &coeffs) as f32;
             }
             for ch in 2..in_channels {
-                let xc = if is_silent || in_base.is_none() {
-                    0.0
-                } else {
-                    in_base.unwrap()[ch * in_stride + i] as f64
-                };
+                let xc = src.map_or(0.0, |b| b[ch * in_stride + i] as f64);
                 out_base[ch * out_stride + i] = self.extra_states[ch - 2].process(xc, &coeffs) as f32;
             }
         }

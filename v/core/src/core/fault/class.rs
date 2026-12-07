@@ -53,7 +53,21 @@ impl ErrorClass {
             _ => Self::Internal,
         }
     }
+
+    pub fn from_io_kind(kind: std::io::ErrorKind) -> Self {
+        Self::from(kind)
+    }
 }
+
+crate::mirror_enum!(
+    impl From<std::io::ErrorKind> for ErrorClass {
+        NotFound, InvalidInput
+    }
+    extra {
+        std::io::ErrorKind::PermissionDenied => ErrorClass::Forbidden,
+        _ => ErrorClass::Internal,
+    }
+);
 
 /// Uniform error classification and wire-rendering contract across `v` and domain crates.
 pub trait Reportable: std::error::Error + Send + Sync + 'static {

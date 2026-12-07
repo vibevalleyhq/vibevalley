@@ -2,7 +2,26 @@
 //! `#line 1 "shader.msl"` injection, compile-error snippet annotation, and `GPUPass` /
 //! `ShaderLayer` / Paper Shaders library assembly.
 
-use std::fmt::Write as _;
+use std::fmt::{self, Write as _};
+
+/// Errors returned when resolving MSL stdlib include directives.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum MslStdlibError {
+    /// An unknown module name was passed to `@dolly:include` or `resolve`.
+    UnknownInclude(String),
+}
+
+impl fmt::Display for MslStdlibError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::UnknownInclude(name) => {
+                write!(f, "unknown shader include '{name}' (expected one of: sdf, noise, color, camera)")
+            }
+        }
+    }
+}
+
+impl std::error::Error for MslStdlibError {}
 
 pub const FILE_NAME: &str = "shader.msl";
 pub const LINE_DIRECTIVE: &str = "#line 1 \"shader.msl\"\n";
@@ -55,7 +74,7 @@ impl Module {
 }
 
 /// Resolves `names` to concatenated MSL helper definitions, deduplicating in order.
-pub fn resolve(names: &[&str]) -> Result<String, String> {
+pub fn resolve(names: &[&str]) -> Result<String, MslStdlibError> {
     let mut seen = [false; 4];
     let mut out = String::new();
     for raw in names {
@@ -64,7 +83,7 @@ pub fn resolve(names: &[&str]) -> Result<String, String> {
             continue;
         }
         let Some(mod_) = Module::parse(trimmed) else {
-            return Err(format!("unknown shader include '{trimmed}' (expected one of: sdf, noise, color, camera)"));
+            return Err(MslStdlibError::UnknownInclude(trimmed.to_owned()));
         };
         let idx = mod_ as usize;
         if !seen[idx] {
@@ -79,7 +98,7 @@ pub fn resolve(names: &[&str]) -> Result<String, String> {
 
 /// Strips leading `// @dolly:include a,b` directives from `code`, merges with `extra`, and returns
 /// the resolved stdlib MSL plus the remaining shader body.
-pub fn extract(code: &str, extra: &[&str]) -> Result<(String, String), String> {
+pub fn extract(code: &str, extra: &[&str]) -> Result<(String, String), MslStdlibError> {
     let mut names: Vec<&str> = Vec::new();
     let mut rest = code;
     while rest.starts_with(INCLUDE_PREFIX) {
@@ -245,7 +264,7 @@ pub fn gpu_pass_library(
     outputs: usize,
     includes: &[&str],
     pass_samplers: &str,
-) -> Result<(String, String), String> {
+) -> Result<(String, String), MslStdlibError> {
     let (stdlib, body) = extract(source, includes)?;
     let prelude = gpu_pass_prelude(pass_samplers);
     let mrt_struct = if outputs == 2 {
@@ -377,7 +396,7 @@ fragment float4 dollyFragment(DollyQuad q [[stage_in]], constant Uniforms& u [[b
     )
 }
 
-pub fn shader_layer_library(source: &str, inputs: &[&str], is_float: bool, includes: &[&str]) -> Result<(String, String), String> {
+pub fn shader_layer_library(source: &str, inputs: &[&str], is_float: bool, includes: &[&str]) -> Result<(String, String), MslStdlibError> {
     let (stdlib, body) = extract(source, includes)?;
     let lined = ensure_line_directive(&body);
     let epilogue = shader_layer_epilogue(inputs, is_float);
@@ -559,7 +578,7 @@ mod tests {
         assert_eq!(stdlib.matches("#line 1 \"stdlib/color.msl\"").count(), 1);
 
         let err = extract("// @dolly:include nope\n", &[]).unwrap_err();
-        assert!(err.contains("unknown shader include 'nope'"));
+        assert!(err.to_string().contains("unknown shader include 'nope'"));
     }
 
     #[test]

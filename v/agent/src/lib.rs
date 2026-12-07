@@ -26,8 +26,8 @@ pub use core::events::{AgentEvent, Brain, TurnOutcome};
 pub use core::extension::Extension;
 pub use harness::Harness;
 pub use tools::{
-    DeepSearchTool, ReplayPolicy, SearchProviderKind, SearchResolver, SearchSettings, Tool, ToolContext, ToolOutput, ToolUpdate, TypedTool, TypedToolAdapter,
-    TypedToolOutput, WebFetchTool, WebSearchTool, Workspace, coding_tools, read_only_tools, web_tools,
+    DeepSearchTool, ReplayPolicy, SearchProviderKind, SearchResolver, SearchSettings, Tool, ToolContext, ToolError, ToolOutput, ToolUpdate, TypedTool,
+    TypedToolAdapter, TypedToolOutput, WebFetchTool, WebSearchTool, Workspace, coding_tools, read_only_tools, web_tools,
 };
 
 #[derive(Debug, thiserror::Error)]

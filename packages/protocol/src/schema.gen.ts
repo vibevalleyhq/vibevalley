@@ -2365,6 +2365,36 @@ export const DebugRouteState = z.object({
   projects: z.exactOptional(z.array(DebugRouteProject)),
   activeDiorama: z.exactOptional(DebugRouteDiorama),
 }) satisfies Codec<T.DebugRouteState>;
+export const DebugResponsivenessStatus = z.enum(T.DebugResponsivenessStatusValues) satisfies Codec<T.DebugResponsivenessStatus>;
+export const DebugPerfStatSummary = z.object({
+  count: z.number(),
+  meanMs: z.number(),
+  p50Ms: z.number(),
+  p95Ms: z.number(),
+  p99Ms: z.number(),
+  maxMs: z.number(),
+  onePctLowFps: z.exactOptional(z.number()),
+  hitchPct: z.exactOptional(z.number()),
+}) satisfies Codec<T.DebugPerfStatSummary>;
+export const DebugHitchOffender = z.object({
+  seq: z.number(),
+  kind: z.string(),
+  label: z.string(),
+  ms: z.number(),
+  route: z.string(),
+  atMs: z.number(),
+  severe: z.boolean(),
+}) satisfies Codec<T.DebugHitchOffender>;
+export const DebugResponsiveness = z.object({
+  status: DebugResponsivenessStatus,
+  activeRoute: z.string(),
+  hitchCount50ms: z.number(),
+  severeFreezeCount200ms: z.number(),
+  inputToPaint: DebugPerfStatSummary,
+  heartbeatStalls: DebugPerfStatSummary,
+  slowHostOps: DebugPerfStatSummary,
+  recentOffenders: z.array(DebugHitchOffender),
+}) satisfies Codec<T.DebugResponsiveness>;
 export const DebugSnapshot = z.object({
   overview: DebugOverview,
   routes: DebugRouteState,
@@ -2372,6 +2402,7 @@ export const DebugSnapshot = z.object({
   graph: DebugGraph,
   stateCache: DebugStateCache,
   recentTimeline: z.array(DebugTimelineEvent),
+  responsiveness: z.exactOptional(DebugResponsiveness),
 }) satisfies Codec<T.DebugSnapshot>;
 export const Caller = z.enum(T.CallerValues) satisfies Codec<T.Caller>;
 export const ApiErrorKind = z.enum(T.ApiErrorKindValues) satisfies Codec<T.ApiErrorKind>;
@@ -2575,6 +2606,7 @@ export const HostRailTab = z.object({
   runningAgent: z.exactOptional(z.string()),
   runningLabel: z.exactOptional(z.string()),
   attention: z.exactOptional(z.boolean()),
+  sessionId: z.exactOptional(z.string()),
 }) satisfies Codec<T.HostRailTab>;
 export const HostRailProject = z.object({
   id: z.number(),
@@ -2766,6 +2798,7 @@ export const HostAction = z.discriminatedUnion("type", [z.object({
   type: z.literal("new_chat_at"),
   path: z.string(),
   runtime: z.exactOptional(z.string()),
+  session_id: z.exactOptional(z.string()),
 }), z.object({
   type: z.literal("open_file_adjacent"),
   path: z.string(),
@@ -3046,6 +3079,105 @@ export const HostLocalFolder = z.object({
   name: z.string(),
   git: z.boolean(),
 }) satisfies Codec<T.HostLocalFolder>;
+export const HostVideoEngineKind = z.enum(T.HostVideoEngineKindValues) satisfies Codec<T.HostVideoEngineKind>;
+export const HostVideoFileKind = z.enum(T.HostVideoFileKindValues) satisfies Codec<T.HostVideoFileKind>;
+export const HostVideoSceneEntry = z.object({
+  id: z.string(),
+  label: z.string(),
+  file: z.string(),
+  startSecs: z.number(),
+  durationSecs: z.number(),
+}) satisfies Codec<T.HostVideoSceneEntry>;
+export const HostVideoAudioTrack = z.object({
+  id: z.string(),
+  label: z.string(),
+  file: z.string(),
+  startSecs: z.number(),
+  gain: z.number(),
+}) satisfies Codec<T.HostVideoAudioTrack>;
+export const HostVideoProjectFile = z.object({
+  path: z.string(),
+  name: z.string(),
+  kind: HostVideoFileKind,
+  bytes: z.number(),
+  modifiedMs: z.number(),
+}) satisfies Codec<T.HostVideoProjectFile>;
+export const HostVideoProject = z.object({
+  root: z.string(),
+  name: z.string(),
+  hasManifest: z.boolean(),
+  engineKind: HostVideoEngineKind,
+  width: z.number(),
+  height: z.number(),
+  fps: z.number(),
+  durationSecs: z.number(),
+  entry: z.string(),
+  activeEntry: z.exactOptional(z.string()),
+  audioWav: z.exactOptional(z.string()),
+  scenes: z.array(HostVideoSceneEntry),
+  audioTracks: z.array(HostVideoAudioTrack),
+  files: z.array(HostVideoProjectFile),
+}) satisfies Codec<T.HostVideoProject>;
+export const HostVideoProjectSummary = z.object({
+  root: z.string(),
+  name: z.string(),
+  hasManifest: z.boolean(),
+  modifiedMs: z.number(),
+}) satisfies Codec<T.HostVideoProjectSummary>;
+export const HostVideoDefaultRoot = z.object({
+  root: z.string(),
+  projects: z.array(HostVideoProjectSummary),
+}) satisfies Codec<T.HostVideoDefaultRoot>;
+export const HostVideoScanPayload = z.object({
+  root: z.string(),
+}) satisfies Codec<T.HostVideoScanPayload>;
+export const HostVideoInitPayload = z.object({
+  root: z.exactOptional(z.string()),
+  name: z.exactOptional(z.string()),
+}) satisfies Codec<T.HostVideoInitPayload>;
+export const HostVideoReadFilePayload = z.object({
+  root: z.string(),
+  path: z.string(),
+}) satisfies Codec<T.HostVideoReadFilePayload>;
+export const HostVideoFileContent = z.object({
+  path: z.string(),
+  content: z.string(),
+  bytes: z.number(),
+}) satisfies Codec<T.HostVideoFileContent>;
+export const HostVideoWriteFilePayload = z.object({
+  root: z.string(),
+  path: z.string(),
+  content: z.string(),
+}) satisfies Codec<T.HostVideoWriteFilePayload>;
+export const HostVideoWriteResult = z.object({
+  path: z.string(),
+  bytes: z.number(),
+  sha256: z.string(),
+}) satisfies Codec<T.HostVideoWriteResult>;
+export const HostVideoExportFramePayload = z.object({
+  root: z.string(),
+  entry: z.string(),
+  timeSecs: z.number(),
+  dark: z.boolean(),
+  outPath: z.exactOptional(z.string()),
+}) satisfies Codec<T.HostVideoExportFramePayload>;
+export const HostVideoExportMp4Payload = z.object({
+  root: z.string(),
+  entry: z.exactOptional(z.string()),
+  fps: z.exactOptional(z.number()),
+  width: z.exactOptional(z.number()),
+  height: z.exactOptional(z.number()),
+  dark: z.boolean(),
+  outPath: z.exactOptional(z.string()),
+}) satisfies Codec<T.HostVideoExportMp4Payload>;
+export const HostVideoExportResult = z.object({
+  saved: z.boolean(),
+  outPath: z.exactOptional(z.string()),
+  bytes: z.number(),
+  sha256: z.exactOptional(z.string()),
+  frames: z.exactOptional(z.number()),
+  durationSecs: z.exactOptional(z.number()),
+}) satisfies Codec<T.HostVideoExportResult>;
 export const HostLiveVoicePhase = z.enum(T.HostLiveVoicePhaseValues) satisfies Codec<T.HostLiveVoicePhase>;
 export const HostLiveVoiceTurnPhase = z.enum(T.HostLiveVoiceTurnPhaseValues) satisfies Codec<T.HostLiveVoiceTurnPhase>;
 export const TrajectorySummary = z.object({
@@ -3067,11 +3199,20 @@ export const TrajectoryStepDuration = z.object({
   seq: z.number(),
   durationMs: z.number(),
 }) satisfies Codec<T.TrajectoryStepDuration>;
+export const ToolTarget = z.object({
+  path: z.string(),
+  line: z.exactOptional(z.number()),
+  canDiff: z.boolean(),
+}) satisfies Codec<T.ToolTarget>;
 export const TrajectoryStepMeta = z.object({
   seq: z.number(),
   durationMs: z.number(),
   readableInput: z.exactOptional(z.string()),
   collapsedSummary: z.exactOptional(z.string()),
+  toolName: z.exactOptional(z.string()),
+  argSummary: z.exactOptional(z.string()),
+  resultSummary: z.exactOptional(z.string()),
+  target: z.exactOptional(ToolTarget),
 }) satisfies Codec<T.TrajectoryStepMeta>;
 export const TrajectoryWaterfallLane = z.enum(T.TrajectoryWaterfallLaneValues) satisfies Codec<T.TrajectoryWaterfallLane>;
 export const TrajectoryLaneSpan = z.object({
@@ -3430,6 +3571,26 @@ export const HostOp = z.discriminatedUnion("op", [z.object({
 }), z.object({
   op: z.literal("host.codeSearchFiles"),
   payload: HostCodeSearchFilesPayload,
+}), z.object({
+  op: z.literal("host.videoDefaultRoot"),
+}), z.object({
+  op: z.literal("host.videoScan"),
+  payload: HostVideoScanPayload,
+}), z.object({
+  op: z.literal("host.videoInit"),
+  payload: HostVideoInitPayload,
+}), z.object({
+  op: z.literal("host.videoReadFile"),
+  payload: HostVideoReadFilePayload,
+}), z.object({
+  op: z.literal("host.videoWriteFile"),
+  payload: HostVideoWriteFilePayload,
+}), z.object({
+  op: z.literal("host.videoExportFrame"),
+  payload: HostVideoExportFramePayload,
+}), z.object({
+  op: z.literal("host.videoExportMp4"),
+  payload: HostVideoExportMp4Payload,
 })]) satisfies Codec<T.HostOp>;
 export const IssueStatusTone = z.enum(T.IssueStatusToneValues) satisfies Codec<T.IssueStatusTone>;
 export const IssueStatusSpec = z.object({
@@ -4709,6 +4870,15 @@ export const NoteSuggestionFollowPayload = z.object({
   id: NoteId,
 }) satisfies Codec<T.NoteSuggestionFollowPayload>;
 export const NotePresenceKind = z.enum(T.NotePresenceKindValues) satisfies Codec<T.NotePresenceKind>;
+export const CanvasGuidanceKind = z.enum(T.CanvasGuidanceKindValues) satisfies Codec<T.CanvasGuidanceKind>;
+export const CanvasGuidance = z.object({
+  kind: CanvasGuidanceKind,
+  elementIds: z.array(z.string()),
+  fitAll: z.exactOptional(z.boolean()),
+  zoom: z.exactOptional(z.number()),
+  dimOthers: z.exactOptional(z.boolean()),
+  clear: z.exactOptional(z.boolean()),
+}) satisfies Codec<T.CanvasGuidance>;
 export const ViewportRect = z.object({
   x: z.number(),
   y: z.number(),
@@ -4731,6 +4901,8 @@ export const NotePresence = z.object({
   offset: z.exactOptional(z.number()),
   endOffset: z.exactOptional(z.number()),
   selector: z.exactOptional(z.string()),
+  selectedIds: z.exactOptional(z.array(z.string())),
+  guidance: z.exactOptional(CanvasGuidance),
   path: z.exactOptional(z.string()),
   viewport: z.exactOptional(ViewportRect),
   sessionId: z.exactOptional(SessionId),
@@ -6072,6 +6244,7 @@ export const RepoSummary = z.object({
   git: z.boolean(),
   external: z.boolean(),
   last: z.exactOptional(z.number()),
+  branch: z.exactOptional(z.string()),
   maxSessions: z.number(),
   pullRequest: PullRequestCapability,
   health: z.exactOptional(RepoHealth),
@@ -6454,11 +6627,6 @@ export const ChatFeedItem = z.discriminatedUnion("kind", [z.object({
   summary: ActivitySummary,
   trailing: z.boolean(),
 })]) satisfies Codec<T.ChatFeedItem>;
-export const ToolTarget = z.object({
-  path: z.string(),
-  line: z.exactOptional(z.number()),
-  canDiff: z.boolean(),
-}) satisfies Codec<T.ToolTarget>;
 export const ToolDetails = z.object({
   headline: z.string(),
   formattedInput: z.string(),

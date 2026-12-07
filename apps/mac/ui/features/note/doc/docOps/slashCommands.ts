@@ -1,8 +1,10 @@
 import { t } from "@vibevalley/i18n";
 import type { CalloutTone, DocBlock, DocKpiItem } from "@vibevalley/protocol";
 import { issueId, noteId } from "@vibevalley/protocol/schema";
+import type { ThemeTone } from "@vibevalley/ui/components";
 
 import type { IconName } from "../../../../design/icons";
+import { encodeCompactJson, encodePrettyJson } from "../../../../infra/base/json";
 import { requireDocCore } from "./blockTree";
 
 export type BlockType = DocBlock["type"];
@@ -551,38 +553,34 @@ export function createDefaultBlock(
         posterTimeSecs: 1.2,
         height: 240,
         loopPlayback: true,
-        source: JSON.stringify(
-          {
-            version: 1,
-            width: 640,
-            height: 220,
-            duration: 3,
-            root: {
-              kind: "layout",
-              direction: "row",
-              gap: 24,
-              padding: 28,
-              align: "center",
-              justify: "center",
-              children: [
-                { id: "n1", kind: "rect", width: 140, height: 64, radius: 10, fill: "var(--vv-surface)", stroke: "var(--vv-line)", label: "Input" },
-                {
-                  id: "n2",
-                  kind: "rect",
-                  width: 150,
-                  height: 64,
-                  radius: 10,
-                  fill: "var(--vv-accent-soft)",
-                  stroke: "var(--vv-accent)",
-                  label: "Dolly 2D",
-                },
-                { id: "n3", kind: "rect", width: 140, height: 64, radius: 10, fill: "var(--vv-surface)", stroke: "var(--vv-ok)", label: "SVG Frame" },
-              ],
-            },
+        source: encodePrettyJson({
+          version: 1,
+          width: 640,
+          height: 220,
+          duration: 3,
+          root: {
+            kind: "layout",
+            direction: "row",
+            gap: 24,
+            padding: 28,
+            align: "center",
+            justify: "center",
+            children: [
+              { id: "n1", kind: "rect", width: 140, height: 64, radius: 10, fill: "var(--vv-surface)", stroke: "var(--vv-line)", label: "Input" },
+              {
+                id: "n2",
+                kind: "rect",
+                width: 150,
+                height: 64,
+                radius: 10,
+                fill: "var(--vv-accent-soft)",
+                stroke: "var(--vv-accent)",
+                label: "Dolly 2D",
+              },
+              { id: "n3", kind: "rect", width: 140, height: 64, radius: 10, fill: "var(--vv-surface)", stroke: "var(--vv-ok)", label: "SVG Frame" },
+            ],
           },
-          null,
-          2,
-        ),
+        }),
       };
     case "widget":
       return {
@@ -780,7 +778,7 @@ export function turnBlockInto(block: DocBlock, targetType: BlockType, opts?: { r
 
 export function buildChartSpecJson(block: Extract<DocBlock, { type: "chart" }>, width = 640): string {
   const kind = block.kind;
-  return JSON.stringify({
+  return encodeCompactJson({
     type: kind,
     width,
     height: 240,
@@ -794,11 +792,11 @@ interface CalloutVisual {
   readonly tone: CalloutTone;
   readonly label: string;
   readonly icon: IconName;
-  readonly iconTone: string;
+  readonly iconTone: ThemeTone;
   /** The 3px rule on the callout's left edge. */
   readonly barClass: string;
   /** The theme color tinting the callout's ground, and how much of it; none leaves the page showing. */
-  readonly tint?: { readonly token: string; readonly part: number } | undefined;
+  readonly tint?: { readonly token: ThemeTone; readonly part: number } | undefined;
 }
 
 // Water is reserved for "in progress" (docs/design/01-philosophy-and-tokens.md), so plain information stays neutral.

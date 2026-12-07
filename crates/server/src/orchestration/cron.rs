@@ -98,7 +98,7 @@ impl CronWorkflow {
                 let Some(wf) = weak.upgrade() else {
                     return Ok(());
                 };
-                let payload: OutboxCronDue = delivery.decode().map_err(|e| format!("decode cron.due payload: {e}"))?;
+                let payload: OutboxCronDue = delivery.decode().map_err(vibevalley_core::error::internal)?;
                 let due = DueCron {
                     cron: payload.cron,
                     words: payload.words,
@@ -109,9 +109,9 @@ impl CronWorkflow {
                     wf.ctx
                         .live
                         .publish_notice(wf.ctx.now(), NoticeLevel::Warn, format!("{}: {}", due.cron.name, err.message));
-                    return Err(err.message);
+                    return Err(err);
                 }
-                Ok(())
+                Ok::<(), vibevalley_protocol::ApiError>(())
             }
         });
     }

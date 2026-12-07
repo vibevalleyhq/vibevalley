@@ -12,11 +12,12 @@ use serde_json::Value;
 use tokio::sync::{Mutex as AsyncMutex, OwnedSemaphorePermit, Semaphore, broadcast};
 use v_core::broadcast::Broadcaster;
 use v_core::cache::Cache;
+use v_core::core::fault::{ErrorClass, Reportable};
 use v_core::sync::CancellationToken;
 use v_core::sync::{Mutex, MutexGuard};
 use v_core::task::Ticker;
 use v_core::task::try_blocking;
-use v_net::net::outbound::{Fetch, Request, public_https};
+use v_net::net::outbound::{Fetch, FetchError, Request, public_https};
 use vibevalley_core::SliceMask;
 use vibevalley_core::i18n::t;
 use vibevalley_protocol::{
@@ -29,7 +30,7 @@ use vibevalley_protocol::{
 use super::codec::{decode_row, decode_rows, image_announcement, keyed, speech_audio_event, speech_done_event, speech_failed_event, speech_format_event};
 use super::remote::RemoteState;
 use super::state::{ACTIVE_PHASES, Ask, Held, Phase, Record, RecordUsage, WAITING_PHASES, active, image_view, refused, speech_view};
-use super::vendor::{self, Account, Moss, MossBody, Outcome, Task, TaskKind};
+use super::vendor::{self, Account, Moss, MossBody, Outcome, Task, TaskKind, VendorError};
 use super::{AdmitOutcome, MediaAnnouncement, MediaBoxFuture, MediaHost, SpeechClaim, SpeechStreams, Stop};
 
 const ADMITTED: i64 = 8;
@@ -38,9 +39,47 @@ const STREAM_MAX: usize = 128 * 1024 * 1024 - 44;
 const POLL: Duration = Duration::from_secs(3);
 const POLLS: usize = 600;
 const DOWNLOAD_TIME: Duration = Duration::from_secs(300);
-const HELD_CACHE_CAP: NonZeroUsize = NonZeroUsize::new(256).unwrap();
+const HELD_CACHE_CAP: NonZeroUsize = NonZeroUsize::new(256).expect("invariant: 256 is non-zero");
 
 type Kept = (Option<Attachment>, Option<MediaInputReference>, Option<MediaAudioMetadata>);
+
+#[derive(Debug, thiserror::Error)]
+enum AssetFetchError {
+    #[error(transparent)]
+    InvalidUrl(#[from] url::ParseError),
+    #[error("not a public https address")]
+    NotPublicHttps,
+    #[error("{0:?}")]
+    Fetch(#[from] FetchError),
+    #[error("{status} {media_type}")]
+    UnexpectedResponse { status: u16, media_type: String },
+    #[error("declared size")]
+    DeclaredSize,
+    #[error("{0:?}")]
+    ReadBody(#[from] VendorError),
+    #[error("size")]
+    SizeMismatch,
+    #[error("blocking task cancelled")]
+    BlockingCancelled,
+    #[error("not the image asked for")]
+    InvalidImage,
+    #[error("nothing came")]
+    EmptyStream,
+    #[error("{}", .0.message)]
+    Host(#[from] ApiError),
+}
+
+impl Reportable for AssetFetchError {
+    fn error_class(&self) -> ErrorClass {
+        match self {
+            Self::InvalidUrl(_) | Self::NotPublicHttps | Self::DeclaredSize | Self::SizeMismatch | Self::InvalidImage | Self::EmptyStream => {
+                ErrorClass::InvalidInput
+            }
+            Self::Fetch(_) | Self::UnexpectedResponse { .. } | Self::ReadBody(_) | Self::BlockingCancelled => ErrorClass::Unavailable,
+            Self::Host(_) => ErrorClass::Internal,
+        }
+    }
+}
 
 struct Stream {
     tx: tokio::sync::mpsc::Sender<Value>,
@@ -704,14 +743,14 @@ impl Media {
         }
     }
 
-    async fn fetch_public_asset<T, F>(&self, spec: AssetFetchSpec<'_>, validate: F) -> Result<(String, T), String>
+    async fn fetch_public_asset<T, F>(&self, spec: AssetFetchSpec<'_>, validate: F) -> Result<(String, T), AssetFetchError>
     where
         T: Send + 'static,
-        F: FnOnce(Vec<u8>, &str) -> Result<T, String> + Send + 'static,
+        F: FnOnce(Vec<u8>, &str) -> Result<T, AssetFetchError> + Send + 'static,
     {
-        let parsed = url::Url::parse(spec.url).map_err(|e| e.to_string())?;
+        let parsed = url::Url::parse(spec.url)?;
         if !public_https(&parsed) {
-            return Err("not a public https address".into());
+            return Err(AssetFetchError::NotPublicHttps);
         }
         let mut response = self
             .download
@@ -726,16 +765,18 @@ impl Media {
                 },
                 spec.stop.token(),
             )
-            .await
-            .map_err(|e| format!("{e:?}"))?;
+            .await?;
         let kind = response.media_type();
         if response.status != 200 || !spec.allowed_mimes.contains(&kind.as_str()) {
-            return Err(format!("{} {kind}", response.status));
+            return Err(AssetFetchError::UnexpectedResponse {
+                status: response.status,
+                media_type: kind,
+            });
         }
         let declared: Option<usize> = if spec.require_exact_size {
             let d = response.header("content-length").and_then(|l| l.parse().ok());
             if d.is_some_and(|n| n == 0 || n > spec.max_bytes) {
-                return Err("declared size".into());
+                return Err(AssetFetchError::DeclaredSize);
             }
             d
         } else {
@@ -746,20 +787,20 @@ impl Media {
         let max_bytes = spec.max_bytes;
         let require_exact_size = spec.require_exact_size;
         let validated = try_blocking(
-            move || -> Result<T, String> {
-                let bytes = vendor::read_max(&mut response.body, max_bytes, Some(&stop_read)).map_err(|e| format!("{e:?}"))?;
+            move || -> Result<T, AssetFetchError> {
+                let bytes = vendor::read_max(&mut response.body, max_bytes, Some(&stop_read))?;
                 if require_exact_size && (declared.is_some_and(|n| n != bytes.len()) || bytes.is_empty()) {
-                    return Err("size".into());
+                    return Err(AssetFetchError::SizeMismatch);
                 }
                 validate(bytes, &kind_check)
             },
-            || "blocking task cancelled".into(),
+            || AssetFetchError::BlockingCancelled,
         )
         .await?;
         Ok((kind, validated))
     }
 
-    async fn fetch_image(&self, url: &str, width: i64, height: i64, id: &str, stop: &Stop) -> Result<Kept, String> {
+    async fn fetch_image(&self, url: &str, width: i64, height: i64, id: &str, stop: &Stop) -> Result<Kept, AssetFetchError> {
         let (_, bytes) = self
             .fetch_public_asset(
                 AssetFetchSpec {
@@ -772,20 +813,17 @@ impl Media {
                 },
                 move |bytes, _| {
                     if !super::png::valid(&bytes, width, height) {
-                        return Err("not the image asked for".to_string());
+                        return Err(AssetFetchError::InvalidImage);
                     }
                     Ok(bytes)
                 },
             )
             .await?;
-        self.host
-            .keep_attachment(bytes, format!("moss-{id}.png"), "image/png".to_string())
-            .await
-            .map(|a| (Some(a), None, None))
-            .map_err(|e| e.message)
+        let attachment = self.host.keep_attachment(bytes, format!("moss-{id}.png"), "image/png".to_string()).await?;
+        Ok((Some(attachment), None, None))
     }
 
-    async fn fetch_audio(&self, url: &str, format: MediaAudioFormat, id: &str, stop: &Stop) -> Result<Kept, String> {
+    async fn fetch_audio(&self, url: &str, format: MediaAudioFormat, id: &str, stop: &Stop) -> Result<Kept, AssetFetchError> {
         let types = vendor::audio_mimes(format.as_str());
         let (kind, (bytes, facts)) = self
             .fetch_public_asset(
@@ -797,7 +835,7 @@ impl Media {
                     require_exact_size: true,
                     stop,
                 },
-                |bytes, kind_check| super::validate::audio_facts_owned(bytes, kind_check).map_err(|e| e.message),
+                |bytes, kind_check| super::validate::audio_facts_owned(bytes, kind_check).map_err(AssetFetchError::Host),
             )
             .await?;
         let name = format!("moss-{id}.{}", format.as_str());
@@ -823,13 +861,9 @@ impl Media {
         Some(input.id)
     }
 
-    async fn keep_bytes(&self, id: &str, bytes: Vec<u8>, name: &str, kind: &str) -> Result<(Option<Attachment>, Option<MediaInputReference>), String> {
+    async fn keep_bytes(&self, id: &str, bytes: Vec<u8>, name: &str, kind: &str) -> Result<(Option<Attachment>, Option<MediaInputReference>), AssetFetchError> {
         if bytes.len() <= ATTACHMENT_MAX {
-            let a = self
-                .host
-                .keep_attachment(bytes, name.to_string(), kind.to_string())
-                .await
-                .map_err(|e| e.message)?;
+            let a = self.host.keep_attachment(bytes, name.to_string(), kind.to_string()).await?;
             return Ok((Some(a), None));
         }
         let input = self
@@ -840,10 +874,9 @@ impl Media {
                 mime: kind.to_string(),
                 size: bytes.len() as i64,
             })
-            .await
-            .map_err(|e| e.message)?;
-        let input = self.host.upload_input(input.id.clone(), bytes).await.map_err(|e| e.message)?;
-        self.host.pin_inputs(vec![input.id.clone()], id.to_string()).await.map_err(|e| e.message)?;
+            .await?;
+        let input = self.host.upload_input(input.id.clone(), bytes).await?;
+        self.host.pin_inputs(vec![input.id.clone()], id.to_string()).await?;
         Ok((
             None,
             Some(MediaInputReference {
@@ -989,11 +1022,11 @@ impl Media {
         });
     }
 
-    async fn keep_stream(&self, id: &str, pcm: &[u8], rate: i64, channels: i64, complete: bool, duration: Option<f64>) -> Result<(), String> {
+    async fn keep_stream(&self, id: &str, pcm: &[u8], rate: i64, channels: i64, complete: bool, duration: Option<f64>) -> Result<(), AssetFetchError> {
         let block = channels as usize * 2;
         let length = pcm.len() - pcm.len() % block;
         if length == 0 {
-            return Err("nothing came".into());
+            return Err(AssetFetchError::EmptyStream);
         }
         let mut wav = v_audio::wav_with_header_pcm16(rate as u32, channels as u16, length as u32);
         wav.extend_from_slice(&pcm[..length]);
@@ -1032,10 +1065,9 @@ impl Media {
                     r.problem = t("server.media.speechPartial", &[]);
                 }
             })
-            .await
-            .map_err(|e| e.message)?;
+            .await?;
         if !moved {
-            self.change(id, &[Phase::Canceled], patch).await.map_err(|e| e.message)?;
+            self.change(id, &[Phase::Canceled], patch).await?;
         }
         Ok(())
     }

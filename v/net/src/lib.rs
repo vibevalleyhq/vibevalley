@@ -80,6 +80,28 @@ impl Reportable for crate::net::outbound::PublicDownloadError {
     }
 }
 
+impl Reportable for crate::net::outbound::client::ClientInitError {
+    fn error_class(&self) -> ErrorClass {
+        ErrorClass::Internal
+    }
+}
+
+impl Reportable for crate::net::outbound::ssrf::SsrfError {
+    fn error_class(&self) -> ErrorClass {
+        match self {
+            Self::InvalidRedirect(_) | Self::RejectedTarget(_) => ErrorClass::InvalidInput,
+            Self::PublicIpv4Required => ErrorClass::Unavailable,
+            Self::ClientInit(_) => ErrorClass::Internal,
+        }
+    }
+}
+
+impl Reportable for crate::web::ws::ServerWsError {
+    fn error_class(&self) -> ErrorClass {
+        ErrorClass::Unavailable
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

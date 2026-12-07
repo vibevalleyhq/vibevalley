@@ -1,6 +1,8 @@
 import { Storage } from "nsh";
 
-import { formatLogArg, type UiLogLevel } from "@vibevalley/protocol/ui";
+import { formatLogArg, reportIgnored, setLogSink, type UiLogLevel } from "@vibevalley/protocol";
+
+export { reportIgnored };
 
 type LogArg = unknown;
 
@@ -114,10 +116,10 @@ export function logMobile(level: UiLogLevel, scope: string, message: string): vo
   scheduleFlush();
 }
 
-export function reportIgnored(reason: string, err: LogArg): undefined {
-  logMobile("debug", `ignored:${reason}`, formatLogArg(err));
-  return undefined;
-}
+setLogSink((entry) => {
+  const detail = entry.detail !== undefined ? ` ${formatLogArg(entry.detail)}` : "";
+  logMobile(entry.level, entry.scope, `${entry.message}${detail}`);
+});
 
 export function installMobileLogger(): void {
   if (installed) return;
@@ -125,6 +127,13 @@ export function installMobileLogger(): void {
   void hydrateMobileLogs();
   const origWarn = console.warn;
   const origError = console.error;
+  setLogSink((entry) => {
+    const detail = entry.detail !== undefined ? ` ${formatLogArg(entry.detail)}` : "";
+    const text = `${entry.message}${detail}`;
+    if (entry.level === "warn") origWarn.call(console, `[${entry.scope}] ${text}`);
+    else if (entry.level === "error") origError.call(console, `[${entry.scope}] ${text}`);
+    logMobile(entry.level, entry.scope, text);
+  });
   console.warn = (...args: LogArg[]) => {
     origWarn.apply(console, args);
     logMobile("warn", "console", args.map(formatLogArg).join(" "));

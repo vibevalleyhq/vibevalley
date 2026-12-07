@@ -136,8 +136,26 @@ fn write_value_hash<H: Hasher>(value: &Value, state: &mut H) {
     }
 }
 
-pub fn parse_action(value: &Value) -> Result<Action, String> {
-    Action::deserialize(value).map_err(|e| format!("bad action {value}: {e}"))
+#[derive(Debug)]
+pub struct ActionParseError {
+    value: Value,
+    source: serde_json::Error,
+}
+
+impl std::fmt::Display for ActionParseError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "bad action {}: {}", self.value, self.source)
+    }
+}
+
+impl std::error::Error for ActionParseError {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        Some(&self.source)
+    }
+}
+
+pub fn parse_action(value: &Value) -> Result<Action, ActionParseError> {
+    Action::deserialize(value).map_err(|source| ActionParseError { value: value.clone(), source })
 }
 
 #[cfg(test)]
@@ -228,6 +246,7 @@ mod tests {
                 Action::NewChatAt {
                     path: "/tmp/repo".into(),
                     runtime: Some("antigravity".into()),
+                    session_id: None,
                 },
             ),
             (
@@ -329,16 +348,16 @@ mod tests {
         ];
 
         for (wire_op, payload, expected) in cases {
-            let decoded = crate::host::decode_host_op(wire_op, payload).unwrap_or_else(|e| panic!("{wire_op}: {}", e.message));
+            let decoded = crate::platform::host::decode_host_op(wire_op, payload).unwrap_or_else(|e| panic!("{wire_op}: {}", e.message));
             assert_eq!(decoded, expected);
             assert_eq!(decoded.op_name(), wire_op);
             let encoded = serde_json::to_value(&decoded).unwrap();
             assert_eq!(encoded["op"], wire_op);
         }
 
-        let unknown = crate::host::decode_host_op("host.unknownOp", json!({})).unwrap_err();
+        let unknown = crate::platform::host::decode_host_op("host.unknownOp", json!({})).unwrap_err();
         assert_eq!(unknown.biz_code, BizCode::RouteNotFound.code());
-        let bad_payload = crate::host::decode_host_op("host.theme", json!("neon")).unwrap_err();
+        let bad_payload = crate::platform::host::decode_host_op("host.theme", json!("neon")).unwrap_err();
         assert_eq!(bad_payload.biz_code, BizCode::InvalidInput.code());
     }
 

@@ -96,14 +96,21 @@ export function useChatSync(s: ChatSyncSignals) {
 
   let runtimesRetry: ReturnType<typeof setTimeout> | undefined;
   let runtimesFailed: string | undefined;
-  cleanup(() => clearTimeout(runtimesRetry));
+  let paneDisposed = false;
+  cleanup(() => {
+    paneDisposed = true;
+    clearTimeout(runtimesRetry);
+  });
   const loadRuntimes = async () => {
     const res = await fetchWorkspaceRuntimes();
+    if (paneDisposed) return;
     const failedText = res.ok ? undefined : t("web.shell.chat.runtimesFailed", { why: res.reason });
     if (failedText !== undefined) {
       s.errorText.set(failedText);
       runtimesFailed = failedText;
-      runtimesRetry = setTimeout(() => void loadRuntimes(), RUNTIMES_RETRY_MS);
+      runtimesRetry = setTimeout(() => {
+        if (!paneDisposed) void loadRuntimes();
+      }, RUNTIMES_RETRY_MS);
       return;
     }
     if (runtimesFailed !== undefined && untracked(s.errorText) === runtimesFailed) s.errorText.set(undefined);
@@ -111,6 +118,7 @@ export function useChatSync(s: ChatSyncSignals) {
     const list = res.ok ? res.runtimes : [];
     s.runtimes.set(list);
     const agentList = await fetchWorkspaceAgents(list);
+    if (paneDisposed) return;
     s.agents.set(agentList);
     if (untracked(s.agentId) === "") {
       const rt = untracked(s.runtime);

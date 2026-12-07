@@ -65,8 +65,26 @@ struct Entry {
     kind: Kind,
 }
 
+/// Typed error returned when contract declarations cannot be emitted into `schema.gen.ts`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum SchemaEmitError {
+    UnreadableTypes(Vec<String>),
+    UndeclaredRefs(Vec<String>),
+}
+
+impl std::fmt::Display for SchemaEmitError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::UnreadableTypes(names) => write!(f, "schema.gen.ts cannot read these contract types: {}", names.join(", ")),
+            Self::UndeclaredRefs(missing) => write!(f, "schema.gen.ts types name types no contract module declares: {}", missing.join("; ")),
+        }
+    }
+}
+
+impl std::error::Error for SchemaEmitError {}
+
 /// The one schema file, as (path from the repository root, contents); `Err` names the types it could not read.
-pub(crate) fn emit_schema_file(modules: &[Module], header: &str, brand_names: &[&str]) -> Result<(String, String), String> {
+pub(crate) fn emit_schema_file(modules: &[Module], header: &str, brand_names: &[&str]) -> Result<(String, String), SchemaEmitError> {
     let mut entries: BTreeMap<String, Entry> = BTreeMap::new();
     let mut order: Vec<String> = Vec::new();
     let mut unreadable = Vec::new();
@@ -78,7 +96,7 @@ pub(crate) fn emit_schema_file(modules: &[Module], header: &str, brand_names: &[
         }
     }
     if !unreadable.is_empty() {
-        return Err(format!("schema.gen.ts cannot read these contract types: {}", unreadable.join(", ")));
+        return Err(SchemaEmitError::UnreadableTypes(unreadable));
     }
 
     let deps: BTreeMap<&str, BTreeSet<&str>> = entries
@@ -104,7 +122,7 @@ pub(crate) fn emit_schema_file(modules: &[Module], header: &str, brand_names: &[
         })
         .collect();
     if !missing.is_empty() {
-        return Err(format!("schema.gen.ts types name types no contract module declares: {}", missing.join("; ")));
+        return Err(SchemaEmitError::UndeclaredRefs(missing));
     }
 
     let (sorted, cyclic) = topo_order(&order, &deps);

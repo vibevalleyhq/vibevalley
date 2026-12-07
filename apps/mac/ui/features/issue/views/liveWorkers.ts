@@ -2,8 +2,7 @@ import { computed } from "nsh";
 
 import type { HostRailFrame, Issue, SessionView } from "@vibevalley/protocol";
 
-import { frame } from "../../../infra/bridge";
-import { useSessionsSlice } from "../../../infra/frame";
+import { useRailFrame, useSessionsSlice } from "../../../infra/frame";
 
 export interface LiveIssueWorker {
   readonly key: string;
@@ -85,10 +84,31 @@ function normalizePath(p: string | undefined): string {
   return p.endsWith("/") && p.length > 1 ? p.slice(0, -1) : p;
 }
 
-/** Merges real-time working Workspace Chat sessions and local coding-agent terminal tabs matching `issue`. */
-function liveIssueWorkersFor(issue: Pick<Issue, "id" | "number">, sessions: readonly SessionView[], rail: HostRailFrame | undefined): LiveIssueWorker[] {
-  const out: LiveIssueWorker[] = [];
-  const seen = new Set<string>();
+interface LiveIssueWorkersIndex {
+  readonly byIssueId: ReadonlyMap<string, readonly LiveIssueWorker[]>;
+  readonly byIssueNumber: ReadonlyMap<number, readonly LiveIssueWorker[]>;
+}
+
+const EMPTY_WORKERS: readonly LiveIssueWorker[] = Object.freeze([]);
+let cachedSessionsRef: readonly SessionView[] | undefined;
+let cachedRailRef: HostRailFrame | undefined;
+let cachedIndex: LiveIssueWorkersIndex = { byIssueId: new Map(), byIssueNumber: new Map() };
+
+function pushUnique<K>(map: Map<K, LiveIssueWorker[]>, key: K, worker: LiveIssueWorker): void {
+  let list = map.get(key);
+  if (!list) {
+    list = [worker];
+    map.set(key, list);
+    return;
+  }
+  if (!list.some((w) => w.key === worker.key)) list.push(worker);
+}
+
+/** Builds a single O(S + P*T) index across all live sessions and terminal tabs once per slice/rail tick. */
+function liveIssueWorkersIndex(sessions: readonly SessionView[], rail: HostRailFrame | undefined): LiveIssueWorkersIndex {
+  if (sessions === cachedSessionsRef && rail === cachedRailRef) return cachedIndex;
+  const byIssueId = new Map<string, LiveIssueWorker[]>();
+  const byIssueNumber = new Map<number, LiveIssueWorker[]>();
   const branchByPath = new Map<string, string>();
   for (const p of rail?.projects ?? []) {
     if (p.branch) branchByPath.set(normalizePath(p.path), p.branch);
@@ -99,26 +119,27 @@ function liveIssueWorkersFor(issue: Pick<Issue, "id" | "number">, sessions: read
 
   for (const s of sessions) {
     if (s.phase._tag !== "working" || s.controller !== "user") continue;
-    const cwdNorm = normalizePath(s.cwd);
-    const branch = cwdNorm ? branchByPath.get(cwdNorm) : undefined;
-    const matched =
-      s.issue === issue.id ||
-      parseHashIssueTag(s.brief) === issue.number ||
-      parseHashIssueTag(s.name) === issue.number ||
-      parseBranchIssueTag(branch) === issue.number ||
-      parseBranchIssueTag(s.cwd) === issue.number;
-    if (!matched) continue;
-    const dedupe = `chat:${s.profile ?? s.runtime}`;
-    if (seen.has(dedupe)) continue;
-    seen.add(dedupe);
-    out.push({
-      key: dedupe,
+    const worker: LiveIssueWorker = {
+      key: `chat:${s.profile ?? s.runtime}`,
       agent: s.profile,
       runtime: s.runtime,
       sessionId: s.id,
       label: s.name || s.runtime,
       source: "chat",
-    });
+    };
+    if (s.issue) pushUnique(byIssueId, s.issue, worker);
+    const cwdNorm = normalizePath(s.cwd);
+    const branch = cwdNorm ? branchByPath.get(cwdNorm) : undefined;
+    const tags = new Set<number>();
+    const t1 = parseHashIssueTag(s.brief);
+    const t2 = parseHashIssueTag(s.name);
+    const t3 = parseBranchIssueTag(branch);
+    const t4 = parseBranchIssueTag(s.cwd);
+    if (t1 !== undefined) tags.add(t1);
+    if (t2 !== undefined) tags.add(t2);
+    if (t3 !== undefined) tags.add(t3);
+    if (t4 !== undefined) tags.add(t4);
+    for (const n of tags) pushUnique(byIssueNumber, n, worker);
   }
 
   for (const p of rail?.projects ?? []) {
@@ -128,12 +149,9 @@ function liveIssueWorkersFor(issue: Pick<Issue, "id" | "number">, sessions: read
       const working = tab.runningState === "working" || tab.running === true;
       if (!working || !tab.runningAgent) continue;
       const tabIssue = parseHashIssueTag(tab.title) ?? parseBranchIssueTag(tab.title) ?? projectIssue;
-      if (tabIssue !== issue.number) continue;
-      const dedupe = `terminal:${tab.runningAgent}`;
-      if (seen.has(dedupe)) continue;
-      seen.add(dedupe);
-      out.push({
-        key: dedupe,
+      if (tabIssue === undefined) continue;
+      pushUnique(byIssueNumber, tabIssue, {
+        key: `terminal:${tab.runningAgent}`,
         runtime: tab.runningAgent,
         label: tab.runningLabel ?? tab.runningAgent,
         source: "terminal",
@@ -141,11 +159,33 @@ function liveIssueWorkersFor(issue: Pick<Issue, "id" | "number">, sessions: read
     }
   }
 
+  cachedSessionsRef = sessions;
+  cachedRailRef = rail;
+  cachedIndex = { byIssueId, byIssueNumber };
+  return cachedIndex;
+}
+
+/** O(1) per-card lookup into the shared live-worker index (replaces O(N * (S + P * T)) per-card scans). */
+function liveIssueWorkersFor(
+  issue: Pick<Issue, "id" | "number">,
+  sessions: readonly SessionView[],
+  rail: HostRailFrame | undefined,
+): readonly LiveIssueWorker[] {
+  const index = liveIssueWorkersIndex(sessions, rail);
+  const byId = index.byIssueId.get(issue.id);
+  const byNum = index.byIssueNumber.get(issue.number);
+  if (!byId && !byNum) return EMPTY_WORKERS;
+  if (!byId) return byNum ?? EMPTY_WORKERS;
+  if (!byNum) return byId;
+  const out = [...byId];
+  for (const w of byNum) {
+    if (!out.some((x) => x.key === w.key)) out.push(w);
+  }
   return out;
 }
 
 export function useLiveIssueWorkers(issue: () => Pick<Issue, "id" | "number">): () => readonly LiveIssueWorker[] {
   const sessions = useSessionsSlice();
-  const rail = frame("rail");
+  const rail = useRailFrame();
   return computed(() => liveIssueWorkersFor(issue(), sessions()?.sessions ?? [], rail() ?? undefined));
 }

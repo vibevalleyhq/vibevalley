@@ -32,7 +32,7 @@ import { toast } from "../../../design/toasts";
 import { reasonOf } from "../../../infra/api";
 import { createSettled } from "../../../infra/base/dom";
 import { createSelector } from "../../../infra/base/selector";
-import { ready, useAgents } from "../../../infra/query";
+import { ready, useAgents, useAgentsMap } from "../../../infra/query";
 import { type VvBaseGridProps, type VvTimelineProps } from "../../../infra/rich";
 import { createEffect } from "../../../infra/solid";
 import { useVdpNode } from "../../../infra/vdpProbe";
@@ -77,6 +77,9 @@ interface BaseViewProps {
   readonly timelineComponent?: ((timelineProps: VvTimelineProps) => JSX.Element) | null | undefined;
 }
 
+const EMPTY_OPTIMISTIC_CELLS: ReadonlyMap<string, Readonly<Record<string, BaseCellValue | undefined>>> = new Map();
+const EMPTY_CELL_ERRORS: ReadonlyMap<string, string> = new Map();
+
 export function BaseView(props: BaseViewProps) {
   const allAgents = useAgents();
   const filterText = signal("");
@@ -88,8 +91,8 @@ export function BaseView(props: BaseViewProps) {
   const galleryViewportWidth = signal(0);
 
   // A cell set to undefined is being cleared.
-  const optimisticCells = signal<ReadonlyMap<string, Readonly<Record<string, BaseCellValue | undefined>>>>(new Map());
-  const cellErrors = signal<ReadonlyMap<string, string>>(new Map());
+  const optimisticCells = signal<ReadonlyMap<string, Readonly<Record<string, BaseCellValue | undefined>>>>(EMPTY_OPTIMISTIC_CELLS);
+  const cellErrors = signal<ReadonlyMap<string, string>>(EMPTY_CELL_ERRORS);
   const focusedCell = signal<{ readonly rowId: string; readonly colId: string } | undefined>(undefined);
   // While a cell picker or editor is open, arrow keys belong to it; moving the grid focus underneath desyncs them.
   const cellEditing = signal(false);
@@ -103,7 +106,7 @@ export function BaseView(props: BaseViewProps) {
   let gridRegion: ViewRef | undefined;
 
   const agents = computed(() => ready(allAgents, []));
-  const agentsById = computed(() => new Map(agents().map((a) => [a.id, a])));
+  const agentsById = useAgentsMap();
   const notesById = computed(() => new Map(props.notes.map((n) => [n.id, n])));
   const issuesById = computed(() => new Map(props.issues.map((i) => [i.id, i])));
 

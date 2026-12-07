@@ -1,0 +1,16 @@
+[package]
+name = "v-term-vt"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "v framework pure VT state machine: alacritty_terminal grid, immutable snapshots, ANSI key/mouse encoding, OSC 7/133 scanning, selection, link detection, and agent/title heuristics"
+
+[dependencies]
+alacritty_terminal = { workspace = true }
+percent-encoding = { workspace = true }
+serde = { workspace = true }
+unicode-segmentation = { workspace = true }
+unicode-width = { workspace = true }
+
+[dev-dependencies]
+tempfile = { workspace = true }

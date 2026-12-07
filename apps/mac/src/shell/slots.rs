@@ -9,8 +9,8 @@ use vibevalley_workspace::PaneKind;
 
 use crate::hosted::HostedView;
 use crate::hosted::frames::{self, PaletteMode, TreeState};
-use crate::panes::PaneEntity;
-use crate::terminal::TerminalView;
+use crate::shell::pane_entity::PaneEntity;
+use v_gpui::terminal::TerminalView;
 
 use super::{HostChrome, Shell, should_start_sidebar};
 
@@ -44,23 +44,6 @@ pub struct Palette {
     pub(super) _sub: Subscription,
 }
 
-/// Lazily made right-side workspace inspector QuickJS surface. Closing hides it; it is dropped only after
-/// [`super::inspector::SURFACE_KEEP_ALIVE`] hidden, so reopening shows the last content at once.
-pub struct InspectorSlot {
-    pub view: Entity<HostedView>,
-    /// The view is drawn even without content: it did not show any within [`super::inspector::INSPECTOR_REVEAL_TIMEOUT`].
-    pub(super) reveal_anyway: bool,
-    pub(super) _sub: Subscription,
-    pub(super) _observe: Subscription,
-}
-
-impl InspectorSlot {
-    /// Whether the panel draws the view rather than the placeholder that holds its place.
-    pub(super) fn revealed(&self, cx: &gpui::App) -> bool {
-        self.reveal_anyway || self.view.read(cx).has_content()
-    }
-}
-
 /// A project's git state as the sidebar shows it.
 #[derive(PartialEq, Eq)]
 pub struct GitSummary {
@@ -79,7 +62,7 @@ pub struct PaneSlot {
 }
 
 pub struct DioramaSlot {
-    pub view: Entity<crate::diorama::DioramaView>,
+    pub view: Entity<crate::hosted::adapters::diorama::DioramaView>,
     pub(super) _sub: Subscription,
 }
 
@@ -112,6 +95,8 @@ impl Shell {
                             match &t.kind {
                                 PaneKind::Terminal { .. } => "terminal",
                                 PaneKind::Chat { .. } => "chat",
+                                PaneKind::Trajectory => "trajectory",
+                                PaneKind::Files => "files",
                                 PaneKind::File { .. } => "file",
                                 PaneKind::Diff { .. } => "diff",
                                 PaneKind::Hosted { .. } => "hosted",
@@ -143,13 +128,19 @@ impl Shell {
                 frames_seen: view.frames_seen,
             }
         });
+        let companion_open = self
+            .workspace
+            .ws
+            .active()
+            .and_then(|p| p.layout.active_session())
+            .is_some_and(|s| s.is_companion_visible());
         let routes = vibevalley_protocol::DebugRouteState {
             current: Some(self.chrome.last_route.as_deref().unwrap_or("/issues").to_owned()),
             loaded: Some(self.workspace.loaded),
             native_workspace: Some(self.chrome.is_workspace()),
             panel: Some(self.chrome.panel.as_str().to_owned()),
             sidebar_visible: Some(self.chrome.sidebar_visible),
-            inspector_open: Some(self.chrome.inspector_open),
+            inspector_open: Some(companion_open),
             active_project_id: active_project,
             projects: Some(projects),
             active_diorama,
@@ -252,9 +243,9 @@ impl Shell {
         opening.update(cx, |v, _| {
             v.set_phase(
                 if ok {
-                    crate::diorama::opening::Phase::Ready
+                    crate::shell::overlays::opening::Phase::Ready
                 } else {
-                    crate::diorama::opening::Phase::Failed
+                    crate::shell::overlays::opening::Phase::Failed
                 },
                 100.0,
             )
@@ -270,7 +261,7 @@ impl Shell {
                     let _ = this.update(cx, |s, cx| {
                         if let Some(launch) = s.overlays.launch.take() {
                             launch.update(cx, |view, cx| view.release_art(window, cx));
-                            crate::hosted::perf::mark_opening_dismissed(s.chrome.workbench.read(cx).has_content());
+                            crate::platform::perf::mark_opening_dismissed(s.chrome.workbench.read(cx).has_content());
                         }
                         s.restore_surface_focus(window, cx);
                         cx.notify();
@@ -292,14 +283,6 @@ impl Shell {
         should_start_sidebar(self.chrome.is_workspace(), self.chrome.sidebar_visible).then_some(&self.chrome.sidebar)
     }
 
-    /// The inspector slot while the inspector is mounted in the native workspace; a hidden one may still be kept alive briefly.
-    pub(super) fn shown_inspector(&self) -> Option<&InspectorSlot> {
-        self.chrome
-            .inspector
-            .as_ref()
-            .filter(|_| self.chrome.is_workspace() && self.chrome.inspector_open)
-    }
-
     /// Native web views in HTML previews ignore GPUI's draw order, so every file viewer (both workspace
     /// panes and `/code`'s native file viewport) that is not drawn this frame is told to hide.
     pub(super) fn sync_file_viewer_occlusion(&self, workspace_shown: bool, code_file_shown: bool, cx: &mut gpui::Context<Self>) {
@@ -307,7 +290,7 @@ impl Shell {
             .workspace
             .panes
             .values()
-            .any(|slot| matches!(slot.entity, crate::panes::PaneEntity::File(_)))
+            .any(|slot| matches!(slot.entity, crate::shell::pane_entity::PaneEntity::File(_)))
         {
             let active = self.workspace.ws.active();
             let active_pid = active.map(|p| p.id());
@@ -317,7 +300,7 @@ impl Shell {
                 .panes
                 .iter()
                 .filter_map(|((pid, tab), slot)| match &slot.entity {
-                    crate::panes::PaneEntity::File(v) => Some((v.clone(), Some(*pid) == active_pid && visible.contains(tab))),
+                    crate::shell::pane_entity::PaneEntity::File(v) => Some((v.clone(), Some(*pid) == active_pid && visible.contains(tab))),
                     _ => None,
                 })
                 .collect();
@@ -400,7 +383,7 @@ impl HostChrome {
     }
 }
 
-/// The panes drawn this frame: the active tab of every group in the active project, and only while the workspace layer is on screen.
+/// The panes drawn this frame: the active session's chat + its active companion tab (if open), and only while the workspace layer is on screen.
 pub(super) fn visible_pane_tabs(
     layout: Option<&vibevalley_workspace::Layout>,
     workspace_shown: bool,
@@ -410,10 +393,8 @@ pub(super) fn visible_pane_tabs(
         return out;
     }
     if let Some(layout) = layout {
-        for group in layout.groups() {
-            if let Some(tab) = group.tabs.get(group.active) {
-                out.insert(tab.id);
-            }
+        for tab in layout.visible_tabs() {
+            out.insert(tab.id);
         }
     }
     out

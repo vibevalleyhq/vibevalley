@@ -289,10 +289,10 @@ fn natural_cmp_ci(a: &str, b: &str) -> std::cmp::Ordering {
                     return an.cmp(&bn);
                 }
             }
-            (Some(_), Some(_)) => {
-                let ac = ai.next().unwrap().to_lowercase();
-                let bc = bi.next().unwrap().to_lowercase();
-                let ord = ac.cmp(bc);
+            (Some(&a_ch), Some(&b_ch)) => {
+                ai.next();
+                bi.next();
+                let ord = a_ch.to_lowercase().cmp(b_ch.to_lowercase());
                 if ord != std::cmp::Ordering::Equal {
                     return ord;
                 }

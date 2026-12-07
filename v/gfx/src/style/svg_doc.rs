@@ -7,7 +7,7 @@ use std::rc::Rc;
 
 use crate::style::css::{Color, read_color, trim_swift_whitespaces};
 use crate::style::svg::{PATH_VERB_CLOSE, PATH_VERB_CUBIC, PATH_VERB_LINE, PATH_VERB_MOVE, PATH_VERB_QUAD, numbers, parse_path_data};
-use crate::style::svg_source::{CssRule, RawSvgNode, SVG_PRESENTATION_PROPERTIES, parse_svg_xml, parse_transform};
+use crate::style::svg_source::{CssRule, RawSvgNode, SVG_PRESENTATION_PROPERTIES, SvgError, parse_svg_xml, parse_transform};
 
 pub const MAX_DIMENSION: f64 = 16384.0;
 const IDENTITY_TRANSFORM: [f64; 6] = [1.0, 0.0, 0.0, 1.0, 0.0, 0.0];
@@ -306,13 +306,13 @@ const SKIPPED_TAGS: &[&str] = &[
 impl SvgDocument {
     /// Parses raw SVG XML bytes into an `SvgDocument`.
     /// `text_outline` is called only for non-empty `<text>` elements to obtain glyph path ops.
-    pub fn parse<F>(data: &[u8], mut text_outline: F) -> Result<Self, String>
+    pub fn parse<F>(data: &[u8], mut text_outline: F) -> Result<Self, SvgError>
     where
         F: FnMut(TextOutlineRequest<'_>) -> Option<Vec<f64>>,
     {
         let top = parse_svg_xml(data)?;
         if top.name != "svg" {
-            return Err(format!("svg: the document's root is <{}>, not <svg>", top.name));
+            return Err(SvgError::UnexpectedRoot { tag: top.name });
         }
 
         let vb_nums = attr_of(&top, "viewBox").map(numbers).unwrap_or_default();

@@ -1,6 +1,6 @@
 import { host, reduceMotion } from "nsh";
 
-import { MOTION_ENTER_CLASSES, type MotionTier } from "@vibevalley/protocol/ui";
+import { MOTION_ENTER_CLASSES, type MotionTier } from "@vibevalley/ui";
 
 const envAnimationsDisabled = (): boolean =>
   host.params.noAnimation === true ||

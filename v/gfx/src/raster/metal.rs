@@ -1,6 +1,7 @@
 //! macOS `objc2-metal` compute backend executing `shaders/Raster.metal` for `StripScene`.
 
 use std::ffi::c_void;
+use std::fmt;
 use std::ptr::NonNull;
 
 use objc2::rc::Retained;
@@ -19,6 +20,87 @@ use crate::raster::{Cmd8, Seg4};
 
 const RASTER_METAL_SRC: &str = include_str!("shaders/Raster.metal");
 const MAX_TEXTURE_DIM: u32 = 16384;
+
+/// Errors returned by [`MetalRasterizer`] during Metal device/pipeline initialization or rasterization.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum MetalError {
+    DeviceUnavailable,
+    CommandQueueUnavailable,
+    CompileLibrary { detail: String },
+    EmptyBufferAlloc,
+    TargetExceedsMaxDimension { width: u32, height: u32, max: u32 },
+    RowStrideOverflow { width: u32 },
+    ByteSizeOverflow { width: u32, height: u32 },
+    CommandBufferUnavailable,
+    ComputeEncoderUnavailable,
+    CommandBufferFailed { detail: String },
+    MissingFunction { name: String },
+    BuildPipeline { name: String, detail: String },
+    SpecializeFine { features: usize, detail: String },
+    BuildFinePipeline { features: usize, detail: String },
+    SamplerStateUnavailable,
+    BlankTextureUnavailable,
+    TargetTextureAlloc { width: u32, height: u32 },
+    BufferSizeOverflow { needed: usize },
+    BufferAlloc { bytes: usize },
+}
+
+impl MetalError {
+    fn compile_library(err: impl fmt::Display) -> Self {
+        Self::CompileLibrary { detail: err.to_string() }
+    }
+
+    fn build_pipeline(name: &str, err: impl fmt::Display) -> Self {
+        Self::BuildPipeline {
+            name: name.to_owned(),
+            detail: err.to_string(),
+        }
+    }
+
+    fn specialize_fine(features: usize, err: impl fmt::Display) -> Self {
+        Self::SpecializeFine {
+            features,
+            detail: err.to_string(),
+        }
+    }
+
+    fn build_fine_pipeline(features: usize, err: impl fmt::Display) -> Self {
+        Self::BuildFinePipeline {
+            features,
+            detail: err.to_string(),
+        }
+    }
+}
+
+impl fmt::Display for MetalError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::DeviceUnavailable => f.write_str("Metal device unavailable"),
+            Self::CommandQueueUnavailable => f.write_str("failed to create Metal command queue"),
+            Self::CompileLibrary { detail } => write!(f, "failed to compile Raster.metal: {detail}"),
+            Self::EmptyBufferAlloc => f.write_str("failed to allocate empty Metal buffer"),
+            Self::TargetExceedsMaxDimension { width, height, max } => {
+                write!(f, "raster target {width}x{height} exceeds Metal max texture dimension {max}")
+            }
+            Self::RowStrideOverflow { width } => write!(f, "raster target width {width} overflows row stride"),
+            Self::ByteSizeOverflow { width, height } => write!(f, "raster target {width}x{height} overflows byte size"),
+            Self::CommandBufferUnavailable => f.write_str("failed to create Metal command buffer"),
+            Self::ComputeEncoderUnavailable => f.write_str("failed to create compute encoder"),
+            Self::CommandBufferFailed { detail } => write!(f, "Metal raster command buffer failed: {detail}"),
+            Self::MissingFunction { name } => write!(f, "Metal function `{name}` not found in Raster.metal"),
+            Self::BuildPipeline { name, detail } => write!(f, "failed to build pipeline `{name}`: {detail}"),
+            Self::SpecializeFine { features, detail } => write!(f, "failed to specialize `fine` (features={features}): {detail}"),
+            Self::BuildFinePipeline { features, detail } => write!(f, "failed to build `fine` pipeline (features={features}): {detail}"),
+            Self::SamplerStateUnavailable => f.write_str("failed to create Metal sampler state"),
+            Self::BlankTextureUnavailable => f.write_str("failed to create blank Metal texture"),
+            Self::TargetTextureAlloc { width, height } => write!(f, "failed to create {width}x{height} Metal target texture"),
+            Self::BufferSizeOverflow { needed } => write!(f, "Metal buffer size {needed} overflows usize"),
+            Self::BufferAlloc { bytes } => write!(f, "failed to allocate {bytes}-byte Metal buffer"),
+        }
+    }
+}
+
+impl std::error::Error for MetalError {}
 
 #[repr(C)]
 #[derive(Clone, Copy)]
@@ -59,13 +141,11 @@ pub struct MetalRasterizer {
 }
 
 impl MetalRasterizer {
-    pub fn new() -> Result<Self, String> {
-        let device = MTLCreateSystemDefaultDevice().ok_or_else(|| "Metal device unavailable".to_owned())?;
-        let queue = device.newCommandQueue().ok_or_else(|| "failed to create Metal command queue".to_owned())?;
+    pub fn new() -> Result<Self, MetalError> {
+        let device = MTLCreateSystemDefaultDevice().ok_or(MetalError::DeviceUnavailable)?;
+        let queue = device.newCommandQueue().ok_or(MetalError::CommandQueueUnavailable)?;
         let src = NSString::from_str(RASTER_METAL_SRC);
-        let library = device
-            .newLibraryWithSource_options_error(&src, None)
-            .map_err(|e| format!("failed to compile Raster.metal: {e}"))?;
+        let library = device.newLibraryWithSource_options_error(&src, None).map_err(MetalError::compile_library)?;
 
         let fill_tex = make_simple_pipeline(&device, &library, "fillTex")?;
         let clear_tex = make_simple_pipeline(&device, &library, "clearTex")?;
@@ -78,7 +158,7 @@ impl MetalRasterizer {
         let blank_mask = make_blank_texture(&device, MTLPixelFormat::R8Unorm)?;
         let empty_buf = device
             .newBufferWithLength_options(64, MTLResourceOptions::StorageModeShared)
-            .ok_or_else(|| "failed to allocate empty Metal buffer".to_owned())?;
+            .ok_or(MetalError::EmptyBufferAlloc)?;
 
         Ok(Self {
             device,
@@ -106,24 +186,26 @@ impl MetalRasterizer {
     }
 
     /// Rasterizes `scene` into `width x height` pixels and copies premultiplied BGRA bytes into `out_bgra`.
-    pub fn rasterize_bgra(&mut self, scene: &StripScene, width: u32, height: u32, out_bgra: &mut Vec<u8>) -> Result<(), String> {
+    pub fn rasterize_bgra(&mut self, scene: &StripScene, width: u32, height: u32, out_bgra: &mut Vec<u8>) -> Result<(), MetalError> {
         objc2::rc::autoreleasepool(|_| self.rasterize_bgra_inner(scene, width, height, out_bgra))
     }
 
-    fn rasterize_bgra_inner(&mut self, scene: &StripScene, width: u32, height: u32, out_bgra: &mut Vec<u8>) -> Result<(), String> {
+    fn rasterize_bgra_inner(&mut self, scene: &StripScene, width: u32, height: u32, out_bgra: &mut Vec<u8>) -> Result<(), MetalError> {
         if width == 0 || height == 0 {
             out_bgra.clear();
             return Ok(());
         }
         if width > MAX_TEXTURE_DIM || height > MAX_TEXTURE_DIM {
-            return Err(format!("raster target {width}x{height} exceeds Metal max texture dimension {MAX_TEXTURE_DIM}"));
+            return Err(MetalError::TargetExceedsMaxDimension {
+                width,
+                height,
+                max: MAX_TEXTURE_DIM,
+            });
         }
-        let bytes_per_row = (width as usize)
-            .checked_mul(4)
-            .ok_or_else(|| format!("raster target width {width} overflows row stride"))?;
+        let bytes_per_row = (width as usize).checked_mul(4).ok_or(MetalError::RowStrideOverflow { width })?;
         let total_bytes = bytes_per_row
             .checked_mul(height as usize)
-            .ok_or_else(|| format!("raster target {width}x{height} overflows byte size"))?;
+            .ok_or(MetalError::ByteSizeOverflow { width, height })?;
 
         let target = ensure_target_texture(&self.device, &mut self.target_tex, &mut self.target_size, width, height)?;
         let cols = (width as usize).div_ceil(16);
@@ -131,13 +213,13 @@ impl MetalRasterizer {
         let total_tiles = cols * rows;
         let ncmd = scene.cmd_tile.len();
 
-        let cmd_buf = self.queue.commandBuffer().ok_or_else(|| "failed to create Metal command buffer".to_owned())?;
+        let cmd_buf = self.queue.commandBuffer().ok_or(MetalError::CommandBufferUnavailable)?;
 
         let has_clear = scene.scalars.has_clear_color != 0;
         let clear_rgba = seg4_to_array(scene.scalars.clear_color);
 
         if ncmd == 0 {
-            let enc = cmd_buf.computeCommandEncoder().ok_or_else(|| "failed to create compute encoder".to_owned())?;
+            let enc = cmd_buf.computeCommandEncoder().ok_or(MetalError::ComputeEncoderUnavailable)?;
             if has_clear {
                 encode_fill_tex(&enc, &self.fill_tex, &target, width, height, clear_rgba);
             } else {
@@ -169,7 +251,7 @@ impl MetalRasterizer {
             let feature_idx = (scene.scalars.features as usize) & 0xF;
             let fine_pso = get_or_build_fine(&self.device, &self.library, &mut self.fine_pipelines, feature_idx)?;
 
-            let enc = cmd_buf.computeCommandEncoder().ok_or_else(|| "failed to create compute encoder".to_owned())?;
+            let enc = cmd_buf.computeCommandEncoder().ok_or(MetalError::ComputeEncoderUnavailable)?;
 
             if has_clear {
                 if plan.used < total_tiles {
@@ -229,7 +311,7 @@ impl MetalRasterizer {
         cmd_buf.waitUntilCompleted();
         if cmd_buf.status() == MTLCommandBufferStatus::Error {
             let detail = cmd_buf.error().map(|e| e.to_string()).unwrap_or_else(|| "unknown GPU error".to_owned());
-            return Err(format!("Metal raster command buffer failed: {detail}"));
+            return Err(MetalError::CommandBufferFailed { detail });
         }
 
         out_bgra.resize(total_bytes, 0);
@@ -259,14 +341,14 @@ fn make_simple_pipeline(
     device: &ProtocolObject<dyn MTLDevice>,
     library: &ProtocolObject<dyn MTLLibrary>,
     name: &str,
-) -> Result<Retained<ProtocolObject<dyn MTLComputePipelineState>>, String> {
+) -> Result<Retained<ProtocolObject<dyn MTLComputePipelineState>>, MetalError> {
     let fn_name = NSString::from_str(name);
     let func = library
         .newFunctionWithName(&fn_name)
-        .ok_or_else(|| format!("Metal function `{name}` not found in Raster.metal"))?;
+        .ok_or_else(|| MetalError::MissingFunction { name: name.to_owned() })?;
     device
         .newComputePipelineStateWithFunction_error(&func)
-        .map_err(|e| format!("failed to build pipeline `{name}`: {e}"))
+        .map_err(|e| MetalError::build_pipeline(name, e))
 }
 
 fn get_or_build_fine(
@@ -274,7 +356,7 @@ fn get_or_build_fine(
     library: &ProtocolObject<dyn MTLLibrary>,
     cache: &mut [Option<Retained<ProtocolObject<dyn MTLComputePipelineState>>>; 16],
     features: usize,
-) -> Result<Retained<ProtocolObject<dyn MTLComputePipelineState>>, String> {
+) -> Result<Retained<ProtocolObject<dyn MTLComputePipelineState>>, MetalError> {
     if let Some(pso) = &cache[features] {
         return Ok(pso.clone());
     }
@@ -290,10 +372,10 @@ fn get_or_build_fine(
     let fn_name = NSString::from_str("fine");
     let func = library
         .newFunctionWithName_constantValues_error(&fn_name, &constants)
-        .map_err(|e| format!("failed to specialize `fine` (features={features}): {e}"))?;
+        .map_err(|e| MetalError::specialize_fine(features, e))?;
     let pso = device
         .newComputePipelineStateWithFunction_error(&func)
-        .map_err(|e| format!("failed to build `fine` pipeline (features={features}): {e}"))?;
+        .map_err(|e| MetalError::build_fine_pipeline(features, e))?;
     cache[features] = Some(pso.clone());
     Ok(pso)
 }
@@ -302,25 +384,21 @@ fn make_sampler(
     device: &ProtocolObject<dyn MTLDevice>,
     filter: MTLSamplerMinMagFilter,
     mip: MTLSamplerMipFilter,
-) -> Result<Retained<ProtocolObject<dyn MTLSamplerState>>, String> {
+) -> Result<Retained<ProtocolObject<dyn MTLSamplerState>>, MetalError> {
     let desc = MTLSamplerDescriptor::new();
     desc.setMinFilter(filter);
     desc.setMagFilter(filter);
     desc.setMipFilter(mip);
     desc.setSAddressMode(MTLSamplerAddressMode::ClampToEdge);
     desc.setTAddressMode(MTLSamplerAddressMode::ClampToEdge);
-    device
-        .newSamplerStateWithDescriptor(&desc)
-        .ok_or_else(|| "failed to create Metal sampler state".to_owned())
+    device.newSamplerStateWithDescriptor(&desc).ok_or(MetalError::SamplerStateUnavailable)
 }
 
-fn make_blank_texture(device: &ProtocolObject<dyn MTLDevice>, format: MTLPixelFormat) -> Result<Retained<ProtocolObject<dyn MTLTexture>>, String> {
+fn make_blank_texture(device: &ProtocolObject<dyn MTLDevice>, format: MTLPixelFormat) -> Result<Retained<ProtocolObject<dyn MTLTexture>>, MetalError> {
     let desc = unsafe { MTLTextureDescriptor::texture2DDescriptorWithPixelFormat_width_height_mipmapped(format, 1, 1, false) };
     desc.setStorageMode(objc2_metal::MTLStorageMode::Shared);
     desc.setUsage(MTLTextureUsage::ShaderRead);
-    device
-        .newTextureWithDescriptor(&desc)
-        .ok_or_else(|| "failed to create blank Metal texture".to_owned())
+    device.newTextureWithDescriptor(&desc).ok_or(MetalError::BlankTextureUnavailable)
 }
 
 fn ensure_target_texture(
@@ -329,7 +407,7 @@ fn ensure_target_texture(
     size: &mut (u32, u32),
     width: u32,
     height: u32,
-) -> Result<Retained<ProtocolObject<dyn MTLTexture>>, String> {
+) -> Result<Retained<ProtocolObject<dyn MTLTexture>>, MetalError> {
     // Bucket Metal texture dimensions to 256px steps so live window resize reuses the
     // backing texture instead of reallocating an `MTLTexture` on every drag pixel.
     let bucket = |n: u32| n.div_ceil(256).saturating_mul(256).min(MAX_TEXTURE_DIM);
@@ -349,7 +427,7 @@ fn ensure_target_texture(
     desc.setUsage(MTLTextureUsage::ShaderRead | MTLTextureUsage::ShaderWrite);
     let tex = device
         .newTextureWithDescriptor(&desc)
-        .ok_or_else(|| format!("failed to create {bw}x{bh} Metal target texture"))?;
+        .ok_or(MetalError::TargetTextureAlloc { width: bw, height: bh })?;
     *slot = Some(tex.clone());
     *size = (bw, bh);
     Ok(tex)
@@ -359,20 +437,17 @@ fn ensure_shared_buffer(
     device: &ProtocolObject<dyn MTLDevice>,
     slot: &mut Option<Retained<ProtocolObject<dyn MTLBuffer>>>,
     needed_bytes: usize,
-) -> Result<Retained<ProtocolObject<dyn MTLBuffer>>, String> {
+) -> Result<Retained<ProtocolObject<dyn MTLBuffer>>, MetalError> {
     let needed = needed_bytes.max(64);
     if let Some(buf) = slot
         && buf.length() >= needed
     {
         return Ok(buf.clone());
     }
-    let alloc_len = needed
-        .checked_next_power_of_two()
-        .ok_or_else(|| format!("Metal buffer size {needed} overflows usize"))?
-        .max(256);
+    let alloc_len = needed.checked_next_power_of_two().ok_or(MetalError::BufferSizeOverflow { needed })?.max(256);
     let buf = device
         .newBufferWithLength_options(alloc_len, MTLResourceOptions::StorageModeShared)
-        .ok_or_else(|| format!("failed to allocate {alloc_len}-byte Metal buffer"))?;
+        .ok_or(MetalError::BufferAlloc { bytes: alloc_len })?;
     *slot = Some(buf.clone());
     Ok(buf)
 }
@@ -382,7 +457,7 @@ fn upload_slice<T: Copy>(
     slot: &mut Option<Retained<ProtocolObject<dyn MTLBuffer>>>,
     empty: &Retained<ProtocolObject<dyn MTLBuffer>>,
     data: &[T],
-) -> Result<Retained<ProtocolObject<dyn MTLBuffer>>, String> {
+) -> Result<Retained<ProtocolObject<dyn MTLBuffer>>, MetalError> {
     if data.is_empty() {
         return Ok(empty.clone());
     }

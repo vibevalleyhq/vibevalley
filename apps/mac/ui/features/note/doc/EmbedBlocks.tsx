@@ -9,6 +9,7 @@ import {
   ISSUE_STATUS_TONES,
   type IssueStatus,
   IssueStatusValues,
+  isClosedIssueStatus,
   type MediaAnnotation,
   MediaInputKindValues,
   type Note,
@@ -27,7 +28,6 @@ import { Dot } from "../../../design/Tag";
 import { Bubble } from "../../../design/Tip";
 import { currentHost } from "../../../infra/host";
 import { mutateEndpoint, useQueryClient } from "../../../infra/query";
-import { coreBridge } from "../../../infra/rich";
 import { buildSandboxedHtml, SANDBOX_CSP, useNoteDirectory } from "../views/noteFiles";
 import { BlockEditPopover, BlockFrame } from "./BlockFrame";
 import { resolveIssueRef } from "./docOps";
@@ -655,9 +655,21 @@ export function IssueListBlockView(props: {
   readonly onOpenIssue: (id: IssueId) => void;
 }) {
   const editing = signal(false);
-  const matched = computed(
-    () => coreBridge()?.issueListIssues?.([...props.issues], props.block.repo, props.block.status, props.block.tag, props.block.limit) ?? [],
-  );
+  const matched = computed((): readonly Issue[] => {
+    const repo = props.block.repo?.trim() ?? "";
+    const tag = props.block.tag?.trim() ?? "";
+    const status = props.block.status;
+    const cap = props.block.limit !== undefined && props.block.limit > 0 ? props.block.limit : 10;
+    const out: Issue[] = [];
+    for (const item of props.issues) {
+      if (status !== undefined ? item.status !== status : isClosedIssueStatus(item.status)) continue;
+      if (repo !== "" && item.repo !== repo) continue;
+      if (tag !== "" && !(item.tags ?? []).includes(tag)) continue;
+      out.push(item);
+      if (out.length >= cap) break;
+    }
+    return out;
+  });
 
   return (
     <BlockFrame

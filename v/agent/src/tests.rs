@@ -851,7 +851,7 @@ mod kit_tests {
     use serde_json::json;
 
     use super::*;
-    use crate::extensions::memory::{MemoryPort, Remember, RewriteMemory};
+    use crate::extensions::memory::{MemoryError, MemoryPort, Remember, RewriteMemory};
     use crate::resources::skills::{front_matter, read_skill, scan_skills, skill_body, skill_index};
 
     #[derive(Default)]
@@ -862,7 +862,7 @@ mod kit_tests {
             self.0.lock().trim().to_owned()
         }
 
-        fn remember<'a>(&'a self, note: &'a str) -> v_oar::BoxFuture<'a, std::result::Result<(), String>> {
+        fn remember<'a>(&'a self, note: &'a str) -> v_oar::BoxFuture<'a, std::result::Result<(), MemoryError>> {
             Box::pin(async move {
                 let line = format!("- {}", note.split_whitespace().collect::<Vec<_>>().join(" "));
                 let mut body = self.0.lock();
@@ -874,7 +874,7 @@ mod kit_tests {
             })
         }
 
-        fn rewrite<'a>(&'a self, content: &'a str) -> v_oar::BoxFuture<'a, std::result::Result<usize, String>> {
+        fn rewrite<'a>(&'a self, content: &'a str) -> v_oar::BoxFuture<'a, std::result::Result<usize, MemoryError>> {
             Box::pin(async move {
                 let trimmed = content.trim();
                 *self.0.lock() = trimmed.to_owned();
@@ -907,7 +907,7 @@ mod kit_tests {
         assert_eq!(skills[0].description, "from a");
         assert_eq!(skill_index(&skills, 160), "- deploy：from a\n- Lint：checks");
         assert!(read_skill(&skills, "deploy").unwrap().ends_with("\n\nA"));
-        assert!(read_skill(&skills, "nope").unwrap_err().contains("有：deploy、Lint"));
+        assert!(read_skill(&skills, "nope").unwrap_err().to_string().contains("有：deploy、Lint"));
     }
 
     #[tokio::test]

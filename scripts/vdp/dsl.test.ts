@@ -264,6 +264,7 @@ describe("vdp TS embedded DSL", () => {
       "library",
       "dashboard",
       "settings",
+      "video",
       "agent-play",
       "leaks",
       "perf-baseline",

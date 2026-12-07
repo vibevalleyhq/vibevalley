@@ -10,7 +10,7 @@ use vibevalley_protocol::{
 
 use crate::acceptance::{ACC_COL_KIND, ACC_COL_MEDIA, ACC_COL_RESULT, ACC_COL_SEVERITY, ACC_COL_STANDARD, ACC_COL_TO_ISSUE, AcceptanceRowKind};
 use crate::annotation::{collect_doc_annotations, mutate_doc_annotation_by_id};
-use crate::base::{BaseDocument, cell_as_text, text_cell};
+use crate::base::{BaseDocument, BaseError, cell_as_text, text_cell};
 use crate::doc::DocDocument;
 
 /// The columns of the UI review acceptance table that `MediaAnnotation`s sync with.
@@ -283,14 +283,14 @@ pub fn reconcile_review_checklist(
     direction: ReviewSyncDirection,
     now: i64,
     mut make_row_id: impl FnMut() -> String,
-) -> Result<ReviewReconcileOutcome, String> {
+) -> Result<ReviewReconcileOutcome, BaseError> {
     let sheet = match sheet_id {
         Some(sid) => base_doc
             .sheets
             .iter_mut()
             .find(|s| s.id == sid)
-            .ok_or_else(|| format!("sheet {sid} not found"))?,
-        None => base_doc.sheets.first_mut().ok_or_else(|| "base has no sheets".to_owned())?,
+            .ok_or_else(|| BaseError::SheetNotFound { sheet_id: sid.to_owned() })?,
+        None => base_doc.sheets.first_mut().ok_or(BaseError::NoSheets)?,
     };
     let effective_sheet_id = sheet.id.clone();
     let entries = collect_doc_annotations(&doc.blocks);

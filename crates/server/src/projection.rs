@@ -9,11 +9,11 @@ use vibevalley_core::projection::{
     CollabInput, OpsInput, prepare_shared_context, project_board_shared, project_collab, project_farm_shared, project_inbox_shared, project_ops,
     project_sessions_shared,
 };
-use vibevalley_protocol::{ApiError, Chat as ProtocolChat, FarmFrame, SliceKind};
+use vibevalley_protocol::{ApiError, Chat as ProtocolChat, SliceKind};
 
 use crate::channel::Chat;
 use crate::context::feed::{ProjectedSlice, TypedBatchOutcome};
-use crate::context::{Context, encode_slice};
+use crate::context::{Context, SliceFeed, encode_slice};
 use crate::cron::Scheduler as CronScheduler;
 use crate::game::Game;
 use crate::issue::Board;
@@ -33,33 +33,37 @@ pub(crate) struct SliceSources {
     pub repo: Arc<Repo>,
 }
 
-fn encode_projected<T: serde::Serialize>(slice: &T, wrap: impl FnOnce() -> ProjectedSlice) -> Result<(FeedPublish, Option<ProjectedSlice>), String> {
+#[derive(Debug, Clone, thiserror::Error)]
+#[error("{0}")]
+pub(crate) struct ProjectionError(String);
+
+fn encode_projected<T: serde::Serialize>(
+    feed: &SliceFeed,
+    slice: &T,
+    wrap: impl FnOnce() -> ProjectedSlice,
+) -> Result<(FeedPublish, Option<ProjectedSlice>), ProjectionError> {
     match encode_slice(slice) {
-        Ok(json) => Ok((FeedPublish::Payload(json), Some(wrap()))),
-        Err(e) => Err(e.message),
+        Ok(json) => {
+            let projected = wrap();
+            feed.record_typed_value(json.clone(), projected.clone());
+            Ok((FeedPublish::Payload(json), Some(projected)))
+        }
+        Err(e) => Err(ProjectionError(e.message)),
     }
 }
 
 /// Projects a batch of dirty slices sharing a single `(raw_issues, raw_sessions)` DB read,
 /// a single `derive_issues` pass across `Board`, `Sessions`, `Inbox`, and `Farm`, and a
 /// single batched `(channels, user_mentions)` lookup shared across `Board`, `Collab`, and `Inbox`.
-pub(crate) async fn project_slices_batch_typed(sources: &SliceSources, batch: &[(SliceKind, i64)], can_defer: bool) -> Vec<TypedBatchOutcome<String>> {
+pub(crate) async fn project_slices_batch_typed(sources: &SliceSources, batch: &[(SliceKind, i64)], can_defer: bool) -> Vec<TypedBatchOutcome<ProjectionError>> {
     if batch.is_empty() {
         return Vec::new();
     }
-    let err = |e: ApiError| e.message;
-    let dberr = |e: DbError| e.to_string();
+    let err = |e: ApiError| ProjectionError(e.message);
+    let dberr = |e: DbError| ProjectionError(e.to_string());
 
     let needs_farm = batch.iter().any(|(k, _)| *k == SliceKind::Farm);
-    let mut pre_drained_effects = if needs_farm && can_defer {
-        sources.ctx.live.to_core_snapshot(true).effects
-    } else {
-        Vec::new()
-    };
-    let defer_farm = needs_farm && can_defer && !pre_drained_effects.is_empty();
-    if defer_farm {
-        sources.ctx.live.push_farm_effects(std::mem::take(&mut pre_drained_effects));
-    }
+    let defer_farm = needs_farm && can_defer && sources.ctx.live.has_pending_farm_effects();
 
     let needs_core_snapshot = batch.iter().any(|(k, _)| match k {
         SliceKind::Board | SliceKind::Sessions | SliceKind::Inbox => true,
@@ -68,6 +72,7 @@ pub(crate) async fn project_slices_batch_typed(sources: &SliceSources, batch: &[
     });
     let needs_channels = batch.iter().any(|(k, _)| matches!(k, SliceKind::Board | SliceKind::Collab));
     let needs_mentions = batch.iter().any(|(k, _)| matches!(k, SliceKind::Collab | SliceKind::Inbox));
+    let needs_crons = batch.iter().any(|(k, _)| matches!(k, SliceKind::Inbox | SliceKind::Ops));
     let project_farm_now = needs_farm && !defer_farm;
 
     let core_fut = async {
@@ -86,16 +91,12 @@ pub(crate) async fn project_slices_batch_typed(sources: &SliceSources, batch: &[
                 }
                 let mut live = sources.ctx.live.to_core_snapshot(project_farm_now);
                 if project_farm_now {
-                    if !pre_drained_effects.is_empty() {
-                        pre_drained_effects.extend(live.effects);
-                        live.effects = pre_drained_effects;
-                    }
                     live.plays = sources.game.plays_snapshot();
                 }
                 let shared = prepare_shared_context(&raw_issues, &raw_sessions, &live);
                 Ok(Some((raw_issues, live, shared)))
             }
-            Err(e) => Err(e.to_string()),
+            Err(e) => Err(ProjectionError(e.to_string())),
         }
     };
 
@@ -105,11 +106,18 @@ pub(crate) async fn project_slices_batch_typed(sources: &SliceSources, batch: &[
         }
         match sources.channel.projection_chat_bundle(needs_channels, needs_mentions).await {
             Ok(bundle) => Ok(bundle),
-            Err(e) => Err(e.message),
+            Err(e) => Err(ProjectionError(e.message)),
         }
     };
 
-    let (shared_bundle, chat_bundle) = tokio::join!(core_fut, chat_fut);
+    let crons_fut = async {
+        if !needs_crons {
+            return Vec::new();
+        }
+        sources.cron.list().await.unwrap_or_default()
+    };
+
+    let (shared_bundle, chat_bundle, shared_crons) = tokio::join!(core_fut, chat_fut, crons_fut);
 
     let mut out = Vec::with_capacity(batch.len());
     for &(kind, seq) in batch {
@@ -124,7 +132,9 @@ pub(crate) async fn project_slices_batch_typed(sources: &SliceSources, batch: &[
                         Some(sources.ctx.clock.now_ms()),
                         seq,
                     ));
-                    encode_projected(slice.as_ref(), || ProjectedSlice::Board(Arc::clone(&slice)))
+                    encode_projected(sources.ctx.feed.feed(SliceKind::Board), slice.as_ref(), || {
+                        ProjectedSlice::Board(Arc::clone(&slice))
+                    })
                 }
                 (Err(e), _) | (_, Err(e)) => Err(e.clone()),
                 (Ok(None), Ok(_)) => unreachable!("core snapshot always loaded for Board"),
@@ -147,7 +157,9 @@ pub(crate) async fn project_slices_batch_typed(sources: &SliceSources, batch: &[
                                 sources.ctx.live.machines_snapshot(),
                                 seq,
                             ));
-                            encode_projected(slice.as_ref(), || ProjectedSlice::Sessions(Arc::clone(&slice)))
+                            encode_projected(sources.ctx.feed.feed(SliceKind::Sessions), slice.as_ref(), || {
+                                ProjectedSlice::Sessions(Arc::clone(&slice))
+                            })
                         }
                         Err(e) => Err(dberr(e)),
                     }
@@ -165,24 +177,27 @@ pub(crate) async fn project_slices_batch_typed(sources: &SliceSources, batch: &[
                         connectors: sources.ctx.live.connectors_snapshot(),
                     };
                     let slice = Arc::new(project_collab(&input, seq));
-                    encode_projected(slice.as_ref(), || ProjectedSlice::Collab(Arc::clone(&slice)))
+                    encode_projected(sources.ctx.feed.feed(SliceKind::Collab), slice.as_ref(), || {
+                        ProjectedSlice::Collab(Arc::clone(&slice))
+                    })
                 }
                 Err(e) => Err(e.clone()),
             },
             SliceKind::Inbox => match (&shared_bundle, &chat_bundle) {
                 (Ok(Some((_, _, shared))), Ok(chat)) => {
-                    let crons = sources.cron.list().await.unwrap_or_default();
                     let (call, call_reason) = sources.ctx.live.call_snapshot();
                     let slice = Arc::new(project_inbox_shared(
                         shared,
-                        &crons,
+                        &shared_crons,
                         chat.user_mentions.as_deref().unwrap_or(&[]),
                         &sources.ctx.live.runtime_inbox_snapshot(),
                         call,
                         call_reason,
                         seq,
                     ));
-                    encode_projected(slice.as_ref(), || ProjectedSlice::Inbox(Arc::clone(&slice)))
+                    encode_projected(sources.ctx.feed.feed(SliceKind::Inbox), slice.as_ref(), || {
+                        ProjectedSlice::Inbox(Arc::clone(&slice))
+                    })
                 }
                 (Err(e), _) | (_, Err(e)) => Err(e.clone()),
                 (Ok(None), Ok(_)) => unreachable!("core snapshot always loaded for Inbox"),
@@ -190,11 +205,13 @@ pub(crate) async fn project_slices_batch_typed(sources: &SliceSources, batch: &[
             SliceKind::Ops => match sources.note.media.list().await {
                 Ok(media) => {
                     let input = OpsInput {
-                        crons: sources.cron.list().await.unwrap_or_default(),
+                        crons: shared_crons.clone(),
                         media: Some(media),
                     };
                     let slice = Arc::new(project_ops(&input, seq));
-                    encode_projected(slice.as_ref(), || ProjectedSlice::Ops(Arc::clone(&slice)))
+                    encode_projected(sources.ctx.feed.feed(SliceKind::Ops), slice.as_ref(), || {
+                        ProjectedSlice::Ops(Arc::clone(&slice))
+                    })
                 }
                 Err(e) => Err(err(e)),
             },
@@ -209,23 +226,17 @@ pub(crate) async fn project_slices_batch_typed(sources: &SliceSources, batch: &[
                             let arc_frame = Arc::new(frame);
                             match encode_slice(arc_frame.as_ref()) {
                                 Ok(burst_json) => {
+                                    let farm_feed = sources.ctx.feed.feed(SliceKind::Farm);
+                                    farm_feed.record_typed_value(burst_json.clone(), ProjectedSlice::Farm(Arc::clone(&arc_frame)));
                                     if !has_effects {
-                                        sources.ctx.feed.feed(SliceKind::Farm).record_clean_farm(burst_json.clone(), burst_json.clone());
+                                        farm_feed.record_clean_farm(burst_json.clone(), burst_json.clone());
                                         Ok((FeedPublish::Payload(burst_json), Some(ProjectedSlice::Farm(arc_frame))))
                                     } else {
-                                        let clean = FarmFrame {
-                                            seq: arc_frame.seq,
-                                            view: arc_frame.view.clone(),
-                                            progress: arc_frame.progress.clone(),
-                                            effects: Vec::new(),
-                                        };
-                                        if let Ok(clean_json) = encode_slice(&clean) {
-                                            sources.ctx.feed.feed(SliceKind::Farm).record_clean_farm(burst_json.clone(), clean_json);
-                                        }
+                                        farm_feed.record_clean_farm_lazy(burst_json.clone(), Arc::clone(&arc_frame));
                                         Ok((FeedPublish::Force(burst_json), Some(ProjectedSlice::Farm(arc_frame))))
                                     }
                                 }
-                                Err(e) => Err(e.message),
+                                Err(e) => Err(ProjectionError(e.message)),
                             }
                         }
                         Ok(None) => unreachable!("core snapshot always loaded for Farm"),

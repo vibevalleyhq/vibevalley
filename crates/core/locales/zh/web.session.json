@@ -105,6 +105,25 @@
       "error": "出错",
       "status": "状态",
       "turn": "轮次"
+    },
+    "scale": {
+      "duration": "耗时",
+      "turns": "轮次",
+      "calls": "步序"
+    },
+    "inspector": {
+      "summary": "摘要",
+      "payload": "入参",
+      "result": "结果",
+      "status": "状态",
+      "timing": "耗时",
+      "tool": "工具",
+      "tokens": "用量",
+      "step": "第 {seq} 步",
+      "close": "收起详情",
+      "empty": "无内容",
+      "prev": "上一步",
+      "next": "下一步"
     }
   },
   "hub": {
@@ -131,7 +150,6 @@
     "openIssue": "看工单",
     "openProfile": "看角色",
     "orchestratorRole": "主助手",
-    "sectionActive": "进行中",
     "sectionOrchestrators": "常驻主助手",
     "sectionRecent": "最近运行",
     "showOlder": "展开更早 {n} 条",
