@@ -20,8 +20,8 @@ pub struct BridgeHub(
 
 impl gpui::Global for BridgeHub {}
 
-pub use crate::env::{StartupFailure, StartupFailureKind, server_home};
-pub use crate::host_types::Replier;
+pub use crate::platform::env::{StartupFailure, StartupFailureKind, server_home};
+pub use crate::platform::host::types::Replier;
 
 pub struct ServerStartup(pub tokio::sync::watch::Receiver<Option<Result<(), StartupFailure>>>);
 impl gpui::Global for ServerStartup {}
@@ -175,14 +175,14 @@ impl BridgeHub {
         let boot_started = Instant::now();
         let (ready, startup) = tokio::sync::watch::channel(None);
         cx.set_global(ServerStartup(startup));
-        cx.set_global(crate::serving::RunningServer::new());
+        cx.set_global(crate::hosted::serving::RunningServer::new());
         let host_debug = ShellDebugHandle::new();
         cx.set_global(host_debug.clone());
         let host_debug_for_boot = host_debug.clone();
-        let (running_tx, running_rx) = tokio::sync::oneshot::channel::<crate::serving::Running>();
+        let (running_tx, running_rx) = tokio::sync::oneshot::channel::<crate::hosted::serving::Running>();
         cx.spawn(async move |cx| {
             if let Ok(running) = running_rx.await {
-                let close_now = cx.update(|cx| cx.global_mut::<crate::serving::RunningServer>().install(running));
+                let close_now = cx.update(|cx| cx.global_mut::<crate::hosted::serving::RunningServer>().install(running));
                 if let Some(running) = close_now {
                     v_core::rt::current_or_global_handle().spawn(async move { running.shutdown().await });
                 }
@@ -241,7 +241,7 @@ impl BridgeHub {
                     Arc::new(late::LateServer::spawn(async move {
                         let home = server_home();
                         tracing::info!(home = %home.display(), "starting embedded VibeValley server");
-                        let mut config: vibevalley_server::Config = crate::serving::config(&home, crate::serving::work_root());
+                        let mut config: vibevalley_server::Config = crate::hosted::serving::config(&home, crate::hosted::serving::work_root());
                         config.host_debug = Some(Arc::new(host_debug_for_boot.clone()));
                         match vibevalley_server::create_app(config).await {
                             Ok(app) => {
@@ -279,10 +279,10 @@ impl BridgeHub {
                                     }
                                 };
                                 let wake_task = app.ctx().task.clone();
-                                let wake_observer = crate::host::observe_system_wake(move || {
+                                let wake_observer = crate::platform::host::observe_system_wake(move || {
                                     wake_task.notify_wake();
                                 });
-                                let running = crate::serving::Running::new(app, listener, announced, Some(wake_observer));
+                                let running = crate::hosted::serving::Running::new(app, listener, announced, Some(wake_observer));
                                 if let Err(running) = running_tx.send(running) {
                                     running.shutdown().await;
                                 }

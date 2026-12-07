@@ -1,6 +1,7 @@
 import { t } from "@vibevalley/i18n";
 import type { CalloutTone, DocBlock, DocKpiItem } from "@vibevalley/protocol";
 import { issueId, noteId } from "@vibevalley/protocol/schema";
+import type { ThemeTone } from "@vibevalley/ui/components";
 
 import type { IconName } from "../../../../design/icons";
 import { matches } from "../../../../infra/base/search";
@@ -882,11 +883,11 @@ interface CalloutVisual {
   readonly tone: CalloutTone;
   readonly label: string;
   readonly icon: IconName;
-  readonly iconTone: string;
+  readonly iconTone: ThemeTone;
   /** The 3px rule on the callout's left edge. */
   readonly barClass: string;
   /** The theme color tinting the callout's ground, and how much of it; none leaves the page showing. */
-  readonly tint?: { readonly token: string; readonly part: number } | undefined;
+  readonly tint?: { readonly token: ThemeTone; readonly part: number } | undefined;
 }
 
 // Water is reserved for "in progress" (docs/design/01-philosophy-and-tokens.md), so plain information stays neutral.

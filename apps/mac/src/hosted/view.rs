@@ -71,23 +71,40 @@ impl HostedView {
     }
 
     /// Starts a [`HostedView::deferred`] view's engine; its `Ready` event follows once the script ran.
+    /// Bundle disk I/O and capability canonicalization run on a background thread so the GPUI main
+    /// thread never stalls reading multi-MB `.nshc` bytecode.
     pub fn start(&mut self, cx: &mut Context<Self>) {
         if self.started {
             return;
         }
         self.started = true;
-        super::perf::hosted_view_started();
-        let motion = cx.try_global::<crate::theme::Ui>().map(|ui| ui.settings.effective_motion()).unwrap_or_default();
+        crate::platform::perf::hosted_view_started();
+        let motion = cx
+            .try_global::<crate::platform::theme::Ui>()
+            .map(|ui| ui.settings.effective_motion())
+            .unwrap_or_default();
         let view = self.view.clone();
-        self.app.update(cx, |app, cx| {
+        self.app.update(cx, |app, _cx| {
             // The launch params were taken at construction; the locale and motion may have changed since.
             let host = app.host();
             let mut params = host.params();
             params.insert("locale".into(), json!(vibevalley_core::i18n::locale()));
             params.insert("motion".into(), json!(motion.as_str()));
             host.set_params(params);
-            load(app, &view, cx);
         });
+        #[cfg(feature = "nsh-dev")]
+        if let Some(url) = vibevalley_env::env::var("VIBEVALLEY_UI_DEV") {
+            self.app.update(cx, |app, cx| app.connect_dev_server(url, cx));
+            return;
+        }
+        let app_weak = self.app.downgrade();
+        cx.spawn(async move |_, cx| {
+            let bundle = cx.background_executor().spawn(async move { bundle_for(&view) }).await;
+            let _ = app_weak.update(cx, |app, _| {
+                app.load(NshApp::Js(bundle));
+            });
+        })
+        .detach();
     }
 
     pub fn is_started(&self) -> bool {
@@ -98,10 +115,10 @@ impl HostedView {
         ensure_ui_sets();
         let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel::<EngineMessage>();
         let (err_tx, mut err_rx) = tokio::sync::mpsc::unbounded_channel::<String>();
-        let trace_perf = super::perf::trace_enabled() && super::bundle::is_workbench_view(view);
+        let trace_perf = crate::platform::perf::trace_enabled() && super::bundle::is_workbench_view(view);
         let options = AppOptions {
             appearance: Appearance::System,
-            data_dir: Some(crate::host::Storage::configured().views),
+            data_dir: Some(crate::platform::host::Storage::configured().views),
             inline_root: true,
             transparent: true,
             trace: trace_perf,
@@ -117,8 +134,11 @@ impl HostedView {
         let mut client = None;
         let applied = Arc::new(v_core::sync::Mutex::new(HashMap::new()));
         let applied_for_engine = applied.clone();
-        let ui_font_size = cx.try_global::<crate::theme::Ui>().map(|ui| ui.settings.ui_font_size).unwrap_or(13.0);
-        let motion = cx.try_global::<crate::theme::Ui>().map(|ui| ui.settings.effective_motion()).unwrap_or_default();
+        let ui_font_size = cx.try_global::<crate::platform::theme::Ui>().map(|ui| ui.settings.ui_font_size).unwrap_or(13.0);
+        let motion = cx
+            .try_global::<crate::platform::theme::Ui>()
+            .map(|ui| ui.settings.effective_motion())
+            .unwrap_or_default();
         let app = cx.new(|cx| {
             let app = AppView::new(options, window, cx);
             app.set_appearance(if dark { Appearance::Dark } else { Appearance::Light }, cx);
@@ -132,12 +152,18 @@ impl HostedView {
             params.entry("locale").or_insert_with(|| json!(vibevalley_core::i18n::locale()));
             params.entry("motion").or_insert_with(|| json!(motion.as_str()));
             params.entry("connectionMode").or_insert_with(|| json!(active_connection.as_str()));
-            params.entry("randomSeed").or_insert_with(|| json!(crate::host::random_seed_hex()));
-            if crate::vdp_bus::vdp_enabled() || crate::env::devtools_enabled() {
+            params.entry("randomSeed").or_insert_with(|| json!(crate::platform::host::random_seed_hex()));
+            if crate::platform::vdp_bus::vdp_enabled() || crate::platform::env::devtools_enabled() {
                 params.entry("vdpEnabled").or_insert_with(|| json!(true));
             }
-            let assets_dir = crate::assets::assets_dir();
-            let has_assets_dir = assets_dir.is_dir();
+            static ASSETS_DIR: std::sync::OnceLock<(std::path::PathBuf, bool)> = std::sync::OnceLock::new();
+            let (assets_dir, has_assets_dir) = ASSETS_DIR.get_or_init(|| {
+                let dir = crate::platform::assets::assets_dir();
+                let exists = dir.is_dir();
+                (dir, exists)
+            });
+            let assets_dir = assets_dir.clone();
+            let has_assets_dir = *has_assets_dir;
             if has_assets_dir {
                 params.insert("assetsDir".into(), json!(assets_dir));
             }
@@ -153,12 +179,12 @@ impl HostedView {
                 let v = call.data();
                 match v.get("type").and_then(Value::as_str) {
                     Some("vdp_ui_res") => {
-                        crate::vdp_bus::resolve_ui_response(v);
+                        crate::platform::vdp_bus::resolve_ui_response(v);
                         return;
                     }
                     Some("vdp_ui_log" | "ui_log") => {
-                        if let Ok(msg) = <crate::vdp_bus::UiLogMessage as serde::Deserialize>::deserialize(v) {
-                            crate::vdp_bus::record_ui_console(&vdp_view_name, msg);
+                        if let Ok(msg) = <crate::platform::vdp_bus::UiLogMessage as serde::Deserialize>::deserialize(v) {
+                            crate::platform::vdp_bus::record_ui_console(&vdp_view_name, msg);
                         }
                         return;
                     }
@@ -169,9 +195,9 @@ impl HostedView {
                     && op.starts_with("host.")
                 {
                     let id = v["id"].as_str().unwrap_or_default();
-                    let send_reply = |env: &vibevalley_server::gateway::bridge::Envelope| {
+                    let send_reply = |env: vibevalley_server::gateway::bridge::Envelope| {
                         if !id.is_empty() {
-                            let _ = reply_host.send(format!("reply:{id}"), serde_json::to_value(env).unwrap_or(Value::Null));
+                            let _ = reply_host.send(format!("reply:{id}"), env.into_value());
                         }
                     };
                     if [host_ops::ConnectionState::NAME, host_ops::ConnectionSave::NAME, host_ops::ConnectionReset::NAME].contains(&op) {
@@ -185,13 +211,13 @@ impl HostedView {
                             );
                             v_core::rt::current_or_global_handle().spawn(async move {
                                 let env = handle_desktop_connection_op(&op_name, payload, &server_home(), &active).await;
-                                let _ = reply_host.send(format!("reply:{reply_id}"), serde_json::to_value(env).unwrap_or(Value::Null));
+                                let _ = reply_host.send(format!("reply:{reply_id}"), env.into_value());
                             });
                         }
                         return;
                     }
-                    match crate::host::decode_host_op(op, v["payload"].clone()) {
-                        Err(env) => send_reply(&env),
+                    match crate::platform::host::decode_host_op(op, v["payload"].clone()) {
+                        Err(env) => send_reply(*env),
                         Ok(vibevalley_protocol::HostOp::AssetsDir) => {
                             let env = if has_assets_dir {
                                 vibevalley_server::gateway::bridge::Envelope::answer::<host_ops::AssetsDir>(vibevalley_protocol::HostAssetsDir {
@@ -203,11 +229,11 @@ impl HostedView {
                                     "the assets directory is not installed",
                                 )
                             };
-                            send_reply(&env);
+                            send_reply(env);
                         }
                         Ok(host_op) => {
-                            if let Some(env) = crate::host::handle_stateless_op(&host_op) {
-                                send_reply(&env);
+                            if let Some(env) = crate::platform::host::handle_stateless_op(&host_op) {
+                                send_reply(env);
                             } else if !id.is_empty() {
                                 let _ = tx.send(EngineMessage::HostCall {
                                     id: id.to_string(),
@@ -245,15 +271,40 @@ impl HostedView {
             let label = name.clone();
             app.on_error(move |message| {
                 tracing::warn!(view = %label, message = %message, "hosted view error");
-                crate::vdp_bus::emit_ui_error(&label, message);
+                crate::platform::vdp_bus::emit_ui_error(&label, message);
                 let _ = err_tx.send(message.to_string());
             });
-            if start {
-                super::perf::hosted_view_started();
-                load(&app, &name, cx);
-            }
             app
         });
+        if start {
+            crate::platform::perf::hosted_view_started();
+            #[cfg(feature = "nsh-dev")]
+            if let Some(url) = vibevalley_env::env::var("VIBEVALLEY_UI_DEV") {
+                app.update(cx, |app, cx| app.connect_dev_server(url, cx));
+            } else {
+                let view_name = view.to_string();
+                let app_weak = app.downgrade();
+                cx.spawn(async move |_, cx| {
+                    let bundle = cx.background_executor().spawn(async move { bundle_for(&view_name) }).await;
+                    let _ = app_weak.update(cx, |app, _| {
+                        app.load(NshApp::Js(bundle));
+                    });
+                })
+                .detach();
+            }
+            #[cfg(not(feature = "nsh-dev"))]
+            {
+                let view_name = view.to_string();
+                let app_weak = app.downgrade();
+                cx.spawn(async move |_, cx| {
+                    let bundle = cx.background_executor().spawn(async move { bundle_for(&view_name) }).await;
+                    let _ = app_weak.update(cx, |app, _| {
+                        app.load(NshApp::Js(bundle));
+                    });
+                })
+                .detach();
+            }
+        }
         cx.spawn(async move |this, cx| {
             while let Some(message) = rx.recv().await {
                 let alive = this.update(cx, |view, cx| view.on_message(message, cx));
@@ -300,18 +351,18 @@ impl HostedView {
                 Ok(Action::Ready) => {
                     self.ready = true;
                     if super::bundle::is_workbench_view(&self.view) {
-                        super::perf::mark_workbench_ready();
+                        crate::platform::perf::mark_workbench_ready();
                     }
                     self.outbox.reset();
                     self.applied.lock().clear();
-                    if crate::vdp_bus::is_vdp_log_active() {
+                    if crate::platform::vdp_bus::is_vdp_log_active() {
                         self.set_vdp_log_enabled(true, cx);
                     }
                     cx.emit(HostedEvent::Ready);
                 }
                 Ok(Action::Call { id, op, payload }) => {
                     let reply = Replier::new(self.app.read(cx).host(), id);
-                    match crate::host::decode_host_op(&op, payload) {
+                    match crate::platform::host::decode_host_op(&op, payload) {
                         Ok(host_op) => cx.emit(HostedEvent::HostCall { op: host_op, reply }),
                         Err(envelope) => reply.send(*envelope),
                     }
@@ -345,9 +396,9 @@ impl HostedView {
             if let Some(handle) = cx.try_global::<super::ShellDebugHandle>() {
                 handle.record_view_commit(&self.view, &route, commit_us);
             }
-            super::perf::attach_route_commit_ms(&route, commit_ms);
-            if crate::vdp_bus::vdp_enabled() && crate::vdp_bus::is_vdp_log_active() && commit_us >= super::LONG_TASK_US {
-                crate::vdp_bus::emit_log_entry(
+            crate::platform::perf::attach_route_commit_ms(&route, commit_ms);
+            if crate::platform::vdp_bus::vdp_enabled() && crate::platform::vdp_bus::is_vdp_log_active() && commit_us >= super::LONG_TASK_US {
+                crate::platform::vdp_bus::emit_log_entry(
                     vibevalley_protocol::VdpLogLevel::Warn,
                     "perf.view_commit",
                     format!("view={} route={} commit_ms={commit_ms:.1}", self.view, route),
@@ -362,13 +413,13 @@ impl HostedView {
         let is_workbench = super::bundle::is_workbench_view(&self.view);
         if self.has_content || !self.ready || self.applied.lock().is_empty() {
             if is_workbench {
-                super::perf::mark_workbench_commit(self.has_content);
+                crate::platform::perf::mark_workbench_commit(self.has_content);
             }
             return;
         }
         self.has_content = true;
         if is_workbench {
-            super::perf::mark_workbench_commit(true);
+            crate::platform::perf::mark_workbench_commit(true);
         }
         cx.emit(HostedEvent::ContentReady);
         cx.notify();
@@ -389,9 +440,9 @@ impl HostedView {
         self.app.read(cx).register_component(name, factory);
     }
 
-    /// Returns a clone of the underlying `nsh_engine::HostChannel` for subsystem RPC/event bridges.
-    pub fn host_channel(&self, cx: &App) -> nsh_engine::HostChannel {
-        self.app.read(cx).host()
+    /// Returns the underlying `nsh_platform_gpui::AppView` entity.
+    pub fn app_view(&self) -> &Entity<nsh_platform_gpui::AppView> {
+        &self.app
     }
 
     /// Sends event `E` to the view's script.
@@ -453,7 +504,7 @@ impl HostedView {
         self.send::<host_events::Locale>(&locale, cx);
     }
 
-    pub fn set_motion(&self, motion: crate::theme::MotionChoice, cx: &App) {
+    pub fn set_motion(&self, motion: crate::platform::theme::MotionChoice, cx: &App) {
         self.send::<host_events::Motion>(&motion, cx);
     }
 
@@ -510,22 +561,12 @@ pub(super) fn route_to_bridge(bridge: &vibevalley_server::gateway::bridge::Clien
     true
 }
 
-fn load(app: &AppView, view: &str, cx: &mut Context<AppView>) {
-    #[cfg(feature = "nsh-dev")]
-    if let Some(url) = vibevalley_env::env::var("VIBEVALLEY_UI_DEV") {
-        app.connect_dev_server(url, cx);
-        return;
-    }
-    let _ = cx;
-    app.load(NshApp::Js(bundle_for(view)));
-}
-
 impl EventEmitter<HostedEvent> for HostedView {}
 
 impl Drop for HostedView {
     fn drop(&mut self) {
         if self.started {
-            super::perf::hosted_view_stopped();
+            crate::platform::perf::hosted_view_stopped();
         }
     }
 }

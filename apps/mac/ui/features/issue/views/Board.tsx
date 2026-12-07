@@ -180,7 +180,8 @@ export function IssueBoard(props: BoardProps) {
                   onScroll={(e) => scrollOffsetX.set(e.offset.x)}
                   onLayout={(e) => {
                     const w = Math.floor(e.bounds.size.width);
-                    if (w > 0 && w !== untracked(scrollWidth)) scrollWidth.set(w);
+                    const prev = untracked(scrollWidth);
+                    if (w > 0 && (prev === undefined || Math.abs(w - prev) >= 8)) scrollWidth.set(w);
                   }}
                   class="min-h-0 min-w-0 w-full flex-1"
                   // The extra left point lines the first lane up with the toolbar without narrowing the measured width the lanes are sized by.

@@ -4663,7 +4663,12 @@ export const catalogs = {
     },
     "web.video": {
       title: "视频工作台",
-      gallery: { title: "Dolly 工程库", subtitle: "原生 Metal 实时渲染 · 支持 Dolly TSX 工程与本地视频目录", searchPlaceholder: "搜索工程名称或简介…" },
+      gallery: {
+        title: "Dolly 工程库",
+        subtitle: "原生 Metal 实时渲染 · 支持 Dolly TSX 工程与本地视频目录",
+        searchPlaceholder: "搜索工程名称或简介…",
+        loadMore: "显示更多（还有 {n} 个工程）",
+      },
       empty: {
         title: "新建或打开本地 Dolly 视频工程",
         body: "默认保存在工作区 videos 目录，以独立本地目录组织（dolly.json + scenes/*.js + assets/），纯 Rust 原生渲染，支持实时编辑与导出 MP4。",
@@ -9658,6 +9663,7 @@ export const catalogs = {
         title: "Dolly Studio Library",
         subtitle: "Native Metal live preview for Dolly TSX projects and local video directories",
         searchPlaceholder: "Filter projects or descriptions…",
+        loadMore: "Show more ({n} remaining)",
       },
       empty: {
         title: "Create or open a local Dolly video project",
@@ -14564,6 +14570,7 @@ export interface Messages {
   "web.video.empty.openFolder": undefined;
   "web.video.empty.recent": undefined;
   "web.video.empty.title": undefined;
+  "web.video.gallery.loadMore": { readonly n: string | number };
   "web.video.gallery.searchPlaceholder": undefined;
   "web.video.gallery.subtitle": undefined;
   "web.video.gallery.title": undefined;

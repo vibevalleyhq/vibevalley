@@ -10,6 +10,7 @@ v-core = { workspace = true }
 v-dolly = { workspace = true }
 v-telemetry = { workspace = true }
 v-gfx = { workspace = true }
+v-gpui = { workspace = true }
 v-term = { workspace = true }
 v-vfs = { workspace = true }
 v-net = { workspace = true }
@@ -26,7 +27,7 @@ v-whiteboard = { workspace = true }
 vibevalley-server = { workspace = true }
 v-diorama = { workspace = true }
 vibevalley-workspace = { workspace = true }
-gpui = { package = "gpui-fast", version = "0.1.20", default-features = false, features = ["font-kit"] }
+gpui = { workspace = true }
 gpui-platform = { package = "gpui-fast-platform", version = "0.1.20", default-features = false, features = ["font-kit"] }
 image = { workspace = true }
 indexmap = { workspace = true }
@@ -34,8 +35,8 @@ jiff = { workspace = true }
 mimalloc = { workspace = true }
 nsh-base = { workspace = true, features = ["rich-editor"] }
 nsh-core = { workspace = true }
-nsh-engine = { version = "0.8.1", default-features = false }
-nsh-platform-gpui = { version = "0.8.1", default-features = false, features = ["js", "webview", "editor", "rich-editor", "math", "svg"] }
+nsh-engine = { workspace = true }
+nsh-platform-gpui = { workspace = true }
 objc2 = "0.6.5"
 objc2-app-kit = { version = "0.3.2", default-features = false, features = [
   "std",
@@ -83,7 +84,7 @@ resvg = { workspace = true, features = ["text"] }
 semver = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
-smallvec = "1.16.6"
+smallvec = { workspace = true }
 unicode-segmentation = { workspace = true }
 unicode-width = { workspace = true }
 usvg = { workspace = true, features = ["default"] }

@@ -1,0 +1,16 @@
+[package]
+name = "v-pty"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "v framework OS PTY management: process spawning, backpressure I/O, graceful SIGINT/SIGHUP/SIGKILL teardown, shell history isolation, and scoped terminal hooks"
+
+[dependencies]
+libc = { workspace = true }
+serde = { workspace = true }
+thiserror = { workspace = true }
+tracing = { workspace = true }
+
+[dev-dependencies]
+serde_json = { workspace = true }
+tempfile = { workspace = true }

@@ -3,7 +3,7 @@ import { dirname, resolve } from "node:path";
 
 const root = resolve(import.meta.dirname, "../..");
 
-export const EXPECTED_ICON_COUNT = 98;
+export const EXPECTED_ICON_COUNT = 114;
 
 export type VectorLineCap = "butt" | "round" | "square";
 export type VectorLineJoin = "miter" | "round" | "bevel";
@@ -658,7 +658,7 @@ function readOptional(path: string): string | undefined {
 
 export function generateIconTargets(rootDir = root): IconTargetOutput[] {
   const rustPath = resolve(rootDir, "v/component/src/icon.rs");
-  const sharedIcons = resolve(rootDir, "packages/protocol/src/ui/index.ts");
+  const sharedIcons = resolve(rootDir, "packages/ui/src/components/icons.ts");
   const macIcons = resolve(rootDir, "apps/mac/ui/design/icons.ts");
   const entries = parseRustIcons(readFileSync(rustPath, "utf8"));
   if (entries.length !== EXPECTED_ICON_COUNT) {
@@ -666,7 +666,7 @@ export function generateIconTargets(rootDir = root): IconTargetOutput[] {
   }
   const rustNames = entries.map((e) => e.name);
   if (existsSync(sharedIcons)) {
-    assertIconNameParity(rustNames, parseTsIconNames(readFileSync(sharedIcons, "utf8")), "packages/protocol/src/ui/index.ts");
+    assertIconNameParity(rustNames, parseTsIconNames(readFileSync(sharedIcons, "utf8")), "packages/ui/src/components/icons.ts");
   } else {
     assertIconNameParity(rustNames, parseTsIconNames(readFileSync(macIcons, "utf8")), "apps/mac/ui/design/icons.ts");
   }

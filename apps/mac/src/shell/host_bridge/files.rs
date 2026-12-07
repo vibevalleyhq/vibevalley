@@ -7,8 +7,8 @@ use vibevalley_protocol::{
 };
 use vibevalley_server::gateway::bridge::{BizCode, Envelope, refusal};
 
-use crate::host::percent_decode;
 use crate::hosted::Replier;
+use crate::platform::host::percent_decode;
 
 use super::super::Shell;
 use super::reply_result;
@@ -19,7 +19,7 @@ impl Shell {
             return refusal(BizCode::InvalidInput, "reveal takes an absolute path");
         }
         let path = PathBuf::from(path);
-        Self::bg(cx, move || crate::host::reveal(&path), |_, _, _| {});
+        Self::bg(cx, move || crate::platform::host::reveal(&path), |_, _, _| {});
         Envelope::void()
     }
 
@@ -35,7 +35,7 @@ impl Shell {
         let window_handle = window.window_handle();
         cx.spawn(async move |this, cx| {
             let resolved = cx
-                .background_spawn(async move { crate::host::worktree_file(Path::new(&worktree), Path::new(&rel)).ok_or(rel) })
+                .background_spawn(async move { crate::platform::host::worktree_file(Path::new(&worktree), Path::new(&rel)).ok_or(rel) })
                 .await;
             match resolved {
                 Ok((root, file)) => apply_worktree_open(this, root, file, reply, window_handle, cx),
@@ -70,11 +70,11 @@ impl Shell {
     }
 
     pub(super) fn host_pick_file(&self, reply: Replier, cx: &mut Context<Self>) {
-        self.host_pick_path::<host_ops::PickFile, _, _>(true, false, |p| crate::host::file_info(&p), reply, cx);
+        self.host_pick_path::<host_ops::PickFile, _, _>(true, false, |p| crate::platform::host::file_info(&p), reply, cx);
     }
 
     pub(super) fn host_pick_folder(&self, reply: Replier, cx: &mut Context<Self>) {
-        self.host_pick_path::<host_ops::PickFolder, _, _>(false, true, |p| crate::host::folder_info(&p), reply, cx);
+        self.host_pick_path::<host_ops::PickFolder, _, _>(false, true, |p| crate::platform::host::folder_info(&p), reply, cx);
     }
 
     fn host_pick_path<O, R, F>(&self, files: bool, directories: bool, inspect: F, reply: Replier, cx: &mut Context<Self>)
@@ -119,7 +119,10 @@ impl Shell {
                 cx.prompt_for_new_path(&directory, name)
             });
             let result = match flatten_prompt_result(chosen.await) {
-                Ok(Some(target)) => cx.background_spawn(async move { crate::host::copy_file(&source, &target).map(|_| true) }).await,
+                Ok(Some(target)) => {
+                    cx.background_spawn(async move { crate::platform::host::copy_file(&source, &target).map(|_| true) })
+                        .await
+                }
                 Ok(None) => Ok(false),
                 Err(error) => Err(error),
             };
@@ -139,7 +142,7 @@ impl Shell {
         let path = PathBuf::from(path);
         Self::bg(
             cx,
-            move || crate::host::read_file(&path),
+            move || crate::platform::host::read_file(&path),
             move |_, result, _| reply_result::<host_ops::ReadFile>(reply, BizCode::InvalidInput, result),
         );
     }
@@ -220,7 +223,7 @@ fn open_existing_system_file(path: &Path) -> Result<(), ()> {
     if !path.exists() {
         return Err(());
     }
-    if let Err(e) = crate::host::open(path) {
+    if let Err(e) = crate::platform::host::open(path) {
         tracing::warn!(path = %path.display(), error = %e, "failed to open system file");
     }
     Ok(())

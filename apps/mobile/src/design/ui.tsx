@@ -2,7 +2,7 @@ import { cleanup, computed, openUrl, safeArea, Text, untracked, View, type JSX }
 import { Input, TextView, type TextViewClasses } from "nsh/base";
 
 import { t } from "@vibevalley/i18n";
-import { TACTILE_PRESS_CLASS } from "@vibevalley/protocol/ui";
+import { TACTILE_PRESS_CLASS, type TagTone, type ThemeTone } from "@vibevalley/ui";
 
 import type { IconName } from "../../design/icons";
 import { reportIgnored } from "../infra/logger";
@@ -22,8 +22,8 @@ export function useTimeout(): (fn: () => void, ms: number) => void {
   };
 }
 
+export type { TagTone };
 export type ButtonTone = "primary" | "plain" | "ok" | "danger" | "quiet";
-export type TagTone = "ok" | "bad" | "wait" | "info" | "neutral";
 
 export function SafeScreen(props: {
   readonly bottomInset?: boolean;
@@ -163,7 +163,7 @@ const buttonTextClass: Record<ButtonTone, string> = {
   quiet: "text-muted font-medium",
 };
 
-const buttonIconTone: Record<ButtonTone, string> = {
+const buttonIconTone: Record<ButtonTone, ThemeTone> = {
   primary: "page",
   plain: "ink",
   ok: "ok-ink",
@@ -211,7 +211,7 @@ export function PillButton(props: {
 
 const tagStyles: Record<
   TagTone,
-  { readonly bgClass: string; readonly bgStyle?: () => string; readonly textClass: string; readonly iconTone: string; readonly dotClass: string }
+  { readonly bgClass: string; readonly bgStyle?: () => string; readonly textClass: string; readonly iconTone: ThemeTone; readonly dotClass: string }
 > = {
   ok: { bgClass: "bg-ok-soft", textClass: "text-ok-ink", iconTone: "ok-ink", dotClass: "bg-leaf" },
   bad: { bgClass: "bg-bad-soft", textClass: "text-berry", iconTone: "berry", dotClass: "bg-berry" },

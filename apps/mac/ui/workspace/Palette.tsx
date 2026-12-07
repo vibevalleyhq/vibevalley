@@ -4,7 +4,7 @@ import { z } from "zod";
 
 import { t } from "@vibevalley/i18n";
 import type { HostPaletteFrame, HostPaletteItem, Note as NoteData, Session as SessionData } from "@vibevalley/protocol";
-import { isIconName } from "@vibevalley/protocol/ui";
+import { isIconName } from "@vibevalley/ui";
 
 import { Icon } from "../design/Icon";
 import type { IconName } from "../design/icons";

@@ -2,9 +2,31 @@
 
 由 `scripts/gen/primitives.ts` 从各地基文件夹的导出和它们文档注释的第一行写出，不手改；`vp run docs:verify` 查它是不是最新。写一个帮手之前先在这里找一找：已经有的就用，不再写一份。类型不列。
 
-## `packages/protocol/src/ui`
+## `packages/ui/src/components`
 
-桌面与移动端共用的纯界面辅助（媒体源解析、动效与色彩）
+桌面与移动端共用的 Tier 1 原子设计令牌、图标、色彩与动效
+
+| 名字 | 文件 | 说的是 |
+|---|---|---|
+| `mixHexColor` | `color.ts` | Tints a `#RRGGBB` or `#RRGGBBAA` hex color at `part` (0..1) over transparent (`rgba(...)`). |
+| `towardWhite` | `color.ts` | Moves a `#RRGGBB` color `part` (0..1) of the way toward pure white (`#ffffff`). |
+| `hexColor` | `color.ts` | Validates a `#RRGGBB` swatch, falling back to warm parchment (`#f1e8d8`). |
+| `initialOf` | `color.ts` | First uppercase character of a display name for avatar fallback badges. |
+| `ICON_NAMES` | `icons.ts` | Canonical vector icon names shared across desktop (`apps/mac/ui`) and mobile (`apps/mobile`); geometry lives in `v/component/src/icon.rs`. |
+| `isIconName` | `icons.ts` |  |
+| `resolveIconTone` | `icons.ts` | The theme color an icon without an explicit `color` paints with: explicit `tone`, semantic fallback (`DEFAULT_ICON_TONES`), or `"ink"`. |
+| `resolveIconColorHex` | `icons.ts` | Resolves an icon's hex color: explicit `color`, else the theme color of `resolveIconTone`. |
+| `formatLogArg` | `log.ts` | Formats an arbitrary console or error argument for structured UI logging across desktop and mobile. |
+| `MOTION_DURATIONS` | `motion.ts` |  |
+| `MOTION_ENTER_CLASSES` | `motion.ts` |  |
+| `TACTILE_PRESS_CLASS` | `motion.ts` | Shared tactile press transition class (always gated through `motionClass`). |
+| `SEMANTIC_TONES` | `tokens.ts` | Semantic design-system color tokens (light/dark adaptive, aligned with `design/tokens.json`). |
+| `PAPER_TONES` | `tokens.ts` | Fixed Papertrails palette tokens defined in `theme.json#cssVars.theme`. |
+| `isThemeTone` | `tokens.ts` |  |
+
+## `packages/ui/src/widgets`
+
+桌面与移动端共用的 Tier 2 交互原语（动作、意图与媒体源解析）
 
 | 名字 | 文件 | 说的是 |
 |---|---|---|
@@ -15,15 +37,6 @@
 | `createReactiveAction` | `action.ts` |  |
 | `createReactiveAction` | `action.ts` |  |
 | `createReactiveForm` | `action.ts` | Reactive form primitive combining `data()`, `dirty()`, `setField()`, `pending()`, `error()`, `run()`, and `reset()`. |
-| `formatLogArg` | `index.ts` | Formats an arbitrary console or error argument for structured UI logging across desktop and mobile. |
-| `MOTION_DURATIONS` | `index.ts` |  |
-| `MOTION_ENTER_CLASSES` | `index.ts` |  |
-| `TACTILE_PRESS_CLASS` | `index.ts` | Shared tactile press transition class (always gated through `motionClass`). |
-| `ICON_NAMES` | `index.ts` | Canonical vector icon names shared across desktop (`apps/mac/ui`) and mobile (`apps/mobile`); geometry lives in `v/component/src/icon.rs`. |
-| `isIconName` | `index.ts` |  |
-| `mixHexColor` | `index.ts` | Tints a `#RRGGBB` or `#RRGGBBAA` hex color at `part` (0..1) over transparent (`rgba(...)`). |
-| `resolveIconTone` | `index.ts` | The theme color an icon without an explicit `color` paints with: explicit `tone`, semantic fallback (`DEFAULT_ICON_TONES`), or `"ink"`. |
-| `resolveIconColorHex` | `index.ts` | Resolves an icon's hex color: explicit `color`, else the theme color of `resolveIconTone`. |
 | `intentFaultOf` | `intent.ts` | Extracts a structured `IntentFault` from an API refusal or unexpected client error. |
 | `bySeq` | `intent.ts` | A reply that carries the seq of the fold with its change (an issue moved): shown once the slice has caught up. |
 | `sendReplacing` | `intent.ts` | A setting the user changes again before the first change showed (a reaction off and on, a level picked twice). |
@@ -35,6 +48,48 @@
 | `normalizeNoteAssetPath` | `media.ts` | Normalizes a note-relative asset/structure path (e.g. `./asset/shot.png` or `vv://note/<id>/asset/shot.png` -> `asset/shot.png`). |
 | `noteFileContentToDataUri` | `media.ts` | Converts a `NoteFileContent` payload into a renderable `data:` URI when it contains image bytes or SVG markup. |
 | `resolveResourceUri` | `media.ts` | Resolves canonical `vv://attachment/<id>` and `vv://note/<id>/asset[s]/<path>` URIs alongside |
+
+## `packages/ui/src/agent`
+
+桌面与移动端共用的 Tier 3 Agent 头像、形象与轨迹语义模型
+
+| 名字 | 文件 | 说的是 |
+|---|---|---|
+| `ROLE_AVATARS` | `art.ts` |  |
+| `roleAvatarUrl` | `art.ts` |  |
+| `speciesPortraitUrl` | `art.ts` |  |
+| `orchestratorPortraitUrl` | `art.ts` |  |
+| `ownerPortraitUrl` | `art.ts` |  |
+| `engineLogoUrl` | `art.ts` |  |
+| `providerLogoUrl` | `art.ts` |  |
+| `connectorEmblemUrl` | `art.ts` |  |
+| `portraitRailDpr` | `avatar.ts` | Selects 1x/2x rail thumbnails for small avatars so lists skip decoding full-resolution masters. |
+| `defaultWorkerAvatar` | `avatar.ts` | Deterministic Papertrails role avatar for a worker that has not chosen one explicitly. |
+| `assignWorkerAvatars` | `avatar.ts` | Assigns distinct Papertrails avatars across a worker list by hashing each worker and probing round-robin on collisions. |
+| `withDefaultWorkerAvatar` | `avatar.ts` | Preserves an explicit avatar choice, otherwise fills a deterministic Papertrails role avatar. |
+| `speciesLabel` | `cast.ts` |  |
+| `outfitLabel` | `cast.ts` |  |
+| `swatches` | `cast.ts` |  |
+| `randomLook` | `cast.ts` |  |
+| `castOf` | `cast.ts` |  |
+| `stagePoses` | `cast.ts` |  |
+| `orchestratorLooks` | `cast.ts` |  |
+| `runtimeName` | `cast.ts` | The runtime list's display label for `runtime`, falling back to its id when unlisted. |
+| `stepFilters` | `trajectory.ts` |  |
+| `phaseTagTone` | `trajectory.ts` | Maps a live agent session phase to a strongly-typed semantic status tag tone. |
+| `trajectoryLaneNames` | `trajectory.ts` |  |
+| `stepFilterLabel` | `trajectory.ts` |  |
+| `isErrorStep` | `trajectory.ts` |  |
+| `isToolStep` | `trajectory.ts` |  |
+| `isMarkdownEvent` | `trajectory.ts` |  |
+| `matchesStepFilter` | `trajectory.ts` |  |
+| `stepKindOf` | `trajectory.ts` | Exhaustive strongly-typed semantic classification of one session trajectory event. |
+| `stepEventIcon` | `trajectory.ts` | Exhaustive strongly-typed icon for any session trajectory event (shared by desktop & mobile). |
+| `stepKindBadge` | `trajectory.ts` | Localized semantic badge label + strongly-typed `IconName` for one trajectory step. |
+| `stepToneOf` | `trajectory.ts` | Strongly-typed semantic color tone for one trajectory step. |
+| `stepTextOf` | `trajectory.ts` | Primary display text for one trajectory step, including formatted token usage summaries. |
+| `compactTokenBadge` | `trajectory.ts` | Compact `in/out` token count badge when a step carries non-zero token usage. |
+| `trajectoryStepHaystack` | `trajectory.ts` | Searchable lowercase haystack combining step label, body text, tool name, input, and output. |
 
 ## `apps/mac/ui/infra`
 

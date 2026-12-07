@@ -2,12 +2,14 @@ import { computed, Image, pixelRatio, Text, View } from "nsh";
 
 import { t } from "@vibevalley/i18n";
 import { type Agent, type AgentExecutionMode, DEFAULT_ORCHESTRATOR, type Look, type OrchestratorLook, type UserProfile } from "@vibevalley/protocol";
+import { portraitRailDpr } from "@vibevalley/ui/agent";
+import { hexColor, initialOf, towardWhite } from "@vibevalley/ui/components";
 
 import { orchestratorPortraitUrl, ownerPortraitUrl, ROLE_AVATARS, roleAvatarUrl, speciesPortraitUrl, useAssetsDir } from "../art";
 import { useDesignAttachmentUrl, useDesignHost } from "../host";
 import { tone } from "../tone";
-import { castOf, hexColor, orchestratorLooks } from "./cast";
-import { initialOf, RuntimeBadge } from "./RuntimeBadge";
+import { castOf, orchestratorLooks } from "./cast";
+import { RuntimeBadge } from "./RuntimeBadge";
 
 const orchestratorLookOf = (agents: readonly Agent[], id = DEFAULT_ORCHESTRATOR): OrchestratorLook =>
   agents.find((a) => a.id === id)?.look.orchestrator ?? "farmer";
@@ -37,16 +39,6 @@ export function AgentModeBadge(props: { mode?: AgentExecutionMode | undefined; c
   );
 }
 
-/** `hex` moved `part` of the way to white. */
-const toward = (hex: string, part: number) => {
-  const n = parseInt(hex.slice(1), 16);
-  const c = (v: number) =>
-    Math.round(v + (255 - v) * part)
-      .toString(16)
-      .padStart(2, "0");
-  return `#${c((n >> 16) & 255)}${c((n >> 8) & 255)}${c(n & 255)}`;
-};
-
 function Initial(props: { size: number; letter: string; ground: string; muted?: boolean | undefined }) {
   return (
     <View
@@ -72,9 +64,7 @@ function Portrait(props: { size: number; src: string; class?: string; ground?: s
   );
 }
 
-const RAIL_PORTRAIT_MAX_SIZE = 40;
-/** Selects 38×38 (1x) or 76×76 (2x) rail thumbnails for small avatars so lists skip decoding 256×256 masters. */
-const portraitRailDpr = (size: number, dpr = pixelRatio()): 1 | 2 | undefined => (size <= RAIL_PORTRAIT_MAX_SIZE ? (dpr >= 2 ? 2 : 1) : undefined);
+const railDpr = (size: number, dpr = pixelRatio()) => portraitRailDpr(size, dpr);
 
 /** A helper's portrait: its Papertrails role avatar if chosen, else its species portrait. */
 export function AgentFace(props: {
@@ -91,14 +81,14 @@ export function AgentFace(props: {
   const src = computed(() => {
     const dir = assetsDir();
     if (!dir) return undefined;
-    const dpr = portraitRailDpr(size());
+    const dpr = railDpr(size());
     const roleUrl = roleAvatarUrl(dir, props.look?.avatar, dpr);
     if (roleUrl) return roleUrl;
     const { species } = castOf(props.look, props.agentId);
     return speciesPortraitUrl(dir, species, dpr);
   });
   const name = computed(() => props.name ?? agents().find((a) => a.id === props.agentId)?.name ?? props.agentId);
-  const ground = () => (props.look?.hat ? toward(hexColor(props.look.hat), 0.6) : tone("avatar-leaf"));
+  const ground = () => (props.look?.hat ? towardWhite(hexColor(props.look.hat), 0.6) : tone("avatar-leaf"));
   return (
     <View class="shrink-0" style={{ width: size(), height: size() }}>
       <If when={src()} else={<Initial size={size()} letter={initialOf(name())} ground={ground()} muted={props.muted} />}>
@@ -117,7 +107,7 @@ export function OrchestratorFace(props: { size?: number; agent?: string | undefi
   const src = computed(() => {
     const dir = assetsDir();
     if (!dir) return undefined;
-    const dpr = portraitRailDpr(size());
+    const dpr = railDpr(size());
     const candidate =
       props.avatar ?? (props.look === undefined ? agents().find((a) => a.id === (props.agent ?? DEFAULT_ORCHESTRATOR))?.look.avatar : undefined);
     const roleUrl = roleAvatarUrl(dir, candidate, dpr);
@@ -166,7 +156,7 @@ export function UserAvatar(props: {
   const src = computed(() => {
     const custom = attachmentUrl();
     if (custom) return custom;
-    return resolvePresetAvatarUrl(assetsDir(), profile()?.avatarPreset, portraitRailDpr(size()));
+    return resolvePresetAvatarUrl(assetsDir(), profile()?.avatarPreset, railDpr(size()));
   });
   const shapeClass = () => (props.rounded === "full" ? "rounded-full" : "rounded-sm");
   return (

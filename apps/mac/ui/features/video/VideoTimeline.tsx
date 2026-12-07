@@ -95,7 +95,7 @@ export function VideoTimeline(props: VideoTimelineProps) {
                       testID={`video-track-scene-${sc().id}`}
                       onPress={() => props.onSelectScene(sc())}
                       class={`cursor-pointer flex-row items-center gap-1.5 rounded-md border px-2.5 py-1 ${
-                        active() ? "border-accent bg-ok-soft" : "border-line bg-surface hover:bg-hover"
+                        active() ? "border-accent bg-ok-soft" : "border-line bg-page hover:bg-hover"
                       }`}
                     >
                       <Icon name="play" size={11} tone={active() ? "accent" : "muted"} />

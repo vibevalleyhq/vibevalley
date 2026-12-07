@@ -6,8 +6,8 @@ use gpui::{
 };
 use vibevalley_workspace::{Group, GroupId, PaneKind, ProjectId, TabId};
 
-use crate::icon::{TOOLTIP_SHOW_DELAY, gpui_icon, gpui_tooltip};
-use crate::theme::Palette;
+use crate::platform::theme::Palette;
+use v_gpui::kit::{TOOLTIP_SHOW_DELAY, gpui_icon, gpui_tooltip};
 
 use super::Shell;
 use super::pane_layout::{icon_toggle_btn, tab_kind_icon, tab_title, transparent};
@@ -106,7 +106,7 @@ pub(super) fn render_tab_context_menu(
                     .child("Reveal in Finder")
                     .on_click(cx.listener(move |shell, _, _, cx| {
                         shell.workspace.tab_context_menu = None;
-                        let _ = crate::host::reveal(&reveal_path);
+                        let _ = crate::platform::host::reveal(&reveal_path);
                         cx.notify();
                     })),
             );
@@ -405,8 +405,8 @@ pub(super) fn render_terminal_hooks_slot(
     };
     let active_tab_id = active_tab.id;
     let model = shell.terminal_hook_menu_model(pid, active_tab, cx)?;
-    let badge_label = crate::terminal::hook_badge_label(&model.status);
-    let badge_tooltip = crate::terminal::hook_badge_tooltip(&model.status);
+    let badge_label = v_gpui::terminal::hook_badge_label(&model.status);
+    let badge_tooltip = v_gpui::terminal::hook_badge_tooltip(&model.status);
     let hooks_open = shell.workspace.terminal_hooks_menu_group == Some(group_id);
     let pending = model.status.pending_restart;
     let mut trigger = div()
@@ -601,7 +601,7 @@ fn render_terminal_hooks_popover(
     }
 
     let summary = if has_active {
-        let names = crate::terminal::hook_names_csv(&model.status.active_hooks);
+        let names = v_gpui::terminal::hook_names_csv(&model.status.active_hooks);
         vibevalley_core::i18n::t("desktop.terminal.hooks.activeSummary", &[("hooks", names.into())])
     } else {
         vibevalley_core::i18n::t("desktop.terminal.hooks.disabledSummary", &[])
@@ -677,22 +677,7 @@ fn popover_panel(id: impl Into<gpui::ElementId>, width: f32, pad: f32, gap: f32,
 }
 
 fn menu_row(id: impl Into<gpui::ElementId>, colors: &Palette) -> Stateful<Div> {
-    let hover_bg = colors.hover;
-    div()
-        .id(id)
-        .h(px(28.0))
-        .px(px(8.0))
-        .rounded(px(6.0))
-        .flex()
-        .flex_row()
-        .items_center()
-        .justify_between()
-        .gap(px(8.0))
-        .text_size(px(12.5))
-        .text_color(colors.text)
-        .cursor_pointer()
-        .hover(move |s| s.bg(hover_bg))
-        .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+    v_gpui::kit::menu_row(id, colors).justify_between().gap(px(8.0))
 }
 
 fn anchored_popover(anchor: gpui::Anchor, panel: Stateful<Div>) -> AnyElement {

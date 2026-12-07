@@ -11,7 +11,7 @@ use vibevalley_protocol::{
 use vibevalley_server::gateway::bridge::BizCode;
 
 use crate::hosted::Replier;
-use crate::video_export::{VideoMp4ExportOptions, export_project_mp4};
+use crate::platform::video_export::{VideoMp4ExportOptions, export_project_mp4};
 
 use super::super::Shell;
 use super::reply_result;
@@ -90,7 +90,7 @@ impl Shell {
         Self::bg(
             cx,
             move || -> Result<HostVideoDefaultRoot, String> {
-                let videos_root = crate::env::videos_root();
+                let videos_root = crate::platform::env::videos_root();
                 let mut seen = std::collections::HashSet::new();
                 let mut projects: Vec<HostVideoProjectSummary> = v_dolly::list_projects_in_dir(&videos_root)
                     .into_iter()
@@ -154,7 +154,7 @@ impl Shell {
                     Some(dir) => PathBuf::from(dir),
                     None => {
                         let project_name = name.as_deref().ok_or_else(|| "project name is required".to_owned())?;
-                        let videos_root = crate::env::videos_root();
+                        let videos_root = crate::platform::env::videos_root();
                         std::fs::create_dir_all(&videos_root).map_err(|e| format!("failed to create videos root {}: {e}", videos_root.display()))?;
                         v_dolly::resolve_default_project_dir(&videos_root, project_name)?
                     }

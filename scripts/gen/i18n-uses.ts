@@ -15,6 +15,7 @@ export function messageUses(file: string, text: string): MessageUse[] {
   if (file.endsWith(".rs")) {
     add(/\bformat!\(\s*"([a-z][\w.-]*\.[\w.-]+)\{/gu, true);
     add(/\bt_in\(\s*[^,]+,\s*"([a-z][\w.-]*\.[\w.$/-]+)"/gu, false);
+    add(/\btr\(\s*"([a-z][\w.-]*\.[\w.$/-]+)"/gu, false);
   }
   return uses;
 }

@@ -1,6 +1,6 @@
 import { host } from "nsh";
 
-import { formatLogArg, type UiLogLevel } from "@vibevalley/protocol/ui";
+import { formatLogArg, type UiLogLevel } from "@vibevalley/ui";
 
 import { appHistory } from "./router";
 

@@ -30,11 +30,11 @@ impl Shell {
     /// The `host.*` ops of the bridge: VibeValley's host capabilities
     /// (packages/protocol/src/host.ts) and VibeValley's terminal, decoded once into [`HostOp`].
     pub fn host_call(&mut self, op: HostOp, reply: Replier, window: &mut Window, cx: &mut Context<Self>) {
-        let _dispatch_guard = crate::hosted::perf::HostOpDispatchGuard::start(op.op_name());
+        let _dispatch_guard = crate::platform::perf::HostOpDispatchGuard::start(op.op_name());
         let envelope = match op {
-            HostOp::UpdateState => return crate::update::host_call(crate::update::UpdateOp::State, reply, cx),
-            HostOp::UpdateCheck => return crate::update::host_call(crate::update::UpdateOp::Check, reply, cx),
-            HostOp::UpdateInstall => return crate::update::host_call(crate::update::UpdateOp::Install, reply, cx),
+            HostOp::UpdateState => return crate::platform::update::host_call(crate::platform::update::UpdateOp::State, reply, cx),
+            HostOp::UpdateCheck => return crate::platform::update::host_call(crate::platform::update::UpdateOp::Check, reply, cx),
+            HostOp::UpdateInstall => return crate::platform::update::host_call(crate::platform::update::UpdateOp::Install, reply, cx),
             HostOp::Info => return self.host_info(reply, cx),
             HostOp::CliState => return self.run_cli_op(CliOp::State, reply, cx),
             HostOp::CliInstall => return self.run_cli_op(CliOp::Install, reply, cx),
@@ -79,7 +79,7 @@ impl Shell {
             HostOp::AppletInstall(req) => return self.host_applet_install(req, reply, cx),
             HostOp::AppletUninstall(req) => return self.host_applet_uninstall(req, reply, cx),
             HostOp::AppletOpen(req) => return self.host_applet_open(req, reply, cx),
-            HostOp::CaptureWebView(req) => return crate::capture::capture_webview_for_reply(window, req.width, req.height, reply, cx),
+            HostOp::CaptureWebView(req) => return crate::platform::capture::capture_webview_for_reply(window, req.width, req.height, reply, cx),
             HostOp::VdpDiscover(req) => return self.host_vdp_discover(req, reply, cx),
             HostOp::VdpCall(req) => return Self::host_vdp_call(req, reply),
             HostOp::CodeCommitFiles(req) => return self.host_code_commit_files(req, reply, cx),
@@ -92,7 +92,7 @@ impl Shell {
             HostOp::VideoExportFrame(req) => return self.host_video_export_frame(req, reply, cx),
             HostOp::VideoExportMp4(req) => return self.host_video_export_mp4(req, reply, cx),
             stateless @ (HostOp::Sha256(_) | HostOp::RandomBytes(_) | HostOp::Qr(_)) => {
-                crate::host::handle_stateless_op(&stateless).expect("stateless HostOp handled")
+                crate::platform::host::handle_stateless_op(&stateless).expect("stateless HostOp handled")
             }
         };
         reply.send(envelope);

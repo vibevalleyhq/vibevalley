@@ -292,9 +292,9 @@ function Rail(props: { here?: Place | undefined; farm: boolean }) {
   const inbox = useInboxSlice();
   const collab = useCollabSlice();
   const link = useLink();
-  const waiting = () => waitingOnUser(inbox()?.items ?? []);
-  const unreadChat = () => collab()?.channelSummary?.unreadTotal ?? 0;
-  const working = () => sessions()?.sessions.filter((s) => s.freeUser !== true && s.phase._tag === "working").length ?? 0;
+  const waiting = computed(() => waitingOnUser(inbox()?.items ?? []));
+  const unreadChat = computed(() => collab()?.channelSummary?.unreadTotal ?? 0);
+  const working = computed(() => sessions()?.sessions.filter((s) => s.freeUser !== true && s.phase._tag === "working").length ?? 0);
   const atDashboard = () => props.here === dashboardPlace;
   const settings = settingsPlace;
   const atSettings = () => props.here === settings;

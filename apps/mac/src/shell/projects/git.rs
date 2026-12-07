@@ -10,7 +10,7 @@ use v_vfs::{FsChange, Watcher};
 use vibevalley_workspace::ProjectId;
 
 use crate::hosted::frames;
-use crate::panes::PaneEntity;
+use crate::shell::pane_entity::PaneEntity;
 
 use super::super::{GitSummary, Shell};
 use super::SidebarTopics;
@@ -18,6 +18,7 @@ use super::SidebarTopics;
 type GitSnapshot = (
     Repo,
     Status,
+    HashMap<PathBuf, &'static str>,
     Vec<Branch>,
     Vec<Worktree>,
     HashMap<PathBuf, frames::WorktreeActivity>,
@@ -129,7 +130,8 @@ impl Shell {
                         }
                     }
                 }
-                Ok(Some((repo, status, branches, worktrees, worktree_activity, log, lines)))
+                let tones = frames::path_tones(repo.root(), &status);
+                Ok(Some((repo, status, tones, branches, worktrees, worktree_activity, log, lines)))
             },
             move |s, result, cx| {
                 let Some(pv) = s.workspace.projects.get_mut(&id) else { return };
@@ -138,8 +140,8 @@ impl Shell {
                 }
                 pv.git_busy = false;
                 match result {
-                    Ok(Some((repo, status, branches, worktrees, worktree_activity, log, lines))) => {
-                        pv.tones = frames::path_tones(repo.root(), &status);
+                    Ok(Some((repo, status, tones, branches, worktrees, worktree_activity, log, lines))) => {
+                        pv.tones = tones;
                         pv.repo_root = Some(repo.root().to_path_buf());
                         pv.status = Some(status);
                         pv.branches = branches;

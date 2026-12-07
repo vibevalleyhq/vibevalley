@@ -400,7 +400,7 @@ impl Shell {
         if !self.workspace.loaded {
             return then(self, Err(vibevalley_core::i18n::t("desktop.terminal.noProject", &[])), window, cx);
         }
-        let root = crate::serving::work_root();
+        let root = crate::hosted::serving::work_root();
         let window_handle = window.window_handle();
         cx.spawn(async move |this, cx| {
             let dir = cx

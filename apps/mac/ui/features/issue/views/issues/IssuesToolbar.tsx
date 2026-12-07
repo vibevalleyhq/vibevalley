@@ -63,8 +63,8 @@ export function IssuesToolbar(props: {
     })),
   );
   const isFiltered = createMemo(() => filterAny(props.filter));
-  const narrowToolbar = () => windowSize().width < 768;
-  const wideScope = () => windowSize().width >= 1240;
+  const narrowToolbar = createMemo(() => windowSize().width < 768);
+  const wideScope = createMemo(() => windowSize().width >= 1240);
   const facetFilterCount = createMemo(
     () =>
       Number(props.filter.repo !== "") +
@@ -95,7 +95,7 @@ export function IssuesToolbar(props: {
       align="start"
       offset={6}
       popupClass="w-72 gap-2.5 rounded-lg border border-line bg-elevated p-3 shadow-float"
-      popupStyle={{ maxWidth: Math.max(240, windowSize().width - 24) }}
+      popupStyle={{ maxWidth: narrowToolbar() ? 240 : 288 }}
       trigger={
         <View
           testID="issue-filter-popover"

@@ -81,7 +81,7 @@ export function RunListRow(props: {
           }`}
         >
           <If when={props.checked === true}>
-            <Icon name="check" size={10} tone="on-accent" />
+            <Icon name="check" size={10} tone="white" />
           </If>
         </View>
       </If>

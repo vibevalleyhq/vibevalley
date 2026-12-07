@@ -48,6 +48,7 @@ export function HitchMonitorBadge(props: HitchMonitorBadgeProps) {
   effect(() => {
     if (!props.active) return;
     void refresh();
+    if (!open()) return;
     const timer = setInterval(() => {
       void refresh();
     }, 2_500);

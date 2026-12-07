@@ -1,11 +1,7 @@
-//! The session thread: owns the `alacritty_terminal::Term` and PTY,
+//! The session thread: owns the `v_term_vt` engine and `v_pty::Pty`,
 //! applies messages from handles, and publishes immutable snapshots.
 
-mod engine;
-mod osc;
 mod runner;
-mod selection;
-mod shutdown;
 
 #[cfg(test)]
 mod tests;

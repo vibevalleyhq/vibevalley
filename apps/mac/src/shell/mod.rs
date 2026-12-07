@@ -4,13 +4,12 @@
 //! All backend work runs on background threads (`Shell::bg`); results come
 //! back to the UI thread and are pushed to the views as frames.
 
-mod devtools;
+pub mod adapters;
 mod host_bridge;
-mod inspector;
 mod lifecycle;
 mod menus;
-mod native_components;
-mod palette;
+pub mod overlays;
+pub mod pane_entity;
 mod pane_layout;
 mod pane_menus;
 mod panes;
@@ -18,12 +17,12 @@ mod projects;
 mod render;
 mod settings;
 mod slots;
-mod startup_error;
 #[cfg(test)]
 mod tests;
+pub mod tray;
 
-pub use devtools::devtools_enabled;
 pub use menus::{Hide, HideOthers, Quit, ShowAll, bind_keys, update_menus};
+pub use overlays::devtools_enabled;
 pub use pane_layout::{numbered_titles, tab_title};
 #[cfg(test)]
 use slots::visible_pane_tabs;
@@ -38,10 +37,10 @@ use v_term::TermSession;
 use v_vfs::FsChange;
 use vibevalley_workspace::{ProjectId, Store, TabId, Workspace};
 
-use crate::host_types::SplitBounds;
 use crate::hosted::{HostedView, Panel};
+use crate::platform::host::types::SplitBounds;
 
-pub(super) const SETTINGS_KEY: &str = crate::theme::SETTINGS_KEY;
+pub(super) const SETTINGS_KEY: &str = crate::platform::theme::SETTINGS_KEY;
 pub(super) const ACTIVE_KEY: &str = "app.active_project";
 pub(super) const SIDEBAR_MIN: f32 = 180.0;
 pub(super) const SIDEBAR_MAX: f32 = 560.0;
@@ -88,12 +87,12 @@ pub struct HostChrome {
     pub sidebar: Entity<HostedView>,
     pub(super) sidebar_sub: Option<Subscription>,
     pub(super) sidebar_start_scheduled: bool,
-    pub(super) sidebar_retention: inspector::SurfaceRetention,
+    pub(super) sidebar_retention: overlays::inspector::SurfaceRetention,
     pub inspector: Option<InspectorSlot>,
-    pub(super) inspector_retention: inspector::SurfaceRetention,
+    pub(super) inspector_retention: overlays::inspector::SurfaceRetention,
     pub workbench: Entity<HostedView>,
     pub native_route: NativeRoute,
-    pub code_viewport_registry: native_components::CodeViewportRegistry,
+    pub code_viewport_registry: adapters::ViewportRegistry,
     pub native_diorama: Option<DioramaSlot>,
     pub modal_overlay: bool,
     pub global_rail_width: f32,
@@ -113,12 +112,12 @@ pub struct HostChrome {
 
 /// Transient overlays, companion processes (island/tray), and host-reported diagnostics.
 pub struct NativeOverlays {
-    pub(super) island: Option<crate::island::Island>,
+    pub(super) island: Option<crate::platform::island::Island>,
     /// VibeValley's opening over the window until the projects are in (`VIBEVALLEY_NO_OPENING=1` skips it).
-    pub launch: Option<Entity<crate::diorama::OpeningView>>,
-    pub(super) startup: startup_error::StartupUiState,
+    pub launch: Option<Entity<crate::shell::overlays::OpeningView>>,
+    pub(super) startup: overlays::startup_error::StartupUiState,
     pub palette: Option<Palette>,
-    pub devtools: devtools::DevtoolsSlot,
+    pub devtools: overlays::devtools::DevtoolsSlot,
     /// Last `host.tray` summary and `host.locale` from the views.
     pub tray: Option<Value>,
     pub locale: Option<String>,

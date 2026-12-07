@@ -3,7 +3,8 @@
   "gallery": {
     "title": "Dolly Studio Library",
     "subtitle": "Native Metal live preview for Dolly TSX projects and local video directories",
-    "searchPlaceholder": "Filter projects or descriptions…"
+    "searchPlaceholder": "Filter projects or descriptions…",
+    "loadMore": "Show more ({n} remaining)"
   },
   "empty": {
     "title": "Create or open a local Dolly video project",

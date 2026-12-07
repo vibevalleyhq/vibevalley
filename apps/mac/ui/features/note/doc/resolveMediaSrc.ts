@@ -2,7 +2,7 @@ import { computed, context, type JSX } from "nsh";
 
 import type { NoteFileContent, NoteId } from "@vibevalley/protocol";
 import { noteId as toNoteId } from "@vibevalley/protocol/schema";
-import { extractAttachmentIdFromSrc, extractNoteAssetFromSrc, normalizeNoteAssetPath, resolveResourceUri } from "@vibevalley/protocol/ui";
+import { extractAttachmentIdFromSrc, extractNoteAssetFromSrc, normalizeNoteAssetPath, resolveResourceUri } from "@vibevalley/ui";
 
 import { useDesignHost } from "../../../design/host";
 import { defineEndpointQuery, ready, useQuery } from "../../../infra/query";

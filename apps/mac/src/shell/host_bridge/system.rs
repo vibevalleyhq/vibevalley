@@ -9,7 +9,7 @@ use vibevalley_protocol::{
 use vibevalley_server::gateway::bridge::{BizCode, Envelope, refusal};
 
 use crate::hosted::Replier;
-use crate::theme::Ui;
+use crate::platform::theme::Ui;
 
 use super::super::{Shell, update_menus};
 use super::reply_result;
@@ -25,11 +25,11 @@ pub(super) enum CliOp {
 impl Shell {
     pub(super) fn host_info(&self, reply: Replier, cx: &mut Context<Self>) {
         let settings = Ui::get(cx).settings.clone();
-        if let Some(fonts) = crate::host::cached_mono_fonts() {
+        if let Some(fonts) = crate::platform::host::cached_mono_fonts() {
             reply.send(Envelope::answer::<host_ops::Info>(shell_info(&settings, fonts)));
             return;
         }
-        Self::bg(cx, crate::host::mono_fonts, move |_, fonts, _| {
+        Self::bg(cx, crate::platform::host::mono_fonts, move |_, fonts, _| {
             reply.send(Envelope::answer::<host_ops::Info>(shell_info(&settings, &fonts)));
         });
     }
@@ -73,7 +73,7 @@ impl Shell {
     pub(super) fn host_notify(&self, req: HostNotifyPayload, cx: &mut Context<Self>) -> Envelope {
         Self::bg(
             cx,
-            move || crate::host::notify(&req.title, &req.body),
+            move || crate::platform::host::notify(&req.title, &req.body),
             |_, r, _| {
                 if let Err(e) = r {
                     tracing::warn!(error = %e, "failed to deliver desktop notification");
@@ -84,11 +84,11 @@ impl Shell {
     }
 
     pub(super) fn host_tray(&mut self, tray: HostTrayPayload) -> Envelope {
-        let summary = crate::tray::Summary {
+        let summary = crate::shell::tray::Summary {
             title: tray.title.clone(),
             lines: tray.lines.clone(),
         };
-        crate::tray::update(&summary);
+        crate::shell::tray::update(&summary);
         self.overlays.tray = Some(serde_json::to_value(&tray).unwrap_or(Value::Null));
         Envelope::void()
     }
@@ -97,7 +97,7 @@ impl Shell {
         let loc = locale.as_str();
         vibevalley_core::i18n::set_locale(loc);
         update_menus(cx);
-        crate::tray::refresh();
+        crate::shell::tray::refresh();
         self.notify_locale(locale, cx);
         self.refresh_island(cx);
         self.overlays.locale = Some(loc.to_string());
@@ -106,7 +106,7 @@ impl Shell {
 
     pub(super) fn host_island(&mut self, req: HostIslandPayload, cx: &mut Context<Self>) -> Envelope {
         let updated = self.update_island_settings(req, cx);
-        Envelope::answer::<host_ops::Island>(crate::host::island_settings(&updated))
+        Envelope::answer::<host_ops::Island>(crate::platform::host::island_settings(&updated))
     }
 
     pub(super) fn host_open_terminal(&mut self, req: HostOpenTerminalPayload, reply: Replier, window: &mut Window, cx: &mut Context<Self>) {
@@ -128,7 +128,7 @@ impl Shell {
         Self::bg(
             cx,
             || {
-                let dir = crate::assets::assets_dir();
+                let dir = crate::platform::assets::assets_dir();
                 dir.is_dir().then_some(dir)
             },
             move |_, found, _| {
@@ -153,14 +153,14 @@ impl Shell {
 
     pub(super) fn host_vdp_call(req: HostVdpCallPayload, reply: Replier) {
         v_core::rt::current_or_global_handle().spawn(async move {
-            let envelope = crate::vdp_bus::call_remote_vdp(req).await;
+            let envelope = crate::platform::vdp_bus::call_remote_vdp(req).await;
             reply.send(envelope);
         });
     }
 }
 
 fn execute_cli_op(cli_op: CliOp) -> Result<<host_ops::CliState as vibevalley_protocol::wire::Op>::Result, String> {
-    let cli = crate::command_line::CommandLine::current()?;
+    let cli = crate::platform::command_line::CommandLine::current()?;
     match cli_op {
         CliOp::Install => cli.install(),
         CliOp::Remove => cli.remove(),
@@ -171,8 +171,8 @@ fn execute_cli_op(cli_op: CliOp) -> Result<<host_ops::CliState as vibevalley_pro
 }
 
 /// The main window's `host.info`: every capability, the title bar beside the traffic lights.
-fn shell_info(settings: &crate::theme::Settings, fonts: &[String]) -> HostInfo {
-    crate::host::host_info(
+fn shell_info(settings: &crate::platform::theme::Settings, fonts: &[String]) -> HostInfo {
+    crate::platform::host::host_info(
         settings,
         fonts,
         vibevalley_protocol::HostTitleBar { top: 28, left: 68 },
@@ -183,7 +183,7 @@ fn shell_info(settings: &crate::theme::Settings, fonts: &[String]) -> HostInfo {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::theme::{SETTINGS_KEY, Settings, ThemeChoice};
+    use crate::platform::theme::{SETTINGS_KEY, Settings, ThemeChoice};
 
     #[tokio::test]
     async fn host_info_reports_persisted_theme_choice() {

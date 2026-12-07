@@ -146,7 +146,7 @@ pub(crate) fn non_terminal_tab_busy_label(kind: &PaneKind, chat_status: Option<&
                 .as_deref()
                 .map(str::trim)
                 .filter(|s| !s.is_empty())
-                .unwrap_or_else(|| crate::host_types::chat_runtime_label(runtime));
+                .unwrap_or_else(|| crate::platform::host::types::chat_runtime_label(runtime));
             Some(label.to_string())
         }
         PaneKind::Terminal { .. } | PaneKind::File { .. } | PaneKind::Diff { .. } | PaneKind::Hosted { .. } | PaneKind::Diorama { .. } => None,
@@ -154,7 +154,7 @@ pub(crate) fn non_terminal_tab_busy_label(kind: &PaneKind, chat_status: Option<&
 }
 
 pub(super) fn terminal_history_dir() -> PathBuf {
-    let db = crate::host::Storage::configured().database;
+    let db = crate::platform::host::Storage::configured().database;
     let data_dir = db.parent().unwrap_or_else(|| Path::new("."));
     v_term::history::history_dir_for(data_dir)
 }

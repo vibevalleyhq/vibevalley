@@ -329,16 +329,16 @@ mod tests {
         ];
 
         for (wire_op, payload, expected) in cases {
-            let decoded = crate::host::decode_host_op(wire_op, payload).unwrap_or_else(|e| panic!("{wire_op}: {}", e.message));
+            let decoded = crate::platform::host::decode_host_op(wire_op, payload).unwrap_or_else(|e| panic!("{wire_op}: {}", e.message));
             assert_eq!(decoded, expected);
             assert_eq!(decoded.op_name(), wire_op);
             let encoded = serde_json::to_value(&decoded).unwrap();
             assert_eq!(encoded["op"], wire_op);
         }
 
-        let unknown = crate::host::decode_host_op("host.unknownOp", json!({})).unwrap_err();
+        let unknown = crate::platform::host::decode_host_op("host.unknownOp", json!({})).unwrap_err();
         assert_eq!(unknown.biz_code, BizCode::RouteNotFound.code());
-        let bad_payload = crate::host::decode_host_op("host.theme", json!("neon")).unwrap_err();
+        let bad_payload = crate::platform::host::decode_host_op("host.theme", json!("neon")).unwrap_err();
         assert_eq!(bad_payload.biz_code, BizCode::InvalidInput.code());
     }
 

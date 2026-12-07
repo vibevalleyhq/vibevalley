@@ -3,7 +3,7 @@ use std::path::{Path, PathBuf};
 use gpui::{AppContext as _, Context, Window};
 use vibevalley_workspace::{PaneKind, ProjectId};
 
-use crate::terminal::{SpawnSpec, TerminalEvent, TerminalView};
+use v_gpui::terminal::{SpawnSpec, TerminalEvent, TerminalView};
 
 use super::super::projects::SidebarTopics;
 use super::super::{Shell, TerminalSlot};
@@ -196,14 +196,14 @@ impl Shell {
     }
 
     /// Opens `path` in the selected editor target (GUI app, terminal `$EDITOR`, or macOS Default App).
-    pub fn open_in_editor_target(&mut self, path: &Path, target: crate::host::EditorTarget, window: &mut Window, cx: &mut Context<Self>) {
+    pub fn open_in_editor_target(&mut self, path: &Path, target: crate::platform::host::EditorTarget, window: &mut Window, cx: &mut Context<Self>) {
         match target {
-            crate::host::EditorTarget::TerminalEditor => self.open_in_editor(path, window, cx),
-            crate::host::EditorTarget::DefaultApp => {
+            crate::platform::host::EditorTarget::TerminalEditor => self.open_in_editor(path, window, cx),
+            crate::platform::host::EditorTarget::DefaultApp => {
                 let path = path.to_path_buf();
                 Self::bg(
                     cx,
-                    move || crate::host::open(&path),
+                    move || crate::platform::host::open(&path),
                     |_, result, _| {
                         if let Err(err) = result {
                             tracing::warn!(error = %err, "failed to open file in default app");
@@ -211,11 +211,13 @@ impl Shell {
                     },
                 );
             }
-            crate::host::EditorTarget::Cursor { app_path } | crate::host::EditorTarget::VsCode { app_path } | crate::host::EditorTarget::Zed { app_path } => {
+            crate::platform::host::EditorTarget::Cursor { app_path }
+            | crate::platform::host::EditorTarget::VsCode { app_path }
+            | crate::platform::host::EditorTarget::Zed { app_path } => {
                 let path = path.to_path_buf();
                 Self::bg(
                     cx,
-                    move || crate::host::open_with_app(&app_path, &path),
+                    move || crate::platform::host::open_with_app(&app_path, &path),
                     |_, result, _| {
                         if let Err(err) = result {
                             tracing::warn!(error = %err, "failed to open file in external editor");
@@ -301,7 +303,7 @@ impl Shell {
                     {
                         entry.attention = true;
                     }
-                    if !crate::host::is_app_active() {
+                    if !crate::platform::host::is_app_active() {
                         let title = this
                             .workspace
                             .ws
@@ -311,11 +313,11 @@ impl Shell {
                             .filter(|s| !s.is_empty())
                             .unwrap_or("VibeValley")
                             .to_string();
-                        let display = crate::terminal::agent_display_name(agent, label);
+                        let display = v_gpui::terminal::agent_display_name(agent, label);
                         let body = vibevalley_core::i18n::t("desktop.terminal.agentTurnDone", &[("agent", display.into())]);
                         Self::bg(
                             cx,
-                            move || crate::host::notify(&title, &body),
+                            move || crate::platform::host::notify(&title, &body),
                             |_, r, _| {
                                 if let Err(e) = r {
                                     tracing::warn!(error = %e, "failed to deliver terminal notification");
@@ -359,7 +361,7 @@ impl Shell {
                             match classify_terminal_file_action(path, line, project_root.as_deref()) {
                                 TerminalFileAction::Viewer { path, line } => Some((path, line)),
                                 TerminalFileAction::SystemOpen(path) => {
-                                    if let Err(e) = crate::host::open(&path) {
+                                    if let Err(e) = crate::platform::host::open(&path) {
                                         tracing::warn!(path = %path.display(), error = %e, "failed to open terminal link");
                                     }
                                     None

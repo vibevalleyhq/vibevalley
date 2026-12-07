@@ -129,9 +129,24 @@ forbid = ["sqlx", "sea-orm", "reqwest", "axum", "v-core", "vibevalley-"]
 fix = "Keep `v/component` domain-agnostic on `v-cache` with zero `v-core`, VibeValley product, SQL, or server dependencies."
 
 [[guard.crate_layer_bans]]
+manifest = "v/pty/Cargo.toml"
+forbid = ["alacritty_terminal", "tokio", "sqlx", "sea-orm", "nsh-core", "gpui", "v-term-vt", "vibevalley-"]
+fix = "Keep `v/pty` strictly focused on OS PTY process control and scoped shell hooks, with zero VT/UI/product dependencies."
+
+[[guard.crate_layer_bans]]
+manifest = "v/term-vt/Cargo.toml"
+forbid = ["libc", "tokio", "sqlx", "sea-orm", "nsh-core", "gpui", "v-pty", "vibevalley-"]
+fix = "Keep `v/term-vt` as a pure VT state machine and terminal semantics crate with zero OS PTY, `libc`, UI, or product dependencies."
+
+[[guard.crate_layer_bans]]
 manifest = "v/whiteboard/Cargo.toml"
 forbid = ["tokio", "tokio-util", "sqlx", "sea-orm", "reqwest", "axum", "v-core", "vibevalley-"]
 fix = "Keep `v/whiteboard` pure sync on `v-geom` / `v-cache` with zero `v-core` or VibeValley product dependencies."
+
+[[guard.crate_layer_bans]]
+manifest = "v/gpui/Cargo.toml"
+forbid = ["sqlx", "sea-orm", "reqwest", "axum", "objc2", "objc2-app-kit", "objc2-foundation", "vibevalley-"]
+fix = "Keep `v/gpui` strictly domain-agnostic and cross-platform with zero VibeValley product crates, server/DB deps, or macOS Objective-C FFI."
 
 [[guard.crate_layer_bans]]
 manifest = "crates/note/Cargo.toml"
@@ -264,10 +279,34 @@ inbox = "L3"
 "agent/orchestrator" = "L3"
 orchestration = "L4"
 
+[[guard.rules]]
+id = "gpui-only-in-v-gpui-and-desktop"
+in = ["v/**/Cargo.toml", "crates/**/Cargo.toml"]
+exclude = ["v/gpui/Cargo.toml"]
+surface = "raw"
+patterns = ["gpui =", "gpui-platform", "nsh-platform-gpui"]
+message = "GPUI UI framework dependency leaked outside `v/gpui` and `apps/mac`"
+fix = "Keep `v/*` pure engines and `crates/*` UI-agnostic; put all reusable GPUI components/widgets/surfaces inside `v/gpui`."
+
+[[guard.rules]]
+id = "no-raw-pathbuilder-icons-in-mac"
+in = ["apps/mac/src/**/*.rs"]
+skip_tests = true
+patterns = ["PathBuilder::stroke("]
+message = "hand-drawn `PathBuilder::stroke` icon in `apps/mac/src`"
+fix = "Register vector icons in `v/component/src/icon.rs` and render via `v_gpui::kit::gpui_icon`."
+
 [[guard.module_dags]]
 id = "mac-dag"
 src_root = "apps/mac/src"
 check_cycles = true
+layers = ["L0", "L1", "L2", "L3"]
+
+[guard.module_dags.modules]
+platform = "L0"
+hosted = "L1"
+shell = "L2"
+debug = "L3"
 
 [[guard.rules]]
 id = "core-purity"
@@ -308,7 +347,7 @@ in = ["apps/mac/src/**/*.rs", "apps/mac/ui/**/*.ts", "apps/mac/ui/**/*.tsx", "cr
 skip_tests = true
 patterns = ["\"code_viewport\"", "\"whiteboard_viewport\"", "setNativeCanvasLease", "nativeCanvasActive", "v_core::trace"]
 message = "Reintroduced legacy cyclic viewport coordinate IPC or deleted `v_core::trace` path"
-fix = "Embed GPUI surfaces inside TSX via `nsh` `NativeComponent` (`apps/mac/src/shell/native_components.rs`) and use `v_telemetry` for observability."
+fix = "Embed GPUI surfaces inside TSX via `nsh` `NativeComponent` (`apps/mac/src/shell/adapters/`) and use `v_telemetry` for observability."
 
 [[guard.rules]]
 id = "no-legacy-v-gfx-motion"
@@ -598,15 +637,15 @@ ts_dirs = ["apps/mac/ui", "apps/mobile"]
 host_dto_dir = "apps/mac/src"
 host_dto_allowlist = [
   [
-    "apps/mac/src/theme.rs",
+    "apps/mac/src/platform/theme/mod.rs",
     "ThemeChoice",
   ],
   [
-    "apps/mac/src/theme.rs",
+    "apps/mac/src/platform/theme/mod.rs",
     "MotionChoice",
   ],
   [
-    "apps/mac/src/theme.rs",
+    "apps/mac/src/platform/theme/mod.rs",
     "Settings",
   ],
   [
@@ -618,95 +657,55 @@ host_dto_allowlist = [
     "TokenQuery",
   ],
   [
-    "apps/mac/src/update/releases.rs",
+    "apps/mac/src/platform/update/releases.rs",
     "Build",
   ],
   [
-    "apps/mac/src/update/releases.rs",
+    "apps/mac/src/platform/update/releases.rs",
     "Release",
   ],
   [
-    "apps/mac/src/update/releases.rs",
+    "apps/mac/src/platform/update/releases.rs",
     "ListedRelease",
   ],
   [
-    "apps/mac/src/update/releases.rs",
+    "apps/mac/src/platform/update/releases.rs",
     "ListedAsset",
   ],
   [
-    "apps/mac/src/live_voice.rs",
-    "Attached",
-  ],
-  [
-    "apps/mac/src/live_voice.rs",
-    "Updated",
-  ],
-  [
-    "apps/mac/src/live_voice.rs",
-    "Piece",
-  ],
-  [
-    "apps/mac/src/live_voice.rs",
-    "Turn",
-  ],
-  [
-    "apps/mac/src/live_voice.rs",
-    "Transcript",
-  ],
-  [
-    "apps/mac/src/live_voice.rs",
-    "Event",
-  ],
-  [
-    "apps/mac/src/voice_asr.rs",
-    "Attached",
-  ],
-  [
-    "apps/mac/src/voice_asr.rs",
-    "Updated",
-  ],
-  [
-    "apps/mac/src/voice_asr.rs",
-    "Transcript",
-  ],
-  [
-    "apps/mac/src/voice_asr.rs",
-    "Event",
-  ],
-  [
-    "apps/mac/src/applet/protocol.rs",
+    "apps/mac/src/hosted/applet/protocol.rs",
     "Modifiers",
   ],
   [
-    "apps/mac/src/applet/protocol.rs",
+    "apps/mac/src/hosted/applet/protocol.rs",
     "MouseButtonKind",
   ],
   [
-    "apps/mac/src/applet/protocol.rs",
+    "apps/mac/src/hosted/applet/protocol.rs",
     "ScrollPhaseKind",
   ],
   [
-    "apps/mac/src/applet/protocol.rs",
+    "apps/mac/src/hosted/applet/protocol.rs",
     "ShimToHost",
   ],
   [
-    "apps/mac/src/applet/protocol.rs",
+    "apps/mac/src/hosted/applet/protocol.rs",
     "HostToShim",
   ],
   [
-    "apps/mac/src/island.rs",
+    "apps/mac/src/platform/island.rs",
     "Row",
   ],
   [
-    "apps/mac/src/island.rs",
+    "apps/mac/src/platform/island.rs",
     "Glance",
   ],
   [
-    "apps/mac/src/island.rs",
+    "apps/mac/src/platform/island.rs",
     "Strip",
   ],
   [
-    "apps/mac/src/island.rs",
+    "apps/mac/src/platform/island.rs",
     "Open",
   ],
   [
@@ -718,19 +717,15 @@ host_dto_allowlist = [
     "DebugCacheEntry",
   ],
   [
-    "apps/mac/src/diorama/preview.rs",
-    "DioramaCameraPreset",
-  ],
-  [
-    "apps/mac/src/diorama/scene.rs",
+    "apps/mac/src/hosted/adapters/diorama/scene.rs",
     "DioramaSceneManifest",
   ],
   [
-    "apps/mac/src/diorama/scene.rs",
+    "apps/mac/src/hosted/adapters/diorama/scene.rs",
     "DioramaActorSpec",
   ],
   [
-    "apps/mac/src/diorama/scene.rs",
+    "apps/mac/src/hosted/adapters/diorama/scene.rs",
     "DioramaPropSpec",
   ],
   [
@@ -1212,7 +1207,7 @@ cmd = "vpx scripts/gen/primitives.ts --check"
 stage = "static"
 lane = "gen"
 resource = "light"
-inputs = ["scripts/gen/primitives.ts", "packages/protocol/src/ui/", "apps/mac/ui/infra/", "docs/reference/primitives.md"]
+inputs = ["scripts/gen/primitives.ts", "packages/ui/src/", "apps/mac/ui/infra/", "docs/reference/primitives.md"]
 
 [tend.tasks.gen-primitives]
 cmd = "vpx scripts/gen/primitives.ts"
@@ -1226,7 +1221,7 @@ cmd = "vpx scripts/gen/icons.ts --check"
 stage = "static"
 lane = "gen"
 resource = "light"
-inputs = ["scripts/gen/icons.ts", "v/component/src/icon.rs", "packages/protocol/src/ui/index.ts", "apps/mac/ui/design/icons.ts", "apps/mobile/design/"]
+inputs = ["scripts/gen/icons.ts", "v/component/src/icon.rs", "packages/ui/src/components/icons.ts", "apps/mac/ui/design/icons.ts", "apps/mobile/design/"]
 
 [tend.tasks.gen-icons]
 cmd = "vpx scripts/gen/icons.ts"
@@ -1245,7 +1240,7 @@ inputs = [
   "design/tokens.json",
   "apps/mac/ui/design/theme.json",
   "apps/mac/ui/nsh.json",
-  "apps/mac/src/theme_tokens.rs",
+  "apps/mac/src/platform/theme/tokens.rs",
   "v/component/src/theme_palette.rs",
   "apps/site/src/ui/global.css",
   "apps/mobile/nsh.json",
@@ -1273,6 +1268,8 @@ inputs = [
   "apps/mac/ui/",
   "apps/mobile/",
   "packages/protocol/",
+  "packages/ui/",
+  "v/gpui/src/",
 ]
 
 [tend.tasks.gen-i18n]

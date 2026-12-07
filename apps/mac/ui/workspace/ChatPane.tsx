@@ -204,6 +204,8 @@ export function WorkspaceChatPane(props: { readonly dictate?: DictateSlot | unde
     return last;
   });
   const mentionFiles = computed(() => {
+    // Only flatten & prioritize the repo file tree when the user actually types `@` in the composer.
+    if (!draft().includes("@")) return [];
     const projects = railFrame()?.projects ?? [];
     const currentProject = projects.find((p) => (cwd ? p.path === cwd : p.active)) ?? projects.find((p) => p.active);
     const git = gitFrame();

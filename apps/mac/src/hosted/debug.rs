@@ -248,7 +248,7 @@ impl vibevalley_server::HostDebugBridge for ShellDebugHandle {
             "viewCommits": view_commits,
             "caches": caches,
             "memory": memory,
-            "perf": super::perf::snapshot(),
+            "perf": crate::platform::perf::snapshot(),
         })
         .to_string()
     }

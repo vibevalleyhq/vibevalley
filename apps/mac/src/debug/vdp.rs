@@ -30,10 +30,10 @@ use vibevalley_protocol::{
 };
 use vibevalley_server::gateway::bridge::{CallerContext, Server as BridgeServer, ServerExt as _};
 
-use crate::shell::Shell;
-pub(crate) use crate::vdp_bus::{BoxFuture, VdpDispatcher, now_millis, ui_requests};
+pub(crate) use crate::platform::vdp_bus::{BoxFuture, VdpDispatcher, now_millis, ui_requests};
 #[cfg(test)]
-pub(crate) use crate::vdp_bus::{call_remote_vdp, resolve_loopback_ws_url, resolve_ui_response};
+pub(crate) use crate::platform::vdp_bus::{call_remote_vdp, resolve_loopback_ws_url, resolve_ui_response};
+use crate::shell::Shell;
 
 use super::executor::{self, GpuiExecResult};
 
@@ -818,7 +818,7 @@ impl VdpServer {
             .map_err(|e| format!("failed to set VDP listener nonblocking: {e}"))?;
         let bound_port = std_listener.local_addr().map_err(|e| format!("failed to read VDP local_addr: {e}"))?.port();
 
-        let token = crate::host::random_seed_hex();
+        let token = crate::platform::host::random_seed_hex();
         let endpoint = VdpEndpointInfo {
             protocol_version: VDP_PROTOCOL_VERSION.to_string(),
             pid: std::process::id(),

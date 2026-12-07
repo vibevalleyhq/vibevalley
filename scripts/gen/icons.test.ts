@@ -10,9 +10,9 @@ const root = resolve(import.meta.dirname, "../..");
 
 describe("v/component/src/icon.rs SSOT icon generator", () => {
   const rustSource = readFileSync(resolve(root, "v/component/src/icon.rs"), "utf8");
-  const sharedIconsSource = readFileSync(resolve(root, "packages/protocol/src/ui/index.ts"), "utf8");
+  const sharedIconsSource = readFileSync(resolve(root, "packages/ui/src/components/icons.ts"), "utf8");
 
-  it("extracts all 98 icons with non-empty SVG paths and exact parity with packages/protocol/src/ui/index.ts", () => {
+  it("extracts all icons with non-empty SVG paths and exact parity with packages/ui/src/components/icons.ts", () => {
     const entries = parseRustIcons(rustSource);
     const tsNames = parseTsIconNames(sharedIconsSource);
 
@@ -21,7 +21,7 @@ describe("v/component/src/icon.rs SSOT icon generator", () => {
     assertIconNameParity(
       entries.map((e) => e.name),
       tsNames,
-      "packages/protocol/src/ui/index.ts",
+      "packages/ui/src/components/icons.ts",
     );
 
     const byName = new Map(entries.map((e) => [e.name, e.shapes]));
@@ -109,11 +109,11 @@ describe("v/component/src/icon.rs SSOT icon generator", () => {
     const tempDir = mkdtempSync(join(tmpdir(), "vv-icons-gen-"));
     try {
       mkdirSync(join(tempDir, "v/component/src"), { recursive: true });
-      mkdirSync(join(tempDir, "packages/protocol/src/ui"), { recursive: true });
+      mkdirSync(join(tempDir, "packages/ui/src/components"), { recursive: true });
       mkdirSync(join(tempDir, "apps/mac/ui/design"), { recursive: true });
       mkdirSync(join(tempDir, "apps/mobile/design"), { recursive: true });
       writeFileSync(join(tempDir, "v/component/src/icon.rs"), rustSource, "utf8");
-      writeFileSync(join(tempDir, "packages/protocol/src/ui/index.ts"), sharedIconsSource, "utf8");
+      writeFileSync(join(tempDir, "packages/ui/src/components/icons.ts"), sharedIconsSource, "utf8");
 
       const initialDrift = runIconsGen(true, tempDir);
       expect(initialDrift).toEqual([join(tempDir, "apps/mobile/design/iconPaths.gen.ts")]);

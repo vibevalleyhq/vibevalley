@@ -1,7 +1,7 @@
 import { reduceMotion, signal } from "nsh";
 
 import type { HostMotionChoice } from "@vibevalley/protocol";
-import { MOTION_ENTER_CLASSES, type MotionTier } from "@vibevalley/protocol/ui";
+import { MOTION_ENTER_CLASSES, type MotionTier } from "@vibevalley/ui";
 
 const parseMotion = (value: unknown): HostMotionChoice | undefined => (value === "off" || value === "on" || value === "system" ? value : undefined);
 

@@ -145,7 +145,7 @@ fn build_audio() {
     let out = PathBuf::from(std::env::var("OUT_DIR").unwrap());
     let object = out.join("audio.o");
     let archive = out.join("libvibevalley_audio.a");
-    println!("cargo:rerun-if-changed=src/audio.m");
+    println!("cargo:rerun-if-changed=src/platform/objc/audio.m");
     let arch = match std::env::var("CARGO_CFG_TARGET_ARCH").as_deref() {
         Ok("aarch64") => "arm64",
         Ok("x86_64") => "x86_64",
@@ -161,7 +161,7 @@ fn build_audio() {
             "-Werror",
             "-Wno-unused-parameter",
             "-c",
-            "src/audio.m",
+            "src/platform/objc/audio.m",
             "-o",
         ])
         .arg(&object)
@@ -185,7 +185,7 @@ fn build_webview_capture() {
     let out = PathBuf::from(std::env::var("OUT_DIR").unwrap());
     let object = out.join("webview_capture.o");
     let archive = out.join("libvibevalley_webview_capture.a");
-    println!("cargo:rerun-if-changed=src/webview_capture.m");
+    println!("cargo:rerun-if-changed=src/platform/objc/webview_capture.m");
     let arch = match std::env::var("CARGO_CFG_TARGET_ARCH").as_deref() {
         Ok("aarch64") => "arm64",
         Ok("x86_64") => "x86_64",
@@ -201,7 +201,7 @@ fn build_webview_capture() {
             "-Werror",
             "-Wno-unused-parameter",
             "-c",
-            "src/webview_capture.m",
+            "src/platform/objc/webview_capture.m",
             "-o",
         ])
         .arg(&object)
@@ -227,7 +227,7 @@ fn build_video_encoder() {
     let out = PathBuf::from(std::env::var("OUT_DIR").unwrap());
     let object = out.join("video_encoder.o");
     let archive = out.join("libvibevalley_video_encoder.a");
-    println!("cargo:rerun-if-changed=src/video_encoder.m");
+    println!("cargo:rerun-if-changed=src/platform/objc/video_encoder.m");
     let arch = match std::env::var("CARGO_CFG_TARGET_ARCH").as_deref() {
         Ok("aarch64") => "arm64",
         Ok("x86_64") => "x86_64",
@@ -243,7 +243,7 @@ fn build_video_encoder() {
             "-Werror",
             "-Wno-unused-parameter",
             "-c",
-            "src/video_encoder.m",
+            "src/platform/objc/video_encoder.m",
             "-o",
         ])
         .arg(&object)

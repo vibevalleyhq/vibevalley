@@ -12,8 +12,8 @@ use vibevalley_workspace::{DiffSpec, PaneKind, TabId};
 
 use crate::hosted::Action;
 use crate::hosted::frames::PaletteMode;
+use crate::platform::theme::{ThemeChoice, Ui};
 use crate::shell::{Shell, tab_title};
-use crate::theme::{ThemeChoice, Ui};
 
 use super::input::{dispatch_keys, dispatch_mouse, dispatch_text};
 use super::inspect::{active_diorama, grid_text, step_unpainted_dioramas};
@@ -369,8 +369,8 @@ pub(crate) fn exec_save(shell: &mut Shell, cx: &mut Context<Shell>) -> Value {
 /// Executes `Shell.getUpdateState`.
 pub(crate) fn exec_get_update_state() -> Value {
     json!({
-        "ready": crate::update::ready(),
-        "state": crate::update::state(),
+        "ready": crate::platform::update::ready(),
+        "state": crate::platform::update::state(),
     })
 }
 

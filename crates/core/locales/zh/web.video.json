@@ -3,7 +3,8 @@
   "gallery": {
     "title": "Dolly 工程库",
     "subtitle": "原生 Metal 实时渲染 · 支持 Dolly TSX 工程与本地视频目录",
-    "searchPlaceholder": "搜索工程名称或简介…"
+    "searchPlaceholder": "搜索工程名称或简介…",
+    "loadMore": "显示更多（还有 {n} 个工程）"
   },
   "empty": {
     "title": "新建或打开本地 Dolly 视频工程",

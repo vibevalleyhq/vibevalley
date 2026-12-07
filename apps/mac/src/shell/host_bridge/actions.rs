@@ -16,7 +16,7 @@ impl Shell {
             Action::GlobalModal { active } => self.on_global_modal(active, window, cx),
             Action::GlobalRoute { path } => self.on_global_route(path, window, cx),
             Action::OpenRoute { path } => {
-                if self.chrome.is_workspace() && crate::detail_pane::canonical_detail_route(&path).is_some() {
+                if self.chrome.is_workspace() && crate::hosted::adapters::detail_pane::canonical_detail_route(&path).is_some() {
                     self.open_detail_tab(&path, window, cx);
                 } else {
                     self.navigate_workbench(&path, cx);
@@ -125,13 +125,13 @@ impl Shell {
         }
     }
 
-    /// Handles events emitted by a [`crate::diorama::DioramaView`] (sound cues,
+    /// Handles events emitted by a [`crate::hosted::adapters::diorama::DioramaView`] (sound cues,
     /// bridge host calls, workbench routes, and worktree terminals).
-    pub fn on_diorama_event(&mut self, event: crate::diorama::DioramaEvent, window: &mut Window, cx: &mut Context<Self>) {
+    pub fn on_diorama_event(&mut self, event: crate::hosted::adapters::diorama::DioramaEvent, window: &mut Window, cx: &mut Context<Self>) {
         match event {
-            crate::diorama::DioramaEvent::Sound(name) => self.chrome.workbench.read(cx).play_farm_sound(name, cx),
-            crate::diorama::DioramaEvent::HostCall { op, reply } => self.host_call(op, reply, window, cx),
-            crate::diorama::DioramaEvent::Route(route) => self.open_pane(
+            crate::hosted::adapters::diorama::DioramaEvent::Sound(name) => self.chrome.workbench.read(cx).play_farm_sound(name, cx),
+            crate::hosted::adapters::diorama::DioramaEvent::HostCall { op, reply } => self.host_call(op, reply, window, cx),
+            crate::hosted::adapters::diorama::DioramaEvent::Route(route) => self.open_pane(
                 PaneKind::Hosted {
                     module: "vv".into(),
                     props: json!({ "route": route }),
@@ -139,7 +139,7 @@ impl Shell {
                 window,
                 cx,
             ),
-            crate::diorama::DioramaEvent::Terminal { cwd, title } => {
+            crate::hosted::adapters::diorama::DioramaEvent::Terminal { cwd, title } => {
                 self.open_terminal_at(PathBuf::from(cwd), Some(title), None, window, cx, |_| {});
             }
         }
@@ -151,7 +151,7 @@ impl Shell {
         }
         self.chrome.modal_overlay = active;
         if active {
-            crate::host::restore_window_first_responder();
+            crate::platform::host::restore_window_first_responder();
             window.focus(&self.chrome.workbench.read(cx).focus_handle(cx), cx);
         } else {
             self.restore_surface_focus(window, cx);
@@ -199,14 +199,14 @@ impl Shell {
             NativeRoute::Farm => "farm",
             NativeRoute::Code => "code",
         };
-        crate::hosted::perf::record_global_route(&path, surface, started.elapsed().as_secs_f64() * 1_000.0);
+        crate::platform::perf::record_global_route(&path, surface, started.elapsed().as_secs_f64() * 1_000.0);
     }
 
     fn code_select_path(&mut self, path: PathBuf, window: &mut Window, cx: &mut Context<Self>) {
         self.with_project_at(path, window, cx, move |s, result, window, cx| match result {
             Ok(id) => {
+                // `activate_project` already calls `after_activate` -> `push_sidebar(ALL)` + `cx.notify()`.
                 s.activate_project(id, window, cx);
-                s.push_sidebar(cx);
             }
             Err(error) => tracing::warn!(error = %error, "failed to select repository/worktree for /code"),
         });

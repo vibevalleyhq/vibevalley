@@ -2,7 +2,7 @@ import { signal, type Accessor } from "nsh";
 
 import type { Op, OpInput, OpResult } from "@vibevalley/protocol";
 import { endpointQueryKey, endpointReadTags, endpointWriteTags, type ResourceTag } from "@vibevalley/protocol/store";
-import type { SharedActionOptions } from "@vibevalley/protocol/ui";
+import type { SharedActionOptions } from "@vibevalley/ui";
 
 import { createAction } from "../action";
 import { callEndpoint } from "../api";

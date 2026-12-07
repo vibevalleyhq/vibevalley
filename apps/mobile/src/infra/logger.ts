@@ -1,6 +1,6 @@
 import { Storage } from "nsh";
 
-import { formatLogArg, type UiLogLevel } from "@vibevalley/protocol/ui";
+import { formatLogArg, type UiLogLevel } from "@vibevalley/ui";
 
 type LogArg = unknown;
 

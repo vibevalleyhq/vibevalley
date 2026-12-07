@@ -10,8 +10,8 @@ use crate::native::native_ops;
 use crate::wire::{Op, Subscription};
 use crate::{BoardSlice, CollabSlice, EndpointId, FarmFrame, InboxSlice, NativeEndpointId, OpsSlice, SessionsSlice, SliceKind};
 
-fn decodes<T: DeserializeOwned>(what: &str, value: Value) -> Result<(), String> {
-    serde_json::from_value::<T>(value).map(drop).map_err(|e| format!("{what}: {e}"))
+fn decodes<T: DeserializeOwned>(what: &str, value: &Value) -> Result<(), String> {
+    T::deserialize(value).map(drop).map_err(|e| format!("{what}: {e}"))
 }
 
 /// `data` as the result of `op`; a void answer has none. An op neither table knows is refused.
@@ -19,7 +19,8 @@ pub fn check_result(op: &str, data: Option<&Value>) -> Result<(), String> {
     if let Some(id) = EndpointId::from_op(op) {
         return id.check_result(data);
     }
-    let data = data.cloned().unwrap_or(Value::Null);
+    static NULL: Value = Value::Null;
+    let data = data.unwrap_or(&NULL);
     match NativeEndpointId::from_op(op) {
         Some(NativeEndpointId::MediaInputFile) => decodes::<<native_ops::MediaInputFile as Op>::Result>(op, data),
         Some(NativeEndpointId::MediaInputUploadFile) => decodes::<<native_ops::MediaInputUploadFile as Op>::Result>(op, data),
@@ -29,7 +30,7 @@ pub fn check_result(op: &str, data: Option<&Value>) -> Result<(), String> {
 }
 
 fn event_of<S: Subscription>(name: &str, event: &Value) -> Option<Result<(), String>> {
-    (name == S::NAME).then(|| decodes::<S::Event>(name, event.clone()))
+    (name == S::NAME).then(|| decodes::<S::Event>(name, event))
 }
 
 /// `event` as an event of subscription `name`.
@@ -46,7 +47,6 @@ pub fn check_event(name: &str, event: &Value) -> Result<(), String> {
 
 /// `frame` as a frame of slice `kind`.
 pub fn check_slice(kind: SliceKind, frame: &Value) -> Result<(), String> {
-    let frame = frame.clone();
     match kind {
         SliceKind::Board => decodes::<BoardSlice>("board", frame),
         SliceKind::Sessions => decodes::<SessionsSlice>("sessions", frame),

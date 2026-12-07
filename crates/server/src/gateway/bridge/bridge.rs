@@ -489,18 +489,7 @@ impl ClientRpc for Client {
             trace_id: vibevalley_protocol::new_trace_id(),
         };
         self.bridge.call_with(ctx, op, payload, move |envelope| {
-            let wire = match serde_json::to_value(&envelope) {
-                Ok(v) => v,
-                Err(err) => {
-                    tracing::error!(event = %event, error = %err, "bridge.call serialize failed");
-                    json!({
-                        "bizCode": BizCode::InternalError.code(),
-                        "message": format!("failed to serialize envelope: {err}"),
-                        "data": Value::Null,
-                    })
-                }
-            };
-            outlet.send(&event, wire);
+            outlet.send(&event, envelope.into_value());
         });
     }
 

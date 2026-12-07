@@ -210,12 +210,15 @@ export function IssuesPage(props: { rest: string }) {
   const now = useNow(30_000);
   const nameOf = useNameOf();
   const pulseFocus = signal<PulseFocusFilter>("all");
+  let cachedAll: BoardCard[] = [];
   const all = createMemo(() => {
+    // Pause board projection work while `/issues` is hidden in keepAlive so background slice ticks cost 0 CPU.
+    if (!routeActive()) return cachedAll;
     const base = buildCards(history.rows() ?? [], sessions()?.sessions);
     const cards = placedCards(movedCards(base, moves.list()), pendingPlacements());
     const pendingLabels = labelSets.list();
-    if (pendingLabels.length === 0) return cards;
-    return cards.map((c) => ({ ...c, issue: labeledIssue(c.issue, pendingLabels).issue }));
+    cachedAll = pendingLabels.length === 0 ? cards : cards.map((c) => ({ ...c, issue: labeledIssue(c.issue, pendingLabels).issue }));
+    return cachedAll;
   });
   const allIssues = createMemo(() => all().map((c) => c.issue));
   const shown = createMemo(() => all().filter((c) => filterShows(filter(), c)));

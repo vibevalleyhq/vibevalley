@@ -5,8 +5,8 @@ use vibevalley_protocol::{BoardSlice, OpsSlice, SessionsSlice};
 use vibevalley_server::gateway::bridge::ServerExt as _;
 
 use crate::hosted::{HostedView, next_broadcast, next_watch};
-use crate::panes::PaneEntity;
-use crate::theme::{MotionChoice, ThemeChoice, Ui};
+use crate::platform::theme::{MotionChoice, ThemeChoice, Ui};
+use crate::shell::pane_entity::PaneEntity;
 
 use super::{SETTINGS_KEY, SIDEBAR_MAX, SIDEBAR_MIN, Shell};
 
@@ -50,12 +50,12 @@ impl Shell {
         settings.inspector_open = self.chrome.inspector_open;
         settings.inspector_width = self.chrome.inspector_width;
         settings.last_route = self.chrome.last_route.clone();
-        let db_path = crate::host::Storage::configured().database;
+        let db_path = crate::platform::host::Storage::configured().database;
         Self::bg_tokio(
             cx,
             async move {
                 let res = vibevalley_workspace::persist::save_setting(&*store, SETTINGS_KEY, &settings).await;
-                let _ = v_core::task::blocking(move || crate::theme::save_boot_settings(&db_path, &settings)).await;
+                let _ = v_core::task::blocking(move || crate::platform::theme::save_boot_settings(&db_path, &settings)).await;
                 res
             },
             |_, r, _| {
@@ -132,12 +132,7 @@ impl Shell {
         if effective == MotionChoice::Off {
             self.overlays.launch = None;
             for t in self.workspace.terminals.values() {
-                t.view.update(cx, |t, cx| {
-                    if !t.blink_on {
-                        t.blink_on = true;
-                        cx.notify();
-                    }
-                });
+                t.view.update(cx, |t, cx| t.show_steady_cursor(cx));
             }
         }
         self.notify_motion(effective, cx);
@@ -149,8 +144,8 @@ impl Shell {
         if self.overlays.island.is_some() {
             return;
         }
-        let initial_settings = crate::island::IslandSettings::from_ui(&Ui::get(cx).settings);
-        match crate::island::Island::start(initial_settings.clone()) {
+        let initial_settings = crate::platform::island::IslandSettings::from_ui(&Ui::get(cx).settings);
+        match crate::platform::island::Island::start(initial_settings.clone()) {
             Ok(Some((island, mut opened))) => {
                 let mut settings_rx = island.subscribe_settings();
                 let frame_sink = island.frame_sink();
@@ -192,7 +187,7 @@ impl Shell {
                         };
                     spawn_agent_fetch(server.clone(), agents_tx.clone());
 
-                    let mut state = crate::island::IslandState::default();
+                    let mut state = crate::platform::island::IslandState::default();
                     if let Some(rx) = board_rx.as_mut() {
                         state.apply_board(rx.borrow_and_update().clone());
                     }
@@ -205,10 +200,10 @@ impl Shell {
                     let mut current_settings = initial_settings;
                     let mut last_agent_fetch = std::time::Instant::now();
 
-                    let emit = |state: &mut crate::island::IslandState,
-                                settings: &crate::island::IslandSettings,
+                    let emit = |state: &mut crate::platform::island::IslandState,
+                                settings: &crate::platform::island::IslandSettings,
                                 routes: &v_core::sync::RwLock<std::collections::HashMap<String, String>>,
-                                sink: &crate::island::IslandFrameSink| {
+                                sink: &crate::platform::island::IslandFrameSink| {
                         let glance = state.build_glance(settings);
                         *routes.write() = state.routes.clone();
                         sink.show(&glance);
@@ -304,11 +299,11 @@ impl Shell {
 
     pub(super) fn refresh_island(&self, cx: &Context<Self>) {
         if let Some(island) = &self.overlays.island {
-            island.set_settings(crate::island::IslandSettings::from_ui(&Ui::get(cx).settings));
+            island.set_settings(crate::platform::island::IslandSettings::from_ui(&Ui::get(cx).settings));
         }
     }
 
-    pub fn update_island_settings(&mut self, req: vibevalley_protocol::HostIslandPayload, cx: &mut Context<Self>) -> crate::theme::Settings {
+    pub fn update_island_settings(&mut self, req: vibevalley_protocol::HostIslandPayload, cx: &mut Context<Self>) -> crate::platform::theme::Settings {
         let mut settings = Ui::get(cx).settings.clone();
         if let Some(enabled) = req.enabled {
             settings.island_enabled = enabled;
@@ -419,7 +414,7 @@ impl Shell {
         } else if let Some(origin) = self.chrome.window_drag_origin {
             if e.pressed_button != Some(MouseButton::Left) {
                 self.chrome.window_drag_origin = None;
-            } else if crate::panes::exceeded_window_drag_slop(origin, (f32::from(e.position.x), f32::from(e.position.y))) {
+            } else if crate::shell::pane_entity::exceeded_window_drag_slop(origin, (f32::from(e.position.x), f32::from(e.position.y))) {
                 self.chrome.window_drag_origin = None;
                 if !window.is_fullscreen() {
                     window.start_window_move();

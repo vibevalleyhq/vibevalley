@@ -11,6 +11,7 @@ import {
   type TrajectoryWaterfallLane,
   TrajectoryWaterfallLaneValues,
 } from "@vibevalley/protocol";
+import type { ThemeTone } from "@vibevalley/ui/components";
 
 import { big, tookText, singleLine } from "../../../infra/base/format";
 import { coreBridge } from "../../../infra/rich";
@@ -148,7 +149,7 @@ export function spanLabel(step: SessionEvent) {
 }
 
 /** Theme token name for a step's timeline/waterfall colour. */
-export function spanTone(step: SessionEvent): string {
+export function spanTone(step: SessionEvent): ThemeTone {
   switch (step.type) {
     case "user/message":
       return "wheat";

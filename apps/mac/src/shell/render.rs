@@ -5,7 +5,7 @@ use gpui::{
 use vibevalley_workspace::Axis;
 
 use crate::hosted::frames::PaletteMode;
-use crate::theme::Ui;
+use crate::platform::theme::Ui;
 
 use super::menus::*;
 use super::{ActiveNativeSurface, Shell, should_ensure_workspace_panes, should_mount_inspector, should_raise_workbench_overlay};
@@ -19,20 +19,20 @@ fn dispatch_key(window: &mut Window, key: &'static str, cx: &mut Context<Shell>)
 
 impl Render for Shell {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let _frame_span = crate::hosted::perf::span("ui", "Shell::render");
-        let vdp_on = crate::vdp_bus::vdp_enabled();
+        let _frame_span = crate::platform::perf::span("ui", "Shell::render");
+        let vdp_on = crate::platform::vdp_bus::vdp_enabled();
         let frame_start = std::time::Instant::now();
         self.chrome.global_rail_width = if f32::from(window.viewport_size().width) < 640.0 { 68.0 } else { 76.0 };
         if should_ensure_workspace_panes(self.chrome.is_workspace()) {
-            let _span = crate::hosted::perf::span("ui", "Shell::ensure_panes");
+            let _span = crate::platform::perf::span("ui", "Shell::ensure_panes");
             self.ensure_panes(window, cx);
         }
         {
-            let _span = crate::hosted::perf::span("ui", "Shell::sync_sidebar");
+            let _span = crate::platform::perf::span("ui", "Shell::sync_sidebar");
             self.sync_sidebar(cx);
         }
         {
-            let _span = crate::hosted::perf::span("ui", "Shell::sync_inspector");
+            let _span = crate::platform::perf::span("ui", "Shell::sync_inspector");
             self.sync_inspector(window, cx);
         }
         self.ensure_devtools_overlay(window, cx);
@@ -237,7 +237,7 @@ impl Render for Shell {
                 let down_shell = shell_for_mouse.clone();
                 window.on_mouse_event(move |e: &gpui::MouseDownEvent, phase, window, cx| match phase {
                     DispatchPhase::Capture => {
-                        crate::host::restore_window_first_responder();
+                        crate::platform::host::restore_window_first_responder();
                         let _ = down_shell.update(cx, |s, cx| {
                             if e.button == MouseButton::Left
                                 && s.overlays.devtools.inspecting
@@ -251,7 +251,7 @@ impl Render for Shell {
                                 && (s.chrome.modal_overlay || !s.chrome.point_in_native_surface(f32::from(e.position.x), f32::from(e.position.y)))
                             {
                                 if f32::from(e.position.x) <= s.chrome.global_rail_width {
-                                    crate::hosted::perf::mark_rail_click();
+                                    crate::platform::perf::mark_rail_click();
                                 }
                                 let wb_focus = s.chrome.workbench.read(cx).focus_handle(cx);
                                 if !wb_focus.contains_focused(window, cx) {
@@ -280,7 +280,7 @@ impl Render for Shell {
                                 && s.overlays.launch.is_none()
                                 && !e.modifiers.control
                                 && !e.modifiers.platform
-                                && crate::panes::is_titlebar_hit(f32::from(e.position.y))
+                                && crate::shell::pane_entity::is_titlebar_hit(f32::from(e.position.y))
                             {
                                 if e.click_count >= 2 {
                                     s.chrome.window_drag_origin = None;
@@ -415,7 +415,7 @@ impl Render for Shell {
             .capture_any_mouse_down(|_, window, _| {
                 let started = std::time::Instant::now();
                 window.on_next_frame(move |_, _| {
-                    crate::hosted::perf::record_input_to_paint("mouse_down", started.elapsed().as_secs_f64() * 1_000.0);
+                    crate::platform::perf::record_input_to_paint("mouse_down", started.elapsed().as_secs_f64() * 1_000.0);
                 });
             })
             .child(window_mouse_bridge)
@@ -467,18 +467,18 @@ impl Render for Shell {
         let duration_us = frame_start.elapsed().as_micros() as u64;
         let ms = duration_us as f64 / 1000.0;
         let vp = window.viewport_size();
-        if crate::hosted::perf::record_shell_frame(f32::from(vp.width), f32::from(vp.height), ms) {
+        if crate::platform::perf::record_shell_frame(f32::from(vp.width), f32::from(vp.height), ms) {
             let wb_entity = self.chrome.workbench.downgrade();
             // Frame 1 (`OpeningView` / themed placeholder) is being drawn now. Once Metal presents it,
             // mark `first_frame_painted` and kick off the workbench engine on the next run-loop turn
             // via an async timer (never relying on a second GPU redraw being requested).
             window.on_next_frame(move |_, cx| {
-                crate::hosted::perf::mark_first_frame_painted();
+                crate::platform::perf::mark_first_frame_painted();
                 cx.spawn(async move |cx| {
                     cx.background_executor().timer(std::time::Duration::from_millis(1)).await;
                     let t_start = std::time::Instant::now();
                     let _ = wb_entity.update(cx, |v, cx| v.start(cx));
-                    crate::hosted::perf::record_boot_stage("shell_workbench_start", t_start.elapsed().as_secs_f64() * 1_000.0);
+                    crate::platform::perf::record_boot_stage("shell_workbench_start", t_start.elapsed().as_secs_f64() * 1_000.0);
                 })
                 .detach();
             });
@@ -500,12 +500,12 @@ impl Render for Shell {
                     handle.set_last_frame_ms(ms);
                 }
             }
-            if vdp_on && crate::vdp_bus::is_vdp_log_active() {
+            if vdp_on && crate::platform::vdp_bus::is_vdp_log_active() {
                 let vp = window.viewport_size();
-                crate::vdp_bus::emit_page_frame(ms, f32::from(vp.width), f32::from(vp.height));
+                crate::platform::vdp_bus::emit_page_frame(ms, f32::from(vp.width), f32::from(vp.height));
                 if duration_us >= crate::hosted::LONG_TASK_US {
                     let route = self.chrome.last_route.as_deref().unwrap_or("");
-                    crate::vdp_bus::emit_log_entry(
+                    crate::platform::vdp_bus::emit_log_entry(
                         vibevalley_protocol::VdpLogLevel::Warn,
                         "perf.long_task",
                         format!("Shell::render route={route} frame_ms={ms:.1}"),

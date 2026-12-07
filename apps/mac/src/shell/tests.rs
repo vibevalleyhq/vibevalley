@@ -1,4 +1,4 @@
-use super::inspector::{SurfaceSyncDecision, surface_sync_decision};
+use super::overlays::inspector::{SurfaceSyncDecision, surface_sync_decision};
 use super::pane_layout::compute_tab_drop_index;
 use super::{
     should_ensure_workspace_panes, should_mount_inspector, should_raise_workbench_overlay, should_start_sidebar, should_warm_workspace_projects,

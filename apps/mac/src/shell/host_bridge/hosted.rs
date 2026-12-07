@@ -2,11 +2,11 @@ use gpui::{AppContext as _, Context, Entity, EntityId, Subscription, Window};
 use serde_json::json;
 
 use crate::hosted::{HostedEvent, HostedView};
-use crate::theme::Ui;
+use crate::platform::theme::Ui;
 
-use super::super::inspector::{INSPECTOR_REVEAL_TIMEOUT, SURFACE_KEEP_ALIVE, SurfaceSyncDecision, surface_sync_decision};
 use super::super::projects::{CHAT_PANE_VIEW, SidebarTopics};
 use super::super::{InspectorSlot, Shell, should_mount_inspector, should_start_sidebar};
+use crate::shell::overlays::inspector::{INSPECTOR_KEEP_ALIVE, INSPECTOR_REVEAL_TIMEOUT, SIDEBAR_KEEP_ALIVE, SurfaceSyncDecision, surface_sync_decision};
 
 impl Shell {
     pub(in crate::shell) fn subscribe_hosted(&mut self, view: &Entity<HostedView>, window: &mut Window, cx: &mut Context<Self>) -> Subscription {
@@ -14,7 +14,7 @@ impl Shell {
             HostedEvent::Action(a) => this.on_action(a.clone(), window, cx),
             HostedEvent::HostCall { op, reply } => this.host_call(op.clone(), reply.clone(), window, cx),
             HostedEvent::Ready => {
-                view.read(cx).push_update_state(&crate::update::state(), cx);
+                view.read(cx).push_update_state(&crate::platform::update::state(), cx);
                 if view.read(cx).view_name() == CHAT_PANE_VIEW {
                     this.push_git_to_chat_panes(cx);
                 }
@@ -64,7 +64,7 @@ impl Shell {
         };
         let window_handle = self.chrome.main_window;
         cx.spawn(async move |this, cx| {
-            cx.background_executor().timer(SURFACE_KEEP_ALIVE).await;
+            cx.background_executor().timer(SIDEBAR_KEEP_ALIVE).await;
             let _ = cx.update_window(window_handle, |_, window, cx| {
                 let _ = this.update(cx, |s, cx| {
                     if s.chrome.sidebar_retention.expire(ticket) {
@@ -113,13 +113,15 @@ impl Shell {
                 let dark = Ui::get(cx).colors.dark;
                 let view = cx.new(|cx| HostedView::deferred("sidebar", serde_json::from_value(json!({"role":"inspector"})).unwrap(), dark, window, cx));
                 let sub = self.subscribe_sidebar_view(&view, window, cx);
-                // The view notifies once it has drawn pushed content; the panel then swaps its placeholder for it.
-                let observe = cx.observe(&view, |_, _, cx| cx.notify());
+                // `HostedEvent::ContentReady` already calls `cx.notify()`; avoid redundant double-observe notifications.
+                let observe = cx.observe(&view, |_, _, _| {});
                 self.schedule_inspector_reveal(view.entity_id(), cx);
                 let view_id = view.entity_id();
                 let view_weak = view.downgrade();
                 cx.spawn(async move |this, cx| {
-                    cx.background_executor().timer(std::time::Duration::from_millis(16)).await;
+                    // Stagger inspector start behind sidebar (1ms) so both QuickJS engines do not
+                    // simultaneously saturate `AppleTextSystem` on initial `/workspace` entry.
+                    cx.background_executor().timer(std::time::Duration::from_millis(180)).await;
                     let still_mounted = this
                         .read_with(cx, |s, _| s.chrome.inspector.as_ref().is_some_and(|slot| slot.view.entity_id() == view_id))
                         .unwrap_or(false);
@@ -146,7 +148,7 @@ impl Shell {
             return;
         };
         cx.spawn(async move |this, cx| {
-            cx.background_executor().timer(SURFACE_KEEP_ALIVE).await;
+            cx.background_executor().timer(INSPECTOR_KEEP_ALIVE).await;
             let _ = this.update(cx, |s, _| {
                 if s.chrome.inspector_retention.expire(ticket) {
                     s.chrome.inspector = None;

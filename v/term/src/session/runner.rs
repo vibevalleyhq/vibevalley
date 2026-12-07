@@ -10,15 +10,14 @@ use alacritty_terminal::grid::{Dimensions, Scroll};
 use alacritty_terminal::term::TermMode;
 use alacritty_terminal::vte::ansi::Processor;
 
-use crate::input::Input;
-use crate::pty::Pty;
-use crate::screen::Builder;
 use crate::{Key, KeyInput, Mods, Snapshot, TermError, TermEvent, TermSize, Theme};
+use v_pty::{Pty, REAP_GRACE, ShutdownStage, force_kill};
+use v_term_vt::engine::{NoopTimeout, TermEngine, encode_paste};
+use v_term_vt::input::Input;
+use v_term_vt::osc::{OscEvent, OscScanner, PromptMark};
+use v_term_vt::screen::Builder;
+use v_term_vt::selection::SelectionState;
 
-use super::engine::{NoopTimeout, TermEngine, encode_paste};
-use super::osc::{OscEvent, OscScanner, PromptMark};
-use super::selection::SelectionState;
-use super::shutdown::{REAP_GRACE, ShutdownStage, force_kill};
 use super::{Msg, Shared};
 
 /// Minimum spacing between published snapshots while output keeps arriving.
@@ -245,7 +244,7 @@ impl Session {
         self.engine.resize(size);
         self.drain_term_events();
         if self.writable() {
-            self.pty.resize(size);
+            self.pty.resize(crate::to_pty_size(size));
         }
         self.dirty = true;
     }

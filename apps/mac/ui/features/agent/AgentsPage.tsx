@@ -2,6 +2,7 @@ import { Scroll, signal, Text, View, windowSize, type JSX } from "nsh";
 
 import { t } from "@vibevalley/i18n";
 import { type Agent, DEFAULT_ORCHESTRATOR, type RuntimeInfo, TemplateCategoryValues } from "@vibevalley/protocol";
+import { type RoleAvatarId } from "@vibevalley/ui/agent";
 
 import { Button, ButtonLink } from "../../design/Button";
 import { AgentCodeBadge, AgentFace, AgentModeBadge, OrchestratorFace } from "../../design/domain/Face";
@@ -538,7 +539,7 @@ function OrchestratorRow(props: { agent: Agent; first: boolean; wide: boolean })
 
 function WorkerRow(props: {
   agent: Agent;
-  defaultAvatar?: string | undefined;
+  defaultAvatar?: RoleAvatarId | undefined;
   runtime?: RuntimeInfo | undefined;
   errors: readonly LocalizedAgentProblem[];
   first: boolean;

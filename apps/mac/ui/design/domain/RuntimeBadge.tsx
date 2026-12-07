@@ -1,18 +1,15 @@
 import { Image, View } from "nsh";
 
 import { t } from "@vibevalley/i18n";
-import type { RuntimeInfo } from "@vibevalley/protocol";
+import { runtimeName } from "@vibevalley/ui/agent";
+import { initialOf } from "@vibevalley/ui/components";
 
 import { engineLogoUrl, useAssetsDir } from "../art";
 import { useDesignHost } from "../host";
 import { Icon } from "../Icon";
 import { Bubble } from "../Tip";
 
-/** The runtime list's label for it; the runtime's id when unlisted. */
-export const runtimeName = (runtimes: readonly RuntimeInfo[], runtime: string) => runtimes.find((r) => r.id === runtime)?.preset.label ?? runtime;
-
-/** The first letter of a name, as a face or a mark shows it when no portrait is loaded. */
-export const initialOf = (name: string) => ([...name.trim()][0] ?? "?").toUpperCase();
+export { initialOf, runtimeName };
 
 /** The execution engine badge stamped on a profile or session portrait. */
 export function RuntimeBadge(props: { runtime: string; size: number }) {

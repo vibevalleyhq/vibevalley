@@ -174,7 +174,7 @@ function MenuRow(props: {
 }) {
   return (
     <View role="button" testID={props.testid} onPress={props.onPress} class="h-7 flex-row items-center gap-2 rounded-md px-2 hover:bg-hover">
-      <Icon name={props.icon} size={12} tone={props.danger === true ? "bad" : "muted"} />
+      <Icon name={props.icon} size={12} tone={props.danger === true ? "berry" : "muted"} />
       <Text class={`text-xs ${props.danger === true ? "text-berry" : "text-ink"}`}>{props.label}</Text>
     </View>
   );

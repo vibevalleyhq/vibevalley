@@ -176,6 +176,7 @@ export interface DollyViewportProps {
   readonly showIds: boolean;
   readonly showSafe: boolean;
   readonly opening: boolean;
+  readonly dark: boolean;
   readonly selectedId: number | null;
   readonly zoomMode: string;
 }
@@ -187,7 +188,7 @@ export interface DollyViewportEvents {
 }
 
 export const NativeDollyViewport = nativeComponent<DollyViewportProps, DollyViewportEvents>("vv.dolly-viewport", {
-  props: ["showBoxes", "showIds", "showSafe", "opening", "selectedId", "zoomMode"],
+  props: ["showBoxes", "showIds", "showSafe", "opening", "dark", "selectedId", "zoomMode"],
   events: ["select", "targetWidth", "resetZoom"],
 });
 
@@ -201,6 +202,7 @@ export interface DollyTimelineProps {
   readonly loopStart: number | null;
   readonly loopEnd: number | null;
   readonly soundMixing: boolean;
+  readonly dark: boolean;
   readonly zoom: number;
 }
 
@@ -214,7 +216,7 @@ export interface DollyTimelineEvents {
 }
 
 export const NativeDollyTimeline = nativeComponent<DollyTimelineProps, DollyTimelineEvents>("vv.dolly-timeline", {
-  props: ["frame", "totalFrames", "fps", "playing", "muted", "loopEnabled", "loopStart", "loopEnd", "soundMixing", "zoom"],
+  props: ["frame", "totalFrames", "fps", "playing", "muted", "loopEnabled", "loopStart", "loopEnd", "soundMixing", "dark", "zoom"],
   events: ["seek", "scrubStart", "scrubEnd", "setLoopRange", "zoomChange", "selectProblem"],
 });
 
@@ -227,6 +229,7 @@ export interface DollyScrubCardProps {
   readonly times: readonly number[];
   readonly duration: number;
   readonly current: boolean;
+  readonly dark: boolean;
 }
 
 export interface DollyScrubCardEvents {
@@ -234,7 +237,7 @@ export interface DollyScrubCardEvents {
 }
 
 export const NativeDollyScrubCard = nativeComponent<DollyScrubCardProps, DollyScrubCardEvents>("vv.dolly-scrub-card", {
-  props: ["posterPath", "atlasPath", "columns", "rows", "count", "times", "duration", "current"],
+  props: ["posterPath", "atlasPath", "columns", "rows", "count", "times", "duration", "current", "dark"],
   events: ["pick"],
 });
 
@@ -264,7 +267,7 @@ async function callDollyStrict<T>(name: string, data: unknown = {}, timeout = 60
 }
 
 export const dollyClient = {
-  catalog: () => callDolly<DollyCatalogResponse>("dolly.catalog", {}, 15_000),
+  catalog: (refresh = false) => callDolly<DollyCatalogResponse>("dolly.catalog", refresh ? { refresh: true } : {}, 15_000),
   openProject: (payload: { readonly project: string; readonly width?: number; readonly at?: number | null }) =>
     callDollyStrict<DollyOpenResult>("dolly.openProject", payload, 120_000),
   seek: (payload: { readonly frame?: number; readonly at?: number; readonly width?: number; readonly fetchOutline?: boolean }) =>

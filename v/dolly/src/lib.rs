@@ -14,8 +14,10 @@ pub mod scene;
 pub mod video;
 
 pub use v_audio as audio;
+pub use v_audio::dsp as audio_dsp;
 pub use v_geom as geom;
 pub use v_gfx as gfx;
+pub use v_gfx::{geo3d, marks, raster, style};
 
 pub use poster::{
     AnimNumber, DollyError, DollyNode, DollySceneSpec, DollySourceKind, DollyTrack, EaseKind, Keyframe, SpringConfig, evaluate_dolly_frame,

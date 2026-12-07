@@ -6,8 +6,8 @@ use super::policy::{
 
 #[test]
 fn file_urls_decode() {
-    assert_eq!(crate::host::percent_decode("/tmp/%E6%88%AA%E5%9B%BE%201.png"), "/tmp/截图 1.png");
-    assert_eq!(crate::host::percent_decode("/a%zzb%"), "/a%zzb%");
+    assert_eq!(crate::platform::host::percent_decode("/tmp/%E6%88%AA%E5%9B%BE%201.png"), "/tmp/截图 1.png");
+    assert_eq!(crate::platform::host::percent_decode("/a%zzb%"), "/a%zzb%");
 }
 
 #[test]

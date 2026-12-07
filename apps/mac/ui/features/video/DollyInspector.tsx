@@ -118,7 +118,7 @@ export function DollyInspector(props: DollyInspectorProps) {
 
           <If when={selectedNode()}>
             {(node) => (
-              <View testID="video-selected-node-card" class="max-h-60 shrink-0 gap-2 border-t border-line bg-surface p-3">
+              <View testID="video-selected-node-card" class="max-h-60 shrink-0 gap-2 border-t border-line bg-page p-3">
                 <View class="flex-row items-center justify-between gap-2">
                   <Text class="truncate font-mono text-xs font-semibold text-ink">{`${node().kind}${node().key ? ` (${node().key})` : ""} #${node().id}`}</Text>
                   <Button size="compact" tone="quiet" onPress={() => props.onSelectNode(null)}>

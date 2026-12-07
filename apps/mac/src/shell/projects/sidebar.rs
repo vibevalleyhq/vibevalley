@@ -4,7 +4,7 @@ use vibevalley_workspace::PaneKind;
 
 use crate::hosted::EncodedFrame;
 use crate::hosted::frames::{self, RailProject};
-use crate::panes::PaneEntity;
+use crate::shell::pane_entity::PaneEntity;
 use crate::shell::slots::ProjectView;
 
 use super::super::Shell;
@@ -70,18 +70,18 @@ impl Shell {
                                         status
                                             .agent
                                             .as_deref()
-                                            .map(|agent| crate::terminal::agent_display_name(agent, status.label.as_deref().unwrap_or(agent)))
+                                            .map(|agent| v_gpui::terminal::agent_display_name(agent, status.label.as_deref().unwrap_or(agent)))
                                     } else {
                                         status.label
                                     };
                                     let state = match status.state {
-                                        crate::terminal::RunningState::Working => vibevalley_protocol::HostRailRunningState::Working,
-                                        crate::terminal::RunningState::Ready => vibevalley_protocol::HostRailRunningState::Ready,
-                                        crate::terminal::RunningState::Idle => vibevalley_protocol::HostRailRunningState::Idle,
+                                        v_gpui::terminal::RunningState::Working => vibevalley_protocol::HostRailRunningState::Working,
+                                        v_gpui::terminal::RunningState::Ready => vibevalley_protocol::HostRailRunningState::Ready,
+                                        v_gpui::terminal::RunningState::Idle => vibevalley_protocol::HostRailRunningState::Idle,
                                     };
                                     (
                                         "terminal",
-                                        status.state == crate::terminal::RunningState::Working,
+                                        status.state == v_gpui::terminal::RunningState::Working,
                                         state,
                                         status.agent,
                                         running_label,
@@ -231,6 +231,8 @@ impl Shell {
         cx: &mut Context<Self>,
     ) {
         let mut built_rail: Option<EncodedFrame> = None;
+        let mut git_by_project: std::collections::HashMap<vibevalley_workspace::ProjectId, EncodedFrame> = std::collections::HashMap::new();
+        let mut files_by_project: std::collections::HashMap<vibevalley_workspace::ProjectId, EncodedFrame> = std::collections::HashMap::new();
         for ((pid, _), slot) in &self.workspace.panes {
             let PaneEntity::Hosted(view) = &slot.entity else { continue };
             if view.read(cx).view_name() != CHAT_PANE_VIEW {
@@ -238,9 +240,35 @@ impl Shell {
             }
             let Some(pv) = self.workspace.projects.get(pid) else { continue };
             let reuse_active = active_id == Some(*pid);
-            let local_git = (topics.git && !(reuse_active && active_git.is_some()))
-                .then(|| git_frame(pv, self.workspace.latest_sessions.as_deref(), self.workspace.latest_board.as_deref()));
-            let local_files = (topics.files && !(reuse_active && active_files.is_some())).then(|| frames::file_tree(&pv.tree, &pv.tones));
+            let git_ref = if topics.git {
+                if reuse_active && let Some(g) = active_git {
+                    Some(g)
+                } else {
+                    Some(git_by_project.entry(*pid).or_insert_with(|| {
+                        EncodedFrame::encode::<host_frames::Git>(&git_frame(
+                            pv,
+                            self.workspace.latest_sessions.as_deref(),
+                            self.workspace.latest_board.as_deref(),
+                        ))
+                    }) as &EncodedFrame)
+                }
+            } else {
+                None
+            };
+            let files_ref = if topics.files {
+                if reuse_active && let Some(f) = active_files {
+                    Some(f)
+                } else {
+                    Some(
+                        files_by_project
+                            .entry(*pid)
+                            .or_insert_with(|| EncodedFrame::encode::<host_frames::Files>(&frames::file_tree(&pv.tree, &pv.tones)))
+                            as &EncodedFrame,
+                    )
+                }
+            } else {
+                None
+            };
             let rail_ref = if topics.rail {
                 if let Some(r) = prebuilt_rail {
                     Some(r)
@@ -308,19 +336,11 @@ impl Shell {
                 None
             };
             view.update(cx, |v, cx| {
-                if topics.git {
-                    if reuse_active && let Some(g) = active_git {
-                        v.push_encoded(g, cx);
-                    } else if let Some(g) = &local_git {
-                        v.push::<host_frames::Git>(g, cx);
-                    }
+                if let Some(g) = git_ref {
+                    v.push_encoded(g, cx);
                 }
-                if topics.files {
-                    if reuse_active && let Some(f) = active_files {
-                        v.push_encoded(f, cx);
-                    } else if let Some(f) = &local_files {
-                        v.push::<host_frames::Files>(f, cx);
-                    }
+                if let Some(f) = files_ref {
+                    v.push_encoded(f, cx);
                 }
                 if let Some(r) = rail_ref {
                     v.push_encoded(r, cx);

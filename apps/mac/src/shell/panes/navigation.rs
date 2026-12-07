@@ -5,8 +5,8 @@ use serde_json::{Value, json};
 use vibevalley_server::gateway::bridge::BridgeRpc as _;
 use vibevalley_workspace::{Axis, PaneKind, ProjectId, TabId};
 
-use crate::panes::PaneEntity;
-use crate::terminal::SpawnSpec;
+use crate::shell::pane_entity::PaneEntity;
+use v_gpui::terminal::SpawnSpec;
 
 use super::super::{DioramaSlot, NativeRoute, Shell};
 use super::policy::{TabCloseAction, closed_chat_session_id, non_terminal_tab_busy_label, tab_close_action, terminal_history_path};
@@ -41,8 +41,8 @@ impl Shell {
         }
         self.chrome.set_native_route(NativeRoute::Farm);
         self.chrome.native_diorama = None;
-        let view = cx.new(|cx| crate::diorama::DioramaView::new(scene, props, cx));
-        let sub = cx.subscribe_in(&view, window, |this, _, event: &crate::diorama::DioramaEvent, window, cx| {
+        let view = cx.new(|cx| crate::hosted::adapters::diorama::DioramaView::new(scene, props, cx));
+        let sub = cx.subscribe_in(&view, window, |this, _, event: &crate::hosted::adapters::diorama::DioramaEvent, window, cx| {
             this.on_diorama_event(event.clone(), window, cx)
         });
         window.focus(&gpui::Focusable::focus_handle(view.read(cx), cx), cx);
@@ -74,7 +74,7 @@ impl Shell {
     }
 
     pub fn open_detail_tab(&mut self, route: &str, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(canonical) = crate::detail_pane::canonical_detail_route(route) else {
+        let Some(canonical) = crate::hosted::adapters::detail_pane::canonical_detail_route(route) else {
             self.navigate_workbench(route, cx);
             return;
         };
@@ -259,7 +259,7 @@ impl Shell {
     }
 
     pub fn focus_active_pane(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        crate::host::restore_window_first_responder();
+        crate::platform::host::restore_window_first_responder();
         self.ensure_panes(window, cx);
         let Some(project) = self.workspace.ws.active() else {
             window.focus(&self.focus, cx);
@@ -277,7 +277,7 @@ impl Shell {
     }
 
     pub(crate) fn restore_surface_focus(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        crate::host::restore_window_first_responder();
+        crate::platform::host::restore_window_first_responder();
         if self.overlays.palette.is_some() || self.overlays.startup.failure.is_some() {
             return;
         }

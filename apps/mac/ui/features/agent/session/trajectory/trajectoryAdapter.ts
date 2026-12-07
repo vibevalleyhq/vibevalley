@@ -1,64 +1,12 @@
 import { t } from "@vibevalley/i18n";
-import type { SessionEvent } from "@vibevalley/protocol";
 
 import type { VvTrajectoryStep } from "../../../../infra/rich";
-import { collapsedStepSummary, collapsedSummaryText, secondsText, spanTone } from "../runs";
-import { compactTokenBadge, isErrorStep, type RowSpec, type RunGroup, stepKindBadge, stepTextOf } from "./model";
+import { collapsedStepSummary, collapsedSummaryText, secondsText } from "../runs";
+import { compactTokenBadge, isErrorStep, type RowSpec, type RunGroup, stepKindBadge, stepKindOf, stepTextOf, stepToneOf } from "./model";
 
 export interface NativeTrajectoryPayload {
   readonly steps: VvTrajectoryStep[];
   readonly totalDurationMs: number | null;
-}
-
-function stepKindOf(step: SessionEvent): string {
-  switch (step.type) {
-    case "user/message":
-    case "assistant/message":
-      return "message";
-    case "assistant/thinking":
-      return "thought";
-    case "tool/call":
-    case "tool/result":
-      return "tool";
-    case "run/error":
-      return "error";
-    case "run/start":
-    case "run/end":
-      return "turn";
-    case "memory/recalled":
-    case "llm/retry":
-    case "llm/usage":
-    case "permission/request":
-    case "permission/resolved":
-    case "interaction/request":
-    case "interaction/resolved":
-    case "context/compacted":
-    case "hook/notice":
-      return "status";
-  }
-}
-
-function stepToneOf(step: SessionEvent): string {
-  if (isErrorStep(step)) return "bad";
-  if (step.type === "tool/call") {
-    switch (step.action ?? "other") {
-      case "edit_file":
-        return "leaf";
-      case "run_command":
-        return "wheat";
-      case "wait":
-        return "muted";
-      default:
-        return "water";
-    }
-  }
-  const raw = spanTone(step);
-  if (raw === "leaf" || raw === "wheat" || raw === "berry" || raw === "water") return raw;
-  if (raw.startsWith("leaf")) return "leaf";
-  if (raw.startsWith("water")) return "water";
-  if (raw.startsWith("wheat")) return "wheat";
-  if (raw.startsWith("berry")) return "berry";
-  return "muted";
 }
 
 interface StructuredStepDetail {

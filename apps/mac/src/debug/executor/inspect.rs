@@ -6,9 +6,9 @@ use vibevalley_protocol::{VdpCaptureScreenshotParams, VdpLayoutNode, VdpPageMetr
 use vibevalley_workspace::{PaneKind, TabId};
 
 use crate::hosted::{HostedView, ShellDebugHandle};
-use crate::panes::PaneEntity;
+use crate::platform::theme::Ui;
+use crate::shell::pane_entity::PaneEntity;
 use crate::shell::{Shell, tab_title};
-use crate::theme::Ui;
 
 use super::GpuiExecResult;
 
@@ -130,7 +130,7 @@ pub fn dump(shell: &Shell, cx: &App) -> Value {
         "tray": shell.overlays.tray,
         "pane_entities": shell.workspace.panes.len(),
         "memory": crate::platform::memory_ffi::current_process_memory(),
-        "perf": crate::hosted::perf::snapshot(),
+        "perf": crate::platform::perf::snapshot(),
     })
 }
 
@@ -310,7 +310,7 @@ pub fn step_unpainted_dioramas(shell: &Shell, cx: &mut App) {
     }
 }
 
-pub(super) fn active_diorama(s: &Shell) -> Option<Entity<crate::diorama::DioramaView>> {
+pub(super) fn active_diorama(s: &Shell) -> Option<Entity<crate::hosted::adapters::diorama::DioramaView>> {
     if let Some(slot) = &s.chrome.native_diorama {
         return Some(slot.view.clone());
     }
@@ -326,7 +326,7 @@ pub(super) fn active_diorama(s: &Shell) -> Option<Entity<crate::diorama::Diorama
 pub(crate) fn capture_screenshot(params: &VdpCaptureScreenshotParams, window: &mut Window, cx: &mut App) -> GpuiExecResult {
     match params.target.unwrap_or_default() {
         VdpScreenshotTarget::Webview => {
-            let rx = crate::capture::capture_webview_cover(window, params.width, params.height, cx);
+            let rx = crate::platform::capture::capture_webview_cover(window, params.width, params.height, cx);
             GpuiExecResult::PendingWebviewCapture(rx)
         }
         VdpScreenshotTarget::Shell => {

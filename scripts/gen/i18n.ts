@@ -182,7 +182,7 @@ function gen() {
 }
 
 const sources = () =>
-  execFileSync("git", ["ls-files", "-co", "--exclude-standard", "--", "apps", "packages", "crates"], {
+  execFileSync("git", ["ls-files", "-co", "--exclude-standard", "--", "apps", "packages", "crates", "v/gpui"], {
     cwd: root,
     encoding: "utf8",
   })
@@ -191,8 +191,8 @@ const sources = () =>
       (f) =>
         (/^(apps|packages)\/[^/]+\/(src|scripts)\/.*\.tsx?$/u.test(f) ||
           /^apps\/[^/]+\/vite\.config\.ts$/u.test(f) ||
-          // The Rust server and the native app say theirs from the same catalogs.
-          /^(crates\/(?:[^/]+\/){1,2}src\/.*|apps\/mac\/src\/.*)\.rs$/u.test(f) ||
+          // The Rust server, v/gpui surfaces, and native app read from the same catalogs.
+          /^(crates\/(?:[^/]+\/){1,2}src\/.*|apps\/mac\/src\/.*|v\/gpui\/src\/.*)\.rs$/u.test(f) ||
           /^apps\/mac\/ui\/(?!build(?:-shell)?\/).*\.tsx?$/u.test(f)) &&
         !f.endsWith("packages/i18n/src/catalogs.ts") &&
         existsSync(join(root, f)),

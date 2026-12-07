@@ -1,11 +1,13 @@
 //! Hosted views: nsh `AppView`s running the TSX bundle from `ui/`, one
 //! engine per view. Rust pushes frames, the view posts actions back.
 
+pub mod adapters;
+pub mod applet;
 pub mod bridge;
 pub mod connection;
 pub mod frames;
-pub mod perf;
 pub mod remote;
+pub mod serving;
 
 mod bundle;
 mod debug;

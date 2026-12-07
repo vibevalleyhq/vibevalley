@@ -1,6 +1,8 @@
 import { Image, signal, Text, View } from "nsh";
 import { Button } from "nsh/base";
 
+import type { ThemeTone } from "@vibevalley/ui/components";
+
 import { Icon } from "../../design/Icon";
 import type { IconName } from "../../design/icons";
 import { motionClass, motionOff } from "../../design/motion";
@@ -13,7 +15,7 @@ export function TabIconStatus(props: {
   tabId: number;
   logoSrc?: string | undefined;
   fallbackIcon: IconName;
-  iconTone: string;
+  iconTone: ThemeTone;
   state: RailRunningState;
   attention: boolean;
   sweepPhase: boolean;

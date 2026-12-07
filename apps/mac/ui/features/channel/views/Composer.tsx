@@ -3,6 +3,7 @@ import { Input, Progress } from "nsh/base";
 
 import { t } from "@vibevalley/i18n";
 import { type Channel, ISSUE_STATUS_TONES, isHumanParticipant, type NoteViewContext } from "@vibevalley/protocol";
+import type { ThemeTone } from "@vibevalley/ui/components";
 
 import { ButtonLink } from "../../../design/Button";
 import { CompareUploadDialog, type CompareUploadResult } from "../../../design/Compare";
@@ -80,7 +81,7 @@ function BoxButton(props: {
   onPress: () => void;
   disabled?: boolean;
   class?: string;
-  tone?: string;
+  tone?: ThemeTone;
   iconSize?: 12 | 14 | 16;
 }) {
   return (

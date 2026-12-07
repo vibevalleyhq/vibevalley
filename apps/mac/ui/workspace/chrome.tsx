@@ -2,6 +2,7 @@ import { signal, Text, View, type JSX, type TextStyle } from "nsh";
 import { Button } from "nsh/base";
 
 import { t } from "@vibevalley/i18n";
+import type { ThemeTone } from "@vibevalley/ui/components";
 
 import { Icon } from "../design/Icon";
 import type { IconName } from "../design/icons";
@@ -16,7 +17,7 @@ export const menuSeparatorClass = "my-1 h-px bg-line";
 
 export const startEllipsis: TextStyle = { textOverflow: "ellipsis-start" };
 
-function gitTonePair(tone: string | undefined): readonly [textClass: string, iconTone: string] {
+function gitTonePair(tone: string | undefined): readonly [textClass: string, iconTone: ThemeTone] {
   switch (tone) {
     case "modified":
     case "dirty":
@@ -39,7 +40,7 @@ export function gitToneTextClass(tone: string | undefined): string {
   return gitTonePair(tone)[0];
 }
 
-export function gitToneIconTone(tone: string | undefined): string {
+export function gitToneIconTone(tone: string | undefined): ThemeTone {
   return gitTonePair(tone)[1];
 }
 
@@ -130,13 +131,13 @@ export function ShellIconButton(props: {
   icon: IconName;
   onPress: () => void;
   danger?: boolean;
-  tone?: string;
+  tone?: ThemeTone;
   size?: number;
   compact?: boolean;
   disabled?: boolean;
 }) {
   const hovered = signal(false);
-  const iconTone = () => {
+  const iconTone = (): ThemeTone => {
     if (props.disabled === true) return "faint";
     if (props.danger === true) return "berry";
     if (hovered()) return props.tone ?? "ink";

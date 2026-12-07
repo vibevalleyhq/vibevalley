@@ -3,14 +3,14 @@ use std::sync::OnceLock;
 use nsh_platform_gpui::Bundle;
 use serde_json::{Value, json};
 
-use crate::env::{server_home, work_root};
+use crate::platform::env::{server_home, work_root};
 
 /// The bundle's capabilities with the folders the views show files from
 /// added to `fs.read`: VibeValley's assets and the farm (attachments).
 /// Added here because they are only known at run time.
 pub(super) fn capabilities_from(raw: &str) -> String {
     let mut caps: Value = serde_json::from_str(raw).unwrap_or_else(|_| json!({}));
-    let assets = crate::assets::assets_dir();
+    let assets = crate::platform::assets::assets_dir();
     let home = server_home();
     let work_root = work_root();
     let _ = std::fs::create_dir_all(&home);
@@ -167,11 +167,11 @@ fn read_disk_bundle(disk: &DiskBundle) -> Option<(Bundle, &'static str, usize)> 
     }
 }
 
-fn load_bundle(disk: Option<&DiskBundle>, bytecode: &[u8], js: &str, fallback_caps: &str) -> (Bundle, &'static str, &'static str, usize) {
+fn load_bundle(disk: Option<&DiskBundle>, bytecode: &[u8], js: &str, embedded_caps: &str) -> (Bundle, &'static str, &'static str, usize) {
     if let Some((bundle, mode, len)) = disk.and_then(read_disk_bundle) {
         return (bundle, "disk", mode, len);
     }
-    let (bundle, mode) = build_embedded_bundle(bytecode, js, &capabilities_from(fallback_caps));
+    let (bundle, mode) = build_embedded_bundle(bytecode, js, embedded_caps);
     let len = if mode == "nshc" { bytecode.len() } else { js.len() };
     (bundle, "embedded", mode, len)
 }
@@ -185,15 +185,27 @@ fn load_bundle(disk: Option<&DiskBundle>, bytecode: &[u8], js: &str, fallback_ca
 pub(super) fn bundle_for(view: &str) -> Bundle {
     if is_workbench_view(view) {
         static DISK: OnceLock<Option<DiskBundle>> = OnceLock::new();
+        static EMBEDDED_CAPS: OnceLock<String> = OnceLock::new();
         let started = std::time::Instant::now();
         let disk = DISK.get_or_init(|| resolve_disk_bundle(true, CAPABILITIES));
-        let (bundle, source, mode, bytes) = load_bundle(disk.as_ref(), BUNDLE_NSHC, BUNDLE_JS, CAPABILITIES);
+        let caps = if disk.is_none() {
+            EMBEDDED_CAPS.get_or_init(|| capabilities_from(CAPABILITIES)).as_str()
+        } else {
+            ""
+        };
+        let (bundle, source, mode, bytes) = load_bundle(disk.as_ref(), BUNDLE_NSHC, BUNDLE_JS, caps);
         let _ = WORKBENCH_BUNDLE_MODE.set(mode);
-        super::perf::record_workbench_bundle(source, mode, bytes, started.elapsed().as_secs_f64() * 1_000.0);
+        crate::platform::perf::record_workbench_bundle(source, mode, bytes, started.elapsed().as_secs_f64() * 1_000.0);
         bundle
     } else {
         static DISK: OnceLock<Option<DiskBundle>> = OnceLock::new();
+        static EMBEDDED_CAPS: OnceLock<String> = OnceLock::new();
         let disk = DISK.get_or_init(|| resolve_disk_bundle(false, SHELL_CAPABILITIES));
-        load_bundle(disk.as_ref(), SHELL_BUNDLE_NSHC, SHELL_BUNDLE_JS, SHELL_CAPABILITIES).0
+        let caps = if disk.is_none() {
+            EMBEDDED_CAPS.get_or_init(|| capabilities_from(SHELL_CAPABILITIES)).as_str()
+        } else {
+            ""
+        };
+        load_bundle(disk.as_ref(), SHELL_BUNDLE_NSHC, SHELL_BUNDLE_JS, caps).0
     }
 }

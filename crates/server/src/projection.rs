@@ -51,15 +51,7 @@ pub(crate) async fn project_slices_batch_typed(sources: &SliceSources, batch: &[
     let dberr = |e: DbError| e.to_string();
 
     let needs_farm = batch.iter().any(|(k, _)| *k == SliceKind::Farm);
-    let mut pre_drained_effects = if needs_farm && can_defer {
-        sources.ctx.live.to_core_snapshot(true).effects
-    } else {
-        Vec::new()
-    };
-    let defer_farm = needs_farm && can_defer && !pre_drained_effects.is_empty();
-    if defer_farm {
-        sources.ctx.live.push_farm_effects(std::mem::take(&mut pre_drained_effects));
-    }
+    let defer_farm = needs_farm && can_defer && sources.ctx.live.has_pending_farm_effects();
 
     let needs_core_snapshot = batch.iter().any(|(k, _)| match k {
         SliceKind::Board | SliceKind::Sessions | SliceKind::Inbox => true,
@@ -68,6 +60,7 @@ pub(crate) async fn project_slices_batch_typed(sources: &SliceSources, batch: &[
     });
     let needs_channels = batch.iter().any(|(k, _)| matches!(k, SliceKind::Board | SliceKind::Collab));
     let needs_mentions = batch.iter().any(|(k, _)| matches!(k, SliceKind::Collab | SliceKind::Inbox));
+    let needs_crons = batch.iter().any(|(k, _)| matches!(k, SliceKind::Inbox | SliceKind::Ops));
     let project_farm_now = needs_farm && !defer_farm;
 
     let core_fut = async {
@@ -86,10 +79,6 @@ pub(crate) async fn project_slices_batch_typed(sources: &SliceSources, batch: &[
                 }
                 let mut live = sources.ctx.live.to_core_snapshot(project_farm_now);
                 if project_farm_now {
-                    if !pre_drained_effects.is_empty() {
-                        pre_drained_effects.extend(live.effects);
-                        live.effects = pre_drained_effects;
-                    }
                     live.plays = sources.game.plays_snapshot();
                 }
                 let shared = prepare_shared_context(&raw_issues, &raw_sessions, &live);
@@ -109,7 +98,14 @@ pub(crate) async fn project_slices_batch_typed(sources: &SliceSources, batch: &[
         }
     };
 
-    let (shared_bundle, chat_bundle) = tokio::join!(core_fut, chat_fut);
+    let crons_fut = async {
+        if !needs_crons {
+            return Vec::new();
+        }
+        sources.cron.list().await.unwrap_or_default()
+    };
+
+    let (shared_bundle, chat_bundle, shared_crons) = tokio::join!(core_fut, chat_fut, crons_fut);
 
     let mut out = Vec::with_capacity(batch.len());
     for &(kind, seq) in batch {
@@ -171,11 +167,10 @@ pub(crate) async fn project_slices_batch_typed(sources: &SliceSources, batch: &[
             },
             SliceKind::Inbox => match (&shared_bundle, &chat_bundle) {
                 (Ok(Some((_, _, shared))), Ok(chat)) => {
-                    let crons = sources.cron.list().await.unwrap_or_default();
                     let (call, call_reason) = sources.ctx.live.call_snapshot();
                     let slice = Arc::new(project_inbox_shared(
                         shared,
-                        &crons,
+                        &shared_crons,
                         chat.user_mentions.as_deref().unwrap_or(&[]),
                         &sources.ctx.live.runtime_inbox_snapshot(),
                         call,
@@ -190,7 +185,7 @@ pub(crate) async fn project_slices_batch_typed(sources: &SliceSources, batch: &[
             SliceKind::Ops => match sources.note.media.list().await {
                 Ok(media) => {
                     let input = OpsInput {
-                        crons: sources.cron.list().await.unwrap_or_default(),
+                        crons: shared_crons.clone(),
                         media: Some(media),
                     };
                     let slice = Arc::new(project_ops(&input, seq));

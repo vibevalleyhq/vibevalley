@@ -9,7 +9,7 @@ import {
   type RunnerAction,
   type SharedActionOptions,
   type SharedFormOptions,
-} from "@vibevalley/protocol/ui";
+} from "@vibevalley/ui";
 
 import { reportActRefusal } from "./act";
 import { linkIn, useRegistry } from "./state/atom";

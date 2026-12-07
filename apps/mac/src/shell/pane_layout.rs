@@ -2,15 +2,15 @@
 //! dividers, and per group a tab bar over the active tab's pane.
 
 use gpui::{
-    AnyElement, App, AppContext as _, Context, Div, Hsla, InteractiveElement as _, IntoElement, MouseButton, ParentElement as _, Render, Stateful,
+    AnyElement, App, AppContext as _, Context, Div, InteractiveElement as _, IntoElement, MouseButton, ParentElement as _, Render, Stateful,
     StatefulInteractiveElement as _, Styled as _, Window, canvas, div, px, relative,
 };
 use vibevalley_workspace::{Axis, Group, GroupId, Layout, Node, PaneKind, ProjectId, Tab, TabId};
 
-use crate::host_types::{chat_runtime_label, shell_name};
-use crate::icon::{TOOLTIP_SHOW_DELAY, gpui_icon, gpui_tooltip};
-use crate::panes::terminal_name;
-use crate::theme::{Palette, Ui};
+use crate::platform::host::types::{chat_runtime_label, shell_name};
+use crate::platform::theme::{Palette, Ui};
+use crate::shell::pane_entity::terminal_name;
+use v_gpui::kit::{TOOLTIP_SHOW_DELAY, gpui_icon, gpui_tooltip};
 
 use super::Shell;
 use super::pane_menus::{render_new_tab_slot, render_tab_context_menu, render_tab_list_slot, render_terminal_hooks_slot};
@@ -157,7 +157,7 @@ pub fn tab_title(shell: &Shell, tab: &Tab, cx: &App) -> String {
         }
         PaneKind::Hosted { module, props } if module == "detail" => {
             let pid = shell.workspace.ws.active_id().unwrap_or_default();
-            if let Some(crate::panes::PaneEntity::Detail(view)) = shell.workspace.panes.get(&(pid, tab.id)).map(|s| &s.entity) {
+            if let Some(crate::shell::pane_entity::PaneEntity::Detail(view)) = shell.workspace.panes.get(&(pid, tab.id)).map(|s| &s.entity) {
                 view.read(cx).title().to_owned()
             } else {
                 props
@@ -415,7 +415,7 @@ fn render_tabs_row(
         let tab_hook_icon = match &tab.kind {
             PaneKind::Terminal { .. } => {
                 let hook_status = shell.terminal_hook_status_for_tab(tab, cx);
-                crate::terminal::hook_badge_label(&hook_status)
+                v_gpui::terminal::hook_badge_label(&hook_status)
                     .map(|_| gpui_icon("plug", 11.0, if hook_status.pending_restart { colors.warning } else { colors.accent }))
             }
             _ => None,
@@ -569,29 +569,7 @@ fn render_inspector_toggle(inspector_open: bool, colors: &Palette, cx: &mut Cont
 }
 
 pub(super) fn icon_toggle_btn(id: impl Into<gpui::ElementId>, icon: &str, icon_size: f32, tip: &'static str, active: bool, colors: &Palette) -> Stateful<Div> {
-    let hover_bg = colors.hover;
-    let btn = div()
-        .id(id)
-        .size(px(26.0))
-        .flex_none()
-        .flex()
-        .items_center()
-        .justify_center()
-        .rounded(px(6.0))
-        .border_1()
-        .cursor_pointer()
-        .tooltip(gpui_tooltip(tip, colors))
-        .tooltip_show_delay(TOOLTIP_SHOW_DELAY);
-    if active {
-        btn.bg(colors.elevated)
-            .border_color(colors.border)
-            .child(gpui_icon(icon, icon_size, colors.text))
-    } else {
-        btn.bg(transparent())
-            .border_color(transparent())
-            .hover(move |s| s.bg(hover_bg))
-            .child(gpui_icon(icon, icon_size, colors.muted))
-    }
+    v_gpui::kit::icon_toggle_button(id, icon, icon_size, tip, active, colors)
 }
 
 fn render_group_content(shell: &Shell, g: &Group, pid: ProjectId) -> AnyElement {
@@ -611,9 +589,7 @@ fn render_group_content(shell: &Shell, g: &Group, pid: ProjectId) -> AnyElement 
     }
 }
 
-pub(super) fn transparent() -> Hsla {
-    gpui::hsla(0.0, 0.0, 0.0, 0.0)
-}
+pub(super) use v_gpui::kit::transparent;
 
 trait TabLook {
     fn tab_style(self, active: bool, colors: &Palette) -> Self;

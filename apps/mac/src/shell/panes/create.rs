@@ -4,14 +4,14 @@ use gpui::{AppContext as _, Context, Window};
 use serde_json::json;
 use vibevalley_workspace::{PaneKind, ProjectId, TabId};
 
-use crate::detail_pane::{DetailPaneEvent, DetailView};
-use crate::diff::DiffView;
 use crate::hosted::HostedView;
-use crate::markdown_pane::{MarkdownPaneEvent, MarkdownView};
-use crate::panes::PaneEntity;
-use crate::terminal::SpawnSpec;
-use crate::theme::Ui;
-use crate::viewer::FileViewer;
+use crate::hosted::adapters::detail_pane::{DetailPaneEvent, DetailView};
+use crate::hosted::adapters::markdown_pane::{MarkdownPaneEvent, MarkdownView};
+use crate::platform::theme::Ui;
+use crate::shell::pane_entity::PaneEntity;
+use v_gpui::diff::DiffView;
+use v_gpui::terminal::SpawnSpec;
+use v_gpui::viewer::FileViewer;
 
 use super::super::{PaneSlot, Shell};
 
@@ -132,12 +132,12 @@ impl Shell {
             }
             PaneKind::File { path } => {
                 let view = cx.new(|cx| FileViewer::new(path, cx));
-                let sub = cx.subscribe_in(&view, window, |this, view, event: &crate::viewer::ViewerEvent, window, cx| match event {
-                    crate::viewer::ViewerEvent::OpenInEditor(target) => {
+                let sub = cx.subscribe_in(&view, window, |this, view, event: &v_gpui::viewer::ViewerEvent, window, cx| match event {
+                    v_gpui::viewer::ViewerEvent::OpenInEditor(target) => {
                         let path = view.read(cx).path().to_path_buf();
                         this.open_in_editor_target(&path, target.clone(), window, cx);
                     }
-                    crate::viewer::ViewerEvent::Preview => {
+                    v_gpui::viewer::ViewerEvent::Preview => {
                         let path = view.read(cx).path().to_path_buf();
                         this.open_pane(
                             PaneKind::Hosted {
@@ -148,9 +148,9 @@ impl Shell {
                             cx,
                         );
                     }
-                    crate::viewer::ViewerEvent::Reveal => {
+                    v_gpui::viewer::ViewerEvent::Reveal => {
                         let path = view.read(cx).path().to_path_buf();
-                        Self::bg(cx, move || crate::host::reveal(&path), |_, _, _| {});
+                        Self::bg(cx, move || crate::platform::host::reveal(&path), |_, _, _| {});
                     }
                 });
                 PaneSlot {
@@ -160,8 +160,8 @@ impl Shell {
             }
             PaneKind::Diff { spec, path, repo } => {
                 let repo = repo.unwrap_or_else(|| root.to_path_buf());
-                let view = cx.new(|cx| DiffView::new(repo, spec, path, cx));
-                let sub = cx.subscribe(&view, move |this: &mut Shell, _, _: &crate::diff::DiffChanged, cx| {
+                let view = cx.new(|cx| DiffView::new(repo, crate::shell::adapters::to_gpui_diff_spec(spec), path, cx));
+                let sub = cx.subscribe(&view, move |this: &mut Shell, _, _: &v_gpui::diff::DiffChanged, cx| {
                     this.refresh_git(pid, cx);
                 });
                 PaneSlot {
@@ -194,7 +194,7 @@ impl Shell {
                     }
                     MarkdownPaneEvent::Reveal => {
                         let path = view.read(cx).path().to_path_buf();
-                        Self::bg(cx, move || crate::host::reveal(&path), |_, _, _| {});
+                        Self::bg(cx, move || crate::platform::host::reveal(&path), |_, _, _| {});
                     }
                 });
                 PaneSlot {
@@ -207,7 +207,7 @@ impl Shell {
                 let view = cx.new(|cx| DetailView::new(route, window, cx));
                 let sub = cx.subscribe_in(&view, window, |this, _, event: &DetailPaneEvent, window, cx| match event {
                     DetailPaneEvent::OpenRoute(route) => {
-                        if crate::detail_pane::canonical_detail_route(route).is_some() {
+                        if crate::hosted::adapters::detail_pane::canonical_detail_route(route).is_some() {
                             this.open_detail_tab(route, window, cx);
                         } else {
                             this.navigate_workbench(route, cx);
@@ -243,8 +243,8 @@ impl Shell {
                 if props.get("cwd").is_none() {
                     props["cwd"] = json!(root);
                 }
-                let view = cx.new(|cx| crate::diorama::DioramaView::new(&scene, props, cx));
-                let sub = cx.subscribe_in(&view, window, |this, _, event: &crate::diorama::DioramaEvent, window, cx| {
+                let view = cx.new(|cx| crate::hosted::adapters::diorama::DioramaView::new(&scene, props, cx));
+                let sub = cx.subscribe_in(&view, window, |this, _, event: &crate::hosted::adapters::diorama::DioramaEvent, window, cx| {
                     this.on_diorama_event(event.clone(), window, cx)
                 });
                 PaneSlot {

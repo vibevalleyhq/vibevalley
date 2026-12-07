@@ -88,6 +88,7 @@ export function VideoPage(_props: { readonly rest: string }) {
   const muted = signal(false);
   const soundMixing = signal(false);
   const hasSound = signal(false);
+  const soundLaneCount = signal(1);
   const timelineZoom = signal(1.0);
   const zoomMode = signal<DollyZoomMode>("fit");
   const showBoxes = signal(false);
@@ -103,6 +104,13 @@ export function VideoPage(_props: { readonly rest: string }) {
 
   const isDark = computed(() => colorScheme() === "dark");
   const isDollyTsx = computed(() => project()?.engineKind === "dollyTsx");
+  const timelineHeightClass = computed(() => {
+    const lanes = soundLaneCount();
+    if (lanes >= 3) return "h-64 w-full";
+    if (lanes === 2) return "h-56 w-full";
+    if (lanes === 1) return "h-48 w-full";
+    return "h-40 w-full";
+  });
   const dirty = computed(() => activeFile() !== null && draftSource() !== savedSource());
   const knownProjects = computed(() => mergeVideoProjects(workspaceProjects(), recentVideoProjects()));
 
@@ -310,6 +318,8 @@ export function VideoPage(_props: { readonly rest: string }) {
     const offAudio = host.on<DollyAudioReady | null>("audio.ready", (info) => {
       soundMixing.set(false);
       hasSound.set(info?.hasSound === true);
+      const layers = (info?.waveLayers ?? []).filter((l) => l === "voice" || l === "music" || l === "effects");
+      soundLaneCount.set(layers.length > 0 ? layers.length : info?.hasSound === true ? 1 : 0);
     });
     const offReload = host.on<DollyOpenResult | null>("project.reloaded", (res) => {
       if (res !== null && typeof res.frames === "number") {
@@ -750,6 +760,7 @@ export function VideoPage(_props: { readonly rest: string }) {
             projects={catalogProjects()}
             recent={knownProjects()}
             activeRoot={null}
+            dark={isDark()}
             loading={loading()}
             onOpenCatalogProject={openCatalogProject}
             onOpenRecentRoot={(root) => void openProjectRoot(root)}
@@ -866,6 +877,7 @@ export function VideoPage(_props: { readonly rest: string }) {
                     showIds={showBoxes()}
                     showSafe={showSafe()}
                     opening={studioOpening()}
+                    dark={isDark()}
                     selectedId={selectedNodeId()}
                     zoomMode={zoomMode()}
                     onSelect={({ id }) => {
@@ -887,7 +899,7 @@ export function VideoPage(_props: { readonly rest: string }) {
                 </View>
 
                 <View testID="video-studio-transport" class="shrink-0 flex-col border-t border-line bg-elevated">
-                  <View class="h-10 flex-row items-center justify-between gap-2 border-b border-line px-3">
+                  <View class="h-9 flex-row items-center justify-between gap-2 border-b border-line px-3">
                     <View class="flex-row items-center gap-1">
                       <IconButton
                         testid="video-play-btn"
@@ -963,7 +975,7 @@ export function VideoPage(_props: { readonly rest: string }) {
                   </View>
 
                   <If when={proj().scenes.length > 0}>
-                    <View class="h-8 flex-row items-center gap-2 border-b border-line bg-surface px-3">
+                    <View class="h-7 flex-row items-center gap-2 border-b border-line bg-side px-3">
                       <Text class="shrink-0 text-2xs font-medium text-faint">{t("web.video.timeline.sceneTrack")}</Text>
                       <Scroll horizontal class="min-w-0 flex-1">
                         <View class="flex-row items-center gap-1">
@@ -998,6 +1010,7 @@ export function VideoPage(_props: { readonly rest: string }) {
                     loopStart={loopStart()}
                     loopEnd={loopEnd()}
                     soundMixing={soundMixing()}
+                    dark={isDark()}
                     zoom={timelineZoom()}
                     onScrubStart={() => void dollyClient.scrubStart()}
                     onSeek={({ frame }) => seekDollyFrame(frame, false)}
@@ -1019,7 +1032,7 @@ export function VideoPage(_props: { readonly rest: string }) {
                       inspectorTab.set("activity");
                       void refreshActivity();
                     }}
-                    class="h-64 w-full"
+                    class={timelineHeightClass()}
                   />
                 </View>
               </View>

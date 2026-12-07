@@ -2,6 +2,7 @@ import { Text, View, windowSize } from "nsh";
 
 import { t } from "@vibevalley/i18n";
 import { type LibraryFileKind, LibraryFileKindValues, type LibrarySort, NOTE_TYPES } from "@vibevalley/protocol";
+import type { ThemeTone } from "@vibevalley/ui/components";
 
 import { Button } from "../../design/Button";
 import { Select } from "../../design/Field";
@@ -25,7 +26,7 @@ interface FilterOption {
 function FilterChip(props: {
   readonly testID: string;
   readonly icon?: IconName | undefined;
-  readonly iconTone?: string | undefined;
+  readonly iconTone?: ThemeTone | undefined;
   readonly label: string;
   readonly count: number;
   readonly active: boolean;

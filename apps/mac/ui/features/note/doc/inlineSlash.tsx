@@ -2,6 +2,7 @@ import { cleanup, computed, effect, signal, Text, untracked, View, windowSize, t
 import { MenuItem } from "nsh/base";
 
 import type { DocBlock, Issue, IssueId, Note, NoteId } from "@vibevalley/protocol";
+import type { ThemeTone } from "@vibevalley/ui/components";
 
 import { Icon } from "../../../design/Icon";
 import type { IconName } from "../../../design/icons";
@@ -28,7 +29,7 @@ export function DocMenuItem(props: {
   readonly testID?: string | undefined;
   readonly icon: IconName;
   readonly iconSize?: 12 | 13 | undefined;
-  readonly iconTone?: string | undefined;
+  readonly iconTone?: ThemeTone | undefined;
   readonly label: string;
   readonly danger?: boolean | undefined;
   readonly checked?: boolean | undefined;

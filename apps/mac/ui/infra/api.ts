@@ -11,7 +11,7 @@ import {
   VibeValleyApi,
   VibeValleyApiError,
 } from "@vibevalley/protocol";
-import { type IntentFault, intentFaultOf } from "@vibevalley/protocol/ui";
+import { type IntentFault, intentFaultOf } from "@vibevalley/ui";
 
 import { transport } from "./transport";
 

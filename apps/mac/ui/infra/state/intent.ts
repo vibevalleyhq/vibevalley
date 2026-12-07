@@ -11,7 +11,7 @@ import {
   type Sent,
   type SliceIntentKind,
   type WatchIntentKind,
-} from "@vibevalley/protocol/ui";
+} from "@vibevalley/ui";
 
 import { faultOf } from "../api";
 import { type Accessor } from "../solid";

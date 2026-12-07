@@ -9,8 +9,8 @@ use vibevalley_workspace::PaneKind;
 
 use crate::hosted::HostedView;
 use crate::hosted::frames::{self, PaletteMode, TreeState};
-use crate::panes::PaneEntity;
-use crate::terminal::TerminalView;
+use crate::shell::pane_entity::PaneEntity;
+use v_gpui::terminal::TerminalView;
 
 use super::{HostChrome, Shell, should_start_sidebar};
 
@@ -79,7 +79,7 @@ pub struct PaneSlot {
 }
 
 pub struct DioramaSlot {
-    pub view: Entity<crate::diorama::DioramaView>,
+    pub view: Entity<crate::hosted::adapters::diorama::DioramaView>,
     pub(super) _sub: Subscription,
 }
 
@@ -252,9 +252,9 @@ impl Shell {
         opening.update(cx, |v, _| {
             v.set_phase(
                 if ok {
-                    crate::diorama::opening::Phase::Ready
+                    crate::shell::overlays::opening::Phase::Ready
                 } else {
-                    crate::diorama::opening::Phase::Failed
+                    crate::shell::overlays::opening::Phase::Failed
                 },
                 100.0,
             )
@@ -270,7 +270,7 @@ impl Shell {
                     let _ = this.update(cx, |s, cx| {
                         if let Some(launch) = s.overlays.launch.take() {
                             launch.update(cx, |view, cx| view.release_art(window, cx));
-                            crate::hosted::perf::mark_opening_dismissed(s.chrome.workbench.read(cx).has_content());
+                            crate::platform::perf::mark_opening_dismissed(s.chrome.workbench.read(cx).has_content());
                         }
                         s.restore_surface_focus(window, cx);
                         cx.notify();
@@ -307,7 +307,7 @@ impl Shell {
             .workspace
             .panes
             .values()
-            .any(|slot| matches!(slot.entity, crate::panes::PaneEntity::File(_)))
+            .any(|slot| matches!(slot.entity, crate::shell::pane_entity::PaneEntity::File(_)))
         {
             let active = self.workspace.ws.active();
             let active_pid = active.map(|p| p.id());
@@ -317,7 +317,7 @@ impl Shell {
                 .panes
                 .iter()
                 .filter_map(|((pid, tab), slot)| match &slot.entity {
-                    crate::panes::PaneEntity::File(v) => Some((v.clone(), Some(*pid) == active_pid && visible.contains(tab))),
+                    crate::shell::pane_entity::PaneEntity::File(v) => Some((v.clone(), Some(*pid) == active_pid && visible.contains(tab))),
                     _ => None,
                 })
                 .collect();

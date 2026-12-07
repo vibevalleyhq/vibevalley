@@ -13001,6 +13001,33 @@ dependencies = [
 ]
 
 [[package]]
+name = "v-gpui"
+version = "0.1.0"
+dependencies = [
+ "base64 0.23.1",
+ "gpui-fast",
+ "image",
+ "nsh-core",
+ "nsh-engine",
+ "nsh-platform-gpui",
+ "serde",
+ "serde_json",
+ "smallvec",
+ "tempfile",
+ "tokio",
+ "tracing",
+ "unicode-segmentation",
+ "unicode-width",
+ "v-component",
+ "v-core",
+ "v-dolly",
+ "v-gfx",
+ "v-term",
+ "v-vfs",
+ "v-whiteboard",
+]
+
+[[package]]
 name = "v-markdown"
 version = "0.1.0"
 dependencies = [
@@ -13080,6 +13107,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "v-pty"
+version = "0.1.0"
+dependencies = [
+ "libc",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "thiserror 2.0.21",
+ "tracing",
+]
+
+[[package]]
 name = "v-shiki"
 version = "0.1.0"
 dependencies = [
@@ -13112,12 +13151,22 @@ version = "0.1.0"
 dependencies = [
  "alacritty_terminal",
  "libc",
- "percent-encoding",
- "serde",
  "serde_json",
  "tempfile",
  "thiserror 2.0.21",
  "tracing",
+ "v-pty",
+ "v-term-vt",
+]
+
+[[package]]
+name = "v-term-vt"
+version = "0.1.0"
+dependencies = [
+ "alacritty_terminal",
+ "percent-encoding",
+ "serde",
+ "tempfile",
  "unicode-segmentation",
  "unicode-width",
 ]
@@ -13347,6 +13396,7 @@ dependencies = [
  "v-diorama",
  "v-dolly",
  "v-gfx",
+ "v-gpui",
  "v-net",
  "v-telemetry",
  "v-term",

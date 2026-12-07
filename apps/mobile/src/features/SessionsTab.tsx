@@ -1,12 +1,12 @@
 import { computed, effect, List, signal, Text, untracked, View } from "nsh";
 
 import { t } from "@vibevalley/i18n";
-import { PHASE_TONES, type PhaseTone, type PhaseView, type SessionEvent, type SessionPermissionDecision, type SessionView } from "@vibevalley/protocol";
+import type { SessionEvent, SessionPermissionDecision, SessionView } from "@vibevalley/protocol";
+import { isMarkdownEvent, phaseTagTone, stepEventIcon } from "@vibevalley/ui/agent";
 
-import type { IconName } from "../../design/icons";
 import { Icon } from "../design/Icon";
 import type { MobileLayout } from "../design/layout";
-import { EmptyPanel, MarkdownText, PillButton, SearchInput, SectionCard, SplitPane, StatusTag, TopBar, type TagTone } from "../design/ui";
+import { EmptyPanel, MarkdownText, PillButton, SearchInput, SectionCard, SplitPane, StatusTag, TopBar } from "../design/ui";
 import { createAction } from "../infra/action";
 import { errorMessage, hapticImpact, hapticNotification, hapticSelection, type RemoteSession } from "../infra/session";
 import { CopyPillButton, createDraftMap, InteractionRequestCard, MobileComposerBar, PermissionRequestCard } from "./shared";
@@ -17,55 +17,13 @@ interface OptimisticSessionEvent {
   readonly event: SessionEvent;
 }
 
-const PHASE_TAG_TONE: Readonly<Record<PhaseTone, TagTone>> = {
-  water: "info",
-  leaf: "ok",
-  berry: "bad",
-  wheat: "wait",
-  muted: "neutral",
-};
-
-const phaseTone = (phase: PhaseView): TagTone => PHASE_TAG_TONE[PHASE_TONES[phase._tag]];
-
-function eventIcon(type: SessionEvent["type"]): IconName {
-  switch (type) {
-    case "tool/call":
-    case "tool/result":
-      return "terminal";
-    case "assistant/thinking":
-      return "idea";
-    case "assistant/message":
-    case "user/message":
-      return "chat";
-    case "permission/request":
-    case "permission/resolved":
-      return "lock";
-    case "interaction/request":
-    case "interaction/resolved":
-      return "reply";
-    case "run/error":
-      return "warn";
-    case "run/start":
-    case "run/end":
-    case "memory/recalled":
-    case "llm/retry":
-    case "llm/usage":
-    case "context/compacted":
-      return "bolt";
-    case "hook/notice":
-      return "warn";
-  }
-}
+const phaseTone = phaseTagTone;
 
 function phaseSubtitle(session: SessionView): string {
   if (session.phase._tag === "working") {
     return session.phase.doing.label || session.phase.doing.actionText || session.brief;
   }
   return session.brief || session.runtime;
-}
-
-function isMarkdownEvent(type: SessionEvent["type"]): boolean {
-  return type === "assistant/message" || type === "assistant/thinking" || type === "user/message";
 }
 
 export function SessionsTab(props: {
@@ -502,7 +460,7 @@ export function SessionsTab(props: {
           return (
             <SectionCard testID={`session-event-${String(ev().seq)}`} class={`gap-1.5 ${isError() ? "border-berry bg-bad-soft/30" : ""}`}>
               <View class="flex-row items-center gap-2">
-                <Icon name={eventIcon(ev().type)} size={14} tone={isError() ? "berry" : "muted"} />
+                <Icon name={stepEventIcon(ev())} size={14} tone={isError() ? "berry" : "muted"} />
                 <Text class={`min-w-0 flex-1 truncate font-mono text-xs font-medium ${isError() ? "text-berry" : "text-muted"}`}>{eventTitle()}</Text>
                 <If when={isToolSettled()}>
                   <StatusTag label={isError() ? "ERR" : "OK"} tone={isError() ? "bad" : "ok"} />

@@ -13,6 +13,7 @@ import {
   type BaseSummaryOp,
   type Note,
 } from "@vibevalley/protocol";
+import type { ThemeTone } from "@vibevalley/ui/components";
 
 import type { IconName } from "../../../design/icons";
 import type { DotTone } from "../../../design/Tag";
@@ -21,7 +22,7 @@ import { coreBridge } from "../../../infra/rich";
 interface OptionToneLook {
   readonly bgClass: string;
   readonly textClass: string;
-  readonly mixToken?: string;
+  readonly mixToken?: ThemeTone;
   /** The solid dot a grid cell draws in place of the tinted pill. */
   readonly dot: DotTone;
 }

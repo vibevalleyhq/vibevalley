@@ -1,6 +1,6 @@
 // Workbench icon names; vector geometry lives in v/component/src/icon.rs (VvIcon).
 import type { SessionAction } from "@vibevalley/protocol";
-import type { IconName } from "@vibevalley/protocol/ui";
+import type { IconName } from "@vibevalley/ui";
 
 export type { IconName };
 

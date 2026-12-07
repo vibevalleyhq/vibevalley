@@ -5,6 +5,7 @@ import { Button, MenuItem, MenuSeparator, Tree } from "nsh/base";
 
 import { t } from "@vibevalley/i18n";
 import type { HostFileTreeFrame, HostTreeItem } from "@vibevalley/protocol";
+import type { ThemeTone } from "@vibevalley/ui/components";
 
 import { Icon } from "../design/Icon";
 import { IconButton } from "../design/IconButton";
@@ -204,7 +205,7 @@ export function FileTree(props: { frame: FilesFrame | null }) {
               if (cur?.hidden === true && cur.tone === "clean") return `text-sm ${weight} text-muted`;
               return `text-sm ${weight} ${gitToneTextClass(cur?.tone)}`;
             };
-            const iconTone = () => {
+            const iconTone = (): ThemeTone => {
               const tone = item()?.tone;
               if (entry.folder) {
                 if (tone === "dirty") return "warn-ink";

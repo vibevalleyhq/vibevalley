@@ -463,6 +463,25 @@ function DirectPicker(props: { onPicked: (channel: string) => void }) {
 
 type PreviewLine = { readonly text: string; readonly tone: "muted" | "accent" | "berry" };
 
+const workerSessionMapCache = new WeakMap<readonly SessionView[], ReadonlyMap<string, SessionView>>();
+
+function workerSessionByProfile(sessions: readonly SessionView[] | undefined): ReadonlyMap<string, SessionView> | undefined {
+  if (!sessions || sessions.length === 0) return undefined;
+  const cached = workerSessionMapCache.get(sessions);
+  if (cached) return cached;
+  const map = new Map<string, SessionView>();
+  for (const h of sessions) {
+    if (h.freeUser === true || h.role !== "worker" || !h.profile) continue;
+    if (h.phase._tag === "working") {
+      map.set(h.profile, h);
+    } else if (h.phase._tag === "failed" && !map.has(h.profile)) {
+      map.set(h.profile, h);
+    }
+  }
+  workerSessionMapCache.set(sessions, map);
+  return map;
+}
+
 function ChannelRow(props: {
   channel: Channel;
   here: boolean;
@@ -487,8 +506,7 @@ function ChannelRow(props: {
     if (props.channel.type !== "direct" || isOrc()) return undefined;
     const id = peerId();
     if (!id) return undefined;
-    const matching = (sessionsSlice()?.sessions ?? []).filter((h) => h.freeUser !== true && h.role === "worker" && h.profile === id);
-    return matching.find((h) => h.phase._tag === "working") ?? matching.find((h) => h.phase._tag === "failed");
+    return workerSessionByProfile(sessionsSlice()?.sessions)?.get(id);
   });
   const dotTone = computed((): DotTone | undefined => {
     if (props.channel.type !== "direct") return undefined;

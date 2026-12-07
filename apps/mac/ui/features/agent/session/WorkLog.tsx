@@ -2,6 +2,7 @@ import { computed, Scroll, signal, Text, View, type JSX } from "nsh";
 
 import { t } from "@vibevalley/i18n";
 import type { SessionEvent, SessionTrajectoryProjection } from "@vibevalley/protocol";
+import type { ThemeTone } from "@vibevalley/ui/components";
 
 import { useCopySlot } from "../../../design/copy";
 import { Icon } from "../../../design/Icon";
@@ -33,7 +34,7 @@ import {
 
 type LineKind = "retry" | "usage" | "error";
 
-const lineKinds: Record<LineKind, { readonly bgClass: string; readonly text: string; readonly iconTone: string }> = {
+const lineKinds: Record<LineKind, { readonly bgClass: string; readonly text: string; readonly iconTone: ThemeTone }> = {
   retry: { bgClass: "bg-warn-soft", text: "text-warn-ink", iconTone: "warn-ink" },
   usage: { bgClass: "bg-hover", text: "text-muted", iconTone: "muted" },
   error: { bgClass: "bg-bad-soft", text: "text-berry", iconTone: "berry" },

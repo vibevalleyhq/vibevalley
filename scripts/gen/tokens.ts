@@ -272,7 +272,7 @@ function formatRsArray(name: string, values: readonly string[]): string {
   const single = `const ${name}: [u32; ${values.length}] = [${items}];`;
   if (single.length <= 100) return single;
   const lines = values.map((v) => `    ${rsHex(v)},`).join("\n");
-  return `const ${name}: [u32; ${values.length}] = [\n${lines}\n];`;
+  return `#[rustfmt::skip]\nconst ${name}: [u32; ${values.length}] = [\n${lines}\n];`;
 }
 
 /** `UiPalette` field → semantic token it is drawn with (`v/component/src/theme.rs`); inline code sits on `side`, as the pages draw it. */
@@ -390,7 +390,7 @@ export interface TargetOutput {
 export function generateTokenTargets(tokens: DesignTokens, rootDir = root): TargetOutput[] {
   const themeJsonPath = resolve(rootDir, "apps/mac/ui/design/theme.json");
   const nshJsonPath = resolve(rootDir, "apps/mac/ui/nsh.json");
-  const themeTokensRsPath = resolve(rootDir, "apps/mac/src/theme_tokens.rs");
+  const themeTokensRsPath = resolve(rootDir, "apps/mac/src/platform/theme/tokens.rs");
   const siteCssPath = resolve(rootDir, "apps/site/src/ui/global.css");
   const nshRaw = readFileSync(nshJsonPath, "utf8");
   const siteCssRaw = readFileSync(siteCssPath, "utf8");
