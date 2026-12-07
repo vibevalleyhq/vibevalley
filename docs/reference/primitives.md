@@ -209,7 +209,7 @@
 | `createWriteKey` | `issueActions.ts` | The request key of the issue a box writes: the same words written again after a failure (a lost reply) are the same issue, made once. |
 | `writeIssue` | `issueActions.ts` | The plus: an issue made at once in the backlog. With words, they are its title and its draft starts from them. |
 | `libraryQuery` | `libraryQuery.ts` | The items whose names hold text, in the order sort names; the rail filters and counts them on the page. |
-| `useLiveVoice` | `liveVoice.ts` | Shared MOSS Live voice call controller used by WhiteboardMeetingBar, NativeCall, and FarmPhone. |
+| `useLiveVoice` | `liveVoice.ts` | Shared global MOSS Live voice call controller used by WhiteboardView, ChatPage, NativeCall, and FarmPhone. |
 | `retryRead` | `query.ts` |  |
 | `refetchOnRelink` | `query.ts` |  |
 | `agentsQuery` | `query.ts` |  |

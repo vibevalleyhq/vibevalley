@@ -2,18 +2,25 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use v_core::core::time::ManualClock;
-use v_oar::Registry;
 use vibevalley_protocol::{BizCode, IssueFilter, IssueLastRun, IssueRequest, IssueUpdateInput, Landing, Outcome};
 
 use super::*;
 use crate::context::Context;
 use crate::service::Service;
 
+fn env_for(ctx: &Context) -> Arc<IssueEnv> {
+    Arc::new(IssueEnv::new(
+        ctx.service.clone(),
+        ctx.live.clone(),
+        ctx.outbox.clone(),
+        ctx.feed.clone(),
+        ctx.clock.clone(),
+    ))
+}
+
 async fn open_test_board_in(dir: &std::path::Path) -> (Arc<Context>, Arc<Board>) {
     let ctx = Context::test_in(dir).await;
-    let board = Board::open_standalone(ctx.clone(), Arc::new(Registry::new()), BoardConfig::under(dir))
-        .await
-        .unwrap();
+    let board = Board::open_work_item_board(env_for(&ctx), BoardConfig::under(dir), None, None).await.unwrap();
     (ctx, board)
 }
 
@@ -88,13 +95,9 @@ async fn issue_attachments_create_update_closed_rejection_and_brief_paths() {
     )
     .await
     .unwrap();
-    let cfg = BoardConfig::under(dir.path());
-    let drivers = Arc::new(crate::agent::runtime::RuntimeDriver {
-        registry: Arc::new(Registry::new()),
-        model: cfg.model.clone(),
-    });
-    let (runtime, opened) = crate::agent::runtime::open_runtime(ctx.clone(), None, drivers, cfg).await.unwrap();
-    let board = Board::with_storage(ctx.clone(), runtime, opened, None, Some(storage.clone())).await.unwrap();
+    let board = Board::open_work_item_board(env_for(&ctx), BoardConfig::under(dir.path()), None, Some(storage.clone()))
+        .await
+        .unwrap();
 
     let att1 = storage
         .keep(b"spec document bytes".to_vec(), "spec.md".into(), "text/markdown".into())
@@ -593,7 +596,7 @@ async fn issue_retro_uses_injected_clock_and_full_persisted_issues() {
     let now_ms = 1_800_000_000_000_i64;
     let clock = Arc::new(ManualClock::new(now_ms));
     let ctx = Context::test_with_clock(Service::open(dir.path()).await.unwrap(), clock.clone());
-    let board = Board::open_standalone(ctx.clone(), Arc::new(Registry::new()), BoardConfig::under(dir.path()))
+    let board = Board::open_work_item_board(env_for(&ctx), BoardConfig::under(dir.path()), None, None)
         .await
         .unwrap();
 
@@ -784,9 +787,7 @@ async fn issue_relations_sync_bidirectionally_and_never_block_or_cycle_and_triag
     let dir = tempfile::tempdir().unwrap();
     let clock = Arc::new(ManualClock::new(1_700_000_000_000));
     let ctx = Context::test_with_clock(Service::open(dir.path()).await.unwrap(), clock.clone());
-    let mut reg = Registry::new();
-    reg.register(Arc::new(v_oar::scripted::ScriptedRuntime::demo()));
-    let board = Board::open_standalone(ctx.clone(), Arc::new(reg), BoardConfig::under(dir.path()))
+    let board = Board::open_work_item_board(env_for(&ctx), BoardConfig::under(dir.path()), None, None)
         .await
         .unwrap();
 
@@ -890,118 +891,6 @@ async fn issue_relations_sync_bidirectionally_and_never_block_or_cycle_and_triag
         .unwrap();
     assert_eq!(applied.priority, Priority::Urgent);
 
-    board.close().await;
-    let _ = ctx.shutdown(Duration::from_secs(1)).await;
-}
-
-#[tokio::test]
-async fn issue_state_decoupled_from_runtime_write_lock_and_uses_targeted_derivation() {
-    use vibevalley_protocol::{Issue, IssueUpdate, Priority};
-
-    let dir = tempfile::tempdir().unwrap();
-    let (ctx, board) = open_test_board_in(dir.path()).await;
-
-    // 1. Seed 120 archived closed issues + 1 parent + 1 open child to verify board window & local derivation.
-    let mut archived = Vec::with_capacity(120);
-    for n in 1..=120i64 {
-        let mut item = Issue::new(format!("arch-{n}"), n, format!("Archived #{n}"), 1_000 + n);
-        item.delivered = Some(Landing::Merged);
-        item.closed_at = Some(2_000 + n);
-        archived.push(item);
-    }
-    board.state.put_issues(&archived).await.unwrap();
-
-    let parent = board
-        .create(NewIssue {
-            title: "Parent feature".into(),
-            ..Default::default()
-        })
-        .await
-        .unwrap();
-    let child = board
-        .create(NewIssue {
-            title: "Child task".into(),
-            parent: Some(parent.id.clone()),
-            ..Default::default()
-        })
-        .await
-        .unwrap();
-    let sibling = board
-        .create(NewIssue {
-            title: "Independent task".into(),
-            ..Default::default()
-        })
-        .await
-        .unwrap();
-
-    // Board window returns only open issues + top 50 closed issues (not all 120 archived rows).
-    let window = board.raw_issues_for_board(&[]).await.unwrap();
-    assert_eq!(window.len(), 50 + 3, "board window must prune archived history beyond top 50 closed");
-
-    // Targeted single-issue lookup (by id, number, #number) matches full-table derivation.
-    let full = board.issues().await.unwrap();
-    let full_parent = full.iter().find(|i| i.id == parent.id).unwrap();
-    assert_eq!(board.issue(&parent.id).await.unwrap().unwrap(), *full_parent);
-    assert_eq!(board.issue(&format!("#{}", parent.number)).await.unwrap().unwrap(), *full_parent);
-    assert_eq!(board.issue(&parent.number.to_string()).await.unwrap().unwrap(), *full_parent);
-
-    // 2. Hold `runtime.write_lock()` exclusively (simulating an active SessionEngine turn commit).
-    //    Unrelated IssueState edits MUST proceed immediately without blocking on runtime.write_lock().
-    let _held_session_lock = board.runtime().write_lock().lock().await;
-    let drafted = v_core::task::timeout(
-        Duration::from_secs(2),
-        board.state.change(
-            &sibling.id,
-            IssueChange::Drafted {
-                title: "Drafted while session write_lock held".into(),
-                description: "Targeted single-issue write".into(),
-                questions: vec![],
-            },
-        ),
-    )
-    .await
-    .expect("IssueState::change must never block on SessionEngine write_lock")
-    .unwrap();
-    assert_eq!(drafted.title, "Drafted while session write_lock held");
-
-    let edited = v_core::task::timeout(
-        Duration::from_secs(2),
-        board.edit(
-            &sibling.id,
-            &IssueUpdate {
-                priority: Some(Priority::High),
-                ..Default::default()
-            },
-        ),
-    )
-    .await
-    .expect("Board::edit must never block on SessionEngine write_lock")
-    .unwrap();
-    assert_eq!(edited.priority, Priority::High);
-
-    // 3. Concurrent changes on two different issues succeed cleanly while runtime.write_lock() is held.
-    let (r1, r2) = tokio::join!(
-        board.state.change(
-            &child.id,
-            IssueChange::Drafted {
-                title: "Child updated".into(),
-                description: String::new(),
-                questions: vec![],
-            },
-        ),
-        board.state.change(
-            &sibling.id,
-            IssueChange::Drafted {
-                title: "Sibling updated".into(),
-                description: String::new(),
-                questions: vec![],
-            },
-        ),
-    );
-    assert_eq!(r1.unwrap().title, "Child updated");
-    assert_eq!(r2.unwrap().title, "Sibling updated");
-
-    drop(_held_session_lock);
     board.close().await;
     let _ = ctx.shutdown(Duration::from_secs(1)).await;
 }
@@ -1308,6 +1197,45 @@ async fn issue_property_and_status_changes_persist_in_timeline() {
             .iter()
             .any(|m| m.kind == MilestoneKind::RelationsChanged && m.text.contains("#3"))
     );
+
+    board.close().await;
+    let _ = ctx.shutdown(Duration::from_secs(1)).await;
+}
+
+#[tokio::test]
+async fn assigning_agent_enqueues_durable_issue_assigned_outbox_event_without_runtime() {
+    use vibevalley_protocol::ActorRef;
+
+    let dir = tempfile::tempdir().unwrap();
+    let (ctx, board) = open_test_board_in(dir.path()).await;
+    let created = board
+        .create(NewIssue {
+            title: "Outbox assigned event".into(),
+            ..Default::default()
+        })
+        .await
+        .unwrap();
+
+    board
+        .edit(
+            &created.id,
+            &vibevalley_protocol::IssueUpdate {
+                agent: Some("coder-1".into()),
+                ..Default::default()
+            },
+        )
+        .await
+        .unwrap();
+
+    let rows = ctx.service.outbox.list().await.unwrap();
+    let assigned_row = rows
+        .iter()
+        .find(|r| r.topic == crate::context::OUTBOX_ISSUE_ASSIGNED)
+        .expect("IssueChange::Assigned must atomically enqueue work.issue.assigned in outbox");
+    let payload: crate::context::OutboxIssueAssigned = serde_json::from_str(&assigned_row.payload_json).unwrap();
+    assert_eq!(payload.issue_id, created.id);
+    assert_eq!(payload.issue_number, created.number);
+    assert_eq!(payload.assignee, ActorRef::Agent { id: "coder-1".into() });
 
     board.close().await;
     let _ = ctx.shutdown(Duration::from_secs(1)).await;

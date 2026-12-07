@@ -313,7 +313,13 @@ pub(crate) trait MossHandler: Send {
     }
 }
 
-async fn recv_optional_outbound(rx: &mut Option<mpsc::Receiver<LiveVoiceOutbound>>) -> Option<LiveVoiceOutbound> {
+/// Terminal outcome of one WebSocket leg inside [`run_moss_session`].
+pub(crate) enum SessionEnd {
+    Clean,
+    Reconnect { resume_setup: Box<Setup>, reason: String },
+}
+
+async fn recv_optional_outbound(rx: &mut Option<&mut mpsc::Receiver<LiveVoiceOutbound>>) -> Option<LiveVoiceOutbound> {
     match rx {
         Some(rx) => rx.recv().await,
         None => std::future::pending().await,
@@ -321,17 +327,17 @@ async fn recv_optional_outbound(rx: &mut Option<mpsc::Receiver<LiveVoiceOutbound
 }
 
 /// Shared MOSS realtime WebSocket session loop (setup handshake + timeout, 20ms [`Ticker`],
-/// cancel-safe frame dispatch, and uniform audio/writer teardown).
+/// cancel-safe frame dispatch, and reconnectable leg termination).
 pub(crate) async fn run_moss_session<W: LiveSink, R: LiveSource, H: MossHandler>(
     mut writer: W,
     mut reader: R,
     setup: Setup,
     cancel: CancellationToken,
-    mut outgoing: Option<mpsc::Receiver<LiveVoiceOutbound>>,
-    mut handler: H,
-) -> Result<(), WireError> {
-    let outcome: Result<(), WireError> = async {
-        let (mut session, first) = Session::new(setup).map_err(|e| WireError::Failed(e.to_string()))?;
+    mut outgoing: Option<&mut mpsc::Receiver<LiveVoiceOutbound>>,
+    handler: &mut H,
+) -> Result<SessionEnd, WireError> {
+    let (mut session, first) = Session::new(setup).map_err(|e| WireError::Failed(e.to_string()))?;
+    let outcome: Result<SessionEnd, WireError> = async {
         send_event_or_cancel(&mut writer, &cancel, &first).await?;
 
         let deadline = v_core::task::sleep(SETUP_TIMEOUT);
@@ -347,7 +353,7 @@ pub(crate) async fn run_moss_session<W: LiveSink, R: LiveSource, H: MossHandler>
         loop {
             tokio::select! {
                 biased;
-                () = cancel.cancelled() => return Ok(()),
+                () = cancel.cancelled() => return Ok(SessionEnd::Clean),
                 _ = &mut deadline, if !session.is_live() => {
                     return Err("MOSS session setup timed out".into());
                 }
@@ -366,7 +372,7 @@ pub(crate) async fn run_moss_session<W: LiveSink, R: LiveSource, H: MossHandler>
                                 Effect::Ready { session_id, output_pcm_rate } => {
                                     handler.on_ready(&session_id, output_pcm_rate)?;
                                     if cancel.is_cancelled() {
-                                        return Ok(());
+                                        return Ok(SessionEnd::Clean);
                                     }
                                     handler.after_ready();
                                 }
@@ -375,7 +381,13 @@ pub(crate) async fn run_moss_session<W: LiveSink, R: LiveSource, H: MossHandler>
                                 }
                                 Effect::Closing { code, reason, reconnect } => {
                                     tracing::info!(code = ?code, reason = ?reason, reconnect = ?reconnect, "{} closing", H::LABEL);
-                                    return Ok(());
+                                    if reconnect == Some(true) && session.session_id().is_some() {
+                                        return Ok(SessionEnd::Reconnect {
+                                            resume_setup: Box::new(session.resume()),
+                                            reason: reason.unwrap_or_else(|| "server requested reconnect".to_owned()),
+                                        });
+                                    }
+                                    return Ok(SessionEnd::Clean);
                                 }
                                 other => handler.on_effect(other)?,
                             }
@@ -390,10 +402,29 @@ pub(crate) async fn run_moss_session<W: LiveSink, R: LiveSource, H: MossHandler>
                     }
                     Ok(Incoming::Closed(closed)) => {
                         tracing::info!(label = H::LABEL, closed = ?closed, "moss.ws.closed");
-                        if let Some(err) = closed.into_error(session.is_live()) {
+                        let was_live = session.is_live();
+                        if was_live
+                            && session.session_id().is_some()
+                            && matches!(
+                                closed,
+                                vibevalley_media::moss::Closed::Dropped | vibevalley_media::moss::Closed::RetryLater { .. }
+                            )
+                        {
+                            return Ok(SessionEnd::Reconnect {
+                                resume_setup: Box::new(session.resume()),
+                                reason: format!("{closed:?}"),
+                            });
+                        }
+                        if let Some(err) = closed.into_error(was_live) {
                             return Err(WireError::Failed(err));
                         }
-                        return Ok(());
+                        return Ok(SessionEnd::Clean);
+                    }
+                    Err(WireError::Failed(err)) if session.is_live() && session.session_id().is_some() => {
+                        return Ok(SessionEnd::Reconnect {
+                            resume_setup: Box::new(session.resume()),
+                            reason: err,
+                        });
                     }
                     Err(err) => return Err(err),
                 },
@@ -402,22 +433,54 @@ pub(crate) async fn run_moss_session<W: LiveSink, R: LiveSource, H: MossHandler>
                         && let Some(ev) = handler.on_outbound(&mut session, msg)
                     {
                         tracing::info!(label = H::LABEL, "moss.ws.tx_outbound");
-                        send_event_or_cancel(&mut writer, &cancel, &ev).await?;
+                        if let Err(err) = send_event_or_cancel(&mut writer, &cancel, &ev).await {
+                            return match err {
+                                WireError::Failed(reason) if session.session_id().is_some() => Ok(SessionEnd::Reconnect {
+                                    resume_setup: Box::new(session.resume()),
+                                    reason,
+                                }),
+                                other => Err(other),
+                            };
+                        }
                     }
                 }
                 _ = tick.tick(), if session.is_live() => {
                     tick_count += 1;
                     let MossTick { pre_event, mic_bytes, post_events } = handler.on_tick(&mut session)?;
                     mic_bytes_window += mic_bytes.len();
-                    if let Some(ev) = pre_event {
-                        send_event_or_cancel(&mut writer, &cancel, &ev).await?;
+                    if let Some(ev) = pre_event
+                        && let Err(err) = send_event_or_cancel(&mut writer, &cancel, &ev).await
+                    {
+                        return match err {
+                            WireError::Failed(reason) if session.session_id().is_some() => Ok(SessionEnd::Reconnect {
+                                resume_setup: Box::new(session.resume()),
+                                reason,
+                            }),
+                            other => Err(other),
+                        };
                     }
                     for tagged in session.push_mic(&mic_bytes) {
                         mic_frames_sent_window += 1;
-                        send_binary_or_cancel(&mut writer, &cancel, tagged).await?;
+                        if let Err(err) = send_binary_or_cancel(&mut writer, &cancel, tagged).await {
+                            return match err {
+                                WireError::Failed(reason) if session.session_id().is_some() => Ok(SessionEnd::Reconnect {
+                                    resume_setup: Box::new(session.resume()),
+                                    reason,
+                                }),
+                                other => Err(other),
+                            };
+                        }
                     }
                     for ev in post_events {
-                        send_event_or_cancel(&mut writer, &cancel, &ev).await?;
+                        if let Err(err) = send_event_or_cancel(&mut writer, &cancel, &ev).await {
+                            return match err {
+                                WireError::Failed(reason) if session.session_id().is_some() => Ok(SessionEnd::Reconnect {
+                                    resume_setup: Box::new(session.resume()),
+                                    reason,
+                                }),
+                                other => Err(other),
+                            };
+                        }
                     }
                     if tick_count.is_multiple_of(50) {
                         tracing::debug!(
@@ -443,10 +506,14 @@ pub(crate) async fn run_moss_session<W: LiveSink, R: LiveSource, H: MossHandler>
     .await;
 
     match outcome {
-        Ok(()) if cancel.is_cancelled() => {
+        Ok(SessionEnd::Clean) if cancel.is_cancelled() => {
             handler.stop_audio();
             writer.close().await;
-            Ok(())
+            Ok(SessionEnd::Clean)
+        }
+        Ok(SessionEnd::Reconnect { resume_setup, reason }) => {
+            writer.close().await;
+            Ok(SessionEnd::Reconnect { resume_setup, reason })
         }
         Err(WireError::Cancelled) => {
             handler.stop_audio();

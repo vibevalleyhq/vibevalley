@@ -378,7 +378,18 @@ impl WhiteboardView {
         }
 
         let ask_label = t_in(locale.as_str(), "web.note.whiteboard.chatWithOrchestrator", &[]);
-        let live_label = t_in(locale.as_str(), "web.note.whiteboard.meeting.liveAssistant", &[]);
+        let live_label = match (self.live_phase.as_str(), self.live_muted) {
+            ("live", true) => t_in(locale.as_str(), "web.note.whiteboard.meeting.statusMuted", &[]),
+            ("connecting", _) => t_in(locale.as_str(), "web.voice.moss.connecting", &[]),
+            ("reconnecting", _) => t_in(locale.as_str(), "web.voice.moss.reconnecting", &[]),
+            _ => t_in(locale.as_str(), "web.note.whiteboard.meeting.liveAssistant", &[]),
+        };
+        let (live_dot, live_border, live_bg) = match (self.live_phase.as_str(), self.live_muted) {
+            ("live", true) => (colors.danger, colors.danger, colors.surface),
+            ("live", false) => (colors.success, colors.success, colors.hover),
+            ("connecting" | "reconnecting", _) => (colors.warning, colors.warning, colors.surface),
+            _ => (colors.accent, colors.border, colors.surface),
+        };
         dock = dock
             .child(pill_divider(colors))
             .child(
@@ -418,8 +429,8 @@ impl WhiteboardView {
                     .gap(px(5.0))
                     .rounded_full()
                     .border_1()
-                    .border_color(colors.border)
-                    .bg(colors.surface)
+                    .border_color(live_border)
+                    .bg(live_bg)
                     .hover(|s| s.bg(colors.hover))
                     .px(px(10.0))
                     .py(px(3.5))
@@ -436,7 +447,7 @@ impl WhiteboardView {
                         }),
                     )
                     .child(bounds_probe(WbControlId::LiveAssistant, bounds))
-                    .child(div().size(px(6.0)).rounded_full().bg(colors.accent))
+                    .child(div().size(px(6.0)).rounded_full().bg(live_dot))
                     .text_size(px(11.5))
                     .font_weight(FontWeight::MEDIUM)
                     .text_color(colors.text)

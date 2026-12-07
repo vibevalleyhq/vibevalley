@@ -290,14 +290,11 @@ function WorktreeGroupRow(props: { group: WorktreeGroup; ctx: SidebarTreeCtx }) 
 
 export function RepoNodeRow(props: { repo: RepoNode; parentHint?: string | undefined; ctx: SidebarTreeCtx }) {
   const rowKey = () => `repo:${props.repo.path}`;
-  const newMenuKey = () => `new:repo:${props.repo.path}`;
   const hasMultipleWorktrees = computed(() => props.repo.groups.length > 1);
   const mainGroup = () => props.repo.groups[0];
   const expandable = computed(() => isRepoExpandable(props.repo));
   const expanded = computed(() => props.ctx.isRepoExpanded(props.repo));
   const isHovered = computed(() => props.ctx.hoveredKey() === rowKey());
-  const isMenuOpen = computed(() => props.ctx.openMenuKey() === newMenuKey());
-  const showActions = computed(() => isHovered() || isMenuOpen());
   const summary = computed(() => summarizeRepo(props.repo));
   const isRepoSelected = computed(() => props.repo.active && (!expandable() || !expanded()));
   const mainSessionRunning = computed(() => !hasMultipleWorktrees() && mainGroup().sessionRunning);
@@ -367,7 +364,7 @@ export function RepoNodeRow(props: { repo: RepoNode; parentHint?: string | undef
 
             <View class="mt-0.5 shrink-0 flex-row items-center gap-0.5">
               <If
-                when={showActions()}
+                when={isHovered()}
                 else={
                   <If
                     when={expandable() && !expanded()}
@@ -394,26 +391,17 @@ export function RepoNodeRow(props: { repo: RepoNode; parentHint?: string | undef
                   </If>
                 }
               >
-                <NewAtMenu
-                  menuKey={newMenuKey()}
-                  name={props.repo.name}
-                  path={props.repo.path}
-                  foldKey={repoFoldKey(props.repo)}
-                  testKey={`repo-${props.repo.name}`}
-                  ctx={props.ctx}
+                <ShellIconButton
+                  compact
+                  testID={`sidebar-new-chat-repo-${props.repo.name}`}
+                  icon="add"
+                  size={12}
+                  label={t("web.shell.sidebar.newChatHere")}
+                  onPress={() => {
+                    props.ctx.setFold(repoFoldKey(props.repo), true);
+                    act({ type: "new_chat_at", path: props.repo.path });
+                  }}
                 />
-                <If when={props.repo.projectId !== undefined && !props.repo.vibevalley}>
-                  <ShellIconButton
-                    compact
-                    icon="close"
-                    size={11}
-                    label={t("web.shell.sidebar.closeFolder", { name: props.repo.name })}
-                    onPress={() => {
-                      if (props.ctx.hoveredKey() === rowKey()) props.ctx.setHoveredKey(null);
-                      act({ type: "close_project", id: props.repo.projectId! });
-                    }}
-                  />
-                </If>
               </If>
             </View>
           </View>

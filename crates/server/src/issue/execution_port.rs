@@ -8,12 +8,12 @@
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use v_agent::durable::BoxFuture;
 use vibevalley_note::acceptance::AcceptanceRow;
 use vibevalley_protocol::{Issue, RunTriggerKind, Session, SessionClose};
 
 use super::board::Board;
 use super::store::{BoardError, Result};
+use crate::context::BoxFuture;
 
 /// Narrow agent metadata needed by issue CRUD, ownership normalization, and previews.
 #[derive(Debug, Clone, PartialEq, Eq)]

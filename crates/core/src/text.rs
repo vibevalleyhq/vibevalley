@@ -228,6 +228,68 @@ impl<T: AsRef<str>> Untrusted<T> {
     }
 }
 
+/// Extracts deduplicated `@<token>` handles from markdown prose, ignoring fenced and inline code spans
+/// and skipping email-like tokens preceded by ASCII alphanumerics or `_`.
+pub fn extract_at_tokens(text: &str) -> Vec<String> {
+    let mut prose = String::with_capacity(text.len());
+    let mut in_fence = false;
+    for line in text.split('\n') {
+        if line.trim_start().starts_with("```") {
+            in_fence = !in_fence;
+            prose.push(' ');
+            continue;
+        }
+        if !in_fence {
+            let mut in_tick = false;
+            for ch in line.chars() {
+                if ch == '`' {
+                    in_tick = !in_tick;
+                    prose.push(' ');
+                } else if !in_tick {
+                    prose.push(ch);
+                }
+            }
+            prose.push('\n');
+        }
+    }
+    let mut found: Vec<String> = Vec::new();
+    let mut cursor = 0;
+    while let Some(rel) = prose[cursor..].find('@') {
+        let at_idx = cursor + rel;
+        let rest = &prose[at_idx + 1..];
+        let end = rest
+            .char_indices()
+            .find(|&(_, c)| {
+                c.is_whitespace()
+                    || matches!(
+                        c,
+                        '@' | ',' | '，' | '.' | '。' | ';' | '；' | '!' | '！' | '?' | '？' | ')' | '）' | ']' | '】' | '>' | '"' | '\'' | '`'
+                    )
+            })
+            .map(|(i, _)| i)
+            .unwrap_or(rest.len());
+        if end == 0 {
+            cursor = at_idx + 1;
+            continue;
+        }
+        let token = &rest[..end];
+        cursor = at_idx + 1 + end;
+        let prev = prose[..at_idx].chars().next_back();
+        let valid_lead = match prev {
+            None => true,
+            Some(c) if c.is_ascii_alphanumeric() || c == '_' => false,
+            Some(_) => true,
+        };
+        if !valid_lead {
+            continue;
+        }
+        if !found.iter().any(|existing| existing == token) {
+            found.push(token.to_string());
+        }
+    }
+    found
+}
+
 /// Formats untrusted client view state inside a fenced XML block so titles or summaries cannot break out.
 pub fn format_note_view_context(vc: &vibevalley_protocol::NoteViewContext) -> String {
     let safe_json = serde_json::to_string(vc).unwrap_or_default().replace("</", "<\\/");

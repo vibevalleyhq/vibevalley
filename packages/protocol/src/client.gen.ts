@@ -200,6 +200,7 @@ export abstract class VibeValleyApiMethods {
     voiceStart: (a: T.HostIdPayload, options?: { signal?: AbortSignal }): Promise<T.HostLiveVoiceState> => this.call("host.voiceStart", a, options),
     voiceStop: (a: T.HostIdPayload, options?: { signal?: AbortSignal }): Promise<T.HostLiveVoiceState> => this.call("host.voiceStop", a, options),
     voiceMute: (a: T.HostVoiceMutePayload, options?: { signal?: AbortSignal }): Promise<T.HostLiveVoiceState> => this.call("host.voiceMute", a, options),
+    voiceSay: (a: T.HostVoiceSayPayload, options?: { signal?: AbortSignal }): Promise<T.HostLiveVoiceState> => this.call("host.voiceSay", a, options),
     playAudio: (a: T.HostPlayAudioPayload, options?: { signal?: AbortSignal }): Promise<void> => this.call("host.playAudio", a, options),
     /** A named UI sound synthesized and cached in Rust. */
     playSound: (a: T.HostPlaySoundPayload, options?: { signal?: AbortSignal }): Promise<void> => this.call("host.playSound", a, options),

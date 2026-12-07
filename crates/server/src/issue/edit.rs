@@ -173,6 +173,27 @@ impl Board {
                 }
             }
             self.state.put_issues(&edited).await?;
+            let new_assignee = if edited[0].assigned_agent() != was.assigned_agent() {
+                edited[0]
+                    .assigned_agent()
+                    .filter(|a| !a.trim().is_empty())
+                    .map(|id| vibevalley_protocol::ActorRef::Agent { id: id.to_string() })
+            } else if edited[0].owner != was.owner {
+                edited[0].owner.clone()
+            } else {
+                None
+            };
+            if let Some(assignee) = new_assignee {
+                let ev = crate::context::OutboxEvent::IssueAssigned(crate::context::OutboxIssueAssigned {
+                    issue_id: edited[0].id.clone(),
+                    issue_number: edited[0].number,
+                    assignee,
+                    at,
+                });
+                if let Err(err) = self.ctx.outbox.enqueue_event(&ev).await {
+                    tracing::warn!(issue_id = %updated_id, error = %err, "issue.edit failed to enqueue IssueAssigned outbox event");
+                }
+            }
             self.record_issue_activities(&was, &edited[0], vibevalley_protocol::ActorRef::self_user(), at)
                 .await;
             if let Some(standards) = &upd.acceptance {

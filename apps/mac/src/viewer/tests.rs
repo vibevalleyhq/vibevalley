@@ -2,10 +2,11 @@ use std::path::Path;
 
 use v_vfs::{HighlightKind, HighlightSpan, Language};
 
-use super::HtmlViewMode;
+use super::PreviewMode;
 use super::highlight::{clip_spans, prepare};
 use super::toolbar::{
-    HTML_PREVIEW_CAPABILITIES, build_html_preview_bundle, build_html_preview_document, format_bytes, html_mode_labels, is_html_path, split_display_path,
+    HTML_PREVIEW_CAPABILITIES, build_html_preview_bundle, build_html_preview_document, format_bytes, html_mode_labels, is_html_path, is_markdown_path,
+    split_display_path,
 };
 
 #[test]
@@ -100,14 +101,19 @@ fn prepare_propagates_multiline_state_and_markdown_kinds() {
 }
 
 #[test]
-fn html_paths_default_to_preview_mode_case_insensitively() {
+fn html_and_markdown_paths_default_to_preview_mode_case_insensitively() {
     for path in ["index.html", "DIR/PAGE.HTML", "widget.htm", "LEGACY.HTM"] {
         assert!(is_html_path(Path::new(path)), "{path} should be detected as HTML");
-        assert_eq!(HtmlViewMode::default_for_path(Path::new(path)), HtmlViewMode::Preview);
+        assert_eq!(PreviewMode::default_for_path(Path::new(path)), PreviewMode::Preview);
     }
-    for path in ["notes.md", "app.tsx", "styles.css", "html", "index.html.bak"] {
+    for path in ["README.md", "docs/GUIDE.MARKDOWN", "post.mdx"] {
+        assert!(is_markdown_path(Path::new(path)), "{path} should be detected as Markdown");
+        assert_eq!(PreviewMode::default_for_path(Path::new(path)), PreviewMode::Preview);
+    }
+    for path in ["app.tsx", "styles.css", "html", "index.html.bak"] {
         assert!(!is_html_path(Path::new(path)), "{path} should not be detected as HTML");
-        assert_eq!(HtmlViewMode::default_for_path(Path::new(path)), HtmlViewMode::Source);
+        assert!(!is_markdown_path(Path::new(path)), "{path} should not be detected as Markdown");
+        assert_eq!(PreviewMode::default_for_path(Path::new(path)), PreviewMode::Source);
     }
 }
 

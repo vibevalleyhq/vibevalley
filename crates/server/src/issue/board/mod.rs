@@ -12,7 +12,6 @@ mod lifecycle;
 mod messaging;
 mod mutations;
 mod queries;
-mod runtime_bridge;
 mod types;
 
 use std::collections::HashMap;
@@ -29,12 +28,10 @@ use crate::context::AsyncRequestKeys;
 use crate::repo::Repo;
 use crate::storage::Storage;
 
-#[cfg(test)]
-pub(super) use helpers::brief;
 pub(super) use helpers::{
-    attachments_brief, clean_tags, default_words, effective_limits, normalize_owner, normalize_owner_with_port, normalize_timestamp, resolve_blocked_by,
-    resolve_relations,
+    attachments_brief, clean_tags, effective_limits, normalize_owner, normalize_owner_with_port, normalize_timestamp, resolve_blocked_by, resolve_relations,
 };
+pub(crate) use helpers::{brief, combine_words, default_words};
 pub(super) use types::TriageStore;
 pub use types::{NewIssue, Sent};
 
@@ -44,7 +41,6 @@ pub struct Board {
     pub(super) state: Arc<IssueState>,
     pub(super) config: BoardConfig,
     pub(super) execution: Arc<dyn IssueExecutionPort>,
-    pub(super) runtime: Option<Arc<crate::agent::runtime::Runtime>>,
     pub(super) repos: Option<Arc<Repo>>,
     storage: Option<Arc<Storage>>,
     pub(super) after_round_hooks: RwLock<Vec<Arc<dyn IssueAfterRoundHook>>>,

@@ -29,7 +29,7 @@ flowchart LR
 ## 模型和不变量
 
 - **单连接双通道与原生客户端委派**：通话以 `delegation: { type: "client" }` 建连；重任务与推理经 `Effect::DelegationEvent` 路由到 `DelegationBridge`（`TaskRunner` 静默回传 `session.thinking.append`，结果超 2000 字先压缩再 `session.commentary.append`，取消即刻 drop `Reply`），轻量状态与白板操控走 `v_agent::Tool` 同步快工具（透传 `is_error`，支持按 `call_id` 取消）。
-- **握手后开设备、计费前门禁与有界缓冲**：仅握手 `media.configured` 进入 `Live` 后打开音频设备；`video.state(enabled=true)` 须先经 `media.configured` 确认 `video_stream` 方可放行；采集/播放缓冲各上限 5 秒，溢出即断且不自动重连付费会话。
+- **握手后全双工开图、有界续连与空闲护栏**：仅握手 `media.configured` 进入 `Live` 后以单一原子 VPIO 图建起全双工采集/播放（环形缓冲滑窗丢旧帧 + 路由热插拔自愈）；下行按 100ms 切片保障打断 `played_audio_ms` 精度；已 `Live` 后的网络闪断或 `reconnect: true` 最多自动 `Session::resume` 3 次（`1008` 拒绝不重试），并配 5 分钟无声自动挂断护栏；前端收口为全局单例跨页不断线，支持 `host.voiceSay` 混输与白板场景热上下文推送（`session.instructions.append`）。
 - **互斥租约与打断回执**：输出、采集与通话双租约互斥不抢占；打断按已播帧上报 `played_audio_ms` 并留 run 墓碑防迟到重播；Composer 听写优先直连 `Use::Transcription`，未绑回落 MOSS Live。
 - **密钥隔离与离线测试**：MOSS 密钥仅留服务端与宿主 Authorization 头不进页面，`VoiceGrant` 1 小时一次性有效；单测与 `verify_adapter_contract` / `verify_progress_contract` 契约验证全离线跑。
 

@@ -4321,7 +4321,6 @@ export const catalogs = {
         attentionCount: "{n} 需要关注",
         closeTab: "关闭标签",
         tabMore: "更多操作",
-        closeFolder: "关闭文件夹：{name}",
         closeFolderMenu: "关闭文件夹",
         repoDetails: "仓库详情",
         backToRepos: "返回仓库列表",
@@ -4688,6 +4687,15 @@ export const catalogs = {
         intro: "直接和 MOSS Live 说话，或者配置语音通话、合成与听写所用的 MOSS 账号与模型；连线经本机服务端，key 不出这台电脑。",
         talk: "开始通话",
         connecting: "在接通…",
+        reconnecting: "正在重连…",
+        reconnectingAttempt: "正在重连（第 {n} 次）…",
+        turnListening: "正在聆听",
+        turnUserSpeaking: "你正在说话…",
+        turnThinking: "思考中…",
+        turnAssistantSpeaking: "助手回复中",
+        turnDelegating: "后台处理中…",
+        micSilentHint: "暂未检测到麦克风声音，请检查系统输入设备或权限",
+        sayPlaceholder: "补充文字、报错或上下文给实时助手…",
         hangUp: "挂断",
         mute: "静音",
         unmute: "取消静音",
@@ -4697,7 +4705,7 @@ export const catalogs = {
         youLabel: "你",
         orchestratorLabel: "主助手",
         nativeCall: "MOSS Live 实时通话",
-        nativeNotice: "开始后采集麦克风，音频发送到已配置的 MOSS 账号，可能产生费用；双方最终字幕记进默认频道。离开本页会挂断。",
+        nativeNotice: "开始后采集麦克风，音频发送到已配置的 MOSS 账号，可能产生费用；切换页面通话不断，静默 5 分钟自动挂断。",
         liveModel: "实时通话模型（Live）",
         liveModelHint: "用于 MOSS Live 对话与实时流式听写",
         speechModel: "语音合成模型（Speech）",
@@ -9215,7 +9223,6 @@ export const catalogs = {
         attentionCount: "{n} attention",
         closeTab: "Close tab",
         tabMore: "More actions",
-        closeFolder: "Close folder: {name}",
         closeFolderMenu: "Close folder",
         repoDetails: "Repository details",
         backToRepos: "Back to repositories",
@@ -9591,6 +9598,15 @@ export const catalogs = {
           "Talk live with MOSS Live or configure the MOSS key and models used for calls, speech, and dictation; audio runs through this machine's server and the key never leaves it.",
         talk: "Start call",
         connecting: "Connecting…",
+        reconnecting: "Reconnecting…",
+        reconnectingAttempt: "Reconnecting (attempt {n})…",
+        turnListening: "Listening",
+        turnUserSpeaking: "Listening to you…",
+        turnThinking: "Thinking…",
+        turnAssistantSpeaking: "Speaking",
+        turnDelegating: "Working in background…",
+        micSilentHint: "No microphone audio detected — check your input device or permission",
+        sayPlaceholder: "Send text, logs, or context to live assistant…",
         hangUp: "Hang up",
         mute: "Mute",
         unmute: "Unmute",
@@ -9601,7 +9617,7 @@ export const catalogs = {
         orchestratorLabel: "Assistant",
         nativeCall: "MOSS Live call",
         nativeNotice:
-          "Starting captures your microphone and sends audio to the configured MOSS account; charges may apply. Final transcripts are recorded in chat. Leaving this page hangs up.",
+          "Starting captures your microphone and sends audio to the configured MOSS account; charges may apply. Calls stay active across pages and auto-hang up after 5 minutes idle.",
         liveModel: "Live Call Model",
         liveModelHint: "Used for MOSS Live calls and streaming dictation",
         speechModel: "Speech Synthesis Model",
@@ -14306,7 +14322,6 @@ export interface Messages {
   "web.shell.sidebar.attentionCount": { readonly n: string | number };
   "web.shell.sidebar.backToRepos": undefined;
   "web.shell.sidebar.chatWaiting": undefined;
-  "web.shell.sidebar.closeFolder": { readonly name: string | number };
   "web.shell.sidebar.closeFolderMenu": undefined;
   "web.shell.sidebar.closeTab": undefined;
   "web.shell.sidebar.collapseAll": undefined;
@@ -14374,17 +14389,26 @@ export interface Messages {
   "web.voice.moss.liveModel": undefined;
   "web.voice.moss.liveModelHint": undefined;
   "web.voice.moss.manageAll": undefined;
+  "web.voice.moss.micSilentHint": undefined;
   "web.voice.moss.mute": undefined;
   "web.voice.moss.mutedLabel": undefined;
   "web.voice.moss.nativeCall": undefined;
   "web.voice.moss.nativeNotice": undefined;
   "web.voice.moss.orchestratorLabel": undefined;
   "web.voice.moss.readyPrompt": undefined;
+  "web.voice.moss.reconnecting": undefined;
+  "web.voice.moss.reconnectingAttempt": { readonly n: string | number };
+  "web.voice.moss.sayPlaceholder": undefined;
   "web.voice.moss.speechModel": undefined;
   "web.voice.moss.speechModelHint": undefined;
   "web.voice.moss.talk": undefined;
   "web.voice.moss.transcriptionModel": undefined;
   "web.voice.moss.transcriptionModelHint": undefined;
+  "web.voice.moss.turnAssistantSpeaking": undefined;
+  "web.voice.moss.turnDelegating": undefined;
+  "web.voice.moss.turnListening": undefined;
+  "web.voice.moss.turnThinking": undefined;
+  "web.voice.moss.turnUserSpeaking": undefined;
   "web.voice.moss.unbound": undefined;
   "web.voice.moss.unmute": undefined;
   "web.voice.moss.voicesCount": { readonly n: string | number };

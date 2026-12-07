@@ -8,6 +8,7 @@ v_db::sql_table! {
         pub issue_id: String,
         pub author: Json<ActorRef>,
         pub body: String,
+        pub mentions: Json<Vec<ActorRef>>,
         pub attachments: Json<Vec<Attachment>>,
         pub send_key: Option<String>,
         pub created_at: i64,

@@ -103,7 +103,7 @@ pub(in crate::issue) fn effective_limits(config: &BoardConfig) -> (usize, usize)
     (space, per_repo)
 }
 
-pub(super) fn combine_words(mut parts: Vec<String>, extra: Option<String>) -> Option<String> {
+pub(crate) fn combine_words(mut parts: Vec<String>, extra: Option<String>) -> Option<String> {
     if let Some(w) = extra {
         let trimmed = w.trim();
         if !trimmed.is_empty() && parts.last().map(|p| p.trim()) != Some(trimmed) {
@@ -114,7 +114,7 @@ pub(super) fn combine_words(mut parts: Vec<String>, extra: Option<String>) -> Op
     (!filtered.is_empty()).then(|| filtered.join("\n\n"))
 }
 
-pub(in crate::issue) fn default_words(issue: &Issue) -> String {
+pub(crate) fn default_words(issue: &Issue) -> String {
     match issue.stage.stuck {
         Some(StuckReason::Conflict) => {
             let base = issue.conflict.as_ref().map(|c| c.base.as_str()).unwrap_or("the base branch");
@@ -142,7 +142,7 @@ pub(in crate::issue) fn attachments_brief(issue: &Issue, storage: Option<&Storag
 }
 
 /// What the agent is told to do.
-pub(in crate::issue) fn brief(issue: &Issue, acceptance: &[AcceptanceRow], words: Option<&str>, storage: Option<&Storage>) -> String {
+pub(crate) fn brief(issue: &Issue, acceptance: &[AcceptanceRow], words: Option<&str>, storage: Option<&Storage>) -> String {
     let brief = vibevalley_core::prompts::issue_brief(&issue.title, &issue.description, acceptance, issue.deliver);
     let attachments = attachments_brief(issue, storage);
     let constraints = vibevalley_core::work_constraints(issue.constraints.as_ref(), &[]);

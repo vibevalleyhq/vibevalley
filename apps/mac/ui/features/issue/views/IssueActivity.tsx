@@ -28,7 +28,7 @@ import { createAct } from "../../../infra/act";
 import { api, newSendKey, reasonOf } from "../../../infra/api";
 import { useNow } from "../../../infra/base/dom";
 import { momentText, shortMomentText, tookText } from "../../../infra/base/format";
-import { defineEndpointQuery, mutateEndpoint, ready, retryRead, useEndpointMutation, useQuery, useQueryClient } from "../../../infra/query";
+import { defineEndpointQuery, mutateEndpoint, ready, retryRead, useAgents, useEndpointMutation, useQuery, useQueryClient } from "../../../infra/query";
 import { fixHrefOf } from "../../../infra/readiness";
 import { plainText } from "../../../infra/rich";
 import { RunSteps, runsHref } from "../../agent";
@@ -37,6 +37,16 @@ import { BaseRowPicker, NoteLinkPills, resolveDescriptionNoteLinks, useNotes } f
 import { DictateButton, useDictateInto } from "../../voice";
 import { type ActivityItem, type ActivityRow, arrangeActivity, mergeIssueActivity, remainingMessageAttachments } from "../model/activity";
 import { useIssueRuns, useIssueTimeline, useNameOf } from "../model/history";
+import {
+  expandPickedMentions,
+  filterIssueMentions,
+  formatCommentMentionsForDisplay,
+  insertIssueMention,
+  issueMentionOptions,
+  type IssueMentionOption,
+  type PickedIssueMention,
+  typedIssueMention,
+} from "../model/mentions";
 import { AgentFaceOf } from "./Marks";
 import { IssueChromeContext } from "./Sheet";
 
@@ -65,6 +75,7 @@ const MILESTONE_ICON: Record<Milestone["kind"], IconName> = {
   relations_changed: "link",
   title_changed: "edit",
   repo_changed: "repos",
+  mention_dispatched: "mention",
 };
 
 const milestoneTone = (kind: Milestone["kind"]) =>
@@ -184,6 +195,7 @@ function CommentRow(props: {
   issue: Issue;
   notes: readonly Note[];
   authorName: string;
+  nameOf: (agentId: string) => string;
   canDelete: boolean;
   deleting: boolean;
   onDelete: (commentId: string) => void;
@@ -191,8 +203,9 @@ function CommentRow(props: {
   now: number;
 }) {
   const images = computed(() => props.comment.attachments.filter((a) => a.type.startsWith("image/")));
-  const resolved = computed(() => resolveDescriptionNoteLinks(props.comment.body, props.notes));
+  const resolved = computed(() => resolveDescriptionNoteLinks(formatCommentMentionsForDisplay(props.comment.body, props.nameOf), props.notes));
   const agentId = () => (props.comment.author.kind === "agent" ? props.comment.author.id : undefined);
+  const mentions = () => props.comment.mentions ?? [];
   return (
     <View testID={`issue-comment-${props.comment.id}`} class="group min-w-0 flex-row items-stretch gap-2.5">
       <View class="w-5 shrink-0 items-center">
@@ -227,6 +240,24 @@ function CommentRow(props: {
               </View>
             </View>
           </View>
+          <If when={mentions().length > 0}>
+            <View testID="issue-comment-mentions" class="flex-row flex-wrap items-center gap-1">
+              <Each of={mentions()} key={(m) => `${m.kind}:${m.id}`}>
+                {(m) => {
+                  const isAgent = () => m().kind === "agent";
+                  const label = () => (isAgent() ? props.nameOf(m().id) : t("web.note.blocks.user"));
+                  return (
+                    <View testID={`issue-comment-mention-chip-${m().id}`} class="flex-row items-center gap-1 rounded-sm bg-selected px-1.5 py-0.5">
+                      <If when={isAgent()} else={<UserAvatar size={12} rounded="full" />}>
+                        <AgentFaceOf agent={m().id} size={12} />
+                      </If>
+                      <Text class="text-2xs font-medium text-ink">{`@${label()}`}</Text>
+                    </View>
+                  );
+                }}
+              </Each>
+            </View>
+          </If>
           <If when={props.comment.body.trim() !== "" || props.comment.attachments.length === 0}>
             <View testID="issue-message-body" class="min-w-0">
               <Markdown size="sm" text={resolved().markdown} />
@@ -304,12 +335,36 @@ export function IssueActivity(props: {
   const now = useNow();
   const queries = useQueryClient();
   const nameOf = useNameOf();
+  const allAgents = useAgents();
   const act = createAct((msg) => toast(msg, "bad"));
   const deleteCommentMut = useEndpointMutation("issue.comment.delete");
   const notesQuery = useNotes(() => ({}));
   const allNotes = computed(() => ready(notesQuery, []));
   const commentDraft = signal("");
-  const dictate = useDictateInto(commentDraft, (next) => commentDraft.set(next));
+  const commentCaret = signal(0);
+  const pickedMentions = signal<readonly PickedIssueMention[]>([]);
+  const mentionIdx = signal(0);
+  const mentionDismissed = signal(false);
+  const dictate = useDictateInto(commentDraft, (next) => {
+    commentDraft.set(next);
+    commentCaret.set(next.length);
+  });
+  const mentionCandidates = computed(() => issueMentionOptions(ready(allAgents, [])));
+  const activeTypedMention = computed(() => (mentionDismissed() ? undefined : typedIssueMention(commentDraft(), commentCaret())));
+  const offeredMentions = computed(() => {
+    const typed = activeTypedMention();
+    return typed ? filterIssueMentions(mentionCandidates(), typed.query) : [];
+  });
+  const pickMention = (opt: IssueMentionOption) => {
+    const typed = untracked(activeTypedMention);
+    if (!typed) return;
+    const inserted = insertIssueMention(untracked(commentDraft), untracked(commentCaret), typed.start, opt.shown);
+    commentDraft.set(inserted.text);
+    commentCaret.set(inserted.caret);
+    pickedMentions.update((prev) => [...prev.filter((p) => p.shown !== opt.shown), { shown: opt.shown, token: opt.token }]);
+    mentionIdx.set(0);
+    mentionDismissed.set(false);
+  };
   // The server refuses comments on closed issues; say so up front instead of after the user typed one.
   const closedForComments = () => isClosedIssueStatus(props.issue.status);
 
@@ -356,18 +411,27 @@ export function IssueActivity(props: {
   let sending = false;
   const sendComment = () => {
     const raw = untracked(commentDraft);
-    const text = raw.trim();
+    const picked = untracked(pickedMentions);
+    const text = expandPickedMentions(raw, picked).trim();
     if (!text || sending || act.busy() || untracked(closedForComments)) return;
     sending = true;
     const sendKey = newSendKey();
     commentDraft.set("");
+    commentCaret.set(0);
+    pickedMentions.set([]);
+    mentionIdx.set(0);
+    mentionDismissed.set(false);
     void act
       .run(async () => {
         await mutateEndpoint(queries, "issue.comment.create", { id: props.issue.id, text, sendKey });
         return true;
       })
       .then((ok) => {
-        if (ok !== true && untracked(commentDraft) === "") commentDraft.set(raw);
+        if (ok !== true && untracked(commentDraft) === "") {
+          commentDraft.set(raw);
+          commentCaret.set(raw.length);
+          pickedMentions.set(picked);
+        }
       })
       .finally(() => {
         sending = false;
@@ -460,6 +524,7 @@ export function IssueActivity(props: {
                             issue={props.issue}
                             notes={allNotes()}
                             authorName={cmt().comment.author.kind === "agent" ? nameOf()(cmt().comment.author.id) : t("web.note.blocks.user")}
+                            nameOf={nameOf()}
                             canDelete={cmt().comment.author.kind === "user" && !closedForComments()}
                             deleting={deleteCommentMut.pending()}
                             onDelete={(commentId) => void deleteCommentMut.mutate({ id: props.issue.id, commentId })}
@@ -482,6 +547,29 @@ export function IssueActivity(props: {
           </Each>
         </View>
       </If>
+      <If when={offeredMentions().length > 0 && !closedForComments()}>
+        <View testID="issue-mention-menu" class="mt-3 gap-0.5 rounded-lg border border-line bg-elevated p-1 shadow-float">
+          <Each of={offeredMentions()} key={(o) => o.key}>
+            {(opt, idx) => {
+              const selected = () => idx() === Math.min(mentionIdx(), Math.max(0, offeredMentions().length - 1));
+              return (
+                <View
+                  role="button"
+                  testID={`issue-mention-opt-${opt().actor.kind === "agent" ? opt().actor.id : "user"}`}
+                  onPress={() => pickMention(opt())}
+                  class={`cursor-pointer flex-row items-center gap-2 rounded-md px-2 py-1.5 ${selected() ? "bg-selected" : "hover:bg-hover"}`}
+                >
+                  <If when={opt().actor.kind === "agent"} else={<UserAvatar size={16} rounded="full" />}>
+                    <AgentFaceOf agent={opt().actor.id} size={16} />
+                  </If>
+                  <Text class="text-xs font-medium text-ink">{opt().name}</Text>
+                  <Text class="min-w-0 flex-1 truncate text-2xs text-faint">{opt().note}</Text>
+                </View>
+              );
+            }}
+          </Each>
+        </View>
+      </If>
       <View testID="issue-comment-composer" class="mt-4 overflow-hidden rounded-xl border border-line bg-page focus-within:border-focus">
         <Input
           multiline
@@ -491,9 +579,37 @@ export function IssueActivity(props: {
           value={commentDraft()}
           readonly={act.busy() || closedForComments()}
           submitBehavior="submit"
-          onChange={(e) => commentDraft.set(e.value)}
-          onSelectionChange={dictate.select}
-          onSubmit={sendComment}
+          onChange={(e) => {
+            commentDraft.set(e.value);
+            commentCaret.set(e.value.length);
+            mentionDismissed.set(false);
+            mentionIdx.set(0);
+          }}
+          onSelectionChange={(e) => {
+            dictate.select(e);
+            commentCaret.set(e.end);
+          }}
+          onKeyPress={(e) => {
+            const list = untracked(offeredMentions);
+            if (list.length === 0) return;
+            if (e.key === "ArrowDown") {
+              mentionIdx.set((untracked(mentionIdx) + 1) % list.length);
+            } else if (e.key === "ArrowUp") {
+              mentionIdx.set((untracked(mentionIdx) + list.length - 1) % list.length);
+            } else if (e.key === "Escape") {
+              mentionDismissed.set(true);
+            } else if (e.key === "Tab") {
+              pickMention(list[Math.min(untracked(mentionIdx), list.length - 1)]);
+            }
+          }}
+          onSubmit={() => {
+            const list = untracked(offeredMentions);
+            if (list.length > 0) {
+              pickMention(list[Math.min(untracked(mentionIdx), list.length - 1)]);
+              return;
+            }
+            sendComment();
+          }}
           class="min-h-17 max-h-40 w-full bg-transparent px-3.5 pt-2.5 pb-1.5 text-sm leading-relaxed text-ink placeholder:text-faint"
         />
         <View class="flex-row items-center justify-between border-t border-line bg-side px-3 py-2">

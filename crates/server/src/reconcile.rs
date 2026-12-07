@@ -69,7 +69,6 @@ mod tests {
     use super::*;
     use crate::agent::runtime::{RuntimeConfig, RuntimeDriver};
     use crate::context::{OUTBOX_CRON_DUE, OutboxEvent};
-    use crate::issue::Board;
     use crate::service::Service;
 
     async fn test_ctx(dir: &std::path::Path, clock: Arc<ManualClock>) -> Arc<Context> {
@@ -304,7 +303,9 @@ mod tests {
         let (runtime, opened) = crate::agent::runtime::open_runtime(ctx.clone(), None, driver, RuntimeConfig::under(dir.path()))
             .await
             .unwrap();
-        let _board = Board::open(ctx.clone(), runtime, opened, None).await.unwrap();
+        let _board = crate::orchestration::open_runtime_board(ctx.clone(), runtime, opened, None, None)
+            .await
+            .unwrap();
         let fired = Arc::new(AtomicUsize::new(0));
         let fired_cb = fired.clone();
         ctx.outbox.register(OUTBOX_CRON_DUE, move |delivery| {

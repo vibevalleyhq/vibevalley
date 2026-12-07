@@ -53,7 +53,7 @@ impl Board {
     }
 
     /// Applies the persisted work-item updates produced by a finished drafting round.
-    pub(super) async fn apply_draft_outcome(&self, issue: &Issue, drafted_standards: Option<&[String]>, final_change: IssueChange) {
+    pub(crate) async fn apply_draft_outcome(&self, issue: &Issue, drafted_standards: Option<&[String]>, final_change: IssueChange) {
         if let IssueChange::Drafted {
             ref title, ref description, ..
         } = final_change

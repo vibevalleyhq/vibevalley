@@ -1,27 +1,17 @@
-import { cleanup, signal, type Accessor } from "nsh";
+import { cleanup, effect, signal, untracked, type Accessor } from "nsh";
 
 import type { HostLiveVoiceState } from "@vibevalley/protocol";
 
 import { api, reasonOf } from "./api";
-import { useInterval } from "./base/timer";
-import { openVoiceHud, setVoiceHudState } from "./state/voiceHud";
+import { openVoiceHud, setVoiceHudState, voiceHudState } from "./state/voiceHud";
 import { reportIgnored } from "./uiLogger";
-
-const IDLE_VOICE_STATE: HostLiveVoiceState = {
-  phase: "idle",
-  muted: false,
-  micLevel: 0,
-  problem: null,
-  heard: "",
-  said: "",
-};
 
 export interface UseLiveVoiceOptions {
   /** Stable owner ID (or accessor when tied to a reactive note/session ID). */
   readonly id: string | Accessor<string>;
-  /** Polling interval in ms while a call is active (default 200ms). */
+  /** Legacy option kept optional; polling is owned by the global voice HUD singleton. */
   readonly pollMs?: number | undefined;
-  /** Also poll when idle (e.g. to detect an already-active call owned by the same ID). */
+  /** Legacy option kept optional; polling is owned by the global voice HUD singleton. */
   readonly pollWhile?: (() => boolean) | undefined;
   /** Called whenever a voice RPC fails. */
   readonly onError?: ((reason: string) => void) | undefined;
@@ -37,119 +27,96 @@ export interface LiveVoiceController {
   readonly stop: () => Promise<void>;
   readonly setMuted: (muted: boolean) => Promise<void>;
   readonly toggleMute: () => Promise<void>;
+  readonly say: (text: string) => Promise<void>;
 }
 
-/** Shared MOSS Live voice call controller used by WhiteboardMeetingBar, NativeCall, and FarmPhone. */
+const globalBusy = signal(false);
+let globalStarting = false;
+
+/**
+ * Shared global MOSS Live voice call controller used by WhiteboardView, ChatPage, NativeCall, and FarmPhone.
+ *
+ * Calls live at app scope (not component scope): navigating across pages or whiteboards keeps the call alive
+ * and hands off scene context seamlessly without duplicate per-component polling intervals.
+ */
 export function useLiveVoice(options: UseLiveVoiceOptions): LiveVoiceController {
-  const state = signal<HostLiveVoiceState>(IDLE_VOICE_STATE);
-  const busy = signal(false);
   const resolveId = () => (typeof options.id === "function" ? options.id() : options.id);
-
-  let polling = false;
   let disposed = false;
-  let starting = false;
-  let activeOwnerId: string | null = null;
-  let mutationSeq = 0;
-  let stopGen = 0;
 
-  const apply = (snap: HostLiveVoiceState) => {
-    if (disposed) return;
-    if (snap.phase === "idle") activeOwnerId = null;
-    state.set(snap);
-    setVoiceHudState(snap);
-    options.onSnapshot?.(snap);
-  };
+  if (options.onSnapshot) {
+    const notify = options.onSnapshot;
+    effect(() => {
+      const snap = voiceHudState();
+      if (!disposed) notify(snap);
+    });
+  }
 
-  const active = () => state().phase !== "idle";
+  cleanup(() => {
+    disposed = true;
+  });
+
+  const active = () => voiceHudState().phase !== "idle";
 
   const start = async () => {
-    if (busy() || starting || active()) return;
+    if (globalBusy() || globalStarting) return;
+    // Seamless cross-surface handoff: if a call is already active on another surface, surface its HUD instead of failing.
+    if (untracked(voiceHudState).phase !== "idle") {
+      openVoiceHud();
+      return;
+    }
     const id = resolveId();
-    const myStopGen = stopGen;
-    mutationSeq += 1;
-    activeOwnerId = id;
-    busy.set(true);
-    starting = true;
+    globalBusy.set(true);
+    globalStarting = true;
     try {
       const next = await api.host.voiceStart({ id });
-      if (disposed || stopGen !== myStopGen) {
-        await api.host.voiceStop({ id }).catch((err) => reportIgnored("live-voice-stop-after-dispose", err));
-        return;
-      }
-      apply(next);
+      setVoiceHudState(next);
       if (next.phase !== "idle") openVoiceHud();
     } catch (err) {
-      activeOwnerId = null;
       if (!disposed) options.onError?.(reasonOf(err));
     } finally {
-      starting = false;
-      if (!disposed) busy.set(false);
+      globalStarting = false;
+      globalBusy.set(false);
     }
   };
 
   const stop = async () => {
-    if (!starting && !active()) return;
-    const id = activeOwnerId ?? resolveId();
-    stopGen += 1;
-    mutationSeq += 1;
-    busy.set(true);
+    if (!globalStarting && !active()) return;
+    globalBusy.set(true);
     try {
-      const next = await api.host.voiceStop({ id });
-      apply(next);
+      const next = await api.host.voiceStop({});
+      setVoiceHudState(next);
     } catch (err) {
       reportIgnored("live-voice-stop", err);
     } finally {
-      if (!disposed) busy.set(false);
+      globalBusy.set(false);
     }
   };
 
   const setMuted = async (muted: boolean) => {
-    if (busy() || state().phase !== "live") return;
-    const id = activeOwnerId ?? resolveId();
-    mutationSeq += 1;
-    busy.set(true);
+    if (globalBusy() || untracked(voiceHudState).phase !== "live") return;
+    globalBusy.set(true);
     try {
-      const next = await api.host.voiceMute({ id, muted });
-      apply(next);
+      const next = await api.host.voiceMute({ muted });
+      setVoiceHudState(next);
     } catch (err) {
       if (!disposed) options.onError?.(reasonOf(err));
     } finally {
-      if (!disposed) busy.set(false);
+      globalBusy.set(false);
     }
   };
 
-  const toggleMute = () => setMuted(!state().muted);
+  const toggleMute = () => setMuted(!untracked(voiceHudState).muted);
 
-  useInterval(() => {
-    const shouldPoll = active() || (options.pollWhile?.() ?? false);
-    if (!shouldPoll || polling || disposed) return;
-    const pollSeq = mutationSeq;
-    const id = activeOwnerId ?? resolveId();
-    polling = true;
-    void api.host
-      .voiceState({ id })
-      .then((snap) => {
-        if (mutationSeq !== pollSeq) return;
-        if (snap.phase !== "idle") activeOwnerId = id;
-        apply(snap);
-      })
-      .catch((err) => {
-        if (!disposed && active()) options.onError?.(reasonOf(err));
-        else reportIgnored("live-voice-poll", err);
-      })
-      .finally(() => {
-        polling = false;
-      });
-  }, options.pollMs ?? 200);
-
-  cleanup(() => {
-    disposed = true;
-    stopGen += 1;
-    if (starting || active()) {
-      const id = activeOwnerId ?? resolveId();
-      void api.host.voiceStop({ id }).catch((err) => reportIgnored("live-voice-cleanup", err));
+  const say = async (text: string) => {
+    const trimmed = text.trim();
+    if (!trimmed || untracked(voiceHudState).phase !== "live") return;
+    try {
+      const next = await api.host.voiceSay({ text: trimmed });
+      setVoiceHudState(next);
+    } catch (err) {
+      if (!disposed) options.onError?.(reasonOf(err));
     }
-  });
+  };
 
-  return { state, busy, active, start, stop, setMuted, toggleMute };
+  return { state: voiceHudState, busy: globalBusy, active, start, stop, setMuted, toggleMute, say };
 }

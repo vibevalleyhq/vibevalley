@@ -378,6 +378,8 @@ struct WhiteboardViewportComponent {
     seq: i64,
     version: Option<i64>,
     read_only: bool,
+    live_phase: String,
+    live_muted: bool,
     dirty: bool,
     loaded: Rc<RefCell<Option<LoadedBoardKey>>>,
     fetch_gen: Rc<RefCell<u64>>,
@@ -398,6 +400,8 @@ impl WhiteboardViewportComponent {
             seq: 0,
             version: None,
             read_only: false,
+            live_phase: "idle".to_owned(),
+            live_muted: false,
             dirty: true,
             loaded: Rc::new(RefCell::new(None)),
             fetch_gen: Rc::new(RefCell::new(0)),
@@ -571,19 +575,13 @@ impl WhiteboardViewportComponent {
                 .detach();
             }
             WhiteboardEvent::StartLiveAssistant { note_id } => {
-                let owner = format!("wb-meeting-{note_id}");
-                let current = crate::live_voice::state(&owner);
-                if current.phase == vibevalley_protocol::HostLiveVoicePhase::Idle {
-                    if let Some(hub) = cx.try_global::<crate::hosted::BridgeHub>()
-                        && let Some(voice) = hub.0.server().voice()
-                    {
-                        voice.set_viewport_context(Some(view_ent.read(cx).voice_viewport_context()));
-                        if let Err(err) = crate::live_voice::start(voice, owner) {
-                            tracing::warn!(error = %err, "failed to start MOSS Live from whiteboard dock");
-                        }
-                    }
-                } else if current.phase == vibevalley_protocol::HostLiveVoicePhase::Live {
-                    let _ = crate::live_voice::mute(&owner, !current.muted);
+                if let Some(hub) = cx.try_global::<crate::hosted::BridgeHub>()
+                    && let Some(voice) = hub.0.server().voice()
+                {
+                    voice.set_viewport_context(Some(view_ent.read(cx).voice_viewport_context()));
+                }
+                if *active_flag.borrow() {
+                    emit_cx.emit("startLiveAssistant", json!({ "noteId": note_id }));
                 }
             }
         });
@@ -625,6 +623,9 @@ impl WhiteboardViewportComponent {
         }
         self.ensure_view(cx);
         if let Some(view) = &self.view {
+            let phase = self.live_phase.clone();
+            let muted = self.live_muted;
+            view.update(cx, |v, cx| v.set_live_status(&phase, muted, cx));
             self.registry.set_active_whiteboard(Some(view.downgrade()));
         }
         let needs_fetch = self.loaded.borrow().as_ref().is_none_or(|(loaded_id, loaded_seq, loaded_ver)| {
@@ -782,6 +783,31 @@ impl NativeComponent for WhiteboardViewportComponent {
                 if self.read_only != next {
                     self.read_only = next;
                     self.dirty = true;
+                    self.cx.redraw();
+                }
+            }
+            "livePhase" => {
+                let next = value.and_then(Value::as_str).unwrap_or("idle");
+                if self.live_phase != next {
+                    self.live_phase.clear();
+                    self.live_phase.push_str(next);
+                    if let Some(view) = &self.view {
+                        let phase = self.live_phase.clone();
+                        let muted = self.live_muted;
+                        view.update(cx, |v, cx| v.set_live_status(&phase, muted, cx));
+                    }
+                    self.cx.redraw();
+                }
+            }
+            "liveMuted" => {
+                let next = value.and_then(Value::as_bool).unwrap_or(false);
+                if self.live_muted != next {
+                    self.live_muted = next;
+                    if let Some(view) = &self.view {
+                        let phase = self.live_phase.clone();
+                        let muted = self.live_muted;
+                        view.update(cx, |v, cx| v.set_live_status(&phase, muted, cx));
+                    }
                     self.cx.redraw();
                 }
             }

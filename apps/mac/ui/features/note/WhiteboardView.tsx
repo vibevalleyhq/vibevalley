@@ -22,6 +22,8 @@ import { api } from "../../infra/api";
 import { asJsonObject, jsonNum, jsonStr, parseJsonObject, type JsonObject } from "../../infra/base/json";
 import { useSessionsSlice } from "../../infra/frame";
 import { readHostParams } from "../../infra/hostParams";
+import { useLiveVoice } from "../../infra/liveVoice";
+import { openVoiceHud, voiceHudOpen, voiceHudState } from "../../infra/state/voiceHud";
 import { isVdpEnabled, useVdpNode, VdpAnchor } from "../../infra/vdpProbe";
 import { CollaboratorCursor, filterRemotePresences } from "./PresenceBadges";
 import { type NotePresenceHandle, useNotePresence } from "./store";
@@ -36,17 +38,20 @@ interface WhiteboardViewportProps {
   readonly seq: number;
   readonly version?: number | undefined;
   readonly readOnly: boolean;
+  readonly livePhase: string;
+  readonly liveMuted: boolean;
 }
 
 interface WhiteboardViewportEvents {
   readonly openChat: { readonly noteId: string; readonly selectedIds: readonly string[] };
+  readonly startLiveAssistant: { readonly noteId: string };
   readonly boardSelection: { readonly selectedIds: readonly string[] };
   readonly viewportChange: { readonly panX: number; readonly panY: number; readonly zoom: number };
 }
 
 const NativeWhiteboardViewport = nativeComponent<WhiteboardViewportProps, WhiteboardViewportEvents>("vv.whiteboard-viewport", {
-  props: ["active", "noteId", "title", "seq", "version", "readOnly"],
-  events: ["openChat", "boardSelection", "viewportChange"],
+  props: ["active", "noteId", "title", "seq", "version", "readOnly", "livePhase", "liveMuted"],
+  events: ["openChat", "startLiveAssistant", "boardSelection", "viewportChange"],
 });
 
 const STARTER_TEMPLATES: readonly { readonly id: WhiteboardMeetingTemplateId; readonly dot: "water" | "leaf" | "wheat" | "berry" }[] = [
@@ -362,6 +367,10 @@ export function WhiteboardView(props: WhiteboardViewerProps) {
     const stageSize = signal({ w: 1180, h: 740 });
     const liveCamera = signal<{ readonly panX: number; readonly panY: number; readonly zoom: number } | undefined>(undefined);
     const pageActive = useDesignHost().useActive();
+    const liveVoice = useLiveVoice({
+      id: () => `wb-meeting-${props.note.id}`,
+      onError: (why) => toast(why, "bad"),
+    });
 
     effect(() => {
       void props.note.id;
@@ -422,12 +431,29 @@ export function WhiteboardView(props: WhiteboardViewerProps) {
                   seq={seq()}
                   version={props.version}
                   readOnly={props.version !== undefined}
+                  livePhase={liveVoice.state().phase}
+                  liveMuted={liveVoice.state().muted}
                   onOpenChat={(data) => {
                     if (data.selectedIds.length > 0) {
                       selectedIds.set(data.selectedIds);
                       publishSelectionPresence(data.selectedIds);
                     }
                     props.onOpenChat?.();
+                  }}
+                  onStartLiveAssistant={() => {
+                    if (liveVoice.active()) {
+                      if (!voiceHudOpen()) {
+                        openVoiceHud();
+                      } else if (liveVoice.state().phase === "live") {
+                        void liveVoice.toggleMute();
+                      }
+                      return;
+                    }
+                    if (voiceHudState().phase !== "idle") {
+                      openVoiceHud();
+                      return;
+                    }
+                    void liveVoice.start();
                   }}
                   onBoardSelection={(data) => {
                     selectedIds.set(data.selectedIds);

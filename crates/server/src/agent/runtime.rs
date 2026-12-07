@@ -754,6 +754,67 @@ pub async fn open_runtime_with_paused(
     Runtime::open_with_paused(runtime_host(ctx, storage), drivers, config, paused_issues).await
 }
 
+/// What a work round handed back, from its report or else from what the agent said.
+pub(crate) struct Round {
+    pub outcome: Outcome,
+    pub summary: String,
+    pub questions: Vec<vibevalley_protocol::Question>,
+    pub answer: Option<vibevalley_protocol::IssueAnswer>,
+    pub delivery_receipt: Option<vibevalley_protocol::DeliveryReceipt>,
+}
+
+pub(crate) fn read_round(issue: &Issue, reason: v_oar::StopReason, report: Option<&Report>, said: &str, asked: &[vibevalley_protocol::Question]) -> Round {
+    use v_oar::StopReason;
+    use vibevalley_protocol::{Deliverable, IssueAnswer, Question};
+
+    let outcome = match (&reason, report) {
+        (StopReason::Aborted, _) => Outcome::Interrupted,
+        (StopReason::Error | StopReason::MaxTurns, _) => Outcome::Failed,
+        (StopReason::Completed, Some(r)) if r.status == ReportStatus::Failed => Outcome::Failed,
+        (StopReason::Completed, _) => Outcome::Completed,
+    };
+    let declared = report.map(|r| r.summary.trim().to_string()).filter(|s| !s.is_empty());
+    let summary = declared.unwrap_or_else(|| {
+        let read = vibevalley_core::text::summary_of(said);
+        if !read.is_empty() {
+            read
+        } else if outcome == Outcome::Completed {
+            "Done.".into()
+        } else {
+            "Did not finish.".into()
+        }
+    });
+    let summary = vibevalley_core::text::clip(&summary, 400);
+    let mut questions: Vec<Question> = match report {
+        Some(r) if !r.questions.is_empty() => r.questions.iter().map(ReportQuestion::to_question).collect(),
+        _ => vibevalley_core::text::questions_from_text(said),
+    };
+    questions.extend(asked.iter().cloned());
+    if outcome == Outcome::Completed && questions.is_empty() && report.is_some_and(|r| r.status == ReportStatus::Blocked) {
+        questions.push(Question {
+            question: summary.clone(),
+            options: vec![],
+        });
+    }
+    let questions = vibevalley_core::refine::open_questions(&questions);
+    let answer: Option<IssueAnswer> = report.and_then(|r| r.answer.clone()).or_else(|| {
+        (issue.deliver == Deliverable::Answer && outcome == Outcome::Completed && !said.trim().is_empty()).then(|| IssueAnswer {
+            conclusion: said.trim().to_string(),
+            evidence: vec![],
+            unsure: vec![],
+            next: vec![],
+        })
+    });
+    let delivery_receipt = report.and_then(|r| r.delivery_receipt.clone());
+    Round {
+        outcome,
+        summary,
+        questions,
+        answer,
+        delivery_receipt,
+    }
+}
+
 #[cfg(test)]
 #[path = "runtime_tests.rs"]
 mod tests;

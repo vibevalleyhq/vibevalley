@@ -10,7 +10,8 @@
     "refused": "MOSS Live refused the key: {why}",
     "unreachable": "Cannot reach MOSS Live: {why}",
     "failed": "MOSS Live did not connect: {why}",
-    "silent": "MOSS Live did not answer within 8 seconds"
+    "silent": "MOSS Live did not answer within 8 seconds",
+    "idleHangup": "Call automatically hung up after 5 minutes of inactivity"
   },
   "asr": {
     "badAudio": "Invalid WAV audio payload"

@@ -269,6 +269,7 @@ pub async fn dispatch_mcp_tunnel(mcp: Option<SharedMcp>, req: vibevalley_protoco
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum LiveVoiceOutbound {
     Commentary { event_id: String, content: String },
+    ContextUpdate { event_id: String, content: String },
     ToolAnswer { call_id: String, output: String, is_error: bool },
     Delegation(vibevalley_media::moss::OutboundFrame),
 }

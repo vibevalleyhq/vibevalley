@@ -1862,6 +1862,7 @@ mod tests {
                 issue_id: issue.id.clone(),
                 author: vibevalley_protocol::ActorRef::User { id: "user:self".into() },
                 body: "See attached".into(),
+                mentions: vec![],
                 attachments: vec![att_comment.clone()],
                 send_key: None,
                 created_at: t0,

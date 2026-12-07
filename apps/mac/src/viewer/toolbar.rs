@@ -110,6 +110,12 @@ pub(crate) fn is_html_path(path: &Path) -> bool {
         .is_some_and(|ext| ext.eq_ignore_ascii_case("html") || ext.eq_ignore_ascii_case("htm"))
 }
 
+pub(crate) fn is_markdown_path(path: &Path) -> bool {
+    path.extension()
+        .and_then(|e| e.to_str())
+        .is_some_and(|ext| ext.eq_ignore_ascii_case("md") || ext.eq_ignore_ascii_case("markdown") || ext.eq_ignore_ascii_case("mdx"))
+}
+
 pub(crate) fn build_html_preview_document(raw_html: &str) -> String {
     crate::host_types::with_policy(raw_html)
 }

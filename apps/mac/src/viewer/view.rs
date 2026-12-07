@@ -7,16 +7,26 @@ use nsh_platform_gpui::{App as NshApp, AppOptions, AppView, Appearance};
 use v_vfs::FileContent;
 
 use crate::host::EditorTarget;
+use crate::markdown_pane::{MarkdownPreviewEvent, mount_markdown_preview, sync_markdown_dark, sync_markdown_font_size};
 use crate::theme::Ui;
 
 use super::highlight::prepare;
-use super::toolbar::{EditorToolbarState, build_html_preview_bundle, build_html_preview_document, is_html_path};
-use super::{HtmlViewMode, MAX_BYTES, State};
+use super::toolbar::{EditorToolbarState, build_html_preview_bundle, build_html_preview_document, is_html_path, is_markdown_path};
+use super::{MAX_BYTES, PreviewMode, State};
 
 pub enum ViewerEvent {
     OpenInEditor(EditorTarget),
-    Preview,
+    OpenFile(PathBuf),
+    OpenUrl(String),
+    OpenRoute(String),
     Reveal,
+}
+
+pub(super) struct MarkdownPreviewSlot {
+    pub(super) app: Entity<AppView>,
+    update_text: Box<dyn Fn(&str) + Send>,
+    dark: bool,
+    font_size: f32,
 }
 
 pub struct FileViewer {
@@ -29,10 +39,11 @@ pub struct FileViewer {
     load_gen: u64,
     pub(super) show_skeleton: bool,
     pub(super) toolbar: EditorToolbarState,
-    pub(super) html_mode: HtmlViewMode,
+    pub(super) preview_mode: PreviewMode,
     pub(super) html_preview: Option<Entity<AppView>>,
     html_preview_dark: Option<bool>,
     pub(super) html_preview_error: Option<String>,
+    pub(super) markdown_preview: Option<MarkdownPreviewSlot>,
     /// The preview is a native web view that stays on screen even when GPUI stops drawing this pane (another tab, project or overlay is in front), so the shell tells it when it is hidden.
     occluded: bool,
     pub(super) image_context_menu: Option<gpui::Point<gpui::Pixels>>,
@@ -41,7 +52,7 @@ pub struct FileViewer {
 
 impl FileViewer {
     pub fn new(path: PathBuf, cx: &mut Context<Self>) -> Self {
-        let html_mode = HtmlViewMode::default_for_path(&path);
+        let preview_mode = PreviewMode::default_for_path(&path);
         let mut viewer = FileViewer {
             path,
             state: State::Loading,
@@ -52,10 +63,11 @@ impl FileViewer {
             load_gen: 0,
             show_skeleton: false,
             toolbar: EditorToolbarState::new(),
-            html_mode,
+            preview_mode,
             html_preview: None,
             html_preview_dark: None,
             html_preview_error: None,
+            markdown_preview: None,
             occluded: false,
             image_context_menu: None,
             image_zoom: 1.0,
@@ -145,21 +157,79 @@ impl FileViewer {
             if self.drop_html_preview() {
                 cx.notify();
             }
-        } else if self.html_preview.is_none() && self.is_html() && self.html_mode == HtmlViewMode::Preview {
+        } else if self.html_preview.is_none() && self.is_html() && self.preview_mode == PreviewMode::Preview {
             cx.notify();
         } else {
             self.sync_html_covered(cx);
         }
     }
 
-    pub(super) fn set_html_mode(&mut self, mode: HtmlViewMode, cx: &mut Context<Self>) {
-        if self.html_mode != mode {
-            self.html_mode = mode;
-            if mode != HtmlViewMode::Preview {
+    pub fn set_dark(&mut self, dark: bool, cx: &mut Context<Self>) {
+        if let Some(slot) = &mut self.markdown_preview
+            && slot.dark != dark
+        {
+            slot.dark = dark;
+            sync_markdown_dark(&slot.app, dark, cx);
+        }
+        cx.notify();
+    }
+
+    pub fn set_ui_font_size(&mut self, size: f32, cx: &mut Context<Self>) {
+        if let Some(slot) = &mut self.markdown_preview
+            && (slot.font_size - size).abs() > f32::EPSILON
+        {
+            slot.font_size = size;
+            sync_markdown_font_size(&slot.app, size, cx);
+        }
+        cx.notify();
+    }
+
+    pub(super) fn set_preview_mode(&mut self, mode: PreviewMode, cx: &mut Context<Self>) {
+        if self.preview_mode != mode {
+            self.preview_mode = mode;
+            if mode != PreviewMode::Preview {
                 self.drop_html_preview();
             }
             cx.notify();
         }
+    }
+
+    pub(super) fn ensure_markdown_preview(&mut self, text: Arc<str>, window: &mut Window, cx: &mut Context<Self>) {
+        let ui = Ui::get(cx);
+        let dark = ui.colors.dark;
+        let font_size = ui.settings.ui_font_size;
+        if let Some(slot) = &mut self.markdown_preview {
+            if slot.dark != dark {
+                slot.dark = dark;
+                sync_markdown_dark(&slot.app, dark, cx);
+            }
+            if (slot.font_size - font_size).abs() > f32::EPSILON {
+                slot.font_size = font_size;
+                sync_markdown_font_size(&slot.app, font_size, cx);
+            }
+            return;
+        }
+        let handle = mount_markdown_preview(&self.path, &text, dark, font_size, window, cx);
+        let mut event_rx = handle.event_rx;
+        cx.spawn(async move |this, cx| {
+            while let Some(ev) = event_rx.recv().await {
+                let alive = this.update(cx, |_, cx| match ev {
+                    MarkdownPreviewEvent::File(p) => cx.emit(ViewerEvent::OpenFile(p)),
+                    MarkdownPreviewEvent::Url(u) => cx.emit(ViewerEvent::OpenUrl(u)),
+                    MarkdownPreviewEvent::Route(r) => cx.emit(ViewerEvent::OpenRoute(r)),
+                });
+                if alive.is_err() {
+                    break;
+                }
+            }
+        })
+        .detach();
+        self.markdown_preview = Some(MarkdownPreviewSlot {
+            app: handle.app,
+            update_text: handle.update_text,
+            dark,
+            font_size,
+        });
     }
 
     pub(super) fn ensure_html_preview(&mut self, html: Arc<str>, window: &mut Window, cx: &mut Context<Self>) {
@@ -250,15 +320,19 @@ impl FileViewer {
         }
         let path = self.path.clone();
         let is_html = is_html_path(&path);
+        let is_md_path = is_markdown_path(&path);
         let task = cx.background_spawn(async move {
             match v_vfs::load_file(&path, MAX_BYTES) {
                 Ok(FileContent::Text { text, language }) => {
+                    let is_md = is_md_path || language.as_ref().is_some_and(|l| l.0 == "markdown");
                     let lines = prepare(&text, language.as_ref());
                     let html_doc = is_html.then(|| Arc::<str>::from(build_html_preview_document(&text)));
+                    let markdown_doc = is_md.then(|| Arc::<str>::from(text));
                     State::Text {
                         lines: Arc::new(lines),
                         language,
                         html_doc,
+                        markdown_doc,
                     }
                 }
                 Ok(FileContent::Image { .. }) => State::Image,
@@ -281,6 +355,11 @@ impl FileViewer {
                 } else if !matches!(v.state, State::Text { html_doc: Some(_), .. }) {
                     v.drop_html_preview();
                 }
+                if let (State::Text { markdown_doc: Some(md), .. }, Some(slot)) = (&v.state, &v.markdown_preview) {
+                    (slot.update_text)(md.as_ref());
+                } else if !matches!(v.state, State::Text { markdown_doc: Some(_), .. }) {
+                    v.markdown_preview = None;
+                }
                 if let Some(line) = v.pending_line.take() {
                     v.scroll_to_line(line, cx);
                 }
@@ -292,8 +371,8 @@ impl FileViewer {
 
     /// 1-based line, as search hits give it.
     pub fn scroll_to_line(&mut self, line: u32, cx: &mut Context<Self>) {
-        if self.is_html() {
-            self.html_mode = HtmlViewMode::Source;
+        if self.is_html() || self.is_markdown() {
+            self.preview_mode = PreviewMode::Source;
             self.drop_html_preview();
         }
         match self.state {
@@ -304,7 +383,7 @@ impl FileViewer {
     }
 
     pub(super) fn is_markdown(&self) -> bool {
-        matches!(&self.state, State::Text { language: Some(l), .. } if l.0 == "markdown") || self.path.extension().is_some_and(|e| e == "md" || e == "markdown")
+        matches!(&self.state, State::Text { language: Some(l), .. } if l.0 == "markdown") || is_markdown_path(&self.path)
     }
 
     pub(super) fn is_html(&self) -> bool {
@@ -315,7 +394,13 @@ impl FileViewer {
 impl EventEmitter<ViewerEvent> for FileViewer {}
 
 impl Focusable for FileViewer {
-    fn focus_handle(&self, _: &gpui::App) -> FocusHandle {
+    fn focus_handle(&self, cx: &gpui::App) -> FocusHandle {
+        if self.is_markdown()
+            && self.preview_mode == PreviewMode::Preview
+            && let Some(slot) = &self.markdown_preview
+        {
+            return slot.app.read(cx).focus_handle(cx);
+        }
         self.focus.clone()
     }
 }

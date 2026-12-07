@@ -3,7 +3,6 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use v_core::sync::Mutex;
-use v_oar::Registry;
 use vibevalley_protocol::{Deliverable, IssueCanceled, IssueStatus, Landing, PublishPlatform, PullRequestState};
 
 use super::publish::{Answer, HostRun, Publisher};
@@ -11,7 +10,7 @@ use super::service::{Pull, PullEnv};
 use super::snapshot::{self, GitHubCheck, actions_job_of, checks_fingerprint, checks_verdict};
 use crate::context::Context;
 use crate::issue::types::best_pull_for_issue;
-use crate::issue::{Board, BoardConfig, NewIssue};
+use crate::issue::{Board, BoardConfig, IssueEnv, NewIssue};
 use crate::service::pull::{PullRecord, UpsertPullInput};
 
 async fn test_context(dir: &Path) -> Arc<Context> {
@@ -89,11 +88,20 @@ fn checks_verdict_and_fingerprint_are_order_independent() {
 async fn pull_refresh_poll_snapshot_and_issue_fk_preservation() {
     let dir = tempfile::tempdir().unwrap();
     let ctx = test_context(dir.path()).await;
-    let mut reg = Registry::new();
-    reg.register(Arc::new(v_oar::scripted::ScriptedRuntime::demo()));
-    let board = Board::open_standalone(ctx.clone(), Arc::new(reg), BoardConfig::under(dir.path()))
-        .await
-        .unwrap();
+    let board = Board::open_work_item_board(
+        Arc::new(IssueEnv::new(
+            ctx.service.clone(),
+            ctx.live.clone(),
+            ctx.outbox.clone(),
+            ctx.feed.clone(),
+            ctx.clock.clone(),
+        )),
+        BoardConfig::under(dir.path()),
+        None,
+        None,
+    )
+    .await
+    .unwrap();
 
     let issue = board
         .create(NewIssue {

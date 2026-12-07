@@ -307,7 +307,7 @@ lead?: IssueAct, acts: Array<IssueAction>,
  */
 prompt?: IssuePromptKind, };
 
-export const MilestoneKindValues = ["opened", "refined", "started", "reported", "asked", "failed", "stopped", "rejected", "accepted", "closed", "status_changed", "dates_changed", "assignee_changed", "owner_changed", "priority_changed", "tags_changed", "parent_changed", "dependencies_changed", "relations_changed", "title_changed", "repo_changed"] as const;
+export const MilestoneKindValues = ["opened", "refined", "started", "reported", "asked", "failed", "stopped", "rejected", "accepted", "closed", "status_changed", "dates_changed", "assignee_changed", "owner_changed", "priority_changed", "tags_changed", "parent_changed", "dependencies_changed", "relations_changed", "title_changed", "repo_changed", "mention_dispatched"] as const;
 export type MilestoneKind = (typeof MilestoneKindValues)[number];
 
 export type Milestone = { at: number, kind: MilestoneKind,
@@ -555,7 +555,7 @@ export type IssueGithubListInput = { id: string, };
 /**
  * A standalone comment owned directly by an [`Issue`] (independent of `channel`).
  */
-export type IssueComment = { id: string, issueId: IssueId, author: ActorRef, body: string, attachments: Array<Attachment>, sendKey?: string, createdAt: number, updatedAt?: number, };
+export type IssueComment = { id: string, issueId: IssueId, author: ActorRef, body: string, mentions: Array<ActorRef>, attachments: Array<Attachment>, sendKey?: string, createdAt: number, updatedAt?: number, };
 
 export type IssueCommentListInput = { id: string, limit?: number, before?: number, };
 

@@ -1,7 +1,7 @@
 use std::path::PathBuf;
 
 use gpui::Context;
-use vibevalley_protocol::{HostIdPayload, HostPlayAudioPayload, HostPlaySoundPayload, HostVoiceMutePayload, host_ops};
+use vibevalley_protocol::{HostIdPayload, HostPlayAudioPayload, HostPlaySoundPayload, HostVoiceMutePayload, HostVoiceSayPayload, host_ops};
 use vibevalley_server::gateway::bridge::{BizCode, Envelope, ServerExt as _};
 
 use crate::hosted::{BridgeHub, Replier};
@@ -67,11 +67,18 @@ impl Shell {
     }
 
     pub(super) fn host_voice_stop(req: HostIdPayload) -> Envelope {
-        Envelope::answer::<host_ops::VoiceStop>(crate::live_voice::stop(Some(req.id.as_deref().unwrap_or_default())))
+        Envelope::answer::<host_ops::VoiceStop>(crate::live_voice::stop(req.id.as_deref().filter(|s| !s.is_empty())))
     }
 
     pub(super) fn host_voice_mute(req: HostVoiceMutePayload) -> Envelope {
         Envelope::answer::<host_ops::VoiceMute>(crate::live_voice::mute(req.id.as_deref().unwrap_or_default(), req.muted))
+    }
+
+    pub(super) fn host_voice_say(req: HostVoiceSayPayload) -> Envelope {
+        match crate::live_voice::say(req.id.as_deref().unwrap_or_default(), &req.text) {
+            Ok(state) => Envelope::answer::<host_ops::VoiceSay>(state),
+            Err(err) => vibevalley_server::gateway::bridge::refusal(BizCode::Refused, err),
+        }
     }
 
     pub(super) fn host_play_audio(req: HostPlayAudioPayload, reply: Replier) {

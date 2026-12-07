@@ -470,7 +470,7 @@ async fn s3_storage_attachment_read_through_cache_media_inputs_and_artifact_mirr
     let cfg = StorageConfig::S3(mock.s3_config(Some("space-a")));
     let storage = Storage::open_with(
         dir.path(),
-        ctx.clone(),
+        vibevalley_server::storage::StorageEnv::new(ctx.service.clone(), ctx.clock.clone(), ctx.task.clone(), ctx.supervisor.clone()),
         vibevalley_server::storage::StorageOpenOptions {
             config: Some(cfg),
             ..Default::default()

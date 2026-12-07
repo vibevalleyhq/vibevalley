@@ -12,6 +12,7 @@ function makeComment(overrides: Partial<Omit<IssueComment, "id">> & { id: string
     issueId: issueId("i1"),
     author: { kind: "user", id: "user" },
     attachments: [],
+    mentions: [],
     ...overrides,
   };
 }
