@@ -14,6 +14,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 )
 
 // UpdatePhase tracks the lifecycle of the pure-Go atomic desktop updater.
@@ -51,12 +52,152 @@ type UpdateSnapshot struct {
 }
 
 // Updater performs resumable HTTP Range downloads, SHA-512 + Ed25519 verification,
-// and atomic binary/bundle replacement with rollback backup.
+// atomic binary/bundle replacement with rollback backup, and full FSM state transitions.
 type Updater struct {
 	Client         *http.Client
 	PublicKey      ed25519.PublicKey // optional; when non-empty, signature verification is mandatory
 	CurrentVersion string
 	StageDir       string
+
+	mu        sync.RWMutex
+	snapshot  UpdateSnapshot
+	listeners []func(UpdateSnapshot)
+}
+
+// Snapshot returns the current updater FSM snapshot.
+func (u *Updater) Snapshot() UpdateSnapshot {
+	u.mu.RLock()
+	defer u.mu.RUnlock()
+	snap := u.snapshot
+	if snap.Phase == "" {
+		snap.Phase = UpdateIdle
+	}
+	if snap.CurrentVersion == "" {
+		snap.CurrentVersion = u.CurrentVersion
+	}
+	return snap
+}
+
+// OnChange registers a state-change listener invoked whenever the updater FSM transitions.
+func (u *Updater) OnChange(fn func(UpdateSnapshot)) {
+	if fn == nil {
+		return
+	}
+	u.mu.Lock()
+	u.listeners = append(u.listeners, fn)
+	u.mu.Unlock()
+}
+
+func (u *Updater) setSnapshot(next UpdateSnapshot) UpdateSnapshot {
+	if next.CurrentVersion == "" {
+		next.CurrentVersion = u.CurrentVersion
+	}
+	u.mu.Lock()
+	u.snapshot = next
+	ls := append([]func(UpdateSnapshot){}, u.listeners...)
+	u.mu.Unlock()
+	for _, fn := range ls {
+		fn(next)
+	}
+	return next
+}
+
+// CheckForUpdate executes the checking -> available|idle|error FSM transition.
+func (u *Updater) CheckForUpdate(ctx context.Context, manifestURL string) (UpdateSnapshot, error) {
+	u.setSnapshot(UpdateSnapshot{Phase: UpdateChecking, CurrentVersion: u.CurrentVersion})
+	m, err := u.CheckRelease(ctx, manifestURL)
+	if err != nil {
+		snap := u.setSnapshot(UpdateSnapshot{
+			Phase:          UpdateError,
+			CurrentVersion: u.CurrentVersion,
+			ErrorMessage:   err.Error(),
+		})
+		return snap, err
+	}
+	if m.Version == u.CurrentVersion {
+		snap := u.setSnapshot(UpdateSnapshot{
+			Phase:          UpdateIdle,
+			CurrentVersion: u.CurrentVersion,
+		})
+		return snap, nil
+	}
+	snap := u.setSnapshot(UpdateSnapshot{
+		Phase:          UpdateAvailable,
+		CurrentVersion: u.CurrentVersion,
+		Available:      m,
+		TotalBytes:     m.SizeBytes,
+	})
+	return snap, nil
+}
+
+// DownloadUpdate downloads and verifies the available release, driving downloading -> ready|error.
+func (u *Updater) DownloadUpdate(ctx context.Context, manifest *ReleaseManifest) (UpdateSnapshot, error) {
+	if manifest == nil {
+		cur := u.Snapshot()
+		manifest = cur.Available
+	}
+	if manifest == nil {
+		err := errors.New("updater: no available release manifest")
+		return u.setSnapshot(UpdateSnapshot{Phase: UpdateError, ErrorMessage: err.Error()}), err
+	}
+	u.setSnapshot(UpdateSnapshot{
+		Phase:          UpdateDownloading,
+		CurrentVersion: u.CurrentVersion,
+		Available:      manifest,
+		TotalBytes:     manifest.SizeBytes,
+	})
+	staged, err := u.DownloadResumable(ctx, manifest, func(done, total int64) {
+		u.setSnapshot(UpdateSnapshot{
+			Phase:           UpdateDownloading,
+			CurrentVersion:  u.CurrentVersion,
+			Available:       manifest,
+			DownloadedBytes: done,
+			TotalBytes:      total,
+		})
+	})
+	if err != nil {
+		snap := u.setSnapshot(UpdateSnapshot{
+			Phase:          UpdateError,
+			CurrentVersion: u.CurrentVersion,
+			Available:      manifest,
+			ErrorMessage:   err.Error(),
+		})
+		return snap, err
+	}
+	snap := u.setSnapshot(UpdateSnapshot{
+		Phase:           UpdateReady,
+		CurrentVersion:  u.CurrentVersion,
+		Available:       manifest,
+		DownloadedBytes: manifest.SizeBytes,
+		TotalBytes:      manifest.SizeBytes,
+		StagedPath:      staged,
+	})
+	return snap, nil
+}
+
+// ApplyUpdate atomically replaces targetPath (binary or macOS .app bundle directory)
+// with the staged update, preserving a rollback backup at targetPath+".prev".
+func (u *Updater) ApplyUpdate(targetPath string) (backupPath string, err error) {
+	snap := u.Snapshot()
+	if snap.Phase != UpdateReady || snap.StagedPath == "" {
+		return "", errors.New("updater: no staged update ready to apply")
+	}
+	backup, err := AtomicReplace(targetPath, snap.StagedPath)
+	if err != nil {
+		u.setSnapshot(UpdateSnapshot{
+			Phase:          UpdateError,
+			CurrentVersion: u.CurrentVersion,
+			Available:      snap.Available,
+			StagedPath:     snap.StagedPath,
+			ErrorMessage:   err.Error(),
+		})
+		return "", err
+	}
+	u.setSnapshot(UpdateSnapshot{
+		Phase:          UpdateIdle,
+		CurrentVersion: snap.Available.Version,
+	})
+	return backup, nil
 }
 
 // CheckRelease fetches and decodes a release.json manifest.
@@ -225,11 +366,18 @@ func VerifyFileSHA512(path, expectedHex string) error {
 	return nil
 }
 
-// AtomicSwap replaces targetPath with stagedPath while keeping a rollback backup at targetPath+".prev".
-// If promoting stagedPath fails, the previous binary is automatically restored.
-func AtomicSwap(targetPath, stagedPath string) (backupPath string, err error) {
+// AtomicReplace atomically swaps a file or macOS `.app` bundle directory at targetPath
+// with stagedPath while keeping a rollback backup at targetPath+".prev".
+// If promoting stagedPath fails, the previous bundle/binary is automatically restored.
+func AtomicReplace(targetPath, stagedPath string) (backupPath string, err error) {
+	if strings.TrimSpace(targetPath) == "" || strings.TrimSpace(stagedPath) == "" {
+		return "", errors.New("updater: targetPath and stagedPath are required")
+	}
+	if _, err := os.Stat(stagedPath); err != nil {
+		return "", fmt.Errorf("updater: staged path missing: %w", err)
+	}
 	backupPath = targetPath + ".prev"
-	_ = os.Remove(backupPath)
+	_ = os.RemoveAll(backupPath)
 
 	hadTarget := false
 	if _, statErr := os.Stat(targetPath); statErr == nil {
@@ -245,6 +393,67 @@ func AtomicSwap(targetPath, stagedPath string) (backupPath string, err error) {
 		return "", fmt.Errorf("updater: promote staged update: %w", err)
 	}
 	return backupPath, nil
+}
+
+// AtomicSwap is an alias for AtomicReplace preserved for existing callers.
+func AtomicSwap(targetPath, stagedPath string) (backupPath string, err error) {
+	return AtomicReplace(targetPath, stagedPath)
+}
+
+// ExtractLoginPath extracts the shell PATH wrapped between __VV_PATH__ and __VV_END__,
+// matching apps/mac/src/platform/update/bundle.rs.
+func ExtractLoginPath(output string) (string, bool) {
+	_, rest, ok := strings.Cut(output, "__VV_PATH__")
+	if !ok {
+		return "", false
+	}
+	p, _, ok := strings.Cut(rest, "__VV_END__")
+	if !ok || p == "" {
+		return "", false
+	}
+	return p, true
+}
+
+// MergePathEntries merges existing PATH entries with login-shell PATH entries without duplicates,
+// keeping unique existing entries first, then login entries, matching bundle.rs.
+func MergePathEntries(existing, login string) string {
+	sep := string(os.PathListSeparator)
+	splitClean := func(raw string) []string {
+		var out []string
+		for part := range strings.SplitSeq(raw, sep) {
+			if part != "" {
+				out = append(out, part)
+			}
+		}
+		return out
+	}
+	existingParts := splitClean(existing)
+	loginParts := splitClean(login)
+	loginSet := make(map[string]bool, len(loginParts))
+	for _, p := range loginParts {
+		loginSet[p] = true
+	}
+
+	seen := make(map[string]bool, len(existingParts)+len(loginParts))
+	merged := make([]string, 0, len(existingParts)+len(loginParts))
+	add := func(p string) {
+		if !seen[p] {
+			seen[p] = true
+			merged = append(merged, p)
+		}
+	}
+	for _, p := range existingParts {
+		if !loginSet[p] {
+			add(p)
+		}
+	}
+	for _, p := range loginParts {
+		add(p)
+	}
+	for _, p := range existingParts {
+		add(p)
+	}
+	return strings.Join(merged, sep)
 }
 
 func (u *Updater) httpClient() *http.Client {

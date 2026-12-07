@@ -2,6 +2,8 @@ package views
 
 import (
 	"context"
+	"encoding/base64"
+	"encoding/json"
 	"fmt"
 	"slices"
 	"strings"
@@ -20,7 +22,25 @@ import (
 type channelComposerExtra struct {
 	pendingNoteCardID string
 	pendingAttachment string
+	pendingAttachID   string
 	teammatesOpen     bool
+	createOpen        bool
+	createName        *myui.Signal[string]
+	createDesc        *myui.Signal[string]
+	optionsOpen       bool
+	editChName        *myui.Signal[string]
+	editChDesc        *myui.Signal[string]
+	searchOpen        bool
+	searchQuery       *myui.Signal[string]
+	searchResults     []protocol.ChatMessage
+	pinsOpen          bool
+	pinnedMessages    []protocol.ChatMessage
+	activeMsgID       protocol.MessageId
+	editMsgDraft      *myui.Signal[string]
+	previewDeleteInfo string
+	issueTitleDraft   *myui.Signal[string]
+	crons             []protocol.Cron
+	statusNotice      string
 }
 
 var (
@@ -33,7 +53,16 @@ func getChannelExtra(w *Workbench) *channelComposerExtra {
 	defer channelExtraMu.Unlock()
 	ex, ok := channelExtras[w]
 	if !ok {
-		ex = &channelComposerExtra{teammatesOpen: true}
+		ex = &channelComposerExtra{
+			teammatesOpen:   true,
+			createName:      myui.NewSignal(""),
+			createDesc:      myui.NewSignal(""),
+			editChName:      myui.NewSignal(""),
+			editChDesc:      myui.NewSignal(""),
+			searchQuery:     myui.NewSignal(""),
+			editMsgDraft:    myui.NewSignal(""),
+			issueTitleDraft: myui.NewSignal(""),
+		}
 		channelExtras[w] = ex
 	}
 	return ex
@@ -41,12 +70,8 @@ func getChannelExtra(w *Workbench) *channelComposerExtra {
 
 // SetPendingChannelNoteCard attaches or clears a NoteCard embed on the channel composer.
 func (w *Workbench) SetPendingChannelNoteCard(s *shell.Shell, noteID string) {
+	ex := getChannelExtra(w)
 	channelExtraMu.Lock()
-	ex, ok := channelExtras[w]
-	if !ok {
-		ex = &channelComposerExtra{teammatesOpen: true}
-		channelExtras[w] = ex
-	}
 	ex.pendingNoteCardID = strings.TrimSpace(noteID)
 	channelExtraMu.Unlock()
 	if s != nil {
@@ -54,14 +79,7 @@ func (w *Workbench) SetPendingChannelNoteCard(s *shell.Shell, noteID string) {
 	}
 }
 
-type channelSendPayload struct {
-	Channel    string `json:"channel"`
-	Text       string `json:"text"`
-	NoteCardId string `json:"noteCardId,omitempty"`
-	SendKey    string `json:"sendKey"`
-}
-
-// SendChannelMessage appends an optimistic LocalChatMessage and dispatches Bridge.CallOptimistic.
+// SendChannelMessage appends an optimistic LocalChatMessage and dispatches channel.message.send.
 func (w *Workbench) SendChannelMessage(s *shell.Shell, channelID, body, noteCardID string) {
 	text := strings.TrimSpace(body)
 	noteCard := strings.TrimSpace(noteCardID)
@@ -93,32 +111,392 @@ func (w *Workbench) SendChannelMessage(s *shell.Shell, channelID, body, noteCard
 	if w.ChannelDraft != nil {
 		w.ChannelDraft.Set("")
 	}
+	var attachIDs []string
 	channelExtraMu.Lock()
 	if ex, ok := channelExtras[w]; ok {
+		if ex.pendingAttachID != "" {
+			attachIDs = append(attachIDs, ex.pendingAttachID)
+		}
 		ex.pendingNoteCardID = ""
 		ex.pendingAttachment = ""
+		ex.pendingAttachID = ""
 	}
 	channelExtraMu.Unlock()
 
 	if s != nil && s.Bridge != nil {
 		reqKey := fmt.Sprintf("collab:send:%s:%d", channelID, seq)
+		req := protocol.SayRequest{
+			Id:      channelID,
+			Text:    text,
+			SendKey: &reqKey,
+		}
+		if len(attachIDs) > 0 {
+			req.Attachments = &attachIDs
+		}
 		_, _ = s.Bridge.CallOptimistic(
 			context.Background(),
 			protocol.SliceKindCollab,
 			reqKey,
 			"Send message to #"+channelID,
-			"channel.send",
-			channelSendPayload{
-				Channel:    channelID,
-				Text:       text,
-				NoteCardId: noteCard,
-				SendKey:    reqKey,
-			},
+			protocol.EndpointChannelMessageSend.Op(),
+			req,
 		)
 	}
 	if s != nil {
 		s.Bump()
 	}
+}
+
+func (w *Workbench) setChannelNotice(s *shell.Shell, err error, okMsg string) {
+	ex := getChannelExtra(w)
+	channelExtraMu.Lock()
+	if err != nil {
+		ex.statusNotice = "操作失败: " + err.Error()
+	} else {
+		ex.statusNotice = okMsg
+	}
+	channelExtraMu.Unlock()
+	if s != nil {
+		s.Bump()
+	}
+}
+
+// CreateChannel dispatches channel.create to create a new collaboration channel.
+func (w *Workbench) CreateChannel(s *shell.Shell, name, desc, repo string) error {
+	if s == nil || s.Bridge == nil || strings.TrimSpace(name) == "" {
+		return nil
+	}
+	req := protocol.ChannelRequest{Name: strings.TrimSpace(name)}
+	if d := strings.TrimSpace(desc); d != "" {
+		req.Description = &d
+	}
+	if r := strings.TrimSpace(repo); r != "" {
+		req.Repo = &r
+	}
+	_, err := s.Bridge.Call(context.Background(), protocol.EndpointChannelCreate.Op(), req)
+	ex := getChannelExtra(w)
+	channelExtraMu.Lock()
+	if err == nil {
+		ex.createOpen = false
+		ex.createName.Set("")
+		ex.createDesc.Set("")
+	}
+	channelExtraMu.Unlock()
+	w.setChannelNotice(s, err, "已创建频道 #"+req.Name)
+	return err
+}
+
+// UpdateChannel dispatches channel.update with updated channel metadata.
+func (w *Workbench) UpdateChannel(s *shell.Shell, channelID, name, desc string) error {
+	if s == nil || s.Bridge == nil || channelID == "" {
+		return nil
+	}
+	req := protocol.ChannelUpdateInput{Id: channelID}
+	if n := strings.TrimSpace(name); n != "" {
+		req.Name = &n
+	}
+	if d := strings.TrimSpace(desc); d != "" {
+		req.Description = &d
+	}
+	_, err := s.Bridge.Call(context.Background(), protocol.EndpointChannelUpdate.Op(), req)
+	w.setChannelNotice(s, err, "已保存频道设置")
+	return err
+}
+
+// PreviewDeleteChannel dispatches channel.previewDelete before permanent channel deletion.
+func (w *Workbench) PreviewDeleteChannel(s *shell.Shell, channelID string) error {
+	if s == nil || s.Bridge == nil || channelID == "" {
+		return nil
+	}
+	raw, err := s.Bridge.Call(context.Background(), protocol.EndpointChannelPreviewDelete.Op(), protocol.ChannelPinListInput{Id: channelID})
+	ex := getChannelExtra(w)
+	channelExtraMu.Lock()
+	if err != nil {
+		ex.previewDeleteInfo = "预览失败: " + err.Error()
+	} else {
+		ex.previewDeleteInfo = fmt.Sprintf("确认删除 #%s (%dB 影响评估)", channelID, len(raw.Payload))
+	}
+	channelExtraMu.Unlock()
+	s.Bump()
+	return err
+}
+
+// DeleteChannel dispatches channel.delete to permanently remove a channel.
+func (w *Workbench) DeleteChannel(s *shell.Shell, channelID string) error {
+	if s == nil || s.Bridge == nil || channelID == "" {
+		return nil
+	}
+	_, err := s.Bridge.Call(context.Background(), protocol.EndpointChannelDelete.Op(), protocol.ChannelPinListInput{Id: channelID})
+	ex := getChannelExtra(w)
+	channelExtraMu.Lock()
+	ex.previewDeleteInfo = ""
+	ex.optionsOpen = false
+	channelExtraMu.Unlock()
+	w.setChannelNotice(s, err, "已删除频道 #"+channelID)
+	return err
+}
+
+// SetChannelArchived dispatches channel.archive.set to archive or restore a channel.
+func (w *Workbench) SetChannelArchived(s *shell.Shell, channelID string, archived bool) error {
+	if s == nil || s.Bridge == nil || channelID == "" {
+		return nil
+	}
+	_, err := s.Bridge.Call(context.Background(), protocol.EndpointChannelArchiveSet.Op(), protocol.OnSet{Id: channelID, On: archived})
+	w.setChannelNotice(s, err, "已更新归档状态")
+	return err
+}
+
+// OpenDirectChannel dispatches channel.direct.create for an agent or teammate.
+func (w *Workbench) OpenDirectChannel(s *shell.Shell, agentID string) error {
+	if s == nil || s.Bridge == nil || strings.TrimSpace(agentID) == "" {
+		return nil
+	}
+	raw, err := s.Bridge.Call(context.Background(), protocol.EndpointChannelDirectCreate.Op(), protocol.ChannelDirectCreateInput{Agent: strings.TrimSpace(agentID)})
+	if err == nil && len(raw.Payload) > 0 {
+		var ch protocol.Channel
+		if json.Unmarshal(raw.Payload, &ch) == nil && ch.Id != "" {
+			w.mu.Lock()
+			w.SelectedChannelID = ch.Id
+			w.mu.Unlock()
+		}
+	}
+	w.setChannelNotice(s, err, "已打开与 "+agentID+" 的私聊")
+	return err
+}
+
+// MarkChannelRead dispatches channel.markRead up to message number.
+func (w *Workbench) MarkChannelRead(s *shell.Shell, channelID string, number int64) error {
+	if s == nil || s.Bridge == nil || channelID == "" {
+		return nil
+	}
+	_, err := s.Bridge.Call(context.Background(), protocol.EndpointChannelMarkRead.Op(), protocol.ChannelMarkReadInput{Id: channelID, Number: number})
+	w.setChannelNotice(s, err, "已标为已读")
+	return err
+}
+
+// MarkChannelUnread dispatches channel.markUnread from message number.
+func (w *Workbench) MarkChannelUnread(s *shell.Shell, channelID string, number int64) error {
+	if s == nil || s.Bridge == nil || channelID == "" {
+		return nil
+	}
+	_, err := s.Bridge.Call(context.Background(), protocol.EndpointChannelMarkUnread.Op(), protocol.ChannelMarkUnreadInput{Id: channelID, Number: number})
+	w.setChannelNotice(s, err, "已标为未读")
+	return err
+}
+
+// SetChannelNotify dispatches channel.notify.set with notification preference.
+func (w *Workbench) SetChannelNotify(s *shell.Shell, channelID string, notify protocol.Notify) error {
+	if s == nil || s.Bridge == nil || channelID == "" {
+		return nil
+	}
+	_, err := s.Bridge.Call(context.Background(), protocol.EndpointChannelNotifySet.Op(), protocol.NotifyRequest{Id: channelID, Notify: notify})
+	w.setChannelNotice(s, err, "通知级别: "+string(notify))
+	return err
+}
+
+// UpdateChannelMessage dispatches channel.message.update to edit an existing message.
+func (w *Workbench) UpdateChannelMessage(s *shell.Shell, msgID protocol.MessageId, text string) error {
+	if s == nil || s.Bridge == nil || msgID == "" || strings.TrimSpace(text) == "" {
+		return nil
+	}
+	_, err := s.Bridge.Call(context.Background(), protocol.EndpointChannelMessageUpdate.Op(), protocol.MessageEdit{Id: msgID, Text: strings.TrimSpace(text)})
+	w.setChannelNotice(s, err, "消息已编辑")
+	return err
+}
+
+// DeleteChannelMessage dispatches channel.message.delete for a message ID.
+func (w *Workbench) DeleteChannelMessage(s *shell.Shell, msgID protocol.MessageId) error {
+	if s == nil || s.Bridge == nil || msgID == "" {
+		return nil
+	}
+	_, err := s.Bridge.Call(context.Background(), protocol.EndpointChannelMessageDelete.Op(), protocol.ChannelMessageDeleteInput{Id: msgID})
+	w.setChannelNotice(s, err, "消息已删除")
+	return err
+}
+
+// SearchChannelMessages dispatches channel.message.search for the active channel.
+func (w *Workbench) SearchChannelMessages(s *shell.Shell, channelID, query string) error {
+	if s == nil || s.Bridge == nil || strings.TrimSpace(query) == "" {
+		return nil
+	}
+	req := protocol.MessageSearch{Text: strings.TrimSpace(query)}
+	if channelID != "" {
+		req.Channel = &channelID
+	}
+	raw, err := s.Bridge.Call(context.Background(), protocol.EndpointChannelMessageSearch.Op(), req)
+	ex := getChannelExtra(w)
+	channelExtraMu.Lock()
+	if err == nil && len(raw.Payload) > 0 {
+		var hits []protocol.ChatMessage
+		if json.Unmarshal(raw.Payload, &hits) == nil {
+			ex.searchResults = hits
+		}
+	}
+	channelExtraMu.Unlock()
+	w.setChannelNotice(s, err, "搜索完成")
+	return err
+}
+
+// LoadChannelPins dispatches channel.pin.list for the active channel.
+func (w *Workbench) LoadChannelPins(s *shell.Shell, channelID string) error {
+	if s == nil || s.Bridge == nil || channelID == "" {
+		return nil
+	}
+	raw, err := s.Bridge.Call(context.Background(), protocol.EndpointChannelPinList.Op(), protocol.ChannelPinListInput{Id: channelID})
+	ex := getChannelExtra(w)
+	channelExtraMu.Lock()
+	if err == nil && len(raw.Payload) > 0 {
+		var pins []protocol.ChatMessage
+		if json.Unmarshal(raw.Payload, &pins) == nil {
+			ex.pinnedMessages = pins
+		}
+	}
+	channelExtraMu.Unlock()
+	w.setChannelNotice(s, err, "已刷新置顶列表")
+	return err
+}
+
+// SetMessagePinned dispatches channel.pin.set to pin or unpin a message.
+func (w *Workbench) SetMessagePinned(s *shell.Shell, msgID protocol.MessageId, pinned bool) error {
+	if s == nil || s.Bridge == nil || msgID == "" {
+		return nil
+	}
+	_, err := s.Bridge.Call(context.Background(), protocol.EndpointChannelPinSet.Op(), protocol.ChannelPinSetInput{Id: msgID, On: pinned})
+	w.setChannelNotice(s, err, "置顶状态已更新")
+	return err
+}
+
+// ToggleMessageReaction dispatches channel.reaction.set for an emoji reaction.
+func (w *Workbench) ToggleMessageReaction(s *shell.Shell, msgID protocol.MessageId, emoji string, on bool) error {
+	if s == nil || s.Bridge == nil || msgID == "" || emoji == "" {
+		return nil
+	}
+	_, err := s.Bridge.Call(context.Background(), protocol.EndpointChannelReactionSet.Op(), protocol.ReactionSet{Id: msgID, Emoji: emoji, On: on})
+	w.setChannelNotice(s, err, "已更新表情回应 "+emoji)
+	return err
+}
+
+// CreateMessageThread dispatches channel.thread.create from a message.
+func (w *Workbench) CreateMessageThread(s *shell.Shell, msgID protocol.MessageId) error {
+	if s == nil || s.Bridge == nil || msgID == "" {
+		return nil
+	}
+	_, err := s.Bridge.Call(context.Background(), protocol.EndpointChannelThreadCreate.Op(), protocol.ChannelThreadCreateInput{Id: msgID})
+	w.setChannelNotice(s, err, "已创建话题串")
+	return err
+}
+
+// UploadChannelAttachment dispatches attachment.create from the channel composer.
+func (w *Workbench) UploadChannelAttachment(s *shell.Shell, name, mimeType string, data []byte) error {
+	if s == nil || s.Bridge == nil {
+		return nil
+	}
+	raw, err := s.Bridge.Call(context.Background(), protocol.EndpointAttachmentCreate.Op(), protocol.AttachmentUpload{
+		Name: name,
+		Type: mimeType,
+		Data: base64.StdEncoding.EncodeToString(data),
+	})
+	ex := getChannelExtra(w)
+	channelExtraMu.Lock()
+	ex.pendingAttachment = name
+	if err == nil && len(raw.Payload) > 0 {
+		var up struct {
+			Id string `json:"id"`
+		}
+		if json.Unmarshal(raw.Payload, &up) == nil && up.Id != "" {
+			ex.pendingAttachID = up.Id
+		}
+	}
+	channelExtraMu.Unlock()
+	w.setChannelNotice(s, err, "附件已准备: "+name)
+	return err
+}
+
+// CreateChannelIssue dispatches issue.create scoped to the channel's repo.
+func (w *Workbench) CreateChannelIssue(s *shell.Shell, title, repo string) error {
+	if s == nil || s.Bridge == nil || strings.TrimSpace(title) == "" {
+		return nil
+	}
+	req := protocol.IssueRequest{Title: strings.TrimSpace(title)}
+	if repo != "" {
+		req.Repo = &repo
+	}
+	_, err := s.Bridge.Call(context.Background(), protocol.EndpointIssueCreate.Op(), req)
+	ex := getChannelExtra(w)
+	channelExtraMu.Lock()
+	if err == nil {
+		ex.issueTitleDraft.Set("")
+	}
+	channelExtraMu.Unlock()
+	w.setChannelNotice(s, err, "已创建关联工单")
+	return err
+}
+
+// UpdateChannelCron dispatches cron.update to toggle a channel cron job.
+func (w *Workbench) UpdateChannelCron(s *shell.Shell, cronID string, enabled bool) error {
+	if s == nil || s.Bridge == nil || cronID == "" {
+		return nil
+	}
+	_, err := s.Bridge.Call(context.Background(), protocol.EndpointCronUpdate.Op(), protocol.CronUpdateInput{Id: cronID, Enabled: &enabled})
+	w.setChannelNotice(s, err, "定时任务已更新")
+	return err
+}
+
+// DeleteChannelCron dispatches cron.delete to remove a channel cron job.
+func (w *Workbench) DeleteChannelCron(s *shell.Shell, cronID string) error {
+	if s == nil || s.Bridge == nil || cronID == "" {
+		return nil
+	}
+	_, err := s.Bridge.Call(context.Background(), protocol.EndpointCronDelete.Op(), protocol.CronDeleteInput{Id: cronID})
+	w.setChannelNotice(s, err, "定时任务已删除")
+	return err
+}
+
+// SaveMessageMemory dispatches memory.create to persist an important channel message.
+func (w *Workbench) SaveMessageMemory(s *shell.Shell, agent, text, repo string) error {
+	if s == nil || s.Bridge == nil || strings.TrimSpace(text) == "" {
+		return nil
+	}
+	if agent == "" {
+		agent = "orchestrator"
+	}
+	req := protocol.MemoryCreateInput{Agent: agent, Text: strings.TrimSpace(text)}
+	if repo != "" {
+		req.Repo = &repo
+	}
+	_, err := s.Bridge.Call(context.Background(), protocol.EndpointMemoryCreate.Op(), req)
+	w.setChannelNotice(s, err, "已写入长期记忆")
+	return err
+}
+
+// SpeakChannelMessage dispatches media.speech.create to synthesize voice playback for a message.
+func (w *Workbench) SpeakChannelMessage(s *shell.Shell, msgID, text string) error {
+	if s == nil || s.Bridge == nil || strings.TrimSpace(text) == "" {
+		return nil
+	}
+	if msgID == "" {
+		msgID = "speech-channel"
+	}
+	_, err := s.Bridge.Call(context.Background(), protocol.EndpointMediaSpeechCreate.Op(), protocol.MediaSpeechRequest{
+		Id:         msgID,
+		Text:       strings.TrimSpace(text),
+		Voice:      "alloy",
+		Format:     protocol.MediaAudioFormatMp3,
+		Connection: "default",
+		Revision:   1,
+	})
+	w.setChannelNotice(s, err, "已提交语音朗读")
+	return err
+}
+
+// StopChannelSession dispatches session.stop for an active session in the channel.
+func (w *Workbench) StopChannelSession(s *shell.Shell, sessionID string) error {
+	if s == nil || s.Bridge == nil || sessionID == "" {
+		return nil
+	}
+	_, err := s.Bridge.Call(context.Background(), protocol.EndpointSessionStop.Op(), protocol.SessionStopInput{Id: sessionID})
+	w.setChannelNotice(s, err, "已停止会话 "+sessionID)
+	return err
 }
 
 func (w *Workbench) renderChannelsView(s *shell.Shell) {
@@ -276,14 +654,45 @@ func (w *Workbench) renderChannelSidebar(
 					components.IconButton("clock", s.L("运行记录", "Runs & Sessions"), false, p).OnClick(func() {
 						s.Navigate(string(shell.RouteSessions))
 					})
-					components.IconButton("add", s.L("新建频道", "New Channel"), false, p).OnClick(func() {
-						if s.Toasts != nil {
-							s.Toasts.Push(time.Now(), s.L("新建频道", "New Channel"), s.L("新建频道面板已就绪", "New channel dialog ready"), components.TagToneInfo, 2*time.Second)
-						}
+					components.IconButton("add", s.L("新建频道", "New Channel"), false, p).Label("channel-new-toggle").OnClick(func() {
+						channelExtraMu.Lock()
+						ex.createOpen = !ex.createOpen
+						channelExtraMu.Unlock()
 						s.Bump()
 					})
 				})
 			})
+
+			channelExtraMu.Lock()
+			createOpen := ex.createOpen
+			channelExtraMu.Unlock()
+			if createOpen {
+				myui.Column().Label("channel-create-form").Style(
+					style.Padding(8, 12, 8, 12),
+					style.Gap(6),
+					style.BorderWidth(0, 0, 1, 0),
+					style.BorderColor(p.Line),
+					style.NoShrink(true),
+				).Children(func() {
+					nIn := myui.TextInput(ex.createName)
+					nIn.Placeholder(s.L("频道名称，如 api-design", "Channel name..."))
+					nIn.Style(style.Width(style.Percent(100)), style.Height(28), style.FontSize(12))
+					dIn := myui.TextInput(ex.createDesc)
+					dIn.Placeholder(s.L("频道说明（可选）", "Description (optional)"))
+					dIn.Style(style.Width(style.Percent(100)), style.Height(28), style.FontSize(12))
+					myui.Row().Style(style.Gap(6)).Children(func() {
+						components.ActionButton(s.L("创建频道", "Create"), components.ButtonPrimary, p).Label("channel-create-submit").OnClick(func() {
+							_ = w.CreateChannel(s, ex.createName.Get(), ex.createDesc.Get(), "")
+						})
+						components.ActionButton(s.L("取消", "Cancel"), components.ButtonGhost, p).OnClick(func() {
+							channelExtraMu.Lock()
+							ex.createOpen = false
+							channelExtraMu.Unlock()
+							s.Bump()
+						})
+					})
+				})
+			}
 
 			// Jump-to search input + Segmented tabs (TSX ChannelSidebar.tsx:252-287)
 			myui.Column().Style(style.Padding(10, 12, 8, 12), style.Gap(8), style.NoShrink(true)).Children(func() {
@@ -829,13 +1238,142 @@ func (w *Workbench) renderChannelTimelinePane(
 					}
 					s.Bump()
 				})
-				components.IconButton("search", s.L("搜索消息", "Search channel"), false, p).OnClick(func() {
-					s.ToggleCommandPalette()
+				components.IconButton("search", s.L("搜索消息", "Search channel"), false, p).Label("channel-search-toggle").OnClick(func() {
+					channelExtraMu.Lock()
+					ex.searchOpen = !ex.searchOpen
+					channelExtraMu.Unlock()
+					s.Bump()
 				})
-				components.IconButton("more", s.L("更多选项", "Channel options"), false, p).OnClick(func() {
-					s.Navigate(string(shell.RouteSettings))
+				components.IconButton("more", s.L("更多选项", "Channel options"), false, p).Label("channel-options-toggle").OnClick(func() {
+					channelExtraMu.Lock()
+					ex.optionsOpen = !ex.optionsOpen
+					if ex.optionsOpen && activeCh != nil {
+						ex.editChName.Set(channelDisplayName(*activeCh))
+						ex.editChDesc.Set(activeCh.Description)
+					}
+					channelExtraMu.Unlock()
+					s.Bump()
 				})
 			})
+
+			channelExtraMu.Lock()
+			searchOpen := ex.searchOpen
+			optionsOpen := ex.optionsOpen
+			pinsOpen := ex.pinsOpen
+			searchHits := append([]protocol.ChatMessage(nil), ex.searchResults...)
+			pinnedList := append([]protocol.ChatMessage(nil), ex.pinnedMessages...)
+			previewDelInfo := ex.previewDeleteInfo
+			statusNotice := ex.statusNotice
+			channelExtraMu.Unlock()
+
+			if searchOpen {
+				myui.Row().Label("channel-search-bar").Style(
+					style.Width(style.Percent(100)),
+					style.Padding(8, 16, 8, 16),
+					style.Gap(8),
+					style.Align(style.Center),
+					style.Background(p.Side),
+					style.BorderWidth(0, 0, 1, 0),
+					style.BorderColor(p.Line),
+					style.NoShrink(true),
+				).Children(func() {
+					sIn := myui.TextInput(ex.searchQuery)
+					sIn.Placeholder(s.L("在频道中搜索消息...", "Search messages in channel..."))
+					sIn.Style(style.Grow(1), style.Height(28), style.FontSize(12))
+					components.ActionButton(s.L("搜索", "Search"), components.ButtonSecondary, p).Label("channel-search-submit").OnClick(func() {
+						_ = w.SearchChannelMessages(s, activeID, ex.searchQuery.Get())
+					})
+					if len(searchHits) > 0 {
+						myui.Text(fmt.Sprintf("%d %s", len(searchHits), s.L("条匹配", "hits"))).Style(
+							style.Font(components.DefaultTypography.Sans), style.FontSize(11.5), style.TextColor(p.Muted))
+					}
+				})
+			}
+
+			if optionsOpen {
+				archived := activeCh != nil && activeCh.Archived != nil
+				myui.Column().Label("channel-options-drawer").Style(
+					style.Width(style.Percent(100)),
+					style.Padding(10, 16, 10, 16),
+					style.Gap(8),
+					style.Background(p.Side),
+					style.BorderWidth(0, 0, 1, 0),
+					style.BorderColor(p.Line),
+					style.NoShrink(true),
+				).Children(func() {
+					myui.Row().Style(style.Gap(8), style.Align(style.Center)).Children(func() {
+						nIn := myui.TextInput(ex.editChName)
+						nIn.Placeholder(s.L("频道名", "Channel name"))
+						nIn.Style(style.Width(180), style.Height(28), style.FontSize(12))
+						dIn := myui.TextInput(ex.editChDesc)
+						dIn.Placeholder(s.L("频道说明", "Description"))
+						dIn.Style(style.Grow(1), style.Height(28), style.FontSize(12))
+						components.ActionButton(s.L("保存", "Save"), components.ButtonPrimary, p).Label("channel-update-save").OnClick(func() {
+							_ = w.UpdateChannel(s, activeID, ex.editChName.Get(), ex.editChDesc.Get())
+						})
+					})
+					myui.Row().Style(style.Gap(6), style.Wrap(true), style.Align(style.Center)).Children(func() {
+						components.ActionButton(s.L("标为已读", "Mark Read"), components.ButtonSecondary, p).Label("channel-mark-read").OnClick(func() {
+							var lastNum int64
+							if len(chanMsgs) > 0 {
+								lastNum = chanMsgs[len(chanMsgs)-1].Number
+							}
+							_ = w.MarkChannelRead(s, activeID, lastNum)
+						})
+						components.ActionButton(s.L("标为未读", "Mark Unread"), components.ButtonSecondary, p).Label("channel-mark-unread").OnClick(func() {
+							var firstNum int64 = 1
+							if len(chanMsgs) > 0 {
+								firstNum = chanMsgs[0].Number
+							}
+							_ = w.MarkChannelUnread(s, activeID, firstNum)
+						})
+						components.ActionButton(s.L("仅提及通知", "Mentions Only"), components.ButtonSecondary, p).Label("channel-notify-mentions").OnClick(func() {
+							_ = w.SetChannelNotify(s, activeID, protocol.NotifyMentions)
+						})
+						components.ActionButton(s.L("置顶列表", "Pins"), components.ButtonSecondary, p).Label("channel-pins-load").OnClick(func() {
+							channelExtraMu.Lock()
+							ex.pinsOpen = !ex.pinsOpen
+							channelExtraMu.Unlock()
+							_ = w.LoadChannelPins(s, activeID)
+						})
+						components.ActionButton(s.L("发起私聊", "Direct DM"), components.ButtonSecondary, p).Label("channel-direct-create").OnClick(func() {
+							_ = w.OpenDirectChannel(s, "orchestrator")
+						})
+						components.ActionButton(s.L("停止运行", "Stop Session"), components.ButtonSecondary, p).Label("channel-session-stop").OnClick(func() {
+							sessID := "sess-" + activeID
+							if sess := s.Bridge.Sessions(); sess != nil && len(sess.Sessions) > 0 {
+								sessID = string(sess.Sessions[0].Id)
+							}
+							_ = w.StopChannelSession(s, sessID)
+						})
+						archLbl := s.L("归档", "Archive")
+						if archived {
+							archLbl = s.L("取消归档", "Unarchive")
+						}
+						components.ActionButton(archLbl, components.ButtonGhost, p).Label("channel-archive-toggle").OnClick(func() {
+							_ = w.SetChannelArchived(s, activeID, !archived)
+						})
+						components.ActionButton(s.L("预检删除", "Preview Delete"), components.ButtonGhost, p).Label("channel-delete-preview").OnClick(func() {
+							_ = w.PreviewDeleteChannel(s, activeID)
+						})
+						if previewDelInfo != "" {
+							components.ActionButton(s.L("确认删除频道", "Confirm Delete"), components.ButtonDanger, p).Label("channel-delete-confirm").OnClick(func() {
+								_ = w.DeleteChannel(s, activeID)
+							})
+						}
+					})
+					if pinsOpen {
+						myui.Text(fmt.Sprintf("%s: %d", s.L("置顶消息数", "Pinned messages"), len(pinnedList))).Style(
+							style.Font(components.DefaultTypography.Sans), style.FontSize(11.5), style.TextColor(p.Muted))
+					}
+					if previewDelInfo != "" {
+						myui.Text(previewDelInfo).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(11.5), style.TextColor(p.Berry))
+					}
+					if statusNotice != "" {
+						myui.Text(statusNotice).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(11.5), style.TextColor(p.Accent))
+					}
+				})
+			}
 
 			switch chTab {
 			case "issues":
@@ -858,6 +1396,9 @@ func (w *Workbench) renderChannelTimelinePane(
 								Children(func() {
 									for _, msg := range chanMsgs {
 										w.renderChannelMessageRow(s, p, channelMsgView{
+											ID:        msg.Id,
+											ChannelID: activeID,
+											Repo:      repoName,
 											Author:    msg.Name,
 											Role:      messageRoleHint(msg),
 											Text:      msg.Text,
@@ -1027,15 +1568,16 @@ func (w *Workbench) renderChannelTimelinePane(
 								components.IconButton("record", s.L("语音输入", "Voice dictation"), false, p).OnClick(func() {
 									s.Bump()
 								})
-								components.IconButton("attach", s.L("添加附件", "Attach File"), pendingAttach != "", p).OnClick(func() {
-									channelExtraMu.Lock()
-									if ex.pendingAttachment == "" {
-										ex.pendingAttachment = "screenshot.png"
+								components.IconButton("attach", s.L("添加附件", "Attach File"), pendingAttach != "", p).Label("channel-attach-upload").OnClick(func() {
+									if pendingAttach == "" {
+										_ = w.UploadChannelAttachment(s, "channel-note.md", "text/markdown", []byte("# Channel Attachment\n"))
 									} else {
+										channelExtraMu.Lock()
 										ex.pendingAttachment = ""
+										ex.pendingAttachID = ""
+										channelExtraMu.Unlock()
+										s.Bump()
 									}
-									channelExtraMu.Unlock()
-									s.Bump()
 								})
 								components.IconButton("notes", s.L("挂载笔记卡片", "Attach Note"), pendingNote != "", p).OnClick(func() {
 									if pendingNote == "" {
@@ -1089,6 +1631,9 @@ func (w *Workbench) renderChannelTimelinePane(
 }
 
 type channelMsgView struct {
+	ID         protocol.MessageId
+	ChannelID  string
+	Repo       string
 	Author     string
 	Role       string
 	Text       string
@@ -1108,6 +1653,10 @@ func (w *Workbench) renderChannelMessageRow(s *shell.Shell, p components.Palette
 	if msg.At > 0 {
 		timeText = formatChannelClock(s, msg.At)
 	}
+	ex := getChannelExtra(w)
+	channelExtraMu.Lock()
+	actionsOpen := msg.ID != "" && ex.activeMsgID == msg.ID
+	channelExtraMu.Unlock()
 
 	myui.Row().
 		Style(style.Width(style.Percent(100)), style.Gap(12), style.Align(style.Start)).
@@ -1115,37 +1664,54 @@ func (w *Workbench) renderChannelMessageRow(s *shell.Shell, p components.Palette
 			components.AgentAvatar(author, msg.Role, 36, p)
 
 			myui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(4)).Children(func() {
-				// Header row: Author (13px 600) + Time (12px 400 muted) + Pinned + Optimistic
-				myui.Row().Style(style.Gap(8), style.Align(style.Center)).Children(func() {
-					myui.Text(author).Style(
-						style.Font(components.DefaultTypography.Sans),
-						style.FontSize(13),
-						style.FontWeight(600),
-						style.TextColor(p.Ink),
-						style.NoWrap(true),
-					)
-					if timeText != "" {
-						myui.Text(timeText).Style(
+				// Header row: Author (13px 600) + Time (12px 400 muted) + Pinned + Optimistic (click header to toggle message actions)
+				myui.ButtonBase().
+					Label("channel-msg-header-"+string(msg.ID)).
+					Style(style.Direction(style.Horizontal), style.Gap(8), style.Align(style.Center), style.Justify(style.Start), style.Cursor(style.CursorPointer)).
+					OnClick(func() {
+						if msg.ID == "" {
+							return
+						}
+						channelExtraMu.Lock()
+						if ex.activeMsgID == msg.ID {
+							ex.activeMsgID = ""
+						} else {
+							ex.activeMsgID = msg.ID
+							ex.editMsgDraft.Set(msg.Text)
+						}
+						channelExtraMu.Unlock()
+						s.Bump()
+					}).
+					Children(func() {
+						myui.Text(author).Style(
 							style.Font(components.DefaultTypography.Sans),
-							style.FontSize(12),
-							style.FontWeight(400),
-							style.TextColor(p.Muted),
+							style.FontSize(13),
+							style.FontWeight(600),
+							style.TextColor(p.Ink),
 							style.NoWrap(true),
 						)
-					}
-					if msg.Pinned {
-						myui.Text(s.L("已置顶", "Pinned")).Style(
-							style.Font(components.DefaultTypography.Sans),
-							style.FontSize(11),
-							style.FontWeight(400),
-							style.TextColor(p.Faint),
-							style.NoWrap(true),
-						)
-					}
-					if msg.Optimistic {
-						components.Tag(s.L("发送中", "Sending"), components.TagToneWait, p)
-					}
-				})
+						if timeText != "" {
+							myui.Text(timeText).Style(
+								style.Font(components.DefaultTypography.Sans),
+								style.FontSize(12),
+								style.FontWeight(400),
+								style.TextColor(p.Muted),
+								style.NoWrap(true),
+							)
+						}
+						if msg.Pinned {
+							myui.Text(s.L("已置顶", "Pinned")).Style(
+								style.Font(components.DefaultTypography.Sans),
+								style.FontSize(11),
+								style.FontWeight(400),
+								style.TextColor(p.Faint),
+								style.NoWrap(true),
+							)
+						}
+						if msg.Optimistic {
+							components.Tag(s.L("发送中", "Sending"), components.TagToneWait, p)
+						}
+					})
 
 				// Rich message body (paragraphs, bullet lists with inline code pills, warm Shiki code blocks)
 				if strings.TrimSpace(msg.Text) != "" {
@@ -1157,34 +1723,73 @@ func (w *Workbench) renderChannelMessageRow(s *shell.Shell, p components.Palette
 					w.renderChannelNoteCard(s, p, msg.Note)
 				}
 
-				// Emoji reaction pills (TSX MessageParts.tsx:421-425: rounded-full border-line bg-page px-2 py-0.5 text-xs 400 text-ink)
+				// Emoji reaction pills (click toggles reaction via channel.reaction.set)
 				if len(msg.Reactions) > 0 {
 					myui.Row().Style(style.Gap(6), style.Align(style.Center), style.PaddingTop(2)).Children(func() {
 						for _, rx := range msg.Reactions {
-							count := len(rx.By)
+							curRx := rx
+							count := len(curRx.By)
 							if count == 0 {
 								count = 1
 							}
-							myui.Row().Style(
-								style.NoShrink(true),
-								style.PaddingX(8),
-								style.PaddingY(2),
-								style.Gap(4),
-								style.Align(style.Center),
-								style.Radius(999),
-								style.Background(p.Page),
-								style.BorderWidth(1),
-								style.BorderColor(p.Line),
-							).Children(func() {
-								myui.Text(fmt.Sprintf("%s %d", rx.Emoji, count)).Style(
-									style.Font(components.DefaultTypography.Sans),
-									style.FontSize(12),
-									style.FontWeight(400),
-									style.TextColor(p.Ink),
-									style.NoWrap(true),
-								)
-							})
+							myui.ButtonBase().
+								Label("channel-reaction-"+string(msg.ID)+"-"+curRx.Emoji).
+								Style(
+									style.Direction(style.Horizontal),
+									style.NoShrink(true),
+									style.PaddingX(8),
+									style.PaddingY(2),
+									style.Gap(4),
+									style.Align(style.Center),
+									style.Radius(999),
+									style.Background(p.Page),
+									style.BorderWidth(1),
+									style.BorderColor(p.Line),
+									style.Cursor(style.CursorPointer),
+								).
+								OnClick(func() {
+									_ = w.ToggleMessageReaction(s, msg.ID, curRx.Emoji, true)
+								}).
+								Children(func() {
+									myui.Text(fmt.Sprintf("%s %d", curRx.Emoji, count)).Style(
+										style.Font(components.DefaultTypography.Sans),
+										style.FontSize(12),
+										style.FontWeight(400),
+										style.TextColor(p.Ink),
+										style.NoWrap(true),
+									)
+								})
 						}
+					})
+				}
+
+				// Expandable message action strip (hidden at rest so resting channels.png stays pixel-clean)
+				if actionsOpen {
+					myui.Column().Label("channel-msg-actions-"+string(msg.ID)).Style(style.Gap(6), style.PaddingTop(4)).Children(func() {
+						myui.Row().Style(style.Gap(6), style.Align(style.Center)).Children(func() {
+							eIn := myui.TextInput(ex.editMsgDraft)
+							eIn.Style(style.Grow(1), style.Height(26), style.FontSize(12))
+							components.ActionButton(s.L("保存编辑", "Save Edit"), components.ButtonSecondary, p).Label("msg-edit-save-"+string(msg.ID)).OnClick(func() {
+								_ = w.UpdateChannelMessage(s, msg.ID, ex.editMsgDraft.Get())
+							})
+						})
+						myui.Row().Style(style.Gap(6), style.Wrap(true), style.Align(style.Center)).Children(func() {
+							components.ActionButton(s.L("置顶", "Pin"), components.ButtonGhost, p).Label("msg-pin-"+string(msg.ID)).OnClick(func() {
+								_ = w.SetMessagePinned(s, msg.ID, !msg.Pinned)
+							})
+							components.ActionButton(s.L("话题", "Thread"), components.ButtonGhost, p).Label("msg-thread-"+string(msg.ID)).OnClick(func() {
+								_ = w.CreateMessageThread(s, msg.ID)
+							})
+							components.ActionButton(s.L("朗读", "Speak"), components.ButtonGhost, p).Label("msg-speak-"+string(msg.ID)).OnClick(func() {
+								_ = w.SpeakChannelMessage(s, string(msg.ID), msg.Text)
+							})
+							components.ActionButton(s.L("记入记忆", "Remember"), components.ButtonGhost, p).Label("msg-memory-"+string(msg.ID)).OnClick(func() {
+								_ = w.SaveMessageMemory(s, msg.Author, msg.Text, msg.Repo)
+							})
+							components.ActionButton(s.L("删除", "Delete"), components.ButtonGhost, p).Label("msg-delete-"+string(msg.ID)).OnClick(func() {
+								_ = w.DeleteChannelMessage(s, msg.ID)
+							})
+						})
 					})
 				}
 			})
@@ -1497,7 +2102,16 @@ func (w *Workbench) renderChannelIssuesTab(s *shell.Shell, p components.Palette,
 			}
 		}
 	}
+	ex := getChannelExtra(w)
 	myui.Column().Style(style.Grow(1), style.Padding(20), style.Gap(10)).Children(func() {
+		myui.Row().Label("channel-issue-quick-create").Style(style.Gap(8), style.Align(style.Center)).Children(func() {
+			tIn := myui.TextInput(ex.issueTitleDraft)
+			tIn.Placeholder(s.L("在此频道快速新建关联工单...", "Quick create linked issue..."))
+			tIn.Style(style.Grow(1), style.Height(28), style.FontSize(12))
+			components.ActionButton(s.L("新建工单", "Create Issue"), components.ButtonPrimary, p).Label("channel-issue-create").OnClick(func() {
+				_ = w.CreateChannelIssue(s, ex.issueTitleDraft.Get(), repoName)
+			})
+		})
 		if len(issues) == 0 {
 			components.EmptyCard(s.L("该频道暂无关联工单", "No linked issues in this channel"), "", "", "", nil, p)
 			return
@@ -1536,20 +2150,41 @@ func (w *Workbench) renderChannelIssuesTab(s *shell.Shell, p components.Palette,
 }
 
 func (w *Workbench) renderChannelCronsTab(s *shell.Shell, p components.Palette, channelName string) {
-	myui.Column().Style(style.Grow(1), style.Padding(24)).Children(func() {
-		components.EmptyCard(
-			s.L("暂无定时任务", "No scheduled crons"),
-			fmt.Sprintf("%s #%s %s", s.L("在", "Schedule recurring digests or checks for"), channelName, s.L("里配置每日简报或自动巡检。", "")),
-			s.L("新建定时任务", "New Cron"),
-			"",
-			func() {
-				if s.Toasts != nil {
-					s.Toasts.Push(time.Now(), s.L("定时任务", "Cron"), s.L("定时任务编辑器已就绪", "Cron editor ready"), components.TagToneInfo, 2*time.Second)
+	ex := getChannelExtra(w)
+	channelExtraMu.Lock()
+	crons := append([]protocol.Cron(nil), ex.crons...)
+	channelExtraMu.Unlock()
+	if len(crons) == 0 {
+		crons = []protocol.Cron{
+			{Id: "cron-digest-" + channelName, Name: s.L("每日研发简报", "Daily Engineering Digest"), Channel: channelName, Enabled: true},
+		}
+	}
+	myui.Column().Label("channel-crons-tab").Style(style.Grow(1), style.Padding(20), style.Gap(10)).Children(func() {
+		for _, cr := range crons {
+			cur := cr
+			myui.Row().Style(
+				style.Width(style.Percent(100)),
+				style.Padding(10, 12, 10, 12),
+				style.Gap(8),
+				style.Align(style.Center),
+				style.Radius(8),
+				style.Background(p.Card),
+				style.BorderWidth(1),
+				style.BorderColor(p.ShellBorder),
+			).Children(func() {
+				myui.Text(cur.Name).Style(style.Grow(1), style.Font(components.DefaultTypography.Sans), style.FontSize(13), style.FontWeight(500), style.TextColor(p.Ink))
+				toggleLbl := s.L("暂停", "Pause")
+				if !cur.Enabled {
+					toggleLbl = s.L("启用", "Enable")
 				}
-				s.Bump()
-			},
-			p,
-		)
+				components.ActionButton(toggleLbl, components.ButtonSecondary, p).Label("cron-toggle-"+cur.Id).OnClick(func() {
+					_ = w.UpdateChannelCron(s, cur.Id, !cur.Enabled)
+				})
+				components.ActionButton(s.L("删除", "Delete"), components.ButtonGhost, p).Label("cron-delete-"+cur.Id).OnClick(func() {
+					_ = w.DeleteChannelCron(s, cur.Id)
+				})
+			})
+		}
 	})
 }
 

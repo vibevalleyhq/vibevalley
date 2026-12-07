@@ -215,7 +215,7 @@ func TestRuntimesViewSelectionToggleAndEnvAdd(t *testing.T) {
 		t.Fatalf("expected OPENAI_BASE_URL env var persisted on codex")
 	}
 
-	// Toggle right inspector panel.
+	// Toggle right inspector panel and save an MCP server via runtime.mcpServer.save.
 	if err := tester.Click("环境详情面板"); err != nil {
 		t.Fatalf("click inspector toggle: %v", err)
 	}
@@ -223,6 +223,100 @@ func TestRuntimesViewSelectionToggleAndEnvAdd(t *testing.T) {
 	if !st.inspectorOpen {
 		t.Fatalf("expected inspectorOpen=true")
 	}
+	st.mcpNameInput.Set("github")
+	st.mcpCmdInput.Set("npx -y @modelcontextprotocol/server-github")
+	tester.Frame()
+	if err := tester.Click("保存 MCP 服务器"); err != nil {
+		t.Fatalf("click Save MCP Server: %v", err)
+	}
+	tester.Frame()
+	if !slices.Contains(stub.CallOps(), protocol.EndpointRuntimeMcpServerSave.Op()) {
+		t.Fatalf("expected runtime.mcpServer.save RPC, got %v", stub.CallOps())
+	}
+}
+
+func TestAgentsMediaDevToolsRPCWiring(t *testing.T) {
+	wb, sh, stub := newDashboardFixtureWorkbench(t, false)
+	tester := myui.NewTester(sh.View, 1440, 900)
+
+	// 1. Agents detail panel RPCs: runtime.refresh, session.openWorkspace, session.stop, session.approval.resolve, session.eval.create
+	sh.Route = shell.RouteID("/agents")
+	sh.Bump()
+	tester.Frame()
+	if err := tester.Click("Select Agent worker-claude"); err != nil {
+		t.Fatalf("select worker-claude: %v", err)
+	}
+	tester.Frame()
+	for _, btn := range []string{"刷新环境", "开启工作区会话", "停止会话", "批准待审操作", "新建评测", "推进至待验收"} {
+		if err := tester.Click(btn); err != nil {
+			t.Fatalf("agents click %q: %v", btn, err)
+		}
+		tester.Frame()
+	}
+	ops := stub.CallOps()
+	for _, want := range []string{
+		protocol.EndpointRuntimeRefresh.Op(),
+		protocol.EndpointSessionOpenWorkspace.Op(),
+		protocol.EndpointSessionStop.Op(),
+		protocol.EndpointSessionApprovalResolve.Op(),
+		protocol.EndpointSessionEvalCreate.Op(),
+		protocol.EndpointIssueStatusUpdate.Op(),
+	} {
+		if !slices.Contains(ops, want) {
+			t.Fatalf("agents missing RPC %q in %v", want, ops)
+		}
+	}
+
+	// 2. Media view RPCs: voice.moss.verify, media.image.create, media.speech.create, library.item.add
+	sh.Route = shell.RouteMedia
+	sh.Bump()
+	tester.Frame()
+	for _, btn := range []string{"校验语音", "新建素材", "生成图像", "合成语音", "入库素材"} {
+		if err := tester.Click(btn); err != nil {
+			t.Fatalf("media click %q: %v", btn, err)
+		}
+		tester.Frame()
+	}
+	ops = stub.CallOps()
+	for _, want := range []string{
+		protocol.EndpointVoiceMossVerify.Op(),
+		protocol.EndpointMediaImageCreate.Op(),
+		protocol.EndpointMediaSpeechCreate.Op(),
+		protocol.EndpointLibraryItemAdd.Op(),
+	} {
+		if !slices.Contains(ops, want) {
+			t.Fatalf("media missing RPC %q in %v", want, ops)
+		}
+	}
+
+	// 3. DevTools RPC Diagnostics tab: debug.snapshot, debug.bundle.export, agent.validate, attachment.create, attachment.file, media.input.create
+	sh.Route = shell.RouteDevTools
+	sh.Bump()
+	tester.Frame()
+	if err := tester.Click("RPC Diagnostics"); err != nil {
+		t.Fatalf("devtools click RPC Diagnostics: %v", err)
+	}
+	tester.Frame()
+	for _, btn := range []string{"Debug Snapshot", "Export Bundle", "Validate Agents", "Upload Attachment", "Read Attachment File", "Create Media Input"} {
+		if err := tester.Click(btn); err != nil {
+			t.Fatalf("devtools click %q: %v", btn, err)
+		}
+		tester.Frame()
+	}
+	ops = stub.CallOps()
+	for _, want := range []string{
+		protocol.EndpointDebugSnapshot.Op(),
+		protocol.EndpointDebugBundleExport.Op(),
+		protocol.EndpointAgentValidate.Op(),
+		protocol.EndpointAttachmentCreate.Op(),
+		"attachment.file",
+		protocol.EndpointMediaInputCreate.Op(),
+	} {
+		if !slices.Contains(ops, want) {
+			t.Fatalf("devtools missing RPC %q in %v", want, ops)
+		}
+	}
+	_ = wb
 }
 
 func TestAgentsViewFilterToggleAndTemplateExpand(t *testing.T) {

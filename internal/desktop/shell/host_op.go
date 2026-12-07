@@ -44,7 +44,15 @@ func (s *Shell) DispatchHostOp(ctx context.Context, op protocol.HostOp) (HostOpR
 	switch op.Op {
 	case protocol.HostOpInfo:
 		caps := platform.DetectCapabilities()
-		return okJSON(caps)
+		return okJSON(struct {
+			platform.HostCapabilities
+			Editors []platform.ExternalEditor      `json:"editors,omitempty"`
+			Memory  platform.ProcessMemorySnapshot `json:"memory"`
+		}{
+			HostCapabilities: caps,
+			Editors:          platform.DetectEditors(),
+			Memory:           platform.CurrentProcessMemory(),
+		})
 
 	case protocol.HostOpUpdateState:
 		s.mu.RLock()
@@ -92,6 +100,11 @@ func (s *Shell) DispatchHostOp(ctx context.Context, op protocol.HostOp) (HostOpR
 		return okJSON(s.Locale)
 
 	case protocol.HostOpReveal:
+		if op.Reveal != nil && *op.Reveal != "" && platform.AppRunning() {
+			if err := platform.RevealInFileManager(*op.Reveal); err != nil {
+				return HostOpResult{OK: false, Error: err.Error()}, err
+			}
+		}
 		return okJSON(nil)
 
 	case protocol.HostOpTheme:
@@ -133,11 +146,22 @@ func (s *Shell) DispatchHostOp(ctx context.Context, op protocol.HostOp) (HostOpR
 		return okJSON(nil)
 
 	case protocol.HostOpOpenUrl:
+		if op.OpenUrl != nil && op.OpenUrl.Url != "" && platform.AppRunning() {
+			if err := platform.OpenExternalURL(op.OpenUrl.Url); err != nil {
+				return HostOpResult{OK: false, Error: err.Error()}, err
+			}
+		}
 		return okJSON(nil)
 
 	case protocol.HostOpOpenFile:
-		if op.OpenFile != nil && s.OnOpenFile != nil {
-			s.OnOpenFile(op.OpenFile.Path, 0)
+		if op.OpenFile != nil {
+			if s.OnOpenFile != nil {
+				s.OnOpenFile(op.OpenFile.Path, 0)
+			} else if platform.AppRunning() {
+				if err := openInEditor("", op.OpenFile.Path, 0); err != nil {
+					return HostOpResult{OK: false, Error: err.Error()}, err
+				}
+			}
 		}
 		return okJSON(nil)
 
@@ -370,4 +394,13 @@ func (s *Shell) DispatchHostOp(ctx context.Context, op protocol.HostOp) (HostOpR
 	default:
 		return HostOpResult{OK: false, Error: fmt.Sprintf("unknown host op: %s", op.Op)}, fmt.Errorf("unknown host op: %s", op.Op)
 	}
+}
+
+// HostOpEditorList returns all detected local external editors (VS Code, Cursor, Zed, etc.).
+func HostOpEditorList() []platform.ExternalEditor {
+	return platform.DetectEditors()
+}
+
+func openInEditor(editorID, targetPath string, line int) error {
+	return platform.OpenInEditor(editorID, targetPath, line)
 }

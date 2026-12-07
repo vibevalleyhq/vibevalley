@@ -40,7 +40,90 @@ const (
 	EasingInOutElastic Easing = 27
 	EasingOutBounce    Easing = 28
 	EasingSmooth       Easing = 29
+	EasingInBounce     Easing = 30
+	EasingInOutBounce  Easing = 31
 )
+
+// AllEasings returns all 30 canonical Dolly easings plus bounce variants.
+func AllEasings() []Easing {
+	out := make([]Easing, 0, 32)
+	for e := EasingLinear; e <= EasingInOutBounce; e++ {
+		out = append(out, e)
+	}
+	return out
+}
+
+// EasingName returns the canonical camelCase script name for e.
+func EasingName(e Easing) string {
+	switch e {
+	case EasingLinear:
+		return "linear"
+	case EasingInQuad:
+		return "inQuad"
+	case EasingOutQuad:
+		return "outQuad"
+	case EasingInOutQuad:
+		return "inOutQuad"
+	case EasingInCubic:
+		return "inCubic"
+	case EasingOutCubic:
+		return "outCubic"
+	case EasingInOutCubic:
+		return "inOutCubic"
+	case EasingInQuart:
+		return "inQuart"
+	case EasingOutQuart:
+		return "outQuart"
+	case EasingInOutQuart:
+		return "inOutQuart"
+	case EasingInQuint:
+		return "inQuint"
+	case EasingOutQuint:
+		return "outQuint"
+	case EasingInOutQuint:
+		return "inOutQuint"
+	case EasingInSine:
+		return "inSine"
+	case EasingOutSine:
+		return "outSine"
+	case EasingInOutSine:
+		return "inOutSine"
+	case EasingInExpo:
+		return "inExpo"
+	case EasingOutExpo:
+		return "outExpo"
+	case EasingInOutExpo:
+		return "inOutExpo"
+	case EasingInCirc:
+		return "inCirc"
+	case EasingOutCirc:
+		return "outCirc"
+	case EasingInOutCirc:
+		return "inOutCirc"
+	case EasingInBack:
+		return "inBack"
+	case EasingOutBack:
+		return "outBack"
+	case EasingInOutBack:
+		return "inOutBack"
+	case EasingInElastic:
+		return "inElastic"
+	case EasingOutElastic:
+		return "outElastic"
+	case EasingInOutElastic:
+		return "inOutElastic"
+	case EasingOutBounce:
+		return "outBounce"
+	case EasingSmooth:
+		return "smooth"
+	case EasingInBounce:
+		return "inBounce"
+	case EasingInOutBounce:
+		return "inOutBounce"
+	default:
+		return "inOutCubic"
+	}
+}
 
 // EasingByName resolves a script easing name to an Easing enum.
 func EasingByName(name string) Easing {
@@ -101,8 +184,12 @@ func EasingByName(name string) Easing {
 		return EasingOutElastic
 	case "inOutElastic":
 		return EasingInOutElastic
-	case "outBounce":
+	case "outBounce", "bounceOut":
 		return EasingOutBounce
+	case "inBounce", "bounceIn":
+		return EasingInBounce
+	case "inOutBounce", "bounceInOut":
+		return EasingInOutBounce
 	case "smooth":
 		return EasingSmooth
 	default:
@@ -234,9 +321,82 @@ func Ease(e Easing, x float64) float64 {
 		}
 	case EasingSmooth:
 		return x * x * x * (x*(x*6.0-15.0) + 10.0)
+	case EasingInBounce:
+		return 1.0 - Ease(EasingOutBounce, 1.0-x)
+	case EasingInOutBounce:
+		if x < 0.5 {
+			return (1.0 - Ease(EasingOutBounce, 1.0-2.0*x)) / 2.0
+		}
+		return (1.0 + Ease(EasingOutBounce, 2.0*x-1.0)) / 2.0
 	default:
 		return x
 	}
+}
+
+// BezierCurve defines a CSS-compatible cubic-bezier(x1, y1, x2, y2) timing function.
+type BezierCurve struct {
+	X1, Y1, X2, Y2 float64
+}
+
+// Eval evaluates the cubic Bezier curve at progress u in [0, 1].
+func (b BezierCurve) Eval(u float64) float64 {
+	return CubicBezier(b.X1, b.Y1, b.X2, b.Y2, u)
+}
+
+// CubicBezier solves a CSS/Dolly cubic-bezier(x1, y1, x2, y2) timing curve at progress u in [0, 1]
+// using Newton-Raphson iteration with bisection fallback for guaranteed convergence.
+func CubicBezier(x1, y1, x2, y2, u float64) float64 {
+	if math.IsNaN(u) || math.IsInf(u, 0) || u <= 0 {
+		return 0.0
+	}
+	if u >= 1.0 {
+		return 1.0
+	}
+	if x1 == y1 && x2 == y2 {
+		return u
+	}
+	sampleX := func(t float64) float64 {
+		return ((1.0-3.0*x2+3.0*x1)*t+(3.0*x2-6.0*x1))*t*t + 3.0*x1*t
+	}
+	sampleY := func(t float64) float64 {
+		return ((1.0-3.0*y2+3.0*y1)*t+(3.0*y2-6.0*y1))*t*t + 3.0*y1*t
+	}
+	slopeX := func(t float64) float64 {
+		return (3.0*(1.0-3.0*x2+3.0*x1)*t+2.0*(3.0*x2-6.0*x1))*t + 3.0*x1
+	}
+
+	// Newton-Raphson first
+	t := u
+	for range 8 {
+		errX := sampleX(t) - u
+		if math.Abs(errX) < 1e-7 {
+			return sampleY(t)
+		}
+		d := slopeX(t)
+		if math.Abs(d) < 1e-7 {
+			break
+		}
+		t -= errX / d
+		if t < 0 || t > 1 {
+			break
+		}
+	}
+	// Guaranteed monotone bisection fallback
+	lo, hi := 0.0, 1.0
+	t = u
+	for range 24 {
+		x := sampleX(t)
+		if math.Abs(x-u) < 1e-7 {
+			break
+		}
+		if x < u {
+			lo = t
+		} else {
+			hi = t
+		}
+		t = 0.5 * (lo + hi)
+	}
+	return sampleY(t)
 }
 
 // SpringResponse evaluates the closed-form 2nd-order unit step response from rest.

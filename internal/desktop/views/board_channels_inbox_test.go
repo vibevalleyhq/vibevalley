@@ -222,8 +222,8 @@ func TestBoardKanbanDragFSMScheduleAndDetail(t *testing.T) {
 		t.Fatalf("expected DragIdle after drop, got %+v", wb.Drag)
 	}
 	ops := stub.CallOps()
-	if len(ops) == 0 || ops[0] != "issue.status" {
-		t.Fatalf("expected optimistic issue.status RPC call, got %v", ops)
+	if len(ops) == 0 || ops[0] != protocol.EndpointIssueStatusUpdate.Op() {
+		t.Fatalf("expected optimistic %s RPC call, got %v", protocol.EndpointIssueStatusUpdate.Op(), ops)
 	}
 
 	// Switch to Schedule timeline mode via header button.
@@ -258,8 +258,8 @@ func TestChannelsComposerOptimisticSendAndNoteCardNav(t *testing.T) {
 		t.Fatalf("expected 1 optimistic local message with NoteCard, got %+v", msgs)
 	}
 	ops := stub.CallOps()
-	if len(ops) == 0 || ops[0] != "channel.send" {
-		t.Fatalf("expected channel.send optimistic RPC, got %v", ops)
+	if len(ops) == 0 || ops[0] != protocol.EndpointChannelMessageSend.Op() {
+		t.Fatalf("expected %s optimistic RPC, got %v", protocol.EndpointChannelMessageSend.Op(), ops)
 	}
 
 	// Click embedded NoteCard -> navigates to /notes/note-release-1.

@@ -23,6 +23,7 @@ import (
 	"sync"
 	"time"
 
+	"vibevalley.dev/vibevalley/internal/desktop/platform"
 	"vibevalley.dev/vibevalley/internal/desktop/shell"
 	"vibevalley.dev/vibevalley/internal/env"
 	"vibevalley.dev/vibevalley/internal/protocol"
@@ -373,14 +374,25 @@ func (g *Gate) Dispatch(ctx context.Context, req CommandRequest) CommandResponse
 		return okResp(req.ID, nil)
 
 	case protocol.VdpCommandPageGetMetrics:
+		perfSnap := platform.GlobalPerfTrace().Snapshot()
 		return okResp(req.ID, struct {
-			Epoch      uint64 `json:"epoch"`
-			LayerCount int    `json:"layerCount"`
-			Route      string `json:"route"`
+			Epoch             uint64                         `json:"epoch"`
+			LayerCount        int                            `json:"layerCount"`
+			Route             string                         `json:"route"`
+			PerfTrace         platform.PerfSnapshot          `json:"perf"`
+			HitchCount        uint64                         `json:"hitchCount"`
+			FootprintBytes    uint64                         `json:"footprintBytes"`
+			MemStatsHeapAlloc uint64                         `json:"memStatsHeapAlloc"`
+			Memory            platform.ProcessMemorySnapshot `json:"memory"`
 		}{
-			Epoch:      g.sh.Bridge.Epoch(),
-			LayerCount: g.sh.Env.Layers.Len(),
-			Route:      string(g.sh.Route),
+			Epoch:             g.sh.Bridge.Epoch(),
+			LayerCount:        g.sh.Env.Layers.Len(),
+			Route:             string(g.sh.Route),
+			PerfTrace:         perfSnap,
+			HitchCount:        perfSnap.HitchCount,
+			FootprintBytes:    perfSnap.Memory.PhysFootprintBytes,
+			MemStatsHeapAlloc: perfSnap.Memory.GoHeapAllocBytes,
+			Memory:            perfSnap.Memory,
 		})
 
 	case protocol.VdpCommandInputDispatchKey,

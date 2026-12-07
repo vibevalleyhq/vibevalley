@@ -43,10 +43,17 @@ DEFAULT_PAGES: tuple[PageSpec, ...] = (
     PageSpec("settings", "settings-general-light.png", "settings.png"),
     PageSpec("island-closed", "island/closed.png", "island/closed.png", is_island=True),
     PageSpec("island-open", "island/open.png", "island/open.png", is_island=True),
-    PageSpec("board-dark", "issues-board-dark.png", "board-dark.png", optional=True),
-    PageSpec("channels-dark", "chat-channel-dark.png", "channels-dark.png", optional=True),
-    PageSpec("notes-dark", "note-doc-dark.png", "notes-dark.png", optional=True),
-    PageSpec("settings-dark", "settings-general-dark.png", "settings-dark.png", optional=True),
+    # 4 Dark Mode live baselines
+    PageSpec("board-dark", "issues-board-dark.png", "board-dark.png"),
+    PageSpec("channels-dark", "chat-channel-dark.png", "channels-dark.png"),
+    PageSpec("notes-dark", "note-doc-dark.png", "notes-dark.png"),
+    PageSpec("settings-dark", "settings-general-dark.png", "settings-dark.png"),
+    # 5 Sub-View live baselines
+    PageSpec("note-base", "note-base-light.png", "note-base.png"),
+    PageSpec("note-whiteboard", "note-whiteboard-light.png", "note-whiteboard.png"),
+    PageSpec("note-media", "note-media-light.png", "note-media.png"),
+    PageSpec("library", "library-light.png", "library.png"),
+    PageSpec("settings-providers", "settings-providers-light.png", "settings-providers.png"),
 )
 
 

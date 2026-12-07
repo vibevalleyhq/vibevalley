@@ -35,6 +35,8 @@ type runtimesViewState struct {
 	maxWorkingInput  *myui.Signal[string]
 	envKeyInput      *myui.Signal[string]
 	envValInput      *myui.Signal[string]
+	mcpNameInput     *myui.Signal[string]
+	mcpCmdInput      *myui.Signal[string]
 	refreshCount     int
 }
 
@@ -54,6 +56,8 @@ func getRuntimesState(w *Workbench) *runtimesViewState {
 			maxWorkingInput: myui.NewSignal(""),
 			envKeyInput:     myui.NewSignal(""),
 			envValInput:     myui.NewSignal(""),
+			mcpNameInput:    myui.NewSignal(""),
+			mcpCmdInput:     myui.NewSignal(""),
 		}
 		runtimesStates[w] = st
 	}
@@ -271,7 +275,7 @@ func renderRuntimesSidebar(w *Workbench, s *shell.Shell, p components.Palette, s
 							dotColor := runtimeStatusDotColor(cur, p)
 
 							myui.ButtonBase().
-								Label("Runtime "+cur.Preset.Label).
+								Label("Runtime " + cur.Preset.Label).
 								Style(rowAttrs...).
 								OnClick(func() {
 									runtimesStateMu.Lock()
@@ -892,7 +896,7 @@ func renderRuntimeSettingsCard(s *shell.Shell, p components.Palette, st *runtime
 								style.TextColor(p.Ink),
 								style.NoWrap(true),
 							)
-							myui.ButtonBase().Label("Remove Env "+envKey).Style(style.Cursor(style.CursorPointer)).OnClick(func() {
+							myui.ButtonBase().Label("Remove Env " + envKey).Style(style.Cursor(style.CursorPointer)).OnClick(func() {
 								next := rt.Settings
 								nextEnv := map[string]string{}
 								maps.Copy(nextEnv, rt.Settings.Env)
@@ -1136,7 +1140,6 @@ func renderRuntimeInspector(s *shell.Shell, p components.Palette, st *runtimesVi
 									style.TextColor(p.Muted),
 								)
 							})
-							return
 						}
 						for i, srv := range servers {
 							curSrv := srv
@@ -1160,6 +1163,25 @@ func renderRuntimeInspector(s *shell.Shell, p components.Palette, st *runtimesVi
 								})
 							})
 						}
+						// Inline Add / Save MCP Server form wired to runtime.mcpServer.save.
+						components.Divider(p)
+						myui.Column().Style(style.Width(style.Percent(100)), style.Padding(10, 12, 12, 12), style.Gap(6)).Children(func() {
+							nInp := components.TextField(st.mcpNameInput, s.L("MCP 名称（如 github）", "MCP server name"), p)
+							nInp.Style(style.Width(style.Percent(100)), style.Height(28), style.FontSize(12))
+							cInp := components.TextField(st.mcpCmdInput, s.L("命令或 URL（如 npx ...）", "Command or URL"), p)
+							cInp.Style(style.Width(style.Percent(100)), style.Height(28), style.Font(components.DefaultTypography.Mono), style.FontSize(11.5))
+							components.ActionButton(s.L("保存 MCP 服务器", "Save MCP Server"), components.ButtonSecondary, p).OnClick(func() {
+								name := strings.TrimSpace(st.mcpNameInput.Get())
+								cmdOrURL := strings.TrimSpace(st.mcpCmdInput.Get())
+								if name == "" || cmdOrURL == "" {
+									return
+								}
+								saveRuntimeMcpServer(s, st, rt.Id, host, name, cmdOrURL)
+								st.mcpNameInput.Set("")
+								st.mcpCmdInput.Set("")
+								s.Bump()
+							})
+						})
 					})
 				}
 			})
@@ -1181,9 +1203,61 @@ func mcpHostForRuntime(id string) (protocol.McpHostId, bool) {
 	}
 }
 
+func saveRuntimeMcpServer(s *shell.Shell, st *runtimesViewState, runtimeID string, host protocol.McpHostId, name, cmdOrURL string) {
+	req := protocol.McpServerSaveInput{
+		Host:      host,
+		Name:      name,
+		Transport: protocol.McpServerTransportKindStdio,
+		Args:      []string{},
+		Env:       map[string]string{},
+		Headers:   map[string]string{},
+		Enabled:   true,
+	}
+	if strings.HasPrefix(cmdOrURL, "http://") || strings.HasPrefix(cmdOrURL, "https://") {
+		req.Transport = protocol.McpServerTransportKindStreamableHttp
+		req.Url = &cmdOrURL
+	} else {
+		fields := strings.Fields(cmdOrURL)
+		if len(fields) > 0 {
+			cmd := fields[0]
+			req.Command = &cmd
+			if len(fields) > 1 {
+				req.Args = fields[1:]
+			}
+		}
+	}
+	if s.Bridge != nil {
+		_, _ = s.Bridge.Call(context.Background(), protocol.EndpointRuntimeMcpServerSave.Op(), req)
+	}
+	runtimesStateMu.Lock()
+	for i := range st.runtimes {
+		if st.runtimes[i].Id == runtimeID {
+			var list []protocol.InventoryEntry
+			if st.runtimes[i].McpServers != nil {
+				list = slices.Clone(*st.runtimes[i].McpServers)
+			}
+			replaced := false
+			for j := range list {
+				if list[j].Name == name {
+					list[j].Description = cmdOrURL
+					list[j].Enabled = true
+					replaced = true
+					break
+				}
+			}
+			if !replaced {
+				list = append(list, protocol.InventoryEntry{Name: name, Description: cmdOrURL, Enabled: true})
+			}
+			st.runtimes[i].McpServers = &list
+			break
+		}
+	}
+	runtimesStateMu.Unlock()
+}
+
 func toggleRuntimeMcpServer(s *shell.Shell, st *runtimesViewState, runtimeID string, host protocol.McpHostId, name string, enabled bool) {
 	if s.Bridge != nil {
-		_, _ = s.Bridge.Call(context.Background(), "runtime.mcpServer.toggle", protocol.McpServerToggleInput{
+		_, _ = s.Bridge.Call(context.Background(), protocol.EndpointRuntimeMcpServerToggle.Op(), protocol.McpServerToggleInput{
 			Host:    host,
 			Name:    name,
 			Enabled: enabled,
@@ -1207,7 +1281,7 @@ func toggleRuntimeMcpServer(s *shell.Shell, st *runtimesViewState, runtimeID str
 
 func removeRuntimeMcpServer(s *shell.Shell, st *runtimesViewState, runtimeID string, host protocol.McpHostId, name string) {
 	if s.Bridge != nil {
-		_, _ = s.Bridge.Call(context.Background(), "runtime.mcpServer.remove", protocol.McpServerRemoveInput{
+		_, _ = s.Bridge.Call(context.Background(), protocol.EndpointRuntimeMcpServerRemove.Op(), protocol.McpServerRemoveInput{
 			Host: host,
 			Name: name,
 		})
@@ -1380,7 +1454,7 @@ func ensureRuntimesLoaded(s *shell.Shell, st *runtimesViewState, force bool) {
 
 	var loaded []protocol.RuntimeInfo
 	if s.Bridge != nil {
-		if reply, err := s.Bridge.Call(context.Background(), "runtime.list", nil); err == nil && len(reply.Payload) > 0 {
+		if reply, err := s.Bridge.Call(context.Background(), protocol.EndpointRuntimeList.Op(), nil); err == nil && len(reply.Payload) > 0 {
 			_ = json.Unmarshal(reply.Payload, &loaded)
 		}
 	}
@@ -1399,7 +1473,7 @@ func ensureRuntimesLoaded(s *shell.Shell, st *runtimesViewState, force bool) {
 
 func refreshSingleRuntime(s *shell.Shell, st *runtimesViewState, id string) {
 	if s.Bridge != nil {
-		if reply, err := s.Bridge.Call(context.Background(), "runtime.refresh", protocol.RuntimeRefreshInput{Id: id}); err == nil && len(reply.Payload) > 0 {
+		if reply, err := s.Bridge.Call(context.Background(), protocol.EndpointRuntimeRefresh.Op(), protocol.RuntimeRefreshInput{Id: id}); err == nil && len(reply.Payload) > 0 {
 			var updated protocol.RuntimeInfo
 			if json.Unmarshal(reply.Payload, &updated) == nil && updated.Id != "" {
 				runtimesStateMu.Lock()
@@ -1434,7 +1508,7 @@ func saveRuntimeSettings(s *shell.Shell, st *runtimesViewState, id string, next 
 			DailyBudget:   next.DailyBudget,
 			MaxWorking:    next.MaxWorking,
 		}
-		if reply, err := s.Bridge.Call(context.Background(), "runtime.setting.update", req); err == nil && len(reply.Payload) > 0 {
+		if reply, err := s.Bridge.Call(context.Background(), protocol.EndpointRuntimeSettingUpdate.Op(), req); err == nil && len(reply.Payload) > 0 {
 			var got protocol.RuntimeInfo
 			if json.Unmarshal(reply.Payload, &got) == nil && got.Id != "" {
 				updated = &got

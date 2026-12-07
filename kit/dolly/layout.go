@@ -14,24 +14,16 @@ func UseTime(tSecs float64) float64 {
 	return tSecs
 }
 
-// EvalEaseKind evaluates a poster EaseKind at u in [0, 1].
+// EvalEaseKind evaluates any named poster EaseKind at u in [0, 1].
 func EvalEaseKind(ease EaseKind, u float64) float64 {
 	if math.IsNaN(u) || math.IsInf(u, 0) {
 		u = 0
 	}
-	if u < 0 {
-		u = 0
-	} else if u > 1 {
-		u = 1
-	}
-	switch ease {
-	case EaseEaseInOutCubic:
-		return Ease(EasingInOutCubic, u)
-	case EaseEaseOutBack:
-		return Ease(EasingOutBack, u)
-	default:
+	u = max(0.0, min(1.0, u))
+	if ease == "" || ease == EaseLinear {
 		return u
 	}
+	return Ease(EasingByName(string(ease)), u)
 }
 
 // EvalSpring analytically evaluates a damped harmonic spring curve at tSecs.

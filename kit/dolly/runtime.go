@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"math"
 	"strings"
 	"time"
 
@@ -93,6 +94,34 @@ func evalSpec(spec *DollySceneSpec, tSecs float64, dark bool) (*DollyScriptEval,
 	}, nil
 }
 
+// NewClockForSpec creates a FrameClock configured for spec's duration and fps.
+func NewClockForSpec(spec *DollySceneSpec, fps uint32) *FrameClock {
+	if fps < 1 {
+		if spec != nil && spec.FPS != nil && *spec.FPS >= 1 {
+			fps = uint32(math.Round(*spec.FPS))
+		} else {
+			fps = 30
+		}
+	}
+	dur := 3.0
+	if spec != nil && spec.Duration != nil && *spec.Duration > 0 {
+		dur = *spec.Duration
+	}
+	totalFrames := max(int64(1), int64(math.Round(dur*float64(fps))))
+	return NewFrameClock(fps, totalFrames)
+}
+
+// EvaluateTrackAt evaluates a DollyTrack's Keyframes or Spring at tSecs.
+func EvaluateTrackAt(track DollyTrack, tSecs float64) float64 {
+	if track.Spring != nil {
+		return EvalSpring(track.Spring, tSecs)
+	}
+	if len(track.Keyframes) > 0 {
+		return EvalKeyframes(track.Keyframes, tSecs)
+	}
+	return 0
+}
+
 // EvaluateScript evaluates a Dolly JSON spec or JS scene script in an isolated kit/js (goja)
 // sandbox with preemptive timeout and zero ambient IO.
 func EvaluateScript(ctx context.Context, source string, tSecs float64, dark bool, limits DollyRuntimeLimits) (*DollyScriptEval, error) {
@@ -124,6 +153,9 @@ func EvaluateScript(ctx context.Context, source string, tSecs float64, dark bool
 		SetFunc("ease", func(name string, x float64) float64 {
 			return Ease(EasingByName(name), x)
 		}).
+		SetFunc("cubicBezier", func(x1, y1, x2, y2, u float64) float64 {
+			return CubicBezier(x1, y1, x2, y2, u)
+		}).
 		SetFunc("__spring", func(cfgJSON string, at float64) float64 {
 			var cfg SpringConfig
 			if err := json.Unmarshal([]byte(cfgJSON), &cfg); err != nil {
@@ -151,30 +183,117 @@ func EvaluateScript(ctx context.Context, source string, tSecs float64, dark bool
 	trimmed := strings.TrimSpace(source)
 	wrapped := fmt.Sprintf(`(function(t) {
 		const useTime = () => t;
-		const ease = (name, u) => dolly.ease(String(name), Number(u));
+		const useFrame = (fps) => Math.floor(t * (Number(fps) > 0 ? Number(fps) : 30));
+		const ease = Object.assign(
+			function(name, u) { return dolly.ease(String(name), Number(u)); },
+			{
+				linear: (u) => dolly.ease("linear", Number(u)),
+				inQuad: (u) => dolly.ease("inQuad", Number(u)),
+				outQuad: (u) => dolly.ease("outQuad", Number(u)),
+				inOutQuad: (u) => dolly.ease("inOutQuad", Number(u)),
+				inCubic: (u) => dolly.ease("inCubic", Number(u)),
+				outCubic: (u) => dolly.ease("outCubic", Number(u)),
+				inOutCubic: (u) => dolly.ease("inOutCubic", Number(u)),
+				inQuart: (u) => dolly.ease("inQuart", Number(u)),
+				outQuart: (u) => dolly.ease("outQuart", Number(u)),
+				inOutQuart: (u) => dolly.ease("inOutQuart", Number(u)),
+				inQuint: (u) => dolly.ease("inQuint", Number(u)),
+				outQuint: (u) => dolly.ease("outQuint", Number(u)),
+				inOutQuint: (u) => dolly.ease("inOutQuint", Number(u)),
+				inSine: (u) => dolly.ease("inSine", Number(u)),
+				outSine: (u) => dolly.ease("outSine", Number(u)),
+				inOutSine: (u) => dolly.ease("inOutSine", Number(u)),
+				inExpo: (u) => dolly.ease("inExpo", Number(u)),
+				outExpo: (u) => dolly.ease("outExpo", Number(u)),
+				inOutExpo: (u) => dolly.ease("inOutExpo", Number(u)),
+				inCirc: (u) => dolly.ease("inCirc", Number(u)),
+				outCirc: (u) => dolly.ease("outCirc", Number(u)),
+				inOutCirc: (u) => dolly.ease("inOutCirc", Number(u)),
+				inBack: (u) => dolly.ease("inBack", Number(u)),
+				outBack: (u) => dolly.ease("outBack", Number(u)),
+				inOutBack: (u) => dolly.ease("inOutBack", Number(u)),
+				inElastic: (u) => dolly.ease("inElastic", Number(u)),
+				outElastic: (u) => dolly.ease("outElastic", Number(u)),
+				inOutElastic: (u) => dolly.ease("inOutElastic", Number(u)),
+				inBounce: (u) => dolly.ease("inBounce", Number(u)),
+				outBounce: (u) => dolly.ease("outBounce", Number(u)),
+				inOutBounce: (u) => dolly.ease("inOutBounce", Number(u)),
+				smooth: (u) => dolly.ease("smooth", Number(u)),
+				cubicBezier: (x1, y1, x2, y2, u) => dolly.cubicBezier(Number(x1), Number(y1), Number(x2), Number(y2), Number(u)),
+			}
+		);
 		const spring = (cfg, at) => dolly.__spring(JSON.stringify(cfg || {}), at === undefined ? t : Number(at));
 		const keyframes = (list, at) => dolly.__keyframes(JSON.stringify(list || []), at === undefined ? t : Number(at));
-		const mk = (kind) => (props) => Object.assign({ kind }, props || {});
+		const animate = (from, to, start, duration, easeName) => {
+			const s = Number(start || 0);
+			const d = Number(duration || 1);
+			if (t <= s) return Number(from);
+			if (d <= 0 || t >= s + d) return Number(to);
+			const p = ease(easeName || "inOutCubic", (t - s) / d);
+			return Number(from) + (Number(to) - Number(from)) * p;
+		};
+		const mk = (kind) => (props, ...kids) => {
+			const node = Object.assign({ kind }, props || {});
+			if (kids.length > 0) {
+				node.children = (node.children || []).concat(kids.flat().filter(Boolean));
+			}
+			return node;
+		};
+		const rect = mk("rect");
+		const text = (txtOrProps, props) => typeof txtOrProps === "string" ? Object.assign({ kind: "txt", text: txtOrProps }, props || {}) : mk("txt")(txtOrProps);
+		const txt = text;
+		const circle = mk("circle");
+		const line = mk("line");
+		const path = mk("path");
+		const group = mk("group");
+		const layout = mk("layout");
+		const video = mk("video");
+		const img = mk("img");
+		const svg = mk("svg");
+		const camera = (props) => Object.assign({ x: 0, y: 0, zoom: 1, rotation: 0 }, props || {});
+		const audio = (props) => Object.assign({ start: 0, gain: 1 }, props || {});
 		const __dsl = {
 			Node: mk("node"),
-			Layout: mk("layout"),
-			Rect: mk("rect"),
-			Circle: mk("circle"),
-			Line: mk("line"),
-			Path: mk("path"),
+			Group: group,
+			Layout: layout,
+			Rect: rect,
+			Circle: circle,
+			Line: line,
+			Path: path,
 			CubicBezier: mk("cubicBezier"),
-			Txt: mk("txt"),
-			Img: mk("img"),
-			Svg: mk("svg"),
+			Txt: txt,
+			Text: text,
+			Img: img,
+			Svg: svg,
+			Video: video,
+			Camera: camera,
+			Audio: audio,
+			rect,
+			text,
+			txt,
+			circle,
+			line,
+			path,
+			group,
+			layout,
+			video,
+			img,
+			svg,
+			camera,
+			audio,
+			animate,
 			useTime,
+			useFrame,
 			spring,
 			keyframes,
 			ease,
 		};
 		let __dslResult = undefined;
-		const __registerScene = (fn) => {
-			if (typeof fn === "function") {
-				__dslResult = fn(__dsl);
+		const __registerScene = (fnOrSpec) => {
+			if (typeof fnOrSpec === "function") {
+				__dslResult = fnOrSpec(__dsl);
+			} else if (fnOrSpec && typeof fnOrSpec === "object") {
+				__dslResult = fnOrSpec;
 			}
 			return __dslResult;
 		};

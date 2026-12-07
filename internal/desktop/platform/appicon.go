@@ -6,6 +6,11 @@ import (
 	"github.com/egoist/mygo"
 )
 
+// AppRunning reports whether mygo's native OS event loop is currently running.
+func AppRunning() bool {
+	return appRunning.Load()
+}
+
 // ChannelWindowTitle formats the desktop window title for the active release channel,
 // matching the Rust macOS shell ("VibeValley" on release, "VibeValley (<channel>)" otherwise).
 func ChannelWindowTitle(channel string) string {

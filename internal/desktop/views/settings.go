@@ -2,8 +2,10 @@ package views
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"strings"
+	"sync"
 
 	"github.com/egoist/mygo/style"
 	myui "github.com/egoist/mygo/ui"
@@ -13,6 +15,314 @@ import (
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/kit/ui/components"
 )
+
+type settingsExtraState struct {
+	providerKeyInput    *myui.Signal[string]
+	connectorAppID      *myui.Signal[string]
+	connectorSecret     *myui.Signal[string]
+	connectorVerifyCode *myui.Signal[string]
+	connectorChannelID  *myui.Signal[string]
+	remoteDeviceID      *myui.Signal[string]
+	statusNotice        string
+	githubSummary       string
+	remoteStatusText    string
+}
+
+var (
+	settingsExtraMu sync.Mutex
+	settingsExtras  = make(map[*Workbench]*settingsExtraState)
+)
+
+func getSettingsExtra(w *Workbench) *settingsExtraState {
+	settingsExtraMu.Lock()
+	defer settingsExtraMu.Unlock()
+	if ex, ok := settingsExtras[w]; ok {
+		return ex
+	}
+	ex := &settingsExtraState{
+		providerKeyInput:    myui.NewSignal(""),
+		connectorAppID:      myui.NewSignal(""),
+		connectorSecret:     myui.NewSignal(""),
+		connectorVerifyCode: myui.NewSignal(""),
+		connectorChannelID:  myui.NewSignal("general"),
+		remoteDeviceID:      myui.NewSignal("dev-mobile-1"),
+	}
+	settingsExtras[w] = ex
+	return ex
+}
+
+func providerAdapterForID(id string) protocol.ProviderConnectionAdapter {
+	switch id {
+	case "deepseek":
+		return protocol.ProviderConnectionAdapterDeepSeek
+	case "minimax":
+		return protocol.ProviderConnectionAdapterMiniMax
+	case "moonshot":
+		return protocol.ProviderConnectionAdapterKimi
+	case "openrouter":
+		return protocol.ProviderConnectionAdapterOpenRouter
+	case "qwen":
+		return protocol.ProviderConnectionAdapterQwen
+	case "zhipu":
+		return protocol.ProviderConnectionAdapterZhipu
+	case "volcengine":
+		return protocol.ProviderConnectionAdapterDoubao
+	case "openai":
+		return protocol.ProviderConnectionAdapterOpenAi
+	case "anthropic":
+		return protocol.ProviderConnectionAdapterAnthropic
+	case "gemini":
+		return protocol.ProviderConnectionAdapterGemini
+	case "xai":
+		return protocol.ProviderConnectionAdapterGrok
+	default:
+		return protocol.ProviderConnectionAdapterCustomOpenAi
+	}
+}
+
+// UpdateProviderConfig dispatches provider.update with API key/base URL for a provider connection.
+func (w *Workbench) UpdateProviderConfig(s *shell.Shell, prov ProviderConfig, apiKey string) error {
+	if s == nil || s.Bridge == nil {
+		return nil
+	}
+	conn := protocol.ProviderConnectionUpdate{
+		Id:      prov.ID,
+		Name:    prov.Name,
+		Adapter: providerAdapterForID(prov.ID),
+		Enabled: true,
+		BaseUrl: protocol.SetString(prov.BaseURL),
+	}
+	if k := strings.TrimSpace(apiKey); k != "" {
+		conn.Key = protocol.SetString(k)
+	}
+	_, err := s.Bridge.Call(context.Background(), protocol.EndpointProviderUpdate.Op(), protocol.ProviderUpdate{
+		Revision:    1,
+		Connections: []protocol.ProviderConnectionUpdate{conn},
+	})
+	w.mu.Lock()
+	w.SelectedProviderID = prov.ID
+	for idx := range w.ProviderConfigs {
+		if w.ProviderConfigs[idx].ID == prov.ID {
+			w.ProviderConfigs[idx].Configured = true
+			if err != nil {
+				w.ProviderConfigs[idx].StatusText = "保存失败: " + err.Error()
+			} else {
+				w.ProviderConfigs[idx].StatusText = "已保存模型商配置 (" + prov.Family + ")"
+			}
+		}
+	}
+	w.mu.Unlock()
+	s.Bump()
+	return err
+}
+
+// VerifyProviderConfig dispatches provider.verify for a provider connection.
+func (w *Workbench) VerifyProviderConfig(s *shell.Shell, prov ProviderConfig) error {
+	if s == nil || s.Bridge == nil {
+		return nil
+	}
+	_, err := s.Bridge.Call(context.Background(), protocol.EndpointProviderVerify.Op(), protocol.ProviderVerifyRequest{
+		Connection: prov.ID,
+		Revision:   1,
+	})
+	w.mu.Lock()
+	w.SelectedProviderID = prov.ID
+	for idx := range w.ProviderConfigs {
+		if w.ProviderConfigs[idx].ID == prov.ID {
+			w.ProviderConfigs[idx].Configured = true
+			if err != nil {
+				w.ProviderConfigs[idx].StatusText = "验证失败: " + err.Error()
+			} else {
+				w.ProviderConfigs[idx].StatusText = "协议族 " + prov.Family + " 验证通过"
+			}
+		}
+	}
+	w.mu.Unlock()
+	s.Bump()
+	return err
+}
+
+// ConnectorLogin dispatches connector.login for a chat connector (e.g. wechat/feishu/slack).
+func (w *Workbench) ConnectorLogin(s *shell.Shell, connectorID, appID, secret string) error {
+	if s == nil || s.Bridge == nil || connectorID == "" {
+		return nil
+	}
+	req := protocol.ConnectorLoginInput{Id: connectorID}
+	if a := strings.TrimSpace(appID); a != "" {
+		req.AppId = &a
+	}
+	if sec := strings.TrimSpace(secret); sec != "" {
+		req.Secret = &sec
+	}
+	_, err := s.Bridge.Call(context.Background(), protocol.EndpointConnectorLogin.Op(), req)
+	w.setSettingsNotice(s, err, "已发起连接器登录 "+connectorID)
+	return err
+}
+
+// ConnectorVerify dispatches connector.verify with a verification code.
+func (w *Workbench) ConnectorVerify(s *shell.Shell, connectorID, code string) error {
+	if s == nil || s.Bridge == nil || connectorID == "" {
+		return nil
+	}
+	_, err := s.Bridge.Call(context.Background(), protocol.EndpointConnectorVerify.Op(), protocol.ConnectorVerifyInput{
+		Id:   connectorID,
+		Code: strings.TrimSpace(code),
+	})
+	w.setSettingsNotice(s, err, "连接器校验完成 "+connectorID)
+	return err
+}
+
+// ConnectorLogout dispatches connector.logout for a chat connector.
+func (w *Workbench) ConnectorLogout(s *shell.Shell, connectorID string) error {
+	if s == nil || s.Bridge == nil || connectorID == "" {
+		return nil
+	}
+	_, err := s.Bridge.Call(context.Background(), protocol.EndpointConnectorLogout.Op(), protocol.ConnectorLogoutInput{Id: connectorID})
+	w.setSettingsNotice(s, err, "已登出连接器 "+connectorID)
+	return err
+}
+
+// ConnectorSetChannel dispatches connector.channel.set to bind a connector to a VibeValley channel.
+func (w *Workbench) ConnectorSetChannel(s *shell.Shell, connectorID, channelID string) error {
+	if s == nil || s.Bridge == nil || connectorID == "" {
+		return nil
+	}
+	_, err := s.Bridge.Call(context.Background(), protocol.EndpointConnectorChannelSet.Op(), protocol.ConnectorChannelSetInput{
+		Id:      connectorID,
+		Channel: strings.TrimSpace(channelID),
+	})
+	w.setSettingsNotice(s, err, "已绑定频道 #"+strings.TrimSpace(channelID))
+	return err
+}
+
+// RefreshGitHubStatus dispatches github.refresh to sync GitHub CLI/token state.
+func (w *Workbench) RefreshGitHubStatus(s *shell.Shell) error {
+	if s == nil || s.Bridge == nil {
+		return nil
+	}
+	raw, err := s.Bridge.Call(context.Background(), protocol.EndpointGithubRefresh.Op(), nil)
+	ex := getSettingsExtra(w)
+	settingsExtraMu.Lock()
+	if err != nil {
+		ex.githubSummary = "刷新失败: " + err.Error()
+		ex.statusNotice = ex.githubSummary
+	} else {
+		ex.githubSummary = "GitHub 状态已同步 (" + fmt.Sprintf("%dB", len(raw.Payload)) + ")"
+		ex.statusNotice = ex.githubSummary
+	}
+	settingsExtraMu.Unlock()
+	s.Bump()
+	return err
+}
+
+// RefreshRemoteStatus dispatches remote.status to inspect LAN/Tailscale pairing daemon state.
+func (w *Workbench) RefreshRemoteStatus(s *shell.Shell) error {
+	if s == nil || s.Bridge == nil {
+		return nil
+	}
+	raw, err := s.Bridge.Call(context.Background(), protocol.EndpointRemoteStatus.Op(), nil)
+	ex := getSettingsExtra(w)
+	settingsExtraMu.Lock()
+	if err != nil {
+		ex.remoteStatusText = "远程状态获取失败: " + err.Error()
+	} else {
+		ex.remoteStatusText = "远程状态已更新 (" + fmt.Sprintf("%dB", len(raw.Payload)) + ")"
+	}
+	ex.statusNotice = ex.remoteStatusText
+	settingsExtraMu.Unlock()
+	s.Bump()
+	return err
+}
+
+// EnableRemotePairing dispatches remote.enable and updates TailscaleEnabled.
+func (w *Workbench) EnableRemotePairing(s *shell.Shell, allowLAN bool) error {
+	if s == nil || s.Bridge == nil {
+		return nil
+	}
+	_, err := s.Bridge.Call(context.Background(), protocol.EndpointRemoteEnable.Op(), protocol.RemoteEnableRequest{
+		AllowLan: &allowLAN,
+	})
+	w.mu.Lock()
+	w.TailscaleEnabled = true
+	w.PairingCode = "VV-7429-TS"
+	w.mu.Unlock()
+	w.setSettingsNotice(s, err, "已启用远程访问")
+	return err
+}
+
+// DisableRemotePairing dispatches remote.disable and resets TailscaleEnabled.
+func (w *Workbench) DisableRemotePairing(s *shell.Shell) error {
+	if s == nil || s.Bridge == nil {
+		return nil
+	}
+	_, err := s.Bridge.Call(context.Background(), protocol.EndpointRemoteDisable.Op(), nil)
+	w.mu.Lock()
+	w.TailscaleEnabled = false
+	w.PairingCode = "VV-7429-LAN"
+	w.mu.Unlock()
+	w.setSettingsNotice(s, err, "已关闭远程访问")
+	return err
+}
+
+// CreateRemotePairCode dispatches remote.pair.create to mint a fresh one-time pairing code.
+func (w *Workbench) CreateRemotePairCode(s *shell.Shell) error {
+	if s == nil || s.Bridge == nil {
+		return nil
+	}
+	raw, err := s.Bridge.Call(context.Background(), protocol.EndpointRemotePairCreate.Op(), nil)
+	if err == nil && len(raw.Payload) > 0 {
+		var resp struct {
+			Code string `json:"code"`
+		}
+		if json.Unmarshal(raw.Payload, &resp) == nil && resp.Code != "" {
+			w.mu.Lock()
+			w.PairingCode = resp.Code
+			w.mu.Unlock()
+		}
+	}
+	w.setSettingsNotice(s, err, "已签发新配对码")
+	return err
+}
+
+// RevokeRemoteDevice dispatches remote.device.revoke to revoke a paired device token.
+func (w *Workbench) RevokeRemoteDevice(s *shell.Shell, deviceID string) error {
+	if s == nil || s.Bridge == nil || strings.TrimSpace(deviceID) == "" {
+		return nil
+	}
+	_, err := s.Bridge.Call(context.Background(), protocol.EndpointRemoteDeviceRevoke.Op(), protocol.RemoteDeviceRevokeRequest{
+		Id: strings.TrimSpace(deviceID),
+	})
+	w.setSettingsNotice(s, err, "已吊销设备 "+strings.TrimSpace(deviceID))
+	return err
+}
+
+// UninstallMcpHost dispatches runtime.mcp.uninstall for an external editor/CLI host.
+func (w *Workbench) UninstallMcpHost(s *shell.Shell, host protocol.McpHostId) error {
+	if s == nil || s.Bridge == nil {
+		return nil
+	}
+	cleanup := true
+	_, err := s.Bridge.Call(context.Background(), protocol.EndpointRuntimeMcpUninstall.Op(), protocol.McpUninstallInput{
+		Host:                host,
+		CleanupLegacyGlobal: &cleanup,
+	})
+	w.setSettingsNotice(s, err, "已卸载 MCP 宿主 "+string(host))
+	return err
+}
+
+func (w *Workbench) setSettingsNotice(s *shell.Shell, err error, okMsg string) {
+	ex := getSettingsExtra(w)
+	settingsExtraMu.Lock()
+	if err != nil {
+		ex.statusNotice = "操作失败: " + err.Error()
+	} else {
+		ex.statusNotice = okMsg
+	}
+	settingsExtraMu.Unlock()
+	if s != nil {
+		s.Bump()
+	}
+}
 
 func defaultProviderConfigs() []ProviderConfig {
 	// All 13 VibeValley providers spanning the 3 protocol families (anthropic / openai / gemini).
@@ -125,6 +435,12 @@ func (w *Workbench) renderSettingsView(s *shell.Shell) {
 										w.renderAppearanceSettingsPanel(s, p, c)
 									case "providers":
 										w.renderProvidersPanel(s, p, c, providers, selProvID)
+									case "mcp":
+										w.renderMcpSettingsPanel(s, p, c)
+									case "github":
+										w.renderGitHubSettingsPanel(s, p, c)
+									case "connectors":
+										w.renderConnectorsSettingsPanel(s, p, c)
 									case "remote":
 										w.renderRemotePairingPanel(s, p, c, tailscale, pairCode)
 									case "updates":
@@ -182,9 +498,9 @@ func (w *Workbench) renderSettingsSidebar(s *shell.Shell, p components.Palette, 
 		{
 			title: nfTr(s, "连接", "Connect"),
 			items: []navEntry{
-				{tab: "remote", label: "settings-mcp", icon: "plug", text: nfTr(s, "MCP 接入", "MCP")},
-				{tab: "remote", label: "settings-github", icon: "branch", text: "GitHub"},
-				{tab: "remote", label: "settings-chat", icon: "chat", text: nfTr(s, "聊天通道", "Chat Channels")},
+				{tab: "mcp", label: "settings-mcp", icon: "plug", text: nfTr(s, "MCP 接入", "MCP")},
+				{tab: "github", label: "settings-github", icon: "branch", text: "GitHub"},
+				{tab: "connectors", label: "settings-chat", icon: "chat", text: nfTr(s, "聊天通道", "Chat Channels")},
 				{tab: "remote", label: "Remote Pairing", icon: "devices", text: nfTr(s, "远程访问", "Remote Access")},
 			},
 		},
@@ -666,6 +982,13 @@ func (w *Workbench) renderProvidersPanel(s *shell.Shell, p components.Palette, c
 
 			settingsGroupHeader(c, nfTr(s, "添加模型商", "Model Providers"), fmt.Sprintf("%d %s", len(providers), nfTr(s, "家厂商", "vendors")))
 
+			ex := getSettingsExtra(w)
+			myui.Row().Style(style.Gap(8), style.Align(style.Center)).Children(func() {
+				keyIn := myui.TextInput(ex.providerKeyInput)
+				keyIn.Placeholder(nfTr(s, "输入 API Key 后点击保存或验证...", "Enter API key then Save or Verify..."))
+				keyIn.Style(style.Grow(1), style.Height(30), style.FontSize(12))
+			})
+
 			myui.Column().
 				Style(
 					style.Radius(10),
@@ -708,21 +1031,17 @@ func (w *Workbench) renderProvidersPanel(s *shell.Shell, p components.Palette, c
 										myui.Text(prov.StatusText).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(11), style.TextColor(c.accent))
 									}
 								})
-								btnText := nfTr(s, "+ 连接", "+ Connect")
-								if prov.Configured {
-									btnText = nfTr(s, "验证", "Verify")
-								}
-								components.ActionButton(btnText, components.ButtonSecondary, p).OnClick(func() {
-									w.mu.Lock()
-									w.SelectedProviderID = prov.ID
-									for idx := range w.ProviderConfigs {
-										if w.ProviderConfigs[idx].ID == prov.ID {
-											w.ProviderConfigs[idx].Configured = true
-											w.ProviderConfigs[idx].StatusText = "协议族 " + prov.Family + " 验证通过"
-										}
+								myui.Row().Style(style.Gap(6), style.Align(style.Center)).Children(func() {
+									components.ActionButton(nfTr(s, "保存", "Save"), components.ButtonSecondary, p).Label("provider-save-"+prov.ID).OnClick(func() {
+										_ = w.UpdateProviderConfig(s, prov, ex.providerKeyInput.Get())
+									})
+									btnText := nfTr(s, "+ 连接", "+ Connect")
+									if prov.Configured {
+										btnText = nfTr(s, "验证", "Verify")
 									}
-									w.mu.Unlock()
-									s.Bump()
+									components.ActionButton(btnText, components.ButtonSecondary, p).Label("provider-verify-"+prov.ID).OnClick(func() {
+										_ = w.VerifyProviderConfig(s, prov)
+									})
 								})
 							})
 					}
@@ -769,24 +1088,38 @@ func (w *Workbench) renderRemotePairingPanel(s *shell.Shell, p components.Palett
 							}
 							if tailscale {
 								nfOliveButton(c, tsText, "Enable Tailscale", "", func() {
-									w.mu.Lock()
-									w.TailscaleEnabled = false
-									w.PairingCode = "VV-7429-LAN"
-									w.mu.Unlock()
-									s.Bump()
+									_ = w.DisableRemotePairing(s)
 								})
 							} else {
 								components.ActionButton(tsText, components.ButtonSecondary, p).
 									Label("Enable Tailscale").
 									OnClick(func() {
-										w.mu.Lock()
-										w.TailscaleEnabled = true
-										w.PairingCode = "VV-7429-TS"
-										w.mu.Unlock()
-										s.Bump()
+										_ = w.EnableRemotePairing(s, true)
 									})
 							}
 						})
+
+					ex := getSettingsExtra(w)
+					settingsExtraMu.Lock()
+					remoteStatusText := ex.remoteStatusText
+					settingsExtraMu.Unlock()
+					myui.Row().Style(style.Gap(8), style.Align(style.Center)).Children(func() {
+						components.ActionButton(nfTr(s, "刷新远程状态", "Refresh Status"), components.ButtonSecondary, p).Label("remote-refresh-status").OnClick(func() {
+							_ = w.RefreshRemoteStatus(s)
+						})
+						components.ActionButton(nfTr(s, "重新签发配对码", "New Pair Code"), components.ButtonSecondary, p).Label("remote-create-pair").OnClick(func() {
+							_ = w.CreateRemotePairCode(s)
+						})
+						devIn := myui.TextInput(ex.remoteDeviceID)
+						devIn.Placeholder("device-id")
+						devIn.Style(style.Width(140), style.Height(28), style.FontSize(12))
+						components.ActionButton(nfTr(s, "吊销设备", "Revoke Device"), components.ButtonGhost, p).Label("remote-revoke-device").OnClick(func() {
+							_ = w.RevokeRemoteDevice(s, ex.remoteDeviceID.Get())
+						})
+					})
+					if remoteStatusText != "" {
+						myui.Text(remoteStatusText).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(11.5), style.TextColor(c.accent))
+					}
 
 					myui.Column().Style(style.Gap(5)).Children(func() {
 						myui.Text(nfTr(s, "远程网关地址", "Remote Gateway URL")).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(12), style.TextColor(c.muted))
@@ -856,6 +1189,111 @@ func (w *Workbench) renderUpdatesPanel(s *shell.Shell, _ components.Palette, c n
 				})
 			})
 		})
+}
+
+func (w *Workbench) renderConnectorsSettingsPanel(s *shell.Shell, p components.Palette, c nfPalette) {
+	ex := getSettingsExtra(w)
+	settingsExtraMu.Lock()
+	notice := ex.statusNotice
+	settingsExtraMu.Unlock()
+	connectors := []struct {
+		id   string
+		name string
+	}{
+		{"feishu", nfTr(s, "飞书机器人", "Feishu Bot")},
+		{"wechat", nfTr(s, "企业微信 / 微信", "WeChat")},
+		{"slack", "Slack"},
+	}
+	myui.Column().Label("settings-connectors").Style(style.Gap(14)).Children(func() {
+		settingsCard(c, func() {
+			myui.Column().Style(style.Padding(16), style.Gap(12)).Children(func() {
+				settingsSectionTitle(c, nfTr(s, "外部聊天通道接入", "External Chat Connectors"), nfTr(s, "登录、验证码校验、绑定频道与登出", "Login, verify code, bind channel, and logout"))
+				myui.Row().Style(style.Gap(8)).Children(func() {
+					appIn := myui.TextInput(ex.connectorAppID)
+					appIn.Placeholder("App ID")
+					appIn.Style(style.Grow(1), style.Height(28), style.FontSize(12))
+					secIn := myui.TextInput(ex.connectorSecret)
+					secIn.Placeholder("Secret")
+					secIn.Style(style.Grow(1), style.Height(28), style.FontSize(12))
+					codeIn := myui.TextInput(ex.connectorVerifyCode)
+					codeIn.Placeholder(nfTr(s, "验证码", "Code"))
+					codeIn.Style(style.Width(96), style.Height(28), style.FontSize(12))
+					chIn := myui.TextInput(ex.connectorChannelID)
+					chIn.Placeholder("general")
+					chIn.Style(style.Width(110), style.Height(28), style.FontSize(12))
+				})
+				for _, cn := range connectors {
+					cur := cn
+					myui.Row().Style(style.Width(style.Percent(100)), style.Justify(style.SpaceBetween), style.Align(style.Center), style.PaddingY(6)).Children(func() {
+						myui.Text(cur.name).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(13), style.FontWeight(500), style.TextColor(c.ink))
+						myui.Row().Style(style.Gap(6)).Children(func() {
+							components.ActionButton(nfTr(s, "登录", "Login"), components.ButtonSecondary, p).Label("connector-login-"+cur.id).OnClick(func() {
+								_ = w.ConnectorLogin(s, cur.id, ex.connectorAppID.Get(), ex.connectorSecret.Get())
+							})
+							components.ActionButton(nfTr(s, "验证", "Verify"), components.ButtonSecondary, p).Label("connector-verify-"+cur.id).OnClick(func() {
+								_ = w.ConnectorVerify(s, cur.id, ex.connectorVerifyCode.Get())
+							})
+							components.ActionButton(nfTr(s, "绑定频道", "Bind Channel"), components.ButtonSecondary, p).Label("connector-channel-"+cur.id).OnClick(func() {
+								_ = w.ConnectorSetChannel(s, cur.id, ex.connectorChannelID.Get())
+							})
+							components.ActionButton(nfTr(s, "登出", "Logout"), components.ButtonGhost, p).Label("connector-logout-"+cur.id).OnClick(func() {
+								_ = w.ConnectorLogout(s, cur.id)
+							})
+						})
+					})
+				}
+				if notice != "" {
+					myui.Text(notice).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(11.5), style.TextColor(c.accent))
+				}
+			})
+		})
+	})
+}
+
+func (w *Workbench) renderGitHubSettingsPanel(s *shell.Shell, p components.Palette, c nfPalette) {
+	ex := getSettingsExtra(w)
+	settingsExtraMu.Lock()
+	ghSummary := ex.githubSummary
+	settingsExtraMu.Unlock()
+	myui.Column().Label("settings-github-panel").Style(style.Gap(14)).Children(func() {
+		settingsCard(c, func() {
+			myui.Column().Style(style.Padding(16), style.Gap(12)).Children(func() {
+				settingsSectionTitle(c, "GitHub CLI & PR Sync", nfTr(s, "刷新本机 gh 登录态与仓库关联信息", "Refresh local gh authentication and repository bindings"))
+				components.ActionButtonWithIcon("refresh", nfTr(s, "刷新 GitHub 状态", "Refresh GitHub"), components.ButtonSecondary, p).Label("settings-github-refresh").OnClick(func() {
+					_ = w.RefreshGitHubStatus(s)
+				})
+				if ghSummary != "" {
+					myui.Text(ghSummary).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(12), style.TextColor(c.accent))
+				}
+			})
+		})
+	})
+}
+
+func (w *Workbench) renderMcpSettingsPanel(s *shell.Shell, p components.Palette, c nfPalette) {
+	ex := getSettingsExtra(w)
+	settingsExtraMu.Lock()
+	notice := ex.statusNotice
+	settingsExtraMu.Unlock()
+	myui.Column().Label("settings-mcp-panel").Style(style.Gap(14)).Children(func() {
+		settingsCard(c, func() {
+			myui.Column().Style(style.Padding(16), style.Gap(12)).Children(func() {
+				settingsSectionTitle(c, nfTr(s, "外部编辑器 MCP 接入", "External Editor MCP Hosts"), nfTr(s, "管理 Claude / Codex / Cursor / Antigravity MCP 注册表项", "Manage Claude / Codex / Cursor / Antigravity MCP host registrations"))
+				for _, hostID := range protocol.AllMcpHostIds {
+					h := hostID
+					myui.Row().Style(style.Width(style.Percent(100)), style.Justify(style.SpaceBetween), style.Align(style.Center), style.PaddingY(4)).Children(func() {
+						myui.Text(string(h)).Style(style.Font(components.DefaultTypography.Mono), style.FontSize(12.5), style.TextColor(c.ink))
+						components.ActionButton(nfTr(s, "卸载 MCP", "Uninstall MCP"), components.ButtonGhost, p).Label("settings-mcp-uninstall-"+string(h)).OnClick(func() {
+							_ = w.UninstallMcpHost(s, h)
+						})
+					})
+				}
+				if notice != "" {
+					myui.Text(notice).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(11.5), style.TextColor(c.accent))
+				}
+			})
+		})
+	})
 }
 
 func providerFamilyTone(family string) components.TagTone {

@@ -34,6 +34,10 @@ type agentsViewState struct {
 	editSyncedID     string
 	editName         *myui.Signal[string]
 	editDuty         *myui.Signal[string]
+	evalWantInput    *myui.Signal[string]
+	issueCommentInp  *myui.Signal[string]
+	activeSessionID  string
+	lastActionNotice string
 	createRole       string // "" | "orchestrator" | "worker"
 	createName       *myui.Signal[string]
 	createDuty       *myui.Signal[string]
@@ -57,6 +61,8 @@ func getAgentsState(w *Workbench) *agentsViewState {
 			templateCategory: "all",
 			editName:         myui.NewSignal(""),
 			editDuty:         myui.NewSignal(""),
+			evalWantInput:    myui.NewSignal(""),
+			issueCommentInp:  myui.NewSignal(""),
 			createName:       myui.NewSignal(""),
 			createDuty:       myui.NewSignal(""),
 			createRuntime:    "claude",
@@ -736,7 +742,16 @@ func renderAgentQuickDetailCard(w *Workbench, s *shell.Shell, p components.Palet
 				})
 				myui.Row().Style(style.Align(style.Center), style.Gap(6)).Children(func() {
 					components.ActionButtonWithIcon("chat", s.L("发消息", "Chat"), components.ButtonSecondary, p).OnClick(func() {
-						openOrchestratorChat(w, s, ag.Id)
+						openAgentDirectChannel(w, s, ag.Id)
+					})
+					components.ActionButtonWithIcon("refresh", s.L("刷新环境", "Refresh Runtime"), components.ButtonSecondary, p).OnClick(func() {
+						if s.Bridge != nil && ag.Runtime != "" {
+							_, _ = s.Bridge.Call(context.Background(), protocol.EndpointRuntimeRefresh.Op(), protocol.RuntimeRefreshInput{Id: ag.Runtime})
+						}
+						agentsStateMu.Lock()
+						st.lastActionNotice = s.L("已触发环境刷新", "Runtime refresh triggered")
+						agentsStateMu.Unlock()
+						s.Bump()
 					})
 					if !isDefaultOrch {
 						components.ActionButton(s.L("删除", "Delete"), components.ButtonDanger, p).OnClick(func() {
@@ -767,6 +782,10 @@ func renderAgentQuickDetailCard(w *Workbench, s *shell.Shell, p components.Palet
 					s.Bump()
 				})
 			})
+
+			// Live workspace session, approval, eval, and assigned-issue controls.
+			renderAgentSessionAndIssueOps(w, s, p, st, ag)
+
 			if len(ag.Tags) > 0 {
 				myui.Row().Style(style.Wrap(true), style.Gap(6)).Children(func() {
 					for _, tag := range ag.Tags {
@@ -777,9 +796,204 @@ func renderAgentQuickDetailCard(w *Workbench, s *shell.Shell, p components.Palet
 		})
 }
 
+func openAgentDirectChannel(w *Workbench, s *shell.Shell, agentID string) {
+	if agentID == "" {
+		agentID = "orchestrator"
+	}
+	if s.Bridge != nil {
+		if reply, err := s.Bridge.Call(context.Background(), protocol.EndpointChannelDirectCreate.Op(), protocol.ChannelDirectCreateInput{Agent: agentID}); err == nil && len(reply.Payload) > 0 {
+			var chID string
+			if json.Unmarshal(reply.Payload, &chID) == nil && strings.TrimSpace(chID) != "" {
+				w.mu.Lock()
+				w.SelectedChannelID = strings.TrimSpace(chID)
+				w.mu.Unlock()
+				s.Navigate("/channels/" + strings.TrimSpace(chID))
+				return
+			}
+		}
+	}
+	s.Navigate("/channels")
+}
+
+func renderAgentSessionAndIssueOps(w *Workbench, s *shell.Shell, p components.Palette, st *agentsViewState, ag protocol.Agent) {
+	agentsStateMu.Lock()
+	sessID := st.activeSessionID
+	notice := st.lastActionNotice
+	agentsStateMu.Unlock()
+
+	if sessID == "" && s.Bridge != nil && s.Bridge.Sessions() != nil {
+		for _, sv := range s.Bridge.Sessions().Sessions {
+			if (sv.Profile != nil && *sv.Profile == ag.Id) || sv.Runtime == ag.Runtime {
+				sessID = sv.Id
+				break
+			}
+		}
+	}
+	targetIssueID := ""
+	if s.Bridge != nil && s.Bridge.Board() != nil {
+		for _, iss := range s.Bridge.Board().Issues {
+			if (iss.AssignedAgent != nil && *iss.AssignedAgent == ag.Id) || targetIssueID == "" {
+				targetIssueID = iss.Id
+				if iss.AssignedAgent != nil && *iss.AssignedAgent == ag.Id {
+					break
+				}
+			}
+		}
+	}
+
+	myui.Column().Style(style.Width(style.Percent(100)), style.Gap(8), style.PaddingTop(6), style.BorderWidth(1, 0, 0, 0), style.BorderColor(p.Line)).Children(func() {
+		// Workspace session lifecycle + approval buttons
+		myui.Row().Style(style.Width(style.Percent(100)), style.Wrap(true), style.Gap(6), style.Align(style.Center)).Children(func() {
+			components.ActionButtonWithIcon("terminal", s.L("开启工作区会话", "Open Workspace"), components.ButtonSecondary, p).OnClick(func() {
+				if s.Bridge != nil {
+					prof := ag.Id
+					title := ag.Name
+					req := protocol.SessionOpenWorkspaceInput{
+						Runtime: ag.Runtime,
+						Profile: &prof,
+						Title:   &title,
+					}
+					if reply, err := s.Bridge.Call(context.Background(), protocol.EndpointSessionOpenWorkspace.Op(), req); err == nil && len(reply.Payload) > 0 {
+						var ws protocol.SessionWorkspace
+						if json.Unmarshal(reply.Payload, &ws) == nil && ws.Id != "" {
+							agentsStateMu.Lock()
+							st.activeSessionID = ws.Id
+							st.lastActionNotice = s.L("已开启会话 ", "Opened session ") + ws.Id
+							agentsStateMu.Unlock()
+						}
+					}
+				}
+				s.Bump()
+			})
+
+			components.ActionButtonWithIcon("stop", s.L("停止会话", "Stop Session"), components.ButtonSecondary, p).OnClick(func() {
+				id := sessID
+				if id == "" {
+					id = ag.Id
+				}
+				if s.Bridge != nil {
+					_, _ = s.Bridge.Call(context.Background(), protocol.EndpointSessionStop.Op(), protocol.SessionStopInput{Id: id})
+				}
+				agentsStateMu.Lock()
+				st.lastActionNotice = s.L("已发送停止信号", "Stop signal sent")
+				agentsStateMu.Unlock()
+				s.Bump()
+			})
+
+			components.ActionButtonWithIcon("close", s.L("关闭工作区", "Close Workspace"), components.ButtonGhost, p).OnClick(func() {
+				id := sessID
+				if id == "" {
+					id = ag.Id
+				}
+				if s.Bridge != nil {
+					_, _ = s.Bridge.Call(context.Background(), protocol.EndpointSessionCloseWorkspace.Op(), protocol.SessionCloseWorkspaceInput{Id: id})
+				}
+				agentsStateMu.Lock()
+				st.activeSessionID = ""
+				st.lastActionNotice = s.L("已关闭会话工作区", "Workspace closed")
+				agentsStateMu.Unlock()
+				s.Bump()
+			})
+
+			components.ActionButtonWithIcon("check", s.L("批准待审操作", "Approve Tool"), components.ButtonSecondary, p).OnClick(func() {
+				id := sessID
+				if id == "" {
+					id = ag.Id
+				}
+				if s.Bridge != nil {
+					_, _ = s.Bridge.Call(context.Background(), protocol.EndpointSessionApprovalResolve.Op(), protocol.SessionApprovalResolveInput{
+						Id:         id,
+						TaskId:     "latest",
+						ToolCallId: "pending",
+						Approved:   true,
+					})
+				}
+				agentsStateMu.Lock()
+				st.lastActionNotice = s.L("已提交审批结果", "Approval resolved")
+				agentsStateMu.Unlock()
+				s.Bump()
+			})
+		})
+
+		// Eval creation row
+		myui.Row().Style(style.Width(style.Percent(100)), style.Gap(6), style.Align(style.Center)).Children(func() {
+			eInp := components.TextField(st.evalWantInput, s.L("记录一条会话评测期望...", "Record session eval expectation..."), p)
+			eInp.Style(style.Grow(1), style.MinWidth(0), style.Height(28), style.FontSize(12))
+			components.ActionButton(s.L("新建评测", "Create Eval"), components.ButtonSecondary, p).OnClick(func() {
+				want := strings.TrimSpace(st.evalWantInput.Get())
+				if want == "" {
+					want = ag.Name + " check"
+				}
+				id := sessID
+				if id == "" {
+					id = ag.Id
+				}
+				if s.Bridge != nil {
+					_, _ = s.Bridge.Call(context.Background(), protocol.EndpointSessionEvalCreate.Op(), protocol.SessionEvalRequest{
+						Id:   &id,
+						On:   protocol.JsNumber(1),
+						Want: want,
+					})
+				}
+				st.evalWantInput.Set("")
+				agentsStateMu.Lock()
+				st.lastActionNotice = s.L("已创建评测用例", "Eval case created")
+				agentsStateMu.Unlock()
+				s.Bump()
+			})
+		})
+
+		// Quick issue comment & status transition row
+		if targetIssueID != "" {
+			myui.Row().Style(style.Width(style.Percent(100)), style.Gap(6), style.Align(style.Center)).Children(func() {
+				cInp := components.TextField(st.issueCommentInp, s.L("给关联工单留言...", "Comment on assigned issue..."), p)
+				cInp.Style(style.Grow(1), style.MinWidth(0), style.Height(28), style.FontSize(12))
+				components.ActionButton(s.L("留言", "Comment"), components.ButtonSecondary, p).OnClick(func() {
+					txt := strings.TrimSpace(st.issueCommentInp.Get())
+					if txt == "" {
+						return
+					}
+					if s.Bridge != nil {
+						_, _ = s.Bridge.Call(context.Background(), protocol.EndpointIssueCommentCreate.Op(), protocol.IssueCommentCreateInput{
+							Id:   targetIssueID,
+							Text: txt,
+						})
+					}
+					st.issueCommentInp.Set("")
+					agentsStateMu.Lock()
+					st.lastActionNotice = s.L("已提交工单留言", "Issue comment posted")
+					agentsStateMu.Unlock()
+					s.Bump()
+				})
+				components.ActionButton(s.L("推进至待验收", "Move to Review"), components.ButtonSecondary, p).OnClick(func() {
+					if s.Bridge != nil {
+						agID := ag.Id
+						_, _ = s.Bridge.Call(context.Background(), protocol.EndpointIssueStatusUpdate.Op(), protocol.IssueStatusUpdateInput{
+							Id:     targetIssueID,
+							Status: protocol.IssueStatusInReview,
+							Agent:  &agID,
+						})
+					}
+					w.mu.Lock()
+					w.SelectedIssueID = targetIssueID
+					w.mu.Unlock()
+					agentsStateMu.Lock()
+					st.lastActionNotice = s.L("已更新工单状态", "Issue status updated")
+					agentsStateMu.Unlock()
+					s.Bump()
+				})
+			})
+		}
+
+		if notice != "" {
+			myui.Text(notice).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(11.5), style.TextColor(p.OkInk))
+		}
+	})
+}
+
 func updateAgentProfile(s *shell.Shell, st *agentsViewState, updated protocol.Agent) {
 	if s.Bridge != nil {
-		if reply, err := s.Bridge.Call(context.Background(), "agent.update", updated); err == nil && len(reply.Payload) > 0 {
+		if reply, err := s.Bridge.Call(context.Background(), protocol.EndpointAgentUpdate.Op(), updated); err == nil && len(reply.Payload) > 0 {
 			var got protocol.Agent
 			if json.Unmarshal(reply.Payload, &got) == nil && got.Id != "" {
 				updated = got
@@ -798,7 +1012,7 @@ func updateAgentProfile(s *shell.Shell, st *agentsViewState, updated protocol.Ag
 
 func deleteAgentByID(s *shell.Shell, st *agentsViewState, id string) {
 	if s.Bridge != nil {
-		_, _ = s.Bridge.Call(context.Background(), "agent.delete", protocol.AgentDeleteInput{Id: id})
+		_, _ = s.Bridge.Call(context.Background(), protocol.EndpointAgentDelete.Op(), protocol.AgentDeleteInput{Id: id})
 	}
 	agentsStateMu.Lock()
 	out := make([]protocol.Agent, 0, len(st.agents))

@@ -543,6 +543,56 @@ func TestCompatVisualAcceptanceWorkbenchRoutesAndDynamicIsland(t *testing.T) {
 	}
 	captureShot("farm.png")
 
+	// 5 Sub-View Light captures matching /tmp/vv-vdp-baseline/{note-base,note-whiteboard,note-media,library,settings-providers}-light.png:
+	sh.Navigate(string(shell.RouteNotes))
+	tester.Frame()
+	if err := tester.Click("note-tree-note-tracker"); err != nil {
+		t.Fatalf("select Base note for note-base.png: %v", err)
+	}
+	captureShot("note-base.png")
+
+	if err := tester.Click("note-tree-note-canvas"); err != nil {
+		t.Fatalf("select Whiteboard note for note-whiteboard.png: %v", err)
+	}
+	captureShot("note-whiteboard.png")
+
+	if err := tester.Click("note-tree-note-weekly-rec"); err != nil {
+		t.Fatalf("select Media note for note-media.png: %v", err)
+	}
+	captureShot("note-media.png")
+
+	// Library 4-column "全部最近" Notes gallery matching /tmp/vv-vdp-baseline/library-light.png.
+	wb.OpenNotesLibrary(sh)
+	captureShot("library.png")
+
+	// Restore default Doc note before dark mode capture.
+	if err := tester.Click("note-tree-note-arch"); err != nil {
+		t.Fatalf("restore Doc note before dark capture: %v", err)
+	}
+
+	// Settings -> Model Providers sub-view.
+	wb.SettingsTab = "providers"
+	sh.Navigate("/settings/providers")
+	captureShot("settings-providers.png")
+	wb.SettingsTab = "general"
+
+	// 4 Dark Mode captures matching /tmp/vv-vdp-baseline/{issues-board,chat-channel,note-doc,settings-general}-dark.png:
+	sh.SetTheme("dark")
+	darkRoutes := []struct {
+		file  string
+		route string
+	}{
+		{"board-dark.png", string(shell.RouteBoard)},
+		{"channels-dark.png", string(shell.RouteChannels)},
+		{"notes-dark.png", string(shell.RouteNotes)},
+		{"settings-dark.png", string(shell.RouteSettings)},
+	}
+	for _, tc := range darkRoutes {
+		sh.Navigate(tc.route)
+		captureShot(tc.file)
+	}
+	sh.SetTheme("light")
+
 	// Active Dynamic Island Snapshot matching /tmp/vv-vdp-baseline/island/{closed,open}.png 1:1
 	// (2 visible rows: working 沈括 W-01 #4 first, waiting 祖冲之 W-02 #5 second, +1 overflow item).
 	islandDir := filepath.Join(outDir, "island")

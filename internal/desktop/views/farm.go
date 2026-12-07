@@ -1,6 +1,8 @@
 package views
 
 import (
+	"context"
+	"encoding/json"
 	"fmt"
 	"sync"
 
@@ -8,16 +10,20 @@ import (
 	myui "github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/shader"
 	"vibevalley.dev/vibevalley/internal/desktop/shell"
+	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/kit/pixel"
 	"vibevalley.dev/vibevalley/kit/ui/components"
 )
 
 type farmRuntime struct {
-	mu      sync.Mutex
-	world   *pixel.DioramaWorld
-	surface *pixel.CanvasSurface
-	lastSeq int64
-	lastMsg string
+	mu            sync.Mutex
+	world         *pixel.DioramaWorld
+	surface       *pixel.CanvasSurface
+	lastSeq       int64
+	lastMsg       string
+	shopOpen      bool
+	shopView      protocol.FarmShopView
+	repoTemplates []string
 }
 
 var (
@@ -38,6 +44,128 @@ func (w *Workbench) farmRuntime() *farmRuntime {
 	}
 	farmStates[w] = rt
 	return rt
+}
+
+// LoadFarmShop fetches the live shop catalog via game.shop.list.
+func (w *Workbench) LoadFarmShop(s *shell.Shell) error {
+	if s == nil || s.Bridge == nil {
+		return nil
+	}
+	rt := w.farmRuntime()
+	raw, err := s.Bridge.Call(context.Background(), protocol.EndpointGameShopList.Op(), nil)
+	rt.mu.Lock()
+	if err != nil {
+		rt.lastMsg = nfTr(s, "小摊同步失败: ", "Shop sync failed: ") + err.Error()
+		if len(rt.shopView.Items) == 0 {
+			rt.shopView.Items = []protocol.ShopItem{
+				{Id: "lantern-stone", Kind: protocol.ShopItemKindDecoration, Title: "青石庭院灯笼", Detail: "点亮江南小院夜色", Price: 25},
+				{Id: "tea-pavilion", Kind: protocol.ShopItemKindDecoration, Title: "竹林茶亭", Detail: "提升团队每日休息士气", Price: 60},
+			}
+		}
+	} else if len(raw.Payload) > 0 {
+		var view protocol.FarmShopView
+		if json.Unmarshal(raw.Payload, &view) == nil {
+			rt.shopView = view
+		}
+	}
+	rt.mu.Unlock()
+	s.Bump()
+	return err
+}
+
+// BuyFarmShopItem purchases a shop catalog item via game.shop.buy.
+func (w *Workbench) BuyFarmShopItem(s *shell.Shell, itemID string) error {
+	if s == nil || s.Bridge == nil || itemID == "" {
+		return nil
+	}
+	rt := w.farmRuntime()
+	raw, err := s.Bridge.Call(context.Background(), protocol.EndpointGameShopBuy.Op(), protocol.ShopPurchaseRequest{Id: itemID})
+	rt.mu.Lock()
+	if err != nil {
+		rt.lastMsg = nfTr(s, "购买失败: ", "Purchase failed: ") + err.Error()
+	} else {
+		var view protocol.FarmShopView
+		if len(raw.Payload) > 0 && json.Unmarshal(raw.Payload, &view) == nil {
+			rt.shopView = view
+		}
+		rt.lastMsg = nfTr(s, "已购入道具 "+itemID, "Purchased "+itemID)
+	}
+	rt.mu.Unlock()
+	s.Bump()
+	return err
+}
+
+// ShareFarmUpdateToChannel posts a live farm harvest update via channel.message.send.
+func (w *Workbench) ShareFarmUpdateToChannel(s *shell.Shell, channelID, text string) error {
+	if s == nil || s.Bridge == nil {
+		return nil
+	}
+	if channelID == "" {
+		if collab := s.Bridge.Collab(); collab != nil && collab.Chat != nil && len(collab.Chat.Channels) > 0 {
+			channelID = collab.Chat.Channels[0].Id
+		} else {
+			channelID = "general"
+		}
+	}
+	if text == "" {
+		rt := w.farmRuntime()
+		rt.mu.Lock()
+		text = fmt.Sprintf("江南农场战报：%d 金币 · 累计收获 %d 次", rt.shopView.Coins, rt.world.TotalHarvests)
+		rt.mu.Unlock()
+	}
+	_, err := s.Bridge.Call(context.Background(), protocol.EndpointChannelMessageSend.Op(), protocol.SayRequest{
+		Id:   channelID,
+		Text: text,
+	})
+	rt := w.farmRuntime()
+	rt.mu.Lock()
+	if err != nil {
+		rt.lastMsg = nfTr(s, "分享失败: ", "Share failed: ") + err.Error()
+	} else {
+		rt.lastMsg = nfTr(s, "已分享到频道 #"+channelID, "Shared to #"+channelID)
+	}
+	rt.mu.Unlock()
+	s.Bump()
+	return err
+}
+
+// LoadFarmRepoTemplates fetches issue templates for the active repo via repo.template.list.
+func (w *Workbench) LoadFarmRepoTemplates(s *shell.Shell, repoID string) error {
+	if s == nil || s.Bridge == nil {
+		return nil
+	}
+	if repoID == "" {
+		if b := s.Bridge.Board(); b != nil {
+			for _, iss := range b.Issues {
+				if iss.Repo != nil && *iss.Repo != "" {
+					repoID = *iss.Repo
+					break
+				}
+			}
+		}
+		if repoID == "" {
+			repoID = "core-gateway"
+		}
+	}
+	raw, err := s.Bridge.Call(context.Background(), protocol.EndpointRepoTemplateList.Op(), protocol.RepoTemplateListInput{Id: repoID})
+	rt := w.farmRuntime()
+	rt.mu.Lock()
+	if err != nil {
+		rt.lastMsg = nfTr(s, "模板读取失败: ", "Template fetch failed: ") + err.Error()
+	} else {
+		var templates []protocol.IssueTemplate
+		if len(raw.Payload) > 0 && json.Unmarshal(raw.Payload, &templates) == nil {
+			names := make([]string, 0, len(templates))
+			for _, t := range templates {
+				names = append(names, t.Title)
+			}
+			rt.repoTemplates = names
+		}
+		rt.lastMsg = fmt.Sprintf("%s (%d)", nfTr(s, "已同步仓库模板", "Synced templates"), len(rt.repoTemplates))
+	}
+	rt.mu.Unlock()
+	s.Bump()
+	return err
 }
 
 func compileFarmPostShader() *shader.Shader {
@@ -200,6 +328,10 @@ func (w *Workbench) renderFarmView(s *shell.Shell) {
 	tod := rt.world.TimeOfDay
 	rain := rt.world.RainEnabled
 	harvests := rt.world.TotalHarvests
+	shopOpen := rt.shopOpen
+	shopItems := append([]protocol.ShopItem(nil), rt.shopView.Items...)
+	tpls := append([]string(nil), rt.repoTemplates...)
+	lastMsg := rt.lastMsg
 	rt.mu.Unlock()
 
 	coins := int64(75)
@@ -264,7 +396,7 @@ func (w *Workbench) renderFarmView(s *shell.Shell) {
 									style.NoWrap(true),
 								)
 								farmHudDivider(hp)
-								farmHudButton(hp, nfTr(s, "小摊", "Shop"), "Tend First Plot", false, func() {
+								farmHudButton(hp, nfTr(s, "小摊", "Shop"), "Tend First Plot", shopOpen, func() {
 									rt.mu.Lock()
 									outcome, err := rt.world.InteractPlot(0)
 									if err != nil {
@@ -272,8 +404,14 @@ func (w *Workbench) renderFarmView(s *shell.Shell) {
 									} else if outcome != nil {
 										rt.lastMsg = fmt.Sprintf("1 号田已照料（累计收获 %d 次）", rt.world.TotalHarvests)
 									}
+									rt.shopOpen = !rt.shopOpen
+									openNow := rt.shopOpen
 									rt.mu.Unlock()
-									s.Bump()
+									if openNow {
+										_ = w.LoadFarmShop(s)
+									} else {
+										s.Bump()
+									}
 								})
 							})
 
@@ -346,8 +484,74 @@ func (w *Workbench) renderFarmView(s *shell.Shell) {
 							})
 						})
 
-					// Clean bottom edge matching farm-light.png (no permanent dark bottom bar)
-					myui.Box().Style(style.Height(1))
+					// Optional floating Stall / Shop panel (closed by default so resting farm.png matches 1:1)
+					if shopOpen {
+						myui.Column().
+							Label("farm-shop-overlay").
+							Style(
+								style.Width(340),
+								style.Padding(12),
+								style.Gap(8),
+								style.Radius(10),
+								style.Background(hp.surface),
+								style.BorderWidth(1),
+								style.BorderColor(hp.border),
+							).
+							Children(func() {
+								myui.Row().Style(style.Width(style.Percent(100)), style.Justify(style.SpaceBetween), style.Align(style.Center)).Children(func() {
+									myui.Text(nfTr(s, "江南小摊", "Courtyard Stall")).Style(
+										style.Font(components.DefaultTypography.Sans),
+										style.FontSize(13),
+										style.FontWeight(600),
+										style.TextColor(hp.ink),
+									)
+									farmHudButton(hp, nfTr(s, "刷新", "Refresh"), "farm-shop-refresh", false, func() {
+										_ = w.LoadFarmShop(s)
+									})
+								})
+								for _, item := range shopItems {
+									it := item
+									myui.Row().Style(style.Width(style.Percent(100)), style.Justify(style.SpaceBetween), style.Align(style.Center), style.Gap(8)).Children(func() {
+										myui.Column().Style(style.Grow(1), style.Gap(2)).Children(func() {
+											myui.Text(it.Title).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(12), style.FontWeight(500), style.TextColor(hp.ink))
+											myui.Text(fmt.Sprintf("%s · %d %s", it.Detail, it.Price, nfTr(s, "金币", "coins"))).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(11), style.TextColor(hp.muted))
+										})
+										if it.Owned {
+											myui.Text(nfTr(s, "已拥有", "Owned")).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(11), style.TextColor(hp.muted))
+										} else {
+											farmHudButton(hp, nfTr(s, "购买", "Buy"), "farm-shop-buy-"+it.Id, true, func() {
+												_ = w.BuyFarmShopItem(s, it.Id)
+											})
+										}
+									})
+								}
+								myui.Row().Style(style.Gap(6), style.Align(style.Center)).Children(func() {
+									farmHudButton(hp, nfTr(s, "分享到频道", "Share to Channel"), "farm-share-channel", false, func() {
+										_ = w.ShareFarmUpdateToChannel(s, "", "")
+									})
+									farmHudButton(hp, nfTr(s, "仓库模板", "Repo Templates"), "farm-repo-templates", false, func() {
+										_ = w.LoadFarmRepoTemplates(s, "")
+									})
+								})
+								if len(tpls) > 0 {
+									myui.Text(fmt.Sprintf("%s: %v", nfTr(s, "模板", "Templates"), tpls)).Style(
+										style.Font(components.DefaultTypography.Sans),
+										style.FontSize(11),
+										style.TextColor(hp.muted),
+									)
+								}
+								if lastMsg != "" {
+									myui.Text(lastMsg).Style(
+										style.Font(components.DefaultTypography.Sans),
+										style.FontSize(11),
+										style.TextColor(hp.muted),
+									)
+								}
+							})
+					} else {
+						// Clean bottom edge matching farm-light.png (no permanent dark bottom bar)
+						myui.Box().Style(style.Height(1))
+					}
 				})
 		})
 }

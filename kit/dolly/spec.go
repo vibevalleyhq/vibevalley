@@ -29,6 +29,15 @@ const (
 	EaseLinear         EaseKind = "linear"
 	EaseEaseInOutCubic EaseKind = "easeInOutCubic"
 	EaseEaseOutBack    EaseKind = "easeOutBack"
+	EaseInQuad         EaseKind = "inQuad"
+	EaseOutQuad        EaseKind = "outQuad"
+	EaseInOutQuad      EaseKind = "inOutQuad"
+	EaseInCubic        EaseKind = "inCubic"
+	EaseOutCubic       EaseKind = "outCubic"
+	EaseOutExpo        EaseKind = "outExpo"
+	EaseOutElastic     EaseKind = "outElastic"
+	EaseOutBounce      EaseKind = "outBounce"
+	EaseSmooth         EaseKind = "smooth"
 )
 
 // Keyframe is one declarative (t, value, ease) entry.
@@ -378,17 +387,53 @@ type DollyNode struct {
 	Fit         string        `json:"fit,omitempty"`
 }
 
+// DollyCamera controls the 2D scene camera viewport transform (pan, zoom, rotation).
+type DollyCamera struct {
+	X        *AnimNumber `json:"x,omitempty"`
+	Y        *AnimNumber `json:"y,omitempty"`
+	Zoom     *AnimNumber `json:"zoom,omitempty"`
+	Rotation *AnimNumber `json:"rotation,omitempty"`
+}
+
+// DollyAudioCue places an audio asset or synthesized cue on the timeline for video export mixdown.
+type DollyAudioCue struct {
+	ID       string  `json:"id,omitempty"`
+	Src      string  `json:"src,omitempty"`      // path to WAV/audio file or "synth:<uiSound>"
+	Start    float64 `json:"start,omitempty"`    // seconds
+	Duration float64 `json:"duration,omitempty"` // optional max duration in seconds
+	Gain     float64 `json:"gain,omitempty"`     // linear gain (0 defaults to 1.0)
+	Muted    bool    `json:"muted,omitempty"`
+}
+
+// DollyPostFX configures optional post-processing passes applied during RenderRGBA.
+type DollyPostFX struct {
+	BloomIntensity float64 `json:"bloomIntensity,omitempty"`
+	BloomThreshold float64 `json:"bloomThreshold,omitempty"`
+	BloomRadius    int     `json:"bloomRadius,omitempty"`
+	FilmGrain      float64 `json:"filmGrain,omitempty"`
+	Vignette       float64 `json:"vignette,omitempty"`
+}
+
 // DollySceneSpec is the root JSON specification of a Dolly 2D motion scene.
 type DollySceneSpec struct {
 	Version    *uint32         `json:"version,omitempty"`
 	Width      *float64        `json:"width,omitempty"`
 	Height     *float64        `json:"height,omitempty"`
+	FPS        *float64        `json:"fps,omitempty"`
 	Duration   *float64        `json:"duration,omitempty"`
 	Background string          `json:"background,omitempty"`
+	Camera     *DollyCamera    `json:"camera,omitempty"`
+	PostFX     *DollyPostFX    `json:"postFx,omitempty"`
+	Audio      []DollyAudioCue `json:"audio,omitempty"`
 	Gradients  []DollyGradient `json:"gradients,omitempty"`
 	Masks      []DollyMask     `json:"masks,omitempty"`
 	Tracks     []DollyTrack    `json:"tracks,omitempty"`
 	Root       DollyNode       `json:"root"`
+}
+
+// Diff computes structural patches between s and next for incremental re-rendering.
+func (s *DollySceneSpec) Diff(next *DollySceneSpec) []Patch {
+	return DiffDocuments(s, next)
 }
 
 // DetectUnsupported3DOrMetal detects forbidden 3D or Metal-only constructs in raw scene source.

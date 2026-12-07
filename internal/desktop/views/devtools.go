@@ -1,7 +1,11 @@
 package views
 
 import (
+	"context"
+	"encoding/base64"
 	"fmt"
+	"strings"
+	"sync"
 
 	"github.com/egoist/mygo/style"
 	myui "github.com/egoist/mygo/ui"
@@ -12,9 +16,60 @@ import (
 	"vibevalley.dev/vibevalley/kit/ui/components"
 )
 
+type devtoolsDiagState struct {
+	mu          sync.Mutex
+	targetID    *myui.Signal[string]
+	pathInput   *myui.Signal[string]
+	lastOutput  string
+	rpcDelayMS  uint32
+	sliceDelayM uint32
+}
+
+var (
+	devtoolsStateMu sync.Mutex
+	devtoolsStates  = map[*Workbench]*devtoolsDiagState{}
+)
+
+func getDevToolsDiagState(w *Workbench) *devtoolsDiagState {
+	devtoolsStateMu.Lock()
+	defer devtoolsStateMu.Unlock()
+	st, ok := devtoolsStates[w]
+	if !ok {
+		st = &devtoolsDiagState{
+			targetID:  myui.NewSignal(""),
+			pathInput: myui.NewSignal(""),
+		}
+		devtoolsStates[w] = st
+	}
+	return st
+}
+
+func devtoolsRunRPC(s *shell.Shell, st *devtoolsDiagState, op string, payload any) {
+	msg := op + ": ok"
+	if s != nil && s.Bridge != nil {
+		reply, err := s.Bridge.Call(context.Background(), op, payload)
+		if err != nil {
+			msg = op + ": " + err.Error()
+		} else if len(reply.Payload) > 0 {
+			snippet := string(reply.Payload)
+			if len(snippet) > 160 {
+				snippet = snippet[:160] + "..."
+			}
+			msg = fmt.Sprintf("%s (seq=%d): %s", op, reply.Seq, snippet)
+		}
+	}
+	st.mu.Lock()
+	st.lastOutput = msg
+	st.mu.Unlock()
+	if s != nil {
+		s.Bump()
+	}
+}
+
 func (w *Workbench) renderDevToolsView(s *shell.Shell) {
 	p := s.Env.Palette
 	c := nfColors(p)
+	dst := getDevToolsDiagState(w)
 
 	w.mu.RLock()
 	tab := w.DevToolsTab
@@ -57,6 +112,7 @@ func (w *Workbench) renderDevToolsView(s *shell.Shell) {
 						{ID: "cache", Label: "LayoutCache", Text: "LayoutCache"},
 						{ID: "vdp", Label: "VDP Gates", Text: "VDP Gates"},
 						{ID: "optimistic", Label: "Optimistic Queue", Text: nfTr(s, "乐观队列", "Optimistic Queue")},
+						{ID: "rpc", Label: "RPC Diagnostics", Text: nfTr(s, "RPC 诊断", "RPC Diagnostics")},
 					}, func(id string) {
 						w.mu.Lock()
 						w.DevToolsTab = id
@@ -141,6 +197,8 @@ func (w *Workbench) renderDevToolsView(s *shell.Shell) {
 										}
 									})
 								})
+							case "rpc":
+								renderDevToolsRPCDiagnostics(s, p, c, dst)
 							default:
 								board := s.Bridge.Board()
 								sessions := s.Bridge.Sessions()
@@ -190,4 +248,199 @@ func (w *Workbench) renderDevToolsView(s *shell.Shell) {
 						})
 				})
 		})
+}
+
+func renderDevToolsRPCDiagnostics(s *shell.Shell, p components.Palette, c nfPalette, dst *devtoolsDiagState) {
+	dst.mu.Lock()
+	lastOut := dst.lastOutput
+	rpcDelay := dst.rpcDelayMS
+	sliceDelay := dst.sliceDelayM
+	dst.mu.Unlock()
+
+	targetID := func(fallback string) string {
+		if v := strings.TrimSpace(dst.targetID.Get()); v != "" {
+			return v
+		}
+		return fallback
+	}
+	pathVal := func(fallback string) string {
+		if v := strings.TrimSpace(dst.pathInput.Get()); v != "" {
+			return v
+		}
+		return fallback
+	}
+
+	settingsCard(c, func() {
+		myui.Column().Style(style.Padding(16), style.Gap(10)).Children(func() {
+			settingsSectionTitle(c, "服务端诊断、轨迹导出与故障注入", "直连嵌入式/远程 Server RPC，覆盖全部壳层与诊断接口")
+			myui.Row().Style(style.Width(style.Percent(100)), style.Gap(8)).Children(func() {
+				idInp := components.TextField(dst.targetID, nfTr(s, "目标 ID（工单/会话/频道/附件）", "Target ID (issue/session/channel/attachment)"), p)
+				idInp.Style(style.Grow(1), style.MinWidth(0), style.Height(30), style.Font(components.DefaultTypography.Mono), style.FontSize(12))
+				pInp := components.TextField(dst.pathInput, nfTr(s, "本地文件路径或备注", "Local file path or text"), p)
+				pInp.Style(style.Grow(1), style.MinWidth(0), style.Height(30), style.Font(components.DefaultTypography.Mono), style.FontSize(12))
+			})
+
+			// 1. Debug & Trajectory RPCs
+			myui.Row().Style(style.Width(style.Percent(100)), style.Wrap(true), style.Gap(6)).Children(func() {
+				components.ActionButton("Debug Snapshot", components.ButtonPrimary, p).OnClick(func() {
+					devtoolsRunRPC(s, dst, protocol.EndpointDebugSnapshot.Op(), nil)
+				})
+				components.ActionButton("Export Bundle", components.ButtonSecondary, p).OnClick(func() {
+					devtoolsRunRPC(s, dst, protocol.EndpointDebugBundleExport.Op(), nil)
+				})
+				components.ActionButton("Toggle Delay Override", components.ButtonSecondary, p).OnClick(func() {
+					nextDelay := uint32(150)
+					if rpcDelay > 0 {
+						nextDelay = 0
+					}
+					dst.mu.Lock()
+					dst.rpcDelayMS = nextDelay
+					dst.sliceDelayM = nextDelay
+					dst.mu.Unlock()
+					devtoolsRunRPC(s, dst, protocol.EndpointDebugOverrideSet.Op(), protocol.DebugOverrideConfig{
+						RpcDelayMs:   nextDelay,
+						SliceDelayMs: sliceDelay,
+					})
+				})
+				components.ActionButton("List Trajectories", components.ButtonSecondary, p).OnClick(func() {
+					devtoolsRunRPC(s, dst, protocol.EndpointDebugTrajectoryList.Op(), nil)
+				})
+				components.ActionButton("Get Trajectory", components.ButtonSecondary, p).OnClick(func() {
+					devtoolsRunRPC(s, dst, protocol.EndpointDebugTrajectoryGet.Op(), protocol.DebugTrajectoryGetRequest{
+						Id: targetID("sess-1"),
+					})
+				})
+				components.ActionButton("Export Trajectory", components.ButtonSecondary, p).OnClick(func() {
+					devtoolsRunRPC(s, dst, protocol.EndpointDebugTrajectoryExport.Op(), protocol.DebugTrajectoryExportRequest{
+						Id: targetID("sess-1"),
+					})
+				})
+			})
+
+			components.Divider(p)
+
+			// 2. Agent, Session, Channel & Settings Probes
+			myui.Row().Style(style.Width(style.Percent(100)), style.Wrap(true), style.Gap(6)).Children(func() {
+				components.ActionButton("Validate Agents", components.ButtonSecondary, p).OnClick(func() {
+					devtoolsRunRPC(s, dst, protocol.EndpointAgentValidate.Op(), protocol.AgentValidateRequest{Agents: []protocol.Agent{}})
+				})
+				components.ActionButton("Stop Session", components.ButtonSecondary, p).OnClick(func() {
+					devtoolsRunRPC(s, dst, protocol.EndpointSessionStop.Op(), protocol.SessionStopInput{Id: targetID("sess-1")})
+				})
+				components.ActionButton("List Channel Messages", components.ButtonSecondary, p).OnClick(func() {
+					limit := int64(20)
+					devtoolsRunRPC(s, dst, protocol.EndpointChannelMessageList.Op(), protocol.ChannelMessageListInput{
+						Id:    targetID("general"),
+						Limit: &limit,
+					})
+				})
+				components.ActionButton("Sync Locale Setting", components.ButtonSecondary, p).OnClick(func() {
+					loc := s.Locale
+					devtoolsRunRPC(s, dst, protocol.EndpointSettingUpdate.Op(), protocol.SettingsUpdate{Locale: &loc})
+				})
+			})
+
+			components.Divider(p)
+
+			// 3. Issue Lifecycle Probes
+			myui.Row().Style(style.Width(style.Percent(100)), style.Wrap(true), style.Gap(6)).Children(func() {
+				components.ActionButton("Create Issue", components.ButtonSecondary, p).OnClick(func() {
+					devtoolsRunRPC(s, dst, protocol.EndpointIssueCreate.Op(), protocol.IssueRequest{
+						Title: pathVal("Diagnostic probe issue"),
+					})
+				})
+				components.ActionButton("Comment Issue", components.ButtonSecondary, p).OnClick(func() {
+					devtoolsRunRPC(s, dst, protocol.EndpointIssueCommentCreate.Op(), protocol.IssueCommentCreateInput{
+						Id:   targetID("iss-1"),
+						Text: pathVal("Diagnostic note"),
+					})
+				})
+				components.ActionButton("Refine Issue", components.ButtonSecondary, p).OnClick(func() {
+					txt := pathVal("Refine scope")
+					devtoolsRunRPC(s, dst, protocol.EndpointIssueRefine.Op(), protocol.IssueRefineInput{
+						Id:   targetID("iss-1"),
+						Text: &txt,
+					})
+				})
+				components.ActionButton("Review Issue", components.ButtonSecondary, p).OnClick(func() {
+					txt := pathVal("LGTM")
+					devtoolsRunRPC(s, dst, protocol.EndpointIssueReview.Op(), protocol.IssueReviewInput{
+						Id:   targetID("iss-1"),
+						Pass: true,
+						Text: &txt,
+					})
+				})
+				components.ActionButton("Move Issue Status", components.ButtonSecondary, p).OnClick(func() {
+					devtoolsRunRPC(s, dst, protocol.EndpointIssueStatusUpdate.Op(), protocol.IssueStatusUpdateInput{
+						Id:     targetID("iss-1"),
+						Status: protocol.IssueStatusInProgress,
+					})
+				})
+			})
+
+			components.Divider(p)
+
+			// 4. Attachment & Media Input Diagnostics (including 3 native file endpoints)
+			myui.Row().Style(style.Width(style.Percent(100)), style.Wrap(true), style.Gap(6)).Children(func() {
+				components.ActionButton("Upload Attachment", components.ButtonSecondary, p).OnClick(func() {
+					devtoolsRunRPC(s, dst, protocol.EndpointAttachmentCreate.Op(), protocol.AttachmentUpload{
+						Name: "diag.txt",
+						Type: "text/plain",
+						Data: base64.StdEncoding.EncodeToString([]byte("vibevalley-diag")),
+					})
+				})
+				components.ActionButton("Import Attachment Path", components.ButtonSecondary, p).OnClick(func() {
+					devtoolsRunRPC(s, dst, protocol.EndpointAttachmentImportPath.Op(), protocol.AttachmentImportPathInput{
+						Path: pathVal("/tmp/diag.txt"),
+					})
+				})
+				components.ActionButton("Read Attachment File", components.ButtonSecondary, p).OnClick(func() {
+					devtoolsRunRPC(s, dst, "attachment.file", protocol.AttachmentFileInput{
+						Id: targetID("att-1"),
+					})
+				})
+				components.ActionButton("Create Media Input", components.ButtonSecondary, p).OnClick(func() {
+					devtoolsRunRPC(s, dst, protocol.EndpointMediaInputCreate.Op(), protocol.MediaInputRequest{
+						Kind: protocol.MediaInputKindAudio,
+						Name: "diag.wav",
+						Mime: "audio/wav",
+						Size: 1024,
+					})
+				})
+				components.ActionButton("Upload Media Input", components.ButtonSecondary, p).OnClick(func() {
+					devtoolsRunRPC(s, dst, "media.input.uploadFile", protocol.MediaInputUploadFileInput{
+						Id:   targetID("mi-1"),
+						Path: pathVal("/tmp/diag.wav"),
+					})
+				})
+				components.ActionButton("Read Media Input File", components.ButtonSecondary, p).OnClick(func() {
+					devtoolsRunRPC(s, dst, "media.input.file", protocol.MediaInputFileInput{
+						Id: targetID("mi-1"),
+					})
+				})
+				components.ActionButton("Delete Media Input", components.ButtonDanger, p).OnClick(func() {
+					devtoolsRunRPC(s, dst, protocol.EndpointMediaInputDelete.Op(), protocol.MediaJobRequest{
+						Id: targetID("mi-1"),
+					})
+				})
+			})
+
+			if lastOut != "" {
+				myui.Box().Style(
+					style.Width(style.Percent(100)),
+					style.Padding(10),
+					style.Radius(6),
+					style.Background(p.CodeBg),
+					style.BorderWidth(1),
+					style.BorderColor(p.Line),
+				).Children(func() {
+					myui.Text(lastOut).Style(
+						style.Font(components.DefaultTypography.Mono),
+						style.FontSize(11.5),
+						style.TextColor(p.CodeInk),
+					)
+				})
+			}
+		})
+	})
 }

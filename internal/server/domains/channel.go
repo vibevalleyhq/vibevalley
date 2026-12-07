@@ -295,6 +295,9 @@ func (c *ChannelService) Send(ctx context.Context, req protocol.SayRequest) (pro
 	if err != nil {
 		return protocol.ChatMessage{}, protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
 	}
+	if err := c.store.SQL.Channel.TouchChannelInTx(ctx, tx, req.Id, num); err != nil {
+		return protocol.ChatMessage{}, protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
+	}
 	if sender == localUserParticipant {
 		_ = c.store.SQL.Channel.SetReadCursorInTx(ctx, tx, localUserParticipant, req.Id, num, now)
 	}
@@ -453,27 +456,35 @@ func (c *ChannelService) ReactionSet(ctx context.Context, req protocol.ReactionS
 		who = req.From.String()
 	}
 	found := false
-	for i := range msg.Reactions {
-		if msg.Reactions[i].Emoji == req.Emoji {
+	nextReactions := make([]protocol.Reaction, 0, len(msg.Reactions))
+	for _, r := range msg.Reactions {
+		if r.Emoji == req.Emoji {
 			found = true
 			if req.On {
-				if !containsString(msg.Reactions[i].By, who) {
-					msg.Reactions[i].By = append(msg.Reactions[i].By, who)
+				if !containsString(r.By, who) {
+					r.By = append(r.By, who)
 				}
+				nextReactions = append(nextReactions, r)
 			} else {
-				filtered := make([]string, 0, len(msg.Reactions[i].By))
-				for _, u := range msg.Reactions[i].By {
+				filtered := make([]string, 0, len(r.By))
+				for _, u := range r.By {
 					if u != who {
 						filtered = append(filtered, u)
 					}
 				}
-				msg.Reactions[i].By = filtered
+				if len(filtered) > 0 {
+					r.By = filtered
+					nextReactions = append(nextReactions, r)
+				}
 			}
+		} else {
+			nextReactions = append(nextReactions, r)
 		}
 	}
 	if !found && req.On {
-		msg.Reactions = append(msg.Reactions, protocol.Reaction{Emoji: req.Emoji, By: []string{who}})
+		nextReactions = append(nextReactions, protocol.Reaction{Emoji: req.Emoji, By: []string{who}})
 	}
+	msg.Reactions = nextReactions
 	raw, _ := json.Marshal(msg.Reactions)
 	s := string(raw)
 	tx, err := c.store.SQL.BeginTx(ctx)
