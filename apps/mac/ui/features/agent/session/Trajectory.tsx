@@ -29,6 +29,7 @@ import {
   stepTextOf,
   summaryText,
 } from "./trajectory/model";
+import { StepInspector } from "./trajectory/StepInspector";
 import { copyTextOfStep, toVvTrajectorySteps } from "./trajectory/trajectoryAdapter";
 import { WaterfallView } from "./trajectory/WaterfallView";
 import { WorkLog } from "./WorkLog";
@@ -78,7 +79,8 @@ export function Trajectory(props: {
   const pageActive = useActive();
   const query = signal("");
   const stepFilter = signal<StepFilter>("all");
-  const showTimeline = signal(false);
+  const showTimeline = signal(true);
+  const inspectorOpen = signal(false);
   const open = signal<ReadonlySet<number>>(new Set());
   /** Explicit user expand/collapse overrides per group key (`true` = collapsed, `false` = expanded). */
   const groupOverrides = signal<ReadonlyMap<string, boolean>>(new Map());
@@ -172,9 +174,9 @@ export function Trajectory(props: {
   });
 
   const rowBySeq = createMemo(() => {
-    const map = new Map<number, RowSpec>();
+    const map = new Map<number, { readonly row: RowSpec; readonly groupLabel: string }>();
     for (const g of groups()) {
-      for (const r of g.rows) map.set(r.step.seq, r);
+      for (const r of g.rows) map.set(r.step.seq, { row: r, groupLabel: g.label });
     }
     return map;
   });
@@ -191,13 +193,23 @@ export function Trajectory(props: {
     return collapsed;
   });
 
+  const visibleEntries = createMemo(() => {
+    const closed = collapsedRuns();
+    const filtered = hasActiveFilter();
+    const out: { readonly row: RowSpec; readonly groupLabel: string }[] = [];
+    for (const g of groups()) {
+      if (!filtered && closed.has(g.key)) continue;
+      for (const r of g.rows) out.push({ row: r, groupLabel: g.label });
+    }
+    return out;
+  });
+
   const visibleSeqs = createMemo(() => groups().flatMap((g) => g.rows.map((r) => r.step.seq)));
   const allExpanded = createMemo(() => {
-    const seqs = visibleSeqs();
-    if (seqs.length === 0) return false;
+    const gs = groups();
+    if (gs.length === 0) return false;
     const closed = collapsedRuns();
-    const opened = open();
-    return groups().every((g) => hasActiveFilter() || !closed.has(g.key)) && seqs.every((seq) => opened.has(seq));
+    return gs.every((g) => hasActiveFilter() || !closed.has(g.key));
   });
 
   const toggleAll = () => {
@@ -211,13 +223,17 @@ export function Trajectory(props: {
     const next = new Map<string, boolean>();
     for (const g of groups()) next.set(g.key, false);
     groupOverrides.set(next);
-    open.set(new Set(visibleSeqs()));
   };
 
   const setGroupCollapsed = (key: string, collapsed: boolean) => {
     const next = new Map(groupOverrides());
     next.set(key, collapsed);
     groupOverrides.set(next);
+  };
+
+  const selectStep = (seq: number) => {
+    marked.set(seq);
+    inspectorOpen.set(true);
   };
 
   const toggle = (seq: number) => {
@@ -233,10 +249,38 @@ export function Trajectory(props: {
       targetGroup = groups().find((g) => g.rows.some((r) => r.step.seq === seq));
     }
     if (targetGroup) setGroupCollapsed(targetGroup.key, false);
-    const o = open();
-    if (!o.has(seq)) open.set(new Set([...o, seq]));
     marked.set(seq);
+    inspectorOpen.set(true);
   };
+
+  const stepSelection = (delta: 1 | -1): boolean => {
+    const entries = visibleEntries();
+    if (entries.length === 0) return false;
+    const cur = marked();
+    const idx = cur !== undefined ? entries.findIndex((e) => e.row.step.seq === cur) : -1;
+    const nextIdx = idx < 0 ? (delta > 0 ? 0 : entries.length - 1) : Math.max(0, Math.min(entries.length - 1, idx + delta));
+    const next = entries[nextIdx];
+    if (next === undefined) return false;
+    marked.set(next.row.step.seq);
+    inspectorOpen.set(true);
+    return true;
+  };
+
+  const selectedInspectorEntry = createMemo(() => {
+    if (!inspectorOpen()) return undefined;
+    const seq = marked();
+    if (seq === undefined) return undefined;
+    const found = rowBySeq().get(seq);
+    if (!found) return undefined;
+    const entries = visibleEntries();
+    const idx = entries.findIndex((e) => e.row.step.seq === seq);
+    return {
+      row: found.row,
+      groupLabel: found.groupLabel,
+      hasPrev: idx > 0,
+      hasNext: idx >= 0 && idx + 1 < entries.length,
+    };
+  });
 
   const errorSeqs = createMemo(() =>
     shown()
@@ -275,6 +319,15 @@ export function Trajectory(props: {
     keymap.bind({
       e: () => (pageActive() ? stepError(1) : false),
       "shift+e": () => (pageActive() ? stepError(-1) : false),
+      j: () => (pageActive() ? stepSelection(1) : false),
+      k: () => (pageActive() ? stepSelection(-1) : false),
+      down: () => (pageActive() && inspectorOpen() ? stepSelection(1) : false),
+      up: () => (pageActive() && inspectorOpen() ? stepSelection(-1) : false),
+      escape: () => {
+        if (!pageActive() || !inspectorOpen()) return false;
+        inspectorOpen.set(false);
+        return true;
+      },
     }),
   );
 
@@ -284,9 +337,9 @@ export function Trajectory(props: {
   };
 
   const copyStepDetail = (seq: number) => {
-    const row = rowBySeq().get(seq);
-    if (!row) return;
-    copy(copyTextOfStep(row));
+    const entry = rowBySeq().get(seq);
+    if (!entry) return;
+    copy(copyTextOfStep(entry.row));
   };
 
   const submitMarkWrong = () => {
@@ -410,47 +463,70 @@ export function Trajectory(props: {
           </View>
         }
       >
-        <If
-          when={nativeTrajectory()}
-          else={
-            <WorkLog
-              steps={shown()}
-              trajectory={activeProj()}
-              now={props.now}
-              {...(props.asked !== undefined ? { asked: props.asked } : {})}
-              {...(props.working !== undefined ? { working: props.working } : {})}
-              class="min-h-0 flex-1"
-            />
-          }
-        >
-          {(NativeTrajectory) => {
-            const payload = createMemo(() =>
-              toVvTrajectorySteps(groups(), {
-                openSeqs: open(),
-                collapsedGroups: collapsedRuns(),
-                selectedSeq: marked(),
-                hasActiveFilter: hasActiveFilter(),
-              }),
-            );
-            return (
-              <View class="min-h-0 flex-1">
-                <NativeTrajectoryHost
-                  component={NativeTrajectory()}
-                  steps={payload().steps}
-                  totalDurationMs={payload().totalDurationMs}
-                  onSelectStep={(ev) => marked.set(ev.seq)}
-                  onToggleExpand={(ev) => toggle(ev.seq)}
-                  onToggleGroup={(ev) => toggleRun(ev.groupId)}
-                  onCopyDetail={(ev) => copyStepDetail(ev.seq)}
-                  onMarkWrong={(ev) => {
-                    markWrongSeq.set(ev.seq);
-                    markWrongWant.set("");
-                  }}
-                />
-              </View>
-            );
-          }}
-        </If>
+        <View class="min-h-0 flex-1 flex-row gap-2">
+          <If
+            when={nativeTrajectory()}
+            else={
+              <WorkLog
+                steps={shown()}
+                trajectory={activeProj()}
+                now={props.now}
+                {...(props.asked !== undefined ? { asked: props.asked } : {})}
+                {...(props.working !== undefined ? { working: props.working } : {})}
+                class="min-h-0 min-w-0 flex-1"
+              />
+            }
+          >
+            {(NativeTrajectory) => {
+              const payload = createMemo(() =>
+                toVvTrajectorySteps(groups(), {
+                  openSeqs: open(),
+                  collapsedGroups: collapsedRuns(),
+                  selectedSeq: marked(),
+                  hasActiveFilter: hasActiveFilter(),
+                }),
+              );
+              return (
+                <View class="min-h-0 min-w-0 flex-1">
+                  <NativeTrajectoryHost
+                    component={NativeTrajectory()}
+                    steps={payload().steps}
+                    totalDurationMs={payload().totalDurationMs}
+                    onSelectStep={(ev) => selectStep(ev.seq)}
+                    onToggleExpand={(ev) => toggle(ev.seq)}
+                    onToggleGroup={(ev) => toggleRun(ev.groupId)}
+                    onCopyDetail={(ev) => copyStepDetail(ev.seq)}
+                    onMarkWrong={(ev) => {
+                      markWrongSeq.set(ev.seq);
+                      markWrongWant.set("");
+                    }}
+                  />
+                </View>
+              );
+            }}
+          </If>
+          <If when={selectedInspectorEntry()}>
+            {(entry) => (
+              <StepInspector
+                row={entry().row}
+                groupLabel={entry().groupLabel}
+                hasPrev={entry().hasPrev}
+                hasNext={entry().hasNext}
+                onPrev={() => stepSelection(-1)}
+                onNext={() => stepSelection(1)}
+                onClose={() => inspectorOpen.set(false)}
+                onMarkWrong={
+                  props.onMarkWrong
+                    ? (seq) => {
+                        markWrongSeq.set(seq);
+                        markWrongWant.set("");
+                      }
+                    : undefined
+                }
+              />
+            )}
+          </If>
+        </View>
       </If>
       <View class="shrink-0 flex-row items-center justify-between gap-2 border-t border-line pt-2">
         <View class="min-w-0 flex-1 flex-row items-center gap-2">

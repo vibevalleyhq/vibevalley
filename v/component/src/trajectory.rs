@@ -653,14 +653,10 @@ pub fn VvTrajectory(props: VvTrajectoryProps, cx: Scope<VvTrajectoryEvent>) -> i
                             .cursor_pointer()
                             .hover(|s| s.bg(AdaptiveUi::HOVER))
                             .on_press(move |_: &PressEvent| {
-                                if is_expandable {
-                                    cx.emit(VvTrajectoryEvent::ToggleExpand(step_event_row.clone()));
-                                } else {
-                                    cx.emit(VvTrajectoryEvent::SelectStep(step_event_row.clone()));
-                                }
+                                cx.emit(VvTrajectoryEvent::SelectStep(step_event_row.clone()));
                             });
 
-                        if is_error {
+                        if is_error || selected {
                             row = row.child(
                                 view()
                                     .absolute()
@@ -668,7 +664,7 @@ pub fn VvTrajectory(props: VvTrajectoryProps, cx: Scope<VvTrajectoryEvent>) -> i
                                     .top(px(0.0))
                                     .bottom(px(0.0))
                                     .w(px(2.0))
-                                    .bg(AdaptiveUi::BERRY),
+                                    .bg(if is_error { AdaptiveUi::BERRY } else { AdaptiveUi::ACCENT }),
                             );
                         }
 

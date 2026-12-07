@@ -3051,3 +3051,131 @@ test("ChatPane floating middle-right Task HUD surfaces bound issues, todos, suba
   expect(app.count("id:chat-stop")).toBe(1);
   expect(app.count("id:chat-send")).toBe(0);
 });
+
+test("Trajectory renders 3-mode Swimlane Minimap by default and opens right-hand StepInspector on bar pick with prev/next navigation", async () => {
+  const start = 1_700_000_000_000;
+  const userStep = { seq: 1, revision: 1, time: start, run: "r1", type: "user/message" as const, text: "Fix off-by-one in ports.py" };
+  const editStep = {
+    seq: 2,
+    revision: 1,
+    time: start + 200,
+    run: "r1",
+    type: "tool/call" as const,
+    tool: "Edit",
+    action: "edit_file" as const,
+    text: "",
+    input: '{"file_path":"ports.py","old_string":"range(lo, hi)","new_string":"range(lo, hi + 1)"}',
+    output: "Updated ports.py successfully",
+    ok: true,
+  };
+  const replyStep = { seq: 3, revision: 1, time: start + 600, run: "r1", type: "assistant/message" as const, text: "Fixed range(lo, hi + 1)." };
+
+  const host = workspaceHost(
+    { view: "workspace-chat", tabId: 95, sessionId: "sess-traj-p3", runtime: "claude", repo: "vibevalley", cwd: "/work/vibevalley" },
+    {
+      "runtime.list": [],
+      "session.event.list": {
+        events: [userStep, editStep, replyStep],
+        hasMore: false,
+        trajectory: {
+          shown: [userStep, editStep, replyStep],
+          runs: [
+            {
+              run: "r1",
+              asked: userStep,
+              steps: [editStep, replyStep],
+              summary: { runs: 1, steps: 3, modelMs: 400, toolMs: 14, input: 1000, cacheRead: 200, output: 150 },
+            },
+          ],
+          waterfall: {
+            runs: [{ start, end: start + 800, share: 1 }],
+            spans: [
+              { lane: "asked", start, end: start + 100, seq: 1 },
+              { lane: "tool", start: start + 200, end: start + 214, seq: 2 },
+              { lane: "model", start: start + 214, end: start + 800, seq: 3 },
+            ],
+          },
+          summary: { runs: 1, steps: 3, modelMs: 400, toolMs: 14, input: 1000, cacheRead: 200, output: 150 },
+          stepDurations: [
+            { seq: 1, durationMs: 100 },
+            { seq: 2, durationMs: 14 },
+            { seq: 3, durationMs: 586 },
+          ],
+          stepMeta: [
+            { seq: 1, durationMs: 100, collapsedSummary: "Fix off-by-one in ports.py" },
+            {
+              seq: 2,
+              durationMs: 14,
+              readableInput: '{\n  "file_path": "ports.py"\n}',
+              toolName: "edit",
+              argSummary: "ports.py",
+              resultSummary: "+1 -1",
+            },
+            { seq: 3, durationMs: 586, collapsedSummary: "Fixed range(lo, hi + 1)." },
+          ],
+          telemetry: {
+            input: 1000,
+            cacheRead: 200,
+            output: 150,
+            reasoning: 0,
+            contextUsed: 1200,
+            contextWindow: 100000,
+            contextPct: 1,
+            cacheHitPct: 20,
+            errorCount: 0,
+            retryCount: 0,
+            costMicros: 0,
+          },
+        },
+      },
+    },
+  );
+
+  const app = await open("../ShellApp.story.tsx", {
+    width: 1120,
+    height: 760,
+    colorScheme: "light",
+    platform: "macos",
+    host: host.options,
+    clock: { time: start + 1_000 },
+  });
+  await host.pump(app);
+
+  await app.press("id:chat-view-tab-trajectory");
+  await host.pump(app);
+
+  // Swimlane Minimap is visible by default with all 3 scale switchers.
+  expect(app.count("id:waterfall")).toBe(1);
+  expect(app.count("id:waterfall-scale-duration")).toBe(1);
+  expect(app.count("id:waterfall-scale-turns")).toBe(1);
+  expect(app.count("id:waterfall-scale-calls")).toBe(1);
+  expect(app.count("id:trajectory-inspector")).toBe(0);
+
+  // Switch scale modes (Duration -> Turns -> Calls) and pick a tool bar to open the right-hand Inspector.
+  await app.press("id:waterfall-scale-calls");
+  await host.pump(app);
+  await app.press("id:waterfall-bar-2");
+  await host.pump(app);
+  expect(app.count("id:trajectory-inspector")).toBe(1);
+  expect(app.texts()).toContain("edit");
+  expect(app.texts()).toContain("+1 -1");
+
+  // Switch Inspector tabs (Summary -> Payload -> Result).
+  await app.press("id:trajectory-inspector-tab-payload");
+  await host.pump(app);
+  expect(app.texts().some((txt) => txt.includes("ports.py"))).toBe(true);
+  await app.press("id:trajectory-inspector-tab-result");
+  await host.pump(app);
+  expect(app.texts()).toContain("Updated ports.py successfully");
+
+  // Step forward & backward via Inspector navigation buttons, then close cleanly.
+  await app.press("id:trajectory-inspector-next");
+  await host.pump(app);
+  expect(app.texts()).toContain("Fixed range(lo, hi + 1).");
+  await app.press("id:trajectory-inspector-prev");
+  await host.pump(app);
+  expect(app.texts()).toContain("Updated ports.py successfully");
+  await app.press("id:trajectory-inspector-close");
+  await host.pump(app);
+  expect(app.count("id:trajectory-inspector")).toBe(0);
+});

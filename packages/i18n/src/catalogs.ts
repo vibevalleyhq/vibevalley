@@ -3874,6 +3874,21 @@ export const catalogs = {
         markWrongSaved: "已记入评测样例",
         toolsCount: "{n} 工具",
         kind: { asked: "提问", reply: "回复", thought: "思考", tool: "工具", error: "出错", status: "状态", turn: "轮次" },
+        scale: { duration: "耗时", turns: "轮次", calls: "步序" },
+        inspector: {
+          summary: "摘要",
+          payload: "入参",
+          result: "结果",
+          status: "状态",
+          timing: "耗时",
+          tool: "工具",
+          tokens: "用量",
+          step: "第 {seq} 步",
+          close: "收起详情",
+          empty: "无内容",
+          prev: "上一步",
+          next: "下一步",
+        },
       },
       hub: {
         more: "更多操作",
@@ -8865,6 +8880,21 @@ export const catalogs = {
         markWrongSaved: "Saved to eval cases",
         toolsCount: "{n, plural, one {# tool} other {# tools}}",
         kind: { asked: "Prompt", reply: "Reply", thought: "Thought", tool: "Tool", error: "Error", status: "Status", turn: "Round" },
+        scale: { duration: "Duration", turns: "Turns", calls: "Calls" },
+        inspector: {
+          summary: "Summary",
+          payload: "Payload",
+          result: "Result",
+          status: "Status",
+          timing: "Timing",
+          tool: "Tool",
+          tokens: "Tokens",
+          step: "Step {seq}",
+          close: "Close inspector",
+          empty: "No content",
+          prev: "Previous step",
+          next: "Next step",
+        },
       },
       hub: {
         more: "More actions",
@@ -13861,6 +13891,18 @@ export interface Messages {
   "web.session.trajectory.hired": { readonly ago: string | number };
   "web.session.trajectory.hiredAndLeft": { readonly hired: string | number; readonly left: string | number };
   "web.session.trajectory.input": undefined;
+  "web.session.trajectory.inspector.close": undefined;
+  "web.session.trajectory.inspector.empty": undefined;
+  "web.session.trajectory.inspector.next": undefined;
+  "web.session.trajectory.inspector.payload": undefined;
+  "web.session.trajectory.inspector.prev": undefined;
+  "web.session.trajectory.inspector.result": undefined;
+  "web.session.trajectory.inspector.status": undefined;
+  "web.session.trajectory.inspector.step": { readonly seq: string | number };
+  "web.session.trajectory.inspector.summary": undefined;
+  "web.session.trajectory.inspector.timing": undefined;
+  "web.session.trajectory.inspector.tokens": undefined;
+  "web.session.trajectory.inspector.tool": undefined;
   "web.session.trajectory.jumpError": undefined;
   "web.session.trajectory.kind.asked": undefined;
   "web.session.trajectory.kind.error": undefined;
@@ -13887,6 +13929,9 @@ export interface Messages {
   "web.session.trajectory.recentHint": { readonly n: number };
   "web.session.trajectory.run": { readonly n: string | number };
   "web.session.trajectory.runs": { readonly n: number };
+  "web.session.trajectory.scale.calls": undefined;
+  "web.session.trajectory.scale.duration": undefined;
+  "web.session.trajectory.scale.turns": undefined;
   "web.session.trajectory.search": undefined;
   "web.session.trajectory.searchHint": undefined;
   "web.session.trajectory.steps": { readonly n: number };
