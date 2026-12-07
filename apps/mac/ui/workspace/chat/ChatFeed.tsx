@@ -110,7 +110,7 @@ function CompactedMarker(props: { step: Extract<SessionEvent, { type: "context/c
   );
 }
 
-/** Unified hover/focus action bar for user and assistant messages: timestamp, copy, retry, edit. */
+/** Unified footer action bar below user and assistant messages: persistent icon copy + hover-revealed secondary actions. */
 function MessageActionBar(props: {
   readonly step: SessionEvent;
   readonly editable: boolean;
@@ -120,44 +120,45 @@ function MessageActionBar(props: {
 }) {
   const timeLabel = computed(() => formatMessageTime(props.step.time));
   return (
-    <View
-      testID={`chat-msg-actions-${props.step.seq}`}
-      class="pointer-events-none absolute -top-3 right-2 z-10 flex-row items-center gap-0.5 rounded-md border border-line bg-elevated px-1 py-0.5 opacity-0 shadow-raise group-hover:pointer-events-auto group-hover:opacity-100 group-focus-within:pointer-events-auto group-focus-within:opacity-100"
-    >
-      <If when={timeLabel().length > 0}>
-        <Text class="px-1 text-2xs text-faint tabular-nums">{timeLabel()}</Text>
-      </If>
-      <CopyTextButton testID={`chat-msg-copy-${props.step.seq}`} text={props.step.text} label={t("web.shell.chat.copyMarkdown")} />
-      <If when={props.onForward !== undefined && props.step.text.trim().length > 0}>
-        <ShellIconButton
-          compact
-          testID={`chat-msg-forward-${props.step.seq}`}
-          icon="chat"
-          size={11}
-          label={t("web.channel.sendTo", { label: "#general" })}
-          onPress={() => props.onForward?.(props.step)}
-        />
-      </If>
-      <If when={props.onRetry !== undefined}>
-        <ShellIconButton
-          compact
-          testID={`chat-msg-retry-${props.step.seq}`}
-          icon="retry"
-          size={11}
-          label={t("web.shell.chat.retryMessage")}
-          onPress={() => props.onRetry?.(props.step)}
-        />
-      </If>
-      <If when={props.editable && props.onEdit !== undefined}>
-        <ShellIconButton
-          compact
-          testID={`chat-msg-edit-${props.step.seq}`}
-          icon="edit"
-          size={11}
-          label={t("web.shell.chat.editMessage")}
-          onPress={() => props.onEdit?.(props.step)}
-        />
-      </If>
+    <View testID={`chat-msg-actions-${props.step.seq}`} class="flex-row items-center gap-0.5 pl-0.5">
+      <View class="opacity-65 hover:opacity-100 group-hover:opacity-100 group-focus-within:opacity-100">
+        <CopyTextButton testID={`chat-msg-copy-${props.step.seq}`} text={props.step.text} label={t("web.shell.chat.copyMarkdown")} />
+      </View>
+      <View class="pointer-events-none flex-row items-center gap-0.5 opacity-0 group-hover:pointer-events-auto group-hover:opacity-100 group-focus-within:pointer-events-auto group-focus-within:opacity-100">
+        <If when={props.onForward !== undefined && props.step.text.trim().length > 0}>
+          <ShellIconButton
+            compact
+            testID={`chat-msg-forward-${props.step.seq}`}
+            icon="chat"
+            size={11}
+            label={t("web.channel.sendTo", { label: "#general" })}
+            onPress={() => props.onForward?.(props.step)}
+          />
+        </If>
+        <If when={props.onRetry !== undefined}>
+          <ShellIconButton
+            compact
+            testID={`chat-msg-retry-${props.step.seq}`}
+            icon="retry"
+            size={11}
+            label={t("web.shell.chat.retryMessage")}
+            onPress={() => props.onRetry?.(props.step)}
+          />
+        </If>
+        <If when={props.editable && props.onEdit !== undefined}>
+          <ShellIconButton
+            compact
+            testID={`chat-msg-edit-${props.step.seq}`}
+            icon="edit"
+            size={11}
+            label={t("web.shell.chat.editMessage")}
+            onPress={() => props.onEdit?.(props.step)}
+          />
+        </If>
+        <If when={timeLabel().length > 0}>
+          <Text class="px-1 text-2xs text-faint tabular-nums">{timeLabel()}</Text>
+        </If>
+      </View>
     </View>
   );
 }
@@ -549,20 +550,22 @@ export function ChatFeed(props: {
                   <View testID={`chat-step-${single().step.seq}`} class="gap-1.5">
                     <If when={variant(single().step, "type", "user/message")}>
                       {(step) => (
-                        <View
-                          class="group relative gap-1 rounded-lg border border-line bg-side px-3 py-2"
-                          style={props.steeredSeqs.has(step().seq) ? { borderColor: mix("water", 0.35), backgroundColor: mix("water", 0.08) } : undefined}
-                        >
-                          <If when={props.steeredSeqs.has(step().seq)}>
-                            <View class="flex-row items-center gap-1.5">
-                              <View class="rounded-sm px-1.5 py-px" style={{ backgroundColor: mix("water", 0.14) }}>
-                                <Text class="text-2xs font-medium text-water">{t("web.shell.chat.steerTag")}</Text>
+                        <View class="group items-start gap-1">
+                          <View
+                            class="max-w-[86%] self-start gap-1 rounded-xl border border-line bg-side px-3 py-2"
+                            style={props.steeredSeqs.has(step().seq) ? { borderColor: mix("water", 0.35), backgroundColor: mix("water", 0.08) } : undefined}
+                          >
+                            <If when={props.steeredSeqs.has(step().seq)}>
+                              <View class="flex-row items-center gap-1.5">
+                                <View class="rounded-sm px-1.5 py-px" style={{ backgroundColor: mix("water", 0.14) }}>
+                                  <Text class="text-2xs font-medium text-water">{t("web.shell.chat.steerTag")}</Text>
+                                </View>
                               </View>
-                            </View>
-                          </If>
-                          <UserMessageParts text={step().text} cwd={props.cwd} />
-                          <Text class="text-sm text-ink select-text">{step().text}</Text>
-                          <If when={step().attachments}>{(ids) => <AttachmentThumbs ids={ids()} />}</If>
+                            </If>
+                            <UserMessageParts text={step().text} cwd={props.cwd} />
+                            <Text class="text-sm text-ink select-text">{step().text}</Text>
+                            <If when={step().attachments}>{(ids) => <AttachmentThumbs ids={ids()} />}</If>
+                          </View>
                           <MessageActionBar
                             step={step()}
                             editable={step().seq > 0}

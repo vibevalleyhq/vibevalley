@@ -7,6 +7,7 @@ import { Button } from "../../../../design/Button";
 import { useCopy } from "../../../../design/copy";
 import { Dialog } from "../../../../design/Dialog";
 import { Field, Select, TextArea, TextInput } from "../../../../design/Field";
+import { IconButton } from "../../../../design/IconButton";
 import { toast } from "../../../../design/toasts";
 import { createAct } from "../../../../infra/act";
 import { useWorkAgents } from "../../../../infra/agents";
@@ -167,7 +168,7 @@ export function RerunDialog(props: {
 
 export function CodeModeDialog(props: { open: boolean; sessionId: string; onClose: () => void }) {
   const client = useQueryClient();
-  const { copy } = useCopy({ toast: true });
+  const { copied, copy } = useCopy({ toast: true });
   const script = signal("");
   const result = signal<SessionRunCodeResult | undefined>(undefined);
   const running = createAct((msg) => toast(msg));
@@ -232,9 +233,13 @@ export function CodeModeDialog(props: { open: boolean; sessionId: string; onClos
                       sleeps: res().replayedSleeps,
                     })}
                   </Text>
-                  <Button size="compact" tone="quiet" icon="copy" testID="run-codemode-copy" onPress={() => copy(res().outputJson)}>
-                    {t("web.base.rich.copy")}
-                  </Button>
+                  <IconButton
+                    testid="run-codemode-copy"
+                    icon={copied() ? "check" : "copy"}
+                    size={14}
+                    label={copied() ? t("web.base.rich.copied") : t("web.base.rich.copy")}
+                    onClick={() => copy(res().outputJson)}
+                  />
                 </View>
               </View>
               <Scroll class="max-h-56">

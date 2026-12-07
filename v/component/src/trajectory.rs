@@ -789,12 +789,12 @@ pub fn VvTrajectory(props: VvTrajectoryProps, cx: Scope<VvTrajectoryEvent>) -> i
                                 view()
                                     .test_id(&copy_test_id)
                                     .role(AccessibilityRole::Button)
-                                    .flex_row()
+                                    .label(copy_label)
+                                    .w(px(22.0))
+                                    .h(px(20.0))
                                     .items_center()
-                                    .gap(px(4.0))
+                                    .justify_center()
                                     .rounded_sm()
-                                    .px(px(6.0))
-                                    .py(px(2.0))
                                     .border_1()
                                     .border_color(AdaptiveUi::LINE)
                                     .bg(AdaptiveUi::PAGE)
@@ -803,8 +803,7 @@ pub fn VvTrajectory(props: VvTrajectoryProps, cx: Scope<VvTrajectoryEvent>) -> i
                                     .on_press(move |_: &PressEvent| {
                                         cx.emit(VvTrajectoryEvent::CopyDetail(step_event_copy.clone()));
                                     })
-                                    .child(vv_icon().name("copy").size(10.5).tone("muted"))
-                                    .child(text(copy_label).text_size(px(10.5)).text_color(AdaptiveUi::MUTED)),
+                                    .child(vv_icon().name("copy").size(11.0).tone("muted")),
                             );
 
                             let mut detail_panel = view()

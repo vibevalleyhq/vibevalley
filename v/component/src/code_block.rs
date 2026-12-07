@@ -16,6 +16,7 @@ use crate::strings::{ComponentString, tr};
 use nsh_core::prelude::*;
 
 use crate::highlight::{HighlightedCode, IncrementalCodeHighlighter, cached_highlight_code_arc, highlight_code_arc, run_offloaded};
+use crate::icon::vv_icon;
 use crate::theme::{AdaptiveUi, CODE_FONT_MONO, UiPalette, shiki_rgba_to_hsla};
 
 /// Default line threshold above which `VvCodeBlock` starts collapsed (matches `CodeBlock.tsx`).
@@ -264,9 +265,11 @@ pub fn VvCodeBlock(props: VvCodeBlockProps, cx: Scope<VvCodeBlockEvent>) -> impl
                 tr(ComponentString::Copy)
             })
         })
+        .w(px(22.0))
+        .h(px(20.0))
+        .items_center()
+        .justify_center()
         .rounded_sm()
-        .px(px(6.0))
-        .py(px(2.0))
         .cursor_pointer()
         .hover(|s| s.bg(AdaptiveUi::HOVER))
         .active(|s| s.opacity(0.75))
@@ -285,18 +288,10 @@ pub fn VvCodeBlock(props: VvCodeBlockProps, cx: Scope<VvCodeBlockEvent>) -> impl
             }));
         })
         .child(
-            text(move || {
-                SharedString::from(if copied.get() {
-                    tr(ComponentString::Copied)
-                } else {
-                    tr(ComponentString::Copy)
-                })
-            })
-            .text_size(px(11.0))
-            .text_color(move || {
-                let p = UiPalette::for_mode(dark());
-                if copied.get() { p.ok_ink } else { p.muted }
-            }),
+            vv_icon()
+                .name(move || SharedString::from(if copied.get() { "check" } else { "copy" }))
+                .size(12.0)
+                .tone(move || SharedString::from(if copied.get() { "ok-ink" } else { "muted" })),
         );
 
     let header = view()

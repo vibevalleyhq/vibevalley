@@ -394,12 +394,9 @@ function WorkLogCopyButton(props: { testID: string; copied: boolean; onCopy: () 
       accessibilityLabel={props.copied ? t("web.base.rich.copied") : t("web.base.rich.copy")}
       tooltip={<Bubble text={props.copied ? t("web.base.rich.copied") : t("web.base.rich.copy")} />}
       onPress={props.onCopy}
-      class="flex-row items-center gap-1 rounded-sm px-1.5 py-0.5 focus-visible:outline-2 focus-visible:outline-focus hover:bg-hover"
+      class="size-6 items-center justify-center rounded-sm hover:bg-hover focus-visible:outline-2 focus-visible:outline-focus"
     >
       <Icon name={props.copied ? "check" : "copy"} size={12} tone={props.copied ? "leaf" : "muted"} />
-      <Text class={`text-2xs ${props.copied ? "font-medium text-ok-ink" : "text-muted"}`}>
-        {props.copied ? t("web.base.rich.copied") : t("web.base.rich.copy")}
-      </Text>
     </View>
   );
 }
