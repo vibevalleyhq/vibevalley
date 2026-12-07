@@ -68,7 +68,7 @@ func TestNotesWorkbenchCRDTAndSuggestionsAndUndo(t *testing.T) {
 	if sugStatus != "accepted" {
 		t.Fatalf("expected suggestion status accepted, got %q", sugStatus)
 	}
-	if !strings.Contains(b1AfterAccept, "non-interleaving") {
+	if !strings.Contains(b1AfterAccept, "社保公积金与补充医保说明") {
 		t.Fatalf("expected accepted suggestion text in CRDT block b1, got %q", b1AfterAccept)
 	}
 
@@ -87,10 +87,10 @@ func TestNotesWorkbenchCRDTAndSuggestionsAndUndo(t *testing.T) {
 	if undoCount == 0 {
 		t.Fatalf("expected undoOrigin to revert at least 1 op")
 	}
-	if !strings.Contains(b0AfterUndo, "VibeValley Native Notes Workbench") {
+	if !strings.Contains(b0AfterUndo, "研发与人事协同总纲") {
 		t.Fatalf("human block b0 should remain intact after agent undo, got %q", b0AfterUndo)
 	}
-	if strings.Contains(b1AfterUndo, "non-interleaving") {
+	if strings.Contains(b1AfterUndo, "社保公积金与补充医保说明") {
 		t.Fatalf("agent suggestion origin should be reverted from b1, got %q", b1AfterUndo)
 	}
 

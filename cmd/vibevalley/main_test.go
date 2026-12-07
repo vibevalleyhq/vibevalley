@@ -59,6 +59,13 @@ func TestCLIRoutingHelpAndVersion(t *testing.T) {
 	if shouldRouteToCLI([]string{"--desktop", "--vdp-port=0"}) {
 		t.Fatalf("expected desktop flags to launch desktop workbench, not CLI")
 	}
+	opts, err := parseDesktopFlags(nil)
+	if err != nil {
+		t.Fatalf("parseDesktopFlags(nil) failed: %v", err)
+	}
+	if opts.Dark {
+		t.Fatalf("expected --dark to default to false (Papertrails Warm Light)")
+	}
 }
 
 func TestBootDesktopAppWithGatewayInProcAndVDP(t *testing.T) {

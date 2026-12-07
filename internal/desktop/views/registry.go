@@ -5,6 +5,7 @@ package views
 
 import (
 	"fmt"
+	"math"
 	"sync"
 
 	"github.com/egoist/mygo/style"
@@ -83,13 +84,19 @@ type Workbench struct {
 
 	// Board & Issues
 	BoardFilter     *myui.Signal[string]
-	BoardMode       string // "kanban" | "schedule"
+	BoardMode       string // "kanban" | "list" | "schedule" | "calendar"
+	BoardScope      string // "all" | "active" | "backlog" | "closed"
+	BoardRepoFilter string
+	BoardFilterOpen bool
+	BoardShowClosed bool
 	SelectedIssueID protocol.IssueId
 	Drag            BoardDragState
 
 	// Sessions, Trajectory & Code Review
 	SelectedSessionID string
 	SessionTab        string // "trajectory" | "terminal" | "files" | "diff"
+	SessionScope      string // "all" | "active"
+	SessionSearch     *myui.Signal[string]
 	TerminalState     *surfaces.TerminalSurfaceState
 	TermSnapshot      surfaces.TerminalSnapshot
 	ViewerState       *surfaces.ViewerSurfaceState
@@ -102,6 +109,9 @@ type Workbench struct {
 
 	// Channels & Orchestrator
 	SelectedChannelID string
+	ChannelSearch     *myui.Signal[string]
+	ChannelFilter     string // "all" | "channel" | "direct"
+	ChannelTab        string // "chat" | "issues" | "crons"
 	ChannelDraft      *myui.Signal[string]
 	LocalMessages     map[string][]LocalChatMessage
 	NextLocalMsgSeq   int64
@@ -139,7 +149,10 @@ func NewWorkbench() *Workbench {
 	w := &Workbench{
 		BoardFilter:      myui.NewSignal(""),
 		BoardMode:        "kanban",
+		BoardScope:       "all",
 		SessionTab:       "trajectory",
+		SessionScope:     "all",
+		SessionSearch:    myui.NewSignal(""),
 		TerminalState:    surfaces.NewTerminalSurfaceState(),
 		TermSnapshot:     defaultTerminalSnapshot(),
 		ViewerState:      surfaces.NewViewerSurfaceState(surfaces.ViewerDiff),
@@ -149,6 +162,9 @@ func NewWorkbench() *Workbench {
 		WorkspaceFiles:   defaultWorkspaceTree(),
 		SelectedFileID:   myui.NewSignal("internal/desktop/shell/shell.go"),
 		SplitMode:        "terminal",
+		ChannelSearch:    myui.NewSignal(""),
+		ChannelFilter:    "all",
+		ChannelTab:       "chat",
 		ChannelDraft:     myui.NewSignal(""),
 		LocalMessages:    make(map[string][]LocalChatMessage),
 		InboxFilter:      "all",
@@ -240,7 +256,7 @@ func (w *Workbench) dispatchNotes(s *shell.Shell) {
 		fn(w, s)
 		return
 	}
-	renderPlaceholderRoute(s, "Notes & Base", "notes", "Loading collaborative notes workspace...")
+	renderPlaceholderRoute(s, s.L("笔记与块文档", "Notes & Base"), "notes", s.L("正在加载协作笔记工作区...", "Loading collaborative notes workspace..."))
 }
 
 func (w *Workbench) dispatchMedia(s *shell.Shell) {
@@ -255,7 +271,7 @@ func (w *Workbench) dispatchMedia(s *shell.Shell) {
 		fn(w, s)
 		return
 	}
-	renderPlaceholderRoute(s, "Media Library", "media", "Loading media library...")
+	renderPlaceholderRoute(s, s.L("媒体库", "Media Library"), "media", s.L("正在加载媒体库...", "Loading media library..."))
 }
 
 // RenderSplitPane renders the right-hand split pane (GPU Terminal or File/Diff Viewer).
@@ -270,50 +286,41 @@ func (w *Workbench) RenderSplitPane(s *shell.Shell) {
 
 	myui.Column().
 		Label("workbench-split-pane").
-		Style(style.Grow(1), style.Height(style.Percent(100)), style.Gap(8), style.Padding(8)).
+		Style(style.Grow(1), style.Height(style.Percent(100)), style.Background(p.Page)).
 		Children(func() {
-			myui.Row().Style(style.Gap(6), style.Align(style.Center), style.Justify(style.SpaceBetween)).Children(func() {
-				myui.Row().Style(style.Gap(6), style.Align(style.Center)).Children(func() {
-					termVar := components.ButtonSecondary
-					viewVar := components.ButtonSecondary
-					if mode == "terminal" {
-						termVar = components.ButtonPrimary
-					} else {
-						viewVar = components.ButtonPrimary
-					}
-					components.ActionButton("Terminal", termVar, p).OnClick(func() {
-						w.mu.Lock()
-						w.SplitMode = "terminal"
-						w.mu.Unlock()
-						s.Bump()
-					})
-					components.ActionButton("Viewer", viewVar, p).OnClick(func() {
-						w.mu.Lock()
-						w.SplitMode = "viewer"
-						w.mu.Unlock()
-						s.Bump()
-					})
-				})
-				components.IconButton("close", "Close Split Pane", false, p).OnClick(func() {
+			components.Toolbar(p, func() {
+				segmentedTabs([]labeledSegment{
+					{ID: "terminal", Display: s.L("终端", "Terminal"), TestLabel: "Terminal", Icon: "terminal"},
+					{ID: "viewer", Display: s.L("代码查看", "Viewer"), TestLabel: "Viewer", Icon: "diff"},
+				}, mode, false, func(next string) {
+					w.mu.Lock()
+					w.SplitMode = next
+					w.mu.Unlock()
+					s.Bump()
+				}, p)
+			}, func() {
+				components.IconButton("close", s.L("关闭分屏", "Close Split Pane"), false, p).OnClick(func() {
 					s.SplitPaneOpen = false
 					s.Bump()
 				})
 			})
 
-			if mode == "terminal" {
-				surfaces.TerminalSurface(p, w.TerminalState, &workbenchTermBackend{w: w, s: s})
-			} else {
-				surfaces.ViewerSurface(p, w.ViewerState, surfaces.ViewerSurfaceOptions{
-					FilePath:    filePath,
-					Language:    "go",
-					Content:     content,
-					OldContent:  oldContent,
-					DiffLines:   widgets.ComputeLineDiff(oldContent, content),
-					LayoutCache: s.Env.LayoutCache,
-					Highlight:   widgets.ShikiHighlight,
-					Width:       460,
-				})
-			}
+			myui.Column().Style(style.Grow(1), style.MinHeight(0), style.Padding(10)).Children(func() {
+				if mode == "terminal" {
+					surfaces.TerminalSurface(p, w.TerminalState, &workbenchTermBackend{w: w, s: s})
+				} else {
+					surfaces.ViewerSurface(p, w.ViewerState, surfaces.ViewerSurfaceOptions{
+						FilePath:    filePath,
+						Language:    "go",
+						Content:     content,
+						OldContent:  oldContent,
+						DiffLines:   widgets.ComputeLineDiff(oldContent, content),
+						LayoutCache: s.Env.LayoutCache,
+						Highlight:   widgets.ShikiHighlight,
+						Width:       396,
+					})
+				}
+			})
 		})
 }
 
@@ -321,7 +328,7 @@ func renderPlaceholderRoute(s *shell.Shell, title, icon, subtitle string) {
 	p := s.Env.Palette
 	myui.Column().
 		Label("placeholder-"+icon).
-		Style(style.Grow(1), style.Align(style.Center), style.Justify(style.Center), style.Gap(8)).
+		Style(style.Grow(1), style.Align(style.Center), style.Justify(style.Center), style.Gap(8), style.Background(p.Page)).
 		Children(func() {
 			components.Icon(icon, 24, p.Muted)
 			myui.Text(title).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(16), style.FontWeight(600), style.TextColor(p.Ink))
@@ -329,37 +336,257 @@ func renderPlaceholderRoute(s *shell.Shell, title, icon, subtitle string) {
 		})
 }
 
+// viewHeader renders a single Papertrails 52px toolbar shared across auxiliary workbench routes.
 func viewHeader(p components.Palette, icon, title, subtitle string, right func()) {
-	myui.Row().
-		Style(
-			style.Height(46),
-			style.PaddingX(16),
-			style.Align(style.Center),
-			style.Justify(style.SpaceBetween),
-			style.Background(p.Side),
-			style.BorderWidth(1),
-			style.BorderColor(p.Line),
-		).
-		Children(func() {
-			myui.Row().Style(style.Gap(10), style.Align(style.Center)).Children(func() {
-				components.Icon(icon, 16, p.Accent)
-				myui.Text(title).Style(
-					style.Font(components.DefaultTypography.Sans),
-					style.FontSize(14),
-					style.FontWeight(600),
-					style.TextColor(p.Ink),
-					style.NoWrap(true),
-				)
-				if subtitle != "" {
-					components.PillBadge(subtitle, p)
-				}
-			})
-			if right != nil {
-				myui.Row().Style(style.Gap(8), style.Align(style.Center)).Children(right)
-			}
-		})
+	components.Toolbar(p, func() {
+		if icon != "" {
+			components.Icon(icon, 15, p.Muted)
+		}
+		myui.Text(title).Style(
+			style.Font(components.DefaultTypography.Sans),
+			style.FontSize(14),
+			style.FontWeight(600),
+			style.TextColor(p.Ink),
+			style.NoWrap(true),
+		)
+		if subtitle != "" {
+			components.PillBadge(subtitle, p)
+		}
+	}, right)
 }
 
 func formatCount(n int) string {
 	return fmt.Sprintf("%d", n)
+}
+
+// labeledSegment pairs a localized visible label with a stable accessibility/test label
+// so Papertrails Chinese UI and automated English label lookups both resolve cleanly.
+type labeledSegment struct {
+	ID        string
+	Display   string
+	TestLabel string
+	Icon      string
+	Count     int
+}
+
+func segmentedTabs(options []labeledSegment, activeID string, block bool, onChange func(id string), p components.Palette) myui.Element {
+	trackBg := p.Track
+	if trackBg.A == 0 {
+		trackBg = p.Side
+	}
+	outerAttrs := []style.Attr{
+		style.Height(30),
+		style.Padding(2),
+		style.Gap(2),
+		style.Align(style.Center),
+		style.Radius(components.DefaultRadii.LG),
+		style.Background(trackBg),
+		style.BorderWidth(1),
+		style.BorderColor(p.ShellBorder.Alpha(0.85)),
+	}
+	if block {
+		outerAttrs = append(outerAttrs, style.Width(style.Percent(100)))
+	} else {
+		outerAttrs = append(outerAttrs, style.NoShrink(true))
+	}
+	return myui.Row().Style(outerAttrs...).Children(func() {
+		for _, opt := range options {
+			o := opt
+			active := o.ID == activeID
+			itemAttrs := []style.Attr{
+				style.Direction(style.Horizontal),
+				style.Height(24),
+				style.PaddingX(10),
+				style.Gap(4),
+				style.Align(style.Center),
+				style.Justify(style.Center),
+				style.Radius(components.DefaultRadii.MD),
+				style.Cursor(style.CursorPointer),
+			}
+			if block {
+				itemAttrs = append(itemAttrs, style.Grow(1), style.MinWidth(0))
+			} else {
+				itemAttrs = append(itemAttrs, style.NoShrink(true))
+			}
+			fg := p.Muted
+			weight := style.Weight(500)
+			if active {
+				fg = p.Ink
+				weight = style.Weight(600)
+				itemAttrs = append(itemAttrs,
+					style.Background(p.Elevated),
+					style.BorderWidth(1),
+					style.BorderColor(p.ShellBorder),
+					style.Shadow(style.BoxShadow{X: 0, Y: 1, Blur: 2, Color: p.Raise}),
+				)
+			} else {
+				itemAttrs = append(itemAttrs,
+					style.Background(style.Transparent),
+					style.Hover(style.Background(p.Hover)),
+				)
+			}
+			a11yLabel := o.TestLabel
+			if a11yLabel == "" {
+				a11yLabel = o.Display
+			}
+			btn := myui.ButtonBase().Label(a11yLabel).Style(itemAttrs...)
+			if onChange != nil {
+				id := o.ID
+				btn.OnClick(func() { onChange(id) })
+			}
+			btn.Children(func() {
+				if o.Icon != "" {
+					components.Icon(o.Icon, 12.5, fg)
+				}
+				myui.Text(o.Display).Style(
+					style.Font(components.DefaultTypography.Sans),
+					style.FontSize(components.DefaultTypography.SizeXS.Size),
+					style.FontWeight(weight),
+					style.TextColor(fg),
+					style.NoWrap(true),
+				)
+				if o.Count > 0 {
+					myui.Text(fmt.Sprintf("%d", o.Count)).Style(
+						style.Font(components.DefaultTypography.Sans),
+						style.FontSize(10.5),
+						style.FontWeight(500),
+						style.TextColor(p.Faint),
+						style.NoWrap(true),
+					)
+				}
+			})
+		}
+	})
+}
+
+// statusMark paints VibeValley's Linear-inspired circular status ring/pie glyph
+// matching apps/mac/ui/features/issue/views/Marks.tsx 1:1.
+func statusMark(status protocol.IssueStatus, size float32, p components.Palette) myui.Element {
+	if size <= 0 {
+		size = 14
+	}
+	return myui.Box().Style(
+		style.Width(size),
+		style.Height(size),
+		style.NoShrink(true),
+	).Draw(func(pt *myui.Painter, r myui.Rect) {
+		cx := r.X + r.W*0.5
+		cy := r.Y + r.H*0.5
+		rad := min(r.W, r.H)*0.5 - 1.2
+		switch status {
+		case protocol.IssueStatusBacklog:
+			// Dashed circle (8 warm muted arcs).
+			const segs = 8
+			for i := range segs {
+				a0 := float64(i)*2*math.Pi/segs - math.Pi/2
+				a1 := a0 + (2*math.Pi/segs)*0.55
+				var arc myui.Path
+				arc.MoveTo(cx+rad*float32(math.Cos(a0)), cy+rad*float32(math.Sin(a0)))
+				arc.LineTo(cx+rad*float32(math.Cos((a0+a1)*0.5)), cy+rad*float32(math.Sin((a0+a1)*0.5)))
+				arc.LineTo(cx+rad*float32(math.Cos(a1)), cy+rad*float32(math.Sin(a1)))
+				pt.StrokePath(&arc, 1.4, p.Muted)
+			}
+		case protocol.IssueStatusTodo:
+			var ring myui.Path
+			ring.Circle(cx, cy, rad)
+			pt.StrokePath(&ring, 1.5, p.Muted)
+		case protocol.IssueStatusInProgress:
+			var ring myui.Path
+			ring.Circle(cx, cy, rad)
+			pt.StrokePath(&ring, 1.5, p.Water)
+			fillPieWedge(pt, cx, cy, rad-2.1, 0.5, p.Water)
+		case protocol.IssueStatusInReview:
+			var ring myui.Path
+			ring.Circle(cx, cy, rad)
+			pt.StrokePath(&ring, 1.5, p.Wheat)
+			fillPieWedge(pt, cx, cy, rad-2.1, 0.75, p.Wheat)
+		case protocol.IssueStatusDone:
+			var disc myui.Path
+			disc.Circle(cx, cy, rad+0.4)
+			pt.FillPath(&disc, p.Leaf)
+			u := rad * 0.48
+			var check myui.Path
+			check.MoveTo(cx-u, cy)
+			check.LineTo(cx-u*0.25, cy+u*0.72)
+			check.LineTo(cx+u, cy-u*0.62)
+			pt.StrokePath(&check, 1.5, p.Page)
+		default:
+			var disc myui.Path
+			disc.Circle(cx, cy, rad+0.4)
+			pt.FillPath(&disc, p.Muted)
+			u := rad * 0.42
+			var x1 myui.Path
+			x1.MoveTo(cx-u, cy-u)
+			x1.LineTo(cx+u, cy+u)
+			pt.StrokePath(&x1, 1.4, p.Page)
+			var x2 myui.Path
+			x2.MoveTo(cx+u, cy-u)
+			x2.LineTo(cx-u, cy+u)
+			pt.StrokePath(&x2, 1.4, p.Page)
+		}
+	})
+}
+
+func fillPieWedge(pt *myui.Painter, cx, cy, radius float32, frac float64, col style.Color) {
+	if radius <= 0 || frac <= 0 {
+		return
+	}
+	steps := max(10, int(frac*28))
+	var wedge myui.Path
+	wedge.MoveTo(cx, cy)
+	start := -math.Pi / 2
+	sweep := frac * 2 * math.Pi
+	for i := 0; i <= steps; i++ {
+		ang := start + sweep*float64(i)/float64(steps)
+		wedge.LineTo(cx+radius*float32(math.Cos(ang)), cy+radius*float32(math.Sin(ang)))
+	}
+	wedge.Close()
+	pt.FillPath(&wedge, col)
+}
+
+func softChip(text string, bg, border, fg style.Color, iconName string, iconColor style.Color) myui.Element {
+	attrs := []style.Attr{
+		style.NoShrink(true),
+		style.Align(style.Center),
+		style.Gap(3),
+		style.Radius(components.DefaultRadii.SM),
+		style.Background(bg),
+		style.PaddingX(6),
+		style.PaddingY(2),
+	}
+	if border.A > 0 {
+		attrs = append(attrs, style.BorderWidth(1), style.BorderColor(border))
+	}
+	return myui.Row().Style(attrs...).Children(func() {
+		if iconName != "" {
+			components.Icon(iconName, 10.5, iconColor)
+		}
+		myui.Text(text).Style(
+			style.Font(components.DefaultTypography.Sans),
+			style.FontSize(10.5),
+			style.FontWeight(500),
+			style.TextColor(fg),
+			style.NoWrap(true),
+		)
+	})
+}
+
+func countPill(n int, p components.Palette) myui.Element {
+	return myui.Box().Style(
+		style.NoShrink(true),
+		style.Radius(999),
+		style.Background(p.Hover),
+		style.PaddingX(6),
+		style.PaddingY(1),
+		style.Align(style.Center),
+		style.Justify(style.Center),
+	).Children(func() {
+		myui.Text(fmt.Sprintf("%d", n)).Style(
+			style.Font(components.DefaultTypography.Sans),
+			style.FontSize(10.5),
+			style.FontWeight(500),
+			style.TextColor(p.Muted),
+			style.NoWrap(true),
+		)
+	})
 }

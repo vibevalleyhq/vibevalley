@@ -187,7 +187,7 @@ func parseDesktopFlags(args []string) (DesktopOptions, error) {
 	fs.StringVar(&opts.RemoteURL, "remote-url", "", "Connect to a remote VibeValley HTTP/SSE server")
 	fs.StringVar(&opts.RemoteToken, "remote-token", "", "Bearer token for remote server authentication")
 	fs.StringVar(&opts.InitialRoute, "route", "/board", "Initial workbench route")
-	fs.BoolVar(&opts.Dark, "dark", true, "Start in dark theme")
+	fs.BoolVar(&opts.Dark, "dark", false, "Start in dark theme")
 	fs.BoolVar(&opts.FakeMode, "fake", false, "Use offline fake runtime for the embedded server")
 	fs.StringVar(&serverPortStr, "port", "", "Override embedded loopback server port (0 for ephemeral)")
 	fs.StringVar(&vdpPortStr, "vdp-port", "", "Enable loopback VDP debug gate on this port (0 for ephemeral)")

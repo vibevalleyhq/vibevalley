@@ -188,7 +188,7 @@ func DrawIcon(p *myui.Painter, name string, r myui.Rect, color style.Color) bool
 	offsetX := r.X + (r.W-IconViewBox*scale)*0.5
 	offsetY := r.Y + (r.H-IconViewBox*scale)*0.5
 
-	xf := myui.Translation(offsetX, offsetY).Then(myui.Scaling(scale, scale))
+	xf := myui.Scaling(scale, scale).Then(myui.Translation(offsetX, offsetY))
 	p.Transform(xf, func() {
 		for _, sh := range compiled.Shapes {
 			c := color

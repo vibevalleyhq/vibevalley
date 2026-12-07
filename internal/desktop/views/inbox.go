@@ -170,15 +170,25 @@ func (w *Workbench) renderInboxView(s *shell.Shell) {
 		filter = "all"
 	}
 
+	unreadCount := 0
+	mentionCount := 0
 	visible := make([]protocol.InboxItem, 0, len(inbox.Items))
 	for _, item := range inbox.Items {
 		if archived[item.Id] {
 			continue
 		}
-		if filter == "unread" && isInboxItemRead(w, item.Id) {
+		read := isInboxItemRead(w, item.Id)
+		if !read {
+			unreadCount++
+		}
+		isMention := item.Kind == protocol.InboxKindMention || item.Target.Kind == protocol.InboxTargetKindChat
+		if isMention {
+			mentionCount++
+		}
+		if filter == "unread" && read {
 			continue
 		}
-		if filter == "mentions" && item.Kind != protocol.InboxKindMention && item.Target.Kind != protocol.InboxTargetKindChat {
+		if filter == "mentions" && !isMention {
 			continue
 		}
 		visible = append(visible, item)
@@ -188,56 +198,149 @@ func (w *Workbench) renderInboxView(s *shell.Shell) {
 		Label("inbox-view").
 		Style(style.Grow(1), style.Height(style.Percent(100)), style.Background(p.Page)).
 		Children(func() {
-			viewHeader(p, "inbox", "Inbox", fmt.Sprintf("%d items", len(visible)), func() {
-				for _, tab := range []struct {
-					ID    string
-					Label string
-				}{
-					{"all", "All"},
-					{"unread", "Unread"},
-					{"mentions", "Mentions"},
-				} {
-					tabID := tab.ID
-					variant := components.ButtonSecondary
-					if filter == tabID {
-						variant = components.ButtonPrimary
-					}
-					components.ActionButton(tab.Label, variant, p).OnClick(func() {
-						w.mu.Lock()
-						w.InboxFilter = tabID
-						w.mu.Unlock()
-						s.Bump()
+			// Single clean 52px Papertrails toolbar matching dashboard/inbox baseline.
+			components.Toolbar(p, func() {
+				myui.Text(s.L("收件箱", "Inbox")).Style(
+					style.Font(components.DefaultTypography.Sans),
+					style.FontSize(14),
+					style.FontWeight(600),
+					style.TextColor(p.Ink),
+					style.NoWrap(true),
+				)
+				countPill(len(visible), p)
+				myui.Box().Style(style.Width(4))
+				segmentedTabs([]labeledSegment{
+					{ID: "all", Display: s.L("全部", "All"), TestLabel: "All"},
+					{ID: "unread", Display: s.L("未读", "Unread"), TestLabel: "Unread", Count: unreadCount},
+					{ID: "mentions", Display: s.L("提及", "Mentions"), TestLabel: "Mentions", Count: mentionCount},
+				}, filter, false, func(next string) {
+					w.mu.Lock()
+					w.InboxFilter = next
+					w.mu.Unlock()
+					s.Bump()
+				}, p)
+			}, func() {
+				myui.ButtonBase().
+					Label("Mark All Read").
+					Style(
+						style.Direction(style.Horizontal),
+						style.Height(30),
+						style.PaddingX(10),
+						style.Gap(5),
+						style.NoShrink(true),
+						style.Align(style.Center),
+						style.Justify(style.Center),
+						style.Radius(components.DefaultRadii.MD),
+						style.Background(p.Elevated),
+						style.BorderWidth(1),
+						style.BorderColor(p.ShellBorder),
+						style.Hover(style.Background(p.Hover)),
+						style.Cursor(style.CursorPointer),
+					).
+					OnClick(func() { w.MarkAllInboxRead(s) }).
+					Children(func() {
+						components.Icon("check", 13, p.Muted)
+						myui.Text(s.L("全部已读", "Mark All Read")).Style(
+							style.Font(components.DefaultTypography.Sans),
+							style.FontSize(12.5),
+							style.FontWeight(500),
+							style.TextColor(p.Ink),
+							style.NoWrap(true),
+						)
 					})
-				}
-				components.ActionButton("Mark All Read", components.ButtonSecondary, p).OnClick(func() {
-					w.MarkAllInboxRead(s)
-				})
-				components.ActionButton("Archive All", components.ButtonGhost, p).OnClick(func() {
-					w.ArchiveAllInbox(s)
-				})
+
+				myui.ButtonBase().
+					Label("Archive All").
+					Style(
+						style.Direction(style.Horizontal),
+						style.Height(30),
+						style.PaddingX(10),
+						style.Gap(5),
+						style.NoShrink(true),
+						style.Align(style.Center),
+						style.Justify(style.Center),
+						style.Radius(components.DefaultRadii.MD),
+						style.Background(style.Transparent),
+						style.Hover(style.Background(p.Hover)),
+						style.Cursor(style.CursorPointer),
+					).
+					OnClick(func() { w.ArchiveAllInbox(s) }).
+					Children(func() {
+						components.Icon("archive", 13, p.Muted)
+						myui.Text(s.L("全部归档", "Archive All")).Style(
+							style.Font(components.DefaultTypography.Sans),
+							style.FontSize(12.5),
+							style.FontWeight(500),
+							style.TextColor(p.Muted),
+							style.NoWrap(true),
+						)
+					})
 			})
 
-			w.renderVoiceCallStatusBar(s, p, inbox)
-
-			myui.Box().Style(style.Grow(1), style.Width(style.Percent(100)), style.MinHeight(0), style.Padding(16)).Children(func() {
+			myui.Box().Style(style.Grow(1), style.Width(style.Percent(100)), style.MinHeight(0)).Children(func() {
 				components.ScrollContainer(p, func() {
-					myui.Column().Label("inbox-items-list").Style(style.Gap(8), style.Width(style.Percent(100))).Children(func() {
-						if len(visible) == 0 {
+					myui.Column().
+						Style(style.Width(style.Percent(100)), style.Padding(16, 24, 24, 24), style.Gap(14)).
+						Children(func() {
+							// Voice Call status card (sleek Papertrails card strip)
+							w.renderVoiceCallStatusBar(s, p, inbox)
+
+							// Main Inbox feed card ("工作台待关注" style from live VDP dashboard-light.png)
 							myui.Column().
-								Style(style.Padding(24), style.Align(style.Center), style.Gap(6)).
+								Label("inbox-items-list").
+								Style(
+									style.Width(style.Percent(100)),
+									style.Radius(12),
+									style.Background(p.Card),
+									style.BorderWidth(1),
+									style.BorderColor(p.ShellBorder),
+									style.Overflow(style.Clip),
+								).
 								Children(func() {
-									components.Icon("check", 20, p.Leaf)
-									myui.Text("Inbox zero — all caught up").Style(
-										style.Font(components.DefaultTypography.Sans),
-										style.FontSize(13),
-										style.TextColor(p.Muted),
-									)
+									myui.Row().Style(
+										style.Height(40),
+										style.PaddingX(16),
+										style.Align(style.Center),
+										style.Justify(style.SpaceBetween),
+										style.Background(p.Well),
+										style.BorderWidth(0, 0, 1, 0),
+										style.BorderColor(p.Line),
+									).Children(func() {
+										myui.Row().Style(style.Align(style.Center), style.Gap(8)).Children(func() {
+											myui.Text(s.L("工作台待关注", "Attention Queue")).Style(
+												style.Font(components.DefaultTypography.Sans),
+												style.FontSize(12.5),
+												style.FontWeight(600),
+												style.TextColor(p.Ink),
+											)
+											countPill(len(visible), p)
+										})
+										if unreadCount > 0 {
+											myui.Text(fmt.Sprintf("%d %s", unreadCount, s.L("条未读", "unread"))).Style(
+												style.Font(components.DefaultTypography.Sans),
+												style.FontSize(11.5),
+												style.TextColor(p.Muted),
+											)
+										}
+									})
+
+									if len(visible) == 0 {
+										myui.Box().Style(style.Padding(20)).Children(func() {
+											components.EmptyCard(
+												s.L("收件箱已清空", "Inbox zero"),
+												s.L("所有提及、待验收与待拍板事项都已处理完毕。", "All mentions, reviews, and approvals are caught up."),
+												"", "", nil, p,
+											)
+										})
+									}
+									for i, item := range visible {
+										if i > 0 {
+											components.Divider(p)
+										}
+										w.renderInboxItemRow(s, p, item, isInboxItemRead(w, item.Id))
+									}
 								})
-						}
-						for _, item := range visible {
-							w.renderInboxItemRow(s, p, item, isInboxItemRead(w, item.Id))
-						}
-					})
+						})
 				})
 			})
 		})
@@ -246,38 +349,43 @@ func (w *Workbench) renderInboxView(s *shell.Shell) {
 func (w *Workbench) renderVoiceCallStatusBar(s *shell.Shell, p components.Palette, inbox *protocol.InboxSlice) {
 	voiceSnap := s.Voice.Snapshot()
 	live := voiceSnap.Active || inbox.Call == protocol.CallStateLive
-	dotColor := p.Muted
-	statusLabel := "Voice Call: Idle"
-	bg := p.Side
+	dotColor := p.Idle
+	statusLabel := s.L("语音连线 · 待机", "Voice Call · Standby")
+	bg := p.Well
+	border := p.ShellBorder
 	if live {
 		dotColor = p.Leaf
 		bg = p.OkSoft
+		border = p.Accent.Alpha(0.32)
 		if voiceSnap.SessionID != "" {
-			statusLabel = "Live Voice Call · " + voiceSnap.SessionID
+			statusLabel = s.L("语音通话中 · ", "Live Voice Call · ") + voiceSnap.SessionID
 		} else {
-			statusLabel = "Live Voice Call"
+			statusLabel = s.L("语音通话中", "Live Voice Call")
 		}
 	} else if inbox.Call == protocol.CallStateConnecting {
 		dotColor = p.Wheat
 		bg = p.WarnSoft
-		statusLabel = "Voice Call: Connecting..."
+		border = p.Wheat.Alpha(0.4)
+		statusLabel = s.L("语音连线 · 连接中...", "Voice Call · Connecting...")
 	} else if inbox.Call == protocol.CallStateError {
 		dotColor = p.Berry
 		bg = p.BadSoft
-		statusLabel = "Voice Call: Error"
+		border = p.Berry.Alpha(0.35)
+		statusLabel = s.L("语音连线 · 异常", "Voice Call · Error")
 	}
 
 	myui.Row().
 		Label("inbox-voice-call-bar").
 		Style(
-			style.PaddingX(16),
-			style.PaddingY(8),
+			style.Width(style.Percent(100)),
+			style.Padding(10, 14, 10, 14),
 			style.Gap(10),
 			style.Align(style.Center),
 			style.Justify(style.SpaceBetween),
+			style.Radius(10),
 			style.Background(bg),
 			style.BorderWidth(1),
-			style.BorderColor(p.Line),
+			style.BorderColor(border),
 		).
 		Children(func() {
 			myui.Row().Style(style.Gap(8), style.Align(style.Center)).Children(func() {
@@ -293,27 +401,85 @@ func (w *Workbench) renderVoiceCallStatusBar(s *shell.Shell, p components.Palett
 					components.PillBadge(inbox.CallReason, p)
 				}
 				if voiceSnap.Muted {
-					components.Tag("Muted", components.TagToneWait, p)
+					components.Tag(s.L("已静音", "Muted"), components.TagToneWait, p)
 				}
 			})
 			myui.Row().Style(style.Gap(6), style.Align(style.Center)).Children(func() {
 				if live {
-					muteLabel := "Mute"
+					muteDisplay := s.L("静音", "Mute")
+					muteTestLabel := "Mute"
 					if voiceSnap.Muted {
-						muteLabel = "Unmute"
+						muteDisplay = s.L("取消静音", "Unmute")
+						muteTestLabel = "Unmute"
 					}
-					components.ActionButton(muteLabel, components.ButtonSecondary, p).OnClick(func() {
+					myui.ButtonBase().Label(muteTestLabel).Style(
+						style.Height(28),
+						style.PaddingX(10),
+						style.Align(style.Center),
+						style.Justify(style.Center),
+						style.Radius(components.DefaultRadii.MD),
+						style.Background(p.Elevated),
+						style.BorderWidth(1),
+						style.BorderColor(p.ShellBorder),
+						style.Hover(style.Background(p.Hover)),
+						style.Cursor(style.CursorPointer),
+					).OnClick(func() {
 						s.Voice.SetMuted(!voiceSnap.Muted)
 						s.Bump()
+					}).Children(func() {
+						myui.Text(muteDisplay).Style(
+							style.Font(components.DefaultTypography.Sans),
+							style.FontSize(12),
+							style.FontWeight(500),
+							style.TextColor(p.Ink),
+							style.NoWrap(true),
+						)
 					})
-					components.ActionButton("End Call", components.ButtonDanger, p).OnClick(func() {
+
+					myui.ButtonBase().Label("End Call").Style(
+						style.Height(28),
+						style.PaddingX(10),
+						style.Align(style.Center),
+						style.Justify(style.Center),
+						style.Radius(components.DefaultRadii.MD),
+						style.Background(p.Berry),
+						style.Cursor(style.CursorPointer),
+					).OnClick(func() {
 						s.Voice.StopCall()
 						s.Bump()
+					}).Children(func() {
+						myui.Text(s.L("结束通话", "End Call")).Style(
+							style.Font(components.DefaultTypography.Sans),
+							style.FontSize(12),
+							style.FontWeight(600),
+							style.TextColor(p.OnAccent),
+							style.NoWrap(true),
+						)
 					})
 				} else {
-					components.ActionButton("Start Call", components.ButtonPrimary, p).OnClick(func() {
+					myui.ButtonBase().Label("Start Call").Style(
+						style.Direction(style.Horizontal),
+						style.Height(28),
+						style.PaddingX(11),
+						style.Gap(5),
+						style.Align(style.Center),
+						style.Justify(style.Center),
+						style.Radius(components.DefaultRadii.MD),
+						style.Background(p.Accent),
+						style.Hover(style.Background(p.AccentHover)),
+						style.Cursor(style.CursorPointer),
+					).OnClick(func() {
 						s.Voice.StartCall("voice-inbox")
 						s.Bump()
+					}).Children(func() {
+						components.Icon("call", 12.5, p.OnAccent)
+						myui.Text(s.L("发起语音", "Start Call")).Style(
+							style.Font(components.DefaultTypography.Sans),
+							style.FontSize(12),
+							style.FontWeight(600),
+							style.TextColor(p.OnAccent),
+							style.NoWrap(true),
+						)
 					})
 				}
 			})
@@ -330,76 +496,108 @@ func (w *Workbench) renderInboxItemRow(s *shell.Shell, p components.Palette, ite
 	if body == "" {
 		body = item.Text
 	}
-	label := item.Words.Label
-	if label == "" {
-		label = string(item.Kind)
-	}
+	label := inboxKindLabel(s, item.Kind, item.Words.Label)
 
-	bg := p.Elevated
+	dotCol := p.Wheat
 	if read {
-		bg = p.Side
+		dotCol = p.LineStrong
+	} else if item.Kind == protocol.InboxKindFix || item.Kind == protocol.InboxKindConflict {
+		dotCol = p.Berry
+	} else if item.Kind == protocol.InboxKindMention {
+		dotCol = p.Accent
 	}
 
 	myui.Row().
 		Label("inbox-item-"+item.Id).
 		Style(
 			style.Width(style.Percent(100)),
-			style.Padding(10),
-			style.Gap(10),
+			style.Padding(12, 16, 12, 16),
+			style.Gap(12),
 			style.Align(style.Center),
-			style.Radius(components.DefaultRadii.MD),
-			style.Background(bg),
-			style.BorderWidth(1),
-			style.BorderColor(p.Line),
+			style.Hover(style.Background(p.Hover)),
 		).
 		Children(func() {
-			if !read {
-				components.StatusDot(7, p.Accent)
-			} else {
-				components.StatusDot(7, p.Faint)
-			}
+			components.StatusDot(7, dotCol)
+			components.AgentAvatar(item.Who, "worker", 30, p)
+
 			myui.ButtonBase().
 				Label("Open Inbox "+item.Id).
-				Style(style.Grow(1), style.Cursor(style.CursorPointer)).
+				Style(style.Grow(1), style.MinWidth(0), style.Cursor(style.CursorPointer)).
 				OnClick(func() {
 					w.navigateInboxTarget(s, itemCopy)
 				}).
 				Children(func() {
-					myui.Column().Style(style.Gap(3)).Children(func() {
-						myui.Row().Style(style.Gap(6), style.Align(style.Center)).Children(func() {
+					myui.Column().Style(style.Gap(3), style.Width(style.Percent(100))).Children(func() {
+						myui.Row().Style(style.Gap(7), style.Align(style.Center)).Children(func() {
 							components.Tag(label, inboxKindTone(item.Kind), p)
-							myui.Text(item.Who).Style(
-								style.Font(components.DefaultTypography.Sans),
-								style.FontSize(12),
-								style.FontWeight(600),
-								style.TextColor(p.Ink),
-							)
+							if item.Who != "" {
+								myui.Text(item.Who).Style(
+									style.Font(components.DefaultTypography.Sans),
+									style.FontSize(12.5),
+									style.FontWeight(600),
+									style.TextColor(p.Ink),
+									style.NoWrap(true),
+								)
+							}
 							myui.Text(title).Style(
+								style.Grow(1),
+								style.MinWidth(0),
 								style.Font(components.DefaultTypography.Sans),
-								style.FontSize(12.5),
+								style.FontSize(13),
+								style.FontWeight(500),
 								style.TextColor(p.Ink),
+								style.NoWrap(true),
 							)
 						})
-						if body != "" {
+						if body != "" && body != title {
 							myui.Text(body).Style(
 								style.Font(components.DefaultTypography.Sans),
-								style.FontSize(11.5),
+								style.FontSize(12),
 								style.TextColor(p.Muted),
+								style.NoWrap(true),
 							)
 						}
 					})
 				})
+
 			itemID := item.Id
-			components.IconButton("archive", "Archive "+item.Id, false, p).OnClick(func() {
-				w.mu.Lock()
-				if w.InboxArchived == nil {
-					w.InboxArchived = make(map[string]bool)
-				}
-				w.InboxArchived[itemID] = true
-				w.mu.Unlock()
-				s.Bump()
+			myui.Row().Style(style.NoShrink(true), style.Gap(4), style.Align(style.Center)).Children(func() {
+				components.IconButton("open", s.L("打开目标", "Open target"), false, p).OnClick(func() {
+					w.navigateInboxTarget(s, itemCopy)
+				})
+				components.IconButton("archive", "Archive "+item.Id, false, p).OnClick(func() {
+					w.mu.Lock()
+					if w.InboxArchived == nil {
+						w.InboxArchived = make(map[string]bool)
+					}
+					w.InboxArchived[itemID] = true
+					w.mu.Unlock()
+					s.Bump()
+				})
 			})
 		})
+}
+
+func inboxKindLabel(s *shell.Shell, k protocol.InboxKind, fallback string) string {
+	switch k {
+	case protocol.InboxKindReview:
+		return s.L("工单待验收", "Review")
+	case protocol.InboxKindMention:
+		return s.L("频道提及", "Mention")
+	case protocol.InboxKindAsk, protocol.InboxKindCronAsk:
+		return s.L("等你拍板", "Asking")
+	case protocol.InboxKindFix, protocol.InboxKindConflict:
+		return s.L("需要处理", "Fix")
+	case protocol.InboxKindBudgetReached:
+		return s.L("额度预警", "Budget")
+	case protocol.InboxKindInterrupted:
+		return s.L("运行中断", "Interrupted")
+	default:
+		if fallback != "" {
+			return fallback
+		}
+		return string(k)
+	}
 }
 
 func inboxKindTone(k protocol.InboxKind) components.TagTone {

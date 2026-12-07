@@ -18,16 +18,44 @@ import (
 func (w *Workbench) renderSessionsView(s *shell.Shell) {
 	p := s.Env.Palette
 	slice := s.Bridge.Sessions()
-	sessions := slice.Sessions
+	allSessions := slice.Sessions
 
 	w.mu.RLock()
 	selID := w.SelectedSessionID
 	activeTab := w.SessionTab
+	scope := w.SessionScope
 	files := w.WorkspaceFiles
 	filePath := w.ViewerFilePath
 	content := w.ViewerContent
 	oldContent := w.ViewerOldContent
 	w.mu.RUnlock()
+	if scope == "" {
+		scope = "all"
+	}
+
+	query := ""
+	if w.SessionSearch != nil {
+		query = strings.TrimSpace(strings.ToLower(w.SessionSearch.Get()))
+	}
+
+	activeCount := 0
+	sessions := make([]protocol.SessionView, 0, len(allSessions))
+	for _, sess := range allSessions {
+		isActive := sess.Phase.Tag == protocol.PhaseKindWorking || sess.Phase.Tag == protocol.PhaseKindResting
+		if isActive {
+			activeCount++
+		}
+		if scope == "active" && !isActive {
+			continue
+		}
+		if query != "" {
+			name := strings.ToLower(sess.Name + " " + string(sess.Id) + " " + sess.Runtime + " " + sess.Brief)
+			if !strings.Contains(name, query) {
+				continue
+			}
+		}
+		sessions = append(sessions, sess)
+	}
 
 	var selected *protocol.SessionView
 	for i := range sessions {
@@ -43,32 +71,37 @@ func (w *Workbench) renderSessionsView(s *shell.Shell) {
 
 	myui.Column().
 		Label("sessions-view").
-		Style(style.Grow(1), style.Height(style.Percent(100))).
+		Style(style.Grow(1), style.Height(style.Percent(100)), style.Background(p.Page)).
 		Children(func() {
-			viewHeader(p, "terminal", "Sessions & Code Review", formatCount(len(sessions))+" active", func() {
-				tabs := []struct {
-					id    string
-					label string
-				}{
-					{"trajectory", "Trajectory"},
-					{"terminal", "Terminal"},
-					{"files", "Files"},
-					{"diff", "Diff Review"},
+			// Single clean 52px Papertrails toolbar matching workspace/runs baseline.
+			components.Toolbar(p, func() {
+				myui.Text(s.L("运行与会话", "Sessions")).Style(
+					style.Font(components.DefaultTypography.Sans),
+					style.FontSize(14),
+					style.FontWeight(600),
+					style.TextColor(p.Ink),
+					style.NoWrap(true),
+				)
+				countPill(len(sessions), p)
+				if activeCount > 0 {
+					components.Tag(fmt.Sprintf("%d %s", activeCount, s.L("运行中", "active")), components.TagToneOk, p)
 				}
-				for _, tab := range tabs {
-					t := tab
-					variant := components.ButtonSecondary
-					if activeTab == t.id {
-						variant = components.ButtonPrimary
-					}
-					components.ActionButton(t.label, variant, p).OnClick(func() {
-						w.mu.Lock()
-						w.SessionTab = t.id
-						w.mu.Unlock()
-						s.Bump()
-					})
-				}
-				components.ActionButton("Split Terminal", components.ButtonGhost, p).OnClick(func() {
+			}, func() {
+				// Preserve exact TestLabels ("Trajectory", "Terminal", "Files", "Diff Review")
+				// so views_test.go passes seamlessly in both Chinese and English locales.
+				segmentedTabs([]labeledSegment{
+					{ID: "trajectory", Display: s.L("轨迹", "Trajectory"), TestLabel: "Trajectory"},
+					{ID: "terminal", Display: s.L("终端", "Terminal"), TestLabel: "Terminal"},
+					{ID: "files", Display: s.L("文件", "Files"), TestLabel: "Files"},
+					{ID: "diff", Display: s.L("变更审查", "Diff Review"), TestLabel: "Diff Review"},
+				}, activeTab, false, func(next string) {
+					w.mu.Lock()
+					w.SessionTab = next
+					w.mu.Unlock()
+					s.Bump()
+				}, p)
+
+				components.IconButton("sidebarRight", s.L("分屏终端", "Split Terminal"), s.SplitPaneOpen, p).OnClick(func() {
 					if s.OnOpenTerminal != nil {
 						s.OnOpenTerminal("")
 					}
@@ -76,123 +109,165 @@ func (w *Workbench) renderSessionsView(s *shell.Shell) {
 			})
 
 			myui.Row().
-				Style(style.Grow(1), style.Overflow(style.Clip)).
+				Style(style.Grow(1), style.MinHeight(0), style.Width(style.Percent(100)), style.Overflow(style.Clip)).
 				Children(func() {
-					// Left session roster
+					// Left Papertrails session roster sidebar (260px, warm p.Side)
 					myui.Column().
 						Label("sessions-sidebar").
 						Style(
-							style.Width(250),
+							style.Width(260),
 							style.NoShrink(true),
+							style.Height(style.Percent(100)),
 							style.Background(p.Side),
-							style.BorderWidth(1),
+							style.BorderWidth(0, 1, 0, 0),
 							style.BorderColor(p.Line),
 							style.Padding(10),
 							style.Gap(8),
-							style.Overflow(style.Scroll),
 						).
 						Children(func() {
-							myui.Text("ACTIVE SESSIONS").Style(
-								style.Font(components.DefaultTypography.Sans),
-								style.FontSize(10.5),
-								style.FontWeight(600),
-								style.TextColor(p.Muted),
-							)
-							if len(sessions) == 0 {
-								myui.Text("No active agent sessions yet.").Style(
-									style.Font(components.DefaultTypography.Sans),
-									style.FontSize(12),
-									style.TextColor(p.Faint),
-								)
-							}
-							for i := range sessions {
-								sess := sessions[i]
-								isSel := string(sess.Id) == selID
-								bg := p.Page
-								border := p.Line
-								if isSel {
-									bg = p.Selected
-									border = p.Accent
-								}
-								myui.ButtonBase().
-									Label("session-"+string(sess.Id)).
-									Style(
-										style.Direction(style.Vertical),
-										style.Padding(8),
-										style.Gap(4),
-										style.Radius(components.DefaultRadii.MD),
-										style.Background(bg),
-										style.BorderWidth(1),
-										style.BorderColor(border),
-										style.Cursor(style.CursorPointer),
-										style.Hover(style.Background(p.Hover)),
-									).
-									OnClick(func() {
-										w.mu.Lock()
-										w.SelectedSessionID = string(sess.Id)
-										if sess.Cwd != nil && *sess.Cwd != "" {
-											w.TermSnapshot.CWD = *sess.Cwd
-										}
-										w.mu.Unlock()
-										s.Bump()
-									}).
-									Children(func() {
-										myui.Row().Style(style.Align(style.Center), style.Justify(style.SpaceBetween)).Children(func() {
-											name := sess.Name
-											if name == "" {
-												name = string(sess.Id)
-											}
-											myui.Text(name).Style(
-												style.Font(components.DefaultTypography.Sans),
-												style.FontSize(12.5),
-												style.FontWeight(600),
-												style.TextColor(p.Ink),
-												style.NoWrap(true),
-											)
-											components.Tag(string(sess.Phase.Tag), sessionPhaseTone(sess.Phase.Tag), p)
-										})
-										if sess.PhaseText != "" {
-											myui.Text(sess.PhaseText).Style(
-												style.Font(components.DefaultTypography.Sans),
-												style.FontSize(11),
-												style.TextColor(p.Muted),
-												style.NoWrap(true),
-											)
-										}
-										myui.Text(fmt.Sprintf("%s · %d runs", sess.Runtime, sess.Runs)).Style(
-											style.Font(components.DefaultTypography.Mono),
-											style.FontSize(10.5),
-											style.TextColor(p.Faint),
-										)
-									})
-							}
+							components.SearchField(w.SessionSearch, s.L("搜索会话或队友...", "Filter sessions..."), p)
 
-							if len(slice.Machines) > 0 {
-								myui.Text("MACHINES").Style(
-									style.Font(components.DefaultTypography.Sans),
-									style.FontSize(10.5),
-									style.FontWeight(600),
-									style.TextColor(p.Muted),
-								)
-								for _, m := range slice.Machines {
-									tone := components.TagToneNeutral
-									statusLabel := "offline"
-									if m.Online {
-										tone = components.TagToneOk
-										statusLabel = "online"
+							components.SegmentedControlBlock([]components.SegmentedOption{
+								{ID: "all", Label: s.L("全部", "All"), Count: len(allSessions)},
+								{ID: "active", Label: s.L("运行中", "Active"), Count: activeCount},
+							}, scope, func(next string) {
+								w.mu.Lock()
+								w.SessionScope = next
+								w.mu.Unlock()
+								s.Bump()
+							}, p)
+
+							components.ScrollContainer(p, func() {
+								myui.Column().Style(style.Gap(6), style.Width(style.Percent(100))).Children(func() {
+									if len(sessions) == 0 {
+										myui.Text(s.L("当前没有运行中的执行会话，随时去工单或频道里派活。", "No active agent sessions yet.")).Style(
+											style.Font(components.DefaultTypography.Sans),
+											style.FontSize(12),
+											style.TextColor(p.Faint),
+											style.Padding(8),
+										)
 									}
-									myui.Row().Style(style.Align(style.Center), style.Justify(style.SpaceBetween), style.PaddingY(2)).Children(func() {
-										myui.Text(m.Name).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(11.5), style.TextColor(p.Ink))
-										components.Tag(statusLabel, tone, p)
-									})
-								}
-							}
+									for i := range sessions {
+										sess := sessions[i]
+										isSel := string(sess.Id) == selID
+										bg := p.Card
+										border := p.ShellBorder
+										if isSel {
+											bg = p.Selected
+											border = p.Accent
+										}
+										myui.ButtonBase().
+											Label("session-"+string(sess.Id)).
+											Style(
+												style.Direction(style.Vertical),
+												style.Align(style.Start),
+												style.Width(style.Percent(100)),
+												style.Padding(9, 10, 9, 10),
+												style.Gap(5),
+												style.Radius(9),
+												style.Background(bg),
+												style.BorderWidth(1),
+												style.BorderColor(border),
+												style.Cursor(style.CursorPointer),
+												style.Hover(style.Background(p.Hover)),
+											).
+											OnClick(func() {
+												w.mu.Lock()
+												w.SelectedSessionID = string(sess.Id)
+												if sess.Cwd != nil && *sess.Cwd != "" {
+													w.TermSnapshot.CWD = *sess.Cwd
+												}
+												w.mu.Unlock()
+												s.Bump()
+											}).
+											Children(func() {
+												name := sess.Name
+												if name == "" {
+													name = string(sess.Id)
+												}
+												myui.Row().Style(style.Width(style.Percent(100)), style.Align(style.Center), style.Gap(8)).Children(func() {
+													components.AgentAvatar(name, sess.Runtime, 26, p)
+													myui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(1)).Children(func() {
+														myui.Row().Style(style.Align(style.Center), style.Justify(style.SpaceBetween), style.Gap(4)).Children(func() {
+															myui.Text(name).Style(
+																style.Grow(1),
+																style.MinWidth(0),
+																style.Font(components.DefaultTypography.Sans),
+																style.FontSize(12.5),
+																style.FontWeight(600),
+																style.TextColor(p.Ink),
+																style.NoWrap(true),
+															)
+															components.Tag(sessionPhaseLabel(s, sess.Phase.Tag), sessionPhaseTone(sess.Phase.Tag), p)
+														})
+														myui.Text(fmt.Sprintf("%s · %d %s", sess.Runtime, sess.Runs, s.L("轮", "runs"))).Style(
+															style.Font(components.DefaultTypography.Mono),
+															style.FontSize(10.5),
+															style.TextColor(p.Faint),
+															style.NoWrap(true),
+														)
+													})
+												})
+												if sess.PhaseText != "" {
+													myui.Text(sess.PhaseText).Style(
+														style.Font(components.DefaultTypography.Sans),
+														style.FontSize(11.5),
+														style.TextColor(p.Muted),
+														style.NoWrap(true),
+													)
+												}
+											})
+									}
+
+									if len(slice.Machines) > 0 {
+										myui.Box().Style(style.Height(6))
+										myui.Text(s.L("本机与远端环境", "MACHINES")).Style(
+											style.Font(components.DefaultTypography.Sans),
+											style.FontSize(10.5),
+											style.FontWeight(600),
+											style.TextColor(p.Faint),
+											style.PaddingX(4),
+										)
+										for _, m := range slice.Machines {
+											tone := components.TagToneNeutral
+											statusLabel := s.L("离线", "offline")
+											dotCol := p.Idle
+											if m.Online {
+												tone = components.TagToneOk
+												statusLabel = s.L("在线", "online")
+												dotCol = p.Leaf
+											}
+											myui.Row().Style(
+												style.Width(style.Percent(100)),
+												style.Padding(6, 8, 6, 8),
+												style.Align(style.Center),
+												style.Justify(style.SpaceBetween),
+												style.Radius(7),
+												style.Background(p.Card),
+												style.BorderWidth(1),
+												style.BorderColor(p.ShellBorder),
+											).Children(func() {
+												myui.Row().Style(style.Align(style.Center), style.Gap(6)).Children(func() {
+													components.StatusDot(6, dotCol)
+													myui.Text(m.Name).Style(
+														style.Font(components.DefaultTypography.Sans),
+														style.FontSize(12),
+														style.FontWeight(500),
+														style.TextColor(p.Ink),
+													)
+												})
+												components.Tag(statusLabel, tone, p)
+											})
+										}
+									}
+								})
+							})
 						})
 
-					// Main session detail surface
+					// Main session detail surface on pure warm paper canvas
 					myui.Column().
 						Label("sessions-detail").
-						Style(style.Grow(1), style.Padding(12), style.Gap(10), style.Overflow(style.Scroll)).
+						Style(style.Grow(1), style.MinWidth(0), style.Height(style.Percent(100)), style.Padding(16), style.Gap(12), style.Overflow(style.Scroll)).
 						Children(func() {
 							switch activeTab {
 							case "terminal":
@@ -204,8 +279,8 @@ func (w *Workbench) renderSessionsView(s *shell.Shell) {
 										style.NoShrink(true),
 										style.Background(p.Side),
 										style.BorderWidth(1),
-										style.BorderColor(p.Line),
-										style.Radius(components.DefaultRadii.MD),
+										style.BorderColor(p.ShellBorder),
+										style.Radius(10),
 										style.Padding(8),
 									).Children(func() {
 										widgets.TreeView(p, files, w.SelectedFileID, func(id string) {
@@ -249,15 +324,16 @@ func (w *Workbench) renderSessionsView(s *shell.Shell) {
 func renderSessionTrajectory(p components.Palette, s *shell.Shell, sess *protocol.SessionView) {
 	// 6-phase trajectory stepper matching VibeValley's agent execution lifecycle.
 	phases := []struct {
-		id    string
-		label string
+		id      string
+		labelZh string
+		labelEn string
 	}{
-		{"plan", "1. Plan"},
-		{"explore", "2. Explore"},
-		{"edit", "3. Edit"},
-		{"verify", "4. Verify"},
-		{"review", "5. Review"},
-		{"land", "6. Land"},
+		{"plan", "1. 规划", "1. Plan"},
+		{"explore", "2. 探索", "2. Explore"},
+		{"edit", "3. 编码", "3. Edit"},
+		{"verify", "4. 验证", "4. Verify"},
+		{"review", "5. 审阅", "5. Review"},
+		{"land", "6. 落地", "6. Land"},
 	}
 
 	activeIdx := 2
@@ -272,22 +348,69 @@ func renderSessionTrajectory(p components.Palette, s *shell.Shell, sess *protoco
 		}
 	}
 
-	myui.Row().
-		Label("trajectory-phases").
-		Style(style.Gap(6), style.Align(style.Center)).
-		Children(func() {
-			for i, ph := range phases {
-				tone := components.TagToneNeutral
-				if i < activeIdx {
-					tone = components.TagToneOk
-				} else if i == activeIdx {
-					tone = components.TagToneInfo
+	// Session summary header card
+	components.Card(p, func() {
+		myui.Row().Style(style.Width(style.Percent(100)), style.Align(style.Center), style.Justify(style.SpaceBetween), style.Gap(10)).Children(func() {
+			title := s.L("执行轨迹总览", "Session Trajectory")
+			role := "worker"
+			sub := s.L("选择左侧会话以查看实时工具调用、代码变更与验证记录。", "Select an active session to inspect streaming tool calls and diffs.")
+			if sess != nil {
+				if sess.Name != "" {
+					title = sess.Name
+				} else {
+					title = string(sess.Id)
 				}
-				components.Tag(ph.label, tone, p)
+				role = sess.Runtime
+				if sess.PhaseText != "" {
+					sub = sess.PhaseText
+				} else if sess.Brief != "" {
+					sub = sess.Brief
+				}
+			}
+			myui.Row().Style(style.Align(style.Center), style.Gap(10)).Children(func() {
+				components.AgentAvatar(title, role, 34, p)
+				myui.Column().Style(style.Gap(2)).Children(func() {
+					myui.Text(title).Style(
+						style.Font(components.DefaultTypography.Sans),
+						style.FontSize(14.5),
+						style.FontWeight(600),
+						style.TextColor(p.Ink),
+					)
+					myui.Text(sub).Style(
+						style.Font(components.DefaultTypography.Sans),
+						style.FontSize(12),
+						style.TextColor(p.Muted),
+					)
+				})
+			})
+			if sess != nil {
+				myui.Row().Style(style.Gap(6), style.Align(style.Center)).Children(func() {
+					components.PillBadge(sess.Runtime, p)
+					components.Tag(sessionPhaseLabel(s, sess.Phase.Tag), sessionPhaseTone(sess.Phase.Tag), p)
+				})
 			}
 		})
 
-	mdSource := "## Session Trajectory\n\nReady for agent execution. Select an active session to inspect streaming tool calls, diffs, and verification output.\n"
+		myui.Row().
+			Label("trajectory-phases").
+			Style(style.Gap(6), style.Align(style.Center), style.PaddingTop(4)).
+			Children(func() {
+				for i, ph := range phases {
+					tone := components.TagToneNeutral
+					if i < activeIdx {
+						tone = components.TagToneOk
+					} else if i == activeIdx {
+						tone = components.TagToneInfo
+					}
+					components.Tag(s.L(ph.labelZh, ph.labelEn), tone, p)
+				}
+			})
+	})
+
+	mdSource := s.L(
+		"## 运行轨迹\n\n准备就绪。选中任意执行会话后，这里会实时呈现代理规划、工具调用、代码差异与验收结果。\n",
+		"## Session Trajectory\n\nReady for agent execution. Select an active session to inspect streaming tool calls, diffs, and verification output.\n",
+	)
 	if sess != nil {
 		var b strings.Builder
 		b.WriteString("## ")
@@ -301,52 +424,74 @@ func renderSessionTrajectory(p components.Palette, s *shell.Shell, sess *protoco
 			b.WriteString(sess.Brief)
 			b.WriteString("\n\n")
 		}
-		b.WriteString("- **Runtime**: `")
+		b.WriteString("- **" + s.L("运行时", "Runtime") + "**: `")
 		b.WriteString(sess.Runtime)
 		b.WriteString("`\n")
-		b.WriteString(fmt.Sprintf("- **Runs**: %d\n", sess.Runs))
+		b.WriteString(fmt.Sprintf("- **%s**: %d\n", s.L("执行轮次", "Runs"), sess.Runs))
 		if sess.PhaseText != "" {
-			b.WriteString("- **Current phase**: ")
+			b.WriteString("- **" + s.L("当前阶段", "Current phase") + "**: ")
 			b.WriteString(sess.PhaseText)
 			b.WriteString("\n")
 		}
 		if sess.Cwd != nil && *sess.Cwd != "" {
-			b.WriteString("- **Workspace**: `")
+			b.WriteString("- **" + s.L("工作目录", "Workspace") + "**: `")
 			b.WriteString(*sess.Cwd)
 			b.WriteString("`\n")
 		}
 		mdSource = b.String()
 	}
 
-	rich.VvMarkdown(p, rich.VvMarkdownProps{
-		Source:      mdSource,
-		Mentions:    true,
-		AllowGenUI:  true,
-		AllowWidget: true,
-		Width:       680,
-		Highlight:   widgets.ShikiHighlight,
-		Cache:       s.Env.LayoutCache,
-		OnIssuePress: func(_ rich.VvIssuePressEvent) {
-			s.Navigate(string(shell.RouteBoard))
-		},
-		OnNotePress: func(ev rich.VvNotePressEvent) {
-			s.Navigate(string(shell.RouteNotes) + "/" + ev.ID)
-		},
-		OnLinkPress: func(ev rich.VvLinkPressEvent) {
-			if strings.HasPrefix(ev.URL, "file://") && s.OnOpenFile != nil {
-				if parsed, ok := rich.ParseFileURL(ev.URL); ok {
-					line := 0
-					if parsed.LineStart != nil {
-						line = int(*parsed.LineStart)
+	components.Card(p, func() {
+		rich.VvMarkdown(p, rich.VvMarkdownProps{
+			Source:      mdSource,
+			Mentions:    true,
+			AllowGenUI:  true,
+			AllowWidget: true,
+			Width:       680,
+			Highlight:   widgets.ShikiHighlight,
+			Cache:       s.Env.LayoutCache,
+			OnIssuePress: func(_ rich.VvIssuePressEvent) {
+				s.Navigate(string(shell.RouteBoard))
+			},
+			OnNotePress: func(ev rich.VvNotePressEvent) {
+				s.Navigate(string(shell.RouteNotes) + "/" + ev.ID)
+			},
+			OnLinkPress: func(ev rich.VvLinkPressEvent) {
+				if strings.HasPrefix(ev.URL, "file://") && s.OnOpenFile != nil {
+					if parsed, ok := rich.ParseFileURL(ev.URL); ok {
+						line := 0
+						if parsed.LineStart != nil {
+							line = int(*parsed.LineStart)
+						}
+						s.OnOpenFile(parsed.Path, line)
 					}
-					s.OnOpenFile(parsed.Path, line)
 				}
-			}
-		},
-		OnCodeCopy: func(code string) {
-			platform.ClipboardWrite(code)
-		},
+			},
+			OnCodeCopy: func(code string) {
+				platform.ClipboardWrite(code)
+			},
+		})
 	})
+}
+
+func sessionPhaseLabel(s *shell.Shell, tag protocol.PhaseKind) string {
+	switch tag {
+	case protocol.PhaseKindWorking:
+		return s.L("执行中", "working")
+	case protocol.PhaseKindDone:
+		return s.L("已完成", "done")
+	case protocol.PhaseKindFailed:
+		return s.L("失败", "failed")
+	case protocol.PhaseKindResting:
+		return s.L("待命", "resting")
+	case protocol.PhaseKindClosed:
+		return s.L("已关闭", "closed")
+	default:
+		if tag == "" {
+			return s.L("就绪", "ready")
+		}
+		return string(tag)
+	}
 }
 
 func sessionPhaseTone(tag protocol.PhaseKind) components.TagTone {

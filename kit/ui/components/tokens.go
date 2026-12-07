@@ -219,48 +219,58 @@ type TerminalPalette struct {
 
 // Palette holds all resolved semantic colors for a single appearance mode (light or dark).
 type Palette struct {
-	Dark        bool
-	Epoch       uint64
-	Rail        style.Color
-	OnRail      style.Color
-	Side        style.Color
-	Page        style.Color
-	Elevated    style.Color
-	Hover       style.Color
-	Selected    style.Color
-	Scrim       style.Color
-	CodeBg      style.Color
-	CodeInk     style.Color
-	InlineCode  style.Color
-	Line        style.Color
-	LineStrong  style.Color
-	Focus       style.Color
-	Ink         style.Color
-	Muted       style.Color
-	Faint       style.Color
-	Bark        style.Color
-	Accent      style.Color
-	AccentHover style.Color
-	OnAccent    style.Color
-	Leaf        style.Color
-	Wheat       style.Color
-	Berry       style.Color
-	Water       style.Color
-	Link        style.Color
-	Idle        style.Color
-	OkSoft      style.Color
-	OkInk       style.Color
-	BadSoft     style.Color
-	WarnSoft    style.Color
-	WarnInk     style.Color
-	Float       style.Color
-	Raise       style.Color
-	ShellBorder style.Color
-	AddedBg     style.Color
-	RemovedBg   style.Color
-	MatchBg     style.Color
-	Syntax      [16]style.Color
-	Terminal    TerminalPalette
+	Dark             bool
+	Epoch            uint64
+	Rail             style.Color
+	OnRail           style.Color
+	RailActive       style.Color
+	Side             style.Color
+	Well             style.Color
+	Track            style.Color
+	Page             style.Color
+	Card             style.Color
+	Elevated         style.Color
+	Hover            style.Color
+	Selected         style.Color
+	Scrim            style.Color
+	CodeBg           style.Color
+	CodeInk          style.Color
+	InlineCode       style.Color
+	Line             style.Color
+	LineStrong       style.Color
+	Focus            style.Color
+	Ink              style.Color
+	Muted            style.Color
+	Faint            style.Color
+	Bark             style.Color
+	BarkDark         style.Color
+	PaperCream       style.Color
+	Accent           style.Color
+	AccentHover      style.Color
+	OnAccent         style.Color
+	Leaf             style.Color
+	Wheat            style.Color
+	Berry            style.Color
+	Water            style.Color
+	Link             style.Color
+	Idle             style.Color
+	OkSoft           style.Color
+	OkInk            style.Color
+	BadSoft          style.Color
+	WarnSoft         style.Color
+	WarnInk          style.Color
+	InfoSoft         style.Color
+	InfoInk          style.Color
+	TagNeutralBg     style.Color
+	TagNeutralBorder style.Color
+	Float            style.Color
+	Raise            style.Color
+	ShellBorder      style.Color
+	AddedBg          style.Color
+	RemovedBg        style.Color
+	MatchBg          style.Color
+	Syntax           [16]style.Color
+	Terminal         TerminalPalette
 }
 
 func hexRGBA(hex uint32, alpha uint8) style.Color {
@@ -274,58 +284,68 @@ func hexRGB(hex uint32) style.Color {
 	return style.RGB(uint8((hex>>16)&0xff), uint8((hex>>8)&0xff), uint8(hex&0xff))
 }
 
-// LightPalette is VibeValley's warm paper light palette synchronized with design/tokens.json.
+// LightPalette is VibeValley's Papertrails warm paper light palette synchronized with design/tokens.json.
 var LightPalette = Palette{
-	Dark:        false,
-	Epoch:       1,
-	Rail:        hexRGB(0xefeeeb),
-	OnRail:      hexRGB(0x1c1917),
-	Side:        hexRGB(0xf6f5f3),
-	Page:        hexRGB(0xfcfcfb),
-	Elevated:    hexRGB(0xfcfcfb),
-	Hover:       hexRGBA(0x1c1917, 0x0a),
-	Selected:    hexRGBA(0x1c1917, 0x11),
-	Scrim:       hexRGBA(0x1c1917, 0x40),
-	CodeBg:      hexRGB(0xf3f1ee),
-	CodeInk:     hexRGB(0x1c1917),
-	InlineCode:  hexRGB(0xf6f5f3),
-	Line:        hexRGBA(0x1c1917, 0x14),
-	LineStrong:  hexRGBA(0x1c1917, 0x24),
-	Focus:       hexRGB(0x74a046),
-	Ink:         hexRGB(0x1c1917),
-	Muted:       hexRGB(0x5e5852),
-	Faint:       hexRGB(0x716a64),
-	Bark:        hexRGB(0x5e5852),
-	Accent:      hexRGB(0x4d7a2a),
-	AccentHover: hexRGB(0x426a22),
-	OnAccent:    hexRGB(0xfffaf0),
-	Leaf:        hexRGB(0x74a046),
-	Wheat:       hexRGB(0xe5a93c),
-	Berry:       hexRGB(0xa83a2c),
-	Water:       hexRGB(0x2c6aa3),
-	Link:        hexRGB(0x2c6aa3),
-	Idle:        hexRGB(0xaca59e),
-	OkSoft:      hexRGB(0xe8f0de),
-	OkInk:       hexRGB(0x3b6125),
-	BadSoft:     hexRGB(0xf8e4e0),
-	WarnSoft:    hexRGB(0xfbf0d9),
-	WarnInk:     hexRGB(0x94531f),
-	Float:       hexRGBA(0x1c1917, 0x24),
-	Raise:       hexRGBA(0x1c1917, 0x14),
-	ShellBorder: hexRGB(0xe6e4e0),
-	AddedBg:     hexRGB(0xe8f0de),
-	RemovedBg:   hexRGB(0xf8e4e0),
-	MatchBg:     hexRGB(0xfbf0d9),
+	Dark:             false,
+	Epoch:            1,
+	Rail:             hexRGB(0xf4f2ec),
+	OnRail:           hexRGB(0x1f1e1a),
+	RailActive:       hexRGB(0xe9e6dd),
+	Side:             hexRGB(0xf5f3ee),
+	Well:             hexRGB(0xf5f3ee),
+	Track:            hexRGB(0xefece5),
+	Page:             hexRGB(0xfdfcfa),
+	Card:             hexRGB(0xffffff),
+	Elevated:         hexRGB(0xffffff),
+	Hover:            hexRGBA(0x1f1e1a, 0x0d),
+	Selected:         hexRGB(0xe9e6dd),
+	Scrim:            hexRGBA(0x1c1917, 0x40),
+	CodeBg:           hexRGB(0xf6f4ee),
+	CodeInk:          hexRGB(0x1f1e1a),
+	InlineCode:       hexRGB(0xf2f0ea),
+	Line:             hexRGB(0xe6e3da),
+	LineStrong:       hexRGB(0xd7d3c8),
+	Focus:            hexRGB(0x557834),
+	Ink:              hexRGB(0x1f1e1a),
+	Muted:            hexRGB(0x6d685f),
+	Faint:            hexRGB(0x8a847b),
+	Bark:             hexRGB(0x67482d),
+	BarkDark:         hexRGB(0x2f1f13),
+	PaperCream:       hexRGB(0xfffaf0),
+	Accent:           hexRGB(0x4f6f30),
+	AccentHover:      hexRGB(0x426026),
+	OnAccent:         hexRGB(0xffffff),
+	Leaf:             hexRGB(0x5e8a38),
+	Wheat:            hexRGB(0xe5a93c),
+	Berry:            hexRGB(0xb84032),
+	Water:            hexRGB(0x2f6fa8),
+	Link:             hexRGB(0x2f6fa8),
+	Idle:             hexRGB(0xaca59e),
+	OkSoft:           hexRGB(0xebf4e4),
+	OkInk:            hexRGB(0x3f6a28),
+	BadSoft:          hexRGB(0xfae8e5),
+	WarnSoft:         hexRGB(0xfdf3dd),
+	WarnInk:          hexRGB(0x9a6518),
+	InfoSoft:         hexRGB(0xebf3fc),
+	InfoInk:          hexRGB(0x2f6fa8),
+	TagNeutralBg:     hexRGB(0xf2f0ea),
+	TagNeutralBorder: hexRGB(0xe6e3da),
+	Float:            hexRGBA(0x2f1f13, 0x22),
+	Raise:            hexRGBA(0x2f1f13, 0x12),
+	ShellBorder:      hexRGB(0xe6e3da),
+	AddedBg:          hexRGB(0xebf4e4),
+	RemovedBg:        hexRGB(0xfae8e5),
+	MatchBg:          hexRGB(0xfdf3dd),
 	Syntax: [16]style.Color{
-		hexRGB(0xa83a2c), hexRGB(0x7e42b8), hexRGB(0x94531f), hexRGB(0x1c1917),
-		hexRGB(0x2c6aa3), hexRGB(0x2c6aa3), hexRGB(0x3f7329), hexRGB(0x2c6aa3),
-		hexRGB(0x716a64), hexRGB(0x1c1917), hexRGB(0x5e5852), hexRGB(0x94531f),
-		hexRGB(0x3f7329), hexRGB(0x2c6aa3), hexRGB(0x7e42b8), hexRGB(0x1f7a72),
+		hexRGB(0xa83a2c), hexRGB(0x7e42b8), hexRGB(0x94531f), hexRGB(0x1f1e1a),
+		hexRGB(0x2f6fa8), hexRGB(0x2f6fa8), hexRGB(0x3f6a28), hexRGB(0x2f6fa8),
+		hexRGB(0x757067), hexRGB(0x1f1e1a), hexRGB(0x5e5852), hexRGB(0x9a6518),
+		hexRGB(0x3f6a28), hexRGB(0x2f6fa8), hexRGB(0x7e42b8), hexRGB(0x1f7a72),
 	},
 	Terminal: TerminalPalette{
-		Foreground: hexRGB(0x1c1917),
-		Background: hexRGB(0xfcfcfb),
-		Cursor:     hexRGB(0x1c1917),
+		Foreground: hexRGB(0x1f1e1a),
+		Background: hexRGB(0xfdfcfa),
+		Cursor:     hexRGB(0x1f1e1a),
 		Selection:  hexRGB(0xd6e4f2),
 		ANSI: [16]style.Color{
 			hexRGB(0x1c1917), hexRGB(0xa83a2c), hexRGB(0x3f7329), hexRGB(0xb45d0e),
@@ -338,46 +358,56 @@ var LightPalette = Palette{
 
 // DarkPalette is VibeValley's warm charcoal dark palette synchronized with design/tokens.json.
 var DarkPalette = Palette{
-	Dark:        true,
-	Epoch:       2,
-	Rail:        hexRGB(0x11100f),
-	OnRail:      hexRGB(0xecebe8),
-	Side:        hexRGB(0x151412),
-	Page:        hexRGB(0x191816),
-	Elevated:    hexRGB(0x22201d),
-	Hover:       hexRGBA(0xecebe8, 0x14),
-	Selected:    hexRGBA(0xecebe8, 0x20),
-	Scrim:       hexRGBA(0x000000, 0x80),
-	CodeBg:      hexRGB(0x0e0d0c),
-	CodeInk:     hexRGB(0xe7e5e2),
-	InlineCode:  hexRGB(0x151412),
-	Line:        hexRGBA(0xecebe8, 0x1f),
-	LineStrong:  hexRGBA(0xecebe8, 0x33),
-	Focus:       hexRGB(0x8dbb5c),
-	Ink:         hexRGB(0xecebe8),
-	Muted:       hexRGB(0xb0aba4),
-	Faint:       hexRGB(0x928c85),
-	Bark:        hexRGB(0xb0aba4),
-	Accent:      hexRGB(0x7fae4f),
-	AccentHover: hexRGB(0x8dbb5c),
-	OnAccent:    hexRGB(0x151412),
-	Leaf:        hexRGB(0x8dbb5c),
-	Wheat:       hexRGB(0xe5a93c),
-	Berry:       hexRGB(0xe88272),
-	Water:       hexRGB(0x6aa6dc),
-	Link:        hexRGB(0x6aa6dc),
-	Idle:        hexRGB(0x75706a),
-	OkSoft:      hexRGB(0x253819),
-	OkInk:       hexRGB(0xb4d98c),
-	BadSoft:     hexRGB(0x3d211c),
-	WarnSoft:    hexRGB(0x382b16),
-	WarnInk:     hexRGB(0xe6ac67),
-	Float:       hexRGBA(0x000000, 0x66),
-	Raise:       hexRGBA(0x000000, 0x59),
-	ShellBorder: hexRGB(0x34312d),
-	AddedBg:     hexRGB(0x253819),
-	RemovedBg:   hexRGB(0x3d211c),
-	MatchBg:     hexRGB(0x382b16),
+	Dark:             true,
+	Epoch:            2,
+	Rail:             hexRGB(0x11100f),
+	OnRail:           hexRGB(0xecebe8),
+	RailActive:       hexRGB(0x262421),
+	Side:             hexRGB(0x151412),
+	Well:             hexRGB(0x151412),
+	Track:            hexRGB(0x1f1d1a),
+	Page:             hexRGB(0x191816),
+	Card:             hexRGB(0x22201d),
+	Elevated:         hexRGB(0x22201d),
+	Hover:            hexRGBA(0xecebe8, 0x14),
+	Selected:         hexRGB(0x2d2b27),
+	Scrim:            hexRGBA(0x000000, 0x80),
+	CodeBg:           hexRGB(0x121110),
+	CodeInk:          hexRGB(0xe7e5e2),
+	InlineCode:       hexRGB(0x25231f),
+	Line:             hexRGB(0x2f2d29),
+	LineStrong:       hexRGB(0x413e38),
+	Focus:            hexRGB(0x8dbb5c),
+	Ink:              hexRGB(0xecebe8),
+	Muted:            hexRGB(0xb0aba4),
+	Faint:            hexRGB(0x8e8880),
+	Bark:             hexRGB(0xb0aba4),
+	BarkDark:         hexRGB(0x2f1f13),
+	PaperCream:       hexRGB(0x282520),
+	Accent:           hexRGB(0x7fae4f),
+	AccentHover:      hexRGB(0x8dbb5c),
+	OnAccent:         hexRGB(0x151412),
+	Leaf:             hexRGB(0x8dbb5c),
+	Wheat:            hexRGB(0xe5a93c),
+	Berry:            hexRGB(0xe88272),
+	Water:            hexRGB(0x6aa6dc),
+	Link:             hexRGB(0x6aa6dc),
+	Idle:             hexRGB(0x75706a),
+	OkSoft:           hexRGB(0x243419),
+	OkInk:            hexRGB(0xb4d98c),
+	BadSoft:          hexRGB(0x3d211c),
+	WarnSoft:         hexRGB(0x382b16),
+	WarnInk:          hexRGB(0xe6ac67),
+	InfoSoft:         hexRGB(0x1f2e3e),
+	InfoInk:          hexRGB(0x7db7ea),
+	TagNeutralBg:     hexRGB(0x2b2925),
+	TagNeutralBorder: hexRGB(0x3a3732),
+	Float:            hexRGBA(0x000000, 0x66),
+	Raise:            hexRGBA(0x000000, 0x44),
+	ShellBorder:      hexRGB(0x32302b),
+	AddedBg:          hexRGB(0x243419),
+	RemovedBg:        hexRGB(0x3d211c),
+	MatchBg:          hexRGB(0x382b16),
 	Syntax: [16]style.Color{
 		hexRGB(0xc9a7eb), hexRGB(0x6aa6dc), hexRGB(0xf0be63), hexRGB(0xecebe8),
 		hexRGB(0x8bc0ed), hexRGB(0xe5a93c), hexRGB(0x7fae4f), hexRGB(0xf0be63),
@@ -386,7 +416,7 @@ var DarkPalette = Palette{
 	},
 	Terminal: TerminalPalette{
 		Foreground: hexRGB(0xecebe8),
-		Background: hexRGB(0x191816),
+		Background: hexRGB(0x1b1a17),
 		Cursor:     hexRGB(0xecebe8),
 		Selection:  hexRGB(0x2d3746),
 		ANSI: [16]style.Color{
@@ -488,8 +518,14 @@ func (p Palette) TagColors(tone TagTone) (bg, fg style.Color) {
 	case TagToneWait:
 		return p.WarnSoft, p.WarnInk
 	case TagToneInfo:
-		return p.Water.Alpha(0.16), p.Water
+		if p.InfoSoft.A > 0 && p.InfoInk.A > 0 {
+			return p.InfoSoft, p.InfoInk
+		}
+		return p.Water.Alpha(0.14), p.Water
 	default:
+		if p.TagNeutralBg.A > 0 {
+			return p.TagNeutralBg, p.Muted
+		}
 		return p.Hover, p.Muted
 	}
 }
@@ -499,10 +535,11 @@ func (p Palette) ToMyGoTheme() *myui.Theme {
 	return &myui.Theme{
 		Dark:           p.Dark,
 		Background:     p.Page,
-		Surface:        p.Side,
+		Surface:        p.Elevated,
 		SurfaceHover:   p.Hover,
 		SurfacePressed: p.Selected,
-		Border:         p.LineStrong,
+		Border:         p.ShellBorder,
+		BorderStrong:   p.LineStrong,
 		Text:           p.Ink,
 		TextMuted:      p.Muted,
 		Accent:         p.Accent,

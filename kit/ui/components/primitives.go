@@ -25,20 +25,20 @@ const (
 	CompactToneDisabled
 )
 
-// IconButton renders a fixed 24x24 zero-layout-shift toolbar icon button with tooltip.
+// IconButton renders a fixed 28x28 zero-layout-shift toolbar icon button with tooltip.
 func IconButton(iconName, tooltip string, active bool, p Palette) myui.Element {
 	attrs := []style.Attr{
-		style.Width(24),
-		style.Height(24),
+		style.Width(28),
+		style.Height(28),
 		style.NoShrink(true),
 		style.Align(style.Center),
 		style.Justify(style.Center),
-		style.Radius(5),
+		style.Radius(DefaultRadii.MD),
 		style.Cursor(style.CursorPointer),
 		style.Hover(style.Background(p.Hover)),
 	}
 	if active {
-		attrs = append(attrs, style.Background(p.Selected), style.BorderWidth(1), style.BorderColor(p.LineStrong))
+		attrs = append(attrs, style.Background(p.Selected), style.BorderWidth(1), style.BorderColor(p.ShellBorder))
 	}
 	el := myui.ButtonBase().Style(attrs...)
 	if tooltip != "" {
@@ -46,22 +46,22 @@ func IconButton(iconName, tooltip string, active bool, p Palette) myui.Element {
 	}
 	iconColor := p.Muted
 	if active {
-		iconColor = p.Accent
+		iconColor = p.Ink
 	}
 	return el.Children(func() {
-		Icon(iconName, 13.5, iconColor)
+		Icon(iconName, 14.5, iconColor)
 	})
 }
 
-// IconButtonDanger renders a fixed 24x24 destructive toolbar icon button.
+// IconButtonDanger renders a fixed 28x28 destructive toolbar icon button.
 func IconButtonDanger(iconName, tooltip string, p Palette) myui.Element {
 	el := myui.ButtonBase().Style(
-		style.Width(24),
-		style.Height(24),
+		style.Width(28),
+		style.Height(28),
 		style.NoShrink(true),
 		style.Align(style.Center),
 		style.Justify(style.Center),
-		style.Radius(5),
+		style.Radius(DefaultRadii.MD),
 		style.Cursor(style.CursorPointer),
 		style.Hover(style.Background(p.RemovedBg), style.BorderWidth(1), style.BorderColor(p.Berry.Alpha(0.35))),
 	)
@@ -69,7 +69,7 @@ func IconButtonDanger(iconName, tooltip string, p Palette) myui.Element {
 		el = el.Tooltip(tooltip).Label(tooltip)
 	}
 	return el.Children(func() {
-		Icon(iconName, 13.5, p.Berry)
+		Icon(iconName, 14.5, p.Berry)
 	})
 }
 
@@ -174,23 +174,33 @@ func IconToggleButton(iconName string, iconSize float32, tooltip string, active 
 	})
 }
 
-// ActionButton renders a labeled button styled with VibeValley's design tokens.
+// ActionButton renders a labeled button styled with VibeValley's Papertrails design tokens.
 func ActionButton(label string, variant ButtonVariant, p Palette) myui.Element {
+	return ActionButtonWithIcon("", label, variant, p)
+}
+
+// ActionButtonWithIcon renders a Papertrails button with an optional leading icon.
+func ActionButtonWithIcon(iconName, label string, variant ButtonVariant, p Palette) myui.Element {
 	var bg, border, fg, hoverBg style.Color
+	var raise bool
 	switch variant {
 	case ButtonPrimary:
 		bg, border, fg, hoverBg = p.Accent, p.Accent, p.OnAccent, p.AccentHover
+		raise = true
 	case ButtonDanger:
 		bg, border, fg, hoverBg = p.Berry, p.Berry, p.OnAccent, p.Berry.Alpha(0.9)
 	case ButtonGhost:
-		bg, border, fg, hoverBg = style.Transparent, style.Transparent, p.Ink, p.Hover
+		bg, border, fg, hoverBg = style.Transparent, style.Transparent, p.Muted, p.Hover
 	default:
-		bg, border, fg, hoverBg = p.Side, p.LineStrong, p.Ink, p.Hover
+		bg, border, fg, hoverBg = p.Elevated, p.ShellBorder, p.Ink, p.Hover
+		raise = !p.Dark
 	}
 	attrs := []style.Attr{
 		style.Direction(style.Horizontal),
-		style.Height(DefaultControlHeights.Control),
-		style.PaddingX(12),
+		style.Height(30),
+		style.PaddingX(11),
+		style.Gap(5),
+		style.NoShrink(true),
 		style.Align(style.Center),
 		style.Justify(style.Center),
 		style.Radius(DefaultRadii.MD),
@@ -201,30 +211,47 @@ func ActionButton(label string, variant ButtonVariant, p Palette) myui.Element {
 	if border.A > 0 {
 		attrs = append(attrs, style.BorderWidth(1), style.BorderColor(border))
 	}
+	if raise {
+		attrs = append(attrs, style.Shadow(style.BoxShadow{X: 0, Y: 1, Blur: 2, Color: p.Raise}))
+	}
+	weight := style.Weight(500)
+	if variant == ButtonPrimary {
+		weight = style.Weight(600)
+	}
 	return myui.ButtonBase().Label(label).Style(attrs...).Children(func() {
-		myui.Text(label).Style(
-			style.Font(DefaultTypography.Sans),
-			style.FontSize(DefaultTypography.SizeSM.Size),
-			style.FontWeight(500),
-			style.TextColor(fg),
-			style.NoWrap(true),
-		)
+		if iconName != "" {
+			Icon(iconName, 13.5, fg)
+		}
+		if label != "" {
+			myui.Text(label).Style(
+				style.Font(DefaultTypography.Sans),
+				style.FontSize(DefaultTypography.SizeSM.Size),
+				style.FontWeight(weight),
+				style.TextColor(fg),
+				style.NoWrap(true),
+			)
+		}
 	})
 }
 
-// TextField renders a single-line styled text input backed by a reactive *myui.Signal[string].
+// TextField renders a single-line Papertrails text input backed by a reactive *myui.Signal[string].
+// Uses TextInputBase so there is strictly one crisp border and zero nested input chrome.
 func TextField(value *myui.Signal[string], placeholder string, p Palette) *myui.TextInputElement {
-	el := myui.TextInput(value)
+	el := myui.TextInputBase(value)
 	el.Style(
 		style.Height(DefaultControlHeights.Input),
 		style.PaddingX(10),
+		style.PaddingY(5),
 		style.Radius(DefaultRadii.MD),
-		style.Background(p.Page),
+		style.Background(p.Elevated),
 		style.BorderWidth(1),
-		style.BorderColor(p.LineStrong),
+		style.BorderColor(p.ShellBorder),
+		style.Hover(style.BorderColor(p.LineStrong)),
+		style.Focused(style.BorderColor(p.Focus)),
 		style.TextColor(p.Ink),
 		style.Font(DefaultTypography.Sans),
 		style.FontSize(DefaultTypography.SizeSM.Size),
+		style.Overflow(style.Clip),
 	)
 	if placeholder != "" {
 		el.Placeholder(placeholder)
@@ -232,63 +259,148 @@ func TextField(value *myui.Signal[string], placeholder string, p Palette) *myui.
 	return el
 }
 
-// SearchField renders a single-line search input with leading search icon.
+// SearchField renders a single-border Papertrails search input with a leading search icon
+// and automatic clear control when non-empty (zero nested borders or duplicate magnifiers).
 func SearchField(value *myui.Signal[string], placeholder string, p Palette) myui.Element {
+	return SearchFieldWithHint(value, placeholder, "", p)
+}
+
+// SearchFieldWithHint renders a single-border Papertrails search input with an optional
+// trailing keyboard shortcut KeyCap (e.g. "⌘J") when empty.
+func SearchFieldWithHint(value *myui.Signal[string], placeholder, shortcut string, p Palette) myui.Element {
 	return myui.Row().Style(
-		style.Height(DefaultControlHeights.Input),
-		style.PaddingX(8),
+		style.Height(30),
+		style.MinWidth(140),
+		style.PaddingX(9),
 		style.Gap(6),
 		style.Align(style.Center),
 		style.Radius(DefaultRadii.MD),
-		style.Background(p.Side),
+		style.Background(p.Elevated),
 		style.BorderWidth(1),
-		style.BorderColor(p.LineStrong),
+		style.BorderColor(p.ShellBorder),
+		style.Hover(style.BorderColor(p.LineStrong)),
+		style.FocusWithin(style.BorderColor(p.Focus)),
+		style.Overflow(style.Clip),
 	).Children(func() {
-		Icon("search", 14, p.Faint)
-		inp := myui.SearchField(value)
+		Icon("search", 13.5, p.Faint)
+		inp := myui.TextInputBase(value).Search()
 		inp.Style(
 			style.Grow(1),
+			style.MinWidth(0),
+			style.Height(24),
+			style.Padding(0),
+			style.Background(style.Transparent),
+			style.BorderWidth(0),
 			style.TextColor(p.Ink),
 			style.Font(DefaultTypography.Sans),
 			style.FontSize(DefaultTypography.SizeSM.Size),
+			style.Overflow(style.Clip),
 		)
 		if placeholder != "" {
 			inp.Placeholder(placeholder)
 		}
+		hasValue := value != nil && value.Get() != ""
+		if hasValue {
+			myui.ButtonBase().Label("Clear search").Style(
+				style.Width(16),
+				style.Height(16),
+				style.NoShrink(true),
+				style.Radius(8),
+				style.Align(style.Center),
+				style.Justify(style.Center),
+				style.Cursor(style.CursorPointer),
+				style.Hover(style.Background(p.Hover)),
+			).OnClick(func() {
+				value.Set("")
+			}).Children(func() {
+				Icon("close", 10, p.Faint)
+			})
+		} else if shortcut != "" {
+			KeyCap(shortcut, p)
+		}
 	})
 }
 
-// PillBadge renders a compact neutral rounded badge (e.g. language tag, shortcut hint).
+// PillBadge renders a compact neutral rounded badge (e.g. language tag, metadata pill).
 func PillBadge(label string, p Palette) myui.Element {
-	return myui.Box().Style(
+	bg := p.TagNeutralBg
+	if bg.A == 0 {
+		bg = p.Hover
+	}
+	attrs := []style.Attr{
 		style.NoShrink(true),
 		style.Radius(DefaultRadii.SM),
-		style.Background(p.Hover),
+		style.Background(bg),
 		style.PaddingX(6),
 		style.PaddingY(2),
-	).Children(func() {
+	}
+	if p.TagNeutralBorder.A > 0 {
+		attrs = append(attrs, style.BorderWidth(1), style.BorderColor(p.TagNeutralBorder))
+	}
+	return myui.Box().Style(attrs...).Children(func() {
 		myui.Text(label).Style(
 			style.Font(DefaultTypography.Sans),
-			style.FontSize(10.5),
+			style.FontSize(11),
+			style.FontWeight(500),
 			style.TextColor(p.Muted),
 			style.NoWrap(true),
 		)
 	})
 }
 
-// Tag renders a semantic status badge using TagTone colors.
+// Tag renders a semantic status badge using Papertrails TagTone colors.
 func Tag(label string, tone TagTone, p Palette) myui.Element {
+	return TagWithIcon("", label, tone, p)
+}
+
+// TagWithIcon renders a semantic status badge with an optional leading 11px icon.
+func TagWithIcon(iconName, label string, tone TagTone, p Palette) myui.Element {
 	bg, fg := p.TagColors(tone)
-	return myui.Box().Style(
+	attrs := []style.Attr{
+		style.Direction(style.Horizontal),
 		style.NoShrink(true),
+		style.Align(style.Center),
+		style.Gap(4),
 		style.Radius(DefaultRadii.SM),
 		style.Background(bg),
 		style.PaddingX(6),
 		style.PaddingY(2),
-	).Children(func() {
+	}
+	if tone == TagToneNeutral && p.TagNeutralBorder.A > 0 {
+		attrs = append(attrs, style.BorderWidth(1), style.BorderColor(p.TagNeutralBorder))
+	}
+	return myui.Box().Style(attrs...).Children(func() {
+		if iconName != "" {
+			Icon(iconName, 11, fg)
+		}
 		myui.Text(label).Style(
 			style.Font(DefaultTypography.Sans),
 			style.FontSize(DefaultTypography.Size2XS.Size),
+			style.FontWeight(500),
+			style.TextColor(fg),
+			style.NoWrap(true),
+		)
+	})
+}
+
+// CountPill renders a subtle tabular-nums count badge (column counts, sidebar totals).
+func CountPill(count string, active bool, p Palette) myui.Element {
+	bg := p.TagNeutralBg
+	fg := p.Muted
+	if active {
+		bg = p.Elevated
+		fg = p.Ink
+	}
+	return myui.Box().Style(
+		style.NoShrink(true),
+		style.Radius(999),
+		style.Background(bg),
+		style.PaddingX(6),
+		style.PaddingY(1),
+	).Children(func() {
+		myui.Text(count).Style(
+			style.Font(DefaultTypography.Sans),
+			style.FontSize(11),
 			style.FontWeight(500),
 			style.TextColor(fg),
 			style.NoWrap(true),

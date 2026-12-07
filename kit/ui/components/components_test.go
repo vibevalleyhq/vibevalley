@@ -205,3 +205,99 @@ func TestPrimitivesRenderAndInteract(t *testing.T) {
 		t.Fatalf("expected 1 click, got %d", clicks)
 	}
 }
+
+func TestPapertrailsComponentsAndAvatars(t *testing.T) {
+	p := components.LightPalette
+	if p.Dark {
+		t.Fatalf("expected LightPalette.Dark=false")
+	}
+	query := myui.NewSignal("")
+	activeTab := "kanban"
+	emptyClicks := 0
+	toggled := false
+
+	tester := myui.NewTester(func() {
+		components.ApplyTheme(p)
+		myui.Column().Style(
+			style.Width(720),
+			style.Height(520),
+			style.Background(p.Page),
+		).Children(func() {
+			components.Toolbar(p, func() {
+				components.SearchFieldWithHint(query, "搜索工单", "⌘J", p)
+				components.ActionButtonWithIcon("filter", "筛选", components.ButtonSecondary, p)
+			}, func() {
+				components.SegmentedControl([]components.SegmentedOption{
+					{ID: "kanban", Label: "看板"},
+					{ID: "list", Label: "列表"},
+					{ID: "gantt", Label: "甘特图"},
+				}, activeTab, func(id string) { activeTab = id }, p)
+				components.ActionButtonWithIcon("add", "新工单", components.ButtonPrimary, p)
+			})
+
+			components.NoticeStrip("warn", "回不了话：还没填 DeepSeek 的 API 密钥", "去设置", components.TagToneBad, nil, p)
+
+			myui.Row().Style(style.Padding(12), style.Gap(12), style.Grow(1)).Children(func() {
+				components.ColumnWell(p, func() {
+					myui.Row().Style(style.Gap(6), style.Align(style.Center)).Children(func() {
+						components.CountPill("6", false, p)
+						components.PriorityBars("urgent", p)
+						components.PriorityBars("high", p)
+						components.PriorityBars("medium", p)
+						components.PriorityBars("low", p)
+						components.ProgressRing(1, 3, p)
+						components.ProgressRing(3, 3, p)
+					})
+					components.Card(p, func() {
+						myui.Row().Style(style.Gap(6), style.Align(style.Center)).Children(func() {
+							components.TagWithIcon("clock", "执行中", components.TagToneInfo, p)
+							components.Tag("Backend", components.TagToneNeutral, p)
+							components.Tag("被 #5 阻塞", components.TagToneWait, p)
+							components.AgentPill("W-01", "沈括", "backend", p)
+						})
+						myui.Row().Style(style.Gap(6), style.Align(style.Center)).Children(func() {
+							components.AgentAvatar("owner", "owner", 32, p)
+							components.AgentAvatar("全能助手", "orchestrator", 32, p)
+							components.ChannelTile("backend-arch", 30, p)
+							components.KeyCap("C", p)
+							components.ToggleSwitch(toggled, "Enable Island", func() { toggled = !toggled }, p)
+						})
+					})
+					components.SegmentedControlBlock([]components.SegmentedOption{
+						{ID: "all", Label: "全部"},
+						{ID: "chan", Label: "频道"},
+						{ID: "dm", Label: "私聊"},
+					}, "all", nil, p)
+				})
+
+				components.ColumnWell(p, func() {
+					components.EmptyCard(
+						"待办还是空的",
+						"选好仓库和角色就能派发，或由外部 Agent 认领推进。",
+						"新工单",
+						"C",
+						func() { emptyClicks++ },
+						p,
+					)
+				})
+			})
+		})
+	}, 720, 520)
+
+	tester.Frame()
+	if err := tester.Click("列表"); err != nil {
+		t.Fatalf("click segmented option 列表 failed: %v", err)
+	}
+	if activeTab != "list" {
+		t.Fatalf("expected activeTab=list, got %q", activeTab)
+	}
+	if err := tester.Click("Enable Island"); err != nil {
+		t.Fatalf("click ToggleSwitch failed: %v", err)
+	}
+	if !toggled {
+		t.Fatalf("expected ToggleSwitch toggled=true")
+	}
+	if img := tester.Image(); img == nil || img.Bounds().Dx() != 720 {
+		t.Fatalf("unexpected Papertrails render image: %v", img)
+	}
+}

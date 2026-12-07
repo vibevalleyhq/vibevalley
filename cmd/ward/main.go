@@ -37,6 +37,7 @@ func runCLI(args []string) int {
 	}
 	patterns = append(patterns, fs.Args()...)
 
+	normalizeGoToolchainEnv(*root)
 	cfg := LoadGuardConfig(*root)
 
 	switch cmd {

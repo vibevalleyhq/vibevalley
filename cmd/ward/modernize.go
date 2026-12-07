@@ -5,7 +5,6 @@ import (
 	"go/ast"
 	"go/doc/comment"
 	"go/types"
-	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -47,7 +46,7 @@ func RunModernize(rootDir string, patterns []string) (*ModernizeReport, error) {
 			packages.NeedTypesSizes |
 			packages.NeedModule,
 		Dir: absRoot,
-		Env: append(os.Environ(), "CGO_ENABLED=0"),
+		Env: goPackagesEnv(absRoot),
 	}
 
 	pkgs, err := packages.Load(loadCfg, patterns...)

@@ -1,8 +1,12 @@
 package views
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
+	"image/png"
+	"os"
+	"path/filepath"
 	"sync"
 	"testing"
 
@@ -336,5 +340,182 @@ func TestInboxFiltersBatchActionsVoiceBarAndNavigation(t *testing.T) {
 	tester.Frame()
 	if !wb.InboxArchived["inb-1"] || !wb.InboxArchived["inb-2"] {
 		t.Fatalf("expected all inbox items archived, got %+v", wb.InboxArchived)
+	}
+}
+
+func TestBoardAllModesAndChannelsRichTimelineVisualParity(t *testing.T) {
+	baseTs := int64(1765153560000)
+	pinAt := baseTs + 60000
+	unreadOne := int64(1)
+	orch := "orchestrator"
+	repo := "core-gateway"
+
+	iss4 := protocol.NewIssue("iss-4", 4, "网关 OAuth2 PKCE 令牌轮换与多租户限流改造", baseTs)
+	iss4.Status = protocol.IssueStatusInProgress
+	iss4.Priority = protocol.PriorityHigh
+	iss4.Repo = &repo
+	iss4.AssignedAgent = protocol.Ptr("W-01 沈括 · 后端架构")
+	iss4.Tags = []string{"Backend", "Gateway", "Security"}
+	iss4.Stage = protocol.IssueStage{State: protocol.IssueStageKindWorking}
+	iss4.Acceptance = &protocol.AcceptanceProgress{Passed: 1, Pending: 2, Total: 3}
+	due := protocol.JsNumber(baseTs + 3*86400000)
+	iss4.DueAt = &due
+
+	iss5 := protocol.NewIssue("iss-5", 5, "实现 Refresh Token 并发防重放锁与 Redis 降级限流", baseTs)
+	iss5.Status = protocol.IssueStatusInReview
+	iss5.Priority = protocol.PriorityUrgent
+	iss5.Repo = &repo
+	iss5.AssignedAgent = protocol.Ptr("W-01 沈括 · 后端架构")
+	iss5.Tags = []string{"Rust", "OAuth2", "P0"}
+	iss5.Stage = protocol.IssueStage{State: protocol.IssueStageKindAsking}
+	iss5.Acceptance = &protocol.AcceptanceProgress{Passed: 0, Pending: 2, Total: 2}
+
+	msg1 := protocol.ChatMessage{
+		Id:      "m-1",
+		Number:  1,
+		Channel: "backend-arch",
+		From:    "user",
+		Name:    "你",
+		Text:    "昨晚压测数据已同步至监控面板：\n- `core-gateway` 1,500 QPS 稳态 P99 耗时 **6.4 ms** (下降 3.1 ms)\n- 空闲连接回收延迟降至 **1.8 ms**\n- WebSocket 重连偏移校验 `lastSeq` 压测零丢失",
+		At:      baseTs,
+		Reactions: []protocol.Reaction{
+			{Emoji: "👀", By: []string{"user"}},
+			{Emoji: "🚀", By: []string{"shenkuo"}},
+		},
+	}
+	msg2 := protocol.ChatMessage{
+		Id:      "m-2",
+		Number:  2,
+		Channel: "backend-arch",
+		From:    "user",
+		Name:    "你",
+		Text:    "```rust\nlet _guard = RefreshLock::acquire(&tenant_id);\n// Coalesce concurrent token rotation within KeyLock<TenantId>\nlet next = oauth.rotate_once(refresh_token).await?;\n```\n并发刷新冲突率已归零，请林徽同步联调控制台 #10 的 429 退避重试横幅。",
+		At:      baseTs + 30000,
+		Pinned:  &pinAt,
+		Reactions: []protocol.Reaction{
+			{Emoji: "📌", By: []string{"user"}},
+			{Emoji: "👀", By: []string{"linhui"}},
+		},
+	}
+	msg3 := protocol.ChatMessage{
+		Id:      "m-3",
+		Number:  3,
+		Channel: "backend-arch",
+		From:    "orchestrator",
+		Name:    "全能主助手",
+		Text:    "我还没有可用的对话模型 API 密钥，想不了事。请到「设置 -> 模型商」里配置 API 密钥，填好再跟我说一遍。",
+		At:      baseTs + 60000,
+	}
+	msg4 := protocol.ChatMessage{
+		Id:      "m-4",
+		Number:  4,
+		Channel: "backend-arch",
+		From:    "user",
+		Name:    "你",
+		Text:    "做了「本周版本封板与行政采购周会纪要」",
+		At:      baseTs + 90000,
+		Note: &protocol.NoteCard{
+			ID:       "note-weekly-1",
+			Title:    "本周版本封板与行政采购周会纪要",
+			NoteType: protocol.NoteTypeDoc,
+			Version:  1,
+		},
+		Reactions: []protocol.Reaction{{Emoji: "👀", By: []string{"user"}}},
+	}
+
+	b := bridge.NewBridge(nil)
+	b.ApplyBundle(protocol.SliceMaskAll, protocol.SliceBundle{
+		Seq: 10,
+		Board: protocol.BoardSlice{
+			Seq:    10,
+			Issues: []protocol.Issue{iss4, iss5},
+		},
+		Sessions: protocol.SessionsSlice{
+			Seq: 10,
+			Sessions: []protocol.SessionView{
+				{Id: "sess-1", Name: "Claude Code", Runtime: "claude", Runs: 4, Phase: protocol.PhaseView{Tag: protocol.PhaseKindWorking}, PhaseText: "执行中"},
+				{Id: "sess-2", Name: "Codex", Runtime: "codex", Runs: 2, Phase: protocol.PhaseView{Tag: protocol.PhaseKindResting}, PhaseText: "就绪"},
+			},
+		},
+		Collab: protocol.CollabSlice{
+			Seq: 10,
+			Chat: &protocol.Chat{
+				Channels: []protocol.Channel{
+					{Id: "general", Type: protocol.ChannelTypeChannel, Title: "general", Description: "跨团队公告", At: baseTs},
+					{
+						Id: "backend-arch", Type: protocol.ChannelTypeChannel, Default: true,
+						Title: "backend-arch", Description: "网关 OAuth2 PKCE、PostgreSQL 连接池、Outbox 性能与上线评审",
+						Repo: &repo, Orchestrator: &orch,
+						Last: &protocol.ChannelLast{Name: "你", Text: "做了「本周版本封板与行政采购周会纪要」", At: baseTs + 90000},
+					},
+					{
+						Id: "product-console", Type: protocol.ChannelTypeChannel, Title: "product-console",
+						Unread: &unreadOne,
+						Last:   &protocol.ChannelLast{Name: "全能主助手", Text: "我还没有可用的...", At: baseTs + 60000},
+					},
+				},
+				UserMentions: []protocol.UserMention{
+					{Channel: "backend-arch", Address: "#backend-arch", Message: msg1},
+					{Channel: "backend-arch", Address: "#backend-arch", Message: msg2},
+					{Channel: "backend-arch", Address: "#backend-arch", Message: msg3},
+					{Channel: "backend-arch", Address: "#backend-arch", Message: msg4},
+				},
+			},
+			ChannelSummary: protocol.ChannelSummary{
+				UnreadTotal: 2,
+				UnreadUnder: map[string]int64{"product-console": 1},
+			},
+		},
+	})
+
+	sh := shell.NewDefaultShell(b, platform.NewHost())
+	sh.OpeningVisible = false
+	wb := NewWorkbench()
+	wb.Bind(sh)
+
+	tester := myui.NewTester(sh.View, 1280, 760)
+
+	// Exercise all 4 Board modes (kanban, list, schedule, calendar) + filter bar + dark mode.
+	sh.Navigate(string(shell.RouteBoard))
+	tester.Frame()
+	for _, btn := range []string{"List", "Calendar", "Schedule", "Kanban", "Filter", "Display"} {
+		if err := tester.Click(btn); err != nil {
+			t.Fatalf("board click %q: %v", btn, err)
+		}
+		tester.Frame()
+	}
+
+	// Render Channels rich timeline in Warm Light and Board in Warm Dark for optional visual review.
+	sh.Navigate(string(shell.RouteChannels))
+	tester.Frame()
+	if err := tester.Click("NoteCard note-weekly-1"); err != nil {
+		t.Fatalf("click rich NoteCard: %v", err)
+	}
+	tester.Frame()
+	if sh.Route != shell.RouteNotes {
+		t.Fatalf("expected RouteNotes, got %s", sh.Route)
+	}
+
+	if outDir := os.Getenv("VV_ACCEPT_SHOTS_DIR"); outDir != "" {
+		_ = os.MkdirAll(outDir, 0o755)
+		sh.Navigate(string(shell.RouteChannels))
+		tester.Frame()
+		var buf bytes.Buffer
+		if err := png.Encode(&buf, tester.Image()); err == nil {
+			_ = os.WriteFile(filepath.Join(outDir, "channels-rich-preview.png"), buf.Bytes(), 0o644)
+		}
+
+		sh.SetTheme("dark")
+		sh.Navigate(string(shell.RouteBoard))
+		wb.mu.Lock()
+		wb.BoardFilterOpen = false
+		wb.BoardShowClosed = false
+		wb.mu.Unlock()
+		sh.Bump()
+		tester.Frame()
+		buf.Reset()
+		if err := png.Encode(&buf, tester.Image()); err == nil {
+			_ = os.WriteFile(filepath.Join(outDir, "board-dark-preview.png"), buf.Bytes(), 0o644)
+		}
 	}
 }

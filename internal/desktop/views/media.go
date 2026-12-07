@@ -77,6 +77,7 @@ type mediaJobViewRow struct {
 	ID               string
 	Category         mediaFilterKind
 	KindLabel        string
+	KindIcon         string
 	Prompt           string
 	Model            string
 	Connection       string
@@ -95,14 +96,15 @@ func flattenMediaJob(job protocol.MediaJob) (mediaJobViewRow, bool) {
 	switch {
 	case job.Image != nil:
 		j := job.Image
-		detail := "Image asset"
+		detail := "图像素材"
 		if j.Attachment != nil && j.Attachment.Name != "" {
 			detail = j.Attachment.Name
 		}
 		return mediaJobViewRow{
 			ID:               j.Id,
 			Category:         mediaFilterImage,
-			KindLabel:        "Image",
+			KindLabel:        "图像",
+			KindIcon:         "image",
 			Prompt:           j.Prompt,
 			Model:            j.Model,
 			Connection:       j.Connection,
@@ -118,7 +120,7 @@ func flattenMediaJob(job protocol.MediaJob) (mediaJobViewRow, bool) {
 		}, true
 	case job.Audio != nil:
 		j := job.Audio
-		detail := "Audio (" + string(j.Kind) + ")"
+		detail := "音频 (" + string(j.Kind) + ")"
 		if j.Format != nil {
 			detail += " · " + string(*j.Format)
 		}
@@ -128,7 +130,8 @@ func flattenMediaJob(job protocol.MediaJob) (mediaJobViewRow, bool) {
 		return mediaJobViewRow{
 			ID:               j.Id,
 			Category:         mediaFilterAudio,
-			KindLabel:        "Audio/" + string(j.Kind),
+			KindLabel:        "音频",
+			KindIcon:         "audio",
 			Prompt:           j.Prompt,
 			Model:            j.Model,
 			Connection:       j.Connection,
@@ -144,11 +147,12 @@ func flattenMediaJob(job protocol.MediaJob) (mediaJobViewRow, bool) {
 		}, true
 	case job.Speech != nil:
 		j := job.Speech
-		detail := fmt.Sprintf("Voice %s · %s", j.Voice, j.Format)
+		detail := fmt.Sprintf("音色 %s · %s", j.Voice, j.Format)
 		return mediaJobViewRow{
 			ID:               j.Id,
 			Category:         mediaFilterSpeech,
-			KindLabel:        "Speech",
+			KindLabel:        "语音",
+			KindIcon:         "call",
 			Prompt:           j.Prompt,
 			Model:            j.Model,
 			Connection:       j.Connection,
@@ -164,14 +168,15 @@ func flattenMediaJob(job protocol.MediaJob) (mediaJobViewRow, bool) {
 		}, true
 	case job.Understanding != nil:
 		j := job.Understanding
-		detail := fmt.Sprintf("%d input(s) · cleanup %s", len(j.Inputs), j.Cleanup)
+		detail := fmt.Sprintf("%d 项输入 · 清理 %s", len(j.Inputs), j.Cleanup)
 		if j.Result != nil && j.Result.Text != "" {
 			detail = j.Result.Text
 		}
 		return mediaJobViewRow{
 			ID:               j.Id,
 			Category:         mediaFilterUnderstanding,
-			KindLabel:        "Understanding",
+			KindLabel:        "多模态理解",
+			KindIcon:         "understand",
 			Prompt:           j.Prompt,
 			Model:            j.Model,
 			Connection:       j.Connection,
@@ -191,7 +196,7 @@ func flattenMediaJob(job protocol.MediaJob) (mediaJobViewRow, bool) {
 }
 
 // mediaStatusBadge maps all 11 media job states (8 MediaPhase + 3 MediaUnderstandingPhase)
-// to human-readable labels and semantic TagTones.
+// to canonical labels and semantic TagTones.
 func mediaStatusBadge(phase string) (string, components.TagTone) {
 	switch strings.ToLower(strings.TrimSpace(phase)) {
 	case string(protocol.MediaUnderstandingPhaseAuthorized):
@@ -221,9 +226,65 @@ func mediaStatusBadge(phase string) (string, components.TagTone) {
 	}
 }
 
-// renderMediaView renders the /media Media Library view driven by s.Bridge.Ops().Media & MediaSummary.
+func mediaStatusDisplay(s *shell.Shell, canonical string) string {
+	if nfIsEn(s) {
+		return canonical
+	}
+	switch canonical {
+	case "Authorized":
+		return "已授权"
+	case "Queued":
+		return "排队中"
+	case "Uploading":
+		return "上传中"
+	case "Generating":
+		return "生成中"
+	case "Downloading":
+		return "下载中"
+	case "Ready":
+		return "已完成"
+	case "Incomplete":
+		return "未完整"
+	case "Failed":
+		return "失败"
+	case "Download Failed":
+		return "下载失败"
+	case "Canceled":
+		return "已取消"
+	default:
+		return "未知"
+	}
+}
+
+func mediaCardAccent(p components.Palette, cat mediaFilterKind) style.Color {
+	if p.Dark {
+		switch cat {
+		case mediaFilterImage:
+			return style.RGB(0x25, 0x35, 0x1E)
+		case mediaFilterAudio:
+			return style.RGB(0x36, 0x2B, 0x18)
+		case mediaFilterSpeech:
+			return style.RGB(0x1E, 0x2D, 0x3D)
+		default:
+			return style.RGB(0x2D, 0x24, 0x38)
+		}
+	}
+	switch cat {
+	case mediaFilterImage:
+		return style.RGB(0xEC, 0xF3, 0xE4)
+	case mediaFilterAudio:
+		return style.RGB(0xFD, 0xF3, 0xDD)
+	case mediaFilterSpeech:
+		return style.RGB(0xEB, 0xF3, 0xFC)
+	default:
+		return style.RGB(0xF3, 0xEE, 0xFA)
+	}
+}
+
+// renderMediaView renders the /media Media Library view in crisp Papertrails Warm Light / Dark style.
 func renderMediaView(w *Workbench, s *shell.Shell) {
 	p := s.Env.Palette
+	c := nfColors(p)
 	st := mediaStateFor(w)
 	_ = st.rev.Get()
 
@@ -278,148 +339,129 @@ func renderMediaView(w *Workbench, s *shell.Shell) {
 
 	myui.Column().
 		Label("media-library-view").
-		Style(style.Grow(1), style.Height(style.Percent(100)), style.Background(p.Page)).
+		Style(style.Grow(1), style.Height(style.Percent(100)), style.Background(c.warmPageBg)).
 		Children(func() {
-			subtitle := fmt.Sprintf("%d items · %d active", len(allRows), summary.ActiveCount)
-			viewHeader(p, "media", "Media Library", subtitle, func() {
-				if summary.ActiveCount > 0 {
-					components.Tag(fmt.Sprintf("%d Active Jobs", summary.ActiveCount), components.TagToneWait, p)
-				}
-				gridVar := components.ButtonSecondary
-				listVar := components.ButtonSecondary
-				if mode == mediaViewGrid {
-					gridVar = components.ButtonPrimary
-				} else {
-					listVar = components.ButtonPrimary
-				}
-				components.ActionButton("Grid", gridVar, p).
-					Label("media-mode-grid").
-					OnClick(func() {
-						st.mu.Lock()
-						st.Mode = mediaViewGrid
-						st.mu.Unlock()
-						st.bump(s)
-					})
-				components.ActionButton("List", listVar, p).
-					Label("media-mode-list").
-					OnClick(func() {
-						st.mu.Lock()
-						st.Mode = mediaViewList
-						st.mu.Unlock()
-						st.bump(s)
-					})
-			})
-
-			// Filter tabs + search bar
+			// Single clean 52px Papertrails toolbar
 			myui.Row().
 				Label("media-filter-bar").
 				Style(
+					style.Height(52),
 					style.PaddingX(16),
-					style.PaddingY(10),
-					style.Gap(8),
+					style.Gap(10),
 					style.Align(style.Center),
 					style.Justify(style.SpaceBetween),
-					style.BorderWidth(1),
-					style.BorderColor(p.Line),
+					style.Background(c.canvasBg),
+					style.BorderWidth(0, 0, 1, 0),
+					style.BorderColor(c.border),
+					style.NoShrink(true),
 				).
 				Children(func() {
-					tabs := []struct {
-						kind  mediaFilterKind
-						label string
-					}{
-						{mediaFilterAll, "All"},
-						{mediaFilterImage, "Image"},
-						{mediaFilterAudio, "Audio"},
-						{mediaFilterSpeech, "Speech"},
-						{mediaFilterUnderstanding, "Understanding"},
-					}
-					myui.Row().Style(style.Gap(6), style.Align(style.Center)).Children(func() {
-						for _, t := range tabs {
-							cur := t
-							variant := components.ButtonSecondary
-							if filter == cur.kind {
-								variant = components.ButtonPrimary
-							}
-							components.ActionButton(cur.label, variant, p).
-								Label("media-filter-" + string(cur.kind)).
-								OnClick(func() {
-									st.mu.Lock()
-									st.Filter = cur.kind
-									st.mu.Unlock()
-									st.bump(s)
-								})
-						}
+					// Left: title + segmented filter + search
+					myui.Row().Style(style.Gap(10), style.Align(style.Center)).Children(func() {
+						components.Icon("media", 15, c.accent)
+						myui.Text(nfTr(s, "素材库", "Media Library")).Style(
+							style.Font(components.DefaultTypography.Sans),
+							style.FontSize(14),
+							style.FontWeight(600),
+							style.TextColor(c.ink),
+							style.NoWrap(true),
+						)
+						nfSegmentedControl(c, string(filter), []nfSegOption{
+							{ID: string(mediaFilterAll), Label: "media-filter-all", Text: nfTr(s, "全部", "All")},
+							{ID: string(mediaFilterImage), Label: "media-filter-image", Text: nfTr(s, "图像", "Image")},
+							{ID: string(mediaFilterAudio), Label: "media-filter-audio", Text: nfTr(s, "音频", "Audio")},
+							{ID: string(mediaFilterSpeech), Label: "media-filter-speech", Text: nfTr(s, "语音", "Speech")},
+							{ID: string(mediaFilterUnderstanding), Label: "media-filter-understanding", Text: nfTr(s, "理解", "Understand")},
+						}, func(id string) {
+							st.mu.Lock()
+							st.Filter = mediaFilterKind(id)
+							st.mu.Unlock()
+							st.bump(s)
+						})
+						nfCleanSearchInput(c, st.Search, nfTr(s, "搜索提示词、模型...", "Search media jobs..."), 190)
 					})
-					myui.Box().Style(style.Width(220)).Children(func() {
-						components.SearchField(st.Search, "Search media jobs...", p)
+
+					// Right: active job badge + Grid/List segmented toggle
+					myui.Row().Style(style.Gap(8), style.Align(style.Center)).Children(func() {
+						if summary.ActiveCount > 0 {
+							components.Tag(fmt.Sprintf("%d %s", summary.ActiveCount, nfTr(s, "个运行中", "Active")), components.TagToneWait, p)
+						}
+						nfSegmentedControl(c, string(mode), []nfSegOption{
+							{ID: string(mediaViewGrid), Label: "media-mode-grid", Text: nfTr(s, "网格", "Grid")},
+							{ID: string(mediaViewList), Label: "media-mode-list", Text: nfTr(s, "列表", "List")},
+						}, func(id string) {
+							st.mu.Lock()
+							st.Mode = mediaViewMode(id)
+							st.mu.Unlock()
+							st.bump(s)
+						})
 					})
 				})
 
-			// Main content + detail inspector split
+			// Main content + warm sidebar detail inspector split
 			myui.Row().Style(style.Grow(1), style.Height(style.Percent(100))).Children(func() {
-				// Left items grid or list
 				myui.Column().
 					Label("media-items-pane").
-					Style(style.Grow(1), style.Height(style.Percent(100)), style.Padding(12)).
+					Style(style.Grow(1), style.Height(style.Percent(100)), style.Padding(16), style.Background(c.warmPageBg)).
 					Children(func() {
 						if len(filtered) == 0 {
 							myui.Column().
 								Label("media-empty-state").
-								Style(style.Grow(1), style.Align(style.Center), style.Justify(style.Center), style.Gap(6)).
+								Style(style.Grow(1), style.Align(style.Center), style.Justify(style.Center), style.Gap(8)).
 								Children(func() {
-									components.Icon("media", 24, p.Muted)
-									myui.Text("No media jobs match the active filter").Style(
+									components.Icon("media", 26, c.faint)
+									myui.Text(nfTr(s, "当前筛选条件下没有媒体任务", "No media jobs match the active filter")).Style(
 										style.Font(components.DefaultTypography.Sans),
 										style.FontSize(13),
-										style.TextColor(p.Muted),
+										style.TextColor(c.muted),
 									)
 								})
 							return
 						}
 						components.ScrollContainer(p, func() {
 							if mode == mediaViewGrid {
-								renderMediaGrid(p, s, st, filtered, selectedRow)
+								renderMediaGrid(p, c, s, st, filtered, selectedRow)
 							} else {
-								renderMediaList(p, s, st, filtered, selectedRow)
+								renderMediaList(p, c, s, st, filtered, selectedRow)
 							}
 						})
 					})
 
-				// Right detail inspector
-				renderMediaInspector(p, selectedRow)
+				renderMediaInspector(p, c, s, selectedRow)
 			})
 		})
 }
 
 func renderMediaGrid(
 	p components.Palette,
+	c nfPalette,
 	s *shell.Shell,
 	st *mediaViewState,
 	rows []mediaJobViewRow,
 	selected *mediaJobViewRow,
 ) {
-	myui.Row().Label("media-grid").Style(style.Gap(10), style.Wrap(true)).Children(func() {
+	myui.Row().Label("media-grid").Style(style.Gap(12), style.Wrap(true)).Children(func() {
 		for _, row := range rows {
 			cur := row
 			isSel := selected != nil && selected.ID == cur.ID
-			bg := p.Elevated
-			border := p.Line
+			border := c.border
 			if isSel {
-				bg = p.Selected
-				border = p.Accent
+				border = c.accent
 			}
 			badgeText, badgeTone := mediaStatusBadge(cur.Phase)
+			previewBg := mediaCardAccent(p, cur.Category)
 
 			myui.Column().
 				Label("media-card-"+cur.ID).
 				Style(
-					style.Width(210),
-					style.Padding(10),
-					style.Gap(6),
-					style.Background(bg),
+					style.Width(232),
+					style.Background(c.canvasBg),
 					style.BorderWidth(1),
 					style.BorderColor(border),
-					style.Radius(components.DefaultRadii.MD),
+					style.Radius(10),
+					style.Shadow(c.cardShadow),
+					style.Overflow(style.Clip),
+					style.Cursor(style.CursorPointer),
 				).
 				OnClick(func() {
 					st.mu.Lock()
@@ -428,25 +470,41 @@ func renderMediaGrid(
 					st.bump(s)
 				}).
 				Children(func() {
-					myui.Row().Style(style.Justify(style.SpaceBetween), style.Align(style.Center)).Children(func() {
-						components.PillBadge(cur.KindLabel, p)
-						components.Tag(badgeText, badgeTone, p)
+					// Soft Papertrails category preview band
+					myui.Row().
+						Style(
+							style.Height(58),
+							style.PaddingX(12),
+							style.Align(style.Center),
+							style.Justify(style.SpaceBetween),
+							style.Background(previewBg),
+						).
+						Children(func() {
+							components.Icon(cur.KindIcon, 22, c.muted)
+							components.Tag(mediaStatusDisplay(s, badgeText), badgeTone, p)
+						})
+
+					myui.Column().Style(style.Padding(12), style.Gap(6)).Children(func() {
+						prompt := cur.Prompt
+						if prompt == "" {
+							prompt = cur.ID
+						}
+						myui.Text(prompt).Style(
+							style.Font(components.DefaultTypography.Sans),
+							style.FontSize(12.5),
+							style.FontWeight(600),
+							style.TextColor(c.ink),
+						)
+						myui.Row().Style(style.Align(style.Center), style.Justify(style.SpaceBetween), style.Gap(6)).Children(func() {
+							myui.Text(cur.Model).Style(
+								style.Font(components.DefaultTypography.Mono),
+								style.FontSize(11),
+								style.TextColor(c.muted),
+								style.NoWrap(true),
+							)
+							components.PillBadge(cur.KindLabel, p)
+						})
 					})
-					prompt := cur.Prompt
-					if prompt == "" {
-						prompt = cur.ID
-					}
-					myui.Text(prompt).Style(
-						style.Font(components.DefaultTypography.Sans),
-						style.FontSize(12),
-						style.FontWeight(600),
-						style.TextColor(p.Ink),
-					)
-					myui.Text(cur.Model).Style(
-						style.Font(components.DefaultTypography.Mono),
-						style.FontSize(11),
-						style.TextColor(p.Muted),
-					)
 				})
 		}
 	})
@@ -454,35 +512,38 @@ func renderMediaGrid(
 
 func renderMediaList(
 	p components.Palette,
+	c nfPalette,
 	s *shell.Shell,
 	st *mediaViewState,
 	rows []mediaJobViewRow,
 	selected *mediaJobViewRow,
 ) {
-	myui.Column().Label("media-list").Style(style.Grow(1), style.Gap(6)).Children(func() {
+	myui.Column().Label("media-list").Style(style.Grow(1), style.Gap(8)).Children(func() {
 		for _, row := range rows {
 			cur := row
 			isSel := selected != nil && selected.ID == cur.ID
-			bg := p.Page
-			border := p.Line
+			bg := c.canvasBg
+			border := c.border
 			if isSel {
-				bg = p.Selected
-				border = p.Accent
+				bg = c.activeRow
+				border = c.accent
 			}
 			badgeText, badgeTone := mediaStatusBadge(cur.Phase)
 
 			myui.Row().
 				Label("media-row-"+cur.ID).
 				Style(
-					style.PaddingX(10),
-					style.PaddingY(8),
+					style.PaddingX(12),
+					style.PaddingY(10),
 					style.Gap(10),
 					style.Align(style.Center),
 					style.Justify(style.SpaceBetween),
 					style.Background(bg),
 					style.BorderWidth(1),
 					style.BorderColor(border),
-					style.Radius(components.DefaultRadii.SM),
+					style.Radius(8),
+					style.Shadow(c.cardShadow),
+					style.Cursor(style.CursorPointer),
 				).
 				OnClick(func() {
 					st.mu.Lock()
@@ -492,82 +553,96 @@ func renderMediaList(
 				}).
 				Children(func() {
 					myui.Row().Style(style.Gap(8), style.Align(style.Center)).Children(func() {
+						components.Icon(cur.KindIcon, 14, c.muted)
 						components.PillBadge(cur.KindLabel, p)
 						myui.Text(cur.Prompt).Style(
 							style.Font(components.DefaultTypography.Sans),
-							style.FontSize(12),
-							style.FontWeight(600),
-							style.TextColor(p.Ink),
+							style.FontSize(12.5),
+							style.FontWeight(500),
+							style.TextColor(c.ink),
 						)
 					})
 					myui.Row().Style(style.Gap(8), style.Align(style.Center)).Children(func() {
 						myui.Text(cur.Model).Style(
 							style.Font(components.DefaultTypography.Mono),
 							style.FontSize(11),
-							style.TextColor(p.Faint),
+							style.TextColor(c.faint),
 						)
-						components.Tag(badgeText, badgeTone, p)
+						components.Tag(mediaStatusDisplay(s, badgeText), badgeTone, p)
 					})
 				})
 		}
 	})
 }
 
-func renderMediaInspector(p components.Palette, selected *mediaJobViewRow) {
+func renderMediaInspector(p components.Palette, c nfPalette, s *shell.Shell, selected *mediaJobViewRow) {
 	myui.Column().
 		Label("media-inspector").
 		Style(
-			style.Width(280),
+			style.Width(284),
+			style.NoShrink(true),
 			style.Height(style.Percent(100)),
-			style.Padding(14),
-			style.Gap(10),
-			style.Background(p.Side),
-			style.BorderWidth(1),
-			style.BorderColor(p.Line),
+			style.Padding(16),
+			style.Gap(12),
+			style.Background(c.sidebarBg),
+			style.BorderWidth(0, 0, 0, 1),
+			style.BorderColor(c.border),
 		).
 		Children(func() {
-			myui.Text("Inspector").Style(
+			myui.Text(nfTr(s, "素材详情", "Inspector")).Style(
 				style.Font(components.DefaultTypography.Sans),
-				style.FontSize(13),
+				style.FontSize(13.5),
 				style.FontWeight(600),
-				style.TextColor(p.Ink),
+				style.TextColor(c.ink),
 			)
 			components.Divider(p)
 
 			if selected == nil {
-				myui.Text("Select a media job to inspect details.").Style(
+				myui.Text(nfTr(s, "点击左侧任务卡片查看详情。", "Select a media job to inspect details.")).Style(
 					style.Font(components.DefaultTypography.Sans),
 					style.FontSize(12),
-					style.TextColor(p.Faint),
+					style.TextColor(c.faint),
 				)
 				return
 			}
 
 			badgeText, badgeTone := mediaStatusBadge(selected.Phase)
 			myui.Row().Style(style.Gap(6), style.Align(style.Center)).Children(func() {
-				components.Tag(badgeText, badgeTone, p)
+				components.Tag(mediaStatusDisplay(s, badgeText), badgeTone, p)
 				components.PillBadge(selected.KindLabel, p)
 			})
 
-			inspectorField(p, "Job ID", selected.ID)
-			inspectorField(p, "Prompt", selected.Prompt)
-			inspectorField(p, "Model", selected.Model)
-			inspectorField(p, "Connection", selected.Connection)
-			inspectorField(p, "Source", selected.Source)
-			inspectorField(p, "Output", selected.DetailSummary)
-			if selected.PhaseText != "" {
-				inspectorField(p, "Phase Detail", selected.PhaseText)
-			}
+			myui.Column().
+				Style(
+					style.Padding(12),
+					style.Gap(10),
+					style.Radius(9),
+					style.Background(c.canvasBg),
+					style.BorderWidth(1),
+					style.BorderColor(c.border),
+				).
+				Children(func() {
+					inspectorField(c, nfTr(s, "任务编号", "Job ID"), selected.ID)
+					inspectorField(c, nfTr(s, "提示词 / 描述", "Prompt"), selected.Prompt)
+					inspectorField(c, nfTr(s, "模型", "Model"), selected.Model)
+					inspectorField(c, nfTr(s, "连接通道", "Connection"), selected.Connection)
+					inspectorField(c, nfTr(s, "来源", "Source"), selected.Source)
+					inspectorField(c, nfTr(s, "输出摘要", "Output"), selected.DetailSummary)
+					if selected.PhaseText != "" {
+						inspectorField(c, nfTr(s, "阶段说明", "Phase Detail"), selected.PhaseText)
+					}
+				})
+
 			if selected.Problem != "" {
-				myui.Column().Style(style.Gap(4), style.Padding(8), style.Background(p.BadSoft), style.Radius(components.DefaultRadii.SM)).Children(func() {
-					myui.Text("Problem").Style(style.FontSize(11), style.FontWeight(600), style.TextColor(p.Berry))
-					myui.Text(selected.Problem).Style(style.FontSize(11), style.TextColor(p.Ink))
+				myui.Column().Style(style.Gap(4), style.Padding(10), style.Background(p.BadSoft), style.Radius(8)).Children(func() {
+					myui.Text(nfTr(s, "异常信息", "Problem")).Style(style.FontSize(11.5), style.FontWeight(600), style.TextColor(p.Berry))
+					myui.Text(selected.Problem).Style(style.FontSize(11.5), style.TextColor(c.ink))
 				})
 			}
 		})
 }
 
-func inspectorField(p components.Palette, label, value string) {
+func inspectorField(c nfPalette, label, value string) {
 	if value == "" {
 		value = "—"
 	}
@@ -575,12 +650,12 @@ func inspectorField(p components.Palette, label, value string) {
 		myui.Text(label).Style(
 			style.Font(components.DefaultTypography.Sans),
 			style.FontSize(11),
-			style.TextColor(p.Faint),
+			style.TextColor(c.faint),
 		)
 		myui.Text(value).Style(
 			style.Font(components.DefaultTypography.Sans),
 			style.FontSize(12),
-			style.TextColor(p.Ink),
+			style.TextColor(c.ink),
 		)
 	})
 }

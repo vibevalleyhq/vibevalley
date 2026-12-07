@@ -69,26 +69,31 @@ func CodeBlock(p components.Palette, opts CodeBlockOptions) myui.Element {
 	return myui.Column().Style(
 		style.Background(p.CodeBg),
 		style.BorderWidth(1),
-		style.BorderColor(p.Line),
-		style.Radius(components.DefaultRadii.MD),
+		style.BorderColor(p.ShellBorder),
+		style.Radius(components.DefaultRadii.LG),
 		style.Overflow(style.Clip),
 	).Children(func() {
 		myui.Row().Style(
-			style.Height(28),
-			style.PaddingX(10),
+			style.Height(30),
+			style.PaddingX(12),
 			style.Align(style.Center),
 			style.Justify(style.SpaceBetween),
-			style.Background(p.Side),
+			style.Background(p.CodeBg),
 		).Children(func() {
-			components.PillBadge(langLabel, p)
+			myui.Text(langLabel).Style(
+				style.Font(components.DefaultTypography.Mono),
+				style.FontSize(11.5),
+				style.FontWeight(500),
+				style.TextColor(p.Faint),
+				style.NoWrap(true),
+			)
 			components.IconButton("copy", "Copy code", false, p).OnClick(func() {
 				if opts.OnCopy != nil {
 					opts.OnCopy(opts.Code)
 				}
 			})
 		})
-		components.Divider(p)
-		myui.Column().Style(style.Padding(10), style.Gap(2)).Children(func() {
+		myui.Column().Style(style.Padding(0, 12, 12, 12), style.Gap(2)).Children(func() {
 			for _, line := range lines {
 				l := line
 				myui.Row().Style(style.Gap(10), style.Align(style.Start)).Children(func() {

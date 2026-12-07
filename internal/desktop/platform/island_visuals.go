@@ -85,15 +85,15 @@ func IslandActivityIcon(kind protocol.HostIslandActivityKind) string {
 	case protocol.HostIslandActivityKindRunningCmd:
 		return "terminal"
 	case protocol.HostIslandActivityKindThinking:
-		return "sparkles"
+		return "idea"
 	case protocol.HostIslandActivityKindSearching:
 		return "search"
 	case protocol.HostIslandActivityKindAsking:
-		return "help"
+		return "info"
 	case protocol.HostIslandActivityKindReviewing:
 		return "check"
 	case protocol.HostIslandActivityKindError:
-		return "alert"
+		return "warn"
 	default:
 		return "settings"
 	}
@@ -319,6 +319,10 @@ func DrawAlertRippleDot(p *myui.Painter, bounds myui.Rect, color style.Color, do
 			ring := (&myui.Path{}).Circle(cx, cy, rippleR)
 			p.StrokePath(ring, 1.2, color.Alpha(alpha))
 		}
+	} else {
+		// Subtle resting radar halo so snapshot / reduced-motion captures still read as an alert dot.
+		ring := (&myui.Path{}).Circle(cx, cy, r*1.75)
+		p.StrokePath(ring, 1.0, color.Alpha(0.38))
 	}
 	dot := (&myui.Path{}).Circle(cx, cy, r)
 	p.FillPath(dot, color)
@@ -497,17 +501,39 @@ func renderIslandTopStrip(vm IslandViewModel, stripH float32, isExpanded, reduce
 }
 
 func renderAvatarsAndActionStrip(vm IslandViewModel, isExpanded, reduce bool) {
-	// Left wing: up to 2 deduplicated Papertrails avatars
+	// Left wing: up to 2 deduplicated Papertrails avatars + optional "+N" overflow badge
 	avatars := CompactAvatars(vm.Glance.Rows, 2)
-	myui.Row().Style(style.Gap(5), style.Align(style.Center)).Children(func() {
+	myui.Row().Style(style.Gap(4), style.Align(style.Center)).Children(func() {
 		if len(avatars) == 0 {
 			myui.Box().Style(style.Width(6), style.Height(6), style.Radius(3), style.Background(IslandDim.Alpha(0.5)))
 		} else {
 			for idx, row := range avatars {
-				renderIslandAvatar(row, 18, false, idx > 0)
+				renderIslandAvatar(row, 20, false, idx > 0)
+			}
+			if extra := len(vm.Glance.Rows) - len(avatars); extra > 0 {
+				myui.Box().
+					Style(
+						style.Height(18),
+						style.PaddingX(6),
+						style.Align(style.Center),
+						style.Justify(style.Center),
+						style.Radius(9),
+						style.Background(style.RGBA(255, 255, 255, 0.12)),
+						style.BorderWidth(1),
+						style.BorderColor(style.RGBA(255, 255, 255, 0.14)),
+					).
+					Children(func() {
+						myui.Text(fmt.Sprintf("+%d", extra)).Style(
+							style.Font(components.DefaultTypography.Mono),
+							style.FontSize(10),
+							style.FontWeight(600),
+							style.TextColor(IslandCream),
+							style.NoWrap(true),
+						)
+					})
 			}
 		}
-		if vm.Glance.Strip.Working != "" {
+		if vm.Glance.Waiting == 0 && vm.Glance.Strip.Working != "" {
 			myui.Text(vm.Glance.Strip.Working).Style(
 				style.Font(components.DefaultTypography.Sans),
 				style.FontSize(11),
@@ -523,27 +549,40 @@ func renderAvatarsAndActionStrip(vm IslandViewModel, isExpanded, reduce bool) {
 		myui.Box().Style(style.Width(vm.NotchWidth), style.NoShrink(true))
 	}
 
-	// Right wing: alert ripple OR living 3-bar activity waveform + verb
+	// Right wing: amber pill alert ("1 项等你确认") OR living 3-bar activity waveform + verb
 	myui.Row().Style(style.Gap(5), style.Align(style.Center)).Children(func() {
 		if vm.Glance.Waiting > 0 {
 			alertColor := islandLeadAlertColor(vm.Glance)
-			myui.Box().
-				Label("island-alert-ripple").
-				Style(style.Width(12), style.Height(12)).
-				Draw(func(painter *myui.Painter, r myui.Rect) {
-					DrawAlertRippleDot(painter, r, alertColor, 5.5, vm.AnimTimeSec, !vm.SnapshotMode, reduce)
-				})
 			label := vm.Glance.Strip.Waiting
 			if label == "" {
 				label = fmt.Sprintf("%d waiting", vm.Glance.Waiting)
 			}
-			myui.Text(label).Style(
-				style.Font(components.DefaultTypography.Sans),
-				style.FontSize(11),
-				style.FontWeight(600),
-				style.TextColor(alertColor),
-				style.NoWrap(true),
-			)
+			myui.Row().
+				Style(
+					style.Height(22),
+					style.PaddingX(8),
+					style.Gap(5),
+					style.Align(style.Center),
+					style.Radius(99),
+					style.Background(alertColor.Alpha(0.14)),
+					style.BorderWidth(1),
+					style.BorderColor(alertColor.Alpha(0.45)),
+				).
+				Children(func() {
+					myui.Box().
+						Label("island-alert-ripple").
+						Style(style.Width(10), style.Height(10)).
+						Draw(func(painter *myui.Painter, r myui.Rect) {
+							DrawAlertRippleDot(painter, r, alertColor, 5.5, vm.AnimTimeSec, !vm.SnapshotMode, reduce)
+						})
+					myui.Text(label).Style(
+						style.Font(components.DefaultTypography.Sans),
+						style.FontSize(11),
+						style.FontWeight(600),
+						style.TextColor(alertColor),
+						style.NoWrap(true),
+					)
+				})
 		} else if len(vm.Glance.Rows) > 0 {
 			lead := vm.Glance.Rows[0]
 			leadColor := IslandRingColor(lead)
@@ -641,8 +680,10 @@ func renderMinimalBarStrip(vm IslandViewModel, reduce bool) {
 func renderIslandExpandedBody(vm IslandViewModel, p components.Palette, reduce bool, actions IslandGlanceActions) {
 	myui.Column().
 		Label("island-expanded-body").
-		Style(style.PaddingTop(8), style.PaddingX(8), style.PaddingBottom(6), style.Gap(4)).
+		Style(style.PaddingTop(4), style.PaddingX(8), style.PaddingBottom(6), style.Gap(5)).
 		Children(func() {
+			// Subtle obsidian divider under top strip matching Swift VibeValleyIsland
+			myui.Box().Style(style.Height(1), style.Width(style.Percent(100)), style.MarginBottom(2), style.Background(IslandCream.Alpha(0.09)))
 			if len(vm.Glance.Rows) == 0 {
 				// Calm zen idle line
 				idleText := vm.Glance.Strip.Idle
@@ -659,7 +700,7 @@ func renderIslandExpandedBody(vm IslandViewModel, p components.Palette, reduce b
 						style.Justify(style.Center),
 					).
 					Children(func() {
-						components.Icon("sparkles", 13, IslandLeaf)
+						components.Icon("idea", 13, IslandLeaf)
 						myui.Text(idleText).Style(
 							style.Font(components.DefaultTypography.Sans),
 							style.FontSize(12),
@@ -680,15 +721,18 @@ func renderIslandExpandedBody(vm IslandViewModel, p components.Palette, reduce b
 					Label("island-overflow-footer").
 					Style(
 						style.Height(float32(IslandOverflowFooterHeight)),
+						style.Gap(8),
 						style.Align(style.Center),
 						style.Justify(style.Center),
 					).
 					Children(func() {
-						myui.Text(fmt.Sprintf("+%d more active", overflow)).Style(
+						myui.Box().Style(style.Width(20), style.Height(1), style.Background(IslandDim.Alpha(0.30)))
+						myui.Text(fmt.Sprintf("+%d more", overflow)).Style(
 							style.Font(components.DefaultTypography.Sans),
 							style.FontSize(11),
 							style.TextColor(IslandDim),
 						)
+						myui.Box().Style(style.Width(20), style.Height(1), style.Background(IslandDim.Alpha(0.30)))
 					})
 			}
 		})
@@ -702,39 +746,54 @@ func renderIslandExpandedRow(row protocol.HostIslandGlanceRow, vm IslandViewMode
 		railH = 16
 		railAlpha = 0.85
 	}
+	rowBg := style.Transparent
+	rowBorder := style.Transparent
+	if row.NeedsHuman {
+		rowBg = accent.Alpha(0.09)
+		rowBorder = accent.Alpha(0.30)
+	}
+	attrs := []style.Attr{
+		style.Direction(style.Horizontal),
+		style.Height(float32(IslandRowHeight)),
+		style.PaddingX(9),
+		style.Gap(10),
+		style.Align(style.Center),
+		style.Radius(12),
+		style.Background(rowBg),
+		style.Cursor(style.CursorPointer),
+		style.Hover(style.Background(IslandCream.Alpha(0.09))),
+	}
+	if rowBorder.A > 0 {
+		attrs = append(attrs, style.BorderWidth(1), style.BorderColor(rowBorder))
+	}
 	myui.ButtonBase().
-		Label("island-row-"+row.Issue).
-		Style(
-			style.Direction(style.Horizontal),
-			style.Height(float32(IslandRowHeight)),
-			style.PaddingX(8),
-			style.Gap(10),
-			style.Align(style.Center),
-			style.Radius(10),
-			style.Cursor(style.CursorPointer),
-			style.Hover(style.Background(IslandCream.Alpha(0.08))),
-		).
+		Label("island-row-" + row.Issue).
+		Style(attrs...).
 		OnClick(func() {
 			if actions.OnOpenIssue != nil {
 				actions.OnOpenIssue(row.Issue)
 			}
 		}).
 		Children(func() {
-			// Left semantic accent rail
-			myui.Box().Style(
-				style.Width(2.5),
-				style.Height(railH),
-				style.Radius(1.5),
-				style.NoShrink(true),
-				style.Background(accent.Alpha(railAlpha)),
-			)
+			// Left semantic accent rail (prominent on waiting/needsHuman rows)
+			if row.NeedsHuman {
+				myui.Box().Style(
+					style.Width(2.5),
+					style.Height(railH),
+					style.Radius(1.5),
+					style.NoShrink(true),
+					style.Background(accent.Alpha(railAlpha)),
+				)
+			} else {
+				myui.Box().Style(style.Width(2.5), style.NoShrink(true))
+			}
 
 			// Circular Papertrails avatar
 			renderIslandAvatar(row, 29, row.ShowRuntimeBadge, false)
 
-			// Title + agent metadata + activity verb
-			myui.Column().Style(style.Grow(1), style.Gap(2)).Children(func() {
-				myui.Row().Style(style.Gap(5), style.Align(style.Center)).Children(func() {
+			// Title + agent metadata + inline activity waveform/icon + verb
+			myui.Column().Style(style.Grow(1), style.Gap(2), style.Overflow(style.Clip)).Children(func() {
+				myui.Row().Style(style.Gap(5), style.Align(style.Center), style.Overflow(style.Clip)).Children(func() {
 					if row.AgentName != nil && *row.AgentName != "" {
 						myui.Text(*row.AgentName).Style(
 							style.Font(components.DefaultTypography.Sans),
@@ -749,7 +808,7 @@ func renderIslandExpandedRow(row protocol.HostIslandGlanceRow, vm IslandViewMode
 							style.PaddingX(4.5),
 							style.PaddingY(1),
 							style.Radius(4),
-							style.Background(style.RGBA(255, 255, 255, 0.08)),
+							style.Background(style.RGBA(255, 255, 255, 0.10)),
 						).Children(func() {
 							myui.Text(*row.AgentCode).Style(
 								style.Font(components.DefaultTypography.Mono),
@@ -767,7 +826,11 @@ func renderIslandExpandedRow(row protocol.HostIslandGlanceRow, vm IslandViewMode
 							style.NoWrap(true),
 						)
 					}
-					myui.Text(row.Title).Style(
+					maxTitleRunes := 21
+					if row.NeedsHuman || row.Tone != "working" {
+						maxTitleRunes = 14
+					}
+					myui.Text(truncateIslandRunes(row.Title, maxTitleRunes)).Style(
 						style.Font(components.DefaultTypography.Sans),
 						style.FontSize(12),
 						style.TextColor(IslandCream.Alpha(0.92)),
@@ -775,15 +838,26 @@ func renderIslandExpandedRow(row protocol.HostIslandGlanceRow, vm IslandViewMode
 					)
 				})
 
-				myui.Row().Style(style.Gap(6), style.Align(style.Center)).Children(func() {
+				myui.Row().Style(style.Gap(5), style.Align(style.Center)).Children(func() {
+					if row.NeedsHuman || row.Tone != "working" {
+						components.StatusDot(8, accent)
+					} else {
+						myui.Box().Style(style.Width(11), style.Height(9), style.NoShrink(true)).Draw(func(painter *myui.Painter, r myui.Rect) {
+							DrawLivingWaveform(painter, r, row.ActivityKind, accent, vm.AnimTimeSec, !vm.SnapshotMode, reduce)
+						})
+					}
 					detail := row.ActivityDetail
 					if detail == "" {
 						detail = row.Doing
 					}
+					detailColor := IslandDim
+					if row.NeedsHuman {
+						detailColor = accent
+					}
 					myui.Text(detail).Style(
 						style.Font(components.DefaultTypography.Sans),
 						style.FontSize(11),
-						style.TextColor(IslandDim),
+						style.TextColor(detailColor),
 						style.NoWrap(true),
 					)
 					if row.SinceMs != nil && *row.SinceMs > 0 && vm.NowMs > *row.SinceMs {
@@ -798,17 +872,48 @@ func renderIslandExpandedRow(row protocol.HostIslandGlanceRow, vm IslandViewMode
 				})
 			})
 
-			// Right indicator: alert ripple or living waveform
+			// Right indicator: bold amber "去拍板 ↗" CTA pill on waiting rows, subtle chevron on working rows
 			if row.NeedsHuman || row.Tone != "working" {
-				myui.Box().Style(style.Width(14), style.Height(14), style.NoShrink(true)).Draw(func(painter *myui.Painter, r myui.Rect) {
-					DrawAlertRippleDot(painter, r, accent, 6, vm.AnimTimeSec, !vm.SnapshotMode, reduce)
-				})
+				ctaText := "去拍板 ↗"
+				myui.Box().
+					Style(
+						style.Height(24),
+						style.PaddingX(10),
+						style.Align(style.Center),
+						style.Justify(style.Center),
+						style.Radius(99),
+						style.Background(accent),
+						style.NoShrink(true),
+					).
+					Children(func() {
+						myui.Text(ctaText).Style(
+							style.Font(components.DefaultTypography.Sans),
+							style.FontSize(11),
+							style.FontWeight(600),
+							style.TextColor(IslandBarkDark),
+							style.NoWrap(true),
+						)
+					})
 			} else {
-				myui.Box().Style(style.Width(14), style.Height(12), style.NoShrink(true)).Draw(func(painter *myui.Painter, r myui.Rect) {
-					DrawLivingWaveform(painter, r, row.ActivityKind, accent, vm.AnimTimeSec, !vm.SnapshotMode, reduce)
-				})
+				myui.Text("›").Style(
+					style.Font(components.DefaultTypography.Sans),
+					style.FontSize(14),
+					style.TextColor(IslandDim.Alpha(0.75)),
+					style.NoShrink(true),
+				)
 			}
 		})
+}
+
+func truncateIslandRunes(s string, maxRunes int) string {
+	rs := []rune(s)
+	if len(rs) <= maxRunes {
+		return s
+	}
+	if maxRunes <= 1 {
+		return "…"
+	}
+	return string(rs[:maxRunes-1]) + "…"
 }
 
 func renderIslandAvatar(row protocol.HostIslandGlanceRow, size float32, showRuntimeBadge, cutoutCollar bool) {
@@ -828,13 +933,23 @@ func renderIslandAvatar(row protocol.HostIslandGlanceRow, size float32, showRunt
 		borderW = 2.0
 	}
 
+	paperBg := IslandAvatarPaper
+	switch row.Tone {
+	case "waiting":
+		paperBg = style.RGB(0xFC, 0xF2, 0xD9)
+	case "stuck":
+		paperBg = style.RGB(0xFA, 0xE6, 0xE2)
+	default:
+		paperBg = style.RGB(0xE8, 0xF1, 0xDC)
+	}
+
 	myui.Box().
 		Style(
 			style.Width(size),
 			style.Height(size),
 			style.NoShrink(true),
 			style.Radius(size/2),
-			style.Background(IslandAvatarPaper),
+			style.Background(paperBg),
 			style.BorderWidth(borderW),
 			style.BorderColor(outerBorder),
 			style.Align(style.Center),

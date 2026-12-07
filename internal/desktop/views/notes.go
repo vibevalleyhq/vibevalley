@@ -2,6 +2,7 @@ package views
 
 import (
 	"fmt"
+	"maps"
 	"strings"
 	"sync"
 
@@ -21,6 +22,248 @@ import (
 
 func init() {
 	RegisterNotesView(renderNotesView)
+}
+
+// nfPalette resolves Papertrails Warm Light (and Warm Dark) surface tokens shared by
+// Notes, Base, Whiteboard, Media, Farm, Settings, and DevTools views.
+type nfPalette struct {
+	canvasBg     style.Color
+	warmPageBg   style.Color
+	sidebarBg    style.Color
+	wellBg       style.Color
+	tocBg        style.Color
+	trackBg      style.Color
+	activeRow    style.Color
+	hoverRow     style.Color
+	border       style.Color
+	borderStrong style.Color
+	ink          style.Color
+	muted        style.Color
+	faint        style.Color
+	accent       style.Color
+	accentHover  style.Color
+	onAccent     style.Color
+	sugBg        style.Color
+	sugBorder    style.Color
+	sugInk       style.Color
+	calloutBg    style.Color
+	calloutEdge  style.Color
+	calloutInk   style.Color
+	chipBg       style.Color
+	chipBorder   style.Color
+	quoteBar     style.Color
+	cardShadow   style.BoxShadow
+}
+
+func nfColors(p components.Palette) nfPalette {
+	if p.Dark {
+		return nfPalette{
+			canvasBg:     p.Page,
+			warmPageBg:   p.Page,
+			sidebarBg:    p.Side,
+			wellBg:       p.Side,
+			tocBg:        p.Elevated,
+			trackBg:      p.Side,
+			activeRow:    p.Selected,
+			hoverRow:     p.Hover,
+			border:       p.Line,
+			borderStrong: p.LineStrong,
+			ink:          p.Ink,
+			muted:        p.Muted,
+			faint:        p.Faint,
+			accent:       p.Accent,
+			accentHover:  p.AccentHover,
+			onAccent:     p.OnAccent,
+			sugBg:        p.WarnSoft,
+			sugBorder:    p.Wheat.Alpha(0.35),
+			sugInk:       p.WarnInk,
+			calloutBg:    p.WarnSoft,
+			calloutEdge:  p.Wheat.Alpha(0.35),
+			calloutInk:   p.WarnInk,
+			chipBg:       p.Elevated,
+			chipBorder:   p.LineStrong,
+			quoteBar:     p.Leaf,
+			cardShadow:   style.BoxShadow{X: 0, Y: 1, Blur: 4, Color: style.RGBA(0, 0, 0, 0.28)},
+		}
+	}
+	return nfPalette{
+		canvasBg:     style.RGB(0xFF, 0xFF, 0xFF),
+		warmPageBg:   style.RGB(0xFA, 0xF9, 0xF5),
+		sidebarBg:    style.RGB(0xF7, 0xF5, 0xEF),
+		wellBg:       style.RGB(0xF5, 0xF3, 0xED),
+		tocBg:        style.RGB(0xF8, 0xF7, 0xF3),
+		trackBg:      style.RGB(0xEF, 0xEC, 0xE5),
+		activeRow:    style.RGB(0xEC, 0xE9, 0xE0),
+		hoverRow:     style.RGB(0xF1, 0xEE, 0xE6),
+		border:       style.RGB(0xE6, 0xE3, 0xDA),
+		borderStrong: style.RGB(0xD6, 0xD2, 0xC7),
+		ink:          style.RGB(0x1C, 0x19, 0x17),
+		muted:        style.RGB(0x5E, 0x58, 0x52),
+		faint:        style.RGB(0x8C, 0x85, 0x7B),
+		accent:       style.RGB(0x4D, 0x7A, 0x2A),
+		accentHover:  style.RGB(0x42, 0x6A, 0x22),
+		onAccent:     style.RGB(0xFF, 0xFA, 0xF0),
+		sugBg:        style.RGB(0xFC, 0xF5, 0xE3),
+		sugBorder:    style.RGB(0xEE, 0xD8, 0x9F),
+		sugInk:       style.RGB(0x8C, 0x53, 0x19),
+		calloutBg:    style.RGB(0xFD, 0xF6, 0xE7),
+		calloutEdge:  style.RGB(0xF0, 0xDC, 0xB0),
+		calloutInk:   style.RGB(0x94, 0x53, 0x1F),
+		chipBg:       style.RGB(0xF6, 0xF4, 0xEE),
+		chipBorder:   style.RGB(0xE6, 0xE3, 0xDA),
+		quoteBar:     style.RGB(0x5B, 0x87, 0x35),
+		cardShadow:   style.BoxShadow{X: 0, Y: 1, Blur: 3, Color: style.RGBA(0x1C, 0x19, 0x17, 0.05)},
+	}
+}
+
+func nfIsEn(s *shell.Shell) bool {
+	return s != nil && s.Locale == protocol.LocaleEn
+}
+
+func nfTr(s *shell.Shell, zh, en string) string {
+	if nfIsEn(s) {
+		return en
+	}
+	return zh
+}
+
+// nfSegOption describes one item inside a Papertrails warm segmented control.
+type nfSegOption struct {
+	ID    string
+	Label string // accessibility / test click label (falls back to Text)
+	Text  string
+}
+
+func nfSegmentedControl(c nfPalette, activeID string, opts []nfSegOption, onSelect func(id string)) {
+	myui.Row().
+		Style(
+			style.Padding(2),
+			style.Gap(2),
+			style.Align(style.Center),
+			style.Radius(8),
+			style.Background(c.trackBg),
+			style.NoShrink(true),
+		).
+		Children(func() {
+			for _, opt := range opts {
+				cur := opt
+				active := cur.ID == activeID
+				lbl := cur.Label
+				if lbl == "" {
+					lbl = cur.Text
+				}
+				attrs := []style.Attr{
+					style.Direction(style.Horizontal),
+					style.Height(24),
+					style.PaddingX(9),
+					style.Align(style.Center),
+					style.Justify(style.Center),
+					style.Radius(6),
+					style.Cursor(style.CursorPointer),
+					style.NoShrink(true),
+				}
+				fg := c.muted
+				weight := 500
+				if active {
+					attrs = append(attrs,
+						style.Background(c.canvasBg),
+						style.BorderWidth(1),
+						style.BorderColor(c.border),
+						style.Shadow(c.cardShadow),
+					)
+					fg = c.ink
+					weight = 600
+				} else {
+					attrs = append(attrs, style.Hover(style.Background(c.hoverRow)))
+				}
+				myui.ButtonBase().
+					Label(lbl).
+					Style(attrs...).
+					OnClick(func() {
+						if onSelect != nil {
+							onSelect(cur.ID)
+						}
+					}).
+					Children(func() {
+						myui.Text(cur.Text).Style(
+							style.Font(components.DefaultTypography.Sans),
+							style.FontSize(11.5),
+							style.FontWeight(weight),
+							style.TextColor(fg),
+							style.NoWrap(true),
+						)
+					})
+			}
+		})
+}
+
+func nfOliveButton(c nfPalette, text, label, iconName string, onClick func()) {
+	if label == "" {
+		label = text
+	}
+	myui.ButtonBase().
+		Label(label).
+		Style(
+			style.Direction(style.Horizontal),
+			style.Height(28),
+			style.PaddingX(11),
+			style.Gap(5),
+			style.Align(style.Center),
+			style.Justify(style.Center),
+			style.Radius(6),
+			style.Background(c.accent),
+			style.Cursor(style.CursorPointer),
+			style.NoShrink(true),
+			style.Hover(style.Background(c.accentHover)),
+		).
+		OnClick(onClick).
+		Children(func() {
+			if iconName != "" {
+				components.Icon(iconName, 12.5, c.onAccent)
+			}
+			myui.Text(text).Style(
+				style.Font(components.DefaultTypography.Sans),
+				style.FontSize(12),
+				style.FontWeight(500),
+				style.TextColor(c.onAccent),
+				style.NoWrap(true),
+			)
+		})
+}
+
+func nfCleanSearchInput(c nfPalette, value *myui.Signal[string], placeholder string, width float32) {
+	attrs := []style.Attr{
+		style.Height(30),
+		style.PaddingX(9),
+		style.Gap(6),
+		style.Align(style.Center),
+		style.Radius(7),
+		style.Background(c.canvasBg),
+		style.BorderWidth(1),
+		style.BorderColor(c.border),
+	}
+	if width > 0 {
+		attrs = append(attrs, style.Width(width), style.NoShrink(true))
+	} else {
+		attrs = append(attrs, style.Width(style.Percent(100)))
+	}
+	myui.Row().Style(attrs...).Children(func() {
+		components.Icon("search", 13, c.faint)
+		inp := myui.TextInput(value)
+		inp.Style(
+			style.Grow(1),
+			style.Height(24),
+			style.PaddingX(0),
+			style.Background(style.Transparent),
+			style.BorderWidth(0),
+			style.TextColor(c.ink),
+			style.Font(components.DefaultTypography.Sans),
+			style.FontSize(12),
+		)
+		if placeholder != "" {
+			inp.Placeholder(placeholder)
+		}
+	})
 }
 
 // notesTab identifies the active content pane tab inside /notes.
@@ -46,11 +289,12 @@ type notePeerCursor struct {
 	Active     bool
 }
 
-// noteSuggestionItem represents a pending agent note_suggestion review banner.
+// noteSuggestionItem represents a pending agent/user note_suggestion review banner.
 type noteSuggestionItem struct {
 	ID          string
 	Origin      string
 	Author      string
+	Path        string
 	BlockKey    string
 	Summary     string
 	BeforeText  string
@@ -65,9 +309,22 @@ type noteEntry struct {
 	ParentID string
 	Title    string
 	NoteType protocol.NoteType
+	Icon     string
 	Favorite bool
 	IsFolder bool
 	Default  notesTab
+}
+
+type noteTaskItem struct {
+	ID      string
+	Text    string
+	Checked bool
+}
+
+type noteOutlineItem struct {
+	ID    string
+	Title string
+	Level int
 }
 
 // notesViewState holds per-Workbench Notes state privately so registry.go stays untouched.
@@ -79,8 +336,13 @@ type notesViewState struct {
 	Entries        []noteEntry
 	SelectedNoteID *myui.Signal[string]
 	SearchQuery    *myui.Signal[string]
+	SearchOpen     bool
 	FavoritesOnly  bool
+	TreeCollapsed  map[string]bool
 	ActiveTab      notesTab
+	ActiveOutline  string
+	ToggleExpanded bool
+	Tasks          []noteTaskItem
 	NextNoteSeq    int
 
 	// Collaborative CRDT document + BlockEditor
@@ -130,8 +392,8 @@ func notesStateFor(w *Workbench) *notesViewState {
 
 func newDefaultNotesViewState() *notesViewState {
 	doc := crdt.NewDoc()
-	_ = doc.TextInsert("b0", 0, "VibeValley Native Notes Workbench")
-	_ = doc.TextInsert("b1", 0, "Pure Go FugueMax CRDT with live cursors, suggestions, and origin undo.")
+	_ = doc.TextInsert("b0", 0, "研发与人事协同总纲：网关高可用与 Q4 入职")
+	_ = doc.TextInsert("b1", 0, "本文汇总 core-gateway 双周高可用改造与 12 月首批新员工集中入职的跨团队排期；核心鉴权方案与入职协同单已在下方关联。")
 	_, _ = doc.Commit(crdt.CommitMeta{
 		Author: "human",
 		Origin: "human:initial",
@@ -139,8 +401,8 @@ func newDefaultNotesViewState() *notesViewState {
 	})
 
 	agentName := "codex-agent"
-	summary := "Append rollout checklist"
-	_ = doc.TextInsert("b2", 0, "Agent note: verify zero-CGo build across darwin, windows, and linux.")
+	summary := "补充新人社保公积金转移时间与补充医保说明"
+	_ = doc.TextInsert("b2", 0, "请研发同事在周四 20:00 前合并网关防重放 PR；全员 11 月差旅报销与异常考勤单据于 25 日 18:00 截单。")
 	_, _ = doc.Commit(crdt.CommitMeta{
 		Author:  "agent",
 		Agent:   &agentName,
@@ -149,7 +411,7 @@ func newDefaultNotesViewState() *notesViewState {
 		At:      1700000002000,
 	})
 
-	anchor, anchorErr := doc.AnchorTextRange("b1", 0, len("Pure Go FugueMax CRDT"))
+	anchor, anchorErr := doc.AnchorTextRange("b1", 0, len("本文汇总 core-gateway 双周高可用改造"))
 	var anchorPtr *crdt.TextRangeAnchor
 	if anchorErr == nil {
 		anchorPtr = &anchor
@@ -158,35 +420,48 @@ func newDefaultNotesViewState() *notesViewState {
 	st := &notesViewState{
 		rev: myui.NewSignal(uint64(0)),
 		Entries: []noteEntry{
-			{ID: "folder-workspace", Title: "Workspace", IsFolder: true, NoteType: protocol.NoteTypeDoc, Default: notesTabEditor},
-			{ID: "note-arch", ParentID: "folder-workspace", Title: "Architecture Spec", NoteType: protocol.NoteTypeDoc, Favorite: true, Default: notesTabEditor},
-			{ID: "note-tracker", ParentID: "folder-workspace", Title: "Delivery Base", NoteType: protocol.NoteTypeBase, Favorite: true, Default: notesTabBase},
-			{ID: "note-accept", ParentID: "folder-workspace", Title: "Release Acceptance", NoteType: protocol.NoteTypeBase, Favorite: true, Default: notesTabBase},
-			{ID: "note-canvas", ParentID: "folder-workspace", Title: "System Whiteboard", NoteType: protocol.NoteTypeCanvas, Default: notesTabWhiteboard},
-			{ID: "folder-visuals", Title: "Visual Previews", IsFolder: true, NoteType: protocol.NoteTypeDoc, Default: notesTabChart},
-			{ID: "note-metrics", ParentID: "folder-visuals", Title: "Throughput Chart", NoteType: protocol.NoteTypeDoc, Default: notesTabChart},
-			{ID: "note-motion", ParentID: "folder-visuals", Title: "Dolly Motion Card", NoteType: protocol.NoteTypeDoc, Default: notesTabDolly},
+			{ID: "note-arch", Title: "研发与人事协同总纲：网关高可用与 Q4 入职", NoteType: protocol.NoteTypeDoc, Icon: "notes", Favorite: true, Default: notesTabEditor},
+			{ID: "note-oauth", ParentID: "note-arch", Title: "OAuth2 令牌轮换与接口限流设计规范", NoteType: protocol.NoteTypeDoc, Icon: "notes", Favorite: true, Default: notesTabEditor},
+			{ID: "note-onboard", ParentID: "note-arch", Title: "12 月新员工首周入职与开发环境指引", NoteType: protocol.NoteTypeDoc, Icon: "notes", Default: notesTabEditor},
+			{ID: "note-expense", ParentID: "note-arch", Title: "月度差旅报销、考勤折算与补贴细则", NoteType: protocol.NoteTypeDoc, Icon: "notes", Default: notesTabEditor},
+			{ID: "note-review", Title: "控制台审批台视觉标注评审", NoteType: protocol.NoteTypeDoc, Icon: "notes", Default: notesTabEditor},
+			{ID: "note-tracker", Title: "Q4 研发交付与人事行政重点台账", NoteType: protocol.NoteTypeBase, Icon: "catalog", Favorite: true, Default: notesTabBase},
+			{ID: "note-recruit-base", Title: "2026 秋招候选人面试与 Offer 进度", NoteType: protocol.NoteTypeBase, Icon: "catalog", Default: notesTabBase},
+			{ID: "note-accept", Title: "控制台审批台走查清单 Base", NoteType: protocol.NoteTypeBase, Icon: "catalog", Favorite: true, Default: notesTabBase},
+			{ID: "note-canvas", Title: "网关高并发鉴权与主从容灾架构", NoteType: protocol.NoteTypeCanvas, Icon: "idea", Default: notesTabWhiteboard},
+			{ID: "note-onboard-canvas", Title: "2026 秋招审批与 12 月新员工入职流", NoteType: protocol.NoteTypeCanvas, Icon: "idea", Default: notesTabWhiteboard},
+			{ID: "note-weekly-rec", Title: "跨部门周会实录：网关压测复盘", NoteType: protocol.NoteTypeDoc, Icon: "video", Default: notesTabEditor},
+			{ID: "note-metrics", Title: "2026 年度 360 绩效互评与效能图表", NoteType: protocol.NoteTypeDoc, Icon: "notes", Default: notesTabChart},
+			{ID: "note-motion", Title: "本周版本封板与行政采购周会纪要", NoteType: protocol.NoteTypeDoc, Icon: "notes", Default: notesTabDolly},
 		},
 		SelectedNoteID: myui.NewSignal("note-arch"),
 		SearchQuery:    myui.NewSignal(""),
+		TreeCollapsed:  make(map[string]bool),
 		ActiveTab:      notesTabEditor,
-		NextNoteSeq:    1,
-		CRDT:           doc,
-		BlockKeys:      []string{"b0", "b1", "b2"},
+		ActiveOutline:  "sec-overview",
+		ToggleExpanded: true,
+		Tasks: []noteTaskItem{
+			{ID: "t1", Text: "完成 14 位秋招终面评议与 9 份正式 Offer 签发归档", Checked: true},
+			{ID: "t2", Text: "周五前联调 429 退避横幅并验收首批 6 位新人笔记本序列号", Checked: false},
+		},
+		NextNoteSeq: 1,
+		CRDT:        doc,
+		BlockKeys:   []string{"b0", "b1", "b2"},
 		Peers: []notePeerCursor{
-			{ActorID: "human-1", Name: "You", Initials: "YU", BlockIndex: 0, Offset: 10, Color: style.Hex("#2F7D4A"), Active: true},
-			{ActorID: "agent-codex", Name: "Codex", Initials: "CX", BlockIndex: 2, Offset: 12, Color: style.Hex("#D96B27"), Active: true},
-			{ActorID: "agent-reviewer", Name: "Reviewer", Initials: "RV", BlockIndex: 1, Offset: 4, Color: style.Hex("#3B6FE0"), Active: true},
+			{ActorID: "human-1", Name: "你", Initials: "你", BlockIndex: 0, Offset: 10, Color: style.RGB(0x4D, 0x7A, 0x2A), Active: true},
+			{ActorID: "agent-codex", Name: "沈括", Initials: "沈", BlockIndex: 2, Offset: 12, Color: style.RGB(0xD9, 0x6B, 0x27), Active: true},
+			{ActorID: "agent-reviewer", Name: "苏晴", Initials: "苏", BlockIndex: 1, Offset: 4, Color: style.RGB(0x2C, 0x6A, 0xA3), Active: true},
 		},
 		Suggestions: []noteSuggestionItem{
 			{
 				ID:          "sug-1",
 				Origin:      "agent:suggestion-1",
-				Author:      "Codex",
+				Author:      "user",
+				Path:        "structure/doc.json",
 				BlockKey:    "b1",
-				Summary:     "Clarify FugueMax non-interleaving guarantee",
-				BeforeText:  "Pure Go FugueMax CRDT",
-				AfterText:   "Pure Go FugueMax non-interleaving CRDT",
+				Summary:     "补充新人社保公积金转移时间与补充医保说明",
+				BeforeText:  "本文汇总 core-gateway 双周高可用改造",
+				AfterText:   "本文汇总 core-gateway 双周高可用改造（含社保公积金与补充医保说明）",
 				Status:      "pending",
 				AnchorRange: anchorPtr,
 			},
@@ -251,7 +526,7 @@ func (st *notesViewState) applySuggestionLocked(id string, accept bool) bool {
 		}
 		if !accept {
 			sug.Status = "rejected"
-			st.LastStatusMsg = "Rejected suggestion " + sug.ID
+			st.LastStatusMsg = "已忽略建议 " + sug.ID
 			return true
 		}
 		if sug.AnchorRange != nil {
@@ -266,11 +541,10 @@ func (st *notesViewState) applySuggestionLocked(id string, accept bool) bool {
 				sug.Status = "accepted"
 				st.LastAgentOrig = sug.Origin
 				st.syncEditorFromCRDTLocked()
-				st.LastStatusMsg = "Accepted suggestion " + sug.ID
+				st.LastStatusMsg = "已接受建议"
 				return true
 			}
 		}
-		// Fallback full-block diff update if anchor was invalidated by concurrent edits.
 		current, _ := st.CRDT.TextGet(sug.BlockKey)
 		updated := strings.Replace(current, sug.BeforeText, sug.AfterText, 1)
 		if updated == current {
@@ -287,7 +561,7 @@ func (st *notesViewState) applySuggestionLocked(id string, accept bool) bool {
 		sug.Status = "accepted"
 		st.LastAgentOrig = sug.Origin
 		st.syncEditorFromCRDTLocked()
-		st.LastStatusMsg = "Accepted suggestion " + sug.ID
+		st.LastStatusMsg = "已接受建议"
 		return true
 	}
 	return false
@@ -310,7 +584,7 @@ func (st *notesViewState) undoLastAgentOriginLocked() int {
 	}
 	st.LastUndoCount = count
 	st.syncEditorFromCRDTLocked()
-	st.LastStatusMsg = fmt.Sprintf("Reverted %d op(s) from %s", count, st.LastAgentOrig)
+	st.LastStatusMsg = fmt.Sprintf("已回退 %d 条操作", count)
 	return count
 }
 
@@ -318,25 +592,28 @@ func (st *notesViewState) createNoteLocked(title string, ty protocol.NoteType) n
 	id := fmt.Sprintf("note-custom-%d", st.NextNoteSeq)
 	st.NextNoteSeq++
 	if strings.TrimSpace(title) == "" {
-		title = fmt.Sprintf("Untitled %s %d", ty, st.NextNoteSeq)
+		title = fmt.Sprintf("未命名笔记 %d", st.NextNoteSeq)
 	}
 	tab := notesTabEditor
+	icon := "notes"
 	switch ty {
 	case protocol.NoteTypeBase:
 		tab = notesTabBase
+		icon = "catalog"
 	case protocol.NoteTypeCanvas:
 		tab = notesTabWhiteboard
+		icon = "idea"
 	}
 	entry := noteEntry{
 		ID:       id,
-		ParentID: "folder-workspace",
 		Title:    title,
 		NoteType: ty,
+		Icon:     icon,
 		Default:  tab,
 	}
 	st.Entries = append(st.Entries, entry)
 	st.ActiveTab = tab
-	st.LastStatusMsg = "Created " + title
+	st.LastStatusMsg = "已创建 " + title
 	return entry
 }
 
@@ -356,11 +633,10 @@ func (st *notesViewState) currentMarkdownLocked() string {
 			b.WriteString("\n\n")
 		}
 	}
-	b.WriteString("## CRDT Status\n\n")
-	b.WriteString("- Engine: **FugueMax + Kleppmann MoveTree**\n")
-	b.WriteString("- Active peers: `")
-	b.WriteString(formatCount(len(st.Peers)))
-	b.WriteString("`\n")
+	b.WriteString("## 工程指标基线与人事服务 SLA\n\n")
+	b.WriteString("> 让系统可观测、让流程少卡点——研发网关稳在毫秒级，新人第一天下午就能把代码跑起来。\n\n")
+	b.WriteString("- [x] 完成 14 位秋招终面评议与 9 份正式 Offer 签发归档\n")
+	b.WriteString("- [ ] 周五前联调 429 退避横幅并验收首批 6 位新人笔记本序列号\n")
 	return b.String()
 }
 
@@ -374,87 +650,29 @@ func (st *notesViewState) selectedEntryLocked() noteEntry {
 	if len(st.Entries) > 0 {
 		return st.Entries[0]
 	}
-	return noteEntry{ID: "note-arch", Title: "Architecture Spec", NoteType: protocol.NoteTypeDoc, Default: notesTabEditor}
+	return noteEntry{ID: "note-arch", Title: "研发与人事协同总纲：网关高可用与 Q4 入职", NoteType: protocol.NoteTypeDoc, Icon: "notes", Default: notesTabEditor}
 }
 
-func (st *notesViewState) buildTreeNodesLocked() []widgets.TreeItemNode {
-	q := strings.ToLower(strings.TrimSpace(st.SearchQuery.Get()))
-	childrenByParent := make(map[string][]widgets.TreeItemNode)
-	var roots []noteEntry
-
-	for _, e := range st.Entries {
-		if e.ParentID == "" {
-			roots = append(roots, e)
-			continue
-		}
-		if st.FavoritesOnly && !e.Favorite {
-			continue
-		}
-		if q != "" && !strings.Contains(strings.ToLower(e.Title), q) {
-			continue
-		}
-		childrenByParent[e.ParentID] = append(childrenByParent[e.ParentID], widgets.TreeItemNode{
-			ID:    e.ID,
-			Label: e.Title,
-			Icon:  noteEntryIcon(e),
-			Badge: noteEntryBadge(e),
-		})
-	}
-
-	out := make([]widgets.TreeItemNode, 0, len(roots))
-	for _, r := range roots {
-		kids := childrenByParent[r.ID]
-		if q != "" && len(kids) == 0 && !strings.Contains(strings.ToLower(r.Title), q) {
-			continue
-		}
-		if st.FavoritesOnly && len(kids) == 0 && !r.Favorite {
-			continue
-		}
-		out = append(out, widgets.TreeItemNode{
-			ID:       r.ID,
-			Label:    r.Title,
-			Icon:     "folder",
-			Badge:    formatCount(len(kids)),
-			Children: kids,
-		})
-	}
-	return out
-}
-
-func noteEntryIcon(e noteEntry) string {
-	if e.IsFolder {
-		return "folder"
+func noteEntryIconName(e noteEntry) string {
+	if e.Icon != "" && components.HasIcon(e.Icon) {
+		return e.Icon
 	}
 	switch e.NoteType {
 	case protocol.NoteTypeBase:
-		return "table"
+		return "catalog"
 	case protocol.NoteTypeCanvas:
-		return "layers"
+		return "idea"
 	default:
-		return "file-text"
-	}
-}
-
-func noteEntryBadge(e noteEntry) string {
-	if e.Favorite {
-		return "★"
-	}
-	switch e.NoteType {
-	case protocol.NoteTypeBase:
-		return "Base"
-	case protocol.NoteTypeCanvas:
-		return "Board"
-	default:
-		return ""
+		return "notes"
 	}
 }
 
 func defaultNotesChartSpec() chart.ChartSpec {
-	title := "CRDT Merge & Render Latency (ms)"
-	subtitle := "Pure Go desktop pipeline"
+	title := "网关压测与协同流水线 P50 / P99 耗时 (ms)"
+	subtitle := "core-gateway · 1,500 QPS 稳态基线"
 	w, h := 620.0, 280.0
 	cr := 4.0
-	c1, c2 := "#2F7D4A", "#D96B27"
+	c1, c2 := "#4D7A2A", "#D96B27"
 	return chart.ChartSpec{
 		Title:    &title,
 		Subtitle: &subtitle,
@@ -464,7 +682,7 @@ func defaultNotesChartSpec() chart.ChartSpec {
 		Kind: chart.ChartKind{
 			Type: chart.ChartTypeBar,
 			Bar: &chart.BarSpec{
-				Categories: []string{"Doc", "Base", "Canvas", "Chart", "Dolly"},
+				Categories: []string{"鉴权", "限流", "刷新锁", "文档同步", "入职流"},
 				Series: []chart.BarSeries{
 					{
 						Name:  "P50",
@@ -473,7 +691,7 @@ func defaultNotesChartSpec() chart.ChartSpec {
 					},
 					{
 						Name:  "P99",
-						Data:  []*float64{new(4.2), new(5.6), new(7.2), new(4.8), new(3.4)},
+						Data:  []*float64{new(4.2), new(5.6), new(6.4), new(4.8), new(3.4)},
 						Color: &c2,
 					},
 				},
@@ -537,9 +755,10 @@ func defaultNotesDollySpec() dolly.DollySceneSpec {
 	}
 }
 
-// renderNotesView renders the /notes workbench (PageTree, CRDT BlockEditor, Base, Whiteboard, Chart, Dolly).
+// renderNotesView renders the 3-column Papertrails /notes workbench matching docs/images/native-notes.png.
 func renderNotesView(w *Workbench, s *shell.Shell) {
 	p := s.Env.Palette
+	c := nfColors(p)
 	st := notesStateFor(w)
 	_ = st.rev.Get()
 
@@ -547,13 +766,17 @@ func renderNotesView(w *Workbench, s *shell.Shell) {
 	activeEntry := st.selectedEntryLocked()
 	activeTab := st.ActiveTab
 	favOnly := st.FavoritesOnly
-	treeRoots := st.buildTreeNodesLocked()
-	peers := append([]notePeerCursor(nil), st.Peers...)
+	searchOpen := st.SearchOpen
+	entries := append([]noteEntry(nil), st.Entries...)
+	collapsed := make(map[string]bool, len(st.TreeCollapsed))
+	maps.Copy(collapsed, st.TreeCollapsed)
 	suggestions := append([]noteSuggestionItem(nil), st.Suggestions...)
-	statusMsg := st.LastStatusMsg
-	frontiers := len(st.CRDT.Frontiers().IDs())
-	lastOrigin := st.LastAgentOrig
-	editorState := st.Editor
+	tasks := append([]noteTaskItem(nil), st.Tasks...)
+	activeOutline := st.ActiveOutline
+	toggleExpanded := st.ToggleExpanded
+	b0Text, _ := st.CRDT.TextGet("b0")
+	b1Text, _ := st.CRDT.TextGet("b1")
+	b2Text, _ := st.CRDT.TextGet("b2")
 	mdSource := st.currentMarkdownLocked()
 	chartSpec := st.ChartSpec
 	dollySpec := st.DollySpec
@@ -561,32 +784,462 @@ func renderNotesView(w *Workbench, s *shell.Shell) {
 	dollyPlaying := st.DollyPlaying
 	st.mu.Unlock()
 
-	myui.Column().
+	var pendingSugs []noteSuggestionItem
+	for _, sug := range suggestions {
+		if sug.Status == "pending" {
+			pendingSugs = append(pendingSugs, sug)
+		}
+	}
+
+	myui.Row().
 		Label("notes-workbench").
-		Style(style.Grow(1), style.Height(style.Percent(100)), style.Background(p.Page)).
+		Style(style.Grow(1), style.Height(style.Percent(100)), style.Background(c.canvasBg)).
 		Children(func() {
-			viewHeader(p, "notes", activeEntry.Title, fmt.Sprintf("CRDT f=%d", frontiers), func() {
-				// Live collaborator presence chips
-				myui.Row().Label("notes-peer-cursors").Style(style.Gap(4), style.Align(style.Center)).Children(func() {
-					for _, peer := range peers {
-						myui.Row().
-							Label("peer-cursor-"+peer.ActorID).
-							Style(style.Gap(4), style.Align(style.Center), style.PaddingX(6), style.PaddingY(2), style.Radius(99), style.Background(p.Elevated), style.BorderWidth(1), style.BorderColor(p.Line)).
-							Children(func() {
-								components.StatusDot(6, peer.Color)
-								components.AvatarChip(peer.Initials, 18, peer.Color, p.Page)
-								myui.Text(fmt.Sprintf("%s · B%d:%d", peer.Name, peer.BlockIndex+1, peer.Offset)).Style(
+			// Column 1: Left 236px warm Papertrails sidebar (#F7F5EF, 1px #E6E3DA right border)
+			renderNotesSidebar(p, c, s, st, entries, activeEntry.ID, favOnly, searchOpen, collapsed)
+
+			// Columns 2 + 3: Top 48px document bar + suggestion banner + main canvas & right 190px outline
+			myui.Column().
+				Label("notes-main-pane").
+				Style(style.Grow(1), style.Height(style.Percent(100)), style.Background(c.canvasBg)).
+				Children(func() {
+					// Single 48px top document bar
+					renderNotesTopBar(p, c, s, st, activeEntry, activeTab, len(pendingSugs))
+
+					// Warm amber note_suggestion review banner (directly under top bar, matching native-notes.png)
+					if activeTab == notesTabEditor && len(pendingSugs) > 0 {
+						renderNotesSuggestionBanner(p, c, s, st, pendingSugs[0])
+					}
+
+					// Content body
+					switch activeTab {
+					case notesTabEditor:
+						renderNotesDocWithOutline(p, c, s, st, activeEntry, b0Text, b1Text, b2Text, tasks, activeOutline, toggleExpanded)
+					case notesTabMarkdown:
+						renderNotesMarkdownPane(p, c, s, mdSource)
+					case notesTabBase:
+						myui.Column().Style(style.Grow(1), style.Height(style.Percent(100)), style.Padding(16), style.Background(c.warmPageBg)).Children(func() {
+							renderNotesBaseView(p, s, st, activeEntry.ID)
+						})
+					case notesTabWhiteboard:
+						myui.Column().Style(style.Grow(1), style.Height(style.Percent(100)), style.Background(c.warmPageBg)).Children(func() {
+							renderNotesWhiteboardView(p, s, st)
+						})
+					case notesTabChart:
+						renderNotesChartPane(p, c, s, chartSpec)
+					case notesTabDolly:
+						renderNotesDollyPane(p, c, s, st, dollySpec, dollyTime, dollyPlaying)
+					default:
+						renderNotesDocWithOutline(p, c, s, st, activeEntry, b0Text, b1Text, b2Text, tasks, activeOutline, toggleExpanded)
+					}
+				})
+		})
+}
+
+func renderNotesSidebar(
+	p components.Palette,
+	c nfPalette,
+	s *shell.Shell,
+	st *notesViewState,
+	entries []noteEntry,
+	selectedID string,
+	favOnly bool,
+	searchOpen bool,
+	collapsed map[string]bool,
+) {
+	q := strings.ToLower(strings.TrimSpace(st.SearchQuery.Get()))
+
+	// Build parent -> children map for hierarchical tree rendering
+	childrenByParent := make(map[string][]noteEntry)
+	var roots []noteEntry
+	for _, e := range entries {
+		if favOnly && !e.Favorite && e.ID != selectedID {
+			continue
+		}
+		if q != "" && !strings.Contains(strings.ToLower(e.Title), q) {
+			continue
+		}
+		if e.ParentID == "" {
+			roots = append(roots, e)
+		} else {
+			childrenByParent[e.ParentID] = append(childrenByParent[e.ParentID], e)
+		}
+	}
+
+	myui.Column().
+		Label("notes-pagetree-sidebar").
+		Style(
+			style.Width(236),
+			style.NoShrink(true),
+			style.Height(style.Percent(100)),
+			style.Background(c.sidebarBg),
+			style.BorderWidth(0, 1, 0, 0),
+			style.BorderColor(c.border),
+		).
+		Children(func() {
+			// Top header row (48px): sidebar icon + 笔记 | search icon + olive-green + 新建
+			myui.Row().
+				Style(
+					style.Height(48),
+					style.PaddingX(12),
+					style.Align(style.Center),
+					style.Justify(style.SpaceBetween),
+					style.BorderWidth(0, 0, 1, 0),
+					style.BorderColor(c.border),
+					style.NoShrink(true),
+				).
+				Children(func() {
+					myui.Row().Style(style.Gap(7), style.Align(style.Center)).Children(func() {
+						components.Icon("sidebar", 14, c.muted)
+						myui.Text(nfTr(s, "笔记", "Notes")).Style(
+							style.Font(components.DefaultTypography.Sans),
+							style.FontSize(13.5),
+							style.FontWeight(600),
+							style.TextColor(c.ink),
+							style.NoWrap(true),
+						)
+					})
+					myui.Row().Style(style.Gap(6), style.Align(style.Center)).Children(func() {
+						components.IconButton("search", nfTr(s, "搜索笔记", "Search notes"), searchOpen, p).
+							OnClick(func() {
+								st.mu.Lock()
+								st.SearchOpen = !st.SearchOpen
+								st.mu.Unlock()
+								st.bump(s)
+							})
+						nfOliveButton(c, nfTr(s, "+ 新建", "+ New"), "notes-new-note", "", func() {
+							st.mu.Lock()
+							entry := st.createNoteLocked("", protocol.NoteTypeDoc)
+							st.mu.Unlock()
+							st.SelectedNoteID.Set(entry.ID)
+							st.bump(s)
+						})
+					})
+				})
+
+			// "全部最近 13" row
+			myui.Box().
+				Style(
+					style.PaddingX(8),
+					style.PaddingY(7),
+					style.BorderWidth(0, 0, 1, 0),
+					style.BorderColor(c.border),
+					style.NoShrink(true),
+				).
+				Children(func() {
+					rowBg := style.Transparent
+					if favOnly {
+						rowBg = c.activeRow
+					}
+					myui.ButtonBase().
+						Label("notes-filter-favorites").
+						Style(
+							style.Direction(style.Horizontal),
+							style.Width(style.Percent(100)),
+							style.Height(30),
+							style.PaddingX(8),
+							style.Gap(8),
+							style.Align(style.Center),
+							style.Justify(style.SpaceBetween),
+							style.Radius(6),
+							style.Background(rowBg),
+							style.Hover(style.Background(c.hoverRow)),
+							style.Cursor(style.CursorPointer),
+						).
+						OnClick(func() {
+							st.mu.Lock()
+							st.FavoritesOnly = !st.FavoritesOnly
+							st.mu.Unlock()
+							st.bump(s)
+						}).
+						Children(func() {
+							myui.Row().Style(style.Gap(7), style.Align(style.Center)).Children(func() {
+								components.Icon("catalog", 13.5, c.muted)
+								lbl := nfTr(s, "全部最近", "All Recent")
+								if favOnly {
+									lbl = nfTr(s, "已星标", "Starred")
+								}
+								myui.Text(lbl).Style(
 									style.Font(components.DefaultTypography.Sans),
-									style.FontSize(11),
-									style.TextColor(p.Muted),
+									style.FontSize(12.5),
+									style.FontWeight(500),
+									style.TextColor(c.ink),
 									style.NoWrap(true),
 								)
 							})
+							myui.Text(formatCount(len(entries))).Style(
+								style.Font(components.DefaultTypography.Sans),
+								style.FontSize(11.5),
+								style.TextColor(c.faint),
+								style.NoWrap(true),
+							)
+						})
+				})
+
+			// Inline search bar when opened
+			if searchOpen || q != "" {
+				myui.Box().Style(style.PaddingX(10), style.PaddingTop(8), style.NoShrink(true)).Children(func() {
+					nfCleanSearchInput(c, st.SearchQuery, nfTr(s, "筛选页面...", "Filter notes..."), 0)
+				})
+			}
+
+			// Collapsible 页面树 section header
+			myui.Row().
+				Style(
+					style.Height(32),
+					style.PaddingX(12),
+					style.Align(style.Center),
+					style.Justify(style.SpaceBetween),
+					style.NoShrink(true),
+				).
+				Children(func() {
+					myui.Text(nfTr(s, "页面树", "Page Tree")).Style(
+						style.Font(components.DefaultTypography.Sans),
+						style.FontSize(11.5),
+						style.FontWeight(500),
+						style.TextColor(c.faint),
+						style.NoWrap(true),
+					)
+					components.IconButton("add", nfTr(s, "新建页面", "New page"), false, p).
+						OnClick(func() {
+							st.mu.Lock()
+							entry := st.createNoteLocked("", protocol.NoteTypeDoc)
+							st.mu.Unlock()
+							st.SelectedNoteID.Set(entry.ID)
+							st.bump(s)
+						})
+				})
+
+			// Scrollable tree rows
+			myui.Column().
+				Style(style.Grow(1), style.Overflow(style.Scroll), style.PaddingX(8), style.Gap(2)).
+				Children(func() {
+					for _, root := range roots {
+						r := root
+						kids := childrenByParent[r.ID]
+						renderNoteTreeRow(c, s, st, r, 0, len(kids) > 0, !collapsed[r.ID], r.ID == selectedID)
+						if len(kids) > 0 && !collapsed[r.ID] {
+							for _, kid := range kids {
+								k := kid
+								renderNoteTreeRow(c, s, st, k, 1, false, false, k.ID == selectedID)
+							}
+						}
 					}
 				})
 
-				// Origin attribution undo button
-				components.ActionButton("Undo AI Origin", components.ButtonSecondary, p).
+			// Bottom pinned 模板中心 row
+			myui.Box().
+				Style(
+					style.PaddingX(8),
+					style.PaddingY(7),
+					style.BorderWidth(1, 0, 0, 0),
+					style.BorderColor(c.border),
+					style.NoShrink(true),
+				).
+				Children(func() {
+					myui.ButtonBase().
+						Label("notes-template-center").
+						Style(
+							style.Direction(style.Horizontal),
+							style.Width(style.Percent(100)),
+							style.Height(30),
+							style.PaddingX(8),
+							style.Gap(8),
+							style.Align(style.Center),
+							style.Justify(style.Start),
+							style.Radius(6),
+							style.Hover(style.Background(c.hoverRow)),
+							style.Cursor(style.CursorPointer),
+						).
+						OnClick(func() {
+							st.mu.Lock()
+							st.LastStatusMsg = "模板中心已就绪"
+							st.mu.Unlock()
+							st.bump(s)
+						}).
+						Children(func() {
+							components.Icon("notes", 13.5, c.muted)
+							myui.Text(nfTr(s, "模板中心", "Templates")).Style(
+								style.Font(components.DefaultTypography.Sans),
+								style.FontSize(12.5),
+								style.FontWeight(500),
+								style.TextColor(c.ink),
+								style.NoWrap(true),
+							)
+						})
+				})
+		})
+}
+
+func renderNoteTreeRow(
+	c nfPalette,
+	s *shell.Shell,
+	st *notesViewState,
+	entry noteEntry,
+	depth int,
+	hasKids bool,
+	expanded bool,
+	active bool,
+) {
+	padLeft := float32(8 + depth*14)
+	bg := style.Transparent
+	fg := c.muted
+	weight := 400
+	if active {
+		bg = c.activeRow
+		fg = c.ink
+		weight = 500
+	}
+	displayTitle := nfTruncateRunes(entry.Title, 16)
+	if depth == 0 && !hasKids {
+		displayTitle = nfTruncateRunes(entry.Title, 17)
+	}
+
+	myui.ButtonBase().
+		Label("note-tree-"+entry.ID).
+		Style(
+			style.Direction(style.Horizontal),
+			style.Width(style.Percent(100)),
+			style.Height(29),
+			style.PaddingLeft(padLeft),
+			style.PaddingRight(8),
+			style.Gap(7),
+			style.Align(style.Center),
+			style.Justify(style.SpaceBetween),
+			style.Radius(6),
+			style.Background(bg),
+			style.Hover(style.Background(c.hoverRow)),
+			style.Cursor(style.CursorPointer),
+		).
+		OnClick(func() {
+			st.SelectedNoteID.Set(entry.ID)
+			st.mu.Lock()
+			st.ActiveTab = entry.Default
+			st.LastStatusMsg = "已打开 " + entry.Title
+			st.mu.Unlock()
+			st.bump(s)
+		}).
+		Children(func() {
+			myui.Row().Style(style.Grow(1), style.Gap(7), style.Align(style.Center), style.Overflow(style.Clip)).Children(func() {
+				components.Icon(noteEntryIconName(entry), 13.5, fg)
+				myui.Text(displayTitle).Style(
+					style.Font(components.DefaultTypography.Sans),
+					style.FontSize(12),
+					style.FontWeight(weight),
+					style.TextColor(fg),
+					style.NoWrap(true),
+				)
+			})
+			if hasKids {
+				chev := "›"
+				if expanded {
+					chev = "⌄"
+				}
+				myui.ButtonBase().
+					Label("note-tree-toggle-"+entry.ID).
+					Style(style.Width(16), style.Height(16), style.Align(style.Center), style.Justify(style.Center), style.Cursor(style.CursorPointer)).
+					OnClick(func() {
+						st.mu.Lock()
+						st.TreeCollapsed[entry.ID] = !st.TreeCollapsed[entry.ID]
+						st.mu.Unlock()
+						st.bump(s)
+					}).
+					Children(func() {
+						myui.Text(chev).Style(
+							style.Font(components.DefaultTypography.Sans),
+							style.FontSize(11),
+							style.TextColor(c.faint),
+						)
+					})
+			}
+		})
+}
+
+func renderNotesTopBar(
+	p components.Palette,
+	c nfPalette,
+	s *shell.Shell,
+	st *notesViewState,
+	activeEntry noteEntry,
+	activeTab notesTab,
+	pendingCount int,
+) {
+	myui.Row().
+		Label("notes-doc-topbar").
+		Style(
+			style.Height(48),
+			style.PaddingX(16),
+			style.Gap(10),
+			style.Align(style.Center),
+			style.Justify(style.SpaceBetween),
+			style.Background(c.canvasBg),
+			style.BorderWidth(0, 0, 1, 0),
+			style.BorderColor(c.border),
+			style.NoShrink(true),
+		).
+		Children(func() {
+			// Left: doc icon + document title
+			myui.Row().Style(style.Grow(1), style.Gap(8), style.Align(style.Center), style.Overflow(style.Clip)).Children(func() {
+				components.Icon(noteEntryIconName(activeEntry), 14, c.muted)
+				myui.Text(nfTruncateRunes(activeEntry.Title, 20)).Style(
+					style.Font(components.DefaultTypography.Sans),
+					style.FontSize(13),
+					style.FontWeight(500),
+					style.TextColor(c.ink),
+					style.NoWrap(true),
+				)
+			})
+
+			// Right: subtle view switcher + 第 1 稿 + 建议 (1) pill + action icons
+			myui.Row().Style(style.Gap(8), style.Align(style.Center), style.NoShrink(true)).Children(func() {
+				nfSegmentedControl(c, string(activeTab), []nfSegOption{
+					{ID: string(notesTabEditor), Label: "notes-tab-editor", Text: nfTr(s, "文档", "Doc")},
+					{ID: string(notesTabBase), Label: "notes-tab-base", Text: "Base"},
+					{ID: string(notesTabWhiteboard), Label: "notes-tab-whiteboard", Text: nfTr(s, "白板", "Canvas")},
+					{ID: string(notesTabChart), Label: "notes-tab-chart", Text: nfTr(s, "图表", "Chart")},
+					{ID: string(notesTabMarkdown), Label: "notes-tab-markdown", Text: "MD"},
+					{ID: string(notesTabDolly), Label: "notes-tab-dolly", Text: "Dolly"},
+				}, func(id string) {
+					st.mu.Lock()
+					st.ActiveTab = notesTab(id)
+					st.mu.Unlock()
+					st.bump(s)
+				})
+
+				myui.Text(nfTr(s, "第 1 稿", "v1")).Style(
+					style.Font(components.DefaultTypography.Sans),
+					style.FontSize(11.5),
+					style.TextColor(c.faint),
+					style.NoWrap(true),
+				)
+
+				if pendingCount > 0 {
+					myui.Row().
+						Label("notes-suggestion-pill").
+						Style(
+							style.Height(26),
+							style.PaddingX(9),
+							style.Gap(5),
+							style.Align(style.Center),
+							style.Radius(6),
+							style.Background(c.sugBg),
+							style.BorderWidth(1),
+							style.BorderColor(c.sugBorder),
+							style.NoShrink(true),
+						).
+						Children(func() {
+							components.Icon("edit", 11.5, c.sugInk)
+							myui.Text(fmt.Sprintf("%s (%d)", nfTr(s, "建议", "Suggestions"), pendingCount)).Style(
+								style.Font(components.DefaultTypography.Sans),
+								style.FontSize(11.5),
+								style.FontWeight(500),
+								style.TextColor(c.sugInk),
+								style.NoWrap(true),
+							)
+						})
+				}
+
+				components.IconButton("clock", nfTr(s, "版本历史 / 撤销 AI 修改", "History / Undo AI Origin"), false, p).
 					Label("notes-undo-origin").
 					OnClick(func() {
 						st.mu.Lock()
@@ -594,270 +1247,603 @@ func renderNotesView(w *Workbench, s *shell.Shell) {
 						st.mu.Unlock()
 						st.bump(s)
 					})
-
-				components.ActionButton("+ New Note", components.ButtonPrimary, p).
-					Label("notes-new-note").
-					OnClick(func() {
-						st.mu.Lock()
-						entry := st.createNoteLocked("", protocol.NoteTypeDoc)
-						st.mu.Unlock()
-						st.SelectedNoteID.Set(entry.ID)
-						st.bump(s)
-					})
-			})
-
-			myui.Row().Style(style.Grow(1), style.Height(style.Percent(100))).Children(func() {
-				// Left PageTree sidebar
-				renderNotesSidebar(p, s, st, treeRoots, favOnly)
-
-				// Right main pane
-				myui.Column().
-					Label("notes-main-pane").
-					Style(style.Grow(1), style.Height(style.Percent(100)), style.Padding(12), style.Gap(10)).
-					Children(func() {
-						// Mode tabs bar
-						renderNotesTabBar(p, s, st, activeTab, lastOrigin, statusMsg)
-
-						// Active pane body
-						switch activeTab {
-						case notesTabEditor:
-							renderNotesEditorPane(p, s, st, editorState, peers, suggestions)
-						case notesTabMarkdown:
-							renderNotesMarkdownPane(p, s, mdSource)
-						case notesTabBase:
-							renderNotesBaseView(p, s, st, activeEntry.ID)
-						case notesTabWhiteboard:
-							renderNotesWhiteboardView(p, s, st)
-						case notesTabChart:
-							renderNotesChartPane(p, chartSpec)
-						case notesTabDolly:
-							renderNotesDollyPane(p, s, st, dollySpec, dollyTime, dollyPlaying)
-						default:
-							renderNotesEditorPane(p, s, st, editorState, peers, suggestions)
-						}
-					})
+				components.IconButton("present", nfTr(s, "演示模式", "Present"), false, p)
+				components.IconButton("thread", nfTr(s, "评论", "Comments"), false, p)
+				components.IconButton("download", nfTr(s, "导出", "Export"), false, p)
+				components.IconButton("more", nfTr(s, "更多", "More"), false, p)
 			})
 		})
 }
 
-func renderNotesSidebar(p components.Palette, s *shell.Shell, st *notesViewState, roots []widgets.TreeItemNode, favOnly bool) {
-	myui.Column().
-		Label("notes-pagetree-sidebar").
+func renderNotesSuggestionBanner(
+	_ components.Palette,
+	c nfPalette,
+	s *shell.Shell,
+	st *notesViewState,
+	sug noteSuggestionItem,
+) {
+	myui.Row().
+		Label("note-suggestion-"+sug.ID).
 		Style(
-			style.Width(240),
-			style.Height(style.Percent(100)),
-			style.Background(p.Side),
-			style.BorderWidth(1),
-			style.BorderColor(p.Line),
-			style.Padding(10),
-			style.Gap(8),
+			style.Height(44),
+			style.PaddingX(16),
+			style.Gap(10),
+			style.Align(style.Center),
+			style.Justify(style.SpaceBetween),
+			style.Background(c.sugBg),
+			style.BorderWidth(0, 0, 1, 0),
+			style.BorderColor(c.sugBorder),
+			style.NoShrink(true),
 		).
 		Children(func() {
-			myui.Row().Style(style.Gap(6), style.Align(style.Center), style.Justify(style.SpaceBetween)).Children(func() {
-				myui.Text("PageTree").Style(
+			myui.Row().Style(style.Grow(1), style.Gap(7), style.Align(style.Center), style.Overflow(style.Clip)).Children(func() {
+				components.Icon("edit", 12.5, c.sugInk)
+				myui.Text(sug.Author+nfTr(s, " 提的", " suggested")).Style(
 					style.Font(components.DefaultTypography.Sans),
 					style.FontSize(12),
 					style.FontWeight(600),
-					style.TextColor(p.Muted),
+					style.TextColor(c.sugInk),
+					style.NoWrap(true),
 				)
-				favVar := components.ButtonGhost
-				if favOnly {
-					favVar = components.ButtonPrimary
-				}
-				components.ActionButton("★ Favorites", favVar, p).
-					Label("notes-filter-favorites").
-					OnClick(func() {
-						st.mu.Lock()
-						st.FavoritesOnly = !st.FavoritesOnly
-						st.mu.Unlock()
-						st.bump(s)
-					})
-			})
-
-			components.SearchField(st.SearchQuery, "Filter notes...", p)
-
-			widgets.TreeView(p, roots, st.SelectedNoteID, func(id string) {
-				st.mu.Lock()
-				for _, e := range st.Entries {
-					if e.ID == id && !e.IsFolder {
-						st.ActiveTab = e.Default
-						st.LastStatusMsg = "Opened " + e.Title
-						break
-					}
-				}
-				st.mu.Unlock()
-				st.bump(s)
-			})
-		})
-}
-
-func renderNotesTabBar(p components.Palette, s *shell.Shell, st *notesViewState, active notesTab, lastOrigin, statusMsg string) {
-	tabs := []struct {
-		id    notesTab
-		label string
-	}{
-		{notesTabEditor, "Editor"},
-		{notesTabMarkdown, "Markdown"},
-		{notesTabBase, "Base"},
-		{notesTabWhiteboard, "Whiteboard"},
-		{notesTabChart, "Chart"},
-		{notesTabDolly, "Dolly"},
-	}
-	myui.Row().
-		Label("notes-mode-tabs").
-		Style(style.Gap(6), style.Align(style.Center), style.Justify(style.SpaceBetween)).
-		Children(func() {
-			myui.Row().Style(style.Gap(6), style.Align(style.Center)).Children(func() {
-				for _, tab := range tabs {
-					t := tab
-					v := components.ButtonSecondary
-					if active == t.id {
-						v = components.ButtonPrimary
-					}
-					components.ActionButton(t.label, v, p).
-						Label("notes-tab-" + string(t.id)).
-						OnClick(func() {
-							st.mu.Lock()
-							st.ActiveTab = t.id
-							st.mu.Unlock()
-							st.bump(s)
-						})
-				}
-			})
-
-			myui.Row().Style(style.Gap(6), style.Align(style.Center)).Children(func() {
-				if lastOrigin != "" {
-					components.Tag("Origin: "+lastOrigin, components.TagToneInfo, p)
-				}
-				if statusMsg != "" {
-					components.PillBadge(statusMsg, p)
-				}
-			})
-		})
-}
-
-func renderNotesEditorPane(
-	p components.Palette,
-	s *shell.Shell,
-	st *notesViewState,
-	editorState *widgets.BlockEditorState,
-	peers []notePeerCursor,
-	suggestions []noteSuggestionItem,
-) {
-	components.ScrollContainer(p, func() {
-		myui.Column().Label("notes-editor-pane").Style(style.Grow(1), style.Gap(10)).Children(func() {
-			// note_suggestion review banners
-			for _, sug := range suggestions {
-				if sug.Status != "pending" {
-					continue
-				}
-				cur := sug
-				myui.Row().
-					Label("note-suggestion-"+cur.ID).
-					Style(
-						style.Padding(10),
-						style.Gap(10),
-						style.Align(style.Center),
-						style.Justify(style.SpaceBetween),
-						style.Background(p.WarnSoft),
-						style.BorderWidth(1),
-						style.BorderColor(p.LineStrong),
-						style.Radius(components.DefaultRadii.MD),
-					).
-					Children(func() {
-						myui.Column().Style(style.Grow(1), style.Gap(2)).Children(func() {
-							myui.Row().Style(style.Gap(6), style.Align(style.Center)).Children(func() {
-								components.Tag("note_suggestion", components.TagToneWait, p)
-								myui.Text(cur.Author+": "+cur.Summary).Style(
-									style.Font(components.DefaultTypography.Sans),
-									style.FontSize(12),
-									style.FontWeight(600),
-									style.TextColor(p.Ink),
-								)
-							})
-							myui.Text(fmt.Sprintf("%q -> %q", cur.BeforeText, cur.AfterText)).Style(
+				if sug.Path != "" {
+					myui.Box().
+						Style(
+							style.PaddingX(5),
+							style.PaddingY(1.5),
+							style.Radius(4),
+							style.Background(c.sugBorder.Alpha(0.35)),
+							style.NoShrink(true),
+						).
+						Children(func() {
+							myui.Text(sug.Path).Style(
 								style.Font(components.DefaultTypography.Mono),
 								style.FontSize(11),
-								style.TextColor(p.Muted),
+								style.TextColor(c.sugInk),
+								style.NoWrap(true),
 							)
 						})
-
-						myui.Row().Style(style.Gap(6), style.Align(style.Center)).Children(func() {
-							components.ActionButton("Accept", components.ButtonPrimary, p).
-								Label("suggestion-accept-" + cur.ID).
-								OnClick(func() {
-									st.mu.Lock()
-									st.applySuggestionLocked(cur.ID, true)
-									st.mu.Unlock()
-									st.bump(s)
-								})
-							components.ActionButton("Reject", components.ButtonDanger, p).
-								Label("suggestion-reject-" + cur.ID).
-								OnClick(func() {
-									st.mu.Lock()
-									st.applySuggestionLocked(cur.ID, false)
-									st.mu.Unlock()
-									st.bump(s)
-								})
-						})
-					})
-			}
-
-			// Collaborative BlockEditor surface
-			widgets.BlockEditor(p, editorState, 680)
-
-			// Active peer cursor indicator footer
-			myui.Row().Style(style.Gap(8), style.Align(style.Center)).Children(func() {
-				myui.Text("Live CRDT cursors:").Style(
-					style.Font(components.DefaultTypography.Sans),
-					style.FontSize(11),
-					style.TextColor(p.Faint),
-				)
-				for _, peer := range peers {
-					components.Tag(fmt.Sprintf("%s @ block %d", peer.Name, peer.BlockIndex+1), components.TagToneNeutral, p)
 				}
+				myui.Text(sug.Summary).Style(
+					style.Font(components.DefaultTypography.Sans),
+					style.FontSize(12),
+					style.TextColor(c.ink),
+					style.NoWrap(true),
+				)
+			})
+
+			myui.Row().Style(style.Gap(10), style.Align(style.Center), style.NoShrink(true)).Children(func() {
+				myui.ButtonBase().
+					Label("suggestion-reject-"+sug.ID).
+					Style(
+						style.Height(28),
+						style.PaddingX(10),
+						style.Align(style.Center),
+						style.Justify(style.Center),
+						style.Radius(6),
+						style.Cursor(style.CursorPointer),
+						style.Hover(style.Background(c.sugBorder.Alpha(0.35))),
+					).
+					OnClick(func() {
+						st.mu.Lock()
+						st.applySuggestionLocked(sug.ID, false)
+						st.mu.Unlock()
+						st.bump(s)
+					}).
+					Children(func() {
+						myui.Text(nfTr(s, "不要", "Dismiss")).Style(
+							style.Font(components.DefaultTypography.Sans),
+							style.FontSize(12),
+							style.FontWeight(500),
+							style.TextColor(c.ink),
+							style.NoWrap(true),
+						)
+					})
+				nfOliveButton(c, nfTr(s, "接受", "Accept"), "suggestion-accept-"+sug.ID, "", func() {
+					st.mu.Lock()
+					st.applySuggestionLocked(sug.ID, true)
+					st.mu.Unlock()
+					st.bump(s)
+				})
 			})
 		})
-	})
 }
 
-func renderNotesMarkdownPane(p components.Palette, s *shell.Shell, source string) {
-	components.ScrollContainer(p, func() {
-		myui.Column().Label("notes-markdown-pane").Style(style.Grow(1), style.Padding(8)).Children(func() {
-			widgets.MarkdownView(p, widgets.MarkdownViewOptions{
-				Source: source,
-				Cache:  s.Env.LayoutCache,
-				Width:  660,
-			})
+func renderNotesDocWithOutline(
+	p components.Palette,
+	c nfPalette,
+	s *shell.Shell,
+	st *notesViewState,
+	activeEntry noteEntry,
+	b0Text, b1Text, b2Text string,
+	tasks []noteTaskItem,
+	activeOutline string,
+	toggleExpanded bool,
+) {
+	outline := []noteOutlineItem{
+		{ID: "sec-overview", Title: "研发与人事协同总纲：网关高可用改造与 Q4 入职规范", Level: 0},
+		{ID: "sec-sla", Title: "工程指标基线与人事服务 SLA", Level: 1},
+		{ID: "sec-eng", Title: "研发侧 · 网关与控制台", Level: 2},
+		{ID: "sec-hr", Title: "人事行政 · 招聘与后勤", Level: 2},
+		{ID: "sec-metrics", Title: "实时效能指标、图表、内嵌协同台账与关联工单", Level: 1},
+	}
+
+	docTitle := b0Text
+	if strings.TrimSpace(docTitle) == "" {
+		docTitle = activeEntry.Title
+	}
+	leadPara := b1Text
+	if strings.TrimSpace(leadPara) == "" {
+		leadPara = "本文汇总 core-gateway 双周高可用改造与 12 月首批新员工集中入职的跨团队排期。"
+	}
+	calloutBody := b2Text
+	if strings.TrimSpace(calloutBody) == "" {
+		calloutBody = "请研发同事在周四 20:00 前合并网关防重放 PR；全员 11 月差旅报销与异常考勤单据于 25 日 18:00 截单。"
+	}
+
+	myui.Row().
+		Label("notes-editor-pane").
+		Style(style.Grow(1), style.Height(style.Percent(100)), style.Background(c.canvasBg)).
+		Children(func() {
+			// Center scrollable document body
+			myui.Column().
+				Style(
+					style.Grow(1),
+					style.Height(style.Percent(100)),
+					style.Overflow(style.Scroll),
+					style.Align(style.Center),
+					style.PaddingX(44),
+					style.PaddingY(20),
+				).
+				Children(func() {
+					myui.Column().
+						Style(style.Width(style.Percent(100)), style.MaxWidth(760), style.Gap(13)).
+						Children(func() {
+							// Document Title (26px bold) + right-aligned 演示模式 button
+							myui.Row().
+								Style(style.Gap(16), style.Align(style.Start), style.Justify(style.SpaceBetween)).
+								Children(func() {
+									myui.Text(docTitle).Style(
+										style.Grow(1),
+										style.Font(components.DefaultTypography.Sans),
+										style.FontSize(26),
+										style.FontWeight(700),
+										style.TextColor(c.ink),
+									)
+									myui.Row().
+										Style(
+											style.Height(28),
+											style.PaddingX(9),
+											style.Gap(5),
+											style.Align(style.Center),
+											style.Radius(6),
+											style.Hover(style.Background(c.hoverRow)),
+											style.NoShrink(true),
+										).
+										Children(func() {
+											components.Icon("present", 13, c.muted)
+											myui.Text(nfTr(s, "演示模式", "Present")).Style(
+												style.Font(components.DefaultTypography.Sans),
+												style.FontSize(12),
+												style.TextColor(c.muted),
+												style.NoWrap(true),
+											)
+										})
+								})
+
+							// Sub-heading (19px bold)
+							myui.Text("研发与人事协同总纲：网关高可用改造与 Q4 入职规范").Style(
+								style.Font(components.DefaultTypography.Sans),
+								style.FontSize(19),
+								style.FontWeight(700),
+								style.TextColor(c.ink),
+							)
+
+							// Light-paper 目录 TOC card (#F8F7F3)
+							myui.Column().
+								Label("notes-toc-card").
+								Style(
+									style.PaddingX(16),
+									style.PaddingY(10),
+									style.Gap(4),
+									style.Radius(8),
+									style.Background(c.tocBg),
+									style.BorderWidth(1),
+									style.BorderColor(c.border),
+								).
+								Children(func() {
+									myui.Text(nfTr(s, "目录", "Table of Contents")).Style(
+										style.Font(components.DefaultTypography.Sans),
+										style.FontSize(11.5),
+										style.FontWeight(500),
+										style.TextColor(c.faint),
+									)
+									for _, item := range outline {
+										cur := item
+										myui.Box().
+											Style(style.PaddingLeft(float32(cur.Level * 14))).
+											Children(func() {
+												myui.Text(cur.Title).Style(
+													style.Font(components.DefaultTypography.Sans),
+													style.FontSize(12),
+													style.TextColor(c.muted),
+												)
+											})
+									}
+								})
+
+							// Rich body paragraph + inline rounded colored entity chips
+							myui.Column().Style(style.Gap(8)).Children(func() {
+								myui.Text(leadPara).Style(
+									style.Font(components.DefaultTypography.Sans),
+									style.FontSize(13.5),
+									style.TextColor(c.ink),
+								)
+								myui.Row().
+									Style(style.Gap(6), style.Wrap(true), style.Align(style.Center)).
+									Children(func() {
+										myui.Text("核心鉴权方案见").Style(
+											style.Font(components.DefaultTypography.Sans),
+											style.FontSize(13),
+											style.TextColor(c.muted),
+										)
+										renderInlineDocChip(c, "notes", "OAuth2 令牌轮换与接口限流设计规范")
+										myui.Text("，重点研发追踪见").Style(
+											style.Font(components.DefaultTypography.Sans),
+											style.FontSize(13),
+											style.TextColor(c.muted),
+										)
+										renderInlineIssueChip(c, style.RGB(0xE5, 0xA9, 0x3C), "#5 实现 Refresh Token 并发防重放锁与...")
+										myui.Text("，入职协同单见").Style(
+											style.Font(components.DefaultTypography.Sans),
+											style.FontSize(13),
+											style.TextColor(c.muted),
+										)
+										renderInlineIssueChip(c, style.RGB(0x2C, 0x6A, 0xA3), "#14 2026 Q4 秋招收尾与 12 月首批新员...")
+									})
+							})
+
+							// Warm amber Callout card (#FDF6E7, 1px #F0DCB0)
+							myui.Column().
+								Label("notes-callout-card").
+								Style(
+									style.PaddingX(16),
+									style.PaddingY(13),
+									style.Gap(7),
+									style.Radius(8),
+									style.Background(c.calloutBg),
+									style.BorderWidth(1),
+									style.BorderColor(c.calloutEdge),
+								).
+								Children(func() {
+									myui.Row().Style(style.Gap(7), style.Align(style.Center)).Children(func() {
+										components.Icon("warn", 14, c.calloutInk)
+										myui.Text("本周封板与财务截单提醒").Style(
+											style.Font(components.DefaultTypography.Sans),
+											style.FontSize(13),
+											style.FontWeight(600),
+											style.TextColor(c.calloutInk),
+										)
+									})
+									myui.Text(calloutBody).Style(
+										style.Font(components.DefaultTypography.Sans),
+										style.FontSize(13),
+										style.TextColor(c.ink),
+									)
+								})
+
+							// Section H2 heading
+							myui.Text("工程指标基线与人事服务 SLA").Style(
+								style.Font(components.DefaultTypography.Sans),
+								style.FontSize(17.5),
+								style.FontWeight(700),
+								style.TextColor(c.ink),
+							)
+
+							// Green-left-bordered blockquote
+							myui.Column().
+								Style(
+									style.PaddingLeft(14),
+									style.PaddingY(2),
+									style.Gap(4),
+									style.BorderWidth(0, 0, 0, 3),
+									style.BorderColor(c.quoteBar),
+								).
+								Children(func() {
+									myui.Text("让系统可观测、让流程少卡点——研发网关稳在毫秒级，新人第一天下午就能把代码跑起来。").Style(
+										style.Font(components.DefaultTypography.Sans),
+										style.FontSize(13),
+										style.TextColor(c.muted),
+									)
+									myui.Text("Q4 工程效率与 People Ops 联合复盘").Style(
+										style.Font(components.DefaultTypography.Sans),
+										style.FontSize(12),
+										style.TextColor(c.faint),
+									)
+								})
+
+							// Olive-green task checkboxes
+							myui.Column().Style(style.Gap(8)).Children(func() {
+								for _, task := range tasks {
+									cur := task
+									myui.ButtonBase().
+										Label("note-task-"+cur.ID).
+										Style(
+											style.Direction(style.Horizontal),
+											style.Width(style.Percent(100)),
+											style.Gap(9),
+											style.Align(style.Center),
+											style.Justify(style.Start),
+											style.Cursor(style.CursorPointer),
+										).
+										OnClick(func() {
+											st.mu.Lock()
+											for idx := range st.Tasks {
+												if st.Tasks[idx].ID == cur.ID {
+													st.Tasks[idx].Checked = !st.Tasks[idx].Checked
+													break
+												}
+											}
+											st.mu.Unlock()
+											st.bump(s)
+										}).
+										Children(func() {
+											if cur.Checked {
+												myui.Box().
+													Style(
+														style.Width(16),
+														style.Height(16),
+														style.Radius(4),
+														style.Background(c.accent),
+														style.Align(style.Center),
+														style.Justify(style.Center),
+														style.NoShrink(true),
+													).
+													Children(func() {
+														components.Icon("check", 11, c.onAccent)
+													})
+												myui.Text(cur.Text).Style(
+													style.Font(components.DefaultTypography.Sans),
+													style.FontSize(13),
+													style.TextColor(c.faint),
+												)
+											} else {
+												myui.Box().
+													Style(
+														style.Width(16),
+														style.Height(16),
+														style.Radius(4),
+														style.Background(c.canvasBg),
+														style.BorderWidth(1.2),
+														style.BorderColor(c.borderStrong),
+														style.NoShrink(true),
+													)
+												myui.Text(cur.Text).Style(
+													style.Font(components.DefaultTypography.Sans),
+													style.FontSize(13),
+													style.TextColor(c.ink),
+												)
+											}
+										})
+								}
+							})
+
+							// Collapsible toggle block
+							myui.Column().Style(style.Gap(6)).Children(func() {
+								chev := "›"
+								if toggleExpanded {
+									chev = "⌄"
+								}
+								myui.ButtonBase().
+									Label("note-toggle-block").
+									Style(
+										style.Direction(style.Horizontal),
+										style.Width(style.Percent(100)),
+										style.Gap(7),
+										style.Align(style.Center),
+										style.Justify(style.Start),
+										style.Cursor(style.CursorPointer),
+									).
+									OnClick(func() {
+										st.mu.Lock()
+										st.ToggleExpanded = !st.ToggleExpanded
+										st.mu.Unlock()
+										st.bump(s)
+									}).
+									Children(func() {
+										myui.Text(chev).Style(
+											style.Font(components.DefaultTypography.Sans),
+											style.FontSize(12),
+											style.TextColor(c.muted),
+										)
+										myui.Text("为什么把研发交付台账与入职筹备放在同一套多维 Base 协同？").Style(
+											style.Font(components.DefaultTypography.Sans),
+											style.FontSize(13),
+											style.FontWeight(600),
+											style.TextColor(c.ink),
+										)
+									})
+								if toggleExpanded {
+									myui.Box().Style(style.PaddingLeft(18)).Children(func() {
+										myui.Text("新员工账号开通、门禁与开发机镜像直接依赖架构组、前端组与行政 IT 并行验收；单套台账与关联工单能直观暴露跨部门阻塞点。").Style(
+											style.Font(components.DefaultTypography.Sans),
+											style.FontSize(13),
+											style.TextColor(c.muted),
+										)
+									})
+								}
+							})
+						})
+				})
+
+			// Column 3: Right 190px 大纲 outline panel (#FFFFFF)
+			myui.Column().
+				Label("notes-outline-panel").
+				Style(
+					style.Width(190),
+					style.NoShrink(true),
+					style.Height(style.Percent(100)),
+					style.PaddingTop(28),
+					style.PaddingX(16),
+					style.Gap(8),
+					style.Background(c.canvasBg),
+					style.BorderWidth(0, 0, 0, 1),
+					style.BorderColor(c.border.Alpha(0.55)),
+				).
+				Children(func() {
+					myui.Text(nfTr(s, "大纲", "Outline")).Style(
+						style.Font(components.DefaultTypography.Sans),
+						style.FontSize(11.5),
+						style.FontWeight(500),
+						style.TextColor(c.faint),
+					)
+					for _, item := range outline {
+						cur := item
+						active := cur.ID == activeOutline
+						fg := c.muted
+						weight := 400
+						if active {
+							fg = c.ink
+							weight = 500
+						}
+						myui.ButtonBase().
+							Label("outline-"+cur.ID).
+							Style(
+								style.Direction(style.Horizontal),
+								style.Width(style.Percent(100)),
+								style.Justify(style.Start),
+								style.PaddingLeft(float32(cur.Level*10)),
+								style.PaddingY(3),
+								style.Radius(4),
+								style.Hover(style.Background(c.hoverRow)),
+								style.Cursor(style.CursorPointer),
+							).
+							OnClick(func() {
+								st.mu.Lock()
+								st.ActiveOutline = cur.ID
+								st.mu.Unlock()
+								st.bump(s)
+							}).
+							Children(func() {
+								myui.Text(nfTruncateRunes(cur.Title, 14)).Style(
+									style.Font(components.DefaultTypography.Sans),
+									style.FontSize(11.5),
+									style.FontWeight(weight),
+									style.TextColor(fg),
+									style.NoWrap(true),
+								)
+							})
+					}
+				})
 		})
-	})
 }
 
-func renderNotesChartPane(p components.Palette, spec chart.ChartSpec) {
-	specCopy := spec
-	myui.Column().Label("notes-chart-pane").Style(style.Grow(1), style.Gap(8)).Children(func() {
-		myui.Row().Style(style.Gap(8), style.Align(style.Center)).Children(func() {
-			components.Tag("kit/chart", components.TagToneInfo, p)
-			myui.Text("Inline GPU Chart Preview").Style(
+func renderInlineDocChip(c nfPalette, iconName, title string) {
+	myui.Row().
+		Style(
+			style.PaddingX(7),
+			style.PaddingY(2.5),
+			style.Gap(5),
+			style.Align(style.Center),
+			style.Radius(5),
+			style.Background(c.chipBg),
+			style.BorderWidth(1),
+			style.BorderColor(c.chipBorder),
+			style.NoShrink(true),
+		).
+		Children(func() {
+			components.Icon(iconName, 11.5, c.muted)
+			myui.Text(title).Style(
 				style.Font(components.DefaultTypography.Sans),
 				style.FontSize(12),
-				style.FontWeight(600),
-				style.TextColor(p.Ink),
+				style.FontWeight(500),
+				style.TextColor(c.ink),
+				style.NoWrap(true),
 			)
 		})
-		surfaces.ChartHost(p, func(painter *myui.Painter, viewport myui.Rect, _ surfaces.CameraState) {
-			_, _ = chart.PaintSpec(painter, &specCopy, &chart.PainterOptions{
-				Viewport:       viewport,
-				Fit:            true,
-				Clip:           true,
-				FillBackground: true,
+}
+
+func renderInlineIssueChip(c nfPalette, dotColor style.Color, title string) {
+	myui.Row().
+		Style(
+			style.PaddingX(7),
+			style.PaddingY(2.5),
+			style.Gap(5),
+			style.Align(style.Center),
+			style.Radius(5),
+			style.Background(c.chipBg),
+			style.BorderWidth(1),
+			style.BorderColor(c.chipBorder),
+			style.NoShrink(true),
+		).
+		Children(func() {
+			components.StatusDot(7, dotColor)
+			myui.Text(title).Style(
+				style.Font(components.DefaultTypography.Sans),
+				style.FontSize(12),
+				style.FontWeight(500),
+				style.TextColor(c.ink),
+				style.NoWrap(true),
+			)
+		})
+}
+
+func renderNotesMarkdownPane(p components.Palette, c nfPalette, s *shell.Shell, source string) {
+	components.ScrollContainer(p, func() {
+		myui.Column().
+			Label("notes-markdown-pane").
+			Style(style.Grow(1), style.Align(style.Center), style.PaddingX(44), style.PaddingY(28), style.Background(c.canvasBg)).
+			Children(func() {
+				myui.Column().Style(style.Width(style.Percent(100)), style.MaxWidth(760)).Children(func() {
+					widgets.MarkdownView(p, widgets.MarkdownViewOptions{
+						Source: source,
+						Cache:  s.Env.LayoutCache,
+						Width:  720,
+					})
+				})
 			})
-		}, nil)
 	})
+}
+
+func renderNotesChartPane(p components.Palette, c nfPalette, s *shell.Shell, spec chart.ChartSpec) {
+	specCopy := spec
+	myui.Column().
+		Label("notes-chart-pane").
+		Style(style.Grow(1), style.Padding(20), style.Gap(12), style.Background(c.warmPageBg)).
+		Children(func() {
+			myui.Row().Style(style.Gap(8), style.Align(style.Center)).Children(func() {
+				components.Tag("kit/chart", components.TagToneInfo, p)
+				myui.Text(nfTr(s, "内嵌 GPU 效能图表", "Inline GPU Chart Preview")).Style(
+					style.Font(components.DefaultTypography.Sans),
+					style.FontSize(13),
+					style.FontWeight(600),
+					style.TextColor(c.ink),
+				)
+			})
+			myui.Column().
+				Style(
+					style.Grow(1),
+					style.Radius(10),
+					style.Background(c.canvasBg),
+					style.BorderWidth(1),
+					style.BorderColor(c.border),
+					style.Overflow(style.Clip),
+				).
+				Children(func() {
+					surfaces.ChartHost(p, func(painter *myui.Painter, viewport myui.Rect, _ surfaces.CameraState) {
+						_, _ = chart.PaintSpec(painter, &specCopy, &chart.PainterOptions{
+							Viewport:       viewport,
+							Fit:            true,
+							Clip:           true,
+							FillBackground: true,
+						})
+					}, nil)
+				})
+		})
 }
 
 func renderNotesDollyPane(
 	p components.Palette,
+	c nfPalette,
 	s *shell.Shell,
 	st *notesViewState,
 	spec dolly.DollySceneSpec,
@@ -866,45 +1852,70 @@ func renderNotesDollyPane(
 ) {
 	specCopy := spec
 	dark := p.Dark
-	myui.Column().Label("notes-dolly-pane").Style(style.Grow(1), style.Gap(8)).Children(func() {
-		myui.Row().Style(style.Gap(8), style.Align(style.Center), style.Justify(style.SpaceBetween)).Children(func() {
-			myui.Row().Style(style.Gap(8), style.Align(style.Center)).Children(func() {
-				components.Tag("kit/dolly", components.TagToneInfo, p)
-				myui.Text(fmt.Sprintf("Dolly 2D Stage · t=%.2fs", tSecs)).Style(
-					style.Font(components.DefaultTypography.Sans),
-					style.FontSize(12),
-					style.FontWeight(600),
-					style.TextColor(p.Ink),
-				)
+	myui.Column().
+		Label("notes-dolly-pane").
+		Style(style.Grow(1), style.Padding(20), style.Gap(12), style.Background(c.warmPageBg)).
+		Children(func() {
+			myui.Row().Style(style.Gap(8), style.Align(style.Center), style.Justify(style.SpaceBetween)).Children(func() {
+				myui.Row().Style(style.Gap(8), style.Align(style.Center)).Children(func() {
+					components.Tag("kit/dolly", components.TagToneInfo, p)
+					myui.Text(fmt.Sprintf("%s · t=%.2fs", nfTr(s, "Dolly 2D 动效舞台", "Dolly 2D Stage"), tSecs)).Style(
+						style.Font(components.DefaultTypography.Sans),
+						style.FontSize(13),
+						style.FontWeight(600),
+						style.TextColor(c.ink),
+					)
+				})
+				myui.Row().Style(style.Gap(6), style.Align(style.Center)).Children(func() {
+					playLabel := nfTr(s, "播放", "Play")
+					if playing {
+						playLabel = nfTr(s, "暂停", "Pause")
+					}
+					components.ActionButton(playLabel, components.ButtonSecondary, p).
+						Label("notes-dolly-toggle").
+						OnClick(func() {
+							st.mu.Lock()
+							st.DollyPlaying = !st.DollyPlaying
+							st.mu.Unlock()
+							st.bump(s)
+						})
+					components.ActionButton(nfTr(s, "步进 +0.25s", "Step +0.25s"), components.ButtonSecondary, p).
+						Label("notes-dolly-step").
+						OnClick(func() {
+							st.mu.Lock()
+							st.DollyTimeSecs += 0.25
+							if st.DollyTimeSecs > 2.0 {
+								st.DollyTimeSecs = 0
+							}
+							st.mu.Unlock()
+							st.bump(s)
+						})
+				})
 			})
-			myui.Row().Style(style.Gap(6), style.Align(style.Center)).Children(func() {
-				playLabel := "Play"
-				if playing {
-					playLabel = "Pause"
-				}
-				components.ActionButton(playLabel, components.ButtonSecondary, p).
-					Label("notes-dolly-toggle").
-					OnClick(func() {
-						st.mu.Lock()
-						st.DollyPlaying = !st.DollyPlaying
-						st.mu.Unlock()
-						st.bump(s)
+			myui.Column().
+				Style(
+					style.Grow(1),
+					style.Radius(10),
+					style.Background(c.canvasBg),
+					style.BorderWidth(1),
+					style.BorderColor(c.border),
+					style.Overflow(style.Clip),
+				).
+				Children(func() {
+					surfaces.DollyHost(p, playing, func(painter *myui.Painter, viewport myui.Rect, _ surfaces.CameraState) {
+						dolly.PaintFrame(painter, viewport, &specCopy, tSecs, dark)
 					})
-				components.ActionButton("Step +0.25s", components.ButtonSecondary, p).
-					Label("notes-dolly-step").
-					OnClick(func() {
-						st.mu.Lock()
-						st.DollyTimeSecs += 0.25
-						if st.DollyTimeSecs > 2.0 {
-							st.DollyTimeSecs = 0
-						}
-						st.mu.Unlock()
-						st.bump(s)
-					})
-			})
+				})
 		})
-		surfaces.DollyHost(p, playing, func(painter *myui.Painter, viewport myui.Rect, _ surfaces.CameraState) {
-			dolly.PaintFrame(painter, viewport, &specCopy, tSecs, dark)
-		})
-	})
+}
+
+func nfTruncateRunes(s string, maxRunes int) string {
+	rs := []rune(s)
+	if len(rs) <= maxRunes {
+		return s
+	}
+	if maxRunes <= 1 {
+		return "…"
+	}
+	return string(rs[:maxRunes-1]) + "…"
 }
