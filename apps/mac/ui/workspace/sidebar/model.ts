@@ -30,6 +30,8 @@ export type RepoSessionItem = {
   readonly id: string;
   /** Open workspace chat tab id when currently mounted in a pane. */
   readonly tabId?: number | undefined;
+  /** Owning workspace project root for `activate_tab` / `close_tab_at`. */
+  readonly tabProjectPath?: string | undefined;
   /** Working directory (repo root or worktree path). */
   readonly path: string;
   /** Non-main worktree branch badge (undefined when on main worktree). */
@@ -39,6 +41,7 @@ export type RepoSessionItem = {
   readonly title: string;
   readonly runtime?: string | undefined;
   readonly state: RailRunningState;
+  readonly failed: boolean;
   readonly attention: boolean;
   readonly active: boolean;
   readonly activityAt: number;
@@ -114,13 +117,24 @@ export function disambiguatorMap(repos: RepoNode[]): Map<string, string> {
   return new Map(entries.map((e) => [e.path, e.hint]));
 }
 
+function firstNonEmptyLine(raw: string | undefined): string {
+  if (!raw) return "";
+  for (const line of raw.split(/\r?\n/u)) {
+    const trimmed = line.trim();
+    if (trimmed.length > 0) return trimmed;
+  }
+  return "";
+}
+
 export function formatSessionTooltip(session: RepoSessionItem): string {
-  const parts: string[] = [session.title];
+  const parts: string[] = [session.title.length > 120 ? `${session.title.slice(0, 119)}…` : session.title];
   if (session.branchBadge) parts.push(session.branchBadge);
   if (session.state === "working") {
     parts.push(session.runtime ? t("web.shell.sidebar.runningAgent", { agent: session.runtime }) : t("web.shell.sidebar.running"));
   } else if (session.state === "ready") {
     parts.push(session.runtime ? t("web.shell.sidebar.readyAgent", { agent: session.runtime }) : t("web.shell.sidebar.ready"));
+  } else if (session.failed) {
+    parts.push(t("web.session.hub.status.failed"));
   }
   if (session.attention) parts.push(t("web.shell.sidebar.chatWaiting"));
   parts.push(session.path);
@@ -179,8 +193,9 @@ export function buildRepoTree(args: {
   readonly issues: readonly SidebarIssue[];
   readonly gitWorktrees: readonly GitWorktree[] | undefined;
   readonly activePath: string;
+  readonly attentionSessionIds?: ReadonlySet<string> | undefined;
 }): RepoNode[] {
-  const { projects, vvRepos, sessions, issues, gitWorktrees, activePath: curPath } = args;
+  const { projects, vvRepos, sessions, issues, gitWorktrees, activePath: curPath, attentionSessionIds } = args;
   const byPath = new Map<string, RailProject>();
   for (const proj of projects) {
     byPath.set(normPath(proj.path), proj);
@@ -259,19 +274,23 @@ export function buildRepoTree(args: {
     issueNumberById[issue.id] = issue.number;
   }
 
-  const phaseToState = (s: SidebarSession): RailRunningState => {
+  const phaseToState = (s: SidebarSession, hasOpenTab: boolean): RailRunningState => {
     if (s.phase._tag === "working") return "working";
-    if (s.phase._tag === "resting") return "ready";
+    if (hasOpenTab && s.phase._tag === "resting") return "ready";
     return "idle";
   };
 
   return baseNodes.map((node) => {
     const rootPath = normPath(node.path);
-    const openChatBySessionId: Partial<Record<string, { readonly tab: RailTab; readonly group: WorktreeGroup }>> = {};
+    const openChatBySessionId: Partial<Record<string, { readonly tab: RailTab; readonly group: WorktreeGroup; readonly rank: number }>> = {};
     for (const group of node.groups) {
       for (const tab of group.tabs) {
         if (tab.kind === "chat" && tab.sessionId) {
-          openChatBySessionId[tab.sessionId] = { tab, group };
+          const rank = group.active && tab.active ? 2 : tab.active ? 1 : 0;
+          const prev = openChatBySessionId[tab.sessionId];
+          if (prev === undefined || rank > prev.rank) {
+            openChatBySessionId[tab.sessionId] = { tab, group, rank };
+          }
         }
       }
     }
@@ -285,20 +304,23 @@ export function buildRepoTree(args: {
       const cwdPath = normPath(s.cwd) || openChat?.group.path || node.path;
       const branchBadge = worktreeBranchByPath[cwdPath];
       const issueNumber = s.issue !== undefined ? issueNumberById[s.issue] : undefined;
-      const title = s.brief?.trim() || s.name?.trim() || s.runtime || s.id;
-      const state: RailRunningState = openChat !== undefined ? tabRunningState(openChat.tab) : phaseToState(s);
-      const attention = openChat?.tab.attention === true;
+      const title = firstNonEmptyLine(s.brief) || firstNonEmptyLine(s.name) || s.runtime || s.id;
+      const state: RailRunningState = openChat !== undefined ? tabRunningState(openChat.tab) : phaseToState(s, false);
+      const failed = s.phase._tag === "failed";
+      const attention = openChat?.tab.attention === true || (attentionSessionIds?.has(s.id) ?? false);
       const active = openChat !== undefined && openChat.group.active && openChat.tab.active;
       const activityAt = Math.max(s.hiredAt ?? 0, s.lastRun?.at ?? 0);
       items.push({
         id: s.id,
         tabId: openChat?.tab.id,
+        tabProjectPath: openChat?.group.path,
         path: cwdPath,
         branchBadge,
         issueNumber,
         title,
         runtime: s.runtime,
         state,
+        failed,
         attention,
         active,
         activityAt,
@@ -325,9 +347,8 @@ export function buildRepoDetailTarget(args: {
   readonly orderedRepos: readonly RepoNode[];
   readonly vvRepoByPath: ReadonlyMap<string, VvRepo>;
   readonly issues: readonly SidebarIssue[];
-  readonly sessions: readonly SidebarSession[];
 }): RepoDetailTarget | null {
-  const { path, orderedRepos, vvRepoByPath, issues, sessions } = args;
+  const { path, orderedRepos, vvRepoByPath, issues } = args;
   if (!path) return null;
   const repo = orderedRepos.find((r) => r.path === path);
   if (!repo) return null;
@@ -343,13 +364,7 @@ export function buildRepoDetailTarget(args: {
   const openIssues = issues.filter(
     (i) => belongsTo(repo.path, repoPathByName, seenRoots, worktreeOwnerByPath, i.repo) && !isClosedIssueStatus(i.status),
   ).length;
-  const activeSessions = sessions.filter(
-    (s) =>
-      s.freeUser !== true &&
-      s.orchestrator !== true &&
-      s.phase._tag === "working" &&
-      belongsTo(repo.path, repoPathByName, seenRoots, worktreeOwnerByPath, s.repo, s.cwd),
-  ).length;
+  const activeSessions = repo.sessions.filter((s) => s.state === "working").length;
   const totalTabs = repo.groups.reduce((sum, g) => sum + g.tabs.length, 0);
   return {
     projectId: repo.projectId,

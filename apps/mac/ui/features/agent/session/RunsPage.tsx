@@ -6,8 +6,10 @@ import type { Look } from "@vibevalley/protocol";
 import { Button } from "../../../design/Button";
 import { ConfirmDialog } from "../../../design/ConfirmButton";
 import { useCopy } from "../../../design/copy";
+import { hasOpenModal } from "../../../design/Dialog";
 import { SearchField } from "../../../design/Field";
 import { Icon } from "../../../design/Icon";
+import { layers } from "../../../design/layerStack";
 import { Quiet } from "../../../design/layout";
 import { Segmented } from "../../../design/Segmented";
 import { CountPill, Dot } from "../../../design/Tag";
@@ -23,9 +25,9 @@ import { createSelector } from "../../../infra/base/selector";
 import { useBoardSlice, useSessionsSlice } from "../../../infra/frame";
 import { mutateEndpoint, ready, resourceTag, settingsQuery, useAgents, useQuery, useQueryClient } from "../../../infra/query";
 import { useLocation, useRouter, useSearch } from "../../../infra/router";
-import { createMemo } from "../../../infra/solid";
+import { createEffect, createMemo } from "../../../infra/solid";
 import { useVdpNode } from "../../../infra/vdpProbe";
-import { allSessionsQuery, type RunApprovals, scopeLabel } from "./runs/presentation";
+import { allSessionsQuery, entryName, type RunApprovals, scopeLabel } from "./runs/presentation";
 import { RunDetail } from "./runs/RunDetail";
 import { RunListRow } from "./runs/RunListRow";
 import {
@@ -86,9 +88,35 @@ export function RunsPage(props: { approvals?: RunApprovals }) {
   const batchMode = signal(false);
   const batchChecked = signal<ReadonlySet<string>>(new Set());
   const batchConfirm = signal<"stop" | "close" | undefined>(undefined);
+  const singleStopId = signal<string | undefined>(undefined);
   const box = signal(0);
   const wide = createMemo(() => box() === 0 || box() >= 768);
   const narrowPane = signal<"list" | "detail">(untracked(() => (parsed().session !== undefined ? "detail" : "list")));
+
+  // Keep search input & narrow pane synced on keep-alive URL navigation / deep links.
+  createEffect(
+    () => parsed().q ?? "",
+    (next) => {
+      if (untracked(query).trim() !== next) query.set(next);
+    },
+  );
+  createEffect(
+    () => [parsed().session, allEntries().length] as const,
+    ([sid]) => {
+      if (sid === undefined) {
+        if (!untracked(wide)) narrowPane.set("list");
+        return;
+      }
+      if (!untracked(wide)) narrowPane.set("detail");
+      const found = untracked(allEntries).find((e) => e.id === sid);
+      const repo = found?.kind === "worker" ? found.repo?.trim() : undefined;
+      if (repo && untracked(collapsedProjects).has(repo)) {
+        const next = new Set(untracked(collapsedProjects));
+        next.delete(repo);
+        collapsedProjects.set(next);
+      }
+    },
+  );
 
   const scope = () => parsed().scope ?? "all";
   const sort = () => parsed().sort ?? "recent";
@@ -178,80 +206,106 @@ export function RunsPage(props: { approvals?: RunApprovals }) {
         return a.repo.localeCompare(b.repo);
       });
 
-    const items: RunListItem[] = [];
-    const selectable: RunEntry[] = [];
-    let inactiveBudget = showOlderRuns() ? Infinity : DEFAULT_RECENT_WORKERS;
-    let hiddenInactive = 0;
+    const buildGrouped = (budgetLimit: number) => {
+      const items: RunListItem[] = [];
+      const selectable: RunEntry[] = [];
+      let inactiveBudget = budgetLimit;
+      let hiddenInactive = 0;
 
-    // If the URL specifically selects an older inactive session, expand automatically.
-    if (requestedId !== undefined && !showOlderRuns()) {
-      const inactiveCountBeforeSelected = entries.filter((e) => !e.active && e.kind === "worker").findIndex((e) => e.id === requestedId);
-      if (inactiveCountBeforeSelected >= DEFAULT_RECENT_WORKERS) {
-        inactiveBudget = Infinity;
-      }
-    }
-
-    for (const group of projectGroups) {
-      const isCollapsed = folded.has(group.repo);
-      items.push({
-        kind: "header",
-        key: `proj:${group.repo}`,
-        label: group.repo,
-        count: group.list.length,
-        project: true,
-        activeCount: group.activeCount,
-        collapsed: isCollapsed,
-        groupKey: group.repo,
-      });
-      if (isCollapsed) continue;
-      for (const entry of group.list) {
-        if (!entry.active && entry.kind === "worker") {
-          if (inactiveBudget <= 0) {
-            hiddenInactive += 1;
-            continue;
-          }
-          inactiveBudget -= 1;
+      for (const group of projectGroups) {
+        const isCollapsed = folded.has(group.repo);
+        if (isCollapsed) {
+          items.push({
+            kind: "header",
+            key: `proj:${group.repo}`,
+            label: group.repo,
+            count: group.list.length,
+            project: true,
+            activeCount: group.activeCount,
+            collapsed: true,
+            groupKey: group.repo,
+          });
+          continue;
         }
-        items.push({ kind: "entry", key: `${entry.kind}:${entry.id}`, entry });
-        selectable.push(entry);
-      }
-    }
-
-    if (orchestrators.length > 0) {
-      items.push({ kind: "header", key: "sec:orchestrators", label: t("web.session.hub.sectionOrchestrators"), count: orchestrators.length });
-      for (const entry of orchestrators) {
-        items.push({ kind: "entry", key: `${entry.kind}:${entry.id}`, entry });
-        selectable.push(entry);
-      }
-    }
-
-    if (unassigned.length > 0) {
-      const shownUnassigned: RunEntry[] = [];
-      for (const entry of unassigned) {
-        if (!entry.active && entry.kind === "worker") {
-          if (inactiveBudget <= 0) {
-            hiddenInactive += 1;
-            continue;
+        const shownEntries: RunEntry[] = [];
+        for (const entry of group.list) {
+          if (!entry.active && entry.kind === "worker") {
+            if (inactiveBudget <= 0) {
+              hiddenInactive += 1;
+              continue;
+            }
+            inactiveBudget -= 1;
           }
-          inactiveBudget -= 1;
+          shownEntries.push(entry);
         }
-        shownUnassigned.push(entry);
-      }
-      if (shownUnassigned.length > 0) {
-        items.push({ kind: "header", key: "sec:recent", label: t("web.session.hub.sectionRecent"), count: unassigned.length });
-        for (const entry of shownUnassigned) {
+        if (shownEntries.length === 0) continue;
+        items.push({
+          kind: "header",
+          key: `proj:${group.repo}`,
+          label: group.repo,
+          count: group.list.length,
+          project: true,
+          activeCount: group.activeCount,
+          collapsed: false,
+          groupKey: group.repo,
+        });
+        for (const entry of shownEntries) {
           items.push({ kind: "entry", key: `${entry.kind}:${entry.id}`, entry });
           selectable.push(entry);
         }
       }
-    }
+
+      if (orchestrators.length > 0) {
+        items.push({ kind: "header", key: "sec:orchestrators", label: t("web.session.hub.sectionOrchestrators"), count: orchestrators.length });
+        for (const entry of orchestrators) {
+          items.push({ kind: "entry", key: `${entry.kind}:${entry.id}`, entry });
+          selectable.push(entry);
+        }
+      }
+
+      if (unassigned.length > 0) {
+        const shownUnassigned: RunEntry[] = [];
+        for (const entry of unassigned) {
+          if (!entry.active && entry.kind === "worker") {
+            if (inactiveBudget <= 0) {
+              hiddenInactive += 1;
+              continue;
+            }
+            inactiveBudget -= 1;
+          }
+          shownUnassigned.push(entry);
+        }
+        if (shownUnassigned.length > 0) {
+          items.push({ kind: "header", key: "sec:recent", label: t("web.session.hub.sectionRecent"), count: shownUnassigned.length });
+          for (const entry of shownUnassigned) {
+            items.push({ kind: "entry", key: `${entry.kind}:${entry.id}`, entry });
+            selectable.push(entry);
+          }
+        }
+      }
+
+      return { items, selectable, hiddenInactive };
+    };
+
+    const initial = buildGrouped(showOlderRuns() ? Infinity : DEFAULT_RECENT_WORKERS);
+    const requestedEntry = requestedId !== undefined ? entries.find((e) => e.id === requestedId) : undefined;
+    const requestedInCollapsedProject =
+      requestedEntry !== undefined && requestedEntry.kind === "worker" && requestedEntry.repo !== undefined && folded.has(requestedEntry.repo.trim());
+    const needAutoExpand =
+      !showOlderRuns() && requestedEntry !== undefined && !requestedInCollapsedProject && !initial.selectable.some((e) => e.id === requestedId);
+    const finalLayout = needAutoExpand ? buildGrouped(Infinity) : initial;
 
     const totalInactiveWorkers = entries.filter((e) => !e.active && e.kind === "worker").length;
-    if (hiddenInactive > 0 || (showOlderRuns() && totalInactiveWorkers > DEFAULT_RECENT_WORKERS)) {
-      items.push({ kind: "toggleOlder", key: "sec:toggleOlder", hiddenCount: hiddenInactive, expanded: showOlderRuns() });
+    if (finalLayout.hiddenInactive > 0 || ((showOlderRuns() || needAutoExpand) && totalInactiveWorkers > DEFAULT_RECENT_WORKERS)) {
+      finalLayout.items.push({
+        kind: "toggleOlder",
+        key: "sec:toggleOlder",
+        hiddenCount: finalLayout.hiddenInactive,
+        expanded: showOlderRuns() || needAutoExpand,
+      });
     }
 
-    return { items, selectable };
+    return { items: finalLayout.items, selectable: finalLayout.selectable };
   });
 
   const toggleProjectGroup = (repo: string) => {
@@ -262,7 +316,9 @@ export function RunsPage(props: { approvals?: RunApprovals }) {
   };
 
   const visibleEntries = () => listLayout().selectable;
-  const selected = createMemo(() => resolveSelectedRun(filteredEntries(), sessionParam()));
+  const selected = createMemo(() =>
+    sessionParam() !== undefined ? resolveSelectedRun(filteredEntries(), sessionParam()) : (visibleEntries()[0] ?? filteredEntries()[0]),
+  );
   const isSelectedRun = createSelector(() => selected()?.id);
 
   const agentById = createMemo(() => new Map(ready(agents, []).map((a) => [a.id, a])));
@@ -357,53 +413,48 @@ export function RunsPage(props: { approvals?: RunApprovals }) {
     });
   };
 
-  // Full keyboard triage across visible runs: Up/Down/J/K navigate, S stops active, C copies ID, Esc clears search/batch.
+  // Full keyboard triage across visible runs: Up/Down/J/K navigate, S confirms stop, C copies ID, Esc clears search/batch.
   effect(() => {
+    const hasBlockingLayer = layers.entries().some((l) => l.kind !== "pane");
+    if (!pageActive() || hasOpenModal() || hasBlockingLayer) return;
     const move = (delta: number) => {
-      if (!pageActive()) return false;
       const list = visibleEntries();
-      if (list.length === 0) return false;
+      if (list.length === 0) return;
       const curId = selected()?.id;
       const idx = curId !== undefined ? list.findIndex((e) => e.id === curId) : -1;
       const nextIdx = idx < 0 ? 0 : (idx + delta + list.length) % list.length;
       const next = list[nextIdx];
-      if (next === undefined) return false;
+      if (next === undefined) return;
       pickEntry(next);
-      return true;
     };
-    return keymap.bind({
-      up: () => move(-1),
-      down: () => move(1),
-      k: () => move(-1),
-      j: () => move(1),
-      c: () => {
-        if (!pageActive()) return false;
-        const cur = selected();
-        if (!cur) return false;
-        copy(cur.id);
-        return true;
+    return keymap.bind(
+      {
+        up: () => move(-1),
+        down: () => move(1),
+        k: () => move(-1),
+        j: () => move(1),
+        c: () => {
+          const cur = selected();
+          if (cur) copy(cur.id);
+        },
+        s: () => {
+          const cur = selected();
+          if (cur !== undefined && cur.active) singleStopId.set(cur.id);
+        },
+        escape: () => {
+          if (layers.entries().length > 0) return;
+          if (batchMode()) {
+            batchMode.set(false);
+            batchChecked.set(new Set());
+            return;
+          }
+          if (query().trim().length > 0) {
+            setQuery("");
+          }
+        },
       },
-      s: () => {
-        if (!pageActive()) return false;
-        const cur = selected();
-        if (!cur || !cur.active) return false;
-        quickStop(cur.id);
-        return true;
-      },
-      escape: () => {
-        if (!pageActive()) return false;
-        if (batchMode()) {
-          batchMode.set(false);
-          batchChecked.set(new Set());
-          return true;
-        }
-        if (query().trim().length > 0) {
-          setQuery("");
-          return true;
-        }
-        return false;
-      },
-    });
+      { when: "notEditing" },
+    );
   });
 
   const sortLabel = (s: RunsSort): string => {
@@ -497,6 +548,22 @@ export function RunsPage(props: { approvals?: RunApprovals }) {
             </View>
           </View>
         </If>
+        <ConfirmDialog
+          open={singleStopId() !== undefined}
+          onClose={() => singleStopId.set(undefined)}
+          question={(() => {
+            const id = singleStopId();
+            const found = id !== undefined ? allEntries().find((e) => e.id === id) : undefined;
+            return found ? `${t("web.base.stop")} · ${entryName(found)}` : t("web.base.stop");
+          })()}
+          confirm={t("web.base.stop")}
+          testid="runs-single-stop-dialog"
+          onConfirm={() => {
+            const id = singleStopId();
+            singleStopId.set(undefined);
+            if (id) quickStop(id);
+          }}
+        />
         <ConfirmDialog
           open={batchConfirm() !== undefined}
           onClose={() => batchConfirm.set(undefined)}
@@ -616,13 +683,14 @@ export function RunsPage(props: { approvals?: RunApprovals }) {
                           entry={entry()}
                           look={lookOf(entry())}
                           selected={isSelectedRun(entry().id)}
+                          showRepo={hasFilters() || ((cur) => cur.kind !== "worker" || !(cur.repo?.trim() ?? ""))(entry())}
                           now={now()}
                           onSelect={() => pickEntry(entry())}
                           batchMode={batchMode()}
                           checked={batchChecked().has(entry().id)}
                           onToggleCheck={() => toggleBatchItem(entry().id)}
-                          onQuickStop={() => quickStop(entry().id)}
-                          onQuickCopyId={() => copy(entry().id)}
+                          onQuickStop={() => singleStopId.set(entry().id)}
+                          showQuickCopy
                         />
                       )}
                     </If>
@@ -635,7 +703,7 @@ export function RunsPage(props: { approvals?: RunApprovals }) {
                       onPress={() => showOlderRuns.set(!toggle().expanded)}
                       class="mt-1 flex-row items-center justify-center gap-1.5 rounded-md border border-line bg-page px-2.5 py-1.5 hover:bg-hover focus-visible:outline-2 focus-visible:outline-focus"
                     >
-                      <Icon name={toggle().expanded ? "choose" : "expand"} size={10} tone="muted" />
+                      <Icon name={toggle().expanded ? "moveUp" : "choose"} size={10} tone="muted" />
                       <Text class="text-xs font-medium text-muted tabular-nums">
                         {toggle().expanded ? t("web.session.hub.hideOlder") : t("web.session.hub.showOlder", { n: toggle().hiddenCount })}
                       </Text>
@@ -657,6 +725,8 @@ export function RunsPage(props: { approvals?: RunApprovals }) {
                   <View
                     role="button"
                     testID={`runs-project-header-${header().groupKey ?? ""}`}
+                    accessibilityLabel={header().label}
+                    accessibilityState={{ expanded: header().collapsed !== true }}
                     onPress={() => {
                       const key = header().groupKey;
                       if (key) toggleProjectGroup(key);
@@ -665,12 +735,15 @@ export function RunsPage(props: { approvals?: RunApprovals }) {
                   >
                     <View class="min-w-0 flex-1 flex-row items-center gap-1.5">
                       <Icon name={header().collapsed === true ? "expand" : "choose"} size={10} tone="muted" />
-                      <Icon name="folder" size={12} tone={(header().activeCount ?? 0) > 0 ? "leaf" : "muted"} />
+                      <Icon name="folder" size={12} tone={(header().activeCount ?? 0) > 0 ? "water" : "muted"} />
                       <Text class="truncate text-xs font-semibold text-ink">{header().label}</Text>
                     </View>
                     <View class="shrink-0 flex-row items-center gap-1.5">
                       <If when={(header().activeCount ?? 0) > 0}>
-                        <Dot tone="water" size={5} ring={false} />
+                        <View class="h-4 flex-row items-center gap-1 rounded-full bg-water/15 px-1.5">
+                          <Dot tone="water" size={4} ring={false} />
+                          <Text class="text-2xs font-semibold text-water tabular-nums">{String(header().activeCount ?? 0)}</Text>
+                        </View>
                       </If>
                       <Text class="text-2xs text-faint tabular-nums">{String(header().count)}</Text>
                     </View>

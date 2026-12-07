@@ -12,12 +12,14 @@ import { useInterval } from "../../infra/base/timer";
 import type { RailTally, RailRunningState } from "./model";
 
 export function TabIconStatus(props: {
-  tabId: number;
+  statusKey: string | number;
   logoSrc?: string | undefined;
   fallbackIcon: IconName;
   iconTone: ThemeTone;
   state: RailRunningState;
+  failed?: boolean | undefined;
   attention: boolean;
+  selected?: boolean | undefined;
   sweepPhase: boolean;
 }) {
   return (
@@ -27,7 +29,7 @@ export function TabIconStatus(props: {
       </If>
       <If when={props.state === "working"}>
         <View
-          testID={`sidebar-tab-working-${props.tabId}`}
+          testID={`sidebar-tab-working-${props.statusKey}`}
           class="pointer-events-none absolute -bottom-1 left-0 h-0.5 w-4 overflow-hidden rounded-full"
           style={{ backgroundColor: mix("leaf", 0.24) }}
         >
@@ -47,38 +49,26 @@ export function TabIconStatus(props: {
       <If
         when={props.attention}
         else={
-          <If when={props.state === "ready"}>
-            <View
-              testID={`sidebar-tab-ready-${props.tabId}`}
-              class="pointer-events-none absolute -right-0.5 -bottom-0.5 size-1.5 rounded-full border bg-side"
-              style={{ borderColor: mix("leaf", 0.72) }}
-            />
+          <If
+            when={props.failed === true}
+            else={
+              <If when={props.state === "ready"}>
+                <View
+                  testID={`sidebar-tab-ready-${props.statusKey}`}
+                  class={`pointer-events-none absolute -right-0.5 -bottom-0.5 size-1.5 rounded-full border ${props.selected === true ? "bg-selected" : "bg-side"}`}
+                  style={{ borderColor: mix("leaf", 0.72) }}
+                />
+              </If>
+            }
+          >
+            <View testID={`sidebar-tab-failed-${props.statusKey}`} class="pointer-events-none absolute -right-0.5 -bottom-0.5 size-1.5 rounded-full bg-berry" />
           </If>
         }
       >
         <View
-          testID={`sidebar-tab-attention-${props.tabId}`}
+          testID={`sidebar-tab-attention-${props.statusKey}`}
           class={`pointer-events-none absolute -right-0.5 ${props.state === "working" ? "-top-0.5" : "-bottom-0.5"} size-1.5 rounded-full bg-wheat`}
         />
-      </If>
-    </View>
-  );
-}
-
-export function StatusDots(props: { state: RailRunningState; attention?: boolean; readyRing?: boolean }) {
-  const showWorking = () => props.state === "working";
-  const showReady = () => props.state === "ready" && props.readyRing !== false;
-  const showAttention = () => Boolean(props.attention);
-  return (
-    <View class="shrink-0 flex-row items-center gap-1">
-      <If when={showWorking()}>
-        <View class="size-1.5 rounded-full bg-leaf" />
-      </If>
-      <If when={showReady()}>
-        <View class="size-1.5 rounded-full border" style={{ borderColor: mix("leaf", 0.62) }} />
-      </If>
-      <If when={showAttention()}>
-        <View class="size-1.5 rounded-full bg-wheat" />
       </If>
     </View>
   );

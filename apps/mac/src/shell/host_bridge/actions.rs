@@ -39,14 +39,29 @@ impl Shell {
             }
             Action::Call { op, .. } => tracing::warn!(op = %op, "host call reached the shell without a reply handle"),
             Action::ActivatePath { path } => self.activate_path(PathBuf::from(path), window, cx, |_, _, _| {}),
-            Action::ActivateTab { path, tab_id } => self.activate_path(PathBuf::from(path), window, cx, move |s, window, cx| {
-                if let Some(p) = s.workspace.ws.active_mut() {
-                    p.layout.activate(tab_id);
+            Action::ActivateTab { path, tab_id } => {
+                if let Some(owner_id) = self.workspace.ws.projects().iter().find_map(|p| p.layout.tab(tab_id).map(|_| p.id())) {
+                    self.show_workspace(cx);
+                    self.activate_project(owner_id, window, cx);
+                    if let Some(p) = self.workspace.ws.project_mut(owner_id) {
+                        p.layout.activate(tab_id);
+                    }
+                    self.layout_changed(window, cx);
+                } else {
+                    self.activate_path(PathBuf::from(path), window, cx, move |s, window, cx| {
+                        if let Some(p) = s.workspace.ws.active_mut() {
+                            p.layout.activate(tab_id);
+                        }
+                        s.layout_changed(window, cx);
+                    });
                 }
-                s.layout_changed(window, cx);
-            }),
+            }
             Action::CloseTabAt { path, tab_id } => {
-                self.activate_path(PathBuf::from(path), window, cx, move |s, window, cx| s.close_tab(tab_id, window, cx));
+                if let Some(owner_id) = self.workspace.ws.projects().iter().find_map(|p| p.layout.tab(tab_id).map(|_| p.id())) {
+                    self.close_tab_in(owner_id, tab_id, false, window, cx);
+                } else {
+                    self.activate_path(PathBuf::from(path), window, cx, move |s, window, cx| s.close_tab(tab_id, window, cx));
+                }
             }
             Action::NewTerminalAt { path } => self.open_terminal_at(PathBuf::from(path), None, None, window, cx, |_| {}),
             Action::NewChatAt { path, runtime, session_id } => self.open_chat_at(PathBuf::from(path), runtime, session_id, window, cx),

@@ -41,8 +41,7 @@ test("regression: two folders named alike keep their own sessions and issues, ma
   expect(at(copy)?.groups[0]?.sessionRunning).toBe(false);
   expect(at(copy)?.groups.map((g) => g.id)).toEqual([`main:${copy}`]);
 
-  const detail = (path: string) =>
-    buildRepoDetailTarget({ path, orderedRepos: tree, vvRepoByPath: new Map(vvRepos.map((r) => [r.path, r])), issues: [issue], sessions: [session] });
+  const detail = (path: string) => buildRepoDetailTarget({ path, orderedRepos: tree, vvRepoByPath: new Map(vvRepos.map((r) => [r.path, r])), issues: [issue] });
   expect(detail(registered)?.openIssues).toBe(1);
   expect(detail(registered)?.activeSessions).toBe(1);
   expect(detail(copy)?.openIssues).toBe(0);

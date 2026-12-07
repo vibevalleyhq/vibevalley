@@ -1,4 +1,4 @@
-import { Clipboard, computed, Text, View, type ViewRef } from "nsh";
+import { Clipboard, computed, signal, Text, View, type ViewRef } from "nsh";
 import { Button, MenuItem, MenuSeparator } from "nsh/base";
 
 import { t } from "@vibevalley/i18n";
@@ -42,7 +42,7 @@ function SessionRow(props: { session: RepoSessionItem; ctx: SidebarTreeCtx }) {
 
   const openSession = () => {
     if (props.session.tabId !== undefined) {
-      act({ type: "activate_tab", path: props.session.path, tab_id: props.session.tabId });
+      act({ type: "activate_tab", path: props.session.tabProjectPath ?? props.session.path, tab_id: props.session.tabId });
       return;
     }
     act({
@@ -69,12 +69,14 @@ function SessionRow(props: { session: RepoSessionItem; ctx: SidebarTreeCtx }) {
       </If>
       <Button onPress={openSession} class="h-7 min-w-0 flex-1 flex-row items-center gap-1.5 rounded-sm focus-visible:outline-2 focus-visible:outline-focus">
         <TabIconStatus
-          tabId={props.session.tabId ?? 0}
+          statusKey={props.session.tabId ?? props.session.id}
           logoSrc={logoSrc()}
           fallbackIcon="chat"
           iconTone={iconTone()}
           state={props.session.state}
+          failed={props.session.failed}
           attention={props.session.attention}
+          selected={isSelected()}
           sweepPhase={props.ctx.sweepPhase()}
         />
         <If when={props.session.issueNumber !== undefined}>
@@ -153,7 +155,7 @@ function SessionRow(props: { session: RepoSessionItem; ctx: SidebarTreeCtx }) {
                 if (props.ctx.hoveredKey() === rowKey()) props.ctx.setHoveredKey(null);
                 if (props.ctx.openMenuKey() === rowKey()) props.ctx.setOpenMenuKey(null);
                 if (props.session.tabId !== undefined) {
-                  act({ type: "close_tab_at", path: props.session.path, tab_id: props.session.tabId });
+                  act({ type: "close_tab_at", path: props.session.tabProjectPath ?? props.session.path, tab_id: props.session.tabId });
                 }
               }}
               class={tabMenuDangerClass}
@@ -168,13 +170,33 @@ function SessionRow(props: { session: RepoSessionItem; ctx: SidebarTreeCtx }) {
   );
 }
 
+const DEFAULT_VISIBLE_SESSIONS = 8;
+
 export function RepoNodeRow(props: { repo: RepoNode; parentHint?: string | undefined; ctx: SidebarTreeCtx }) {
   const rowKey = () => `repo:${props.repo.path}`;
+  const showAllSessions = signal(false);
   const expandable = computed(() => isRepoExpandable(props.repo));
   const expanded = computed(() => props.ctx.isRepoExpanded(props.repo));
   const isHovered = computed(() => props.ctx.hoveredKey() === rowKey());
   const summary = computed(() => summarizeRepo(props.repo));
-  const isRepoSelected = computed(() => props.repo.active && (!expandable() || !expanded()));
+  const hasActiveSession = computed(() => props.repo.sessions.some((s) => s.active));
+  const isRepoSelected = computed(() => props.repo.active && (!expandable() || !expanded() || !hasActiveSession()));
+  const visibleSessions = computed(() => {
+    const all = props.repo.sessions;
+    if (showAllSessions() || all.length <= DEFAULT_VISIBLE_SESSIONS) return all;
+    const pinnedIds = new Set(all.filter((s) => s.active || s.tabId !== undefined || s.state === "working" || s.attention).map((s) => s.id));
+    const fillLimit = Math.max(0, DEFAULT_VISIBLE_SESSIONS - pinnedIds.size);
+    const keepIds = new Set(pinnedIds);
+    let filled = 0;
+    for (const s of all) {
+      if (keepIds.has(s.id)) continue;
+      if (filled >= fillLimit) break;
+      keepIds.add(s.id);
+      filled += 1;
+    }
+    return all.filter((s) => keepIds.has(s.id));
+  });
+  const hiddenSessionCount = computed(() => Math.max(0, props.repo.sessions.length - visibleSessions().length));
   const repoTip = () => formatSummaryTooltip(props.repo.path, summary(), expandable() && !expanded());
   let repoRowRef: ViewRef | undefined;
   useVdpNode({
@@ -296,9 +318,22 @@ export function RepoNodeRow(props: { repo: RepoNode; parentHint?: string | undef
       />
       <If when={expandable() && expanded()}>
         <View class="gap-px">
-          <Each of={props.repo.sessions} key={(s) => s.id}>
+          <Each of={visibleSessions()} key={(s) => s.id}>
             {(s) => <SessionRow session={s()} ctx={props.ctx} />}
           </Each>
+          <If when={hiddenSessionCount() > 0 || (showAllSessions() && props.repo.sessions.length > DEFAULT_VISIBLE_SESSIONS)}>
+            <Button
+              testID={`sidebar-repo-more-sessions-${repoFoldKey(props.repo)}`}
+              onPress={() => showAllSessions.set(!showAllSessions())}
+              class="h-6 flex-row items-center gap-1 rounded-md pr-2 text-left hover:bg-hover focus-visible:outline-2 focus-visible:outline-focus"
+              style={{ paddingLeft: ROW_BASE_PAD + INDENT_STEP }}
+            >
+              <Icon name={showAllSessions() ? "moveUp" : "choose"} size={10} tone="faint" />
+              <Text class="text-2xs text-faint tabular-nums">
+                {showAllSessions() ? t("web.session.hub.hideOlder") : t("web.session.hub.showOlder", { n: hiddenSessionCount() })}
+              </Text>
+            </Button>
+          </If>
         </View>
       </If>
     </View>

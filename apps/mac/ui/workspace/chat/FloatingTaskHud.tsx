@@ -1,4 +1,4 @@
-import { computed, Scroll, signal, Text, untracked, View, type ViewRef } from "nsh";
+import { computed, effect, Scroll, signal, Text, untracked, View, type ViewRef } from "nsh";
 
 import { t } from "@vibevalley/i18n";
 import type { ChatTelemetry, IssueStatus, SessionSwarmState, TodoChecklist } from "@vibevalley/protocol";
@@ -70,6 +70,8 @@ function CompactDiffCounts(props: { readonly added: number; readonly removed: nu
 }
 
 export interface FloatingTaskHudProps {
+  readonly sessionId?: string | undefined;
+  readonly layerActive?: boolean | undefined;
   readonly summary: TaskHudSummary;
   readonly todos: TodoChecklist | undefined;
   readonly subagents: readonly HudSubagentItem[];
@@ -95,6 +97,16 @@ export interface FloatingTaskHudProps {
 export function FloatingTaskHud(props: FloatingTaskHudProps) {
   const userOpen = signal<boolean | undefined>(undefined);
   const pinned = signal(false);
+
+  let lastSessionId = untracked(() => props.sessionId);
+  effect(() => {
+    const sid = props.sessionId;
+    if (sid !== lastSessionId) {
+      lastSessionId = sid;
+      userOpen.set(undefined);
+      pinned.set(false);
+    }
+  });
 
   const expanded = computed(() => {
     if (!props.summary.hasContent) return false;
@@ -134,7 +146,7 @@ export function FloatingTaskHud(props: FloatingTaskHudProps) {
 
   return (
     <If when={props.summary.hasContent}>
-      <PaneLayer active={expanded() && !pinned()} name="task-hud" onClose={collapse} />
+      <PaneLayer active={props.layerActive !== false && expanded() && !pinned()} name="task-hud" onClose={collapse} />
       <View testID="chat-task-hud" style={{ pointerEvents: "box-none" }} class="absolute inset-y-0 right-3 z-20 justify-center">
         <If
           when={expanded()}
@@ -464,7 +476,7 @@ export function FloatingTaskHud(props: FloatingTaskHudProps) {
               <View class="shrink-0 flex-row items-center gap-2 border-t border-line bg-side/50 px-2.5 py-1.5">
                 <View class="h-1 flex-1 overflow-hidden rounded-full bg-selected">
                   <View
-                    class={`h-full ${(contextPct() ?? 0) >= 85 ? "bg-berry" : (contextPct() ?? 0) >= 65 ? "bg-wheat" : "bg-accent"}`}
+                    class={`h-full ${(contextPct() ?? 0) >= 90 ? "bg-berry" : (contextPct() ?? 0) >= 75 ? "bg-wheat" : "bg-accent"}`}
                     style={{ width: `${contextPct() ?? 0}%` }}
                   />
                 </View>

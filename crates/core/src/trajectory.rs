@@ -451,7 +451,7 @@ pub fn summary_of(log: &[SessionEvent], end_ms: i64) -> TrajectorySummary {
     }
 }
 
-/// Formats a `tool/call`'s input: `$ <command>` when it has a JSON `command` field,
+/// Formats a `tool/call`'s input: `$ <command>` when it has a JSON `command`/`CommandLine`/`cmd` field,
 /// pretty-printed JSON for objects, otherwise raw trimmed text.
 pub fn readable_input(step: &SessionEvent) -> String {
     let raw = step.input().map_or("", str::trim);
@@ -459,8 +459,14 @@ pub fn readable_input(step: &SessionEvent) -> String {
         return String::new();
     }
     if let Ok(obj) = serde_json::from_str::<serde_json::Map<String, serde_json::Value>>(raw) {
-        if let Some(cmd) = obj.get("command").and_then(|v| v.as_str()) {
+        if let Some(cmd) = first_string_field(&obj, &["command", "CommandLine", "cmd"]) {
             return format!("$ {cmd}");
+        }
+        if let Some(arr) = obj.get("command").and_then(serde_json::Value::as_array) {
+            let parts: Vec<&str> = arr.iter().filter_map(serde_json::Value::as_str).collect();
+            if !parts.is_empty() {
+                return format!("$ {}", parts.join(" "));
+            }
         }
         if let Ok(pretty) = serde_json::to_string_pretty(&obj) {
             return pretty;
@@ -640,6 +646,9 @@ pub fn project_trajectory(events: &[SessionEvent], end_ms: i64) -> SessionTrajec
             )
             .then(|| collapsed_step_summary_raw(s.event_type(), s.text()));
             let (tool_name, arg_summary, result_summary) = summarize_tool_step(s);
+            let target = (s.event_type() == SessionEventType::ToolCall)
+                .then(|| extract_tool_target(s.action(), s.tool(), s.input(), s.text()))
+                .flatten();
             TrajectoryStepMeta {
                 seq: s.seq,
                 duration_ms: duration_map.get(&s.seq).copied().unwrap_or(0),
@@ -648,6 +657,7 @@ pub fn project_trajectory(events: &[SessionEvent], end_ms: i64) -> SessionTrajec
                 tool_name,
                 arg_summary,
                 result_summary,
+                target,
             }
         })
         .collect();
@@ -1105,7 +1115,7 @@ pub fn format_tool_details(step: &SessionEvent) -> ToolDetails {
         .and_then(|m| serde_json::to_string_pretty(m).ok())
         .unwrap_or_else(|| raw.to_string());
 
-    let mut headline = target.as_ref().map(|t| t.path.clone()).unwrap_or_else(|| {
+    let mut headline = target.as_ref().map(|t| display_tool_path(&t.path)).unwrap_or_else(|| {
         if !step.text().is_empty() {
             step.text().to_string()
         } else {
@@ -1142,9 +1152,9 @@ pub fn format_tool_details(step: &SessionEvent) -> ToolDetails {
         && let Some(m) = &obj
         && let Some(query) = first_string_field(m, &["query", "Query", "pattern", "Pattern"])
     {
-        let in_path = first_string_field(m, &["path", "SearchPath", "directory", "dir", "Directory"]);
+        let in_path = first_string_field(m, &["path", "Path", "SearchPath", "SearchDirectory", "directory", "dir", "Directory"]);
         headline = match in_path {
-            Some(p) => format!("{query} in {p}"),
+            Some(p) => format!("{query} in {}", display_tool_path(&p)),
             None => query,
         };
     } else if matches!(step.action(), Some(ToolAction::ReadFile | ToolAction::EditFile))
@@ -1214,6 +1224,59 @@ fn first_meaningful_line(raw: &str) -> Option<String> {
         .find(|l| !l.is_empty() && !is_opaque_brace_noise(l))
 }
 
+fn strip_ansi_sgr(raw: &str) -> String {
+    if !raw.contains('\u{1b}') {
+        return raw.to_string();
+    }
+    let mut out = String::with_capacity(raw.len());
+    let mut chars = raw.chars().peekable();
+    while let Some(c) = chars.next() {
+        if c == '\u{1b}' && chars.peek() == Some(&'[') {
+            chars.next();
+            for nc in chars.by_ref() {
+                if ('@'..='~').contains(&nc) {
+                    break;
+                }
+            }
+            continue;
+        }
+        out.push(c);
+    }
+    out
+}
+
+fn clean_error_output_line(raw: &str) -> Option<String> {
+    let stripped = strip_ansi_sgr(raw);
+    let candidates: Vec<String> = stripped
+        .lines()
+        .map(|l| {
+            let trimmed = l.trim();
+            let after_prefix = trimmed.strip_prefix("<tool_use_error>").unwrap_or(trimmed);
+            let untagged = after_prefix.strip_suffix("</tool_use_error>").unwrap_or(after_prefix);
+            collapse_whitespace(untagged).trim().to_string()
+        })
+        .filter(|l| {
+            !l.is_empty()
+                && !is_opaque_brace_noise(l)
+                && !l.starts_with("Exit code")
+                && !l.starts_with("Compiling ")
+                && !l.starts_with("Finished ")
+        })
+        .collect();
+    if let Some(err_line) = candidates.iter().find(|l| {
+        let low = l.to_ascii_lowercase();
+        low.contains("error")
+            || low.contains("failed")
+            || low.contains("panic")
+            || low.contains("exception")
+            || low.contains("denied")
+            || low.contains("not found")
+    }) {
+        return Some(err_line.clone());
+    }
+    candidates.into_iter().next()
+}
+
 fn canonical_tool_name(step: &SessionEvent, obj: Option<&serde_json::Map<String, serde_json::Value>>) -> String {
     let raw = step.tool().unwrap_or("").trim();
     let input_kind = obj
@@ -1223,31 +1286,47 @@ fn canonical_tool_name(step: &SessionEvent, obj: Option<&serde_json::Map<String,
         && let Some(kind) = input_kind.as_deref()
     {
         match kind {
-            "read" | "edit" | "write" | "delete" | "move" => return kind.to_string(),
+            "read" | "edit" | "write" | "delete" | "move" | "glob" => return kind.to_string(),
             "append" => return "write".to_string(),
+            "search" => return "grep".to_string(),
+            "list" => return "ls".to_string(),
             _ => {}
         }
     }
     match raw {
-        "Read" | "read_file" | "read" | "view_file" | "NotebookRead" => "read".to_string(),
+        "Read" | "read_file" | "ReadFile" | "read" | "view_file" | "NotebookRead" => "read".to_string(),
         "Edit"
         | "edit_file"
+        | "EditFile"
         | "edit"
         | "MultiEdit"
         | "str_replace_based_edit_tool"
         | "replace_file_content"
         | "multi_replace_file_content"
+        | "apply_patch"
+        | "ApplyPatch"
+        | "patch_file"
         | "NotebookEdit" => "edit".to_string(),
-        "Write" | "write_file" | "write" | "write_to_file" | "create_file" => "write".to_string(),
-        "Bash" | "bash" | "shell" | "exec_command" | "run_terminal_cmd" | "run_command" | "RunCommand" | "execute" => "bash".to_string(),
-        "Grep" | "grep" | "grep_search" | "ripgrep" | "search_files" => "grep".to_string(),
-        "Glob" | "glob" | "find_by_name" | "find_files" => "glob".to_string(),
-        "LS" | "ls" | "list_dir" | "list_directory" => "ls".to_string(),
+        "Write" | "write_file" | "WriteFile" | "write" | "write_to_file" | "create_file" => "write".to_string(),
+        "Bash"
+        | "bash"
+        | "shell"
+        | "shell_command"
+        | "local_shell"
+        | "terminal"
+        | "exec_command"
+        | "run_terminal_cmd"
+        | "run_command"
+        | "RunCommand"
+        | "execute" => "bash".to_string(),
+        "Grep" | "grep" | "grep_search" | "GrepSearch" | "ripgrep" | "search_files" => "grep".to_string(),
+        "Glob" | "glob" | "find_by_name" | "FindByName" | "find_files" => "glob".to_string(),
+        "LS" | "ls" | "list_dir" | "ListDir" | "list_directory" => "ls".to_string(),
         "WebSearch" | "web_search" | "webSearch" | "search_web" => "web".to_string(),
         "WebFetch" | "web_fetch" | "fetch" | "read_url_content" => "fetch".to_string(),
         "Task" | "Agent" => "task".to_string(),
         "TodoWrite" | "update_steps" | "update_plan" => "plan".to_string(),
-        "BashOutput" | "KillShell" | "KillBash" => "shell".to_string(),
+        "BashOutput" | "KillShell" | "KillBash" | "command_status" | "send_command_input" => "shell".to_string(),
         other if other.starts_with("mcp__") || other.starts_with("mcp_") => {
             let trimmed = other.strip_prefix("mcp__").or_else(|| other.strip_prefix("mcp_")).unwrap_or(other);
             let normalized = trimmed.replace("__", ".");
@@ -1274,9 +1353,16 @@ fn canonical_tool_name(step: &SessionEvent, obj: Option<&serde_json::Map<String,
 }
 
 fn compact_json_arg_hint(obj: &serde_json::Map<String, serde_json::Value>) -> Option<String> {
-    const PRIORITY_KEYS: [&str; 12] = [
+    const PRIORITY_KEYS: [&str; 18] = [
         "path",
+        "Path",
         "file_path",
+        "filePath",
+        "TargetFile",
+        "AbsolutePath",
+        "command",
+        "CommandLine",
+        "cmd",
         "pattern",
         "Pattern",
         "query",
@@ -1285,15 +1371,15 @@ fn compact_json_arg_hint(obj: &serde_json::Map<String, serde_json::Value>) -> Op
         "id",
         "title",
         "url",
-        "repo",
-        "text",
+        "description",
     ];
     let mut parts: Vec<String> = Vec::new();
     for key in PRIORITY_KEYS {
         if let Some(val) = obj.get(key)
             && let Some(rendered) = compact_scalar(val)
         {
-            parts.push(rendered);
+            let compact = if rendered.starts_with('/') { display_tool_path(&rendered) } else { rendered };
+            parts.push(compact);
             if parts.len() >= 2 {
                 break;
             }
@@ -1362,7 +1448,7 @@ fn summarize_tool_result(tool_name: &str, step: &SessionEvent) -> Option<String>
     let output = step.output().unwrap_or("").trim();
 
     if !ok {
-        if let Some(first) = first_meaningful_line(output) {
+        if let Some(first) = clean_error_output_line(output) {
             return Some(truncate_single_line(&first, 96));
         }
         return Some("failed".to_string());
@@ -1373,12 +1459,15 @@ fn summarize_tool_result(tool_name: &str, step: &SessionEvent) -> Option<String>
             vibevalley_protocol::ToolPreview::Edit {
                 added,
                 removed,
-                rows,
                 created,
                 ..
             } => {
                 if created && removed == 0 {
-                    return Some(format!("created · {rows} lines"));
+                    return Some(if added == 1 {
+                        "created · 1 line".to_string()
+                    } else {
+                        format!("created · {added} lines")
+                    });
                 }
                 if added > 0 || removed > 0 {
                     return Some(format!("+{added} -{removed}"));
@@ -1398,11 +1487,13 @@ fn summarize_tool_result(tool_name: &str, step: &SessionEvent) -> Option<String>
                     .map(|s| collapse_whitespace(&s).trim().to_string())
                     .filter(|s| !s.is_empty())
                     .collect();
-                if let Some(test_line) = flat_lines
-                    .iter()
-                    .rev()
-                    .find(|l| l.contains("passed") || l.contains("test result:") || l.contains("0 failed"))
-                {
+                if let Some(test_line) = flat_lines.iter().rev().find(|l| {
+                    l.contains("test result:")
+                        || l.starts_with("PASS ")
+                        || l.contains(" passed, ")
+                        || l.contains(" passed;")
+                        || l.contains("0 failed")
+                }) {
                     return Some(truncate_single_line(test_line, 88));
                 }
                 if total_lines == 1
@@ -1411,7 +1502,9 @@ fn summarize_tool_result(tool_name: &str, step: &SessionEvent) -> Option<String>
                     return Some(truncate_single_line(only, 88));
                 }
                 if let Some(code) = exit_code {
-                    return if total_lines > 0 {
+                    return if code == 0 && total_lines > 0 {
+                        Some(format!("{total_lines} lines"))
+                    } else if total_lines > 0 {
                         Some(format!("exit {code} · {total_lines} lines"))
                     } else {
                         Some(format!("exit {code}"))
@@ -1440,11 +1533,19 @@ fn summarize_tool_result(tool_name: &str, step: &SessionEvent) -> Option<String>
             Some(if count == 1 { "1 line".to_string() } else { format!("{count} lines") })
         }
         "grep" => {
-            let lines: Vec<&str> = output.lines().map(str::trim).filter(|l| !l.is_empty()).collect();
+            let clean = strip_ansi_sgr(output);
+            let lines: Vec<&str> = clean.lines().map(str::trim).filter(|l| !l.is_empty() && *l != "--").collect();
             if lines.is_empty() {
                 return Some("0 matches".to_string());
             }
+            if lines.len() == 1 {
+                let low = lines[0].to_ascii_lowercase();
+                if low.contains("no matches") || low.contains("no files found") || low.contains("0 matches") {
+                    return Some("0 matches".to_string());
+                }
+            }
             let mut files = std::collections::HashSet::new();
+            let mut all_bare_paths = true;
             for line in &lines {
                 if let Some((path, rest)) = line.split_once(':')
                     && !path.is_empty()
@@ -1452,6 +1553,9 @@ fn summarize_tool_result(tool_name: &str, step: &SessionEvent) -> Option<String>
                     && rest.chars().next().is_some_and(|c| c.is_ascii_digit())
                 {
                     files.insert(path);
+                    all_bare_paths = false;
+                } else if line.contains(' ') || !(line.contains('/') || line.contains('.')) {
+                    all_bare_paths = false;
                 }
             }
             if !files.is_empty() {
@@ -1462,6 +1566,12 @@ fn summarize_tool_result(tool_name: &str, step: &SessionEvent) -> Option<String>
                     files.len(),
                     if files.len() == 1 { "file" } else { "files" },
                 ))
+            } else if all_bare_paths {
+                Some(if lines.len() == 1 {
+                    truncate_single_line(&display_tool_path(lines[0]), 80)
+                } else {
+                    format!("{} files", lines.len())
+                })
             } else {
                 Some(format!("{} {}", lines.len(), if lines.len() == 1 { "match" } else { "matches" }))
             }
@@ -1487,12 +1597,22 @@ fn summarize_tool_result(tool_name: &str, step: &SessionEvent) -> Option<String>
                 if let Ok(val) = serde_json::from_str::<serde_json::Value>(output) {
                     return match val {
                         serde_json::Value::Array(arr) => Some(format!("{} items", arr.len())),
-                        serde_json::Value::Object(_) => Some(format!("ok · {}", format_byte_size(output.len()))),
+                        serde_json::Value::Object(map) => {
+                            if let Some(err) = first_string_field(&map, &["error", "message"]) {
+                                return Some(truncate_single_line(&err, 88));
+                            }
+                            for key in ["items", "issues", "results", "files", "hits", "sessions"] {
+                                if let Some(arr) = map.get(key).and_then(serde_json::Value::as_array) {
+                                    return Some(format!("{} {key}", arr.len()));
+                                }
+                            }
+                            Some(format!("ok · {}", format_byte_size(output.len())))
+                        }
                         _ => Some("ok".to_string()),
                     };
                 }
             }
-            first_meaningful_line(output)
+            first_meaningful_line(&strip_ansi_sgr(output))
                 .map(|l| truncate_single_line(&l, 88))
                 .or_else(|| Some("ok".to_string()))
         }

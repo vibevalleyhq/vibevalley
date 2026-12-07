@@ -1283,6 +1283,7 @@ crate::wire_types! {
         pub tool_name: Option<String>,
         pub arg_summary: Option<String>,
         pub result_summary: Option<String>,
+        pub target: Option<ToolTarget>,
     }
 
     #[derive(Default)]

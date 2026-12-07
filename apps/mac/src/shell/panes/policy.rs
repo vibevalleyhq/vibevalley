@@ -11,15 +11,31 @@ pub(super) fn resolve_project_directory(cwd: PathBuf, known_roots: Vec<PathBuf>)
         return Err(ProjectOpenError::MissingFolder(cwd));
     };
     let repo = Repo::discover_blocking(&directory).ok().flatten();
-    let root = repo.as_ref().map(|r| r.root()).unwrap_or(&directory);
+    let repo_root = repo
+        .as_ref()
+        .map(|r| r.root().canonicalize().unwrap_or_else(|_| r.root().to_path_buf()));
+    let main_root = repo
+        .as_ref()
+        .and_then(|r| {
+            r.worktrees_blocking()
+                .ok()?
+                .into_iter()
+                .find(|w| w.is_main && !(w.branch.is_none() && w.head.is_empty()))
+                .and_then(|w| w.path.canonicalize().ok().or(Some(w.path)))
+        })
+        .or_else(|| repo_root.clone());
+    let root = main_root.as_deref().unwrap_or(&directory);
     let target = known_roots
         .into_iter()
         .filter_map(|known| {
             let path = known.canonicalize().ok()?;
-            (path == root || (repo.is_none() && directory.starts_with(&path))).then(|| (path.components().count(), known))
+            let exact_main = path == root;
+            let exact_repo = repo_root.as_deref().is_some_and(|rr| path == rr);
+            let ancestor = repo.is_none() && directory.starts_with(&path);
+            (exact_main || exact_repo || ancestor).then(|| (usize::from(exact_main) * 2 + usize::from(exact_repo), path.components().count(), known))
         })
-        .max_by_key(|(depth, _)| *depth)
-        .map(|(_, path)| path)
+        .max_by_key(|(priority, depth, _)| (*priority, *depth))
+        .map(|(_, _, path)| path)
         .unwrap_or_else(|| root.to_owned());
     Ok((directory, target))
 }

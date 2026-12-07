@@ -182,8 +182,12 @@ impl Shell {
     }
 
     pub fn close_tab_with_force(&mut self, tab: TabId, force: bool, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(project) = self.workspace.ws.active() else { return };
-        let pid = project.id();
+        let Some(pid) = self.workspace.ws.active().map(|p| p.id()) else { return };
+        self.close_tab_in(pid, tab, force, window, cx);
+    }
+
+    pub fn close_tab_in(&mut self, pid: ProjectId, tab: TabId, force: bool, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(project) = self.workspace.ws.project(pid) else { return };
         let Some(tab_ref) = project.layout.tabs().find(|t| t.id == tab) else { return };
         let busy = if force { None } else { self.busy_tab_label(pid, tab_ref, cx) };
         match tab_close_action(busy, force) {

@@ -221,7 +221,7 @@ export function removeDraftPart(draft: string, token: string): string {
   const escaped = token.replace(/[.*+?^${}()|[\]\\]/gu, "\\$&");
   return draft
     .replace(new RegExp(`(^|\\s)${escaped}(?=\\s|$)`, "u"), "$1")
-    .replace(/\s{2,}/gu, " ")
+    .replace(/[ \t]{2,}/gu, " ")
     .trimStart();
 }
 

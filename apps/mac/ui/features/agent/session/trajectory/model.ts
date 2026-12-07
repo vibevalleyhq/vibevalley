@@ -1,5 +1,5 @@
 import { t } from "@vibevalley/i18n";
-import type { SessionEval, SessionEvent } from "@vibevalley/protocol";
+import type { SessionEval, SessionEvent, ToolTarget } from "@vibevalley/protocol";
 import {
   compactTokenBadge,
   isErrorStep,
@@ -63,6 +63,7 @@ export interface RowSpec {
   readonly toolName?: string | undefined;
   readonly argSummary?: string | undefined;
   readonly resultSummary?: string | undefined;
+  readonly target?: ToolTarget | undefined;
   readonly markable: boolean;
 }
 

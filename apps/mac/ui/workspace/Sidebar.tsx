@@ -6,7 +6,7 @@ import { engineLogoUrl } from "../design/art";
 import { motionOff } from "../design/motion";
 import { api } from "../infra/api";
 import { act, onHostEvent } from "../infra/bridge";
-import { useBoardSlice, useFilesFrame, useGitFrame, useRailFrame, useSessionsSlice } from "../infra/frame";
+import { useBoardSlice, useInboxSlice, useRailFrame, useSessionsSlice } from "../infra/frame";
 import { readHostParams } from "../infra/hostParams";
 import { ShellIconButton } from "./chrome";
 import { RepoDetailPanel } from "./RepoDetailPanel";
@@ -18,7 +18,6 @@ import {
   isRepoExpandable,
   normPath,
   repoFoldKey,
-  summarizeRepo,
   type RepoNode,
   type SidebarTreeCtx,
   type VvRepo,
@@ -33,10 +32,9 @@ export function Sidebar() {
   }
 
   const rail = useRailFrame();
-  const files = useFilesFrame();
-  const git = useGitFrame();
   const vvRepos = signal<VvRepo[]>([]);
   const board = useBoardSlice();
+  const inbox = useInboxSlice();
   const sessionsSlice = useSessionsSlice();
   const assetsDir = signal<string | undefined>(hostParams.assetsDir);
   const foldOverrides = signal<Record<string, boolean>>({});
@@ -67,26 +65,41 @@ export function Sidebar() {
       .join("\0"),
   );
 
-  const hasWorkingTab = computed(() => sessions().some((s) => s.orchestrator !== true && s.phase._tag === "working"));
-
-  const sweepActive = computed(() => hasWorkingTab() && !motionOff());
-
-  effect(() => {
-    if (!sweepActive()) sweepPhase.set(false);
+  const attentionSessionIds = computed(() => {
+    const ids = new Set<string>();
+    const slice = inbox();
+    if (!slice) return ids;
+    for (const item of slice.items) {
+      if (item.from.kind === "session") ids.add(item.from.id);
+      if (item.target.kind === "session") ids.add(item.target.id);
+      else if (item.target.kind === "runtime" && item.target.sessionId !== undefined) ids.add(item.target.sessionId);
+    }
+    return ids;
   });
 
   if (host.available()) {
+    let disposed = false;
+    let reqSeq = 0;
+    cleanup(() => {
+      disposed = true;
+    });
     if (!untracked(assetsDir)) {
       void api.host.assetsDir().then(
-        (dir) => assetsDir.set(dir.path),
+        (dir) => {
+          if (!disposed) assetsDir.set(dir.path);
+        },
         () => {},
       );
     }
-    const refreshVvRepos = () =>
+    const refreshVvRepos = () => {
+      const seq = ++reqSeq;
       void api.repo.list().then(
-        (repos) => vvRepos.set(repos),
+        (repos) => {
+          if (!disposed && seq === reqSeq) vvRepos.set(repos);
+        },
         () => {},
       );
+    };
     effect(() => {
       void repoNamesKey();
       void railProjectsKey();
@@ -100,7 +113,7 @@ export function Sidebar() {
     return dir ? engineLogoUrl(dir, agent) : undefined;
   };
 
-  const activePath = computed(() => normPath(rail()?.projects.find((proj) => proj.active)?.path ?? files()?.root));
+  const activePath = computed(() => normPath(rail()?.projects.find((proj) => proj.active)?.path));
 
   const repoTree = computed((): RepoNode[] =>
     buildRepoTree({
@@ -108,15 +121,16 @@ export function Sidebar() {
       vvRepos: vvRepos(),
       sessions: sessions(),
       issues: issues(),
-      gitWorktrees: git()?.worktrees,
+      gitWorktrees: undefined,
       activePath: activePath(),
+      attentionSessionIds: attentionSessionIds(),
     }),
   );
 
   const isRepoExpanded = (repo: RepoNode) => {
     const ov = foldOverrides()[repoFoldKey(repo)];
     if (ov !== undefined) return ov;
-    return repo.active || summarizeRepo(repo).tabs > 0;
+    return repo.active || repo.sessions.some((s) => s.tabId !== undefined || s.state === "working" || s.attention);
   };
 
   const setFold = (key: string, expanded: boolean) => {
@@ -162,9 +176,16 @@ export function Sidebar() {
       orderedRepos: orderedRepos(),
       vvRepoByPath: vvRepoByPath(),
       issues: issues(),
-      sessions: sessions(),
     }),
   );
+
+  const sweepActive = computed(
+    () => !motionOff() && detailRepo() === null && orderedRepos().some((r) => isRepoExpanded(r) && r.sessions.some((s) => s.state === "working")),
+  );
+
+  effect(() => {
+    if (!sweepActive()) sweepPhase.set(false);
+  });
 
   const treeCtx: SidebarTreeCtx = {
     hoveredKey: () => hoveredKey(),
@@ -221,6 +242,7 @@ export function Sidebar() {
                   onPress={() => act({ type: "open_route", path: "/repos" })}
                 />
                 <ShellIconButton
+                  testID="sidebar-add-repo"
                   icon="folder"
                   size={13}
                   label={t("web.shell.sidebar.addRepo")}

@@ -865,12 +865,13 @@ export function SubagentGroup(props: {
           <If when={props.item.steps.length > 0}>
             <View testID={`chat-subagent-steps-${props.item.task.seq}`}>
               <Each of={props.item.steps} key={(entry) => entry.step.seq}>
-                {(entry) => (
+                {(entry, index) => (
                   <View testID={`chat-step-${entry().step.seq}`}>
                     <If when={entry().step.type === "assistant/thinking"}>
                       <ThinkingBlock
                         step={entry().step}
                         durationMs={entry().durationMs}
+                        running={running() && index() === props.item.steps.length - 1}
                         embedded
                         expandedKeys={props.expandedKeys}
                         onToggleExpand={props.onToggleExpand}

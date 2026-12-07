@@ -421,7 +421,7 @@ export class SessionLogs {
     return {
       steps: log.steps,
       ...(log.trajectory !== undefined ? { trajectory: log.trajectory } : {}),
-      hasMore: log.hasMore,
+      hasMore: log.hasMore && log.windowRuns < 50,
       loadingMore: log.loadingMore,
     };
   }
@@ -490,7 +490,18 @@ export class SessionLogs {
   }
 
   private publish(log: Log, page: SessionEventPage) {
-    const unchanged = stepsEqual(log.steps, page.events) && log.trajectory === page.trajectory && log.hasMore === page.hasMore && !log.loadingMore;
+    const prevTraj = log.trajectory;
+    const nextTraj = page.trajectory;
+    const trajectoryUnchanged =
+      prevTraj !== undefined &&
+      nextTraj !== undefined &&
+      prevTraj.summary.steps === nextTraj.summary.steps &&
+      prevTraj.summary.modelMs === nextTraj.summary.modelMs &&
+      prevTraj.summary.toolMs === nextTraj.summary.toolMs &&
+      prevTraj.runs.length === nextTraj.runs.length &&
+      prevTraj.waterfall.spans.length === nextTraj.waterfall.spans.length &&
+      prevTraj.stepMeta.length === nextTraj.stepMeta.length;
+    const unchanged = stepsEqual(log.steps, page.events) && trajectoryUnchanged && log.hasMore === page.hasMore && !log.loadingMore;
     log.loadingMore = false;
     log.newestSeq = page.newestSeq ?? page.events.at(-1)?.seq;
     if (unchanged) return;

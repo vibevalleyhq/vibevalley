@@ -3148,6 +3148,11 @@ export const TrajectoryStepDuration = z.object({
   seq: z.number(),
   durationMs: z.number(),
 }) satisfies Codec<T.TrajectoryStepDuration>;
+export const ToolTarget = z.object({
+  path: z.string(),
+  line: z.exactOptional(z.number()),
+  canDiff: z.boolean(),
+}) satisfies Codec<T.ToolTarget>;
 export const TrajectoryStepMeta = z.object({
   seq: z.number(),
   durationMs: z.number(),
@@ -3156,6 +3161,7 @@ export const TrajectoryStepMeta = z.object({
   toolName: z.exactOptional(z.string()),
   argSummary: z.exactOptional(z.string()),
   resultSummary: z.exactOptional(z.string()),
+  target: z.exactOptional(ToolTarget),
 }) satisfies Codec<T.TrajectoryStepMeta>;
 export const TrajectoryWaterfallLane = z.enum(T.TrajectoryWaterfallLaneValues) satisfies Codec<T.TrajectoryWaterfallLane>;
 export const TrajectoryLaneSpan = z.object({
@@ -6551,11 +6557,6 @@ export const ChatFeedItem = z.discriminatedUnion("kind", [z.object({
   summary: ActivitySummary,
   trailing: z.boolean(),
 })]) satisfies Codec<T.ChatFeedItem>;
-export const ToolTarget = z.object({
-  path: z.string(),
-  line: z.exactOptional(z.number()),
-  canDiff: z.boolean(),
-}) satisfies Codec<T.ToolTarget>;
 export const ToolDetails = z.object({
   headline: z.string(),
   formattedInput: z.string(),

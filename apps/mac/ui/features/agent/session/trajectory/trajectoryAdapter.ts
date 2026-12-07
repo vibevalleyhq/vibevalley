@@ -69,7 +69,7 @@ function toolResultSummaryOf(row: RowSpec): string | null {
 function stepSubtitleOf(row: RowSpec, title: string, hasResultSummary: boolean): string | null {
   if (row.step.type === "tool/call") {
     if (row.argSummary !== undefined && row.argSummary.trim().length > 0) return null;
-    const input = row.readableInput?.trim() ?? "";
+    const input = firstMeaningfulLine(row.readableInput ?? "");
     if (input.length > 0 && !isOpaqueBraceNoise(input) && input !== title.trim()) {
       return input;
     }
@@ -171,7 +171,7 @@ export function toVvTrajectorySteps(
       const expandable = stepHasExpandableDetail(row);
       const structured = expanded ? structuredDetailOf(row) : { primary: null, input: null, output: null };
       const isLastInLiveGroup = group.live && idx === group.rows.length - 1;
-      const isRunning = isLastInLiveGroup || (row.step.type === "tool/call" && row.step.ok === undefined);
+      const isRunning = group.live && (isLastInLiveGroup || (row.step.type === "tool/call" && row.step.ok === undefined));
       const tokens = compactTokenBadge(row.step);
       const badge = stepKindBadge(row.step);
       const kind = stepKindOf(row.step);
@@ -179,10 +179,10 @@ export function toVvTrajectorySteps(
       const resultSummary = toolResultSummaryOf(row);
       const baseTitle = row.step.type === "tool/call" && row.argSummary?.trim() ? row.argSummary.trim() : row.tag;
       const rawSubtitle = stepSubtitleOf(row, baseTitle, resultSummary !== null);
-      // Avoid tautology like `[思考] 想了想 <preview>` where the badge already names the step kind.
-      const isThought = kind === "thought";
-      const title = isThought && rawSubtitle !== null ? rawSubtitle : baseTitle;
-      const subtitle = isThought && rawSubtitle !== null ? null : rawSubtitle;
+      // Avoid tautology like `[思考] 想了想 <preview>` or `[回复] 说了 <preview>` where the badge already names the step kind.
+      const promotePreview = (kind === "thought" || kind === "message") && rawSubtitle !== null;
+      const title = promotePreview ? rawSubtitle : baseTitle;
+      const subtitle = promotePreview ? null : rawSubtitle;
       const isFirstInGroup = idx === 0;
       steps.push({
         seq: row.step.seq,

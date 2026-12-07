@@ -37,6 +37,28 @@ impl Shell {
         });
     }
 
+    fn focus_existing_chat_session(&mut self, sid: &str, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        if sid.is_empty() {
+            return false;
+        }
+        let existing = self.workspace.ws.projects().iter().find_map(|p| {
+            p.layout.tabs().find_map(|tab| match &tab.kind {
+                PaneKind::Chat { session_id, .. } if session_id == sid => Some((p.id(), tab.id)),
+                _ => None,
+            })
+        });
+        let Some((proj_id, tab_id)) = existing else {
+            return false;
+        };
+        self.activate_project(proj_id, window, cx);
+        if let Some(proj) = self.workspace.ws.project_mut(proj_id) {
+            proj.layout.activate(tab_id);
+        }
+        self.show_workspace(cx);
+        self.layout_changed(window, cx);
+        true
+    }
+
     pub(in crate::shell) fn open_chat_at(
         &mut self,
         cwd: PathBuf,
@@ -47,23 +69,8 @@ impl Shell {
     ) {
         self.workspace.chat_menu_group = None;
         let requested_session = session_id.unwrap_or_default().trim().to_string();
-        if !requested_session.is_empty() {
-            // Focus an already-open Chat pane for this session before opening a new tab.
-            let existing = self.workspace.ws.projects().iter().find_map(|p| {
-                p.layout.tabs().find_map(|tab| match &tab.kind {
-                    PaneKind::Chat { session_id: sid, .. } if sid == &requested_session => Some((p.id(), tab.id)),
-                    _ => None,
-                })
-            });
-            if let Some((proj_id, tab_id)) = existing {
-                self.workspace.ws.activate(proj_id);
-                if let Some(proj) = self.workspace.ws.project_mut(proj_id) {
-                    proj.layout.activate(tab_id);
-                }
-                self.show_workspace(cx);
-                self.layout_changed(window, cx);
-                return;
-            }
+        if self.focus_existing_chat_session(&requested_session, window, cx) {
+            return;
         }
         if cwd.as_os_str().is_empty() {
             return self.open_chat_tab(runtime, requested_session, window, cx);
@@ -75,9 +82,15 @@ impl Shell {
             let _ = cx.update_window(window_handle, |_, window, cx| {
                 let _ = this.update(cx, |s, cx| match resolved {
                     Ok((directory, target)) => {
+                        if s.focus_existing_chat_session(&requested_session, window, cx) {
+                            return;
+                        }
                         s.with_project_at(target, window, cx, move |s, id, window, cx| {
                             let Ok(id) = id else { return };
-                            s.workspace.ws.activate(id);
+                            if s.focus_existing_chat_session(&requested_session, window, cx) {
+                                return;
+                            }
+                            s.activate_project(id, window, cx);
                             s.show_workspace(cx);
                             let Some(project) = s.workspace.ws.project_mut(id) else { return };
                             let runtime = runtime.as_deref().map(str::trim).filter(|r| !r.is_empty()).unwrap_or("antigravity").to_string();
@@ -186,6 +199,7 @@ impl Shell {
                     .flat_map(|item| {
                         let target_sid = match &item.target {
                             InboxTarget::Session(t) => Some(t.id.as_str()),
+                            InboxTarget::Runtime(t) => t.session_id.as_deref(),
                             _ => None,
                         };
                         let from_sid = match &item.from {
@@ -235,15 +249,32 @@ impl Shell {
                     continue;
                 };
                 live_tabs.insert((pid, tab_id));
-                let next_status = if matches!(session.phase, PhaseView::Working(_)) { "working" } else { "ready" };
+                let next_status = match &session.phase {
+                    PhaseView::Working(_) => "working",
+                    PhaseView::Resting(_) => "ready",
+                    _ => "idle",
+                };
                 let next_attention = attention_ids.contains(sid);
                 if !session.runtime.trim().is_empty() && cur_rt.as_str() != session.runtime.as_str() {
                     *cur_rt = session.runtime.clone();
                     layout_dirty = true;
                     changed = true;
                 }
-                if !session.name.trim().is_empty() && cur_title.as_deref() != Some(session.name.as_str()) {
-                    *cur_title = Some(session.name.clone());
+                let desired_title: Option<String> = session
+                    .brief
+                    .lines()
+                    .map(str::trim)
+                    .find(|l| !l.is_empty())
+                    .or_else(|| session.name.lines().map(str::trim).find(|l| !l.is_empty()))
+                    .map(|line| {
+                        let mut chars = line.chars();
+                        let truncated: String = chars.by_ref().take(120).collect();
+                        if chars.next().is_some() { format!("{truncated}…") } else { truncated }
+                    });
+                if let Some(next_title) = desired_title
+                    && cur_title.as_deref() != Some(next_title.as_str())
+                {
+                    *cur_title = Some(next_title);
                     layout_dirty = true;
                     changed = true;
                 }

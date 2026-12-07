@@ -321,12 +321,21 @@ export function ChatComposer(props: {
     );
   });
   const isEmpty = computed(() => props.draft.length === 0);
+  const hasBlockingLayer = computed(() => layers.entries().some((l) => l.kind !== "pane"));
   const canRecallUp = computed(
-    () => props.composerFocused && isEmpty() && !slashOpen() && !mentionOpen() && !hashOpen() && props.onRecallLastMessage !== undefined,
+    () =>
+      props.composerFocused &&
+      isEmpty() &&
+      !slashOpen() &&
+      !mentionOpen() &&
+      !hashOpen() &&
+      !hasOpenModal() &&
+      !hasBlockingLayer() &&
+      props.onRecallLastMessage !== undefined,
   );
   effect(() => {
     if (!canRecallUp()) return;
-    return keymap.bind("up", () => props.onRecallLastMessage?.(), { when: "always" });
+    return keymap.bind("up", () => props.onRecallLastMessage?.(), { when: "always", overFocused: true });
   });
   const canEscStop = computed(
     () => props.effectivePhase === "working" && !slashOpen() && !mentionOpen() && !hashOpen() && !hasOpenModal() && layers.entries().length === 0,
@@ -335,19 +344,17 @@ export function ChatComposer(props: {
     if (!canEscStop()) return;
     return keymap.bind("escape", () => props.onStop(), { when: "always" });
   });
-  const canCycleMode = computed(
-    () => props.composerFocused && !slashOpen() && !mentionOpen() && !hashOpen() && !hasOpenModal() && layers.entries().length === 0,
-  );
+  const canCycleMode = computed(() => props.composerFocused && !slashOpen() && !mentionOpen() && !hashOpen() && !hasOpenModal() && !hasBlockingLayer());
   effect(() => {
     if (!canCycleMode()) return;
     return keymap.bind("shift+tab", () => props.onSelectPermissionMode(nextChatMode(untracked(() => props.permissionMode))), { when: "always" });
   });
-  const canSubmitWithMod = computed(() => props.composerFocused && !hasOpenModal() && layers.entries().length === 0);
+  const canSubmitWithMod = computed(() => props.composerFocused && !hasOpenModal() && !hasBlockingLayer());
   effect(() => {
     if (!canSubmitWithMod()) return;
     return keymap.bind("mod+enter", () => submit(), { when: "always" });
   });
-  const canToggleModelPicker = computed(() => modelMenuOpen() || (!hasOpenModal() && layers.entries().length === 0));
+  const canToggleModelPicker = computed(() => modelMenuOpen() || (!hasOpenModal() && !hasBlockingLayer()));
   effect(() => {
     if (!canToggleModelPicker()) return;
     return keymap.bind(
@@ -360,7 +367,7 @@ export function ChatComposer(props: {
       { when: "always", overFocused: true },
     );
   });
-  const canCycleEffort = computed(() => props.effortOptions.length > 1 && !hasOpenModal() && layers.entries().length === 0);
+  const canCycleEffort = computed(() => props.effortOptions.length > 1 && !hasOpenModal() && !hasBlockingLayer());
   effect(() => {
     if (!canCycleEffort()) return;
     return keymap.bind(
@@ -375,14 +382,12 @@ export function ChatComposer(props: {
       { when: "always" },
     );
   });
-  const canAttachWithKey = computed(() => props.composerFocused && !hasOpenModal() && layers.entries().length === 0);
+  const canAttachWithKey = computed(() => props.composerFocused && !hasOpenModal() && !hasBlockingLayer());
   effect(() => {
     if (!canAttachWithKey()) return;
     return keymap.bind("mod+u", () => props.onPickAttachment(), { when: "always" });
   });
-  const canEditWithReadline = computed(
-    () => props.composerFocused && !slashOpen() && !mentionOpen() && !hashOpen() && !hasOpenModal() && layers.entries().length === 0,
-  );
+  const canEditWithReadline = computed(() => props.composerFocused && !slashOpen() && !mentionOpen() && !hashOpen() && !hasOpenModal() && !hasBlockingLayer());
   bindReadlineKeys({
     enabled: canEditWithReadline,
     getText: () => props.draft,
@@ -391,7 +396,10 @@ export function ChatComposer(props: {
     setCaret: place,
     onEmptyUp: props.onRecallLastMessage,
   });
-  effect(() => keymap.bind("mod+l", () => inputRef?.focus(), { when: "always" }));
+  effect(() => {
+    if (hasOpenModal() || hasBlockingLayer()) return;
+    return keymap.bind("mod+l", () => inputRef?.focus(), { when: "always" });
+  });
   const initialFocusSeq = untracked(() => props.focusSeq ?? 0);
   effect(() => {
     const seq = props.focusSeq ?? 0;
@@ -507,7 +515,10 @@ export function ChatComposer(props: {
                       role="button"
                       testID={`chat-part-remove-${part().label}`}
                       accessibilityLabel={t("web.shell.chat.removeFile", { name: part().label })}
-                      onPress={() => props.onDraftChange(removeDraftPart(props.draft, part().token))}
+                      onPress={() => {
+                        const next = removeDraftPart(props.draft, part().token);
+                        put(next, Math.min(untracked(selection).start, next.length));
+                      }}
                       class="size-4 shrink-0 items-center justify-center rounded-sm hover:bg-hover focus-visible:outline-2 focus-visible:outline-focus"
                     >
                       <Icon name="close" size={10} tone="muted" />
@@ -567,6 +578,7 @@ export function ChatComposer(props: {
           value={props.draft}
           selectedRange={placed()}
           onChange={(e) => {
+            if (untracked(placed) !== undefined) placed.set(undefined);
             const caret = inferCaretAfterEdit(
               untracked(() => props.draft),
               e.value,
@@ -575,6 +587,7 @@ export function ChatComposer(props: {
             props.onDraftChange(e.value);
           }}
           onSelectionChange={(e) => {
+            if (untracked(placed) !== undefined) placed.set(undefined);
             const cur = untracked(selection);
             if (cur.start !== e.start || cur.end !== e.end) {
               selection.set({ start: e.start, end: e.end });
@@ -717,6 +730,12 @@ export function ChatComposer(props: {
                             placeholder={t("web.shell.chat.searchModels")}
                             value={modelSearch()}
                             onChange={(e) => modelSearch.set(e.value)}
+                            onSubmit={() => {
+                              const first = grouped().direct[0] ?? grouped().orchestrators[0]?.model;
+                              if (first === undefined) return;
+                              props.onSelectModel(first.id);
+                              if (first.effortLevels.length === 0) modelMenuOpen.set(false);
+                            }}
                             class="min-w-0 flex-1 text-xs text-ink placeholder:text-faint"
                           />
                         </View>

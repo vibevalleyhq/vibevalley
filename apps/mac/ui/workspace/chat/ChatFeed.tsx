@@ -1,4 +1,4 @@
-import { computed, effect, List, signal, Text, untracked, View, type ListRef } from "nsh";
+import { cleanup, computed, effect, List, signal, Text, untracked, View, type ListRef } from "nsh";
 
 import { t } from "@vibevalley/i18n";
 import type { ChatFeedItem, ChatToolStepProjection } from "@vibevalley/protocol";
@@ -307,11 +307,28 @@ export function ChatFeed(props: {
     listRef?.scrollToEnd({ animated: true });
   };
 
+  let scrollIndexTimer: ReturnType<typeof setTimeout> | undefined;
+  let scrollBottomTimer: ReturnType<typeof setTimeout> | undefined;
+  let lastHandledNonce = -1;
+  cleanup(() => {
+    clearTimeout(jumpUnlockTimer);
+    clearTimeout(scrollIndexTimer);
+    clearTimeout(scrollBottomTimer);
+  });
+
+  effect(() => {
+    if (props.feedItems.length === 0 && untracked(awayAnchor) !== undefined) {
+      awayAnchor.set(undefined);
+    }
+  });
+
   effect(() => {
     const req = props.scrollRequest;
-    if (!req) return;
+    if (!req || req.nonce === lastHandledNonce) return;
+    lastHandledNonce = req.nonce;
     if (req.kind === "bottom") {
-      jumpToLatest();
+      clearTimeout(scrollBottomTimer);
+      scrollBottomTimer = setTimeout(() => jumpToLatest(), 0);
       return;
     }
     const items = untracked(() => props.feedItems);
@@ -321,7 +338,8 @@ export function ChatFeed(props: {
       return it.steps.some((entry) => entry.step.seq === req.seq);
     });
     if (index >= 0) {
-      setTimeout(() => listRef?.scrollToIndex({ index, viewPosition: 0.35 }), 0);
+      clearTimeout(scrollIndexTimer);
+      scrollIndexTimer = setTimeout(() => listRef?.scrollToIndex({ index, viewPosition: 0.35 }), 0);
     }
   });
 
@@ -347,10 +365,21 @@ export function ChatFeed(props: {
     return last !== undefined && last.kind === "step" && last.step.type === "assistant/message";
   });
 
+  const workingFallbackStart = signal<number>(Date.now());
+  effect(() => {
+    if (waitingForFirstToken()) {
+      workingFallbackStart.set(Date.now());
+    }
+  });
+
   const workingStartedAt = computed(() => {
     const last = props.feedItems.at(-1);
-    if (last !== undefined && last.kind === "step") return last.step.time;
-    return Date.now();
+    if (last !== undefined) {
+      if (last.kind === "step") return last.step.time;
+      if (last.kind === "subagent") return last.steps.at(-1)?.step.time ?? last.task.time;
+      return last.steps.at(-1)?.step.time ?? workingFallbackStart();
+    }
+    return workingFallbackStart();
   });
 
   const examplePrompts = computed(() => [t("web.shell.chat.emptyExample1"), t("web.shell.chat.emptyExample2"), t("web.shell.chat.emptyExample3")]);
@@ -613,20 +642,24 @@ export function ChatFeed(props: {
                           onDiagramPress={props.onDiagramPress}
                           onGenUiAction={props.onGenUiAction}
                         />
-                        <MessageActionBar
-                          step={single().step}
-                          editable={false}
-                          onRetry={props.onRetryMessage}
-                          onForward={(step) => {
-                            const text = step.text.trim();
-                            if (!text) return;
-                            const targetId = defaultOf(collab()?.chat)?.id ?? "general";
-                            void api.channel.message
-                              .send({ id: targetId, text })
-                              .then(() => toast(t("web.channel.sendTo", { label: "#general" }), "info"))
-                              .catch((err: unknown) => toast(reasonOf(err), "bad"));
-                          }}
-                        />
+                        <If when={!(single().trailing && props.effectivePhase === "working")}>
+                          <MessageActionBar
+                            step={single().step}
+                            editable={false}
+                            onRetry={props.onRetryMessage}
+                            onForward={(step) => {
+                              const text = step.text.trim();
+                              if (!text) return;
+                              const target = defaultOf(collab()?.chat);
+                              const targetId = target?.id ?? "general";
+                              const targetLabel = `#${target?.name ?? targetId}`;
+                              void api.channel.message
+                                .send({ id: targetId, text })
+                                .then(() => toast(t("web.channel.sendTo", { label: targetLabel }), "info"))
+                                .catch((err: unknown) => toast(reasonOf(err), "bad"));
+                            }}
+                          />
+                        </If>
                       </View>
                     </If>
 

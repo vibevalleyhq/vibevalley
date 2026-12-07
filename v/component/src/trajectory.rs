@@ -409,7 +409,13 @@ fn result_summary_color(step: &VvTrajectoryStep, summary: &str) -> AdaptiveColor
     if step.error.unwrap_or(false) || step.kind.as_ref() == "error" {
         return AdaptiveUi::BERRY;
     }
-    if summary.starts_with('+') || summary.starts_with("created") {
+    if summary == "0 matches" || summary == "0 files" || summary == "empty" {
+        return AdaptiveUi::FAINT;
+    }
+    if summary.starts_with("+0 ") {
+        return AdaptiveUi::WARN_INK;
+    }
+    if summary.starts_with('+') || summary.starts_with("created") || summary.starts_with("test result: ok") || summary.starts_with("PASS ") {
         return AdaptiveUi::OK_INK;
     }
     AdaptiveUi::MUTED
@@ -421,6 +427,11 @@ fn detail_section(label: Option<SharedString>, raw: &str, is_code: bool) -> AnyE
     if let Some(lbl) = label.filter(|s| !s.is_empty()) {
         section = section.child(text(lbl).text_size(px(10.5)).font_weight(FontWeight::SEMIBOLD).text_color(AdaptiveUi::FAINT));
     }
+    let body_text = if is_code {
+        text(clamped).font_family(CODE_FONT_MONO).text_size(px(11.0)).text_color(AdaptiveUi::INK)
+    } else {
+        text(clamped).text_size(px(11.5)).text_color(AdaptiveUi::INK)
+    };
     let body = view()
         .rounded_md()
         .bg(if is_code { AdaptiveUi::PAGE } else { AdaptiveUi::SIDE })
@@ -428,7 +439,7 @@ fn detail_section(label: Option<SharedString>, raw: &str, is_code: bool) -> AnyE
         .border_color(AdaptiveUi::LINE)
         .px(px(10.0))
         .py(px(7.0))
-        .child(text(clamped).text_size(px(11.5)).text_color(AdaptiveUi::INK));
+        .child(body_text);
     section.child(body).into_element()
 }
 
@@ -437,18 +448,51 @@ fn detail_section(label: Option<SharedString>, raw: &str, is_code: bool) -> AnyE
 pub fn VvTrajectory(props: VvTrajectoryProps, cx: Scope<VvTrajectoryEvent>) -> impl IntoElement {
     let scroll_y = signal(0.0f32);
     let viewport_h = signal(540.0f32);
+    let scroll_ref = element_ref();
     let last_head = std::rc::Rc::new(std::cell::RefCell::new(None::<(u32, Option<SharedString>)>));
+    let last_selected = std::rc::Rc::new(std::cell::Cell::new(None::<u32>));
 
     {
         let last_head = std::rc::Rc::clone(&last_head);
+        let last_selected = std::rc::Rc::clone(&last_selected);
         effect(move || {
             let steps = props.steps.get();
+            let compact = props.compact.get();
+            let base_rh = if compact {
+                (props.row_height.get() - 2.0).max(24.0)
+            } else {
+                props.row_height.get().max(26.0)
+            };
+
             let next_head = steps.first().map(|s| (s.seq, s.group_id.clone()));
             let mut prev = last_head.borrow_mut();
-            if *prev != next_head {
+            let head_changed = *prev != next_head;
+            if head_changed {
                 *prev = next_head;
+                last_selected.set(None);
                 if scroll_y.get_untracked() > 0.0 {
                     scroll_y.set(0.0);
+                    scroll_ref.scroll_to_offset(px(0.0), false);
+                }
+            }
+
+            let selected_idx = steps.iter().position(|s| s.selected.unwrap_or(false));
+            let selected_seq = selected_idx.map(|i| steps[i].seq);
+            if selected_seq != last_selected.get() {
+                last_selected.set(selected_seq);
+                if let Some(idx) = selected_idx {
+                    let mut y = 0.0f32;
+                    for i in 0..idx {
+                        y += estimate_step_height_with_header(&steps[i], base_rh, should_render_group_header(&steps, i));
+                    }
+                    let row_h = estimate_step_height_with_header(&steps[idx], base_rh, should_render_group_header(&steps, idx));
+                    let sy = scroll_y.get_untracked();
+                    let vh = viewport_h.get_untracked().max(base_rh * 4.0);
+                    if y < sy || y + row_h > sy + vh {
+                        let target = (y - vh * 0.3).max(0.0);
+                        scroll_y.set(target);
+                        scroll_ref.scroll_to_offset(px(target), false);
+                    }
                 }
             }
         });
@@ -473,6 +517,7 @@ pub fn VvTrajectory(props: VvTrajectoryProps, cx: Scope<VvTrajectoryEvent>) -> i
         })
         .child(
             scroll()
+                .element_ref(&scroll_ref)
                 .test_id("vv-trajectory-body")
                 .flex_1()
                 .min_h(px(0.0))
@@ -643,7 +688,7 @@ pub fn VvTrajectory(props: VvTrajectoryProps, cx: Scope<VvTrajectoryEvent>) -> i
                             .flex_row()
                             .items_center()
                             .gap(px(6.0))
-                            .min_h(px(base_rh))
+                            .h(px(base_rh))
                             .flex_shrink_0()
                             .pl(px(indent))
                             .pr(px(10.0))
@@ -651,7 +696,7 @@ pub fn VvTrajectory(props: VvTrajectoryProps, cx: Scope<VvTrajectoryEvent>) -> i
                             .border_b_1()
                             .border_color(AdaptiveUi::LINE)
                             .cursor_pointer()
-                            .hover(|s| s.bg(AdaptiveUi::HOVER))
+                            .hover(move |s| s.bg(if selected { AdaptiveUi::SELECTED } else { AdaptiveUi::HOVER }))
                             .on_press(move |_: &PressEvent| {
                                 cx.emit(VvTrajectoryEvent::SelectStep(step_event_row.clone()));
                             });
@@ -702,7 +747,7 @@ pub fn VvTrajectory(props: VvTrajectoryProps, cx: Scope<VvTrajectoryEvent>) -> i
                                 row = row.child(
                                     text(step.title.clone())
                                         .font_family(CODE_FONT_MONO)
-                                        .min_w(px(0.0))
+                                        .min_w(px(36.0))
                                         .flex_1()
                                         .truncate()
                                         .text_size(px(11.5))
@@ -712,7 +757,7 @@ pub fn VvTrajectory(props: VvTrajectoryProps, cx: Scope<VvTrajectoryEvent>) -> i
                                 row = row.child(
                                     text(step.subtitle.clone().unwrap_or_default())
                                         .font_family(CODE_FONT_MONO)
-                                        .min_w(px(0.0))
+                                        .min_w(px(36.0))
                                         .flex_1()
                                         .truncate()
                                         .text_size(px(11.5))
@@ -767,8 +812,9 @@ pub fn VvTrajectory(props: VvTrajectoryProps, cx: Scope<VvTrajectoryEvent>) -> i
                                     .flex_row()
                                     .items_center()
                                     .gap(px(5.0))
-                                    .flex_shrink_0()
-                                    .max_w(px(260.0))
+                                    .flex_shrink(1.0)
+                                    .min_w(px(0.0))
+                                    .max_w(px(180.0))
                                     .child(text("→").flex_shrink_0().text_size(px(10.5)).text_color(AdaptiveUi::FAINT))
                                     .child(
                                         text(res.clone())
@@ -858,9 +904,11 @@ pub fn VvTrajectory(props: VvTrajectoryProps, cx: Scope<VvTrajectoryEvent>) -> i
                                         .items_center()
                                         .gap(px(4.0))
                                         .rounded_sm()
+                                        .border_1()
+                                        .border_color(AdaptiveUi::LINE)
                                         .px(px(6.0))
                                         .py(px(2.0))
-                                        .bg(AdaptiveUi::HOVER)
+                                        .bg(AdaptiveUi::PAGE)
                                         .cursor_pointer()
                                         .hover(|s| s.bg(AdaptiveUi::HOVER))
                                         .on_press(move |_: &PressEvent| {
