@@ -220,7 +220,7 @@ func assertStateParity(t *testing.T, state *protocol.SpaceState, effects []proto
 func runProjectionGolden(t *testing.T, name string) {
 	t.Helper()
 	SetLocale("zh")
-	path := filepath.Join("..", "..", "crates", "protocol", "golden", "projection", name+".json")
+	path := filepath.Join("..", "..", "tests", "compat", "fixtures", "protocol", "projection", name+".json")
 	raw, err := os.ReadFile(path)
 	if err != nil {
 		t.Fatalf("read projection golden %s: %v", path, err)
@@ -642,7 +642,7 @@ func TestI18nLocalesAndRulesOrderKeys(t *testing.T) {
 }
 
 func TestIssueMovesGolden(t *testing.T) {
-	path := filepath.Join("..", "..", "apps", "mac", "ui", "fixtures", "issueMoves.golden.json")
+	path := filepath.Join("testdata", "issueMoves.golden.json")
 	raw, err := os.ReadFile(path)
 	if err != nil {
 		t.Skipf("issueMoves.golden.json not present at %s", path)

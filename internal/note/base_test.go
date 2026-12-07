@@ -680,7 +680,7 @@ func TestBoardWithoutGroupByUsesFirstSelectThenAgent(t *testing.T) {
 }
 
 func TestMultiViewRulesMatchSharedRustTSGoldenFixture(t *testing.T) {
-	goldenPath := filepath.Join("..", "..", "crates", "note", "src", "base.golden.json")
+	goldenPath := filepath.Join("testdata", "base.golden.json")
 	raw, err := os.ReadFile(goldenPath)
 	if err != nil {
 		t.Fatalf("read golden fixture %s: %v", goldenPath, err)

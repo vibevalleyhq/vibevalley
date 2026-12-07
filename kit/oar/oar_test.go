@@ -66,7 +66,7 @@ func collectTexts(events []Event) string {
 
 func fixturePath(t *testing.T, name string) string {
 	t.Helper()
-	return filepath.Join("..", "..", "v", "oar", "tests", "fixtures", name)
+	return filepath.Join("testdata", "fixtures", name)
 }
 
 type fixtureWireRow struct {

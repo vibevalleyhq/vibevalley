@@ -16,7 +16,7 @@ import (
 )
 
 func TestVoyageRoundTripAndValidation(t *testing.T) {
-	fixturePath := filepath.Join("..", "..", "..", "v", "oar", "tests", "fixtures", "go-voyage.jsonl")
+	fixturePath := filepath.Join("..", "testdata", "fixtures", "go-voyage.jsonl")
 	gold, err := os.ReadFile(fixturePath)
 	if err != nil {
 		t.Fatalf("read fixture %s: %v", fixturePath, err)

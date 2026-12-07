@@ -620,11 +620,8 @@ func TestLinksAndWikilinkSegments(t *testing.T) {
 		t.Fatalf("extracted links mismatch: %+v", links)
 	}
 
-	goldenPath := filepath.Join("..", "..", "apps", "mac", "ui", "fixtures", "wikilinks.golden.json")
+	goldenPath := filepath.Join("testdata", "wikilinks.golden.json")
 	raw, err := os.ReadFile(goldenPath)
-	if err != nil {
-		raw, err = os.ReadFile(filepath.Join("apps", "mac", "ui", "fixtures", "wikilinks.golden.json"))
-	}
 	if err != nil {
 		t.Fatalf("read wikilinks golden: %v", err)
 	}
@@ -692,11 +689,8 @@ func TestChannelSidebarMergeFoldRankAndSummary(t *testing.T) {
 	}
 
 	// Golden channel_messages.json parity.
-	goldenPath := filepath.Join("..", "..", "crates", "protocol", "golden", "channel_messages.json")
+	goldenPath := filepath.Join("..", "..", "tests", "compat", "fixtures", "protocol", "channel_messages.json")
 	raw, err := os.ReadFile(goldenPath)
-	if err != nil {
-		raw, err = os.ReadFile(filepath.Join("crates", "protocol", "golden", "channel_messages.json"))
-	}
 	if err != nil {
 		t.Fatalf("read channel_messages golden: %v", err)
 	}

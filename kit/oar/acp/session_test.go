@@ -255,7 +255,7 @@ for raw in sys.stdin:
 
 func TestAcpGenericFixturePromptChildSessionsAndUsage(t *testing.T) {
 	requirePython3(t)
-	fixturePath, err := filepath.Abs(filepath.Join("..", "..", "..", "v", "oar", "tests", "fixtures", "go-acp.json"))
+	fixturePath, err := filepath.Abs(filepath.Join("..", "testdata", "fixtures", "go-acp.json"))
 	if err != nil {
 		t.Fatal(err)
 	}

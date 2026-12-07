@@ -929,7 +929,7 @@ func TestChatWatchResultMovedAndAppendedTail(t *testing.T) {
 }
 
 func TestGoldenChatWatchParity(t *testing.T) {
-	goldenPath := filepath.Join("..", "..", "crates", "protocol", "golden", "chat_watch.json")
+	goldenPath := filepath.Join("..", "..", "tests", "compat", "fixtures", "protocol", "chat_watch.json")
 	raw, err := os.ReadFile(goldenPath)
 	if err != nil {
 		t.Fatalf("read %s: %v", goldenPath, err)
@@ -986,7 +986,7 @@ func TestGoldenChatWatchParity(t *testing.T) {
 }
 
 func TestGoldenSessionEventsParity(t *testing.T) {
-	goldenPath := filepath.Join("..", "..", "crates", "protocol", "golden", "session_events.json")
+	goldenPath := filepath.Join("..", "..", "tests", "compat", "fixtures", "protocol", "session_events.json")
 	raw, err := os.ReadFile(goldenPath)
 	if err != nil {
 		t.Fatalf("read %s: %v", goldenPath, err)

@@ -12,7 +12,7 @@ import (
 
 func loadGolden(t *testing.T, name string) []byte {
 	t.Helper()
-	path := filepath.Join("..", "..", "crates", "protocol", "golden", name+".json")
+	path := filepath.Join("..", "..", "tests", "compat", "fixtures", "protocol", name+".json")
 	data, err := os.ReadFile(path)
 	if err != nil {
 		t.Fatalf("read golden %s: %v", path, err)

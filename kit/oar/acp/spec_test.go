@@ -92,7 +92,7 @@ func TestOptionSetAndMatchingMode(t *testing.T) {
 }
 
 func TestAcpSessionNewFromOpencodeFixtureListsModels(t *testing.T) {
-	fixturePath := filepath.Join("..", "..", "..", "v", "oar", "tests", "fixtures", "acp-opencode-error.jsonl")
+	fixturePath := filepath.Join("..", "testdata", "fixtures", "acp-opencode-error.jsonl")
 	raw, err := os.ReadFile(fixturePath)
 	if err != nil {
 		t.Fatalf("read fixture %s: %v", fixturePath, err)
