@@ -1,4 +1,4 @@
-import { computed, effect, Image, keymap, Scroll, signal, Text, untracked, View, windowSize } from "nsh";
+import { computed, effect, Image, keymap, Scroll, signal, Text, untracked, View } from "nsh";
 import { Dialog as Base } from "nsh/base";
 
 import { t } from "@vibevalley/i18n";
@@ -12,6 +12,7 @@ import { IconButton } from "../../../design/IconButton";
 import { fadeAnimation } from "../../../design/motion";
 import { Segmented } from "../../../design/Segmented";
 import { Slider } from "../../../design/Slider";
+import { useViewport } from "../../../infra/base/viewport";
 import { baseCellAsText, findSelectOption, optionToneLook } from "../views/baseModel";
 import { MediaAnnotationOverlay } from "./MediaAnnotationOverlay";
 import { useResolvedNoteMediaSrc } from "./resolveMediaSrc";
@@ -280,8 +281,9 @@ export function VisualReviewLightbox(props: {
   const isOpen = computed(() => props.rowIndex !== undefined && props.rows.length > 0);
   useModalOverlay(isOpen);
 
+  const vp = useViewport();
   const mode = signal<"side" | "slider">("side");
-  const dims = computed(() => dialogDimensions("xl", "fixed", windowSize()));
+  const dims = computed(() => dialogDimensions("xl", "fixed", vp()));
 
   const safeIndex = computed(() => {
     const idx = props.rowIndex;

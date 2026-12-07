@@ -1,4 +1,4 @@
-import { computed, Text, View, windowSize } from "nsh";
+import { computed, Text, View } from "nsh";
 
 import { t } from "@vibevalley/i18n";
 
@@ -8,6 +8,7 @@ import { Kbd } from "../../../design/layout";
 import { motionClass } from "../../../design/motion";
 import { Popover } from "../../../design/Popover";
 import { Segmented } from "../../../design/Segmented";
+import { useViewport } from "../../../infra/base/viewport";
 import {
   type BoardDensity,
   type BoardLook,
@@ -34,6 +35,7 @@ const boardKeys = [
 
 /** Unified Notion/Linear-style Display panel controlling grouping, hierarchy, ordering, density, and visible card/row properties. */
 export function DisplayMenu(props: { look: BoardLook; onChange: (l: BoardLook) => void }) {
+  const vp = useViewport();
   const changed = computed(() => isLookCustomized(props.look));
   const currentGroupBy = () => props.look.groupBy ?? "none";
   const currentHierarchy = () => props.look.hierarchy ?? "all";
@@ -57,7 +59,7 @@ export function DisplayMenu(props: { look: BoardLook; onChange: (l: BoardLook) =
       align="end"
       offset={6}
       popupClass="w-96 rounded-lg border border-line bg-elevated p-3 shadow-float"
-      popupStyle={{ maxWidth: Math.max(240, windowSize().width - 24) }}
+      popupStyle={{ maxWidth: Math.max(240, vp().width - 24) }}
       trigger={
         <View
           testID="display"

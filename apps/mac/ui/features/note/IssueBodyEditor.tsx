@@ -10,6 +10,7 @@ import { Markdown } from "../../design/Markdown";
 import { SkeletonLines } from "../../design/Skeleton";
 import { verb } from "../../design/verbs";
 import { createAction } from "../../infra/action";
+import { encodeJsonFile } from "../../infra/base/json";
 import { useBoardSlice } from "../../infra/frame";
 import { followNote } from "../../infra/gateway";
 import { ready, resourceTag, useAgents, useEndpointMutation, useQuery, useQueryClient } from "../../infra/query";
@@ -90,7 +91,7 @@ function MaterializedIssueBody(props: {
   });
 
   const saveDoc = async (doc: { readonly version: number; readonly blocks: readonly DocBlock[] }) => {
-    const payload = `${JSON.stringify(doc, null, 2)}\n`;
+    const payload = encodeJsonFile(doc);
     await writeDocMut.mutate({
       id: props.noteId,
       files: [{ path: "structure/doc.json", content: payload, mime: "application/json" }],

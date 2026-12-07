@@ -26,7 +26,7 @@ import { mix, tone } from "../../../design/tone";
 import { api, background, reasonOf } from "../../../infra/api";
 import { playAudio } from "../../../infra/attachmentFile";
 import { durationText } from "../../../infra/base/format";
-import { asJsonObject, jsonArr, jsonNum, jsonStr, parseJsonObject, type JsonObject } from "../../../infra/base/json";
+import { asJsonObject, encodeJsonFile, jsonArr, jsonNum, jsonStr, parseJsonObject, type JsonObject } from "../../../infra/base/json";
 import { isOneOf } from "../../../infra/base/oneOf";
 import { useInterval } from "../../../infra/base/timer";
 import { reportIgnored } from "../../../infra/uiLogger";
@@ -652,7 +652,7 @@ export function MediaView(props: MediaViewProps) {
       const recId = jsonStr(obj, "id") ?? `m-${idx + 1}`;
       return recId === itemId ? { ...obj, annotations: nextAnnotations } : entry;
     });
-    const content = `${JSON.stringify({ ...parsedDoc, items: updatedItems }, null, 2)}\n`;
+    const content = encodeJsonFile({ ...parsedDoc, items: updatedItems });
     void api.note.file
       .write({
         id: props.note.id,

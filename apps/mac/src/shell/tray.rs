@@ -10,7 +10,6 @@ use vibevalley_core::i18n::t;
 use vibevalley_env::home::{ReleaseChannel, current_channel};
 pub use vibevalley_protocol::HostTrayPayload as Summary;
 use vibevalley_protocol::{AgentRole, BoardSlice, CallState, CollabSlice, InboxItem, InboxSlice, PhaseView, SessionsSlice};
-use vibevalley_server::ServerExt as _;
 
 use crate::platform::tray_ffi::{NativeTray, TrayEvent};
 
@@ -194,10 +193,10 @@ pub fn start_feed(cx: &mut App) {
         if let Some(ready) = server.ready() {
             ready.await;
         }
-        let mut board_rx = server.subscribe_typed::<BoardSlice>();
-        let mut sessions_rx = server.subscribe_typed::<SessionsSlice>();
-        let mut collab_rx = server.subscribe_typed::<CollabSlice>();
-        let mut inbox_rx = server.subscribe_typed::<InboxSlice>();
+        let mut board_rx = crate::hosted::watch_typed_slice::<BoardSlice>(&*server);
+        let mut sessions_rx = crate::hosted::watch_typed_slice::<SessionsSlice>(&*server);
+        let mut collab_rx = crate::hosted::watch_typed_slice::<CollabSlice>(&*server);
+        let mut inbox_rx = crate::hosted::watch_typed_slice::<InboxSlice>(&*server);
         if let Some(board) = board_rx.as_mut().map(|r| r.borrow_and_update().clone()) {
             vibevalley_rich::issue_chip::set_directory(&board.issues);
         }

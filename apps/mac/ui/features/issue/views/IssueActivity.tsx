@@ -28,7 +28,7 @@ import { createAct } from "../../../infra/act";
 import { api, newSendKey, reasonOf } from "../../../infra/api";
 import { useNow } from "../../../infra/base/dom";
 import { momentText, shortMomentText, tookText } from "../../../infra/base/format";
-import { defineEndpointQuery, mutateEndpoint, ready, retryRead, useEndpointMutation, useQuery, useQueryClient } from "../../../infra/query";
+import { mutateEndpoint, ready, useEndpointMutation, useQuery, useQueryClient, issueCommentsQuery } from "../../../infra/query";
 import { fixHrefOf } from "../../../infra/readiness";
 import { plainText } from "../../../infra/rich";
 import { RunSteps, runsHref } from "../../agent";
@@ -40,8 +40,7 @@ import { useIssueRuns, useIssueTimeline, useNameOf } from "../model/history";
 import { AgentFaceOf } from "./Marks";
 import { IssueChromeContext } from "./Sheet";
 
-const commentsEndpoint = defineEndpointQuery("issue.comment.list", retryRead);
-const commentsQuery = (id: string) => commentsEndpoint({ id });
+const commentsQuery = (id: string) => issueCommentsQuery({ id });
 
 const MILESTONE_ICON: Record<Milestone["kind"], IconName> = {
   opened: "add",

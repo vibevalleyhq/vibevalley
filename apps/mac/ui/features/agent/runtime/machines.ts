@@ -2,11 +2,9 @@ import type { MachineInfo, MachinePlatform, MachineRuntimeSummary, MachineStatus
 
 import { sortRuntimes } from "../../../infra/agents";
 import { useSessionsSlice } from "../../../infra/frame";
-import { endpointQuery, ready, useQuery } from "../../../infra/query";
+import { ready, useQuery, machinesListQuery } from "../../../infra/query";
 
 type SliceMachine = SessionsSlice["machines"][number];
-
-const machinesQuery = endpointQuery("machine.list");
 
 export interface DisplayMachine {
   readonly id: string;
@@ -253,6 +251,6 @@ export function resolveRuntimeSelection(groups: readonly MachineRuntimeGroup[], 
 
 export function useMergedMachines(): () => DisplayMachine[] {
   const sessions = useSessionsSlice();
-  const listed = useQuery(machinesQuery);
+  const listed = useQuery(machinesListQuery);
   return () => mergeMachines(sessions()?.machines, ready(listed, []));
 }

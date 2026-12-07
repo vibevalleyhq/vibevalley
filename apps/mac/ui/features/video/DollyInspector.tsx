@@ -7,6 +7,7 @@ import type { HostVideoProjectFile } from "@vibevalley/protocol";
 import { Button } from "../../design/Button";
 import { TextInput } from "../../design/Field";
 import { Icon } from "../../design/Icon";
+import { encodeCompactJson } from "../../infra/base/json";
 import { type DollyActivityLog, type DollyActivityLook, type DollyOutlineNode, findOutlineNode, flattenOutline } from "./dollyClient";
 import { editorLanguageFor, isEditableSceneFile } from "./model";
 
@@ -37,7 +38,7 @@ function formatPropValue(value: unknown): string {
     return String(value);
   }
   try {
-    return JSON.stringify(value);
+    return encodeCompactJson(value);
   } catch {
     return "[object]";
   }

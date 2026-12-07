@@ -13,7 +13,7 @@ import { matches } from "../infra/base/search";
 import { act } from "../infra/bridge";
 import { currentHost } from "../infra/host";
 import { readHostParams } from "../infra/hostParams";
-import { defineEndpointQuery, ready, useAgents, useQuery, useRuntimes, useSettings } from "../infra/query";
+import { ready, useAgents, useQuery, useRuntimes, useSettings, hostAssetsDirQuery } from "../infra/query";
 import { fixOf } from "../infra/readiness";
 import { coreBridge, richNative } from "../infra/rich";
 import { useRouter } from "../infra/router";
@@ -25,12 +25,10 @@ import { isVdpEnabled, useVdpNode } from "../infra/vdpProbe";
 setDefaultActReporter((reason) => toast(reason, "bad"));
 registerDesignCoreBridge(coreBridge);
 
-const assetsDirQuery = defineEndpointQuery("host.assetsDir", { staleTime: Infinity, retry: 0 });
-
 function useHostAssetsDir(): () => string | undefined {
   const paramDir = readHostParams().assetsDir;
   if (paramDir) return () => paramDir;
-  const query = useQuery(assetsDirQuery);
+  const query = useQuery(hostAssetsDirQuery);
   return () => ready(query, undefined)?.path;
 }
 

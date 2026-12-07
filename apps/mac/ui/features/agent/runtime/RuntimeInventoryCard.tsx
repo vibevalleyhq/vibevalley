@@ -16,7 +16,7 @@ import { Bubble } from "../../../design/Tip";
 import { toast } from "../../../design/toasts";
 import { createAct } from "../../../infra/act";
 import { api, reasonOf } from "../../../infra/api";
-import { endpointQuery, useQuery, useQueryClient } from "../../../infra/query";
+import { useQuery, useQueryClient, runtimeMcpServerListQuery } from "../../../infra/query";
 import { untrack } from "../../../infra/solid";
 
 export function mcpHostOf(runtimeId: string): McpHostId | undefined {
@@ -25,8 +25,7 @@ export function mcpHostOf(runtimeId: string): McpHostId | undefined {
   return undefined;
 }
 
-const mcpServerListEndpoint = endpointQuery("runtime.mcpServer.list");
-const mcpServerListQuery = (host: McpHostId) => mcpServerListEndpoint({ host });
+const mcpServerListQuery = (host: McpHostId) => runtimeMcpServerListQuery({ host });
 
 function mcpEntryTarget(entry: McpServerEntry): string {
   if (entry.transport === "stdio") {

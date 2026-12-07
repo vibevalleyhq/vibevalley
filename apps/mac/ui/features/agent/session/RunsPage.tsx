@@ -86,15 +86,18 @@ export function RunsPage(props: { approvals?: RunApprovals }) {
   const runtimeFilter = () => parsed().runtime;
   const sessionParam = () => parsed().session;
 
-  const allEntries = createMemo(() =>
-    buildRunEntries({
+  let cachedEntries: readonly RunEntry[] = [];
+  const allEntries = createMemo(() => {
+    if (!pageActive()) return cachedEntries;
+    cachedEntries = buildRunEntries({
       orchestrators: orchestrators(),
       sessions: ready(sessions, []),
       liveSessions: sessionsSlice()?.sessions ?? [],
       issues: board()?.issues ?? [],
       orchestratorReady: orchestratorReady(),
-    }),
-  );
+    });
+    return cachedEntries;
+  });
 
   const activeCount = createMemo(() => allEntries().filter((e) => e.active).length);
 

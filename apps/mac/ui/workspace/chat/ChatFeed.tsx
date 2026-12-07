@@ -10,6 +10,7 @@ import { toast } from "../../design/toasts";
 import { mix } from "../../design/tone";
 import { api, reasonOf } from "../../infra/api";
 import { variant } from "../../infra/base/dom";
+import { useInterval } from "../../infra/base/timer";
 import { act } from "../../infra/bridge";
 import { defaultOf } from "../../infra/channelMeta";
 import { useCollabSlice } from "../../infra/frame";
@@ -170,18 +171,16 @@ function RetryNoticeRow(props: { readonly step: SessionEvent }) {
   };
   const remainingSeconds = signal<number | undefined>(untracked(() => computeRemaining(totalSeconds(), props.step.time)));
   effect(() => {
-    const total = totalSeconds();
-    const startTime = props.step.time;
-    const initial = computeRemaining(total, startTime);
+    const initial = computeRemaining(totalSeconds(), props.step.time);
     remainingSeconds.set(initial);
-    if (initial === undefined || initial <= 0) return;
-    const timer = setInterval(() => {
-      const next = computeRemaining(total, startTime);
-      remainingSeconds.set(next);
-      if (next === undefined || next <= 0) clearInterval(timer);
-    }, 1_000);
-    return () => clearInterval(timer);
   });
+  useInterval(
+    () => {
+      remainingSeconds.set(computeRemaining(totalSeconds(), props.step.time));
+    },
+    1_000,
+    () => (remainingSeconds() ?? 0) > 0,
+  );
   return (
     <View testID={`chat-retry-${props.step.seq}`} class="flex-row items-center gap-2 rounded-md bg-warn-soft px-3 py-1.5">
       <Icon name="retry" size={12} tone="warn-ink" />

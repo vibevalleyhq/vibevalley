@@ -32,6 +32,7 @@ import { toast } from "../../design/toasts";
 import { verb } from "../../design/verbs";
 import { newSendKey, reasonOf } from "../../infra/api";
 import { Keyed } from "../../infra/base/dom";
+import { encodeJsonFile, parseJsonSafe } from "../../infra/base/json";
 import { useBoardSlice } from "../../infra/frame";
 import { followNote } from "../../infra/gateway";
 import { currentHost } from "../../infra/host";
@@ -302,22 +303,20 @@ function NoteDetailView(props: { note: Note; versionParam: number | undefined; n
     if (!snap || props.note.noteType !== "doc") return undefined;
     const docFile = snap.files.find((f) => f.path === "structure/doc.json");
     if (!docFile) return undefined;
-    try {
-      const parsed: unknown = JSON.parse(docFile.content);
-      if (typeof parsed !== "object" || parsed === null || !("blocks" in parsed)) return undefined;
-      const checked = z.array(DocBlockSchema).safeParse(parsed.blocks);
-      if (!checked.success) return undefined;
-      return {
-        noteId: props.note.id,
-        title: props.note.title,
-        blocks: checked.data,
-        wordCount: 0,
-        slideCount: 0,
-        extractedLinks: [],
-      };
-    } catch {
-      return undefined;
-    }
+    const res = parseJsonSafe(docFile.content);
+    if (!res.ok) return undefined;
+    const parsed = res.value;
+    if (typeof parsed !== "object" || parsed === null || !("blocks" in parsed)) return undefined;
+    const checked = z.array(DocBlockSchema).safeParse(parsed.blocks);
+    if (!checked.success) return undefined;
+    return {
+      noteId: props.note.id,
+      title: props.note.title,
+      blocks: checked.data,
+      wordCount: 0,
+      slideCount: 0,
+      extractedLinks: [],
+    };
   });
   const startHeaderRename = () => {
     if (readOnlyMode() || busy()) return;
@@ -388,7 +387,7 @@ function NoteDetailView(props: { note: Note; versionParam: number | undefined; n
   });
 
   const saveDoc = async (doc: { readonly version: number; readonly blocks: readonly DocBlock[] }) => {
-    const payload = `${JSON.stringify(doc, null, 2)}\n`;
+    const payload = encodeJsonFile(doc);
     await writeDocMut.mutate({
       id: props.note.id,
       files: [{ path: "structure/doc.json", content: payload, mime: "application/json" }],

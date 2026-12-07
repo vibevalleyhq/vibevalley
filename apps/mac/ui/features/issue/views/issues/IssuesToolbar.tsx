@@ -1,4 +1,4 @@
-import { Text, View, windowSize } from "nsh";
+import { Text, View } from "nsh";
 
 import { t } from "@vibevalley/i18n";
 import { IssueScopeValues, IssueStatusValues } from "@vibevalley/protocol";
@@ -13,6 +13,7 @@ import { Popover } from "../../../../design/Popover";
 import { Segmented } from "../../../../design/Segmented";
 import { CountPill } from "../../../../design/Tag";
 import { Bubble } from "../../../../design/Tip";
+import { useMinWidth, useWidthBelow } from "../../../../infra/base/viewport";
 import { useBoardSlice } from "../../../../infra/frame";
 import { createMemo } from "../../../../infra/solid";
 import { type BoardCard, type BoardFilter, cardAgent, cardRepo, filterAny, noFilter } from "../../model/cards";
@@ -63,8 +64,8 @@ export function IssuesToolbar(props: {
     })),
   );
   const isFiltered = createMemo(() => filterAny(props.filter));
-  const narrowToolbar = createMemo(() => windowSize().width < 768);
-  const wideScope = createMemo(() => windowSize().width >= 1240);
+  const narrowToolbar = useWidthBelow(768);
+  const wideScope = useMinWidth(1240);
   const facetFilterCount = createMemo(
     () =>
       Number(props.filter.repo !== "") +

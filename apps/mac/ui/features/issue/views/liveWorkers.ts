@@ -2,8 +2,7 @@ import { computed } from "nsh";
 
 import type { HostRailFrame, Issue, SessionView } from "@vibevalley/protocol";
 
-import { frame } from "../../../infra/bridge";
-import { useSessionsSlice } from "../../../infra/frame";
+import { useRailFrame, useSessionsSlice } from "../../../infra/frame";
 
 export interface LiveIssueWorker {
   readonly key: string;
@@ -187,6 +186,6 @@ function liveIssueWorkersFor(
 
 export function useLiveIssueWorkers(issue: () => Pick<Issue, "id" | "number">): () => readonly LiveIssueWorker[] {
   const sessions = useSessionsSlice();
-  const rail = frame("rail");
+  const rail = useRailFrame();
   return computed(() => liveIssueWorkersFor(issue(), sessions()?.sessions ?? [], rail() ?? undefined));
 }

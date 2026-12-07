@@ -332,13 +332,30 @@ impl RemoteSlice {
                     if !feed.has_watchers() {
                         return SseStep::Stop;
                     }
-                    // The pages trust the bridge, so another Mac's frame is decoded by its slice type before it is published.
-                    match serde_json::from_str::<Value>(&msg.data)
-                        .map_err(|e| e.to_string())
-                        .and_then(|val| vibevalley_protocol::relay::check_slice(kind, &val).map(|()| val))
-                    {
-                        Ok(val) => {
-                            let seq = parse_sse_seq(&msg, val.get("seq").and_then(Value::as_i64).unwrap_or(0));
+                    // Single-pass direct typed validation without building an intermediate `serde_json::Value`.
+                    let validated_seq: Result<i64, String> = match kind {
+                        SliceKind::Board => serde_json::from_str::<vibevalley_protocol::BoardSlice>(&msg.data)
+                            .map(|s| s.seq)
+                            .map_err(|e| format!("board: {e}")),
+                        SliceKind::Sessions => serde_json::from_str::<vibevalley_protocol::SessionsSlice>(&msg.data)
+                            .map(|s| s.seq)
+                            .map_err(|e| format!("sessions: {e}")),
+                        SliceKind::Collab => serde_json::from_str::<vibevalley_protocol::CollabSlice>(&msg.data)
+                            .map(|s| s.seq)
+                            .map_err(|e| format!("collab: {e}")),
+                        SliceKind::Inbox => serde_json::from_str::<vibevalley_protocol::InboxSlice>(&msg.data)
+                            .map(|s| s.seq)
+                            .map_err(|e| format!("inbox: {e}")),
+                        SliceKind::Ops => serde_json::from_str::<vibevalley_protocol::OpsSlice>(&msg.data)
+                            .map(|s| s.seq)
+                            .map_err(|e| format!("ops: {e}")),
+                        SliceKind::Farm => serde_json::from_str::<vibevalley_protocol::FarmFrame>(&msg.data)
+                            .map(|s| s.seq)
+                            .map_err(|e| format!("farm: {e}")),
+                    };
+                    match validated_seq {
+                        Ok(body_seq) => {
+                            let seq = parse_sse_seq(&msg, body_seq);
                             feed.publish(seq, msg.data);
                             if feed.has_watchers() { SseStep::ContinueWithSeq(seq) } else { SseStep::Stop }
                         }

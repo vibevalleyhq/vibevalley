@@ -1,5 +1,5 @@
 import "../infra/polyfill";
-import { computed, ErrorBoundary, host, keymap, Scroll, signal, Text, untracked, View, type JSX } from "nsh";
+import { computed, ErrorBoundary, keymap, Scroll, signal, Text, untracked, View, type JSX } from "nsh";
 
 import { setLocale, t } from "@vibevalley/i18n";
 import type { Changes, DailyTask, FarmShopView, Issue, IssueAct, RepoTemplates, ShopItem } from "@vibevalley/protocol";
@@ -12,14 +12,15 @@ import { Bubble } from "../design/Tip";
 import { createAct } from "../infra/act";
 import { useManagedWorkAgents } from "../infra/agents";
 import { api, newSendKey, reasonOf } from "../infra/api";
+import { act } from "../infra/bridge";
 import { useBoardSlice, useCollabSlice, useFarmSlice, useIssue, useSession } from "../infra/frame";
 import { readFarmFormParams, readHostLocale } from "../infra/hostParams";
 import { actionOf, approveShownChanges, createWriteKey, perform, useIssueChanges, writeIssue } from "../infra/issueActions";
 import { ready, useRepos } from "../infra/query";
 import { Root } from "../infra/Root";
 
-const close = () => host.post("action", { type: "dismiss_farm_form" });
-const route = (path: string) => host.post("action", { type: "global_route", path });
+const close = () => act({ type: "dismiss_farm_form" });
+const route = (path: string) => act({ type: "global_route", path });
 
 function Words(props: { children: JSX.Element; size?: 16 | 18; tone?: "ink" | "muted" | "onAccent" | "error" }) {
   return (

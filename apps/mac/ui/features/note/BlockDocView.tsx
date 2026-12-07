@@ -23,7 +23,9 @@ import { Lightbox, type Picture } from "../../design/Lightbox";
 import { motionClass, motionOff } from "../../design/motion";
 import { SkeletonLines } from "../../design/Skeleton";
 import { api, reasonOf } from "../../infra/api";
+import { encodeCompactJson } from "../../infra/base/json";
 import { useTimeout } from "../../infra/base/timer";
+import { deepEqual } from "../../infra/query/cache";
 import { docListOrdinals } from "../../infra/rich";
 import { reportIgnored } from "../../infra/uiLogger";
 import { isVdpEnabled, useVdpNode } from "../../infra/vdpProbe";
@@ -86,6 +88,8 @@ import { BlockDocPresenceOverlay } from "./doc/BlockDocPresenceOverlay";
 
 const SAVE_DEBOUNCE_MS = 350;
 
+const EMPTY_BLOCK_LAYOUTS: ReadonlyMap<string, BlockBoxLayout> = new Map();
+
 export function BlockDocView(props: BlockDocViewProps) {
   const blocks = signal<readonly DocBlock[]>(untracked(() => props.docView?.blocks ?? []));
   const titleDraft = signal(untracked(() => props.note.title));
@@ -95,9 +99,9 @@ export function BlockDocView(props: BlockDocViewProps) {
   const selectedBlockIds = signal<ReadonlySet<string>>(new Set());
   const selectionAnchorId = signal<string | undefined>(undefined);
   const enteringStartIds = signal<ReadonlySet<string>>(new Set());
-  const blockLayouts = signal<ReadonlyMap<string, BlockBoxLayout>>(new Map());
-  const nestedBlockLayouts = signal<ReadonlyMap<string, BlockBoxLayout>>(new Map());
-  const columnLayouts = signal<ReadonlyMap<string, BlockBoxLayout>>(new Map());
+  const blockLayouts = signal<ReadonlyMap<string, BlockBoxLayout>>(EMPTY_BLOCK_LAYOUTS);
+  const nestedBlockLayouts = signal<ReadonlyMap<string, BlockBoxLayout>>(EMPTY_BLOCK_LAYOUTS);
+  const columnLayouts = signal<ReadonlyMap<string, BlockBoxLayout>>(EMPTY_BLOCK_LAYOUTS);
   let blocksListRef: ViewRef | undefined;
   const embedded = () => props.embedded === true;
   const isReadOnly = () => props.readOnly === true;
@@ -254,9 +258,9 @@ export function BlockDocView(props: BlockDocViewProps) {
       selectionAnchorId.set(undefined);
       pointer.reset();
       enteringStartIds.set(new Set());
-      blockLayouts.set(new Map());
-      nestedBlockLayouts.set(new Map());
-      columnLayouts.set(new Map());
+      blockLayouts.set(EMPTY_BLOCK_LAYOUTS);
+      nestedBlockLayouts.set(EMPTY_BLOCK_LAYOUTS);
+      columnLayouts.set(EMPTY_BLOCK_LAYOUTS);
       titleDraft.set(incomingTitle);
       blocks.set(incomingBlocks ?? []);
       dirty.set(false);
@@ -280,7 +284,7 @@ export function BlockDocView(props: BlockDocViewProps) {
       const sameContent =
         syncedDocRef !== undefined && incomingSeq === syncedSeq && prevBlocks.length === incomingBlocks.length
           ? true
-          : prevBlocks.length === incomingBlocks.length && JSON.stringify(prevBlocks) === JSON.stringify(incomingBlocks);
+          : prevBlocks.length === incomingBlocks.length && deepEqual(prevBlocks, incomingBlocks);
       const hadPrevDoc = syncedDocRef !== undefined;
       const incomingIds = collectBlockIds(incomingBlocks);
       const addedIds = hadPrevDoc && !sameContent ? [...incomingIds].filter((id) => !knownBlockIds.has(id)) : [];
@@ -600,7 +604,7 @@ export function BlockDocView(props: BlockDocViewProps) {
   useVdpNode({
     testId: "doc-editor-probe",
     role: "status",
-    text: () => JSON.stringify(probeSnapshot),
+    text: () => encodeCompactJson(probeSnapshot),
   });
   const lightboxMediaRawSrc = computed(() => {
     const mediaId = lightboxMediaBlockId();

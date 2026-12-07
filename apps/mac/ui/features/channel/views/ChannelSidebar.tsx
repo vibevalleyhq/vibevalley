@@ -1,4 +1,4 @@
-import { Clipboard, computed, keymap, Scroll, signal, Text, View, windowSize } from "nsh";
+import { Clipboard, computed, keymap, Scroll, signal, Text, View } from "nsh";
 import { MenuItem } from "nsh/base";
 
 import { t } from "@vibevalley/i18n";
@@ -20,6 +20,7 @@ import { useAgent, useOrchestrators } from "../../../infra/agents";
 import { api } from "../../../infra/api";
 import { useNow } from "../../../infra/base/dom";
 import { channelTime } from "../../../infra/base/format";
+import { useViewport } from "../../../infra/base/viewport";
 import { orchestratorMood, type OrchestratorMood, useCollabSlice, useSessionsSlice } from "../../../infra/frame";
 import { ready, settingsQuery, useAgents, useQuery, useRuntimes } from "../../../infra/query";
 import { fixOf } from "../../../infra/readiness";
@@ -171,6 +172,7 @@ export function Sidebar(props: { channel: Channel | undefined; thread: Channel |
     const readiness = ready(settings, undefined)?.readiness.orchestrator;
     return readiness?.ready === false ? fixOf(readiness.missing) : undefined;
   });
+  const vp = useViewport();
   const go = (c: Channel) => {
     router.navigate(chatPath(c));
     props.onPick();
@@ -204,7 +206,7 @@ export function Sidebar(props: { channel: Channel | undefined; thread: Channel |
           align="end"
           offset={4}
           popupClass="w-56 flex-col overflow-hidden rounded-lg border border-line bg-elevated p-1 shadow-float"
-          popupStyle={{ maxHeight: Math.min(352, Math.max(180, Math.round(windowSize().height * 0.7))) }}
+          popupStyle={{ maxHeight: Math.min(352, Math.max(180, Math.round(vp().height * 0.7))) }}
           trigger={
             <View
               testID="chat-new"

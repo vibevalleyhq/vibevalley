@@ -1,5 +1,7 @@
 import type { DocBlock, DocMutationOp, Suggestion } from "@vibevalley/protocol";
 
+import { parseJsonSafe } from "../../../../infra/base/json";
+import { same } from "../../../../infra/base/same";
 import { walkBlocks } from "../../../../infra/docBlocks";
 import { type BlockFocusTarget, deleteBlockById, findAndRemoveBlock, insertBlockAfter, replaceBlockById } from "./blockTree";
 import { extractBlockText } from "./slashCommands";
@@ -17,15 +19,13 @@ function isDocBlockCandidate(v: unknown): v is DocBlock {
 }
 
 function parseDocBlocksFromSuggestionJson(raw: string): readonly DocBlock[] | undefined {
-  try {
-    const parsed: unknown = JSON.parse(raw);
-    if (typeof parsed !== "object" || parsed === null || !("blocks" in parsed) || !Array.isArray(parsed.blocks)) {
-      return undefined;
-    }
-    return parsed.blocks.filter(isDocBlockCandidate);
-  } catch {
+  const res = parseJsonSafe(raw);
+  if (!res.ok) return undefined;
+  const parsed = res.value;
+  if (typeof parsed !== "object" || parsed === null || !("blocks" in parsed) || !Array.isArray(parsed.blocks)) {
     return undefined;
   }
+  return parsed.blocks.filter(isDocBlockCandidate);
 }
 
 export function extractBlockSuggestions(blocks: readonly DocBlock[], suggestions: readonly Suggestion[]): readonly BlockSuggestionDiff[] {
@@ -53,7 +53,7 @@ export function extractBlockSuggestions(blocks: readonly DocBlock[], suggestions
       if (parsedBlocks !== undefined) {
         const matched = parsedBlocks.find((pb) => {
           const orig = byId.get(pb.id);
-          return orig !== undefined && JSON.stringify(orig) !== JSON.stringify(pb);
+          return orig !== undefined && !same(orig, pb);
         });
         if (matched !== undefined) {
           const orig = byId.get(matched.id)!;
@@ -130,8 +130,10 @@ function primaryTextOfBlock(block: DocBlock): string | undefined {
   }
 }
 
-function stripNestedChildrenForCompare(block: DocBlock): string {
-  return JSON.stringify({ ...block, children: undefined });
+function sameBlockOwnFields(a: DocBlock, b: DocBlock): boolean {
+  if (a === b) return true;
+  if (a.type !== b.type || a.id !== b.id) return false;
+  return same({ ...a, children: undefined }, { ...b, children: undefined });
 }
 
 function computeUnicodeTextDiff(blockId: string, prevText: string, nextText: string): Extract<DocMutationOp, { op: "textDiff" }> | undefined {
@@ -218,14 +220,14 @@ export function computeDocMutationOps(prevBlocks: readonly DocBlock[], nextBlock
       });
     }
 
-    if (stripNestedChildrenForCompare(prevLoc.block) !== stripNestedChildrenForCompare(nextLoc.block)) {
+    if (!sameBlockOwnFields(prevLoc.block, nextLoc.block)) {
       const prevPrimary = primaryTextOfBlock(prevLoc.block);
       const nextPrimary = primaryTextOfBlock(nextLoc.block);
       if (
         prevLoc.block.type === nextLoc.block.type &&
         prevPrimary !== undefined &&
         nextPrimary !== undefined &&
-        stripNestedChildrenForCompare(withPrimaryText(prevLoc.block, "")) === stripNestedChildrenForCompare(withPrimaryText(nextLoc.block, ""))
+        sameBlockOwnFields(withPrimaryText(prevLoc.block, ""), withPrimaryText(nextLoc.block, ""))
       ) {
         const diff = computeUnicodeTextDiff(nextId, prevPrimary, nextPrimary);
         if (diff) ops.push(diff);

@@ -701,29 +701,43 @@ impl Shell {
     }
 
     pub fn jump_to_devtools_source(&mut self, raw_path: &str, line: Option<u32>, window: &mut Window, cx: &mut Context<Self>) {
-        let trimmed = raw_path.trim();
+        let trimmed = raw_path.trim().to_string();
         if trimmed.is_empty() {
             return;
         }
-        let candidate = std::path::PathBuf::from(trimmed);
-        let resolved = if candidate.is_absolute() {
-            candidate
-        } else {
-            let from_active = self.workspace.ws.active().map(|p| p.root().join(trimmed)).filter(|p| p.exists());
-            let from_any = self.workspace.ws.projects().iter().find_map(|p| {
-                let c = p.root().join(trimmed);
-                c.exists().then_some(c)
-            });
-            let from_repo = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-                .parent()
-                .and_then(|p| p.parent())
-                .map(|root| root.join(trimmed))
-                .filter(|p| p.exists());
-            from_active.or(from_any).or(from_repo).unwrap_or(candidate)
-        };
-        if resolved.exists() {
-            self.open_file_adjacent(resolved, line, window, cx);
-        }
+        let active_root = self.workspace.ws.active().map(|p| p.root().to_path_buf());
+        let project_roots: Vec<std::path::PathBuf> = self.workspace.ws.projects().iter().map(|p| p.root().to_path_buf()).collect();
+        let window_handle = window.window_handle();
+        cx.spawn(async move |this, cx| {
+            let resolved = cx
+                .background_executor()
+                .spawn(async move {
+                    let candidate = std::path::PathBuf::from(&trimmed);
+                    let resolved = if candidate.is_absolute() {
+                        candidate
+                    } else {
+                        let from_active = active_root.map(|r| r.join(&trimmed)).filter(|p| p.exists());
+                        let from_any = project_roots.into_iter().find_map(|r| {
+                            let c = r.join(&trimmed);
+                            c.exists().then_some(c)
+                        });
+                        let from_repo = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+                            .parent()
+                            .and_then(|p| p.parent())
+                            .map(|root| root.join(&trimmed))
+                            .filter(|p| p.exists());
+                        from_active.or(from_any).or(from_repo).unwrap_or(candidate)
+                    };
+                    resolved.exists().then_some(resolved)
+                })
+                .await;
+            if let Some(path) = resolved {
+                let _ = cx.update_window(window_handle, |_, window, cx| {
+                    let _ = this.update(cx, |s, cx| s.open_file_adjacent(path, line, window, cx));
+                });
+            }
+        })
+        .detach();
     }
 
     pub(in crate::shell) fn render_inspector_overlay(&self, window: &Window, cx: &Context<Self>) -> Option<gpui::Div> {

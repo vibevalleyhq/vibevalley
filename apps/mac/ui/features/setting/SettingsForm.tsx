@@ -28,7 +28,7 @@ import { api, reasonOf } from "../../infra/api";
 import { omitUndefined } from "../../infra/base/omit";
 import { useForm, type Submission } from "../../infra/form";
 import { currentHost } from "../../infra/host";
-import { defineEndpointQuery, ready, resourceTag, retryRead, useQuery, useQueryClient, useSettings } from "../../infra/query";
+import { ready, resourceTag, useQuery, useQueryClient, useSettings, githubGetQuery } from "../../infra/query";
 import { useRouter } from "../../infra/router";
 import { useSaveSettings } from "../../infra/settings";
 
@@ -360,7 +360,6 @@ function GitHubTokenForm(props: { status: SettingsStatus; onSaved: () => void })
 }
 
 /** GitHub PR delivery readiness: direct GitHub Token REST API, optional `gh` CLI login, or unconfigured. */
-const githubQuery = defineEndpointQuery("github.get", retryRead);
 export function GitHub() {
   const error = signal<string | undefined>(undefined);
   // A refusal shows under the status it was asked about.
@@ -368,12 +367,12 @@ export function GitHub() {
   const busy = act.busy;
   const client = useQueryClient();
   const settings = useSettings();
-  const status = useQuery(githubQuery);
+  const status = useQuery(githubGetQuery);
   const recheck = () => {
     error.set(undefined);
     return act.run(async () => {
       const next = await api.github.refresh();
-      client.setData(githubQuery(), () => ({ value: next }));
+      client.setData(githubGetQuery(), () => ({ value: next }));
     });
   };
   return (

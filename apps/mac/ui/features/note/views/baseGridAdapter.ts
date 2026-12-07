@@ -1,6 +1,7 @@
 import type { BaseCellValue, BaseColumn, BaseRow } from "@vibevalley/protocol";
 
-import { coreBridge, type VvBaseGridCell, type VvBaseGridColumn, type VvBaseGridRow } from "../../../infra/rich";
+import type { VvBaseGridCell, VvBaseGridColumn, VvBaseGridRow } from "../../../infra/rich";
+import { baseCellAsText } from "./baseModel";
 
 const DEFAULT_COLUMN_WIDTH = 160;
 const MIN_COLUMN_WIDTH = 80;
@@ -18,10 +19,9 @@ function clampGridColumnWidth(width: number | undefined): number {
   return Math.max(MIN_COLUMN_WIDTH, Math.min(MAX_COLUMN_WIDTH, width));
 }
 
-/** Formats a Base cell for native `VvBaseGrid`, delegating to Rust `VvCore.baseCellText`. */
+/** Formats a Base cell for native `VvBaseGrid` in O(1) without per-cell FFI crossings. */
 function formatBaseGridCellText(cell: BaseCellValue | undefined): string {
-  if (cell === undefined) return "";
-  return coreBridge()?.baseCellText?.(cell) ?? "";
+  return baseCellAsText(cell);
 }
 
 /** Counts contiguous leading frozen or primary columns so `VvBaseGrid` draws its freeze divider accurately. */

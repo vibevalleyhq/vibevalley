@@ -4,6 +4,7 @@ import { issueId, noteId } from "@vibevalley/protocol/schema";
 import type { ThemeTone } from "@vibevalley/ui/components";
 
 import type { IconName } from "../../../../design/icons";
+import { encodeCompactJson, encodePrettyJson } from "../../../../infra/base/json";
 import { matches } from "../../../../infra/base/search";
 
 export type BlockType = DocBlock["type"];
@@ -552,38 +553,34 @@ export function createDefaultBlock(
         posterTimeSecs: 1.2,
         height: 240,
         loopPlayback: true,
-        source: JSON.stringify(
-          {
-            version: 1,
-            width: 640,
-            height: 220,
-            duration: 3,
-            root: {
-              kind: "layout",
-              direction: "row",
-              gap: 24,
-              padding: 28,
-              align: "center",
-              justify: "center",
-              children: [
-                { id: "n1", kind: "rect", width: 140, height: 64, radius: 10, fill: "var(--vv-surface)", stroke: "var(--vv-line)", label: "Input" },
-                {
-                  id: "n2",
-                  kind: "rect",
-                  width: 150,
-                  height: 64,
-                  radius: 10,
-                  fill: "var(--vv-accent-soft)",
-                  stroke: "var(--vv-accent)",
-                  label: "Dolly 2D",
-                },
-                { id: "n3", kind: "rect", width: 140, height: 64, radius: 10, fill: "var(--vv-surface)", stroke: "var(--vv-ok)", label: "SVG Frame" },
-              ],
-            },
+        source: encodePrettyJson({
+          version: 1,
+          width: 640,
+          height: 220,
+          duration: 3,
+          root: {
+            kind: "layout",
+            direction: "row",
+            gap: 24,
+            padding: 28,
+            align: "center",
+            justify: "center",
+            children: [
+              { id: "n1", kind: "rect", width: 140, height: 64, radius: 10, fill: "var(--vv-surface)", stroke: "var(--vv-line)", label: "Input" },
+              {
+                id: "n2",
+                kind: "rect",
+                width: 150,
+                height: 64,
+                radius: 10,
+                fill: "var(--vv-accent-soft)",
+                stroke: "var(--vv-accent)",
+                label: "Dolly 2D",
+              },
+              { id: "n3", kind: "rect", width: 140, height: 64, radius: 10, fill: "var(--vv-surface)", stroke: "var(--vv-ok)", label: "SVG Frame" },
+            ],
           },
-          null,
-          2,
-        ),
+        }),
       };
     case "widget":
       return {
@@ -869,7 +866,7 @@ export function turnBlockInto(block: DocBlock, targetType: BlockType, opts?: { r
 
 export function buildChartSpecJson(block: Extract<DocBlock, { type: "chart" }>, width = 640): string {
   const kind = block.kind;
-  return JSON.stringify({
+  return encodeCompactJson({
     type: kind,
     width,
     height: 240,

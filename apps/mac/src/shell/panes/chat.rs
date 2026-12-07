@@ -120,7 +120,7 @@ impl Shell {
                 self.workspace.chat_statuses.remove(&(pid, tab_id));
             }
             if sid_changed {
-                self.reconcile_chat_statuses_from_feed(cx);
+                self.reconcile_chat_statuses_quiet(cx);
             }
             if layout_dirty {
                 self.schedule_save(cx);
@@ -134,11 +134,19 @@ impl Shell {
     /// open workspace chat tab directly from the single `StateFeed` (`SessionsSlice` + `InboxSlice`),
     /// eliminating per-tab `session.watch` background pumps.
     pub(in crate::shell) fn reconcile_chat_statuses_from_feed(&mut self, cx: &mut Context<Self>) {
+        if self.reconcile_chat_statuses_quiet(cx) {
+            self.push_sidebar_topics(SidebarTopics::RAIL, cx);
+            cx.notify();
+        }
+    }
+
+    /// Reconciles chat tab statuses without pushing sidebar frames or notifying; returns whether any status changed.
+    pub(in crate::shell) fn reconcile_chat_statuses_quiet(&mut self, cx: &mut Context<Self>) -> bool {
         use std::collections::{HashMap, HashSet};
         use vibevalley_protocol::{InboxFrom, InboxTarget, PhaseView};
 
         let Some(sessions_slice) = self.workspace.latest_sessions.as_ref() else {
-            return;
+            return false;
         };
         let by_id: HashMap<&str, &vibevalley_protocol::SessionView> = sessions_slice.sessions.iter().map(|s| (s.id.as_str(), s)).collect();
         let attention_ids: HashSet<&str> = self
@@ -229,9 +237,6 @@ impl Shell {
         if layout_dirty {
             self.schedule_save(cx);
         }
-        if changed {
-            self.push_sidebar_topics(SidebarTopics::RAIL, cx);
-            cx.notify();
-        }
+        changed
     }
 }

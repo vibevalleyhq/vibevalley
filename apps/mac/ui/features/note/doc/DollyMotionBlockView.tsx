@@ -1,4 +1,4 @@
-import { cleanup, colorScheme, computed, effect, ErrorBoundary, signal, Text, untracked, View } from "nsh";
+import { colorScheme, computed, effect, ErrorBoundary, signal, Text, untracked, View } from "nsh";
 import { Editor } from "nsh/base";
 
 import { t } from "@vibevalley/i18n";
@@ -8,6 +8,7 @@ import { Button } from "../../../design/Button";
 import { TextInput } from "../../../design/Field";
 import { Toggle } from "../../../design/layout";
 import { Slider } from "../../../design/Slider";
+import { useInterval } from "../../../infra/base/timer";
 import { inspectDolly, nativeMotionStageComponent } from "../../../infra/rich";
 import { DOLLY_TEMPLATES } from "../dolly/templates";
 import { BlockFrame } from "./BlockFrame";
@@ -73,10 +74,12 @@ function DollyMotionBlockBody(props: DollyMotionBlockViewProps) {
     return fromRust !== undefined && Number.isFinite(fromRust) && fromRust > 0 ? fromRust : 3;
   });
 
+  let lastMs = Date.now();
   effect(() => {
-    if (!playing()) return;
-    let lastMs = Date.now();
-    const timer = setInterval(() => {
+    if (playing()) lastMs = Date.now();
+  });
+  useInterval(
+    () => {
       const now = Date.now();
       const dt = Math.min(0.1, Math.max(0, (now - lastMs) / 1000));
       lastMs = now;
@@ -91,9 +94,10 @@ function DollyMotionBlockBody(props: DollyMotionBlockViewProps) {
         }
       }
       currentTime.set(next);
-    }, FRAME_INTERVAL_MS);
-    cleanup(() => clearInterval(timer));
-  });
+    },
+    FRAME_INTERVAL_MS,
+    playing,
+  );
 
   const formattedTime = computed(() =>
     t("web.note.dolly.timeReadout", {

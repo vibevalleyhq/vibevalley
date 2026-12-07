@@ -5,6 +5,7 @@ import type { DocBlock, IssueId, Note, NoteId } from "@vibevalley/protocol";
 
 import { toast } from "../../design/toasts";
 import { newSendKey, reasonOf } from "../../infra/api";
+import { encodeJsonFile } from "../../infra/base/json";
 import { useBoardSlice } from "../../infra/frame";
 import { ready, resourceTag, useEndpointMutation, useQuery, useQueryClient } from "../../infra/query";
 import { useRouter } from "../../infra/router";
@@ -62,7 +63,7 @@ export function useNoteSurface(getNote: () => Note) {
   const saveDoc = async (doc: { readonly version: number; readonly blocks: readonly DocBlock[] }) => {
     await writeDocMut.mutate({
       id: getNote().id,
-      files: [{ path: "structure/doc.json", content: `${JSON.stringify(doc, null, 2)}\n`, mime: "application/json" }],
+      files: [{ path: "structure/doc.json", content: encodeJsonFile(doc), mime: "application/json" }],
       summary: "Edit document",
     });
   };

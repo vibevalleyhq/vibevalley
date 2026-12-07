@@ -2,7 +2,31 @@ use std::path::PathBuf;
 
 use v_vfs::{FsChange, FsChangeKind};
 
+use super::SidebarTopics;
 use super::git::coalesce_fs_batches;
+
+#[test]
+fn sidebar_topics_merge_coalesces_dirty_flags() {
+    let mut pending = SidebarTopics::EMPTY;
+    assert!(pending.is_empty());
+
+    pending.merge(SidebarTopics::RAIL);
+    assert!(!pending.is_empty());
+    assert_eq!(pending, SidebarTopics::RAIL);
+
+    pending.merge(SidebarTopics::FILES);
+    assert_eq!(
+        pending,
+        SidebarTopics {
+            rail: true,
+            files: true,
+            git: false,
+        }
+    );
+
+    pending.merge(SidebarTopics::ALL);
+    assert_eq!(pending, SidebarTopics::ALL);
+}
 
 #[test]
 fn coalesce_fs_batches_merges_projects_and_deduplicates_paths() {

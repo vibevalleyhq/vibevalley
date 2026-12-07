@@ -17,7 +17,7 @@ import { Tag, type TagTone } from "../../design/Tag";
 import { toast } from "../../design/toasts";
 import { createAct } from "../../infra/act";
 import { api, reasonOf } from "../../infra/api";
-import { defineEndpointQuery, mutateEndpoint, ready, resourceTag, retryRead, useQuery, useQueryClient, useRepos } from "../../infra/query";
+import { mutateEndpoint, ready, resourceTag, useQuery, useQueryClient, useRepos, runtimeMcpListQuery } from "../../infra/query";
 import { useRouter } from "../../infra/router";
 
 function normalizeRepoArg(arg: string | undefined): string {
@@ -25,10 +25,9 @@ function normalizeRepoArg(arg: string | undefined): string {
   return arg;
 }
 
-const mcpHostsEndpoint = defineEndpointQuery("runtime.mcp.list", retryRead);
 const mcpHostsQuery = (arg?: string) => {
   const repoPath = normalizeRepoArg(arg);
-  return mcpHostsEndpoint(repoPath ? { repoPath } : {});
+  return runtimeMcpListQuery(repoPath ? { repoPath } : {});
 };
 
 function statusTagMeta(status: McpInstallStatus): { readonly label: string; readonly tone: TagTone } {

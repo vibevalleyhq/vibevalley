@@ -11,9 +11,10 @@ import { usePaneWidth } from "../../design/Splitter";
 import { toast } from "../../design/toasts";
 import { useActive } from "../../infra/base/activity";
 import { useNow } from "../../infra/base/dom";
-import { act, frame } from "../../infra/bridge";
+import { act } from "../../infra/bridge";
+import { useGitFrame, useRailFrame } from "../../infra/frame";
 import { readHostParams } from "../../infra/hostParams";
-import { defineEndpointQuery, ready, useQuery, useRepos } from "../../infra/query";
+import { ready, useQuery, useRepos, hostCodeCommitFilesQuery } from "../../infra/query";
 import { useLocation } from "../../infra/router";
 import { useVdpNode } from "../../infra/vdpProbe";
 import { CodeLeftPane } from "./CodeLeftPane";
@@ -38,15 +39,13 @@ const NativeCodeViewport = nativeComponent<CodeViewportProps>("vv.code-viewport"
   props: ["active", "kind", "repoPath", "path", "staged", "commitId", "mode", "ignoreWhitespace", "hunkNavSeq"],
 });
 
-const codeCommitFilesQuery = defineEndpointQuery("host.codeCommitFiles");
-
 export function CodePage(_props: { readonly rest: string }) {
   useVdpNode({ testId: "code-page", role: "region" });
 
   const now = useNow(30_000);
   const leftWidth = usePaneWidth("code.left", 288, 240, 420);
-  const railFrame = frame("rail");
-  const gitFrame = frame("git");
+  const railFrame = useRailFrame();
+  const gitFrame = useGitFrame();
   const reposQuery = useRepos();
 
   const tab = signal<CodeTab>("changes");
@@ -58,7 +57,7 @@ export function CodePage(_props: { readonly rest: string }) {
   const selectedCommitId = signal<string | null>(null);
   const selectedCommitFile = signal<string | null>(null);
 
-  const commitFilesQuery = useQuery(() => codeCommitFilesQuery({ commitId: selectedCommitId() ?? "" }), {
+  const commitFilesQuery = useQuery(() => hostCodeCommitFilesQuery({ commitId: selectedCommitId() ?? "" }), {
     enabled: () => Boolean(selectedCommitId()),
   });
   const commitFiles = () => (selectedCommitId() ? ready(commitFilesQuery, []) : []);

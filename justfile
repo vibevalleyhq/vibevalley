@@ -26,6 +26,11 @@ index:
 guard *args:
     {{ ward }} guard {{ args }}
 
+# 收敛审计: deterministic 18-metric Producer <-> Consumer data convergence ratchet gate.
+[group('ward')]
+convergence *args:
+    vpx scripts/audit/data-convergence.ts --check {{ args }}
+
 # 医生: numerical LOC/token battlefield ledger, file budgets, complexity/LCOM4, and hotspots.
 [group('ward')]
 doctor *args:

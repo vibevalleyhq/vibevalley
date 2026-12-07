@@ -5,7 +5,8 @@ import { t } from "@vibevalley/i18n";
 import { engineLogoUrl } from "../design/art";
 import { motionOff } from "../design/motion";
 import { api } from "../infra/api";
-import { act, frame, sliceFrame } from "../infra/bridge";
+import { act, onHostEvent } from "../infra/bridge";
+import { useBoardSlice, useFilesFrame, useGitFrame, useRailFrame, useSessionsSlice } from "../infra/frame";
 import { readHostParams } from "../infra/hostParams";
 import { ShellIconButton } from "./chrome";
 import { RepoDetailPanel } from "./RepoDetailPanel";
@@ -35,12 +36,12 @@ export function Sidebar() {
     return <InspectorPane />;
   }
 
-  const rail = frame("rail");
-  const files = frame("files");
-  const git = frame("git");
+  const rail = useRailFrame();
+  const files = useFilesFrame();
+  const git = useGitFrame();
   const vvRepos = signal<VvRepo[]>([]);
-  const board = sliceFrame("board");
-  const sessionsSlice = sliceFrame("sessions");
+  const board = useBoardSlice();
+  const sessionsSlice = useSessionsSlice();
   const assetsDir = signal<string | undefined>(hostParams.assetsDir);
   const foldOverrides = signal<Record<string, boolean>>({});
   const hoveredKey = signal<string | null>(null);
@@ -102,7 +103,7 @@ export function Sidebar() {
       void railProjectsKey();
       refreshVvRepos();
     });
-    cleanup(host.on("repos-changed", refreshVvRepos));
+    cleanup(onHostEvent("repos-changed", refreshVvRepos));
   }
 
   const engineLogoSrc = (agent: string | undefined) => {

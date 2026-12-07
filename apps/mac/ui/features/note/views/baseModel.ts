@@ -203,14 +203,70 @@ export function formatCompactDateCell(raw: string): string {
   return parsed.start ?? trimmed;
 }
 
-/** A cell as display text (Rust `cell_as_text`). */
-export function baseCellAsText(cell: BaseCellValue | undefined): string {
-  return coreBridge()?.baseCellText?.(cell) ?? "";
+function formatCellNumber(n: number): string {
+  if (!Number.isFinite(n)) return "";
+  if (Math.abs(n - Math.round(n)) < 1e-9 && Math.abs(n) < 1e15) {
+    return String(Math.round(n));
+  }
+  return String(n);
 }
 
-/** A cell as a number (Rust `cell_as_number`); a cell that holds none is 0. */
+/** A cell as display text (mirrors Rust `crates/note/src/base.rs::cell_as_text` in O(1) without per-cell FFI). */
+export function baseCellAsText(cell: BaseCellValue | undefined): string {
+  if (cell === undefined) return "";
+  switch (cell._tag) {
+    case "text":
+      return cell.value;
+    case "number":
+      return formatCellNumber(cell.value);
+    case "bool":
+      return cell.value ? "true" : "false";
+    case "strings":
+      return cell.items.join(", ");
+    case "progress":
+      return cell.total !== undefined && cell.total > 0
+        ? `${formatCellNumber(cell.current)} / ${formatCellNumber(cell.total)}`
+        : `${formatCellNumber(cell.current)}%`;
+    case "dateRange":
+      return cell.end !== undefined && cell.end !== "" && cell.end !== cell.start ? `${cell.start} -> ${cell.end}` : cell.start;
+    case "issueRef":
+      return cell.issueId;
+    case "noteRef":
+      return cell.noteId;
+    case "agentRef":
+      return cell.agentId;
+    case "agentRun":
+      return cell.summary ?? cell.status;
+    case "compare":
+      return cell.shots.map((p) => p.label).join(", ");
+  }
+}
+
+/** A cell as a number (mirrors Rust `crates/note/src/base.rs::cell_as_number` in O(1) without per-cell FFI). */
 export function baseCellAsNumber(cell: BaseCellValue | undefined): number {
-  return coreBridge()?.baseCellNumber?.(cell) ?? 0;
+  if (cell === undefined) return 0;
+  switch (cell._tag) {
+    case "number":
+      return cell.value;
+    case "progress":
+      return cell.total !== undefined && cell.total > 0 ? (cell.current / cell.total) * 100 : cell.current;
+    case "text": {
+      const trimmed = cell.value.trim();
+      if (trimmed === "") return 0;
+      const n = Number(trimmed);
+      return Number.isFinite(n) ? n : 0;
+    }
+    case "bool":
+      return cell.value ? 1 : 0;
+    case "strings":
+    case "dateRange":
+    case "issueRef":
+    case "noteRef":
+    case "agentRef":
+    case "agentRun":
+    case "compare":
+      return 0;
+  }
 }
 
 /** Whether a checkbox cell is ticked: only a bool cell is, as checkbox columns hold nothing else (formulas return bool cells too). */
@@ -300,7 +356,35 @@ export function timelineViewOf(span: BaseTimelineSpan | undefined, rowsById: Rea
 /** A grid row's height at each density, in points. */
 export const BASE_ROW_HEIGHT: Readonly<Record<BaseRowDensity, number>> = { compact: 28, default: 32, comfortable: 40 };
 
-/** Whether a board or gallery card draws the cell, by Rust (`card_shows_cell`); headless tests without `VvCore` show it. */
+function isCellEmpty(cell: BaseCellValue | undefined): boolean {
+  if (cell === undefined) return true;
+  switch (cell._tag) {
+    case "text":
+      return cell.value.trim() === "";
+    case "strings":
+      return cell.items.length === 0;
+    case "dateRange":
+      return cell.start.trim() === "" && (cell.end === undefined || cell.end.trim() === "");
+    case "issueRef":
+      return cell.issueId.trim() === "";
+    case "noteRef":
+      return cell.noteId.trim() === "";
+    case "agentRef":
+      return cell.agentId.trim() === "";
+    case "compare":
+      return cell.shots.length === 0;
+    case "number":
+    case "bool":
+    case "progress":
+    case "agentRun":
+      return false;
+  }
+}
+
+/** Whether a board or gallery card draws the cell (mirrors Rust `crates/note/src/base.rs::card_shows_cell` in O(1) without per-cell FFI). */
 export function baseCardShowsCell(col: BaseColumn, cell: BaseCellValue | undefined): boolean {
-  return coreBridge()?.baseCardShowsCell?.(col.kind, cell) ?? cell !== undefined;
+  if (isCellEmpty(cell)) return false;
+  if (col.kind === "checkbox" && cell?._tag === "bool") return cell.value;
+  if (col.kind === "rating" && cell?._tag === "number") return cell.value > 0;
+  return true;
 }

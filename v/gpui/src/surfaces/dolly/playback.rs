@@ -17,6 +17,7 @@ use super::PreviewAudioPlayer;
 use gpui::RenderImage;
 use image::RgbaImage;
 use nsh_engine::HostChannel;
+use serde::Serialize;
 use serde_json::{Value, json};
 use v_dolly::core::clock::{LoopRange, PlaybackClock, TimeEventCue};
 use v_dolly::core::prefetch::{PrefetchBuffer, PrefetchPolicy};
@@ -30,6 +31,58 @@ use super::{
 
 const AUDIO_DRIFT_SYNC_INTERVAL: Duration = Duration::from_millis(250);
 const FRAME_TICK_THROTTLE: Duration = Duration::from_millis(33);
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct FrameTickPayload {
+    frame: i64,
+    t: f64,
+    draw_ms: f64,
+    playing: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    prefetch_hits: Option<u64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    prefetch_misses: Option<u64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    cached_count: Option<usize>,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct AudioReadyPayload {
+    project: String,
+    has_sound: bool,
+    duration: f64,
+    wave_count: usize,
+    wave_layers: Vec<String>,
+    error: Option<String>,
+}
+
+enum DollyHostEvent {
+    FrameTick(FrameTickPayload),
+    AudioReady(AudioReadyPayload),
+    ProjectReloaded(Value),
+}
+
+impl DollyHostEvent {
+    const fn wire_name(&self) -> &'static str {
+        match self {
+            Self::FrameTick(_) => "frame.tick",
+            Self::AudioReady(_) => "audio.ready",
+            Self::ProjectReloaded(_) => "project.reloaded",
+        }
+    }
+
+    fn emit(self, host: &HostChannel) {
+        let name = self.wire_name();
+        let payload = match self {
+            Self::FrameTick(p) => serde_json::to_value(p).unwrap_or(Value::Null),
+            Self::AudioReady(p) => serde_json::to_value(p).unwrap_or(Value::Null),
+            Self::ProjectReloaded(val) => val,
+        };
+        let _ = host.send(name, payload);
+    }
+}
 
 struct EngineState {
     running: bool,
@@ -174,18 +227,16 @@ impl PlaybackEngine {
         self.inner.pacer_notify.notify_waiters();
         self.inner.prefetch_notify.notify_waiters();
 
-        let _ = self.inner.host.send(
-            "frame.tick",
-            json!({
-                "frame": frame,
-                "t": t,
-                "drawMs": 0.0,
-                "playing": true,
-                "prefetchHits": hits,
-                "prefetchMisses": misses,
-                "cachedCount": cached,
-            }),
-        );
+        DollyHostEvent::FrameTick(FrameTickPayload {
+            frame,
+            t,
+            draw_ms: 0.0,
+            playing: true,
+            prefetch_hits: Some(hits),
+            prefetch_misses: Some(misses),
+            cached_count: Some(cached),
+        })
+        .emit(&self.inner.host);
 
         Ok(json!({
             "playing": true,
@@ -226,15 +277,16 @@ impl PlaybackEngine {
             outline = out;
         }
 
-        let _ = self.inner.host.send(
-            "frame.tick",
-            json!({
-                "frame": frame,
-                "t": t,
-                "drawMs": 0.0,
-                "playing": false,
-            }),
-        );
+        DollyHostEvent::FrameTick(FrameTickPayload {
+            frame,
+            t,
+            draw_ms: 0.0,
+            playing: false,
+            prefetch_hits: None,
+            prefetch_misses: None,
+            cached_count: None,
+        })
+        .emit(&self.inner.host);
 
         Ok(json!({
             "playing": false,
@@ -671,7 +723,7 @@ fn reload_inner(inner: &Arc<EngineInner>) -> Result<Value, String> {
         (proj, g.width, at, g.fps_override, g.params.clone())
     };
     let res = open_project_impl(inner, project, width, Some(Value::from(at)), fps_override, params, true)?;
-    let _ = inner.host.send("project.reloaded", res.clone());
+    DollyHostEvent::ProjectReloaded(res.clone()).emit(&inner.host);
     Ok(res)
 }
 
@@ -908,17 +960,15 @@ fn spawn_audio_prepare(inner: Arc<EngineInner>, project: String, duration: f64, 
                         t.sound_mixing = false;
                     }
                     TimelineData::redraw_all(&inner.timeline);
-                    let _ = inner.host.send(
-                        "audio.ready",
-                        json!({
-                            "project": project,
-                            "hasSound": false,
-                            "duration": duration,
-                            "waveCount": 0,
-                            "waveLayers": [],
-                            "error": err,
-                        }),
-                    );
+                    DollyHostEvent::AudioReady(AudioReadyPayload {
+                        project,
+                        has_sound: false,
+                        duration,
+                        wave_count: 0,
+                        wave_layers: Vec::new(),
+                        error: Some(err),
+                    })
+                    .emit(&inner.host);
                 }
                 return;
             }
@@ -971,17 +1021,15 @@ fn spawn_audio_prepare(inner: Arc<EngineInner>, project: String, duration: f64, 
         TimelineData::redraw_all(&inner.timeline);
         MiniWaveStore::set_waves(&inner.mini_waves, preview.waves);
 
-        let _ = inner.host.send(
-            "audio.ready",
-            json!({
-                "project": project,
-                "hasSound": preview.has_sound,
-                "duration": preview.duration,
-                "waveCount": waves.len(),
-                "waveLayers": wave_layers,
-                "error": audio_error,
-            }),
-        );
+        DollyHostEvent::AudioReady(AudioReadyPayload {
+            project,
+            has_sound: preview.has_sound,
+            duration: preview.duration,
+            wave_count: waves.len(),
+            wave_layers,
+            error: audio_error,
+        })
+        .emit(&inner.host);
     });
 }
 
@@ -1356,18 +1404,16 @@ async fn pacer_worker(inner: Arc<EngineInner>) {
 
                 if !playing_after || last_tick_sent.elapsed() >= FRAME_TICK_THROTTLE {
                     last_tick_sent = Instant::now();
-                    let _ = inner.host.send(
-                        "frame.tick",
-                        json!({
-                            "frame": frame,
-                            "t": t,
-                            "drawMs": draw_ms,
-                            "playing": playing_after,
-                            "prefetchHits": hits,
-                            "prefetchMisses": misses,
-                            "cachedCount": cached_count,
-                        }),
-                    );
+                    DollyHostEvent::FrameTick(FrameTickPayload {
+                        frame,
+                        t,
+                        draw_ms,
+                        playing: playing_after,
+                        prefetch_hits: Some(hits),
+                        prefetch_misses: Some(misses),
+                        cached_count: Some(cached_count),
+                    })
+                    .emit(&inner.host);
                 }
             }
         }

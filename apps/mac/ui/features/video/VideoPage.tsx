@@ -11,16 +11,15 @@ import { IconButton } from "../../design/IconButton";
 import { toast } from "../../design/toasts";
 import { api, reasonOf } from "../../infra/api";
 import { useActive } from "../../infra/base/activity";
+import { useInterval } from "../../infra/base/timer";
 import { inspectDolly, nativeMotionStageComponent } from "../../infra/rich";
 import { useLocation } from "../../infra/router";
 import { useVdpNode } from "../../infra/vdpProbe";
 import {
   type DollyActivityLog,
   type DollyActivityLook,
-  type DollyAudioReady,
   type DollyCatalogProject,
   dollyClient,
-  type DollyFrameTick,
   type DollyOpenResult,
   type DollyOutlineNode,
   type DollyZoomMode,
@@ -302,7 +301,7 @@ export function VideoPage(_props: { readonly rest: string }) {
   // Subscribe to native Rust `PlaybackEngine` push events (zero JS interval for Dolly TSX!).
   effect(() => {
     if (!onVideoRoute() || !host.available()) return;
-    const offTick = host.on<DollyFrameTick | null>("frame.tick", (tick) => {
+    const offTick = dollyClient.onFrameTick((tick) => {
       if (tick === null || typeof tick.frame !== "number") return;
       currentFrame.set(tick.frame);
       if (typeof tick.t === "number" && Number.isFinite(tick.t)) {
@@ -315,13 +314,13 @@ export function VideoPage(_props: { readonly rest: string }) {
         playing.set(tick.playing);
       }
     });
-    const offAudio = host.on<DollyAudioReady | null>("audio.ready", (info) => {
+    const offAudio = dollyClient.onAudioReady((info) => {
       soundMixing.set(false);
       hasSound.set(info?.hasSound === true);
       const layers = (info?.waveLayers ?? []).filter((l) => l === "voice" || l === "music" || l === "effects");
       soundLaneCount.set(layers.length > 0 ? layers.length : info?.hasSound === true ? 1 : 0);
     });
-    const offReload = host.on<DollyOpenResult | null>("project.reloaded", (res) => {
+    const offReload = dollyClient.onProjectReloaded((res) => {
       if (res !== null && typeof res.frames === "number") {
         applyOpenResult(res);
       }
@@ -334,17 +333,27 @@ export function VideoPage(_props: { readonly rest: string }) {
   });
 
   // Standalone DSL playback loop (pure-Rust `VvMotionStage`, only used for non-`dollyTsx` projects).
+  const standalonePlaying = computed(() => playing() && onVideoRoute() && !isDollyTsx());
+  let standaloneLastMs = Date.now();
   effect(() => {
-    if (!playing() || !onVideoRoute() || isDollyTsx()) return;
+    if (!standalonePlaying()) return;
+    standaloneLastMs = Date.now();
     const wav = untracked(project)?.audioWav;
     if (wav && untracked(rate) === 1) {
       void api.host.playAudio({ path: wav, position: untracked(currentTime) }).catch(() => {});
     }
-    let lastMs = Date.now();
-    const timer = setInterval(() => {
+    cleanup(() => {
+      if (wav) {
+        void api.host.stopAudio().catch(() => {});
+      }
+    });
+  });
+  useInterval(
+    () => {
+      const wav = untracked(project)?.audioWav;
       const now = Date.now();
-      const dt = Math.min(0.1, Math.max(0, (now - lastMs) / 1000));
-      lastMs = now;
+      const dt = Math.min(0.1, Math.max(0, (now - standaloneLastMs) / 1000));
+      standaloneLastMs = now;
       const dur = untracked(durationSecs);
       let next = untracked(currentTime) + dt * untracked(rate);
       if (next >= dur) {
@@ -359,14 +368,10 @@ export function VideoPage(_props: { readonly rest: string }) {
         }
       }
       currentTime.set(next);
-    }, FRAME_TICK_MS);
-    cleanup(() => {
-      clearInterval(timer);
-      if (wav) {
-        void api.host.stopAudio().catch(() => {});
-      }
-    });
-  });
+    },
+    FRAME_TICK_MS,
+    standalonePlaying,
+  );
 
   const pickAndOpenFolder = async () => {
     try {

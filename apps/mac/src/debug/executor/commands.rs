@@ -116,6 +116,17 @@ pub(crate) fn exec_close_pane(shell: &mut Shell, params: &VdpShellClosePaneParam
     json!(VdpAckResult { ok: true })
 }
 
+fn pane_kind_tag(kind: &PaneKind) -> &'static str {
+    match kind {
+        PaneKind::Terminal { .. } => "terminal",
+        PaneKind::Chat { .. } => "chat",
+        PaneKind::File { .. } => "file",
+        PaneKind::Diff { .. } => "diff",
+        PaneKind::Hosted { .. } => "hosted",
+        PaneKind::Diorama { .. } => "diorama",
+    }
+}
+
 fn close_tabs_by_kind(shell: &mut Shell, kind: &str, title: &str, window: &mut Window, cx: &mut Context<Shell>) {
     let tabs: Vec<TabId> = shell
         .workspace
@@ -124,7 +135,7 @@ fn close_tabs_by_kind(shell: &mut Shell, kind: &str, title: &str, window: &mut W
         .map(|p| {
             p.layout
                 .tabs()
-                .filter(|t| serde_json::to_value(&t.kind).ok().and_then(|v| v["kind"].as_str().map(|k| k == kind)) == Some(true))
+                .filter(|t| pane_kind_tag(&t.kind) == kind)
                 .filter(|t| title.is_empty() || tab_title(shell, t, cx).contains(title))
                 .map(|t| t.id)
                 .collect()

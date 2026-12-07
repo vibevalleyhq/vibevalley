@@ -13,7 +13,7 @@ import { Bubble } from "../design/Tip";
 import { mix } from "../design/tone";
 import { api, background } from "../infra/api";
 import { act } from "../infra/bridge";
-import { endpointQuery, ready, useQuery } from "../infra/query";
+import { ready, repoActivityQuery, repoLanguagesQuery, useQuery } from "../infra/query";
 import { languageShares, number as formatNumber, percent as formatPercent } from "../infra/repos";
 import { ShellIconButton } from "./chrome";
 
@@ -69,8 +69,8 @@ function MetaRow(props: { label: string; value: string; mono?: boolean; toneClas
 export function RepoDetailPanel(props: { repo: RepoDetailTarget; onClose: () => void }) {
   const { copied, copy } = useCopy();
   const repoId = () => (props.repo.vibevalley && host.available() ? props.repo.name : undefined);
-  const activityQuery = useQuery(() => endpointQuery("repo.activity.get")({ id: repoId() ?? "" }), { enabled: () => repoId() !== undefined });
-  const languagesQuery = useQuery(() => endpointQuery("repo.language.list")({ id: repoId() ?? "" }), { enabled: () => repoId() !== undefined });
+  const activityQuery = useQuery(() => repoActivityQuery({ id: repoId() ?? "" }), { enabled: () => repoId() !== undefined });
+  const languagesQuery = useQuery(() => repoLanguagesQuery({ id: repoId() ?? "" }), { enabled: () => repoId() !== undefined });
   const activity = (): RepoActivityData | null => (repoId() !== undefined ? ready(activityQuery, null) : null);
   const languages = (): RepoLanguagesData | null => (repoId() !== undefined ? ready(languagesQuery, null) : null);
 

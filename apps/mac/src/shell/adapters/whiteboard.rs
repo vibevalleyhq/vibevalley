@@ -34,11 +34,14 @@ impl WhiteboardAssetLoader for BridgeAssetLoader {
                 "id": note_id,
                 "path": rel_path,
             });
-            let res = server
-                .call_with(vibevalley_server::CallerContext::default(), "note.file.get".to_owned(), payload)
-                .await;
-            let val = res.data?;
-            let file: vibevalley_protocol::NoteFileContent = serde_json::from_value(val).ok()?;
+            let file: vibevalley_protocol::NoteFileContent = crate::hosted::call_server_typed(
+                &server,
+                vibevalley_server::CallerContext::default(),
+                "note.file.get",
+                payload,
+            )
+            .await
+            .ok()?;
             match file.encoding {
                 vibevalley_protocol::NoteFileEncoding::Base64 => base64::engine::general_purpose::STANDARD.decode(file.content.trim()).ok(),
                 vibevalley_protocol::NoteFileEncoding::Utf8 => Some(file.content.into_bytes()),
@@ -181,17 +184,20 @@ impl WhiteboardViewportComponent {
                 let view_weak = view_ent.downgrade();
                 let loaded_ref = loaded_ref.clone();
                 cx.spawn(async move |cx| {
-                    let res = cx
+                    let patched = cx
                         .background_executor()
                         .spawn(async move {
-                            server
-                                .call_with(vibevalley_server::CallerContext::default(), "note.canvas.patch".to_owned(), payload)
-                                .await
+                            crate::hosted::call_server_typed::<vibevalley_protocol::NoteCanvasMutationResult>(
+                                &server,
+                                vibevalley_server::CallerContext::default(),
+                                "note.canvas.patch",
+                                payload,
+                            )
+                            .await
+                            .ok()
                         })
                         .await;
-                    if let Some(val) = res.data
-                        && let Ok(patched) = serde_json::from_value::<vibevalley_protocol::NoteCanvasMutationResult>(val)
-                    {
+                    if let Some(patched) = patched {
                         let next_seq = patched.seq;
                         let _ = view_weak.update(cx, |v, _| v.mark_persisted_seq(&note_id_owned, next_seq));
                         let mut loaded = loaded_ref.borrow_mut();
@@ -217,17 +223,20 @@ impl WhiteboardViewportComponent {
                 let view_weak = view_ent.downgrade();
                 let loaded_ref = loaded_ref.clone();
                 cx.spawn(async move |cx| {
-                    let res = cx
+                    let written = cx
                         .background_executor()
                         .spawn(async move {
-                            server
-                                .call_with(vibevalley_server::CallerContext::default(), "note.file.write".to_owned(), payload)
-                                .await
+                            crate::hosted::call_server_typed::<vibevalley_protocol::NoteFileWriteResult>(
+                                &server,
+                                vibevalley_server::CallerContext::default(),
+                                "note.file.write",
+                                payload,
+                            )
+                            .await
+                            .ok()
                         })
                         .await;
-                    if let Some(val) = res.data
-                        && let Ok(written) = serde_json::from_value::<vibevalley_protocol::NoteFileWriteResult>(val)
-                    {
+                    if let Some(written) = written {
                         let next_seq = written.seq;
                         let _ = view_weak.update(cx, |v, _| v.mark_persisted_seq(&note_id_owned, next_seq));
                         let mut loaded = loaded_ref.borrow_mut();
@@ -282,19 +291,16 @@ impl WhiteboardViewportComponent {
                         .spawn(async move {
                             for path in image_paths {
                                 let alt = path.file_stem().and_then(|s| s.to_str()).unwrap_or("Image").to_owned();
-                                let import_res = server
-                                    .clone()
-                                    .call_with(
-                                        vibevalley_server::CallerContext::default(),
-                                        "note.asset.import".to_owned(),
-                                        json!({
-                                            "id": note_id_owned,
-                                            "sourcePath": path.to_string_lossy(),
-                                        }),
-                                    )
-                                    .await;
-                                if let Some(val) = import_res.data
-                                    && let Ok(imported) = serde_json::from_value::<vibevalley_protocol::NoteAssetImportResult>(val)
+                                if let Ok(imported) = crate::hosted::call_server_typed::<vibevalley_protocol::NoteAssetImportResult>(
+                                    &server,
+                                    vibevalley_server::CallerContext::default(),
+                                    "note.asset.import",
+                                    json!({
+                                        "id": note_id_owned,
+                                        "sourcePath": path.to_string_lossy(),
+                                    }),
+                                )
+                                .await
                                 {
                                     let _ = server
                                         .clone()
@@ -403,21 +409,20 @@ impl WhiteboardViewportComponent {
             let view_weak = self.view.as_ref().map(Entity::downgrade);
             let redraw_cx = self.cx.clone();
             cx.spawn(async move |cx| {
-                let res = cx
+                let board_json = cx
                     .background_executor()
                     .spawn(async move {
-                        server
-                            .call_with(vibevalley_server::CallerContext::default(), "note.file.get".to_owned(), payload)
-                            .await
-                    })
-                    .await;
-                let board_json = if let Some(val) = res.data {
-                    serde_json::from_value::<vibevalley_protocol::NoteFileContent>(val)
+                        crate::hosted::call_server_typed::<vibevalley_protocol::NoteFileContent>(
+                            &server,
+                            vibevalley_server::CallerContext::default(),
+                            "note.file.get",
+                            payload,
+                        )
+                        .await
                         .map(|f| f.content)
                         .unwrap_or_default()
-                } else {
-                    String::new()
-                };
+                    })
+                    .await;
                 if *fetch_gen.borrow() != next_gen || !*active_flag.borrow() {
                     return;
                 }

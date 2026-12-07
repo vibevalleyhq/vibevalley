@@ -1,4 +1,4 @@
-import { computed, effect, keymap, PanResponder, signal, Text, untracked, View, windowSize, type ViewRef } from "nsh";
+import { computed, effect, keymap, PanResponder, signal, Text, untracked, View, type ViewRef } from "nsh";
 import { Button as Press, Dialog as Base, Input } from "nsh/base";
 
 import { t } from "@vibevalley/i18n";
@@ -12,6 +12,7 @@ import { Region } from "../../../design/layout";
 import { fadeAnimation } from "../../../design/motion";
 import { Segmented } from "../../../design/Segmented";
 import { VvResolvedMedia } from "../../../design/VvResolvedMedia";
+import { useViewport } from "../../../infra/base/viewport";
 import { imageDiffMask } from "../../../infra/rich";
 import type { VvImageDiffMask } from "../../../infra/rich.gen";
 import { MediaAnnotationOverlay } from "../doc/MediaAnnotationOverlay";
@@ -326,8 +327,9 @@ export function CompareReviewer(props: {
     onPanResponderMove: (_e, g) => slideTo(g.moveX),
   });
 
+  const vp = useViewport();
   const size = computed(() => {
-    const w = windowSize();
+    const w = vp();
     return { width: Math.max(480, w.width - 48), height: Math.max(360, w.height - 48), marginTop: 24 };
   });
   const resultLook = computed(() => optionToneLook(result()?.option?.color));

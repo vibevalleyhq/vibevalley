@@ -252,6 +252,7 @@ impl Shell {
         let initial_title = spec.title.clone();
         let view = cx.new(|cx| TerminalView::new(spec, cx));
         let tid = id.to_string();
+        let title_flush_pending = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
         let sub = cx.subscribe_in(&view, window, move |this: &mut Shell, view, event: &TerminalEvent, window, cx| {
             let owner = this
                 .workspace
@@ -287,6 +288,20 @@ impl Shell {
                     if !changed {
                         return;
                     }
+                    // Coalesce high-frequency OSC title spinners (cargo/npm/CLI progress) to <=20Hz rail pushes.
+                    if !title_flush_pending.swap(true, std::sync::atomic::Ordering::AcqRel) {
+                        let pending = std::sync::Arc::clone(&title_flush_pending);
+                        cx.spawn(async move |shell, cx| {
+                            cx.background_executor().timer(std::time::Duration::from_millis(50)).await;
+                            pending.store(false, std::sync::atomic::Ordering::Release);
+                            let _ = shell.update(cx, |s, cx| {
+                                s.push_sidebar_topics(SidebarTopics::RAIL, cx);
+                                cx.notify();
+                            });
+                        })
+                        .detach();
+                    }
+                    return;
                 }
                 TerminalEvent::Bell | TerminalEvent::CommandFinished => {
                     if !on_screen

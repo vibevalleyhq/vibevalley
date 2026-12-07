@@ -5,7 +5,6 @@ use gpui::{App, AppContext as _, Context, Focusable, Window};
 use serde_json::Map;
 use v_vfs::SearchOptions;
 use vibevalley_protocol::{BoardSlice, Issue, IssueStageKind, IssueStatus};
-use vibevalley_server::gateway::bridge::ServerExt as _;
 use vibevalley_workspace::Axis;
 
 use crate::hosted::frames::{self, PaletteMode};
@@ -244,7 +243,7 @@ impl Shell {
     fn next_reviewable_issue_route(&self, cx: &App) -> String {
         let board = self.workspace.latest_board.clone().or_else(|| {
             cx.try_global::<BridgeHub>()
-                .and_then(|hub| hub.0.server().subscribe_typed::<BoardSlice>())
+                .and_then(|hub| crate::hosted::watch_typed_slice::<BoardSlice>(&**hub.0.server()))
                 .map(|rx| rx.borrow().clone())
         });
         let issues = board.as_deref().map_or(&[][..], |b| b.issues.as_slice());

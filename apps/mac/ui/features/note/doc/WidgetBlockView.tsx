@@ -8,7 +8,7 @@ import { Button } from "../../../design/Button";
 import { TextInput } from "../../../design/Field";
 import { followDesignHref, useDesignHost, type DesignJsonObject, type DesignWidgetActionEvent, type DesignWidgetStateEvent } from "../../../design/host";
 import { api } from "../../../infra/api";
-import { parseJsonValueObject } from "../../../infra/base/json";
+import { encodeCompactJson, encodeJsonFile, parseJsonValueObject } from "../../../infra/base/json";
 import { reportIgnored } from "../../../infra/uiLogger";
 import { VdpAnchor } from "../../../infra/vdpProbe";
 import { activeNoteViewContext } from "../store";
@@ -93,7 +93,7 @@ function WidgetBlockBody(props: WidgetBlockViewProps) {
 
   const resolvedStateKey = computed(() => props.block.stateKey?.trim() || props.block.widgetId);
   const loroEntryKey = computed(() => `widget:${resolvedStateKey()}`);
-  const stateJson = computed(() => JSON.stringify(widgetState()));
+  const stateJson = computed(() => encodeCompactJson(widgetState()));
   const stateEntries = computed(() => Object.entries(widgetState()));
   const hasSource = computed(() => (props.block.source ?? "").trim() !== "");
 
@@ -108,7 +108,7 @@ function WidgetBlockBody(props: WidgetBlockViewProps) {
         files: [
           {
             path: `structure/widget-${key}.json`,
-            content: `${JSON.stringify(nextState, null, 2)}\n`,
+            content: encodeJsonFile(nextState),
             mime: "application/json",
           },
         ],
@@ -308,7 +308,7 @@ function WidgetBlockBody(props: WidgetBlockViewProps) {
                   {(entry) => (
                     <View class="flex-row items-center justify-between gap-2 border-b border-line py-1 last:border-b-0">
                       <Text class="font-mono text-2xs font-medium text-ink">{entry()[0]}</Text>
-                      <Text class="font-mono text-2xs text-muted">{JSON.stringify(entry()[1])}</Text>
+                      <Text class="font-mono text-2xs text-muted">{encodeCompactJson(entry()[1])}</Text>
                     </View>
                   )}
                 </Each>

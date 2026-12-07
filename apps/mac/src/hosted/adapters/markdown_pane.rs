@@ -237,32 +237,33 @@ fn read_markdown_file(path: &Path) -> Result<String, String> {
     std::fs::read_to_string(path).map_err(|e| e.to_string())
 }
 
+fn base_markdown_capability_roots() -> &'static [PathBuf] {
+    static ROOTS: std::sync::OnceLock<Vec<PathBuf>> = std::sync::OnceLock::new();
+    ROOTS.get_or_init(|| {
+        let mut candidates = vec![
+            crate::platform::env::work_root(),
+            crate::platform::assets::assets_dir(),
+            crate::hosted::server_home(),
+        ];
+        if let Some(home) = std::env::var_os("HOME").map(PathBuf::from) {
+            candidates.push(home);
+        }
+        let mut roots: Vec<PathBuf> = candidates.into_iter().filter_map(|p| std::fs::canonicalize(p).ok()).collect();
+        roots.sort();
+        roots.dedup();
+        roots
+    })
+}
+
 fn markdown_capabilities_json(path: &Path) -> String {
-    let mut roots: Vec<PathBuf> = Vec::new();
+    let mut roots = base_markdown_capability_roots().to_vec();
     if let Some(parent) = path.parent()
         && let Ok(canon) = std::fs::canonicalize(parent)
+        && !roots.contains(&canon)
     {
         roots.push(canon);
+        roots.sort();
     }
-    if let Some(home) = std::env::var_os("HOME").map(PathBuf::from)
-        && let Ok(canon) = std::fs::canonicalize(home)
-    {
-        roots.push(canon);
-    }
-    let work_root = crate::platform::env::work_root();
-    if let Ok(canon) = std::fs::canonicalize(work_root) {
-        roots.push(canon);
-    }
-    let assets = crate::platform::assets::assets_dir();
-    if let Ok(canon) = std::fs::canonicalize(assets) {
-        roots.push(canon);
-    }
-    let server_home = crate::hosted::server_home();
-    if let Ok(canon) = std::fs::canonicalize(server_home) {
-        roots.push(canon);
-    }
-    roots.sort();
-    roots.dedup();
     json!({
         "clipboard": true,
         "fs": {

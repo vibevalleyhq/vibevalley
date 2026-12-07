@@ -1,6 +1,7 @@
 import { t } from "@vibevalley/i18n";
 import type { HostTreeItem, Issue, Note, PhaseView, SessionEvent } from "@vibevalley/protocol";
 
+import { parseJsonSafe } from "../../infra/base/json";
 import type { ChatPhase } from "../chatSession";
 
 export type ChatErrorKind = "network" | "model" | "rate_limit" | "quota" | "other";
@@ -372,19 +373,16 @@ export function formatPermissionScope(tool: string, summary?: string | null, inp
     return `${tool} (${clipped})`;
   }
   if (input !== undefined && input !== null && input.length > 0) {
-    try {
-      const parsed: unknown = JSON.parse(input);
-      if (parsed !== null && typeof parsed === "object" && !Array.isArray(parsed)) {
-        const entries = new Map<string, unknown>(Object.entries(parsed));
-        const target: unknown = entries.get("command") ?? entries.get("CommandLine") ?? entries.get("path") ?? entries.get("file_path") ?? entries.get("Path");
-        if (typeof target === "string" && target.trim().length > 0) {
-          const text = target.trim();
-          const clipped = text.length > 48 ? `${text.slice(0, 47)}…` : text;
-          return `${tool} (${clipped})`;
-        }
+    const res = parseJsonSafe(input);
+    const parsed = res.ok ? res.value : null;
+    if (parsed !== null && typeof parsed === "object" && !Array.isArray(parsed)) {
+      const entries = new Map<string, unknown>(Object.entries(parsed));
+      const target: unknown = entries.get("command") ?? entries.get("CommandLine") ?? entries.get("path") ?? entries.get("file_path") ?? entries.get("Path");
+      if (typeof target === "string" && target.trim().length > 0) {
+        const text = target.trim();
+        const clipped = text.length > 48 ? `${text.slice(0, 47)}…` : text;
+        return `${tool} (${clipped})`;
       }
-    } catch {
-      // Ignore malformed JSON payloads.
     }
   }
   return tool;

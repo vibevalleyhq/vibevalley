@@ -36,8 +36,13 @@ impl Shell {
         });
     }
 
-    pub(super) fn host_speech_stop(req: HostIdPayload) -> Envelope {
-        Envelope::answer::<host_ops::SpeechStop>(vibevalley_media::voice::speech::stop(Some(req.id.as_deref().unwrap_or_default())))
+    pub(super) fn host_speech_stop(&self, req: HostIdPayload, reply: Replier, cx: &mut Context<Self>) {
+        let id = req.id;
+        Self::bg(
+            cx,
+            move || vibevalley_media::voice::speech::stop(Some(id.as_deref().unwrap_or_default())),
+            move |_, state, _| reply.send(Envelope::answer::<host_ops::SpeechStop>(state)),
+        );
     }
 
     pub(super) fn host_asr_state(req: HostIdPayload) -> Envelope {
@@ -51,8 +56,13 @@ impl Shell {
         });
     }
 
-    pub(super) fn host_asr_stop(req: HostIdPayload) -> Envelope {
-        Envelope::answer::<host_ops::AsrStop>(vibevalley_media::voice::asr::stop(Some(req.id.as_deref().unwrap_or_default())))
+    pub(super) fn host_asr_stop(&self, req: HostIdPayload, reply: Replier, cx: &mut Context<Self>) {
+        let id = req.id;
+        Self::bg(
+            cx,
+            move || vibevalley_media::voice::asr::stop(Some(id.as_deref().unwrap_or_default())),
+            move |_, state, _| reply.send(Envelope::answer::<host_ops::AsrStop>(state)),
+        );
     }
 
     pub(super) fn host_voice_state(req: HostIdPayload) -> Envelope {
@@ -66,8 +76,13 @@ impl Shell {
         });
     }
 
-    pub(super) fn host_voice_stop(req: HostIdPayload) -> Envelope {
-        Envelope::answer::<host_ops::VoiceStop>(vibevalley_media::voice::live::stop(Some(req.id.as_deref().unwrap_or_default())))
+    pub(super) fn host_voice_stop(&self, req: HostIdPayload, reply: Replier, cx: &mut Context<Self>) {
+        let id = req.id;
+        Self::bg(
+            cx,
+            move || vibevalley_media::voice::live::stop(Some(id.as_deref().unwrap_or_default())),
+            move |_, state, _| reply.send(Envelope::answer::<host_ops::VoiceStop>(state)),
+        );
     }
 
     pub(super) fn host_voice_mute(req: HostVoiceMutePayload) -> Envelope {

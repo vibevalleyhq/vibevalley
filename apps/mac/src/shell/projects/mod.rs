@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 
 use v_core::git::Repo;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
 pub(super) struct SidebarTopics {
     pub rail: bool,
     pub files: bool,
@@ -17,6 +17,11 @@ pub(super) struct SidebarTopics {
 }
 
 impl SidebarTopics {
+    pub const EMPTY: Self = Self {
+        rail: false,
+        files: false,
+        git: false,
+    };
     pub const ALL: Self = Self {
         rail: true,
         files: true,
@@ -32,6 +37,16 @@ impl SidebarTopics {
         files: true,
         git: false,
     };
+
+    pub const fn is_empty(&self) -> bool {
+        !self.rail && !self.files && !self.git
+    }
+
+    pub fn merge(&mut self, other: Self) {
+        self.rail |= other.rail;
+        self.files |= other.files;
+        self.git |= other.git;
+    }
 }
 
 /// Resolves the main git repository root to mount for a Workspace directory, or `None` when not a git repo.

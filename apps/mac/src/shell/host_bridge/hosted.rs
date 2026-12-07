@@ -1,5 +1,4 @@
 use gpui::{AppContext as _, Context, Entity, EntityId, Subscription, Window};
-use serde_json::json;
 
 use crate::hosted::{HostedEvent, HostedView};
 use crate::platform::theme::Ui;
@@ -87,7 +86,15 @@ impl Shell {
 
     fn reset_sidebar_deferred(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let dark = Ui::get(cx).colors.dark;
-        let sidebar = cx.new(|cx| HostedView::deferred("sidebar", serde_json::from_value(json!({"contextual":true})).unwrap(), dark, window, cx));
+        let sidebar = cx.new(|cx| {
+            HostedView::deferred(
+                "sidebar",
+                serde_json::Map::from_iter([("contextual".to_owned(), serde_json::Value::Bool(true))]),
+                dark,
+                window,
+                cx,
+            )
+        });
         let sub = self.subscribe_sidebar_view(&sidebar, window, cx);
         self.chrome.sidebar = sidebar;
         self.chrome.sidebar_sub = Some(sub);
@@ -111,7 +118,15 @@ impl Shell {
             SurfaceSyncDecision::Mount => {
                 self.chrome.inspector_retention.opened();
                 let dark = Ui::get(cx).colors.dark;
-                let view = cx.new(|cx| HostedView::deferred("sidebar", serde_json::from_value(json!({"role":"inspector"})).unwrap(), dark, window, cx));
+                let view = cx.new(|cx| {
+                    HostedView::deferred(
+                        "sidebar",
+                        serde_json::Map::from_iter([("role".to_owned(), serde_json::Value::String("inspector".to_owned()))]),
+                        dark,
+                        window,
+                        cx,
+                    )
+                });
                 let sub = self.subscribe_sidebar_view(&view, window, cx);
                 // `HostedEvent::ContentReady` already calls `cx.notify()`; avoid redundant double-observe notifications.
                 let observe = cx.observe(&view, |_, _, _| {});

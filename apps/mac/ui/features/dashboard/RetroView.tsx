@@ -22,14 +22,11 @@ import { reasonOf } from "../../infra/api";
 import { useNow } from "../../infra/base/dom";
 import { ago } from "../../infra/base/format";
 import { useBoardSlice } from "../../infra/frame";
-import { defineEndpointQuery, ready, resourceTag, retryRead, useAgents, useQuery, useQueryClient } from "../../infra/query";
+import { issueRetroQuery, ready, resourceTag, useAgentsMap, useQuery, useQueryClient } from "../../infra/query";
 import { Link as A, useRouter, useSearch } from "../../infra/router";
 import { createEffect } from "../../infra/solid";
 import { KpiCard } from "./Kpi";
 import { formatRetroCsv, formatRetroMarkdown, retroDurationText, retroRateText, retroWindowLabel } from "./retroMarkdown";
-
-const issueRetroEndpoint = defineEndpointQuery("issue.retro.get", retryRead);
-const issueRetroQuery = (window: RetroWindow) => issueRetroEndpoint({ window });
 
 const STATUS_TAG_TONE: Readonly<Record<IssueStatusTone, TagTone>> = {
   leaf: "ok",
@@ -226,16 +223,15 @@ export function RetroView() {
   const { copied, copy } = useCopy({ onCopied: () => toast(t("web.base.dashboard.retro.copiedToast"), "info") });
   const queryClient = useQueryClient();
   const board = useBoardSlice();
-  const agents = useAgents();
+  const agentById = useAgentsMap();
 
   const setWindow = (next: RetroWindow) => {
     const href = next === "7d" ? "/dashboard/retro" : `/dashboard/retro?window=${next}`;
     router.navigate(href, { replace: true });
   };
 
-  const retro = useQuery(() => issueRetroQuery(window()));
+  const retro = useQuery(() => issueRetroQuery({ window: window() }));
   const report = computed<IssueRetroReport | undefined>(() => ready(retro, undefined));
-  const agentById = computed(() => new Map(ready(agents, []).map((a) => [a.id, a])));
   const agentName = (id: string) => agentById().get(id)?.name ?? id;
 
   let lastBoardSeq: number | undefined;

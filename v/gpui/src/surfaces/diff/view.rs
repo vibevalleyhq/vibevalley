@@ -5,10 +5,12 @@ use super::model::{DiffViewOptions, Mode, Row, next_hunk_row_index};
 #[cfg(test)]
 use super::model::{hunk_actions, rows};
 
-use std::collections::HashSet;
+use std::cell::RefCell;
+use std::collections::{HashMap, HashSet};
 #[cfg(test)]
 use std::ops::Range;
 use std::path::PathBuf;
+use std::rc::Rc;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -36,6 +38,14 @@ pub(super) enum HunkOp {
     Discard,
 }
 
+/// Per-row cached `(clean_text, merged_highlights)` for [`DiffView`] so window resize & scroll
+/// frames reuse pre-merged syntax + word-diff highlight spans without re-allocating or re-sorting.
+#[derive(Default)]
+pub(super) struct StyledLineCache {
+    pub(super) dark: bool,
+    pub(super) entries: HashMap<(usize, bool), (gpui::SharedString, Arc<[(std::ops::Range<usize>, gpui::HighlightStyle)]>)>,
+}
+
 pub struct DiffView {
     pub(super) repo_root: PathBuf,
     pub(super) spec: DiffSpec,
@@ -43,6 +53,7 @@ pub struct DiffView {
     pub(super) files: Option<Result<Arc<Vec<FileDiff>>, String>>,
     pub(super) prepared: Arc<Vec<PreparedFile>>,
     pub(super) rows: Arc<Vec<Row>>,
+    pub(super) styled_cache: Rc<RefCell<StyledLineCache>>,
     pub(super) collapsed: HashSet<usize>,
     pub(super) expansion: ExpansionState,
     pub(super) mode: Mode,
@@ -67,6 +78,7 @@ impl DiffView {
             files: None,
             prepared: Arc::new(Vec::new()),
             rows: Arc::new(Vec::new()),
+            styled_cache: Rc::new(RefCell::new(StyledLineCache::default())),
             collapsed: HashSet::new(),
             expansion: ExpansionState::default(),
             mode: Mode::Unified,
@@ -104,6 +116,7 @@ impl DiffView {
             self.files = None;
             self.prepared = Arc::new(Vec::new());
             self.rows = Arc::new(Vec::new());
+            self.styled_cache.borrow_mut().entries.clear();
             self.reload(cx);
         } else if view_changed {
             self.rebuild();
@@ -206,6 +219,7 @@ impl DiffView {
             Some(Ok(files)) => rows_with_state(files, &self.prepared, self.mode, &self.collapsed, &self.expansion),
             _ => Vec::new(),
         });
+        self.styled_cache.borrow_mut().entries.clear();
     }
 
     pub(super) fn set_mode(&mut self, mode: Mode, cx: &mut Context<Self>) {

@@ -17,6 +17,7 @@ import { toast } from "../../../../design/toasts";
 import { createAct } from "../../../../infra/act";
 import { api, background } from "../../../../infra/api";
 import { spentText, formatTokens } from "../../../../infra/base/format";
+import { encodePrettyJson } from "../../../../infra/base/json";
 import { useLink } from "../../../../infra/frame";
 import { mutateEndpoint, ready, resourceTag, useQueryClient, useRuntimes } from "../../../../infra/query";
 import { createEffect, createMemo } from "../../../../infra/solid";
@@ -94,7 +95,7 @@ export function RunDetail(props: {
     });
   };
   const copyTraceJson = () => {
-    copy(JSON.stringify({ id: props.entry.id, steps: steps(), telemetry: rollup() }, null, 2));
+    copy(encodePrettyJson({ id: props.entry.id, steps: steps(), telemetry: rollup() }));
   };
   const copyTraceMarkdown = () => {
     const lines = [`# ${entryName(props.entry)} (\`${props.entry.id}\`)`, ""];

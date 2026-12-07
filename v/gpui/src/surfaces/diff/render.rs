@@ -1,10 +1,13 @@
 //! GPUI rendering for [`super::DiffView`].
 
+use std::cell::RefCell;
 use std::ops::Range;
+use std::rc::Rc;
+use std::sync::Arc;
 
 use gpui::{
-    AnyElement, Context, FontWeight, HighlightStyle, Hsla, InteractiveElement as _, IntoElement, ParentElement as _, Render, StatefulInteractiveElement as _,
-    Styled as _, StyledText, Window, div, px, uniform_list,
+    AnyElement, Context, FontWeight, HighlightStyle, Hsla, InteractiveElement as _, IntoElement, ParentElement as _, Render, SharedString,
+    StatefulInteractiveElement as _, Styled as _, StyledText, Window, div, px, uniform_list,
 };
 use v_core::git::{Change, LineKind};
 use v_vfs::HighlightKind;
@@ -12,7 +15,7 @@ use v_vfs::HighlightKind;
 use crate::kit::{CompactIconTone, ThemeGlobal as Ui, ThemePalette as Palette, compact_icon_button, gpui_icon, icon_button, transparent};
 
 use super::model::{Mode, Row, Side, hunk_actions, max_line_number, split_hunk_header, totals};
-use super::view::{DiffView, HunkOp};
+use super::view::{DiffView, HunkOp, StyledLineCache};
 
 fn change_badge(change: Change, c: &Palette) -> (&'static str, Hsla, Hsla) {
     let warn_bg = Hsla {
@@ -93,10 +96,27 @@ pub(super) fn merge_highlight_ranges(
     out
 }
 
-fn styled(text: &str, syntax: &[(Range<usize>, HighlightKind)], emphasis: &[Range<usize>], color: Hsla, c: &Palette) -> StyledText {
-    let clean = text.trim_end_matches('\n');
-    let highlights = merge_highlight_ranges(clean.len(), clean, syntax, emphasis, color, c);
-    StyledText::new(clean.to_string()).with_highlights(highlights)
+fn styled_cached(
+    cache: &Rc<RefCell<StyledLineCache>>,
+    row_idx: usize,
+    is_right: bool,
+    text: &str,
+    syntax: &[(Range<usize>, HighlightKind)],
+    emphasis: &[Range<usize>],
+    color: Hsla,
+    c: &Palette,
+) -> StyledText {
+    let mut guard = cache.borrow_mut();
+    if guard.dark != c.dark {
+        guard.dark = c.dark;
+        guard.entries.clear();
+    }
+    let (clean, highlights) = guard.entries.entry((row_idx, is_right)).or_insert_with(|| {
+        let clean = text.trim_end_matches('\n');
+        let merged = merge_highlight_ranges(clean.len(), clean, syntax, emphasis, color, c);
+        (SharedString::from(clean.to_owned()), Arc::from(merged))
+    });
+    StyledText::new(clean.clone()).with_highlights(highlights.iter().cloned())
 }
 
 fn gutter_number(no: Option<u32>, width: f32, tinted: bool, border_right: bool, c: &Palette) -> gpui::Div {
@@ -146,7 +166,7 @@ fn code_cell(pad_right: f32, color: Hsla, text: StyledText) -> gpui::Div {
         .child(text)
 }
 
-fn side_cell(s: Option<&Side>, width: f32, c: &Palette) -> impl IntoElement {
+fn side_cell(s: Option<&Side>, row_idx: usize, is_right: bool, cache: &Rc<RefCell<StyledLineCache>>, width: f32, c: &Palette) -> impl IntoElement {
     let (bg, emph, sign, sign_color) = s.map_or((None, c.hover, " ", c.faint), |s| line_colors(s.kind, c));
     let mut cell = div().flex_1().min_w_0().h_full().flex().flex_row().items_center().overflow_hidden();
     if let Some(bg) = bg {
@@ -155,7 +175,10 @@ fn side_cell(s: Option<&Side>, width: f32, c: &Palette) -> impl IntoElement {
         cell = cell.bg(c.surface);
     }
     let text_color = if s.is_some_and(|s| s.kind == LineKind::NoNewline) { c.faint } else { c.text };
-    let content = s.map_or_else(|| StyledText::new(""), |s| styled(&s.text, &s.syntax, &s.emphasis, emph, c));
+    let content = s.map_or_else(
+        || StyledText::new(""),
+        |s| styled_cached(cache, row_idx, is_right, &s.text, &s.syntax, &s.emphasis, emph, c),
+    );
     cell.child(gutter_number(s.and_then(|s| s.no), width, bg.is_some() || s.is_none(), true, c))
         .child(sign_cell(20.0, sign, sign_color))
         .child(code_cell(12.0, text_color, content))
@@ -461,6 +484,7 @@ impl Render for DiffView {
             Some(Ok(files)) if files.is_empty() => state_card("No changes", "This diff target is clean.".into(), false, &colors),
             Some(Ok(files)) => {
                 let rows = self.rows.clone();
+                let styled_cache = self.styled_cache.clone();
                 let (can_stage, can_unstage, can_discard) = hunk_actions(&self.spec);
                 let entity = cx.entity();
                 let busy = self.busy;
@@ -773,16 +797,20 @@ impl Render for DiffView {
                                         .child(gutter_number(*old_no, num_w, bg.is_some(), false, &c))
                                         .child(gutter_number(*new_no, num_w, bg.is_some(), true, &c))
                                         .child(sign_cell(22.0, sign, sign_color))
-                                        .child(code_cell(14.0, text_color, styled(&side.text, &side.syntax, &side.emphasis, emph, &c)));
+                                        .child(code_cell(
+                                            14.0,
+                                            text_color,
+                                            styled_cached(&styled_cache, i, false, &side.text, &side.syntax, &side.emphasis, emph, &c),
+                                        ));
                                     if let Some(bg) = bg {
                                         row = row.bg(bg);
                                     }
                                     row.into_any_element()
                                 }
                                 Row::Pair { left, right } => base
-                                    .child(side_cell(left.as_ref(), num_w, &c))
+                                    .child(side_cell(left.as_ref(), i, false, &styled_cache, num_w, &c))
                                     .child(div().w(px(1.0)).h_full().flex_none().bg(c.border))
-                                    .child(side_cell(right.as_ref(), num_w, &c))
+                                    .child(side_cell(right.as_ref(), i, true, &styled_cache, num_w, &c))
                                     .into_any_element(),
                             }
                         })

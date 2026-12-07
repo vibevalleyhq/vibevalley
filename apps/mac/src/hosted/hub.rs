@@ -320,6 +320,50 @@ impl BridgeHub {
     }
 }
 
+/// Failure returned by [`call_server_typed`] when an in-process server op refuses or fails to decode.
+#[derive(Debug)]
+pub enum TypedRpcError {
+    Rpc(String),
+    MissingData,
+    Decode(serde_json::Error),
+}
+
+impl std::fmt::Display for TypedRpcError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Rpc(msg) => f.write_str(msg),
+            Self::MissingData => f.write_str("empty response payload"),
+            Self::Decode(err) => write!(f, "{err}"),
+        }
+    }
+}
+
+/// Invokes an in-process server op and decodes the response envelope's `data` once at the boundary.
+pub async fn call_server_typed<T: serde::de::DeserializeOwned>(
+    server: &Arc<dyn vibevalley_server::gateway::bridge::Server>,
+    ctx: vibevalley_server::gateway::bridge::CallerContext,
+    op: &str,
+    payload: Value,
+) -> Result<T, TypedRpcError> {
+    use vibevalley_server::gateway::bridge::ServerExt as _;
+
+    let res = server.clone().call_with(ctx, op.to_owned(), payload).await;
+    if res.biz_code != 0 {
+        return Err(TypedRpcError::Rpc(res.message));
+    }
+    let val = res.data.ok_or(TypedRpcError::MissingData)?;
+    serde_json::from_value(val).map_err(TypedRpcError::Decode)
+}
+
+/// Canonical single entry point for native GPUI consumers subscribing to typed zero-JSON
+/// server state slices, avoiding scattered `ServerExt::subscribe_typed` wiring across `shell/`.
+pub fn watch_typed_slice<T: vibevalley_server::context::TypedSlice>(
+    server: &dyn vibevalley_server::gateway::bridge::Server,
+) -> Option<tokio::sync::watch::Receiver<Arc<T>>> {
+    use vibevalley_server::gateway::bridge::ServerExt as _;
+    server.subscribe_typed::<T>()
+}
+
 pub(super) struct ChannelOutlet(pub(super) nsh_engine::HostChannel);
 
 impl vibevalley_server::gateway::bridge::Outlet for ChannelOutlet {

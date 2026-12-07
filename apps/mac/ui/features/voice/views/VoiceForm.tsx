@@ -16,7 +16,7 @@ import { createAct } from "../../../infra/act";
 import { reasonOf } from "../../../infra/api";
 import { createSettled, Keyed } from "../../../infra/base/dom";
 import { same } from "../../../infra/base/same";
-import { defineEndpointQuery, keyedQuery, providerQuery, providerVoicesQuery, ready, useQuery, useSettings } from "../../../infra/query";
+import { providerQuery, providerVoicesQuery, ready, settingValidateQuery, useQuery, useSettings } from "../../../infra/query";
 import { Link as A } from "../../../infra/router";
 import { useSaveSettings } from "../../../infra/settings";
 import { NativeCall } from "./NativeCall";
@@ -133,11 +133,10 @@ function VoiceBindingCard(props: { status: ProviderStatus }) {
 }
 
 /** What the server says is wrong with the draft, asked a moment after it last changed. */
-const problemQuery = defineEndpointQuery("setting.validate", { gcTime: 0 });
 
 function useProblem(update: () => SettingsUpdate) {
   const asked = createSettled(update);
-  const check = useQuery(() => keyedQuery(problemQuery(asked()), crypto.randomUUID()));
+  const check = useQuery(() => settingValidateQuery(asked()), { revision: asked });
   return () => ready(check, undefined)?.problem;
 }
 

@@ -1,4 +1,4 @@
-import { effect, keymap, Picker, Scroll, signal, Text, untracked, View, windowSize } from "nsh";
+import { effect, keymap, Picker, Scroll, signal, Text, untracked, View } from "nsh";
 
 import { t } from "@vibevalley/i18n";
 import { type LibraryItem, type LibrarySort, LibrarySortValues, type MediaJob, type Note, NOTE_TYPES, type NoteType } from "@vibevalley/protocol";
@@ -15,6 +15,7 @@ import { api, reasonOf } from "../../infra/api";
 import { attachmentData, decodeBase64Utf8 } from "../../infra/attachment";
 import { importLocalAttachment, localPathFromUri } from "../../infra/attachmentFile";
 import { useActive } from "../../infra/base/activity";
+import { useViewport } from "../../infra/base/viewport";
 import { useCollabSlice, useIssuesMap, useOpsSlice, useSessionsMap } from "../../infra/frame";
 import { currentHost } from "../../infra/host";
 import { libraryQuery } from "../../infra/libraryQuery";
@@ -186,11 +187,12 @@ export function LibraryPage() {
   );
   const activeCategoryCount = createMemo(() => countCategoryFilters(effectiveCategory()));
   const pageActive = useActive();
+  const vp = useViewport();
   let lastCompactToolbar = false;
   const compactToolbar = createMemo(() => {
     if (!pageActive()) return lastCompactToolbar;
     const measured = gridWidth();
-    const w = measured !== undefined && measured > 0 ? measured : windowSize().width - (contentSidebarOpen.get() ? 232 : 0) - 76;
+    const w = measured !== undefined && measured > 0 ? measured : vp().width - (contentSidebarOpen.get() ? 232 : 0) - 76;
     lastCompactToolbar = w < 920;
     return lastCompactToolbar;
   });
@@ -243,7 +245,7 @@ export function LibraryPage() {
       lastInner = Math.max(220, measured - 32);
       return lastInner;
     }
-    const w = windowSize().width;
+    const w = vp().width;
     const appRailW = w < 640 ? 68 : 76;
     const sideW = contentSidebarOpen.get() ? 232 : 0;
     const inspW = inspectorOpen() && w >= 640 ? 304 : 0;

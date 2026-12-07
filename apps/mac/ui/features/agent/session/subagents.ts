@@ -1,6 +1,8 @@
 import { list, t } from "@vibevalley/i18n";
 import type { Session } from "@vibevalley/protocol";
 
+import { encodeCompactJson } from "../../../infra/base/json";
+
 export type SubagentSummary = NonNullable<Session["subagents"]>;
 
 export function describeSubagents(summary: SubagentSummary) {
@@ -16,7 +18,7 @@ export function describeSubagents(summary: SubagentSummary) {
     } else {
       text = disconnected ? t("web.session.subagents.lastWait", { who, targets }) : t("web.session.subagents.wait", { who, targets });
     }
-    return { key: JSON.stringify([wait.threadId, wait.callId]), text };
+    return { key: encodeCompactJson([wait.threadId, wait.callId]), text };
   });
   return { name, waits };
 }

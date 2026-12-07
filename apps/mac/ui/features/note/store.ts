@@ -25,8 +25,9 @@ import { noteId } from "@vibevalley/protocol/schema";
 
 import { api } from "../../infra/api";
 import { decodeBase64Utf8 } from "../../infra/attachment";
+import { encodeJsonFile } from "../../infra/base/json";
 import { followNotePresence, followSuggestions } from "../../infra/gateway";
-import { endpointQuery, mutateEndpoint, type QueryClient, resourceTag, useQueryClient } from "../../infra/query";
+import { entityLinksListQuery, mutateEndpoint, noteBaseViewQuery, noteDocViewQuery, type QueryClient, resourceTag, useQueryClient } from "../../infra/query";
 import { noteSuffixOf } from "./html";
 import { saveTextFile } from "./views/noteFiles";
 
@@ -132,7 +133,7 @@ export async function exportNoteDirectory(note: Note, activeVersion?: number): P
     seq: listed.seq,
     files: files.filter((f): f is NoteFileContent => f !== undefined),
   };
-  return saveTextFile(`${safeName}${suffix}`, "application/json;charset=utf-8", `${JSON.stringify(bundle, null, 2)}\n`);
+  return saveTextFile(`${safeName}${suffix}`, "application/json;charset=utf-8", encodeJsonFile(bundle));
 }
 
 const presenceThrottleMs = 100;
@@ -232,15 +233,11 @@ export function useNotePresence(id: () => NoteId, opts?: { readonly enabled?: ()
   return { peers, publish, clear };
 }
 
-const noteDocEndpoint = endpointQuery("note.doc.view");
-const entityLinksEndpoint = endpointQuery("entity.link.list");
-const noteBaseEndpoint = endpointQuery("note.base.view");
+export const noteDocQuery = (id: string) => noteDocViewQuery({ id: noteId(id) });
 
-export const noteDocQuery = (id: string) => noteDocEndpoint({ id: noteId(id) });
+export const noteLinksQuery = (id: string) => entityLinksListQuery({ entityKind: "note", entityId: id });
 
-export const noteLinksQuery = (id: string) => entityLinksEndpoint({ entityKind: "note", entityId: id });
-
-export const issueLinksQuery = (id: string) => entityLinksEndpoint({ entityKind: "issue", entityId: id });
+export const issueLinksQuery = (id: string) => entityLinksListQuery({ entityKind: "issue", entityId: id });
 
 interface NoteBaseQueryInput {
   readonly id: string;
@@ -251,7 +248,7 @@ interface NoteBaseQueryInput {
 }
 
 export const noteBaseQuery = (req: NoteBaseQueryInput) =>
-  noteBaseEndpoint({
+  noteBaseViewQuery({
     id: noteId(req.id),
     ...(req.sheetId !== undefined && req.sheetId !== "" ? { sheetId: req.sheetId } : {}),
     ...(req.viewId !== undefined && req.viewId !== "" ? { viewId: req.viewId } : {}),
@@ -331,7 +328,7 @@ function plainTextToDocJson(text: string): string {
     .map((chunk) => chunk.trim())
     .filter(Boolean)
     .map((chunk, i) => ({ id: `b${i + 1}`, type: "prose", text: chunk }));
-  return `${JSON.stringify({ version: 1, blocks }, null, 2)}\n`;
+  return encodeJsonFile({ version: 1, blocks });
 }
 
 function inferNoteFile(filename: string, content: string): { readonly title: string; readonly noteType: NoteType; readonly content: string } {

@@ -1,10 +1,11 @@
-import { cleanup, computed, effect, Scroll, signal, Text, untracked, View } from "nsh";
+import { computed, effect, Scroll, signal, Text, untracked, View } from "nsh";
 
 import { t } from "@vibevalley/i18n";
 
 import { Button } from "../../design/Button";
 import { Icon } from "../../design/Icon";
 import { Popover } from "../../design/Popover";
+import { useInterval } from "../../infra/base/timer";
 import { dollyClient, type DollyPerfSnapshot, type PerfHitchOffender } from "./dollyClient";
 
 export interface HitchMonitorBadgeProps {
@@ -48,12 +49,14 @@ export function HitchMonitorBadge(props: HitchMonitorBadgeProps) {
   effect(() => {
     if (!props.active) return;
     void refresh();
-    if (!open()) return;
-    const timer = setInterval(() => {
-      void refresh();
-    }, 2_500);
-    cleanup(() => clearInterval(timer));
   });
+  useInterval(
+    () => {
+      void refresh();
+    },
+    2_500,
+    () => props.active && open(),
+  );
 
   const resp = computed(() => snapshot()?.responsiveness ?? null);
   const status = computed(() => resp()?.status ?? "healthy");

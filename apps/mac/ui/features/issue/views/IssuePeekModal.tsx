@@ -1,4 +1,4 @@
-import { computed, keymap, signal, Text, View, windowSize, type JSX } from "nsh";
+import { computed, keymap, signal, Text, View, type JSX } from "nsh";
 import { Dialog as Base } from "nsh/base";
 
 import { t } from "@vibevalley/i18n";
@@ -6,6 +6,7 @@ import { t } from "@vibevalley/i18n";
 import { useModalOverlay } from "../../../design/Dialog";
 import { IconButton } from "../../../design/IconButton";
 import { fadeAnimation } from "../../../design/motion";
+import { useViewport } from "../../../infra/base/viewport";
 import { VdpAnchor } from "../../../infra/vdpProbe";
 import { type BoardCard, cardStatusLabel } from "../model/cards";
 import { StatusMark } from "./Marks";
@@ -26,8 +27,9 @@ export function IssuePeekModal(props: {
   const instantDismiss = signal(false);
   useModalOverlay(() => !instantDismiss());
   const chrome = createIssueChrome();
+  const viewport = useViewport();
   const dims = computed(() => {
-    const vp = windowSize();
+    const vp = viewport();
     const width = Math.min(1260, Math.max(320, Math.min(vp.width - 24, Math.round(vp.width * 0.88))));
     const height = Math.min(940, Math.max(360, Math.min(vp.height - 32, Math.round(vp.height * 0.88))));
     const marginTop = Math.max(16, Math.round((vp.height - height) / 2));

@@ -207,6 +207,16 @@ export function onHostEvent<N extends keyof HostEventTypes>(name: N, listener: (
   return host.on(name, (raw) => listener(trustedHostEvent(name, raw)));
 }
 
+/** Subscribes to a native GPUI surface push event (e.g. Dolly playback or sheet frame events). */
+export function onNativeEvent(event: string, listener: (data: unknown) => void): () => void {
+  return host.on(event, listener);
+}
+
+/** Invokes a native GPUI surface RPC handler registered on `HostChannel` (e.g. Dolly playback). */
+export function callNative<T>(name: string, data: unknown = {}, options?: { readonly timeout?: number }): Promise<T> {
+  return host.call<T>(name, data, options);
+}
+
 /** Reactive slice reader: the bridge is trusted, so a frame is typed as it comes. */
 export function sliceFrame<K extends SliceKind>(kind: K): () => SliceMap[K] | null {
   const { entry, release } = acquireSlice(`${SLICE_PREFIX}${kind}`);

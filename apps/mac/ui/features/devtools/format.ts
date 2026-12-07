@@ -13,6 +13,7 @@ import { BizCode } from "@vibevalley/protocol/api";
 
 import type { TagTone } from "../../design/Tag";
 import { formatDurationMs as formatDuration } from "../../infra/base/format";
+import { encodePrettyJson } from "../../infra/base/json";
 
 export type DevToolsTab = "overview" | "routes" | "timeline" | "trajectory" | "state" | "lab" | "remote";
 
@@ -158,7 +159,7 @@ export function formatDurationMs(ms: number | undefined): string {
 export function formatJson(value: unknown): string {
   if (typeof value === "string") return value;
   try {
-    return JSON.stringify(value, null, 2);
+    return encodePrettyJson(value);
   } catch {
     return String(value);
   }

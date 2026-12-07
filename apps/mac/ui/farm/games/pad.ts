@@ -1,5 +1,6 @@
-import { cleanup, host, keymap } from "nsh";
+import { cleanup, keymap } from "nsh";
 
+import { onHostEvent } from "../../infra/bridge";
 import { createEffect, createSignal } from "../../infra/solid";
 import { playSound } from "../../infra/sound";
 
@@ -20,7 +21,7 @@ export function usePad(listen: Listener) {
     cleanup(keymap.bind(key, () => listen(button, true), { when: "notEditing", repeat }));
   }
   cleanup(
-    host.on("farm-key-up", (key) => {
+    onHostEvent("farm-key-up", (key) => {
       if (typeof key !== "string") return;
       const button = keys[key];
       if (button) listen(button, false);

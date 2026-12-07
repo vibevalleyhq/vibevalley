@@ -2,7 +2,6 @@ use std::time::Duration;
 
 use gpui::{Context, MouseButton, MouseMoveEvent, Window};
 use vibevalley_protocol::{BoardSlice, OpsSlice, SessionsSlice};
-use vibevalley_server::gateway::bridge::ServerExt as _;
 
 use crate::hosted::{HostedView, next_broadcast, next_watch};
 use crate::platform::theme::{MotionChoice, ThemeChoice, Ui};
@@ -145,152 +144,160 @@ impl Shell {
             return;
         }
         let initial_settings = crate::platform::island::IslandSettings::from_ui(&Ui::get(cx).settings);
-        match crate::platform::island::Island::start(initial_settings.clone()) {
-            Ok(Some((island, mut opened))) => {
-                let mut settings_rx = island.subscribe_settings();
-                let frame_sink = island.frame_sink();
-                self.overlays.island = Some(island);
-                let server = cx.global::<crate::hosted::BridgeHub>().0.server().clone();
+        let settings_for_bg = initial_settings.clone();
+        // Run binary lookup + `posix_spawn` off the GPUI main thread.
+        Self::bg(
+            cx,
+            move || crate::platform::island::Island::start(settings_for_bg),
+            move |shell, started, cx| {
+                if shell.overlays.island.is_some() || !Ui::get(cx).settings.island_enabled {
+                    return;
+                }
+                match started {
+                    Ok(Some((island, mut opened))) => {
+                        let mut settings_rx = island.subscribe_settings();
+                        let frame_sink = island.frame_sink();
+                        shell.overlays.island = Some(island);
+                        let server = cx.global::<crate::hosted::BridgeHub>().0.server().clone();
 
-                let routes = std::sync::Arc::new(v_core::sync::RwLock::new(std::collections::HashMap::<String, String>::new()));
-                let routes_for_click = routes.clone();
+                        let routes = std::sync::Arc::new(v_core::sync::RwLock::new(std::collections::HashMap::<String, String>::new()));
+                        let routes_for_click = routes.clone();
 
-                // Ends when the island drops (its settings sender closes) in `stop_island` or on quit.
-                v_core::rt::current_or_global_handle().spawn(async move {
-                    if let Some(ready) = server.ready() {
-                        ready.await;
-                    }
-                    let mut board_rx = server.subscribe_typed::<BoardSlice>();
-                    let mut sessions_rx = server.subscribe_typed::<SessionsSlice>();
-                    let mut ops_rx = server.subscribe_typed::<OpsSlice>();
-                    let mut live_rx = server.subscribe_live();
-
-                    let (agents_tx, mut agents_rx) = tokio::sync::mpsc::unbounded_channel::<Vec<vibevalley_protocol::Agent>>();
-                    let spawn_agent_fetch =
-                        |srv: std::sync::Arc<dyn vibevalley_server::gateway::bridge::Server>,
-                         tx: tokio::sync::mpsc::UnboundedSender<Vec<vibevalley_protocol::Agent>>| {
-                            v_core::rt::current_or_global_handle().spawn(async move {
-                                let env = srv
-                                    .call_with(
-                                        vibevalley_server::gateway::bridge::CallerContext::local(),
-                                        "agent.list".into(),
-                                        serde_json::json!({}),
-                                    )
-                                    .await;
-                                if env.error().is_none()
-                                    && let Some(data) = env.data
-                                    && let Ok(agents) = serde_json::from_value::<Vec<vibevalley_protocol::Agent>>(data)
-                                {
-                                    let _ = tx.send(agents);
-                                }
-                            });
-                        };
-                    spawn_agent_fetch(server.clone(), agents_tx.clone());
-
-                    let mut state = crate::platform::island::IslandState::default();
-                    if let Some(rx) = board_rx.as_mut() {
-                        state.apply_board(rx.borrow_and_update().clone());
-                    }
-                    if let Some(rx) = sessions_rx.as_mut() {
-                        state.apply_sessions(rx.borrow_and_update().clone());
-                    }
-                    if let Some(rx) = ops_rx.as_mut() {
-                        state.apply_ops(rx.borrow_and_update().clone());
-                    }
-                    let mut current_settings = initial_settings;
-                    let mut last_agent_fetch = std::time::Instant::now();
-
-                    let emit = |state: &mut crate::platform::island::IslandState,
-                                settings: &crate::platform::island::IslandSettings,
-                                routes: &v_core::sync::RwLock<std::collections::HashMap<String, String>>,
-                                sink: &crate::platform::island::IslandFrameSink| {
-                        let glance = state.build_glance(settings);
-                        *routes.write() = state.routes.clone();
-                        sink.show(&glance);
-                    };
-
-                    if current_settings.trigger_mode == vibevalley_protocol::HostIslandTriggerMode::Always {
-                        emit(&mut state, &current_settings, &routes, &frame_sink);
-                    }
-
-                    loop {
-                        let updated = tokio::select! {
-                            biased;
-                            changed = settings_rx.changed() => {
-                                if changed.is_err() {
-                                    break;
-                                }
-                                current_settings = settings_rx.borrow_and_update().clone();
-                                emit(&mut state, &current_settings, &routes, &frame_sink);
-                                continue;
+                        // Ends when the island drops (its settings sender closes) in `stop_island` or on quit.
+                        v_core::rt::current_or_global_handle().spawn(async move {
+                            if let Some(ready) = server.ready() {
+                                ready.await;
                             }
-                            maybe_agents = agents_rx.recv() => {
-                                let Some(agents) = maybe_agents else {
-                                    break;
+                            let mut board_rx = crate::hosted::watch_typed_slice::<BoardSlice>(&*server);
+                            let mut sessions_rx = crate::hosted::watch_typed_slice::<SessionsSlice>(&*server);
+                            let mut ops_rx = crate::hosted::watch_typed_slice::<OpsSlice>(&*server);
+                            let mut live_rx = server.subscribe_live();
+
+                            let (agents_tx, mut agents_rx) = tokio::sync::mpsc::unbounded_channel::<Vec<vibevalley_protocol::Agent>>();
+                            let spawn_agent_fetch =
+                                |srv: std::sync::Arc<dyn vibevalley_server::gateway::bridge::Server>,
+                                 tx: tokio::sync::mpsc::UnboundedSender<Vec<vibevalley_protocol::Agent>>| {
+                                    v_core::rt::current_or_global_handle().spawn(async move {
+                                        if let Ok(agents) = crate::hosted::call_server_typed::<Vec<vibevalley_protocol::Agent>>(
+                                            &srv,
+                                            vibevalley_server::gateway::bridge::CallerContext::local(),
+                                            "agent.list",
+                                            serde_json::json!({}),
+                                        )
+                                        .await
+                                        {
+                                            let _ = tx.send(agents);
+                                        }
+                                    });
                                 };
-                                state.set_agents(agents);
-                                emit(&mut state, &current_settings, &routes, &frame_sink);
-                                continue;
-                            }
-                            board = next_watch(&mut board_rx) => match board {
-                                Some(board) => {
-                                    state.apply_board(board);
-                                    true
-                                }
-                                None => false,
-                            },
-                            sessions = next_watch(&mut sessions_rx) => match sessions {
-                                Some(sessions) => {
-                                    state.apply_sessions(sessions);
-                                    true
-                                }
-                                None => false,
-                            },
-                            ops = next_watch(&mut ops_rx) => match ops {
-                                Some(ops) => {
-                                    state.apply_ops(ops);
-                                    true
-                                }
-                                None => false,
-                            },
-                            live = next_broadcast(&mut live_rx, "island.live") => match live {
-                                Some(live) => {
-                                    state.apply_live(&live);
-                                    true
-                                }
-                                None => false,
-                            },
-                        };
-                        if !updated {
-                            continue;
-                        }
-                        if state.has_unknown_profiles() && last_agent_fetch.elapsed() >= Duration::from_secs(3) {
-                            last_agent_fetch = std::time::Instant::now();
                             spawn_agent_fetch(server.clone(), agents_tx.clone());
-                        }
-                        emit(&mut state, &current_settings, &routes, &frame_sink);
-                    }
-                });
 
-                cx.spawn(async move |this, cx| {
-                    while let Some(id) = opened.recv().await {
-                        let route = routes_for_click.read().get(&id).cloned().unwrap_or_else(|| format!("/issues/{id}"));
-                        if this
-                            .update(cx, |shell, cx| {
-                                shell.navigate_workbench(&route, cx);
-                                cx.activate(true);
-                            })
-                            .is_err()
-                        {
-                            break;
-                        }
+                            let mut state = crate::platform::island::IslandState::default();
+                            if let Some(rx) = board_rx.as_mut() {
+                                state.apply_board(rx.borrow_and_update().clone());
+                            }
+                            if let Some(rx) = sessions_rx.as_mut() {
+                                state.apply_sessions(rx.borrow_and_update().clone());
+                            }
+                            if let Some(rx) = ops_rx.as_mut() {
+                                state.apply_ops(rx.borrow_and_update().clone());
+                            }
+                            let mut current_settings = initial_settings;
+                            let mut last_agent_fetch = std::time::Instant::now();
+
+                            let emit = |state: &mut crate::platform::island::IslandState,
+                                        settings: &crate::platform::island::IslandSettings,
+                                        routes: &v_core::sync::RwLock<std::collections::HashMap<String, String>>,
+                                        sink: &crate::platform::island::IslandFrameSink| {
+                                let glance = state.build_glance(settings);
+                                *routes.write() = state.routes.clone();
+                                sink.show(&glance);
+                            };
+
+                            if current_settings.trigger_mode == vibevalley_protocol::HostIslandTriggerMode::Always {
+                                emit(&mut state, &current_settings, &routes, &frame_sink);
+                            }
+
+                            loop {
+                                let updated = tokio::select! {
+                                    biased;
+                                    changed = settings_rx.changed() => {
+                                        if changed.is_err() {
+                                            break;
+                                        }
+                                        current_settings = settings_rx.borrow_and_update().clone();
+                                        emit(&mut state, &current_settings, &routes, &frame_sink);
+                                        continue;
+                                    }
+                                    maybe_agents = agents_rx.recv() => {
+                                        let Some(agents) = maybe_agents else {
+                                            break;
+                                        };
+                                        state.set_agents(agents);
+                                        emit(&mut state, &current_settings, &routes, &frame_sink);
+                                        continue;
+                                    }
+                                    board = next_watch(&mut board_rx) => match board {
+                                        Some(board) => {
+                                            state.apply_board(board);
+                                            true
+                                        }
+                                        None => false,
+                                    },
+                                    sessions = next_watch(&mut sessions_rx) => match sessions {
+                                        Some(sessions) => {
+                                            state.apply_sessions(sessions);
+                                            true
+                                        }
+                                        None => false,
+                                    },
+                                    ops = next_watch(&mut ops_rx) => match ops {
+                                        Some(ops) => {
+                                            state.apply_ops(ops);
+                                            true
+                                        }
+                                        None => false,
+                                    },
+                                    live = next_broadcast(&mut live_rx, "island.live") => match live {
+                                        Some(live) => {
+                                            state.apply_live(&live);
+                                            true
+                                        }
+                                        None => false,
+                                    },
+                                };
+                                if !updated {
+                                    continue;
+                                }
+                                if state.has_unknown_profiles() && last_agent_fetch.elapsed() >= Duration::from_secs(3) {
+                                    last_agent_fetch = std::time::Instant::now();
+                                    spawn_agent_fetch(server.clone(), agents_tx.clone());
+                                }
+                                emit(&mut state, &current_settings, &routes, &frame_sink);
+                            }
+                        });
+
+                        cx.spawn(async move |this, cx| {
+                            while let Some(id) = opened.recv().await {
+                                let route = routes_for_click.read().get(&id).cloned().unwrap_or_else(|| format!("/issues/{id}"));
+                                if this
+                                    .update(cx, |shell, cx| {
+                                        shell.navigate_workbench(&route, cx);
+                                        cx.activate(true);
+                                    })
+                                    .is_err()
+                                {
+                                    break;
+                                }
+                            }
+                        })
+                        .detach();
                     }
-                })
-                .detach();
-            }
-            Ok(None) => {}
-            Err(error) => tracing::warn!(error = %error, "failed to start island"),
-        }
+                    Ok(None) => {}
+                    Err(error) => tracing::warn!(error = %error, "failed to start island"),
+                }
+            },
+        );
     }
 
     pub(super) fn stop_island(&mut self) {

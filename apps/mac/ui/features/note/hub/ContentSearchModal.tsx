@@ -14,6 +14,7 @@ import { Bubble } from "../../../design/Tip";
 import { useNow } from "../../../infra/base/dom";
 import { ago } from "../../../infra/base/format";
 import { spelled } from "../../../infra/base/search";
+import { useOpsSlice } from "../../../infra/frame";
 import { libraryQuery } from "../../../infra/libraryQuery";
 import { ready, useQuery } from "../../../infra/query";
 import { useRouter } from "../../../infra/router";
@@ -72,8 +73,12 @@ const mediaIcon: Record<LibraryFileKind, IconName> = {
 function SearchBody() {
   const router = useRouter();
   const now = useNow();
+  const ops = useOpsSlice();
   const notes = useNotes(() => ({}));
-  const media = useQuery(() => libraryQuery({ text: "", sort: "recent" }), { interval: () => 10_000, keepPrevious: true });
+  const media = useQuery(() => libraryQuery({ text: "", sort: "recent" }), {
+    keepPrevious: true,
+    revision: () => ops()?.seq ?? 0,
+  });
 
   const query = signal("");
   const scope = signal<"all" | "notes" | "media">("all");

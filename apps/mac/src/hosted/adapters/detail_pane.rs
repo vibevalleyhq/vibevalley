@@ -17,7 +17,6 @@ pub use vibevalley_core::detail_markdown::{DetailKind, canonical_detail_route, p
 use vibevalley_core::detail_markdown::{DetailMarkdown as LoadedDetail, format_issue_markdown, format_note_markdown};
 use vibevalley_protocol::{DocView, Issue, Note, NoteContent, NoteType};
 use vibevalley_rich::{NativeMarkdownDoc, NativeMarkdownEvent, native_markdown_root};
-use vibevalley_server::ServerExt as _;
 
 use crate::platform::theme::Ui;
 use v_gpui::kit::{gpui_icon, icon_button};
@@ -217,46 +216,35 @@ impl DetailView {
 }
 
 async fn fetch_detail_markdown(server: &std::sync::Arc<dyn vibevalley_server::Server>, kind: DetailKind, id: &str) -> Result<LoadedDetail, String> {
+    use crate::hosted::{TypedRpcError, call_server_typed};
+
+    let map_err = |label: &'static str, not_found: &'static str| {
+        move |err: TypedRpcError| match err {
+            TypedRpcError::Rpc(msg) => msg,
+            TypedRpcError::MissingData => format!("{not_found} not found"),
+            TypedRpcError::Decode(e) => format!("Failed to decode {label}: {e}"),
+        }
+    };
+
     match kind {
         DetailKind::Issue => {
-            let res = server
-                .clone()
-                .call_with(vibevalley_server::CallerContext::default(), "issue.get".to_owned(), json!({ "id": id }))
-                .await;
-            if res.biz_code != 0 {
-                return Err(res.message);
-            }
-            let val = res.data.ok_or_else(|| "Issue not found".to_owned())?;
-            let issue: Issue = serde_json::from_value(val).map_err(|e| format!("Failed to decode issue: {e}"))?;
+            let issue: Issue = call_server_typed(server, vibevalley_server::CallerContext::default(), "issue.get", json!({ "id": id }))
+                .await
+                .map_err(map_err("issue", "Issue"))?;
             Ok(format_issue_markdown(&issue))
         }
         DetailKind::Note => {
-            let meta_res = server
-                .clone()
-                .call_with(vibevalley_server::CallerContext::default(), "note.get".to_owned(), json!({ "id": id }))
-                .await;
-            if meta_res.biz_code != 0 {
-                return Err(meta_res.message);
-            }
-            let meta_val = meta_res.data.ok_or_else(|| "Note not found".to_owned())?;
-            let note: Note = serde_json::from_value(meta_val).map_err(|e| format!("Failed to decode note: {e}"))?;
+            let note: Note = call_server_typed(server, vibevalley_server::CallerContext::default(), "note.get", json!({ "id": id }))
+                .await
+                .map_err(map_err("note", "Note"))?;
             let doc_body = if note.note_type == NoteType::Doc {
-                let doc_res = server
-                    .clone()
-                    .call_with(vibevalley_server::CallerContext::default(), "note.doc.view".to_owned(), json!({ "id": id }))
-                    .await;
-                let text = if let Some(val) = doc_res.data
-                    && let Ok(doc_view) = serde_json::from_value::<DocView>(val)
+                let text = if let Ok(doc_view) =
+                    call_server_typed::<DocView>(server, vibevalley_server::CallerContext::default(), "note.doc.view", json!({ "id": id })).await
                 {
                     vibevalley_note::doc::blocks_to_markdown(&doc_view.blocks)
                 } else {
-                    let content_res = server
-                        .clone()
-                        .call_with(vibevalley_server::CallerContext::default(), "note.content.get".to_owned(), json!({ "id": id }))
-                        .await;
-                    content_res
-                        .data
-                        .and_then(|v| serde_json::from_value::<NoteContent>(v).ok())
+                    call_server_typed::<NoteContent>(server, vibevalley_server::CallerContext::default(), "note.content.get", json!({ "id": id }))
+                        .await
                         .map(|c| c.content)
                         .unwrap_or_default()
                 };

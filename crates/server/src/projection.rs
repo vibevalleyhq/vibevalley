@@ -9,11 +9,11 @@ use vibevalley_core::projection::{
     CollabInput, OpsInput, prepare_shared_context, project_board_shared, project_collab, project_farm_shared, project_inbox_shared, project_ops,
     project_sessions_shared,
 };
-use vibevalley_protocol::{ApiError, Chat as ProtocolChat, FarmFrame, SliceKind};
+use vibevalley_protocol::{ApiError, Chat as ProtocolChat, SliceKind};
 
 use crate::channel::Chat;
 use crate::context::feed::{ProjectedSlice, TypedBatchOutcome};
-use crate::context::{Context, encode_slice};
+use crate::context::{Context, SliceFeed, encode_slice};
 use crate::cron::Scheduler as CronScheduler;
 use crate::game::Game;
 use crate::issue::Board;
@@ -33,9 +33,17 @@ pub(crate) struct SliceSources {
     pub repo: Arc<Repo>,
 }
 
-fn encode_projected<T: serde::Serialize>(slice: &T, wrap: impl FnOnce() -> ProjectedSlice) -> Result<(FeedPublish, Option<ProjectedSlice>), String> {
+fn encode_projected<T: serde::Serialize>(
+    feed: &SliceFeed,
+    slice: &T,
+    wrap: impl FnOnce() -> ProjectedSlice,
+) -> Result<(FeedPublish, Option<ProjectedSlice>), String> {
     match encode_slice(slice) {
-        Ok(json) => Ok((FeedPublish::Payload(json), Some(wrap()))),
+        Ok(json) => {
+            let projected = wrap();
+            feed.record_typed_value(json.clone(), projected.clone());
+            Ok((FeedPublish::Payload(json), Some(projected)))
+        }
         Err(e) => Err(e.message),
     }
 }
@@ -120,7 +128,9 @@ pub(crate) async fn project_slices_batch_typed(sources: &SliceSources, batch: &[
                         Some(sources.ctx.clock.now_ms()),
                         seq,
                     ));
-                    encode_projected(slice.as_ref(), || ProjectedSlice::Board(Arc::clone(&slice)))
+                    encode_projected(sources.ctx.feed.feed(SliceKind::Board), slice.as_ref(), || {
+                        ProjectedSlice::Board(Arc::clone(&slice))
+                    })
                 }
                 (Err(e), _) | (_, Err(e)) => Err(e.clone()),
                 (Ok(None), Ok(_)) => unreachable!("core snapshot always loaded for Board"),
@@ -143,7 +153,9 @@ pub(crate) async fn project_slices_batch_typed(sources: &SliceSources, batch: &[
                                 sources.ctx.live.machines_snapshot(),
                                 seq,
                             ));
-                            encode_projected(slice.as_ref(), || ProjectedSlice::Sessions(Arc::clone(&slice)))
+                            encode_projected(sources.ctx.feed.feed(SliceKind::Sessions), slice.as_ref(), || {
+                                ProjectedSlice::Sessions(Arc::clone(&slice))
+                            })
                         }
                         Err(e) => Err(dberr(e)),
                     }
@@ -161,7 +173,9 @@ pub(crate) async fn project_slices_batch_typed(sources: &SliceSources, batch: &[
                         connectors: sources.ctx.live.connectors_snapshot(),
                     };
                     let slice = Arc::new(project_collab(&input, seq));
-                    encode_projected(slice.as_ref(), || ProjectedSlice::Collab(Arc::clone(&slice)))
+                    encode_projected(sources.ctx.feed.feed(SliceKind::Collab), slice.as_ref(), || {
+                        ProjectedSlice::Collab(Arc::clone(&slice))
+                    })
                 }
                 Err(e) => Err(e.clone()),
             },
@@ -177,7 +191,9 @@ pub(crate) async fn project_slices_batch_typed(sources: &SliceSources, batch: &[
                         call_reason,
                         seq,
                     ));
-                    encode_projected(slice.as_ref(), || ProjectedSlice::Inbox(Arc::clone(&slice)))
+                    encode_projected(sources.ctx.feed.feed(SliceKind::Inbox), slice.as_ref(), || {
+                        ProjectedSlice::Inbox(Arc::clone(&slice))
+                    })
                 }
                 (Err(e), _) | (_, Err(e)) => Err(e.clone()),
                 (Ok(None), Ok(_)) => unreachable!("core snapshot always loaded for Inbox"),
@@ -189,7 +205,9 @@ pub(crate) async fn project_slices_batch_typed(sources: &SliceSources, batch: &[
                         media: Some(media),
                     };
                     let slice = Arc::new(project_ops(&input, seq));
-                    encode_projected(slice.as_ref(), || ProjectedSlice::Ops(Arc::clone(&slice)))
+                    encode_projected(sources.ctx.feed.feed(SliceKind::Ops), slice.as_ref(), || {
+                        ProjectedSlice::Ops(Arc::clone(&slice))
+                    })
                 }
                 Err(e) => Err(err(e)),
             },
@@ -204,19 +222,13 @@ pub(crate) async fn project_slices_batch_typed(sources: &SliceSources, batch: &[
                             let arc_frame = Arc::new(frame);
                             match encode_slice(arc_frame.as_ref()) {
                                 Ok(burst_json) => {
+                                    let farm_feed = sources.ctx.feed.feed(SliceKind::Farm);
+                                    farm_feed.record_typed_value(burst_json.clone(), ProjectedSlice::Farm(Arc::clone(&arc_frame)));
                                     if !has_effects {
-                                        sources.ctx.feed.feed(SliceKind::Farm).record_clean_farm(burst_json.clone(), burst_json.clone());
+                                        farm_feed.record_clean_farm(burst_json.clone(), burst_json.clone());
                                         Ok((FeedPublish::Payload(burst_json), Some(ProjectedSlice::Farm(arc_frame))))
                                     } else {
-                                        let clean = FarmFrame {
-                                            seq: arc_frame.seq,
-                                            view: arc_frame.view.clone(),
-                                            progress: arc_frame.progress.clone(),
-                                            effects: Vec::new(),
-                                        };
-                                        if let Ok(clean_json) = encode_slice(&clean) {
-                                            sources.ctx.feed.feed(SliceKind::Farm).record_clean_farm(burst_json.clone(), clean_json);
-                                        }
+                                        farm_feed.record_clean_farm_lazy(burst_json.clone(), Arc::clone(&arc_frame));
                                         Ok((FeedPublish::Force(burst_json), Some(ProjectedSlice::Farm(arc_frame))))
                                     }
                                 }

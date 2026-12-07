@@ -15,7 +15,30 @@ impl Shell {
         self.push_sidebar_topics(SidebarTopics::ALL, cx);
     }
 
+    /// Coalesces all sidebar/inspector/workbench topic pushes made during a GPUI effect batch into
+    /// a single encode + push pass before paint, avoiding duplicate frame serialization when
+    /// multiple state transitions fire back-to-back in the same turn.
     pub(in crate::shell) fn push_sidebar_topics(&mut self, topics: SidebarTopics, cx: &mut Context<Self>) {
+        if topics.is_empty() {
+            return;
+        }
+        self.workspace.pending_sidebar_topics.merge(topics);
+        if self.workspace.sidebar_flush_scheduled {
+            return;
+        }
+        self.workspace.sidebar_flush_scheduled = true;
+        let entity = cx.entity().downgrade();
+        cx.defer(move |cx| {
+            let _ = entity.update(cx, |this, cx| this.flush_sidebar_topics(cx));
+        });
+    }
+
+    fn flush_sidebar_topics(&mut self, cx: &mut Context<Self>) {
+        self.workspace.sidebar_flush_scheduled = false;
+        let topics = std::mem::take(&mut self.workspace.pending_sidebar_topics);
+        if topics.is_empty() {
+            return;
+        }
         if topics.rail {
             self.publish_host_debug(cx);
         }

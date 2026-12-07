@@ -12,6 +12,29 @@ use super::highlight::prepare;
 use super::toolbar::{build_html_preview_bundle, build_html_preview_document, is_html_path};
 use super::{HtmlViewMode, MAX_BYTES, State};
 
+enum HtmlPreviewEvent<'a> {
+    Covered(bool),
+    Html(&'a str),
+}
+
+impl HtmlPreviewEvent<'_> {
+    const fn wire_name(&self) -> &'static str {
+        match self {
+            Self::Covered(_) => "covered",
+            Self::Html(_) => "html",
+        }
+    }
+
+    fn emit(self, host: &nsh_engine::HostChannel) {
+        let name = self.wire_name();
+        let payload = match self {
+            Self::Covered(covered) => serde_json::Value::Bool(covered),
+            Self::Html(html) => serde_json::Value::String(html.to_owned()),
+        };
+        let _ = host.send(name, payload);
+    }
+}
+
 pub enum ViewerEvent {
     OpenInEditor(EditorTarget),
     Preview,
@@ -124,7 +147,7 @@ impl FileViewer {
 
     fn sync_html_covered(&self, cx: &gpui::App) {
         if let Some(app) = &self.html_preview {
-            let _ = app.read(cx).host().send("covered", serde_json::Value::Bool(self.html_covered()));
+            HtmlPreviewEvent::Covered(self.html_covered()).emit(&app.read(cx).host());
         }
     }
 
@@ -276,7 +299,7 @@ impl FileViewer {
                 v.show_skeleton = false;
                 v.reloads += 1;
                 if let (State::Text { html_doc: Some(html), .. }, Some(app)) = (&v.state, &v.html_preview) {
-                    let _ = app.read(cx).host().send("html", serde_json::Value::String(html.to_string()));
+                    HtmlPreviewEvent::Html(html.as_ref()).emit(&app.read(cx).host());
                 } else if !matches!(v.state, State::Text { html_doc: Some(_), .. }) {
                     v.drop_html_preview();
                 }

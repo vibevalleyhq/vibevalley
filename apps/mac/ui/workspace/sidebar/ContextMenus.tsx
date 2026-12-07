@@ -11,7 +11,8 @@ import { motionClass, popupTransition } from "../../design/motion";
 import { Bubble } from "../../design/Tip";
 import { toast } from "../../design/toasts";
 import { api, background } from "../../infra/api";
-import { act, frame } from "../../infra/bridge";
+import { act } from "../../infra/bridge";
+import { useGitFrame } from "../../infra/frame";
 import { menuDangerItemClass, menuItemClass, menuPopupClass, menuSeparatorClass } from "../chrome";
 import { groupFoldKey, repoFoldKey, type RepoNode, type SidebarTreeCtx, type WorktreeGroup } from "./model";
 
@@ -65,7 +66,7 @@ export function RepoContextMenu(props: { repo: RepoNode; ctx: SidebarTreeCtx; tr
 export function WorktreeContextMenu(props: { group: WorktreeGroup; setFold: (key: string, expanded: boolean) => void; trigger: JSX.Element }) {
   const confirmRemove = signal(false);
   const removing = signal(false);
-  const git = frame("git");
+  const git = useGitFrame();
 
   effect(() => {
     if (!removing()) return;

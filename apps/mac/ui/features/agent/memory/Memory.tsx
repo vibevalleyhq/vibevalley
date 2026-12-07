@@ -13,24 +13,12 @@ import { useNow } from "../../../infra/base/dom";
 import { ago } from "../../../infra/base/format";
 import { omitUndefined } from "../../../infra/base/omit";
 import { useSessionsMap } from "../../../infra/frame";
-import {
-  defineEndpointQuery,
-  keyedQuery,
-  mutateEndpoint,
-  ready,
-  retryRead,
-  useEndpointMutation,
-  useQuery,
-  useQueryClient,
-  useRepos,
-} from "../../../infra/query";
+import { mutateEndpoint, ready, useEndpointMutation, useQuery, useQueryClient, useRepos, memoryListQuery, memoryRecallQuery } from "../../../infra/query";
 
 /** Notes not tied to a repo. */
 const everywhere = "*";
 
-const memoryEndpoint = defineEndpointQuery("memory.list", retryRead);
-const memoryQuery = (agent: string) => memoryEndpoint({ agent });
-const recallQuery = defineEndpointQuery("memory.recall", retryRead);
+const memoryQuery = (agent: string) => memoryListQuery({ agent });
 const useMemory = (agent: () => string) => useQuery(() => memoryQuery(agent()));
 
 /** Forgetting a memory, from either panel: a refusal in the error tone. */
@@ -254,8 +242,9 @@ function RecallPreview(props: { agent: string }) {
   const text = signal("");
   const where = computed(() => repo() || repos()[0] || "");
   const memory = useMemory(() => props.agent);
-  const previewQuery = useQuery(() => keyedQuery(recallQuery({ agent: props.agent, repo: where(), text: text() }), memory.snapshot().record?.updatedAt ?? 0), {
+  const previewQuery = useQuery(() => memoryRecallQuery({ agent: props.agent, repo: where(), text: text() }), {
     enabled: () => where() !== "",
+    revision: () => memory.snapshot().record?.updatedAt ?? 0,
   });
   const preview = computed(() => ready(previewQuery, undefined));
   const lines = computed(() => preview()?.lines ?? []);

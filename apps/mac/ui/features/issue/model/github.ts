@@ -1,8 +1,6 @@
 import type { Issue } from "@vibevalley/protocol";
 
-import { defineEndpointQuery, keyedQuery, retryRead, useQuery } from "../../../infra/query";
-
-const githubQuery = defineEndpointQuery("issue.github.list", retryRead);
+import { issueGithubListQuery, useQuery } from "../../../infra/query";
 
 /** What the issue delivered on GitHub, as the key reads it: a new PR, its state, or a new receipt asks the server again. */
 const deliveredKey = (issue: Issue) => {
@@ -13,4 +11,4 @@ const deliveredKey = (issue: Issue) => {
 
 /** The GitHub pull requests and issues the server found for the issue (`issue.github.list`), filled by `gh` where it could. */
 export const useIssueGitHub = (issue: () => Issue) =>
-  useQuery(() => keyedQuery(githubQuery({ id: issue().id }), deliveredKey(issue())), { keepPrevious: true });
+  useQuery(() => issueGithubListQuery({ id: issue().id }), { keepPrevious: true, revision: () => deliveredKey(issue()) });

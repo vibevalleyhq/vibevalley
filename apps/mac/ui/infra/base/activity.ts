@@ -11,6 +11,9 @@ export const ActivityContext = context<Accessor<boolean>>(alwaysActive);
 
 export const useActive = (): Accessor<boolean> => ActivityContext();
 
+/** True when the current reactive scope is not inside a `keepAlive` activity boundary (e.g. root `Shell`, modals, unit tests). */
+export const isAlwaysActive = (active: Accessor<boolean>): boolean => active === alwaysActive;
+
 type Bind = typeof keymap.bind;
 
 /**

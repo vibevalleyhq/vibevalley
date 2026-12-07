@@ -68,7 +68,13 @@ impl IslandFrameSink {
 }
 
 fn send_glance_frame(frames: &watch::Sender<Option<String>>, glance: &Glance) {
-    let frame = serde_json::json!({ "glance": glance }).to_string();
+    #[derive(serde::Serialize)]
+    struct GlanceEnvelope<'a> {
+        glance: &'a Glance,
+    }
+    let Ok(frame) = serde_json::to_string(&GlanceEnvelope { glance }) else {
+        return;
+    };
     frames.send_if_modified(|current| {
         if current.as_deref() == Some(frame.as_str()) {
             false

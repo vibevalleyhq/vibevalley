@@ -9,8 +9,9 @@ import { ConfirmDialog } from "../design/ConfirmButton";
 import { PaneLayer } from "../design/Layer";
 import { RichPreviewModal, type RichPreviewPayload } from "../design/RichPreviewModal";
 import { api, newSendKey } from "../infra/api";
-import { act, frame } from "../infra/bridge";
+import { act } from "../infra/bridge";
 import type { DictateSlot } from "../infra/dictation";
+import { useFilesFrame, useGitFrame, useRailFrame } from "../infra/frame";
 import { readChatPaneParams } from "../infra/hostParams";
 import { coreBridge } from "../infra/rich";
 import { useVdpNode } from "../infra/vdpProbe";
@@ -75,9 +76,9 @@ const RUNTIMES_RETRY_MS = 5_000;
 
 export function WorkspaceChatPane(props: { readonly dictate?: DictateSlot | undefined }) {
   const { tabId, cwd, repo, sessionId: initialSessionId, runtime: initialRuntime } = readChatPaneParams();
-  const filesFrame = frame("files");
-  const gitFrame = frame("git");
-  const railFrame = frame("rail");
+  const filesFrame = useFilesFrame();
+  const gitFrame = useGitFrame();
+  const railFrame = useRailFrame();
 
   const runtimes = signal<readonly WorkspaceRuntimeOption[]>([]);
   const agents = signal<readonly WorkspaceAgentOption[]>([]);
@@ -130,10 +131,9 @@ export function WorkspaceChatPane(props: { readonly dictate?: DictateSlot | unde
         const fetchedIssues = issuesRes.status === "fulfilled" ? issuesRes.value : [];
         if (issuesRes.status === "fulfilled") {
           repoIssues.set(fetchedIssues);
-          const bridge = coreBridge();
-          if (bridge?.setIssueDirectory !== undefined) {
-            bridge.setIssueDirectory(fetchedIssues);
-            issueDirectoryRevision.set(untracked(issueDirectoryRevision) + 1);
+          const rev = coreBridge()?.issueDirectoryRevision?.();
+          if (rev !== undefined) {
+            issueDirectoryRevision.set(rev);
           }
         }
         hashRefs.set(buildHashRefItems(fetchedIssues, notesRes.status === "fulfilled" ? notesRes.value : []));
@@ -257,7 +257,19 @@ export function WorkspaceChatPane(props: { readonly dictate?: DictateSlot | unde
   const rawToolEntries = computed(() => activeProjection()?.toolEntries ?? []);
   const toolEntriesBySeq = computed((): ReadonlyMap<number, ChatToolStepProjection> => new Map(rawToolEntries().map((e) => [e.seq, e])));
 
-  const mentionedIssueNumbers = computed(() => extractMentionedIssueNumbers(shownSteps(), draft()));
+  // Separate historical step mentions from composer draft mentions so typing 1 character
+  // never re-scans hundreds of historical chat steps.
+  const stepMentionedIssueNumbers = computed(() => extractMentionedIssueNumbers(shownSteps(), ""));
+  const draftMentionedIssueNumbers = computed(() => extractMentionedIssueNumbers([], draft()));
+  const mentionedIssueNumbers = computed(() => {
+    const fromSteps = stepMentionedIssueNumbers();
+    const fromDraft = draftMentionedIssueNumbers();
+    if (fromDraft.length === 0) return fromSteps;
+    if (fromSteps.length === 0) return fromDraft;
+    const merged = new Set(fromSteps);
+    for (const n of fromDraft) merged.add(n);
+    return [...merged];
+  });
   effect(() => {
     if (!host.available()) return;
     const sid = sessionId();

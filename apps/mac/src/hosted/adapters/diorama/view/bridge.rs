@@ -2,12 +2,12 @@ use std::sync::Arc;
 use std::time::Instant;
 
 use gpui::Context;
-use serde_json::{Value, json};
+use serde_json::json;
 use tokio::sync::watch;
 use vibevalley_protocol::{BoardSlice, CollabSlice, FarmFrame, InboxSlice, SessionsSlice};
-use vibevalley_server::gateway::bridge::{Server, ServerExt as _};
+use vibevalley_server::gateway::bridge::Server;
 
-use crate::hosted::{BridgeHub, next_watch};
+use crate::hosted::{BridgeHub, call_server_typed, next_watch};
 
 use super::{DioramaView, SceneState};
 
@@ -37,11 +37,11 @@ impl DioramaFeeds {
             ready.await;
         }
         Self {
-            farm: server.subscribe_typed::<FarmFrame>(),
-            board: server.subscribe_typed::<BoardSlice>(),
-            sessions: server.subscribe_typed::<SessionsSlice>(),
-            inbox: server.subscribe_typed::<InboxSlice>(),
-            collab: server.subscribe_typed::<CollabSlice>(),
+            farm: crate::hosted::watch_typed_slice::<FarmFrame>(server),
+            board: crate::hosted::watch_typed_slice::<BoardSlice>(server),
+            sessions: crate::hosted::watch_typed_slice::<SessionsSlice>(server),
+            inbox: crate::hosted::watch_typed_slice::<InboxSlice>(server),
+            collab: crate::hosted::watch_typed_slice::<CollabSlice>(server),
         }
     }
 
@@ -175,21 +175,21 @@ impl DioramaView {
     fn fetch_agents(&mut self, cx: &mut Context<Self>) {
         let server = cx.global::<BridgeHub>().0.server().clone();
         let task = v_core::rt::current_or_global_handle().spawn(async move {
-            server
-                .call_with(vibevalley_server::gateway::bridge::CallerContext::local(), "agent.list".into(), json!({}))
-                .await
+            call_server_typed::<Vec<vibevalley_protocol::Agent>>(
+                &server,
+                vibevalley_server::gateway::bridge::CallerContext::local(),
+                "agent.list",
+                json!({}),
+            )
+            .await
         });
         cx.spawn(async move |this, cx| {
-            let Ok(envelope) = task.await else { return };
+            let Ok(result) = task.await else { return };
             let _ = this.update(cx, |v, cx| {
-                let agents = match envelope.error() {
-                    Some(e) => Err(e.message),
-                    None => serde_json::from_value::<Vec<vibevalley_protocol::Agent>>(envelope.data.unwrap_or(Value::Null)).map_err(|err| err.to_string()),
-                };
                 if let SceneState::Ready(d) = &mut v.scene {
-                    match agents {
+                    match result {
                         Ok(agents) => d.set_profiles(agents),
-                        Err(error) => d.show_toast(error),
+                        Err(err) => d.show_toast(err.to_string()),
                     }
                 }
                 cx.notify();

@@ -227,7 +227,10 @@ impl Shell {
         let Some(closed) = project.close_tab(tab) else { return };
         if let PaneKind::Terminal { terminal_id, .. } = &closed {
             self.workspace.terminals.remove(terminal_id);
-            v_term::history::remove_history_file(&terminal_history_path(terminal_id));
+            let history_path = terminal_history_path(terminal_id);
+            v_core::rt::current_or_global_handle().spawn_blocking(move || {
+                v_term::history::remove_history_file(&history_path);
+            });
         }
         if let Some(session_id) = closed_chat_session_id(Some(&closed))
             && let Some(bridge) = cx.try_global::<crate::hosted::BridgeHub>()
@@ -251,7 +254,7 @@ impl Shell {
 
     pub fn layout_changed(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.ensure_panes(window, cx);
-        self.reconcile_chat_statuses_from_feed(cx);
+        self.reconcile_chat_statuses_quiet(cx);
         self.focus_active_pane(window, cx);
         self.schedule_save(cx);
         self.push_sidebar(cx);

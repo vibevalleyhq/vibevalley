@@ -1,5 +1,8 @@
 import { host, nativeComponent } from "nsh";
 
+import { api } from "../../infra/api";
+import { callNative, onNativeEvent } from "../../infra/bridge";
+
 export type DollyEngineKind = "dollyTsx" | "standalone";
 export type DollyZoomMode = "fit" | "fill" | "50%" | "100%" | "200%";
 
@@ -253,7 +256,7 @@ export const NativeDollyMiniWave = nativeComponent<DollyMiniWaveProps>("vv.dolly
 async function callDolly<T>(name: string, data: unknown = {}, timeout = 60_000): Promise<T | null> {
   if (!host.available()) return null;
   try {
-    return await host.call<T>(name, data, { timeout });
+    return await callNative<T>(name, data, { timeout });
   } catch {
     return null;
   }
@@ -263,7 +266,7 @@ async function callDollyStrict<T>(name: string, data: unknown = {}, timeout = 60
   if (!host.available()) {
     throw new Error("Host bridge unavailable");
   }
-  return host.call<T>(name, data, { timeout });
+  return callNative<T>(name, data, { timeout });
 }
 
 export const dollyClient = {
@@ -285,9 +288,37 @@ export const dollyClient = {
   reload: () => callDolly<DollyOpenResult>("dolly.reload", {}, 60_000),
   saveFramePng: () => callDollyStrict<{ readonly path: string }>("dolly.saveFramePng", {}, 15_000),
   copyFramePng: () => callDollyStrict<{ readonly ok: boolean }>("dolly.copyFramePng", {}, 15_000),
-  revealInFinder: (path: string) => callDolly<{ readonly ok: boolean }>("dolly.revealInFinder", { path }, 10_000),
+  revealInFinder: async (path: string) => {
+    if (!host.available()) return null;
+    try {
+      await api.host.reveal(path);
+      return { ok: true } as const;
+    } catch {
+      return null;
+    }
+  },
   perfSnapshot: () => callDolly<DollyPerfSnapshot>("dolly.perfSnapshot", {}, 5_000),
+  onFrameTick: (listener: (tick: DollyFrameTick | null) => void) => onNativeEvent("frame.tick", (raw) => listener(isDollyFrameTick(raw) ? raw : null)),
+  onAudioReady: (listener: (info: DollyAudioReady | null) => void) => onNativeEvent("audio.ready", (raw) => listener(isDollyAudioReady(raw) ? raw : null)),
+  onProjectReloaded: (listener: (res: DollyOpenResult | null) => void) =>
+    onNativeEvent("project.reloaded", (raw) => listener(isDollyOpenResult(raw) ? raw : null)),
 };
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function isDollyFrameTick(value: unknown): value is DollyFrameTick {
+  return isRecord(value) && typeof value.frame === "number" && typeof value.t === "number";
+}
+
+function isDollyAudioReady(value: unknown): value is DollyAudioReady {
+  return isRecord(value) && typeof value.project === "string" && typeof value.hasSound === "boolean";
+}
+
+function isDollyOpenResult(value: unknown): value is DollyOpenResult {
+  return isRecord(value) && typeof value.project === "string" && typeof value.frames === "number" && typeof value.fps === "number";
+}
 
 export function findOutlineNode(nodes: readonly DollyOutlineNode[], id: number | null): DollyOutlineNode | null {
   if (id === null) return null;

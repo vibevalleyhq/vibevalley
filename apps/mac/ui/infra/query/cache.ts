@@ -371,7 +371,7 @@ function isRecord(v: unknown): v is Record<string, unknown> {
 }
 
 /** Fast structural equality with early exit and zero JSON string allocation on query settlement. */
-function deepEqual(a: unknown, b: unknown): boolean {
+export function deepEqual(a: unknown, b: unknown): boolean {
   if (Object.is(a, b)) return true;
   if (Array.isArray(a) && Array.isArray(b)) {
     if (a.length !== b.length) return false;

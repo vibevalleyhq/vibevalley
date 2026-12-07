@@ -4,14 +4,15 @@ import { Button } from "nsh/base";
 import { t } from "@vibevalley/i18n";
 
 import { motionClass } from "../../design/motion";
-import { act, frame } from "../../infra/bridge";
+import { act } from "../../infra/bridge";
+import { useFilesFrame, useGitFrame, useRailFrame } from "../../infra/frame";
 import { FileTree } from "../FileTree";
 import { GitPanel, type GitTab } from "../GitPanel";
 
 export function InspectorPane() {
-  const rail = frame("rail");
-  const files = frame("files");
-  const git = frame("git");
+  const rail = useRailFrame();
+  const files = useFilesFrame();
+  const git = useGitFrame();
   const gitTab = signal<GitTab>("changes");
 
   const panel = () => rail()?.panel ?? "files";

@@ -40,7 +40,7 @@ function sameSnapshot<T>(a: QuerySnapshot<T>, b: QuerySnapshot<T>): boolean {
 
 export function useQuery<T>(
   descriptor: Accessor<QueryDescriptor<T>>,
-  options: { enabled?: Accessor<boolean>; interval?: Accessor<number | false>; keepPrevious?: boolean } = {},
+  options: { enabled?: Accessor<boolean>; interval?: Accessor<number | false>; keepPrevious?: boolean; revision?: Accessor<unknown> } = {},
 ): QueryResult<T> {
   const client = useQueryClient();
   // A kept-alive route hidden behind another one keeps its cached data but stops polling until it shows again.
@@ -55,17 +55,32 @@ export function useQuery<T>(
   });
   const previous = signal<{ key: QueryKey; value: T } | undefined>(undefined);
   let bound: { query: QueryDescriptor<T>; subscription: ReturnType<QueryClient["subscribe"]> } | undefined;
+  let hasRevision = false;
+  let lastRevision: unknown;
+  let pendingRevision = false;
   createEffect(
     () => ({
       query: query(),
       enabled: options.enabled?.() ?? true,
       paused: !active(),
       interval: active() ? (options.interval?.() ?? false) : false,
+      revision: options.revision?.(),
     }),
     (next) => {
       client.read(next.query);
       if (bound && sameKey(bound.query.key, next.query.key)) {
         bound.subscription.update(next);
+        if (options.revision !== undefined) {
+          if (hasRevision && !Object.is(lastRevision, next.revision)) {
+            pendingRevision = true;
+          }
+          lastRevision = next.revision;
+          hasRevision = true;
+          if (pendingRevision && next.enabled && !next.paused) {
+            pendingRevision = false;
+            void client.invalidate({ key: next.query.key });
+          }
+        }
         return;
       }
       if (options.keepPrevious === true && bound) {
@@ -73,6 +88,9 @@ export function useQuery<T>(
         if (record) previous.set({ key: bound.query.key, value: record.value });
       }
       bound?.subscription.stop();
+      lastRevision = next.revision;
+      hasRevision = options.revision !== undefined;
+      pendingRevision = false;
       const update = () => {
         const value = client.read(next.query);
         const current = untracked(observed);

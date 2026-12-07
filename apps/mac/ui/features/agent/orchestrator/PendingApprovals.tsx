@@ -11,14 +11,22 @@ import { Bubble } from "../../../design/Tip";
 import { createAct } from "../../../infra/act";
 import { api, reasonOf } from "../../../infra/api";
 import { momentText, wallClockText } from "../../../infra/base/format";
-import { defineEndpointQuery, resourceTag, retryRead, useQuery, useQueryClient } from "../../../infra/query";
+import { useInterval } from "../../../infra/base/timer";
+import { useInboxSlice, useSession } from "../../../infra/frame";
+import { resourceTag, useQuery, useQueryClient, sessionApprovalsQuery } from "../../../infra/query";
 
-const approvalsEndpoint = defineEndpointQuery("session.approval.list", retryRead);
-const approvalsQuery = (id: string) => approvalsEndpoint({ id });
+const approvalsQuery = (id: string) => sessionApprovalsQuery({ id });
 
 export function PendingApprovals(props: { id: string }) {
   const client = useQueryClient();
-  const query = useQuery(() => approvalsQuery(props.id), { interval: () => 3_000 });
+  const inbox = useInboxSlice();
+  const session = useSession(() => props.id);
+  const query = useQuery(() => approvalsQuery(props.id), {
+    revision: () => `${inbox()?.seq ?? 0}:${session()?.phase._tag ?? ""}`,
+  });
+  useInterval(() => {
+    void query.refetch();
+  }, 3_000);
   const pending = () => query.data()?.filter((approval) => approval.id === props.id) ?? [];
   const act = createAct();
   const decide = async (approval: SessionApproval, approved: boolean) => {

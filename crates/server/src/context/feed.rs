@@ -8,8 +8,9 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use serde::Serialize;
+use serde_json::Value;
 use tokio::sync::watch;
-use v_core::sync::Snapshot;
+use v_core::sync::{Mutex, Snapshot};
 use v_net::net::gateway::feed::{FeedChannel, FeedFrame, FeedHub, FeedKey, FeedPublish, FeedSubscription};
 use v_net::stream::Stream;
 use vibevalley_core::SliceMask;
@@ -106,21 +107,182 @@ impl From<FeedFrame> for SliceFrame {
     }
 }
 
-type CleanFarmPair = Arc<Snapshot<(Arc<str>, Arc<str>)>>;
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct CleanFarmRef<'a> {
+    seq: i64,
+    view: &'a FarmView,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    progress: &'a Option<vibevalley_protocol::Progress>,
+    effects: &'static [vibevalley_protocol::GameEffect],
+}
+
+struct CleanFarmEntry {
+    burst_json: Arc<str>,
+    source: Option<Arc<FarmFrame>>,
+    clean_json: std::sync::OnceLock<Arc<str>>,
+    clean_value: std::sync::OnceLock<Option<Arc<Value>>>,
+}
+
+impl CleanFarmEntry {
+    fn ready(burst_json: Arc<str>, clean_json: Arc<str>) -> Self {
+        let cell = std::sync::OnceLock::new();
+        let _ = cell.set(clean_json);
+        Self {
+            burst_json,
+            source: None,
+            clean_json: cell,
+            clean_value: std::sync::OnceLock::new(),
+        }
+    }
+
+    fn lazy(burst_json: Arc<str>, frame: Arc<FarmFrame>) -> Self {
+        Self {
+            burst_json,
+            source: Some(frame),
+            clean_json: std::sync::OnceLock::new(),
+            clean_value: std::sync::OnceLock::new(),
+        }
+    }
+
+    fn resolve_clean(&self) -> Arc<str> {
+        self.clean_json
+            .get_or_init(|| {
+                let Some(frame) = &self.source else {
+                    return self.burst_json.clone();
+                };
+                let clean = CleanFarmRef {
+                    seq: frame.seq,
+                    view: &frame.view,
+                    progress: &frame.progress,
+                    effects: &[],
+                };
+                encode_slice(&clean).unwrap_or_else(|_| self.burst_json.clone())
+            })
+            .clone()
+    }
+
+    fn resolve_clean_value(&self, json: &Arc<str>) -> Option<Arc<Value>> {
+        let frame = self.source.as_ref()?;
+        let clean_json = self.clean_json.get()?;
+        if !Arc::ptr_eq(clean_json, json) {
+            return None;
+        }
+        self.clean_value
+            .get_or_init(|| {
+                let clean = CleanFarmRef {
+                    seq: frame.seq,
+                    view: &frame.view,
+                    progress: &frame.progress,
+                    effects: &[],
+                };
+                serde_json::to_value(&clean).ok().map(Arc::new)
+            })
+            .clone()
+    }
+}
+
+type CleanFarmPair = Arc<Snapshot<CleanFarmEntry>>;
+
+enum SliceValueSource {
+    Typed(ProjectedSlice),
+    Ready(Arc<Value>),
+}
+
+struct SliceValueEntry {
+    json: Arc<str>,
+    source: SliceValueSource,
+    value: std::sync::OnceLock<Option<Arc<Value>>>,
+}
+
+impl SliceValueEntry {
+    fn lazy(json: Arc<str>, slice: ProjectedSlice) -> Self {
+        Self {
+            json,
+            source: SliceValueSource::Typed(slice),
+            value: std::sync::OnceLock::new(),
+        }
+    }
+
+    fn ready(json: Arc<str>, value: Arc<Value>) -> Self {
+        Self {
+            json,
+            source: SliceValueSource::Ready(value),
+            value: std::sync::OnceLock::new(),
+        }
+    }
+
+    fn resolve(&self) -> Option<Arc<Value>> {
+        match &self.source {
+            SliceValueSource::Ready(v) => Some(Arc::clone(v)),
+            SliceValueSource::Typed(slice) => self.value.get_or_init(|| slice.to_json_value().ok().map(Arc::new)).clone(),
+        }
+    }
+}
+
+/// Bounded 2-slot-per-slice `Arc<Value>` cache keyed by `Arc<str>` pointer identity.
+///
+/// In-process [`StateFeed`] publishers populate lazy typed entries (`ProjectedSlice`) that convert
+/// directly via `serde_json::to_value` without reparsing JSON text; multiple Bridge clients share
+/// one `OnceLock`-cached `Arc<Value>`. External raw-JSON feeds fall back to parsing once per
+/// unique `Arc<str>` and keep the 2 most recent revisions hot (e.g. burst + initial clean Farm).
+#[derive(Default)]
+struct SliceValueCache {
+    slots: Mutex<[Option<Arc<SliceValueEntry>>; 2]>,
+}
+
+impl SliceValueCache {
+    fn record(&self, entry: Arc<SliceValueEntry>) {
+        let mut slots = self.slots.lock();
+        if let Some(existing) = &slots[0]
+            && Arc::ptr_eq(&existing.json, &entry.json)
+        {
+            return;
+        }
+        slots[1] = slots[0].take();
+        slots[0] = Some(entry);
+    }
+
+    fn lookup(&self, json: &Arc<str>) -> Option<Arc<SliceValueEntry>> {
+        let slots = self.slots.lock();
+        for entry in slots.iter().flatten() {
+            if Arc::ptr_eq(&entry.json, json) {
+                return Some(Arc::clone(entry));
+            }
+        }
+        None
+    }
+
+    fn resolve_or_parse(&self, json: &Arc<str>) -> Result<Arc<Value>, serde_json::Error> {
+        if let Some(entry) = self.lookup(json)
+            && let Some(value) = entry.resolve()
+        {
+            return Ok(value);
+        }
+        let parsed = Arc::new(serde_json::from_str::<Value>(json)?);
+        self.record(Arc::new(SliceValueEntry::ready(Arc::clone(json), Arc::clone(&parsed))));
+        Ok(parsed)
+    }
+}
 
 /// Pre-encoded `tokio::sync::watch<Arc<str>>` feed for a single state slice.
 pub struct SliceFeed {
     channel: Arc<FeedChannel>,
     clean_farm: Option<CleanFarmPair>,
+    value_cache: Arc<SliceValueCache>,
 }
 
 impl SliceFeed {
     fn from_channel(channel: Arc<FeedChannel>, kind: SliceKind) -> Self {
         let clean_farm = (kind == SliceKind::Farm).then(|| {
             let initial = channel.snapshot();
-            Arc::new(Snapshot::new((initial.clone(), initial)))
+            Arc::new(Snapshot::new(CleanFarmEntry::ready(initial.clone(), initial)))
         });
-        Self { channel, clean_farm }
+        Self {
+            channel,
+            clean_farm,
+            value_cache: Arc::new(SliceValueCache::default()),
+        }
     }
 
     fn new(kind: SliceKind, initial_seq: i64, initial_json: impl Into<Arc<str>>) -> Self {
@@ -129,8 +291,12 @@ impl SliceFeed {
 
     /// Creates a [`SliceFeed`] serialized from an initial typed slice value.
     pub fn from_value<T: Serialize>(kind: SliceKind, initial_seq: i64, value: &T) -> Self {
-        let json = serde_json::to_string(value).unwrap_or_else(|_| "null".into());
-        Self::new(kind, initial_seq, json)
+        let json: Arc<str> = Arc::from(serde_json::to_string(value).unwrap_or_else(|_| "null".into()));
+        let feed = Self::new(kind, initial_seq, Arc::clone(&json));
+        if let Ok(val) = serde_json::to_value(value) {
+            feed.value_cache.record(Arc::new(SliceValueEntry::ready(json, Arc::new(val))));
+        }
+        feed
     }
 
     pub fn seq(&self) -> i64 {
@@ -153,7 +319,15 @@ impl SliceFeed {
     /// so initial subscribers resolve in O(1) without per-subscriber JSON reparsing.
     pub fn record_clean_farm(&self, burst_json: Arc<str>, clean_json: Arc<str>) {
         if let Some(pair) = &self.clean_farm {
-            pair.set((burst_json, clean_json));
+            pair.set(CleanFarmEntry::ready(burst_json, clean_json));
+        }
+    }
+
+    /// Records a burst `farm` frame whose clean (`effects: []`) JSON is encoded lazily on first
+    /// initial subscriber connect without cloning `view`/`progress` or double-encoding on burst ticks.
+    pub fn record_clean_farm_lazy(&self, burst_json: Arc<str>, frame: Arc<FarmFrame>) {
+        if let Some(pair) = &self.clean_farm {
+            pair.set(CleanFarmEntry::lazy(burst_json, frame));
         }
     }
 
@@ -177,6 +351,13 @@ impl SliceFeed {
         self.channel.publish_if_newer(frame.seq, burst_json)
     }
 
+    /// Associates a pre-encoded `json` frame with its typed Rust [`ProjectedSlice`] so
+    /// in-process Bridge subscribers resolve `Arc<Value>` directly via `serde_json::to_value`
+    /// without reparsing JSON text.
+    pub(crate) fn record_typed_value(&self, json: Arc<str>, slice: ProjectedSlice) {
+        self.value_cache.record(Arc::new(SliceValueEntry::lazy(json, slice)));
+    }
+
     /// Unconditionally publishes a new frame (e.g. burst `FarmEffect` or locale refresh),
     /// clamping `seq` to at least the previous sequence so `seq` never regresses.
     pub fn publish(&self, seq: i64, json: impl Into<Arc<str>>) {
@@ -186,6 +367,11 @@ impl SliceFeed {
     /// Serializes `value` and publishes it at `seq`.
     pub fn publish_value<T: Serialize>(&self, seq: i64, value: &T) {
         if let Ok(json) = serde_json::to_string(value) {
+            let json: Arc<str> = Arc::from(json);
+            if let Ok(val) = serde_json::to_value(value) {
+                self.value_cache
+                    .record(Arc::new(SliceValueEntry::ready(Arc::clone(&json), Arc::new(val))));
+            }
             self.publish(seq, json);
         }
     }
@@ -195,6 +381,7 @@ impl SliceFeed {
         SliceSubscription {
             inner: self.channel.subscribe(),
             clean_farm: self.clean_farm.clone(),
+            value_cache: Arc::clone(&self.value_cache),
         }
     }
 }
@@ -203,6 +390,7 @@ impl SliceFeed {
 pub struct SliceSubscription {
     inner: FeedSubscription,
     clean_farm: Option<CleanFarmPair>,
+    value_cache: Arc<SliceValueCache>,
 }
 
 impl SliceSubscription {
@@ -217,6 +405,20 @@ impl SliceSubscription {
             frame.json = initial_farm_json(clean_farm, &frame.json);
         }
         frame
+    }
+
+    /// Resolves `frame` into a shared `Arc<Value>` for in-process Bridge outlets.
+    ///
+    /// For in-process [`StateFeed`] updates this converts directly from the typed Rust slice struct
+    /// via a shared `OnceLock` (zero JSON text reparsing). External raw-JSON feeds parse once per
+    /// unique `Arc<str>` and share the cached result across all attached subscribers.
+    pub fn resolve_value(&self, frame: &SliceFrame) -> Result<Arc<Value>, serde_json::Error> {
+        if let Some(clean_farm) = &self.clean_farm
+            && let Some(val) = clean_farm.load().resolve_clean_value(&frame.json)
+        {
+            return Ok(val);
+        }
+        self.value_cache.resolve_or_parse(&frame.json)
     }
 
     /// Awaits the next published snapshot update; returns `false` when the feed drops.
@@ -235,10 +437,10 @@ impl SliceSubscription {
     }
 }
 
-fn initial_farm_json(clean_farm: &Snapshot<(Arc<str>, Arc<str>)>, json: &Arc<str>) -> Arc<str> {
-    let pair = clean_farm.load();
-    if Arc::ptr_eq(&pair.0, json) || pair.0.as_ref() == json.as_ref() {
-        return pair.1.clone();
+fn initial_farm_json(clean_farm: &Snapshot<CleanFarmEntry>, json: &Arc<str>) -> Arc<str> {
+    let entry = clean_farm.load();
+    if Arc::ptr_eq(&entry.burst_json, json) || entry.burst_json.as_ref() == json.as_ref() {
+        return entry.resolve_clean();
     }
     json.clone()
 }
@@ -310,6 +512,7 @@ impl_typed_slice!(OpsSlice, SliceKind::Ops, ops);
 impl_typed_slice!(FarmFrame, SliceKind::Farm, farm);
 
 /// Typed projected slice payload published alongside pre-encoded JSON in [`StateFeed::start_batch_typed`].
+#[derive(Clone)]
 pub(crate) enum ProjectedSlice {
     Board(Arc<BoardSlice>),
     Sessions(Arc<SessionsSlice>),
@@ -317,6 +520,19 @@ pub(crate) enum ProjectedSlice {
     Inbox(Arc<InboxSlice>),
     Ops(Arc<OpsSlice>),
     Farm(Arc<FarmFrame>),
+}
+
+impl ProjectedSlice {
+    fn to_json_value(&self) -> Result<Value, serde_json::Error> {
+        match self {
+            Self::Board(v) => serde_json::to_value(v.as_ref()),
+            Self::Sessions(v) => serde_json::to_value(v.as_ref()),
+            Self::Collab(v) => serde_json::to_value(v.as_ref()),
+            Self::Inbox(v) => serde_json::to_value(v.as_ref()),
+            Self::Ops(v) => serde_json::to_value(v.as_ref()),
+            Self::Farm(v) => serde_json::to_value(v.as_ref()),
+        }
+    }
 }
 
 /// Batch item outcome returned by typed server slice projectors.
@@ -382,6 +598,17 @@ impl TypedSliceFeeds {
             SliceKind::Farm => self.farm.receiver_count(),
         }
     }
+
+    fn snapshot(&self, kind: SliceKind) -> ProjectedSlice {
+        match kind {
+            SliceKind::Board => ProjectedSlice::Board(self.board.borrow().clone()),
+            SliceKind::Sessions => ProjectedSlice::Sessions(self.session.borrow().clone()),
+            SliceKind::Collab => ProjectedSlice::Collab(self.collab.borrow().clone()),
+            SliceKind::Inbox => ProjectedSlice::Inbox(self.inbox.borrow().clone()),
+            SliceKind::Ops => ProjectedSlice::Ops(self.ops.borrow().clone()),
+            SliceKind::Farm => ProjectedSlice::Farm(self.farm.borrow().clone()),
+        }
+    }
 }
 
 /// Six pre-encoded slice feeds named in strict singular form, sharing the underlying [`FeedHub`] channels.
@@ -442,6 +669,10 @@ impl StateFeed {
                 .set_extra_watchers(move || weak.upgrade().map_or(0, |feeds| feeds.receiver_count(key.0)));
         }
         let feeds = SliceFeedSet::from_hub(&hub);
+        for &key in SliceKey::all() {
+            let feed = feeds.get(key.0);
+            feed.record_typed_value(feed.snapshot_json(), typed.snapshot(key.0));
+        }
         Self { hub, feeds, typed }
     }
 
@@ -490,9 +721,11 @@ impl StateFeed {
     /// Subscribes to `kind` preserving `seq` and SSE `Last-Event-ID` semantics.
     /// If `kind` was dirtied while watcherless, immediately schedules an on-demand projection.
     pub fn subscribe(&self, kind: SliceKind) -> SliceSubscription {
+        let feed = self.feeds.get(kind);
         SliceSubscription {
             inner: self.hub.subscribe(SliceKey(kind)),
-            clean_farm: self.feeds.get(kind).clean_farm.clone(),
+            clean_farm: feed.clean_farm.clone(),
+            value_cache: Arc::clone(&feed.value_cache),
         }
     }
 
@@ -1177,5 +1410,58 @@ mod tests {
         drop(board_rx);
         assert_eq!(feed.watcher_counts().get("board"), Some(&0));
         assert!(task.shutdown(Duration::from_secs(1)).await);
+    }
+
+    #[test]
+    fn slice_value_cache_shares_typed_and_parsed_arc_values_with_two_slots() {
+        let cache = SliceValueCache::default();
+        let burst: Arc<str> = Arc::from(r#"{"seq":1,"effects":[{"kind":"coin"}]}"#);
+        let clean: Arc<str> = Arc::from(r#"{"seq":1,"effects":[]}"#);
+        let next: Arc<str> = Arc::from(r#"{"seq":2,"effects":[]}"#);
+
+        let v_burst_1 = cache.resolve_or_parse(&burst).unwrap();
+        let v_burst_2 = cache.resolve_or_parse(&burst).unwrap();
+        assert!(Arc::ptr_eq(&v_burst_1, &v_burst_2));
+
+        let v_clean_1 = cache.resolve_or_parse(&clean).unwrap();
+        let v_burst_3 = cache.resolve_or_parse(&burst).unwrap();
+        let v_clean_2 = cache.resolve_or_parse(&clean).unwrap();
+        assert!(Arc::ptr_eq(&v_burst_1, &v_burst_3), "both burst and clean stay cached");
+        assert!(Arc::ptr_eq(&v_clean_1, &v_clean_2));
+
+        let v_next = cache.resolve_or_parse(&next).unwrap();
+        assert_eq!(v_next["seq"], 2);
+        let v_clean_3 = cache.resolve_or_parse(&clean).unwrap();
+        assert!(Arc::ptr_eq(&v_clean_1, &v_clean_3), "most recent previous slot stays resident");
+    }
+
+    #[test]
+    fn slice_subscription_resolve_value_uses_typed_struct_without_reparsing_json() {
+        let feed = StateFeed::new();
+        let board = Arc::new(BoardSlice {
+            seq: 7,
+            commits: Some(vibevalley_protocol::CommitCount {
+                total: 42,
+                repos: Vec::new(),
+            }),
+            ..BoardSlice::default()
+        });
+        // Intentionally associate a sentinel non-JSON Arc<str> to prove `resolve_value`
+        // converts directly from `ProjectedSlice::Board` without calling `serde_json::from_str`.
+        let sentinel: Arc<str> = Arc::from("not-parsed-when-typed-entry-is-present");
+        feed.feed(SliceKind::Board)
+            .record_typed_value(Arc::clone(&sentinel), ProjectedSlice::Board(board));
+        feed.feed(SliceKind::Board).publish(7, sentinel);
+
+        let mut sub_a = feed.subscribe(SliceKind::Board);
+        let mut sub_b = feed.subscribe(SliceKind::Board);
+        let frame_a = sub_a.borrow_and_update(true);
+        let frame_b = sub_b.borrow_and_update(true);
+
+        let val_a = sub_a.resolve_value(&frame_a).expect("typed slice resolves directly");
+        let val_b = sub_b.resolve_value(&frame_b).expect("second subscriber reuses OnceLock value");
+        assert_eq!(val_a["seq"], 7);
+        assert_eq!(val_a["commits"]["total"], 42);
+        assert!(Arc::ptr_eq(&val_a, &val_b), "all bridge clients share one Arc<Value>");
     }
 }

@@ -1,4 +1,4 @@
-import { Image, signal, Text, View, windowSize, type JSX } from "nsh";
+import { Image, signal, Text, View, type JSX } from "nsh";
 
 import { t } from "@vibevalley/i18n";
 import { type ConnectorID, ConnectorIDValues, type ConnectorLogin, type ConnectorState, type ConnectorStatus } from "@vibevalley/protocol";
@@ -16,6 +16,7 @@ import { createAct } from "../../infra/act";
 import { api } from "../../infra/api";
 import { Keyed } from "../../infra/base/dom";
 import { momentText, wallClockText } from "../../infra/base/format";
+import { useMinWidth } from "../../infra/base/viewport";
 import { channelLabel, topsOf, defaultOf } from "../../infra/channelMeta";
 import { useCollabSlice } from "../../infra/frame";
 import { Link as A } from "../../infra/router";
@@ -130,7 +131,7 @@ function ConnectorDetail(props: { selected: ConnectorID; list: readonly Connecto
 
 export function ConnectorsPage(props: { id?: string | undefined; basePath?: string | undefined }) {
   const collab = useCollabSlice();
-  const xl = () => windowSize().width >= 1280;
+  const xl = useMinWidth(1280);
   const selected = () => ConnectorIDValues.find((c) => c === props.id) ?? "weixin";
   const list = () => collab()?.connectors;
   const of = (c: ConnectorID) => list()?.find((s) => s.id === c);

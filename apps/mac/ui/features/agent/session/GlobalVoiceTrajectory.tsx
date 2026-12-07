@@ -1,4 +1,4 @@
-import { effect, Overlay, signal, Text, View, windowSize } from "nsh";
+import { Overlay, signal, Text, View } from "nsh";
 
 import { t } from "@vibevalley/i18n";
 
@@ -10,6 +10,8 @@ import { Dot } from "../../../design/Tag";
 import { toast } from "../../../design/toasts";
 import { api, reasonOf } from "../../../infra/api";
 import { useNow } from "../../../infra/base/dom";
+import { useInterval } from "../../../infra/base/timer";
+import { useViewport } from "../../../infra/base/viewport";
 import { closeVoiceHud, openVoiceHud, setVoiceHudState, voiceHudOpen, voiceHudState, voiceHudStepCount } from "../../../infra/state/voiceHud";
 import { reportIgnored } from "../../../infra/uiLogger";
 import { Trajectory } from "./Trajectory";
@@ -17,6 +19,7 @@ import { Trajectory } from "./Trajectory";
 /** Global floating MOSS Live trajectory HUD accessible from any page. */
 export function GlobalVoiceTrajectory() {
   const now = useNow();
+  const vp = useViewport();
   const busy = signal(false);
   const lastProblem = signal<string | undefined>(undefined);
   let polling = false;
@@ -58,11 +61,7 @@ export function GlobalVoiceTrajectory() {
   const active = () => snap().phase !== "idle";
   const hasSteps = () => voiceHudStepCount() > 0;
 
-  effect(() => {
-    if (!voiceHudOpen() && !active()) return;
-    const timer = setInterval(pollOnce, 400);
-    return () => clearInterval(timer);
-  });
+  useInterval(pollOnce, 400, () => voiceHudOpen() || active());
 
   const toggleMute = () => {
     if (busy() || snap().phase !== "live") return;
@@ -94,7 +93,7 @@ export function GlobalVoiceTrajectory() {
     <>
       <If when={voiceHudOpen()}>
         <FloatingLayer name="voice-trajectory" onDismiss={closeVoiceHud} />
-        <Overlay style={{ right: 16, top: 56, bottom: 16, width: Math.min(420, Math.max(280, windowSize().width - 32)) }} onCancel={closeVoiceHud}>
+        <Overlay style={{ right: 16, top: 56, bottom: 16, width: Math.min(420, Math.max(280, vp().width - 32)) }} onCancel={closeVoiceHud}>
           <View testID="global-voice-trajectory" class="h-full w-full overflow-hidden rounded-xl border border-line bg-side shadow-float">
             <View class="h-11 shrink-0 flex-row items-center justify-between gap-2 border-b border-line px-3">
               <View class="min-w-0 flex-row items-center gap-2">

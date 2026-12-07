@@ -5,7 +5,7 @@ import { noteId as toNoteId } from "@vibevalley/protocol/schema";
 import { extractAttachmentIdFromSrc, extractNoteAssetFromSrc, normalizeNoteAssetPath, resolveResourceUri } from "@vibevalley/ui";
 
 import { useDesignHost } from "../../../design/host";
-import { defineEndpointQuery, ready, useQuery } from "../../../infra/query";
+import { ready, useQuery, noteMediaFileQuery } from "../../../infra/query";
 
 export { extractAttachmentIdFromSrc, normalizeNoteAssetPath };
 
@@ -30,8 +30,6 @@ export function resolveNoteMediaSrcSync(
     noteFile: opts?.noteFile,
   });
 }
-
-const noteMediaFileQuery = defineEndpointQuery("note.file.get", { staleTime: 60_000, retry: 0 });
 
 /**
  * Reactive media URI resolver for Doc `Media` / `Compare`, `BaseEmbed` media cells, and `VisualReviewLightbox`.

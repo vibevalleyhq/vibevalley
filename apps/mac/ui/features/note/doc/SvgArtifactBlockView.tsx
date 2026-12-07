@@ -10,7 +10,7 @@ import { TextInput } from "../../../design/Field";
 import { followDesignHref, useDesignHost, type DesignGenUiActionEvent, type DesignJsonObject, type DesignSvgNodeSelectEvent } from "../../../design/host";
 import { Icon } from "../../../design/Icon";
 import { Pressable, Region } from "../../../design/layout";
-import { parseJsonValueObject } from "../../../infra/base/json";
+import { encodeCompactJson, parseJsonValueObject } from "../../../infra/base/json";
 import { VdpAnchor } from "../../../infra/vdpProbe";
 import { BlockFrame } from "./BlockFrame";
 
@@ -37,7 +37,7 @@ function mergeFallbackSpecState(spec: string, state: DesignJsonObject): string {
   if (Object.keys(state).length === 0) return spec;
   const trimmed = spec.trim();
   if (!trimmed || (trimmed.startsWith("{") && !trimmed.includes("\n"))) return spec;
-  const stateLine = JSON.stringify({ op: "state_init", state, overwrite: true });
+  const stateLine = encodeCompactJson({ op: "state_init", state, overwrite: true });
   return `${spec.trimEnd()}\n${stateLine}`;
 }
 

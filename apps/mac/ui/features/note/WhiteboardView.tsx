@@ -19,7 +19,7 @@ import { toast } from "../../design/toasts";
 import { tone } from "../../design/tone";
 import { createAct } from "../../infra/act";
 import { api } from "../../infra/api";
-import { asJsonObject, jsonNum, jsonStr, parseJsonObject, type JsonObject } from "../../infra/base/json";
+import { asJsonObject, encodeJsonFile, jsonNum, jsonStr, parseJsonObject, type JsonObject } from "../../infra/base/json";
 import { useSessionsSlice } from "../../infra/frame";
 import { readHostParams } from "../../infra/hostParams";
 import { isVdpEnabled, useVdpNode, VdpAnchor } from "../../infra/vdpProbe";
@@ -581,9 +581,7 @@ function WhiteboardHeadlessFallback(props: HeadlessProps) {
   });
 
   const writeDoc = (nextDoc: BoardDocument, summary: string) =>
-    act.run(() =>
-      props.client().writeFiles([{ path: BOARD_FILE_PATH, content: `${JSON.stringify(nextDoc, null, 2)}\n`, mime: "application/json" }], { summary }),
-    );
+    act.run(() => props.client().writeFiles([{ path: BOARD_FILE_PATH, content: encodeJsonFile(nextDoc), mime: "application/json" }], { summary }));
 
   const addNode = () => {
     if (props.readOnly) return;

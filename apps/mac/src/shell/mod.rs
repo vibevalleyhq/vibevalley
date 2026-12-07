@@ -79,6 +79,8 @@ pub struct WorkspaceProjects {
     pub(super) dir_refresh_pending: BTreeSet<ProjectId>,
     pub(super) git_refresh_pending: BTreeSet<ProjectId>,
     pub(super) summaries_gen: u64,
+    pub(in crate::shell) pending_sidebar_topics: projects::SidebarTopics,
+    pub(in crate::shell) sidebar_flush_scheduled: bool,
 }
 
 /// Hosted chrome surfaces, layout visibility/widths, active route, and drag/resize tracking.

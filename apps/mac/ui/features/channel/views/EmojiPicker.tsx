@@ -1,4 +1,4 @@
-import { Scroll, Text, View, windowSize, type JSX } from "nsh";
+import { Scroll, Text, View, type JSX } from "nsh";
 
 import { t } from "@vibevalley/i18n";
 import { type ChatMessage, LOCAL_USER_PARTICIPANT } from "@vibevalley/protocol";
@@ -6,6 +6,7 @@ import { type ChatMessage, LOCAL_USER_PARTICIPANT } from "@vibevalley/protocol";
 import { Popover } from "../../../design/Popover";
 import { Bubble } from "../../../design/Tip";
 import { isOneOf } from "../../../infra/base/oneOf";
+import { useViewport } from "../../../infra/base/viewport";
 
 /** What pressing an emoji on a message asks for: the user's reaction off when it is on the message now, else on. */
 export const reactionOn = (m: Pick<ChatMessage, "reactions">, emoji: string) =>
@@ -268,8 +269,9 @@ export function EmojiPopover(props: {
   label: string;
   testid?: string;
 }) {
-  const popupWidth = () => Math.min(width, Math.max(220, windowSize().width - 24));
-  const popupHeight = () => Math.min(height, Math.max(180, Math.round(windowSize().height * 0.6)));
+  const vp = useViewport();
+  const popupWidth = () => Math.min(width, Math.max(220, vp().width - 24));
+  const popupHeight = () => Math.min(height, Math.max(180, Math.round(vp().height * 0.6)));
   return (
     <Popover
       open={props.open}

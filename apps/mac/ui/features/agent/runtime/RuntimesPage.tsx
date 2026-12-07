@@ -1,4 +1,4 @@
-import { cleanup, computed, keymap, Scroll, signal, Text, View, windowSize } from "nsh";
+import { cleanup, computed, keymap, Scroll, signal, Text, View } from "nsh";
 
 import { t } from "@vibevalley/i18n";
 import {
@@ -30,6 +30,7 @@ import { api, reasonOf } from "../../../infra/api";
 import { useActive } from "../../../infra/base/activity";
 import { Keyed, useNow, variant } from "../../../infra/base/dom";
 import { ago, momentText, wallClockText } from "../../../infra/base/format";
+import { useMinWidth } from "../../../infra/base/viewport";
 import { useSessionsSlice } from "../../../infra/frame";
 import { ready, resourceTag, runtimesQuery, useQueryClient, useRuntimes, useSettings } from "../../../infra/query";
 import { Link as A, useRouter } from "../../../infra/router";
@@ -110,9 +111,6 @@ const folderOf = (command: string) => (command.startsWith("/") ? command.slice(0
 
 const runtimeHref = (machineId: string, runtimeId: string) => `/runtimes/${encodeURIComponent(machineId)}/${encodeURIComponent(runtimeId)}`;
 
-const md = () => windowSize().width >= 768;
-const lg = () => windowSize().width >= 1024;
-
 function machineKindMeta(kind: MachineKind): { readonly label: string; readonly tone: TagTone; readonly icon: IconName } {
   switch (kind) {
     case "local":
@@ -165,6 +163,8 @@ export function RuntimesPage(props: { rest: string }) {
   const client = useQueryClient();
   const router = useRouter();
   const pageActive = useActive();
+  const md = useMinWidth(768);
+  const lg = useMinWidth(1024);
   const runtimes = useRuntimes();
   const agents = useWorkAgents();
   const sessions = useSessionsSlice();

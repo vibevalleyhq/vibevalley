@@ -3,7 +3,6 @@ use std::path::Path;
 use std::sync::Arc;
 
 use gpui::{AppContext as _, Context, FocusHandle, Focusable, Window};
-use serde_json::json;
 use v_vfs::FsChange;
 use vibevalley_workspace::{PaneKind, ProjectId, Store, Workspace, load_all, load_project, prune_missing_projects};
 
@@ -26,7 +25,15 @@ impl Shell {
         let initial_native_route = super::NativeRoute::from_path(&initial_route);
         let t_sidebar = std::time::Instant::now();
         // Starts its QuickJS engine lazily on first `/workspace` display (`sync_sidebar`) and resets back to deferred after staying hidden.
-        let sidebar = cx.new(|cx| HostedView::deferred("sidebar", serde_json::from_value(json!({"contextual":true})).unwrap(), dark, window, cx));
+        let sidebar = cx.new(|cx| {
+            HostedView::deferred(
+                "sidebar",
+                serde_json::Map::from_iter([("contextual".to_owned(), serde_json::Value::Bool(true))]),
+                dark,
+                window,
+                cx,
+            )
+        });
         crate::platform::perf::record_boot_stage("shell_sidebar_deferred", t_sidebar.elapsed().as_secs_f64() * 1_000.0);
         let sidebar_sub = cx.subscribe_in(&sidebar, window, |this, _, event: &HostedEvent, window, cx| match event {
             HostedEvent::Action(action) => this.on_action(action.clone(), window, cx),
@@ -40,7 +47,10 @@ impl Shell {
         let workbench = cx.new(|cx| {
             HostedView::deferred(
                 "vv",
-                serde_json::from_value(json!({"globalShell":true,"route":initial_route})).unwrap(),
+                serde_json::Map::from_iter([
+                    ("globalShell".to_owned(), serde_json::Value::Bool(true)),
+                    ("route".to_owned(), serde_json::Value::String(initial_route.clone())),
+                ]),
                 dark,
                 window,
                 cx,
@@ -195,6 +205,8 @@ impl Shell {
                 dir_refresh_pending: BTreeSet::new(),
                 git_refresh_pending: BTreeSet::new(),
                 summaries_gen: 0,
+                pending_sidebar_topics: super::projects::SidebarTopics::EMPTY,
+                sidebar_flush_scheduled: false,
             },
             chrome: HostChrome {
                 main_window,
@@ -302,7 +314,6 @@ impl Shell {
     /// projects worktree session metadata and chat tab statuses directly in Rust.
     fn start_state_feed_observer(&self, cx: &mut Context<Self>) {
         use vibevalley_protocol::{BoardSlice, InboxSlice, SessionsSlice};
-        use vibevalley_server::ServerExt as _;
 
         let Some(bridge) = cx.try_global::<crate::hosted::BridgeHub>() else {
             return;
@@ -318,9 +329,9 @@ impl Shell {
             if let Some(ready) = server.ready() {
                 ready.await;
             }
-            let mut board_rx = server.subscribe_typed::<BoardSlice>();
-            let mut sessions_rx = server.subscribe_typed::<SessionsSlice>();
-            let mut inbox_rx = server.subscribe_typed::<InboxSlice>();
+            let mut board_rx = crate::hosted::watch_typed_slice::<BoardSlice>(&*server);
+            let mut sessions_rx = crate::hosted::watch_typed_slice::<SessionsSlice>(&*server);
+            let mut inbox_rx = crate::hosted::watch_typed_slice::<InboxSlice>(&*server);
             if let Some(v) = board_rx.as_mut().map(|r| r.borrow_and_update().clone()) {
                 let _ = tx.send(FeedMsg::Board(v));
             }
