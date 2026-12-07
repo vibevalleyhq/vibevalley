@@ -42,13 +42,34 @@ export function copyTextOfStep(row: RowSpec): string {
   return parts.join("\n\n") || row.tag;
 }
 
+function isOpaqueBraceNoise(text: string): boolean {
+  const s = text.trim();
+  return s === "" || s === "{}" || s === "[]" || /^\{(?:\s*\.{2,3}|\s*…)\s*\}?$/u.test(s) || s === "{";
+}
+
+function firstMeaningfulLine(raw: string): string {
+  for (const line of raw.split(/\r?\n/u)) {
+    const trimmed = line.replace(/\s+/gu, " ").trim();
+    if (trimmed.length > 0 && !isOpaqueBraceNoise(trimmed)) return trimmed;
+  }
+  return "";
+}
+
 function stepSubtitleOf(row: RowSpec): string | null {
-  if (row.step.type === "tool/call" && row.readableInput && row.readableInput.trim().length > 0) {
-    return row.readableInput.trim();
+  if (row.step.type === "tool/call") {
+    const input = row.readableInput?.trim() ?? "";
+    if (input.length > 0 && !isOpaqueBraceNoise(input) && input !== row.tag.trim()) {
+      return input;
+    }
+    if ("output" in row.step && typeof row.step.output === "string") {
+      const outLine = firstMeaningfulLine(row.step.output);
+      if (outLine.length > 0) return `→ ${outLine}`;
+    }
   }
   const preview = row.collapsedSummary !== undefined ? collapsedSummaryText(row.collapsedSummary) : collapsedStepSummary(row.step, stepTextOf(row.step));
   const trimmed = preview.trim();
-  return trimmed.length > 0 ? trimmed : null;
+  if (trimmed.length === 0 || isOpaqueBraceNoise(trimmed) || trimmed === row.tag.trim()) return null;
+  return trimmed;
 }
 
 function groupMetaOf(group: RunGroup): string | null {
@@ -142,6 +163,12 @@ export function toVvTrajectorySteps(
       const isRunning = isLastInLiveGroup || (row.step.type === "tool/call" && row.step.ok === undefined);
       const tokens = compactTokenBadge(row.step);
       const badge = stepKindBadge(row.step);
+      const kind = stepKindOf(row.step);
+      const rawSubtitle = stepSubtitleOf(row);
+      // Avoid tautology like `[思考] 想了想 <preview>` where the badge already names the step kind.
+      const isThought = kind === "thought";
+      const title = isThought && rawSubtitle !== null ? rawSubtitle : row.tag;
+      const subtitle = isThought && rawSubtitle !== null ? null : rawSubtitle;
       const isFirstInGroup = idx === 0;
       steps.push({
         seq: row.step.seq,
@@ -152,11 +179,11 @@ export function toVvTrajectorySteps(
         groupCollapsed: isFirstInGroup ? false : null,
         groupError: isFirstInGroup && group.hasError ? true : null,
         groupRunning: isFirstInGroup && group.live ? true : null,
-        kind: stepKindOf(row.step),
+        kind,
         kindLabel: badge.label,
         kindIcon: badge.icon,
-        title: row.tag,
-        subtitle: stepSubtitleOf(row),
+        title,
+        subtitle,
         detail: structured.primary,
         detailInput: structured.input,
         detailOutput: structured.output,

@@ -16,6 +16,7 @@ import { Bubble } from "../../../../design/Tip";
 import { toast } from "../../../../design/toasts";
 import { createAct } from "../../../../infra/act";
 import { api, background } from "../../../../infra/api";
+import { Keyed } from "../../../../infra/base/dom";
 import { spentText, formatTokens } from "../../../../infra/base/format";
 import { encodePrettyJson } from "../../../../infra/base/json";
 import { useLink } from "../../../../infra/frame";
@@ -391,17 +392,21 @@ export function RunDetail(props: {
                 </View>
               }
             >
-              <Trajectory
-                trajectory={proj().trajectory}
-                hasMore={proj().hasMore}
-                loadingMore={proj().loadingMore}
-                onLoadOlder={() => loadOlder(DEFAULT_RECENT_RUNS)}
-                now={props.now}
-                asked={props.entry.kind === "orchestrator" ? t("web.orchestrator.orchestrator.heard") : undefined}
-                working={props.entry.active}
-                errorJumpNonce={errorJumpNonce()}
-                onMarkWrong={props.entry.kind === "orchestrator" ? markWrongOf(props.entry.id) : undefined}
-              />
+              <Keyed key={props.entry.id}>
+                {() => (
+                  <Trajectory
+                    trajectory={proj().trajectory}
+                    hasMore={proj().hasMore}
+                    loadingMore={proj().loadingMore}
+                    onLoadOlder={() => loadOlder(DEFAULT_RECENT_RUNS)}
+                    now={props.now}
+                    asked={props.entry.kind === "orchestrator" ? t("web.orchestrator.orchestrator.heard") : undefined}
+                    working={props.entry.active}
+                    errorJumpNonce={errorJumpNonce()}
+                    onMarkWrong={props.entry.kind === "orchestrator" ? markWrongOf(props.entry.id) : undefined}
+                  />
+                )}
+              </Keyed>
             </If>
           </View>
           <If when={runStatus() === "working"}>

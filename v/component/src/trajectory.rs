@@ -311,11 +311,19 @@ pub fn visible_trajectory_range_for_heights(heights: &[f32], scroll_y: f32, view
         prefix.push(acc);
     }
     let total_h = acc;
-    let sy = if scroll_y.is_finite() && scroll_y > 0.0 { scroll_y.min(total_h) } else { 0.0 };
     let vh = if viewport_height.is_finite() && viewport_height > 0.0 {
         viewport_height
     } else {
         TRAJECTORY_ROW_HEIGHT * 20.0
+    };
+    if total_h <= vh {
+        return (0..n, 0.0, 0.0);
+    }
+    let max_scroll_y = (total_h - vh).max(0.0);
+    let sy = if scroll_y.is_finite() && scroll_y > 0.0 {
+        scroll_y.min(max_scroll_y)
+    } else {
+        0.0
     };
     let end_y = sy + vh;
 
@@ -442,6 +450,22 @@ fn detail_section(label: Option<SharedString>, raw: &str, is_code: bool) -> AnyE
 pub fn VvTrajectory(props: VvTrajectoryProps, cx: Scope<VvTrajectoryEvent>) -> impl IntoElement {
     let scroll_y = signal(0.0f32);
     let viewport_h = signal(540.0f32);
+    let last_head = std::rc::Rc::new(std::cell::RefCell::new(None::<(u32, Option<SharedString>)>));
+
+    {
+        let last_head = std::rc::Rc::clone(&last_head);
+        effect(move || {
+            let steps = props.steps.get();
+            let next_head = steps.first().map(|s| (s.seq, s.group_id.clone()));
+            let mut prev = last_head.borrow_mut();
+            if *prev != next_head {
+                *prev = next_head;
+                if scroll_y.get_untracked() > 0.0 {
+                    scroll_y.set(0.0);
+                }
+            }
+        });
+    }
 
     view()
         .test_id("vv-trajectory")
@@ -964,5 +988,28 @@ mod tests {
             (top + visible_sum + bottom - total).abs() < 1e-2,
             "spacers + visible rows preserve exact total height"
         );
+    }
+
+    #[test]
+    fn regression_scroll_y_past_end_never_produces_blank_viewport_void() {
+        let heights = vec![TRAJECTORY_ROW_HEIGHT; 563];
+        let total_h: f32 = heights.iter().sum();
+        let vh = 600.0f32;
+        // Stale scroll_y way beyond total_h must clamp to (total_h - vh) so visible rows fill the viewport.
+        let (range, top_spacer, bottom_spacer) = visible_trajectory_range_for_heights(&heights, total_h + 10_000.0, vh, TRAJECTORY_OVERSCAN_ROWS);
+        assert_eq!(bottom_spacer, 0.0);
+        let rendered_h: f32 = heights[range.clone()].iter().sum();
+        assert!(
+            rendered_h >= vh,
+            "rendered rows ({rendered_h}px) must fill viewport ({vh}px), not leave a blank void"
+        );
+        assert!((top_spacer + rendered_h - total_h).abs() < 0.01);
+
+        // When all rows fit inside viewport, spacers must be zero even if scroll_y is stale.
+        let short = vec![TRAJECTORY_ROW_HEIGHT; 5];
+        let (short_range, short_top, short_bottom) = visible_trajectory_range_for_heights(&short, 5_000.0, vh, TRAJECTORY_OVERSCAN_ROWS);
+        assert_eq!(short_range, 0..5);
+        assert_eq!(short_top, 0.0);
+        assert_eq!(short_bottom, 0.0);
     }
 }

@@ -13,7 +13,7 @@ import {
 } from "@vibevalley/protocol";
 import type { ThemeTone } from "@vibevalley/ui/components";
 
-import { big, tookText, singleLine } from "../../../infra/base/format";
+import { formatTokens, tookText, singleLine } from "../../../infra/base/format";
 import { coreBridge } from "../../../infra/rich";
 
 export type { TrajectorySummary };
@@ -234,10 +234,11 @@ export function runLabel(steps: SessionEvent[], orchestrator: boolean) {
 /** null with no usage recorded. */
 export const cacheHit = (s: TrajectorySummary) => (s.input + s.cacheRead > 0 ? s.cacheRead / (s.input + s.cacheRead) : undefined);
 
-/** Under ten seconds to a tenth. */
-export const secondsText = (ms: number) => (ms < 10000 ? t("web.base.time.tenths", { s: (ms / 1000).toFixed(1) }) : tookText(ms));
+/** Sub-second durations in ms (`21ms`), under ten seconds to a tenth, longer as human spans. */
+export const secondsText = (ms: number) =>
+  ms < 1000 ? `${Math.max(0, Math.round(ms))}ms` : ms < 10000 ? t("web.base.time.tenths", { s: (ms / 1000).toFixed(1) }) : tookText(ms);
 
-export const tokensText = (n: number) => (n < 10000 ? `${n}` : big(n, 1));
+export const tokensText = (n: number) => formatTokens(n);
 
 /** The part after an MCP server's prefix: `mcp__vibevalley__channel_message_send` is channel_message_send. */
 function toolName(tool: string) {

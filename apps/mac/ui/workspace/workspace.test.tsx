@@ -1307,9 +1307,26 @@ test("workspace ChatPane drives openWorkspace, session.watch, tool adjacent open
   expect(host.calls.some((c) => c.op === "session.send" && (c.payload as { text?: string }).text === "Send via mod enter")).toBe(true);
   expect(app.count("id:chat-composer-attachments")).toBe(0);
 
+  // Top-right Chat | Trajectory toggle switches views in place without leaving the workspace pane, and full-run jump routes cleanly.
+  expect(app.count("id:chat-view-tabs")).toBe(1);
+  expect(app.count("id:chat-trajectory-view")).toBe(0);
+  host.clearCalls();
+  await app.press("id:chat-view-tab-trajectory");
+  await host.pump(app);
+  expect(app.count("id:chat-trajectory-view")).toBe(1);
+  expect(host.calls.some((c) => c.op === "session.event.list" && (c.payload as { id?: string }).id === "sess-ws-1")).toBe(true);
+  host.clearActs();
+  await app.press("id:chat-open-full-trajectory");
+  await host.pump(app);
+  expect(host.acts).toContainEqual({ type: "open_route", path: "/runs?session=sess-ws-1" });
+  await app.press("id:chat-view-tab-chat");
+  await host.pump(app);
+  expect(app.count("id:chat-trajectory-view")).toBe(0);
+
   const freshHost = workspaceHost({ view: "workspace-chat", tabId: 43, runtime: "antigravity", cwd: "/work/vibevalley" }, { "runtime.list": [] });
   const freshApp = await open("../ShellApp.story.tsx", { width: 400, height: 760, colorScheme: "light", platform: "macos", host: freshHost.options });
   await freshHost.pump(freshApp);
+  expect(freshApp.count("id:chat-view-tabs")).toBe(0);
   expect(freshApp.count("id:chat-telemetry-toggle")).toBe(0);
   expect(freshApp.count("id:chat-swarm-pill")).toBe(0);
   expect(freshApp.count("id:chat-header")).toBe(0);

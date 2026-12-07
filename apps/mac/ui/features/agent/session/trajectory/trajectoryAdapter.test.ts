@@ -113,10 +113,52 @@ describe("trajectoryAdapter", () => {
       groupTitle: null,
       kind: "thought",
       kindIcon: "idea",
+      title: "Checking stack",
+      subtitle: null,
       startMs: 1_000,
       durationMs: 500,
       expandable: true,
       running: true,
+    });
+  });
+
+  test("toVvTrajectorySteps strips opaque brace noise and falls back to 1-line tool output", () => {
+    const groups: readonly RunGroup[] = [
+      {
+        key: "run-noise",
+        label: "Run 1",
+        summary: "Inspect",
+        when: "1m",
+        took: "20ms",
+        stepsCount: 1,
+        toolsCount: 1,
+        tokens: undefined,
+        live: false,
+        hasError: false,
+        rows: [
+          makeRow(
+            {
+              seq: 20,
+              revision: 1,
+              time: 1_000,
+              type: "tool/call",
+              text: "",
+              tool: "read_file",
+              action: "read_file",
+              input: "{}",
+              output: "\n  fn main() {}\n  // rest",
+              ok: true,
+            },
+            { tag: "File src/main.rs", durationMs: 21, readableInput: "{..." },
+          ),
+        ],
+      },
+    ];
+    const payload = toVvTrajectorySteps(groups, { openSeqs: new Set(), collapsedGroups: new Set() });
+    expect(payload.steps[0]).toMatchObject({
+      title: "File src/main.rs",
+      subtitle: "→ fn main() {}",
+      durationLabel: "21ms",
     });
   });
 
