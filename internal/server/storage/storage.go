@@ -1,0 +1,479 @@
+// Package storage implements content-addressed attachment and media object storage
+// supporting LocalFS, in-memory (tests), and S3-compatible backends (via kit/net.S3Client)
+// with byte-range streaming and retention sweeping.
+package storage
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"sync"
+	"time"
+
+	"vibevalley.dev/vibevalley/kit/core"
+	kitnet "vibevalley.dev/vibevalley/kit/net"
+)
+
+// Kind identifies the active storage backend.
+type Kind string
+
+const (
+	KindLocalFS Kind = "local_fs"
+	KindMemory  Kind = "memory"
+	KindS3      Kind = "s3"
+)
+
+// Config configures a Storage backend.
+type Config struct {
+	Kind Kind
+	Root string
+	S3   *kitnet.S3Config
+}
+
+// LocalConfig returns a LocalFS storage Config rooted at dir.
+func LocalConfig(root string) Config {
+	return Config{Kind: KindLocalFS, Root: root}
+}
+
+// MemoryConfig returns an in-memory storage Config for tests.
+func MemoryConfig() Config {
+	return Config{Kind: KindMemory}
+}
+
+// ObjectMeta describes a stored binary object.
+type ObjectMeta struct {
+	Key            string `json:"key"`
+	Size           int64  `json:"size"`
+	ContentType    string `json:"contentType,omitempty"`
+	SHA256         string `json:"sha256,omitempty"`
+	LastModifiedMS int64  `json:"lastModifiedMs,omitempty"`
+}
+
+// ErrInvalidKey is returned for empty or path-traversal object keys.
+var ErrInvalidKey = errors.New("invalid storage object key")
+
+// NormalizeKey validates and cleans a logical object key (rejecting ".." or absolute paths).
+func NormalizeKey(key string) (string, error) {
+	trimmed := strings.Trim(strings.TrimSpace(strings.ReplaceAll(key, "\\", "/")), "/")
+	if trimmed == "" || strings.HasPrefix(trimmed, "/") {
+		return "", fmt.Errorf("%w: %q", ErrInvalidKey, key)
+	}
+	for _, seg := range strings.Split(trimmed, "/") {
+		if seg == "" || seg == "." || seg == ".." {
+			return "", fmt.Errorf("%w: %q", ErrInvalidKey, key)
+		}
+	}
+	return trimmed, nil
+}
+
+// Backend is the narrow object storage interface used by server attachments & media.
+type Backend interface {
+	Kind() Kind
+	Put(ctx context.Context, key string, data []byte, contentType string) (ObjectMeta, error)
+	Get(ctx context.Context, key string) ([]byte, ObjectMeta, bool, error)
+	Open(ctx context.Context, key string) (io.ReadSeekCloser, ObjectMeta, bool, error)
+	Head(ctx context.Context, key string) (ObjectMeta, bool, error)
+	Delete(ctx context.Context, key string) (bool, error)
+	List(ctx context.Context, prefix string) ([]ObjectMeta, error)
+}
+
+// Open constructs a Backend from cfg.
+func Open(cfg Config, clock core.Clock) (Backend, error) {
+	if clock == nil {
+		clock = core.DefaultClock()
+	}
+	switch cfg.Kind {
+	case KindMemory:
+		return NewMemoryBackend(clock), nil
+	case KindS3:
+		if cfg.S3 == nil {
+			return nil, errors.New("S3 storage config missing S3 settings")
+		}
+		client, err := kitnet.NewS3Client(*cfg.S3)
+		if err != nil {
+			return nil, err
+		}
+		client.WithClock(clock)
+		return &S3Backend{client: client}, nil
+	default:
+		if strings.TrimSpace(cfg.Root) == "" {
+			return nil, errors.New("local storage root must not be empty")
+		}
+		rooted, err := core.NewRootedPath(cfg.Root)
+		if err != nil {
+			return nil, err
+		}
+		if err := os.MkdirAll(rooted.Root(), 0o755); err != nil {
+			return nil, err
+		}
+		return &LocalFSBackend{root: rooted, clock: clock}, nil
+	}
+}
+
+// ── LocalFS backend ──────────────────────────────────────────────────────────
+
+type LocalFSBackend struct {
+	root  core.RootedPath
+	clock core.Clock
+}
+
+func (l *LocalFSBackend) Kind() Kind { return KindLocalFS }
+
+func (l *LocalFSBackend) resolve(key string) (string, string, error) {
+	norm, err := NormalizeKey(key)
+	if err != nil {
+		return "", "", err
+	}
+	full, err := l.root.Join(filepath.FromSlash(norm))
+	if err != nil {
+		return "", "", err
+	}
+	return norm, full, nil
+}
+
+func (l *LocalFSBackend) Put(_ context.Context, key string, data []byte, contentType string) (ObjectMeta, error) {
+	norm, full, err := l.resolve(key)
+	if err != nil {
+		return ObjectMeta{}, err
+	}
+	if err := core.WriteAtomic(full, data); err != nil {
+		return ObjectMeta{}, err
+	}
+	return ObjectMeta{
+		Key:            norm,
+		Size:           int64(len(data)),
+		ContentType:    contentType,
+		SHA256:         core.SHA256Hex(data),
+		LastModifiedMS: l.clock.NowMS(),
+	}, nil
+}
+
+func (l *LocalFSBackend) Get(_ context.Context, key string) ([]byte, ObjectMeta, bool, error) {
+	norm, full, err := l.resolve(key)
+	if err != nil {
+		return nil, ObjectMeta{}, false, err
+	}
+	data, err := os.ReadFile(full)
+	if err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return nil, ObjectMeta{}, false, nil
+		}
+		return nil, ObjectMeta{}, false, err
+	}
+	info, _ := os.Stat(full)
+	var lm int64
+	if info != nil {
+		lm = info.ModTime().UnixMilli()
+	}
+	return data, ObjectMeta{
+		Key:            norm,
+		Size:           int64(len(data)),
+		SHA256:         core.SHA256Hex(data),
+		LastModifiedMS: lm,
+	}, true, nil
+}
+
+func (l *LocalFSBackend) Open(_ context.Context, key string) (io.ReadSeekCloser, ObjectMeta, bool, error) {
+	norm, full, err := l.resolve(key)
+	if err != nil {
+		return nil, ObjectMeta{}, false, err
+	}
+	f, err := os.Open(full)
+	if err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return nil, ObjectMeta{}, false, nil
+		}
+		return nil, ObjectMeta{}, false, err
+	}
+	info, err := f.Stat()
+	if err != nil {
+		_ = f.Close()
+		return nil, ObjectMeta{}, false, err
+	}
+	return f, ObjectMeta{
+		Key:            norm,
+		Size:           info.Size(),
+		LastModifiedMS: info.ModTime().UnixMilli(),
+	}, true, nil
+}
+
+func (l *LocalFSBackend) Head(_ context.Context, key string) (ObjectMeta, bool, error) {
+	norm, full, err := l.resolve(key)
+	if err != nil {
+		return ObjectMeta{}, false, err
+	}
+	info, err := os.Stat(full)
+	if err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return ObjectMeta{}, false, nil
+		}
+		return ObjectMeta{}, false, err
+	}
+	return ObjectMeta{
+		Key:            norm,
+		Size:           info.Size(),
+		LastModifiedMS: info.ModTime().UnixMilli(),
+	}, true, nil
+}
+
+func (l *LocalFSBackend) Delete(_ context.Context, key string) (bool, error) {
+	_, full, err := l.resolve(key)
+	if err != nil {
+		return false, err
+	}
+	err = os.Remove(full)
+	if err == nil {
+		return true, nil
+	}
+	if errors.Is(err, os.ErrNotExist) {
+		return false, nil
+	}
+	return false, err
+}
+
+func (l *LocalFSBackend) List(_ context.Context, prefix string) ([]ObjectMeta, error) {
+	normPrefix := strings.Trim(strings.TrimSpace(strings.ReplaceAll(prefix, "\\", "/")), "/")
+	var out []ObjectMeta
+	err := filepath.WalkDir(l.root.Root(), func(p string, d os.DirEntry, walkErr error) error {
+		if walkErr != nil || d.IsDir() {
+			return walkErr
+		}
+		rel, err := filepath.Rel(l.root.Root(), p)
+		if err != nil {
+			return nil
+		}
+		key := filepath.ToSlash(rel)
+		if normPrefix != "" && !strings.HasPrefix(key, normPrefix) {
+			return nil
+		}
+		info, err := d.Info()
+		if err != nil {
+			return nil
+		}
+		out = append(out, ObjectMeta{
+			Key:            key,
+			Size:           info.Size(),
+			LastModifiedMS: info.ModTime().UnixMilli(),
+		})
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	slices.SortFunc(out, func(a, b ObjectMeta) int { return strings.Compare(a.Key, b.Key) })
+	return out, nil
+}
+
+// ── Memory backend ───────────────────────────────────────────────────────────
+
+type memObject struct {
+	data []byte
+	meta ObjectMeta
+}
+
+type bytesReadSeekCloser struct {
+	*bytes.Reader
+}
+
+func (bytesReadSeekCloser) Close() error { return nil }
+
+type MemoryBackend struct {
+	mu    sync.RWMutex
+	clock core.Clock
+	items map[string]memObject
+}
+
+func NewMemoryBackend(clock core.Clock) *MemoryBackend {
+	if clock == nil {
+		clock = core.DefaultClock()
+	}
+	return &MemoryBackend{
+		clock: clock,
+		items: make(map[string]memObject),
+	}
+}
+
+func (m *MemoryBackend) Kind() Kind { return KindMemory }
+
+func (m *MemoryBackend) Put(_ context.Context, key string, data []byte, contentType string) (ObjectMeta, error) {
+	norm, err := NormalizeKey(key)
+	if err != nil {
+		return ObjectMeta{}, err
+	}
+	cp := slices.Clone(data)
+	meta := ObjectMeta{
+		Key:            norm,
+		Size:           int64(len(cp)),
+		ContentType:    contentType,
+		SHA256:         core.SHA256Hex(cp),
+		LastModifiedMS: m.clock.NowMS(),
+	}
+	m.mu.Lock()
+	m.items[norm] = memObject{data: cp, meta: meta}
+	m.mu.Unlock()
+	return meta, nil
+}
+
+func (m *MemoryBackend) Get(_ context.Context, key string) ([]byte, ObjectMeta, bool, error) {
+	norm, err := NormalizeKey(key)
+	if err != nil {
+		return nil, ObjectMeta{}, false, err
+	}
+	m.mu.RLock()
+	obj, ok := m.items[norm]
+	m.mu.RUnlock()
+	if !ok {
+		return nil, ObjectMeta{}, false, nil
+	}
+	return slices.Clone(obj.data), obj.meta, true, nil
+}
+
+func (m *MemoryBackend) Open(_ context.Context, key string) (io.ReadSeekCloser, ObjectMeta, bool, error) {
+	norm, err := NormalizeKey(key)
+	if err != nil {
+		return nil, ObjectMeta{}, false, err
+	}
+	m.mu.RLock()
+	obj, ok := m.items[norm]
+	m.mu.RUnlock()
+	if !ok {
+		return nil, ObjectMeta{}, false, nil
+	}
+	return bytesReadSeekCloser{bytes.NewReader(obj.data)}, obj.meta, true, nil
+}
+
+func (m *MemoryBackend) Head(_ context.Context, key string) (ObjectMeta, bool, error) {
+	norm, err := NormalizeKey(key)
+	if err != nil {
+		return ObjectMeta{}, false, err
+	}
+	m.mu.RLock()
+	obj, ok := m.items[norm]
+	m.mu.RUnlock()
+	return obj.meta, ok, nil
+}
+
+func (m *MemoryBackend) Delete(_ context.Context, key string) (bool, error) {
+	norm, err := NormalizeKey(key)
+	if err != nil {
+		return false, err
+	}
+	m.mu.Lock()
+	_, ok := m.items[norm]
+	delete(m.items, norm)
+	m.mu.Unlock()
+	return ok, nil
+}
+
+func (m *MemoryBackend) List(_ context.Context, prefix string) ([]ObjectMeta, error) {
+	normPrefix := strings.Trim(strings.TrimSpace(strings.ReplaceAll(prefix, "\\", "/")), "/")
+	m.mu.RLock()
+	var out []ObjectMeta
+	for k, obj := range m.items {
+		if normPrefix == "" || strings.HasPrefix(k, normPrefix) {
+			out = append(out, obj.meta)
+		}
+	}
+	m.mu.RUnlock()
+	slices.SortFunc(out, func(a, b ObjectMeta) int { return strings.Compare(a.Key, b.Key) })
+	return out, nil
+}
+
+// ── S3 backend ───────────────────────────────────────────────────────────────
+
+type S3Backend struct {
+	client *kitnet.S3Client
+}
+
+func (s *S3Backend) Kind() Kind { return KindS3 }
+
+func (s *S3Backend) Put(ctx context.Context, key string, data []byte, contentType string) (ObjectMeta, error) {
+	meta, err := s.client.Put(ctx, key, data, contentType)
+	if err != nil {
+		return ObjectMeta{}, err
+	}
+	return ObjectMeta{
+		Key:            meta.Key,
+		Size:           int64(meta.Size),
+		ContentType:    meta.ContentType,
+		SHA256:         core.SHA256Hex(data),
+		LastModifiedMS: meta.LastModifiedMS,
+	}, nil
+}
+
+func (s *S3Backend) Get(ctx context.Context, key string) ([]byte, ObjectMeta, bool, error) {
+	data, ok, err := s.client.Get(ctx, key)
+	if err != nil || !ok {
+		return nil, ObjectMeta{}, ok, err
+	}
+	return data, ObjectMeta{Key: key, Size: int64(len(data)), SHA256: core.SHA256Hex(data)}, true, nil
+}
+
+func (s *S3Backend) Open(ctx context.Context, key string) (io.ReadSeekCloser, ObjectMeta, bool, error) {
+	data, meta, ok, err := s.Get(ctx, key)
+	if err != nil || !ok {
+		return nil, ObjectMeta{}, ok, err
+	}
+	return bytesReadSeekCloser{bytes.NewReader(data)}, meta, true, nil
+}
+
+func (s *S3Backend) Head(ctx context.Context, key string) (ObjectMeta, bool, error) {
+	meta, ok, err := s.client.Head(ctx, key)
+	if err != nil || !ok {
+		return ObjectMeta{}, ok, err
+	}
+	return ObjectMeta{
+		Key:            meta.Key,
+		Size:           int64(meta.Size),
+		ContentType:    meta.ContentType,
+		LastModifiedMS: meta.LastModifiedMS,
+	}, true, nil
+}
+
+func (s *S3Backend) Delete(ctx context.Context, key string) (bool, error) {
+	return s.client.Delete(ctx, key)
+}
+
+func (s *S3Backend) List(ctx context.Context, prefix string) ([]ObjectMeta, error) {
+	items, err := s.client.List(ctx, prefix)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]ObjectMeta, len(items))
+	for i, it := range items {
+		out[i] = ObjectMeta{
+			Key:            it.Key,
+			Size:           int64(it.Size),
+			ContentType:    it.ContentType,
+			LastModifiedMS: it.LastModifiedMS,
+		}
+	}
+	return out, nil
+}
+
+// SweepOlderThan deletes objects under prefix whose LastModifiedMS is older than maxAge.
+func SweepOlderThan(ctx context.Context, backend Backend, prefix string, maxAge time.Duration, clock core.Clock) (int, error) {
+	if clock == nil {
+		clock = core.DefaultClock()
+	}
+	cutoff := clock.NowMS() - maxAge.Milliseconds()
+	items, err := backend.List(ctx, prefix)
+	if err != nil {
+		return 0, err
+	}
+	removed := 0
+	for _, it := range items {
+		if it.LastModifiedMS > 0 && it.LastModifiedMS < cutoff {
+			if ok, err := backend.Delete(ctx, it.Key); err == nil && ok {
+				removed++
+			}
+		}
+	}
+	return removed, nil
+}

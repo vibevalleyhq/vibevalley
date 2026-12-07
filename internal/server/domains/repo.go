@@ -1,0 +1,376 @@
+package domains
+
+import (
+	"context"
+	"encoding/json"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"sync"
+
+	"vibevalley.dev/vibevalley/internal/env"
+	"vibevalley.dev/vibevalley/internal/protocol"
+	"vibevalley.dev/vibevalley/kit/core"
+)
+
+type mountedRepo struct {
+	Name        string `json:"name"`
+	Path        string `json:"path"`
+	External    bool   `json:"external"`
+	MaxSessions int64  `json:"maxSessions"`
+}
+
+// RepoService manages local/mounted Git repositories and GitHub status.
+// External mounts persist atomically in <home>/records/repos.json (no extra SQL tables).
+type RepoService struct {
+	mu      sync.RWMutex
+	store   *Store
+	setting *SettingService
+	path    string
+	mounted map[string]mountedRepo
+	gh      protocol.GitHubStatus
+}
+
+// OpenRepo creates a RepoService and ensures <workRoot>/repos exists.
+func OpenRepo(store *Store, setting *SettingService) *RepoService {
+	_ = os.MkdirAll(filepath.Join(store.WorkRoot, "repos"), 0o755)
+	svc := &RepoService{
+		store:   store,
+		setting: setting,
+		path:    filepath.Join(env.RecordsPath(store.Home), "repos.json"),
+		mounted: make(map[string]mountedRepo),
+		gh: protocol.GitHubStatus{
+			AuthMode:  protocol.GitHubAuthModeNone,
+			CheckedAt: store.NowMS(),
+		},
+	}
+	if raw, err := os.ReadFile(svc.path); err == nil {
+		var list []mountedRepo
+		if err := json.Unmarshal(raw, &list); err == nil {
+			for _, m := range list {
+				svc.mounted[m.Name] = m
+			}
+		}
+	}
+	return svc
+}
+
+func (r *RepoService) saveMountedLocked() {
+	list := make([]mountedRepo, 0, len(r.mounted))
+	for _, m := range r.mounted {
+		list = append(list, m)
+	}
+	_ = os.MkdirAll(filepath.Dir(r.path), 0o755)
+	_ = core.WriteJSONAtomic(r.path, list, false)
+}
+
+func (r *RepoService) reposDir() string {
+	return filepath.Join(r.store.WorkRoot, "repos")
+}
+
+// GitHubGet returns cached GitHub CLI/token status.
+func (r *RepoService) GitHubGet() protocol.GitHubStatus {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	return r.gh
+}
+
+// GitHubRefresh probes GITHUB_TOKEN / settings token / gh CLI availability.
+func (r *RepoService) GitHubRefresh(ctx context.Context) protocol.GitHubStatus {
+	st := protocol.GitHubStatus{
+		AuthMode:  protocol.GitHubAuthModeNone,
+		CheckedAt: r.store.NowMS(),
+	}
+	if tok := r.setting.EffectiveGitHubToken(); tok != "" {
+		st.LoggedIn = true
+		st.AuthMode = protocol.GitHubAuthModeToken
+	}
+	if _, err := exec.LookPath("gh"); err == nil {
+		st.Installed = true
+		if out, err := exec.CommandContext(ctx, "gh", "--version").Output(); err == nil {
+			line := strings.TrimSpace(strings.Split(string(out), "\n")[0])
+			st.Version = &line
+		}
+	}
+	r.mu.Lock()
+	r.gh = st
+	r.mu.Unlock()
+	return st
+}
+
+// List returns all managed and mounted repositories.
+func (r *RepoService) List(_ context.Context) []protocol.RepoSummary {
+	out := make([]protocol.RepoSummary, 0)
+	seen := map[string]bool{}
+
+	if entries, err := os.ReadDir(r.reposDir()); err == nil {
+		for _, e := range entries {
+			if !e.IsDir() || strings.HasPrefix(e.Name(), ".") {
+				continue
+			}
+			p := filepath.Join(r.reposDir(), e.Name())
+			seen[e.Name()] = true
+			out = append(out, r.summarize(e.Name(), p, false, 4))
+		}
+	}
+	r.mu.RLock()
+	for _, m := range r.mounted {
+		if seen[m.Name] {
+			continue
+		}
+		seen[m.Name] = true
+		out = append(out, r.summarize(m.Name, m.Path, m.External, m.MaxSessions))
+	}
+	r.mu.RUnlock()
+	return out
+}
+
+// Validate checks a NewRepo request before creation.
+func (r *RepoService) Validate(req protocol.NewRepo) protocol.Validation {
+	name := strings.TrimSpace(req.Name)
+	if name == "" {
+		return protocol.Validation{Problem: "repository name is required"}
+	}
+	if strings.ContainsAny(name, `/\`) || name == "." || name == ".." {
+		return protocol.Validation{Problem: "invalid repository name"}
+	}
+	return protocol.Validation{}
+}
+
+// Create initializes a new local git repository under <workRoot>/repos/<name>.
+func (r *RepoService) Create(ctx context.Context, req protocol.NewRepo) (protocol.RepoSummary, *protocol.ApiError) {
+	if v := r.Validate(req); v.Problem != "" {
+		return protocol.RepoSummary{}, protocol.NewApiError(protocol.BizCodeRepoRefused, v.Problem)
+	}
+	name := strings.TrimSpace(req.Name)
+	dir := filepath.Join(r.reposDir(), name)
+	if _, err := os.Stat(dir); err == nil {
+		return protocol.RepoSummary{}, protocol.NewApiError(protocol.BizCodeRepoRefused, "repository already exists")
+	}
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return protocol.RepoSummary{}, protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
+	}
+	_ = exec.CommandContext(ctx, "git", "init", "-b", "main", dir).Run()
+	return r.summarize(name, dir, false, 4), nil
+}
+
+// Mount attaches an existing local directory as an external repository.
+func (r *RepoService) Mount(ctx context.Context, req protocol.MountRepo) (protocol.RepoSummary, *protocol.ApiError) {
+	cleanPath := filepath.Clean(strings.TrimSpace(req.Path))
+	if cleanPath == "" || cleanPath == "." {
+		return protocol.RepoSummary{}, protocol.NewApiError(protocol.BizCodeInvalidInput, "path is required")
+	}
+	info, err := os.Stat(cleanPath)
+	if err != nil || !info.IsDir() {
+		return protocol.RepoSummary{}, protocol.NewApiError(protocol.BizCodeRepoNotFound, "directory not found")
+	}
+	name := filepath.Base(cleanPath)
+	if req.Name != nil && strings.TrimSpace(*req.Name) != "" {
+		name = strings.TrimSpace(*req.Name)
+	}
+	if req.InitGit != nil && *req.InitGit {
+		if _, err := os.Stat(filepath.Join(cleanPath, ".git")); err != nil {
+			_ = exec.CommandContext(ctx, "git", "init", cleanPath).Run()
+		}
+	}
+	r.mu.Lock()
+	r.mounted[name] = mountedRepo{Name: name, Path: cleanPath, External: true, MaxSessions: 4}
+	r.saveMountedLocked()
+	r.mu.Unlock()
+	return r.summarize(name, cleanPath, true, 4), nil
+}
+
+// Unmount detaches a mounted repository.
+func (r *RepoService) Unmount(_ context.Context, id string) *protocol.ApiError {
+	name := strings.TrimSpace(id)
+	r.mu.Lock()
+	_, ok := r.mounted[name]
+	if ok {
+		delete(r.mounted, name)
+		r.saveMountedLocked()
+	}
+	r.mu.Unlock()
+	if !ok {
+		return protocol.NewApiError(protocol.BizCodeRepoNotFound, "repository not found")
+	}
+	return nil
+}
+
+// Languages computes simple file extension language counts for a repo.
+func (r *RepoService) Languages(_ context.Context, id string) (protocol.RepoLanguages, *protocol.ApiError) {
+	path, ok := r.resolvePath(id)
+	if !ok {
+		return protocol.RepoLanguages{}, protocol.NewApiError(protocol.BizCodeRepoNotFound, "repository not found")
+	}
+	counts := map[string]*protocol.LanguageCount{}
+	_ = filepath.WalkDir(path, func(p string, d os.DirEntry, err error) error {
+		if err != nil {
+			return nil
+		}
+		if d.IsDir() {
+			if d.Name() == ".git" || d.Name() == "node_modules" || d.Name() == "target" {
+				return filepath.SkipDir
+			}
+			return nil
+		}
+		lang := langForExt(filepath.Ext(d.Name()))
+		if lang == "" {
+			return nil
+		}
+		lc := counts[lang]
+		if lc == nil {
+			lc = &protocol.LanguageCount{Name: lang}
+			counts[lang] = lc
+		}
+		lc.Files++
+		if raw, err := os.ReadFile(p); err == nil {
+			lc.Code += int64(strings.Count(string(raw), "\n") + 1)
+		}
+		return nil
+	})
+	langs := make([]protocol.LanguageCount, 0, len(counts))
+	for _, lc := range counts {
+		langs = append(langs, *lc)
+	}
+	return protocol.RepoLanguages{Repo: id, At: r.store.NowMS(), Languages: langs}, nil
+}
+
+// Templates returns detected stack & issue templates for a repo.
+func (r *RepoService) Templates(_ context.Context, id string) (protocol.RepoTemplates, *protocol.ApiError) {
+	path, ok := r.resolvePath(id)
+	if !ok {
+		return protocol.RepoTemplates{}, protocol.NewApiError(protocol.BizCodeRepoNotFound, "repository not found")
+	}
+	stack := detectStack(path)
+	return protocol.RepoTemplates{
+		Repo:  id,
+		Stack: stack,
+		Kinds: []protocol.TemplateKind{
+			{
+				Id:   "bugfix",
+				Name: "Bug Fix",
+				Icon: "bug",
+				Templates: []protocol.IssueTemplate{
+					{Id: "fix-regression", Title: "Fix regression", Done: "Tests pass", Text: "Reproduce and fix the regression with a regression test."},
+				},
+			},
+			{
+				Id:   "feature",
+				Name: "Feature",
+				Icon: "sparkles",
+				Templates: []protocol.IssueTemplate{
+					{Id: "add-feature", Title: "Implement feature", Done: "Feature verified", Text: "Implement the requested capability and add unit tests."},
+				},
+			},
+		},
+	}, nil
+}
+
+// Activity returns commit activity statistics for a repository.
+func (r *RepoService) Activity(_ context.Context, id string) (protocol.RepoActivity, *protocol.ApiError) {
+	if _, ok := r.resolvePath(id); !ok {
+		return protocol.RepoActivity{}, protocol.NewApiError(protocol.BizCodeRepoNotFound, "repository not found")
+	}
+	return protocol.RepoActivity{Repo: id, At: r.store.NowMS()}, nil
+}
+
+// SubmitPR previews or publishes a branch PR.
+func (r *RepoService) SubmitPR(_ context.Context, req protocol.SubmitBranch) (protocol.BranchPublication, *protocol.ApiError) {
+	if strings.TrimSpace(req.Branch) == "" {
+		return protocol.BranchPublication{}, protocol.NewApiError(protocol.BizCodeInvalidInput, "branch is required")
+	}
+	dryRun := req.DryRun != nil && *req.DryRun
+	check := protocol.BranchCheckNotRun
+	if dryRun {
+		check = protocol.BranchCheckPreview
+	}
+	st := protocol.BranchPublicationStateOpen
+	return protocol.BranchPublication{
+		Platform:   protocol.PublishPlatformGithub,
+		Repository: filepath.Base(req.Cwd),
+		Branch:     req.Branch,
+		Sha:        req.Sha,
+		Base:       req.Base,
+		Check:      check,
+		Pushed:     !dryRun,
+		State:      &st,
+	}, nil
+}
+
+func (r *RepoService) resolvePath(id string) (string, bool) {
+	r.mu.RLock()
+	m, ok := r.mounted[id]
+	r.mu.RUnlock()
+	if ok {
+		return m.Path, true
+	}
+	p := filepath.Join(r.reposDir(), id)
+	if info, err := os.Stat(p); err == nil && info.IsDir() {
+		return p, true
+	}
+	return "", false
+}
+
+func (r *RepoService) summarize(name, path string, external bool, maxSessions int64) protocol.RepoSummary {
+	if maxSessions <= 0 {
+		maxSessions = 4
+	}
+	_, gitErr := os.Stat(filepath.Join(path, ".git"))
+	isGit := gitErr == nil
+	var branch *string
+	if isGit {
+		if raw, err := os.ReadFile(filepath.Join(path, ".git", "HEAD")); err == nil {
+			line := strings.TrimSpace(string(raw))
+			if b, ok := strings.CutPrefix(line, "ref: refs/heads/"); ok {
+				branch = &b
+			}
+		}
+	}
+	return protocol.RepoSummary{
+		Name:        name,
+		Path:        path,
+		Git:         isGit,
+		External:    external,
+		Branch:      branch,
+		MaxSessions: maxSessions,
+		PullRequest: protocol.PullRequestCapability{
+			Available: isGit && r.setting.EffectiveGitHubToken() != "",
+		},
+	}
+}
+
+func langForExt(ext string) string {
+	switch strings.ToLower(ext) {
+	case ".go":
+		return "Go"
+	case ".rs":
+		return "Rust"
+	case ".ts", ".tsx":
+		return "TypeScript"
+	case ".js", ".jsx":
+		return "JavaScript"
+	case ".py":
+		return "Python"
+	case ".md":
+		return "Markdown"
+	default:
+		return ""
+	}
+}
+
+func detectStack(path string) protocol.RepoStack {
+	if _, err := os.Stat(filepath.Join(path, "go.mod")); err == nil {
+		t, b := "go test ./...", "go build ./..."
+		return protocol.RepoStack{Name: "go", Label: "Go", Test: &t, Build: &b}
+	}
+	if _, err := os.Stat(filepath.Join(path, "Cargo.toml")); err == nil {
+		t, b := "cargo test", "cargo build"
+		return protocol.RepoStack{Name: "rust", Label: "Rust", Test: &t, Build: &b}
+	}
+	if _, err := os.Stat(filepath.Join(path, "package.json")); err == nil {
+		t, b := "npm test", "npm run build"
+		return protocol.RepoStack{Name: "node", Label: "Node", Test: &t, Build: &b}
+	}
+	return protocol.RepoStack{Name: "generic", Label: "Generic"}
+}

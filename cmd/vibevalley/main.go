@@ -1,0 +1,367 @@
+// Command vibevalley is VibeValley's unified pure-Go native desktop workbench and CLI binary.
+// When invoked with CLI subcommands, it delegates directly to internal/cli.
+// Otherwise it launches the native GPU desktop workbench on github.com/egoist/mygo with an
+// embedded in-process VibeValley server (Mode::Embedded) or remote HTTP/SSE connection (Mode::Remote).
+package main
+
+import (
+	"context"
+	"errors"
+	"flag"
+	"fmt"
+	"image"
+	"log/slog"
+	"os"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/egoist/mygo"
+	"vibevalley.dev/vibevalley/internal/cli"
+	"vibevalley.dev/vibevalley/internal/desktop/bridge"
+	"vibevalley.dev/vibevalley/internal/desktop/platform"
+	"vibevalley.dev/vibevalley/internal/desktop/shell"
+	"vibevalley.dev/vibevalley/internal/desktop/vdp"
+	"vibevalley.dev/vibevalley/internal/desktop/views"
+	"vibevalley.dev/vibevalley/internal/env"
+	"vibevalley.dev/vibevalley/internal/server"
+	"vibevalley.dev/vibevalley/internal/server/gateway"
+)
+
+// DesktopOptions configures a desktop workbench session.
+type DesktopOptions struct {
+	HomeDir        string
+	RemoteURL      string
+	RemoteToken    string
+	InitialRoute   string
+	Dark           bool
+	FakeMode       bool
+	ServerPort     uint16
+	ServerPortSet  bool
+	VDPPort        int
+	VDPSet         bool
+	EmbeddedConfig *server.Config
+	InProc         *gateway.InProcBridge
+	CaptureFrame   vdp.CaptureFunc
+}
+
+// DesktopApp holds the wired native desktop workbench and embedded server lifecycle components.
+type DesktopApp struct {
+	Host      *platform.Host
+	Bridge    *bridge.Bridge
+	Shell     *shell.Shell
+	Workbench *views.Workbench
+	ServerApp *server.App
+	Listener  *gateway.Listener
+	Announced *env.Announced
+	ServerURL string
+	VDPGate   *vdp.Gate
+	VDPAddr   string
+	Menu      *mygo.Menu
+
+	closeOnce sync.Once
+}
+
+// Close performs ordered graceful shutdown of VDP gate, bridge, embedded HTTP listener,
+// embedded Go server (SQLite WAL + home lock), server.json announcement, and platform hooks.
+func (d *DesktopApp) Close(ctx context.Context) {
+	if d == nil {
+		return
+	}
+	d.closeOnce.Do(func() {
+		if ctx == nil {
+			ctx = context.Background()
+		}
+		shutCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
+		defer cancel()
+
+		if d.VDPGate != nil {
+			_ = d.VDPGate.Close(shutCtx)
+		}
+		if d.Bridge != nil {
+			d.Bridge.Close()
+		}
+		if d.Listener != nil {
+			_ = d.Listener.Shutdown(shutCtx)
+		}
+		if d.ServerApp != nil {
+			_ = d.ServerApp.Close(shutCtx)
+		}
+		if d.Announced != nil {
+			_ = d.Announced.Close()
+		}
+		if d.Host != nil {
+			d.Host.Cleanup()
+		}
+	})
+}
+
+func main() {
+	code := run(context.Background(), os.Args[1:], cli.DefaultRunOptions())
+	if code != 0 {
+		os.Exit(code)
+	}
+}
+
+func run(ctx context.Context, args []string, cliOpts cli.RunOptions) int {
+	if shouldRouteToCLI(args) {
+		return cli.Run(ctx, args, cliOpts)
+	}
+
+	opts, parseErr := parseDesktopFlags(args)
+	if parseErr != nil {
+		slog.Error("invalid desktop flags", "err", parseErr)
+		return cli.ExitUsage
+	}
+
+	app, err := bootDesktopApp(ctx, opts)
+	if err != nil {
+		slog.Error("failed to boot VibeValley desktop", "err", err)
+		return cli.ExitOther
+	}
+	defer app.Close(ctx)
+
+	mygo.App.OnReady(func() {
+		platform.SetAppRunning(true)
+		cfg := platform.DefaultWindowConfig(app.Shell.View)
+		cfg.OnClose = func() {
+			platform.SetAppRunning(false)
+			app.Close(ctx)
+			mygo.App.Quit()
+		}
+		win := app.Host.OpenMainWindow(cfg)
+		if win != nil && app.Menu != nil {
+			win.SetMenu(app.Menu)
+		}
+	})
+	mygo.App.Run()
+	return cli.ExitOK
+}
+
+// shouldRouteToCLI returns true when args invoke a headless CLI subcommand or CLI flag.
+func shouldRouteToCLI(args []string) bool {
+	if len(args) == 0 {
+		return false
+	}
+	first := args[0]
+	desktopFlags := map[string]bool{
+		"--desktop":      true,
+		"--remote-url":   true,
+		"--remote-token": true,
+		"--route":        true,
+		"--dark":         true,
+		"--fake":         true,
+		"--port":         true,
+		"--vdp-port":     true,
+		"--home":         true,
+	}
+	if desktopFlags[first] {
+		return false
+	}
+	for prefix := range desktopFlags {
+		if strings.HasPrefix(first, prefix+"=") {
+			return false
+		}
+	}
+	return true
+}
+
+func parseDesktopFlags(args []string) (DesktopOptions, error) {
+	fs := flag.NewFlagSet("vibevalley", flag.ContinueOnError)
+	var opts DesktopOptions
+	var desktopDummy bool
+	var vdpPortStr string
+	var serverPortStr string
+
+	fs.BoolVar(&desktopDummy, "desktop", false, "Launch the native desktop workbench")
+	fs.StringVar(&opts.HomeDir, "home", "", "Override VibeValley home directory")
+	fs.StringVar(&opts.RemoteURL, "remote-url", "", "Connect to a remote VibeValley HTTP/SSE server")
+	fs.StringVar(&opts.RemoteToken, "remote-token", "", "Bearer token for remote server authentication")
+	fs.StringVar(&opts.InitialRoute, "route", "/board", "Initial workbench route")
+	fs.BoolVar(&opts.Dark, "dark", true, "Start in dark theme")
+	fs.BoolVar(&opts.FakeMode, "fake", false, "Use offline fake runtime for the embedded server")
+	fs.StringVar(&serverPortStr, "port", "", "Override embedded loopback server port (0 for ephemeral)")
+	fs.StringVar(&vdpPortStr, "vdp-port", "", "Enable loopback VDP debug gate on this port (0 for ephemeral)")
+
+	if err := fs.Parse(args); err != nil {
+		return DesktopOptions{}, err
+	}
+	if opts.HomeDir == "" {
+		opts.HomeDir = env.Home()
+	}
+	if opts.RemoteURL == "" {
+		opts.RemoteURL = strings.TrimSpace(os.Getenv("VIBEVALLEY_SERVER"))
+	}
+	if opts.RemoteToken == "" {
+		opts.RemoteToken = strings.TrimSpace(os.Getenv("VIBEVALLEY_REMOTE_TOKEN"))
+	}
+	if serverPortStr != "" {
+		p, err := strconv.Atoi(serverPortStr)
+		if err != nil || p < 0 || p > 65535 {
+			return DesktopOptions{}, fmt.Errorf("invalid --port %q", serverPortStr)
+		}
+		opts.ServerPort = uint16(p)
+		opts.ServerPortSet = true
+	}
+	if vdpPortStr == "" {
+		vdpPortStr = strings.TrimSpace(os.Getenv("VIBEVALLEY_DEBUG_PORT"))
+	}
+	if vdpPortStr != "" {
+		p, err := strconv.Atoi(vdpPortStr)
+		if err != nil {
+			return DesktopOptions{}, err
+		}
+		opts.VDPPort = p
+		opts.VDPSet = true
+	}
+	return opts, nil
+}
+
+// bootDesktopApp wires all 4 desktop layers (platform <- bridge <- shell <- views),
+// boots the embedded Go server in Mode::Embedded (with 0600 server.json announcement & zero-copy
+// InProcBridge) unless Mode::Remote or an explicit InProc bridge is supplied, and optionally
+// starts the loopback VDP gate.
+func bootDesktopApp(ctx context.Context, opts DesktopOptions) (*DesktopApp, error) {
+	if opts.HomeDir == "" {
+		opts.HomeDir = env.Home()
+	}
+
+	host := platform.NewHost()
+	var sh *shell.Shell
+	b := bridge.NewBridge(func() {
+		if sh != nil {
+			sh.WakeFromBackground()
+		}
+	})
+	sh = shell.NewShell(b, host, opts.Dark)
+	wb := views.NewWorkbench()
+	wb.Bind(sh)
+
+	if opts.InitialRoute != "" {
+		sh.Navigate(opts.InitialRoute)
+	}
+
+	app := &DesktopApp{
+		Host:      host,
+		Bridge:    b,
+		Shell:     sh,
+		Workbench: wb,
+	}
+
+	switch {
+	case opts.InProc != nil:
+		_ = b.AttachEmbedded(NewGatewayAdapter(opts.InProc))
+	case opts.RemoteURL != "":
+		if err := b.AttachRemote(ctx, opts.RemoteURL, opts.RemoteToken); err != nil {
+			slog.Warn("remote bridge connect deferred", "url", opts.RemoteURL, "err", err)
+		}
+	default:
+		if err := bootEmbeddedServer(ctx, app, opts); err != nil {
+			app.Close(ctx)
+			return nil, err
+		}
+	}
+
+	app.Menu = platform.BuildAppMenu(platform.MenuActions{
+		OnNewNote:        func() { sh.Navigate(string(shell.RouteNotes)) },
+		OnNewTerminal:    func() { sh.Navigate(string(shell.RouteSessions)) },
+		OnCommandPalette: func() { sh.ToggleCommandPalette() },
+		OnToggleSidebar:  func() { sh.SidebarOpen = !sh.SidebarOpen; sh.Bump() },
+		OnToggleIsland: func() {
+			if sh.IslandMode == platform.IslandHidden {
+				sh.IslandMode = platform.IslandCompact
+			} else {
+				sh.IslandMode = platform.IslandHidden
+			}
+			sh.Bump()
+		},
+		OnSettings: func() { sh.Navigate(string(shell.RouteSettings)) },
+		OnCheckUpdates: func() {
+			sh.UpdateState.Phase = platform.UpdateChecking
+			sh.Navigate("/settings/updates")
+		},
+		OnQuit: func() {
+			app.Close(ctx)
+			mygo.App.Quit()
+		},
+	})
+
+	if opts.VDPSet {
+		capture := opts.CaptureFrame
+		if capture == nil {
+			capture = func() (*image.RGBA, error) {
+				return image.NewRGBA(image.Rect(0, 0, 1, 1)), nil
+			}
+		}
+		gate := vdp.NewGate(sh, opts.HomeDir, capture)
+		addr, err := gate.Start(ctx, opts.VDPPort)
+		if err != nil {
+			app.Close(ctx)
+			return nil, err
+		}
+		app.VDPGate = gate
+		app.VDPAddr = addr
+	}
+
+	return app, nil
+}
+
+func bootEmbeddedServer(ctx context.Context, app *DesktopApp, opts DesktopOptions) error {
+	var cfg server.Config
+	if opts.EmbeddedConfig != nil {
+		cfg = *opts.EmbeddedConfig
+	} else {
+		var err error
+		cfg, err = server.ConfigFromEnv(opts.HomeDir, cli.Version)
+		if err != nil {
+			return fmt.Errorf("server config: %w", err)
+		}
+	}
+	if cfg.Home == "" {
+		cfg.Home = opts.HomeDir
+	}
+	if opts.FakeMode {
+		cfg.FakeMode = true
+	}
+
+	srvApp, err := server.CreateApp(ctx, cfg)
+	if err != nil {
+		var startErr *server.StartError
+		if errors.As(err, &startErr) && startErr.Kind == server.StartErrorKindAlreadyRunning {
+			if info, ok := env.AnnouncedInfo(opts.HomeDir); ok && info != nil && info.Url != "" {
+				tok := ""
+				if info.Token != nil {
+					tok = info.Token.Expose()
+				}
+				app.ServerURL = info.Url
+				return app.Bridge.AttachRemote(ctx, info.Url, tok)
+			}
+		}
+		return fmt.Errorf("embedded server boot: %w", err)
+	}
+	app.ServerApp = srvApp
+
+	port := opts.ServerPort
+	if !opts.ServerPortSet {
+		port = env.DefaultPort()
+	}
+	listener, err := srvApp.ServeLoopback(fmt.Sprintf("127.0.0.1:%d", port))
+	if err != nil && port != 0 {
+		listener, err = srvApp.ServeLoopback("127.0.0.1:0")
+	}
+	if err != nil {
+		return fmt.Errorf("embedded server listen: %w", err)
+	}
+	app.Listener = listener
+	app.ServerURL = listener.URL()
+
+	announced, err := env.Announce(opts.HomeDir, listener.URL(), listener.LocalToken())
+	if err != nil {
+		return fmt.Errorf("announce server.json: %w", err)
+	}
+	app.Announced = announced
+
+	inproc := gateway.NewInProcBridge(srvApp.Router())
+	return app.Bridge.AttachEmbedded(NewGatewayAdapter(inproc))
+}

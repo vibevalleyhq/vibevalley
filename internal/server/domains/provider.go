@@ -1,0 +1,288 @@
+package domains
+
+import (
+	"context"
+	"strings"
+
+	"vibevalley.dev/vibevalley/internal/protocol"
+)
+
+type persistedConnection struct {
+	ID           string                             `json:"id"`
+	Name         string                             `json:"name"`
+	Adapter      protocol.ProviderConnectionAdapter `json:"adapter"`
+	Enabled      bool                               `json:"enabled"`
+	Key          string                             `json:"key,omitempty"`
+	BaseURL      *string                            `json:"baseUrl,omitempty"`
+	Models       []protocol.ProviderModel           `json:"models,omitempty"`
+	Verification *protocol.ProviderVerification     `json:"verification,omitempty"`
+}
+
+type persistedWebSearch struct {
+	Engine  protocol.WebSearchEngine `json:"engine"`
+	Key     string                   `json:"key,omitempty"`
+	BaseURL *string                  `json:"baseUrl,omitempty"`
+}
+
+type persistedProviders struct {
+	Revision      int64                          `json:"revision"`
+	Connections   []persistedConnection          `json:"connections"`
+	Orchestrator  *protocol.ProviderBinding      `json:"orchestrator,omitempty"`
+	Polish        *protocol.ProviderBinding      `json:"polish,omitempty"`
+	Image         *protocol.ProviderBinding      `json:"image,omitempty"`
+	Live          *protocol.ProviderBinding      `json:"live,omitempty"`
+	Speakers      *protocol.ProviderBinding      `json:"speakers,omitempty"`
+	VoiceDesign   *protocol.ProviderBinding      `json:"voiceDesign,omitempty"`
+	Transcription *protocol.ProviderBinding      `json:"transcription,omitempty"`
+	Vision        *protocol.ProviderBinding      `json:"vision,omitempty"`
+	Understanding *protocol.ProviderBinding      `json:"understanding,omitempty"`
+	Speech        *protocol.ProviderBinding      `json:"speech,omitempty"`
+	ScenePolicies []protocol.ProviderScenePolicy `json:"scenePolicies,omitempty"`
+	WebSearch     *persistedWebSearch            `json:"webSearch,omitempty"`
+}
+
+// ProviderService manages LLM / multimodal provider connections and bindings.
+type ProviderService struct {
+	setting *SettingService
+}
+
+// NewProviderService creates a ProviderService backed by SettingService's persisted settings.json.
+func NewProviderService(setting *SettingService) *ProviderService {
+	return &ProviderService{setting: setting}
+}
+
+func (p *ProviderService) ensureProvidersLocked() *persistedProviders {
+	if p.setting.data.Providers == nil {
+		p.setting.data.Providers = &persistedProviders{
+			Revision: 1,
+			Connections: []persistedConnection{
+				{
+					ID:      "deepseek",
+					Name:    "DeepSeek",
+					Adapter: protocol.ProviderConnectionAdapterDeepSeek,
+					Enabled: true,
+					Models: []protocol.ProviderModel{
+						{Id: "deepseek-chat", Owner: "deepseek", Capabilities: []protocol.ModelCapability{protocol.ModelCapabilityChat}},
+						{Id: "deepseek-reasoner", Owner: "deepseek", Capabilities: []protocol.ModelCapability{protocol.ModelCapabilityChat}},
+					},
+				},
+				{
+					ID:      "moss",
+					Name:    "MOSS",
+					Adapter: protocol.ProviderConnectionAdapterMoss,
+					Enabled: true,
+					Models: []protocol.ProviderModel{
+						{Id: "moss-ttsd-v0.5", Owner: "moss", Capabilities: []protocol.ModelCapability{protocol.ModelCapabilityTts, protocol.ModelCapabilityRealtime, protocol.ModelCapabilityAsr}},
+					},
+				},
+			},
+		}
+	}
+	return p.setting.data.Providers
+}
+
+// Get returns the current redacted ProviderStatus.
+func (p *ProviderService) Get() protocol.ProviderStatus {
+	p.setting.mu.Lock()
+	defer p.setting.mu.Unlock()
+	return p.statusLocked()
+}
+
+// Update applies a ProviderUpdate with optimistic revision locking.
+func (p *ProviderService) Update(upd protocol.ProviderUpdate) (protocol.ProviderStatus, *protocol.ApiError) {
+	p.setting.mu.Lock()
+	defer p.setting.mu.Unlock()
+	prov := p.ensureProvidersLocked()
+	if upd.Revision != 0 && upd.Revision != prov.Revision {
+		return protocol.ProviderStatus{}, protocol.NewApiError(protocol.BizCodeProviderRefused, "provider revision conflict")
+	}
+
+	oldKeys := make(map[string]persistedConnection, len(prov.Connections))
+	for _, c := range prov.Connections {
+		oldKeys[c.ID] = c
+	}
+
+	nextConns := make([]persistedConnection, 0, len(upd.Connections))
+	for _, c := range upd.Connections {
+		if strings.TrimSpace(c.Id) == "" {
+			return protocol.ProviderStatus{}, protocol.NewApiError(protocol.BizCodeInvalidInput, "connection id required")
+		}
+		prev := oldKeys[c.Id]
+		key := prev.Key
+		if c.Key.Set {
+			if c.Key.Value == nil {
+				key = ""
+			} else {
+				key = strings.TrimSpace(*c.Key.Value)
+			}
+		}
+		baseURL := prev.BaseURL
+		if c.BaseUrl.Set {
+			if c.BaseUrl.Value == nil {
+				baseURL = nil
+			} else {
+				v := strings.TrimSpace(*c.BaseUrl.Value)
+				baseURL = &v
+			}
+		}
+		nextConns = append(nextConns, persistedConnection{
+			ID:           strings.TrimSpace(c.Id),
+			Name:         strings.TrimSpace(c.Name),
+			Adapter:      c.Adapter,
+			Enabled:      c.Enabled,
+			Key:          key,
+			BaseURL:      baseURL,
+			Models:       prev.Models,
+			Verification: prev.Verification,
+		})
+	}
+	if len(upd.Connections) > 0 {
+		prov.Connections = nextConns
+	}
+	prov.Orchestrator = upd.Orchestrator
+	prov.Polish = upd.Polish
+	prov.Speech = upd.Speech
+	prov.Understanding = upd.Understanding
+	prov.Image = upd.Image
+	prov.Live = upd.Live
+	prov.Speakers = upd.Speakers
+	prov.VoiceDesign = upd.VoiceDesign
+	prov.Transcription = upd.Transcription
+	prov.Vision = upd.Vision
+	if upd.ScenePolicies != nil {
+		prov.ScenePolicies = upd.ScenePolicies
+	}
+	if upd.WebSearch != nil {
+		ws := prov.WebSearch
+		if ws == nil {
+			ws = &persistedWebSearch{Engine: protocol.WebSearchEngineAuto}
+		}
+		if upd.WebSearch.Engine != "" {
+			ws.Engine = upd.WebSearch.Engine
+		}
+		if upd.WebSearch.Key.Set {
+			if upd.WebSearch.Key.Value == nil {
+				ws.Key = ""
+			} else {
+				ws.Key = strings.TrimSpace(*upd.WebSearch.Key.Value)
+			}
+		}
+		if upd.WebSearch.BaseUrl.Set {
+			ws.BaseURL = upd.WebSearch.BaseUrl.Value
+		}
+		prov.WebSearch = ws
+	}
+	prov.Revision++
+	if err := p.setting.saveLocked(); err != nil {
+		return protocol.ProviderStatus{}, protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
+	}
+	return p.statusLocked(), nil
+}
+
+// Verify checks that a configured provider connection has credentials and updates its verification status.
+func (p *ProviderService) Verify(_ context.Context, req protocol.ProviderVerifyRequest) (protocol.ProviderStatus, *protocol.ApiError) {
+	p.setting.mu.Lock()
+	defer p.setting.mu.Unlock()
+	prov := p.ensureProvidersLocked()
+	if req.Revision != 0 && req.Revision != prov.Revision {
+		return protocol.ProviderStatus{}, protocol.NewApiError(protocol.BizCodeProviderRefused, "provider revision conflict")
+	}
+	now := p.setting.store.NowMS()
+	found := false
+	for i := range prov.Connections {
+		if prov.Connections[i].ID == req.Connection {
+			found = true
+			hasKey := strings.TrimSpace(prov.Connections[i].Key) != "" ||
+				(prov.Connections[i].Adapter == protocol.ProviderConnectionAdapterDeepSeek && p.setting.envDeepSeekKey != "")
+			if hasKey {
+				prov.Connections[i].Verification = &protocol.ProviderVerification{
+					Status:    protocol.ProviderVerificationStatusVerified,
+					CheckedAt: &now,
+				}
+			} else {
+				msg := "missing API key"
+				prov.Connections[i].Verification = &protocol.ProviderVerification{
+					Status:    protocol.ProviderVerificationStatusFailed,
+					CheckedAt: &now,
+					Error:     &msg,
+				}
+			}
+			break
+		}
+	}
+	if !found {
+		return protocol.ProviderStatus{}, protocol.NewApiError(protocol.BizCodeNotFound, "provider connection not found")
+	}
+	prov.Revision++
+	_ = p.setting.saveLocked()
+	return p.statusLocked(), nil
+}
+
+// ListVoices returns built-in or configured voice presets for a connection.
+func (p *ProviderService) ListVoices(_ context.Context, req protocol.ProviderVoiceRequest) (protocol.ProviderVoiceListing, *protocol.ApiError) {
+	p.setting.mu.RLock()
+	defer p.setting.mu.RUnlock()
+	rev := int64(1)
+	if p.setting.data.Providers != nil {
+		rev = p.setting.data.Providers.Revision
+	}
+	return protocol.ProviderVoiceListing{
+		Connection: req.Connection,
+		Revision:   rev,
+		Voices: []protocol.ProviderVoiceListingVoices{
+			{Id: "moss-default", Name: "MOSS Default", CreatedAtSeconds: 1700000000},
+			{Id: "moss-calm", Name: "MOSS Calm", CreatedAtSeconds: 1700000001},
+		},
+		HasMore: false,
+	}, nil
+}
+
+func (p *ProviderService) statusLocked() protocol.ProviderStatus {
+	prov := p.ensureProvidersLocked()
+	conns := make([]protocol.ProviderConnection, 0, len(prov.Connections))
+	for _, c := range prov.Connections {
+		fallback := ""
+		if c.Adapter == protocol.ProviderConnectionAdapterDeepSeek {
+			fallback = p.setting.envDeepSeekKey
+		}
+		conns = append(conns, protocol.ProviderConnection{
+			Id:           c.ID,
+			Name:         c.Name,
+			Adapter:      c.Adapter,
+			Enabled:      c.Enabled,
+			Key:          KeyStatusFor(c.Key, fallback),
+			BaseUrl:      c.BaseURL,
+			Models:       c.Models,
+			Verification: c.Verification,
+		})
+	}
+	var ws *protocol.WebSearchConfig
+	if prov.WebSearch != nil {
+		ws = &protocol.WebSearchConfig{
+			Engine:  prov.WebSearch.Engine,
+			Key:     KeyStatusFor(prov.WebSearch.Key, ""),
+			BaseUrl: prov.WebSearch.BaseURL,
+		}
+	}
+	chat := protocol.ReadinessNotReady(protocol.MissingDeepseekKey)
+	if p.setting.hasChatKeyLocked() {
+		chat = protocol.ReadinessReady()
+	}
+	return protocol.ProviderStatus{
+		Revision:      prov.Revision,
+		Connections:   conns,
+		Orchestrator:  prov.Orchestrator,
+		Polish:        prov.Polish,
+		Image:         prov.Image,
+		Live:          prov.Live,
+		Speakers:      prov.Speakers,
+		VoiceDesign:   prov.VoiceDesign,
+		Transcription: prov.Transcription,
+		Vision:        prov.Vision,
+		Understanding: prov.Understanding,
+		Speech:        prov.Speech,
+		ScenePolicies: prov.ScenePolicies,
+		WebSearch:     ws,
+		Chat:          chat,
+	}
+}

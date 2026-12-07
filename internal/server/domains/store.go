@@ -1,0 +1,127 @@
+package domains
+
+import (
+	"context"
+	"crypto/rand"
+	"encoding/hex"
+	"strings"
+	"sync/atomic"
+
+	"vibevalley.dev/vibevalley/internal/protocol"
+	"vibevalley.dev/vibevalley/internal/server/feed"
+	"vibevalley.dev/vibevalley/internal/server/storage"
+	"vibevalley.dev/vibevalley/internal/storesql"
+	"vibevalley.dev/vibevalley/kit/core"
+)
+
+// Store holds the shared single-source-of-truth persistence handle (*storesql.Service)
+// and runtime dependencies injected into all domain services.
+//
+// All structured domain persistence MUST flow through SQL (*storesql.Service) over
+// the verified 37-table SQLite/PostgreSQL schema — never custom blob/KV tables.
+type Store struct {
+	SQL      *storesql.Service
+	Clock    core.Clock
+	Home     string
+	WorkRoot string
+	Version  string
+	Feed     *feed.StateFeed
+	Storage  storage.Backend
+	Tasks    *core.TaskGroup
+
+	fallbackSeq atomic.Int64
+}
+
+// NewStore creates a Store bound to the verified *storesql.Service.
+func NewStore(sqlSvc *storesql.Service, clock core.Clock, home, workRoot, version string, stateFeed *feed.StateFeed, backend storage.Backend, tasks *core.TaskGroup) *Store {
+	if clock == nil {
+		clock = core.SystemClock{}
+	}
+	if stateFeed == nil {
+		stateFeed = feed.NewStateFeed()
+	}
+	if backend == nil {
+		backend = storage.NewMemoryBackend(clock)
+	}
+	if tasks == nil {
+		tasks = core.NewTaskGroup(context.Background())
+	}
+	return &Store{
+		SQL:      sqlSvc,
+		Clock:    clock,
+		Home:     home,
+		WorkRoot: workRoot,
+		Version:  version,
+		Feed:     stateFeed,
+		Storage:  backend,
+		Tasks:    tasks,
+	}
+}
+
+// NowMS returns the current unix timestamp in milliseconds.
+func (s *Store) NowMS() int64 {
+	return s.Clock.Now().UnixMilli()
+}
+
+// NextSeq allocates the next monotonic server sequence number via storesql's seq_counter table.
+func (s *Store) NextSeq(ctx context.Context) int64 {
+	if s.SQL != nil && s.SQL.Database != nil {
+		if seq, err := s.SQL.Database.NextSeq(ctx, "server", 1); err == nil {
+			s.fallbackSeq.Store(seq)
+			return seq
+		}
+	}
+	return s.fallbackSeq.Add(1)
+}
+
+// CurrentSeq returns the latest observed sequence number.
+func (s *Store) CurrentSeq() int64 {
+	return s.fallbackSeq.Load()
+}
+
+// NewID generates a random prefixed identifier (e.g. "iss_...").
+func NewID(prefix string) string {
+	var buf [8]byte
+	_, _ = rand.Read(buf[:])
+	if prefix == "" {
+		return hex.EncodeToString(buf[:])
+	}
+	return prefix + "_" + hex.EncodeToString(buf[:])
+}
+
+func strPtr(s string) *string {
+	if s == "" {
+		return nil
+	}
+	return &s
+}
+
+func int64Ptr(v int64) *int64 { return &v }
+func boolPtr(v bool) *bool    { return &v }
+
+// MaskSecretHint returns a safe redacted key hint without leaking secret material.
+func MaskSecretHint(raw string) *string {
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" {
+		return nil
+	}
+	if len(trimmed) <= 6 {
+		h := "****"
+		return &h
+	}
+	h := trimmed[:3] + "..." + trimmed[len(trimmed)-3:]
+	return &h
+}
+
+// KeyStatusFor builds a redacted KeyStatus from settings and fallback env keys.
+func KeyStatusFor(settingsKey, configKey string) protocol.KeyStatus {
+	if k := strings.TrimSpace(settingsKey); k != "" {
+		src := protocol.KeySourceSettings
+		return protocol.KeyStatus{Source: &src, Hint: MaskSecretHint(k)}
+	}
+	if k := strings.TrimSpace(configKey); k != "" {
+		src := protocol.KeySourceConfig
+		return protocol.KeyStatus{Source: &src, Hint: MaskSecretHint(k)}
+	}
+	return protocol.KeyStatus{}
+}

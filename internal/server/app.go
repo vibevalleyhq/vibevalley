@@ -1,0 +1,327 @@
+package server
+
+import (
+	"context"
+	"net/http"
+	"sync"
+	"time"
+
+	"vibevalley.dev/vibevalley/internal/env"
+	"vibevalley.dev/vibevalley/internal/protocol"
+	"vibevalley.dev/vibevalley/internal/server/domains"
+	"vibevalley.dev/vibevalley/internal/server/feed"
+	"vibevalley.dev/vibevalley/internal/server/gateway"
+	"vibevalley.dev/vibevalley/internal/server/runtimebridge"
+	"vibevalley.dev/vibevalley/internal/server/storage"
+	"vibevalley.dev/vibevalley/internal/storesql"
+	"vibevalley.dev/vibevalley/kit/core"
+)
+
+// TestOverrides allows tests and CLI flag overrides to inject storage, clock,
+// offline voice port, or scripted runtime without mutating process globals.
+type TestOverrides struct {
+	Storage      *storage.Config
+	Clock        core.Clock
+	VoicePort    domains.LiveVoicePort
+	FakeRuntime  *domains.FakeRuntime
+	SkipHomeLock bool
+}
+
+// App is the immutable composition root returned by CreateApp / CreateAppWithOverrides.
+type App struct {
+	router        *Router
+	inproc        *gateway.InProcBridge
+	homeLock      *env.HomeLock
+	sql           *storesql.Service
+	store         *domains.Store
+	runtimeBridge *runtimebridge.Bridge
+	remote        *gateway.RemoteManager
+	tasks         *core.TaskGroup
+	ports         gateway.GatewayPorts
+	closeOnce     sync.Once
+}
+
+// Server returns the gateway.Server interface implemented by Router.
+func (a *App) Server() gateway.Server { return a.router }
+
+// Router returns the concrete Router.
+func (a *App) Router() *Router { return a.router }
+
+// InProc returns the zero-serialization in-process bridge for internal/desktop.
+func (a *App) InProc() *gateway.InProcBridge { return a.inproc }
+
+// Feed returns the lock-free 6-slice StateFeed.
+func (a *App) Feed() *feed.StateFeed { return a.store.Feed }
+
+// SQL returns the verified 37-table storesql.Service.
+func (a *App) SQL() *storesql.Service { return a.sql }
+
+// Ports returns the assembled non-RPC gateway ports (MCP, RemoteAuth, Media, Storage).
+func (a *App) Ports() gateway.GatewayPorts { return a.ports }
+
+// RuntimeBridge returns the integrated OAR / Vivian / Durable / MachineBus bridge.
+func (a *App) RuntimeBridge() *runtimebridge.Bridge { return a.runtimeBridge }
+
+// ServeLoopback starts the authenticated 127.0.0.1 HTTP/SSE/MCP listener.
+func (a *App) ServeLoopback(addr string) (*gateway.Listener, error) {
+	return gateway.Serve(a.router, a.ports, addr)
+}
+
+// Handler builds an http.Handler for in-memory / httptest integration tests.
+func (a *App) Handler(localToken string) http.Handler {
+	return gateway.Handler(a.router, a.ports, false, localToken)
+}
+
+// Close cooperatively drains subscriptions, remote listener, background tasks,
+// StateFeed, database pools, and releases the home directory lock.
+func (a *App) Close(ctx context.Context) error {
+	var firstErr error
+	a.closeOnce.Do(func() {
+		a.router.CloseSubscriptions()
+		if a.remote != nil {
+			_ = a.remote.Close(ctx)
+		}
+		if a.router != nil && a.router.d.note != nil {
+			a.router.d.note.FlushCollab(ctx)
+		}
+		if a.runtimeBridge != nil {
+			_ = a.runtimeBridge.Close(ctx)
+		}
+		if a.tasks != nil {
+			_ = a.tasks.Shutdown(5 * time.Second)
+		}
+		if a.store != nil && a.store.Feed != nil {
+			a.store.Feed.Close()
+		}
+		if a.sql != nil {
+			if err := a.sql.Close(); err != nil && firstErr == nil {
+				firstErr = err
+			}
+		}
+		if a.homeLock != nil {
+			if err := a.homeLock.Close(); err != nil && firstErr == nil {
+				firstErr = err
+			}
+		}
+	})
+	return firstErr
+}
+
+// CreateApp boots the full server with default environment-derived storage and locking.
+func CreateApp(ctx context.Context, cfg Config) (*App, error) {
+	return CreateAppWithOverrides(ctx, cfg, TestOverrides{})
+}
+
+// CreateAppWithOverrides boots the full server with explicit dependency overrides.
+func CreateAppWithOverrides(ctx context.Context, cfg Config, overrides TestOverrides) (*App, error) {
+	bootStarted := time.Now()
+	if err := ensureHomeDirs(cfg.Home); err != nil {
+		return nil, &StartError{Kind: StartErrorKindBoot, Message: err.Error(), Cause: err}
+	}
+
+	var homeLock *env.HomeLock
+	if !overrides.SkipHomeLock {
+		lk, err := env.AcquireLock(cfg.Home)
+		if err != nil {
+			return nil, startErrFromLock(err)
+		}
+		homeLock = lk
+	}
+	releaseLock := func() {
+		if homeLock != nil {
+			_ = homeLock.Close()
+		}
+	}
+
+	clock := overrides.Clock
+	if clock == nil {
+		clock = core.SystemClock{}
+	}
+
+	sqlSvc, dbPath, err := openSQLService(ctx, cfg)
+	if err != nil {
+		releaseLock()
+		return nil, startErrFromDB(err, dbPath)
+	}
+
+	storageCfg := storage.LocalConfig(env.HomeSubdirAttachments.PathUnder(cfg.Home))
+	if overrides.Storage != nil {
+		storageCfg = *overrides.Storage
+	}
+	backend, err := storage.Open(storageCfg, clock)
+	if err != nil {
+		_ = sqlSvc.Close()
+		releaseLock()
+		return nil, &StartError{Kind: StartErrorKindStorage, Message: err.Error(), Cause: err}
+	}
+
+	stateFeed := feed.NewStateFeed()
+	tasks := core.NewTaskGroup(context.Background())
+	store := domains.NewStore(sqlSvc, clock, cfg.Home, cfg.WorkRoot, cfg.Version, stateFeed, backend, tasks)
+
+	ghTok := ""
+	if cfg.GitHubToken != nil {
+		ghTok = cfg.GitHubToken.Expose()
+	}
+	settingSvc := domains.OpenSetting(store, cfg.DeepSeekAPIKey.Expose(), ghTok, string(backend.Kind()))
+	providerSvc := domains.NewProviderService(settingSvc)
+	repoSvc := domains.OpenRepo(store, settingSvc)
+	issueSvc := domains.OpenIssue(ctx, store)
+	channelSvc := domains.OpenChannel(ctx, store)
+	connectorSvc := domains.OpenConnector(ctx, store)
+	cronSvc := domains.OpenCron(ctx, store)
+	gameSvc := domains.OpenGame(ctx, store)
+
+	voicePort := overrides.VoicePort
+	if voicePort == nil && cfg.FakeMode {
+		voicePort = domains.NewFakeVoicePort()
+	}
+	voiceSvc := domains.OpenVoice(store, settingSvc, voicePort)
+
+	fakeRT := overrides.FakeRuntime
+	if fakeRT == nil && cfg.FakeMode {
+		fakeRT = domains.NewFakeRuntime()
+	}
+	agentSvc := domains.OpenAgent(ctx, store, settingSvc, fakeRT)
+	noteSvc := domains.OpenNote(ctx, store)
+	noteSvc.SetIssueService(issueSvc)
+	mediaSvc := domains.OpenMedia(ctx, store, cronSvc)
+	mediaSvc.SetNoteService(noteSvc)
+	rtBridge, err := runtimebridge.OpenBridge(ctx, runtimebridge.Options{
+		Home:             cfg.Home,
+		Store:            sqlSvc,
+		Clock:            clock,
+		Tasks:            tasks,
+		ServerVersion:    cfg.Version,
+		FakeMode:         cfg.FakeMode,
+		AttachmentReader: mediaSvc.AttachmentReadBytes,
+	})
+	if err != nil {
+		_ = tasks.Shutdown(2 * time.Second)
+		_ = sqlSvc.Close()
+		releaseLock()
+		return nil, &StartError{Kind: StartErrorKindBoot, Message: err.Error(), Cause: err}
+	}
+	mcpSvc := domains.NewMcpService(issueSvc, channelSvc, noteSvc, agentSvc)
+
+	orch := StartOrchestration(
+		store,
+		issueSvc,
+		channelSvc,
+		connectorSvc,
+		cronSvc,
+		voiceSvc,
+		gameSvc,
+		agentSvc,
+		noteSvc,
+		mediaSvc,
+		cfg.TickCrons,
+	)
+
+	bootMS := time.Since(bootStarted).Milliseconds()
+	debugSvc := domains.NewDebugService(store, cfg.DebugEnabled, cfg.Channel, dbPath, bootMS)
+	debugSvc.SetSources(domains.DebugSources{
+		Counts: func(c context.Context) protocol.DebugStateCounts {
+			issues := issueSvc.List(c, protocol.IssueFilter{Closed: boolPtr(true)})
+			sessions := agentSvc.SessionList(c, protocol.SessionListInput{})
+			channels := channelSvc.List(c)
+			agents := agentSvc.List(c)
+			repos := repoSvc.List(c)
+			notes, _ := noteSvc.List(c, protocol.NoteListRequest{})
+			jobs := mediaSvc.JobList(c)
+			return protocol.DebugStateCounts{
+				Issues:    uint32(len(issues)),
+				Sessions:  uint32(len(sessions)),
+				Channels:  uint32(len(channels)),
+				Agents:    uint32(len(agents)),
+				Repos:     uint32(len(repos)),
+				Notes:     uint32(len(notes)),
+				MediaJobs: uint32(len(jobs)),
+			}
+		},
+		Runtimes: func() []protocol.DebugRuntimeSummary {
+			rts := agentSvc.RuntimeList(ctx)
+			out := make([]protocol.DebugRuntimeSummary, 0, len(rts))
+			for _, rt := range rts {
+				installed := rt.Installation.Status == protocol.InstallationStatusAvailable
+				var ver *string
+				if rt.Installation.Available != nil {
+					ver = rt.Installation.Available.Version
+				}
+				out = append(out, protocol.DebugRuntimeSummary{
+					Id:        rt.Id,
+					Name:      rt.Id,
+					Installed: installed,
+					Ready:     installed,
+					Version:   ver,
+				})
+			}
+			return out
+		},
+		Sessions: func() []protocol.DebugGraphSession {
+			ss := agentSvc.SessionList(ctx, protocol.SessionListInput{})
+			out := make([]protocol.DebugGraphSession, 0, len(ss))
+			for _, s := range ss {
+				out = append(out, protocol.DebugGraphSession{
+					SessionId: s.Id,
+					Title:     s.Name,
+					Runtime:   s.Runtime,
+					Status:    string(s.Phase.Tag),
+					Cwd:       s.Cwd,
+					Kind:      protocol.DebugTrajectoryKindIssueSession,
+				})
+			}
+			return out
+		},
+	})
+
+	remoteStore := domains.NewSQLRemoteStore(sqlSvc.Remote, cfg.Home)
+	remoteMgr := gateway.NewRemoteManager(clock, remoteStore, nil, gateway.GatewayPorts{}, cfg.Version)
+
+	ports := gateway.GatewayPorts{
+		MCP:        mcpSvc,
+		RemoteAuth: remoteMgr,
+		Media:      mediaSvc,
+		Storage:    backend,
+		MachineWS:  rtBridge.MachineWSHandler(remoteMgr),
+	}
+	meta := &gateway.GatewayMeta{
+		FaultGate: debugSvc,
+		Observer:  debugSvc,
+	}
+
+	router := newRouter(routerDeps{
+		store:     store,
+		meta:      meta,
+		setting:   settingSvc,
+		provider:  providerSvc,
+		repo:      repoSvc,
+		issue:     issueSvc,
+		channel:   channelSvc,
+		connector: connectorSvc,
+		cron:      cronSvc,
+		voice:     voiceSvc,
+		game:      gameSvc,
+		debug:     debugSvc,
+		agent:     agentSvc,
+		note:      noteSvc,
+		media:     mediaSvc,
+		remote:    remoteMgr,
+		orch:      orch,
+	})
+	remoteMgr.SetServer(router, ports)
+
+	return &App{
+		router:        router,
+		inproc:        gateway.NewInProcBridge(router),
+		homeLock:      homeLock,
+		sql:           sqlSvc,
+		store:         store,
+		runtimeBridge: rtBridge,
+		remote:        remoteMgr,
+		tasks:         tasks,
+		ports:         ports,
+	}, nil
+}
+
+func boolPtr(v bool) *bool { return &v }
