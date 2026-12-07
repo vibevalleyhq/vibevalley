@@ -571,17 +571,17 @@ pub async fn await_transition<T>(ctx: &Context, timeout: Duration, what: &str, m
     .unwrap_or_else(|| panic!("timed out after {timeout:?} waiting for {what}"))
 }
 
-/// Sync event-driven waiter waking immediately on `ctx.feed` / `ctx.live`.
-pub fn try_wait_until_transition<T>(ctx: &Context, timeout: Duration, mut pred: impl FnMut() -> Option<T>) -> Option<T> {
-    let mut dirty = ctx.feed.subscribe_dirty();
-    let mut cycles = ctx.feed.subscribe_cycles();
-    let mut live = ctx.live.subscribe_live();
+/// Sync event-driven waiter waking immediately on `feed` / `live`.
+pub fn try_wait_until_transition_on<T>(feed: &StateFeed, live_state: &LiveState, timeout: Duration, mut pred: impl FnMut() -> Option<T>) -> Option<T> {
+    let mut dirty = feed.subscribe_dirty();
+    let mut cycles = feed.subscribe_cycles();
+    let mut live = live_state.subscribe_live();
     let _ = *dirty.borrow_and_update();
     let _ = *cycles.borrow_and_update();
     let deadline = Instant::now() + timeout;
     loop {
-        if ctx.feed.has_unprojected_dirty() {
-            block_on(ctx.feed.flush());
+        if feed.has_unprojected_dirty() {
+            block_on(feed.flush());
         }
         if let Some(val) = pred() {
             return Some(val);
@@ -600,13 +600,18 @@ pub fn try_wait_until_transition<T>(ctx: &Context, timeout: Duration, mut pred: 
         match res {
             Ok(true) => {}
             Ok(false) | Err(_) => {
-                if ctx.feed.has_unprojected_dirty() {
-                    block_on(ctx.feed.flush());
+                if feed.has_unprojected_dirty() {
+                    block_on(feed.flush());
                 }
                 return pred();
             }
         }
     }
+}
+
+/// Sync event-driven waiter waking immediately on `ctx.feed` / `ctx.live`.
+pub fn try_wait_until_transition<T>(ctx: &Context, timeout: Duration, pred: impl FnMut() -> Option<T>) -> Option<T> {
+    try_wait_until_transition_on(&ctx.feed, &ctx.live, timeout, pred)
 }
 
 /// Sync event-driven waiter waking immediately on `ctx.feed` / `ctx.live`.
@@ -703,8 +708,10 @@ pub fn wait_until_settled<T>(ctx: Option<&Context>, timeout: Duration, what: &st
 /// Waits until `pred` holds of the issue, or panics after 15 s.
 pub fn wait_issue(board: &Board, id: &str, what: &str, pred: impl Fn(&Issue) -> bool) -> Issue {
     let timeout = Duration::from_secs(15);
-    try_wait_until_transition(board.ctx(), timeout, || board_issue(board, id).filter(|issue| pred(issue)))
-        .unwrap_or_else(|| panic!("timed out waiting for {what}: {:#?}", board_issue(board, id)))
+    try_wait_until_transition_on(&board.ctx().feed, &board.ctx().live, timeout, || {
+        board_issue(board, id).filter(|issue| pred(issue))
+    })
+    .unwrap_or_else(|| panic!("timed out waiting for {what}: {:#?}", board_issue(board, id)))
 }
 
 pub fn wait_stage(board: &Board, id: &str, state: StageKind) -> Issue {

@@ -115,7 +115,7 @@ macro_rules! baseline_ddl {
             CREATE TABLE IF NOT EXISTS entity_link (
                 source_kind TEXT NOT NULL CHECK (source_kind IN ('channel', 'message', 'issue', 'project', 'note', 'session', 'pull')),
                 source_id TEXT NOT NULL,
-                kind TEXT NOT NULL CHECK (kind IN ('link', 'embed', 'mentions', 'primary_thread', 'discusses', 'primary_project', 'in_project', 'related', 'duplicate', 'helper_session')),
+                kind TEXT NOT NULL CHECK (kind IN ('link', 'embed', 'mentions', 'primary_thread', 'discusses', 'primary_project', 'in_project', 'related', 'duplicate')),
                 target_kind TEXT NOT NULL CHECK (target_kind IN ('channel', 'message', 'issue', 'project', 'note', 'session', 'pull')),
                 target_id TEXT NOT NULL,
                 origin TEXT NOT NULL DEFAULT 'explicit' CHECK (origin IN ('parsed', 'explicit', 'agent')),
@@ -269,9 +269,8 @@ macro_rules! baseline_ddl {
                 effort TEXT,
                 permission_mode TEXT CHECK (permission_mode IS NULL OR permission_mode IN ('ask', 'acceptEdits', 'bypass', 'readOnly', 'plan')),
                 agent_session TEXT,
-                base TEXT,
                 run TEXT,
-                helper_mode TEXT,
+                mode TEXT CHECK (mode IS NULL OR mode IN ('interactive', 'execute', 'draft', 'review', 'collaborate', 'daemon')),
                 owner_type TEXT CHECK (owner_type IS NULL OR owner_type IN ('issue', 'channel', 'workspace', 'orchestrator')),
                 owner_id TEXT
             );

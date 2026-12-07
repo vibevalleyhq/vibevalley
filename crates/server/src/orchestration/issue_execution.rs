@@ -10,7 +10,7 @@ use vibevalley_protocol::{ActorRef, ApiError, BizCode, Deliverable, Issue, Issue
 use vibevalley_store_sql::IssueAutoReviewState;
 
 use crate::agent::runtime::{Hire, RunMode, Runtime, trigger_of};
-use crate::context::{BoxFuture, Context, OUTBOX_ISSUE_ASSIGNED, OutboxIssueAssigned};
+use crate::context::{BoxFuture, OUTBOX_ISSUE_ASSIGNED, Outbox, OutboxIssueAssigned};
 use crate::issue::{Board, BoardError, IssueAfterRoundHook, Result};
 
 async fn load_auto_review(board: &Board, issue_id: &str) -> IssueAutoReviewState {
@@ -106,11 +106,7 @@ pub(crate) async fn dispatch_auto_reviews(board: &Board, runtime: &Runtime) {
         }
         let mut review_running = false;
         for s in &sessions {
-            if s.is_readonly_issue_helper()
-                && s.profile_id() == Some(reviewer.id.as_str())
-                && s.phase.is_working()
-                && runtime.session_engine().session_issue_id(&s.id).await.as_deref() == Some(fresh.id.as_str())
-            {
+            if s.is_readonly_issue_helper() && s.profile_id() == Some(reviewer.id.as_str()) && s.phase.is_working() && s.issue_id() == Some(fresh.id.as_str()) {
                 review_running = true;
                 break;
             }
@@ -172,7 +168,7 @@ pub(crate) async fn dispatch_auto_reviews(board: &Board, runtime: &Runtime) {
         };
         if let Err(e) = runtime.session_engine().hire_readonly(hire, RunMode::ReadOnlyReview).await {
             save_auto_review(board, &fresh.id, &previous_doc).await;
-            tracing::warn!(issue_id = %fresh.id, issue_number = fresh.number, error = %e, "auto-reviewer dispatch failed");
+            eprintln!("vibevalley: auto-reviewer dispatch for #{}: {e}", fresh.number);
         }
     }
 }
@@ -215,8 +211,8 @@ pub(crate) async fn dispatch_collaborator(
         if s.is_readonly_issue_helper()
             && s.profile_id() == Some(agent_id)
             && !matches!(s.phase, Phase::Closed(_))
-            && engine.session_issue_id(&s.id).await.as_deref() == Some(fresh.id.as_str())
-            && engine.helper_mode(&s, Some(&fresh)).await == RunMode::ReadOnlyCollaborator
+            && s.issue_id() == Some(fresh.id.as_str())
+            && engine.helper_mode(&s, Some(&fresh)) == RunMode::ReadOnlyCollaborator
         {
             if let Some(steered) = engine.steer(&s, &prompt).await {
                 return steered.map(|()| s.id).map_err(super::issue_runtime_bridge::runtime_error_to_board);
@@ -258,8 +254,8 @@ pub(crate) async fn dispatch_collaborator(
 /// whenever an agent is assigned to an open queued/todo issue without a running worker,
 /// nudges queue dispatch under the board's concurrency limits without coupling `issue/`
 /// to runtime execution.
-pub(crate) fn register_issue_assigned_outbox(ctx: &Context, board: Weak<Board>) {
-    ctx.outbox.register(OUTBOX_ISSUE_ASSIGNED, move |delivery| {
+pub(crate) fn register_issue_assigned_outbox(outbox: &Outbox, board: Weak<Board>) {
+    outbox.register(OUTBOX_ISSUE_ASSIGNED, move |delivery| {
         let board = board.clone();
         async move {
             let assigned: OutboxIssueAssigned = delivery.decode().map_err(vibevalley_core::error::internal)?;

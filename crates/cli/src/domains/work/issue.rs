@@ -1139,6 +1139,7 @@ mod tests {
             author: ActorRef::self_user(),
             body: "Ship it".into(),
             attachments: vec![],
+            mentions: vec![],
             send_key: None,
             created_at: 1_700_000_000_000,
             updated_at: None,

@@ -199,10 +199,6 @@ impl RuntimeHost for ServerRuntimeHost {
         Box::pin(async move { self.ctx.service.next_seq(name, min_value).await.map_err(RuntimeError::store) })
     }
 
-    fn session_issue_bootstrap<'a>(&'a self) -> RuntimeBoxFuture<'a, Result<(HashMap<String, String>, HashSet<String>)>> {
-        Box::pin(async move { self.ctx.service.session_issue_bootstrap().await.map_err(RuntimeError::store) })
-    }
-
     fn durable_store<'a>(&'a self) -> RuntimeBoxFuture<'a, Result<Arc<v_agent::durable::Store>>> {
         Box::pin(async move { Ok(Arc::new(self.ctx.service.durable().clone())) })
     }
@@ -245,8 +241,6 @@ impl RuntimeHost for ServerRuntimeHost {
         fn session_extras() -> HashMap<String, SessionExtra> => extras;
         fn session_put_extra(id: &'a str, extra: &'a SessionExtra) -> () => put_extra;
         fn session_remove_extra(id: &'a str) -> () => remove_extra;
-        fn session_helper_mode(id: &'a str) -> Option<String> => helper_mode;
-        fn session_helper_modes() -> HashMap<String, String> => helper_modes;
         fn session_config(id: &'a str) -> Option<SessionConfig> => config;
         fn session_put_config(id: &'a str, cfg: &'a SessionConfig) -> () => put_config;
         fn session_configs() -> HashMap<String, SessionConfig> => configs;
@@ -342,8 +336,6 @@ impl RuntimeHost for ServerRuntimeHost {
         &'a self,
         session: Session,
         extra: SessionExtra,
-        helper_tag: Option<String>,
-        link_readonly_issue_id: Option<String>,
         at: Millis,
         tx_hook: Option<Box<dyn AtomicTxHook>>,
     ) -> RuntimeBoxFuture<'a, Result<SliceMask>> {
@@ -358,12 +350,6 @@ impl RuntimeHost for ServerRuntimeHost {
                         let tx = tx.conn();
                         service.session.put_in_tx(tx, &session, false).await?;
                         service.session.put_extra_in_tx(tx, &sid, &extra).await?;
-                        if let Some(tag) = &helper_tag {
-                            service.session.put_helper_mode_in_tx(tx, &sid, Some(tag)).await?;
-                        }
-                        if let Some(iid) = &link_readonly_issue_id {
-                            service.link.set_helper_session_in_tx(tx, iid, &sid, at).await?;
-                        }
                         let mut dirty = SliceMask::BOARD | SliceMask::SESSIONS | SliceMask::INBOX | SliceMask::FARM;
                         if let Some(hook) = tx_hook {
                             let session_tx = ServerSessionTx { service, tx };

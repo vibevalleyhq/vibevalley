@@ -93,14 +93,25 @@ mod tests {
     use vibevalley_protocol::{IssueStatus, Locale};
 
     use crate::context::Context;
-    use crate::issue::{Board, BoardConfig, NewIssue};
+    use crate::issue::{Board, BoardConfig, IssueEnv, NewIssue};
 
     async fn open_test_board() -> (tempfile::TempDir, Arc<Context>, Arc<Board>) {
         let dir = tempfile::tempdir().unwrap();
         let ctx = Context::test_in(dir.path()).await;
-        let board = Board::open_work_item_board(ctx.clone(), BoardConfig::under(dir.path()), None, None)
-            .await
-            .unwrap();
+        let board = Board::open_work_item_board(
+            Arc::new(IssueEnv::new(
+                ctx.service.clone(),
+                ctx.live.clone(),
+                ctx.outbox.clone(),
+                ctx.feed.clone(),
+                ctx.clock.clone(),
+            )),
+            BoardConfig::under(dir.path()),
+            None,
+            None,
+        )
+        .await
+        .unwrap();
         (dir, ctx, board)
     }
 

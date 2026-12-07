@@ -247,7 +247,7 @@ impl Board {
             }
         }
         if !issue_ids.is_empty()
-            && let Ok(helper_sids) = self.ctx.service.link.helper_session_ids_for_issues(&issue_ids).await
+            && let Ok(helper_sids) = self.ctx.service.session.ids_for_issue_owners(&issue_ids).await
         {
             sids.extend(helper_sids);
         }

@@ -195,6 +195,8 @@ mod tests {
                 id: "s1".into(),
                 controller: SessionController::IssueBoard,
                 role: Some(AgentRole::Worker),
+                subject: None,
+                mode: None,
                 name: "owl".into(),
                 profile: Some("a".into()),
                 runtime: "claude".into(),

@@ -1,13 +1,14 @@
 //! Shared cross-domain live telemetry snapshots and durable outbox event envelopes.
 
 use serde::{Deserialize, Serialize};
-use vibevalley_protocol::{ActorRef, ApiError, Cron, Millis, Outcome, Phase, SessionSubagents, SessionTelemetry, Spent, ToolConnection};
+use vibevalley_protocol::{ActorRef, ApiError, Cron, IssueStatus, Millis, Outcome, Phase, SessionSubagents, SessionTelemetry, Spent, ToolConnection};
 
 use crate::error::ApiResultExt as _;
 
 pub const OUTBOX_SESSION_REPORTED: &str = "work.session.reported";
 pub const OUTBOX_SESSION_REMEMBER: &str = "memory.session_remember";
 pub const OUTBOX_ISSUE_EPISODE: &str = "memory.issue_episode";
+pub const OUTBOX_ISSUE_SETTLED: &str = "issue.settled";
 pub const OUTBOX_ISSUE_ASSIGNED: &str = "work.issue.assigned";
 pub const OUTBOX_ISSUE_COMMENTED: &str = "work.issue.commented";
 pub const OUTBOX_CRON_DUE: &str = "cron.due";
@@ -35,6 +36,14 @@ pub struct OutboxSessionReported {
     pub summary: String,
     pub spent: Option<Spent>,
     pub run: Option<String>,
+}
+
+/// Durable issue settlement payload persisted atomically with closed status transitions via `Outbox`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct OutboxIssueSettled {
+    pub issue_id: String,
+    pub status: IssueStatus,
+    pub at: Millis,
 }
 
 /// Durable due-cron trigger persisted atomically with `cron.last_run` via `Outbox`.
@@ -84,6 +93,8 @@ pub enum OutboxEvent {
         repo: Option<String>,
         session: Option<String>,
     },
+    #[serde(rename = "issue.settled")]
+    IssueSettled(OutboxIssueSettled),
     #[serde(rename = "work.issue.assigned")]
     IssueAssigned(OutboxIssueAssigned),
     #[serde(rename = "work.issue.commented")]
@@ -114,6 +125,7 @@ impl OutboxEvent {
             Self::SessionReported(_) => OUTBOX_SESSION_REPORTED,
             Self::SessionRemember { .. } => OUTBOX_SESSION_REMEMBER,
             Self::IssueEpisode { .. } => OUTBOX_ISSUE_EPISODE,
+            Self::IssueSettled(_) => OUTBOX_ISSUE_SETTLED,
             Self::IssueAssigned(_) => OUTBOX_ISSUE_ASSIGNED,
             Self::IssueCommented(_) => OUTBOX_ISSUE_COMMENTED,
             Self::CronDue(_) => OUTBOX_CRON_DUE,
@@ -137,6 +149,7 @@ impl OutboxEvent {
                 repo,
                 session,
             }),
+            Self::IssueSettled(settled) => serde_json::to_string(settled),
             Self::IssueAssigned(assigned) => serde_json::to_string(assigned),
             Self::IssueCommented(commented) => serde_json::to_string(commented),
             Self::CronDue(due) => serde_json::to_string(due),

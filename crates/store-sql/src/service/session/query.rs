@@ -3,20 +3,33 @@
 use std::collections::HashMap;
 
 use v_db::{IntoExec, Json, RawQuery, SqlVal, query_all, table};
-use vibevalley_protocol::{Run, Session, SessionSubagents};
+use vibevalley_protocol::{Run, Session, SessionSubagents, SessionSubject};
 
 use super::super::MAX_SQL_BIND_PARAMS;
 use super::super::sql::ReborrowExec;
 use super::{SessionConfig, SessionExtra, SessionService};
 use crate::db::DbResult;
 use crate::db::entity::{session, session_run};
-use crate::db::enums::{DbAgentRole, DbMissing, DbOutcome, DbSessionController, DbSessionPermissionMode};
+use crate::db::enums::{DbAgentRole, DbMissing, DbOutcome, DbSessionController, DbSessionMode, DbSessionPermissionMode};
+
+fn read_subject(owner_type: Option<String>, owner_id: Option<String>) -> Option<SessionSubject> {
+    match (owner_type.as_deref(), owner_id) {
+        (Some("issue"), Some(id)) => Some(SessionSubject::Issue { id }),
+        (Some("channel"), Some(id)) => Some(SessionSubject::Channel { id }),
+        (Some("workspace"), Some(repo)) => Some(SessionSubject::Workspace { repo }),
+        (Some("orchestrator"), Some(agent_id)) => Some(SessionSubject::Orchestrator { agent_id }),
+        _ => None,
+    }
+}
 
 fn read_session(r: session::Row, subagents: Option<SessionSubagents>) -> Session {
+    let subject = read_subject(r.owner_type, r.owner_id);
     Session {
         id: r.id,
         controller: r.controller.into(),
         role: r.role.map(Into::into),
+        subject,
+        mode: r.mode.map(Into::into),
         name: r.name,
         profile: r.profile,
         runtime: r.runtime,
@@ -123,14 +136,20 @@ pub(super) async fn find_by_departed_impl(mut db: impl ReborrowExec, id: &str, d
     Ok(Some(read_session(parsed, sub)))
 }
 
-fn default_session_owner(s: &Session) -> (Option<&'static str>, Option<&str>) {
+fn session_owner_parts(s: &Session) -> (Option<&'static str>, Option<&str>) {
+    if let Some(subject) = &s.subject {
+        return match subject {
+            SessionSubject::Issue { id } => (Some("issue"), Some(id.as_str())),
+            SessionSubject::Channel { id } => (Some("channel"), Some(id.as_str())),
+            SessionSubject::Workspace { repo } => (Some("workspace"), Some(repo.as_str())),
+            SessionSubject::Orchestrator { agent_id } => (Some("orchestrator"), Some(agent_id.as_str())),
+        };
+    }
     if s.is_orchestrator() {
         return (Some("orchestrator"), Some(s.profile.as_deref().unwrap_or(s.id.as_str())));
     }
-    for binding in &s.bindings {
-        if let vibevalley_protocol::ContextRef::Channel { id } = binding {
-            return (Some("channel"), Some(id.as_str()));
-        }
+    if let Some(vibevalley_protocol::ContextRef::Channel { id }) = s.bindings.first() {
+        return (Some("channel"), Some(id.as_str()));
     }
     if matches!(s.controller, vibevalley_protocol::SessionController::User) {
         return (Some("workspace"), Some(s.cwd.as_deref().unwrap_or(s.id.as_str())));
@@ -139,7 +158,9 @@ fn default_session_owner(s: &Session) -> (Option<&'static str>, Option<&str>) {
 }
 
 pub(super) async fn put_impl<'a>(db: impl IntoExec<'a>, s: &Session, departed: bool) -> DbResult<()> {
-    let (owner_type, owner_id) = default_session_owner(s);
+    let (owner_type, owner_id) = session_owner_parts(s);
+    let has_explicit_subject = s.subject.is_some();
+    let has_mode = s.mode.is_some();
     table(session::TABLE)
         .upsert(
             &[session::cols::id.name()],
@@ -163,11 +184,12 @@ pub(super) async fn put_impl<'a>(db: impl IntoExec<'a>, s: &Session, departed: b
                     .set(session::cols::machine, s.machine.as_deref())
                     .set(session::cols::phase, Json(s.phase.clone()))
                     .set(session::cols::departed, departed)
+                    .set(session::cols::mode, s.mode.map(DbSessionMode::from))
                     .set(session::cols::owner_type, owner_type)
                     .set(session::cols::owner_id, owner_id)
             },
             |spec| {
-                spec.update_cols(&[
+                let mut cols: Vec<&'static str> = vec![
                     session::cols::controller.name(),
                     session::cols::role.name(),
                     session::cols::name.name(),
@@ -185,7 +207,15 @@ pub(super) async fn put_impl<'a>(db: impl IntoExec<'a>, s: &Session, departed: b
                     session::cols::machine.name(),
                     session::cols::phase.name(),
                     session::cols::departed.name(),
-                ])
+                ];
+                if has_mode {
+                    cols.push(session::cols::mode.name());
+                }
+                if has_explicit_subject {
+                    cols.push(session::cols::owner_type.name());
+                    cols.push(session::cols::owner_id.name());
+                }
+                spec.update_cols(&cols)
             },
         )
         .exec(db)
@@ -298,7 +328,7 @@ async fn put_config_impl<'a>(db: impl IntoExec<'a>, id: &str, cfg: &SessionConfi
 pub(super) async fn extras_impl<'a>(db: impl IntoExec<'a>) -> DbResult<HashMap<String, SessionExtra>> {
     let rows = query_all(
         db,
-        "SELECT \"id\", \"agent_session\", \"base\", \"run\" FROM \"session\" WHERE \"agent_session\" IS NOT NULL OR \"base\" IS NOT NULL OR \"run\" IS NOT NULL",
+        "SELECT \"id\", \"agent_session\", \"run\" FROM \"session\" WHERE \"agent_session\" IS NOT NULL OR \"run\" IS NOT NULL",
         &[],
     )
     .await?;
@@ -306,9 +336,8 @@ pub(super) async fn extras_impl<'a>(db: impl IntoExec<'a>) -> DbResult<HashMap<S
     for row in rows {
         let id: String = row.get_index(0)?;
         let agent_session: Option<String> = row.get_index(1)?;
-        let base: Option<String> = row.get_index(2)?;
-        let run: Option<String> = row.get_index(3)?;
-        out.insert(id, SessionExtra { agent_session, base, run });
+        let run: Option<String> = row.get_index(2)?;
+        out.insert(id, SessionExtra { agent_session, run });
     }
     Ok(out)
 }
@@ -318,7 +347,6 @@ pub(super) async fn put_extra_impl<'a>(db: impl IntoExec<'a>, session_id: &str, 
         .where_eq(session::cols::id, session_id)
         .update(|s| {
             s.set(session::cols::agent_session, extra.agent_session.as_deref())
-                .set(session::cols::base, extra.base.as_deref())
                 .set(session::cols::run, extra.run.as_deref())
         })
         .exec(db)
@@ -331,7 +359,6 @@ pub(super) async fn remove_extra_impl<'a>(db: impl IntoExec<'a>, session_id: &st
         .where_eq(session::cols::id, session_id)
         .update(|s| {
             s.set(session::cols::agent_session, Option::<String>::None)
-                .set(session::cols::base, Option::<String>::None)
                 .set(session::cols::run, Option::<String>::None)
         })
         .exec(db)
@@ -421,10 +448,6 @@ pub(super) async fn put_run_impl<'a>(db: impl IntoExec<'a>, r: &Run) -> DbResult
     Ok(())
 }
 
-pub(super) async fn put_helper_mode_impl<'a>(db: impl IntoExec<'a>, session_id: &str, mode: Option<&str>) -> DbResult<()> {
-    super::super::update_col_by_id(db, session::TABLE, session::cols::id, session_id, session::cols::helper_mode, mode).await
-}
-
 impl SessionService {
     crate::service::db_delegate! {
         pub read fn all() -> DbResult<Vec<Session>> => all_impl;
@@ -440,7 +463,6 @@ impl SessionService {
         pub tx fn put_extra_in_tx(session_id: &str, extra: &SessionExtra) -> DbResult<()> => put_extra_impl;
         pub write fn remove_extra(session_id: &str) -> DbResult<()> => remove_extra_impl;
         pub tx fn remove_extra_in_tx(session_id: &str) -> DbResult<()> => remove_extra_impl;
-        pub tx fn put_helper_mode_in_tx(session_id: &str, mode: Option<&str>) -> DbResult<()> => put_helper_mode_impl;
         pub write fn set_owner(session_id: &str, owner_type: &str, owner_id: &str) -> DbResult<()> => set_owner_impl;
         pub tx fn set_owner_in_tx(session_id: &str, owner_type: &str, owner_id: &str) -> DbResult<()> => set_owner_impl;
         pub tx fn clear_run_in_tx(session_id: &str, run_id: &str) -> DbResult<()> => clear_run_impl;
@@ -572,31 +594,5 @@ impl SessionService {
             }
         }
         Ok(out)
-    }
-
-    pub async fn helper_modes(&self) -> DbResult<HashMap<String, String>> {
-        let rows = query_all(
-            self.db.read_pool(),
-            "SELECT \"id\", \"helper_mode\" FROM \"session\" WHERE \"helper_mode\" IS NOT NULL",
-            &[],
-        )
-        .await?;
-        let mut out = HashMap::with_capacity(rows.len());
-        for row in rows {
-            let id: String = row.get_index(0)?;
-            let mode: Option<String> = row.get_index(1)?;
-            if let Some(m) = mode {
-                out.insert(id, m);
-            }
-        }
-        Ok(out)
-    }
-
-    pub async fn helper_mode(&self, session_id: &str) -> DbResult<Option<String>> {
-        let row = table(session::TABLE)
-            .where_eq(session::cols::id, session_id)
-            .value(session::cols::helper_mode, self.db.read_pool())
-            .await?;
-        Ok(row.flatten())
     }
 }

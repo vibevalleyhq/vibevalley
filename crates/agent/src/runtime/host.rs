@@ -1,4 +1,4 @@
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap};
 use std::sync::Arc;
 
 use tokio::sync::broadcast;
@@ -10,7 +10,6 @@ use super::types::Result as RuntimeResult;
 use crate::store_types::{MailboxEntry, MailboxSource, SessionConfig, SessionExtra};
 
 pub use v_core::rt::BoxFuture as RuntimeBoxFuture;
-pub type SessionIssueBootstrap = (HashMap<String, String>, HashSet<String>);
 
 /// Subscription handle for watching `sessions` slice updates.
 pub trait SessionsSliceSubscription: Send {
@@ -75,7 +74,6 @@ pub trait RuntimeHost: Send + Sync + 'static {
     fn outbox_enqueue_session_remember<'a>(&'a self, agent: String, text: String, repo: Option<String>) -> RuntimeBoxFuture<'a, RuntimeResult<()>>;
     fn outbox_wake(&self);
     fn issue_id_for_session<'a>(&'a self, session_id: &'a str) -> RuntimeBoxFuture<'a, RuntimeResult<Option<String>>>;
-    fn session_issue_bootstrap<'a>(&'a self) -> RuntimeBoxFuture<'a, RuntimeResult<SessionIssueBootstrap>>;
 
     // ── Session reads & simple writes ──
     fn session_get<'a>(&'a self, id: &'a str) -> RuntimeBoxFuture<'a, RuntimeResult<Option<Session>>>;
@@ -86,8 +84,6 @@ pub trait RuntimeHost: Send + Sync + 'static {
     fn session_extras<'a>(&'a self) -> RuntimeBoxFuture<'a, RuntimeResult<HashMap<String, SessionExtra>>>;
     fn session_put_extra<'a>(&'a self, id: &'a str, extra: &'a SessionExtra) -> RuntimeBoxFuture<'a, RuntimeResult<()>>;
     fn session_remove_extra<'a>(&'a self, id: &'a str) -> RuntimeBoxFuture<'a, RuntimeResult<()>>;
-    fn session_helper_mode<'a>(&'a self, id: &'a str) -> RuntimeBoxFuture<'a, RuntimeResult<Option<String>>>;
-    fn session_helper_modes<'a>(&'a self) -> RuntimeBoxFuture<'a, RuntimeResult<HashMap<String, String>>>;
     fn session_config<'a>(&'a self, id: &'a str) -> RuntimeBoxFuture<'a, RuntimeResult<Option<SessionConfig>>>;
     fn session_put_config<'a>(&'a self, id: &'a str, cfg: &'a SessionConfig) -> RuntimeBoxFuture<'a, RuntimeResult<()>>;
     fn session_configs<'a>(&'a self) -> RuntimeBoxFuture<'a, RuntimeResult<HashMap<String, SessionConfig>>>;
@@ -156,8 +152,6 @@ pub trait RuntimeHost: Send + Sync + 'static {
         &'a self,
         session: Session,
         extra: SessionExtra,
-        helper_tag: Option<String>,
-        link_readonly_issue_id: Option<String>,
         at: Millis,
         tx_hook: Option<Box<dyn AtomicTxHook>>,
     ) -> RuntimeBoxFuture<'a, RuntimeResult<SliceMask>>;

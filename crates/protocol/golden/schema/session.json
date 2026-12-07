@@ -3,10 +3,6 @@
   {
    "id": "c1",
    "kind": "channel"
-  },
-  {
-   "id": "a1",
-   "kind": "note"
   }
  ],
  "Doing": [
@@ -381,15 +377,6 @@
   "speaking_text",
   "none"
  ],
- "SessionBindingInput": [
-  {
-   "binding": {
-    "id": "c1",
-    "kind": "channel"
-   },
-   "id": "w2"
-  }
- ],
  "SessionClose": [
   "merged",
   "completed",
@@ -401,6 +388,32 @@
   "issueBoard",
   "channel",
   "daemon"
+ ],
+ "SessionMode": [
+  "interactive",
+  "execute",
+  "draft",
+  "review",
+  "collaborate",
+  "daemon"
+ ],
+ "SessionSubject": [
+  {
+   "id": "i1",
+   "kind": "issue"
+  },
+  {
+   "id": "general",
+   "kind": "channel"
+  },
+  {
+   "kind": "workspace",
+   "repo": "vibevalley"
+  },
+  {
+   "agentId": "orchestrator",
+   "kind": "orchestrator"
+  }
  ],
  "SessionEvent": [
   {

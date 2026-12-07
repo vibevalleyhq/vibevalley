@@ -137,8 +137,14 @@ impl ReviewProvider for Bound {
             let Some(snap) = o.runtime.active_run_snapshot(vendor, run).await.map_err(|e| Error::Invalid(e.to_string()))? else {
                 return Ok(None);
             };
-            let Some(issue_id) = o.runtime.session_engine().session_issue_id(&snap.session.id).await else {
-                return Ok(None);
+            let issue_id = match snap.session.issue_id() {
+                Some(id) => id.to_owned(),
+                None => {
+                    let Some(id) = o.runtime.session_engine().session_issue_id(&snap.session.id).await else {
+                        return Ok(None);
+                    };
+                    id
+                }
             };
             let Some(issue) = o.issue.issue(&issue_id).await.map_err(|e| Error::Invalid(e.to_string()))? else {
                 return Ok(None);

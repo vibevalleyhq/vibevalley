@@ -1,7 +1,7 @@
 // Generated from crates/rich via Rust registry metadata (just gen-rich). Do not edit.
 import type { ComponentHostProps, JSX, Modifiers } from "nsh";
 import type { TextViewClasses, TextViewLinks, TextViewStyles } from "nsh/base";
-import type { ActivityFoldEntry, ActivityFoldRow, BaseCellValue, BaseColumnConstraints, BaseColumnKind, BaseDateBounds, BaseRatingRange, BaseRow, BoardTextToken, CompareMarkdownSegment, CompareSpec, DocBlock, FeedFoldEntry, FeedFoldRow, Issue, IssueCanceled, IssueRef, IssueStatus, Landing, MediaAnnotation, MediaAnnotationRect, Note, RepoSummary, Session, SessionView, SwitchTarget, ToolField, ToolPreview, WikiSegment } from "@vibevalley/protocol";
+import type { ActivityFoldEntry, ActivityFoldRow, BaseCellValue, BaseColumnConstraints, BaseColumnKind, BaseDateBounds, BaseRatingRange, BaseRow, BoardTextToken, ColumnAlign, CompareMarkdownSegment, CompareSpec, DocBlock, DocMutationOp, FeedFoldEntry, FeedFoldRow, Issue, IssueCanceled, IssueRef, IssueScheduleSpan, IssueStatus, Landing, MediaAnnotation, MediaAnnotationRect, Note, RepoSummary, Session, SessionView, SwitchTarget, ToolField, ToolPreview, WikiSegment } from "@vibevalley/protocol";
 
 /** One pre-formatted cell display payload passed to `VvBaseGrid`. */
 export interface VvBaseGridCell {
@@ -91,6 +91,14 @@ export interface VvCodeCopyEvent {
   language?: string | null;
 }
 
+/** Detected `@name` or `#ref` trigger before a caret offset. */
+export interface VvComposerTrigger {
+  /** UTF-16 offset of the trigger prefix (`@` or `#`). */
+  start: number;
+  /** Query substring typed after the trigger prefix. */
+  query: string;
+}
+
 /** Payload emitted when an interactive Mermaid diagram node with metadata/links is pressed. */
 export interface VvDiagramNodePressEvent {
   nodeId: string;
@@ -119,6 +127,74 @@ export interface VvDiagramPreviewResult {
   height?: number | null;
   /** Human-readable parse/layout error when `ok` is `false`. */
   error?: string | null;
+}
+
+/** Updated doc block list paired with a post-edit focus target. */
+export interface VvDocBlocksWithFocus {
+  /** Updated block tree. */
+  blocks: DocBlock[];
+  /** Target block and caret position to focus. */
+  focus: VvDocFocusTarget;
+}
+
+/** Result of removing a block by ID from a doc tree. */
+export interface VvDocFindRemoved {
+  /** Remaining block tree after removal. */
+  blocks: DocBlock[];
+  /** Removed block, or `null` when not found. */
+  removed?: DocBlock | null;
+}
+
+/** Focus target returned by block split/merge operations. */
+export interface VvDocFocusTarget {
+  /** Block ID to focus. */
+  blockId: string;
+  /** Optional caret kind: `"start"`, `"end"`, or `"offset"`. */
+  caretKind?: string | null;
+  /** Numeric UTF-16 caret offset when `caret_kind == "offset"`. */
+  caretOffset?: number | null;
+}
+
+/** Result of matching a Notion-style Markdown prefix input rule. */
+export interface VvDocMarkdownRule {
+  /** Directly constructed replacement block, when standard. */
+  block?: DocBlock | null;
+  /** Rich block default type name (`svgArtifact`, `motionScene`, `embed`) when caller builds its starter template. */
+  defaultType?: string | null;
+}
+
+/** Result of replacing a block with one or more blocks. */
+export interface VvDocReplaceMany {
+  /** Updated block tree. */
+  blocks: DocBlock[];
+  /** Block ID to focus after replacement. */
+  focusBlockId?: string | null;
+}
+
+/** Active `/query` slash trigger located before the caret. */
+export interface VvDocSlashTrigger {
+  /** Query text after `/`. */
+  query: string;
+  /** UTF-16 offset of the `/` character. */
+  triggerIndex: number;
+}
+
+/** Slide index mapping for one `pageBreak` block. */
+export interface VvDocSlideIndex {
+  /** `pageBreak` block ID. */
+  blockId: string;
+  /** 1-based slide number starting after this page break. */
+  slide: number;
+}
+
+/** Aggregate block, word, and slide counts for a Block Doc. */
+export interface VvDocStats {
+  /** Total number of blocks in the tree. */
+  blockCount: number;
+  /** Total whitespace-delimited words across text-bearing blocks. */
+  wordCount: number;
+  /** Total slide count (`pageBreak` count + 1). */
+  slideCount: number;
 }
 
 /** Payload emitted when a table cell or header cell is selected. */
@@ -150,6 +226,16 @@ export interface VvDocTableColumnEvent {
   sortDir?: string | null;
 }
 
+/** Next cell coordinates produced by table keyboard navigation. */
+export interface VvDocTableNavTarget {
+  /** Target body row index (`-1` for header). */
+  row: number;
+  /** Target column index. */
+  col: number;
+  /** Whether navigating past the end should append a new row. */
+  addRow: boolean;
+}
+
 /** Payload emitted when a column width is resized. */
 export interface VvDocTableResizeEvent {
   colIndex: number;
@@ -164,6 +250,16 @@ export interface VvDocTableRow {
   selected?: boolean | null;
 }
 
+/** One extracted heading entry for a Table of Contents. */
+export interface VvDocTocEntry {
+  /** Heading block ID. */
+  blockId: string;
+  /** Heading level (`1..=6`). */
+  level: number;
+  /** Trimmed heading text. */
+  text: string;
+}
+
 /** Payload emitted when an interactive control inside `VvGenUi` triggers an action or state update. */
 export interface VvGenUiActionEvent {
   /** Logical action identifier (e.g. `"state_change"` or custom renderer action name). */
@@ -172,6 +268,14 @@ export interface VvGenUiActionEvent {
   payload: string;
   /** Serialized full JSON state object snapshot after the action. */
   stateJson: string;
+}
+
+/** Message ID paired with automated participants whose latest `👀` landed on it. */
+export interface VvHandedReceiptGroup {
+  /** Target message ID. */
+  messageId: string;
+  /** Automated non-human participant IDs. */
+  participants: string[];
 }
 
 /** The difference mask of a before/after pair, returned by `VvRichExport::image_diff_mask`. */
@@ -224,10 +328,36 @@ export interface VvInlineSpan {
   marks: VvInlineMark[];
 }
 
+/** One grouped bucket of indices into the caller's card slice. */
+export interface VvIssueGroupBucket {
+  /** Group key (`repo`, `owner`, `agent`, `priority`, `parent`, or `""`). */
+  key: string;
+  /** Indices into the input card slice belonging to this group. */
+  indices: number[];
+}
+
 /** Payload for `VvMarkdownEvent::IssuePress`. */
 export interface VvIssuePressEvent {
   /** Issue number parsed from `#12`. */
   number: number;
+}
+
+/** Lightweight row sorting/grouping key passed from the board view. */
+export interface VvIssueRowSortKey {
+  /** Optional priority string (`urgent`, `high`, `medium`, `low`). */
+  priority?: string | null;
+  /** Issue creation timestamp in Unix ms. */
+  createdAt: number;
+  /** Latest update timestamp in Unix ms. */
+  updatedAt: number;
+  /** Optional repository name. */
+  repo?: string | null;
+  /** Optional encoded owner ref (`user:self`, `agent:id`, etc.). */
+  owner?: string | null;
+  /** Optional assigned agent ID. */
+  agent?: string | null;
+  /** Optional parent issue ID. */
+  parent?: string | null;
 }
 
 /** Payload for `VvMarkdownEvent::LinkPress`. */
@@ -236,6 +366,14 @@ export interface VvLinkPressEvent {
   url: string;
   /** Modifier keys held during the press. */
   modifiers: Modifiers;
+}
+
+/** Extracted internal `/chat/...?m=N` message link. */
+export interface VvLinkedChatMessage {
+  /** Target channel ID. */
+  channel: string;
+  /** Message sequence number inside `channel`. */
+  number: number;
 }
 
 /** One extracted inline attachment image returned by `VvCore::split_attachment_images`. */
@@ -275,6 +413,52 @@ export interface VvMentionPressEvent {
   name: string;
 }
 
+/** Lightweight message receipt input passed to `VvCore::channel_latest_handed_by_message`. */
+export interface VvMessageReceipts {
+  /** Message ID. */
+  id: string;
+  /** Reactions attached to the message. */
+  reactions: VvReactionReceipt[];
+}
+
+/** One cell in a Mon–Sun UTC calendar month grid. */
+export interface VvMonthCell {
+  /** UTC midnight timestamp in Unix ms. */
+  dayMs: number;
+  /** ISO date string (`YYYY-MM-DD`). */
+  dateKey: string;
+  /** Full year. */
+  year: number;
+  /** 1-based month (`1..=12`). */
+  month: number;
+  /** Day of month (`1..=31`). */
+  day: number;
+  /** Monday-first weekday index (`0..=6`). */
+  weekdayIndex: number;
+  /** True when inside the target month. */
+  inMonth: boolean;
+  /** True when equal to `today_day_ms`. */
+  isToday: boolean;
+  /** True when Saturday or Sunday. */
+  isWeekend: boolean;
+}
+
+/** Mon–Sun calendar month grid projected in Rust. */
+export interface VvMonthGrid {
+  /** Normalized target year. */
+  year: number;
+  /** Normalized 1-based target month (`1..=12`). */
+  month: number;
+  /** First cell UTC day in Unix ms. */
+  startMs: number;
+  /** Last cell UTC day in Unix ms. */
+  endMs: number;
+  /** Reference today UTC day in Unix ms. */
+  todayDayMs: number;
+  /** Flat cells (length is always a multiple of 7). */
+  cells: VvMonthCell[];
+}
+
 /** Typed validation and inspection summary returned to TSX by `VvRichExport::inspect_dolly`. */
 export interface VvMotionInspectResult {
   /** Whether the Dolly source parsed and rendered cleanly. */
@@ -301,11 +485,35 @@ export interface VvPaletteRanking {
   runIds: string[];
 }
 
+/** One parent issue number entry for `parent` grouping order. */
+export interface VvParentNumber {
+  /** Parent issue ID. */
+  id: string;
+  /** Parent issue number. */
+  number: number;
+}
+
+/** Picked display mention mapped to its canonical wire token. */
+export interface VvPickedMention {
+  /** Display form in draft text (e.g. `@沈括`). */
+  shown: string;
+  /** Wire token sent to server (e.g. `@agent:arch`). */
+  token: string;
+}
+
 /** Prepared syntax-highlighted tool output returned by `VvCore::prepare_tool_output_code`. */
 export interface VvPreparedToolOutputCode {
   code: string;
   language?: string | null;
   meta?: string | null;
+}
+
+/** One reaction entry passed to `VvCore::channel_latest_handed_by_message`. */
+export interface VvReactionReceipt {
+  /** Reaction emoji (e.g. `👀`). */
+  emoji: string;
+  /** Participants who reacted. */
+  by: string[];
 }
 
 /** One `(path, hint)` entry returned by `VvCore::disambiguate_repo_paths`. */
@@ -334,6 +542,70 @@ export interface VvRichExportResult {
   height?: number | null;
   /** Human-readable error message when `ok` is `false`. */
   error?: string | null;
+}
+
+/** Complete schedule timeline axis range, ticks, and month bands. */
+export interface VvScheduleAxis {
+  /** Inclusive UTC start day in Unix ms. */
+  rangeStartMs: number;
+  /** Inclusive UTC end day in Unix ms. */
+  rangeEndMs: number;
+  /** Total days covered. */
+  totalDays: number;
+  /** Ordered daily ticks. */
+  ticks: VvScheduleTick[];
+  /** Ordered month header bands. */
+  months: VvScheduleMonthBand[];
+}
+
+/** Result of dragging or resizing a timeline bar. */
+export interface VvScheduleDragResult {
+  /** Updated start day in Unix ms. */
+  startMs: number;
+  /** Updated end day in Unix ms. */
+  endMs: number;
+  /** Updated inclusive duration in days. */
+  durationDays: number;
+  /** Optional `startAt` patch value. */
+  startAt?: number | null;
+  /** Optional `dueAt` patch value. */
+  dueAt?: number | null;
+  /** Updated `IssueScheduleSpan`. */
+  span: IssueScheduleSpan;
+}
+
+/** One month header band along the schedule timeline axis. */
+export interface VvScheduleMonthBand {
+  /** Stable band key (`YYYY-M`). */
+  key: string;
+  /** Full year. */
+  year: number;
+  /** 1-based month (`1..=12`). */
+  month: number;
+  /** Index of the first tick belonging to this month. */
+  startIndex: number;
+  /** Number of daily ticks spanned by this month. */
+  spanDays: number;
+}
+
+/** One daily tick along the schedule timeline horizontal axis. */
+export interface VvScheduleTick {
+  /** UTC midnight timestamp in Unix ms. */
+  dayMs: number;
+  /** ISO date string (`YYYY-MM-DD`). */
+  dateKey: string;
+  /** Day of month (`1..=31`). */
+  dayOfMonth: number;
+  /** Monday-first weekday index (`0..=6`). */
+  weekdayIndex: number;
+  /** True when Monday. */
+  isMonday: boolean;
+  /** True when Saturday or Sunday. */
+  isWeekend: boolean;
+  /** True when equal to `today_day_ms`. */
+  isToday: boolean;
+  /** True when first day of month. */
+  isFirstOfMonth: boolean;
 }
 
 /** Minimal host rail project passed into `VvCore::project_sidebar_tree`. */
@@ -377,6 +649,32 @@ export interface VvSidebarWorktreeInput {
   path: string;
   branch?: string | null;
   main: boolean;
+}
+
+/** Lightweight channel projection passed to `VvCore::channel_active_stop_target`. */
+export interface VvStopChannel {
+  /** Channel ID. */
+  id: string;
+  /** Channel kind (`channel`, `direct`, `thread`). */
+  kind: string;
+  /** Optional DM peer participant ID. */
+  peer?: string | null;
+}
+
+/** Lightweight session projection passed to `VvCore::channel_active_stop_target`. */
+export interface VvStopSession {
+  /** Session ID. */
+  id: string;
+  /** Optional agent role (`worker`, `orchestrator`). */
+  role?: string | null;
+  /** Optional profile ID. */
+  profile?: string | null;
+  /** Optional bound channel ID. */
+  channel?: string | null;
+  /** True for interactive user sessions excluded from stop routing. */
+  freeUser: boolean;
+  /** True when the session phase is actively working. */
+  working: boolean;
 }
 
 /** Payload emitted when a user clicks an annotated node inside `VvSvgStage`. */
@@ -954,6 +1252,114 @@ export interface VvCoreModule {
   disambiguateRepoPaths: (repos: VvRepoNamePath[]) => VvRepoDisambiguator[];
   /** Projects the workspace sidebar repository & worktree tree in pure Rust. */
   projectSidebarTree: (projects: VvSidebarProjectInput[], vvRepos: RepoSummary[], sessions: SessionView[], issues: Issue[], gitWorktrees: VvSidebarWorktreeInput[] | null | undefined, activePath: string) => VvSidebarRepoNode[];
+  /** Deep-clones a doc block assigning fresh unique IDs to every node (`vibevalley_note::doc_ops::clone_block_with_fresh_ids`). */
+  docCloneBlock: (block: DocBlock) => DocBlock;
+  /** Inserts a doc block before or after `anchor_id` (or at root head/tail when absent). */
+  docInsertBlock: (blocks: DocBlock[], anchorId: string | null | undefined, newBlock: DocBlock, before: boolean) => DocBlock[];
+  /** Deletes the block with `id` anywhere in the doc tree. */
+  docDeleteBlock: (blocks: DocBlock[], id: string) => DocBlock[];
+  /** Moves the block with `id` one slot up or down among its siblings. */
+  docMoveBlock: (blocks: DocBlock[], id: string, up: boolean) => DocBlock[];
+  /** Duplicates the block with `id` immediately after itself with fresh IDs. */
+  docDuplicateBlock: (blocks: DocBlock[], id: string) => DocBlock[];
+  /** Removes `target_id` from the doc tree and returns both the remaining tree and removed block. */
+  docFindAndRemoveBlock: (blocks: DocBlock[], targetId: string) => VvDocFindRemoved;
+  /** Prunes any `columns` containers whose child columns are all empty. */
+  docPruneEmptyColumns: (blocks: DocBlock[]) => DocBlock[];
+  /** Indents `id` as the last child of its preceding sibling; returns `null` when disallowed. */
+  docIndentBlock: (blocks: DocBlock[], id: string) => DocBlock[] | null;
+  /** Outdents `id` out of its parent to land immediately after it; returns `null` when disallowed. */
+  docOutdentBlock: (blocks: DocBlock[], id: string) => DocBlock[] | null;
+  /** Handles Enter inside a list item (`bulleted`, `numbered`, `todo`) via Rust edit rules. */
+  docSplitListItem: (blocks: DocBlock[], id: string, beforeText: string, afterText: string, newId?: string | null) => VvDocBlocksWithFocus | null;
+  /** Splits a text block at UTF-16 selection `[sel_start, sel_end]`. */
+  docSplitBlock: (blocks: DocBlock[], blockId: string, selStart: number, selEnd: number, newId?: string | null) => VvDocBlocksWithFocus | null;
+  /** Handles Backspace at start of `block_id` via Rust edit rules. */
+  docMergeBackward: (blocks: DocBlock[], blockId: string) => VvDocBlocksWithFocus | null;
+  /** Replaces `target_id` with `inserted` blocks, preserving optional `before_text` / `after_text`. */
+  docReplaceWithMany: (blocks: DocBlock[], targetId: string, inserted: DocBlock[], beforeText: string, afterText: string) => VvDocReplaceMany;
+  /** Extracts Table-of-Contents heading entries up to `max_level`. */
+  docTocEntries: (blocks: DocBlock[], maxLevel: number) => VvDocTocEntry[];
+  /** Computes aggregate block, word, and slide counts for a Block Doc. */
+  docStats: (blocks: DocBlock[]) => VvDocStats;
+  /** Computes 1-based slide numbers after each `pageBreak` block. */
+  docSlideIndices: (blocks: DocBlock[]) => VvDocSlideIndex[];
+  /** Finds the previous or next block ID in document traversal order. */
+  docNeighborId: (blocks: DocBlock[], currentId: string, prev: boolean) => string | null;
+  /** Extracts displayable plain text from any `DocBlock`. */
+  docExtractBlockText: (block: DocBlock) => string;
+  /** Transforms a `DocBlock` into another text/layout block type; returns `null` when a fresh default block should be created. */
+  docTurnBlockInto: (block: DocBlock, targetType: string, headingLevel?: number | null) => DocBlock | null;
+  /** Matches Notion-style Markdown prefix shortcuts in a `prose` block. */
+  docMatchMarkdownRule: (text: string, blockId: string, onEnter: boolean) => VvDocMarkdownRule | null;
+  /** Detects an active `/query` slash trigger before optional UTF-16 `caret_offset`. */
+  docDetectSlashTrigger: (text: string, caretOffset?: number | null) => VvDocSlashTrigger | null;
+  /** Strips the `/query` trigger spanning UTF-16 `[trigger_index, end_index)` from `text`. */
+  docStripSlashTrigger: (text: string, triggerIndex: number, endIndex?: number | null) => string;
+  /** Computes minimal CRDT `DocMutationOp`s turning `prev_blocks` into `next_blocks`. */
+  docComputeMutationOps: (prevBlocks: DocBlock[], nextBlocks: DocBlock[]) => DocMutationOp[];
+  /** Applies `DocMutationOp`s to `blocks` (used by local undo/redo). */
+  docApplyMutationOps: (blocks: DocBlock[], ops: DocMutationOp[]) => DocBlock[];
+  /** Filters slash command candidate field lists using Rust case-insensitive substring and pinyin matching. */
+  docFilterSlashCommands: (candidates: (string[])[], query: string) => number[];
+  /** Adjusts a `columns` block's column count (`2..=4`), preserving overflow blocks. */
+  docSetColumnsCount: (block: DocBlock, count: number) => DocBlock;
+  /** Inserts a new empty column at `index` inside a `columns` block (capped at 4). */
+  docInsertColumnAt: (block: DocBlock, index: number) => DocBlock;
+  /** Removes a column from `columns_block_id`, merging its children or dissolving a 2-column row. */
+  docRemoveColumnAt: (blocks: DocBlock[], columnsBlockId: string, colIndex: number) => DocBlock[];
+  /** Updates or resets width ratios on a `columns` block (`mode`: `"preset"`, `"reset"`, `"update"`). */
+  docColumnsRatios: (block: DocBlock, mode: string, ratios: number[]) => DocBlock;
+  /** Unstacks a `columns` block by flattening all column children into its parent list. */
+  docUnstackColumns: (blocks: DocBlock[], columnsBlockId: string) => DocBlock[];
+  /** Moves `dragged_id` onto a drag-drop target (`before`, `after`, `column-left`, `column-right`, `into-column`). */
+  docMoveToDropTarget: (blocks: DocBlock[], draggedId: string, kind: string, targetId: string) => DocBlock[];
+  /** Computes proportional table column content weights using Rust plain text and CJK width rules. */
+  docTableContentWeights: (headers: string[], rows: (string[])[]) => number[];
+  /** True when every non-empty cell in `col` parses as a formatted number. */
+  docTableIsNumericCol: (rows: (string[])[], col: number) => boolean;
+  /** Computes effective column alignment, right-aligning numeric columns unless explicitly centered/right-aligned. */
+  docTableEffectiveAlign: (align: ColumnAlign | null | undefined, numeric: boolean) => ColumnAlign;
+  /** Distributes table column widths across `container_width` respecting explicit widths, min widths, and content weights. */
+  docTableColumnWidths: (colCount: number, explicitWidths: number[] | null | undefined, containerWidth: number, minColWidth: number, defaultColWidth: number, contentWeights?: number[] | null) => number[];
+  /** Computes adjusted table column widths while dragging divider `col_idx` by `delta_x`. */
+  docTableDraggedWidths: (displayedWidths: number[], colIdx: number, deltaX: number, containerWidth: number, minColWidth: number) => number[];
+  /** Computes displayed-to-source row index mapping for a sorted table column. */
+  docTableSortOrder: (rows: (string[])[], colCount: number, sortCol: number | null | undefined, descending: boolean) => number[];
+  /** Computes next cell target for table keyboard navigation (`next`, `prev`, `down`, `up`). */
+  docTableNextCell: (rowCount: number, colCount: number, row: number, col: number, dir: string) => VvDocTableNavTarget | null;
+  /** Applies a structural table mutation (`addRow`, `insertRowAt`, `moveRow`, `removeRow`, `addColumn`, `insertColumnAt`, `moveColumn`, `removeColumn`, `updateHeader`, `updateCell`, `cycleAlignment`). */
+  docTableMutate: (block: DocBlock, op: string, a: number, b: number, text?: string | null) => DocBlock;
+  /** Eligible parent issue IDs for `issue_id`, excluding self and transitive descendants, ordered by number. */
+  issueEligibleParentIds: (issueId: string, allIssues: Issue[]) => string[];
+  /** Eligible blocker issue IDs for `issue_id`, excluding self and any issue that would form a dependency cycle. */
+  issueEligibleBlockerIds: (issueId: string, allIssues: Issue[]) => string[];
+  /** Eligible non-blocking relation issue IDs for `issue_id`, excluding self, ordered by number. */
+  issueEligibleRelationIds: (issueId: string, allIssues: Issue[]) => string[];
+  /** Groups issue board card indices by `group_by` (`none`, `repo`, `owner`, `agent`, `priority`, `parent`) in canonical display order. */
+  issueGroupCards: (entries: VvIssueRowSortKey[], groupBy: string, parentNumbers: VvParentNumber[]) => VvIssueGroupBucket[];
+  /** Returns stable ordered indices for issue rows according to `ordering` (`manual`, `priority`, `updated`, `created`). */
+  issueOrderRows: (entries: VvIssueRowSortKey[], ordering: string) => number[];
+  /** Formats UTC milliseconds as `YYYY-MM-DD`, or `""` when `ms <= 0`. */
+  issueFormatIsoDate: (ms: number) => string;
+  /** Builds the timeline horizontal axis (range bounds, daily ticks, and month bands) for `scale` (`week`, `month`, `quarter`). */
+  issueBuildTimelineAxis: (scale: string, minDayMs: number, maxDayMs: number, todayDayMs: number) => VvScheduleAxis;
+  /** Builds a Mon–Sun UTC calendar grid for `(year, month)` (`month` is 1-based and normalized across year overflow/underflow). */
+  issueBuildMonthGrid: (year: number, month: number, todayDayMs: number) => VvMonthGrid;
+  /** Computes snapped `[start_ms, end_ms]` and API date patch for timeline bar drag/resize (`move`, `resize-start`, `resize-end`). */
+  issueComputeTimelineDrag: (span: IssueScheduleSpan, mode: string, deltaDays: number) => VvScheduleDragResult;
+  /** Replaces each picked `@display` mention in `text` (at word/punctuation boundaries) with its canonical wire token. */
+  channelSpelledOut: (text: string, picked: VvPickedMention[]) => string;
+  /** Detects an active `@query` mention trigger before a UTF-16 `caret` offset. */
+  channelTypedMention: (text: string, caretUtf16: number) => VvComposerTrigger | null;
+  /** Detects an active `#query` reference trigger before a UTF-16 `caret` offset. */
+  channelTypedHashRef: (text: string, caretUtf16: number) => VvComposerTrigger | null;
+  /** Extracts up to 3 distinct internal `/chat[/<uuid>]?m=<N>` message links from `text`. */
+  channelExtractLinkedMessages: (text: string, validChannelIds: string[], defaultChannelId: string | null | undefined, host: string) => VvLinkedChatMessage[];
+  /** Groups automated non-human participants by the message ID where their latest `👀` receipt landed. */
+  channelLatestHandedByMessage: (messages: VvMessageReceipts[]) => VvHandedReceiptGroup[];
+  /** Resolves the active running session ID inside `channel` (worker or channel-scoped orchestrator), never crossing channels. */
+  channelActiveStopTarget: (sessions: VvStopSession[], channel: VvStopChannel | null | undefined, orchestrator: string) => string | null;
 }
 
 /** Synchronous i18n dictionary lookup and formatting exported on `"vibevalley/rich"`. */

@@ -7,7 +7,9 @@
 //! sandbox, `VvCore` JS bridge, `VvI18n`, `VvPinyin`).
 
 pub mod core_bridge;
+pub mod doc_ops_bridge;
 pub mod engine;
+pub mod feature_model_bridge;
 pub mod file_link;
 pub mod genui;
 pub mod i18n;
@@ -28,6 +30,15 @@ use nsh_core::element::Registry;
 pub use core_bridge::{
     VvCore, VvPaletteRanking, VvPreparedToolOutputCode, VvRepoDisambiguator, VvRepoNamePath, VvSidebarProjectInput, VvSidebarRepoNode, VvSidebarWorktreeGroup,
     VvSidebarWorktreeInput,
+};
+pub use doc_ops_bridge::{
+    VvDocBlocksWithFocus, VvDocFindRemoved, VvDocFocusTarget, VvDocMarkdownRule, VvDocReplaceMany, VvDocSlashTrigger, VvDocSlideIndex, VvDocStats,
+    VvDocTableNavTarget, VvDocTocEntry,
+};
+pub use feature_model_bridge::{
+    VvComposerTrigger, VvHandedReceiptGroup, VvIssueGroupBucket, VvIssueRowSortKey, VvLinkedChatMessage, VvMessageReceipts, VvMonthCell, VvMonthGrid,
+    VvParentNumber, VvPickedMention, VvReactionReceipt, VvScheduleAxis, VvScheduleDragResult, VvScheduleMonthBand, VvScheduleTick, VvStopChannel,
+    VvStopSession,
 };
 pub use file_link::{FileHoverSnapshot, FilePreviewKind, PATTERN_FILE_URL, ParsedFileUrl, inspect_file_preview, parse_file_url};
 pub use genui::{VvGenUi, VvGenUiActionEvent, VvGenUiElement, VvGenUiEvent, VvGenUiProps, vv_gen_ui};

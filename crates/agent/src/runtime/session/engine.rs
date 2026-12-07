@@ -14,13 +14,11 @@ use v_core::broadcast::Broadcaster;
 use v_core::core::OptionStrExt as _;
 use v_core::sync::{KeyLock, Mutex};
 use v_oar::{ContentBlock, EventKind, McpServer, PermissionMode, SessionOptions, StopReason};
-use vibevalley_core::error::{LookIn, missing};
 use vibevalley_core::i18n::t;
 use vibevalley_core::{LiveSessionSnapshot, SliceMask, overlay_sessions};
 use vibevalley_protocol::{
-    ApiError, Deliverable, Doing, ExecutionPolicy, Issue, IssueAnswer, IssueReportMemoryScope, LastRun, Millis, Outcome, Phase, PhaseDone, PhaseFailed,
-    PhaseResting, PhaseWorking, Question, Run, RunTrigger, Session, SessionAction, SessionClose, SessionPermissionMode, SessionPermissionRequest,
-    SessionSubagents, Spent,
+    ApiError, Deliverable, Doing, ExecutionPolicy, Issue, IssueAnswer, IssueReportMemoryScope, LastRun, Millis, Outcome, Phase, PhaseWorking, Question, Run,
+    RunTrigger, Session, SessionAction, SessionClose, SessionPermissionMode, SessionPermissionRequest, SessionSubagents, Spent,
 };
 
 use super::door::DoorRegistry;
@@ -62,14 +60,6 @@ pub enum PermissionEvent {
     ClearedSession {
         session_id: String,
     },
-}
-
-pub(super) fn ended_phase(outcome: Outcome) -> Phase {
-    match outcome {
-        Outcome::Completed => Phase::Done(PhaseDone {}),
-        Outcome::Failed => Phase::Failed(PhaseFailed {}),
-        Outcome::Interrupted => Phase::Resting(PhaseResting {}),
-    }
 }
 
 /// Active vendor run snapshot returned to callers grading completed work.
@@ -145,8 +135,6 @@ pub(super) fn text(s: &str) -> Vec<ContentBlock> {
 pub(super) struct SessionRuntimeSlot {
     pub extra: SessionExtra,
     pub workspace: Option<super::workspace::WorkspaceState>,
-    pub issue_id: Option<String>,
-    pub helper_mode: Option<RunMode>,
     pub cwd: Option<String>,
 }
 
@@ -214,12 +202,7 @@ impl SessionEngine {
         trajectory: Option<Arc<Trajectory>>,
     ) -> Result<SessionEngine> {
         let durable = host.durable_store().await?;
-        let (extras, configs, mode_tags, (issue_ids, _)) = tokio::try_join!(
-            host.session_extras(),
-            host.session_configs(),
-            host.session_helper_modes(),
-            host.session_issue_bootstrap(),
-        )?;
+        let (extras, configs) = tokio::try_join!(host.session_extras(), host.session_configs())?;
         let mut slots: HashMap<String, SessionRuntimeSlot> = HashMap::new();
         for (id, extra) in extras {
             slots.entry(id).or_default().extra = extra;
@@ -229,14 +212,6 @@ impl SessionEngine {
                 meta: cfg.into(),
                 ..Default::default()
             });
-        }
-        for (id, tag) in mode_tags {
-            if let Some(mode) = RunMode::from_doc_tag(&tag) {
-                slots.entry(id).or_default().helper_mode = Some(mode);
-            }
-        }
-        for (id, issue_id) in issue_ids {
-            slots.entry(id).or_default().issue_id = Some(issue_id);
         }
         Ok(SessionEngine(Arc::new(Inner {
             host,
@@ -528,11 +503,6 @@ impl SessionEngine {
         Ok(())
     }
 
-    /// The branch a session's work forked from.
-    pub fn base_branch(&self, session: &str) -> Option<String> {
-        self.extra(session).base
-    }
-
     pub(crate) async fn record_interrupted(&self, runs: Vec<(String, String)>) {
         for (session, run) in runs {
             self.record(
@@ -548,27 +518,14 @@ impl SessionEngine {
 
     /// Resolves the issue ID attached to `session_id` (worker, drafting, or readonly helper).
     pub async fn session_issue_id(&self, session_id: &str) -> Option<String> {
-        if let Some(id) = self.0.slots.lock().get(session_id).and_then(|s| s.issue_id.clone()) {
+        if let Some(id) = self.session(session_id).await.and_then(|s| s.issue_id().map(str::to_owned)) {
             return Some(id);
         }
-        let found = self.0.host.issue_id_for_session(session_id).await.ok().flatten();
-        if let Some(ref id) = found {
-            self.0.slots.lock().entry(session_id.to_owned()).or_default().issue_id = Some(id.clone());
-        }
-        found
+        self.0.host.issue_id_for_session(session_id).await.ok().flatten()
     }
 
-    /// Resolves the execution mode of `session`, consulting persisted helper-mode metadata before issue fallback.
-    pub async fn helper_mode(&self, session: &Session, issue: Option<&Issue>) -> RunMode {
-        if let Some(mode) = self.0.slots.lock().get(&session.id).and_then(|s| s.helper_mode) {
-            return mode;
-        }
-        if let Ok(Some(tag)) = self.0.host.session_helper_mode(&session.id).await
-            && let Some(mode) = RunMode::from_doc_tag(&tag)
-        {
-            self.0.slots.lock().entry(session.id.clone()).or_default().helper_mode = Some(mode);
-            return mode;
-        }
+    /// Resolves the execution mode of `session` directly from its canonical `SessionMode` (O(0)) and optional issue context.
+    pub fn helper_mode(&self, session: &Session, issue: Option<&Issue>) -> RunMode {
         RunMode::from_session_issue(session, issue)
     }
 
@@ -595,7 +552,7 @@ impl SessionEngine {
         };
         let id = format!("w{number}");
         let cwd_clean = h.cwd.filter(|p| !p.as_os_str().is_empty());
-        let (policy, helper_mode, tx_hook) = match mode {
+        let (policy, session_mode, tx_hook) = match mode {
             TurnMode::Standard => {
                 let policy = if h.issue.repo.is_some() || cwd_clean.is_some() {
                     ExecutionPolicy::DirectCwd {
@@ -605,16 +562,28 @@ impl SessionEngine {
                 } else {
                     ExecutionPolicy::SandboxDir
                 };
-                (policy, h.drafting.then_some(RunMode::Drafting), h.on_start.map(|f| f(&id)))
+                let session_mode = if h.drafting {
+                    vibevalley_protocol::SessionMode::Draft
+                } else {
+                    vibevalley_protocol::SessionMode::Execute
+                };
+                (policy, session_mode, h.on_start.map(|f| f(&id)))
             }
-            TurnMode::ReadOnly(m) => (
-                ExecutionPolicy::DirectCwd {
-                    repo: h.issue.repo.clone(),
-                    permission_mode: SessionPermissionMode::ReadOnly,
-                },
-                Some(m),
-                None,
-            ),
+            TurnMode::ReadOnly(m) => {
+                let session_mode = if m == RunMode::ReadOnlyReview {
+                    vibevalley_protocol::SessionMode::Review
+                } else {
+                    vibevalley_protocol::SessionMode::Collaborate
+                };
+                (
+                    ExecutionPolicy::DirectCwd {
+                        repo: h.issue.repo.clone(),
+                        permission_mode: SessionPermissionMode::ReadOnly,
+                    },
+                    session_mode,
+                    None,
+                )
+            }
         };
         let mut session = Session::new(
             &id,
@@ -626,19 +595,11 @@ impl SessionEngine {
         );
         session.profile = (!h.drive.agent.is_empty()).then(|| h.drive.agent.clone());
         session.machine = (!h.drive.is_local).then(|| h.drive.machine_id.clone());
+        session.subject = Some(vibevalley_protocol::SessionSubject::Issue { id: h.issue.id.clone() });
+        session.mode = Some(session_mode);
         session.brief = h.brief;
         session.cwd = cwd_clean.map(|p| p.to_string_lossy().into_owned());
-        {
-            let mut slots = self.0.slots.lock();
-            let slot = slots.entry(id.clone()).or_default();
-            slot.issue_id = Some(h.issue.id.clone());
-            slot.helper_mode = helper_mode;
-        }
-        let started = self.start_with_hook(h.drive, session, h.issue, h.prompt, false, h.trigger, tx_hook).await;
-        if started.is_err() {
-            self.0.slots.lock().remove(&id);
-        }
-        started
+        self.start_with_hook(h.drive, session, h.issue, h.prompt, false, h.trigger, tx_hook).await
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -670,7 +631,7 @@ impl SessionEngine {
         tx_hook: Option<Box<dyn AtomicTxHook>>,
     ) -> Result<(String, String)> {
         self.remove_report_file(&session.id).await;
-        self.0.slots.lock().entry(session.id.clone()).or_default().issue_id = Some(issue.id.clone());
+        session.subject = Some(vibevalley_protocol::SessionSubject::Issue { id: issue.id.clone() });
         let is_remote = !drive.is_local;
         let (agent, prompt) = self.open_for(drive, &session, issue, prompt, resume).await?;
         session.phase = Phase::working(self.0.host.now(), SessionAction::Thinking, "");
@@ -778,7 +739,7 @@ impl SessionEngine {
             None if drive.is_local => std::env::temp_dir(),
             None => PathBuf::new(),
         };
-        let mode = self.helper_mode(session, Some(issue)).await;
+        let mode = self.helper_mode(session, Some(issue));
         let place = HelperPlace {
             repo: session.repo_name().unwrap_or("").to_string(),
             cwd: session.cwd.clone().unwrap_or_default(),
@@ -901,19 +862,11 @@ impl SessionEngine {
             let at = self.0.host.now();
             let s = session.clone();
             let e = extra.clone();
-            let (helper_mode, helper_issue_id) = {
-                let slots = self.0.slots.lock();
-                slots.get(&id).map(|s| (s.helper_mode, s.issue_id.clone())).unwrap_or((None, None))
-            };
-            let helper_tag = helper_mode.and_then(|m| m.as_doc_tag()).map(str::to_owned);
-            let link_readonly_helper = matches!(helper_mode, Some(RunMode::ReadOnlyReview | RunMode::ReadOnlyCollaborator))
-                .then_some(helper_issue_id)
-                .flatten();
             // Update the live overlay before committing so a concurrent `StateFeed` projection
             // can never combine newly committed domain changes with a stale `Idle` phase.
             let prev_live = self.0.host.live_session(&id);
             self.sync_live_snapshot(&session, run_id.as_deref(), seeded_telemetry);
-            let write_res = self.0.host.tx_go_live(s, e, helper_tag, link_readonly_helper, at, tx_hook).await;
+            let write_res = self.0.host.tx_go_live(s, e, at, tx_hook).await;
             let written_dirty = match write_res {
                 Ok(res) => res,
                 Err(err) => {
@@ -1129,30 +1082,6 @@ impl SessionEngine {
         Ok(())
     }
 
-    /// Attaches a context reference to an existing session.
-    pub async fn attach_binding(&self, input: vibevalley_protocol::SessionBindingInput) -> Result<Session> {
-        let mut session = self
-            .session(&input.id)
-            .await
-            .ok_or_else(|| RuntimeError::Api(missing(t("server.helperRef", &[("id", input.id.clone().into())]), LookIn::Session)))?;
-        if session.attach_binding(input.binding) {
-            self.persist_session_update(&session).await?;
-        }
-        Ok(self.session(&session.id).await.unwrap_or(session))
-    }
-
-    /// Detaches a context reference from an existing session.
-    pub async fn detach_binding(&self, input: vibevalley_protocol::SessionBindingInput) -> Result<Session> {
-        let mut session = self
-            .session(&input.id)
-            .await
-            .ok_or_else(|| RuntimeError::Api(missing(t("server.helperRef", &[("id", input.id.clone().into())]), LookIn::Session)))?;
-        if session.detach_binding(&input.binding) {
-            self.persist_session_update(&session).await?;
-        }
-        Ok(self.session(&session.id).await.unwrap_or(session))
-    }
-
     /// Upserts an orchestrator session row and updates live state.
     pub async fn upsert_orchestrator(&self, session: &Session) -> std::result::Result<(), ApiError> {
         self.persist_session_update(session).await.map_err(super::types::session_error)
@@ -1296,6 +1225,12 @@ impl SessionEngine {
 
     /// Persists a lifecycle phase transition on `session` and updates `LiveState`.
     pub(super) async fn persist_phase_change(&self, id: &str, phase: Phase, brief: Option<String>, spent: Option<Spent>) -> Result<()> {
+        if let Some(current) = self.session(id).await
+            && !super::run::can_transition_phase(&current.phase, &phase)
+        {
+            tracing::debug!(session_id = %id, from = ?current.phase, to = ?phase, "session.fsm ignored illegal transition from terminal phase");
+            return Ok(());
+        }
         let at = self.0.host.now();
         let updated = {
             let _write = self.0.write_lock.lock().await;
@@ -1388,7 +1323,7 @@ impl SessionEngine {
             return Ok(None);
         };
         let extra = self.extra(&run.session);
-        let drafting = matches!(self.helper_mode(&session, None).await, RunMode::Drafting);
+        let drafting = matches!(self.helper_mode(&session, None), RunMode::Drafting);
         if drafting
             || run.outcome.is_some()
             || session.runtime != v_agent::runtime::ID
@@ -1449,7 +1384,7 @@ impl SessionEngine {
         } = settlement;
         let at = self.0.host.now();
         let next_runs = session.runs + 1;
-        let next_phase = ended_phase(outcome);
+        let next_phase = super::run::settled_phase_for_outcome(outcome);
         let session_id = session.id.clone();
         let next_last_run = LastRun {
             needs_reconciliation: false,
@@ -1538,7 +1473,10 @@ impl SessionEngine {
             self.finish_talk(&session, reason, said, spent).await;
             return;
         }
-        let issue_id = self.session_issue_id(session_id).await;
+        let issue_id = match session.issue_id() {
+            Some(id) => Some(id.to_owned()),
+            None => self.session_issue_id(session_id).await,
+        };
         if issue_id.is_none() && self.0.rounds.get().is_some() {
             if session.controller == vibevalley_protocol::SessionController::User {
                 self.finish_workspace(&session, reason, spent, said, failure).await;
@@ -1546,7 +1484,7 @@ impl SessionEngine {
             return;
         }
         let extra = self.extra(session_id);
-        let refining = matches!(self.helper_mode(&session, None).await, RunMode::Drafting);
+        let refining = matches!(self.helper_mode(&session, None), RunMode::Drafting);
         let graded_output = if refining {
             None
         } else {

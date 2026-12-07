@@ -327,7 +327,7 @@ export type HostLiveVoicePhase = (typeof HostLiveVoicePhaseValues)[number];
 /**
  * Real-time conversational turn sub-state during an active live voice call.
  */
-export const HostLiveVoiceTurnPhaseValues = ["idle", "listening", "userSpeaking", "thinking", "assistantSpeaking", "delegating"] as const;
+export const HostLiveVoiceTurnPhaseValues = ["idle", "listening", "userSpeaking", "thinking", "speaking", "delegating"] as const;
 /**
  * Real-time conversational turn sub-state during an active live voice call.
  */

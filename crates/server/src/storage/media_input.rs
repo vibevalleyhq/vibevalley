@@ -15,9 +15,10 @@ use v_core::sync::Mutex as SyncMutex;
 use vibevalley_core::i18n::t;
 use vibevalley_protocol::{ApiError, AttachmentFile, BizCode, MediaInput, MediaInputKind, MediaInputPhase, MediaInputRequest, Preview};
 
+use super::StorageEnv;
 use super::attachment::AttachmentStorage;
 use super::validate;
-use crate::context::{Context, Ticker};
+use crate::context::Ticker;
 use crate::service::Tx;
 use v_core::task::try_blocking;
 
@@ -55,7 +56,7 @@ struct Inner {
 
 /// Manages temporary staged media inputs, quota enforcement, expiration sweeps, and job pins.
 pub struct MediaInputStorage {
-    ctx: Arc<Context>,
+    env: StorageEnv,
     inner: AsyncMutex<Inner>,
     attachment: Arc<AttachmentStorage>,
     staging: PathBuf,
@@ -95,9 +96,9 @@ async fn verify_content(path: &Path, expected_size: u64, expected_hash: &str) ->
 }
 
 impl MediaInputStorage {
-    pub async fn open(home: &Path, ctx: Arc<Context>, attachment: Arc<AttachmentStorage>) -> Result<Arc<Self>, ApiError> {
+    pub async fn open(home: &Path, env: StorageEnv, attachment: Arc<AttachmentStorage>) -> Result<Arc<Self>, ApiError> {
         let inputs = Arc::new(Self {
-            ctx: ctx.clone(),
+            env,
             inner: AsyncMutex::new(Inner { uploading: HashSet::new() }),
             attachment,
             staging: home.join("attachments/.staging/media"),
@@ -112,7 +113,7 @@ impl MediaInputStorage {
 
     fn start_sweeper(self: &Arc<Self>) {
         let weak = Arc::downgrade(self);
-        let ticker = self.ctx.every("storage.media_input.sweep", Duration::from_secs(60), move || {
+        let ticker = self.env.every("storage.media_input.sweep", Duration::from_secs(60), move || {
             let weak = weak.clone();
             async move {
                 let Some(inputs) = weak.upgrade() else { return false };
@@ -134,7 +135,7 @@ impl MediaInputStorage {
     }
 
     async fn find_read(&self, inner: &Inner, id: &str) -> Result<Option<MediaInput>, ApiError> {
-        let mut record = self.ctx.service.storage.find_media_input(id).await.or_storage()?;
+        let mut record = self.env.service.storage.find_media_input(id).await.or_storage()?;
         if let Some(r) = &mut record {
             r.can_delete &= !inner.uploading.contains(id);
         }
@@ -146,7 +147,7 @@ impl MediaInputStorage {
     }
 
     async fn find_write(&self, inner: &Inner, id: &str) -> Result<Option<MediaInput>, ApiError> {
-        let mut record = self.ctx.service.storage.find_media_input_write(id).await.or_storage()?;
+        let mut record = self.env.service.storage.find_media_input_write(id).await.or_storage()?;
         if let Some(r) = &mut record {
             r.can_delete &= !inner.uploading.contains(id);
         }
@@ -164,7 +165,7 @@ impl MediaInputStorage {
 
     pub async fn list(&self) -> Result<Vec<MediaInput>, ApiError> {
         let uploading = self.inner.lock().await.uploading.clone();
-        let mut rows = self.ctx.service.storage.list_media_inputs().await.or_storage()?;
+        let mut rows = self.env.service.storage.list_media_inputs().await.or_storage()?;
         for r in &mut rows {
             r.can_delete &= !uploading.contains(&r.id);
         }
@@ -175,9 +176,9 @@ impl MediaInputStorage {
         validate::declared(r)?;
         self.sweep().await?;
         let id = uuid::Uuid::now_v7().to_string();
-        let time = self.ctx.now();
+        let time = self.env.now();
         let _inner = self.inner.lock().await;
-        self.ctx
+        self.env
             .service
             .storage
             .reserve_media_input(&id, r, time, time + LIFETIME, QUOTA_ENTRIES, QUOTA_BYTES)
@@ -190,12 +191,12 @@ impl MediaInputStorage {
         if !r.can_delete {
             return Err(refused("inputBusy"));
         }
-        let marked = self.ctx.service.storage.mark_media_input_deleting_if_unpinned(&r.id).await.or_storage()?;
+        let marked = self.env.service.storage.mark_media_input_deleting_if_unpinned(&r.id).await.or_storage()?;
         if !marked {
             return Err(refused("inputBusy"));
         }
         remove_dir(self.staging.join(&r.id)).await?;
-        self.ctx.service.storage.delete_media_input(&r.id).await.or_storage()?;
+        self.env.service.storage.delete_media_input(&r.id).await.or_storage()?;
         Ok(())
     }
 
@@ -222,7 +223,7 @@ impl MediaInputStorage {
 
     pub async fn sweep(&self) -> Result<(), ApiError> {
         let inner = self.inner.lock().await;
-        let ids = self.ctx.service.storage.list_sweepable_media_input_ids(self.ctx.now()).await.or_storage()?;
+        let ids = self.env.service.storage.list_sweepable_media_input_ids(self.env.now()).await.or_storage()?;
         for id in ids {
             let r = self.found_write(&inner, &id).await?;
             if r.can_delete
@@ -237,8 +238,8 @@ impl MediaInputStorage {
     async fn restore(&self) -> Result<(), ApiError> {
         let _inner = self.inner.lock().await;
         remove_dir(self.staging.clone()).await?;
-        self.ctx.service.storage.fail_uploading_media_inputs().await.or_storage()?;
-        let rows = self.ctx.service.storage.list_media_inputs_write().await.or_storage()?;
+        self.env.service.storage.fail_uploading_media_inputs().await.or_storage()?;
+        let rows = self.env.service.storage.list_media_inputs_write().await.or_storage()?;
         for r in rows {
             if r.phase == MediaInputPhase::Ready {
                 let exists = match r.hash.as_ref() {
@@ -246,7 +247,7 @@ impl MediaInputStorage {
                     None => false,
                 };
                 if !exists {
-                    self.ctx
+                    self.env
                         .service
                         .storage
                         .set_media_input_phase(&r.id, MediaInputPhase::Failed)
@@ -266,11 +267,11 @@ impl MediaInputStorage {
             if r.phase == MediaInputPhase::Ready {
                 return Ok(r);
             }
-            if r.phase == MediaInputPhase::Deleting || inner.uploading.contains(id) || r.expires_at <= self.ctx.now() || inner.uploading.len() >= 8 {
+            if r.phase == MediaInputPhase::Deleting || inner.uploading.contains(id) || r.expires_at <= self.env.now() || inner.uploading.len() >= 8 {
                 return Err(refused("inputBusy"));
             }
             remove_dir(self.staging.join(id)).await?;
-            self.ctx
+            self.env
                 .service
                 .storage
                 .set_media_input_phase(id, MediaInputPhase::Uploading)
@@ -285,7 +286,7 @@ impl MediaInputStorage {
         let mut inner = self.inner.lock().await;
         inner.uploading.remove(id);
         if result.is_err() {
-            self.ctx.service.storage.set_media_input_phase(id, MediaInputPhase::Failed).await.or_storage()?;
+            self.env.service.storage.set_media_input_phase(id, MediaInputPhase::Failed).await.or_storage()?;
         }
         result?;
         if let Err(error) = cleanup {
@@ -308,15 +309,15 @@ impl MediaInputStorage {
         let att_id = AttachmentStorage::staged_cas_id(&path, &hash, &r.name, &r.mime).await?;
         {
             let _inner = self.inner.lock().await;
-            self.ctx.service.storage.set_media_input_hash(&r.id, &att_id).await.or_storage()?;
+            self.env.service.storage.set_media_input_hash(&r.id, &att_id).await.or_storage()?;
         }
         self.attachment.keep_staged(path, hash, r.size, r.name.clone(), r.mime.clone()).await?;
         {
             let _inner = self.inner.lock().await;
-            self.ctx
+            self.env
                 .service
                 .storage
-                .mark_media_input_ready(&r.id, self.ctx.now() + LIFETIME)
+                .mark_media_input_ready(&r.id, self.env.now() + LIFETIME)
                 .await
                 .or_storage()?;
         }
@@ -362,16 +363,16 @@ impl MediaInputStorage {
             }
             .await;
             if let Err(err) = adopt_res {
-                let _ = self.ctx.service.storage.set_media_input_phase(&r.id, MediaInputPhase::Failed).await;
+                let _ = self.env.service.storage.set_media_input_phase(&r.id, MediaInputPhase::Failed).await;
                 return Err(err);
             }
             {
                 let _inner = self.inner.lock().await;
-                self.ctx.service.storage.set_media_input_hash(&r.id, id).await.or_storage()?;
-                self.ctx
+                self.env.service.storage.set_media_input_hash(&r.id, id).await.or_storage()?;
+                self.env
                     .service
                     .storage
-                    .mark_media_input_ready(&r.id, self.ctx.now() + LIFETIME)
+                    .mark_media_input_ready(&r.id, self.env.now() + LIFETIME)
                     .await
                     .or_storage()?;
             }
@@ -403,7 +404,7 @@ impl MediaInputStorage {
 
     pub async fn content(&self, id: &str) -> Result<AttachmentFile, ApiError> {
         let r = self.get(id).await?;
-        if r.phase != MediaInputPhase::Ready || (r.can_delete && r.expires_at <= self.ctx.now()) {
+        if r.phase != MediaInputPhase::Ready || (r.can_delete && r.expires_at <= self.env.now()) {
             return Err(refused("inputMissing"));
         }
         let att_id = r.hash.clone().ok_or_else(|| refused("inputMissing"))?;
@@ -439,7 +440,7 @@ impl MediaInputStorage {
         }
         for id in ids {
             let r = self
-                .ctx
+                .env
                 .service
                 .storage
                 .find_media_input_in_tx(tx, id)
@@ -450,24 +451,24 @@ impl MediaInputStorage {
                 Some(h) => self.attachment.exists_blob(h).await,
                 None => false,
             };
-            if r.phase != MediaInputPhase::Ready || (r.can_delete && r.expires_at <= self.ctx.now()) || !has_file {
+            if r.phase != MediaInputPhase::Ready || (r.can_delete && r.expires_at <= self.env.now()) || !has_file {
                 return Err(refused("inputMissing"));
             }
-            self.ctx.service.storage.pin_media_input_in_tx(tx, id, holder).await.or_storage()?;
+            self.env.service.storage.pin_media_input_in_tx(tx, id, holder).await.or_storage()?;
         }
         Ok(())
     }
 
     pub async fn pin(&self, ids: &[String], holder: &str) -> Result<(), ApiError> {
         let _inner = self.inner.lock().await;
-        let tx = self.ctx.service.begin_tx().await.or_storage()?;
+        let tx = self.env.service.begin_tx().await.or_storage()?;
         match self.pin_in_tx(&tx, ids, holder).await {
             Ok(()) => {
-                self.ctx.service.commit_tx(tx).await.or_storage()?;
+                self.env.service.commit_tx(tx).await.or_storage()?;
                 Ok(())
             }
             Err(err) => {
-                let _ = self.ctx.service.rollback_tx(tx).await;
+                let _ = self.env.service.rollback_tx(tx).await;
                 Err(err)
             }
         }
@@ -475,7 +476,7 @@ impl MediaInputStorage {
 
     pub async fn release(&self, holder: &str) -> Result<(), ApiError> {
         let _inner = self.inner.lock().await;
-        self.ctx.service.storage.release_media_input_pins(holder).await.or_storage()?;
+        self.env.service.storage.release_media_input_pins(holder).await.or_storage()?;
         Ok(())
     }
 }
@@ -518,11 +519,12 @@ mod tests {
         bytes
     }
 
-    async fn test_inputs(clock: Arc<ManualClock>) -> (tempfile::TempDir, Arc<Context>, Arc<MediaInputStorage>) {
+    async fn test_inputs(clock: Arc<ManualClock>) -> (tempfile::TempDir, Arc<crate::context::Context>, Arc<MediaInputStorage>) {
         let dir = tempfile::tempdir().unwrap();
-        let ctx = Context::test_with_clock(Service::open(dir.path()).await.unwrap(), clock);
-        let attachment = AttachmentStorage::open(dir.path(), ctx.clone());
-        let inputs = MediaInputStorage::open(dir.path(), ctx.clone(), attachment).await.unwrap();
+        let ctx = crate::context::Context::test_with_clock(Service::open(dir.path()).await.unwrap(), clock);
+        let env = StorageEnv::new(ctx.service.clone(), ctx.clock.clone(), ctx.task.clone(), ctx.supervisor.clone());
+        let attachment = AttachmentStorage::open(dir.path(), env.clone());
+        let inputs = MediaInputStorage::open(dir.path(), env, attachment).await.unwrap();
         (dir, ctx, inputs)
     }
 

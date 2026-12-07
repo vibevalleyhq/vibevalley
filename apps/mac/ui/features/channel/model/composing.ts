@@ -21,6 +21,7 @@ import type { Mark } from "../../../infra/base/typedMarks";
 import { followed, useMessage } from "../../../infra/channelFollow";
 import { orchestratorMood, useBoardSlice } from "../../../infra/frame";
 import { ready, settingsQuery, useAgents, useQuery } from "../../../infra/query";
+import { requireCore } from "../../../infra/rich";
 import { type Accessor, createMemo, createSignal, onSettled } from "../../../infra/solid";
 import { defineAtom } from "../../../infra/state/atom";
 import { defineIntent, type Intent, type Intents } from "../../../infra/state/intent";
@@ -29,37 +30,23 @@ import { useSkills } from "../../agent";
 import { useNotes } from "../../note";
 import { commandNameables, commandOf, type ParsedCommand, runCommand, typedCommand } from "./commands";
 import { insertName, type Nameable, nameables, offeredFor, type PickedName, refsFor, spelledOut, typedName, typedRef } from "./mentions";
-import { directPeerOf } from "./places";
 
 /** Resolves the active running session id inside `channel` (worker or channel-scoped orchestrator), never crossing channels. */
 export function activeChannelStopTarget(sessions: readonly SessionView[] | undefined, channel: Channel | undefined, orchestrator: string): string | undefined {
   if (!sessions || sessions.length === 0) return undefined;
-  const activeOrchestratorSession = (agentId: string) =>
-    sessions.find(
-      (s) =>
-        s.role === "orchestrator" &&
-        (s.profile === agentId || s.id === agentId) &&
-        s.phase._tag === "working" &&
-        (channel === undefined || s.channel === undefined || s.channel === channel.id),
-    );
-  if (channel?.type === "direct") {
-    const peer = directPeerOf(channel);
-    if (peer) {
-      const worker = sessions.find(
-        (s) => s.role === "worker" && s.freeUser !== true && s.phase._tag === "working" && (s.id === peer || s.profile === peer || s.channel === channel.id),
-      );
-      if (worker) return worker.id;
-      const orch = activeOrchestratorSession(peer);
-      if (orch) return orch.id;
-      return undefined;
-    }
-  }
-  if (channel !== undefined) {
-    const worker = sessions.find((s) => s.role === "worker" && s.freeUser !== true && s.phase._tag === "working" && s.channel === channel.id);
-    if (worker) return worker.id;
-  }
-  const orch = activeOrchestratorSession(orchestrator);
-  if (orch) return orch.id;
+  const hit = requireCore("channelActiveStopTarget")(
+    sessions.map((s) => ({
+      id: s.id,
+      role: s.role ?? null,
+      profile: s.profile ?? null,
+      channel: s.channel ?? null,
+      freeUser: s.freeUser === true,
+      working: s.phase._tag === "working",
+    })),
+    channel ? { id: channel.id, kind: channel.type, peer: channel.peer ?? null } : null,
+    orchestrator,
+  );
+  if (hit !== null) return hit;
   if (channel === undefined && ["thinking", "speaking"].includes(orchestratorMood([...sessions], orchestrator))) {
     return orchestrator;
   }

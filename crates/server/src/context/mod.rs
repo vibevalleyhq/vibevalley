@@ -23,8 +23,8 @@ use vibevalley_core::SliceMask;
 use vibevalley_protocol::Millis;
 
 pub use crate::outbox::{
-    OUTBOX_CRON_DUE, OUTBOX_ISSUE_ASSIGNED, OUTBOX_ISSUE_COMMENTED, OUTBOX_SESSION_REPORTED, Outbox, OutboxCronDue, OutboxDeadLetter, OutboxDelivery,
-    OutboxEvent, OutboxIssueAssigned, OutboxIssueCommented, OutboxSessionReported,
+    OUTBOX_CRON_DUE, OUTBOX_ISSUE_ASSIGNED, OUTBOX_ISSUE_COMMENTED, OUTBOX_ISSUE_SETTLED, OUTBOX_SESSION_REPORTED, Outbox, OutboxCronDue, OutboxDeadLetter,
+    OutboxDelivery, OutboxEvent, OutboxIssueAssigned, OutboxIssueCommented, OutboxIssueSettled, OutboxSessionReported,
 };
 pub use api::{
     BoxFuture, CallerContext, CallerPrincipal, ClientIdentity, ClientKind, FaultGate, GatewayPorts, HostDebugBridge, LiveVoiceLine, LiveVoiceOutbound,

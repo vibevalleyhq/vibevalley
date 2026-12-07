@@ -544,6 +544,23 @@ patterns = ["call_server_typed(", "call_with(", "\"note.", ".voice()"]
 message = "macOS whiteboard viewport reintroduced untyped string RPC calls or `server.voice()` side-channels"
 fix = "Invoke `vibevalley_protocol::ops::*` via `call_server_op::<ops::*>()` and sync guidance over `NotePresence`."
 
+[[guard.rules]]
+id = "no-fat-context-in-narrow-domains"
+in = [
+  "crates/server/src/gateway/**/*.rs",
+  "crates/server/src/storage/**/*.rs",
+  "crates/server/src/issue/pull/**/*.rs",
+  "crates/server/src/issue/store.rs",
+  "crates/server/src/issue/types.rs",
+  "crates/server/src/issue/board/mod.rs",
+  "crates/server/src/issue/board/lifecycle.rs",
+  "crates/server/src/orchestration/outbox.rs",
+]
+exclude = ["**/tests.rs"]
+patterns = ["crate::context::Context", "Arc<Context>", "&Context"]
+message = "decoupled server domain module must depend on its narrow *Env handle (`RemoteEnv`, `StorageEnv`, `PullEnv`, `IssueEnv`, `&Outbox`) instead of fat `Context`"
+fix = "Accept the domain's narrow `*Env` struct or specific handle rather than `Arc<Context>` / `&Context`."
+
 [[guard.ratchets]]
 id = "cjk_literals"
 in = ["crates/server/src/**/*.rs", "crates/core/src/**/*.rs", "v/agent/src/**/*.rs"]

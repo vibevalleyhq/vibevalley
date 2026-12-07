@@ -1086,7 +1086,7 @@ pub enum HostLiveVoiceTurnPhase {
     Listening,
     UserSpeaking,
     Thinking,
-    AssistantSpeaking,
+    Speaking,
     Delegating,
 }
 
@@ -1993,6 +1993,14 @@ mod tests {
                 HostOp::VoiceMute(HostVoiceMutePayload {
                     id: Some("v1".into()),
                     muted: true,
+                }),
+            ),
+            (
+                "host.voiceSay",
+                json!({ "id": "v1", "text": "hello" }),
+                HostOp::VoiceSay(HostVoiceSayPayload {
+                    id: Some("v1".into()),
+                    text: "hello".into(),
                 }),
             ),
             (

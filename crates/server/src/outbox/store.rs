@@ -5,7 +5,8 @@ use std::sync::Arc;
 use serde::Deserialize;
 use v_core::queue::outbox::{BoxFuture as KitBoxFuture, OutboxDelivery, OutboxError, OutboxItem, OutboxStore};
 use vibevalley_core::events::{
-    OUTBOX_CRON_DUE, OUTBOX_ISSUE_ASSIGNED, OUTBOX_ISSUE_COMMENTED, OUTBOX_ISSUE_EPISODE, OUTBOX_SESSION_REMEMBER, OUTBOX_SESSION_REPORTED, OutboxEvent,
+    OUTBOX_CRON_DUE, OUTBOX_ISSUE_ASSIGNED, OUTBOX_ISSUE_COMMENTED, OUTBOX_ISSUE_EPISODE, OUTBOX_ISSUE_SETTLED, OUTBOX_SESSION_REMEMBER,
+    OUTBOX_SESSION_REPORTED, OutboxEvent,
 };
 use vibevalley_protocol::{ApiError, BizCode};
 
@@ -159,6 +160,7 @@ pub fn decode_outbox_event(delivery: &OutboxDelivery) -> Result<OutboxEvent, ser
                 session: p.session,
             })
         }
+        OUTBOX_ISSUE_SETTLED => Ok(OutboxEvent::IssueSettled(serde_json::from_str(&delivery.payload_json)?)),
         OUTBOX_ISSUE_ASSIGNED => Ok(OutboxEvent::IssueAssigned(serde_json::from_str(&delivery.payload_json)?)),
         OUTBOX_ISSUE_COMMENTED => Ok(OutboxEvent::IssueCommented(serde_json::from_str(&delivery.payload_json)?)),
         OUTBOX_CRON_DUE => Ok(OutboxEvent::CronDue(serde_json::from_str(&delivery.payload_json)?)),

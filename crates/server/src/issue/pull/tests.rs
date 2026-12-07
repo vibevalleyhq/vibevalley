@@ -6,11 +6,11 @@ use v_core::sync::Mutex;
 use vibevalley_protocol::{Deliverable, IssueCanceled, IssueStatus, Landing, PublishPlatform, PullRequestState};
 
 use super::publish::{Answer, HostRun, Publisher};
-use super::service::Pull;
+use super::service::{Pull, PullEnv};
 use super::snapshot::{self, GitHubCheck, actions_job_of, checks_fingerprint, checks_verdict};
 use crate::context::Context;
 use crate::issue::types::best_pull_for_issue;
-use crate::issue::{Board, BoardConfig, NewIssue};
+use crate::issue::{Board, BoardConfig, IssueEnv, NewIssue};
 use crate::service::pull::{PullRecord, UpsertPullInput};
 
 async fn test_context(dir: &Path) -> Arc<Context> {
@@ -88,9 +88,20 @@ fn checks_verdict_and_fingerprint_are_order_independent() {
 async fn pull_refresh_poll_snapshot_and_issue_fk_preservation() {
     let dir = tempfile::tempdir().unwrap();
     let ctx = test_context(dir.path()).await;
-    let board = Board::open_work_item_board(ctx.clone(), BoardConfig::under(dir.path()), None, None)
-        .await
-        .unwrap();
+    let board = Board::open_work_item_board(
+        Arc::new(IssueEnv::new(
+            ctx.service.clone(),
+            ctx.live.clone(),
+            ctx.outbox.clone(),
+            ctx.feed.clone(),
+            ctx.clock.clone(),
+        )),
+        BoardConfig::under(dir.path()),
+        None,
+        None,
+    )
+    .await
+    .unwrap();
 
     let issue = board
         .create(NewIssue {
@@ -163,9 +174,16 @@ async fn pull_refresh_poll_snapshot_and_issue_fk_preservation() {
         }
     });
 
-    let pulls = Pull::open(ctx.clone(), Arc::new(Publisher::default()), None, Some(board.clone()), Some(gh.clone()), None)
-        .await
-        .unwrap();
+    let pulls = Pull::open(
+        PullEnv::new(ctx.service.clone(), ctx.kit.clone()),
+        Arc::new(Publisher::default()),
+        None,
+        Some(board.clone()),
+        Some(gh.clone()),
+        None,
+    )
+    .await
+    .unwrap();
 
     // Upsert linked PR and standalone PR (issue_id = None)
     let linked = pulls
@@ -202,7 +220,16 @@ async fn pull_refresh_poll_snapshot_and_issue_fk_preservation() {
 
     // Updating the issue MUST NOT null pull.issue_id (regression test for PutIssue ON CONFLICT DO UPDATE)
     board.move_to(&issue.id, IssueStatus::Todo, None).await.unwrap();
-    let reopened = Pull::open(ctx.clone(), Arc::new(Publisher::default()), None, None, None, None).await.unwrap();
+    let reopened = Pull::open(
+        PullEnv::new(ctx.service.clone(), ctx.kit.clone()),
+        Arc::new(Publisher::default()),
+        None,
+        None,
+        None,
+        None,
+    )
+    .await
+    .unwrap();
     assert_eq!(reopened.find("acme/demo", 9).await.unwrap().issue_id.as_deref(), Some(issue.id.as_str()));
 
     // Direct PR snapshot fetch (`snapshot::fetch_snapshot` via `HostRunner`)
@@ -299,9 +326,16 @@ async fn pull_background_poller_preserves_pull_poll_span_and_stops_on_runtime_sh
             missing: false,
         }
     });
-    let pulls = Pull::open(ctx.clone(), Arc::new(Publisher::default()), None, None, Some(gh), None)
-        .await
-        .unwrap();
+    let pulls = Pull::open(
+        PullEnv::new(ctx.service.clone(), ctx.kit.clone()),
+        Arc::new(Publisher::default()),
+        None,
+        None,
+        Some(gh),
+        None,
+    )
+    .await
+    .unwrap();
     pulls
         .upsert(UpsertPullInput {
             platform: PublishPlatform::Github,

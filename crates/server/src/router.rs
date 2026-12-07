@@ -323,13 +323,13 @@ impl Server for Router {
         self.core.ctx.feed.snapshot_json(slice)
     }
     fn slice_snapshot_json_raw(self: Arc<Self>, slice: SliceKind) -> BoxFuture<'static, Arc<str>> {
-        Box::pin(flush_and_snapshot_json(self.core.ctx.clone(), slice))
+        Box::pin(flush_and_snapshot_json(self.core.ctx.feed.clone(), slice))
     }
     fn subscribe_slice(&self, slice: SliceKind) -> Option<SliceSubscription> {
         Some(self.core.ctx.feed.subscribe(slice))
     }
     fn subscribe_slice_raw(self: Arc<Self>, slice: SliceKind) -> BoxFuture<'static, Option<SliceSubscription>> {
-        Box::pin(flush_and_subscribe_slice(self.core.ctx.clone(), slice))
+        Box::pin(flush_and_subscribe_slice(self.core.ctx.feed.clone(), slice))
     }
     fn subscribe_typed_raw(&self, slice: SliceKind) -> Option<Box<dyn std::any::Any + Send + Sync>> {
         Some(self.core.ctx.feed.subscribe_typed_raw(slice))

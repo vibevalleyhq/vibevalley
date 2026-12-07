@@ -12,6 +12,7 @@ import {
 } from "@vibevalley/protocol";
 
 import { spelled } from "../../../infra/base/search";
+import { requireCore } from "../../../infra/rich";
 import { sessionPhaseText } from "../views/presence";
 const mentionOf: Record<string, string> = {
   [DEFAULT_ORCHESTRATOR]: t("web.channel.names.mention.orchestrator"),
@@ -49,26 +50,9 @@ export interface PickedName {
 /** The person-like rows (a session, an orchestrator, a teammate): their menu row and draft say the name, not the token. */
 export const namesPerson = (n: Nameable): boolean => n.session !== undefined || n.orchestrator !== undefined || n.teammate !== undefined;
 
-const mentionBoundary = /[\s\p{P}]/u;
-
 /** The draft as sent: each picked `@名字` still written whole (followed by space, punctuation, or end) becomes its token. */
 export function spelledOut(text: string, picked: readonly PickedName[]): string {
-  let out = text;
-  for (const p of picked) {
-    if (!p.shown) continue;
-    let from = 0;
-    while (from <= out.length - p.shown.length) {
-      const at = out.indexOf(p.shown, from);
-      if (at < 0) break;
-      const after = out[at + p.shown.length];
-      if (after === undefined || mentionBoundary.test(after)) {
-        out = `${out.slice(0, at)}${p.token}${out.slice(at + p.shown.length)}`;
-        break;
-      }
-      from = at + 1;
-    }
-  }
-  return out;
+  return requireCore("channelSpelledOut")(text, [...picked]);
 }
 
 const menuMax = 6;
@@ -118,16 +102,9 @@ export const nameables = (
   ];
 };
 
-/** An @ the caret can complete: not after a Latin letter, a digit, _ or @, so typing a@b.com offers no one (Chinese runs on without spaces). */
-const typed = /(?<![\p{Script=Latin}\p{N}_@])@([\p{L}\p{N}_]*)$/u;
-
 /** The @name being typed before the caret: where its @ is and what follows it. */
 export function typedName(text: string, caret: number) {
-  if (caret < 0 || caret > text.length) return undefined;
-  const m = typed.exec(text.slice(0, caret));
-  if (!m) return undefined;
-  const query = m[1] ?? "";
-  return { start: caret - query.length - 1, query };
+  return requireCore("channelTypedMention")(text, Math.trunc(caret)) ?? undefined;
 }
 
 export function offeredFor(all: Nameable[], query: string) {
@@ -140,16 +117,9 @@ export function insertName(text: string, caret: number, start: number, token: st
   return { text: next, caret: start + token.length + 1 };
 }
 
-/** A `#` the caret can complete: not inside a word or after another # or &, so `a#b` and `&#38;` offer nothing. */
-const typedHash = /(?<![\p{L}\p{N}_#&])#([\p{L}\p{N}_-]*)$/u;
-
 /** The #reference being typed before the caret: where its # is and what follows it. */
 export function typedRef(text: string, caret: number) {
-  if (caret < 0 || caret > text.length) return undefined;
-  const m = typedHash.exec(text.slice(0, caret));
-  if (!m) return undefined;
-  const query = m[1] ?? "";
-  return { start: caret - query.length - 1, query };
+  return requireCore("channelTypedHashRef")(text, Math.trunc(caret)) ?? undefined;
 }
 
 /** Issues (`#12`) and notes (`[[note:id|title]]`) a typed `#query` can name: issues by number or title, notes by title. */

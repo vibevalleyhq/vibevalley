@@ -2,7 +2,7 @@ import { cleanup, Clipboard, computed, effect, host, signal, untracked, View } f
 
 import { t } from "@vibevalley/i18n";
 import { type ChatFeedItem, type ChatSessionProjection, type ChatToolStepProjection, type Issue, reportIgnored } from "@vibevalley/protocol";
-import { applyChatDelta, EMPTY_CHAT } from "@vibevalley/protocol/store";
+import { EMPTY_CHAT } from "@vibevalley/protocol/store";
 
 import { formatGenUiAction } from "../design/code/GenUi";
 import { ConfirmDialog } from "../design/ConfirmButton";
@@ -26,7 +26,6 @@ import {
   draftStorageKey,
   flattenTreeFiles,
   loadChatDraft,
-  phaseFromSessionTag,
   prioritizeMentionFiles,
   saveChatDraft,
   type HashRefItem,
@@ -34,25 +33,22 @@ import {
 import { FloatingTaskHud } from "./chat/FloatingTaskHud";
 import type { SlashAction } from "./chat/slash";
 import { extractHudEditedFiles, extractHudSubagents, extractMentionedIssueNumbers, resolveHudIssues, summarizeTaskHud } from "./chat/taskHudModel";
+import { useChatSync } from "./chat/useChatSync";
 import {
   asThoughtLevel,
   clampThoughtLevel,
   closeWorkspaceSession,
   compactWorkspaceSession,
   defaultThoughtLevelFor,
-  fetchWorkspaceAgents,
-  fetchWorkspaceRuntimes,
   keepPastedImage,
   openWorkspaceSession,
   pickWorkspaceFile,
   preferredModelFor,
-  refreshWorkspaceRuntime,
   respondWorkspaceInteraction,
   respondWorkspacePermission,
   sendWorkspaceMessage,
   setWorkspaceConfig,
   stopWorkspaceSession,
-  watchWorkspaceSession,
   type ChatPhase,
   type ComposerFile,
   type InteractionAnswer,
@@ -63,16 +59,11 @@ import {
   type SessionPermissionRequest,
   type SessionSlashCommand,
   type SessionSwarmState,
-  type SessionWatchEvent,
   type ThoughtLevel,
   type WorkspaceAgentOption,
   type WorkspaceRuntimeOption,
 } from "./chatSession";
 import { SwarmPanel } from "./SwarmPanel";
-
-const WATCH_RETRY_MIN_MS = 1_000;
-const WATCH_RETRY_MAX_MS = 15_000;
-const RUNTIMES_RETRY_MS = 5_000;
 
 export function WorkspaceChatPane(props: { readonly dictate?: DictateSlot | undefined }) {
   const { tabId, cwd, repo, sessionId: initialSessionId, runtime: initialRuntime } = readChatPaneParams();
@@ -112,7 +103,6 @@ export function WorkspaceChatPane(props: { readonly dictate?: DictateSlot | unde
   const telemetryOpen = signal(false);
   const richPreview = signal<RichPreviewPayload | undefined>(undefined);
   const refreshingRuntime = signal<string | undefined>(undefined);
-  const attemptedRuntimeRefresh = new Set<string>();
   const hashRefs = signal<readonly HashRefItem[]>([]);
   const repoIssues = signal<readonly Issue[]>([]);
   const issueDirectoryRevision = signal(0);
@@ -348,218 +338,30 @@ export function WorkspaceChatPane(props: { readonly dictate?: DictateSlot | unde
     expandedKeys.set(nextMap);
   };
 
-  const ensureRuntimeModels = async (targetRuntimeId: string, force = false) => {
-    if (!host.available() || !targetRuntimeId) return;
-    const found = untracked(runtimes).find((r) => r.id === targetRuntimeId);
-    if (!found || !found.available) return;
-    if (!force && (found.models.length > 0 || attemptedRuntimeRefresh.has(targetRuntimeId))) return;
-    if (untracked(refreshingRuntime) === targetRuntimeId) return;
-    attemptedRuntimeRefresh.add(targetRuntimeId);
-    refreshingRuntime.set(targetRuntimeId);
-    try {
-      const res = await refreshWorkspaceRuntime(targetRuntimeId);
-      if (!res.ok) return;
-      const updated = res.runtime;
-      runtimes.set(untracked(runtimes).map((r) => (r.id === updated.id ? updated : r)));
-      if (untracked(runtime) === updated.id) {
-        const activeAgent = untracked(currentAgent);
-        const curModel = untracked(model);
-        const existing = curModel ? updated.models.find((m) => m.id === curModel) : undefined;
-        if (existing) {
-          thoughtLevel.set(clampThoughtLevel(existing, untracked(thoughtLevel)));
-        } else {
-          const agentPreferred = activeAgent?.model ? updated.models.find((m) => m.id === activeAgent.model) : undefined;
-          const chosen = agentPreferred ?? preferredModelFor(updated);
-          if (chosen !== undefined) {
-            model.set(chosen.id);
-            thoughtLevel.set(clampThoughtLevel(chosen, activeAgent?.effort ?? defaultThoughtLevelFor(chosen)));
-          }
-        }
-      }
-    } finally {
-      if (untracked(refreshingRuntime) === targetRuntimeId) refreshingRuntime.set(undefined);
-    }
-  };
-
-  // A failed read says why in the error line and is tried again a little later, until the engines come.
-  let runtimesRetry: ReturnType<typeof setTimeout> | undefined;
-  let runtimesFailed: string | undefined;
-  let paneDisposed = false;
-  cleanup(() => {
-    paneDisposed = true;
-    clearTimeout(runtimesRetry);
-  });
-  const loadRuntimes = async () => {
-    const res = await fetchWorkspaceRuntimes();
-    if (paneDisposed) return;
-    const failedText = res.ok ? undefined : t("web.shell.chat.runtimesFailed", { why: res.reason });
-    if (failedText !== undefined) {
-      errorText.set(failedText);
-      runtimesFailed = failedText;
-      runtimesRetry = setTimeout(() => {
-        if (!paneDisposed) void loadRuntimes();
-      }, RUNTIMES_RETRY_MS);
-      return;
-    }
-    if (runtimesFailed !== undefined && untracked(errorText) === runtimesFailed) errorText.set(undefined);
-    runtimesFailed = undefined;
-    const list = res.ok ? res.runtimes : [];
-    runtimes.set(list);
-    const agentList = await fetchWorkspaceAgents(list);
-    if (paneDisposed) return;
-    agents.set(agentList);
-    if (untracked(agentId) === "") {
-      const rt = untracked(runtime);
-      const matched =
-        agentList.find((a) => a.runtime === rt && a.isDefaultRuntime) ?? agentList.find((a) => a.runtime === rt) ?? agentList.find((a) => a.available);
-      if (matched) agentId.set(matched.id);
-    }
-    const active = list.find((r) => r.id === untracked(runtime));
-    const activeAgent = agentList.find((a) => a.id === untracked(agentId));
-    const curModel = untracked(model);
-    if (curModel === "") {
-      const agentPreferred = activeAgent?.model ? active?.models.find((m) => m.id === activeAgent.model) : undefined;
-      const chosen = agentPreferred ?? preferredModelFor(active);
-      if (chosen !== undefined) {
-        model.set(chosen.id);
-        thoughtLevel.set(clampThoughtLevel(chosen, activeAgent?.effort ?? defaultThoughtLevelFor(chosen)));
-      }
-    } else {
-      const chosen = active?.models.find((m) => m.id === curModel);
-      thoughtLevel.set(clampThoughtLevel(chosen, untracked(thoughtLevel)));
-    }
-    if (active && active.available && active.models.length === 0) {
-      void ensureRuntimeModels(active.id);
-    }
-  };
-  if (host.available()) void loadRuntimes();
-
-  /** A placeholder's echo is the `user/message` that brings back its send key; a steer mark moves to the echo. */
-  const settleEcho = (step: SessionEvent) => {
-    if (step.type !== "user/message" || step.sendKey === undefined) return;
-    const echo = untracked(localSteps).find((s) => s.type === "user/message" && s.sendKey === step.sendKey);
-    if (echo === undefined) return;
-    inFlightOptimistic.delete(echo.seq);
-    localSteps.set(untracked(localSteps).filter((s) => s !== echo));
-    const steered = untracked(steeredSeqs);
-    if (steered.has(echo.seq)) {
-      const next = new Set(steered);
-      next.delete(echo.seq);
-      next.add(step.seq);
-      steeredSeqs.set(next);
-    }
-  };
-
-  const onWatchEvent = (ev: SessionWatchEvent) => {
-    switch (ev.kind) {
-      case "state": {
-        phase.set(phaseFromSessionTag(ev.session.phase._tag));
-        if (ev.session.profile) agentId.set(ev.session.profile);
-        if (ev.model !== undefined) model.set(ev.model);
-        const activeModelId = ev.model ?? untracked(model);
-        const info = untracked(currentModels).find((m) => m.id === activeModelId);
-        const nextEffort = asThoughtLevel(ev.effort);
-        if (nextEffort !== undefined) {
-          thoughtLevel.set(info !== undefined ? clampThoughtLevel(info, nextEffort) : nextEffort);
-        } else if (ev.effort === undefined || (info !== undefined && info.effortLevels.length === 0)) {
-          thoughtLevel.set(undefined);
-        }
-        permissionMode.set(ev.permissionMode);
-        commands.set(ev.commands ?? []);
-        pendingPermissions.set(ev.pendingPermissions);
-        pendingInteractions.set(ev.pendingInteractions);
-        const hadSwarm = untracked(swarm) !== undefined;
-        swarm.set(ev.swarm);
-        if (ev.swarm === undefined) swarmOpen.set(false);
-        else if (!hadSwarm) swarmOpen.set(true);
-        break;
-      }
-      case "history": {
-        chat.set(ev.projection);
-        // A placeholder the history already echoes is done; one still in flight stays until its echo comes.
-        for (const step of ev.projection.visibleSteps) settleEcho(step);
-        localSteps.set(untracked(localSteps).filter((s) => inFlightOptimistic.has(s.seq)));
-        break;
-      }
-      case "event": {
-        const step = ev.event;
-        chat.set(applyChatDelta(untracked(chat), ev.delta));
-        settleEcho(step);
-        switch (step.type) {
-          case "run/start":
-            phase.set("working");
-            break;
-          case "run/end":
-            phase.set("ready");
-            break;
-          case "run/error":
-            phase.set("error");
-            break;
-          case "interaction/request":
-            if (step.interaction !== undefined) {
-              const req = step.interaction;
-              pendingInteractions.set([...untracked(pendingInteractions).filter((i) => i.requestId !== req.requestId), req]);
-            }
-            break;
-          case "interaction/resolved":
-            if (step.interactionResolution !== undefined) {
-              const rid = step.interactionResolution.requestId;
-              pendingInteractions.set(untracked(pendingInteractions).filter((i) => i.requestId !== rid));
-            }
-            break;
-          case "permission/request":
-            if (step.permission !== undefined) {
-              const req = step.permission;
-              pendingPermissions.set([...untracked(pendingPermissions).filter((p) => p.requestId !== req.requestId), req]);
-            }
-            break;
-          case "permission/resolved":
-            if (step.permission !== undefined) {
-              const rid = step.permission.requestId;
-              pendingPermissions.set(untracked(pendingPermissions).filter((p) => p.requestId !== rid));
-            }
-            break;
-          default:
-            break;
-        }
-        break;
-      }
-      case "missing": {
-        resetSessionViewState(false);
-        break;
-      }
-    }
-  };
-
-  // The watch ends when the connection drops; a new one starts with the full history, so nothing in between is lost.
-  effect(() => {
-    const sid = sessionId();
-    if (!sid || !host.available()) return;
-    let stopWatch: (() => void) | undefined;
-    let retry: ReturnType<typeof setTimeout> | undefined;
-    let delayMs = WATCH_RETRY_MIN_MS;
-    let disposed = false;
-    const watch = () => {
-      stopWatch = watchWorkspaceSession(
-        sid,
-        (ev) => {
-          delayMs = WATCH_RETRY_MIN_MS;
-          onWatchEvent(ev);
-        },
-        () => {
-          if (disposed) return;
-          const jitteredMs = Math.round(delayMs * (0.75 + Math.random() * 0.25));
-          retry = setTimeout(watch, jitteredMs);
-          delayMs = Math.min(delayMs * 2, WATCH_RETRY_MAX_MS);
-        },
-      );
-    };
-    watch();
-    return () => {
-      disposed = true;
-      if (retry !== undefined) clearTimeout(retry);
-      stopWatch?.();
-    };
+  const { ensureRuntimeModels } = useChatSync({
+    runtimes,
+    agents,
+    sessionId,
+    runtime,
+    agentId,
+    model,
+    thoughtLevel,
+    permissionMode,
+    refreshingRuntime,
+    phase,
+    errorText,
+    chat,
+    localSteps,
+    steeredSeqs,
+    pendingPermissions,
+    pendingInteractions,
+    commands,
+    swarm,
+    swarmOpen,
+    currentAgent,
+    currentModels,
+    inFlightOptimistic,
+    resetSessionViewState,
   });
 
   const ensureSession = async (): Promise<string | undefined> => {

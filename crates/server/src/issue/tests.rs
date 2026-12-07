@@ -8,9 +8,19 @@ use super::*;
 use crate::context::Context;
 use crate::service::Service;
 
+fn env_for(ctx: &Context) -> Arc<IssueEnv> {
+    Arc::new(IssueEnv::new(
+        ctx.service.clone(),
+        ctx.live.clone(),
+        ctx.outbox.clone(),
+        ctx.feed.clone(),
+        ctx.clock.clone(),
+    ))
+}
+
 async fn open_test_board_in(dir: &std::path::Path) -> (Arc<Context>, Arc<Board>) {
     let ctx = Context::test_in(dir).await;
-    let board = Board::open_work_item_board(ctx.clone(), BoardConfig::under(dir), None, None).await.unwrap();
+    let board = Board::open_work_item_board(env_for(&ctx), BoardConfig::under(dir), None, None).await.unwrap();
     (ctx, board)
 }
 
@@ -79,8 +89,13 @@ async fn issue_attachments_create_update_closed_rejection_and_brief_paths() {
 
     let dir = tempfile::tempdir().unwrap();
     let ctx = Context::test_in(dir.path()).await;
-    let storage = crate::storage::Storage::open(dir.path(), ctx.clone()).await.unwrap();
-    let board = Board::open_work_item_board(ctx.clone(), BoardConfig::under(dir.path()), None, Some(storage.clone()))
+    let storage = crate::storage::Storage::open(
+        dir.path(),
+        crate::storage::StorageEnv::new(ctx.service.clone(), ctx.clock.clone(), ctx.task.clone(), ctx.supervisor.clone()),
+    )
+    .await
+    .unwrap();
+    let board = Board::open_work_item_board(env_for(&ctx), BoardConfig::under(dir.path()), None, Some(storage.clone()))
         .await
         .unwrap();
 
@@ -581,7 +596,7 @@ async fn issue_retro_uses_injected_clock_and_full_persisted_issues() {
     let now_ms = 1_800_000_000_000_i64;
     let clock = Arc::new(ManualClock::new(now_ms));
     let ctx = Context::test_with_clock(Service::open(dir.path()).await.unwrap(), clock.clone());
-    let board = Board::open_work_item_board(ctx.clone(), BoardConfig::under(dir.path()), None, None)
+    let board = Board::open_work_item_board(env_for(&ctx), BoardConfig::under(dir.path()), None, None)
         .await
         .unwrap();
 
@@ -772,7 +787,7 @@ async fn issue_relations_sync_bidirectionally_and_never_block_or_cycle_and_triag
     let dir = tempfile::tempdir().unwrap();
     let clock = Arc::new(ManualClock::new(1_700_000_000_000));
     let ctx = Context::test_with_clock(Service::open(dir.path()).await.unwrap(), clock.clone());
-    let board = Board::open_work_item_board(ctx.clone(), BoardConfig::under(dir.path()), None, None)
+    let board = Board::open_work_item_board(env_for(&ctx), BoardConfig::under(dir.path()), None, None)
         .await
         .unwrap();
 
@@ -1004,9 +1019,20 @@ async fn work_item_board_runs_crud_status_and_assignment_without_runtime() {
     let ctx = Context::test_in(dir.path()).await;
 
     // Opened via `Board::open_work_item_board` with ZERO Runtime / SessionEngine.
-    let board = Board::open_work_item_board(ctx.clone(), BoardConfig::under(dir.path()), None, None)
-        .await
-        .unwrap();
+    let board = Board::open_work_item_board(
+        Arc::new(crate::issue::IssueEnv::new(
+            ctx.service.clone(),
+            ctx.live.clone(),
+            ctx.outbox.clone(),
+            ctx.feed.clone(),
+            ctx.clock.clone(),
+        )),
+        BoardConfig::under(dir.path()),
+        None,
+        None,
+    )
+    .await
+    .unwrap();
 
     // 1. Create with an assigned agent -> Backlog.
     let created = board
@@ -1068,9 +1094,20 @@ async fn issue_property_and_status_changes_persist_in_timeline() {
 
     let dir = tempfile::tempdir().unwrap();
     let ctx = Context::test_in(dir.path()).await;
-    let board = Board::open_work_item_board(ctx.clone(), BoardConfig::under(dir.path()), None, None)
-        .await
-        .unwrap();
+    let board = Board::open_work_item_board(
+        Arc::new(crate::issue::IssueEnv::new(
+            ctx.service.clone(),
+            ctx.live.clone(),
+            ctx.outbox.clone(),
+            ctx.feed.clone(),
+            ctx.clock.clone(),
+        )),
+        BoardConfig::under(dir.path()),
+        None,
+        None,
+    )
+    .await
+    .unwrap();
 
     let parent = board
         .create(NewIssue {

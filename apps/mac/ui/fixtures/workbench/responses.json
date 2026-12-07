@@ -1529,7 +1529,9 @@
         {
           "seq": 4,
           "durationMs": 1000,
-          "readableInput": "session.ts"
+          "readableInput": "session.ts",
+          "toolName": "read",
+          "resultSummary": "1 line"
         },
         {
           "seq": 6,
@@ -1544,7 +1546,8 @@
         {
           "seq": 9,
           "durationMs": 0,
-          "readableInput": "vp test run"
+          "readableInput": "vp test run",
+          "toolName": "bash"
         }
       ],
       "telemetry": {

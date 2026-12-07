@@ -117,7 +117,7 @@ impl Board {
         {
             sids.push(r.session.clone());
         }
-        if let Ok(extra_sids) = self.ctx.service.link.helper_session_ids_for_issues(std::slice::from_ref(&item.id)).await {
+        if let Ok(extra_sids) = self.ctx.service.session.ids_for_issue_owners(std::slice::from_ref(&item.id)).await {
             for target_id in extra_sids {
                 if !sids.contains(&target_id) {
                     sids.push(target_id);

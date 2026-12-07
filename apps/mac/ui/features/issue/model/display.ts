@@ -4,7 +4,7 @@ import { t } from "@vibevalley/i18n";
 import { isClosedIssueStatus, type ActorRef, type Issue, type Priority } from "@vibevalley/protocol";
 
 import { omitUndefined } from "../../../infra/base/omit";
-import { compareStrings, or } from "../../../infra/base/search";
+import { requireCore, type VvIssueRowSortKey } from "../../../infra/rich";
 import { defineStored, orFallback } from "../../../infra/state/stored";
 import { type BoardCard, type Lane, lanes } from "./cards";
 import { endedAt } from "./issue";
@@ -191,13 +191,6 @@ export interface CardGroup {
   readonly cards: BoardCard[];
 }
 
-function ownerGroupSortRank(key: string): number {
-  if (key === "") return 3;
-  if (key === "user:self") return 0;
-  if (key.startsWith("user:")) return 1;
-  return 2;
-}
-
 function asPriority(key: string): Priority | undefined {
   switch (key) {
     case "urgent":
@@ -213,58 +206,36 @@ function asPriority(key: string): Priority | undefined {
 /** Shared multi-dimensional grouping across Kanban and List views. */
 export function groupCards(cards: readonly BoardCard[], groupBy: GroupBy, allIssues: readonly Issue[]): CardGroup[] {
   if (groupBy === "none") return [{ key: "", cards: [...cards] }];
-  const byKey = new Map<string, BoardCard[]>();
-  for (const c of cards) {
-    const k =
-      groupBy === "repo"
-        ? (c.issue.repo ?? "")
-        : groupBy === "owner"
-          ? encodeActorRef(c.issue.owner)
-          : groupBy === "agent"
-            ? (c.issue.assignedAgent ?? "")
-            : groupBy === "priority"
-              ? c.issue.priority
-              : (c.issue.parent ?? "");
-    const existing = byKey.get(k);
-    if (existing) existing.push(c);
-    else byKey.set(k, [c]);
-  }
+  const entries: VvIssueRowSortKey[] = cards.map((c) => ({
+    priority: c.issue.priority,
+    createdAt: c.issue.createdAt,
+    updatedAt: c.issue.createdAt,
+    repo: c.issue.repo ?? null,
+    owner: encodeActorRef(c.issue.owner) || null,
+    agent: c.issue.assignedAgent ?? null,
+    parent: c.issue.parent ?? null,
+  }));
+  const parentNumbers = groupBy === "parent" ? allIssues.map((i) => ({ id: i.id, number: i.number })) : [];
   const parentMap = groupBy === "parent" ? new Map<string, Issue>(allIssues.map((i) => [i.id, i])) : undefined;
-  return [...byKey]
-    .toSorted(([a], [b]) => {
-      switch (groupBy) {
-        case "priority":
-          return priorityRank(asPriority(a)) - priorityRank(asPriority(b));
-        case "owner":
-          return or(ownerGroupSortRank(a) - ownerGroupSortRank(b), compareStrings(a, b));
-        case "parent": {
-          const emptyDiff = Number(a === "") - Number(b === "");
-          if (emptyDiff !== 0) return emptyDiff;
-          const pa = parentMap?.get(a);
-          const pb = parentMap?.get(b);
-          if (pa && pb) return pa.number - pb.number;
-          return compareStrings(a, b);
-        }
-        case "repo":
-        case "agent":
-          return or(Number(a === "") - Number(b === ""), compareStrings(a, b));
-      }
-    })
-    .map(([key, groupCards]) => {
-      if (groupBy === "owner") {
-        const owner = decodeActorRef(key);
-        return owner ? { key, owner, cards: groupCards } : { key, cards: groupCards };
-      }
-      if (groupBy === "priority") {
-        const priority = asPriority(key);
-        return priority ? { key, priority, cards: groupCards } : { key, cards: groupCards };
-      }
-      if (groupBy === "parent") {
-        const parent = parentMap?.get(key);
-        return parent ? { key, parent, cards: groupCards } : { key, cards: groupCards };
-      }
-      return { key, cards: groupCards };
+  return requireCore("issueGroupCards")(entries, groupBy, parentNumbers).map(({ key, indices }) => {
+    const bucketCards = indices.flatMap((idx) => {
+      const card = cards[idx];
+      return card !== undefined ? [card] : [];
     });
+    if (groupBy === "owner") {
+      const owner = decodeActorRef(key);
+      return owner ? { key, owner, cards: bucketCards } : { key, cards: bucketCards };
+    }
+    if (groupBy === "priority") {
+      const priority = asPriority(key);
+      return priority ? { key, priority, cards: bucketCards } : { key, cards: bucketCards };
+    }
+    if (groupBy === "parent") {
+      const parent = parentMap?.get(key);
+      return parent ? { key, parent, cards: bucketCards } : { key, cards: bucketCards };
+    }
+    return { key, cards: bucketCards };
+  });
 }
 
 /** What grouping and ordering read from a row. A task has no priority of its own: undefined sorts after low. */
@@ -277,26 +248,25 @@ export interface RowKeys {
   agent?: string;
 }
 
-const rank: Record<Priority, number> = { urgent: 0, high: 1, medium: 2, low: 3 };
-const priorityRank = (p: Priority | undefined) => (p === undefined ? 4 : rank[p]);
-
 /** Stable: rows that tie keep the order they came in. */
 export function orderRows<T>(rows: T[], ordering: Ordering, facts: (row: T) => RowKeys): T[] {
   if (ordering === "manual") return rows;
-  const key = (a: RowKeys, b: RowKeys) => {
-    switch (ordering) {
-      case "priority":
-        return priorityRank(a.priority) - priorityRank(b.priority);
-      case "updated":
-        return b.updatedAt - a.updatedAt;
-      case "created":
-        return b.createdAt - a.createdAt;
-    }
-  };
-  return rows
-    .map((row, i) => ({ row, i, f: facts(row) }))
-    .toSorted((a, b) => or(key(a.f, b.f), a.i - b.i))
-    .map((e) => e.row);
+  const entries: VvIssueRowSortKey[] = rows.map((row) => {
+    const f = facts(row);
+    return {
+      priority: f.priority ?? null,
+      createdAt: Math.trunc(f.createdAt),
+      updatedAt: Math.trunc(f.updatedAt),
+      repo: f.repo ?? null,
+      owner: null,
+      agent: f.agent ?? null,
+      parent: null,
+    };
+  });
+  return requireCore("issueOrderRows")(entries, ordering).flatMap((idx) => {
+    const row = rows[idx];
+    return row === undefined ? [] : [row];
+  });
 }
 
 /** `key` is the lane, the repo, the agent id, or "" for rows without one (and for the single group of `none`). */
@@ -315,13 +285,25 @@ export function groupRows<T>(rows: T[], grouping: Grouping, facts: (row: T) => R
       return lanes.map((lane) => ({ key: lane, lane, rows: rows.filter((r) => facts(r).lane === lane) }));
     case "repo":
     case "agent": {
-      const by = new Map<string, T[]>();
-      for (const r of rows) {
+      const entries: VvIssueRowSortKey[] = rows.map((r) => {
         const f = facts(r);
-        const k = (grouping === "repo" ? f.repo : f.agent) ?? "";
-        by.set(k, [...(by.get(k) ?? []), r]);
-      }
-      return [...by].toSorted(([a], [b]) => or(Number(a === "") - Number(b === ""), compareStrings(a, b))).map(([key, rows]) => ({ key, rows }));
+        return {
+          priority: f.priority ?? null,
+          createdAt: Math.trunc(f.createdAt),
+          updatedAt: Math.trunc(f.updatedAt),
+          repo: f.repo ?? null,
+          owner: null,
+          agent: f.agent ?? null,
+          parent: null,
+        };
+      });
+      return requireCore("issueGroupCards")(entries, grouping, []).map(({ key, indices }) => ({
+        key,
+        rows: indices.flatMap((idx) => {
+          const row = rows[idx];
+          return row === undefined ? [] : [row];
+        }),
+      }));
     }
   }
 }

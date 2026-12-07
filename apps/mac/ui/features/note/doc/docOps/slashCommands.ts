@@ -5,7 +5,7 @@ import type { ThemeTone } from "@vibevalley/ui/components";
 
 import type { IconName } from "../../../../design/icons";
 import { encodeCompactJson, encodePrettyJson } from "../../../../infra/base/json";
-import { matches } from "../../../../infra/base/search";
+import { requireDocCore } from "./blockTree";
 
 export type BlockType = DocBlock["type"];
 export type BlockFamily = "text" | "layout" | "render" | "link" | "media" | "entity";
@@ -472,7 +472,7 @@ export function makeBlockId(prefix = "blk"): string {
   return `${prefix}_${Date.now().toString(36)}_${blockIdCounter}`;
 }
 
-export function makeColumn(id = makeBlockId("col"), children: readonly DocBlock[] = [{ id: makeBlockId(), type: "prose", text: "" }]): DocBlock {
+function makeColumn(id = makeBlockId("col"), children: readonly DocBlock[] = [{ id: makeBlockId(), type: "prose", text: "" }]): DocBlock {
   return { id, type: "column", widthRatio: 1, children: [...children] };
 }
 
@@ -673,9 +673,12 @@ export function slashCommandDesc(key: string): string {
 }
 
 export function filterSlashCommands(query: string): readonly SlashCommandItem[] {
-  const q = query.trim().toLowerCase();
+  const q = query.trim();
   if (!q) return SLASH_COMMANDS;
-  return SLASH_COMMANDS.filter((item) => matches(q, [t(item.labelKey), t(item.descKey), item.type, item.shortcut, ...item.keywords]));
+  const candidates = SLASH_COMMANDS.map((item) => [t(item.labelKey), t(item.descKey), item.type, item.shortcut ?? "", ...item.keywords]);
+  return requireDocCore("docFilterSlashCommands")(candidates, q)
+    .map((idx) => SLASH_COMMANDS[idx])
+    .filter((item): item is SlashCommandItem => item !== undefined);
 }
 
 export function partitionSlashCommands(
@@ -761,54 +764,7 @@ const FORMAT_BAR_TURN_INTO_KEYS: ReadonlySet<string> = new Set([
 export const FORMAT_BAR_TURN_INTO_OPTIONS: readonly TurnIntoOption[] = TURN_INTO_OPTIONS.filter((opt) => FORMAT_BAR_TURN_INTO_KEYS.has(opt.key));
 
 export function extractBlockText(block: DocBlock): string {
-  switch (block.type) {
-    case "prose":
-    case "heading":
-    case "bulleted":
-    case "numbered":
-    case "todo":
-    case "quote":
-    case "callout":
-      return block.text;
-    case "toggle":
-      return block.title;
-    case "code":
-      return block.code;
-    case "math":
-      return block.expression;
-    case "svgArtifact":
-      return block.title ?? "";
-    case "embed":
-      return block.meta?.title || block.url;
-    case "motionScene":
-      return block.title ?? block.source;
-    case "widget":
-      return block.title ?? block.widgetId;
-    case "diagram":
-      return block.source;
-    case "bookmark":
-      return block.title || block.url;
-    case "pageBreak":
-      return block.title ?? "";
-    case "table":
-      return block.headers.join(" | ");
-    case "kpi":
-      return block.items.map((i) => `${i.label}: ${i.value}`).join(", ");
-    case "chart":
-    case "compare":
-    case "preview":
-      return block.title ?? "";
-    case "media":
-      return block.caption ?? "";
-    case "divider":
-    case "toc":
-    case "columns":
-    case "column":
-    case "baseEmbed":
-    case "issueCard":
-    case "issueList":
-      return "";
-  }
+  return requireDocCore("docExtractBlockText")(block);
 }
 
 export function extractBlockTitle(block: DocBlock): string {
@@ -817,51 +773,7 @@ export function extractBlockTitle(block: DocBlock): string {
 }
 
 export function turnBlockInto(block: DocBlock, targetType: BlockType, opts?: { readonly headingLevel?: 1 | 2 | 3 }): DocBlock {
-  const text = extractBlockText(block);
-  const extra = block.children !== undefined && block.children.length > 0 ? { children: block.children } : {};
-  switch (targetType) {
-    case "prose":
-      return { id: block.id, type: "prose", text, ...extra };
-    case "heading":
-      return {
-        id: block.id,
-        type: "heading",
-        level: opts?.headingLevel ?? (block.type === "heading" ? block.level : 1),
-        text: text.replaceAll("\n", " "),
-        ...extra,
-      };
-    case "bulleted":
-      return { id: block.id, type: "bulleted", text: text.replaceAll("\n", " "), ...extra };
-    case "numbered":
-      return { id: block.id, type: "numbered", text: text.replaceAll("\n", " "), ...extra };
-    case "todo":
-      return { id: block.id, type: "todo", checked: block.type === "todo" ? block.checked : false, text: text.replaceAll("\n", " "), ...extra };
-    case "quote":
-      return {
-        id: block.id,
-        type: "quote",
-        text,
-        ...(block.type === "quote" && block.attribution !== undefined ? { attribution: block.attribution } : {}),
-        ...extra,
-      };
-    case "toggle": {
-      if (block.type === "toggle") return block;
-      const [title = "", ...rest] = text.split(/\r?\n/u);
-      const body = rest.join("\n");
-      const bodyBlocks: DocBlock[] = body !== "" ? [{ id: makeBlockId(), type: "prose", text: body }] : [];
-      return { id: block.id, type: "toggle", title, collapsed: block.collapsed ?? false, children: [...bodyBlocks, ...(block.children ?? [])] };
-    }
-    case "callout":
-      return { id: block.id, type: "callout", tone: block.type === "callout" ? block.tone : "info", text, ...extra };
-    case "code":
-      return { id: block.id, type: "code", language: block.type === "code" ? block.language : "plaintext", code: text, ...extra };
-    case "math":
-      return { id: block.id, type: "math", expression: text, display: true, ...extra };
-    case "diagram":
-      return { id: block.id, type: "diagram", source: text || "flowchart LR\n  A --> B", ...extra };
-    default:
-      return createDefaultBlock(targetType, { id: block.id });
-  }
+  return requireDocCore("docTurnBlockInto")(block, targetType, opts?.headingLevel ?? null) ?? createDefaultBlock(targetType, { id: block.id });
 }
 
 export function buildChartSpecJson(block: Extract<DocBlock, { type: "chart" }>, width = 640): string {

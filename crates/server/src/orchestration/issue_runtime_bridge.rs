@@ -18,8 +18,8 @@ use crate::agent::runtime::{
 use crate::context::{BoxFuture, Context};
 use crate::issue::board::{brief, combine_words, default_words};
 use crate::issue::{
-    Board, BoardConfig, BoardError, ClaimedIssueWords, DispatchIssueRun, DispatchedRun, IssueAgentInfo, IssueChange, IssueExecutionPort, IssueMessageDelivery,
-    IssueState, Result, StartRefineRun, StartedRefinement,
+    Board, BoardConfig, BoardError, ClaimedIssueWords, DispatchIssueRun, DispatchedRun, IssueAgentInfo, IssueChange, IssueEnv, IssueExecutionPort,
+    IssueMessageDelivery, IssueState, Result, StartRefineRun, StartedRefinement,
 };
 use crate::repo::Repo;
 use crate::storage::Storage;
@@ -410,9 +410,16 @@ pub async fn open_runtime_board(
     storage: Option<Arc<Storage>>,
 ) -> Result<Arc<Board>> {
     let config = board_config_from_runtime(runtime.config());
-    let state = Arc::new(IssueState::new(ctx.clone()));
+    let env = Arc::new(IssueEnv::new(
+        ctx.service.clone(),
+        ctx.live.clone(),
+        ctx.outbox.clone(),
+        ctx.feed.clone(),
+        ctx.clock.clone(),
+    ));
+    let state = Arc::new(IssueState::new(env.clone()));
     let execution: Arc<dyn IssueExecutionPort> = Arc::new(RuntimeExecutionAdapter::new(runtime.clone(), state.clone(), storage.clone()));
-    let board = Board::open_with_state_and_port(ctx, state, config, execution, repos, storage).await?;
+    let board = Board::open_with_state_and_port(env, state, config, execution, repos, storage).await?;
     runtime.session_engine().on_rounds(Box::new(Heard {
         board: Arc::downgrade(&board),
         runtime: Arc::downgrade(&runtime),
@@ -426,7 +433,7 @@ pub async fn open_runtime_board(
 
 /// Standalone convenience constructor opening a [`Runtime`] + [`Board`] pair backed by `registry`.
 pub async fn open_standalone_board(ctx: Arc<Context>, registry: Arc<Registry>, config: RuntimeConfig) -> Result<(Arc<Board>, Arc<Runtime>)> {
-    let paused = Board::paused_issue_ids(&ctx).await?;
+    let paused = Board::paused_issue_ids(&ctx.service).await?;
     let drivers = Arc::new(crate::agent::runtime::RuntimeDriver {
         registry,
         model: config.model.clone(),
@@ -483,7 +490,7 @@ async fn finish_round_ended(board: &Board, runtime: &Runtime, end: RoundEnd) {
     }
     let outcome = round.outcome;
     let sessions = runtime.session_engine();
-    let mode = sessions.helper_mode(&end.session, Some(&issue)).await;
+    let mode = sessions.helper_mode(&end.session, Some(&issue));
     let tx_hook = if matches!(mode, RunMode::ReadOnlyReview | RunMode::ReadOnlyCollaborator) {
         None
     } else {
@@ -530,10 +537,7 @@ async fn finish_draft(board: &Board, runtime: &Runtime, end: DraftEnd) {
         asked,
     } = end;
     let read = if reason == StopReason::Completed {
-        match vibevalley_core::refine::parse_refinement(&said) {
-            Ok(draft) => Ok(draft),
-            Err(err) => Err(err.to_string()),
-        }
+        vibevalley_core::refine::parse_refinement(&said).map_err(|err| err.to_string())
     } else {
         Err(format!("the draft did not finish ({reason:?})"))
     };

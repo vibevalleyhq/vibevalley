@@ -66,8 +66,7 @@
       "primary_project": "primary project",
       "in_project": "project",
       "related": "related",
-      "duplicate": "duplicate",
-      "helper_session": "session"
+      "duplicate": "duplicate"
     }
   },
   "doc": {

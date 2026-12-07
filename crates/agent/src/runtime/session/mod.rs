@@ -17,6 +17,7 @@ mod subagent;
 mod talk;
 mod types;
 mod workspace;
+mod workspace_live;
 
 pub use driver::{AgentProfileInfo, Drive, HelperPlace, Persona, RunMode, RuntimeDriver, SessionDriver};
 pub use engine::{

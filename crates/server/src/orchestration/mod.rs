@@ -51,7 +51,7 @@ pub use issue_execution::AutoReviewDispatcher;
 pub use issue_runtime_bridge::{RuntimeExecutionAdapter, board_config_from_runtime, open_runtime_board, open_standalone_board};
 pub use note::NoteWorkflow;
 pub use notify::{NotifyDecision, NotifyGate, NotifyOptions, NotifyRouter, QuietHours, SuppressReason};
-pub(crate) use outbox::{SessionReportedTargets, register_session_reported_outbox};
+pub(crate) use outbox::{SessionReportedTargets, register_issue_settled_outbox, register_session_reported_outbox};
 pub use session_chat::SessionChat;
 pub use voice::VoiceWorkflow;
 
@@ -92,7 +92,7 @@ impl Orchestration {
         parts
             .board
             .register_after_round_hook(Arc::new(AutoReviewDispatcher::new(parts.runtime.clone())));
-        issue_execution::register_issue_assigned_outbox(&parts.ctx, Arc::downgrade(&parts.board));
+        issue_execution::register_issue_assigned_outbox(&parts.ctx.outbox, Arc::downgrade(&parts.board));
         let issue_chat = IssueChat::start(parts.ctx.clone(), parts.board.clone(), parts.runtime.clone(), parts.channel.clone());
         let session_chat = SessionChat::start(
             parts.ctx.clone(),

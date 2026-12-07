@@ -1,5 +1,4 @@
-//! What Enter and Backspace do at the edges of a doc's text blocks. The pages read these rules from a table this
-//! module writes (`apps/mac/ui/features/note/doc/docOps/editRules.gen.json`); they only move the blocks.
+//! What Enter and Backspace do at the edges of a doc's text blocks, consumed directly by `crate::doc_ops`.
 
 use serde::Serialize;
 
@@ -89,29 +88,6 @@ pub const fn backspace_at_start(block: TextBlock, previous: Option<TextBlock>, e
     }
 }
 
-/// Every input of both rules with its answer, keyed as the pages look them up.
-pub fn edit_rules_table() -> serde_json::Value {
-    let mut list_enter = serde_json::Map::new();
-    for empty in [false, true] {
-        for nested in [false, true] {
-            list_enter.insert(format!("{empty}:{nested}"), serde_json::json!(list_item_enter(empty, nested)));
-        }
-    }
-    let mut backspace = serde_json::Map::new();
-    for block in TextBlock::ALL {
-        for previous in std::iter::once(None).chain(TextBlock::ALL.map(Some)) {
-            for empty in [false, true] {
-                let prev = previous.map_or("none", TextBlock::as_str);
-                backspace.insert(
-                    format!("{}:{prev}:{empty}", block.as_str()),
-                    serde_json::json!(backspace_at_start(block, previous, empty)),
-                );
-            }
-        }
-    }
-    serde_json::json!({ "listItemEnter": list_enter, "backspaceAtStart": backspace })
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -141,17 +117,5 @@ mod tests {
         assert_eq!(backspace_at_start(TextBlock::Prose, Some(TextBlock::Other), false), BackspaceAtStart::Nothing);
         assert_eq!(backspace_at_start(TextBlock::Prose, None, true), BackspaceAtStart::Nothing);
         assert_eq!(backspace_at_start(TextBlock::Other, Some(TextBlock::Prose), true), BackspaceAtStart::Nothing);
-    }
-
-    /// The pages run these rules from the table, without Rust: `VIBEVALLEY_WRITE_GOLDENS=1` rewrites it.
-    #[test]
-    fn the_pages_edit_rules_table_is_current() {
-        let path = format!("{}/../../apps/mac/ui/features/note/doc/docOps/editRules.gen.json", env!("CARGO_MANIFEST_DIR"));
-        let table = edit_rules_table();
-        if std::env::var_os("VIBEVALLEY_WRITE_GOLDENS").is_some() {
-            std::fs::write(&path, format!("{}\n", serde_json::to_string_pretty(&table).expect("table json"))).expect("write table");
-        }
-        let kept: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(&path).unwrap_or_default()).unwrap_or_default();
-        assert_eq!(kept, table, "{path} is stale: rerun with VIBEVALLEY_WRITE_GOLDENS=1 (just gen-goldens)");
     }
 }

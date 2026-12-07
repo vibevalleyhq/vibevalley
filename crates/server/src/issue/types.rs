@@ -3,15 +3,49 @@
 
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
+use v_core::core::time::SharedClock;
 use vibevalley_core::{Refusal, SliceMask, derive_issues};
 use vibevalley_protocol::{
     ApiError, Assignment, Conflict, DeliveryReceipt, Execution, Finding, HumanPause, Issue, IssueAnswer, IssueCanceled, IssueMandate, Landing, Millis,
     PullRequest, Question, Session,
 };
 
-use crate::service::DbError;
+use crate::context::{LiveState, Outbox, StateFeed};
 use crate::service::pull::PullRecord;
+use crate::service::{DbError, Service};
+
+/// Narrow L0 dependencies required by [`super::IssueState`] and [`super::Board`]
+/// (decoupled from fat `Context`: zero access to `kit`, `supervisor`, `task`, `http`, or `download`).
+#[derive(Clone)]
+pub struct IssueEnv {
+    pub service: Arc<Service>,
+    pub live: Arc<LiveState>,
+    pub outbox: Arc<Outbox>,
+    pub feed: Arc<StateFeed>,
+    pub clock: SharedClock,
+}
+
+impl IssueEnv {
+    pub fn new(service: Arc<Service>, live: Arc<LiveState>, outbox: Arc<Outbox>, feed: Arc<StateFeed>, clock: SharedClock) -> Self {
+        Self {
+            service,
+            live,
+            outbox,
+            feed,
+            clock,
+        }
+    }
+
+    pub fn now(&self) -> Millis {
+        self.clock.now_ms()
+    }
+
+    pub fn mark_dirty(&self, mask: SliceMask) -> i64 {
+        self.feed.mark_dirty(mask)
+    }
+}
 
 /// Pure work-item configuration for the issue board (zero runtime/agent dependency).
 #[derive(Debug, Clone)]

@@ -5,6 +5,7 @@ use std::time::Duration;
 use hmac::{Hmac, KeyInit, Mac};
 use tokio::sync::Mutex as AsyncMutex;
 use v_core::cache::Cache;
+use v_core::core::time::SharedClock;
 use v_core::core::{OptionStrExt, constant_time_eq};
 use v_core::crypt::{Sha256, hex_encode};
 use v_core::sync::Mutex;
@@ -17,12 +18,12 @@ use vibevalley_protocol::{
 
 use super::lan;
 use super::tailscale::{self, TailscaleInfo};
-use crate::context::Context;
 use crate::gateway::api::{
     BoxFuture, CallerPrincipal, GatewayAction, RemoteAccessConfig, RemoteAuth, RemoteConfigStore, RemoteDeviceIdentity, RemoteScope, Server, authorize_api,
     principal_context,
 };
 use crate::gateway::http::{Listener, RemoteServeOptions, is_allowed_remote_ip_with_lan, is_remote_allow_all, is_remote_allow_lan, serve_remote_with};
+use crate::service::Service;
 
 pub(super) const TOKEN_PREFIX: &str = "vv_dev_";
 pub(super) const DEVICE_TOKEN_TTL_MS: Millis = 90 * 24 * 60 * 60 * 1000;
@@ -116,9 +117,26 @@ impl RemoteState {
     }
 }
 
+/// Narrow dependencies required by [`Remote`] (decoupled from fat `Context`).
+#[derive(Clone)]
+pub struct RemoteEnv {
+    pub service: Arc<Service>,
+    pub clock: SharedClock,
+}
+
+impl RemoteEnv {
+    pub fn new(service: Arc<Service>, clock: SharedClock) -> Self {
+        Self { service, clock }
+    }
+
+    pub fn now(&self) -> Millis {
+        self.clock.now_ms()
+    }
+}
+
 /// Manages the optional remote HTTP listener, one-time pairing codes, and paired device tokens.
 pub struct Remote {
-    ctx: Arc<Context>,
+    env: RemoteEnv,
     config_store: Arc<dyn RemoteConfigStore>,
     version: String,
     lifecycle: AsyncMutex<()>,
@@ -230,12 +248,12 @@ async fn stop_listener(listener: Option<Listener>) {
 }
 
 impl Remote {
-    pub async fn open(ctx: Arc<Context>, config_store: Arc<dyn RemoteConfigStore>, version: String) -> Result<Arc<Self>, ApiError> {
+    pub async fn open(env: RemoteEnv, config_store: Arc<dyn RemoteConfigStore>, version: String) -> Result<Arc<Self>, ApiError> {
         let persisted_enabled = config_store.get_remote_config().is_some_and(|cfg| cfg.enabled);
         let media_signing_key = generate_prefixed_token("vv_sig_").expose().as_bytes().to_vec();
         let last_seen_cache = v_core::cache::builder(LAST_SEEN_CACHE_CAP)
             .ttl(Duration::from_millis(LAST_SEEN_THROTTLE_MS as u64))
-            .clock(ctx.clock.clone())
+            .clock(env.clock.clone())
             .build();
         let initial_state = if persisted_enabled {
             RemoteState::EnabledOffline
@@ -243,7 +261,7 @@ impl Remote {
             RemoteState::Disabled
         };
         Ok(Arc::new(Self {
-            ctx,
+            env,
             config_store,
             version,
             lifecycle: AsyncMutex::new(()),
@@ -313,7 +331,7 @@ impl Remote {
 
     pub(super) async fn status_with_probe(&self, probe: NetworkProbe) -> Result<RemoteStatus, ApiError> {
         let cfg = self.config_store.get_remote_config();
-        let devices = self.ctx.service.remote.list_devices().await?;
+        let devices = self.env.service.remote.list_devices().await?;
         let (enabled, live_addr) = {
             let state = self.state.lock();
             (state.is_enabled(), state.listener().map(|l| (l.addr, l.url())))
@@ -372,7 +390,7 @@ impl Remote {
                     bind_addr: Some(target.ip().to_string()),
                     port: target.port(),
                     allow_lan,
-                    updated_at: self.ctx.now(),
+                    updated_at: self.env.now(),
                 })
                 .await?;
             return self.status_with_probe(probe).await;
@@ -404,7 +422,7 @@ impl Remote {
                             bind_addr: stored.as_ref().and_then(|c| c.bind_addr.clone()),
                             port: stored.as_ref().map(|c| c.port).unwrap_or_else(default_remote_port),
                             allow_lan: stored.as_ref().is_some_and(|c| c.allow_lan),
-                            updated_at: self.ctx.now(),
+                            updated_at: self.env.now(),
                         })
                         .await
                     {
@@ -422,7 +440,7 @@ impl Remote {
                 bind_addr: Some(actual.ip().to_string()),
                 port: actual.port(),
                 allow_lan,
-                updated_at: self.ctx.now(),
+                updated_at: self.env.now(),
             })
             .await?;
         let old = self.state.lock().replace_listener(next);
@@ -445,7 +463,7 @@ impl Remote {
                 bind_addr,
                 port,
                 allow_lan,
-                updated_at: self.ctx.now(),
+                updated_at: self.env.now(),
             })
             .await?;
         self.status().await
@@ -461,7 +479,7 @@ impl Remote {
         };
         let normalized_scope = normalize_scope(scope)?;
 
-        let issued = self.pairing.lock().issue(self.ctx.now(), normalized_scope);
+        let issued = self.pairing.lock().issue(self.env.now(), normalized_scope);
         let pair_url = build_pair_url(&url, &issued.code, normalized_scope.map(RemoteScope::as_str));
         Ok(RemotePairCode {
             code: issued.code,
@@ -479,7 +497,7 @@ impl Remote {
 
         let requested_scope = normalize_scope(req.scope.as_deref())?;
 
-        let now = self.ctx.now();
+        let now = self.env.now();
         let entry_scope = self.pairing.lock().redeem(now, &req.code).map_err(|err| match err {
             PairingError::RateLimited => ApiError::new(BizCode::Refused, t("server.remote.rateLimited", &[])),
             PairingError::InvalidCode => ApiError::new(BizCode::AuthRefused, t("server.remote.invalidCode", &[])),
@@ -514,7 +532,7 @@ impl Remote {
             expires_at: Some(now.saturating_add(DEVICE_TOKEN_TTL_MS)),
             revoked_at: None,
         };
-        self.ctx.service.remote.insert_device(&device, &token_hash).await.map_err(|err| {
+        self.env.service.remote.insert_device(&device, &token_hash).await.map_err(|err| {
             if err.is_unique_violation() {
                 ApiError::new(BizCode::Refused, err.to_string())
             } else {
@@ -532,7 +550,7 @@ impl Remote {
 
     pub async fn revoke_device(&self, req: RemoteDeviceRevokeRequest) -> Result<(), ApiError> {
         let id = req.id.trim();
-        if id.is_empty() || !self.ctx.service.remote.revoke_device(id, self.ctx.now()).await? {
+        if id.is_empty() || !self.env.service.remote.revoke_device(id, self.env.now()).await? {
             return Err(ApiError::new(BizCode::NotFound, t("server.remote.deviceNotFound", &[])));
         }
         self.last_seen_cache.forget(id);
@@ -549,11 +567,11 @@ impl Remote {
         if device_id.is_empty() {
             return Err(ApiError::new(BizCode::Unauthorized, t("server.remote.unauthorized", &[])));
         }
-        let now = self.ctx.now();
+        let now = self.env.now();
         let new_token = generate_device_token();
         let new_hash = hash_token(&new_token);
         let new_expires_at = now.saturating_add(DEVICE_TOKEN_TTL_MS);
-        let Some(device) = self.ctx.service.remote.rotate_device_token(device_id, &new_hash, new_expires_at, now).await? else {
+        let Some(device) = self.env.service.remote.rotate_device_token(device_id, &new_hash, new_expires_at, now).await? else {
             return Err(ApiError::new(BizCode::Unauthorized, t("server.remote.revoked", &[])));
         };
         Ok(RemoteDeviceRotateResult { device, token: new_token })
@@ -571,7 +589,7 @@ impl Remote {
             CallerPrincipal::RemoteDevice { device_id, .. } => device_id.as_str(),
             _ => "local",
         };
-        let expires_at = self.ctx.now().saturating_add(MEDIA_URL_TTL_MS);
+        let expires_at = self.env.now().saturating_add(MEDIA_URL_TTL_MS);
         let sig = hmac_sha256_hex(&self.media_signing_key, &format!("{did}\n{path}\n{expires_at}"));
         Ok(RemoteMediaSignResult {
             url: format!("{path}?did={did}&exp={expires_at}&sig={sig}"),
@@ -581,7 +599,7 @@ impl Remote {
 
     pub async fn whoami(&self, principal: &CallerPrincipal, caller: Caller) -> Result<RemoteWhoami, ApiError> {
         let device = match principal {
-            CallerPrincipal::RemoteDevice { device_id, .. } if !device_id.is_empty() => self.ctx.service.remote.find_device_by_id(device_id).await?,
+            CallerPrincipal::RemoteDevice { device_id, .. } if !device_id.is_empty() => self.env.service.remote.find_device_by_id(device_id).await?,
             CallerPrincipal::LocalOwner
             | CallerPrincipal::LocalAnonymous
             | CallerPrincipal::RemotePairing
@@ -647,15 +665,15 @@ impl Remote {
             return Err(ApiError::new(BizCode::Unauthorized, t("server.remote.unauthorized", &[])));
         }
         let hash = hash_token(token);
-        let device = self.ctx.service.remote.find_device_by_token_hash(&hash).await?;
-        let now = self.ctx.now();
+        let device = self.env.service.remote.find_device_by_token_hash(&hash).await?;
+        let now = self.env.now();
         let identity = self.verify_active_device(device, now, None, true)?;
 
         let mut should_touch = false;
         self.last_seen_cache.get_or_insert(identity.device_id.clone(), || {
             should_touch = true;
         });
-        if should_touch && let Err(err) = self.ctx.service.remote.touch_device_last_seen(&identity.device_id, now).await {
+        if should_touch && let Err(err) = self.env.service.remote.touch_device_last_seen(&identity.device_id, now).await {
             tracing::warn!(device_id = %identity.device_id, error = %err, "failed to persist remote device last_seen_at");
         }
 
@@ -667,7 +685,7 @@ impl Remote {
         if !is_signable_media_path(normalized) {
             return Err(ApiError::new(BizCode::Forbidden, "invalid signed media path"));
         }
-        let now = self.ctx.now();
+        let now = self.env.now();
         if now > expires_at || expires_at > now.saturating_add(MEDIA_URL_TTL_MS).saturating_add(MEDIA_URL_MAX_SKEW_MS) {
             return Err(ApiError::new(BizCode::Unauthorized, t("server.remote.unauthorized", &[])));
         }
@@ -685,7 +703,7 @@ impl Remote {
         if !self.state.lock().is_enabled() {
             return Err(ApiError::new(BizCode::Unauthorized, t("server.remote.disabled", &[])));
         }
-        let device = self.ctx.service.remote.find_device_by_id(device_id).await?;
+        let device = self.env.service.remote.find_device_by_id(device_id).await?;
         self.verify_active_device(device, now, Some(RemoteScope::Client), false)
     }
 }

@@ -36,7 +36,14 @@
     "phone": "手机",
     "shop": "小摊",
     "coins": "{n} 金币",
-    "daily": "今日 {done}/{total}"
+    "daily": "今日 {done}/{total}",
+    "weatherClear": "晴",
+    "weatherBlossom": "樱",
+    "weatherRain": "雨",
+    "timelapse": "流光",
+    "minimap": "小图",
+    "photoMode": "拍照",
+    "photoHint": "拍照模式 · 按 F 或 Esc 退出"
   },
   "shop": {
     "coins": "当前金币 {n}",

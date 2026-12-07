@@ -9,7 +9,12 @@ use crate::storage::Storage;
 
 async fn test_context(home: &std::path::Path) -> (Arc<Context>, Arc<Storage>) {
     let ctx = Context::test_in(home).await;
-    let storage = Storage::open(home, ctx.clone()).await.unwrap();
+    let storage = Storage::open(
+        home,
+        crate::storage::StorageEnv::new(ctx.service.clone(), ctx.clock.clone(), ctx.task.clone(), ctx.supervisor.clone()),
+    )
+    .await
+    .unwrap();
     (ctx, storage)
 }
 

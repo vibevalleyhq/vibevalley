@@ -11,6 +11,7 @@ pub mod clean;
 pub mod config;
 pub mod doctor;
 pub mod guard;
+mod guard_checks;
 pub mod index;
 pub(crate) mod obs_detectors;
 pub mod scan;

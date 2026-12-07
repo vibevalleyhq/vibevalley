@@ -1,16 +1,16 @@
-//! Consolidated `OUTBOX_SESSION_REPORTED` side-effect dispatcher.
+//! Consolidated durable outbox side-effect dispatchers (`OUTBOX_SESSION_REPORTED`,
+//! `OUTBOX_ISSUE_SETTLED`).
 //!
-//! Single registration point for all subscribers of [`OUTBOX_SESSION_REPORTED`]
-//! (`IssueChat`, `SessionChat`, `Agent` memory/fleet, `Game`, and `ConnectorWorkflow`),
-//! replacing duplicate per-workflow registrations that previously overwrote one another.
+//! Single registration point for cross-domain subscribers without coupling to fat [`crate::context::Context`].
 
 use std::sync::Weak;
 
 use crate::agent::Agent;
 use crate::agent::runtime::{OUTBOX_SESSION_REPORTED, OutboxSessionReported, Runtime};
-use crate::context::Context;
 use crate::game::Game;
+use crate::issue::Board;
 use crate::orchestration::{ConnectorWorkflow, IssueChat, SessionChat};
+use crate::outbox::{OUTBOX_ISSUE_SETTLED, Outbox, OutboxIssueSettled};
 
 /// Optional weak handles to every subscriber of [`OUTBOX_SESSION_REPORTED`].
 #[derive(Default)]
@@ -23,9 +23,9 @@ pub(crate) struct SessionReportedTargets {
     pub connector: Option<Weak<ConnectorWorkflow>>,
 }
 
-/// Registers the single durable [`OUTBOX_SESSION_REPORTED`] handler on `ctx.outbox`.
-pub(crate) fn register_session_reported_outbox(ctx: &Context, targets: SessionReportedTargets) {
-    ctx.outbox.register(OUTBOX_SESSION_REPORTED, move |delivery| {
+/// Registers the single durable [`OUTBOX_SESSION_REPORTED`] handler on `outbox`.
+pub(crate) fn register_session_reported_outbox(outbox: &Outbox, targets: SessionReportedTargets) {
+    outbox.register(OUTBOX_SESSION_REPORTED, move |delivery| {
         let ic = targets.issue_chat.clone();
         let sc = targets.session_chat.clone();
         let ag = targets.agent.clone();
@@ -57,6 +57,21 @@ pub(crate) fn register_session_reported_outbox(ctx: &Context, targets: SessionRe
                 conn.on_session_reported(&report).await;
             }
             Ok::<(), vibevalley_protocol::ApiError>(())
+        }
+    });
+}
+
+/// Registers the durable [`OUTBOX_ISSUE_SETTLED`] handler on `outbox` so queue wake-ups survive restarts.
+pub(crate) fn register_issue_settled_outbox(outbox: &Outbox, board: Weak<Board>) {
+    outbox.register(OUTBOX_ISSUE_SETTLED, move |delivery| {
+        let board = board.clone();
+        async move {
+            let settled: OutboxIssueSettled = delivery.decode().map_err(|e| format!("invalid {OUTBOX_ISSUE_SETTLED} payload: {e}"))?;
+            if let Some(board) = board.upgrade() {
+                tracing::debug!(issue_id = %settled.issue_id, status = ?settled.status, "outbox.issue_settled refreshing queue");
+                board.refresh_queue_unlocked().await;
+            }
+            Ok::<(), String>(())
         }
     });
 }

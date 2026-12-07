@@ -1,6 +1,6 @@
 // Generated from crates/protocol/src/contract (vp run protocol:ts). Do not edit.
 
-import type { AgentRole, IssueId, NoteId, Outcome, Retry, SessionId, Spent } from "../common/shapes.gen";
+import type { AgentRole, IssueId, Outcome, Retry, SessionId, Spent } from "../common/shapes.gen";
 import type { MachinePlatform, MachineStatus } from "../machine/shapes.gen";
 import type { Missing } from "../setting/shapes.gen";
 
@@ -49,9 +49,14 @@ export const PHASE_SPECS: Readonly<Record<PhaseKind, PhaseSpec>> = {
 export const SessionControllerValues = ["user", "issueBoard", "channel", "daemon"] as const;
 export type SessionController = (typeof SessionControllerValues)[number];
 
+export const SessionModeValues = ["interactive", "execute", "draft", "review", "collaborate", "daemon"] as const;
+export type SessionMode = (typeof SessionModeValues)[number];
+
+export type SessionSubject = { "kind": "issue", id: IssueId, } | { "kind": "channel", id: string, } | { "kind": "workspace", repo: string, } | { "kind": "orchestrator", agentId: string, };
+
 export type ExecutionPolicy = { "kind": "directCwd", repo?: string, permissionMode: SessionPermissionMode, } | { "kind": "sandboxDir" };
 
-export type ContextRef = { "kind": "channel", id: string, } | { "kind": "note", id: NoteId, };
+export type ContextRef = { "kind": "channel", id: string, };
 
 export type Doing = { action: SessionAction, label: string, };
 
@@ -114,7 +119,7 @@ export type SessionSubagents = { run: string, rootThreadId: string, disconnected
 
 export type FactSessionSubagentsChanged = { "type": "sessionSubagentsChanged", at: number, id: SessionId, subagents?: SessionSubagents, };
 
-export type Session = { id: SessionId, controller: SessionController, role?: AgentRole, name: string, profile?: string, runtime: string, brief: string, cwd?: string, policy: ExecutionPolicy, bindings: Array<ContextRef>, hiredAt: number, runs: number, lastRun?: LastRun, spent?: Spent, subagents?: SessionSubagents, toolConnections?: Array<ToolConnection>, telemetry?: SessionTelemetry,
+export type Session = { id: SessionId, controller: SessionController, role?: AgentRole, subject?: SessionSubject, mode?: SessionMode, name: string, profile?: string, runtime: string, brief: string, cwd?: string, policy: ExecutionPolicy, bindings: Array<ContextRef>, hiredAt: number, runs: number, lastRun?: LastRun, spent?: Spent, subagents?: SessionSubagents, toolConnections?: Array<ToolConnection>, telemetry?: SessionTelemetry,
 /**
  * The machine it works on; none for an agent hosted in the server's process.
  */
@@ -123,7 +128,7 @@ machine?: string, phase: Phase, };
 /**
  * reduce never sees these: the words are the frame's (projection/frame.ts).
  */
-export type SessionView = { id: SessionId, controller: SessionController, role?: AgentRole, name: string, profile?: string, runtime: string, brief: string, cwd?: string, policy: ExecutionPolicy, bindings: Array<ContextRef>, hiredAt: number, runs: number, lastRun?: LastRun, spent?: Spent, subagents?: SessionSubagents, toolConnections?: Array<ToolConnection>, telemetry?: SessionTelemetry, machine?: string, phase: PhaseView, phaseText: string,
+export type SessionView = { id: SessionId, controller: SessionController, role?: AgentRole, subject?: SessionSubject, mode?: SessionMode, name: string, profile?: string, runtime: string, brief: string, cwd?: string, policy: ExecutionPolicy, bindings: Array<ContextRef>, hiredAt: number, runs: number, lastRun?: LastRun, spent?: Spent, subagents?: SessionSubagents, toolConnections?: Array<ToolConnection>, telemetry?: SessionTelemetry, machine?: string, phase: PhaseView, phaseText: string,
 /**
  * The issue it executes, if any.
  */
@@ -490,8 +495,6 @@ export type SessionEventPage = { events: Array<SessionEvent>, hasMore: boolean, 
  * The server's projection of `events`: what the trajectory views draw (they never fold events themselves).
  */
 trajectory: SessionTrajectoryProjection, };
-
-export type SessionBindingInput = { id: string, binding: ContextRef, };
 
 export type SessionContextFile = { path: string, startLine?: number, endLine?: number, };
 

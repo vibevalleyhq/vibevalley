@@ -1,9 +1,7 @@
 import type { DocBlock, DocMutationOp, Suggestion } from "@vibevalley/protocol";
 
-import { parseJsonSafe } from "../../../../infra/base/json";
-import { same } from "../../../../infra/base/same";
 import { walkBlocks } from "../../../../infra/docBlocks";
-import { type BlockFocusTarget, deleteBlockById, findAndRemoveBlock, insertBlockAfter, replaceBlockById } from "./blockTree";
+import { type BlockFocusTarget, requireDocCore } from "./blockTree";
 import { extractBlockText } from "./slashCommands";
 
 export interface BlockSuggestionDiff {
@@ -19,13 +17,15 @@ function isDocBlockCandidate(v: unknown): v is DocBlock {
 }
 
 function parseDocBlocksFromSuggestionJson(raw: string): readonly DocBlock[] | undefined {
-  const res = parseJsonSafe(raw);
-  if (!res.ok) return undefined;
-  const parsed = res.value;
-  if (typeof parsed !== "object" || parsed === null || !("blocks" in parsed) || !Array.isArray(parsed.blocks)) {
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    if (typeof parsed !== "object" || parsed === null || !("blocks" in parsed) || !Array.isArray(parsed.blocks)) {
+      return undefined;
+    }
+    return parsed.blocks.filter(isDocBlockCandidate);
+  } catch {
     return undefined;
   }
-  return parsed.blocks.filter(isDocBlockCandidate);
 }
 
 export function extractBlockSuggestions(blocks: readonly DocBlock[], suggestions: readonly Suggestion[]): readonly BlockSuggestionDiff[] {
@@ -53,7 +53,7 @@ export function extractBlockSuggestions(blocks: readonly DocBlock[], suggestions
       if (parsedBlocks !== undefined) {
         const matched = parsedBlocks.find((pb) => {
           const orig = byId.get(pb.id);
-          return orig !== undefined && !same(orig, pb);
+          return orig !== undefined && JSON.stringify(orig) !== JSON.stringify(pb);
         });
         if (matched !== undefined) {
           const orig = byId.get(matched.id)!;
@@ -82,220 +82,12 @@ export function extractBlockSuggestions(blocks: readonly DocBlock[], suggestions
   return out;
 }
 
-interface IndexedBlockLoc {
-  readonly block: DocBlock;
-  readonly parentId: string | undefined;
-  readonly afterBlockId: string | undefined;
-}
-
-function indexBlocks(blocks: readonly DocBlock[]): { readonly map: Map<string, IndexedBlockLoc>; readonly order: string[] } {
-  const map = new Map<string, IndexedBlockLoc>();
-  const order: string[] = [];
-
-  const walk = (list: readonly DocBlock[], parentId: string | undefined) => {
-    let prevId: string | undefined;
-    for (const b of list) {
-      map.set(b.id, { block: b, parentId, afterBlockId: prevId });
-      order.push(b.id);
-      prevId = b.id;
-      if (b.children) {
-        walk(b.children, b.id);
-      }
-    }
-  };
-  walk(blocks, undefined);
-  return { map, order };
-}
-
-function primaryTextOfBlock(block: DocBlock): string | undefined {
-  switch (block.type) {
-    case "prose":
-    case "heading":
-    case "bulleted":
-    case "numbered":
-    case "todo":
-    case "quote":
-    case "callout":
-      return block.text;
-    case "toggle":
-      return block.title;
-    case "code":
-      return block.code;
-    case "math":
-      return block.expression;
-    case "diagram":
-      return block.source;
-    default:
-      return undefined;
-  }
-}
-
-function sameBlockOwnFields(a: DocBlock, b: DocBlock): boolean {
-  if (a === b) return true;
-  if (a.type !== b.type || a.id !== b.id) return false;
-  return same({ ...a, children: undefined }, { ...b, children: undefined });
-}
-
-function computeUnicodeTextDiff(blockId: string, prevText: string, nextText: string): Extract<DocMutationOp, { op: "textDiff" }> | undefined {
-  if (prevText === nextText) return undefined;
-  const prevChars = [...prevText];
-  const nextChars = [...nextText];
-  let prefix = 0;
-  while (prefix < prevChars.length && prefix < nextChars.length && prevChars[prefix] === nextChars[prefix]) {
-    prefix += 1;
-  }
-  let suffix = 0;
-  while (
-    suffix < prevChars.length - prefix &&
-    suffix < nextChars.length - prefix &&
-    prevChars[prevChars.length - 1 - suffix] === nextChars[nextChars.length - 1 - suffix]
-  ) {
-    suffix += 1;
-  }
-  const deleteCount = prevChars.length - prefix - suffix;
-  const insert = nextChars.slice(prefix, nextChars.length - suffix).join("");
-  return { op: "textDiff", blockId, offset: prefix, deleteCount, insert };
-}
-
-function withPrimaryText(block: DocBlock, text: string): DocBlock {
-  switch (block.type) {
-    case "prose":
-    case "heading":
-    case "bulleted":
-    case "numbered":
-    case "todo":
-    case "quote":
-    case "callout":
-      return { ...block, text };
-    case "toggle":
-      return { ...block, title: text };
-    case "code":
-      return { ...block, code: text };
-    case "math":
-      return { ...block, expression: text };
-    case "diagram":
-      return { ...block, source: text };
-    default:
-      return block;
-  }
-}
-
 export function computeDocMutationOps(prevBlocks: readonly DocBlock[], nextBlocks: readonly DocBlock[]): DocMutationOp[] {
-  const prevIdx = indexBlocks(prevBlocks);
-  const nextIdx = indexBlocks(nextBlocks);
-  const ops: DocMutationOp[] = [];
-
-  for (const prevId of prevIdx.order) {
-    if (!nextIdx.map.has(prevId)) {
-      const loc = prevIdx.map.get(prevId)!;
-      if (loc.parentId === undefined || nextIdx.map.has(loc.parentId)) {
-        ops.push({ op: "deleteBlock", blockId: prevId });
-      }
-    }
-  }
-
-  for (const nextId of nextIdx.order) {
-    const nextLoc = nextIdx.map.get(nextId)!;
-    const prevLoc = prevIdx.map.get(nextId);
-    if (!prevLoc) {
-      // Only emit InsertBlock if parent isn't also newly inserted (newly inserted parent carries its children).
-      if (nextLoc.parentId !== undefined && !prevIdx.map.has(nextLoc.parentId)) {
-        continue;
-      }
-      ops.push({
-        op: "insertBlock",
-        block: nextLoc.block,
-        ...(nextLoc.parentId !== undefined ? { parentId: nextLoc.parentId } : {}),
-        ...(nextLoc.afterBlockId !== undefined ? { afterBlockId: nextLoc.afterBlockId } : {}),
-      });
-      continue;
-    }
-
-    if (prevLoc.parentId !== nextLoc.parentId || prevLoc.afterBlockId !== nextLoc.afterBlockId) {
-      ops.push({
-        op: "moveBlock",
-        blockId: nextId,
-        ...(nextLoc.parentId !== undefined ? { parentId: nextLoc.parentId } : {}),
-        ...(nextLoc.afterBlockId !== undefined ? { afterBlockId: nextLoc.afterBlockId } : {}),
-      });
-    }
-
-    if (!sameBlockOwnFields(prevLoc.block, nextLoc.block)) {
-      const prevPrimary = primaryTextOfBlock(prevLoc.block);
-      const nextPrimary = primaryTextOfBlock(nextLoc.block);
-      if (
-        prevLoc.block.type === nextLoc.block.type &&
-        prevPrimary !== undefined &&
-        nextPrimary !== undefined &&
-        sameBlockOwnFields(withPrimaryText(prevLoc.block, ""), withPrimaryText(nextLoc.block, ""))
-      ) {
-        const diff = computeUnicodeTextDiff(nextId, prevPrimary, nextPrimary);
-        if (diff) ops.push(diff);
-      } else {
-        ops.push({ op: "updateBlock", block: nextLoc.block });
-      }
-    }
-  }
-
-  return ops;
+  return requireDocCore("docComputeMutationOps")([...prevBlocks], [...nextBlocks]);
 }
 
 function applyDocMutationOpsToBlocks(blocks: readonly DocBlock[], ops: readonly DocMutationOp[]): DocBlock[] {
-  let cur: DocBlock[] = [...blocks];
-  for (const op of ops) {
-    switch (op.op) {
-      case "insertBlock": {
-        const cleaned = findAndRemoveBlock(cur, op.block.id).blocks;
-        if (op.parentId !== undefined) {
-          cur = replaceBlockById(cleaned, op.parentId, (parent) => {
-            const children = [...(parent.children ?? [])];
-            if (op.afterBlockId !== undefined) {
-              const pos = children.findIndex((b) => b.id === op.afterBlockId);
-              children.splice(pos >= 0 ? pos + 1 : children.length, 0, op.block);
-            } else {
-              children.unshift(op.block);
-            }
-            return { ...parent, children };
-          });
-        } else {
-          cur = op.afterBlockId !== undefined ? insertBlockAfter(cleaned, op.afterBlockId, op.block) : [op.block, ...cleaned];
-        }
-        break;
-      }
-      case "updateBlock":
-        cur = replaceBlockById(cur, op.block.id, () => op.block);
-        break;
-      case "moveBlock": {
-        const removedRes = findAndRemoveBlock(cur, op.blockId);
-        if (!removedRes.removed) break;
-        const moved = removedRes.removed;
-        cur = applyDocMutationOpsToBlocks(removedRes.blocks, [
-          {
-            op: "insertBlock",
-            block: moved,
-            ...(op.parentId !== undefined ? { parentId: op.parentId } : {}),
-            ...(op.afterBlockId !== undefined ? { afterBlockId: op.afterBlockId } : {}),
-          },
-        ]);
-        break;
-      }
-      case "deleteBlock":
-        cur = deleteBlockById(cur, op.blockId);
-        break;
-      case "textDiff":
-        cur = replaceBlockById(cur, op.blockId, (b) => {
-          const curText = primaryTextOfBlock(b);
-          if (curText === undefined) return b;
-          const chars = [...curText];
-          const start = Math.max(0, Math.min(chars.length, op.offset));
-          const end = Math.max(start, Math.min(chars.length, start + op.deleteCount));
-          const updated = `${chars.slice(0, start).join("")}${op.insert}${chars.slice(end).join("")}`;
-          return withPrimaryText(b, updated);
-        });
-        break;
-    }
-  }
-  return cur;
+  return requireDocCore("docApplyMutationOps")([...blocks], [...ops]);
 }
 
 interface UndoEntry {
