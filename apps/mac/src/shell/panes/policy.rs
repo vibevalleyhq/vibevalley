@@ -11,9 +11,7 @@ pub(super) fn resolve_project_directory(cwd: PathBuf, known_roots: Vec<PathBuf>)
         return Err(ProjectOpenError::MissingFolder(cwd));
     };
     let repo = Repo::discover_blocking(&directory).ok().flatten();
-    let repo_root = repo
-        .as_ref()
-        .map(|r| r.root().canonicalize().unwrap_or_else(|_| r.root().to_path_buf()));
+    let repo_root = repo.as_ref().map(|r| r.root().canonicalize().unwrap_or_else(|_| r.root().to_path_buf()));
     let main_root = repo
         .as_ref()
         .and_then(|r| {
@@ -166,7 +164,13 @@ pub(crate) fn non_terminal_tab_busy_label(kind: &PaneKind, chat_status: Option<&
                 .unwrap_or_else(|| crate::platform::host::types::chat_runtime_label(runtime));
             Some(label.to_string())
         }
-        PaneKind::Terminal { .. } | PaneKind::File { .. } | PaneKind::Diff { .. } | PaneKind::Hosted { .. } | PaneKind::Diorama { .. } => None,
+        PaneKind::Terminal { .. }
+        | PaneKind::Trajectory
+        | PaneKind::Files
+        | PaneKind::File { .. }
+        | PaneKind::Diff { .. }
+        | PaneKind::Hosted { .. }
+        | PaneKind::Diorama { .. } => None,
     }
 }
 

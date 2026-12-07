@@ -579,9 +579,9 @@ export function ChatFeed(props: {
                   <View testID={`chat-step-${single().step.seq}`} class="gap-1.5">
                     <If when={variant(single().step, "type", "user/message")}>
                       {(step) => (
-                        <View class="group items-start gap-1">
+                        <View class="group items-end gap-1">
                           <View
-                            class="max-w-[86%] self-start gap-1 rounded-xl border border-line bg-side px-3 py-2"
+                            class="max-w-[86%] self-end gap-1 rounded-xl border border-line bg-side px-3 py-2"
                             style={props.steeredSeqs.has(step().seq) ? { borderColor: mix("water", 0.35), backgroundColor: mix("water", 0.08) } : undefined}
                           >
                             <If when={props.steeredSeqs.has(step().seq)}>
@@ -606,13 +606,7 @@ export function ChatFeed(props: {
                     </If>
 
                     <If when={single().step.type === "assistant/thinking"}>
-                      <ThinkingBlock
-                        step={single().step}
-                        durationMs={single().durationMs}
-                        running={single().trailing && props.effectivePhase === "working"}
-                        expandedKeys={props.expandedKeys}
-                        onToggleExpand={props.onToggleExpand}
-                      />
+                      <ThinkingBlock step={single().step} durationMs={single().durationMs} running={single().trailing && props.effectivePhase === "working"} />
                     </If>
 
                     <If when={variant(single().step, "type", "tool/call")}>

@@ -55,6 +55,55 @@ impl AssetPathCache {
     }
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum IslandClickTarget {
+    Route(String),
+    WorkspaceSession {
+        session_id: String,
+        cwd: PathBuf,
+        runtime: Option<String>,
+    },
+}
+
+fn percent_encode_path_segment(input: &str) -> String {
+    let mut out = String::with_capacity(input.len());
+    for byte in input.bytes() {
+        let safe = byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b'.' | b'~');
+        if safe {
+            out.push(byte as char);
+        } else {
+            use std::fmt::Write as _;
+            let _ = write!(out, "%{byte:02X}");
+        }
+    }
+    out
+}
+
+/// Resolves the canonical click target for a session shown in the Dynamic Island.
+pub fn click_target_for_session(session: &SessionView) -> IslandClickTarget {
+    if let Some(issue_id) = session.issue.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+        return IslandClickTarget::Route(format!("/issues/{issue_id}"));
+    }
+    let cwd = session.cwd.as_deref().map(str::trim).filter(|s| !s.is_empty());
+    let channel = session.channel.as_deref().map(str::trim).filter(|s| !s.is_empty());
+    if let Some(cwd) = cwd
+        && (session.free_user || (!session.orchestrator && channel.is_none()))
+    {
+        return IslandClickTarget::WorkspaceSession {
+            session_id: session.id.clone(),
+            cwd: PathBuf::from(cwd),
+            runtime: (!session.runtime.trim().is_empty()).then(|| session.runtime.clone()),
+        };
+    }
+    if let Some(channel_id) = channel {
+        return IslandClickTarget::Route(format!("/chat/{}", percent_encode_path_segment(channel_id)));
+    }
+    if session.orchestrator {
+        return IslandClickTarget::Route("/chat".into());
+    }
+    IslandClickTarget::Route(format!("/runs?session={}", session.id))
+}
+
 #[derive(Debug, Default)]
 pub struct IslandState {
     pub board: Option<Arc<BoardSlice>>,
@@ -62,7 +111,7 @@ pub struct IslandState {
     pub ops: Option<Arc<OpsSlice>>,
     pub agents: HashMap<String, Agent>,
     pub live_sessions: HashMap<String, LiveActivity>,
-    pub routes: HashMap<String, String>,
+    pub targets: HashMap<String, IslandClickTarget>,
     asset_cache: AssetPathCache,
 }
 
@@ -163,18 +212,33 @@ impl IslandState {
             sessions,
             agents,
             live_sessions,
-            routes,
+            targets,
             asset_cache,
             ..
         } = self;
         let sessions = sessions.as_ref().map_or(&[][..], |s| s.sessions.as_slice());
         let mut bound_sessions: HashSet<String> = HashSet::new();
-        routes.clear();
+
+        // Keep previously seen targets across refreshes so clicking a card that just finished never
+        // falls back to a broken `/issues/<session_id>` route; prune only if the cache grows large.
+        if targets.len() > 256 {
+            let live_ids: HashSet<&str> = sessions
+                .iter()
+                .map(|s| s.id.as_str())
+                .chain(board.iter().flat_map(|b| b.issues.iter().map(|i| i.id.as_str())))
+                .collect();
+            targets.retain(|id, _| live_ids.contains(id.as_str()));
+        }
+
+        // Record click targets for all sessions upfront so even non-working or just-finished sessions stay resolvable.
+        for session in sessions {
+            targets.insert(session.id.clone(), click_target_for_session(session));
+        }
 
         let mut entries: Vec<(bool, Row)> = Vec::new();
-        let mut push_if_kept = |row: Row, route: String, policy: Option<&HostIslandAgentPolicy>| {
+        let mut push_if_kept = |row: Row, target: IslandClickTarget, policy: Option<&HostIslandAgentPolicy>| {
+            targets.insert(row.issue.clone(), target);
             if should_keep_row(&row, policy, settings.trigger_mode) {
-                routes.insert(row.issue.clone(), route);
                 let pinned = policy.and_then(|p| p.visibility) == Some(HostIslandAgentVisibility::Pinned);
                 entries.push((pinned, row));
             }
@@ -200,7 +264,7 @@ impl IslandState {
                 let agent = agent_id.as_deref().and_then(|id| agents.get(id));
                 let policy = agent_id.as_deref().and_then(|id| settings.agent_policies.get(id));
                 let row = build_issue_row(issue, tone, session, live, agent_id, agent, policy, asset_cache, &ctx);
-                push_if_kept(row, format!("/issues/{}", issue.id), policy);
+                push_if_kept(row, IslandClickTarget::Route(format!("/issues/{}", issue.id)), policy);
             }
         }
 
@@ -214,7 +278,7 @@ impl IslandState {
             let agent = agent_id.as_deref().and_then(|id| agents.get(id));
             let policy = agent_id.as_deref().and_then(|id| settings.agent_policies.get(id));
             let row = build_session_row(session, working_phase.since, live, agent_id, agent, policy, asset_cache, &ctx);
-            push_if_kept(row, format!("/runs?session={}", session.id), policy);
+            push_if_kept(row, click_target_for_session(session), policy);
         }
 
         let working = entries.iter().filter(|(_, r)| r.tone == "working").count();
@@ -1004,5 +1068,53 @@ mod tests {
         assert_eq!(out.rows[0].issue, "work-1");
         assert_eq!(out.rows[0].agent_id.as_deref(), Some("fox-1"));
         assert!(out.rows[0].avatar_path.as_deref().unwrap_or("").ends_with("avatar-frontend.png"));
+    }
+
+    #[test]
+    fn island_click_targets_route_workspace_channel_issue_and_survive_completion() {
+        let mut ws_session = test_session("ws-1", "a-1", "antigravity", SessionAction::Thinking, "Thinking");
+        ws_session.free_user = true;
+        ws_session.cwd = Some("/tmp/repo-a".into());
+
+        let mut channel_session = test_session("orch-1", "a-2", "antigravity", SessionAction::Thinking, "Thinking");
+        channel_session.orchestrator = true;
+        channel_session.channel = Some("#general".into());
+
+        let mut state = IslandState::default();
+        state.apply_sessions(Arc::new(SessionsSlice {
+            seq: 1,
+            sessions: vec![ws_session.clone(), channel_session],
+            ..Default::default()
+        }));
+        let out = state.build_glance(&IslandSettings::default());
+        assert_eq!(out.rows.len(), 2);
+        assert_eq!(
+            state.targets.get("ws-1"),
+            Some(&IslandClickTarget::WorkspaceSession {
+                session_id: "ws-1".into(),
+                cwd: PathBuf::from("/tmp/repo-a"),
+                runtime: Some("antigravity".into()),
+            })
+        );
+        assert_eq!(state.targets.get("orch-1"), Some(&IslandClickTarget::Route("/chat/%23general".into())));
+
+        // Once ws-1 finishes and drops out of active glance rows, its click target MUST still resolve cleanly.
+        let mut finished = ws_session;
+        finished.phase = PhaseView::Done(vibevalley_protocol::PhaseDone {});
+        state.apply_sessions(Arc::new(SessionsSlice {
+            seq: 2,
+            sessions: vec![finished],
+            ..Default::default()
+        }));
+        let after = state.build_glance(&IslandSettings::default());
+        assert!(after.rows.is_empty());
+        assert_eq!(
+            state.targets.get("ws-1"),
+            Some(&IslandClickTarget::WorkspaceSession {
+                session_id: "ws-1".into(),
+                cwd: PathBuf::from("/tmp/repo-a"),
+                runtime: Some("antigravity".into()),
+            })
+        );
     }
 }

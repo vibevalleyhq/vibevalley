@@ -12,19 +12,18 @@ use super::policy::{TerminalFileAction, classify_terminal_file_action, resolve_p
 impl Shell {
     pub(super) fn next_terminal_directory(&self, cx: &gpui::App) -> Option<PathBuf> {
         let project = self.workspace.ws.active()?;
-        match project.layout.active_tab().map(|t| &t.kind) {
-            Some(PaneKind::Terminal { terminal_id, .. }) => {
-                if let Some(slot) = self.workspace.terminals.get(terminal_id) {
-                    let cwd = slot.view.read(cx).directory();
-                    if cwd.is_dir() {
-                        return Some(cwd);
-                    }
-                }
+        if let Some(PaneKind::Terminal { terminal_id, .. }) = project.layout.active_tab().map(|t| &t.kind)
+            && let Some(slot) = self.workspace.terminals.get(terminal_id)
+        {
+            let cwd = slot.view.read(cx).directory();
+            if cwd.is_dir() {
+                return Some(cwd);
             }
-            Some(PaneKind::Chat { cwd, .. }) if cwd.is_dir() => {
-                return Some(cwd.clone());
-            }
-            _ => {}
+        }
+        if let Some(cwd) = project.layout.active_session().and_then(|s| s.cwd())
+            && cwd.is_dir()
+        {
+            return Some(cwd.to_path_buf());
         }
         Some(project.root().to_path_buf())
     }
@@ -156,13 +155,7 @@ impl Shell {
                 return Ok(id);
             }
         }
-        let unused = project.layout.active_tab().and_then(|tab| {
-            let PaneKind::Terminal { terminal_id, link: None, .. } = &tab.kind else {
-                return None;
-            };
-            (project.saved_terminal(terminal_id).is_none() && !self.workspace.terminals.contains_key(terminal_id)).then(|| (terminal_id.clone(), tab.id))
-        });
-        let (id, tab) = unused.unwrap_or_else(|| project.new_terminal_tab());
+        let (id, tab) = project.new_terminal_tab();
         if let Some(vibevalley_workspace::Tab {
             kind: PaneKind::Terminal { link: origin, .. },
             ..

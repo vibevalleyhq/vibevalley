@@ -194,7 +194,8 @@ fn opened_issue(line: &str) -> Option<String> {
         open: String,
     }
     let open = serde_json::from_str::<Open>(line).ok()?.open;
-    (!open.is_empty() && open.len() <= 256 && open.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')).then_some(open)
+    (!open.is_empty() && open.len() <= 256 && !open.contains("..") && open.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | ':' | '.')))
+        .then_some(open)
 }
 
 #[cfg(test)]
@@ -242,7 +243,9 @@ mod tests {
     #[test]
     fn regression_island_clicks_are_issue_ids_not_routes() {
         assert_eq!(opened_issue(r#"{"open":"issue-123"}"#), Some("issue-123".into()));
+        assert_eq!(opened_issue(r#"{"open":"antigravity:sess_1.2"}"#), Some("antigravity:sess_1.2".into()));
         assert_eq!(opened_issue(r#"{"open":"../../settings"}"#), None);
+        assert_eq!(opened_issue(r#"{"open":"bad..id"}"#), None);
         assert_eq!(opened_issue(r#"{"open":""}"#), None);
         assert_eq!(opened_issue("broken"), None);
     }

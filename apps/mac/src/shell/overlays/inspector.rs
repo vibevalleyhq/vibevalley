@@ -4,14 +4,9 @@ use std::time::Duration;
 /// and QuickJS VM alive so reopening shows the last content at once before reclaiming memory.
 pub(in crate::shell) const SURFACE_KEEP_ALIVE: Duration = Duration::from_secs(5);
 
-/// Staggered keep-alive durations for workspace sidebar & inspector so the two VMs never
-/// drop (`Engine::drop` -> `thread.join()`) back-to-back on the exact same main-thread tick,
-/// while still reclaiming both VMs within ~5s after leaving `/workspace`.
+/// Keep-alive duration for workspace sidebar so reopening shows the last content at once
+/// while reclaiming the QuickJS VM within ~5s after leaving `/workspace`.
 pub(in crate::shell) const SIDEBAR_KEEP_ALIVE: Duration = Duration::from_secs(5);
-pub(in crate::shell) const INSPECTOR_KEEP_ALIVE: Duration = Duration::from_secs(4);
-
-/// How long a newly made inspector may show its placeholder before the view is shown without content.
-pub(in crate::shell) const INSPECTOR_REVEAL_TIMEOUT: Duration = Duration::from_millis(1500);
 
 /// Lifecycle action for a lazily-mounted hosted chrome surface on each render/sync pass.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

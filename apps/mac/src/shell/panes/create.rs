@@ -27,14 +27,16 @@ impl Shell {
         }
         let Some(pid) = self.workspace.ws.active_id() else { return };
         let Some(project) = self.workspace.ws.active() else { return };
-        let visible: Vec<(TabId, PaneKind)> = project
-            .layout
-            .groups()
-            .iter()
-            .filter_map(|g| g.active_tab().map(|t| (t.id, t.kind.clone())))
-            .collect();
+        let session_meta = project.layout.active_session().map(|s| {
+            (
+                s.session_id().to_string(),
+                s.cwd().map(Path::to_path_buf).unwrap_or_else(|| project.root().to_path_buf()),
+            )
+        });
+        let visible: Vec<(TabId, PaneKind)> = project.layout.visible_tabs().into_iter().map(|t| (t.id, t.kind.clone())).collect();
         let visible_keys: std::collections::HashSet<(ProjectId, TabId)> = visible.iter().map(|(tab, _)| (pid, *tab)).collect();
         let root = project.root().to_path_buf();
+        let (active_sid, active_cwd) = session_meta.unwrap_or_else(|| (String::new(), root.clone()));
         for (tab, kind) in visible {
             match kind {
                 PaneKind::Terminal { terminal_id, .. } => {
@@ -44,7 +46,7 @@ impl Shell {
                     let saved = self.workspace.ws.active_mut().and_then(|p| p.take_restorable(&terminal_id));
                     let spec = match saved {
                         Some(saved) => SpawnSpec {
-                            cwd: if saved.cwd.is_dir() { saved.cwd.clone() } else { root.clone() },
+                            cwd: if saved.cwd.is_dir() { saved.cwd.clone() } else { active_cwd.clone() },
                             project_root: Some(root.clone()),
                             program: None,
                             args: Vec::new(),
@@ -55,7 +57,7 @@ impl Shell {
                         },
                         None => SpawnSpec {
                             project_root: Some(root.clone()),
-                            ..SpawnSpec::shell(root.clone())
+                            ..SpawnSpec::shell(active_cwd.clone())
                         },
                     };
                     let slot = self.make_terminal(&terminal_id, spec, window, cx);
@@ -65,7 +67,7 @@ impl Shell {
                     if self.workspace.panes.contains_key(&(pid, tab)) {
                         continue;
                     }
-                    let pane = self.make_pane(pid, tab, &root, kind, window, cx);
+                    let pane = self.make_pane(pid, tab, &root, &active_sid, &active_cwd, kind, window, cx);
                     self.workspace.panes.insert((pid, tab), pane);
                 }
             }
@@ -106,7 +108,18 @@ impl Shell {
         }
     }
 
-    fn make_pane(&mut self, pid: ProjectId, tab: TabId, root: &Path, kind: PaneKind, window: &mut Window, cx: &mut Context<Self>) -> PaneSlot {
+    #[allow(clippy::too_many_arguments)]
+    fn make_pane(
+        &mut self,
+        pid: ProjectId,
+        tab: TabId,
+        root: &Path,
+        active_sid: &str,
+        active_cwd: &Path,
+        kind: PaneKind,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> PaneSlot {
         let dark = Ui::get(cx).colors.dark;
         match kind {
             PaneKind::Chat {
@@ -124,6 +137,29 @@ impl Shell {
                     params.insert("title".into(), json!(title));
                 }
                 let view = cx.new(|cx| HostedView::new(super::super::projects::CHAT_PANE_VIEW, params, dark, window, cx));
+                let sub = self.subscribe_hosted(&view, window, cx);
+                PaneSlot {
+                    entity: PaneEntity::Hosted(view),
+                    _sub: sub,
+                }
+            }
+            PaneKind::Trajectory => {
+                let mut params = serde_json::Map::new();
+                params.insert("tabId".into(), json!(tab));
+                params.insert("sessionId".into(), json!(active_sid));
+                params.insert("cwd".into(), json!(active_cwd));
+                let view = cx.new(|cx| HostedView::new(super::super::projects::TRAJECTORY_PANE_VIEW, params, dark, window, cx));
+                let sub = self.subscribe_hosted(&view, window, cx);
+                PaneSlot {
+                    entity: PaneEntity::Hosted(view),
+                    _sub: sub,
+                }
+            }
+            PaneKind::Files => {
+                let mut params = serde_json::Map::new();
+                params.insert("tabId".into(), json!(tab));
+                params.insert("cwd".into(), json!(active_cwd));
+                let view = cx.new(|cx| HostedView::new(super::super::projects::FILES_PANE_VIEW, params, dark, window, cx));
                 let sub = self.subscribe_hosted(&view, window, cx);
                 PaneSlot {
                     entity: PaneEntity::Hosted(view),

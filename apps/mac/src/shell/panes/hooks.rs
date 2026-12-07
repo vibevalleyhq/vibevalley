@@ -119,7 +119,7 @@ impl Shell {
         if let Some(slot) = self.workspace.terminals.get(&tid) {
             slot.view.update(cx, |view, cx| view.respawn_with_hooks(resolved, cx));
         }
-        self.workspace.terminal_hooks_menu_group = None;
+        self.workspace.terminal_hooks_menu_open = false;
         cx.notify();
     }
 

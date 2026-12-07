@@ -120,6 +120,8 @@ fn pane_kind_tag(kind: &PaneKind) -> &'static str {
     match kind {
         PaneKind::Terminal { .. } => "terminal",
         PaneKind::Chat { .. } => "chat",
+        PaneKind::Trajectory => "trajectory",
+        PaneKind::Files => "files",
         PaneKind::File { .. } => "file",
         PaneKind::Diff { .. } => "diff",
         PaneKind::Hosted { .. } => "hosted",
@@ -307,7 +309,7 @@ fn run_shell_command(shell: &mut Shell, cmd: &str, window: &mut Window, cx: &mut
         "query" => shell.on_action(Action::PaletteQuery { query: arg.into() }, window, cx),
         "toggle_theme" => shell.toggle_theme(cx),
         "toggle_sidebar" => shell.toggle_sidebar(cx),
-        "toggle_inspector" => shell.toggle_inspector(cx),
+        "toggle_inspector" => shell.toggle_inspector(window, cx),
         "save" => shell.save_now(cx),
         "send" => {
             let _ = exec_send_terminal_input(

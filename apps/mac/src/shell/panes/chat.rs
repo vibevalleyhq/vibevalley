@@ -12,9 +12,8 @@ impl Shell {
         self.open_chat_tab(runtime, String::new(), window, cx);
     }
 
-    /// A chat tab in the active project, on `session_id` when it names one (an empty one starts with the first send).
+    /// A chat session in the active project, on `session_id` when it names one (an empty one starts with the first send).
     pub(crate) fn open_chat_tab(&mut self, runtime: Option<String>, session_id: String, window: &mut Window, cx: &mut Context<Self>) {
-        self.workspace.chat_menu_group = None;
         self.show_workspace(cx);
         self.with_workspace_project(window, cx, move |s, id, window, cx| {
             let Ok(id) = id else { return };
@@ -24,29 +23,21 @@ impl Shell {
             let Some(cwd) = cwd else { return };
             let Some(project) = s.workspace.ws.project_mut(id) else { return };
             let runtime = runtime.as_deref().map(str::trim).filter(|r| !r.is_empty()).unwrap_or("antigravity").to_string();
-            project.layout.add_tab(
-                None,
-                PaneKind::Chat {
-                    session_id,
-                    runtime,
-                    cwd,
-                    title: None,
-                },
-            );
+            project.layout.open_chat_session(session_id, runtime, cwd, None);
             s.layout_changed(window, cx);
         });
     }
 
-    fn focus_existing_chat_session(&mut self, sid: &str, window: &mut Window, cx: &mut Context<Self>) -> bool {
+    pub(in crate::shell) fn focus_existing_chat_session(&mut self, sid: &str, window: &mut Window, cx: &mut Context<Self>) -> bool {
         if sid.is_empty() {
             return false;
         }
-        let existing = self.workspace.ws.projects().iter().find_map(|p| {
-            p.layout.tabs().find_map(|tab| match &tab.kind {
-                PaneKind::Chat { session_id, .. } if session_id == sid => Some((p.id(), tab.id)),
-                _ => None,
-            })
-        });
+        let existing = self
+            .workspace
+            .ws
+            .projects()
+            .iter()
+            .find_map(|p| p.layout.find_chat_by_session_id(sid).map(|tab_id| (p.id(), tab_id)));
         let Some((proj_id, tab_id)) = existing else {
             return false;
         };
@@ -59,6 +50,38 @@ impl Shell {
         true
     }
 
+    /// Routes a click from the Dynamic Island to its exact workspace session, channel, issue, or run detail.
+    pub(in crate::shell) fn open_island_target(
+        &mut self,
+        id: &str,
+        target: Option<crate::platform::island::IslandClickTarget>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        use crate::platform::island::{IslandClickTarget, click_target_for_session};
+
+        let resolved = target.or_else(|| {
+            self.workspace
+                .latest_sessions
+                .as_ref()
+                .and_then(|slice| slice.sessions.iter().find(|s| s.id == id))
+                .map(click_target_for_session)
+        });
+        match resolved {
+            Some(IslandClickTarget::WorkspaceSession { session_id, cwd, runtime }) => {
+                self.open_chat_at(cwd, runtime, Some(session_id), window, cx);
+            }
+            Some(IslandClickTarget::Route(route)) => {
+                self.navigate_workbench(&route, cx);
+            }
+            None => {
+                if !self.focus_existing_chat_session(id, window, cx) {
+                    self.navigate_workbench(&format!("/issues/{id}"), cx);
+                }
+            }
+        }
+    }
+
     pub(in crate::shell) fn open_chat_at(
         &mut self,
         cwd: PathBuf,
@@ -67,7 +90,6 @@ impl Shell {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        self.workspace.chat_menu_group = None;
         let requested_session = session_id.unwrap_or_default().trim().to_string();
         if self.focus_existing_chat_session(&requested_session, window, cx) {
             return;
@@ -94,15 +116,7 @@ impl Shell {
                             s.show_workspace(cx);
                             let Some(project) = s.workspace.ws.project_mut(id) else { return };
                             let runtime = runtime.as_deref().map(str::trim).filter(|r| !r.is_empty()).unwrap_or("antigravity").to_string();
-                            project.layout.add_tab(
-                                None,
-                                PaneKind::Chat {
-                                    session_id: requested_session,
-                                    runtime,
-                                    cwd: directory,
-                                    title: None,
-                                },
-                            );
+                            project.layout.open_chat_session(requested_session, runtime, directory, None);
                             s.layout_changed(window, cx);
                         });
                     }
@@ -159,6 +173,17 @@ impl Shell {
                 self.workspace.chat_statuses.remove(&(pid, tab_id));
             }
             if sid_changed {
+                // Remount any open Trajectory companion tab for this session so it binds the new `session_id`.
+                let traj_tabs: Vec<TabId> = self
+                    .workspace
+                    .ws
+                    .project(pid)
+                    .and_then(|p| p.layout.owner_session_of(tab_id))
+                    .map(|s| s.companions.iter().filter(|t| matches!(t.kind, PaneKind::Trajectory)).map(|t| t.id).collect())
+                    .unwrap_or_default();
+                for traj_tab in traj_tabs {
+                    self.workspace.panes.remove(&(pid, traj_tab));
+                }
                 self.reconcile_chat_statuses_quiet(cx);
             }
             if layout_dirty {

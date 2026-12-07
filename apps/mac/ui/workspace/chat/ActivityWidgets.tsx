@@ -8,12 +8,13 @@ import { CodeBlock } from "../../design/code/CodeBlock";
 import { Icon } from "../../design/Icon";
 import { actionIcon, type IconName } from "../../design/icons";
 import { ContextMenu } from "../../design/Menu";
+import { Bubble } from "../../design/Tip";
 import { api, background } from "../../infra/api";
 import { variant } from "../../infra/base/dom";
 import { act } from "../../infra/bridge";
 import { coreBridge } from "../../infra/rich";
 import { useVdpNode } from "../../infra/vdpProbe";
-import { thinkingPreview, type ActivitySummary, type ChatFeedItem, type SessionEvent } from "../chatSession";
+import type { ActivitySummary, ChatFeedItem, SessionEvent } from "../chatSession";
 import { menuItemClass, menuPopupClass, menuSeparatorClass, ShellIconButton } from "../chrome";
 import { AttachmentThumbs } from "./AttachmentThumbs";
 import { shouldRenderPreviewFailureOutput } from "./chatHelpers";
@@ -96,41 +97,12 @@ function normalizeThinkingText(raw: string): string {
     .trim();
 }
 
-export function ThinkingBlock(props: {
-  step: SessionEvent;
-  durationMs?: number | undefined;
-  running?: boolean | undefined;
-  embedded?: boolean | undefined;
-  expandedKeys?: ReadonlyMap<string, boolean> | undefined;
-  onToggleExpand?: ((key: string, next: boolean) => void) | undefined;
-}) {
-  const [toggled, setToggled] = useExpandState(
-    () => `thinking:${props.step.seq}`,
-    () => props.expandedKeys,
-    () => props.onToggleExpand,
-  );
-  // Auto-open while actively streaming thought text; auto-collapse to a 1-line preview once finished unless user toggled.
-  const autoOpen = computed(() => props.running === true);
-  const open = computed(() => toggled() ?? autoOpen());
-  const preview = computed(() => thinkingPreview(props.step.text));
+export function ThinkingBlock(props: { step: SessionEvent; durationMs?: number | undefined; running?: boolean | undefined; embedded?: boolean | undefined }) {
   const bodyText = computed(() => normalizeThinkingText(props.step.text));
   const embedded = () => props.embedded === true;
   return (
-    <View testID="chat-thinking" class={embedded() ? "bg-transparent" : "overflow-hidden rounded-lg border border-line bg-side/40"}>
-      <View
-        role="button"
-        testID={`chat-thinking-toggle-${props.step.seq}`}
-        accessibilityState={{ expanded: open() }}
-        onPress={() => setToggled(!open())}
-        class={
-          embedded()
-            ? "min-h-6 flex-row items-center gap-1.5 rounded-sm py-0.5 pr-2 pl-2 hover:bg-hover focus-visible:outline-2 focus-visible:outline-focus"
-            : "min-h-7.5 flex-row items-center gap-1.5 px-2.5 py-1 hover:bg-hover focus-visible:outline-2 focus-visible:outline-focus"
-        }
-      >
-        <If when={!embedded()}>
-          <DisclosureChevron open={open()} />
-        </If>
+    <View testID="chat-thinking" class={embedded() ? "gap-0.5 py-0.5 pr-1 pl-2" : "gap-1 border-l-2 border-line/70 py-0.5 pl-2.5"}>
+      <View class="min-h-5 flex-row items-center gap-1.5">
         <View class="size-3.5 shrink-0 items-center justify-center">
           <If when={props.running === true} else={<Icon name="idea" size={12} tone="muted" />}>
             <WorkingSpinner size={11} />
@@ -139,21 +111,16 @@ export function ThinkingBlock(props: {
         <If when={props.running === true} else={<Text class="shrink-0 text-xs font-medium text-muted">{t("web.shell.chat.thinking")}</Text>}>
           <ShimmerText text={t("web.shell.chat.thinking")} active class="truncate text-xs font-medium text-water" />
         </If>
-        <If when={!open() && preview().length > 0}>
-          <Text class="min-w-0 flex-1 truncate pl-0.5 text-xs text-faint">{preview()}</Text>
-        </If>
-        <If when={props.running !== true && (open() || preview().length === 0)}>
-          <View class="flex-1" />
-        </If>
+        <View class="flex-1" />
         <If when={props.running === true} else={<DurationPill durationMs={props.durationMs} />}>
           <LiveDurationPill startedAt={props.step.time} />
         </If>
-      </View>
-      <If when={open() && bodyText().length > 0}>
-        <View class={embedded() ? "flex-row items-start gap-1 pr-1 pb-1 pl-7" : "flex-row items-start gap-1.5 border-t border-line bg-page px-3 py-2"}>
-          <Text class="min-w-0 flex-1 text-xs leading-4 text-muted select-text">{bodyText()}</Text>
+        <If when={bodyText().length > 0}>
           <CopyTextButton text={bodyText()} />
-        </View>
+        </If>
+      </View>
+      <If when={bodyText().length > 0}>
+        <Text class={embedded() ? "pl-5 text-xs leading-4 text-muted select-text" : "text-xs leading-4.5 text-muted select-text"}>{bodyText()}</Text>
       </If>
     </View>
   );
@@ -256,15 +223,15 @@ export function ToolCallCard(props: {
         : failed()
           ? t("web.shell.chat.toolFailed")
           : t("web.shell.chat.toolOk");
-  // Inside an activity group the input is plain text and the output is the step's one code box, framed only when it failed.
+  // Inside an activity group the input is plain text and the output is the step's one code box, kept calm even on routine failures.
   const inputBoxClass = () => (embedded() ? "max-h-24" : "max-h-36 rounded-md border border-line bg-code-bg px-2.5 py-2");
   const outputBoxClass = () => {
-    if (embedded()) return `max-h-48 rounded-md px-2 py-1.5 ${failed() ? "border border-berry bg-bad-soft" : "bg-code-bg"}`;
-    return `max-h-48 rounded-md border px-2.5 py-2 ${failed() ? "border-berry bg-bad-soft" : "border-line bg-side"}`;
+    if (embedded()) return `max-h-48 rounded-md px-2.5 py-1.5 ${failed() ? "border border-line/80 bg-side/70" : "bg-code-bg"}`;
+    return `max-h-48 rounded-md border px-2.5 py-1.5 ${failed() ? "border-line bg-side/70" : "border-line bg-side"}`;
   };
   const iconTone = () => {
     if (denied()) return "warn-ink";
-    if (failed()) return "berry";
+    if (failed()) return "muted";
     if (running()) return "water";
     const checklist = todo();
     if (checklist !== undefined && checklist.doneCount === checklist.totalCount) return "ok-ink";
@@ -297,9 +264,9 @@ export function ToolCallCard(props: {
             />
           </View>
           <If when={!iconSays()}>
-            <Text class={`shrink-0 text-xs font-medium ${failed() && plan() === undefined ? "text-berry" : "text-ink"}`}>{label()}</Text>
+            <Text class={`shrink-0 text-xs font-medium ${failed() ? "text-muted" : "text-ink"}`}>{label()}</Text>
           </If>
-          <Text class={`min-w-0 flex-1 truncate font-mono text-xs ${failed() ? "text-berry" : "text-muted"}`}>{details().headline}</Text>
+          <Text class={`min-w-0 flex-1 truncate font-mono text-xs ${failed() ? "text-faint" : "text-muted"}`}>{details().headline}</Text>
           <View class="shrink-0 flex-row items-center gap-1.5">
             <If when={edit()}>{(e) => <LineCounts added={e().added} removed={e().removed} />}</If>
             <If when={command()?.shell}>
@@ -318,11 +285,16 @@ export function ToolCallCard(props: {
             <If when={running()}>
               <WorkingSpinner size={11} />
             </If>
-            <If when={!running() && (denied() || failed())}>
-              <Icon name={denied() ? "lock" : "cross"} size={12} tone={denied() ? "warn-ink" : "berry"} />
+            <If when={!running() && denied()}>
+              <Icon name="lock" size={12} tone="warn-ink" />
             </If>
-            <If when={running() || denied() || failed()}>
-              <Text class={`text-2xs ${denied() ? "text-warn-ink" : failed() ? "text-berry" : "text-water"}`}>{statusText()}</Text>
+            <If when={!running() && failed()}>
+              <View class="size-3.5 items-center justify-center" tooltip={<Bubble text={statusText()} />}>
+                <Icon name="warn" size={11} tone="faint" />
+              </View>
+            </If>
+            <If when={running() || denied()}>
+              <Text class={`text-2xs ${denied() ? "text-warn-ink" : "text-water"}`}>{statusText()}</Text>
             </If>
           </View>
         </View>
@@ -444,16 +416,27 @@ export function ToolCallCard(props: {
                                             <If
                                               when={highlighted()}
                                               else={
-                                                <View class={`flex-row items-start gap-1.5 ${outputBoxClass()}`}>
-                                                  <Scroll class="min-w-0 flex-1">
-                                                    <Text class={`font-mono text-xs leading-4 select-text ${failed() ? "text-berry" : "text-ink"}`}>
-                                                      {out().trimEnd()}
+                                                <If
+                                                  when={details().outputLines <= 1}
+                                                  else={
+                                                    <View class={`flex-row items-start gap-1.5 ${outputBoxClass()}`}>
+                                                      <Scroll class="min-w-0 flex-1">
+                                                        <Text class={`font-mono text-xs leading-4 select-text ${failed() ? "text-muted" : "text-ink"}`}>
+                                                          {out().trimEnd()}
+                                                        </Text>
+                                                      </Scroll>
+                                                    </View>
+                                                  }
+                                                >
+                                                  <View class={`min-h-8 flex-row items-center gap-2 ${outputBoxClass()}`}>
+                                                    <Text
+                                                      class={`min-w-0 flex-1 font-mono text-xs leading-4 select-text ${failed() ? "text-muted" : "text-ink"}`}
+                                                    >
+                                                      {out().trim()}
                                                     </Text>
-                                                  </Scroll>
-                                                  <If when={details().outputLines <= 1}>
                                                     <CopyTextButton text={out()} />
-                                                  </If>
-                                                </View>
+                                                  </View>
+                                                </If>
                                               }
                                             >
                                               {(hi) => (
@@ -473,7 +456,7 @@ export function ToolCallCard(props: {
                                     <If when={props.step.output}>
                                       {(out) => (
                                         <Scroll class={outputBoxClass()}>
-                                          <Text class={`font-mono text-xs select-text ${failed() ? "text-berry" : "text-ink"}`}>{out()}</Text>
+                                          <Text class={`font-mono text-xs select-text ${failed() ? "text-muted" : "text-ink"}`}>{out()}</Text>
                                         </Scroll>
                                       )}
                                     </If>
@@ -620,22 +603,18 @@ export function ActivityGroup(props: {
             when={running()}
             else={
               <If when={failed()} else={<Icon name="check" size={12} tone="ok-ink" />}>
-                <Icon name="cross" size={12} tone="berry" />
+                <Icon name="warn" size={12} tone="muted" />
               </If>
             }
           >
             <WorkingSpinner size={12} />
           </If>
         </View>
-        <ShimmerText
-          text={label()}
-          active={running()}
-          class={`truncate text-xs font-medium ${failed() ? "text-berry" : running() ? "text-water" : "text-muted"}`}
-        />
+        <ShimmerText text={label()} active={running()} class={`truncate text-xs font-medium ${running() ? "text-water" : "text-muted"}`} />
         <View class="shrink-0 flex-row items-center gap-1.5">
           <If when={failed()}>
-            <View class="rounded-sm bg-bad-soft px-1.5 py-px">
-              <Text class="text-2xs font-medium text-berry">{t("web.shell.chat.activityFailed", { n: props.item.summary.failedCount })}</Text>
+            <View class="rounded-sm bg-hover px-1.5 py-px">
+              <Text class="text-2xs font-medium text-muted">{t("web.shell.chat.activityFailed", { n: props.item.summary.failedCount })}</Text>
             </View>
           </If>
           <If when={running()}>
@@ -655,15 +634,9 @@ export function ActivityGroup(props: {
           style={{ paddingLeft: 11 }}
         >
           <View class="size-3.5 shrink-0 items-center justify-center">
-            <Icon
-              name="terminal"
-              size={12}
-              tone={props.item.summary.latestCommand?.failed === true ? "berry" : props.item.summary.latestCommand?.running === true ? "water" : "muted"}
-            />
+            <Icon name="terminal" size={12} tone={props.item.summary.latestCommand?.running === true ? "water" : "muted"} />
           </View>
-          <Text class={`min-w-0 flex-1 truncate font-mono text-xs ${props.item.summary.latestCommand?.failed === true ? "text-berry" : "text-muted"}`}>
-            {`$ ${props.item.summary.latestCommand?.command ?? ""}`}
-          </Text>
+          <Text class="min-w-0 flex-1 truncate font-mono text-xs text-muted">{`$ ${props.item.summary.latestCommand?.command ?? ""}`}</Text>
           <If when={props.item.summary.latestCommand?.running !== true && (latestCommandExitCode() ?? 0) !== 0}>
             <ExitChip code={latestCommandExitCode() ?? 0} />
           </If>
@@ -671,7 +644,7 @@ export function ActivityGroup(props: {
             <WorkingSpinner size={10} />
           </If>
           <If when={props.item.summary.latestCommand?.running !== true && props.item.summary.latestCommand?.failed === true}>
-            <Icon name="cross" size={11} tone="berry" />
+            <Icon name="warn" size={11} tone="faint" />
           </If>
         </View>
       </If>
@@ -759,14 +732,7 @@ export function ActivityGroup(props: {
             {(entry, index) => (
               <View testID={`chat-step-${entry().step.seq}`}>
                 <If when={entry().step.type === "assistant/thinking"}>
-                  <ThinkingBlock
-                    step={entry().step}
-                    durationMs={entry().durationMs}
-                    running={running() && index() === props.item.steps.length - 1}
-                    embedded
-                    expandedKeys={props.expandedKeys}
-                    onToggleExpand={props.onToggleExpand}
-                  />
+                  <ThinkingBlock step={entry().step} durationMs={entry().durationMs} running={running() && index() === props.item.steps.length - 1} embedded />
                 </If>
                 <If when={variant(entry().step, "type", "tool/call")}>
                   {(toolStep) => (
@@ -873,8 +839,6 @@ export function SubagentGroup(props: {
                         durationMs={entry().durationMs}
                         running={running() && index() === props.item.steps.length - 1}
                         embedded
-                        expandedKeys={props.expandedKeys}
-                        onToggleExpand={props.onToggleExpand}
                       />
                     </If>
                     <If when={variant(entry().step, "type", "tool/call")}>

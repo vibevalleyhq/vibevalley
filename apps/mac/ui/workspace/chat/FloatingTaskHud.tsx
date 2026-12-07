@@ -338,13 +338,15 @@ export function FloatingTaskHud(props: FloatingTaskHudProps) {
                               </View>
                             </If>
                             <If when={issue().openQuestions > 0}>
-                              <View class="rounded-xs bg-warn-soft px-1 py-px">
-                                <Text class="text-2xs font-medium text-warn-ink tabular-nums">{`? ${issue().openQuestions}`}</Text>
+                              <View class="flex-row items-center gap-0.5 rounded-xs bg-warn-soft px-1 py-px">
+                                <Icon name="info" size={10} tone="warn-ink" />
+                                <Text class="text-2xs font-medium text-warn-ink tabular-nums">{String(issue().openQuestions)}</Text>
                               </View>
                             </If>
                             <If when={issue().openFindings > 0}>
-                              <View class="rounded-xs bg-bad-soft px-1 py-px">
-                                <Text class="text-2xs font-medium text-berry tabular-nums">{`! ${issue().openFindings}`}</Text>
+                              <View class="flex-row items-center gap-0.5 rounded-xs bg-bad-soft px-1 py-px">
+                                <Icon name="warn" size={10} tone="berry" />
+                                <Text class="text-2xs font-medium text-berry tabular-nums">{String(issue().openFindings)}</Text>
                               </View>
                             </If>
                           </View>

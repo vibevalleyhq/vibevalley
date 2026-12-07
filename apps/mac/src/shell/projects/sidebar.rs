@@ -43,11 +43,21 @@ impl Shell {
             self.publish_host_debug(cx);
         }
         let sidebar_ready = self.shown_sidebar().is_some_and(|view| view.read(cx).is_ready());
-        let inspector_ready = self.shown_inspector().is_some_and(|slot| slot.view.read(cx).is_ready());
         let workbench_ready = self.workspace.workbench_ready;
-        if !sidebar_ready && !inspector_ready && !workbench_ready {
+        let has_files_pane = self
+            .workspace
+            .panes
+            .values()
+            .any(|slot| matches!(&slot.entity, PaneEntity::Hosted(v) if v.read(cx).view_name() == FILES_PANE_VIEW));
+        if !sidebar_ready && !workbench_ready && !has_files_pane {
             return;
         }
+        let companion_open = self
+            .workspace
+            .ws
+            .active()
+            .and_then(|p| p.layout.active_session())
+            .is_some_and(|s| s.is_companion_visible());
         let rail = ((sidebar_ready || workbench_ready) && topics.rail).then(|| {
             let rail_items: Vec<RailProject> = self
                 .workspace
@@ -73,6 +83,7 @@ impl Shell {
                                 .collect::<Vec<_>>()
                         })
                         .unwrap_or_default();
+                    let active_chat_id = p.layout.active_session().map(|s| s.chat.id);
                     let active_tab = p.layout.active_tab().map(|t| t.id);
                     let names = super::super::numbered_titles(self, p.layout.tabs(), cx);
                     let tabs: Vec<vibevalley_protocol::HostRailTab> = p
@@ -129,6 +140,8 @@ impl Shell {
                                         att,
                                     )
                                 }
+                                PaneKind::Trajectory => ("trajectory", false, vibevalley_protocol::HostRailRunningState::Idle, None, None, false),
+                                PaneKind::Files => ("files", false, vibevalley_protocol::HostRailRunningState::Idle, None, None, false),
                                 PaneKind::File { .. } => ("file", false, vibevalley_protocol::HostRailRunningState::Idle, None, None, false),
                                 PaneKind::Diff { .. } => ("diff", false, vibevalley_protocol::HostRailRunningState::Idle, None, None, false),
                                 PaneKind::Hosted { .. } => ("hosted", false, vibevalley_protocol::HostRailRunningState::Idle, None, None, false),
@@ -138,10 +151,15 @@ impl Shell {
                                 PaneKind::Chat { session_id, .. } if !session_id.is_empty() => Some(session_id.clone()),
                                 _ => None,
                             };
+                            let is_active = if matches!(&t.kind, PaneKind::Chat { .. }) {
+                                active_chat_id == Some(t.id)
+                            } else {
+                                active_tab == Some(t.id)
+                            };
                             vibevalley_protocol::HostRailTab {
                                 id: t.id,
                                 title,
-                                active: active_tab == Some(t.id),
+                                active: is_active,
                                 kind: kind.to_string(),
                                 running: Some(running),
                                 running_state: Some(running_state),
@@ -166,22 +184,21 @@ impl Shell {
                     }
                 })
                 .collect();
-            EncodedFrame::encode::<host_frames::Rail>(&frames::rail(&rail_items, self.chrome.panel, Some(self.chrome.inspector_open)))
+            EncodedFrame::encode::<host_frames::Rail>(&frames::rail(&rail_items, self.chrome.panel, Some(companion_open)))
         });
         let code_ready = workbench_ready && self.chrome.is_code();
-        let inspector_rail = (inspector_ready && topics.rail).then(|| frames::rail(&[], self.chrome.panel, Some(self.chrome.inspector_open)));
         let active_id = self.workspace.ws.active_id();
-        let active_pv = (inspector_ready || code_ready)
+        let active_pv = (has_files_pane || code_ready)
             .then(|| active_id.and_then(|id| self.workspace.projects.get(&id)))
             .flatten();
-        let files = ((inspector_ready || code_ready) && topics.files).then(|| {
+        let files = ((has_files_pane || code_ready) && topics.files).then(|| {
             let frame = match active_pv {
                 Some(pv) => frames::file_tree(&pv.tree, &pv.tones),
                 None => frames::empty_file_tree(!self.workspace.loaded),
             };
             EncodedFrame::encode::<host_frames::Files>(&frame)
         });
-        let git = ((inspector_ready || code_ready) && topics.git).then(|| {
+        let git = ((has_files_pane || code_ready) && topics.git).then(|| {
             let frame = match active_pv {
                 Some(pv) => git_frame(pv, self.workspace.latest_sessions.as_deref(), self.workspace.latest_board.as_deref()),
                 None => frames::empty_git_panel(!self.workspace.loaded),
@@ -202,22 +219,6 @@ impl Shell {
         }
         if code_ready && (files.is_some() || git.is_some()) {
             self.chrome.workbench.update(cx, |v, cx| {
-                if let Some(f) = &files {
-                    v.push_encoded(f, cx);
-                }
-                if let Some(g) = &git {
-                    v.push_encoded(g, cx);
-                }
-            });
-        }
-        if inspector_ready
-            && (inspector_rail.is_some() || files.is_some() || git.is_some())
-            && let Some(slot) = &self.chrome.inspector
-        {
-            slot.view.update(cx, |v, cx| {
-                if let Some(r) = inspector_rail {
-                    v.push::<host_frames::Rail>(&r, cx);
-                }
                 if let Some(f) = &files {
                     v.push_encoded(f, cx);
                 }
@@ -263,7 +264,8 @@ impl Shell {
         let mut files_by_project: std::collections::HashMap<vibevalley_workspace::ProjectId, EncodedFrame> = std::collections::HashMap::new();
         for ((pid, _), slot) in &self.workspace.panes {
             let PaneEntity::Hosted(view) = &slot.entity else { continue };
-            if view.read(cx).view_name() != CHAT_PANE_VIEW {
+            let view_name = view.read(cx).view_name();
+            if view_name != CHAT_PANE_VIEW && view_name != FILES_PANE_VIEW {
                 continue;
             }
             let Some(pv) = self.workspace.projects.get(pid) else { continue };
@@ -309,38 +311,43 @@ impl Shell {
                             .projects()
                             .iter()
                             .map(|p| {
+                                let active_chat = p.layout.active_session().map(|s| s.chat.id);
+                                let active_tab = p.layout.active_tab().map(|t| t.id);
                                 let tabs: Vec<vibevalley_protocol::HostRailTab> = p
                                     .layout
-                                    .groups()
-                                    .into_iter()
-                                    .flat_map(|g| {
-                                        let active_tab = g.active_tab().map(|t| t.id);
-                                        g.tabs.iter().map(move |t| {
-                                            let (title, kind) = match &t.kind {
-                                                PaneKind::File { path, .. } => (path.to_string_lossy().into_owned(), "file"),
-                                                PaneKind::Diff { .. } => (super::super::tab_title(self, t, app), "diff"),
-                                                PaneKind::Chat { .. } => (super::super::tab_title(self, t, app), "chat"),
-                                                PaneKind::Terminal { .. } => (super::super::tab_title(self, t, app), "terminal"),
-                                                PaneKind::Hosted { .. } => (super::super::tab_title(self, t, app), "hosted"),
-                                                PaneKind::Diorama { .. } => (super::super::tab_title(self, t, app), "diorama"),
-                                            };
-                                            let tab_session_id = match &t.kind {
-                                                PaneKind::Chat { session_id, .. } if !session_id.is_empty() => Some(session_id.clone()),
-                                                _ => None,
-                                            };
-                                            vibevalley_protocol::HostRailTab {
-                                                id: t.id,
-                                                title,
-                                                active: Some(t.id) == active_tab,
-                                                kind: kind.to_string(),
-                                                running: None,
-                                                running_state: None,
-                                                running_agent: None,
-                                                running_label: None,
-                                                attention: None,
-                                                session_id: tab_session_id,
-                                            }
-                                        })
+                                    .tabs()
+                                    .map(|t| {
+                                        let (title, kind) = match &t.kind {
+                                            PaneKind::File { path, .. } => (path.to_string_lossy().into_owned(), "file"),
+                                            PaneKind::Diff { .. } => (super::super::tab_title(self, t, app), "diff"),
+                                            PaneKind::Chat { .. } => (super::super::tab_title(self, t, app), "chat"),
+                                            PaneKind::Trajectory => (super::super::tab_title(self, t, app), "trajectory"),
+                                            PaneKind::Files => (super::super::tab_title(self, t, app), "files"),
+                                            PaneKind::Terminal { .. } => (super::super::tab_title(self, t, app), "terminal"),
+                                            PaneKind::Hosted { .. } => (super::super::tab_title(self, t, app), "hosted"),
+                                            PaneKind::Diorama { .. } => (super::super::tab_title(self, t, app), "diorama"),
+                                        };
+                                        let tab_session_id = match &t.kind {
+                                            PaneKind::Chat { session_id, .. } if !session_id.is_empty() => Some(session_id.clone()),
+                                            _ => None,
+                                        };
+                                        let is_active = if matches!(&t.kind, PaneKind::Chat { .. }) {
+                                            active_chat == Some(t.id)
+                                        } else {
+                                            active_tab == Some(t.id)
+                                        };
+                                        vibevalley_protocol::HostRailTab {
+                                            id: t.id,
+                                            title,
+                                            active: is_active,
+                                            kind: kind.to_string(),
+                                            running: None,
+                                            running_state: None,
+                                            running_agent: None,
+                                            running_label: None,
+                                            attention: None,
+                                            session_id: tab_session_id,
+                                        }
                                     })
                                     .collect();
                                 RailProject {
@@ -357,10 +364,16 @@ impl Shell {
                                 }
                             })
                             .collect();
+                        let companion_open = self
+                            .workspace
+                            .ws
+                            .active()
+                            .and_then(|p| p.layout.active_session())
+                            .is_some_and(|s| s.is_companion_visible());
                         built_rail = Some(EncodedFrame::encode::<host_frames::Rail>(&frames::rail(
                             &rail_items,
                             self.chrome.panel,
-                            Some(self.chrome.inspector_open),
+                            Some(companion_open),
                         )));
                     }
                     built_rail.as_ref()
@@ -385,6 +398,10 @@ impl Shell {
 
 /// The hosted view name of a workspace chat pane.
 pub(in crate::shell) const CHAT_PANE_VIEW: &str = "workspace-chat";
+/// The hosted view name of a session's right-companion trajectory pane.
+pub(in crate::shell) const TRAJECTORY_PANE_VIEW: &str = "workspace-trajectory";
+/// The hosted view name of a session's right-companion project files & git pane.
+pub(in crate::shell) const FILES_PANE_VIEW: &str = "workspace-files";
 
 fn git_frame(
     pv: &ProjectView,

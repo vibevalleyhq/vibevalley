@@ -2,11 +2,9 @@
 //! standalone HTML sandbox policy primitives.
 
 use std::cell::RefCell;
-use std::collections::HashMap;
 use std::rc::Rc;
 
 use gpui::{Bounds, Pixels, Point};
-use vibevalley_workspace::{Axis, Layout, Node};
 
 /// Answers one `host.*` call of a hosted view (event `reply:<id>`).
 #[derive(Clone)]
@@ -32,39 +30,23 @@ impl Replier {
 }
 
 /// Where each split was laid out last frame, for divider drags.
+/// Bounds of the single horizontal Chat / Companion split container.
 #[derive(Default, Clone)]
-pub struct SplitBounds(Rc<RefCell<HashMap<u64, Bounds<Pixels>>>>);
+pub struct SplitBounds(Rc<RefCell<Option<Bounds<Pixels>>>>);
 
 impl SplitBounds {
-    pub(crate) fn insert(&self, id: u64, bounds: Bounds<Pixels>) {
-        self.0.borrow_mut().insert(id, bounds);
+    pub(crate) fn set(&self, bounds: Bounds<Pixels>) {
+        *self.0.borrow_mut() = Some(bounds);
     }
 
-    /// The fraction child `index` of `split` should take of the space it
-    /// shares with the next child, for a divider dragged to `at`.
-    pub fn fraction(&self, layout: &Layout, split: u64, index: usize, at: Point<Pixels>) -> Option<f32> {
-        let bounds = *self.0.borrow().get(&split)?;
-        let s = find_split(&layout.root, split)?;
-        let (origin, size, pos) = match s.axis {
-            Axis::Horizontal => (bounds.origin.x, bounds.size.width, at.x),
-            Axis::Vertical => (bounds.origin.y, bounds.size.height, at.y),
-        };
-        let size = f32::from(size);
-        if size <= 0.0 || index + 1 >= s.ratios.len() {
+    /// The left Chat fraction for a divider dragged to `at`.
+    pub fn fraction(&self, at: Point<Pixels>) -> Option<f32> {
+        let bounds = (*self.0.borrow())?;
+        let width = f32::from(bounds.size.width);
+        if width <= 0.0 {
             return None;
         }
-        let before: f32 = s.ratios[..index].iter().sum();
-        let pair = s.ratios[index] + s.ratios[index + 1];
-        let start = f32::from(origin) + before * size;
-        Some(((f32::from(pos) - start) / (pair * size)).clamp(0.0, 1.0))
-    }
-}
-
-fn find_split(node: &Node, id: u64) -> Option<&vibevalley_workspace::Split> {
-    match node {
-        Node::Split(s) if s.id == id => Some(s),
-        Node::Split(s) => s.children.iter().find_map(|c| find_split(c, id)),
-        Node::Group(_) => None,
+        Some(((f32::from(at.x) - f32::from(bounds.origin.x)) / width).clamp(0.0, 1.0))
     }
 }
 

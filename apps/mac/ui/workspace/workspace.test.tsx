@@ -466,7 +466,7 @@ test("regression: sidebar and GitPanel parse detached-HEAD worktrees with omitte
   expect(app.texts()).not.toContain("git pull");
   expect(app.texts()).not.toContain("zsh");
 
-  const inspectorHost = workspaceHost({ view: "sidebar", role: "inspector" });
+  const inspectorHost = workspaceHost({ view: "workspace-files" });
   const inspector = await open("../ShellApp.story.tsx", {
     width: 340,
     height: 760,
@@ -616,7 +616,7 @@ test("workspace sidebar right-click opens standalone RepoDetailPanel for managed
 });
 
 test("workspace inspector FileTree expands, collapses, opens files, and handles context menus", async () => {
-  const host = workspaceHost({ view: "sidebar", role: "inspector" });
+  const host = workspaceHost({ view: "workspace-files" });
   const app = await open("../ShellApp.story.tsx", { width: 320, height: 760, colorScheme: "light", platform: "macos", host: host.options });
   await host.pump(app);
 
@@ -632,7 +632,7 @@ test("workspace inspector FileTree expands, collapses, opens files, and handles 
   await host.pushFrame(app, "rail", { panel: "files", projects: [] });
   await host.pushFrame(app, "files", initialFiles);
 
-  expect(app.count("id:workspace-inspector")).toBe(1);
+  expect(app.count("id:workspace-files-pane")).toBe(1);
   expect(app.texts()).toContain("src");
   expect(app.texts()).toContain("README.md");
 
@@ -701,7 +701,7 @@ test("workspace inspector FileTree expands, collapses, opens files, and handles 
 });
 
 test("workspace inspector GitPanel drives changes, staging/commit, branches, and commits tabs", async () => {
-  const host = workspaceHost({ view: "sidebar", role: "inspector" });
+  const host = workspaceHost({ view: "workspace-files" });
   const app = await open("../ShellApp.story.tsx", { width: 340, height: 820, colorScheme: "light", platform: "macos", host: host.options });
   await host.pump(app);
 
@@ -1375,24 +1375,8 @@ test("workspace ChatPane drives openWorkspace, session.watch, tool adjacent open
   expect(host.calls.some((c) => c.op === "session.send" && (c.payload as { text?: string }).text === "Send via mod enter")).toBe(true);
   expect(app.count("id:chat-composer-attachments")).toBe(0);
 
-  // Top-right Chat | Trajectory toggle switches views in place without leaving the workspace pane, and full-run jump routes cleanly.
-  expect(app.count("id:chat-view-tabs")).toBe(1);
-  expect(app.count("id:chat-trajectory-view")).toBe(0);
-  host.clearCalls();
-  await app.press("id:chat-view-tab-trajectory");
-  await host.pump(app);
-  expect(app.count("id:chat-trajectory-view")).toBe(1);
-  expect(host.calls.some((c) => c.op === "session.event.list" && (c.payload as { id?: string }).id === "sess-ws-1")).toBe(true);
-  host.clearActs();
-  await app.press("id:chat-open-companion-terminal");
-  await host.pump(app);
-  expect(host.acts).toContainEqual({ type: "new_terminal_at", path: "/work/vibevalley" });
-  await app.press("id:chat-open-full-trajectory");
-  await host.pump(app);
-  expect(host.acts).toContainEqual({ type: "open_route", path: "/runs?session=sess-ws-1" });
-  await app.press("id:chat-view-tab-chat");
-  await host.pump(app);
-  expect(app.count("id:chat-trajectory-view")).toBe(0);
+  // ChatPane is now purely the primary Chat UI (no duplicate 2nd topbar; Trajectory/Diff/Files/Terminal live in the unified Shell header + right companion pane).
+  expect(app.count("id:chat-view-tabs")).toBe(0);
 
   const freshHost = workspaceHost({ view: "workspace-chat", tabId: 43, runtime: "antigravity", cwd: "/work/vibevalley" }, { "runtime.list": [] });
   const freshApp = await open("../ShellApp.story.tsx", { width: 400, height: 760, colorScheme: "light", platform: "macos", host: freshHost.options });
@@ -1549,7 +1533,7 @@ test("workspace SwarmPanel hides pill when absent, switches Overview/Roster/Boar
 });
 
 test("workspace skeletons: 150ms anti-flash gate suppresses fast loads and renders delayed FileTree, GitPanel, and Palette skeletons", async () => {
-  const host = workspaceHost({ view: "sidebar", role: "inspector" });
+  const host = workspaceHost({ view: "workspace-files" });
   const app = await open("../ShellApp.story.tsx", {
     width: 320,
     height: 760,
@@ -1723,7 +1707,7 @@ test("regression: ChatPane hides thought level and omits effort for Orchestrator
 });
 
 test("regression: FileTree stays mounted across rail and files frame updates without losing open state", async () => {
-  const host = workspaceHost({ view: "sidebar", role: "inspector" });
+  const host = workspaceHost({ view: "workspace-files" });
   const app = await open("../ShellApp.story.tsx", {
     width: 320,
     height: 760,
@@ -1804,7 +1788,7 @@ test("regression: FileTree stays mounted across rail and files frame updates wit
 });
 
 test("regression: GitPanel preserves commit draft across rail and git frame updates and auto-clears notices", async () => {
-  const host = workspaceHost({ view: "sidebar", role: "inspector" });
+  const host = workspaceHost({ view: "workspace-files" });
   const app = await open("../ShellApp.story.tsx", {
     width: 340,
     height: 820,
@@ -3143,7 +3127,7 @@ test("Trajectory renders 3-mode Swimlane Minimap by default and opens right-hand
   const replyStep = { seq: 3, revision: 1, time: start + 600, run: "r1", type: "assistant/message" as const, text: "Fixed range(lo, hi + 1)." };
 
   const host = workspaceHost(
-    { view: "workspace-chat", tabId: 95, sessionId: "sess-traj-p3", runtime: "claude", repo: "vibevalley", cwd: "/work/vibevalley" },
+    { view: "workspace-trajectory", tabId: 95, sessionId: "sess-traj-p3", runtime: "claude", repo: "vibevalley", cwd: "/work/vibevalley" },
     {
       "runtime.list": [],
       "session.event.list": {
@@ -3213,8 +3197,11 @@ test("Trajectory renders 3-mode Swimlane Minimap by default and opens right-hand
   });
   await host.pump(app);
 
-  await app.press("id:chat-view-tab-trajectory");
+  // Full-trajectory jump button in companion pane routes to /runs?session=...
+  host.clearActs();
+  await app.press("id:trajectory-open-full");
   await host.pump(app);
+  expect(host.acts).toContainEqual({ type: "open_route", path: "/runs?session=sess-traj-p3" });
 
   // Swimlane Minimap is visible by default with all 3 scale switchers.
   expect(app.count("id:waterfall")).toBe(1);
@@ -3250,4 +3237,44 @@ test("Trajectory renders 3-mode Swimlane Minimap by default and opens right-hand
   await app.press("id:trajectory-inspector-close");
   await host.pump(app);
   expect(app.count("id:trajectory-inspector")).toBe(0);
+});
+
+test("WorkspaceFilesPane hides worktree switcher for a single tree and shows it only when multiple worktrees exist", async () => {
+  const singleHost = workspaceHost({ view: "workspace-files", tabId: 96, cwd: "/work/vibevalley" });
+  const singleApp = await open("../ShellApp.story.tsx", { width: 520, height: 760, colorScheme: "light", platform: "macos", host: singleHost.options });
+  await singleHost.pump(singleApp);
+  await singleHost.pushFrame(singleApp, "git", {
+    isRepo: true,
+    loading: false,
+    branch: "main",
+    staged: [],
+    changes: [],
+    conflicts: [],
+    branches: [],
+    worktrees: [{ path: "/work/vibevalley", branch: "main", main: true }],
+    log: [],
+  });
+  expect(singleApp.count("id:workspace-files-pane")).toBe(1);
+  expect(singleApp.count("id:files-companion-worktrees")).toBe(0);
+
+  // When sibling worktrees exist, show switcher and clicking a sibling opens its Diff in the companion pane.
+  await singleHost.pushFrame(singleApp, "git", {
+    isRepo: true,
+    loading: false,
+    branch: "main",
+    staged: [],
+    changes: [],
+    conflicts: [],
+    branches: [],
+    worktrees: [
+      { path: "/work/vibevalley", branch: "main", main: true },
+      { path: "/work/vibevalley-feat", branch: "feat/ui", main: false },
+    ],
+    log: [],
+  });
+  expect(singleApp.count("id:files-companion-worktrees")).toBe(1);
+  singleHost.clearActs();
+  await singleApp.press("id:files-companion-wt-feat/ui");
+  await singleHost.pump(singleApp);
+  expect(singleHost.acts).toContainEqual({ type: "open_diff_adjacent", path: "/work/vibevalley-feat", staged: false });
 });

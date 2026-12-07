@@ -13,10 +13,13 @@ import {
 
 import { Button } from "../../design/Button";
 import { useCopy } from "../../design/copy";
+import { Icon } from "../../design/Icon";
+import type { IconName } from "../../design/icons";
 import { Banner, Empty, Quiet } from "../../design/layout";
 import { Segmented } from "../../design/Segmented";
 import { SkeletonLines } from "../../design/Skeleton";
 import { CountPill, Tag, type TagTone } from "../../design/Tag";
+import { Bubble } from "../../design/Tip";
 import { toast } from "../../design/toasts";
 import { reasonOf } from "../../infra/api";
 import { useNow } from "../../infra/base/dom";
@@ -41,6 +44,11 @@ const statusTagTone = (status: IssueStatus): TagTone => STATUS_TAG_TONE[ISSUE_ST
 const BREAKDOWN_PREVIEW = 8;
 const RETRO_TABLE_PREVIEW = 10;
 type BreakdownSort = "total" | "rework" | "overdue";
+const RETRO_SORT_OPTIONS: readonly { readonly mode: BreakdownSort; readonly icon: IconName; readonly label: () => string }[] = [
+  { mode: "total", icon: "issues", label: () => t("web.base.dashboard.retro.kpi.throughput") },
+  { mode: "rework", icon: "retry", label: () => t("web.base.dashboard.retro.kpi.rework") },
+  { mode: "overdue", icon: "warn", label: () => t("web.base.dashboard.retro.overdue.title") },
+];
 
 function parseRetroWindow(search: URLSearchParams): RetroWindow {
   switch (search.get("window")) {
@@ -98,16 +106,16 @@ function BreakdownCard(props: {
         </View>
         <If when={props.buckets.length > 1}>
           <View class="flex-row items-center gap-0.5 rounded-sm bg-side p-0.5">
-            {(["total", "rework", "overdue"] as const).map((mode) => (
+            {RETRO_SORT_OPTIONS.map(({ mode, icon, label }) => (
               <View
                 role="button"
                 testID={`${props.testid}-sort-${mode}`}
+                accessibilityLabel={label()}
+                tooltip={<Bubble text={label()} />}
                 onPress={() => sortBy.set(mode)}
-                class={`rounded-xs px-1.5 py-0.5 ${sortBy() === mode ? "bg-page" : "hover:bg-hover"}`}
+                class={`size-5.5 items-center justify-center rounded-xs ${sortBy() === mode ? "bg-page" : "hover:bg-hover"}`}
               >
-                <Text class={`text-2xs ${sortBy() === mode ? "font-semibold text-ink" : "text-muted"}`}>
-                  {mode === "total" ? "#" : mode === "rework" ? "↺" : "!"}
-                </Text>
+                <Icon name={icon} size={11} tone={sortBy() === mode ? "ink" : "muted"} />
               </View>
             ))}
           </View>

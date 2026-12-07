@@ -41,12 +41,6 @@
     "close": "Close Window",
     "closeTab": "Close Tab"
   },
-  "workspace": {
-    "newChat": "New Chat",
-    "newTerminal": "New Terminal",
-    "newChatWith": "New {runtime} chat",
-    "chooseRuntime": "Choose chat environment"
-  },
   "tab": {
     "closeBusy": {
       "title": "Close \"{title}\"?",

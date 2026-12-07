@@ -22,8 +22,7 @@
       "name": "Projects"
     },
     "code": {
-      "label": "Code",
-      "hint": "Review diffs, browse commit history, and read source code"
+      "label": "Code"
     },
     "video": {
       "label": "Video",

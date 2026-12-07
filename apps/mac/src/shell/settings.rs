@@ -1,6 +1,6 @@
 use std::time::Duration;
 
-use gpui::{Context, MouseButton, MouseMoveEvent, Window};
+use gpui::{AppContext as _, Context, MouseButton, MouseMoveEvent, Window};
 use vibevalley_protocol::{BoardSlice, OpsSlice, SessionsSlice};
 
 use crate::hosted::{HostedView, next_broadcast, next_watch};
@@ -46,8 +46,6 @@ impl Shell {
         let mut settings = Ui::get(cx).settings.clone();
         settings.sidebar_width = self.chrome.sidebar_width;
         settings.sidebar_visible = self.chrome.sidebar_visible;
-        settings.inspector_open = self.chrome.inspector_open;
-        settings.inspector_width = self.chrome.inspector_width;
         settings.last_route = self.chrome.last_route.clone();
         let db_path = crate::platform::host::Storage::configured().database;
         Self::bg_tokio(
@@ -72,11 +70,8 @@ impl Shell {
         cx.notify();
     }
 
-    pub fn toggle_inspector(&mut self, cx: &mut Context<Self>) {
-        self.chrome.inspector_open = !self.chrome.inspector_open;
-        self.save_settings(cx);
-        self.push_sidebar(cx);
-        cx.notify();
+    pub fn toggle_inspector(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.toggle_companion_files(window, cx);
     }
 
     pub fn adjust_font_size(&mut self, delta: f32, cx: &mut Context<Self>) {
@@ -160,8 +155,12 @@ impl Shell {
                         shell.overlays.island = Some(island);
                         let server = cx.global::<crate::hosted::BridgeHub>().0.server().clone();
 
-                        let routes = std::sync::Arc::new(v_core::sync::RwLock::new(std::collections::HashMap::<String, String>::new()));
-                        let routes_for_click = routes.clone();
+                        let targets = std::sync::Arc::new(v_core::sync::RwLock::new(std::collections::HashMap::<
+                            String,
+                            crate::platform::island::IslandClickTarget,
+                        >::new()));
+                        let targets_for_click = targets.clone();
+                        let main_window = shell.chrome.main_window;
 
                         // Ends when the island drops (its settings sender closes) in `stop_island` or on quit.
                         v_core::rt::current_or_global_handle().spawn(async move {
@@ -207,15 +206,15 @@ impl Shell {
 
                             let emit = |state: &mut crate::platform::island::IslandState,
                                         settings: &crate::platform::island::IslandSettings,
-                                        routes: &v_core::sync::RwLock<std::collections::HashMap<String, String>>,
+                                        targets: &v_core::sync::RwLock<std::collections::HashMap<String, crate::platform::island::IslandClickTarget>>,
                                         sink: &crate::platform::island::IslandFrameSink| {
                                 let glance = state.build_glance(settings);
-                                *routes.write() = state.routes.clone();
+                                *targets.write() = state.targets.clone();
                                 sink.show(&glance);
                             };
 
                             if current_settings.trigger_mode == vibevalley_protocol::HostIslandTriggerMode::Always {
-                                emit(&mut state, &current_settings, &routes, &frame_sink);
+                                emit(&mut state, &current_settings, &targets, &frame_sink);
                             }
 
                             loop {
@@ -226,7 +225,7 @@ impl Shell {
                                             break;
                                         }
                                         current_settings = settings_rx.borrow_and_update().clone();
-                                        emit(&mut state, &current_settings, &routes, &frame_sink);
+                                        emit(&mut state, &current_settings, &targets, &frame_sink);
                                         continue;
                                     }
                                     maybe_agents = agents_rx.recv() => {
@@ -234,7 +233,7 @@ impl Shell {
                                             break;
                                         };
                                         state.set_agents(agents);
-                                        emit(&mut state, &current_settings, &routes, &frame_sink);
+                                        emit(&mut state, &current_settings, &targets, &frame_sink);
                                         continue;
                                     }
                                     board = next_watch(&mut board_rx) => match board {
@@ -273,20 +272,24 @@ impl Shell {
                                     last_agent_fetch = std::time::Instant::now();
                                     spawn_agent_fetch(server.clone(), agents_tx.clone());
                                 }
-                                emit(&mut state, &current_settings, &routes, &frame_sink);
+                                emit(&mut state, &current_settings, &targets, &frame_sink);
                             }
                         });
 
                         cx.spawn(async move |this, cx| {
                             while let Some(id) = opened.recv().await {
-                                let route = routes_for_click.read().get(&id).cloned().unwrap_or_else(|| format!("/issues/{id}"));
-                                if this
-                                    .update(cx, |shell, cx| {
-                                        shell.navigate_workbench(&route, cx);
-                                        cx.activate(true);
-                                    })
-                                    .is_err()
-                                {
+                                let target = targets_for_click.read().get(&id).cloned();
+                                let updated = cx.update_window(main_window, |_, window, cx| {
+                                    let ok = this
+                                        .update(cx, |shell, cx| {
+                                            shell.open_island_target(&id, target, window, cx);
+                                        })
+                                        .is_ok();
+                                    window.activate_window();
+                                    cx.activate(true);
+                                    ok
+                                });
+                                if !matches!(updated, Ok(true)) {
                                     break;
                                 }
                             }
@@ -342,9 +345,6 @@ impl Shell {
 
     pub(crate) fn for_each_hosted_view(&self, cx: &mut Context<Self>, mut f: impl FnMut(&mut HostedView, &mut Context<HostedView>)) {
         self.chrome.sidebar.update(cx, &mut f);
-        if let Some(slot) = &self.chrome.inspector {
-            slot.view.update(cx, &mut f);
-        }
         self.chrome.workbench.update(cx, &mut f);
         if let Some(p) = &self.overlays.palette {
             p.view.update(cx, &mut f);
@@ -405,18 +405,11 @@ impl Shell {
                 self.chrome.sidebar_width = next;
                 cx.notify();
             }
-        } else if self.chrome.resizing_inspector {
-            let win_w = f32::from(window.viewport_size().width);
-            let next = (win_w - f32::from(e.position.x)).clamp(SIDEBAR_MIN, SIDEBAR_MAX);
-            if (self.chrome.inspector_width - next).abs() > 0.01 {
-                self.chrome.inspector_width = next;
-                cx.notify();
-            }
-        } else if let Some((split, index)) = self.chrome.dragging_split
+        } else if self.chrome.dragging_split
             && let Some(project) = self.workspace.ws.active_mut()
-            && let Some(fraction) = self.chrome.split_bounds.fraction(&project.layout, split, index, e.position)
+            && let Some(fraction) = self.chrome.split_bounds.fraction(e.position)
         {
-            project.layout.resize(split, index, fraction);
+            project.layout.set_split_ratio(fraction);
             cx.notify();
         } else if let Some(origin) = self.chrome.window_drag_origin {
             if e.pressed_button != Some(MouseButton::Left) {
@@ -431,7 +424,7 @@ impl Shell {
     }
 
     pub(super) fn has_active_chrome_drag(&self) -> bool {
-        self.chrome.resizing_sidebar || self.chrome.resizing_inspector || self.chrome.dragging_split.is_some() || self.chrome.window_drag_origin.is_some()
+        self.chrome.resizing_sidebar || self.chrome.dragging_split || self.chrome.window_drag_origin.is_some()
     }
 
     pub(super) fn on_mouse_up(&mut self, cx: &mut Context<Self>) {
@@ -440,11 +433,8 @@ impl Shell {
             self.chrome.resizing_sidebar = false;
             self.save_settings(cx);
         }
-        if self.chrome.resizing_inspector {
-            self.chrome.resizing_inspector = false;
-            self.save_settings(cx);
-        }
-        if self.chrome.dragging_split.take().is_some() {
+        if self.chrome.dragging_split {
+            self.chrome.dragging_split = false;
             self.schedule_save(cx);
         }
     }

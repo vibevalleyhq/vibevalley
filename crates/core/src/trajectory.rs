@@ -1255,13 +1255,7 @@ fn clean_error_output_line(raw: &str) -> Option<String> {
             let untagged = after_prefix.strip_suffix("</tool_use_error>").unwrap_or(after_prefix);
             collapse_whitespace(untagged).trim().to_string()
         })
-        .filter(|l| {
-            !l.is_empty()
-                && !is_opaque_brace_noise(l)
-                && !l.starts_with("Exit code")
-                && !l.starts_with("Compiling ")
-                && !l.starts_with("Finished ")
-        })
+        .filter(|l| !l.is_empty() && !is_opaque_brace_noise(l) && !l.starts_with("Exit code") && !l.starts_with("Compiling ") && !l.starts_with("Finished "))
         .collect();
     if let Some(err_line) = candidates.iter().find(|l| {
         let low = l.to_ascii_lowercase();
@@ -1279,9 +1273,7 @@ fn clean_error_output_line(raw: &str) -> Option<String> {
 
 fn canonical_tool_name(step: &SessionEvent, obj: Option<&serde_json::Map<String, serde_json::Value>>) -> String {
     let raw = step.tool().unwrap_or("").trim();
-    let input_kind = obj
-        .and_then(|m| m.get("kind").and_then(serde_json::Value::as_str))
-        .map(str::to_ascii_lowercase);
+    let input_kind = obj.and_then(|m| m.get("kind").and_then(serde_json::Value::as_str)).map(str::to_ascii_lowercase);
     if (raw.is_empty() || raw.eq_ignore_ascii_case("file"))
         && let Some(kind) = input_kind.as_deref()
     {
@@ -1308,16 +1300,7 @@ fn canonical_tool_name(step: &SessionEvent, obj: Option<&serde_json::Map<String,
         | "patch_file"
         | "NotebookEdit" => "edit".to_string(),
         "Write" | "write_file" | "WriteFile" | "write" | "write_to_file" | "create_file" => "write".to_string(),
-        "Bash"
-        | "bash"
-        | "shell"
-        | "shell_command"
-        | "local_shell"
-        | "terminal"
-        | "exec_command"
-        | "run_terminal_cmd"
-        | "run_command"
-        | "RunCommand"
+        "Bash" | "bash" | "shell" | "shell_command" | "local_shell" | "terminal" | "exec_command" | "run_terminal_cmd" | "run_command" | "RunCommand"
         | "execute" => "bash".to_string(),
         "Grep" | "grep" | "grep_search" | "GrepSearch" | "ripgrep" | "search_files" => "grep".to_string(),
         "Glob" | "glob" | "find_by_name" | "FindByName" | "find_files" => "glob".to_string(),
@@ -1456,12 +1439,7 @@ fn summarize_tool_result(tool_name: &str, step: &SessionEvent) -> Option<String>
 
     if let Some(preview) = tool_preview(step.tool(), step.input(), step.output(), step.ok()) {
         match preview {
-            vibevalley_protocol::ToolPreview::Edit {
-                added,
-                removed,
-                created,
-                ..
-            } => {
+            vibevalley_protocol::ToolPreview::Edit { added, removed, created, .. } => {
                 if created && removed == 0 {
                     return Some(if added == 1 {
                         "created · 1 line".to_string()
@@ -1488,11 +1466,7 @@ fn summarize_tool_result(tool_name: &str, step: &SessionEvent) -> Option<String>
                     .filter(|s| !s.is_empty())
                     .collect();
                 if let Some(test_line) = flat_lines.iter().rev().find(|l| {
-                    l.contains("test result:")
-                        || l.starts_with("PASS ")
-                        || l.contains(" passed, ")
-                        || l.contains(" passed;")
-                        || l.contains("0 failed")
+                    l.contains("test result:") || l.starts_with("PASS ") || l.contains(" passed, ") || l.contains(" passed;") || l.contains("0 failed")
                 }) {
                     return Some(truncate_single_line(test_line, 88));
                 }
@@ -1593,24 +1567,24 @@ fn summarize_tool_result(tool_name: &str, step: &SessionEvent) -> Option<String>
             if output.is_empty() {
                 return Some("ok".to_string());
             }
-            if (output.starts_with('{') && output.ends_with('}')) || (output.starts_with('[') && output.ends_with(']')) {
-                if let Ok(val) = serde_json::from_str::<serde_json::Value>(output) {
-                    return match val {
-                        serde_json::Value::Array(arr) => Some(format!("{} items", arr.len())),
-                        serde_json::Value::Object(map) => {
-                            if let Some(err) = first_string_field(&map, &["error", "message"]) {
-                                return Some(truncate_single_line(&err, 88));
-                            }
-                            for key in ["items", "issues", "results", "files", "hits", "sessions"] {
-                                if let Some(arr) = map.get(key).and_then(serde_json::Value::as_array) {
-                                    return Some(format!("{} {key}", arr.len()));
-                                }
-                            }
-                            Some(format!("ok · {}", format_byte_size(output.len())))
+            if ((output.starts_with('{') && output.ends_with('}')) || (output.starts_with('[') && output.ends_with(']')))
+                && let Ok(val) = serde_json::from_str::<serde_json::Value>(output)
+            {
+                return match val {
+                    serde_json::Value::Array(arr) => Some(format!("{} items", arr.len())),
+                    serde_json::Value::Object(map) => {
+                        if let Some(err) = first_string_field(&map, &["error", "message"]) {
+                            return Some(truncate_single_line(&err, 88));
                         }
-                        _ => Some("ok".to_string()),
-                    };
-                }
+                        for key in ["items", "issues", "results", "files", "hits", "sessions"] {
+                            if let Some(arr) = map.get(key).and_then(serde_json::Value::as_array) {
+                                return Some(format!("{} {key}", arr.len()));
+                            }
+                        }
+                        Some(format!("ok · {}", format_byte_size(output.len())))
+                    }
+                    _ => Some("ok".to_string()),
+                };
             }
             first_meaningful_line(&strip_ansi_sgr(output))
                 .map(|l| truncate_single_line(&l, 88))
@@ -1644,16 +1618,15 @@ pub fn summarize_tool_step(step: &SessionEvent) -> (Option<String>, Option<Strin
             break;
         }
     }
-    if tool_name == "glob" || tool_name == "ls" {
-        if let Some(m) = obj.as_ref()
-            && let Some(pat) = first_string_field(m, &["pattern", "Pattern", "glob", "DirectoryPath", "SearchDirectory", "path", "Path"])
-        {
-            let dir = first_string_field(m, &["SearchDirectory", "path", "Path", "directory", "DirectoryPath"]);
-            arg = match dir {
-                Some(d) if d != pat => format!("{} in {}", pat, display_tool_path(&d)),
-                _ => display_tool_path(&pat),
-            };
-        }
+    if (tool_name == "glob" || tool_name == "ls")
+        && let Some(m) = obj.as_ref()
+        && let Some(pat) = first_string_field(m, &["pattern", "Pattern", "glob", "DirectoryPath", "SearchDirectory", "path", "Path"])
+    {
+        let dir = first_string_field(m, &["SearchDirectory", "path", "Path", "directory", "DirectoryPath"]);
+        arg = match dir {
+            Some(d) if d != pat => format!("{} in {}", pat, display_tool_path(&d)),
+            _ => display_tool_path(&pat),
+        };
     }
     if is_opaque_brace_noise(&arg) || arg.eq_ignore_ascii_case(&tool_name) || arg.eq_ignore_ascii_case(step.tool().unwrap_or("")) {
         arg = obj.as_ref().and_then(compact_json_arg_hint).unwrap_or_default();
@@ -2469,11 +2442,7 @@ mod tests {
         }
         assert_eq!(
             summarize_tool_step(&read),
-            (
-                Some("read".into()),
-                Some("server/src/gateway.rs:1-80".into()),
-                Some("80 lines (of 420)".into()),
-            )
+            (Some("read".into()), Some("server/src/gateway.rs:1-80".into()), Some("80 lines (of 420)".into()),)
         );
 
         let edit = tool_call_step(

@@ -26,7 +26,7 @@ pub use overlays::devtools_enabled;
 pub use pane_layout::{numbered_titles, tab_title};
 #[cfg(test)]
 use slots::visible_pane_tabs;
-pub use slots::{ActiveNativeSurface, ChatTabStatus, DioramaSlot, GitSummary, InspectorSlot, NativeRoute, Palette, PaneSlot, ProjectView, TerminalSlot};
+pub use slots::{ActiveNativeSurface, ChatTabStatus, DioramaSlot, GitSummary, NativeRoute, Palette, PaneSlot, ProjectView, TerminalSlot};
 
 use std::collections::{BTreeSet, HashMap};
 use std::sync::Arc;
@@ -44,7 +44,6 @@ pub(super) const SETTINGS_KEY: &str = crate::platform::theme::SETTINGS_KEY;
 pub(super) const ACTIVE_KEY: &str = "app.active_project";
 pub(super) const SIDEBAR_MIN: f32 = 180.0;
 pub(super) const SIDEBAR_MAX: f32 = 560.0;
-pub(super) const INSPECTOR_MIN_VIEWPORT_WIDTH: f32 = 1040.0;
 
 /// Project store, workspace layout, live terminal/pane slots, file watches, and git state.
 pub struct WorkspaceProjects {
@@ -68,12 +67,10 @@ pub struct WorkspaceProjects {
     pub(super) latest_board: Option<Arc<vibevalley_protocol::BoardSlice>>,
     pub(super) latest_sessions: Option<Arc<vibevalley_protocol::SessionsSlice>>,
     pub(super) latest_inbox: Option<Arc<vibevalley_protocol::InboxSlice>>,
-    pub chat_menu_group: Option<vibevalley_workspace::GroupId>,
-    pub tab_list_menu_group: Option<vibevalley_workspace::GroupId>,
-    pub tab_context_menu: Option<(vibevalley_workspace::GroupId, TabId, gpui::Point<gpui::Pixels>)>,
-    pub tab_bar_scrolls: HashMap<vibevalley_workspace::GroupId, gpui::ScrollHandle>,
+    pub tab_context_menu: Option<(TabId, gpui::Point<gpui::Pixels>)>,
+    pub companion_tab_scroll: gpui::ScrollHandle,
     pub terminal_hooks: v_term::TerminalHooksConfig,
-    pub terminal_hooks_menu_group: Option<vibevalley_workspace::GroupId>,
+    pub terminal_hooks_menu_open: bool,
     pub(super) save_pending: bool,
     pub(super) fs_tx: tokio::sync::mpsc::UnboundedSender<(ProjectId, Vec<FsChange>)>,
     pub(super) dir_refresh_pending: BTreeSet<ProjectId>,
@@ -90,8 +87,6 @@ pub struct HostChrome {
     pub(super) sidebar_sub: Option<Subscription>,
     pub(super) sidebar_start_scheduled: bool,
     pub(super) sidebar_retention: overlays::inspector::SurfaceRetention,
-    pub inspector: Option<InspectorSlot>,
-    pub(super) inspector_retention: overlays::inspector::SurfaceRetention,
     pub workbench: Entity<HostedView>,
     pub native_route: NativeRoute,
     pub code_viewport_registry: adapters::ViewportRegistry,
@@ -99,16 +94,13 @@ pub struct HostChrome {
     pub modal_overlay: bool,
     pub global_rail_width: f32,
     pub panel: Panel,
-    pub inspector_open: bool,
-    pub inspector_width: f32,
     pub last_route: Option<String>,
     pub(super) explicit_route: bool,
     pub sidebar_width: f32,
     pub sidebar_visible: bool,
     pub(super) resizing_sidebar: bool,
-    pub(super) resizing_inspector: bool,
     pub split_bounds: SplitBounds,
-    pub dragging_split: Option<(u64, usize)>,
+    pub dragging_split: bool,
     pub window_drag_origin: Option<(f32, f32)>,
 }
 
@@ -132,10 +124,6 @@ pub struct Shell {
     pub overlays: NativeOverlays,
     pub(super) focus: FocusHandle,
     pub(super) _subs: Vec<Subscription>,
-}
-
-pub(super) fn should_mount_inspector(native_workspace: bool, inspector_open: bool, viewport_width: f32) -> bool {
-    native_workspace && inspector_open && viewport_width >= INSPECTOR_MIN_VIEWPORT_WIDTH
 }
 
 /// The workspace sidebar is created lazily when shown in `/workspace` and released after staying hidden.

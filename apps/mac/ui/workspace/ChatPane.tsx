@@ -1,4 +1,4 @@
-import { cleanup, Clipboard, computed, effect, host, signal, Text, untracked, View } from "nsh";
+import { cleanup, Clipboard, computed, effect, host, signal, untracked, View } from "nsh";
 
 import { t } from "@vibevalley/i18n";
 import { type ChatFeedItem, type ChatSessionProjection, type ChatToolStepProjection, type Issue, reportIgnored } from "@vibevalley/protocol";
@@ -6,17 +6,12 @@ import { applyChatDelta, EMPTY_CHAT } from "@vibevalley/protocol/store";
 
 import { formatGenUiAction } from "../design/code/GenUi";
 import { ConfirmDialog } from "../design/ConfirmButton";
-import { Icon } from "../design/Icon";
 import { PaneLayer } from "../design/Layer";
 import { RichPreviewModal, type RichPreviewPayload } from "../design/RichPreviewModal";
-import { DEFAULT_RECENT_RUNS, emptyProjectionState, SessionLogs, type SessionProjectionState } from "../features/agent/session/runs";
-import { Trajectory } from "../features/agent/session/Trajectory";
 import { api, newSendKey } from "../infra/api";
-import { ActivityContext, useActive } from "../infra/base/activity";
-import { Keyed, useNow } from "../infra/base/dom";
 import { act } from "../infra/bridge";
 import type { DictateSlot } from "../infra/dictation";
-import { subscribeLive, useFilesFrame, useGitFrame, useRailFrame } from "../infra/frame";
+import { useFilesFrame, useGitFrame, useRailFrame } from "../infra/frame";
 import { readChatPaneParams } from "../infra/hostParams";
 import { coreBridge } from "../infra/rich";
 import { useVdpNode } from "../infra/vdpProbe";
@@ -73,54 +68,14 @@ import {
   type WorkspaceAgentOption,
   type WorkspaceRuntimeOption,
 } from "./chatSession";
-import { ShellIconButton } from "./chrome";
 import { SwarmPanel } from "./SwarmPanel";
 
 const WATCH_RETRY_MIN_MS = 1_000;
 const WATCH_RETRY_MAX_MS = 15_000;
 const RUNTIMES_RETRY_MS = 5_000;
 
-/** Lazily mounted Trajectory view inside a workspace chat pane; zero RPCs or live listeners while in Chat mode. */
-function WorkspaceSessionTrajectory(props: { readonly sessionId: string; readonly working: boolean; readonly cwd?: string | undefined }) {
-  const now = useNow();
-  const state = signal<SessionProjectionState>(emptyProjectionState);
-  let logs: SessionLogs | undefined;
-  effect(() => {
-    const sid = props.sessionId;
-    if (!sid || !host.available()) {
-      state.set(emptyProjectionState);
-      return;
-    }
-    const current = new SessionLogs(({ id, recentRuns }) => api.session.event.list({ id, ...(recentRuns !== undefined ? { recentRuns } : {}) }), subscribeLive);
-    logs = current;
-    const stop = current.subscribeProjection(sid, (next) => state.set(next));
-    return () => {
-      stop();
-      if (logs === current) logs = undefined;
-    };
-  });
-  return (
-    <View testID="chat-trajectory-view" class="min-h-0 flex-1 px-3 pt-2 pb-2">
-      <Keyed key={props.sessionId}>
-        {() => (
-          <Trajectory
-            trajectory={state().trajectory}
-            hasMore={state().hasMore}
-            loadingMore={state().loadingMore}
-            onLoadOlder={() => logs?.loadOlder(props.sessionId, DEFAULT_RECENT_RUNS)}
-            now={now()}
-            working={props.working}
-            sessionCwd={props.cwd}
-          />
-        )}
-      </Keyed>
-    </View>
-  );
-}
-
 export function WorkspaceChatPane(props: { readonly dictate?: DictateSlot | undefined }) {
   const { tabId, cwd, repo, sessionId: initialSessionId, runtime: initialRuntime } = readChatPaneParams();
-  const parentActive = useActive();
   const filesFrame = useFilesFrame();
   const gitFrame = useGitFrame();
   const railFrame = useRailFrame();
@@ -150,7 +105,6 @@ export function WorkspaceChatPane(props: { readonly dictate?: DictateSlot | unde
   const expandedKeys = signal<ReadonlyMap<string, boolean>>(new Map());
   const swarm = signal<SessionSwarmState | undefined>(undefined);
   const swarmOpen = signal(false);
-  const viewMode = signal<"chat" | "trajectory">("chat");
   const sending = signal(false);
   /** Cards being answered, by request id: answering one leaves the others free. */
   const responding = signal<ReadonlySet<string>>(new Set());
@@ -366,7 +320,6 @@ export function WorkspaceChatPane(props: { readonly dictate?: DictateSlot | unde
     }
     inFlightOptimistic.clear();
     lastSentText = "";
-    viewMode.set("chat");
     sessionId.set("");
     chat.set(EMPTY_CHAT);
     localSteps.set([]);
@@ -687,7 +640,6 @@ export function WorkspaceChatPane(props: { readonly dictate?: DictateSlot | unde
       flushDraft();
       attachedFiles.set([]);
     }
-    if (untracked(viewMode) === "trajectory") viewMode.set("chat");
     jumpToPending();
     const seq = --localSeq;
     const sendKey = newSendKey();
@@ -990,59 +942,6 @@ export function WorkspaceChatPane(props: { readonly dictate?: DictateSlot | unde
         <SwarmPanel sessionId={sessionId()} swarm={swarm()!} onClose={() => swarmOpen.set(false)} />
       </If>
 
-      <If when={sessionId().length > 0}>
-        <View class="shrink-0 flex-row items-center justify-end border-b border-line/60 bg-page px-3 py-1">
-          <View testID="chat-view-tabs" class="flex-row items-center gap-0.5 rounded-lg border border-line bg-side p-0.5">
-            <View
-              role="button"
-              testID="chat-view-tab-chat"
-              accessibilityState={{ selected: viewMode() === "chat" }}
-              onPress={() => viewMode.set("chat")}
-              class={`h-6 flex-row items-center gap-1 rounded-md px-2 focus-visible:outline-2 focus-visible:outline-focus ${
-                viewMode() === "chat" ? "bg-page shadow-raise" : "hover:bg-hover"
-              }`}
-            >
-              <Icon name="chat" size={11} tone={viewMode() === "chat" ? "ink" : "muted"} />
-              <Text class={`text-2xs ${viewMode() === "chat" ? "font-medium text-ink" : "text-muted"}`}>{t("web.channel.tab.chat")}</Text>
-              <If when={viewMode() === "trajectory" && hasAttention()}>
-                <View testID="chat-view-tab-attention" class="size-1.5 rounded-full bg-wheat" />
-              </If>
-            </View>
-            <View
-              role="button"
-              testID="chat-view-tab-trajectory"
-              accessibilityState={{ selected: viewMode() === "trajectory" }}
-              onPress={() => viewMode.set("trajectory")}
-              class={`h-6 flex-row items-center gap-1 rounded-md px-2 focus-visible:outline-2 focus-visible:outline-focus ${
-                viewMode() === "trajectory" ? "bg-page shadow-raise" : "hover:bg-hover"
-              }`}
-            >
-              <Icon name="log" size={11} tone={viewMode() === "trajectory" ? "ink" : "muted"} />
-              <Text class={`text-2xs ${viewMode() === "trajectory" ? "font-medium text-ink" : "text-muted"}`}>{t("web.devtools.tabs.trajectory")}</Text>
-            </View>
-            <View class="mx-0.5 h-3.5 w-px bg-line" />
-            <If when={cwd.length > 0}>
-              <ShellIconButton
-                compact
-                testID="chat-open-companion-terminal"
-                icon="terminal"
-                size={11}
-                label={t("web.shell.sidebar.newTerminalHere")}
-                onPress={() => act({ type: "new_terminal_at", path: cwd })}
-              />
-            </If>
-            <ShellIconButton
-              compact
-              testID="chat-open-full-trajectory"
-              icon="open"
-              size={11}
-              label={t("web.issue.detail.openTrajectory")}
-              onPress={() => act({ type: "open_route", path: `/runs?session=${sessionId()}` })}
-            />
-          </View>
-        </View>
-      </If>
-
       <View
         class="relative min-h-0 flex-1"
         onLayout={(e) => {
@@ -1050,62 +949,55 @@ export function WorkspaceChatPane(props: { readonly dictate?: DictateSlot | unde
           if (w > 0 && w !== untracked(paneWidth)) paneWidth.set(w);
         }}
       >
-        <ActivityContext.Provider value={() => parentActive() && !(viewMode() === "trajectory" && sessionId().length > 0)}>
-          <View class={viewMode() === "trajectory" && sessionId().length > 0 ? "hidden" : "relative min-h-0 flex-1"}>
-            <ChatFeed
-              shownStepsCount={shownSteps().length}
-              feedItems={feedItems()}
-              steeredSeqs={steeredSeqs()}
-              effectivePhase={effectivePhase()}
-              toolEntriesBySeq={toolEntriesBySeq()}
-              deniedToolSeqs={deniedToolSeqs()}
-              turnDurations={turnDurations()}
-              expandedKeys={expandedKeys()}
-              onToggleExpand={toggleExpand}
-              pendingPermissions={pendingPermissions()}
-              pendingInteractions={pendingInteractions()}
-              responding={responding()}
-              scrollRequest={scrollRequest()}
-              issueRevision={issueDirectoryRevision()}
-              repo={repo}
-              cwd={cwd || undefined}
-              branch={currentBranch()}
-              runtimeLabel={currentRuntimeLabel()}
-              runtimeAvailable={currentRuntime()?.available}
-              onPickExample={(text) => {
-                updateDraft(text);
-                focusSeq.set(untracked(focusSeq) + 1);
-              }}
-              onRetryMessage={retryMessage}
-              onEditMessage={editMessage}
-              onRetryError={retryError}
-              onDiagramPress={(ev) => richPreview.set({ kind: "mermaid", source: ev.source })}
-              onGenUiAction={handleGenUiAction}
-              onRespondPermission={(requestId, decision, message) => void answerPermission(requestId, decision, message)}
-              onRespondInteraction={(requestId, decision) => void answerInteraction(requestId, decision)}
-            />
-            <FloatingTaskHud
-              sessionId={sessionId()}
-              layerActive={!(viewMode() === "trajectory" && sessionId().length > 0) && !swarmOpen()}
-              summary={hudSummary()}
-              todos={latestTodos()}
-              subagents={hudSubagents()}
-              swarm={swarm()}
-              issues={hudIssues()}
-              editedFiles={hudEditedFiles()}
-              telemetry={telemetry()}
-              working={effectivePhase() === "working"}
-              narrow={hudNarrow()}
-              onJumpToPending={jumpToPending}
-              onFocusSubagent={focusSubagent}
-              onOpenSwarm={() => swarmOpen.set(true)}
-              onCompact={sessionId() ? () => void runSlash("compact") : undefined}
-            />
-          </View>
-        </ActivityContext.Provider>
-        <If when={viewMode() === "trajectory" && sessionId().length > 0}>
-          <WorkspaceSessionTrajectory sessionId={sessionId()} working={effectivePhase() === "working"} cwd={cwd || undefined} />
-        </If>
+        <ChatFeed
+          shownStepsCount={shownSteps().length}
+          feedItems={feedItems()}
+          steeredSeqs={steeredSeqs()}
+          effectivePhase={effectivePhase()}
+          toolEntriesBySeq={toolEntriesBySeq()}
+          deniedToolSeqs={deniedToolSeqs()}
+          turnDurations={turnDurations()}
+          expandedKeys={expandedKeys()}
+          onToggleExpand={toggleExpand}
+          pendingPermissions={pendingPermissions()}
+          pendingInteractions={pendingInteractions()}
+          responding={responding()}
+          scrollRequest={scrollRequest()}
+          issueRevision={issueDirectoryRevision()}
+          repo={repo}
+          cwd={cwd || undefined}
+          branch={currentBranch()}
+          runtimeLabel={currentRuntimeLabel()}
+          runtimeAvailable={currentRuntime()?.available}
+          onPickExample={(text) => {
+            updateDraft(text);
+            focusSeq.set(untracked(focusSeq) + 1);
+          }}
+          onRetryMessage={retryMessage}
+          onEditMessage={editMessage}
+          onRetryError={retryError}
+          onDiagramPress={(ev) => richPreview.set({ kind: "mermaid", source: ev.source })}
+          onGenUiAction={handleGenUiAction}
+          onRespondPermission={(requestId, decision, message) => void answerPermission(requestId, decision, message)}
+          onRespondInteraction={(requestId, decision) => void answerInteraction(requestId, decision)}
+        />
+        <FloatingTaskHud
+          sessionId={sessionId()}
+          layerActive={!swarmOpen()}
+          summary={hudSummary()}
+          todos={latestTodos()}
+          subagents={hudSubagents()}
+          swarm={swarm()}
+          issues={hudIssues()}
+          editedFiles={hudEditedFiles()}
+          telemetry={telemetry()}
+          working={effectivePhase() === "working"}
+          narrow={hudNarrow()}
+          onJumpToPending={jumpToPending}
+          onFocusSubagent={focusSubagent}
+          onOpenSwarm={() => swarmOpen.set(true)}
+          onCompact={sessionId() ? () => void runSlash("compact") : undefined}
+        />
       </View>
 
       <ChatComposer

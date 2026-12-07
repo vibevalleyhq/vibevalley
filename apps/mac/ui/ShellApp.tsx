@@ -19,8 +19,10 @@ import { installUiErrorLogging } from "./infra/uiLogger";
 import { installVdpProbe } from "./infra/vdpProbe";
 import { BridgeProbe } from "./workspace/BridgeProbe";
 import { WorkspaceChatPane } from "./workspace/ChatPane";
+import { WorkspaceFilesPane } from "./workspace/FilesCompanionPane";
 import { Palette } from "./workspace/Palette";
 import { Sidebar } from "./workspace/Sidebar";
+import { WorkspaceTrajectoryPane } from "./workspace/TrajectoryPane";
 
 const shellDesignHost = createAppDesignHost((path) => act({ type: "open_route", path }));
 
@@ -39,6 +41,8 @@ const views: Record<string, Component> = {
   sidebar: Sidebar,
   palette: Palette,
   "workspace-chat": () => <WorkspaceChatPane dictate={dictateSlot} />,
+  "workspace-trajectory": WorkspaceTrajectoryPane,
+  "workspace-files": WorkspaceFilesPane,
   probe: BridgeProbe,
 };
 

@@ -228,14 +228,11 @@ impl Shell {
     }
 
     fn on_show_panel(&mut self, panel: crate::hosted::Panel, window: &mut Window, cx: &mut Context<Self>) {
-        if self.chrome.panel == panel && self.chrome.inspector_open {
-            return;
-        }
         self.chrome.panel = panel;
-        self.chrome.inspector_open = true;
-        self.sync_inspector(window, cx);
-        self.push_sidebar(cx);
-        cx.notify();
+        match panel {
+            crate::hosted::Panel::Files => self.open_companion_files(window, cx),
+            crate::hosted::Panel::Git => self.open_companion_diff(window, cx),
+        }
     }
 
     fn on_expand_dir(&mut self, active: Option<ProjectId>, path: String, cx: &mut Context<Self>) {

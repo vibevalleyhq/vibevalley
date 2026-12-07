@@ -148,7 +148,11 @@ function ChildStepCard(props: { step: SessionChildStep }) {
           <If when={props.step.model}>{(m) => <Text class="font-mono text-2xs text-faint">{m()}</Text>}</If>
         </View>
         <If when={totalTok() > 0}>
-          <Text class="text-2xs text-faint tabular-nums">{`${formatTokens(props.step.inputTokens ?? 0)}→${formatTokens(props.step.outputTokens ?? 0)}`}</Text>
+          <View class="flex-row items-center gap-0.5">
+            <Text class="text-2xs text-faint tabular-nums">{formatTokens(props.step.inputTokens ?? 0)}</Text>
+            <Icon name="next" size={9} tone="faint" />
+            <Text class="text-2xs text-faint tabular-nums">{formatTokens(props.step.outputTokens ?? 0)}</Text>
+          </View>
         </If>
       </View>
       <If when={props.step.thinking}>{(th) => <Text class="truncate text-2xs text-faint">{`${t("web.shell.swarm.transcriptThinking")}: ${th()}`}</Text>}</If>

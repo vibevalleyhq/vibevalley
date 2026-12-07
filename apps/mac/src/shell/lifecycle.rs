@@ -116,7 +116,6 @@ impl Shell {
             this.close_devtools(cx);
             this.overlays.devtools.overlay = None;
             this.chrome.sidebar_sub = None;
-            this.chrome.inspector = None;
             this.overlays.palette = None;
             this.overlays.island = None;
             vibevalley_media::voice::live::stop(None);
@@ -194,12 +193,10 @@ impl Shell {
                 latest_board: None,
                 latest_sessions: None,
                 latest_inbox: None,
-                chat_menu_group: None,
-                tab_list_menu_group: None,
                 tab_context_menu: None,
-                tab_bar_scrolls: HashMap::new(),
+                companion_tab_scroll: gpui::ScrollHandle::new(),
                 terminal_hooks: Default::default(),
-                terminal_hooks_menu_group: None,
+                terminal_hooks_menu_open: false,
                 save_pending: false,
                 fs_tx,
                 dir_refresh_pending: BTreeSet::new(),
@@ -214,8 +211,6 @@ impl Shell {
                 sidebar_sub: Some(sidebar_sub),
                 sidebar_start_scheduled: false,
                 sidebar_retention: Default::default(),
-                inspector: None,
-                inspector_retention: Default::default(),
                 workbench,
                 native_route: initial_native_route,
                 code_viewport_registry,
@@ -223,16 +218,13 @@ impl Shell {
                 modal_overlay: false,
                 global_rail_width: 76.0,
                 panel: Panel::Files,
-                inspector_open: ui_settings.inspector_open,
-                inspector_width: ui_settings.inspector_width,
                 last_route: Some(initial_route),
                 explicit_route: false,
                 sidebar_width: ui_settings.sidebar_width,
                 sidebar_visible: ui_settings.sidebar_visible,
                 resizing_sidebar: false,
-                resizing_inspector: false,
                 split_bounds: SplitBounds::default(),
-                dragging_split: None,
+                dragging_split: false,
                 window_drag_origin: None,
             },
             overlays: NativeOverlays {
@@ -388,7 +380,7 @@ impl Shell {
                         shell.workspace.latest_inbox = Some(inbox);
                         chat_changed = true;
                     }
-                    if git_changed && (shell.chrome.is_code() || shell.chrome.inspector_open) {
+                    if git_changed && (shell.chrome.is_code() || shell.chrome.is_workspace()) {
                         shell.push_sidebar_topics(
                             super::projects::SidebarTopics {
                                 rail: false,
@@ -470,8 +462,6 @@ impl Shell {
                     let was_motion = Ui::get(cx).settings.effective_motion();
                     this.chrome.sidebar_width = settings.sidebar_width;
                     this.chrome.sidebar_visible = settings.sidebar_visible;
-                    this.chrome.inspector_open = settings.inspector_open;
-                    this.chrome.inspector_width = settings.inspector_width;
                     let saved_route = settings.last_route.clone();
                     let ui_size = settings.ui_font_size;
                     let settings_for_cache = settings.clone();

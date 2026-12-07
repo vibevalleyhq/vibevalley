@@ -2,7 +2,7 @@ mod git;
 mod lifecycle;
 mod sidebar;
 pub(in crate::shell) use lifecycle::ProjectOpenError;
-pub(in crate::shell) use sidebar::CHAT_PANE_VIEW;
+pub(in crate::shell) use sidebar::{CHAT_PANE_VIEW, FILES_PANE_VIEW, TRAJECTORY_PANE_VIEW};
 #[cfg(test)]
 mod tests;
 

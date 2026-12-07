@@ -9,6 +9,7 @@ import { useCopy } from "../../../design/copy";
 import { hasOpenModal } from "../../../design/Dialog";
 import { SearchField } from "../../../design/Field";
 import { Icon } from "../../../design/Icon";
+import type { IconName } from "../../../design/icons";
 import { layers } from "../../../design/layerStack";
 import { Quiet } from "../../../design/layout";
 import { Segmented } from "../../../design/Segmented";
@@ -93,28 +94,11 @@ export function RunsPage(props: { approvals?: RunApprovals }) {
   const wide = createMemo(() => box() === 0 || box() >= 768);
   const narrowPane = signal<"list" | "detail">(untracked(() => (parsed().session !== undefined ? "detail" : "list")));
 
-  // Keep search input & narrow pane synced on keep-alive URL navigation / deep links.
+  // Keep search input synced on keep-alive URL navigation / deep links.
   createEffect(
     () => parsed().q ?? "",
     (next) => {
       if (untracked(query).trim() !== next) query.set(next);
-    },
-  );
-  createEffect(
-    () => [parsed().session, allEntries().length] as const,
-    ([sid]) => {
-      if (sid === undefined) {
-        if (!untracked(wide)) narrowPane.set("list");
-        return;
-      }
-      if (!untracked(wide)) narrowPane.set("detail");
-      const found = untracked(allEntries).find((e) => e.id === sid);
-      const repo = found?.kind === "worker" ? found.repo?.trim() : undefined;
-      if (repo && untracked(collapsedProjects).has(repo)) {
-        const next = new Set(untracked(collapsedProjects));
-        next.delete(repo);
-        collapsedProjects.set(next);
-      }
     },
   );
 
@@ -137,6 +121,24 @@ export function RunsPage(props: { approvals?: RunApprovals }) {
     });
     return cachedEntries;
   });
+
+  createEffect(
+    () => [parsed().session, allEntries().length] as const,
+    ([sid]) => {
+      if (sid === undefined) {
+        if (!untracked(wide)) narrowPane.set("list");
+        return;
+      }
+      if (!untracked(wide)) narrowPane.set("detail");
+      const found = untracked(allEntries).find((e) => e.id === sid);
+      const repo = found?.kind === "worker" ? found.repo?.trim() : undefined;
+      if (repo && untracked(collapsedProjects).has(repo)) {
+        const next = new Set(untracked(collapsedProjects));
+        next.delete(repo);
+        collapsedProjects.set(next);
+      }
+    },
+  );
 
   const activeCount = createMemo(() => allEntries().filter((e) => e.active).length);
 
@@ -457,16 +459,16 @@ export function RunsPage(props: { approvals?: RunApprovals }) {
     );
   });
 
-  const sortLabel = (s: RunsSort): string => {
+  const sortMeta = (s: RunsSort): { icon: IconName; label: string } => {
     switch (s) {
       case "recent":
-        return t("web.session.hub.sectionRecent");
+        return { icon: "clock", label: t("web.session.hub.sectionRecent") };
       case "cost":
-        return "$";
+        return { icon: "spend", label: t("web.session.runs.tag.usage") };
       case "errors":
-        return "!";
+        return { icon: "warn", label: t("web.session.runs.span.error") };
       case "context":
-        return "%";
+        return { icon: "bolt", label: t("web.session.hub.telemetry.contextCompact", { pct: "%" }).replace("%%", "%") };
     }
   };
 
@@ -521,18 +523,27 @@ export function RunsPage(props: { approvals?: RunApprovals }) {
         <Segmented testid="runs-scope" label={t("web.session.hub.scopeLabel")} value={scope()} onChange={setScope} options={scopeOptions()} />
         <View testID="runs-sort" class="flex-row items-center gap-1">
           <Each of={runsSorts} key={(s) => s}>
-            {(s) => (
-              <View
-                role="button"
-                testID={`runs-sort-${s()}`}
-                onPress={() => setSort(s())}
-                class={`h-5 flex-1 items-center justify-center rounded-sm border px-1.5 ${
-                  sort() === s() ? "border-line bg-page" : "border-transparent bg-transparent hover:bg-hover"
-                }`}
-              >
-                <Text class={`truncate text-2xs ${sort() === s() ? "font-semibold text-ink" : "text-muted"}`}>{sortLabel(s())}</Text>
-              </View>
-            )}
+            {(s) => {
+              const meta = () => sortMeta(s());
+              const active = () => sort() === s();
+              return (
+                <View
+                  role="button"
+                  testID={`runs-sort-${s()}`}
+                  accessibilityLabel={meta().label}
+                  tooltip={<Bubble text={meta().label} />}
+                  onPress={() => setSort(s())}
+                  class={`h-6 flex-1 flex-row items-center justify-center gap-1 rounded-sm border px-1.5 ${
+                    active() ? "border-line bg-page" : "border-transparent bg-transparent hover:bg-hover"
+                  }`}
+                >
+                  <Icon name={meta().icon} size={11} tone={active() ? "ink" : "muted"} />
+                  <If when={s() === "recent"}>
+                    <Text class={`truncate text-2xs ${active() ? "font-semibold text-ink" : "text-muted"}`}>{meta().label}</Text>
+                  </If>
+                </View>
+              );
+            }}
           </Each>
         </View>
         <If when={batchMode() && batchChecked().size > 0}>

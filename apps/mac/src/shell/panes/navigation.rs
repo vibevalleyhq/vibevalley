@@ -3,10 +3,9 @@ use std::path::{Path, PathBuf};
 use gpui::{AppContext as _, Context, Focusable, Window};
 use serde_json::{Value, json};
 use vibevalley_server::gateway::bridge::BridgeRpc as _;
-use vibevalley_workspace::{Axis, PaneKind, ProjectId, TabId};
+use vibevalley_workspace::{DiffSpec, PaneKind, ProjectId, TabId};
 
 use crate::shell::pane_entity::PaneEntity;
-use v_gpui::terminal::SpawnSpec;
 
 use super::super::{DioramaSlot, NativeRoute, Shell};
 use super::policy::{TabCloseAction, closed_chat_session_id, non_terminal_tab_busy_label, tab_close_action, terminal_history_path};
@@ -67,10 +66,109 @@ impl Shell {
             if let Ok(id) = id
                 && let Some(project) = s.workspace.ws.project_mut(id)
             {
-                project.layout.open(kind);
+                let root = project.root().to_path_buf();
+                project.layout.ensure_session(root);
+                project.layout.open_companion(kind);
                 s.layout_changed(w, cx);
             }
         });
+    }
+
+    pub fn toggle_companion_trajectory(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.show_workspace(cx);
+        self.with_workspace_project(window, cx, |s, id, w, cx| {
+            if let Ok(id) = id
+                && let Some(project) = s.workspace.ws.project_mut(id)
+            {
+                let root = project.root().to_path_buf();
+                project.layout.ensure_session(root);
+                project.layout.toggle_companion(PaneKind::Trajectory);
+                s.layout_changed(w, cx);
+            }
+        });
+    }
+
+    pub fn toggle_companion_diff(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.show_workspace(cx);
+        self.with_workspace_project(window, cx, |s, id, w, cx| {
+            if let Ok(id) = id
+                && let Some(project) = s.workspace.ws.project_mut(id)
+            {
+                let root = project.root().to_path_buf();
+                project.layout.ensure_session(root.clone());
+                let repo = project
+                    .layout
+                    .active_session()
+                    .and_then(|sess| sess.cwd().map(Path::to_path_buf))
+                    .filter(|p| p.is_dir())
+                    .or(Some(root));
+                project.layout.toggle_companion(PaneKind::Diff {
+                    spec: DiffSpec::Uncommitted,
+                    path: None,
+                    repo,
+                });
+                s.layout_changed(w, cx);
+            }
+        });
+    }
+
+    pub fn open_companion_diff(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.show_workspace(cx);
+        self.with_workspace_project(window, cx, |s, id, w, cx| {
+            if let Ok(id) = id
+                && let Some(project) = s.workspace.ws.project_mut(id)
+            {
+                let root = project.root().to_path_buf();
+                project.layout.ensure_session(root.clone());
+                let repo = project
+                    .layout
+                    .active_session()
+                    .and_then(|sess| sess.cwd().map(Path::to_path_buf))
+                    .filter(|p| p.is_dir())
+                    .or(Some(root));
+                project.layout.open_companion(PaneKind::Diff {
+                    spec: DiffSpec::Uncommitted,
+                    path: None,
+                    repo,
+                });
+                s.layout_changed(w, cx);
+            }
+        });
+    }
+
+    pub fn toggle_companion_files(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.show_workspace(cx);
+        self.with_workspace_project(window, cx, |s, id, w, cx| {
+            if let Ok(id) = id
+                && let Some(project) = s.workspace.ws.project_mut(id)
+            {
+                let root = project.root().to_path_buf();
+                project.layout.ensure_session(root);
+                project.layout.toggle_companion(PaneKind::Files);
+                s.layout_changed(w, cx);
+            }
+        });
+    }
+
+    pub fn open_companion_files(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.show_workspace(cx);
+        self.with_workspace_project(window, cx, |s, id, w, cx| {
+            if let Ok(id) = id
+                && let Some(project) = s.workspace.ws.project_mut(id)
+            {
+                let root = project.root().to_path_buf();
+                project.layout.ensure_session(root);
+                project.layout.open_companion(PaneKind::Files);
+                s.layout_changed(w, cx);
+            }
+        });
+    }
+
+    pub fn collapse_companion(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(project) = self.workspace.ws.active_mut() {
+            project.layout.collapse_companion();
+            self.layout_changed(window, cx);
+        }
     }
 
     pub fn open_detail_tab(&mut self, route: &str, window: &mut Window, cx: &mut Context<Self>) {
@@ -86,30 +184,15 @@ impl Shell {
         self.with_workspace_project(window, cx, move |s, id, window, cx| {
             let Ok(pid) = id else { return };
             let Some(project) = s.workspace.ws.project_mut(pid) else { return };
-            if let Some(existing) = project.layout.find(&kind) {
-                project.layout.activate(existing);
-            } else {
-                project.layout.open_adjacent(kind);
-            }
+            let root = project.root().to_path_buf();
+            project.layout.ensure_session(root);
+            project.layout.open_companion(kind);
             s.layout_changed(window, cx);
         });
     }
 
     pub fn open_file(&mut self, path: PathBuf, line: Option<u32>, window: &mut Window, cx: &mut Context<Self>) {
-        self.show_workspace(cx);
-        self.with_workspace_project(window, cx, move |s, id, window, cx| {
-            let Ok(pid) = id else { return };
-            let Some(project) = s.workspace.ws.project_mut(pid) else { return };
-            let tab = project.layout.open(PaneKind::File { path: path.clone() });
-            if let Some(pv) = s.workspace.projects.get_mut(&pid) {
-                pv.tree.selected = Some(path);
-            }
-            s.ensure_panes(window, cx);
-            if let (Some(line), Some(PaneEntity::File(v))) = (line, s.workspace.panes.get(&(pid, tab)).map(|s| &s.entity)) {
-                v.update(cx, |v, cx| v.scroll_to_line(line, cx));
-            }
-            s.layout_changed(window, cx);
-        });
+        self.open_file_adjacent(path, line, window, cx);
     }
 
     pub fn open_file_adjacent(&mut self, path: PathBuf, line: Option<u32>, window: &mut Window, cx: &mut Context<Self>) {
@@ -117,8 +200,18 @@ impl Shell {
         self.with_workspace_project(window, cx, move |s, id, window, cx| {
             let Ok(pid) = id else { return };
             let Some(project) = s.workspace.ws.project_mut(pid) else { return };
-            let resolved = if path.is_absolute() { path } else { project.root().join(path) };
-            let tab = project.layout.open_adjacent(PaneKind::File { path: resolved.clone() });
+            let root = project.root().to_path_buf();
+            project.layout.ensure_session(root.clone());
+            let base = project
+                .layout
+                .active_session()
+                .and_then(|sess| sess.cwd().map(Path::to_path_buf))
+                .filter(|p| p.is_dir())
+                .unwrap_or(root);
+            let resolved = if path.is_absolute() { path } else { base.join(path) };
+            let Some(tab) = project.layout.open_companion(PaneKind::File { path: resolved.clone() }) else {
+                return;
+            };
             if let Some(pv) = s.workspace.projects.get_mut(&pid) {
                 pv.tree.selected = Some(resolved);
             }
@@ -136,39 +229,29 @@ impl Shell {
             let Ok(pid) = id else { return };
             let Some(project) = s.workspace.ws.project_mut(pid) else { return };
             let root = project.root().to_path_buf();
-            let rel = path.map(|p| p.strip_prefix(&root).map(Path::to_path_buf).unwrap_or(p));
-            let spec = if staged {
-                vibevalley_workspace::DiffSpec::Staged
-            } else {
-                vibevalley_workspace::DiffSpec::Unstaged
+            project.layout.ensure_session(root.clone());
+            let default_repo = project
+                .layout
+                .active_session()
+                .and_then(|sess| sess.cwd().map(Path::to_path_buf))
+                .filter(|p| p.is_dir())
+                .unwrap_or(root);
+            let (repo_root, rel) = match path {
+                Some(p) if p.is_dir() => (p, None),
+                Some(p) => {
+                    let rel = p.strip_prefix(&default_repo).map(Path::to_path_buf).unwrap_or(p);
+                    (default_repo, Some(rel))
+                }
+                None => (default_repo, None),
             };
-            project.layout.open_adjacent(PaneKind::Diff { spec, path: rel, repo: None });
+            let spec = if staged { DiffSpec::Staged } else { DiffSpec::Unstaged };
+            project.layout.open_companion(PaneKind::Diff {
+                spec,
+                path: rel,
+                repo: Some(repo_root),
+            });
             s.layout_changed(window, cx);
         });
-    }
-
-    pub(in crate::shell) fn split(&mut self, axis: Axis, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(cwd) = self.next_terminal_directory(cx) else { return };
-        let id = vibevalley_workspace::util::new_id();
-        let Some(project) = self.workspace.ws.active_mut() else { return };
-        if project
-            .layout
-            .split(
-                project.layout.focused,
-                axis,
-                PaneKind::Terminal {
-                    terminal_id: id.clone(),
-                    link: None,
-                    hooks: Default::default(),
-                },
-            )
-            .is_none()
-        {
-            return;
-        }
-        let slot = self.make_terminal(&id, SpawnSpec::shell(cwd), window, cx);
-        self.workspace.terminals.insert(id, slot);
-        self.layout_changed(window, cx);
     }
 
     pub(in crate::shell) fn close_active_tab(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -228,24 +311,29 @@ impl Shell {
 
     fn force_close_tab(&mut self, pid: ProjectId, tab: TabId, window: &mut Window, cx: &mut Context<Self>) {
         let Some(project) = self.workspace.ws.project_mut(pid) else { return };
-        let Some(closed) = project.close_tab(tab) else { return };
-        if let PaneKind::Terminal { terminal_id, .. } = &closed {
-            self.workspace.terminals.remove(terminal_id);
-            let history_path = terminal_history_path(terminal_id);
-            v_core::rt::current_or_global_handle().spawn_blocking(move || {
-                v_term::history::remove_history_file(&history_path);
-            });
+        let closed_tabs = project.close_tab(tab);
+        if closed_tabs.is_empty() {
+            return;
         }
-        if let Some(session_id) = closed_chat_session_id(Some(&closed))
-            && let Some(bridge) = cx.try_global::<crate::hosted::BridgeHub>()
-        {
-            bridge.0.call("session.closeWorkspace".into(), json!({ "id": session_id }), |_| {});
+        for (closed_id, closed_kind) in closed_tabs {
+            if let PaneKind::Terminal { terminal_id, .. } = &closed_kind {
+                self.workspace.terminals.remove(terminal_id);
+                let history_path = terminal_history_path(terminal_id);
+                v_core::rt::current_or_global_handle().spawn_blocking(move || {
+                    v_term::history::remove_history_file(&history_path);
+                });
+            }
+            if let Some(session_id) = closed_chat_session_id(Some(&closed_kind))
+                && let Some(bridge) = cx.try_global::<crate::hosted::BridgeHub>()
+            {
+                bridge.0.call("session.closeWorkspace".into(), json!({ "id": session_id }), |_| {});
+            }
+            self.workspace.panes.remove(&(pid, closed_id));
+            self.workspace.chat_statuses.remove(&(pid, closed_id));
         }
-        self.workspace.panes.remove(&(pid, tab));
-        self.workspace.chat_statuses.remove(&(pid, tab));
         if self.workspace.ws.active_id() == Some(pid) {
-            if self.workspace.ws.active().is_some_and(|p| p.layout.tabs().next().is_none()) {
-                self.new_terminal(None, window, cx);
+            if self.workspace.ws.active().is_some_and(|p| p.layout.sessions.is_empty()) {
+                self.new_chat(None, window, cx);
                 return;
             }
             self.layout_changed(window, cx);
@@ -301,6 +389,8 @@ impl Shell {
         }
         if self.chrome.is_workspace() {
             self.focus_active_pane(window, cx);
+        } else if let Some(slot) = &self.chrome.native_diorama {
+            window.focus(&slot.view.read(cx).focus_handle(cx), cx);
         }
     }
 }

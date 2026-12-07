@@ -401,7 +401,7 @@ export const catalogs = {
         chat: { label: "频道", hint: "频道与话题" },
         issues: { label: "工单", hint: "每张工单从记下到完成" },
         workspace: { hint: "管理仓库与项目", name: "项目" },
-        code: { label: "代码", hint: "审阅 Diff、翻看提交历史与阅读源码" },
+        code: { label: "代码" },
         video: { label: "视频", hint: "本地目录式 Dolly 动效与视频工程工作台" },
         content: { label: "笔记", hint: "块文档、自由画布、多维库与媒体记录" },
         farm: { label: "农场", hint: "3D 纸雕农场与院落现场" },
@@ -3909,7 +3909,6 @@ export const catalogs = {
         openIssue: "看工单",
         openProfile: "看角色",
         orchestratorRole: "主助手",
-        sectionActive: "进行中",
         sectionOrchestrators: "常驻主助手",
         sectionRecent: "最近运行",
         showOlder: "展开更早 {n} 条",
@@ -4317,12 +4316,10 @@ export const catalogs = {
         toggleSidebarTooltip: "收起侧边栏 (⌘B)",
         addRepo: "添加仓库",
         addRepoTooltip: "添加本地仓库或文件夹",
-        newMenu: "新建：{name}",
         running: "正在运行",
         runningAgent: "{agent} 正在运行",
         ready: "待命",
         readyAgent: "{agent} 待命",
-        needsAttention: "需要关注",
         terminalCount: "{n} 个终端",
         workingCount: "{n} 运行中",
         readyCount: "{n} 待命",
@@ -4333,7 +4330,6 @@ export const catalogs = {
         closeFolderMenu: "关闭文件夹",
         repoDetails: "仓库详情",
         backToRepos: "返回仓库列表",
-        mainWorktree: "{label} · 主目录",
         mainLabel: "主目录",
         collapseAll: "折叠全部",
         collapseAllTooltip: "折叠全部仓库与工作树",
@@ -4344,7 +4340,7 @@ export const catalogs = {
         chatWaiting: "等待确认回复",
         revealInFinder: "在 Finder 中显示",
         copyPath: "复制路径",
-        removeWorktree: "删除工作树",
+        terminal: "终端",
         files: "文件",
         gitChanges: "变更",
         gitBranches: "分支",
@@ -5246,7 +5242,7 @@ export const catalogs = {
         chat: { label: "Channels", hint: "Channels and threads" },
         issues: { label: "Issues", hint: "Every issue from creation to completion" },
         workspace: { hint: "Manage repositories and projects", name: "Projects" },
-        code: { label: "Code", hint: "Review diffs, browse commit history, and read source code" },
+        code: { label: "Code" },
         video: { label: "Video", hint: "Directory-based Dolly motion and video project workbench" },
         content: { label: "Notes", hint: "Notes, canvases, databases, and media" },
         farm: { label: "Farm", hint: "3D papercraft farm courtyard" },
@@ -8915,7 +8911,6 @@ export const catalogs = {
         openIssue: "Open ticket",
         openProfile: "Open profile",
         orchestratorRole: "Assistant",
-        sectionActive: "Active",
         sectionOrchestrators: "Assistants",
         sectionRecent: "Recent",
         showOlder: "Show {n} older runs",
@@ -9326,12 +9321,10 @@ export const catalogs = {
         toggleSidebarTooltip: "Hide sidebar (⌘B)",
         addRepo: "Add repository",
         addRepoTooltip: "Add a local repository or folder",
-        newMenu: "New in {name}",
         running: "Running",
         runningAgent: "{agent} running",
         ready: "Ready",
         readyAgent: "{agent} ready",
-        needsAttention: "Needs attention",
         terminalCount: "{n} terminals",
         workingCount: "{n} running",
         readyCount: "{n} ready",
@@ -9342,7 +9335,6 @@ export const catalogs = {
         closeFolderMenu: "Close folder",
         repoDetails: "Repository details",
         backToRepos: "Back to repositories",
-        mainWorktree: "{label} · main",
         mainLabel: "main",
         collapseAll: "Collapse all",
         collapseAllTooltip: "Collapse all repositories and worktrees",
@@ -9353,7 +9345,7 @@ export const catalogs = {
         chatWaiting: "Waiting for confirmation",
         revealInFinder: "Reveal in Finder",
         copyPath: "Copy path",
-        removeWorktree: "Delete worktree",
+        terminal: "Terminal",
         files: "Files",
         gitChanges: "Changes",
         gitBranches: "Branches",
@@ -10445,7 +10437,6 @@ export interface Messages {
   "web.base.pickTooLarge": { readonly name: string | number };
   "web.base.place.chat.hint": undefined;
   "web.base.place.chat.label": undefined;
-  "web.base.place.code.hint": undefined;
   "web.base.place.code.label": undefined;
   "web.base.place.content.hint": undefined;
   "web.base.place.content.label": undefined;
@@ -13792,7 +13783,6 @@ export interface Messages {
   "web.session.hub.scopeLabel": undefined;
   "web.session.hub.search": undefined;
   "web.session.hub.searchHint": undefined;
-  "web.session.hub.sectionActive": undefined;
   "web.session.hub.sectionOrchestrators": undefined;
   "web.session.hub.sectionRecent": undefined;
   "web.session.hub.showOlder": { readonly n: string | number };
@@ -14558,20 +14548,17 @@ export interface Messages {
   "web.shell.sidebar.gitChanges": undefined;
   "web.shell.sidebar.gitCommits": undefined;
   "web.shell.sidebar.mainLabel": undefined;
-  "web.shell.sidebar.mainWorktree": { readonly label: string | number };
-  "web.shell.sidebar.needsAttention": undefined;
   "web.shell.sidebar.newChatHere": undefined;
-  "web.shell.sidebar.newMenu": { readonly name: string | number };
   "web.shell.sidebar.newTerminalHere": undefined;
   "web.shell.sidebar.ready": undefined;
   "web.shell.sidebar.readyAgent": { readonly agent: string | number };
   "web.shell.sidebar.readyCount": { readonly n: string | number };
-  "web.shell.sidebar.removeWorktree": undefined;
   "web.shell.sidebar.repoDetails": undefined;
   "web.shell.sidebar.revealInFinder": undefined;
   "web.shell.sidebar.running": undefined;
   "web.shell.sidebar.runningAgent": { readonly agent: string | number };
   "web.shell.sidebar.tabMore": undefined;
+  "web.shell.sidebar.terminal": undefined;
   "web.shell.sidebar.terminalCount": { readonly n: string | number };
   "web.shell.sidebar.title": undefined;
   "web.shell.sidebar.toggleSidebar": undefined;

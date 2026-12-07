@@ -132,9 +132,9 @@ export function TerminalBlock(props: { preview: CommandPreview; failed: boolean;
     }
   });
   return (
-    <View testID="chat-tool-terminal" class={`gap-1 rounded-md border px-2 py-1.5 ${props.failed ? "border-berry" : "border-line"} bg-code-bg`}>
+    <View testID="chat-tool-terminal" class="gap-1 rounded-md border border-line bg-code-bg px-2.5 py-1.5">
       <If when={props.preview.command.length > 0}>
-        <View class="flex-row items-start gap-1.5">
+        <View class="flex-row items-center gap-1.5">
           <Text testID="chat-tool-terminal-command" class="min-w-0 flex-1 font-mono text-xs leading-4 text-code-ink select-text">
             <Text class="text-faint">{"$ "}</Text>
             {props.preview.command}
@@ -170,12 +170,8 @@ export function TerminalBlock(props: { preview: CommandPreview; failed: boolean;
 /** The exit code a finished command reports, quiet when it is 0. */
 export function ExitChip(props: { code: number }) {
   return (
-    <View
-      testID="chat-tool-exit"
-      class="shrink-0 rounded-full border border-line px-1.5 py-px"
-      style={props.code !== 0 ? { borderColor: mix("berry", 0.45), backgroundColor: mix("berry", 0.08) } : undefined}
-    >
-      <Text class={`text-2xs tabular-nums ${props.code !== 0 ? "text-berry" : "text-faint"}`}>{t("web.shell.chat.toolExit", { code: props.code })}</Text>
+    <View testID="chat-tool-exit" class="shrink-0 rounded-full border border-line bg-side px-1.5 py-px">
+      <Text class={`text-2xs tabular-nums ${props.code !== 0 ? "text-muted" : "text-faint"}`}>{t("web.shell.chat.toolExit", { code: props.code })}</Text>
     </View>
   );
 }

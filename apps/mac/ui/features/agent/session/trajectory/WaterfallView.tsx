@@ -86,7 +86,7 @@ export function WaterfallView(props: {
         const spanMs = Math.max(0, span.end - span.start);
         const critical = spanMs / totalSpanMs >= 0.25 && spanMs >= 1_000;
         const preview = props.summaryOf(span.seq);
-        const head = `${laneNames[span.lane]} · ${secondsText(spanMs)}${critical ? " · ★" : ""}`;
+        const head = `${laneNames[span.lane]} · ${secondsText(spanMs)}`;
         return {
           key: `${span.lane}:${span.seq}:${idx}`,
           testId: barTestIdOf(span.seq, span.lane),
@@ -139,7 +139,7 @@ export function WaterfallView(props: {
       const spanMs = Math.max(0, span.end - span.start);
       const critical = spanMs / totalSpanMs >= 0.25 && spanMs >= 1_000;
       const preview = props.summaryOf(span.seq);
-      const head = `${laneNames[span.lane]} · ${secondsText(spanMs)}${critical ? " · ★" : ""}`;
+      const head = `${laneNames[span.lane]} · ${secondsText(spanMs)}`;
       return {
         key: `${span.lane}:${span.seq}:${idx}`,
         testId: barTestIdOf(span.seq, span.lane),

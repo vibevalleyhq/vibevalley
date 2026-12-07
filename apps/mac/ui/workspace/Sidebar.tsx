@@ -10,7 +10,6 @@ import { useBoardSlice, useInboxSlice, useRailFrame, useSessionsSlice } from "..
 import { readHostParams } from "../infra/hostParams";
 import { ShellIconButton } from "./chrome";
 import { RepoDetailPanel } from "./RepoDetailPanel";
-import { InspectorPane } from "./sidebar/InspectorPane";
 import {
   buildRepoDetailTarget,
   buildRepoTree,
@@ -27,10 +26,6 @@ import { RepoNodeRow } from "./sidebar/TreeRows";
 
 export function Sidebar() {
   const hostParams = readHostParams();
-  if (hostParams.role === "inspector") {
-    return <InspectorPane />;
-  }
-
   const rail = useRailFrame();
   const vvRepos = signal<VvRepo[]>([]);
   const board = useBoardSlice();

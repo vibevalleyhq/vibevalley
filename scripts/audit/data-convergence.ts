@@ -188,7 +188,7 @@ const METRICS: readonly MetricSpec[] = [
     exts: [".rs"],
     patterns: [/\bpush_sidebar(?:_topics)?\s*\(/gu],
     target: 5,
-    ceiling: 35,
+    ceiling: 31,
   },
   {
     id: "mac_scattered_feed_subs",
@@ -228,7 +228,7 @@ const METRICS: readonly MetricSpec[] = [
     exts: [".rs"],
     patterns: [/\bcx\.notify\s*\(\s*\)/gu],
     target: 40,
-    ceiling: 75,
+    ceiling: 66,
   },
   {
     id: "server_slice_str_to_value",

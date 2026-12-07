@@ -500,14 +500,6 @@ impl Shell {
             if let Some(view) = self.shown_sidebar() {
                 views.push(("sidebar".to_string(), self.chrome.global_rail_width, 0.0, view.clone()));
             }
-            if let Some(inspector) = self.shown_inspector() {
-                views.push((
-                    "inspector".to_string(),
-                    (vp_w - self.chrome.inspector_width).max(0.0),
-                    0.0,
-                    inspector.view.clone(),
-                ));
-            }
             if let Some(project) = self.workspace.ws.active()
                 && let Some(tab) = project.layout.active_tab()
                 && let Some(crate::shell::pane_entity::PaneEntity::Hosted(pane_view)) = self.workspace.panes.get(&(project.id(), tab.id)).map(|s| &s.entity)
@@ -594,35 +586,11 @@ impl Shell {
                     },
                 );
             }
-            if self.shown_inspector().is_some() {
-                let div_x = (vp_w - self.chrome.inspector_width).max(0.0);
-                push_hit(
-                    "shell",
-                    "inspector-divider".into(),
-                    "separator",
-                    None,
-                    None,
-                    "apps/mac/src/shell/render.rs:98",
-                    VdpUiBounds {
-                        x: (div_x - 3.0).max(0.0),
-                        y: 0.0,
-                        width: 6.0,
-                        height: vp_h,
-                    },
-                );
-            }
-
             let main_left = rail_w + if self.chrome.sidebar_visible { self.chrome.sidebar_width + 1.0 } else { 0.0 };
-            let main_right = vp_w
-                - if self.shown_inspector().is_some() {
-                    self.chrome.inspector_width + 1.0
-                } else {
-                    0.0
-                };
             let main_bounds = VdpUiBounds {
                 x: main_left,
                 y: 0.0,
-                width: (main_right - main_left).max(0.0),
+                width: (vp_w - main_left).max(0.0),
                 height: vp_h,
             };
             if let Some(project) = self.workspace.ws.active()
@@ -646,6 +614,8 @@ impl Shell {
                     PaneKind::Diorama { scene, .. } => (format!("pane:diorama:{scene}"), "canvas", "apps/mac/src/diorama/view.rs:1"),
                     PaneKind::Hosted { module, .. } => (format!("pane:hosted:{module}"), "region", "apps/mac/src/hosted/view.rs:1"),
                     PaneKind::Chat { .. } => ("pane:chat".to_string(), "region", "apps/mac/src/panes.rs:1"),
+                    PaneKind::Trajectory => ("pane:trajectory".to_string(), "region", "apps/mac/src/shell/pane_layout.rs:1"),
+                    PaneKind::Files => ("pane:files".to_string(), "region", "apps/mac/src/shell/pane_layout.rs:1"),
                 };
                 push_hit(
                     "workspace",

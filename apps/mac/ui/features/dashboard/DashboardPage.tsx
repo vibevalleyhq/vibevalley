@@ -265,9 +265,10 @@ function DashboardOverview() {
                 <A
                   href="/dashboard/runs?scope=active"
                   testID="dashboard-pulse-more"
-                  class="flex-row items-center justify-center border-t border-line px-4 py-2 text-xs font-medium text-muted hover:bg-hover hover:text-ink"
+                  class="flex-row items-center justify-center gap-1 border-t border-line px-4 py-2 text-xs font-medium text-muted hover:bg-hover hover:text-ink"
                 >
-                  <Text class="text-xs font-medium text-muted tabular-nums">{`+${workingSessions().length - 6} →`}</Text>
+                  <Text class="text-xs font-medium text-muted tabular-nums">{`+${workingSessions().length - 6}`}</Text>
+                  <Icon name="next" size={12} tone="muted" />
                 </A>
               </If>
             </View>

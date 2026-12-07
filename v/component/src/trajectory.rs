@@ -702,15 +702,11 @@ pub fn VvTrajectory(props: VvTrajectoryProps, cx: Scope<VvTrajectoryEvent>) -> i
                             });
 
                         if is_error || selected {
-                            row = row.child(
-                                view()
-                                    .absolute()
-                                    .left(px(0.0))
-                                    .top(px(0.0))
-                                    .bottom(px(0.0))
-                                    .w(px(2.0))
-                                    .bg(if is_error { AdaptiveUi::BERRY } else { AdaptiveUi::ACCENT }),
-                            );
+                            row = row.child(view().absolute().left(px(0.0)).top(px(0.0)).bottom(px(0.0)).w(px(2.0)).bg(if is_error {
+                                AdaptiveUi::BERRY
+                            } else {
+                                AdaptiveUi::ACCENT
+                            }));
                         }
 
                         row = row.child(disclosure).child(
@@ -815,7 +811,7 @@ pub fn VvTrajectory(props: VvTrajectoryProps, cx: Scope<VvTrajectoryEvent>) -> i
                                     .flex_shrink(1.0)
                                     .min_w(px(0.0))
                                     .max_w(px(180.0))
-                                    .child(text("→").flex_shrink_0().text_size(px(10.5)).text_color(AdaptiveUi::FAINT))
+                                    .child(vv_icon().name("next").size(10.0).tone("faint"))
                                     .child(
                                         text(res.clone())
                                             .font_family(CODE_FONT_MONO)

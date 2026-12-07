@@ -5,7 +5,6 @@ use gpui::{App, AppContext as _, Context, Focusable, Window};
 use serde_json::Map;
 use v_vfs::SearchOptions;
 use vibevalley_protocol::{BoardSlice, Issue, IssueStageKind, IssueStatus};
-use vibevalley_workspace::Axis;
 
 use crate::hosted::frames::{self, PaletteMode};
 use crate::hosted::{Action, BridgeHub, HostedEvent, HostedView, Panel};
@@ -202,19 +201,15 @@ impl Shell {
                 let route = self.next_reviewable_issue_route(cx);
                 self.navigate_workbench(&route, cx);
             }
-            "terminal.new" => self.new_terminal(None, window, cx),
-            "pane.split_right" => self.split(Axis::Horizontal, window, cx),
-            "pane.split_down" => self.split(Axis::Vertical, window, cx),
+            "terminal.new" | "pane.split_right" | "pane.split_down" => self.new_terminal(None, window, cx),
             "pane.close" => self.close_active_tab(window, cx),
-            "panel.files" | "panel.git" => {
-                self.show_workspace(cx);
-                self.with_workspace_project(window, cx, |_, _, _, _| {});
-                self.chrome.panel = if id == "panel.git" { Panel::Git } else { Panel::Files };
-                self.chrome.inspector_open = true;
-                self.save_settings(cx);
-                self.sync_inspector(window, cx);
-                self.push_sidebar(cx);
-                cx.notify();
+            "panel.files" => {
+                self.chrome.panel = Panel::Files;
+                self.open_companion_files(window, cx);
+            }
+            "panel.git" => {
+                self.chrome.panel = Panel::Git;
+                self.open_companion_diff(window, cx);
             }
             "git.diff" => self.on_action(Action::OpenDiff { path: None, staged: false }, window, cx),
             "git.diff_staged" => self.on_action(Action::OpenDiff { path: None, staged: true }, window, cx),
@@ -225,7 +220,7 @@ impl Shell {
                 }
             }
             "sidebar.toggle" => self.toggle_sidebar(cx),
-            "inspector.toggle" => self.toggle_inspector(cx),
+            "inspector.toggle" => self.toggle_inspector(window, cx),
             "font.increase" => self.adjust_font_size(1.0, cx),
             "font.decrease" => self.adjust_font_size(-1.0, cx),
             "font.reset" => self.reset_font_size(cx),

@@ -9,7 +9,7 @@ import { SearchField } from "../../design/Field";
 import { Icon } from "../../design/Icon";
 import type { IconName } from "../../design/icons";
 import { hasDirtySaveBar } from "../../design/KeyField";
-import { ActiveBar, PageHeader } from "../../design/layout";
+import { ActiveBar, Kbd, PageHeader } from "../../design/layout";
 import { openShortcutSheet } from "../../design/ShortcutSheet";
 import { Splitter, usePaneWidth } from "../../design/Splitter";
 import { matches } from "../../infra/base/search";
@@ -603,7 +603,7 @@ export function SettingsPage(props: { rest: string }) {
                       <Icon name="info" size={14} tone="muted" />
                     </View>
                     <Text class="min-w-0 flex-1 truncate text-sm font-medium text-muted">{t("web.setting.shortcuts")}</Text>
-                    <Text class="font-mono text-2xs text-faint">?</Text>
+                    <Kbd>?</Kbd>
                   </View>
                 </View>
               </View>

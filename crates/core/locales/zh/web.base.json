@@ -22,8 +22,7 @@
       "name": "项目"
     },
     "code": {
-      "label": "代码",
-      "hint": "审阅 Diff、翻看提交历史与阅读源码"
+      "label": "代码"
     },
     "video": {
       "label": "视频",
