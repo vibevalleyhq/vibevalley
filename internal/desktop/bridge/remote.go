@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"strconv"
 	"strings"
@@ -18,11 +19,33 @@ import (
 	kitnet "vibevalley.dev/vibevalley/kit/net"
 )
 
+const (
+	defaultRemoteDialTimeout           = 5 * time.Second
+	defaultRemoteTLSHandshakeTimeout   = 5 * time.Second
+	defaultRemoteResponseHeaderTimeout = 15 * time.Second
+	defaultRemoteIdleConnTimeout       = 90 * time.Second
+	defaultRemoteRequestTimeout        = 30 * time.Second
+)
+
+func newRemoteHTTPTransport() *http.Transport {
+	return &http.Transport{
+		DialContext: (&net.Dialer{
+			Timeout:   defaultRemoteDialTimeout,
+			KeepAlive: 30 * time.Second,
+		}).DialContext,
+		TLSHandshakeTimeout:   defaultRemoteTLSHandshakeTimeout,
+		ResponseHeaderTimeout: defaultRemoteResponseHeaderTimeout,
+		IdleConnTimeout:       defaultRemoteIdleConnTimeout,
+		MaxIdleConnsPerHost:   16,
+	}
+}
+
 // RemoteTransport speaks VibeValley's /api/v1 HTTP + Bearer + SSE (Last-Event-ID) wire protocol.
 type RemoteTransport struct {
-	baseURL string
-	token   kitcore.Secret[string]
-	client  *http.Client
+	baseURL   string
+	token     kitcore.Secret[string]
+	client    *http.Client
+	sseClient *http.Client
 
 	mu          sync.Mutex
 	tasks       *kitcore.TaskGroup
@@ -39,7 +62,14 @@ func NewRemoteTransport(baseURL, bearerToken string) (*RemoteTransport, error) {
 	return &RemoteTransport{
 		baseURL: trimmed,
 		token:   kitcore.NewSecret(bearerToken),
-		client:  &http.Client{},
+		client: &http.Client{
+			Timeout:   defaultRemoteRequestTimeout,
+			Transport: newRemoteHTTPTransport(),
+		},
+		sseClient: &http.Client{
+			// SSE streams stay open indefinitely; only dial/TLS/header timeouts apply.
+			Transport: newRemoteHTTPTransport(),
+		},
 	}, nil
 }
 
@@ -85,15 +115,45 @@ func (rt *RemoteTransport) Call(ctx context.Context, op string, body json.RawMes
 	return CallReply{Payload: raw}, nil
 }
 
-// HydrateAll fetches all 6 initial slices from GET /api/v1/slice/{name}.
+// HydrateAll fetches all 6 initial slices concurrently from GET /api/v1/slice/{name}.
 func (rt *RemoteTransport) HydrateAll(ctx context.Context, target *Bridge) error {
-	var bundle protocol.SliceBundle
-	for _, kind := range protocol.AllSliceKinds {
-		raw, err := rt.fetchSlice(ctx, kind)
-		if err != nil {
-			return err
+	fetchCtx, cancel := context.WithCancel(ctx)
+	defer cancel()
+
+	type sliceResult struct {
+		kind protocol.SliceKind
+		raw  []byte
+		err  error
+	}
+	results := make([]sliceResult, len(protocol.AllSliceKinds))
+
+	var wg sync.WaitGroup
+	tg := kitcore.NewTaskGroup(fetchCtx)
+	defer tg.Shutdown(time.Second)
+
+	for i, kind := range protocol.AllSliceKinds {
+		idx, k := i, kind
+		wg.Add(1)
+		if !tg.Go("hydrate-slice-"+string(k), func(runCtx context.Context) {
+			defer wg.Done()
+			raw, err := rt.fetchSlice(runCtx, k)
+			results[idx] = sliceResult{kind: k, raw: raw, err: err}
+			if err != nil {
+				cancel()
+			}
+		}) {
+			wg.Done()
+			results[idx] = sliceResult{kind: k, err: fetchCtx.Err()}
 		}
-		if err := decodeSliceInto(&bundle, kind, raw); err != nil {
+	}
+	wg.Wait()
+
+	var bundle protocol.SliceBundle
+	for _, res := range results {
+		if res.err != nil {
+			return res.err
+		}
+		if err := decodeSliceInto(&bundle, res.kind, res.raw); err != nil {
 			return err
 		}
 	}
@@ -156,7 +216,11 @@ func (rt *RemoteTransport) runSSEOnce(ctx context.Context, target *Bridge) error
 		req.Header.Set("Last-Event-ID", lastID)
 	}
 
-	resp, err := rt.client.Do(req)
+	sseClient := rt.sseClient
+	if sseClient == nil {
+		sseClient = rt.client
+	}
+	resp, err := sseClient.Do(req)
 	if err != nil {
 		return err
 	}
@@ -206,6 +270,12 @@ func (rt *RemoteTransport) Close() {
 	}
 	if tg != nil {
 		_ = tg.Shutdown(2 * time.Second)
+	}
+	if rt.client != nil {
+		rt.client.CloseIdleConnections()
+	}
+	if rt.sseClient != nil {
+		rt.sseClient.CloseIdleConnections()
 	}
 }
 

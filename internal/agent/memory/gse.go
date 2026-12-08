@@ -1,6 +1,7 @@
 package memory
 
 import (
+	"bufio"
 	"bytes"
 	"compress/gzip"
 	_ "embed"
@@ -8,11 +9,13 @@ import (
 	"io"
 	"math"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
 	"sync"
 	"unicode"
+	"unicode/utf8"
 )
 
 //go:embed data/zh_s.txt.gz
@@ -101,69 +104,81 @@ var (
 	dictInst *dictionary
 )
 
+func buildDictFromGzip(gzData []byte) *dictionary {
+	gr, err := gzip.NewReader(bytes.NewReader(gzData))
+	if err != nil {
+		panic("memory: invalid gzip data: " + err.Error())
+	}
+	defer gr.Close()
+
+	var blob strings.Builder
+	blob.Grow(4 << 20)
+	entries := make([]dictEntry, 0, 360000)
+
+	scanner := bufio.NewScanner(gr)
+	scanner.Buffer(make([]byte, 0, 64*1024), 1024*1024)
+	for scanner.Scan() {
+		line := scanner.Text()
+		before, after, ok0 := strings.Cut(line, " ")
+		if !ok0 {
+			continue
+		}
+		word := strings.TrimSpace(before)
+		freqText := after
+		if head, _, ok1 := strings.Cut(after, " "); ok1 {
+			freqText = head
+		}
+		freqText = strings.TrimSpace(freqText)
+		f, ok := goParseFloat(freqText)
+		if !ok || f < 2.0 {
+			continue
+		}
+		if utf8.RuneCountInString(word) < 2 {
+			f = 2.0
+		}
+		key := keyOf(word)
+		if len(key) <= math.MaxUint16 && blob.Len() <= math.MaxUint32 {
+			off := uint32(blob.Len())
+			blob.WriteString(key)
+			entries = append(entries, dictEntry{
+				offset: off,
+				length: uint16(len(key)),
+				freq:   f,
+			})
+		}
+	}
+	if err := scanner.Err(); err != nil {
+		panic("memory: gzip scan failed: " + err.Error())
+	}
+
+	blobStr := blob.String()
+	// SortStableFunc preserves input order for equal keys so first-occurrence wins during dedup.
+	slices.SortStableFunc(entries, func(a, b dictEntry) int {
+		return strings.Compare(a.word(blobStr), b.word(blobStr))
+	})
+
+	total := 0.0
+	write := 0
+	for i := range entries {
+		if write > 0 && entries[i].word(blobStr) == entries[write-1].word(blobStr) {
+			continue
+		}
+		entries[write] = entries[i]
+		total += entries[i].freq
+		write++
+	}
+	entries = entries[:write]
+
+	return &dictionary{
+		blob:    blobStr,
+		entries: entries,
+		total:   total,
+	}
+}
+
 func loadDict() *dictionary {
 	dictOnce.Do(func() {
-		text := gunzipText(zhDictGz)
-		raw := make(map[string]float64, 360000)
-		total := 0.0
-		for line := range strings.SplitSeq(text, "\n") {
-			before, after, ok0 := strings.Cut(line, " ")
-			if !ok0 {
-				continue
-			}
-			word := strings.TrimSpace(before)
-			rest := after
-			freqText := rest
-			if before, _, ok0 := strings.Cut(rest, " "); ok0 {
-				freqText = before
-			}
-			freqText = strings.TrimSpace(freqText)
-			f, ok := goParseFloat(freqText)
-			if !ok || f < 2.0 {
-				continue
-			}
-			if len([]rune(word)) < 2 {
-				f = 2.0
-			}
-			key := keyOf(word)
-			if _, exists := raw[key]; exists {
-				continue
-			}
-			raw[key] = f
-			total += f
-		}
-
-		type pair struct {
-			k string
-			f float64
-		}
-		pairs := make([]pair, 0, len(raw))
-		totalBytes := 0
-		for k, f := range raw {
-			pairs = append(pairs, pair{k: k, f: f})
-			totalBytes += len(k)
-		}
-		sort.Slice(pairs, func(i, j int) bool { return pairs[i].k < pairs[j].k })
-
-		var blob strings.Builder
-		blob.Grow(totalBytes)
-		entries := make([]dictEntry, 0, len(pairs))
-		for _, p := range pairs {
-			if len(p.k) <= math.MaxUint16 && blob.Len() <= math.MaxUint32 {
-				off := uint32(blob.Len())
-				blob.WriteString(p.k)
-				entries = append(entries, dictEntry{
-					offset: off,
-					length: uint16(len(p.k)),
-					freq:   p.f,
-				})
-			}
-		}
-		dictInst = &dictionary{
-			blob:    blob.String(),
-			entries: entries,
-			total:   total,
-		}
+		dictInst = buildDictFromGzip(zhDictGz)
 	})
 	return dictInst
 }

@@ -33,8 +33,8 @@ func listAppliedServerMigrations(ctx context.Context, pool *db.SqlPool, existing
 	return versions, rows.Err()
 }
 
-// VerifySchema performs boot-time full column-level verification across all 37 tables
-// (29 business + 2 kit mechanism + 6 durable agent tables), rejecting any missing table,
+// VerifySchema performs boot-time full column-level verification across all 38 tables
+// (30 business + 2 kit mechanism + 6 durable agent tables), rejecting any missing table,
 // missing column, or unexpected NOT NULL column without default.
 func VerifySchema(ctx context.Context, pool *db.SqlPool, dbPath string) error {
 	existing, err := db.ListExistingTables(ctx, pool, sqliteFTSPrefixes)

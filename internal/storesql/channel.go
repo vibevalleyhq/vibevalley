@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"strings"
 
@@ -1019,6 +1020,18 @@ func scanPlacedRows(rows *sql.Rows) ([]PlacedRow, error) {
 }
 
 func (s *ChannelService) InsertMessageInTx(ctx context.Context, tx *db.Tx, msg NewMessage) (int64, error) {
+	if tx.Backend() == db.BackendPostgres {
+		// Lock the parent channel row so concurrent PG READ COMMITTED inserts
+		// serialize their MAX(number)+1 computation cleanly without 23505 races.
+		var lockedID string
+		lockQ := db.NewRawQuery(tx.Backend()).
+			SQL(`SELECT "id" FROM "channel" WHERE "id" = `).
+			Bind(db.TextVal(msg.ChannelID)).
+			SQL(` FOR UPDATE`)
+		if err := lockQ.QueryRow(ctx, tx).Scan(&lockedID); err != nil && !errors.Is(err, sql.ErrNoRows) {
+			return 0, wrapErr("channel.insert_message.lock_channel", err)
+		}
+	}
 	hasFile, hasImage := metaAttachmentFlags(msg.Meta)
 	rq := db.NewRawQuery(tx.Backend())
 	rq.SQL(`INSERT INTO "channel_message" ("id", "channel_id", "number", "sender_id", "sender_kind", "sender_name", "sender_agent", "kind", "body", "meta", "system_code", "send_key", "created_at", "revision", "reply_number", "has_file", "has_image", "has_link") VALUES (`).

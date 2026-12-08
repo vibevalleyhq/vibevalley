@@ -72,19 +72,33 @@ func (r *PixelRenderer) SkippedRedundantFrames() uint64 {
 
 // EstimatedTargetBytes returns estimated RAM held by cached pixel buffers and LUTs.
 func (r *PixelRenderer) EstimatedTargetBytes() int {
-	gbufBytes := ArtW * ArtH * (4 + 4 + 4 + 4 + 1 + 1 + 1 + 1) * 2
-	lutCount := 0
+	const singleGBufBytes = ArtW * ArtH * (4 + 4 + 4 + 4 + 1 + 1 + 1 + 1)
+	total := 0
+	if r.staticGBuf != nil {
+		total += singleGBufBytes
+	}
+	if r.frameGBuf != nil {
+		total += singleGBufBytes
+	}
 	for _, l := range r.cachedLUT {
 		if l != nil {
-			lutCount++
+			total += 32 * 32 * 32 * 3
 		}
 	}
-	return gbufBytes + lutCount*(32*32*32*3) + len(r.artRGB)
+	total += len(r.artRGB)
+	return total
 }
 
-// ReleaseTransientTargets drops cached static/frame keys when the diorama pane hibernates.
+// ReleaseTransientTargets releases transient render buffers and drops cached static/frame keys
+// when the diorama pane hibernates. Buffers are lazily re-allocated on the next render.
 func (r *PixelRenderer) ReleaseTransientTargets() int {
 	freed := r.EstimatedTargetBytes()
+	r.staticGBuf = nil
+	r.frameGBuf = nil
+	r.cachedLUT = [4]*PaletteLut{}
+	r.lightScratch = nil
+	r.lights = nil
+	r.artRGB = nil
 	r.hasStaticKey = false
 	r.hasLastFrame = false
 	return freed
@@ -117,6 +131,18 @@ func (r *PixelRenderer) ensureLUT(tod TimeOfDay) (int, *PaletteLut) {
 }
 
 func (r *PixelRenderer) shadeArt(world *DioramaWorld) (staticCached bool) {
+	if r.staticGBuf == nil {
+		r.staticGBuf = NewGBuffer(ArtW, ArtH)
+	}
+	if r.frameGBuf == nil {
+		r.frameGBuf = NewGBuffer(ArtW, ArtH)
+	}
+	if r.lightScratch == nil {
+		r.lightScratch = NewLightScratch()
+	}
+	if len(r.artRGB) != ArtW*ArtH*3 {
+		r.artRGB = make([]byte, ArtW*ArtH*3)
+	}
 	sKey := staticCacheKey{tod: world.TimeOfDay, fp: world.StaticLayoutFingerprint()}
 	moodIdx, lut := r.ensureLUT(world.TimeOfDay)
 	if r.hasStaticKey && r.cachedStaticKey == sKey {

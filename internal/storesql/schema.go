@@ -1,7 +1,7 @@
 // Package storesql implements VibeValley's L2 dual-backend SQL persistence adapter
 // (SQLite default + optional PostgreSQL behind `-tags team`).
 //
-// All 37 SQL table definitions (29 business tables, 2 mechanism tables, 6 durable
+// All 38 SQL table definitions (30 business tables, 2 mechanism tables, 6 durable
 // agent tables) and internal row structures are kept private inside internal/storesql.
 package storesql
 
@@ -436,6 +436,10 @@ var (
 			"error_text", "created_at_ms", "updated_at_ms",
 		},
 	}
+	tblDomainKV = db.TableDef{
+		Name:    "domain_kv",
+		Columns: []string{"namespace", "key", "value_json", "updated_at"},
+	}
 )
 
 var businessTableDefs = []db.TableDef{
@@ -448,6 +452,7 @@ var businessTableDefs = []db.TableDef{
 	tblConnectorInbound,
 	tblConnectorOutbox,
 	tblCron,
+	tblDomainKV,
 	tblEntityLink,
 	tblIssue,
 	tblIssueActivity,
@@ -484,8 +489,8 @@ var durableTableDefs = []db.TableDef{
 	tblDurableTask,
 }
 
-// ExpectedFullSchema returns ExpectedTable descriptors for all 37 tables
-// (29 business + 2 mechanism + 6 durable).
+// ExpectedFullSchema returns ExpectedTable descriptors for all 38 tables
+// (30 business + 2 mechanism + 6 durable).
 func ExpectedFullSchema() []db.ExpectedTable {
 	out := make([]db.ExpectedTable, 0, len(businessTableDefs)+len(kitTableDefs)+len(durableTableDefs))
 	for _, t := range businessTableDefs {

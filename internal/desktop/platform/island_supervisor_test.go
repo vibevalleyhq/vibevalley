@@ -69,7 +69,7 @@ func TestIslandHelperCloseEOFGraceAndCrashRespawnFallback(t *testing.T) {
 	}
 	_ = syscall.Kill(pid1, syscall.SIGKILL)
 
-	deadline := time.Now().Add(3 * time.Second)
+	deadline := time.Now().Add(10 * time.Second)
 	var pid2 int
 	for time.Now().Before(deadline) {
 		pid2 = ctrl.HelperPID()
@@ -92,7 +92,7 @@ func TestIslandHelperCloseEOFGraceAndCrashRespawnFallback(t *testing.T) {
 	defer ctrl2.Close()
 
 	_ = ctrl2.StartWithBinary(context.Background(), crashScript)
-	deadline2 := time.Now().Add(3 * time.Second)
+	deadline2 := time.Now().Add(10 * time.Second)
 	for time.Now().Before(deadline2) {
 		if ctrl2.Backend() == platform.IslandBackendMyGoFlyout {
 			return

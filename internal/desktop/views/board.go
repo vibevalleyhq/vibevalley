@@ -166,16 +166,13 @@ type boardExtraState struct {
 	triageLoading     bool
 }
 
-var (
-	boardExtraMu sync.Mutex
-	boardExtras  = make(map[*Workbench]*boardExtraState)
-)
+var boardExtraMu sync.Mutex
 
 func getBoardExtra(w *Workbench) *boardExtraState {
 	boardExtraMu.Lock()
 	defer boardExtraMu.Unlock()
-	if ex, ok := boardExtras[w]; ok {
-		return ex
+	if w != nil && w.boardExtra != nil {
+		return w.boardExtra
 	}
 	ex := &boardExtraState{
 		chromeRev:        myui.NewSignal[uint64](1),
@@ -199,7 +196,9 @@ func getBoardExtra(w *Workbench) *boardExtraState {
 		diffByIssue:      make(map[protocol.IssueId]*protocol.Changes),
 		loadingMeta:      make(map[protocol.IssueId]bool),
 	}
-	boardExtras[w] = ex
+	if w != nil {
+		w.boardExtra = ex
+	}
 	return ex
 }
 

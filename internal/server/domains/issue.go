@@ -17,6 +17,7 @@ import (
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/internal/storesql"
 	kitcore "vibevalley.dev/vibevalley/kit/core"
+	"vibevalley.dev/vibevalley/kit/db"
 )
 
 // IssueService manages board issues, comments, reviews, splits, triage, and BoardSlice projections
@@ -383,8 +384,9 @@ func (s *IssueService) UpdateStatus(ctx context.Context, req protocol.IssueStatu
 
 // placeIssueInLane assigns target.Rank so core.IssueOrder places target immediately
 // before beforeID within target.Status (or at the end of the lane if beforeID is empty).
+// All sibling rank updates are persisted atomically in a single SQLite/PG write transaction.
 func (s *IssueService) placeIssueInLane(ctx context.Context, target *protocol.Issue, beforeID string) error {
-	all, err := s.store.SQL.Issue.All(ctx)
+	all, err := s.store.SQL.Issue.ListBoardWindow(ctx, 500, nil)
 	if err != nil {
 		return err
 	}
@@ -403,6 +405,8 @@ func (s *IssueService) placeIssueInLane(ctx context.Context, target *protocol.Is
 		return nil
 	}
 
+	dirtyIdx := make(map[int]bool)
+
 	// Normalize any missing or non-monotonic sibling ranks so midpoint math is always valid.
 	var prev int64
 	for i := range siblings {
@@ -412,17 +416,33 @@ func (s *IssueService) placeIssueInLane(ctx context.Context, target *protocol.Is
 				r = prev + step
 			}
 			siblings[i].Rank = &r
-			if err := s.store.SQL.Issue.Put(ctx, &siblings[i]); err != nil {
-				return err
-			}
+			dirtyIdx[i] = true
 		}
 		prev = *siblings[i].Rank
+	}
+
+	commitDirty := func() error {
+		if len(dirtyIdx) == 0 {
+			return nil
+		}
+		_, _, txErr := db.RunTx(ctx, s.store.SQL.Pool(), func(tx *db.Tx) (struct{}, error) {
+			for i := range siblings {
+				if !dirtyIdx[i] {
+					continue
+				}
+				if err := s.store.SQL.Issue.PutInTx(ctx, tx, &siblings[i]); err != nil {
+					return struct{}{}, err
+				}
+			}
+			return struct{}{}, nil
+		})
+		return txErr
 	}
 
 	if beforeID == "" {
 		r := *siblings[len(siblings)-1].Rank + step
 		target.Rank = &r
-		return nil
+		return commitDirty()
 	}
 
 	idx := -1
@@ -435,22 +455,22 @@ func (s *IssueService) placeIssueInLane(ctx context.Context, target *protocol.Is
 	if idx < 0 {
 		r := *siblings[len(siblings)-1].Rank + step
 		target.Rank = &r
-		return nil
+		return commitDirty()
 	}
 	if idx == 0 {
 		r := *siblings[0].Rank - step
 		target.Rank = &r
-		return nil
+		return commitDirty()
 	}
 	lo := *siblings[idx-1].Rank
 	hi := *siblings[idx].Rank
 	if hi-lo > 1 {
 		r := lo + (hi-lo)/2
 		target.Rank = &r
-		return nil
+		return commitDirty()
 	}
 
-	// Dense collision: renumber lane cleanly leaving a full step slot before idx.
+	// Dense collision: renumber lane cleanly leaving a full step slot before idx in one transaction.
 	var slot int64 = 1
 	for i := range siblings {
 		if i == idx {
@@ -460,12 +480,10 @@ func (s *IssueService) placeIssueInLane(ctx context.Context, target *protocol.Is
 		}
 		r := slot * step
 		siblings[i].Rank = &r
-		if err := s.store.SQL.Issue.Put(ctx, &siblings[i]); err != nil {
-			return err
-		}
+		dirtyIdx[i] = true
 		slot++
 	}
-	return nil
+	return commitDirty()
 }
 
 // PreviewStatusUpdate returns a dry-run preview of a status transition.
@@ -880,9 +898,10 @@ func (s *IssueService) TriageDismiss(_ context.Context, id string) *protocol.Api
 	return nil
 }
 
-// PublishBoard computes BoardSlice via core.ProjectBoard and publishes it to StateFeed.
+// PublishBoard computes BoardSlice via core.ProjectBoard (using bounded BoardWindow)
+// and publishes it to StateFeed.
 func (s *IssueService) PublishBoard(ctx context.Context) {
-	issues, _ := s.store.SQL.Issue.All(ctx)
+	issues, _ := s.store.SQL.Issue.ListBoardWindow(ctx, 200, nil)
 	sessions, _ := s.store.SQL.Session.All(ctx)
 	var channels []protocol.Channel
 	s.mu.Lock()

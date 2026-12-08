@@ -17,6 +17,7 @@ import (
 
 	"github.com/egoist/mygo/style"
 	myui "github.com/egoist/mygo/ui"
+	"vibevalley.dev/vibevalley/internal/desktop/bridge"
 	"vibevalley.dev/vibevalley/internal/desktop/platform"
 	"vibevalley.dev/vibevalley/internal/desktop/shell"
 	"vibevalley.dev/vibevalley/internal/protocol"
@@ -82,38 +83,41 @@ type channelComposerExtra struct {
 	autocompleteDismissed string
 	composerCaret         int
 	quickSwitchIdx        int
+	timelineCacheKey      string
+	timelineCacheSnap     channelTimelineSnapshot
+	timelineCacheValid    bool
+	timelineSortCount     int64
 }
 
-var (
-	channelExtraMu sync.Mutex
-	channelExtras  = map[*Workbench]*channelComposerExtra{}
-)
+var channelExtraMu sync.Mutex
 
 func getChannelExtra(w *Workbench) *channelComposerExtra {
 	channelExtraMu.Lock()
 	defer channelExtraMu.Unlock()
-	ex, ok := channelExtras[w]
-	if !ok {
-		ex = &channelComposerExtra{
-			teammatesOpen:    true,
-			createName:       myui.NewSignal(""),
-			createDesc:       myui.NewSignal(""),
-			editChName:       myui.NewSignal(""),
-			editChDesc:       myui.NewSignal(""),
-			searchQuery:      myui.NewSignal(""),
-			editMsgDraft:     myui.NewSignal(""),
-			issueTitleDraft:  myui.NewSignal(""),
-			threadReplyDraft: myui.NewSignal(""),
-			threadReplies:    make(map[string][]LocalChatMessage),
-			emojiSearchQuery: myui.NewSignal(""),
-			quickSwitchQuery: myui.NewSignal(""),
-			codeWrapMap:        make(map[string]bool),
-			hoverRev:           myui.NewSignal(0),
-			composerFocusedSig: myui.NewSignal(false),
-			scrollState:        myui.NewScrollState(),
-			draftByChannel:     make(map[string]string),
-		}
-		channelExtras[w] = ex
+	if w != nil && w.channelExtra != nil {
+		return w.channelExtra
+	}
+	ex := &channelComposerExtra{
+		teammatesOpen:      true,
+		createName:         myui.NewSignal(""),
+		createDesc:         myui.NewSignal(""),
+		editChName:         myui.NewSignal(""),
+		editChDesc:         myui.NewSignal(""),
+		searchQuery:        myui.NewSignal(""),
+		editMsgDraft:       myui.NewSignal(""),
+		issueTitleDraft:    myui.NewSignal(""),
+		threadReplyDraft:   myui.NewSignal(""),
+		threadReplies:      make(map[string][]LocalChatMessage),
+		emojiSearchQuery:   myui.NewSignal(""),
+		quickSwitchQuery:   myui.NewSignal(""),
+		codeWrapMap:        make(map[string]bool),
+		hoverRev:           myui.NewSignal(0),
+		composerFocusedSig: myui.NewSignal(false),
+		scrollState:        myui.NewScrollState(),
+		draftByChannel:     make(map[string]string),
+	}
+	if w != nil {
+		w.channelExtra = ex
 	}
 	return ex
 }
@@ -135,7 +139,7 @@ func (w *Workbench) SendChannelMessage(s *shell.Shell, channelID, body, noteCard
 	noteCard := strings.TrimSpace(noteCardID)
 	hasPendingAttach := false
 	channelExtraMu.Lock()
-	if ex, ok := channelExtras[w]; ok && (ex.pendingAttachID != "" || ex.pendingAttachment != "") {
+	if ex := w.channelExtra; ex != nil && (ex.pendingAttachID != "" || ex.pendingAttachment != "") {
 		hasPendingAttach = true
 	}
 	channelExtraMu.Unlock()
@@ -174,7 +178,7 @@ func (w *Workbench) SendChannelMessage(s *shell.Shell, channelID, body, noteCard
 	var picked []PickedChannelName
 	var replyToNum *int64
 	channelExtraMu.Lock()
-	if ex, ok := channelExtras[w]; ok {
+	if ex := w.channelExtra; ex != nil {
 		if ex.pendingAttachID != "" {
 			attachIDs = append(attachIDs, ex.pendingAttachID)
 		}
@@ -514,37 +518,41 @@ func (w *Workbench) CreateMessageThread(s *shell.Shell, msgID protocol.MessageId
 	return err
 }
 
-// UploadChannelAttachment dispatches attachment.create from the channel composer.
+// UploadChannelAttachment dispatches attachment.create from the channel composer via RunRPCAsync (VV-023).
 func (w *Workbench) UploadChannelAttachment(s *shell.Shell, name, mimeType string, data []byte) error {
 	if s == nil || s.Bridge == nil {
 		return nil
 	}
-	raw, err := s.Bridge.Call(context.Background(), protocol.EndpointAttachmentCreate.Op(), protocol.AttachmentUpload{
-		Name: name,
-		Type: mimeType,
-		Data: base64.StdEncoding.EncodeToString(data),
-	})
+	var retErr error
 	var thumb myui.ImageSource
 	if strings.HasPrefix(strings.ToLower(mimeType), "image/") && len(data) > 0 {
 		if decoded, decErr := myui.DecodeImage(data); decErr == nil {
 			thumb = decoded
 		}
 	}
-	ex := getChannelExtra(w)
-	channelExtraMu.Lock()
-	ex.pendingAttachment = name
-	ex.pendingAttachImg = thumb
-	if err == nil && len(raw.Payload) > 0 {
-		var up struct {
-			Id string `json:"id"`
-		}
-		if json.Unmarshal(raw.Payload, &up) == nil && up.Id != "" {
-			ex.pendingAttachID = up.Id
-		}
+	req := protocol.AttachmentUpload{
+		Name: name,
+		Type: mimeType,
+		Data: base64.StdEncoding.EncodeToString(data),
 	}
-	channelExtraMu.Unlock()
-	w.setChannelNotice(s, err, locales.ChannelsNoticeAttachmentReady()+name)
-	return err
+	w.RunRPCAsync(s, "channel-attachment-upload", 15*time.Second, protocol.EndpointAttachmentCreate.Op(), req, func(raw bridge.CallReply, err error) {
+		retErr = err
+		ex := getChannelExtra(w)
+		channelExtraMu.Lock()
+		ex.pendingAttachment = name
+		ex.pendingAttachImg = thumb
+		if err == nil && len(raw.Payload) > 0 {
+			var up struct {
+				Id string `json:"id"`
+			}
+			if json.Unmarshal(raw.Payload, &up) == nil && up.Id != "" {
+				ex.pendingAttachID = up.Id
+			}
+		}
+		channelExtraMu.Unlock()
+		w.setChannelNotice(s, err, locales.ChannelsNoticeAttachmentReady()+name)
+	})
+	return retErr
 }
 
 // CreateChannelIssue dispatches issue.create scoped to the channel's repo.
@@ -1301,21 +1309,16 @@ type channelTimelineSnapshot struct {
 }
 
 func (w *Workbench) snapshotChannelTimeline(s *shell.Shell) channelTimelineSnapshot {
-	snap := w.snapshotChannelView(s)
-	activeID := snap.ActiveID
-	activeCh := snap.ActiveCh
-
+	var collabSeq int64
+	if s != nil && s.Bridge != nil {
+		collabSeq = s.Bridge.Collab().Seq
+	}
 	w.mu.RLock()
-	localMsgs := append([]LocalChatMessage(nil), w.LocalMessages[activeID]...)
+	selID := w.SelectedChannelID
+	chTab := w.ChannelTab
+	localLen := len(w.LocalMessages[selID])
 	providers := w.ProviderConfigs
 	w.mu.RUnlock()
-
-	ex := getChannelExtra(w)
-	channelExtraMu.Lock()
-	pendingNote := ex.pendingNoteCardID
-	pendingAttach := ex.pendingAttachment
-	pendingAttachImg := ex.pendingAttachImg
-	channelExtraMu.Unlock()
 
 	hasConfiguredProvider := false
 	for _, pc := range providers {
@@ -1324,6 +1327,27 @@ func (w *Workbench) snapshotChannelTimeline(s *shell.Shell) channelTimelineSnaps
 			break
 		}
 	}
+
+	ex := getChannelExtra(w)
+	channelExtraMu.Lock()
+	pendingNote := ex.pendingNoteCardID
+	pendingAttach := ex.pendingAttachment
+	pendingAttachImg := ex.pendingAttachImg
+	cacheKey := fmt.Sprintf("%d|%s|%s|%d|%t|%s|%s|%t", collabSeq, selID, chTab, localLen, hasConfiguredProvider, pendingNote, pendingAttach, pendingAttachImg != nil)
+	if ex.timelineCacheValid && ex.timelineCacheKey == cacheKey {
+		cached := ex.timelineCacheSnap
+		channelExtraMu.Unlock()
+		return cached
+	}
+	channelExtraMu.Unlock()
+
+	snap := w.snapshotChannelView(s)
+	activeID := snap.ActiveID
+	activeCh := snap.ActiveCh
+
+	w.mu.RLock()
+	localMsgs := append([]LocalChatMessage(nil), w.LocalMessages[activeID]...)
+	w.mu.RUnlock()
 
 	displayName := "general"
 	desc := ""
@@ -1372,7 +1396,7 @@ func (w *Workbench) snapshotChannelTimeline(s *shell.Shell) channelTimelineSnaps
 
 	unavailable := !hasConfiguredProvider && activeCh != nil && activeCh.Orchestrator != nil && *activeCh.Orchestrator != ""
 
-	return channelTimelineSnapshot{
+	res := channelTimelineSnapshot{
 		ActiveID:              activeID,
 		ActiveCh:              activeCh,
 		ChTab:                 snap.ChTab,
@@ -1388,6 +1412,14 @@ func (w *Workbench) snapshotChannelTimeline(s *shell.Shell) channelTimelineSnaps
 		ChanMsgs:              chanMsgs,
 		LocalMsgs:             localMsgs,
 	}
+	resolvedKey := fmt.Sprintf("%d|%s|%s|%d|%t|%s|%s|%t", collabSeq, activeID, chTab, len(localMsgs), hasConfiguredProvider, pendingNote, pendingAttach, pendingAttachImg != nil)
+	channelExtraMu.Lock()
+	ex.timelineSortCount++
+	ex.timelineCacheKey = resolvedKey
+	ex.timelineCacheSnap = res
+	ex.timelineCacheValid = true
+	channelExtraMu.Unlock()
+	return res
 }
 
 func (w *Workbench) renderChannelTimelinePane(

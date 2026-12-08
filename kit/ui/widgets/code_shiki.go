@@ -1,13 +1,53 @@
 package widgets
 
 import (
+	"hash/maphash"
+
 	"github.com/egoist/mygo/style"
+	"vibevalley.dev/vibevalley/kit/cache"
 	"vibevalley.dev/vibevalley/kit/shiki"
 )
 
+const (
+	shikiLineCacheMaxEntries = 256
+	shikiLineCacheMaxBytes   = 32 << 20
+)
+
+type shikiCacheKey struct {
+	h1     uint64
+	h2     uint64
+	length int
+	lang   string
+	dark   bool
+}
+
+var shikiLineCache = cache.NewSyncByteWeightedLRU[shikiCacheKey, []CodeLine](shikiLineCacheMaxEntries, shikiLineCacheMaxBytes)
+
+func estimateCodeLinesBytes(lines []CodeLine) int {
+	total := len(lines)*32 + 64
+	for _, l := range lines {
+		total += len(l.Tokens) * 40
+		for _, tok := range l.Tokens {
+			total += len(tok.Text)
+		}
+	}
+	return total
+}
+
 // ShikiHighlight highlights source code using kit/shiki's VibeValley warm light/dark theme
-// and converts tokens into CodeLines for GPU rendering in CodeBlock.
+// and converts tokens into CodeLines for GPU rendering in CodeBlock. Results are cached in
+// a bounded byte-weighted LRU keyed by zero-copy maphash digests.
 func ShikiHighlight(lang, code string, dark bool) []CodeLine {
+	key := shikiCacheKey{
+		h1:     maphash.String(codeHashSeedA, code),
+		h2:     maphash.String(codeHashSeedB, code),
+		length: len(code),
+		lang:   lang,
+		dark:   dark,
+	}
+	if cached, ok := shikiLineCache.Get(key); ok {
+		return cached
+	}
 	hc := shiki.HighlightMode(code, lang, dark)
 	if hc == nil || len(hc.Lines) == 0 {
 		return nil
@@ -34,5 +74,6 @@ func ShikiHighlight(lang, code string, dark bool) []CodeLine {
 			Tokens: tokens,
 		}
 	}
+	shikiLineCache.Insert(key, lines, estimateCodeLinesBytes(lines))
 	return lines
 }

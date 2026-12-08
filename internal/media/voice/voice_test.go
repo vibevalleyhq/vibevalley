@@ -248,10 +248,8 @@ func TestChunkedASRRetriesAndPolishes(t *testing.T) {
 	backend := &fakeASRBackend{}
 	hooks := &recordASRHooks{}
 
-	go func() {
-		time.Sleep(40 * time.Millisecond)
-		cancelStop()
-	}()
+	stopTimer := time.AfterFunc(40*time.Millisecond, cancelStop)
+	defer stopTimer.Stop()
 
 	err := runChunkedASR(stopCtx, abortCtx, capAudio, backend, chunkRunOptions{
 		tickInterval: 5 * time.Millisecond,
@@ -275,12 +273,20 @@ type fakeLiveSink struct {
 	events []string
 	binary [][]byte
 	closed atomic.Bool
+	notify chan struct{}
 }
 
 func (s *fakeLiveSink) SendEvent(_ context.Context, frame moss.LiveFrame) error {
 	s.mu.Lock()
 	s.events = append(s.events, frame.ToJSON())
+	ch := s.notify
 	s.mu.Unlock()
+	if ch != nil {
+		select {
+		case ch <- struct{}{}:
+		default:
+		}
+	}
 	return nil
 }
 
@@ -295,8 +301,18 @@ func (s *fakeLiveSink) Close() { s.closed.Store(true) }
 
 func (s *fakeLiveSink) waitForAction(t *testing.T, action string) map[string]any {
 	t.Helper()
-	deadline := time.Now().Add(3 * time.Second)
-	for time.Now().Before(deadline) {
+	s.mu.Lock()
+	if s.notify == nil {
+		s.notify = make(chan struct{}, 16)
+	}
+	ch := s.notify
+	s.mu.Unlock()
+
+	timer := time.NewTimer(3 * time.Second)
+	defer timer.Stop()
+	ticker := time.NewTicker(5 * time.Millisecond)
+	defer ticker.Stop()
+	for {
 		s.mu.Lock()
 		for _, raw := range s.events {
 			var m map[string]any
@@ -306,10 +322,14 @@ func (s *fakeLiveSink) waitForAction(t *testing.T, action string) map[string]any
 			}
 		}
 		s.mu.Unlock()
-		time.Sleep(5 * time.Millisecond)
+		select {
+		case <-ch:
+		case <-ticker.C:
+		case <-timer.C:
+			t.Fatalf("timed out waiting for outbound action %q", action)
+			return nil
+		}
 	}
-	t.Fatalf("timed out waiting for outbound action %q", action)
-	return nil
 }
 
 type fakeLiveSource struct {

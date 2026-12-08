@@ -1,16 +1,10 @@
 package chart
 
 import (
-	"bytes"
-	"image"
 	"image/color"
-	"image/draw"
-	"image/png"
 	"math"
-	"strings"
 
-	"github.com/srwiley/oksvg"
-	"github.com/srwiley/rasterx"
+	"vibevalley.dev/vibevalley/kit/gfx"
 )
 
 // PNGOptions configures PNG rasterization of a chart.
@@ -86,24 +80,13 @@ func RenderPNGFromSVG(svg string, width, height int, bg *color.RGBA) ([]byte, er
 }
 
 func rasterizeSVGToPNG(svg string, width, height int, bg *color.RGBA) ([]byte, error) {
-	icon, err := oksvg.ReadIconStream(strings.NewReader(svg), oksvg.IgnoreErrorMode)
-	if err != nil {
-		return nil, errRender("parse SVG for PNG rasterization", err)
-	}
-	icon.SetTarget(0, 0, float64(width), float64(height))
-
-	rgba := image.NewRGBA(image.Rect(0, 0, width, height))
+	var bgColor color.Color
 	if bg != nil {
-		draw.Draw(rgba, rgba.Bounds(), &image.Uniform{C: *bg}, image.Point{}, draw.Src)
+		bgColor = *bg
 	}
-
-	scanner := rasterx.NewScannerGV(width, height, rgba, rgba.Bounds())
-	dasher := rasterx.NewDasher(width, height, scanner)
-	icon.Draw(dasher, 1.0)
-
-	var buf bytes.Buffer
-	if err := png.Encode(&buf, rgba); err != nil {
-		return nil, errRender("encode PNG", err)
+	out, err := gfx.RenderSVGToPNGWithBg(svg, width, height, bgColor)
+	if err != nil {
+		return nil, errRender("rasterize SVG to PNG", err)
 	}
-	return buf.Bytes(), nil
+	return out, nil
 }

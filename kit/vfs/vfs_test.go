@@ -430,12 +430,12 @@ func TestWatcherCreateModifyRemoveFilterGitStateAndClose(t *testing.T) {
 		t.Helper()
 		wantPath := filepath.Join(root, rel)
 		deadline := time.Now().Add(8 * time.Second)
-		go func() {
-			time.Sleep(time.Until(deadline))
+		timer := time.AfterFunc(time.Until(deadline), func() {
 			mu.Lock()
 			cond.Broadcast()
 			mu.Unlock()
-		}()
+		})
+		defer timer.Stop()
 		mu.Lock()
 		defer mu.Unlock()
 		for {

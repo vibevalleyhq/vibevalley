@@ -1,20 +1,14 @@
 package whiteboard
 
 import (
-	"bytes"
 	"fmt"
-	"image"
 	"image/color"
-	"image/draw"
-	"image/png"
 	"math"
-	"strings"
 
-	"github.com/srwiley/oksvg"
-	"github.com/srwiley/rasterx"
+	"vibevalley.dev/vibevalley/kit/gfx"
 )
 
-// ExportPNG rasterizes ExportSVG(doc, dark) to PNG bytes via oksvg + rasterx + image/png.
+// ExportPNG rasterizes ExportSVG(doc, dark) to PNG bytes via kit/gfx.
 // scale defaults to 1.0 when <= 0 and is clamped to [0.25, 4.0].
 func ExportPNG(doc *BoardDoc, dark bool, scale float64) ([]byte, error) {
 	if scale <= 0 || !isFinite(scale) {
@@ -23,11 +17,6 @@ func ExportPNG(doc *BoardDoc, dark bool, scale float64) ([]byte, error) {
 	scale = clampF64(scale, 0.25, 4.0)
 
 	svgSrc := ExportSVG(doc, dark)
-	icon, err := oksvg.ReadIconStream(strings.NewReader(svgSrc), oksvg.IgnoreErrorMode)
-	if err != nil {
-		return nil, fmt.Errorf("parse whiteboard svg: %w", err)
-	}
-
 	bounds := ExportBounds(doc)
 	w := int(math.Ceil(bounds.W * scale))
 	h := int(math.Ceil(bounds.H * scale))
@@ -38,24 +27,18 @@ func ExportPNG(doc *BoardDoc, dark bool, scale float64) ([]byte, error) {
 		h = 1
 	}
 
-	img := image.NewRGBA(image.Rect(0, 0, w, h))
+	var bg color.Color
 	bgHex := svgColorsForMode(dark).page
 	if doc.Meta.Background != nil && *doc.Meta.Background != "" {
 		bgHex = *doc.Meta.Background
 	}
 	if bgCol, ok := ParseHexColor(bgHex); ok {
-		c := color.NRGBA{R: bgCol.R, G: bgCol.G, B: bgCol.B, A: bgCol.A}
-		draw.Draw(img, img.Bounds(), &image.Uniform{C: c}, image.Point{}, draw.Src)
+		bg = color.NRGBA{R: bgCol.R, G: bgCol.G, B: bgCol.B, A: bgCol.A}
 	}
 
-	icon.SetTarget(0, 0, float64(w), float64(h))
-	scanner := rasterx.NewScannerGV(w, h, img, img.Bounds())
-	dasher := rasterx.NewDasher(w, h, scanner)
-	icon.Draw(dasher, 1.0)
-
-	var buf bytes.Buffer
-	if err := png.Encode(&buf, img); err != nil {
-		return nil, fmt.Errorf("encode whiteboard png: %w", err)
+	out, err := gfx.RenderSVGToPNGWithBg(svgSrc, w, h, bg)
+	if err != nil {
+		return nil, fmt.Errorf("export whiteboard png: %w", err)
 	}
-	return buf.Bytes(), nil
+	return out, nil
 }

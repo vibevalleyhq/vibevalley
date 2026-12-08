@@ -26,23 +26,22 @@ type farmRuntime struct {
 	repoTemplates []string
 }
 
-var (
-	farmStateMu sync.Mutex
-	farmStates  = make(map[*Workbench]*farmRuntime)
-)
+var farmStateMu sync.Mutex
 
 func (w *Workbench) farmRuntime() *farmRuntime {
 	farmStateMu.Lock()
 	defer farmStateMu.Unlock()
-	if rt, ok := farmStates[w]; ok {
-		return rt
+	if w != nil && w.farmState != nil {
+		return w.farmState
 	}
 	rt := &farmRuntime{
 		world:   pixel.NewDemoWorld(),
 		surface: pixel.NewCanvasSurface(),
 		lastMsg: "江南小院晴好",
 	}
-	farmStates[w] = rt
+	if w != nil {
+		w.farmState = rt
+	}
 	return rt
 }
 

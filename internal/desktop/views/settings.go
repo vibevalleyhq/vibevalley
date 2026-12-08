@@ -50,16 +50,13 @@ type settingsExtraState struct {
 	mcpServerURL       *myui.Signal[string]
 }
 
-var (
-	settingsExtraMu sync.Mutex
-	settingsExtras  = make(map[*Workbench]*settingsExtraState)
-)
+var settingsExtraMu sync.Mutex
 
 func getSettingsExtra(w *Workbench) *settingsExtraState {
 	settingsExtraMu.Lock()
 	defer settingsExtraMu.Unlock()
-	if ex, ok := settingsExtras[w]; ok {
-		return ex
+	if w != nil && w.settingsExtra != nil {
+		return w.settingsExtra
 	}
 	ex := &settingsExtraState{
 		providerKeyInput:    myui.NewSignal(""),
@@ -79,7 +76,9 @@ func getSettingsExtra(w *Workbench) *settingsExtraState {
 		mcpServerArgs:       myui.NewSignal(""),
 		mcpServerURL:        myui.NewSignal(""),
 	}
-	settingsExtras[w] = ex
+	if w != nil {
+		w.settingsExtra = ex
+	}
 	return ex
 }
 
@@ -165,25 +164,31 @@ func (w *Workbench) UpdateProviderConfig(s *shell.Shell, prov ProviderConfig, ap
 	if k := strings.TrimSpace(apiKey); k != "" {
 		conn.Key = protocol.SetString(k)
 	}
-	_, err := s.Bridge.Call(context.Background(), protocol.EndpointProviderUpdate.Op(), protocol.ProviderUpdate{
+	var retErr error
+	w.RunRPCAsync(s, "provider-update-"+prov.ID, 10*time.Second, protocol.EndpointProviderUpdate.Op(), protocol.ProviderUpdate{
 		Revision:    1,
 		Connections: []protocol.ProviderConnectionUpdate{conn},
-	})
-	w.mu.Lock()
-	w.SelectedProviderID = prov.ID
-	for idx := range w.ProviderConfigs {
-		if w.ProviderConfigs[idx].ID == prov.ID {
-			w.ProviderConfigs[idx].Configured = true
-			if err != nil {
-				w.ProviderConfigs[idx].StatusText = "保存失败: " + err.Error()
-			} else {
-				w.ProviderConfigs[idx].StatusText = "已保存模型商配置 (" + prov.Family + ")"
+	}, func(_ bridge.CallReply, err error) {
+		retErr = err
+		w.mu.Lock()
+		w.SelectedProviderID = prov.ID
+		for idx := range w.ProviderConfigs {
+			if w.ProviderConfigs[idx].ID == prov.ID {
+				w.ProviderConfigs[idx].Configured = err == nil
+				if err != nil {
+					w.ProviderConfigs[idx].StatusText = locales.BoardUpdateFailed() + err.Error()
+				} else {
+					w.ProviderConfigs[idx].StatusText = prov.Family
+				}
 			}
 		}
-	}
-	w.mu.Unlock()
-	s.Bump()
-	return err
+		w.mu.Unlock()
+		if err != nil {
+			s.NotifyError(prov.Name, err)
+		}
+		s.Bump()
+	})
+	return retErr
 }
 
 // VerifyProviderConfig dispatches provider.verify for a provider connection.
@@ -191,25 +196,31 @@ func (w *Workbench) VerifyProviderConfig(s *shell.Shell, prov ProviderConfig) er
 	if s == nil || s.Bridge == nil {
 		return nil
 	}
-	_, err := s.Bridge.Call(context.Background(), protocol.EndpointProviderVerify.Op(), protocol.ProviderVerifyRequest{
+	var retErr error
+	w.RunRPCAsync(s, "provider-verify-"+prov.ID, 15*time.Second, protocol.EndpointProviderVerify.Op(), protocol.ProviderVerifyRequest{
 		Connection: prov.ID,
 		Revision:   1,
-	})
-	w.mu.Lock()
-	w.SelectedProviderID = prov.ID
-	for idx := range w.ProviderConfigs {
-		if w.ProviderConfigs[idx].ID == prov.ID {
-			w.ProviderConfigs[idx].Configured = true
-			if err != nil {
-				w.ProviderConfigs[idx].StatusText = "验证失败: " + err.Error()
-			} else {
-				w.ProviderConfigs[idx].StatusText = "协议族 " + prov.Family + " 验证通过"
+	}, func(_ bridge.CallReply, err error) {
+		retErr = err
+		w.mu.Lock()
+		w.SelectedProviderID = prov.ID
+		for idx := range w.ProviderConfigs {
+			if w.ProviderConfigs[idx].ID == prov.ID {
+				w.ProviderConfigs[idx].Configured = true
+				if err != nil {
+					w.ProviderConfigs[idx].StatusText = locales.ChannelsError() + ": " + err.Error()
+				} else {
+					w.ProviderConfigs[idx].StatusText = locales.CommonReady()
+				}
 			}
 		}
-	}
-	w.mu.Unlock()
-	s.Bump()
-	return err
+		w.mu.Unlock()
+		if err != nil {
+			s.NotifyError(prov.Name, err)
+		}
+		s.Bump()
+	})
+	return retErr
 }
 
 func (w *Workbench) callConnectorRPC(s *shell.Shell, connectorID, op string, req any, okMsg string) error {

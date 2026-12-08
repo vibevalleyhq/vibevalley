@@ -4,15 +4,20 @@
 package views
 
 import (
+	"context"
 	"fmt"
 	"math"
 	"sync"
+	"time"
 	"vibevalley.dev/vibevalley/locales"
 
 	"github.com/egoist/mygo/style"
 	myui "github.com/egoist/mygo/ui"
+	"vibevalley.dev/vibevalley/internal/desktop/bridge"
+	"vibevalley.dev/vibevalley/internal/desktop/platform"
 	"vibevalley.dev/vibevalley/internal/desktop/shell"
 	"vibevalley.dev/vibevalley/internal/protocol"
+	kitcore "vibevalley.dev/vibevalley/kit/core"
 	"vibevalley.dev/vibevalley/kit/ui/components"
 	"vibevalley.dev/vibevalley/kit/ui/surfaces"
 	"vibevalley.dev/vibevalley/kit/ui/widgets"
@@ -144,6 +149,11 @@ type Workbench struct {
 	ViewerFilePath    string
 	ViewerContent     string
 	ViewerOldContent  string
+	splitDiffPath     string
+	splitDiffOld      string
+	splitDiffNew      string
+	splitDiffLines    []widgets.DiffLine
+	splitDiffComputed bool
 	WorkspaceFiles    []widgets.TreeItemNode
 	SelectedFileID    *myui.Signal[string]
 	SplitMode         string // "terminal" | "viewer"
@@ -181,6 +191,68 @@ type Workbench struct {
 	// Optional per-instance overrides for Notes & Media routes.
 	NotesOverride RouteRenderer
 	MediaOverride RouteRenderer
+
+	// Per-Workbench view-state slots (VV-029: no global map[*Workbench]*... leaks).
+	channelExtra   *channelComposerExtra
+	projectsState  *projectsViewState
+	mediaState     *mediaViewState
+	notesState     *notesViewState
+	videoState     *videoViewState
+	boardExtra     *boardExtraState
+	runtimesState  *runtimesViewState
+	farmState      *farmRuntime
+	dashboardState *dashboardViewState
+	inboxRead      map[string]bool
+	agentsState    *agentsViewState
+	settingsExtra  *settingsExtraState
+	devtoolsState  *devtoolsDiagState
+	rpcTasks       *kitcore.TaskGroup
+}
+
+// RunRPCAsync executes a Bridge.Call on the Workbench's TaskGroup with an explicit timeout
+// when running as a native app, and delivers the result back on the UI thread via s.Host.Update.
+// In headless test mode (!platform.IsAppRunning()), it executes synchronously with the same timeout
+// so deterministic UI tests observe immediate results without flaky sleeps.
+func (w *Workbench) RunRPCAsync(
+	s *shell.Shell,
+	name string,
+	timeout time.Duration,
+	op string,
+	req any,
+	onDone func(bridge.CallReply, error),
+) {
+	if s == nil || s.Bridge == nil {
+		return
+	}
+	if timeout <= 0 {
+		timeout = 10 * time.Second
+	}
+	if !platform.IsAppRunning() || s.Host == nil || s.Host.MainWindow() == nil {
+		ctx, cancel := context.WithTimeout(context.Background(), timeout)
+		reply, err := s.Bridge.Call(ctx, op, req)
+		cancel()
+		if onDone != nil {
+			onDone(reply, err)
+		}
+		return
+	}
+	w.mu.Lock()
+	if w.rpcTasks == nil {
+		w.rpcTasks = kitcore.NewTaskGroup(context.Background())
+	}
+	tg := w.rpcTasks
+	w.mu.Unlock()
+
+	tg.Go("rpc-"+name, func(parentCtx context.Context) {
+		ctx, cancel := context.WithTimeout(parentCtx, timeout)
+		reply, err := s.Bridge.Call(ctx, op, req)
+		cancel()
+		if onDone != nil {
+			s.Host.Update(func() {
+				onDone(reply, err)
+			})
+		}
+	})
 }
 
 // NewWorkbench initializes a Workbench with defaults matching VibeValley's native desktop shell.
@@ -492,17 +564,31 @@ func (w *Workbench) RenderSplitPane(s *shell.Shell) {
 					}
 					myui.Dynamic(func() {
 						_ = s.Rev.Get()
-						w.mu.RLock()
+						w.mu.Lock()
 						filePath := w.ViewerFilePath
 						content := w.ViewerContent
 						oldContent := w.ViewerOldContent
-						w.mu.RUnlock()
+						var diffLines []widgets.DiffLine
+						if w.splitDiffComputed && w.splitDiffPath == filePath && w.splitDiffOld == oldContent && w.splitDiffNew == content {
+							diffLines = w.splitDiffLines
+						} else {
+							w.mu.Unlock()
+							computed := widgets.ComputeLineDiff(oldContent, content)
+							w.mu.Lock()
+							w.splitDiffPath = filePath
+							w.splitDiffOld = oldContent
+							w.splitDiffNew = content
+							w.splitDiffLines = computed
+							w.splitDiffComputed = true
+							diffLines = computed
+						}
+						w.mu.Unlock()
 						surfaces.ViewerSurface(p, w.ViewerState, surfaces.ViewerSurfaceOptions{
 							FilePath:    filePath,
 							Language:    "go",
 							Content:     content,
 							OldContent:  oldContent,
-							DiffLines:   widgets.ComputeLineDiff(oldContent, content),
+							DiffLines:   diffLines,
 							LayoutCache: s.Env.LayoutCache,
 							Highlight:   widgets.ShikiHighlight,
 							Width:       396,

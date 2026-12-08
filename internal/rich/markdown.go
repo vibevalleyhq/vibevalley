@@ -10,16 +10,34 @@ import (
 
 	"github.com/egoist/mygo/style"
 	myui "github.com/egoist/mygo/ui"
+	"vibevalley.dev/vibevalley/kit/cache"
 	"vibevalley.dev/vibevalley/kit/markdown"
 	"vibevalley.dev/vibevalley/kit/ui/components"
 	"vibevalley.dev/vibevalley/kit/ui/widgets"
 	"vibevalley.dev/vibevalley/locales"
 )
 
+const (
+	defaultLocalImgCacheEntries = 128
+	defaultLocalImgCacheBytes   = 64 << 20 // 64 MiB decoded pixel budget
+	localImgWorkerCount         = 2
+)
+
+type localImgStatus uint8
+
+const (
+	localImgReady localImgStatus = iota + 1
+	localImgMissing
+)
+
+type localImgCacheKey struct {
+	rawSrc  string
+	baseDir string
+}
+
 type cachedLocalImage struct {
-	modUnix int64
-	size    int64
-	raw     []byte
+	status  localImgStatus
+	path    string
 	src     myui.ImageSource
 	w       float32
 	h       float32
@@ -27,47 +45,160 @@ type cachedLocalImage struct {
 }
 
 var (
-	localImgCacheMu sync.Mutex
-	localImgCache   = make(map[string]cachedLocalImage)
+	localImgCacheMu    sync.RWMutex
+	localImgCache      = cache.NewSyncByteWeightedLRU[localImgCacheKey, cachedLocalImage](defaultLocalImgCacheEntries, defaultLocalImgCacheBytes)
+	localImgWorkerOnce sync.Once
+	localImgQueue      = make(chan localImgCacheKey, 256)
+	localImgInflightMu sync.Mutex
+	localImgInflight   = make(map[localImgCacheKey][]func())
+	localImgDoneCond   = sync.NewCond(&localImgInflightMu)
 )
 
-func loadCachedLocalImage(path string) (cachedLocalImage, bool) {
-	info, err := os.Stat(path)
-	if err != nil || info.IsDir() {
-		return cachedLocalImage{}, false
-	}
-	localImgCacheMu.Lock()
-	if cached, ok := localImgCache[path]; ok && cached.modUnix == info.ModTime().UnixNano() && cached.size == info.Size() {
-		localImgCacheMu.Unlock()
-		return cached, true
-	}
-	localImgCacheMu.Unlock()
+func getLocalImgCache() *cache.SyncByteWeightedLRU[localImgCacheKey, cachedLocalImage] {
+	localImgCacheMu.RLock()
+	c := localImgCache
+	localImgCacheMu.RUnlock()
+	return c
+}
 
-	rawBytes, err := os.ReadFile(path)
+func startLocalImgWorkers() {
+	localImgWorkerOnce.Do(func() {
+		for range localImgWorkerCount {
+			go func() { //ward:allow bare-go bounded background local image decode worker pool (2 fixed workers)
+				for key := range localImgQueue {
+					entry, weight := loadLocalImageOffThread(key)
+					getLocalImgCache().Insert(key, entry, weight)
+
+					localImgInflightMu.Lock()
+					waiters := localImgInflight[key]
+					delete(localImgInflight, key)
+					localImgDoneCond.Broadcast()
+					localImgInflightMu.Unlock()
+
+					for _, fn := range waiters {
+						if fn != nil {
+							fn()
+						}
+					}
+				}
+			}()
+		}
+	})
+}
+
+func enqueueLocalImageLoad(key localImgCacheKey, onDone func()) {
+	startLocalImgWorkers()
+
+	localImgInflightMu.Lock()
+	if waiters, exists := localImgInflight[key]; exists {
+		if onDone != nil {
+			localImgInflight[key] = append(waiters, onDone)
+		}
+		localImgInflightMu.Unlock()
+		return
+	}
+	var waiters []func()
+	if onDone != nil {
+		waiters = []func(){onDone}
+	}
+	localImgInflight[key] = waiters
+	localImgInflightMu.Unlock()
+
+	select {
+	case localImgQueue <- key:
+	default:
+		localImgInflightMu.Lock()
+		delete(localImgInflight, key)
+		localImgDoneCond.Broadcast()
+		localImgInflightMu.Unlock()
+	}
+}
+
+func loadLocalImageOffThread(key localImgCacheKey) (cachedLocalImage, int) {
+	resolved := ResolveMarkdownImageSrc(key.rawSrc, key.baseDir)
+	if resolved.Kind != ResolvedImageLocalFile {
+		return cachedLocalImage{status: localImgMissing, path: key.rawSrc}, 64
+	}
+	rawBytes, err := os.ReadFile(resolved.Path)
 	if err != nil {
-		return cachedLocalImage{}, false
+		return cachedLocalImage{status: localImgMissing, path: resolved.Path}, 64
 	}
 	imgSrc, err := myui.DecodeImage(rawBytes)
 	if err != nil || imgSrc == nil {
-		return cachedLocalImage{}, false
+		return cachedLocalImage{status: localImgMissing, path: resolved.Path}, 64
 	}
-	w, h, hasDims := ReadLocalImageDimensions(path)
-	entry := cachedLocalImage{
-		modUnix: info.ModTime().UnixNano(),
-		size:    info.Size(),
-		raw:     rawBytes,
+	w, h, hasDims := imageSourceDimensions(imgSrc)
+	weight := estimateImageSourceBytes(imgSrc, w, h, len(rawBytes))
+	return cachedLocalImage{
+		status:  localImgReady,
+		path:    resolved.Path,
 		src:     imgSrc,
 		w:       w,
 		h:       h,
 		hasDims: hasDims,
+	}, weight
+}
+
+func imageSourceDimensions(src myui.ImageSource) (float32, float32, bool) {
+	switch v := src.(type) {
+	case *myui.Bitmap:
+		w, h := v.Size()
+		if w > 0 && h > 0 {
+			return float32(w), float32(h), true
+		}
+	case *myui.SVG:
+		w, h := v.Size()
+		if w > 0 && h > 0 {
+			return w, h, true
+		}
 	}
+	return 0, 0, false
+}
+
+func estimateImageSourceBytes(src myui.ImageSource, w, h float32, rawLen int) int {
+	if _, ok := src.(*myui.Bitmap); ok && w > 0 && h > 0 {
+		return max(1, int(w)*int(h)*4)
+	}
+	return max(64, rawLen)
+}
+
+func classifyMarkdownImageFast(rawSrc string) (ResolvedMarkdownImageKind, string) {
+	trimmed := strings.TrimSpace(rawSrc)
+	if trimmed == "" {
+		return ResolvedImageMissing, ""
+	}
+	lower := strings.ToLower(trimmed)
+	if strings.HasPrefix(lower, "https://") ||
+		strings.HasPrefix(lower, "http://") ||
+		strings.HasPrefix(lower, "data:") ||
+		strings.HasPrefix(lower, "asset:/") {
+		return ResolvedImageRemote, trimmed
+	}
+	return ResolvedImageLocalFile, trimmed
+}
+
+func currentUIContextSafe() (ctx *myui.Context) {
+	defer func() {
+		if recover() != nil {
+			ctx = nil
+		}
+	}()
+	return myui.Current()
+}
+
+func waitLocalImageLoadsForTest() {
+	localImgInflightMu.Lock()
+	for len(localImgInflight) > 0 {
+		localImgDoneCond.Wait()
+	}
+	localImgInflightMu.Unlock()
+}
+
+func resetLocalImageCacheForTest(maxEntries, maxBytes int) {
+	waitLocalImageLoadsForTest()
 	localImgCacheMu.Lock()
-	if len(localImgCache) > 64 {
-		clear(localImgCache)
-	}
-	localImgCache[path] = entry
+	localImgCache = cache.NewSyncByteWeightedLRU[localImgCacheKey, cachedLocalImage](maxEntries, maxBytes)
 	localImgCacheMu.Unlock()
-	return entry, true
 }
 
 // VvMarkdownSize selects VibeValley's calibrated Markdown typography scale.
@@ -1725,51 +1856,89 @@ func renderMarkdownImageInline(
 		renderAttachmentImageStrip(p, []VvMarkdownAttachmentImage{{ID: id, Alt: alt, RawURL: rawURL}}, onAttachment)
 		return
 	}
-	resolved := ResolveMarkdownImageSrc(rawURL, baseDir)
-	switch resolved.Kind {
+	kind, trimmed := classifyMarkdownImageFast(rawURL)
+	switch kind {
 	case ResolvedImageLocalFile:
-		if entry, ok := loadCachedLocalImage(resolved.Path); ok {
-			pw, ph := ClampPreviewSize(entry.w, entry.h, entry.hasDims)
-			if pw > width {
-				scale := width / pw
-				pw = width
-				ph *= scale
-			}
-			copiedBytes := append([]byte(nil), entry.raw...)
-			imgSrc := entry.src
-			renderCopyBtn := func() {
-				myui.Box().Style(
-					style.Radius(6),
-					style.Background(p.Elevated.Alpha(0.92)),
-					style.BorderWidth(1),
-					style.BorderColor(p.Line),
-				).Children(func() {
-					components.CompactIconButton("copy", locales.ChatCopy(), components.CompactToneDefault, p).
-						Label("md-image-copy").
-						OnClick(func() {
-							onImageCopy(copiedBytes)
-						})
+		key := localImgCacheKey{rawSrc: trimmed, baseDir: strings.TrimSpace(baseDir)}
+		if entry, ok := getLocalImgCache().Get(key); ok {
+			renderResolvedLocalImageEntry(p, alt, trimmed, entry, onImageCopy, width)
+			return
+		}
+		imgSig := myui.NewSignal(0)
+		uiCtx := currentUIContextSafe()
+		enqueueLocalImageLoad(key, func() {
+			if uiCtx != nil {
+				uiCtx.Post(func() {
+					imgSig.Update(func(v int) int { return v + 1 })
 				})
 			}
-			if onImageCopy != nil && (pw < 48 || ph < 36) {
-				myui.Row().Style(style.Align(style.Center), style.Gap(6)).Children(func() {
-					myui.Box().Style(
-						style.Radius(8),
-						style.BorderWidth(1),
-						style.BorderColor(p.Line),
-						style.Background(p.Side),
-						style.Overflow(style.Clip),
-					).Children(func() {
-						myui.Image(func() myui.ImageSource { return imgSrc }).Style(style.Width(pw), style.Height(ph))
-					})
-					renderCopyBtn()
-				})
+		})
+		myui.Dynamic(func() {
+			_ = imgSig.Get()
+			if entry, ok := getLocalImgCache().Get(key); ok {
+				renderResolvedLocalImageEntry(p, alt, trimmed, entry, onImageCopy, width)
 				return
 			}
+			renderLocalImagePlaceholder(p, alt)
+		})
+	case ResolvedImageRemote:
+		if onLinkPress != nil && trimmed != "" {
+			uri := trimmed
+			myui.ButtonBase().Style(style.Cursor(style.CursorPointer)).OnClick(func() {
+				onLinkPress(VvLinkPressEvent{URL: uri})
+			}).Children(func() {
+				renderImageCardFallback(p, alt, uri, "IMG")
+			})
+		} else {
+			renderImageCardFallback(p, alt, trimmed, "IMG")
+		}
+	default:
+		renderMissingImageBadge(p, alt, trimmed)
+	}
+}
+
+func renderResolvedLocalImageEntry(
+	p components.Palette,
+	alt, fallbackRaw string,
+	entry cachedLocalImage,
+	onImageCopy func(raw []byte),
+	width float32,
+) {
+	if entry.status != localImgReady || entry.src == nil {
+		rawLabel := entry.path
+		if rawLabel == "" {
+			rawLabel = fallbackRaw
+		}
+		renderMissingImageBadge(p, alt, rawLabel)
+		return
+	}
+	pw, ph := ClampPreviewSize(entry.w, entry.h, entry.hasDims)
+	if pw > width {
+		scale := width / pw
+		pw = width
+		ph *= scale
+	}
+	imgPath := entry.path
+	imgSrc := entry.src
+	renderCopyBtn := func() {
+		myui.Box().Style(
+			style.Radius(6),
+			style.Background(p.Elevated.Alpha(0.92)),
+			style.BorderWidth(1),
+			style.BorderColor(p.Line),
+		).Children(func() {
+			components.CompactIconButton("copy", locales.ChatCopy(), components.CompactToneDefault, p).
+				Label("md-image-copy").
+				OnClick(func() {
+					if raw, err := os.ReadFile(imgPath); err == nil && len(raw) > 0 {
+						onImageCopy(raw)
+					}
+				})
+		})
+	}
+	if onImageCopy != nil && (pw < 48 || ph < 36) {
+		myui.Row().Style(style.Align(style.Center), style.Gap(6)).Children(func() {
 			myui.Box().Style(
-				style.Position(style.Relative),
-				style.Width(pw),
-				style.Height(ph),
 				style.Radius(8),
 				style.BorderWidth(1),
 				style.BorderColor(p.Line),
@@ -1777,32 +1946,55 @@ func renderMarkdownImageInline(
 				style.Overflow(style.Clip),
 			).Children(func() {
 				myui.Image(func() myui.ImageSource { return imgSrc }).Style(style.Width(pw), style.Height(ph))
-				if onImageCopy != nil {
-					myui.Box().Style(
-						style.Position(style.Absolute),
-						style.Top(6),
-						style.Right(6),
-						style.ZIndex(5),
-					).Children(renderCopyBtn)
-				}
 			})
-			return
-		}
-		renderMissingImageBadge(p, alt, resolved.Path)
-	case ResolvedImageRemote:
-		if onLinkPress != nil && resolved.URI != "" {
-			uri := resolved.URI
-			myui.ButtonBase().Style(style.Cursor(style.CursorPointer)).OnClick(func() {
-				onLinkPress(VvLinkPressEvent{URL: uri})
-			}).Children(func() {
-				renderImageCardFallback(p, alt, uri, "IMG")
-			})
-		} else {
-			renderImageCardFallback(p, alt, resolved.URI, "IMG")
-		}
-	default:
-		renderMissingImageBadge(p, alt, resolved.Raw)
+			renderCopyBtn()
+		})
+		return
 	}
+	myui.Box().Style(
+		style.Position(style.Relative),
+		style.Width(pw),
+		style.Height(ph),
+		style.Radius(8),
+		style.BorderWidth(1),
+		style.BorderColor(p.Line),
+		style.Background(p.Side),
+		style.Overflow(style.Clip),
+	).Children(func() {
+		myui.Image(func() myui.ImageSource { return imgSrc }).Style(style.Width(pw), style.Height(ph))
+		if onImageCopy != nil {
+			myui.Box().Style(
+				style.Position(style.Absolute),
+				style.Top(6),
+				style.Right(6),
+				style.ZIndex(5),
+			).Children(renderCopyBtn)
+		}
+	})
+}
+
+func renderLocalImagePlaceholder(p components.Palette, alt string) {
+	label := strings.TrimSpace(alt)
+	if label == "" {
+		label = "Loading image…"
+	}
+	myui.Row().Style(
+		style.Gap(8),
+		style.Align(style.Center),
+		style.PaddingX(12),
+		style.PaddingY(8),
+		style.Radius(8),
+		style.Background(p.Side),
+		style.BorderWidth(1),
+		style.BorderColor(p.Line),
+	).Children(func() {
+		components.PillBadge("IMG", p)
+		myui.Text(label).Style(
+			style.Font(components.DefaultTypography.Sans),
+			style.FontSize(12),
+			style.TextColor(p.Muted),
+		)
+	})
 }
 
 func renderAttachmentImageStrip(

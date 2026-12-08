@@ -282,7 +282,7 @@ func coverWire(noteID, absPath string, stored storedCoverMeta) protocol.NoteCove
 	}
 	return protocol.NoteCover{
 		Path:      absPath,
-		Url:       fmt.Sprintf("/api/v1/notes/%s/cover?v=%d", noteID, stored.UpdatedAt),
+		Url:       fmt.Sprintf("/api/v1/note/%s/cover?v=%d", noteID, stored.UpdatedAt),
 		Mime:      stored.Mime,
 		Seq:       stored.Seq,
 		Width:     stored.Width,

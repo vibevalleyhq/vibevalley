@@ -248,6 +248,8 @@ func TestVvMarkdownCalibratedTypographyAlertsAndCodeFold(t *testing.T) {
 			},
 		})
 	}, 520, 320)
+	waitLocalImageLoadsForTest()
+	imgTester.Frame()
 	if err := imgTester.Click("md-image-copy"); err != nil {
 		t.Fatalf("click md-image-copy: %v", err)
 	}

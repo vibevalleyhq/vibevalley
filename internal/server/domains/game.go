@@ -4,14 +4,10 @@ import (
 	"context"
 	"encoding/json"
 	"maps"
-	"os"
-	"path/filepath"
 	"slices"
 	"sync"
 
-	"vibevalley.dev/vibevalley/internal/env"
 	"vibevalley.dev/vibevalley/internal/protocol"
-	"vibevalley.dev/vibevalley/kit/core"
 )
 
 type gameLedger struct {
@@ -26,11 +22,10 @@ type gameLedger struct {
 }
 
 // GameService manages farm plays, coin ledger, shop purchases, and FarmSlice projections.
-// Persists its ledger atomically under <home>/records/game.json so server.db keeps the exact 37-table schema.
+// Persists its ledger transactionally in storesql `domain_kv` (namespace "game", key "ledger").
 type GameService struct {
 	mu       sync.Mutex
 	store    *Store
-	path     string
 	ledger   gameLedger
 	rev      uint64
 	catalog  []protocol.ShopItem
@@ -38,11 +33,10 @@ type GameService struct {
 	savedRev uint64
 }
 
-// OpenGame initializes the farm ledger from <home>/records/game.json (or defaults) and publishes FarmSlice.
+// OpenGame initializes the farm ledger from storesql `domain_kv` (or defaults) and publishes FarmSlice.
 func OpenGame(ctx context.Context, store *Store) *GameService {
 	g := &GameService{
 		store: store,
-		path:  filepath.Join(env.RecordsPath(store.Home), "game.json"),
 		ledger: gameLedger{
 			Coins:  100,
 			Counts: map[string]int64{},
@@ -50,16 +44,18 @@ func OpenGame(ctx context.Context, store *Store) *GameService {
 		},
 		catalog: defaultShopCatalog(),
 	}
-	if raw, err := os.ReadFile(g.path); err == nil {
-		var loaded gameLedger
-		if err := json.Unmarshal(raw, &loaded); err == nil {
-			if loaded.Counts == nil {
-				loaded.Counts = map[string]int64{}
+	if store != nil && store.SQL != nil && store.SQL.KV != nil {
+		if raw, ok, err := store.SQL.KV.Get(ctx, "game", "ledger"); err == nil && ok {
+			var loaded gameLedger
+			if err := json.Unmarshal([]byte(raw), &loaded); err == nil {
+				if loaded.Counts == nil {
+					loaded.Counts = map[string]int64{}
+				}
+				if loaded.Plays == nil {
+					loaded.Plays = map[string]protocol.SessionPlay{}
+				}
+				g.ledger = loaded
 			}
-			if loaded.Plays == nil {
-				loaded.Plays = map[string]protocol.SessionPlay{}
-			}
-			g.ledger = loaded
 		}
 	}
 	g.mu.Lock()
@@ -110,8 +106,11 @@ func (g *GameService) saveSnapshot(rev uint64, snap gameLedger) {
 	if rev < g.savedRev {
 		return
 	}
-	_ = os.MkdirAll(filepath.Dir(g.path), 0o755)
-	_ = core.WriteJSONAtomic(g.path, snap, false)
+	if g.store != nil && g.store.SQL != nil && g.store.SQL.KV != nil {
+		if raw, err := json.Marshal(snap); err == nil {
+			_ = g.store.SQL.KV.Put(context.Background(), "game", "ledger", string(raw), g.store.NowMS())
+		}
+	}
 	g.savedRev = rev
 }
 

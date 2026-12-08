@@ -1014,7 +1014,7 @@ func TestDebugBundleAndSQLRemoteStore(t *testing.T) {
 	}
 
 	// SQLRemoteStore round-trip
-	rs := NewSQLRemoteStore(env.sqlSvc.Remote, env.home)
+	rs := NewSQLRemoteStore(env.sqlSvc.Remote, env.sqlSvc.KV)
 	if err := rs.SaveConfig(env.ctx, gateway.RemoteConfig{Enabled: true, SigningKey: []byte("sign-secret-0123456789abcdef0123")}); err != nil {
 		t.Fatalf("save remote config: %v", err)
 	}

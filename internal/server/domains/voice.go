@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"sync"
 
+	"vibevalley.dev/vibevalley/internal/media/moss"
+	"vibevalley.dev/vibevalley/internal/media/voice"
 	"vibevalley.dev/vibevalley/internal/protocol"
 )
 
@@ -148,6 +150,16 @@ func (v *VoiceWorkflow) DelegateTool(ctx context.Context, toolName string, args 
 	return runner.ExecuteTool(ctx, toolName, args)
 }
 
+// LiveSnapshot returns the current MOSS Live voice call state snapshot for owner.
+func (v *VoiceWorkflow) LiveSnapshot(owner string) voice.LiveVoiceState {
+	return voice.LiveState(owner)
+}
+
+// TranscribeSnapshot returns the current voice ASR transcription state snapshot for owner.
+func (v *VoiceWorkflow) TranscribeSnapshot(owner string) voice.ASRState {
+	return voice.ASRStateOf(owner)
+}
+
 // VerifyMoss checks MOSS voice credentials and readiness (voice.moss.verify).
 func (v *VoiceWorkflow) VerifyMoss(_ context.Context) (protocol.Validation, *protocol.ApiError) {
 	st := v.setting.Get()
@@ -155,6 +167,11 @@ func (v *VoiceWorkflow) VerifyMoss(_ context.Context) (protocol.Validation, *pro
 	if !liveReady.Ready {
 		return protocol.Validation{
 			Problem: "MOSS API key not configured",
+		}, nil
+	}
+	if _, err := moss.BuildConnectURL("wss://studio.mosi.cn/v1/live", "", "verify"); err != nil {
+		return protocol.Validation{
+			Problem: err.Error(),
 		}, nil
 	}
 	return protocol.Validation{}, nil

@@ -43,7 +43,12 @@ func (w *WatchTopic[T]) Load() *SliceSnapshot[T] {
 }
 
 // Publish atomically swaps the snapshot (pre-encoding JSON once) and wakes all subscribers.
+// Monotonic guard: if a newer or equal sequence number has already been published, the stale
+// publish is ignored and the current snapshot is returned so WatchTopic never regresses.
 func (w *WatchTopic[T]) Publish(seq int64, data T) *SliceSnapshot[T] {
+	if cur := w.latest.Load(); cur != nil && seq <= cur.Seq {
+		return cur
+	}
 	raw, err := json.Marshal(data)
 	if err != nil {
 		raw = []byte("{}")
@@ -53,9 +58,13 @@ func (w *WatchTopic[T]) Publish(seq int64, data T) *SliceSnapshot[T] {
 		Data: data,
 		JSON: string(raw),
 	}
-	w.latest.Store(snap)
 
 	w.mu.Lock()
+	if cur := w.latest.Load(); cur != nil && seq <= cur.Seq {
+		w.mu.Unlock()
+		return cur
+	}
+	w.latest.Store(snap)
 	for ch := range w.subs {
 		select {
 		case ch <- struct{}{}:

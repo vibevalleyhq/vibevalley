@@ -219,7 +219,11 @@ func CreateAppWithOverrides(ctx context.Context, cfg Config, overrides TestOverr
 		Tasks:            tasks,
 		ServerVersion:    cfg.Version,
 		FakeMode:         cfg.FakeMode,
+		KeySource:        settingSvc.EffectiveDeepSeekKey,
 		AttachmentReader: mediaSvc.AttachmentReadBytes,
+		OnMachineChange: func(_ protocol.Machine, _ bool) {
+			store.Feed.MarkDirty(protocol.SliceMaskSessions)
+		},
 	})
 	if err != nil {
 		_ = tasks.Shutdown(2 * time.Second)
@@ -228,6 +232,34 @@ func CreateAppWithOverrides(ctx context.Context, cfg Config, overrides TestOverr
 		return nil, &StartError{Kind: StartErrorKindBoot, Message: err.Error(), Cause: err}
 	}
 	agentSvc.SetLiveRuntime(rtBridge)
+	agentSvc.SetRemoteMachinesProvider(func() []protocol.Machine {
+		infos := rtBridge.MachineList()
+		out := make([]protocol.Machine, 0, len(infos))
+		for _, info := range infos {
+			if info.Here || info.Id == protocol.LocalMachineId {
+				continue
+			}
+			plat := info.Platform
+			st := info.Status
+			rts := make([]string, 0, len(info.Runtimes))
+			for _, rt := range info.Runtimes {
+				if rt.Available {
+					rts = append(rts, rt.Id)
+				}
+			}
+			out = append(out, protocol.Machine{
+				Id:       info.Id,
+				Name:     info.Name,
+				Here:     false,
+				Online:   info.Status == protocol.MachineStatusOnline,
+				JoinedAt: info.JoinedAt,
+				Platform: &plat,
+				Status:   &st,
+				Runtimes: rts,
+			})
+		}
+		return out
+	})
 	mcpSvc := domains.NewMcpService(issueSvc, channelSvc, noteSvc, agentSvc)
 	mcpSvc.SetSettingService(settingSvc)
 
@@ -302,7 +334,7 @@ func CreateAppWithOverrides(ctx context.Context, cfg Config, overrides TestOverr
 		},
 	})
 
-	remoteStore := domains.NewSQLRemoteStore(sqlSvc.Remote, cfg.Home)
+	remoteStore := domains.NewSQLRemoteStore(sqlSvc.Remote, sqlSvc.KV)
 	remoteMgr := gateway.NewRemoteManager(clock, remoteStore, nil, gateway.GatewayPorts{}, cfg.Version)
 
 	ports := gateway.GatewayPorts{

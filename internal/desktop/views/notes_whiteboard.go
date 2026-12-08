@@ -521,10 +521,12 @@ func renderNotesWhiteboardView(p components.Palette, s *shell.Shell, st *notesVi
 					if st.WBCtrl != nil {
 						switch ev.Kind {
 						case myui.PointerPress:
+							st.WBInteracting = true
 							effects = st.WBCtrl.HandlePointerDown(input)
 						case myui.PointerMove:
 							effects = st.WBCtrl.HandlePointerMove(input)
 						case myui.PointerRelease:
+							st.WBInteracting = false
 							effects = st.WBCtrl.HandlePointerUp(input)
 						}
 					}
@@ -538,7 +540,12 @@ func renderNotesWhiteboardView(p components.Palette, s *shell.Shell, st *notesVi
 					if flushed {
 						st.persistWhiteboardRPC(s, "canvas pointer edit")
 					}
-					if len(effects) > 0 {
+					if ev.Kind == myui.PointerMove {
+						// VV-014: pointer moves repaint the canvas surface without rebuilding the UI tree.
+						if len(effects) > 0 && s != nil && s.Host != nil {
+							s.Host.Invalidate()
+						}
+					} else if len(effects) > 0 || flushed {
 						st.bump(s)
 					}
 				},
@@ -553,13 +560,15 @@ func renderNotesWhiteboardView(p components.Palette, s *shell.Shell, st *notesVi
 						Zoom: float64(cam.Zoom),
 					}
 					g := st.WBGuidance
+					interacting := st.WBInteracting
 					st.mu.Unlock()
 
 					wb.PaintBoardFrame(painter, &wb.FramePaintInput{
-						Controller: ctrl,
-						Viewport:   viewport,
-						Dark:       dark,
-						Guidance:   &g,
+						Controller:  ctrl,
+						Viewport:    viewport,
+						Dark:        dark,
+						Guidance:    &g,
+						FastShadows: interacting,
 					})
 				},
 				OverlayHUD: func() {

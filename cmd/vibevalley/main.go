@@ -104,6 +104,9 @@ func (d *DesktopApp) Close(ctx context.Context) {
 		if d.VDPGate != nil {
 			_ = d.VDPGate.Close(shutCtx)
 		}
+		if d.Workbench != nil {
+			d.Workbench.Close()
+		}
 		if d.Shell != nil {
 			d.Shell.Close()
 		}

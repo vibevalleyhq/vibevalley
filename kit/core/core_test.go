@@ -13,6 +13,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 )
 
@@ -129,7 +130,7 @@ func TestTaskGroupPanicRecoveryAndLifecycleOrder(t *testing.T) {
 	kit.Lifecycle.OnShutdown(PhasePersistence, "db", func(_ context.Context) { record("persistence") })
 	kit.Lifecycle.OnShutdown(PhaseRuntime, "rt", func(_ context.Context) { record("runtime") })
 	kit.Lifecycle.OnShutdown(PhaseModules, "mod", func(_ context.Context) {
-		time.Sleep(15 * time.Millisecond)
+		runtime.Gosched()
 		record("modules")
 	})
 
@@ -206,7 +207,7 @@ func TestEventBusAndKeyLockAndSingleFlight(t *testing.T) {
 					break
 				}
 			}
-			time.Sleep(2 * time.Millisecond)
+			runtime.Gosched()
 			active.Add(-1)
 			unlock()
 		})
@@ -234,32 +235,35 @@ func TestEventBusAndKeyLockAndSingleFlight(t *testing.T) {
 		t.Fatalf("KeyLock leaked after cancelled waiter: %d", kl.Len())
 	}
 
-	// SingleFlight deduplication.
-	sf := NewSingleFlight[string, int]()
-	var runs atomic.Int32
-	gate := make(chan struct{})
-	var sfWG sync.WaitGroup
-	for range 4 {
-		sfWG.Go(func() {
-			val, err, _ := sf.Do("k", func() (int, error) {
-				runs.Add(1)
-				<-gate
-				return 99, nil
+	// SingleFlight deduplication (deterministic via testing/synctest).
+	synctest.Test(t, func(t *testing.T) {
+		sf := NewSingleFlight[string, int]()
+		var runs atomic.Int32
+		gate := make(chan struct{})
+		var sfWG sync.WaitGroup
+		for range 4 {
+			sfWG.Go(func() {
+				val, err, _ := sf.Do("k", func() (int, error) {
+					runs.Add(1)
+					<-gate
+					return 99, nil
+				})
+				if err != nil || val != 99 {
+					t.Errorf("unexpected sf result: %d, %v", val, err)
+				}
 			})
-			if err != nil || val != 99 {
-				t.Errorf("unexpected sf result: %d, %v", val, err)
-			}
-		})
-	}
-	time.Sleep(10 * time.Millisecond)
-	close(gate)
-	sfWG.Wait()
-	if runs.Load() != 1 {
-		t.Fatalf("expected singleflight to run once, ran %d times", runs.Load())
-	}
+		}
+		synctest.Wait()
+		close(gate)
+		sfWG.Wait()
+		if runs.Load() != 1 {
+			t.Fatalf("expected singleflight to run once, ran %d times", runs.Load())
+		}
+	})
 }
 
 func TestRetryPolicy(t *testing.T) {
+	t.Parallel()
 	p := RetryPolicy{MaxRetries: 3, InitialBackoff: 5 * time.Millisecond, MaxBackoff: 20 * time.Millisecond}
 	if p.DelayFor(0, 0) != 5*time.Millisecond || p.DelayFor(1, 0) != 10*time.Millisecond || p.DelayFor(5, 0) != 20*time.Millisecond {
 		t.Fatalf("unexpected backoff progression")

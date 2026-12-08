@@ -26,21 +26,20 @@ type devtoolsDiagState struct {
 	sliceDelayM uint32
 }
 
-var (
-	devtoolsStateMu sync.Mutex
-	devtoolsStates  = map[*Workbench]*devtoolsDiagState{}
-)
+var devtoolsStateMu sync.Mutex
 
 func getDevToolsDiagState(w *Workbench) *devtoolsDiagState {
 	devtoolsStateMu.Lock()
 	defer devtoolsStateMu.Unlock()
-	st, ok := devtoolsStates[w]
-	if !ok {
-		st = &devtoolsDiagState{
-			targetID:  myui.NewSignal(""),
-			pathInput: myui.NewSignal(""),
-		}
-		devtoolsStates[w] = st
+	if w != nil && w.devtoolsState != nil {
+		return w.devtoolsState
+	}
+	st := &devtoolsDiagState{
+		targetID:  myui.NewSignal(""),
+		pathInput: myui.NewSignal(""),
+	}
+	if w != nil {
+		w.devtoolsState = st
 	}
 	return st
 }

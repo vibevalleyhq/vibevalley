@@ -262,16 +262,13 @@ type projectsViewState struct {
 	VoiceRecording        bool
 }
 
-var (
-	projectsStateMu sync.Mutex
-	projectsStates  = make(map[*Workbench]*projectsViewState)
-)
+var projectsStateMu sync.Mutex
 
 func projectsStateFor(w *Workbench) *projectsViewState {
 	projectsStateMu.Lock()
 	defer projectsStateMu.Unlock()
-	if st, ok := projectsStates[w]; ok {
-		return st
+	if w != nil && w.projectsState != nil {
+		return w.projectsState
 	}
 	st := &projectsViewState{
 		workbench:             w,
@@ -323,7 +320,9 @@ func projectsStateFor(w *Workbench) *projectsViewState {
 		ComposerFocusedSig:    myui.NewSignal(false),
 		SwarmTab:              "overview",
 	}
-	projectsStates[w] = st
+	if w != nil {
+		w.projectsState = st
+	}
 	return st
 }
 
@@ -1964,7 +1963,7 @@ func (st *projectsViewState) fetchSessionEventsAndWake(s *shell.Shell, sessionID
 		})
 	}
 	if changed || ended {
-		s.WakeFromBackground()
+		st.wakeFromBackground(s)
 	}
 	return ended, false
 }
@@ -2015,6 +2014,9 @@ func (st *projectsViewState) ensureStreamPoller(s *shell.Shell, sessionID string
 			case <-pollCtx.Done():
 				return
 			case <-ticker.C:
+				if s.RouteSig != nil && s.RouteSig.Peek() != shell.RouteProjects {
+					continue
+				}
 				ended, callErr := st.fetchSessionEventsAndWake(s, sessionID)
 				if ended {
 					return
@@ -2025,7 +2027,7 @@ func (st *projectsViewState) ensureStreamPoller(s *shell.Shell, sessionID string
 						st.mu.Lock()
 						st.SessionWorking[sessionID] = false
 						st.mu.Unlock()
-						s.WakeFromBackground()
+						st.wakeFromBackground(s)
 						return
 					}
 					continue
@@ -5605,13 +5607,21 @@ func renderCompanionGitDiff(
 										style.Cursor(style.CursorPointer),
 									).
 									OnClick(func() {
-										oldT, newT := loadRealGitFileDiff(wt, cur)
 										st.mu.Lock()
 										st.SelectedDiffPath = cur.Path
 										st.SelectedDiffStaged = cur.Staged
-										st.DiffOldText = oldT
-										st.DiffNewText = newT
+										repoID := repo.ID
 										st.mu.Unlock()
+										pending := &pendingDiffLoad{repoID: repoID, wt: wt, change: cur}
+										if platform.IsAppRunning() {
+											st.bump(s)
+											st.runBackgroundTask("git-diff-"+cur.Path, func(context.Context) {
+												st.applyPendingDiffLoad(pending)
+												st.wakeFromBackground(s)
+											})
+											return
+										}
+										st.applyPendingDiffLoad(pending)
 										st.bump(s)
 									}).
 									Children(func() {
@@ -5647,18 +5657,28 @@ func renderCompanionGitDiff(
 								components.CompactIconButton(stageIcon, stageLbl, components.CompactToneDefault, p).
 									Label("toggle-stage-" + filepath.Base(cur.Path)).
 									OnClick(func() {
-										var err error
-										if cur.Staged {
-											err = gitUnstageFile(wt, cur.Path)
-										} else {
-											err = gitStageFile(wt, cur.Path)
+										runStage := func() {
+											var err error
+											if cur.Staged {
+												err = gitUnstageFile(wt, cur.Path)
+											} else {
+												err = gitStageFile(wt, cur.Path)
+											}
+											if err != nil {
+												st.mu.Lock()
+												st.CommitNotice = err.Error()
+												st.mu.Unlock()
+											}
+											st.refreshRepoDiskState(repo)
 										}
-										if err != nil {
-											st.mu.Lock()
-											st.CommitNotice = err.Error()
-											st.mu.Unlock()
+										if platform.IsAppRunning() {
+											st.runBackgroundTask("git-stage-"+cur.Path, func(context.Context) {
+												runStage()
+												st.wakeFromBackground(s)
+											})
+											return
 										}
-										st.refreshRepoDiskState(repo)
+										runStage()
 										st.bump(s)
 									})
 							})

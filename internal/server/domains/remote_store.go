@@ -3,34 +3,33 @@ package domains
 import (
 	"context"
 	"encoding/json"
-	"os"
-	"path/filepath"
 	"sync"
+	"time"
 
-	"vibevalley.dev/vibevalley/internal/env"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/internal/server/gateway"
 	"vibevalley.dev/vibevalley/internal/storesql"
-	"vibevalley.dev/vibevalley/kit/core"
 )
 
 // SQLRemoteStore adapts storesql.RemoteService (real `remote_device` table)
-// plus atomic remote config JSON under <home>/records/remote.json to gateway.RemoteStore.
+// and storesql.KVService (`domain_kv` namespace "remote", key "config") to gateway.RemoteStore.
 type SQLRemoteStore struct {
-	mu      sync.Mutex
-	sql     *storesql.RemoteService
-	cfgPath string
-	cfg     gateway.RemoteConfig
+	mu  sync.Mutex
+	sql *storesql.RemoteService
+	kv  *storesql.KVService
+	cfg gateway.RemoteConfig
 }
 
-// NewSQLRemoteStore creates a gateway.RemoteStore backed by storesql.RemoteService.
-func NewSQLRemoteStore(sqlRemote *storesql.RemoteService, home string) *SQLRemoteStore {
+// NewSQLRemoteStore creates a gateway.RemoteStore backed by storesql.RemoteService and storesql.KVService.
+func NewSQLRemoteStore(sqlRemote *storesql.RemoteService, kv *storesql.KVService) *SQLRemoteStore {
 	s := &SQLRemoteStore{
-		sql:     sqlRemote,
-		cfgPath: filepath.Join(env.RecordsPath(home), "remote.json"),
+		sql: sqlRemote,
+		kv:  kv,
 	}
-	if raw, err := os.ReadFile(s.cfgPath); err == nil {
-		_ = json.Unmarshal(raw, &s.cfg)
+	if kv != nil {
+		if raw, ok, err := kv.Get(context.Background(), "remote", "config"); err == nil && ok {
+			_ = json.Unmarshal([]byte(raw), &s.cfg)
+		}
 	}
 	return s
 }
@@ -45,13 +44,19 @@ func (s *SQLRemoteStore) GetConfig(_ context.Context) (gateway.RemoteConfig, err
 	return cp, nil
 }
 
-func (s *SQLRemoteStore) SaveConfig(_ context.Context, cfg gateway.RemoteConfig) error {
+func (s *SQLRemoteStore) SaveConfig(ctx context.Context, cfg gateway.RemoteConfig) error {
 	s.mu.Lock()
 	s.cfg = cfg
-	_ = os.MkdirAll(filepath.Dir(s.cfgPath), 0o700)
-	err := core.WriteJSONAtomic(s.cfgPath, cfg, true)
+	kv := s.kv
 	s.mu.Unlock()
-	return err
+	if kv == nil {
+		return nil
+	}
+	raw, err := json.Marshal(cfg)
+	if err != nil {
+		return err
+	}
+	return kv.Put(ctx, "remote", "config", string(raw), time.Now().UnixMilli())
 }
 
 func summaryToRecord(d protocol.RemoteDeviceSummary) gateway.RemoteDeviceRecord {

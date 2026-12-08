@@ -2,12 +2,13 @@ package widgets
 
 import (
 	"fmt"
-	"hash/fnv"
+	"hash/maphash"
 	"strings"
 	"sync"
 
 	"github.com/egoist/mygo/style"
 	myui "github.com/egoist/mygo/ui"
+	"vibevalley.dev/vibevalley/kit/cache"
 	"vibevalley.dev/vibevalley/kit/ui/components"
 )
 
@@ -16,32 +17,64 @@ type codeBlockUIState struct {
 	wrapped *myui.Signal[bool]
 }
 
-var (
-	codeBlockStateMu    sync.Mutex
-	codeBlockStateCache = make(map[uint64]codeBlockUIState)
+const (
+	codeBlockStateCacheCap = 256
+	diffLineCacheMaxEntry  = 64
+	diffLineCacheMaxBytes  = 16 << 20
+	defaultCodeViewportH   = 640
+	codeBlockEstRowH       = 18
+	diffViewEstRowH        = 21.5
+	codeViewportOverscan   = 8
 )
 
+type diffCacheKey struct {
+	oldH1  uint64
+	oldH2  uint64
+	newH1  uint64
+	newH2  uint64
+	oldLen int
+	newLen int
+}
+
+var (
+	codeHashSeedA       = maphash.MakeSeed()
+	codeHashSeedB       = maphash.MakeSeed()
+	codeBlockStateMu    sync.Mutex
+	codeBlockStateCache = cache.NewLRU[uint64, codeBlockUIState](codeBlockStateCacheCap)
+	diffLineCache       = cache.NewSyncByteWeightedLRU[diffCacheKey, []DiffLine](diffLineCacheMaxEntry, diffLineCacheMaxBytes)
+)
+
+func hashCodeBlockOptions(opts CodeBlockOptions) uint64 {
+	var h maphash.Hash
+	h.SetSeed(codeHashSeedA)
+	_, _ = h.WriteString(opts.Language)
+	_ = h.WriteByte(0)
+	_, _ = h.WriteString(opts.Code)
+	_ = h.WriteByte(0)
+	var nums [16]byte
+	uStart := uint64(opts.StartLine)
+	uFold := uint64(opts.FoldLines)
+	for i := range 8 {
+		nums[i] = byte(uStart >> (i * 8))
+		nums[8+i] = byte(uFold >> (i * 8))
+	}
+	_, _ = h.Write(nums[:])
+	return h.Sum64()
+}
+
 func persistentCodeBlockState(opts CodeBlockOptions, defaultFold bool) (folded, wrapped *myui.Signal[bool]) {
-	h := fnv.New64a()
-	_, _ = h.Write([]byte(opts.Language))
-	_, _ = h.Write([]byte{0})
-	_, _ = h.Write([]byte(opts.Code))
-	_, _ = fmt.Fprintf(h, "|%d|%d", opts.StartLine, opts.FoldLines)
-	key := h.Sum64()
+	key := hashCodeBlockOptions(opts)
 
 	codeBlockStateMu.Lock()
 	defer codeBlockStateMu.Unlock()
-	if st, ok := codeBlockStateCache[key]; ok {
+	if st, ok := codeBlockStateCache.Get(key); ok {
 		return st.folded, st.wrapped
-	}
-	if len(codeBlockStateCache) > 256 {
-		clear(codeBlockStateCache)
 	}
 	st := codeBlockUIState{
 		folded:  myui.NewSignal(defaultFold),
 		wrapped: myui.NewSignal(opts.Wrap),
 	}
-	codeBlockStateCache[key] = st
+	codeBlockStateCache.Insert(key, st)
 	return st.folded, st.wrapped
 }
 
@@ -86,6 +119,8 @@ type CodeBlockOptions struct {
 	StartLine       int
 	FoldLines       int
 	Wrap            bool
+	ScrollY         float32
+	ViewportHeight  float32
 	OnCopy          func(code string)
 }
 
@@ -221,13 +256,19 @@ func CodeBlock(p components.Palette, opts CodeBlockOptions) myui.Element {
 				visible = visible[:opts.FoldLines]
 			}
 			renderLines := func() {
+				viewportH := opts.ViewportHeight
+				if viewportH <= 0 {
+					viewportH = defaultCodeViewportH
+				}
+				win := ComputeViewportWindow(len(visible), opts.ScrollY, viewportH, codeBlockEstRowH, codeViewportOverscan, false)
 				myui.Column().Style(
 					style.Width(style.Percent(100)),
 					style.Padding(8, 10, 8, 10),
 					style.Gap(0),
 				).Children(func() {
-					for idx, line := range visible {
-						l := line
+					RenderViewportSpacer(win.TopSpacerPx)
+					for idx := win.Start; idx < win.End; idx++ {
+						l := visible[idx]
 						lineNum := l.Number
 						if startLine > 1 {
 							lineNum = startLine + idx
@@ -297,6 +338,7 @@ func CodeBlock(p components.Palette, opts CodeBlockOptions) myui.Element {
 							}).Style(rtAttrs...).PreserveSpaces().Selectable()
 						})
 					}
+					RenderViewportSpacer(win.BottomSpacerPx)
 				})
 			}
 			if isWrapped {
@@ -373,16 +415,43 @@ const (
 
 // DiffViewOptions configures the DiffView widget.
 type DiffViewOptions struct {
-	Title        string
-	Mode         DiffMode
-	Lines        []DiffLine
-	ContextLines int // >0 collapses long unchanged runs to ±ContextLines around edits
-	OnCopy       func(text string)
+	Title          string
+	Mode           DiffMode
+	Lines          []DiffLine
+	ContextLines   int // >0 collapses long unchanged runs to ±ContextLines around edits
+	ScrollY        float32
+	ViewportHeight float32
+	OnCopy         func(text string)
+}
+
+func estimateDiffLinesBytes(lines []DiffLine) int {
+	total := len(lines)*40 + 64
+	for _, l := range lines {
+		total += len(l.Text)
+	}
+	return total
 }
 
 // ComputeLineDiff computes a clean deterministic line diff (LCS-based) between oldText and newText,
-// guarding against O(m*n) memory blowups on very large files.
+// guarding against O(m*n) memory blowups on very large files and caching results in a bounded LRU.
 func ComputeLineDiff(oldText, newText string) []DiffLine {
+	key := diffCacheKey{
+		oldH1:  maphash.String(codeHashSeedA, oldText),
+		oldH2:  maphash.String(codeHashSeedB, oldText),
+		newH1:  maphash.String(codeHashSeedA, newText),
+		newH2:  maphash.String(codeHashSeedB, newText),
+		oldLen: len(oldText),
+		newLen: len(newText),
+	}
+	if cached, ok := diffLineCache.Get(key); ok {
+		return cached
+	}
+	out := computeLineDiffUncached(oldText, newText)
+	diffLineCache.Insert(key, out, estimateDiffLinesBytes(out))
+	return out
+}
+
+func computeLineDiffUncached(oldText, newText string) []DiffLine {
 	a := splitLinesKeepNonEmpty(oldText)
 	b := splitLinesKeepNonEmpty(newText)
 	m, n := len(a), len(b)
@@ -588,12 +657,18 @@ func DiffView(p components.Palette, opts DiffViewOptions) myui.Element {
 			components.Divider(p)
 		}
 
+		viewportH := opts.ViewportHeight
+		if viewportH <= 0 {
+			viewportH = defaultCodeViewportH
+		}
 		if opts.Mode == DiffSplit {
-			renderSplitDiffRows(p, lines, gutterW)
+			renderSplitDiffRows(p, lines, gutterW, opts.ScrollY, viewportH)
 			return
 		}
 
-		for _, line := range lines {
+		win := ComputeViewportWindow(len(lines), opts.ScrollY, viewportH, diffViewEstRowH, codeViewportOverscan, false)
+		RenderViewportSpacer(win.TopSpacerPx)
+		for _, line := range lines[win.Start:win.End] {
 			l := line
 			if l.Kind == DiffHunkHeader {
 				myui.Row().Style(
@@ -683,10 +758,11 @@ func DiffView(p components.Palette, opts DiffViewOptions) myui.Element {
 				).PreserveSpaces().Selectable()
 			})
 		}
+		RenderViewportSpacer(win.BottomSpacerPx)
 	})
 }
 
-func renderSplitDiffRows(p components.Palette, lines []DiffLine, gutterW float32) {
+func renderSplitDiffRows(p components.Palette, lines []DiffLine, gutterW, scrollY, viewportH float32) {
 	type splitPair struct {
 		hunk  string
 		left  *DiffLine
@@ -779,7 +855,9 @@ func renderSplitDiffRows(p components.Palette, lines []DiffLine, gutterW float32
 		})
 	}
 
-	for _, pair := range pairs {
+	win := ComputeViewportWindow(len(pairs), scrollY, viewportH, diffViewEstRowH, codeViewportOverscan, false)
+	RenderViewportSpacer(win.TopSpacerPx)
+	for _, pair := range pairs[win.Start:win.End] {
 		if pair.hunk != "" {
 			myui.Row().Style(style.Width(style.Percent(100)), style.Padding(3, 10, 3, 10), style.Background(p.Side)).Children(func() {
 				myui.Text(pair.hunk).Style(style.Font(components.DefaultTypography.Mono), style.FontSize(10.5), style.TextColor(p.Water), style.NoWrap(true))
@@ -792,4 +870,5 @@ func renderSplitDiffRows(p components.Palette, lines []DiffLine, gutterW float32
 			renderHalf(pair.right, true)
 		})
 	}
+	RenderViewportSpacer(win.BottomSpacerPx)
 }

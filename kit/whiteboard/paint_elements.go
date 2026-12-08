@@ -1,12 +1,70 @@
 package whiteboard
 
 import (
+	"fmt"
 	"math"
+	"slices"
 	"strings"
+	"sync"
 
 	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
+
+type arrowLabelCacheKey struct {
+	doc   *BoardDoc
+	seq   int64
+	ver   int64
+	count int
+}
+
+var (
+	arrowLabelCacheMu      sync.Mutex
+	arrowLabelCacheKeyLast arrowLabelCacheKey
+	arrowLabelCacheVal     map[ElementID]Point2
+
+	wbPathCacheMu sync.RWMutex
+	wbPathCache   = make(map[string]*ui.Path, 128)
+)
+
+func cachedArrowLabelPositions(doc *BoardDoc, lookup map[ElementID]Rect2) map[ElementID]Point2 {
+	if doc == nil {
+		return nil
+	}
+	key := arrowLabelCacheKey{doc: doc, seq: doc.Seq, ver: doc.Version, count: len(doc.Elements)}
+	arrowLabelCacheMu.Lock()
+	if arrowLabelCacheVal != nil && arrowLabelCacheKeyLast == key {
+		out := arrowLabelCacheVal
+		arrowLabelCacheMu.Unlock()
+		return out
+	}
+	arrowLabelCacheMu.Unlock()
+
+	computed := ResolveArrowLabelPositions(doc, lookup)
+	arrowLabelCacheMu.Lock()
+	arrowLabelCacheKeyLast = key
+	arrowLabelCacheVal = computed
+	arrowLabelCacheMu.Unlock()
+	return computed
+}
+
+func cachedWBPath(key string, build func() *ui.Path) *ui.Path {
+	wbPathCacheMu.RLock()
+	if p, ok := wbPathCache[key]; ok {
+		wbPathCacheMu.RUnlock()
+		return p
+	}
+	wbPathCacheMu.RUnlock()
+
+	p := build()
+	wbPathCacheMu.Lock()
+	if len(wbPathCache) >= 1024 {
+		clear(wbPathCache)
+	}
+	wbPathCache[key] = p
+	wbPathCacheMu.Unlock()
+	return p
+}
 
 func uiRect(r Rect2) ui.Rect {
 	return ui.Rect{X: float32(r.X), Y: float32(r.Y), W: float32(r.W), H: float32(r.H)}
@@ -233,14 +291,42 @@ func PaintBoardIntoPainterAnimated(
 		return 1.0
 	}
 
-	arrowLabelPositions := ResolveArrowLabelPositions(doc, lookup)
+	arrowLabelPositions := cachedArrowLabelPositions(doc, lookup)
+
+	// Single-pass 7-bucket partitioning over visible elements (O(V) instead of 7*N scan).
+	var buckets [7][]int
+	addIdx := func(idx int) {
+		el := &doc.Elements[idx]
+		if !shouldDraw(idx, el) {
+			return
+		}
+		for pass := range 7 {
+			if matchesRenderPass(el.Kind, pass) {
+				buckets[pass] = append(buckets[pass], idx)
+				return
+			}
+		}
+	}
+	if visibleIndices != nil {
+		visSorted := make([]int, 0, len(visibleIndices))
+		for idx := range visibleIndices {
+			if idx >= 0 && idx < len(doc.Elements) {
+				visSorted = append(visSorted, idx)
+			}
+		}
+		slices.Sort(visSorted)
+		for _, idx := range visSorted {
+			addIdx(idx)
+		}
+	} else {
+		for idx := range doc.Elements {
+			addIdx(idx)
+		}
+	}
 
 	for pass := range 7 {
-		for idx := range doc.Elements {
+		for _, idx := range buckets[pass] {
 			el := &doc.Elements[idx]
-			if !shouldDraw(idx, el) || !matchesRenderPass(el.Kind, pass) {
-				continue
-			}
 			isEditing := editingID != nil && *editingID == el.ID
 			hideText := isEditing
 			var hideMs *int
@@ -411,25 +497,38 @@ func paintContainerUI(p *ui.Painter, id ElementID, rect Rect2, title string, fil
 	p.Fill(r, boxBg, 12.0)
 
 	if sketchMode {
-		rng := RoughRngFromID(string(id))
-		opts := ContainerRoughOptions()
 		if !collapsed && fill != FillSide && fill != FillDefault && fill != "" {
-			poly := RoundedRectPolygon(drawRect, 12.0)
-			hachure := RoughHachureFill(poly, opts, &rng)
-			if len(hachure) > 0 {
-				hp := &ui.Path{}
-				hp.Cap(ui.RoundCap)
-				traceRoughSegmentsPath(hp, hachure)
+			hKey := fmt.Sprintf("cont-h:%s:%.1f,%.1f,%.1f,%.1f", id, drawRect.X, drawRect.Y, drawRect.W, drawRect.H)
+			hp := cachedWBPath(hKey, func() *ui.Path {
+				rng := RoughRngFromID(string(id))
+				opts := ContainerRoughOptions()
+				poly := RoundedRectPolygon(drawRect, 12.0)
+				hachure := RoughHachureFill(poly, opts, &rng)
+				if len(hachure) == 0 {
+					return nil
+				}
+				out := &ui.Path{}
+				out.Cap(ui.RoundCap)
+				traceRoughSegmentsPath(out, hachure)
+				return out
+			})
+			if hp != nil {
 				p.StrokePath(hp, 1.0, boxBorder.Alpha(0.12*alpha))
 			}
 		}
-		outline := RoughRoundedRect(drawRect, 12.0, opts, &rng)
-		op := &ui.Path{}
-		op.Cap(ui.RoundCap).Join(ui.RoundJoin)
-		if collapsed {
-			op.Dash(0, 5.0, 4.0)
-		}
-		traceRoughSegmentsPath(op, outline)
+		oKey := fmt.Sprintf("cont-o:%s:%t:%.1f,%.1f,%.1f,%.1f", id, collapsed, drawRect.X, drawRect.Y, drawRect.W, drawRect.H)
+		op := cachedWBPath(oKey, func() *ui.Path {
+			rng := RoughRngFromID(string(id))
+			opts := ContainerRoughOptions()
+			outline := RoughRoundedRect(drawRect, 12.0, opts, &rng)
+			out := &ui.Path{}
+			out.Cap(ui.RoundCap).Join(ui.RoundJoin)
+			if collapsed {
+				out.Dash(0, 5.0, 4.0)
+			}
+			traceRoughSegmentsPath(out, outline)
+			return out
+		})
 		p.StrokePath(op, 1.3, boxBorder)
 	} else {
 		if collapsed {
@@ -1067,8 +1166,25 @@ func paintEmbeddedSVGUI(p *ui.Painter, x, y, w, h float64, svgSrc string) {
 }
 
 func paintInkStrokeUI(p *ui.Painter, points []StrokePoint, stroke string, strokeWidth float32, mode InkMode, pal *WhiteboardPalette, alpha float32) {
-	contour := BuildInkOutline(points, strokeWidth, mode)
-	if len(contour) == 0 {
+	if len(points) == 0 {
+		return
+	}
+	first, last := points[0], points[len(points)-1]
+	key := fmt.Sprintf("ink:%d:%s:%.2f:%.1f,%.1f->%.1f,%.1f", len(points), mode, strokeWidth, first.X, first.Y, last.X, last.Y)
+	path := cachedWBPath(key, func() *ui.Path {
+		contour := BuildInkOutline(points, strokeWidth, mode)
+		if len(contour) == 0 {
+			return nil
+		}
+		out := &ui.Path{}
+		out.MoveTo(float32(contour[0].X), float32(contour[0].Y))
+		for _, pt := range contour[1:] {
+			out.LineTo(float32(pt.X), float32(pt.Y))
+		}
+		out.Close()
+		return out
+	})
+	if path == nil {
 		return
 	}
 	col := pal.Ink
@@ -1079,11 +1195,5 @@ func paintInkStrokeUI(p *ui.Painter, points []StrokePoint, stroke string, stroke
 	if mode == InkHighlighter {
 		modeAlpha = 0.34
 	}
-	path := &ui.Path{}
-	path.MoveTo(float32(contour[0].X), float32(contour[0].Y))
-	for _, pt := range contour[1:] {
-		path.LineTo(float32(pt.X), float32(pt.Y))
-	}
-	path.Close()
 	p.FillPath(path, scaleAlpha(col, modeAlpha*alpha))
 }

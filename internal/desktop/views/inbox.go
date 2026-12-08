@@ -14,18 +14,17 @@ import (
 	"vibevalley.dev/vibevalley/kit/ui/components"
 )
 
-var (
-	inboxReadMu sync.Mutex
-	inboxReadBy = map[*Workbench]map[string]bool{}
-)
+var inboxReadMu sync.Mutex
 
 func inboxReadSet(w *Workbench) map[string]bool {
 	inboxReadMu.Lock()
 	defer inboxReadMu.Unlock()
-	m, ok := inboxReadBy[w]
-	if !ok {
-		m = make(map[string]bool)
-		inboxReadBy[w] = m
+	if w != nil && w.inboxRead != nil {
+		return w.inboxRead
+	}
+	m := make(map[string]bool)
+	if w != nil {
+		w.inboxRead = m
 	}
 	return m
 }
@@ -33,7 +32,10 @@ func inboxReadSet(w *Workbench) map[string]bool {
 func isInboxItemRead(w *Workbench, id string) bool {
 	inboxReadMu.Lock()
 	defer inboxReadMu.Unlock()
-	return inboxReadBy[w][id]
+	if w == nil || w.inboxRead == nil {
+		return false
+	}
+	return w.inboxRead[id]
 }
 
 type inboxBatchPayload struct {
@@ -56,10 +58,10 @@ func (w *Workbench) MarkAllInboxRead(s *shell.Shell) {
 
 	var ids []string
 	inboxReadMu.Lock()
-	readSet, ok := inboxReadBy[w]
-	if !ok {
+	readSet := w.inboxRead
+	if readSet == nil {
 		readSet = make(map[string]bool)
-		inboxReadBy[w] = readSet
+		w.inboxRead = readSet
 	}
 	for _, item := range inbox.Items {
 		if archived[item.Id] {
@@ -110,7 +112,7 @@ func (w *Workbench) ArchiveAllInbox(s *shell.Shell) {
 func (w *Workbench) navigateInboxTarget(s *shell.Shell, item protocol.InboxItem) {
 	inboxReadSet(w)
 	inboxReadMu.Lock()
-	inboxReadBy[w][item.Id] = true
+	w.inboxRead[item.Id] = true
 	inboxReadMu.Unlock()
 
 	switch item.Target.Kind {

@@ -412,7 +412,8 @@ func (h *projectPTYHandle) Close() {
 	}
 }
 
-// Close closes all live PTY sessions and cancels background tasks owned by the Workbench.
+// Close closes all live PTY sessions, releases transient pixel buffers, and cancels all
+// background TaskGroups owned by the Workbench (VV-029).
 func (w *Workbench) Close() {
 	if w == nil {
 		return
@@ -420,26 +421,117 @@ func (w *Workbench) Close() {
 	w.mu.Lock()
 	splitTerm := w.SplitTerm
 	w.SplitTerm = nil
+	rpcTG := w.rpcTasks
+	w.rpcTasks = nil
+	projSt := w.projectsState
+	notesSt := w.notesState
+	videoSt := w.videoState
+	boardEx := w.boardExtra
+	agentsSt := w.agentsState
+	runtimesSt := w.runtimesState
+	settingsEx := w.settingsExtra
+	farmSt := w.farmState
+	dashSt := w.dashboardState
 	w.mu.Unlock()
+
 	if splitTerm != nil {
 		splitTerm.Close()
 	}
-	st := projectsStateFor(w)
-	if st == nil {
-		return
+	if rpcTG != nil {
+		_ = rpcTG.Shutdown(time.Second)
 	}
-	st.mu.Lock()
-	tasks := st.StreamTasks
-	st.StreamTasks = nil
-	for id, h := range st.PTYs {
-		if h != nil {
-			h.Close()
+	if projSt != nil {
+		projSt.mu.Lock()
+		streamTG := projSt.StreamTasks
+		projSt.StreamTasks = nil
+		if projSt.StreamCancel != nil {
+			projSt.StreamCancel()
+			projSt.StreamCancel = nil
 		}
-		delete(st.PTYs, id)
+		for id, h := range projSt.PTYs {
+			if h != nil {
+				h.Close()
+			}
+			delete(projSt.PTYs, id)
+		}
+		projSt.mu.Unlock()
+		if streamTG != nil {
+			_ = streamTG.Shutdown(time.Second)
+		}
 	}
-	st.mu.Unlock()
-	if tasks != nil {
-		_ = tasks.Shutdown(time.Second)
+	if notesSt != nil {
+		notesSt.mu.Lock()
+		tg := notesSt.tasks
+		notesSt.tasks = nil
+		if notesSt.CoverSurface != nil && notesSt.CoverSurface.Renderer != nil {
+			notesSt.CoverSurface.Renderer.ReleaseTransientTargets()
+		}
+		notesSt.mu.Unlock()
+		if tg != nil {
+			_ = tg.Shutdown(time.Second)
+		}
+	}
+	if videoSt != nil {
+		videoSt.mu.Lock()
+		videoSt.cancelExportLocked()
+		tg := videoSt.exportTasks
+		videoSt.exportTasks = nil
+		videoSt.mu.Unlock()
+		if tg != nil {
+			_ = tg.Shutdown(time.Second)
+		}
+	}
+	if boardEx != nil {
+		boardExtraMu.Lock()
+		tg := boardEx.tasks
+		boardEx.tasks = nil
+		boardExtraMu.Unlock()
+		if tg != nil {
+			_ = tg.Shutdown(time.Second)
+		}
+	}
+	if agentsSt != nil {
+		agentsStateMu.Lock()
+		tg := agentsSt.tasks
+		agentsSt.tasks = nil
+		agentsStateMu.Unlock()
+		if tg != nil {
+			_ = tg.Shutdown(time.Second)
+		}
+	}
+	if runtimesSt != nil {
+		runtimesStateMu.Lock()
+		tg := runtimesSt.tasks
+		runtimesSt.tasks = nil
+		runtimesStateMu.Unlock()
+		if tg != nil {
+			_ = tg.Shutdown(time.Second)
+		}
+	}
+	if settingsEx != nil {
+		settingsExtraMu.Lock()
+		tg := settingsEx.tasks
+		settingsEx.tasks = nil
+		settingsExtraMu.Unlock()
+		if tg != nil {
+			_ = tg.Shutdown(time.Second)
+		}
+	}
+	if dashSt != nil {
+		dashboardStateMu.Lock()
+		tg := dashSt.tasks
+		dashSt.tasks = nil
+		dashboardStateMu.Unlock()
+		if tg != nil {
+			_ = tg.Shutdown(time.Second)
+		}
+	}
+	if farmSt != nil {
+		farmSt.mu.Lock()
+		if farmSt.surface != nil && farmSt.surface.Renderer != nil {
+			farmSt.surface.Renderer.ReleaseTransientTargets()
+		}
+		farmSt.mu.Unlock()
 	}
 }
 

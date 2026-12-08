@@ -1166,6 +1166,8 @@ func (v *sqlTxView) UpdateTask(ctx context.Context, t Task, nowMS int64) (bool, 
 	return affected > 0, err
 }
 
+const pgDurableSignalSeqLockKey = 7382910451
+
 func (v *sqlTxView) InsertSignal(ctx context.Context, signal Signal) (Signal, error) {
 	payload, err := normalizeJSON(signal.Payload, "{}")
 	if err != nil {
@@ -1173,6 +1175,17 @@ func (v *sqlTxView) InsertSignal(ctx context.Context, signal Signal) (Signal, er
 	}
 	var saved Signal
 	err = v.withSavepoint(ctx, func() error {
+		if v.exec.Backend() == db.BackendPostgres {
+			// Serialize insert_seq allocation across concurrent PG READ COMMITTED transactions
+			// so MAX(insert_seq)+1 never races on durable_signal_order unique index.
+			lockQ := db.NewRawQuery(v.exec.Backend()).
+				SQL(`SELECT pg_advisory_xact_lock(`).
+				Bind(db.IntVal(pgDurableSignalSeqLockKey)).
+				SQL(`)`)
+			if _, err := lockQ.Exec(ctx, v.exec); err != nil {
+				return wrapSQLErr(err)
+			}
+		}
 		rq := db.NewRawQuery(v.exec.Backend()).
 			SQL(`INSERT INTO "durable_signal" ("id", "task_id", "signal_name", "signal_key", "payload_json", "insert_seq", "consumed", "consumed_at_ms", "created_at_ms") VALUES (`).
 			Bind(db.TextVal(signal.ID)).

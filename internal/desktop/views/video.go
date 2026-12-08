@@ -272,16 +272,13 @@ type videoViewState struct {
 	NextKFSeq         int
 }
 
-var (
-	videoStateMu sync.Mutex
-	videoStates  = make(map[*Workbench]*videoViewState)
-)
+var videoStateMu sync.Mutex
 
 func videoStateFor(w *Workbench) *videoViewState {
 	videoStateMu.Lock()
 	defer videoStateMu.Unlock()
-	if st, ok := videoStates[w]; ok {
-		return st
+	if w != nil && w.videoState != nil {
+		return w.videoState
 	}
 	catalog := defaultDollyCatalog()
 	st := &videoViewState{
@@ -309,7 +306,9 @@ func videoStateFor(w *Workbench) *videoViewState {
 			{Level: "info", Message: "Poster frame evaluated deterministically", AtSecs: 1.2},
 		},
 	}
-	videoStates[w] = st
+	if w != nil {
+		w.videoState = st
+	}
 	return st
 }
 

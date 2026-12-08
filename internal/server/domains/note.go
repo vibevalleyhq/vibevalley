@@ -28,7 +28,9 @@ type NoteService struct {
 	mu     sync.Mutex
 	store  *Store
 	mgr    *note.NoteManager
+	host   *storesqlNoteHost
 	issues *IssueService
+	subs   map[chan string]struct{}
 }
 
 // OpenNote initializes NoteService backed by internal/note.NoteManager and store.SQL (*storesql.Service).
@@ -37,10 +39,14 @@ func OpenNote(ctx context.Context, store *Store) *NoteService {
 	host := &storesqlNoteHost{store: store}
 	ns := note.OpenNoteStorage(store.Home, store.Clock)
 	mgr := note.OpenNoteManager(host, ns)
-	return &NoteService{
+	svc := &NoteService{
 		store: store,
 		mgr:   mgr,
+		host:  host,
+		subs:  make(map[chan string]struct{}),
 	}
+	host.onNotify = svc.notifyChange
+	return svc
 }
 
 // SetIssueService optionally connects IssueService for canvas meeting wrap-up issue creation.
@@ -1399,17 +1405,55 @@ func (n *NoteService) FlushCollab(ctx context.Context) int {
 
 // --- storesqlNoteHost: clean 1:1 bridge from internal/note.NoteHost to *storesql.Service ---
 
+// SubscribeChanges registers a non-blocking listener notified when notes change (noteID or "*").
+func (n *NoteService) SubscribeChanges() (<-chan string, func()) {
+	ch := make(chan string, 16)
+	n.mu.Lock()
+	if n.subs == nil {
+		n.subs = make(map[chan string]struct{})
+	}
+	n.subs[ch] = struct{}{}
+	n.mu.Unlock()
+	return ch, func() {
+		n.mu.Lock()
+		delete(n.subs, ch)
+		n.mu.Unlock()
+	}
+}
+
+func (n *NoteService) notifyChange(noteID string) {
+	if noteID == "" {
+		noteID = "*"
+	}
+	n.mu.Lock()
+	for ch := range n.subs {
+		select {
+		case ch <- noteID:
+		default:
+		}
+	}
+	n.mu.Unlock()
+}
+
 type storesqlNoteHost struct {
-	store *Store
+	store    *Store
+	onNotify func(noteID string)
 }
 
 var _ note.NoteHost = (*storesqlNoteHost)(nil)
 
-func (h *storesqlNoteHost) Now() int64                   { return h.store.NowMS() }
-func (h *storesqlNoteHost) Clock() core.Clock            { return h.store.Clock }
-func (h *storesqlNoteHost) Tasks() *core.TaskGroup       { return h.store.Tasks }
-func (h *storesqlNoteHost) Fetcher() note.UnfurlFetcher  { return nil }
-func (h *storesqlNoteHost) MarkDirty(protocol.SliceMask) {}
+func (h *storesqlNoteHost) Now() int64                  { return h.store.NowMS() }
+func (h *storesqlNoteHost) Clock() core.Clock           { return h.store.Clock }
+func (h *storesqlNoteHost) Tasks() *core.TaskGroup      { return h.store.Tasks }
+func (h *storesqlNoteHost) Fetcher() note.UnfurlFetcher { return nil }
+func (h *storesqlNoteHost) MarkDirty(mask protocol.SliceMask) {
+	if h.store != nil && h.store.Feed != nil && mask != 0 {
+		h.store.Feed.MarkDirty(mask)
+	}
+	if h.onNotify != nil {
+		h.onNotify("*")
+	}
+}
 
 func toNoteRow(r *storesql.NoteRow) *note.NoteRow {
 	if r == nil {

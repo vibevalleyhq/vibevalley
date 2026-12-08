@@ -108,20 +108,23 @@ func PaintGrid(p *ui.Painter, style GridStyle, cam Camera, viewport ui.Rect, pal
 
 	case GridDots:
 		dotR := float32(clampF64(1.15*math.Sqrt(zoom), 0.8, 2.0))
+		dotSize := dotR * 2.0
 		baseA := float32(pal.GridDot.A) / 255.0
 		dotCol := pal.GridDot.Alpha(clampF32(baseA*(0.45+0.55*minorFade), 0.05, 0.25))
-		dotPath := &ui.Path{}
-		hasDots := false
-		for wx := startWX; wx <= worldView.Right(); wx += stepWorld {
-			sx := ox + float32(math.Round(wx*zoom+cam.PanX))
-			for wy := startWY; wy <= worldView.Bottom(); wy += stepWorld {
-				sy := oy + float32(math.Round(wy*zoom+cam.PanY))
-				dotPath.Circle(sx, sy, dotR)
-				hasDots = true
-			}
+		// Step up world grid stride when zoomed out so dot count stays bounded (< 2,500)
+		// and draw instanced rounded-rect dots instead of a 52k-cubic vector path.
+		dotStepWorld := stepWorld
+		for dotStepWorld*zoom < 18.0 {
+			dotStepWorld *= 2.0
 		}
-		if hasDots {
-			p.FillPath(dotPath, dotCol)
+		dotStartWX := math.Floor(worldView.X/dotStepWorld) * dotStepWorld
+		dotStartWY := math.Floor(worldView.Y/dotStepWorld) * dotStepWorld
+		for wx := dotStartWX; wx <= worldView.Right(); wx += dotStepWorld {
+			sx := ox + float32(math.Round(wx*zoom+cam.PanX)) - dotR
+			for wy := dotStartWY; wy <= worldView.Bottom(); wy += dotStepWorld {
+				sy := oy + float32(math.Round(wy*zoom+cam.PanY)) - dotR
+				p.Fill(ui.Rect{X: sx, Y: sy, W: dotSize, H: dotSize}, dotCol, dotR)
+			}
 		}
 	}
 }

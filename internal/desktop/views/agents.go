@@ -54,30 +54,29 @@ type agentsViewState struct {
 	adoptedCount     int
 }
 
-var (
-	agentsStateMu sync.Mutex
-	agentsStates  = map[*Workbench]*agentsViewState{}
-)
+var agentsStateMu sync.Mutex
 
 func getAgentsState(w *Workbench) *agentsViewState {
 	agentsStateMu.Lock()
 	defer agentsStateMu.Unlock()
-	st, ok := agentsStates[w]
-	if !ok {
-		st = &agentsViewState{
-			roleFilter:       "all",
-			search:           myui.NewSignal(""),
-			templateCategory: "all",
-			editName:         myui.NewSignal(""),
-			editDuty:         myui.NewSignal(""),
-			evalWantInput:    myui.NewSignal(""),
-			issueCommentInp:  myui.NewSignal(""),
-			createName:           myui.NewSignal(""),
-			createDuty:           myui.NewSignal(""),
-			createRuntime:        "claude",
-			activeSessionByAgent: make(map[string]string),
-		}
-		agentsStates[w] = st
+	if w != nil && w.agentsState != nil {
+		return w.agentsState
+	}
+	st := &agentsViewState{
+		roleFilter:           "all",
+		search:               myui.NewSignal(""),
+		templateCategory:     "all",
+		editName:             myui.NewSignal(""),
+		editDuty:             myui.NewSignal(""),
+		evalWantInput:        myui.NewSignal(""),
+		issueCommentInp:      myui.NewSignal(""),
+		createName:           myui.NewSignal(""),
+		createDuty:           myui.NewSignal(""),
+		createRuntime:        "claude",
+		activeSessionByAgent: make(map[string]string),
+	}
+	if w != nil {
+		w.agentsState = st
 	}
 	return st
 }

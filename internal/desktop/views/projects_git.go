@@ -3,12 +3,15 @@ package views
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -90,24 +93,38 @@ func inspectRealGitRepo(repoPath string) projectGitSnapshot {
 		}
 	}
 
-	if out, err := runGitCommand(repoPath, "rev-list", "--count", "HEAD"); err == nil {
-		if n, perr := strconv.ParseInt(strings.TrimSpace(out), 10, 64); perr == nil {
-			snap.Commits = n
+	// Run independent read-only git metadata queries concurrently (VV-020).
+	var wg sync.WaitGroup
+	wg.Add(4)
+	go func() { //ward:allow bare-go
+		defer wg.Done()
+		if out, err := runGitCommand(repoPath, "rev-list", "--count", "HEAD"); err == nil {
+			if n, perr := strconv.ParseInt(strings.TrimSpace(out), 10, 64); perr == nil {
+				snap.Commits = n
+			}
 		}
-	}
-
-	if out, err := runGitCommand(repoPath, "rev-list", "--left-right", "--count", "@{u}...HEAD"); err == nil {
-		fields := strings.Fields(out)
-		if len(fields) == 2 {
-			snap.Behind, _ = strconv.Atoi(fields[0])
-			snap.Ahead, _ = strconv.Atoi(fields[1])
+	}()
+	go func() { //ward:allow bare-go
+		defer wg.Done()
+		if out, err := runGitCommand(repoPath, "rev-list", "--left-right", "--count", "@{u}...HEAD"); err == nil {
+			fields := strings.Fields(out)
+			if len(fields) == 2 {
+				snap.Behind, _ = strconv.Atoi(fields[0])
+				snap.Ahead, _ = strconv.Atoi(fields[1])
+			}
 		}
-	}
-
+	}()
+	go func() { //ward:allow bare-go
+		defer wg.Done()
+		snap.Branches = parseRealGitBranches(repoPath, snap.Branch)
+	}()
+	go func() { //ward:allow bare-go
+		defer wg.Done()
+		snap.CommitsList = parseRealGitCommits(repoPath, 40)
+	}()
 	snap.Changes = parseRealGitStatus(repoPath)
+	wg.Wait()
 	snap.Worktrees = parseRealGitWorktrees(repoPath, snap.Branch, len(snap.Changes), snap.Ahead, snap.Behind)
-	snap.Branches = parseRealGitBranches(repoPath, snap.Branch)
-	snap.CommitsList = parseRealGitCommits(repoPath, 40)
 	return snap
 }
 
@@ -277,12 +294,51 @@ func parseGitNumstat(repoPath string, staged bool) map[string][2]int {
 	return res
 }
 
+const maxUntrackedLineCountBytes = 1 << 20 // 1 MiB cap (VV-020)
+
 func countFileLines(fullPath string) int {
-	data, err := os.ReadFile(fullPath)
-	if err != nil || len(data) == 0 {
+	info, err := os.Stat(fullPath)
+	if err != nil || info.IsDir() || info.Size() == 0 || info.Size() > maxUntrackedLineCountBytes {
 		return 0
 	}
-	return bytes.Count(data, []byte{'\n'}) + 1
+	f, err := os.Open(fullPath)
+	if err != nil {
+		return 0
+	}
+	defer func() { _ = f.Close() }()
+
+	buf := make([]byte, 32*1024)
+	lines := 0
+	checkedBinary := false
+	hasData := false
+	for {
+		n, rerr := f.Read(buf)
+		if n > 0 {
+			chunk := buf[:n]
+			if !checkedBinary {
+				checkedBinary = true
+				probe := chunk
+				if len(probe) > 8192 {
+					probe = probe[:8192]
+				}
+				if bytes.IndexByte(probe, 0) >= 0 {
+					return 0
+				}
+			}
+			hasData = true
+			lines += bytes.Count(chunk, []byte{'\n'})
+		}
+		if rerr != nil {
+			if errors.Is(rerr, io.EOF) {
+				break
+			}
+			return 0
+		}
+	}
+	if !hasData {
+		return 0
+	}
+	return lines + 1
 }
 
 // loadRealGitFileDiff reads real old and new contents from git index/HEAD and disk for DiffView.

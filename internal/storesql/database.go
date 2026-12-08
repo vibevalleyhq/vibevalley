@@ -195,7 +195,7 @@ func runMigrationsAndVerify(ctx context.Context, pool *db.SqlPool, dbPath string
 }
 
 // Open opens `<home>/server.db` with split SQLite read/write pools, runs all migrations,
-// and verifies all 37 tables at column level.
+// and verifies all 38 tables at column level.
 func Open(ctx context.Context, home string) (*Database, error) {
 	return OpenAt(ctx, filepath.Join(home, "server.db"))
 }
@@ -214,7 +214,7 @@ func OpenURL(ctx context.Context, rawURL string) (*Database, error) {
 	return OpenConfig(ctx, cfg)
 }
 
-// OpenConfig opens a SQLite (split pools) or PostgreSQL database, runs all migrations, and verifies all 37 tables.
+// OpenConfig opens a SQLite (split pools) or PostgreSQL database, runs all migrations, and verifies all 38 tables.
 func OpenConfig(ctx context.Context, cfg db.DatabaseConfig) (*Database, error) {
 	var pool *db.SqlPool
 	var err error

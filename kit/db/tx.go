@@ -3,6 +3,7 @@ package db
 import (
 	"context"
 	"database/sql"
+	"math/rand/v2"
 	"sync"
 	"time"
 )
@@ -267,6 +268,28 @@ func (kl *KeyLock[K]) Lock(key K) func() {
 // DefaultCASAttempts matches crates/store-sql's default bounded CAS retry budget.
 const DefaultCASAttempts = 5
 
+const (
+	retryBackoffBase = 2 * time.Millisecond
+	retryBackoffMax  = 50 * time.Millisecond
+)
+
+// retryBackoffWait sleeps for a bounded jittered exponential delay before the next retry attempt,
+// returning ctx.Err() immediately if ctx is cancelled.
+func retryBackoffWait(ctx context.Context, attempt int) error {
+	shift := min(attempt, 5)
+	ceiling := min(retryBackoffBase<<shift, retryBackoffMax)
+	half := ceiling / 2
+	delay := half + time.Duration(rand.Int64N(int64(half)+1))
+	timer := time.NewTimer(delay)
+	defer timer.Stop()
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-timer.C:
+		return nil
+	}
+}
+
 // TxOptions configures RunTxRetry.
 type TxOptions struct {
 	// MaxAttempts is the total attempt budget (clamped to >= 1).
@@ -305,6 +328,9 @@ func RunTxRetry[T any](ctx context.Context, pool *SqlPool, opts TxOptions, fn fu
 		tx, err := pool.BeginWrite(ctx)
 		if err != nil {
 			if attempt+1 < maxAttempts && isRetryable(err) {
+				if waitErr := retryBackoffWait(ctx, attempt); waitErr != nil {
+					return zero, 0, waitErr
+				}
 				continue
 			}
 			return zero, 0, err
@@ -325,6 +351,9 @@ func RunTxRetry[T any](ctx context.Context, pool *SqlPool, opts TxOptions, fn fu
 		if bodyErr != nil {
 			_ = tx.Rollback()
 			if attempt+1 < maxAttempts && isRetryable(bodyErr) {
+				if waitErr := retryBackoffWait(ctx, attempt); waitErr != nil {
+					return zero, 0, waitErr
+				}
 				continue
 			}
 			return zero, 0, bodyErr
@@ -333,6 +362,9 @@ func RunTxRetry[T any](ctx context.Context, pool *SqlPool, opts TxOptions, fn fu
 		dirty, commitErr := tx.Commit()
 		if commitErr != nil {
 			if attempt+1 < maxAttempts && isRetryable(commitErr) {
+				if waitErr := retryBackoffWait(ctx, attempt); waitErr != nil {
+					return zero, 0, waitErr
+				}
 				continue
 			}
 			return zero, 0, commitErr

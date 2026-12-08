@@ -14,8 +14,10 @@ import (
 	"github.com/egoist/mygo/style"
 	myui "github.com/egoist/mygo/ui"
 	"vibevalley.dev/vibevalley/internal/core"
+	"vibevalley.dev/vibevalley/internal/desktop/platform"
 	"vibevalley.dev/vibevalley/internal/desktop/shell"
 	"vibevalley.dev/vibevalley/internal/protocol"
+	kitcore "vibevalley.dev/vibevalley/kit/core"
 	"vibevalley.dev/vibevalley/kit/ui/components"
 )
 
@@ -29,33 +31,35 @@ type dashboardViewState struct {
 	runsFilter        string // "all" | "active" | "ended"
 	digest            *protocol.MorningDigest
 	digestLoaded      bool
-	digestEpoch       uint64
+	digestBoardSeq    int64
+	digestLoading     bool
 	retro             *protocol.IssueRetroReport
 	retroWindowLoaded protocol.RetroWindow
-	retroEpoch        uint64
+	retroBoardSeq     int64
+	retroLoading      bool
+	tasks             *kitcore.TaskGroup
 	triageConfirmed   map[string]bool
 	triageDismissed   map[string]bool
 	refreshCount      int
 }
 
-var (
-	dashboardStateMu sync.Mutex
-	dashboardStates  = map[*Workbench]*dashboardViewState{}
-)
+var dashboardStateMu sync.Mutex
 
 func getDashboardState(w *Workbench) *dashboardViewState {
 	dashboardStateMu.Lock()
 	defer dashboardStateMu.Unlock()
-	st, ok := dashboardStates[w]
-	if !ok {
-		st = &dashboardViewState{
-			tab:             "overview",
-			retroWindow:     protocol.RetroWindowDays7,
-			runsFilter:      "all",
-			triageConfirmed: map[string]bool{},
-			triageDismissed: map[string]bool{},
-		}
-		dashboardStates[w] = st
+	if w != nil && w.dashboardState != nil {
+		return w.dashboardState
+	}
+	st := &dashboardViewState{
+		tab:             "overview",
+		retroWindow:     protocol.RetroWindowDays7,
+		runsFilter:      "all",
+		triageConfirmed: map[string]bool{},
+		triageDismissed: map[string]bool{},
+	}
+	if w != nil {
+		w.dashboardState = st
 	}
 	return st
 }
@@ -744,25 +748,62 @@ func renderDashboardAttentionCard(w *Workbench, s *shell.Shell, p components.Pal
 		})
 }
 
+func (st *dashboardViewState) ensureTasksLocked() *kitcore.TaskGroup {
+	if st.tasks == nil {
+		st.tasks = kitcore.NewTaskGroup(context.Background())
+	}
+	return st.tasks
+}
+
 func resolveMorningDigest(s *shell.Shell, st *dashboardViewState, board *protocol.BoardSlice, sessions *protocol.SessionsSlice) protocol.MorningDigest {
-	epoch := s.Bridge.Epoch()
+	boardSeq := board.Seq
 	dashboardStateMu.Lock()
 	cached := st.digest
-	loaded := st.digestLoaded && st.digestEpoch == epoch
+	loaded := st.digestLoaded && st.digestBoardSeq == boardSeq
+	alreadyLoading := st.digestLoading
+	if !loaded && !alreadyLoading && platform.IsAppRunning() && s.Bridge != nil {
+		st.digestLoading = true
+		tg := st.ensureTasksLocked()
+		dashboardStateMu.Unlock()
+		tg.Go("dashboard-digest", func(parentCtx context.Context) {
+			ctx, cancel := context.WithTimeout(parentCtx, 3*time.Second)
+			reply, err := s.Bridge.Call(ctx, "issue.digest.get", protocol.IssueDigestGetInput{})
+			cancel()
+			dashboardStateMu.Lock()
+			st.digestLoading = false
+			if err == nil && len(reply.Payload) > 0 {
+				var got protocol.MorningDigest
+				if json.Unmarshal(reply.Payload, &got) == nil {
+					st.digest = &got
+					st.digestLoaded = true
+					st.digestBoardSeq = boardSeq
+				}
+			}
+			dashboardStateMu.Unlock()
+			s.WakeSliceFromBackground(protocol.SliceMaskBoard)
+		})
+		if cached != nil {
+			return *cached
+		}
+		return deriveMorningDigestFromSlices(board, sessions)
+	}
 	dashboardStateMu.Unlock()
 
 	if loaded && cached != nil {
 		return *cached
 	}
 
-	if s.Bridge != nil {
-		if reply, err := s.Bridge.Call(context.Background(), "issue.digest.get", protocol.IssueDigestGetInput{}); err == nil && len(reply.Payload) > 0 {
+	if s.Bridge != nil && !platform.IsAppRunning() {
+		ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+		reply, err := s.Bridge.Call(ctx, "issue.digest.get", protocol.IssueDigestGetInput{})
+		cancel()
+		if err == nil && len(reply.Payload) > 0 {
 			var got protocol.MorningDigest
 			if json.Unmarshal(reply.Payload, &got) == nil {
 				dashboardStateMu.Lock()
 				st.digest = &got
 				st.digestLoaded = true
-				st.digestEpoch = epoch
+				st.digestBoardSeq = boardSeq
 				dashboardStateMu.Unlock()
 				return got
 			}
@@ -773,7 +814,7 @@ func resolveMorningDigest(s *shell.Shell, st *dashboardViewState, board *protoco
 	dashboardStateMu.Lock()
 	st.digest = &derived
 	st.digestLoaded = true
-	st.digestEpoch = epoch
+	st.digestBoardSeq = boardSeq
 	dashboardStateMu.Unlock()
 	return derived
 }
@@ -1237,24 +1278,56 @@ func renderDashboardRetro(w *Workbench, s *shell.Shell, p components.Palette, st
 }
 
 func resolveRetroReport(s *shell.Shell, st *dashboardViewState, board *protocol.BoardSlice, win protocol.RetroWindow) protocol.IssueRetroReport {
-	epoch := s.Bridge.Epoch()
+	boardSeq := board.Seq
 	dashboardStateMu.Lock()
-	if st.retro != nil && st.retroWindowLoaded == win && st.retroEpoch == epoch {
+	if st.retro != nil && st.retroWindowLoaded == win && st.retroBoardSeq == boardSeq {
 		out := *st.retro
 		dashboardStateMu.Unlock()
 		return out
 	}
+	cached := st.retro
+	alreadyLoading := st.retroLoading
+	if !alreadyLoading && platform.IsAppRunning() && s.Bridge != nil {
+		st.retroLoading = true
+		tg := st.ensureTasksLocked()
+		dashboardStateMu.Unlock()
+		wCopy := win
+		tg.Go("dashboard-retro", func(parentCtx context.Context) {
+			ctx, cancel := context.WithTimeout(parentCtx, 3*time.Second)
+			reply, err := s.Bridge.Call(ctx, "issue.retro.get", protocol.IssueRetroGetInput{Window: &wCopy})
+			cancel()
+			dashboardStateMu.Lock()
+			st.retroLoading = false
+			if err == nil && len(reply.Payload) > 0 {
+				var got protocol.IssueRetroReport
+				if json.Unmarshal(reply.Payload, &got) == nil {
+					st.retro = &got
+					st.retroWindowLoaded = win
+					st.retroBoardSeq = boardSeq
+				}
+			}
+			dashboardStateMu.Unlock()
+			s.WakeSliceFromBackground(protocol.SliceMaskBoard)
+		})
+		if cached != nil && st.retroWindowLoaded == win {
+			return *cached
+		}
+		return core.IssueRetro(board.Issues, win, time.Now().UnixMilli())
+	}
 	dashboardStateMu.Unlock()
 
-	if s.Bridge != nil {
+	if s.Bridge != nil && !platform.IsAppRunning() {
 		wCopy := win
-		if reply, err := s.Bridge.Call(context.Background(), "issue.retro.get", protocol.IssueRetroGetInput{Window: &wCopy}); err == nil && len(reply.Payload) > 0 {
+		ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+		reply, err := s.Bridge.Call(ctx, "issue.retro.get", protocol.IssueRetroGetInput{Window: &wCopy})
+		cancel()
+		if err == nil && len(reply.Payload) > 0 {
 			var got protocol.IssueRetroReport
 			if json.Unmarshal(reply.Payload, &got) == nil {
 				dashboardStateMu.Lock()
 				st.retro = &got
 				st.retroWindowLoaded = win
-				st.retroEpoch = epoch
+				st.retroBoardSeq = boardSeq
 				dashboardStateMu.Unlock()
 				return got
 			}
@@ -1265,7 +1338,7 @@ func resolveRetroReport(s *shell.Shell, st *dashboardViewState, board *protocol.
 	dashboardStateMu.Lock()
 	st.retro = &computed
 	st.retroWindowLoaded = win
-	st.retroEpoch = epoch
+	st.retroBoardSeq = boardSeq
 	dashboardStateMu.Unlock()
 	return computed
 }

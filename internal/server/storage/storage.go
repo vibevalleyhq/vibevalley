@@ -6,9 +6,12 @@ package storage
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
+	"net/http"
 	"os"
 	"path/filepath"
 	"slices"
@@ -124,6 +127,57 @@ type LocalFSBackend struct {
 }
 
 func (l *LocalFSBackend) Kind() Kind { return KindLocalFS }
+
+// LocalPath resolves key to its rooted on-disk path beneath LocalFSBackend's root directory.
+func (l *LocalFSBackend) LocalPath(key string) (string, error) {
+	_, full, err := l.resolve(key)
+	return full, err
+}
+
+// PutStream streams r into a temp file under the destination directory, computes SHA-256
+// on the fly without buffering the whole object in RAM, and atomically renames it into place.
+func (l *LocalFSBackend) PutStream(_ context.Context, key string, r io.Reader, contentType string) (ObjectMeta, error) {
+	norm, full, err := l.resolve(key)
+	if err != nil {
+		return ObjectMeta{}, err
+	}
+	dir := filepath.Dir(full)
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return ObjectMeta{}, err
+	}
+	tmp, err := os.CreateTemp(dir, ".upload-*.tmp")
+	if err != nil {
+		return ObjectMeta{}, err
+	}
+	tmpName := tmp.Name()
+	cleanup := true
+	defer func() {
+		if cleanup {
+			_ = os.Remove(tmpName)
+		}
+	}()
+
+	h := sha256.New()
+	n, copyErr := io.Copy(tmp, io.TeeReader(r, h))
+	closeErr := tmp.Close()
+	if copyErr != nil {
+		return ObjectMeta{}, copyErr
+	}
+	if closeErr != nil {
+		return ObjectMeta{}, closeErr
+	}
+	if err := os.Rename(tmpName, full); err != nil {
+		return ObjectMeta{}, err
+	}
+	cleanup = false
+	return ObjectMeta{
+		Key:            norm,
+		Size:           n,
+		ContentType:    contentType,
+		SHA256:         hex.EncodeToString(h.Sum(nil)),
+		LastModifiedMS: l.clock.NowMS(),
+	}, nil
+}
 
 func (l *LocalFSBackend) resolve(key string) (string, string, error) {
 	norm, err := NormalizeKey(key)
@@ -416,12 +470,81 @@ func (s *S3Backend) Get(ctx context.Context, key string) ([]byte, ObjectMeta, bo
 }
 
 func (s *S3Backend) Open(ctx context.Context, key string) (io.ReadSeekCloser, ObjectMeta, bool, error) {
-	data, meta, ok, err := s.Get(ctx, key)
+	meta, ok, err := s.Head(ctx, key)
 	if err != nil || !ok {
 		return nil, ObjectMeta{}, ok, err
 	}
-	return bytesReadSeekCloser{bytes.NewReader(data)}, meta, true, nil
+	return &s3RangeReadSeekCloser{
+		ctx:    ctx,
+		client: s.client,
+		key:    key,
+		size:   meta.Size,
+		http:   &http.Client{Timeout: 60 * time.Second},
+	}, meta, true, nil
 }
+
+type s3RangeReadSeekCloser struct {
+	ctx    context.Context
+	client *kitnet.S3Client
+	key    string
+	size   int64
+	offset int64
+	http   *http.Client
+}
+
+func (r *s3RangeReadSeekCloser) Read(p []byte) (int, error) {
+	if len(p) == 0 {
+		return 0, nil
+	}
+	if r.offset >= r.size {
+		return 0, io.EOF
+	}
+	end := min(r.offset+int64(len(p))-1, r.size-1)
+	presigned, err := r.client.PresignedGetURL(r.key, 300)
+	if err != nil {
+		return 0, err
+	}
+	req, err := http.NewRequestWithContext(r.ctx, http.MethodGet, presigned, nil)
+	if err != nil {
+		return 0, err
+	}
+	req.Header.Set("Range", fmt.Sprintf("bytes=%d-%d", r.offset, end))
+	resp, err := r.http.Do(req)
+	if err != nil {
+		return 0, err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusPartialContent && resp.StatusCode != http.StatusOK {
+		return 0, fmt.Errorf("s3 range get %s: status %d", r.key, resp.StatusCode)
+	}
+	n, readErr := io.ReadFull(resp.Body, p[:end-r.offset+1])
+	r.offset += int64(n)
+	if errors.Is(readErr, io.ErrUnexpectedEOF) && r.offset >= r.size {
+		return n, io.EOF
+	}
+	return n, readErr
+}
+
+func (r *s3RangeReadSeekCloser) Seek(offset int64, whence int) (int64, error) {
+	var next int64
+	switch whence {
+	case io.SeekStart:
+		next = offset
+	case io.SeekCurrent:
+		next = r.offset + offset
+	case io.SeekEnd:
+		next = r.size + offset
+	default:
+		return 0, errors.New("invalid whence")
+	}
+	if next < 0 {
+		return 0, errors.New("negative seek position")
+	}
+	r.offset = next
+	return r.offset, nil
+}
+
+func (r *s3RangeReadSeekCloser) Close() error { return nil }
 
 func (s *S3Backend) Head(ctx context.Context, key string) (ObjectMeta, bool, error) {
 	meta, ok, err := s.client.Head(ctx, key)

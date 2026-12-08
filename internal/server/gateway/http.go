@@ -31,7 +31,7 @@ const (
 	DeviceTokenPrefix = "vv_dev_"
 
 	maxJSONBodyBytes   = 16 * 1024 * 1024
-	maxMediaUploadSize = 512_000_000
+	maxMediaUploadSize = 512 << 20 // 512 MiB (matches domains/media.go)
 )
 
 var sseHeartbeatInterval = 20 * time.Second
@@ -180,6 +180,7 @@ func bindAndServe(server Server, ports GatewayPorts, addr string, isRemote bool,
 	srv := &http.Server{
 		Handler:           Handler(server, ports, isRemote, localToken),
 		ReadHeaderTimeout: 15 * time.Second,
+		IdleTimeout:       120 * time.Second,
 		BaseContext: func(net.Listener) context.Context {
 			return tasks.Context()
 		},
@@ -1034,7 +1035,7 @@ func (h *gatewayHandler) handleMediaInputUpload(w http.ResponseWriter, r *http.R
 		h.writeAPIError(w, r, protocol.NewApiError(protocol.BizCodeServiceUnavailable, "media port unavailable"))
 		return
 	}
-	limited := io.LimitReader(r.Body, maxMediaUploadSize)
+	limited := io.LimitReader(r.Body, maxMediaUploadSize+1)
 	res, uploadErr := h.ports.Media.UploadMediaInput(r.Context(), id, r.Header.Get("Content-Type"), limited)
 	if uploadErr != nil {
 		h.writeAPIError(w, r, uploadErr)

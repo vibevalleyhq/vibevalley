@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"log/slog"
@@ -29,7 +30,39 @@ const (
 	maxWireTraceSessions        = 8
 	maxWireTraceLinesPerSession = 400
 	maxWireTraceBytesPerSession = 128 * 1024
+
+	// MaxChildLineBytes caps a single stdout/stderr line read from a LineChild
+	// subprocess so an unbounded line without '\n' cannot exhaust memory.
+	MaxChildLineBytes = 16 * 1024 * 1024
 )
+
+// ErrChildLineTooLong is returned when a subprocess emits a single line
+// exceeding MaxChildLineBytes without a newline terminator.
+var ErrChildLineTooLong = errors.New("child output line exceeded 16 MiB limit")
+
+func readLineBounded(br *bufio.Reader, maxBytes int) (string, error) {
+	var buf bytes.Buffer
+	for {
+		frag, err := br.ReadSlice('\n')
+		if buf.Len()+len(frag) > maxBytes {
+			return "", ErrChildLineTooLong
+		}
+		if err == nil {
+			if buf.Len() == 0 {
+				return string(frag), nil
+			}
+			buf.Write(frag)
+			return buf.String(), nil
+		}
+		if len(frag) > 0 {
+			buf.Write(frag)
+		}
+		if errors.Is(err, bufio.ErrBufferFull) {
+			continue
+		}
+		return buf.String(), err
+	}
+}
 
 // AbortWatchdog disarms when the active turn finishes or the session exits;
 // otherwise kills the child after grace and marks the exit as aborted.
@@ -327,6 +360,7 @@ func RunOutputWithTimeout(ctx context.Context, cmd *exec.Cmd, timeout time.Durat
 	}
 
 	tasks := kitcore.NewTaskGroup(ctx)
+	defer tasks.Shutdown(captureKillGrace)
 	outCh := make(chan pipeResult, 1)
 	errCh := make(chan pipeResult, 1)
 	tasks.Go("oar.run_output.stdout", func(context.Context) { outCh <- readPipeBounded(stdoutPipe, maxBytes) })
@@ -694,6 +728,7 @@ type LineChild struct {
 	killCh     chan struct{}
 	killOnce   sync.Once
 	exitDone   chan struct{}
+	tasks      *kitcore.TaskGroup
 	Trace      *WireTrace
 }
 
@@ -771,17 +806,18 @@ func SpawnLineChild(spec SpawnSpec, onLine func(line string), onExit func(code *
 	trace := OpenWireTrace(spec.Label, uint32(pid), traceID)
 	slog.Info("oar.child.spawned", "label", spec.Label, "pid", pid, "trace_id", derefStr(traceID))
 
+	tasks := kitcore.NewTaskGroup(context.Background())
 	lc := &LineChild{
 		stdin:    stdinPipe,
 		pid:      pid,
 		killCh:   make(chan struct{}),
 		exitDone: make(chan struct{}),
+		tasks:    tasks,
 		Trace:    trace,
 	}
 
 	stdoutEOF := make(chan struct{})
 	waitDone := make(chan *os.ProcessState, 1)
-	tasks := kitcore.NewTaskGroup(context.Background())
 	tasks.Go("oar.child.wait", func(context.Context) {
 		_ = cmd.Wait()
 		waitDone <- cmd.ProcessState
@@ -825,17 +861,16 @@ func SpawnLineChild(spec SpawnSpec, onLine func(line string), onExit func(code *
 		defer close(stderrDone)
 		br := bufio.NewReader(stderrPipe)
 		for {
-			line, err := br.ReadString('\n')
+			line, err := readLineBounded(br, MaxChildLineBytes)
 			if len(line) > 0 {
-				trimmed := strings.TrimRight(line, "\r\n")
-				lc.stderrMu.Lock()
-				if len(lc.stderrTail) == 40 {
-					lc.stderrTail = lc.stderrTail[1:]
-				}
-				lc.stderrTail = append(lc.stderrTail, trimmed)
-				lc.stderrMu.Unlock()
+				lc.appendStderr(strings.TrimRight(line, "\r\n"))
 			}
 			if err != nil {
+				if errors.Is(err, ErrChildLineTooLong) {
+					slog.Warn("oar.child.stderr.line_too_long", "label", spec.Label, "pid", pid, "limit_bytes", MaxChildLineBytes)
+					lc.appendStderr(ErrChildLineTooLong.Error())
+					lc.SignalKill()
+				}
 				break
 			}
 		}
@@ -843,9 +878,10 @@ func SpawnLineChild(spec SpawnSpec, onLine func(line string), onExit func(code *
 
 	// Goroutine C: stdout reader -> onLine -> wait exit + stderr -> onExit
 	tasks.Go("oar.child.stdout", func(context.Context) {
+		defer lc.tasks.Shutdown(0)
 		br := bufio.NewReaderSize(stdoutPipe, 64*1024)
 		for {
-			line, err := br.ReadString('\n')
+			line, err := readLineBounded(br, MaxChildLineBytes)
 			if len(line) > 0 {
 				trimmed := strings.TrimSpace(line)
 				if trimmed != "" {
@@ -856,6 +892,11 @@ func SpawnLineChild(spec SpawnSpec, onLine func(line string), onExit func(code *
 				}
 			}
 			if err != nil {
+				if errors.Is(err, ErrChildLineTooLong) {
+					slog.Warn("oar.child.stdout.line_too_long", "label", spec.Label, "pid", pid, "limit_bytes", MaxChildLineBytes)
+					lc.appendStderr(ErrChildLineTooLong.Error())
+					lc.SignalKill()
+				}
 				break
 			}
 		}
@@ -916,6 +957,15 @@ func (c *LineChild) WriteJSON(v any) error {
 	return c.WriteLine(string(b))
 }
 
+func (c *LineChild) appendStderr(line string) {
+	c.stderrMu.Lock()
+	if len(c.stderrTail) == 40 {
+		c.stderrTail = c.stderrTail[1:]
+	}
+	c.stderrTail = append(c.stderrTail, line)
+	c.stderrMu.Unlock()
+}
+
 func (c *LineChild) StderrText() string {
 	c.stderrMu.Lock()
 	defer c.stderrMu.Unlock()
@@ -952,5 +1002,14 @@ func (c *LineChild) Kill(ctx context.Context) {
 	select {
 	case <-c.exitDone:
 	case <-ctx.Done():
+	}
+	if c.tasks != nil {
+		grace := killGrace
+		if dl, ok := ctx.Deadline(); ok {
+			if rem := time.Until(dl); rem < grace {
+				grace = max(rem, 0)
+			}
+		}
+		c.tasks.Shutdown(grace)
 	}
 }

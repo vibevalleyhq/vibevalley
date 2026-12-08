@@ -2,21 +2,32 @@ package components
 
 import (
 	"hash/fnv"
+	"hash/maphash"
+	"path"
 	"strings"
 	"sync"
 
 	"github.com/egoist/mygo/style"
 	myui "github.com/egoist/mygo/ui"
+	"vibevalley.dev/vibevalley/kit/cache"
 )
 
 // AvatarResolver maps an agent/user (name, role) pair to raw PNG/JPEG portrait bytes
 // (for example, VibeValley's hand-drawn Papertrails portraits embedded in package assets).
 type AvatarResolver func(name, role string) []byte
 
+const (
+	avatarBitmapPoolCap   = 64
+	avatarLookupIndexCap  = 128
+)
+
 var (
-	avatarResolverMu sync.RWMutex
-	avatarResolver   AvatarResolver
-	avatarBitmapPool sync.Map // key string -> *myui.Bitmap (nil stored as emptyBitmapSentinel)
+	avatarResolverMu  sync.RWMutex
+	avatarResolver    AvatarResolver
+	avatarHashSeed    = maphash.MakeSeed()
+	avatarCacheMu     sync.Mutex
+	avatarBitmapPool  = cache.NewLRU[uint64, *myui.Bitmap](avatarBitmapPoolCap)
+	avatarStemToHash  = cache.NewLRU[string, uint64](avatarLookupIndexCap)
 )
 
 var emptyBitmapSentinel = new(myui.Bitmap)
@@ -27,10 +38,36 @@ func SetAvatarResolver(fn AvatarResolver) {
 	avatarResolverMu.Lock()
 	avatarResolver = fn
 	avatarResolverMu.Unlock()
-	avatarBitmapPool.Range(func(k, _ any) bool {
-		avatarBitmapPool.Delete(k)
-		return true
-	})
+
+	avatarCacheMu.Lock()
+	avatarBitmapPool.Clear()
+	avatarStemToHash.Clear()
+	avatarCacheMu.Unlock()
+}
+
+func canonicalAvatarStem(name, role string) string {
+	norm := func(s string) string {
+		clean := strings.ToLower(strings.TrimSpace(s))
+		if clean == "" {
+			return ""
+		}
+		if strings.Contains(clean, "/") || strings.HasSuffix(clean, ".png") || strings.HasSuffix(clean, ".jpg") || strings.HasSuffix(clean, ".jpeg") {
+			clean = path.Base(clean)
+			clean = strings.TrimSuffix(clean, path.Ext(clean))
+			clean = strings.TrimSuffix(clean, "-2x")
+			clean = strings.TrimSuffix(clean, "-1x")
+		}
+		return clean
+	}
+	return norm(name) + "|" + norm(role)
+}
+
+func hashAvatarBytes(raw []byte) uint64 {
+	h := maphash.Bytes(avatarHashSeed, raw)
+	if h == 0 {
+		h = 1 // reserve 0 as negative-lookup sentinel in avatarStemToHash
+	}
+	return h
 }
 
 func resolveAvatarBitmap(name, role string) *myui.Bitmap {
@@ -40,25 +77,47 @@ func resolveAvatarBitmap(name, role string) *myui.Bitmap {
 	if fn == nil {
 		return nil
 	}
-	cacheKey := strings.ToLower(strings.TrimSpace(name)) + "|" + strings.ToLower(strings.TrimSpace(role))
-	if cached, ok := avatarBitmapPool.Load(cacheKey); ok {
-		bmp, _ := cached.(*myui.Bitmap)
-		if bmp == emptyBitmapSentinel {
+	stemKey := canonicalAvatarStem(name, role)
+	avatarCacheMu.Lock()
+	if contentHash, ok := avatarStemToHash.Get(stemKey); ok {
+		if contentHash == 0 {
+			avatarCacheMu.Unlock()
 			return nil
 		}
-		return bmp
+		if bmp, hit := avatarBitmapPool.Get(contentHash); hit {
+			avatarCacheMu.Unlock()
+			return bmp
+		}
 	}
+	avatarCacheMu.Unlock()
+
 	raw := fn(name, role)
 	if len(raw) == 0 {
-		avatarBitmapPool.Store(cacheKey, emptyBitmapSentinel)
+		avatarCacheMu.Lock()
+		avatarStemToHash.Insert(stemKey, 0)
+		avatarCacheMu.Unlock()
 		return nil
 	}
+	contentHash := hashAvatarBytes(raw)
+	avatarCacheMu.Lock()
+	if bmp, hit := avatarBitmapPool.Get(contentHash); hit {
+		avatarStemToHash.Insert(stemKey, contentHash)
+		avatarCacheMu.Unlock()
+		return bmp
+	}
+	avatarCacheMu.Unlock()
+
 	bmp, err := myui.DecodeBitmapScaled(raw, 128)
 	if err != nil || bmp == nil {
-		avatarBitmapPool.Store(cacheKey, emptyBitmapSentinel)
+		avatarCacheMu.Lock()
+		avatarStemToHash.Insert(stemKey, 0)
+		avatarCacheMu.Unlock()
 		return nil
 	}
-	avatarBitmapPool.Store(cacheKey, bmp)
+	avatarCacheMu.Lock()
+	avatarBitmapPool.Insert(contentHash, bmp)
+	avatarStemToHash.Insert(stemKey, contentHash)
+	avatarCacheMu.Unlock()
 	return bmp
 }
 
@@ -66,22 +125,21 @@ func decodeCachedAvatarBytes(pngBytes []byte) *myui.Bitmap {
 	if len(pngBytes) == 0 {
 		return nil
 	}
-	h := fnv.New64a()
-	_, _ = h.Write(pngBytes)
-	cacheKey := h.Sum64()
-	if cached, ok := avatarBitmapPool.Load(cacheKey); ok {
-		bmp, _ := cached.(*myui.Bitmap)
-		if bmp == emptyBitmapSentinel {
-			return nil
-		}
+	contentHash := hashAvatarBytes(pngBytes)
+	avatarCacheMu.Lock()
+	if bmp, ok := avatarBitmapPool.Get(contentHash); ok {
+		avatarCacheMu.Unlock()
 		return bmp
 	}
+	avatarCacheMu.Unlock()
+
 	bmp, err := myui.DecodeBitmapScaled(pngBytes, 128)
 	if err != nil || bmp == nil {
-		avatarBitmapPool.Store(cacheKey, emptyBitmapSentinel)
 		return nil
 	}
-	avatarBitmapPool.Store(cacheKey, bmp)
+	avatarCacheMu.Lock()
+	avatarBitmapPool.Insert(contentHash, bmp)
+	avatarCacheMu.Unlock()
 	return bmp
 }
 

@@ -8,6 +8,7 @@ import (
 	"os/exec"
 	"runtime"
 	"strings"
+	"sync"
 
 	mygostyle "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
@@ -582,8 +583,7 @@ func paintNodeUI(p *ui.Painter, node *DollyNode, tracks []DollyTrack, theme Them
 		sw := float32(resolveProp(tracks, node.ID, "strokeWidth", node.StrokeWidth, t, 2.0)) * scale
 		p.Line(x1, y1, x2, y2, sw, paintColorUI(node.Stroke, theme, theme.Accent).Alpha(op))
 	case "path":
-		ops := style.ParsePathData(node.D)
-		path := gfx.PathOpsToUIPath(ops)
+		path := cachedDollyUIPath(node.D)
 		p.Transform(ui.Translation(nx, ny).Then(ui.Scaling(scale, scale)), func() {
 			if node.Fill != nil {
 				p.FillPath(path, paintColorUI(node.Fill, theme, theme.Surface).Alpha(op))
@@ -630,12 +630,60 @@ func paintColorUI(paint *DollyPaint, theme ThemeColors, fallback string) mygosty
 	return parseUIColor(theme.ResolveCSSVar(paint.Color), parseUIColor(fallback, mygostyle.Hex("#1F1914")))
 }
 
+var (
+	dollyPathCacheMu sync.RWMutex
+	dollyPathCache   = make(map[string]*ui.Path, 64)
+
+	dollyColorCacheMu sync.RWMutex
+	dollyColorCache   = make(map[string]mygostyle.Color, 64)
+
+	xmlAttrReplacer = strings.NewReplacer("&", "&amp;", `"`, "&quot;", "<", "&lt;", ">", "&gt;")
+	xmlTextReplacer = strings.NewReplacer("&", "&amp;", "<", "&lt;", ">", "&gt;")
+
+	bloomBufPool = sync.Pool{}
+)
+
+func cachedDollyUIPath(d string) *ui.Path {
+	dollyPathCacheMu.RLock()
+	if p, ok := dollyPathCache[d]; ok {
+		dollyPathCacheMu.RUnlock()
+		return p
+	}
+	dollyPathCacheMu.RUnlock()
+
+	p := gfx.PathOpsToUIPath(style.ParsePathData(d))
+	dollyPathCacheMu.Lock()
+	if len(dollyPathCache) >= 512 {
+		clear(dollyPathCache)
+	}
+	dollyPathCache[d] = p
+	dollyPathCacheMu.Unlock()
+	return p
+}
+
 func parseUIColor(css string, fallback mygostyle.Color) mygostyle.Color {
+	if css == "" {
+		return fallback
+	}
+	dollyColorCacheMu.RLock()
+	if c, ok := dollyColorCache[css]; ok {
+		dollyColorCacheMu.RUnlock()
+		return c
+	}
+	dollyColorCacheMu.RUnlock()
+
 	c, err := style.ReadColor(css)
 	if err != nil {
 		return fallback
 	}
-	return gfx.ToUIColor(c)
+	out := gfx.ToUIColor(c)
+	dollyColorCacheMu.Lock()
+	if len(dollyColorCache) >= 512 {
+		clear(dollyColorCache)
+	}
+	dollyColorCache[css] = out
+	dollyColorCacheMu.Unlock()
+	return out
 }
 
 func pctAttr(v float64) string {
@@ -661,19 +709,29 @@ func sanitizeID(id string) string {
 }
 
 func escapeAttr(s string) string {
-	r := strings.NewReplacer("&", "&amp;", `"`, "&quot;", "<", "&lt;", ">", "&gt;")
-	return r.Replace(s)
+	return xmlAttrReplacer.Replace(s)
 }
 
 func escapeXMLText(s string) string {
-	r := strings.NewReplacer("&", "&amp;", "<", "&lt;", ">", "&gt;")
-	return r.Replace(s)
+	return xmlTextReplacer.Replace(s)
 }
 
 // --- Pure-Go 2D Post-FX, Gradient, Shadow, Clip & Sprite Helpers ---
 
-// ApplyBloomRGBA extracts pixels brighter than threshold [0..255], applies a separable box blur
-// of radius, and additively blends the glow back onto img scaled by intensity.
+func getBloomBuf(n int) *[]float32 {
+	if v := bloomBufPool.Get(); v != nil {
+		bp := v.(*[]float32)
+		if cap(*bp) >= n {
+			*bp = (*bp)[:n]
+			return bp
+		}
+	}
+	b := make([]float32, n)
+	return &b
+}
+
+// ApplyBloomRGBA extracts pixels brighter than threshold [0..255], applies a pooled half-resolution
+// O(W*H) sliding-window separable box blur of radius, and additively blends the glow back onto img.
 func ApplyBloomRGBA(img *image.RGBA, threshold, radius int, intensity float64) {
 	if img == nil || intensity <= 0 {
 		return
@@ -683,53 +741,108 @@ func ApplyBloomRGBA(img *image.RGBA, threshold, radius int, intensity float64) {
 	if w <= 0 || h <= 0 {
 		return
 	}
-	radius = max(1, min(32, radius))
-	bright := make([]float64, w*h*3)
-	for y := range h {
-		for x := range w {
-			off := img.PixOffset(b.Min.X+x, b.Min.Y+y)
-			r, g, bl := float64(img.Pix[off]), float64(img.Pix[off+1]), float64(img.Pix[off+2])
-			luma := 0.299*r + 0.587*g + 0.114*bl
-			if luma > float64(threshold) {
-				idx := (y*w + x) * 3
-				bright[idx] = r
-				bright[idx+1] = g
-				bright[idx+2] = bl
+	bw := max(1, (w+1)/2)
+	bh := max(1, (h+1)/2)
+	r := max(1, min(16, (radius+1)/2))
+
+	n := bw * bh * 3
+	brightPtr := getBloomBuf(n)
+	tmpPtr := getBloomBuf(n)
+	defer bloomBufPool.Put(brightPtr)
+	defer bloomBufPool.Put(tmpPtr)
+	bright := *brightPtr
+	tmp := *tmpPtr
+	clear(bright)
+
+	thresh := float32(threshold)
+	for by := range bh {
+		y0 := by * 2
+		y1 := min(y0+1, h-1)
+		for bx := range bw {
+			x0 := bx * 2
+			x1 := min(x0+1, w-1)
+			var ar, ag, ab float32
+			for _, yy := range [2]int{y0, y1} {
+				for _, xx := range [2]int{x0, x1} {
+					off := img.PixOffset(b.Min.X+xx, b.Min.Y+yy)
+					pr, pg, pb := float32(img.Pix[off]), float32(img.Pix[off+1]), float32(img.Pix[off+2])
+					if 0.299*pr+0.587*pg+0.114*pb > thresh {
+						ar += pr
+						ag += pg
+						ab += pb
+					}
+				}
 			}
+			idx := (by*bw + bx) * 3
+			bright[idx] = ar * 0.25
+			bright[idx+1] = ag * 0.25
+			bright[idx+2] = ab * 0.25
 		}
 	}
-	tmp := make([]float64, len(bright))
-	win := float64(2*radius + 1)
-	for y := range h {
-		for x := range w {
-			var sr, sg, sb float64
-			for dx := -radius; dx <= radius; dx++ {
-				sx := max(0, min(w-1, x+dx))
-				idx := (y*w + sx) * 3
-				sr += bright[idx]
-				sg += bright[idx+1]
-				sb += bright[idx+2]
-			}
-			dst := (y*w + x) * 3
-			tmp[dst] = sr / win
-			tmp[dst+1] = sg / win
-			tmp[dst+2] = sb / win
+
+	// Horizontal sliding-window box blur: O(bw * bh) independent of radius.
+	invWin := float32(1.0 / float64(2*r+1))
+	for by := range bh {
+		row := by * bw * 3
+		var sr, sg, sb float32
+		for dx := -r; dx <= r; dx++ {
+			sx := max(0, min(bw-1, dx))
+			i := row + sx*3
+			sr += bright[i]
+			sg += bright[i+1]
+			sb += bright[i+2]
+		}
+		for bx := range bw {
+			dst := row + bx*3
+			tmp[dst] = sr * invWin
+			tmp[dst+1] = sg * invWin
+			tmp[dst+2] = sb * invWin
+			subX := max(0, bx-r)
+			addX := min(bw-1, bx+r+1)
+			si := row + subX*3
+			ai := row + addX*3
+			sr += bright[ai] - bright[si]
+			sg += bright[ai+1] - bright[si+1]
+			sb += bright[ai+2] - bright[si+2]
 		}
 	}
+
+	// Vertical sliding-window box blur into bright buffer (reusing pooled slice).
+	for bx := range bw {
+		var sr, sg, sb float32
+		for dy := -r; dy <= r; dy++ {
+			sy := max(0, min(bh-1, dy))
+			i := (sy*bw + bx) * 3
+			sr += tmp[i]
+			sg += tmp[i+1]
+			sb += tmp[i+2]
+		}
+		for by := range bh {
+			dst := (by*bw + bx) * 3
+			bright[dst] = sr * invWin
+			bright[dst+1] = sg * invWin
+			bright[dst+2] = sb * invWin
+			subY := max(0, by-r)
+			addY := min(bh-1, by+r+1)
+			si := (subY*bw + bx) * 3
+			ai := (addY*bw + bx) * 3
+			sr += tmp[ai] - tmp[si]
+			sg += tmp[ai+1] - tmp[si+1]
+			sb += tmp[ai+2] - tmp[si+2]
+		}
+	}
+
+	gain := float32(intensity)
 	for y := range h {
+		by := min(y>>1, bh-1)
+		brow := by * bw
 		for x := range w {
-			var sr, sg, sb float64
-			for dy := -radius; dy <= radius; dy++ {
-				sy := max(0, min(h-1, y+dy))
-				idx := (sy*w + x) * 3
-				sr += tmp[idx]
-				sg += tmp[idx+1]
-				sb += tmp[idx+2]
-			}
+			bx := min(x>>1, bw-1)
+			idx := (brow + bx) * 3
 			off := img.PixOffset(b.Min.X+x, b.Min.Y+y)
-			img.Pix[off] = clampU8(float64(img.Pix[off]) + (sr/win)*intensity)
-			img.Pix[off+1] = clampU8(float64(img.Pix[off+1]) + (sg/win)*intensity)
-			img.Pix[off+2] = clampU8(float64(img.Pix[off+2]) + (sb/win)*intensity)
+			img.Pix[off] = clampU8(float64(float32(img.Pix[off]) + bright[idx]*gain))
+			img.Pix[off+1] = clampU8(float64(float32(img.Pix[off+1]) + bright[idx+1]*gain))
+			img.Pix[off+2] = clampU8(float64(float32(img.Pix[off+2]) + bright[idx+2]*gain))
 		}
 	}
 }
@@ -771,12 +884,19 @@ func applyVignetteRGBA(img *image.RGBA, strength float64) {
 		return
 	}
 	cx, cy := w*0.5, h*0.5
-	maxDist := math.Hypot(cx, cy)
+	maxDistSq := cx*cx + cy*cy
+	if maxDistSq <= 0 {
+		return
+	}
+	invMaxDistSq := 1.0 / maxDistSq
 	s := min(1.0, strength)
 	for y := range b.Dy() {
+		dy := float64(y) - cy
+		dy2 := dy * dy
 		for x := range b.Dx() {
-			d := math.Hypot(float64(x)-cx, float64(y)-cy) / maxDist
-			factor := max(0.0, 1.0-s*d*d)
+			dx := float64(x) - cx
+			d2 := (dx*dx + dy2) * invMaxDistSq
+			factor := max(0.0, 1.0-s*d2)
 			off := img.PixOffset(b.Min.X+x, b.Min.Y+y)
 			img.Pix[off] = clampU8(float64(img.Pix[off]) * factor)
 			img.Pix[off+1] = clampU8(float64(img.Pix[off+1]) * factor)

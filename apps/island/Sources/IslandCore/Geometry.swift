@@ -46,6 +46,8 @@ public enum IslandLayout {
   public static let hoverIntentDelay: TimeInterval = 0.065
   /** Exit grace (seconds) before collapsing after pointer leaves the expanded pill. */
   public static let closeGraceDelay: TimeInterval = 0.26
+  /** Delay (seconds) after exit animation begins before ordering the panel out. */
+  public static let hidePanelDelay: TimeInterval = 0.26
 
   /** The notch as a rectangle in screen coordinates, from the parts of the menu bar either side of it. */
   public static func notch(frame: CGRect, topInset: CGFloat, leftWidth: CGFloat, rightWidth: CGFloat) -> CGRect? {
@@ -158,5 +160,51 @@ public enum IslandLayout {
     let height = maxExpanded.height + canvasBottomBleed
     let midX = s.notch?.midX ?? s.frame.midX
     return CGRect(x: (midX - width / 2).rounded(), y: s.frame.maxY - height, width: width, height: height)
+  }
+
+  /** Derived geometry for a screen, glance, and expansion state. */
+  public struct PillMetrics: Equatable, Sendable {
+    public var notchWidth: CGFloat
+    public var stripHeight: CGFloat
+    public var pillFrame: CGRect
+    public var canvasFrame: CGRect
+    public var hitFrame: CGRect
+
+    public init(notchWidth: CGFloat, stripHeight: CGFloat, pillFrame: CGRect, canvasFrame: CGRect, hitFrame: CGRect) {
+      self.notchWidth = notchWidth
+      self.stripHeight = stripHeight
+      self.pillFrame = pillFrame
+      self.canvasFrame = canvasFrame
+      self.hitFrame = hitFrame
+    }
+  }
+
+  /** Computes all layout frames for the island in a single pass. */
+  public static func pillMetrics(on s: ScreenShape, glance: Glance, open: Bool) -> PillMetrics {
+    let strip = stripHeight(s)
+    let pill = frame(
+      on: s,
+      open: open,
+      rows: glance.openLines,
+      compactStyle: glance.compactStyle,
+      hasOverflow: overflowCount(for: glance) > 0
+    )
+    let canvas = canvasFrame(on: s)
+    let hit = hitFrame(for: pill, on: s, open: open)
+    return PillMetrics(
+      notchWidth: s.notch?.width ?? 0,
+      stripHeight: strip,
+      pillFrame: pill,
+      canvasFrame: canvas,
+      hitFrame: hit
+    )
+  }
+
+  /** Off-screen snapshot image bounds around a pill frame, including ears and shadow padding. */
+  public static func snapshotRenderSize(for frame: CGRect, open: Bool, stripHeight: CGFloat) -> CGSize {
+    let ear = open ? openEarRadius : min(closedEarRadius, stripHeight * 0.26)
+    let padX = ear + (open ? 14 : 6)
+    let padBottom: CGFloat = open ? 22 : 10
+    return CGSize(width: frame.width + padX * 2, height: frame.height + padBottom)
   }
 }

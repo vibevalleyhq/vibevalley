@@ -254,15 +254,30 @@ func (s *OwnerSlot[S]) StopStaged(owner string, hasOwner bool, isIdle func(*S) b
 
 // WaitIdle waits up to timeout until pred(&state) and extraCheck() are both true.
 func (s *OwnerSlot[S]) WaitIdle(ctx context.Context, timeout time.Duration, pred func(*S) bool, extraCheck func() bool) {
-	deadline := time.Now().Add(timeout)
-	for {
+	check := func() bool {
 		s.mu.Lock()
 		done := pred(&s.state) && (extraCheck == nil || extraCheck())
 		s.mu.Unlock()
-		if done || time.Now().After(deadline) || ctx.Err() != nil {
+		return done
+	}
+	if check() || timeout <= 0 || ctx.Err() != nil {
+		return
+	}
+	timer := time.NewTimer(timeout)
+	defer timer.Stop()
+	ticker := time.NewTicker(5 * time.Millisecond)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done():
 			return
+		case <-timer.C:
+			return
+		case <-ticker.C:
+			if check() {
+				return
+			}
 		}
-		time.Sleep(10 * time.Millisecond)
 	}
 }
 

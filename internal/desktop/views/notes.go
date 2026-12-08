@@ -235,6 +235,7 @@ type notesViewState struct {
 	WBGuidance       wb.CanvasGuidance
 	WBFollowActive   bool
 	WBTemplateOpen   bool
+	WBInteracting    bool
 	WBNextElementSeq int
 	WBLastTemplate   protocol.WhiteboardMeetingTemplateId
 
@@ -256,10 +257,7 @@ type notesViewState struct {
 	MediaSelectedPin     int
 }
 
-var (
-	notesStateMu sync.Mutex
-	notesStates  = make(map[*Workbench]*notesViewState)
-)
+var notesStateMu sync.Mutex
 
 // OpenNotesLibrary switches /notes into the 4-column "全部最近" Notes Library Gallery view.
 func (w *Workbench) OpenNotesLibrary(s *shell.Shell) {
@@ -289,11 +287,13 @@ func (w *Workbench) OpenNotesMediaRecord(s *shell.Shell) {
 func notesStateFor(w *Workbench) *notesViewState {
 	notesStateMu.Lock()
 	defer notesStateMu.Unlock()
-	if st, ok := notesStates[w]; ok {
-		return st
+	if w != nil && w.notesState != nil {
+		return w.notesState
 	}
 	st := newDefaultNotesViewState()
-	notesStates[w] = st
+	if w != nil {
+		w.notesState = st
+	}
 	return st
 }
 

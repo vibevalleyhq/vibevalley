@@ -14,11 +14,12 @@ const (
 	DurableMigrationsTable   = "seaql_migrations"
 	BaselineMigrationVersion = "m20261203_000001_baseline"
 
-	migSplitIssueRefining   = "m20261206_000001_split_issue_refining"
-	migPlatformSpineInbox   = "m20261206_000002_platform_spine_and_session_inbox"
-	migSessionSpineCleanup  = "m20261206_000003_session_spine_cleanup"
-	migIssueCommentMentions = "m20261207_000001_issue_comment_mentions"
-	migCreateDurableTables  = "m20261124_000001_create_durable_tables"
+	migSplitIssueRefining        = "m20261206_000001_split_issue_refining"
+	migPlatformSpineInbox        = "m20261206_000002_platform_spine_and_session_inbox"
+	migSessionSpineCleanup       = "m20261206_000003_session_spine_cleanup"
+	migIssueCommentMentions      = "m20261207_000001_issue_comment_mentions"
+	migSecondaryIndexesDomainKV  = "m20261208_000001_secondary_indexes_and_domain_kv"
+	migCreateDurableTables       = "m20261124_000001_create_durable_tables"
 )
 
 func buildBaselineDDL(pkAuto, intType, blobType, extra string) string {
@@ -1096,6 +1097,45 @@ ALTER TABLE session DROP COLUMN IF EXISTS base;
 		migIssueCommentMentions,
 		`ALTER TABLE issue_comment ADD COLUMN mentions TEXT NOT NULL DEFAULT '[]';`,
 		`ALTER TABLE issue_comment ADD COLUMN IF NOT EXISTS mentions TEXT NOT NULL DEFAULT '[]';`,
+	),
+	db.DialectMigration(
+		migSecondaryIndexesDomainKV,
+		`
+CREATE INDEX IF NOT EXISTS connector_inbound_created_at ON connector_inbound (created_at);
+CREATE INDEX IF NOT EXISTS connector_outbox_created_at ON connector_outbox (created_at);
+CREATE INDEX IF NOT EXISTS media_input_expires_at ON media_input (expires_at);
+CREATE INDEX IF NOT EXISTS media_input_phase ON media_input (phase);
+CREATE INDEX IF NOT EXISTS media_input_pin_holder ON media_input_pin (holder);
+CREATE INDEX IF NOT EXISTS issue_parent_closed_number ON issue (parent, closed_at, number);
+CREATE INDEX IF NOT EXISTS issue_acceptance_note_id ON issue (acceptance_note_id);
+CREATE INDEX IF NOT EXISTS session_inbox_channel_id ON session_inbox (channel_id);
+
+CREATE TABLE IF NOT EXISTS domain_kv (
+    namespace TEXT NOT NULL,
+    key TEXT NOT NULL,
+    value_json TEXT NOT NULL,
+    updated_at INTEGER NOT NULL,
+    PRIMARY KEY (namespace, key)
+);
+`,
+		`
+CREATE INDEX IF NOT EXISTS connector_inbound_created_at ON connector_inbound (created_at);
+CREATE INDEX IF NOT EXISTS connector_outbox_created_at ON connector_outbox (created_at);
+CREATE INDEX IF NOT EXISTS media_input_expires_at ON media_input (expires_at);
+CREATE INDEX IF NOT EXISTS media_input_phase ON media_input (phase);
+CREATE INDEX IF NOT EXISTS media_input_pin_holder ON media_input_pin (holder);
+CREATE INDEX IF NOT EXISTS issue_parent_closed_number ON issue (parent, closed_at, number);
+CREATE INDEX IF NOT EXISTS issue_acceptance_note_id ON issue (acceptance_note_id);
+CREATE INDEX IF NOT EXISTS session_inbox_channel_id ON session_inbox (channel_id);
+
+CREATE TABLE IF NOT EXISTS domain_kv (
+    namespace TEXT NOT NULL,
+    key TEXT NOT NULL,
+    value_json TEXT NOT NULL,
+    updated_at BIGINT NOT NULL,
+    PRIMARY KEY (namespace, key)
+);
+`,
 	),
 }
 

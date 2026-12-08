@@ -10,7 +10,6 @@ import (
 	"strings"
 	"sync"
 
-	"vibevalley.dev/vibevalley/internal/env"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/kit/core"
 )
@@ -18,6 +17,7 @@ import (
 const (
 	maxLanguageFileBytes int64 = 1 * 1024 * 1024 // 1 MiB per source file
 	maxLanguageFiles     int   = 10_000          // max scanned files per repo
+	repoSummaryCacheTTL  int64 = 5_000           // 5s TTL for disk/git repo summaries (invalidated on mutate)
 )
 
 type mountedRepo struct {
@@ -28,14 +28,15 @@ type mountedRepo struct {
 }
 
 // RepoService manages local/mounted Git repositories and GitHub status.
-// External mounts persist atomically in <home>/records/repos.json (no extra SQL tables).
+// External mounts persist transactionally in storesql `domain_kv` (namespace "repo", key "mounted").
 type RepoService struct {
-	mu      sync.RWMutex
-	store   *Store
-	setting *SettingService
-	path    string
-	mounted map[string]mountedRepo
-	gh      protocol.GitHubStatus
+	mu             sync.RWMutex
+	store          *Store
+	setting        *SettingService
+	mounted        map[string]mountedRepo
+	gh             protocol.GitHubStatus
+	summaryCache   []protocol.RepoSummary
+	summaryCacheAt int64
 }
 
 // OpenRepo creates a RepoService and ensures <workRoot>/repos exists.
@@ -44,18 +45,19 @@ func OpenRepo(store *Store, setting *SettingService) *RepoService {
 	svc := &RepoService{
 		store:   store,
 		setting: setting,
-		path:    filepath.Join(env.RecordsPath(store.Home), "repos.json"),
 		mounted: make(map[string]mountedRepo),
 		gh: protocol.GitHubStatus{
 			AuthMode:  protocol.GitHubAuthModeNone,
 			CheckedAt: store.NowMS(),
 		},
 	}
-	if raw, err := os.ReadFile(svc.path); err == nil {
-		var list []mountedRepo
-		if err := json.Unmarshal(raw, &list); err == nil {
-			for _, m := range list {
-				svc.mounted[m.Name] = m
+	if store != nil && store.SQL != nil && store.SQL.KV != nil {
+		if raw, ok, err := store.SQL.KV.Get(context.Background(), "repo", "mounted"); err == nil && ok {
+			var list []mountedRepo
+			if err := json.Unmarshal([]byte(raw), &list); err == nil {
+				for _, m := range list {
+					svc.mounted[m.Name] = m
+				}
 			}
 		}
 	}
@@ -63,12 +65,16 @@ func OpenRepo(store *Store, setting *SettingService) *RepoService {
 }
 
 func (r *RepoService) saveMountedLocked() {
+	if r.store == nil || r.store.SQL == nil || r.store.SQL.KV == nil {
+		return
+	}
 	list := make([]mountedRepo, 0, len(r.mounted))
 	for _, m := range r.mounted {
 		list = append(list, m)
 	}
-	_ = os.MkdirAll(filepath.Dir(r.path), 0o755)
-	_ = core.WriteJSONAtomic(r.path, list, false)
+	if raw, err := json.Marshal(list); err == nil {
+		_ = r.store.SQL.KV.Put(context.Background(), "repo", "mounted", string(raw), r.store.NowMS())
+	}
 }
 
 func (r *RepoService) reposDir() string {
@@ -105,9 +111,28 @@ func (r *RepoService) GitHubRefresh(ctx context.Context) protocol.GitHubStatus {
 	return st
 }
 
-// List returns all managed and mounted repositories.
+func (r *RepoService) invalidateSummaryCacheLocked() {
+	r.summaryCache = nil
+	r.summaryCacheAt = 0
+}
+
+// List returns all managed and mounted repositories (using a short TTL cache invalidated on mutations
+// so PublishBoard does not touch the filesystem on every issue RPC).
 func (r *RepoService) List(_ context.Context) []protocol.RepoSummary {
-	out := make([]protocol.RepoSummary, 0)
+	now := r.store.NowMS()
+	r.mu.RLock()
+	if r.summaryCache != nil && now-r.summaryCacheAt < repoSummaryCacheTTL {
+		cp := append([]protocol.RepoSummary(nil), r.summaryCache...)
+		r.mu.RUnlock()
+		return cp
+	}
+	mountedCopy := make([]mountedRepo, 0, len(r.mounted))
+	for _, m := range r.mounted {
+		mountedCopy = append(mountedCopy, m)
+	}
+	r.mu.RUnlock()
+
+	out := make([]protocol.RepoSummary, 0, len(mountedCopy))
 	seen := map[string]bool{}
 
 	if entries, err := os.ReadDir(r.reposDir()); err == nil {
@@ -120,15 +145,18 @@ func (r *RepoService) List(_ context.Context) []protocol.RepoSummary {
 			out = append(out, r.summarize(e.Name(), p, false, 4))
 		}
 	}
-	r.mu.RLock()
-	for _, m := range r.mounted {
+	for _, m := range mountedCopy {
 		if seen[m.Name] {
 			continue
 		}
 		seen[m.Name] = true
 		out = append(out, r.summarize(m.Name, m.Path, m.External, m.MaxSessions))
 	}
-	r.mu.RUnlock()
+
+	r.mu.Lock()
+	r.summaryCache = append([]protocol.RepoSummary(nil), out...)
+	r.summaryCacheAt = now
+	r.mu.Unlock()
 	return out
 }
 
@@ -214,6 +242,9 @@ func (r *RepoService) Create(ctx context.Context, req protocol.NewRepo) (protoco
 		return protocol.RepoSummary{}, protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
 	}
 	_ = exec.CommandContext(ctx, "git", "init", "-b", "main", dir).Run()
+	r.mu.Lock()
+	r.invalidateSummaryCacheLocked()
+	r.mu.Unlock()
 	return r.summarize(name, dir, false, 4), nil
 }
 
@@ -238,6 +269,7 @@ func (r *RepoService) Mount(ctx context.Context, req protocol.MountRepo) (protoc
 	r.mu.Lock()
 	r.mounted[name] = mountedRepo{Name: name, Path: cleanPath, External: true, MaxSessions: 4}
 	r.saveMountedLocked()
+	r.invalidateSummaryCacheLocked()
 	r.mu.Unlock()
 	return r.summarize(name, cleanPath, true, 4), nil
 }
@@ -250,6 +282,7 @@ func (r *RepoService) Unmount(_ context.Context, id string) *protocol.ApiError {
 	if ok {
 		delete(r.mounted, name)
 		r.saveMountedLocked()
+		r.invalidateSummaryCacheLocked()
 	}
 	r.mu.Unlock()
 	if !ok {

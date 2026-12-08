@@ -385,13 +385,21 @@ func TestImageJobEndToEndRetryDownloadAndRestartRecovery(t *testing.T) {
 	}
 
 	// Wait until job reaches DownloadFailed.
-	deadline := time.Now().Add(3 * time.Second)
-	for time.Now().Before(deadline) {
+	dlTimer := time.NewTimer(3 * time.Second)
+	defer dlTimer.Stop()
+	dlTicker := time.NewTicker(5 * time.Millisecond)
+	defer dlTicker.Stop()
+dlWait:
+	for {
 		cur, _ := jobs.Get(ctx, "img-job-1")
 		if cur.Image != nil && cur.Image.Phase == MediaPhaseDownloadFailed {
-			break
+			break dlWait
 		}
-		time.Sleep(10 * time.Millisecond)
+		select {
+		case <-dlTimer.C:
+			break dlWait
+		case <-dlTicker.C:
+		}
 	}
 	cur, _ := jobs.Get(ctx, "img-job-1")
 	if cur.Image == nil || cur.Image.Phase != MediaPhaseDownloadFailed || !cur.Image.CanRetryDownload {
@@ -474,15 +482,21 @@ func TestSpeechClaimGoneCancelsAsynchronously(t *testing.T) {
 	}
 	host.WriteGate.Unlock()
 
-	deadline := time.Now().Add(3 * time.Second)
-	for time.Now().Before(deadline) {
+	cancelTimer := time.NewTimer(3 * time.Second)
+	defer cancelTimer.Stop()
+	cancelTicker := time.NewTicker(5 * time.Millisecond)
+	defer cancelTicker.Stop()
+	for {
 		r, _ := jobs.found(ctx, jobID)
 		if r.Phase == PhaseCanceled {
 			return
 		}
-		time.Sleep(10 * time.Millisecond)
+		select {
+		case <-cancelTimer.C:
+			t.Fatalf("SpeechClaim.Gone did not cancel job asynchronously")
+		case <-cancelTicker.C:
+		}
 	}
-	t.Fatalf("SpeechClaim.Gone did not cancel job asynchronously")
 }
 
 func TestLibraryIdempotentRecordRemoveAndWorkspaceConfinement(t *testing.T) {

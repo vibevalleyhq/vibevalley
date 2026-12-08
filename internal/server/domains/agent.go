@@ -70,6 +70,7 @@ type AgentService struct {
 	mcpURLOverride  string
 	approvals       []protocol.SessionApproval
 	addedTemplates  map[string]protocol.AgentTemplate
+	remoteMachines  func() []protocol.Machine
 }
 
 // SetLiveRuntime attaches the live OAR runtime bridge (antigravity/agy, claude, codex, etc.)
@@ -165,34 +166,40 @@ func (a *AgentService) runtimeSettingsPath() string {
 func (a *AgentService) mcpStatePath() string { return filepath.Join(a.store.Home, "mcp-hosts.json") }
 
 func (a *AgentService) loadRuntimeSettings() {
-	raw, err := os.ReadFile(a.runtimeSettingsPath())
-	if err != nil {
+	if a.store == nil || a.store.SQL == nil || a.store.SQL.KV == nil {
+		return
+	}
+	raw, ok, err := a.store.SQL.KV.Get(context.Background(), "agent", "runtime-settings")
+	if err != nil || !ok {
 		return
 	}
 	var m map[string]protocol.RuntimeSettings
-	if json.Unmarshal(raw, &m) == nil && m != nil {
+	if json.Unmarshal([]byte(raw), &m) == nil && m != nil {
 		a.runtimeSettings = m
 	}
 }
 
 func (a *AgentService) saveRuntimeSettingsLocked() error {
-	if err := os.MkdirAll(filepath.Dir(a.runtimeSettingsPath()), 0o700); err != nil {
-		return err
+	if a.store == nil || a.store.SQL == nil || a.store.SQL.KV == nil {
+		return nil
 	}
-	b, err := json.MarshalIndent(a.runtimeSettings, "", "  ")
+	b, err := json.Marshal(a.runtimeSettings)
 	if err != nil {
 		return err
 	}
-	return core.WriteAtomicPrivate(a.runtimeSettingsPath(), append(b, '\n'))
+	return a.store.SQL.KV.Put(context.Background(), "agent", "runtime-settings", string(b), a.store.NowMS())
 }
 
 func (a *AgentService) loadMcpState() {
-	raw, err := os.ReadFile(a.mcpStatePath())
-	if err != nil {
+	if a.store == nil || a.store.SQL == nil || a.store.SQL.KV == nil {
+		return
+	}
+	raw, ok, err := a.store.SQL.KV.Get(context.Background(), "agent", "mcp-hosts")
+	if err != nil || !ok {
 		return
 	}
 	var st persistedMcpHostState
-	if json.Unmarshal(raw, &st) == nil {
+	if json.Unmarshal([]byte(raw), &st) == nil {
 		if st.Installed == nil {
 			st.Installed = make(map[protocol.McpHostId]bool)
 		}
@@ -204,14 +211,14 @@ func (a *AgentService) loadMcpState() {
 }
 
 func (a *AgentService) saveMcpStateLocked() error {
-	if err := os.MkdirAll(filepath.Dir(a.mcpStatePath()), 0o700); err != nil {
-		return err
+	if a.store == nil || a.store.SQL == nil || a.store.SQL.KV == nil {
+		return nil
 	}
-	b, err := json.MarshalIndent(a.mcpState, "", "  ")
+	b, err := json.Marshal(a.mcpState)
 	if err != nil {
 		return err
 	}
-	return core.WriteAtomicPrivate(a.mcpStatePath(), append(b, '\n'))
+	return a.store.SQL.KV.Put(context.Background(), "agent", "mcp-hosts", string(b), a.store.NowMS())
 }
 
 func (a *AgentService) loadAddedTemplates() {
@@ -240,30 +247,27 @@ func safeAgentFileID(id string) bool {
 
 // --- Agents ---
 
-// List returns all persisted agent profiles sorted by id.
+// List returns all persisted agent profiles sorted by id (lock-free SQL read).
 func (a *AgentService) List(ctx context.Context) []protocol.Agent {
-	_ = ctx
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	return a.listAgentsLocked()
+	return a.listAgents(ctx)
 }
 
 func (a *AgentService) listAgentsLocked() []protocol.Agent {
-	entries, err := os.ReadDir(a.agentsDir())
+	return a.listAgents(context.Background())
+}
+
+func (a *AgentService) listAgents(ctx context.Context) []protocol.Agent {
+	if a.store == nil || a.store.SQL == nil || a.store.SQL.KV == nil {
+		return []protocol.Agent{}
+	}
+	items, err := a.store.SQL.KV.ListNamespace(ctx, "agent_profile")
 	if err != nil {
 		return []protocol.Agent{}
 	}
-	out := make([]protocol.Agent, 0, len(entries))
-	for _, e := range entries {
-		if e.IsDir() || !strings.HasSuffix(e.Name(), ".json") {
-			continue
-		}
-		raw, err := os.ReadFile(filepath.Join(a.agentsDir(), e.Name()))
-		if err != nil {
-			continue
-		}
+	out := make([]protocol.Agent, 0, len(items))
+	for _, raw := range items {
 		var ag protocol.Agent
-		if json.Unmarshal(raw, &ag) == nil && ag.Id != "" {
+		if json.Unmarshal([]byte(raw), &ag) == nil && ag.Id != "" {
 			normalizeAgentDefaults(&ag)
 			out = append(out, ag)
 		}
@@ -273,15 +277,15 @@ func (a *AgentService) listAgentsLocked() []protocol.Agent {
 }
 
 func (a *AgentService) getAgentLocked(id string) (*protocol.Agent, bool) {
-	if !safeAgentFileID(id) {
+	if !safeAgentFileID(id) || a.store == nil || a.store.SQL == nil || a.store.SQL.KV == nil {
 		return nil, false
 	}
-	raw, err := os.ReadFile(filepath.Join(a.agentsDir(), id+".json"))
-	if err != nil {
+	raw, ok, err := a.store.SQL.KV.Get(context.Background(), "agent_profile", id)
+	if err != nil || !ok {
 		return nil, false
 	}
 	var ag protocol.Agent
-	if json.Unmarshal(raw, &ag) != nil {
+	if json.Unmarshal([]byte(raw), &ag) != nil {
 		return nil, false
 	}
 	normalizeAgentDefaults(&ag)
@@ -289,15 +293,15 @@ func (a *AgentService) getAgentLocked(id string) (*protocol.Agent, bool) {
 }
 
 func (a *AgentService) saveAgentLocked(ag protocol.Agent) error {
-	if err := os.MkdirAll(a.agentsDir(), 0o755); err != nil {
-		return err
+	if a.store == nil || a.store.SQL == nil || a.store.SQL.KV == nil {
+		return nil
 	}
 	normalizeAgentDefaults(&ag)
-	b, err := json.MarshalIndent(ag, "", "  ")
+	b, err := json.Marshal(ag)
 	if err != nil {
 		return err
 	}
-	return core.WriteAtomic(filepath.Join(a.agentsDir(), ag.Id+".json"), append(b, '\n'))
+	return a.store.SQL.KV.Put(context.Background(), "agent_profile", ag.Id, string(b), a.store.NowMS())
 }
 
 func normalizeAgentDefaults(ag *protocol.Agent) {
@@ -475,8 +479,10 @@ func (a *AgentService) Delete(ctx context.Context, id string) *protocol.ApiError
 	if _, ok := a.getAgentLocked(id); !ok {
 		return protocol.NewApiError(protocol.BizCodeAgentNotFound, "agent not found")
 	}
-	if err := os.Remove(filepath.Join(a.agentsDir(), id+".json")); err != nil && !os.IsNotExist(err) {
-		return protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
+	if a.store != nil && a.store.SQL != nil && a.store.SQL.KV != nil {
+		if err := a.store.SQL.KV.Delete(ctx, "agent_profile", id); err != nil {
+			return protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
+		}
 	}
 	return nil
 }
@@ -1881,6 +1887,14 @@ func (a *AgentService) EnqueueApproval(ap protocol.SessionApproval) {
 	a.mu.Unlock()
 }
 
+// SetRemoteMachinesProvider injects a live remote-machine provider (Bridge.MachineList)
+// merged into AgentService.MachineList alongside the local machine.
+func (a *AgentService) SetRemoteMachinesProvider(fn func() []protocol.Machine) {
+	a.mu.Lock()
+	a.remoteMachines = fn
+	a.mu.Unlock()
+}
+
 // MachineList returns the local execution machine and any connected remote machines.
 func (a *AgentService) MachineList(ctx context.Context) []protocol.Machine {
 	_ = ctx
@@ -1898,8 +1912,9 @@ func (a *AgentService) MachineList(ctx context.Context) []protocol.Machine {
 	}
 	a.mu.Lock()
 	rts := append([]string(nil), a.presets.RuntimeIDs...)
+	remoteFn := a.remoteMachines
 	a.mu.Unlock()
-	return []protocol.Machine{{
+	out := []protocol.Machine{{
 		Id:       protocol.LocalMachineId,
 		Name:     host,
 		Here:     true,
@@ -1909,6 +1924,10 @@ func (a *AgentService) MachineList(ctx context.Context) []protocol.Machine {
 		Status:   &st,
 		Runtimes: rts,
 	}}
+	if remoteFn != nil {
+		out = append(out, remoteFn()...)
+	}
+	return out
 }
 
 // PublishSessions projects all SQL sessions + machines into StateFeed's SessionsSlice.

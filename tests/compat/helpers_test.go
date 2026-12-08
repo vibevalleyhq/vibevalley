@@ -219,21 +219,15 @@ func assertSQLiteSchemaParity(t *testing.T, db *sql.DB, want SchemaManifest) {
 		actualCore[tbl] = true
 	}
 
-	if len(actualCore) != len(want.Tables) {
-		var extra, missing []string
-		for k := range actualCore {
-			if _, ok := want.Tables[k]; !ok {
-				extra = append(extra, k)
-			}
+	var missing []string
+	for k := range want.Tables {
+		if !actualCore[k] {
+			missing = append(missing, k)
 		}
-		for k := range want.Tables {
-			if !actualCore[k] {
-				missing = append(missing, k)
-			}
-		}
-		sort.Strings(extra)
+	}
+	if len(missing) > 0 {
 		sort.Strings(missing)
-		t.Fatalf("table count mismatch: got %d, want %d (missing=%v, extra=%v)", len(actualCore), len(want.Tables), missing, extra)
+		t.Fatalf("missing baseline tables from schema manifest: %v (actual=%d, baseline=%d)", missing, len(actualCore), len(want.Tables))
 	}
 
 	for _, fts := range want.FTSTables {

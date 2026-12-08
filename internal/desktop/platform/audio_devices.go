@@ -12,7 +12,6 @@ import (
 	"time"
 
 	"vibevalley.dev/vibevalley/kit/audio"
-	"vibevalley.dev/vibevalley/kit/audio/dsp"
 	"vibevalley.dev/vibevalley/kit/voiceio"
 )
 
@@ -111,7 +110,7 @@ func NewAudioPreviewPlayer() *AudioPreviewPlayer {
 
 // PlayBytes decodes an encoded WAV audio payload via kit/audio/dsp and marks playback active.
 func (p *AudioPreviewPlayer) PlayBytes(clipID string, raw []byte) (int, int, error) {
-	dec, err := dsp.DecodeWavF32(raw)
+	dec, err := audio.DecodeWavF32(raw)
 	if err != nil {
 		return 0, 0, err
 	}

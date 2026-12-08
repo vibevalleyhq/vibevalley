@@ -40,11 +40,15 @@ type routerDeps struct {
 type Router struct {
 	d      routerDeps
 	subMu  sync.Mutex
-	subCan []context.CancelFunc
+	subSeq uint64
+	subCan map[uint64]context.CancelFunc
 }
 
 func newRouter(d routerDeps) *Router {
-	return &Router{d: d}
+	return &Router{
+		d:      d,
+		subCan: make(map[uint64]context.CancelFunc),
+	}
 }
 
 // Feed returns the lock-free 6-slice StateFeed.
@@ -61,11 +65,28 @@ func (r *Router) Call(ctx context.Context, caller gateway.CallerContext, op stri
 func (r *Router) CloseSubscriptions() {
 	r.subMu.Lock()
 	cancels := r.subCan
-	r.subCan = nil
+	r.subCan = make(map[uint64]context.CancelFunc)
 	r.subMu.Unlock()
 	for _, fn := range cancels {
 		fn()
 	}
+}
+
+type subFilterPayload struct {
+	ID        string `json:"id"`
+	NoteID    string `json:"noteId"`
+	ChannelID string `json:"channelId"`
+	SessionID string `json:"sessionId"`
+	IssueID   string `json:"issueId"`
+}
+
+func (f subFilterPayload) entityID() string {
+	for _, v := range []string{f.ID, f.NoteID, f.ChannelID, f.SessionID, f.IssueID} {
+		if s := strings.TrimSpace(v); s != "" {
+			return s
+		}
+	}
+	return ""
 }
 
 // Subscribe opens a streaming subscription for any of the 7 protocol.SubscriptionIds.
@@ -79,17 +100,89 @@ func (r *Router) Subscribe(ctx context.Context, caller gateway.CallerContext, na
 		return nil, nil, denied.ApiErr()
 	}
 
-	subCtx, cancel := context.WithCancel(ctx)
+	var filter subFilterPayload
+	if len(payload) > 0 {
+		_ = json.Unmarshal(payload, &filter)
+	}
+	targetID := filter.entityID()
+
+	subCtx, rawCancel := context.WithCancel(ctx)
 	r.subMu.Lock()
-	r.subCan = append(r.subCan, cancel)
+	r.subSeq++
+	subID := r.subSeq
+	if r.subCan == nil {
+		r.subCan = make(map[uint64]context.CancelFunc)
+	}
+	cancel := func() {
+		rawCancel()
+		r.subMu.Lock()
+		delete(r.subCan, subID)
+		r.subMu.Unlock()
+	}
+	r.subCan[subID] = rawCancel
 	r.subMu.Unlock()
 
 	ch := make(chan gateway.LiveEvent, 16)
+
+	// Note subscriptions listen to real NoteService change notifications instead of SliceKindCollab.
+	if id == protocol.SubscriptionNoteFollow || id == protocol.SubscriptionNoteSuggestionFollow || id == protocol.SubscriptionNotePresenceFollow {
+		noteCh, unsubNotes := r.d.note.SubscribeChanges()
+		r.d.store.Tasks.Go("sub."+name, func(taskCtx context.Context) {
+			defer close(ch)
+			defer unsubNotes()
+			defer cancel()
+
+			emitNote := func(changedID string) bool {
+				if targetID != "" && changedID != "*" && changedID != targetID {
+					return true
+				}
+				var data json.RawMessage
+				if targetID != "" {
+					if n, apiErr := r.d.note.Get(taskCtx, targetID); apiErr == nil {
+						data, _ = json.Marshal(n)
+					}
+				}
+				if len(data) == 0 {
+					data, _ = json.Marshal(struct {
+						NoteID string `json:"noteId"`
+						Event  string `json:"event"`
+					}{NoteID: changedID, Event: name})
+				}
+				select {
+				case ch <- gateway.LiveEvent{Event: name, Data: data}:
+					return true
+				case <-subCtx.Done():
+					return false
+				case <-taskCtx.Done():
+					return false
+				}
+			}
+
+			if !emitNote(targetID) {
+				return
+			}
+			for {
+				select {
+				case <-subCtx.Done():
+					return
+				case <-taskCtx.Done():
+					return
+				case changedID, open := <-noteCh:
+					if !open {
+						return
+					}
+					if !emitNote(changedID) {
+						return
+					}
+				}
+			}
+		})
+		return ch, cancel, nil
+	}
+
 	var sliceKind protocol.SliceKind
 	switch id {
 	case protocol.SubscriptionChannelFollow, protocol.SubscriptionChannelReports:
-		sliceKind = protocol.SliceKindCollab
-	case protocol.SubscriptionNoteFollow, protocol.SubscriptionNoteSuggestionFollow, protocol.SubscriptionNotePresenceFollow:
 		sliceKind = protocol.SliceKindCollab
 	case protocol.SubscriptionSessionWatch:
 		sliceKind = protocol.SliceKindSessions
@@ -97,19 +190,81 @@ func (r *Router) Subscribe(ctx context.Context, caller gateway.CallerContext, na
 		sliceKind = protocol.SliceKindBoard
 	}
 
+	buildFilteredPayload := func() (int64, json.RawMessage, bool) {
+		raw, ok := r.d.store.Feed.SnapshotRaw(sliceKind)
+		if !ok {
+			return 0, nil, false
+		}
+		if targetID == "" {
+			return raw.Seq, json.RawMessage(raw.JSON), true
+		}
+		switch id {
+		case protocol.SubscriptionIssueWatch:
+			snap := r.d.store.Feed.Board().Load()
+			if snap == nil {
+				return 0, nil, false
+			}
+			for _, iss := range snap.Data.Issues {
+				if string(iss.Id) == targetID {
+					b, _ := json.Marshal(iss)
+					return snap.Seq, b, true
+				}
+			}
+			return snap.Seq, nil, false
+		case protocol.SubscriptionSessionWatch:
+			snap := r.d.store.Feed.Sessions().Load()
+			if snap == nil {
+				return 0, nil, false
+			}
+			for _, sv := range snap.Data.Sessions {
+				if sv.Id == targetID {
+					b, _ := json.Marshal(sv)
+					return snap.Seq, b, true
+				}
+			}
+			return snap.Seq, nil, false
+		case protocol.SubscriptionChannelFollow, protocol.SubscriptionChannelReports:
+			snap := r.d.store.Feed.Collab().Load()
+			if snap == nil || snap.Data.Chat == nil {
+				return 0, nil, false
+			}
+			for _, chItem := range snap.Data.Chat.Channels {
+				if chItem.Id == targetID {
+					b, _ := json.Marshal(chItem)
+					return snap.Seq, b, true
+				}
+			}
+			return snap.Seq, nil, false
+		default:
+			return raw.Seq, json.RawMessage(raw.JSON), true
+		}
+	}
+
 	wake, unsub, _ := r.d.store.Feed.SubscribeKind(sliceKind)
 	r.d.store.Tasks.Go("sub."+name, func(taskCtx context.Context) {
 		defer close(ch)
 		defer unsub()
-		// Emit initial snapshot event.
-		if raw, ok := r.d.store.Feed.SnapshotRaw(sliceKind); ok {
-			select {
-			case ch <- gateway.LiveEvent{Event: name, Data: json.RawMessage(raw.JSON)}:
-			case <-subCtx.Done():
-				return
-			case <-taskCtx.Done():
-				return
+		defer cancel()
+
+		var lastSeq int64 = -1
+		emitIfChanged := func() bool {
+			seq, data, ok := buildFilteredPayload()
+			if !ok || seq <= lastSeq || len(data) == 0 {
+				return true
 			}
+			lastSeq = seq
+			select {
+			case ch <- gateway.LiveEvent{Event: name, Data: data}:
+				return true
+			case <-subCtx.Done():
+				return false
+			case <-taskCtx.Done():
+				return false
+			}
+		}
+
+		if !emitIfChanged() {
+			return
 		}
 		for {
 			select {
@@ -121,19 +276,12 @@ func (r *Router) Subscribe(ctx context.Context, caller gateway.CallerContext, na
 				if !open {
 					return
 				}
-				if raw, ok := r.d.store.Feed.SnapshotRaw(sliceKind); ok {
-					select {
-					case ch <- gateway.LiveEvent{Event: name, Data: json.RawMessage(raw.JSON)}:
-					case <-subCtx.Done():
-						return
-					case <-taskCtx.Done():
-						return
-					}
+				if !emitIfChanged() {
+					return
 				}
 			}
 		}
 	})
-	_ = payload
 	return ch, cancel, nil
 }
 
@@ -163,7 +311,7 @@ func (r *Router) dispatchNative(ctx context.Context, _ gateway.CallerContext, id
 			return nil, err
 		}
 		return gateway.EncodeResult(protocol.AttachmentFile{
-			Path: filepath.Join(env.HomeSubdirMediaStaging.PathUnder(r.d.store.Home), req.Id),
+			Path: r.d.media.MediaInputLocalPath(req.Id),
 			Type: mf.ContentType,
 			Name: req.Id,
 		})

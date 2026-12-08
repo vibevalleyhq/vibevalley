@@ -8,7 +8,7 @@ import (
 	"vibevalley.dev/vibevalley/kit/db"
 )
 
-// Service is the single pure-persistence root bundling Database and all 13 domain services
+// Service is the single pure-persistence root bundling Database and all 14 domain services
 // plus the 6-table DurableStore.
 type Service struct {
 	Database  *Database
@@ -25,6 +25,7 @@ type Service struct {
 	Memory    *MemoryService
 	Cron      *CronService
 	Remote    *RemoteService
+	KV        *KVService
 	Durable   *DurableStore
 }
 
@@ -44,12 +45,13 @@ func newServiceFromDB(d *Database) *Service {
 		Memory:    newMemoryService(d),
 		Cron:      newCronService(d),
 		Remote:    newRemoteService(d),
+		KV:        newKVService(d),
 		Durable:   d.Durable(),
 	}
 }
 
 // OpenService opens the default SQLite database at `<home>/server.db`, runs forward migrations,
-// verifies all 37 tables/columns, and returns the ready Service.
+// verifies all 38 tables/columns, and returns the ready Service.
 func OpenService(ctx context.Context, home string) (*Service, error) {
 	d, err := Open(ctx, home)
 	if err != nil {

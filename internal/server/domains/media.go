@@ -15,8 +15,10 @@ import (
 	"sync"
 	"time"
 
+	"vibevalley.dev/vibevalley/internal/env"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/internal/server/gateway"
+	"vibevalley.dev/vibevalley/internal/server/storage"
 	"vibevalley.dev/vibevalley/internal/storesql"
 )
 
@@ -418,7 +420,19 @@ func (m *MediaService) OpenMediaInput(ctx context.Context, id string) (*gateway.
 	}, nil
 }
 
+// MediaInputLocalPath returns the on-disk path for a media input derived from the storage backend.
+func (m *MediaService) MediaInputLocalPath(id string) string {
+	key := mediaInputStorageKey(id)
+	if lp, ok := m.store.Storage.(interface{ LocalPath(string) (string, error) }); ok {
+		if p, err := lp.LocalPath(key); err == nil && p != "" {
+			return p
+		}
+	}
+	return filepath.Join(env.HomeSubdirAttachments.PathUnder(m.store.Home), filepath.FromSlash(key))
+}
+
 // UploadMediaInput implements gateway.MediaPort for PUT /media/input/{id}/content with a 512 MiB cap.
+// Streams into a temp file with io.TeeReader SHA-256 hashing so large uploads never buffer 512 MiB in RAM.
 func (m *MediaService) UploadMediaInput(ctx context.Context, id string, contentType string, r io.Reader) (json.RawMessage, *protocol.ApiError) {
 	inp, err := m.store.SQL.Storage.FindMediaInputWrite(ctx, id)
 	if err != nil {
@@ -428,26 +442,56 @@ func (m *MediaService) UploadMediaInput(ctx context.Context, id string, contentT
 		return nil, protocol.NewApiError(protocol.BizCodeMediaNotFound, "media input not found")
 	}
 	_ = m.store.SQL.Storage.SetMediaInputPhase(ctx, id, protocol.MediaInputPhaseUploading)
-	limited := io.LimitReader(r, maxMediaUploadBytes+1)
-	data, err := io.ReadAll(limited)
+
+	tmp, err := os.CreateTemp("", "vv-media-upload-*.tmp")
 	if err != nil {
 		_ = m.store.SQL.Storage.SetMediaInputPhase(ctx, id, protocol.MediaInputPhaseFailed)
 		return nil, protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
 	}
-	if int64(len(data)) > maxMediaUploadBytes {
+	tmpPath := tmp.Name()
+	defer func() {
+		_ = tmp.Close()
+		_ = os.Remove(tmpPath)
+	}()
+
+	hasher := sha256.New()
+	n, copyErr := io.Copy(tmp, io.TeeReader(io.LimitReader(r, maxMediaUploadBytes+1), hasher))
+	if copyErr != nil {
 		_ = m.store.SQL.Storage.SetMediaInputPhase(ctx, id, protocol.MediaInputPhaseFailed)
-		return nil, protocol.NewApiError(protocol.BizCodeInvalidInput, "media upload exceeds 512 MiB limit")
+		return nil, protocol.NewApiError(protocol.BizCodeInternalError, copyErr.Error())
+	}
+	if n > maxMediaUploadBytes {
+		_ = m.store.SQL.Storage.SetMediaInputPhase(ctx, id, protocol.MediaInputPhaseFailed)
+		return nil, protocol.NewApiError(protocol.BizCodePayloadTooLarge, "media upload exceeds 512 MiB limit")
 	}
 	ct := inferContentType(inp.Name, contentType)
 	if inp.Mime != "" {
 		ct = inp.Mime
 	}
-	if _, err := m.store.Storage.Put(ctx, mediaInputStorageKey(id), data, ct); err != nil {
+	if _, seekErr := tmp.Seek(0, io.SeekStart); seekErr != nil {
 		_ = m.store.SQL.Storage.SetMediaInputPhase(ctx, id, protocol.MediaInputPhaseFailed)
-		return nil, protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
+		return nil, protocol.NewApiError(protocol.BizCodeInternalError, seekErr.Error())
+	}
+	if streamer, ok := m.store.Storage.(interface {
+		PutStream(context.Context, string, io.Reader, string) (storage.ObjectMeta, error)
+	}); ok {
+		if _, err := streamer.PutStream(ctx, mediaInputStorageKey(id), tmp, ct); err != nil {
+			_ = m.store.SQL.Storage.SetMediaInputPhase(ctx, id, protocol.MediaInputPhaseFailed)
+			return nil, protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
+		}
+	} else {
+		data, readErr := io.ReadAll(tmp)
+		if readErr != nil {
+			_ = m.store.SQL.Storage.SetMediaInputPhase(ctx, id, protocol.MediaInputPhaseFailed)
+			return nil, protocol.NewApiError(protocol.BizCodeInternalError, readErr.Error())
+		}
+		if _, err := m.store.Storage.Put(ctx, mediaInputStorageKey(id), data, ct); err != nil {
+			_ = m.store.SQL.Storage.SetMediaInputPhase(ctx, id, protocol.MediaInputPhaseFailed)
+			return nil, protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
+		}
 	}
 	now := m.store.NowMS()
-	_ = m.store.SQL.Storage.SetMediaInputHash(ctx, id, sha256HexBytes(data))
+	_ = m.store.SQL.Storage.SetMediaInputHash(ctx, id, hex.EncodeToString(hasher.Sum(nil)))
 	_ = m.store.SQL.Storage.MarkMediaInputReady(ctx, id, now+mediaInputTTLMS)
 	updated, err := m.store.SQL.Storage.FindMediaInputWrite(ctx, id)
 	if err != nil || updated == nil {

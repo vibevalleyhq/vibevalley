@@ -13,6 +13,10 @@ func main() {
 }
 
 func runCLI(args []string) int {
+	if len(args) > 0 && args[0] == "pkg" {
+		return runPkgCLI(args[1:])
+	}
+
 	cmd := "guard"
 	if len(args) > 0 && !strings.HasPrefix(args[0], "-") {
 		cmd = args[0]
@@ -131,7 +135,7 @@ func runCLI(args []string) int {
 		return 0
 
 	default:
-		fmt.Fprintf(os.Stderr, "unknown ward subcommand %q (expected guard, check, doctor, modernize, or docs)\n", cmd)
+		fmt.Fprintf(os.Stderr, "unknown ward subcommand %q (expected guard, check, doctor, modernize, docs, or pkg)\n", cmd)
 		return 2
 	}
 }

@@ -3,7 +3,7 @@
 set shell := ["bash", "-euo", "pipefail", "-c"]
 
 export CGO_ENABLED := "0"
-mygo_cli := "go run github.com/egoist/mygo/cmd/mygo@v1.0.0-beta.6"
+mygo_cli := 'go run "github.com/egoist/mygo/cmd/mygo@$(go list -m -f {{.Version}} github.com/egoist/mygo)"'
 
 default:
     @just --list --unsorted
@@ -82,22 +82,18 @@ package-mac channel="release" version="" update_feed="":
       release)
         BUNDLE_NAME="VibeValley"
         BUNDLE_ID="dev.vibevalley.app"
-        DEFAULT_VERSION="0.9.0"
         ;;
       beta)
         BUNDLE_NAME="VibeValley-Beta"
         BUNDLE_ID="dev.vibevalley.app.beta"
-        DEFAULT_VERSION="0.9.0-beta.1"
         ;;
       alpha)
         BUNDLE_NAME="VibeValley-Alpha"
         BUNDLE_ID="dev.vibevalley.app.alpha"
-        DEFAULT_VERSION="0.0.1-alpha.1"
         ;;
       dev)
         BUNDLE_NAME="VibeValley-Dev"
         BUNDLE_ID="dev.vibevalley.app.dev"
-        DEFAULT_VERSION="0.0.0"
         ;;
       *)
         echo "Unsupported channel: ${CHANNEL} (expected release, beta, alpha, or dev)" >&2
@@ -107,7 +103,7 @@ package-mac channel="release" version="" update_feed="":
 
     VERSION="{{ version }}"
     if [ -z "${VERSION}" ]; then
-      VERSION="${DEFAULT_VERSION}"
+      VERSION="$(go run ./cmd/ward pkg default-version -mygo-json mygo.json -channel "${CHANNEL}")"
     fi
     SHORT_VERSION="${VERSION%%-*}"
     UPDATE_FEED="{{ update_feed }}"
@@ -118,10 +114,9 @@ package-mac channel="release" version="" update_feed="":
     rm -rf "${APP_DIR}"
     mkdir -p "${MACOS_DIR}" "${RES_DIR}"
 
-    echo "==> Building Go binaries (CGO_ENABLED=0) for ${BUNDLE_NAME} ${VERSION}..."
+    echo "==> Building Go desktop binary (CGO_ENABLED=0, embeds server + CLI) for ${BUNDLE_NAME} ${VERSION}..."
     CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o "${MACOS_DIR}/vibevalley" ./cmd/vibevalley
-    CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o "${MACOS_DIR}/vibevalley-cli" ./cmd/vibevalley-cli
-    CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o "${MACOS_DIR}/vibevalley-server" ./cmd/vibevalley-server
+    ln -sf vibevalley "${MACOS_DIR}/vibevalley-cli"
 
     echo "==> Building macOS Swift Island helper (release)..."
     swift build -c release --package-path apps/island
@@ -133,13 +128,9 @@ package-mac channel="release" version="" update_feed="":
     if [ "${ARCH}" = "x86_64" ]; then ARCH="amd64"; fi
     TARGET="darwin-${ARCH}"
     MANIFEST="${MYGO_DIR}/plugins/terminal/mygo-plugin.json"
-    read -r LIB_NAME LIB_SHA LIB_URL < <(python3 -c '
-    import json, sys
-    m = json.load(open(sys.argv[1]))
-    f = m["libraries"][0]["files"][sys.argv[2]]
-    print(f["name"], f["sha256"], f["url"])
-    ' "${MANIFEST}" "${TARGET}")
-    CACHE_FILE="${HOME}/Library/Caches/mygo/natives/${LIB_SHA}/${LIB_NAME}"
+    read -r LIB_NAME LIB_SHA LIB_URL < <(go run ./cmd/ward pkg terminal-lib -manifest "${MANIFEST}" -target "${TARGET}")
+    NATIVE_CACHE_DIR="${VIBEVALLEY_NATIVE_CACHE_DIR:-${HOME}/Library/Caches/mygo/natives}"
+    CACHE_FILE="${NATIVE_CACHE_DIR}/${LIB_SHA}/${LIB_NAME}"
     if [ ! -f "${CACHE_FILE}" ]; then
       mkdir -p "$(dirname "${CACHE_FILE}")"
       curl -fsSL "${LIB_URL}" -o "${CACHE_FILE}.tmp"
@@ -187,12 +178,19 @@ package-mac channel="release" version="" update_feed="":
     </plist>
     PLIST
 
-    echo "==> Ad-hoc signing ${APP_DIR}..."
-    codesign --force --sign - "${RES_DIR}/${LIB_NAME}"
-    for bin in vibevalley vibevalley-cli vibevalley-server VibeValleyIsland; do
-      codesign --force --sign - "${MACOS_DIR}/${bin}"
+    SIGN_ID="${CODESIGN_IDENTITY:--}"
+    SIGN_ARGS=(--force --sign "${SIGN_ID}")
+    if [ "${SIGN_ID}" != "-" ]; then
+      SIGN_ARGS+=(--options runtime --timestamp)
+      echo "==> Signing ${APP_DIR} with Developer ID (${SIGN_ID})..."
+    else
+      echo "==> Ad-hoc signing ${APP_DIR}..."
+    fi
+    codesign "${SIGN_ARGS[@]}" "${RES_DIR}/${LIB_NAME}"
+    for bin in vibevalley VibeValleyIsland; do
+      codesign "${SIGN_ARGS[@]}" "${MACOS_DIR}/${bin}"
     done
-    codesign --force --deep --sign - "${APP_DIR}"
+    codesign "${SIGN_ARGS[@]}" --deep "${APP_DIR}"
     codesign --verify --deep --strict "${APP_DIR}"
     echo "==> Packaged ${APP_DIR} (${VERSION}) successfully."
 
@@ -230,24 +228,7 @@ alpha version="":
     FEED_URL="file://${OUT_DIR}/release.json"
     VERSION="{{ version }}"
     if [ -z "${VERSION}" ]; then
-      VERSION="$(python3 -c '
-    import json, os, re, sys
-    path = sys.argv[1]
-    default = "0.0.1-alpha.1"
-    if not os.path.exists(path):
-        print(default)
-        sys.exit(0)
-    try:
-        v = json.load(open(path)).get("version", "")
-    except Exception:
-        print(default)
-        sys.exit(0)
-    m = re.match(r"^(.+-alpha\.)(\d+)$", v)
-    if m:
-        print(f"{m.group(1)}{int(m.group(2)) + 1}")
-    else:
-        print(default)
-    ' "${OUT_DIR}/release.json")"
+      VERSION="$(go run ./cmd/ward pkg next-alpha -feed "${OUT_DIR}/release.json")"
     fi
 
     just package-mac alpha "${VERSION}" "${FEED_URL}"
@@ -260,36 +241,11 @@ alpha version="":
     echo "==> Archiving dist/VibeValley-Alpha.app -> ${ZIP_PATH}..."
     ditto -c -k --sequesterRsrc --keepParent "dist/VibeValley-Alpha.app" "${ZIP_PATH}"
 
-    python3 -c '
-    import hashlib, json, os, subprocess, sys
-    out_dir, version, arch, zip_name = sys.argv[1:5]
-    zip_path = os.path.join(out_dir, zip_name)
-    h = hashlib.sha512()
-    with open(zip_path, "rb") as f:
-        for chunk in iter(lambda: f.read(1024 * 1024), b""):
-            h.update(chunk)
-    size = os.path.getsize(zip_path)
-    notes = subprocess.check_output(["git", "log", "-20", "--format=%s"], text=True).splitlines()
-    manifest = {
-        "version": version,
-        "notes": notes,
-        "page": "",
-        "builds": [
-            {
-                "arch": arch,
-                "file": zip_name,
-                "size": size,
-                "sha512": h.hexdigest(),
-            }
-        ],
-    }
-    tmp_path = os.path.join(out_dir, "release.json.tmp")
-    final_path = os.path.join(out_dir, "release.json")
-    with open(tmp_path, "w", encoding="utf-8") as f:
-        json.dump(manifest, f, indent=2, ensure_ascii=False)
-        f.write("\n")
-    os.replace(tmp_path, final_path)
-    ' "${OUT_DIR}" "${VERSION}" "${ARCH}" "${ZIP_NAME}"
+    go run ./cmd/ward pkg release-manifest \
+      -out "${OUT_DIR}" \
+      -version "${VERSION}" \
+      -arch "${ARCH}" \
+      -zip "${ZIP_NAME}"
 
     echo "==> Built ${VERSION}:"
     echo "    App:  dist/VibeValley-Alpha.app"

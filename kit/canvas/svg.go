@@ -1,15 +1,11 @@
 package canvas
 
 import (
-	"bytes"
 	"fmt"
-	"image"
-	"image/png"
 	"math"
 	"strings"
 
-	"github.com/srwiley/oksvg"
-	"github.com/srwiley/rasterx"
+	"vibevalley.dev/vibevalley/kit/gfx"
 )
 
 // RenderSVGDefault renders canvas using default light options.
@@ -113,17 +109,13 @@ func renderSVGInternal(canvas *Canvas, options *SvgRenderOptions, expandPatterns
 	return svg.String()
 }
 
-// RenderPNG rasterizes the SVG output of canvas into PNG bytes using oksvg + rasterx.
+// RenderPNG rasterizes the SVG output of canvas into PNG bytes via kit/gfx.
 func RenderPNG(canvas *Canvas, options *SvgRenderOptions) ([]byte, error) {
 	opts := DefaultRenderOptions()
 	if options != nil {
 		opts = *options
 	}
 	svgText := renderSVGInternal(canvas, &opts, true)
-	icon, err := oksvg.ReadIconStream(strings.NewReader(svgText), oksvg.IgnoreErrorMode)
-	if err != nil {
-		return nil, fmt.Errorf("canvas png parse svg: %w", err)
-	}
 	viewBox := ComputeViewBox(canvas, &opts)
 	w := int(math.Ceil(viewBox.Width))
 	h := int(math.Ceil(viewBox.Height))
@@ -137,17 +129,11 @@ func RenderPNG(canvas *Canvas, options *SvgRenderOptions) ([]byte, error) {
 	if h < 1 {
 		h = 1
 	}
-	icon.SetTarget(0, 0, float64(w), float64(h))
-	img := image.NewRGBA(image.Rect(0, 0, w, h))
-	scanner := rasterx.NewScannerGV(w, h, img, img.Bounds())
-	dasher := rasterx.NewDasher(w, h, scanner)
-	icon.Draw(dasher, 1.0)
-
-	var out bytes.Buffer
-	if err := png.Encode(&out, img); err != nil {
-		return nil, fmt.Errorf("canvas png encode: %w", err)
+	out, err := gfx.RenderSVGToPNG(svgText, w, h)
+	if err != nil {
+		return nil, fmt.Errorf("canvas png: %w", err)
 	}
-	return out.Bytes(), nil
+	return out, nil
 }
 
 func renderNodeSVG(node *Node, index int, palette *ThemePalette, opts *SvgRenderOptions, expandPatterns bool, defs, out *strings.Builder) {

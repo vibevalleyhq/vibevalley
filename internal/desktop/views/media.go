@@ -60,16 +60,13 @@ func (st *mediaViewState) bump(s *shell.Shell) {
 	}
 }
 
-var (
-	mediaStateMu sync.Mutex
-	mediaStates  = make(map[*Workbench]*mediaViewState)
-)
+var mediaStateMu sync.Mutex
 
 func mediaStateFor(w *Workbench) *mediaViewState {
 	mediaStateMu.Lock()
 	defer mediaStateMu.Unlock()
-	if st, ok := mediaStates[w]; ok {
-		return st
+	if w != nil && w.mediaState != nil {
+		return w.mediaState
 	}
 	st := &mediaViewState{
 		rev:         myui.NewSignal(uint64(0)),
@@ -80,7 +77,9 @@ func mediaStateFor(w *Workbench) *mediaViewState {
 		VoiceInput:  myui.NewSignal("alloy"),
 		PathInput:   myui.NewSignal(""),
 	}
-	mediaStates[w] = st
+	if w != nil {
+		w.mediaState = st
+	}
 	return st
 }
 

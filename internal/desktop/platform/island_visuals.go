@@ -14,6 +14,7 @@ import (
 	myui "github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/shader"
 	"vibevalley.dev/vibevalley/internal/protocol"
+	"vibevalley.dev/vibevalley/kit/cache"
 	"vibevalley.dev/vibevalley/kit/ui/components"
 )
 
@@ -328,27 +329,51 @@ func DrawAlertRippleDot(p *myui.Painter, bounds myui.Rect, color style.Color, do
 	p.FillPath(dot, color)
 }
 
-var islandAvatarCache sync.Map // map[string]*myui.Bitmap
+const islandAvatarCacheCap = 64
+
+var (
+	islandAvatarCacheMu sync.Mutex
+	islandAvatarCache   = cache.NewLRU[string, *myui.Bitmap](islandAvatarCacheCap)
+)
+
+func canonicalIslandAvatarStem(rawPath string) string {
+	clean := filepath.Clean(strings.TrimSpace(rawPath))
+	if clean == "" || clean == "." {
+		return ""
+	}
+	ext := filepath.Ext(clean)
+	return strings.TrimSuffix(clean, ext)
+}
 
 func loadCachedIslandAvatar(path string) *myui.Bitmap {
-	if strings.TrimSpace(path) == "" {
+	stem := canonicalIslandAvatarStem(path)
+	if stem == "" {
 		return nil
 	}
-	if hit, ok := islandAvatarCache.Load(path); ok {
-		bmp, _ := hit.(*myui.Bitmap)
-		return bmp
+	islandAvatarCacheMu.Lock()
+	if hit, ok := islandAvatarCache.Get(stem); ok {
+		islandAvatarCacheMu.Unlock()
+		return hit
 	}
+	islandAvatarCacheMu.Unlock()
+
 	raw, err := os.ReadFile(path)
 	if err != nil {
-		islandAvatarCache.Store(path, (*myui.Bitmap)(nil))
+		islandAvatarCacheMu.Lock()
+		islandAvatarCache.Insert(stem, nil)
+		islandAvatarCacheMu.Unlock()
 		return nil
 	}
 	bmp, err := myui.DecodeBitmapScaled(raw, 64)
 	if err != nil {
-		islandAvatarCache.Store(path, (*myui.Bitmap)(nil))
+		islandAvatarCacheMu.Lock()
+		islandAvatarCache.Insert(stem, nil)
+		islandAvatarCacheMu.Unlock()
 		return nil
 	}
-	islandAvatarCache.Store(path, bmp)
+	islandAvatarCacheMu.Lock()
+	islandAvatarCache.Insert(stem, bmp)
+	islandAvatarCacheMu.Unlock()
 	return bmp
 }
 

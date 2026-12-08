@@ -48,26 +48,25 @@ type runtimesViewState struct {
 	refreshCount     int
 }
 
-var (
-	runtimesStateMu sync.Mutex
-	runtimesStates  = map[*Workbench]*runtimesViewState{}
-)
+var runtimesStateMu sync.Mutex
 
 func getRuntimesState(w *Workbench) *runtimesViewState {
 	runtimesStateMu.Lock()
 	defer runtimesStateMu.Unlock()
-	st, ok := runtimesStates[w]
-	if !ok {
-		st = &runtimesViewState{
-			sidebarOpen:     true,
-			binPathInput:    myui.NewSignal(""),
-			maxWorkingInput: myui.NewSignal(""),
-			envKeyInput:     myui.NewSignal(""),
-			envValInput:     myui.NewSignal(""),
-			mcpNameInput:    myui.NewSignal(""),
-			mcpCmdInput:     myui.NewSignal(""),
-		}
-		runtimesStates[w] = st
+	if w != nil && w.runtimesState != nil {
+		return w.runtimesState
+	}
+	st := &runtimesViewState{
+		sidebarOpen:     true,
+		binPathInput:    myui.NewSignal(""),
+		maxWorkingInput: myui.NewSignal(""),
+		envKeyInput:     myui.NewSignal(""),
+		envValInput:     myui.NewSignal(""),
+		mcpNameInput:    myui.NewSignal(""),
+		mcpCmdInput:     myui.NewSignal(""),
+	}
+	if w != nil {
+		w.runtimesState = st
 	}
 	return st
 }
