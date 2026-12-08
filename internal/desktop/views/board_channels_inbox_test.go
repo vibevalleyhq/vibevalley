@@ -193,6 +193,33 @@ func TestBoardKanbanDragFSMScheduleAndDetail(t *testing.T) {
 	tester := myui.NewTester(sh.View, 1280, 800)
 	tester.Frame()
 
+	// Verify all 6 status columns are visible by default with identical fixed lane width.
+	allCols := []string{
+		"board-col-backlog",
+		"board-col-todo",
+		"board-col-in_progress",
+		"board-col-in_review",
+		"board-col-done",
+		"board-col-canceled",
+	}
+	var expectedColW float32
+	for _, lbl := range allCols {
+		el, ok := tester.Find(lbl)
+		if !ok {
+			t.Fatalf("expected default Kanban column %q to be visible", lbl)
+		}
+		if expectedColW == 0 {
+			expectedColW = el.W
+		} else if el.W != expectedColW {
+			t.Fatalf("column %q width = %v, want fixed %v", lbl, el.W, expectedColW)
+		}
+	}
+	cardBeforeDrag, ok := tester.Find("#101 Implement native Kanban")
+	if !ok {
+		t.Fatalf("expected issue card #101 to be present")
+	}
+	cardWBefore := cardBeforeDrag.W
+
 	// Select issue card -> opens centered detail modal without squeezing board.
 	if err := tester.Click("#101 Implement native Kanban"); err != nil {
 		t.Fatalf("click issue card: %v", err)
@@ -230,6 +257,15 @@ func TestBoardKanbanDragFSMScheduleAndDetail(t *testing.T) {
 	tester.Frame()
 	if wb.Drag.Phase != DragDropTarget || wb.Drag.HoverStatus != protocol.IssueStatusInReview {
 		t.Fatalf("expected DragDropTarget on in_review, got %+v", wb.Drag)
+	}
+	if _, ok := tester.Find("drop-placeholder-in_review"); !ok {
+		t.Fatalf("expected legacy Ghost card drop-placeholder-in_review while hovering in_review")
+	}
+	if todoCol, ok := tester.Find("board-col-todo"); !ok || todoCol.W != expectedColW {
+		t.Fatalf("lane width changed during drag: got %v, want fixed %v", todoCol.W, expectedColW)
+	}
+	if cardDuringDrag, ok := tester.Find("#101 Implement native Kanban"); ok && cardDuringDrag.W != cardWBefore {
+		t.Fatalf("card width changed during drag: got %v, want fixed %v", cardDuringDrag.W, cardWBefore)
 	}
 	wb.DropIssueDrag(sh, protocol.IssueStatusInReview)
 	tester.Frame()
@@ -524,7 +560,7 @@ func TestBoardAllModesAndChannelsRichTimelineVisualParity(t *testing.T) {
 		sh.Navigate(string(shell.RouteBoard))
 		wb.mu.Lock()
 		wb.BoardFilterOpen = false
-		wb.BoardShowClosed = false
+		wb.BoardHideClosed = false
 		wb.mu.Unlock()
 		sh.Bump()
 		tester.Frame()

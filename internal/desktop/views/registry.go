@@ -128,7 +128,7 @@ type Workbench struct {
 	BoardScope      string // "all" | "active" | "backlog" | "closed"
 	BoardRepoFilter string
 	BoardFilterOpen bool
-	BoardShowClosed bool
+	BoardHideClosed bool
 	SelectedIssueID protocol.IssueId
 	Drag            BoardDragState
 

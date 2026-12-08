@@ -5,6 +5,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
+	"math"
 	"slices"
 	"strings"
 	"sync"
@@ -572,7 +573,7 @@ func (w *Workbench) renderBoardView(s *shell.Shell) {
 	scope := w.BoardScope
 	repoFilter := w.BoardRepoFilter
 	filterOpen := w.BoardFilterOpen
-	showClosed := w.BoardShowClosed
+	hideClosed := w.BoardHideClosed
 	selectedID := w.SelectedIssueID
 	drag := w.Drag
 	w.mu.RUnlock()
@@ -677,7 +678,7 @@ func (w *Workbench) renderBoardView(s *shell.Shell) {
 				}, p)
 
 				dispBg := p.Page
-				if showClosed {
+				if hideClosed {
 					dispBg = p.Selected
 				}
 				myui.ButtonBase().
@@ -699,7 +700,7 @@ func (w *Workbench) renderBoardView(s *shell.Shell) {
 					).
 					OnClick(func() {
 						w.mu.Lock()
-						w.BoardShowClosed = !w.BoardShowClosed
+						w.BoardHideClosed = !w.BoardHideClosed
 						w.mu.Unlock()
 						s.Bump()
 					}).
@@ -754,7 +755,7 @@ func (w *Workbench) renderBoardView(s *shell.Shell) {
 					case "calendar":
 						w.renderBoardCalendar(s, p, board, filtered, selectedID)
 					default:
-						w.renderBoardKanban(s, p, board, filtered, issueByID, selectedID, drag, showClosed)
+						w.renderBoardKanban(s, p, board, filtered, issueByID, selectedID, drag, hideClosed)
 					}
 				})
 
@@ -888,6 +889,94 @@ func (w *Workbench) renderBoardDragBanner(s *shell.Shell, p components.Palette, 
 		})
 }
 
+const (
+	boardPadX    float32 = 12
+	boardLaneGap float32 = 10
+	boardLaneMin float32 = 288
+	boardLaneMax float32 = 340
+)
+
+// boardLaneWidth mirrors legacy dragFsm.ts:boardLaneWidth so all 6 lanes keep a fixed,
+// consistent width without shrinking or jumping during drag, hover, or display toggles.
+func boardLaneWidth(availableWidth float32, laneCount int) float32 {
+	if availableWidth <= 0 {
+		return boardLaneMin
+	}
+	if laneCount <= 1 {
+		w := float32(math.Floor(float64(availableWidth)))
+		return min(boardLaneMax, max(boardLaneMin, w))
+	}
+	gaps := float32(laneCount-1) * boardLaneGap
+	if availableWidth >= float32(laneCount)*boardLaneMin+gaps {
+		w := float32(math.Floor(float64((availableWidth - gaps) / float32(laneCount))))
+		return min(boardLaneMax, w)
+	}
+	for cols := laneCount - 1; cols >= 2; cols-- {
+		cand := float32(math.Floor(float64((availableWidth - float32(cols-1)*boardLaneGap) / float32(cols))))
+		if cand >= boardLaneMin {
+			return min(boardLaneMax, cand)
+		}
+	}
+	return boardLaneMin
+}
+
+func renderBoardDropGhost(s *shell.Shell, p components.Palette, col boardStatusColumn, dragged protocol.Issue) {
+	myui.Column().
+		Label("drop-placeholder-" + string(col.Status)).
+		Style(
+			style.Width(style.Percent(100)),
+			style.MinHeight(76),
+			style.Radius(components.DefaultRadii.LG),
+			style.Background(p.Leaf.Alpha(0.08)),
+			style.Padding(10, 12, 10, 12),
+			style.Justify(style.SpaceBetween),
+			style.Gap(6),
+			style.Overflow(style.Clip),
+		).
+		Draw(func(pt *myui.Painter, r myui.Rect) {
+			inner := myui.Rect{X: r.X + 0.75, Y: r.Y + 0.75, W: max(0, r.W-1.5), H: max(0, r.H-1.5)}
+			pt.StrokeDashed(inner, p.Leaf, 5, 1.2)
+		}).
+		Children(func() {
+			myui.Row().Style(
+				style.Width(style.Percent(100)),
+				style.Align(style.Center),
+				style.Justify(style.SpaceBetween),
+				style.Gap(8),
+				style.Opacity(0.75),
+			).Children(func() {
+				myui.Row().Style(style.Grow(1), style.MinWidth(0), style.Align(style.Center), style.Gap(6)).Children(func() {
+					statusMark(col.Status, 12, p)
+					if dragged.Number > 0 {
+						myui.Text(fmt.Sprintf("#%d", dragged.Number)).Style(
+							style.Font(components.DefaultTypography.Sans),
+							style.FontSize(11),
+							style.FontWeight(500),
+							style.TextColor(p.Muted),
+							style.NoWrap(true),
+						)
+					}
+				})
+				myui.Text(boardColumnTitle(s, col)).Style(
+					style.Font(components.DefaultTypography.Sans),
+					style.FontSize(11),
+					style.FontWeight(500),
+					style.TextColor(p.Leaf),
+					style.NoWrap(true),
+				)
+			})
+			myui.Text(dragged.Title).Style(
+				style.Width(style.Percent(100)),
+				style.Font(components.DefaultTypography.Sans),
+				style.FontSize(13),
+				style.FontWeight(500),
+				style.LineHeight(1.46),
+				style.TextColor(p.Ink.Alpha(0.55)),
+				style.MaxLines(2),
+			)
+		})
+}
+
 func (w *Workbench) renderBoardKanban(
 	s *shell.Shell,
 	p components.Palette,
@@ -896,7 +985,7 @@ func (w *Workbench) renderBoardKanban(
 	issueByID map[protocol.IssueId]protocol.Issue,
 	selectedID protocol.IssueId,
 	drag BoardDragState,
-	showClosed bool,
+	hideClosed bool,
 ) {
 	grouped := make(map[protocol.IssueStatus][]protocol.Issue, len(boardColumns))
 	for _, iss := range issues {
@@ -912,12 +1001,32 @@ func (w *Workbench) renderBoardKanban(
 	hoverBeforeID := ex.hoverBeforeID
 	boardExtraMu.Unlock()
 
-	// Match live VDP issues-board-light.png: show the 4 active working columns at full width
-	// by default, expanding to all 6 lanes when Display->Closed is enabled or dragging.
-	visibleCols := boardColumns[:4]
-	if showClosed || drag.Phase != DragIdle || pointerDragActive {
-		visibleCols = boardColumns
+	var draggedIss protocol.Issue
+	hasDragged := false
+	if pointerDragActive && pointerDragID != "" {
+		draggedIss, hasDragged = issueByID[pointerDragID]
+	} else if drag.Phase != DragIdle && drag.IssueID != "" {
+		draggedIss, hasDragged = issueByID[drag.IssueID]
 	}
+
+	// Default shows all 6 statuses (backlog, todo, in_progress, in_review, done, canceled).
+	// Never dynamically add/remove lanes during drag so card/lane widths stay rock-solid.
+	visibleCols := boardColumns
+	if hideClosed {
+		visibleCols = boardColumns[:4]
+	}
+
+	availW := float32(960)
+	if c := myui.Current(); c != nil {
+		if sz := c.Size().Get(); sz.Width > 0 {
+			railW := float32(76)
+			if sz.Width < 640 {
+				railW = 68
+			}
+			availW = max(240, sz.Width-railW-boardPadX*2)
+		}
+	}
+	laneWidth := boardLaneWidth(availW, len(boardColumns))
 
 	// Primary empty lane gets the full Papertrails lined EmptyCard illustration (Todo first).
 	var primaryEmpty protocol.IssueStatus
@@ -934,32 +1043,49 @@ func (w *Workbench) renderBoardKanban(
 
 	myui.Box().
 		Label("board-kanban").
-		Style(style.Grow(1), style.Height(style.Percent(100)), style.MinWidth(0), style.Padding(16, 12, 16, 12)).
+		Style(
+			style.Grow(1),
+			style.Height(style.Percent(100)),
+			style.MinWidth(0),
+			style.Overflow(style.ScrollX),
+			style.Padding(16, boardPadX, 16, boardPadX),
+		).
 		Children(func() {
 			myui.Row().
-				Style(style.Grow(1), style.Height(style.Percent(100)), style.Gap(10), style.Align(style.Stretch)).
+				Style(
+					style.Height(style.Percent(100)),
+					style.Gap(boardLaneGap),
+					style.Align(style.Stretch),
+				).
 				Children(func() {
 					for _, col := range visibleCols {
 						colStatus := col.Status
 						colIssues := grouped[colStatus]
 						isDropHover := (drag.Phase == DragDropTarget && drag.HoverStatus == colStatus) ||
 							(pointerDragActive && hoverLane == colStatus)
+						colBg := p.Side
+						colBorder := style.Transparent
+						if isDropHover {
+							colBg = p.Leaf.Alpha(0.14)
+							colBorder = p.Leaf
+						}
 						colAttrs := []style.Attr{
-							style.Grow(1),
-							style.MinWidth(180),
+							style.Width(laneWidth),
+							style.MinWidth(laneWidth),
+							style.MaxWidth(laneWidth),
+							style.NoShrink(true),
 							style.Height(style.Percent(100)),
 							style.Radius(components.DefaultRadii.XL),
-							style.Background(p.Side),
+							style.Background(colBg),
+							style.BorderWidth(1),
+							style.BorderColor(colBorder),
 							style.Padding(10),
 							style.Gap(6),
 						}
-						if isDropHover {
-							colAttrs = append(colAttrs,
-								style.Background(p.Selected),
-								style.BorderWidth(1.5),
-								style.BorderColor(p.Accent),
-							)
-						}
+
+						showLaneEndGhost := hasDragged &&
+							((pointerDragActive && hoverLane == colStatus && hoverBeforeID == "") ||
+								(drag.Phase == DragDropTarget && drag.HoverStatus == colStatus))
 
 						myui.Column().
 							Label("board-col-" + string(colStatus)).
@@ -1006,7 +1132,7 @@ func (w *Workbench) renderBoardKanban(
 
 								components.ScrollContainer(p, func() {
 									myui.Column().Style(style.Gap(8), style.Width(style.Percent(100))).Children(func() {
-										if len(colIssues) == 0 {
+										if len(colIssues) == 0 && !showLaneEndGhost {
 											if colStatus == primaryEmpty {
 												components.EmptyCard(
 													s.L(col.TitleZh+"还是空的", col.TitleEn+" is empty"),
@@ -1022,23 +1148,25 @@ func (w *Workbench) renderBoardKanban(
 												})
 											}
 										}
+										renderedBeforeGhost := false
 										for i := range colIssues {
 											iss := colIssues[i]
-											if pointerDragActive && hoverBeforeID == iss.Id && pointerDragID != iss.Id {
-												myui.Box().
-													Label("board-drop-indicator").
-													Style(
-														style.Width(style.Percent(100)),
-														style.Height(2),
-														style.Radius(999),
-														style.Background(p.Accent),
-													)
+											if hasDragged && pointerDragActive && hoverLane == colStatus && hoverBeforeID == iss.Id && pointerDragID != iss.Id {
+												renderBoardDropGhost(s, p, col, draggedIss)
+												renderedBeforeGhost = true
+											}
+											// Collapse source card while pointer-dragging; mygo's dragger.keep keeps its floating copy under the pointer.
+											if pointerDragActive && pointerDragID == iss.Id {
+												continue
 											}
 											w.renderBoardIssueCard(
 												s, p, board, iss, issueByID,
 												iss.Id == selectedID,
-												(drag.Phase != DragIdle && drag.IssueID == iss.Id) || (pointerDragActive && pointerDragID == iss.Id),
+												drag.Phase != DragIdle && drag.IssueID == iss.Id,
 											)
+										}
+										if showLaneEndGhost && !renderedBeforeGhost {
+											renderBoardDropGhost(s, p, col, draggedIss)
 										}
 									})
 								})
@@ -1071,6 +1199,8 @@ func (w *Workbench) renderBoardIssueCard(
 		style.Direction(style.Vertical),
 		style.Align(style.Start),
 		style.Width(style.Percent(100)),
+		style.MinWidth(0),
+		style.Overflow(style.Clip),
 		style.Radius(components.DefaultRadii.LG),
 		style.Background(cardBg),
 		style.BorderWidth(1),
