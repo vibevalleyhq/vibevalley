@@ -169,7 +169,7 @@ func renderSidebarSessionsList(
 								style.FontSize(13),
 								style.FontWeight(weight),
 								style.TextColor(fg),
-								style.NoWrap(true),
+								style.SingleLine(true),
 								style.Overflow(style.Clip),
 							)
 							if diffBranch := resolveSessionDiffBranch(chatTab.Kind.CWD, repo.Branch, worktrees); diffBranch != "" {
@@ -179,7 +179,7 @@ func renderSidebarSessionsList(
 										style.Font(components.DefaultTypography.Mono),
 										style.FontSize(10),
 										style.TextColor(p.Faint),
-										style.NoWrap(true),
+										style.SingleLine(true),
 									)
 								})
 							}
@@ -329,7 +329,7 @@ func sessionMenuItem(p components.Palette, iconName, text, label string, onClick
 				style.FontSize(11.5),
 				style.FontWeight(400),
 				style.TextColor(p.Ink),
-				style.NoWrap(true),
+				style.SingleLine(true),
 			)
 		})
 }
@@ -407,7 +407,7 @@ func renderProjectsTopBar(
 					style.FontSize(13.5),
 					style.FontWeight(600),
 					style.TextColor(p.Ink),
-					style.NoWrap(true),
+					style.SingleLine(true),
 				)
 				if repoSub != "" {
 					myui.Text(repoSub).Style(
@@ -415,7 +415,7 @@ func renderProjectsTopBar(
 						style.FontSize(11.5),
 						style.FontWeight(400),
 						style.TextColor(p.Faint),
-						style.NoWrap(true),
+						style.SingleLine(true),
 					)
 				}
 			})
@@ -449,7 +449,7 @@ func renderProjectsTopBar(
 								style.FontSize(10),
 								style.FontWeight(500),
 								style.TextColor(p.Muted),
-								style.NoWrap(true),
+								style.SingleLine(true),
 							)
 						}
 					})
@@ -933,7 +933,7 @@ func renderProjectTerminalPane(
 							style.Font(components.DefaultTypography.Mono),
 							style.FontSize(11),
 							style.TextColor(p.Muted),
-							style.NoWrap(true),
+							style.SingleLine(true),
 							style.Overflow(style.Clip),
 						)
 					})
@@ -1023,7 +1023,7 @@ func renderProjectTerminalPane(
 											style.Font(components.DefaultTypography.Mono),
 											style.FontSize(11),
 											style.TextColor(p.Muted),
-											style.NoWrap(true),
+											style.SingleLine(true),
 										)
 									}
 								})
@@ -1221,12 +1221,12 @@ func renderRightHubPane(
 	myui.Column().
 		Label("projects-companion-pane").
 		Style(
-			style.Width(376),
-			style.NoShrink(true),
+			style.Width(style.Percent(100)),
+			style.Grow(1),
+			style.MinWidth(0),
+			style.MinHeight(0),
 			style.Height(style.Percent(100)),
 			style.Background(p.Page),
-			style.BorderWidth(0, 0, 0, 1),
-			style.BorderColor(p.Line),
 			style.Overflow(style.Clip),
 		).
 		Children(func() {
@@ -1255,7 +1255,7 @@ func renderRightHubPane(
 				renderRightHubTabBar(p, s, st, repo, activeTab, changedCount, termCount)
 			})
 
-			myui.DynamicOn(func() bool {
+			myui.DynamicOn(func() rightHubTab {
 				if s != nil && s.Rev != nil {
 					_ = s.Rev.Get()
 				}
@@ -1263,15 +1263,18 @@ func renderRightHubPane(
 					_ = st.rev.Get()
 				}
 				st.mu.Lock()
-				isTerm := st.ActiveRightTab == rightTabTerminal
+				tab := st.ActiveRightTab
 				st.mu.Unlock()
-				return isTerm
-			}, func(isTerm bool) {
-				if isTerm {
+				if tab == "" {
+					tab = rightTabFiles
+				}
+				return tab
+			}, func(tab rightHubTab) {
+				if tab == rightTabTerminal {
 					renderRightTerminalTab(p, s, st)
 					return
 				}
-				myui.Dynamic(func() {
+				persistentScroll(p, s, "projects:right:"+string(tab), func() {
 					if s != nil && s.Rev != nil {
 						_ = s.Rev.Get()
 					}
@@ -1280,10 +1283,6 @@ func renderRightHubPane(
 					}
 					st.mu.Lock()
 					repo := st.activeRepoLocked()
-					activeTab := st.ActiveRightTab
-					if activeTab == "" {
-						activeTab = rightTabFiles
-					}
 					diffMode := st.DiffMode
 					selectedDiffPath := st.SelectedDiffPath
 					selectedDiffStaged := st.SelectedDiffStaged
@@ -1296,7 +1295,7 @@ func renderRightHubPane(
 					if repo == nil {
 						return
 					}
-					switch activeTab {
+					switch tab {
 					case rightTabChanges:
 						renderCompanionGitDiff(p, s, st, repo, diffMode, selectedDiffPath, selectedDiffStaged, diffOldText, diffNewText, commitNotice, prNotice)
 					case rightTabBranches:
@@ -1405,7 +1404,7 @@ func renderRightHubTabBar(
 							style.FontSize(12.5),
 							style.FontWeight(weight),
 							style.TextColor(fg),
-							style.NoWrap(true),
+							style.SingleLine(true),
 						)
 						if cur.count > 0 {
 							myui.Textf("%d", cur.count).Style(
@@ -1413,7 +1412,7 @@ func renderRightHubTabBar(
 								style.FontSize(11),
 								style.FontWeight(500),
 								style.TextColor(p.Muted),
-								style.NoWrap(true),
+								style.SingleLine(true),
 							)
 						}
 					})

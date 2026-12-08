@@ -1026,7 +1026,7 @@ func (w *Workbench) renderBoardView(s *shell.Shell) {
 								style.FontSize(13),
 								style.FontWeight(400),
 								style.TextColor(p.Ink),
-								style.NoWrap(true),
+								style.SingleLine(true),
 							)
 							if activeFilterCount > 0 {
 								countPill(activeFilterCount, p)
@@ -1091,7 +1091,7 @@ func (w *Workbench) renderBoardView(s *shell.Shell) {
 								style.FontSize(13),
 								style.FontWeight(400),
 								style.TextColor(p.Ink),
-								style.NoWrap(true),
+								style.SingleLine(true),
 							)
 						})
 
@@ -1142,61 +1142,7 @@ func (w *Workbench) renderBoardView(s *shell.Shell) {
 				w.renderBoardCreateBar(s, p, repoFilter)
 			})
 
-			myui.Dynamic(func() {
-				trackSeqSig(s.BoardSeq)
-		trackShellRev(s)
-				_ = ex.chromeRev.Get()
-				board := s.Bridge.Board()
-				if board == nil {
-					board = &protocol.BoardSlice{}
-				}
-				w.mu.RLock()
-				mode := w.BoardMode
-				scope := w.BoardScope
-				repoFilter := w.BoardRepoFilter
-				hideClosed := w.BoardHideClosed
-				selectedID := w.SelectedIssueID
-				drag := w.Drag
-				w.mu.RUnlock()
-				if mode == "" {
-					mode = "kanban"
-				}
-				if scope == "" {
-					scope = "all"
-				}
-				query := strings.TrimSpace(strings.ToLower(w.BoardFilter.Get()))
-				filtered := filterBoardIssuesScoped(board.Issues, query, scope, repoFilter)
-				issueByID := make(map[protocol.IssueId]protocol.Issue, len(board.Issues))
-				for _, iss := range board.Issues {
-					issueByID[iss.Id] = iss
-				}
-
-				boardExtraMu.Lock()
-				triageItems := append([]protocol.BacklogTriageSuggestion(nil), ex.triageItems...)
-				boardExtraMu.Unlock()
-				if len(triageItems) > 0 {
-					w.renderBoardTriageBanner(s, p, triageItems)
-				}
-
-				if drag.Phase != DragIdle {
-					w.renderBoardDragBanner(s, p, drag)
-				}
-
-				myui.Row().
-					Style(style.Grow(1), style.Width(style.Percent(100)), style.MinHeight(0)).
-					Children(func() {
-						switch mode {
-						case "list":
-							w.renderBoardList(s, p, board, filtered, issueByID, selectedID)
-						case "schedule":
-							w.renderBoardSchedule(s, p, board, filtered, selectedID)
-						case "calendar":
-							w.renderBoardCalendar(s, p, board, filtered, selectedID)
-						default:
-							w.renderBoardKanban(s, p, board, filtered, issueByID, selectedID, drag, hideClosed)
-						}
-					})
-			})
+			w.renderBoardModesPersistent(s, p, ex)
 
 			// Centered Issue Detail Modal overlay (keyed on modalShellMemo so typing never unmounts inputs).
 			myui.Dynamic(func() {
@@ -1344,7 +1290,7 @@ func (w *Workbench) renderBoardFilterBar(s *shell.Shell, p components.Palette, b
 							style.FontSize(11),
 							style.FontWeight(500),
 							style.TextColor(fg),
-							style.NoWrap(true),
+							style.SingleLine(true),
 						)
 					})
 				}
@@ -1449,7 +1395,7 @@ func renderBoardDropGhost(s *shell.Shell, p components.Palette, col boardStatusC
 							style.FontSize(11),
 							style.FontWeight(500),
 							style.TextColor(p.Muted),
-							style.NoWrap(true),
+							style.SingleLine(true),
 						)
 					}
 				})
@@ -1458,7 +1404,7 @@ func renderBoardDropGhost(s *shell.Shell, p components.Palette, col boardStatusC
 					style.FontSize(11),
 					style.FontWeight(500),
 					style.TextColor(p.OkInk),
-					style.NoWrap(true),
+					style.SingleLine(true),
 				)
 			})
 			myui.Text(dragged.Title).Style(
@@ -1473,22 +1419,64 @@ func renderBoardDropGhost(s *shell.Shell, p components.Palette, col boardStatusC
 		})
 }
 
-func (w *Workbench) renderBoardKanban(
-	s *shell.Shell,
-	p components.Palette,
-	board *protocol.BoardSlice,
-	issues []protocol.Issue,
-	issueByID map[protocol.IssueId]protocol.Issue,
-	selectedID protocol.IssueId,
-	drag BoardDragState,
-	hideClosed bool,
-) {
-	grouped := make(map[protocol.IssueStatus][]protocol.Issue, len(boardColumns))
-	for _, iss := range issues {
-		col := normalizeBoardStatus(iss.Status)
-		grouped[col] = append(grouped[col], iss)
+func (w *Workbench) renderBoardKanbanLaneHeader(s *shell.Shell, p components.Palette, col boardStatusColumn, snap boardRenderSnap) {
+	colStatus := col.Status
+	count := 0
+	for _, iss := range snap.filtered {
+		if normalizeBoardStatus(iss.Status) == colStatus {
+			count++
+		}
 	}
+	myui.Row().Style(
+		style.Height(22),
+		style.PaddingX(4),
+		style.Align(style.Center),
+		style.Justify(style.SpaceBetween),
+		style.Gap(6),
+	).Children(func() {
+		myui.Row().Style(style.Align(style.Center), style.Gap(6), style.MinWidth(0)).Children(func() {
+			statusMark(colStatus, 14, p)
+			myui.Text(boardColumnTitle(s, col)).Style(
+				style.Font(components.DefaultTypography.Sans),
+				style.FontSize(12),
+				style.FontWeight(500),
+				style.TextColor(p.Ink),
+				style.SingleLine(true),
+			)
+			countPill(count, p)
+		})
+		if snap.drag.Phase != DragIdle && snap.drag.FromStatus != colStatus {
+			myui.Row().Style(style.Gap(4), style.NoShrink(true)).Children(func() {
+				components.ActionButton("Hover "+col.EnLabel, components.ButtonGhost, p).OnClick(func() {
+					w.HoverIssueDrag(s, colStatus)
+				})
+				components.ActionButton("Drop "+col.EnLabel, components.ButtonPrimary, p).OnClick(func() {
+					w.HoverIssueDrag(s, colStatus)
+					w.DropIssueDrag(s, colStatus)
+				})
+			})
+		}
+	})
+}
 
+func (w *Workbench) renderBoardKanbanLaneCards(s *shell.Shell, p components.Palette, col boardStatusColumn, visibleCols []boardStatusColumn, snap boardRenderSnap) {
+	colStatus := col.Status
+	grouped := make(map[protocol.IssueStatus][]protocol.Issue, len(boardColumns))
+	for _, iss := range snap.filtered {
+		st := normalizeBoardStatus(iss.Status)
+		grouped[st] = append(grouped[st], iss)
+	}
+	var primaryEmpty protocol.IssueStatus
+	if len(grouped[protocol.IssueStatusTodo]) == 0 {
+		primaryEmpty = protocol.IssueStatusTodo
+	} else {
+		for _, c := range visibleCols {
+			if len(grouped[c.Status]) == 0 {
+				primaryEmpty = c.Status
+				break
+			}
+		}
+	}
 	ex := getBoardExtra(w)
 	boardExtraMu.Lock()
 	pointerDragActive := ex.pointerDragActive
@@ -1496,184 +1484,59 @@ func (w *Workbench) renderBoardKanban(
 	hoverLane := ex.hoverLane
 	hoverBeforeID := ex.hoverBeforeID
 	boardExtraMu.Unlock()
-
 	var draggedIss protocol.Issue
 	hasDragged := false
 	if pointerDragActive && pointerDragID != "" {
-		draggedIss, hasDragged = issueByID[pointerDragID]
-	} else if drag.Phase != DragIdle && drag.IssueID != "" {
-		draggedIss, hasDragged = issueByID[drag.IssueID]
+		draggedIss, hasDragged = snap.issueByID[pointerDragID]
+	} else if snap.drag.Phase != DragIdle && snap.drag.IssueID != "" {
+		draggedIss, hasDragged = snap.issueByID[snap.drag.IssueID]
 	}
+	colIssues := grouped[colStatus]
+	showLaneEndGhost := hasDragged &&
+		((pointerDragActive && hoverLane == colStatus && hoverBeforeID == "") ||
+			(snap.drag.Phase == DragDropTarget && snap.drag.HoverStatus == colStatus))
 
-	// Default shows all 6 statuses (backlog, todo, in_progress, in_review, done, canceled).
-	// Never dynamically add/remove lanes during drag so card/lane widths stay rock-solid.
-	visibleCols := boardColumns
-	if hideClosed {
-		visibleCols = boardColumns[:4]
-	}
-
-	// Primary empty lane gets the full Papertrails lined EmptyCard illustration (Todo first).
-	var primaryEmpty protocol.IssueStatus
-	if len(grouped[protocol.IssueStatusTodo]) == 0 {
-		primaryEmpty = protocol.IssueStatusTodo
-	} else {
-		for _, col := range visibleCols {
-			if len(grouped[col.Status]) == 0 {
-				primaryEmpty = col.Status
-				break
+	myui.Column().Style(style.Gap(8), style.Width(style.Percent(100))).Children(func() {
+		if len(colIssues) == 0 && !showLaneEndGhost {
+			if colStatus == primaryEmpty {
+				components.EmptyCard(
+					locales.BoardLaneEmpty(boardColumnTitle(s, col)),
+					locales.BoardPickARepoAnd(),
+					locales.BoardNewIssue(),
+					"C",
+					func() { w.triggerNewIssue(s) },
+					p,
+				)
+			} else {
+				myui.Row().Style(style.Width(style.Percent(100)), style.PaddingY(32), style.Justify(style.Center), style.Align(style.Center)).Children(func() {
+					myui.Box().Style(style.Width(32), style.Height(1), style.Radius(components.DefaultRadii.Full), style.Background(p.Line))
+				})
 			}
 		}
-	}
-
-	myui.Box().
-		Label("board-kanban").
-		Style(
-			style.Grow(1),
-			style.Height(style.Percent(100)),
-			style.MinWidth(0),
-			style.Overflow(style.ScrollX),
-			style.Padding(16, boardPadX, 16, boardPadX),
-		).
-		Children(func() {
-			myui.Dynamic(func() {
-				availW := float32(960)
-				if c := myui.Current(); c != nil {
-					if sz := c.Size().Get(); sz.Width > 0 {
-						railW := float32(76)
-						if sz.Width < 640 {
-							railW = 68
-						}
-						availW = max(240, sz.Width-railW-boardPadX*2)
-					}
-				}
-				laneWidth := boardLaneWidth(availW, len(boardColumns))
-				myui.Row().
-					Style(
-						style.Height(style.Percent(100)),
-						style.Gap(boardLaneGap),
-						style.Align(style.Stretch),
-					).
-					Children(func() {
-						for _, col := range visibleCols {
-							colStatus := col.Status
-							colIssues := grouped[colStatus]
-							isDropHover := (drag.Phase == DragDropTarget && drag.HoverStatus == colStatus) ||
-								(pointerDragActive && hoverLane == colStatus)
-							colBg := p.Side
-							colBorder := style.Transparent
-							if isDropHover {
-								colBg = p.Leaf.Alpha(0.14)
-								colBorder = p.Leaf
-							}
-							colAttrs := []style.Attr{
-								style.Width(laneWidth),
-								style.MinWidth(laneWidth),
-								style.MaxWidth(laneWidth),
-								style.NoShrink(true),
-								style.Height(style.Percent(100)),
-								style.Radius(components.DefaultRadii.XL),
-								style.Background(colBg),
-								style.BorderWidth(1),
-								style.BorderColor(colBorder),
-								style.Padding(10),
-								style.Gap(6),
-							}
-
-							showLaneEndGhost := hasDragged &&
-								((pointerDragActive && hoverLane == colStatus && hoverBeforeID == "") ||
-									(drag.Phase == DragDropTarget && drag.HoverStatus == colStatus))
-
-							myui.Column().
-								Label("board-col-" + string(colStatus)).
-								Style(colAttrs...).
-								OnDragOver(func(_ boardCardDrag, over bool) {
-									w.setBoardPointerHoverLane(s, colStatus, over)
-								}).
-								OnDrop(func(d boardCardDrag, _ myui.Point) {
-									w.clearBoardPointerDrag(s)
-									w.MoveOrPlaceIssue(s, d.ID, d.From, colStatus, "")
-								}).
-								Children(func() {
-									// Column header: status ring + title + muted count pill (TSX LaneHeader: h-[22px] gap-1.5 px-1)
-									myui.Row().Style(
-										style.Height(22),
-										style.PaddingX(4),
-										style.Align(style.Center),
-										style.Justify(style.SpaceBetween),
-										style.Gap(6),
-									).Children(func() {
-										myui.Row().Style(style.Align(style.Center), style.Gap(6)).Children(func() {
-											statusMark(colStatus, 14, p)
-											myui.Text(boardColumnTitle(s, col)).Style(
-												style.Font(components.DefaultTypography.Sans),
-												style.FontSize(12),
-												style.FontWeight(500),
-												style.TextColor(p.Ink),
-												style.NoWrap(true),
-											)
-											countPill(len(colIssues), p)
-										})
-										if drag.Phase != DragIdle && drag.FromStatus != colStatus {
-											myui.Row().Style(style.Gap(4)).Children(func() {
-												components.ActionButton("Hover "+col.EnLabel, components.ButtonGhost, p).OnClick(func() {
-													w.HoverIssueDrag(s, colStatus)
-												})
-												components.ActionButton("Drop "+col.EnLabel, components.ButtonPrimary, p).OnClick(func() {
-													w.HoverIssueDrag(s, colStatus)
-													w.DropIssueDrag(s, colStatus)
-												})
-											})
-										}
-									})
-
-									components.ScrollContainer(p, func() {
-										myui.Column().Style(style.Gap(8), style.Width(style.Percent(100))).Children(func() {
-											if len(colIssues) == 0 && !showLaneEndGhost {
-												if colStatus == primaryEmpty {
-													components.EmptyCard(
-														locales.BoardLaneEmpty(boardColumnTitle(s, col)),
-														locales.BoardPickARepoAnd(),
-														locales.BoardNewIssue(),
-														"C",
-														func() { w.triggerNewIssue(s) },
-														p,
-													)
-												} else {
-													myui.Row().Style(style.Width(style.Percent(100)), style.PaddingY(32), style.Justify(style.Center), style.Align(style.Center)).Children(func() {
-														myui.Box().Style(style.Width(32), style.Height(1), style.Radius(components.DefaultRadii.Full), style.Background(p.Line))
-													})
-												}
-											}
-											renderedBeforeGhost := false
-											laneWin := widgets.ComputeViewportWindow(len(colIssues), 0, 720, 108, 4, false)
-											widgets.RenderViewportSpacer(laneWin.TopSpacerPx)
-											for i := laneWin.Start; i < laneWin.End; i++ {
-												iss := colIssues[i]
-												if hasDragged && pointerDragActive && hoverLane == colStatus && hoverBeforeID == iss.Id && pointerDragID != iss.Id {
-													renderBoardDropGhost(s, p, col, draggedIss)
-													renderedBeforeGhost = true
-												}
-												// Collapse source card while pointer-dragging; mygo's dragger.keep keeps its floating copy under the pointer.
-												if pointerDragActive && pointerDragID == iss.Id {
-													continue
-												}
-												w.renderBoardIssueCard(
-													s, p, board, iss, issueByID,
-													iss.Id == selectedID,
-													drag.Phase != DragIdle && drag.IssueID == iss.Id,
-												)
-											}
-											widgets.RenderViewportSpacer(laneWin.BottomSpacerPx)
-											if showLaneEndGhost && !renderedBeforeGhost {
-												renderBoardDropGhost(s, p, col, draggedIss)
-											}
-										})
-									})
-								})
-						}
-					})
-			})
-		})
+		renderedBeforeGhost := false
+		scrollY := myui.Untrack(func() float32 { return viewScrollState(s, "board:lane:"+string(colStatus)).Y() })
+		laneWin := widgets.ComputeViewportWindow(len(colIssues), scrollY, 720, 108, 4, false)
+		widgets.RenderViewportSpacer(laneWin.TopSpacerPx)
+		for i := laneWin.Start; i < laneWin.End; i++ {
+			iss := colIssues[i]
+			if hasDragged && pointerDragActive && hoverLane == colStatus && hoverBeforeID == iss.Id && pointerDragID != iss.Id {
+				renderBoardDropGhost(s, p, col, draggedIss)
+				renderedBeforeGhost = true
+			}
+			if pointerDragActive && pointerDragID == iss.Id {
+				continue
+			}
+			w.renderBoardIssueCard(
+				s, p, snap.board, iss, snap.issueByID,
+				iss.Id == snap.selectedID,
+				snap.drag.Phase != DragIdle && snap.drag.IssueID == iss.Id,
+			)
+		}
+		widgets.RenderViewportSpacer(laneWin.BottomSpacerPx)
+		if showLaneEndGhost && !renderedBeforeGhost {
+			renderBoardDropGhost(s, p, col, draggedIss)
+		}
+	})
 }
 
 func (w *Workbench) renderBoardIssueCard(
@@ -1767,7 +1630,7 @@ func (w *Workbench) renderBoardIssueCard(
 						style.FontSize(11),
 						style.FontWeight(500),
 						style.TextColor(p.Faint),
-						style.NoWrap(true),
+						style.SingleLine(true),
 					)
 					if iss.Repo != nil && *iss.Repo != "" {
 						myui.Text("·").Style(
@@ -1775,14 +1638,15 @@ func (w *Workbench) renderBoardIssueCard(
 							style.FontSize(11),
 							style.FontWeight(400),
 							style.TextColor(p.Faint),
-							style.NoWrap(true),
+							style.SingleLine(true),
 						)
 						myui.Text(*iss.Repo).Style(
+							style.MinWidth(0),
 							style.Font(components.DefaultTypography.Sans),
 							style.FontSize(11),
 							style.FontWeight(400),
 							style.TextColor(p.Faint),
-							style.NoWrap(true),
+							style.SingleLine(true),
 						)
 					}
 				})
@@ -1794,6 +1658,8 @@ func (w *Workbench) renderBoardIssueCard(
 			// Row 2: Crisp 13px issue title (TSX CardView.tsx:268: text-sm leading-[19px] font-medium text-ink)
 			myui.Text(iss.Title).Style(
 				style.Width(style.Percent(100)),
+				style.MinWidth(0),
+				style.MaxLines(2),
 				style.Font(components.DefaultTypography.Sans),
 				style.FontSize(13),
 				style.FontWeight(500),
@@ -1820,7 +1686,7 @@ func (w *Workbench) renderBoardIssueCard(
 								style.FontSize(11),
 								style.FontWeight(500),
 								style.TextColor(liveFg),
-								style.NoWrap(true),
+								style.SingleLine(true),
 							)
 						})
 						_ = liveChip
@@ -1837,7 +1703,7 @@ func (w *Workbench) renderBoardIssueCard(
 								style.FontSize(11),
 								style.FontWeight(400),
 								style.TextColor(p.Faint),
-								style.NoWrap(true),
+								style.SingleLine(true),
 							)
 						})
 					}
@@ -1906,12 +1772,7 @@ func (w *Workbench) renderBoardList(
 		grouped[st] = append(grouped[st], iss)
 	}
 
-	myui.Column().
-		Label("board-list").
-		Style(style.Grow(1), style.Height(style.Percent(100)), style.MinWidth(0), style.Padding(16), style.Gap(12)).
-		Children(func() {
-			components.ScrollContainer(p, func() {
-				myui.Column().Style(style.Gap(14), style.Width(style.Percent(100))).Children(func() {
+	myui.Column().Style(style.Gap(14), style.Width(style.Percent(100))).Children(func() {
 					if len(issues) == 0 {
 						components.EmptyCard(
 							locales.BoardNoMatchingIssues(),
@@ -1977,7 +1838,7 @@ func (w *Workbench) renderBoardList(
 												style.Font(components.DefaultTypography.Mono),
 												style.FontSize(11),
 												style.TextColor(p.Faint),
-												style.NoWrap(true),
+												style.SingleLine(true),
 											)
 											myui.Text(iss.Title).Style(
 												style.Grow(1),
@@ -1986,7 +1847,7 @@ func (w *Workbench) renderBoardList(
 												style.FontSize(13),
 												style.FontWeight(500),
 												style.TextColor(p.Ink),
-												style.NoWrap(true),
+												style.SingleLine(true),
 											)
 											if iss.Repo != nil && *iss.Repo != "" {
 												softChip(*iss.Repo, p.TagNeutralBg, p.TagNeutralBorder, p.Muted, "", p.Muted)
@@ -1999,7 +1860,7 @@ func (w *Workbench) renderBoardList(
 													style.Font(components.DefaultTypography.Mono),
 													style.FontSize(11),
 													style.TextColor(p.Faint),
-													style.NoWrap(true),
+													style.SingleLine(true),
 												)
 											}
 											if iss.AssignedAgent != nil && *iss.AssignedAgent != "" {
@@ -2032,8 +1893,6 @@ func (w *Workbench) renderBoardList(
 					}
 					_ = issueByID
 				})
-			})
-		})
 }
 
 func (w *Workbench) renderBoardSchedule(
@@ -2094,8 +1953,7 @@ func (w *Workbench) renderBoardSchedule(
 				myui.Box().Style(style.Width(170))
 			})
 
-			components.ScrollContainer(p, func() {
-				myui.Column().Style(style.Gap(8), style.Width(style.Percent(100))).Children(func() {
+			myui.Column().Style(style.Gap(8), style.Width(style.Percent(100))).Children(func() {
 					if len(sched.Scheduled) > 0 {
 						for _, entry := range sched.Scheduled {
 							iss, ok := byID[entry.IssueId]
@@ -2121,7 +1979,6 @@ func (w *Workbench) renderBoardSchedule(
 						)
 					}
 				})
-			})
 		})
 }
 
@@ -2216,7 +2073,7 @@ func (w *Workbench) renderScheduleRow(
 				style.FontSize(12),
 				style.FontWeight(500),
 				style.TextColor(p.Ink),
-				style.NoWrap(true),
+				style.SingleLine(true),
 			)
 			components.Tag(issueStatusLabel(s, iss.Status), statusTone(iss.Status), p)
 			myui.Row().Style(style.Grow(1), style.Height(10), style.Radius(components.DefaultRadii.MD), style.Background(p.Well), style.Align(style.Center)).Children(func() {
@@ -2229,7 +2086,7 @@ func (w *Workbench) renderScheduleRow(
 				style.Font(components.DefaultTypography.Mono),
 				style.FontSize(11),
 				style.TextColor(p.Muted),
-				style.NoWrap(true),
+				style.SingleLine(true),
 			)
 			myui.Row().Style(style.Gap(4), style.NoShrink(true)).Children(func() {
 				components.ActionButton("-1d", components.ButtonGhost, p).OnClick(func() {
@@ -2280,8 +2137,7 @@ func (w *Workbench) renderBoardCalendar(
 				components.PillBadge(fmt.Sprintf("%d %s", len(dayKeys), locales.BoardScheduledDays()), p)
 			})
 
-			components.ScrollContainer(p, func() {
-				myui.Column().Style(style.Gap(10), style.Width(style.Percent(100))).Children(func() {
+			myui.Column().Style(style.Gap(10), style.Width(style.Percent(100))).Children(func() {
 					if len(dayKeys) == 0 && len(unscheduled) == 0 {
 						components.EmptyCard(locales.BoardCalendarIsEmpty(), "", "", "", nil, p)
 						return
@@ -2332,7 +2188,7 @@ func (w *Workbench) renderBoardCalendar(
 										style.FontSize(12),
 										style.FontWeight(500),
 										style.TextColor(p.Ink),
-										style.NoWrap(true),
+										style.SingleLine(true),
 									)
 									if iss.AssignedAgent != nil && *iss.AssignedAgent != "" {
 										components.AgentAvatar(*iss.AssignedAgent, "worker", 18, p)
@@ -2349,7 +2205,6 @@ func (w *Workbench) renderBoardCalendar(
 						)
 					}
 				})
-			})
 		})
 }
 

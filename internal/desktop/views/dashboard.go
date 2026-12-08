@@ -67,42 +67,51 @@ func getDashboardState(w *Workbench) *dashboardViewState {
 func renderDashboardView(w *Workbench, s *shell.Shell) {
 	p := s.Env.Palette
 	st := getDashboardState(w)
-
-	dashboardStateMu.Lock()
-	if strings.HasPrefix(s.SubRoute, "/retro") {
-		st.tab = "retro"
-	} else if strings.HasPrefix(s.SubRoute, "/runs") {
-		st.tab = "runs"
+	readTab := func() string {
+		dashboardStateMu.Lock()
+		defer dashboardStateMu.Unlock()
+		if strings.HasPrefix(s.SubRoute, "/retro") {
+			st.tab = "retro"
+		} else if strings.HasPrefix(s.SubRoute, "/runs") {
+			st.tab = "runs"
+		}
+		if st.tab == "" {
+			st.tab = "overview"
+		}
+		return st.tab
 	}
-	tab := st.tab
-	if tab == "" {
-		tab = "overview"
-		st.tab = tab
-	}
-	dashboardStateMu.Unlock()
-
-	sessionsSlice := s.Bridge.Sessions()
-	if sessionsSlice == nil {
-		sessionsSlice = &protocol.SessionsSlice{}
-	}
-	activeCount := countWorkingSessions(sessionsSlice.Sessions)
 
 	myui.Column().
 		Label("dashboard-view").
-		Style(style.Grow(1), style.Height(style.Percent(100)), style.Background(p.Page)).
+		Style(style.Grow(1), style.MinHeight(0), style.Height(style.Percent(100)), style.Background(p.Page)).
 		Children(func() {
-			// Single 44px Papertrails header aligned with the 1024px manage reading column
-			// matching apps/mac/ui/features/dashboard/DashboardPage.tsx & dashboard-light.png.
-			renderDashboardHeader(w, s, p, tab, activeCount)
-
-			switch tab {
-			case "retro":
-				renderDashboardRetro(w, s, p, st)
-			case "runs":
-				renderDashboardRuns(w, s, p, st, sessionsSlice)
-			default:
-				renderDashboardOverview(w, s, p, st)
-			}
+			myui.Dynamic(func() {
+				trackDashboardSignals(s)
+				sessionsSlice := s.Bridge.Sessions()
+				if sessionsSlice == nil {
+					sessionsSlice = &protocol.SessionsSlice{}
+				}
+				renderDashboardHeader(w, s, p, readTab(), countWorkingSessions(sessionsSlice.Sessions))
+			})
+			myui.DynamicOn(func() string { trackDashboardSignals(s); return readTab() }, func(tab string) {
+				myui.Box().Style(style.Grow(1), style.Width(style.Percent(100)), style.MinHeight(0)).Children(func() {
+					persistentScroll(p, s, "dashboard:"+tab, func() {
+						trackDashboardSignals(s)
+						switch tab {
+						case "retro":
+							renderDashboardRetro(w, s, p, st)
+						case "runs":
+							sessionsSlice := s.Bridge.Sessions()
+							if sessionsSlice == nil {
+								sessionsSlice = &protocol.SessionsSlice{}
+							}
+							renderDashboardRuns(w, s, p, st, sessionsSlice)
+						default:
+							renderDashboardOverview(w, s, p, st)
+						}
+					})
+				})
+			})
 		})
 }
 
@@ -142,7 +151,7 @@ func renderDashboardHeader(w *Workbench, s *shell.Shell, p components.Palette, t
 					style.FontSize(14),
 					style.FontWeight(600),
 					style.TextColor(p.Ink),
-					style.NoWrap(true),
+					style.SingleLine(true),
 				)
 
 				myui.Row().Style(style.NoShrink(true), style.Gap(8), style.Align(style.Center)).Children(func() {
@@ -187,7 +196,7 @@ func renderDashboardHeader(w *Workbench, s *shell.Shell, p components.Palette, t
 								style.FontSize(12.5),
 								style.FontWeight(400),
 								style.TextColor(p.Ink),
-								style.NoWrap(true),
+								style.SingleLine(true),
 							)
 						})
 				})
@@ -234,14 +243,12 @@ func renderDashboardOverview(w *Workbench, s *shell.Shell, p components.Palette,
 	attention := buildDashboardAttentionQueue(s, board, sessionsSlice, inbox)
 	digest := resolveMorningDigest(s, st, board, sessionsSlice)
 
-	myui.Box().Style(style.Grow(1), style.Width(style.Percent(100)), style.MinHeight(0)).Children(func() {
-		components.ScrollContainer(p, func() {
-			myui.Column().
-				Style(
-					style.Width(style.Percent(100)),
-					style.Align(style.Center),
-				).
-				Children(func() {
+	myui.Column().
+		Style(
+			style.Width(style.Percent(100)),
+			style.Align(style.Center),
+		).
+		Children(func() {
 					myui.Column().
 						Style(
 							style.Width(style.Percent(100)),
@@ -335,8 +342,6 @@ func renderDashboardOverview(w *Workbench, s *shell.Shell, p components.Palette,
 							renderMorningDigestCard(w, s, p, st, digest)
 						})
 				})
-		})
-	})
 }
 
 func renderDashboardKpiCard(
@@ -392,7 +397,7 @@ func renderDashboardKpiCard(
 				style.FontSize(12),
 				style.FontWeight(500),
 				style.TextColor(p.Muted),
-				style.NoWrap(true),
+				style.SingleLine(true),
 			)
 			components.Icon(iconName, 14, p.Muted)
 		})
@@ -402,7 +407,7 @@ func renderDashboardKpiCard(
 			style.FontFeatures("tnum"),
 			style.FontWeight(600),
 			style.TextColor(valColor),
-			style.NoWrap(true),
+			style.SingleLine(true),
 		)
 	})
 }
@@ -446,7 +451,7 @@ func renderDashboardPulseCard(
 						style.FontSize(12),
 						style.FontWeight(500),
 						style.TextColor(p.Muted),
-						style.NoWrap(true),
+						style.SingleLine(true),
 					)
 					countPill(len(working), p)
 				})
@@ -462,7 +467,7 @@ func renderDashboardPulseCard(
 							style.FontSize(11.5),
 							style.FontWeight(400),
 							style.TextColor(p.Muted),
-							style.NoWrap(true),
+							style.SingleLine(true),
 						)
 					})
 				}
@@ -527,14 +532,14 @@ func renderDashboardPulseCard(
 								style.FontSize(13),
 								style.FontWeight(500),
 								style.TextColor(p.Ink),
-								style.NoWrap(true),
+								style.SingleLine(true),
 							)
 							myui.Text(subtitle).Style(
 								style.Font(components.DefaultTypography.Sans),
 								style.FontSize(11.5),
 								style.FontWeight(400),
 								style.TextColor(p.Muted),
-								style.NoWrap(true),
+								style.SingleLine(true),
 							)
 						})
 						components.StatusDot(7, p.Water)
@@ -659,7 +664,7 @@ func renderDashboardAttentionCard(w *Workbench, s *shell.Shell, p components.Pal
 						style.FontSize(12),
 						style.FontWeight(500),
 						style.TextColor(p.Muted),
-						style.NoWrap(true),
+						style.SingleLine(true),
 					)
 					if len(items) > 0 {
 						countPill(len(items), p)
@@ -733,14 +738,14 @@ func renderDashboardAttentionCard(w *Workbench, s *shell.Shell, p components.Pal
 								style.FontSize(13),
 								style.FontWeight(500),
 								style.TextColor(p.Ink),
-								style.NoWrap(true),
+								style.SingleLine(true),
 							)
 							myui.Text(item.Subtitle).Style(
 								style.Font(components.DefaultTypography.Sans),
 								style.FontSize(11.5),
 								style.FontWeight(400),
 								style.TextColor(p.Muted),
-								style.NoWrap(true),
+								style.SingleLine(true),
 							)
 						})
 						components.Icon("open", 13, p.Faint)
@@ -974,7 +979,7 @@ func renderMorningDigestCard(w *Workbench, s *shell.Shell, p components.Palette,
 							style.FontSize(12),
 							style.FontWeight(400),
 							style.TextColor(p.Ink),
-							style.NoWrap(true),
+							style.SingleLine(true),
 						)
 					})
 			})
@@ -1041,7 +1046,7 @@ func renderMorningDigestCard(w *Workbench, s *shell.Shell, p components.Palette,
 											style.FontSize(11),
 											style.FontWeight(500),
 											style.TextColor(p.Ink),
-											style.NoWrap(true),
+											style.SingleLine(true),
 										)
 									})
 							}
@@ -1105,7 +1110,7 @@ func renderMorningDigestCard(w *Workbench, s *shell.Shell, p components.Palette,
 												style.FontSize(13),
 												style.FontWeight(500),
 												style.TextColor(p.Ink),
-												style.NoWrap(true),
+												style.SingleLine(true),
 											)
 											myui.Box().Style(
 												style.Radius(components.DefaultRadii.SM),
@@ -1118,7 +1123,7 @@ func renderMorningDigestCard(w *Workbench, s *shell.Shell, p components.Palette,
 													style.FontSize(11),
 													style.FontWeight(500),
 													style.TextColor(badgeFg),
-													style.NoWrap(true),
+													style.SingleLine(true),
 												)
 											})
 										})
@@ -1127,7 +1132,7 @@ func renderMorningDigestCard(w *Workbench, s *shell.Shell, p components.Palette,
 											style.FontSize(12),
 											style.FontWeight(400),
 											style.TextColor(p.Muted),
-											style.NoWrap(true),
+											style.SingleLine(true),
 										)
 									})
 							}
@@ -1220,10 +1225,8 @@ func renderDashboardRetro(w *Workbench, s *shell.Shell, p components.Palette, st
 
 	report := resolveRetroReport(s, st, board, win)
 
-	myui.Box().Style(style.Grow(1), style.Width(style.Percent(100)), style.MinHeight(0)).Children(func() {
-		components.ScrollContainer(p, func() {
-			myui.Column().Style(style.Width(style.Percent(100)), style.Align(style.Center), style.Padding(20, 24, 32, 24)).Children(func() {
-				myui.Column().Label("dashboard-retro-view").Style(style.Width(style.Percent(100)), style.MaxWidth(1024), style.Gap(16)).Children(func() {
+	myui.Column().Style(style.Width(style.Percent(100)), style.Align(style.Center), style.Padding(20, 24, 32, 24)).Children(func() {
+		myui.Column().Label("dashboard-retro-view").Style(style.Width(style.Percent(100)), style.MaxWidth(1024), style.Gap(16)).Children(func() {
 					// Window Selector Bar
 					myui.Row().Style(style.Width(style.Percent(100)), style.Align(style.Center), style.Justify(style.SpaceBetween)).Children(func() {
 						myui.Text(locales.DashboardDeliveryRetrospectiveCycleMetrics()).Style(
@@ -1274,8 +1277,6 @@ func renderDashboardRetro(w *Workbench, s *shell.Shell, p components.Palette, st
 					})
 				})
 			})
-		})
-	})
 }
 
 func resolveRetroReport(s *shell.Shell, st *dashboardViewState, board *protocol.BoardSlice, win protocol.RetroWindow) protocol.IssueRetroReport {
@@ -1442,10 +1443,8 @@ func renderDashboardRuns(w *Workbench, s *shell.Shell, p components.Palette, st 
 		filtered = append(filtered, sess)
 	}
 
-	myui.Box().Style(style.Grow(1), style.Width(style.Percent(100)), style.MinHeight(0)).Children(func() {
-		components.ScrollContainer(p, func() {
-			myui.Column().Label("dashboard-runs-view").Style(style.Width(style.Percent(100)), style.Align(style.Center), style.Padding(20, 24, 32, 24)).Children(func() {
-				myui.Column().Style(style.Width(style.Percent(100)), style.MaxWidth(1024), style.Gap(14)).Children(func() {
+	myui.Column().Label("dashboard-runs-view").Style(style.Width(style.Percent(100)), style.Align(style.Center), style.Padding(20, 24, 32, 24)).Children(func() {
+		myui.Column().Style(style.Width(style.Percent(100)), style.MaxWidth(1024), style.Gap(14)).Children(func() {
 					myui.Row().Style(style.Width(style.Percent(100)), style.Align(style.Center), style.Justify(style.SpaceBetween)).Children(func() {
 						myui.Row().Style(style.Align(style.Center), style.Gap(8)).Children(func() {
 							myui.Text(locales.DashboardSessionRunHistory()).Style(
@@ -1549,7 +1548,7 @@ func renderDashboardRuns(w *Workbench, s *shell.Shell, p components.Palette, st 
 										style.Font(components.DefaultTypography.Sans),
 										style.FontSize(11.5),
 										style.TextColor(p.Muted),
-										style.NoWrap(true),
+										style.SingleLine(true),
 									)
 									components.Icon("next", 13, p.Faint)
 								})
@@ -1557,8 +1556,6 @@ func renderDashboardRuns(w *Workbench, s *shell.Shell, p components.Palette, st 
 					})
 				})
 			})
-		})
-	})
 }
 
 func countWorkingSessions(sessions []protocol.SessionView) int {

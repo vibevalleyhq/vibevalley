@@ -220,7 +220,33 @@ func (s *Shell) SetSplitRatio(ratio float32) {
 	if s.SplitRatioSig != nil {
 		s.SplitRatioSig.Set(r)
 	}
+	if s.SplitPercentSig != nil {
+		s.SplitPercentSig.Set(r * 100)
+	}
 	s.saveLayoutPrefs()
+}
+
+func (s *Shell) syncSplitRatioFromPercent(pct float32) {
+	if s == nil {
+		return
+	}
+	r := clampSplitRatio(pct / 100)
+	s.mu.Lock()
+	changed := s.SplitRatio != r
+	s.SplitRatio = r
+	hasPrefsDir := strings.TrimSpace(s.prefsDir) != ""
+	if changed && hasPrefsDir {
+		if s.prefsSaveTimer != nil {
+			s.prefsSaveTimer.Stop()
+		}
+		s.prefsSaveTimer = time.AfterFunc(250*time.Millisecond, func() {
+			s.saveLayoutPrefs()
+		})
+	}
+	s.mu.Unlock()
+	if s.SplitRatioSig != nil && s.SplitRatioSig.Peek() != r {
+		s.SplitRatioSig.Set(r)
+	}
 }
 
 // NotifyError pushes a danger toast to the shell's ToastStack and triggers a chrome refresh.
@@ -414,6 +440,7 @@ func (s *Shell) renderShortcutsModal(p components.Palette) {
 					style.Width(440),
 					style.MaxWidth(style.Percent(90)),
 					style.MaxHeight(style.Percent(80)),
+					style.MinHeight(0),
 					style.Padding(20),
 					style.Gap(12),
 					style.Background(p.Elevated),
@@ -424,8 +451,11 @@ func (s *Shell) renderShortcutsModal(p components.Palette) {
 				).
 				OnClick(func() {}).
 				Children(func() {
-					myui.Row().Style(style.Align(style.Center), style.Justify(style.SpaceBetween)).Children(func() {
+					myui.Row().Style(style.Align(style.Center), style.Justify(style.SpaceBetween), style.Gap(8), style.MinWidth(0)).Children(func() {
 						myui.Text(title).Style(
+							style.Grow(1),
+							style.MinWidth(0),
+							style.SingleLine(true),
 							style.Font(components.DefaultTypography.Sans),
 							style.FontSize(components.DefaultTypography.SizeLG.Size),
 							style.FontWeight(600),
@@ -435,17 +465,22 @@ func (s *Shell) renderShortcutsModal(p components.Palette) {
 							s.CloseShortcutsModal()
 						})
 					})
-					myui.ScrollView().Style(style.Grow(1), style.MinHeight(0)).Children(func() {
-						myui.Column().Style(style.Gap(6)).Children(func() {
+					myui.ScrollView().Style(style.Grow(1), style.MinHeight(0), style.MinWidth(0)).Children(func() {
+						myui.Column().Style(style.Gap(6), style.MinWidth(0)).Children(func() {
 							for _, row := range rows {
 								myui.Row().Style(
 									style.Align(style.Center),
 									style.Justify(style.SpaceBetween),
+									style.Gap(12),
+									style.MinWidth(0),
 									style.Padding(6, 4),
 									style.BorderWidth(0, 0, 1, 0),
 									style.BorderColor(p.Line),
 								).Children(func() {
 									myui.Text(row.Label).Style(
+										style.Grow(1),
+										style.MinWidth(0),
+										style.SingleLine(true),
 										style.Font(components.DefaultTypography.Sans),
 										style.FontSize(components.DefaultTypography.SizeSM.Size),
 										style.TextColor(p.Ink),

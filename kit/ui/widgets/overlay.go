@@ -110,9 +110,10 @@ func (ts *ToastStack) Push(now time.Time, title, body string, tone components.Ta
 	ts.timers[id] = time.AfterFunc(duration, func() {
 		ts.mu.Lock()
 		delete(ts.timers, id)
+		removed := ts.pruneLocked(time.Now())
 		cb := ts.onInvalidate
 		ts.mu.Unlock()
-		if ts.Prune(time.Now()) > 0 && cb != nil {
+		if removed > 0 && cb != nil {
 			cb()
 		}
 	})
@@ -150,9 +151,7 @@ func (ts *ToastStack) Dismiss(id string) bool {
 	return found
 }
 
-// Prune removes toasts whose Duration has elapsed relative to now.
-func (ts *ToastStack) Prune(now time.Time) int {
-	ts.mu.Lock()
+func (ts *ToastStack) pruneLocked(now time.Time) int {
 	ts.ensureInitLocked()
 	kept := ts.items[:0]
 	removed := 0
@@ -168,6 +167,14 @@ func (ts *ToastStack) Prune(now time.Time) int {
 		kept = append(kept, item)
 	}
 	ts.items = kept
+	return removed
+}
+
+// Prune removes toasts whose Duration has elapsed relative to now.
+// Must be called on the UI thread (or in tests); background expiry timers use pruneLocked + onInvalidate.
+func (ts *ToastStack) Prune(now time.Time) int {
+	ts.mu.Lock()
+	removed := ts.pruneLocked(now)
 	rev := ts.rev
 	ts.mu.Unlock()
 	if removed > 0 {
@@ -198,14 +205,16 @@ func (ts *ToastStack) Render(p components.Palette) myui.Element {
 	).Children(func() {
 		myui.Dynamic(func() {
 			_ = rev.Get()
-			ts.Prune(myui.Current().Now())
-			items := ts.Items()
+			now := myui.Current().Now()
+			ts.mu.Lock()
+			ts.pruneLocked(now)
+			items := make([]ToastItem, len(ts.items))
+			copy(items, ts.items)
+			dismissLabel := ts.labels.DismissLabel
+			ts.mu.Unlock()
 			if len(items) == 0 {
 				return
 			}
-			ts.mu.Lock()
-			dismissLabel := ts.labels.DismissLabel
-			ts.mu.Unlock()
 			if dismissLabel == "" {
 				dismissLabel = "Dismiss"
 			}
@@ -215,12 +224,13 @@ func (ts *ToastStack) Render(p components.Palette) myui.Element {
 				components.FloatingCard(p, func() {
 					myui.Row().Style(style.Padding(10), style.Gap(8), style.Width(320), style.Align(style.Center)).Children(func() {
 						components.StatusDot(8, fg)
-						myui.Column().Style(style.Grow(1), style.Gap(2)).Children(func() {
+						myui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(2)).Children(func() {
 							myui.Text(it.Title).Style(
 								style.Font(components.DefaultTypography.Sans),
 								style.FontSize(components.DefaultTypography.SizeSM.Size),
 								style.LineHeight(components.DefaultTypography.SizeSM.LineHeight),
 								style.FontWeight(components.FontWeightMedium),
+								style.SingleLine(true),
 								style.TextColor(p.Ink),
 							)
 							if it.Body != "" {
@@ -228,6 +238,7 @@ func (ts *ToastStack) Render(p components.Palette) myui.Element {
 									style.Font(components.DefaultTypography.Sans),
 									style.FontSize(components.DefaultTypography.SizeXS.Size),
 									style.LineHeight(components.DefaultTypography.SizeXS.LineHeight),
+									style.MaxLines(2),
 									style.TextColor(p.Muted),
 								)
 							}
@@ -337,14 +348,19 @@ func ModalDialog(p components.Palette, stack *components.LayerStack, open *myui.
 					myui.Row().Style(
 						style.PaddingX(16),
 						style.PaddingY(12),
+						style.Gap(8),
+						style.MinWidth(0),
 						style.Align(style.Center),
 						style.Justify(style.SpaceBetween),
 					).Children(func() {
 						myui.Text(opts.Title).Style(
+							style.Grow(1),
+							style.MinWidth(0),
 							style.Font(components.DefaultTypography.Sans),
 							style.FontSize(components.DefaultTypography.SizeLG.Size),
 							style.LineHeight(components.DefaultTypography.SizeLG.LineHeight),
 							style.FontWeight(components.FontWeightSemibold),
+							style.SingleLine(true),
 							style.TextColor(p.Ink),
 						)
 						components.IconButton("close", closeLabel, false, p).OnClick(func() {

@@ -87,7 +87,7 @@ func SwarmPanel(
 							style.FontSize(12),
 							style.FontWeight(500),
 							style.TextColor(p.Ink),
-							style.NoWrap(true),
+							style.SingleLine(true),
 						)
 						segmentedTabs([]labeledSegment{
 							{ID: "overview", Display: locales.CommonOverview(), TestLabel: "swarm-tab-overview"},
@@ -210,7 +210,7 @@ func renderSwarmOverviewTab(
 											style.FontSize(11),
 											style.FontWeight(500),
 											style.TextColor(p.Ink),
-											style.NoWrap(true),
+											style.SingleLine(true),
 										)
 										if taskText != "" {
 											myui.Text(projectsTruncateRunes(taskText, 48)).Style(
@@ -219,7 +219,7 @@ func renderSwarmOverviewTab(
 												style.Font(components.DefaultTypography.Sans),
 												style.FontSize(11),
 												style.TextColor(p.Muted),
-												style.NoWrap(true),
+												style.SingleLine(true),
 											)
 										}
 										if m.DiffAdded != nil || m.DiffRemoved != nil {
@@ -236,7 +236,7 @@ func renderSwarmOverviewTab(
 														style.Font(components.DefaultTypography.Mono),
 														style.FontSize(10),
 														style.TextColor(p.OkInk),
-														style.NoWrap(true),
+														style.SingleLine(true),
 													)
 												}
 												if rem > 0 {
@@ -244,7 +244,7 @@ func renderSwarmOverviewTab(
 														style.Font(components.DefaultTypography.Mono),
 														style.FontSize(10),
 														style.TextColor(p.Berry),
-														style.NoWrap(true),
+														style.SingleLine(true),
 													)
 												}
 											})
@@ -350,7 +350,7 @@ func renderSwarmRosterTab(
 									style.FontSize(11.5),
 									style.FontWeight(500),
 									style.TextColor(p.Ink),
-									style.NoWrap(true),
+									style.SingleLine(true),
 								)
 							})
 							components.Tag(string(m.State), swarmMemberTone(m.State), p)
@@ -488,7 +488,7 @@ func renderSwarmBoardTab(
 								st.bump(s)
 							}).
 							Children(func() {
-								myui.Text(lbl).Style(style.Font(components.DefaultTypography.Mono), style.FontSize(10.5), style.TextColor(fg), style.NoWrap(true))
+								myui.Text(lbl).Style(style.Font(components.DefaultTypography.Mono), style.FontSize(10.5), style.TextColor(fg), style.SingleLine(true))
 							})
 					}
 				})

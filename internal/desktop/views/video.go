@@ -442,7 +442,7 @@ func renderVideoGalleryTopBar(
 			style.FontSize(14),
 			style.FontWeight(500),
 			style.TextColor(p.Ink),
-			style.NoWrap(true),
+			style.SingleLine(true),
 		)
 		if totalCount > 0 {
 			countPill(totalCount, p)
@@ -532,7 +532,7 @@ func renderVideoNewProjectBar(p components.Palette, s *shell.Shell, st *videoVie
 				style.FontSize(12.5),
 				style.FontWeight(500),
 				style.TextColor(p.Ink),
-				style.NoWrap(true),
+				style.SingleLine(true),
 			)
 			components.TextField(st.NewProjectInput, locales.VideoProjectNameEG(), p).
 				Label("video-new-project-input").
@@ -575,7 +575,7 @@ func renderVideoOpenFolderBar(p components.Palette, s *shell.Shell, st *videoVie
 				style.FontSize(12.5),
 				style.FontWeight(500),
 				style.TextColor(p.Ink),
-				style.NoWrap(true),
+				style.SingleLine(true),
 			)
 			components.TextField(st.OpenFolderInput, locales.VideoPathToDollyProject(), p).
 				Label("video-open-folder-input").
@@ -745,7 +745,7 @@ func renderDollyProjectCard(p components.Palette, s *shell.Shell, st *videoViewS
 								style.FontSize(11),
 								style.FontWeight(500),
 								style.TextColor(p.OnAccent),
-								style.NoWrap(true),
+								style.SingleLine(true),
 							)
 						})
 				})
@@ -763,7 +763,7 @@ func renderDollyProjectCard(p components.Palette, s *shell.Shell, st *videoViewS
 						style.FontSize(13.5),
 						style.FontWeight(500),
 						style.TextColor(p.Ink),
-						style.NoWrap(true),
+						style.SingleLine(true),
 					)
 					myui.Box().Style(style.Height(34), style.Overflow(style.Clip)).Children(func() {
 						myui.Text(item.Blurb).Style(
@@ -779,7 +779,7 @@ func renderDollyProjectCard(p components.Palette, s *shell.Shell, st *videoViewS
 						style.FontWeight(400),
 						style.TextColor(p.Faint),
 						style.PaddingTop(2),
-						style.NoWrap(true),
+						style.SingleLine(true),
 					)
 				})
 		})
@@ -846,14 +846,14 @@ func renderDollyStudioView(p components.Palette, s *shell.Shell, st *videoViewSt
 			style.FontSize(14),
 			style.FontWeight(500),
 			style.TextColor(p.Ink),
-			style.NoWrap(true),
+			style.SingleLine(true),
 		)
 		components.PillBadge(activeFile, p)
 		myui.Textf("%d×%d · %dfps", proj.Width, proj.Height, proj.FPS).Style(
 			style.Font(components.DefaultTypography.Mono),
 			style.FontSize(11),
 			style.TextColor(p.Faint),
-			style.NoWrap(true),
+			style.SingleLine(true),
 		)
 	}, func() {
 		components.ActionButtonWithIcon("wbFit", strings.ToUpper(zoomMode), components.ButtonSecondary, p).
@@ -1244,7 +1244,7 @@ func renderVideoFileSection(
 							style.FontSize(11.5),
 							style.FontWeight(weight),
 							style.TextColor(p.Ink),
-							style.NoWrap(true),
+							style.SingleLine(true),
 						)
 					})
 					myui.Text(formatVideoBytes(file.Bytes)).Style(
@@ -1252,7 +1252,7 @@ func renderVideoFileSection(
 						style.Font(components.DefaultTypography.Mono),
 						style.FontSize(10),
 						style.TextColor(p.Faint),
-						style.NoWrap(true),
+						style.SingleLine(true),
 					)
 				})
 		}
@@ -1485,13 +1485,13 @@ func renderDollyTimelineBar(
 							style.FontSize(11),
 							style.FontWeight(500),
 							style.TextColor(p.Ink),
-							style.NoWrap(true),
+							style.SingleLine(true),
 						)
 						myui.Textf("F %04d/%d · %dfps", curFrame, totalFrames, fps).Style(
 							style.Font(components.DefaultTypography.Mono),
 							style.FontSize(10.5),
 							style.TextColor(p.Faint),
-							style.NoWrap(true),
+							style.SingleLine(true),
 						)
 					})
 				})
@@ -1544,13 +1544,13 @@ func renderDollyTimelineBar(
 										style.FontSize(11.5),
 										style.FontWeight(500),
 										style.TextColor(p.Ink),
-										style.NoWrap(true),
+										style.SingleLine(true),
 									)
 									myui.Textf("%.1fs", cur.DurationSecs).Style(
 										style.Font(components.DefaultTypography.Mono),
 										style.FontSize(10.5),
 										style.TextColor(p.Muted),
-										style.NoWrap(true),
+										style.SingleLine(true),
 									)
 								})
 						}
@@ -1605,7 +1605,7 @@ func renderDollyTimelineBar(
 										style.Font(components.DefaultTypography.Mono),
 										style.FontSize(10.5),
 										style.TextColor(p.Ink),
-										style.NoWrap(true),
+										style.SingleLine(true),
 									)
 								})
 						}
@@ -1669,13 +1669,13 @@ func renderDollyTimelineBar(
 											style.Font(components.DefaultTypography.Sans),
 											style.FontSize(11.5),
 											style.TextColor(p.Ink),
-											style.NoWrap(true),
+											style.SingleLine(true),
 										)
 										myui.Textf("%d%%", int(math.Round(tr.Gain*100))).Style(
 											style.Font(components.DefaultTypography.Mono),
 											style.FontSize(10.5),
 											style.TextColor(p.Faint),
-											style.NoWrap(true),
+											style.SingleLine(true),
 										)
 									})
 							}
@@ -1817,14 +1817,14 @@ func renderDollyNodesTab(p components.Palette, s *shell.Shell, st *videoViewStat
 									style.FontSize(11.5),
 									style.FontWeight(400),
 									style.TextColor(p.Ink),
-									style.NoWrap(true),
+									style.SingleLine(true),
 								)
 								if r.Summary != "" {
 									myui.Text(r.Summary).Style(
 										style.Font(components.DefaultTypography.Mono),
 										style.FontSize(10),
 										style.TextColor(p.Faint),
-										style.NoWrap(true),
+										style.SingleLine(true),
 									)
 								}
 							})
@@ -2084,7 +2084,7 @@ func renderDollyActivityTab(
 								style.Font(components.DefaultTypography.Mono),
 								style.FontSize(10.5),
 								style.TextColor(p.Faint),
-								style.NoWrap(true),
+								style.SingleLine(true),
 							)
 						})
 				}

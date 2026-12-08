@@ -848,7 +848,7 @@ func renderWhiteboardHUD(
 									style.FontSize(11),
 									style.FontWeight(500),
 									style.TextColor(p.OnAccent),
-									style.NoWrap(true),
+									style.SingleLine(true),
 								)
 							})
 
@@ -907,7 +907,7 @@ func renderWhiteboardHUD(
 									style.FontSize(11),
 									style.FontWeight(500),
 									style.TextColor(p.Ink),
-									style.NoWrap(true),
+									style.SingleLine(true),
 								)
 							})
 					})
@@ -928,7 +928,7 @@ func renderWhiteboardHUD(
 								style.FontSize(11),
 								style.TextColor(p.Ink),
 								style.PaddingX(4),
-								style.NoWrap(true),
+								style.SingleLine(true),
 							)
 						nfWhitePillBtn(p, "+", "wb-zoom-in", "", false, func() {
 							st.mu.Lock()
@@ -997,7 +997,7 @@ func nfWhitePillBtn(p components.Palette, text, label, iconName string, active b
 					style.FontSize(11),
 					style.FontWeight(weight),
 					style.TextColor(fg),
-					style.NoWrap(true),
+					style.SingleLine(true),
 				)
 			}
 		})

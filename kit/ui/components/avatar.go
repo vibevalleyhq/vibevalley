@@ -492,7 +492,7 @@ func drawAnimalPortrait(pt *myui.Painter, rect func(x, y, w, h float32) myui.Rec
 // 16px circular AgentAvatar + subtle mono code pill (e.g. "W-01") + display name.
 func AgentPill(code, name, role string, p Palette) myui.Element {
 	return myui.Row().Style(
-		style.NoShrink(true),
+		style.MinWidth(0),
 		style.Align(style.Center),
 		style.Gap(4),
 	).Children(func() {
@@ -512,17 +512,18 @@ func AgentPill(code, name, role string, p Palette) myui.Element {
 					style.FontSize(DefaultTypography.Size2XS.Size),
 					style.FontWeight(FontWeightMedium),
 					style.TextColor(p.Muted),
-					style.NoWrap(true),
+					style.SingleLine(true),
 				)
 			})
 		}
 		if name != "" {
 			myui.Text(name).Style(
+				style.MinWidth(0),
 				style.Font(DefaultTypography.Sans),
 				style.FontSize(DefaultTypography.SizeXS.Size),
 				style.FontWeight(FontWeightRegular),
 				style.TextColor(p.Muted),
-				style.NoWrap(true),
+				style.SingleLine(true),
 			)
 		}
 	})
@@ -579,7 +580,7 @@ func ChannelTile(name string, size float32, p Palette) myui.Element {
 			style.FontSize(fontSize),
 			style.FontWeight(600),
 			style.TextColor(fg),
-			style.NoWrap(true),
+			style.SingleLine(true),
 		)
 	})
 }

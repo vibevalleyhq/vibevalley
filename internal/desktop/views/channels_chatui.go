@@ -470,7 +470,7 @@ func (w *Workbench) renderChannelMessageInlineTokens(s *shell.Shell, p component
 							style.FontSize(12),
 							style.FontWeight(500),
 							style.TextColor(p.Accent),
-							style.NoWrap(true),
+							style.SingleLine(true),
 						)
 					})
 			} else {
@@ -487,7 +487,7 @@ func (w *Workbench) renderChannelMessageInlineTokens(s *shell.Shell, p component
 							style.FontSize(12.5),
 							style.FontWeight(500),
 							style.TextColor(p.InfoInk),
-							style.NoWrap(true),
+							style.SingleLine(true),
 						)
 					})
 			}
@@ -545,7 +545,7 @@ func RenderShikiCodeCard(s *shell.Shell, p components.Palette, w *Workbench, blo
 					style.Font(components.DefaultTypography.Mono),
 					style.FontSize(11),
 					style.TextColor(p.Muted),
-					style.NoWrap(true),
+					style.SingleLine(true),
 				)
 				myui.Row().Style(style.Align(style.Center), style.Gap(8)).Children(func() {
 					wrapLbl := locales.ChannelsWrap()
@@ -562,7 +562,7 @@ func RenderShikiCodeCard(s *shell.Shell, p components.Palette, w *Workbench, blo
 							style.Font(components.DefaultTypography.Sans),
 							style.FontSize(11),
 							style.TextColor(p.Muted),
-							style.NoWrap(true),
+							style.SingleLine(true),
 						)
 					})
 					myui.ButtonBase().Label("code-copy-" + blockKey).Style(style.Cursor(style.CursorPointer)).OnClick(func() {
@@ -1252,7 +1252,7 @@ func RenderChannelPresenceStrip(p components.Palette, sessions []protocol.Sessio
 					style.Font(components.DefaultTypography.Sans),
 					style.FontSize(11.5),
 					style.TextColor(p.Muted),
-					style.NoWrap(true),
+					style.SingleLine(true),
 				)
 			}
 		})
@@ -1345,7 +1345,7 @@ func (w *Workbench) RenderChannelReplyingBanner(s *shell.Shell, p components.Pal
 				style.Font(components.DefaultTypography.Sans),
 				style.FontSize(12),
 				style.TextColor(p.Muted),
-				style.NoWrap(true),
+				style.SingleLine(true),
 			)
 			myui.ButtonBase().
 				Label("channel-cancel-reply").
@@ -1381,13 +1381,13 @@ func (w *Workbench) RenderChannelEditBox(s *shell.Shell, p components.Palette, m
 				channelExtraMu.Lock()
 				ex.editingMsgID = ""
 				channelExtraMu.Unlock()
-				s.Bump()
+				bumpChannelUI(s, ex)
 			}
 			cancelEdit := func() {
 				channelExtraMu.Lock()
 				ex.editingMsgID = ""
 				channelExtraMu.Unlock()
-				s.Bump()
+				bumpChannelUI(s, ex)
 			}
 			myui.Box().Style(
 				style.Width(style.Percent(100)),
@@ -1422,7 +1422,7 @@ func (w *Workbench) RenderChannelEditBox(s *shell.Shell, p components.Palette, m
 					style.Font(components.DefaultTypography.Sans),
 					style.FontSize(11.5),
 					style.TextColor(p.Muted),
-					style.NoWrap(true),
+					style.SingleLine(true),
 				)
 				myui.Row().Style(style.Gap(6), style.Align(style.Center)).Children(func() {
 					components.ActionButton(locales.CommonCancel(), components.ButtonGhost, p).Label("msg-edit-cancel-" + string(msg.ID)).OnClick(cancelEdit)
@@ -1517,7 +1517,7 @@ func (w *Workbench) RenderFloatingMessageToolbar(s *shell.Shell, p components.Pa
 										channelExtraMu.Lock()
 										ex.quickReactMsgID = ""
 										channelExtraMu.Unlock()
-										s.Bump()
+										bumpChannelUI(s, ex)
 									}).
 									Children(func() {
 										myui.Text(glyph).Style(style.FontSize(13.5))
@@ -1546,7 +1546,7 @@ func (w *Workbench) RenderFloatingMessageToolbar(s *shell.Shell, p components.Pa
 							ex.moreMenuMsgID = ""
 						}
 						channelExtraMu.Unlock()
-						s.Bump()
+						bumpChannelUI(s, ex)
 					})
 
 					// 2. Quote / Reply ↩
@@ -1585,7 +1585,7 @@ func (w *Workbench) RenderFloatingMessageToolbar(s *shell.Shell, p components.Pa
 						ex.moreMenuMsgID = ""
 						ex.quickReactMsgID = ""
 						channelExtraMu.Unlock()
-						s.Bump()
+						bumpChannelUI(s, ex)
 					})
 
 					// 6. More ⋯
@@ -1602,7 +1602,7 @@ func (w *Workbench) RenderFloatingMessageToolbar(s *shell.Shell, p components.Pa
 							ex.quickReactMsgID = ""
 						}
 						channelExtraMu.Unlock()
-						s.Bump()
+						bumpChannelUI(s, ex)
 					})
 
 					// 7. Delete 🗑 (two-step confirmation)
@@ -1617,13 +1617,13 @@ func (w *Workbench) RenderFloatingMessageToolbar(s *shell.Shell, p components.Pa
 								ex.moreMenuMsgID = ""
 							}
 							channelExtraMu.Unlock()
-							s.Bump()
+							bumpChannelUI(s, ex)
 						})
 						components.ActionButton(locales.CommonCancel(), components.ButtonGhost, p).Label("msg-delete-cancel-" + string(msg.ID)).OnClick(func() {
 							channelExtraMu.Lock()
 							ex.confirmDeleteMsgID = ""
 							channelExtraMu.Unlock()
-							s.Bump()
+							bumpChannelUI(s, ex)
 						})
 					} else {
 						floatingToolbarIconBtn("msg-delete-"+string(msg.ID), locales.ChannelsDeleteMessage(), "delete", 15, p.Ink, p.BadSoft, func() {
@@ -1632,7 +1632,7 @@ func (w *Workbench) RenderFloatingMessageToolbar(s *shell.Shell, p components.Pa
 							ex.moreMenuMsgID = ""
 							ex.quickReactMsgID = ""
 							channelExtraMu.Unlock()
-							s.Bump()
+							bumpChannelUI(s, ex)
 						})
 					}
 				})
@@ -1707,7 +1707,7 @@ func (w *Workbench) RenderFloatingMessageToolbar(s *shell.Shell, p components.Pa
 										style.Font(components.DefaultTypography.Sans),
 										style.FontSize(12),
 										style.TextColor(p.Ink),
-										style.NoWrap(true),
+										style.SingleLine(true),
 									)
 								})
 						}

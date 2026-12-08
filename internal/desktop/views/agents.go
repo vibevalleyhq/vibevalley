@@ -81,10 +81,7 @@ func getAgentsState(w *Workbench) *agentsViewState {
 	return st
 }
 
-func renderAgentsView(w *Workbench, s *shell.Shell) {
-	p := s.Env.Palette
-	st := getAgentsState(w)
-
+func renderAgentsScrollBody(w *Workbench, s *shell.Shell, p components.Palette, st *agentsViewState) {
 	ensureAgentsLoaded(s, st, false)
 
 	agentsStateMu.Lock()
@@ -156,19 +153,9 @@ func renderAgentsView(w *Workbench, s *shell.Shell) {
 		visibleTemplates = filtered
 	}
 
-	totalCount := len(orchestrators) + len(workers)
-
 	myui.Column().
-		Label("agents-view").
-		Style(style.Grow(1), style.Height(style.Percent(100)), style.Background(p.Page)).
+		Style(style.Width(style.Percent(100)), style.Align(style.Center), style.Padding(24, 24, 40, 24)).
 		Children(func() {
-			renderAgentsToolbar(s, p, st, roleFilter, totalCount, len(orchestrators), len(workers))
-
-			myui.Box().Style(style.Grow(1), style.Width(style.Percent(100)), style.MinHeight(0)).Children(func() {
-				components.ScrollContainer(p, func() {
-					myui.Column().
-						Style(style.Width(style.Percent(100)), style.Align(style.Center), style.Padding(24, 24, 40, 24)).
-						Children(func() {
 							myui.Column().
 								Style(style.Width(style.Percent(100)), style.MaxWidth(920), style.Gap(24)).
 								Children(func() {
@@ -267,7 +254,7 @@ func renderAgentsView(w *Workbench, s *shell.Shell) {
 														style.FontSize(12),
 														style.FontWeight(400),
 														style.TextColor(p.Ink),
-														style.NoWrap(true),
+														style.SingleLine(true),
 													)
 												})
 										}
@@ -292,9 +279,6 @@ func renderAgentsView(w *Workbench, s *shell.Shell) {
 									}
 								})
 						})
-				})
-			})
-		})
 }
 
 func renderAgentsToolbar(s *shell.Shell, p components.Palette, st *agentsViewState, roleFilter string, total, orchCount, workerCount int) {
@@ -321,7 +305,7 @@ func renderAgentsToolbar(s *shell.Shell, p components.Palette, st *agentsViewSta
 					style.FontSize(14),
 					style.FontWeight(600),
 					style.TextColor(p.Ink),
-					style.NoWrap(true),
+					style.SingleLine(true),
 				)
 				myui.Box().Style(style.Width(1), style.Height(16), style.Background(p.Line))
 				segmentedTabs([]labeledSegment{
@@ -388,7 +372,7 @@ func renderAgentsToolbar(s *shell.Shell, p components.Palette, st *agentsViewSta
 							style.FontSize(12.5),
 							style.FontWeight(500),
 							style.TextColor(p.OnAccent),
-							style.NoWrap(true),
+							style.SingleLine(true),
 						)
 					})
 			})
@@ -421,7 +405,7 @@ func renderToolbarGhostButton(iconName, display, a11yLabel string, p components.
 				style.FontSize(12.5),
 				style.FontWeight(400),
 				style.TextColor(p.Ink),
-				style.NoWrap(true),
+				style.SingleLine(true),
 			)
 		})
 }
@@ -508,7 +492,7 @@ func renderOrchestratorRow(w *Workbench, s *shell.Shell, p components.Palette, s
 								style.FontSize(13.5),
 								style.FontWeight(500),
 								style.TextColor(p.Ink),
-								style.NoWrap(true),
+								style.SingleLine(true),
 							)
 							renderAgentModeLabel(s, ag.Mode, p)
 							if isDefault {
@@ -523,7 +507,7 @@ func renderOrchestratorRow(w *Workbench, s *shell.Shell, p components.Palette, s
 										style.FontSize(10.5),
 										style.FontWeight(400),
 										style.TextColor(p.Muted),
-										style.NoWrap(true),
+										style.SingleLine(true),
 									)
 								})
 							}
@@ -533,7 +517,7 @@ func renderOrchestratorRow(w *Workbench, s *shell.Shell, p components.Palette, s
 							style.FontSize(12),
 							style.FontWeight(400),
 							style.TextColor(p.Muted),
-							style.NoWrap(true),
+							style.SingleLine(true),
 						)
 					})
 				})
@@ -556,7 +540,7 @@ func renderOrchestratorRow(w *Workbench, s *shell.Shell, p components.Palette, s
 						style.FontSize(11.5),
 						style.FontWeight(500),
 						style.TextColor(p.Muted),
-						style.NoWrap(true),
+						style.SingleLine(true),
 					)
 				})
 			})
@@ -627,7 +611,7 @@ func renderWorkerRow(s *shell.Shell, p components.Palette, st *agentsViewState, 
 								style.FontSize(13.5),
 								style.FontWeight(500),
 								style.TextColor(p.Ink),
-								style.NoWrap(true),
+								style.SingleLine(true),
 							)
 							renderAgentModeLabel(s, ag.Mode, p)
 							if !ag.Enabled {
@@ -641,7 +625,7 @@ func renderWorkerRow(s *shell.Shell, p components.Palette, st *agentsViewState, 
 										style.Font(components.DefaultTypography.Sans),
 										style.FontSize(10.5),
 										style.TextColor(p.Faint),
-										style.NoWrap(true),
+										style.SingleLine(true),
 									)
 								})
 							}
@@ -651,7 +635,7 @@ func renderWorkerRow(s *shell.Shell, p components.Palette, st *agentsViewState, 
 							style.FontSize(12),
 							style.FontWeight(400),
 							style.TextColor(p.Muted),
-							style.NoWrap(true),
+							style.SingleLine(true),
 						)
 					})
 				})
@@ -675,7 +659,7 @@ func renderWorkerRow(s *shell.Shell, p components.Palette, st *agentsViewState, 
 							style.FontSize(11.5),
 							style.FontWeight(500),
 							style.TextColor(p.Muted),
-							style.NoWrap(true),
+							style.SingleLine(true),
 						)
 					})
 				}
@@ -1284,7 +1268,7 @@ func renderTemplatesGallerySection(
 							style.FontSize(12),
 							style.FontWeight(400),
 							style.TextColor(p.Ink),
-							style.NoWrap(true),
+							style.SingleLine(true),
 						)
 					})
 			})
@@ -1365,10 +1349,10 @@ func renderTemplateCard(s *shell.Shell, p components.Palette, st *agentsViewStat
 								style.FontSize(13.5),
 								style.FontWeight(600),
 								style.TextColor(p.Ink),
-								style.NoWrap(true),
+								style.SingleLine(true),
 							)
 							myui.Box().Style(style.Radius(999), style.Background(p.Hover), style.PaddingX(6), style.PaddingY(1)).Children(func() {
-								myui.Text(roleLabel).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(10.5), style.TextColor(p.Muted), style.NoWrap(true))
+								myui.Text(roleLabel).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(10.5), style.TextColor(p.Muted), style.SingleLine(true))
 							})
 						})
 						if tpl.Style != nil && *tpl.Style != "" {
@@ -1376,7 +1360,7 @@ func renderTemplateCard(s *shell.Shell, p components.Palette, st *agentsViewStat
 								style.Font(components.DefaultTypography.Sans),
 								style.FontSize(11),
 								style.TextColor(p.Faint),
-								style.NoWrap(true),
+								style.SingleLine(true),
 							)
 						}
 					})
@@ -1403,7 +1387,7 @@ func renderTemplateCard(s *shell.Shell, p components.Palette, st *agentsViewStat
 					style.Font(components.DefaultTypography.Sans),
 					style.FontSize(11),
 					style.TextColor(p.Faint),
-					style.NoWrap(true),
+					style.SingleLine(true),
 				)
 				tplCopy := tpl
 				myui.ButtonBase().
@@ -1430,7 +1414,7 @@ func renderTemplateCard(s *shell.Shell, p components.Palette, st *agentsViewStat
 							style.FontSize(12),
 							style.FontWeight(400),
 							style.TextColor(p.Ink),
-							style.NoWrap(true),
+							style.SingleLine(true),
 						)
 					})
 			})
@@ -1446,7 +1430,7 @@ func renderAgentCodeMono(code string, p components.Palette) {
 		style.FontSize(11.5),
 		style.FontWeight(500),
 		style.TextColor(p.Muted),
-		style.NoWrap(true),
+		style.SingleLine(true),
 	)
 }
 
@@ -1460,7 +1444,7 @@ func renderAgentModeLabel(s *shell.Shell, mode protocol.AgentExecutionMode, p co
 		style.FontSize(11),
 		style.FontWeight(400),
 		style.TextColor(p.Faint),
-		style.NoWrap(true),
+		style.SingleLine(true),
 	)
 }
 

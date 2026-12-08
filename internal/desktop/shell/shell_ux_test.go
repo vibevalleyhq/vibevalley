@@ -5,6 +5,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/egoist/mygo/style"
+	myui "github.com/egoist/mygo/ui"
 	"vibevalley.dev/vibevalley/internal/desktop/bridge"
 	"vibevalley.dev/vibevalley/internal/protocol"
 )
@@ -153,5 +155,88 @@ func TestFormatConnLostMessageLocaleSeparator(t *testing.T) {
 	zh := formatConnLostMessage(protocol.LocaleZh, "timeout")
 	if !strings.Contains(zh, "：timeout") {
 		t.Fatalf("zh conn-lost message missing full-width colon: %q", zh)
+	}
+}
+
+func TestShellConstrainedLabelsAndBoundedScrollViewport(t *testing.T) {
+	b := bridge.NewBridge(nil)
+	longErr := strings.Repeat("connection_refused_long_diagnostic_segment_", 4)
+	b.SetStatus(bridge.ConnFailed, longErr)
+
+	sh := NewShell(b, nil, false)
+	sh.OpeningVisible = false
+	sh.SplitPaneOpen = true
+	sh.SplitSig.Set(true)
+	sh.OpenShortcutsModal()
+	var scrollEl myui.Element
+	sh.RenderMainView = func(_ *Shell) {
+		myui.ScrollView().Label("shell-test-scroll").Ref(&scrollEl).Style(style.Grow(1), style.MinHeight(0)).Children(func() {
+			myui.Column().Style(style.Height(2400)).Children(func() {
+				myui.Text("tall content")
+			})
+		})
+	}
+
+	const winW, winH = 960, 640
+	tt := myui.NewTester(func() { sh.View() }, winW, winH)
+	defer tt.Close()
+
+	// 1. ScrollView inside RenderMainView must remain bounded to viewport height (never expanded to 2400px).
+	if !scrollEl.Valid() {
+		t.Fatalf("expected shell-test-scroll element to be mounted")
+	}
+	if bnd := scrollEl.Bounds(); bnd.H > winH {
+		t.Fatalf("shell-test-scroll expanded beyond viewport: height=%v > %v", bnd.H, winH)
+	}
+
+	// 2. Connection-lost banner with 170+ char error must stay bounded within window width.
+	bannerInfo, ok := tt.AccessNamed("connection-lost-banner")
+	if !ok {
+		t.Fatalf("expected connection-lost-banner element")
+	}
+	if bnd := bannerInfo.Bounds; bnd.X+bnd.W > winW+1 {
+		t.Fatalf("connection-lost-banner overflowed viewport: right=%v > %v", bnd.X+bnd.W, winW)
+	}
+
+	// 3. Global shortcuts modal stays bounded within viewport width & height.
+	modalInfo, ok := tt.AccessNamed("global-shortcuts-modal")
+	if !ok {
+		t.Fatalf("expected global-shortcuts-modal element")
+	}
+	if bnd := modalInfo.Bounds; bnd.W > 441 || bnd.H > winH {
+		t.Fatalf("global-shortcuts-modal overflowed bounds: %+v", bnd)
+	}
+}
+
+func TestShellSplitPercentDividerDragWidensRightPane(t *testing.T) {
+	sh := NewShell(nil, nil, false)
+	sh.OpeningVisible = false
+	sh.SplitPaneOpen = true
+	sh.SplitSig.Set(true)
+
+	const winW, winH = 1000, 640
+	tt := myui.NewTester(func() { sh.View() }, winW, winH)
+	defer tt.Close()
+
+	beforePane, ok := tt.AccessNamed("shell-right-split-pane")
+	if !ok {
+		t.Fatalf("expected shell-right-split-pane")
+	}
+	beforeRatio := sh.SplitRatioSig.Peek()
+	dividerX := beforePane.Bounds.X - 2
+	dividerY := beforePane.Bounds.Y + beforePane.Bounds.H/2
+
+	// Drag the native myui.SplitPercent divider 150 DIPs to the left.
+	tt.Drag(myui.Point{X: dividerX, Y: dividerY}, myui.Point{X: dividerX - 150, Y: dividerY})
+
+	afterPane, ok := tt.AccessNamed("shell-right-split-pane")
+	if !ok {
+		t.Fatalf("expected shell-right-split-pane after drag")
+	}
+	if afterPane.Bounds.W <= beforePane.Bounds.W+80 {
+		t.Fatalf("expected dragging split divider left to widen right pane: before=%.1f after=%.1f", beforePane.Bounds.W, afterPane.Bounds.W)
+	}
+	if afterRatio := sh.SplitRatioSig.Peek(); afterRatio >= beforeRatio-0.05 {
+		t.Fatalf("expected SplitRatioSig to decrease when widening right pane: before=%.3f after=%.3f", beforeRatio, afterRatio)
 	}
 }

@@ -350,7 +350,7 @@ func ChatFeed(p components.Palette, s *shell.Shell, st *projectsViewState) {
 									style.FontSize(11.5),
 									style.FontWeight(500),
 									style.TextColor(p.Ink),
-									style.NoWrap(true),
+									style.SingleLine(true),
 								)
 								components.Icon("moveDown", 11, p.Muted)
 							})
@@ -464,7 +464,7 @@ func renderChatFeedEmptyState(p components.Palette, s *shell.Shell, st *projects
 								style.Font(components.DefaultTypography.Sans),
 								style.FontSize(11),
 								style.TextColor(p.Muted),
-								style.NoWrap(true),
+								style.SingleLine(true),
 							)
 						})
 				})
@@ -509,7 +509,7 @@ func renderEmptyContextChip(p components.Palette, icon, text string, mono bool) 
 				style.Font(fam),
 				style.FontSize(11),
 				style.TextColor(p.Muted),
-				style.NoWrap(true),
+				style.SingleLine(true),
 			)
 		})
 }
@@ -567,14 +567,14 @@ func renderActivityGroup(
 						style.FontSize(12),
 						style.FontWeight(500),
 						style.TextColor(p.Muted),
-						style.NoWrap(true),
+						style.SingleLine(true),
 					)
 					if dur := FormatChatDurationLocale(group.DurationMs, zh); dur != "" {
 						myui.Text(dur).Style(
 							style.Font(components.DefaultTypography.Sans),
 							style.FontSize(11),
 							style.TextColor(p.Faint),
-							style.NoWrap(true),
+							style.SingleLine(true),
 						)
 					}
 				})
@@ -754,7 +754,7 @@ func renderChatUserBubble(p components.Palette, s *shell.Shell, st *projectsView
 												style.Font(components.DefaultTypography.Mono),
 												style.FontSize(10.5),
 												style.TextColor(p.Muted),
-												style.NoWrap(true),
+												style.SingleLine(true),
 											)
 										})
 								}
@@ -1054,7 +1054,7 @@ func renderThinkingBlock(
 							style.FontSize(12),
 							style.FontWeight(500),
 							style.TextColor(p.Muted),
-							style.NoWrap(true),
+							style.SingleLine(true),
 						)
 						components.Icon(chev, 10, p.Faint)
 					})
@@ -1214,7 +1214,7 @@ func ActivityWidgets(
 									style.FontSize(12),
 									style.FontWeight(500),
 									style.TextColor(verbCol),
-									style.NoWrap(true),
+									style.SingleLine(true),
 								)
 							}
 							headFont := components.DefaultTypography.Mono
@@ -1234,7 +1234,7 @@ func ActivityWidgets(
 									style.Font(headFont),
 									style.FontSize(12),
 									style.TextColor(headCol),
-									style.NoWrap(true),
+									style.SingleLine(true),
 								)
 							})
 
@@ -1244,14 +1244,14 @@ func ActivityWidgets(
 								// Only show step duration on noticeably slow tool calls (>=2s) to avoid visual clutter.
 								if durationMs >= 2000 {
 									if dur := FormatChatDurationLocale(durationMs, zh); dur != "" {
-										myui.Text(dur).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(10.5), style.TextColor(p.Faint), style.NoWrap(true))
+										myui.Text(dur).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(10.5), style.TextColor(p.Faint), style.SingleLine(true))
 									}
 								}
 								if running {
-									myui.Text(locales.ChatRunning()).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(10.5), style.TextColor(p.Water), style.NoWrap(true))
+									myui.Text(locales.ChatRunning()).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(10.5), style.TextColor(p.Water), style.SingleLine(true))
 								} else if denied {
 									components.Icon("lock", 11.5, p.WarnInk)
-									myui.Text(locales.ChatDenied()).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(10.5), style.TextColor(p.WarnInk), style.NoWrap(true))
+									myui.Text(locales.ChatDenied()).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(10.5), style.TextColor(p.WarnInk), style.SingleLine(true))
 								} else if pv.Failed {
 									components.Icon("warn", 11.5, p.Berry)
 								}
@@ -1331,7 +1331,7 @@ func renderToolMetaChip(p components.Palette, text string, mono bool, fg, bg sty
 				style.Font(fam),
 				style.FontSize(10.5),
 				style.TextColor(fg),
-				style.NoWrap(true),
+				style.SingleLine(true),
 			)
 		})
 }
@@ -1350,10 +1350,10 @@ func renderToolHeaderChips(p components.Palette, pv ToolPreviewData, zh bool) {
 		}
 	case ToolPreviewEdit:
 		if pv.Added > 0 {
-			myui.Textf("+%d", pv.Added).Style(style.Font(components.DefaultTypography.Mono), style.FontSize(11), style.TextColor(p.OkInk), style.NoWrap(true))
+			myui.Textf("+%d", pv.Added).Style(style.Font(components.DefaultTypography.Mono), style.FontSize(11), style.TextColor(p.OkInk), style.SingleLine(true))
 		}
 		if pv.Removed > 0 {
-			myui.Textf("−%d", pv.Removed).Style(style.Font(components.DefaultTypography.Mono), style.FontSize(11), style.TextColor(p.Berry), style.NoWrap(true))
+			myui.Textf("−%d", pv.Removed).Style(style.Font(components.DefaultTypography.Mono), style.FontSize(11), style.TextColor(p.Berry), style.SingleLine(true))
 		}
 		if pv.Added == 0 && pv.Removed == 0 && pv.StreamingBytes > 0 {
 			if sz := FormatByteSize(pv.StreamingBytes); sz != "" {
@@ -1547,7 +1547,7 @@ func ToolPreviews(
 												style.FontSize(11.5),
 												style.FontWeight(500),
 												style.TextColor(p.Ink),
-												style.NoWrap(true),
+												style.SingleLine(true),
 											)
 											if len(g.Matches) > 0 {
 												myui.Textf("%d", len(g.Matches)).Style(
@@ -1577,7 +1577,7 @@ func ToolPreviews(
 																style.Font(components.DefaultTypography.Mono),
 																style.FontSize(10.5),
 																style.TextColor(p.Faint),
-																style.NoWrap(true),
+																style.SingleLine(true),
 															)
 														}
 														myui.Text(projectsTruncateRunes(m.Text, 120)).Style(
@@ -1651,13 +1651,13 @@ func ToolPreviews(
 											style.FontSize(12),
 											style.FontWeight(500),
 											style.TextColor(p.Ink),
-											style.NoWrap(true),
+											style.SingleLine(true),
 										)
 										myui.Text(item.Domain).Style(
 											style.Font(components.DefaultTypography.Mono),
 											style.FontSize(10.5),
 											style.TextColor(p.Faint),
-											style.NoWrap(true),
+											style.SingleLine(true),
 										)
 									})
 									if item.Snippet != "" {
@@ -1867,7 +1867,7 @@ func renderInlineTodoPreview(p components.Palette, pv ToolPreviewData, zh bool) 
 				style.Font(components.DefaultTypography.Sans),
 				style.FontSize(11),
 				style.TextColor(p.Muted),
-				style.NoWrap(true),
+				style.SingleLine(true),
 			)
 		})
 	}
@@ -1950,8 +1950,8 @@ func renderStructuredToolParams(
 							}
 						}).
 						Children(func() {
-							myui.Text(item.Key+":").Style(style.Font(components.DefaultTypography.Mono), style.FontSize(10.5), style.TextColor(p.Faint), style.NoWrap(true))
-							myui.Text(projectsTruncateRunes(item.Value, 48)).Style(style.Font(components.DefaultTypography.Mono), style.FontSize(10.5), style.TextColor(p.Ink), style.Underline(true), style.NoWrap(true))
+							myui.Text(item.Key+":").Style(style.Font(components.DefaultTypography.Mono), style.FontSize(10.5), style.TextColor(p.Faint), style.SingleLine(true))
+							myui.Text(projectsTruncateRunes(item.Value, 48)).Style(style.Font(components.DefaultTypography.Mono), style.FontSize(10.5), style.TextColor(p.Ink), style.Underline(true), style.SingleLine(true))
 						})
 				} else {
 					myui.Row().
@@ -1965,8 +1965,8 @@ func renderStructuredToolParams(
 							style.BorderColor(p.Line),
 						).
 						Children(func() {
-							myui.Text(item.Key+":").Style(style.Font(components.DefaultTypography.Mono), style.FontSize(10.5), style.TextColor(p.Faint), style.NoWrap(true))
-							myui.Text(projectsTruncateRunes(item.Value, 48)).Style(style.Font(components.DefaultTypography.Mono), style.FontSize(10.5), style.TextColor(p.Ink), style.NoWrap(true))
+							myui.Text(item.Key+":").Style(style.Font(components.DefaultTypography.Mono), style.FontSize(10.5), style.TextColor(p.Faint), style.SingleLine(true))
+							myui.Text(projectsTruncateRunes(item.Value, 48)).Style(style.Font(components.DefaultTypography.Mono), style.FontSize(10.5), style.TextColor(p.Ink), style.SingleLine(true))
 						})
 				}
 			}
@@ -2164,7 +2164,7 @@ func ChatPromptDock(p components.Palette, s *shell.Shell, st *projectsViewState)
 												style.FontSize(11.5),
 												style.FontWeight(500),
 												style.TextColor(p.Ink),
-												style.NoWrap(true),
+												style.SingleLine(true),
 											)
 											components.CompactIconButton("previous", "Previous", components.CompactToneDefault, p).
 												Label("chat-prompt-prev").
@@ -2846,7 +2846,7 @@ func renderCompactedMarker(p components.Palette, s *shell.Shell, detail string) 
 					style.Font(components.DefaultTypography.Sans),
 					style.FontSize(11),
 					style.TextColor(p.Faint),
-					style.NoWrap(true),
+					style.SingleLine(true),
 				)
 			})
 			myui.Box().Style(style.Grow(1), style.Height(1), style.Background(p.Line))
@@ -3027,7 +3027,7 @@ func renderInlinePartChip(p components.Palette, part DraftInlinePart, onRemove f
 				style.Font(components.DefaultTypography.Mono),
 				style.FontSize(10.5),
 				style.TextColor(fg),
-				style.NoWrap(true),
+				style.SingleLine(true),
 			)
 			if onRemove != nil {
 				myui.ButtonBase().

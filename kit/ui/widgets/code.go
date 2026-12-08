@@ -183,12 +183,11 @@ func CodeBlock(p components.Palette, opts CodeBlockOptions) myui.Element {
 			myui.Text(headerText).Style(
 				style.Grow(1),
 				style.MinWidth(0),
-				style.Overflow(style.Clip),
 				style.Font(components.DefaultTypography.Mono),
 				style.FontSize(11),
 				style.FontWeight(400),
 				style.TextColor(p.Muted),
-				style.NoWrap(true),
+				style.SingleLine(true),
 			)
 			myui.ButtonBase().
 				Label("code-wrap").
@@ -612,11 +611,10 @@ func DiffView(p components.Palette, opts DiffViewOptions) myui.Element {
 				myui.Text(opts.Title).Style(
 					style.Grow(1),
 					style.MinWidth(0),
-					style.Overflow(style.Clip),
 					style.Font(components.DefaultTypography.Mono),
 					style.FontSize(components.DefaultTypography.SizeXS.Size),
 					style.TextColor(p.Ink),
-					style.NoWrap(true),
+					style.SingleLine(true),
 				)
 				if added > 0 {
 					myui.Textf("+%d", added).Style(

@@ -168,7 +168,7 @@ func renderInlineDocChip(p components.Palette, iconName, title string) {
 				style.FontSize(12),
 				style.FontWeight(500),
 				style.TextColor(p.Ink),
-				style.NoWrap(true),
+				style.SingleLine(true),
 			)
 		})
 }
@@ -193,25 +193,23 @@ func renderInlineIssueChip(p components.Palette, dotColor style.Color, title str
 				style.FontSize(12),
 				style.FontWeight(500),
 				style.TextColor(p.Ink),
-				style.NoWrap(true),
+				style.SingleLine(true),
 			)
 		})
 }
 
 func renderNotesMarkdownPane(p components.Palette, s *shell.Shell, source string) {
-	components.ScrollContainer(p, func() {
-		myui.Column().
-			Label("notes-markdown-pane").
-			Style(style.Grow(1), style.Align(style.Center), style.PaddingX(44), style.PaddingY(28), style.Background(p.Page)).
-			Children(func() {
-				myui.Column().Style(style.Width(style.Percent(100)), style.MaxWidth(760)).Children(func() {
-					mymd.View(source, surfaces.PapertrailsMarkdownOptions(p)).Style(
-						style.Width(style.Percent(100)),
-						style.MaxWidth(720),
-					)
-				})
+	myui.Column().
+		Label("notes-markdown-pane").
+		Style(style.Grow(1), style.Align(style.Center), style.PaddingX(44), style.PaddingY(28), style.Background(p.Page)).
+		Children(func() {
+			myui.Column().Style(style.Width(style.Percent(100)), style.MaxWidth(760)).Children(func() {
+				mymd.View(source, surfaces.PapertrailsMarkdownOptions(p)).Style(
+					style.Width(style.Percent(100)),
+					style.MaxWidth(720),
+				)
 			})
-	})
+		})
 }
 
 func renderNotesChartPane(p components.Palette, s *shell.Shell, spec chart.ChartSpec) {
@@ -347,7 +345,7 @@ func renderNotesLibraryTopBar(p components.Palette, s *shell.Shell, st *notesVie
 					style.FontSize(13),
 					style.FontWeight(600),
 					style.TextColor(p.Ink),
-					style.NoWrap(true),
+					style.SingleLine(true),
 				)
 				myui.Row().Style(
 					style.Height(28),
@@ -375,7 +373,7 @@ func renderNotesLibraryTopBar(p components.Palette, s *shell.Shell, st *notesVie
 								style.Font(components.DefaultTypography.Sans),
 								style.FontSize(12),
 								style.TextColor(p.Ink),
-								style.NoWrap(true),
+								style.SingleLine(true),
 							)
 							if repoFilter != "" {
 								components.Icon("choose", 10, p.Muted)
@@ -387,7 +385,7 @@ func renderNotesLibraryTopBar(p components.Palette, s *shell.Shell, st *notesVie
 						style.Font(components.DefaultTypography.Sans),
 						style.FontSize(12),
 						style.TextColor(p.Ink),
-						style.NoWrap(true),
+						style.SingleLine(true),
 					)
 				})
 			})
@@ -395,7 +393,7 @@ func renderNotesLibraryTopBar(p components.Palette, s *shell.Shell, st *notesVie
 				style.Font(components.DefaultTypography.Sans),
 				style.FontSize(12),
 				style.TextColor(p.Muted),
-				style.NoWrap(true),
+				style.SingleLine(true),
 			)
 		})
 }
@@ -582,7 +580,7 @@ func renderNotesLibraryGallery(p components.Palette, s *shell.Shell, st *notesVi
 									style.FontSize(12),
 									style.FontWeight(500),
 									style.TextColor(fg),
-									style.NoWrap(true),
+									style.SingleLine(true),
 								)
 							})
 					}
@@ -646,7 +644,7 @@ func renderNotesLibraryGallery(p components.Palette, s *shell.Shell, st *notesVi
 												style.FontSize(12),
 												style.FontWeight(500),
 												style.TextColor(p.Ink),
-												style.NoWrap(true),
+												style.SingleLine(true),
 											)
 											myui.Row().Style(style.Gap(5), style.Align(style.Center)).Children(func() {
 												components.Icon(card.icon, 11.5, p.Faint)
@@ -654,7 +652,7 @@ func renderNotesLibraryGallery(p components.Palette, s *shell.Shell, st *notesVi
 													style.Font(components.DefaultTypography.Sans),
 													style.FontSize(11),
 													style.TextColor(p.Muted),
-													style.NoWrap(true),
+													style.SingleLine(true),
 												)
 											})
 										})
@@ -723,7 +721,7 @@ func renderNotesLibraryCardPreview(p components.Palette, st *notesViewState, car
 									style.FontSize(10),
 									style.FontWeight(fw),
 									style.TextColor(col),
-									style.NoWrap(true),
+									style.SingleLine(true),
 								)
 							}
 						})
@@ -733,7 +731,7 @@ func renderNotesLibraryCardPreview(p components.Palette, st *notesViewState, car
 					style.Font(components.DefaultTypography.Sans),
 					style.FontSize(10),
 					style.TextColor(p.Faint),
-					style.NoWrap(true),
+					style.SingleLine(true),
 				)
 			case card.isMedia:
 				myui.Column().Style(style.Grow(1), style.Align(style.Center), style.Justify(style.Center), style.Gap(6)).Children(func() {
@@ -763,7 +761,7 @@ func renderNotesLibraryCardPreview(p components.Palette, st *notesViewState, car
 								style.Font(components.DefaultTypography.Sans),
 								style.FontSize(10),
 								style.TextColor(p.Muted),
-								style.NoWrap(true),
+								style.SingleLine(true),
 							)
 						})
 					}
@@ -778,7 +776,7 @@ func renderNotesLibraryCardPreview(p components.Palette, st *notesViewState, car
 						style.FontSize(11),
 						style.FontWeight(500),
 						style.TextColor(p.Ink),
-						style.NoWrap(true),
+						style.SingleLine(true),
 					)
 					myui.Text(card.excerpt).Style(
 						style.Font(components.DefaultTypography.Sans),
@@ -799,7 +797,7 @@ func renderNotesLibraryCardPreview(p components.Palette, st *notesViewState, car
 								style.Font(components.DefaultTypography.Sans),
 								style.FontSize(10),
 								style.TextColor(p.Muted),
-								style.NoWrap(true),
+								style.SingleLine(true),
 							)
 						})
 					}
@@ -836,7 +834,7 @@ func renderNotesMediaTopBar(p components.Palette, s *shell.Shell, st *notesViewS
 					style.FontSize(13),
 					style.FontWeight(500),
 					style.TextColor(p.Ink),
-					style.NoWrap(true),
+					style.SingleLine(true),
 				)
 			})
 			myui.Row().Style(style.Gap(6), style.Align(style.Center)).Children(func() {
@@ -844,7 +842,7 @@ func renderNotesMediaTopBar(p components.Palette, s *shell.Shell, st *notesViewS
 					style.Font(components.DefaultTypography.Sans),
 					style.FontSize(11),
 					style.TextColor(p.Faint),
-					style.NoWrap(true),
+					style.SingleLine(true),
 				)
 				components.IconButton("clock", locales.NotesHistory(), false, p).OnClick(func() {
 					st.loadHistoryRPC(s, activeEntry.ID)

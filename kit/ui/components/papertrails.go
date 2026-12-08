@@ -108,7 +108,7 @@ func renderSegmented(options []SegmentedOption, activeID string, onChange func(i
 					style.LineHeight(DefaultTypography.SizeSM.LineHeight),
 					style.FontWeight(FontWeightMedium),
 					style.TextColor(fg),
-					style.NoWrap(true),
+					style.SingleLine(true),
 				)
 				if o.Count > 0 {
 					countColor := p.Faint
@@ -122,7 +122,7 @@ func renderSegmented(options []SegmentedOption, activeID string, onChange func(i
 						style.FontWeight(FontWeightMedium),
 						style.FontFeatures("tnum"),
 						style.TextColor(countColor),
-						style.NoWrap(true),
+						style.SingleLine(true),
 					)
 				}
 			})
@@ -152,7 +152,7 @@ func KeyCap(keys string, p Palette) myui.Element {
 			style.FontSize(DefaultTypography.Size2XS.Size),
 			style.FontWeight(FontWeightRegular),
 			style.TextColor(p.Ink),
-			style.NoWrap(true),
+			style.SingleLine(true),
 		)
 	})
 }
@@ -287,7 +287,7 @@ func ProgressRing(done, total int, p Palette) myui.Element {
 			style.FontWeight(400),
 			style.FontFeatures("tnum"),
 			style.TextColor(p.Muted),
-			style.NoWrap(true),
+			style.SingleLine(true),
 		)
 	})
 }
@@ -451,10 +451,13 @@ func NoticeStrip(iconName, message, actionLabel string, tone TagTone, onAction f
 				Icon(iconName, 12, fg)
 			}
 			myui.Text(message).Style(
+				style.Grow(1),
+				style.MinWidth(0),
 				style.Font(DefaultTypography.Sans),
 				style.FontSize(DefaultTypography.SizeXS.Size),
 				style.LineHeight(DefaultTypography.SizeXS.LineHeight),
 				style.FontWeight(FontWeightRegular),
+				style.MaxLines(2),
 				style.TextColor(fg),
 			)
 		})
@@ -478,7 +481,7 @@ func NoticeStrip(iconName, message, actionLabel string, tone TagTone, onAction f
 					style.FontSize(DefaultTypography.SizeXS.Size),
 					style.FontWeight(FontWeightRegular),
 					style.TextColor(fg),
-					style.NoWrap(true),
+					style.SingleLine(true),
 				)
 			})
 			if onAction != nil {

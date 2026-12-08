@@ -80,39 +80,9 @@ func renderNotesView(w *Workbench, s *shell.Shell) {
 					})
 
 					// Main body + optional right drawer (Revisions History / Directory Files)
-					myui.Row().Style(style.Grow(1), style.Height(style.Percent(100))).Children(func() {
-						myui.Column().Style(style.Grow(1), style.Height(style.Percent(100))).Children(func() {
-							// Document / Tab Canvas subscribes to docRev only so typing & overlay menus preserve focus.
-							myui.Dynamic(func() {
-								if st.docRev != nil {
-									_ = st.docRev.Get()
-								}
-								snap := st.snapshotNotesDoc()
-								switch snap.activeTab {
-								case notesTabEditor:
-									renderNotesDocWithOutline(p, s, st, snap.activeEntry, snap.b0Text, snap.b1Text, snap.b2Text, snap.tasks, snap.activeOutline, snap.tocExpanded, snap.toggleExpanded, snap.pendingSugs)
-								case notesTabMarkdown:
-									renderNotesMarkdownPane(p, s, snap.mdSource)
-								case notesTabBase:
-									myui.Column().Style(style.Grow(1), style.Height(style.Percent(100)), style.Padding(16), style.Background(p.Page)).Children(func() {
-										renderNotesBaseView(p, s, st, snap.activeEntry.ID)
-									})
-								case notesTabWhiteboard:
-									myui.Column().Style(style.Grow(1), style.Height(style.Percent(100)), style.Background(p.Page)).Children(func() {
-										renderNotesWhiteboardView(p, s, st)
-									})
-								case notesTabChart:
-									renderNotesChartPane(p, s, snap.chartSpec)
-								case notesTabDolly:
-									renderNotesDollyPane(p, s, st, snap.dollySpec, snap.dollyTime, snap.dollyPlaying)
-								case notesTabLibrary:
-									renderNotesLibraryGallery(p, s, st, snap.entries)
-								case notesTabMedia:
-									renderNotesMediaView(p, s, st, snap.activeEntry)
-								default:
-									renderNotesDocWithOutline(p, s, st, snap.activeEntry, snap.b0Text, snap.b1Text, snap.b2Text, snap.tasks, snap.activeOutline, snap.tocExpanded, snap.toggleExpanded, snap.pendingSugs)
-								}
-							})
+					myui.Row().Style(style.Grow(1), style.MinHeight(0), style.Height(style.Percent(100))).Children(func() {
+						myui.Column().Style(style.Grow(1), style.MinWidth(0), style.MinHeight(0), style.Height(style.Percent(100))).Children(func() {
+							renderNotesTabBody(p, s, st)
 						})
 
 						myui.Dynamic(func() {
@@ -195,7 +165,7 @@ func renderNotesSidebar(
 								style.FontSize(13),
 								style.FontWeight(600),
 								style.TextColor(p.Ink),
-								style.NoWrap(true),
+								style.SingleLine(true),
 							)
 						})
 						myui.Row().Style(style.Gap(6), style.Align(style.Center)).Children(func() {
@@ -266,7 +236,7 @@ func renderNotesSidebar(
 											style.FontSize(12),
 											style.FontWeight(500),
 											style.TextColor(p.Ink),
-											style.NoWrap(true),
+											style.SingleLine(true),
 										)
 									})
 							}
@@ -323,7 +293,7 @@ func renderNotesSidebar(
 										style.FontSize(13),
 										style.FontWeight(500),
 										style.TextColor(p.Muted),
-										style.NoWrap(true),
+										style.SingleLine(true),
 									)
 								})
 							})
@@ -352,7 +322,7 @@ func renderNotesSidebar(
 							style.FontSize(11),
 							style.FontWeight(500),
 							style.TextColor(p.Faint),
-							style.NoWrap(true),
+							style.SingleLine(true),
 						)
 						components.IconButton("add", locales.NotesNewPage(), false, p).
 							Label("notes-tree-quick-add").
@@ -430,7 +400,7 @@ func renderNoteTreeRow(
 					style.FontSize(12),
 					style.FontWeight(500),
 					style.TextColor(fg),
-					style.NoWrap(true),
+					style.SingleLine(true),
 				)
 			})
 			if hasKids {
@@ -494,7 +464,7 @@ func renderNotesTopBar(
 					style.FontSize(13),
 					style.FontWeight(500),
 					style.TextColor(p.Ink),
-					style.NoWrap(true),
+					style.SingleLine(true),
 				)
 				if activeTab != notesTabWhiteboard {
 					myui.Row().Style(
@@ -514,7 +484,7 @@ func renderNotesTopBar(
 							style.FontSize(11),
 							style.FontWeight(400),
 							style.TextColor(p.Muted),
-							style.NoWrap(true),
+							style.SingleLine(true),
 						)
 					})
 				}
@@ -528,14 +498,14 @@ func renderNotesTopBar(
 						style.Font(components.DefaultTypography.Sans),
 						style.FontSize(11),
 						style.TextColor(p.Berry),
-						style.NoWrap(true),
+						style.SingleLine(true),
 					)
 				} else if savedSeq > 0 && !isDirty && activeTab == notesTabEditor {
 					myui.Text(locales.NotesSaved()).Style(
 						style.Font(components.DefaultTypography.Sans),
 						style.FontSize(11),
 						style.TextColor(p.Faint),
-						style.NoWrap(true),
+						style.SingleLine(true),
 					)
 				}
 			})
@@ -579,7 +549,7 @@ func renderNotesTopBar(
 							style.FontSize(11),
 							style.FontWeight(400),
 							style.TextColor(p.Faint),
-							style.NoWrap(true),
+							style.SingleLine(true),
 						)
 					})
 
@@ -604,7 +574,7 @@ func renderNotesTopBar(
 								style.FontSize(11),
 								style.FontWeight(500),
 								style.TextColor(p.WarnInk),
-								style.NoWrap(true),
+								style.SingleLine(true),
 							)
 						})
 				}
@@ -669,7 +639,7 @@ func renderNotesSuggestionCard(
 						style.FontSize(12),
 						style.FontWeight(500),
 						style.TextColor(p.Ink),
-						style.NoWrap(true),
+						style.SingleLine(true),
 					)
 				})
 				myui.Row().Style(style.Gap(8), style.Align(style.Center), style.NoShrink(true)).Children(func() {
@@ -693,7 +663,7 @@ func renderNotesSuggestionCard(
 								style.FontSize(12),
 								style.FontWeight(400),
 								style.TextColor(p.Muted),
-								style.NoWrap(true),
+								style.SingleLine(true),
 							)
 						})
 					components.ActionButton(locales.NotesAccept(), components.ButtonPrimary, p).Label("suggestion-accept-" + sug.ID).OnClick(func() {
@@ -1447,7 +1417,7 @@ func renderNotesDocWithOutline(
 											style.FontSize(11),
 											style.FontWeight(500),
 											style.TextColor(fg),
-											style.NoWrap(true),
+											style.SingleLine(true),
 										)
 									})
 							}

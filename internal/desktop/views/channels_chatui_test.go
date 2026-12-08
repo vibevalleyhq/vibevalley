@@ -353,6 +353,8 @@ func TestChannelChatUIFloatingHoverToolbarActionsAndInlineEdit(t *testing.T) {
 	channelExtraMu.Lock()
 	ex.activeMsgID = msgID
 	channelExtraMu.Unlock()
+	bumpIntSignal(ex.hoverRev)
+	bumpIntSignal(ex.timelineRev)
 	sh.Bump()
 	tester.Frame()
 

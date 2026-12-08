@@ -70,16 +70,17 @@ func (w *Workbench) renderDevToolsView(s *shell.Shell) {
 	p := s.Env.Palette
 	dst := getDevToolsDiagState(w)
 
-	w.mu.RLock()
-	tab := w.DevToolsTab
-	w.mu.RUnlock()
-
 	myui.Column().
 		Label("devtools-view").
-		Style(style.Grow(1), style.Height(style.Percent(100)), style.Background(p.Page)).
+		Style(style.Grow(1), style.MinHeight(0), style.Height(style.Percent(100)), style.Background(p.Page)).
 		Children(func() {
-			// Single 44px Papertrails toolbar with windowDrag
-			myui.Row().
+			myui.Dynamic(func() {
+				trackDevToolsSignals(s)
+				w.mu.RLock()
+				tab := w.DevToolsTab
+				w.mu.RUnlock()
+				// Single 44px Papertrails toolbar with windowDrag
+				myui.Row().
 				DragWindow().
 				Style(
 					style.Height(44),
@@ -100,7 +101,7 @@ func (w *Workbench) renderDevToolsView(s *shell.Shell) {
 							style.FontSize(13),
 							style.FontWeight(600),
 							style.TextColor(p.Ink),
-							style.NoWrap(true),
+							style.SingleLine(true),
 						)
 						components.PillBadge(fmt.Sprintf("epoch %d", s.Bridge.Epoch()), p)
 					})
@@ -119,8 +120,15 @@ func (w *Workbench) renderDevToolsView(s *shell.Shell) {
 						s.Bump()
 					}, p)
 				})
+			})
 
-			components.PageBody(components.PageWidthManage, p, func() {
+			myui.Box().Style(style.Grow(1), style.Width(style.Percent(100)), style.MinHeight(0)).Children(func() {
+				persistentScroll(p, s, "devtools:main", func() {
+					trackDevToolsSignals(s)
+					w.mu.RLock()
+					tab := w.DevToolsTab
+					w.mu.RUnlock()
+					components.PageBody(components.PageWidthManage, p, func() {
 				myui.Column().
 					Style(style.Width(style.Percent(100)), style.Gap(12)).
 					Children(func() {
@@ -236,8 +244,10 @@ func (w *Workbench) renderDevToolsView(s *shell.Shell) {
 										})
 								}
 							}
-						})
+					})
 				})
+				})
+			})
 		})
 }
 

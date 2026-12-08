@@ -85,7 +85,7 @@ func renderRightFilesTab(p components.Palette, s *shell.Shell, st *projectsViewS
 									style.FontSize(11.5),
 									style.FontWeight(500),
 									style.TextColor(p.Muted),
-									style.NoWrap(true),
+									style.SingleLine(true),
 								)
 							})
 
@@ -126,7 +126,7 @@ func renderRightFilesTab(p components.Palette, s *shell.Shell, st *projectsViewS
 												style.FontSize(11.5),
 												style.FontWeight(500),
 												style.TextColor(fg),
-												style.NoWrap(true),
+												style.SingleLine(true),
 											)
 										})
 									myui.ButtonBase().
@@ -180,7 +180,7 @@ func renderRightFilesTab(p components.Palette, s *shell.Shell, st *projectsViewS
 						style.FontSize(12.5),
 						style.FontWeight(500),
 						style.TextColor(p.Ink),
-						style.NoWrap(true),
+						style.SingleLine(true),
 					)
 					myui.Row().Style(style.Align(style.Center), style.Gap(2)).Children(func() {
 						if len(openFiles) > 0 {
@@ -205,7 +205,7 @@ func renderRightFilesTab(p components.Palette, s *shell.Shell, st *projectsViewS
 										style.Font(components.DefaultTypography.Mono),
 										style.FontSize(10.5),
 										style.TextColor(p.Accent),
-										style.NoWrap(true),
+										style.SingleLine(true),
 									)
 								})
 						}
@@ -243,13 +243,11 @@ func renderRightFilesTab(p components.Palette, s *shell.Shell, st *projectsViewS
 				return
 			}
 
-			components.ScrollContainer(p, func() {
-				myui.Column().
-					Style(style.Padding(6, 8, 12, 8), style.Gap(1), style.Width(style.Percent(100))).
-					Children(func() {
-						renderGitFileTreeNodes(p, s, st, repo, tree, gitStatus, expandedDirs, 0)
-					})
-			}).Style(style.Grow(1), style.MinHeight(0))
+			myui.Column().
+				Style(style.Padding(6, 8, 12, 8), style.Gap(1), style.Width(style.Percent(100))).
+				Children(func() {
+					renderGitFileTreeNodes(p, s, st, repo, tree, gitStatus, expandedDirs, 0)
+				})
 		})
 }
 
@@ -330,7 +328,7 @@ func renderGitFileTreeNodes(
 					style.FontSize(12.5),
 					style.FontWeight(400),
 					style.TextColor(textCol),
-					style.NoWrap(true),
+					style.SingleLine(true),
 					style.Overflow(style.Clip),
 				)
 				if hasDot {
@@ -433,9 +431,8 @@ func renderRightBranchesTab(
 				)
 			}
 
-			components.ScrollContainer(p, func() {
-				myui.Column().Style(style.Padding(10, 10, 14, 10), style.Gap(12), style.Width(style.Percent(100))).Children(func() {
-					// Local Branches
+			myui.Column().Style(style.Padding(10, 10, 14, 10), style.Gap(12), style.Width(style.Percent(100))).Children(func() {
+				// Local Branches
 					myui.Column().Style(style.Gap(3)).Children(func() {
 						myui.Textf("%s (%d)", locales.ProjectsLocalBranches(), len(localBranches)).Style(
 							style.Padding(0, 4, 2, 4),
@@ -494,14 +491,14 @@ func renderRightBranchesTab(
 										style.FontSize(12),
 										style.FontWeight(500),
 										style.TextColor(fg),
-										style.NoWrap(true),
+										style.SingleLine(true),
 									)
 									if b.Upstream != "" {
 										myui.Text(b.Upstream).Style(
 											style.Font(components.DefaultTypography.Mono),
 											style.FontSize(10.5),
 											style.TextColor(p.Faint),
-											style.NoWrap(true),
+											style.SingleLine(true),
 										)
 									}
 								})
@@ -559,7 +556,7 @@ func renderRightBranchesTab(
 												style.FontSize(11.5),
 												style.FontWeight(500),
 												style.TextColor(p.Ink),
-												style.NoWrap(true),
+												style.SingleLine(true),
 											)
 											if wItem.Main {
 												components.PillBadge(locales.ProjectsMain(), p)
@@ -569,7 +566,7 @@ func renderRightBranchesTab(
 											style.Font(components.DefaultTypography.Mono),
 											style.FontSize(10.5),
 											style.TextColor(p.Faint),
-											style.NoWrap(true),
+											style.SingleLine(true),
 										)
 									})
 							}
@@ -594,14 +591,13 @@ func renderRightBranchesTab(
 										style.Font(components.DefaultTypography.Mono),
 										style.FontSize(11.5),
 										style.TextColor(p.Muted),
-										style.NoWrap(true),
+										style.SingleLine(true),
 									)
 								})
 							}
 						})
 					}
 				})
-			}).Style(style.Grow(1), style.MinHeight(0))
 		})
 }
 
@@ -684,7 +680,7 @@ func renderRightCommitsTab(p components.Palette, s *shell.Shell, st *projectsVie
 										style.FontSize(12),
 										style.FontWeight(500),
 										style.TextColor(p.Muted),
-										style.NoWrap(true),
+										style.SingleLine(true),
 									)
 								})
 							})
@@ -694,7 +690,7 @@ func renderRightCommitsTab(p components.Palette, s *shell.Shell, st *projectsVie
 								style.FontSize(11),
 								style.FontWeight(500),
 								style.TextColor(p.Accent),
-								style.NoWrap(true),
+								style.SingleLine(true),
 							)
 							myui.Text(projectsTruncateRunes(selCommit.Subject, 28)).Style(
 								style.Grow(1),
@@ -702,24 +698,22 @@ func renderRightCommitsTab(p components.Palette, s *shell.Shell, st *projectsVie
 								style.Font(components.DefaultTypography.Sans),
 								style.FontSize(11.5),
 								style.TextColor(p.Ink),
-								style.NoWrap(true),
+								style.SingleLine(true),
 							)
 						}
 					})
 
-				components.ScrollContainer(p, func() {
-					myui.Box().Style(style.Padding(10), style.Width(style.Percent(100))).Children(func() {
-						widgets.CodeBlock(p, widgets.CodeBlockOptions{
-							Language:        "diff",
-							Code:            selDiff,
-							Highlight:       widgets.ShikiHighlight,
-							ShowLineNumbers: false,
-							OnCopy: func(code string) {
-								platform.ClipboardWrite(code)
-							},
-						})
+				myui.Box().Style(style.Padding(10), style.Width(style.Percent(100))).Children(func() {
+					widgets.CodeBlock(p, widgets.CodeBlockOptions{
+						Language:        "diff",
+						Code:            selDiff,
+						Highlight:       widgets.ShikiHighlight,
+						ShowLineNumbers: false,
+						OnCopy: func(code string) {
+							platform.ClipboardWrite(code)
+						},
 					})
-				}).Style(style.Grow(1), style.MinHeight(0))
+				})
 				return
 			}
 
@@ -741,7 +735,7 @@ func renderRightCommitsTab(p components.Palette, s *shell.Shell, st *projectsVie
 						style.FontSize(11.5),
 						style.FontWeight(500),
 						style.TextColor(p.Muted),
-						style.NoWrap(true),
+						style.SingleLine(true),
 					)
 					components.IconButton("refresh", locales.ProjectsRefreshCommits(), false, p).
 						Label("right-commits-refresh").
@@ -761,9 +755,8 @@ func renderRightCommitsTab(p components.Palette, s *shell.Shell, st *projectsVie
 				return
 			}
 
-			components.ScrollContainer(p, func() {
-				myui.Column().Style(style.Padding(8, 10, 12, 10), style.Gap(4), style.Width(style.Percent(100))).Children(func() {
-					for _, cm := range commits {
+			myui.Column().Style(style.Padding(8, 10, 12, 10), style.Gap(4), style.Width(style.Percent(100))).Children(func() {
+				for _, cm := range commits {
 						c := cm
 						myui.ButtonBase().
 							Label("commit-row-"+c.ShortHash).
@@ -794,7 +787,7 @@ func renderRightCommitsTab(p components.Palette, s *shell.Shell, st *projectsVie
 									style.FontSize(12.5),
 									style.FontWeight(500),
 									style.TextColor(p.Ink),
-									style.NoWrap(true),
+									style.SingleLine(true),
 									style.Overflow(style.Clip),
 								)
 								myui.Row().Style(style.Width(style.Percent(100)), style.Align(style.Center), style.Gap(6)).Children(func() {
@@ -803,7 +796,7 @@ func renderRightCommitsTab(p components.Palette, s *shell.Shell, st *projectsVie
 										style.FontSize(11),
 										style.FontWeight(500),
 										style.TextColor(p.Accent),
-										style.NoWrap(true),
+										style.SingleLine(true),
 									)
 									myui.Text(c.Author).Style(
 										style.Grow(1),
@@ -811,19 +804,18 @@ func renderRightCommitsTab(p components.Palette, s *shell.Shell, st *projectsVie
 										style.Font(components.DefaultTypography.Sans),
 										style.FontSize(11),
 										style.TextColor(p.Muted),
-										style.NoWrap(true),
+										style.SingleLine(true),
 									)
 									myui.Text(c.RelTime).Style(
 										style.Font(components.DefaultTypography.Sans),
 										style.FontSize(10.5),
 										style.TextColor(p.Faint),
-										style.NoWrap(true),
+										style.SingleLine(true),
 									)
 								})
 							})
 					}
 				})
-			}).Style(style.Grow(1), style.MinHeight(0))
 		})
 }
 
@@ -923,7 +915,7 @@ func renderRightTerminalTab(p components.Palette, s *shell.Shell, st *projectsVi
 												style.FontSize(11),
 												style.FontWeight(500),
 												style.TextColor(fg),
-												style.NoWrap(true),
+												style.SingleLine(true),
 											)
 										})
 									myui.ButtonBase().
@@ -1222,13 +1214,13 @@ func renderCompanionGitDiff(
 											style.Font(components.DefaultTypography.Mono),
 											style.FontSize(11.5),
 											style.TextColor(p.Ink),
-											style.NoWrap(true),
+											style.SingleLine(true),
 										)
 										myui.Textf("+%d -%d", cur.Added, cur.Removed).Style(
 											style.Font(components.DefaultTypography.Mono),
 											style.FontSize(10.5),
 											style.TextColor(p.Faint),
-											style.NoWrap(true),
+											style.SingleLine(true),
 										)
 									})
 
@@ -1270,9 +1262,8 @@ func renderCompanionGitDiff(
 				})
 			}
 
-			components.ScrollContainer(p, func() {
-				myui.Column().Style(style.Padding(10, 12, 12, 12), style.Gap(10), style.Width(style.Percent(100))).Children(func() {
-					renderChangeSection(locales.ProjectsStaged(), stagedList)
+			myui.Column().Style(style.Padding(10, 12, 12, 12), style.Gap(10), style.Width(style.Percent(100))).Children(func() {
+				renderChangeSection(locales.ProjectsStaged(), stagedList)
 					renderChangeSection(locales.ProjectsUnstaged(), unstagedList)
 
 					if activeChange != nil {
@@ -1321,7 +1312,6 @@ func renderCompanionGitDiff(
 						)
 					}
 				})
-			}).Style(style.Grow(1), style.MinHeight(0))
 		})
 }
 
@@ -1400,11 +1390,10 @@ func renderCompanionTrajectoryMinimap(p components.Palette, s *shell.Shell, st *
 
 	editedFiles := ExtractHudEditedFiles(events)
 
-	components.ScrollContainer(p, func() {
-		myui.Column().
-			Label("projects-companion-history").
-			Style(style.Padding(12), style.Gap(10), style.Width(style.Percent(100))).
-			Children(func() {
+	myui.Column().
+		Label("projects-companion-history").
+		Style(style.Padding(12), style.Gap(10), style.Width(style.Percent(100))).
+		Children(func() {
 				if len(editedFiles) > 0 {
 					myui.Column().Style(style.Gap(4)).Children(func() {
 						myui.Textf("%s (%d)", locales.ProjectsEditedFiles(), len(editedFiles)).Style(
@@ -1442,14 +1431,14 @@ func renderCompanionTrajectoryMinimap(p components.Palette, s *shell.Shell, st *
 										style.Font(components.DefaultTypography.Mono),
 										style.FontSize(11.5),
 										style.TextColor(p.Ink),
-										style.NoWrap(true),
+										style.SingleLine(true),
 									)
 									if item.Added > 0 || item.Removed > 0 {
 										myui.Textf("+%d -%d", item.Added, item.Removed).Style(
 											style.Font(components.DefaultTypography.Mono),
 											style.FontSize(10.5),
 											style.TextColor(p.Faint),
-											style.NoWrap(true),
+											style.SingleLine(true),
 										)
 									}
 								})
@@ -1550,7 +1539,7 @@ func renderCompanionTrajectoryMinimap(p components.Palette, s *shell.Shell, st *
 										style.FontSize(11.5),
 										style.FontWeight(500),
 										style.TextColor(p.Ink),
-										style.NoWrap(true),
+										style.SingleLine(true),
 									)
 								})
 								myui.Row().Style(style.Align(style.Center), style.Gap(5), style.NoShrink(true)).Children(func() {
@@ -1562,7 +1551,7 @@ func renderCompanionTrajectoryMinimap(p components.Palette, s *shell.Shell, st *
 											style.Font(components.DefaultTypography.Sans),
 											style.FontSize(10.5),
 											style.TextColor(p.Faint),
-											style.NoWrap(true),
+											style.SingleLine(true),
 										)
 									}
 								})
@@ -1581,7 +1570,6 @@ func renderCompanionTrajectoryMinimap(p components.Palette, s *shell.Shell, st *
 						})
 				}
 			})
-	}).Style(style.Grow(1), style.MinHeight(0))
 }
 
 func renderProjectsEmptyState(p components.Palette, s *shell.Shell, _ *projectsViewState) {

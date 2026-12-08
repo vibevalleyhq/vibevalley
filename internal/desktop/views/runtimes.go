@@ -71,148 +71,78 @@ func getRuntimesState(w *Workbench) *runtimesViewState {
 	return st
 }
 
-func renderRuntimesView(w *Workbench, s *shell.Shell) {
-	p := s.Env.Palette
-	st := getRuntimesState(w)
-
-	ensureRuntimesLoaded(s, st, false)
-
-	runtimesStateMu.Lock()
-	list := slices.Clone(st.runtimes)
-	selID := st.selectedID
-	sidebarOpen := st.sidebarOpen
-	inspectorOpen := st.inspectorOpen
-	modelPickerOpen := st.modelPickerOpen
-	if selID == "" && len(list) > 0 {
-		selID = list[0].Id
-		st.selectedID = selID
+func renderRuntimesMainBody(w *Workbench, s *shell.Shell, p components.Palette, st *runtimesViewState, selected *protocol.RuntimeInfo, modelPickerOpen bool) {
+	if selected == nil {
+		myui.Box().Style(style.Grow(1), style.Padding(32)).Children(func() {
+			components.EmptyCard(
+				locales.RuntimesNoRuntimesDetected(),
+				locales.RuntimesInstallClaudeCodeCodex(),
+				locales.RuntimesRecheck(),
+				"",
+				func() {
+					ensureRuntimesLoaded(s, st, true)
+					s.Bump()
+				},
+				p,
+			)
+		})
+		return
 	}
-	var selected *protocol.RuntimeInfo
-	for i := range list {
-		if list[i].Id == selID {
-			cp := list[i]
-			selected = &cp
-			break
-		}
-	}
-	if selected == nil && len(list) > 0 {
-		cp := list[0]
-		selected = &cp
-		st.selectedID = cp.Id
-	}
-	runtimesStateMu.Unlock()
-
-	myui.Row().
-		Label("runtimes-view").
-		Style(style.Grow(1), style.Height(style.Percent(100)), style.Background(p.Page)).
+	myui.Column().
+		Style(style.Width(style.Percent(100)), style.Align(style.Center), style.Padding(24, 32, 40, 32)).
 		Children(func() {
-			if sidebarOpen {
-				renderRuntimesSidebar(w, s, p, st, list, selID)
-			}
-
-			// Right pure-paper workspace panel.
 			myui.Column().
-				Label("runtimes-main").
-				Style(style.Grow(1), style.MinWidth(0), style.Height(style.Percent(100)), style.Background(p.Page)).
+				Label("runtime-detail").
+				Style(style.Width(style.Percent(100)), style.MaxWidth(780), style.Gap(24)).
 				Children(func() {
-					renderRuntimesDetailTopBar(s, p, st, selected, sidebarOpen, inspectorOpen)
-
-					if selected == nil {
-						myui.Box().Style(style.Grow(1), style.Padding(32)).Children(func() {
-							components.EmptyCard(
-								locales.RuntimesNoRuntimesDetected(),
-								locales.RuntimesInstallClaudeCodeCodex(),
-								locales.RuntimesRecheck(),
-								"",
-								func() {
-									ensureRuntimesLoaded(s, st, true)
-									s.Bump()
-								},
-								p,
-							)
-						})
-						return
-					}
-
-					myui.Box().Style(style.Grow(1), style.Width(style.Percent(100)), style.MinHeight(0)).Children(func() {
-						components.ScrollContainer(p, func() {
-							myui.Column().
-								Style(style.Width(style.Percent(100)), style.Align(style.Center), style.Padding(24, 32, 40, 32)).
-								Children(func() {
-									myui.Column().
-										Label("runtime-detail").
-										Style(style.Width(style.Percent(100)), style.MaxWidth(780), style.Gap(24)).
-										Children(func() {
-											renderRuntimeHero(s, p, st, *selected)
-											renderRuntimeAccountCard(s, p, *selected)
-											renderRuntimeRunStatsCard(w, s, p, *selected)
-											renderRuntimeSettingsCard(s, p, st, *selected, modelPickerOpen)
-											renderRuntimeModelsCard(s, p, *selected)
-										})
-								})
-						})
-					})
+					renderRuntimeHero(s, p, st, *selected)
+					renderRuntimeAccountCard(s, p, *selected)
+					renderRuntimeRunStatsCard(w, s, p, *selected)
+					renderRuntimeSettingsCard(s, p, st, *selected, modelPickerOpen)
+					renderRuntimeModelsCard(s, p, *selected)
 				})
-
-			if inspectorOpen && selected != nil {
-				renderRuntimeInspector(s, p, st, *selected)
-			}
 		})
 }
 
-func renderRuntimesSidebar(w *Workbench, s *shell.Shell, p components.Palette, st *runtimesViewState, list []protocol.RuntimeInfo, selID string) {
-	_ = w
-	myui.Column().
-		Label("runtimes-sidebar").
+func renderRuntimesSidebarHeader(s *shell.Shell, p components.Palette, st *runtimesViewState, count int) {
+	myui.Row().
+		DragWindow().
 		Style(
-			style.Width(256),
+			style.Height(44),
+			style.Width(style.Percent(100)),
 			style.NoShrink(true),
-			style.Height(style.Percent(100)),
-			style.Background(p.Side),
-			style.BorderWidth(0, 1, 0, 0),
+			style.PaddingX(10),
+			style.Gap(6),
+			style.Align(style.Center),
+			style.BorderWidth(0, 0, 1, 0),
 			style.BorderColor(p.Line),
 		).
 		Children(func() {
-			// 44px sidebar header matching runtimes-light.png.
-			myui.Row().
-				DragWindow().
-				Style(
-					style.Height(44),
-					style.Width(style.Percent(100)),
-					style.NoShrink(true),
-					style.PaddingX(10),
-					style.Gap(6),
-					style.Align(style.Center),
-					style.BorderWidth(0, 0, 1, 0),
-					style.BorderColor(p.Line),
-				).
-				Children(func() {
-					components.IconButton("sidebar", locales.RuntimesToggleSidebar(), true, p).OnClick(func() {
-						runtimesStateMu.Lock()
-						st.sidebarOpen = false
-						runtimesStateMu.Unlock()
-						s.Bump()
-					})
-					myui.Text(locales.RuntimesRuntimes()).Style(
-						style.Grow(1),
-						style.MinWidth(0),
-						style.Font(components.DefaultTypography.Sans),
-						style.FontSize(13.5),
-						style.FontWeight(600),
-						style.TextColor(p.Ink),
-						style.NoWrap(true),
-					)
-					countPill(len(list), p)
-					components.IconButton("refresh", locales.RuntimesRefreshAllRuntimes(), false, p).OnClick(func() {
-						ensureRuntimesLoaded(s, st, true)
-						s.Bump()
-					})
-				})
+			components.IconButton("sidebar", locales.RuntimesToggleSidebar(), true, p).OnClick(func() {
+				runtimesStateMu.Lock()
+				st.sidebarOpen = false
+				runtimesStateMu.Unlock()
+				s.Bump()
+			})
+			myui.Text(locales.RuntimesRuntimes()).Style(
+				style.Grow(1),
+				style.MinWidth(0),
+				style.Font(components.DefaultTypography.Sans),
+				style.FontSize(13.5),
+				style.FontWeight(600),
+				style.TextColor(p.Ink),
+				style.SingleLine(true),
+			)
+			countPill(count, p)
+			components.IconButton("refresh", locales.RuntimesRefreshAllRuntimes(), false, p).OnClick(func() {
+				ensureRuntimesLoaded(s, st, true)
+				s.Bump()
+			})
+		})
+}
 
-			// Machine-grouped runtime rows.
-			myui.Box().Style(style.Grow(1), style.Width(style.Percent(100)), style.MinHeight(0)).Children(func() {
-				components.ScrollContainer(p, func() {
-					myui.Column().Style(style.Width(style.Percent(100)), style.Padding(8, 8, 24, 8), style.Gap(2)).Children(func() {
+func renderRuntimesSidebarList(s *shell.Shell, p components.Palette, st *runtimesViewState, list []protocol.RuntimeInfo, selID string) {
+	myui.Column().Style(style.Width(style.Percent(100)), style.Padding(8, 8, 24, 8), style.Gap(2)).Children(func() {
 						// Machine header ("● Local ... 本机")
 						myui.Row().Style(
 							style.Width(style.Percent(100)),
@@ -228,7 +158,7 @@ func renderRuntimesSidebar(w *Workbench, s *shell.Shell, p components.Palette, s
 								style.FontSize(11),
 								style.FontWeight(500),
 								style.TextColor(p.Faint),
-								style.NoWrap(true),
+								style.SingleLine(true),
 							)
 							myui.Box().Style(
 								style.Radius(999),
@@ -241,7 +171,7 @@ func renderRuntimesSidebar(w *Workbench, s *shell.Shell, p components.Palette, s
 									style.FontSize(10.5),
 									style.FontWeight(400),
 									style.TextColor(p.Faint),
-									style.NoWrap(true),
+									style.SingleLine(true),
 								)
 							})
 						})
@@ -297,7 +227,7 @@ func renderRuntimesSidebar(w *Workbench, s *shell.Shell, p components.Palette, s
 										style.FontSize(13),
 										style.FontWeight(500),
 										style.TextColor(fg),
-										style.NoWrap(true),
+										style.SingleLine(true),
 									)
 									if ver != "" {
 										myui.Text(ver).Style(
@@ -305,7 +235,7 @@ func renderRuntimesSidebar(w *Workbench, s *shell.Shell, p components.Palette, s
 											style.FontSize(11),
 											style.FontWeight(400),
 											style.TextColor(p.Faint),
-											style.NoWrap(true),
+											style.SingleLine(true),
 										)
 									}
 									components.StatusDot(7, dotColor)
@@ -344,9 +274,6 @@ func renderRuntimesSidebar(w *Workbench, s *shell.Shell, p components.Palette, s
 								})
 						}
 					})
-				})
-			})
-		})
 }
 
 func renderRuntimesDetailTopBar(s *shell.Shell, p components.Palette, st *runtimesViewState, selected *protocol.RuntimeInfo, sidebarOpen, inspectorOpen bool) {
@@ -382,7 +309,7 @@ func renderRuntimesDetailTopBar(s *shell.Shell, p components.Palette, st *runtim
 						style.FontSize(13.5),
 						style.FontWeight(600),
 						style.TextColor(p.Ink),
-						style.NoWrap(true),
+						style.SingleLine(true),
 					)
 					myui.Row().Style(
 						style.Height(20),
@@ -400,7 +327,7 @@ func renderRuntimesDetailTopBar(s *shell.Shell, p components.Palette, st *runtim
 							style.FontSize(11),
 							style.FontWeight(500),
 							style.TextColor(p.Muted),
-							style.NoWrap(true),
+							style.SingleLine(true),
 						)
 					})
 				} else {
@@ -459,7 +386,7 @@ func renderRuntimeHero(s *shell.Shell, p components.Palette, st *runtimesViewSta
 							style.FontSize(20),
 							style.FontWeight(600),
 							style.TextColor(p.Ink),
-							style.NoWrap(true),
+							style.SingleLine(true),
 						)
 						myui.Row().Style(
 							style.Height(20),
@@ -475,7 +402,7 @@ func renderRuntimeHero(s *shell.Shell, p components.Palette, st *runtimesViewSta
 								style.FontSize(11),
 								style.FontWeight(500),
 								style.TextColor(badgeFg),
-								style.NoWrap(true),
+								style.SingleLine(true),
 							)
 						})
 					})
@@ -496,7 +423,7 @@ func renderRuntimeHero(s *shell.Shell, p components.Palette, st *runtimesViewSta
 					style.FontSize(12),
 					style.FontWeight(400),
 					style.TextColor(p.Muted),
-					style.NoWrap(true),
+					style.SingleLine(true),
 				)
 				components.ToggleSwitch(rt.Settings.Enabled, "Toggle Runtime "+rt.Id, func() {
 					next := rt.Settings
@@ -625,7 +552,7 @@ func renderRuntimeRunStatsCard(w *Workbench, s *shell.Shell, p components.Palett
 					style.FontSize(11.5),
 					style.FontWeight(400),
 					style.TextColor(p.Muted),
-					style.NoWrap(true),
+					style.SingleLine(true),
 				)
 				components.Icon("next", 11, p.Faint)
 			})
@@ -749,7 +676,7 @@ func renderRuntimeSettingsCard(s *shell.Shell, p components.Palette, st *runtime
 								style.FontSize(12.5),
 								style.FontWeight(400),
 								style.TextColor(p.Ink),
-								style.NoWrap(true),
+								style.SingleLine(true),
 							)
 							components.Icon("choose", 12, p.Faint)
 						})
@@ -888,7 +815,7 @@ func renderRuntimeSettingsCard(s *shell.Shell, p components.Palette, st *runtime
 								style.Font(components.DefaultTypography.Mono),
 								style.FontSize(11.5),
 								style.TextColor(p.Ink),
-								style.NoWrap(true),
+								style.SingleLine(true),
 							)
 							myui.ButtonBase().Label("Remove Env " + envKey).Style(style.Cursor(style.CursorPointer)).OnClick(func() {
 								next := rt.Settings
@@ -950,7 +877,7 @@ func renderRuntimeSettingsCard(s *shell.Shell, p components.Palette, st *runtime
 							style.FontSize(12.5),
 							style.FontWeight(400),
 							style.TextColor(p.Ink),
-							style.NoWrap(true),
+							style.SingleLine(true),
 						)
 					})
 			})
@@ -1028,7 +955,7 @@ func renderRuntimeModelsCard(s *shell.Shell, p components.Palette, rt protocol.R
 						style.FontSize(12.5),
 						style.FontWeight(400),
 						style.TextColor(p.Ink),
-						style.NoWrap(true),
+						style.SingleLine(true),
 					)
 					if m.IsDefault {
 						myui.Box().Style(
@@ -1042,7 +969,7 @@ func renderRuntimeModelsCard(s *shell.Shell, p components.Palette, rt protocol.R
 								style.FontSize(10.5),
 								style.FontWeight(500),
 								style.TextColor(p.OkInk),
-								style.NoWrap(true),
+								style.SingleLine(true),
 							)
 						})
 					}
@@ -1056,7 +983,7 @@ func renderRuntimeModelsCard(s *shell.Shell, p components.Palette, rt protocol.R
 						style.Font(components.DefaultTypography.Sans),
 						style.FontSize(11.5),
 						style.TextColor(p.Muted),
-						style.NoWrap(true),
+						style.SingleLine(true),
 					)
 				}
 			})
@@ -1142,9 +1069,9 @@ func renderRuntimeInspector(s *shell.Shell, p components.Palette, st *runtimesVi
 							}
 							myui.Row().Style(style.Width(style.Percent(100)), style.Padding(10, 12, 10, 12), style.Gap(8), style.Align(style.Center)).Children(func() {
 								myui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(2)).Children(func() {
-									myui.Text(curSrv.Name).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(12), style.FontWeight(500), style.TextColor(p.Ink), style.NoWrap(true))
+									myui.Text(curSrv.Name).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(12), style.FontWeight(500), style.TextColor(p.Ink), style.SingleLine(true))
 									if curSrv.Description != "" {
-										myui.Text(curSrv.Description).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(11), style.TextColor(p.Muted), style.NoWrap(true))
+										myui.Text(curSrv.Description).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(11), style.TextColor(p.Muted), style.SingleLine(true))
 									}
 								})
 								components.ToggleSwitch(curSrv.Enabled, "Toggle MCP "+curSrv.Name, func() {

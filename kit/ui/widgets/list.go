@@ -47,7 +47,7 @@ func VirtualList[T any, K comparable](p components.Palette, opts VirtualListOpti
 	if opts.Selected != nil {
 		el.Select(opts.Selected)
 	}
-	return el.Style(style.Grow(1)).Element
+	return el.Style(style.Grow(1), style.MinHeight(0), style.MinWidth(0)).Element
 }
 
 // ViewportWindow describes a bounded [Start, End) slice of items to mount for
@@ -152,6 +152,8 @@ func DataTable[T any, K comparable](p components.Palette, opts DataTableOptions[
 	}
 	return el.Style(
 		style.Grow(1),
+		style.MinHeight(0),
+		style.MinWidth(0),
 		style.Background(p.Page),
 		style.BorderWidth(1),
 		style.BorderColor(p.Line),
@@ -175,13 +177,16 @@ func TreeView(p components.Palette, roots []TreeItemNode, selected *myui.Signal[
 		func(n TreeItemNode) string { return n.ID },
 		func(n TreeItemNode) []TreeItemNode { return n.Children },
 		func(n TreeItemNode, r myui.TreeRow) {
-			row := myui.Row().Label(n.Label).Style(style.Gap(6), style.Align(style.Center)).Children(func() {
+			row := myui.Row().Label(n.Label).Style(style.Gap(6), style.MinWidth(0), style.Align(style.Center)).Children(func() {
 				if n.Icon != "" {
 					components.Icon(n.Icon, 14, p.Muted)
 				}
 				myui.Text(n.Label).Style(
+					style.Grow(1),
+					style.MinWidth(0),
 					style.Font(components.DefaultTypography.Sans),
 					style.FontSize(components.DefaultTypography.SizeSM.Size),
+					style.SingleLine(true),
 					style.TextColor(p.Ink),
 				)
 				if n.Badge != "" {
@@ -207,6 +212,8 @@ func TreeView(p components.Palette, roots []TreeItemNode, selected *myui.Signal[
 	}
 	return el.Style(
 		style.Grow(1),
+		style.MinHeight(0),
+		style.MinWidth(0),
 		style.Background(p.Side),
 		style.Padding(4),
 		style.Radius(components.DefaultRadii.MD),

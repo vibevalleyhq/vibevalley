@@ -19,73 +19,75 @@ import (
 
 func (w *Workbench) renderSessionsView(s *shell.Shell) {
 	p := s.Env.Palette
-	slice := s.Bridge.Sessions()
-	allSessions := slice.Sessions
-
-	w.mu.RLock()
-	selID := w.SelectedSessionID
-	if subID := strings.TrimPrefix(strings.TrimSpace(s.SubRoute), "/"); subID != "" {
-		selID = subID
-	}
-	activeTab := w.SessionTab
-	scope := w.SessionScope
-	files := w.WorkspaceFiles
-	filePath := w.ViewerFilePath
-	content := w.ViewerContent
-	oldContent := w.ViewerOldContent
-	w.mu.RUnlock()
-	if scope == "" {
-		scope = "all"
-	}
-
-	query := ""
-	if w.SessionSearch != nil {
-		query = strings.TrimSpace(strings.ToLower(w.SessionSearch.Get()))
-	}
-
-	activeCount := 0
-	sessions := make([]protocol.SessionView, 0, len(allSessions))
-	for _, sess := range allSessions {
-		isActive := sess.Phase.Tag == protocol.PhaseKindWorking || sess.Phase.Tag == protocol.PhaseKindResting
-		if isActive {
-			activeCount++
+	snapshotSessions := func() (*protocol.SessionsSlice, []protocol.SessionView, []protocol.SessionView, *protocol.SessionView, string, string, string, int, []widgets.TreeItemNode, string, string, string) {
+		slice := s.Bridge.Sessions()
+		allSessions := slice.Sessions
+		w.mu.RLock()
+		selID := w.SelectedSessionID
+		if subID := strings.TrimPrefix(strings.TrimSpace(s.SubRoute), "/"); subID != "" {
+			selID = subID
 		}
-		if scope == "active" && !isActive {
-			continue
+		activeTab := w.SessionTab
+		scope := w.SessionScope
+		files := w.WorkspaceFiles
+		filePath := w.ViewerFilePath
+		content := w.ViewerContent
+		oldContent := w.ViewerOldContent
+		w.mu.RUnlock()
+		if scope == "" {
+			scope = "all"
 		}
-		if query != "" {
-			name := strings.ToLower(sess.Name + " " + string(sess.Id) + " " + sess.Runtime + " " + sess.Brief)
-			if !strings.Contains(name, query) {
+		query := ""
+		if w.SessionSearch != nil {
+			query = strings.TrimSpace(strings.ToLower(w.SessionSearch.Get()))
+		}
+		activeCount := 0
+		sessions := make([]protocol.SessionView, 0, len(allSessions))
+		for _, sess := range allSessions {
+			isActive := sess.Phase.Tag == protocol.PhaseKindWorking || sess.Phase.Tag == protocol.PhaseKindResting
+			if isActive {
+				activeCount++
+			}
+			if scope == "active" && !isActive {
 				continue
 			}
+			if query != "" {
+				name := strings.ToLower(sess.Name + " " + string(sess.Id) + " " + sess.Runtime + " " + sess.Brief)
+				if !strings.Contains(name, query) {
+					continue
+				}
+			}
+			sessions = append(sessions, sess)
 		}
-		sessions = append(sessions, sess)
-	}
-
-	var selected *protocol.SessionView
-	for i := range sessions {
-		if string(sessions[i].Id) == selID {
-			selected = &sessions[i]
-			break
+		var selected *protocol.SessionView
+		for i := range sessions {
+			if string(sessions[i].Id) == selID {
+				selected = &sessions[i]
+				break
+			}
 		}
-	}
-	if selected == nil && len(sessions) > 0 {
-		selected = &sessions[0]
-		selID = string(selected.Id)
+		if selected == nil && len(sessions) > 0 {
+			selected = &sessions[0]
+			selID = string(selected.Id)
+		}
+		return slice, allSessions, sessions, selected, selID, activeTab, scope, activeCount, files, filePath, content, oldContent
 	}
 
 	myui.Column().
 		Label("sessions-view").
-		Style(style.Grow(1), style.Height(style.Percent(100)), style.Background(p.Page)).
+		Style(style.Grow(1), style.MinHeight(0), style.Height(style.Percent(100)), style.Background(p.Page)).
 		Children(func() {
-			// Single clean 44px Papertrails toolbar matching workspace/runs baseline.
-			components.Toolbar(p, func() {
+			myui.Dynamic(func() {
+				trackSessionsSignals(s)
+				_, _, sessions, _, _, activeTab, _, activeCount, _, _, _, _ := snapshotSessions()
+				// Single clean 44px Papertrails toolbar matching workspace/runs baseline.
+				components.Toolbar(p, func() {
 				myui.Text(locales.SessionsSessions()).Style(
 					style.Font(components.DefaultTypography.Sans),
 					style.FontSize(13),
 					style.FontWeight(600),
 					style.TextColor(p.Ink),
-					style.NoWrap(true),
+					style.SingleLine(true),
 				)
 				countPill(len(sessions), p)
 				if activeCount > 0 {
@@ -112,6 +114,7 @@ func (w *Workbench) renderSessionsView(s *shell.Shell) {
 					}
 				})
 			})
+			})
 
 			myui.Row().
 				Style(style.Grow(1), style.MinHeight(0), style.Width(style.Percent(100)), style.Overflow(style.Clip)).
@@ -122,6 +125,7 @@ func (w *Workbench) renderSessionsView(s *shell.Shell) {
 						Style(
 							style.Width(260),
 							style.NoShrink(true),
+							style.MinHeight(0),
 							style.Height(style.Percent(100)),
 							style.Background(p.Side),
 							style.BorderWidth(0, 1, 0, 0),
@@ -132,17 +136,23 @@ func (w *Workbench) renderSessionsView(s *shell.Shell) {
 						Children(func() {
 							components.SearchField(w.SessionSearch, locales.SessionsFilterSessions(), p)
 
-							components.SegmentedControlBlock([]components.SegmentedOption{
-								{ID: "all", Label: locales.CommonAll(), Count: len(allSessions)},
-								{ID: "active", Label: locales.CommonActive(), Count: activeCount},
-							}, scope, func(next string) {
-								w.mu.Lock()
-								w.SessionScope = next
-								w.mu.Unlock()
-								s.Bump()
-							}, p)
+							myui.Dynamic(func() {
+								trackSessionsSignals(s)
+								_, allSessions, _, _, _, _, scope, activeCount, _, _, _, _ := snapshotSessions()
+								components.SegmentedControlBlock([]components.SegmentedOption{
+									{ID: "all", Label: locales.CommonAll(), Count: len(allSessions)},
+									{ID: "active", Label: locales.CommonActive(), Count: activeCount},
+								}, scope, func(next string) {
+									w.mu.Lock()
+									w.SessionScope = next
+									w.mu.Unlock()
+									s.Bump()
+								}, p)
+							})
 
-							components.ScrollContainer(p, func() {
+							persistentScroll(p, s, "sessions:sidebar", func() {
+								trackSessionsSignals(s)
+								slice, _, sessions, _, selID, _, _, _, _, _, _, _ := snapshotSessions()
 								myui.Column().Style(style.Gap(6), style.Width(style.Percent(100))).Children(func() {
 									if len(sessions) == 0 {
 										myui.Text(locales.SessionsNoActiveAgentSessions()).Style(
@@ -211,7 +221,7 @@ func (w *Workbench) renderSessionsView(s *shell.Shell) {
 																style.FontSize(12.5),
 																style.FontWeight(500),
 																style.TextColor(p.Ink),
-																style.NoWrap(true),
+																style.SingleLine(true),
 															)
 															components.Tag(sessionPhaseLabel(s, sess.Phase.Tag), sessionPhaseTone(sess.Phase.Tag), p)
 														})
@@ -219,7 +229,7 @@ func (w *Workbench) renderSessionsView(s *shell.Shell) {
 															style.Font(components.DefaultTypography.Mono),
 															style.FontSize(10.5),
 															style.TextColor(p.Faint),
-															style.NoWrap(true),
+															style.SingleLine(true),
 														)
 													})
 												})
@@ -228,7 +238,7 @@ func (w *Workbench) renderSessionsView(s *shell.Shell) {
 														style.Font(components.DefaultTypography.Sans),
 														style.FontSize(11.5),
 														style.TextColor(p.Muted),
-														style.NoWrap(true),
+														style.SingleLine(true),
 													)
 												}
 											})
@@ -282,9 +292,13 @@ func (w *Workbench) renderSessionsView(s *shell.Shell) {
 					// Main session detail surface on pure warm paper canvas
 					myui.Column().
 						Label("sessions-detail").
-						Style(style.Grow(1), style.MinWidth(0), style.Height(style.Percent(100)), style.Padding(16), style.Gap(12), style.Overflow(style.Scroll)).
+						Style(style.Grow(1), style.MinWidth(0), style.MinHeight(0), style.Height(style.Percent(100))).
 						Children(func() {
-							switch activeTab {
+							persistentScroll(p, s, "sessions:detail", func() {
+								trackSessionsSignals(s)
+								_, _, _, selected, _, activeTab, _, _, files, filePath, content, oldContent := snapshotSessions()
+								myui.Column().Style(style.Width(style.Percent(100)), style.Padding(16), style.Gap(12)).Children(func() {
+									switch activeTab {
 							case "terminal":
 								w.renderSplitTerminalView(s, p)
 							case "files":
@@ -331,6 +345,8 @@ func (w *Workbench) renderSessionsView(s *shell.Shell) {
 							default:
 								renderSessionTrajectory(p, s, selected)
 							}
+								})
+							})
 						})
 				})
 		})

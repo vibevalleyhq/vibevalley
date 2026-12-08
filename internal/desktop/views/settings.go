@@ -775,9 +775,7 @@ func defaultProviderConfigs() []ProviderConfig {
 	}
 }
 
-func (w *Workbench) renderSettingsView(s *shell.Shell) {
-	p := s.Env.Palette
-
+func (w *Workbench) snapshotSettingsTab(s *shell.Shell) (string, string, string, []ProviderConfig, string, bool) {
 	w.mu.RLock()
 	tab := w.SettingsTab
 	if strings.HasPrefix(s.SubRoute, "/remote") {
@@ -796,7 +794,6 @@ func (w *Workbench) renderSettingsView(s *shell.Shell) {
 	providers := append([]ProviderConfig(nil), w.ProviderConfigs...)
 	selProvID := w.SelectedProviderID
 	tailscale := w.TailscaleEnabled
-	pairCode := w.PairingCode
 	w.mu.RUnlock()
 
 	pageTitle := locales.SettingsGeneral()
@@ -824,75 +821,45 @@ func (w *Workbench) renderSettingsView(s *shell.Shell) {
 		pageTitle = locales.SettingsDataAbout()
 		pageDesc = locales.SettingsSelfUpdaterStatusLocal()
 	}
+	return tab, pageTitle, pageDesc, providers, selProvID, tailscale
+}
 
-	// 2-column Papertrails Settings layout matching /tmp/vv-vdp-baseline/settings-general-light.png
-	myui.Row().
-		Label("settings-view").
-		Style(style.Grow(1), style.Height(style.Percent(100)), style.Background(p.Page)).
-		Children(func() {
-			// Left 224px warm grouped navigation sidebar (TSX SettingsPage.tsx:508)
-			w.renderSettingsSidebar(s, p, tab)
+func (w *Workbench) renderSettingsPageBody(s *shell.Shell, p components.Palette) {
+	tab, _, pageDesc, providers, selProvID, tailscale := w.snapshotSettingsTab(s)
+	w.mu.RLock()
+	pairCode := w.PairingCode
+	w.mu.RUnlock()
 
-			// Right clean paper page with 44px PageHeader + centered 720px cards
-			myui.Column().
-				Style(style.Grow(1), style.Height(style.Percent(100)), style.Background(p.Page)).
-				Children(func() {
-					// Single clean 44px PageHeader with windowDrag (TSX layout.tsx:49)
-					myui.Row().
-						DragWindow().
-						Style(
-							style.Height(44),
-							style.PaddingX(32),
-							style.Align(style.Center),
-							style.Justify(style.Center),
-							style.Background(p.Page),
-							style.BorderWidth(0, 0, 1, 0),
-							style.BorderColor(p.Line),
-							style.NoShrink(true),
-						).
-						Children(func() {
-							myui.Row().Style(style.Width(style.Percent(100)), style.MaxWidth(720), style.Align(style.Center), style.Justify(style.SpaceBetween)).Children(func() {
-								myui.Text(pageTitle).Style(
-									style.Font(components.DefaultTypography.Sans),
-									style.FontSize(13),
-									style.FontWeight(600),
-									style.TextColor(p.Ink),
-								)
-							})
-						})
-
-					components.PageBody(components.PageWidthProse, p, func() {
-						myui.Column().
-							Style(style.Width(style.Percent(100)), style.Gap(24)).
-							Children(func() {
-								myui.Text(pageDesc).Style(
-									style.Font(components.DefaultTypography.Sans),
-									style.FontSize(13),
-									style.FontWeight(400),
-									style.TextColor(p.Muted),
-								)
-								switch tab {
-								case "appearance":
-									w.renderAppearanceSettingsPanel(s, p)
-								case "providers":
-									w.renderProvidersPanel(s, p, providers, selProvID)
-								case "mcp":
-									w.renderMcpSettingsPanel(s, p)
-								case "github":
-									w.renderGitHubSettingsPanel(s, p)
-								case "connectors":
-									w.renderConnectorsSettingsPanel(s, p)
-								case "remote":
-									w.renderRemotePairingPanel(s, p, tailscale, pairCode)
-								case "updates":
-									w.renderUpdatesPanel(s, p)
-								default:
-									w.renderGeneralSettingsPanel(s, p)
-								}
-							})
-					})
-				})
-		})
+	components.PageBody(components.PageWidthProse, p, func() {
+		myui.Column().
+			Style(style.Width(style.Percent(100)), style.Gap(24)).
+			Children(func() {
+				myui.Text(pageDesc).Style(
+					style.Font(components.DefaultTypography.Sans),
+					style.FontSize(13),
+					style.FontWeight(400),
+					style.TextColor(p.Muted),
+				)
+				switch tab {
+				case "appearance":
+					w.renderAppearanceSettingsPanel(s, p)
+				case "providers":
+					w.renderProvidersPanel(s, p, providers, selProvID)
+				case "mcp":
+					w.renderMcpSettingsPanel(s, p)
+				case "github":
+					w.renderGitHubSettingsPanel(s, p)
+				case "connectors":
+					w.renderConnectorsSettingsPanel(s, p)
+				case "remote":
+					w.renderRemotePairingPanel(s, p, tailscale, pairCode)
+				case "updates":
+					w.renderUpdatesPanel(s, p)
+				default:
+					w.renderGeneralSettingsPanel(s, p)
+				}
+			})
+	})
 }
 
 func (w *Workbench) renderSettingsSidebar(s *shell.Shell, p components.Palette, activeTab string) {
@@ -995,7 +962,7 @@ func (w *Workbench) renderSettingsSidebar(s *shell.Shell, p components.Palette, 
 								style.FontSize(12),
 								style.FontWeight(400),
 								style.TextColor(p.Faint),
-								style.NoWrap(true),
+								style.SingleLine(true),
 							)
 						})
 				})
@@ -1061,7 +1028,7 @@ func (w *Workbench) renderSettingsSidebar(s *shell.Shell, p components.Palette, 
 											style.FontSize(13),
 											style.FontWeight(500),
 											style.TextColor(fg),
-											style.NoWrap(true),
+											style.SingleLine(true),
 										)
 									})
 							}
@@ -1291,7 +1258,7 @@ func (w *Workbench) renderGeneralSettingsPanel(s *shell.Shell, p components.Pale
 									style.FontSize(11),
 									style.FontWeight(400),
 									style.TextColor(style.RGB(0xEE, 0xDC, 0xB2)),
-									style.NoWrap(true),
+									style.SingleLine(true),
 								)
 							})
 					})
@@ -1347,7 +1314,7 @@ func (w *Workbench) renderGeneralSettingsPanel(s *shell.Shell, p components.Pale
 										style.FontSize(13),
 										style.FontWeight(500),
 										style.TextColor(p.Ink),
-										style.NoWrap(true),
+										style.SingleLine(true),
 									)
 									components.PillBadge(ap.code, p)
 								})

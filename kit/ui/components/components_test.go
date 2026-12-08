@@ -347,3 +347,50 @@ func TestLazyLayoutCacheAndMotionAndIconSizes(t *testing.T) {
 		}
 	}
 }
+
+func TestScrollContainerBoundsAndSingleLineEllipsis(t *testing.T) {
+	p := components.LightPalette
+	long120 := "SuperLongIdentifierThatExceedsContainerWidthByFar_0123456789_ABCDEFGHIJKLMNOPQRSTUVWXYZ_abcdefghijklmnopqrstuvwxyz_0123456"
+	if len(long120) < 120 {
+		t.Fatalf("expected >=120 chars, got %d", len(long120))
+	}
+
+	var scrollEl myui.Element
+	var menuEl myui.Element
+	var pillEl myui.Element
+	var noticeEl myui.Element
+
+	tester := myui.NewTester(func() {
+		components.ApplyTheme(p)
+		myui.Column().Style(style.Width(240), style.Height(200), style.MinHeight(0), style.MinWidth(0)).Children(func() {
+			noticeEl = components.NoticeStrip("warn", long120, "Fix", components.TagToneWait, nil, p)
+			scrollEl = components.ScrollContainer(p, func() {
+				myui.Column().Style(style.Gap(6), style.MinWidth(0), style.Width(style.Percent(100))).Children(func() {
+					menuEl = components.MenuRow("file", long120, "⌘K", false, p)
+					pillEl = components.AgentPill("W-01", long120, "backend", p)
+					for range 20 {
+						myui.Box().Style(style.Height(30), style.Width(style.Percent(100)), style.NoShrink(true))
+					}
+				})
+			})
+		})
+	}, 240, 200)
+
+	tester.Frame()
+
+	// ScrollContainer must stay bounded inside its 200px flex parent instead of expanding to >600px content height.
+	sb := scrollEl.Bounds()
+	if sb.H <= 0 || sb.H > 200 {
+		t.Fatalf("ScrollContainer height = %.1f, want bounded in (0, 200]", sb.H)
+	}
+	// Long 120-char labels must truncate cleanly and never overflow the 240px container width.
+	for name, b := range map[string]myui.Rect{
+		"NoticeStrip": noticeEl.Bounds(),
+		"MenuRow":     menuEl.Bounds(),
+		"AgentPill":   pillEl.Bounds(),
+	} {
+		if b.W > 240.5 {
+			t.Fatalf("%s width = %.1f, overflows 240px container", name, b.W)
+		}
+	}
+}

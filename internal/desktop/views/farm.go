@@ -256,7 +256,7 @@ func farmHudButton(hp farmHudPalette, text, label string, active bool, onClick f
 				style.FontSize(11.5),
 				style.FontWeight(400),
 				style.TextColor(fg),
-				style.NoWrap(true),
+				style.SingleLine(true),
 			)
 		})
 }
@@ -287,12 +287,20 @@ func farmIssueCalloutChip(hp farmHudPalette, dotColor style.Color, label string,
 			style.FontSize(11.5),
 			style.FontWeight(400),
 			style.TextColor(hp.ink),
-			style.NoWrap(true),
+			style.SingleLine(true),
 		)
 	})
 }
 
 func (w *Workbench) renderFarmView(s *shell.Shell) {
+	myui.Dynamic(func() {
+		trackShellRev(s)
+		trackSeqSig(s.FarmSeq)
+		w.renderFarmViewBody(s)
+	})
+}
+
+func (w *Workbench) renderFarmViewBody(s *shell.Shell) {
 	p := s.Env.Palette
 	frame := s.Bridge.Farm()
 	rt := w.farmRuntime()
@@ -368,7 +376,7 @@ func (w *Workbench) renderFarmView(s *shell.Shell) {
 									style.FontSize(11.5),
 									style.FontWeight(400),
 									style.TextColor(hp.ink),
-									style.NoWrap(true),
+									style.SingleLine(true),
 								)
 								farmHudDivider(hp)
 								myui.Textf("%s %d/%d", locales.FarmToday(), min(harvests+2, 3), 3).Style(
@@ -376,7 +384,7 @@ func (w *Workbench) renderFarmView(s *shell.Shell) {
 									style.FontSize(11.5),
 									style.FontWeight(400),
 									style.TextColor(hp.muted),
-									style.NoWrap(true),
+									style.SingleLine(true),
 								)
 								farmHudDivider(hp)
 								farmHudButton(hp, locales.FarmShop(), "Tend First Plot", shopOpen, func() {

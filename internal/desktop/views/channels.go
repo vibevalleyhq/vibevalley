@@ -67,7 +67,7 @@ type channelComposerExtra struct {
 	codeWrapMap       map[string]bool
 
 	// Floating hover toolbar, inline edit, quote-reply & composer focus state (MessageParts.tsx / Composer.tsx)
-	hoverRev        *myui.Signal[int]
+	hoverRev, timelineRev *myui.Signal[int]
 	hoveredMsgID    protocol.MessageId
 	editingMsgID    protocol.MessageId
 	quickReactMsgID protocol.MessageId
@@ -112,6 +112,7 @@ func getChannelExtra(w *Workbench) *channelComposerExtra {
 		quickSwitchQuery:   myui.NewSignal(""),
 		codeWrapMap:        make(map[string]bool),
 		hoverRev:           myui.NewSignal(0),
+		timelineRev:        myui.NewSignal(0),
 		composerFocusedSig: myui.NewSignal(false),
 		scrollState:        myui.NewScrollState(),
 		draftByChannel:     make(map[string]string),
@@ -173,6 +174,7 @@ func (w *Workbench) SendChannelMessage(s *shell.Shell, channelID, body, noteCard
 	}
 	if ex := getChannelExtra(w); ex.scrollState != nil {
 		ex.scrollState.ScrollTo(0, math.MaxFloat32)
+		bumpIntSignal(ex.timelineRev)
 	}
 	var attachIDs []string
 	var picked []PickedChannelName
@@ -335,6 +337,7 @@ func (w *Workbench) switchSelectedChannel(s *shell.Shell, nextID string) {
 		return
 	}
 	ex := getChannelExtra(w)
+	bumpIntSignal(ex.timelineRev)
 	channelExtraMu.Lock()
 	if ex.draftByChannel == nil {
 		ex.draftByChannel = make(map[string]string)
@@ -867,7 +870,7 @@ func (w *Workbench) renderChannelSidebar(
 						style.FontSize(13),
 						style.FontWeight(600),
 						style.TextColor(p.Ink),
-						style.NoWrap(true),
+						style.SingleLine(true),
 					)
 					myui.Row().Style(style.Align(style.Center), style.Gap(5)).Children(func() {
 						if unreadTotal > 0 {
@@ -1004,7 +1007,7 @@ func (w *Workbench) renderChannelSidebar(
 								channelExtraMu.Lock()
 								ex.teammatesOpen = !ex.teammatesOpen
 								channelExtraMu.Unlock()
-								s.Bump()
+								bumpChannelUI(s, ex)
 							}).Children(func() {
 								myui.Row().Style(style.Align(style.Center), style.Gap(5)).Children(func() {
 									chev := "choose"
@@ -1132,7 +1135,7 @@ func (w *Workbench) renderChannelListItem(
 						style.FontSize(13),
 						style.FontWeight(nameWeight),
 						style.TextColor(p.Ink),
-						style.NoWrap(true),
+						style.SingleLine(true),
 					)
 					if timeLabel != "" {
 						myui.Text(timeLabel).Style(
@@ -1140,7 +1143,7 @@ func (w *Workbench) renderChannelListItem(
 							style.FontSize(11),
 							style.FontWeight(400),
 							style.TextColor(p.Faint),
-							style.NoWrap(true),
+							style.SingleLine(true),
 						)
 					}
 				})
@@ -1156,7 +1159,7 @@ func (w *Workbench) renderChannelListItem(
 						style.FontSize(12),
 						style.FontWeight(400),
 						style.TextColor(p.Muted),
-						style.NoWrap(true),
+						style.SingleLine(true),
 					)
 					if unread > 0 {
 						greenUnreadPill(int(unread), p)
@@ -1196,7 +1199,7 @@ func (w *Workbench) renderOrchestratorSidebarRow(s *shell.Shell, p components.Pa
 					style.FontSize(13),
 					style.FontWeight(500),
 					style.TextColor(p.Ink),
-					style.NoWrap(true),
+					style.SingleLine(true),
 				)
 				hasProvider := false
 				w.mu.RLock()
@@ -1214,7 +1217,7 @@ func (w *Workbench) renderOrchestratorSidebarRow(s *shell.Shell, p components.Pa
 							style.Font(components.DefaultTypography.Sans),
 							style.FontSize(11),
 							style.TextColor(p.Muted),
-							style.NoWrap(true),
+							style.SingleLine(true),
 						)
 					})
 				} else {
@@ -1222,7 +1225,7 @@ func (w *Workbench) renderOrchestratorSidebarRow(s *shell.Shell, p components.Pa
 						style.Font(components.DefaultTypography.Sans),
 						style.FontSize(11),
 						style.TextColor(p.Faint),
-						style.NoWrap(true),
+						style.SingleLine(true),
 					)
 				}
 			})
@@ -1276,7 +1279,7 @@ func (w *Workbench) renderTeammateRow(s *shell.Shell, p components.Palette, sess
 					style.FontSize(12.5),
 					style.FontWeight(500),
 					style.TextColor(p.Ink),
-					style.NoWrap(true),
+					style.SingleLine(true),
 				)
 				myui.Row().Style(style.Align(style.Center), style.Gap(4)).Children(func() {
 					components.StatusDot(5, dotCol)
@@ -1284,7 +1287,7 @@ func (w *Workbench) renderTeammateRow(s *shell.Shell, p components.Palette, sess
 						style.Font(components.DefaultTypography.Sans),
 						style.FontSize(11),
 						style.TextColor(p.Muted),
-						style.NoWrap(true),
+						style.SingleLine(true),
 					)
 				})
 			})
@@ -1467,7 +1470,7 @@ func (w *Workbench) renderChannelTimelinePane(
 								style.FontSize(12),
 								style.FontWeight(500),
 								style.TextColor(p.WarnInk),
-								style.NoWrap(true),
+								style.SingleLine(true),
 							)
 						})
 					}
@@ -1476,7 +1479,7 @@ func (w *Workbench) renderChannelTimelinePane(
 						style.FontSize(13),
 						style.FontWeight(600),
 						style.TextColor(p.Ink),
-						style.NoWrap(true),
+						style.SingleLine(true),
 					)
 					if aboutLine != "" {
 						myui.Text(truncateDisplayCols(aboutLine, 84)).Style(
@@ -1486,7 +1489,7 @@ func (w *Workbench) renderChannelTimelinePane(
 							style.FontSize(12),
 							style.FontWeight(400),
 						style.TextColor(p.Muted),
-						style.NoWrap(true),
+						style.SingleLine(true),
 					)
 				}
 			}, func() {
@@ -1536,7 +1539,7 @@ func (w *Workbench) renderChannelTimelinePane(
 							style.FontSize(12),
 							style.FontWeight(500),
 							style.TextColor(fg),
-							style.NoWrap(true),
+							style.SingleLine(true),
 						)
 					})
 				}
@@ -1729,9 +1732,7 @@ func (w *Workbench) renderChannelTimelinePane(
 						myui.Box().Style(style.Position(style.Relative), style.Grow(1), style.Width(style.Percent(100)), style.MinHeight(0)).Children(func() {
 							sv := components.ScrollContainer(p, func() {
 								myui.Dynamic(func() {
-									if s != nil && s.Rev != nil {
-										_ = s.Rev.Get()
-									}
+									trackChannelTimeline(s, ex.timelineRev)
 									tl := w.snapshotChannelTimeline(s)
 									activeCh := tl.ActiveCh
 									activeID := tl.ActiveID
@@ -1852,9 +1853,7 @@ func (w *Workbench) renderChannelTimelinePane(
 								style.Grow(1),
 								style.MinHeight(0),
 								style.Justify(func() style.Alignment {
-									if s != nil && s.Rev != nil {
-										_ = s.Rev.Get()
-									}
+									trackChannelTimeline(s, ex.timelineRev)
 									tl := w.snapshotChannelTimeline(s)
 									hasMsgs := len(tl.ChanMsgs) > 0 || (tl.ActiveCh != nil && tl.ActiveCh.Last != nil) || len(tl.LocalMsgs) > 0
 									if hasMsgs {
@@ -1908,7 +1907,7 @@ func (w *Workbench) renderChannelTimelinePane(
 													style.FontSize(11.5),
 													style.FontWeight(500),
 													style.TextColor(p.Ink),
-													style.NoWrap(true),
+													style.SingleLine(true),
 												)
 												components.Icon("moveDown", 11, p.Muted)
 											})
@@ -1986,7 +1985,7 @@ func (w *Workbench) renderChannelTimelinePane(
 																style.FontSize(12),
 																style.FontWeight(500),
 																style.TextColor(p.Berry),
-																style.NoWrap(true),
+																style.SingleLine(true),
 															)
 														})
 														myui.ButtonBase().Label(locales.ChannelsSettings()).Style(
@@ -2008,7 +2007,7 @@ func (w *Workbench) renderChannelTimelinePane(
 																style.FontSize(12),
 																style.FontWeight(500),
 																style.TextColor(p.Berry),
-																style.NoWrap(true),
+																style.SingleLine(true),
 															)
 														})
 													})
@@ -2510,7 +2509,7 @@ func (w *Workbench) renderChannelMessageRow(s *shell.Shell, p components.Palette
 									ex.editMsgDraft.Set(msg.Text)
 								}
 								channelExtraMu.Unlock()
-								s.Bump()
+								bumpChannelUI(s, ex)
 							}).
 							Children(func() {
 								myui.Text(author).Style(
@@ -2518,7 +2517,7 @@ func (w *Workbench) renderChannelMessageRow(s *shell.Shell, p components.Palette
 									style.FontSize(13),
 									style.FontWeight(600),
 									style.TextColor(p.Ink),
-									style.NoWrap(true),
+									style.SingleLine(true),
 								)
 								if timeText != "" {
 									myui.Text(timeText).Style(
@@ -2526,7 +2525,7 @@ func (w *Workbench) renderChannelMessageRow(s *shell.Shell, p components.Palette
 										style.FontSize(12),
 										style.FontWeight(400),
 										style.TextColor(p.Muted),
-										style.NoWrap(true),
+										style.SingleLine(true),
 									)
 								}
 								if msg.Pinned {
@@ -2535,7 +2534,7 @@ func (w *Workbench) renderChannelMessageRow(s *shell.Shell, p components.Palette
 										style.FontSize(11),
 										style.FontWeight(400),
 										style.TextColor(p.Faint),
-										style.NoWrap(true),
+										style.SingleLine(true),
 									)
 								}
 								if msg.Edited {
@@ -2548,7 +2547,7 @@ func (w *Workbench) renderChannelMessageRow(s *shell.Shell, p components.Palette
 										style.FontSize(11),
 										style.FontWeight(400),
 										style.TextColor(p.Faint),
-										style.NoWrap(true),
+										style.SingleLine(true),
 									)
 								}
 								if msg.ReplyTo != nil && *msg.ReplyTo > 0 {
@@ -2556,7 +2555,7 @@ func (w *Workbench) renderChannelMessageRow(s *shell.Shell, p components.Palette
 										style.Font(components.DefaultTypography.Mono),
 										style.FontSize(10.5),
 										style.TextColor(p.Faint),
-										style.NoWrap(true),
+										style.SingleLine(true),
 									)
 								}
 								if msg.Optimistic {
@@ -2586,7 +2585,7 @@ func (w *Workbench) renderChannelMessageRow(s *shell.Shell, p components.Palette
 										style.Font(components.DefaultTypography.Sans),
 										style.FontSize(11),
 										style.TextColor(p.Faint),
-										style.NoWrap(true),
+										style.SingleLine(true),
 									)
 								})
 							}
@@ -2631,7 +2630,7 @@ func (w *Workbench) renderChannelMessageRow(s *shell.Shell, p components.Palette
 													style.FontSize(12),
 													style.FontWeight(400),
 													style.TextColor(p.Ink),
-													style.NoWrap(true),
+													style.SingleLine(true),
 												)
 											})
 									}
@@ -2719,7 +2718,7 @@ func (w *Workbench) renderChannelNoteCard(s *shell.Shell, p components.Palette, 
 						style.FontSize(13),
 						style.FontWeight(600),
 						style.TextColor(p.Ink),
-						style.NoWrap(true),
+						style.SingleLine(true),
 					)
 					myui.Box().Style(
 						style.NoShrink(true),
@@ -2733,7 +2732,7 @@ func (w *Workbench) renderChannelNoteCard(s *shell.Shell, p components.Palette, 
 							style.FontSize(11),
 							style.FontWeight(500),
 							style.TextColor(p.Muted),
-							style.NoWrap(true),
+							style.SingleLine(true),
 						)
 					})
 				})
@@ -2742,7 +2741,7 @@ func (w *Workbench) renderChannelNoteCard(s *shell.Shell, p components.Palette, 
 					style.FontSize(12),
 					style.FontWeight(400),
 					style.TextColor(p.Muted),
-					style.NoWrap(true),
+					style.SingleLine(true),
 				)
 			})
 			components.Icon("next", 12, p.Faint)
@@ -2974,7 +2973,7 @@ func channelAvatarTile(seed, display string, size float32, p components.Palette)
 			style.FontSize(fontSize),
 			style.FontWeight(600),
 			style.TextColor(tp.ink),
-			style.NoWrap(true),
+			style.SingleLine(true),
 		)
 	})
 }
@@ -2995,7 +2994,7 @@ func greenUnreadPill(n int, p components.Palette) myui.Element {
 			style.FontSize(10.5),
 			style.FontWeight(500),
 			style.TextColor(p.OnAccent),
-			style.NoWrap(true),
+			style.SingleLine(true),
 		)
 	})
 }

@@ -97,13 +97,14 @@ type Shell struct {
 	InboxSeq    *myui.Signal[int64]
 	OpsSeq      *myui.Signal[int64]
 	FarmSeq     *myui.Signal[int64]
-	RouteSig      *myui.Signal[RouteID]
-	SidebarSig    *myui.Signal[bool]
-	SplitSig      *myui.Signal[bool]
-	SplitRatioSig *myui.Signal[float32]
-	ConnSig       *myui.Signal[bridge.ConnectionStatus]
-	ChromeRev     *myui.Signal[uint64]
-	ShortcutsOpen *myui.Signal[bool]
+	RouteSig        *myui.Signal[RouteID]
+	SidebarSig      *myui.Signal[bool]
+	SplitSig        *myui.Signal[bool]
+	SplitRatioSig   *myui.Signal[float32]
+	SplitPercentSig *myui.Signal[float32]
+	ConnSig         *myui.Signal[bridge.ConnectionStatus]
+	ChromeRev       *myui.Signal[uint64]
+	ShortcutsOpen   *myui.Signal[bool]
 
 	Route          RouteID
 	SubRoute       string
@@ -111,6 +112,7 @@ type Shell struct {
 	Locale         protocol.Locale
 	nativeLocale   bool
 	prefsDir       string
+	prefsSaveTimer *time.Timer
 	SidebarOpen    bool
 	SplitPaneOpen  bool
 	SplitRatio     float32
@@ -190,11 +192,12 @@ func NewShellWithOptions(b *bridge.Bridge, host *platform.Host, dark bool, opts 
 		InboxSeq:       myui.NewSignal[int64](b.Inbox().Seq),
 		OpsSeq:         myui.NewSignal[int64](b.Ops().Seq),
 		FarmSeq:        myui.NewSignal[int64](b.Farm().Seq),
-		RouteSig:       myui.NewSignal[RouteID](RouteBoard),
-		SidebarSig:     myui.NewSignal[bool](sidebarOpen),
-		SplitSig:       myui.NewSignal[bool](splitPaneOpen),
-		SplitRatioSig:  myui.NewSignal[float32](splitRatio),
-		ConnSig:        myui.NewSignal[bridge.ConnectionStatus](connStatus),
+		RouteSig:        myui.NewSignal[RouteID](RouteBoard),
+		SidebarSig:      myui.NewSignal[bool](sidebarOpen),
+		SplitSig:        myui.NewSignal[bool](splitPaneOpen),
+		SplitRatioSig:   myui.NewSignal[float32](splitRatio),
+		SplitPercentSig: myui.NewSignal[float32](splitRatio * 100),
+		ConnSig:         myui.NewSignal[bridge.ConnectionStatus](connStatus),
 		ChromeRev:      myui.NewSignal[uint64](1),
 		ShortcutsOpen:  myui.NewSignal[bool](false),
 		Route:          RouteBoard,
@@ -641,11 +644,15 @@ func (s *Shell) Close() {
 	if s == nil {
 		return
 	}
-	s.mu.RLock()
+	s.mu.Lock()
 	tg := s.tasks
 	u := s.Updater
 	island := s.Island
-	s.mu.RUnlock()
+	if s.prefsSaveTimer != nil {
+		s.prefsSaveTimer.Stop()
+		s.prefsSaveTimer = nil
+	}
+	s.mu.Unlock()
 
 	if tg != nil {
 		_ = tg.Shutdown(2 * time.Second)
@@ -923,8 +930,7 @@ func (s *Shell) View() {
 				// Main content area sits directly beside the 76px Papertrails rail with NO
 				// redundant shell top bar — each view owns its own single clean 44px draggable header.
 				myui.Column().Style(
-					style.Grow(1),
-					style.MinWidth(0),
+					style.Grow(1), style.MinWidth(0), style.MinHeight(0),
 					style.Height(style.Percent(100)),
 					style.Background(p.Page),
 				).Children(func() {
@@ -936,7 +942,7 @@ func (s *Shell) View() {
 							retryLabel := locales.CommonRefresh()
 							myui.Row().
 								Label("connection-lost-banner").
-								Style(style.Align(style.Center), style.Gap(8), style.Width(style.Percent(100))).
+								Style(style.Align(style.Center), style.Gap(8), style.Width(style.Percent(100)), style.MinWidth(0)).
 								Children(func() {
 									myui.Box().Style(style.Grow(1), style.MinWidth(0)).Children(func() {
 										components.NoticeStrip("warn", msg, retryLabel, components.TagToneBad, func() {
@@ -950,115 +956,83 @@ func (s *Shell) View() {
 						}
 					})
 
-					myui.Row().Style(style.Grow(1), style.MinHeight(0), style.Width(style.Percent(100))).Children(func() {
-						myui.Column().Style(
-							style.Grow(1),
-							style.MinWidth(0),
-							style.Height(style.Percent(100)),
-							style.Overflow(style.Clip),
-						).Children(func() {
-							if s.ReactiveMainView && s.RenderMainView != nil {
-								myui.DynamicOn(func() RouteID {
-									return s.RouteSig.Get()
-								}, func(_ RouteID) {
-									s.RenderMainView(s)
-								})
-							} else {
-								myui.Dynamic(func() {
-									_ = s.RouteSig.Get()
-									_ = s.ChromeRev.Get()
-									_ = s.Rev.Get()
-									if s.RenderMainView != nil {
-										s.RenderMainView(s)
-									} else {
-										s.renderDefaultPlaceholder(p)
-									}
-								})
-							}
-						})
-
-						myui.DynamicOn(func() bool {
-							return s.SplitSig.Get()
-						}, func(open bool) {
-							if !open {
-								return
-							}
-							var dragStartX float32
-							var dragStartRatio float32
-							var dragging bool
-							myui.Box().
-								Label("split-resize-handle").
-								Style(
-									style.Width(5),
-									style.NoShrink(true),
-									style.Height(style.Percent(100)),
-									style.Background(p.Line),
-									style.Hover(style.Background(p.Accent)),
-								).
-								OnPointer(func(ev myui.PointerEvent) {
-									winW := float32(1200)
-									if c := myui.Current(); c != nil {
-										if sz := c.Size().Get(); sz.Width > 0 {
-											winW = sz.Width
-										}
-									}
-									avail := winW
-									if s.SidebarOpen {
-										avail -= 76
-									}
-									if avail < 400 {
-										avail = 400
-									}
-									switch ev.Kind {
-									case myui.PointerPress:
-										dragging = true
-										dragStartX = ev.X
-										dragStartRatio = s.SplitRatioSig.Peek()
-									case myui.PointerMove:
-										if dragging {
-											deltaRatio := (ev.X - dragStartX) / avail
-											next := clampSplitRatio(dragStartRatio + deltaRatio)
-											s.SplitRatioSig.Set(next)
-										}
-									case myui.PointerRelease:
-										if dragging {
-											dragging = false
-											s.SetSplitRatio(s.SplitRatioSig.Peek())
-										}
-									}
-								})
+					myui.Row().Style(style.Grow(1), style.MinWidth(0), style.MinHeight(0), style.Width(style.Percent(100))).Children(func() {
+						renderMainPane := func() {
 							myui.Column().Style(
-								style.Dynamic(func() style.Attr {
-									winW := float32(1200)
-									if c := myui.Current(); c != nil {
-										if sz := c.Size().Get(); sz.Width > 0 {
-											winW = sz.Width
-										}
-									}
-									w := splitPaneWidthForWindow(winW, s.SplitRatioSig.Get(), s.SidebarSig.Get())
-									return style.Width(w)
-								}),
-								style.NoShrink(true),
+								style.Grow(1),
+								style.MinWidth(0), style.MinHeight(0),
+								style.Width(style.Percent(100)),
 								style.Height(style.Percent(100)),
-								style.Background(p.Side),
 								style.Overflow(style.Clip),
 							).Children(func() {
-								if s.ReactiveMainView && s.RenderSplitPane != nil {
-									s.RenderSplitPane(s)
+								if s.ReactiveMainView && s.RenderMainView != nil {
+									myui.DynamicOn(func() RouteID {
+										return s.RouteSig.Get()
+									}, func(_ RouteID) {
+										s.RenderMainView(s)
+									})
 								} else {
 									myui.Dynamic(func() {
+										_ = s.RouteSig.Get()
 										_ = s.ChromeRev.Get()
 										_ = s.Rev.Get()
-										if s.RenderSplitPane != nil {
-											s.RenderSplitPane(s)
+										if s.RenderMainView != nil {
+											s.RenderMainView(s)
 										} else {
-											myui.Box().Style(style.Padding(16)).Children(func() {
-												myui.Text(locales.ShellSplitPane()).Style(style.TextColor(p.Muted))
-											})
+											s.renderDefaultPlaceholder(p)
 										}
 									})
 								}
 							})
+						}
+						renderRightSplit := func() {
+							myui.Column().
+								Label("shell-right-split-pane").
+								Style(
+									style.Grow(1),
+									style.MinWidth(0), style.MinHeight(0),
+									style.Width(style.Percent(100)),
+									style.Height(style.Percent(100)),
+									style.Background(p.Side),
+									style.Overflow(style.Clip),
+								).Children(func() {
+									if s.ReactiveMainView && s.RenderSplitPane != nil {
+										s.RenderSplitPane(s)
+									} else {
+										myui.Dynamic(func() {
+											_ = s.ChromeRev.Get()
+											_ = s.Rev.Get()
+											if s.RenderSplitPane != nil {
+												s.RenderSplitPane(s)
+											} else {
+												myui.Box().Style(style.Padding(16), style.MinWidth(0)).Children(func() {
+													myui.Text(locales.ShellSplitPane()).Style(style.TextColor(p.Muted), style.SingleLine(true))
+												})
+											}
+										})
+									}
+								})
+						}
+						myui.Watch(s.SplitPercentSig.Get, func(pct, _ float32) {
+							s.syncSplitRatioFromPercent(pct)
+						})
+						myui.DynamicOn(func() bool {
+							return s.SplitSig.Get()
+						}, func(open bool) {
+							if !open {
+								renderMainPane()
+								return
+							}
+							myui.SplitPercent(s.SplitPercentSig, renderMainPane, renderRightSplit).
+								Limits(myui.SplitLimits{FirstMin: 260, SecondMin: 240}).
+								Reset(defaultSplitRatio * 100).
+								Label("shell-split-pane").
+								Style(
+									style.Grow(1),
+									style.MinWidth(0), style.MinHeight(0),
+									style.Width(style.Percent(100)),
+									style.Height(style.Percent(100)),
+								)
 						})
 					})
 				})
@@ -1344,7 +1318,7 @@ func (s *Shell) renderRailHeroSlot(p components.Palette, connStatus bridge.Conne
 				style.FontSize(components.DefaultTypography.Size2XS.Size),
 				style.FontWeight(400),
 				style.TextColor(textColor),
-				style.NoWrap(true),
+				style.SingleLine(true), style.MaxWidth(60),
 			)
 		})
 }
@@ -1403,7 +1377,7 @@ func (s *Shell) renderRailNavSlot(it NavItem, badge int, p components.Palette) {
 				style.FontSize(components.DefaultTypography.Size2XS.Size),
 				style.FontWeight(style.Weight(components.FontWeightMedium)),
 				style.TextColor(textColor),
-				style.NoWrap(true),
+				style.SingleLine(true), style.MaxWidth(60),
 			)
 			if badge > 0 {
 				badgeText := fmt.Sprintf("%d", badge)
@@ -1430,7 +1404,7 @@ func (s *Shell) renderRailNavSlot(it NavItem, badge int, p components.Palette) {
 						style.FontWeight(500),
 						style.FontFeatures("tnum"),
 						style.TextColor(p.BarkDark),
-						style.NoWrap(true),
+						style.SingleLine(true),
 					)
 				})
 			}

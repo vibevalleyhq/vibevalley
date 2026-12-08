@@ -295,67 +295,17 @@ func renderMediaSegmented(p components.Palette, activeID string, opts []mediaSeg
 	components.SegmentedControl(segOpts, activeID, onPick, p)
 }
 
-// renderMediaView renders the /media Media Library view in crisp Papertrails Warm Light / Dark style.
-func renderMediaView(w *Workbench, s *shell.Shell) {
-	p := s.Env.Palette
-	st := mediaStateFor(w)
-	_ = st.rev.Get()
-
+func renderMediaHeaderAndBanners(p components.Palette, s *shell.Shell, st *mediaViewState) {
 	ops := s.Bridge.Ops()
 	summary := ops.MediaSummary
-	var rawJobs []protocol.MediaJob
-	if ops.Media != nil {
-		rawJobs = *ops.Media
-	}
-
-	allRows := make([]mediaJobViewRow, 0, len(rawJobs))
-	for _, j := range rawJobs {
-		if row, ok := flattenMediaJob(j); ok {
-			allRows = append(allRows, row)
-		}
-	}
-
 	st.mu.Lock()
 	mode := st.Mode
 	filter := st.Filter
-	query := strings.ToLower(strings.TrimSpace(st.Search.Get()))
-	selectedID := st.SelectedJobID
+	studioOpen := st.StudioOpen
+	lastStatus := st.LastStatus
 	st.mu.Unlock()
-
-	filtered := make([]mediaJobViewRow, 0, len(allRows))
-	for _, r := range allRows {
-		if filter != mediaFilterAll && r.Category != filter {
-			continue
-		}
-		if query != "" {
-			hay := strings.ToLower(r.ID + " " + r.Prompt + " " + r.Model + " " + r.KindLabel + " " + r.Phase)
-			if !strings.Contains(hay, query) {
-				continue
-			}
-		}
-		filtered = append(filtered, r)
-	}
-
-	var selectedRow *mediaJobViewRow
-	for i := range filtered {
-		if filtered[i].ID == selectedID {
-			selectedRow = &filtered[i]
-			break
-		}
-	}
-	if selectedRow == nil && len(filtered) > 0 {
-		selectedRow = &filtered[0]
-		st.mu.Lock()
-		st.SelectedJobID = selectedRow.ID
-		st.mu.Unlock()
-	}
-
-	myui.Column().
-		Label("media-library-view").
-		Style(style.Grow(1), style.Height(style.Percent(100)), style.Background(p.Page)).
-		Children(func() {
-			// Single clean 44px Papertrails toolbar with windowDrag
-			myui.Row().
+	// Single clean 44px Papertrails toolbar with windowDrag
+	myui.Row().
 				Label("media-filter-bar").
 				DragWindow().
 				Style(
@@ -378,7 +328,7 @@ func renderMediaView(w *Workbench, s *shell.Shell) {
 							style.FontSize(13),
 							style.FontWeight(600),
 							style.TextColor(p.Ink),
-							style.NoWrap(true),
+							style.SingleLine(true),
 						)
 						renderMediaSegmented(p, string(filter), []mediaSegOption{
 							{ID: string(mediaFilterAll), Label: "media-filter-all", Text: locales.CommonAll()},
@@ -426,10 +376,6 @@ func renderMediaView(w *Workbench, s *shell.Shell) {
 					})
 				})
 
-			st.mu.Lock()
-			studioOpen := st.StudioOpen
-			lastStatus := st.LastStatus
-			st.mu.Unlock()
 			if studioOpen {
 				renderMediaCreateStudio(p, s, st)
 			}
@@ -441,39 +387,6 @@ func renderMediaView(w *Workbench, s *shell.Shell) {
 					st.bump(s)
 				}, p)
 			}
-
-			// Main content + warm sidebar detail inspector split
-			myui.Row().Style(style.Grow(1), style.Height(style.Percent(100))).Children(func() {
-				myui.Column().
-					Label("media-items-pane").
-					Style(style.Grow(1), style.Height(style.Percent(100)), style.Padding(16), style.Background(p.Page)).
-					Children(func() {
-						if len(filtered) == 0 {
-							myui.Column().
-								Label("media-empty-state").
-								Style(style.Grow(1), style.Align(style.Center), style.Justify(style.Center), style.Gap(8)).
-								Children(func() {
-									components.Icon("media", 26, p.Faint)
-									myui.Text(locales.MediaNoMediaJobsMatch()).Style(
-										style.Font(components.DefaultTypography.Sans),
-										style.FontSize(13),
-										style.TextColor(p.Muted),
-									)
-								})
-							return
-						}
-						components.ScrollContainer(p, func() {
-							if mode == mediaViewGrid {
-								renderMediaGrid(p, s, st, filtered, selectedRow)
-							} else {
-								renderMediaList(p, s, st, filtered, selectedRow)
-							}
-						})
-					})
-
-				renderMediaInspector(p, s, st, selectedRow)
-			})
-		})
 }
 
 func renderMediaGrid(
@@ -533,17 +446,22 @@ func renderMediaGrid(
 							prompt = cur.ID
 						}
 						myui.Text(prompt).Style(
+							style.Width(style.Percent(100)),
+							style.MinWidth(0),
+							style.MaxLines(2),
 							style.Font(components.DefaultTypography.Sans),
 							style.FontSize(components.DefaultTypography.SizeSM.Size),
 							style.FontWeight(500),
 							style.TextColor(p.Ink),
 						)
-						myui.Row().Style(style.Align(style.Center), style.Justify(style.SpaceBetween), style.Gap(6)).Children(func() {
+						myui.Row().Style(style.Width(style.Percent(100)), style.MinWidth(0), style.Align(style.Center), style.Justify(style.SpaceBetween), style.Gap(6)).Children(func() {
 							myui.Text(cur.Model).Style(
+								style.Grow(1),
+								style.MinWidth(0),
 								style.Font(components.DefaultTypography.Mono),
 								style.FontSize(11),
 								style.TextColor(p.Muted),
-								style.NoWrap(true),
+								style.SingleLine(true),
 							)
 							components.PillBadge(cur.KindLabel, p)
 						})

@@ -286,21 +286,8 @@ func nextBaseSelectOption(col protocol.BaseColumn, cur string) string {
 // renderNotesBaseView renders the 4 Base views (Table, Board, Gallery, Calendar)
 // in crisp Papertrails Warm Light / Dark styling backed by internal/note schema & formula evaluation.
 func renderNotesBaseView(p components.Palette, s *shell.Shell, st *notesViewState, noteID string) {
-
 	st.mu.Lock()
-	doc := st.activeBaseDocLocked(noteID)
-	viewKind := st.BaseViewKind
-	selectedSig := st.BaseSelectedID
-	editRowID := st.BaseEditRowID
-	editColID := st.BaseEditColID
-	addColOpen := st.BaseAddColOpen
-	newColKind := st.BaseNewColKind
-	sortColID := st.BaseSortColID
-	sortDesc := st.BaseSortDesc
-	groupByCol := st.BaseGroupByCol
-	rowPickerOpen := st.BaseRowPickerOpen
-	rowPickerRow := st.BaseRowPickerTargetRowID
-	rowPickerCol := st.BaseRowPickerTargetColID
+	doc, viewKind, selectedSig := st.activeBaseDocLocked(noteID), st.BaseViewKind, st.BaseSelectedID
 	st.mu.Unlock()
 
 	if doc == nil || len(doc.Sheets) == 0 {
@@ -309,6 +296,16 @@ func renderNotesBaseView(p components.Palette, s *shell.Shell, st *notesViewStat
 	}
 
 	myui.Dynamic(func() {
+		if st.docRev != nil {
+			_ = st.docRev.Get()
+		}
+		st.mu.Lock()
+		doc = st.activeBaseDocLocked(noteID)
+		editRowID, editColID := st.BaseEditRowID, st.BaseEditColID
+		addColOpen, newColKind := st.BaseAddColOpen, st.BaseNewColKind
+		sortColID, sortDesc, groupByCol := st.BaseSortColID, st.BaseSortDesc, st.BaseGroupByCol
+		rowPickerOpen, rowPickerRow, rowPickerCol := st.BaseRowPickerOpen, st.BaseRowPickerTargetRowID, st.BaseRowPickerTargetColID
+		st.mu.Unlock()
 		filterQ := strings.ToLower(strings.TrimSpace(st.BaseFilterQuery.Get()))
 
 		viewID := string(viewKind)
@@ -374,7 +371,7 @@ func renderNotesBaseView(p components.Palette, s *shell.Shell, st *notesViewStat
 
 		myui.Column().
 			Label("notes-base-view").
-			Style(style.Grow(1), style.Height(style.Percent(100)), style.Gap(12)).
+			Style(style.Grow(1), style.MinHeight(0), style.Height(style.Percent(100)), style.Gap(12)).
 			Children(func() {
 				// Clean Papertrails 4-view segmented bar + add-row/add-col + row count + Acceptance lock badge
 				myui.Row().
@@ -597,7 +594,7 @@ func renderNotesBaseView(p components.Palette, s *shell.Shell, st *notesViewStat
 				case protocol.BaseViewKindBoard:
 					renderBaseBoardView(p, s, st, noteID, columns, evaluatedRows)
 				case protocol.BaseViewKindGallery:
-					renderBaseGalleryView(p, columns, evaluatedRows)
+					renderBaseGalleryView(p, s, columns, evaluatedRows)
 				case protocol.BaseViewKindTimeline:
 					renderBaseCalendarView(p, s, st, noteID, columns, evaluatedRows, isAcceptance)
 				default:
@@ -665,7 +662,7 @@ func renderBaseTableView(
 									style.FontSize(11),
 									style.FontWeight(500),
 									style.TextColor(p.Muted),
-									style.NoWrap(true),
+									style.SingleLine(true),
 								)
 							})
 						}
@@ -748,7 +745,7 @@ func renderBaseTableView(
 												style.FontSize(12),
 												style.FontWeight(500),
 												style.TextColor(p.Accent),
-												style.NoWrap(true),
+												style.SingleLine(true),
 											)
 											return
 										}
@@ -791,7 +788,7 @@ func renderBaseTableView(
 														style.Font(components.DefaultTypography.Mono),
 														style.FontSize(11),
 														style.TextColor(p.Muted),
-														style.NoWrap(true),
+														style.SingleLine(true),
 													)
 												default:
 													weight := 400
@@ -803,7 +800,7 @@ func renderBaseTableView(
 														style.FontSize(12),
 														style.FontWeight(weight),
 														style.TextColor(p.Ink),
-														style.NoWrap(true),
+														style.SingleLine(true),
 													)
 												}
 											})
@@ -933,7 +930,7 @@ func renderBaseBoardView(
 	})
 }
 
-func renderBaseGalleryView(p components.Palette, columns []protocol.BaseColumn, rows []protocol.BaseRow) {
+func renderBaseGalleryView(p components.Palette, s *shell.Shell, columns []protocol.BaseColumn, rows []protocol.BaseRow) {
 	titleCol := firstTitleColumn(columns)
 	components.ScrollContainer(p, func() {
 		myui.Row().Label("base-gallery-view").Style(style.Gap(12), style.Wrap(true)).Children(func() {
@@ -985,7 +982,7 @@ func renderBaseGalleryView(p components.Palette, columns []protocol.BaseColumn, 
 					})
 			}
 		})
-	})
+	}).TrackScroll(viewScrollState(s, "notes:base:gallery")).Style(style.Grow(1), style.MinHeight(0))
 }
 
 func (st *notesViewState) cycleBaseSort(s *shell.Shell, columns []protocol.BaseColumn) {
@@ -1161,7 +1158,7 @@ func renderBaseCalendarView(p components.Palette, s *shell.Shell, st *notesViewS
 					})
 			}
 		})
-	})
+	}).TrackScroll(viewScrollState(s, "notes:base:calendar")).Style(style.Grow(1), style.MinHeight(0))
 }
 
 func firstColumnOfKind(columns []protocol.BaseColumn, kind protocol.BaseColumnKind) *protocol.BaseColumn {

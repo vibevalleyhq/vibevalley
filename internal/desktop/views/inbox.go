@@ -159,56 +159,60 @@ func (w *Workbench) navigateInboxTarget(s *shell.Shell, item protocol.InboxItem)
 
 func (w *Workbench) renderInboxView(s *shell.Shell) {
 	p := s.Env.Palette
-	inbox := s.Bridge.Inbox()
-	if inbox == nil {
-		inbox = &protocol.InboxSlice{Call: protocol.CallStateIdle}
-	}
-
-	w.mu.RLock()
-	filter := w.InboxFilter
-	archived := make(map[string]bool, len(w.InboxArchived))
-	maps.Copy(archived, w.InboxArchived)
-	w.mu.RUnlock()
-	if filter == "" {
-		filter = "all"
-	}
-
-	unreadCount := 0
-	mentionCount := 0
-	visible := make([]protocol.InboxItem, 0, len(inbox.Items))
-	for _, item := range inbox.Items {
-		if archived[item.Id] {
-			continue
+	snapshotInbox := func() (*protocol.InboxSlice, string, int, int, []protocol.InboxItem) {
+		inbox := s.Bridge.Inbox()
+		if inbox == nil {
+			inbox = &protocol.InboxSlice{Call: protocol.CallStateIdle}
 		}
-		read := isInboxItemRead(w, item.Id)
-		if !read {
-			unreadCount++
+		w.mu.RLock()
+		filter := w.InboxFilter
+		archived := make(map[string]bool, len(w.InboxArchived))
+		maps.Copy(archived, w.InboxArchived)
+		w.mu.RUnlock()
+		if filter == "" {
+			filter = "all"
 		}
-		isMention := item.Kind == protocol.InboxKindMention || item.Target.Kind == protocol.InboxTargetKindChat
-		if isMention {
-			mentionCount++
+		unreadCount := 0
+		mentionCount := 0
+		visible := make([]protocol.InboxItem, 0, len(inbox.Items))
+		for _, item := range inbox.Items {
+			if archived[item.Id] {
+				continue
+			}
+			read := isInboxItemRead(w, item.Id)
+			if !read {
+				unreadCount++
+			}
+			isMention := item.Kind == protocol.InboxKindMention || item.Target.Kind == protocol.InboxTargetKindChat
+			if isMention {
+				mentionCount++
+			}
+			if filter == "unread" && read {
+				continue
+			}
+			if filter == "mentions" && !isMention {
+				continue
+			}
+			visible = append(visible, item)
 		}
-		if filter == "unread" && read {
-			continue
-		}
-		if filter == "mentions" && !isMention {
-			continue
-		}
-		visible = append(visible, item)
+		return inbox, filter, unreadCount, mentionCount, visible
 	}
 
 	myui.Column().
 		Label("inbox-view").
-		Style(style.Grow(1), style.Height(style.Percent(100)), style.Background(p.Page)).
+		Style(style.Grow(1), style.MinHeight(0), style.Height(style.Percent(100)), style.Background(p.Page)).
 		Children(func() {
-			// Single clean 44px Papertrails toolbar matching dashboard/inbox baseline.
-			components.Toolbar(p, func() {
+			myui.Dynamic(func() {
+				trackInboxSignals(s)
+				_, filter, unreadCount, mentionCount, visible := snapshotInbox()
+				// Single clean 44px Papertrails toolbar matching dashboard/inbox baseline.
+				components.Toolbar(p, func() {
 				myui.Text(locales.InboxInbox()).Style(
 					style.Font(components.DefaultTypography.Sans),
 					style.FontSize(13),
 					style.FontWeight(600),
 					style.TextColor(p.Ink),
-					style.NoWrap(true),
+					style.SingleLine(true),
 				)
 				countPill(len(visible), p)
 				myui.Box().Style(style.Width(4))
@@ -248,7 +252,7 @@ func (w *Workbench) renderInboxView(s *shell.Shell) {
 							style.FontSize(13),
 							style.FontWeight(400),
 							style.TextColor(p.Ink),
-							style.NoWrap(true),
+							style.SingleLine(true),
 						)
 					})
 
@@ -275,13 +279,16 @@ func (w *Workbench) renderInboxView(s *shell.Shell) {
 							style.FontSize(13),
 							style.FontWeight(400),
 							style.TextColor(p.Muted),
-							style.NoWrap(true),
+							style.SingleLine(true),
 						)
 					})
+				})
 			})
 
 			myui.Box().Style(style.Grow(1), style.Width(style.Percent(100)), style.MinHeight(0)).Children(func() {
-				components.ScrollContainer(p, func() {
+				persistentScroll(p, s, "inbox:main", func() {
+					trackInboxSignals(s)
+					inbox, _, unreadCount, _, visible := snapshotInbox()
 					myui.Column().
 						Style(style.Width(style.Percent(100)), style.Padding(16, 24, 24, 24), style.Gap(14)).
 						Children(func() {
@@ -435,7 +442,7 @@ func (w *Workbench) renderVoiceCallStatusBar(s *shell.Shell, p components.Palett
 							style.FontSize(12),
 							style.FontWeight(500),
 							style.TextColor(p.Ink),
-							style.NoWrap(true),
+							style.SingleLine(true),
 						)
 					})
 
@@ -456,7 +463,7 @@ func (w *Workbench) renderVoiceCallStatusBar(s *shell.Shell, p components.Palett
 							style.FontSize(12),
 							style.FontWeight(500),
 							style.TextColor(p.OnAccent),
-							style.NoWrap(true),
+							style.SingleLine(true),
 						)
 					})
 				} else {
@@ -481,7 +488,7 @@ func (w *Workbench) renderVoiceCallStatusBar(s *shell.Shell, p components.Palett
 							style.FontSize(12),
 							style.FontWeight(500),
 							style.TextColor(p.OnAccent),
-							style.NoWrap(true),
+							style.SingleLine(true),
 						)
 					})
 				}
@@ -539,7 +546,7 @@ func (w *Workbench) renderInboxItemRow(s *shell.Shell, p components.Palette, ite
 									style.FontSize(12.5),
 									style.FontWeight(500),
 									style.TextColor(p.Ink),
-									style.NoWrap(true),
+									style.SingleLine(true),
 								)
 							}
 							myui.Text(title).Style(
@@ -549,7 +556,7 @@ func (w *Workbench) renderInboxItemRow(s *shell.Shell, p components.Palette, ite
 								style.FontSize(13),
 								style.FontWeight(500),
 								style.TextColor(p.Ink),
-								style.NoWrap(true),
+								style.SingleLine(true),
 							)
 						})
 						if body != "" && body != title {
@@ -557,7 +564,7 @@ func (w *Workbench) renderInboxItemRow(s *shell.Shell, p components.Palette, ite
 								style.Font(components.DefaultTypography.Sans),
 								style.FontSize(12),
 								style.TextColor(p.Muted),
-								style.NoWrap(true),
+								style.SingleLine(true),
 							)
 						}
 					})

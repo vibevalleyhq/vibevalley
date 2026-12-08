@@ -230,6 +230,7 @@ func ActionButtonWithIcon(iconName, label string, variant ButtonVariant, p Palet
 		style.PaddingX(10),
 		style.Gap(6),
 		style.NoShrink(true),
+		style.MinWidth(0),
 		style.Align(style.Center),
 		style.Justify(style.Center),
 		style.Radius(DefaultRadii.MD),
@@ -252,7 +253,7 @@ func ActionButtonWithIcon(iconName, label string, variant ButtonVariant, p Palet
 				style.FontSize(DefaultTypography.SizeSM.Size),
 				style.FontWeight(weight),
 				style.TextColor(fg),
-				style.NoWrap(true),
+				style.SingleLine(true),
 			)
 		}
 	})
@@ -388,6 +389,7 @@ func SearchFieldWithOptions(value *myui.Signal[string], opts SearchFieldOptions,
 func PillBadge(label string, p Palette) myui.Element {
 	return myui.Box().Style(
 		style.NoShrink(true),
+		style.MinWidth(0),
 		style.Radius(DefaultRadii.SM),
 		style.Background(p.Side),
 		style.BorderWidth(1),
@@ -400,7 +402,7 @@ func PillBadge(label string, p Palette) myui.Element {
 			style.FontSize(DefaultTypography.Size2XS.Size),
 			style.FontWeight(400),
 			style.TextColor(p.Muted),
-			style.NoWrap(true),
+			style.SingleLine(true),
 		)
 	})
 }
@@ -419,6 +421,7 @@ func TagWithIcon(iconName, label string, tone TagTone, p Palette) myui.Element {
 		style.Direction(style.Horizontal),
 		style.Height(20),
 		style.NoShrink(true),
+		style.MinWidth(0),
 		style.Align(style.Center),
 		style.Gap(4),
 		style.Radius(DefaultRadii.SM),
@@ -433,7 +436,7 @@ func TagWithIcon(iconName, label string, tone TagTone, p Palette) myui.Element {
 			style.FontSize(DefaultTypography.SizeXS.Size),
 			style.FontWeight(FontWeightMedium),
 			style.TextColor(fg),
-			style.NoWrap(true),
+			style.SingleLine(true),
 		)
 	})
 }
@@ -461,7 +464,7 @@ func CountPill(count string, active bool, p Palette) myui.Element {
 			style.FontWeight(FontWeightMedium),
 			style.FontFeatures("tnum"),
 			style.TextColor(fg),
-			style.NoWrap(true),
+			style.SingleLine(true),
 		)
 	})
 }
@@ -541,6 +544,7 @@ func MenuRow(iconName, label, shortcut string, danger bool, p Palette) myui.Elem
 	return myui.ButtonBase().Role(myui.RoleMenuItem).Label(label).Style(
 		style.Direction(style.Horizontal),
 		style.Height(DefaultControlHeights.Control),
+		style.MinWidth(0),
 		style.PaddingX(8),
 		style.Gap(8),
 		style.Radius(DefaultRadii.MD),
@@ -558,19 +562,18 @@ func MenuRow(iconName, label, shortcut string, danger bool, p Palette) myui.Elem
 		myui.Text(label).Style(
 			style.Grow(1),
 			style.MinWidth(0),
-			style.Overflow(style.Clip),
 			style.Font(DefaultTypography.Sans),
 			style.FontSize(DefaultTypography.SizeSM.Size),
 			style.FontWeight(400),
 			style.TextColor(fg),
-			style.NoWrap(true),
+			style.SingleLine(true),
 		)
 		if shortcut != "" {
 			myui.Text(shortcut).Style(
 				style.Font(DefaultTypography.Mono),
 				style.FontSize(11),
 				style.TextColor(p.Faint),
-				style.NoWrap(true),
+				style.SingleLine(true),
 			)
 		}
 	})
@@ -627,14 +630,16 @@ func TooltipBox(text string, p Palette) myui.Element {
 			style.Font(DefaultTypography.Sans),
 			style.FontSize(DefaultTypography.SizeXS.Size),
 			style.TextColor(p.Ink),
-			style.NoWrap(true),
+			style.SingleLine(true),
 		)
 	})
 }
 
 // ScrollContainer returns a vertically scrollable container styled with VibeValley scrollbar tokens.
+// Defaults to Grow(1) + MinHeight(0) + MinWidth(0) so flex parents keep a bounded viewport height.
 func ScrollContainer(p Palette, fn func()) myui.Element {
 	return myui.ScrollView().
+		Style(style.Grow(1), style.MinHeight(0), style.MinWidth(0)).
 		ScrollbarStyle(myui.ScrollbarStyle{
 			ThumbWidth: 6,
 			Radius:     3,

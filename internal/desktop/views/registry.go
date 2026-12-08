@@ -360,76 +360,41 @@ func trackShellRev(s *shell.Shell) {
 }
 
 // RenderRoute dispatches the active shell.RouteID to its pure-Go mygo/ui view.
-// RouteProjects, RouteChannels, RouteNotes, RouteBoard, and RouteVideo manage their own fine-grained reactive
-// subtrees so composers, editors, search fields, and live Ghostty terminals stay mounted across slice ticks.
+// Every route manages its own fine-grained reactive subtrees with persistent ScrollContainers
+// mounted outside myui.Dynamic so slice ticks never destroy/reset scroll offsets or live inputs.
 func (w *Workbench) RenderRoute(s *shell.Shell) {
 	switch s.Route {
 	case shell.RouteProjects:
 		w.dispatchProjects(s)
-		return
 	case shell.RouteChannels:
 		w.renderChannelsView(s)
-		return
 	case shell.RouteNotes:
 		w.dispatchNotes(s)
-		return
 	case shell.RouteBoard:
 		w.renderBoardView(s)
-		return
 	case shell.RouteVideo:
 		w.dispatchVideo(s)
-		return
+	case shell.RouteDashboard:
+		w.dispatchDashboard(s)
+	case shell.RouteSessions:
+		w.renderSessionsView(s)
+	case shell.RouteInbox:
+		w.renderInboxView(s)
+	case shell.RouteMedia:
+		w.dispatchMedia(s)
+	case shell.RouteFarm:
+		w.renderFarmView(s)
+	case shell.RouteRuntimes:
+		w.dispatchRuntimes(s)
+	case shell.RouteAgents:
+		w.dispatchAgents(s)
+	case shell.RouteSettings:
+		w.renderSettingsView(s)
+	case shell.RouteDevTools:
+		w.renderDevToolsView(s)
+	default:
+		w.renderBoardView(s)
 	}
-	route := s.Route
-	myui.Dynamic(func() {
-		trackShellRev(s)
-		switch route {
-		case shell.RouteDashboard:
-			trackSeqSig(s.BoardSeq)
-			trackSeqSig(s.SessionsSeq)
-			trackSeqSig(s.CollabSeq)
-			trackSeqSig(s.InboxSeq)
-			w.dispatchDashboard(s)
-		case shell.RouteSessions:
-			trackSeqSig(s.SessionsSeq)
-			w.renderSessionsView(s)
-		case shell.RouteInbox:
-			trackSeqSig(s.InboxSeq)
-			trackSeqSig(s.CollabSeq)
-			w.renderInboxView(s)
-		case shell.RouteMedia:
-			trackSeqSig(s.OpsSeq)
-			w.dispatchMedia(s)
-		case shell.RouteFarm:
-			trackSeqSig(s.FarmSeq)
-			w.renderFarmView(s)
-		case shell.RouteRuntimes:
-			trackSeqSig(s.SessionsSeq)
-			trackSeqSig(s.OpsSeq)
-			w.dispatchRuntimes(s)
-		case shell.RouteAgents:
-			trackSeqSig(s.SessionsSeq)
-			trackSeqSig(s.BoardSeq)
-			w.dispatchAgents(s)
-		case shell.RouteSettings:
-			trackSeqSig(s.OpsSeq)
-			if s.ConnSig != nil {
-				_ = s.ConnSig.Get()
-			}
-			w.renderSettingsView(s)
-		case shell.RouteDevTools:
-			trackSeqSig(s.BoardSeq)
-			trackSeqSig(s.SessionsSeq)
-			trackSeqSig(s.CollabSeq)
-			trackSeqSig(s.InboxSeq)
-			trackSeqSig(s.OpsSeq)
-			trackSeqSig(s.FarmSeq)
-			w.renderDevToolsView(s)
-		default:
-			trackSeqSig(s.BoardSeq)
-			w.renderBoardView(s)
-		}
-	})
 }
 
 func (w *Workbench) dispatchDashboard(s *shell.Shell) {
@@ -622,7 +587,7 @@ func viewHeader(p components.Palette, icon, title, subtitle string, right func()
 			style.FontSize(13),
 			style.FontWeight(600),
 			style.TextColor(p.Ink),
-			style.NoWrap(true),
+			style.SingleLine(true),
 		)
 		if subtitle != "" {
 			components.PillBadge(subtitle, p)
@@ -771,7 +736,7 @@ func softChip(text string, bg, border, fg style.Color, iconName string, iconColo
 			style.FontSize(11),
 			style.FontWeight(400),
 			style.TextColor(fg),
-			style.NoWrap(true),
+			style.SingleLine(true),
 		)
 	})
 }

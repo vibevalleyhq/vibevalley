@@ -433,7 +433,7 @@ func FloatingTaskHud(p components.Palette, s *shell.Shell, st *projectsViewState
 									style.FontSize(12),
 									style.FontWeight(600),
 									style.TextColor(p.Ink),
-									style.NoWrap(true),
+									style.SingleLine(true),
 								)
 							})
 							myui.Row().Style(style.Align(style.Center), style.Gap(2), style.NoShrink(true)).Children(func() {
@@ -492,7 +492,7 @@ func FloatingTaskHud(p components.Palette, s *shell.Shell, st *projectsViewState
 									style.FontSize(11),
 									style.FontWeight(500),
 									style.TextColor(p.WarnInk),
-									style.NoWrap(true),
+									style.SingleLine(true),
 								)
 								components.Icon("moveDown", 10, p.WarnInk)
 							})
@@ -545,7 +545,7 @@ func FloatingTaskHud(p components.Palette, s *shell.Shell, st *projectsViewState
 															style.FontSize(10.5),
 															style.FontWeight(600),
 															style.TextColor(p.Ink),
-															style.NoWrap(true),
+															style.SingleLine(true),
 														)
 														myui.Text(projectsTruncateRunes(issueItem.Title, 24)).Style(
 															style.Grow(1),
@@ -553,7 +553,7 @@ func FloatingTaskHud(p components.Palette, s *shell.Shell, st *projectsViewState
 															style.Font(components.DefaultTypography.Sans),
 															style.FontSize(11),
 															style.TextColor(p.Muted),
-															style.NoWrap(true),
+															style.SingleLine(true),
 														)
 														if issueItem.HasPR {
 															components.PillBadge("PR", p)
@@ -707,14 +707,14 @@ func FloatingTaskHud(p components.Palette, s *shell.Shell, st *projectsViewState
 														style.Font(components.DefaultTypography.Sans),
 														style.FontSize(11),
 														style.TextColor(p.Ink),
-														style.NoWrap(true),
+														style.SingleLine(true),
 													)
 													if subItem.StepCount > 0 {
 														myui.Textf("%d", subItem.StepCount).Style(
 															style.Font(components.DefaultTypography.Mono),
 															style.FontSize(10),
 															style.TextColor(p.Faint),
-															style.NoWrap(true),
+															style.SingleLine(true),
 														)
 													}
 												})
@@ -775,13 +775,13 @@ func FloatingTaskHud(p components.Palette, s *shell.Shell, st *projectsViewState
 															style.Font(components.DefaultTypography.Mono),
 															style.FontSize(11),
 															style.TextColor(p.Ink),
-															style.NoWrap(true),
+															style.SingleLine(true),
 														)
 														myui.Text(string(m.State)).Style(
 															style.Font(components.DefaultTypography.Sans),
 															style.FontSize(10),
 															style.TextColor(p.Faint),
-															style.NoWrap(true),
+															style.SingleLine(true),
 														)
 													})
 											}
@@ -843,7 +843,7 @@ func FloatingTaskHud(p components.Palette, s *shell.Shell, st *projectsViewState
 															style.Font(components.DefaultTypography.Mono),
 															style.FontSize(10.5),
 															style.TextColor(p.Ink),
-															style.NoWrap(true),
+															style.SingleLine(true),
 														)
 														if fileItem.Added > 0 || fileItem.Removed > 0 {
 															myui.Row().Style(style.Gap(4), style.NoShrink(true)).Children(func() {
@@ -905,7 +905,7 @@ func FloatingTaskHud(p components.Palette, s *shell.Shell, st *projectsViewState
 									style.Font(components.DefaultTypography.Mono),
 									style.FontSize(10.5),
 									style.TextColor(p.Muted),
-									style.NoWrap(true),
+									style.SingleLine(true),
 								)
 								if ctxPct >= 75 && opts.SessionID != "" {
 									myui.ButtonBase().
@@ -926,7 +926,7 @@ func FloatingTaskHud(p components.Palette, s *shell.Shell, st *projectsViewState
 												style.FontSize(10),
 												style.FontWeight(500),
 												style.TextColor(p.Accent),
-												style.NoWrap(true),
+												style.SingleLine(true),
 											)
 										})
 								}
@@ -1098,7 +1098,7 @@ func MentionMenu(p components.Palette, s *shell.Shell, st *projectsViewState, op
 								style.Font(components.DefaultTypography.Mono),
 								style.FontSize(11.5),
 								style.TextColor(p.Ink),
-								style.NoWrap(true),
+								style.SingleLine(true),
 							)
 						})
 						if cur.Badge != MentionBadgeNone {
@@ -1165,13 +1165,13 @@ func HashRefMenu(p components.Palette, s *shell.Shell, st *projectsViewState, op
 								style.FontSize(11.5),
 								style.FontWeight(500),
 								style.TextColor(p.Ink),
-								style.NoWrap(true),
+								style.SingleLine(true),
 							)
 							myui.Text(projectsTruncateRunes(cur.Title, 36)).Style(
 								style.Font(components.DefaultTypography.Sans),
 								style.FontSize(11.5),
 								style.TextColor(p.Muted),
-								style.NoWrap(true),
+								style.SingleLine(true),
 							)
 						})
 						if cur.Subtitle != "" {
@@ -1325,14 +1325,14 @@ func BranchChip(p components.Palette, repo *projectRepoEntry) {
 				style.Font(components.DefaultTypography.Mono),
 				style.FontSize(11),
 				style.TextColor(p.Muted),
-				style.NoWrap(true),
+				style.SingleLine(true),
 			)
 			if added > 0 {
 				myui.Textf("+%d", added).Style(
 					style.Font(components.DefaultTypography.Mono),
 					style.FontSize(10.5),
 					style.TextColor(p.OkInk),
-					style.NoWrap(true),
+					style.SingleLine(true),
 				)
 			}
 			if removed > 0 {
@@ -1340,7 +1340,7 @@ func BranchChip(p components.Palette, repo *projectRepoEntry) {
 					style.Font(components.DefaultTypography.Mono),
 					style.FontSize(10.5),
 					style.TextColor(p.Berry),
-					style.NoWrap(true),
+					style.SingleLine(true),
 				)
 			}
 		})
@@ -1603,7 +1603,7 @@ func renderChatModelPopover(p components.Palette, s *shell.Shell, st *projectsVi
 										style.Font(components.DefaultTypography.Sans),
 										style.FontSize(12),
 										style.TextColor(p.Ink),
-										style.NoWrap(true),
+										style.SingleLine(true),
 									)
 									if active {
 										components.Icon("check", 12, p.Accent)
@@ -1699,7 +1699,7 @@ func renderChatModelPopover(p components.Palette, s *shell.Shell, st *projectsVi
 												style.Font(components.DefaultTypography.Sans),
 												style.FontSize(12),
 												style.TextColor(p.Ink),
-												style.NoWrap(true),
+												style.SingleLine(true),
 											)
 											if active {
 												components.Icon("check", 12, p.Accent)
@@ -1748,7 +1748,7 @@ func renderChatModelPopover(p components.Palette, s *shell.Shell, st *projectsVi
 												style.Font(components.DefaultTypography.Sans),
 												style.FontSize(12),
 												style.TextColor(p.Ink),
-												style.NoWrap(true),
+												style.SingleLine(true),
 											)
 											if active {
 												components.Icon("check", 12, p.Accent)
@@ -1936,11 +1936,11 @@ func ChatComposer(p components.Palette, s *shell.Shell, st *projectsViewState) {
 						if len(opts.QueuedPrompts) == 0 {
 							return
 						}
-						zh := s != nil && s.Locale == protocol.LocaleZh
 						myui.Column().
 							Label("chat-queued-prompts").
 							Style(
 								style.Width(style.Percent(100)),
+								style.MinWidth(0),
 								style.Padding(6, 10, 6, 10),
 								style.Gap(4),
 								style.Radius(10),
@@ -1949,23 +1949,18 @@ func ChatComposer(p components.Palette, s *shell.Shell, st *projectsViewState) {
 								style.BorderColor(p.Line),
 							).
 							Children(func() {
-								hdr := fmt.Sprintf("Queued (%d) · sends when current turn finishes", len(opts.QueuedPrompts))
-								if zh {
-									hdr = fmt.Sprintf("待发送队列（%d 条）· 本轮结束后自动发送", len(opts.QueuedPrompts))
-								}
-								myui.Text(hdr).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(10.5), style.FontWeight(500), style.TextColor(p.Faint))
 								for qIdx, qText := range opts.QueuedPrompts {
 									i := qIdx
-									txt := qText
-									myui.Row().Style(style.Width(style.Percent(100)), style.Align(style.Center), style.Gap(6)).Children(func() {
+									txt := strings.ReplaceAll(qText, "\n", " ")
+									myui.Row().Style(style.Width(style.Percent(100)), style.MinWidth(0), style.Align(style.Center), style.Gap(6)).Children(func() {
 										components.Icon("clock", 11, p.Muted)
-										myui.Text(projectsTruncateRunes(strings.ReplaceAll(txt, "\n", " "), 72)).Style(
+										myui.Text(txt).Style(
 											style.Grow(1),
 											style.MinWidth(0),
 											style.Font(components.DefaultTypography.Sans),
 											style.FontSize(12),
 											style.TextColor(p.Ink),
-											style.NoWrap(true),
+											style.SingleLine(true),
 										)
 										components.CompactIconButton("close", locales.CommonCancel(), components.CompactToneDefault, p).
 											Label(fmt.Sprintf("chat-queue-remove-%d", i)).
@@ -2043,7 +2038,7 @@ func ChatComposer(p components.Palette, s *shell.Shell, st *projectsViewState) {
 												style.Font(components.DefaultTypography.Sans),
 												style.FontSize(11),
 												style.TextColor(p.Muted),
-												style.NoWrap(true),
+												style.SingleLine(true),
 											)
 										})
 										components.CompactIconButton("close", locales.CommonCancel(), components.CompactToneDefault, p).
@@ -2427,7 +2422,7 @@ func ChatComposer(p components.Palette, s *shell.Shell, st *projectsViewState) {
 												style.FontSize(12),
 												style.FontWeight(500),
 												style.TextColor(p.Muted),
-												style.NoWrap(true),
+												style.SingleLine(true),
 											)
 											myui.Row().
 												Label("chat-thought-level").
@@ -2445,7 +2440,7 @@ func ChatComposer(p components.Palette, s *shell.Shell, st *projectsViewState) {
 														style.FontSize(11),
 														style.FontWeight(500),
 														style.TextColor(p.Muted),
-														style.NoWrap(true),
+														style.SingleLine(true),
 													)
 												})
 											components.Icon("expand", 9, p.Faint)
@@ -2486,7 +2481,7 @@ func ChatComposer(p components.Palette, s *shell.Shell, st *projectsViewState) {
 												style.FontSize(12),
 												style.FontWeight(500),
 												style.TextColor(p.Muted),
-												style.NoWrap(true),
+												style.SingleLine(true),
 											)
 											components.Icon("expand", 9, p.Faint)
 										})
@@ -2540,7 +2535,7 @@ func ChatComposer(p components.Palette, s *shell.Shell, st *projectsViewState) {
 													style.FontSize(10.5),
 													style.FontWeight(500),
 													style.TextColor(p.Ink),
-													style.NoWrap(true),
+													style.SingleLine(true),
 												)
 											})
 									}
@@ -2678,18 +2673,7 @@ func ChatComposer(p components.Palette, s *shell.Shell, st *projectsViewState) {
 									style.Font(components.DefaultTypography.Sans),
 									style.FontSize(11),
 									style.TextColor(p.Faint),
-									style.NoWrap(true),
-								)
-							} else {
-								workHint := "Enter Queue · Esc Close"
-								if zh {
-									workHint = "Enter 排队发送 · 点击红钮停止"
-								}
-								myui.Text(workHint).Style(
-									style.Font(components.DefaultTypography.Sans),
-									style.FontSize(11),
-									style.TextColor(p.Faint),
-									style.NoWrap(true),
+									style.SingleLine(true),
 								)
 							}
 
@@ -2738,7 +2722,7 @@ func ChatComposer(p components.Palette, s *shell.Shell, st *projectsViewState) {
 										style.Font(components.DefaultTypography.Sans),
 										style.FontSize(10.5),
 										style.TextColor(verboseFg),
-										style.NoWrap(true),
+										style.SingleLine(true),
 									)
 								})
 
@@ -2819,7 +2803,7 @@ func ChatComposer(p components.Palette, s *shell.Shell, st *projectsViewState) {
 											style.Font(components.DefaultTypography.Mono),
 											style.FontSize(10.5),
 											style.TextColor(ringCol),
-											style.NoWrap(true),
+											style.SingleLine(true),
 										)
 									}
 								})

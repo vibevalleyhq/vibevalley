@@ -928,98 +928,73 @@ func renderProjectsView(w *Workbench, s *shell.Shell) {
 		return activeRepo
 	}
 
-	myui.Row().
-		Label("projects-view").
-		Style(
-			style.Grow(1),
-			style.Width(style.Percent(100)),
-			style.Height(style.Percent(100)),
-			style.Background(p.Page),
-			style.Overflow(style.Clip),
-		).
-		Children(func() {
-			// Column 1: Left 256px warm Papertrails Sidebar — Repo -> Sessions
-			myui.Dynamic(func() {
-				activeRepo := syncAndHydrate()
-				st.mu.Lock()
-				sidebarVisible := st.SidebarVisible
-				mountFormOpen := st.MountFormOpen
-				mountError := st.MountError
-				repos := make([]*projectRepoEntry, len(st.Repos))
-				copy(repos, st.Repos)
-				st.mu.Unlock()
-				if sidebarVisible {
-					renderProjectsSidebar(p, s, st, repos, activeRepo, mountFormOpen, mountError)
-				}
-			})
-
-			// Column 2: Center Dedicated Main Chat Area (44px Session Header + persistent WorkspaceChatPane)
-			myui.Column().
-				Label("projects-main-stage").
-				Style(
-					style.Grow(1),
-					style.MinWidth(0),
-					style.Height(style.Percent(100)),
-					style.Background(p.Page),
-					style.Overflow(style.Clip),
-				).
-				Children(func() {
-					myui.Dynamic(func() {
-						activeRepo := syncAndHydrate()
-						st.mu.Lock()
-						sidebarVisible := st.SidebarVisible
-						rightPaneOpen := st.RightPaneOpen
-						activeRightTab := st.ActiveRightTab
-						if activeRightTab == "" {
-							activeRightTab = rightTabFiles
-						}
-						st.mu.Unlock()
-						renderProjectsTopBar(p, s, st, activeRepo, sidebarVisible, rightPaneOpen, activeRightTab)
-					})
-
-					myui.DynamicOn(func() bool {
-						return syncAndHydrate() != nil
-					}, func(hasRepo bool) {
-						if !hasRepo {
-							myui.Dynamic(func() {
-								_ = syncAndHydrate()
-								renderProjectsEmptyState(p, s, st)
-							})
-							return
-						}
-						myui.Column().
-							Label("workspace-primary-chat").
-							Style(
-								style.Grow(1),
-								style.MinHeight(0),
-								style.Width(style.Percent(100)),
-								style.Background(p.Page),
-								style.Overflow(style.Clip),
-							).
-							Children(func() {
-								renderProjectSessionPane(p, s, st)
-							})
+	renderMainStage := func() {
+		myui.Column().
+			Label("projects-main-stage").
+			Style(style.Grow(1), style.MinWidth(0), style.MinHeight(0), style.Width(style.Percent(100)), style.Height(style.Percent(100)), style.Background(p.Page), style.Overflow(style.Clip)).
+			Children(func() {
+				myui.Dynamic(func() {
+					activeRepo := syncAndHydrate()
+					st.mu.Lock()
+					sidebarVisible, rightPaneOpen, activeRightTab := st.SidebarVisible, st.RightPaneOpen, st.ActiveRightTab
+					if activeRightTab == "" {
+						activeRightTab = rightTabFiles
+					}
+					st.mu.Unlock()
+					renderProjectsTopBar(p, s, st, activeRepo, sidebarVisible, rightPaneOpen, activeRightTab)
+				})
+				myui.DynamicOn(func() bool { return syncAndHydrate() != nil }, func(hasRepo bool) {
+					if !hasRepo {
+						myui.Dynamic(func() { _ = syncAndHydrate(); renderProjectsEmptyState(p, s, st) })
+						return
+					}
+					myui.Column().Label("workspace-primary-chat").Style(style.Grow(1), style.MinHeight(0), style.Width(style.Percent(100)), style.Background(p.Page), style.Overflow(style.Clip)).Children(func() {
+						renderProjectSessionPane(p, s, st)
 					})
 				})
-
-			// Column 3: Right Multi-Tab Hub (文件 · 变更 N · 分支 · 提交 · 终端 · 轨迹)
-			// Mounted via DynamicOn so live Ghostty terminals stay mounted across s.Bump() ticks.
-			// Auto-collapse on compact windows (<1100px) so the main session pane stays readable (VV-075).
+			})
+	}
+	renderStageAndRight := func() {
+		myui.DynamicOn(func() bool {
+			activeRepo := syncAndHydrate()
+			winW := windowWidthOf(winCtx)
+			st.mu.Lock()
+			open := activeRepo != nil && st.RightPaneOpen
+			st.mu.Unlock()
+			return !(winW > 0 && winW < 1100) && open
+		}, func(open bool) {
+			if !open {
+				renderMainStage()
+				return
+			}
+			myui.Split(st.RightPaneWidth, renderMainStage, func() { renderRightHubPane(p, s, st) }).
+				Second().
+				Limits(myui.SplitLimits{FirstMin: 320, SecondMin: 260, SecondMax: 960}).
+				Reset(376).
+				Label("projects-right-split").
+				Style(style.Grow(1), style.MinWidth(0), style.MinHeight(0), style.Width(style.Percent(100)), style.Height(style.Percent(100)))
+		})
+	}
+	myui.Row().
+		Label("projects-view").
+		Style(style.Grow(1), style.MinWidth(0), style.MinHeight(0), style.Width(style.Percent(100)), style.Height(style.Percent(100)), style.Background(p.Page), style.Overflow(style.Clip)).
+		Children(func() {
 			myui.DynamicOn(func() bool {
-				activeRepo := syncAndHydrate()
-				winW := windowWidthOf(winCtx)
+				_ = syncAndHydrate()
 				st.mu.Lock()
-				open := activeRepo != nil && st.RightPaneOpen
+				vis := st.SidebarVisible
 				st.mu.Unlock()
-				if winW > 0 && winW < 1100 {
-					return false
-				}
-				return open
-			}, func(open bool) {
-				if !open {
+				return vis
+			}, func(vis bool) {
+				if !vis {
+					renderStageAndRight()
 					return
 				}
-				renderRightHubPane(p, s, st)
+				myui.Split(st.SidebarWidth, func() { renderProjectsSidebar(p, s, st, syncAndHydrate) }, renderStageAndRight).
+					Limits(myui.SplitLimits{FirstMin: 180, FirstMax: 420, SecondMin: 360}).
+					Reset(256).
+					Label("projects-sidebar-split").
+					Style(style.Grow(1), style.MinWidth(0), style.MinHeight(0), style.Width(style.Percent(100)), style.Height(style.Percent(100)))
 			})
 		})
 }
@@ -1028,48 +1003,34 @@ func renderProjectsSidebar(
 	p components.Palette,
 	s *shell.Shell,
 	st *projectsViewState,
-	repos []*projectRepoEntry,
-	activeRepo *projectRepoEntry,
-	mountFormOpen bool,
-	mountError string,
+	syncAndHydrate func() *projectRepoEntry,
 ) {
-	st.mu.Lock()
-	anyExpanded := false
-	for _, r := range repos {
-		if st.ExpandedRepos[r.ID] {
-			anyExpanded = true
-			break
-		}
-	}
-	st.mu.Unlock()
-
 	myui.Column().
 		Label("projects-sidebar").
 		Style(
-			style.Width(256),
-			style.NoShrink(true),
+			style.Width(style.Percent(100)),
+			style.Grow(1),
+			style.MinWidth(0),
+			style.MinHeight(0),
 			style.Height(style.Percent(100)),
 			style.Background(p.Side),
-			style.BorderWidth(0, 1, 0, 0),
-			style.BorderColor(p.Line),
 			style.Overflow(style.Clip),
 		).
 		Children(func() {
-			// 44px Sidebar Header: [sidebar] 项目 | [collapseAll] [repos] [folder]
-			myui.Row().
-				DragWindow().
-				Style(
-					style.Height(44),
-					style.Width(style.Percent(100)),
-					style.NoShrink(true),
-					style.PaddingX(10),
-					style.Gap(6),
-					style.Align(style.Center),
-					style.Justify(style.SpaceBetween),
-					style.BorderWidth(0, 0, 1, 0),
-					style.BorderColor(p.Line),
-				).
-				Children(func() {
+			myui.Dynamic(func() {
+				activeRepo := syncAndHydrate()
+				st.mu.Lock()
+				mountFormOpen, mountError := st.MountFormOpen, st.MountError
+				repos := append([]*projectRepoEntry(nil), st.Repos...)
+				anyExpanded := false
+				for _, r := range repos {
+					if st.ExpandedRepos[r.ID] {
+						anyExpanded = true
+						break
+					}
+				}
+				st.mu.Unlock()
+				myui.Row().DragWindow().Style(style.Height(44), style.Width(style.Percent(100)), style.NoShrink(true), style.PaddingX(10), style.Gap(6), style.Align(style.Center), style.Justify(style.SpaceBetween), style.BorderWidth(0, 0, 1, 0), style.BorderColor(p.Line)).Children(func() {
 					myui.Row().Style(style.Align(style.Center), style.Gap(6)).Children(func() {
 						components.IconToggleButton("sidebar", 14, locales.ProjectsCollapseSidebar(), false, p).
 							Label("sidebar-toggle").
@@ -1084,7 +1045,7 @@ func renderProjectsSidebar(
 							style.FontSize(13),
 							style.FontWeight(600),
 							style.TextColor(p.Ink),
-							style.NoWrap(true),
+							style.SingleLine(true),
 						)
 					})
 					myui.Row().Style(style.Align(style.Center), style.Gap(2)).Children(func() {
@@ -1186,9 +1147,15 @@ func renderProjectsSidebar(
 						})
 					})
 			}
+			})
 
-			// Scrollable Repo -> Sessions Tree (straight below 44px header; generous breathing room)
-			components.ScrollContainer(p, func() {
+			// Scrollable Repo -> Sessions Tree (persistent ScrollContainer outside Dynamic)
+			persistentScroll(p, s, "projects:sidebar", func() {
+				activeRepo := syncAndHydrate()
+				st.mu.Lock()
+				repos := make([]*projectRepoEntry, len(st.Repos))
+				copy(repos, st.Repos)
+				st.mu.Unlock()
 				myui.Column().Style(style.Padding(8, 8, 14, 8), style.Gap(6), style.Width(style.Percent(100))).Children(func() {
 					if len(repos) == 0 {
 						myui.Text(locales.ProjectsNoMountedRepositoriesClick()).Style(
@@ -1204,7 +1171,7 @@ func renderProjectsSidebar(
 						renderSidebarRepoGroup(p, s, st, repo, activeRepo != nil && activeRepo.ID == repo.ID)
 					}
 				})
-			}).Style(style.Grow(1), style.MinHeight(0))
+			})
 		})
 }
 
@@ -1242,6 +1209,7 @@ func renderSidebarRepoGroup(
 			Label("workspace-repo-"+repo.Name).
 			Style(
 				style.Width(style.Percent(100)),
+				style.MinWidth(0),
 				style.MinHeight(46),
 				style.Padding(7, 6, 7, 8),
 				style.Gap(6),
@@ -1294,13 +1262,14 @@ func renderSidebarRepoGroup(
 							components.Icon("repos", 14, iconCol)
 						})
 						myui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(3)).Children(func() {
-							myui.Row().Style(style.Width(style.Percent(100)), style.Align(style.Center), style.Gap(5)).Children(func() {
+							myui.Row().Style(style.Width(style.Percent(100)), style.MinWidth(0), style.Align(style.Center), style.Gap(5)).Children(func() {
 								myui.Text(repo.Name).Style(
+									style.MinWidth(0),
 									style.Font(components.DefaultTypography.Sans),
 									style.FontSize(13),
 									style.FontWeight(600),
 									style.TextColor(p.Ink),
-									style.NoWrap(true),
+									style.SingleLine(true),
 								)
 								if parentHint != "" {
 									myui.Text(projectsTruncateRunes(parentHint, 10)).Style(
@@ -1308,7 +1277,7 @@ func renderSidebarRepoGroup(
 										style.FontSize(11),
 										style.FontWeight(400),
 										style.TextColor(p.Faint),
-										style.NoWrap(true),
+										style.SingleLine(true),
 									)
 								}
 							})
@@ -1320,7 +1289,7 @@ func renderSidebarRepoGroup(
 									style.FontSize(10.5),
 									style.FontWeight(400),
 									style.TextColor(p.Faint),
-									style.NoWrap(true),
+									style.SingleLine(true),
 									style.Overflow(style.Clip),
 								)
 								if repo.Branch != "" {
@@ -1342,7 +1311,7 @@ func renderSidebarRepoGroup(
 												style.FontSize(10),
 												style.FontWeight(400),
 												style.TextColor(p.Muted),
-												style.NoWrap(true),
+												style.SingleLine(true),
 											)
 										})
 								}

@@ -242,10 +242,8 @@ type projectsViewState struct {
 	ComposerFocusedSig    *myui.Signal[bool]
 	lastFeedScrollSession string
 	lastFeedScrollSig     string
-	TelemetryOpen         bool
-	ModelMenuOpen         bool
-	ModeMenuOpen          bool
-	ComposerFocused       bool
+	TelemetryOpen, ModelMenuOpen, ModeMenuOpen, ComposerFocused bool
+	RightPaneWidth, SidebarWidth                                *myui.Signal[float32]
 	TaskHudOpen           bool
 	TaskHudPinned         bool
 	SwarmOpen             bool
@@ -279,6 +277,8 @@ func projectsStateFor(w *Workbench) *projectsViewState {
 		SelectedFileID:        myui.NewSignal(""),
 		SidebarVisible:        true,
 		RightPaneOpen:         true,
+		SidebarWidth:          myui.NewSignal[float32](256),
+		RightPaneWidth:        myui.NewSignal[float32](376),
 		ActiveRightTab:        rightTabFiles,
 		ExpandedRepos:         make(map[string]bool),
 		ExpandedTreeDirs:      make(map[string]bool),
