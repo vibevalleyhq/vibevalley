@@ -356,8 +356,25 @@ func (w *Workbench) OpenQuickSwitcher(s *shell.Shell, open bool) {
 		ex.quickSwitchIdx = 0
 	}
 	channelExtraMu.Unlock()
-	if !open && s != nil && s.Env != nil && s.Env.Layers != nil {
-		s.Env.Layers.Remove("channel-quick-switcher-layer")
+	if ex.quickSwitcherOpenSig != nil {
+		ex.quickSwitcherOpenSig.Set(open)
+	}
+	if s != nil && s.Env != nil && s.Env.Layers != nil {
+		if open {
+			if !s.Env.Layers.Contains("channel-quick-switcher-layer") {
+				s.Env.Layers.Push(components.LayerEntry{
+					ID:             "channel-quick-switcher-layer",
+					Kind:           components.LayerPopover,
+					CloseOnEscape:  true,
+					CloseOnOutside: true,
+					OnDismiss: func() {
+						w.OpenQuickSwitcher(s, false)
+					},
+				})
+			}
+		} else {
+			s.Env.Layers.Remove("channel-quick-switcher-layer")
+		}
 	}
 	if s != nil {
 		s.Bump()
@@ -710,6 +727,13 @@ func (w *Workbench) RenderEmojiPicker(s *shell.Shell, p components.Palette) {
 // RenderQuickSwitcher renders the ⌘J QuickSwitcher fuzzy channel/thread/DM jump modal.
 func (w *Workbench) RenderQuickSwitcher(s *shell.Shell, p components.Palette, channels []protocol.Channel, sessions []protocol.SessionView) {
 	ex := getChannelExtra(w)
+	resolveTargets := func() ([]protocol.Channel, []protocol.SessionView) {
+		if channels != nil || sessions != nil {
+			return channels, sessions
+		}
+		snap := w.snapshotChannelView(s)
+		return snap.Channels, snap.Sessions
+	}
 
 	pickTarget := func(cur QuickSwitchTarget) {
 		w.OpenQuickSwitcher(s, false)
@@ -723,161 +747,126 @@ func (w *Workbench) RenderQuickSwitcher(s *shell.Shell, p components.Palette, ch
 		}
 	}
 
-	var layers *components.LayerStack
-	z := 1001
-	if s != nil && s.Env != nil && s.Env.Layers != nil {
-		layers = s.Env.Layers
-		if !layers.Contains("channel-quick-switcher-layer") {
-			layers.Push(components.LayerEntry{
-				ID:             "channel-quick-switcher-layer",
-				Kind:           components.LayerPopover,
-				CloseOnEscape:  true,
-				CloseOnOutside: true,
-				OnDismiss: func() {
-					w.OpenQuickSwitcher(s, false)
-				},
-			})
-		}
-		z = layers.ZIndexFor("channel-quick-switcher-layer") + 1
-	}
-
-	winW := windowWidthOf(myui.Current())
-	cardW := float32(440)
-	if winW > 0 && winW-32 < cardW {
-		cardW = max(280, winW-32)
-	}
-	leftX := float32(200)
-	if winW > cardW {
-		leftX = (winW - cardW) / 2
-	}
-
-	panel := myui.Column().
-		Label("channel-quick-switcher").
-		Style(
-			style.Position(style.Absolute),
-			style.Top(64),
-			style.Left(leftX),
-			style.Width(cardW),
-			style.ZIndex(z),
-			style.Padding(14),
-			style.Gap(10),
-			style.Radius(components.DefaultRadii.XL),
-			style.Background(p.Elevated),
-			style.BorderWidth(1),
-			style.BorderColor(p.LineStrong),
-			style.Shadow(style.BoxShadow{X: 0, Y: 10, Blur: 28, Color: p.Float}),
-		).
-		Children(func() {
-			myui.Row().Style(style.Width(style.Percent(100)), style.Justify(style.SpaceBetween), style.Align(style.Center)).Children(func() {
-				myui.Text(locales.ChannelsQuickSwitcherJ()).Style(
-					style.Font(components.DefaultTypography.Sans), style.FontSize(components.DefaultTypography.SizeSM.Size), style.FontWeight(600), style.TextColor(p.Ink))
-				components.IconButton("close", locales.CommonClose(), false, p).Label("quick-switcher-close").OnClick(func() {
-					w.OpenQuickSwitcher(s, false)
-				})
-			})
-			inp := myui.TextInput(ex.quickSwitchQuery)
-			inp.Placeholder(locales.ChannelsTypeAChannelThread())
-			inp.AutoFocus()
-			inp.OnTextKey(func(ev myui.TextKey) bool {
-				targets := FilterQuickSwitchTargets(channels, sessions, ex.quickSwitchQuery.Peek())
-				limit := min(len(targets), 10)
-				switch ev.Key {
-				case myui.KeyEscape:
-					w.OpenQuickSwitcher(s, false)
-					return true
-				case myui.KeyDown:
-					if limit > 0 {
-						channelExtraMu.Lock()
-						ex.quickSwitchIdx = (ex.quickSwitchIdx + 1) % limit
-						channelExtraMu.Unlock()
-						s.Bump()
-					}
-					return true
-				case myui.KeyUp:
-					if limit > 0 {
-						channelExtraMu.Lock()
-						ex.quickSwitchIdx = (ex.quickSwitchIdx - 1 + limit) % limit
-						channelExtraMu.Unlock()
-						s.Bump()
-					}
-					return true
-				case myui.KeyEnter:
-					if limit > 0 {
-						channelExtraMu.Lock()
-						idx := ex.quickSwitchIdx % limit
-						ex.quickSwitchIdx = 0
-						channelExtraMu.Unlock()
-						pickTarget(targets[idx])
-						return true
-					}
-				}
-				return false
-			})
-			inp.Style(style.Width(style.Percent(100)), style.Height(30), style.FontSize(components.DefaultTypography.SizeSM.Size))
-			inp.Label("switcher-input")
-
-			myui.Column().Style(style.Gap(4), style.MaxHeight(260), style.Overflow(style.Scroll)).Children(func() {
-				myui.Dynamic(func() {
-					if s != nil && s.Rev != nil {
-						_ = s.Rev.Get()
-					}
-					targets := FilterQuickSwitchTargets(channels, sessions, ex.quickSwitchQuery.Get())
-					if len(targets) == 0 {
-						myui.Text(locales.ChannelsNoMatchingChannelsOr()).Style(
-							style.Font(components.DefaultTypography.Sans), style.FontSize(components.DefaultTypography.SizeXS.Size), style.TextColor(p.Faint))
-						return
-					}
-					limit := min(len(targets), 10)
-					channelExtraMu.Lock()
-					activeIdx := ex.quickSwitchIdx % limit
-					channelExtraMu.Unlock()
-					for i := range limit {
-						cur := targets[i]
-						prefix := "#"
-						if cur.Kind == "direct" || cur.Kind == "profile" {
-							prefix = "@"
+	components.Dialog(ex.quickSwitcherOpenSig, components.DialogOptions{
+		ID:         "channel-quick-switcher",
+		Title:      locales.ChannelsQuickSwitcherJ(),
+		CloseLabel: locales.CommonClose(),
+		Width:      440,
+		OnClose: func() {
+			w.OpenQuickSwitcher(s, false)
+		},
+		Body: func() {
+			myui.Column().
+				Label("channel-quick-switcher").
+				Style(style.Width(style.Percent(100)), style.MinWidth(0), style.Gap(10)).
+				Children(func() {
+					inp := myui.TextInput(ex.quickSwitchQuery)
+					inp.Placeholder(locales.ChannelsTypeAChannelThread())
+					inp.AutoFocus()
+					inp.OnTextKey(func(ev myui.TextKey) bool {
+						chs, sess := resolveTargets()
+						targets := FilterQuickSwitchTargets(chs, sess, ex.quickSwitchQuery.Peek())
+						limit := min(len(targets), 10)
+						switch ev.Key {
+						case myui.KeyEscape:
+							w.OpenQuickSwitcher(s, false)
+							return true
+						case myui.KeyDown:
+							if limit > 0 {
+								channelExtraMu.Lock()
+								ex.quickSwitchIdx = (ex.quickSwitchIdx + 1) % limit
+								channelExtraMu.Unlock()
+								s.Bump()
+							}
+							return true
+						case myui.KeyUp:
+							if limit > 0 {
+								channelExtraMu.Lock()
+								ex.quickSwitchIdx = (ex.quickSwitchIdx - 1 + limit) % limit
+								channelExtraMu.Unlock()
+								s.Bump()
+							}
+							return true
+						case myui.KeyEnter:
+							if limit > 0 {
+								channelExtraMu.Lock()
+								idx := ex.quickSwitchIdx % limit
+								ex.quickSwitchIdx = 0
+								channelExtraMu.Unlock()
+								pickTarget(targets[idx])
+								return true
+							}
 						}
-						rowBg := style.Transparent
-						if i == activeIdx {
-							rowBg = p.Selected
-						}
-						myui.ButtonBase().
-							Label("switcher-item-"+cur.Kind+"-"+cur.ID).
-							Style(
-								style.Direction(style.Horizontal),
-								style.Width(style.Percent(100)),
-								style.Padding(7, 10, 7, 10),
-								style.Gap(8),
-								style.Align(style.Center),
-								style.Justify(style.SpaceBetween),
-								style.Radius(components.DefaultRadii.SM),
-								style.Background(rowBg),
-								style.Hover(style.Background(p.Hover)),
-								style.Cursor(style.CursorPointer),
-							).
-							OnClick(func() {
-								pickTarget(cur)
-							}).
-							Children(func() {
-								myui.Row().Style(style.Gap(6), style.Align(style.Center)).Children(func() {
-									myui.Text(prefix+cur.Label).Style(
-										style.Font(components.DefaultTypography.Sans), style.FontSize(components.DefaultTypography.SizeSM.Size), style.FontWeight(500), style.TextColor(p.Ink))
-									if cur.Detail != "" {
-										myui.Text(truncateDisplayCols(cur.Detail, 26)).Style(
-											style.Font(components.DefaultTypography.Sans), style.FontSize(11), style.TextColor(p.Muted))
-									}
-								})
-								if cur.Unread > 0 {
-									greenUnreadPill(int(cur.Unread), p)
+						return false
+					})
+					inp.Style(style.Width(style.Percent(100)), style.Height(30), style.FontSize(components.DefaultTypography.SizeSM.Size))
+					inp.Label("switcher-input")
+
+					myui.Column().Style(style.Width(style.Percent(100)), style.MinWidth(0), style.Gap(4), style.MaxHeight(260), style.Overflow(style.Scroll)).Children(func() {
+						myui.Dynamic(func() {
+							if s != nil && s.Rev != nil {
+								_ = s.Rev.Get()
+							}
+							chs, sess := resolveTargets()
+							targets := FilterQuickSwitchTargets(chs, sess, ex.quickSwitchQuery.Get())
+							if len(targets) == 0 {
+								myui.Text(locales.ChannelsNoMatchingChannelsOr()).Style(
+									style.Font(components.DefaultTypography.Sans), style.FontSize(components.DefaultTypography.SizeXS.Size), style.TextColor(p.Faint))
+								return
+							}
+							limit := min(len(targets), 10)
+							channelExtraMu.Lock()
+							activeIdx := ex.quickSwitchIdx % limit
+							channelExtraMu.Unlock()
+							for i := range limit {
+								cur := targets[i]
+								prefix := "#"
+								if cur.Kind == "direct" || cur.Kind == "profile" {
+									prefix = "@"
 								}
-							})
-					}
+								rowBg := style.Transparent
+								if i == activeIdx {
+									rowBg = p.Selected
+								}
+								myui.ButtonBase().
+									Label("switcher-item-"+cur.Kind+"-"+cur.ID).
+									Style(
+										style.Direction(style.Horizontal),
+										style.Width(style.Percent(100)),
+										style.MinWidth(0),
+										style.Padding(7, 10, 7, 10),
+										style.Gap(8),
+										style.Align(style.Center),
+										style.Justify(style.SpaceBetween),
+										style.Radius(components.DefaultRadii.SM),
+										style.Background(rowBg),
+										style.Hover(style.Background(p.Hover)),
+										style.Cursor(style.CursorPointer),
+									).
+									OnClick(func() {
+										pickTarget(cur)
+									}).
+									Children(func() {
+										myui.Row().Style(style.Grow(1), style.MinWidth(0), style.Gap(6), style.Align(style.Center)).Children(func() {
+											myui.Text(prefix+cur.Label).Style(
+												style.NoShrink(true),
+												style.Font(components.DefaultTypography.Sans), style.FontSize(components.DefaultTypography.SizeSM.Size), style.FontWeight(500), style.TextColor(p.Ink))
+											if cur.Detail != "" {
+												components.EllipsisText(cur.Detail,
+													style.Grow(1), style.MinWidth(0),
+													style.Font(components.DefaultTypography.Sans), style.FontSize(11), style.TextColor(p.Muted))
+											}
+										})
+										if cur.Unread > 0 {
+											greenUnreadPill(int(cur.Unread), p)
+										}
+									})
+							}
+						})
+					})
 				})
-			})
-		})
-	if layers != nil {
-		layers.UpdateBounds("channel-quick-switcher-layer", panel.Bounds())
-	}
+		},
+	}, p)
 }
 
 // RenderChannelPanels renders the toggleable Right Drawer (Thread / Pins / Search / Channel Info & Settings).
@@ -1001,14 +990,14 @@ func (w *Workbench) RenderChannelPanels(
 					}
 					for _, pm := range shownPins {
 						cur := pm
-						myui.Column().Style(style.Padding(10), style.Gap(6), style.Radius(8), style.Background(p.Page), style.BorderWidth(1), style.BorderColor(p.Line)).Children(func() {
+						myui.Column().Style(style.Width(style.Percent(100)), style.MinWidth(0), style.Padding(10), style.Gap(6), style.Radius(8), style.Background(p.Page), style.BorderWidth(1), style.BorderColor(p.Line)).Children(func() {
 							myui.Row().Style(style.Width(style.Percent(100)), style.Justify(style.SpaceBetween), style.Align(style.Center)).Children(func() {
 								myui.Text(cur.Name).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(12), style.FontWeight(500), style.TextColor(p.Ink))
 								components.ActionButton(locales.ChannelsUnpin(), components.ButtonGhost, p).Label("panel-unpin-" + string(cur.Id)).OnClick(func() {
 									_ = w.SetMessagePinned(s, cur.Id, false)
 								})
 							})
-							myui.Text(truncateDisplayCols(cur.Text, 120)).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(12), style.TextColor(p.Muted))
+							components.EllipsisText(cur.Text, style.Width(style.Percent(100)), style.MinWidth(0), style.Font(components.DefaultTypography.Sans), style.FontSize(12), style.TextColor(p.Muted))
 						})
 					}
 
@@ -1038,7 +1027,7 @@ func (w *Workbench) RenderChannelPanels(
 							cur := hit
 							myui.ButtonBase().
 								Label("search-jump-"+string(cur.Id)).
-								Style(style.Direction(style.Vertical), style.Width(style.Percent(100)), style.Padding(8), style.Gap(4), style.Radius(8), style.Background(p.Page), style.BorderWidth(1), style.BorderColor(p.Line), style.Cursor(style.CursorPointer)).
+								Style(style.Direction(style.Vertical), style.Width(style.Percent(100)), style.MinWidth(0), style.Padding(8), style.Gap(4), style.Radius(8), style.Background(p.Page), style.BorderWidth(1), style.BorderColor(p.Line), style.Cursor(style.CursorPointer)).
 								OnClick(func() {
 									channelExtraMu.Lock()
 									ex.activeMsgID = cur.Id
@@ -1048,7 +1037,7 @@ func (w *Workbench) RenderChannelPanels(
 								}).
 								Children(func() {
 									myui.Text(cur.Name).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(12), style.FontWeight(500), style.TextColor(p.Ink))
-									myui.Text(truncateDisplayCols(cur.Text, 90)).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(12), style.TextColor(p.Muted))
+									components.EllipsisText(cur.Text, style.Width(style.Percent(100)), style.MinWidth(0), style.Font(components.DefaultTypography.Sans), style.FontSize(12), style.TextColor(p.Muted))
 								})
 						}
 					})
@@ -1219,12 +1208,12 @@ func (w *Workbench) RenderComposerAutocomplete(s *shell.Shell, p components.Pale
 							w.applyChannelAutocompleteCandidate(s, draft, caret, match.Start, cur)
 						}).
 						Children(func() {
-							myui.Row().Style(style.Gap(6), style.Align(style.Center)).Children(func() {
-								myui.Text(insertTok).Style(style.Font(components.DefaultTypography.Mono), style.FontSize(12), style.FontWeight(500), style.TextColor(p.Accent))
-								myui.Text(truncateDisplayCols(cur.Name, 36)).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(12), style.TextColor(p.Ink))
+							myui.Row().Style(style.Grow(1), style.MinWidth(0), style.Gap(6), style.Align(style.Center)).Children(func() {
+								myui.Text(insertTok).Style(style.NoShrink(true), style.Font(components.DefaultTypography.Mono), style.FontSize(12), style.FontWeight(500), style.TextColor(p.Accent))
+								components.EllipsisText(cur.Name, style.Grow(1), style.MinWidth(0), style.Font(components.DefaultTypography.Sans), style.FontSize(12), style.TextColor(p.Ink))
 							})
 							if cur.Note != "" {
-								myui.Text(cur.Note).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(11), style.TextColor(p.Faint))
+								myui.Text(cur.Note).Style(style.NoShrink(true), style.Font(components.DefaultTypography.Sans), style.FontSize(11), style.TextColor(p.Faint))
 							}
 						})
 				}
@@ -1328,6 +1317,7 @@ func (w *Workbench) RenderChannelReplyingBanner(s *shell.Shell, p components.Pal
 		Style(
 			style.Width(style.Percent(100)),
 			style.MaxWidth(768),
+			style.MinWidth(0),
 			style.MarginBottom(6),
 			style.Padding(5, 8, 5, 10),
 			style.Gap(8),
@@ -1339,13 +1329,12 @@ func (w *Workbench) RenderChannelReplyingBanner(s *shell.Shell, p components.Pal
 		).
 		Children(func() {
 			components.Icon("reply", 12, p.Muted)
-			myui.Textf("%s %s：%s", locales.ChannelsReplyingTo(), who, truncateDisplayCols(rep.Text, 72)).Style(
+			components.EllipsisText(fmt.Sprintf("%s %s：%s", locales.ChannelsReplyingTo(), who, rep.Text),
 				style.Grow(1),
 				style.MinWidth(0),
 				style.Font(components.DefaultTypography.Sans),
 				style.FontSize(12),
 				style.TextColor(p.Muted),
-				style.SingleLine(true),
 			)
 			myui.ButtonBase().
 				Label("channel-cancel-reply").

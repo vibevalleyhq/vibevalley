@@ -1016,13 +1016,14 @@ func renderMorningDigestCard(w *Workbench, s *shell.Shell, p components.Palette,
 							for i := range limit {
 								ref := prog.CompletedRecent[i]
 								issueID := ref.Id
-								labelText := truncateRunes(fmt.Sprintf("#%d %s", ref.Number, ref.Title), 22)
+								labelText := fmt.Sprintf("#%d %s", ref.Number, ref.Title)
 								myui.ButtonBase().
 									Label("Digest Issue "+issueID).
 									Style(
 										style.Direction(style.Horizontal),
 										style.Height(24),
 										style.MinWidth(220),
+										style.MaxWidth(280),
 										style.PaddingX(8),
 										style.Gap(5),
 										style.Align(style.Center),
@@ -1041,12 +1042,12 @@ func renderMorningDigestCard(w *Workbench, s *shell.Shell, p components.Palette,
 									}).
 									Children(func() {
 										components.Icon("check", 11, p.Leaf)
-										myui.Text(labelText).Style(
+										components.EllipsisText(labelText,
+											style.MinWidth(0),
 											style.Font(components.DefaultTypography.Sans),
 											style.FontSize(11),
 											style.FontWeight(500),
 											style.TextColor(p.Ink),
-											style.SingleLine(true),
 										)
 									})
 							}
@@ -1687,12 +1688,4 @@ func formatDurationCompact(ms int64, s *shell.Shell) string {
 	}
 	hours := float64(ms) / 3_600_000.0
 	return locales.Dashboard1fh(fmt.Sprintf("%.1f", hours))
-}
-
-func truncateRunes(text string, limit int) string {
-	rs := []rune(text)
-	if len(rs) <= limit || limit <= 1 {
-		return text
-	}
-	return string(rs[:limit-1]) + "..."
 }

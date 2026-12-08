@@ -134,6 +134,7 @@ type boardExtraState struct {
 	chromeRev         *myui.Signal[uint64]
 	modalRev          *myui.Signal[uint64]
 	modalMetaRev      *myui.Signal[uint64]
+	helpOpenSig       *myui.Signal[bool]
 	createOpen        bool
 	createTitle       *myui.Signal[string]
 	createDesc        *myui.Signal[string]
@@ -178,6 +179,7 @@ func getBoardExtra(w *Workbench) *boardExtraState {
 		chromeRev:        myui.NewSignal[uint64](1),
 		modalRev:         myui.NewSignal[uint64](1),
 		modalMetaRev:     myui.NewSignal[uint64](1),
+		helpOpenSig:      myui.NewSignal(false),
 		createTitle:      myui.NewSignal(""),
 		createDesc:       myui.NewSignal(""),
 		editTitle:        myui.NewSignal(""),
@@ -253,7 +255,11 @@ func (w *Workbench) HandleBoardKeyInput(s *shell.Shell, key string) BoardKeyResu
 		}
 		w.mu.Unlock()
 	}
+	helpOpen := ex.kb.HelpOpen
 	boardExtraMu.Unlock()
+	if ex.helpOpenSig != nil {
+		ex.helpOpenSig.Set(helpOpen)
+	}
 
 	if res.MovedIssueID != "" && res.MoveToStatus != "" {
 		w.MoveIssueStatus(s, res.MovedIssueID, res.MoveToStatus)
@@ -1168,7 +1174,6 @@ func (w *Workbench) renderBoardView(s *shell.Shell) {
 				w.mu.RUnlock()
 				boardExtraMu.Lock()
 				overlay := EffectiveIssueOverlay(ex.kb.Overlay, s.SubRoute, repoFilter, selID)
-				helpOpen := ex.kb.HelpOpen
 				boardExtraMu.Unlock()
 				if overlay.Kind == OverlayPeeking && selID == "" {
 					if board := s.Bridge.Board(); board != nil {
@@ -1177,10 +1182,8 @@ func (w *Workbench) renderBoardView(s *shell.Shell) {
 						}
 					}
 				}
-				if helpOpen {
-					w.renderBoardShortcutsModal(s, p)
-				}
 			})
+			w.renderBoardShortcutsModal(s, p)
 		})
 }
 
@@ -1436,12 +1439,11 @@ func (w *Workbench) renderBoardKanbanLaneHeader(s *shell.Shell, p components.Pal
 	).Children(func() {
 		myui.Row().Style(style.Align(style.Center), style.Gap(6), style.MinWidth(0)).Children(func() {
 			statusMark(colStatus, 14, p)
-			myui.Text(boardColumnTitle(s, col)).Style(
+			components.EllipsisText(boardColumnTitle(s, col),
 				style.Font(components.DefaultTypography.Sans),
 				style.FontSize(12),
 				style.FontWeight(500),
 				style.TextColor(p.Ink),
-				style.SingleLine(true),
 			)
 			countPill(count, p)
 		})
@@ -1640,13 +1642,12 @@ func (w *Workbench) renderBoardIssueCard(
 							style.TextColor(p.Faint),
 							style.SingleLine(true),
 						)
-						myui.Text(*iss.Repo).Style(
+						components.EllipsisText(*iss.Repo,
 							style.MinWidth(0),
 							style.Font(components.DefaultTypography.Sans),
 							style.FontSize(11),
 							style.FontWeight(400),
 							style.TextColor(p.Faint),
-							style.SingleLine(true),
 						)
 					}
 				})
@@ -3080,11 +3081,14 @@ func (w *Workbench) renderIssueDetailModal(
 																	targetID := bid
 																	lbl := string(bid)
 																	if bIss := findIssueByID(board.Issues, bid); bIss != nil {
-																		lbl = fmt.Sprintf("#%d %s", bIss.Number, truncateDisplayCols(bIss.Title, 18))
+																		lbl = fmt.Sprintf("#%d %s", bIss.Number, bIss.Title)
 																	}
-																	components.ActionButton(lbl, components.ButtonGhost, p).Label("dep-blockedby-" + string(targetID)).OnClick(func() {
-																		w.selectBoardIssue(s, targetID)
-																	})
+																	components.ActionButton(lbl, components.ButtonGhost, p).
+																		Label("dep-blockedby-" + string(targetID)).
+																		Style(style.MaxWidth(180)).
+																		OnClick(func() {
+																			w.selectBoardIssue(s, targetID)
+																		})
 																}
 															})
 														}
@@ -3233,8 +3237,13 @@ func (w *Workbench) renderIssuePeekModal(s *shell.Shell, p components.Palette, i
 				})
 				myui.Text(iss.Title).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(15), style.FontWeight(600), style.TextColor(p.Ink))
 				if strings.TrimSpace(iss.Description) != "" {
-					myui.Text(truncateDisplayCols(iss.Description, 140)).Style(
-						style.Font(components.DefaultTypography.Sans), style.FontSize(12), style.LineHeight(1.5), style.TextColor(p.Muted))
+					myui.Text(iss.Description).Style(
+						style.Font(components.DefaultTypography.Sans),
+						style.FontSize(12),
+						style.LineHeight(1.5),
+						style.MaxLines(3),
+						style.TextColor(p.Muted),
+					).TooltipTruncated()
 				}
 				myui.Row().Style(style.Gap(8), style.Align(style.Center)).Children(func() {
 					issID := iss.Id
@@ -3254,30 +3263,18 @@ func (w *Workbench) renderIssuePeekModal(s *shell.Shell, p components.Palette, i
 
 func (w *Workbench) renderBoardShortcutsModal(s *shell.Shell, p components.Palette) {
 	ex := getBoardExtra(w)
-	myui.Box().
-		Label("shortcuts").
-		Style(
-			style.Position(style.Absolute),
-			style.Top(72),
-			style.Right(28),
-			style.Width(320),
-			style.Padding(14),
-			style.Radius(components.DefaultRadii.LG),
-			style.Background(p.Elevated),
-			style.BorderWidth(1),
-			style.BorderColor(p.LineStrong),
-		).
-		Children(func() {
-			myui.Column().Style(style.Gap(6)).Children(func() {
-				myui.Row().Style(style.Width(style.Percent(100)), style.Justify(style.SpaceBetween), style.Align(style.Center)).Children(func() {
-					myui.Text(locales.BoardBoardShortcuts()).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(13), style.FontWeight(600), style.TextColor(p.Ink))
-					components.IconButton("close", locales.CommonClose(), false, p).OnClick(func() {
-						boardExtraMu.Lock()
-						ex.kb.HelpOpen = false
-						boardExtraMu.Unlock()
-						s.Bump()
-					})
-				})
+	components.Dialog(ex.helpOpenSig, components.DialogOptions{
+		ID:         "board-shortcuts",
+		Title:      locales.BoardBoardShortcuts(),
+		CloseLabel: locales.CommonClose(),
+		Width:      360,
+		OnClose: func() {
+			boardExtraMu.Lock()
+			ex.kb.HelpOpen = false
+			boardExtraMu.Unlock()
+		},
+		Body: func() {
+			myui.Column().Label("shortcuts").Style(style.Gap(8), style.Width(style.Percent(100)), style.MinWidth(0)).Children(func() {
 				for _, pair := range [][2]string{
 					{"j / k", locales.BoardNextPreviousIssue()},
 					{"h / l", locales.BoardMoveIssueLaneLeft()},
@@ -3285,13 +3282,20 @@ func (w *Workbench) renderBoardShortcutsModal(s *shell.Shell, p components.Palet
 					{"s + 1..6", locales.BoardOpenStatusMenu()},
 					{"c / e / Esc", locales.BoardCreateEditClose()},
 				} {
-					myui.Row().Style(style.Width(style.Percent(100)), style.Justify(style.SpaceBetween)).Children(func() {
-						myui.Text(pair[0]).Style(style.Font(components.DefaultTypography.Mono), style.FontSize(11), style.TextColor(p.Accent))
-						myui.Text(pair[1]).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(11), style.TextColor(p.Muted))
+					myui.Row().Style(style.Width(style.Percent(100)), style.MinWidth(0), style.Gap(12), style.Align(style.Center), style.Justify(style.SpaceBetween)).Children(func() {
+						components.EllipsisText(pair[1],
+							style.Grow(1),
+							style.MinWidth(0),
+							style.Font(components.DefaultTypography.Sans),
+							style.FontSize(12),
+							style.TextColor(p.Muted),
+						)
+						components.KeyCap(pair[0], p)
 					})
 				}
 			})
-		})
+		},
+	}, p)
 }
 
 func issueLiveStatusChip(s *shell.Shell, iss protocol.Issue, p components.Palette) (string, style.Color, style.Color, style.Color) {

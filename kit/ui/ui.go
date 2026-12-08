@@ -1,5 +1,6 @@
 // Package ui is VibeValley's zero-business-dependency 3-tier native GPU UI library built on
-// github.com/egoist/mygo/ui (v1.0.0-beta.4: retained fine-grained signals, Metal/D3D11/OpenGL, CGO_ENABLED=0).
+// github.com/egoist/mygo/ui (v1.0.0-beta.6: retained fine-grained signals, headless *Base primitives,
+// Metal/D3D11/OpenGL, CGO_ENABLED=0) styled with the canonical `paper` design system theme.
 package ui
 
 import (

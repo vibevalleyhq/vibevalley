@@ -18,119 +18,42 @@ type SegmentedOption struct {
 	Count     int
 }
 
-// SegmentedControl renders a Papertrails segmented pill switcher:
-// a soft warm track (#EFECE5) containing an elevated white active pill with subtle warm shadow.
+// SegmentedControl renders a `paper` segmented pill switcher backed by myui.SegmentedBase.
 func SegmentedControl(options []SegmentedOption, activeID string, onChange func(id string), p Palette) myui.Element {
 	return renderSegmented(options, activeID, onChange, false, p)
 }
 
-// SegmentedControlBlock renders a full-width equal-column Papertrails segmented switcher
-// (e.g. "全部 / 频道 / 私聊" inside the channels sidebar).
+// SegmentedControlBlock renders a full-width equal-column `paper` segmented switcher
+// backed by myui.SegmentedBase.
 func SegmentedControlBlock(options []SegmentedOption, activeID string, onChange func(id string), p Palette) myui.Element {
 	return renderSegmented(options, activeID, onChange, true, p)
 }
 
 func renderSegmented(options []SegmentedOption, activeID string, onChange func(id string), block bool, p Palette) myui.Element {
-	trackBg := p.Side
-	outerAttrs := []style.Attr{
-		style.Height(30),
-		style.Padding(2),
-		style.Gap(2),
-		style.Align(style.Center),
-		style.Radius(DefaultRadii.MD),
-		style.Background(trackBg),
-		style.BorderWidth(1),
-		style.BorderColor(p.Line),
-	}
-	if block {
-		outerAttrs = append(outerAttrs, style.Width(style.Percent(100)))
-	} else {
-		outerAttrs = append(outerAttrs, style.NoShrink(true))
-	}
-	return myui.Row().Role(myui.RoleTabList).Style(outerAttrs...).Children(func() {
-		for _, opt := range options {
-			o := opt
-			active := o.ID == activeID
-			itemAttrs := []style.Attr{
-				style.Direction(style.Horizontal),
-				style.Height(DefaultControlHeights.Compact),
-				style.PaddingX(10),
-				style.Gap(6),
-				style.Align(style.Center),
-				style.Justify(style.Center),
-				style.Radius(DefaultRadii.SM),
-				style.BorderWidth(1),
-				style.Cursor(style.CursorPointer),
-				style.FocusVisible(style.BorderColor(p.Focus)),
-				style.Pressed(style.Opacity(0.86)),
-			}
-			if block {
-				itemAttrs = append(itemAttrs, style.Grow(1), style.MinWidth(0))
-			} else {
-				itemAttrs = append(itemAttrs, style.NoShrink(true))
-			}
-			fg := p.Muted
-			if active {
-				fg = p.Ink
-				itemAttrs = append(itemAttrs,
-					style.Background(p.Elevated),
-					style.BorderColor(p.Line),
-					style.Shadow(style.BoxShadow{X: 0, Y: 1, Blur: 2, Color: p.Raise}),
-				)
-			} else {
-				itemAttrs = append(itemAttrs,
-					style.Background(style.Transparent),
-					style.BorderColor(style.Transparent),
-					style.Hover(style.Background(p.Hover)),
-				)
-			}
-			btnLabel := o.Label
-			if o.TestLabel != "" {
-				btnLabel = o.TestLabel
-			}
-			btn := myui.ButtonBase().
-				Role(myui.RoleTab).
-				Label(btnLabel).
-				Selected(active).
-				AccessSelected(active).
-				Style(itemAttrs...)
-			if onChange != nil {
-				id := o.ID
-				btn.OnClick(func() { onChange(id) })
-			}
-			btn.Children(func() {
-				if o.Icon != "" {
-					Icon(o.Icon, 14, fg)
-				}
-				myui.Text(o.Label).Style(
-					style.Font(DefaultTypography.Sans),
-					style.FontSize(DefaultTypography.SizeSM.Size),
-					style.LineHeight(DefaultTypography.SizeSM.LineHeight),
-					style.FontWeight(FontWeightMedium),
-					style.TextColor(fg),
-					style.SingleLine(true),
-				)
-				if o.Count > 0 {
-					countColor := p.Faint
-					if active {
-						countColor = p.Muted
-					}
-					myui.Textf("%d", o.Count).Style(
-						style.Font(DefaultTypography.Sans),
-						style.FontSize(DefaultTypography.Size2XS.Size),
-						style.LineHeight(DefaultTypography.Size2XS.LineHeight),
-						style.FontWeight(FontWeightMedium),
-						style.FontFeatures("tnum"),
-						style.TextColor(countColor),
-						style.SingleLine(true),
-					)
-				}
-			})
+	activeIdx := 0
+	for i, o := range options {
+		if o.ID == activeID {
+			activeIdx = i
+			break
 		}
-	})
+	}
+	sel := myui.NewSignal(activeIdx)
+	if onChange != nil {
+		first := true
+		myui.Watch(func() int { return sel.Get() }, func(v, _ int) {
+			if first {
+				first = false
+				return
+			}
+			if v >= 0 && v < len(options) {
+				onChange(options[v].ID)
+			}
+		})
+	}
+	return Segmented(sel, options, block, p)
 }
 
-// KeyCap renders a crisp tactile Papertrails keyboard shortcut cap (e.g. "C", "⌘J", "⌘K").
+// KeyCap renders a crisp tactile `paper` keyboard shortcut cap (e.g. "C", "⌘J", "⌘K").
 // Matches apps/mac/ui/design/layout.tsx Kbd: rounded-xs (3px), border-line, bg-side, shadow-raise, 11px mono 500.
 func KeyCap(keys string, p Palette) myui.Element {
 	return myui.Box().Style(
@@ -491,62 +414,21 @@ func NoticeStrip(iconName, message, actionLabel string, tone TagTone, onAction f
 	})
 }
 
-// ToggleSwitch renders VibeValley's Papertrails pill switch (28x16px, olive-green when on,
-// WCAG >=3.0:1 thumb/track contrast in both light and dark modes).
+// ToggleSwitch renders VibeValley's `paper` pill switch backed by myui.SwitchBase
+// (28x16px, olive-green when on, WCAG >=3.0:1 thumb/track contrast in both light and dark modes).
 func ToggleSwitch(on bool, label string, onToggle func(), p Palette) myui.Element {
-	trackBg := p.ToggleOff
-	if trackBg.A == 0 {
-		trackBg = p.Idle
-	}
-	trackBorder := p.LineStrong
-	thumbLeft := float32(2)
-	if on {
-		trackBg = p.Accent
-		trackBorder = p.Accent
-		thumbLeft = 14
-	}
-	thumbBg := p.OnAccent
-	if thumbBg.A == 0 {
-		thumbBg = p.Page
-	}
-	btn := myui.ButtonBase().
-		Role(myui.RoleSwitch).
-		Label(label).
-		Checked(on).
-		Style(
-			style.Width(28),
-			style.Height(16),
-			style.NoShrink(true),
-			style.Radius(DefaultRadii.LG),
-			style.Background(trackBg),
-			style.BorderWidth(1),
-			style.BorderColor(trackBorder),
-			style.Cursor(style.CursorPointer),
-			style.Hover(style.Opacity(0.92)),
-			style.FocusVisible(style.BorderColor(p.Focus)),
-			style.Pressed(style.Opacity(0.86)),
-			DefaultMotion.Transition(MotionFast, DefaultMotion.Out, func(tr *myui.Transition) {
-				tr.Colors = true
-			}),
-		)
+	sig := myui.NewSignal(on)
 	if onToggle != nil {
-		btn.OnClick(onToggle)
+		first := true
+		myui.Watch(func() bool { return sig.Get() }, func(_, _ bool) {
+			if first {
+				first = false
+				return
+			}
+			onToggle()
+		})
 	}
-	return btn.Children(func() {
-		myui.Box().Style(
-			style.Position(style.Absolute),
-			style.Left(thumbLeft),
-			style.Top(2),
-			style.Width(10),
-			style.Height(10),
-			style.Radius(DefaultRadii.Full),
-			style.Background(thumbBg),
-			style.Shadow(style.BoxShadow{X: 0, Y: 1, Blur: 2, Color: p.Raise}),
-			DefaultMotion.Transition(MotionFast, DefaultMotion.Spring, func(tr *myui.Transition) {
-				tr.Position = true
-			}),
-		)
-	})
+	return Switch(sig, label, p)
 }
 
 // Spinner renders a compact vector loading indicator honoring MotionDisabled().

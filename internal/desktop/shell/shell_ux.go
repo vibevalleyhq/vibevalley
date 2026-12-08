@@ -413,7 +413,7 @@ func (s *Shell) shortcutCatalog() []shortcutDocRow {
 }
 
 func (s *Shell) renderShortcutsModal(p components.Palette) {
-	if s.ShortcutsOpen == nil || !s.ShortcutsOpen.Get() {
+	if s.ShortcutsOpen == nil {
 		return
 	}
 	isEn := s.LocaleCode() == "en"
@@ -422,49 +422,21 @@ func (s *Shell) renderShortcutsModal(p components.Palette) {
 		title = "Keyboard Shortcuts"
 	}
 	rows := s.shortcutCatalog()
-	myui.Row().
-		Label("shortcuts-modal-scrim").
-		Style(
-			style.Position(style.Absolute),
-			style.Top(0), style.Left(0), style.Right(0), style.Bottom(0),
-			style.ZIndex(920),
-			style.Background(p.Ink.Alpha(0.35)),
-			style.Align(style.Center),
-			style.Justify(style.Center),
-		).
-		OnClick(func() { s.CloseShortcutsModal() }).
-		Children(func() {
+	components.Dialog(s.ShortcutsOpen, components.DialogOptions{
+		ID:         shortcutsModalLayerID,
+		Title:      title,
+		CloseLabel: locales.CommonClose(),
+		Width:      440,
+		OnClose: func() {
+			if s.Env != nil && s.Env.Layers != nil {
+				s.Env.Layers.DismissByID(shortcutsModalLayerID)
+			}
+		},
+		Body: func() {
 			myui.Column().
-				Label("global-shortcuts-modal").
-				Style(
-					style.Width(440),
-					style.MaxWidth(style.Percent(90)),
-					style.MaxHeight(style.Percent(80)),
-					style.MinHeight(0),
-					style.Padding(20),
-					style.Gap(12),
-					style.Background(p.Elevated),
-					style.Radius(components.DefaultRadii.LG),
-					style.BorderWidth(1),
-					style.BorderColor(p.Line),
-					style.Shadow(style.BoxShadow{Y: 12, Blur: 32, Color: p.Float}),
-				).
-				OnClick(func() {}).
+				Label(shortcutsModalLayerID).
+				Style(style.MaxHeight(420), style.MinHeight(0), style.MinWidth(0)).
 				Children(func() {
-					myui.Row().Style(style.Align(style.Center), style.Justify(style.SpaceBetween), style.Gap(8), style.MinWidth(0)).Children(func() {
-						myui.Text(title).Style(
-							style.Grow(1),
-							style.MinWidth(0),
-							style.SingleLine(true),
-							style.Font(components.DefaultTypography.Sans),
-							style.FontSize(components.DefaultTypography.SizeLG.Size),
-							style.FontWeight(600),
-							style.TextColor(p.Ink),
-						)
-						components.ActionButton(locales.CommonClose(), components.ButtonGhost, p).OnClick(func() {
-							s.CloseShortcutsModal()
-						})
-					})
 					myui.ScrollView().Style(style.Grow(1), style.MinHeight(0), style.MinWidth(0)).Children(func() {
 						myui.Column().Style(style.Gap(6), style.MinWidth(0)).Children(func() {
 							for _, row := range rows {
@@ -477,10 +449,10 @@ func (s *Shell) renderShortcutsModal(p components.Palette) {
 									style.BorderWidth(0, 0, 1, 0),
 									style.BorderColor(p.Line),
 								).Children(func() {
-									myui.Text(row.Label).Style(
+									components.EllipsisText(
+										row.Label,
 										style.Grow(1),
 										style.MinWidth(0),
-										style.SingleLine(true),
 										style.Font(components.DefaultTypography.Sans),
 										style.FontSize(components.DefaultTypography.SizeSM.Size),
 										style.TextColor(p.Ink),
@@ -491,7 +463,8 @@ func (s *Shell) renderShortcutsModal(p components.Palette) {
 						})
 					})
 				})
-		})
+		},
+	}, p)
 }
 
 func formatConnLostMessage(loc protocol.Locale, connErr string) string {

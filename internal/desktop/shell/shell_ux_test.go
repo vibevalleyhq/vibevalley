@@ -4,6 +4,7 @@ import (
 	"errors"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/egoist/mygo/style"
 	myui "github.com/egoist/mygo/ui"
@@ -167,7 +168,6 @@ func TestShellConstrainedLabelsAndBoundedScrollViewport(t *testing.T) {
 	sh.OpeningVisible = false
 	sh.SplitPaneOpen = true
 	sh.SplitSig.Set(true)
-	sh.OpenShortcutsModal()
 	var scrollEl myui.Element
 	sh.RenderMainView = func(_ *Shell) {
 		myui.ScrollView().Label("shell-test-scroll").Ref(&scrollEl).Style(style.Grow(1), style.MinHeight(0)).Children(func() {
@@ -198,7 +198,9 @@ func TestShellConstrainedLabelsAndBoundedScrollViewport(t *testing.T) {
 		t.Fatalf("connection-lost-banner overflowed viewport: right=%v > %v", bnd.X+bnd.W, winW)
 	}
 
-	// 3. Global shortcuts modal stays bounded within viewport width & height.
+	// 3. Open paper Dialog-backed global shortcuts modal; stays bounded within viewport and isolates background a11y.
+	sh.OpenShortcutsModal()
+	tt.Advance(16 * time.Millisecond)
 	modalInfo, ok := tt.AccessNamed("global-shortcuts-modal")
 	if !ok {
 		t.Fatalf("expected global-shortcuts-modal element")

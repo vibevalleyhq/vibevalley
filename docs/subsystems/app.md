@@ -40,6 +40,7 @@ flowchart LR
 ## 模型和不变量
 
 - **内嵌 / 远程双模式**：默认进程内起内置服务端（`internal/server/gateway/inproc.go`），零网络序列化；远程模式不起本地服务端，经 `internal/desktop/bridge/remote.go` 带 Bearer + SSE 连接远端受控门；外壳布局与本地状态独立持久化。
+- **`paper` 设计系统组件化**：桌面外壳（`internal/desktop/shell/`）与全部工作台视图（`internal/desktop/views/`）统一消费 `kit/ui/components` 导出的 `paper` 主题与组件层（`PaperPalette`、`Dialog`、`Popover`、`Menu`、`Segmented`、`Tabs`、`Switch`、`Checkbox`、`Collapsible`、`Split`/`SplitPercent`、`EllipsisText`、`MiddlePathText`），在 MyGo 原生无头 `*Base` 原语上保持一致的焦点管理、键盘导航与无障碍语义（详见 [基础组件包](kit.md)）。
 - **视图零业务状态折叠**：`internal/desktop/views/` 禁止直接导入 `internal/server/domains` 或 `internal/storesql`（由 `cmd/ward` 强拦）；页面只直读 `StateFeed` 6 路不可变切片并经 `bridge` 发命令。
 - **乐观意图与单一层栈**：乐观写入带 `requestKey`/`sendKey`，待 `slice.seq >= reply.seq` 结算防回弹；所有弹层/菜单登记到 `kit/ui/components/layer_stack.go`，仅栈顶收外部点击与 `Esc`（一次关一层）。
 - **封闭 `HostOp` 与动效收口**：全部 `host.*` 在 `internal/desktop/shell/host_op.go` 强类型分发；`VIBEVALLEY_NO_ANIMATION=1` 强制静默动效；DevTools 仅 `VIBEVALLEY_DEBUG=1` 启用。
