@@ -53,6 +53,7 @@ func newTestEnv(t *testing.T) *testEnv {
 	t.Helper()
 	ctx := context.Background()
 	home := t.TempDir()
+	t.Setenv("HOME", home)
 	workRoot := filepath.Join(home, "work")
 	sqlSvc, err := storesql.OpenService(ctx, home)
 	if err != nil {

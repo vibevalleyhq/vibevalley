@@ -11,23 +11,33 @@ import (
 	"vibevalley.dev/vibevalley/internal/storesql"
 )
 
+// LiveAttachment carries a local file or image attachment forwarded to a live OAR turn.
+type LiveAttachment struct {
+	Path     string
+	MimeType string
+}
+
 // LiveSessionOpen carries resolved workspace options for opening a live OAR session.
 type LiveSessionOpen struct {
-	SessionID      string
-	RuntimeID      string
-	Cwd            string
-	Model          *string
-	Effort         *string
-	PermissionMode protocol.SessionPermissionMode
-	BinPath        *string
-	Env            map[string]string
+	SessionID             string
+	RuntimeID             string
+	Cwd                   string
+	Model                 *string
+	Effort                *string
+	PermissionMode        protocol.SessionPermissionMode
+	BinPath               *string
+	Env                   map[string]string
+	Resume                *string
+	AppendSystemPrompt    *string
+	AdditionalDirectories []string
 }
 
 // LiveTurnRequest executes one user prompt turn on a persistent live OAR session.
 type LiveTurnRequest struct {
-	Open   LiveSessionOpen
-	RunID  string
-	Prompt string
+	Open        LiveSessionOpen
+	RunID       string
+	Prompt      string
+	Attachments []LiveAttachment
 }
 
 // LiveTurnSink receives incremental streaming events from a live OAR session turn.
@@ -40,6 +50,7 @@ type LiveTurnSink struct {
 	OnInteractionRequest func(req protocol.SessionInteractionRequest)
 	OnPlanProposed       func(requestID, plan string)
 	OnContextCompacted   func(summary string)
+	OnSubagentActivity   func(threadID, agentName, status, detail string)
 	OnUsage              func(tokens protocol.EventTokens)
 	OnError              func(message string)
 	OnTurnFinished       func(outcome protocol.Outcome, reason string)
@@ -115,6 +126,7 @@ func (w *sessionStreamWriter) sink() LiveTurnSink {
 		OnInteractionRequest: w.onInteractionRequest,
 		OnPlanProposed:       w.onPlanProposed,
 		OnContextCompacted:   w.onContextCompacted,
+		OnSubagentActivity:   w.onSubagentActivity,
 		OnUsage:              w.onUsage,
 		OnError:              w.onError,
 		OnTurnFinished:       w.onTurnFinished,
@@ -253,6 +265,29 @@ func (w *sessionStreamWriter) onToolCallEnd(callID, name string, ok bool, output
 	}
 	w.mu.Unlock()
 
+	w.upsert(ev)
+	w.agent.PublishSessions(context.Background())
+}
+
+func (w *sessionStreamWriter) onSubagentActivity(threadID, agentName, status, detail string) {
+	label := strings.TrimSpace(agentName)
+	if label == "" {
+		label = strings.TrimSpace(threadID)
+	}
+	if label == "" {
+		label = "subagent"
+	}
+	text := label + ": " + status
+	if d := strings.TrimSpace(detail); d != "" {
+		text += " — " + d
+	}
+	w.mu.Lock()
+	w.nextSeq++
+	seq := w.nextSeq
+	ev := protocol.NewSessionEvent(seq, 1, w.agent.store.NowMS(), protocol.SessionEventTypeHookNotice, text)
+	run := w.runID
+	ev.Run = &run
+	w.mu.Unlock()
 	w.upsert(ev)
 	w.agent.PublishSessions(context.Background())
 }

@@ -141,6 +141,11 @@ type Bridge struct {
 	probeMu      sync.RWMutex
 	probeCache   map[string]protocol.RuntimeInfo
 	modelsCache  map[string][]protocol.ModelEntry
+
+	egressMu            sync.Mutex
+	egressCheckedAt     time.Time
+	egressCountry       string
+	DetectEgressCountry func(ctx context.Context) string
 }
 
 // OpenBridge constructs and wires a live runtime Bridge backed by storesql.Service.

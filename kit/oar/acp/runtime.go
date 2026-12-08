@@ -435,7 +435,7 @@ func (r *AcpRuntime) RefusedOptions() []core.RefusableOption {
 }
 
 func (r *AcpRuntime) ProbesStartAgent() bool {
-	return true
+	return r.flavor() != FlavorAntigravity
 }
 
 func (r *AcpRuntime) Installation(ctx context.Context) core.Installation {

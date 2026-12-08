@@ -10,7 +10,6 @@ import (
 	"sync"
 	"time"
 
-	agentprofile "vibevalley.dev/vibevalley/internal/agent/profile"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/internal/server/domains"
 	"vibevalley.dev/vibevalley/kit/oar"
@@ -119,101 +118,6 @@ func applyBinPathOverride(runtimeID string, binPath string) {
 	}
 }
 
-// ProbeRuntime probes one runtime's installation, account usage, and (optionally) models.
-func (b *Bridge) ProbeRuntime(ctx context.Context, id string, settings protocol.RuntimeSettings, includeModels bool) (protocol.RuntimeInfo, bool) {
-	EnsureUserToolPath()
-	norm := b.NormalizeRuntimeID(id)
-	rt := b.resolveRuntime(norm)
-	if rt == nil {
-		return protocol.RuntimeInfo{}, false
-	}
-	applyBinPathOverride(norm, settings.BinPath)
-
-	probeCtx, cancel := context.WithTimeout(ctx, 8*time.Second)
-	defer cancel()
-
-	inst := convertRuntimeInstallation(rt.Installation(probeCtx), norm)
-	var modelsPtr *[]protocol.ModelEntry
-	var usagePtr *protocol.AccountUsage
-
-	if inst.Status == protocol.InstallationStatusAvailable {
-		// Probe account usage (fast local read for antigravity; skips unsupported runtimes cleanly).
-		usageCtx, uCancel := context.WithTimeout(probeCtx, 3*time.Second)
-		if u, err := rt.AccountUsage(usageCtx); err == nil {
-			if converted := convertAccountUsage(u); converted != nil {
-				usagePtr = converted
-			}
-		}
-		uCancel()
-
-		// Reuse cached models when available; probe live when includeModels is requested or probe is cheap.
-		b.probeMu.RLock()
-		cachedModels, hasCachedModels := b.modelsCache[norm]
-		b.probeMu.RUnlock()
-
-		if includeModels || (!hasCachedModels && !rt.ProbesStartAgent()) {
-			modCtx, mCancel := context.WithTimeout(probeCtx, 12*time.Second)
-			if ms, err := rt.ListModels(modCtx); err == nil && len(ms) > 0 {
-				converted := convertModelEntries(ms)
-				b.probeMu.Lock()
-				b.modelsCache[norm] = converted
-				b.probeMu.Unlock()
-				cp := append([]protocol.ModelEntry(nil), converted...)
-				modelsPtr = &cp
-			}
-			mCancel()
-		} else if hasCachedModels && len(cachedModels) > 0 {
-			cp := append([]protocol.ModelEntry(nil), cachedModels...)
-			modelsPtr = &cp
-		}
-	}
-
-	localID := protocol.LocalMachineId
-	info := protocol.RuntimeInfo{
-		Id:           norm,
-		MachineId:    &localID,
-		Preset:       agentprofile.PresetOf(norm, b.locale),
-		Support:      agentprofile.SupportOf(norm, b.locale),
-		Installation: inst,
-		Models:       modelsPtr,
-		Usage:        usagePtr,
-		Settings:     settings,
-		CheckedAt:    b.clock.Now().UnixMilli(),
-	}
-
-	b.probeMu.Lock()
-	b.probeCache[norm] = info
-	b.probeMu.Unlock()
-	return info, true
-}
-
-// ProbeAllRuntimes probes all registered runtimes concurrently with short timeouts.
-func (b *Bridge) ProbeAllRuntimes(ctx context.Context, settings map[string]protocol.RuntimeSettings) map[string]protocol.RuntimeInfo {
-	EnsureUserToolPath()
-	rts := b.Registry.List()
-	out := make(map[string]protocol.RuntimeInfo, len(rts))
-	var mu sync.Mutex
-	var wg sync.WaitGroup
-
-	for _, rt := range rts {
-		wireID := b.NormalizeRuntimeID(rt.ID())
-		if wireID == "demo" || wireID == "scripted" || wireID == "fake" {
-			continue
-		}
-		s := settings[wireID]
-		wg.Go(func() {
-			info, ok := b.ProbeRuntime(ctx, wireID, s, false)
-			if ok {
-				mu.Lock()
-				out[wireID] = info
-				mu.Unlock()
-			}
-		})
-	}
-	wg.Wait()
-	return out
-}
-
 func convertModelEntries(models []oarcore.ModelInfo) []protocol.ModelEntry {
 	out := make([]protocol.ModelEntry, 0, len(models))
 	for _, m := range models {
@@ -234,37 +138,6 @@ func convertModelEntries(models []oarcore.ModelInfo) []protocol.ModelEntry {
 		})
 	}
 	return out
-}
-
-func convertAccountUsage(u oarcore.AccountUsage) *protocol.AccountUsage {
-	switch u.Kind {
-	case oarcore.AccountUsageAvailable:
-		windows := make([]protocol.UsageWindow, 0, len(u.Windows))
-		for _, w := range u.Windows {
-			var resets *int64
-			if w.ResetsAt != nil && strings.TrimSpace(*w.ResetsAt) != "" {
-				if ts, err := time.Parse(time.RFC3339, strings.TrimSpace(*w.ResetsAt)); err == nil {
-					ms := ts.UnixMilli()
-					resets = &ms
-				}
-			}
-			windows = append(windows, protocol.UsageWindow{
-				Label:       w.Label,
-				UsedPercent: protocol.JsNumber(w.UsedRatio * 100.0),
-				ResetsAt:    resets,
-			})
-		}
-		val := protocol.NewAccountUsageOk(protocol.AccountUsageOk{
-			Subscription: u.Plan,
-			Windows:      windows,
-		})
-		return &val
-	case oarcore.AccountUsageReauthRequired:
-		val := protocol.NewAccountUsageLoginRequired()
-		return &val
-	default:
-		return nil
-	}
 }
 
 func toOARPermissionMode(mode protocol.SessionPermissionMode) oarcore.PermissionMode {
@@ -329,11 +202,14 @@ func (b *Bridge) getOrOpenManagedSession(ctx context.Context, req domains.LiveSe
 		cwd = os.TempDir()
 	}
 	opts := oarcore.SessionOptions{
-		Cwd:            cwd,
-		Model:          req.Model,
-		Effort:         req.Effort,
-		PermissionMode: toOARPermissionMode(req.PermissionMode),
-		Env:            toOAREnv(req.Env),
+		Cwd:                   cwd,
+		Model:                 req.Model,
+		Effort:                req.Effort,
+		PermissionMode:        toOARPermissionMode(req.PermissionMode),
+		Env:                   toOAREnv(req.Env),
+		Resume:                req.Resume,
+		AppendSystemPrompt:    req.AppendSystemPrompt,
+		AdditionalDirectories: append([]string(nil), req.AdditionalDirectories...),
 	}
 	if req.BinPath != nil && strings.TrimSpace(*req.BinPath) != "" {
 		opts.BinPath = strings.TrimSpace(*req.BinPath)
@@ -454,6 +330,38 @@ func (b *Bridge) pumpLiveSession(ms *managedLiveSession, rx <-chan oarcore.Event
 			if sink.OnContextCompacted != nil {
 				sink.OnContextCompacted(k.Trigger)
 			}
+		case oarcore.EventSubagentSpawned:
+			if sink.OnSubagentActivity != nil {
+				name := ""
+				if k.AgentName != nil {
+					name = *k.AgentName
+				}
+				detail := ""
+				if k.Task != nil {
+					detail = *k.Task
+				}
+				sink.OnSubagentActivity(k.ThreadID, name, "spawned", detail)
+			}
+		case oarcore.EventSubagentStatusChanged:
+			if sink.OnSubagentActivity != nil {
+				detail := ""
+				if k.MessageOpt != nil {
+					detail = *k.MessageOpt
+				}
+				sink.OnSubagentActivity(k.ThreadID, "", string(k.Status), detail)
+			}
+		case oarcore.EventSubagentWait:
+			if sink.OnSubagentActivity != nil {
+				st := "resumed"
+				if k.Waiting {
+					st = "waiting"
+				}
+				sink.OnSubagentActivity(k.ThreadID, "", st, strings.Join(k.Targets, ", "))
+			}
+		case oarcore.EventSubagentMessage:
+			if sink.OnSubagentActivity != nil {
+				sink.OnSubagentActivity(k.ThreadID, "", "message", k.Text)
+			}
 		case oarcore.EventError:
 			if sink.OnError != nil {
 				sink.OnError(k.Message)
@@ -474,11 +382,21 @@ func (b *Bridge) pumpLiveSession(ms *managedLiveSession, rx <-chan oarcore.Event
 			if sink.OnTurnFinished != nil {
 				sink.OnTurnFinished(outcome, string(k.Reason))
 			}
+			ms.mu.Lock()
+			if ms.active == turn {
+				ms.active = nil
+			}
+			ms.mu.Unlock()
 			turn.finish()
 		case oarcore.EventSessionEnded:
 			if sink.OnTurnFinished != nil {
 				sink.OnTurnFinished(protocol.OutcomeCompleted, "session_ended")
 			}
+			ms.mu.Lock()
+			if ms.active == turn {
+				ms.active = nil
+			}
+			ms.mu.Unlock()
 			turn.finish()
 		}
 	}
@@ -563,7 +481,22 @@ func (b *Bridge) SendTurn(ctx context.Context, req domains.LiveTurnRequest, sink
 	ms.active = turn
 	ms.mu.Unlock()
 
-	if err := ms.sess.Prompt(ctx, []oarcore.ContentBlock{oarcore.TextBlock(req.Prompt)}); err != nil {
+	blocks := make([]oarcore.ContentBlock, 0, 1+len(req.Attachments))
+	if req.Prompt != "" || len(req.Attachments) == 0 {
+		blocks = append(blocks, oarcore.TextBlock(req.Prompt))
+	}
+	for _, att := range req.Attachments {
+		if att.Path == "" {
+			continue
+		}
+		if strings.HasPrefix(strings.ToLower(att.MimeType), "image/") {
+			blocks = append(blocks, oarcore.ImageBlock(att.Path))
+		} else {
+			blocks = append(blocks, oarcore.FileBlock(att.Path, nil))
+		}
+	}
+
+	if err := ms.sess.Prompt(ctx, blocks); err != nil {
 		slog.Warn("runtimebridge.send_turn.prompt_failed", "session_id", req.Open.SessionID, "runtime", ms.runtimeID, "err", err)
 		if sink.OnError != nil {
 			sink.OnError(err.Error())

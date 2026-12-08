@@ -730,6 +730,30 @@ func TestCoreSessionRecordsDiskBackedAndInMemoryCap(t *testing.T) {
 	untilEvent(t, memRx, func(k *EventKind) bool { return k.Type == EventSessionEnded })
 }
 
+func TestAntigravityProbesStartAgent(t *testing.T) {
+	reg := DefaultRuntimes()
+	agy := reg.Get("antigravity")
+	if agy == nil {
+		agy = reg.Get("acp:antigravity")
+	}
+	if agy == nil {
+		t.Fatalf("antigravity runtime not registered in DefaultRuntimes()")
+	}
+	if agy.ProbesStartAgent() {
+		t.Fatalf("antigravity ProbesStartAgent() = true, want false")
+	}
+	generic := reg.Get("opencode")
+	if generic == nil {
+		generic = reg.Get("acp:opencode")
+	}
+	if generic == nil {
+		t.Fatalf("opencode runtime not registered in DefaultRuntimes()")
+	}
+	if !generic.ProbesStartAgent() {
+		t.Fatalf("generic ACP ProbesStartAgent() = false, want true")
+	}
+}
+
 func TestAccountingRootOnlyCumulativeAndAntigravityAdditive(t *testing.T) {
 	// 1) Root-only per-turn accounting (qwen).
 	sc := NewSessionCore("qwen", "meter", nil)
