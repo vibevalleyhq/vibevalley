@@ -81,11 +81,12 @@ func initRealTestGitRepo(t *testing.T, name string) string {
 }
 
 type recordingProjectsTransport struct {
-	mu       sync.Mutex
-	repoDir  string
-	ops      map[string]int
-	events   []protocol.SessionEvent
-	runtimes []protocol.RuntimeInfo
+	mu           sync.Mutex
+	repoDir      string
+	ops          map[string]int
+	lastPayloads map[string]json.RawMessage
+	events       []protocol.SessionEvent
+	runtimes     []protocol.RuntimeInfo
 }
 
 func (rt *recordingProjectsTransport) Call(_ context.Context, op string, reqPayload json.RawMessage) (bridge.CallReply, error) {
@@ -94,7 +95,11 @@ func (rt *recordingProjectsTransport) Call(_ context.Context, op string, reqPayl
 	if rt.ops == nil {
 		rt.ops = make(map[string]int)
 	}
+	if rt.lastPayloads == nil {
+		rt.lastPayloads = make(map[string]json.RawMessage)
+	}
 	rt.ops[op]++
+	rt.lastPayloads[op] = append(json.RawMessage(nil), reqPayload...)
 
 	encode := func(v any) (bridge.CallReply, error) {
 		raw, err := json.Marshal(v)

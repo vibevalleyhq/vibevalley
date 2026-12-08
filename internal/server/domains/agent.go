@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -1454,7 +1455,8 @@ func (a *AgentService) SessionCloseWorkspace(ctx context.Context, id string) *pr
 
 // SessionSend appends a user message event and, when fakeRuntime is configured, records a deterministic assistant turn.
 func (a *AgentService) SessionSend(ctx context.Context, req protocol.SessionSendInput) *protocol.ApiError {
-	if strings.TrimSpace(req.Text) == "" {
+	hasAttachments := req.Attachments != nil && len(*req.Attachments) > 0
+	if strings.TrimSpace(req.Text) == "" && !hasAttachments {
 		return protocol.NewApiError(protocol.BizCodeInvalidInput, "message text is required")
 	}
 	s, err := a.store.SQL.Session.Get(ctx, req.Id)
@@ -1552,16 +1554,56 @@ func (a *AgentService) SessionSend(ctx context.Context, req protocol.SessionSend
 			openReq.Effort = &de
 		}
 		writer := newSessionStreamWriter(a, req.Id, runID, nextSeq)
+		var liveAtts []LiveAttachment
+		if hasAttachments {
+			liveAtts = a.resolveLiveAttachments(ctx, *req.Attachments)
+		}
 		turnReq := LiveTurnRequest{
-			Open:   openReq,
-			RunID:  runID,
-			Prompt: req.Text,
+			Open:        openReq,
+			RunID:       runID,
+			Prompt:      req.Text,
+			Attachments: liveAtts,
 		}
 		a.store.Tasks.Go("session-turn-"+req.Id+"-"+runID, func(taskCtx context.Context) {
 			_ = live.SendTurn(taskCtx, turnReq, writer.sink())
 		})
 	}
 	return nil
+}
+
+func (a *AgentService) resolveLiveAttachments(ctx context.Context, ids []string) []LiveAttachment {
+	if len(ids) == 0 || a.store == nil || a.store.SQL == nil || a.store.Storage == nil {
+		return nil
+	}
+	cacheDir := filepath.Join(os.TempDir(), "vibevalley-turn-attachments")
+	if a.store.Home != "" {
+		cacheDir = filepath.Join(a.store.Home, "turn-attachments")
+	}
+	_ = os.MkdirAll(cacheDir, 0o755)
+	out := make([]LiveAttachment, 0, len(ids))
+	for _, id := range ids {
+		id = strings.TrimSpace(id)
+		if id == "" {
+			continue
+		}
+		att, err := a.store.SQL.Storage.FindAttachment(ctx, id)
+		if err != nil || att == nil {
+			continue
+		}
+		data, _, ok, err := a.store.Storage.Get(ctx, attachmentStorageKey(id))
+		if err != nil || !ok || len(data) == 0 {
+			continue
+		}
+		ext := filepath.Ext(att.Name)
+		dst := filepath.Join(cacheDir, id+ext)
+		if _, statErr := os.Stat(dst); statErr != nil {
+			if writeErr := os.WriteFile(dst, data, 0o600); writeErr != nil {
+				continue
+			}
+		}
+		out = append(out, LiveAttachment{Path: dst, MimeType: att.Type})
+	}
+	return out
 }
 
 // SessionRespondPermission records a permission resolution event on a session.
@@ -1573,10 +1615,24 @@ func (a *AgentService) SessionRespondPermission(ctx context.Context, req protoco
 	if err != nil {
 		return protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
 	}
+	approved := req.Decision != protocol.SessionPermissionDecisionDeny
+	permMeta := protocol.SessionPermissionRequest{RequestId: req.RequestId}
+	if tail, tailErr := a.store.SQL.Session.ListEventsTail(ctx, req.Id, "", 80); tailErr == nil {
+		for _, tev := range slices.Backward(tail) {
+			if tev.Type == protocol.SessionEventTypePermissionRequest && tev.Permission != nil && tev.Permission.RequestId == req.RequestId {
+				permMeta.Tool = tev.Permission.Tool
+				permMeta.Summary = tev.Permission.Summary
+				break
+			}
+		}
+	}
 	ev := protocol.NewSessionEvent(maxSeq+1, 1, a.store.NowMS(), protocol.SessionEventTypePermissionResolved, string(req.Decision))
+	ev.Ok = &approved
+	ev.Permission = &permMeta
 	ev.Input = strPtr(req.RequestId)
-	if req.Message != nil {
-		ev.Output = req.Message
+	if req.Message != nil && strings.TrimSpace(*req.Message) != "" {
+		msg := strings.TrimSpace(*req.Message)
+		ev.Output = &msg
 	}
 	if err := a.store.SQL.Session.UpsertEventsBatch(ctx, []storesql.SessionEventBatch{{
 		SessionID: req.Id,
@@ -1605,11 +1661,25 @@ func (a *AgentService) SessionRespondInteraction(ctx context.Context, req protoc
 		return protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
 	}
 	accepted := req.Cancelled == nil || !*req.Cancelled
+	var optionIDs []string
+	if req.OptionIds != nil {
+		for _, id := range *req.OptionIds {
+			if trimmed := strings.TrimSpace(id); trimmed != "" {
+				optionIDs = append(optionIDs, trimmed)
+			}
+		}
+	}
 	choice := req.OptionId
-	if choice == nil && req.Text != nil {
-		choice = req.Text
+	if (choice == nil || strings.TrimSpace(*choice) == "") && len(optionIDs) > 0 {
+		joined := strings.Join(optionIDs, ", ")
+		choice = &joined
+	}
+	if (choice == nil || strings.TrimSpace(*choice) == "") && req.Text != nil && strings.TrimSpace(*req.Text) != "" {
+		trimmed := strings.TrimSpace(*req.Text)
+		choice = &trimmed
 	}
 	ev := protocol.NewSessionEvent(maxSeq+1, 1, a.store.NowMS(), protocol.SessionEventTypeInteractionResolved, req.RequestId)
+	ev.Ok = &accepted
 	ev.InteractionResolution = &protocol.SessionInteractionResolution{
 		RequestId: req.RequestId,
 		Accepted:  accepted,
@@ -1626,7 +1696,7 @@ func (a *AgentService) SessionRespondInteraction(ctx context.Context, req protoc
 	fake := a.fakeRuntime
 	a.mu.Unlock()
 	if live != nil && fake == nil {
-		_ = live.RespondInteraction(ctx, req.Id, req.RequestId, req.OptionId, req.Text, !accepted)
+		_ = live.RespondInteraction(ctx, req.Id, req.RequestId, req.OptionId, optionIDs, req.Text, !accepted)
 	}
 	a.PublishSessions(ctx)
 	return nil

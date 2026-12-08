@@ -176,10 +176,24 @@ type projectsViewState struct {
 	AttachmentCache       map[string]*cachedAttachmentImage
 	SlashCommands         []protocol.SessionSlashCommand
 	SessionEvents         map[string][]protocol.SessionEvent
+	SessionHasMore        map[string]bool
+	SessionOldestSeq      map[string]int64
 	SessionChildSteps     map[string][]protocol.SessionChildStep
 	SessionSwarms         map[string]*protocol.SessionSwarmState
 	ActiveChildConvID     string
 	ResolvedRequests      map[string]bool
+	PromptInputs          map[string]*myui.Signal[string]
+	PromptErrors          map[string]string
+	ActivePromptIndex     int
+	CopiedKeys            map[string]bool
+	EditingSeq            int64
+	EditingPreview        string
+	VerboseProcess        bool
+	AutocompleteIdx       int
+	AutocompleteDismissed string
+	QueuedPrompts         []string
+	HistoryIdx            int
+	HistorySavedDraft     string
 	ChatExpandedKeys      map[string]bool
 	InteractionChoices    map[string]map[string]bool
 	ChatFollowTail        bool
@@ -242,10 +256,15 @@ func projectsStateFor(w *Workbench) *projectsViewState {
 		StreamPollInterval:    200 * time.Millisecond,
 		SessionWorking:        make(map[string]bool),
 		SessionEvents:         make(map[string][]protocol.SessionEvent),
+		SessionHasMore:        make(map[string]bool),
+		SessionOldestSeq:      make(map[string]int64),
 		SessionChildSteps:     make(map[string][]protocol.SessionChildStep),
 		SessionSwarms:         make(map[string]*protocol.SessionSwarmState),
 		AttachmentCache:       make(map[string]*cachedAttachmentImage),
 		ResolvedRequests:      make(map[string]bool),
+		PromptInputs:          make(map[string]*myui.Signal[string]),
+		PromptErrors:          make(map[string]string),
+		CopiedKeys:            make(map[string]bool),
 		ChatExpandedKeys:      make(map[string]bool),
 		InteractionChoices:    make(map[string]map[string]bool),
 		ChatFollowTail:        true,
@@ -946,8 +965,72 @@ func (st *projectsViewState) loadSessionEventsRPC(s *shell.Shell, sessionID stri
 	if len(page.Events) > 0 {
 		st.mu.Lock()
 		st.SessionEvents[sessionID] = page.Events
+		st.SessionHasMore[sessionID] = page.HasMore
+		if page.OldestSeq != nil && *page.OldestSeq > 0 {
+			st.SessionOldestSeq[sessionID] = *page.OldestSeq
+		} else {
+			st.SessionOldestSeq[sessionID] = page.Events[0].Seq
+		}
 		st.mu.Unlock()
 	}
+}
+
+func (st *projectsViewState) loadEarlierSessionEventsRPC(s *shell.Shell, sessionID string) {
+	if s == nil || s.Bridge == nil || sessionID == "" {
+		return
+	}
+	st.mu.Lock()
+	oldest := st.SessionOldestSeq[sessionID]
+	if oldest <= 0 {
+		if existing := st.SessionEvents[sessionID]; len(existing) > 0 {
+			oldest = existing[0].Seq
+		}
+	}
+	st.mu.Unlock()
+	if oldest <= 1 {
+		return
+	}
+	ctx, cancel := rpcTimeoutCtx()
+	defer cancel()
+	limit := int64(200)
+	reply, err := s.Bridge.Call(ctx, protocol.EndpointSessionEventList.Op(), protocol.SessionEventListInput{
+		Id:        sessionID,
+		BeforeSeq: &oldest,
+		Limit:     &limit,
+	})
+	if err != nil || len(reply.Payload) == 0 {
+		return
+	}
+	var page protocol.SessionEventPage
+	if json.Unmarshal(reply.Payload, &page) != nil {
+		return
+	}
+	st.mu.Lock()
+	if len(page.Events) > 0 {
+		existing := st.SessionEvents[sessionID]
+		seen := make(map[int64]bool, len(page.Events)+len(existing))
+		merged := make([]protocol.SessionEvent, 0, len(page.Events)+len(existing))
+		for _, ev := range page.Events {
+			if !seen[ev.Seq] {
+				seen[ev.Seq] = true
+				merged = append(merged, ev)
+			}
+		}
+		for _, ev := range existing {
+			if !seen[ev.Seq] {
+				seen[ev.Seq] = true
+				merged = append(merged, ev)
+			}
+		}
+		st.SessionEvents[sessionID] = merged
+		st.SessionOldestSeq[sessionID] = merged[0].Seq
+	}
+	st.SessionHasMore[sessionID] = page.HasMore
+	if page.OldestSeq != nil && *page.OldestSeq > 0 {
+		st.SessionOldestSeq[sessionID] = *page.OldestSeq
+	}
+	st.mu.Unlock()
+	st.bump(s)
 }
 
 func (st *projectsViewState) openWorkspaceSessionRPC(s *shell.Shell, repo *projectRepoEntry, existingID string) string {
@@ -1051,6 +1134,10 @@ func (st *projectsViewState) closeWorkspaceSessionRPC(s *shell.Shell, repo *proj
 }
 
 func (st *projectsViewState) sendSessionPromptRPC(s *shell.Shell, repo *projectRepoEntry, text string) {
+	st.sendSessionPromptWithAttachmentsRPC(s, repo, text, nil, true)
+}
+
+func (st *projectsViewState) sendSessionPromptWithAttachmentsRPC(s *shell.Shell, repo *projectRepoEntry, text string, extraAttachments []string, consumeComposer bool) {
 	clean := strings.TrimSpace(text)
 	if repo == nil {
 		return
@@ -1060,14 +1147,21 @@ func (st *projectsViewState) sendSessionPromptRPC(s *shell.Shell, repo *projectR
 	if sw := repo.Layout.ActiveSessionPtr(); sw != nil {
 		sid = sw.SessionID()
 	}
-	if clean == "" && len(st.PendingAttachments) == 0 {
+	var attachments []string
+	var attachNames []string
+	if consumeComposer {
+		attachments = make([]string, len(st.PendingAttachments))
+		copy(attachments, st.PendingAttachments)
+		attachNames = make([]string, len(st.PendingAttachNames))
+		copy(attachNames, st.PendingAttachNames)
+	}
+	if len(extraAttachments) > 0 {
+		attachments = append(attachments, extraAttachments...)
+	}
+	if clean == "" && len(attachments) == 0 {
 		st.mu.Unlock()
 		return
 	}
-	attachments := make([]string, len(st.PendingAttachments))
-	copy(attachments, st.PendingAttachments)
-	st.PendingAttachments = nil
-	st.PendingAttachNames = nil
 	st.mu.Unlock()
 
 	if sid == "" {
@@ -1075,16 +1169,28 @@ func (st *projectsViewState) sendSessionPromptRPC(s *shell.Shell, repo *projectR
 	}
 
 	req := protocol.SessionSendInput{
-		Id:   sid,
-		Text: clean,
+		Id:      sid,
+		Text:    clean,
+		SendKey: new(fmt.Sprintf("send-%d", time.Now().UnixNano())),
 	}
 	if len(attachments) > 0 {
 		req.Attachments = &attachments
 	}
+	var ctxFiles []protocol.SessionContextFile
+	for _, part := range ExtractDraftParts(clean) {
+		if part.Kind == "file" && strings.TrimSpace(part.Label) != "" {
+			ctxFiles = append(ctxFiles, protocol.SessionContextFile{Path: strings.TrimSpace(part.Label)})
+		}
+	}
+	if len(ctxFiles) > 0 {
+		req.ContextFiles = &ctxFiles
+	}
+	sendOK := true
 	if s != nil && s.Bridge != nil {
 		ctx, cancel := rpcTimeoutCtx()
 		defer cancel()
 		if _, err := s.Bridge.Call(ctx, protocol.EndpointSessionSend.Op(), req); err != nil {
+			sendOK = false
 			st.mu.Lock()
 			st.SessionStatusNotice = err.Error()
 			st.SessionWorking[sid] = false
@@ -1092,12 +1198,28 @@ func (st *projectsViewState) sendSessionPromptRPC(s *shell.Shell, repo *projectR
 		} else {
 			st.mu.Lock()
 			st.SessionWorking[sid] = true
+			if consumeComposer {
+				st.PendingAttachments = nil
+				st.PendingAttachNames = nil
+				st.EditingSeq = 0
+				st.EditingPreview = ""
+			}
 			st.mu.Unlock()
 			st.loadSessionEventsRPC(s, sid)
 			st.ensureStreamPoller(s, sid)
 		}
+	} else if consumeComposer {
+		st.mu.Lock()
+		st.PendingAttachments = nil
+		st.PendingAttachNames = nil
+		st.EditingSeq = 0
+		st.EditingPreview = ""
+		st.mu.Unlock()
 	}
-	st.ChatDraft.Set("")
+	_ = attachNames
+	if sendOK && consumeComposer {
+		st.ChatDraft.Set("")
+	}
 	st.bump(s)
 }
 
@@ -1124,20 +1246,30 @@ func sessionEventsSignature(events []protocol.SessionEvent) string {
 	if len(events) == 0 {
 		return "0"
 	}
-	last := events[len(events)-1]
-	outLen := 0
-	if last.Output != nil {
-		outLen = len(*last.Output)
+	var h uint64 = 14695981039346656037
+	mix := func(v uint64) {
+		h ^= v
+		h *= 1099511628211
 	}
-	okState := -1
-	if last.Ok != nil {
-		if *last.Ok {
-			okState = 1
+	for _, ev := range events {
+		mix(uint64(ev.Seq))
+		mix(uint64(ev.Revision))
+		mix(uint64(len(ev.Text)))
+		if ev.Output != nil {
+			mix(uint64(len(*ev.Output)))
+		}
+		if ev.Ok != nil {
+			if *ev.Ok {
+				mix(2)
+			} else {
+				mix(1)
+			}
 		} else {
-			okState = 0
+			mix(3)
 		}
 	}
-	return fmt.Sprintf("%d:%d:%d:%d:%d:%d:%s", len(events), last.Seq, last.Revision, len(last.Text), outLen, okState, last.Type)
+	last := events[len(events)-1]
+	return fmt.Sprintf("%d:%d:%x:%s", len(events), last.Seq, h, last.Type)
 }
 
 func sessionEndedByEvents(events []protocol.SessionEvent) bool {
@@ -1175,12 +1307,43 @@ func (st *projectsViewState) fetchSessionEventsAndWake(s *shell.Shell, sessionID
 	nextSig := sessionEventsSignature(page.Events)
 	changed := prevSig != nextSig
 	if changed {
-		st.SessionEvents[sessionID] = page.Events
+		// Preserve any older prepended history events beyond the 200-event tail window.
+		existing := st.SessionEvents[sessionID]
+		if len(existing) > 0 && len(page.Events) > 0 && existing[0].Seq < page.Events[0].Seq {
+			firstTail := page.Events[0].Seq
+			prefix := make([]protocol.SessionEvent, 0, len(existing))
+			for _, ev := range existing {
+				if ev.Seq < firstTail {
+					prefix = append(prefix, ev)
+				}
+			}
+			st.SessionEvents[sessionID] = append(prefix, page.Events...)
+		} else {
+			st.SessionEvents[sessionID] = page.Events
+			st.SessionHasMore[sessionID] = page.HasMore
+			if page.OldestSeq != nil && *page.OldestSeq > 0 {
+				st.SessionOldestSeq[sessionID] = *page.OldestSeq
+			} else if len(page.Events) > 0 {
+				st.SessionOldestSeq[sessionID] = page.Events[0].Seq
+			}
+		}
 	}
+	var nextQueued string
+	var activeRepo *projectRepoEntry
 	if ended {
 		st.SessionWorking[sessionID] = false
+		if len(st.QueuedPrompts) > 0 {
+			nextQueued = st.QueuedPrompts[0]
+			st.QueuedPrompts = st.QueuedPrompts[1:]
+			activeRepo = st.activeRepoLocked()
+		}
 	}
 	st.mu.Unlock()
+	if nextQueued != "" && activeRepo != nil {
+		st.runBackgroundTask("chat-queue-drain-"+sessionID, func(context.Context) {
+			st.sendSessionPromptWithAttachmentsRPC(s, activeRepo, nextQueued, nil, false)
+		})
+	}
 	if changed || ended {
 		s.WakeFromBackground()
 	}
@@ -1225,6 +1388,7 @@ func (st *projectsViewState) ensureStreamPoller(s *shell.Shell, sessionID string
 			}
 			st.mu.Unlock()
 		}()
+		consecutiveErrors := 0
 		for {
 			select {
 			case <-ctx.Done():
@@ -1233,9 +1397,21 @@ func (st *projectsViewState) ensureStreamPoller(s *shell.Shell, sessionID string
 				return
 			case <-ticker.C:
 				ended, callErr := st.fetchSessionEventsAndWake(s, sessionID)
-				if ended || callErr {
+				if ended {
 					return
 				}
+				if callErr {
+					consecutiveErrors++
+					if consecutiveErrors >= 5 {
+						st.mu.Lock()
+						st.SessionWorking[sessionID] = false
+						st.mu.Unlock()
+						s.WakeFromBackground()
+						return
+					}
+					continue
+				}
+				consecutiveErrors = 0
 				// Stop polling cleanly once Bridge delivers a fresh snapshot reporting Resting/Closed.
 				sessSlice := s.Bridge.Sessions()
 				if sessSlice.Seq != startSeq {
@@ -1328,35 +1504,6 @@ func (st *projectsViewState) compactSessionRPC(s *shell.Shell, sessionID string)
 	}
 	st.mu.Unlock()
 	st.loadSessionEventsRPC(s, sessionID)
-	st.bump(s)
-}
-
-func (st *projectsViewState) cycleSessionPermissionConfigRPC(s *shell.Shell, sessionID string) {
-	modes := []protocol.SessionPermissionMode{
-		protocol.SessionPermissionModeAsk,
-		protocol.SessionPermissionModeAcceptEdits,
-		protocol.SessionPermissionModePlan,
-		protocol.SessionPermissionModeReadOnly,
-	}
-	st.mu.Lock()
-	next := modes[0]
-	for i, m := range modes {
-		if m == st.ActivePermissionMode {
-			next = modes[(i+1)%len(modes)]
-			break
-		}
-	}
-	st.ActivePermissionMode = next
-	st.mu.Unlock()
-
-	if s != nil && s.Bridge != nil && sessionID != "" {
-		ctx, cancel := rpcTimeoutCtx()
-		defer cancel()
-		_, _ = s.Bridge.Call(ctx, protocol.EndpointSessionSetConfig.Op(), protocol.SessionSetConfigInput{
-			Id:             sessionID,
-			PermissionMode: new(next),
-		})
-	}
 	st.bump(s)
 }
 
@@ -1554,27 +1701,133 @@ func (st *projectsViewState) loadChildTranscriptRPC(s *shell.Shell, sessionID, c
 	}
 }
 
-func (st *projectsViewState) respondPermissionRPC(s *shell.Shell, sessionID, requestID string, decision protocol.SessionPermissionDecision) {
-	if s == nil || s.Bridge == nil || sessionID == "" || requestID == "" {
+func (st *projectsViewState) promptInputSignal(kind, requestID string) *myui.Signal[string] {
+	key := kind + ":" + requestID
+	st.mu.Lock()
+	defer st.mu.Unlock()
+	if st.PromptInputs == nil {
+		st.PromptInputs = make(map[string]*myui.Signal[string])
+	}
+	if sig, ok := st.PromptInputs[key]; ok {
+		return sig
+	}
+	sig := myui.NewSignal("")
+	st.PromptInputs[key] = sig
+	return sig
+}
+
+func (st *projectsViewState) clearPromptStateLocked(requestID string) {
+	delete(st.PromptErrors, requestID)
+	delete(st.InteractionChoices, requestID)
+	delete(st.PromptInputs, "interaction:"+requestID)
+	delete(st.PromptInputs, "plan:"+requestID)
+	delete(st.PromptInputs, "perm_deny:"+requestID)
+}
+
+func (st *projectsViewState) runBackgroundTask(name string, fn func(context.Context)) {
+	st.mu.Lock()
+	if st.StreamTasks == nil {
+		st.StreamTasks = kitcore.NewTaskGroup(context.Background())
+	}
+	tg := st.StreamTasks
+	st.mu.Unlock()
+	tg.Go(name, fn)
+}
+
+func (st *projectsViewState) flashCopied(s *shell.Shell, key string) {
+	if key == "" {
 		return
+	}
+	st.mu.Lock()
+	if st.CopiedKeys == nil {
+		st.CopiedKeys = make(map[string]bool)
+	}
+	st.CopiedKeys[key] = true
+	st.mu.Unlock()
+	st.bump(s)
+	st.runBackgroundTask("chat-copy-reset-"+key, func(ctx context.Context) {
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(1500 * time.Millisecond):
+		}
+		st.mu.Lock()
+		delete(st.CopiedKeys, key)
+		st.mu.Unlock()
+		st.wakeFromBackground(s)
+	})
+}
+
+func (st *projectsViewState) respondPermissionRPC(s *shell.Shell, sessionID, requestID string, decision protocol.SessionPermissionDecision, message string) bool {
+	if s == nil || s.Bridge == nil || sessionID == "" || requestID == "" {
+		return false
 	}
 	ctx, cancel := rpcTimeoutCtx()
 	defer cancel()
-	_, _ = s.Bridge.Call(ctx, protocol.EndpointSessionRespondPermission.Op(), protocol.SessionRespondPermissionInput{
+	payload := protocol.SessionRespondPermissionInput{
 		Id:        sessionID,
 		RequestId: requestID,
 		Decision:  decision,
-	})
+	}
+	if trimmed := strings.TrimSpace(message); trimmed != "" {
+		payload.Message = new(trimmed)
+	}
+	if _, err := s.Bridge.Call(ctx, protocol.EndpointSessionRespondPermission.Op(), payload); err != nil {
+		st.mu.Lock()
+		if st.PromptErrors == nil {
+			st.PromptErrors = make(map[string]string)
+		}
+		st.PromptErrors[requestID] = err.Error()
+		st.mu.Unlock()
+		st.bump(s)
+		return false
+	}
 	st.mu.Lock()
 	st.ResolvedRequests[requestID] = true
+	st.clearPromptStateLocked(requestID)
 	st.mu.Unlock()
 	st.loadSessionEventsRPC(s, sessionID)
 	st.bump(s)
+	return true
 }
 
-func (st *projectsViewState) respondInteractionRPC(s *shell.Shell, sessionID, requestID, text string, cancelled bool) {
-	if s == nil || s.Bridge == nil || sessionID == "" || requestID == "" {
+func (st *projectsViewState) respondPermissionBatchAsync(s *shell.Shell, sessionID string, perms []protocol.SessionPermissionRequest, decision protocol.SessionPermissionDecision) {
+	if s == nil || s.Bridge == nil || sessionID == "" || len(perms) == 0 {
 		return
+	}
+	batch := append([]protocol.SessionPermissionRequest(nil), perms...)
+	st.runBackgroundTask("chat-perm-batch-"+sessionID, func(context.Context) {
+		for _, perm := range batch {
+			if perm.Plan != nil && strings.TrimSpace(*perm.Plan) != "" {
+				continue
+			}
+			ctx, cancel := rpcTimeoutCtx()
+			_, err := s.Bridge.Call(ctx, protocol.EndpointSessionRespondPermission.Op(), protocol.SessionRespondPermissionInput{
+				Id:        sessionID,
+				RequestId: perm.RequestId,
+				Decision:  decision,
+			})
+			cancel()
+			st.mu.Lock()
+			if err != nil {
+				if st.PromptErrors == nil {
+					st.PromptErrors = make(map[string]string)
+				}
+				st.PromptErrors[perm.RequestId] = err.Error()
+			} else {
+				st.ResolvedRequests[perm.RequestId] = true
+				st.clearPromptStateLocked(perm.RequestId)
+			}
+			st.mu.Unlock()
+		}
+		st.loadSessionEventsRPC(s, sessionID)
+		st.wakeFromBackground(s)
+	})
+}
+
+func (st *projectsViewState) respondInteractionRPC(s *shell.Shell, sessionID, requestID, text string, cancelled bool) bool {
+	if s == nil || s.Bridge == nil || sessionID == "" || requestID == "" {
+		return false
 	}
 	ctx, cancel := rpcTimeoutCtx()
 	defer cancel()
@@ -1586,13 +1839,24 @@ func (st *projectsViewState) respondInteractionRPC(s *shell.Shell, sessionID, re
 	if !cancelled && strings.TrimSpace(text) != "" {
 		req.Text = new(strings.TrimSpace(text))
 	}
-	_, _ = s.Bridge.Call(ctx, protocol.EndpointSessionRespondInteraction.Op(), req)
+	if _, err := s.Bridge.Call(ctx, protocol.EndpointSessionRespondInteraction.Op(), req); err != nil {
+		st.mu.Lock()
+		if st.PromptErrors == nil {
+			st.PromptErrors = make(map[string]string)
+		}
+		st.PromptErrors[requestID] = err.Error()
+		st.mu.Unlock()
+		st.bump(s)
+		return false
+	}
 	st.mu.Lock()
 	st.ResolvedRequests[requestID] = true
+	st.clearPromptStateLocked(requestID)
 	st.mu.Unlock()
 	st.InteractionReplyInput.Set("")
 	st.loadSessionEventsRPC(s, sessionID)
 	st.bump(s)
+	return true
 }
 
 func renderProjectsView(w *Workbench, s *shell.Shell) {
@@ -2544,6 +2808,15 @@ func (st *projectsViewState) snapshotSessionPane(s *shell.Shell) projectSessionP
 	taskHudPinned := st.TaskHudPinned
 	followTail := st.ChatFollowTail
 	voiceRec := st.VoiceRecording
+	editingSeq := st.EditingSeq
+	editingPreview := st.EditingPreview
+	verboseProcess := st.VerboseProcess
+	autocompleteIdx := st.AutocompleteIdx
+	autocompleteDismissed := st.AutocompleteDismissed
+	queuedPrompts := append([]string(nil), st.QueuedPrompts...)
+	hasMore := st.SessionHasMore[activeSessionID]
+	copiedKeys := make(map[string]bool, len(st.CopiedKeys))
+	maps.Copy(copiedKeys, st.CopiedKeys)
 	openFileHints := make([]MentionTabHint, 0, len(st.OpenFiles))
 	for _, f := range st.OpenFiles {
 		openFileHints = append(openFileHints, MentionTabHint{
@@ -2565,19 +2838,15 @@ func (st *projectsViewState) snapshotSessionPane(s *shell.Shell) projectSessionP
 	}
 	telemetry := ComputeChatTelemetry(events, 200_000)
 
-	pendingPromptCount := 0
+	resolved = CollectResolvedRequestIDs(events, resolved)
+	pendingPrompts, _ := CollectPendingPrompts(events, resolved)
+	pendingPromptCount := len(pendingPrompts)
 	eventWorking := false
 	for _, ev := range events {
 		if ev.Type == protocol.SessionEventTypeRunStart {
 			eventWorking = true
 		} else if ev.Type == protocol.SessionEventTypeRunEnd || ev.Type == protocol.SessionEventTypeRunError {
 			eventWorking = false
-		}
-		if ev.Type == protocol.SessionEventTypePermissionRequest && ev.Permission != nil && !resolved[ev.Permission.RequestId] {
-			pendingPromptCount++
-		}
-		if ev.Type == protocol.SessionEventTypeInteractionRequest && ev.Interaction != nil && !resolved[ev.Interaction.RequestId] {
-			pendingPromptCount++
 		}
 	}
 	// Newly created / empty resting sessions stay calm/idle unless actively streaming an in-flight turn.
@@ -2623,6 +2892,12 @@ func (st *projectsViewState) snapshotSessionPane(s *shell.Shell) projectSessionP
 		EditedFiles:       editedFiles,
 		HudSummary:        hudSummary,
 		OpenFileTabs:      openFileHints,
+		EditingSeq:            editingSeq,
+		EditingPreview:        editingPreview,
+		VerboseProcess:        verboseProcess,
+		AutocompleteIdx:       autocompleteIdx,
+		AutocompleteDismissed: autocompleteDismissed,
+		QueuedPrompts:         queuedPrompts,
 	}
 
 	feedOpts := ChatFeedOptions{
@@ -2632,6 +2907,7 @@ func (st *projectsViewState) snapshotSessionPane(s *shell.Shell) projectSessionP
 		Events:            events,
 		ResolvedRequests:  resolved,
 		ExpandedKeys:      expanded,
+		CopiedKeys:        copiedKeys,
 		DeniedToolSeqs:    deniedSeqs,
 		TurnDurations:     turnDurations,
 		StepDurations:     ComputeStepDurations(events),
@@ -2640,6 +2916,8 @@ func (st *projectsViewState) snapshotSessionPane(s *shell.Shell) projectSessionP
 		FollowTail:        followTail,
 		Working:           working,
 		HasTaskHud:        hudSummary.HasContent,
+		VerboseProcess:    verboseProcess,
+		HasMore:           hasMore,
 	}
 
 	return projectSessionPaneSnapshot{
@@ -2727,6 +3005,9 @@ func renderProjectSessionPane(p components.Palette, s *shell.Shell, st *projects
 						FloatingTaskHud(p, s, st, snap.ComposerOpts)
 					})
 				})
+
+			// Composer-seated Prompt Dock for pending Plan / Permission / Ask-User cards
+			ChatPromptDock(p, s, st)
 
 			// Persistent Unified 1:1 ChatComposer Card + Footer Row below it
 			ChatComposer(p, s, st)

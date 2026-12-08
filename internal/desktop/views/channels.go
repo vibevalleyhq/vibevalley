@@ -20,6 +20,7 @@ import (
 	"vibevalley.dev/vibevalley/internal/desktop/platform"
 	"vibevalley.dev/vibevalley/internal/desktop/shell"
 	"vibevalley.dev/vibevalley/internal/protocol"
+	"vibevalley.dev/vibevalley/internal/rich"
 	"vibevalley.dev/vibevalley/kit/ui/components"
 	"vibevalley.dev/vibevalley/kit/ui/widgets"
 )
@@ -759,7 +760,10 @@ func (w *Workbench) renderChannelSidebar(
 		teammatesOpen := ex.teammatesOpen
 		channelExtraMu.Unlock()
 
-		sessions := s.Bridge.Sessions().Sessions
+		var sessions []protocol.SessionView
+		if s.Bridge != nil && s.Bridge.Sessions() != nil {
+			sessions = s.Bridge.Sessions().Sessions
+		}
 
 		myui.Column().
 			Label("channel-sidebar").
@@ -1662,6 +1666,7 @@ func (w *Workbench) renderChannelTimelinePane(
 													for _, msg := range chanMsgs {
 														w.renderChannelMessageRow(s, p, channelMsgView{
 															ID:        msg.Id,
+															Number:    msg.Number,
 															ChannelID: activeID,
 															Repo:      repoName,
 															Author:    msg.Name,
@@ -1669,6 +1674,8 @@ func (w *Workbench) renderChannelTimelinePane(
 															Text:      msg.Text,
 															At:        msg.At,
 															Pinned:    msg.Pinned != nil && *msg.Pinned > 0,
+															Edited:    msg.Edited != nil && *msg.Edited > 0,
+															ReplyTo:   msg.ReplyTo,
 															Reactions: msg.Reactions,
 															Note:      msg.Note,
 														})
@@ -1995,6 +2002,9 @@ func (w *Workbench) renderChannelTimelinePane(
 												sendCurrentChannelDraft()
 											})
 											inp.OnTextKey(func(ev myui.TextKey) bool {
+												if inp.Composing() {
+													return false
+												}
 												if ev.Key == myui.KeyEnter && ev.Mods == 0 {
 													sendCurrentChannelDraft()
 													return true
@@ -2208,6 +2218,7 @@ func (w *Workbench) renderChannelTimelinePane(
 
 type channelMsgView struct {
 	ID         protocol.MessageId
+	Number     int64
 	ChannelID  string
 	Repo       string
 	Author     string
@@ -2215,6 +2226,8 @@ type channelMsgView struct {
 	Text       string
 	At         int64
 	Pinned     bool
+	Edited     bool
+	ReplyTo    *int64
 	Reactions  []protocol.Reaction
 	Note       *protocol.NoteCard
 	Optimistic bool
@@ -2246,6 +2259,7 @@ func (w *Workbench) renderChannelMessageRow(s *shell.Shell, p components.Palette
 		Style(
 			style.Position(style.Relative),
 			style.Width(style.Percent(100)),
+			style.Padding(6, 8, 6, 8),
 			style.Radius(components.DefaultRadii.MD),
 			style.Background(rowBg),
 			style.Hover(style.Background(p.Hover)),
@@ -2321,6 +2335,27 @@ func (w *Workbench) renderChannelMessageRow(s *shell.Shell, p components.Palette
 										style.NoWrap(true),
 									)
 								}
+								if msg.Edited {
+									edLbl := "(edited)"
+									if s != nil && s.Locale == protocol.LocaleZh {
+										edLbl = "(已编辑)"
+									}
+									myui.Text(edLbl).Style(
+										style.Font(components.DefaultTypography.Sans),
+										style.FontSize(11),
+										style.FontWeight(400),
+										style.TextColor(p.Faint),
+										style.NoWrap(true),
+									)
+								}
+								if msg.ReplyTo != nil && *msg.ReplyTo > 0 {
+									myui.Textf("↩ #%d", *msg.ReplyTo).Style(
+										style.Font(components.DefaultTypography.Mono),
+										style.FontSize(10.5),
+										style.TextColor(p.Faint),
+										style.NoWrap(true),
+									)
+								}
 								if msg.Optimistic {
 									components.Tag(locales.ChannelsSending(), components.TagToneWait, p)
 								}
@@ -2353,7 +2388,7 @@ func (w *Workbench) renderChannelMessageRow(s *shell.Shell, p components.Palette
 								})
 							}
 							if len(part.Emojis) > 0 {
-								myui.Row().Style(style.Gap(6), style.Align(style.Center), style.PaddingTop(2)).Children(func() {
+								myui.Row().Style(style.Wrap(true), style.Gap(6), style.Align(style.Center), style.PaddingTop(2)).Children(func() {
 									for _, rx := range part.Emojis {
 										curRx := rx
 										count := len(curRx.By)
@@ -2381,6 +2416,7 @@ func (w *Workbench) renderChannelMessageRow(s *shell.Shell, p components.Palette
 												style.BorderWidth(1),
 												style.BorderColor(pillBorder),
 												style.Cursor(style.CursorPointer),
+												style.Hover(style.Background(p.Hover)),
 											).
 											OnClick(func() {
 												nextOn := ChannelReactionNextOn(msg.Reactions, curRx.Emoji, "user")
@@ -2444,7 +2480,8 @@ func (w *Workbench) renderChannelNoteCard(s *shell.Shell, p components.Palette, 
 		Label("NoteCard "+nid).
 		Style(
 			style.Direction(style.Horizontal),
-			style.Width(448),
+			style.Width(style.Percent(100)),
+			style.MaxWidth(448),
 			style.Padding(10, 12, 10, 12),
 			style.Gap(12),
 			style.Align(style.Center),
@@ -2510,209 +2547,39 @@ func (w *Workbench) renderChannelNoteCard(s *shell.Shell, p components.Palette, 
 }
 
 func renderChannelRichBody(s *shell.Shell, p components.Palette, text string) {
-	lines := strings.Split(text, "\n")
-	i := 0
-	for i < len(lines) {
-		trimmed := strings.TrimSpace(lines[i])
-		if lang, ok := strings.CutPrefix(trimmed, "```"); ok {
-			lang = strings.TrimSpace(lang)
-			i++
-			var codeLines []string
-			for i < len(lines) && !strings.HasPrefix(strings.TrimSpace(lines[i]), "```") {
-				codeLines = append(codeLines, lines[i])
-				i++
-			}
-			if i < len(lines) {
-				i++ // skip closing fence
-			}
-			codeBody := strings.Join(codeLines, "\n")
-			renderChannelCodeBlock(s, p, lang, codeBody, len(codeLines))
-			continue
-		}
-		if trimmed == "" {
-			i++
-			continue
-		}
-		if strings.HasPrefix(trimmed, "- ") || strings.HasPrefix(trimmed, "* ") || strings.HasPrefix(trimmed, "• ") {
-			bulletText := strings.TrimSpace(strings.TrimPrefix(strings.TrimPrefix(strings.TrimPrefix(trimmed, "- "), "* "), "• "))
-			myui.Row().Style(style.PaddingLeft(12), style.Gap(7), style.Align(style.Center)).Children(func() {
-				myui.Text("•").Style(
-					style.Font(components.DefaultTypography.Sans),
-					style.FontSize(13),
-					style.TextColor(p.Faint),
-					style.NoWrap(true),
-				)
-				renderInlineMarkdownLine(p, bulletText)
-			})
-			i++
-			continue
-		}
-		renderInlineMarkdownLine(p, lines[i])
-		i++
-	}
-}
-
-func renderChannelCodeBlock(s *shell.Shell, p components.Palette, lang, code string, lineCount int) {
-	if lang == "" {
-		lang = "text"
-	}
-	highlighted := widgets.ShikiHighlight(lang, code, p.Dark)
-	if len(highlighted) == 0 {
-		highlighted = widgets.PlainCodeLines(code, p.CodeInk)
-	}
-	headerMeta := fmt.Sprintf("%s · %d %s", lang, lineCount, locales.ChannelsLines())
-
-	myui.Column().Style(
-		style.Width(style.Percent(100)),
-		style.Background(p.CodeBg),
-		style.BorderWidth(1),
-		style.BorderColor(p.Line),
-		style.Radius(components.DefaultRadii.LG),
-		style.Overflow(style.Clip),
-	).Children(func() {
-		myui.Row().Style(
-			style.Height(30),
-			style.PaddingX(12),
-			style.Align(style.Center),
-			style.Justify(style.SpaceBetween),
-			style.Background(p.Side),
-			style.BorderWidth(0, 0, 1, 0),
-			style.BorderColor(p.Line),
-		).Children(func() {
-			myui.Text(headerMeta).Style(
-				style.Font(components.DefaultTypography.Mono),
-				style.FontSize(11),
-				style.FontWeight(400),
-				style.TextColor(p.Muted),
-				style.NoWrap(true),
-			)
-			myui.Row().Style(style.Gap(8), style.Align(style.Center)).Children(func() {
-				myui.Text(locales.ChannelsWrap()).Style(
-					style.Font(components.DefaultTypography.Sans),
-					style.FontSize(11),
-					style.TextColor(p.Faint),
-					style.NoWrap(true),
-				)
-				components.IconButton("copy", locales.ChannelsCopyCode(), false, p).OnClick(func() {
-					platform.ClipboardWrite(code)
-				})
-			})
-		})
-		myui.Column().Style(style.Padding(10, 14, 12, 14), style.Gap(3)).Children(func() {
-			for _, line := range highlighted {
-				spans := make([]myui.Span, 0, len(line.Tokens))
-				for _, tok := range line.Tokens {
-					fg := tok.Color
-					if fg.A == 0 {
-						fg = p.CodeInk
-					}
-					attrs := []style.Attr{
-						style.Font(components.DefaultTypography.Mono),
-						style.FontSize(12),
-						style.TextColor(fg),
-					}
-					if tok.Bold {
-						attrs = append(attrs, style.FontWeight(600))
-					}
-					if tok.Italic {
-						attrs = append(attrs, style.Italic(true))
-					}
-					spans = append(spans, myui.Span{Text: tok.Text, Style: style.Of(attrs...)})
+	rich.VvMarkdown(p, rich.VvMarkdownProps{
+		Source:      text,
+		Size:        rich.MarkdownSizeBase,
+		Mentions:    true,
+		AllowGenUI:  true,
+		AllowWidget: true,
+		Selectable:  true,
+		Width:       720,
+		Highlight:   widgets.ShikiHighlight,
+		OnCodeCopy: func(code string) {
+			platform.ClipboardWrite(code)
+		},
+		OnImageCopy: func(raw []byte) {
+			_ = platform.ClipboardWriteImage(raw)
+		},
+		OnLinkPress: func(linkEv rich.VvLinkPressEvent) {
+			if strings.HasPrefix(linkEv.URL, "http://") || strings.HasPrefix(linkEv.URL, "https://") {
+				if c := myui.Current(); c != nil {
+					c.OpenURL(linkEv.URL)
 				}
-				if len(spans) == 0 {
-					spans = append(spans, myui.Span{Text: " ", Style: style.Of(style.Font(components.DefaultTypography.Mono), style.FontSize(12))})
-				}
-				myui.RichText(func() {
-					myui.Spans(spans)
-				}).PreserveSpaces().Selectable()
 			}
-		})
+		},
+		OnIssuePress: func(_ rich.VvIssuePressEvent) {
+			if s != nil {
+				s.Navigate(string(shell.RouteBoard))
+			}
+		},
+		OnNotePress: func(_ rich.VvNotePressEvent) {
+			if s != nil {
+				s.Navigate(string(shell.RouteNotes))
+			}
+		},
 	})
-}
-
-func renderInlineMarkdownLine(p components.Palette, line string) {
-	// Parse inline `code` pills and **bold** spans cleanly on warm Papertrails typography (text-base = 14px, 1.57).
-	if !strings.Contains(line, "`") && !strings.Contains(line, "**") {
-		myui.Text(line).Style(
-			style.Font(components.DefaultTypography.Sans),
-			style.FontSize(14),
-			style.FontWeight(400),
-			style.LineHeight(1.57),
-			style.TextColor(p.Ink),
-		)
-		return
-	}
-
-	parts := strings.Split(line, "`")
-	if len(parts) < 3 {
-		renderBoldSpans(p, line)
-		return
-	}
-
-	myui.Row().Style(style.Align(style.Center), style.Gap(4)).Children(func() {
-		for idx, seg := range parts {
-			if seg == "" {
-				continue
-			}
-			if idx%2 == 1 {
-				myui.Box().Style(
-					style.NoShrink(true),
-					style.Radius(components.DefaultRadii.SM),
-					style.Background(p.CodeBg),
-					style.PaddingX(5),
-					style.PaddingY(1),
-				).Children(func() {
-					myui.Text(seg).Style(
-						style.Font(components.DefaultTypography.Mono),
-						style.FontSize(12.5),
-						style.FontWeight(400),
-						style.TextColor(p.Ink),
-						style.NoWrap(true),
-					)
-				})
-			} else {
-				renderBoldSpans(p, strings.TrimSpace(seg))
-			}
-		}
-	})
-}
-
-func renderBoldSpans(p components.Palette, text string) {
-	if !strings.Contains(text, "**") {
-		myui.Text(text).Style(
-			style.Font(components.DefaultTypography.Sans),
-			style.FontSize(14),
-			style.FontWeight(400),
-			style.LineHeight(1.57),
-			style.TextColor(p.Ink),
-		)
-		return
-	}
-	parts := strings.Split(text, "**")
-	spans := make([]myui.Span, 0, len(parts))
-	for i, seg := range parts {
-		if seg == "" {
-			continue
-		}
-		weight := style.Weight(400)
-		if i%2 == 1 {
-			weight = style.Weight(600)
-		}
-		spans = append(spans, myui.Span{
-			Text: seg,
-			Style: style.Of(
-				style.Font(components.DefaultTypography.Sans),
-				style.FontSize(14),
-				style.FontWeight(weight),
-				style.TextColor(p.Ink),
-			),
-		})
-	}
-	if len(spans) > 0 {
-		myui.RichText(func() {
-			myui.Spans(spans)
-		})
-	}
 }
 
 func (w *Workbench) renderChannelIssuesTab(s *shell.Shell, p components.Palette, repoName string) {
@@ -2905,11 +2772,11 @@ func messageRoleHint(m protocol.ChatMessage) string {
 }
 
 func formatHHMM(ms int64) string {
-	return time.UnixMilli(ms).UTC().Format("15:04")
+	return time.UnixMilli(ms).Local().Format("15:04")
 }
 
 func formatChannelClock(s *shell.Shell, ms int64) string {
-	t := time.UnixMilli(ms).UTC()
+	t := time.UnixMilli(ms).Local()
 	if s.LocaleCode() == "en" {
 		return t.Format("03:04 PM")
 	}

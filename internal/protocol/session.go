@@ -1131,8 +1131,10 @@ func (e SessionEvent) MarshalJSON() ([]byte, error) {
 		return json.Marshal(struct {
 			base
 			Ok         *bool                     `json:"ok,omitempty"`
+			Input      *string                   `json:"input,omitempty"`
+			Output     *string                   `json:"output,omitempty"`
 			Permission *SessionPermissionRequest `json:"permission,omitempty"`
-		}{b, e.Ok, e.Permission})
+		}{b, e.Ok, e.Input, e.Output, e.Permission})
 	case SessionEventTypeInteractionRequest:
 		return json.Marshal(struct {
 			base

@@ -371,20 +371,15 @@ var channelInlineRefRe = regexp.MustCompile(`(#[0-9]+|@[a-zA-Z0-9_\-\p{Han}]+)`)
 
 // renderChannelMessageInlineTokens renders inline code pills, clickable #N IssueChips, and @agent mention pills.
 func (w *Workbench) renderChannelMessageInlineTokens(s *shell.Shell, p components.Palette, line string) {
-	if !strings.Contains(line, "`") && !channelInlineRefRe.MatchString(line) {
-		renderBoldSpans(p, line)
-		return
-	}
-	// If inline code backticks are present, preserve existing crisp pill spacing for visual parity.
-	if strings.Contains(line, "`") {
-		renderInlineMarkdownLine(p, line)
+	if strings.Contains(line, "`") || !channelInlineRefRe.MatchString(line) {
+		renderChannelRichBody(s, p, line)
 		return
 	}
 
 	// Highlight clickable #N IssueChips and @agent mention pills while keeping resting typography crisp.
 	matches := channelInlineRefRe.FindAllStringIndex(line, -1)
 	if len(matches) == 0 {
-		renderBoldSpans(p, line)
+		renderChannelRichBody(s, p, line)
 		return
 	}
 	board := s.Bridge.Board()
@@ -394,7 +389,12 @@ func (w *Workbench) renderChannelMessageInlineTokens(s *shell.Shell, p component
 			if loc[0] > cursor {
 				seg := strings.TrimSpace(line[cursor:loc[0]])
 				if seg != "" {
-					renderBoldSpans(p, seg)
+					myui.Text(seg).Style(
+						style.Font(components.DefaultTypography.Sans),
+						style.FontSize(14),
+						style.LineHeight(1.57),
+						style.TextColor(p.Ink),
+					).Selectable()
 				}
 			}
 			tok := line[loc[0]:loc[1]]
@@ -463,7 +463,12 @@ func (w *Workbench) renderChannelMessageInlineTokens(s *shell.Shell, p component
 		if cursor < len(line) {
 			tail := strings.TrimSpace(line[cursor:])
 			if tail != "" {
-				renderBoldSpans(p, tail)
+				myui.Text(tail).Style(
+					style.Font(components.DefaultTypography.Sans),
+					style.FontSize(14),
+					style.LineHeight(1.57),
+					style.TextColor(p.Ink),
+				).Selectable()
 			}
 		}
 	})
@@ -528,6 +533,7 @@ func RenderShikiCodeCard(s *shell.Shell, p components.Palette, w *Workbench, blo
 						)
 					})
 					myui.ButtonBase().Label("code-copy-" + blockKey).Style(style.Cursor(style.CursorPointer)).OnClick(func() {
+						platform.ClipboardWrite(code)
 						if s.Toasts != nil {
 							s.Toasts.Push(time.Now(), locales.ChannelsCopiedCode(), fmt.Sprintf("%s (%d 行)", langLabel, len(codeLines)), components.TagToneOk, 1800*time.Millisecond)
 						}
@@ -591,7 +597,7 @@ func (w *Workbench) RenderEmojiPicker(s *shell.Shell, p components.Palette) {
 			style.Background(p.Elevated),
 			style.BorderWidth(1),
 			style.BorderColor(p.LineStrong),
-			style.Shadow(style.BoxShadow{X: 0, Y: 8, Blur: 24, Color: style.RGBA(0x1C, 0x19, 0x17, 0.14)}),
+			style.Shadow(style.BoxShadow{X: 0, Y: 8, Blur: 24, Color: p.Float}),
 		).
 		Children(func() {
 			myui.Row().Style(style.Width(style.Percent(100)), style.Justify(style.SpaceBetween), style.Align(style.Center)).Children(func() {
@@ -608,6 +614,29 @@ func (w *Workbench) RenderEmojiPicker(s *shell.Shell, p components.Palette) {
 			inp.Placeholder(locales.ChannelsSearchEmojiGroups())
 			inp.Style(style.Width(style.Percent(100)), style.Height(26), style.FontSize(12))
 			inp.Label("emoji-picker-search")
+
+			// Category quick-filter tabs so all 42 emojis are discoverable without typing
+			myui.Row().Style(style.Wrap(true), style.Gap(4), style.Align(style.Center)).Children(func() {
+				allLabel := "Quick"
+				if s != nil && s.Locale == protocol.LocaleZh {
+					allLabel = "常用"
+				}
+				myui.ButtonBase().Label("emoji-cat-quick").Style(
+					style.Height(20), style.PaddingX(6), style.Align(style.Center), style.Radius(5),
+					style.Background(p.Side), style.Cursor(style.CursorPointer), style.Hover(style.Background(p.Hover)),
+				).OnClick(func() { ex.emojiSearchQuery.Set("") }).Children(func() {
+					myui.Text(allLabel).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(10.5), style.TextColor(p.Muted))
+				})
+				for _, grp := range ChannelEmojiGroups {
+					g := grp
+					myui.ButtonBase().Label("emoji-cat-" + g.ID).Style(
+						style.Height(20), style.PaddingX(6), style.Align(style.Center), style.Radius(5),
+						style.Background(p.Side), style.Cursor(style.CursorPointer), style.Hover(style.Background(p.Hover)),
+					).OnClick(func() { ex.emojiSearchQuery.Set(g.ID) }).Children(func() {
+						myui.Text(g.Label).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(10.5), style.TextColor(p.Muted))
+					})
+				}
+			})
 
 			myui.Dynamic(func() {
 				pickedEmojis := FilterChannelEmojis(ex.emojiSearchQuery.Get())
@@ -662,7 +691,7 @@ func (w *Workbench) RenderQuickSwitcher(s *shell.Shell, p components.Palette, ch
 			style.Background(p.Elevated),
 			style.BorderWidth(1),
 			style.BorderColor(p.LineStrong),
-			style.Shadow(style.BoxShadow{X: 0, Y: 10, Blur: 28, Color: style.RGBA(0x1C, 0x19, 0x17, 0.16)}),
+			style.Shadow(style.BoxShadow{X: 0, Y: 10, Blur: 28, Color: p.Float}),
 		).
 		Children(func() {
 			myui.Row().Style(style.Width(style.Percent(100)), style.Justify(style.SpaceBetween), style.Align(style.Center)).Children(func() {
@@ -747,7 +776,11 @@ func (w *Workbench) RenderChannelPanels(
 	channelExtraMu.Lock()
 	kind := ex.rightPanel
 	threadRoot := ex.threadRootMsg
-	threadReplies := append([]LocalChatMessage(nil), ex.threadReplies[activeID]...)
+	threadKey := activeID
+	if threadRoot != nil && threadRoot.Id != "" {
+		threadKey = string(threadRoot.Id)
+	}
+	threadReplies := append([]LocalChatMessage(nil), ex.threadReplies[threadKey]...)
 	searchHits := append([]protocol.ChatMessage(nil), ex.searchResults...)
 	pinnedList := append([]protocol.ChatMessage(nil), ex.pinnedMessages...)
 	previewDelInfo := ex.previewDeleteInfo
@@ -811,25 +844,28 @@ func (w *Workbench) RenderChannelPanels(
 							myui.Text(rep.Body).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(12.5), style.TextColor(p.Ink))
 						})
 					}
+					sendThreadReply := func() {
+						body := strings.TrimSpace(ex.threadReplyDraft.Get())
+						if body == "" {
+							return
+						}
+						channelExtraMu.Lock()
+						ex.threadReplies[threadKey] = append(ex.threadReplies[threadKey], LocalChatMessage{Author: locales.CommonYou(), Body: body})
+						ex.threadReplyDraft.Set("")
+						channelExtraMu.Unlock()
+						if threadRoot != nil {
+							_ = w.CreateMessageThread(s, threadRoot.Id)
+							w.SendChannelMessage(s, string(threadRoot.Id), body, "")
+						} else {
+							w.SendChannelMessage(s, activeID, body, "")
+						}
+					}
 					myui.Row().Style(style.Gap(6), style.Align(style.Center)).Children(func() {
-						tIn := myui.TextInput(ex.threadReplyDraft)
-						tIn.Placeholder(locales.ChannelsReplyInThread2())
+						tIn := components.TextField(ex.threadReplyDraft, locales.ChannelsReplyInThread2(), p)
 						tIn.Style(style.Grow(1), style.Height(28), style.FontSize(12))
 						tIn.Label("channel-thread-reply-input")
-						components.ActionButton(locales.ChannelsReply(), components.ButtonPrimary, p).Label("channel-thread-reply-send").OnClick(func() {
-							body := strings.TrimSpace(ex.threadReplyDraft.Get())
-							if body == "" {
-								return
-							}
-							channelExtraMu.Lock()
-							ex.threadReplies[activeID] = append(ex.threadReplies[activeID], LocalChatMessage{Author: locales.CommonYou(), Body: body})
-							ex.threadReplyDraft.Set("")
-							channelExtraMu.Unlock()
-							if threadRoot != nil {
-								_ = w.CreateMessageThread(s, threadRoot.Id)
-							}
-							w.SendChannelMessage(s, activeID, body, "")
-						})
+						tIn.OnSubmit(sendThreadReply)
+						components.ActionButton(locales.ChannelsReply(), components.ButtonPrimary, p).Label("channel-thread-reply-send").OnClick(sendThreadReply)
 					})
 
 				case ChannelPanelPins:
@@ -1181,6 +1217,19 @@ func (w *Workbench) RenderChannelEditBox(s *shell.Shell, p components.Palette, m
 		Label("channel-msg-edit-box-"+string(msg.ID)).
 		Style(style.Width(style.Percent(100)), style.Gap(6), style.PaddingTop(2)).
 		Children(func() {
+			saveEdit := func() {
+				_ = w.UpdateChannelMessage(s, msg.ID, ex.editMsgDraft.Get())
+				channelExtraMu.Lock()
+				ex.editingMsgID = ""
+				channelExtraMu.Unlock()
+				s.Bump()
+			}
+			cancelEdit := func() {
+				channelExtraMu.Lock()
+				ex.editingMsgID = ""
+				channelExtraMu.Unlock()
+				s.Bump()
+			}
 			myui.Box().Style(
 				style.Width(style.Percent(100)),
 				style.Padding(6, 10, 6, 10),
@@ -1190,6 +1239,14 @@ func (w *Workbench) RenderChannelEditBox(s *shell.Shell, p components.Palette, m
 				style.BorderColor(p.Focus),
 			).Children(func() {
 				eIn := myui.TextInputBase(ex.editMsgDraft)
+				eIn.OnSubmit(saveEdit)
+				eIn.OnKey(func(ev myui.KeyEvent) bool {
+					if ev.Key == myui.KeyEscape {
+						cancelEdit()
+						return true
+					}
+					return false
+				})
 				eIn.Style(
 					style.Width(style.Percent(100)),
 					style.Height(26),
@@ -1209,19 +1266,8 @@ func (w *Workbench) RenderChannelEditBox(s *shell.Shell, p components.Palette, m
 					style.NoWrap(true),
 				)
 				myui.Row().Style(style.Gap(6), style.Align(style.Center)).Children(func() {
-					components.ActionButton(locales.CommonCancel(), components.ButtonGhost, p).Label("msg-edit-cancel-" + string(msg.ID)).OnClick(func() {
-						channelExtraMu.Lock()
-						ex.editingMsgID = ""
-						channelExtraMu.Unlock()
-						s.Bump()
-					})
-					components.ActionButton(locales.CommonSave(), components.ButtonPrimary, p).Label("msg-edit-save-" + string(msg.ID)).OnClick(func() {
-						_ = w.UpdateChannelMessage(s, msg.ID, ex.editMsgDraft.Get())
-						channelExtraMu.Lock()
-						ex.editingMsgID = ""
-						channelExtraMu.Unlock()
-						s.Bump()
-					})
+					components.ActionButton(locales.CommonCancel(), components.ButtonGhost, p).Label("msg-edit-cancel-" + string(msg.ID)).OnClick(cancelEdit)
+					components.ActionButton(locales.CommonSave(), components.ButtonPrimary, p).Label("msg-edit-save-" + string(msg.ID)).OnClick(saveEdit)
 				})
 			})
 		})
@@ -1261,8 +1307,8 @@ func (w *Workbench) RenderFloatingMessageToolbar(s *shell.Shell, p components.Pa
 		Label("channel-msg-actions-"+string(msg.ID)).
 		Style(
 			style.Position(style.Absolute),
-			style.Top(0),
-			style.Right(6),
+			style.Top(-12),
+			style.Right(8),
 			style.ZIndex(20),
 			style.Align(style.End),
 			style.Gap(4),
@@ -1347,6 +1393,7 @@ func (w *Workbench) RenderFloatingMessageToolbar(s *shell.Shell, p components.Pa
 					floatingToolbarIconBtn("msg-reply-"+string(msg.ID), locales.ChannelsQuoteReply(), "reply", 14, p.Ink, p.Hover, func() {
 						w.SetChannelReplyingMessage(s, &protocol.ChatMessage{
 							Id:      msg.ID,
+							Number:  msg.Number,
 							Channel: msg.ChannelID,
 							Name:    msg.Author,
 							Text:    msg.Text,
@@ -1445,7 +1492,11 @@ func (w *Workbench) RenderFloatingMessageToolbar(s *shell.Shell, p components.Pa
 								platform.ClipboardWrite(msg.Text)
 							}},
 							{"msg-unread-" + string(msg.ID), "show", locales.ChannelsMarkUnreadHere(), func() {
-								_ = w.MarkChannelUnread(s, msg.ChannelID, 1)
+								num := msg.Number
+								if num <= 0 {
+									num = 1
+								}
+								_ = w.MarkChannelUnread(s, msg.ChannelID, num)
 							}},
 						}
 						for _, it := range items {

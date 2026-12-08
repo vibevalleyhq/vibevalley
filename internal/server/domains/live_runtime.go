@@ -68,7 +68,7 @@ type LiveRuntimePort interface {
 	StopSession(ctx context.Context, sessionID string) error
 	CloseSession(ctx context.Context, sessionID string) error
 	RespondPermission(ctx context.Context, sessionID, requestID string, decision protocol.SessionPermissionDecision, message *string) error
-	RespondInteraction(ctx context.Context, sessionID, requestID string, optionID, text *string, cancelled bool) error
+	RespondInteraction(ctx context.Context, sessionID, requestID string, optionID *string, optionIDs []string, text *string, cancelled bool) error
 	SetConfig(ctx context.Context, sessionID string, model, effort *string, mode *protocol.SessionPermissionMode) error
 	CompactSession(ctx context.Context, sessionID string) (string, error)
 	ReadChildTranscript(sessionID, conversationID string, limit int) []protocol.SessionChildStep

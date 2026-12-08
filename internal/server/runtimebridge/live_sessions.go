@@ -315,6 +315,7 @@ func (b *Bridge) pumpLiveSession(ms *managedLiveSession, rx <-chan oarcore.Event
 						Id:          o.ID,
 						Label:       o.Label,
 						Description: o.Description,
+						Warning:     o.Warning,
 					})
 				}
 				sink.OnInteractionRequest(protocol.SessionInteractionRequest{
@@ -562,7 +563,7 @@ func (b *Bridge) RespondPermission(ctx context.Context, sessionID, requestID str
 }
 
 // RespondInteraction forwards a user interaction reply to the live OAR session.
-func (b *Bridge) RespondInteraction(ctx context.Context, sessionID, requestID string, optionID, text *string, cancelled bool) error {
+func (b *Bridge) RespondInteraction(ctx context.Context, sessionID, requestID string, optionID *string, optionIDs []string, text *string, cancelled bool) error {
 	b.liveMu.Lock()
 	ms := b.liveSessions[sessionID]
 	b.liveMu.Unlock()
@@ -573,9 +574,11 @@ func (b *Bridge) RespondInteraction(ctx context.Context, sessionID, requestID st
 	switch {
 	case cancelled:
 		dec = oarcore.InteractionDecision{Kind: oarcore.InteractionCancel}
+	case len(optionIDs) > 0:
+		dec = oarcore.InteractionDecision{Kind: oarcore.InteractionSelectMany, OptionIDs: append([]string(nil), optionIDs...)}
 	case optionID != nil && *optionID != "":
 		dec = oarcore.InteractionDecision{Kind: oarcore.InteractionSelect, OptionID: *optionID}
-	case text != nil:
+	case text != nil && strings.TrimSpace(*text) != "":
 		dec = oarcore.InteractionDecision{Kind: oarcore.InteractionCustom, Text: *text}
 	default:
 		dec = oarcore.InteractionDecision{Kind: oarcore.InteractionCancel}

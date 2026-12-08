@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 
 	"github.com/egoist/mygo/style"
 	myui "github.com/egoist/mygo/ui"
@@ -14,6 +15,60 @@ import (
 	"vibevalley.dev/vibevalley/kit/ui/widgets"
 	"vibevalley.dev/vibevalley/locales"
 )
+
+type cachedLocalImage struct {
+	modUnix int64
+	size    int64
+	raw     []byte
+	src     myui.ImageSource
+	w       float32
+	h       float32
+	hasDims bool
+}
+
+var (
+	localImgCacheMu sync.Mutex
+	localImgCache   = make(map[string]cachedLocalImage)
+)
+
+func loadCachedLocalImage(path string) (cachedLocalImage, bool) {
+	info, err := os.Stat(path)
+	if err != nil || info.IsDir() {
+		return cachedLocalImage{}, false
+	}
+	localImgCacheMu.Lock()
+	if cached, ok := localImgCache[path]; ok && cached.modUnix == info.ModTime().UnixNano() && cached.size == info.Size() {
+		localImgCacheMu.Unlock()
+		return cached, true
+	}
+	localImgCacheMu.Unlock()
+
+	rawBytes, err := os.ReadFile(path)
+	if err != nil {
+		return cachedLocalImage{}, false
+	}
+	imgSrc, err := myui.DecodeImage(rawBytes)
+	if err != nil || imgSrc == nil {
+		return cachedLocalImage{}, false
+	}
+	w, h, hasDims := ReadLocalImageDimensions(path)
+	entry := cachedLocalImage{
+		modUnix: info.ModTime().UnixNano(),
+		size:    info.Size(),
+		raw:     rawBytes,
+		src:     imgSrc,
+		w:       w,
+		h:       h,
+		hasDims: hasDims,
+	}
+	localImgCacheMu.Lock()
+	if len(localImgCache) > 64 {
+		clear(localImgCache)
+	}
+	localImgCache[path] = entry
+	localImgCacheMu.Unlock()
+	return entry, true
+}
 
 // VvMarkdownSize selects VibeValley's calibrated Markdown typography scale.
 type VvMarkdownSize uint8
@@ -686,6 +741,27 @@ func renderStreamDocBlock(
 	}
 }
 
+func renderStreamingBlockPlaceholder(p components.Palette, label string) {
+	myui.Row().Style(
+		style.Width(style.Percent(100)),
+		style.MarginY(4),
+		style.Padding(8, 12, 8, 12),
+		style.Gap(8),
+		style.Align(style.Center),
+		style.Radius(8),
+		style.Background(p.Side),
+		style.BorderWidth(1),
+		style.BorderColor(p.Line),
+	).Children(func() {
+		components.StatusDot(6, p.Water)
+		myui.Text(label).Style(
+			style.Font(components.DefaultTypography.Sans),
+			style.FontSize(12),
+			style.TextColor(p.Muted),
+		)
+	})
+}
+
 func renderFencedCustomOrCode(
 	p components.Palette,
 	lang, code string,
@@ -693,6 +769,11 @@ func renderFencedCustomOrCode(
 	props VvMarkdownProps,
 	width float32,
 ) {
+	foldLines := 16
+	if streaming {
+		// Never abruptly collapse a code block mid-generation.
+		foldLines = 0
+	}
 	switch strings.ToLower(strings.TrimSpace(lang)) {
 	case "kpi":
 		raw := code
@@ -700,6 +781,7 @@ func renderFencedCustomOrCode(
 			if repaired, ok := markdown.RepairPartialJSON(code); ok {
 				raw = repaired
 			} else {
+				renderStreamingBlockPlaceholder(p, "Streaming KPI…")
 				return
 			}
 		}
@@ -710,6 +792,7 @@ func renderFencedCustomOrCode(
 			if repaired, ok := markdown.RepairPartialJSON(code); ok {
 				raw = repaired
 			} else {
+				renderStreamingBlockPlaceholder(p, "Streaming callout…")
 				return
 			}
 		}
@@ -735,7 +818,7 @@ func renderFencedCustomOrCode(
 			Code:            strings.TrimSuffix(code, "\n"),
 			Highlight:       props.Highlight,
 			ShowLineNumbers: props.Size.IsDoc(),
-			FoldLines:       16,
+			FoldLines:       foldLines,
 			OnCopy:          props.OnCodeCopy,
 		})
 	case "widget":
@@ -745,6 +828,7 @@ func renderFencedCustomOrCode(
 			return
 		}
 		if streaming && props.AllowWidget {
+			renderStreamingBlockPlaceholder(p, "Building interactive widget…")
 			return
 		}
 		widgets.CodeBlock(p, widgets.CodeBlockOptions{
@@ -752,7 +836,7 @@ func renderFencedCustomOrCode(
 			Code:            strings.TrimSuffix(code, "\n"),
 			Highlight:       props.Highlight,
 			ShowLineNumbers: props.Size.IsDoc(),
-			FoldLines:       16,
+			FoldLines:       foldLines,
 			OnCopy:          props.OnCodeCopy,
 		})
 	default:
@@ -761,7 +845,7 @@ func renderFencedCustomOrCode(
 			Code:            strings.TrimSuffix(code, "\n"),
 			Highlight:       props.Highlight,
 			ShowLineNumbers: props.Size.IsDoc(),
-			FoldLines:       16,
+			FoldLines:       foldLines,
 			OnCopy:          props.OnCodeCopy,
 		})
 	}
@@ -869,13 +953,16 @@ func renderCalloutBlock(p components.Palette, raw string) {
 	}
 	border, bg, titleFG := calloutToneColors(callout.Tone, p)
 	myui.Row().Style(
+		style.Width(style.Percent(100)),
 		style.MarginY(4),
 		style.Radius(8),
 		style.Background(bg),
+		style.BorderWidth(1, 1, 1, 0),
+		style.BorderColor(border.Alpha(0.45)),
 		style.Overflow(style.Clip),
 	).Children(func() {
-		myui.Box().Style(style.Width(3), style.Background(border))
-		myui.Column().Style(style.Grow(1), style.Gap(4), style.PaddingX(12), style.PaddingY(10)).Children(func() {
+		myui.Box().Style(style.Width(3), style.Background(border), style.NoShrink(true))
+		myui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(4), style.PaddingX(12), style.PaddingY(10)).Children(func() {
 			if strings.TrimSpace(callout.Title) != "" {
 				myui.Text(callout.Title).Style(
 					style.Font(components.DefaultTypography.Sans),
@@ -888,8 +975,9 @@ func renderCalloutBlock(p components.Palette, raw string) {
 				myui.Text(body).Style(
 					style.Font(components.DefaultTypography.Sans),
 					style.FontSize(13.5),
+					style.FixedLineHeight(20),
 					style.TextColor(p.Ink),
-				)
+				).Selectable()
 			}
 		})
 	})
@@ -948,7 +1036,7 @@ func renderBlockquoteOrAlert(
 			style.MarginY(my),
 			style.Radius(8),
 			style.Background(bg),
-			style.BorderWidth(1),
+			style.BorderWidth(1, 1, 1, 0),
 			style.BorderColor(border.Alpha(0.45)),
 			style.Overflow(style.Clip),
 		).Children(func() {
@@ -975,8 +1063,8 @@ func renderBlockquoteOrAlert(
 	}
 
 	innerW := max(float32(120), width-20)
-	barColor := p.Line
-	borderL := float32(2)
+	barColor := p.LineStrong
+	borderL := float32(2.5)
 	my, pl, pr, py, rad := float32(4), float32(12), float32(4), float32(2), float32(4)
 	bg := style.Transparent
 	if isDoc {
@@ -1117,7 +1205,7 @@ func renderListBlock(
 						boxBg = p.Accent
 						boxBorder = p.Accent
 					}
-					btn := myui.ButtonBase().Style(
+					btnAttrs := []style.Attr{
 						style.Width(16),
 						style.Height(16),
 						style.MarginTop(max(0, (props.Size.LineHeightPt()-16)/2)),
@@ -1128,8 +1216,11 @@ func renderListBlock(
 						style.Background(boxBg),
 						style.BorderWidth(1),
 						style.BorderColor(boxBorder),
-						style.Cursor(style.CursorPointer),
-					).Label(fmt.Sprintf("task-%d", taskIdx))
+					}
+					if props.OnTaskPress != nil {
+						btnAttrs = append(btnAttrs, style.Cursor(style.CursorPointer), style.Hover(style.BorderColor(p.Accent)))
+					}
+					btn := myui.ButtonBase().Style(btnAttrs...).Label(fmt.Sprintf("task-%d", taskIdx))
 					if props.OnTaskPress != nil {
 						btn = btn.OnClick(func() {
 							props.OnTaskPress(VvTaskPressEvent{
@@ -1140,7 +1231,7 @@ func renderListBlock(
 					}
 					btn.Children(func() {
 						if checked {
-							components.Icon("check", 11, p.Page)
+							components.Icon("check", 11, p.OnAccent)
 						}
 					})
 				} else {
@@ -1148,8 +1239,16 @@ func renderListBlock(
 					markerW := float32(16)
 					align := style.Center
 					if blk.Ordered {
-						marker = fmt.Sprintf("%d.", startIdx+idx)
-						markerW = 22
+						num := startIdx + idx
+						marker = fmt.Sprintf("%d.", num)
+						switch {
+						case num >= 100:
+							markerW = 32
+						case num >= 10:
+							markerW = 26
+						default:
+							markerW = 22
+						}
 						align = style.End
 					}
 					myui.Text(marker).Style(
@@ -1164,10 +1263,14 @@ func renderListBlock(
 					)
 				}
 
+				itemColor := p.Ink
+				if it.Task && it.Checked {
+					itemColor = p.Muted
+				}
 				myui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(3)).Children(func() {
 					for bIdx, childBlk := range it.Blocks {
 						renderStreamDocBlock(p, StreamDocBlock{Block: childBlk}, nil, props, dir, seenIssues, taskCounter, innerW, mdRenderCtx{
-							textColor:    p.Ink,
+							textColor:    itemColor,
 							inListItem:   true,
 							isFirstBlock: bIdx == 0,
 						})
@@ -1193,8 +1296,83 @@ func renderTableBlock(
 		cellSize, headSize, cellLH = 13.5, 13.0, 21.0
 		cellPX, cellPY, rad, tableMy = 14.0, 9.0, 8.0, 10.0
 	}
-	colCount := max(1, len(blk.Header))
-	cellW := max(float32(60), (width-24)/float32(colCount))
+	colCount := len(blk.Header)
+	for _, row := range blk.Rows {
+		if len(row) > colCount {
+			colCount = len(row)
+		}
+	}
+	colCount = max(1, colCount)
+	wideTable := colCount >= 5
+	cellW := max(float32(90), (width-24)/float32(colCount))
+	if wideTable {
+		cellW = max(cellW, 120)
+	}
+
+	renderTableInner := func() {
+		tableAttrs := []style.Attr{style.Width(style.Percent(100))}
+		if wideTable {
+			tableAttrs = []style.Attr{style.MinWidth(cellW * float32(colCount))}
+		}
+		myui.Column().Style(tableAttrs...).Children(func() {
+			if len(blk.Header) > 0 {
+				myui.Row().Style(
+					style.Width(style.Percent(100)),
+					style.Background(p.Side),
+					style.BorderWidth(0, 0, 1, 0),
+					style.BorderColor(p.Line),
+				).Children(func() {
+					for i := 0; i < colCount; i++ {
+						align := markdownTableAlign(blk.Alignments, i)
+						cellAttrs := []style.Attr{
+							style.Grow(1),
+							style.MinWidth(0),
+							style.PaddingX(cellPX),
+							style.PaddingY(cellPY),
+							style.Align(align),
+						}
+						if i+1 < colCount {
+							cellAttrs = append(cellAttrs, style.BorderWidth(0, 1, 0, 0), style.BorderColor(p.Line))
+						}
+						myui.Column().Style(cellAttrs...).Children(func() {
+							if i < len(blk.Header) {
+								renderRichInlinesAligned(p, blk.Header[i].Inlines, headSize, cellLH, 600, p.Ink, align, props, dir, seenIssues, cellW)
+							}
+						})
+					}
+				})
+			}
+			for rIdx, row := range blk.Rows {
+				rowAttrs := []style.Attr{style.Width(style.Percent(100))}
+				if rIdx%2 == 1 {
+					rowAttrs = append(rowAttrs, style.Background(p.Side.Alpha(0.45)))
+				}
+				if rIdx+1 < len(blk.Rows) {
+					rowAttrs = append(rowAttrs, style.BorderWidth(0, 0, 1, 0), style.BorderColor(p.Line))
+				}
+				myui.Row().Style(rowAttrs...).Children(func() {
+					for i := 0; i < colCount; i++ {
+						align := markdownTableAlign(blk.Alignments, i)
+						cellAttrs := []style.Attr{
+							style.Grow(1),
+							style.MinWidth(0),
+							style.PaddingX(cellPX),
+							style.PaddingY(cellPY),
+							style.Align(align),
+						}
+						if i+1 < colCount {
+							cellAttrs = append(cellAttrs, style.BorderWidth(0, 1, 0, 0), style.BorderColor(p.Line))
+						}
+						myui.Column().Style(cellAttrs...).Children(func() {
+							if i < len(row) {
+								renderRichInlinesAligned(p, row[i].Inlines, cellSize, cellLH, 400, p.Ink, align, props, dir, seenIssues, cellW)
+							}
+						})
+					}
+				})
+			}
+		})
+	}
 
 	myui.Column().Style(
 		style.Width(style.Percent(100)),
@@ -1205,54 +1383,10 @@ func renderTableBlock(
 		style.Radius(rad),
 		style.Overflow(style.Clip),
 	).Children(func() {
-		if len(blk.Header) > 0 {
-			myui.Row().Style(
-				style.Width(style.Percent(100)),
-				style.Background(p.Side),
-				style.BorderWidth(0, 0, 1, 0),
-				style.BorderColor(p.Line),
-			).Children(func() {
-				for i, cell := range blk.Header {
-					align := markdownTableAlign(blk.Alignments, i)
-					cellAttrs := []style.Attr{
-						style.Grow(1),
-						style.MinWidth(0),
-						style.PaddingX(cellPX),
-						style.PaddingY(cellPY),
-						style.Align(align),
-					}
-					if i+1 < len(blk.Header) {
-						cellAttrs = append(cellAttrs, style.BorderWidth(0, 1, 0, 0), style.BorderColor(p.Line))
-					}
-					myui.Column().Style(cellAttrs...).Children(func() {
-						renderRichInlines(p, cell.Inlines, headSize, cellLH, 600, p.Ink, props, dir, seenIssues, cellW)
-					})
-				}
-			})
-		}
-		for rIdx, row := range blk.Rows {
-			rowAttrs := []style.Attr{style.Width(style.Percent(100))}
-			if rIdx+1 < len(blk.Rows) {
-				rowAttrs = append(rowAttrs, style.BorderWidth(0, 0, 1, 0), style.BorderColor(p.Line))
-			}
-			myui.Row().Style(rowAttrs...).Children(func() {
-				for i, cell := range row {
-					align := markdownTableAlign(blk.Alignments, i)
-					cellAttrs := []style.Attr{
-						style.Grow(1),
-						style.MinWidth(0),
-						style.PaddingX(cellPX),
-						style.PaddingY(cellPY),
-						style.Align(align),
-					}
-					if i+1 < len(row) {
-						cellAttrs = append(cellAttrs, style.BorderWidth(0, 1, 0, 0), style.BorderColor(p.Line))
-					}
-					myui.Column().Style(cellAttrs...).Children(func() {
-						renderRichInlines(p, cell.Inlines, cellSize, cellLH, 400, p.Ink, props, dir, seenIssues, cellW)
-					})
-				}
-			})
+		if wideTable {
+			myui.ScrollView().Style(style.Width(style.Percent(100)), style.Overflow(style.Scroll)).Children(renderTableInner)
+		} else {
+			renderTableInner()
 		}
 	})
 }
@@ -1292,6 +1426,22 @@ func renderRichInlines(
 	lineHeight float32,
 	weight int,
 	color style.Color,
+	props VvMarkdownProps,
+	dir *IssueDirectory,
+	seenIssues map[uint32]bool,
+	width float32,
+) {
+	renderRichInlinesAligned(p, inlines, fontSize, lineHeight, weight, color, style.Start, props, dir, seenIssues, width)
+}
+
+func renderRichInlinesAligned(
+	p components.Palette,
+	inlines []markdown.Inline,
+	fontSize float32,
+	lineHeight float32,
+	weight int,
+	color style.Color,
+	textAlign style.Alignment,
 	props VvMarkdownProps,
 	dir *IssueDirectory,
 	seenIssues map[uint32]bool,
@@ -1345,7 +1495,10 @@ func renderRichInlines(
 					}
 
 				case markdown.InlineRawHTML:
-					if n.Text != "" {
+					rawTag := strings.ToLower(strings.TrimSpace(n.Text))
+					if rawTag == "<br>" || rawTag == "<br/>" || rawTag == "<br />" {
+						emitInlineText("\n", st, p)
+					} else if n.Text != "" {
 						emitInlineText(n.Text, st, p)
 					}
 
@@ -1390,7 +1543,7 @@ func renderRichInlines(
 					}
 
 				case markdown.InlineImage:
-					renderMarkdownImageInline(p, n.Alt, n.URL, props.BaseDir, props.OnAttachmentPress, props.OnImageCopy, width)
+					renderMarkdownImageInline(p, n.Alt, n.URL, props.BaseDir, props.OnAttachmentPress, props.OnImageCopy, props.OnLinkPress, width)
 
 				case markdown.InlineRefNode:
 					if n.Ref != nil {
@@ -1413,6 +1566,7 @@ func renderRichInlines(
 		walk(inlines, baseStyle)
 	}).Style(
 		style.Width(style.Percent(100)),
+		style.TextAlign(textAlign),
 		style.Font(components.DefaultTypography.Sans),
 		style.FontSize(fontSize),
 		style.FixedLineHeight(lineHeight),
@@ -1533,11 +1687,19 @@ func renderStandardLink(
 		style.Font(components.DefaultTypography.Sans),
 		style.FontSize(st.fontSize),
 		style.FontWeight(st.weight),
-		style.TextColor(p.Ink),
+		style.TextColor(p.Link),
 		style.Underline(true),
-		style.DecorationColor(p.Ink.Alpha(0.42)),
-		style.Cursor(style.CursorPointer),
+		style.DecorationColor(p.Link.Alpha(0.45)),
 		style.Hover(style.Background(p.Hover)),
+	}
+	if onLinkPress != nil {
+		attrs = append(attrs, style.Cursor(style.CursorPointer))
+	}
+	if st.italic {
+		attrs = append(attrs, style.Italic(true))
+	}
+	if st.strike {
+		attrs = append(attrs, style.Strikethrough(true))
 	}
 	if st.lineHeight > 0 {
 		attrs = append(attrs, style.FixedLineHeight(st.lineHeight))
@@ -1556,6 +1718,7 @@ func renderMarkdownImageInline(
 	alt, rawURL, baseDir string,
 	onAttachment func(VvMarkdownAttachmentImage),
 	onImageCopy func(raw []byte),
+	onLinkPress func(VvLinkPressEvent),
 	width float32,
 ) {
 	if id, ok := ExtractAttachmentID(rawURL); ok {
@@ -1565,64 +1728,78 @@ func renderMarkdownImageInline(
 	resolved := ResolveMarkdownImageSrc(rawURL, baseDir)
 	switch resolved.Kind {
 	case ResolvedImageLocalFile:
-		if rawBytes, err := os.ReadFile(resolved.Path); err == nil {
-			if imgSrc, err := myui.DecodeImage(rawBytes); err == nil && imgSrc != nil {
-				w, h, hasDims := ReadLocalImageDimensions(resolved.Path)
-				pw, ph := ClampPreviewSize(w, h, hasDims)
-				if pw > width {
-					scale := width / pw
-					pw = width
-					ph *= scale
-				}
-				copiedBytes := append([]byte(nil), rawBytes...)
-				renderCopyBtn := func() {
+		if entry, ok := loadCachedLocalImage(resolved.Path); ok {
+			pw, ph := ClampPreviewSize(entry.w, entry.h, entry.hasDims)
+			if pw > width {
+				scale := width / pw
+				pw = width
+				ph *= scale
+			}
+			copiedBytes := append([]byte(nil), entry.raw...)
+			imgSrc := entry.src
+			renderCopyBtn := func() {
+				myui.Box().Style(
+					style.Radius(6),
+					style.Background(p.Elevated.Alpha(0.92)),
+					style.BorderWidth(1),
+					style.BorderColor(p.Line),
+				).Children(func() {
 					components.CompactIconButton("copy", locales.ChatCopy(), components.CompactToneDefault, p).
 						Label("md-image-copy").
 						OnClick(func() {
 							onImageCopy(copiedBytes)
 						})
-				}
-				if onImageCopy != nil && (pw < 48 || ph < 36) {
-					myui.Row().Style(style.Align(style.Center), style.Gap(6)).Children(func() {
-						myui.Box().Style(
-							style.Radius(8),
-							style.BorderWidth(1),
-							style.BorderColor(p.Line),
-							style.Background(p.Side),
-							style.Overflow(style.Clip),
-						).Children(func() {
-							myui.Image(func() myui.ImageSource { return imgSrc }).Style(style.Width(pw), style.Height(ph))
-						})
-						renderCopyBtn()
+				})
+			}
+			if onImageCopy != nil && (pw < 48 || ph < 36) {
+				myui.Row().Style(style.Align(style.Center), style.Gap(6)).Children(func() {
+					myui.Box().Style(
+						style.Radius(8),
+						style.BorderWidth(1),
+						style.BorderColor(p.Line),
+						style.Background(p.Side),
+						style.Overflow(style.Clip),
+					).Children(func() {
+						myui.Image(func() myui.ImageSource { return imgSrc }).Style(style.Width(pw), style.Height(ph))
 					})
-					return
-				}
-				myui.Box().Style(
-					style.Position(style.Relative),
-					style.Width(pw),
-					style.Height(ph),
-					style.Radius(8),
-					style.BorderWidth(1),
-					style.BorderColor(p.Line),
-					style.Background(p.Side),
-					style.Overflow(style.Clip),
-				).Children(func() {
-					myui.Image(func() myui.ImageSource { return imgSrc }).Style(style.Width(pw), style.Height(ph))
-					if onImageCopy != nil {
-						myui.Box().Style(
-							style.Position(style.Absolute),
-							style.Top(6),
-							style.Right(6),
-							style.ZIndex(5),
-						).Children(renderCopyBtn)
-					}
+					renderCopyBtn()
 				})
 				return
 			}
+			myui.Box().Style(
+				style.Position(style.Relative),
+				style.Width(pw),
+				style.Height(ph),
+				style.Radius(8),
+				style.BorderWidth(1),
+				style.BorderColor(p.Line),
+				style.Background(p.Side),
+				style.Overflow(style.Clip),
+			).Children(func() {
+				myui.Image(func() myui.ImageSource { return imgSrc }).Style(style.Width(pw), style.Height(ph))
+				if onImageCopy != nil {
+					myui.Box().Style(
+						style.Position(style.Absolute),
+						style.Top(6),
+						style.Right(6),
+						style.ZIndex(5),
+					).Children(renderCopyBtn)
+				}
+			})
+			return
 		}
 		renderMissingImageBadge(p, alt, resolved.Path)
 	case ResolvedImageRemote:
-		renderImageCardFallback(p, alt, resolved.URI, "IMG")
+		if onLinkPress != nil && resolved.URI != "" {
+			uri := resolved.URI
+			myui.ButtonBase().Style(style.Cursor(style.CursorPointer)).OnClick(func() {
+				onLinkPress(VvLinkPressEvent{URL: uri})
+			}).Children(func() {
+				renderImageCardFallback(p, alt, uri, "IMG")
+			})
+		} else {
+			renderImageCardFallback(p, alt, resolved.URI, "IMG")
+		}
 	default:
 		renderMissingImageBadge(p, alt, resolved.Raw)
 	}

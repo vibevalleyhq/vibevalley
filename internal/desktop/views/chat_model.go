@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/kit/ui/widgets"
@@ -232,9 +233,15 @@ func MentionQuery(draft string) (string, bool) {
 	return m[2], true
 }
 
-// ApplyMention replaces the trailing `@query` token with `@path `.
+// ApplyMention replaces the trailing `@query` token with `@path ` safely (without `$` backreference corruption).
 func ApplyMention(draft, target string) string {
-	return reMentionEnd.ReplaceAllString(draft, "${1}@"+target+" ")
+	loc := reMentionEnd.FindStringSubmatchIndex(draft)
+	if len(loc) < 4 {
+		return draft
+	}
+	prefix := draft[:loc[0]]
+	lead := draft[loc[2]:loc[3]]
+	return prefix + lead + "@" + target + " "
 }
 
 // FlattenTreeFiles flattens a widgets.TreeItemNode hierarchy into leaf MentionFileItems.
@@ -385,9 +392,15 @@ func HashQuery(draft string) (string, bool) {
 	return m[2], true
 }
 
-// ApplyHashReference replaces trailing `#query` with `token `.
+// ApplyHashReference replaces trailing `#query` with `token ` safely (without `$` backreference corruption).
 func ApplyHashReference(draft, token string) string {
-	return reHashEnd.ReplaceAllString(draft, "${1}"+token+" ")
+	loc := reHashEnd.FindStringSubmatchIndex(draft)
+	if len(loc) < 4 {
+		return draft
+	}
+	prefix := draft[:loc[0]]
+	lead := draft[loc[2]:loc[3]]
+	return prefix + lead + token + " "
 }
 
 // BuildHashRefItems builds canonical `#N` issue and `[[note:id|title]]` note reference items.
@@ -528,10 +541,16 @@ func ExtractDraftParts(draft string) []DraftInlinePart {
 	return parts
 }
 
-// RemoveDraftPart removes one inline token from draft cleanly.
+// RemoveDraftPart removes one inline token from draft cleanly without destroying multiline indentation.
 func RemoveDraftPart(draft, token string) string {
-	re := regexp.MustCompile(`(^|\s)` + regexp.QuoteMeta(token) + `(?:\s|$)`)
+	re := regexp.MustCompile(`(^|[ \t\n])` + regexp.QuoteMeta(token) + `(?:\s|$)`)
 	replaced := re.ReplaceAllStringFunc(draft, func(match string) string {
+		if strings.HasPrefix(match, "\n") {
+			if strings.HasSuffix(match, "\n") {
+				return "\n"
+			}
+			return "\n"
+		}
 		lead := strings.HasPrefix(match, " ") || strings.HasPrefix(match, "\t")
 		trail := strings.HasSuffix(match, " ") || strings.HasSuffix(match, "\t")
 		if lead && trail {
@@ -539,10 +558,13 @@ func RemoveDraftPart(draft, token string) string {
 		}
 		return ""
 	})
-	for strings.Contains(replaced, "  ") {
-		replaced = strings.ReplaceAll(replaced, "  ", " ")
+	if !strings.Contains(replaced, "\n") {
+		for strings.Contains(replaced, "  ") {
+			replaced = strings.ReplaceAll(replaced, "  ", " ")
+		}
+		return strings.TrimLeft(replaced, " \t")
 	}
-	return strings.TrimLeft(replaced, " \t")
+	return replaced
 }
 
 // ParseFileLineURL strips `file://` scheme, decodes percent escapes, and parses `:line` / `#L18-L24` suffixes.
@@ -610,6 +632,85 @@ func PartitionBatchPermissions(reqs []protocol.SessionPermissionRequest) (safe, 
 		}
 	}
 	return safe, risky
+}
+
+// CollectResolvedRequestIDs reconciles locally-resolved request IDs with persisted
+// permission/resolved and interaction/resolved events in the session history so
+// already-answered prompts never reappear after reloading or switching sessions.
+func CollectResolvedRequestIDs(events []protocol.SessionEvent, local map[string]bool) map[string]bool {
+	out := make(map[string]bool, len(local)+4)
+	for id, ok := range local {
+		if ok && id != "" {
+			out[id] = true
+		}
+	}
+	for _, ev := range events {
+		switch ev.Type {
+		case protocol.SessionEventTypePermissionResolved:
+			if ev.Permission != nil && ev.Permission.RequestId != "" {
+				out[ev.Permission.RequestId] = true
+			}
+			if ev.Input != nil && strings.TrimSpace(*ev.Input) != "" {
+				out[strings.TrimSpace(*ev.Input)] = true
+			}
+		case protocol.SessionEventTypeInteractionResolved:
+			if ev.InteractionResolution != nil && ev.InteractionResolution.RequestId != "" {
+				out[ev.InteractionResolution.RequestId] = true
+			}
+			if strings.TrimSpace(ev.Text) != "" {
+				out[strings.TrimSpace(ev.Text)] = true
+			}
+		}
+	}
+	return out
+}
+
+// PendingChatPrompt is one unresolved plan, permission, or ask-user interaction card
+// queued in the Composer-seated Prompt Dock (FIFO order).
+type PendingChatPrompt struct {
+	RequestID    string
+	Permission   *protocol.SessionPermissionRequest
+	Interaction  *protocol.SessionInteractionRequest
+	FallbackText string
+}
+
+// IsPlan reports whether this pending prompt is an ExitPlanMode / plan-review proposal.
+func (p PendingChatPrompt) IsPlan() bool {
+	return p.Permission != nil && p.Permission.Plan != nil && strings.TrimSpace(*p.Permission.Plan) != ""
+}
+
+// CollectPendingPrompts partitions unresolved plan, permission, and interaction events
+// in FIFO order, and also returns non-plan pending permissions eligible for batch actions.
+func CollectPendingPrompts(events []protocol.SessionEvent, resolved map[string]bool) (prompts []PendingChatPrompt, nonPlanPerms []protocol.SessionPermissionRequest) {
+	seen := make(map[string]bool)
+	for _, ev := range events {
+		if ev.Type == protocol.SessionEventTypePermissionRequest && ev.Permission != nil {
+			req := *ev.Permission
+			if req.RequestId == "" || resolved[req.RequestId] || seen[req.RequestId] {
+				continue
+			}
+			seen[req.RequestId] = true
+			prompts = append(prompts, PendingChatPrompt{
+				RequestID:    req.RequestId,
+				Permission:   &req,
+				FallbackText: ev.Text,
+			})
+			if req.Plan == nil || strings.TrimSpace(*req.Plan) == "" {
+				nonPlanPerms = append(nonPlanPerms, req)
+			}
+		} else if ev.Type == protocol.SessionEventTypeInteractionRequest && ev.Interaction != nil {
+			req := *ev.Interaction
+			if req.RequestId == "" || resolved[req.RequestId] || seen[req.RequestId] {
+				continue
+			}
+			seen[req.RequestId] = true
+			prompts = append(prompts, PendingChatPrompt{
+				RequestID:   req.RequestId,
+				Interaction: &req,
+			})
+		}
+	}
+	return prompts, nonPlanPerms
 }
 
 // ComputeDeniedToolSeqs identifies tool calls that failed due to user permission denial.
@@ -754,63 +855,71 @@ type ChatTodoChecklist struct {
 }
 
 type toolEditPair struct {
-	Target      string `json:"Target"`
-	Replacement string `json:"Replacement"`
-	OldString   string `json:"old_string"`
-	NewString   string `json:"new_string"`
+	Target             string `json:"Target"`
+	Replacement        string `json:"Replacement"`
+	TargetContent      string `json:"TargetContent"`
+	ReplacementContent string `json:"ReplacementContent"`
+	OldString          string `json:"old_string"`
+	NewString          string `json:"new_string"`
 }
 
 type toolInputPayload struct {
-	Command         string         `json:"command"`
-	CommandLine     string         `json:"CommandLine"`
-	Cmd             string         `json:"cmd"`
-	Cwd             string         `json:"cwd"`
-	WorkDir         string         `json:"workdir"`
-	WorkDirCap      string         `json:"WorkDir"`
-	Path            string         `json:"path"`
-	PathCap         string         `json:"Path"`
-	FilePath        string         `json:"file_path"`
-	TargetFile      string         `json:"TargetFile"`
-	Directory       string         `json:"directory"`
-	DirectoryPath   string         `json:"DirectoryPath"`
-	SearchPath      string         `json:"SearchPath"`
-	SearchDirectory string         `json:"SearchDirectory"`
-	StartLine       int            `json:"StartLine"`
-	StartLineSnake  int            `json:"start_line"`
-	Offset          int            `json:"offset"`
-	EndLine         int            `json:"EndLine"`
-	EndLineSnake    int            `json:"end_line"`
-	Limit           int            `json:"limit"`
-	Pattern         string         `json:"pattern"`
-	PatternCap      string         `json:"Pattern"`
-	Query           string         `json:"query"`
-	QueryCap        string         `json:"Query"`
-	Glob            string         `json:"glob"`
-	Include         string         `json:"include"`
-	URL             string         `json:"url"`
-	URLCap          string         `json:"Url"`
-	Domain          string         `json:"domain"`
-	OldString       string         `json:"old_string"`
-	NewString       string         `json:"new_string"`
-	Target          string         `json:"Target"`
-	Replacement     string         `json:"Replacement"`
-	Content         string         `json:"content"`
-	ContentCap      string         `json:"Content"`
-	Edits           []toolEditPair `json:"Edits"`
-	EditsLower      []toolEditPair `json:"edits"`
-	Description     string         `json:"description"`
-	ToolSummary     string         `json:"toolSummary"`
-	Agent           string         `json:"agent"`
-	Subagent        string         `json:"subagent"`
-	Role            string         `json:"Role"`
-	RoleLower       string         `json:"role"`
-	Model           string         `json:"Model"`
-	ModelLower      string         `json:"model"`
-	TypeName        string         `json:"TypeName"`
-	Prompt          string         `json:"prompt"`
-	PromptCap       string         `json:"Prompt"`
-	Steps           []ChatTodoItem `json:"steps"`
-	Todos           []ChatTodoItem `json:"todos"`
+	Command            string         `json:"command"`
+	CommandLine        string         `json:"CommandLine"`
+	Cmd                string         `json:"cmd"`
+	Cwd                string         `json:"cwd"`
+	WorkDir            string         `json:"workdir"`
+	WorkDirCap         string         `json:"WorkDir"`
+	Path               string         `json:"path"`
+	PathCap            string         `json:"Path"`
+	FilePath           string         `json:"file_path"`
+	TargetFile         string         `json:"TargetFile"`
+	AbsolutePath       string         `json:"AbsolutePath"`
+	AbsolutePathSnake  string         `json:"absolute_path"`
+	Directory          string         `json:"directory"`
+	DirectoryPath      string         `json:"DirectoryPath"`
+	SearchPath         string         `json:"SearchPath"`
+	SearchDirectory    string         `json:"SearchDirectory"`
+	StartLine          int            `json:"StartLine"`
+	StartLineSnake     int            `json:"start_line"`
+	Offset             int            `json:"offset"`
+	EndLine            int            `json:"EndLine"`
+	EndLineSnake       int            `json:"end_line"`
+	Limit              int            `json:"limit"`
+	Pattern            string         `json:"pattern"`
+	PatternCap         string         `json:"Pattern"`
+	Query              string         `json:"query"`
+	QueryCap           string         `json:"Query"`
+	Glob               string         `json:"glob"`
+	Include            string         `json:"include"`
+	URL                string         `json:"url"`
+	URLCap             string         `json:"Url"`
+	Domain             string         `json:"domain"`
+	OldString          string         `json:"old_string"`
+	NewString          string         `json:"new_string"`
+	Target             string         `json:"Target"`
+	Replacement        string         `json:"Replacement"`
+	TargetContent      string         `json:"TargetContent"`
+	ReplacementContent string         `json:"ReplacementContent"`
+	Content            string         `json:"content"`
+	ContentCap         string         `json:"Content"`
+	CodeContent        string         `json:"CodeContent"`
+	Edits              []toolEditPair `json:"Edits"`
+	EditsLower         []toolEditPair `json:"edits"`
+	ReplacementChunks  []toolEditPair `json:"ReplacementChunks"`
+	Description        string         `json:"description"`
+	ToolSummary        string         `json:"toolSummary"`
+	Agent              string         `json:"agent"`
+	Subagent           string         `json:"subagent"`
+	Role               string         `json:"Role"`
+	RoleLower          string         `json:"role"`
+	Model              string         `json:"Model"`
+	ModelLower         string         `json:"model"`
+	TypeName           string         `json:"TypeName"`
+	Prompt             string         `json:"prompt"`
+	PromptCap          string         `json:"Prompt"`
+	Steps              []ChatTodoItem `json:"steps"`
+	Todos              []ChatTodoItem `json:"todos"`
 }
 
 // ExtractChatTodos extracts the latest task checklist from `update_steps` or `TodoWrite` tool calls.
@@ -1093,6 +1202,7 @@ type ChatTelemetrySummary struct {
 	ContextUsed    int64
 	ContextWindow  int64
 	ContextPct     int
+	CacheHitPct    int
 	CachedRead     int64
 	UncachedInput  int64
 	Output         int64
@@ -1134,6 +1244,9 @@ func ComputeChatTelemetry(steps []protocol.SessionEvent, defaultWindow int64) Ch
 	}
 	if out.ContextWindow > 0 && out.ContextUsed > 0 {
 		out.ContextPct = min(100, max(0, int(math.Round(float64(out.ContextUsed)/float64(out.ContextWindow)*100))))
+	}
+	if totalIn := out.CachedRead + out.UncachedInput; totalIn > 0 && out.CachedRead > 0 {
+		out.CacheHitPct = min(100, max(0, int(math.Round(float64(out.CachedRead)/float64(totalIn)*100))))
 	}
 	return out
 }
@@ -1319,14 +1432,85 @@ type ToolPreviewData struct {
 	Params           []ToolParamKV
 	Output           string
 	OutputLines      int
+	StreamingBytes   int
 	Failed           bool
 }
 
 var (
-	reExitCodeLine = regexp.MustCompile(`(?i)(?:exit\s+code|exited\s+with\s+code)\s*[:=]?\s*(-?\d+)`)
-	reMarkdownLink = regexp.MustCompile(`\[([^\]]+)\]\((https?://[^)\s]+)\)`)
-	reBareHTTPURL  = regexp.MustCompile(`https?://[^\s)\]>,"']+`)
-	reGrepMatchRow = regexp.MustCompile(`^([^:\s][^:]*?):(\d+):(.*)$`)
+	reExitCodeLine  = regexp.MustCompile(`(?i)(?:exit\s+code|exited\s+with\s+code)\s*[:=]?\s*(-?\d+)`)
+	reMarkdownLink  = regexp.MustCompile(`\[([^\]]+)\]\((https?://[^)\s]+)\)`)
+	reBareHTTPURL   = regexp.MustCompile(`https?://[^\s)\]>,"']+`)
+	reGrepMatchRow  = regexp.MustCompile(`^([^:\s][^:]*?):(\d+):(.*)$`)
+	reANSIEscape    = regexp.MustCompile(`\x1b\[[0-9;?]*[ -/]*[@-~]`)
+	reSystemRemind  = regexp.MustCompile(`(?s)<system-reminder>.*?</system-reminder>\s*`)
+)
+
+// StripANSI removes terminal ANSI color/cursor escape sequences for clean chat display.
+func StripANSI(s string) string {
+	if !strings.Contains(s, "\x1b") {
+		return s
+	}
+	return reANSIEscape.ReplaceAllString(s, "")
+}
+
+// MiddleTruncatePath preserves the leading root segment and full filename when shortening long paths.
+func MiddleTruncatePath(path string, maxRunes int) string {
+	if maxRunes <= 6 || len([]rune(path)) <= maxRunes {
+		return path
+	}
+	if !strings.Contains(path, "/") && !strings.Contains(path, "\\") {
+		return projectsTruncateRunes(path, maxRunes)
+	}
+	r := []rune(path)
+	base := filepath.Base(path)
+	baseR := []rune(base)
+	if len(baseR)+6 >= maxRunes {
+		return "…" + string(r[len(r)-(maxRunes-1):])
+	}
+	headBudget := maxRunes - len(baseR) - 2
+	return string(r[:headBudget]) + "…/" + base
+}
+
+// FormatByteSize formats a byte count compactly (`512 B`, `3.2 KB`, `1.4 MB`).
+func FormatByteSize(n int) string {
+	switch {
+	case n <= 0:
+		return ""
+	case n >= 1024*1024:
+		return fmt.Sprintf("%.1f MB", float64(n)/(1024*1024))
+	case n >= 1024:
+		return fmt.Sprintf("%.1f KB", float64(n)/1024)
+	default:
+		return fmt.Sprintf("%d B", n)
+	}
+}
+
+// BuildToolCallChildren groups nested child tool calls (`ev.Under != nil`) by their parent Seq
+// for DeepSeek Harness-style ToolCallTree presentation.
+func BuildToolCallChildren(events []protocol.SessionEvent) map[int64][]protocol.SessionEvent {
+	out := make(map[int64][]protocol.SessionEvent)
+	for _, ev := range events {
+		if ev.Type == protocol.SessionEventTypeToolCall && ev.Under != nil && *ev.Under > 0 {
+			out[*ev.Under] = append(out[*ev.Under], ev)
+		}
+	}
+	return out
+}
+
+type toolPreviewCacheKey struct {
+	seq      int64
+	rev      int64
+	tool     string
+	inLen    int
+	outLen   int
+	okState  int8
+	textLen  int
+	hasAct   bool
+}
+
+var (
+	toolPreviewCacheMu sync.Mutex
+	toolPreviewCache   = make(map[toolPreviewCacheKey]ToolPreviewData)
 )
 
 // BuildToolPreview classifies a `tool/call` SessionEvent into a rich parameter-aware ActivityWidget/ToolPreview card.
@@ -1335,16 +1519,45 @@ func BuildToolPreview(ev protocol.SessionEvent) ToolPreviewData {
 	if ev.Tool != nil && *ev.Tool != "" {
 		toolName = *ev.Tool
 	}
-	low := strings.ToLower(toolName)
-	var payload toolInputPayload
 	rawInput := ""
 	if ev.Input != nil && strings.TrimSpace(*ev.Input) != "" {
 		rawInput = strings.TrimSpace(*ev.Input)
-		_ = json.Unmarshal([]byte(rawInput), &payload)
 	}
 	outText := ""
 	if ev.Output != nil {
 		outText = *ev.Output
+	}
+	var okState int8 = -1
+	if ev.Ok != nil {
+		if *ev.Ok {
+			okState = 1
+		} else {
+			okState = 0
+		}
+	}
+	cacheKey := toolPreviewCacheKey{
+		seq:     ev.Seq,
+		rev:     ev.Revision,
+		tool:    toolName,
+		inLen:   len(rawInput),
+		outLen:  len(outText),
+		okState: okState,
+		textLen: len(ev.Text),
+		hasAct:  ev.Action != nil,
+	}
+	if ev.Seq > 0 {
+		toolPreviewCacheMu.Lock()
+		if cached, ok := toolPreviewCache[cacheKey]; ok {
+			toolPreviewCacheMu.Unlock()
+			return cached
+		}
+		toolPreviewCacheMu.Unlock()
+	}
+
+	low := strings.ToLower(toolName)
+	var payload toolInputPayload
+	if rawInput != "" {
+		_ = json.Unmarshal([]byte(rawInput), &payload)
 	}
 	outLines := 0
 	if strings.TrimSpace(outText) != "" {
@@ -1363,15 +1576,18 @@ func BuildToolPreview(ev protocol.SessionEvent) ToolPreviewData {
 	if ev.ActionText != nil && *ev.ActionText != "" {
 		pv.Title = *ev.ActionText
 	}
-	fp := firstNonEmpty(payload.FilePath, payload.Path, payload.PathCap, payload.TargetFile)
+	fp := firstNonEmpty(payload.FilePath, payload.AbsolutePath, payload.AbsolutePathSnake, payload.Path, payload.PathCap, payload.TargetFile)
 	cmd := firstNonEmpty(payload.Command, payload.CommandLine, payload.Cmd)
 	cwd := firstNonEmpty(payload.Cwd, payload.WorkDir, payload.WorkDirCap)
-	oldStr := firstNonEmpty(payload.OldString, payload.Target)
-	newStr := firstNonEmpty(payload.NewString, payload.Replacement)
-	writeContent := firstNonEmpty(payload.Content, payload.ContentCap)
+	oldStr := firstNonEmpty(payload.OldString, payload.Target, payload.TargetContent)
+	newStr := firstNonEmpty(payload.NewString, payload.Replacement, payload.ReplacementContent)
+	writeContent := firstNonEmpty(payload.Content, payload.ContentCap, payload.CodeContent)
 	edits := payload.Edits
 	if len(edits) == 0 {
 		edits = payload.EditsLower
+	}
+	if len(edits) == 0 {
+		edits = payload.ReplacementChunks
 	}
 	rawTodos := payload.Steps
 	if len(rawTodos) == 0 {
@@ -1411,7 +1627,7 @@ func BuildToolPreview(ev protocol.SessionEvent) ToolPreviewData {
 		}
 		pv.Subtitle = pv.SubagentRole
 
-	case (ev.Action != nil && *ev.Action == protocol.ToolActionRunCommand) || low == "bash" || strings.Contains(low, "run_command") || strings.Contains(low, "shell"):
+	case (ev.Action != nil && *ev.Action == protocol.ToolActionRunCommand) || low == "bash" || strings.Contains(low, "run_command") || strings.Contains(low, "shell") || low == "command_status":
 		pv.Kind = ToolPreviewBash
 		pv.Command = firstNonEmpty(cmd, ev.Text)
 		pv.Cwd = cwd
@@ -1422,20 +1638,23 @@ func BuildToolPreview(ev protocol.SessionEvent) ToolPreviewData {
 			pv.Title = projectsTruncateRunes(pv.Command, 64)
 		}
 
-	case (ev.Action != nil && *ev.Action == protocol.ToolActionEditFile) || low == "edit" || strings.Contains(low, "edit_file") || strings.Contains(low, "write_file") || strings.Contains(low, "replace_file"):
+	case (ev.Action != nil && *ev.Action == protocol.ToolActionEditFile) || low == "edit" || strings.Contains(low, "edit_file") || strings.Contains(low, "write_file") || strings.Contains(low, "write_to_file") || strings.Contains(low, "create_file") || strings.Contains(low, "replace_file") || strings.Contains(low, "patch"):
 		pv.Kind = ToolPreviewEdit
 		pv.FilePath = fp
 		pv.Language = inferCodeLangFromPath(fp)
 		if fp != "" {
 			pv.Title = fp
 		}
+		if ev.Ok == nil {
+			pv.StreamingBytes = max(len(writeContent), max(len(newStr), len(rawInput)))
+		}
 		if len(edits) > 0 {
 			var allLines []widgets.DiffLine
 			for idx, ed := range edits {
-				o := firstNonEmpty(ed.OldString, ed.Target)
-				n := firstNonEmpty(ed.NewString, ed.Replacement)
+				o := firstNonEmpty(ed.OldString, ed.Target, ed.TargetContent)
+				n := firstNonEmpty(ed.NewString, ed.Replacement, ed.ReplacementContent)
 				if idx > 0 {
-					allLines = append(allLines, widgets.DiffLine{Kind: widgets.DiffHunkHeader, Text: fmt.Sprintf("── edit %d ──", idx+1)})
+					allLines = append(allLines, widgets.DiffLine{Kind: widgets.DiffHunkHeader, Text: fmt.Sprintf("── #%d ──", idx+1)})
 				}
 				hunk := widgets.ComputeLineDiff(o, n)
 				for _, dl := range hunk {
@@ -1449,8 +1668,8 @@ func BuildToolPreview(ev protocol.SessionEvent) ToolPreviewData {
 			}
 			pv.DiffLines = allLines
 			if len(edits) == 1 {
-				pv.OldText = firstNonEmpty(edits[0].OldString, edits[0].Target)
-				pv.NewText = firstNonEmpty(edits[0].NewString, edits[0].Replacement)
+				pv.OldText = firstNonEmpty(edits[0].OldString, edits[0].Target, edits[0].TargetContent)
+				pv.NewText = firstNonEmpty(edits[0].NewString, edits[0].Replacement, edits[0].ReplacementContent)
 			}
 		} else if oldStr != "" || newStr != "" {
 			pv.OldText = oldStr
@@ -1463,7 +1682,7 @@ func BuildToolPreview(ev protocol.SessionEvent) ToolPreviewData {
 					pv.Removed++
 				}
 			}
-		} else if writeContent != "" || strings.Contains(low, "write") {
+		} else if writeContent != "" || strings.Contains(low, "write") || strings.Contains(low, "create") {
 			pv.IsWrite = true
 			pv.WriteContent = writeContent
 			pv.NewText = writeContent
@@ -1472,7 +1691,7 @@ func BuildToolPreview(ev protocol.SessionEvent) ToolPreviewData {
 			}
 		}
 
-	case (ev.Action != nil && *ev.Action == protocol.ToolActionReadFile) || low == "read" || strings.Contains(low, "read_file"):
+	case (ev.Action != nil && *ev.Action == protocol.ToolActionReadFile) || low == "read" || strings.Contains(low, "read_file") || strings.Contains(low, "view_file") || strings.Contains(low, "view_code"):
 		pv.Kind = ToolPreviewRead
 		pv.FilePath = fp
 		pv.Language = inferCodeLangFromPath(fp)
@@ -1509,7 +1728,7 @@ func BuildToolPreview(ev protocol.SessionEvent) ToolPreviewData {
 		}
 		pv.WebSources = parseWebSourcesFromOutput(outText, pv.WebURL)
 
-	case (ev.Action != nil && *ev.Action == protocol.ToolActionSearch) || low == "grep" || low == "glob" || strings.Contains(low, "search") || strings.Contains(low, "find"):
+	case (ev.Action != nil && *ev.Action == protocol.ToolActionSearch) || low == "grep" || low == "glob" || low == "rg" || low == "ripgrep" || low == "list_dir" || strings.Contains(low, "search") || strings.Contains(low, "find"):
 		pv.Kind = ToolPreviewSearch
 		pv.Subtitle = firstNonEmpty(payload.Pattern, payload.PatternCap, payload.Query, payload.QueryCap, ev.Text)
 		pv.SearchDir = firstNonEmpty(payload.SearchPath, payload.SearchDirectory, payload.Directory, payload.DirectoryPath, payload.Path, payload.PathCap)
@@ -1535,6 +1754,15 @@ func BuildToolPreview(ev protocol.SessionEvent) ToolPreviewData {
 			pv.Title = fmt.Sprintf("%s: %s", pv.Params[0].Key, projectsTruncateRunes(pv.Params[0].Value, 48))
 		}
 	}
+
+	if ev.Seq > 0 {
+		toolPreviewCacheMu.Lock()
+		if len(toolPreviewCache) > 512 {
+			clear(toolPreviewCache)
+		}
+		toolPreviewCache[cacheKey] = pv
+		toolPreviewCacheMu.Unlock()
+	}
 	return pv
 }
 
@@ -1550,6 +1778,10 @@ func firstPositive(vals ...int) int {
 func parseExitCodeFromOutput(output string, failed bool) *int {
 	if m := reExitCodeLine.FindStringSubmatch(output); len(m) == 2 {
 		if code, err := strconv.Atoi(m[1]); err == nil {
+			if failed && code == 0 {
+				c := 1
+				return &c
+			}
 			return &code
 		}
 	}
@@ -1561,6 +1793,15 @@ func parseExitCodeFromOutput(output string, failed bool) *int {
 }
 
 func inferCodeLangFromPath(fp string) string {
+	base := strings.ToLower(filepath.Base(fp))
+	switch base {
+	case "dockerfile":
+		return "dockerfile"
+	case "makefile", "gnumakefile":
+		return "makefile"
+	case "justfile":
+		return "bash"
+	}
 	ext := strings.ToLower(strings.TrimPrefix(filepath.Ext(fp), "."))
 	switch ext {
 	case "go":
@@ -1591,10 +1832,38 @@ func inferCodeLangFromPath(fp string) string {
 		return "markdown"
 	case "sql":
 		return "sql"
-	case "css":
+	case "css", "scss", "less":
 		return "css"
-	case "html", "htm":
+	case "html", "htm", "xml", "svg":
 		return "html"
+	case "c", "h":
+		return "c"
+	case "cpp", "cc", "cxx", "hpp", "hh":
+		return "cpp"
+	case "java":
+		return "java"
+	case "kt", "kts":
+		return "kotlin"
+	case "rb":
+		return "ruby"
+	case "php":
+		return "php"
+	case "proto":
+		return "protobuf"
+	case "graphql", "gql":
+		return "graphql"
+	case "zig":
+		return "zig"
+	case "lua":
+		return "lua"
+	case "vue", "svelte":
+		return "html"
+	case "tf", "hcl":
+		return "hcl"
+	case "diff", "patch":
+		return "diff"
+	case "ini", "env", "conf":
+		return "ini"
 	default:
 		return ext
 	}
@@ -1775,7 +2044,8 @@ func parseStructuredToolParams(rawJSON string) []ToolParamKV {
 // from read_file outputs so they render cleanly in syntax-highlighted CodeBlock.
 func CleanReadOutput(raw string, startLine int) (code string, effectiveStart int) {
 	effectiveStart = max(1, startLine)
-	trimmed := strings.TrimRight(raw, "\n")
+	cleaned := reSystemRemind.ReplaceAllString(raw, "")
+	trimmed := strings.TrimRight(cleaned, "\n")
 	if trimmed == "" {
 		return "", effectiveStart
 	}
@@ -1965,10 +2235,103 @@ type ChatFeedEntry struct {
 	Step  *protocol.SessionEvent
 }
 
-// BuildChatFeedEntries projects raw SessionEvents into DeepSeek-style ChatFeedEntries:
-// thinking blocks stay standalone collapsible narratives, while consecutive tool/call runs (>=2)
-// fold into an ActivityGroup timeline.
+// ChatTurnAnchor represents one user prompt turn for the right-edge TurnNavigator.
+type ChatTurnAnchor struct {
+	Index      int
+	Seq        int64
+	Preview    string
+	Time       int64
+	EntryIndex int
+}
+
+// ExtractChatTurns collects user-message anchors across feed entries for TurnNavigator.
+func ExtractChatTurns(entries []ChatFeedEntry) []ChatTurnAnchor {
+	var out []ChatTurnAnchor
+	for idx, entry := range entries {
+		if entry.Step == nil || entry.Step.Type != protocol.SessionEventTypeUserMessage {
+			continue
+		}
+		preview := strings.ReplaceAll(strings.TrimSpace(entry.Step.Text), "\n", " ")
+		if preview == "" {
+			preview = "Attachment"
+		}
+		out = append(out, ChatTurnAnchor{
+			Index:      len(out) + 1,
+			Seq:        entry.Step.Seq,
+			Preview:    projectsTruncateRunes(preview, 44),
+			Time:       entry.Step.Time,
+			EntryIndex: idx,
+		})
+	}
+	return out
+}
+
+// SummarizeActiveWork produces a live status label describing the currently executing
+// tool call or thinking step along with its integer-second elapsed duration.
+func SummarizeActiveWork(events []protocol.SessionEvent, zh bool, nowMs int64) string {
+	for _, ev := range slices.Backward(events) {
+		if ev.Type == protocol.SessionEventTypeUserMessage || ev.Type == protocol.SessionEventTypeRunEnd || ev.Type == protocol.SessionEventTypeRunError {
+			break
+		}
+		var elapsed int64
+		if ev.Time > 0 && nowMs > ev.Time {
+			elapsed = nowMs - ev.Time
+		}
+		dur := FormatChatDurationLocale(elapsed, zh)
+		if ev.Type == protocol.SessionEventTypeToolCall && ev.Ok == nil {
+			pv := BuildToolPreview(ev)
+			verb := ToolOperationVerb(ev, pv, zh)
+			head := pv.Title
+			if pv.Kind == ToolPreviewBash && pv.Description == "" && pv.Command != "" {
+				head = pv.Command
+			}
+			head = projectsTruncateRunes(strings.TrimSpace(head), 40)
+			prefix := "Running"
+			if zh {
+				prefix = "正在"
+			}
+			body := strings.TrimSpace(verb + " " + head)
+			if body == "" {
+				body = pv.ToolName
+			}
+			var line string
+			if zh {
+				line = prefix + body
+			} else {
+				line = body
+			}
+			if dur != "" {
+				return line + " · " + dur
+			}
+			return line + "..."
+		}
+		if ev.Type == protocol.SessionEventTypeAssistantThinking {
+			if zh {
+				if dur != "" {
+					return "正在深度思考 · " + dur
+				}
+				return "正在深度思考..."
+			}
+			if dur != "" {
+				return "Thinking · " + dur
+			}
+			return "Thinking..."
+		}
+	}
+	return ""
+}
+
+// BuildChatFeedEntries projects raw SessionEvents into DeepSeek Harness-style ChatFeedEntries:
+// - Standalone leading thinking blocks remain independent collapsible narratives.
+// - Consecutive tool calls (>=2) and any interleaved mid-turn thinking+tool chains
+//   (e.g. Tool -> Thinking -> Tool -> ...) fold into a unified TurnProcess ChatActivityGroup.
 func BuildChatFeedEntries(events []protocol.SessionEvent) []ChatFeedEntry {
+	presentToolSeqs := make(map[int64]bool)
+	for _, ev := range events {
+		if ev.Type == protocol.SessionEventTypeToolCall && ev.Seq > 0 {
+			presentToolSeqs[ev.Seq] = true
+		}
+	}
 	var out []ChatFeedEntry
 	var run []protocol.SessionEvent
 
@@ -1987,6 +2350,10 @@ func BuildChatFeedEntries(events []protocol.SessionEvent) []ChatFeedEntry {
 			Steps: append([]protocol.SessionEvent(nil), run...),
 		}
 		for _, ev := range run {
+			if ev.Type == protocol.SessionEventTypeAssistantThinking {
+				g.ThinkingCount++
+				continue
+			}
 			pv := BuildToolPreview(ev)
 			switch pv.Kind {
 			case ToolPreviewRead:
@@ -2015,10 +2382,34 @@ func BuildChatFeedEntries(events []protocol.SessionEvent) []ChatFeedEntry {
 		run = nil
 	}
 
-	for _, ev := range events {
+	for i, ev := range events {
+		if ev.Type == protocol.SessionEventTypeToolCall && ev.Under != nil && presentToolSeqs[*ev.Under] {
+			// Rendered inside its parent's ToolCallTree indentation block.
+			continue
+		}
 		if ev.Type == protocol.SessionEventTypeToolCall {
 			run = append(run, ev)
 			continue
+		}
+		// Fold mid-turn thinking blocks that occur inside an active tool chain (after a tool call)
+		// so interleaved "Read -> Think -> Edit -> Think -> Test" collapses cleanly into one TurnProcess group.
+		if ev.Type == protocol.SessionEventTypeAssistantThinking && len(run) > 0 {
+			// Look ahead: if followed by another tool call or thinking step in the same turn, fold into the TurnProcess group.
+			hasMoreProcess := false
+			for j := i + 1; j < len(events); j++ {
+				t := events[j].Type
+				if t == protocol.SessionEventTypeToolCall || t == protocol.SessionEventTypeAssistantThinking {
+					hasMoreProcess = true
+					break
+				}
+				if t == protocol.SessionEventTypeUserMessage || t == protocol.SessionEventTypeAssistantMessage || t == protocol.SessionEventTypeRunEnd {
+					break
+				}
+			}
+			if hasMoreProcess {
+				run = append(run, ev)
+				continue
+			}
 		}
 		nextTime := int64(0)
 		if ev.Type != protocol.SessionEventTypeUserMessage {

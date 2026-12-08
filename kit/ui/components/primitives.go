@@ -83,6 +83,9 @@ func CompactIconButton(iconName, tooltip string, tone CompactIconTone, p Palette
 		style.Align(style.Center),
 		style.Justify(style.Center),
 		style.Radius(4),
+		style.BorderWidth(1),
+		style.BorderColor(style.Transparent),
+		style.Focused(style.BorderColor(p.Focus)),
 	}
 	var iconColor style.Color
 	disabled := false
@@ -90,11 +93,11 @@ func CompactIconButton(iconName, tooltip string, tone CompactIconTone, p Palette
 	case CompactToneAccent:
 		iconColor = p.Accent
 		attrs = append(attrs, style.Cursor(style.CursorPointer),
-			style.Hover(style.Background(p.AddedBg), style.BorderWidth(1), style.BorderColor(p.Accent.Alpha(0.35))))
+			style.Hover(style.Background(p.AddedBg), style.BorderColor(p.Accent.Alpha(0.35))))
 	case CompactToneDanger:
 		iconColor = p.Berry
 		attrs = append(attrs, style.Cursor(style.CursorPointer),
-			style.Hover(style.Background(p.RemovedBg), style.BorderWidth(1), style.BorderColor(p.Berry.Alpha(0.35))))
+			style.Hover(style.Background(p.RemovedBg), style.BorderColor(p.Berry.Alpha(0.35))))
 	case CompactToneDisabled:
 		iconColor = p.Faint
 		disabled = true
@@ -125,11 +128,14 @@ func IconCaretButton(iconName, tooltip string, open bool, p Palette) myui.Elemen
 		style.Align(style.Center),
 		style.Justify(style.Center),
 		style.Radius(5),
+		style.BorderWidth(1),
+		style.BorderColor(style.Transparent),
 		style.Cursor(style.CursorPointer),
 		style.Hover(style.Background(p.Hover)),
+		style.Focused(style.BorderColor(p.Focus)),
 	}
 	if open {
-		attrs = append(attrs, style.Background(p.Selected), style.BorderWidth(1), style.BorderColor(p.LineStrong))
+		attrs = append(attrs, style.Background(p.Selected), style.BorderColor(p.LineStrong))
 	}
 	el := myui.ButtonBase().Style(attrs...)
 	if tooltip != "" {
@@ -157,11 +163,14 @@ func IconToggleButton(iconName string, iconSize float32, tooltip string, active 
 		style.Align(style.Center),
 		style.Justify(style.Center),
 		style.Radius(DefaultRadii.MD),
+		style.BorderWidth(1),
+		style.BorderColor(style.Transparent),
 		style.Cursor(style.CursorPointer),
+		style.Focused(style.BorderColor(p.Focus)),
 	}
 	iconColor := p.Muted
 	if active {
-		attrs = append(attrs, style.Background(p.Elevated), style.BorderWidth(1), style.BorderColor(p.LineStrong))
+		attrs = append(attrs, style.Background(p.Elevated), style.BorderColor(p.LineStrong), style.Hover(style.Background(p.Hover)))
 		iconColor = p.Ink
 	} else {
 		attrs = append(attrs, style.Hover(style.Background(p.Hover)))
@@ -211,6 +220,7 @@ func ActionButtonWithIcon(iconName, label string, variant ButtonVariant, p Palet
 		style.Cursor(style.CursorPointer),
 		style.Background(bg),
 		style.Hover(hoverAttrs...),
+		style.Focused(style.BorderWidth(1), style.BorderColor(p.Focus)),
 	}
 	if border.A > 0 {
 		attrs = append(attrs, style.BorderWidth(1), style.BorderColor(border))
@@ -375,7 +385,7 @@ func TagWithIcon(iconName, label string, tone TagTone, p Palette) myui.Element {
 		myui.Text(label).Style(
 			style.Font(DefaultTypography.Sans),
 			style.FontSize(DefaultTypography.SizeXS.Size),
-			style.FontWeight(FontWeightRegular),
+			style.FontWeight(FontWeightMedium),
 			style.TextColor(fg),
 			style.NoWrap(true),
 		)
@@ -401,7 +411,7 @@ func CountPill(count string, active bool, p Palette) myui.Element {
 		myui.Text(count).Style(
 			style.Font(DefaultTypography.Sans),
 			style.FontSize(DefaultTypography.Size2XS.Size),
-			style.FontWeight(FontWeightRegular),
+			style.FontWeight(FontWeightMedium),
 			style.TextColor(fg),
 			style.NoWrap(true),
 		)
@@ -495,6 +505,8 @@ func MenuRow(iconName, label, shortcut string, danger bool, p Palette) myui.Elem
 		}
 		myui.Text(label).Style(
 			style.Grow(1),
+			style.MinWidth(0),
+			style.Overflow(style.Clip),
 			style.Font(DefaultTypography.Sans),
 			style.FontSize(DefaultTypography.SizeSM.Size),
 			style.FontWeight(400),

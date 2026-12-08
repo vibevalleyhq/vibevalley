@@ -2,6 +2,7 @@ package views_test
 
 import (
 	"bytes"
+	"encoding/json"
 	"image"
 	"image/color"
 	"image/png"
@@ -894,11 +895,21 @@ func TestChatUIPlanRevisionAndSlashPlanToggle(t *testing.T) {
 		t.Fatalf("expected plan permission mode after /plan, got %q", got)
 	}
 	tr.mu.Lock()
-	sendCalls := tr.ops[protocol.EndpointSessionSend.Op()]
 	permCalls := tr.ops[protocol.EndpointSessionRespondPermission.Op()]
+	rawPerm := tr.lastPayloads[protocol.EndpointSessionRespondPermission.Op()]
 	tr.mu.Unlock()
-	if sendCalls == 0 || permCalls == 0 {
-		t.Fatalf("expected keep-planning to call respondPermission & session.send, got perm=%d send=%d", permCalls, sendCalls)
+	if permCalls == 0 {
+		t.Fatalf("expected keep-planning to call respondPermission, got perm=%d", permCalls)
+	}
+	var permPayload protocol.SessionRespondPermissionInput
+	if err := json.Unmarshal(rawPerm, &permPayload); err != nil {
+		t.Fatalf("unmarshal respondPermission payload: %v", err)
+	}
+	if permPayload.Decision != protocol.SessionPermissionDecisionDeny {
+		t.Fatalf("expected deny decision for keep-planning, got %q", permPayload.Decision)
+	}
+	if permPayload.Message == nil || *permPayload.Message != "Add dark theme test" {
+		t.Fatalf("expected atomic revision message in respondPermission, got %+v", permPayload.Message)
 	}
 }
 
@@ -949,6 +960,200 @@ func TestChatUIMultiSelectInteractionAndStopButton(t *testing.T) {
 	if stopCalls == 0 || askCalls == 0 {
 		t.Fatalf("expected session.stop (%d) and session.respondInteraction (%d) calls", stopCalls, askCalls)
 	}
+}
+
+func TestChatPromptDockPagerKeyboardAndReconciliation(t *testing.T) {
+	// 1. Verify CollectResolvedRequestIDs reconciles persisted resolved events from history.
+	resolved := views.CollectResolvedRequestIDs([]protocol.SessionEvent{
+		{Seq: 1, Type: protocol.SessionEventTypePermissionRequest, Permission: &protocol.SessionPermissionRequest{RequestId: "p1", Tool: "Bash"}},
+		{Seq: 2, Type: protocol.SessionEventTypePermissionResolved, Ok: new(true), Permission: &protocol.SessionPermissionRequest{RequestId: "p1", Tool: "Bash"}},
+		{Seq: 3, Type: protocol.SessionEventTypeInteractionRequest, Interaction: &protocol.SessionInteractionRequest{RequestId: "i1", Question: "Q1"}},
+		{Seq: 4, Type: protocol.SessionEventTypeInteractionResolved, Ok: new(true), InteractionResolution: &protocol.SessionInteractionResolution{RequestId: "i1", Accepted: true}},
+		{Seq: 5, Type: protocol.SessionEventTypeInteractionRequest, Interaction: &protocol.SessionInteractionRequest{RequestId: "i2", Question: "Q2"}},
+	}, nil)
+	if !resolved["p1"] || !resolved["i1"] || resolved["i2"] {
+		t.Fatalf("unexpected resolved map: %+v", resolved)
+	}
+
+	// 2. Verify Dock pager, empty multi-select guard, Warning display, and 5 permission modes.
+	sh, wb, tester, tr := newProjectsVideoWorkbench(t, false)
+	sh.Navigate("/projects")
+	tester.Frame()
+
+	views.InjectProjectsChatStateForTest(wb, sh, "sess-dock", []protocol.SessionEvent{
+		{
+			Seq: 1, Type: protocol.SessionEventTypeInteractionRequest,
+			Interaction: &protocol.SessionInteractionRequest{
+				RequestId:   "ask-multi-empty",
+				Question:    "Pick checks",
+				MultiSelect: true,
+				Options: []protocol.SessionInteractionOption{
+					{Id: "o1", Label: "Unit tests", Warning: new("May take 30s")},
+					{Id: "o2", Label: "Lint"},
+				},
+			},
+		},
+		{
+			Seq: 2, Type: protocol.SessionEventTypePermissionRequest,
+			Permission: &protocol.SessionPermissionRequest{
+				RequestId: "perm-long",
+				Tool:      "Bash",
+				Summary:   "Long command",
+				Input:     new(strings.Repeat("echo hello_world && ", 30)),
+			},
+		},
+	}, nil, nil)
+	tester.Frame()
+
+	// Empty multi-select submit must not send RPC.
+	_ = tester.Click("chat-interaction-submit-ask-multi-empty")
+	tester.Frame()
+	tr.mu.Lock()
+	askCallsBefore := tr.ops[protocol.EndpointSessionRespondInteraction.Op()]
+	tr.mu.Unlock()
+	if askCallsBefore != 0 {
+		t.Fatalf("expected empty multi-select submit to be blocked, got %d calls", askCallsBefore)
+	}
+
+	// Page to the second prompt (long permission card) and expand its full command.
+	if err := tester.Click("chat-prompt-next"); err != nil {
+		t.Fatalf("click prompt next: %v", err)
+	}
+	tester.Frame()
+	if err := tester.Click("chat-perm-expand-perm-long"); err != nil {
+		t.Fatalf("expand long permission command: %v", err)
+	}
+	tester.Frame()
+	if err := tester.Click("chat-prompt-prev"); err != nil {
+		t.Fatalf("click prompt prev: %v", err)
+	}
+	tester.Frame()
+
+	// Verify 5-mode permission menu includes readOnly and acceptEdits.
+	if err := tester.Click("chat-permission-mode"); err != nil {
+		t.Fatalf("open permission mode menu: %v", err)
+	}
+	tester.Frame()
+	if err := tester.Click("chat-permission-mode-readOnly"); err != nil {
+		t.Fatalf("select readOnly permission mode: %v", err)
+	}
+	tester.Frame()
+	if got := views.SnapshotProjectsChatUI(wb).PermissionMode; got != protocol.SessionPermissionModeReadOnly {
+		t.Fatalf("expected readOnly mode, got %q", got)
+	}
+}
+
+func TestChatUIAssistantRetryLongFoldAndErrorRetry(t *testing.T) {
+	sh, wb, tester, tr := newProjectsVideoWorkbench(t, false)
+	sh.Navigate("/projects")
+	tester.Frame()
+
+	longPrompt := strings.Repeat("Line of context for retry\n", 12) + "Final question?"
+	views.InjectProjectsChatStateForTest(wb, sh, "sess-retry", []protocol.SessionEvent{
+		{Seq: 1, Type: protocol.SessionEventTypeUserMessage, Text: longPrompt},
+		{Seq: 2, Type: protocol.SessionEventTypeAssistantMessage, Text: "Assistant response text that must NOT be re-sent"},
+		{Seq: 3, Type: protocol.SessionEventTypeRunError, Text: "429 rate limit retry after 5s"},
+	}, nil, nil)
+	tester.Frame()
+
+	// 1. Long user bubble should have fold toggle.
+	if err := tester.Click("chat-user-fold-1"); err != nil {
+		t.Fatalf("expand folded long user message: %v", err)
+	}
+	tester.Frame()
+
+	// 2. User edit opens editing banner and cancel dismisses it.
+	if err := tester.Click("chat-edit-1"); err != nil {
+		t.Fatalf("click user edit: %v", err)
+	}
+	tester.Frame()
+	if err := tester.Click("chat-editing-cancel"); err != nil {
+		t.Fatalf("dismiss editing banner: %v", err)
+	}
+	tester.Frame()
+
+	// 3. Error banner retry button sends the preceding user prompt.
+	if err := tester.Click("chat-error-retry-3"); err != nil {
+		t.Fatalf("click error banner retry: %v", err)
+	}
+	tester.Frame()
+
+	// Re-inject settled events after transport reloaded its mock list, then verify assistant retry.
+	views.InjectProjectsChatStateForTest(wb, sh, "sess-retry-2", []protocol.SessionEvent{
+		{Seq: 1, Type: protocol.SessionEventTypeUserMessage, Text: longPrompt},
+		{Seq: 2, Type: protocol.SessionEventTypeAssistantMessage, Text: "Assistant response text that must NOT be re-sent"},
+	}, nil, nil)
+	tester.Frame()
+
+	// 4. Assistant retry must re-send user prompt (Seq 1), NOT assistant reply (Seq 2).
+	if err := tester.Click("chat-retry-2"); err != nil {
+		t.Fatalf("click assistant retry: %v", err)
+	}
+	tester.Frame()
+	tr.mu.Lock()
+	rawSend := tr.lastPayloads[protocol.EndpointSessionSend.Op()]
+	tr.mu.Unlock()
+	var sendPayload protocol.SessionSendInput
+	if err := json.Unmarshal(rawSend, &sendPayload); err != nil {
+		t.Fatalf("unmarshal session.send payload: %v", err)
+	}
+	if !strings.Contains(sendPayload.Text, "Final question?") || strings.Contains(sendPayload.Text, "Assistant response text") {
+		t.Fatalf("assistant retry sent wrong prompt: %q", sendPayload.Text)
+	}
+}
+
+func TestChatTurnProcessVerboseAndTurnNavigator(t *testing.T) {
+	// 1. Interleaved Tool -> Thinking -> Tool folds into one TurnProcess group.
+	entries := views.BuildChatFeedEntries([]protocol.SessionEvent{
+		{Seq: 1, Time: 1000, Type: protocol.SessionEventTypeUserMessage, Text: "First turn"},
+		{Seq: 2, Time: 2000, Type: protocol.SessionEventTypeToolCall, Tool: new("Read"), Input: new(`{"file_path":"a.go"}`), Ok: new(true)},
+		{Seq: 3, Time: 3000, Type: protocol.SessionEventTypeAssistantThinking, Text: "Analyzing a.go before editing"},
+		{Seq: 4, Time: 5000, Type: protocol.SessionEventTypeToolCall, Tool: new("Edit"), Input: new(`{"file_path":"a.go","old_string":"x","new_string":"y"}`), Ok: new(true)},
+		{Seq: 5, Time: 6000, Type: protocol.SessionEventTypeAssistantMessage, Text: "Done turn 1"},
+		{Seq: 6, Time: 7000, Type: protocol.SessionEventTypeUserMessage, Text: "Second turn"},
+		{Seq: 7, Time: 8000, Type: protocol.SessionEventTypeAssistantMessage, Text: "Done turn 2"},
+	})
+	var grouped *views.ChatActivityGroup
+	for _, e := range entries {
+		if e.Group != nil {
+			grouped = e.Group
+			break
+		}
+	}
+	if grouped == nil || grouped.ThinkingCount != 1 || grouped.ReadCount != 1 || grouped.EditCount != 1 {
+		t.Fatalf("expected interleaved TurnProcess group with 1 thinking, 1 read, 1 edit; got %+v", grouped)
+	}
+	turns := views.ExtractChatTurns(entries)
+	if len(turns) != 2 {
+		t.Fatalf("expected 2 turn anchors, got %d", len(turns))
+	}
+
+	// 2. SummarizeActiveWork describes active in-flight tool with elapsed seconds.
+	activeLabel := views.SummarizeActiveWork([]protocol.SessionEvent{
+		{Seq: 1, Time: 10_000, Type: protocol.SessionEventTypeToolCall, Tool: new("Bash"), Input: new(`{"command":"go test ./..."}`)},
+	}, true, 14_500)
+	if !strings.Contains(activeLabel, "go test") || !strings.Contains(activeLabel, "4 秒") {
+		t.Fatalf("unexpected SummarizeActiveWork label: %q", activeLabel)
+	}
+
+	// 3. UI check: TurnNavigator + Verbose toggle work cleanly.
+	sh, wb, tester, _ := newProjectsVideoWorkbench(t, false)
+	sh.Navigate("/projects")
+	tester.Frame()
+	views.InjectProjectsChatStateForTest(wb, sh, "sess-nav", []protocol.SessionEvent{
+		{Seq: 1, Time: 1000, Type: protocol.SessionEventTypeUserMessage, Text: "Turn one question"},
+		{Seq: 2, Time: 2000, Type: protocol.SessionEventTypeAssistantMessage, Text: "Answer one"},
+		{Seq: 3, Time: 3000, Type: protocol.SessionEventTypeUserMessage, Text: "Turn two question"},
+		{Seq: 4, Time: 4000, Type: protocol.SessionEventTypeAssistantMessage, Text: "Answer two"},
+	}, nil, nil)
+	tester.Frame()
+	if err := tester.Click("chat-turn-nav-1"); err != nil {
+		t.Fatalf("click TurnNavigator turn 1: %v", err)
+	}
+	if err := tester.Click("chat-verbose-toggle"); err != nil {
+		t.Fatalf("toggle verbose process view: %v", err)
+	}
+	tester.Frame()
 }
 
 func TestChatAntigravityRuntimePrioritizationAndRealModels(t *testing.T) {

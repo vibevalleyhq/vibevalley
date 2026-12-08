@@ -230,12 +230,24 @@ func renderSwarmOverviewTab(
 											if m.DiffRemoved != nil {
 												rem = *m.DiffRemoved
 											}
-											myui.Textf("+%d -%d", add, rem).Style(
-												style.Font(components.DefaultTypography.Mono),
-												style.FontSize(10),
-												style.TextColor(p.OkInk),
-												style.NoWrap(true),
-											)
+											myui.Row().Style(style.Align(style.Center), style.Gap(4), style.NoShrink(true)).Children(func() {
+												if add > 0 {
+													myui.Textf("+%d", add).Style(
+														style.Font(components.DefaultTypography.Mono),
+														style.FontSize(10),
+														style.TextColor(p.OkInk),
+														style.NoWrap(true),
+													)
+												}
+												if rem > 0 {
+													myui.Textf("−%d", rem).Style(
+														style.Font(components.DefaultTypography.Mono),
+														style.FontSize(10),
+														style.TextColor(p.Berry),
+														style.NoWrap(true),
+													)
+												}
+											})
 										}
 									})
 							}
@@ -390,54 +402,130 @@ func renderSwarmBoardTab(
 	agentFilter string,
 	reversed bool,
 ) {
-	myui.Dynamic(func() {
-		query := strings.ToLower(strings.TrimSpace(st.SwarmBoardQuery.Get()))
-
-		var filtered []protocol.SessionSwarmMessage
-		for _, msg := range swarm.Messages {
-			if agentFilter != "all" && msg.Agent != agentFilter {
-				continue
-			}
-			if query != "" && !strings.Contains(strings.ToLower(msg.Text+" "+msg.Agent+fmt.Sprintf(" #%d", msg.Seq)), query) {
-				continue
-			}
-			filtered = append(filtered, msg)
+	zh := s != nil && s.Locale == protocol.LocaleZh
+	// Collect distinct message authors for filter chips.
+	var agents []string
+	seenAgents := make(map[string]bool)
+	for _, msg := range swarm.Messages {
+		if msg.Agent != "" && !seenAgents[msg.Agent] {
+			seenAgents[msg.Agent] = true
+			agents = append(agents, msg.Agent)
 		}
-		if reversed {
-			slices.Reverse(filtered)
-		}
+	}
 
-		myui.Column().Style(style.Grow(1), style.MinHeight(0), style.Width(style.Percent(100))).Children(func() {
+	// Keep search TextField OUTSIDE the reactive list Dynamic so typing never drops focus.
+	myui.Column().Style(style.Grow(1), style.MinHeight(0), style.Width(style.Percent(100))).Children(func() {
+		myui.Row().
+			Style(
+				style.NoShrink(true),
+				style.Padding(6, 10, 6, 10),
+				style.Gap(6),
+				style.Align(style.Center),
+				style.BorderWidth(0, 0, 1, 0),
+				style.BorderColor(p.Line),
+			).
+			Children(func() {
+				components.TextField(st.SwarmBoardQuery, locales.ChatFilterBoardMessages(), p).
+					Label("swarm-board-search").
+					Style(style.Grow(1), style.Height(24))
+				orderLabel := locales.ChatOldest()
+				if reversed {
+					orderLabel = locales.ChatNewest()
+				}
+				components.ActionButton(orderLabel, components.ButtonGhost, p).
+					Label("swarm-board-reverse").
+					Style(style.Height(24), style.PaddingX(8)).
+					OnClick(func() {
+						st.mu.Lock()
+						st.SwarmBoardReversed = !st.SwarmBoardReversed
+						st.mu.Unlock()
+						st.bump(s)
+					})
+			})
+
+		if len(agents) > 1 {
 			myui.Row().
 				Style(
 					style.NoShrink(true),
-					style.Padding(6, 10, 6, 10),
-					style.Gap(6),
+					style.Wrap(true),
+					style.Padding(4, 10, 4, 10),
+					style.Gap(4),
 					style.Align(style.Center),
 					style.BorderWidth(0, 0, 1, 0),
 					style.BorderColor(p.Line),
 				).
 				Children(func() {
-					components.TextField(st.SwarmBoardQuery, locales.ChatFilterBoardMessages(), p).
-						Label("swarm-board-search").
-						Style(style.Grow(1), style.Height(24))
-					orderLabel := locales.ChatOldest()
-					if reversed {
-						orderLabel = locales.ChatNewest()
+					allOpts := append([]string{"all"}, agents...)
+					for _, ag := range allOpts {
+						cur := ag
+						active := agentFilter == cur
+						lbl := cur
+						if cur == "all" {
+							lbl = "All"
+							if zh {
+								lbl = "全部"
+							}
+						}
+						bg, fg := p.Side, p.Muted
+						if active {
+							bg, fg = p.Selected, p.Ink
+						}
+						myui.ButtonBase().
+							Label("swarm-board-filter-"+cur).
+							Style(
+								style.Height(20),
+								style.PaddingX(7),
+								style.Align(style.Center),
+								style.Radius(5),
+								style.Background(bg),
+								style.Cursor(style.CursorPointer),
+								style.Hover(style.Background(p.Hover)),
+							).
+							OnClick(func() {
+								st.mu.Lock()
+								st.SwarmAgentFilter = cur
+								st.mu.Unlock()
+								st.bump(s)
+							}).
+							Children(func() {
+								myui.Text(lbl).Style(style.Font(components.DefaultTypography.Mono), style.FontSize(10.5), style.TextColor(fg), style.NoWrap(true))
+							})
 					}
-					components.ActionButton(orderLabel, components.ButtonGhost, p).
-						Label("swarm-board-reverse").
-						Style(style.Height(24), style.PaddingX(8)).
-						OnClick(func() {
-							st.mu.Lock()
-							st.SwarmBoardReversed = !st.SwarmBoardReversed
-							st.mu.Unlock()
-							st.bump(s)
-						})
 				})
+		}
 
-			components.ScrollContainer(p, func() {
+		components.ScrollContainer(p, func() {
+			myui.Dynamic(func() {
+				query := strings.ToLower(strings.TrimSpace(st.SwarmBoardQuery.Get()))
+
+				var filtered []protocol.SessionSwarmMessage
+				for _, msg := range swarm.Messages {
+					if agentFilter != "all" && msg.Agent != agentFilter {
+						continue
+					}
+					if query != "" && !strings.Contains(strings.ToLower(msg.Text+" "+msg.Agent+fmt.Sprintf(" #%d", msg.Seq)), query) {
+						continue
+					}
+					filtered = append(filtered, msg)
+				}
+				if reversed {
+					slices.Reverse(filtered)
+				}
+
 				myui.Column().Style(style.Padding(8, 12, 8, 12), style.Gap(6), style.Width(style.Percent(100))).Children(func() {
+					if len(filtered) == 0 {
+						emptyMsg := "No matching board messages"
+						if zh {
+							emptyMsg = "没有匹配的协作板消息"
+						}
+						myui.Text(emptyMsg).Style(
+							style.Padding(12, 4, 12, 4),
+							style.Font(components.DefaultTypography.Sans),
+							style.FontSize(12),
+							style.TextColor(p.Faint),
+						)
+						return
+					}
 					for _, msg := range filtered {
 						m := msg
 						tokens := ParseBoardTokens(m.Text)
@@ -481,8 +569,8 @@ func renderSwarmBoardTab(
 							})
 					}
 				})
-			}).Style(style.Grow(1), style.MinHeight(0))
-		})
+			})
+		}).Style(style.Grow(1), style.MinHeight(0))
 	})
 }
 
@@ -575,21 +663,28 @@ func (st *projectsViewState) toggleChatExpandedKey(s *shell.Shell, key string) {
 	st.bump(s)
 }
 
-func (st *projectsViewState) toggleInteractionOption(s *shell.Shell, requestID, optID string, multi bool) {
+func (st *projectsViewState) toggleInteractionOption(s *shell.Shell, requestID, optID string, multi, allowCustom bool) {
 	st.mu.Lock()
 	if st.InteractionChoices == nil {
 		st.InteractionChoices = make(map[string]map[string]bool)
 	}
 	cur := st.InteractionChoices[requestID]
-	if cur == nil || !multi {
-		cur = make(map[string]bool)
-	}
 	if multi {
+		if cur == nil {
+			cur = make(map[string]bool)
+		}
 		cur[optID] = !cur[optID]
 	} else {
-		cur[optID] = true
+		wasSelected := cur != nil && cur[optID]
+		cur = make(map[string]bool)
+		if !wasSelected || !allowCustom {
+			cur[optID] = true
+		}
 	}
 	st.InteractionChoices[requestID] = cur
+	if sig, ok := st.PromptInputs["interaction:"+requestID]; ok && strings.TrimSpace(sig.Peek()) != "" {
+		sig.Set("")
+	}
 	st.mu.Unlock()
 	st.bump(s)
 }
@@ -599,17 +694,20 @@ func (st *projectsViewState) submitInteractionResponse(
 	sessionID string,
 	req protocol.SessionInteractionRequest,
 	picked map[string]bool,
-) {
-	custom := strings.TrimSpace(st.InteractionReplyInput.Get())
+) bool {
+	replySig := st.promptInputSignal("interaction", req.RequestId)
+	custom := strings.TrimSpace(replySig.Get())
 	if custom != "" {
-		st.respondInteractionRPC(s, sessionID, req.RequestId, custom, false)
-		return
+		return st.respondInteractionRPC(s, sessionID, req.RequestId, custom, false)
 	}
 	var chosenIDs []string
 	for _, opt := range req.Options {
 		if picked[opt.Id] {
 			chosenIDs = append(chosenIDs, opt.Id)
 		}
+	}
+	if len(chosenIDs) == 0 {
+		return false
 	}
 	if s != nil && s.Bridge != nil && sessionID != "" && req.RequestId != "" {
 		ctx, cancel := rpcTimeoutCtx()
@@ -621,17 +719,28 @@ func (st *projectsViewState) submitInteractionResponse(
 		}
 		if req.MultiSelect {
 			payload.OptionIds = &chosenIDs
-		} else if len(chosenIDs) > 0 {
+		} else {
 			payload.OptionId = new(chosenIDs[0])
 		}
-		_, _ = s.Bridge.Call(ctx, protocol.EndpointSessionRespondInteraction.Op(), payload)
+		if _, err := s.Bridge.Call(ctx, protocol.EndpointSessionRespondInteraction.Op(), payload); err != nil {
+			st.mu.Lock()
+			if st.PromptErrors == nil {
+				st.PromptErrors = make(map[string]string)
+			}
+			st.PromptErrors[req.RequestId] = err.Error()
+			st.mu.Unlock()
+			st.bump(s)
+			return false
+		}
 	}
 	st.mu.Lock()
 	st.ResolvedRequests[req.RequestId] = true
+	st.clearPromptStateLocked(req.RequestId)
 	st.mu.Unlock()
 	st.InteractionReplyInput.Set("")
 	st.loadSessionEventsRPC(s, sessionID)
 	st.bump(s)
+	return true
 }
 
 func (st *projectsViewState) removePendingAttachment(s *shell.Shell, idx int) {
@@ -656,8 +765,14 @@ func (st *projectsViewState) executeSlashItem(s *shell.Shell, repo *projectRepoE
 		st.mu.Lock()
 		st.PendingAttachments = nil
 		st.PendingAttachNames = nil
+		st.EditingSeq = 0
+		st.EditingPreview = ""
+		st.QueuedPrompts = nil
 		st.SessionStatusNotice = locales.ChatClearedDraft()
 		st.mu.Unlock()
+		if repo != nil {
+			st.openWorkspaceSessionRPC(s, repo, "")
+		}
 		st.bump(s)
 	case SlashActionStop:
 		st.ChatDraft.Set("")
@@ -708,6 +823,19 @@ func (st *projectsViewState) submitChatComposer(s *shell.Shell, repo *projectRep
 			return
 		}
 	}
+	st.mu.Lock()
+	st.HistoryIdx = 0
+	st.HistorySavedDraft = ""
+	working := st.SessionWorking[sessionID]
+	hasAttach := len(st.PendingAttachments) > 0
+	if working && draft != "" && !hasAttach {
+		st.QueuedPrompts = append(st.QueuedPrompts, draft)
+		st.mu.Unlock()
+		st.ChatDraft.Set("")
+		st.bump(s)
+		return
+	}
+	st.mu.Unlock()
 	st.jumpChatFeedToLatest()
 	st.sendSessionPromptRPC(s, repo, draft)
 }
@@ -804,8 +932,17 @@ func (st *projectsViewState) forwardAssistantMessageRPC(s *shell.Shell, text str
 }
 
 func (st *projectsViewState) cycleChatModelRPC(s *shell.Shell, sessionID string) {
-	models := []string{"claude-sonnet-4-6", "claude-opus-4-6", "gpt-5.4", "gemini-3-pro"}
 	st.mu.Lock()
+	modelOpts, _ := runtimeModelsFor(st.Runtimes, st.ActiveRuntime)
+	models := make([]string, 0, len(modelOpts))
+	for _, m := range modelOpts {
+		if m.ID != "" {
+			models = append(models, m.ID)
+		}
+	}
+	if len(models) == 0 {
+		models = []string{"claude-sonnet-4-6", "claude-opus-4-6", "gpt-5.4", "gemini-3-pro"}
+	}
 	next := models[0]
 	for i, m := range models {
 		if m == st.ActiveModel {
@@ -829,8 +966,11 @@ func (st *projectsViewState) cycleChatModelRPC(s *shell.Shell, sessionID string)
 }
 
 func (st *projectsViewState) cycleChatEffortRPC(s *shell.Shell, sessionID string) {
-	levels := []string{"low", "medium", "high"}
 	st.mu.Lock()
+	_, levels := runtimeModelsFor(st.Runtimes, st.ActiveRuntime)
+	if len(levels) == 0 {
+		levels = []string{"low", "medium", "high"}
+	}
 	next := levels[0]
 	for i, lv := range levels {
 		if lv == st.ActiveEffort {
@@ -839,6 +979,7 @@ func (st *projectsViewState) cycleChatEffortRPC(s *shell.Shell, sessionID string
 		}
 	}
 	st.ActiveEffort = next
+	st.SessionStatusNotice = fmt.Sprintf("%s: %s", locales.ChatThoughtLevel(), next)
 	st.mu.Unlock()
 
 	if s != nil && s.Bridge != nil && sessionID != "" {

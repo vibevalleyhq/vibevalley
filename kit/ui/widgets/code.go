@@ -2,12 +2,48 @@ package widgets
 
 import (
 	"fmt"
+	"hash/fnv"
 	"strings"
+	"sync"
 
 	"github.com/egoist/mygo/style"
 	myui "github.com/egoist/mygo/ui"
 	"vibevalley.dev/vibevalley/kit/ui/components"
 )
+
+type codeBlockUIState struct {
+	folded  *myui.Signal[bool]
+	wrapped *myui.Signal[bool]
+}
+
+var (
+	codeBlockStateMu    sync.Mutex
+	codeBlockStateCache = make(map[uint64]codeBlockUIState)
+)
+
+func persistentCodeBlockState(opts CodeBlockOptions, defaultFold bool) (folded, wrapped *myui.Signal[bool]) {
+	h := fnv.New64a()
+	_, _ = h.Write([]byte(opts.Language))
+	_, _ = h.Write([]byte{0})
+	_, _ = h.Write([]byte(opts.Code))
+	_, _ = fmt.Fprintf(h, "|%d|%d", opts.StartLine, opts.FoldLines)
+	key := h.Sum64()
+
+	codeBlockStateMu.Lock()
+	defer codeBlockStateMu.Unlock()
+	if st, ok := codeBlockStateCache[key]; ok {
+		return st.folded, st.wrapped
+	}
+	if len(codeBlockStateCache) > 256 {
+		clear(codeBlockStateCache)
+	}
+	st := codeBlockUIState{
+		folded:  myui.NewSignal(defaultFold),
+		wrapped: myui.NewSignal(opts.Wrap),
+	}
+	codeBlockStateCache[key] = st
+	return st.folded, st.wrapped
+}
 
 // CodeToken is one syntax-highlighted run inside a code line.
 type CodeToken struct {
@@ -63,12 +99,21 @@ func CodeBlock(p components.Palette, opts CodeBlockOptions) myui.Element {
 			lines = opts.Highlight(opts.Language, opts.Code, p.Dark)
 		} else if opts.Language != "" {
 			lines = ShikiHighlight(opts.Language, opts.Code, p.Dark)
-		} else {
+		}
+		if len(lines) == 0 && opts.Code != "" {
 			lines = PlainCodeLines(opts.Code, p.CodeInk)
 		}
 	}
 	startLine := max(1, opts.StartLine)
 	totalLines := len(lines)
+	maxLineNum := startLine + max(0, totalLines-1)
+	gutterW := float32(32)
+	switch {
+	case maxLineNum >= 10000:
+		gutterW = 46
+	case maxLineNum >= 1000:
+		gutterW = 40
+	}
 	langLabel := strings.TrimSpace(opts.Language)
 	headerText := fmt.Sprintf("%d lines", totalLines)
 	if totalLines == 1 {
@@ -79,8 +124,7 @@ func CodeBlock(p components.Palette, opts CodeBlockOptions) myui.Element {
 	}
 
 	canFold := opts.FoldLines > 0 && totalLines > opts.FoldLines
-	folded := myui.NewSignal(canFold)
-	wrapped := myui.NewSignal(opts.Wrap)
+	folded, wrapped := persistentCodeBlockState(opts, canFold)
 	copied := myui.NewSignal(false)
 
 	return myui.Column().Style(
@@ -104,6 +148,7 @@ func CodeBlock(p components.Palette, opts CodeBlockOptions) myui.Element {
 			myui.Text(headerText).Style(
 				style.Grow(1),
 				style.MinWidth(0),
+				style.Overflow(style.Clip),
 				style.Font(components.DefaultTypography.Mono),
 				style.FontSize(11),
 				style.FontWeight(400),
@@ -190,7 +235,7 @@ func CodeBlock(p components.Palette, opts CodeBlockOptions) myui.Element {
 						myui.Row().Style(style.Gap(10), style.Align(style.Start), style.Width(style.Percent(100))).Children(func() {
 							if opts.ShowLineNumbers {
 								myui.Text(itoa(uint64(lineNum))).Style(
-									style.Width(32),
+									style.Width(gutterW),
 									style.NoShrink(true),
 									style.TextAlign(style.End),
 									style.Font(components.DefaultTypography.Mono),
@@ -328,16 +373,45 @@ const (
 
 // DiffViewOptions configures the DiffView widget.
 type DiffViewOptions struct {
-	Title string
-	Mode  DiffMode
-	Lines []DiffLine
+	Title        string
+	Mode         DiffMode
+	Lines        []DiffLine
+	ContextLines int // >0 collapses long unchanged runs to ±ContextLines around edits
+	OnCopy       func(text string)
 }
 
-// ComputeLineDiff computes a clean deterministic line diff (LCS-based) between oldText and newText.
+// ComputeLineDiff computes a clean deterministic line diff (LCS-based) between oldText and newText,
+// guarding against O(m*n) memory blowups on very large files.
 func ComputeLineDiff(oldText, newText string) []DiffLine {
 	a := splitLinesKeepNonEmpty(oldText)
 	b := splitLinesKeepNonEmpty(newText)
 	m, n := len(a), len(b)
+
+	// Guard against O(m*n) memory spikes on huge files.
+	if m*n > 250_000 {
+		out := make([]DiffLine, 0, m+n)
+		common := 0
+		for common < m && common < n && a[common] == b[common] {
+			out = append(out, DiffLine{Kind: DiffContext, OldLine: common + 1, NewLine: common + 1, Text: a[common]})
+			common++
+		}
+		tail := 0
+		for tail < m-common && tail < n-common && a[m-1-tail] == b[n-1-tail] {
+			tail++
+		}
+		for i := common; i < m-tail; i++ {
+			out = append(out, DiffLine{Kind: DiffRemoved, OldLine: i + 1, Text: a[i]})
+		}
+		for j := common; j < n-tail; j++ {
+			out = append(out, DiffLine{Kind: DiffAdded, NewLine: j + 1, Text: b[j]})
+		}
+		for k := 0; k < tail; k++ {
+			oi := m - tail + k
+			ni := n - tail + k
+			out = append(out, DiffLine{Kind: DiffContext, OldLine: oi + 1, NewLine: ni + 1, Text: a[oi]})
+		}
+		return out
+	}
 
 	dp := make([][]int, m+1)
 	for i := range dp {
@@ -381,6 +455,42 @@ func ComputeLineDiff(oldText, newText string) []DiffLine {
 	return out
 }
 
+// CollapseDiffContext folds unchanged context stretches longer than 2*radius+2 lines
+// into compact hunk-separator lines so large file diffs stay scannable.
+func CollapseDiffContext(lines []DiffLine, radius int) []DiffLine {
+	if radius <= 0 || len(lines) <= radius*2+4 {
+		return lines
+	}
+	keep := make([]bool, len(lines))
+	for i, l := range lines {
+		if l.Kind != DiffContext {
+			lo := max(0, i-radius)
+			hi := min(len(lines)-1, i+radius)
+			for k := lo; k <= hi; k++ {
+				keep[k] = true
+			}
+		}
+	}
+	out := make([]DiffLine, 0, len(lines))
+	hidden := 0
+	flushHidden := func() {
+		if hidden > 0 {
+			out = append(out, DiffLine{Kind: DiffHunkHeader, Text: fmt.Sprintf("··· %d unchanged lines ···", hidden)})
+			hidden = 0
+		}
+	}
+	for i, l := range lines {
+		if keep[i] {
+			flushHidden()
+			out = append(out, l)
+		} else {
+			hidden++
+		}
+	}
+	flushHidden()
+	return out
+}
+
 func splitLinesKeepNonEmpty(s string) []string {
 	if s == "" {
 		return nil
@@ -388,8 +498,30 @@ func splitLinesKeepNonEmpty(s string) []string {
 	return strings.Split(s, "\n")
 }
 
-// DiffView renders a GPU-accelerated unified or split code diff widget.
+// DiffView renders a GPU-accelerated unified or split side-by-side code diff widget.
 func DiffView(p components.Palette, opts DiffViewOptions) myui.Element {
+	lines := opts.Lines
+	if opts.ContextLines > 0 {
+		lines = CollapseDiffContext(lines, opts.ContextLines)
+	}
+	added, removed, maxNum := 0, 0, 0
+	for _, l := range opts.Lines {
+		if l.Kind == DiffAdded {
+			added++
+		} else if l.Kind == DiffRemoved {
+			removed++
+		}
+		if l.OldLine > maxNum {
+			maxNum = l.OldLine
+		}
+		if l.NewLine > maxNum {
+			maxNum = l.NewLine
+		}
+	}
+	gutterW := float32(28)
+	if maxNum >= 1000 {
+		gutterW = 38
+	}
 	return myui.Column().Style(
 		style.Width(style.Percent(100)),
 		style.Background(p.Page),
@@ -398,8 +530,9 @@ func DiffView(p components.Palette, opts DiffViewOptions) myui.Element {
 		style.Radius(components.DefaultRadii.MD),
 		style.Overflow(style.Clip),
 	).Children(func() {
-		if opts.Title != "" {
+		if opts.Title != "" || added > 0 || removed > 0 {
 			myui.Row().Style(
+				style.Width(style.Percent(100)),
 				style.Height(28),
 				style.PaddingX(10),
 				style.Gap(6),
@@ -408,16 +541,77 @@ func DiffView(p components.Palette, opts DiffViewOptions) myui.Element {
 			).Children(func() {
 				components.Icon("diff", 14, p.Muted)
 				myui.Text(opts.Title).Style(
+					style.Grow(1),
+					style.MinWidth(0),
+					style.Overflow(style.Clip),
 					style.Font(components.DefaultTypography.Mono),
 					style.FontSize(components.DefaultTypography.SizeXS.Size),
 					style.TextColor(p.Ink),
 					style.NoWrap(true),
 				)
+				if added > 0 {
+					myui.Textf("+%d", added).Style(
+						style.Font(components.DefaultTypography.Mono),
+						style.FontSize(11),
+						style.TextColor(p.OkInk),
+						style.NoWrap(true),
+					)
+				}
+				if removed > 0 {
+					myui.Textf("−%d", removed).Style(
+						style.Font(components.DefaultTypography.Mono),
+						style.FontSize(11),
+						style.TextColor(p.Berry),
+						style.NoWrap(true),
+					)
+				}
+				if opts.OnCopy != nil {
+					components.CompactIconButton("copy", "Copy diff", components.CompactToneDefault, p).
+						OnClick(func() {
+							var b strings.Builder
+							for _, dl := range opts.Lines {
+								switch dl.Kind {
+								case DiffAdded:
+									b.WriteString("+ " + dl.Text + "\n")
+								case DiffRemoved:
+									b.WriteString("- " + dl.Text + "\n")
+								case DiffHunkHeader:
+									b.WriteString("@@ " + dl.Text + " @@\n")
+								default:
+									b.WriteString("  " + dl.Text + "\n")
+								}
+							}
+							opts.OnCopy(b.String())
+						})
+				}
 			})
 			components.Divider(p)
 		}
-		for _, line := range opts.Lines {
+
+		if opts.Mode == DiffSplit {
+			renderSplitDiffRows(p, lines, gutterW)
+			return
+		}
+
+		for _, line := range lines {
 			l := line
+			if l.Kind == DiffHunkHeader {
+				myui.Row().Style(
+					style.Width(style.Percent(100)),
+					style.Padding(3, 10, 3, 10),
+					style.Gap(6),
+					style.Align(style.Center),
+					style.Background(p.Side),
+				).Children(func() {
+					myui.Text(l.Text).Style(
+						style.Font(components.DefaultTypography.Mono),
+						style.FontSize(10.5),
+						style.TextColor(p.Water),
+						style.NoWrap(true),
+					)
+				})
+				continue
+			}
 			rowBg := style.Transparent
 			prefix := " "
 			prefixColor := p.Faint
@@ -430,16 +624,17 @@ func DiffView(p components.Palette, opts DiffViewOptions) myui.Element {
 				rowBg = p.RemovedBg
 				prefix = "-"
 				prefixColor = p.Berry
-			case DiffHunkHeader:
-				rowBg = p.Side
-				prefix = "@"
-				prefixColor = p.Water
+			}
+			txt := l.Text
+			if txt == "" {
+				txt = " "
 			}
 			myui.Row().Style(
+				style.Width(style.Percent(100)),
 				style.PaddingX(8),
 				style.PaddingY(2),
 				style.Gap(8),
-				style.Align(style.Center),
+				style.Align(style.Start),
 				style.Background(rowBg),
 			).Children(func() {
 				oldStr, newStr := "", ""
@@ -450,35 +645,151 @@ func DiffView(p components.Palette, opts DiffViewOptions) myui.Element {
 					newStr = itoa(uint64(l.NewLine))
 				}
 				myui.Text(oldStr).Style(
-					style.Width(28),
+					style.Width(gutterW),
+					style.NoShrink(true),
 					style.TextAlign(style.End),
 					style.Font(components.DefaultTypography.Mono),
 					style.FontSize(components.DefaultTypography.Size2XS.Size),
+					style.FixedLineHeight(17.5),
 					style.TextColor(p.Faint),
 					style.NoWrap(true),
 				)
 				myui.Text(newStr).Style(
-					style.Width(28),
+					style.Width(gutterW),
+					style.NoShrink(true),
 					style.TextAlign(style.End),
 					style.Font(components.DefaultTypography.Mono),
 					style.FontSize(components.DefaultTypography.Size2XS.Size),
+					style.FixedLineHeight(17.5),
 					style.TextColor(p.Faint),
 					style.NoWrap(true),
 				)
 				myui.Text(prefix).Style(
 					style.Width(12),
+					style.NoShrink(true),
 					style.Font(components.DefaultTypography.Mono),
 					style.FontSize(components.DefaultTypography.SizeXS.Size),
+					style.FixedLineHeight(17.5),
 					style.TextColor(prefixColor),
 					style.NoWrap(true),
 				)
-				myui.Text(l.Text).Style(
+				myui.Text(txt).Style(
 					style.Grow(1),
+					style.MinWidth(0),
 					style.Font(components.DefaultTypography.Mono),
 					style.FontSize(components.DefaultTypography.SizeXS.Size),
+					style.FixedLineHeight(17.5),
 					style.TextColor(p.Ink),
 				).PreserveSpaces().Selectable()
 			})
 		}
 	})
+}
+
+func renderSplitDiffRows(p components.Palette, lines []DiffLine, gutterW float32) {
+	type splitPair struct {
+		hunk  string
+		left  *DiffLine
+		right *DiffLine
+	}
+	var pairs []splitPair
+	for i := 0; i < len(lines); {
+		l := lines[i]
+		if l.Kind == DiffHunkHeader {
+			pairs = append(pairs, splitPair{hunk: l.Text})
+			i++
+			continue
+		}
+		if l.Kind == DiffContext {
+			cp := l
+			pairs = append(pairs, splitPair{left: &cp, right: &cp})
+			i++
+			continue
+		}
+		var rems, adds []DiffLine
+		for i < len(lines) && (lines[i].Kind == DiffRemoved || lines[i].Kind == DiffAdded) {
+			if lines[i].Kind == DiffRemoved {
+				rems = append(rems, lines[i])
+			} else {
+				adds = append(adds, lines[i])
+			}
+			i++
+		}
+		n := max(len(rems), len(adds))
+		for k := range n {
+			var lp, rp *DiffLine
+			if k < len(rems) {
+				cp := rems[k]
+				lp = &cp
+			}
+			if k < len(adds) {
+				cp := adds[k]
+				rp = &cp
+			}
+			pairs = append(pairs, splitPair{left: lp, right: rp})
+		}
+	}
+
+	renderHalf := func(dl *DiffLine, isRight bool) {
+		bg := style.Transparent
+		numStr, txt := "", " "
+		if dl != nil {
+			if dl.Kind == DiffRemoved {
+				bg = p.RemovedBg
+			} else if dl.Kind == DiffAdded {
+				bg = p.AddedBg
+			}
+			if isRight && dl.NewLine > 0 {
+				numStr = itoa(uint64(dl.NewLine))
+			} else if !isRight && dl.OldLine > 0 {
+				numStr = itoa(uint64(dl.OldLine))
+			}
+			if dl.Text != "" {
+				txt = dl.Text
+			}
+		} else {
+			bg = p.Side.Alpha(0.5)
+		}
+		myui.Row().Style(
+			style.Grow(1),
+			style.MinWidth(0),
+			style.Padding(2, 6, 2, 6),
+			style.Gap(6),
+			style.Align(style.Start),
+			style.Background(bg),
+		).Children(func() {
+			myui.Text(numStr).Style(
+				style.Width(gutterW),
+				style.NoShrink(true),
+				style.TextAlign(style.End),
+				style.Font(components.DefaultTypography.Mono),
+				style.FontSize(components.DefaultTypography.Size2XS.Size),
+				style.FixedLineHeight(17.5),
+				style.TextColor(p.Faint),
+				style.NoWrap(true),
+			)
+			myui.Text(txt).Style(
+				style.Grow(1),
+				style.MinWidth(0),
+				style.Font(components.DefaultTypography.Mono),
+				style.FontSize(components.DefaultTypography.SizeXS.Size),
+				style.FixedLineHeight(17.5),
+				style.TextColor(p.Ink),
+			).PreserveSpaces().Selectable()
+		})
+	}
+
+	for _, pair := range pairs {
+		if pair.hunk != "" {
+			myui.Row().Style(style.Width(style.Percent(100)), style.Padding(3, 10, 3, 10), style.Background(p.Side)).Children(func() {
+				myui.Text(pair.hunk).Style(style.Font(components.DefaultTypography.Mono), style.FontSize(10.5), style.TextColor(p.Water), style.NoWrap(true))
+			})
+			continue
+		}
+		myui.Row().Style(style.Width(style.Percent(100)), style.Align(style.Stretch)).Children(func() {
+			renderHalf(pair.left, false)
+			myui.Box().Style(style.Width(1), style.Background(p.Line), style.NoShrink(true))
+			renderHalf(pair.right, true)
+		})
+	}
 }
