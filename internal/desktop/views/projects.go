@@ -2409,7 +2409,25 @@ func renderProjectTerminalPane(
 						})
 				})
 			})
-			surfaces.TerminalSurface(p, st.TerminalState, ptyHandle).Style(style.Grow(1), style.MinHeight(0))
+			termState := st.TerminalState
+			if ptyHandle != nil {
+				if perTab := ptyHandle.SurfaceState(); perTab != nil {
+					termState = perTab
+				}
+			}
+			if termState != nil {
+				termState.ProjectRoot = cwd
+				termState.OnOpenFile = func(filePath string, _, _ int) {
+					rel := filePath
+					if repo != nil && repo.Path != "" {
+						if r, err := filepath.Rel(repo.Path, filePath); err == nil && !strings.HasPrefix(r, "..") {
+							rel = r
+						}
+					}
+					st.openFileInPrimarySource(s, repo, rel)
+				}
+			}
+			surfaces.TerminalSurface(p, termState, ptyHandle).Style(style.Grow(1), style.MinHeight(0))
 		})
 }
 

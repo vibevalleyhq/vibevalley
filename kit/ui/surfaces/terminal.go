@@ -48,15 +48,18 @@ const (
 
 // TerminalSnapshot is an immutable viewport frame rendered by TerminalSurface.
 type TerminalSnapshot struct {
-	Cols        int
-	Rows        int
-	Cells       []TerminalCell
-	CursorRow   int
-	CursorCol   int
-	CursorShow  bool
-	CursorStyle TerminalCursorStyle
-	Title       string
-	CWD         string
+	Cols           int
+	Rows           int
+	Cells          []TerminalCell
+	CursorRow      int
+	CursorCol      int
+	CursorShow     bool
+	CursorStyle    TerminalCursorStyle
+	Title          string
+	CWD            string
+	ScrollOffset   int
+	ScrollbackLen  int
+	MouseReporting bool
 }
 
 // TerminalRun is one batched horizontal glyph run sharing identical attributes and colors.
@@ -169,19 +172,25 @@ type TerminalBackend interface {
 
 // TerminalSurfaceState holds GPU rendering configuration, IME preedit state, and scratch arena.
 type TerminalSurfaceState struct {
-	FontFamily string
-	FontSize   float32
-	CellWidth  float32
-	CellHeight float32
-	Arena      *components.FrameArena
-	LastCols   int
-	LastRows   int
-	HoverLink  string
+	FontFamily  string
+	FontSize    float32
+	CellWidth   float32
+	CellHeight  float32
+	Arena       *components.FrameArena
+	LastCols    int
+	LastRows    int
+	HoverLink   string
+	ProjectRoot string
+	OnOpenFile  func(path string, line, col int)
 
-	preedit  string
-	selStart int
-	selEnd   int
-	onCommit func(text string)
+	cursorOrigin myui.Point
+	measuredSize float32
+	scrollAccum  float32
+	selecting    bool
+	preedit      string
+	selStart     int
+	selEnd       int
+	onCommit     func(text string)
 }
 
 // NewTerminalSurfaceState allocates a TerminalSurfaceState with default monospace metrics.
@@ -248,7 +257,13 @@ func (s *TerminalSurfaceState) UnmarkText() {
 }
 
 func (s *TerminalSurfaceState) BoundsForRange(r myui.TextInputRange) (myui.Rect, myui.TextInputRange, bool) {
-	return myui.Rect{X: float32(r.Start) * s.CellWidth, Y: 0, W: s.CellWidth, H: s.CellHeight}, r, true
+	span := max(1, r.End-r.Start)
+	return myui.Rect{
+		X: s.cursorOrigin.X + float32(r.Start)*s.CellWidth,
+		Y: s.cursorOrigin.Y,
+		W: float32(span) * s.CellWidth,
+		H: s.CellHeight,
+	}, r, true
 }
 
 func (s *TerminalSurfaceState) IndexForPoint(pt myui.Point) (int, bool) {
@@ -308,6 +323,10 @@ func TerminalSurface(p components.Palette, state *TerminalSurfaceState, backend 
 	}
 	if backend != nil {
 		state.onCommit = func(text string) {
+			if ib, ok := backend.(InteractiveTerminalBackend); ok {
+				ib.SelectionClear()
+				ib.ScrollToBottom()
+			}
 			_ = backend.WriteInput([]byte(text))
 		}
 	}
@@ -323,14 +342,13 @@ func TerminalSurface(p components.Palette, state *TerminalSurfaceState, backend 
 		).
 		TextInputClient(state).
 		OnKey(func(ev myui.KeyEvent) bool {
-			if backend == nil {
-				return false
-			}
-			if seq := EncodeTerminalKey(ev.Key, ev.Mods); len(seq) > 0 {
-				_ = backend.WriteInput(seq)
-				return true
-			}
-			return false
+			return handleTerminalKey(state, backend, ev)
+		}).
+		OnScroll(func(ev myui.ScrollEvent) bool {
+			return handleTerminalScroll(state, backend, ev)
+		}).
+		OnPointer(func(ev myui.PointerEvent) {
+			handleTerminalPointer(state, backend, ev)
 		}).
 		Draw(func(painter *myui.Painter, r myui.Rect) {
 			state.Arena.Reset()
@@ -338,9 +356,20 @@ func TerminalSurface(p components.Palette, state *TerminalSurfaceState, backend 
 			if backend == nil {
 				return
 			}
+			if state.measuredSize != state.FontSize && state.FontSize > 0 {
+				if layout := painter.ShapeText("M", style.Of(style.Font(state.FontFamily), style.FontSize(state.FontSize)), 200); layout != nil {
+					if w := layout.Width; w >= 4 && w <= 32 {
+						state.CellWidth = w
+					}
+					if h := layout.Height; h >= 10 && h <= 40 {
+						state.CellHeight = h + 2
+					}
+				}
+				state.measuredSize = state.FontSize
+			}
 			if state.CellWidth > 0 && state.CellHeight > 0 {
-				cols := max(1, int((r.W-16)/state.CellWidth))
-				rows := max(1, int((r.H-12)/state.CellHeight))
+				cols := max(1, int((r.W-termPadX*2)/state.CellWidth))
+				rows := max(1, int((r.H-termPadY*2)/state.CellHeight))
 				if cols != state.LastCols || rows != state.LastRows {
 					state.LastCols = cols
 					state.LastRows = rows
@@ -349,8 +378,8 @@ func TerminalSurface(p components.Palette, state *TerminalSurfaceState, backend 
 			}
 
 			snap := backend.Snapshot()
-			padX := r.X + 8
-			padY := r.Y + 6
+			padX := r.X + termPadX
+			padY := r.Y + termPadY
 			for row := 0; row < snap.Rows; row++ {
 				y := padY + float32(row)*state.CellHeight
 				if y > r.Y+r.H {
@@ -389,16 +418,19 @@ func TerminalSurface(p components.Palette, state *TerminalSurfaceState, backend 
 				}
 			}
 
-			if snap.CursorShow && snap.CursorRow >= 0 && snap.CursorRow < snap.Rows && snap.CursorCol >= 0 && snap.CursorCol < snap.Cols {
+			if snap.CursorRow >= 0 && snap.CursorRow < snap.Rows && snap.CursorCol >= 0 && snap.CursorCol < snap.Cols {
 				cx := padX + float32(snap.CursorCol)*state.CellWidth
 				cy := padY + float32(snap.CursorRow)*state.CellHeight
-				switch snap.CursorStyle {
-				case CursorBar:
-					painter.Fill(myui.Rect{X: cx, Y: cy, W: 2, H: state.CellHeight}, p.Terminal.Cursor, 0)
-				case CursorUnderline:
-					painter.Fill(myui.Rect{X: cx, Y: cy + state.CellHeight - 2, W: state.CellWidth, H: 2}, p.Terminal.Cursor, 0)
-				default:
-					painter.Fill(myui.Rect{X: cx, Y: cy, W: state.CellWidth, H: state.CellHeight}, p.Terminal.Cursor.Alpha(0.75), 1)
+				state.cursorOrigin = myui.Point{X: cx, Y: cy}
+				if snap.CursorShow {
+					switch snap.CursorStyle {
+					case CursorBar:
+						painter.Fill(myui.Rect{X: cx, Y: cy, W: 2, H: state.CellHeight}, p.Terminal.Cursor, 0)
+					case CursorUnderline:
+						painter.Fill(myui.Rect{X: cx, Y: cy + state.CellHeight - 2, W: state.CellWidth, H: 2}, p.Terminal.Cursor, 0)
+					default:
+						painter.Fill(myui.Rect{X: cx, Y: cy, W: state.CellWidth, H: state.CellHeight}, p.Terminal.Cursor.Alpha(0.75), 1)
+					}
 				}
 				if state.preedit != "" {
 					pw := float32(max(1, components.StringDisplayWidth(state.preedit))) * state.CellWidth
@@ -407,6 +439,16 @@ func TerminalSurface(p components.Palette, state *TerminalSurfaceState, backend 
 					l := painter.ShapeText(state.preedit, style.Of(style.Font(state.FontFamily), style.FontSize(state.FontSize)), pw+state.CellWidth)
 					painter.Text(l, cx+2, cy+1, p.Ink)
 				}
+			}
+
+			if snap.ScrollOffset > 0 {
+				badge := formatScrollbackBadge(snap.ScrollOffset)
+				bw := float32(len(badge)*7 + 14)
+				bx := r.X + r.W - bw - 10
+				by := r.Y + 8
+				painter.Fill(myui.Rect{X: bx, Y: by, W: bw, H: 20}, p.Elevated.Alpha(0.92), 6)
+				l := painter.ShapeText(badge, style.Of(style.Font(components.DefaultTypography.Mono), style.FontSize(11)), bw)
+				painter.Text(l, bx+7, by+3, p.Accent)
 			}
 		})
 }

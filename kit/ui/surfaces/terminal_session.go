@@ -24,7 +24,23 @@ func TermVTTheme(tp components.TerminalPalette) termvt.Theme {
 	}
 }
 
-// TermSessionAdapter adapts a live *term.Session to TerminalBackend for GPU rendering in TerminalSurface.
+// InteractiveTerminalBackend extends TerminalBackend with full VT key/mouse/paste encoding,
+// scrollback viewport navigation, cell/word/line text selection, and URL/file link hit-testing.
+type InteractiveTerminalBackend interface {
+	TerminalBackend
+	SendKey(key termvt.KeyInput)
+	Paste(text string)
+	SendMouse(mouse termvt.MouseInput)
+	ScrollLines(delta int)
+	ScrollToBottom()
+	SelectionStart(at termvt.Point, mode termvt.SelectionMode)
+	SelectionExtend(at termvt.Point)
+	SelectionClear()
+	SelectionText() (string, bool)
+	LinkAt(at termvt.Point, projectRoot string) *termvt.LinkMatch
+}
+
+// TermSessionAdapter adapts a live *term.Session to InteractiveTerminalBackend for GPU rendering in TerminalSurface.
 type TermSessionAdapter struct {
 	Session *term.Session
 }
@@ -62,6 +78,69 @@ func (a *TermSessionAdapter) Resize(cols, rows int) error {
 		Rows: uint16(min(rows, 0xffff)),
 	})
 	return nil
+}
+
+func (a *TermSessionAdapter) SendKey(key termvt.KeyInput) {
+	if a != nil && a.Session != nil {
+		a.Session.SendKey(key)
+	}
+}
+
+func (a *TermSessionAdapter) Paste(text string) {
+	if a != nil && a.Session != nil && text != "" {
+		a.Session.Paste(text)
+	}
+}
+
+func (a *TermSessionAdapter) SendMouse(mouse termvt.MouseInput) {
+	if a != nil && a.Session != nil {
+		a.Session.SendMouse(mouse)
+	}
+}
+
+func (a *TermSessionAdapter) ScrollLines(delta int) {
+	if a != nil && a.Session != nil && delta != 0 {
+		a.Session.ScrollLines(delta)
+	}
+}
+
+func (a *TermSessionAdapter) ScrollToBottom() {
+	if a != nil && a.Session != nil {
+		a.Session.ScrollToBottom()
+	}
+}
+
+func (a *TermSessionAdapter) SelectionStart(at termvt.Point, mode termvt.SelectionMode) {
+	if a != nil && a.Session != nil {
+		a.Session.SelectionStart(at, mode)
+	}
+}
+
+func (a *TermSessionAdapter) SelectionExtend(at termvt.Point) {
+	if a != nil && a.Session != nil {
+		a.Session.SelectionExtend(at)
+	}
+}
+
+func (a *TermSessionAdapter) SelectionClear() {
+	if a != nil && a.Session != nil {
+		a.Session.SelectionClear()
+	}
+}
+
+func (a *TermSessionAdapter) SelectionText() (string, bool) {
+	if a == nil || a.Session == nil {
+		return "", false
+	}
+	return a.Session.SelectionText()
+}
+
+func (a *TermSessionAdapter) LinkAt(at termvt.Point, projectRoot string) *termvt.LinkMatch {
+	if a == nil || a.Session == nil {
+		return nil
+	}
+	cwd, _ := a.Session.Cwd()
+	return termvt.LinkAt(a.Session.Snapshot(), at, termvt.NewLinkResolveContext(cwd, projectRoot))
 }
 
 // SnapshotFromTermVT converts an immutable *termvt.Snapshot into a TerminalSnapshot
@@ -120,6 +199,19 @@ func SnapshotFromTermVT(vt *termvt.Snapshot, cwd string) TerminalSnapshot {
 		}
 	}
 
+	if vt.Selection != nil {
+		sel := vt.Selection
+		for r := range rows {
+			base := r * cols
+			for c := range cols {
+				pt := termvt.Point{Row: uint16(r), Col: uint16(c)}
+				if sel.Start.LessEq(pt) && pt.LessEq(sel.End) {
+					cells[base+c].Selected = true
+				}
+			}
+		}
+	}
+
 	style := CursorBlock
 	switch vt.Cursor.Shape {
 	case termvt.CursorBar:
@@ -128,15 +220,18 @@ func SnapshotFromTermVT(vt *termvt.Snapshot, cwd string) TerminalSnapshot {
 		style = CursorUnderline
 	}
 	return TerminalSnapshot{
-		Cols:        cols,
-		Rows:        rows,
-		Cells:       cells,
-		CursorRow:   int(vt.Cursor.Row),
-		CursorCol:   int(vt.Cursor.Col),
-		CursorShow:  vt.Cursor.Visible,
-		CursorStyle: style,
-		Title:       vt.Title,
-		CWD:         cwd,
+		Cols:           cols,
+		Rows:           rows,
+		Cells:          cells,
+		CursorRow:      int(vt.Cursor.Row),
+		CursorCol:      int(vt.Cursor.Col),
+		CursorShow:     vt.Cursor.Visible,
+		CursorStyle:    style,
+		Title:          vt.Title,
+		CWD:            cwd,
+		ScrollOffset:   vt.ScrollOffset,
+		ScrollbackLen:  vt.ScrollbackLen,
+		MouseReporting: vt.MouseReporting,
 	}
 }
 

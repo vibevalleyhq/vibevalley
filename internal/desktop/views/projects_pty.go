@@ -15,14 +15,15 @@ import (
 // projectPTYHandle owns a real OS PTY terminal session backed by kit/term (kit/pty + kit/termvt)
 // and adapts it directly to surfaces.TerminalBackend for GPU rendering.
 type projectPTYHandle struct {
-	mu      sync.Mutex
-	session *term.Session
-	adapter *surfaces.TermSessionAdapter
-	cwd     string
-	title   string
-	errMsg  string
-	closed  bool
-	onWake  func()
+	mu           sync.Mutex
+	session      *term.Session
+	adapter      *surfaces.TermSessionAdapter
+	surfaceState *surfaces.TerminalSurfaceState
+	cwd          string
+	title        string
+	errMsg       string
+	closed       bool
+	onWake       func()
 }
 
 // SpawnProjectTerminal spawns a real interactive OS shell PTY in cwd via kit/term.Spawn.
@@ -30,10 +31,13 @@ type projectPTYHandle struct {
 func SpawnProjectTerminal(cwd string, pal components.TerminalPalette, onWake func()) (*projectPTYHandle, error) {
 	resolvedCWD := resolveTerminalCWD(cwd)
 	shellBin := resolveLoginShell()
+	surfState := surfaces.NewTerminalSurfaceState()
+	surfState.ProjectRoot = resolvedCWD
 	handle := &projectPTYHandle{
-		cwd:    resolvedCWD,
-		title:  shellDisplayTitle(shellBin),
-		onWake: onWake,
+		surfaceState: surfState,
+		cwd:          resolvedCWD,
+		title:        shellDisplayTitle(shellBin),
+		onWake:       onWake,
 	}
 
 	var args []string
@@ -177,6 +181,21 @@ func (h *projectPTYHandle) WriteInput(data []byte) error {
 	return adapter.WriteInput(data)
 }
 
+// SurfaceState returns this terminal tab's dedicated GPU surface state.
+func (h *projectPTYHandle) SurfaceState() *surfaces.TerminalSurfaceState {
+	if h == nil {
+		return nil
+	}
+	h.mu.Lock()
+	if h.surfaceState == nil {
+		h.surfaceState = surfaces.NewTerminalSurfaceState()
+		h.surfaceState.ProjectRoot = h.cwd
+	}
+	st := h.surfaceState
+	h.mu.Unlock()
+	return st
+}
+
 // Resize posts a non-blocking PTY/VT resize event.
 func (h *projectPTYHandle) Resize(cols, rows int) error {
 	h.mu.Lock()
@@ -186,6 +205,98 @@ func (h *projectPTYHandle) Resize(cols, rows int) error {
 		return nil
 	}
 	return adapter.Resize(cols, rows)
+}
+
+func (h *projectPTYHandle) SendKey(key termvt.KeyInput) {
+	h.mu.Lock()
+	adapter := h.adapter
+	h.mu.Unlock()
+	if adapter != nil {
+		adapter.SendKey(key)
+	}
+}
+
+func (h *projectPTYHandle) Paste(text string) {
+	h.mu.Lock()
+	adapter := h.adapter
+	h.mu.Unlock()
+	if adapter != nil {
+		adapter.Paste(text)
+	}
+}
+
+func (h *projectPTYHandle) SendMouse(mouse termvt.MouseInput) {
+	h.mu.Lock()
+	adapter := h.adapter
+	h.mu.Unlock()
+	if adapter != nil {
+		adapter.SendMouse(mouse)
+	}
+}
+
+func (h *projectPTYHandle) ScrollLines(delta int) {
+	h.mu.Lock()
+	adapter := h.adapter
+	h.mu.Unlock()
+	if adapter != nil {
+		adapter.ScrollLines(delta)
+	}
+}
+
+func (h *projectPTYHandle) ScrollToBottom() {
+	h.mu.Lock()
+	adapter := h.adapter
+	h.mu.Unlock()
+	if adapter != nil {
+		adapter.ScrollToBottom()
+	}
+}
+
+func (h *projectPTYHandle) SelectionStart(at termvt.Point, mode termvt.SelectionMode) {
+	h.mu.Lock()
+	adapter := h.adapter
+	h.mu.Unlock()
+	if adapter != nil {
+		adapter.SelectionStart(at, mode)
+	}
+}
+
+func (h *projectPTYHandle) SelectionExtend(at termvt.Point) {
+	h.mu.Lock()
+	adapter := h.adapter
+	h.mu.Unlock()
+	if adapter != nil {
+		adapter.SelectionExtend(at)
+	}
+}
+
+func (h *projectPTYHandle) SelectionClear() {
+	h.mu.Lock()
+	adapter := h.adapter
+	h.mu.Unlock()
+	if adapter != nil {
+		adapter.SelectionClear()
+	}
+}
+
+func (h *projectPTYHandle) SelectionText() (string, bool) {
+	h.mu.Lock()
+	adapter := h.adapter
+	h.mu.Unlock()
+	if adapter == nil {
+		return "", false
+	}
+	return adapter.SelectionText()
+}
+
+func (h *projectPTYHandle) LinkAt(at termvt.Point, projectRoot string) *termvt.LinkMatch {
+	h.mu.Lock()
+	adapter := h.adapter
+	h.mu.Unlock()
+	if adapter == nil {
+		return nil
+	}
+	return adapter.LinkAt(at, projectRoot)
 }
 
 // SetTheme updates the live VT palette on theme switches.
