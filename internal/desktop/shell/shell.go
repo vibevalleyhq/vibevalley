@@ -101,11 +101,12 @@ type Shell struct {
 	DioramaClockMS *int64
 
 	// View hooks injected by Layer 4 (views) or cmd/vibevalley.
-	RenderMainView  func(s *Shell)
-	RenderSplitPane func(s *Shell)
-	OnOpenTerminal  func(cwd string)
-	OnOpenFile      func(path string, line int)
-	OnQuit          func()
+	ReactiveMainView bool
+	RenderMainView   func(s *Shell)
+	RenderSplitPane  func(s *Shell)
+	OnOpenTerminal   func(cwd string)
+	OnOpenFile       func(path string, line int)
+	OnQuit           func()
 }
 
 // NewShell constructs a Shell with sensible defaults.
@@ -450,16 +451,30 @@ func (s *Shell) Commands() []widgets.CommandItem {
 }
 
 // View builds the root reactive mygo/ui tree for the VibeValley desktop shell.
+// Outer structure only remounts on opening/theme/locale switches; active routes
+// and split terminals stay mounted across s.Bump() refreshes so focused inputs
+// and interactive Ghostty terminals never lose focus or drop IME composition.
 func (s *Shell) View() {
-	myui.Dynamic(func() {
-		_ = s.Rev.Get()
-		s.Env.BeginFrame()
-		p := s.Env.Palette
+	type shellOuterKey struct {
+		opening bool
+		dark    bool
+		locale  protocol.Locale
+	}
 
-		connStatus, connErr := s.Bridge.Status()
+	myui.DynamicOn(func() shellOuterKey {
+		_ = s.Rev.Get()
+		connStatus, _ := s.Bridge.Status()
 		if connStatus == bridge.ConnReady && s.OpeningVisible {
 			s.OpeningVisible = false
 		}
+		return shellOuterKey{
+			opening: s.OpeningVisible && connStatus == bridge.ConnBooting,
+			dark:    s.Env.Palette.Dark,
+			locale:  s.Locale,
+		}
+	}, func(ok shellOuterKey) {
+		s.Env.BeginFrame()
+		p := s.Env.Palette
 
 		myui.Row().
 			Label("vibevalley-shell").
@@ -487,14 +502,18 @@ func (s *Shell) View() {
 			}).
 			OnShortcut(0, myui.KeyEscape, func() { s.Env.Layers.HandleEscape(); s.Bump() }).
 			Children(func() {
-				if s.OpeningVisible && connStatus == bridge.ConnBooting {
+				if ok.opening {
 					s.renderOpeningView(p)
 					return
 				}
 
-				if s.SidebarOpen {
-					s.renderRail(p, connStatus)
-				}
+				myui.Dynamic(func() {
+					_ = s.Rev.Get()
+					if s.SidebarOpen {
+						connStatus, _ := s.Bridge.Status()
+						s.renderRail(p, connStatus)
+					}
+				})
 
 				// Main content area sits directly beside the 76px Papertrails rail with NO
 				// redundant shell top bar — each view owns its own single clean 44px draggable header.
@@ -504,13 +523,17 @@ func (s *Shell) View() {
 					style.Height(style.Percent(100)),
 					style.Background(p.Page),
 				).Children(func() {
-					if connStatus == bridge.ConnFailed {
-						msg := locales.ShellConnectionLost()
-						if connErr != "" {
-							msg = msg + "：" + connErr
+					myui.Dynamic(func() {
+						_ = s.Rev.Get()
+						connStatus, connErr := s.Bridge.Status()
+						if connStatus == bridge.ConnFailed {
+							msg := locales.ShellConnectionLost()
+							if connErr != "" {
+								msg = msg + "：" + connErr
+							}
+							components.NoticeStrip("warn", msg, "", components.TagToneBad, nil, p)
 						}
-						components.NoticeStrip("warn", msg, "", components.TagToneBad, nil, p)
-					}
+					})
 
 					myui.Row().Style(style.Grow(1), style.MinHeight(0), style.Width(style.Percent(100))).Children(func() {
 						myui.Column().Style(
@@ -519,14 +542,35 @@ func (s *Shell) View() {
 							style.Height(style.Percent(100)),
 							style.Overflow(style.Clip),
 						).Children(func() {
-							if s.RenderMainView != nil {
-								s.RenderMainView(s)
+							if s.ReactiveMainView && s.RenderMainView != nil {
+								myui.DynamicOn(func() RouteID {
+									_ = s.Rev.Get()
+									s.mu.RLock()
+									r := s.Route
+									s.mu.RUnlock()
+									return r
+								}, func(_ RouteID) {
+									s.RenderMainView(s)
+								})
 							} else {
-								s.renderDefaultPlaceholder(p)
+								myui.Dynamic(func() {
+									_ = s.Rev.Get()
+									if s.RenderMainView != nil {
+										s.RenderMainView(s)
+									} else {
+										s.renderDefaultPlaceholder(p)
+									}
+								})
 							}
 						})
 
-						if s.SplitPaneOpen {
+						myui.DynamicOn(func() bool {
+							_ = s.Rev.Get()
+							return s.SplitPaneOpen
+						}, func(open bool) {
+							if !open {
+								return
+							}
 							myui.Box().Style(style.Width(1), style.Height(style.Percent(100)), style.Background(p.Line))
 							myui.Column().Style(
 								style.Width(420),
@@ -534,22 +578,32 @@ func (s *Shell) View() {
 								style.Background(p.Side),
 								style.Overflow(style.Clip),
 							).Children(func() {
-								if s.RenderSplitPane != nil {
+								if s.ReactiveMainView && s.RenderSplitPane != nil {
 									s.RenderSplitPane(s)
 								} else {
-									myui.Box().Style(style.Padding(16)).Children(func() {
-										myui.Text(locales.ShellSplitPane()).Style(style.TextColor(p.Muted))
+									myui.Dynamic(func() {
+										_ = s.Rev.Get()
+										if s.RenderSplitPane != nil {
+											s.RenderSplitPane(s)
+										} else {
+											myui.Box().Style(style.Padding(16)).Children(func() {
+												myui.Text(locales.ShellSplitPane()).Style(style.TextColor(p.Muted))
+											})
+										}
 									})
 								}
 							})
-						}
+						})
 					})
 				})
 
 				widgets.CommandPalette(p, s.Env.Layers, s.PaletteState, s.Commands())
-				if s.Toasts != nil {
-					s.Toasts.Render(p)
-				}
+				myui.Dynamic(func() {
+					_ = s.Rev.Get()
+					if s.Toasts != nil {
+						s.Toasts.Render(p)
+					}
+				})
 			})
 	})
 }

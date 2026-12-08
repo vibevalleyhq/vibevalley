@@ -538,36 +538,48 @@ func (w *Workbench) ensureSplitTerminal(s *shell.Shell, pal components.TerminalP
 }
 
 func (w *Workbench) renderSplitTerminalView(s *shell.Shell, p components.Palette) {
-	h := w.ensureSplitTerminal(s, p.Terminal)
-	if h != nil && h.Terminal() != nil {
-		myterm.View(h.Terminal()).Style(
-			style.Grow(1),
-			style.MinHeight(0),
-			style.Width(style.Percent(100)),
-			style.Radius(6),
-			style.Overflow(style.Clip),
-		)
-		return
-	}
-	msg := locales.ProjectsStartingTerminal()
-	if h != nil && h.ErrMsg() != "" {
-		msg = h.ErrMsg()
-	}
-	myui.Box().Label("Terminal").Style(
-		style.Grow(1),
-		style.MinHeight(0),
-		style.Width(style.Percent(100)),
-		style.Padding(12),
-		style.Radius(6),
-		style.Background(p.Terminal.Background),
-		style.BorderWidth(1),
-		style.BorderColor(p.Line),
-	).Children(func() {
-		myui.Text(msg).Style(
-			style.Font(components.DefaultTypography.Mono),
-			style.FontSize(12),
-			style.TextColor(p.Muted),
-		)
+	myui.DynamicOn(func() *myterm.Terminal {
+		_ = s.Rev.Get()
+		h := w.ensureSplitTerminal(s, p.Terminal)
+		if h == nil {
+			return nil
+		}
+		return h.Terminal()
+	}, func(term *myterm.Terminal) {
+		if term != nil {
+			myterm.View(term).Style(
+				style.Grow(1),
+				style.MinHeight(0),
+				style.Width(style.Percent(100)),
+				style.Radius(6),
+				style.Overflow(style.Clip),
+			).Focus()
+			return
+		}
+		myui.Dynamic(func() {
+			_ = s.Rev.Get()
+			h := w.ensureSplitTerminal(s, p.Terminal)
+			msg := locales.ProjectsStartingTerminal()
+			if h != nil && h.ErrMsg() != "" {
+				msg = h.ErrMsg()
+			}
+			myui.Box().Label("Terminal").Style(
+				style.Grow(1),
+				style.MinHeight(0),
+				style.Width(style.Percent(100)),
+				style.Padding(12),
+				style.Radius(6),
+				style.Background(p.Terminal.Background),
+				style.BorderWidth(1),
+				style.BorderColor(p.Line),
+			).Children(func() {
+				myui.Text(msg).Style(
+					style.Font(components.DefaultTypography.Mono),
+					style.FontSize(12),
+					style.TextColor(p.Muted),
+				)
+			})
+		})
 	})
 }
 

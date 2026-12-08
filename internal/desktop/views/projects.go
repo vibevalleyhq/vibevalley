@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"maps"
+	"math"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -174,6 +175,10 @@ type projectsViewState struct {
 	ChatExpandedKeys      map[string]bool
 	InteractionChoices    map[string]map[string]bool
 	ChatFollowTail        bool
+	ChatScroll            *myui.ScrollState
+	ComposerFocusedSig    *myui.Signal[bool]
+	lastFeedScrollSession string
+	lastFeedScrollSig     string
 	TelemetryOpen         bool
 	ModelMenuOpen         bool
 	ModeMenuOpen          bool
@@ -235,6 +240,8 @@ func projectsStateFor(w *Workbench) *projectsViewState {
 		ChatExpandedKeys:      make(map[string]bool),
 		InteractionChoices:    make(map[string]map[string]bool),
 		ChatFollowTail:        true,
+		ChatScroll:            myui.NewScrollState(),
+		ComposerFocusedSig:    myui.NewSignal(false),
 		SwarmTab:              "overview",
 	}
 	projectsStates[w] = st
@@ -243,10 +250,32 @@ func projectsStateFor(w *Workbench) *projectsViewState {
 
 func (st *projectsViewState) bump(s *shell.Shell) {
 	if st.rev != nil {
-		st.rev.Set(st.rev.Get() + 1)
+		st.rev.Update(func(v uint64) uint64 { return v + 1 })
 	}
 	if s != nil {
 		s.Bump()
+	}
+}
+
+func (st *projectsViewState) activeSessionTarget() (*projectRepoEntry, string) {
+	st.mu.Lock()
+	defer st.mu.Unlock()
+	repo := st.activeRepoLocked()
+	var sid string
+	if repo != nil {
+		if sw := repo.Layout.ActiveSessionPtr(); sw != nil {
+			sid = sw.SessionID()
+		}
+	}
+	return repo, sid
+}
+
+func (st *projectsViewState) jumpChatFeedToLatest() {
+	st.mu.Lock()
+	st.ChatFollowTail = true
+	st.mu.Unlock()
+	if st.ChatScroll != nil {
+		st.ChatScroll.ScrollTo(0, math.MaxFloat32)
 	}
 }
 
@@ -1500,37 +1529,26 @@ func (st *projectsViewState) respondInteractionRPC(s *shell.Shell, sessionID, re
 func renderProjectsView(w *Workbench, s *shell.Shell) {
 	p := s.Env.Palette
 	st := projectsStateFor(w)
-	_ = st.rev.Get()
 
 	st.scheduleBootstrap(s)
 	st.scheduleRuntimesSync(s, false)
 
-	st.mu.Lock()
-	st.syncReposFromBridgeLocked(s)
-	sidebarVisible := st.SidebarVisible
-	rightPaneOpen := st.RightPaneOpen
-	activeRightTab := st.ActiveRightTab
-	if activeRightTab == "" {
-		activeRightTab = rightTabFiles
-	}
-	mountFormOpen := st.MountFormOpen
-	mountError := st.MountError
-	repos := make([]*projectRepoEntry, len(st.Repos))
-	copy(repos, st.Repos)
-	activeRepo := st.activeRepoLocked()
-	needActiveHydrate := activeRepo != nil && !activeRepo.GitLoaded && !activeRepo.DiskLoading
-	diffMode := st.DiffMode
-	selectedDiffPath := st.SelectedDiffPath
-	selectedDiffStaged := st.SelectedDiffStaged
-	diffOldText := st.DiffOldText
-	diffNewText := st.DiffNewText
-	commitNotice := st.CommitNotice
-	prNotice := st.PRNotice
-	branchNotice := st.BranchNotice
-	st.mu.Unlock()
-
-	if needActiveHydrate {
-		st.scheduleRepoDiskRefresh(s, activeRepo)
+	syncAndHydrate := func() *projectRepoEntry {
+		if s != nil && s.Rev != nil {
+			_ = s.Rev.Get()
+		}
+		if st.rev != nil {
+			_ = st.rev.Get()
+		}
+		st.mu.Lock()
+		st.syncReposFromBridgeLocked(s)
+		activeRepo := st.activeRepoLocked()
+		needActiveHydrate := activeRepo != nil && !activeRepo.GitLoaded && !activeRepo.DiskLoading
+		st.mu.Unlock()
+		if needActiveHydrate {
+			st.scheduleRepoDiskRefresh(s, activeRepo)
+		}
+		return activeRepo
 	}
 
 	myui.Row().
@@ -1543,12 +1561,22 @@ func renderProjectsView(w *Workbench, s *shell.Shell) {
 			style.Overflow(style.Clip),
 		).
 		Children(func() {
-			// Column 1: Left 248px warm Papertrails Sidebar — Repo -> Worktree -> Sessions ONLY
-			if sidebarVisible {
-				renderProjectsSidebar(p, s, st, repos, activeRepo, mountFormOpen, mountError)
-			}
+			// Column 1: Left 256px warm Papertrails Sidebar — Repo -> Sessions
+			myui.Dynamic(func() {
+				activeRepo := syncAndHydrate()
+				st.mu.Lock()
+				sidebarVisible := st.SidebarVisible
+				mountFormOpen := st.MountFormOpen
+				mountError := st.MountError
+				repos := make([]*projectRepoEntry, len(st.Repos))
+				copy(repos, st.Repos)
+				st.mu.Unlock()
+				if sidebarVisible {
+					renderProjectsSidebar(p, s, st, repos, activeRepo, mountFormOpen, mountError)
+				}
+			})
 
-			// Column 2: Center Dedicated Main Chat Area (44px Session Header + WorkspaceChatPane)
+			// Column 2: Center Dedicated Main Chat Area (44px Session Header + persistent WorkspaceChatPane)
 			myui.Column().
 				Label("projects-main-stage").
 				Style(
@@ -1559,35 +1587,58 @@ func renderProjectsView(w *Workbench, s *shell.Shell) {
 					style.Overflow(style.Clip),
 				).
 				Children(func() {
-					renderProjectsTopBar(p, s, st, activeRepo, sidebarVisible, rightPaneOpen, activeRightTab)
+					myui.Dynamic(func() {
+						activeRepo := syncAndHydrate()
+						st.mu.Lock()
+						sidebarVisible := st.SidebarVisible
+						rightPaneOpen := st.RightPaneOpen
+						activeRightTab := st.ActiveRightTab
+						if activeRightTab == "" {
+							activeRightTab = rightTabFiles
+						}
+						st.mu.Unlock()
+						renderProjectsTopBar(p, s, st, activeRepo, sidebarVisible, rightPaneOpen, activeRightTab)
+					})
 
-					if activeRepo == nil {
-						renderProjectsEmptyState(p, s, st)
-						return
-					}
-
-					myui.Column().
-						Label("workspace-primary-chat").
-						Style(
-							style.Grow(1),
-							style.MinHeight(0),
-							style.Width(style.Percent(100)),
-							style.Background(p.Page),
-							style.Overflow(style.Clip),
-						).
-						Children(func() {
-							renderProjectSessionPane(p, s, st, activeRepo)
-						})
+					myui.DynamicOn(func() bool {
+						return syncAndHydrate() != nil
+					}, func(hasRepo bool) {
+						if !hasRepo {
+							myui.Dynamic(func() {
+								_ = syncAndHydrate()
+								renderProjectsEmptyState(p, s, st)
+							})
+							return
+						}
+						myui.Column().
+							Label("workspace-primary-chat").
+							Style(
+								style.Grow(1),
+								style.MinHeight(0),
+								style.Width(style.Percent(100)),
+								style.Background(p.Page),
+								style.Overflow(style.Clip),
+							).
+							Children(func() {
+								renderProjectSessionPane(p, s, st)
+							})
+					})
 				})
 
 			// Column 3: Right Multi-Tab Hub (文件 · 变更 N · 分支 · 提交 · 终端 · 轨迹)
-			if activeRepo != nil && rightPaneOpen {
-				renderRightHubPane(
-					p, s, st, activeRepo, activeRightTab,
-					diffMode, selectedDiffPath, selectedDiffStaged,
-					diffOldText, diffNewText, commitNotice, prNotice, branchNotice,
-				)
-			}
+			// Mounted via DynamicOn so live Ghostty terminals stay mounted across s.Bump() ticks.
+			myui.DynamicOn(func() bool {
+				activeRepo := syncAndHydrate()
+				st.mu.Lock()
+				open := activeRepo != nil && st.RightPaneOpen
+				st.mu.Unlock()
+				return open
+			}, func(open bool) {
+				if !open {
+					return
+				}
+				renderRightHubPane(p, s, st)
+			})
 		})
 }
 
@@ -1613,7 +1664,7 @@ func renderProjectsSidebar(
 	myui.Column().
 		Label("projects-sidebar").
 		Style(
-			style.Width(248),
+			style.Width(256),
 			style.NoShrink(true),
 			style.Height(style.Percent(100)),
 			style.Background(p.Side),
@@ -1754,9 +1805,9 @@ func renderProjectsSidebar(
 					})
 			}
 
-			// Scrollable Repo -> Worktree -> Sessions Tree (straight below 44px header; no search box or bottom footer)
+			// Scrollable Repo -> Sessions Tree (straight below 44px header; generous breathing room)
 			components.ScrollContainer(p, func() {
-				myui.Column().Style(style.Padding(6, 8, 12, 8), style.Gap(4), style.Width(style.Percent(100))).Children(func() {
+				myui.Column().Style(style.Padding(8, 8, 14, 8), style.Gap(6), style.Width(style.Percent(100))).Children(func() {
 					if len(repos) == 0 {
 						myui.Text(locales.ProjectsNoMountedRepositoriesClick()).Style(
 							style.Font(components.DefaultTypography.Sans),
@@ -1799,8 +1850,8 @@ func renderSidebarRepoGroup(
 		parentHint = ""
 	}
 
-	myui.Column().Style(style.Width(style.Percent(100)), style.Gap(2)).Children(func() {
-		// Top level = Project (bound to 1 repo): Line 1 = Name + parentHint + ⑂ branch + `+`; Line 2 = ~/... repo path
+	myui.Column().Style(style.Width(style.Percent(100)), style.Gap(3)).Children(func() {
+		// Top level = Project (bound to 1 repo): Line 1 = Name + parentHint + `+`; Line 2 = path + ⑂ branch
 		rowBg := style.Transparent
 		if isActiveRepo && !expanded {
 			rowBg = p.Selected
@@ -1809,11 +1860,11 @@ func renderSidebarRepoGroup(
 			Label("workspace-repo-"+repo.Name).
 			Style(
 				style.Width(style.Percent(100)),
-				style.MinHeight(44),
-				style.Padding(6, 6, 6, 8),
+				style.MinHeight(46),
+				style.Padding(7, 6, 7, 8),
 				style.Gap(6),
 				style.Align(style.Start),
-				style.Radius(6),
+				style.Radius(7),
 				style.Background(rowBg),
 				style.Hover(style.Background(p.Hover)),
 			).
@@ -1821,7 +1872,7 @@ func renderSidebarRepoGroup(
 				if isActiveRepo && !expanded {
 					myui.Box().Style(
 						style.Width(2),
-						style.Height(16),
+						style.Height(18),
 						style.MarginTop(2),
 						style.Radius(1),
 						style.Background(p.Accent),
@@ -1836,7 +1887,7 @@ func renderSidebarRepoGroup(
 						style.Direction(style.Horizontal),
 						style.Grow(1),
 						style.MinWidth(0),
-						style.Gap(7),
+						style.Gap(8),
 						style.Align(style.Start),
 						style.Cursor(style.CursorPointer),
 					).
@@ -1860,7 +1911,7 @@ func renderSidebarRepoGroup(
 						myui.Box().Style(style.PaddingTop(2), style.NoShrink(true)).Children(func() {
 							components.Icon("repos", 14, iconCol)
 						})
-						myui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(2)).Children(func() {
+						myui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(3)).Children(func() {
 							myui.Row().Style(style.Width(style.Percent(100)), style.Align(style.Center), style.Gap(5)).Children(func() {
 								myui.Text(repo.Name).Style(
 									style.Font(components.DefaultTypography.Sans),
@@ -1872,35 +1923,48 @@ func renderSidebarRepoGroup(
 								if parentHint != "" {
 									myui.Text(projectsTruncateRunes(parentHint, 10)).Style(
 										style.Font(components.DefaultTypography.Sans),
-										style.FontSize(11.5),
+										style.FontSize(11),
 										style.FontWeight(400),
 										style.TextColor(p.Faint),
 										style.NoWrap(true),
 									)
 								}
-								myui.Box().Style(style.Grow(1))
+							})
+							myui.Row().Style(style.Width(style.Percent(100)), style.Align(style.Center), style.Gap(6)).Children(func() {
+								myui.Text(compactMiddlePath(repo.Path, 20)).Style(
+									style.Grow(1),
+									style.MinWidth(0),
+									style.Font(components.DefaultTypography.Mono),
+									style.FontSize(10.5),
+									style.FontWeight(400),
+									style.TextColor(p.Faint),
+									style.NoWrap(true),
+									style.Overflow(style.Clip),
+								)
 								if repo.Branch != "" {
-									myui.Row().Style(style.Align(style.Center), style.Gap(3), style.NoShrink(true)).Children(func() {
-										components.Icon("branch", 11, p.Faint)
-										myui.Text(projectsTruncateRunes(repo.Branch, 12)).Style(
-											style.Font(components.DefaultTypography.Mono),
-											style.FontSize(11),
-											style.FontWeight(400),
-											style.TextColor(p.Muted),
-											style.NoWrap(true),
-										)
-									})
+									myui.Row().
+										Style(
+											style.Align(style.Center),
+											style.Gap(2.5),
+											style.Padding(1, 5, 1, 4),
+											style.Radius(4),
+											style.Background(p.Page),
+											style.BorderWidth(1),
+											style.BorderColor(p.Line),
+											style.NoShrink(true),
+										).
+										Children(func() {
+											components.Icon("branch", 9.5, p.Faint)
+											myui.Text(projectsTruncateRunes(repo.Branch, 11)).Style(
+												style.Font(components.DefaultTypography.Mono),
+												style.FontSize(10),
+												style.FontWeight(400),
+												style.TextColor(p.Muted),
+												style.NoWrap(true),
+											)
+										})
 								}
 							})
-							myui.Text(compactMiddlePath(repo.Path, 27)).Style(
-								style.Width(style.Percent(100)),
-								style.Font(components.DefaultTypography.Mono),
-								style.FontSize(10.5),
-								style.FontWeight(400),
-								style.TextColor(p.Faint),
-								style.NoWrap(true),
-								style.Overflow(style.Clip),
-							)
 						})
 					})
 
@@ -1909,8 +1973,8 @@ func renderSidebarRepoGroup(
 					Label("sidebar-new-chat-repo-"+repo.Name).
 					Tooltip(locales.ProjectsNewSession()).
 					Style(
-						style.Width(20),
-						style.Height(20),
+						style.Width(22),
+						style.Height(22),
 						style.Align(style.Center),
 						style.Justify(style.Center),
 						style.Radius(5),
@@ -1932,8 +1996,8 @@ func renderSidebarRepoGroup(
 
 		// Second level = Sessions directly under Project (pure 2-level tree; zero intermediate worktree rows!)
 		if expanded {
-			myui.Column().Style(style.Width(style.Percent(100)), style.Gap(2)).Children(func() {
-				renderSidebarSessionsList(p, s, st, repo, worktrees, isActiveRepo, activeSessionIdx, sessionsCopy, menuOpenID, workingMap, 18)
+			myui.Column().Style(style.Width(style.Percent(100)), style.Gap(3), style.PaddingTop(1)).Children(func() {
+				renderSidebarSessionsList(p, s, st, repo, worktrees, isActiveRepo, activeSessionIdx, sessionsCopy, menuOpenID, workingMap, 16)
 			})
 		}
 	})
@@ -1993,37 +2057,34 @@ func renderSidebarSessionsList(
 			sBg = p.Selected
 		}
 
+		rowAttrs := []style.Attr{
+			style.Width(style.Percent(100)),
+			style.Height(30),
+			style.Padding(0, 6, 0, indentLeft),
+			style.Gap(6),
+			style.Align(style.Center),
+			style.Radius(6),
+			style.Background(sBg),
+		}
+		if sessSelected {
+			rowAttrs = append(rowAttrs, style.Shadow(style.BoxShadow{X: 0, Y: 1, Blur: 2, Color: p.Raise}))
+		} else {
+			rowAttrs = append(rowAttrs, style.Hover(style.Background(p.Hover)))
+		}
+
 		myui.Column().Style(style.Width(style.Percent(100)), style.Gap(2)).Children(func() {
 			myui.Row().
 				Label("sidebar-session-row-"+rowKey).
-				Style(
-					style.Width(style.Percent(100)),
-					style.Height(28),
-					style.Padding(0, 6, 0, indentLeft),
-					style.Gap(5),
-					style.Align(style.Center),
-					style.Radius(6),
-					style.Background(sBg),
-					style.Hover(style.Background(p.Hover)),
-				).
+				Style(rowAttrs...).
 				Children(func() {
-					if sessSelected {
-						myui.Box().Style(
-							style.Width(2),
-							style.Height(14),
-							style.Radius(1),
-							style.Background(p.Accent),
-							style.NoShrink(true),
-						)
-					}
 					myui.ButtonBase().
 						Label("project-session-"+repo.Name+"-"+fmt.Sprintf("%d", sIdx)).
 						Style(
 							style.Direction(style.Horizontal),
 							style.Grow(1),
 							style.MinWidth(0),
-							style.Height(26),
-							style.Gap(6),
+							style.Height(28),
+							style.Gap(7),
 							style.Align(style.Center),
 							style.Cursor(style.CursorPointer),
 						).
@@ -2163,34 +2224,32 @@ func renderSidebarSessionsList(
 }
 
 func renderRuntimeEmblem(p components.Palette, runtime string, selected, working bool) {
-	if working {
-		components.StatusDot(6, p.Leaf)
-		return
-	}
-	fg := p.Muted
-	if selected {
-		fg = p.Ink
-	}
-	switch strings.ToLower(strings.TrimSpace(runtime)) {
-	case "", "antigravity", "agy":
-		myui.Box().Style(
-			style.Width(14),
-			style.Height(14),
+	myui.Box().
+		Style(
+			style.Position(style.Relative),
+			style.Width(16),
+			style.Height(16),
 			style.Align(style.Center),
 			style.Justify(style.Center),
 			style.NoShrink(true),
-		).Children(func() {
-			myui.Text("A").Style(
-				style.Font(components.DefaultTypography.Sans),
-				style.FontSize(11.5),
-				style.FontWeight(500),
-				style.TextColor(fg),
-				style.NoWrap(true),
-			)
+		).
+		Children(func() {
+			components.EngineLogo(runtime, 16, p)
+			if working {
+				myui.Box().
+					Style(
+						style.Position(style.Absolute),
+						style.Right(-1),
+						style.Bottom(-1),
+						style.Width(6),
+						style.Height(6),
+						style.Radius(3),
+						style.Background(p.Leaf),
+						style.BorderWidth(1),
+						style.BorderColor(p.Side),
+					)
+			}
 		})
-	default:
-		components.Icon("chat", 12.5, fg)
-	}
 }
 
 func sessionMenuItem(p components.Palette, iconName, text, label string, onClick func()) {
@@ -2361,13 +2420,25 @@ func renderProjectsTopBar(
 		})
 }
 
-func renderProjectSessionPane(p components.Palette, s *shell.Shell, st *projectsViewState, repo *projectRepoEntry) {
+type projectSessionPaneSnapshot struct {
+	Notice          string
+	SwarmOpen       bool
+	ActiveSessionID string
+	Swarm           *protocol.SessionSwarmState
+	FeedOpts        ChatFeedOptions
+	ComposerOpts    ChatComposerOptions
+}
+
+func (st *projectsViewState) snapshotSessionPane(s *shell.Shell) projectSessionPaneSnapshot {
 	st.mu.Lock()
+	repo := st.activeRepoLocked()
 	var activeSessionID string
 	var activeRuntime string
-	if sw := repo.Layout.ActiveSessionPtr(); sw != nil {
-		activeSessionID = sw.SessionID()
-		activeRuntime = sw.Chat.Kind.Runtime
+	if repo != nil {
+		if sw := repo.Layout.ActiveSessionPtr(); sw != nil {
+			activeSessionID = sw.SessionID()
+			activeRuntime = sw.Chat.Kind.Runtime
+		}
 	}
 	if activeRuntime == "" || (st.UserPickedRuntime && st.ActiveRuntime != "") {
 		activeRuntime = st.ActiveRuntime
@@ -2485,26 +2556,85 @@ func renderProjectSessionPane(p components.Palette, s *shell.Shell, st *projects
 		OpenFileTabs:      openFileHints,
 	}
 
+	feedOpts := ChatFeedOptions{
+		SessionID:         activeSessionID,
+		Repo:              repo,
+		ActiveRuntime:     activeRuntime,
+		Events:            events,
+		ResolvedRequests:  resolved,
+		ExpandedKeys:      expanded,
+		DeniedToolSeqs:    deniedSeqs,
+		TurnDurations:     turnDurations,
+		StepDurations:     ComputeStepDurations(events),
+		ActiveChildConvID: activeChildID,
+		ChildSteps:        childSteps,
+		FollowTail:        followTail,
+		Working:           working,
+		HasTaskHud:        hudSummary.HasContent,
+	}
+
+	return projectSessionPaneSnapshot{
+		Notice:          notice,
+		SwarmOpen:       swarmOpen,
+		ActiveSessionID: activeSessionID,
+		Swarm:           swarm,
+		FeedOpts:        feedOpts,
+		ComposerOpts:    composerOpts,
+	}
+}
+
+func (st *projectsViewState) snapshotChatFeedOptions(s *shell.Shell) ChatFeedOptions {
+	return st.snapshotSessionPane(s).FeedOpts
+}
+
+func (st *projectsViewState) hasVisibleFeedContent() bool {
+	st.mu.Lock()
+	defer st.mu.Unlock()
+	repo := st.activeRepoLocked()
+	if repo == nil {
+		return false
+	}
+	sw := repo.Layout.ActiveSessionPtr()
+	if sw == nil {
+		return false
+	}
+	return len(st.SessionEvents[sw.SessionID()]) > 0
+}
+
+func (st *projectsViewState) snapshotComposerOptions(s *shell.Shell) ChatComposerOptions {
+	return st.snapshotSessionPane(s).ComposerOpts
+}
+
+func renderProjectSessionPane(p components.Palette, s *shell.Shell, st *projectsViewState) {
 	myui.Column().
 		Label("projects-session-pane").
 		Style(style.Grow(1), style.MinHeight(0), style.Width(style.Percent(100)), style.Background(p.Page), style.Overflow(style.Clip)).
 		Children(func() {
 			// Real ChatPane.tsx has NO sub-toolbar above ChatFeed — feed sits directly under the primary tab strip.
-			if notice != "" {
-				components.NoticeStrip("info", notice, locales.CommonDismiss(), components.TagToneInfo, func() {
-					st.mu.Lock()
-					st.SessionStatusNotice = ""
-					st.mu.Unlock()
-					st.bump(s)
-				}, p)
-			}
+			myui.Dynamic(func() {
+				if s != nil && s.Rev != nil {
+					_ = s.Rev.Get()
+				}
+				if st.rev != nil {
+					_ = st.rev.Get()
+				}
+				snap := st.snapshotSessionPane(s)
+				if snap.Notice != "" {
+					components.NoticeStrip("info", snap.Notice, locales.CommonDismiss(), components.TagToneInfo, func() {
+						st.mu.Lock()
+						st.SessionStatusNotice = ""
+						st.mu.Unlock()
+						st.bump(s)
+					}, p)
+				}
 
-			// Optional collapsible multi-agent SwarmPanel
-			if swarmOpen && swarm != nil {
-				SwarmPanel(p, s, st, activeSessionID, swarm)
-			}
+				// Optional collapsible multi-agent SwarmPanel
+				if snap.SwarmOpen && snap.Swarm != nil {
+					SwarmPanel(p, s, st, snap.ActiveSessionID, snap.Swarm)
+				}
+			})
 
-			// Feed Viewport + Absolute Middle-Right FloatingTaskHud (matching ChatPane.tsx + FloatingTaskHud.tsx)
+			// Feed Viewport (persistent ScrollView) + Absolute Top-Right FloatingTaskHud
 			myui.Box().
 				Label("chat-feed-viewport").
 				Style(
@@ -2515,26 +2645,22 @@ func renderProjectSessionPane(p components.Palette, s *shell.Shell, st *projects
 					style.Overflow(style.Clip),
 				).
 				Children(func() {
-					ChatFeed(p, s, st, ChatFeedOptions{
-						SessionID:         activeSessionID,
-						Repo:              repo,
-						ActiveRuntime:     activeRuntime,
-						Events:            events,
-						ResolvedRequests:  resolved,
-						ExpandedKeys:      expanded,
-						DeniedToolSeqs:    deniedSeqs,
-						TurnDurations:     turnDurations,
-						ActiveChildConvID: activeChildID,
-						ChildSteps:        childSteps,
-						FollowTail:        followTail,
-						Working:           working,
-					})
+					ChatFeed(p, s, st)
 
-					FloatingTaskHud(p, s, st, composerOpts)
+					myui.Dynamic(func() {
+						if s != nil && s.Rev != nil {
+							_ = s.Rev.Get()
+						}
+						if st.rev != nil {
+							_ = st.rev.Get()
+						}
+						snap := st.snapshotSessionPane(s)
+						FloatingTaskHud(p, s, st, snap.ComposerOpts)
+					})
 				})
 
-			// Unified 1:1 ChatComposer Card + Footer Row below it
-			ChatComposer(p, s, st, composerOpts)
+			// Persistent Unified 1:1 ChatComposer Card + Footer Row below it
+			ChatComposer(p, s, st)
 		})
 }
 
@@ -2542,202 +2668,260 @@ func renderProjectTerminalPane(
 	p components.Palette,
 	s *shell.Shell,
 	st *projectsViewState,
-	termID string,
-	ptyHandle *projectPTYHandle,
-	repo *projectRepoEntry,
 ) {
-	alive := ptyHandle != nil && ptyHandle.IsAlive()
-	cwd := repo.ActiveWorktree
-	if ptyHandle != nil && ptyHandle.CWD() != "" {
-		cwd = ptyHandle.CWD()
-	}
-	dotCol := p.Leaf
-	if !alive {
-		dotCol = p.Berry
+	resolveActiveTerm := func() (*projectRepoEntry, string, *projectPTYHandle) {
+		if s != nil && s.Rev != nil {
+			_ = s.Rev.Get()
+		}
+		if st.rev != nil {
+			_ = st.rev.Get()
+		}
+		st.mu.Lock()
+		repo := st.activeRepoLocked()
+		var wt string
+		if repo != nil {
+			wt = repo.ActiveWorktree
+			if wt == "" {
+				wt = repo.Path
+			}
+		}
+		if len(st.RightTerminals) == 0 && repo != nil {
+			seq := st.NextTabSeq
+			st.NextTabSeq++
+			tid := fmt.Sprintf("term-%d", seq)
+			st.RightTerminals = append(st.RightTerminals, rightTerminalTab{
+				TermID: tid,
+				Title:  fmt.Sprintf("%s %d", shellDisplayTitle(resolveLoginShell()), seq),
+			})
+			st.ActiveRightTermID = tid
+			st.ensurePTYLocked(s, tid, wt, p.Terminal)
+		}
+		activeID := st.ActiveRightTermID
+		if activeID == "" && len(st.RightTerminals) > 0 {
+			activeID = st.RightTerminals[0].TermID
+			st.ActiveRightTermID = activeID
+		}
+		var ptyHandle *projectPTYHandle
+		if activeID != "" && repo != nil {
+			ptyHandle = st.ensurePTYLocked(s, activeID, wt, p.Terminal)
+		}
+		st.mu.Unlock()
+		return repo, activeID, ptyHandle
 	}
 
 	myui.Column().
 		Label("projects-terminal-pane").
 		Style(style.Grow(1), style.MinHeight(0), style.Padding(8), style.Gap(6), style.Background(p.Page)).
 		Children(func() {
-			myui.Row().Style(style.Width(style.Percent(100)), style.Align(style.Center), style.Justify(style.SpaceBetween), style.Gap(6), style.NoShrink(true)).Children(func() {
-				myui.Row().Style(style.Grow(1), style.MinWidth(0), style.Align(style.Center), style.Gap(5), style.Overflow(style.Clip)).Children(func() {
-					components.StatusDot(6, dotCol)
-					myui.Text(compactMiddlePath(cwd, 22)).Style(
-						style.Grow(1),
-						style.MinWidth(0),
-						style.Font(components.DefaultTypography.Mono),
-						style.FontSize(11),
-						style.TextColor(p.Muted),
-						style.NoWrap(true),
-						style.Overflow(style.Clip),
-					)
-				})
-				myui.Row().Style(style.Align(style.Center), style.Gap(4), style.NoShrink(true)).Children(func() {
-					components.IconButton("search", locales.ProjectsSearchTerminal(), ptyHandle != nil && ptyHandle.searchOpen, p).
-						Label("projects-term-search-toggle").
-						OnClick(func() {
-							if ptyHandle == nil {
-								return
-							}
-							ptyHandle.mu.Lock()
-							ptyHandle.searchOpen = !ptyHandle.searchOpen
-							open := ptyHandle.searchOpen
-							ptyHandle.mu.Unlock()
-							if !open {
-								ptyHandle.EndSearch()
-							}
-							st.bump(s)
-						})
-					components.ActionButton("Ctrl+C", components.ButtonSecondary, p).
-						Label("projects-term-ctrlc").
-						Style(style.Height(22), style.PaddingX(6)).
-						OnClick(func() {
-							if ptyHandle != nil {
-								_ = ptyHandle.WriteInput([]byte{0x03})
-							}
-						})
-					components.ActionButton(locales.ProjectsClear(), components.ButtonSecondary, p).
-						Label("projects-term-clear").
-						Style(style.Height(22), style.PaddingX(6)).
-						OnClick(func() {
-							if ptyHandle != nil && !ptyHandle.ClearScreen() {
-								_ = ptyHandle.WriteInput([]byte("clear\r"))
-							}
-						})
-					components.ActionButton(locales.ProjectsRestart(), components.ButtonSecondary, p).
-						Label("projects-term-restart").
-						Style(style.Height(22), style.PaddingX(6)).
-						OnClick(func() {
-							wt := repo.ActiveWorktree
-							if wt == "" {
-								wt = repo.Path
-							}
-							st.mu.Lock()
-							st.closePTYLocked(termID)
-							st.ensurePTYLocked(s, termID, wt, p.Terminal)
-							st.mu.Unlock()
-							st.bump(s)
-						})
-				})
-			})
-			if ptyHandle != nil {
-				ptyHandle.mu.Lock()
-				searchOpen := ptyHandle.searchOpen
-				searchSig := ptyHandle.searchQuery
-				searchSt := ptyHandle.searchStatus
-				ptyHandle.mu.Unlock()
-				if searchOpen && searchSig != nil {
-					myui.Row().
-						Label("projects-term-search-bar").
-						Style(
-							style.Width(style.Percent(100)),
-							style.Align(style.Center),
-							style.Gap(6),
-							style.Padding(4, 6, 4, 6),
-							style.Radius(6),
-							style.Background(p.Side),
-							style.BorderWidth(1),
-							style.BorderColor(p.Line),
-							style.NoShrink(true),
-						).
-						Children(func() {
-							inp := myui.TextInput(searchSig)
-							inp.Placeholder(locales.ProjectsSearchTerminal())
-							inp.Label("projects-term-search-input")
-							inp.Style(style.Grow(1), style.MinWidth(0), style.Height(22), style.FontSize(11.5))
-							inp.OnSubmit(func() {
-								ptyHandle.Search(searchSig.Peek())
-							})
-							myui.Dynamic(func() {
-								q := searchSig.Get()
-								if q != searchSt.Text {
-									ptyHandle.Search(q)
+			// Toolbar + optional search bar react to s.Rev/st.rev independently of the Ghostty terminal view.
+			myui.Dynamic(func() {
+				repo, termID, ptyHandle := resolveActiveTerm()
+				if repo == nil {
+					return
+				}
+				alive := ptyHandle != nil && ptyHandle.IsAlive()
+				cwd := repo.ActiveWorktree
+				if ptyHandle != nil && ptyHandle.CWD() != "" {
+					cwd = ptyHandle.CWD()
+				}
+				dotCol := p.Leaf
+				if !alive {
+					dotCol = p.Berry
+				}
+
+				myui.Row().Style(style.Width(style.Percent(100)), style.Align(style.Center), style.Justify(style.SpaceBetween), style.Gap(6), style.NoShrink(true)).Children(func() {
+					myui.Row().Style(style.Grow(1), style.MinWidth(0), style.Align(style.Center), style.Gap(5), style.Overflow(style.Clip)).Children(func() {
+						components.StatusDot(6, dotCol)
+						myui.Text(compactMiddlePath(cwd, 22)).Style(
+							style.Grow(1),
+							style.MinWidth(0),
+							style.Font(components.DefaultTypography.Mono),
+							style.FontSize(11),
+							style.TextColor(p.Muted),
+							style.NoWrap(true),
+							style.Overflow(style.Clip),
+						)
+					})
+					myui.Row().Style(style.Align(style.Center), style.Gap(4), style.NoShrink(true)).Children(func() {
+						components.IconButton("search", locales.ProjectsSearchTerminal(), ptyHandle != nil && ptyHandle.searchOpen, p).
+							Label("projects-term-search-toggle").
+							OnClick(func() {
+								if ptyHandle == nil {
+									return
 								}
-								if searchSt.Total > 0 {
-									myui.Textf("%d/%d", searchSt.Selected, searchSt.Total).Style(
-										style.Font(components.DefaultTypography.Mono),
-										style.FontSize(11),
-										style.TextColor(p.Muted),
-										style.NoWrap(true),
-									)
-								}
-							})
-							components.ActionButton("↑", components.ButtonGhost, p).
-								Label("projects-term-search-prev").
-								Style(style.Height(22), style.PaddingX(6)).
-								OnClick(func() { ptyHandle.SearchNext() })
-							components.ActionButton("↓", components.ButtonGhost, p).
-								Label("projects-term-search-next").
-								Style(style.Height(22), style.PaddingX(6)).
-								OnClick(func() { ptyHandle.SearchPrevious() })
-							components.IconButton("close", locales.CommonClose(), false, p).
-								Label("projects-term-search-close").
-								OnClick(func() {
-									ptyHandle.mu.Lock()
-									ptyHandle.searchOpen = false
-									ptyHandle.mu.Unlock()
+								ptyHandle.mu.Lock()
+								ptyHandle.searchOpen = !ptyHandle.searchOpen
+								open := ptyHandle.searchOpen
+								ptyHandle.mu.Unlock()
+								if !open {
 									ptyHandle.EndSearch()
-									st.bump(s)
-								})
-						})
-				}
-				ptyHandle.SetOpenLink(func(link string) bool {
-					low := strings.ToLower(link)
-					if strings.HasPrefix(low, "http://") || strings.HasPrefix(low, "https://") || strings.HasPrefix(low, "mailto:") {
-						return false
-					}
-					cleanPath := stripTerminalLinkLineCol(link)
-					if strings.HasPrefix(cleanPath, "~/") {
-						if home, err := os.UserHomeDir(); err == nil {
-							cleanPath = filepath.Join(home, cleanPath[2:])
-						}
-					} else if !filepath.IsAbs(cleanPath) && cwd != "" {
-						cleanPath = filepath.Join(cwd, cleanPath)
-					}
-					rel := cleanPath
-					if repo != nil && repo.Path != "" {
-						if r, err := filepath.Rel(repo.Path, cleanPath); err == nil && !strings.HasPrefix(r, "..") {
-							rel = r
-						}
-					}
-					st.openFileInPrimarySource(s, repo, rel)
-					return true
+								}
+								st.bump(s)
+							})
+						components.ActionButton("Ctrl+C", components.ButtonSecondary, p).
+							Label("projects-term-ctrlc").
+							Style(style.Height(22), style.PaddingX(6)).
+							OnClick(func() {
+								if ptyHandle != nil {
+									_ = ptyHandle.WriteInput([]byte{0x03})
+								}
+							})
+						components.ActionButton(locales.ProjectsClear(), components.ButtonSecondary, p).
+							Label("projects-term-clear").
+							Style(style.Height(22), style.PaddingX(6)).
+							OnClick(func() {
+								if ptyHandle != nil && !ptyHandle.ClearScreen() {
+									_ = ptyHandle.WriteInput([]byte("clear\r"))
+								}
+							})
+						components.ActionButton(locales.ProjectsRestart(), components.ButtonSecondary, p).
+							Label("projects-term-restart").
+							Style(style.Height(22), style.PaddingX(6)).
+							OnClick(func() {
+								wt := repo.ActiveWorktree
+								if wt == "" {
+									wt = repo.Path
+								}
+								st.mu.Lock()
+								st.closePTYLocked(termID)
+								st.ensurePTYLocked(s, termID, wt, p.Terminal)
+								st.mu.Unlock()
+								st.bump(s)
+							})
+					})
 				})
-			}
-			if ptyHandle != nil && ptyHandle.Terminal() != nil {
-				myterm.View(ptyHandle.Terminal()).Style(
-					style.Grow(1),
-					style.MinHeight(0),
-					style.Width(style.Percent(100)),
-					style.Radius(6),
-					style.Overflow(style.Clip),
-				)
-			} else {
-				statusMsg := locales.ProjectsStartingTerminal()
-				if ptyHandle != nil && ptyHandle.ErrMsg() != "" {
-					statusMsg = ptyHandle.ErrMsg()
+				if ptyHandle != nil {
+					ptyHandle.mu.Lock()
+					searchOpen := ptyHandle.searchOpen
+					searchSig := ptyHandle.searchQuery
+					searchSt := ptyHandle.searchStatus
+					ptyHandle.mu.Unlock()
+					if searchOpen && searchSig != nil {
+						myui.Row().
+							Label("projects-term-search-bar").
+							Style(
+								style.Width(style.Percent(100)),
+								style.Align(style.Center),
+								style.Gap(6),
+								style.Padding(4, 6, 4, 6),
+								style.Radius(6),
+								style.Background(p.Side),
+								style.BorderWidth(1),
+								style.BorderColor(p.Line),
+								style.NoShrink(true),
+							).
+							Children(func() {
+								inp := myui.TextInput(searchSig)
+								inp.Placeholder(locales.ProjectsSearchTerminal())
+								inp.Label("projects-term-search-input")
+								inp.Style(style.Grow(1), style.MinWidth(0), style.Height(22), style.FontSize(11.5))
+								inp.OnSubmit(func() {
+									ptyHandle.Search(searchSig.Peek())
+								})
+								myui.Dynamic(func() {
+									q := searchSig.Get()
+									if q != searchSt.Text {
+										ptyHandle.Search(q)
+									}
+									if searchSt.Total > 0 {
+										myui.Textf("%d/%d", searchSt.Selected, searchSt.Total).Style(
+											style.Font(components.DefaultTypography.Mono),
+											style.FontSize(11),
+											style.TextColor(p.Muted),
+											style.NoWrap(true),
+										)
+									}
+								})
+								components.ActionButton("↑", components.ButtonGhost, p).
+									Label("projects-term-search-prev").
+									Style(style.Height(22), style.PaddingX(6)).
+									OnClick(func() { ptyHandle.SearchNext() })
+								components.ActionButton("↓", components.ButtonGhost, p).
+									Label("projects-term-search-next").
+									Style(style.Height(22), style.PaddingX(6)).
+									OnClick(func() { ptyHandle.SearchPrevious() })
+								components.IconButton("close", locales.CommonClose(), false, p).
+									Label("projects-term-search-close").
+									OnClick(func() {
+										ptyHandle.mu.Lock()
+										ptyHandle.searchOpen = false
+										ptyHandle.mu.Unlock()
+										ptyHandle.EndSearch()
+										st.bump(s)
+									})
+							})
+					}
+					ptyHandle.SetOpenLink(func(link string) bool {
+						low := strings.ToLower(link)
+						if strings.HasPrefix(low, "http://") || strings.HasPrefix(low, "https://") || strings.HasPrefix(low, "mailto:") {
+							return false
+						}
+						cleanPath := stripTerminalLinkLineCol(link)
+						if strings.HasPrefix(cleanPath, "~/") {
+							if home, err := os.UserHomeDir(); err == nil {
+								cleanPath = filepath.Join(home, cleanPath[2:])
+							}
+						} else if !filepath.IsAbs(cleanPath) && cwd != "" {
+							cleanPath = filepath.Join(cwd, cleanPath)
+						}
+						rel := cleanPath
+						if repo != nil && repo.Path != "" {
+							if r, err := filepath.Rel(repo.Path, cleanPath); err == nil && !strings.HasPrefix(r, "..") {
+								rel = r
+							}
+						}
+						st.openFileInPrimarySource(s, repo, rel)
+						return true
+					})
 				}
-				myui.Box().
-					Label("Terminal").
-					Style(
+			})
+
+			// Mount the official Ghostty terminal view via DynamicOn keyed strictly on *myterm.Terminal
+			// so unrelated s.Bump() ticks NEVER rebuild the view, drop focus, or clear its draw hook.
+			myui.DynamicOn(func() *myterm.Terminal {
+				_, _, ptyHandle := resolveActiveTerm()
+				if ptyHandle == nil {
+					return nil
+				}
+				return ptyHandle.Terminal()
+			}, func(term *myterm.Terminal) {
+				if term != nil {
+					myterm.View(term).Style(
 						style.Grow(1),
 						style.MinHeight(0),
 						style.Width(style.Percent(100)),
-						style.Padding(12),
 						style.Radius(6),
-						style.Background(p.Terminal.Background),
-						style.BorderWidth(1),
-						style.BorderColor(p.Line),
-					).
-					Children(func() {
-						myui.Text(statusMsg).Style(
-							style.Font(components.DefaultTypography.Mono),
-							style.FontSize(12),
-							style.TextColor(p.Muted),
-						)
-					})
-			}
+						style.Overflow(style.Clip),
+					).Focus()
+					return
+				}
+				myui.Dynamic(func() {
+					_, _, ptyHandle := resolveActiveTerm()
+					statusMsg := locales.ProjectsStartingTerminal()
+					if ptyHandle != nil && ptyHandle.ErrMsg() != "" {
+						statusMsg = ptyHandle.ErrMsg()
+					}
+					myui.Box().
+						Label("Terminal").
+						Style(
+							style.Grow(1),
+							style.MinHeight(0),
+							style.Width(style.Percent(100)),
+							style.Padding(12),
+							style.Radius(6),
+							style.Background(p.Terminal.Background),
+							style.BorderWidth(1),
+							style.BorderColor(p.Line),
+						).
+						Children(func() {
+							myui.Text(statusMsg).Style(
+								style.Font(components.DefaultTypography.Mono),
+								style.FontSize(12),
+								style.TextColor(p.Muted),
+							)
+						})
+				})
+			})
 		})
 }
 
@@ -2838,22 +3022,7 @@ func renderRightHubPane(
 	p components.Palette,
 	s *shell.Shell,
 	st *projectsViewState,
-	repo *projectRepoEntry,
-	activeTab rightHubTab,
-	diffMode widgets.DiffMode,
-	selectedDiffPath string,
-	selectedDiffStaged bool,
-	diffOldText string,
-	diffNewText string,
-	commitNotice string,
-	prNotice string,
-	branchNotice string,
 ) {
-	st.mu.Lock()
-	changedCount := len(repo.Changes)
-	termCount := len(st.RightTerminals)
-	st.mu.Unlock()
-
 	myui.Column().
 		Label("projects-companion-pane").
 		Style(
@@ -2866,22 +3035,86 @@ func renderRightHubPane(
 			style.Overflow(style.Clip),
 		).
 		Children(func() {
-			renderRightHubTabBar(p, s, st, repo, activeTab, changedCount, termCount)
+			myui.Dynamic(func() {
+				if s != nil && s.Rev != nil {
+					_ = s.Rev.Get()
+				}
+				if st.rev != nil {
+					_ = st.rev.Get()
+				}
+				st.mu.Lock()
+				repo := st.activeRepoLocked()
+				activeTab := st.ActiveRightTab
+				if activeTab == "" {
+					activeTab = rightTabFiles
+				}
+				changedCount := 0
+				if repo != nil {
+					changedCount = len(repo.Changes)
+				}
+				termCount := len(st.RightTerminals)
+				st.mu.Unlock()
+				if repo == nil {
+					return
+				}
+				renderRightHubTabBar(p, s, st, repo, activeTab, changedCount, termCount)
+			})
 
-			switch activeTab {
-			case rightTabChanges:
-				renderCompanionGitDiff(p, s, st, repo, diffMode, selectedDiffPath, selectedDiffStaged, diffOldText, diffNewText, commitNotice, prNotice)
-			case rightTabBranches:
-				renderRightBranchesTab(p, s, st, repo, branchNotice)
-			case rightTabCommits:
-				renderRightCommitsTab(p, s, st, repo)
-			case rightTabTerminal:
-				renderRightTerminalTab(p, s, st, repo)
-			case rightTabTrajectory:
-				renderCompanionTrajectoryMinimap(p, s, st, repo)
-			default:
-				renderRightFilesTab(p, s, st, repo)
-			}
+			myui.DynamicOn(func() bool {
+				if s != nil && s.Rev != nil {
+					_ = s.Rev.Get()
+				}
+				if st.rev != nil {
+					_ = st.rev.Get()
+				}
+				st.mu.Lock()
+				isTerm := st.ActiveRightTab == rightTabTerminal
+				st.mu.Unlock()
+				return isTerm
+			}, func(isTerm bool) {
+				if isTerm {
+					renderRightTerminalTab(p, s, st)
+					return
+				}
+				myui.Dynamic(func() {
+					if s != nil && s.Rev != nil {
+						_ = s.Rev.Get()
+					}
+					if st.rev != nil {
+						_ = st.rev.Get()
+					}
+					st.mu.Lock()
+					repo := st.activeRepoLocked()
+					activeTab := st.ActiveRightTab
+					if activeTab == "" {
+						activeTab = rightTabFiles
+					}
+					diffMode := st.DiffMode
+					selectedDiffPath := st.SelectedDiffPath
+					selectedDiffStaged := st.SelectedDiffStaged
+					diffOldText := st.DiffOldText
+					diffNewText := st.DiffNewText
+					commitNotice := st.CommitNotice
+					prNotice := st.PRNotice
+					branchNotice := st.BranchNotice
+					st.mu.Unlock()
+					if repo == nil {
+						return
+					}
+					switch activeTab {
+					case rightTabChanges:
+						renderCompanionGitDiff(p, s, st, repo, diffMode, selectedDiffPath, selectedDiffStaged, diffOldText, diffNewText, commitNotice, prNotice)
+					case rightTabBranches:
+						renderRightBranchesTab(p, s, st, repo, branchNotice)
+					case rightTabCommits:
+						renderRightCommitsTab(p, s, st, repo)
+					case rightTabTrajectory:
+						renderCompanionTrajectoryMinimap(p, s, st, repo)
+					default:
+						renderRightFilesTab(p, s, st, repo)
+					}
+				})
+			})
 		})
 }
 
@@ -3824,137 +4057,148 @@ func renderRightCommitsTab(p components.Palette, s *shell.Shell, st *projectsVie
 		})
 }
 
-func renderRightTerminalTab(p components.Palette, s *shell.Shell, st *projectsViewState, repo *projectRepoEntry) {
-	wt := repo.ActiveWorktree
-	if wt == "" {
-		wt = repo.Path
-	}
-
-	st.mu.Lock()
-	if len(st.RightTerminals) == 0 {
-		seq := st.NextTabSeq
-		st.NextTabSeq++
-		tid := fmt.Sprintf("term-%d", seq)
-		st.RightTerminals = append(st.RightTerminals, rightTerminalTab{
-			TermID: tid,
-			Title:  fmt.Sprintf("%s %d", shellDisplayTitle(resolveLoginShell()), seq),
-		})
-		st.ActiveRightTermID = tid
-		st.ensurePTYLocked(s, tid, wt, p.Terminal)
-	}
-	terms := append([]rightTerminalTab(nil), st.RightTerminals...)
-	activeID := st.ActiveRightTermID
-	if activeID == "" && len(terms) > 0 {
-		activeID = terms[0].TermID
-		st.ActiveRightTermID = activeID
-	}
-	ptyHandle := st.ensurePTYLocked(s, activeID, wt, p.Terminal)
-	st.mu.Unlock()
-
+func renderRightTerminalTab(p components.Palette, s *shell.Shell, st *projectsViewState) {
 	myui.Column().
 		Label("projects-right-terminal").
 		Style(style.Grow(1), style.MinHeight(0), style.Background(p.Page)).
 		Children(func() {
 			// 32px multi-instance terminal sub-tab strip: [zsh 1 ×] [zsh 2 ×] [+]
-			myui.Row().
-				Style(
-					style.Height(32),
-					style.Width(style.Percent(100)),
-					style.NoShrink(true),
-					style.PaddingX(8),
-					style.Gap(4),
-					style.Align(style.Center),
-					style.Background(p.Side),
-					style.BorderWidth(0, 0, 1, 0),
-					style.BorderColor(p.Line),
-				).
-				Children(func() {
-					for _, rt := range terms {
-						cur := rt
-						isAct := cur.TermID == activeID
-						bg := style.Transparent
-						fg := p.Muted
-						if isAct {
-							bg = p.Page
-							fg = p.Ink
+			myui.Dynamic(func() {
+				if s != nil && s.Rev != nil {
+					_ = s.Rev.Get()
+				}
+				if st.rev != nil {
+					_ = st.rev.Get()
+				}
+				st.mu.Lock()
+				repo := st.activeRepoLocked()
+				if repo == nil {
+					st.mu.Unlock()
+					return
+				}
+				wt := repo.ActiveWorktree
+				if wt == "" {
+					wt = repo.Path
+				}
+				if len(st.RightTerminals) == 0 {
+					seq := st.NextTabSeq
+					st.NextTabSeq++
+					tid := fmt.Sprintf("term-%d", seq)
+					st.RightTerminals = append(st.RightTerminals, rightTerminalTab{
+						TermID: tid,
+						Title:  fmt.Sprintf("%s %d", shellDisplayTitle(resolveLoginShell()), seq),
+					})
+					st.ActiveRightTermID = tid
+					st.ensurePTYLocked(s, tid, wt, p.Terminal)
+				}
+				terms := append([]rightTerminalTab(nil), st.RightTerminals...)
+				activeID := st.ActiveRightTermID
+				if activeID == "" && len(terms) > 0 {
+					activeID = terms[0].TermID
+					st.ActiveRightTermID = activeID
+				}
+				st.mu.Unlock()
+
+				myui.Row().
+					Style(
+						style.Height(32),
+						style.Width(style.Percent(100)),
+						style.NoShrink(true),
+						style.PaddingX(8),
+						style.Gap(4),
+						style.Align(style.Center),
+						style.Background(p.Side),
+						style.BorderWidth(0, 0, 1, 0),
+						style.BorderColor(p.Line),
+					).
+					Children(func() {
+						for _, rt := range terms {
+							cur := rt
+							isAct := cur.TermID == activeID
+							bg := style.Transparent
+							fg := p.Muted
+							if isAct {
+								bg = p.Page
+								fg = p.Ink
+							}
+							myui.Row().
+								Style(
+									style.Height(22),
+									style.Padding(0, 4, 0, 7),
+									style.Gap(4),
+									style.Align(style.Center),
+									style.Radius(5),
+									style.Background(bg),
+									style.NoShrink(true),
+								).
+								Children(func() {
+									myui.ButtonBase().
+										Label("right-term-tab-"+cur.TermID).
+										Style(
+											style.Direction(style.Horizontal),
+											style.Gap(4),
+											style.Align(style.Center),
+											style.Cursor(style.CursorPointer),
+										).
+										OnClick(func() {
+											st.mu.Lock()
+											st.ActiveRightTermID = cur.TermID
+											st.mu.Unlock()
+											st.bump(s)
+										}).
+										Children(func() {
+											components.Icon("terminal", 11.5, fg)
+											myui.Text(cur.Title).Style(
+												style.Font(components.DefaultTypography.Mono),
+												style.FontSize(11),
+												style.FontWeight(500),
+												style.TextColor(fg),
+												style.NoWrap(true),
+											)
+										})
+									myui.ButtonBase().
+										Label("close-right-term-"+cur.TermID).
+										Style(
+											style.Width(14),
+											style.Height(14),
+											style.Align(style.Center),
+											style.Justify(style.Center),
+											style.Radius(3),
+											style.Cursor(style.CursorPointer),
+											style.Hover(style.Background(p.Hover)),
+										).
+										OnClick(func() {
+											st.closeRightTerminal(s, cur.TermID)
+										}).
+										Children(func() {
+											components.Icon("close", 9, p.Faint)
+										})
+								})
 						}
-						myui.Row().
+
+						myui.ButtonBase().
+							Label("right-term-new").
+							Tooltip(locales.ProjectsNewTerminal()).
 							Style(
+								style.Width(22),
 								style.Height(22),
-								style.Padding(0, 4, 0, 7),
-								style.Gap(4),
 								style.Align(style.Center),
+								style.Justify(style.Center),
 								style.Radius(5),
-								style.Background(bg),
+								style.Cursor(style.CursorPointer),
 								style.NoShrink(true),
+								style.Hover(style.Background(p.Hover)),
 							).
+							OnClick(func() {
+								st.openNewRightTerminal(p, s, repo)
+							}).
 							Children(func() {
-								myui.ButtonBase().
-									Label("right-term-tab-"+cur.TermID).
-									Style(
-										style.Direction(style.Horizontal),
-										style.Gap(4),
-										style.Align(style.Center),
-										style.Cursor(style.CursorPointer),
-									).
-									OnClick(func() {
-										st.mu.Lock()
-										st.ActiveRightTermID = cur.TermID
-										st.mu.Unlock()
-										st.bump(s)
-									}).
-									Children(func() {
-										components.Icon("terminal", 11.5, fg)
-										myui.Text(cur.Title).Style(
-											style.Font(components.DefaultTypography.Mono),
-											style.FontSize(11),
-											style.FontWeight(500),
-											style.TextColor(fg),
-											style.NoWrap(true),
-										)
-									})
-								myui.ButtonBase().
-									Label("close-right-term-"+cur.TermID).
-									Style(
-										style.Width(14),
-										style.Height(14),
-										style.Align(style.Center),
-										style.Justify(style.Center),
-										style.Radius(3),
-										style.Cursor(style.CursorPointer),
-										style.Hover(style.Background(p.Hover)),
-									).
-									OnClick(func() {
-										st.closeRightTerminal(s, cur.TermID)
-									}).
-									Children(func() {
-										components.Icon("close", 9, p.Faint)
-									})
+								components.Icon("add", 12, p.Muted)
 							})
-					}
+					})
+			})
 
-					myui.ButtonBase().
-						Label("right-term-new").
-						Tooltip(locales.ProjectsNewTerminal()).
-						Style(
-							style.Width(22),
-							style.Height(22),
-							style.Align(style.Center),
-							style.Justify(style.Center),
-							style.Radius(5),
-							style.Cursor(style.CursorPointer),
-							style.NoShrink(true),
-							style.Hover(style.Background(p.Hover)),
-						).
-						OnClick(func() {
-							st.openNewRightTerminal(p, s, repo)
-						}).
-						Children(func() {
-							components.Icon("add", 12, p.Muted)
-						})
-				})
-
-			renderProjectTerminalPane(p, s, st, activeID, ptyHandle, repo)
+			renderProjectTerminalPane(p, s, st)
 		})
 }
 
@@ -4448,44 +4692,100 @@ func renderCompanionTrajectoryMinimap(p components.Palette, s *shell.Shell, st *
 					)
 					return
 				}
+				stepDurations := ComputeStepDurations(events)
+				zh := s != nil && s.Locale == protocol.LocaleZh
 				for _, ev := range events {
 					cur := ev
+					if cur.Type == protocol.SessionEventTypeLlmUsage || cur.Type == protocol.SessionEventTypeRunStart || cur.Type == protocol.SessionEventTypeRunEnd {
+						continue
+					}
 					dotCol := p.Leaf
-					if cur.IsFailure() {
+					if cur.IsFailure() || (cur.Ok != nil && !*cur.Ok) {
 						dotCol = p.Berry
 					} else if cur.Type == protocol.SessionEventTypePermissionRequest || cur.Type == protocol.SessionEventTypeInteractionRequest {
 						dotCol = p.Wheat
+					} else if cur.Type == protocol.SessionEventTypeAssistantThinking {
+						dotCol = p.Muted
+					} else if cur.Type == protocol.SessionEventTypeToolCall && cur.Ok == nil {
+						dotCol = p.Water
 					}
+					title := string(cur.Type)
+					detail := cur.Summary()
+					var pv ToolPreviewData
+					isTool := cur.Type == protocol.SessionEventTypeToolCall
+					switch cur.Type {
+					case protocol.SessionEventTypeUserMessage:
+						if zh {
+							title = "用户消息"
+						} else {
+							title = "User"
+						}
+					case protocol.SessionEventTypeAssistantMessage:
+						if zh {
+							title = "回复"
+						} else {
+							title = "Assistant"
+						}
+					case protocol.SessionEventTypeAssistantThinking:
+						if zh {
+							title = "深度思考"
+						} else {
+							title = "Thinking"
+						}
+					case protocol.SessionEventTypeToolCall:
+						pv = BuildToolPreview(cur)
+						verb := ToolOperationVerb(cur, pv, zh)
+						if verb != "" {
+							title = verb
+						} else {
+							title = pv.ToolName
+						}
+						detail = pv.Title
+					}
+					dur := FormatChatDurationLocale(stepDurations[cur.Seq], zh)
 					myui.Column().
 						Style(
 							style.Width(style.Percent(100)),
-							style.Padding(8, 10, 8, 10),
-							style.Gap(3),
+							style.Padding(7, 10, 7, 10),
+							style.Gap(4),
 							style.Radius(8),
 							style.Background(p.Elevated),
 							style.BorderWidth(1),
 							style.BorderColor(p.Line),
 						).
 						Children(func() {
-							myui.Row().Style(style.Width(style.Percent(100)), style.Align(style.Center), style.Justify(style.SpaceBetween)).Children(func() {
-								myui.Row().Style(style.Align(style.Center), style.Gap(6)).Children(func() {
+							myui.Row().Style(style.Width(style.Percent(100)), style.Align(style.Center), style.Justify(style.SpaceBetween), style.Gap(6)).Children(func() {
+								myui.Row().Style(style.Align(style.Center), style.Gap(6), style.Grow(1), style.MinWidth(0)).Children(func() {
 									components.StatusDot(6, dotCol)
-									myui.Text(string(cur.Type)).Style(
-										style.Font(components.DefaultTypography.Mono),
-										style.FontSize(11),
+									myui.Text(title).Style(
+										style.Font(components.DefaultTypography.Sans),
+										style.FontSize(11.5),
 										style.FontWeight(500),
 										style.TextColor(p.Ink),
+										style.NoWrap(true),
 									)
 								})
-								myui.Textf("#%d", cur.Seq).Style(
-									style.Font(components.DefaultTypography.Mono),
-									style.FontSize(10.5),
-									style.TextColor(p.Faint),
-								)
+								myui.Row().Style(style.Align(style.Center), style.Gap(5), style.NoShrink(true)).Children(func() {
+									if isTool {
+										renderToolHeaderChips(p, pv, zh)
+									}
+									if dur != "" {
+										myui.Text(dur).Style(
+											style.Font(components.DefaultTypography.Sans),
+											style.FontSize(10.5),
+											style.TextColor(p.Faint),
+											style.NoWrap(true),
+										)
+									}
+								})
 							})
-							if txt := cur.Summary(); txt != "" {
+							if txt := strings.TrimSpace(detail); txt != "" {
+								fam := components.DefaultTypography.Sans
+								if isTool && (pv.Kind == ToolPreviewRead || pv.Kind == ToolPreviewEdit || pv.Kind == ToolPreviewSearch || (pv.Kind == ToolPreviewBash && pv.Description == "")) {
+									fam = components.DefaultTypography.Mono
+								}
 								myui.Text(projectsTruncateRunes(txt, 96)).Style(
-									style.Font(components.DefaultTypography.Sans),
+									style.Font(fam),
 									style.FontSize(11.5),
 									style.TextColor(p.Muted),
 								)

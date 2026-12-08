@@ -66,6 +66,28 @@ func (s VvMarkdownSize) RootGapPt() float32 {
 	}
 }
 
+// ParagraphMyPt returns vertical margin around paragraphs, calibrated to VvMarkdownSize.
+func (s VvMarkdownSize) ParagraphMyPt() float32 {
+	switch s {
+	case MarkdownSizeSm:
+		return 2.5
+	case MarkdownSizeDoc:
+		return 5.0
+	default:
+		return 3.0
+	}
+}
+
+// ListItemMyPt returns vertical margin around list items.
+func (s VvMarkdownSize) ListItemMyPt() float32 {
+	switch s {
+	case MarkdownSizeDoc:
+		return 2.5
+	default:
+		return 0.5
+	}
+}
+
 // HeadingPt returns the point size for heading level 1..6.
 func (s VvMarkdownSize) HeadingPt(level int) float32 {
 	switch level {
@@ -108,6 +130,101 @@ func (s VvMarkdownSize) HeadingPt(level int) float32 {
 			return 12.0
 		}
 		return 13.0
+	}
+}
+
+// HeadingLineHeightPt returns tight calibrated display leading for heading level 1..6.
+func (s VvMarkdownSize) HeadingLineHeightPt(level int) float32 {
+	switch level {
+	case 1:
+		switch s {
+		case MarkdownSizeSm:
+			return 21.5
+		case MarkdownSizeDoc:
+			return 32.0
+		default:
+			return 24.5
+		}
+	case 2:
+		switch s {
+		case MarkdownSizeSm:
+			return 20.0
+		case MarkdownSizeDoc:
+			return 25.0
+		default:
+			return 22.5
+		}
+	case 3:
+		switch s {
+		case MarkdownSizeSm:
+			return 20.0
+		case MarkdownSizeDoc:
+			return 23.0
+		default:
+			return 22.0
+		}
+	default:
+		return s.LineHeightPt()
+	}
+}
+
+// HeadingMarginsPt returns calibrated (top, bottom, bottomPadding) margins for heading level 1..6.
+func (s VvMarkdownSize) HeadingMarginsPt(level int) (mt, mb, pb float32) {
+	switch level {
+	case 1:
+		switch s {
+		case MarkdownSizeSm:
+			return 10.0, 4.0, 3.0
+		case MarkdownSizeDoc:
+			return 6.0, 8.0, 10.0
+		default:
+			return 14.0, 6.0, 4.0
+		}
+	case 2:
+		switch s {
+		case MarkdownSizeSm:
+			return 8.0, 3.0, 2.0
+		case MarkdownSizeDoc:
+			return 22.0, 5.0, 7.0
+		default:
+			return 12.0, 4.0, 3.0
+		}
+	case 3:
+		switch s {
+		case MarkdownSizeSm:
+			return 6.0, 2.0, 0
+		case MarkdownSizeDoc:
+			return 16.0, 3.0, 0
+		default:
+			return 9.0, 3.0, 0
+		}
+	case 4:
+		switch s {
+		case MarkdownSizeSm:
+			return 5.0, 1.5, 0
+		case MarkdownSizeDoc:
+			return 12.0, 2.0, 0
+		default:
+			return 7.0, 2.0, 0
+		}
+	case 5:
+		switch s {
+		case MarkdownSizeSm:
+			return 4.0, 1.0, 0
+		case MarkdownSizeDoc:
+			return 8.0, 1.5, 0
+		default:
+			return 5.0, 1.0, 0
+		}
+	default:
+		switch s {
+		case MarkdownSizeSm:
+			return 3.0, 1.0, 0
+		case MarkdownSizeDoc:
+			return 6.0, 1.0, 0
+		default:
+			return 4.0, 1.0, 0
+		}
 	}
 }
 
@@ -377,7 +494,7 @@ func RenderMarkdown(p components.Palette, props VvMarkdownProps) myui.Element {
 	segments := SplitAttachmentImages(props.Source)
 	return myui.Column().Style(
 		style.Gap(props.Size.RootGapPt()),
-		style.Width(width),
+		style.Width(style.Percent(100)),
 	).Children(func() {
 		if len(segments) == 0 && strings.TrimSpace(props.Source) != "" {
 			renderMarkdownChunk(p, props.Source, props, dir, seenIssues, &taskCounter, width)
@@ -396,6 +513,13 @@ func RenderMarkdown(p components.Palette, props VvMarkdownProps) myui.Element {
 	})
 }
 
+type mdRenderCtx struct {
+	textColor    style.Color
+	inListItem   bool
+	inBlockquote bool
+	isFirstBlock bool
+}
+
 func renderMarkdownChunk(
 	p components.Palette,
 	src string,
@@ -412,8 +536,12 @@ func renderMarkdownChunk(
 		eng.Configure(props.Mentions, props.AllowGenUI || props.AllowWidget)
 	}
 	upd := eng.Update(src, props.Streaming, props.Streaming)
-	for _, sblk := range upd.Document.Blocks {
-		renderStreamDocBlock(p, sblk, upd.OpenFence, props, dir, seenIssues, taskCounter, width)
+	for idx, sblk := range upd.Document.Blocks {
+		ctx := mdRenderCtx{
+			textColor:    p.Ink,
+			isFirstBlock: idx == 0,
+		}
+		renderStreamDocBlock(p, sblk, upd.OpenFence, props, dir, seenIssues, taskCounter, width, ctx)
 	}
 }
 
@@ -426,6 +554,7 @@ func renderStreamDocBlock(
 	seenIssues map[uint32]bool,
 	taskCounter *int,
 	width float32,
+	ctx mdRenderCtx,
 ) {
 	if sblk.CustomKind == CustomLiveFence {
 		body := sblk.Block.Code
@@ -448,6 +577,11 @@ func renderStreamDocBlock(
 	case markdown.BlockHeading:
 		level := max(1, min(6, blk.Level))
 		pt := props.Size.HeadingPt(level)
+		lh := props.Size.HeadingLineHeightPt(level)
+		mt, mb, pb := props.Size.HeadingMarginsPt(level)
+		if ctx.isFirstBlock {
+			mt = 0
+		}
 		weight := 600
 		if level == 1 {
 			weight = 700
@@ -456,23 +590,48 @@ func renderStreamDocBlock(
 		if level == 6 {
 			fg = p.Muted
 		}
-		myui.Column().Style(style.Gap(4), style.MarginTop(6)).Children(func() {
-			renderRichInlines(p, blk.Inlines, pt, weight, fg, props, dir, seenIssues, width)
-			if props.Size.IsDoc() && (level == 1 || level == 2) {
-				components.Divider(p)
-			}
+		attrs := []style.Attr{
+			style.Width(style.Percent(100)),
+			style.MarginTop(mt),
+			style.MarginBottom(mb),
+		}
+		if pb > 0 {
+			attrs = append(attrs, style.PaddingBottom(pb))
+		}
+		if props.Size.IsDoc() && (level == 1 || level == 2) {
+			attrs = append(attrs, style.BorderWidth(0, 0, 1, 0), style.BorderColor(p.Line))
+		}
+		myui.Column().Style(attrs...).Children(func() {
+			renderRichInlines(p, blk.Inlines, pt, lh, weight, fg, props, dir, seenIssues, width)
 		})
 
 	case markdown.BlockParagraph:
-		renderRichInlines(p, blk.Inlines, props.Size.BodyPt(), 400, p.Ink, props, dir, seenIssues, width)
+		my := props.Size.ParagraphMyPt()
+		if ctx.inListItem && !props.Size.IsDoc() {
+			my = 0
+		}
+		fg := ctx.textColor
+		if fg.A == 0 {
+			fg = p.Ink
+		}
+		if my > 0 {
+			myui.Box().Style(style.Width(style.Percent(100)), style.MarginY(my)).Children(func() {
+				renderRichInlines(p, blk.Inlines, props.Size.BodyPt(), props.Size.LineHeightPt(), 400, fg, props, dir, seenIssues, width)
+			})
+		} else {
+			renderRichInlines(p, blk.Inlines, props.Size.BodyPt(), props.Size.LineHeightPt(), 400, fg, props, dir, seenIssues, width)
+		}
 
 	case markdown.BlockCodeBlock:
-		widgets.CodeBlock(p, widgets.CodeBlockOptions{
-			Language:        blk.Language,
-			Code:            strings.TrimSuffix(blk.Code, "\n"),
-			Highlight:       props.Highlight,
-			ShowLineNumbers: true,
-			OnCopy:          props.OnCodeCopy,
+		myui.Box().Style(style.Width(style.Percent(100)), style.MarginY(4)).Children(func() {
+			widgets.CodeBlock(p, widgets.CodeBlockOptions{
+				Language:        blk.Language,
+				Code:            strings.TrimSuffix(blk.Code, "\n"),
+				Highlight:       props.Highlight,
+				ShowLineNumbers: props.Size.IsDoc(),
+				FoldLines:       16,
+				OnCopy:          props.OnCodeCopy,
+			})
 		})
 
 	case markdown.BlockBlockquote:
@@ -485,16 +644,22 @@ func renderStreamDocBlock(
 		renderTableBlock(p, blk, props, dir, seenIssues, width)
 
 	case markdown.BlockThematicBreak:
+		my := float32(8.0)
+		if props.Size.IsDoc() {
+			my = 16.0
+		}
 		myui.Box().Style(
 			style.Height(1),
-			style.MarginY(6),
+			style.MarginY(my),
 			style.Width(style.Percent(100)),
 			style.Background(p.Line),
 		)
 
 	case markdown.BlockMath:
 		myui.Box().Style(
-			style.PaddingX(10),
+			style.Width(style.Percent(100)),
+			style.MarginY(4),
+			style.PaddingX(12),
 			style.PaddingY(8),
 			style.Radius(6),
 			style.Background(p.CodeBg),
@@ -504,8 +669,9 @@ func renderStreamDocBlock(
 			myui.Text(blk.Math).Style(
 				style.Font(components.DefaultTypography.Mono),
 				style.FontSize(props.Size.BodyPt()-1),
+				style.FixedLineHeight(props.Size.LineHeightPt()-2),
 				style.TextColor(p.Ink),
-			)
+			).Selectable()
 		})
 
 	case markdown.BlockHTML:
@@ -567,7 +733,8 @@ func renderFencedCustomOrCode(
 			Language:        "genui",
 			Code:            strings.TrimSuffix(code, "\n"),
 			Highlight:       props.Highlight,
-			ShowLineNumbers: true,
+			ShowLineNumbers: props.Size.IsDoc(),
+			FoldLines:       16,
 			OnCopy:          props.OnCodeCopy,
 		})
 	case "widget":
@@ -583,7 +750,8 @@ func renderFencedCustomOrCode(
 			Language:        "widget",
 			Code:            strings.TrimSuffix(code, "\n"),
 			Highlight:       props.Highlight,
-			ShowLineNumbers: true,
+			ShowLineNumbers: props.Size.IsDoc(),
+			FoldLines:       16,
 			OnCopy:          props.OnCodeCopy,
 		})
 	default:
@@ -591,7 +759,8 @@ func renderFencedCustomOrCode(
 			Language:        lang,
 			Code:            strings.TrimSuffix(code, "\n"),
 			Highlight:       props.Highlight,
-			ShowLineNumbers: true,
+			ShowLineNumbers: props.Size.IsDoc(),
+			FoldLines:       16,
 			OnCopy:          props.OnCodeCopy,
 		})
 	}
@@ -728,15 +897,30 @@ func renderCalloutBlock(p components.Palette, raw string) {
 func calloutToneColors(tone string, p components.Palette) (border, bg, titleFG style.Color) {
 	switch strings.ToLower(strings.TrimSpace(tone)) {
 	case "tip", "ok", "success", "positive":
-		return p.Accent, p.OkSoft, p.OkInk
+		return p.Leaf, p.OkSoft, p.OkInk
+	case "important":
+		return p.Accent, p.Accent.Alpha(0.10), p.Accent
 	case "warn", "warning":
 		return p.Wheat, p.WarnSoft, p.WarnInk
 	case "danger", "bad", "error", "caution":
 		return p.Berry, p.BadSoft, p.Berry
 	case "info", "note":
-		return p.Water, p.Side, p.Water
+		return p.Water, p.Water.Alpha(0.09), p.Water
 	default:
 		return p.LineStrong, p.Side, p.Ink
+	}
+}
+
+func alertIconName(kind string) string {
+	switch kind {
+	case "tip":
+		return "idea"
+	case "important":
+		return "bolt"
+	case "warning", "caution":
+		return "warn"
+	default:
+		return "info"
 	}
 }
 
@@ -749,27 +933,40 @@ func renderBlockquoteOrAlert(
 	taskCounter *int,
 	width float32,
 ) {
+	isDoc := props.Size.IsDoc()
 	if alertKind, restChildren, ok := extractGitHubAlert(blk.Children); ok {
 		border, bg, titleFG := calloutToneColors(alertKind, p)
 		innerW := max(float32(120), width-28)
+		my := float32(4)
+		px, py := float32(12), float32(8)
+		if isDoc {
+			my, px, py = 8, 14, 12
+		}
 		myui.Row().Style(
-			style.MarginY(4),
+			style.Width(style.Percent(100)),
+			style.MarginY(my),
 			style.Radius(8),
 			style.Background(bg),
 			style.BorderWidth(1),
-			style.BorderColor(border.Alpha(0.4)),
+			style.BorderColor(border.Alpha(0.45)),
 			style.Overflow(style.Clip),
 		).Children(func() {
-			myui.Box().Style(style.Width(3), style.Background(border))
-			myui.Column().Style(style.Grow(1), style.Gap(4), style.PaddingX(12), style.PaddingY(8)).Children(func() {
-				myui.Text(strings.ToUpper(alertKind)).Style(
-					style.Font(components.DefaultTypography.Sans),
-					style.FontSize(11.5),
-					style.FontWeight(600),
-					style.TextColor(titleFG),
-				)
-				for _, ch := range restChildren {
-					renderStreamDocBlock(p, StreamDocBlock{Block: ch}, nil, props, dir, seenIssues, taskCounter, innerW)
+			myui.Box().Style(style.Width(3), style.Background(border), style.NoShrink(true))
+			myui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(4), style.PaddingX(px), style.PaddingY(py)).Children(func() {
+				myui.Row().Style(style.Align(style.Center), style.Gap(5)).Children(func() {
+					components.Icon(alertIconName(alertKind), 12, titleFG)
+					myui.Text(strings.ToUpper(alertKind)).Style(
+						style.Font(components.DefaultTypography.Sans),
+						style.FontSize(11.5),
+						style.FontWeight(600),
+						style.TextColor(titleFG),
+					)
+				})
+				for idx, ch := range restChildren {
+					renderStreamDocBlock(p, StreamDocBlock{Block: ch}, nil, props, dir, seenIssues, taskCounter, innerW, mdRenderCtx{
+						textColor:    p.Ink,
+						isFirstBlock: idx == 0,
+					})
 				}
 			})
 		})
@@ -778,16 +975,32 @@ func renderBlockquoteOrAlert(
 
 	innerW := max(float32(120), width-20)
 	barColor := p.Line
-	if props.Size.IsDoc() {
+	borderL := float32(2)
+	my, pl, pr, py, rad := float32(4), float32(12), float32(4), float32(2), float32(4)
+	bg := style.Transparent
+	if isDoc {
 		barColor = p.LineStrong
+		borderL = 3
+		my, pl, pr, py, rad = 8, 14, 12, 6, 6
+		bg = p.Side
 	}
-	myui.Row().Style(style.Gap(10), style.MarginY(4)).Children(func() {
-		myui.Box().Style(style.Width(3), style.Background(barColor), style.Radius(1.5))
-		myui.Column().Style(style.Grow(1), style.Gap(6)).Children(func() {
-			for _, ch := range blk.Children {
-				renderStreamDocBlock(p, StreamDocBlock{Block: ch}, nil, props, dir, seenIssues, taskCounter, innerW)
-			}
-		})
+	myui.Column().Style(
+		style.Width(style.Percent(100)),
+		style.MarginY(my),
+		style.Padding(py, pr, py, pl),
+		style.Gap(4),
+		style.Radius(0, rad, rad, 0),
+		style.Background(bg),
+		style.BorderWidth(0, 0, 0, borderL),
+		style.BorderColor(barColor),
+	).Children(func() {
+		for idx, ch := range blk.Children {
+			renderStreamDocBlock(p, StreamDocBlock{Block: ch}, nil, props, dir, seenIssues, taskCounter, innerW, mdRenderCtx{
+				textColor:    p.Muted,
+				inBlockquote: true,
+				isFirstBlock: idx == 0,
+			})
+		}
 	})
 }
 
@@ -803,17 +1016,18 @@ func extractGitHubAlert(children []markdown.Block) (string, []markdown.Block, bo
 	}{
 		{"[!NOTE]", "note"},
 		{"[!TIP]", "tip"},
-		{"[!IMPORTANT]", "info"},
+		{"[!IMPORTANT]", "important"},
 		{"[!WARNING]", "warning"},
 		{"[!CAUTION]", "caution"},
 	} {
 		if strings.HasPrefix(strings.ToUpper(trimmed), tag.prefix) {
-			after := strings.TrimSpace(trimmed[len(tag.prefix):])
 			var rest []markdown.Block
-			if after != "" {
+			// Preserve inline formatting on the remainder of the first paragraph when possible.
+			firstInlines := stripAlertPrefixFromInlines(children[0].Inlines, tag.prefix)
+			if len(firstInlines) > 0 {
 				rest = append(rest, markdown.Block{
 					Kind:    markdown.BlockParagraph,
-					Inlines: []markdown.Inline{{Kind: markdown.InlineText, Text: after}},
+					Inlines: firstInlines,
 				})
 			}
 			rest = append(rest, children[1:]...)
@@ -821,6 +1035,37 @@ func extractGitHubAlert(children []markdown.Block) (string, []markdown.Block, bo
 		}
 	}
 	return "", nil, false
+}
+
+func stripAlertPrefixFromInlines(inlines []markdown.Inline, prefix string) []markdown.Inline {
+	if len(inlines) == 0 {
+		return nil
+	}
+	out := append([]markdown.Inline(nil), inlines...)
+	if out[0].Kind == markdown.InlineText {
+		lead := strings.TrimLeft(out[0].Text, " \t")
+		if len(lead) >= len(prefix) && strings.EqualFold(lead[:len(prefix)], prefix) {
+			rem := strings.TrimLeft(lead[len(prefix):], " \t\r\n")
+			if rem == "" {
+				out = out[1:]
+				if len(out) > 0 && (out[0].Kind == markdown.InlineSoftBreak || out[0].Kind == markdown.InlineHardBreak) {
+					out = out[1:]
+				}
+			} else {
+				out[0].Text = rem
+			}
+			return out
+		}
+	}
+	// Fallback when the prefix spanned multiple nodes.
+	plain := strings.TrimSpace(markdown.InlinesPlainText(inlines))
+	if len(plain) > len(prefix) {
+		after := strings.TrimSpace(plain[len(prefix):])
+		if after != "" {
+			return []markdown.Inline{{Kind: markdown.InlineText, Text: after}}
+		}
+	}
+	return nil
 }
 
 func renderListBlock(
@@ -836,26 +1081,52 @@ func renderListBlock(
 	if startIdx <= 0 {
 		startIdx = 1
 	}
+	isDoc := props.Size.IsDoc()
 	innerW := max(float32(100), width-36)
+	listMy := float32(3.0)
+	listPl := float32(0.0)
+	itemGap := float32(2.0)
+	if isDoc {
+		listMy = 5.0
+		listPl = 6.0
+		itemGap = 4.0
+	}
 
-	myui.Column().Style(style.Gap(4), style.PaddingLeft(6)).Children(func() {
+	myui.Column().Style(
+		style.Width(style.Percent(100)),
+		style.MarginY(listMy),
+		style.PaddingLeft(listPl),
+		style.Gap(itemGap),
+	).Children(func() {
 		for idx, item := range blk.Items {
 			it := item
-			myui.Row().Style(style.Gap(8), style.Align(style.Start)).Children(func() {
+			myui.Row().Style(
+				style.Width(style.Percent(100)),
+				style.MarginY(props.Size.ListItemMyPt()),
+				style.Gap(6),
+				style.Align(style.Start),
+			).Children(func() {
 				if it.Task {
 					taskIdx := *taskCounter
 					*taskCounter++
 					checked := it.Checked
-					marker := "☐"
-					color := p.Muted
+					boxBg := p.Page
+					boxBorder := p.LineStrong
 					if checked {
-						marker = "☑"
-						color = p.Accent
+						boxBg = p.Accent
+						boxBorder = p.Accent
 					}
 					btn := myui.ButtonBase().Style(
-						style.Width(20),
+						style.Width(16),
+						style.Height(16),
+						style.MarginTop(max(0, (props.Size.LineHeightPt()-16)/2)),
+						style.NoShrink(true),
 						style.Align(style.Center),
 						style.Justify(style.Center),
+						style.Radius(4),
+						style.Background(boxBg),
+						style.BorderWidth(1),
+						style.BorderColor(boxBorder),
 						style.Cursor(style.CursorPointer),
 					).Label(fmt.Sprintf("task-%d", taskIdx))
 					if props.OnTaskPress != nil {
@@ -867,30 +1138,38 @@ func renderListBlock(
 						})
 					}
 					btn.Children(func() {
-						myui.Text(marker).Style(
-							style.Font(components.DefaultTypography.Sans),
-							style.FontSize(props.Size.BodyPt()),
-							style.TextColor(color),
-							style.NoWrap(true),
-						)
+						if checked {
+							components.Icon("check", 11, p.Page)
+						}
 					})
 				} else {
 					marker := "•"
+					markerW := float32(16)
+					align := style.Center
 					if blk.Ordered {
 						marker = fmt.Sprintf("%d.", startIdx+idx)
+						markerW = 22
+						align = style.End
 					}
 					myui.Text(marker).Style(
-						style.Width(20),
+						style.Width(markerW),
+						style.NoShrink(true),
+						style.TextAlign(align),
 						style.Font(components.DefaultTypography.Sans),
 						style.FontSize(props.Size.BodyPt()),
+						style.FixedLineHeight(props.Size.LineHeightPt()),
 						style.TextColor(p.Muted),
 						style.NoWrap(true),
 					)
 				}
 
-				myui.Column().Style(style.Grow(1), style.Gap(4)).Children(func() {
-					for _, childBlk := range it.Blocks {
-						renderStreamDocBlock(p, StreamDocBlock{Block: childBlk}, nil, props, dir, seenIssues, taskCounter, innerW)
+				myui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(3)).Children(func() {
+					for bIdx, childBlk := range it.Blocks {
+						renderStreamDocBlock(p, StreamDocBlock{Block: childBlk}, nil, props, dir, seenIssues, taskCounter, innerW, mdRenderCtx{
+							textColor:    p.Ink,
+							inListItem:   true,
+							isFirstBlock: bIdx == 0,
+						})
 					}
 				})
 			})
@@ -906,42 +1185,70 @@ func renderTableBlock(
 	seenIssues map[uint32]bool,
 	width float32,
 ) {
-	tableSize := float32(13.0)
-	if props.Size.IsDoc() {
-		tableSize = 13.5
+	isDoc := props.Size.IsDoc()
+	cellSize, headSize, cellLH := float32(13.0), float32(12.5), float32(19.5)
+	cellPX, cellPY, rad, tableMy := float32(10.0), float32(6.0), float32(6.0), float32(7.0)
+	if isDoc {
+		cellSize, headSize, cellLH = 13.5, 13.0, 21.0
+		cellPX, cellPY, rad, tableMy = 14.0, 9.0, 8.0, 10.0
 	}
 	colCount := max(1, len(blk.Header))
 	cellW := max(float32(60), (width-24)/float32(colCount))
 
 	myui.Column().Style(
-		style.MarginY(6),
+		style.Width(style.Percent(100)),
+		style.MarginY(tableMy),
 		style.Background(p.Page),
 		style.BorderWidth(1),
 		style.BorderColor(p.Line),
-		style.Radius(6),
+		style.Radius(rad),
 		style.Overflow(style.Clip),
 	).Children(func() {
 		if len(blk.Header) > 0 {
-			myui.Row().Style(style.Background(p.Side), style.PaddingX(10), style.PaddingY(7), style.Gap(8)).Children(func() {
+			myui.Row().Style(
+				style.Width(style.Percent(100)),
+				style.Background(p.Side),
+				style.BorderWidth(0, 0, 1, 0),
+				style.BorderColor(p.Line),
+			).Children(func() {
 				for i, cell := range blk.Header {
 					align := markdownTableAlign(blk.Alignments, i)
-					myui.Column().Style(style.Grow(1), style.Align(align)).Children(func() {
-						renderRichInlines(p, cell.Inlines, tableSize, 600, p.Ink, props, dir, seenIssues, cellW)
+					cellAttrs := []style.Attr{
+						style.Grow(1),
+						style.MinWidth(0),
+						style.PaddingX(cellPX),
+						style.PaddingY(cellPY),
+						style.Align(align),
+					}
+					if i+1 < len(blk.Header) {
+						cellAttrs = append(cellAttrs, style.BorderWidth(0, 1, 0, 0), style.BorderColor(p.Line))
+					}
+					myui.Column().Style(cellAttrs...).Children(func() {
+						renderRichInlines(p, cell.Inlines, headSize, cellLH, 600, p.Ink, props, dir, seenIssues, cellW)
 					})
 				}
 			})
 		}
 		for rIdx, row := range blk.Rows {
-			components.Divider(p)
-			rowAttrs := []style.Attr{style.PaddingX(10), style.PaddingY(6), style.Gap(8)}
-			if rIdx%2 == 1 {
-				rowAttrs = append(rowAttrs, style.Background(p.Hover))
+			rowAttrs := []style.Attr{style.Width(style.Percent(100))}
+			if rIdx+1 < len(blk.Rows) {
+				rowAttrs = append(rowAttrs, style.BorderWidth(0, 0, 1, 0), style.BorderColor(p.Line))
 			}
 			myui.Row().Style(rowAttrs...).Children(func() {
 				for i, cell := range row {
 					align := markdownTableAlign(blk.Alignments, i)
-					myui.Column().Style(style.Grow(1), style.Align(align)).Children(func() {
-						renderRichInlines(p, cell.Inlines, tableSize, 400, p.Ink, props, dir, seenIssues, cellW)
+					cellAttrs := []style.Attr{
+						style.Grow(1),
+						style.MinWidth(0),
+						style.PaddingX(cellPX),
+						style.PaddingY(cellPY),
+						style.Align(align),
+					}
+					if i+1 < len(row) {
+						cellAttrs = append(cellAttrs, style.BorderWidth(0, 1, 0, 0), style.BorderColor(p.Line))
+					}
+					myui.Column().Style(cellAttrs...).Children(func() {
+						renderRichInlines(p, cell.Inlines, cellSize, cellLH, 400, p.Ink, props, dir, seenIssues, cellW)
 					})
 				}
 			})
@@ -964,12 +1271,14 @@ func markdownTableAlign(aligns []markdown.TableAlign, idx int) style.Alignment {
 }
 
 type inlineStyle struct {
-	fontSize float32
-	weight   int
-	italic   bool
-	strike   bool
-	code     bool
-	color    style.Color
+	fontSize   float32
+	lineHeight float32
+	weight     int
+	italic     bool
+	strike     bool
+	code       bool
+	isDoc      bool
+	color      style.Color
 }
 
 // renderRichInlines renders a slice of kit/markdown.Inline nodes inside mygo/ui RichText so
@@ -979,6 +1288,7 @@ func renderRichInlines(
 	p components.Palette,
 	inlines []markdown.Inline,
 	fontSize float32,
+	lineHeight float32,
 	weight int,
 	color style.Color,
 	props VvMarkdownProps,
@@ -989,7 +1299,13 @@ func renderRichInlines(
 	if len(inlines) == 0 {
 		return
 	}
-	baseStyle := inlineStyle{fontSize: fontSize, weight: weight, color: color}
+	baseStyle := inlineStyle{
+		fontSize:   fontSize,
+		lineHeight: lineHeight,
+		weight:     weight,
+		isDoc:      props.Size.IsDoc(),
+		color:      color,
+	}
 
 	rt := myui.RichText(func() {
 		var walk func(nodes []markdown.Inline, st inlineStyle)
@@ -1039,7 +1355,11 @@ func renderRichInlines(
 
 				case markdown.InlineStrong:
 					nst := st
-					nst.weight = 700
+					if nst.weight < 600 {
+						nst.weight = 600
+					} else {
+						nst.weight = 700
+					}
 					walk(n.Children, nst)
 
 				case markdown.InlineEmphasis:
@@ -1091,8 +1411,10 @@ func renderRichInlines(
 
 		walk(inlines, baseStyle)
 	}).Style(
+		style.Width(style.Percent(100)),
 		style.Font(components.DefaultTypography.Sans),
 		style.FontSize(fontSize),
+		style.FixedLineHeight(lineHeight),
 		style.FontWeight(weight),
 		style.TextColor(color),
 	)
@@ -1108,6 +1430,9 @@ func emitInlineText(text string, st inlineStyle, p components.Palette) {
 		style.FontWeight(st.weight),
 		style.TextColor(st.color),
 	}
+	if st.lineHeight > 0 {
+		attrs = append(attrs, style.FixedLineHeight(st.lineHeight))
+	}
 	if st.italic {
 		attrs = append(attrs, style.Italic(true))
 	}
@@ -1115,13 +1440,17 @@ func emitInlineText(text string, st inlineStyle, p components.Palette) {
 		attrs = append(attrs, style.Strikethrough(true))
 	}
 	if st.code {
+		px := float32(4.5)
+		if st.isDoc {
+			px = 5.5
+		}
 		attrs = append(attrs,
 			style.Font(components.DefaultTypography.Mono),
 			style.FontSize(max(11, st.fontSize-1)),
 			style.TextColor(p.Ink),
 			style.Background(p.InlineCode),
 			style.Radius(4),
-			style.PaddingX(4),
+			style.Padding(1, px, 1, px),
 		)
 	}
 	myui.Text(text).Style(attrs...)
@@ -1199,7 +1528,7 @@ func renderStandardLink(
 	st inlineStyle,
 	onLinkPress func(VvLinkPressEvent),
 ) {
-	el := myui.Text(label).Style(
+	attrs := []style.Attr{
 		style.Font(components.DefaultTypography.Sans),
 		style.FontSize(st.fontSize),
 		style.FontWeight(st.weight),
@@ -1208,7 +1537,11 @@ func renderStandardLink(
 		style.DecorationColor(p.Ink.Alpha(0.42)),
 		style.Cursor(style.CursorPointer),
 		style.Hover(style.Background(p.Hover)),
-	).Label(label).Tooltip(href)
+	}
+	if st.lineHeight > 0 {
+		attrs = append(attrs, style.FixedLineHeight(st.lineHeight))
+	}
+	el := myui.Text(label).Style(attrs...).Label(label).Tooltip(href)
 	if onLinkPress != nil {
 		u := href
 		el.OnClick(func() {

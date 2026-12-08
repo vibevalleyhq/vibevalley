@@ -166,6 +166,63 @@ func TestVvMarkdownHeadlessRenderAndInteractions(t *testing.T) {
 	}
 }
 
+func TestVvMarkdownCalibratedTypographyAlertsAndCodeFold(t *testing.T) {
+	// Verify calibrated heading hierarchy and tight display leading across all 3 presets.
+	for _, sz := range []VvMarkdownSize{MarkdownSizeSm, MarkdownSizeBase, MarkdownSizeDoc} {
+		if !(sz.HeadingPt(1) > sz.HeadingPt(2) && sz.HeadingPt(2) > sz.HeadingPt(3) && sz.HeadingPt(3) >= sz.BodyPt()) {
+			t.Fatalf("heading hierarchy broken for size=%v", sz)
+		}
+		h1Ratio := sz.HeadingLineHeightPt(1) / sz.HeadingPt(1)
+		h2Ratio := sz.HeadingLineHeightPt(2) / sz.HeadingPt(2)
+		if h1Ratio < 1.15 || h1Ratio > 1.35 || h2Ratio < 1.20 || h2Ratio > 1.40 {
+			t.Fatalf("heading line-height ratio out of calibrated range for size=%v: h1=%.2f h2=%.2f", sz, h1Ratio, h2Ratio)
+		}
+	}
+
+	// Long 20-line code block should fold at 16 lines and expand via "code-more", and GitHub alert should preserve inline formatting.
+	var codeLines []string
+	for i := 1; i <= 20; i++ {
+		codeLines = append(codeLines, "line_"+string(rune('a'+(i%26))))
+	}
+	src := strings.Join([]string{
+		"> [!IMPORTANT]",
+		"> Keep **bold** and `inline_code` intact.",
+		"",
+		"> Plain muted blockquote.",
+		"",
+		"```go",
+		strings.Join(codeLines, "\n"),
+		"```",
+	}, "\n")
+
+	tester := myui.NewTester(func() {
+		VvMarkdown(components.LightPalette, VvMarkdownProps{
+			Source:     src,
+			Size:       MarkdownSizeBase,
+			Selectable: true,
+		})
+	}, 680, 900)
+
+	if !tester.HasText("IMPORTANT") || !tester.HasText("inline_code") || !tester.HasText("Plain muted blockquote.") {
+		t.Fatalf("expected formatted alert and blockquote rendered, got texts=%v", tester.Texts())
+	}
+	if !tester.HasText("go · 20 lines") {
+		t.Fatalf("expected calibrated code header 'go · 20 lines', got texts=%v", tester.Texts())
+	}
+	if err := tester.Click("code-more"); err != nil {
+		t.Fatalf("click code-more fold toggle: %v", err)
+	}
+	if !tester.HasText("Show less") {
+		t.Fatalf("expected expanded code block to show 'Show less', got texts=%v", tester.Texts())
+	}
+	if err := tester.Click("code-wrap"); err != nil {
+		t.Fatalf("click code-wrap toggle: %v", err)
+	}
+	if !tester.HasText("Unwrap") {
+		t.Fatalf("expected wrap toggle to switch to 'Unwrap', got texts=%v", tester.Texts())
+	}
+}
+
 func TestVvGenUiStreamingInteractiveAndFallback(t *testing.T) {
 	p := components.DarkPalette
 	sess := NewGenUiSession()

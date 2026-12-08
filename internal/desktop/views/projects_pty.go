@@ -85,9 +85,6 @@ func SpawnProjectTerminal(cwd string, pal components.TerminalPalette, onWake fun
 				handle.title = title
 				handle.mu.Unlock()
 			}
-			if onWake != nil {
-				onWake()
-			}
 		},
 		OnExit: func(_ int) {
 			handle.mu.Lock()

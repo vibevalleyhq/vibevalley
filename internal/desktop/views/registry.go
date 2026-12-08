@@ -229,6 +229,7 @@ func (w *Workbench) Bind(s *shell.Shell) {
 	if s == nil {
 		return
 	}
+	s.ReactiveMainView = true
 	s.RenderMainView = func(sh *shell.Shell) {
 		w.RenderRoute(sh)
 	}
@@ -262,39 +263,48 @@ func (w *Workbench) Bind(s *shell.Shell) {
 }
 
 // RenderRoute dispatches the active shell.RouteID to its pure-Go mygo/ui view.
+// RouteProjects and RouteChannels manage their own fine-grained reactive subtrees
+// so their composers and live Ghostty terminals stay mounted across s.Bump() ticks.
 func (w *Workbench) RenderRoute(s *shell.Shell) {
 	switch s.Route {
-	case shell.RouteDashboard:
-		w.dispatchDashboard(s)
-	case shell.RouteBoard:
-		w.renderBoardView(s)
 	case shell.RouteProjects:
 		w.dispatchProjects(s)
-	case shell.RouteSessions:
-		w.renderSessionsView(s)
+		return
 	case shell.RouteChannels:
 		w.renderChannelsView(s)
-	case shell.RouteInbox:
-		w.renderInboxView(s)
-	case shell.RouteNotes:
-		w.dispatchNotes(s)
-	case shell.RouteVideo:
-		w.dispatchVideo(s)
-	case shell.RouteMedia:
-		w.dispatchMedia(s)
-	case shell.RouteFarm:
-		w.renderFarmView(s)
-	case shell.RouteRuntimes:
-		w.dispatchRuntimes(s)
-	case shell.RouteAgents:
-		w.dispatchAgents(s)
-	case shell.RouteSettings:
-		w.renderSettingsView(s)
-	case shell.RouteDevTools:
-		w.renderDevToolsView(s)
-	default:
-		w.renderBoardView(s)
+		return
 	}
+	myui.Dynamic(func() {
+		_ = s.Rev.Get()
+		switch s.Route {
+		case shell.RouteDashboard:
+			w.dispatchDashboard(s)
+		case shell.RouteBoard:
+			w.renderBoardView(s)
+		case shell.RouteSessions:
+			w.renderSessionsView(s)
+		case shell.RouteInbox:
+			w.renderInboxView(s)
+		case shell.RouteNotes:
+			w.dispatchNotes(s)
+		case shell.RouteVideo:
+			w.dispatchVideo(s)
+		case shell.RouteMedia:
+			w.dispatchMedia(s)
+		case shell.RouteFarm:
+			w.renderFarmView(s)
+		case shell.RouteRuntimes:
+			w.dispatchRuntimes(s)
+		case shell.RouteAgents:
+			w.dispatchAgents(s)
+		case shell.RouteSettings:
+			w.renderSettingsView(s)
+		case shell.RouteDevTools:
+			w.renderDevToolsView(s)
+		default:
+			w.renderBoardView(s)
+		}
+	})
 }
 
 func (w *Workbench) dispatchDashboard(s *shell.Shell) {
@@ -383,51 +393,69 @@ func (w *Workbench) dispatchMedia(s *shell.Shell) {
 }
 
 // RenderSplitPane renders the right-hand split pane (GPU Terminal or File/Diff Viewer).
+// Uses DynamicOn for the terminal mode so the interactive Ghostty terminal view stays
+// mounted across unrelated s.Bump() ticks.
 func (w *Workbench) RenderSplitPane(s *shell.Shell) {
 	p := s.Env.Palette
-	w.mu.RLock()
-	mode := w.SplitMode
-	filePath := w.ViewerFilePath
-	content := w.ViewerContent
-	oldContent := w.ViewerOldContent
-	w.mu.RUnlock()
 
 	myui.Column().
 		Label("workbench-split-pane").
 		Style(style.Grow(1), style.Height(style.Percent(100)), style.Background(p.Page)).
 		Children(func() {
-			components.Toolbar(p, func() {
-				segmentedTabs([]labeledSegment{
-					{ID: "terminal", Display: locales.CommonTerminal(), TestLabel: "Terminal", Icon: "terminal"},
-					{ID: "viewer", Display: locales.RegistryViewer(), TestLabel: "Viewer", Icon: "diff"},
-				}, mode, false, func(next string) {
-					w.mu.Lock()
-					w.SplitMode = next
-					w.mu.Unlock()
-					s.Bump()
-				}, p)
-			}, func() {
-				components.IconButton("close", locales.RegistryCloseSplitPane(), false, p).OnClick(func() {
-					s.SplitPaneOpen = false
-					s.Bump()
+			myui.Dynamic(func() {
+				_ = s.Rev.Get()
+				w.mu.RLock()
+				mode := w.SplitMode
+				w.mu.RUnlock()
+				components.Toolbar(p, func() {
+					segmentedTabs([]labeledSegment{
+						{ID: "terminal", Display: locales.CommonTerminal(), TestLabel: "Terminal", Icon: "terminal"},
+						{ID: "viewer", Display: locales.RegistryViewer(), TestLabel: "Viewer", Icon: "diff"},
+					}, mode, false, func(next string) {
+						w.mu.Lock()
+						w.SplitMode = next
+						w.mu.Unlock()
+						s.Bump()
+					}, p)
+				}, func() {
+					components.IconButton("close", locales.RegistryCloseSplitPane(), false, p).OnClick(func() {
+						s.SplitPaneOpen = false
+						s.Bump()
+					})
 				})
 			})
 
 			myui.Column().Style(style.Grow(1), style.MinHeight(0), style.Padding(10)).Children(func() {
-				if mode == "terminal" {
-					w.renderSplitTerminalView(s, p)
-				} else {
-					surfaces.ViewerSurface(p, w.ViewerState, surfaces.ViewerSurfaceOptions{
-						FilePath:    filePath,
-						Language:    "go",
-						Content:     content,
-						OldContent:  oldContent,
-						DiffLines:   widgets.ComputeLineDiff(oldContent, content),
-						LayoutCache: s.Env.LayoutCache,
-						Highlight:   widgets.ShikiHighlight,
-						Width:       396,
+				myui.DynamicOn(func() bool {
+					_ = s.Rev.Get()
+					w.mu.RLock()
+					isTerm := w.SplitMode == "terminal"
+					w.mu.RUnlock()
+					return isTerm
+				}, func(isTerm bool) {
+					if isTerm {
+						w.renderSplitTerminalView(s, p)
+						return
+					}
+					myui.Dynamic(func() {
+						_ = s.Rev.Get()
+						w.mu.RLock()
+						filePath := w.ViewerFilePath
+						content := w.ViewerContent
+						oldContent := w.ViewerOldContent
+						w.mu.RUnlock()
+						surfaces.ViewerSurface(p, w.ViewerState, surfaces.ViewerSurfaceOptions{
+							FilePath:    filePath,
+							Language:    "go",
+							Content:     content,
+							OldContent:  oldContent,
+							DiffLines:   widgets.ComputeLineDiff(oldContent, content),
+							LayoutCache: s.Env.LayoutCache,
+							Highlight:   widgets.ShikiHighlight,
+							Width:       396,
+						})
 					})
-				}
+				})
 			})
 		})
 }

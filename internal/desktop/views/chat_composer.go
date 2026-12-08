@@ -3,6 +3,7 @@ package views
 import (
 	"fmt"
 	"math"
+	"path/filepath"
 	"strings"
 	"vibevalley.dev/vibevalley/locales"
 
@@ -165,25 +166,42 @@ func chatPermissionModeDisplay(mode protocol.SessionPermissionMode, zh bool) (ic
 	}
 }
 
-// FloatingTaskHud renders the middle-right absolute floating task radar pill / compact card
-// matching apps/mac/ui/workspace/chat/FloatingTaskHud.tsx:90-300. Renders NOTHING when !summary.HasContent.
+func hudIssueStatusColor(status protocol.IssueStatus, p components.Palette) style.Color {
+	switch status {
+	case protocol.IssueStatusInProgress:
+		return p.Water
+	case protocol.IssueStatusDone:
+		return p.Leaf
+	case protocol.IssueStatusInReview:
+		return p.Wheat
+	case protocol.IssueStatusCanceled:
+		return p.Berry
+	default:
+		return p.Faint
+	}
+}
+
+// FloatingTaskHud renders the polished top-right floating task radar pill / compact card
+// matching apps/mac/ui/workspace/chat/FloatingTaskHud.tsx. Renders NOTHING when !summary.HasContent.
 func FloatingTaskHud(p components.Palette, s *shell.Shell, st *projectsViewState, opts ChatComposerOptions) {
 	if !opts.HudSummary.HasContent {
 		return
 	}
 
+	zh := s != nil && s.Locale == protocol.LocaleZh
 	expanded := opts.TaskHudOpen || opts.TaskHudPinned
 	activeAgents := opts.HudSummary.RunningSubagents + opts.HudSummary.WorkingSwarmMembers
 	totalAgents := opts.HudSummary.TotalSubagents + opts.HudSummary.TotalSwarmMembers
 
+	// Anchor tightly at top-right with intrinsic height (never Top(0)..Bottom(0)) so
+	// pointer clicks and wheel scroll on the ChatFeed below are never obstructed.
 	myui.Column().
 		Label("chat-task-hud").
 		Style(
 			style.Position(style.Absolute),
-			style.Top(0),
-			style.Bottom(0),
-			style.Right(12),
-			style.Justify(style.Center),
+			style.Top(12),
+			style.Right(14),
+			style.ZIndex(20),
 			style.Align(style.End),
 		).
 		Children(func() {
@@ -191,19 +209,20 @@ func FloatingTaskHud(p components.Palette, s *shell.Shell, st *projectsViewState
 				// Sleek vertical floating radar pill (FloatingTaskHud.tsx:154-230)
 				myui.ButtonBase().
 					Label("chat-task-hud-pill").
+					Tooltip(locales.ChatTaskRadar()).
 					Style(
 						style.Direction(style.Vertical),
-						style.MinWidth(48),
+						style.MinWidth(46),
 						style.Align(style.Center),
 						style.Gap(6),
 						style.Padding(8, 8, 8, 8),
-						style.Radius(16),
+						style.Radius(14),
 						style.Background(p.Elevated),
 						style.BorderWidth(1),
 						style.BorderColor(p.Line),
 						style.Shadow(style.BoxShadow{X: 0, Y: 4, Blur: 14, Color: p.Float}),
 						style.Cursor(style.CursorPointer),
-						style.Hover(style.Background(p.Hover)),
+						style.Hover(style.Background(p.Hover), style.BorderColor(p.LineStrong)),
 					).
 					OnClick(func() {
 						st.mu.Lock()
@@ -221,7 +240,7 @@ func FloatingTaskHud(p components.Palette, s *shell.Shell, st *projectsViewState
 									myui.Textf("%d", opts.HudSummary.PendingCount).Style(
 										style.Font(components.DefaultTypography.Mono),
 										style.FontSize(10.5),
-										style.FontWeight(500),
+										style.FontWeight(600),
 										style.TextColor(p.WarnInk),
 									)
 								})
@@ -238,20 +257,28 @@ func FloatingTaskHud(p components.Palette, s *shell.Shell, st *projectsViewState
 									} else if opts.HudSummary.TodoDone == opts.HudSummary.TodoTotal {
 										icon = "ticked"
 										col = p.OkInk
+									} else if opts.HudSummary.TodoActive {
+										col = p.Accent
 									}
 									components.Icon(icon, 11, col)
 									myui.Textf("%d/%d", opts.HudSummary.TodoDone, opts.HudSummary.TodoTotal).Style(
 										style.Font(components.DefaultTypography.Mono),
 										style.FontSize(10.5),
-										style.FontWeight(500),
+										style.FontWeight(600),
 										style.TextColor(p.Ink),
 									)
 								})
 								myui.Box().
-									Style(style.Width(36), style.Height(4), style.Radius(2), style.Background(p.Selected), style.Overflow(style.Clip)).
+									Style(style.Width(36), style.Height(3.5), style.Radius(2), style.Background(p.Selected), style.Overflow(style.Clip)).
 									Children(func() {
 										pct := max(4, min(100, opts.HudSummary.TodoPct))
-										myui.Box().Style(style.Width(style.Percent(float32(pct))), style.Height(4), style.Background(p.Accent))
+										barCol := p.Accent
+										if opts.HudSummary.TodoFailed {
+											barCol = p.Berry
+										} else if opts.HudSummary.TodoDone == opts.HudSummary.TodoTotal {
+											barCol = p.OkInk
+										}
+										myui.Box().Style(style.Width(style.Percent(float32(pct))), style.Height(3.5), style.Background(barCol))
 									})
 							})
 						}
@@ -259,25 +286,41 @@ func FloatingTaskHud(p components.Palette, s *shell.Shell, st *projectsViewState
 						if totalAgents > 0 {
 							myui.Row().Style(style.Align(style.Center), style.Gap(3)).Children(func() {
 								dotCol := p.Faint
+								txtCol := p.Muted
 								if activeAgents > 0 {
 									dotCol = p.Leaf
+									txtCol = p.Ink
 								}
-								components.StatusDot(6, dotCol)
-								components.Icon("agents", 11, p.Muted)
-								myui.Textf("%d", totalAgents).Style(
+								components.StatusDot(5.5, dotCol)
+								components.Icon("agents", 11, txtCol)
+								lbl := fmt.Sprintf("%d", totalAgents)
+								if activeAgents > 0 {
+									lbl = fmt.Sprintf("%d/%d", activeAgents, totalAgents)
+								}
+								myui.Text(lbl).Style(
 									style.Font(components.DefaultTypography.Mono),
 									style.FontSize(10.5),
-									style.TextColor(p.Muted),
+									style.FontWeight(500),
+									style.TextColor(txtCol),
 								)
 							})
 						}
 
 						if len(opts.HudIssues) > 0 {
+							iss := opts.HudIssues[0]
 							myui.Row().
-								Style(style.Align(style.Center), style.Gap(3), style.Padding(1, 5, 1, 5), style.Radius(4), style.Background(p.Side)).
+								Style(
+									style.Align(style.Center),
+									style.Gap(3),
+									style.Padding(1, 5, 1, 5),
+									style.Radius(5),
+									style.Background(p.Side),
+									style.BorderWidth(1),
+									style.BorderColor(p.Line),
+								).
 								Children(func() {
-									components.StatusDot(5, p.Accent)
-									myui.Textf("#%d", opts.HudIssues[0].Number).Style(
+									components.StatusDot(5, hudIssueStatusColor(iss.Status, p))
+									myui.Textf("#%d", iss.Number).Style(
 										style.Font(components.DefaultTypography.Mono),
 										style.FontSize(10),
 										style.FontWeight(500),
@@ -292,6 +335,7 @@ func FloatingTaskHud(p components.Palette, s *shell.Shell, st *projectsViewState
 								myui.Textf("%d", len(opts.EditedFiles)).Style(
 									style.Font(components.DefaultTypography.Mono),
 									style.FontSize(10.5),
+									style.FontWeight(500),
 									style.TextColor(p.Muted),
 								)
 							})
@@ -300,23 +344,37 @@ func FloatingTaskHud(p components.Palette, s *shell.Shell, st *projectsViewState
 				return
 			}
 
-			// Expanded elevated compact floating radar card (w=264 r=12 border-line bg-elevated shadow)
+			// Expanded elevated compact floating radar card (w=272 r=12 border-line bg-elevated shadow)
 			myui.Column().
 				Label("chat-task-hud-card").
 				Style(
-					style.Width(264),
+					style.Width(272),
+					style.MaxHeight(416),
 					style.Radius(12),
 					style.Background(p.Elevated),
 					style.BorderWidth(1),
-					style.BorderColor(p.Line),
-					style.Shadow(style.BoxShadow{X: 0, Y: 6, Blur: 20, Color: p.Float}),
+					style.BorderColor(p.LineStrong),
+					style.Shadow(style.BoxShadow{X: 0, Y: 8, Blur: 24, Color: p.Float}),
 					style.Overflow(style.Clip),
 				).
 				Children(func() {
-					// Card Header with Pin & Collapse buttons
+					// Card Header with status icon, title, Pin & Collapse buttons
+					headerIcon := "partly"
+					headerIconCol := p.Muted
+					if opts.HudSummary.TodoFailed {
+						headerIcon = "cross"
+						headerIconCol = p.Berry
+					} else if opts.HudSummary.TodoTotal > 0 && opts.HudSummary.TodoDone == opts.HudSummary.TodoTotal {
+						headerIcon = "ticked"
+						headerIconCol = p.OkInk
+					} else if opts.HudSummary.HasActiveWork && opts.Working {
+						headerIconCol = p.Accent
+					}
+
 					myui.Row().
 						Style(
 							style.Height(36),
+							style.NoShrink(true),
 							style.PaddingX(10),
 							style.Gap(6),
 							style.Align(style.Center),
@@ -327,7 +385,7 @@ func FloatingTaskHud(p components.Palette, s *shell.Shell, st *projectsViewState
 						).
 						Children(func() {
 							myui.Row().Style(style.Align(style.Center), style.Gap(6), style.Grow(1), style.MinWidth(0)).Children(func() {
-								components.Icon("partly", 12, p.Accent)
+								components.Icon(headerIcon, 12, headerIconCol)
 								title := locales.ChatTaskRadar()
 								if opts.HudSummary.TodoTotal > 0 {
 									title = fmt.Sprintf("%s %d/%d", locales.ChatTasks(), opts.HudSummary.TodoDone, opts.HudSummary.TodoTotal)
@@ -335,7 +393,7 @@ func FloatingTaskHud(p components.Palette, s *shell.Shell, st *projectsViewState
 								myui.Text(title).Style(
 									style.Font(components.DefaultTypography.Sans),
 									style.FontSize(12),
-									style.FontWeight(500),
+									style.FontWeight(600),
 									style.TextColor(p.Ink),
 									style.NoWrap(true),
 								)
@@ -364,94 +422,363 @@ func FloatingTaskHud(p components.Palette, s *shell.Shell, st *projectsViewState
 							})
 						})
 
-					// Card Body
-					myui.Column().Style(style.Padding(8, 10, 10, 10), style.Gap(8)).Children(func() {
-						if len(opts.HudIssues) > 0 {
-							iss := opts.HudIssues[0]
-							myui.Row().
-								Style(style.Align(style.Center), style.Gap(6), style.Padding(4, 6, 4, 6), style.Radius(6), style.Background(p.Side)).
-								Children(func() {
-									components.StatusDot(6, p.Accent)
-									myui.Textf("#%d", iss.Number).Style(style.Font(components.DefaultTypography.Mono), style.FontSize(11), style.FontWeight(500), style.TextColor(p.Ink))
-									myui.Text(projectsTruncateRunes(iss.Title, 24)).Style(style.Grow(1), style.MinWidth(0), style.Font(components.DefaultTypography.Sans), style.FontSize(11), style.TextColor(p.Muted), style.NoWrap(true))
-								})
+					// Pending approvals / questions amber alert banner (FloatingTaskHud.tsx:266-278)
+					if opts.HudSummary.PendingCount > 0 {
+						pendingLabel := fmt.Sprintf("%d pending approval", opts.HudSummary.PendingCount)
+						if zh {
+							pendingLabel = fmt.Sprintf("%d 项待你确认", opts.HudSummary.PendingCount)
 						}
+						myui.ButtonBase().
+							Label("chat-task-hud-pending").
+							Style(
+								style.Direction(style.Horizontal),
+								style.Width(style.Percent(100)),
+								style.NoShrink(true),
+								style.Padding(6, 10, 6, 10),
+								style.Gap(6),
+								style.Align(style.Center),
+								style.Background(p.WarnSoft),
+								style.BorderWidth(0, 0, 1, 0),
+								style.BorderColor(p.Line),
+								style.Cursor(style.CursorPointer),
+							).
+							OnClick(func() {
+								st.jumpChatFeedToLatest()
+							}).
+							Children(func() {
+								components.Icon("warn", 12, p.WarnInk)
+								myui.Text(pendingLabel).Style(
+									style.Grow(1),
+									style.MinWidth(0),
+									style.Font(components.DefaultTypography.Sans),
+									style.FontSize(11),
+									style.FontWeight(500),
+									style.TextColor(p.WarnInk),
+									style.NoWrap(true),
+								)
+								components.Icon("moveDown", 10, p.WarnInk)
+							})
+					}
 
-						if opts.Todos != nil && len(opts.Todos.Steps) > 0 {
-							myui.Column().Style(style.Gap(4)).Children(func() {
-								for idx, step := range opts.Todos.Steps {
-									icon := "choose"
-									col := p.Faint
-									switch step.Status {
-									case "done", "completed":
-										icon = "ticked"
-										col = p.OkInk
-									case "in_progress":
-										icon = "partly"
-										col = p.Water
-									case "failed":
-										icon = "cross"
-										col = p.Berry
-									}
-									myui.Row().
-										Label(fmt.Sprintf("chat-hud-step-%d", idx)).
-										Style(style.Align(style.Center), style.Gap(6)).
+					// Scrollable Card Body with inset Papertrails sections
+					components.ScrollContainer(p, func() {
+						myui.Column().Style(style.Padding(10), style.Gap(10), style.Width(style.Percent(100))).Children(func() {
+							// 1. Related / Bound Issues
+							if len(opts.HudIssues) > 0 {
+								lbl := "Related Issues"
+								if zh {
+									lbl = "关联事项"
+								}
+								myui.Column().Label("chat-task-hud-issues").Style(style.Gap(4)).Children(func() {
+									renderHudSectionHeader(p, lbl, len(opts.HudIssues))
+									myui.Column().
+										Style(
+											style.Padding(4),
+											style.Gap(2),
+											style.Radius(8),
+											style.Background(p.Page),
+											style.BorderWidth(1),
+											style.BorderColor(p.Line),
+										).
 										Children(func() {
-											components.Icon(icon, 11, col)
-											myui.Text(projectsTruncateRunes(step.Title, 32)).Style(
+											for _, iss := range opts.HudIssues[:min(3, len(opts.HudIssues))] {
+												myui.Row().
+													Style(style.Align(style.Center), style.Gap(6), style.Padding(3, 6, 3, 6), style.Radius(5)).
+													Children(func() {
+														components.StatusDot(5.5, hudIssueStatusColor(iss.Status, p))
+														myui.Textf("#%d", iss.Number).Style(
+															style.Font(components.DefaultTypography.Mono),
+															style.FontSize(10.5),
+															style.FontWeight(600),
+															style.TextColor(p.Ink),
+															style.NoWrap(true),
+														)
+														myui.Text(projectsTruncateRunes(iss.Title, 26)).Style(
+															style.Grow(1),
+															style.MinWidth(0),
+															style.Font(components.DefaultTypography.Sans),
+															style.FontSize(11),
+															style.TextColor(p.Muted),
+															style.NoWrap(true),
+														)
+													})
+											}
+										})
+								})
+							}
+
+							// 2. Todo Checklist Steps
+							if opts.Todos != nil && len(opts.Todos.Steps) > 0 {
+								lbl := "Steps"
+								if zh {
+									lbl = "执行步骤"
+								}
+								myui.Column().Style(style.Gap(4)).Children(func() {
+									myui.Row().Style(style.Align(style.Center), style.Justify(style.SpaceBetween), style.PaddingX(2)).Children(func() {
+										myui.Text(lbl).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(10.5), style.FontWeight(600), style.TextColor(p.Muted))
+										myui.Textf("%d/%d", opts.HudSummary.TodoDone, opts.HudSummary.TodoTotal).Style(
+											style.Font(components.DefaultTypography.Mono),
+											style.FontSize(10.5),
+											style.TextColor(p.Faint),
+										)
+									})
+									myui.Box().
+										Style(style.Width(style.Percent(100)), style.Height(3), style.Radius(2), style.Background(p.Selected), style.Overflow(style.Clip)).
+										Children(func() {
+											pct := max(4, min(100, opts.HudSummary.TodoPct))
+											myui.Box().Style(style.Width(style.Percent(float32(pct))), style.Height(3), style.Background(p.Accent))
+										})
+									myui.Column().
+										Style(
+											style.Padding(6, 8, 6, 8),
+											style.Gap(5),
+											style.Radius(8),
+											style.Background(p.Page),
+											style.BorderWidth(1),
+											style.BorderColor(p.Line),
+										).
+										Children(func() {
+											for idx, step := range opts.Todos.Steps {
+												icon := "choose"
+												col := p.Faint
+												txtCol := p.Ink
+												switch step.Status {
+												case "done", "completed":
+													icon = "ticked"
+													col = p.OkInk
+													txtCol = p.Muted
+												case "in_progress":
+													icon = "partly"
+													col = p.Water
+													txtCol = p.Ink
+												case "failed":
+													icon = "cross"
+													col = p.Berry
+													txtCol = p.Berry
+												}
+												myui.Row().
+													Label(fmt.Sprintf("chat-hud-step-%d", idx)).
+													Style(style.Align(style.Start), style.Gap(6)).
+													Children(func() {
+														myui.Box().Style(style.PaddingTop(2), style.NoShrink(true)).Children(func() {
+															components.Icon(icon, 11, col)
+														})
+														myui.Text(step.Title).Style(
+															style.Grow(1),
+															style.MinWidth(0),
+															style.Font(components.DefaultTypography.Sans),
+															style.FontSize(11.5),
+															style.LineHeight(1.35),
+															style.TextColor(txtCol),
+														)
+													})
+											}
+										})
+								})
+							}
+
+							// 3. Subagents
+							if len(opts.Subagents) > 0 {
+								lbl := "Subagents"
+								if zh {
+									lbl = "子代理"
+								}
+								myui.Column().Style(style.Gap(4)).Children(func() {
+									renderHudSectionHeader(p, lbl, len(opts.Subagents))
+									myui.Column().
+										Style(
+											style.Padding(5, 8, 5, 8),
+											style.Gap(4),
+											style.Radius(8),
+											style.Background(p.Page),
+											style.BorderWidth(1),
+											style.BorderColor(p.Line),
+										).
+										Children(func() {
+											for _, sub := range opts.Subagents {
+												dot := p.Faint
+												if sub.Status == "running" {
+													dot = p.Leaf
+												} else if sub.Status == "failed" {
+													dot = p.Berry
+												}
+												myui.Row().Style(style.Align(style.Center), style.Gap(6)).Children(func() {
+													components.StatusDot(5.5, dot)
+													myui.Text(projectsTruncateRunes(sub.Title, 28)).Style(
+														style.Grow(1),
+														style.MinWidth(0),
+														style.Font(components.DefaultTypography.Sans),
+														style.FontSize(11),
+														style.TextColor(p.Ink),
+														style.NoWrap(true),
+													)
+												})
+											}
+										})
+								})
+							}
+
+							// 4. Changed Files (clickable to open adjacent file/diff)
+							if len(opts.EditedFiles) > 0 {
+								lbl := "Changed Files"
+								if zh {
+									lbl = "修改文件"
+								}
+								visibleFiles := opts.EditedFiles[:min(5, len(opts.EditedFiles))]
+								hiddenCount := len(opts.EditedFiles) - len(visibleFiles)
+								myui.Column().Label("chat-task-hud-files").Style(style.Gap(4)).Children(func() {
+									renderHudSectionHeader(p, lbl, len(opts.EditedFiles))
+									myui.Column().
+										Style(
+											style.Padding(4),
+											style.Gap(2),
+											style.Radius(8),
+											style.Background(p.Page),
+											style.BorderWidth(1),
+											style.BorderColor(p.Line),
+										).
+										Children(func() {
+											for _, ef := range visibleFiles {
+												fileItem := ef
+												base := filepath.Base(fileItem.Path)
+												iconName := "file"
+												if fileItem.Added > 0 || fileItem.Removed > 0 {
+													iconName = "diff"
+												}
+												myui.ButtonBase().
+													Label("chat-task-hud-file-"+base).
+													Tooltip(fileItem.Path).
+													Style(
+														style.Direction(style.Horizontal),
+														style.Width(style.Percent(100)),
+														style.Height(24),
+														style.PaddingX(6),
+														style.Gap(5),
+														style.Align(style.Center),
+														style.Radius(5),
+														style.Cursor(style.CursorPointer),
+														style.Hover(style.Background(p.Hover)),
+													).
+													OnClick(func() {
+														if opts.Repo != nil {
+															st.openFileInPrimarySource(s, opts.Repo, fileItem.Path)
+														}
+													}).
+													Children(func() {
+														components.Icon(iconName, 11, p.Muted)
+														myui.Text(projectsTruncateRunes(base, 22)).Style(
+															style.Grow(1),
+															style.MinWidth(0),
+															style.Font(components.DefaultTypography.Mono),
+															style.FontSize(10.5),
+															style.TextColor(p.Ink),
+															style.NoWrap(true),
+														)
+														if fileItem.Added > 0 || fileItem.Removed > 0 {
+															myui.Row().Style(style.Gap(4), style.NoShrink(true)).Children(func() {
+																if fileItem.Added > 0 {
+																	myui.Textf("+%d", fileItem.Added).Style(style.Font(components.DefaultTypography.Mono), style.FontSize(10), style.FontWeight(500), style.TextColor(p.OkInk))
+																}
+																if fileItem.Removed > 0 {
+																	myui.Textf("−%d", fileItem.Removed).Style(style.Font(components.DefaultTypography.Mono), style.FontSize(10), style.FontWeight(500), style.TextColor(p.Berry))
+																}
+															})
+														}
+													})
+											}
+											if hiddenCount > 0 {
+												moreLbl := fmt.Sprintf("+%d more", hiddenCount)
+												if zh {
+													moreLbl = fmt.Sprintf("另有 %d 个文件", hiddenCount)
+												}
+												myui.Text(moreLbl).Style(
+													style.Padding(2, 6, 2, 6),
+													style.Font(components.DefaultTypography.Sans),
+													style.FontSize(10),
+													style.TextColor(p.Faint),
+												)
+											}
+										})
+								})
+							}
+						})
+					}).Style(style.MaxHeight(296), style.MinHeight(0))
+
+					// Compact Context Footer with slim bar & optional /compact quick button
+					if opts.Telemetry.ContextUsed > 0 {
+						ctxPct := min(100, max(0, opts.Telemetry.ContextPct))
+						barCol := p.Accent
+						if ctxPct >= 90 {
+							barCol = p.Berry
+						} else if ctxPct >= 75 {
+							barCol = p.Wheat
+						}
+						myui.Row().
+							Style(
+								style.Width(style.Percent(100)),
+								style.NoShrink(true),
+								style.Padding(7, 10, 7, 10),
+								style.Gap(8),
+								style.Align(style.Center),
+								style.Background(p.Side),
+								style.BorderWidth(1, 0, 0, 0),
+								style.BorderColor(p.Line),
+							).
+							Children(func() {
+								myui.Box().
+									Style(style.Grow(1), style.MinWidth(40), style.Height(4), style.Radius(2), style.Background(p.Selected), style.Overflow(style.Clip)).
+									Children(func() {
+										myui.Box().Style(style.Width(style.Percent(float32(max(2, ctxPct)))), style.Height(4), style.Background(barCol))
+									})
+								myui.Textf("%d%% · %s", ctxPct, FormatChatTokens(opts.Telemetry.ContextUsed)).Style(
+									style.Font(components.DefaultTypography.Mono),
+									style.FontSize(10.5),
+									style.TextColor(p.Muted),
+									style.NoWrap(true),
+								)
+								if ctxPct >= 75 && opts.SessionID != "" {
+									myui.ButtonBase().
+										Label("chat-task-hud-compact").
+										Style(
+											style.Padding(2, 6, 2, 6),
+											style.Radius(4),
+											style.Background(p.Hover),
+											style.Cursor(style.CursorPointer),
+											style.Hover(style.Background(p.Selected)),
+										).
+										OnClick(func() {
+											st.compactSessionRPC(s, opts.SessionID)
+										}).
+										Children(func() {
+											myui.Text(locales.ChatCompactCompact()).Style(
 												style.Font(components.DefaultTypography.Sans),
-												style.FontSize(11.5),
-												style.TextColor(p.Ink),
+												style.FontSize(10),
+												style.FontWeight(500),
+												style.TextColor(p.Accent),
+												style.NoWrap(true),
 											)
 										})
 								}
 							})
-						}
-
-						if len(opts.Subagents) > 0 {
-							myui.Column().Style(style.Gap(3)).Children(func() {
-								for _, sub := range opts.Subagents {
-									dot := p.Faint
-									if sub.Status == "running" {
-										dot = p.Leaf
-									} else if sub.Status == "failed" {
-										dot = p.Berry
-									}
-									myui.Row().Style(style.Align(style.Center), style.Gap(6)).Children(func() {
-										components.StatusDot(5, dot)
-										myui.Text(projectsTruncateRunes(sub.Title, 26)).Style(style.Grow(1), style.MinWidth(0), style.Font(components.DefaultTypography.Sans), style.FontSize(11), style.TextColor(p.Muted), style.NoWrap(true))
-									})
-								}
-							})
-						}
-
-						if len(opts.EditedFiles) > 0 {
-							myui.Column().Style(style.Gap(3)).Children(func() {
-								for _, ef := range opts.EditedFiles[:min(4, len(opts.EditedFiles))] {
-									myui.Row().Style(style.Align(style.Center), style.Justify(style.SpaceBetween), style.Gap(6)).Children(func() {
-										myui.Text(projectsTruncateRunes(ef.Path, 24)).Style(style.Font(components.DefaultTypography.Mono), style.FontSize(10.5), style.TextColor(p.Ink), style.NoWrap(true))
-										myui.Row().Style(style.Gap(4)).Children(func() {
-											myui.Textf("+%d", ef.Added).Style(style.Font(components.DefaultTypography.Mono), style.FontSize(10), style.TextColor(p.OkInk))
-											myui.Textf("−%d", ef.Removed).Style(style.Font(components.DefaultTypography.Mono), style.FontSize(10), style.TextColor(p.Berry))
-										})
-									})
-								}
-							})
-						}
-
-						if opts.Telemetry.ContextUsed > 0 {
-							myui.Row().Style(style.Align(style.Center), style.Justify(style.SpaceBetween), style.BorderWidth(1, 0, 0, 0), style.BorderColor(p.Line), style.Padding(6, 0, 0, 0)).Children(func() {
-								myui.Text(locales.ChatContext()).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(10.5), style.TextColor(p.Faint))
-								myui.Textf("%d%% · %s", opts.Telemetry.ContextPct, FormatChatTokens(opts.Telemetry.ContextUsed)).Style(
-									style.Font(components.DefaultTypography.Mono),
-									style.FontSize(10.5),
-									style.TextColor(p.Muted),
-								)
-							})
-						}
-					})
+					}
 				})
 		})
+}
+
+func renderHudSectionHeader(p components.Palette, title string, count int) {
+	myui.Row().Style(style.Align(style.Center), style.Justify(style.SpaceBetween), style.PaddingX(2)).Children(func() {
+		myui.Text(title).Style(
+			style.Font(components.DefaultTypography.Sans),
+			style.FontSize(10.5),
+			style.FontWeight(600),
+			style.TextColor(p.Muted),
+		)
+		myui.Textf("%d", count).Style(
+			style.Font(components.DefaultTypography.Mono),
+			style.FontSize(10.5),
+			style.TextColor(p.Faint),
+		)
+	})
 }
 
 // SlashMenu renders the `/` command autocomplete popup above ChatComposer.
@@ -868,172 +1195,176 @@ func renderTelemetryMetric(p components.Palette, label, val string) {
 // renderChatModelPopover renders the exact 2-column chat-model-popover from ChatComposer.tsx:681-851:
 // 176px Agent/Runtime column on the left + 224px Model column on the right with search,
 // Direct (`模型`) & Orchestrator (`主控`) groups, and bottom `思考强度` segmented pills.
+// Keeps the search TextInput outside the ModelSearch Dynamic so typing never drops focus.
 func renderChatModelPopover(p components.Palette, s *shell.Shell, st *projectsViewState, opts ChatComposerOptions) {
 	if !opts.ModelMenuOpen {
 		return
 	}
-	myui.Dynamic(func() {
-		zh := s != nil && s.Locale == protocol.LocaleZh
-		q := strings.ToLower(strings.TrimSpace(st.ModelSearch.Get()))
+	zh := s != nil && s.Locale == protocol.LocaleZh
 
-		type agentRow struct {
-			ID      string
-			Name    string
-			Runtime string
+	type agentRow struct {
+		ID      string
+		Name    string
+		Runtime string
+	}
+	var agentRows []agentRow
+	if len(opts.Runtimes) > 0 {
+		for _, rt := range opts.Runtimes {
+			name := strings.TrimSpace(rt.Preset.Label)
+			if name == "" {
+				name = rt.Id
+			}
+			if IsAntigravityRuntime(rt.Id) {
+				name = "Antigravity (agy)"
+			}
+			agentRows = append(agentRows, agentRow{ID: rt.Id, Name: name, Runtime: rt.Id})
 		}
-		var agentRows []agentRow
-		if len(opts.Runtimes) > 0 {
-			for _, rt := range opts.Runtimes {
-				name := strings.TrimSpace(rt.Preset.Label)
-				if name == "" {
-					name = rt.Id
-				}
-				if IsAntigravityRuntime(rt.Id) {
-					name = "Antigravity (agy)"
-				}
-				agentRows = append(agentRows, agentRow{ID: rt.Id, Name: name, Runtime: rt.Id})
+	} else if len(opts.Agents) > 0 {
+		for _, a := range opts.Agents {
+			name := strings.TrimSpace(a.Name)
+			if name == "" {
+				name = a.Id
 			}
-		} else if len(opts.Agents) > 0 {
-			for _, a := range opts.Agents {
-				name := strings.TrimSpace(a.Name)
-				if name == "" {
-					name = a.Id
-				}
-				agentRows = append(agentRows, agentRow{ID: a.Id, Name: name, Runtime: a.Runtime})
-			}
-		} else {
-			agentRows = []agentRow{
-				{ID: "antigravity", Name: "Antigravity (agy)", Runtime: "antigravity"},
-				{ID: "claude", Name: "Claude Code", Runtime: "claude"},
-				{ID: "codex", Name: "Codex", Runtime: "codex"},
-				{ID: "opencode", Name: "OpenCode", Runtime: "opencode"},
-			}
+			agentRows = append(agentRows, agentRow{ID: a.Id, Name: name, Runtime: a.Runtime})
 		}
+	} else {
+		agentRows = []agentRow{
+			{ID: "antigravity", Name: "Antigravity (agy)", Runtime: "antigravity"},
+			{ID: "claude", Name: "Claude Code", Runtime: "claude"},
+			{ID: "codex", Name: "Codex", Runtime: "codex"},
+			{ID: "opencode", Name: "OpenCode", Runtime: "opencode"},
+		}
+	}
 
-		modelOptions, effortLevels := runtimeModelsFor(opts.Runtimes, opts.ActiveRuntime)
-		var directModels, orchModels []chatModelOption
-		for _, m := range modelOptions {
-			if q != "" && !strings.Contains(strings.ToLower(m.Label+" "+m.ID), q) {
-				continue
-			}
-			if m.Orchestrator {
-				orchModels = append(orchModels, m)
-			} else {
-				directModels = append(directModels, m)
-			}
-		}
+	modelOptions, effortLevels := runtimeModelsFor(opts.Runtimes, opts.ActiveRuntime)
 
-		myui.Row().
-			Label("chat-model-popover").
-			Style(
-				style.Width(402),
-				style.NoShrink(true),
-				style.Align(style.Start),
-				style.Radius(10),
-				style.Background(p.Elevated),
-				style.BorderWidth(1),
-				style.BorderColor(p.Line),
-				style.Shadow(style.BoxShadow{X: 0, Y: 6, Blur: 18, Color: p.Float}),
-				style.Overflow(style.Clip),
-			).
-			Children(func() {
-				// Left 176px Agent/Runtime column (ChatComposer.tsx:683)
-				if len(agentRows) > 0 {
-					myui.Column().
+	myui.Row().
+		Label("chat-model-popover").
+		Style(
+			style.Width(402),
+			style.NoShrink(true),
+			style.Align(style.Start),
+			style.Radius(10),
+			style.Background(p.Elevated),
+			style.BorderWidth(1),
+			style.BorderColor(p.Line),
+			style.Shadow(style.BoxShadow{X: 0, Y: 6, Blur: 18, Color: p.Float}),
+			style.Overflow(style.Clip),
+		).
+		Children(func() {
+			// Left 176px Agent/Runtime column (ChatComposer.tsx:683)
+			if len(agentRows) > 0 {
+				myui.Column().
+					Style(
+						style.Width(176),
+						style.NoShrink(true),
+						style.Padding(6),
+						style.Gap(2),
+						style.BorderWidth(0, 1, 0, 0),
+						style.BorderColor(p.Line),
+					).
+					Children(func() {
+						myui.Row().Style(style.Align(style.Center), style.Justify(style.SpaceBetween), style.Padding(2, 6, 4, 6)).Children(func() {
+							myui.Text(locales.ChatAgent()).Style(
+								style.Font(components.DefaultTypography.Sans),
+								style.FontSize(10.5),
+								style.FontWeight(500),
+								style.TextColor(p.Faint),
+							)
+							components.CompactIconButton("refresh", locales.ChatRefreshRuntimes(), components.CompactToneDefault, p).
+								Label("projects-refresh-runtimes").
+								OnClick(func() {
+									st.refreshRuntimesRPC(s)
+								})
+						})
+						for _, ag := range agentRows {
+							cur := ag
+							active := (opts.ActiveAgentID != "" && opts.ActiveAgentID == cur.ID) ||
+								(opts.ActiveAgentID == "" && strings.EqualFold(opts.ActiveRuntime, cur.Runtime))
+							bg := style.Transparent
+							if active {
+								bg = p.Selected
+							}
+							myui.ButtonBase().
+								Label("chat-agent-option-"+cur.ID).
+								Style(
+									style.Direction(style.Horizontal),
+									style.Width(style.Percent(100)),
+									style.Padding(6, 8, 6, 8),
+									style.Gap(7),
+									style.Align(style.Center),
+									style.Justify(style.SpaceBetween),
+									style.Radius(6),
+									style.Background(bg),
+									style.Cursor(style.CursorPointer),
+									style.Hover(style.Background(p.Hover)),
+								).
+								OnClick(func() {
+									st.selectChatAgent(s, cur.ID, cur.Runtime)
+								}).
+								Children(func() {
+									components.EngineLogo(cur.Runtime, 15, p)
+									myui.Text(cur.Name).Style(
+										style.Grow(1),
+										style.MinWidth(0),
+										style.Font(components.DefaultTypography.Sans),
+										style.FontSize(12),
+										style.TextColor(p.Ink),
+										style.NoWrap(true),
+									)
+									if active {
+										components.Icon("check", 12, p.Accent)
+									}
+								})
+						}
+					})
+			}
+
+			// Right 224px Model column + persistent search + reactive filtered list + Thought Level pills
+			myui.Column().
+				Style(style.Width(224), style.NoShrink(true), style.Padding(6), style.Gap(4)).
+				Children(func() {
+					// Persistent model search box (outside ModelSearch Dynamic so focus is preserved while typing)
+					myui.Row().
 						Style(
-							style.Width(176),
-							style.NoShrink(true),
-							style.Padding(6),
-							style.Gap(2),
-							style.BorderWidth(0, 1, 0, 0),
+							style.Height(26),
+							style.PaddingX(8),
+							style.Gap(6),
+							style.Align(style.Center),
+							style.Radius(6),
+							style.Background(p.Page),
+							style.BorderWidth(1),
 							style.BorderColor(p.Line),
 						).
 						Children(func() {
-							myui.Row().Style(style.Align(style.Center), style.Justify(style.SpaceBetween), style.Padding(2, 6, 4, 6)).Children(func() {
-								myui.Text(locales.ChatAgent()).Style(
-									style.Font(components.DefaultTypography.Sans),
-									style.FontSize(10.5),
-									style.FontWeight(500),
-									style.TextColor(p.Faint),
-								)
-								components.CompactIconButton("refresh", locales.ChatRefreshRuntimes(), components.CompactToneDefault, p).
-									Label("projects-refresh-runtimes").
-									OnClick(func() {
-										st.refreshRuntimesRPC(s)
-									})
-							})
-							for _, ag := range agentRows {
-								cur := ag
-								active := (opts.ActiveAgentID != "" && opts.ActiveAgentID == cur.ID) ||
-									(opts.ActiveAgentID == "" && strings.EqualFold(opts.ActiveRuntime, cur.Runtime))
-								bg := style.Transparent
-								if active {
-									bg = p.Selected
-								}
-								myui.ButtonBase().
-									Label("chat-agent-option-"+cur.ID).
-									Style(
-										style.Direction(style.Horizontal),
-										style.Width(style.Percent(100)),
-										style.Padding(6, 8, 6, 8),
-										style.Gap(6),
-										style.Align(style.Center),
-										style.Justify(style.SpaceBetween),
-										style.Radius(6),
-										style.Background(bg),
-										style.Cursor(style.CursorPointer),
-										style.Hover(style.Background(p.Hover)),
-									).
-									OnClick(func() {
-										st.selectChatAgent(s, cur.ID, cur.Runtime)
-									}).
-									Children(func() {
-										myui.Text(cur.Name).Style(
-											style.Grow(1),
-											style.MinWidth(0),
-											style.Font(components.DefaultTypography.Sans),
-											style.FontSize(12),
-											style.TextColor(p.Ink),
-											style.NoWrap(true),
-										)
-										if active {
-											components.Icon("check", 12, p.Accent)
-										}
-									})
-							}
+							components.Icon("search", 12, p.Faint)
+							inp := myui.TextInputBase(st.ModelSearch)
+							inp.Placeholder(locales.ChatSearchModels())
+							inp.Label("chat-model-search").Style(
+								style.Grow(1),
+								style.MinWidth(0),
+								style.Height(22),
+								style.Font(components.DefaultTypography.Sans),
+								style.FontSize(11.5),
+								style.TextColor(p.Ink),
+								style.Background(style.Transparent),
+							)
 						})
-				}
 
-				// Right 224px Model column + search + Direct/Orchestrator groups + Thought Level pills (ChatComposer.tsx:722-849)
-				myui.Column().
-					Style(style.Width(224), style.NoShrink(true), style.Padding(6), style.Gap(4)).
-					Children(func() {
-						// Model search box
-						myui.Row().
-							Style(
-								style.Height(26),
-								style.PaddingX(8),
-								style.Gap(6),
-								style.Align(style.Center),
-								style.Radius(6),
-								style.Background(p.Page),
-								style.BorderWidth(1),
-								style.BorderColor(p.Line),
-							).
-							Children(func() {
-								components.Icon("search", 12, p.Faint)
-								inp := myui.TextInputBase(st.ModelSearch)
-								inp.Placeholder(locales.ChatSearchModels())
-								inp.Label("chat-model-search").Style(
-									style.Grow(1),
-									style.MinWidth(0),
-									style.Height(22),
-									style.Font(components.DefaultTypography.Sans),
-									style.FontSize(11.5),
-									style.TextColor(p.Ink),
-									style.Background(style.Transparent),
-								)
-							})
+					// Only the filtered model rows react to st.ModelSearch
+					myui.Dynamic(func() {
+						q := strings.ToLower(strings.TrimSpace(st.ModelSearch.Get()))
+						var directModels, orchModels []chatModelOption
+						for _, m := range modelOptions {
+							if q != "" && !strings.Contains(strings.ToLower(m.Label+" "+m.ID), q) {
+								continue
+							}
+							if m.Orchestrator {
+								orchModels = append(orchModels, m)
+							} else {
+								directModels = append(directModels, m)
+							}
+						}
 
 						if len(directModels) > 0 {
 							myui.Text(locales.CommonModel()).Style(
@@ -1131,57 +1462,57 @@ func renderChatModelPopover(p components.Palette, s *shell.Shell, st *projectsVi
 									})
 							}
 						}
-
-						// Bottom 思考强度 segmented pills (ChatComposer.tsx:823-848)
-						myui.Column().
-							Style(style.BorderWidth(1, 0, 0, 0), style.BorderColor(p.Line), style.Padding(6, 0, 2, 0), style.Gap(4)).
-							Children(func() {
-								myui.Text(locales.ChatThoughtLevel()).Style(
-									style.Padding(0, 6, 0, 6),
-									style.Font(components.DefaultTypography.Sans),
-									style.FontSize(10.5),
-									style.FontWeight(500),
-									style.TextColor(p.Faint),
-								)
-								myui.Row().Style(style.Gap(4), style.PaddingX(4)).Children(func() {
-									for _, lvl := range effortLevels {
-										cur := lvl
-										active := opts.ActiveEffort == cur || (opts.ActiveEffort == "" && cur == "medium")
-										bg := p.Side
-										fg := p.Muted
-										if active {
-											bg = p.Selected
-											fg = p.Ink
-										}
-										myui.ButtonBase().
-											Label("chat-thought-level-"+cur).
-											Style(
-												style.Grow(1),
-												style.Padding(4, 8, 4, 8),
-												style.Align(style.Center),
-												style.Justify(style.Center),
-												style.Radius(6),
-												style.Background(bg),
-												style.Cursor(style.CursorPointer),
-												style.Hover(style.Background(p.Hover)),
-											).
-											OnClick(func() {
-												st.selectChatEffortRPC(s, opts.SessionID, cur)
-											}).
-											Children(func() {
-												myui.Text(chatThoughtDisplayLabel(cur, zh)).Style(
-													style.Font(components.DefaultTypography.Sans),
-													style.FontSize(11),
-													style.FontWeight(500),
-													style.TextColor(fg),
-												)
-											})
-									}
-								})
-							})
 					})
-			})
-	})
+
+					// Bottom 思考强度 segmented pills (ChatComposer.tsx:823-848)
+					myui.Column().
+						Style(style.BorderWidth(1, 0, 0, 0), style.BorderColor(p.Line), style.Padding(6, 0, 2, 0), style.Gap(4)).
+						Children(func() {
+							myui.Text(locales.ChatThoughtLevel()).Style(
+								style.Padding(0, 6, 0, 6),
+								style.Font(components.DefaultTypography.Sans),
+								style.FontSize(10.5),
+								style.FontWeight(500),
+								style.TextColor(p.Faint),
+							)
+							myui.Row().Style(style.Gap(4), style.PaddingX(4)).Children(func() {
+								for _, lvl := range effortLevels {
+									cur := lvl
+									active := opts.ActiveEffort == cur || (opts.ActiveEffort == "" && cur == "medium")
+									bg := p.Side
+									fg := p.Muted
+									if active {
+										bg = p.Selected
+										fg = p.Ink
+									}
+									myui.ButtonBase().
+										Label("chat-thought-level-"+cur).
+										Style(
+											style.Grow(1),
+											style.Padding(4, 8, 4, 8),
+											style.Align(style.Center),
+											style.Justify(style.Center),
+											style.Radius(6),
+											style.Background(bg),
+											style.Cursor(style.CursorPointer),
+											style.Hover(style.Background(p.Hover)),
+										).
+										OnClick(func() {
+											st.selectChatEffortRPC(s, opts.SessionID, cur)
+										}).
+										Children(func() {
+											myui.Text(chatThoughtDisplayLabel(cur, zh)).Style(
+												style.Font(components.DefaultTypography.Sans),
+												style.FontSize(11),
+												style.FontWeight(500),
+												style.TextColor(fg),
+											)
+										})
+								}
+							})
+						})
+				})
+		})
 }
 
 // renderChatPermissionMenu renders the exact 3-item Permission Mode menu from ChatComposer.tsx:876-894.
@@ -1250,41 +1581,35 @@ func renderChatPermissionMenu(p components.Palette, s *shell.Shell, st *projects
 
 // ChatComposer renders the exact 1:1 unified rounded-xl composer card + footer row from
 // apps/mac/ui/workspace/chat/ChatComposer.tsx:443-976.
-func ChatComposer(p components.Palette, s *shell.Shell, st *projectsViewState, opts ChatComposerOptions) {
-	myui.Dynamic(func() {
-		draft := st.ChatDraft.Get()
-		canSend := strings.TrimSpace(draft) != "" || len(opts.PendingAttachIDs) > 0
-		showStop := opts.Working && !canSend && opts.SessionID != ""
-		zh := s != nil && s.Locale == protocol.LocaleZh
-
-		rtName := RuntimeDisplayName(opts.Runtimes, opts.ActiveRuntime)
-		placeholder := fmt.Sprintf(locales.ChatMessageSForCommands(), rtName)
-		if opts.Working {
-			placeholder = locales.ChatSteerTheCurrentRun()
+// The TextAreaBase input stays mounted across draft keystrokes and background s.Bump()
+// refreshes so typing, caret position, undo history, and IME composition are never disrupted.
+func ChatComposer(p components.Palette, s *shell.Shell, st *projectsViewState) {
+	readOpts := func() ChatComposerOptions {
+		if s != nil && s.Rev != nil {
+			_ = s.Rev.Get()
 		}
-
-		modeIcon, modeLabel, _ := chatPermissionModeDisplay(opts.PermissionMode, zh)
-		modelTriggerLabel := chatModelDisplayLabel(opts.Runtimes, opts.ActiveModel, rtName)
-		thoughtLabel := chatThoughtDisplayLabel(opts.ActiveEffort, zh)
-
-		cardBorder := p.Line
-		if opts.ComposerFocused {
-			cardBorder = p.Focus
+		if st.rev != nil {
+			_ = st.rev.Get()
 		}
+		return st.snapshotComposerOptions(s)
+	}
 
-		myui.Column().
-			Label("chat-composer").
-			Style(
-				style.NoShrink(true),
-				style.Width(style.Percent(100)),
-				style.Padding(8, 12, 10, 12),
-				style.Gap(6),
-				style.Background(p.Page),
-				style.BorderWidth(1, 0, 0, 0),
-				style.BorderColor(p.Line),
-			).
-			Children(func() {
-				// Contextual popovers above the unified card
+	myui.Column().
+		Label("chat-composer").
+		Style(
+			style.NoShrink(true),
+			style.Width(style.Percent(100)),
+			style.Padding(8, 12, 10, 12),
+			style.Gap(6),
+			style.Background(p.Page),
+			style.BorderWidth(1, 0, 0, 0),
+			style.BorderColor(p.Line),
+		).
+		Children(func() {
+			// Contextual autocomplete popovers reacting to draft + session options
+			myui.Dynamic(func() {
+				opts := readOpts()
+				draft := st.ChatDraft.Get()
 				if sq, ok := SlashQuery(draft); ok {
 					SlashMenu(p, s, st, opts, sq)
 				} else if mq, ok := MentionQuery(draft); ok {
@@ -1292,72 +1617,118 @@ func ChatComposer(p components.Palette, s *shell.Shell, st *projectsViewState, o
 				} else if hq, ok := HashQuery(draft); ok {
 					HashRefMenu(p, s, st, opts, hq)
 				}
+			})
+
+			// Modal popovers reacting only to session/menu state (NOT draft keystrokes)
+			myui.Dynamic(func() {
+				opts := readOpts()
 				renderChatModelPopover(p, s, st, opts)
 				renderChatPermissionMenu(p, s, st, opts)
 				TelemetryPopover(p, s, st, opts)
+			})
 
-				// ONE unified rounded-xl border bg-page card (ChatComposer.tsx:469-954)
-				myui.Column().
-					Label("chat-composer-card").
-					Style(
-						style.Width(style.Percent(100)),
-						style.Radius(12),
-						style.Background(p.Page),
-						style.BorderWidth(1),
-						style.BorderColor(cardBorder),
-						style.Overflow(style.Clip),
-					).
-					Children(func() {
-						// Optional top parts/attachments strip
+			// ONE unified rounded-xl border bg-page card (ChatComposer.tsx:469-954)
+			myui.Column().
+				Label("chat-composer-card").
+				Style(
+					style.Width(style.Percent(100)),
+					style.Radius(12),
+					style.Background(p.Page),
+					style.BorderWidth(1),
+					style.BorderColor(func() style.Color {
+						if st.ComposerFocusedSig != nil && st.ComposerFocusedSig.Get() {
+							return p.Focus
+						}
+						return p.Line
+					}),
+					style.Overflow(style.Clip),
+				).
+				Children(func() {
+					// Optional top parts/attachments strip
+					myui.Dynamic(func() {
+						opts := readOpts()
+						draft := st.ChatDraft.Get()
 						AttachmentThumbs(p, s, st, opts.PendingAttachName, draft)
+					})
 
-						// Borderless multi-line input directly on bg-page (min-h=48, px=12, pt=10, pb=4, 14px)
-						inp := myui.TextInputBase(st.ChatDraft)
-						inp.Placeholder(placeholder)
-						inp.OnSubmit(func() {
-							if inp.Composing() {
-								return
+					// Persistent borderless multi-line TextArea directly on bg-page (min-h=48, grows to 6 lines)
+					inp := myui.TextAreaBase(st.ChatDraft)
+					inp.Lines(1, 6)
+					inp.Placeholder(func() string {
+						opts := readOpts()
+						if opts.Working {
+							return locales.ChatSteerTheCurrentRun()
+						}
+						rtName := RuntimeDisplayName(opts.Runtimes, opts.ActiveRuntime)
+						return fmt.Sprintf(locales.ChatMessageSForCommands(), rtName)
+					})
+					inp.OnFocus(func(in bool) {
+						st.mu.Lock()
+						st.ComposerFocused = in
+						st.mu.Unlock()
+						if st.ComposerFocusedSig != nil {
+							st.ComposerFocusedSig.Set(in)
+						}
+					})
+					inp.OnSubmit(func() {
+						if inp.Composing() {
+							return
+						}
+						repo, sid := st.activeSessionTarget()
+						st.submitChatComposer(s, repo, sid)
+					})
+					inp.OnTextKey(func(ev myui.TextKey) bool {
+						if ev.Key == myui.KeyEnter && ev.Mods == 0 {
+							repo, sid := st.activeSessionTarget()
+							st.submitChatComposer(s, repo, sid)
+							return true
+						}
+						if ev.Key == myui.KeyEscape {
+							st.mu.Lock()
+							closed := st.ModelMenuOpen || st.ModeMenuOpen || st.TelemetryOpen
+							st.ModelMenuOpen = false
+							st.ModeMenuOpen = false
+							st.TelemetryOpen = false
+							st.mu.Unlock()
+							if closed {
+								st.bump(s)
+								return true
 							}
-							st.submitChatComposer(s, opts.Repo, opts.SessionID)
-						})
-						inp.OnKey(func(ev myui.KeyEvent) bool {
-							if ev.Key == myui.KeyEscape {
-								st.mu.Lock()
-								closed := st.ModelMenuOpen || st.ModeMenuOpen || st.TelemetryOpen
-								st.ModelMenuOpen = false
-								st.ModeMenuOpen = false
-								st.TelemetryOpen = false
-								st.mu.Unlock()
-								if closed {
-									st.bump(s)
-									return true
-								}
-							}
-							return false
-						})
-						inp.Label("chat-composer-input").Style(
+						}
+						return false
+					})
+					inp.Label("chat-composer-input").Style(
+						style.Width(style.Percent(100)),
+						style.MinHeight(48),
+						style.Padding(10, 12, 4, 12),
+						style.Font(components.DefaultTypography.Sans),
+						style.FontSize(14),
+						style.LineHeight(1.45),
+						style.TextColor(p.Ink),
+						style.Background(style.Transparent),
+						style.BorderWidth(0),
+					)
+
+					// Bottom 36px toolbar INSIDE the unified card (ChatComposer.tsx:604-953)
+					myui.Row().
+						Style(
+							style.Height(36),
 							style.Width(style.Percent(100)),
-							style.MinHeight(48),
-							style.Padding(10, 12, 4, 12),
-							style.Font(components.DefaultTypography.Sans),
-							style.FontSize(14),
-							style.TextColor(p.Ink),
-							style.Background(style.Transparent),
-							style.BorderWidth(0),
-						)
+							style.Padding(0, 8, 6, 8),
+							style.Gap(4),
+							style.Align(style.Center),
+							style.Justify(style.SpaceBetween),
+						).
+						Children(func() {
+							// Left: attach (28x28) + Model/Thought trigger + Permission Mode trigger
+							myui.Dynamic(func() {
+								opts := readOpts()
+								zh := s != nil && s.Locale == protocol.LocaleZh
+								rtName := RuntimeDisplayName(opts.Runtimes, opts.ActiveRuntime)
+								modeIcon, modeLabel, _ := chatPermissionModeDisplay(opts.PermissionMode, zh)
+								modelTriggerLabel := chatModelDisplayLabel(opts.Runtimes, opts.ActiveModel, rtName)
+								thoughtLabel := chatThoughtDisplayLabel(opts.ActiveEffort, zh)
 
-						// Bottom 36px toolbar INSIDE the unified card (ChatComposer.tsx:604-953)
-						myui.Row().
-							Style(
-								style.Height(36),
-								style.Width(style.Percent(100)),
-								style.Padding(0, 8, 6, 8),
-								style.Gap(4),
-								style.Align(style.Center),
-								style.Justify(style.SpaceBetween),
-							).
-							Children(func() {
-								// Left: attach (28x28) + Model/Thought trigger + Permission Mode trigger
 								myui.Row().Style(style.Grow(1), style.MinWidth(0), style.Align(style.Center), style.Gap(4), style.Overflow(style.Clip)).Children(func() {
 									myui.ButtonBase().
 										Label("chat-attach-file").
@@ -1478,8 +1849,15 @@ func ChatComposer(p components.Palette, s *shell.Shell, st *projectsViewState, o
 											components.Icon("expand", 9, p.Faint)
 										})
 								})
+							})
 
-								// Right (inside card): optional Swarm pill + Microphone ("record") + 28x28 icon-only Send/Stop
+							// Right (inside card): optional Swarm pill + Microphone ("record") + 28x28 icon-only Send/Stop
+							myui.Dynamic(func() {
+								opts := readOpts()
+								draft := st.ChatDraft.Get()
+								canSend := strings.TrimSpace(draft) != "" || len(opts.PendingAttachIDs) > 0
+								showStop := opts.Working && !canSend && opts.SessionID != ""
+
 								myui.Row().Style(style.Align(style.Center), style.Gap(4), style.NoShrink(true)).Children(func() {
 									if opts.Swarm != nil {
 										swBg := p.Side
@@ -1601,9 +1979,12 @@ func ChatComposer(p components.Palette, s *shell.Shell, st *projectsViewState, o
 									}
 								})
 							})
-					})
+						})
+				})
 
-				// Footer row BELOW the card (ChatComposer.tsx:956-974): ONLY BranchChip on left | shortcut hints + Telemetry ring on right
+			// Footer row BELOW the card (ChatComposer.tsx:956-974): ONLY BranchChip on left | shortcut hints + Telemetry ring on right
+			myui.Dynamic(func() {
+				opts := readOpts()
 				myui.Row().
 					Label("chat-composer-footer").
 					Style(
@@ -1687,5 +2068,5 @@ func ChatComposer(p components.Palette, s *shell.Shell, st *projectsViewState, o
 						})
 					})
 			})
-	})
+		})
 }

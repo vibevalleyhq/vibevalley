@@ -1362,81 +1362,10 @@ func renderSettingLineRow(title, hint string, last bool, p components.Palette, c
 	})
 }
 
-// runtimeEmblem draws crisp geometric brand marks matching apps/mac/ui/design/domain/RuntimeIcon.tsx
-// and /tmp/vv-vdp-baseline/runtimes-light.png (Claude coral starburst, Codex swirl, opencode terminal box,
-// Vivian olive mark, Grok slash ring, Kimi K badge, Antigravity prism).
+// runtimeEmblem draws the Papertrails cardstock engine logo PNG when available,
+// falling back cleanly to a crisp geometric brand mark.
 func runtimeEmblem(runtimeID string, size float32, p components.Palette) myui.Element {
-	id := strings.ToLower(strings.TrimSpace(runtimeID))
-	return myui.Box().Style(
-		style.Width(size),
-		style.Height(size),
-		style.NoShrink(true),
-	).Draw(func(pt *myui.Painter, r myui.Rect) {
-		cx := r.X + r.W*0.5
-		cy := r.Y + r.H*0.5
-		rad := min(r.W, r.H) * 0.42
-		tileRad := min(r.W, r.H) * 0.22
-		pt.Fill(r, p.Side, tileRad)
-		pt.Border(r, p.Line, 0.9, tileRad)
-
-		switch {
-		case strings.Contains(id, "claude"):
-			coral := style.RGB(0xd9, 0x77, 0x4f)
-			for i := range 8 {
-				ang := float64(i) * math.Pi / 4.0
-				var ray myui.Path
-				ray.MoveTo(cx, cy)
-				ray.LineTo(cx+rad*float32(math.Cos(ang)), cy+rad*float32(math.Sin(ang)))
-				pt.StrokePath(&ray, max(1.3, size*0.09), coral)
-			}
-		case strings.Contains(id, "codex"):
-			blue := style.RGB(0x5b, 0x7c, 0xf2)
-			var ring myui.Path
-			ring.Circle(cx, cy, rad*0.78)
-			pt.StrokePath(&ring, max(1.6, size*0.11), blue)
-			var dot myui.Path
-			dot.Circle(cx, cy, rad*0.30)
-			pt.FillPath(&dot, blue.Alpha(0.7))
-		case strings.Contains(id, "opencode"):
-			u := rad * 0.68
-			pt.Border(myui.Rect{X: cx - u, Y: cy - u, W: u * 2, H: u * 2}, p.Ink, max(1.5, size*0.1), 2)
-			pt.Fill(myui.Rect{X: cx - u*0.45, Y: cy - u*0.45, W: u * 0.9, H: u * 0.9}, p.Muted.Alpha(0.35), 1)
-		case strings.Contains(id, "vivian"):
-			olive := style.RGB(0x55, 0x78, 0x34)
-			var disc myui.Path
-			disc.Circle(cx, cy, rad*0.82)
-			pt.FillPath(&disc, olive.Alpha(0.22))
-			var vPath myui.Path
-			vPath.MoveTo(cx-rad*0.48, cy-rad*0.35)
-			vPath.LineTo(cx, cy+rad*0.45)
-			vPath.LineTo(cx+rad*0.48, cy-rad*0.35)
-			pt.StrokePath(&vPath, max(1.6, size*0.11), olive)
-		case strings.Contains(id, "grok"):
-			var ring myui.Path
-			ring.Circle(cx, cy, rad*0.72)
-			pt.StrokePath(&ring, max(1.4, size*0.1), p.Ink)
-			var slash myui.Path
-			slash.MoveTo(cx-rad*0.65, cy+rad*0.65)
-			slash.LineTo(cx+rad*0.65, cy-rad*0.65)
-			pt.StrokePath(&slash, max(1.5, size*0.1), p.Ink)
-		case strings.Contains(id, "kimi"):
-			var kPath myui.Path
-			kPath.MoveTo(cx-rad*0.4, cy-rad*0.55)
-			kPath.LineTo(cx-rad*0.4, cy+rad*0.55)
-			kPath.MoveTo(cx+rad*0.42, cy-rad*0.52)
-			kPath.LineTo(cx-rad*0.32, cy)
-			kPath.LineTo(cx+rad*0.45, cy+rad*0.52)
-			pt.StrokePath(&kPath, max(1.6, size*0.11), p.Ink)
-		case strings.Contains(id, "antigravity"):
-			var aPath myui.Path
-			aPath.MoveTo(cx-rad*0.52, cy+rad*0.52)
-			aPath.LineTo(cx, cy-rad*0.58)
-			aPath.LineTo(cx+rad*0.52, cy+rad*0.52)
-			pt.StrokePath(&aPath, max(1.7, size*0.11), style.RGB(0x42, 0x85, 0xf4))
-		default:
-			components.DrawIcon(pt, "runtimes", myui.Rect{X: cx - rad, Y: cy - rad, W: rad * 2, H: rad * 2}, p.Muted)
-		}
-	})
+	return components.EngineLogo(runtimeID, size, p)
 }
 
 func syncRuntimeEditorSignalsLocked(st *runtimesViewState, rt protocol.RuntimeInfo) {

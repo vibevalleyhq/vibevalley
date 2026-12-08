@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	myui "github.com/egoist/mygo/ui"
 	"vibevalley.dev/vibevalley/internal/desktop/views"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/kit/ui/widgets"
@@ -235,7 +236,7 @@ func TestChatTaskHudModelAndTelemetry(t *testing.T) {
 		t.Fatalf("expected subagent status 'done' when idle, got %+v", idleSubs)
 	}
 	edits := views.ExtractHudEditedFiles(steps)
-	if len(edits) != 1 || edits[0].Added != 3 || edits[0].Removed != 1 {
+	if len(edits) != 1 || edits[0].Added != 2 || edits[0].Removed != 0 {
 		t.Fatalf("unexpected ExtractHudEditedFiles: %+v", edits)
 	}
 	issues := views.ResolveHudIssues([]protocol.Issue{
@@ -339,8 +340,11 @@ func TestChatUIFeedMarkdownThinkingAndToolPreviews(t *testing.T) {
 	}
 	views.InjectProjectsChatStateForTest(wb, sh, "sess-chat-1", events, nil, nil)
 	tester.Frame()
-	// Expand the folded ActivityGroup so ThinkingBlock + Bash/Edit/Subagent ToolCallCards are visible in chat-active.png!
-	if err := tester.Click("chat-activity-toggle-act:2"); err != nil {
+	// Expand both the standalone DeepSeek-style ThinkingBlock and the folded ActivityGroup!
+	if err := tester.Click("chat-thinking-toggle-2"); err != nil {
+		t.Fatalf("expand ThinkingBlock: %v", err)
+	}
+	if err := tester.Click("chat-activity-toggle-act:3"); err != nil {
 		t.Fatalf("expand ActivityGroup: %v", err)
 	}
 	tester.Frame()
@@ -360,8 +364,8 @@ func TestChatUIFeedMarkdownThinkingAndToolPreviews(t *testing.T) {
 	}
 
 	snap := views.SnapshotProjectsChatUI(wb)
-	if !snap.ExpandedKeys["act:2"] || !snap.ExpandedKeys["tool:3"] || !snap.ExpandedKeys["tool:4"] {
-		t.Fatalf("expected ActivityGroup and tool previews expanded, got %v", snap.ExpandedKeys)
+	if !snap.ExpandedKeys["think:2"] || !snap.ExpandedKeys["act:3"] || !snap.ExpandedKeys["tool:3"] || !snap.ExpandedKeys["tool:4"] {
+		t.Fatalf("expected ThinkingBlock, ActivityGroup, and tool previews expanded, got %v", snap.ExpandedKeys)
 	}
 	tr.mu.Lock()
 	childCalls := tr.ops[protocol.EndpointSessionChildTranscript.Op()]
@@ -725,8 +729,97 @@ func TestChatToolPreviewClassificationMatrix(t *testing.T) {
 	if views.FormatChatUSD(5_000) != "$0.0050" || views.FormatChatUSD(125_000) != "$0.12" {
 		t.Fatalf("unexpected FormatChatUSD formatting: %s / %s", views.FormatChatUSD(5_000), views.FormatChatUSD(125_000))
 	}
-	if views.FormatChatDuration(800) != "800ms" || views.FormatChatDuration(3_500) != "3.5s" || views.FormatChatDuration(125_000) != "2m05s" {
-		t.Fatalf("unexpected FormatChatDuration formatting")
+	if views.FormatChatDuration(0) != "" || views.FormatChatDuration(800) != "" || views.FormatChatDuration(999) != "" {
+		t.Fatalf("expected sub-second durations to be hidden, got %q / %q", views.FormatChatDuration(800), views.FormatChatDuration(999))
+	}
+	if views.FormatChatDuration(1_000) != "1s" || views.FormatChatDuration(3_500) != "3s" || views.FormatChatDuration(125_000) != "2m05s" || views.FormatChatDuration(120_000) != "2m" {
+		t.Fatalf("unexpected FormatChatDuration formatting: %q / %q / %q", views.FormatChatDuration(3_500), views.FormatChatDuration(125_000), views.FormatChatDuration(120_000))
+	}
+	if views.FormatChatDurationLocale(800, true) != "" || views.FormatChatDurationLocale(12_800, true) != "12 秒" || views.FormatChatDurationLocale(125_000, true) != "2 分 5 秒" {
+		t.Fatalf("unexpected FormatChatDurationLocale(zh): %q / %q", views.FormatChatDurationLocale(12_800, true), views.FormatChatDurationLocale(125_000, true))
+	}
+
+	// Parameter-aware tool preview parsing: Read line ranges, multi-edit & write, Search groups, Web sources, Todo, MCP KV.
+	readPv := views.BuildToolPreview(protocol.SessionEvent{
+		Tool:   new("read_file"),
+		Input:  new(`{"Path":"internal/rich/markdown.go","StartLine":10,"EndLine":25}`),
+		Output: new("Showing lines 10-25 of 100\n10: package rich\n11: import \"fmt\""),
+		Ok:     new(true),
+	})
+	if readPv.LineRange != "L10–25" || readPv.Language != "go" {
+		t.Fatalf("unexpected Read preview: %+v", readPv)
+	}
+	if code, startLn := views.CleanReadOutput(readPv.Output, readPv.StartLine); startLn != 10 || !strings.HasPrefix(code, "package rich\nimport") {
+		t.Fatalf("unexpected CleanReadOutput: start=%d code=%q", startLn, code)
+	}
+
+	multiEditPv := views.BuildToolPreview(protocol.SessionEvent{
+		Tool: new("edit_file"),
+		Input: new(`{"Path":"a.go","Edits":[
+			{"Target":"old1","Replacement":"new1\nnew2"},
+			{"Target":"old3","Replacement":"new3"}
+		]}`),
+		Ok: new(true),
+	})
+	if multiEditPv.Kind != views.ToolPreviewEdit || multiEditPv.Added != 3 || multiEditPv.Removed != 2 || len(multiEditPv.DiffLines) == 0 {
+		t.Fatalf("unexpected multi-edit preview: %+v", multiEditPv)
+	}
+
+	writePv := views.BuildToolPreview(protocol.SessionEvent{
+		Tool:  new("write_file"),
+		Input: new(`{"Path":"notes.md","Content":"# Title\nBody"}`),
+		Ok:    new(true),
+	})
+	if !writePv.IsWrite || writePv.Added != 2 || writePv.Language != "markdown" {
+		t.Fatalf("unexpected write_file preview: %+v", writePv)
+	}
+
+	searchPv := views.BuildToolPreview(protocol.SessionEvent{
+		Tool:   new("grep"),
+		Input:  new(`{"pattern":"FormatChatDuration","path":"internal/desktop","glob":"*.go"}`),
+		Output: new("internal/desktop/views/chat_model.go:1100:func FormatChatDuration(ms int64)\ninternal/desktop/views/chat_feed.go:431:FormatChatDuration(group.DurationMs)"),
+		Ok:     new(true),
+	})
+	if searchPv.SearchDir != "internal/desktop" || searchPv.SearchGlob != "*.go" || searchPv.SearchMatchCount != 2 || len(searchPv.SearchGroups) != 2 {
+		t.Fatalf("unexpected search preview: %+v", searchPv)
+	}
+
+	webPv := views.BuildToolPreview(protocol.SessionEvent{
+		Tool:   new("web_search"),
+		Input:  new(`{"query":"DeepSeek UI"}`),
+		Output: new(`{"results":[{"title":"DeepSeek Design","url":"https://www.deepseek.com/chat","snippet":"Clean reasoning timeline"}]}`),
+		Ok:     new(true),
+	})
+	if len(webPv.WebSources) != 1 || webPv.WebSources[0].Domain != "deepseek.com" || webPv.WebSources[0].Title != "DeepSeek Design" {
+		t.Fatalf("unexpected web preview: %+v", webPv)
+	}
+
+	todoPv := views.BuildToolPreview(protocol.SessionEvent{
+		Tool:  new("update_steps"),
+		Input: new(`{"steps":[{"title":"Step A","status":"done"},{"title":"Step B","status":"in_progress"}]}`),
+		Ok:    new(true),
+	})
+	if todoPv.Kind != views.ToolPreviewTodo || todoPv.TodoDone != 1 || todoPv.TodoTotal != 2 || todoPv.TodoActiveTitle != "Step B" {
+		t.Fatalf("unexpected todo preview: %+v", todoPv)
+	}
+
+	mcpPv := views.BuildToolPreview(protocol.SessionEvent{
+		Tool:       new("mcp_linear_issue"),
+		Connection: &protocol.ToolConnection{Server: "linear"},
+		Input:      new(`{"team":"ENG","limit":10,"url":"https://linear.app/vv"}`),
+		Ok:         new(true),
+	})
+	if len(mcpPv.Params) != 3 {
+		t.Fatalf("expected 3 structured KV params for MCP tool, got %+v", mcpPv.Params)
+	}
+
+	stepDurs := views.ComputeStepDurations([]protocol.SessionEvent{
+		{Seq: 1, Time: 1_000, Type: protocol.SessionEventTypeAssistantThinking},
+		{Seq: 2, Time: 4_200, Type: protocol.SessionEventTypeToolCall},
+		{Seq: 3, Time: 4_800, Type: protocol.SessionEventTypeAssistantMessage},
+	})
+	if stepDurs[1] != 3_200 || stepDurs[2] != 600 {
+		t.Fatalf("unexpected ComputeStepDurations: %v", stepDurs)
 	}
 }
 
@@ -1008,4 +1101,137 @@ func TestRuntimesViewLiveAntigravitySSEProbe(t *testing.T) {
 	tr.mu.Unlock()
 	sh.Navigate("/runtimes")
 	tester.Frame()
+}
+
+func TestComposerMultilineFocusSurvivalAndTerminalStability(t *testing.T) {
+	sh, wb, tester, tr := newProjectsVideoWorkbench(t, false)
+	sh.Navigate("/projects")
+	tester.Frame()
+
+	// 1. Focus ChatComposer ONCE and type character-by-character across frames AND across sh.Bump() ticks.
+	if err := tester.Click("chat-composer-input"); err != nil {
+		t.Fatalf("focus chat-composer-input: %v", err)
+	}
+	tester.Frame()
+
+	for _, ch := range []string{"h", "e", "l", "l", "o"} {
+		tester.Type(ch)
+		tester.Frame()
+	}
+	// Simulate background StateFeed / streaming refresh mid-typing — input must NOT lose focus!
+	sh.Bump()
+	tester.Frame()
+
+	for _, ch := range []string{" ", "w", "o", "r", "l", "d"} {
+		tester.Type(ch)
+		tester.Frame()
+	}
+	if got := views.SnapshotProjectsChatUI(wb).Draft; got != "hello world" {
+		t.Fatalf("expected ChatDraft %q after char-by-char typing across sh.Bump(), got %q", "hello world", got)
+	}
+
+	// 2. Shift+Enter inserts a newline without submitting.
+	tester.Key(myui.Shift, myui.KeyEnter)
+	tester.Frame()
+	tester.Type("line2")
+	tester.Frame()
+	if got := views.SnapshotProjectsChatUI(wb).Draft; got != "hello world\nline2" {
+		t.Fatalf("expected Shift+Enter to insert newline in ChatComposer, got %q", got)
+	}
+
+	// 3. Plain Enter submits the prompt and clears the draft.
+	tester.Key(0, myui.KeyEnter)
+	tester.Frame()
+	if got := views.SnapshotProjectsChatUI(wb).Draft; got != "" {
+		t.Fatalf("expected Enter to submit and clear ChatDraft, got %q", got)
+	}
+	tr.mu.Lock()
+	sentCount := tr.ops[protocol.EndpointSessionSend.Op()] + len(tr.events)
+	tr.mu.Unlock()
+	if sentCount == 0 {
+		t.Fatalf("expected Enter to dispatch session send RPC")
+	}
+
+	// 4. Model search input inside chat-model-popover must preserve focus while typing char-by-char.
+	if err := tester.Click("chat-model-select"); err != nil {
+		t.Fatalf("open chat-model-popover: %v", err)
+	}
+	tester.Frame()
+	if err := tester.Click("chat-model-search"); err != nil {
+		t.Fatalf("focus chat-model-search: %v", err)
+	}
+	tester.Frame()
+	for _, ch := range []string{"o", "p", "u", "s"} {
+		tester.Type(ch)
+		tester.Frame()
+	}
+	if err := tester.Click("chat-model-option-claude-opus-4-6"); err != nil {
+		t.Fatalf("expected filtered claude-opus-4-6 option clickable after char-by-char search: %v", err)
+	}
+	tester.Frame()
+
+	// 5. Right terminal pane stays mounted and accepts typed keys across sh.Bump() ticks.
+	if err := tester.Click("right-tab-terminal"); err != nil {
+		t.Fatalf("open right-tab-terminal: %v", err)
+	}
+	tester.Frame()
+	t.Cleanup(func() {
+		_ = tester.Click("close-right-term-term-1")
+	})
+
+	// Simulate unrelated background shell bump while terminal is focused.
+	sh.Bump()
+	tester.Frame()
+
+	tester.Type("echo TERM_FOCUS_ALIVE")
+	tester.Key(0, myui.KeyEnter)
+	tester.Frame()
+
+	deadline := time.Now().Add(4 * time.Second)
+	var lastTerm string
+	for time.Now().Before(deadline) {
+		cols, rows, text, ok := wb.ActiveTerminalGrid()
+		lastTerm = text
+		if ok && cols > 0 && rows > 0 && strings.Contains(text, "TERM_FOCUS_ALIVE") {
+			break
+		}
+		time.Sleep(40 * time.Millisecond)
+	}
+	if !strings.Contains(lastTerm, "TERM_FOCUS_ALIVE") {
+		t.Fatalf("expected terminal to stay focused and receive typed keys across sh.Bump(); got:\n%s", lastTerm)
+	}
+
+	// 6. Channels composer also supports char-by-char typing across sh.Bump(), Shift+Enter newline, and Enter submit.
+	sh.Navigate("/channels")
+	tester.Frame()
+	if err := tester.Click("channel-composer-input"); err != nil {
+		t.Fatalf("focus channel-composer-input: %v", err)
+	}
+	tester.Frame()
+	for _, ch := range []string{"h", "i"} {
+		tester.Type(ch)
+		tester.Frame()
+	}
+	sh.Bump()
+	tester.Frame()
+	tester.Key(myui.Shift, myui.KeyEnter)
+	tester.Frame()
+	tester.Type("team")
+	tester.Frame()
+	if got := wb.ChannelDraft.Get(); got != "hi\nteam" {
+		t.Fatalf("expected ChannelDraft %q after Shift+Enter across sh.Bump(), got %q", "hi\nteam", got)
+	}
+	tester.Key(0, myui.KeyEnter)
+	tester.Frame()
+	if got := wb.ChannelDraft.Get(); got != "" {
+		t.Fatalf("expected Enter to send and clear ChannelDraft, got %q", got)
+	}
+
+	// Verify zero untracked signal reads or static effects.
+	if u := tester.Untracked(); len(u) > 0 {
+		t.Errorf("unexpected untracked signal reads: %v", u)
+	}
+	if se := tester.StaticEffects(); len(se) > 0 {
+		t.Errorf("unexpected static effects: %v", se)
+	}
 }

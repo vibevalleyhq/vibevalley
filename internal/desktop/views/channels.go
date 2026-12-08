@@ -5,6 +5,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
+	"math"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -65,8 +66,12 @@ type channelComposerExtra struct {
 	editingMsgID    protocol.MessageId
 	quickReactMsgID protocol.MessageId
 	moreMenuMsgID   protocol.MessageId
-	replyingMsg     *protocol.ChatMessage
-	composerFocused bool
+	replyingMsg        *protocol.ChatMessage
+	composerFocused    bool
+	composerFocusedSig *myui.Signal[bool]
+	scrollState        *myui.ScrollState
+	lastScrollChannel  string
+	lastScrollSig      string
 }
 
 var (
@@ -92,8 +97,10 @@ func getChannelExtra(w *Workbench) *channelComposerExtra {
 			threadReplies:    make(map[string][]LocalChatMessage),
 			emojiSearchQuery: myui.NewSignal(""),
 			quickSwitchQuery: myui.NewSignal(""),
-			codeWrapMap:      make(map[string]bool),
-			hoverRev:         myui.NewSignal(0),
+			codeWrapMap:        make(map[string]bool),
+			hoverRev:           myui.NewSignal(0),
+			composerFocusedSig: myui.NewSignal(false),
+			scrollState:        myui.NewScrollState(),
 		}
 		channelExtras[w] = ex
 	}
@@ -142,6 +149,9 @@ func (w *Workbench) SendChannelMessage(s *shell.Shell, channelID, body, noteCard
 
 	if w.ChannelDraft != nil {
 		w.ChannelDraft.Set("")
+	}
+	if ex := getChannelExtra(w); ex.scrollState != nil {
+		ex.scrollState.ScrollTo(0, math.MaxFloat32)
 	}
 	var attachIDs []string
 	var picked []PickedChannelName
@@ -542,8 +552,19 @@ func (w *Workbench) StopChannelSession(s *shell.Shell, sessionID string) error {
 	return err
 }
 
-func (w *Workbench) renderChannelsView(s *shell.Shell) {
-	p := s.Env.Palette
+type channelViewSnapshot struct {
+	Collab                *protocol.CollabSlice
+	Channels              []protocol.Channel
+	Mentions              []protocol.UserMention
+	MentionCountByChannel map[string]int
+	ActiveID              string
+	ActiveCh              *protocol.Channel
+	ChFilter              string
+	ChTab                 string
+	Sessions              []protocol.SessionView
+}
+
+func (w *Workbench) snapshotChannelView(s *shell.Shell) channelViewSnapshot {
 	collab := s.Bridge.Collab()
 	if collab == nil {
 		collab = &protocol.CollabSlice{}
@@ -595,18 +616,31 @@ func (w *Workbench) renderChannelsView(s *shell.Shell) {
 		}
 	}
 
-	ex := getChannelExtra(w)
-	channelExtraMu.Lock()
-	quickOpen := ex.quickSwitcherOpen
-	emojiOpen := ex.emojiPickerOpen
-	channelExtraMu.Unlock()
 	var sessions []protocol.SessionView
 	if ss := s.Bridge.Sessions(); ss != nil {
 		sessions = ss.Sessions
 	}
 
+	return channelViewSnapshot{
+		Collab:                collab,
+		Channels:              channels,
+		Mentions:              mentions,
+		MentionCountByChannel: mentionCountByChannel,
+		ActiveID:              activeID,
+		ActiveCh:              activeCh,
+		ChFilter:              chFilter,
+		ChTab:                 chTab,
+		Sessions:              sessions,
+	}
+}
+
+func (w *Workbench) renderChannelsView(s *shell.Shell) {
+	p := s.Env.Palette
+	ex := getChannelExtra(w)
+
 	// Exact 2-column Papertrails Chat layout matching live VDP chat-channel-light.png:
 	// left 288px sidebar + right main timeline (+ optional right ChannelPanels drawer / QuickSwitcher / EmojiPicker).
+	// Mounted once per visit so the composer TextArea and timeline ScrollView survive s.Bump() refreshes.
 	myui.Box().
 		Label("channels-view").
 		Style(style.Grow(1), style.Width(style.Percent(100)), style.Height(style.Percent(100)), style.Background(p.Page)).
@@ -614,15 +648,46 @@ func (w *Workbench) renderChannelsView(s *shell.Shell) {
 			myui.Row().
 				Style(style.Width(style.Percent(100)), style.Height(style.Percent(100))).
 				Children(func() {
-					w.renderChannelSidebar(s, p, channels, collab.ChannelSummary, mentionCountByChannel, activeID, chFilter)
-					w.renderChannelTimelinePane(s, p, activeCh, activeID, chTab, mentions)
+					myui.Dynamic(func() {
+						if s != nil && s.Rev != nil {
+							_ = s.Rev.Get()
+						}
+						snap := w.snapshotChannelView(s)
+						w.renderChannelSidebar(s, p, snap.Channels, snap.Collab.ChannelSummary, snap.MentionCountByChannel, snap.ActiveID, snap.ChFilter)
+					})
+					w.renderChannelTimelinePane(s, p)
 				})
-			if quickOpen {
-				w.RenderQuickSwitcher(s, p, channels, sessions)
-			}
-			if emojiOpen {
+
+			myui.DynamicOn(func() bool {
+				if s != nil && s.Rev != nil {
+					_ = s.Rev.Get()
+				}
+				channelExtraMu.Lock()
+				open := ex.quickSwitcherOpen
+				channelExtraMu.Unlock()
+				return open
+			}, func(open bool) {
+				if !open {
+					return
+				}
+				snap := w.snapshotChannelView(s)
+				w.RenderQuickSwitcher(s, p, snap.Channels, snap.Sessions)
+			})
+
+			myui.DynamicOn(func() bool {
+				if s != nil && s.Rev != nil {
+					_ = s.Rev.Get()
+				}
+				channelExtraMu.Lock()
+				open := ex.emojiPickerOpen
+				channelExtraMu.Unlock()
+				return open
+			}, func(open bool) {
+				if !open {
+					return
+				}
 				w.RenderEmojiPicker(s, p)
-			}
+			})
 		})
 }
 
@@ -1125,14 +1190,27 @@ func (w *Workbench) renderTeammateRow(s *shell.Shell, p components.Palette, sess
 		})
 }
 
-func (w *Workbench) renderChannelTimelinePane(
-	s *shell.Shell,
-	p components.Palette,
-	activeCh *protocol.Channel,
-	activeID string,
-	chTab string,
-	allMentions []protocol.UserMention,
-) {
+type channelTimelineSnapshot struct {
+	ActiveID              string
+	ActiveCh              *protocol.Channel
+	ChTab                 string
+	DisplayName           string
+	Desc                  string
+	RepoName              string
+	AboutLine             string
+	HasConfiguredProvider bool
+	Unavailable           bool
+	PendingNote           string
+	PendingAttach         string
+	ChanMsgs              []protocol.ChatMessage
+	LocalMsgs             []LocalChatMessage
+}
+
+func (w *Workbench) snapshotChannelTimeline(s *shell.Shell) channelTimelineSnapshot {
+	snap := w.snapshotChannelView(s)
+	activeID := snap.ActiveID
+	activeCh := snap.ActiveCh
+
 	w.mu.RLock()
 	localMsgs := append([]LocalChatMessage(nil), w.LocalMessages[activeID]...)
 	providers := w.ProviderConfigs
@@ -1176,7 +1254,7 @@ func (w *Workbench) renderChannelTimelinePane(
 
 	// Collect messages for this channel from UserMentions (ordered by Number/At) + Last fallback + local optimistic.
 	var chanMsgs []protocol.ChatMessage
-	for _, m := range allMentions {
+	for _, m := range snap.Mentions {
 		if m.Channel == activeID {
 			chanMsgs = append(chanMsgs, m.Message)
 		}
@@ -1197,47 +1275,88 @@ func (w *Workbench) renderChannelTimelinePane(
 		return 0
 	})
 
+	unavailable := !hasConfiguredProvider && activeCh != nil && activeCh.Orchestrator != nil && *activeCh.Orchestrator != ""
+
+	return channelTimelineSnapshot{
+		ActiveID:              activeID,
+		ActiveCh:              activeCh,
+		ChTab:                 snap.ChTab,
+		DisplayName:           displayName,
+		Desc:                  desc,
+		RepoName:              repoName,
+		AboutLine:             aboutLine,
+		HasConfiguredProvider: hasConfiguredProvider,
+		Unavailable:           unavailable,
+		PendingNote:           pendingNote,
+		PendingAttach:         pendingAttach,
+		ChanMsgs:              chanMsgs,
+		LocalMsgs:             localMsgs,
+	}
+}
+
+func (w *Workbench) renderChannelTimelinePane(
+	s *shell.Shell,
+	p components.Palette,
+) {
+	ex := getChannelExtra(w)
+	if ex.scrollState == nil {
+		ex.scrollState = myui.NewScrollState()
+	}
+	const awayThresholdPx float32 = 48
+
 	myui.Column().
 		Label("channel-timeline-pane").
 		Style(style.Grow(1), style.Height(style.Percent(100)), style.MinWidth(0), style.Background(p.Page)).
 		Children(func() {
-			// Single clean 44px channel top header matching live VDP chat-channel-light.png.
-			components.Toolbar(p, func() {
-				if activeCh != nil && activeCh.Type == protocol.ChannelTypeDirect {
-					components.AgentAvatar(displayName, "orchestrator", 22, p)
-				} else {
-					myui.Box().Style(
-						style.Width(22),
-						style.Height(22),
-						style.NoShrink(true),
-						style.Radius(components.DefaultRadii.MD),
-						style.Background(p.Wheat.Alpha(0.16)),
-						style.Align(style.Center),
-						style.Justify(style.Center),
-					).Children(func() {
-						myui.Text("#").Style(
+			// Single clean 44px channel top header + inline management drawers react to s.Rev.
+			myui.Dynamic(func() {
+				if s != nil && s.Rev != nil {
+					_ = s.Rev.Get()
+				}
+				tl := w.snapshotChannelTimeline(s)
+				activeCh := tl.ActiveCh
+				activeID := tl.ActiveID
+				chTab := tl.ChTab
+				displayName := tl.DisplayName
+				aboutLine := tl.AboutLine
+				chanMsgs := tl.ChanMsgs
+
+				components.Toolbar(p, func() {
+					if activeCh != nil && activeCh.Type == protocol.ChannelTypeDirect {
+						components.AgentAvatar(displayName, "orchestrator", 22, p)
+					} else {
+						myui.Box().Style(
+							style.Width(22),
+							style.Height(22),
+							style.NoShrink(true),
+							style.Radius(components.DefaultRadii.MD),
+							style.Background(p.Wheat.Alpha(0.16)),
+							style.Align(style.Center),
+							style.Justify(style.Center),
+						).Children(func() {
+							myui.Text("#").Style(
+								style.Font(components.DefaultTypography.Sans),
+								style.FontSize(12),
+								style.FontWeight(500),
+								style.TextColor(p.WarnInk),
+								style.NoWrap(true),
+							)
+						})
+					}
+					myui.Text(displayName).Style(
+						style.Font(components.DefaultTypography.Sans),
+						style.FontSize(13),
+						style.FontWeight(600),
+						style.TextColor(p.Ink),
+						style.NoWrap(true),
+					)
+					if aboutLine != "" {
+						myui.Text(truncateDisplayCols(aboutLine, 84)).Style(
+							style.Grow(1),
+							style.MinWidth(0),
 							style.Font(components.DefaultTypography.Sans),
 							style.FontSize(12),
-							style.FontWeight(500),
-							style.TextColor(p.WarnInk),
-							style.NoWrap(true),
-						)
-					})
-				}
-				myui.Text(displayName).Style(
-					style.Font(components.DefaultTypography.Sans),
-					style.FontSize(13),
-					style.FontWeight(600),
-					style.TextColor(p.Ink),
-					style.NoWrap(true),
-				)
-				if aboutLine != "" {
-					myui.Text(truncateDisplayCols(aboutLine, 84)).Style(
-						style.Grow(1),
-						style.MinWidth(0),
-						style.Font(components.DefaultTypography.Sans),
-						style.FontSize(12),
-						style.FontWeight(400),
+							style.FontWeight(400),
 						style.TextColor(p.Muted),
 						style.NoWrap(true),
 					)
@@ -1434,383 +1553,567 @@ func (w *Workbench) renderChannelTimelinePane(
 					}
 				})
 			}
+			})
 
-			switch chTab {
-			case "issues":
-				w.renderChannelIssuesTab(s, p, repoName)
-				return
-			case "crons":
-				w.renderChannelCronsTab(s, p, displayName)
-				return
-			}
+			myui.DynamicOn(func() string {
+				if s != nil && s.Rev != nil {
+					_ = s.Rev.Get()
+				}
+				w.mu.RLock()
+				t := w.ChannelTab
+				w.mu.RUnlock()
+				if t == "" {
+					return "chat"
+				}
+				return t
+			}, func(chTab string) {
+				if chTab == "issues" || chTab == "crons" {
+					myui.Dynamic(func() {
+						if s != nil && s.Rev != nil {
+							_ = s.Rev.Get()
+						}
+						tl := w.snapshotChannelTimeline(s)
+						if chTab == "issues" {
+							w.renderChannelIssuesTab(s, p, tl.RepoName)
+						} else {
+							w.renderChannelCronsTab(s, p, tl.DisplayName)
+						}
+					})
+					return
+				}
 
-			// Main timeline + optional right ChannelPanels drawer (Thread / Pins / Search / Info — hidden at rest).
-			myui.Row().Style(style.Grow(1), style.Width(style.Percent(100)), style.MinHeight(0)).Children(func() {
-				myui.Column().Style(style.Grow(1), style.Height(style.Percent(100)), style.MinWidth(0)).Children(func() {
-					// Bubble-free Papertrails message timeline centered to max-w-3xl (768px) per MessageList.tsx:223.
-					myui.Box().Style(style.Grow(1), style.Width(style.Percent(100)), style.MinHeight(0)).Children(func() {
-						components.ScrollContainer(p, func() {
-							myui.Column().
-								Style(
-									style.Width(style.Percent(100)),
-									style.Align(style.Center),
-									style.Padding(36, 16, 20, 16),
-								).
-								Children(func() {
+				// Main timeline + optional right ChannelPanels drawer (Thread / Pins / Search / Info — hidden at rest).
+				myui.Row().Style(style.Grow(1), style.Width(style.Percent(100)), style.MinHeight(0)).Children(func() {
+					myui.Column().Style(style.Grow(1), style.Height(style.Percent(100)), style.MinWidth(0)).Children(func() {
+						// Persistent ScrollView centered to max-w-3xl (768px) with bottom anchoring and auto-follow.
+						myui.Box().Style(style.Position(style.Relative), style.Grow(1), style.Width(style.Percent(100)), style.MinHeight(0)).Children(func() {
+							sv := components.ScrollContainer(p, func() {
+								myui.Dynamic(func() {
+									if s != nil && s.Rev != nil {
+										_ = s.Rev.Get()
+									}
+									tl := w.snapshotChannelTimeline(s)
+									activeCh := tl.ActiveCh
+									activeID := tl.ActiveID
+									repoName := tl.RepoName
+									chanMsgs := tl.ChanMsgs
+									localMsgs := tl.LocalMsgs
+									hasMsgs := len(chanMsgs) > 0 || (activeCh != nil && activeCh.Last != nil) || len(localMsgs) > 0
+
+									lastTextLen := 0
+									if len(localMsgs) > 0 {
+										lastTextLen = len(localMsgs[len(localMsgs)-1].Body)
+									} else if len(chanMsgs) > 0 {
+										lastTextLen = len(chanMsgs[len(chanMsgs)-1].Text)
+									}
+									sig := fmt.Sprintf("%s|%d|%d|%d", activeID, len(chanMsgs), len(localMsgs), lastTextLen)
+									channelExtraMu.Lock()
+									chChanged := activeID != ex.lastScrollChannel
+									sigChanged := sig != ex.lastScrollSig
+									if chChanged {
+										ex.lastScrollChannel = activeID
+									}
+									if sigChanged {
+										ex.lastScrollSig = sig
+									}
+									channelExtraMu.Unlock()
+
+									if hasMsgs && (chChanged || sigChanged) {
+										// Read scroll position untracked so scrolling never rebuilds the message list.
+										userAway := myui.Untrack(func() bool {
+											maxY := ex.scrollState.MaxY()
+											curY := ex.scrollState.Y()
+											return !chChanged && maxY > awayThresholdPx && (maxY-curY) > awayThresholdPx
+										})
+										if !userAway {
+											ex.scrollState.ScrollTo(0, math.MaxFloat32)
+										}
+									}
+
 									myui.Column().
-										Label("channel-messages").
-										Style(style.Width(style.Percent(100)), style.MaxWidth(768), style.Gap(20)).
+										Style(
+											style.Width(style.Percent(100)),
+											style.Align(style.Center),
+											style.Padding(24, 16, 20, 16),
+										).
 										Children(func() {
-											for _, msg := range chanMsgs {
-												w.renderChannelMessageRow(s, p, channelMsgView{
-													ID:        msg.Id,
-													ChannelID: activeID,
-													Repo:      repoName,
-													Author:    msg.Name,
-													Role:      messageRoleHint(msg),
-													Text:      msg.Text,
-													At:        msg.At,
-													Pinned:    msg.Pinned != nil && *msg.Pinned > 0,
-													Reactions: msg.Reactions,
-													Note:      msg.Note,
-												})
-											}
-											if len(chanMsgs) == 0 && activeCh != nil && activeCh.Last != nil {
-												last := activeCh.Last
-												w.renderChannelMessageRow(s, p, channelMsgView{
-													Author: last.Name,
-													Role:   "orchestrator",
-													Text:   last.Text,
-													At:     last.At,
-												})
-											}
-											for _, lm := range localMsgs {
-												var nc *protocol.NoteCard
-												if lm.NoteCardID != "" {
-													nc = &protocol.NoteCard{
-														ID:       lm.NoteCardID,
-														Title:    lm.NoteCardID,
-														NoteType: protocol.NoteTypeDoc,
-														Version:  1,
+											myui.Column().
+												Label("channel-messages").
+												Style(style.Width(style.Percent(100)), style.MaxWidth(768), style.Gap(20)).
+												Children(func() {
+													for _, msg := range chanMsgs {
+														w.renderChannelMessageRow(s, p, channelMsgView{
+															ID:        msg.Id,
+															ChannelID: activeID,
+															Repo:      repoName,
+															Author:    msg.Name,
+															Role:      messageRoleHint(msg),
+															Text:      msg.Text,
+															At:        msg.At,
+															Pinned:    msg.Pinned != nil && *msg.Pinned > 0,
+															Reactions: msg.Reactions,
+															Note:      msg.Note,
+														})
 													}
-												}
-												w.renderChannelMessageRow(s, p, channelMsgView{
-													Author:     lm.Author,
-													Role:       "owner",
-													Text:       lm.Body,
-													Note:       nc,
-													Optimistic: lm.Optimistic,
+													if len(chanMsgs) == 0 && activeCh != nil && activeCh.Last != nil {
+														last := activeCh.Last
+														w.renderChannelMessageRow(s, p, channelMsgView{
+															Author: last.Name,
+															Role:   "orchestrator",
+															Text:   last.Text,
+															At:     last.At,
+														})
+													}
+													for _, lm := range localMsgs {
+														var nc *protocol.NoteCard
+														if lm.NoteCardID != "" {
+															nc = &protocol.NoteCard{
+																ID:       lm.NoteCardID,
+																Title:    lm.NoteCardID,
+																NoteType: protocol.NoteTypeDoc,
+																Version:  1,
+															}
+														}
+														w.renderChannelMessageRow(s, p, channelMsgView{
+															Author:     lm.Author,
+															Role:       "owner",
+															Text:       lm.Body,
+															Note:       nc,
+															Optimistic: lm.Optimistic,
+														})
+													}
+													if !hasMsgs {
+														components.EmptyCard(
+															locales.ChannelsNoMessagesYet2(),
+															locales.ChannelsSaySomethingOrMention(),
+															"", "", nil, p,
+														)
+													}
 												})
-											}
-											if len(chanMsgs) == 0 && (activeCh == nil || activeCh.Last == nil) && len(localMsgs) == 0 {
-												components.EmptyCard(
-													locales.ChannelsNoMessagesYet2(),
-													locales.ChannelsSaySomethingOrMention(),
-													"", "", nil, p,
-												)
-											}
 										})
 								})
-						})
-					})
-
-					// Bottom Composer Area matching Composer.tsx (max-w-3xl, 2-row unified rounded-xl card on bg-page)
-					myui.Column().
-						Label("channel-composer").
-						Style(
-							style.Width(style.Percent(100)),
-							style.NoShrink(true),
-							style.Padding(10, 16, 14, 16),
-							style.Align(style.Center),
-							style.Background(p.Page),
-							style.BorderWidth(1, 0, 0, 0),
-							style.BorderColor(p.Line),
-						).
-						Children(func() {
-							w.RenderComposerAutocomplete(s, p)
-							if ss := s.Bridge.Sessions(); ss != nil {
-								RenderChannelPresenceStrip(p, ss.Sessions)
-							}
-							w.RenderChannelReplyingBanner(s, p)
-
-							channelExtraMu.Lock()
-							focused := ex.composerFocused
-							channelExtraMu.Unlock()
-							cardBorder := p.Line
-							if focused {
-								cardBorder = p.Focus
-							}
-							unavailable := !hasConfiguredProvider && activeCh != nil && activeCh.Orchestrator != nil && *activeCh.Orchestrator != ""
-
-							myui.Column().
-								Label("channel-composer-card").
-								Style(
-									style.Width(style.Percent(100)),
-									style.MaxWidth(768),
-									style.Radius(components.DefaultRadii.LG),
-									style.Background(p.Page),
-									style.BorderWidth(1),
-									style.BorderColor(cardBorder),
-									style.Overflow(style.Clip),
-								).
-								Children(func() {
-									// Flush soft-rose readiness strip when no chat model API key is configured (Composer.tsx:535).
-									if unavailable {
-										myui.Row().
-											Label("channel-readiness-alert").
-											Style(
-												style.Width(style.Percent(100)),
-												style.Padding(4, 4, 4, 12),
-												style.Gap(8),
-												style.Align(style.Center),
-												style.Justify(style.SpaceBetween),
-												style.Background(p.BadSoft),
-											).
-											Children(func() {
-												myui.Row().Style(style.Grow(1), style.MinWidth(0), style.Gap(6), style.Align(style.Center)).Children(func() {
-													components.Icon("warn", 14, p.Berry)
-													myui.Text(locales.ChannelsCanTReplyYet()).Style(
-														style.Font(components.DefaultTypography.Sans),
-														style.FontSize(12),
-														style.FontWeight(500),
-														style.TextColor(p.Berry),
-														style.NoWrap(true),
-													)
-												})
-												myui.ButtonBase().Label(locales.ChannelsSettings()).Style(
-													style.Height(24),
-													style.PaddingX(8),
-													style.NoShrink(true),
-													style.Align(style.Center),
-													style.Justify(style.Center),
-													style.Radius(components.DefaultRadii.MD),
-													style.Background(p.Page),
-													style.BorderWidth(1),
-													style.BorderColor(p.Line),
-													style.Cursor(style.CursorPointer),
-												).OnClick(func() {
-													s.Navigate("/settings/providers")
-												}).Children(func() {
-													myui.Text(locales.ChannelsSettings()).Style(
-														style.Font(components.DefaultTypography.Sans),
-														style.FontSize(12),
-														style.FontWeight(500),
-														style.TextColor(p.Berry),
-														style.NoWrap(true),
-													)
-												})
-											})
+							})
+							sv.TrackScroll(ex.scrollState).Style(
+								style.Width(style.Percent(100)),
+								style.Height(style.Percent(100)),
+								style.Grow(1),
+								style.MinHeight(0),
+								style.Justify(func() style.Alignment {
+									if s != nil && s.Rev != nil {
+										_ = s.Rev.Get()
 									}
+									tl := w.snapshotChannelTimeline(s)
+									hasMsgs := len(tl.ChanMsgs) > 0 || (tl.ActiveCh != nil && tl.ActiveCh.Last != nil) || len(tl.LocalMsgs) > 0
+									if hasMsgs {
+										return style.End
+									}
+									return style.Center
+								}),
+							)
 
-									// Pending NoteCard / Attachment strip
-									if pendingNote != "" || pendingAttach != "" {
-										myui.Row().Style(style.Padding(8, 12, 0, 12), style.Gap(6), style.Align(style.Center)).Children(func() {
-											if pendingNote != "" {
-												softChip("NoteCard: "+pendingNote, p.InfoSoft, p.Water.Alpha(0.25), p.InfoInk, "notes", p.InfoInk)
-												components.IconButton("close", locales.ChannelsRemoveNotecard(), false, p).OnClick(func() {
-													w.SetPendingChannelNoteCard(s, "")
-												})
+							// Floating bottom-right jump-to-latest pill when scrolled up
+							myui.Dynamic(func() {
+								maxY := ex.scrollState.MaxY()
+								curY := ex.scrollState.Y()
+								if maxY <= awayThresholdPx || (maxY-curY) <= awayThresholdPx {
+									return
+								}
+								lbl := "Jump to latest"
+								if s != nil && s.Locale == protocol.LocaleZh {
+									lbl = "回到底部"
+								}
+								myui.Box().
+									Style(
+										style.Position(style.Absolute),
+										style.Right(16),
+										style.Bottom(12),
+										style.ZIndex(15),
+									).
+									Children(func() {
+										myui.ButtonBase().
+											Label("channel-jump-latest").
+											Style(
+												style.Direction(style.Horizontal),
+												style.Height(28),
+												style.PaddingX(10),
+												style.Gap(5),
+												style.Align(style.Center),
+												style.Radius(99),
+												style.Background(p.Elevated),
+												style.BorderWidth(1),
+												style.BorderColor(p.LineStrong),
+												style.Shadow(style.BoxShadow{X: 0, Y: 4, Blur: 14, Color: p.Float}),
+												style.Cursor(style.CursorPointer),
+												style.Hover(style.Background(p.Hover)),
+											).
+											OnClick(func() {
+												ex.scrollState.ScrollTo(0, math.MaxFloat32)
+											}).
+											Children(func() {
+												myui.Text(lbl).Style(
+													style.Font(components.DefaultTypography.Sans),
+													style.FontSize(11.5),
+													style.FontWeight(500),
+													style.TextColor(p.Ink),
+													style.NoWrap(true),
+												)
+												components.Icon("moveDown", 11, p.Muted)
+											})
+									})
+							})
+						})
+
+						// Bottom Composer Area matching Composer.tsx (max-w-3xl, 2-row unified rounded-xl card on bg-page)
+						// Persistent TextAreaBase survives draft edits & background s.Bump() refreshes.
+						myui.Column().
+							Label("channel-composer").
+							Style(
+								style.Width(style.Percent(100)),
+								style.NoShrink(true),
+								style.Padding(10, 16, 14, 16),
+								style.Align(style.Center),
+								style.Background(p.Page),
+								style.BorderWidth(1, 0, 0, 0),
+								style.BorderColor(p.Line),
+							).
+							Children(func() {
+								w.RenderComposerAutocomplete(s, p)
+								myui.Dynamic(func() {
+									if s != nil && s.Rev != nil {
+										_ = s.Rev.Get()
+									}
+									if ss := s.Bridge.Sessions(); ss != nil {
+										RenderChannelPresenceStrip(p, ss.Sessions)
+									}
+									w.RenderChannelReplyingBanner(s, p)
+								})
+
+								myui.Column().
+									Label("channel-composer-card").
+									Style(
+										style.Width(style.Percent(100)),
+										style.MaxWidth(768),
+										style.Radius(components.DefaultRadii.LG),
+										style.Background(p.Page),
+										style.BorderWidth(1),
+										style.BorderColor(func() style.Color {
+											if ex.composerFocusedSig != nil && ex.composerFocusedSig.Get() {
+												return p.Focus
 											}
-											if pendingAttach != "" {
-												softChip(pendingAttach, p.Side, p.Line, p.Muted, "attach", p.Muted)
+											return p.Line
+										}),
+										style.Overflow(style.Clip),
+									).
+									Children(func() {
+										// Flush soft-rose readiness strip & Pending NoteCard/Attachment strip
+										myui.Dynamic(func() {
+											if s != nil && s.Rev != nil {
+												_ = s.Rev.Get()
+											}
+											tl := w.snapshotChannelTimeline(s)
+											if tl.Unavailable {
+												myui.Row().
+													Label("channel-readiness-alert").
+													Style(
+														style.Width(style.Percent(100)),
+														style.Padding(4, 4, 4, 12),
+														style.Gap(8),
+														style.Align(style.Center),
+														style.Justify(style.SpaceBetween),
+														style.Background(p.BadSoft),
+													).
+													Children(func() {
+														myui.Row().Style(style.Grow(1), style.MinWidth(0), style.Gap(6), style.Align(style.Center)).Children(func() {
+															components.Icon("warn", 14, p.Berry)
+															myui.Text(locales.ChannelsCanTReplyYet()).Style(
+																style.Font(components.DefaultTypography.Sans),
+																style.FontSize(12),
+																style.FontWeight(500),
+																style.TextColor(p.Berry),
+																style.NoWrap(true),
+															)
+														})
+														myui.ButtonBase().Label(locales.ChannelsSettings()).Style(
+															style.Height(24),
+															style.PaddingX(8),
+															style.NoShrink(true),
+															style.Align(style.Center),
+															style.Justify(style.Center),
+															style.Radius(components.DefaultRadii.MD),
+															style.Background(p.Page),
+															style.BorderWidth(1),
+															style.BorderColor(p.Line),
+															style.Cursor(style.CursorPointer),
+														).OnClick(func() {
+															s.Navigate("/settings/providers")
+														}).Children(func() {
+															myui.Text(locales.ChannelsSettings()).Style(
+																style.Font(components.DefaultTypography.Sans),
+																style.FontSize(12),
+																style.FontWeight(500),
+																style.TextColor(p.Berry),
+																style.NoWrap(true),
+															)
+														})
+													})
+											}
+
+											if tl.PendingNote != "" || tl.PendingAttach != "" {
+												myui.Row().Style(style.Padding(8, 12, 0, 12), style.Gap(6), style.Align(style.Center)).Children(func() {
+													if tl.PendingNote != "" {
+														softChip("NoteCard: "+tl.PendingNote, p.InfoSoft, p.Water.Alpha(0.25), p.InfoInk, "notes", p.InfoInk)
+														components.IconButton("close", locales.ChannelsRemoveNotecard(), false, p).OnClick(func() {
+															w.SetPendingChannelNoteCard(s, "")
+														})
+													}
+													if tl.PendingAttach != "" {
+														softChip(tl.PendingAttach, p.Side, p.Line, p.Muted, "attach", p.Muted)
+													}
+												})
 											}
 										})
-									}
 
-									// Row 1: Borderless multi-line input directly on bg-page (Composer.tsx:580: min-h-12 px-3 pt-2.5 pb-1.5 text-sm)
-									placeholder := fmt.Sprintf("%s #%s", locales.ChannelsMessage(), displayName)
-									if unavailable {
-										placeholder = fmt.Sprintf(
-											"%s #%s: %s",
-											locales.ChannelsMessage(),
-											displayName,
-											locales.ChannelsOrchestratorUnavailableHumansOnly(),
-										)
-									}
-									myui.Box().Style(style.Width(style.Percent(100)), style.Padding(10, 12, 6, 12)).Children(func() {
-										targetCh := activeID
-										if targetCh == "" {
-											targetCh = "general"
-										}
-										inp := myui.TextInputBase(w.ChannelDraft)
-										inp.OnSubmit(func() {
-											if inp.Composing() || w.ChannelDraft == nil {
+										// Row 1: Persistent borderless multi-line TextArea directly on bg-page
+										sendCurrentChannelDraft := func() {
+											if w.ChannelDraft == nil {
 												return
+											}
+											tl := w.snapshotChannelTimeline(s)
+											targetCh := tl.ActiveID
+											if targetCh == "" {
+												targetCh = "general"
 											}
 											channelExtraMu.Lock()
 											noteCard := ex.pendingNoteCardID
 											channelExtraMu.Unlock()
 											w.SendChannelMessage(s, targetCh, w.ChannelDraft.Get(), noteCard)
+										}
+
+										myui.Box().Style(style.Width(style.Percent(100)), style.Padding(10, 12, 4, 12)).Children(func() {
+											inp := myui.TextAreaBase(w.ChannelDraft)
+											inp.Lines(1, 6)
+											inp.Label("channel-composer-input")
+											inp.OnFocus(func(in bool) {
+												channelExtraMu.Lock()
+												ex.composerFocused = in
+												channelExtraMu.Unlock()
+												if ex.composerFocusedSig != nil {
+													ex.composerFocusedSig.Set(in)
+												}
+											})
+											inp.OnSubmit(func() {
+												if inp.Composing() {
+													return
+												}
+												sendCurrentChannelDraft()
+											})
+											inp.OnTextKey(func(ev myui.TextKey) bool {
+												if ev.Key == myui.KeyEnter && ev.Mods == 0 {
+													sendCurrentChannelDraft()
+													return true
+												}
+												return false
+											})
+											inp.Style(
+												style.Width(style.Percent(100)),
+												style.MinHeight(36),
+												style.Padding(0),
+												style.Background(style.Transparent),
+												style.BorderWidth(0),
+												style.TextColor(p.Ink),
+												style.Font(components.DefaultTypography.Sans),
+												style.FontSize(13.5),
+												style.LineHeight(1.45),
+											)
+											inp.Placeholder(func() string {
+												if s != nil && s.Rev != nil {
+													_ = s.Rev.Get()
+												}
+												tl := w.snapshotChannelTimeline(s)
+												if tl.Unavailable {
+													return fmt.Sprintf(
+														"%s #%s: %s",
+														locales.ChannelsMessage(),
+														tl.DisplayName,
+														locales.ChannelsOrchestratorUnavailableHumansOnly(),
+													)
+												}
+												return fmt.Sprintf("%s #%s", locales.ChannelsMessage(), tl.DisplayName)
+											})
 										})
-										inp.Style(
-											style.Width(style.Percent(100)),
-											style.Height(34),
-											style.Padding(0),
-											style.Background(style.Transparent),
-											style.BorderWidth(0),
-											style.TextColor(p.Ink),
-											style.Font(components.DefaultTypography.Sans),
-											style.FontSize(13),
-										)
-										inp.Placeholder(placeholder)
-									})
 
-									// Row 2: Bottom 36px toolbar INSIDE the unified card (Composer.tsx:645-754)
-									myui.Row().Style(style.Height(36), style.Width(style.Percent(100)), style.Padding(0, 8, 6, 8), style.Align(style.Center), style.Justify(style.SpaceBetween)).Children(func() {
-										// Left: @ mention + / command
-										myui.Row().Style(style.Gap(4), style.Align(style.Center)).Children(func() {
-											if activeCh == nil || activeCh.Type != protocol.ChannelTypeDirect {
-												components.IconButton("mention", locales.ChannelsMention(), false, p).Label("channel-composer-mention").OnClick(func() {
-													if w.ChannelDraft != nil {
-														cur := w.ChannelDraft.Get()
-														if cur == "" || strings.HasSuffix(cur, " ") || strings.HasSuffix(cur, "\n") {
-															w.ChannelDraft.Set(cur + "@")
-														} else {
-															w.ChannelDraft.Set(cur + " @")
-														}
-													}
-													s.Bump()
-												})
-											}
-											components.IconButton("command", locales.ChannelsSlashCommand(), false, p).Label("channel-composer-command").OnClick(func() {
-												if w.ChannelDraft != nil {
-													cur := w.ChannelDraft.Get()
-													if !strings.HasPrefix(cur, "/") {
-														w.ChannelDraft.Set("/" + cur)
-													}
-												}
-												s.Bump()
-											})
-										})
-
-										// Right: Mic (record) + Paperclip (attach) + Compare/NoteCard (diff ±) + Smiley (react) + 28x28 Send/Stop
-										myui.Row().Style(style.Gap(4), style.Align(style.Center)).Children(func() {
-											voiceActive := s.Voice.Snapshot().Active
-											components.IconButton("record", locales.ChannelsVoiceDictation(), voiceActive, p).Label("channel-composer-dictate").OnClick(func() {
-												if voiceActive {
-													s.Voice.StopCall()
-												} else {
-													s.Voice.StartCall("dictate-" + activeID)
-												}
-												s.Bump()
-											})
-											components.IconButton("attach", locales.ChannelsAttachFile(), pendingAttach != "", p).Label("channel-attach-upload").OnClick(func() {
-												if pendingAttach == "" {
-													if s.PickFilesAsync(locales.ChannelsAttachFile2(), false, func(paths []string) {
-														if len(paths) == 0 {
-															return
-														}
-														if raw, err := os.ReadFile(paths[0]); err == nil {
-															mimeType := http.DetectContentType(raw)
-															_ = w.UploadChannelAttachment(s, filepath.Base(paths[0]), mimeType, raw)
-														}
-													}) {
-														return
-													}
-													_ = w.UploadChannelAttachment(s, "channel-note.md", "text/markdown", []byte("# Channel Attachment\n"))
-												} else {
-													channelExtraMu.Lock()
-													ex.pendingAttachment = ""
-													ex.pendingAttachID = ""
-													channelExtraMu.Unlock()
-													s.Bump()
-												}
-											})
-											components.IconButton("diff", locales.ChannelsAttachCompareNoteCard(), pendingNote != "", p).Label("channel-composer-card").OnClick(func() {
-												if pendingNote == "" {
-													w.SetPendingChannelNoteCard(s, "note-spec-1")
-												} else {
-													w.SetPendingChannelNoteCard(s, "")
-												}
-											})
-											components.IconButton("react", locales.ChannelsEmoji(), false, p).Label("channel-composer-emoji").OnClick(func() {
-												w.OpenEmojiPicker(s, "")
-											})
-
-											targetChannel := activeID
-											if targetChannel == "" {
-												targetChannel = "general"
-											}
+										// Row 2: Bottom 36px toolbar INSIDE the unified card (Composer.tsx:645-754)
+										myui.Row().Style(style.Height(36), style.Width(style.Percent(100)), style.Padding(0, 8, 6, 8), style.Align(style.Center), style.Justify(style.SpaceBetween)).Children(func() {
+											// Left: @ mention + / command
 											myui.Dynamic(func() {
-												canSend := (w.ChannelDraft != nil && strings.TrimSpace(w.ChannelDraft.Get()) != "") || pendingNote != "" || pendingAttach != ""
-												workingSessID := ""
-												if !unavailable && !canSend {
-													if ss := s.Bridge.Sessions(); ss != nil {
-														for _, sess := range ss.Sessions {
-															if sess.Phase.Tag == protocol.PhaseKindWorking {
-																workingSessID = string(sess.Id)
-																break
+												if s != nil && s.Rev != nil {
+													_ = s.Rev.Get()
+												}
+												tl := w.snapshotChannelTimeline(s)
+												myui.Row().Style(style.Gap(4), style.Align(style.Center)).Children(func() {
+													if tl.ActiveCh == nil || tl.ActiveCh.Type != protocol.ChannelTypeDirect {
+														components.IconButton("mention", locales.ChannelsMention(), false, p).Label("channel-composer-mention").OnClick(func() {
+															if w.ChannelDraft != nil {
+																cur := w.ChannelDraft.Get()
+																if cur == "" || strings.HasSuffix(cur, " ") || strings.HasSuffix(cur, "\n") {
+																	w.ChannelDraft.Set(cur + "@")
+																} else {
+																	w.ChannelDraft.Set(cur + " @")
+																}
+															}
+															s.Bump()
+														})
+													}
+													components.IconButton("command", locales.ChannelsSlashCommand(), false, p).Label("channel-composer-command").OnClick(func() {
+														if w.ChannelDraft != nil {
+															cur := w.ChannelDraft.Get()
+															if !strings.HasPrefix(cur, "/") {
+																w.ChannelDraft.Set("/" + cur)
+															}
+														}
+														s.Bump()
+													})
+												})
+											})
+
+											// Right: Mic (record) + Paperclip (attach) + Compare/NoteCard (diff ±) + Smiley (react) + 28x28 Send/Stop
+											myui.Row().Style(style.Gap(4), style.Align(style.Center)).Children(func() {
+												myui.Dynamic(func() {
+													if s != nil && s.Rev != nil {
+														_ = s.Rev.Get()
+													}
+													tl := w.snapshotChannelTimeline(s)
+													voiceActive := s.Voice.Snapshot().Active
+													components.IconButton("record", locales.ChannelsVoiceDictation(), voiceActive, p).Label("channel-composer-dictate").OnClick(func() {
+														if voiceActive {
+															s.Voice.StopCall()
+														} else {
+															s.Voice.StartCall("dictate-" + tl.ActiveID)
+														}
+														s.Bump()
+													})
+													components.IconButton("attach", locales.ChannelsAttachFile(), tl.PendingAttach != "", p).Label("channel-attach-upload").OnClick(func() {
+														if tl.PendingAttach == "" {
+															if s.PickFilesAsync(locales.ChannelsAttachFile2(), false, func(paths []string) {
+																if len(paths) == 0 {
+																	return
+																}
+																if raw, err := os.ReadFile(paths[0]); err == nil {
+																	mimeType := http.DetectContentType(raw)
+																	_ = w.UploadChannelAttachment(s, filepath.Base(paths[0]), mimeType, raw)
+																}
+															}) {
+																return
+															}
+															_ = w.UploadChannelAttachment(s, "channel-note.md", "text/markdown", []byte("# Channel Attachment\n"))
+														} else {
+															channelExtraMu.Lock()
+															ex.pendingAttachment = ""
+															ex.pendingAttachID = ""
+															channelExtraMu.Unlock()
+															s.Bump()
+														}
+													})
+													components.IconButton("diff", locales.ChannelsAttachCompareNoteCard(), tl.PendingNote != "", p).Label("channel-composer-card").OnClick(func() {
+														if tl.PendingNote == "" {
+															w.SetPendingChannelNoteCard(s, "note-spec-1")
+														} else {
+															w.SetPendingChannelNoteCard(s, "")
+														}
+													})
+													components.IconButton("react", locales.ChannelsEmoji(), false, p).Label("channel-composer-emoji").OnClick(func() {
+														w.OpenEmojiPicker(s, "")
+													})
+												})
+
+												myui.Dynamic(func() {
+													if s != nil && s.Rev != nil {
+														_ = s.Rev.Get()
+													}
+													tl := w.snapshotChannelTimeline(s)
+													canSend := (w.ChannelDraft != nil && strings.TrimSpace(w.ChannelDraft.Get()) != "") || tl.PendingNote != "" || tl.PendingAttach != ""
+													workingSessID := ""
+													if !tl.Unavailable && !canSend {
+														if ss := s.Bridge.Sessions(); ss != nil {
+															for _, sess := range ss.Sessions {
+																if sess.Phase.Tag == protocol.PhaseKindWorking {
+																	workingSessID = string(sess.Id)
+																	break
+																}
 															}
 														}
 													}
-												}
-												if workingSessID != "" {
-													stopID := workingSessID
-													myui.ButtonBase().
-														Label("channel-composer-stop").
-														Tooltip(locales.ChannelsStopReply()).
-														Style(
-															style.Width(28),
-															style.Height(28),
-															style.NoShrink(true),
-															style.Align(style.Center),
-															style.Justify(style.Center),
-															style.Radius(components.DefaultRadii.MD),
-															style.Background(p.Berry),
-															style.BorderWidth(1),
-															style.BorderColor(p.Berry),
-															style.Cursor(style.CursorPointer),
-														).
-														OnClick(func() {
-															_ = w.StopChannelSession(s, stopID)
-														}).
-														Children(func() {
-															components.Icon("stop", 12, p.OnAccent)
-														})
-												} else {
-													sendBg := p.Hover
-													sendFg := p.Muted
-													sendBorder := style.Transparent
-													sendOpacity := float32(0.5)
-													if canSend {
-														sendBg = p.Accent
-														sendFg = p.OnAccent
-														sendBorder = p.Accent
-														sendOpacity = 1.0
+													if workingSessID != "" {
+														stopID := workingSessID
+														myui.ButtonBase().
+															Label("channel-composer-stop").
+															Tooltip(locales.ChannelsStopReply()).
+															Style(
+																style.Width(28),
+																style.Height(28),
+																style.NoShrink(true),
+																style.Align(style.Center),
+																style.Justify(style.Center),
+																style.Radius(components.DefaultRadii.MD),
+																style.Background(p.Berry),
+																style.BorderWidth(1),
+																style.BorderColor(p.Berry),
+																style.Cursor(style.CursorPointer),
+															).
+															OnClick(func() {
+																_ = w.StopChannelSession(s, stopID)
+															}).
+															Children(func() {
+																components.Icon("stop", 12, p.OnAccent)
+															})
+													} else {
+														sendBg := p.Hover
+														sendFg := p.Muted
+														sendBorder := style.Transparent
+														sendOpacity := float32(0.5)
+														if canSend {
+															sendBg = p.Accent
+															sendFg = p.OnAccent
+															sendBorder = p.Accent
+															sendOpacity = 1.0
+														}
+														myui.ButtonBase().
+															Label("Send").
+															Tooltip(locales.ChannelsSend()).
+															Style(
+																style.Width(28),
+																style.Height(28),
+																style.NoShrink(true),
+																style.Align(style.Center),
+																style.Justify(style.Center),
+																style.Radius(components.DefaultRadii.MD),
+																style.Background(sendBg),
+																style.BorderWidth(1),
+																style.BorderColor(sendBorder),
+																style.Opacity(sendOpacity),
+																style.Cursor(style.CursorPointer),
+															).
+															OnClick(func() {
+																sendCurrentChannelDraft()
+															}).
+															Children(func() {
+																components.Icon("send", 14, sendFg)
+															})
 													}
-													myui.ButtonBase().
-														Label("Send").
-														Tooltip(locales.ChannelsSend()).
-														Style(
-															style.Width(28),
-															style.Height(28),
-															style.NoShrink(true),
-															style.Align(style.Center),
-															style.Justify(style.Center),
-															style.Radius(components.DefaultRadii.MD),
-															style.Background(sendBg),
-															style.BorderWidth(1),
-															style.BorderColor(sendBorder),
-															style.Opacity(sendOpacity),
-															style.Cursor(style.CursorPointer),
-														).
-														OnClick(func() {
-															channelExtraMu.Lock()
-															noteCard := ex.pendingNoteCardID
-															channelExtraMu.Unlock()
-															w.SendChannelMessage(s, targetChannel, w.ChannelDraft.Get(), noteCard)
-														}).
-														Children(func() {
-															components.Icon("send", 14, sendFg)
-														})
-												}
+												})
 											})
 										})
 									})
-								})
-						})
+							})
+					})
+					myui.Dynamic(func() {
+						if s != nil && s.Rev != nil {
+							_ = s.Rev.Get()
+						}
+						tl := w.snapshotChannelTimeline(s)
+						w.RenderChannelPanels(s, p, tl.ActiveCh, tl.ActiveID, tl.ChanMsgs)
+					})
 				})
-				w.RenderChannelPanels(s, p, activeCh, activeID, chanMsgs)
 			})
 		})
 }

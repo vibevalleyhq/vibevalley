@@ -708,6 +708,7 @@ func (st *projectsViewState) submitChatComposer(s *shell.Shell, repo *projectRep
 			return
 		}
 	}
+	st.jumpChatFeedToLatest()
 	st.sendSessionPromptRPC(s, repo, draft)
 }
 

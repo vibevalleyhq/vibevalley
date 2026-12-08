@@ -31,10 +31,11 @@ func init() {
 }
 
 // RegisterEmbeddedAvatars binds VibeValley's embedded hand-drawn Papertrails character
-// portraits (assets/avatars/*.png) into kit/ui/components.AgentAvatar once per process.
+// portraits (assets/avatars/*.png) and engine logos (assets/engines/*.png) once per process.
 func RegisterEmbeddedAvatars() {
 	registerAvatarsOnce.Do(func() {
 		components.SetAvatarResolver(ResolveEmbeddedAvatarPNG)
+		components.SetEngineLogoResolver(assets.EngineLogoPNG)
 	})
 }
 

@@ -662,6 +662,30 @@ func ComputeTurnDurations(steps []protocol.SessionEvent) map[int64]int64 {
 	return durations
 }
 
+// ComputeStepDurations computes elapsed milliseconds for each thinking/tool step using the next event timestamp in the same turn.
+func ComputeStepDurations(steps []protocol.SessionEvent) map[int64]int64 {
+	durations := make(map[int64]int64)
+	for i, step := range steps {
+		if step.Type != protocol.SessionEventTypeAssistantThinking && step.Type != protocol.SessionEventTypeToolCall {
+			continue
+		}
+		if step.Time <= 0 {
+			continue
+		}
+		for j := i + 1; j < len(steps); j++ {
+			next := steps[j]
+			if next.Type == protocol.SessionEventTypeUserMessage {
+				break
+			}
+			if next.Time >= step.Time {
+				durations[step.Seq] = next.Time - step.Time
+				break
+			}
+		}
+	}
+	return durations
+}
+
 // ExtractMentionedIssueNumbers extracts unique `#N` issue numbers newest-first from draft and conversation steps.
 func ExtractMentionedIssueNumbers(steps []protocol.SessionEvent, draft string, limit int) []int64 {
 	if limit <= 0 {
@@ -729,24 +753,64 @@ type ChatTodoChecklist struct {
 	ActiveStep      *ChatTodoItem
 }
 
+type toolEditPair struct {
+	Target      string `json:"Target"`
+	Replacement string `json:"Replacement"`
+	OldString   string `json:"old_string"`
+	NewString   string `json:"new_string"`
+}
+
 type toolInputPayload struct {
-	Command     string         `json:"command"`
-	CommandLine string         `json:"CommandLine"`
-	Path        string         `json:"path"`
-	FilePath    string         `json:"file_path"`
-	TargetFile  string         `json:"TargetFile"`
-	Pattern     string         `json:"pattern"`
-	Query       string         `json:"query"`
-	OldString   string         `json:"old_string"`
-	NewString   string         `json:"new_string"`
-	Target      string         `json:"Target"`
-	Replacement string         `json:"Replacement"`
-	Description string         `json:"description"`
-	Agent       string         `json:"agent"`
-	Subagent    string         `json:"subagent"`
-	Prompt      string         `json:"prompt"`
-	Steps       []ChatTodoItem `json:"steps"`
-	Todos       []ChatTodoItem `json:"todos"`
+	Command         string         `json:"command"`
+	CommandLine     string         `json:"CommandLine"`
+	Cmd             string         `json:"cmd"`
+	Cwd             string         `json:"cwd"`
+	WorkDir         string         `json:"workdir"`
+	WorkDirCap      string         `json:"WorkDir"`
+	Path            string         `json:"path"`
+	PathCap         string         `json:"Path"`
+	FilePath        string         `json:"file_path"`
+	TargetFile      string         `json:"TargetFile"`
+	Directory       string         `json:"directory"`
+	DirectoryPath   string         `json:"DirectoryPath"`
+	SearchPath      string         `json:"SearchPath"`
+	SearchDirectory string         `json:"SearchDirectory"`
+	StartLine       int            `json:"StartLine"`
+	StartLineSnake  int            `json:"start_line"`
+	Offset          int            `json:"offset"`
+	EndLine         int            `json:"EndLine"`
+	EndLineSnake    int            `json:"end_line"`
+	Limit           int            `json:"limit"`
+	Pattern         string         `json:"pattern"`
+	PatternCap      string         `json:"Pattern"`
+	Query           string         `json:"query"`
+	QueryCap        string         `json:"Query"`
+	Glob            string         `json:"glob"`
+	Include         string         `json:"include"`
+	URL             string         `json:"url"`
+	URLCap          string         `json:"Url"`
+	Domain          string         `json:"domain"`
+	OldString       string         `json:"old_string"`
+	NewString       string         `json:"new_string"`
+	Target          string         `json:"Target"`
+	Replacement     string         `json:"Replacement"`
+	Content         string         `json:"content"`
+	ContentCap      string         `json:"Content"`
+	Edits           []toolEditPair `json:"Edits"`
+	EditsLower      []toolEditPair `json:"edits"`
+	Description     string         `json:"description"`
+	ToolSummary     string         `json:"toolSummary"`
+	Agent           string         `json:"agent"`
+	Subagent        string         `json:"subagent"`
+	Role            string         `json:"Role"`
+	RoleLower       string         `json:"role"`
+	Model           string         `json:"Model"`
+	ModelLower      string         `json:"model"`
+	TypeName        string         `json:"TypeName"`
+	Prompt          string         `json:"prompt"`
+	PromptCap       string         `json:"Prompt"`
+	Steps           []ChatTodoItem `json:"steps"`
+	Todos           []ChatTodoItem `json:"todos"`
 }
 
 // ExtractChatTodos extracts the latest task checklist from `update_steps` or `TodoWrite` tool calls.
@@ -1095,20 +1159,36 @@ func FormatChatUSD(micros int64) string {
 	return fmt.Sprintf("$%.2f", usd)
 }
 
-// FormatChatDuration formats milliseconds into a compact human duration.
+// FormatChatDuration formats milliseconds into a calm integer-second duration.
+// Durations under 1 full second (<1000ms) return "" so fast steps do not clutter the feed.
 func FormatChatDuration(ms int64) string {
-	if ms <= 0 {
+	return FormatChatDurationLocale(ms, false)
+}
+
+// FormatChatDurationLocale formats milliseconds into localized integer-second duration text
+// (`12 秒` / `1 分 5 秒` in Chinese, `12s` / `1m05s` in English). Under 1 full second returns "".
+func FormatChatDurationLocale(ms int64, zh bool) string {
+	if ms < 1000 {
 		return ""
 	}
-	if ms < 1000 {
-		return fmt.Sprintf("%dms", ms)
-	}
-	secs := float64(ms) / 1000.0
+	secs := int(ms / 1000)
 	if secs < 60 {
-		return fmt.Sprintf("%.1fs", secs)
+		if zh {
+			return fmt.Sprintf("%d 秒", secs)
+		}
+		return fmt.Sprintf("%ds", secs)
 	}
-	mins := int(secs) / 60
-	rem := int(secs) % 60
+	mins := secs / 60
+	rem := secs % 60
+	if zh {
+		if rem == 0 {
+			return fmt.Sprintf("%d 分", mins)
+		}
+		return fmt.Sprintf("%d 分 %d 秒", mins, rem)
+	}
+	if rem == 0 {
+		return fmt.Sprintf("%dm", mins)
+	}
 	return fmt.Sprintf("%dm%02ds", mins, rem)
 }
 
@@ -1167,26 +1247,89 @@ const (
 	ToolPreviewWeb      ToolPreviewKind = "web"
 	ToolPreviewMCP      ToolPreviewKind = "mcp"
 	ToolPreviewSubagent ToolPreviewKind = "subagent"
+	ToolPreviewTodo     ToolPreviewKind = "todo"
 	ToolPreviewOther    ToolPreviewKind = "other"
 )
 
-// ToolPreviewData is the structured card model for a SessionEventToolCall.
-type ToolPreviewData struct {
-	Kind     ToolPreviewKind
-	ToolName string
-	Title    string
-	Subtitle string
-	Command  string
-	FilePath string
-	OldText  string
-	NewText  string
-	Added    int
-	Removed  int
-	Output   string
-	Failed   bool
+// SearchMatchLine is one parsed match line inside a grouped search result.
+type SearchMatchLine struct {
+	Line int
+	Text string
 }
 
-// BuildToolPreview classifies a `tool/call` SessionEvent into a rich ActivityWidget/ToolPreview card.
+// SearchMatchGroup groups search matches by file path for scannable visualization.
+type SearchMatchGroup struct {
+	FilePath string
+	Matches  []SearchMatchLine
+}
+
+// WebSourceItem represents a parsed web source card (DeepSeek-style search citation).
+type WebSourceItem struct {
+	Title   string
+	URL     string
+	Domain  string
+	Snippet string
+}
+
+// ToolParamKV is one structured key/value parameter extracted from JSON tool input.
+type ToolParamKV struct {
+	Key    string
+	Value  string
+	IsPath bool
+	IsURL  bool
+	Long   bool
+}
+
+// ToolPreviewData is the structured card model for a SessionEventToolCall.
+type ToolPreviewData struct {
+	Kind             ToolPreviewKind
+	ToolName         string
+	Title            string
+	Subtitle         string
+	Description      string
+	Command          string
+	Cwd              string
+	ExitCode         *int
+	FilePath         string
+	StartLine        int
+	EndLine          int
+	LineRange        string
+	Language         string
+	OldText          string
+	NewText          string
+	IsWrite          bool
+	WriteContent     string
+	DiffLines        []widgets.DiffLine
+	Added            int
+	Removed          int
+	SearchDir        string
+	SearchGlob       string
+	SearchGroups     []SearchMatchGroup
+	SearchMatchCount int
+	WebURL           string
+	WebDomain        string
+	WebSources       []WebSourceItem
+	TodoItems        []ChatTodoItem
+	TodoDone         int
+	TodoTotal        int
+	TodoActiveTitle  string
+	SubagentRole     string
+	SubagentModel    string
+	SubagentPrompt   string
+	Params           []ToolParamKV
+	Output           string
+	OutputLines      int
+	Failed           bool
+}
+
+var (
+	reExitCodeLine = regexp.MustCompile(`(?i)(?:exit\s+code|exited\s+with\s+code)\s*[:=]?\s*(-?\d+)`)
+	reMarkdownLink = regexp.MustCompile(`\[([^\]]+)\]\((https?://[^)\s]+)\)`)
+	reBareHTTPURL  = regexp.MustCompile(`https?://[^\s)\]>,"']+`)
+	reGrepMatchRow = regexp.MustCompile(`^([^:\s][^:]*?):(\d+):(.*)$`)
+)
+
+// BuildToolPreview classifies a `tool/call` SessionEvent into a rich parameter-aware ActivityWidget/ToolPreview card.
 func BuildToolPreview(ev protocol.SessionEvent) ToolPreviewData {
 	toolName := "tool"
 	if ev.Tool != nil && *ev.Tool != "" {
@@ -1194,72 +1337,491 @@ func BuildToolPreview(ev protocol.SessionEvent) ToolPreviewData {
 	}
 	low := strings.ToLower(toolName)
 	var payload toolInputPayload
-	if ev.Input != nil && *ev.Input != "" {
-		_ = json.Unmarshal([]byte(*ev.Input), &payload)
+	rawInput := ""
+	if ev.Input != nil && strings.TrimSpace(*ev.Input) != "" {
+		rawInput = strings.TrimSpace(*ev.Input)
+		_ = json.Unmarshal([]byte(rawInput), &payload)
 	}
 	outText := ""
 	if ev.Output != nil {
 		outText = *ev.Output
 	}
+	outLines := 0
+	if strings.TrimSpace(outText) != "" {
+		outLines = strings.Count(strings.TrimRight(outText, "\n"), "\n") + 1
+	}
 	failed := ev.Ok != nil && !*ev.Ok
 	pv := ToolPreviewData{
-		Kind:     ToolPreviewOther,
-		ToolName: toolName,
-		Title:    toolName,
-		Output:   outText,
-		Failed:   failed,
+		Kind:        ToolPreviewOther,
+		ToolName:    toolName,
+		Title:       toolName,
+		Description: firstNonEmpty(payload.ToolSummary, payload.Description),
+		Output:      outText,
+		OutputLines: outLines,
+		Failed:      failed,
 	}
 	if ev.ActionText != nil && *ev.ActionText != "" {
 		pv.Title = *ev.ActionText
 	}
-	fp := firstNonEmpty(payload.FilePath, payload.Path, payload.TargetFile)
-	cmd := firstNonEmpty(payload.Command, payload.CommandLine)
+	fp := firstNonEmpty(payload.FilePath, payload.Path, payload.PathCap, payload.TargetFile)
+	cmd := firstNonEmpty(payload.Command, payload.CommandLine, payload.Cmd)
+	cwd := firstNonEmpty(payload.Cwd, payload.WorkDir, payload.WorkDirCap)
 	oldStr := firstNonEmpty(payload.OldString, payload.Target)
 	newStr := firstNonEmpty(payload.NewString, payload.Replacement)
+	writeContent := firstNonEmpty(payload.Content, payload.ContentCap)
+	edits := payload.Edits
+	if len(edits) == 0 {
+		edits = payload.EditsLower
+	}
+	rawTodos := payload.Steps
+	if len(rawTodos) == 0 {
+		rawTodos = payload.Todos
+	}
 
 	switch {
+	case len(rawTodos) > 0 && (strings.Contains(low, "update_steps") || strings.Contains(low, "todo") || strings.Contains(low, "plan")):
+		pv.Kind = ToolPreviewTodo
+		pv.TodoItems = append([]ChatTodoItem(nil), rawTodos...)
+		pv.TodoTotal = len(rawTodos)
+		for _, it := range rawTodos {
+			switch strings.ToLower(strings.TrimSpace(it.Status)) {
+			case "done", "completed":
+				pv.TodoDone++
+			case "in_progress", "working", "running":
+				if pv.TodoActiveTitle == "" {
+					pv.TodoActiveTitle = it.Title
+				}
+			}
+		}
+		if pv.TodoActiveTitle != "" {
+			pv.Title = fmt.Sprintf("%d/%d · %s", pv.TodoDone, pv.TodoTotal, pv.TodoActiveTitle)
+		} else {
+			pv.Title = fmt.Sprintf("%d/%d", pv.TodoDone, pv.TodoTotal)
+		}
+
 	case ev.ThreadId != nil || strings.Contains(low, "subagent") || low == "task" || low == "agent":
 		pv.Kind = ToolPreviewSubagent
+		pv.SubagentRole = firstNonEmpty(payload.Role, payload.RoleLower, payload.Agent, payload.Subagent, payload.TypeName)
+		pv.SubagentModel = firstNonEmpty(payload.Model, payload.ModelLower)
+		pv.SubagentPrompt = firstNonEmpty(payload.Prompt, payload.PromptCap)
 		if payload.Description != "" {
 			pv.Title = payload.Description
+		} else if pv.SubagentRole != "" {
+			pv.Title = pv.SubagentRole
 		}
-		pv.Subtitle = firstNonEmpty(payload.Agent, payload.Subagent)
+		pv.Subtitle = pv.SubagentRole
+
 	case (ev.Action != nil && *ev.Action == protocol.ToolActionRunCommand) || low == "bash" || strings.Contains(low, "run_command") || strings.Contains(low, "shell"):
 		pv.Kind = ToolPreviewBash
 		pv.Command = firstNonEmpty(cmd, ev.Text)
-		pv.Title = projectsTruncateRunes(pv.Command, 64)
-	case (ev.Action != nil && *ev.Action == protocol.ToolActionEditFile) || low == "edit" || strings.Contains(low, "edit_file") || strings.Contains(low, "write_file"):
+		pv.Cwd = cwd
+		pv.ExitCode = parseExitCodeFromOutput(outText, failed)
+		if pv.Description != "" {
+			pv.Title = pv.Description
+		} else {
+			pv.Title = projectsTruncateRunes(pv.Command, 64)
+		}
+
+	case (ev.Action != nil && *ev.Action == protocol.ToolActionEditFile) || low == "edit" || strings.Contains(low, "edit_file") || strings.Contains(low, "write_file") || strings.Contains(low, "replace_file"):
 		pv.Kind = ToolPreviewEdit
 		pv.FilePath = fp
+		pv.Language = inferCodeLangFromPath(fp)
 		if fp != "" {
 			pv.Title = fp
 		}
-		pv.OldText = oldStr
-		pv.NewText = newStr
-		pv.Added = countNonEmptyLines(newStr)
-		pv.Removed = countNonEmptyLines(oldStr)
+		if len(edits) > 0 {
+			var allLines []widgets.DiffLine
+			for idx, ed := range edits {
+				o := firstNonEmpty(ed.OldString, ed.Target)
+				n := firstNonEmpty(ed.NewString, ed.Replacement)
+				if idx > 0 {
+					allLines = append(allLines, widgets.DiffLine{Kind: widgets.DiffHunkHeader, Text: fmt.Sprintf("── edit %d ──", idx+1)})
+				}
+				hunk := widgets.ComputeLineDiff(o, n)
+				for _, dl := range hunk {
+					if dl.Kind == widgets.DiffAdded {
+						pv.Added++
+					} else if dl.Kind == widgets.DiffRemoved {
+						pv.Removed++
+					}
+				}
+				allLines = append(allLines, hunk...)
+			}
+			pv.DiffLines = allLines
+			if len(edits) == 1 {
+				pv.OldText = firstNonEmpty(edits[0].OldString, edits[0].Target)
+				pv.NewText = firstNonEmpty(edits[0].NewString, edits[0].Replacement)
+			}
+		} else if oldStr != "" || newStr != "" {
+			pv.OldText = oldStr
+			pv.NewText = newStr
+			pv.DiffLines = widgets.ComputeLineDiff(oldStr, newStr)
+			for _, dl := range pv.DiffLines {
+				if dl.Kind == widgets.DiffAdded {
+					pv.Added++
+				} else if dl.Kind == widgets.DiffRemoved {
+					pv.Removed++
+				}
+			}
+		} else if writeContent != "" || strings.Contains(low, "write") {
+			pv.IsWrite = true
+			pv.WriteContent = writeContent
+			pv.NewText = writeContent
+			if writeContent != "" {
+				pv.Added = strings.Count(strings.TrimRight(writeContent, "\n"), "\n") + 1
+			}
+		}
+
 	case (ev.Action != nil && *ev.Action == protocol.ToolActionReadFile) || low == "read" || strings.Contains(low, "read_file"):
 		pv.Kind = ToolPreviewRead
 		pv.FilePath = fp
+		pv.Language = inferCodeLangFromPath(fp)
 		if fp != "" {
 			pv.Title = fp
 		}
+		startLine := firstPositive(payload.StartLine, payload.StartLineSnake, payload.Offset)
+		endLine := firstPositive(payload.EndLine, payload.EndLineSnake)
+		if endLine == 0 && payload.Limit > 0 {
+			base := startLine
+			if base <= 0 {
+				base = 1
+			}
+			endLine = base + payload.Limit - 1
+		}
+		pv.StartLine = startLine
+		pv.EndLine = endLine
+		switch {
+		case startLine > 0 && endLine > startLine:
+			pv.LineRange = fmt.Sprintf("L%d–%d", startLine, endLine)
+		case startLine > 0:
+			pv.LineRange = fmt.Sprintf("L%d", startLine)
+		case endLine > 0:
+			pv.LineRange = fmt.Sprintf("L1–%d", endLine)
+		}
+
 	case (ev.Action != nil && *ev.Action == protocol.ToolActionWeb) || strings.Contains(low, "web") || strings.Contains(low, "fetch"):
 		pv.Kind = ToolPreviewWeb
-		pv.Subtitle = firstNonEmpty(payload.Query, ev.Text)
-	case (ev.Action != nil && *ev.Action == protocol.ToolActionSearch) || low == "grep" || low == "glob" || strings.Contains(low, "search") || strings.Contains(low, "find"):
-		pv.Kind = ToolPreviewSearch
-		pv.Subtitle = firstNonEmpty(payload.Pattern, payload.Query, ev.Text)
+		pv.WebURL = firstNonEmpty(payload.URL, payload.URLCap)
+		pv.WebDomain = firstNonEmpty(payload.Domain, extractURLDomain(pv.WebURL))
+		pv.Subtitle = firstNonEmpty(payload.Query, payload.QueryCap, pv.WebURL, ev.Text)
 		if pv.Subtitle != "" {
 			pv.Title = pv.Subtitle
 		}
+		pv.WebSources = parseWebSourcesFromOutput(outText, pv.WebURL)
+
+	case (ev.Action != nil && *ev.Action == protocol.ToolActionSearch) || low == "grep" || low == "glob" || strings.Contains(low, "search") || strings.Contains(low, "find"):
+		pv.Kind = ToolPreviewSearch
+		pv.Subtitle = firstNonEmpty(payload.Pattern, payload.PatternCap, payload.Query, payload.QueryCap, ev.Text)
+		pv.SearchDir = firstNonEmpty(payload.SearchPath, payload.SearchDirectory, payload.Directory, payload.DirectoryPath, payload.Path, payload.PathCap)
+		pv.SearchGlob = firstNonEmpty(payload.Glob, payload.Include)
+		if pv.Subtitle != "" {
+			pv.Title = pv.Subtitle
+		}
+		pv.SearchGroups, pv.SearchMatchCount = parseSearchMatchGroups(outText, 12, 4)
+
 	case (ev.Action != nil && *ev.Action == protocol.ToolActionMcp) || strings.HasPrefix(low, "mcp_") || strings.Contains(low, "mcp"):
 		pv.Kind = ToolPreviewMCP
 		if ev.Connection != nil && ev.Connection.Server != "" {
 			pv.Subtitle = ev.Connection.Server
 		}
+		pv.Params = parseStructuredToolParams(rawInput)
+		if pv.Title == toolName && len(pv.Params) > 0 && !pv.Params[0].Long {
+			pv.Title = fmt.Sprintf("%s=%s", pv.Params[0].Key, projectsTruncateRunes(pv.Params[0].Value, 40))
+		}
+
+	default:
+		pv.Params = parseStructuredToolParams(rawInput)
+		if pv.Title == toolName && len(pv.Params) > 0 && !pv.Params[0].Long {
+			pv.Title = fmt.Sprintf("%s: %s", pv.Params[0].Key, projectsTruncateRunes(pv.Params[0].Value, 48))
+		}
 	}
 	return pv
+}
+
+func firstPositive(vals ...int) int {
+	for _, v := range vals {
+		if v > 0 {
+			return v
+		}
+	}
+	return 0
+}
+
+func parseExitCodeFromOutput(output string, failed bool) *int {
+	if m := reExitCodeLine.FindStringSubmatch(output); len(m) == 2 {
+		if code, err := strconv.Atoi(m[1]); err == nil {
+			return &code
+		}
+	}
+	if failed {
+		c := 1
+		return &c
+	}
+	return nil
+}
+
+func inferCodeLangFromPath(fp string) string {
+	ext := strings.ToLower(strings.TrimPrefix(filepath.Ext(fp), "."))
+	switch ext {
+	case "go":
+		return "go"
+	case "rs":
+		return "rust"
+	case "ts", "mts", "cts":
+		return "typescript"
+	case "tsx":
+		return "tsx"
+	case "js", "mjs", "cjs":
+		return "javascript"
+	case "jsx":
+		return "jsx"
+	case "py":
+		return "python"
+	case "swift":
+		return "swift"
+	case "sh", "zsh", "bash":
+		return "bash"
+	case "json":
+		return "json"
+	case "yaml", "yml":
+		return "yaml"
+	case "toml":
+		return "toml"
+	case "md", "markdown":
+		return "markdown"
+	case "sql":
+		return "sql"
+	case "css":
+		return "css"
+	case "html", "htm":
+		return "html"
+	default:
+		return ext
+	}
+}
+
+func extractURLDomain(raw string) string {
+	u, err := url.Parse(strings.TrimSpace(raw))
+	if err != nil || u.Host == "" {
+		return ""
+	}
+	return strings.TrimPrefix(u.Hostname(), "www.")
+}
+
+func parseWebSourcesFromOutput(output, fallbackURL string) []WebSourceItem {
+	seen := make(map[string]bool)
+	var out []WebSourceItem
+	add := func(title, rawURL, snippet string) {
+		rawURL = strings.TrimRight(strings.TrimSpace(rawURL), ".,;:")
+		if rawURL == "" || seen[rawURL] {
+			return
+		}
+		dom := extractURLDomain(rawURL)
+		if dom == "" {
+			return
+		}
+		seen[rawURL] = true
+		title = strings.TrimSpace(title)
+		if title == "" {
+			title = dom
+		}
+		out = append(out, WebSourceItem{
+			Title:   projectsTruncateRunes(title, 72),
+			URL:     rawURL,
+			Domain:  dom,
+			Snippet: projectsTruncateRunes(strings.TrimSpace(snippet), 140),
+		})
+	}
+	// Try structured JSON array/object payloads first.
+	trimmed := strings.TrimSpace(output)
+	if strings.HasPrefix(trimmed, "{") || strings.HasPrefix(trimmed, "[") {
+		type webRes struct {
+			Title   string `json:"title"`
+			URL     string `json:"url"`
+			Link    string `json:"link"`
+			Snippet string `json:"snippet"`
+			Summary string `json:"summary"`
+		}
+		var env struct {
+			Results []webRes `json:"results"`
+			Sources []webRes `json:"sources"`
+			Items   []webRes `json:"items"`
+		}
+		if json.Unmarshal([]byte(trimmed), &env) == nil {
+			for _, list := range [][]webRes{env.Results, env.Sources, env.Items} {
+				for _, r := range list {
+					add(r.Title, firstNonEmpty(r.URL, r.Link), firstNonEmpty(r.Snippet, r.Summary))
+				}
+			}
+		} else {
+			var arr []webRes
+			if json.Unmarshal([]byte(trimmed), &arr) == nil {
+				for _, r := range arr {
+					add(r.Title, firstNonEmpty(r.URL, r.Link), firstNonEmpty(r.Snippet, r.Summary))
+				}
+			}
+		}
+	}
+	// Fallback: Markdown links `[title](url)` and bare URLs.
+	if len(out) == 0 {
+		for _, m := range reMarkdownLink.FindAllStringSubmatch(output, 16) {
+			if len(m) == 3 {
+				add(m[1], m[2], "")
+			}
+		}
+	}
+	if len(out) == 0 {
+		for _, raw := range reBareHTTPURL.FindAllString(output, 16) {
+			add("", raw, "")
+		}
+	}
+	if len(out) == 0 && fallbackURL != "" {
+		add("", fallbackURL, "")
+	}
+	return out
+}
+
+func parseSearchMatchGroups(output string, maxFiles, maxLinesPerFile int) ([]SearchMatchGroup, int) {
+	if strings.TrimSpace(output) == "" {
+		return nil, 0
+	}
+	order := make([]string, 0)
+	byFile := make(map[string]*SearchMatchGroup)
+	total := 0
+	for rawLine := range strings.SplitSeq(output, "\n") {
+		line := strings.TrimRight(rawLine, "\r")
+		if strings.TrimSpace(line) == "" {
+			continue
+		}
+		if m := reGrepMatchRow.FindStringSubmatch(line); len(m) == 4 {
+			fp := strings.TrimSpace(m[1])
+			ln, _ := strconv.Atoi(m[2])
+			txt := strings.TrimSpace(m[3])
+			total++
+			grp, ok := byFile[fp]
+			if !ok {
+				if len(order) >= maxFiles {
+					continue
+				}
+				order = append(order, fp)
+				grp = &SearchMatchGroup{FilePath: fp}
+				byFile[fp] = grp
+			}
+			if len(grp.Matches) < maxLinesPerFile {
+				grp.Matches = append(grp.Matches, SearchMatchLine{Line: ln, Text: txt})
+			}
+			continue
+		}
+		// Plain file-path lines (e.g. `rg -l` or glob output).
+		cand := strings.TrimSpace(line)
+		if !strings.ContainsAny(cand, " \t") && (strings.Contains(cand, "/") || strings.Contains(cand, ".")) {
+			total++
+			if _, ok := byFile[cand]; !ok && len(order) < maxFiles {
+				order = append(order, cand)
+				byFile[cand] = &SearchMatchGroup{FilePath: cand}
+			}
+		}
+	}
+	out := make([]SearchMatchGroup, 0, len(order))
+	for _, fp := range order {
+		out = append(out, *byFile[fp])
+	}
+	return out, total
+}
+
+func parseStructuredToolParams(rawJSON string) []ToolParamKV {
+	trimmed := strings.TrimSpace(rawJSON)
+	if !strings.HasPrefix(trimmed, "{") {
+		return nil
+	}
+	var obj map[string]json.RawMessage
+	if json.Unmarshal([]byte(trimmed), &obj) != nil || len(obj) == 0 {
+		return nil
+	}
+	keys := make([]string, 0, len(obj))
+	for k := range obj {
+		keys = append(keys, k)
+	}
+	slices.Sort(keys)
+	out := make([]ToolParamKV, 0, len(keys))
+	for _, k := range keys {
+		raw := strings.TrimSpace(string(obj[k]))
+		if raw == "" || raw == "null" || raw == `""` || raw == "[]" || raw == "{}" {
+			continue
+		}
+		val := raw
+		var s string
+		if json.Unmarshal(obj[k], &s) == nil {
+			val = strings.TrimSpace(s)
+			if val == "" {
+				continue
+			}
+		}
+		isURL := strings.HasPrefix(val, "http://") || strings.HasPrefix(val, "https://")
+		isPath := !isURL && !strings.ContainsAny(val, "\n\t ") && (strings.Contains(val, "/") || strings.HasSuffix(val, ".go") || strings.HasSuffix(val, ".md") || strings.HasSuffix(val, ".ts") || strings.HasSuffix(val, ".json"))
+		isLong := strings.Contains(val, "\n") || len([]rune(val)) > 72
+		out = append(out, ToolParamKV{
+			Key:    k,
+			Value:  val,
+			IsPath: isPath,
+			IsURL:  isURL,
+			Long:   isLong,
+		})
+	}
+	return out
+}
+
+// CleanReadOutput strips common line-number prefixes (e.g. `12: ` or `12→`) and header notices
+// from read_file outputs so they render cleanly in syntax-highlighted CodeBlock.
+func CleanReadOutput(raw string, startLine int) (code string, effectiveStart int) {
+	effectiveStart = max(1, startLine)
+	trimmed := strings.TrimRight(raw, "\n")
+	if trimmed == "" {
+		return "", effectiveStart
+	}
+	lines := strings.Split(trimmed, "\n")
+	startIdx := 0
+	if len(lines) > 0 && strings.HasPrefix(lines[0], "Showing lines ") {
+		startIdx = 1
+	}
+	out := make([]string, 0, len(lines)-startIdx)
+	firstParsed := false
+	for i := startIdx; i < len(lines); i++ {
+		line := lines[i]
+		// Strip `123: text` or `  123→text` prefixes when present.
+		trimmedLeft := strings.TrimLeft(line, " ")
+		digits := 0
+		for digits < len(trimmedLeft) && trimmedLeft[digits] >= '0' && trimmedLeft[digits] <= '9' {
+			digits++
+		}
+		if digits > 0 && digits < len(trimmedLeft) {
+			rest := trimmedLeft[digits:]
+			var stripped string
+			matched := false
+			if after, ok := strings.CutPrefix(rest, ": "); ok {
+				stripped = after
+				matched = true
+			} else if rest == ":" {
+				stripped = ""
+				matched = true
+			} else if after, ok := strings.CutPrefix(rest, "→"); ok {
+				stripped = after
+				matched = true
+			}
+			if matched {
+				if !firstParsed {
+					if n, err := strconv.Atoi(trimmedLeft[:digits]); err == nil && n > 0 {
+						effectiveStart = n
+					}
+					firstParsed = true
+				}
+				out = append(out, stripped)
+				continue
+			}
+		}
+		out = append(out, line)
+	}
+	return strings.Join(out, "\n"), effectiveStart
 }
 
 // ShouldRenderPreviewFailureOutput mirrors chatHelpers.ts shouldRenderPreviewFailureOutput:
@@ -1284,8 +1846,8 @@ func countNonEmptyLines(s string) int {
 	return strings.Count(s, "\n") + 1
 }
 
-// ChatActivityGroup folds consecutive thinking + tool/call steps into a collapsible ActivityGroup
-// matching apps/mac/ui/workspace/chat/ActivityWidgets.tsx.
+// ChatActivityGroup folds consecutive tool/call steps into a DeepSeek-style collapsible process timeline.
+// Thinking blocks remain standalone collapsible entries so reasoning and tool execution keep distinct narrative rhythm.
 type ChatActivityGroup struct {
 	Key           string
 	Steps         []protocol.SessionEvent
@@ -1294,42 +1856,59 @@ type ChatActivityGroup struct {
 	SearchCount   int
 	EditCount     int
 	CommandCount  int
+	WebCount      int
+	SubagentCount int
+	TodoCount     int
 	OtherCount    int
 	DurationMs    int64
 }
 
-// SummaryLabel returns the concise Chinese/English folded header like `思考 1 · 读 2 · 改 1 · 命令 1`.
+// SummaryLabel returns a concise narrative header like `读 2 个文件 · 搜索 1 次 · 改 1 个文件`.
 func (g ChatActivityGroup) SummaryLabel(zh bool) string {
 	var parts []string
-	add := func(n int, zhLabel, enLabel string) {
-		if n > 0 {
-			if zh {
-				parts = append(parts, fmt.Sprintf("%s %d", zhLabel, n))
-			} else {
-				parts = append(parts, fmt.Sprintf("%d %s", n, enLabel))
-			}
+	add := func(n int, zhFmt, enSing, enPlur string) {
+		if n <= 0 {
+			return
+		}
+		if zh {
+			parts = append(parts, fmt.Sprintf(zhFmt, n))
+			return
+		}
+		if n == 1 {
+			parts = append(parts, fmt.Sprintf("1 %s", enSing))
+		} else {
+			parts = append(parts, fmt.Sprintf("%d %s", n, enPlur))
 		}
 	}
-	add(g.ThinkingCount, "思考", "thought")
-	add(g.ReadCount, "读", "read")
-	add(g.SearchCount, "搜", "search")
-	add(g.EditCount, "改", "edit")
-	add(g.CommandCount, "命令", "cmd")
-	add(g.OtherCount, "步骤", "step")
+	add(g.ThinkingCount, "思考 %d 次", "thought", "thoughts")
+	add(g.WebCount, "联网 %d 次", "web lookup", "web lookups")
+	add(g.ReadCount, "读 %d 个文件", "file read", "files read")
+	add(g.SearchCount, "搜索 %d 次", "search", "searches")
+	add(g.EditCount, "修改 %d 处", "edit", "edits")
+	add(g.CommandCount, "执行 %d 条命令", "command", "commands")
+	add(g.SubagentCount, "子代理 %d 个", "subagent", "subagents")
+	add(g.TodoCount, "更新计划 %d 次", "plan update", "plan updates")
+	add(g.OtherCount, "调用 %d 个工具", "tool call", "tool calls")
 	if len(parts) == 0 {
 		if zh {
-			return fmt.Sprintf("%d 步活动", len(g.Steps))
+			return fmt.Sprintf("执行 %d 步操作", len(g.Steps))
 		}
 		return fmt.Sprintf("%d steps", len(g.Steps))
 	}
 	return strings.Join(parts, " · ")
 }
 
-// ToolOperationVerb returns the short Chinese/English verb for ToolCallCard (`读`/`改`/`写`/`搜`/`网`),
-// matching ActivityWidgets.tsx toolOperationVerb (empty for bash commands which show `$ cmd`).
+// ToolOperationVerb returns the short Chinese/English verb for ToolCallCard (`读`/`改`/`写`/`搜`/`网`/`计划`),
+// matching ActivityWidgets.tsx toolOperationVerb (empty for bash commands without a summary, which show `$ cmd`).
 func ToolOperationVerb(ev protocol.SessionEvent, pv ToolPreviewData, zh bool) string {
 	switch pv.Kind {
 	case ToolPreviewBash:
+		if pv.Description != "" {
+			if zh {
+				return "执行"
+			}
+			return "Run"
+		}
 		return ""
 	case ToolPreviewRead:
 		if zh {
@@ -1337,7 +1916,7 @@ func ToolOperationVerb(ev protocol.SessionEvent, pv ToolPreviewData, zh bool) st
 		}
 		return "Read"
 	case ToolPreviewEdit:
-		if pv.OldText == "" && pv.NewText != "" {
+		if pv.IsWrite || (pv.OldText == "" && pv.NewText != "" && len(pv.DiffLines) == 0) {
 			if zh {
 				return "写"
 			}
@@ -1354,9 +1933,14 @@ func ToolOperationVerb(ev protocol.SessionEvent, pv ToolPreviewData, zh bool) st
 		return "Search"
 	case ToolPreviewWeb:
 		if zh {
-			return "网"
+			return "联网"
 		}
 		return "Web"
+	case ToolPreviewTodo:
+		if zh {
+			return "计划"
+		}
+		return "Plan"
 	case ToolPreviewMCP:
 		if pv.Subtitle != "" {
 			return pv.Subtitle + " · " + pv.ToolName
@@ -1375,19 +1959,20 @@ func ToolOperationVerb(ev protocol.SessionEvent, pv ToolPreviewData, zh bool) st
 	}
 }
 
-// GroupChatFeedEntries folds consecutive assistant/thinking + tool/call runs (>=2 steps)
-// into ActivityGroup entries while keeping single steps standalone, matching ChatFeed.tsx.
+// ChatFeedEntry represents either a folded tool timeline group or a standalone step (message, thinking, single tool, etc.).
 type ChatFeedEntry struct {
 	Group *ChatActivityGroup
 	Step  *protocol.SessionEvent
 }
 
-// BuildChatFeedEntries projects raw SessionEvents into grouped ChatFeedEntries.
+// BuildChatFeedEntries projects raw SessionEvents into DeepSeek-style ChatFeedEntries:
+// thinking blocks stay standalone collapsible narratives, while consecutive tool/call runs (>=2)
+// fold into an ActivityGroup timeline.
 func BuildChatFeedEntries(events []protocol.SessionEvent) []ChatFeedEntry {
 	var out []ChatFeedEntry
 	var run []protocol.SessionEvent
 
-	flush := func() {
+	flush := func(nextTime int64) {
 		if len(run) == 0 {
 			return
 		}
@@ -1402,10 +1987,6 @@ func BuildChatFeedEntries(events []protocol.SessionEvent) []ChatFeedEntry {
 			Steps: append([]protocol.SessionEvent(nil), run...),
 		}
 		for _, ev := range run {
-			if ev.Type == protocol.SessionEventTypeAssistantThinking {
-				g.ThinkingCount++
-				continue
-			}
 			pv := BuildToolPreview(ev)
 			switch pv.Kind {
 			case ToolPreviewRead:
@@ -1416,27 +1997,38 @@ func BuildChatFeedEntries(events []protocol.SessionEvent) []ChatFeedEntry {
 				g.EditCount++
 			case ToolPreviewBash:
 				g.CommandCount++
+			case ToolPreviewWeb:
+				g.WebCount++
+			case ToolPreviewSubagent:
+				g.SubagentCount++
+			case ToolPreviewTodo:
+				g.TodoCount++
 			default:
 				g.OtherCount++
 			}
 		}
-		if len(run) >= 2 && run[len(run)-1].Time >= run[0].Time {
-			g.DurationMs = run[len(run)-1].Time - run[0].Time
+		endTime := max(run[len(run)-1].Time, nextTime)
+		if endTime >= run[0].Time {
+			g.DurationMs = endTime - run[0].Time
 		}
 		out = append(out, ChatFeedEntry{Group: g})
 		run = nil
 	}
 
 	for _, ev := range events {
-		if ev.Type == protocol.SessionEventTypeAssistantThinking || ev.Type == protocol.SessionEventTypeToolCall {
+		if ev.Type == protocol.SessionEventTypeToolCall {
 			run = append(run, ev)
 			continue
 		}
-		flush()
+		nextTime := int64(0)
+		if ev.Type != protocol.SessionEventTypeUserMessage {
+			nextTime = ev.Time
+		}
+		flush(nextTime)
 		cp := ev
 		out = append(out, ChatFeedEntry{Step: &cp})
 	}
-	flush()
+	flush(0)
 	return out
 }
 
