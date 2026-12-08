@@ -15,6 +15,7 @@ import (
 	"time"
 	"vibevalley.dev/vibevalley/locales"
 
+	myterm "github.com/egoist/mygo/plugins/terminal"
 	"github.com/egoist/mygo/style"
 	myui "github.com/egoist/mygo/ui"
 	"vibevalley.dev/vibevalley/internal/desktop/platform"
@@ -24,7 +25,6 @@ import (
 	kitcore "vibevalley.dev/vibevalley/kit/core"
 	"vibevalley.dev/vibevalley/kit/shiki"
 	"vibevalley.dev/vibevalley/kit/ui/components"
-	"vibevalley.dev/vibevalley/kit/ui/surfaces"
 	"vibevalley.dev/vibevalley/kit/ui/widgets"
 	"vibevalley.dev/vibevalley/kit/vfs"
 )
@@ -136,7 +136,6 @@ type projectsViewState struct {
 	SelectedFileContent   string
 	SelectedFileLang      string
 	SelectedFileError     string
-	TerminalState         *surfaces.TerminalSurfaceState
 	PTYs                  map[string]*projectPTYHandle
 	PTYSpawning           map[string]bool
 	CommitNotice          string
@@ -220,7 +219,6 @@ func projectsStateFor(w *Workbench) *projectsViewState {
 		NextTabSeq:            1,
 		NextSessionSeq:        1,
 		DiffMode:              widgets.DiffUnified,
-		TerminalState:         surfaces.NewTerminalSurfaceState(),
 		PTYs:                  make(map[string]*projectPTYHandle),
 		PTYSpawning:           make(map[string]bool),
 		ActiveRuntime:         "antigravity",
@@ -2576,6 +2574,21 @@ func renderProjectTerminalPane(
 					)
 				})
 				myui.Row().Style(style.Align(style.Center), style.Gap(4), style.NoShrink(true)).Children(func() {
+					components.IconButton("search", locales.ProjectsSearchTerminal(), ptyHandle != nil && ptyHandle.searchOpen, p).
+						Label("projects-term-search-toggle").
+						OnClick(func() {
+							if ptyHandle == nil {
+								return
+							}
+							ptyHandle.mu.Lock()
+							ptyHandle.searchOpen = !ptyHandle.searchOpen
+							open := ptyHandle.searchOpen
+							ptyHandle.mu.Unlock()
+							if !open {
+								ptyHandle.EndSearch()
+							}
+							st.bump(s)
+						})
 					components.ActionButton("Ctrl+C", components.ButtonSecondary, p).
 						Label("projects-term-ctrlc").
 						Style(style.Height(22), style.PaddingX(6)).
@@ -2588,7 +2601,7 @@ func renderProjectTerminalPane(
 						Label("projects-term-clear").
 						Style(style.Height(22), style.PaddingX(6)).
 						OnClick(func() {
-							if ptyHandle != nil {
+							if ptyHandle != nil && !ptyHandle.ClearScreen() {
 								_ = ptyHandle.WriteInput([]byte("clear\r"))
 							}
 						})
@@ -2608,26 +2621,150 @@ func renderProjectTerminalPane(
 						})
 				})
 			})
-			termState := st.TerminalState
 			if ptyHandle != nil {
-				if perTab := ptyHandle.SurfaceState(); perTab != nil {
-					termState = perTab
+				ptyHandle.mu.Lock()
+				searchOpen := ptyHandle.searchOpen
+				searchSig := ptyHandle.searchQuery
+				searchSt := ptyHandle.searchStatus
+				ptyHandle.mu.Unlock()
+				if searchOpen && searchSig != nil {
+					myui.Row().
+						Label("projects-term-search-bar").
+						Style(
+							style.Width(style.Percent(100)),
+							style.Align(style.Center),
+							style.Gap(6),
+							style.Padding(4, 6, 4, 6),
+							style.Radius(6),
+							style.Background(p.Side),
+							style.BorderWidth(1),
+							style.BorderColor(p.Line),
+							style.NoShrink(true),
+						).
+						Children(func() {
+							inp := myui.TextInput(searchSig)
+							inp.Placeholder(locales.ProjectsSearchTerminal())
+							inp.Label("projects-term-search-input")
+							inp.Style(style.Grow(1), style.MinWidth(0), style.Height(22), style.FontSize(11.5))
+							inp.OnSubmit(func() {
+								ptyHandle.Search(searchSig.Peek())
+							})
+							myui.Dynamic(func() {
+								q := searchSig.Get()
+								if q != searchSt.Text {
+									ptyHandle.Search(q)
+								}
+								if searchSt.Total > 0 {
+									myui.Textf("%d/%d", searchSt.Selected, searchSt.Total).Style(
+										style.Font(components.DefaultTypography.Mono),
+										style.FontSize(11),
+										style.TextColor(p.Muted),
+										style.NoWrap(true),
+									)
+								}
+							})
+							components.ActionButton("↑", components.ButtonGhost, p).
+								Label("projects-term-search-prev").
+								Style(style.Height(22), style.PaddingX(6)).
+								OnClick(func() { ptyHandle.SearchNext() })
+							components.ActionButton("↓", components.ButtonGhost, p).
+								Label("projects-term-search-next").
+								Style(style.Height(22), style.PaddingX(6)).
+								OnClick(func() { ptyHandle.SearchPrevious() })
+							components.IconButton("close", locales.CommonClose(), false, p).
+								Label("projects-term-search-close").
+								OnClick(func() {
+									ptyHandle.mu.Lock()
+									ptyHandle.searchOpen = false
+									ptyHandle.mu.Unlock()
+									ptyHandle.EndSearch()
+									st.bump(s)
+								})
+						})
 				}
-			}
-			if termState != nil {
-				termState.ProjectRoot = cwd
-				termState.OnOpenFile = func(filePath string, _, _ int) {
-					rel := filePath
+				ptyHandle.SetOpenLink(func(link string) bool {
+					low := strings.ToLower(link)
+					if strings.HasPrefix(low, "http://") || strings.HasPrefix(low, "https://") || strings.HasPrefix(low, "mailto:") {
+						return false
+					}
+					cleanPath := stripTerminalLinkLineCol(link)
+					if strings.HasPrefix(cleanPath, "~/") {
+						if home, err := os.UserHomeDir(); err == nil {
+							cleanPath = filepath.Join(home, cleanPath[2:])
+						}
+					} else if !filepath.IsAbs(cleanPath) && cwd != "" {
+						cleanPath = filepath.Join(cwd, cleanPath)
+					}
+					rel := cleanPath
 					if repo != nil && repo.Path != "" {
-						if r, err := filepath.Rel(repo.Path, filePath); err == nil && !strings.HasPrefix(r, "..") {
+						if r, err := filepath.Rel(repo.Path, cleanPath); err == nil && !strings.HasPrefix(r, "..") {
 							rel = r
 						}
 					}
 					st.openFileInPrimarySource(s, repo, rel)
-				}
+					return true
+				})
 			}
-			surfaces.TerminalSurface(p, termState, ptyHandle).Style(style.Grow(1), style.MinHeight(0))
+			if ptyHandle != nil && ptyHandle.Terminal() != nil {
+				myterm.View(ptyHandle.Terminal()).Style(
+					style.Grow(1),
+					style.MinHeight(0),
+					style.Width(style.Percent(100)),
+					style.Radius(6),
+					style.Overflow(style.Clip),
+				)
+			} else {
+				statusMsg := locales.ProjectsStartingTerminal()
+				if ptyHandle != nil && ptyHandle.ErrMsg() != "" {
+					statusMsg = ptyHandle.ErrMsg()
+				}
+				myui.Box().
+					Label("Terminal").
+					Style(
+						style.Grow(1),
+						style.MinHeight(0),
+						style.Width(style.Percent(100)),
+						style.Padding(12),
+						style.Radius(6),
+						style.Background(p.Terminal.Background),
+						style.BorderWidth(1),
+						style.BorderColor(p.Line),
+					).
+					Children(func() {
+						myui.Text(statusMsg).Style(
+							style.Font(components.DefaultTypography.Mono),
+							style.FontSize(12),
+							style.TextColor(p.Muted),
+						)
+					})
+			}
 		})
+}
+
+func stripTerminalLinkLineCol(link string) string {
+	s := strings.TrimSpace(link)
+	for range 2 {
+		idx := strings.LastIndexByte(s, ':')
+		if idx <= 0 {
+			break
+		}
+		tail := s[idx+1:]
+		if tail == "" {
+			break
+		}
+		allDigits := true
+		for i := range len(tail) {
+			if tail[i] < '0' || tail[i] > '9' {
+				allDigits = false
+				break
+			}
+		}
+		if !allDigits {
+			break
+		}
+		s = s[:idx]
+	}
+	return s
 }
 
 func renderProjectSourcePane(p components.Palette, s *shell.Shell, filePath, content, lang, errMsg string) {

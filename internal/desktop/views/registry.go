@@ -138,8 +138,8 @@ type Workbench struct {
 	SessionTab        string // "trajectory" | "terminal" | "files" | "diff"
 	SessionScope      string // "all" | "active"
 	SessionSearch     *myui.Signal[string]
-	TerminalState     *surfaces.TerminalSurfaceState
-	TermSnapshot      surfaces.TerminalSnapshot
+	SplitTermCWD      string
+	SplitTerm         *projectPTYHandle
 	ViewerState       *surfaces.ViewerSurfaceState
 	ViewerFilePath    string
 	ViewerContent     string
@@ -194,8 +194,6 @@ func NewWorkbench() *Workbench {
 		SessionTab:       "trajectory",
 		SessionScope:     "all",
 		SessionSearch:    myui.NewSignal(""),
-		TerminalState:    surfaces.NewTerminalSurfaceState(),
-		TermSnapshot:     defaultTerminalSnapshot(),
 		ViewerState:      surfaces.NewViewerSurfaceState(surfaces.ViewerDiff),
 		ViewerFilePath:   "internal/desktop/shell/shell.go",
 		ViewerOldContent: "func (s *Shell) RouteTitle() string {\n\treturn \"Board\"\n}\n",
@@ -240,8 +238,12 @@ func (w *Workbench) Bind(s *shell.Shell) {
 	s.OnOpenTerminal = func(cwd string) {
 		w.mu.Lock()
 		w.SplitMode = "terminal"
-		if cwd != "" {
-			w.TermSnapshot.CWD = cwd
+		if cwd != "" && cwd != w.SplitTermCWD {
+			w.SplitTermCWD = cwd
+			if w.SplitTerm != nil {
+				w.SplitTerm.Close()
+				w.SplitTerm = nil
+			}
 		}
 		w.mu.Unlock()
 		s.SplitPaneOpen = true
@@ -413,7 +415,7 @@ func (w *Workbench) RenderSplitPane(s *shell.Shell) {
 
 			myui.Column().Style(style.Grow(1), style.MinHeight(0), style.Padding(10)).Children(func() {
 				if mode == "terminal" {
-					surfaces.TerminalSurface(p, w.TerminalState, &workbenchTermBackend{w: w, s: s})
+					w.renderSplitTerminalView(s, p)
 				} else {
 					surfaces.ViewerSurface(p, w.ViewerState, surfaces.ViewerSurfaceOptions{
 						FilePath:    filePath,

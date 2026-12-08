@@ -20,7 +20,7 @@ const (
 	SavedScrollbackLines = 2000
 )
 
-// TerminalHandle is the narrow contract required from a live terminal session (e.g. kit/term.Session).
+// TerminalHandle is the narrow contract required from a live terminal session (e.g. mygo/plugins/terminal.Terminal).
 type TerminalHandle interface {
 	CWD() string
 	ScrollbackText(maxLines int) string

@@ -92,6 +92,27 @@ package-mac channel="release":
     swift build -c release --package-path apps/island
     cp apps/island/.build/release/VibeValleyIsland "${MACOS_DIR}/VibeValleyIsland"
 
+    echo "==> Bundling libghostty-vt.dylib for official mygo/plugins/terminal..."
+    MYGO_DIR="$(go list -m -f '{{{{.Dir}}' github.com/egoist/mygo)"
+    ARCH="$(uname -m)"
+    if [ "${ARCH}" = "x86_64" ]; then ARCH="amd64"; fi
+    TARGET="darwin-${ARCH}"
+    MANIFEST="${MYGO_DIR}/plugins/terminal/mygo-plugin.json"
+    read -r LIB_NAME LIB_SHA LIB_URL < <(python3 -c '
+    import json, sys
+    m = json.load(open(sys.argv[1]))
+    f = m["libraries"][0]["files"][sys.argv[2]]
+    print(f["name"], f["sha256"], f["url"])
+    ' "${MANIFEST}" "${TARGET}")
+    CACHE_FILE="${HOME}/Library/Caches/mygo/natives/${LIB_SHA}/${LIB_NAME}"
+    if [ ! -f "${CACHE_FILE}" ]; then
+      mkdir -p "$(dirname "${CACHE_FILE}")"
+      curl -fsSL "${LIB_URL}" -o "${CACHE_FILE}.tmp"
+      echo "${LIB_SHA}  ${CACHE_FILE}.tmp" | shasum -a 256 -c - >/dev/null
+      mv "${CACHE_FILE}.tmp" "${CACHE_FILE}"
+    fi
+    cp "${CACHE_FILE}" "${RES_DIR}/${LIB_NAME}"
+
     echo "==> Generating AppIcon.icns from assets/brand/appicon-{{ channel }}.png..."
     ICON_SRC="assets/brand/appicon-{{ channel }}.png"
     ICONSET_DIR="$(mktemp -d)/AppIcon.iconset"

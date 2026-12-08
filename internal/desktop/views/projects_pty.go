@@ -6,78 +6,112 @@ import (
 	"sync"
 	"time"
 
-	"vibevalley.dev/vibevalley/kit/term"
-	"vibevalley.dev/vibevalley/kit/termvt"
+	myterm "github.com/egoist/mygo/plugins/terminal"
+	myui "github.com/egoist/mygo/ui"
 	"vibevalley.dev/vibevalley/kit/ui/components"
-	"vibevalley.dev/vibevalley/kit/ui/surfaces"
 )
 
-// projectPTYHandle owns a real OS PTY terminal session backed by kit/term (kit/pty + kit/termvt)
-// and adapts it directly to surfaces.TerminalBackend for GPU rendering.
+// projectPTYHandle owns a real OS PTY terminal session backed by MyGo's official
+// Ghostty terminal plugin (github.com/egoist/mygo/plugins/terminal, purego + libghostty-vt).
 type projectPTYHandle struct {
 	mu           sync.Mutex
-	session      *term.Session
-	adapter      *surfaces.TermSessionAdapter
-	surfaceState *surfaces.TerminalSurfaceState
+	term         *myterm.Terminal
 	cwd          string
 	title        string
 	errMsg       string
+	exited       bool
 	closed       bool
+	lastPalette  components.TerminalPalette
+	hasPalette   bool
+	searchOpen   bool
+	searchQuery  *myui.Signal[string]
+	searchStatus myterm.SearchStatus
+	onOpenLink   func(string) bool
 	onWake       func()
 }
 
-// SpawnProjectTerminal spawns a real interactive OS shell PTY in cwd via kit/term.Spawn.
-// Every PTY output/cwd/title/exit event triggers onWake so the desktop UI refreshes live.
+func papertrailsTerminalTheme(pal components.TerminalPalette) *myterm.Theme {
+	return &myterm.Theme{
+		Foreground: pal.Foreground,
+		Background: pal.Background,
+		Cursor:     pal.Cursor,
+		Selection:  pal.Selection,
+		Palette:    pal.ANSI,
+	}
+}
+
+// SpawnProjectTerminal spawns a real interactive OS shell PTY in cwd via MyGo's official
+// Ghostty terminal plugin (libghostty-vt). Title/exit/search changes invoke onWake;
+// terminal cell output repaints natively on the GPU without rebuilding the surrounding view tree.
 func SpawnProjectTerminal(cwd string, pal components.TerminalPalette, onWake func()) (*projectPTYHandle, error) {
 	resolvedCWD := resolveTerminalCWD(cwd)
 	shellBin := resolveLoginShell()
-	surfState := surfaces.NewTerminalSurfaceState()
-	surfState.ProjectRoot = resolvedCWD
+	th := papertrailsTerminalTheme(pal)
 	handle := &projectPTYHandle{
-		surfaceState: surfState,
-		cwd:          resolvedCWD,
-		title:        shellDisplayTitle(shellBin),
-		onWake:       onWake,
+		cwd:         resolvedCWD,
+		title:       shellDisplayTitle(shellBin),
+		lastPalette: pal,
+		hasPalette:  true,
+		searchQuery: myui.NewSignal(""),
+		onWake:      onWake,
 	}
 
-	var args []string
-	if strings.HasSuffix(shellBin, "zsh") || strings.HasSuffix(shellBin, "bash") {
-		args = []string{"-i"}
-	}
-
-	sess, err := term.Spawn(term.SpawnOptions{
-		Cwd:             resolvedCWD,
-		Program:         shellBin,
-		Args:            args,
-		Size:            term.TermSize{Cols: 84, Rows: 24},
-		ScrollbackLines: 2000,
-		Theme:           surfaces.TermVTTheme(pal),
-	}, func(ev term.TermEvent) {
-		switch ev.Kind {
-		case termvt.EventCwdChanged:
-			if ev.Cwd != "" {
+	term, err := myterm.New(myterm.Options{
+		Dir:              resolvedCWD,
+		ShellIntegration: true,
+		Font: myterm.Font{
+			Family:     components.DefaultTypography.Mono,
+			Size:       12.5,
+			LineHeight: 1.35,
+		},
+		Theme:         th,
+		DarkTheme:     th,
+		Cursor:        myterm.CursorBar,
+		Padding:       myterm.Padding{X: 10, Y: 8},
+		PaddingColor:  myterm.PaddingExtend,
+		ClipboardRead: myterm.ClipboardAsk,
+		OpenLink: func(link string) bool {
+			handle.mu.Lock()
+			fn := handle.onOpenLink
+			handle.mu.Unlock()
+			if fn != nil {
+				return fn(link)
+			}
+			return false
+		},
+		OnTitle: func(title string) {
+			if title != "" {
 				handle.mu.Lock()
-				handle.cwd = ev.Cwd
+				handle.title = title
 				handle.mu.Unlock()
 			}
-		case termvt.EventTitleChanged:
-			if ev.Title != "" {
-				handle.mu.Lock()
-				handle.title = ev.Title
-				handle.mu.Unlock()
+			if onWake != nil {
+				onWake()
 			}
-		}
-		if onWake != nil {
-			onWake()
-		}
+		},
+		OnExit: func(_ int) {
+			handle.mu.Lock()
+			handle.exited = true
+			handle.mu.Unlock()
+			if onWake != nil {
+				onWake()
+			}
+		},
+		OnSearch: func(st myterm.SearchStatus) {
+			handle.mu.Lock()
+			handle.searchStatus = st
+			handle.mu.Unlock()
+			if onWake != nil {
+				onWake()
+			}
+		},
 	})
 	if err != nil {
 		handle.errMsg = err.Error()
 		return handle, err
 	}
 
-	handle.session = sess
-	handle.adapter = surfaces.NewTermSessionAdapter(sess)
+	handle.term = term
 	return handle, nil
 }
 
@@ -127,293 +161,289 @@ func shellDisplayTitle(shellBin string) string {
 	return "sh"
 }
 
-// Snapshot returns the current live VT terminal snapshot (or an error notice if spawn failed).
-func (h *projectPTYHandle) Snapshot() surfaces.TerminalSnapshot {
-	h.mu.Lock()
-	adapter := h.adapter
-	cwd := h.cwd
-	title := h.title
-	errMsg := h.errMsg
-	h.mu.Unlock()
-
-	if adapter != nil {
-		snap := adapter.Snapshot()
-		if snap.CWD == "" {
-			snap.CWD = cwd
-		}
-		if snap.Title == "" {
-			snap.Title = title
-		}
-		return snap
-	}
-
-	// Honest status when PTY could not be spawned (never fake shell prompts).
-	cols, rows := 84, 24
-	cells := make([]surfaces.TerminalCell, cols*rows)
-	msg := "PTY unavailable"
-	if errMsg != "" {
-		msg = "PTY spawn failed: " + errMsg
-	}
-	for c, ch := range msg {
-		if c >= cols {
-			break
-		}
-		cells[c] = surfaces.TerminalCell{Text: string(ch)}
-	}
-	return surfaces.TerminalSnapshot{
-		Cols:       cols,
-		Rows:       rows,
-		Cells:      cells,
-		CursorShow: false,
-		Title:      title,
-		CWD:        cwd,
-	}
-}
-
-// WriteInput forwards raw keyboard / VT bytes directly into the live OS PTY.
-func (h *projectPTYHandle) WriteInput(data []byte) error {
-	h.mu.Lock()
-	adapter := h.adapter
-	h.mu.Unlock()
-	if adapter == nil || len(data) == 0 {
-		return nil
-	}
-	return adapter.WriteInput(data)
-}
-
-// SurfaceState returns this terminal tab's dedicated GPU surface state.
-func (h *projectPTYHandle) SurfaceState() *surfaces.TerminalSurfaceState {
+// Terminal returns the underlying official MyGo Ghostty terminal instance.
+func (h *projectPTYHandle) Terminal() *myterm.Terminal {
 	if h == nil {
 		return nil
 	}
 	h.mu.Lock()
-	if h.surfaceState == nil {
-		h.surfaceState = surfaces.NewTerminalSurfaceState()
-		h.surfaceState.ProjectRoot = h.cwd
-	}
-	st := h.surfaceState
+	term := h.term
 	h.mu.Unlock()
-	return st
+	return term
 }
 
-// Resize posts a non-blocking PTY/VT resize event.
+// ErrMsg returns the spawn error message when PTY creation failed.
+func (h *projectPTYHandle) ErrMsg() string {
+	if h == nil {
+		return ""
+	}
+	h.mu.Lock()
+	msg := h.errMsg
+	h.mu.Unlock()
+	return msg
+}
+
+// WriteInput sends raw input bytes to the live PTY stdin.
+func (h *projectPTYHandle) WriteInput(data []byte) error {
+	if h == nil || len(data) == 0 {
+		return nil
+	}
+	h.mu.Lock()
+	term := h.term
+	closed := h.closed
+	h.mu.Unlock()
+	if term == nil || closed {
+		return nil
+	}
+	term.Send(data)
+	return nil
+}
+
+// ClearScreen clears scrollback and the screen above the prompt via libghostty-vt.
+func (h *projectPTYHandle) ClearScreen() bool {
+	if h == nil {
+		return false
+	}
+	h.mu.Lock()
+	term := h.term
+	closed := h.closed
+	h.mu.Unlock()
+	if term == nil || closed {
+		return false
+	}
+	return term.ClearScreen()
+}
+
+// Resize updates the PTY window dimensions in cells.
 func (h *projectPTYHandle) Resize(cols, rows int) error {
 	if h == nil {
 		return nil
 	}
 	h.mu.Lock()
-	adapter := h.adapter
+	term := h.term
+	closed := h.closed
 	h.mu.Unlock()
-	if adapter == nil || cols <= 0 || rows <= 0 {
+	if term == nil || closed {
 		return nil
 	}
-	return adapter.Resize(cols, rows)
+	term.Resize(cols, rows)
+	return nil
 }
 
-func (h *projectPTYHandle) SendKey(key termvt.KeyInput) {
-	if h == nil {
-		return
-	}
-	h.mu.Lock()
-	adapter := h.adapter
-	h.mu.Unlock()
-	if adapter != nil {
-		adapter.SendKey(key)
-	}
-}
-
-func (h *projectPTYHandle) Paste(text string) {
-	if h == nil {
-		return
-	}
-	h.mu.Lock()
-	adapter := h.adapter
-	h.mu.Unlock()
-	if adapter != nil {
-		adapter.Paste(text)
-	}
-}
-
-func (h *projectPTYHandle) SendMouse(mouse termvt.MouseInput) {
-	if h == nil {
-		return
-	}
-	h.mu.Lock()
-	adapter := h.adapter
-	h.mu.Unlock()
-	if adapter != nil {
-		adapter.SendMouse(mouse)
-	}
-}
-
-func (h *projectPTYHandle) ScrollLines(delta int) {
-	if h == nil {
-		return
-	}
-	h.mu.Lock()
-	adapter := h.adapter
-	h.mu.Unlock()
-	if adapter != nil {
-		adapter.ScrollLines(delta)
-	}
-}
-
-func (h *projectPTYHandle) ScrollToBottom() {
-	if h == nil {
-		return
-	}
-	h.mu.Lock()
-	adapter := h.adapter
-	h.mu.Unlock()
-	if adapter != nil {
-		adapter.ScrollToBottom()
-	}
-}
-
-func (h *projectPTYHandle) SelectionStart(at termvt.Point, mode termvt.SelectionMode) {
-	if h == nil {
-		return
-	}
-	h.mu.Lock()
-	adapter := h.adapter
-	h.mu.Unlock()
-	if adapter != nil {
-		adapter.SelectionStart(at, mode)
-	}
-}
-
-func (h *projectPTYHandle) SelectionExtend(at termvt.Point) {
-	if h == nil {
-		return
-	}
-	h.mu.Lock()
-	adapter := h.adapter
-	h.mu.Unlock()
-	if adapter != nil {
-		adapter.SelectionExtend(at)
-	}
-}
-
-func (h *projectPTYHandle) SelectionClear() {
-	if h == nil {
-		return
-	}
-	h.mu.Lock()
-	adapter := h.adapter
-	h.mu.Unlock()
-	if adapter != nil {
-		adapter.SelectionClear()
-	}
-}
-
-func (h *projectPTYHandle) SelectionText() (string, bool) {
-	if h == nil {
-		return "", false
-	}
-	h.mu.Lock()
-	adapter := h.adapter
-	h.mu.Unlock()
-	if adapter == nil {
-		return "", false
-	}
-	return adapter.SelectionText()
-}
-
-func (h *projectPTYHandle) LinkAt(at termvt.Point, projectRoot string) *termvt.LinkMatch {
-	if h == nil {
-		return nil
-	}
-	h.mu.Lock()
-	adapter := h.adapter
-	h.mu.Unlock()
-	if adapter == nil {
-		return nil
-	}
-	return adapter.LinkAt(at, projectRoot)
-}
-
-// SetTheme updates the live VT palette on theme switches.
+// SetTheme syncs the Ghostty terminal palette to VibeValley's active light/dark theme.
 func (h *projectPTYHandle) SetTheme(pal components.TerminalPalette) {
 	if h == nil {
 		return
 	}
 	h.mu.Lock()
-	sess := h.session
+	term := h.term
+	changed := !h.hasPalette || h.lastPalette != pal
+	if changed {
+		h.lastPalette = pal
+		h.hasPalette = true
+	}
 	h.mu.Unlock()
-	if sess != nil {
-		sess.SetTheme(surfaces.TermVTTheme(pal))
+	if term != nil && changed {
+		th := papertrailsTerminalTheme(pal)
+		term.SetTheme(th, th)
 	}
 }
 
-// IsAlive reports whether the underlying OS shell process is running.
-func (h *projectPTYHandle) IsAlive() bool {
+// SetOpenLink registers the Cmd+click file/link handler for this terminal.
+func (h *projectPTYHandle) SetOpenLink(fn func(string) bool) {
+	if h == nil {
+		return
+	}
 	h.mu.Lock()
-	sess := h.session
+	h.onOpenLink = fn
 	h.mu.Unlock()
-	return sess != nil && sess.IsAlive()
 }
 
-// CWD returns the terminal's current working directory.
-func (h *projectPTYHandle) CWD() string {
+// Search highlights matches in the terminal screen and scrollback using libghostty-vt.
+func (h *projectPTYHandle) Search(query string) {
+	if h == nil {
+		return
+	}
 	h.mu.Lock()
-	sess := h.session
-	fallback := h.cwd
+	term := h.term
 	h.mu.Unlock()
-	if sess != nil {
-		if cur, ok := sess.Cwd(); ok && cur != "" {
-			return cur
+	if term != nil {
+		term.Search(query)
+	}
+}
+
+// SearchNext selects the next older search match in scrollback.
+func (h *projectPTYHandle) SearchNext() {
+	if h == nil {
+		return
+	}
+	h.mu.Lock()
+	term := h.term
+	h.mu.Unlock()
+	if term != nil {
+		term.SearchNext()
+	}
+}
+
+// SearchPrevious selects the previous newer search match.
+func (h *projectPTYHandle) SearchPrevious() {
+	if h == nil {
+		return
+	}
+	h.mu.Lock()
+	term := h.term
+	h.mu.Unlock()
+	if term != nil {
+		term.SearchPrevious()
+	}
+}
+
+// EndSearch clears active search highlights.
+func (h *projectPTYHandle) EndSearch() {
+	if h == nil {
+		return
+	}
+	h.mu.Lock()
+	term := h.term
+	h.searchStatus = myterm.SearchStatus{}
+	h.mu.Unlock()
+	if term != nil {
+		term.EndSearch()
+	}
+}
+
+// SearchStatus returns the latest Ghostty search match counts.
+func (h *projectPTYHandle) SearchStatus() myterm.SearchStatus {
+	if h == nil {
+		return myterm.SearchStatus{}
+	}
+	h.mu.Lock()
+	st := h.searchStatus
+	h.mu.Unlock()
+	return st
+}
+
+// Size returns the terminal's current cell dimensions (cols, rows).
+func (h *projectPTYHandle) Size() (int, int) {
+	if h == nil {
+		return 0, 0
+	}
+	h.mu.Lock()
+	term := h.term
+	h.mu.Unlock()
+	if term == nil {
+		return 0, 0
+	}
+	return term.Size()
+}
+
+// Text returns the terminal's screen and scrollback text (used by VDP inspection and tests).
+func (h *projectPTYHandle) Text() string {
+	if h == nil {
+		return ""
+	}
+	h.mu.Lock()
+	term := h.term
+	h.mu.Unlock()
+	if term == nil {
+		return ""
+	}
+	return term.Text()
+}
+
+// IsAlive reports whether the backing OS PTY shell is running.
+func (h *projectPTYHandle) IsAlive() bool {
+	if h == nil {
+		return false
+	}
+	h.mu.Lock()
+	alive := h.term != nil && !h.closed && !h.exited
+	h.mu.Unlock()
+	return alive
+}
+
+// CWD returns the latest working directory reported by the shell (OSC 7) or initial cwd.
+func (h *projectPTYHandle) CWD() string {
+	if h == nil {
+		return ""
+	}
+	h.mu.Lock()
+	term := h.term
+	cwd := h.cwd
+	h.mu.Unlock()
+	if term != nil {
+		if dir := term.Dir(); dir != "" {
+			return dir
 		}
 	}
-	return fallback
+	return cwd
 }
 
-// Close gracefully shuts down the OS PTY process and frees its file descriptors.
+// Title returns the latest terminal title (OSC 0/2) or shell name.
+func (h *projectPTYHandle) Title() string {
+	if h == nil {
+		return ""
+	}
+	h.mu.Lock()
+	term := h.term
+	title := h.title
+	h.mu.Unlock()
+	if term != nil {
+		if t := term.Title(); t != "" {
+			return t
+		}
+	}
+	return title
+}
+
+// Close terminates the PTY child process and frees libghostty-vt resources.
 func (h *projectPTYHandle) Close() {
+	if h == nil {
+		return
+	}
 	h.mu.Lock()
 	if h.closed {
 		h.mu.Unlock()
 		return
 	}
 	h.closed = true
-	sess := h.session
-	h.session = nil
-	h.adapter = nil
+	term := h.term
+	h.term = nil
 	h.mu.Unlock()
-
-	if sess != nil {
-		sess.ShutdownAndWait(400 * time.Millisecond)
+	if term != nil {
+		term.Close()
 	}
 }
 
-// TerminalSnapshotText extracts plain visible text lines from a TerminalSnapshot (used by tests & copy).
-func TerminalSnapshotText(snap surfaces.TerminalSnapshot) string {
-	if snap.Cols <= 0 || snap.Rows <= 0 || len(snap.Cells) < snap.Cols*snap.Rows {
-		return ""
+// Close closes all live PTY sessions and cancels background tasks owned by the Workbench.
+func (w *Workbench) Close() {
+	if w == nil {
+		return
 	}
-	var out strings.Builder
-	for r := 0; r < snap.Rows; r++ {
-		var line strings.Builder
-		base := r * snap.Cols
-		for c := 0; c < snap.Cols; c++ {
-			cell := snap.Cells[base+c]
-			if cell.Attrs&surfaces.TermAttrWideSpacer != 0 {
-				continue
-			}
-			if cell.Text == "" {
-				line.WriteByte(' ')
-			} else {
-				line.WriteString(cell.Text)
-			}
-		}
-		trimmed := strings.TrimRight(line.String(), " ")
-		if trimmed != "" {
-			if out.Len() > 0 {
-				out.WriteByte('\n')
-			}
-			out.WriteString(trimmed)
-		}
+	w.mu.Lock()
+	splitTerm := w.SplitTerm
+	w.SplitTerm = nil
+	w.mu.Unlock()
+	if splitTerm != nil {
+		splitTerm.Close()
 	}
-	return out.String()
+	st := projectsStateFor(w)
+	if st == nil {
+		return
+	}
+	st.mu.Lock()
+	tasks := st.StreamTasks
+	st.StreamTasks = nil
+	for id, h := range st.PTYs {
+		if h != nil {
+			h.Close()
+		}
+		delete(st.PTYs, id)
+	}
+	st.mu.Unlock()
+	if tasks != nil {
+		_ = tasks.Shutdown(time.Second)
+	}
 }
 
 // ActiveTerminalGrid returns the live PTY grid dimensions and text for the workbench's active
@@ -422,12 +452,12 @@ func (w *Workbench) ActiveTerminalGrid() (cols, rows int, text string, ok bool) 
 	if w == nil {
 		return 0, 0, "", false
 	}
-	handle := activeProjectPTYHandle(projectsStateFor(w))
-	if handle == nil {
+	h := activeProjectPTYHandle(projectsStateFor(w))
+	if h == nil {
 		return 0, 0, "", false
 	}
-	snap := handle.Snapshot()
-	return snap.Cols, snap.Rows, TerminalSnapshotText(snap), true
+	cols, rows = h.Size()
+	return cols, rows, h.Text(), cols > 0 && rows > 0
 }
 
 // SendActiveTerminalInput writes raw bytes to the workbench's active `/projects` companion PTY
@@ -436,14 +466,17 @@ func (w *Workbench) SendActiveTerminalInput(data []byte) error {
 	if w == nil || len(data) == 0 {
 		return nil
 	}
-	handle := activeProjectPTYHandle(projectsStateFor(w))
-	if handle == nil {
+	h := activeProjectPTYHandle(projectsStateFor(w))
+	if h == nil {
 		return os.ErrNotExist
 	}
-	return handle.WriteInput(data)
+	return h.WriteInput(data)
 }
 
 func activeProjectPTYHandle(st *projectsViewState) *projectPTYHandle {
+	if st == nil {
+		return nil
+	}
 	st.mu.Lock()
 	defer st.mu.Unlock()
 	if st.ActiveRightTermID != "" {

@@ -5,6 +5,7 @@ import (
 	"strings"
 	"vibevalley.dev/vibevalley/locales"
 
+	myterm "github.com/egoist/mygo/plugins/terminal"
 	"github.com/egoist/mygo/style"
 	myui "github.com/egoist/mygo/ui"
 	"vibevalley.dev/vibevalley/internal/desktop/platform"
@@ -176,7 +177,7 @@ func (w *Workbench) renderSessionsView(s *shell.Shell) {
 												w.mu.Lock()
 												w.SelectedSessionID = string(sess.Id)
 												if sess.Cwd != nil && *sess.Cwd != "" {
-													w.TermSnapshot.CWD = *sess.Cwd
+													w.SplitTermCWD = *sess.Cwd
 												}
 												w.mu.Unlock()
 												s.Bump()
@@ -272,7 +273,7 @@ func (w *Workbench) renderSessionsView(s *shell.Shell) {
 						Children(func() {
 							switch activeTab {
 							case "terminal":
-								surfaces.TerminalSurface(p, w.TerminalState, &workbenchTermBackend{w: w, s: s})
+								w.renderSplitTerminalView(s, p)
 							case "files":
 								myui.Row().Style(style.Grow(1), style.Gap(12)).Children(func() {
 									myui.Column().Style(
@@ -506,87 +507,68 @@ func sessionPhaseTone(tag protocol.PhaseKind) components.TagTone {
 	}
 }
 
-type workbenchTermBackend struct {
-	w *Workbench
-	s *shell.Shell
-}
-
-func (b *workbenchTermBackend) Snapshot() surfaces.TerminalSnapshot {
-	b.w.mu.RLock()
-	defer b.w.mu.RUnlock()
-	return b.w.TermSnapshot
-}
-
-func (b *workbenchTermBackend) WriteInput(data []byte) error {
-	if len(data) == 0 {
-		return nil
+func (w *Workbench) ensureSplitTerminal(s *shell.Shell, pal components.TerminalPalette) *projectPTYHandle {
+	w.mu.Lock()
+	h := w.SplitTerm
+	cwd := w.SplitTermCWD
+	if h != nil {
+		w.mu.Unlock()
+		h.SetTheme(pal)
+		return h
 	}
-	b.w.mu.Lock()
-	snap := &b.w.TermSnapshot
-	if snap.Cols > 0 && snap.Rows > 0 && len(snap.Cells) == snap.Cols*snap.Rows {
-		for _, ch := range string(data) {
-			if ch == '\r' || ch == '\n' {
-				if snap.CursorRow+1 < snap.Rows {
-					snap.CursorRow++
-					snap.CursorCol = 0
-				}
-				continue
-			}
-			if snap.CursorRow < snap.Rows && snap.CursorCol < snap.Cols {
-				snap.Cells[snap.CursorRow*snap.Cols+snap.CursorCol] = surfaces.TerminalCell{Text: string(ch)}
-				snap.CursorCol++
-			}
+	w.mu.Unlock()
+
+	spawned, _ := SpawnProjectTerminal(cwd, pal, func() {
+		if s != nil {
+			s.WakeFromBackground()
+		}
+	})
+	w.mu.Lock()
+	if w.SplitTerm == nil {
+		w.SplitTerm = spawned
+		h = spawned
+	} else {
+		h = w.SplitTerm
+		if spawned != nil {
+			spawned.Close()
 		}
 	}
-	b.w.mu.Unlock()
-	if b.s != nil {
-		b.s.Bump()
-	}
-	return nil
+	w.mu.Unlock()
+	return h
 }
 
-func (b *workbenchTermBackend) Resize(cols, rows int) error {
-	if cols <= 0 || rows <= 0 {
-		return nil
+func (w *Workbench) renderSplitTerminalView(s *shell.Shell, p components.Palette) {
+	h := w.ensureSplitTerminal(s, p.Terminal)
+	if h != nil && h.Terminal() != nil {
+		myterm.View(h.Terminal()).Style(
+			style.Grow(1),
+			style.MinHeight(0),
+			style.Width(style.Percent(100)),
+			style.Radius(6),
+			style.Overflow(style.Clip),
+		)
+		return
 	}
-	b.w.mu.Lock()
-	if b.w.TermSnapshot.Cols != cols || b.w.TermSnapshot.Rows != rows {
-		b.w.TermSnapshot.Cols = cols
-		b.w.TermSnapshot.Rows = rows
-		b.w.TermSnapshot.Cells = make([]surfaces.TerminalCell, cols*rows)
+	msg := locales.ProjectsStartingTerminal()
+	if h != nil && h.ErrMsg() != "" {
+		msg = h.ErrMsg()
 	}
-	b.w.mu.Unlock()
-	return nil
-}
-
-func defaultTerminalSnapshot() surfaces.TerminalSnapshot {
-	cols, rows := 80, 24
-	cells := make([]surfaces.TerminalCell, cols*rows)
-	lines := []string{
-		"vibevalley@local ~/vibevalley-dev % CGO_ENABLED=0 go test ./...",
-		"ok  vibevalley.dev/vibevalley/internal/desktop/shell   0.42s",
-		"ok  vibevalley.dev/vibevalley/internal/desktop/vdp     0.85s",
-		"vibevalley@local ~/vibevalley-dev % ",
-	}
-	for r, line := range lines {
-		for c, ch := range line {
-			if c >= cols {
-				break
-			}
-			cells[r*cols+c] = surfaces.TerminalCell{Text: string(ch)}
-		}
-	}
-	return surfaces.TerminalSnapshot{
-		Cols:        cols,
-		Rows:        rows,
-		Cells:       cells,
-		CursorRow:   len(lines) - 1,
-		CursorCol:   len(lines[len(lines)-1]),
-		CursorShow:  true,
-		CursorStyle: surfaces.CursorBlock,
-		Title:       "zsh — vibevalley",
-		CWD:         "~/vibevalley-dev",
-	}
+	myui.Box().Label("Terminal").Style(
+		style.Grow(1),
+		style.MinHeight(0),
+		style.Width(style.Percent(100)),
+		style.Padding(12),
+		style.Radius(6),
+		style.Background(p.Terminal.Background),
+		style.BorderWidth(1),
+		style.BorderColor(p.Line),
+	).Children(func() {
+		myui.Text(msg).Style(
+			style.Font(components.DefaultTypography.Mono),
+			style.FontSize(12),
+			style.TextColor(p.Muted),
+		)
+	})
 }
 
 func defaultWorkspaceTree() []widgets.TreeItemNode {

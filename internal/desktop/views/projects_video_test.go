@@ -278,7 +278,7 @@ func TestProjectsRealOSPTYEcho(t *testing.T) {
 
 	found := false
 	for !found {
-		text := views.TerminalSnapshotText(ptyHandle.Snapshot())
+		text := ptyHandle.Text()
 		if strings.Contains(text, "VIBE_REAL_PTY_OK") {
 			found = true
 			break

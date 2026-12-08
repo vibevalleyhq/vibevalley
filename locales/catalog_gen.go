@@ -9514,6 +9514,18 @@ func (msgs Messages) ProjectsRevealInFinder() string {
 	return Catalog.Format(msgs.locale, "projectsRevealInFinder", nil)
 }
 
+// ProjectsSearchTerminal says "Search terminal..."
+// in the language the app shows.
+func ProjectsSearchTerminal() string {
+	return i18n.Say(func(l string) string { return In(l).ProjectsSearchTerminal() })
+}
+
+// ProjectsSearchTerminal says "Search terminal..."
+// in the language of msgs.
+func (msgs Messages) ProjectsSearchTerminal() string {
+	return Catalog.Format(msgs.locale, "projectsSearchTerminal", nil)
+}
+
 // ProjectsSelectAFileFrom says "Select a file from the File Tree companion pane to inspect source code."
 // in the language the app shows.
 func ProjectsSelectAFileFrom() string {
@@ -9644,6 +9656,18 @@ func ProjectsStagedAllChangesGit() string {
 // in the language of msgs.
 func (msgs Messages) ProjectsStagedAllChangesGit() string {
 	return Catalog.Format(msgs.locale, "projectsStagedAllChangesGit", nil)
+}
+
+// ProjectsStartingTerminal says "Starting terminal..."
+// in the language the app shows.
+func ProjectsStartingTerminal() string {
+	return i18n.Say(func(l string) string { return In(l).ProjectsStartingTerminal() })
+}
+
+// ProjectsStartingTerminal says "Starting terminal..."
+// in the language of msgs.
+func (msgs Messages) ProjectsStartingTerminal() string {
+	return Catalog.Format(msgs.locale, "projectsStartingTerminal", nil)
 }
 
 // ProjectsStopRequested says "Stop requested"
