@@ -1,108 +1,45 @@
-# The checks a pull request must pass before it merges into main (docs/development.md#分支提交和-pr).
-# They run on Linux (TS, docs, and site). The Rust workspace and native views are verified locally on macOS via
-# `just pr`: a Linux Rust build or macOS runner is too slow for every pull request.
-name: ci
+name: CI
 
 on:
-  workflow_call:
-  pull_request:
   push:
     branches: [main]
+  pull_request:
 
 concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
 
-# Every action is pinned by commit, its version in a comment (Dependabot keeps both current: .github/dependabot.yml); each
-# job has a timeout, so a hang ends in minutes rather than GitHub's six hours.
-# The token reads the repository and its pull requests and nothing else: no job pushes, comments or releases.
-permissions:
-  contents: read
-  # The regression check reads the pull request's current body.
-  pull-requests: read
-
 env:
-  # Hooks are for people's clones; CI runs the same checks itself.
-  VP_GIT_HOOKS: "0"
+  CGO_ENABLED: "0"
 
 jobs:
-  check:
-    name: check
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
+  go:
+    name: Go (vet + ward + test)
+    runs-on: macos-latest
     steps:
-      # No job pushes, so the token is not left in the checkout's git config. Two commits deep: a pull request's merge
-      # commit and its first parent, the base scripts/release/regression.ts compares it with.
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with: { persist-credentials: false, fetch-depth: 2 }
-      # The Node of .node-version, Vite+ with the pnpm of package.json's packageManager, then vp install (frozen on CI).
-      # @v1 lags behind (no cache-toolchain).
-      - uses: voidzero-dev/setup-vp@cab1ab9eaff52d4857875f4f2c016e36af8f2c76 # v1.22.0
-        with: { node-version-file: .node-version, cache: true, cache-toolchain: true }
-      # Vite Task's results from earlier runs (after install, which may touch node_modules): a task whose inputs did not
-      # change replays. Each job restores its own cache and each run saves a new entry.
-      - name: Restore Vite Task cache
-        id: vite-task-cache
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: node_modules/.vite/task-cache
-          key: vite-task-${{ runner.os }}-${{ runner.arch }}-${{ github.job }}-${{ github.run_id }}-${{ github.run_attempt }}
-          restore-keys: vite-task-${{ runner.os }}-${{ runner.arch }}-${{ github.job }}-
-      - name: pull request title
-        if: github.event_name == 'pull_request'
-        # Squash merging makes the title the commit's subject. Passed through the environment, never into the shell.
-        env:
-          TITLE: ${{ github.event.pull_request.title }}
-        run: vpx scripts/docs/commit-msg.ts --title "$TITLE"
-      - name: pull request body and branch
-        # Dependabot writes its own body (release notes) and branch name; its titles pass the title check above.
-        if: github.event_name == 'pull_request' && github.event.pull_request.user.login != 'dependabot[bot]'
-        # The body becomes the squashed commit's message. Editing the title or body does not run CI again: vv-pr checks
-        # them once more before merging.
-        env:
-          BODY: ${{ github.event.pull_request.body }}
-          BRANCH: ${{ github.head_ref }}
-        run: vpx scripts/docs/commit-msg.ts --body "$BODY" && vpx scripts/docs/commit-msg.ts --branch "$BRANCH"
-      - name: the contract this change touches
-        # For the reviewer: the protocol, schema, and service interface lines it changes, in the summary.
-        if: github.event_name == 'pull_request'
-        run: vpx scripts/release/contract-diff.ts --base HEAD^1 >> "$GITHUB_STEP_SUMMARY"
-      - name: regression tests
-        # A pull request that deletes, skips or weakens a test named "regression: …" names it in its body, and a fix adds
-        # one (scripts/release/regression.ts). HEAD^1 is the base the merge commit was made on. The script reads the body
-        # as it is now (PR_NUMBER), so editing it and re-running this job is enough.
-        if: github.event_name == 'pull_request' && github.event.pull_request.user.login != 'dependabot[bot]'
-        env:
-          BODY: ${{ github.event.pull_request.body }}
-          BRANCH: ${{ github.head_ref }}
-          PR_NUMBER: ${{ github.event.pull_request.number }}
-          GH_TOKEN: ${{ github.token }}
-        run: vpx scripts/release/regression.ts --base HEAD^1 --branch "$BRANCH" --body "$BODY"
-      # A warning fails too: none are let in to pile up.
-      - run: vp check --deny-warnings
-      - run: vp run docs:verify
-      - run: vp test run --exclude scripts/release/verify-server.test.ts
-      - run: vp run deadcode
-      # The TS packages' tests (the native views and the generators use them).
-      - run: vp run --filter @vibevalley/protocol --filter @vibevalley/i18n --filter @vibevalley/vdp test
+      - uses: actions/checkout@v4
 
-      - name: Save Vite Task cache
-        if: success()
-        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      - uses: actions/setup-go@v5
         with:
-          path: node_modules/.vite/task-cache
-          key: ${{ steps.vite-task-cache.outputs.cache-primary-key }}
+          go-version-file: go.mod
+          cache: true
 
-  site:
-    name: site
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
+      - name: go vet
+        run: go vet ./...
+
+      - name: ward guard & modernize
+        run: |
+          go run ./cmd/ward guard
+          go run ./cmd/ward modernize
+
+      - name: go test
+        run: go test ./...
+
+  island:
+    name: macOS Island (Swift)
+    runs-on: macos-latest
     steps:
-      # No job pushes, so the token is not left in the checkout's git config.
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with: { persist-credentials: false }
-      # The Node of .node-version, Vite+ with the pnpm of package.json's packageManager, then vp install (frozen on CI).
-      # @v1 lags behind (no cache-toolchain).
-      - uses: voidzero-dev/setup-vp@cab1ab9eaff52d4857875f4f2c016e36af8f2c76 # v1.22.0
-        with: { node-version-file: .node-version, cache: true, cache-toolchain: true }
-      - run: vp run site:check && vp run site:build
+      - uses: actions/checkout@v4
+
+      - name: swift test
+        run: swift test --package-path apps/island

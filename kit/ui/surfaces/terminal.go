@@ -1,5 +1,5 @@
 // Package surfaces provides VibeValley's Tier 3 full-pane GPU surfaces built on kit/ui/components,
-// kit/ui/widgets, and github.com/egoist/mygo/ui (v1.0.0-beta.4): GPU terminal surface, file/diff/markdown
+// kit/ui/widgets, and github.com/egoist/mygo/ui (v1.0.0-beta.6): GPU terminal surface, file/diff/markdown
 // viewer surface, and pan/zoom GPU host surfaces for whiteboard, chart, dolly, and pixel farm renderers.
 package surfaces
 

@@ -13,6 +13,7 @@ default:
 check:
     go vet ./...
     go run ./cmd/ward guard
+    go run ./cmd/ward modernize
     go test ./...
 
 [group('check')]
