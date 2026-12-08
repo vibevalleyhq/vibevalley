@@ -312,3 +312,149 @@ func TestChannelChatUIBuildCandidatesIncludesEveryoneForMultiSession(t *testing.
 		t.Fatalf("expected @everyone candidate when >1 sessions exist: %+v", cands)
 	}
 }
+
+func TestChannelChatUIPartitionReactionsHandedReceipts(t *testing.T) {
+	part := PartitionChannelReactions([]protocol.Reaction{
+		{Emoji: "👀", By: []string{"orchestrator", "user"}},
+		{Emoji: "📌", By: []string{"user"}},
+	})
+	if len(part.HandedBy) != 1 || part.HandedBy[0] != "orchestrator" {
+		t.Fatalf("expected orchestrator in HandedBy, got %+v", part.HandedBy)
+	}
+	if len(part.Emojis) != 2 || part.Emojis[0].Emoji != "👀" || len(part.Emojis[0].By) != 1 || part.Emojis[0].By[0] != "user" {
+		t.Fatalf("expected human 👀 + 📌 reactions preserved, got %+v", part.Emojis)
+	}
+}
+
+func TestChannelChatUIFloatingHoverToolbarActionsAndInlineEdit(t *testing.T) {
+	wb, sh, stub := newSeededWorkbench(t)
+	sh.Navigate(string(shell.RouteChannels))
+	tester := myui.NewTester(sh.View, 1440, 900)
+	tester.Frame()
+
+	// Locate a seeded message ID from collab user mentions.
+	var msgID protocol.MessageId
+	if col := sh.Bridge.Collab(); col != nil {
+		for _, m := range col.Chat.UserMentions {
+			if m.Message.Id != "" {
+				msgID = m.Message.Id
+				wb.SelectedChannelID = m.Channel
+				break
+			}
+		}
+	}
+	if msgID == "" {
+		t.Fatalf("expected at least one seeded channel message")
+	}
+
+	// Activate floating toolbar on message row (simulates hover/active state).
+	ex := getChannelExtra(wb)
+	channelExtraMu.Lock()
+	ex.activeMsgID = msgID
+	channelExtraMu.Unlock()
+	sh.Bump()
+	tester.Frame()
+
+	// 1. Quote reply -> shows replying banner above composer, cancel clears it.
+	if err := tester.Click("msg-reply-" + string(msgID)); err != nil {
+		t.Fatalf("click msg-reply: %v", err)
+	}
+	tester.Frame()
+	if getChannelExtra(wb).replyingMsg == nil {
+		t.Fatalf("expected replyingMsg set after clicking quote-reply button")
+	}
+	if err := tester.Click("channel-cancel-reply"); err != nil {
+		t.Fatalf("click channel-cancel-reply: %v", err)
+	}
+	tester.Frame()
+	if getChannelExtra(wb).replyingMsg != nil {
+		t.Fatalf("expected replyingMsg cleared after cancel")
+	}
+
+	// 2. React -> opens inline quick reactions -> click first emoji dispatches channel.reaction.set.
+	if err := tester.Click("msg-react-" + string(msgID)); err != nil {
+		t.Fatalf("click msg-react: %v", err)
+	}
+	tester.Frame()
+	if err := tester.Click("quick-react-" + string(msgID) + "-0"); err != nil {
+		t.Fatalf("click quick-react-0: %v", err)
+	}
+	tester.Frame()
+
+	// 3. Pin -> dispatches channel.pin.set.
+	if err := tester.Click("msg-pin-" + string(msgID)); err != nil {
+		t.Fatalf("click msg-pin: %v", err)
+	}
+	tester.Frame()
+
+	// 4. Edit -> opens inline EditBox -> Save dispatches channel.message.update.
+	if err := tester.Click("msg-edit-" + string(msgID)); err != nil {
+		t.Fatalf("click msg-edit: %v", err)
+	}
+	tester.Frame()
+	getChannelExtra(wb).editMsgDraft.Set("Updated message body")
+	sh.Bump()
+	tester.Frame()
+	if err := tester.Click("msg-edit-save-" + string(msgID)); err != nil {
+		t.Fatalf("click msg-edit-save: %v", err)
+	}
+	tester.Frame()
+
+	// 5. More -> Promote to issue dispatches issue.create.
+	if err := tester.Click("msg-more-" + string(msgID)); err != nil {
+		t.Fatalf("click msg-more: %v", err)
+	}
+	tester.Frame()
+	if err := tester.Click("msg-to-issue-" + string(msgID)); err != nil {
+		t.Fatalf("click msg-to-issue: %v", err)
+	}
+	tester.Frame()
+
+	// 6. Delete -> dispatches channel.message.delete.
+	if err := tester.Click("msg-delete-" + string(msgID)); err != nil {
+		t.Fatalf("click msg-delete: %v", err)
+	}
+	tester.Frame()
+
+	assertOpsContain(t, stub.CallOps(),
+		protocol.EndpointChannelReactionSet,
+		protocol.EndpointChannelPinSet,
+		protocol.EndpointChannelMessageUpdate,
+		protocol.EndpointIssueCreate,
+		protocol.EndpointChannelMessageDelete,
+	)
+}
+
+func TestChannelChatUIComposerUnifiedToolbarButtons(t *testing.T) {
+	wb, sh, _ := newSeededWorkbench(t)
+	sh.Navigate(string(shell.RouteChannels))
+	tester := myui.NewTester(sh.View, 1440, 900)
+	tester.Frame()
+
+	if err := tester.Click("channel-composer-mention"); err != nil {
+		t.Fatalf("click channel-composer-mention: %v", err)
+	}
+	tester.Frame()
+	if !strings.Contains(wb.ChannelDraft.Get(), "@") {
+		t.Fatalf("expected @ inserted into composer draft, got %q", wb.ChannelDraft.Get())
+	}
+
+	wb.ChannelDraft.Set("help")
+	sh.Bump()
+	tester.Frame()
+	if err := tester.Click("channel-composer-command"); err != nil {
+		t.Fatalf("click channel-composer-command: %v", err)
+	}
+	tester.Frame()
+	if wb.ChannelDraft.Get() != "/help" {
+		t.Fatalf("expected /help after clicking command button, got %q", wb.ChannelDraft.Get())
+	}
+
+	if err := tester.Click("channel-composer-card"); err != nil {
+		t.Fatalf("click channel-composer-card: %v", err)
+	}
+	tester.Frame()
+	if getChannelExtra(wb).pendingNoteCardID == "" {
+		t.Fatalf("expected pendingNoteCardID set after clicking card picker button")
+	}
+}

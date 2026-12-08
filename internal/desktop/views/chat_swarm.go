@@ -708,6 +708,88 @@ func (st *projectsViewState) submitChatComposer(s *shell.Shell, repo *projectRep
 	st.sendSessionPromptRPC(s, repo, draft)
 }
 
+func (st *projectsViewState) selectChatAgent(s *shell.Shell, agentID, runtimeID string) {
+	st.mu.Lock()
+	st.ActiveAgentID = agentID
+	if runtimeID != "" {
+		st.ActiveRuntime = runtimeID
+	}
+	st.mu.Unlock()
+	st.bump(s)
+}
+
+func (st *projectsViewState) selectChatModelRPC(s *shell.Shell, sessionID, modelID string) {
+	st.mu.Lock()
+	st.ActiveModel = modelID
+	st.ModelMenuOpen = false
+	st.mu.Unlock()
+
+	if s != nil && s.Bridge != nil && sessionID != "" {
+		ctx, cancel := rpcTimeoutCtx()
+		defer cancel()
+		_, _ = s.Bridge.Call(ctx, protocol.EndpointSessionSetConfig.Op(), protocol.SessionSetConfigInput{
+			Id:    sessionID,
+			Model: new(modelID),
+		})
+	}
+	st.bump(s)
+}
+
+func (st *projectsViewState) selectChatEffortRPC(s *shell.Shell, sessionID, effort string) {
+	st.mu.Lock()
+	st.ActiveEffort = effort
+	st.ModelMenuOpen = false
+	st.mu.Unlock()
+
+	if s != nil && s.Bridge != nil && sessionID != "" {
+		ctx, cancel := rpcTimeoutCtx()
+		defer cancel()
+		_, _ = s.Bridge.Call(ctx, protocol.EndpointSessionSetConfig.Op(), protocol.SessionSetConfigInput{
+			Id:     sessionID,
+			Effort: new(effort),
+		})
+	}
+	st.bump(s)
+}
+
+func (st *projectsViewState) selectPermissionModeRPC(s *shell.Shell, sessionID string, mode protocol.SessionPermissionMode) {
+	st.mu.Lock()
+	st.ActivePermissionMode = mode
+	st.ModeMenuOpen = false
+	st.mu.Unlock()
+
+	if s != nil && s.Bridge != nil && sessionID != "" {
+		ctx, cancel := rpcTimeoutCtx()
+		defer cancel()
+		_, _ = s.Bridge.Call(ctx, protocol.EndpointSessionSetConfig.Op(), protocol.SessionSetConfigInput{
+			Id:             sessionID,
+			PermissionMode: new(mode),
+		})
+	}
+	st.bump(s)
+}
+
+func (st *projectsViewState) forwardAssistantMessageRPC(s *shell.Shell, text string) {
+	clean := strings.TrimSpace(text)
+	if clean == "" || s == nil || s.Bridge == nil {
+		return
+	}
+	ctx, cancel := rpcTimeoutCtx()
+	defer cancel()
+	_, err := s.Bridge.Call(ctx, protocol.EndpointChannelMessageSend.Op(), protocol.SayRequest{
+		Id:   "general",
+		Text: clean,
+	})
+	st.mu.Lock()
+	if err != nil {
+		st.SessionStatusNotice = err.Error()
+	} else {
+		st.SessionStatusNotice = s.L("已转发到 #general", "Forwarded to #general")
+	}
+	st.mu.Unlock()
+	st.bump(s)
+}
+
 func (st *projectsViewState) cycleChatModelRPC(s *shell.Shell, sessionID string) {
 	models := []string{"claude-sonnet-4-6", "claude-opus-4-6", "gpt-5.4", "gemini-3-pro"}
 	st.mu.Lock()

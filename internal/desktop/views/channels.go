@@ -54,6 +54,15 @@ type channelComposerExtra struct {
 	quickSwitchQuery  *myui.Signal[string]
 	pickedNames       []PickedChannelName
 	codeWrapMap       map[string]bool
+
+	// Floating hover toolbar, inline edit, quote-reply & composer focus state (MessageParts.tsx / Composer.tsx)
+	hoverRev        *myui.Signal[int]
+	hoveredMsgID    protocol.MessageId
+	editingMsgID    protocol.MessageId
+	quickReactMsgID protocol.MessageId
+	moreMenuMsgID   protocol.MessageId
+	replyingMsg     *protocol.ChatMessage
+	composerFocused bool
 }
 
 var (
@@ -80,6 +89,7 @@ func getChannelExtra(w *Workbench) *channelComposerExtra {
 			emojiSearchQuery: myui.NewSignal(""),
 			quickSwitchQuery: myui.NewSignal(""),
 			codeWrapMap:      make(map[string]bool),
+			hoverRev:         myui.NewSignal(0),
 		}
 		channelExtras[w] = ex
 	}
@@ -131,13 +141,19 @@ func (w *Workbench) SendChannelMessage(s *shell.Shell, channelID, body, noteCard
 	}
 	var attachIDs []string
 	var picked []PickedChannelName
+	var replyToNum *int64
 	channelExtraMu.Lock()
 	if ex, ok := channelExtras[w]; ok {
 		if ex.pendingAttachID != "" {
 			attachIDs = append(attachIDs, ex.pendingAttachID)
 		}
 		picked = append(picked, ex.pickedNames...)
+		if ex.replyingMsg != nil && ex.replyingMsg.Number > 0 {
+			num := ex.replyingMsg.Number
+			replyToNum = &num
+		}
 		ex.pickedNames = nil
+		ex.replyingMsg = nil
 		ex.pendingNoteCardID = ""
 		ex.pendingAttachment = ""
 		ex.pendingAttachID = ""
@@ -151,6 +167,7 @@ func (w *Workbench) SendChannelMessage(s *shell.Shell, channelID, body, noteCard
 			Id:      channelID,
 			Text:    wireText,
 			SendKey: &reqKey,
+			ReplyTo: replyToNum,
 		}
 		if len(attachIDs) > 0 {
 			req.Attachments = &attachIDs
@@ -903,7 +920,7 @@ func (w *Workbench) renderChannelListItem(
 		Style(
 			style.Direction(style.Horizontal),
 			style.Width(style.Percent(100)),
-			style.Padding(6, 8, 6, 6),
+			style.Padding(7, 8, 7, 6),
 			style.Gap(10),
 			style.Align(style.Center),
 			style.Radius(components.DefaultRadii.MD),
@@ -1209,7 +1226,7 @@ func (w *Workbench) renderChannelTimelinePane(
 					style.NoWrap(true),
 				)
 				if aboutLine != "" {
-					myui.Text(truncateDisplayCols(aboutLine, 64)).Style(
+					myui.Text(truncateDisplayCols(aboutLine, 84)).Style(
 						style.Grow(1),
 						style.MinWidth(0),
 						style.Font(components.DefaultTypography.Sans),
@@ -1271,7 +1288,6 @@ func (w *Workbench) renderChannelTimelinePane(
 					})
 				}
 
-				myui.Box().Style(style.Width(1), style.Height(16), style.Background(p.Line))
 				components.IconButton("record", s.L("语音播报", "Voice mode"), s.Voice.Snapshot().Active, p).OnClick(func() {
 					if s.Voice.Snapshot().Active {
 						s.Voice.StopCall()
@@ -1429,11 +1445,15 @@ func (w *Workbench) renderChannelTimelinePane(
 					myui.Box().Style(style.Grow(1), style.Width(style.Percent(100)), style.MinHeight(0)).Children(func() {
 						components.ScrollContainer(p, func() {
 							myui.Column().
-								Style(style.Width(style.Percent(100)), style.Align(style.Center), style.Padding(16, 16, 16, 16)).
+								Style(
+									style.Width(style.Percent(100)),
+									style.Align(style.Center),
+									style.Padding(36, 16, 20, 16),
+								).
 								Children(func() {
 									myui.Column().
 										Label("channel-messages").
-										Style(style.Width(style.Percent(100)), style.MaxWidth(768), style.Gap(16)).
+										Style(style.Width(style.Percent(100)), style.MaxWidth(768), style.Gap(20)).
 										Children(func() {
 											for _, msg := range chanMsgs {
 												w.renderChannelMessageRow(s, p, channelMsgView{
@@ -1488,7 +1508,7 @@ func (w *Workbench) renderChannelTimelinePane(
 						})
 					})
 
-					// Bottom Composer Area matching Composer.tsx (max-w-3xl, rounded-lg border-line bg-page, no resting shadow)
+					// Bottom Composer Area matching Composer.tsx (max-w-3xl, 2-row unified rounded-xl card on bg-page)
 					myui.Column().
 						Label("channel-composer").
 						Style(
@@ -1505,172 +1525,257 @@ func (w *Workbench) renderChannelTimelinePane(
 							if ss := s.Bridge.Sessions(); ss != nil {
 								RenderChannelPresenceStrip(p, ss.Sessions)
 							}
-							myui.Column().Style(
-								style.Width(style.Percent(100)),
-								style.MaxWidth(768),
-								style.Radius(components.DefaultRadii.LG),
-								style.Background(p.Page),
-								style.BorderWidth(1),
-								style.BorderColor(p.Line),
-								style.Overflow(style.Clip),
-							).Children(func() {
-								// Flush soft-rose readiness strip when no chat model API key is configured.
-								if !hasConfiguredProvider && activeCh != nil && activeCh.Orchestrator != nil && *activeCh.Orchestrator != "" {
-									myui.Row().Style(
-										style.Width(style.Percent(100)),
-										style.Padding(4, 4, 4, 12),
-										style.Gap(8),
-										style.Align(style.Center),
-										style.Justify(style.SpaceBetween),
-										style.Background(p.BadSoft),
-										style.BorderWidth(0, 0, 1, 0),
-										style.BorderColor(p.Line),
-									).Children(func() {
-										myui.Row().Style(style.Grow(1), style.MinWidth(0), style.Gap(6), style.Align(style.Center)).Children(func() {
-											components.Icon("warn", 13, p.Berry)
-											myui.Text(s.L("回不了话：还没填对话模型的 API 密钥", "Can't reply yet: configure a chat model API key")).Style(
-												style.Font(components.DefaultTypography.Sans),
-												style.FontSize(12),
-												style.FontWeight(400),
-												style.TextColor(p.Berry),
-												style.NoWrap(true),
-											)
-										})
-										myui.ButtonBase().Label(s.L("去设置", "Settings")).Style(
-											style.Height(24),
-											style.PaddingX(8),
-											style.NoShrink(true),
-											style.Align(style.Center),
-											style.Justify(style.Center),
-											style.Radius(components.DefaultRadii.MD),
-											style.Background(p.Page),
-											style.BorderWidth(1),
-											style.BorderColor(p.Line),
-											style.Cursor(style.CursorPointer),
-										).OnClick(func() {
-											s.Navigate("/settings/providers")
-										}).Children(func() {
-											myui.Text(s.L("去设置", "Settings")).Style(
-												style.Font(components.DefaultTypography.Sans),
-												style.FontSize(12),
-												style.FontWeight(400),
-												style.TextColor(p.Berry),
-												style.NoWrap(true),
-											)
-										})
-									})
-								}
+							w.RenderChannelReplyingBanner(s, p)
 
-								// Pending NoteCard / Attachment strip
-								if pendingNote != "" || pendingAttach != "" {
-									myui.Row().Style(style.Padding(8, 12, 0, 12), style.Gap(6), style.Align(style.Center)).Children(func() {
-										if pendingNote != "" {
-											softChip("NoteCard: "+pendingNote, p.InfoSoft, p.Water.Alpha(0.25), p.InfoInk, "notes", p.InfoInk)
-											components.IconButton("close", s.L("移除笔记卡片", "Remove NoteCard"), false, p).OnClick(func() {
-												w.SetPendingChannelNoteCard(s, "")
-											})
-										}
-										if pendingAttach != "" {
-											softChip(pendingAttach, p.Side, p.Line, p.Muted, "attach", p.Muted)
-										}
-									})
-								}
+							channelExtraMu.Lock()
+							focused := ex.composerFocused
+							channelExtraMu.Unlock()
+							cardBorder := p.Line
+							if focused {
+								cardBorder = p.Focus
+							}
+							unavailable := !hasConfiguredProvider && activeCh != nil && activeCh.Orchestrator != nil && *activeCh.Orchestrator != ""
 
-								// Borderless input line (Composer.tsx:580: min-h-12 px-3 pt-2.5 pb-1.5 text-sm)
-								myui.Box().Style(style.Width(style.Percent(100)), style.Padding(10, 12, 6, 12)).Children(func() {
-									inp := myui.TextInputBase(w.ChannelDraft)
-									inp.Style(
-										style.Width(style.Percent(100)),
-										style.Height(30),
-										style.Padding(0),
-										style.Background(style.Transparent),
-										style.BorderWidth(0),
-										style.TextColor(p.Ink),
-										style.Font(components.DefaultTypography.Sans),
-										style.FontSize(13),
-									)
-									inp.Placeholder(fmt.Sprintf("%s #%s", s.L("发送消息至", "Message"), displayName))
-								})
-
-								// Bottom composer icon bar (Composer.tsx:645: h-9 px-2 pb-1.5 gap-1)
-								myui.Row().Style(style.Height(36), style.Width(style.Percent(100)), style.Padding(0, 8, 6, 8), style.Align(style.Center), style.Justify(style.SpaceBetween)).Children(func() {
-									myui.Row().Style(style.Gap(4), style.Align(style.Center)).Children(func() {
-										components.IconButton("mention", s.L("提及队友 (@)", "Mention (@)"), false, p).OnClick(func() {
-											if w.ChannelDraft != nil {
-												w.ChannelDraft.Set(w.ChannelDraft.Get() + "@")
-											}
-											s.Bump()
-										})
-										components.IconButton("command", s.L("快捷指令 (/)", "Slash command (/)"), false, p).OnClick(func() {
-											if w.ChannelDraft != nil {
-												w.ChannelDraft.Set("/")
-											}
-											s.Bump()
-										})
-									})
-
-									myui.Row().Style(style.Gap(4), style.Align(style.Center)).Children(func() {
-										components.IconButton("record", s.L("语音输入", "Voice dictation"), false, p).OnClick(func() {
-											s.Bump()
-										})
-										components.IconButton("attach", s.L("添加附件", "Attach File"), pendingAttach != "", p).Label("channel-attach-upload").OnClick(func() {
-											if pendingAttach == "" {
-												_ = w.UploadChannelAttachment(s, "channel-note.md", "text/markdown", []byte("# Channel Attachment\n"))
-											} else {
-												channelExtraMu.Lock()
-												ex.pendingAttachment = ""
-												ex.pendingAttachID = ""
-												channelExtraMu.Unlock()
-												s.Bump()
-											}
-										})
-										components.IconButton("notes", s.L("挂载笔记卡片", "Attach Note"), pendingNote != "", p).OnClick(func() {
-											if pendingNote == "" {
-												w.SetPendingChannelNoteCard(s, "note-spec-1")
-											} else {
-												w.SetPendingChannelNoteCard(s, "")
-											}
-										})
-										components.IconButton("react", s.L("表情", "Emoji"), false, p).Label("channel-composer-emoji").OnClick(func() {
-											w.OpenEmojiPicker(s, "")
-										})
-
-										targetChannel := activeID
-										if targetChannel == "" {
-											targetChannel = "general"
-										}
-										canSend := (w.ChannelDraft != nil && strings.TrimSpace(w.ChannelDraft.Get()) != "") || pendingNote != ""
-										sendBg := p.Side
-										sendFg := p.Faint
-										if canSend {
-											sendBg = p.Accent
-											sendFg = p.OnAccent
-										}
-										myui.ButtonBase().
-											Label("Send").
-											Tooltip(s.L("发送消息", "Send")).
+							myui.Column().
+								Label("channel-composer-card").
+								Style(
+									style.Width(style.Percent(100)),
+									style.MaxWidth(768),
+									style.Radius(components.DefaultRadii.LG),
+									style.Background(p.Page),
+									style.BorderWidth(1),
+									style.BorderColor(cardBorder),
+									style.Overflow(style.Clip),
+								).
+								Children(func() {
+									// Flush soft-rose readiness strip when no chat model API key is configured (Composer.tsx:535).
+									if unavailable {
+										myui.Row().
+											Label("channel-readiness-alert").
 											Style(
-												style.Width(28),
-												style.Height(28),
-												style.NoShrink(true),
+												style.Width(style.Percent(100)),
+												style.Padding(4, 4, 4, 12),
+												style.Gap(8),
 												style.Align(style.Center),
-												style.Justify(style.Center),
-												style.Radius(components.DefaultRadii.MD),
-												style.Background(sendBg),
-												style.Cursor(style.CursorPointer),
+												style.Justify(style.SpaceBetween),
+												style.Background(p.BadSoft),
 											).
-											OnClick(func() {
-												channelExtraMu.Lock()
-												noteCard := ex.pendingNoteCardID
-												channelExtraMu.Unlock()
-												w.SendChannelMessage(s, targetChannel, w.ChannelDraft.Get(), noteCard)
-											}).
 											Children(func() {
-												components.Icon("send", 13.5, sendFg)
+												myui.Row().Style(style.Grow(1), style.MinWidth(0), style.Gap(6), style.Align(style.Center)).Children(func() {
+													components.Icon("warn", 14, p.Berry)
+													myui.Text(s.L("回不了话：还没填对话模型的 API 密钥", "Can't reply yet: configure a chat model API key")).Style(
+														style.Font(components.DefaultTypography.Sans),
+														style.FontSize(12),
+														style.FontWeight(500),
+														style.TextColor(p.Berry),
+														style.NoWrap(true),
+													)
+												})
+												myui.ButtonBase().Label(s.L("去设置", "Settings")).Style(
+													style.Height(24),
+													style.PaddingX(8),
+													style.NoShrink(true),
+													style.Align(style.Center),
+													style.Justify(style.Center),
+													style.Radius(components.DefaultRadii.MD),
+													style.Background(p.Page),
+													style.BorderWidth(1),
+													style.BorderColor(p.Line),
+													style.Cursor(style.CursorPointer),
+												).OnClick(func() {
+													s.Navigate("/settings/providers")
+												}).Children(func() {
+													myui.Text(s.L("去设置", "Settings")).Style(
+														style.Font(components.DefaultTypography.Sans),
+														style.FontSize(12),
+														style.FontWeight(500),
+														style.TextColor(p.Berry),
+														style.NoWrap(true),
+													)
+												})
 											})
+									}
+
+									// Pending NoteCard / Attachment strip
+									if pendingNote != "" || pendingAttach != "" {
+										myui.Row().Style(style.Padding(8, 12, 0, 12), style.Gap(6), style.Align(style.Center)).Children(func() {
+											if pendingNote != "" {
+												softChip("NoteCard: "+pendingNote, p.InfoSoft, p.Water.Alpha(0.25), p.InfoInk, "notes", p.InfoInk)
+												components.IconButton("close", s.L("移除笔记卡片", "Remove NoteCard"), false, p).OnClick(func() {
+													w.SetPendingChannelNoteCard(s, "")
+												})
+											}
+											if pendingAttach != "" {
+												softChip(pendingAttach, p.Side, p.Line, p.Muted, "attach", p.Muted)
+											}
+										})
+									}
+
+									// Row 1: Borderless multi-line input directly on bg-page (Composer.tsx:580: min-h-12 px-3 pt-2.5 pb-1.5 text-sm)
+									placeholder := fmt.Sprintf("%s #%s", s.L("发送消息至", "Message"), displayName)
+									if unavailable {
+										placeholder = fmt.Sprintf(
+											"%s #%s: %s",
+											s.L("发送消息至", "Message"),
+											displayName,
+											s.L("主助手暂时回不了话，只有人能看到", "orchestrator unavailable, humans only"),
+										)
+									}
+									myui.Box().Style(style.Width(style.Percent(100)), style.Padding(10, 12, 6, 12)).Children(func() {
+										inp := myui.TextInputBase(w.ChannelDraft)
+										inp.Style(
+											style.Width(style.Percent(100)),
+											style.Height(34),
+											style.Padding(0),
+											style.Background(style.Transparent),
+											style.BorderWidth(0),
+											style.TextColor(p.Ink),
+											style.Font(components.DefaultTypography.Sans),
+											style.FontSize(13),
+										)
+										inp.Placeholder(placeholder)
+									})
+
+									// Row 2: Bottom 36px toolbar INSIDE the unified card (Composer.tsx:645-754)
+									myui.Row().Style(style.Height(36), style.Width(style.Percent(100)), style.Padding(0, 8, 6, 8), style.Align(style.Center), style.Justify(style.SpaceBetween)).Children(func() {
+										// Left: @ mention + / command
+										myui.Row().Style(style.Gap(4), style.Align(style.Center)).Children(func() {
+											if activeCh == nil || activeCh.Type != protocol.ChannelTypeDirect {
+												components.IconButton("mention", s.L("提及队友 (@)", "Mention (@)"), false, p).Label("channel-composer-mention").OnClick(func() {
+													if w.ChannelDraft != nil {
+														cur := w.ChannelDraft.Get()
+														if cur == "" || strings.HasSuffix(cur, " ") || strings.HasSuffix(cur, "\n") {
+															w.ChannelDraft.Set(cur + "@")
+														} else {
+															w.ChannelDraft.Set(cur + " @")
+														}
+													}
+													s.Bump()
+												})
+											}
+											components.IconButton("command", s.L("快捷指令 (/)", "Slash command (/)"), false, p).Label("channel-composer-command").OnClick(func() {
+												if w.ChannelDraft != nil {
+													cur := w.ChannelDraft.Get()
+													if !strings.HasPrefix(cur, "/") {
+														w.ChannelDraft.Set("/" + cur)
+													}
+												}
+												s.Bump()
+											})
+										})
+
+										// Right: Mic (record) + Paperclip (attach) + Compare/NoteCard (diff ±) + Smiley (react) + 28x28 Send/Stop
+										myui.Row().Style(style.Gap(4), style.Align(style.Center)).Children(func() {
+											voiceActive := s.Voice.Snapshot().Active
+											components.IconButton("record", s.L("语音输入", "Voice dictation"), voiceActive, p).Label("channel-composer-dictate").OnClick(func() {
+												if voiceActive {
+													s.Voice.StopCall()
+												} else {
+													s.Voice.StartCall("dictate-" + activeID)
+												}
+												s.Bump()
+											})
+											components.IconButton("attach", s.L("添加附件", "Attach File"), pendingAttach != "", p).Label("channel-attach-upload").OnClick(func() {
+												if pendingAttach == "" {
+													_ = w.UploadChannelAttachment(s, "channel-note.md", "text/markdown", []byte("# Channel Attachment\n"))
+												} else {
+													channelExtraMu.Lock()
+													ex.pendingAttachment = ""
+													ex.pendingAttachID = ""
+													channelExtraMu.Unlock()
+													s.Bump()
+												}
+											})
+											components.IconButton("diff", s.L("插入对比或笔记卡片", "Attach compare / note card"), pendingNote != "", p).Label("channel-composer-card").OnClick(func() {
+												if pendingNote == "" {
+													w.SetPendingChannelNoteCard(s, "note-spec-1")
+												} else {
+													w.SetPendingChannelNoteCard(s, "")
+												}
+											})
+											components.IconButton("react", s.L("表情", "Emoji"), false, p).Label("channel-composer-emoji").OnClick(func() {
+												w.OpenEmojiPicker(s, "")
+											})
+
+											targetChannel := activeID
+											if targetChannel == "" {
+												targetChannel = "general"
+											}
+											canSend := (w.ChannelDraft != nil && strings.TrimSpace(w.ChannelDraft.Get()) != "") || pendingNote != "" || pendingAttach != ""
+											workingSessID := ""
+											if !unavailable && !canSend {
+												if ss := s.Bridge.Sessions(); ss != nil {
+													for _, sess := range ss.Sessions {
+														if sess.Phase.Tag == protocol.PhaseKindWorking {
+															workingSessID = string(sess.Id)
+															break
+														}
+													}
+												}
+											}
+											if workingSessID != "" {
+												stopID := workingSessID
+												myui.ButtonBase().
+													Label("channel-composer-stop").
+													Tooltip(s.L("停止回复", "Stop reply")).
+													Style(
+														style.Width(28),
+														style.Height(28),
+														style.NoShrink(true),
+														style.Align(style.Center),
+														style.Justify(style.Center),
+														style.Radius(components.DefaultRadii.MD),
+														style.Background(p.Berry),
+														style.BorderWidth(1),
+														style.BorderColor(p.Berry),
+														style.Cursor(style.CursorPointer),
+													).
+													OnClick(func() {
+														_ = w.StopChannelSession(s, stopID)
+													}).
+													Children(func() {
+														components.Icon("stop", 12, p.OnAccent)
+													})
+											} else {
+												sendBg := p.Hover
+												sendFg := p.Muted
+												sendBorder := style.Transparent
+												sendOpacity := float32(0.5)
+												if canSend {
+													sendBg = p.Accent
+													sendFg = p.OnAccent
+													sendBorder = p.Accent
+													sendOpacity = 1.0
+												}
+												myui.ButtonBase().
+													Label("Send").
+													Tooltip(s.L("发送消息", "Send")).
+													Style(
+														style.Width(28),
+														style.Height(28),
+														style.NoShrink(true),
+														style.Align(style.Center),
+														style.Justify(style.Center),
+														style.Radius(components.DefaultRadii.MD),
+														style.Background(sendBg),
+														style.BorderWidth(1),
+														style.BorderColor(sendBorder),
+														style.Opacity(sendOpacity),
+														style.Cursor(style.CursorPointer),
+													).
+													OnClick(func() {
+														channelExtraMu.Lock()
+														noteCard := ex.pendingNoteCardID
+														channelExtraMu.Unlock()
+														w.SendChannelMessage(s, targetChannel, w.ChannelDraft.Get(), noteCard)
+													}).
+													Children(func() {
+														components.Icon("send", 14, sendFg)
+													})
+											}
+										})
 									})
 								})
-							})
 						})
 				})
 				w.RenderChannelPanels(s, p, activeCh, activeID, chanMsgs)
@@ -1703,152 +1808,191 @@ func (w *Workbench) renderChannelMessageRow(s *shell.Shell, p components.Palette
 	}
 	ex := getChannelExtra(w)
 	channelExtraMu.Lock()
-	actionsOpen := msg.ID != "" && ex.activeMsgID == msg.ID
+	selected := msg.ID != "" && ex.activeMsgID == msg.ID
+	editing := msg.ID != "" && ex.editingMsgID == msg.ID
+	menuOpen := msg.ID != "" && (ex.quickReactMsgID == msg.ID || ex.moreMenuMsgID == msg.ID)
 	channelExtraMu.Unlock()
 
-	myui.Row().
-		Style(style.Width(style.Percent(100)), style.Gap(12), style.Align(style.Start)).
+	rowBg := style.Transparent
+	if selected {
+		rowBg = p.Hover
+	}
+
+	myui.Box().
+		Label("channel-msg-row-"+string(msg.ID)).
+		Style(
+			style.Position(style.Relative),
+			style.Width(style.Percent(100)),
+			style.Radius(components.DefaultRadii.MD),
+			style.Background(rowBg),
+			style.Hover(style.Background(p.Hover)),
+		).
+		OnHover(func(in bool) {
+			if msg.ID == "" {
+				return
+			}
+			channelExtraMu.Lock()
+			pinnedOpen := ex.activeMsgID == msg.ID || ex.quickReactMsgID == msg.ID || ex.moreMenuMsgID == msg.ID
+			wasHovered := ex.hoveredMsgID == msg.ID
+			if in {
+				ex.hoveredMsgID = msg.ID
+			} else if wasHovered {
+				ex.hoveredMsgID = ""
+			}
+			nowHovered := ex.hoveredMsgID == msg.ID
+			channelExtraMu.Unlock()
+			if !pinnedOpen && wasHovered != nowHovered && ex.hoverRev != nil {
+				ex.hoverRev.Set(ex.hoverRev.Get() + 1)
+			}
+		}).
 		Children(func() {
-			components.AgentAvatar(author, msg.Role, 36, p)
+			myui.Row().
+				Style(style.Width(style.Percent(100)), style.Gap(12), style.Align(style.Start)).
+				Children(func() {
+					components.AgentAvatar(author, msg.Role, 36, p)
 
-			myui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(4)).Children(func() {
-				// Header row: Author (13px 600) + Time (12px 400 muted) + Pinned + Optimistic (click header to toggle message actions)
-				myui.ButtonBase().
-					Label("channel-msg-header-"+string(msg.ID)).
-					Style(style.Direction(style.Horizontal), style.Gap(8), style.Align(style.Center), style.Justify(style.Start), style.Cursor(style.CursorPointer)).
-					OnClick(func() {
-						if msg.ID == "" {
-							return
-						}
-						channelExtraMu.Lock()
-						if ex.activeMsgID == msg.ID {
-							ex.activeMsgID = ""
-						} else {
-							ex.activeMsgID = msg.ID
-							ex.editMsgDraft.Set(msg.Text)
-						}
-						channelExtraMu.Unlock()
-						s.Bump()
-					}).
-					Children(func() {
-						myui.Text(author).Style(
-							style.Font(components.DefaultTypography.Sans),
-							style.FontSize(13),
-							style.FontWeight(600),
-							style.TextColor(p.Ink),
-							style.NoWrap(true),
-						)
-						if timeText != "" {
-							myui.Text(timeText).Style(
-								style.Font(components.DefaultTypography.Sans),
-								style.FontSize(12),
-								style.FontWeight(400),
-								style.TextColor(p.Muted),
-								style.NoWrap(true),
-							)
-						}
-						if msg.Pinned {
-							myui.Text(s.L("已置顶", "Pinned")).Style(
-								style.Font(components.DefaultTypography.Sans),
-								style.FontSize(11),
-								style.FontWeight(400),
-								style.TextColor(p.Faint),
-								style.NoWrap(true),
-							)
-						}
-						if msg.Optimistic {
-							components.Tag(s.L("发送中", "Sending"), components.TagToneWait, p)
-						}
-					})
-
-				// Rich message body (paragraphs, bullet lists with inline code pills, warm Shiki code blocks)
-				if strings.TrimSpace(msg.Text) != "" {
-					renderChannelRichBody(s, p, msg.Text)
-				}
-
-				// Crisp Papertrails NoteCard embed matching chat-channel-light.png
-				if msg.Note != nil && msg.Note.ID != "" {
-					w.renderChannelNoteCard(s, p, msg.Note)
-				}
-
-				// Emoji reaction pills (click toggles reaction via channel.reaction.set)
-				if len(msg.Reactions) > 0 {
-					myui.Row().Style(style.Gap(6), style.Align(style.Center), style.PaddingTop(2)).Children(func() {
-						for _, rx := range msg.Reactions {
-							curRx := rx
-							count := len(curRx.By)
-							if count == 0 {
-								count = 1
-							}
-							myui.ButtonBase().
-								Label("channel-reaction-"+string(msg.ID)+"-"+curRx.Emoji).
-								Style(
-									style.Direction(style.Horizontal),
-									style.NoShrink(true),
-									style.PaddingX(8),
-									style.PaddingY(2),
-									style.Gap(4),
-									style.Align(style.Center),
-									style.Radius(999),
-									style.Background(p.Page),
-									style.BorderWidth(1),
-									style.BorderColor(p.Line),
-									style.Cursor(style.CursorPointer),
-								).
-								OnClick(func() {
-									_ = w.ToggleMessageReaction(s, msg.ID, curRx.Emoji, true)
-								}).
-								Children(func() {
-									myui.Text(fmt.Sprintf("%s %d", curRx.Emoji, count)).Style(
+					myui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(4)).Children(func() {
+						// Header row: Author (13px 600) + Time (12px 400 muted) + Pinned + Optimistic (click header to toggle floating message toolbar)
+						myui.ButtonBase().
+							Label("channel-msg-header-"+string(msg.ID)).
+							Style(style.Direction(style.Horizontal), style.Gap(8), style.Align(style.Center), style.Justify(style.Start), style.Cursor(style.CursorPointer)).
+							OnClick(func() {
+								if msg.ID == "" {
+									return
+								}
+								channelExtraMu.Lock()
+								if ex.activeMsgID == msg.ID {
+									ex.activeMsgID = ""
+									ex.quickReactMsgID = ""
+									ex.moreMenuMsgID = ""
+								} else {
+									ex.activeMsgID = msg.ID
+									ex.editMsgDraft.Set(msg.Text)
+								}
+								channelExtraMu.Unlock()
+								s.Bump()
+							}).
+							Children(func() {
+								myui.Text(author).Style(
+									style.Font(components.DefaultTypography.Sans),
+									style.FontSize(13),
+									style.FontWeight(600),
+									style.TextColor(p.Ink),
+									style.NoWrap(true),
+								)
+								if timeText != "" {
+									myui.Text(timeText).Style(
 										style.Font(components.DefaultTypography.Sans),
 										style.FontSize(12),
 										style.FontWeight(400),
-										style.TextColor(p.Ink),
+										style.TextColor(p.Muted),
+										style.NoWrap(true),
+									)
+								}
+								if msg.Pinned {
+									myui.Text(s.L("已置顶", "Pinned")).Style(
+										style.Font(components.DefaultTypography.Sans),
+										style.FontSize(11),
+										style.FontWeight(400),
+										style.TextColor(p.Faint),
+										style.NoWrap(true),
+									)
+								}
+								if msg.Optimistic {
+									components.Tag(s.L("发送中", "Sending"), components.TagToneWait, p)
+								}
+							})
+
+						// Inline EditBox when editing, else rich message body
+						if editing {
+							w.RenderChannelEditBox(s, p, msg)
+						} else if strings.TrimSpace(msg.Text) != "" {
+							renderChannelRichBody(s, p, msg.Text)
+						}
+
+						// Crisp Papertrails NoteCard embed matching chat-channel-light.png
+						if msg.Note != nil && msg.Note.ID != "" {
+							w.renderChannelNoteCard(s, p, msg.Note)
+						}
+
+						// Reactions & automated 👀 handed receipts matching MessageParts.tsx:363-435
+						if len(msg.Reactions) > 0 {
+							part := PartitionChannelReactions(msg.Reactions)
+							if len(part.HandedBy) > 0 {
+								myui.Row().Label("message-handed-status").Style(style.Gap(4), style.Align(style.Center), style.PaddingTop(2)).Children(func() {
+									components.Icon("check", 11, p.Faint)
+									myui.Text(fmt.Sprintf("%s %s", strings.Join(part.HandedBy, "、"), s.L("已收到", "received"))).Style(
+										style.Font(components.DefaultTypography.Sans),
+										style.FontSize(11),
+										style.TextColor(p.Faint),
 										style.NoWrap(true),
 									)
 								})
+							}
+							if len(part.Emojis) > 0 {
+								myui.Row().Style(style.Gap(6), style.Align(style.Center), style.PaddingTop(2)).Children(func() {
+									for _, rx := range part.Emojis {
+										curRx := rx
+										count := len(curRx.By)
+										if count == 0 {
+											count = 1
+										}
+										mine := slices.Contains(curRx.By, "user")
+										pillBg := p.Page
+										pillBorder := p.Line
+										if mine {
+											pillBg = p.Selected
+											pillBorder = p.Accent
+										}
+										myui.ButtonBase().
+											Label("channel-reaction-"+string(msg.ID)+"-"+curRx.Emoji).
+											Style(
+												style.Direction(style.Horizontal),
+												style.NoShrink(true),
+												style.PaddingX(8),
+												style.PaddingY(2),
+												style.Gap(4),
+												style.Align(style.Center),
+												style.Radius(999),
+												style.Background(pillBg),
+												style.BorderWidth(1),
+												style.BorderColor(pillBorder),
+												style.Cursor(style.CursorPointer),
+											).
+											OnClick(func() {
+												nextOn := ChannelReactionNextOn(msg.Reactions, curRx.Emoji, "user")
+												_ = w.ToggleMessageReaction(s, msg.ID, curRx.Emoji, nextOn)
+											}).
+											Children(func() {
+												myui.Text(fmt.Sprintf("%s %d", curRx.Emoji, count)).Style(
+													style.Font(components.DefaultTypography.Sans),
+													style.FontSize(12),
+													style.FontWeight(400),
+													style.TextColor(p.Ink),
+													style.NoWrap(true),
+												)
+											})
+									}
+								})
+							}
 						}
 					})
-				}
+				})
 
-				// Expandable message action strip (hidden at rest so resting channels.png stays pixel-clean)
-				if actionsOpen {
-					myui.Column().Label("channel-msg-actions-"+string(msg.ID)).Style(style.Gap(6), style.PaddingTop(4)).Children(func() {
-						myui.Row().Style(style.Gap(6), style.Align(style.Center)).Children(func() {
-							eIn := myui.TextInput(ex.editMsgDraft)
-							eIn.Style(style.Grow(1), style.Height(26), style.FontSize(12))
-							components.ActionButton(s.L("保存编辑", "Save Edit"), components.ButtonSecondary, p).Label("msg-edit-save-" + string(msg.ID)).OnClick(func() {
-								_ = w.UpdateChannelMessage(s, msg.ID, ex.editMsgDraft.Get())
-							})
-						})
-						myui.Row().Style(style.Gap(6), style.Wrap(true), style.Align(style.Center)).Children(func() {
-							components.ActionButton(s.L("表情", "React"), components.ButtonGhost, p).Label("msg-react-" + string(msg.ID)).OnClick(func() {
-								w.OpenEmojiPicker(s, msg.ID)
-							})
-							components.ActionButton(s.L("置顶", "Pin"), components.ButtonGhost, p).Label("msg-pin-" + string(msg.ID)).OnClick(func() {
-								_ = w.SetMessagePinned(s, msg.ID, !msg.Pinned)
-							})
-							components.ActionButton(s.L("话题", "Thread"), components.ButtonGhost, p).Label("msg-thread-" + string(msg.ID)).OnClick(func() {
-								_ = w.CreateMessageThread(s, msg.ID)
-								root := protocol.ChatMessage{Id: msg.ID, Name: msg.Author, Text: msg.Text, At: msg.At}
-								w.OpenChannelPanel(s, ChannelPanelThread, &root)
-							})
-							components.ActionButton(s.L("转为工单", "To Issue"), components.ButtonGhost, p).Label("msg-to-issue-" + string(msg.ID)).OnClick(func() {
-								_ = w.CreateChannelIssue(s, truncateDisplayCols(msg.Text, 64), msg.Repo)
-							})
-							components.ActionButton(s.L("朗读", "Speak"), components.ButtonGhost, p).Label("msg-speak-" + string(msg.ID)).OnClick(func() {
-								_ = w.SpeakChannelMessage(s, string(msg.ID), msg.Text)
-							})
-							components.ActionButton(s.L("记入记忆", "Remember"), components.ButtonGhost, p).Label("msg-memory-" + string(msg.ID)).OnClick(func() {
-								_ = w.SaveMessageMemory(s, msg.Author, msg.Text, msg.Repo)
-							})
-							components.ActionButton(s.L("删除", "Delete"), components.ButtonGhost, p).Label("msg-delete-" + string(msg.ID)).OnClick(func() {
-								_ = w.DeleteChannelMessage(s, msg.ID)
-							})
-						})
-					})
-				}
-			})
+			// Floating Hover Message Action Pill anchored top-right (scoped Dynamic on hoverRev so hovering never rebuilds composer/sidebar)
+			if msg.ID != "" {
+				myui.Dynamic(func() {
+					if ex.hoverRev != nil {
+						_ = ex.hoverRev.Get()
+					}
+					channelExtraMu.Lock()
+					hovered := ex.hoveredMsgID == msg.ID
+					channelExtraMu.Unlock()
+					if hovered || selected || menuOpen {
+						w.RenderFloatingMessageToolbar(s, p, msg)
+					}
+				})
+			}
 		})
 }
 

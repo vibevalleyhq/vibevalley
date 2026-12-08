@@ -183,7 +183,7 @@ func SkillIconFor(rawName string) string {
 	case strings.Contains(name, "image") || strings.Contains(name, "media") || strings.Contains(name, "design") || strings.Contains(name, "ui"):
 		return "media"
 	case strings.Contains(name, "voice") || strings.Contains(name, "audio"):
-		return "audio"
+		return "record"
 	case strings.Contains(name, "swarm") || strings.Contains(name, "team"):
 		return "agents"
 	case strings.Contains(name, "term") || strings.Contains(name, "shell"):
@@ -1282,4 +1282,160 @@ func countNonEmptyLines(s string) int {
 		return 0
 	}
 	return strings.Count(s, "\n") + 1
+}
+
+// ChatActivityGroup folds consecutive thinking + tool/call steps into a collapsible ActivityGroup
+// matching apps/mac/ui/workspace/chat/ActivityWidgets.tsx.
+type ChatActivityGroup struct {
+	Key           string
+	Steps         []protocol.SessionEvent
+	ThinkingCount int
+	ReadCount     int
+	SearchCount   int
+	EditCount     int
+	CommandCount  int
+	OtherCount    int
+	DurationMs    int64
+}
+
+// SummaryLabel returns the concise Chinese/English folded header like `思考 1 · 读 2 · 改 1 · 命令 1`.
+func (g ChatActivityGroup) SummaryLabel(zh bool) string {
+	var parts []string
+	add := func(n int, zhLabel, enLabel string) {
+		if n > 0 {
+			if zh {
+				parts = append(parts, fmt.Sprintf("%s %d", zhLabel, n))
+			} else {
+				parts = append(parts, fmt.Sprintf("%d %s", n, enLabel))
+			}
+		}
+	}
+	add(g.ThinkingCount, "思考", "thought")
+	add(g.ReadCount, "读", "read")
+	add(g.SearchCount, "搜", "search")
+	add(g.EditCount, "改", "edit")
+	add(g.CommandCount, "命令", "cmd")
+	add(g.OtherCount, "步骤", "step")
+	if len(parts) == 0 {
+		if zh {
+			return fmt.Sprintf("%d 步活动", len(g.Steps))
+		}
+		return fmt.Sprintf("%d steps", len(g.Steps))
+	}
+	return strings.Join(parts, " · ")
+}
+
+// ToolOperationVerb returns the short Chinese/English verb for ToolCallCard (`读`/`改`/`写`/`搜`/`网`),
+// matching ActivityWidgets.tsx toolOperationVerb (empty for bash commands which show `$ cmd`).
+func ToolOperationVerb(ev protocol.SessionEvent, pv ToolPreviewData, zh bool) string {
+	switch pv.Kind {
+	case ToolPreviewBash:
+		return ""
+	case ToolPreviewRead:
+		if zh {
+			return "读"
+		}
+		return "Read"
+	case ToolPreviewEdit:
+		if pv.OldText == "" && pv.NewText != "" {
+			if zh {
+				return "写"
+			}
+			return "Write"
+		}
+		if zh {
+			return "改"
+		}
+		return "Edit"
+	case ToolPreviewSearch:
+		if zh {
+			return "搜"
+		}
+		return "Search"
+	case ToolPreviewWeb:
+		if zh {
+			return "网"
+		}
+		return "Web"
+	case ToolPreviewMCP:
+		if pv.Subtitle != "" {
+			return pv.Subtitle + " · " + pv.ToolName
+		}
+		return pv.ToolName
+	case ToolPreviewSubagent:
+		if zh {
+			return "子代理"
+		}
+		return "Subagent"
+	default:
+		if ev.ActionText != nil && *ev.ActionText != "" {
+			return *ev.ActionText
+		}
+		return pv.ToolName
+	}
+}
+
+// GroupChatFeedEntries folds consecutive assistant/thinking + tool/call runs (>=2 steps)
+// into ActivityGroup entries while keeping single steps standalone, matching ChatFeed.tsx.
+type ChatFeedEntry struct {
+	Group *ChatActivityGroup
+	Step  *protocol.SessionEvent
+}
+
+// BuildChatFeedEntries projects raw SessionEvents into grouped ChatFeedEntries.
+func BuildChatFeedEntries(events []protocol.SessionEvent) []ChatFeedEntry {
+	var out []ChatFeedEntry
+	var run []protocol.SessionEvent
+
+	flush := func() {
+		if len(run) == 0 {
+			return
+		}
+		if len(run) == 1 {
+			cp := run[0]
+			out = append(out, ChatFeedEntry{Step: &cp})
+			run = nil
+			return
+		}
+		g := &ChatActivityGroup{
+			Key:   fmt.Sprintf("act:%d", run[0].Seq),
+			Steps: append([]protocol.SessionEvent(nil), run...),
+		}
+		for _, ev := range run {
+			if ev.Type == protocol.SessionEventTypeAssistantThinking {
+				g.ThinkingCount++
+				continue
+			}
+			pv := BuildToolPreview(ev)
+			switch pv.Kind {
+			case ToolPreviewRead:
+				g.ReadCount++
+			case ToolPreviewSearch:
+				g.SearchCount++
+			case ToolPreviewEdit:
+				g.EditCount++
+			case ToolPreviewBash:
+				g.CommandCount++
+			default:
+				g.OtherCount++
+			}
+		}
+		if len(run) >= 2 && run[len(run)-1].Time >= run[0].Time {
+			g.DurationMs = run[len(run)-1].Time - run[0].Time
+		}
+		out = append(out, ChatFeedEntry{Group: g})
+		run = nil
+	}
+
+	for _, ev := range events {
+		if ev.Type == protocol.SessionEventTypeAssistantThinking || ev.Type == protocol.SessionEventTypeToolCall {
+			run = append(run, ev)
+			continue
+		}
+		flush()
+		cp := ev
+		out = append(out, ChatFeedEntry{Step: &cp})
+	}
+	flush()
+	return out
 }

@@ -10,14 +10,16 @@ import (
 	"vibevalley.dev/vibevalley/internal/desktop/platform"
 	"vibevalley.dev/vibevalley/internal/desktop/shell"
 	"vibevalley.dev/vibevalley/internal/protocol"
+	"vibevalley.dev/vibevalley/internal/workspace"
 	"vibevalley.dev/vibevalley/kit/ui/components"
 	"vibevalley.dev/vibevalley/kit/ui/widgets"
 )
 
-// ChatFeedOptions configures the turn-grouped streaming Agent ChatFeed renderer.
+// ChatFeedOptions configures the 1:1 ChatFeed & ActivityWidgets renderer.
 type ChatFeedOptions struct {
 	SessionID         string
 	Repo              *projectRepoEntry
+	ActiveRuntime     string
 	Events            []protocol.SessionEvent
 	ResolvedRequests  map[string]bool
 	ExpandedKeys      map[string]bool
@@ -26,178 +28,333 @@ type ChatFeedOptions struct {
 	ActiveChildConvID string
 	ChildSteps        []protocol.SessionChildStep
 	FollowTail        bool
+	Working           bool
 }
 
-// ChatFeed renders the turn-grouped Agent conversation feed (user bubbles, streaming Markdown
-// assistant messages, collapsible thinking accordions, rich ActivityWidgets / ToolPreviews,
-// PlanCard, PromptCards, subagent child transcripts, and jump-to-bottom control).
+// ChatFeed renders the turn-grouped Agent conversation feed matching apps/mac/ui/workspace/chat/ChatFeed.tsx
+// and ActivityWidgets.tsx: calm borderless assistant Markdown, left-ruled ThinkingBlock, folded ActivityGroup,
+// concise Chinese-verb ToolCallCard, Batch Permission Bar, PlanCard, and PromptCards.
 func ChatFeed(p components.Palette, s *shell.Shell, st *projectsViewState, opts ChatFeedOptions) {
+	// Partition pending permissions & interactions for the feed footer (matching ChatFeed.tsx:440-539)
+	var pendingPerms []protocol.SessionPermissionRequest
+	var pendingInteractions []protocol.SessionInteractionRequest
+	permFallback := make(map[string]string)
+	for _, ev := range opts.Events {
+		if ev.Type == protocol.SessionEventTypePermissionRequest && ev.Permission != nil && !opts.ResolvedRequests[ev.Permission.RequestId] {
+			pendingPerms = append(pendingPerms, *ev.Permission)
+			permFallback[ev.Permission.RequestId] = ev.Text
+		}
+		if ev.Type == protocol.SessionEventTypeInteractionRequest && ev.Interaction != nil && !opts.ResolvedRequests[ev.Interaction.RequestId] {
+			pendingInteractions = append(pendingInteractions, *ev.Interaction)
+		}
+	}
+
+	entries := BuildChatFeedEntries(opts.Events)
+	hasVisibleContent := len(opts.Events) > 0 || len(pendingPerms) > 0 || len(pendingInteractions) > 0
+
 	myui.Column().
 		Label("chat-feed").
-		Style(style.Grow(1), style.MinHeight(0), style.Width(style.Percent(100)), style.Overflow(style.Clip)).
+		Style(style.Grow(1), style.MinHeight(0), style.Width(style.Percent(100)), style.Height(style.Percent(100)), style.Overflow(style.Clip)).
 		Children(func() {
 			components.ScrollContainer(p, func() {
 				myui.Column().
-					Style(style.Padding(16, 20, 16, 20), style.Gap(10), style.Width(style.Percent(100))).
+					Style(style.Padding(16, 20, 20, 20), style.Gap(12), style.Width(style.Percent(100))).
 					Children(func() {
-						if len(opts.Events) == 0 {
-							renderChatFeedEmptyState(p, s, opts.Repo)
+						if !hasVisibleContent {
+							renderChatFeedEmptyState(p, s, st, opts.Repo, opts.ActiveRuntime)
 							return
 						}
 
 						var lastTurnDuration int64
-						for _, ev := range opts.Events {
-							e := ev
-							if d, ok := opts.TurnDurations[e.Seq]; ok && d > 0 {
+						for idx, entry := range entries {
+							isTrailing := idx == len(entries)-1
+							if entry.Group != nil {
+								renderActivityGroup(p, s, st, opts, *entry.Group, isTrailing)
+								continue
+							}
+							ev := *entry.Step
+							if d, ok := opts.TurnDurations[ev.Seq]; ok && d > 0 {
 								lastTurnDuration = d
 							}
-							renderChatFeedItem(p, s, st, opts, e, lastTurnDuration)
+							renderChatFeedStep(p, s, st, opts, ev, lastTurnDuration, isTrailing)
 						}
 
 						if opts.ActiveChildConvID != "" && len(opts.ChildSteps) > 0 {
 							renderSubagentTranscriptCard(p, s, st, opts.ActiveChildConvID, opts.ChildSteps)
 						}
+
+						// Feed Footer: Batch Permission Bar + PlanCard + PermissionCard + InteractionCard
+						if len(pendingPerms) > 0 || len(pendingInteractions) > 0 {
+							renderChatFeedPromptFooter(p, s, st, opts.SessionID, pendingPerms, pendingInteractions, permFallback)
+						}
 					})
 			}).Style(style.Grow(1), style.MinHeight(0))
-
-			// Jump-to-bottom / follow-tail pill when conversation has events
-			if len(opts.Events) > 0 {
-				myui.Row().
-					Style(
-						style.NoShrink(true),
-						style.Padding(4, 16, 4, 16),
-						style.Justify(style.End),
-						style.Align(style.Center),
-						style.Gap(8),
-						style.Background(p.Page),
-					).
-					Children(func() {
-						label := s.L("回到底部", "Jump to bottom")
-						if opts.FollowTail {
-							label = s.L("自动跟随最新消息", "Following latest")
-						}
-						components.ActionButtonWithIcon("chevronDown", label, components.ButtonGhost, p).
-							Label("chat-jump-bottom").
-							Style(style.Height(22), style.PaddingX(8)).
-							OnClick(func() {
-								st.mu.Lock()
-								st.ChatFollowTail = !st.ChatFollowTail
-								st.mu.Unlock()
-								st.bump(s)
-							})
-					})
-			}
 		})
 }
 
-func renderChatFeedEmptyState(p components.Palette, s *shell.Shell, repo *projectRepoEntry) {
-	title := s.L("工作区会话", "Workspace Session")
-	if repo != nil {
-		title = fmt.Sprintf("%s · %s", repo.Name, repo.Branch)
+func renderChatFeedEmptyState(p components.Palette, s *shell.Shell, st *projectsViewState, repo *projectRepoEntry, activeRuntime string) {
+	rtLabel := activeRuntime
+	if rtLabel == "" {
+		rtLabel = "Claude"
 	}
+	examples := []string{
+		s.L("梳理当前仓库的核心目录与架构", "Summarize this repository's core structure"),
+		s.L("检查未提交的 Git 变更并指出潜在风险", "Review uncommitted Git changes for bugs or risks"),
+		s.L("帮我跑一遍测试并定位失败原因", "Run the test suite and diagnose any failures"),
+	}
+
 	myui.Column().
-		Label("chat-feed-empty").
+		Label("chat-empty").
 		Style(
 			style.Width(style.Percent(100)),
-			style.Padding(24),
-			style.Gap(8),
+			style.Padding(48, 24, 48, 24),
+			style.Gap(12),
 			style.Align(style.Center),
-			style.Radius(10),
+			style.Justify(style.Center),
+		).
+		Children(func() {
+			components.Icon("chat", 24, p.Faint)
+
+			myui.Column().Style(style.Align(style.Center), style.Gap(4)).Children(func() {
+				myui.Text(s.L("开始一段新对话", "Start a new conversation")).Style(
+					style.Font(components.DefaultTypography.Sans),
+					style.FontSize(14),
+					style.FontWeight(600),
+					style.TextColor(p.Ink),
+				)
+				myui.Text(s.L("向当前工作区助手提问、排查问题，或直接让它阅读并修改代码", "Ask the workspace assistant to inspect files, run checks, or edit code")).Style(
+					style.Font(components.DefaultTypography.Sans),
+					style.FontSize(12),
+					style.TextColor(p.Muted),
+				)
+			})
+
+			// Context chips: repo, branch, runtime status
+			myui.Row().
+				Label("chat-empty-context").
+				Style(style.Wrap(true), style.Align(style.Center), style.Justify(style.Center), style.Gap(6)).
+				Children(func() {
+					if repo != nil && repo.Name != "" {
+						renderEmptyContextChip(p, "folder", repo.Name, true)
+					}
+					if repo != nil && repo.Branch != "" {
+						renderEmptyContextChip(p, "branch", repo.Branch, true)
+					}
+					myui.Row().
+						Style(
+							style.Padding(3, 8, 3, 8),
+							style.Gap(6),
+							style.Align(style.Center),
+							style.Radius(6),
+							style.Background(p.Side),
+							style.BorderWidth(1),
+							style.BorderColor(p.Line),
+						).
+						Children(func() {
+							components.StatusDot(6, p.Leaf)
+							myui.Text(fmt.Sprintf("%s · %s", rtLabel, s.L("已就绪", "Ready"))).Style(
+								style.Font(components.DefaultTypography.Sans),
+								style.FontSize(11),
+								style.TextColor(p.Muted),
+								style.NoWrap(true),
+							)
+						})
+				})
+
+			// 3 clickable starter example prompt buttons
+			myui.Row().
+				Label("chat-empty-examples").
+				Style(style.Wrap(true), style.Align(style.Center), style.Justify(style.Center), style.Gap(6), style.Padding(4, 0, 0, 0)).
+				Children(func() {
+					for idx, ex := range examples {
+						prompt := ex
+						components.ActionButton(prompt, components.ButtonSecondary, p).
+							Label(fmt.Sprintf("chat-empty-example-%d", idx)).
+							Style(style.Height(26), style.PaddingX(10)).
+							OnClick(func() {
+								st.ChatDraft.Set(prompt)
+								st.bump(s)
+							})
+					}
+				})
+		})
+}
+
+func renderEmptyContextChip(p components.Palette, icon, text string, mono bool) {
+	fam := components.DefaultTypography.Sans
+	if mono {
+		fam = components.DefaultTypography.Mono
+	}
+	myui.Row().
+		Style(
+			style.Padding(3, 8, 3, 8),
+			style.Gap(5),
+			style.Align(style.Center),
+			style.Radius(6),
 			style.Background(p.Side),
 			style.BorderWidth(1),
 			style.BorderColor(p.Line),
 		).
 		Children(func() {
-			components.Icon("chat", 20, p.Muted)
-			myui.Text(title).Style(
-				style.Font(components.DefaultTypography.Sans),
-				style.FontSize(13.5),
-				style.FontWeight(500),
-				style.TextColor(p.Ink),
-			)
-			myui.Text(s.L("当前会话尚无执行记录。在下方输入指令、输入 / 使用命令、@ 引用文件、# 引用工单或笔记，或切换「终端」运行真实 Shell。", "No session events yet. Send a prompt below, type / for commands, @ for files, # for issues/notes, or switch to Terminal.")).Style(
-				style.Font(components.DefaultTypography.Sans),
-				style.FontSize(12),
-				style.FontWeight(400),
+			components.Icon(icon, 11, p.Muted)
+			myui.Text(text).Style(
+				style.Font(fam),
+				style.FontSize(11),
 				style.TextColor(p.Muted),
+				style.NoWrap(true),
 			)
 		})
 }
 
-func renderChatFeedItem(
+func renderActivityGroup(
+	p components.Palette,
+	s *shell.Shell,
+	st *projectsViewState,
+	opts ChatFeedOptions,
+	group ChatActivityGroup,
+	trailing bool,
+) {
+	// Default expanded when user explicitly toggled OR when a step inside failed; compact folded header otherwise.
+	hasFailed := false
+	for _, ev := range group.Steps {
+		if ev.Ok != nil && !*ev.Ok {
+			hasFailed = true
+			break
+		}
+	}
+	open, hasManual := opts.ExpandedKeys[group.Key]
+	if !hasManual {
+		open = hasFailed || (trailing && opts.Working)
+	}
+	chev := "expand"
+	if open {
+		chev = "choose"
+	}
+	zh := s != nil && s.Locale == protocol.LocaleZh
+	summary := group.SummaryLabel(zh)
+
+	myui.Column().
+		Label("chat-activity-group-"+group.Key).
+		Style(style.Width(style.Percent(100)), style.Align(style.Start), style.Gap(4)).
+		Children(func() {
+			myui.ButtonBase().
+				Label("chat-activity-toggle-"+group.Key).
+				Style(
+					style.Direction(style.Horizontal),
+					style.Align(style.Center),
+					style.Justify(style.Start),
+					style.Gap(6),
+					style.Padding(4, 8, 4, 4),
+					style.Radius(6),
+					style.Cursor(style.CursorPointer),
+					style.Hover(style.Background(p.Hover)),
+				).
+				OnClick(func() {
+					st.toggleChatExpandedKey(s, group.Key)
+				}).
+				Children(func() {
+					components.Icon(chev, 10, p.Faint)
+					myui.Text(summary).Style(
+						style.Font(components.DefaultTypography.Sans),
+						style.FontSize(12),
+						style.FontWeight(500),
+						style.TextColor(p.Muted),
+						style.NoWrap(true),
+					)
+					if dur := FormatChatDuration(group.DurationMs); dur != "" {
+						myui.Text(dur).Style(
+							style.Font(components.DefaultTypography.Mono),
+							style.FontSize(10.5),
+							style.TextColor(p.Faint),
+							style.NoWrap(true),
+						)
+					}
+				})
+
+			if open {
+				myui.Column().
+					Style(
+						style.Width(style.Percent(100)),
+						style.Padding(2, 0, 2, 10),
+						style.Gap(4),
+						style.BorderWidth(0, 0, 0, 2),
+						style.BorderColor(p.Line),
+					).
+					Children(func() {
+						for idx, step := range group.Steps {
+							ev := step
+							var stepDur int64
+							if idx+1 < len(group.Steps) && group.Steps[idx+1].Time >= ev.Time {
+								stepDur = group.Steps[idx+1].Time - ev.Time
+							}
+							if ev.Type == protocol.SessionEventTypeAssistantThinking {
+								renderThinkingBlock(p, s, ev, stepDur, true)
+							} else {
+								ActivityWidgets(p, s, st, opts.SessionID, opts.Repo, ev, opts.ExpandedKeys, opts.DeniedToolSeqs[ev.Seq], stepDur, true)
+							}
+						}
+					})
+			}
+		})
+}
+
+func renderChatFeedStep(
 	p components.Palette,
 	s *shell.Shell,
 	st *projectsViewState,
 	opts ChatFeedOptions,
 	ev protocol.SessionEvent,
 	turnDurationMs int64,
+	trailing bool,
 ) {
 	switch ev.Type {
 	case protocol.SessionEventTypeUserMessage:
-		renderChatUserBubble(p, ev)
+		renderChatUserBubble(p, s, st, opts.Repo, ev)
 
 	case protocol.SessionEventTypeAssistantMessage:
-		renderChatAssistantBubble(p, s, ev, turnDurationMs)
+		renderChatAssistantMessage(p, s, st, opts.Repo, ev, turnDurationMs, trailing && opts.Working)
 
 	case protocol.SessionEventTypeAssistantThinking:
-		renderChatThinkingAccordion(p, s, st, ev, opts.ExpandedKeys)
+		renderThinkingBlock(p, s, ev, turnDurationMs, false)
 
 	case protocol.SessionEventTypeToolCall:
-		ActivityWidgets(p, s, st, opts.SessionID, ev, opts.ExpandedKeys, opts.DeniedToolSeqs[ev.Seq])
-
-	case protocol.SessionEventTypePermissionRequest:
-		if ev.Permission == nil || opts.ResolvedRequests[ev.Permission.RequestId] {
-			return
-		}
-		if ev.Permission.Plan != nil && strings.TrimSpace(*ev.Permission.Plan) != "" {
-			PlanCard(p, s, st, opts.SessionID, *ev.Permission, *ev.Permission.Plan)
-		} else {
-			PromptCards(p, s, st, opts.SessionID, ev.Permission, nil, ev.Text)
-		}
-
-	case protocol.SessionEventTypeInteractionRequest:
-		if ev.Interaction == nil || opts.ResolvedRequests[ev.Interaction.RequestId] {
-			return
-		}
-		PromptCards(p, s, st, opts.SessionID, nil, ev.Interaction, ev.Text)
-
-	case protocol.SessionEventTypeRunError:
-		renderChatErrorBanner(p, s, ev)
+		ActivityWidgets(p, s, st, opts.SessionID, opts.Repo, ev, opts.ExpandedKeys, opts.DeniedToolSeqs[ev.Seq], 0, false)
 
 	case protocol.SessionEventTypeContextCompacted:
-		renderChatNoticePill(p, "collapse", s.L("上下文已压缩", "Context compacted"), ev.Text)
+		renderCompactedMarker(p, s, ev.Text)
 
 	case protocol.SessionEventTypeMemoryRecalled:
-		renderChatNoticePill(p, "notes", s.L("已召回记忆", "Memory recalled"), ev.Text)
+		renderMemoryRecalledRow(p, s, ev.Text)
+
+	case protocol.SessionEventTypeRunError:
+		renderChatErrorBanner(p, ev)
 
 	case protocol.SessionEventTypeHookNotice:
-		renderChatNoticePill(p, "info", s.L("Hook 通知", "Hook notice"), ev.Text)
+		renderMemoryRecalledRow(p, s, firstNonEmpty(ev.Text, s.L("Hook 通知", "Hook notice")))
 
 	case protocol.SessionEventTypeLlmRetry:
-		renderChatNoticePill(p, "retry", s.L("模型重试", "LLM retry"), ev.Text)
+		renderMemoryRecalledRow(p, s, firstNonEmpty(ev.Text, s.L("模型重试", "LLM retry")))
 
-	case protocol.SessionEventTypeRunStart, protocol.SessionEventTypeRunEnd, protocol.SessionEventTypeLlmUsage,
-		protocol.SessionEventTypePermissionResolved, protocol.SessionEventTypeInteractionResolved, protocol.SessionEventTypeToolResult:
-		// Compact status markers only if informative; usage is aggregated in TelemetryPopover.
-		if ev.Type == protocol.SessionEventTypeRunEnd && ev.IsFailure() {
-			renderChatErrorBanner(p, s, ev)
+	case protocol.SessionEventTypeRunEnd:
+		if ev.IsFailure() {
+			renderChatErrorBanner(p, ev)
 		}
 	}
 }
 
-func renderChatUserBubble(p components.Palette, ev protocol.SessionEvent) {
+func renderChatUserBubble(p components.Palette, s *shell.Shell, st *projectsViewState, repo *projectRepoEntry, ev protocol.SessionEvent) {
 	parts := ExtractDraftParts(ev.Text)
 	ts := formatChatEventClock(ev.Time)
-	myui.Row().
+	myui.Column().
 		Label(fmt.Sprintf("chat-user-msg-%d", ev.Seq)).
-		Style(style.Width(style.Percent(100)), style.Justify(style.End)).
+		Style(style.Width(style.Percent(100)), style.Align(style.End), style.Gap(4)).
 		Children(func() {
 			myui.Column().
 				Style(
 					style.MaxWidth(580),
-					style.Padding(10, 14, 10, 14),
-					style.Gap(6),
-					style.Radius(10),
+					style.Padding(8, 12, 8, 12),
+					style.Gap(5),
+					style.Radius(12),
 					style.Background(p.Side),
 					style.BorderWidth(1),
 					style.BorderColor(p.Line),
@@ -212,270 +369,321 @@ func renderChatUserBubble(p components.Palette, ev protocol.SessionEvent) {
 					}
 					myui.Text(ev.Text).Style(
 						style.Font(components.DefaultTypography.Sans),
-						style.FontSize(13),
+						style.FontSize(14),
 						style.TextColor(p.Ink),
 					)
+				})
+
+			// Subtle MessageActionBar below user bubble: copy, retry, edit, timestamp
+			myui.Row().
+				Label(fmt.Sprintf("chat-msg-actions-%d", ev.Seq)).
+				Style(style.Align(style.Center), style.Gap(4), style.PaddingX(4)).
+				Children(func() {
 					if ts != "" {
-						myui.Row().Style(style.Justify(style.End)).Children(func() {
-							myui.Text(ts).Style(
-								style.Font(components.DefaultTypography.Mono),
-								style.FontSize(10),
-								style.TextColor(p.Faint),
-							)
-						})
+						myui.Text(ts).Style(style.Font(components.DefaultTypography.Mono), style.FontSize(10), style.TextColor(p.Faint))
 					}
+					components.CompactIconButton("copy", s.L("复制", "Copy"), components.CompactToneDefault, p).
+						Label(fmt.Sprintf("chat-copy-%d", ev.Seq)).
+						OnClick(func() { platform.ClipboardWrite(ev.Text) })
+					components.CompactIconButton("retry", s.L("重试", "Retry"), components.CompactToneDefault, p).
+						Label(fmt.Sprintf("chat-retry-%d", ev.Seq)).
+						OnClick(func() { st.sendSessionPromptRPC(s, repo, ev.Text) })
+					components.CompactIconButton("edit", s.L("编辑", "Edit"), components.CompactToneDefault, p).
+						Label(fmt.Sprintf("chat-edit-%d", ev.Seq)).
+						OnClick(func() {
+							st.ChatDraft.Set(ev.Text)
+							st.bump(s)
+						})
 				})
 		})
 }
 
-func renderChatAssistantBubble(p components.Palette, s *shell.Shell, ev protocol.SessionEvent, turnDurationMs int64) {
+// renderChatAssistantMessage renders borderless Markdown directly on p.Page (NO bordered card box, NO "助手" header)
+// matching apps/mac/ui/workspace/chat/ChatFeed.tsx:629-658.
+func renderChatAssistantMessage(
+	p components.Palette,
+	s *shell.Shell,
+	st *projectsViewState,
+	repo *projectRepoEntry,
+	ev protocol.SessionEvent,
+	turnDurationMs int64,
+	streaming bool,
+) {
+	ts := formatChatEventClock(ev.Time)
 	myui.Column().
 		Label(fmt.Sprintf("chat-assistant-msg-%d", ev.Seq)).
-		Style(
-			style.Width(style.Percent(100)),
-			style.Padding(12, 14, 12, 14),
-			style.Gap(8),
-			style.Radius(10),
-			style.Background(p.Elevated),
-			style.BorderWidth(1),
-			style.BorderColor(p.Line),
-		).
+		Style(style.Width(style.Percent(100)), style.Padding(2, 4, 2, 4), style.Gap(4)).
 		Children(func() {
-			myui.Row().Style(style.Align(style.Center), style.Justify(style.SpaceBetween)).Children(func() {
-				myui.Row().Style(style.Align(style.Center), style.Gap(6)).Children(func() {
-					components.Icon("agents", 13, p.Accent)
-					myui.Text(s.L("助手", "Assistant")).Style(
-						style.Font(components.DefaultTypography.Sans),
-						style.FontSize(11.5),
-						style.FontWeight(500),
-						style.TextColor(p.Muted),
-					)
-				})
-				myui.Row().Style(style.Align(style.Center), style.Gap(6)).Children(func() {
-					if dur := FormatChatDuration(turnDurationMs); dur != "" {
-						myui.Text(dur).Style(
-							style.Font(components.DefaultTypography.Mono),
-							style.FontSize(10),
-							style.TextColor(p.Faint),
-						)
-					}
-					if ts := formatChatEventClock(ev.Time); ts != "" {
-						myui.Text(ts).Style(
-							style.Font(components.DefaultTypography.Mono),
-							style.FontSize(10),
-							style.TextColor(p.Faint),
-						)
-					}
-				})
-			})
-
 			widgets.MarkdownView(p, widgets.MarkdownViewOptions{
 				Source:    ev.Text,
+				Streaming: streaming,
 				Highlight: widgets.ShikiHighlight,
-				Width:     620,
+				Width:     640,
 				OnCopy: func(code string) {
 					platform.ClipboardWrite(code)
 				},
 			})
-		})
-}
 
-func renderChatThinkingAccordion(
-	p components.Palette,
-	s *shell.Shell,
-	st *projectsViewState,
-	ev protocol.SessionEvent,
-	expandedKeys map[string]bool,
-) {
-	key := fmt.Sprintf("think:%d", ev.Seq)
-	open := expandedKeys[key]
-	chev := "chevronRight"
-	if open {
-		chev = "chevronDown"
-	}
-	myui.Column().
-		Label(fmt.Sprintf("chat-thinking-%d", ev.Seq)).
-		Style(
-			style.Width(style.Percent(100)),
-			style.Radius(8),
-			style.Background(p.Side),
-			style.BorderWidth(1),
-			style.BorderColor(p.Line),
-			style.Overflow(style.Clip),
-		).
-		Children(func() {
-			myui.ButtonBase().
-				Label(fmt.Sprintf("chat-thinking-toggle-%d", ev.Seq)).
-				Style(
-					style.Direction(style.Horizontal),
-					style.Width(style.Percent(100)),
-					style.Padding(7, 10, 7, 10),
-					style.Gap(6),
-					style.Align(style.Center),
-					style.Justify(style.SpaceBetween),
-					style.Cursor(style.CursorPointer),
-					style.Hover(style.Background(p.Hover)),
-				).
-				OnClick(func() {
-					st.toggleChatExpandedKey(s, key)
-				}).
-				Children(func() {
-					myui.Row().Style(style.Align(style.Center), style.Gap(6)).Children(func() {
-						components.Icon(chev, 11.5, p.Faint)
-						components.Icon("info", 12, p.Muted)
-						myui.Text(s.L("思考过程", "Thinking")).Style(
-							style.Font(components.DefaultTypography.Sans),
-							style.FontSize(11.5),
-							style.FontWeight(500),
-							style.TextColor(p.Muted),
-						)
-					})
-					myui.Text(fmt.Sprintf("%d chars", len([]rune(ev.Text)))).Style(
-						style.Font(components.DefaultTypography.Mono),
-						style.FontSize(10),
-						style.TextColor(p.Faint),
-					)
-				})
-
-			if open {
-				myui.Box().
-					Style(
-						style.Width(style.Percent(100)),
-						style.Padding(8, 12, 10, 12),
-						style.BorderWidth(1, 0, 0, 0),
-						style.BorderColor(p.Line),
-						style.Background(p.Page),
-					).
+			if !streaming {
+				myui.Row().
+					Label(fmt.Sprintf("chat-msg-actions-%d", ev.Seq)).
+					Style(style.Align(style.Center), style.Gap(4), style.Padding(2, 0, 0, 0)).
 					Children(func() {
-						myui.Text(ev.Text).Style(
-							style.Font(components.DefaultTypography.Sans),
-							style.FontSize(12),
-							style.TextColor(p.Muted),
-						)
+						components.CompactIconButton("copy", s.L("复制", "Copy"), components.CompactToneDefault, p).
+							Label(fmt.Sprintf("chat-copy-%d", ev.Seq)).
+							OnClick(func() { platform.ClipboardWrite(ev.Text) })
+						components.CompactIconButton("reply", s.L("转发到 #general", "Forward to #general"), components.CompactToneDefault, p).
+							Label(fmt.Sprintf("chat-forward-%d", ev.Seq)).
+							OnClick(func() { st.forwardAssistantMessageRPC(s, ev.Text) })
+						components.CompactIconButton("retry", s.L("重试", "Retry"), components.CompactToneDefault, p).
+							Label(fmt.Sprintf("chat-retry-%d", ev.Seq)).
+							OnClick(func() { st.sendSessionPromptRPC(s, repo, ev.Text) })
+						if dur := FormatChatDuration(turnDurationMs); dur != "" {
+							myui.Text(dur).Style(style.Font(components.DefaultTypography.Mono), style.FontSize(10), style.TextColor(p.Faint))
+						}
+						if ts != "" {
+							myui.Text(ts).Style(style.Font(components.DefaultTypography.Mono), style.FontSize(10), style.TextColor(p.Faint))
+						}
 					})
 			}
 		})
 }
 
-// ActivityWidgets renders rich collapsible tool call activity cards for Bash, Read, Edit/Diff,
-// Search, Web, MCP, and clickable Subagent child transcripts.
+// renderThinkingBlock renders the left-ruled ThinkingBlock matching ActivityWidgets.tsx:100-127
+// (NO gray box, NO "63 chars", left border-l-2, idea icon, "思考", duration pill, copy button, muted text).
+func renderThinkingBlock(p components.Palette, s *shell.Shell, ev protocol.SessionEvent, durationMs int64, embedded bool) {
+	body := strings.TrimSpace(ev.Text)
+	attrs := []style.Attr{
+		style.Width(style.Percent(100)),
+		style.Gap(4),
+	}
+	if embedded {
+		attrs = append(attrs, style.Padding(2, 4, 2, 8))
+	} else {
+		attrs = append(attrs, style.Padding(2, 0, 2, 10), style.BorderWidth(0, 0, 0, 2), style.BorderColor(p.Line))
+	}
+
+	myui.Column().
+		Label(fmt.Sprintf("chat-thinking-%d", ev.Seq)).
+		Style(attrs...).
+		Children(func() {
+			myui.Row().Style(style.Align(style.Center), style.Gap(6), style.Width(style.Percent(100))).Children(func() {
+				components.Icon("idea", 12, p.Muted)
+				myui.Text(s.L("思考", "Thinking")).Style(
+					style.Font(components.DefaultTypography.Sans),
+					style.FontSize(12),
+					style.FontWeight(500),
+					style.TextColor(p.Muted),
+					style.NoWrap(true),
+				)
+				myui.Box().Style(style.Grow(1))
+				if dur := FormatChatDuration(durationMs); dur != "" {
+					myui.Text(dur).Style(
+						style.Font(components.DefaultTypography.Mono),
+						style.FontSize(10.5),
+						style.TextColor(p.Faint),
+						style.NoWrap(true),
+					)
+				}
+				if body != "" {
+					components.CompactIconButton("copy", s.L("复制思考内容", "Copy thinking"), components.CompactToneDefault, p).
+						Label(fmt.Sprintf("chat-thinking-copy-%d", ev.Seq)).
+						OnClick(func() { platform.ClipboardWrite(body) })
+				}
+			})
+			if body != "" {
+				myui.Text(body).Style(
+					style.Font(components.DefaultTypography.Sans),
+					style.FontSize(12),
+					style.TextColor(p.Muted),
+				)
+			}
+		})
+}
+
+// ActivityWidgets renders a calm 1:1 ToolCallCard matching apps/mac/ui/workspace/chat/ActivityWidgets.tsx:241-350
+// (short Chinese verb `读`/`改`/`写`/`搜`/`网`, monospace headline, +added/-removed, open-file/open-diff icons,
+// NO English `[Bash]`/`[Edit]` badge boxes and NO green `[完成]` pill on every row).
 func ActivityWidgets(
 	p components.Palette,
 	s *shell.Shell,
 	st *projectsViewState,
 	sessionID string,
+	repo *projectRepoEntry,
 	ev protocol.SessionEvent,
 	expandedKeys map[string]bool,
 	denied bool,
+	durationMs int64,
+	embedded bool,
 ) {
 	pv := BuildToolPreview(ev)
 	key := fmt.Sprintf("tool:%d", ev.Seq)
-	open := expandedKeys[key]
-	chev := "chevronRight"
+	open, hasManual := expandedKeys[key]
+	if !hasManual {
+		open = pv.Failed && !denied
+	}
+	chev := "expand"
 	if open {
-		chev = "chevronDown"
+		chev = "choose"
 	}
 
-	iconName := "terminal"
-	badgeLabel := pv.ToolName
+	iconName := "bolt"
 	switch pv.Kind {
 	case ToolPreviewBash:
 		iconName = "terminal"
-		badgeLabel = "Bash"
 	case ToolPreviewRead:
 		iconName = "file"
-		badgeLabel = "Read"
 	case ToolPreviewEdit:
-		iconName = "diff"
-		badgeLabel = "Edit"
+		iconName = "edit"
 	case ToolPreviewSearch:
 		iconName = "search"
-		badgeLabel = "Search"
 	case ToolPreviewWeb:
 		iconName = "web"
-		badgeLabel = "Web"
 	case ToolPreviewMCP:
 		iconName = "plug"
-		badgeLabel = "MCP"
 	case ToolPreviewSubagent:
 		iconName = "agents"
-		badgeLabel = "Subagent"
 	}
 
-	statusText := s.L("完成", "ok")
-	statusTone := components.TagToneOk
+	zh := s != nil && s.Locale == protocol.LocaleZh
+	verb := ToolOperationVerb(ev, pv, zh)
+	headline := pv.Title
+	if pv.Kind == ToolPreviewBash && pv.Command != "" {
+		headline = "$ " + projectsTruncateRunes(pv.Command, 64)
+	}
+	running := ev.Ok == nil
+	iconCol := p.Faint
 	if denied {
-		statusText = s.L("已拒绝", "denied")
-		statusTone = components.TagToneWait
-	} else if pv.Failed {
-		statusText = s.L("失败", "error")
-		statusTone = components.TagToneBad
-	} else if ev.Ok == nil {
-		statusText = s.L("运行中", "running")
-		statusTone = components.TagToneInfo
+		iconCol = p.WarnInk
+	} else if running {
+		iconCol = p.Water
+	}
+
+	outerAttrs := []style.Attr{style.Width(style.Percent(100)), style.Overflow(style.Clip)}
+	if !embedded {
+		outerAttrs = append(outerAttrs, style.Radius(8), style.Background(p.Side), style.BorderWidth(1), style.BorderColor(p.Line))
 	}
 
 	myui.Column().
-		Label(fmt.Sprintf("chat-tool-card-%d", ev.Seq)).
-		Style(
-			style.Width(style.Percent(100)),
-			style.Radius(8),
-			style.Background(p.Side),
-			style.BorderWidth(1),
-			style.BorderColor(p.Line),
-			style.Overflow(style.Clip),
-		).
+		Label(fmt.Sprintf("chat-tool-%d", ev.Seq)).
+		Style(outerAttrs...).
 		Children(func() {
-			myui.ButtonBase().
-				Label(fmt.Sprintf("chat-tool-toggle-%d", ev.Seq)).
-				Style(
-					style.Direction(style.Horizontal),
-					style.Width(style.Percent(100)),
-					style.Padding(7, 10, 7, 10),
-					style.Gap(7),
-					style.Align(style.Center),
-					style.Justify(style.SpaceBetween),
-					style.Cursor(style.CursorPointer),
-					style.Hover(style.Background(p.Hover)),
-				).
-				OnClick(func() {
-					st.toggleChatExpandedKey(s, key)
-					if pv.Kind == ToolPreviewSubagent && ev.ThreadId != nil && *ev.ThreadId != "" {
-						st.loadChildTranscriptRPC(s, sessionID, *ev.ThreadId)
-					}
-				}).
+			rowPad := style.Padding(4, 8, 4, 8)
+			minH := style.MinHeight(32)
+			if embedded {
+				rowPad = style.Padding(2, 6, 2, 2)
+				minH = style.MinHeight(24)
+			}
+			myui.Row().
+				Style(minH, rowPad, style.Gap(4), style.Align(style.Center), style.Width(style.Percent(100))).
 				Children(func() {
-					myui.Row().Style(style.Grow(1), style.MinWidth(0), style.Align(style.Center), style.Gap(6), style.Overflow(style.Clip)).Children(func() {
-						components.Icon(chev, 11, p.Faint)
-						components.Icon(iconName, 12.5, p.Accent)
-						components.PillBadge(badgeLabel, p)
-						myui.Text(projectsTruncateRunes(pv.Title, 56)).Style(
-							style.Font(components.DefaultTypography.Mono),
-							style.FontSize(11.5),
-							style.FontWeight(500),
-							style.TextColor(p.Ink),
-							style.NoWrap(true),
-						)
-						if pv.Kind == ToolPreviewEdit && (pv.Added > 0 || pv.Removed > 0) {
-							myui.Text(fmt.Sprintf("+%d -%d", pv.Added, pv.Removed)).Style(
-								style.Font(components.DefaultTypography.Mono),
-								style.FontSize(10.5),
-								style.TextColor(p.OkInk),
-								style.NoWrap(true),
-							)
-						}
-					})
-					myui.Row().Style(style.Align(style.Center), style.Gap(5), style.NoShrink(true)).Children(func() {
-						if pv.Kind == ToolPreviewSubagent && ev.ThreadId != nil && *ev.ThreadId != "" {
-							components.ActionButton(s.L("子代理记录", "Transcript"), components.ButtonGhost, p).
-								Label(fmt.Sprintf("chat-subagent-open-%d", ev.Seq)).
-								Style(style.Height(20), style.PaddingX(6)).
+					myui.ButtonBase().
+						Label(fmt.Sprintf("chat-tool-toggle-%d", ev.Seq)).
+						Style(
+							style.Direction(style.Horizontal),
+							style.Grow(1),
+							style.MinWidth(0),
+							style.Padding(2, 4, 2, 4),
+							style.Gap(6),
+							style.Align(style.Center),
+							style.Radius(4),
+							style.Cursor(style.CursorPointer),
+							style.Hover(style.Background(p.Hover)),
+						).
+						OnClick(func() {
+							st.toggleChatExpandedKey(s, key)
+							if pv.Kind == ToolPreviewSubagent && ev.ThreadId != nil && *ev.ThreadId != "" {
+								st.loadChildTranscriptRPC(s, sessionID, *ev.ThreadId)
+							}
+						}).
+						Children(func() {
+							if !embedded {
+								components.Icon(chev, 10, p.Faint)
+							}
+							iconSize := float32(14)
+							if embedded {
+								iconSize = 12
+							}
+							components.Icon(iconName, iconSize, iconCol)
+							if verb != "" {
+								verbCol := p.Ink
+								if pv.Failed {
+									verbCol = p.Muted
+								}
+								myui.Text(verb).Style(
+									style.Font(components.DefaultTypography.Sans),
+									style.FontSize(12),
+									style.FontWeight(500),
+									style.TextColor(verbCol),
+									style.NoWrap(true),
+								)
+							}
+							headCol := p.Muted
+							if pv.Failed {
+								headCol = p.Faint
+							}
+							myui.Box().Style(style.Grow(1), style.MinWidth(0), style.Overflow(style.Clip)).Children(func() {
+								myui.Text(projectsTruncateRunes(headline, 60)).Style(
+									style.Font(components.DefaultTypography.Mono),
+									style.FontSize(12),
+									style.TextColor(headCol),
+									style.NoWrap(true),
+								)
+							})
+
+							// Quiet right-side metrics: +added -removed, exit code, duration, failed/denied indicator ONLY
+							myui.Row().Style(style.Align(style.Center), style.Gap(6), style.NoShrink(true)).Children(func() {
+								if pv.Kind == ToolPreviewEdit && (pv.Added > 0 || pv.Removed > 0) {
+									if pv.Added > 0 {
+										myui.Text(fmt.Sprintf("+%d", pv.Added)).Style(style.Font(components.DefaultTypography.Mono), style.FontSize(11), style.TextColor(p.OkInk))
+									}
+									if pv.Removed > 0 {
+										myui.Text(fmt.Sprintf("−%d", pv.Removed)).Style(style.Font(components.DefaultTypography.Mono), style.FontSize(11), style.TextColor(p.Berry))
+									}
+								}
+								if dur := FormatChatDuration(durationMs); dur != "" {
+									myui.Text(dur).Style(style.Font(components.DefaultTypography.Mono), style.FontSize(10.5), style.TextColor(p.Faint))
+								}
+								if running {
+									myui.Text(s.L("运行中", "Running")).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(10.5), style.TextColor(p.Water))
+								} else if denied {
+									components.Icon("lock", 11.5, p.WarnInk)
+									myui.Text(s.L("已拒绝", "Denied")).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(10.5), style.TextColor(p.WarnInk))
+								} else if pv.Failed {
+									components.Icon("warn", 11.5, p.Faint)
+								}
+							})
+						})
+
+					// Adjacent open-file / open-diff / subagent transcript action icons
+					if pv.FilePath != "" && repo != nil {
+						fp := pv.FilePath
+						components.CompactIconButton("file", s.L("打开文件", "Open File"), components.CompactToneDefault, p).
+							Label(fmt.Sprintf("chat-tool-open-file-%d", ev.Seq)).
+							OnClick(func() {
+								st.openFileInPrimarySource(s, repo, fp)
+							})
+						if pv.Kind == ToolPreviewEdit {
+							components.CompactIconButton("diff", s.L("查看变更", "Open Diff"), components.CompactToneDefault, p).
+								Label(fmt.Sprintf("chat-tool-open-diff-%d", ev.Seq)).
 								OnClick(func() {
-									st.loadChildTranscriptRPC(s, sessionID, *ev.ThreadId)
+									st.mu.Lock()
+									repo.Layout.EnsureSession(repo.Path)
+									repo.Layout.OpenCompanion(workspace.NewDiffPane(workspace.DiffSpec{Type: workspace.DiffUncommitted}, fp, repo.Name))
+									st.SelectedDiffPath = fp
+									st.mu.Unlock()
+									st.bump(s)
 								})
 						}
-						components.Tag(statusText, statusTone, p)
-					})
+					}
+					if pv.Kind == ToolPreviewSubagent && ev.ThreadId != nil && *ev.ThreadId != "" {
+						tid := *ev.ThreadId
+						components.CompactIconButton("log", s.L("查看子代理记录", "Subagent Transcript"), components.CompactToneDefault, p).
+							Label(fmt.Sprintf("chat-subagent-open-%d", ev.Seq)).
+							OnClick(func() {
+								st.loadChildTranscriptRPC(s, sessionID, tid)
+							})
+					}
 				})
 
 			if open {
@@ -485,7 +693,7 @@ func ActivityWidgets(
 }
 
 // ToolPreviews renders the expanded body of an ActivityWidgets tool call (Bash command/output,
-// Edit unified DiffView, Read/Search/MCP summary, or Subagent prompt).
+// Edit unified DiffView, Search/MCP/Read summary, and failure output).
 func ToolPreviews(p components.Palette, s *shell.Shell, ev protocol.SessionEvent, pv ToolPreviewData) {
 	myui.Column().
 		Label(fmt.Sprintf("chat-tool-preview-%d", ev.Seq)).
@@ -560,7 +768,7 @@ func ToolPreviews(p components.Palette, s *shell.Shell, ev protocol.SessionEvent
 			case ToolPreviewMCP:
 				hasRich = true
 				if pv.Subtitle != "" {
-					myui.Text("MCP Server: "+pv.Subtitle).Style(
+					myui.Text("MCP: "+pv.Subtitle).Style(
 						style.Font(components.DefaultTypography.Mono),
 						style.FontSize(11),
 						style.TextColor(p.Muted),
@@ -595,8 +803,81 @@ func ToolPreviews(p components.Palette, s *shell.Shell, ev protocol.SessionEvent
 		})
 }
 
-// PlanCard renders an interactive plan-mode proposal card with Markdown preview, revision notes
-// input, Keep Planning action, and Approve Plan action wired to `session.respondPermission`.
+func renderChatFeedPromptFooter(
+	p components.Palette,
+	s *shell.Shell,
+	st *projectsViewState,
+	sessionID string,
+	pendingPerms []protocol.SessionPermissionRequest,
+	pendingInteractions []protocol.SessionInteractionRequest,
+	permFallback map[string]string,
+) {
+	myui.Column().Style(style.Width(style.Percent(100)), style.Gap(10)).Children(func() {
+		if len(pendingPerms) > 1 {
+			safe, _ := PartitionBatchPermissions(pendingPerms)
+			myui.Row().
+				Label("chat-permission-batch").
+				Style(
+					style.Width(style.Percent(100)),
+					style.Padding(8, 12, 8, 12),
+					style.Gap(8),
+					style.Align(style.Center),
+					style.Justify(style.SpaceBetween),
+					style.Radius(8),
+					style.Background(p.Side),
+					style.BorderWidth(1),
+					style.BorderColor(p.Line),
+				).
+				Children(func() {
+					myui.Row().Style(style.Align(style.Center), style.Gap(6)).Children(func() {
+						components.Icon("lock", 12, p.WarnInk)
+						myui.Text(fmt.Sprintf("%s (%d)", s.L("待确认权限", "Pending permissions"), len(pendingPerms))).Style(
+							style.Font(components.DefaultTypography.Sans),
+							style.FontSize(12),
+							style.FontWeight(600),
+							style.TextColor(p.Ink),
+						)
+					})
+					myui.Row().Style(style.Align(style.Center), style.Gap(6)).Children(func() {
+						if len(safe) > 0 {
+							components.ActionButton(fmt.Sprintf("%s (%d)", s.L("批量允许安全项", "Allow Safe"), len(safe)), components.ButtonPrimary, p).
+								Label("chat-permission-allow-safe").
+								Style(style.Height(24), style.PaddingX(8)).
+								OnClick(func() {
+									for _, perm := range safe {
+										st.respondPermissionRPC(s, sessionID, perm.RequestId, protocol.SessionPermissionDecisionAllowOnce)
+									}
+								})
+						}
+						components.ActionButton(s.L("全部拒绝", "Deny All"), components.ButtonGhost, p).
+							Label("chat-permission-deny-all").
+							Style(style.Height(24), style.PaddingX(8)).
+							OnClick(func() {
+								for _, perm := range pendingPerms {
+									st.respondPermissionRPC(s, sessionID, perm.RequestId, protocol.SessionPermissionDecisionDeny)
+								}
+							})
+					})
+				})
+		}
+
+		for _, perm := range pendingPerms {
+			req := perm
+			if req.Plan != nil && strings.TrimSpace(*req.Plan) != "" {
+				PlanCard(p, s, st, sessionID, req, *req.Plan)
+			} else {
+				PromptCards(p, s, st, sessionID, &req, nil, permFallback[req.RequestId])
+			}
+		}
+
+		for _, inter := range pendingInteractions {
+			req := inter
+			PromptCards(p, s, st, sessionID, nil, &req, "")
+		}
+	})
+}
+
+// PlanCard renders an interactive plan-mode proposal card matching apps/mac/ui/workspace/chat/PlanCard.tsx.
 func PlanCard(
 	p components.Palette,
 	s *shell.Shell,
@@ -618,7 +899,7 @@ func PlanCard(
 		).
 		Children(func() {
 			myui.Row().Style(style.Align(style.Center), style.Gap(8)).Children(func() {
-				components.Tag(s.L("执行方案", "Proposed Plan"), components.TagToneWait, p)
+				components.TagWithIcon("log", s.L("执行方案", "Proposed Plan"), components.TagToneWait, p)
 				myui.Text(req.Summary).Style(
 					style.Grow(1),
 					style.MinWidth(0),
@@ -630,14 +911,7 @@ func PlanCard(
 
 			myui.Box().
 				Label("chat-plan-body-"+req.RequestId).
-				Style(
-					style.Width(style.Percent(100)),
-					style.Padding(10),
-					style.Radius(8),
-					style.Background(p.Page),
-					style.BorderWidth(1),
-					style.BorderColor(p.Line),
-				).
+				Style(style.Width(style.Percent(100)), style.Padding(4, 4, 4, 4)).
 				Children(func() {
 					widgets.MarkdownView(p, widgets.MarkdownViewOptions{
 						Source:    planMarkdown,
@@ -672,8 +946,8 @@ func PlanCard(
 		})
 }
 
-// PromptCards renders interactive Permission Approval cards (`session.respondPermission`)
-// and Ask-User Interaction cards (`session.respondInteraction`).
+// PromptCards renders interactive Permission Approval (`session.respondPermission`)
+// and Ask-User Interaction (`session.respondInteraction`) cards matching PromptCards.tsx.
 func PromptCards(
 	p components.Palette,
 	s *shell.Shell,
@@ -705,12 +979,10 @@ func renderPermissionPromptCard(
 	}
 	risk := ClassifyPermissionRisk(req.Tool, req.Summary, inputStr)
 	borderCol := p.Wheat
-	bgCol := p.WarnSoft
 	riskTone := components.TagToneWait
 	riskLabel := s.L("权限确认", "Permission")
 	if risk == "high" {
 		borderCol = p.Berry
-		bgCol = p.BadSoft
 		riskTone = components.TagToneBad
 		riskLabel = s.L("高风险权限", "High Risk")
 	}
@@ -722,13 +994,13 @@ func renderPermissionPromptCard(
 			style.Padding(12),
 			style.Gap(8),
 			style.Radius(10),
-			style.Background(bgCol),
+			style.Background(p.Elevated),
 			style.BorderWidth(1),
 			style.BorderColor(borderCol),
 		).
 		Children(func() {
 			myui.Row().Style(style.Align(style.Center), style.Gap(8)).Children(func() {
-				components.Tag(riskLabel, riskTone, p)
+				components.TagWithIcon("lock", riskLabel, riskTone, p)
 				myui.Text(FormatPermissionScope(req.Tool, req.Summary, inputStr)).Style(
 					style.Font(components.DefaultTypography.Mono),
 					style.FontSize(12),
@@ -739,7 +1011,7 @@ func renderPermissionPromptCard(
 			detail := firstNonEmpty(inputStr, fallbackText)
 			if detail != "" {
 				myui.Box().
-					Style(style.Width(style.Percent(100)), style.Padding(8), style.Radius(6), style.Background(p.Page)).
+					Style(style.Width(style.Percent(100)), style.Padding(8), style.Radius(6), style.Background(p.Side)).
 					Children(func() {
 						myui.Text(projectsTruncateRunes(detail, 320)).Style(
 							style.Font(components.DefaultTypography.Mono),
@@ -801,11 +1073,11 @@ func renderInteractionPromptCard(
 			style.Radius(10),
 			style.Background(p.Elevated),
 			style.BorderWidth(1),
-			style.BorderColor(p.Accent),
+			style.BorderColor(p.Water),
 		).
 		Children(func() {
 			myui.Row().Style(style.Align(style.Center), style.Gap(8)).Children(func() {
-				components.Tag(header, components.TagToneInfo, p)
+				components.TagWithIcon("chat", header, components.TagToneInfo, p)
 				if req.MultiSelect {
 					myui.Text(s.L("可多选", "Multi-select")).Style(
 						style.Font(components.DefaultTypography.Sans),
@@ -817,24 +1089,24 @@ func renderInteractionPromptCard(
 
 			myui.Text(req.Question).Style(
 				style.Font(components.DefaultTypography.Sans),
-				style.FontSize(13),
-				style.FontWeight(500),
+				style.FontSize(13.5),
+				style.FontWeight(600),
 				style.TextColor(p.Ink),
 			)
 
 			if len(req.Options) > 0 {
 				myui.Column().Style(style.Gap(5), style.Width(style.Percent(100))).Children(func() {
-					for _, opt := range req.Options {
+					for idx, opt := range req.Options {
 						o := opt
 						chosen := picked[o.Id]
 						bg := p.Page
 						border := p.Line
-						icon := "circle"
+						icon := "choose"
 						iconCol := p.Muted
 						if chosen {
 							bg = p.OkSoft
 							border = p.Accent
-							icon = "check"
+							icon = "ticked"
 							iconCol = p.Accent
 						}
 						myui.ButtonBase().
@@ -855,14 +1127,23 @@ func renderInteractionPromptCard(
 								st.toggleInteractionOption(s, req.RequestId, o.Id, req.MultiSelect)
 							}).
 							Children(func() {
-								myui.Row().Style(style.Align(style.Center), style.Gap(6)).Children(func() {
+								myui.Row().Style(style.Align(style.Center), style.Gap(6), style.Width(style.Percent(100))).Children(func() {
 									components.Icon(icon, 12, iconCol)
 									myui.Text(o.Label).Style(
+										style.Grow(1),
+										style.MinWidth(0),
 										style.Font(components.DefaultTypography.Sans),
 										style.FontSize(12.5),
 										style.FontWeight(500),
 										style.TextColor(p.Ink),
 									)
+									if idx < 9 {
+										myui.Text(fmt.Sprintf("%d", idx+1)).Style(
+											style.Font(components.DefaultTypography.Mono),
+											style.FontSize(10),
+											style.TextColor(p.Faint),
+										)
+									}
 								})
 								if o.Description != nil && *o.Description != "" {
 									myui.Text(*o.Description).Style(
@@ -895,6 +1176,46 @@ func renderInteractionPromptCard(
 						st.submitInteractionResponse(s, sessionID, req, picked)
 					})
 			})
+		})
+}
+
+func renderCompactedMarker(p components.Palette, s *shell.Shell, detail string) {
+	label := s.L("上下文已压缩 · 自动", "Context compacted · auto")
+	if strings.TrimSpace(detail) != "" {
+		label = s.L("上下文已压缩 · ", "Context compacted · ") + projectsTruncateRunes(strings.TrimSpace(detail), 48)
+	}
+	myui.Row().
+		Label("chat-compacted-marker").
+		Style(style.Width(style.Percent(100)), style.Align(style.Center), style.Gap(8), style.Padding(4, 0, 4, 0)).
+		Children(func() {
+			myui.Box().Style(style.Grow(1), style.Height(1), style.Background(p.Line))
+			myui.Row().Style(style.Align(style.Center), style.Gap(4)).Children(func() {
+				components.Icon("collapse", 11, p.Faint)
+				myui.Text(label).Style(
+					style.Font(components.DefaultTypography.Sans),
+					style.FontSize(11),
+					style.TextColor(p.Faint),
+					style.NoWrap(true),
+				)
+			})
+			myui.Box().Style(style.Grow(1), style.Height(1), style.Background(p.Line))
+		})
+}
+
+func renderMemoryRecalledRow(p components.Palette, s *shell.Shell, detail string) {
+	label := s.L("已召回记忆", "Memory recalled")
+	if strings.TrimSpace(detail) != "" {
+		label = label + " · " + projectsTruncateRunes(strings.TrimSpace(detail), 72)
+	}
+	myui.Row().
+		Style(style.Align(style.Center), style.Gap(6), style.Padding(2, 4, 2, 4)).
+		Children(func() {
+			components.Icon("memory", 12, p.Faint)
+			myui.Text(label).Style(
+				style.Font(components.DefaultTypography.Sans),
+				style.FontSize(11.5),
+				style.TextColor(p.Faint),
+			)
 		})
 }
 
@@ -943,7 +1264,7 @@ func renderSubagentTranscriptCard(
 		})
 }
 
-func renderChatErrorBanner(p components.Palette, s *shell.Shell, ev protocol.SessionEvent) {
+func renderChatErrorBanner(p components.Palette, ev protocol.SessionEvent) {
 	kind := ClassifyChatError(ev.Text)
 	badge := string(kind)
 	if retrySecs, ok := ParseRetryAfterSeconds(ev.Text); ok {
@@ -953,7 +1274,7 @@ func renderChatErrorBanner(p components.Palette, s *shell.Shell, ev protocol.Ses
 		Label(fmt.Sprintf("chat-error-%d", ev.Seq)).
 		Style(
 			style.Width(style.Percent(100)),
-			style.Padding(10, 12, 10, 12),
+			style.Padding(8, 12, 8, 12),
 			style.Gap(8),
 			style.Align(style.Center),
 			style.Radius(8),
@@ -973,38 +1294,6 @@ func renderChatErrorBanner(p components.Palette, s *shell.Shell, ev protocol.Ses
 		})
 }
 
-func renderChatNoticePill(p components.Palette, icon, title, detail string) {
-	myui.Row().
-		Style(
-			style.Width(style.Percent(100)),
-			style.Padding(6, 10, 6, 10),
-			style.Gap(6),
-			style.Align(style.Center),
-			style.Radius(6),
-			style.Background(p.Side),
-			style.BorderWidth(1),
-			style.BorderColor(p.Line),
-		).
-		Children(func() {
-			components.Icon(icon, 12, p.Muted)
-			myui.Text(title).Style(
-				style.Font(components.DefaultTypography.Sans),
-				style.FontSize(11.5),
-				style.FontWeight(500),
-				style.TextColor(p.Muted),
-				style.NoWrap(true),
-			)
-			if strings.TrimSpace(detail) != "" {
-				myui.Text(projectsTruncateRunes(detail, 80)).Style(
-					style.Font(components.DefaultTypography.Mono),
-					style.FontSize(11),
-					style.TextColor(p.Faint),
-					style.NoWrap(true),
-				)
-			}
-		})
-}
-
 func renderInlinePartChip(p components.Palette, part DraftInlinePart, onRemove func()) {
 	icon := "file"
 	bg := p.Side
@@ -1012,15 +1301,16 @@ func renderInlinePartChip(p components.Palette, part DraftInlinePart, onRemove f
 	switch part.Kind {
 	case "skill":
 		icon = SkillIconFor(part.Label)
-		bg = p.OkSoft
-		fg = p.OkInk
+		bg = p.Selected
+		fg = p.Accent
 	case "issue":
-		icon = "board"
+		icon = "issues"
 		bg = p.WarnSoft
 		fg = p.WarnInk
 	case "note":
 		icon = "notes"
-		bg = p.Selected
+		bg = p.OkSoft
+		fg = p.OkInk
 	case "file":
 		if part.IsImage {
 			icon = "media"
@@ -1028,16 +1318,17 @@ func renderInlinePartChip(p components.Palette, part DraftInlinePart, onRemove f
 	}
 	myui.Row().
 		Style(
-			style.Padding(2, 7, 2, 7),
-			style.Gap(4),
+			style.Height(24),
+			style.Padding(0, 6, 0, 8),
+			style.Gap(5),
 			style.Align(style.Center),
-			style.Radius(5),
+			style.Radius(6),
 			style.Background(bg),
 			style.BorderWidth(1),
 			style.BorderColor(p.Line),
 		).
 		Children(func() {
-			components.Icon(icon, 11, fg)
+			components.Icon(icon, 12, fg)
 			myui.Text(part.Label).Style(
 				style.Font(components.DefaultTypography.Mono),
 				style.FontSize(10.5),
@@ -1047,10 +1338,10 @@ func renderInlinePartChip(p components.Palette, part DraftInlinePart, onRemove f
 			if onRemove != nil {
 				myui.ButtonBase().
 					Label("chat-remove-part-"+part.Key).
-					Style(style.Cursor(style.CursorPointer), style.Padding(1)).
+					Style(style.Cursor(style.CursorPointer), style.Padding(2), style.Radius(3), style.Hover(style.Background(p.Hover))).
 					OnClick(onRemove).
 					Children(func() {
-						components.Icon("close", 9.5, p.Faint)
+						components.Icon("close", 10, p.Muted)
 					})
 			}
 		})

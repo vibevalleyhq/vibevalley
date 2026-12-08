@@ -305,12 +305,15 @@ func TestProjectsViewWorkspaceInteractions(t *testing.T) {
 	}
 	tester.Frame()
 
-	// Exercise real session RPC controls: permission mode, runtime refresh, compact, attach, new session.
+	// Exercise real session RPC controls inside 1:1 ChatComposer: permission mode menu, model popover runtime refresh, telemetry compact, attach, new session.
 	for _, label := range []string{
-		"projects-cycle-perm-mode",
+		"chat-permission-mode",
+		"chat-permission-mode-plan",
+		"chat-model-select",
 		"projects-refresh-runtimes",
-		"projects-session-compact",
-		"projects-session-attach",
+		"chat-telemetry-toggle",
+		"chat-telemetry-compact",
+		"chat-attach-file",
 		"projects-new-session",
 	} {
 		if err := tester.Click(label); err != nil {

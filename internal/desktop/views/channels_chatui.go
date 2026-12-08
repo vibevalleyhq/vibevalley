@@ -10,6 +10,7 @@ import (
 
 	"github.com/egoist/mygo/style"
 	myui "github.com/egoist/mygo/ui"
+	"vibevalley.dev/vibevalley/internal/desktop/platform"
 	"vibevalley.dev/vibevalley/internal/desktop/shell"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/kit/ui/components"
@@ -1051,6 +1052,428 @@ func RenderChannelPresenceStrip(p components.Palette, sessions []protocol.Sessio
 					style.TextColor(p.Muted),
 					style.NoWrap(true),
 				)
+			}
+		})
+}
+
+// ChannelReactionPartition separates automated agent/session 👀 acks from human emoji reactions (MessageParts.tsx:363).
+type ChannelReactionPartition struct {
+	HandedBy []string
+	Emojis   []protocol.Reaction
+}
+
+func isChannelHumanParticipant(id string) bool {
+	low := strings.ToLower(strings.TrimSpace(id))
+	return low == "user" || low == "human" || low == "owner" || low == "local" || low == "you" || low == "你"
+}
+
+// PartitionChannelReactions splits automated agent 👀 receipts into HandedBy while preserving human reactions.
+func PartitionChannelReactions(reactions []protocol.Reaction) ChannelReactionPartition {
+	var out ChannelReactionPartition
+	for _, r := range reactions {
+		if r.Emoji == "👀" {
+			var humans []string
+			for _, by := range r.By {
+				if isChannelHumanParticipant(by) {
+					humans = append(humans, by)
+				} else {
+					out.HandedBy = append(out.HandedBy, by)
+				}
+			}
+			if len(humans) > 0 {
+				out.Emojis = append(out.Emojis, protocol.Reaction{Emoji: r.Emoji, By: humans})
+			}
+			continue
+		}
+		if len(r.By) > 0 {
+			out.Emojis = append(out.Emojis, r)
+		}
+	}
+	return out
+}
+
+// SetChannelReplyingMessage attaches or clears a quote-reply target above the channel composer.
+func (w *Workbench) SetChannelReplyingMessage(s *shell.Shell, msg *protocol.ChatMessage) {
+	ex := getChannelExtra(w)
+	channelExtraMu.Lock()
+	if msg == nil {
+		ex.replyingMsg = nil
+	} else {
+		cp := *msg
+		ex.replyingMsg = &cp
+	}
+	channelExtraMu.Unlock()
+	if s != nil {
+		s.Bump()
+	}
+}
+
+// RenderChannelReplyingBanner renders the quote-reply strip above the composer card matching Composer.tsx:471-491.
+func (w *Workbench) RenderChannelReplyingBanner(s *shell.Shell, p components.Palette) {
+	ex := getChannelExtra(w)
+	channelExtraMu.Lock()
+	rep := ex.replyingMsg
+	channelExtraMu.Unlock()
+	if rep == nil {
+		return
+	}
+	who := rep.Name
+	if who == "" {
+		who = s.L("成员", "Member")
+	}
+	myui.Row().
+		Label("channel-replying-banner").
+		Style(
+			style.Width(style.Percent(100)),
+			style.MaxWidth(768),
+			style.MarginBottom(6),
+			style.Padding(5, 8, 5, 10),
+			style.Gap(8),
+			style.Align(style.Center),
+			style.Radius(components.DefaultRadii.MD),
+			style.Background(p.Side),
+			style.BorderWidth(1),
+			style.BorderColor(p.Line),
+		).
+		Children(func() {
+			components.Icon("reply", 12, p.Muted)
+			myui.Text(fmt.Sprintf("%s %s：%s", s.L("回复", "Replying to"), who, truncateDisplayCols(rep.Text, 72))).Style(
+				style.Grow(1),
+				style.MinWidth(0),
+				style.Font(components.DefaultTypography.Sans),
+				style.FontSize(12),
+				style.TextColor(p.Muted),
+				style.NoWrap(true),
+			)
+			myui.ButtonBase().
+				Label("channel-cancel-reply").
+				Tooltip(s.L("取消回复", "Cancel reply")).
+				Style(
+					style.Width(20),
+					style.Height(20),
+					style.NoShrink(true),
+					style.Align(style.Center),
+					style.Justify(style.Center),
+					style.Radius(4),
+					style.Hover(style.Background(p.Hover)),
+					style.Cursor(style.CursorPointer),
+				).
+				OnClick(func() {
+					w.SetChannelReplyingMessage(s, nil)
+				}).
+				Children(func() {
+					components.Icon("close", 11, p.Muted)
+				})
+		})
+}
+
+// RenderChannelEditBox renders the inline message editor matching MessageParts.tsx:708-782.
+func (w *Workbench) RenderChannelEditBox(s *shell.Shell, p components.Palette, msg channelMsgView) {
+	ex := getChannelExtra(w)
+	myui.Column().
+		Label("channel-msg-edit-box-"+string(msg.ID)).
+		Style(style.Width(style.Percent(100)), style.Gap(6), style.PaddingTop(2)).
+		Children(func() {
+			myui.Box().Style(
+				style.Width(style.Percent(100)),
+				style.Padding(6, 10, 6, 10),
+				style.Radius(components.DefaultRadii.MD),
+				style.Background(p.Page),
+				style.BorderWidth(1),
+				style.BorderColor(p.Focus),
+			).Children(func() {
+				eIn := myui.TextInputBase(ex.editMsgDraft)
+				eIn.Style(
+					style.Width(style.Percent(100)),
+					style.Height(26),
+					style.Padding(0),
+					style.Background(style.Transparent),
+					style.BorderWidth(0),
+					style.Font(components.DefaultTypography.Sans),
+					style.FontSize(13.5),
+					style.TextColor(p.Ink),
+				)
+			})
+			myui.Row().Style(style.Width(style.Percent(100)), style.Align(style.Center), style.Justify(style.SpaceBetween), style.Gap(8)).Children(func() {
+				myui.Text(s.L("Enter 保存 · Esc 取消", "Enter to save · Esc to cancel")).Style(
+					style.Font(components.DefaultTypography.Sans),
+					style.FontSize(11.5),
+					style.TextColor(p.Muted),
+					style.NoWrap(true),
+				)
+				myui.Row().Style(style.Gap(6), style.Align(style.Center)).Children(func() {
+					components.ActionButton(s.L("取消", "Cancel"), components.ButtonGhost, p).Label("msg-edit-cancel-" + string(msg.ID)).OnClick(func() {
+						channelExtraMu.Lock()
+						ex.editingMsgID = ""
+						channelExtraMu.Unlock()
+						s.Bump()
+					})
+					components.ActionButton(s.L("保存", "Save"), components.ButtonPrimary, p).Label("msg-edit-save-" + string(msg.ID)).OnClick(func() {
+						_ = w.UpdateChannelMessage(s, msg.ID, ex.editMsgDraft.Get())
+						channelExtraMu.Lock()
+						ex.editingMsgID = ""
+						channelExtraMu.Unlock()
+						s.Bump()
+					})
+				})
+			})
+		})
+}
+
+func floatingToolbarIconBtn(label, tooltip, icon string, iconSize float32, color, hoverColor style.Color, onClick func()) {
+	myui.ButtonBase().
+		Label(label).
+		Tooltip(tooltip).
+		Style(
+			style.Width(28),
+			style.Height(28),
+			style.NoShrink(true),
+			style.Align(style.Center),
+			style.Justify(style.Center),
+			style.Radius(5),
+			style.Hover(style.Background(hoverColor)),
+			style.Cursor(style.CursorPointer),
+		).
+		OnClick(onClick).
+		Children(func() {
+			components.Icon(icon, iconSize, color)
+		})
+}
+
+// RenderFloatingMessageToolbar renders the elevated top-right floating hover action pill matching
+// docs/images/native-chat.png and MessageParts.tsx:613-703:
+// React 😊 | Quote ↩ | Thread 💬 | Pin 📌 | Edit ✎ | More ⋯ | Delete 🗑
+func (w *Workbench) RenderFloatingMessageToolbar(s *shell.Shell, p components.Palette, msg channelMsgView) {
+	ex := getChannelExtra(w)
+	channelExtraMu.Lock()
+	quickReactOpen := ex.quickReactMsgID == msg.ID
+	moreOpen := ex.moreMenuMsgID == msg.ID
+	channelExtraMu.Unlock()
+
+	myui.Column().
+		Label("channel-msg-actions-"+string(msg.ID)).
+		Style(
+			style.Position(style.Absolute),
+			style.Top(0),
+			style.Right(6),
+			style.ZIndex(20),
+			style.Align(style.End),
+			style.Gap(4),
+		).
+		Children(func() {
+			// Primary elevated pill matching docs/images/native-chat.png
+			myui.Row().
+				Label("message-tools-"+string(msg.ID)).
+				Style(
+					style.Align(style.Center),
+					style.Gap(2),
+					style.Padding(2),
+					style.Radius(8),
+					style.Background(p.Elevated),
+					style.BorderWidth(1),
+					style.BorderColor(p.Line),
+					style.Shadow(style.BoxShadow{X: 0, Y: 4, Blur: 14, Color: p.Float}),
+				).
+				Children(func() {
+					// Optional inline quick-reaction strip matching MessageParts.tsx:619-655
+					if quickReactOpen {
+						myui.Row().Style(
+							style.Align(style.Center),
+							style.Gap(2),
+							style.PaddingRight(4),
+							style.BorderWidth(0, 1, 0, 0),
+							style.BorderColor(p.Line),
+						).Children(func() {
+							for i, em := range QuickReactions[:6] {
+								glyph := em
+								myui.ButtonBase().
+									Label(fmt.Sprintf("quick-react-%s-%d", msg.ID, i)).
+									Tooltip(glyph).
+									Style(
+										style.Width(26),
+										style.Height(26),
+										style.Align(style.Center),
+										style.Justify(style.Center),
+										style.Radius(5),
+										style.Hover(style.Background(p.Hover)),
+										style.Cursor(style.CursorPointer),
+									).
+									OnClick(func() {
+										on := ChannelReactionNextOn(msg.Reactions, glyph, "user")
+										_ = w.ToggleMessageReaction(s, msg.ID, glyph, on)
+										channelExtraMu.Lock()
+										ex.quickReactMsgID = ""
+										channelExtraMu.Unlock()
+										s.Bump()
+									}).
+									Children(func() {
+										myui.Text(glyph).Style(style.FontSize(13.5))
+									})
+							}
+							floatingToolbarIconBtn("quick-react-more-"+string(msg.ID), s.L("更多表情", "More emojis"), "add", 13, p.Muted, p.Hover, func() {
+								channelExtraMu.Lock()
+								ex.quickReactMsgID = ""
+								channelExtraMu.Unlock()
+								w.OpenEmojiPicker(s, msg.ID)
+							})
+						})
+					}
+
+					// 1. React 😊
+					reactCol := p.Ink
+					if quickReactOpen {
+						reactCol = p.Accent
+					}
+					floatingToolbarIconBtn("msg-react-"+string(msg.ID), s.L("表情回应", "React"), "react", 15, reactCol, p.Hover, func() {
+						channelExtraMu.Lock()
+						if ex.quickReactMsgID == msg.ID {
+							ex.quickReactMsgID = ""
+						} else {
+							ex.quickReactMsgID = msg.ID
+							ex.moreMenuMsgID = ""
+						}
+						channelExtraMu.Unlock()
+						s.Bump()
+					})
+
+					// 2. Quote / Reply ↩
+					floatingToolbarIconBtn("msg-reply-"+string(msg.ID), s.L("引用回复", "Quote reply"), "reply", 14, p.Ink, p.Hover, func() {
+						w.SetChannelReplyingMessage(s, &protocol.ChatMessage{
+							Id:      msg.ID,
+							Channel: msg.ChannelID,
+							Name:    msg.Author,
+							Text:    msg.Text,
+							At:      msg.At,
+						})
+					})
+
+					// 3. Thread 💬
+					floatingToolbarIconBtn("msg-thread-"+string(msg.ID), s.L("在话题中回复", "Reply in thread"), "thread", 15, p.Ink, p.Hover, func() {
+						_ = w.CreateMessageThread(s, msg.ID)
+						root := protocol.ChatMessage{Id: msg.ID, Channel: msg.ChannelID, Name: msg.Author, Text: msg.Text, At: msg.At}
+						w.OpenChannelPanel(s, ChannelPanelThread, &root)
+					})
+
+					// 4. Pin 📌
+					pinCol := p.Ink
+					if msg.Pinned {
+						pinCol = p.Accent
+					}
+					floatingToolbarIconBtn("msg-pin-"+string(msg.ID), s.L("置顶消息", "Pin message"), "pin", 15, pinCol, p.Hover, func() {
+						_ = w.SetMessagePinned(s, msg.ID, !msg.Pinned)
+					})
+
+					// 5. Edit ✎
+					floatingToolbarIconBtn("msg-edit-"+string(msg.ID), s.L("编辑消息", "Edit message"), "edit", 15, p.Ink, p.Hover, func() {
+						channelExtraMu.Lock()
+						ex.editingMsgID = msg.ID
+						ex.editMsgDraft.Set(msg.Text)
+						ex.moreMenuMsgID = ""
+						ex.quickReactMsgID = ""
+						channelExtraMu.Unlock()
+						s.Bump()
+					})
+
+					// 6. More ⋯
+					moreCol := p.Ink
+					if moreOpen {
+						moreCol = p.Accent
+					}
+					floatingToolbarIconBtn("msg-more-"+string(msg.ID), s.L("更多操作", "More actions"), "more", 15, moreCol, p.Hover, func() {
+						channelExtraMu.Lock()
+						if ex.moreMenuMsgID == msg.ID {
+							ex.moreMenuMsgID = ""
+						} else {
+							ex.moreMenuMsgID = msg.ID
+							ex.quickReactMsgID = ""
+						}
+						channelExtraMu.Unlock()
+						s.Bump()
+					})
+
+					// 7. Delete 🗑
+					floatingToolbarIconBtn("msg-delete-"+string(msg.ID), s.L("删除消息", "Delete message"), "delete", 15, p.Ink, p.BadSoft, func() {
+						_ = w.DeleteChannelMessage(s, msg.ID)
+						channelExtraMu.Lock()
+						ex.activeMsgID = ""
+						ex.hoveredMsgID = ""
+						ex.moreMenuMsgID = ""
+						channelExtraMu.Unlock()
+						s.Bump()
+					})
+				})
+
+			// Compact floating MoreMenu dropdown matching MessageParts.tsx:678-702
+			if moreOpen {
+				myui.Column().
+					Label("msg-more-menu-"+string(msg.ID)).
+					Style(
+						style.Width(176),
+						style.Padding(4),
+						style.Gap(1),
+						style.Radius(8),
+						style.Background(p.Elevated),
+						style.BorderWidth(1),
+						style.BorderColor(p.Line),
+						style.Shadow(style.BoxShadow{X: 0, Y: 6, Blur: 18, Color: p.Float}),
+					).
+					Children(func() {
+						type moreItem struct {
+							label string
+							icon  string
+							text  string
+							fn    func()
+						}
+						items := []moreItem{
+							{"msg-to-issue-" + string(msg.ID), "issues", s.L("转为工单", "Promote to issue"), func() {
+								_ = w.CreateChannelIssue(s, truncateDisplayCols(msg.Text, 64), msg.Repo)
+							}},
+							{"msg-speak-" + string(msg.ID), "record", s.L("语音朗读", "Read aloud"), func() {
+								_ = w.SpeakChannelMessage(s, string(msg.ID), msg.Text)
+							}},
+							{"msg-memory-" + string(msg.ID), "memory", s.L("记入记忆", "Save to memory"), func() {
+								_ = w.SaveMessageMemory(s, msg.Author, msg.Text, msg.Repo)
+							}},
+							{"msg-copy-" + string(msg.ID), "copy", s.L("复制文本", "Copy text"), func() {
+								platform.ClipboardWrite(msg.Text)
+							}},
+							{"msg-unread-" + string(msg.ID), "show", s.L("从此标为未读", "Mark unread here"), func() {
+								_ = w.MarkChannelUnread(s, msg.ChannelID, 1)
+							}},
+						}
+						for _, it := range items {
+							cur := it
+							myui.ButtonBase().
+								Label(cur.label).
+								Style(
+									style.Direction(style.Horizontal),
+									style.Width(style.Percent(100)),
+									style.Height(28),
+									style.PaddingX(8),
+									style.Gap(8),
+									style.Align(style.Center),
+									style.Radius(5),
+									style.Hover(style.Background(p.Hover)),
+									style.Cursor(style.CursorPointer),
+								).
+								OnClick(func() {
+									cur.fn()
+									channelExtraMu.Lock()
+									ex.moreMenuMsgID = ""
+									channelExtraMu.Unlock()
+									s.Bump()
+								}).
+								Children(func() {
+									components.Icon(cur.icon, 13.5, p.Muted)
+									myui.Text(cur.text).Style(
+										style.Font(components.DefaultTypography.Sans),
+										style.FontSize(12),
+										style.TextColor(p.Ink),
+										style.NoWrap(true),
+									)
+								})
+						}
+					})
 			}
 		})
 }

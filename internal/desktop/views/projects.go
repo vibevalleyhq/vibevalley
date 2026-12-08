@@ -91,6 +91,7 @@ type projectsViewState struct {
 	InteractionReplyInput  *myui.Signal[string]
 	PlanRevisionInput      *myui.Signal[string]
 	SwarmBoardQuery        *myui.Signal[string]
+	ModelSearch            *myui.Signal[string]
 	FileFilter             *myui.Signal[string]
 	SelectedFileID         *myui.Signal[string]
 	SidebarVisible         bool
@@ -122,6 +123,7 @@ type projectsViewState struct {
 	Agents                 []protocol.Agent
 	Runtimes               []protocol.RuntimeInfo
 	ActiveRuntime          string
+	ActiveAgentID          string
 	ActiveModel            string
 	ActiveEffort           string
 	ActivePermissionMode   protocol.SessionPermissionMode
@@ -139,7 +141,11 @@ type projectsViewState struct {
 	InteractionChoices     map[string]map[string]bool
 	ChatFollowTail         bool
 	TelemetryOpen          bool
+	ModelMenuOpen          bool
+	ModeMenuOpen           bool
+	ComposerFocused        bool
 	TaskHudOpen            bool
+	TaskHudPinned          bool
 	SwarmOpen              bool
 	SwarmTab               string
 	SwarmSelectedMember    string
@@ -168,6 +174,7 @@ func projectsStateFor(w *Workbench) *projectsViewState {
 		InteractionReplyInput: myui.NewSignal(""),
 		PlanRevisionInput:     myui.NewSignal(""),
 		SwarmBoardQuery:       myui.NewSignal(""),
+		ModelSearch:           myui.NewSignal(""),
 		FileFilter:            myui.NewSignal(""),
 		SelectedFileID:        myui.NewSignal(""),
 		SidebarVisible:        true,
@@ -178,6 +185,7 @@ func projectsStateFor(w *Workbench) *projectsViewState {
 		TerminalState:         surfaces.NewTerminalSurfaceState(),
 		PTYs:                  make(map[string]*projectPTYHandle),
 		ActiveRuntime:         "claude",
+		ActiveModel:           "claude-sonnet-4-6",
 		ActiveEffort:          "medium",
 		ActivePermissionMode:  protocol.SessionPermissionModeAsk,
 		SessionEvents:         make(map[string][]protocol.SessionEvent),
@@ -1995,6 +2003,7 @@ func renderProjectSessionPane(p components.Palette, s *shell.Shell, st *projects
 	if activeRuntime == "" {
 		activeRuntime = st.ActiveRuntime
 	}
+	activeAgentID := st.ActiveAgentID
 	activeModel := st.ActiveModel
 	activeEffort := st.ActiveEffort
 	permMode := st.ActivePermissionMode
@@ -2019,7 +2028,11 @@ func renderProjectSessionPane(p components.Palette, s *shell.Shell, st *projects
 	swarm := st.SessionSwarms[activeSessionID]
 	swarmOpen := st.SwarmOpen
 	telemetryOpen := st.TelemetryOpen
+	modelMenuOpen := st.ModelMenuOpen
+	modeMenuOpen := st.ModeMenuOpen
+	composerFocused := st.ComposerFocused
 	taskHudOpen := st.TaskHudOpen
+	taskHudPinned := st.TaskHudPinned
 	followTail := st.ChatFollowTail
 	voiceRec := st.VoiceRecording
 	primaryTabs := append([]projectPrimaryTab(nil), st.PrimaryTabs...)
@@ -2057,101 +2070,47 @@ func renderProjectSessionPane(p components.Palette, s *shell.Shell, st *projects
 	hudIssues := ResolveHudIssues(issues, activeSessionID, mentionedIssues, 4)
 	hudSummary := SummarizeTaskHud(todos, subagents, swarm, hudIssues, editedFiles, pendingPromptCount, working)
 
+	composerOpts := ChatComposerOptions{
+		SessionID:         activeSessionID,
+		Repo:              repo,
+		ActiveRuntime:     activeRuntime,
+		ActiveAgentID:     activeAgentID,
+		ActiveModel:       activeModel,
+		ActiveEffort:      activeEffort,
+		PermissionMode:    permMode,
+		Runtimes:          runtimes,
+		Agents:            agents,
+		SlashCommands:     slashCmds,
+		Issues:            issues,
+		Notes:             notes,
+		PendingAttachIDs:  pendingAttIDs,
+		PendingAttachName: pendingAttNames,
+		Telemetry:         telemetry,
+		LastTurnMs:        lastTurnMs,
+		TelemetryOpen:     telemetryOpen,
+		ModelMenuOpen:     modelMenuOpen,
+		ModeMenuOpen:      modeMenuOpen,
+		ComposerFocused:   composerFocused,
+		TaskHudOpen:       taskHudOpen,
+		TaskHudPinned:     taskHudPinned,
+		SwarmOpen:         swarmOpen,
+		VoiceRecording:    voiceRec,
+		Working:           working,
+		Todos:             todos,
+		Subagents:         subagents,
+		Swarm:             swarm,
+		HudIssues:         hudIssues,
+		EditedFiles:       editedFiles,
+		HudSummary:        hudSummary,
+		PrimaryTabs:       primaryTabs,
+		ActiveTabID:       activeTabID,
+	}
+
 	myui.Column().
 		Label("projects-session-pane").
-		Style(style.Grow(1), style.MinHeight(0), style.Width(style.Percent(100)), style.Background(p.Page)).
+		Style(style.Grow(1), style.MinHeight(0), style.Width(style.Percent(100)), style.Background(p.Page), style.Overflow(style.Clip)).
 		Children(func() {
-			// Real session control bar (runtime picker, refresh, permission mode, swarm toggle, compact, stop)
-			myui.Row().
-				Style(
-					style.NoShrink(true),
-					style.Height(36),
-					style.PaddingX(16),
-					style.Gap(6),
-					style.Align(style.Center),
-					style.Justify(style.SpaceBetween),
-					style.Background(p.Page),
-					style.BorderWidth(0, 0, 1, 0),
-					style.BorderColor(p.Line),
-				).
-				Children(func() {
-					myui.Row().Style(style.Align(style.Center), style.Gap(6)).Children(func() {
-						components.ActionButtonWithIcon("runtimes", activeRuntime, components.ButtonSecondary, p).
-							Label("projects-cycle-runtime").
-							Style(style.Height(24), style.PaddingX(8)).
-							OnClick(func() {
-								st.mu.Lock()
-								names := []string{"claude", "codex", "opencode", "antigravity"}
-								if len(runtimes) > 0 {
-									names = make([]string, 0, len(runtimes))
-									for _, r := range runtimes {
-										if r.Id != "" {
-											names = append(names, r.Id)
-										}
-									}
-								}
-								next := names[0]
-								for i, n := range names {
-									if n == st.ActiveRuntime {
-										next = names[(i+1)%len(names)]
-										break
-									}
-								}
-								st.ActiveRuntime = next
-								st.mu.Unlock()
-								st.bump(s)
-							})
-
-						components.IconToggleButton("refresh", 12.5, s.L("刷新运行时", "Refresh Runtimes"), false, p).
-							Label("projects-refresh-runtimes").
-							OnClick(func() {
-								st.refreshRuntimesRPC(s)
-							})
-
-						components.ActionButton(string(permMode), components.ButtonSecondary, p).
-							Label("projects-cycle-perm-mode").
-							Style(style.Height(24), style.PaddingX(8)).
-							OnClick(func() {
-								st.cycleSessionPermissionConfigRPC(s, activeSessionID)
-							})
-					})
-
-					myui.Row().Style(style.Align(style.Center), style.Gap(4)).Children(func() {
-						if swarm != nil {
-							components.ActionButtonWithIcon("agents", fmt.Sprintf("Swarm %d/%d", swarm.WorkingCount, len(swarm.Members)), components.ButtonSecondary, p).
-								Label("chat-swarm-toggle").
-								Style(style.Height(24), style.PaddingX(8)).
-								OnClick(func() {
-									st.mu.Lock()
-									st.SwarmOpen = !st.SwarmOpen
-									st.mu.Unlock()
-									st.bump(s)
-								})
-						}
-						if activeSessionID != "" {
-							components.ActionButton(s.L("压缩", "Compact"), components.ButtonGhost, p).
-								Label("projects-session-compact").
-								Style(style.Height(24), style.PaddingX(7)).
-								OnClick(func() {
-									st.compactSessionRPC(s, activeSessionID)
-								})
-							components.ActionButtonWithIcon("stop", s.L("停止", "Stop"), components.ButtonGhost, p).
-								Label("projects-session-stop").
-								Style(style.Height(24), style.PaddingX(7)).
-								OnClick(func() {
-									st.stopSessionRPC(s, activeSessionID)
-								})
-						} else {
-							components.ActionButtonWithIcon("add", s.L("打开工作区会话", "Open Session"), components.ButtonSecondary, p).
-								Label("projects-open-workspace-session").
-								Style(style.Height(24), style.PaddingX(8)).
-								OnClick(func() {
-									st.openWorkspaceSessionRPC(s, repo, "")
-								})
-						}
-					})
-				})
-
+			// Real ChatPane.tsx has NO sub-toolbar above ChatFeed — feed sits directly under the primary tab strip.
 			if notice != "" {
 				components.NoticeStrip("info", notice, s.L("关闭", "Dismiss"), components.TagToneInfo, func() {
 					st.mu.Lock()
@@ -2166,50 +2125,37 @@ func renderProjectSessionPane(p components.Palette, s *shell.Shell, st *projects
 				SwarmPanel(p, s, st, activeSessionID, swarm)
 			}
 
-			// Full Turn-Grouped Agent ChatFeed (Markdown, Thinking, ActivityWidgets, ToolPreviews, PlanCard, PromptCards)
-			ChatFeed(p, s, st, ChatFeedOptions{
-				SessionID:         activeSessionID,
-				Repo:              repo,
-				Events:            events,
-				ResolvedRequests:  resolved,
-				ExpandedKeys:      expanded,
-				DeniedToolSeqs:    deniedSeqs,
-				TurnDurations:     turnDurations,
-				ActiveChildConvID: activeChildID,
-				ChildSteps:        childSteps,
-				FollowTail:        followTail,
-			})
+			// Feed Viewport + Absolute Middle-Right FloatingTaskHud (matching ChatPane.tsx + FloatingTaskHud.tsx)
+			myui.Box().
+				Label("chat-feed-viewport").
+				Style(
+					style.Position(style.Relative),
+					style.Grow(1),
+					style.MinHeight(0),
+					style.Width(style.Percent(100)),
+					style.Overflow(style.Clip),
+				).
+				Children(func() {
+					ChatFeed(p, s, st, ChatFeedOptions{
+						SessionID:         activeSessionID,
+						Repo:              repo,
+						ActiveRuntime:     activeRuntime,
+						Events:            events,
+						ResolvedRequests:  resolved,
+						ExpandedKeys:      expanded,
+						DeniedToolSeqs:    deniedSeqs,
+						TurnDurations:     turnDurations,
+						ActiveChildConvID: activeChildID,
+						ChildSteps:        childSteps,
+						FollowTail:        followTail,
+						Working:           working,
+					})
 
-			// Full Agent ChatComposer (FloatingTaskHud, SlashMenu, MentionMenu, HashRefMenu, AttachmentThumbs, BranchChip, TelemetryPopover)
-			ChatComposer(p, s, st, ChatComposerOptions{
-				SessionID:         activeSessionID,
-				Repo:              repo,
-				ActiveRuntime:     activeRuntime,
-				ActiveModel:       activeModel,
-				ActiveEffort:      activeEffort,
-				PermissionMode:    permMode,
-				Runtimes:          runtimes,
-				Agents:            agents,
-				SlashCommands:     slashCmds,
-				Issues:            issues,
-				Notes:             notes,
-				PendingAttachIDs:  pendingAttIDs,
-				PendingAttachName: pendingAttNames,
-				Telemetry:         telemetry,
-				LastTurnMs:        lastTurnMs,
-				TelemetryOpen:     telemetryOpen,
-				TaskHudOpen:       taskHudOpen,
-				VoiceRecording:    voiceRec,
-				Working:           working,
-				Todos:             todos,
-				Subagents:         subagents,
-				Swarm:             swarm,
-				HudIssues:         hudIssues,
-				EditedFiles:       editedFiles,
-				HudSummary:        hudSummary,
-				PrimaryTabs:       primaryTabs,
-				ActiveTabID:       activeTabID,
-			})
+					FloatingTaskHud(p, s, st, composerOpts)
+				})
+
+			// Unified 1:1 ChatComposer Card + Footer Row below it
+			ChatComposer(p, s, st, composerOpts)
 		})
 }
 

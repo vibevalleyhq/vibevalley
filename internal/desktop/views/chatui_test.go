@@ -292,6 +292,16 @@ func TestChatUIFeedMarkdownThinkingAndToolPreviews(t *testing.T) {
 	sh, wb, tester, tr := newProjectsVideoWorkbench(t, false)
 	sh.Navigate("/projects")
 	tester.Frame()
+	saveTestPNG(t, tester, "chat-empty.png")
+
+	// Clicking a starter prompt in empty state populates the composer draft cleanly.
+	if err := tester.Click("chat-empty-example-0"); err != nil {
+		t.Fatalf("click empty state example prompt: %v", err)
+	}
+	tester.Frame()
+	if views.SnapshotProjectsChatUI(wb).Draft == "" {
+		t.Fatalf("expected starter example click to populate draft")
+	}
 
 	events := []protocol.SessionEvent{
 		{Seq: 1, Time: 1_700_000_001_000, Type: protocol.SessionEventTypeUserMessage, Text: "Audit @main.go and fix #1"},
@@ -328,15 +338,19 @@ func TestChatUIFeedMarkdownThinkingAndToolPreviews(t *testing.T) {
 	}
 	views.InjectProjectsChatStateForTest(wb, sh, "sess-chat-1", events, nil, nil)
 	tester.Frame()
-	saveTestPNG(t, tester, "projects-chat-active-light.png")
+	// Expand the folded ActivityGroup so ThinkingBlock + Bash/Edit/Subagent ToolCallCards are visible in chat-active.png!
+	if err := tester.Click("chat-activity-toggle-act:2"); err != nil {
+		t.Fatalf("expand ActivityGroup: %v", err)
+	}
+	tester.Frame()
+	saveTestPNG(t, tester, "chat-active.png")
 
-	// Expand thinking accordion, Bash tool preview, Edit diff preview, and subagent childTranscript RPC.
+	// Expand Bash tool preview, Edit diff preview, and open subagent childTranscript RPC.
 	for _, label := range []string{
-		"chat-thinking-toggle-2",
 		"chat-tool-toggle-3",
 		"chat-tool-toggle-4",
 		"chat-subagent-open-5",
-		"chat-jump-bottom",
+		"chat-forward-6",
 	} {
 		if err := tester.Click(label); err != nil {
 			t.Fatalf("click %q failed: %v", label, err)
@@ -345,8 +359,8 @@ func TestChatUIFeedMarkdownThinkingAndToolPreviews(t *testing.T) {
 	}
 
 	snap := views.SnapshotProjectsChatUI(wb)
-	if !snap.ExpandedKeys["think:2"] || !snap.ExpandedKeys["tool:3"] || !snap.ExpandedKeys["tool:4"] {
-		t.Fatalf("expected thinking and tool previews expanded, got %v", snap.ExpandedKeys)
+	if !snap.ExpandedKeys["act:2"] || !snap.ExpandedKeys["tool:3"] || !snap.ExpandedKeys["tool:4"] {
+		t.Fatalf("expected ActivityGroup and tool previews expanded, got %v", snap.ExpandedKeys)
 	}
 	tr.mu.Lock()
 	childCalls := tr.ops[protocol.EndpointSessionChildTranscript.Op()]
@@ -492,7 +506,7 @@ func TestChatUISlashMentionHashMenusAndAttachments(t *testing.T) {
 	}
 
 	// 4. Attach file via attachment.create and remove thumbnail chip.
-	if err := tester.Click("projects-session-attach"); err != nil {
+	if err := tester.Click("chat-attach-file"); err != nil {
 		t.Fatalf("attach file: %v", err)
 	}
 	tester.Frame()
@@ -531,14 +545,51 @@ func TestChatUIFloatingTaskHudTelemetryAndConfigPills(t *testing.T) {
 	views.InjectProjectsChatStateForTest(wb, sh, "sess-hud", events, nil, nil)
 	tester.Frame()
 
-	// Toggle FloatingTaskHud open/closed.
-	if err := tester.Click("chat-task-hud-toggle"); err != nil {
-		t.Fatalf("expand FloatingTaskHud: %v", err)
+	// Expand middle-right FloatingTaskHud radar pill -> pin -> collapse.
+	if err := tester.Click("chat-task-hud-pill"); err != nil {
+		t.Fatalf("expand FloatingTaskHud pill: %v", err)
 	}
 	tester.Frame()
 	if !views.SnapshotProjectsChatUI(wb).TaskHudOpen {
-		t.Fatalf("expected FloatingTaskHud open")
+		t.Fatalf("expected FloatingTaskHud card open")
 	}
+	if err := tester.Click("chat-task-hud-pin"); err != nil {
+		t.Fatalf("pin FloatingTaskHud: %v", err)
+	}
+	tester.Frame()
+	if err := tester.Click("chat-task-hud-collapse"); err != nil {
+		t.Fatalf("collapse FloatingTaskHud: %v", err)
+	}
+	tester.Frame()
+
+	// Open 2-column chat-model-popover, capture chat-model-popover.png, select model & thought level!
+	if err := tester.Click("chat-model-select"); err != nil {
+		t.Fatalf("open chat-model-popover: %v", err)
+	}
+	tester.Frame()
+	saveTestPNG(t, tester, "chat-model-popover.png")
+	if err := tester.Click("chat-model-option-claude-opus-4-6"); err != nil {
+		t.Fatalf("select claude-opus-4-6: %v", err)
+	}
+	tester.Frame()
+	if err := tester.Click("chat-model-select"); err != nil {
+		t.Fatalf("re-open model popover for thought level: %v", err)
+	}
+	tester.Frame()
+	if err := tester.Click("chat-thought-level-high"); err != nil {
+		t.Fatalf("select high thought level: %v", err)
+	}
+	tester.Frame()
+
+	// Open 3-item permission mode menu and pick bypass/auto.
+	if err := tester.Click("chat-permission-mode"); err != nil {
+		t.Fatalf("open permission mode menu: %v", err)
+	}
+	tester.Frame()
+	if err := tester.Click("chat-permission-mode-bypass"); err != nil {
+		t.Fatalf("pick bypass mode: %v", err)
+	}
+	tester.Frame()
 
 	// Open TelemetryPopover and click one-click /compact.
 	if err := tester.Click("chat-telemetry-toggle"); err != nil {
@@ -553,16 +604,14 @@ func TestChatUIFloatingTaskHudTelemetryAndConfigPills(t *testing.T) {
 	}
 	tester.Frame()
 
-	// Cycle model, effort, permission mode, and voice dictate.
-	for _, label := range []string{"chat-model-cycle", "chat-effort-cycle", "chat-mode-pill", "chat-voice-dictate"} {
-		if err := tester.Click(label); err != nil {
-			t.Fatalf("click footer control %q: %v", label, err)
-		}
-		tester.Frame()
+	// Toggle microphone dictate.
+	if err := tester.Click("chat-voice-dictate"); err != nil {
+		t.Fatalf("click voice dictate: %v", err)
 	}
+	tester.Frame()
 
 	snap := views.SnapshotProjectsChatUI(wb)
-	if snap.ActiveModel == "" || snap.ActiveEffort != "high" || !snap.VoiceRecording {
+	if snap.ActiveModel != "claude-opus-4-6" || snap.ActiveEffort != "high" || !snap.VoiceRecording {
 		t.Fatalf("unexpected footer config state: model=%q effort=%q voice=%v", snap.ActiveModel, snap.ActiveEffort, snap.VoiceRecording)
 	}
 	tr.mu.Lock()
@@ -604,8 +653,8 @@ func TestChatUISwarmPanelOverviewRosterTranscriptAndBoard(t *testing.T) {
 	views.InjectProjectsChatStateForTest(wb, sh, "sess-swarm", nil, swarm, nil)
 	tester.Frame()
 
-	// Open SwarmPanel via header toggle.
-	if err := tester.Click("chat-swarm-toggle"); err != nil {
+	// Open SwarmPanel via composer chat-swarm-pill.
+	if err := tester.Click("chat-swarm-pill"); err != nil {
 		t.Fatalf("open SwarmPanel: %v", err)
 	}
 	tester.Frame()
@@ -685,7 +734,7 @@ func TestChatSkillIconMapping(t *testing.T) {
 		"vv-pr":    "branch",
 		"verify":   "check",
 		"media":    "media",
-		"voice":    "audio",
+		"voice":    "record",
 		"search":   "search",
 		"swarm":    "agents",
 		"shell":    "terminal",
@@ -784,8 +833,8 @@ func TestChatUIMultiSelectInteractionAndStopButton(t *testing.T) {
 	}
 	tester.Frame()
 
-	// Stop active run via composer Stop button.
-	if err := tester.Click("chat-composer-stop"); err != nil {
+	// Stop active run via composer 28x28 berry Stop button.
+	if err := tester.Click("chat-stop"); err != nil {
 		t.Fatalf("click composer stop button: %v", err)
 	}
 	tester.Frame()
