@@ -3,9 +3,38 @@ package surfaces
 import (
 	"github.com/egoist/mygo/style"
 	myui "github.com/egoist/mygo/ui"
+	mymd "github.com/egoist/mygo/ui/markdown"
 	"vibevalley.dev/vibevalley/kit/ui/components"
 	"vibevalley.dev/vibevalley/kit/ui/widgets"
 )
+
+// PapertrailsMarkdownOptions returns MyGo's official markdown.View options styled
+// with VibeValley's Papertrails typography and semantic palette tokens.
+func PapertrailsMarkdownOptions(p components.Palette) *mymd.Options {
+	return &mymd.Options{
+		Theme: &mymd.Theme{
+			FontSize:            13.5,
+			Font:                components.DefaultTypography.Sans,
+			CodeFont:            components.DefaultTypography.Mono,
+			LineHeight:          1.55,
+			CodeLineHeight:      1.4,
+			Text:                p.Ink,
+			Muted:               p.Muted,
+			Link:                p.Accent,
+			Strong:              p.Ink,
+			Code:                p.Ink,
+			CodeBackground:      p.CodeBg,
+			CodeBlockBackground: p.CodeBg,
+			CodeBlockBorder:     p.Line,
+			QuoteBar:            p.LineStrong,
+			QuoteText:           p.Muted,
+			Rule:                p.Line,
+			TableBorder:         p.Line,
+			TableHeader:         p.Side,
+			Checkbox:            p.Accent,
+		},
+	}
+}
 
 // ViewerMode selects how ViewerSurface displays its content.
 type ViewerMode uint8
@@ -39,8 +68,6 @@ type ViewerSurfaceOptions struct {
 	Content     string
 	OldContent  string
 	DiffLines   []widgets.DiffLine
-	MarkdownDoc *widgets.MarkdownDocument
-	MDParser    widgets.MarkdownParser
 	Highlight   widgets.LineHighlighter
 	LayoutCache *components.LayoutCache
 	Width       float32
@@ -105,7 +132,7 @@ func ViewerSurface(p components.Palette, state *ViewerSurfaceState, opts ViewerS
 							state.Mode.Set(ViewerDiff)
 						})
 					}
-					if opts.Language == "markdown" || opts.Language == "md" || opts.MarkdownDoc != nil || state.Mode.Peek() == ViewerMarkdown {
+					if opts.Language == "markdown" || opts.Language == "md" || state.Mode.Peek() == ViewerMarkdown {
 						components.IconToggleButton("notes", 13, "Markdown preview", false, p).OnClick(func() {
 							state.Mode.Set(ViewerMarkdown)
 						})
@@ -143,15 +170,10 @@ func ViewerSurface(p components.Palette, state *ViewerSurfaceState, opts ViewerS
 							}
 							widgets.DiffView(p, widgets.DiffViewOptions{Lines: lines})
 						case ViewerMarkdown:
-							widgets.MarkdownView(p, widgets.MarkdownViewOptions{
-								Source:    opts.Content,
-								Document:  opts.MarkdownDoc,
-								Parser:    opts.MDParser,
-								Highlight: opts.Highlight,
-								Cache:     opts.LayoutCache,
-								Width:     max(float32(200), width-24),
-								OnCopy:    opts.OnCopy,
-							})
+							mymd.View(opts.Content, PapertrailsMarkdownOptions(p)).Style(
+								style.Width(style.Percent(100)),
+								style.MaxWidth(max(float32(200), width-24)),
+							)
 						default:
 							widgets.CodeBlock(p, widgets.CodeBlockOptions{
 								Language:        opts.Language,

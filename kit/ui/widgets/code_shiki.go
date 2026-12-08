@@ -6,7 +6,7 @@ import (
 )
 
 // ShikiHighlight highlights source code using kit/shiki's VibeValley warm light/dark theme
-// and converts tokens into CodeLines for GPU rendering in CodeBlock and MarkdownView.
+// and converts tokens into CodeLines for GPU rendering in CodeBlock.
 func ShikiHighlight(lang, code string, dark bool) []CodeLine {
 	hc := shiki.HighlightMode(code, lang, dark)
 	if hc == nil || len(hc.Lines) == 0 {

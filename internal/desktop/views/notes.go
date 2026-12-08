@@ -15,6 +15,7 @@ import (
 
 	"github.com/egoist/mygo/style"
 	myui "github.com/egoist/mygo/ui"
+	mymd "github.com/egoist/mygo/ui/markdown"
 	"vibevalley.dev/vibevalley/internal/desktop/platform"
 	"vibevalley.dev/vibevalley/internal/desktop/shell"
 	"vibevalley.dev/vibevalley/internal/note"
@@ -4009,9 +4010,7 @@ func renderNotesExtraDocBlock(
 
 func renderNotesRichInlineText(p components.Palette, c nfPalette, txt string) {
 	if strings.ContainsAny(txt, "*`[") || strings.Contains(txt, "\n") {
-		widgets.MarkdownView(p, widgets.MarkdownViewOptions{
-			Source: txt,
-		})
+		mymd.View(txt, surfaces.PapertrailsMarkdownOptions(p)).Style(style.Width(style.Percent(100)))
 		return
 	}
 	myui.Text(txt).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(13.5), style.LineHeight(1.6), style.TextColor(c.ink))
@@ -4561,11 +4560,10 @@ func renderNotesMarkdownPane(p components.Palette, c nfPalette, s *shell.Shell, 
 			Style(style.Grow(1), style.Align(style.Center), style.PaddingX(44), style.PaddingY(28), style.Background(c.canvasBg)).
 			Children(func() {
 				myui.Column().Style(style.Width(style.Percent(100)), style.MaxWidth(760)).Children(func() {
-					widgets.MarkdownView(p, widgets.MarkdownViewOptions{
-						Source: source,
-						Cache:  s.Env.LayoutCache,
-						Width:  720,
-					})
+					mymd.View(source, surfaces.PapertrailsMarkdownOptions(p)).Style(
+						style.Width(style.Percent(100)),
+						style.MaxWidth(720),
+					)
 				})
 			})
 	})

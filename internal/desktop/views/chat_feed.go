@@ -2,18 +2,20 @@ package views
 
 import (
 	"fmt"
+	"path/filepath"
 	"strings"
 	"time"
-	"vibevalley.dev/vibevalley/locales"
 
 	"github.com/egoist/mygo/style"
 	myui "github.com/egoist/mygo/ui"
 	"vibevalley.dev/vibevalley/internal/desktop/platform"
 	"vibevalley.dev/vibevalley/internal/desktop/shell"
 	"vibevalley.dev/vibevalley/internal/protocol"
+	"vibevalley.dev/vibevalley/internal/rich"
 	"vibevalley.dev/vibevalley/internal/workspace"
 	"vibevalley.dev/vibevalley/kit/ui/components"
 	"vibevalley.dev/vibevalley/kit/ui/widgets"
+	"vibevalley.dev/vibevalley/locales"
 )
 
 // ChatFeedOptions configures the 1:1 ChatFeed & ActivityWidgets renderer.
@@ -431,13 +433,43 @@ func renderChatAssistantMessage(
 		Label(fmt.Sprintf("chat-assistant-msg-%d", ev.Seq)).
 		Style(style.Width(style.Percent(100)), style.Padding(2, 4, 2, 4), style.Gap(4)).
 		Children(func() {
-			widgets.MarkdownView(p, widgets.MarkdownViewOptions{
-				Source:    ev.Text,
-				Streaming: streaming,
-				Highlight: widgets.ShikiHighlight,
-				Width:     640,
-				OnCopy: func(code string) {
+			baseDir := ""
+			if repo != nil {
+				baseDir = repo.Path
+			}
+			rich.VvMarkdown(p, rich.VvMarkdownProps{
+				Source:      ev.Text,
+				Size:        rich.MarkdownSizeBase,
+				BaseDir:     baseDir,
+				Mentions:    true,
+				Streaming:   streaming,
+				AllowGenUI:  true,
+				AllowWidget: true,
+				Width:       640,
+				Highlight:   widgets.ShikiHighlight,
+				OnCodeCopy: func(code string) {
 					platform.ClipboardWrite(code)
+				},
+				OnLinkPress: func(linkEv rich.VvLinkPressEvent) {
+					if parsed, ok := rich.ParseFileURL(linkEv.URL); ok && repo != nil {
+						rel := parsed.Path
+						if repo.Path != "" {
+							if r, err := filepath.Rel(repo.Path, parsed.Path); err == nil && !strings.HasPrefix(r, "..") {
+								rel = r
+							}
+						}
+						st.openFileInPrimarySource(s, repo, rel)
+					}
+				},
+				OnIssuePress: func(_ rich.VvIssuePressEvent) {
+					if s != nil {
+						s.Navigate(string(shell.RouteBoard))
+					}
+				},
+				OnNotePress: func(_ rich.VvNotePressEvent) {
+					if s != nil {
+						s.Navigate(string(shell.RouteNotes))
+					}
 				},
 			})
 
@@ -930,10 +962,17 @@ func PlanCard(
 				Label("chat-plan-body-"+req.RequestId).
 				Style(style.Width(style.Percent(100)), style.Padding(4, 4, 4, 4)).
 				Children(func() {
-					widgets.MarkdownView(p, widgets.MarkdownViewOptions{
-						Source:    planMarkdown,
-						Highlight: widgets.ShikiHighlight,
-						Width:     580,
+					rich.VvMarkdown(p, rich.VvMarkdownProps{
+						Source:      planMarkdown,
+						Size:        rich.MarkdownSizeSm,
+						Mentions:    true,
+						AllowGenUI:  true,
+						AllowWidget: true,
+						Width:       580,
+						Highlight:   widgets.ShikiHighlight,
+						OnCodeCopy: func(code string) {
+							platform.ClipboardWrite(code)
+						},
 					})
 				})
 

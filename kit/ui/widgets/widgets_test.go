@@ -123,23 +123,21 @@ func TestBlockEditorIME_Split_UndoRedo(t *testing.T) {
 	}
 }
 
-func TestCodeBlockDiffAndMarkdownView(t *testing.T) {
+func TestCodeBlockAndDiffView(t *testing.T) {
 	p := components.DarkPalette
 	diffLines := widgets.ComputeLineDiff("line1\nold\nline3", "line1\nnew\nline3")
 	if len(diffLines) != 4 {
 		t.Fatalf("expected 4 diff lines, got %d: %+v", len(diffLines), diffLines)
 	}
 	copied := ""
-	cache := components.NewLayoutCache(64, 1024*1024)
 
 	tester := myui.NewTester(func() {
 		components.ApplyTheme(p)
 		myui.Column().Style(style.Padding(8), style.Gap(8), style.Width(560), style.Height(500)).Children(func() {
-			widgets.MarkdownView(p, widgets.MarkdownViewOptions{
-				Source: "# Title\n\nHello **world**\n\n```go\nfmt.Println(1)\n```\n",
-				Cache:  cache,
-				Width:  520,
-				OnCopy: func(code string) { copied = code },
+			widgets.CodeBlock(p, widgets.CodeBlockOptions{
+				Language: "go",
+				Code:     "fmt.Println(1)",
+				OnCopy:   func(code string) { copied = code },
 			})
 			widgets.DiffView(p, widgets.DiffViewOptions{
 				Title: "demo.go",
