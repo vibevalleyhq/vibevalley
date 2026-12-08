@@ -38,6 +38,7 @@ type runtimesViewState struct {
 	sidebarOpen      bool
 	inspectorOpen    bool
 	modelPickerOpen  bool
+	modelPickerSig   *myui.Signal[bool]
 	syncedSelectedID string
 	binPathInput     *myui.Signal[string]
 	maxWorkingInput  *myui.Signal[string]
@@ -58,6 +59,7 @@ func getRuntimesState(w *Workbench) *runtimesViewState {
 	}
 	st := &runtimesViewState{
 		sidebarOpen:     true,
+		modelPickerSig:  myui.NewSignal(false),
 		binPathInput:    myui.NewSignal(""),
 		maxWorkingInput: myui.NewSignal(""),
 		envKeyInput:     myui.NewSignal(""),
@@ -647,73 +649,61 @@ func renderRuntimeSettingsCard(s *shell.Shell, p components.Palette, st *runtime
 			false,
 			p,
 			func() {
-				myui.Column().Style(style.Align(style.End), style.Gap(4)).Children(func() {
-					myui.ButtonBase().
-						Label("Default Model Selector").
-						Style(
-							style.Direction(style.Horizontal),
-							style.Width(216),
-							style.Height(30),
-							style.PaddingX(10),
-							style.Align(style.Center),
-							style.Justify(style.SpaceBetween),
-							style.Radius(components.DefaultRadii.MD),
-							style.Background(p.Elevated),
-							style.BorderWidth(1),
-							style.BorderColor(p.Line),
-							style.Hover(style.BorderColor(p.LineStrong)),
-							style.Cursor(style.CursorPointer),
-						).
-						OnClick(func() {
-							runtimesStateMu.Lock()
-							st.modelPickerOpen = !st.modelPickerOpen
-							runtimesStateMu.Unlock()
+				menu := components.Menu(st.modelPickerSig, p)
+				menu.Trigger.
+					Label("Default Model Selector").
+					Style(
+						style.Direction(style.Horizontal),
+						style.Width(216),
+						style.Height(30),
+						style.PaddingX(10),
+						style.Gap(6),
+						style.Align(style.Center),
+						style.Justify(style.SpaceBetween),
+						style.Radius(components.DefaultRadii.MD),
+						style.Background(p.Elevated),
+						style.BorderWidth(1),
+						style.BorderColor(p.Line),
+						style.Hover(style.BorderColor(p.LineStrong)),
+						style.Cursor(style.CursorPointer),
+					).
+					Children(func() {
+						components.EllipsisText(selectedModelLabel,
+							style.Grow(1),
+							style.MinWidth(0),
+							style.Font(components.DefaultTypography.Sans),
+							style.FontSize(12.5),
+							style.FontWeight(400),
+							style.TextColor(p.Ink),
+						)
+						components.Icon("choose", 12, p.Faint)
+					})
+				if len(models) > 0 {
+					menu.Popup(216, func() {
+						menu.Item("", locales.RuntimesRuntimeDefault(), "", false, func() {
+							next := rt.Settings
+							next.DefaultModel = ""
+							next.DefaultEffort = ""
+							saveRuntimeSettings(s, st, rt.Id, next)
 							s.Bump()
-						}).
-						Children(func() {
-							myui.Text(selectedModelLabel).Style(
-								style.Font(components.DefaultTypography.Sans),
-								style.FontSize(12.5),
-								style.FontWeight(400),
-								style.TextColor(p.Ink),
-								style.SingleLine(true),
-							)
-							components.Icon("choose", 12, p.Faint)
 						})
-
-					if modelPickerOpen && len(models) > 0 {
-						components.PopoverSurface(216, p, func() {
-							components.MenuRow("", locales.RuntimesRuntimeDefault(), "", false, p).OnClick(func() {
+						limit := min(len(models), 8)
+						for i := range limit {
+							m := models[i]
+							lbl := m.Id
+							if m.Name != "" && m.Name != m.Id {
+								lbl = m.Name
+							}
+							menu.Item("", lbl, "", false, func() {
 								next := rt.Settings
-								next.DefaultModel = ""
+								next.DefaultModel = m.Id
 								next.DefaultEffort = ""
 								saveRuntimeSettings(s, st, rt.Id, next)
-								runtimesStateMu.Lock()
-								st.modelPickerOpen = false
-								runtimesStateMu.Unlock()
 								s.Bump()
 							})
-							limit := min(len(models), 8)
-							for i := range limit {
-								m := models[i]
-								lbl := m.Id
-								if m.Name != "" && m.Name != m.Id {
-									lbl = m.Name
-								}
-								components.MenuRow("", lbl, "", false, p).OnClick(func() {
-									next := rt.Settings
-									next.DefaultModel = m.Id
-									next.DefaultEffort = ""
-									saveRuntimeSettings(s, st, rt.Id, next)
-									runtimesStateMu.Lock()
-									st.modelPickerOpen = false
-									runtimesStateMu.Unlock()
-									s.Bump()
-								})
-							}
-						})
-					}
-				})
+						}
+					})
+				}
 			},
 		)
 
@@ -950,12 +940,12 @@ func renderRuntimeModelsCard(s *shell.Shell, p components.Palette, rt protocol.R
 				style.Justify(style.SpaceBetween),
 			).Children(func() {
 				myui.Row().Style(style.Grow(1), style.MinWidth(0), style.Align(style.Center), style.Gap(8)).Children(func() {
-					myui.Text(m.Id).Style(
+					components.EllipsisText(m.Id,
+						style.MinWidth(0),
 						style.Font(components.DefaultTypography.Mono),
 						style.FontSize(12.5),
 						style.FontWeight(400),
 						style.TextColor(p.Ink),
-						style.SingleLine(true),
 					)
 					if m.IsDefault {
 						myui.Box().Style(
@@ -1303,6 +1293,9 @@ func syncRuntimeEditorSignalsLocked(st *runtimesViewState, rt protocol.RuntimeIn
 		st.maxWorkingInput.Set("")
 	}
 	st.modelPickerOpen = false
+	if st.modelPickerSig != nil {
+		st.modelPickerSig.Set(false)
+	}
 }
 
 func selectRuntimeItem(st *runtimesViewState, rt protocol.RuntimeInfo) {

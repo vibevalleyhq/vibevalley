@@ -957,12 +957,13 @@ func (w *Workbench) renderSettingsSidebar(s *shell.Shell, p components.Palette, 
 						).
 						Children(func() {
 							components.Icon("search", 13.5, p.Faint)
-							myui.Text(locales.SettingsSearchSettings()).Style(
+							components.EllipsisText(locales.SettingsSearchSettings(),
+								style.Grow(1),
+								style.MinWidth(0),
 								style.Font(components.DefaultTypography.Sans),
 								style.FontSize(12),
 								style.FontWeight(400),
 								style.TextColor(p.Faint),
-								style.SingleLine(true),
 							)
 						})
 				})
@@ -1023,12 +1024,13 @@ func (w *Workbench) renderSettingsSidebar(s *shell.Shell, p components.Palette, 
 											myui.Box().Style(style.Width(2), style.Height(14), style.Radius(components.DefaultRadii.Full), style.Background(p.Accent), style.NoShrink(true))
 										}
 										components.Icon(cur.icon, 14, fg)
-										myui.Text(cur.text).Style(
+										components.EllipsisText(cur.text,
+											style.Grow(1),
+											style.MinWidth(0),
 											style.Font(components.DefaultTypography.Sans),
 											style.FontSize(13),
 											style.FontWeight(500),
 											style.TextColor(fg),
-											style.SingleLine(true),
 										)
 									})
 							}
@@ -1214,7 +1216,7 @@ func (w *Workbench) renderGeneralSettingsPanel(s *shell.Shell, p components.Pale
 				settingsCard(p, func() {
 					settingsCardRow(p, false, func() {
 						settingsSectionTitle(p, locales.SettingsNotchDynamicIsland(), locales.SettingsDisplayActiveAndWaiting())
-						components.ToggleSwitch(true, "", nil, p)
+						components.Switch(myui.NewSignal(true), locales.SettingsNotchDynamicIsland(), p)
 					})
 					settingsCardRow(p, false, func() {
 						settingsSectionTitle(p, locales.SettingsTriggerMode(), "")
@@ -1234,7 +1236,7 @@ func (w *Workbench) renderGeneralSettingsPanel(s *shell.Shell, p components.Pale
 					})
 					settingsCardRow(p, false, func() {
 						settingsSectionTitle(p, locales.SettingsHideSensitivePaths(), locales.SettingsShowOnlyActivityCategories())
-						components.ToggleSwitch(false, "", nil, p)
+						components.Switch(myui.NewSignal(false), locales.SettingsHideSensitivePaths(), p)
 					})
 					settingsCardRow(p, false, func() {
 						settingsSectionTitle(p, locales.SettingsCompactPreview(), "")
@@ -1253,12 +1255,12 @@ func (w *Workbench) renderGeneralSettingsPanel(s *shell.Shell, p components.Pale
 									components.AgentAvatar("沈括", "backend", 18, p)
 									components.AgentAvatar("林徽", "frontend", 18, p)
 								})
-								myui.Text(locales.SettingsIslandPreviewEdit()).Style(
+								components.EllipsisText(locales.SettingsIslandPreviewEdit(),
+									style.MinWidth(0),
 									style.Font(components.DefaultTypography.Mono),
 									style.FontSize(11),
 									style.FontWeight(400),
 									style.TextColor(style.RGB(0xEE, 0xDC, 0xB2)),
-									style.SingleLine(true),
 								)
 							})
 					})
@@ -1307,14 +1309,14 @@ func (w *Workbench) renderGeneralSettingsPanel(s *shell.Shell, p components.Pale
 								rowAttrs = append(rowAttrs, style.BorderWidth(0, 0, 1, 0), style.BorderColor(p.Line))
 							}
 							myui.Row().Style(rowAttrs...).Children(func() {
-								myui.Row().Style(style.Gap(8), style.Align(style.Center)).Children(func() {
+								myui.Row().Style(style.Gap(8), style.MinWidth(0), style.Align(style.Center)).Children(func() {
 									components.AgentAvatar(ap.name, ap.role, 24, p)
-									myui.Text(ap.name).Style(
+									components.EllipsisText(ap.name,
+										style.MinWidth(0),
 										style.Font(components.DefaultTypography.Sans),
 										style.FontSize(13),
 										style.FontWeight(500),
 										style.TextColor(p.Ink),
-										style.SingleLine(true),
 									)
 									components.PillBadge(ap.code, p)
 								})
@@ -1332,7 +1334,7 @@ func (w *Workbench) renderGeneralSettingsPanel(s *shell.Shell, p components.Pale
 										components.StatusDot(10, p.Berry)
 										components.StatusDot(10, p.Water)
 									})
-									components.ToggleSwitch(true, "", nil, p)
+									components.Switch(myui.NewSignal(true), ap.name, p)
 								})
 							})
 						}

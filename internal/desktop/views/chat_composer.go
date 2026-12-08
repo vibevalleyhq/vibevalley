@@ -17,38 +17,38 @@ import (
 
 // ChatComposerOptions parameterizes the 1:1 ChatComposer, Model/Mode Popovers, and FloatingTaskHud.
 type ChatComposerOptions struct {
-	SessionID         string
-	Repo              *projectRepoEntry
-	ActiveRuntime     string
-	ActiveAgentID     string
-	ActiveModel       string
-	ActiveEffort      string
-	PermissionMode    protocol.SessionPermissionMode
-	Runtimes          []protocol.RuntimeInfo
-	Agents            []protocol.Agent
-	SlashCommands     []protocol.SessionSlashCommand
-	Issues            []protocol.Issue
-	Notes             []protocol.Note
-	PendingAttachIDs  []string
-	PendingAttachName []string
-	Telemetry         ChatTelemetrySummary
-	LastTurnMs        int64
-	TelemetryOpen     bool
-	ModelMenuOpen     bool
-	ModeMenuOpen      bool
-	ComposerFocused   bool
-	TaskHudOpen       bool
-	TaskHudPinned     bool
-	SwarmOpen         bool
-	VoiceRecording    bool
-	Working           bool
-	Todos             *ChatTodoChecklist
-	Subagents         []HudSubagentItem
-	Swarm             *protocol.SessionSwarmState
-	HudIssues         []HudIssueItem
-	EditedFiles       []HudEditedFileItem
-	HudSummary        TaskHudSummary
-	OpenFileTabs      []MentionTabHint
+	SessionID             string
+	Repo                  *projectRepoEntry
+	ActiveRuntime         string
+	ActiveAgentID         string
+	ActiveModel           string
+	ActiveEffort          string
+	PermissionMode        protocol.SessionPermissionMode
+	Runtimes              []protocol.RuntimeInfo
+	Agents                []protocol.Agent
+	SlashCommands         []protocol.SessionSlashCommand
+	Issues                []protocol.Issue
+	Notes                 []protocol.Note
+	PendingAttachIDs      []string
+	PendingAttachName     []string
+	Telemetry             ChatTelemetrySummary
+	LastTurnMs            int64
+	TelemetryOpen         bool
+	ModelMenuOpen         bool
+	ModeMenuOpen          bool
+	ComposerFocused       bool
+	TaskHudOpen           bool
+	TaskHudPinned         bool
+	SwarmOpen             bool
+	VoiceRecording        bool
+	Working               bool
+	Todos                 *ChatTodoChecklist
+	Subagents             []HudSubagentItem
+	Swarm                 *protocol.SessionSwarmState
+	HudIssues             []HudIssueItem
+	EditedFiles           []HudEditedFileItem
+	HudSummary            TaskHudSummary
+	OpenFileTabs          []MentionTabHint
 	EditingSeq            int64
 	EditingPreview        string
 	VerboseProcess        bool
@@ -1346,6 +1346,30 @@ func BranchChip(p components.Palette, repo *projectRepoEntry) {
 		})
 }
 
+func (st *projectsViewState) syncComposerMenuSignals(s *shell.Shell) {
+	st.mu.Lock()
+	modelOpen, modeOpen := st.ModelMenuOpen, st.ModeMenuOpen
+	st.mu.Unlock()
+	if st.ModelMenuSig != nil && st.ModelMenuSig.Peek() != modelOpen {
+		st.ModelMenuSig.Set(modelOpen)
+	}
+	if st.ModeMenuSig != nil && st.ModeMenuSig.Peek() != modeOpen {
+		st.ModeMenuSig.Set(modeOpen)
+	}
+	syncComposerPopoverLayer(s, "chat-model-popover", modelOpen, func() {
+		st.mu.Lock()
+		st.ModelMenuOpen = false
+		st.mu.Unlock()
+		st.bump(s)
+	})
+	syncComposerPopoverLayer(s, "chat-permission-popover", modeOpen, func() {
+		st.mu.Lock()
+		st.ModeMenuOpen = false
+		st.mu.Unlock()
+		st.bump(s)
+	})
+}
+
 func syncComposerPopoverLayer(s *shell.Shell, id string, open bool, onClose func()) {
 	if s == nil || s.Env == nil || s.Env.Layers == nil {
 		return
@@ -1484,15 +1508,6 @@ func renderTelemetryMetric(p components.Palette, label, val string) {
 // Direct (`模型`) & Orchestrator (`主控`) groups, and bottom `思考强度` segmented pills.
 // Keeps the search TextInput outside the ModelSearch Dynamic so typing never drops focus.
 func renderChatModelPopover(p components.Palette, s *shell.Shell, st *projectsViewState, opts ChatComposerOptions) {
-	syncComposerPopoverLayer(s, "chat-model-popover", opts.ModelMenuOpen, func() {
-		st.mu.Lock()
-		st.ModelMenuOpen = false
-		st.mu.Unlock()
-		st.bump(s)
-	})
-	if !opts.ModelMenuOpen {
-		return
-	}
 	zh := s != nil && s.Locale == protocol.LocaleZh
 
 	type agentRow struct {
@@ -1533,17 +1548,7 @@ func renderChatModelPopover(p components.Palette, s *shell.Shell, st *projectsVi
 
 	myui.Row().
 		Label("chat-model-popover").
-		Style(
-			style.Width(402),
-			style.NoShrink(true),
-			style.Align(style.Start),
-			style.Radius(10),
-			style.Background(p.Elevated),
-			style.BorderWidth(1),
-			style.BorderColor(p.Line),
-			style.Shadow(style.BoxShadow{X: 0, Y: 6, Blur: 18, Color: p.Float}),
-			style.Overflow(style.Clip),
-		).
+		Style(style.Width(402), style.NoShrink(true), style.Align(style.Start), style.Overflow(style.Clip)).
 		Children(func() {
 			// Left 176px Agent/Runtime column (ChatComposer.tsx:683)
 			if len(agentRows) > 0 {
@@ -1812,15 +1817,6 @@ func renderChatModelPopover(p components.Palette, s *shell.Shell, st *projectsVi
 
 // renderChatPermissionMenu renders the 5-mode Permission Mode menu aligned with protocol.SessionPermissionMode.
 func renderChatPermissionMenu(p components.Palette, s *shell.Shell, st *projectsViewState, opts ChatComposerOptions) {
-	syncComposerPopoverLayer(s, "chat-permission-popover", opts.ModeMenuOpen, func() {
-		st.mu.Lock()
-		st.ModeMenuOpen = false
-		st.mu.Unlock()
-		st.bump(s)
-	})
-	if !opts.ModeMenuOpen {
-		return
-	}
 	zh := s != nil && s.Locale == protocol.LocaleZh
 	modes := []protocol.SessionPermissionMode{
 		protocol.SessionPermissionModeAsk,
@@ -1832,17 +1828,7 @@ func renderChatPermissionMenu(p components.Palette, s *shell.Shell, st *projects
 
 	myui.Column().
 		Label("chat-permission-menu").
-		Style(
-			style.Width(276),
-			style.NoShrink(true),
-			style.Padding(6),
-			style.Gap(2),
-			style.Radius(10),
-			style.Background(p.Elevated),
-			style.BorderWidth(1),
-			style.BorderColor(p.Line),
-			style.Shadow(style.BoxShadow{X: 0, Y: 6, Blur: 18, Color: p.Float}),
-		).
+		Style(style.Width(260), style.NoShrink(true), style.Gap(2)).
 		Children(func() {
 			for _, m := range modes {
 				cur := m
@@ -1954,13 +1940,12 @@ func ChatComposer(p components.Palette, s *shell.Shell, st *projectsViewState) {
 									txt := strings.ReplaceAll(qText, "\n", " ")
 									myui.Row().Style(style.Width(style.Percent(100)), style.MinWidth(0), style.Align(style.Center), style.Gap(6)).Children(func() {
 										components.Icon("clock", 11, p.Muted)
-										myui.Text(txt).Style(
+										components.EllipsisText(txt,
 											style.Grow(1),
 											style.MinWidth(0),
 											style.Font(components.DefaultTypography.Sans),
 											style.FontSize(12),
 											style.TextColor(p.Ink),
-											style.SingleLine(true),
 										)
 										components.CompactIconButton("close", locales.CommonCancel(), components.CompactToneDefault, p).
 											Label(fmt.Sprintf("chat-queue-remove-%d", i)).
@@ -1977,11 +1962,29 @@ func ChatComposer(p components.Palette, s *shell.Shell, st *projectsViewState) {
 							})
 					})
 
-					// Modal popovers reacting only to session/menu state (NOT draft keystrokes)
+					watchMenuSig := func(sig *myui.Signal[bool], field *bool) {
+						if sig == nil {
+							return
+						}
+						first := true
+						myui.Watch(sig.Get, func(open, _ bool) {
+							if first {
+								first = false
+								return
+							}
+							st.mu.Lock()
+							changed := *field != open
+							*field = open
+							st.mu.Unlock()
+							if changed {
+								st.bump(s)
+							}
+						})
+					}
+					watchMenuSig(st.ModelMenuSig, &st.ModelMenuOpen)
+					watchMenuSig(st.ModeMenuSig, &st.ModeMenuOpen)
 					myui.Dynamic(func() {
 						opts := readOpts()
-						renderChatModelPopover(p, s, st, opts)
-						renderChatPermissionMenu(p, s, st, opts)
 						TelemetryPopover(p, s, st, opts)
 					})
 
@@ -2061,755 +2064,764 @@ func ChatComposer(p components.Palette, s *shell.Shell, st *projectsViewState) {
 								AttachmentThumbs(p, s, st, opts.PendingAttachIDs, opts.PendingAttachName, draft)
 							})
 
-					// Persistent borderless multi-line TextArea directly on bg-page (min-h=48, grows to 6 lines)
-					inp := myui.TextAreaBase(st.ChatDraft)
-					inp.Lines(1, 6)
-					inp.OnPaste(func(pastedText string) bool {
-						imgs := platform.ClipboardReadPastedImages(pastedText)
-						if len(imgs) == 0 {
-							return false
-						}
-						for _, img := range imgs {
-							st.attachBytesRPC(s, img.Name, img.Mime, img.Data)
-						}
-						return true
-					})
-					inp.Placeholder(func() string {
-						opts := readOpts()
-						if opts.Working {
-							return locales.ChatSteerTheCurrentRun()
-						}
-						rtName := RuntimeDisplayName(opts.Runtimes, opts.ActiveRuntime)
-						return fmt.Sprintf(locales.ChatMessageSForCommands(), rtName)
-					})
-					inp.OnFocus(func(in bool) {
-						st.mu.Lock()
-						st.ComposerFocused = in
-						st.mu.Unlock()
-						if st.ComposerFocusedSig != nil {
-							st.ComposerFocusedSig.Set(in)
-						}
-					})
-					inp.OnChange(func() {
-						val := st.ChatDraft.Peek()
-						repo, sid := st.activeSessionTarget()
-						key := sessionDraftKey(repo, sid)
-						st.mu.Lock()
-						if st.DraftBySessionID == nil {
-							st.DraftBySessionID = make(map[string]string)
-						}
-						st.DraftBySessionID[key] = val
-						st.lastDraftSessionKey = key
-						if st.HistoryIdx > 0 && val != st.HistoryRecalled {
-							st.HistoryIdx = 0
-							st.HistoryRecalled = ""
-						}
-						st.mu.Unlock()
-					})
-					inp.OnSubmit(func() {
-						if inp.Composing() {
-							return
-						}
-						repo, sid := st.activeSessionTarget()
-						st.submitChatComposer(s, repo, sid)
-					})
-					inp.OnTextKey(func(ev myui.TextKey) bool {
-						if inp.Composing() {
-							return false
-						}
-						draft := st.ChatDraft.Peek()
-						opts := st.snapshotComposerOptions(s)
-						menuDismissed := opts.AutocompleteDismissed != "" && opts.AutocompleteDismissed == draft
-
-						// Keyboard navigation for active /, @, # autocomplete menus (↑/↓/Tab/Enter/Esc)
-						if !menuDismissed {
-							if sq, ok := SlashQuery(draft); ok {
-								items := SlashItems(opts.SlashCommands, sq)
-								if len(items) > 0 {
-									limit := min(8, len(items))
-									switch ev.Key {
-									case myui.KeyDown:
-										st.mu.Lock()
-										st.AutocompleteIdx = (st.AutocompleteIdx + 1) % limit
-										st.mu.Unlock()
-										st.bump(s)
-										return true
-									case myui.KeyUp:
-										st.mu.Lock()
-										st.AutocompleteIdx = (st.AutocompleteIdx - 1 + limit) % limit
-										st.mu.Unlock()
-										st.bump(s)
-										return true
-									case myui.KeyTab, myui.KeyEnter:
-										if ev.Mods == 0 {
-											chosen := items[opts.AutocompleteIdx%limit]
-											st.mu.Lock()
-											st.AutocompleteIdx = 0
-											st.mu.Unlock()
-											st.executeSlashItem(s, opts.Repo, opts.SessionID, chosen)
-											return true
-										}
-									case myui.KeyEscape:
-										st.mu.Lock()
-										st.AutocompleteDismissed = draft
-										st.mu.Unlock()
-										st.bump(s)
-										return true
-									}
+							// Persistent borderless multi-line TextArea directly on bg-page (min-h=48, grows to 6 lines)
+							inp := myui.TextAreaBase(st.ChatDraft)
+							inp.Lines(1, 6)
+							inp.OnPaste(func(pastedText string) bool {
+								imgs := platform.ClipboardReadPastedImages(pastedText)
+								if len(imgs) == 0 {
+									return false
 								}
-							} else if mq, ok := MentionQuery(draft); ok {
-								var treeFiles []MentionFileItem
-								var gitFiles []string
-								if opts.Repo != nil {
-									treeFiles = FlattenTreeFiles(opts.Repo.Tree)
-									for _, ch := range opts.Repo.Changes {
-										gitFiles = append(gitFiles, ch.Path)
-									}
+								for _, img := range imgs {
+									st.attachBytesRPC(s, img.Name, img.Mime, img.Data)
 								}
-								ranked := PrioritizeMentionFiles(treeFiles, opts.OpenFileTabs, gitFiles)
-								for _, ag := range opts.Agents {
-									name := strings.TrimSpace(ag.Name)
-									if name == "" {
-										name = ag.Id
-									}
-									ranked = append(ranked, MentionFileItem{Path: name, Name: name, Badge: MentionBadgeAgent, Kind: "agent"})
-								}
-								filtered := FilterMentionFiles(ranked, mq, 8)
-								if len(filtered) > 0 {
-									switch ev.Key {
-									case myui.KeyDown:
-										st.mu.Lock()
-										st.AutocompleteIdx = (st.AutocompleteIdx + 1) % len(filtered)
-										st.mu.Unlock()
-										st.bump(s)
-										return true
-									case myui.KeyUp:
-										st.mu.Lock()
-										st.AutocompleteIdx = (st.AutocompleteIdx - 1 + len(filtered)) % len(filtered)
-										st.mu.Unlock()
-										st.bump(s)
-										return true
-									case myui.KeyTab, myui.KeyEnter:
-										if ev.Mods == 0 {
-											chosen := filtered[opts.AutocompleteIdx%len(filtered)]
-											st.mu.Lock()
-											st.AutocompleteIdx = 0
-											st.mu.Unlock()
-											st.ChatDraft.Set(ApplyMention(draft, chosen.Path))
-											st.bump(s)
-											return true
-										}
-									case myui.KeyEscape:
-										st.mu.Lock()
-										st.AutocompleteDismissed = draft
-										st.mu.Unlock()
-										st.bump(s)
-										return true
-									}
-								}
-							} else if hq, ok := HashQuery(draft); ok {
-								items := FilterHashRefs(BuildHashRefItems(opts.Issues, opts.Notes), hq, 8)
-								if len(items) > 0 {
-									switch ev.Key {
-									case myui.KeyDown:
-										st.mu.Lock()
-										st.AutocompleteIdx = (st.AutocompleteIdx + 1) % len(items)
-										st.mu.Unlock()
-										st.bump(s)
-										return true
-									case myui.KeyUp:
-										st.mu.Lock()
-										st.AutocompleteIdx = (st.AutocompleteIdx - 1 + len(items)) % len(items)
-										st.mu.Unlock()
-										st.bump(s)
-										return true
-									case myui.KeyTab, myui.KeyEnter:
-										if ev.Mods == 0 {
-											chosen := items[opts.AutocompleteIdx%len(items)]
-											st.mu.Lock()
-											st.AutocompleteIdx = 0
-											st.mu.Unlock()
-											st.ChatDraft.Set(ApplyHashReference(draft, chosen.Token))
-											st.bump(s)
-											return true
-										}
-									case myui.KeyEscape:
-										st.mu.Lock()
-										st.AutocompleteDismissed = draft
-										st.mu.Unlock()
-										st.bump(s)
-										return true
-									}
-								}
-							}
-						}
-
-						// Prompt history recall with ↑/↓ only when caret is on first (↑) / last (↓) line
-						// and draft is empty or actively cycling unmodified recalled history.
-						if (ev.Key == myui.KeyUp || ev.Key == myui.KeyDown) && ev.Mods == 0 {
-							_, caret := inp.TextSelection()
-							caret = max(0, min(caret, len(draft)))
-							onFirstLine := !strings.Contains(draft[:caret], "\n")
-							onLastLine := !strings.Contains(draft[caret:], "\n")
-							st.mu.Lock()
-							histActive := st.HistoryIdx > 0 && draft == st.HistoryRecalled
-							if st.HistoryIdx > 0 && draft != st.HistoryRecalled {
-								st.HistoryIdx = 0
-								st.HistoryRecalled = ""
-							}
-							sid := opts.SessionID
-							var userMsgs []string
-							for _, sev := range st.SessionEvents[sid] {
-								if sev.Type == protocol.SessionEventTypeUserMessage && strings.TrimSpace(sev.Text) != "" {
-									userMsgs = append(userMsgs, sev.Text)
-								}
-							}
-							if len(userMsgs) > 0 && (strings.TrimSpace(draft) == "" || histActive) {
-								if ev.Key == myui.KeyUp && onFirstLine {
-									if st.HistoryIdx == 0 {
-										st.HistorySavedDraft = draft
-									}
-									if st.HistoryIdx < len(userMsgs) {
-										st.HistoryIdx++
-										val := userMsgs[len(userMsgs)-st.HistoryIdx]
-										st.HistoryRecalled = val
-										key := sessionDraftKey(opts.Repo, sid)
-										if st.DraftBySessionID == nil {
-											st.DraftBySessionID = make(map[string]string)
-										}
-										st.DraftBySessionID[key] = val
-										st.mu.Unlock()
-										st.ChatDraft.Set(val)
-										return true
-									}
-								} else if ev.Key == myui.KeyDown && st.HistoryIdx > 0 && onLastLine {
-									st.HistoryIdx--
-									var val string
-									if st.HistoryIdx == 0 {
-										val = st.HistorySavedDraft
-										st.HistorySavedDraft = ""
-										st.HistoryRecalled = ""
-									} else {
-										val = userMsgs[len(userMsgs)-st.HistoryIdx]
-										st.HistoryRecalled = val
-									}
-									key := sessionDraftKey(opts.Repo, sid)
-									if st.DraftBySessionID == nil {
-										st.DraftBySessionID = make(map[string]string)
-									}
-									st.DraftBySessionID[key] = val
-									st.mu.Unlock()
-									st.ChatDraft.Set(val)
-									return true
-								}
-							}
-							st.mu.Unlock()
-						}
-
-						if ev.Key == myui.KeyEnter && ev.Mods == 0 {
-							repo, sid := st.activeSessionTarget()
-							st.submitChatComposer(s, repo, sid)
-							return true
-						}
-						if ev.Key == myui.KeyEscape {
-							st.mu.Lock()
-							closed := st.ModelMenuOpen || st.ModeMenuOpen || st.TelemetryOpen || st.TaskHudOpen
-							st.ModelMenuOpen = false
-							st.ModeMenuOpen = false
-							st.TelemetryOpen = false
-							st.TaskHudOpen = false
-							st.mu.Unlock()
-							if closed {
-								st.bump(s)
 								return true
-							}
-						}
-						return false
-					})
-					inp.Label("chat-composer-input").Style(
-						style.Width(style.Percent(100)),
-						style.MinHeight(48),
-						style.Padding(10, 12, 4, 12),
-						style.Font(components.DefaultTypography.Sans),
-						style.FontSize(14),
-						style.LineHeight(1.45),
-						style.TextColor(p.Ink),
-						style.Background(style.Transparent),
-						style.BorderWidth(0),
-					)
-
-					// Bottom 36px toolbar INSIDE the unified card (ChatComposer.tsx:604-953)
-					myui.Row().
-						Style(
-							style.Height(36),
-							style.Width(style.Percent(100)),
-							style.Padding(0, 8, 6, 8),
-							style.Gap(4),
-							style.Align(style.Center),
-							style.Justify(style.SpaceBetween),
-						).
-						Children(func() {
-							// Left: attach (28x28) + Model/Thought trigger + Permission Mode trigger
-							myui.Dynamic(func() {
-								opts := readOpts()
-								zh := s != nil && s.Locale == protocol.LocaleZh
-								rtName := RuntimeDisplayName(opts.Runtimes, opts.ActiveRuntime)
-								modeIcon, modeLabel, _ := chatPermissionModeDisplay(opts.PermissionMode, zh)
-								modelTriggerLabel := chatModelDisplayLabel(opts.Runtimes, opts.ActiveModel, rtName)
-								thoughtLabel := chatThoughtDisplayLabel(opts.ActiveEffort, zh)
-
-								myui.Row().Style(style.Grow(1), style.MinWidth(0), style.Align(style.Center), style.Gap(4), style.Overflow(style.Clip)).Children(func() {
-									myui.ButtonBase().
-										Label("chat-attach-file").
-										Tooltip(func() string {
-											if zh {
-												return "附加当前文件"
-											}
-											return "Attach active file"
-										}()).
-										Style(
-											style.Width(28),
-											style.Height(28),
-											style.Align(style.Center),
-											style.Justify(style.Center),
-											style.Radius(6),
-											style.Cursor(style.CursorPointer),
-											style.Hover(style.Background(p.Hover)),
-											style.NoShrink(true),
-										).
-										OnClick(func() {
-											st.attachCurrentFileRPC(s, opts.Repo)
-										}).
-										Children(func() {
-											components.Icon("attach", 15, p.Muted)
-										})
-
-									// Model + Thought-Level Popover Trigger (chat-model-select)
-									modelBg := style.Transparent
-									if opts.ModelMenuOpen {
-										modelBg = p.Selected
-									}
-									myui.ButtonBase().
-										Label("chat-model-select").
-										Tooltip(locales.CommonModel() + " / " + locales.ChatThoughtLevel()).
-										Style(
-											style.Direction(style.Horizontal),
-											style.Height(28),
-											style.PaddingX(8),
-											style.Gap(6),
-											style.Align(style.Center),
-											style.Radius(6),
-											style.Background(modelBg),
-											style.Cursor(style.CursorPointer),
-											style.Hover(style.Background(p.Hover)),
-										).
-										OnClick(func() {
-											st.mu.Lock()
-											opening := !st.ModelMenuOpen
-											st.ModelMenuOpen = opening
-											st.ModeMenuOpen = false
-											st.TelemetryOpen = false
-											needRefresh := opening && !st.RuntimesProbed
-											st.mu.Unlock()
-											if needRefresh {
-												st.scheduleRuntimesSync(s, true)
-											}
-											st.bump(s)
-										}).
-										Children(func() {
-											myui.Text(projectsTruncateRunes(modelTriggerLabel, 24)).Style(
-												style.Font(components.DefaultTypography.Sans),
-												style.FontSize(12),
-												style.FontWeight(500),
-												style.TextColor(p.Muted),
-												style.SingleLine(true),
-											)
-											myui.Row().
-												Label("chat-thought-level").
-												Style(
-													style.Align(style.Center),
-													style.Gap(2),
-													style.Padding(2, 4, 2, 4),
-													style.Radius(4),
-													style.Background(p.Hover),
-												).
-												Children(func() {
-													components.Icon("idea", 10, p.Faint)
-													myui.Text(thoughtLabel).Style(
-														style.Font(components.DefaultTypography.Sans),
-														style.FontSize(11),
-														style.FontWeight(500),
-														style.TextColor(p.Muted),
-														style.SingleLine(true),
-													)
-												})
-											components.Icon("expand", 9, p.Faint)
-										})
-
-									// Permission Mode Trigger (chat-permission-mode)
-									modeBg := style.Transparent
-									if opts.ModeMenuOpen {
-										modeBg = p.Selected
-									}
-									myui.ButtonBase().
-										Label("chat-permission-mode").
-										Tooltip(locales.ChatPermission()).
-										Style(
-											style.Direction(style.Horizontal),
-											style.Height(28),
-											style.PaddingX(8),
-											style.Gap(4),
-											style.Align(style.Center),
-											style.Radius(6),
-											style.Background(modeBg),
-											style.Cursor(style.CursorPointer),
-											style.Hover(style.Background(p.Hover)),
-											style.NoShrink(true),
-										).
-										OnClick(func() {
-											st.mu.Lock()
-											st.ModeMenuOpen = !st.ModeMenuOpen
-											st.ModelMenuOpen = false
-											st.TelemetryOpen = false
-											st.mu.Unlock()
-											st.bump(s)
-										}).
-										Children(func() {
-											components.Icon(modeIcon, 12, p.Faint)
-											myui.Text(modeLabel).Style(
-												style.Font(components.DefaultTypography.Sans),
-												style.FontSize(12),
-												style.FontWeight(500),
-												style.TextColor(p.Muted),
-												style.SingleLine(true),
-											)
-											components.Icon("expand", 9, p.Faint)
-										})
-								})
 							})
-
-							// Right (inside card): optional Swarm pill + Microphone ("record") + 28x28 icon-only Send/Stop
-							myui.Dynamic(func() {
+							inp.Placeholder(func() string {
 								opts := readOpts()
-								draft := st.ChatDraft.Get()
-								zh := s != nil && s.Locale == protocol.LocaleZh
-								canSend := strings.TrimSpace(draft) != "" || len(opts.PendingAttachIDs) > 0
-								showStop := opts.Working && opts.SessionID != ""
+								if opts.Working {
+									return locales.ChatSteerTheCurrentRun()
+								}
+								rtName := RuntimeDisplayName(opts.Runtimes, opts.ActiveRuntime)
+								return fmt.Sprintf(locales.ChatMessageSForCommands(), rtName)
+							})
+							inp.OnFocus(func(in bool) {
+								st.mu.Lock()
+								st.ComposerFocused = in
+								st.mu.Unlock()
+								if st.ComposerFocusedSig != nil {
+									st.ComposerFocusedSig.Set(in)
+								}
+							})
+							inp.OnChange(func() {
+								val := st.ChatDraft.Peek()
+								repo, sid := st.activeSessionTarget()
+								key := sessionDraftKey(repo, sid)
+								st.mu.Lock()
+								if st.DraftBySessionID == nil {
+									st.DraftBySessionID = make(map[string]string)
+								}
+								st.DraftBySessionID[key] = val
+								st.lastDraftSessionKey = key
+								if st.HistoryIdx > 0 && val != st.HistoryRecalled {
+									st.HistoryIdx = 0
+									st.HistoryRecalled = ""
+								}
+								st.mu.Unlock()
+							})
+							inp.OnSubmit(func() {
+								if inp.Composing() {
+									return
+								}
+								repo, sid := st.activeSessionTarget()
+								st.submitChatComposer(s, repo, sid)
+							})
+							inp.OnTextKey(func(ev myui.TextKey) bool {
+								if inp.Composing() {
+									return false
+								}
+								draft := st.ChatDraft.Peek()
+								opts := st.snapshotComposerOptions(s)
+								menuDismissed := opts.AutocompleteDismissed != "" && opts.AutocompleteDismissed == draft
 
-								myui.Row().Style(style.Align(style.Center), style.Gap(4), style.NoShrink(true)).Children(func() {
-									if opts.Swarm != nil {
-										swBg := p.Side
-										if opts.SwarmOpen {
-											swBg = p.Selected
-										}
-										dotCol := p.Faint
-										if opts.Swarm.WorkingCount > 0 {
-											dotCol = p.Leaf
-										}
-										myui.ButtonBase().
-											Label("chat-swarm-pill").
-											Tooltip("Swarm").
-											Style(
-												style.Direction(style.Horizontal),
-												style.Height(24),
-												style.PaddingX(6),
-												style.Gap(4),
-												style.Align(style.Center),
-												style.Radius(6),
-												style.Background(swBg),
-												style.BorderWidth(1),
-												style.BorderColor(p.Line),
-												style.Cursor(style.CursorPointer),
-												style.Hover(style.Background(p.Hover)),
-											).
-											OnClick(func() {
+								// Keyboard navigation for active /, @, # autocomplete menus (↑/↓/Tab/Enter/Esc)
+								if !menuDismissed {
+									if sq, ok := SlashQuery(draft); ok {
+										items := SlashItems(opts.SlashCommands, sq)
+										if len(items) > 0 {
+											limit := min(8, len(items))
+											switch ev.Key {
+											case myui.KeyDown:
 												st.mu.Lock()
-												st.SwarmOpen = !st.SwarmOpen
+												st.AutocompleteIdx = (st.AutocompleteIdx + 1) % limit
 												st.mu.Unlock()
 												st.bump(s)
-											}).
-											Children(func() {
-												components.StatusDot(6, dotCol)
-												myui.Textf("%d/%d", opts.Swarm.WorkingCount, max(opts.Swarm.ActiveCount, int64(len(opts.Swarm.Members)))).Style(
-													style.Font(components.DefaultTypography.Mono),
-													style.FontSize(10.5),
-													style.FontWeight(500),
-													style.TextColor(p.Ink),
-													style.SingleLine(true),
-												)
-											})
-									}
-
-									// 28x28 Microphone ("record") dictate button
-									micBg := style.Transparent
-									micCol := p.Muted
-									micTip := "Voice dictate"
-									if zh {
-										micTip = "语音输入"
-									}
-									if opts.VoiceRecording {
-										micBg = p.BadSoft
-										micCol = p.Berry
-									}
-									myui.ButtonBase().
-										Label("chat-voice-dictate").
-										Tooltip(micTip).
-										Style(
-											style.Width(28),
-											style.Height(28),
-											style.Align(style.Center),
-											style.Justify(style.Center),
-											style.Radius(6),
-											style.Background(micBg),
-											style.Cursor(style.CursorPointer),
-											style.Hover(style.Background(p.Hover)),
-										).
-										OnClick(func() {
-											st.toggleVoiceDictate(s)
-										}).
-										Children(func() {
-											components.Icon("record", 14.5, micCol)
-										})
-
-									// Keep Stop button visible whenever working; when user also has draft text, show Queue/Send right beside it.
-									if showStop {
-										stopTip := "Stop current turn"
-										if zh {
-											stopTip = "停止当前轮次"
-										}
-										myui.ButtonBase().
-											Label("chat-stop").
-											Tooltip(stopTip).
-											Style(
-												style.Width(28),
-												style.Height(28),
-												style.Align(style.Center),
-												style.Justify(style.Center),
-												style.Radius(6),
-												style.Background(p.Berry),
-												style.BorderWidth(1),
-												style.BorderColor(p.Berry),
-												style.Cursor(style.CursorPointer),
-											).
-											OnClick(func() {
-												st.stopSessionRPC(s, opts.SessionID)
-											}).
-											Children(func() {
-												components.Icon("stop", 12, p.Page)
-											})
-									}
-									if !showStop || canSend {
-										sendBg := p.Hover
-										sendBorder := style.Transparent
-										sendIconCol := p.Faint
-										cursor := style.CursorDefault
-										if canSend {
-											sendBg = p.Accent
-											sendBorder = p.Accent
-											sendIconCol = p.Page
-											cursor = style.CursorPointer
-										}
-										sendTip := "Send (Enter)"
-										if zh {
-											sendTip = "发送 (Enter)"
-										}
-										if showStop && canSend {
-											sendTip = "Queue follow-up (Enter)"
-											if zh {
-												sendTip = "加入待发队列 (Enter)"
+												return true
+											case myui.KeyUp:
+												st.mu.Lock()
+												st.AutocompleteIdx = (st.AutocompleteIdx - 1 + limit) % limit
+												st.mu.Unlock()
+												st.bump(s)
+												return true
+											case myui.KeyTab, myui.KeyEnter:
+												if ev.Mods == 0 {
+													chosen := items[opts.AutocompleteIdx%limit]
+													st.mu.Lock()
+													st.AutocompleteIdx = 0
+													st.mu.Unlock()
+													st.executeSlashItem(s, opts.Repo, opts.SessionID, chosen)
+													return true
+												}
+											case myui.KeyEscape:
+												st.mu.Lock()
+												st.AutocompleteDismissed = draft
+												st.mu.Unlock()
+												st.bump(s)
+												return true
 											}
 										}
-										sendBtn := myui.ButtonBase().
-											Label("chat-send").
-											Tooltip(sendTip).
-											Style(
-												style.Width(28),
-												style.Height(28),
-												style.Align(style.Center),
-												style.Justify(style.Center),
-												style.Radius(6),
-												style.Background(sendBg),
-												style.BorderWidth(1),
-												style.BorderColor(sendBorder),
-												style.Cursor(cursor),
-											)
-										if !canSend {
-											sendBtn.AccessDisabled(true)
-										} else {
-											sendBtn.OnClick(func() {
-												st.submitChatComposer(s, opts.Repo, opts.SessionID)
-											})
+									} else if mq, ok := MentionQuery(draft); ok {
+										var treeFiles []MentionFileItem
+										var gitFiles []string
+										if opts.Repo != nil {
+											treeFiles = FlattenTreeFiles(opts.Repo.Tree)
+											for _, ch := range opts.Repo.Changes {
+												gitFiles = append(gitFiles, ch.Path)
+											}
 										}
-										sendBtn.Children(func() {
-											components.Icon("send", 14, sendIconCol)
-										})
+										ranked := PrioritizeMentionFiles(treeFiles, opts.OpenFileTabs, gitFiles)
+										for _, ag := range opts.Agents {
+											name := strings.TrimSpace(ag.Name)
+											if name == "" {
+												name = ag.Id
+											}
+											ranked = append(ranked, MentionFileItem{Path: name, Name: name, Badge: MentionBadgeAgent, Kind: "agent"})
+										}
+										filtered := FilterMentionFiles(ranked, mq, 8)
+										if len(filtered) > 0 {
+											switch ev.Key {
+											case myui.KeyDown:
+												st.mu.Lock()
+												st.AutocompleteIdx = (st.AutocompleteIdx + 1) % len(filtered)
+												st.mu.Unlock()
+												st.bump(s)
+												return true
+											case myui.KeyUp:
+												st.mu.Lock()
+												st.AutocompleteIdx = (st.AutocompleteIdx - 1 + len(filtered)) % len(filtered)
+												st.mu.Unlock()
+												st.bump(s)
+												return true
+											case myui.KeyTab, myui.KeyEnter:
+												if ev.Mods == 0 {
+													chosen := filtered[opts.AutocompleteIdx%len(filtered)]
+													st.mu.Lock()
+													st.AutocompleteIdx = 0
+													st.mu.Unlock()
+													st.ChatDraft.Set(ApplyMention(draft, chosen.Path))
+													st.bump(s)
+													return true
+												}
+											case myui.KeyEscape:
+												st.mu.Lock()
+												st.AutocompleteDismissed = draft
+												st.mu.Unlock()
+												st.bump(s)
+												return true
+											}
+										}
+									} else if hq, ok := HashQuery(draft); ok {
+										items := FilterHashRefs(BuildHashRefItems(opts.Issues, opts.Notes), hq, 8)
+										if len(items) > 0 {
+											switch ev.Key {
+											case myui.KeyDown:
+												st.mu.Lock()
+												st.AutocompleteIdx = (st.AutocompleteIdx + 1) % len(items)
+												st.mu.Unlock()
+												st.bump(s)
+												return true
+											case myui.KeyUp:
+												st.mu.Lock()
+												st.AutocompleteIdx = (st.AutocompleteIdx - 1 + len(items)) % len(items)
+												st.mu.Unlock()
+												st.bump(s)
+												return true
+											case myui.KeyTab, myui.KeyEnter:
+												if ev.Mods == 0 {
+													chosen := items[opts.AutocompleteIdx%len(items)]
+													st.mu.Lock()
+													st.AutocompleteIdx = 0
+													st.mu.Unlock()
+													st.ChatDraft.Set(ApplyHashReference(draft, chosen.Token))
+													st.bump(s)
+													return true
+												}
+											case myui.KeyEscape:
+												st.mu.Lock()
+												st.AutocompleteDismissed = draft
+												st.mu.Unlock()
+												st.bump(s)
+												return true
+											}
+										}
 									}
-								})
-							})
-						})
-				})
-
-			// Footer row BELOW the card (ChatComposer.tsx:956-974): ONLY BranchChip on left | shortcut hints + Telemetry ring on right
-			myui.Dynamic(func() {
-				opts := readOpts()
-				myui.Row().
-					Label("chat-composer-footer").
-					Style(
-						style.Width(style.Percent(100)),
-						style.PaddingX(4),
-						style.Gap(8),
-						style.Align(style.Center),
-						style.Justify(style.SpaceBetween),
-					).
-					Children(func() {
-						myui.Row().Style(style.Grow(1), style.MinWidth(0), style.Align(style.Center)).Children(func() {
-							BranchChip(p, opts.Repo)
-						})
-
-						myui.Row().Style(style.Align(style.Center), style.Gap(8), style.NoShrink(true)).Children(func() {
-							zh := s != nil && s.Locale == protocol.LocaleZh
-							if !opts.Working {
-								myui.Text(locales.ChatEnterToSendShift()).Style(
-									style.Font(components.DefaultTypography.Sans),
-									style.FontSize(11),
-									style.TextColor(p.Faint),
-									style.SingleLine(true),
-								)
-							}
-
-							// Concise / Verbose transcript process toggle (DeepSeek Harness ui-chat.transcriptView)
-							verboseIcon := "collapseAll"
-							verboseLbl := "Concise"
-							verboseTip := "Toggle detailed process view"
-							if zh {
-								verboseLbl = "简洁"
-								verboseTip = "切换过程详细度（简洁折叠 / 详细展开）"
-							}
-							verboseBg := style.Transparent
-							verboseFg := p.Faint
-							if opts.VerboseProcess {
-								verboseIcon = "expandAll"
-								verboseLbl = "Verbose"
-								if zh {
-									verboseLbl = "详细"
 								}
-								verboseBg = p.Selected
-								verboseFg = p.Ink
-							}
-							myui.ButtonBase().
-								Label("chat-verbose-toggle").
-								Tooltip(verboseTip).
-								Style(
-									style.Direction(style.Horizontal),
-									style.Height(22),
-									style.PaddingX(6),
-									style.Gap(4),
-									style.Align(style.Center),
-									style.Radius(5),
-									style.Background(verboseBg),
-									style.Cursor(style.CursorPointer),
-									style.Hover(style.Background(p.Hover)),
-								).
-								OnClick(func() {
+
+								// Prompt history recall with ↑/↓ only when caret is on first (↑) / last (↓) line
+								// and draft is empty or actively cycling unmodified recalled history.
+								if (ev.Key == myui.KeyUp || ev.Key == myui.KeyDown) && ev.Mods == 0 {
+									_, caret := inp.TextSelection()
+									caret = max(0, min(caret, len(draft)))
+									onFirstLine := !strings.Contains(draft[:caret], "\n")
+									onLastLine := !strings.Contains(draft[caret:], "\n")
 									st.mu.Lock()
-									st.VerboseProcess = !st.VerboseProcess
+									histActive := st.HistoryIdx > 0 && draft == st.HistoryRecalled
+									if st.HistoryIdx > 0 && draft != st.HistoryRecalled {
+										st.HistoryIdx = 0
+										st.HistoryRecalled = ""
+									}
+									sid := opts.SessionID
+									var userMsgs []string
+									for _, sev := range st.SessionEvents[sid] {
+										if sev.Type == protocol.SessionEventTypeUserMessage && strings.TrimSpace(sev.Text) != "" {
+											userMsgs = append(userMsgs, sev.Text)
+										}
+									}
+									if len(userMsgs) > 0 && (strings.TrimSpace(draft) == "" || histActive) {
+										if ev.Key == myui.KeyUp && onFirstLine {
+											if st.HistoryIdx == 0 {
+												st.HistorySavedDraft = draft
+											}
+											if st.HistoryIdx < len(userMsgs) {
+												st.HistoryIdx++
+												val := userMsgs[len(userMsgs)-st.HistoryIdx]
+												st.HistoryRecalled = val
+												key := sessionDraftKey(opts.Repo, sid)
+												if st.DraftBySessionID == nil {
+													st.DraftBySessionID = make(map[string]string)
+												}
+												st.DraftBySessionID[key] = val
+												st.mu.Unlock()
+												st.ChatDraft.Set(val)
+												return true
+											}
+										} else if ev.Key == myui.KeyDown && st.HistoryIdx > 0 && onLastLine {
+											st.HistoryIdx--
+											var val string
+											if st.HistoryIdx == 0 {
+												val = st.HistorySavedDraft
+												st.HistorySavedDraft = ""
+												st.HistoryRecalled = ""
+											} else {
+												val = userMsgs[len(userMsgs)-st.HistoryIdx]
+												st.HistoryRecalled = val
+											}
+											key := sessionDraftKey(opts.Repo, sid)
+											if st.DraftBySessionID == nil {
+												st.DraftBySessionID = make(map[string]string)
+											}
+											st.DraftBySessionID[key] = val
+											st.mu.Unlock()
+											st.ChatDraft.Set(val)
+											return true
+										}
+									}
 									st.mu.Unlock()
-									st.bump(s)
-								}).
-								Children(func() {
-									components.Icon(verboseIcon, 11, verboseFg)
-									myui.Text(verboseLbl).Style(
-										style.Font(components.DefaultTypography.Sans),
-										style.FontSize(10.5),
-										style.TextColor(verboseFg),
-										style.SingleLine(true),
-									)
-								})
-
-							// Compact Telemetry Strip + Circular Context Ring (DeepSeek Harness Compact/Detailed usage style)
-							pct := opts.Telemetry.ContextPct
-							ringBg := style.Transparent
-							if opts.TelemetryOpen {
-								ringBg = p.Selected
-							}
-							ringCol := p.Muted
-							if pct >= 90 {
-								ringCol = p.Berry
-							} else if pct >= 75 {
-								ringCol = p.Wheat
-							}
-							var compactUsage string
-							if opts.Telemetry.Turns > 0 || opts.Telemetry.ContextUsed > 0 {
-								if opts.Telemetry.CacheHitPct > 0 {
-									if zh {
-										compactUsage = fmt.Sprintf("%d%% · 缓存 %d%%", pct, opts.Telemetry.CacheHitPct)
-									} else {
-										compactUsage = fmt.Sprintf("%d%% · %d%% hit", pct, opts.Telemetry.CacheHitPct)
-									}
-								} else {
-									compactUsage = fmt.Sprintf("%d%%", pct)
 								}
-							}
-							myui.ButtonBase().
-								Label("chat-telemetry-toggle").
-								Tooltip(locales.ChatContextWindow()).
-								Style(
-									style.Direction(style.Horizontal),
-									style.Height(24),
-									style.PaddingX(6),
-									style.Gap(5),
-									style.Align(style.Center),
-									style.Justify(style.Center),
-									style.Radius(12),
-									style.Background(ringBg),
-									style.Cursor(style.CursorPointer),
-									style.Hover(style.Background(p.Hover)),
-								).
-								OnClick(func() {
+
+								if ev.Key == myui.KeyEnter && ev.Mods == 0 {
+									repo, sid := st.activeSessionTarget()
+									st.submitChatComposer(s, repo, sid)
+									return true
+								}
+								if ev.Key == myui.KeyEscape {
 									st.mu.Lock()
-									st.TelemetryOpen = !st.TelemetryOpen
+									closed := st.ModelMenuOpen || st.ModeMenuOpen || st.TelemetryOpen || st.TaskHudOpen
 									st.ModelMenuOpen = false
 									st.ModeMenuOpen = false
+									st.TelemetryOpen = false
+									st.TaskHudOpen = false
 									st.mu.Unlock()
-									st.bump(s)
-								}).
+									if closed {
+										st.bump(s)
+										return true
+									}
+								}
+								return false
+							})
+							inp.Label("chat-composer-input").Style(
+								style.Width(style.Percent(100)),
+								style.MinHeight(48),
+								style.Padding(10, 12, 4, 12),
+								style.Font(components.DefaultTypography.Sans),
+								style.FontSize(14),
+								style.LineHeight(1.45),
+								style.TextColor(p.Ink),
+								style.Background(style.Transparent),
+								style.BorderWidth(0),
+							)
+
+							// Bottom 36px toolbar INSIDE the unified card (ChatComposer.tsx:604-953)
+							myui.Row().
+								Style(
+									style.Height(36),
+									style.Width(style.Percent(100)),
+									style.Padding(0, 8, 6, 8),
+									style.Gap(4),
+									style.Align(style.Center),
+									style.Justify(style.SpaceBetween),
+								).
 								Children(func() {
-									myui.Box().
-										Style(style.Width(14), style.Height(14)).
-										Draw(func(painter *myui.Painter, r myui.Rect) {
-											cx := r.X + r.W/2
-											cy := r.Y + r.H/2
-											var bgRing myui.Path
-											bgRing.Circle(cx, cy, 5)
-											painter.StrokePath(&bgRing, 1.75, p.LineStrong)
-											if pct > 0 {
-												steps := max(1, int(math.Round(float64(pct)/100.0*14.0)))
-												var arc myui.Path
-												for i := range steps + 1 {
-													ang := -math.Pi/2 + (2*math.Pi*float64(i))/14.0
-													x := cx + float32(5*math.Cos(ang))
-													y := cy + float32(5*math.Sin(ang))
-													if i == 0 {
-														arc.MoveTo(x, y)
-													} else {
-														arc.LineTo(x, y)
+									// Left: attach (28x28) + Model/Thought trigger + Permission Mode trigger
+									myui.Dynamic(func() {
+										opts := readOpts()
+										zh := s != nil && s.Locale == protocol.LocaleZh
+										rtName := RuntimeDisplayName(opts.Runtimes, opts.ActiveRuntime)
+										modeIcon, modeLabel, _ := chatPermissionModeDisplay(opts.PermissionMode, zh)
+										modelTriggerLabel := chatModelDisplayLabel(opts.Runtimes, opts.ActiveModel, rtName)
+										thoughtLabel := chatThoughtDisplayLabel(opts.ActiveEffort, zh)
+
+										myui.Row().Style(style.Grow(1), style.MinWidth(0), style.Align(style.Center), style.Gap(4), style.Overflow(style.Clip)).Children(func() {
+											myui.ButtonBase().
+												Label("chat-attach-file").
+												Tooltip(func() string {
+													if zh {
+														return "附加当前文件"
+													}
+													return "Attach active file"
+												}()).
+												Style(
+													style.Width(28),
+													style.Height(28),
+													style.Align(style.Center),
+													style.Justify(style.Center),
+													style.Radius(6),
+													style.Cursor(style.CursorPointer),
+													style.Hover(style.Background(p.Hover)),
+													style.NoShrink(true),
+												).
+												OnClick(func() {
+													st.attachCurrentFileRPC(s, opts.Repo)
+												}).
+												Children(func() {
+													components.Icon("attach", 15, p.Muted)
+												})
+
+											// Model + Thought-Level Popover Trigger (chat-model-select)
+											modelBg := style.Transparent
+											if opts.ModelMenuOpen {
+												modelBg = p.Selected
+											}
+											modelBtn := myui.ButtonBase().
+												Label("chat-model-select").
+												Tooltip(locales.CommonModel()+" / "+locales.ChatThoughtLevel()).
+												Style(
+													style.Direction(style.Horizontal),
+													style.Height(28),
+													style.PaddingX(8),
+													style.Gap(6),
+													style.Align(style.Center),
+													style.Radius(6),
+													style.Background(modelBg),
+													style.Cursor(style.CursorPointer),
+													style.Hover(style.Background(p.Hover)),
+												).
+												OnClick(func() {
+													st.mu.Lock()
+													opening := !st.ModelMenuOpen
+													st.ModelMenuOpen = opening
+													st.ModeMenuOpen = false
+													st.TelemetryOpen = false
+													needRefresh := opening && !st.RuntimesProbed
+													st.mu.Unlock()
+													if needRefresh {
+														st.scheduleRuntimesSync(s, true)
+													}
+													st.bump(s)
+												}).
+												Children(func() {
+													components.EllipsisText(modelTriggerLabel,
+														style.MaxWidth(160),
+														style.Font(components.DefaultTypography.Sans),
+														style.FontSize(12),
+														style.FontWeight(500),
+														style.TextColor(p.Muted),
+													)
+													myui.Row().
+														Label("chat-thought-level").
+														Style(
+															style.Align(style.Center),
+															style.Gap(2),
+															style.Padding(2, 4, 2, 4),
+															style.Radius(4),
+															style.Background(p.Hover),
+														).
+														Children(func() {
+															components.Icon("idea", 10, p.Faint)
+															myui.Text(thoughtLabel).Style(
+																style.Font(components.DefaultTypography.Sans),
+																style.FontSize(11),
+																style.FontWeight(500),
+																style.TextColor(p.Muted),
+																style.SingleLine(true),
+															)
+														})
+													components.Icon("expand", 9, p.Faint)
+												})
+											components.Popover(modelBtn, st.ModelMenuSig, components.PopoverOptions{
+												Placement: &myui.Placement{Side: myui.SideTop, Offset: 6},
+											}, func() {
+												myui.Dynamic(func() { renderChatModelPopover(p, s, st, readOpts()) })
+											}, p)
+
+											// Permission Mode Trigger (chat-permission-mode)
+											modeBg := style.Transparent
+											if opts.ModeMenuOpen {
+												modeBg = p.Selected
+											}
+											modeBtn := myui.ButtonBase().
+												Label("chat-permission-mode").
+												Tooltip(locales.ChatPermission()).
+												Style(
+													style.Direction(style.Horizontal),
+													style.Height(28),
+													style.PaddingX(8),
+													style.Gap(4),
+													style.Align(style.Center),
+													style.Radius(6),
+													style.Background(modeBg),
+													style.Cursor(style.CursorPointer),
+													style.Hover(style.Background(p.Hover)),
+													style.NoShrink(true),
+												).
+												OnClick(func() {
+													st.mu.Lock()
+													st.ModeMenuOpen = !st.ModeMenuOpen
+													st.ModelMenuOpen = false
+													st.TelemetryOpen = false
+													st.mu.Unlock()
+													st.bump(s)
+												}).
+												Children(func() {
+													components.Icon(modeIcon, 12, p.Faint)
+													components.EllipsisText(modeLabel,
+														style.Font(components.DefaultTypography.Sans),
+														style.FontSize(12),
+														style.FontWeight(500),
+														style.TextColor(p.Muted),
+													)
+													components.Icon("expand", 9, p.Faint)
+												})
+											components.Popover(modeBtn, st.ModeMenuSig, components.PopoverOptions{
+												Placement: &myui.Placement{Side: myui.SideTop, Offset: 6},
+											}, func() {
+												myui.Dynamic(func() { renderChatPermissionMenu(p, s, st, readOpts()) })
+											}, p)
+										})
+									})
+
+									// Right (inside card): optional Swarm pill + Microphone ("record") + 28x28 icon-only Send/Stop
+									myui.Dynamic(func() {
+										opts := readOpts()
+										draft := st.ChatDraft.Get()
+										zh := s != nil && s.Locale == protocol.LocaleZh
+										canSend := strings.TrimSpace(draft) != "" || len(opts.PendingAttachIDs) > 0
+										showStop := opts.Working && opts.SessionID != ""
+
+										myui.Row().Style(style.Align(style.Center), style.Gap(4), style.NoShrink(true)).Children(func() {
+											if opts.Swarm != nil {
+												swBg := p.Side
+												if opts.SwarmOpen {
+													swBg = p.Selected
+												}
+												dotCol := p.Faint
+												if opts.Swarm.WorkingCount > 0 {
+													dotCol = p.Leaf
+												}
+												myui.ButtonBase().
+													Label("chat-swarm-pill").
+													Tooltip("Swarm").
+													Style(
+														style.Direction(style.Horizontal),
+														style.Height(24),
+														style.PaddingX(6),
+														style.Gap(4),
+														style.Align(style.Center),
+														style.Radius(6),
+														style.Background(swBg),
+														style.BorderWidth(1),
+														style.BorderColor(p.Line),
+														style.Cursor(style.CursorPointer),
+														style.Hover(style.Background(p.Hover)),
+													).
+													OnClick(func() {
+														st.mu.Lock()
+														st.SwarmOpen = !st.SwarmOpen
+														st.mu.Unlock()
+														st.bump(s)
+													}).
+													Children(func() {
+														components.StatusDot(6, dotCol)
+														myui.Textf("%d/%d", opts.Swarm.WorkingCount, max(opts.Swarm.ActiveCount, int64(len(opts.Swarm.Members)))).Style(
+															style.Font(components.DefaultTypography.Mono),
+															style.FontSize(10.5),
+															style.FontWeight(500),
+															style.TextColor(p.Ink),
+															style.SingleLine(true),
+														)
+													})
+											}
+
+											// 28x28 Microphone ("record") dictate button
+											micBg := style.Transparent
+											micCol := p.Muted
+											micTip := "Voice dictate"
+											if zh {
+												micTip = "语音输入"
+											}
+											if opts.VoiceRecording {
+												micBg = p.BadSoft
+												micCol = p.Berry
+											}
+											myui.ButtonBase().
+												Label("chat-voice-dictate").
+												Tooltip(micTip).
+												Style(
+													style.Width(28),
+													style.Height(28),
+													style.Align(style.Center),
+													style.Justify(style.Center),
+													style.Radius(6),
+													style.Background(micBg),
+													style.Cursor(style.CursorPointer),
+													style.Hover(style.Background(p.Hover)),
+												).
+												OnClick(func() {
+													st.toggleVoiceDictate(s)
+												}).
+												Children(func() {
+													components.Icon("record", 14.5, micCol)
+												})
+
+											// Keep Stop button visible whenever working; when user also has draft text, show Queue/Send right beside it.
+											if showStop {
+												stopTip := "Stop current turn"
+												if zh {
+													stopTip = "停止当前轮次"
+												}
+												myui.ButtonBase().
+													Label("chat-stop").
+													Tooltip(stopTip).
+													Style(
+														style.Width(28),
+														style.Height(28),
+														style.Align(style.Center),
+														style.Justify(style.Center),
+														style.Radius(6),
+														style.Background(p.Berry),
+														style.BorderWidth(1),
+														style.BorderColor(p.Berry),
+														style.Cursor(style.CursorPointer),
+													).
+													OnClick(func() {
+														st.stopSessionRPC(s, opts.SessionID)
+													}).
+													Children(func() {
+														components.Icon("stop", 12, p.Page)
+													})
+											}
+											if !showStop || canSend {
+												sendBg := p.Hover
+												sendBorder := style.Transparent
+												sendIconCol := p.Faint
+												cursor := style.CursorDefault
+												if canSend {
+													sendBg = p.Accent
+													sendBorder = p.Accent
+													sendIconCol = p.Page
+													cursor = style.CursorPointer
+												}
+												sendTip := "Send (Enter)"
+												if zh {
+													sendTip = "发送 (Enter)"
+												}
+												if showStop && canSend {
+													sendTip = "Queue follow-up (Enter)"
+													if zh {
+														sendTip = "加入待发队列 (Enter)"
 													}
 												}
-												painter.StrokePath(&arc, 1.75, ringCol)
+												sendBtn := myui.ButtonBase().
+													Label("chat-send").
+													Tooltip(sendTip).
+													Style(
+														style.Width(28),
+														style.Height(28),
+														style.Align(style.Center),
+														style.Justify(style.Center),
+														style.Radius(6),
+														style.Background(sendBg),
+														style.BorderWidth(1),
+														style.BorderColor(sendBorder),
+														style.Cursor(cursor),
+													)
+												if !canSend {
+													sendBtn.AccessDisabled(true)
+												} else {
+													sendBtn.OnClick(func() {
+														st.submitChatComposer(s, opts.Repo, opts.SessionID)
+													})
+												}
+												sendBtn.Children(func() {
+													components.Icon("send", 14, sendIconCol)
+												})
 											}
 										})
-									if compactUsage != "" {
-										myui.Text(compactUsage).Style(
-											style.Font(components.DefaultTypography.Mono),
-											style.FontSize(10.5),
-											style.TextColor(ringCol),
+									})
+								})
+						})
+
+					// Footer row BELOW the card (ChatComposer.tsx:956-974): ONLY BranchChip on left | shortcut hints + Telemetry ring on right
+					myui.Dynamic(func() {
+						opts := readOpts()
+						myui.Row().
+							Label("chat-composer-footer").
+							Style(
+								style.Width(style.Percent(100)),
+								style.PaddingX(4),
+								style.Gap(8),
+								style.Align(style.Center),
+								style.Justify(style.SpaceBetween),
+							).
+							Children(func() {
+								myui.Row().Style(style.Grow(1), style.MinWidth(0), style.Align(style.Center)).Children(func() {
+									BranchChip(p, opts.Repo)
+								})
+
+								myui.Row().Style(style.Align(style.Center), style.Gap(8), style.NoShrink(true)).Children(func() {
+									zh := s != nil && s.Locale == protocol.LocaleZh
+									if !opts.Working {
+										myui.Text(locales.ChatEnterToSendShift()).Style(
+											style.Font(components.DefaultTypography.Sans),
+											style.FontSize(11),
+											style.TextColor(p.Faint),
 											style.SingleLine(true),
 										)
 									}
+
+									// Concise / Verbose transcript process toggle (DeepSeek Harness ui-chat.transcriptView)
+									verboseIcon := "collapseAll"
+									verboseLbl := "Concise"
+									verboseTip := "Toggle detailed process view"
+									if zh {
+										verboseLbl = "简洁"
+										verboseTip = "切换过程详细度（简洁折叠 / 详细展开）"
+									}
+									verboseBg := style.Transparent
+									verboseFg := p.Faint
+									if opts.VerboseProcess {
+										verboseIcon = "expandAll"
+										verboseLbl = "Verbose"
+										if zh {
+											verboseLbl = "详细"
+										}
+										verboseBg = p.Selected
+										verboseFg = p.Ink
+									}
+									myui.ButtonBase().
+										Label("chat-verbose-toggle").
+										Tooltip(verboseTip).
+										Style(
+											style.Direction(style.Horizontal),
+											style.Height(22),
+											style.PaddingX(6),
+											style.Gap(4),
+											style.Align(style.Center),
+											style.Radius(5),
+											style.Background(verboseBg),
+											style.Cursor(style.CursorPointer),
+											style.Hover(style.Background(p.Hover)),
+										).
+										OnClick(func() {
+											st.mu.Lock()
+											st.VerboseProcess = !st.VerboseProcess
+											st.mu.Unlock()
+											st.bump(s)
+										}).
+										Children(func() {
+											components.Icon(verboseIcon, 11, verboseFg)
+											myui.Text(verboseLbl).Style(
+												style.Font(components.DefaultTypography.Sans),
+												style.FontSize(10.5),
+												style.TextColor(verboseFg),
+												style.SingleLine(true),
+											)
+										})
+
+									// Compact Telemetry Strip + Circular Context Ring (DeepSeek Harness Compact/Detailed usage style)
+									pct := opts.Telemetry.ContextPct
+									ringBg := style.Transparent
+									if opts.TelemetryOpen {
+										ringBg = p.Selected
+									}
+									ringCol := p.Muted
+									if pct >= 90 {
+										ringCol = p.Berry
+									} else if pct >= 75 {
+										ringCol = p.Wheat
+									}
+									var compactUsage string
+									if opts.Telemetry.Turns > 0 || opts.Telemetry.ContextUsed > 0 {
+										if opts.Telemetry.CacheHitPct > 0 {
+											if zh {
+												compactUsage = fmt.Sprintf("%d%% · 缓存 %d%%", pct, opts.Telemetry.CacheHitPct)
+											} else {
+												compactUsage = fmt.Sprintf("%d%% · %d%% hit", pct, opts.Telemetry.CacheHitPct)
+											}
+										} else {
+											compactUsage = fmt.Sprintf("%d%%", pct)
+										}
+									}
+									myui.ButtonBase().
+										Label("chat-telemetry-toggle").
+										Tooltip(locales.ChatContextWindow()).
+										Style(
+											style.Direction(style.Horizontal),
+											style.Height(24),
+											style.PaddingX(6),
+											style.Gap(5),
+											style.Align(style.Center),
+											style.Justify(style.Center),
+											style.Radius(12),
+											style.Background(ringBg),
+											style.Cursor(style.CursorPointer),
+											style.Hover(style.Background(p.Hover)),
+										).
+										OnClick(func() {
+											st.mu.Lock()
+											st.TelemetryOpen = !st.TelemetryOpen
+											st.ModelMenuOpen = false
+											st.ModeMenuOpen = false
+											st.mu.Unlock()
+											st.bump(s)
+										}).
+										Children(func() {
+											myui.Box().
+												Style(style.Width(14), style.Height(14)).
+												Draw(func(painter *myui.Painter, r myui.Rect) {
+													cx := r.X + r.W/2
+													cy := r.Y + r.H/2
+													var bgRing myui.Path
+													bgRing.Circle(cx, cy, 5)
+													painter.StrokePath(&bgRing, 1.75, p.LineStrong)
+													if pct > 0 {
+														steps := max(1, int(math.Round(float64(pct)/100.0*14.0)))
+														var arc myui.Path
+														for i := range steps + 1 {
+															ang := -math.Pi/2 + (2*math.Pi*float64(i))/14.0
+															x := cx + float32(5*math.Cos(ang))
+															y := cy + float32(5*math.Sin(ang))
+															if i == 0 {
+																arc.MoveTo(x, y)
+															} else {
+																arc.LineTo(x, y)
+															}
+														}
+														painter.StrokePath(&arc, 1.75, ringCol)
+													}
+												})
+											if compactUsage != "" {
+												myui.Text(compactUsage).Style(
+													style.Font(components.DefaultTypography.Mono),
+													style.FontSize(10.5),
+													style.TextColor(ringCol),
+													style.SingleLine(true),
+												)
+											}
+										})
 								})
-						})
+							})
 					})
-			})
 				})
 		})
 }

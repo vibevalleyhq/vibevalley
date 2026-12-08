@@ -562,11 +562,12 @@ func renderRightBranchesTab(
 												components.PillBadge(locales.ProjectsMain(), p)
 											}
 										})
-										myui.Text(compactMiddlePath(wItem.Path, 38)).Style(
+										components.MiddlePathText(wItem.Path,
+											style.Width(style.Percent(100)),
+											style.MinWidth(0),
 											style.Font(components.DefaultTypography.Mono),
 											style.FontSize(10.5),
 											style.TextColor(p.Faint),
-											style.SingleLine(true),
 										)
 									})
 							}
@@ -1864,19 +1865,6 @@ func projectsTruncateRunes(s string, maxLen int) string {
 		return s
 	}
 	return string(r[:maxLen]) + "…"
-}
-
-func compactMiddlePath(p string, maxLen int) string {
-	if home, err := os.UserHomeDir(); err == nil && home != "" && strings.HasPrefix(p, home+"/") {
-		p = "~" + p[len(home):]
-	}
-	r := []rune(p)
-	if len(r) <= maxLen || maxLen < 12 {
-		return p
-	}
-	headLen := (maxLen - 1) / 2
-	tailLen := maxLen - 1 - headLen
-	return string(r[:headLen]) + "…" + string(r[len(r)-tailLen:])
 }
 
 func detectShikiLanguage(path string) string {

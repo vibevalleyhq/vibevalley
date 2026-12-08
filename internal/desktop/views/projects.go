@@ -193,24 +193,20 @@ type projectsViewState struct {
 	ActiveSessionUIKey    string
 	SessionUI             map[string]*projectSessionUIState
 	knownBridgeSessions   map[string]bool
-	cachedPaneHas         bool
-	cachedPaneRev         uint64
-	cachedShellRev        uint64
-	cachedPaneSessionID   string
-	cachedPaneKey         string
-	cachedPaneSnap        projectSessionPaneSnapshot
-	cachedFeedSig         string
-	cachedFeedEntries     []ChatFeedEntry
-	LastSessionsSeq       int64
-	StreamTasks           *kitcore.TaskGroup
-	StreamSessionID       string
-	StreamCancel          context.CancelFunc
-	StreamPollInterval    time.Duration
-	SessionWorking        map[string]bool
-	RepoIssues            []protocol.Issue
-	RepoNotes             []protocol.Note
-	PendingAttachments    []string
-	PendingAttachNames    []string
+	cachedPaneHas                                 bool
+	cachedPaneRev, cachedShellRev                 uint64
+	cachedPaneSessionID, cachedPaneKey, cachedFeedSig string
+	cachedPaneSnap                                projectSessionPaneSnapshot
+	cachedFeedEntries                             []ChatFeedEntry
+	LastSessionsSeq                               int64
+	StreamTasks                                   *kitcore.TaskGroup
+	StreamSessionID                               string
+	StreamCancel                                  context.CancelFunc
+	StreamPollInterval                            time.Duration
+	SessionWorking                                map[string]bool
+	RepoIssues                                    []protocol.Issue
+	RepoNotes                                     []protocol.Note
+	PendingAttachments, PendingAttachNames        []string
 	AttachmentCache       map[string]*cachedAttachmentImage
 	SlashCommands         []protocol.SessionSlashCommand
 	SessionEvents         map[string][]protocol.SessionEvent
@@ -227,31 +223,23 @@ type projectsViewState struct {
 	EditingSeq            int64
 	EditingPreview        string
 	VerboseProcess        bool
-	AutocompleteIdx       int
-	AutocompleteDismissed string
-	HistoryRecalled       string
-	DraftBySessionID      map[string]string
-	lastDraftSessionKey   string
-	QueuedPrompts         []string
-	HistoryIdx            int
-	HistorySavedDraft     string
-	ChatExpandedKeys      map[string]bool
-	InteractionChoices    map[string]map[string]bool
-	ChatFollowTail        bool
-	ChatScroll            *myui.ScrollState
-	ComposerFocusedSig    *myui.Signal[bool]
-	lastFeedScrollSession string
-	lastFeedScrollSig     string
+	AutocompleteIdx                                           int
+	AutocompleteDismissed, HistoryRecalled, HistorySavedDraft string
+	DraftBySessionID                                          map[string]string
+	lastDraftSessionKey                                       string
+	QueuedPrompts                                             []string
+	HistoryIdx                                                int
+	ChatExpandedKeys                                          map[string]bool
+	InteractionChoices                                        map[string]map[string]bool
+	ChatFollowTail                                            bool
+	ChatScroll                                                *myui.ScrollState
+	ComposerFocusedSig                                        *myui.Signal[bool]
+	lastFeedScrollSession, lastFeedScrollSig                  string
 	TelemetryOpen, ModelMenuOpen, ModeMenuOpen, ComposerFocused bool
 	RightPaneWidth, SidebarWidth                                *myui.Signal[float32]
-	TaskHudOpen           bool
-	TaskHudPinned         bool
-	SwarmOpen             bool
-	SwarmTab              string
-	SwarmSelectedMember   string
-	SwarmAgentFilter      string
-	SwarmBoardReversed    bool
-	VoiceRecording        bool
+	ModelMenuSig, ModeMenuSig                                   *myui.Signal[bool]
+	TaskHudOpen, TaskHudPinned, SwarmOpen, SwarmBoardReversed, VoiceRecording bool
+	SwarmTab, SwarmSelectedMember, SwarmAgentFilter                           string
 }
 
 var projectsStateMu sync.Mutex
@@ -279,6 +267,8 @@ func projectsStateFor(w *Workbench) *projectsViewState {
 		RightPaneOpen:         true,
 		SidebarWidth:          myui.NewSignal[float32](256),
 		RightPaneWidth:        myui.NewSignal[float32](376),
+		ModelMenuSig:          myui.NewSignal(false),
+		ModeMenuSig:           myui.NewSignal(false),
 		ActiveRightTab:        rightTabFiles,
 		ExpandedRepos:         make(map[string]bool),
 		ExpandedTreeDirs:      make(map[string]bool),
@@ -321,6 +311,7 @@ func projectsStateFor(w *Workbench) *projectsViewState {
 }
 
 func (st *projectsViewState) bump(s *shell.Shell) {
+	st.syncComposerMenuSignals(s)
 	if st.rev != nil {
 		st.rev.Update(func(v uint64) uint64 { return v + 1 })
 	}

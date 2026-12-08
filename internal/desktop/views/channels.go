@@ -61,8 +61,9 @@ type channelComposerExtra struct {
 	emojiPickerOpen   bool
 	emojiPickerMsgID  protocol.MessageId
 	emojiSearchQuery  *myui.Signal[string]
-	quickSwitcherOpen bool
-	quickSwitchQuery  *myui.Signal[string]
+	quickSwitcherOpen    bool
+	quickSwitcherOpenSig *myui.Signal[bool]
+	quickSwitchQuery     *myui.Signal[string]
 	pickedNames       []PickedChannelName
 	codeWrapMap       map[string]bool
 
@@ -108,8 +109,9 @@ func getChannelExtra(w *Workbench) *channelComposerExtra {
 		issueTitleDraft:    myui.NewSignal(""),
 		threadReplyDraft:   myui.NewSignal(""),
 		threadReplies:      make(map[string][]LocalChatMessage),
-		emojiSearchQuery:   myui.NewSignal(""),
-		quickSwitchQuery:   myui.NewSignal(""),
+		emojiSearchQuery:     myui.NewSignal(""),
+		quickSwitcherOpenSig: myui.NewSignal(false),
+		quickSwitchQuery:     myui.NewSignal(""),
 		codeWrapMap:        make(map[string]bool),
 		hoverRev:           myui.NewSignal(0),
 		timelineRev:        myui.NewSignal(0),
@@ -751,21 +753,7 @@ func (w *Workbench) renderChannelsView(s *shell.Shell) {
 					w.renderChannelTimelinePane(s, p)
 				})
 
-			myui.DynamicOn(func() bool {
-				if s != nil && s.Rev != nil {
-					_ = s.Rev.Get()
-				}
-				channelExtraMu.Lock()
-				open := ex.quickSwitcherOpen
-				channelExtraMu.Unlock()
-				return open
-			}, func(open bool) {
-				if !open {
-					return
-				}
-				snap := w.snapshotChannelView(s)
-				w.RenderQuickSwitcher(s, p, snap.Channels, snap.Sessions)
-			})
+			w.RenderQuickSwitcher(s, p, nil, nil)
 
 			myui.DynamicOn(func() bool {
 				if s != nil && s.Rev != nil {
@@ -1477,16 +1465,15 @@ func (w *Workbench) renderChannelTimelinePane(
 						style.SingleLine(true),
 					)
 					if aboutLine != "" {
-						myui.Text(truncateDisplayCols(aboutLine, 84)).Style(
+						components.EllipsisText(aboutLine,
 							style.Grow(1),
 							style.MinWidth(0),
 							style.Font(components.DefaultTypography.Sans),
 							style.FontSize(12),
 							style.FontWeight(400),
-						style.TextColor(p.Muted),
-						style.SingleLine(true),
-					)
-				}
+							style.TextColor(p.Muted),
+						)
+					}
 			}, func() {
 				// Mode pills: 频道 / 工单 / 定时任务
 				for _, tb := range []struct {

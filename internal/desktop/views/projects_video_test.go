@@ -394,6 +394,7 @@ func TestProjectsViewWorkspaceInteractions(t *testing.T) {
 		"chat-permission-mode-plan",
 		"chat-model-select",
 		"projects-refresh-runtimes",
+		"chat-model-select",
 		"chat-telemetry-toggle",
 		"chat-telemetry-compact",
 		"chat-attach-file",
